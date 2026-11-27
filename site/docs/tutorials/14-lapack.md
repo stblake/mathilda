@@ -23,7 +23,7 @@ minimum-norm (wide `A`) solution:
 
 ```mathematica
 In[2]:= LAPACK`dgels[{{1, 0}, {0, 1}, {1, 1}}, {1, 2, 4}]
-Out[2]= NDArray[{1.5, 2.5}]
+Out[2]= NDArray[{1.33333, 2.33333}]
 ```
 
 That is the best fit of `x` to the three equations `x1 = 1`, `x2 = 2`,
@@ -94,8 +94,7 @@ complex. A rotation matrix has purely imaginary eigenvalues:
 
 ```mathematica
 In[9]:= LAPACK`dgeev[{{0, -1}, {1, 0}}]
-Out[9]= {{0.0 + 1.0*I, 0.0 - 1.0*I},
-         {{0.707107, 0.0 - 0.707107*I}, {0.707107, 0.0 + 0.707107*I}}}
+Out[9]= {{0.0 + 1.0*I, 0.0 - 1.0*I}, {NDArray[{0.707107 + 0.0*I, 0.0 - 0.707107*I}], NDArray[{0.707107 + 0.0*I, 0.0 + 0.707107*I}]}}
 ```
 
 The result is `{values, vectors}`, with `vectors[[i]]` the right eigenvector for
@@ -105,8 +104,7 @@ For a complex Hermitian matrix, `zheev` returns real ascending eigenvalues:
 
 ```mathematica
 In[10]:= LAPACK`zheev[{{2, Complex[0, 1]}, {Complex[0, -1], 2}}]
-Out[10]= {{1.0, 3.0},
-          {{-0.0 + 0.707107*I, -0.707107}, {0.0 + 0.707107*I, 0.707107}}}
+Out[10]= {{1.0, 3.0}, {NDArray[{0.0 + 0.707107*I, -0.707107 + 0.0*I}], NDArray[{0.0 + 0.707107*I, 0.707107 + 0.0*I}]}}
 ```
 
 ## Matrix norm
