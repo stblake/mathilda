@@ -1119,12 +1119,90 @@ static Expr* wp_invariants_machine(wcx w1, wcx w3) {
     wcx G3 = wsc(wmul(wmul(wmul(c, c), c),
                       wmul(wmul(wadd(A3, A4), wsub(A2, A4)), wadd(A2, A3))), -4.0 / 27.0);
     if (!wfin(G2) || !wfin(G3)) return NULL;
+    /* An invariant that is zero within its accuracy is the zero.  g2 is a sum
+     * theta2^8 + theta3^8 + theta4^8 that cancels exactly on the hexagonal
+     * orbit, and g3 a product with a factor that does on the square one; in
+     * double arithmetic the cancellation leaves a residue of rounding size
+     * relative to the TERMS, not to the result (g2 = -6.3e-15 beside
+     * g3 = 12.8 at tau = rho).  Its accuracy is set by those terms: each
+     * theta^8 carries ~8 ulps of the theta sums, and the input tau itself is
+     * rounded, which moves the (simple) zero of g2 by the same order.  So a
+     * value below 64 eps of the terms' magnitude carries no digit and is the
+     * machine zero; a genuinely small one (tau a distance 1e-12 from rho) is
+     * well above that and stays. */
+    {
+        const double tol = 64.0 * DBL_EPSILON;
+        double sc2 = (2.0 / 3.0) * wabs(c) * wabs(c) *
+                     (wabs(A2) * wabs(A2) + wabs(A3) * wabs(A3) + wabs(A4) * wabs(A4));
+        if (wabs(G2) <= tol * sc2) G2 = W(0.0, 0.0);
+        if (wabs(wadd(A3, A4)) <= tol * (wabs(A3) + wabs(A4)) ||
+            wabs(wsub(A2, A4)) <= tol * (wabs(A2) + wabs(A4)) ||
+            wabs(wadd(A2, A3)) <= tol * (wabs(A2) + wabs(A3)))
+            G3 = W(0.0, 0.0);
+    }
     double s = fmax(wabs(G2), pow(wabs(G3), 2.0 / 3.0));
     if (fabs(G2.i) < 1e-14 * s) G2.i = 0.0;
     if (fabs(G3.i) < 1e-14 * pow(s, 1.5)) G3.i = 0.0;
     Expr* x = G2.i == 0.0 ? expr_new_real(G2.r) : sf_machine_complex_result(G2.r, G2.i);
     Expr* y = G3.i == 0.0 ? expr_new_real(G3.r) : sf_machine_complex_result(G3.r, G3.i);
     return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ x, y }, 2);
+}
+
+/* Exact invariants of the two lattices with a closed form: the square one,
+ * tau = w3/w1 SL(2,Z)-equivalent to i (g3 = 0), and the hexagonal one, tau
+ * equivalent to rho = e^(i pi/3) (g2 = 0).  The test is semantic, not a
+ * spelling: tau is reduced into the fundamental domain by the modular group's
+ * reduction algorithm (sf_wp_normalize on the lattice basis, which tracks the
+ * integer basis change M), the reduced basis is
+ *     W1 = M0 w1 + M1 w3,  W3 = M2 w1 + M3 w3     (the same lattice),
+ * and the reduced ratio is tested EXACTLY against i, rho and rho^2 = rho - 1
+ * (PossibleZeroQ of W3 - c W1): the reduction is steered by the numeric value
+ * of tau, but the identity it proposes is decided on the exact numbers, so a
+ * tau near a corner but not on it gives no closed form.  For the reduced basis
+ *     square:    g2 = Gamma(1/4)^8 / (256 Pi^2 W1^4),   g3 = 0
+ *     hexagonal: g2 = 0,  g3 = Gamma(1/3)^18 / (4096 Pi^6 W1^6)
+ * (both invariants of the lattice, so of {w1, w3}; W1 carries the
+ * omega1^-4 / omega1^-6 scaling).  NULL for any other lattice, or when tau has
+ * no numeric value. */
+static Expr* wp_invariants_exact_cm(Expr* w1, Expr* w3) {
+    Expr* tn = wp_apply("N[#2/#1]&", (Expr*[]){ w1, w3 }, 2);
+    double tr = 0.0, ti = 0.0;
+    bool inex, cplx;
+    bool ok = tn && wp_leaf(tn, &tr, &ti, &inex, &cplx);
+    expr_free(tn);
+    if (!ok || !isfinite(tr) || !isfinite(ti) || ti == 0.0) return NULL;
+    double M[4];
+    if (!sf_wp_normalize(1.0, 0.0, tr, ti, false, false, M)) return NULL;
+    for (int k = 0; k < 4; k++)
+        if (!(fabs(M[k]) < 9.0e15)) return NULL;          /* exact as an integer */
+    wcx n1 = W(M[0] + M[1] * tr, M[1] * ti), n3 = W(M[2] + M[3] * tr, M[3] * ti);
+    wcx t = wdiv(n3, n1);
+    /* the corners of the fundamental domain's closure: i, rho, rho^2 */
+    static const char* const corner[3] = { "I", "(1 + I Sqrt[3])/2", "(-1 + I Sqrt[3])/2" };
+    const double cr[3] = { 0.0, 0.5, -0.5 }, ci[3] = { 1.0, 0.8660254037844386, 0.8660254037844386 };
+    int hit = -1;
+    for (int c = 0; c < 3 && hit < 0; c++)
+        if (hypot(t.r - cr[c], t.i - ci[c]) < 1e-6) hit = c;
+    if (hit < 0) return NULL;
+    Expr* m[4];
+    for (int k = 0; k < 4; k++) m[k] = expr_new_integer((int64_t)M[k]);
+    Expr* W1 = wp_apply("(#3 #1 + #4 #2)&", (Expr*[]){ w1, w3, m[0], m[1] }, 4);
+    Expr* W3 = wp_apply("(#3 #1 + #4 #2)&", (Expr*[]){ w1, w3, m[2], m[3] }, 4);
+    for (int k = 0; k < 4; k++) expr_free(m[k]);
+    Expr* out = NULL;
+    if (W1 && W3) {
+        Expr* cx = parse_expression(corner[hit]);
+        Expr* z = wp_apply("PossibleZeroQ[#2 - #3 #1]&", (Expr*[]){ W1, W3, cx }, 3);
+        expr_free(cx);
+        if (z && z->type == EXPR_SYMBOL && z->data.symbol.name == SYM_True)
+            /* W1 is an integer combination of the inputs: simplified, so
+             * a basis change does not leave a nested fraction in the answer */
+            out = wp_apply(hit == 0 ? "{Gamma[1/4]^8/(256 Pi^2 Simplify[#1^4]), 0}&"
+                                    : "{0, Gamma[1/3]^18/(4096 Pi^6 Simplify[#1^6])}&", &W1, 1);
+        expr_free(z);
+    }
+    expr_free(W1); expr_free(W3);
+    return out;
 }
 
 /* WeierstrassInvariants[{w1, w3}] */
@@ -1175,19 +1253,7 @@ static Expr* builtin_weierstrass_invariants(Expr* res) {
                 return NULL;
             }
         }
-        /* exact: the square lattice w3 = I w1 and the hexagonal w3 = E^(I Pi/3) w1 */
-        Expr* t = wp_apply("Together[#2/#1]&", (Expr*[]){ w1, w3 }, 2);
-        Expr* out = NULL;
-        if (t) {
-            Expr* sq = wp_apply("(#1 === I || #1 === -I)&", &t, 1);
-            Expr* hx = wp_apply("MemberQ[{(-1)^(1/3), (-1)^(2/3), -(-1)^(1/3), -(-1)^(2/3)}, #1]&", &t, 1);
-            if (sq && sq->type == EXPR_SYMBOL && sq->data.symbol.name == SYM_True)
-                out = wp_apply("{Gamma[1/4]^8/(256 Pi^2 #1^4), 0}&", &w1, 1);
-            else if (hx && hx->type == EXPR_SYMBOL && hx->data.symbol.name == SYM_True)
-                out = wp_apply("{0, Gamma[1/3]^18/(4096 Pi^6 #1^6)}&", &w1, 1);
-            expr_free(sq); expr_free(hx); expr_free(t);
-        }
-        return out;
+        return wp_invariants_exact_cm(w1, w3);
     }
     return NULL;
 }

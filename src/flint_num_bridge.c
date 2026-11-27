@@ -2770,6 +2770,31 @@ Expr* flint_num_wp_invariants(const Expr* e1, const Expr* e3) {
         if (acb_is_finite(G2) && acb_is_finite(G3) &&
             (acb_contains_zero(G2) || acb_rel_accuracy_bits(G2) >= outb) &&
             (acb_contains_zero(G3) || acb_rel_accuracy_bits(G3) >= outb)) {
+            /* An invariant below the input's accuracy is zero.  The half-periods
+             * carry outb bits, so tau is known only to a relative 2^-outb; g2
+             * has a simple zero on the hexagonal orbit and g3 on the square
+             * one, so there the computed value of the ROUNDED input is a
+             * residue of order 2^-outb times the lattice scale (g2 = 8.2e-35
+             * beside g3 = 12.8 at 30 digits).  No digit of it is determined by
+             * the input: below 64 * 2^-outb of the scale s = |g2| + |g3|^(2/3)
+             * (s^(3/2) for g3; both homogeneous in w1) it is the zero.  The
+             * same rule as the machine path's (weierstrass.c). */
+            {
+                arb_t a2, a3, sc, th;
+                arb_init(a2); arb_init(a3); arb_init(sc); arb_init(th);
+                acb_abs(a2, G2, wp);
+                acb_abs(a3, G3, wp);
+                arb_sqr(sc, a3, wp);
+                arb_root_ui(sc, sc, 3, wp);                 /* |g3|^(2/3) */
+                arb_add(sc, sc, a2, wp);
+                arb_mul_2exp_si(th, sc, 6 - outb);
+                if (arf_cmp(arb_midref(a2), arb_midref(th)) <= 0) acb_zero(G2);
+                arb_sqrt(th, sc, wp);
+                arb_mul(th, th, sc, wp);                    /* s^(3/2) */
+                arb_mul_2exp_si(th, th, 6 - outb);
+                if (arf_cmp(arb_midref(a3), arb_midref(th)) <= 0) acb_zero(G3);
+                arb_clear(a2); arb_clear(a3); arb_clear(sc); arb_clear(th);
+            }
             Expr* a = acb_to_expr(G2, outb);
             Expr* b = acb_to_expr(G3, outb);
             if (a && b) out = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ a, b }, 2);

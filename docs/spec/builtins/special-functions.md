@@ -4181,7 +4181,14 @@ half-periods.
   `sigma(0) = 0`). Parity: `wp` even, the others odd. Exact half-periods of a
   double root (`{Pi/Sqrt[6], DirectedInfinity[I]}`, `{-I Pi/(2 Sqrt[3]), Infinity}`)
   and of `{0, 0}`; the exact invariants of the square (`{Gamma[1/4]^8/(256 Pi^2
-  w1^4), 0}`) and hexagonal (`{0, Gamma[1/3]^18/(4096 Pi^6 w1^6)}`) lattices.
+  W1^4), 0}`) and hexagonal (`{0, Gamma[1/3]^18/(4096 Pi^6 W1^6)}`) lattices.
+  The lattice is recognised semantically, not by the spelling of `w3/w1`: `tau`
+  is reduced into the fundamental domain by the modular group's reduction
+  algorithm, tracking the integer basis change, and the reduced ratio
+  `W3/W1` is tested EXACTLY (`PossibleZeroQ`) against `i`, `rho = E^(I Pi/3)` and
+  `rho^2`; `W1` (an integer combination of `w1`, `w3`) carries the scaling. So
+  `{1, E^(I Pi/3)}`, `{1, 1 + E^(I Pi/3)}` and `{1, (1 + I)/2}` (`{-Gamma[1/4]^8/(64
+  Pi^2), 0}`) all close; a `tau` near a corner but not on it does not.
   `WeierstrassInvariants` of dependent half-periods emits
   `EllipticReducedHalfPeriods::nind`. The four functions thread over a List `u`.
 - **Machine kernel** `sf_machine_weierstrass` (scalar, packed / `NDArray` `u`,
@@ -4200,6 +4207,17 @@ half-periods.
   more than `2^2` (near a zero of the function) is recomputed by arb from the plan's
   double-double `z` and `tau` (`flint_wp_unit_d`, ~10 µs); a plan the double route
   cannot certify goes to arb whole. Real invariants and real `u` give a `Real`.
+- **A vanishing invariant is zero.** `WeierstrassInvariants` forms `g2` from
+  `theta2^8 + theta3^8 + theta4^8` and `g3` from a product of sums of `theta^4`,
+  on the reduced `tau`; on the hexagonal orbit the sum cancels exactly, on the
+  square one a factor does. The double-precision residue is of rounding size
+  relative to the TERMS, and the input `tau` is itself rounded, which moves the
+  simple zero by the same order: below `64 eps` of the terms' magnitude the value
+  carries no digit and is returned as `0.` (`{1., N[E^(I Pi/3)]}` gives
+  `{0., 12.8254}`, it was `-6.3*^-15`). The arbitrary-precision path applies the
+  same rule against `64 * 2^-bits` of the lattice scale `|g2| + |g3|^(2/3)`. A
+  genuinely small invariant (`tau` a distance `10^-8` from `rho`) is far above the
+  threshold and kept.
 - **Arbitrary precision** `flint_num_weierstrass`: the lattice in ball arithmetic
   (`acb_poly_find_roots`, `acb_elliptic_k`, the same integer normalisation, the
   certificate by `acb_elliptic_invariants`), then `acb_elliptic_p` / `p_jet` /

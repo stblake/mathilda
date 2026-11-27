@@ -207,6 +207,30 @@ void test_wp_exact() {
     assert_true("(WeierstrassInvariants[{1, I}]) === ({Gamma[1/4]^8/(256 Pi^2), 0})");
     assert_true("(WeierstrassInvariants[{2, 2 I}]) === ({Gamma[1/4]^8/(4096 Pi^2), 0})");
     assert_true("(WeierstrassInvariants[{1, Exp[I Pi/3]}]) === ({0, Gamma[1/3]^18/(4096 Pi^6)})");
+    /* the lattice is recognised semantically, by SL(2,Z) reduction of tau, not
+     * by the spelling of the ratio: E^(I Pi/3) stayed unevaluated, as did any
+     * basis other than (1, i) / (1, rho) of the same two lattices */
+    assert_true("(WeierstrassInvariants[{1, E^(I Pi/3)}]) === ({0, Gamma[1/3]^18/(4096 Pi^6)})");
+    assert_true("(WeierstrassInvariants[{1, 1 + E^(I Pi/3)}]) === ({0, Gamma[1/3]^18/(4096 Pi^6)})");
+    assert_true("(WeierstrassInvariants[{1, (1 + I)/2}]) === ({-Gamma[1/4]^8/(64 Pi^2), 0})");
+    assert_true("(WeierstrassInvariants[{3, 6 + 3 I}]) === ({Gamma[1/4]^8/(20736 Pi^2), 0})");
+    assert_true("(WeierstrassInvariants[{1, (2 + E^(I Pi/3))/(1 + E^(I Pi/3))}]) === "
+                "({0, -27 Gamma[1/3]^18/(4096 Pi^6)})");
+    /* each closed form agrees with the numeric lattice sum */
+    assert_true("Max[Abs[N[WeierstrassInvariants[{1, (1 + I)/2}]] - WeierstrassInvariants[{1., (1. + I)/2}]]] < 10^-12");
+    assert_true("Max[Abs[N[WeierstrassInvariants[{1, (2 + E^(I Pi/3))/(1 + E^(I Pi/3))}], 25] - "
+                "WeierstrassInvariants[{1, N[(2 + E^(I Pi/3))/(1 + E^(I Pi/3)), 30]}]]] < 10^-20");
+    /* a lattice near a corner but not on it, or not in either orbit, has no closed form */
+    assert_true("Head[WeierstrassInvariants[{1, I + 1/10^30}]] === WeierstrassInvariants");
+    assert_true("Head[WeierstrassInvariants[{1, 2 I}]] === WeierstrassInvariants");
+    /* the vanishing invariant is zero within the input's accuracy, at machine
+     * precision and in MPFR (it was -6.3e-15 and 8.2e-35) */
+    assert_true("WeierstrassInvariants[{1., N[E^(I Pi/3)]}][[1]] == 0");
+    assert_true("Abs[WeierstrassInvariants[{1., N[E^(I Pi/3)]}][[2]] - 12.825381829368066] < 10^-13");
+    assert_true("WeierstrassInvariants[{1., 1. I}][[2]] == 0");
+    assert_true("WeierstrassInvariants[{N[1, 30], N[E^(I Pi/3), 30]}][[1]] == 0");
+    /* a genuinely small invariant is kept */
+    assert_true("Abs[WeierstrassInvariants[{1., N[E^(I Pi/3)] + 10.^-8}][[1]]] > 10^-9");
     assert_true("(WeierstrassInvariants[{w1, w3}]) === (WeierstrassInvariants[{w1, w3}])");
     assert_true("(WeierstrassHalfPeriods[{3, 1}]) === ({Pi/Sqrt[6], DirectedInfinity[I]})");
     assert_true("(WeierstrassHalfPeriods[{12, -8}]) === ({-I Pi/(2 Sqrt[3]), Infinity})");
