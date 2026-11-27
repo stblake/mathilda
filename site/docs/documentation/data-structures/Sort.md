@@ -102,10 +102,10 @@ size)` because it rebuilds the symbol set per pair. The comparator is deliberate
 symmetric (order-independent symbol collection) so `qsort` cannot oscillate on `Orderless`
 heads with many unknowns.
 
-- With an ordering function, the sort is Mathematica 15's top-down merge sort
+- With an ordering function, the sort is the reference's top-down merge sort
   (the merge keeps the left element unless `p[left, right]` is `False` or
   `-1`), so ties under a strict `p` such as `Greater` land exactly where
-  Mathematica puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
+  the reference puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
 
 **Attributes:** `Protected`.
 
@@ -115,10 +115,10 @@ heads with many unknowns.
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

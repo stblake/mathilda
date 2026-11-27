@@ -264,6 +264,37 @@ Logical negation.
 - `Not[True]` is `False`, `Not[False]` is `True`.
 - **Written negations** (v0.6139), as the reference writes them. `!!a` is `a`, and a two-argument relation flips: `!(x == 0)` is `x != 0`, `!(x != 0)` is `x == 0`, `!(x < 1)` is `x >= 1`, `!(x > 1)` is `x <= 1`. `!Element[x, d]` is `NotElement[x, d]`. A chain (`x == y == z`, `x < y < z`) and a connective (`!(a && b)`) stay under `Not`.
 
+## And, Or
+Logical conjunction and disjunction.
+- `And[e1, e2, ...]`, `e1 && e2 && ...`: `False` as soon as one `ei` evaluates to `False`; `True` when all are `True`.
+- `Or[e1, e2, ...]`, `e1 || e2 || ...`: `True` as soon as one `ei` evaluates to `True`; `False` when all are `False`.
+
+**Features**:
+- `Flat`, `HoldAll`, `OneIdentity`, `Protected`. The arguments are evaluated in order, and evaluation stops at the first deciding value (`False` for `And`, `True` for `Or`), so later arguments never run.
+- The neutral value is dropped (`True` from `And`, `False` from `Or`), and other arguments are kept in evaluated form. `And[]` is `True`, `Or[]` is `False`, and `And[e]` and `Or[e]` are `e`.
+- Only literal Booleans fold: `a && a`, `a && !a` and `a || !a` stay as written until `Simplify` or `LogicalExpand`.
+- `Compile[]` lowers both over Boolean operands, evaluating every operand.
+
+```mathematica
+In[1]:= x > 0 && True && y
+Out[1]= x > 0 && y
+
+In[2]:= i = 0; (i++; False) && (i++; True); i
+Out[2]= 1
+
+In[3]:= a || False || b
+Out[3]= a || b
+
+In[4]:= {And[], Or[], And[a]}
+Out[4]= {True, False, a}
+
+In[5]:= FullForm[a && (b && c)]
+Out[5]= And[a, b, c]
+
+In[6]:= Select[Range[20], # < 4 || Divisible[#, 5] &]
+Out[6]= {1, 2, 3, 5, 10, 15, 20}
+```
+
 ## Xor
 Logical exclusive OR.
 - `Xor[e1, e2, ...]`: Yields `True` when an **odd** number of the `ei` are `True`.
@@ -534,6 +565,49 @@ Out[2]= 25
 
 In[3]:= {r, x, $Line}
 Out[3]= {25, 1, 3}
+```
+
+## DialogProlog, DialogSymbols
+Options of `Dialog` (see `Dialog` above).
+- `DialogProlog :> expr`: evaluates `expr` once, after the dialog's symbols are localised and before `Dialog`'s argument. The default `Null` does nothing. A `Throw` or abort from it leaves `Dialog` before it prompts.
+- `DialogSymbols :> {x, y = y0, ...}`: gives the listed symbols `Block`-style local values for the dialog, with `y` starting at `y0`, restored on exit. A non-list is `Dialog::lvlist`, a bad entry `Dialog::lvsym`, and a repeated symbol `Dialog::dup`; each leaves the `Dialog` call unevaluated.
+
+**Features**:
+- Both are `Protected` `System`` symbols. `Options[Dialog]` holds their defaults, and `SetOptions[Dialog, ...]` changes them. In a call, the first setting of an option wins.
+- `Dialog` is `HoldAll`, so neither value is evaluated before the dialog starts, whether given with `->` or `:>`.
+
+```mathematica
+In[1]:= Options[Dialog, DialogSymbols]
+Out[1]= {DialogSymbols -> {}}
+
+In[2]:= SetOptions[Dialog, DialogProlog :> Print["entering a dialog"]]
+Out[2]= {DialogProlog :> Print["entering a dialog"], DialogSymbols -> {}}
+
+In[3]:= SetOptions[Dialog, DialogProlog -> Null]
+Out[3]= {DialogProlog -> Null, DialogSymbols -> {}}
+
+In[4]:= Attributes[{DialogProlog, DialogSymbols}]
+Out[4]= {{Protected}, {Protected}}
+```
+
+## $IgnoreEOF
+Whether an end-of-file character typed at a terminal is ignored inside a `Dialog`.
+- `$IgnoreEOF = False` (the default): an end of input ends the dialog with the value of its last line.
+- `$IgnoreEOF = True`: the keystroke is ignored, and the dialog continues until a `Return`.
+
+**Features**:
+- Applies only to a dialog reading from an interactive terminal. At the end of a pipe or a `-file` script the dialog ends anyway, and the top-level REPL does not consult it.
+- An ordinary variable with no attributes: only the symbol `True` enables it, and it can be `Block`-scoped.
+
+```mathematica
+In[1]:= $IgnoreEOF
+Out[1]= False
+
+In[2]:= Block[{$IgnoreEOF = True}, $IgnoreEOF]
+Out[2]= True
+
+In[3]:= Attributes[$IgnoreEOF]
+Out[3]= {}
 ```
 
 ## Monitor
@@ -836,6 +910,7 @@ Out[2]= 1.41421
 ```
 
 **Wave 4 G8.** A Goto inside a Do / While / For / Scan body leaves the loop and reaches a Label in the CompoundExpression around the loop.
+
 
 ## Compile / CompiledFunction
 
@@ -1562,3 +1637,19 @@ unchanged.
 **Wave 4 G8.** Only arguments after the positional ones are taken as options: `ParallelMap[f, a -> b]` maps over the rule (`f[a] -> f[b]`).
 
 **Wave 5 G8.** `ParallelEvaluate` takes one or two arguments; more is `ParallelEvaluate::argt`.
+
+## ParallelMap
+`ParallelMap[f, expr]` and `ParallelMap[f, expr, levelspec]` evaluate as `Map[f, expr]` and `Map[f, expr, levelspec]`, because Mathilda has no parallel subkernels (see the parallel-computation section above).
+- The first two arguments are always positional, so `ParallelMap[f, a -> b]` maps over the rule. Trailing options (`DistributedContexts`, `Method`) are dropped.
+- Fewer than two arguments leave the call unevaluated. Attributes: `Protected`.
+
+```mathematica
+In[1]:= ParallelMap[f, {{1, 2}, {3, 4}}, {2}]
+Out[1]= {{f[1], f[2]}, {f[3], f[4]}}
+
+In[2]:= ParallelMap[f, a -> b]
+Out[2]= f[a] -> f[b]
+
+In[3]:= ParallelMap[#^2 &, Range[5], Method -> "CoarsestGrained"]
+Out[3]= {1, 4, 9, 16, 25}
+```

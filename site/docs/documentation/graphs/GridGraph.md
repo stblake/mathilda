@@ -86,7 +86,7 @@ Out[11]= {1 <-> 2, 1 <-> 3, 1 <-> 5, 2 <-> 4, 2 <-> 6, 3 <-> 4, 3 <-> 7, 4 <-> 8
 
 - Undirected on `1..N`, vertices numbered with the first coordinate varying
   fastest; the edge list is the sorted list of pairs `{i, j}`, `i < j`,
-  identical to Wolfram's `EdgeList`.
+  identical to the reference's `EdgeList`.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limits (shared by every graph family of this module): a family
   with more than 10^8 vertices or 5×10^7 edges is left unevaluated rather than
@@ -100,6 +100,7 @@ Out[11]= {1 <-> 2, 1 <-> 3, 1 <-> 5, 2 <-> 4, 2 <-> 6, 3 <-> 4, 3 <-> 7, 4 <-> 8
 
 - Source: [`src/graph/gmet_generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 - Tests: [`tests/test_graphplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphplot.c)

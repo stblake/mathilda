@@ -132,6 +132,8 @@ mismatched shapes, or fewer than two observations.
 
 - Source: [`src/stats/corrcov.c`](https://github.com/stblake/mathilda/blob/main/src/stats/corrcov.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stats.c)
 
 ## Notes & additional examples

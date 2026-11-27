@@ -66,6 +66,10 @@ In[10]:= CharacteristicPolynomial[{{{1, 1, 1}, {1, 0, 1}, {0, 0, 1}}, {{0, 1, 1}
 Out[10]= -1 - x + x^2
 ```
 
+## Options & behaviour
+
+- A List that is no non-empty square matrix (or matrix pair) is `CharacteristicPolynomial::matsq`; a symbol stays silent.
+
 ## Algorithm
 
 CharacteristicPolynomial -- the characteristic polynomial of a square matrix.
@@ -121,7 +125,11 @@ The polynomial is built in a private internal lambda symbol; the user's second a
 - `Protected`.
 - Entries may be integer, rational, machine- or arbitrary-precision real,
   complex, or symbolic. The result is an expanded polynomial in `x`.
-- The ordinary case reuses the eigen module's Faddeev–LeVerrier–Souriau fast
+- An all-rational matrix (integers and rationals, List or packed) goes to
+  FLINT's multimodular `fmpq_mat_charpoly`: a 40 x 40 integer matrix takes
+  0.002 s (was 1.25 s through Faddeev–LeVerrier over `Expr` arithmetic; sympy
+  0.22 s).
+- Any other ordinary case reuses the eigen module's Faddeev–LeVerrier–Souriau fast
   path (`O(n^4)` matrix multiplications), so the characteristic polynomial of a
   large numeric matrix is computed in polynomial time — the naïve
   `Det[m - x I]` would face an `O(n!)` Laplace expansion of a symbolic-in-`x`
@@ -147,7 +155,9 @@ The polynomial is built in a private internal lambda symbol; the user's second a
 - D. K. Faddeev and V. N. Faddeeva, *Computational Methods of Linear Algebra* (W. H. Freeman, 1963) — the Faddeev–LeVerrier–Souriau recurrence.
 - Source: [`src/linalg/charpoly.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/charpoly.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
+- Tests: [`tests/test_mp_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mp_linalg.c)
 
 ## Notes & additional examples
 

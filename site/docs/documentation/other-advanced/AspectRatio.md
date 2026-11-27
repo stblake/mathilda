@@ -40,7 +40,7 @@ Plot's stored default is Automatic
 
 ```mathematica
 In[3]:= Options[Plot, AspectRatio]
-Out[3]= {AspectRatio -> Automatic}
+Out[3]= {AspectRatio -> 1/GoldenRatio}
 ```
 
 Accepted, still a Graphics
@@ -73,7 +73,7 @@ accepts it still reduces to an ordinary `Graphics[...]` object. Because the symb
 `Protected`, it could in principle be assigned a value — it is intended only as an option
 tag.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

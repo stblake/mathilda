@@ -91,7 +91,7 @@ In[14]:= Inverse[{{a, b}, {c, d}}]
 Out[14]= {{d/(-b c + a d), -b/(-b c + a d)}, {-c/(-b c + a d), a/(-b c + a d)}}
 
 In[15]:= Inverse[{{1, x}, {x, 1}}]
-Out[15]= {{1/(1 - x^2), -x/(1 - x^2)}, {-x/(1 - x^2), 1/(1 - x^2)}}
+Out[15]= {{-1/(-1 + x^2), x/(-1 + x^2)}, {x/(-1 + x^2), -1/(-1 + x^2)}}
 
 In[16]:= Inverse[{{2.0, 1.0}, {1.0, 3.0}}]
 Out[16]= {{0.6, -0.2}, {-0.2, 0.4}}
@@ -105,6 +105,19 @@ Out[17]= Inverse[{{1, 2}, {2, 4}}]
 > Implementation lives in `src/linalg/inv.c` (registered by
 > `matinv_init`).  The algorithm — fraction-free Gauss-Jordan
 > elimination on the augmented matrix `[A | I]` — is unchanged.
+
+### Inverse: conditioning and arbitrary precision
+- A machine matrix whose LAPACK 1-norm rcond is below `10^6 eps` (probed:
+  `2.215*^-10` warns, `2.23*^-10` does not) gives `Inverse::luc` and the
+  inverse; an exactly singular one `Inverse::sing`. Every call warns.
+- An MPFR (real or complex) matrix is inverted by Gauss-Jordan at the input
+  precision (`src/linalg/rref_numeric.c`); it used to drop to MachinePrecision
+  because the augmented identity was written as machine `1.`/`0.`. Entries the
+  elimination never touched stay exact `0`, as in the reference.
+- One machine number makes the whole matrix machine (contagion), so a mixed
+  exact/machine matrix takes the LAPACK path.
+
+- `Inverse[m, ZeroTest -> f]`: Gauss-Jordan on `(m | I)` consulting `f` for every zero decision; `Inverse::sing` when `f` finds `m` singular.
 
 ## Algorithm
 
@@ -182,6 +195,7 @@ Inexact (`Real`/MPFR) matrices are routed through the standard `common_scan_inex
 **Complexity / limits.** Fraction-free Gauss-Jordan is `O(n^3)` arithmetic ops with controlled intermediate growth; cofactor expansion is `O(n!)`. There is no machine-precision LU `dgetrf`-style kernel — machine matrices are handled by exact rationalisation rather than floating-point LU.
 
 - `Protected`.
+- **Symbolic matrices** (v0.6125). An exact matrix of order 6 or less that is not all-rational uses the adjugate over `Det`'s memoised cofactor expansion by default; an inexact matrix keeps `DivisionFreeRowReduction`. Each entry stays a quotient `num/den`, as in the reference, so `Inverse[{{a + b, c}, {c, d + e}}][[1, 1]]` is `(d + e)/(-c^2 + a d + b d + a e + b e)` instead of a sum of two fractions. A 3×3 with linear entries went from 0.13 s and LeafCount 33,264 to 8 ms and 3,753 (the reference gives 1,433).
 - Works on both symbolic and numerical matrices.
 - For matrices with approximate real or complex numbers, the inverse is generated to the maximum possible precision given the input.
 - Issues `Inverse::sing` warning and returns unevaluated if the matrix is singular.
@@ -195,21 +209,24 @@ Inexact (`Real`/MPFR) matrices are routed through the standard `common_scan_inex
   - `Method -> "OneStepRowReduction"` — classical Gauss-Jordan on `[A | I]` with one division per pivot per row entry. Each entry is canonicalised via `Together` so symbolic cancellations are still detected. Fast on numeric matrices.
   - `Method -> "CofactorExpansion"` — adjugate / determinant formula `A^-1[i,j] = (-1)^(i+j) Det[M[j,i]] / Det[A]`, with `Det` computed via Laplace cofactor expansion. Time complexity is `O(n! n^2)`; intended for small `n` or closed-form symbolic inverses of small matrices. Emits `Inverse::sing` if `Det[A]` is structurally zero.
 - Unknown method names emit `Inverse::method` and the call remains unevaluated.
+- A singular or non-square machine-real matrix emits `Inverse::sing` /
+  `Inverse::matsq` once and stays unevaluated; it no longer recurses to
+  `$RecursionLimit` (see `Det`).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [RowReduce](../../linear-algebra/RowReduce/), [LinearSolve](../../linear-algebra/LinearSolve/), [Together](../../algebra/Together/), [Det](../../linear-algebra/Det/)
+**See also:** [Det](../../linear-algebra/Det/), [RowReduce](../../linear-algebra/RowReduce/), [LinearSolve](../../linear-algebra/LinearSolve/), [Together](../../algebra/Together/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — Gauss-Jordan elimination and matrix inversion.
 - Erwin H. Bareiss, "Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination", Mathematics of Computation 22 (1968).
 - Source: [`src/linalg/inv.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/inv.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
 - Tests: [`tests/test_diagonal_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal_matrix_q.c)
 - Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_hilbertmatrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hilbertmatrix.c)
 
 ## Notes & additional examples
 

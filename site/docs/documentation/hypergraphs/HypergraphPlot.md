@@ -86,7 +86,7 @@ buffers and an `HOrder` draw-order table; the shared graphics-primitive builder
 leaves the call unevaluated. Mathematica has no built-in hypergraph drawing; the
 Function Repository's `HypergraphPlot` is the model.
 
-- `Protected`. Implemented in `src/graph/hyp_plot.c`; Mathematica has no
+- `Protected`. Implemented in `src/graph/hyp_plot.c`; the reference has no
   built-in hypergraph drawing (the Function Repository's `HypergraphPlot` is the
   model). Deterministic, like `GraphPlot`.
 - **Layout**: the vertices are placed by the stress layout of the star

@@ -106,6 +106,8 @@ Out[12]= "aef"
 
 - Source: [`src/strings/stringdrop.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringdrop.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 - Tests: [`tests/test_strings.c`](https://github.com/stblake/mathilda/blob/main/tests/test_strings.c)
 

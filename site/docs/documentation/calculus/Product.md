@@ -73,7 +73,7 @@ In[13]:= Product[Gamma[i], {i, 1, n-1}]
 Out[13]= BarnesG[n]
 
 In[14]:= Product[1 + c/k^2, {k, 1, Infinity}]
-Out[14]= Sinh[Pi Sqrt[c]]/(Pi Sqrt[c])
+Out[14]= Sinh[Sqrt[c] Pi]/(Sqrt[c] Pi)
 
 In[15]:= Product[1 + (1/3)^(2^k), {k, 0, Infinity}]
 Out[15]= 3/2
@@ -205,10 +205,10 @@ factor. When every stage falls through, `Product[...]` is returned unevaluated.
 
 - Source: [`src/product/product.c`](https://github.com/stblake/mathilda/blob/main/src/product/product.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_divisors.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisors.c)
-- Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
 
 ## Notes & additional examples
 

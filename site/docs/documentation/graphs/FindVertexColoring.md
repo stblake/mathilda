@@ -141,7 +141,7 @@ budget is only the backstop for an unattended run.
 
 - `Protected`. The number of distinct colours equals the chromatic number, and
   no edge joins two vertices of equal colour. Edge direction is ignored.
-- Minimality is proven by exact search (Wolfram's `"BacktrackingDS"` method)
+- Minimality is proven by exact search (the reference's `"BacktrackingDS"` method)
   seeded by DSATUR upper and clique lower bounds.
 - Exact colouring is NP-hard, so there are two guards, and exceeding either
   returns the expression unevaluated — never a valid-but-larger colouring:
@@ -154,7 +154,7 @@ budget is only the backstop for an unattended run.
 - Cost is driven by density, not vertex count: a sparse 128-vertex graph
   answers instantly, while a dense one may exhaust the budget and refuse.
 - `FindVertexColoring[g, {c1, ...}]` and `FindVertexColoring[g, l]`
-  (Mathematica's colour-list forms) are not implemented and stay unevaluated.
+  (the reference's colour-list forms) are not implemented and stay unevaluated.
 
 **Attributes:** `Protected`.
 

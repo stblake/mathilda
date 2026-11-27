@@ -72,7 +72,7 @@ raises `AssociationMap::invrlf` through the message funnel.
 
 ## References
 
-**See also:** [Nothing](../../lists-and-iteration/Nothing/)
+**See also:** [Nothing](../../lists-and-iteration/Nothing/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/)
 
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §11 (hash tables, open addressing).
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
@@ -80,6 +80,7 @@ raises `AssociationMap::invrlf` through the message funnel.
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 
 ## Notes & additional examples
 

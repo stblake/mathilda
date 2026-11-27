@@ -74,7 +74,7 @@ itself something that would otherwise evaluate.
 
 ## References
 
-**See also:** [GroupBy](../../data-structures/GroupBy/), [SortBy](../../data-structures/SortBy/), [JoinAcross](../../data-structures/JoinAcross/), [MapAt](../../data-structures/MapAt/), [Extract](../../structural-manipulation/Extract/)
+**See also:** [GroupBy](../../data-structures/GroupBy/), [SortBy](../../data-structures/SortBy/), [JoinAcross](../../data-structures/JoinAcross/), [MapAt](../../data-structures/MapAt/), [ReplacePart](../../assignment-and-rules/ReplacePart/), [Extract](../../structural-manipulation/Extract/)
 
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

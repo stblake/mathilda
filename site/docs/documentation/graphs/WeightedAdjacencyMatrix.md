@@ -79,7 +79,7 @@ in the matrix. Returns `NULL` (unevaluated) for a non-graph argument.
 - `Protected`. Equal to `AdjacencyMatrix[g]` exactly when `g` has no
   `EdgeWeight` (every weight defaults to `1`). Undirected edges put their weight
   in both symmetric positions.
-- Mathematica returns a `SparseArray`; Mathilda returns a dense matrix.
+- The reference returns a `SparseArray`; Mathilda returns a dense matrix.
 - Unevaluated on a non-graph.
 
 **Attributes:** `Protected`.
@@ -90,6 +90,7 @@ in the matrix. Returns `NULL` (unevaluated) for a non-graph argument.
 
 - Source: [`src/graph/wtadjmat.c`](https://github.com/stblake/mathilda/blob/main/src/graph/wtadjmat.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

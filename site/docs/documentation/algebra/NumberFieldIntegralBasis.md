@@ -33,7 +33,7 @@ Z[zeta_8]
 
 ```mathematica
 In[3]:= N[NumberFieldIntegralBasis[E^(I Pi/4)]]
-Out[3]= {1.0, 0.707107 + 0.707107*I, 6.12323e-17 + 1.0*I, -0.707107 + 0.707107*I}
+Out[3]= {1.0, 0.707107 + 0.707107*I, 0.0 + 1.0*I, -0.707107 + 0.707107*I}
 ```
 
 ```mathematica
@@ -122,6 +122,7 @@ presentation).
 - The FLINT library (https://flintlib.org), `qqbar` module, `fmpz_mat` Hermite normal form (`fmpz_mat_hnf`), and the number-field maximal-order layer.
 - Source: [`src/poly/numberfieldintegralbasis.c`](https://github.com/stblake/mathilda/blob/main/src/poly/numberfieldintegralbasis.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_numberfieldintegralbasis.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numberfieldintegralbasis.c)
 
 ## Notes & additional examples

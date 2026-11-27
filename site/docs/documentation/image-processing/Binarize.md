@@ -7,7 +7,7 @@
 
 **`Binarize[image]`**
 
-thresholds image by Otsu's method (see FindThreshold), giving a "Bit" image. Binarize\[image, t\] thresholds at t. A pixel STRICTLY ABOVE the threshold becomes 1, so a pixel exactly at it becomes 0 -- which matters, because "above" and "at or above" differ on exactly the pixels a threshold was chosen to sit between. A colour image is reduced to luminance first.
+thresholds image by Otsu's method (see FindThreshold), giving a "Bit" image (a one-level image, which Otsu cannot split, at 0.5). Binarize\[image, {t1, t2}\] gives 1 for values in \[t1, t2\]. Binarize\[image, t\] thresholds at t. A pixel STRICTLY ABOVE the threshold becomes 1, so a pixel exactly at it becomes 0 -- which matters, because "above" and "at or above" differ on exactly the pixels a threshold was chosen to sit between. A colour image is reduced to luminance first.
 
 ## Examples (41)
 
@@ -178,6 +178,7 @@ declines; with the default it declines on a single-value image.
 - N. Otsu, *A threshold selection method from gray-level histograms*, IEEE Trans. Systems, Man, and Cybernetics **9** (1979) 62-66.
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

@@ -48,6 +48,10 @@ In[7]:= Which[x > 0, pos, x < 0, neg, True, zero]
 Out[7]= Which[x > 0, pos, x < 0, neg, True, zero]
 ```
 
+## Options & behaviour
+
+**Wave 5 G8.** A test wrapped in `Unevaluated` is evaluated without the wrapper: `Which[Unevaluated[1 > 0], 1]` is `1`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_which` is `ATTR_HOLDALL`, so every argument arrives unevaluated. It requires an even argument count (test/value pairs); an odd count returns `NULL` (unevaluated usage error) and `Which[]` returns `Null`. It walks the pairs in order, calling `evaluate` on each test in turn. A test that reduces to the interned symbol `True` makes the handler return a copy of the corresponding held value (which the outer evaluator then reduces). A test that reduces to `False` is dropped and iteration continues. An inconclusive test (anything else) short-circuits the scan: the builtin rebuilds `Which[t_i_eval, v_i, ...remaining...]` with the inconclusive test in its already-evaluated form and the remaining arguments copied unevaluated, so re-evaluation does not redo earlier `False` tests. If every test is `False`, it returns `Null`.
@@ -63,13 +67,14 @@ Out[7]= Which[x > 0, pos, x < 0, neg, True, zero]
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [If](../../control-flow/If/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [If](../../control-flow/If/), [Unevaluated](../../expression-information/Unevaluated/)
 
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_cond.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cond.c)
 
 ## Notes & additional examples
 

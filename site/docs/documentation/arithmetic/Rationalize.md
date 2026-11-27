@@ -32,30 +32,55 @@ Rationalize threads over compound expressions and Complex\[re, im\], so e.g. Rat
 
 </details>
 
-## Examples (6)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Basic examples (7)
+
+```mathematica
+In[1]:= Rationalize[6.75]
+Out[1]= 27/4
+
+In[2]:= Rationalize[N[Pi]]
+Out[2]= 3.14159
+
+In[3]:= Rationalize[N[Pi], 0]
+Out[3]= 245850922/78256779
+
+In[4]:= Rationalize[Pi, 1/100]
+Out[4]= 22/7
+
+In[5]:= Rationalize[1.2 + 6.7 x]
+Out[5]= 6/5 + 67/10 x
+
+In[6]:= N[Pi - Rationalize[N[Pi, 30], 0], 5]
+Out[6]= -8.6578*^-36
+
+In[7]:= Rationalize[1.*^20, 0]
+Out[7]= 100000000000000000000
+```
 
 ### Applications (6)
 
 ```mathematica
-In[1]:= Rationalize[0.5]
-Out[1]= 1/2
+In[8]:= Rationalize[0.5]
+Out[8]= 1/2
 
-In[2]:= Rationalize[N[Pi], 10^-4]
-Out[2]= 333/106
+In[9]:= Rationalize[N[Pi], 10^-4]
+Out[9]= 333/106
 
-In[3]:= Rationalize[1.2 + 6.7 x]
-Out[3]= 6/5 + 67/10 x
+In[10]:= Rationalize[1.2 + 6.7 x]
+Out[10]= 6/5 + 67/10 x
 
-In[4]:= Rationalize[N[GoldenRatio], 10^-6]
-Out[4]= 1597/987
+In[11]:= Rationalize[N[GoldenRatio], 10^-6]
+Out[11]= 1597/987
 
-In[5]:= Rationalize[N[Pi, 40], 10^-10]
-Out[5]= 312689/99532
+In[12]:= Rationalize[N[Pi, 40], 10^-10]
+Out[12]= 312689/99532
 
-In[6]:= Rationalize[N[E], 0]
-Out[6]= 325368125/119696244
+In[13]:= Rationalize[N[E], 0]
+Out[13]= 268876667/98914198
 ```
 
 ## Algorithm
@@ -107,15 +132,47 @@ Memory ------ The core algorithm allocates / clears its own mpz_t scratch. The c
 
 **Threading.** Rationalize descends through expression structure: a compound subexpression that is itself `NumericQ` (e.g. `Sqrt[2]`, `Exp[Sqrt[2]]`) is numericalised via the `N` pipeline and then rationalised end-to-end; otherwise the head and arguments are recursively rationalised and re-evaluated so `Rationalize[1.2 + 6.7 x]` becomes `6/5 + (67 x)/10`.
 
+- `Protected`. Threads over the structure of `x` (`Plus`, `Times`, `Complex`,
+  lists, ...); held forms are not entered. In the tolerance and zero forms a
+  numeric quantity (`Pi`, `Sqrt[2]`, `Exp[Sqrt[2]]`) is numericalised and
+  converted as a unit.
+- **Exact arithmetic throughout** (v0.6178). A machine or arbitrary-precision
+  number is a dyadic rational `m 2^e`, and every mode works on that exact value
+  in GMP rationals, so nothing rounds:
+  - every magnitude is handled, from subnormals to `1.*^308`; a number whose unit
+    in the last place is at least 1 is an integer and is returned exactly;
+  - an arbitrary-precision number keeps its own precision:
+    `Rationalize[N[Pi, 30], 0]` is within `2 10^-30` of `Pi`;
+  - the tolerance may be any exact or approximate number, bignum denominators
+    included (`Rationalize[N[Pi, 30], 10^-20]`). When it is finer than a machine
+    number resolves, a numeric quantity is numericalised at enough precision to
+    meet it (`Rationalize[Sqrt[2], 10^-30]`);
+  - exact numbers are converted exactly in the tolerance form
+    (`Rationalize[10^30 + 1, 1/2]`) and unchanged otherwise.
+- **`dx = 0`.** The answer is the simplest rational strictly inside the rounding
+  interval of `x`: half the gap to each neighbouring number, where the gap below
+  a power of two is half the gap above, and the endpoints are excluded because a
+  value exactly halfway may round to the neighbour.
+- **No tolerance.** The continued-fraction convergents of the exact value are
+  walked until the denominator passes the noise threshold
+  `sqrt(10^-4 / (eps |x|))`, `eps = 2^(1 - precision)`; past it a "match" is an
+  artefact of the last bits. So `N[Pi]` is left alone, and `N[1234567/7654321,
+  40]` is recovered while its machine value is not. The integer convergent is
+  always eligible (`Rationalize[1.*^12]` is `1000000000000`).
+- A non-numeric or negative tolerance leaves the call unevaluated.
+
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/)
+
 - Source: [`src/rationalize.c`](https://github.com/stblake/mathilda/blob/main/src/rationalize.c)
-- Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_chop.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chop.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
-- Tests: [`tests/test_rationalize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_rationalize.c)
+- Tests: [`tests/test_factor_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_regressions.c)
 
 ## Notes & additional examples
 

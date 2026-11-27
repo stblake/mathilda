@@ -105,13 +105,14 @@ FLINT is unavailable.
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/)
+**See also:** [I](../../mathematical-constants/I/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Pi](../../mathematical-constants/Pi/)
 
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138 (Springer, 1993), §4.1 (algebraic integers and minimal polynomials).
 - The FLINT library (https://flintlib.org), `qqbar` module — exact real and complex algebraic numbers via minimal polynomial plus isolating enclosure.
 - Source: [`src/poly/algebraicintegerq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/algebraicintegerq.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_numberfieldintegralbasis.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numberfieldintegralbasis.c)
 
 ## Notes & additional examples

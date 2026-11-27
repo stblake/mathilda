@@ -314,3 +314,7 @@ Out[2]= Integrate[1/z, {z, -1, 1}]
   integrals.
 - [Calculus tutorial](../08-calculus.md) — `Integrate`, `D`, `Series`, `Limit`.
 - `?Integrate`LineIntegral` in the REPL for the built-in help string.
+
+---
+
+Next: **[Integration by differentiation under the integral sign](diffunderint.md)** · [All integration methods](index.md)

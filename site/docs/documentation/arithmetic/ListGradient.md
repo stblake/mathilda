@@ -111,6 +111,8 @@ Out[12]= {1/2, 3/2, 5/2, 7/2, 9/2}
 > (`Integer`/`Rational`) arrays likewise compute on the exact/symbolic `List`
 > path, retaining full precision.
 
+A ragged array is `ListGradient::rect` and stays unevaluated.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_list_gradient` is a from-first-principles port of
@@ -192,6 +194,7 @@ declines.
 - B. Fornberg, *Generation of finite difference formulas on arbitrarily spaced grids*, Math. Comp. **51** (1988) 699-706.
 - Source: [`src/list/list_gradient.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_gradient.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_list_gradient.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list_gradient.c)
 
 ## Notes & additional examples

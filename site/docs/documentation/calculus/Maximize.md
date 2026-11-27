@@ -16,11 +16,11 @@ as Minimize, for the global maximum.
 <details>
 <summary>Notes</summary>
 
-Maximize (Protected, not HoldAll) shares Minimize's engine, options, and constraint/domain handling; internally it maximises by minimising -f and negates the objective value in the result.  Returns {f\_max, {x -\> x\_max, ...}}.
+Maximize (Protected, not HoldAll) shares Minimize's engine, scope, the TimeConstraint option (bounding the whole call), and constraint/domain handling; internally it maximises by minimising -f and negates the objective value in the result.  Returns {f\_max, {x -\> x\_max, ...}}, {Infinity, {x -\> Indeterminate, ...}} with Maximize::natt when f is unbounded above, or {-Infinity, ...} with Maximize::infeas when the constraints are infeasible.
 
 </details>
 
-## Examples (28)
+## Examples (29)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -62,11 +62,11 @@ In[9]:= Minimize[(x y - 3)^2 + 1, {x, y}]
 Out[9]= {1, {x -> -1, y -> -3}}
 ```
 
-### Worked examples (9)
+### Worked examples (10)
 
 ```mathematica
 In[10]:= Minimize[{x^2+y^2, (x-2)^2+(y-3)^2==1}, {x,y}]
-Out[10]= {1/169 (-39 + 3 Sqrt[13])^2 + 1/169 (-26 + 2 Sqrt[13])^2, {x -> -1/13 (-26 + 2 Sqrt[13]), y -> -1/13 (-39 + 3 Sqrt[13])}}
+Out[10]= {14 - 2 Sqrt[13], {x -> 2 - 2/Sqrt[13], y -> 3 - 3/Sqrt[13]}}
 
 In[11]:= Power[g, p/q]
 Out[11]= g^(p/q)
@@ -86,11 +86,14 @@ Out[15]= {-7, {x -> -4, y -> -3}}
 In[16]:= Minimize[{x^2+y^2, x+y>=3 && 0<=x<=5 && 0<=y<=5}, {x,y}, Integers]
 Out[16]= {5, {x -> 2, y -> 1}}
 
-In[17]:= Minimize[(x y - 3)^2 + 1, {x, y}]
-Out[17]= {1, {x -> -1, y -> -3}}
+In[17]:= Maximize[{60a+100b+120c, 10a+20b+30c<=50 && 0<=a<=1 && 0<=b<=1 && 0<=c<=1}, {a,b,c}, Integers]
+Out[17]= {220, {a -> 0, b -> 1, c -> 1}}
 
-In[18]:= Minimize[{x + y, x <= y^2}, {x, y}]
-Out[18]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[18]:= Minimize[(x y - 3)^2 + 1, {x, y}]
+Out[18]= {1, {x -> -1, y -> -3}}
+
+In[19]:= Minimize[{(x^2+1)/(x+1), x > -1}, x]
+Out[19]= {-2 + 2 Sqrt[2], {x -> -1 + Sqrt[2]}}
 ```
 
 ### Applications (10)
@@ -98,71 +101,71 @@ Out[18]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
 A double-hump quartic: the two global maxima at x = -1 and x = 1 tie, and one is reported
 
 ```mathematica
-In[19]:= Maximize[-x^4 + 2 x^2 + 1, x]
-Out[19]= {2, {x -> -1}}
+In[20]:= Maximize[-x^4 + 2 x^2 + 1, x]
+Out[20]= {2, {x -> -1}}
 ```
 
 An equality constraint: largest product for a fixed sum
 
 ```mathematica
-In[20]:= Maximize[{x y, x + y == 10}, {x, y}]
-Out[20]= {25, {x -> 5, y -> 5}}
+In[21]:= Maximize[{x y, x + y == 10}, {x, y}]
+Out[21]= {25, {x -> 5, y -> 5}}
 ```
 
 A linear objective on a disk: the maximum is on the boundary in the gradient direction
 
 ```mathematica
-In[21]:= Maximize[{x + 2 y, x^2 + y^2 <= 5}, {x, y}]
-Out[21]= {5, {x -> 1, y -> 2}}
+In[22]:= Maximize[{x + 2 y, x^2 + y^2 <= 5}, {x, y}]
+Out[22]= {5, {x -> 1, y -> 2}}
 ```
 
 A small linear program solved exactly: the optimum is at the vertex (4, 0)
 
 ```mathematica
-In[22]:= Maximize[{3 x + 2 y, x + y <= 4 && x + 3 y <= 6 && x >= 0 && y >= 0}, {x, y}]
-Out[22]= {12, {x -> 4, y -> 0}}
+In[23]:= Maximize[{3 x + 2 y, x + y <= 4 && x + 3 y <= 6 && x >= 0 && y >= 0}, {x, y}]
+Out[23]= {12, {x -> 4, y -> 0}}
 ```
 
 A Lagrange-multiplier problem with an irrational optimal point
 
 ```mathematica
-In[23]:= Maximize[{x^2 y, x^2 + y^2 == 3}, {x, y}]
-Out[23]= {2, {x -> -Sqrt[2], y -> 1}}
+In[24]:= Maximize[{x^2 y, x^2 + y^2 == 3}, {x, y}]
+Out[24]= {2, {x -> -Sqrt[2], y -> 1}}
 ```
 
 A radical objective, made polynomial with auxiliary variables
 
 ```mathematica
-In[24]:= Maximize[{Sqrt[x] + Sqrt[1 - x], 0 <= x <= 1}, x]
-Out[24]= {Sqrt[2], {x -> 1/2}}
+In[25]:= Maximize[{Sqrt[x] + Sqrt[1 - x], 0 <= x <= 1}, x]
+Out[25]= {Sqrt[2], {x -> 1/2}}
 ```
 
 The Integers domain: the region is bounded by its continuous relaxation and then enumerated exactly
 
 ```mathematica
-In[25]:= Maximize[{x y, x^2 + y^2 <= 8 && x >= 0}, {x, y}, Integers]
-Out[25]= {4, {x -> 2, y -> 2}}
+In[26]:= Maximize[{x y, x^2 + y^2 <= 8 && x >= 0}, {x, y}, Integers]
+Out[26]= {4, {x -> 2, y -> 2}}
 ```
 
 Unbounded above: returns Infinity and emits Maximize::natt
 
 ```mathematica
-In[26]:= Maximize[x^3 - x, x]
-Out[26]= {Infinity, {x -> Indeterminate}}
+In[27]:= Maximize[x^3 - x, x]
+Out[27]= {Infinity, {x -> Indeterminate}}
 ```
 
 An empty region: -Infinity and Maximize::infeas
 
 ```mathematica
-In[27]:= Maximize[{x, x^2 + 1 <= 0}, x]
-Out[27]= {-Infinity, {x -> Indeterminate}}
+In[28]:= Maximize[{x, x^2 + 1 <= 0}, x]
+Out[28]= {-Infinity, {x -> Indeterminate}}
 ```
 
 Transcendental objectives are not handled yet, so the call stays unevaluated
 
 ```mathematica
-In[28]:= Maximize[Sin[x], x]
-Out[28]= Maximize[Sin[x], x]
+In[29]:= Maximize[Sin[x], x]
+Out[29]= Maximize[Sin[x], x]
 ```
 
 ## Algorithm
@@ -199,7 +202,9 @@ Scope this release (see docs/spec/builtins/numerical_calculus.md):
       False) reports -Infinity; an un-attained infimum declines.
 ```
 
-Deferred (declines, never guesses): transcendental closed forms, parametric Piecewise answers, CONSTRAINED or non-attained positive-dimensional minima, general not-attained-under-constraints via quantifier elimination, exact Integers/ILP optimisation.
+Later scope (see the per-stage comments): separable sums, rational and radical objectives, univariate Abs/piecewise, the compact-region shortcut, equality elimination, and bounded Integers-domain problems. Deferred (declines, never guesses): transcendental closed forms, parametric Piecewise answers, non-attained minima, mixed integer/continuous problems.
+
+Time: TimeConstraint bounds the WHOLE call through one per-call deadline (g_mz_deadline) that clamps every internal probe, and a declined call is memoised for the rest of the top-level evaluation (mz_memo_*), so the evaluator's re-examination of the unevaluated call does not repeat it.
 
 Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the variables are unbound symbols that evaluate to themselves, so the objective and constraints arrive in symbolic form and the engine proceeds by value-preserving substitution (D, Solve, Reduce).
 
@@ -215,14 +220,17 @@ Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the vari
 
 ## References
 
-**See also:** [Minimize](../../calculus/Minimize/), [NMinimize](../../numerical-calculus/NMinimize/), [NMaximize](../../numerical-calculus/NMaximize/), [HoldAll](../../expression-information/HoldAll/), [Solve](../../solutions-of-equations/Solve/), [Reduce](../../solutions-of-equations/Reduce/), [Sqrt](../../arithmetic/Sqrt/), [Abs](../../arithmetic/Abs/)
+**See also:** [Minimize](../../calculus/Minimize/), [Max](../../data-structures/Max/), [Min](../../data-structures/Min/), [Piecewise](../../control-flow/Piecewise/), [Abs](../../arithmetic/Abs/), [NMinimize](../../numerical-calculus/NMinimize/), [NMaximize](../../numerical-calculus/NMaximize/), [HoldAll](../../expression-information/HoldAll/)
 
 - H. W. Kuhn and A. W. Tucker, *Nonlinear programming*, Proc. Second Berkeley Symp. on Mathematical Statistics and Probability (1951) 481–492 — the KKT stationarity system enumerated per active set.
 - F. John, *Extremum problems with inequalities as subsidiary conditions*, in Studies and Essays Presented to R. Courant (Interscience, 1948) 187–204 — the singular candidates that complete the compact-region search.
 - G. E. Collins, *Quantifier elimination for real closed fields by cylindrical algebraic decomposition*, LNCS 33 (1975) 134–183 — the CAD behind the Reduce/Resolve certificates.
 - Source: [`src/calculus/minimize.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/minimize.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
-- Tests: [`tests/test_minimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_minimize.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
+- Tests: [`tests/test_lean_verify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_verify.c)
 
 ## Notes & additional examples
 

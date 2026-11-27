@@ -140,15 +140,21 @@ of `expr`.
   | `{m, n}` | elements `m` through `n` inclusive |
   | `{m, n, s}` | elements `m` through `n` in steps of `s` |
 
+- A visible `NDArray` argument threads as its List does:
+  `Thread[f[NDArray[{3, 1, 2}], {a, b, c}]]` is `{f[3, a], f[1, b], f[2, c]}`.
+
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [NDArray](../../linear-algebra/NDArray/)
+
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
-- Tests: [`tests/test_mapthread.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mapthread.c)
-- Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
-- Tests: [`tests/test_thread.c`](https://github.com/stblake/mathilda/blob/main/tests/test_thread.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 
 ## Notes & additional examples
 

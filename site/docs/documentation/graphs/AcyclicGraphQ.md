@@ -141,6 +141,7 @@ argument also returns `False` (it is a predicate), never unevaluated.
 - A. B. Kahn, *Topological sorting of large networks*, Comm. ACM **5** (1962) 558-562.
 - Source: [`src/graph/acyclic.c`](https://github.com/stblake/mathilda/blob/main/src/graph/acyclic.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 

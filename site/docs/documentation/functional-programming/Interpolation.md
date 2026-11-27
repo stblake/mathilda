@@ -82,7 +82,7 @@ High-precision data -> high-precision result
 
 ```mathematica
 In[7]:= Interpolation[N[{1, 2, 3, 5, 8, 5}, 30], Method -> "Spline"][N[5/2, 30]]
-Out[7]= 2.473086124401913875598086124405
+Out[7]= 2.47308612440191387559808612440
 ```
 
 Periodic: f[x] wraps with period = data span (5)
@@ -211,12 +211,15 @@ tensor-product piecewise cubic Hermite.
 
 ## References
 
-**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001).
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_interp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

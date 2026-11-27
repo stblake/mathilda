@@ -105,10 +105,11 @@ every cell is a colour, a raw pixel-grid renderer. Defaults `Frame -> True`,
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [DensityPlot](../../graphics/DensityPlot/), [HoldAll](../../expression-information/HoldAll/), [CMYKColor](../../graphics/CMYKColor/), [AspectRatio](../../other-advanced/AspectRatio/), [Frame](../../other-advanced/Frame/), [ImageSize](../../other-advanced/ImageSize/)
+**See also:** [Frame](../../other-advanced/Frame/), [ComplexPlot](../../graphics/ComplexPlot/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [DensityPlot](../../graphics/DensityPlot/), [HoldAll](../../expression-information/HoldAll/), [CMYKColor](../../graphics/CMYKColor/), [AspectRatio](../../other-advanced/AspectRatio/)
 
 - Source: [`src/graphics/arrayplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/arrayplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 
 ## Notes & additional examples

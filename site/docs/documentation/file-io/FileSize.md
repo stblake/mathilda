@@ -100,14 +100,18 @@ current working directory; `$Path` is not searched. `ATTR_PROTECTED`.
 - `"name"` is interpreted relative to the current working directory. `$Path` is not searched.
 - Implemented with `stat()`, so symbolic links are followed and the target file's size is reported.
 - Returns `$Failed` and prints a `FileSize::nffil` message when the file cannot be found. The message respects `Quiet[]` and is visible to `Check[]`.
+- `File["name"]` (and a leading `~`) is accepted.
 - Leaves the call unevaluated when given the wrong arity, a symbolic argument, or any non-string atom.
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [$Path](../../file-io/$Path/)
+
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 
 ## Notes & additional examples

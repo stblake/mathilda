@@ -11,7 +11,11 @@ Gives a machine-precision numerical approximation of expr.
 
 **`N[expr, n]`**
 
-Gives a numerical approximation to n decimal digits. Requires a USE\_MPFR build; without it, a warning is emitted and machine precision is used.
+Gives a numerical approximation to n decimal digits. Requires a USE\_MPFR build; without it, a warning is emitted and machine precision is used. When the evaluation cancels, the working precision rises until n digits are certified, up to n + $MaxExtraPrecision digits (N::meprec beyond that).
+
+**`N[expr, {p, a}]`**
+
+Precision goal p and accuracy goal a; p is used (a when p is Infinity).
 
 ## Examples (12)
 
@@ -24,7 +28,7 @@ In[1]:= N[Sin[3141592653589793238]]
 Out[1]= -0.446315
 
 In[2]:= N[Sin[3141592653589793238], 30]
-Out[2]= -0.4463151633593201122016036193238
+Out[2]= -0.446315163359320112201603619324
 ```
 
 ### Scope (2)
@@ -41,10 +45,10 @@ Out[4]= Infinity
 
 ```mathematica
 In[5]:= N[1/10^30]
-Out[5]= 1e-30
+Out[5]= 1.0*^-30
 
 In[6]:= N[10^400/3]
-Out[6]= 3.333333333333333e+399
+Out[6]= 3.33333*^399
 ```
 
 ### Applications (6)
@@ -54,19 +58,19 @@ In[7]:= N[Sqrt[2]]
 Out[7]= 1.41421
 
 In[8]:= N[2/7, 15]
-Out[8]= 0.2857142857142856
+Out[8]= 0.285714285714286
 
 In[9]:= N[Pi, 40]
-Out[9]= 3.1415926535897932384626433832795028841971
+Out[9]= 3.141592653589793238462643383279502884197
 
 In[10]:= N[Zeta[3], 40]
-Out[10]= 1.2020569031595942853997381615114499907651
+Out[10]= 1.202056903159594285399738161511449990765
 
 In[11]:= N[Gamma[1/3], 35]
-Out[11]= 2.67893853470774763365569294097467764
+Out[11]= 2.6789385347077476336556929409746776
 
 In[12]:= N[EulerGamma, 30]
-Out[12]= 0.5772156649015328606065120900823
+Out[12]= 0.577215664901532860606512090082
 ```
 
 ## Algorithm
@@ -85,18 +89,18 @@ This file implements `N[expr]` / `N[expr, prec]`. Phase 1 targets machine-precis
 
 **Data structures.** `NumericSpec { mode, bits }`; arbitrary-precision values are `EXPR_MPFR` wrapping an `mpfr_t`. `N` is registered `LISTABLE | PROTECTED`, so threading over lists happens in the evaluator before the builtin runs.
 
-**Attributes:** `Listable`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [Pi](../../mathematical-constants/Pi/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [Integrate](../../calculus/Integrate/), [NSum](../../numerical-calculus/NSum/), [NProduct](../../numerical-calculus/NProduct/), [NIntegrate](../../numerical-calculus/NIntegrate/)
 
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 
 ## Notes & additional examples
 

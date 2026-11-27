@@ -62,6 +62,10 @@ In[9]:= AdjacencyList[Graph[{1 -> 2, 2 -> 3}], 3]
 Out[9]= {}
 ```
 
+## Options & behaviour
+
+- `AdjacencyList[g, patt]`: the vertices adjacent to some vertex matching `patt`, each once, in `VertexList` order (`AdjacencyList[PathGraph[3], 1 | 3]` is `{2}`).
+
 ## Algorithm
 
 adjlist.c - AdjacencyList[g] and AdjacencyList[g, v].
@@ -71,6 +75,12 @@ Neighbors of v: successors for directed edges (v -> u yields u), and both endpoi
 ```text
 AdjacencyList[g]     -> {neighbors(v1), neighbors(v2), ...} in vertex order.
 AdjacencyList[g, v]  -> neighbors(v).
+```
+
+AdjacencyList[g, patt] -> the neighbours of every vertex matching patt,
+
+```text
+                        in VertexList order.
 ```
 
 Memory (SPEC section 4): returns freshly-allocated lists; evaluator frees res.
@@ -109,6 +119,7 @@ graph, and `AdjacencyList[g, v]` returns `NULL` when `v` is not a vertex of `g`.
 
 - Source: [`src/graph/adjlist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/adjlist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

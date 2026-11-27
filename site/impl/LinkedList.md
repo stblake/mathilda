@@ -1,0 +1,11 @@
+---
+source:
+  - src/linkedlist.c
+  - src/linkedlist.h
+  - src/ds_ops.c
+---
+**Algorithm.** `builtin_linkedlist` has three forms. `LinkedList[]` gives `ll_new()`. `LinkedList[ll]` gives an independent shallow copy (`ll_copy`). `LinkedList[list]` (a List, packed List or `NDArray`) appends the elements with `ll_append_elements`. Any other argument gives `LinkedList::list`. The result is an `EXPR_LINKEDLIST` atom wrapping a reference-counted payload, so assignment and argument passing share one list. `AppendTo`, `PrependTo`, `Push`, `Pop`, `PopFirst` and Part assignment change it in place. Every other head reaches it through the `ROW_LINKEDLIST` row of the data-structure registry in `ds_ops.c`. Those heads read elements per slot (`ll_get`, `ll_seq_view` over an `ll_copy` snapshot) or gather raw machine buffers for numeric kernels (`ll_gather`). A head that gives a List for a List builds a new LinkedList directly (`ll_push_back_from`, `ll_append_range`). Only `Normal` builds a List, and `Internal`LinkedListConversionCount[]` counts every such conversion so that the surface audit can assert it.
+
+**Data structures.** A deque of two runs. The front run grows on prepend, the back run grows on append, and the logical order is `reverse(front) ++ back`. Each run is a chain of chunks with doubling capacity: chunk `k` holds `LL_B << k` slots, with `LL_B = 8`. A directory finds slot `j` with one count-leading-zeros (`__builtin_clzll`), so there is no pointer chasing and elements never move when the list grows. While every element is a machine number of one kind, slots hold raw `int64_t`, `double` or `(re, im)` pairs (`LL_I64`, `LL_REAL`, `LL_CPLX`). The first element that does not fit converts the list to `LL_BOXED` once. A queue that pops at the front rebases its live slots when the dead prefix is at least as large as the live part, which keeps memory `O(live)`. `ll_would_cycle` rejects storing a list into itself (`::llcyc`) using an epoch-stamped iterative walk.
+
+**Complexity / limits.** `ll[[i]]`, `ll[[i]] = v`, and append, prepend or pop at either end are `O(1)` (amortised for the rebase). Inserting or deleting in the middle is `O(n)`, as for a List. `ListQ[ll]` is `False`. It prints as `LinkedList[<n>]`.

@@ -91,7 +91,7 @@ reach the head unevaluated. `Hold`, `SetDelayed`, `Function`, `Attributes`,
 Setting it on a head `f` is what makes `f[2 + 3]` stay `f[2 + 3]` rather than reducing to
 `f[5]`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

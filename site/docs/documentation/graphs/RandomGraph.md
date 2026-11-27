@@ -7,7 +7,7 @@
 
 **`RandomGraph[{n, m}]`**
 
-gives a random undirected graph with n vertices and m edges. RandomGraph\[{n, m}, k\] gives a list of k such graphs; memory use grows with k.
+gives a random undirected graph with n vertices and m edges. RandomGraph\[{n, m}, k\] gives a list of k such graphs; memory use grows with k. DirectedEdges -\> True draws m of the n(n-1) directed edges instead. RandomGraph\[BernoulliGraphDistribution\[n, p\]\] includes each of the n(n-1)/2 possible edges with probability p.
 
 ## Examples (9)
 
@@ -55,6 +55,11 @@ In[9]:= Length[RandomGraph[{4, 3}, 5]]
 Out[9]= 5
 ```
 
+## Options & behaviour
+
+- `RandomGraph[{n, m}, DirectedEdges -> True]` samples `m` of the `n(n-1)` directed edges; `Options[RandomGraph]` is `{DirectedEdges -> False}`.
+- `RandomGraph[BernoulliGraphDistribution[n, p]]` (and `[..., k]` for `k` graphs) includes each of the `n(n-1)/2` possible undirected edges with probability `p`, one uniform draw per candidate (it honours `SeedRandom`).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_random_graph` samples from the Erdős–Rényi `G(n, m)` model: a simple
@@ -95,6 +100,7 @@ sub-failure the whole list is discarded. Always undirected.
 - P. Erdős and A. Rényi, *On random graphs I*, Publ. Math. Debrecen **6** (1959) 290-297.
 - Source: [`src/graph/generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_slow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_slow.c)
 - Tests: [`tests/test_graphplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphplot.c)

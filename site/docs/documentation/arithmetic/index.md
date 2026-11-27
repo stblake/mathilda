@@ -1,8 +1,9 @@
 # Arithmetic
 
-53 built-in function(s) in this category.
+58 built-in function(s) in this category.
 
-- [`Abs`](Abs.md) — Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z.  _(Stable)_
+- [`$MaxExtraPrecision`]($MaxExtraPrecision.md) — $MaxExtraPrecision  _(Stable)_
+- [`Abs`](Abs.md) — Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z; exact constants evaluate by a certified sign test (Abs[Pi - 4] = 4 - Pi).  _(Stable)_
 - [`Accumulate`](Accumulate.md) — Accumulate[list]  _(Stable)_
 - [`Accuracy`](Accuracy.md) — Accuracy[x]  _(Stable)_
 - [`Arg`](Arg.md) — Arg[z] gives the argument (phase angle in (-Pi, Pi]) of numeric z; 0 for nonnegative reals, Pi for negative reals.  _(Stable)_
@@ -12,18 +13,19 @@
 - [`ComplexExpand`](ComplexExpand.md) — ComplexExpand[expr]  _(Stable)_
 - [`Conjugate`](Conjugate.md) — Conjugate[z] gives the complex conjugate Re[z] - I Im[z] of numeric z; real and real-valued (Re/Im/Abs/Arg) arguments are returned unchanged.  _(Stable)_
 - [`Differences`](Differences.md) — Differences[list]  _(Stable)_
-- [`DigitCount`](DigitCount.md) — DigitCount[n] gives a list of the counts of digits 1, 2, ..., 9, 0 in the base-10 representation of n.  _(Stable)_
+- [`DigitCount`](DigitCount.md) — DigitCount[n] gives the counts of digits 1, 2, ..., 9, 0 in the decimal digits of n.  _(Stable)_
 - [`DigitSum`](DigitSum.md) — DigitSum[n] gives the sum of the decimal digits of the integer n.  _(Stable)_
-- [`Divide`](Divide.md) — x / y or Divide[x, y] represents x / y; rewritten by the evaluator to  _(Stable)_
+- [`DirectedInfinity`](DirectedInfinity.md) — DirectedInfinity[z] represents an infinite quantity in the direction of the complex number z; it evaluates to the canonical Infinity, -Infinity or c Infinity with c = z/Abs[z], and DirectedInfinity[] (or [0]) to ComplexInfinity.  _(Stable)_
+- [`Divide`](Divide.md) — x / y or Divide[x, y] represents x / y. Machine operands (and machine  _(Stable)_
 - [`Factorial`](Factorial.md) — n! or Factorial[n]  _(Stable)_
 - [`Factorial2`](Factorial2.md) — Factorial2[n] (also typeset n!!) gives the double factorial of n.  _(Stable)_
 - [`FactorialPower`](FactorialPower.md) — FactorialPower[n, k]  _(Stable)_
 - [`Fibonacci`](Fibonacci.md) — Fibonacci[n]  _(Stable)_
 - [`Floor`](Floor.md) — Floor[x]  _(Stable)_
 - [`FractionalPart`](FractionalPart.md) — FractionalPart[x]  _(Stable)_
-- [`FromDigits`](FromDigits.md) — FromDigits[list] constructs an integer from a list of decimal digits, most-significant first.  _(Stable)_
+- [`FromDigits`](FromDigits.md) — FromDigits[list] constructs a number from a list of decimal digits, most significant first.  _(Stable)_
 - [`Im`](Im.md) — Im[z] gives the imaginary part of numeric z, and 0 for real or real-valued (Re/Im/Abs/Arg) arguments.  _(Stable)_
-- [`IntegerDigits`](IntegerDigits.md) — IntegerDigits[n] gives a list of the decimal digits in the integer n.  _(Stable)_
+- [`IntegerDigits`](IntegerDigits.md) — IntegerDigits[n] gives the list of the decimal digits of the integer n (sign ignored).  _(Stable)_
 - [`IntegerExponent`](IntegerExponent.md) — IntegerExponent[n, b] gives the highest power of b that divides n.  _(Stable)_
 - [`IntegerLength`](IntegerLength.md) — IntegerLength[n] gives the number of decimal digits in the integer n.  _(Stable)_
 - [`IntegerPart`](IntegerPart.md) — IntegerPart[x]  _(Stable)_
@@ -33,8 +35,10 @@
 - [`MantissaExponent`](MantissaExponent.md) — MantissaExponent[x] gives a list {m, e} containing the mantissa and exponent of the real number x, such that x = m * 10^e and 1/10 <= |m| < 1 (or m = 0 when x = 0).  _(Stable)_
 - [`Minus`](Minus.md) — Minus[x] is the arithmetic negation of x, equivalent to -x (Times[-1, x]).  _(Stable)_
 - [`Mod`](Mod.md) — Mod[m, n]  _(Stable)_
+- [`Multinomial`](Multinomial.md) — Multinomial[n1, n2, ...]  _(Stable)_
 - [`N`](N.md) — N[expr]  _(Stable)_
 - [`NonCommutativeMultiply`](NonCommutativeMultiply.md) — a ** b ** c or NonCommutativeMultiply[a, b, c]  _(Stable)_
+- [`Overflow`](Overflow.md) — Overflow[]  _(Stable)_
 - [`Plus`](Plus.md) — x + y + ... or Plus[x, y, ...] represents a sum of terms.  _(Stable)_
 - [`Power`](Power.md) — x ^ y or Power[x, y] represents x to the power y.  _(Stable)_
 - [`Precision`](Precision.md) — Precision[x]  _(Stable)_
@@ -50,8 +54,9 @@
 - [`Round`](Round.md) — Round[x]  _(Stable)_
 - [`SetAccuracy`](SetAccuracy.md) — SetAccuracy[x, n]  _(Stable)_
 - [`SetPrecision`](SetPrecision.md) — SetPrecision[x, n]  _(Stable)_
-- [`Sign`](Sign.md) — Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z.  _(Stable)_
+- [`Sign`](Sign.md) — Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z; exact constants such as Pi - 3 or I Pi use a certified sign test.  _(Stable)_
 - [`Sqrt`](Sqrt.md) — Sqrt[z]  _(Stable)_
 - [`Subtract`](Subtract.md) — x - y or Subtract[x, y] represents x - y; rewritten by the evaluator  _(Stable)_
 - [`Times`](Times.md) — x * y * ... or Times[x, y, ...] represents a product of terms.  _(Stable)_
 - [`Total`](Total.md) — Total[list]  _(Stable)_
+- [`Underflow`](Underflow.md) — Underflow[]  _(Stable)_

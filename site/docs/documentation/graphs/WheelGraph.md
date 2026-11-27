@@ -89,7 +89,7 @@ Out[11]= 7
 **Complexity / limits.** `O(n)` time, `2(n - 1)` edges for `n >= 4`. Non-integer, non-positive, or over 10^8 vertex arguments leave the call unevaluated; options are not supported.
 
 - Undirected on `1..n`; the edge list is the sorted list of pairs `{i, j}`,
-  `i < j`, identical to Wolfram's `EdgeList`.
+  `i < j`, identical to the reference's `EdgeList`.
 - Accepts `n = 1` or `n >= 4`; `n = 2` and `3` would be multigraphs and are
   left unevaluated.
 - Options (`DirectedEdges`, layout options) are not supported: a call with

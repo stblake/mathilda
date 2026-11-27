@@ -101,9 +101,9 @@ expression — is detected exactly (even arbitrarily deep) and aborts the whole 
 - `Insert` removes an existing entry with the inserted key, so the new position
   wins; a non-rule element returns the association unchanged, and an
   out-of-range position or absent key leaves the call unevaluated
-  (Mathematica 15).
+  (the reference).
 - An association used as a `Pick` selector is atomic: the whole expression if
-  it matches the pattern, else `Sequence[]`, as in Mathematica 15 (it no longer
+  it matches the pattern, else `Sequence[]`, as in the reference (it no longer
   builds malformed `Rule[]` nodes).
 
 **Attributes:** `Protected`.
@@ -115,6 +115,8 @@ expression — is detected exactly (even arbitrarily deep) and aborts the whole 
 - Source: [`src/list/pick.c`](https://github.com/stblake/mathilda/blob/main/src/list/pick.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
 
 ## Notes & additional examples

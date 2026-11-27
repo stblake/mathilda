@@ -7,14 +7,7 @@
 
 **`FactorList[poly]`**
 
-gives a list of the irreducible factors of poly together
-
-<details>
-<summary>Notes</summary>
-
-with their exponents, as {factor, exponent} pairs.  A thin wrapper over Factor: options (GaussianIntegers -\> True, Extension -\> {a1, ...}) are forwarded verbatim.  The first element is always the overall numerical factor {c, 1} (it is {1, 1} when there is none); denominator factors of a rational function appear with negative exponents.
-
-</details>
+gives the irreducible factors of poly with their exponents, as {{c, 1}, {f1, e1}, ...}.  The first entry is the numerical factor; a rational one p/q is listed as {p, 1}, {q, -1} ({p, 1} omitted when p is 1).  Denominator factors have negative exponents.  Takes Factor's options (Extension, GaussianIntegers, Modulus, Trig).  FactorList does not thread: a list or an equation is a single factor of itself.
 
 ## Examples (7)
 
@@ -60,7 +53,7 @@ Options are forwarded to Factor
 
 ```mathematica
 In[7]:= FactorList[x^4 - 2, Extension -> Sqrt[2]]
-Out[7]= {{1, 1}, {Sqrt[2] + x^2, 1}, {-Sqrt[2] + x^2, 1}}
+Out[7]= {{-1, 1}, {Sqrt[2] - x^2, 1}, {Sqrt[2] + x^2, 1}}
 ```
 
 ## Algorithm
@@ -133,22 +126,33 @@ pair is always the numerical factor (`{1, 1}` when there is none).
 linear pass over its output. A symbolic structural head — no packed/NDArray or
 `Compile[]` path. `Listable` and `Protected`.
 
-- `Listable`, `Protected`.
-- A thin wrapper over `Factor`: it factors via `Factor[poly, opts...]` (options are forwarded verbatim) and splits the product into `{factor, exponent}` pairs.
-- The first element is always the overall numerical factor `{c, 1}` — it is `{1, 1}` when there is no numerical factor.
+- `Protected`; not `Listable` (v0.6066): `FactorList[{x^2 - 1, x}]` is `{{1, 1}, {{-1 + x^2, x}, 1}}` and an equation is likewise one factor of itself.  `Options[FactorList]` is `Factor`'s.
+- **Sign convention** (v0.6132): each listed polynomial factor has a positive leading coefficient in the order the input's variables first appear, and the constant entry carries the sign, as in the reference: `FactorList[-2 a c + 2 b]` is `{{2, 1}, {b - a c, 1}}`, `FactorList[1 - x]` is `{{-1, 1}, {-1 + x, 1}}`.
+- A thin wrapper over `Factor`: it validates the options under its own name (`FactorList::optx`, `::modp`, ...; it used to wrap an unevaluated `Factor[...]` as a factor), factors via `Factor[poly, opts...]` and splits the product into `{factor, exponent}` pairs.
+- **A power with a symbolic exponent lists its generators** as the reference
+  does: `FactorList[(x + y)^(-3 + 3 e)]` is
+  `{{1, 1}, {(x + y)^e, 3}, {x + y, -3}}`, and `FactorList[x^(1 + e) y^(2 - e)]`
+  is `{{1, 1}, {x^e, 1}, {y^e, -1}, {x, 1}, {y, 2}}`. The generators come right
+  after the constant, in order of appearance, and the ordinary factors keep
+  `FactorList`'s own order.
+- The first element is the overall numerical factor `{c, 1}` — `{1, 1}` when there is none.  A rational factor `p/q` is listed as `{p, 1}, {q, -1}`, the `{p, 1}` dropped when `p` is 1 (v0.6061): `FactorList[-15/2 (x^2 - 1)]` is `{{-15, 1}, {2, -1}, {-1 + x, 1}, {1 + x, 1}}`, `FactorList[(x^2 - 1)/(6 x + 6)]` is `{{6, -1}, {-1 + x, 1}}`.
+- Every factor has a positive leading coefficient (lexicographic, as `CoefficientRules` orders terms), its sign going into the numerical factor: `FactorList[-x - 1]` is `{{-1, 1}, {1 + x, 1}}`, `FactorList[y - x]` is `{{-1, 1}, {x - y, 1}}`. Needed since `-(1 + x)` itself evaluates to `-1 - x` (v0.591).
 - Denominator factors of a rational function appear with negative exponents.
 - `Times @@ Power @@@ FactorList[poly]` reconstructs `poly` (up to `Factor`'s normal form).
 - Because it delegates to `Factor`, the factorisation depth and normal form (factor ordering, `Extension`/`GaussianIntegers` handling) are exactly `Factor`'s.
 
-**Attributes:** `Listable`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Factor](../../algebra/Factor/)
+**See also:** [Factor](../../algebra/Factor/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
 
 - Source: [`src/poly/facpoly_list.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_list.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_factorlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorlist.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
+- Tests: [`tests/test_factor_baseline.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_baseline.c)
+- Tests: [`tests/test_factor_extension.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_extension.c)
 
 ## Notes & additional examples
 

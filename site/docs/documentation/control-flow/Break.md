@@ -90,7 +90,9 @@ rewritten to the inert `Hold[Break[]]`, so feeding it back does not re-trigger.
 
 - Has attribute `Protected`.
 - Takes effect as soon as it is evaluated (e.g. inside an `If` within the body),
-  escaping only the *innermost* enclosing loop.
+  escaping only the *innermost* enclosing loop. Inside a loop it unwinds argument
+  evaluation like a `Throw`, so `Do[Print[If[i == 2, Break[]]], {i, 3}]` leaves the
+  loop instead of printing `Break[]` (audit Break#1).
 - Outside any loop, `Break[]` emits the message `Break::nofwd` and returns
   `Hold[Break[]]` (inert, so feeding it back does not re-trigger).
 
@@ -98,11 +100,14 @@ rewritten to the inert `Hold[Break[]]`, so feeding it back does not re-trigger.
 
 ## References
 
-**See also:** [Do](../../control-flow/Do/), [For](../../control-flow/For/), [While](../../control-flow/While/), [If](../../control-flow/If/)
+**See also:** [Do](../../control-flow/Do/), [For](../../control-flow/For/), [While](../../control-flow/While/), [If](../../control-flow/If/), [Throw](../../control-flow/Throw/)
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_dialog.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dialog.c)
 - Tests: [`tests/test_iter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_iter.c)
+- Tests: [`tests/test_return.c`](https://github.com/stblake/mathilda/blob/main/tests/test_return.c)
 
 ## Notes & additional examples
 

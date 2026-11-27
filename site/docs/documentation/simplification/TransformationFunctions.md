@@ -74,7 +74,7 @@ heap array of borrowed `Expr*` head expressions, freed after the search.
 - The option propagates through `Simplify`'s list / relation threading and
   through the inexact-input rationalise/numericalise path.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

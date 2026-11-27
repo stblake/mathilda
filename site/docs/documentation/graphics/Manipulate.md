@@ -76,7 +76,11 @@ Each control is independently user-driven from the first frame — there is no a
 ```text
   - a continuous drag slider:  {u, umin, umax}, {u, umin, umax, du},
     {{u, u0}, umin, umax}, {{u, u0}, umin, umax, du}
-  - a discrete button set:     {u, {v1, v2, ...}}, {{u, u0}, {v1, ...}}
+  - a discrete button set:     {u, {v1, v2, ...}}, {{u, u0}, {v1, ...}};
+    a list longer than the button row holds (MAX_DISCRETE_VALUES) becomes a
+    slider over the list's positions, still binding u to the values
+  - a labelled control:        {{u, u0, label}, ...} shows `label` in place
+    of the variable's name
 ```
 
 ## Implementation notes
@@ -122,6 +126,7 @@ message, still returns `Null`). At most 8 controls and 32 discrete values.
 
 - Source: [`src/graphics/manipulate.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/manipulate.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_manipulate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_manipulate.c)
 
 ## Notes & additional examples

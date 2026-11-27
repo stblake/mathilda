@@ -1,8 +1,11 @@
 # Linear Algebra
 
-45 built-in function(s) in this category.
+65 built-in function(s) in this category.
 
+- [`Adjugate`](Adjugate.md) — Adjugate[m]  _(Stable)_
+- [`Band`](Band.md) — Band[{i, j, ...}] represents the positions on a diagonal starting at {i, j, ...}.  _(Stable)_
 - [`CharacteristicPolynomial`](CharacteristicPolynomial.md) — CharacteristicPolynomial[m, x]  _(Stable)_
+- [`CholeskyDecomposition`](CholeskyDecomposition.md) — CholeskyDecomposition[m]  _(Stable)_
 - [`ConjugateTranspose`](ConjugateTranspose.md) — ConjugateTranspose[m]  _(Stable)_
 - [`Cross`](Cross.md) — Cross[a, b]  _(Stable)_
 - [`DesignMatrix`](DesignMatrix.md) — DesignMatrix[data, {f1, ..., fn}, vars] gives the design matrix with entries f_i evaluated at the data coordinates.  _(Stable)_
@@ -11,6 +14,7 @@
 - [`DiagonalMatrix`](DiagonalMatrix.md) — DiagonalMatrix[list] gives a matrix with the elements of list on the leading diagonal, and zero elsewhere.  _(Stable)_
 - [`DiagonalMatrixQ`](DiagonalMatrixQ.md) — DiagonalMatrixQ[m]  _(Stable)_
 - [`Dot`](Dot.md) — a . b . c or Dot[a, b, c]  _(Stable)_
+- [`Eigensystem`](Eigensystem.md) — Eigensystem[m]  _(Stable)_
 - [`Eigenvalues`](Eigenvalues.md) — Eigenvalues[m]  _(Stable)_
 - [`Eigenvectors`](Eigenvectors.md) — Eigenvectors[m]  _(Stable)_
 - [`FindIntegerNullVector`](FindIntegerNullVector.md) — FindIntegerNullVector[{x1, ..., xn}]  _(Stable)_
@@ -18,32 +22,48 @@
 - [`HankelMatrix`](HankelMatrix.md) — HankelMatrix[n] gives the n x n Hankel matrix with first row and column the integers 1..n.  _(Stable)_
 - [`HermiteDecomposition`](HermiteDecomposition.md) — HermiteDecomposition[m]  _(Stable)_
 - [`HermitianMatrixQ`](HermitianMatrixQ.md) — HermitianMatrixQ[m]  _(Stable)_
+- [`HessenbergDecomposition`](HessenbergDecomposition.md) — HessenbergDecomposition[m]  _(Stable)_
 - [`HilbertMatrix`](HilbertMatrix.md) — HilbertMatrix[n] gives the n x n Hilbert matrix with entries 1/(i + j - 1).  _(Stable)_
 - [`IdentityMatrix`](IdentityMatrix.md) — IdentityMatrix[n] gives the n x n identity matrix.  _(Stable)_
 - [`Inner`](Inner.md) — Inner[f,list1,list2,g]  _(Stable)_
 - [`Inverse`](Inverse.md) — Inverse[m]  _(Stable)_
 - [`JordanDecomposition`](JordanDecomposition.md) — JordanDecomposition[m]  _(Stable)_
+- [`KroneckerProduct`](KroneckerProduct.md) — KroneckerProduct[a, b, ...] gives the Kronecker product of the arrays a, b, ...  _(Stable)_
+- [`LUBackSubstitution`](LUBackSubstitution.md) — LUBackSubstitution[{lu, p, c}, b]  _(Stable)_
 - [`LUDecomposition`](LUDecomposition.md) — LUDecomposition[m]  _(Stable)_
 - [`LatticeReduce`](LatticeReduce.md) — LatticeReduce[m]  _(Stable)_
 - [`LeastSquares`](LeastSquares.md) — LeastSquares[m, b]  _(Stable)_
 - [`LinearSolve`](LinearSolve.md) — LinearSolve[m, b]  _(Stable)_
+- [`LinearSolveFunction`](LinearSolveFunction.md) — LinearSolveFunction[dims, data]  _(Stable)_
+- [`LowerTriangularMatrixQ`](LowerTriangularMatrixQ.md) — LowerTriangularMatrixQ[m]  _(Stable)_
+- [`LowerTriangularize`](LowerTriangularize.md) — LowerTriangularize[m] gives m with every entry above the leading diagonal replaced by 0.  _(Stable)_
+- [`MatrixExp`](MatrixExp.md) — MatrixExp[m]  _(Stable)_
+- [`MatrixFunction`](MatrixFunction.md) — MatrixFunction[f, m]  _(Stable)_
+- [`MatrixLog`](MatrixLog.md) — MatrixLog[m]  _(Stable)_
 - [`MatrixPower`](MatrixPower.md) — MatrixPower[m, n]  _(Stable)_
 - [`MatrixRank`](MatrixRank.md) — MatrixRank[m]  _(Stable)_
+- [`Minors`](Minors.md) — Minors[m]  _(Stable)_
 - [`NDArray`](NDArray.md) — NDArray[nested_list]  _(Stable)_
 - [`NegativeDefiniteMatrixQ`](NegativeDefiniteMatrixQ.md) — NegativeDefiniteMatrixQ[m]  _(Stable)_
 - [`Norm`](Norm.md) — Norm[expr]  _(Stable)_
 - [`Normalize`](Normalize.md) — Normalize[v]  _(Stable)_
 - [`NullSpace`](NullSpace.md) — NullSpace[m]  _(Stable)_
+- [`Orthogonalize`](Orthogonalize.md) — Orthogonalize[{v1, v2, ...}]  _(Stable)_
 - [`Outer`](Outer.md) — Outer[f,list1,list2,...]  _(Stable)_
 - [`PositiveDefiniteMatrixQ`](PositiveDefiniteMatrixQ.md) — PositiveDefiniteMatrixQ[m]  _(Stable)_
+- [`Projection`](Projection.md) — Projection[u, v]  _(Stable)_
 - [`PseudoInverse`](PseudoInverse.md) — PseudoInverse[m]  _(Stable)_
 - [`QRDecomposition`](QRDecomposition.md) — QRDecomposition[m]  _(Stable)_
+- [`RotationMatrix`](RotationMatrix.md) — RotationMatrix[t]  _(Stable)_
 - [`RowReduce`](RowReduce.md) — RowReduce[m]  _(Stable)_
 - [`SchurDecomposition`](SchurDecomposition.md) — SchurDecomposition[m]  _(Stable)_
 - [`SingularValueDecomposition`](SingularValueDecomposition.md) — SingularValueDecomposition[m]  _(Stable)_
+- [`SingularValueList`](SingularValueList.md) — SingularValueList[m]  _(Stable)_
 - [`SquareMatrixQ`](SquareMatrixQ.md) — SquareMatrixQ[m]  _(Stable)_
 - [`SymmetricMatrixQ`](SymmetricMatrixQ.md) — SymmetricMatrixQ[m]  _(Stable)_
+- [`TensorProduct`](TensorProduct.md) — TensorProduct[t1, t2, ...]  _(Stable)_
 - [`ToeplitzMatrix`](ToeplitzMatrix.md) — ToeplitzMatrix[n] gives the n x n Toeplitz matrix with first row and column the integers 1..n.  _(Stable)_
 - [`Tr`](Tr.md) — Tr[m]  _(Stable)_
 - [`UpperTriangularMatrixQ`](UpperTriangularMatrixQ.md) — UpperTriangularMatrixQ[m]  _(Stable)_
+- [`UpperTriangularize`](UpperTriangularize.md) — UpperTriangularize[m] gives m with every entry below the leading diagonal replaced by 0.  _(Stable)_
 - [`VandermondeMatrix`](VandermondeMatrix.md) — VandermondeMatrix[{x1, ..., xn}] gives the n x n Vandermonde matrix with entry (i, j) equal to xi^(j-1).  _(Stable)_

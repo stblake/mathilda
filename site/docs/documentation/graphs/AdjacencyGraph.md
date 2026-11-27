@@ -62,13 +62,15 @@ In[9]:= VertexCount[AdjacencyGraph[{{0, 1}, {1, 0}}]]
 Out[9]= 2
 ```
 
+## Options & behaviour
+
+- A `SparseArray` adjacency matrix is read as its `Normal` (`AdjacencyGraph[SparseArray[{{1, 2} -> 1, {2, 1} -> 1}, {2, 2}]]` has the one edge `1 <-> 2`).
+
 ## Algorithm
 
-adjgraph.c - AdjacencyGraph[m]: build a graph from a 0/1 adjacency matrix.
+adjgraph.c - AdjacencyGraph[m] / AdjacencyGraph[{v1, ..., vn}, m]: build a graph from a 0/1 adjacency matrix.
 
-The inverse of AdjacencyMatrix. Vertices are the integers 1..n. A symmetric matrix yields an undirected graph (one UndirectedEdge per i<j with m[i][j]=1); an asymmetric matrix yields a directed graph (a DirectedEdge for each off- diagonal m[i][j]=1). Diagonal entries (self-loops) are ignored. The result is returned as a Graph[...] expression and canonicalized/validated by the evaluator (builtin_graph).
-
-Round-trips with AdjacencyMatrix when the source graph's vertices are 1..n.
+The inverse of AdjacencyMatrix. Vertices are the integers 1..n, or the given vertex list (which must have length n). A symmetric matrix yields an undirected graph (one UndirectedEdge per i<j with m[i][j]=1); an asymmetric matrix yields a directed graph (a DirectedEdge for each off-diagonal m[i][j]=1). Diagonal entries (self-loops) are ignored. An entry other than the exact integers 0 and 1 -- a multiplicity k >= 2 would be k parallel edges, which Graph does not represent -- leaves the call unevaluated; the entry is compared as the full int64 (or BigInt) value, never truncated. Trailing options (DirectedEdges, EdgeWeight, EdgeCapacity) go through graph_generator_with_options. The result is returned as a Graph[...] expression and canonicalized/validated by the evaluator (builtin_graph).
 
 Memory (SPEC section 4): returns a freshly-allocated Graph; frees res.
 
@@ -108,10 +110,11 @@ input is a plain 0/1 adjacency matrix, so the result is unweighted.
 
 ## References
 
-**See also:** [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [EdgeList](../../graphs/EdgeList/)
+**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Graph](../../graphs/Graph/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [EdgeList](../../graphs/EdgeList/), [SparseArray](../../data-structures/SparseArray/), [Normal](../../data-structures/Normal/)
 
 - Source: [`src/graph/adjgraph.c`](https://github.com/stblake/mathilda/blob/main/src/graph/adjgraph.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

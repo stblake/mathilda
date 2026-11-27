@@ -1,15 +1,23 @@
 # Assignment and Rules
 
-34 built-in function(s) in this category.
+43 built-in function(s) in this category.
 
 - [`AddTo`](AddTo.md) — AddTo[x, dx] or x += dx  _(Stable)_
 - [`Clear`](Clear.md) — Clear[s1, s2, ...]  _(Stable)_
 - [`ClearAll`](ClearAll.md) — ClearAll[s1, s2, ...]  _(Stable)_
 - [`CompoundExpression`](CompoundExpression.md) — expr1; expr2; ... evaluates its arguments in sequence, returning the last result.  _(Stable)_
 - [`Decrement`](Decrement.md) — Decrement[x] or x--  _(Stable)_
+- [`DefaultValues`](DefaultValues.md) — DefaultValues[s] gives the list of default values of s for optional arguments,  _(Stable)_
+- [`Dispatch`](Dispatch.md) — Dispatch[{lhs1 -> rhs1, lhs2 -> rhs2, ...}]  _(Stable)_
 - [`DivideBy`](DivideBy.md) — DivideBy[x, dx] or x /= dx  _(Stable)_
 - [`DownValues`](DownValues.md) — DownValues[s] gives a list of down-value rules for s.  _(Stable)_
+- [`FilterRules`](FilterRules.md) — FilterRules[rules, spec]  _(Stable)_
+- [`Format`](Format.md) — Format[expr] := rhs (or Format[expr, form] := rhs) makes expr display as rhs.  _(Stable)_
+- [`FormatValues`](FormatValues.md) — FormatValues[s] gives the list of display rules for s, defined by Format[...] := ...  _(Stable)_
 - [`Increment`](Increment.md) — Increment[x] or x++  _(Stable)_
+- [`MakeBoxes`](MakeBoxes.md) — MakeBoxes[expr, form] is the low-level box construction for expr in form.  _(Stable)_
+- [`NValues`](NValues.md) — NValues[s] gives the list of values N gives s or calls of s, defined by  _(Stable)_
+- [`OptionQ`](OptionQ.md) — OptionQ[e]  _(Stable)_
 - [`OptionValue`](OptionValue.md) — OptionValue[name] gives the value of an option named name in the  _(Stable)_
 - [`Options`](Options.md) — Options[f] gives the list of default option rules for the symbol f.  _(Stable)_
 - [`OwnValues`](OwnValues.md) — OwnValues[s] gives a list of own-value rules for s.  _(Stable)_
@@ -21,6 +29,7 @@
 - [`ReplaceAll`](ReplaceAll.md) — expr /. rules or ReplaceAll[expr, rules]  _(Stable)_
 - [`ReplaceAt`](ReplaceAt.md) — ReplaceAt[expr, rules, n]  _(Stable)_
 - [`ReplaceList`](ReplaceList.md) — ReplaceList[expr, rules] attempts to transform the entire expression expr by applying a rule or list of rules in all possible ways, and returns a list of the results obtained.  _(Stable)_
+- [`ReplacePart`](ReplacePart.md) — ReplacePart[expr, i -> new]  _(Stable)_
 - [`ReplaceRepeated`](ReplaceRepeated.md) — expr //. rules or ReplaceRepeated[expr, rules]  _(Stable)_
 - [`Rule`](Rule.md) — lhs -> rhs or Rule[lhs, rhs]  _(Stable)_
 - [`RuleDelayed`](RuleDelayed.md) — lhs :> rhs or RuleDelayed[lhs, rhs]  _(Stable)_

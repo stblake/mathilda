@@ -57,19 +57,26 @@ Out[8]= {1, 3, 5, 7, 9, 11, 13, 15, 17, 19}
 `builtin_freeq` (`src/funcprog.c`) returns `True` iff no subexpression of the first argument matches the pattern `form`. `freeq_at_level` walks the tree depth-first, calling the pattern matcher `match` at each level permitted by the level spec (default `{0, Infinity}`), and short-circuits to `False` on the first match. `Rational`/`Complex` are treated as atomic; `Heads -> False` excludes function heads from the search.
 
 - `Protected`.
-- By default, explores levels `{0, Infinity}` and option `Heads -> True` is enabled.
+- By default, explores levels `{0, Infinity}` and option `Heads -> True` is enabled (with an explicit level spec too).
+- A level spec reads each bound on its own scale: a non-negative bound against the level, a negative one against minus the depth (v0.6139). `FreeQ[{f[0], 2}, 0, {0, 1}]` is `True`, as in the reference. Every node used to pass a `{0, n}` spec.
 - `form` can be a structural pattern.
+- A level spec takes `Infinity` in either slot (`{0, Infinity}`, `{2, Infinity}`), and a `Rule` in the third slot is an option, not a level spec: `FreeQ[f[g[a]], a, Heads -> False]` is `False` (v0.6081).
+- A `Flat` call form is also found as a **subset** of a longer call on the same head, as `ReplaceAll` would rewrite it: `FreeQ[a f[1] f[2], x_f y_f]`, `FreeQ[a + b + c, a + b]` and `FreeQ[d ** a ** b ** c, a ** b]` are `False`; an ordered `Flat` head needs a contiguous run (`FreeQ[a && b && c, a && c]` is `True`). `MatchQ`, `MemberQ`, `Count`, `Cases` and `Position` stay whole-expression tests (v0.6081, issue #115).
+- A `Rational` or `Complex` number is an atom whose head counts at the number's own level when heads are included, as in the reference: `FreeQ[I x, Complex]` and `FreeQ[f[1/2], Rational]` are `False`, `FreeQ[1/2, Rational, Heads -> False]` is `True`, and the number's parts are never visible (`FreeQ[f[1/2], 2]` is `True`). `MemberQ` with `Heads -> True` sees the head the same way. `Position`, `Count`, `Cases` and `DeleteCases` never see it (`Position[{I}, Complex]` is `{}`).
+- A form that is an atom (a symbol, an integer or a string), a blank `_h` on a non-atomic head, or an `Alternatives` of those is searched at the default levels by a walk that compares interned names. No matcher call is made per node. `FreeQ[x, h1 | h2 | ...]` over a 300,000-node sum takes about 3 ms (50 ms before), and answers are unchanged. Every other form, and any level spec, uses the general walk (v0.6121).
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Rule](../../assignment-and-rules/Rule/), [Flat](../../expression-information/Flat/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [MatchQ](../../pattern-matching/MatchQ/), [MemberQ](../../expression-information/MemberQ/), [Count](../../data-structures/Count/), [Cases](../../data-structures/Cases/), [Position](../../data-structures/Position/)
+
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
-- Tests: [`tests/test_cherry_dilog.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog.c)
-- Tests: [`tests/test_cherry_dilog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog_exp.c)
 
 ## Notes & additional examples
 

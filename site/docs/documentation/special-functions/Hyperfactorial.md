@@ -27,10 +27,10 @@ In[1]:= Hyperfactorial[4]
 Out[1]= 27648
 
 In[2]:= N[Hyperfactorial[5.0]]
-Out[2]= 8.64e+07
+Out[2]= 8.64*^7
 
 In[3]:= N[Hyperfactorial[7/2], 30]
-Out[3]= 1282.1220994534574594154227123
+Out[3]= 1282.12209945345745941542271230
 ```
 
 ### Applications (5)
@@ -61,7 +61,7 @@ The Barnes-G continuation, to 20 digits
 
 ```mathematica
 In[8]:= N[Hyperfactorial[5/2], 20]
-Out[8]= 15.9842119922237168526
+Out[8]= 15.984211992223716853
 ```
 
 ## Algorithm
@@ -121,10 +121,10 @@ closed-form derivative rule.
 - DLMF §5.17 — Barnes G-function (the analytic continuation Hyperfactorial[z] = Gamma[z+1]^z / BarnesG[z+1]).
 - Source: [`src/special_functions/hyperfactorial.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hyperfactorial.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
-- Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_numeric_domain.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_domain.c)
 - Tests: [`tests/test_product.c`](https://github.com/stblake/mathilda/blob/main/tests/test_product.c)
-- Tests: [`tests/test_product_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_product_special.c)
 
 ## Notes & additional examples
 

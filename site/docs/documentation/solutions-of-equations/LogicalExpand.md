@@ -33,21 +33,21 @@ Material implication becomes !a || b
 
 ```mathematica
 In[3]:= LogicalExpand[Implies[a, b]]
-Out[3]= Not[a] || b
+Out[3]= !a || b
 ```
 
 Exclusive-or expands to its two odd-parity clauses
 
 ```mathematica
 In[4]:= LogicalExpand[Xor[a, b]]
-Out[4]= a && Not[b] || Not[a] && b
+Out[4]= a && !b || !a && b
 ```
 
 Equivalence is both-true-or-both-false
 
 ```mathematica
 In[5]:= LogicalExpand[Equivalent[a, b]]
-Out[5]= Not[a] && Not[b] || b && a
+Out[5]= !a && !b || b && a
 ```
 
 Complementation collapses to False
@@ -94,10 +94,11 @@ truth of an atom like `x > 0` is never decided — that is `Reduce`'s job.
 
 ## References
 
-**See also:** [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Reduce](../../solutions-of-equations/Reduce/), [Element](../../simplification/Element/), [NotElement](../../solutions-of-equations/NotElement/)
+**See also:** [Or](../../control-flow/Or/), [And](../../control-flow/And/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Reduce](../../solutions-of-equations/Reduce/), [Element](../../simplification/Element/), [NotElement](../../solutions-of-equations/NotElement/), [Not](../../control-flow/Not/)
 
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 
 ## Notes & additional examples

@@ -65,7 +65,7 @@ On the Flat, Orderless head Plus, a two-term rule merges pairs inside a longer s
 
 ```mathematica
 In[9]:= md[a_] + md[b_] ^:= md[a + b]; md[1] + md[2] + md[3] + z
-Out[9]= md[6] + z
+Out[9]= z + md[6]
 ```
 
 A bare blank names no symbol: UpSetDelayed::nosym

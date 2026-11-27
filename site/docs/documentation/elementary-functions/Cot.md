@@ -30,7 +30,7 @@ In[2]:= Cot[Pi/12]
 Out[2]= 2 + Sqrt[3]
 
 In[3]:= N[Cot[1], 40]
-Out[3]= 0.64209261593433070300641998659426562023026
+Out[3]= 0.6420926159343307030064199865942656202303
 
 In[4]:= Series[Cot[x], {x, 0, 5}]
 Out[4]= 1/x - 1/3 x - 1/45 x^3 - 2/945 x^5 + O[x]^6
@@ -51,10 +51,10 @@ Out[5]= -I Coth[1]
 
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m14_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m14_stress.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_compile_arbprec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_arbprec.c)
 
 ## Notes & additional examples
 

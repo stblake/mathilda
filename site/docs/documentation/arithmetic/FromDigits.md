@@ -7,26 +7,23 @@
 
 **`FromDigits[list]`**
 
-constructs an integer from a list of decimal digits, most-significant first.
+constructs a number from a list of decimal digits, most significant first.
 
 **`FromDigits[list, b]`**
 
-takes the digits to be given in base b.
+takes the digits in base b -- any base: integer, rational, symbolic, even 0 or -10.
 
-**`FromDigits["string"]`**
+**`FromDigits[{list, e}, b]`**
 
-constructs an integer from a string of digits, where letters a-z and A-Z denote digit values 10-35.
+places the point so the value is sum d\_i b^(e - i); a trailing sublist of list repeats forever (FromDigits\[{{1, 2, {3, 4}}, 2}\] is 1222/99), inverting RealDigits.
 
 **`FromDigits["string", b]`**
 
-takes the digits in the string to be given in base b.
+reads digits 0-9 and letters a-z (A-Z) as 10-35.
 
-<details>
-<summary>Notes</summary>
+**`FromDigits["string", "Roman"]`**
 
-Digits in list and characters in the string need not be less than the base; they are carried through Horner's method.  Symbolic digits or base expand to the polynomial sum d\[0\] b^(n-1) + ... + d\[n-1\].
-
-</details>
+reads a Roman numeral (FromRomanNumeral::nrom and $Failed if it is not one). Symbolic digits in a numeric base give the Horner form 10 (10 a + b) + c; a symbolic base the expanded sum. Subquadratic for long digit lists.
 
 ## Examples (10)
 
@@ -79,17 +76,20 @@ Out[10]= d0 + b d1 + b^2 d2
   the sign of `n`, `FromDigits[IntegerDigits[n]]` is `Abs[n]`, not `n`.
 - Digits in the list (and characters in the string) need *not* be smaller
   than the base; they are carried via Horner's evaluation, matching
-  Mathematica (e.g. `FromDigits[{7, 11, 0, 0, 0, 122}] == 810122`,
+  the reference (e.g. `FromDigits[{7, 11, 0, 0, 0, 122}] == 810122`,
   `FromDigits["1A3C"] == 2042`).
-- The all-integer (digits + base) case is computed exactly in GMP and
-  demoted to a machine integer when it fits in `int64`; arbitrarily large
-  bignums are returned otherwise.
-- Symbolic, Real, or Rational digits or base trigger the polynomial Horner
-  expansion `d[0] b^(n-1) + d[1] b^(n-2) + ... + d[n-1]`, which the
-  evaluator simplifies normally. This single code path handles symbolic
-  bases, symbolic digits, and inexact bases uniformly. For a string input,
-  the base is required to be an integer; symbolic bases over strings leave
-  the call unevaluated (silently).
+- Any integer base is accepted for a list, as in the reference:
+  `FromDigits[{1, 2, 3}, 1]` is `6`, `FromDigits[{1, 2, 3}, -10]` is `83`.
+- The all-integer case is exact in GMP. Digit lists in bases up to 62 and
+  strings in bases up to 36 go through `mpz_set_str` (subquadratic). A packed
+  `int64` digit list is read in place (FromDigits is on `AWARE`): 10^5 digits
+  take 0.0018 s, against 0.27 s before and 0.0015 s in the reference.
+- With a numeric base and symbolic digits the result is the Horner form
+  (`FromDigits[{a, b, c}]` is `c + 10 (b + 10 a)`, as in the reference); a
+  symbolic base gives the expanded sum `d[n-1] + d[n-2] x + ...`. For a string,
+  the base must be an integer; a symbolic base over a string stays unevaluated
+  (silently).
+- `FromDigits[]` emits `FromDigits::argt`.
 - Edge cases: `FromDigits[{}] == 0`, `FromDigits[""] == 0`,
   `FromDigits[{0, 0, 1, 2, 3}] == 123` (leading zeros are inert).
 
@@ -97,13 +97,14 @@ Out[10]= d0 + b d1 + b^2 d2
 
 ## References
 
-**See also:** [IntegerDigits](../../arithmetic/IntegerDigits/), [IntegerString](../../arithmetic/IntegerString/)
+**See also:** [RealDigits](../../arithmetic/RealDigits/), [IntegerDigits](../../arithmetic/IntegerDigits/), [IntegerString](../../arithmetic/IntegerString/)
 
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
+- Tests: [`tests/test_factor_digits_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_digits_review.c)
 - Tests: [`tests/test_from_digits.c`](https://github.com/stblake/mathilda/blob/main/tests/test_from_digits.c)
 - Tests: [`tests/test_hash.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hash.c)
-- Tests: [`tests/test_integer_string.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_string.c)
 
 ## Notes & additional examples
 

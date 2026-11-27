@@ -210,14 +210,14 @@ makes `Exponent[expr, {f1, f2, ...}]` thread into a per-form list for free.
 
 ## References
 
-**See also:** [Times](../../arithmetic/Times/)
+**See also:** [I](../../mathematical-constants/I/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/poly/exponent.c`](https://github.com/stblake/mathilda/blob/main/src/poly/exponent.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_expand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expand.c)
-- Tests: [`tests/test_exponent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_exponent.c)
-- Tests: [`tests/test_extension_auto_builtins.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_auto_builtins.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
+- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
+- Tests: [`tests/test_bronstein_field_fn.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_field_fn.c)
 
 ## Notes & additional examples
 

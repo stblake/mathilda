@@ -95,17 +95,17 @@ In[4]:= FindMinimum[Sin[x] Sin[2 y], {{x, 2}, {y, 2}}]
 Out[4]= {-1.0, {x -> 1.5708, y -> 2.35619}}
 
 In[5]:= FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, 0}, {y, 0}}]
-Out[5]= {1.58322e-20, {x -> 1.0, y -> 1.0}}
+Out[5]= {0.0, {x -> 1.0, y -> 1.0}}
 
 In[6]:= FindMaximum[Cos[x], {x, 0}]
-Out[6]= {1.0, {x -> -2.3206e-09}}
+Out[6]= {1.0, {x -> -1.32388*^-14}}
 ```
 
 ### Options (1)
 
 ```mathematica
 In[7]:= FindMinimum[(x - Pi)^2, {x, 0}, WorkingPrecision -> 50]
-Out[7]= {0.0, {x -> 3.1415926535897932384626433832795028841971693993751}}
+Out[7]= {0.*^-50, {x -> 3.1415926535897932384626433832795028841971693993751}}
 ```
 
 ### Worked examples (1)
@@ -150,15 +150,15 @@ is precision-aware (`mpfr_neg` for `EXPR_MPFR` results, plain real otherwise).
 
 ## References
 
-**See also:** [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [NMinimize](../../numerical-calculus/NMinimize/), [HoldAll](../../expression-information/HoldAll/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [Pi](../../mathematical-constants/Pi/), [Quiet](../../control-flow/Quiet/)
+**See also:** [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/), [HoldAll](../../expression-information/HoldAll/), [AccuracyGoal](../../other-advanced/AccuracyGoal/)
 
 - J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006).
 - Source: [`src/numerical_calculus/findmin.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/findmin.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
 - Tests: [`tests/test_findmin_cobyla.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_cobyla.c)
 - Tests: [`tests/test_findmin_cobyqa.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_cobyqa.c)
-- Tests: [`tests/test_findmin_dogleg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_dogleg.c)
 
 ## Notes & additional examples
 

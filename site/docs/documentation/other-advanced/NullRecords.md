@@ -46,7 +46,7 @@ than `{"a", "b", "c"}`.
 combination with the `Record` read type and `RecordSeparators`. It has a registered
 default, so `SetOptions` on it works. The word-level analogue is `NullWords`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

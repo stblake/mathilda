@@ -15,10 +15,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FLINT`Zeta[2]
-Out[1]= 1.644934066848226
+Out[1]= 1.64493
 
 In[2]:= FLINT`Zeta[4]
-Out[2]= 1.082323233711138
+Out[2]= 1.08232
 ```
 
 ## Implementation notes

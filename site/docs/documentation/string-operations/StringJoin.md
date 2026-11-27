@@ -9,11 +9,11 @@
 
 Concatenates strings together. StringJoin\[{"s1", "s2", ...}\] flattens all lists. The infix form is "s1" \<\> "s2" \<\> ...
 
-## Examples (9)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (6)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= StringJoin["abcd", "ABCD", "xyz"]
@@ -28,11 +28,8 @@ Out[3]= "ABCDXY"
 In[4]:= StringJoin[]
 Out[4]= ""
 
-In[5]:= StringJoin["a", x]
-Out[5]= StringJoin["a", x]
-
-In[6]:= StringJoin[Characters["hello"]]
-Out[6]= "hello"
+In[5]:= StringJoin[Characters["hello"]]
+Out[5]= "hello"
 ```
 
 ### Applications (3)
@@ -40,22 +37,22 @@ Out[6]= "hello"
 Concatenate the arguments
 
 ```mathematica
-In[7]:= StringJoin["abc", "def"]
-Out[7]= "abcdef"
+In[6]:= StringJoin["abc", "def"]
+Out[6]= "abcdef"
 ```
 
 The infix <> operator
 
 ```mathematica
-In[8]:= "foo" <> "bar" <> "baz"
-Out[8]= "foobarbaz"
+In[7]:= "foo" <> "bar" <> "baz"
+Out[7]= "foobarbaz"
 ```
 
 Nested lists are flattened
 
 ```mathematica
-In[9]:= StringJoin[{"a", "b", "c"}]
-Out[9]= "abc"
+In[8]:= StringJoin[{"a", "b", "c"}]
+Out[8]= "abc"
 ```
 
 ## Performance
@@ -83,10 +80,10 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 - Source: [`src/strings/strings_init.c`](https://github.com/stblake/mathilda/blob/main/src/strings/strings_init.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_factor_digits_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_digits_review.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
-- Tests: [`tests/test_repl_hooks.c`](https://github.com/stblake/mathilda/blob/main/tests/test_repl_hooks.c)
-- Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 
 ## Notes & additional examples
 

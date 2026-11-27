@@ -9,6 +9,10 @@
 
 gives the first element of expr.
 
+**`First[expr, def]`**
+
+gives the first element if there is one, and def otherwise.
+
 ## Examples (4)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -17,6 +21,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= First[<|"a" -> 10, "b" -> 20|>] In[1b]:= First[<||>, 0] Out[1b]= 0
+Out[1]= $Failed
 
 In[2]:= Rest[<|"a" -> 10, "b" -> 20, "c" -> 30|>]
 Out[2]= <|"b" -> 20, "c" -> 30|>
@@ -49,7 +54,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 `builtin_first` (in `src/part.c`) takes a single argument and returns a deep copy of its first element (`args[0]`). It returns `NULL` (unevaluated) when the argument is atomic or has no elements.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -59,8 +64,8 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

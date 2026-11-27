@@ -119,6 +119,7 @@ Diagnostics mirror Wolfram's surface text:
   `Power` cells of an integer node stay exact beside a real one.) The
   single-vector form **compiles** (`Compile[{{v, _Real, 1}}, VandermondeMatrix[v]]`,
   rank 1 → rank 2). See [`packed-arrays.md`](../packed-arrays/index.md).
+- A column count no machine can hold (`VandermondeMatrix[{x}, 10^15]`) emits `General::nomem` and aborts (`$Aborted`) (audit VandermondeMatrix#1).
 
 **Attributes:** `Protected`.
 
@@ -128,6 +129,7 @@ Diagnostics mirror Wolfram's surface text:
 
 - Source: [`src/linalg/vandermondemat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/vandermondemat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 - Tests: [`tests/test_vandermondematrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_vandermondematrix.c)

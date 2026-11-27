@@ -129,12 +129,14 @@ giving a list of True/False.
 
 ## References
 
+**See also:** [RegularExpression](../../string-operations/RegularExpression/)
+
 - Source: [`src/strings/regex/stringmatchq.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringmatchq.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
-- Tests: [`tests/test_mathar_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_regressions.c)
-- Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
-- Tests: [`tests/test_stringcontainsq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringcontainsq.c)
-- Tests: [`tests/test_stringfns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringfns.c)
+- Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 
 ## Notes & additional examples
 

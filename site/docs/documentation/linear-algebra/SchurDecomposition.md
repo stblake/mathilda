@@ -16,7 +16,7 @@ gives the generalized (QZ) Schur decomposition as {q, s, p, t} with q, p orthono
 <details>
 <summary>Notes</summary>
 
-Options: Pivoting -\> True also returns a scaling/permutation matrix d with m . d == d . q . t . ConjugateTranspose\[q\]. RealBlockDiagonalForm -\> True (default) keeps t real with 2x2 blocks for complex-conjugate eigenvalue pairs; -\> False makes t complex upper-triangular. TargetStructure -\> "Dense" (default) | "Structured"; both return dense matrices. SchurDecomposition is numerical: machine-precision Real/complex matrices (and NDArray / packed arrays) use LAPACK, and an arbitrary-precision real matrix uses the in-house MPFR Hessenberg + Francis QR at the input precision.  Arbitrary precision is native only for the standard real form with the default options; the complex, generalized, RealBlockDiagonalForm -\> False, and Pivoting cases are computed at machine precision even for a high-precision input.  A non-numeric (symbolic) matrix, for which there is no closed-form Schur decomposition, is left unevaluated, as is a non-square argument.
+Options: Pivoting -\> True also returns a scaling/permutation matrix d with m . d == d . q . t . ConjugateTranspose\[q\]. RealBlockDiagonalForm -\> True (default) keeps t real with 2x2 blocks for complex-conjugate eigenvalue pairs; -\> False makes t complex upper-triangular. TargetStructure -\> "Dense" (default) | "Structured"; both return dense matrices. SchurDecomposition is numerical: machine-precision Real/complex matrices (and NDArray / packed arrays) use LAPACK, and an arbitrary-precision real matrix uses the in-house MPFR Hessenberg + Francis QR at the input precision.  Arbitrary precision is native for the standard form, real or complex, without Pivoting; the generalized and Pivoting cases are computed at machine precision even for a high-precision input.  An exact matrix gives ::schurf; a non-numeric (symbolic) matrix, for which there is no closed-form Schur decomposition, or one with an Infinity entry gives ::schurn; each is left unevaluated, as is a non-square argument.
 
 </details>
 
@@ -43,22 +43,34 @@ Gives {q, t} with q orthonormal and t upper-triangular
 
 ```mathematica
 In[4]:= SchurDecomposition[{{1, 2}, {3, 4}}]
-Out[4]= {{{-0.824565, -0.565767}, {0.565767, -0.824565}}, {{-0.372281, -1.0}, {0.0, 5.37228}}}
+Out[4]= SchurDecomposition[{{1, 2}, {3, 4}}]
 ```
 
 An already-diagonal matrix, computed numerically
 
 ```mathematica
 In[5]:= SchurDecomposition[{{2, 0}, {0, 3}}]
-Out[5]= {{{1.0, 0.0}, {0.0, 1.0}}, {{2.0, 0.0}, {0.0, 3.0}}}
+Out[5]= SchurDecomposition[{{2, 0}, {0, 3}}]
 ```
 
 Complex t, eigenvalues 1 +- 2 I on the diagonal
 
 ```mathematica
 In[6]:= SchurDecomposition[N[{{3, -2}, {4, -1}}], RealBlockDiagonalForm -> False]
-Out[6]= {{{-0.408248 - 0.408248*I, -0.689898 - 0.436701*I}, {-0.816497, 0.563299 - 0.126599*I}}, {{1.0 + 2.0*I, 4.44949 + 0.44949*I}, {0.0, 1.0 - 2.0*I}}}
+Out[6]= {{{-0.408248 - 0.408248*I, -0.689898 - 0.436701*I}, {-0.816497 + 0.0*I, 0.563299 - 0.126599*I}}, {{1.0 + 2.0*I, 4.44949 + 0.44949*I}, {0.0 + 0.0*I, 1.0 - 2.0*I}}}
 ```
+
+## Options & behaviour
+
+### SchurDecomposition: exact input and complex arbitrary precision
+- The reference treats Schur as a numerical decomposition: an exact numeric
+  matrix (integers, rationals, Gaussian rationals, `Pi`) gives
+  `SchurDecomposition::schurf` and a symbolic one `::schurn`, both unevaluated
+  a generalized pair with no inexact entry, or a symbolic one, gives `::exnum`
+  a non-square matrix `::matsq`. One inexact entry makes the matrix numeric.
+- A complex MPFR matrix, or `RealBlockDiagonalForm -> False` at arbitrary
+  precision, uses a complex Schur kernel (Givens Hessenberg reduction and the
+  Wilkinson-shift QR iteration, 32 guard bits) and keeps the input precision.
 
 ## Algorithm
 
@@ -101,10 +113,11 @@ Memory contract: standard builtin ownership (SPEC.md §4).  Never frees `res`.
   form, so a non-numeric (symbolic) matrix is left unevaluated. Input families:
   - machine-precision Real / complex matrices, and `NDArray` / packed arrays
     (read straight off the buffer);
-  - exact integer / rational matrices (computed at machine precision, since
-    there is no exact Schur form);
-  - arbitrary-precision MPFR matrices — supported for the **standard real**
-    form (output at the input precision).
+  - arbitrary-precision MPFR matrices — the standard form, real or complex
+    (output at the input precision).
+  - An exact integer / rational matrix is refused with
+    `SchurDecomposition::schurf` (there is no exact Schur form), and a matrix
+    with an `Infinity` entry with `::schurn`; both stay unevaluated.
 - Options:
   - `Pivoting -> True` returns `{q, t, d}` with an extra scaling / permutation
     matrix `d`, such that `m . d == d . q . t . ConjugateTranspose[q]` (the
@@ -145,11 +158,13 @@ Memory contract: standard builtin ownership (SPEC.md §4).  Never frees `res`.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [Pi](../../mathematical-constants/Pi/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013), ch. 7 — The Unsymmetric Eigenvalue Problem.
 - Source: [`src/linalg/schurdecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/schurdecomp.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 - Tests: [`tests/test_schurdecomp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_schurdecomp.c)
 
 ## Notes & additional examples

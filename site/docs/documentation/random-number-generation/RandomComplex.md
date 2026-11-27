@@ -59,7 +59,7 @@ Out[6]= {True, {-0.999983, 2.99996}, {-1.99997, 0.999965}}
 
 ```mathematica
 In[7]:= SeedRandom[42]; z = RandomComplex[1 + I, WorkingPrecision -> 30]; {Precision[Re[z]], Precision[Im[z]]}
-Out[7]= {30.103, 30.103}
+Out[7]= {30.0, 30.0}
 ```
 
 ### Applications (10)
@@ -124,7 +124,7 @@ Above machine precision the parts are MPFR numbers
 
 ```mathematica
 In[16]:= SeedRandom[4]; Precision /@ Re[RandomComplex[{0, 1 + I}, 3, WorkingPrecision -> 20]]
-Out[16]= {20.169, 20.169, 20.169}
+Out[16]= {20.0, 20.0, 20.0}
 ```
 
 A non-numeric range stays unevaluated
@@ -147,7 +147,7 @@ Out[17]= RandomComplex[x]
 - RandomComplex gives a different sequence of pseudorandom complex numbers whenever you run Mathilda. You can start with a particular seed using SeedRandom.
 - Uses 53 bits of randomness per component for full double-precision mantissa coverage.
 - Accepts integer, real, rational, and complex range arguments, as well as symbolic-but-numeric corners that `N[]` can reduce to a number, e.g. `RandomComplex[{-Pi - I, Pi + I}]` (a `Plus` that only collapses to a `Complex` once `Pi` is numeric). When the range has no imaginary component, the result simplifies to a real.
-- `WorkingPrecision -> n` accepts `MachinePrecision` (the default) or a positive number of decimal digits. Digit counts above MachinePrecision route generation through MPFR, so the real and imaginary parts are MPFR atoms at the requested precision.
+- `WorkingPrecision -> n` accepts `MachinePrecision` (the default) or a positive number of decimal digits. Any digit count other than MachinePrecision, below it included, routes generation through MPFR, so the real and imaginary parts are MPFR atoms at the requested precision.
 - Machine-precision `RandomComplex[range, n]` / `RandomComplex[range, {n1, ...}]` with a genuinely complex range fill a packed `complex64` buffer directly (v0.402), in the same re-then-im draw order as scalar calls, so a seeded stream is unchanged. A zero-imaginary range returns an unpacked List of Reals; MPFR results are boxed.
 
 **Attributes:** `Protected`.
@@ -158,10 +158,10 @@ Out[17]= RandomComplex[x]
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
+- Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
+- Tests: [`tests/test_cholesky.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cholesky.c)
+- Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
 - Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
-- Tests: [`tests/test_erfc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfc.c)
-- Tests: [`tests/test_erfi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfi.c)
-- Tests: [`tests/test_fresnelc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fresnelc.c)
 
 ## Notes & additional examples
 

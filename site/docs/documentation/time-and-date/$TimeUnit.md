@@ -15,7 +15,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= $TimeUnit
-Out[1]= 1e-06
+Out[1]= 1.0*^-6
 
 In[2]:= Head[$TimeUnit]
 Out[2]= Real
@@ -27,7 +27,7 @@ The timer resolution, 1.*10^-6 on a standard POSIX host
 
 ```mathematica
 In[3]:= $TimeUnit
-Out[3]= 1e-06
+Out[3]= 1.0*^-6
 ```
 
 Always a small positive machine real

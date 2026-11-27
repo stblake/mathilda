@@ -61,7 +61,7 @@ strings to read as standalone words, and `NullWords -> True` keeps empty fields 
 adjacent separators. A `Word` read past end of file returns `EndOfFile`. `Word` is distinct
 from `Record` (a whole record up to a record separator) and `String` (a line).
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

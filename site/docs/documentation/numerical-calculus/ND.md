@@ -38,7 +38,7 @@ In[2]:= ND[Cos[x]^3, {x, 2}, 0]
 Out[2]= -3.0
 
 In[3]:= ND[Sin[x], x, Pi I]
-Out[3]= 11.592 + 2.15751e-13*I
+Out[3]= 11.592 + 1.12347*^-12*I
 
 In[4]:= ND[{Exp[x], Sin[x]}, x, 1]
 Out[4]= {2.71828, 0.540302}
@@ -61,19 +61,19 @@ In[7]:= ND[Sin[100 x], x, 0, Scale -> 1/100]
 Out[7]= 100.0
 
 In[8]:= ND[Exp[x^2], {x, 4}, 0, Method -> NIntegrate]
-Out[8]= 12.0 - 3.3723e-15*I
+Out[8]= 12.0 - 1.41553*^-15*I
 ```
 
 = 4/(3 Sqrt[Pi])
 
 ```mathematica
 In[9]:= ND[x, {x, -1/2}, 1, Method -> NIntegrate]
-Out[9]= 0.752253 - 1.94761e-16*I
+Out[9]= 0.752253 - 1.94761*^-16*I
 ```
 
 ```mathematica
 In[10]:= ND[Sin[x^2], {x, 3}, 1, Terms -> 20, WorkingPrecision -> 40]
-Out[10]= -14.420070264639875819037588981065446865125
+Out[10]= -14.42007026463987581903752071987067123499
 ```
 
 ### Applications (4)
@@ -185,13 +185,15 @@ radius / complex direction, default 1), `Terms`, `WorkingPrecision`,
 
 ## References
 
-**See also:** [NResidue](../../numerical-calculus/NResidue/), [Chop](../../elementary-functions/Chop/), [Abs](../../arithmetic/Abs/), [NIntegrate](../../numerical-calculus/NIntegrate/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [NResidue](../../numerical-calculus/NResidue/), [Chop](../../elementary-functions/Chop/), [Abs](../../arithmetic/Abs/), [NIntegrate](../../numerical-calculus/NIntegrate/)
 
 - W. H. Press et al., *Numerical Recipes in C*, 2nd ed. (Cambridge, 1992), §5.7 — Richardson extrapolation of finite differences.
 - Source: [`src/numerical_calculus/nderiv.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nderiv.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nderiv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nderiv.c)
+- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
 
 ## Notes & additional examples
 

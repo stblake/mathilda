@@ -77,14 +77,14 @@ predicate value leaves the call unevaluated.
 
 ## References
 
-**See also:** [AllTrue](../../functional-programming/AllTrue/), [NoneTrue](../../functional-programming/NoneTrue/)
+**See also:** [AllTrue](../../functional-programming/AllTrue/), [NoneTrue](../../functional-programming/NoneTrue/), [Level](../../structural-manipulation/Level/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_ndarray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray.c)
 
 ## Notes & additional examples
 

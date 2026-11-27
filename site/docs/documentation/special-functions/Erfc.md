@@ -28,7 +28,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Erfc[10.]
-Out[1]= 2.08849e-45
+Out[1]= 2.08849*^-45
 
 In[2]:= Erfc[1.5 - I]
 Out[2]= -0.0783992 - 0.0279637*I
@@ -50,7 +50,7 @@ Computed as e^(-x^2) erfcx(x), with no cancellation against 1
 
 ```mathematica
 In[5]:= Erfc[10.]
-Out[5]= 2.08849e-45
+Out[5]= 2.08849*^-45
 ```
 
 The naive complement loses every digit
@@ -64,14 +64,14 @@ The tail is rounded once into the subnormal range
 
 ```mathematica
 In[7]:= Erfc[27.]
-Out[7]= 5.23705e-319
+Out[7]= 5.23705*^-319
 ```
 
 Arbitrary-precision real through mpfr_erfc
 
 ```mathematica
 In[8]:= N[Erfc[3/2], 50]
-Out[8]= 0.0338948535246892729330237383540521413185895207423632
+Out[8]= 0.033894853524689272933023738354052141318589520742363
 ```
 
 Machine complex on the shared kernel
@@ -85,7 +85,7 @@ Arbitrary-precision complex
 
 ```mathematica
 In[10]:= N[Erfc[1 + I], 25]
-Out[10]= -0.31615128169794764488027107 - 0.19045346923783468628410886*I
+Out[10]= -0.3161512816979476448802711 - 0.1904534692378346862841089*I
 ```
 
 The Maclaurin series of 1 - erf
@@ -101,6 +101,10 @@ No symmetry fold: erfc(-x) = 2 - erfc(x) is not applied
 In[12]:= Erfc[-x]
 Out[12]= Erfc[-x]
 ```
+
+## Options & behaviour
+
+Erfc[InverseErfc[x]] is x.
 
 ## Algorithm
 
@@ -163,8 +167,9 @@ The result passes through `numeric_promote_result_if_degenerate`, so a value tha
 
 - Exact special values: `Erfc[0] = 1`, `Erfc[Infinity] = 0`,
   `Erfc[-Infinity] = 2`, `Erfc[I Infinity] = DirectedInfinity[-I]`,
-  `Erfc[-I Infinity] = DirectedInfinity[I]` (negated relative to `Erf`), plus
-  `ComplexInfinity` and `Indeterminate` pass through.
+  `Erfc[-I Infinity] = DirectedInfinity[I]` (negated relative to `Erf`);
+  `Indeterminate` passes through and `Erfc[ComplexInfinity]` is `Indeterminate`
+  (essential singularity).
 - Numeric evaluation:
   - **Machine precision** (real and complex) → the shared kernels of
     `sf_machine_error.c` (see `Erf`): real `erfc = e^(−x²)·erfcx(x)` for x ≥ 1/2
@@ -196,10 +201,10 @@ The result passes through `numeric_promote_result_if_degenerate`, so a value tha
 - H. E. Salzer, *Formulas for calculating the error function of a complex variable*, Math. Tables Aids Comput. 5 (1951) 67–70 (A&S 7.1.29).
 - Source: [`src/special_functions/erfc.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/erfc.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_erfc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfc.c)
 - Tests: [`tests/test_fullsimplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fullsimplify.c)
-- Tests: [`tests/test_gruntz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz.c)
-- Tests: [`tests/test_gruntz_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz_stress.c)
 
 ## Notes & additional examples
 

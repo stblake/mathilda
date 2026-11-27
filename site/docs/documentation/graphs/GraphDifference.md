@@ -75,7 +75,7 @@ the edge key, so orientation does not affect the difference.
   order. `GraphUnion[g]` is `g`.
 - `GraphIntersection` / `GraphDifference` edges are in canonical order.
   `GraphDifference` takes exactly two graphs.
-- Weights are dropped, as in Mathematica (the one-argument `GraphUnion[g]`
+- Weights are dropped, as in the reference (the one-argument `GraphUnion[g]`
   returns `g` itself, so its weights survive).
 - Implementation: vertex lists equal to the first graph's are mapped by an
   `O(V)` elementwise `SameQ` check (no hashing); otherwise through one hash index

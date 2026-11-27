@@ -7,7 +7,7 @@
 
 **`PrimePi[x]`**
 
-gives the number of primes less than or equal to x, exact for x up to 5\*10^13 (larger x is left unevaluated). The option Method -\> m selects the algorithm: Automatic (default), "Sieve", "Legendre", "Meissel", "Lehmer", "LMO" (Lagarias-Miller-Odlyzko), "DelegliseRivat", or "LucyHedgehog".
+gives the number of primes p \<= x, for any real x. A non-integer x is floored (exactly, for Pi or E^10); PrimePi\[Infinity\] is Infinity. Exact for x up to 5\*10^13 (larger x stays unevaluated), by a tuned Deleglise-Rivat (PrimePi\[10^12\] in about 0.2 s). Options: Method -\> Automatic | "DelegliseRivat" | "LMO" | "Lehmer" | "Meissel" | "Legendre" | "LucyHedgehog" | "Sieve"; ProgressReporting (accepted). Listable.
 
 ## Examples (6)
 
@@ -123,31 +123,34 @@ hundredths of a second, where Lucy's lighter setup edges ahead — hence the
 `Automatic` crossover at `10^9`.
 
 - `Listable`, `Protected`.  Default `Method -> Automatic`.
-- Several recognised prime-counting algorithms are available via `Method`:
-  `"Sieve"` (segmented sieve of Eratosthenes), `"Legendre"`, `"Meissel"`,
-  `"Lehmer"`, `"LMO"` (Lagarias-Miller-Odlyzko, segmented special leaves),
-  `"DelegliseRivat"`, and `"LucyHedgehog"`.  `"DelegliseRivat"` refines `"LMO"`
-  by classifying special leaves as trivial / easy / hard and answering the
-  trivial and easy ones with $O(1)$ prime-count lookups, sending only the hard
-  leaves through the segmented sieve; it is the fastest combinatorial method here
-  (≈ 1.6 s at $10^{12}$, 9.9 s at $10^{13}$).  `Automatic` selects an efficient
-  method for the magnitude of `x` (a direct sieve table below $10^6$,
-  `"LucyHedgehog"` up to $10^9$, then `"DelegliseRivat"`).  The combinatorial
-  methods exact-count up to $5 \times 10^{13}$; `"Sieve"`/`"Legendre"` are
-  intended for smaller `x`.
-- An unrecognised `Method` setting emits `PrimePi::method` and leaves the call
-  unevaluated.
+- Several recognised prime-counting algorithms are available via `Method`: `"Sieve"` (segmented sieve of Eratosthenes), `"Legendre"`, `"Meissel"`, `"Lehmer"`, `"LMO"` (Lagarias–Miller–Odlyzko, segmented special leaves), `"DelegliseRivat"` and `"LucyHedgehog"`. They are independent implementations, and the tests cross-check them. Each named method has a range (`"Legendre"` to 10^9, `"Sieve"` to 10^10, `"Lehmer"` to 10^12, `"Meissel"` to 10^13); past it the count is handed to `Automatic`, so `PrimePi[2*10^9, Method -> "Legendre"]` is `98222287` rather than unevaluated.
+- **`"DelegliseRivat"` is the `Automatic` method** (v0.472), above the $10^6$ table. It is tuned:
+  - $y = \alpha x^{1/3}$ with $\alpha = 0.0008 \ln^3 x$, which shrinks the sieve range $z = x/y$ by $\alpha$.
+  - Trivial leaves ($v < p_b$) are counted, not visited.
+  - Easy leaves ($v < p_{b-1}^2$) are answered from the $\pi$ table, and above $\sqrt z$ only prime $m$ are walked.
+  - Hard leaves (levels with $p_{b-1} \le \sqrt z$ only) use a bitset sieve with monotone popcount sweeps in place of a Fenwick tree.
+  - Leaf quotients come from a precomputed $1/m$ with an exact correction.
+  - Fixing the "easy" formula for general $y$ ($\varphi = 1$ when $v < p_b$) is what made $\alpha > 1$ correct.
+  - Timings, against the untuned $y = x^{1/3}$ version (one core): $10^{11}$ 0.54 → 0.04 s, $10^{12}$ 4.4 → 0.20 s, $10^{13}$ 40 → 1.06 s, $5\cdot10^{13}$ 3.4 s.
+  - The reference answers `PrimePi[10^12]` in 0.088 s in a fresh kernel, and near $10^{14}$ to $10^{15}$ in under half a second, which points to precomputed checkpoints. Mathilda has no tables and stops at $5 \times 10^{13}$.
+- `x` may be any real: a non-integer is floored (an exact numeric such as `Pi` or `E^10` exactly). `PrimePi[Infinity]` is `Infinity` and `PrimePi[-Infinity]` is 0. Complex and symbolic `x` stay unevaluated.
+- Messages (v0.472, as in the reference): `PrimePi::argx` for no argument, `::nonopt` for a non-rule extra argument, `::optx` for an unknown option. An unrecognised `Method` value leaves the call unevaluated silently (it used to draw `PrimePi::method`).
+- Options: `{Method -> Automatic, ProgressReporting :> $ProgressReporting}`. `ProgressReporting` is accepted and has no effect.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
+
+**See also:** [Pi](../../mathematical-constants/Pi/)
 
 - M. Deléglise and J. Rivat, "Computing π(x): the Meissel, Lehmer, Lagarias, Miller, Odlyzko method", Math. Comp. 65 (1996), 235–245.
 - J. C. Lagarias, V. S. Miller and A. M. Odlyzko, "Computing π(x): the Meissel–Lehmer method", Math. Comp. 44 (1985), 537–560.
 - D. H. Lehmer, "On the exact number of primes less than a given limit", Illinois J. Math. 3 (1959), 381–388.
 - Source: [`src/numbertheory/primecount.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/primecount.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 - Tests: [`tests/test_prime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_prime.c)
 
 ## Notes & additional examples

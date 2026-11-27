@@ -2408,3 +2408,33 @@ Out[2]= True
 **Wave 4 G8.** Strings and multi-letter symbols in `\text{}` escape the TeX special characters (`_ % & # $ { } ~ ^ \`); a Greek-letter symbol is its command (`\alpha`, `\Gamma`); a held (unevaluated) Integrate / Sum / Product / Limit is typeset as `\int_a^b f \, dx`, `\sum _{i=1}^n f`, `\lim_{x\to a} f`.
 
 **Wave 5 G8.** Standard notations: `n!`, `\binom{n}{k}`, `\zeta (s)`, `J_n(x)` (and `Y`, `I`, `K`), `x_1` for `Subscript[x, 1]`, `f'(x)` for `Derivative[1][f][x]` (primes up to three, then `f^{(n)}`), `a.b` for `Dot`. A rectangular list of lists is a matrix: `\left(\begin{array}{cc} 1 & 2 \\ 3 & 4 \\ \end{array}\right)`, one row per line.
+
+## Out
+`Out[n]`, written `%n`, is the value produced on output line `n`. `Out[]` and
+`%` give the previous output. `Out[-k]`, written `%%…%` with `k` percent signs,
+gives the output `k` lines back.
+- The parser reads `%` as `Out[-1]`, `%%` as `Out[-2]` and `%n` as `Out[n]`. A
+  negative argument is counted back from `$Line`.
+- Values are stored in the interactive REPL and in notebook cells (pipe requests
+  sent with `"cell": true`), one entry per statement. A result suppressed by `;`
+  or equal to `Null` is still stored, so `%` finds it.
+- A line with no stored value, or a non-integer argument, leaves `Out[n]`
+  unevaluated. Batch evaluation keeps no history and sets no `$Line`: that
+  covers `-file` scripts and plain pipe requests, such as the examples below.
+  This keeps a long sweep from holding every result alive. In batch mode `%`
+  and `Out[n]` stay symbolic.
+- `Listable`, `NHoldFirst`, `Protected`.
+
+```mathematica
+In[1]:= FullForm[Hold[%]]
+Out[1]= Hold[Out[-1]]
+
+In[2]:= FullForm[Hold[%%%]]
+Out[2]= Hold[Out[-3]]
+
+In[3]:= Hold[%3] === Hold[Out[3]]
+Out[3]= True
+
+In[4]:= Attributes[Out]
+Out[4]= {Listable, NHoldFirst, Protected}
+```

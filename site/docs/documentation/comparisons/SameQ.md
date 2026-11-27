@@ -32,19 +32,34 @@ Out[3]= True
   types, so `2 === 2.0` is `False`.
 - Also unlike `Equal`, `SameQ` compares structure rather than value, so
   `Indeterminate === Indeterminate` is `True`.
+- **Approximate numbers (v0.6584)** are the same when they differ in at most
+  their last ``Internal`$SameQTolerance`` digits (default `Log10[2]`, one bit).
+  - The comparison is made at the lower of the two precisions: `1. === 1. +
+    2^-52`, ``1`30 === 1`20`` and ``1. === 1`30`` are `True`, and `1. === 1. +
+    2^-51` is `False`.
+  - It applies at every leaf, so `{1.} === {1. + 2^-52}` and `f[1.] === f[1. +
+    2^-52]` are `True`.
+  - A subnormal's last bit is one ulp absolute, so `0. === 1.*^-320` is
+    `False`.
+  - Pattern matching (`MemberQ`, `Count`, `Cases`), `Union` and `Gather` stay
+    exact, as in the reference.
+  - Known gap: the reference's `DeleteDuplicates` and `Tally` default tests
+    also carry the tolerance (`DeleteDuplicates[{1., 1. + 2^-52}]` is `{1.}`).
+    Mathilda's hash-based dedup is still exact.
+    `DeleteDuplicates[list, SameQ]` applies it.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Equal](../../comparisons/Equal/)
+**See also:** [Equal](../../comparisons/Equal/), [MemberQ](../../expression-information/MemberQ/), [Count](../../data-structures/Count/), [Cases](../../data-structures/Cases/), [Union](../../structural-manipulation/Union/), [Gather](../../data-structures/Gather/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/), [Tally](../../data-structures/Tally/)
 
 - Source: [`src/comparisons.c`](https://github.com/stblake/mathilda/blob/main/src/comparisons.c)
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)
 - Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
+- Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
+- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_hermitian_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hermitian_matrix_q.c)
-- Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
 
 ## Notes & additional examples
 

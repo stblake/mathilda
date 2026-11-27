@@ -7,14 +7,7 @@
 
 **`Log2[z]`**
 
-gives the base-2 logarithm of z, Log\[2, z\] = Log\[z\] / Log\[2\].
-
-<details>
-<summary>Notes</summary>
-
-Exact powers of 2 give exact results (Log2\[1024\] = 10); a symbolic z gives Log\[z\]/Log\[2\]. Listable; maps packed arrays and compiles.
-
-</details>
+The base-2 logarithm of z, Log\[2, z\] = Log\[z\]/Log\[2\]. Exact powers of 2 give integers (Log2\[2^1000\] = 1000, Log2\[1/8\] = -3); other exact or symbolic z gives Log\[z\]/Log\[2\]. Log2\[Infinity\] = Log2\[ComplexInfinity\] = Infinity. A positive machine real uses log2 itself, so Log2\[8.\] is exactly 3.; negative reals give complex values. Packed arrays, NDArray and Compile share that kernel. Listable, NumericFunction.
 
 ## Examples (11)
 
@@ -76,7 +69,7 @@ Derivative through the Log[2, z] definition
 
 ```mathematica
 In[11]:= D[Log2[x], x]
-Out[11]= 1/(Log[2] x)
+Out[11]= 1/(x Log[2])
 ```
 
 ## Implementation notes
@@ -98,20 +91,38 @@ complex element to `clog(z)/ln(2)`.
 rank-1 shapes. `Log2[0]` is `-Infinity`; the negative axis returns the principal
 complex value, both from `Log`.
 
-- `Listable`, `NumericFunction`, `Protected`, matching Mathematica.
+- `Listable`, `NumericFunction`, `Protected`, matching the reference.
 - Defined as `Log[10, z]` / `Log[2, z]`, so exact powers of the base are
   exact (`Log10[1000] = 3`, `Log10[1/100] = -2`, `Log2[1/8] = -3`) and a
-  symbolic or non-power argument gives Mathematica's `Log[z]/Log[10]` form.
+  symbolic or non-power argument gives the reference's `Log[z]/Log[10]` form.
   Zero, the negative axis, complex and arbitrary-precision arguments follow
   `Log[b, z]` (`Log10[0] = -Infinity`, `Log10[0.] = Indeterminate`,
   `Log10[-1.] = 0. + 1.36438 I`).
+- A negative or complex machine argument is `clog(z)/Log[b]` in one rounding,
+  the form the packed/NDArray kernels and `Compile[]` use, so the surfaces
+  agree bit for bit (`mth_logb_fixed_machine_z`, `src/mth_machine_log.h`).
 - A positive machine real is evaluated with libm `log10` / `log2` rather than
   `log(z)/log(b)`, so an exact power stays exact: `Log10[1000.]` is `3.`, not
   `2.9999999999999996`.
+- **Exact powers by bit scan** (v0.476). An exact integer `b^k` or `1/b^k` is
+  recognised directly (base 2: one popcount; base 10: the trailing-zero count k
+  and one comparison with 10^k), so `Log2[2^1000] = 1000` costs 0.6 µs where the
+  general `Log[b, z]` power detection cost ~0.24 ms (Log2 of 2^k for k ≤ 10⁴: 2.37 s
+  → 6.5 ms, the reference 0.11 s).
+- **Limits** (v0.476): `Log2[Infinity] = Log2[ComplexInfinity] = Infinity`,
+  `Log2[Indeterminate] = Indeterminate` (the quotient form left `Infinity/Log[2]`),
+  and the same for `Log10`. `Log[ComplexInfinity]` is now `Infinity` and
+  `Log[Indeterminate]` is `Indeterminate`.
+- **Precision tracking** of an arbitrary-precision argument does not use the
+  condition number (`Log2[3.`30]` carries 30.1 digits where the reference says
+  30.04); this is the general big-float precision model, not specific to `Log2`.
 - **Fast paths.** Each has an escaping NDArray kernel (libm `log10`/`log2` on
   the positive axis, `clog(z)/Log[b]` elsewhere, promoting to complex only
   when an element leaves the real axis), so `Log10` threads over a visible
-  `NDArray[...]` and a packed real array stays packed. Both lower in
+  `NDArray[...]` and a packed real array stays packed. A float64 buffer tries
+  the real arm over the whole buffer first and only takes the complex route
+  when an element is ≤ 0 (v0.476: packed `Log2` of 10⁶ reals 3.4 ms → 1.4 ms,
+  the reference 1.2 ms; `Log10` 3.3 → 2.0 ms). Both lower in
   `Compile[]` (hence auto-compile) at scalar and rank-1 array shape; the
   scalar lowering bails to the interpreter off the positive axis.
 
@@ -123,6 +134,9 @@ complex value, both from `Log`.
 
 - Source: [`src/logexp.c`](https://github.com/stblake/mathilda/blob/main/src/logexp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_logexp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_logexp.c)
 
 ## Notes & additional examples

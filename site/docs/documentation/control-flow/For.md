@@ -23,7 +23,7 @@ inside body skips the rest of body and re-evaluates incr then test.
 
 **`Return[v]`**
 
-inside body causes the enclosing function to yield v; For itself returns Null.
+inside body stops the loop and leaves the enclosing function with v; Return\[v, For\] leaves only the For, which then gives v. Otherwise For returns Null.
 
 <details>
 <summary>Notes</summary>
@@ -61,20 +61,24 @@ Out[3]= 24
 - `Break[]` exits the loop.
 - `Continue[]` skips the rest of the body and proceeds to evaluating `incr`.
 - Exits as soon as `test` fails.
-- Returns `Null` unless an explicit `Return` is evaluated.
+- A `Throw`, `Abort[]` or `Return` raised by `start` or by `test` leaves the loop at once
+  (audit For#1/#2): `Catch[For[Throw[7], True, i++]]` is `7`, where it used to loop forever.
+  The same holds for a bound of a `Do`/`Table`/`Sum`/`Product` iterator
+  (`Catch[Do[1, {i, Throw[3]}]]` is `3`).
+- Returns `Null`. A `Return[v]` in the body stops the loop and leaves the enclosing function with `v`; `Return[v, For]` makes the `For` yield `v`.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Return](../../control-flow/Return/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Throw](../../control-flow/Throw/), [Return](../../control-flow/Return/), [Do](../../control-flow/Do/), [Table](../../lists-and-iteration/Table/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/)
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m61_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m61_stress.c)
 
 ## Notes & additional examples
 

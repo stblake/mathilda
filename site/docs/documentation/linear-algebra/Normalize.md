@@ -122,9 +122,10 @@ Arity diagnostics:
 
 - Source: [`src/linalg/normalize.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/normalize.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 - Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
-- Tests: [`tests/test_normalize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_normalize.c)
 
 ## Notes & additional examples
 

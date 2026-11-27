@@ -74,6 +74,8 @@ Out[10]= {1/24 (16 + 4 Sqrt[13]), 1/24 (16 - 4 Sqrt[13])}
 
 **Diagnostics** (the call is returned unevaluated):
 
+- A repeated `WorkingPrecision` takes the first setting, as for every option.
+
 ## Algorithm
 
 HilbertMatrix — the m x n Hilbert matrix with entries 1/(i + j - 1).
@@ -128,10 +130,10 @@ Diagnostics mirror Wolfram's surface text:
 
 - Source: [`src/linalg/hilbertmat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/hilbertmat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_cholesky.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cholesky.c)
 - Tests: [`tests/test_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fit.c)
 - Tests: [`tests/test_hilbertmatrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hilbertmatrix.c)
-- Tests: [`tests/test_ludecomposition_mpfr.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ludecomposition_mpfr.c)
-- Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 
 ## Notes & additional examples
 

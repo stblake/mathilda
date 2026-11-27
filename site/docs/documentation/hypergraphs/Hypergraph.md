@@ -112,7 +112,7 @@ thread.
   `Hypergraph[{v1, ..., vn}, {e1, ..., em}]` — no new `EXPR_*` tag. Each
   hyperedge is a `List` of vertices; vertices are arbitrary, pairwise distinct
   expressions. Hyperedges may repeat (a multi-hypergraph), overlap or nest, be
-  empty, and may repeat a vertex (`{1, 1, 2}`, as Wolfram-model states do).
+  empty, and may repeat a vertex (`{1, 1, 2}`, as hypergraph-rewriting-model states do).
 - A hyperedge List is kept exactly as written: order-sensitive heads
   (`HypergraphToGraph`, `EdgeList`/`InputForm`, `HyperedgeSizes` and the arity
   heads, `HypergraphEdgeDelete`) see the order and repeats; every set-theoretic
@@ -135,9 +135,9 @@ thread.
   multiplicity otherwise, as `IncidenceMatrix` gives 2 for a Graph self-loop;
   Mathilda has no `SparseArray`). `VertexInDegree`/`VertexOutDegree` are
   Graph-only and stay unevaluated.
-- Mathematica has no built-in `Hypergraph`; the name follows the
-  WolframInstitute/Hypergraph paclet.
-- Benchmark (experiment 96): construction of 10⁵ hyperedges 19.9 ms (Mathematica
+- The reference has no built-in `Hypergraph`; the name follows the
+  reference's Hypergraph paclet.
+- Benchmark (experiment 96): construction of 10⁵ hyperedges 19.9 ms (the reference
   paclet 2912 ms, xgi 301 ms); `VertexDegree` 0.005 ms warm / 0.432 ms cold;
   `IncidenceMatrix` 1000 × 10⁴ 0.365 ms warm / 0.498 ms cold.
 

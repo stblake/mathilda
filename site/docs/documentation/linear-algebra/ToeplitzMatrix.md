@@ -132,6 +132,7 @@ Diagnostics mirror Wolfram's surface text:
   (`Compile[{{v, _Real, 1}}, ToeplitzMatrix[v]]`, rank 1 → rank 2) and the
   two-vector form (`ToeplitzMatrix[c, r]`, rank 1 × rank 1 → rank 2)
   **compile**. See [`packed-arrays.md`](../packed-arrays/index.md).
+- A size no machine can hold (`ToeplitzMatrix[2^31]`) emits `General::nomem` and aborts (`$Aborted`) (audit ToeplitzMatrix#1).
 
 **Attributes:** `Protected`.
 
@@ -141,6 +142,7 @@ Diagnostics mirror Wolfram's surface text:
 
 - Source: [`src/linalg/toeplitzmat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/toeplitzmat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 - Tests: [`tests/test_toeplitzmatrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_toeplitzmatrix.c)

@@ -46,11 +46,11 @@ WorkingPrecision -\> Infinity  numeric-fallback tolerance for transcendental sig
 
 </details>
 
-## Examples (19)
+## Examples (24)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (12)
 
 ```mathematica
 In[1]:= Reduce[a x == b, x]
@@ -73,20 +73,35 @@ Out[6]= False
 
 In[7]:= Reduce[2 x + 3 y == 1, {x, y}, Integers]
 Out[7]= Element[C[1], Integers] && x == -1 + 3 C[1] && y == 1 - 2 C[1]
+
+In[8]:= Reduce[Exp[x] == a, x, Reals]
+Out[8]= a > 0 && x == Log[a]
+
+In[9]:= Reduce[Cos[x] == a && 0 < x < Pi, x, Reals]
+Out[9]= -1 < a < 1 && x == ArcCos[a]
+
+In[10]:= Reduce[Sin[x] > x/2, x, Reals]
+Out[10]= x < Root[{-2 Sin[#1] + #1 &, -1.89549}] || 0 < x < Root[{-2 Sin[#1] + #1 &, 1.89549}]
+
+In[11]:= Reduce[x Sin[x] < 1 && -5 < x < 5, x, Reals]
+Out[11]= -5 < x < Root[{-1 + Sin[#1] #1 &, -2.7726}] || Root[{-1 + Sin[#1] #1 &, -1.11416}] < x < Root[{-1 + Sin[#1] #1 &, 1.11416}] || Root[{-1 + Sin[#1] #1 &, 2.7726}] < x < 5
+
+In[12]:= Reduce[Sin[x] > 0, x, Reals]
+Out[12]= Reduce[Sin[x] > 0, x, Reals]
 ```
 
 ### Options (1)
 
 ```mathematica
-In[8]:= Reduce[x^2 == 2, x, Modulus -> 7]
-Out[8]= x == 3 || x == 4
+In[13]:= Reduce[x^2 == 2, x, Modulus -> 7]
+Out[13]= x == 3 || x == 4
 ```
 
 ### Worked examples (1)
 
 ```mathematica
-In[9]:= Reduce[x^2 < 1 && y^2 < 1 && z^2 < 1, {x, y, z}, Reals]
-Out[9]= -1 < x < 1 && -1 < y < 1 && -1 < z < 1
+In[14]:= Reduce[x^2 < 1 && y^2 < 1 && z^2 < 1, {x, y, z}, Reals]
+Out[14]= -1 < x < 1 && -1 < y < 1 && -1 < z < 1
 ```
 
 ### Applications (10)
@@ -94,71 +109,71 @@ Out[9]= -1 < x < 1 && -1 < y < 1 && -1 < z < 1
 The degenerate branch a == 0 is kept, unlike Solve
 
 ```mathematica
-In[10]:= Reduce[a x == b, x]
-Out[10]= a != 0 && x == b/a || a == 0 && b == 0
+In[15]:= Reduce[a x == b, x]
+Out[15]= a != 0 && x == b/a || a == 0 && b == 0
 ```
 
 Variables inferred; the ordering inequality selects the Reals
 
 ```mathematica
-In[11]:= Reduce[x^2 < 1]
-Out[11]= -1 < x < 1
+In[16]:= Reduce[x^2 < 1]
+Out[16]= -1 < x < 1
 ```
 
 The pole at 0 is an excluded breakpoint of the sign diagram
 
 ```mathematica
-In[12]:= Reduce[1/x < 1, x, Reals]
-Out[12]= x < 0 || x > 1
+In[17]:= Reduce[1/x < 1, x, Reals]
+Out[17]= x < 0 || x > 1
 ```
 
 Periodic families filtered against a bounding region
 
 ```mathematica
-In[13]:= Reduce[Sin[x] == 1/2 && 0 < x < 2 Pi, x]
-Out[13]= x == 1/6 Pi || x == 5/6 Pi
+In[18]:= Reduce[Sin[x] == 1/2 && 0 < x < 2 Pi, x]
+Out[18]= x == 1/6 Pi || x == 5/6 Pi
 ```
 
 Two-variable CAD with algebraic breakpoints
 
 ```mathematica
-In[14]:= Reduce[x^2 + y^2 < 1 && y > x^2, {x, y}, Reals]
-Out[14]= -Sqrt[1/2 (-1 + Sqrt[5])] < x < Sqrt[1/2 (-1 + Sqrt[5])] && x^2 < y < 1/2 Sqrt[4 - 4 x^2]
+In[19]:= Reduce[x^2 + y^2 < 1 && y > x^2, {x, y}, Reals]
+Out[19]= -Sqrt[1/2 (-1 + Sqrt[5])] < x < Sqrt[1/2 (-1 + Sqrt[5])] && x^2 < y < Sqrt[1 - x^2]
 ```
 
 CAD in three variables, split by the sign of each coordinate
 
 ```mathematica
-In[15]:= Reduce[x y z > 0, {x, y, z}, Reals]
-Out[15]= x < 0 && (y < 0 && z > 0 || y > 0 && z < 0) || x > 0 && (y < 0 && z < 0 || y > 0 && z > 0)
+In[20]:= Reduce[x y z > 0, {x, y, z}, Reals]
+Out[20]= x < 0 && (y < 0 && z > 0 || y > 0 && z < 0) || x > 0 && (y < 0 && z < 0 || y > 0 && z > 0)
 ```
 
 Exact sum-of-squares certificate proves the region empty
 
 ```mathematica
-In[16]:= Reduce[x + y + z == 1 && x > 0 && y > 0 && z > 0 && x y + x z + y z < 9 x y z]
-Out[16]= False
+In[21]:= Reduce[x + y + z == 1 && x > 0 && y > 0 && z > 0 && x y + x z + y z < 9 x y z]
+Out[21]= False
 ```
 
 An embedded quantifier is eliminated
 
 ```mathematica
-In[17]:= Reduce[Exists[y, x^2 + y^2 < 1], {x}, Reals]
-Out[17]= -1 < x < 1
+In[22]:= Reduce[Exists[y, x^2 + y^2 < 1], {x}, Reals]
+Out[22]= -1 < x < 1
 ```
 
 Linear Diophantine family with an integer parameter
 
 ```mathematica
-In[18]:= Reduce[2 x + 3 y == 1, {x, y}, Integers]
-Out[18]= Element[C[1], Integers] && x == -1 + 3 C[1] && y == 1 - 2 C[1]
+In[23]:= Reduce[2 x + 3 y == 1, {x, y}, Integers]
+Out[23]= Element[C[1], Integers] && x == -1 + 3 C[1] && y == 1 - 2 C[1]
 ```
 
 Honest decline: a positive-dimensional system over the complexes stays unevaluated
 
 ```mathematica
-In[19]:= Reduce[x^2 + y^2 == 1, {x, y}]
-Out[19]= Reduce[x^2 + y^2 == 1, {x, y}]
+In[24]:= Reduce[x^2 + y^2 == 1, {x, y}]
+Out[24]= Reduce[x^2 + y^2 == 1, {x, y}]
 ```
 
 ## Algorithm
@@ -273,9 +288,10 @@ entire solution set exactly, and a literal `False` is a genuine proof of emptine
 - A. Schrijver, *Theory of Linear and Integer Programming* (Wiley, 1986), §12.2 (Fourier-Motzkin elimination).
 - Source: [`src/solve/reduce.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
-- Tests: [`tests/test_minimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_minimize.c)
-- Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
-- Tests: [`tests/test_reduce_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce_corpus.c)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_verify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_verify.c)
 
 ## Notes & additional examples
 

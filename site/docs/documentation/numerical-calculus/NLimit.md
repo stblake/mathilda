@@ -12,7 +12,7 @@ numerically finds the limiting value of expr as z approaches z0.
 <details>
 <summary>Notes</summary>
 
-A geometric sequence of sample points approaching z0 is constructed (z0 may be finite, complex, or an infinite point such as Infinity or I Infinity) and the limit is recovered by sequence acceleration. Method -\> Automatic (default) runs both Richardson/Romberg and Wynn's epsilon and keeps the most self-consistent estimate, so branch-point / fractional-power approaches (which Richardson alone mishandles) are resolved accurately (Levin's u-transform also participates when the samples are settling). Method -\> EulerSum forces Richardson/Romberg; Method -\> SequenceLimit forces Wynn's epsilon; Method -\> "Levin" forces Levin's transformation ("LevinU" | "LevinT" | "LevinV" select the u/t/v variant). expr must be numerical when z is numerical. Small spurious residuals are not recognised as zero -- Chop if needed. An expression whose sampled values oscillate with a non-decaying envelope has no limit: NLimit::osc is issued and the form is returned unevaluated, rather than reporting the meaningless extrapolant. Options: Method (Automatic | EulerSum | SequenceLimit | "Levin"), WorkingPrecision (default MachinePrecision), AccuracyGoal (default MachinePrecision), PrecisionGoal, Direction (Automatic == -1, or a complex approach vector), Scale (initial step / distance, default 1), Terms (starting extrapolation depth, default 13, grown adaptively up to meet AccuracyGoal -- the depth, not WorkingPrecision, sets the accuracy on branch-point / fractional-power approaches), WynnDegree (SequenceLimit iterations, default 1). Each method is also callable directly as NLimit\`m\[expr, z -\> z0\]: NLimit\`Automatic, NLimit\`EulerSum, NLimit\`SequenceLimit, NLimit\`Levin, NLimit\`LevinU, NLimit\`LevinT, NLimit\`LevinV.
+A geometric sequence of sample points approaching z0 is constructed (z0 may be finite, complex, or an infinite point such as Infinity or I Infinity) and the limit is recovered by sequence acceleration. Method -\> Automatic (default) runs both Richardson/Romberg and Wynn's epsilon and keeps the most self-consistent estimate, so branch-point / fractional-power approaches (which Richardson alone mishandles) are resolved accurately (Levin's u-transform also participates when the samples are settling). Method -\> EulerSum forces Richardson/Romberg; Method -\> SequenceLimit forces Wynn's epsilon; Method -\> "Levin" forces Levin's transformation ("LevinU" | "LevinT" | "LevinV" select the u/t/v variant). expr must be numerical when z is numerical. Small spurious residuals are not recognised as zero -- Chop if needed. An expression whose sampled values oscillate with a non-decaying envelope has no limit: NLimit::osc is issued and the form is returned unevaluated, rather than reporting the meaningless extrapolant. Options: Method (Automatic | EulerSum | SequenceLimit | "Levin"), WorkingPrecision (default MachinePrecision), AccuracyGoal (default MachinePrecision), PrecisionGoal, Direction (Automatic == -1 == "FromAbove", 1 == "FromBelow", or a complex approach vector), Scale (initial step / distance, default 1; left at the default, a sample ladder that hits an unrelated singularity is retried on a shrunk scale), Terms (starting extrapolation depth, default 13, grown adaptively up to meet AccuracyGoal -- the depth, not WorkingPrecision, sets the accuracy on branch-point / fractional-power approaches), WynnDegree (SequenceLimit iterations, default 1). Each method is also callable directly as NLimit\`m\[expr, z -\> z0\]: NLimit\`Automatic, NLimit\`EulerSum, NLimit\`SequenceLimit, NLimit\`Levin, NLimit\`LevinU, NLimit\`LevinT, NLimit\`LevinV.
 
 </details>
 
@@ -43,7 +43,7 @@ Same oscillation, decaying envelope
 
 ```mathematica
 In[6]:= NLimit[Sin[x]/x, x -> Infinity]
-Out[6]= -0.000155258
+Out[6]= 1.42034*^-14
 ```
 
 ### Options (5)
@@ -59,7 +59,7 @@ In[9]:= NLimit[Tan[z], z -> Infinity I, Method -> SequenceLimit] // Chop
 Out[9]= 0.0 + 1.0*I
 
 In[10]:= NLimit[(2^x - 1)/x, x -> 0, WorkingPrecision -> 30, Terms -> 14]
-Out[10]= 0.6931471805599453094172321284473
+Out[10]= 0.693147180559945309417232121458
 
 In[11]:= NLimit[Sin[x]/x, x -> 0, Method -> "Levin"]
 Out[11]= 1.0
@@ -226,14 +226,16 @@ Diagnostics (`badmeth`, `notnum`, `osc`, `noise`, `nc_warn_goal`) route through
 
 ## References
 
-**See also:** [Chop](../../elementary-functions/Chop/), [Pi](../../mathematical-constants/Pi/), [ND](../../numerical-calculus/ND/), [Information](../../expression-information/Information/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [Chop](../../elementary-functions/Chop/), [Pi](../../mathematical-constants/Pi/), [ND](../../numerical-calculus/ND/), [Information](../../expression-information/Information/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [I](../../mathematical-constants/I/)
 
 - P. Wynn, *On a device for computing the e_m(S_n) transformation*, MTAC **10** (1956) 91–96 — the epsilon algorithm (SequenceLimit).
 - D. Levin, *Development of non-linear transformations for improving convergence of sequences*, Internat. J. Comput. Math. **3** (1973) 371–388.
 - Source: [`src/numerical_calculus/nlimit.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nlimit.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nlimit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nlimit.c)
+- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
 
 ## Notes & additional examples
 

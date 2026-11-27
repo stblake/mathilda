@@ -43,7 +43,7 @@ In[5]:= DesignMatrix[{{1, 1, 5}, {2, 4, 6}, {3, 9, 2}}, {1, x, y, x*y}, {x, y}]
 Out[5]= {{1, 1, 1, 1}, {1, 2, 4, 8}, {1, 3, 9, 27}}
 
 In[6]:= DesignMatrix[{{1, 2}, {2, 5}}, {1, Sin[x]}, x, WorkingPrecision -> 40]
-Out[6]= {{1, Sin[1]}, {1, Sin[2]}}
+Out[6]= {{1.000000000000000000000000000000000000000, 0.8414709848078965066525023216302989996226}, {1.000000000000000000000000000000000000000, 0.9092974268256816953960198659117448427023}}
 ```
 
 ## Algorithm
@@ -128,6 +128,7 @@ subtrees.  Every intermediate built here is freed on every return path.
 
 - Source: [`src/fit.c`](https://github.com/stblake/mathilda/blob/main/src/fit.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fit.c)
 
 ## Notes & additional examples

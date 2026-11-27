@@ -145,16 +145,17 @@ interpreter's data-dependent collapse-to-real cannot be expressed there (values 
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [InverseFourier](../../fourier-transforms/InverseFourier/), [FourierDCT](../../fourier-transforms/FourierDCT/), [FourierDST](../../fourier-transforms/FourierDST/)
+**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [InverseFourier](../../fourier-transforms/InverseFourier/), [FourierDCT](../../fourier-transforms/FourierDCT/), [FourierDST](../../fourier-transforms/FourierDST/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/)
 
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.
 - J. W. Cooley and J. W. Tukey, *An algorithm for the machine calculation of complex Fourier series*, Math. Comp. **19** (1965) 297-301.
 - L. I. Bluestein, *A linear filtering approach to the computation of discrete Fourier transform*, IEEE Trans. Audio Electroacoust. **18** (1970) 451-455.
 - Source: [`src/fourier.c`](https://github.com/stblake/mathilda/blob/main/src/fourier.c)
 - Specification: [`docs/spec/builtins/fourier-transforms.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/fourier-transforms.md)
+- Tests: [`tests/test_audit_fourier_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_fourier_transforms.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_fourier.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fourier.c)
-- Tests: [`tests/test_parallelmixedtower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedtower.c)
 
 ## Notes & additional examples
 

@@ -17,6 +17,10 @@ gives a string consisting of the base-b digits in n; digit values 10 to 35 use t
 
 pads the string on the left with zero digits to give a string of length len; if len is less than the number of digits in n, the len least-significant digits are returned.
 
+**`IntegerString[n, "Roman"]`**
+
+gives |n| as a Roman numeral ("N" for 0); |n| must be below 5000.
+
 <details>
 <summary>Notes</summary>
 
@@ -78,7 +82,7 @@ Out[12]= "980553f0db2fd09de3c9"
 ## Options & behaviour
 
 **Arity diagnostics** (`IntegerString::argb`). Wrong-arity calls emit the
-diagnostic and echo the call back unevaluated, matching Mathematica:
+diagnostic and echo the call back unevaluated, matching the reference:
 
 **Non-integer-argument diagnostic** (`IntegerString::int`). A concrete
 non-integer numeric (Real, Rational, Complex) at position 1 or 3 emits the
@@ -113,6 +117,7 @@ is left unevaluated:
 
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_integer_string.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_string.c)
 
 ## Notes & additional examples

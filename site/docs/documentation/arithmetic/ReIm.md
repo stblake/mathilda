@@ -9,11 +9,11 @@
 
 gives {Re\[z\], Im\[z\]}, the real and imaginary parts of numeric z as a list; real-valued arguments give {z, 0}.
 
-## Examples (14)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,55 +36,68 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (7)
 
 ```mathematica
-In[8]:= ReIm[3 + 4 I]
-Out[8]= {3, 4}
+In[11]:= ReIm[3 + 4 I]
+Out[11]= {3, 4}
 ```
 
 (2 + I)^3 = 2 + 11 I
 
 ```mathematica
-In[9]:= ReIm[(2 + I)^3]
-Out[9]= {2, 11}
+In[12]:= ReIm[(2 + I)^3]
+Out[12]= {2, 11}
 ```
 
 A complex quotient reduces to Gaussian integers
 
 ```mathematica
-In[10]:= ReIm[(3 + 4 I)/(1 - 2 I)]
-Out[10]= {-1, 2}
+In[13]:= ReIm[(3 + 4 I)/(1 - 2 I)]
+Out[13]= {-1, 2}
 ```
 
 Both parts are 1/Sqrt[2], to 20 digits
 
 ```mathematica
-In[11]:= ReIm[N[E^(I Pi/4), 20]]
-Out[11]= {0.707106781186547524402, 0.707106781186547524402}
+In[14]:= ReIm[N[E^(I Pi/4), 20]]
+Out[14]= {0.70710678118654752440, 0.70710678118654752440}
 ```
 
 Listable: one pair per element
 
 ```mathematica
-In[12]:= ReIm[{1 + 2 I, 3.5}]
-Out[12]= {{1, 2}, {3.5, 0}}
+In[15]:= ReIm[{1 + 2 I, 3.5}]
+Out[15]= {{1, 2}, {3.5, 0}}
 ```
 
 A real-valued head gives {f[z], 0}
 
 ```mathematica
-In[13]:= ReIm[Abs[z]]
-Out[13]= {Abs[z], 0}
+In[16]:= ReIm[Abs[z]]
+Out[16]= {Abs[z], 0}
 ```
 
 Symbolic z stays unevaluated
 
 ```mathematica
-In[14]:= ReIm[z]
-Out[14]= ReIm[z]
+In[17]:= ReIm[z]
+Out[17]= {Re[z], Im[z]}
 ```
 
 ## Implementation notes
@@ -103,6 +116,7 @@ Out[14]= ReIm[z]
 
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
 - Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)

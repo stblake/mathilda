@@ -26,7 +26,7 @@ As a read type: E-notation accepted
 
 ```mathematica
 In[2]:= s = OpenWrite["/tmp/mathilda_real.txt"]; WriteString[s, "6.022e23"]; Close[s]; Read["/tmp/mathilda_real.txt", Real]
-Out[2]= 6.022e+23
+Out[2]= 6.022*^23
 ```
 
 ## Implementation notes
@@ -49,7 +49,7 @@ real.
 call; on its own `Real` evaluates to itself. Past end of file the reader returns
 `EndOfFile`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

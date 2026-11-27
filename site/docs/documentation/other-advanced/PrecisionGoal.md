@@ -65,7 +65,7 @@ resource cap, and if the goal is not met it issues a `Head::accgl` message (rout
 the `mth_message` funnel, so `Quiet`/`Check` see it) and returns its best approximation.
 Set `WorkingPrecision` at least as large as `PrecisionGoal`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

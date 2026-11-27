@@ -45,10 +45,10 @@ In[8]:= RootMeanSquare[Range[10]]
 Out[8]= Sqrt[77/2]
 
 In[9]:= N[RootMeanSquare[{1, 2, 3, 4, 5}], 30]
-Out[9]= 3.316624790355399849114932736672
+Out[9]= 3.31662479035539984911493273667
 
 In[10]:= N[RootMeanSquare[Table[Sin[n], {n, 1, 1000}]], 20]
-Out[10]= 0.707242937053949660265
+Out[10]= 0.70724293705394966026
 ```
 
 ## Implementation notes
@@ -57,6 +57,11 @@ Out[10]= 0.707242937053949660265
 
 - `Protected`.
 - Gives the square root of the second sample moment.
+- **Machine overflow / underflow** (v0.6595). The machine-double fast path
+  declines a result outside the machine range to the symbolic path, which keeps
+  it at machine precision in MPFR: `RootMeanSquare[{1.*^308, 1.*^308}]` is `1.*^308`
+  (it was `Overflow[]`), and squares that underflow to 0 from nonzero data
+  (`RootMeanSquare[{1.*^-200, 1.*^-200}]`, which was `0.`) decline too; the packed / NDArray reduction does the same.
 - For a list `{x1, x2, ...}`, it computes `Sqrt[1/n Total[{x1^2, x2^2, ...}]]`.
 - Handles both numerical and symbolic data.
 - Works column-wise on matrices.
@@ -69,6 +74,7 @@ Out[10]= 0.707242937053949660265
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 - Tests: [`tests/test_ndarray_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_reduce.c)
+- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
 - Tests: [`tests/test_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stats.c)
 
 ## Notes & additional examples

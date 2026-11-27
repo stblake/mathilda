@@ -33,7 +33,7 @@ And carries no attributes
 
 ```mathematica
 In[3]:= Attributes[Byte]
-Out[3]= {}
+Out[3]= {Protected}
 ```
 
 ## Implementation notes
@@ -50,7 +50,7 @@ its `Head` is `Symbol` and it carries no attributes.
 **Usage & limits.** Meaningful only as the type argument of `Read`/`ReadList` over a
 file or an open stream; standing alone it is just a symbol. it returns raw byte codes (so the character "A" reads as 65), unlike `Number`, which parses numeric tokens.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

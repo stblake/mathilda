@@ -87,9 +87,9 @@ matching plus one incident edge per exposed vertex, size `n − ν(g)`).
 - Algorithm: Karp-Sipser greedy start, then Hopcroft-Karp when the graph is
   bipartite and Edmonds' blossom algorithm otherwise (union-find blossom bases;
   failed searches retire their Hungarian trees). Matching on a triangulated grid:
-  about 2.8 ms against 190 ms in Mathematica.
-- Weighted graphs: optimizes cardinality, as the Wolfram documentation states.
-  (The differential test found Mathematica returning non-maximum matchings on
+  about 2.8 ms against 190 ms in the reference.
+- Weighted graphs: optimizes cardinality, as the reference documentation states.
+  (The differential test found the reference returning non-maximum matchings on
   weighted graphs.)
 
 **Attributes:** `Protected`.
@@ -103,6 +103,7 @@ matching plus one incident edge per exposed vertex, size `n − ν(g)`).
 - R. M. Karp and M. Sipser, *Maximum matchings in sparse random graphs*, FOCS 1981, 364-375.
 - Source: [`src/graph/galg_matching.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_matching.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

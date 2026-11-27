@@ -7,18 +7,15 @@
 
 **`Zeta[s]`**
 
-is the Riemann zeta function zeta(s) = Sum\_{k\>=1} k^-s.
+The Riemann zeta function zeta(s) = Sum\_{k\>=1} k^-s, continued analytically.
 
 **`Zeta[s, a]`**
 
-is the Hurwitz zeta function zeta(s, a) = Sum\_{k\>=0} (k+a)^-s.
+The Hurwitz zeta function Sum\_{k\>=0} ((k + a)^2)^(-s/2); the term with k + a = 0 is dropped.
 
-<details>
-<summary>Notes</summary>
+**`Zeta[s, a, IncludeSingularTerm -> True]`**
 
-Even positive integers give rational multiples of Pi^(2n), negative integers give rationals, Zeta\[0\] is -1/2, and Zeta\[1\] is ComplexInfinity; odd positive integers stay symbolic. Hurwitz zeta at a positive integer a reduces to Zeta\[s\] minus a finite power sum, and Zeta\[s, 1/2\] is (2^s - 1) Zeta\[s\]. Real, complex, machine and arbitrary-precision (MPFR) numeric arguments evaluate numerically via mpfr\_zeta (real Riemann) or an Euler-Maclaurin kernel. Listable.
-
-</details>
+Keeps that term, so an integer a \<= 0 with Re s \> 0 gives ComplexInfinity. Exact values: rational \* Pi^(2n) at even s = 2n \> 0, rationals at s \<= 0, Zeta\[1\] = ComplexInfinity; odd s \>= 3 stays symbolic. Zeta\[s, a\] at rational a shifts a into (0, 1\] with a finite power sum when the shifted value has a closed form (Zeta\[2, -1/2\] = 4 + Pi^2/2), and Zeta\[s, 1/2\] = (2^s - 1) Zeta\[s\], Zeta\[0, a\] = 1/2 - a. Machine, arbitrary-precision and complex arguments evaluate numerically; packed arrays, NDArray and Compile share the machine kernel. Derivative\[n\]\[Zeta\]\[s\] (Zeta'\[s\]) is inert symbolically and evaluates at an inexact s. Option: IncludeSingularTerm -\> False (default) | True. Listable, NumericFunction.
 
 ## Examples (13)
 
@@ -31,10 +28,10 @@ In[1]:= Zeta[2]
 Out[1]= 1/6 Pi^2
 
 In[2]:= Series[Zeta[x], {x, 1, 2}] // Normal
-Out[2]= EulerGamma + 1/(-1 + x) - StieltjesGamma[1] (-1 + x) + 1/2 StieltjesGamma[2] (-1 + x)^2
+Out[2]= EulerGamma + 1/(-1 + x) - (-1 + x) StieltjesGamma[1] + 1/2 (-1 + x)^2 StieltjesGamma[2]
 
 In[3]:= N[Zeta[2 + 3 I], 30]
-Out[3]= 0.7980219851462757206222945007251 - 0.1137443080529385002159133658573*I
+Out[3]= 0.798021985146275720622294500725 - 0.113744308052938500215913365857*I
 
 In[4]:= Zeta[-2.5, -0.5]
 Out[4]= 0.169765
@@ -60,21 +57,21 @@ Odd values stay symbolic; N reaches them through arb
 
 ```mathematica
 In[7]:= N[Zeta[5], 50]
-Out[7]= 1.03692775514336992633136548645703416805708091950191
+Out[7]= 1.0369277551433699263313654864570341680570809195019
 ```
 
 The first nontrivial zero, to machine precision
 
 ```mathematica
 In[8]:= Zeta[0.5 + 14.134725141734693 I]
-Out[8]= 1.16675e-16 - 7.32888e-16*I
+Out[8]= 1.16675*^-16 - 7.32888*^-16*I
 ```
 
 A complex argument at 30 digits
 
 ```mathematica
 In[9]:= N[Zeta[2 + 3 I], 30]
-Out[9]= 0.7980219851462757206222945007251 - 0.1137443080529385002159133658573*I
+Out[9]= 0.798021985146275720622294500725 - 0.113744308052938500215913365857*I
 ```
 
 A machine-real list runs through the packed kernel
@@ -124,6 +121,9 @@ Both are defined elsewhere by analytic continuation; the evaluator routes each k
                                 s = -m < 0   : rational            (Bernoulli)
                                 s = 2n+1 > 0 : stays symbolic (no closed form)
   exact Hurwitz, integer a -> Zeta[s] - Sum_{k=1}^{a-1} k^-s
+  exact Hurwitz, a <= 0    -> Sum_{k+a<0} |k+a|^-s + Zeta[s, a+m]
+                              (the symmetric convention; see below)
+  Zeta[0, a], rational a>0 -> 1/2 - a
   machine / MPFR real s    -> MPFR mpfr_zeta (Riemann only)
   complex s, or any a != 1 -> Euler-Maclaurin complex-MPFR kernel
   everything else          -> stays symbolic (return NULL)
@@ -140,7 +140,9 @@ MPFR provides mpfr_zeta for real Riemann zeta only -- it has no Hurwitz and no c
 
 with (s)_{2j-1} the rising factorial. N is chosen from the working precision and |s|; the correction series is truncated at its optimal (smallest) term.
 
-Attributes: Listable, NumericFunction, Protected.
+For a <= 0 the defining sum is taken in the symmetric form Sum_k ((k+a)^2)^(-s/2), and the k + a = 0 term is dropped unless IncludeSingularTerm -> True, which makes Zeta[s, a] ComplexInfinity at a non-positive integer a whenever Re s > 0. (At s = 0 that term is 0^0 = 1 and is always counted; for Re s < 0 it is 0.)
+
+Options: IncludeSingularTerm -> False. Attributes: Listable, NumericFunction, Protected.
 
 ## Implementation notes
 
@@ -190,16 +192,16 @@ compile — use `HurwitzZeta`, which does (identical for `Re a > 0`).
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [HurwitzZeta](../../special-functions/HurwitzZeta/)
+**See also:** [Plus](../../arithmetic/Plus/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [SetOptions](../../assignment-and-rules/SetOptions/), [NDArray](../../linear-algebra/NDArray/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [MangoldtLambda](../../number-theory/MangoldtLambda/)
 
 - DLMF §25.2 — the Riemann zeta function; §25.4.1 — the functional equation; §25.11 — the Hurwitz zeta function.
 - DLMF §25.11.5 / §25.2.9 — the Euler-Maclaurin summation formula used by the machine and complex-MPFR kernels.
 - Source: [`src/special_functions/zeta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/zeta.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dirichletl.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletl.c)
-- Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 
 ## Notes & additional examples
 

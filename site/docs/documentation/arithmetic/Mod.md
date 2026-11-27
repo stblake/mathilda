@@ -7,37 +7,46 @@
 
 **`Mod[m, n]`**
 
-gives the remainder of m on division by n, carrying the sign of the divisor n (a floored modulus, so Mod\[-17, 5\] is 3, not C's -2).
+the remainder of m on division by n, carrying the sign of n (a floored modulus: Mod\[-17, 5\] is 3).
 
 **`Mod[m, n, d]`**
 
-gives the representative congruent to m modulo n in the half-open range d \<= r \< d + n.
+the representative congruent to m modulo n with d \<= r \< d + n. Exact for integers and rationals of any size; Real / MPFR at the input precision; other exact numerics too (Mod\[Pi, 1\] is Pi - 3). Complex and Gaussian arguments use the nearest quotient, m - n Round\[(m - d)/n\] (Mod\[3 + 4 I, 2\] is -1). Mod\[m, 0\] is Indeterminate (Mod::indet); an infinite m is Indeterminate. Listable, NumericFunction; packed and Compile fast paths.
 
-<details>
-<summary>Notes</summary>
-
-Reduction is exact on Integer / BigInt / Rational inputs (no overflow), and works for Real / MPFR arguments at the input precision. Mod is Listable; non-numeric arguments are left unevaluated.
-
-</details>
-
-## Examples (4)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Worked examples (4)
+
+```mathematica
+In[1]:= Mod[3 + 4 I, 2]
+Out[1]= -1
+
+In[2]:= Mod[7, 3 + I, 1/2]
+Out[2]= I
+
+In[3]:= Mod[Pi, 1]
+Out[3]= -3 + Pi
+
+In[4]:= Mod[-3, Infinity]
+Out[4]= -3
+```
 
 ### Applications (4)
 
 ```mathematica
-In[1]:= Mod[-17, 5]
-Out[1]= 3
+In[5]:= Mod[-17, 5]
+Out[5]= 3
 
-In[2]:= Mod[17, -5]
-Out[2]= -3
+In[6]:= Mod[17, -5]
+Out[6]= -3
 
-In[3]:= Mod[2^100, 7]
-Out[3]= 2
+In[7]:= Mod[2^100, 7]
+Out[7]= 2
 
-In[4]:= Mod[10, 3, 1]
-Out[4]= 1
+In[8]:= Mod[10, 3, 1]
+Out[8]= 1
 ```
 
 ## Implementation notes
@@ -48,7 +57,7 @@ Out[4]= 1
 
 ## References
 
-**See also:** [Quotient](../../arithmetic/Quotient/), [QuotientRemainder](../../arithmetic/QuotientRemainder/), [Union](../../structural-manipulation/Union/), [Tally](../../data-structures/Tally/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/)
+**See also:** [Quotient](../../arithmetic/Quotient/), [QuotientRemainder](../../arithmetic/QuotientRemainder/), [Floor](../../arithmetic/Floor/), [I](../../mathematical-constants/I/), [Compile](../../control-flow/Compile/), [Union](../../structural-manipulation/Union/), [Tally](../../data-structures/Tally/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on the division algorithm and modular reduction.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on residues and modular arithmetic.

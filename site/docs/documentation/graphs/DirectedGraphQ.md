@@ -78,7 +78,7 @@ the memo on first contact). A non-graph argument gives `False`, never
 unevaluated.
 
 - `Protected`. `False` (never unevaluated) for a non-graph.
-- An edgeless graph counts as undirected (as in the Wolfram Language), so
+- An edgeless graph counts as undirected (as in the reference), so
   `DirectedGraphQ` and `UndirectedGraphQ` are never both `True`. A mixed graph
   is neither.
 
@@ -90,6 +90,7 @@ unevaluated.
 
 - Source: [`src/graph/directedq.c`](https://github.com/stblake/mathilda/blob/main/src/graph/directedq.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

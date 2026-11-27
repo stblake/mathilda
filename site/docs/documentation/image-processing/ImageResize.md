@@ -7,7 +7,7 @@
 
 **`ImageResize[image, {w, h}]`**
 
-resizes to w x h pixels; ImageResize\[image, w\] gives width w with the height following to preserve the aspect ratio. Resampling -\> "Nearest" | "Bilinear" | "Average" selects the method; the default Automatic uses AREA AVERAGING when either axis shrinks and bilinear otherwise. That default is about aliasing: point-sampling a shrinking image destroys every frequency above half the new sampling rate -- a fine checkerboard reduced by nearest-neighbour comes back a flat field -- and no interpolation afterwards can restore what point-sampling discarded. Area averaging is a box prefilter and a resample in one pass, exact for integer reduction factors, using true fractional coverage so a 3 -\> 2 reduction is as correct as 4 -\> 2. Enlarging has no frequencies to remove, so bilinear is used there; area averaging on an enlargement would degenerate to nearest. Coordinates are centre-aligned, avoiding the half-pixel shift that sx = i \* scale introduces at any scale other than 1:1. The result is a "Real" image; sizes must be positive integers.
+resizes to w x h pixels; ImageResize\[image, w\] gives width w with the height following to preserve the aspect ratio, as do {w, Automatic} and {Automatic, h}; ImageResize\[image, Scaled\[s\]\] scales both dimensions by s. Resampling -\> "Nearest" | "Bilinear" | "Average" selects the method; the default Automatic uses AREA AVERAGING when either axis shrinks and bilinear otherwise. That default is about aliasing: point-sampling a shrinking image destroys every frequency above half the new sampling rate -- a fine checkerboard reduced by nearest-neighbour comes back a flat field -- and no interpolation afterwards can restore what point-sampling discarded. Area averaging is a box prefilter and a resample in one pass, exact for integer reduction factors, using true fractional coverage so a 3 -\> 2 reduction is as correct as 4 -\> 2. Enlarging has no frequencies to remove, so bilinear is used there; area averaging on an enlargement would degenerate to nearest. Coordinates are centre-aligned, avoiding the half-pixel shift that sx = i \* scale introduces at any scale other than 1:1. The result is a "Real" image; sizes must be positive integers.
 
 ## Examples (38)
 
@@ -180,6 +180,7 @@ and is declined rather than silently rounded), capped at `10⁶` per axis.
 
 - Source: [`src/imagegeom.c`](https://github.com/stblake/mathilda/blob/main/src/imagegeom.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

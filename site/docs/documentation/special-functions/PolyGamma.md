@@ -13,12 +13,14 @@ gives the digamma function psi(z) (rewritten as PolyGamma\[0, z\]).
 
 gives the n-th derivative of the digamma function, psi^(n)(z).
 
-**`LogGamma[z]. Listable.`**
+**`PolyGamma[-1, z]`**
+
+gives LogGamma\[z\]. Listable.
 
 <details>
 <summary>Notes</summary>
 
-Positive-integer arguments reduce to exact values: psi(m) to a rational minus EulerGamma, and psi^(n)(m) for odd n to a rational plus a rational multiple of Pi^(n+1); even orders stay symbolic. Non-positive integer arguments give ComplexInfinity. Inexact real and complex arguments evaluate numerically at machine or arbitrary (MPFR) precision. PolyGamma\[-1, z\] gives
+Positive-integer arguments reduce to exact values: psi(m) to a rational minus EulerGamma, and psi^(n)(m) for odd n to a rational plus a rational multiple of Pi^(n+1); even orders stay symbolic. Non-positive integer arguments give ComplexInfinity. Inexact real and complex arguments evaluate numerically at machine or arbitrary (MPFR) precision, and so does a non-integer order (the Riemann-Liouville fractional derivative of psi).
 
 </details>
 
@@ -33,7 +35,7 @@ In[1]:= PolyGamma[5]
 Out[1]= 25/12 - EulerGamma
 
 In[2]:= PolyGamma[0, 1/2]
-Out[2]= -EulerGamma - Log[4]
+Out[2]= PolyGamma[0, 1/2]
 
 In[3]:= PolyGamma[3, 2.5 + I]
 Out[3]= 0.0415431 - 0.163057*I
@@ -52,7 +54,7 @@ In[6]:= PolyGamma[n, Infinity]
 Out[6]= PolyGamma[n, Infinity]
 
 In[7]:= PolyGamma[n, Indeterminate]
-Out[7]= PolyGamma[n, Indeterminate]
+Out[7]= Indeterminate
 ```
 
 ### Applications (9)
@@ -75,7 +77,7 @@ The Gauss digamma closed form at a half-integer
 
 ```mathematica
 In[10]:= PolyGamma[0, 1/2]
-Out[10]= -EulerGamma - Log[4]
+Out[10]= PolyGamma[0, 1/2]
 ```
 
 A machine argument is computed directly by the shared kernel
@@ -89,7 +91,7 @@ Relatively accurate right at the positive zero of the digamma
 
 ```mathematica
 In[12]:= PolyGamma[1.461632144968362]
-Out[12]= -3.07279e-16
+Out[12]= -3.07279*^-16
 ```
 
 Machine complex, order 3
@@ -103,7 +105,7 @@ Arbitrary-precision complex through the Bernoulli asymptotic
 
 ```mathematica
 In[14]:= N[PolyGamma[2, 1 + I], 30]
-Out[14]= 0.3685529315879351717366345429807 + 0.7666528503450662124026953776316*I
+Out[14]= 0.368552931587935171736634542981 + 0.766652850345066212402695377631*I
 ```
 
 Order -1 is the log-gamma function
@@ -202,7 +204,7 @@ An `Interval` argument with an integer order goes to `interval_polygamma`.
 
 ## References
 
-**See also:** [EulerGamma](../../mathematical-constants/EulerGamma/), [NDArray](../../linear-algebra/NDArray/), [Gamma](../../special-functions/Gamma/), [Series](../../power-series/Series/), [D](../../calculus/D/)
+**See also:** [FunctionExpand](../../special-functions/FunctionExpand/), [NDArray](../../linear-algebra/NDArray/), [Gamma](../../special-functions/Gamma/), [Series](../../power-series/Series/), [D](../../calculus/D/)
 
 - DLMF §5.15 — the polygamma functions.
 - M. Abramowitz & I. A. Stegun, Handbook of Mathematical Functions, §6.4.11 — the asymptotic expansion.
@@ -210,10 +212,10 @@ An `Interval` argument with an integer order goes to `interval_polygamma`.
 - DLMF §25.11 — the Hurwitz zeta tail used for psi^(n), n >= 1.
 - Source: [`src/special_functions/polygamma.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/polygamma.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_beta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_beta.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_fullsimplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fullsimplify.c)
 
 ## Notes & additional examples
 

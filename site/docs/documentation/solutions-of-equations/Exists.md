@@ -106,12 +106,14 @@ alternating inner block whose elimination declines) returns `NULL`, so the
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Reduce](../../solutions-of-equations/Reduce/), [Resolve](../../solutions-of-equations/Resolve/)
+**See also:** [Resolve](../../solutions-of-equations/Resolve/), [HoldAll](../../expression-information/HoldAll/), [Reduce](../../solutions-of-equations/Reduce/)
 
 - G. E. Collins and H. Hong, *Partial Cylindrical Algebraic Decomposition for Quantifier Elimination*, J. Symbolic Computation **12** (1991) 299-328.
 - S. McCallum, *An Improved Projection Operation for Cylindrical Algebraic Decomposition*, in *Quantifier Elimination and Cylindrical Algebraic Decomposition* (Springer, 1998) 242-268.
 - Source: [`src/solve/reduce_qe.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_qe.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_lean_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_form.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 
 ## Notes & additional examples

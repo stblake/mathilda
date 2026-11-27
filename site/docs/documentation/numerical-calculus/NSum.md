@@ -11,7 +11,7 @@ gives a numerical approximation to the sum of f for i from imin to imax.
 
 **`NSum[f, {i, imin, imax, di}]`**
 
-uses step di. imax may be Infinity. NSum\[f, {i, ...}, {j, ...}, ...\] evaluates a multidimensional sum (an inner bound may depend on an outer index). The index is localised (HoldAll). Method -\> Automatic picks Euler-Maclaurin for a monotone series whose summand extends off the integers, the Cohen-Villegas-Zagier method for alternating series, and Wynn's epsilon (partial-sum acceleration) otherwise, with Levin's u-transform as a last resort; an integer-only summand such as 1/Prime\[n\] cannot use Euler-Maclaurin (it has no continuous tail integral) and is extrapolated instead. Large finite sums use the difference of two infinite tails. Method -\> "Levin" forces Levin's transformation ("LevinU" | "LevinT" | "LevinV" select the u/t/v variant). Machine or arbitrary precision via WorkingPrecision.
+uses step di. imax may be Infinity. NSum\[f, {i, ...}, {j, ...}, ...\] evaluates a multidimensional sum (an inner bound may depend on an outer index). The index is localised (HoldAll). Method -\> Automatic picks Euler-Maclaurin for a monotone series whose summand extends off the integers, the Cohen-Villegas-Zagier method for alternating series, and Wynn's epsilon (partial-sum acceleration) otherwise, with Levin's u-transform as a last resort; an integer-only summand such as 1/Prime\[n\], or a step function of the index such as t\[Round\[n\]\], cannot use Euler-Maclaurin (it has no smooth continuous tail): one that follows a smooth law is summed by Levin's u-transform, one smooth on geometric blocks b^(k-1) \<= n \< b^k (digit or bit lengths) block by block, and any other is extrapolated. Large finite sums use the difference of two infinite tails. Method -\> "Levin" forces Levin's transformation ("LevinU" | "LevinT" | "LevinV" select the u/t/v variant). Machine or arbitrary precision via WorkingPrecision.
 
 <details>
 <summary>Notes</summary>
@@ -28,7 +28,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= NSum[1/i^2, {i, 1, Infinity}] - Pi^2/6 // N
-Out[1]= 2.22045e-16
+Out[1]= 2.22045*^-16
 
 In[2]:= NSum[1/2^i, {i, 0, Infinity, 2}]
 Out[2]= 1.33333
@@ -43,23 +43,23 @@ In[5]:= NSum[(-1)^n (2/n)^k/k^2, {n, 2, Infinity}, {k, 1, n}]
 Out[5]= 0.770188
 
 In[6]:= NSum[2^i, {i, 0, Infinity}] NSum::div: the sum does not appear to converge
-Out[6]= Optional[ComplexInfinity NSum::div, appear converge does not sum the to]
+Out[6]= Optional[ComplexInfinity, appear converge does not sum the to]
 ```
 
 ### Options (4)
 
 ```mathematica
 In[7]:= NSum[(-5)^i/i!, {i, 0, Infinity}, NSumTerms -> 25] - Exp[-5]
-Out[7]= -2.4182e-15
+Out[7]= 1.43809*^-15
 
 In[8]:= NSum[1/n^(11/10), {n, 1, Infinity}, WorkingPrecision -> 40] - Zeta[11/10]
-Out[8]= -2.9387358770557187699218413430556141945467e-39
+Out[8]= -2.810018205316698373055071238452935658392*^-39
 
 In[9]:= NSum[(-1)^x/(1 + (x - 12)^2), {x, 0, Infinity}, Method -> "AlternatingSigns", WorkingPrecision -> 30]
-Out[9]= 0.2751938594139530395689715615907
+Out[9]= 0.275193859413953039568971561590
 
 In[10]:= NSum[1/n^2, {n, 1, Infinity}, Method -> "Levin", WorkingPrecision -> 30]
-Out[10]= 1.644934066848226436472415166646
+Out[10]= 1.64493406684822643647241516665
 ```
 
 ### Applications (5)
@@ -72,10 +72,10 @@ In[12]:= NSum[(-1)^(n+1)/n, {n, 1, Infinity}]
 Out[12]= 0.693147
 
 In[13]:= NSum[1/n^2, {n, 1, Infinity}, WorkingPrecision -> 30]
-Out[13]= 1.644934066848226436472415166646
+Out[13]= 1.64493406684822643647241516665
 
 In[14]:= NSum[1/n^4, {n, 1, Infinity}, WorkingPrecision -> 30]
-Out[14]= 1.082323233711138191516003696546
+Out[14]= 1.08232323371113819151600369655
 
 In[15]:= NSum[1/n^2, {n, 1, Infinity}, Method -> "Levin"]
 Out[15]= 1.64493
@@ -95,13 +95,14 @@ the index and evaluates the summand once per term.  Terms are reindexed to
 
 k = 0, 1, 2, … with the actual index value x_k = imin + k·di, so a step di is handled uniformly and multidimensional sums fall out by making the summand of the outer sum an inner NSum[...] (HoldAll + localisation lets a dependent inner bound such as {k,1,n} see the bound outer index).
 
-Methods are layered: this file currently provides Direct (small finite sums) and WynnEpsilon (partial-sum extrapolation, shared seqaccel kernels), machine
+Methods are layered on one term machinery, machine and MPFR, real and
 
 ```text
-and MPFR, real and complex.  Euler–Maclaurin and Cohen–Villegas–Zagier are
+complex.  A finite range is never extrapolated (ns_finite: compensated direct
+summation, then a verified finite Euler–Maclaurin estimate).  An infinite
 ```
 
-added on top of the same term machinery.
+range is dispatched to Euler–Maclaurin, Cohen–Villegas–Zagier, Wynn epsilon or Levin (shared seqaccel kernels), after the Dirichlet, fast-decay and phase-split front ends.
 
 Memory: receives `res` owned by the evaluator; returns a fresh Expr* on
 
@@ -177,7 +178,7 @@ summand that never numericalises, or a non-decaying finite sum beyond
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [Chop](../../elementary-functions/Chop/), [Integrate](../../calculus/Integrate/), [D](../../calculus/D/), [BernoulliB](../../special-functions/BernoulliB/), [NLimit](../../numerical-calculus/NLimit/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [Sum](../../calculus/Sum/), [Block](../../scoping-constructs/Block/), [Chop](../../elementary-functions/Chop/), [Integrate](../../calculus/Integrate/), [Pi](../../mathematical-constants/Pi/), [D](../../calculus/D/), [BernoulliB](../../special-functions/BernoulliB/), [NLimit](../../numerical-calculus/NLimit/)
 
 - H. Cohen, F. Rodriguez Villegas and D. Zagier, *Convergence acceleration of alternating series*, Experiment. Math. **9** (2000) 3–12.
 - D. Levin, *Development of non-linear transformations for improving convergence of sequences*, Internat. J. Comput. Math. **3** (1973) 371–388.
@@ -186,9 +187,9 @@ summand that never numericalises, or a non-decaying finite sum beyond
 - Source: [`src/numerical_calculus/nsum.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nsum.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_nprod.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nprod.c)
-- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

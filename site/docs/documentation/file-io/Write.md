@@ -17,7 +17,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= str = OpenWrite["/tmp/mathilda_io_w.txt"]
-Out[1]= OutputStream["/tmp/mathilda_io_w.txt", 1]
+Out[1]= OutputStream["/tmp/mathilda_io_w.txt", 3]
 ```
 
 Write evaluates, prints input form, adds a newline
@@ -110,16 +110,19 @@ which writes strings raw with no quoting and no added newline. Pure ANSI C99
 (`fputs`/`fputc`/`fflush`). `ATTR_PROTECTED`.
 
 - `Protected`. Return `$Failed` if the file cannot be opened.
+- A first argument that is neither a stream nor a file name emits `General::stream` and leaves the call unevaluated.
 - `Write` evaluates its expression arguments before writing (use `Hold[...]` to write an unevaluated form), and output is flushed after each call so it round-trips with `Read`/`ReadList`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [WriteString](../../file-io/WriteString/), [OutputStream](../../other-advanced/OutputStream/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
+**See also:** [WriteString](../../file-io/WriteString/), [OutputStream](../../other-advanced/OutputStream/), [Print](../../expression-information/Print/), [Close](../../file-io/Close/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_fortran_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fortran_form.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

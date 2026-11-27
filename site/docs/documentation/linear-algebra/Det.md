@@ -12,7 +12,7 @@ gives the determinant of the square matrix m.
 <details>
 <summary>Notes</summary>
 
-Exact integer / rational / symbolic inputs use Bareiss-style fraction-free Gaussian elimination; machine-precision Real / Complex inputs dispatch to LAPACK LU (dgetrf / zgetrf) and accumulate the pivot-signed product of diagonal entries; arbitrary-precision MPFR inputs run a Doolittle LU at the input precision.
+Exact integer / rational inputs use FLINT (fmpq\_mat\_det); symbolic inputs use a memoised Laplace cofactor expansion, expanded unless an entry has a sum in a denominator; machine-precision Real / Complex inputs dispatch to LAPACK LU (dgetrf / zgetrf) and accumulate the pivot-signed product of diagonal entries; arbitrary-precision MPFR inputs run a Doolittle LU at the input precision.
 
 </details>
 
@@ -30,7 +30,7 @@ In[2]:= Det[{{1.7, 7.1, -2.7}, {2.2, 8.7, 3.2}, {3.2, -9.2, 1.2}}]
 Out[2]= 251.572
 
 In[3]:= Det[{{a, b, c}, {d, e, f}, {g, h, i}}]
-Out[3]= c (-e g + d h) - b (-f g + d i) + a (-f h + e i)
+Out[3]= -c e g + b f g + c d h - a f h - b d i + a e i
 ```
 
 ### Applications (7)
@@ -55,7 +55,7 @@ In[9]:= Det[Table[1/(i + j - 1), {i, 4}, {j, 4}]]
 Out[9]= 1/6048000
 
 In[10]:= Det[{{N[Pi, 40], 1}, {1, N[E, 40]}}]
-Out[10]= 7.5397342226735670654635508695465744950351
+Out[10]= 7.539734222673567065463550869546574495035
 ```
 
 ## Implementation notes
@@ -68,23 +68,39 @@ Out[10]= 7.5397342226735670654635508695465744950351
 
 - `Protected`.
 - Evaluates the determinant of a square matrix symbolically or numerically using Laplace expansion.
+- **Symbolic matrices** (v0.6124) use cofactor expansion with each minor memoised by its column set, and the minor of an exact-zero entry is skipped. A dense n×n costs n·2ⁿ products instead of n!, and a sparse one far fewer. A 10×10 symbolic diagonal matrix went from 1.6 s to 41 µs. Answers are unchanged.
+- **Expanded answer** (v0.6139). A symbolic determinant is returned expanded, as the reference returns it: `Det[{{a, b, c}, {d, e, f}, {g, h, k}}]` is `-(c e g) + b f g + ...` and `Det[{{a + b, c}, {d, e}}]` is `-(c d) + a e + b e`. A matrix with a sum in a denominator keeps the cofactor form. Expand would distribute every numerator over that denominator, and a 6×6 matrix of rational functions overflowed. Only `Det` itself expands; the adjugate in `Inverse` and `Cross` keep their forms.
 - Returns a warning `Det::matsq` if `m` is not a non-empty square matrix.
 - **FLINT acceleration** (when built with FLINT): a matrix whose entries are all integer or rational is computed exactly via `fmpq_mat_det` in polynomial time, avoiding the `O(n!)` Laplace expansion (e.g. a 12×12 Hilbert determinant is instant and exact). Symbolic matrices fall through to Laplace. The same kernel is exposed directly as `` FLINT`Det `` (see the FLINT` context section in *Structural Manipulation*).
 - **Packed/NDArray fast path** (machine reals): the LU factorisation runs through LAPACK `dgetrf` / `zgetrf` (in-house partial-pivot `double` LU as fallback).
+- **Small machine matrices** (order ≤ 8, real) are factored in-line by the
+  partial-pivot LU, without LAPACK. The `Det::luc` test uses the exact
+  infinity-norm condition number from the explicit inverse of the factors
+  (n triangular solves), not `dgecon`'s estimate, with the same threshold. For
+  these sizes the LAPACK set-up (and `dgecon`'s iterative estimate) was the
+  whole cost: in the chaotic-billiard benchmark, which takes a 2×2 `Det` per
+  candidate mirror, `Det` fell from 22% of the run to under 2%. An unpacked List of machine Reals is factored in place, without being packed first. The packed, List and `Compile[]` surfaces share the
+  kernel, so they agree bit for bit.
 - **Overflow/underflow → arbitrary precision**: the determinant is the product of the LU pivots, which can exceed the IEEE-double range even when the matrix is ordinary — a 200×200 `RandomReal[{-10,10}]` matrix has `|Det| ≈ 10^340`. Rather than return `inf` (or `0` from a mid-product underflow), the pivot product is re-accumulated in a 53-bit-mantissa MPFR value whose exponent range is effectively unbounded, so the answer is finite and correct to machine precision (`Det[RandomReal[{-10,10},{200,200}]]` returns a `≈ -1.08×10^340` real). A genuinely singular matrix still returns `0`.
 - **Arbitrary-precision matrices**: a genuine MPFR matrix (precision > machine) uses an `O(n^3)` MPFR LU determinant (`mpfr_det_dispatch`) rather than the `O(n!)` Laplace expansion, which previously hung for `n ≳ 12`.
+- A non-square machine-real matrix emits `Det::matsq` once and stays
+  unevaluated. It used to run to `$RecursionLimit`: the buffer path declined,
+  re-evaluated `Det` on the List, and the List was packed back onto the buffer
+  path.
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Inverse](../../linear-algebra/Inverse/), [Cross](../../linear-algebra/Cross/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
+
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — Gaussian elimination and the LU view of the determinant.
 - Source: [`src/linalg/det.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/det.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_diagonal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal.c)
-- Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
+- Tests: [`tests/test_det_expand_simplify_eqs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_det_expand_simplify_eqs.c)
 
 ## Notes & additional examples
 

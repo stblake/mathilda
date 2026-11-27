@@ -74,6 +74,12 @@ vanishes at `s` (chosen by a high-precision numeric test) is returned. The
 with membership `s ∈ Q(a)` verified through the primitive-element degree
 `[Q(a, s) : Q] = [Q(a) : Q]`.
 
+**Trigonometric atoms (v0.6491).** Cos, Sin and Tan of a rational multiple of π
+are algebraic. cos(pπ/q) is a root of T_q(t) − (−1)^p, and the irreducible factor
+vanishing at the number is kept: `MinimalPolynomial[Cos[Pi/9], x] = -1 - 6 x + 8 x^3`.
+
+**Wave 5 (2026-11).** Accepts `AlgebraicNumber[theta, coeffs]` and `Root[Function[{y}, body], k]`; a `Root` index outside `1..deg` and an inexact number stay unevaluated; `::ivar` names the offending variable.
+
 ## Algorithm
 
 minpoly.c --------- Implementation of MinimalPolynomial (see minpoly.h for the user-facing description).
@@ -138,11 +144,13 @@ return an owned result; numericalize does not consume its input.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Sqrt](../../arithmetic/Sqrt/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Pi](../../mathematical-constants/Pi/), [Resultant](../../algebra/Resultant/)
+**See also:** [Root](../../solutions-of-equations/Root/), [List](../../other-advanced/List/), [Sqrt](../../arithmetic/Sqrt/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Pi](../../mathematical-constants/Pi/), [Resultant](../../algebra/Resultant/)
 
 - Source: [`src/poly/minpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/minpoly.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_minimalpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_minimalpolynomial.c)
+- Tests: [`tests/test_osp_famous.c`](https://github.com/stblake/mathilda/blob/main/tests/test_osp_famous.c)
 - Tests: [`tests/test_rootreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_rootreduce.c)
 
 ## Notes & additional examples

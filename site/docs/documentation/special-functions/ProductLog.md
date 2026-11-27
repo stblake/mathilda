@@ -74,7 +74,7 @@ The omega constant
 
 ```mathematica
 In[9]:= N[ProductLog[1], 30]
-Out[9]= 0.56714329040978387299996866221
+Out[9]= 0.567143290409783872999968662210
 ```
 
 The other real branch, k = -1
@@ -116,7 +116,7 @@ Arbitrary precision on the k = -1 branch
 
 ```mathematica
 In[15]:= ProductLog[-1, -0.1`40]
-Out[15]= -3.5771520639572972184093919635119948804016
+Out[15]= -3.577152063957297218409391963511994880402
 ```
 
 The Lagrange-inversion series
@@ -231,10 +231,10 @@ kernels.
 - R. M. Corless, G. H. Gonnet, D. E. G. Hare, D. J. Jeffrey and D. E. Knuth, On the Lambert W function, Adv. Comput. Math. 5 (1996) 329-359.
 - Source: [`src/special_functions/productlog.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/productlog.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
-- Tests: [`tests/test_limit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_limit.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
 
 ## Notes & additional examples
 

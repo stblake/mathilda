@@ -13,6 +13,13 @@ Concatenates lists or other expressions that share the same head.
 
 Joins the objects at level n in each of the lists. Handles ragged arrays by concatenating successive elements at level n.
 
+<details>
+<summary>Notes</summary>
+
+If any argument is a LinkedList the result is a new LinkedList; the other arguments may be Lists or packed arrays, and anything else gives Join::heads.
+
+</details>
+
 ## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -70,12 +77,12 @@ Out[11]= <|a -> 1, b -> 2|>
 
 `builtin_join` (in `src/list.c`) concatenates its arguments via the helper `join_at_level`. A trailing integer argument is interpreted as a level specification (default 1): at level 1 the arguments' top-level elements are spliced into a single result sharing the first list's head; deeper levels splice element-wise at the corresponding depth. Returns `NULL` if no lists remain or the level is below 1.
 
-- With an ordering function, the sort is Mathematica 15's top-down merge sort
+- With an ordering function, the sort is the reference's top-down merge sort
   (the merge keeps the left element unless `p[left, right]` is `False` or
   `-1`), so ties under a strict `p` such as `Greater` land exactly where
-  Mathematica puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
+  the reference puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
 
-**Attributes:** `Protected`.
+**Attributes:** `Flat`, `OneIdentity`, `Protected`.
 
 ## References
 
@@ -84,9 +91,9 @@ Out[11]= <|a -> 1, b -> 2|>
 - Source: [`src/list/list_init.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_init.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m61_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m61_stress.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 
 ## Notes & additional examples
 

@@ -51,7 +51,7 @@ Out[5]= {{a}, {a, a}}
 
 `RepeatedNull[p]` (`p...`) is the zero-or-more variant of `Repeated`, handled in the matcher. `is_repeated` in `src/match.c` recognises the head and sets the default length range to `[0, ∞)` (the only difference from `Repeated`'s `[1, ∞)`); the same optional count specs apply (`max`, `{n}`, `{min, max}` with `Infinity` permitted). The argument matcher backtracks over run lengths down to and including the empty run.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -59,8 +59,8 @@ Out[5]= {{a}, {a, a}}
 - Specification: [`docs/spec/builtins/pattern-matching.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/pattern-matching.md)
 - Tests: [`tests/test_match_extensive.c`](https://github.com/stblake/mathilda/blob/main/tests/test_match_extensive.c)
 - Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
+- Tests: [`tests/test_repeated.c`](https://github.com/stblake/mathilda/blob/main/tests/test_repeated.c)
 - Tests: [`tests/test_replace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_replace.c)
-- Tests: [`tests/test_stringfns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringfns.c)
 
 ## Notes & additional examples
 

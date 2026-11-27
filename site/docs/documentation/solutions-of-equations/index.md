@@ -1,7 +1,8 @@
 # Solutions of Equations
 
-19 built-in function(s) in this category.
+20 built-in function(s) in this category.
 
+- [`CountRoots`](CountRoots.md) — CountRoots[poly, x]  _(Stable)_
 - [`Cubics`](Cubics.md) — Cubics is an option for Solve that controls whether cubic  _(Experimental)_
 - [`CylindricalDecomposition`](CylindricalDecomposition.md) — CylindricalDecomposition[expr, vars]  _(Partial)_
 - [`Eliminate`](Eliminate.md) — Eliminate[eqns, vars]  _(Stable)_

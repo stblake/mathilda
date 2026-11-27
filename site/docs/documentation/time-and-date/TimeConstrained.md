@@ -24,11 +24,11 @@ TimeConstrained generates an interrupt to abort the evaluation of expr if the ev
 
 </details>
 
-## Examples (14)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= TimeConstrained[2 + 2, 1, Print["never printed"]; -1]
@@ -42,6 +42,9 @@ Out[3]= $Aborted
 
 In[4]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
 Out[4]= {"inner", 7}
+
+In[5]:= AbsoluteTiming[TimeConstrained[Pause[3], 0.3]]
+Out[5]= {0.302905, $Aborted}
 ```
 
 ### Applications (10)
@@ -49,71 +52,71 @@ Out[4]= {"inner", 7}
 A body that finishes inside its budget returns its value unchanged
 
 ```mathematica
-In[5]:= TimeConstrained[Integrate[x^2 Exp[x], x], 10]
-Out[5]= E^x (2 - 2 x + x^2)
+In[6]:= TimeConstrained[Integrate[x^2 Exp[x], x], 10]
+Out[6]= E^x (2 - 2 x + x^2)
 ```
 
 An over-budget body is aborted, even inside an auto-compiled loop
 
 ```mathematica
-In[6]:= TimeConstrained[Do[Sin[1.0], {10^9}], 0.5]
-Out[6]= $Aborted
+In[7]:= TimeConstrained[Do[Sin[1.0], {10^9}], 0.5]
+Out[7]= $Aborted
 ```
 
 The three-argument form returns failexpr on timeout
 
 ```mathematica
-In[7]:= TimeConstrained[While[True], 0.2, "timed out"]
-Out[7]= "timed out"
+In[8]:= TimeConstrained[While[True], 0.2, "timed out"]
+Out[8]= "timed out"
 ```
 
 Failexpr is held and evaluated only if the body is aborted
 
 ```mathematica
-In[8]:= TimeConstrained[2 + 2, 1, Print["never printed"]; -1]
-Out[8]= 4
+In[9]:= TimeConstrained[2 + 2, 1, Print["never printed"]; -1]
+Out[9]= 4
 ```
 
 Only the budget is evaluated up front, so it can be any expression
 
 ```mathematica
-In[9]:= t = 0.1; TimeConstrained[While[True], 2 t, {"budget", 2 t}]
-Out[9]= {"budget", 0.2}
+In[10]:= t = 0.1; TimeConstrained[While[True], 2 t, {"budget", 2 t}]
+Out[10]= {"budget", 0.2}
 ```
 
 An Infinity budget imposes no limit
 
 ```mathematica
-In[10]:= TimeConstrained[FactorInteger[2^64 + 1], Infinity]
-Out[10]= {{274177, 1}, {67280421310721, 1}}
+In[11]:= TimeConstrained[FactorInteger[2^64 + 1], Infinity]
+Out[11]= {{274177, 1}, {67280421310721, 1}}
 ```
 
 A non-positive budget aborts at once, without evaluating the body
 
 ```mathematica
-In[11]:= TimeConstrained[Print["not run"], 0]
-Out[11]= $Aborted
+In[12]:= TimeConstrained[Print["not run"], 0]
+Out[12]= $Aborted
 ```
 
 Nesting clamps: the 30 s inner budget is cut to the outer 0.3 s
 
 ```mathematica
-In[12]:= {t1, r} = AbsoluteTiming[TimeConstrained[TimeConstrained[While[True], 30, "inner"], 0.3, "outer"]]; {r, t1 < 1}
-Out[12]= {"inner", True}
+In[13]:= {t1, r} = AbsoluteTiming[TimeConstrained[TimeConstrained[While[True], 30, "inner"], 0.3, "outer"]]; {r, t1 < 1}
+Out[13]= {"outer", True}
 ```
 
 An inner timeout is local; the outer computation carries on
 
 ```mathematica
-In[13]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
-Out[13]= {"inner", 7}
+In[14]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
+Out[14]= {"inner", 7}
 ```
 
 A budget that is not a number is left unevaluated
 
 ```mathematica
-In[14]:= TimeConstrained[x^2, a]
-Out[14]= TimeConstrained[x^2, a]
+In[15]:= TimeConstrained[x^2, a]
+Out[15]= TimeConstrained[x^2, a]
 ```
 
 ## Implementation notes
@@ -169,31 +172,70 @@ partial tree is leaked, an inherent consequence of `siglongjmp`. Bounded
 allocations made during a deferred jump leak the same way.
 
 - `HoldAll`, `Protected`.
-- Returns the value of `expr` if it completes within `t` seconds of CPU time.
+- Returns the value of `expr` if it completes within `t` seconds of elapsed (wall-clock) time, as in the reference.
 - Returns `$Aborted` if the budget is exhausted and no `failexpr` is provided.
 - Returns the (then-evaluated) value of `failexpr` if the budget is exhausted and the three-argument form is used. `failexpr` is **not** evaluated when the body completes in time.
 - `TimeConstrained[expr, Infinity]` imposes no time constraint.
+- **The timeout is the ordinary `Abort[]`** (v0.6623). It does not jump. When the deadline passes, the
+  TimeConstrained's frame on the constraint stack (`src/memacct.h`, shared with `MemoryConstrained`) is
+  *tripped*. The evaluator's poll then turns the trip into the `Abort[]` sentinel, every frame between it and
+  the TimeConstrained leaves through its own cleanup, and the TimeConstrained consumes the abort and returns
+  `failexpr`. This matches the reference:
+  - nested budgets: the outermost expired one answers;
+  - an `AbortProtect` *inside* the body runs to completion first, while one enclosing the TimeConstrained
+    does not stop it;
+  - `CheckAbort` runs its `failexpr`, then (under the default `PropagateAborts -> Automatic`) the timeout
+    goes on. With `PropagateAborts -> False` it is absorbed, and that frame never fires again;
+  - `Catch` and `Check` do not stop it;
+  - a timeout during a lazily loaded package's `Get` puts `$Context` / `$ContextPath` back.
+- **What changed.** Before, the cooperative check `siglongjmp`'d out of the evaluation, skipping every C
+  frame in between. That leaked whatever those frames held, and it bypassed `CheckAbort` and `AbortProtect`.
+  Now:
+  - `TimeConstrained[While[True], 0.3]` leaks nothing under valgrind.
+  - The jump is only the backstop. It is taken when a computation that reaches no evaluator step (a pure C
+    loop), or that ignores the `Abort[]` it gets back, still runs `TC_ASYNC_GRACE_US` (50 ms CPU) after the
+    deadline, and never while an `AbortProtect` inside the body runs. That path alone can still leak.
+  - A kernel that declines on the deadline must not fall back to a slower path: the MPFR `Det` /
+    `LUDecomposition` / `LinearSolve` callers now stop there.
+  - Messages from a computation that is being aborted are dropped by the funnel, as they already were for
+    Ctrl-C, so a C loop that took the `Abort[]` as data cannot make an enclosing `Check` fire.
+- **A FLINT exception aborts like a timeout** (v0.6090).
+  - **What happens.** FLINT reports an internal error (for example `qqbar_pow_fmpq: division by zero`) through
+    `flint_throw`, whose default is `abort()`. Mathilda installs a handler (`tc_flint_throw`, `src/core.c`) that
+    unwinds to the innermost recovery point instead and reports `FLINT::exc`, honouring the `Quiet` in force where
+    FLINT threw. `Check` sees the message.
+  - **Inside `TimeConstrained`:** the body is abandoned and the call returns `failexpr` or `$Aborted`.
+  - **Outside it:** every top-level evaluation runs under a fault-only recovery point (`tc_evaluate_fault_guarded`;
+    no signal-mask save, no measurable cost), so the input evaluates to `$Aborted` and the kernel carries on.
+  - **In heavy methods:** `Integrate`'s Trager and ParallelMixedTower method stages evaluate under their own recovery
+    point, so a fault there is a decline and the cascade continues.
+  - **Where it cannot apply:** off the main thread there is no recovery point, and FLINT's default applies.
 - Zero, negative, or non-numeric (NaN) time budgets abort immediately without evaluating `expr`; the abort path still produces `$Aborted` (or `failexpr` for the 3-argument form).
-- The time budget is measured with `ITIMER_PROF` and counts only CPU time (user + kernel) consumed by the Mathilda kernel process. Wall-clock time spent in I/O, sleep, or other processes is not charged.
-- A cooperative wall-clock deadline (`CLOCK_MONOTONIC` + budget) is also armed and checked once per evaluator rewrite step, as a portability backstop on hosts where `ITIMER_PROF` is unreliable (notably WSL 1, whose syscall-translation layer under-counts CPU time and delivers `SIGPROF` many seconds late). On real Linux / macOS the `SIGPROF` normally fires first and the cooperative check is a cheap no-op; on broken hosts the cooperative check enforces the deadline between rewrite steps. The only case that escapes both layers is a single long-running C builtin (e.g. `FactorInteger` on a huge composite) on a broken host -- it must wait for the late `SIGPROF`.
+- **The budget is elapsed time** (v0.463): the deadline is one `CLOCK_MONOTONIC` instant, `now + t`. Two layers enforce it. (1) A cooperative check once per evaluator rewrite step, at heavy-kernel loop heads (`tc_deadline_passed`), and in `Pause`, which sleeps no further than the deadline. (2) On POSIX, an `ITIMER_PROF`/`SIGPROF` timer that preempts a long C builtin which never returns to the evaluator. That timer counts process CPU time summed over threads, so it serves only as a *wake-up*: its handler compares the monotonic clock with the deadline and, when woken early (N busy threads accrue CPU N times faster than wall time), re-arms for the remainder. Threaded `FactorInteger` regions (QS, ECM, p±1, BlakeRationalBaseDescent) poll the deadline from their workers — GMP-ECM through its `stop_asap` hook — and the main thread takes the timeout as the region ends.
+- Before v0.463 the CPU timer *was* the budget. Threaded ECM/QS runs therefore aborted 10–16× early in elapsed time: `TimeConstrained[FactorInteger`ECM[NextPrime[3 10^29] NextPrime[7 10^29]], 3]` gave `$Aborted` after 0.3 s. Time spent idle was not charged either: `TimeConstrained[Pause[5], 1]` slept the full 5 s and returned `Null`. Both now stop at the budget.
+- **The timeout is taken at a safe point** (v0.592). At the deadline the `SIGPROF` handler only records the timeout and gives the computation 50 ms of CPU to reach the evaluator's next rewrite-step check or a guarded GMP allocation, and the jump happens there. When that grace runs out (a long C loop), the handler reads the interrupted PC and frame-pointer chain and unwinds only once no frame lies in the allocator, the C library or pthread, retrying every millisecond until then (`src/tc_unwind_safe.c`; macOS and Linux on x86-64 and arm64). An asynchronous jump out of `malloc` leaves the allocator's lock held, and the next allocation then traps the process.
+- On hosts whose `ITIMER_PROF` is unreliable (notably WSL 1, which under-counts CPU time and delivers `SIGPROF` late), and always on native Windows, which has no `SIGPROF`, the cooperative layer alone enforces the deadline between rewrite steps. A single long-running C builtin that neither returns nor polls is the one case it cannot interrupt.
 - May give different results on different occasions within a single session, for example as a result of different conditions of internal system caches.
-- Nested `TimeConstrained` calls compose: each call saves and restores the previous `SIGPROF` handler, `ITIMER_PROF` state, and the cooperative-deadline state, so an inner abort does not disturb an outer time budget.
+- Nested `TimeConstrained` calls compose: each call saves and restores the previous `SIGPROF` handler, the timer, and the deadline state, so an inner abort does not disturb an outer time budget.
+- A timeout restores the **context state**: the `Begin`/`BeginPackage` stack and the values of `$Context` and `$ContextPath` go back to what they were when the body started (v0.6501).
+  - Before this, a timeout that landed while a package was being read (Integrate's lazily loaded Roach engine, for example) left the session in `Roach`Private`` with `$ContextPath = {"System`"}`. Every later bare symbol then resolved to a new private symbol, so a script's own variables read back unevaluated.
+  - A body that *completes* keeps its context changes, so `TimeConstrained[Begin["X`"], 1]` leaves `X`` current.
 - A timeout also restores every C nesting counter a subsystem has registered with `tc_register_unwind_counter` (v0.451) — the unwind skips their decrements, and a counter left raised changes behaviour for the rest of the session (one aborted nested `DSolve` used to leave `DSolve`'s recursion depth at 2, disabling its top-level-only methods and its failure memo).
-- **Nesting CLAMPS, it does not refund** (v0.253). An inner budget can only ever *shorten* the enclosing one: the timer actually armed is `min(inner request, outer remaining)`, and on exit the enclosing budget is reinstalled **charged** for the CPU time the inner call consumed. So `TimeConstrained[expr, t]` is an upper bound on the whole call, however many nested budgets `expr` enters. A shorter inner budget still wins, and a computation that fits inside its budget is unaffected. Before this, both layers lifted the caller's deadline merely by entering an inner scope — the `ITIMER_PROF` layer reinstalled the outer timer at the value it held when the inner call *started*, and the cooperative layer set an inner absolute deadline that could be later than the outer's — so `TimeConstrained[TimeConstrained[<long loop>, 30], 3]` ran the loop to completion in 24.5 s. Since `Integrate`, `Simplify`, `NIntegrate` and `DSolve` all bound their own sub-steps this way, no budget was an upper bound in practice.
+- **Nesting CLAMPS, it does not refund** (v0.253). An inner budget can only ever *shorten* the enclosing one: the inner deadline is `min(now + inner, outer deadline)`, and since the outer's deadline is an absolute instant, the time the inner call spent is charged to it automatically (the outer timer is re-armed for `outer deadline − now` on exit). So `TimeConstrained[expr, t]` is an upper bound on the whole call, however many nested budgets `expr` enters. A shorter inner budget still wins, and a computation that fits inside its budget is unaffected. Before this, both layers lifted the caller's deadline merely by entering an inner scope — the `ITIMER_PROF` layer reinstalled the outer timer at the value it held when the inner call *started*, and the cooperative layer set an inner absolute deadline that could be later than the outer's — so `TimeConstrained[TimeConstrained[<long loop>, 30], 3]` ran the loop to completion in 24.5 s. Since `Integrate`, `Simplify`, `NIntegrate` and `DSolve` all bound their own sub-steps this way, no budget was an upper bound in practice.
 - The abort is implemented by `siglongjmp`-ing out of the in-flight evaluator. Expression nodes allocated by the aborted computation are not reclaimed; this is the documented behaviour.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [FactorInteger](../../number-theory/FactorInteger/), [DSolve](../../calculus/DSolve/), [Integrate](../../calculus/Integrate/), [Simplify](../../simplification/Simplify/), [NIntegrate](../../numerical-calculus/NIntegrate/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [MemoryConstrained](../../control-flow/MemoryConstrained/), [AbortProtect](../../control-flow/AbortProtect/), [CheckAbort](../../control-flow/CheckAbort/), [Catch](../../control-flow/Catch/), [Check](../../control-flow/Check/), [Get](../../file-io/Get/), [$Context](../../scoping-constructs/$Context/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m34_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m34_stress.c)
-- Tests: [`tests/test_dsolve_m62_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m62_stress.c)
-- Tests: [`tests/test_dsolve_m63_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m63_stress.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 
 ## Notes & additional examples
 

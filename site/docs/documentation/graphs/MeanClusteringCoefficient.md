@@ -74,7 +74,7 @@ Out[9]= 1
 
 **Complexity / limits.** `O(m^1.5)` total, since every oriented out-degree is bounded by `O(sqrt m)`. Weights are ignored, and a mixed graph (directed and undirected edges together) is left unevaluated.
 
-- Exact, weights ignored, mixed graphs unevaluated (as in Wolfram).
+- Exact, weights ignored, mixed graphs unevaluated (as in the reference).
 - The arithmetic mean of `LocalClusteringCoefficient[g]` (undirected or
   directed definition accordingly).
 
@@ -86,6 +86,7 @@ Out[9]= 1
 - N. Chiba and T. Nishizeki, *Arboricity and subgraph listing algorithms*, SIAM J. Comput. **14** (1985) 210-223.
 - Source: [`src/graph/gmet_cluster.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_cluster.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

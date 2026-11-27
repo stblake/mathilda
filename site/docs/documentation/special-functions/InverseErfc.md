@@ -32,10 +32,10 @@ In[2]:= InverseErfc[2]
 Out[2]= -Infinity
 
 In[3]:= N[InverseErfc[1/1000000], 40]
-Out[3]= 3.4589107372795000221509276359575695199155
+Out[3]= 3.458910737279500022150927635957569519916
 
 In[4]:= D[InverseErfc[z], z]
-Out[4]= -1/2 Sqrt[Pi] E^InverseErfc[z]^2
+Out[4]= -1/2 E^InverseErfc[z]^2 Sqrt[Pi]
 
 In[5]:= InverseErf[1 - 3/10] == InverseErfc[3/10]
 Out[5]= True
@@ -115,7 +115,11 @@ it (and for complex or exact-rational `s`) the call stays symbolic.
   - Arbitrary precision (MPFR) real → Newton with precision doubling on
     `mpfr_erfc`, output precision tracking the input, e.g.
     `N[InverseErfc[33/100], 50] = 0.68880252811655645040250472890525783544948992349371`
-    (≈0.002 s even at 500-digit precision).
+    (≈0.002 s even at 500-digit precision). s > 1 is solved as
+    `-InverseErfc[2 - s]` (2 − s exact), and an s below the double range seeds
+    from the asymptotics of erfc on `Log[s]`, so `InverseErfc[N[2 - 10^-30, 40]]
+    = -8.14862…` and `InverseErfc[N[10^-400, 30]] = 30.2828…` (both were
+    `Indeterminate`).
 - erfc is **not** odd, so unlike `InverseErf` there is no auto-applied symmetry
   rewrite; the reflection `InverseErfc[1.5] = -InverseErfc[0.5]` is computed
   numerically rather than rewritten.
@@ -135,10 +139,10 @@ it (and for complex or exact-rational `s`) the call stays symbolic.
 - S. Winitzki, A handy approximation for the error function and its inverse (2008) — the closed-form seed.
 - Source: [`src/special_functions/inverfc.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/inverfc.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
 - Tests: [`tests/test_inverfc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_inverfc.c)
-- Tests: [`tests/test_sf_machine_error.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_error.c)
 
 ## Notes & additional examples
 

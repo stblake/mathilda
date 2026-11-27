@@ -25,7 +25,7 @@ In[1]:= FullForm[Definition[fd]]   (* the head is only displayed this way; the e
 ```
 
 ```mathematica
-In[1]:= SetAttributes[fl, Listable]; fl[x_] := x + 1; Definition[fl]   (* attributes are not listed, unlike Mathematica *)
+In[1]:= SetAttributes[fl, Listable]; fl[x_] := x + 1; Definition[fl]   (* the attributes come first, then the rules *)
 ```
 
 ### Notes

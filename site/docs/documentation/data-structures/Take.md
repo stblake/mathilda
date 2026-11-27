@@ -32,7 +32,7 @@ takes elements at successive levels, e.g. a sub-block of a matrix.
 <details>
 <summary>Notes</summary>
 
-Negative indices count from the end; UpTo\[n\], All, and None are also accepted as specifications. Indices are 1-based; out-of-range requests leave the expression unevaluated. Take operates on any expression, not just List.
+Negative indices count from the end; UpTo\[n\], All, and None are also accepted as specifications. Indices are 1-based; out-of-range requests leave the expression unevaluated. Take operates on any expression, not just List. On a LinkedList it gives a new LinkedList, copied a chunk at a time; out-of-range positions give Take::take.
 
 </details>
 
@@ -44,6 +44,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= First[<|"a" -> 10, "b" -> 20|>] In[1b]:= First[<||>, 0] Out[1b]= 0
+Out[1]= $Failed
 
 In[2]:= Rest[<|"a" -> 10, "b" -> 20, "c" -> 30|>]
 Out[2]= <|"b" -> 20, "c" -> 30|>
@@ -113,8 +114,8 @@ caps at the available length by design).
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_clip.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clip.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 
 ## Notes & additional examples
 

@@ -7,7 +7,7 @@
 
 **`FindShortestPath[g,s,t]`**
 
-gives a shortest path from s to t as a list of vertices ({} if none).
+gives a shortest path from s to t as a list of vertices ({} if none). FindShortestPath\[g, s, All\] gives a function that returns the path from s to any target t; FindShortestPath\[g, All, All\] one that takes (s, t). Both are computed once, by one search per source.
 
 ## Examples (9)
 
@@ -135,10 +135,10 @@ not a vertex, returns unevaluated. (The companion `GraphDistance` returns the pa
 - Unevaluated when `s` or `t` is not a vertex.
 - Companion `GraphDistance[g, s, t]` gives the length/total weight of that path;
   `Infinity` if unreachable. Same weight-aware dispatch as `FindShortestPath`,
-  and, on a weighted graph, returns a machine real as the Wolfram Language does
+  and, on a weighted graph, returns a machine real as the reference does
   (weights `{5, 7}` give `12.`), identical to `GraphDistance[g, s]` and
   `GraphDistanceMatrix`. (Until v0.186 it returned an exact
-  `Integer`/`Rational`, which disagreed with both Mathematica and the
+  `Integer`/`Rational`, which disagreed with both the reference and the
   single-source form.)
 
 **Attributes:** `Protected`.
@@ -150,6 +150,7 @@ not a vertex, returns unevaluated. (The companion `GraphDistance` returns the pa
 - E. W. Dijkstra, *A note on two problems in connexion with graphs*, Numer. Math. **1** (1959) 269-271.
 - Source: [`src/graph/shortestpath.c`](https://github.com/stblake/mathilda/blob/main/src/graph/shortestpath.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

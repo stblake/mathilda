@@ -76,7 +76,7 @@ and GMP for the final exact ratio. The listing is run on the thread team
 `EdgeWeight` is ignored. `MeanClusteringCoefficient` is the *mean of the local*
 coefficients and is generally a different number from this global one.
 
-- Exact, weights ignored, mixed graphs unevaluated (as in Wolfram).
+- Exact, weights ignored, mixed graphs unevaluated (as in the reference).
 - Undirected: `3T/Σ C(d, 2)`, with `T` the number of triangles and the sum
   over the vertex degrees `d`.
 - Directed (*reverse-engineered*): triangles are directed 3-cycles, with the

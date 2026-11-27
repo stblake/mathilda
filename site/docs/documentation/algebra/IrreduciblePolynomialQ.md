@@ -187,7 +187,7 @@ Algorithm:
     algebraic constants in `poly` (`Sqrt[int]`, `Power[int, p/q]`) are
     *frozen* to fresh placeholder symbols before factoring so Mathilda's
     multivariate Factor doesn't silently re-apply `Extension -> Automatic`
-    -- matching Mathematica's "treat algebraic-number coefficients like
+    -- matching the reference's "treat algebraic-number coefficients like
     independent variables" semantics.
   - `Extension -> alpha`: dispatches to the public `Factor[poly, Extension -> alpha]`.
   - `Extension -> {alpha_1, ...}`: list-of-generators tower, same routing.
@@ -213,6 +213,7 @@ Algorithm:
 
 - Source: [`src/poly/irrpolyq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/irrpolyq.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_irreduciblepolynomialq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_irreduciblepolynomialq.c)
 
 ## Notes & additional examples

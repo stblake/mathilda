@@ -12,7 +12,7 @@ gives the greatest common divisor of the polynomials.
 <details>
 <summary>Notes</summary>
 
-Option Extension -\> alpha computes the GCD over Q(alpha); Extension -\> Automatic detects the extension from the operands. Coefficients in a number field are handled in either spelling, radical or AlgebraicNumber, in any number of variables. The result is determined only up to a constant of the field.
+Option Extension -\> alpha computes the GCD over Q(alpha); Extension -\> Automatic detects the extension from the operands. Coefficients in a number field are handled in either spelling, radical or AlgebraicNumber, in any number of variables. The result is determined only up to a constant of the field. Modulus -\> p (p prime) gives the monic GCD over GF(p), in any number of variables.
 
 </details>
 
@@ -107,15 +107,19 @@ ordinary `Expr` subtrees, so coefficient GCDs recurse through the same machinery
 
 - `Protected`, `Listable`.
 - Handles univariate and multivariate polynomials.
+- **FLINT engine** (`src/poly/ratfun_gcd.inc`, v0.6077): any number of arguments over Q[vars, kernels] share ONE FLINT context (the atoms Together uses: symbols, `Log`/inverse-trig kernels, inert heads, and `E^(k u)` as powers of one generator, so `PolynomialGCD[E^(2x) - 1, E^x - 1]` is `-1 + E^x`). Each argument is converted once, the gcd folds `fmpz_mpoly_gcd` (`fmpz_poly_gcd` for one dense variable) and stops at 1, and the content is the `fmpq` gcd of the contents. The answer is the expanded gcd times that content, built canonical and certified. `MATHILDA_POLYGCD_FLINT=off` restores the classical path.
+- **`Modulus -> p`** (p prime): the monic gcd over GF(p) on `nmod_mpoly`, in any number of variables (formerly one variable only). A composite or symbolic modulus leaves the call unevaluated.
+- `PolynomialGCD[0, 0]` is `0`.
 - Treats algebraic numbers (like `I`) as independent variables or constants seamlessly during complex arithmetic evaluations.
 - Pre-extracts common factors before falling back to a full primitive Euclidean algorithm computation.
 - **Option `Extension -> alpha`** (Phase 0 of the Integrate plan): computes the GCD over `Q(alpha)` for `alpha` ∈ {`Sqrt[c]`, `c^(1/n)`, `I`} via lifting both inputs into the QAUPoly substrate (`src/poly/qaupoly.h`) and folding `qaupoly_gcd`. Extension support requires univariate inputs (after stripping the alpha-render symbol). Defaults `Extension -> None` and `Extension -> Automatic` work over the rationals and treat algebraic numbers as opaque variables. `Extension -> {alpha_1, ..., alpha_n}` (tower form) currently falls back to the no-extension path; tower-aware GCD is a Phase 0.5 follow-up.
+- **Related algebraic atoms.** Coefficients may mix algebraic numbers that are tied by relations, such as a nested radical and its powers. With `q = Sqrt[3/4 - 1/Sqrt[2]]` and `d1 = 7 + 5 Sqrt[2] - 4 x q`, `PolynomialGCD[Expand[d1 (3 - Sqrt[2] x + q^3)], Expand[d1^2]]` is `-17/2 - 6 Sqrt[2] + x`, which is `d1` up to a unit. The same answer comes with or without `Extension -> Automatic`. After `Expand` such operands carry `q`, `q^3`, `(3/4 - 1/Sqrt[2])^2` and `Sqrt[2]` as separate atoms. When the product of the atoms' degrees exceeds the degree of the field they generate (here `q = 1/Sqrt[2] - 1/2`, so the field is `Q(Sqrt[2])`), the atoms are dependent. The gcd is then computed and certified over that number field, and the answer is written back in the caller's own radicals. Before v0.6505 this case returned `1`, a wrong answer (found via issue #133). Univariate inputs with one atom, or with independent atoms, keep their existing route. Known gap: `Together` on the large rational function in `tasks/polygcd_together_deficiencies/` (D2) still does not finish.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/)
+**See also:** [Log](../../elementary-functions/Log/), [I](../../mathematical-constants/I/), [Expand](../../algebra/Expand/), [Together](../../algebra/Together/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 6 & 11 (Euclidean and modular GCD).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 7 (polynomial GCD computation).
@@ -124,9 +128,9 @@ ordinary `Expr` subtrees, so coefficient GCDs recurse through the same machinery
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_dsolve_m84_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m84_stress.c)
 - Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
-- Tests: [`tests/test_expr_sharing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expr_sharing.c)
-- Tests: [`tests/test_extension_auto_builtins.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_auto_builtins.c)
 
 ## Notes & additional examples
 

@@ -94,28 +94,28 @@ Overflow past the double range returns an arbitrary-precision value
 
 ```mathematica
 In[11]:= AiryBi[1000.]
-Out[11]= 5.4077118391949465475e+9154
+Out[11]= 5.40771*^9154
 ```
 
 Fifty digits through arb
 
 ```mathematica
 In[12]:= N[AiryBi[2], 50]
-Out[12]= 3.29809499997821471028060442522345242200397596340362
+Out[12]= 3.2980949999782147102806044252234524220039759634036
 ```
 
 Precision follows the input
 
 ```mathematica
 In[13]:= AiryBi[1.8`30]
-Out[13]= 2.595869356743906290059891254823
+Out[13]= 2.59586935674390629005989125482
 ```
 
 Complex arbitrary precision
 
 ```mathematica
 In[14]:= N[AiryBi[-4 + 3 I], 30]
-Out[14]= 39.53486809004638450919341130274 - 77.72465709666247736654596806913*I
+Out[14]= 39.5348680900463845091934113028 - 77.7246570966624773665459680691*I
 ```
 
 Compiled, bit-identical to the scalar values
@@ -212,9 +212,9 @@ Attributes (both heads): Listable, NumericFunction, Protected.
 - Source: [`src/special_functions/airybi.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/airybi.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_sf_machine_bessel.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_bessel.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

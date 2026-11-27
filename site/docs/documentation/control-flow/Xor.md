@@ -23,7 +23,7 @@ In[2]:= Xor[p, q, p]
 Out[2]= q
 
 In[3]:= Xor[True, a]
-Out[3]= Not[a]
+Out[3]= !a
 ```
 
 ### Applications (5)
@@ -53,7 +53,7 @@ A single True negates the remaining argument
 
 ```mathematica
 In[7]:= Xor[True, a]
-Out[7]= Not[a]
+Out[7]= !a
 ```
 
 Distinct symbolic arguments stay symbolic
@@ -95,6 +95,7 @@ distinct symbolic arguments.
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
+- Tests: [`tests/test_thread_not_refine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_thread_not_refine.c)
 
 ## Notes & additional examples
 

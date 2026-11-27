@@ -7,7 +7,11 @@
 
 **`AlgebraicNumberNorm[a]`**
 
-gives the field norm of the algebraic number a: the product of the conjugates of a over the rationals, equivalently the product of the roots of a's minimal polynomial.  a may be an integer, a rational, a radical, GoldenRatio, a Root object, or an AlgebraicNumber object. AlgebraicNumberNorm\[a, Extension -\> theta\] gives the norm relative to the field Q(theta), for a an element of Q(theta).  Threads over lists. Requires FLINT.  Attributes: Listable, Protected.
+The field norm of the algebraic number a over the rationals: the product of its conjugates, i.e. of the roots of its minimal polynomial.
+
+**`AlgebraicNumberNorm[a, Extension -> theta]`**
+
+The norm relative to Q(theta), for a in Q(theta) (else ToNumberField::nnfel). a may be a rational, a radical expression, GoldenRatio, a Root or an AlgebraicNumber; anything else gives AlgebraicNumberNorm::nalg and stays unevaluated. Option: Extension -\> None (default) | Automatic | theta. Listable.
 
 ## Examples (11)
 
@@ -90,7 +94,7 @@ optionally relative to a field Q(theta) given by Extension -> theta — is compu
 minimal-polynomial read; see flint_qqbar.c).  This file only separates the
 ```
 
-positional argument from the Extension option, checks arity, maps the tri/quad-state engine result to Integer/Rational / message / unevaluated, and (being Listable) lets the evaluator thread over a list of algebraic numbers.
+positional argument from the Extension option (the first setting wins; an unknown option is ::optx, a second positional argument ::nonopt, none ::argx), maps the tri/quad-state engine result to Integer/Rational / message / unevaluated, and (being Listable) lets the evaluator thread over a list of algebraic numbers.
 
 ## Implementation notes
 
@@ -137,6 +141,8 @@ across the list), `Protected`; bounded by the degree cap
 - Source: [`src/poly/algebraicnumbernorm.c`](https://github.com/stblake/mathilda/blob/main/src/poly/algebraicnumbernorm.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_algebraicnumbernorm.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbernorm.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 
 ## Notes & additional examples
 

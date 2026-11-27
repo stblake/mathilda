@@ -16,7 +16,7 @@ wraps the result with h, i.e. returns h\[Head\[expr\]\].
 <details>
 <summary>Notes</summary>
 
-For atoms, Head returns Integer, Real, BigInt, Rational, Complex, Symbol, or String; for a compound expression f\[...\], Head returns f.
+For atoms, Head returns Integer, Real, Rational, Complex, Symbol, or String (an integer of any size is an Integer); for a compound expression f\[...\], Head returns f.
 
 </details>
 
@@ -73,19 +73,22 @@ Out[7]= f[Plus]
 
 - For functions, returns the symbol or expression acting as the head.
 - For atoms, returns the symbolic type name: `Integer`, `Real`, `Rational`, `Complex`, `Symbol`, or `String`.
+- The raw objects return their own heads: `SparseArray`, `NDArray` (`List` for
+  a packed list), and `CompiledFunction` for the object `Compile` returns
+  (v0.6060; before, `Head` stayed unevaluated on it).
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Symbol](../../expression-information/Symbol/), [String](../../other-advanced/String/)
+**See also:** [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Symbol](../../expression-information/Symbol/), [String](../../other-advanced/String/), [SparseArray](../../data-structures/SparseArray/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
 
 - Source: [`src/part.c`](https://github.com/stblake/mathilda/blob/main/src/part.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 
 ## Notes & additional examples
 

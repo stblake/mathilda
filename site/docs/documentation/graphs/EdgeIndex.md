@@ -81,7 +81,7 @@ per queried edge. The companion `VertexIndex` does the same for vertices. Return
 - `Protected`. A non-graph first argument, or a vertex/edge not in the graph, is
   left unevaluated.
 - `EdgeIndex` matches `u -> v` against an undirected edge of an undirected
-  graph, as Mathematica does; an undirected edge matches either orientation.
+  graph, as the reference does; an undirected edge matches either orientation.
 
 **Attributes:** `Protected`.
 

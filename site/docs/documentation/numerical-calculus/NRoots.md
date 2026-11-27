@@ -43,7 +43,7 @@ Out[5]= x == -2.0 - 1.0*I || x == 2.0 + 1.0*I
 
 ```mathematica
 In[6]:= NRoots[x^2 - 2 == 0, x, PrecisionGoal -> 30]
-Out[6]= x == -1.414213562373095048801688724209 || x == 1.414213562373095048801688724209
+Out[6]= x == -1.41421356237309504880168872421 || x == 1.41421356237309504880168872421
 ```
 
 ### Worked examples (2)
@@ -176,13 +176,14 @@ all diagnostics route through `mth_message`. `NRoots` is `Protected`, not
 
 ## References
 
-**See also:** [Expand](../../algebra/Expand/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [Or](../../control-flow/Or/), [Expand](../../algebra/Expand/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
 
 - D. A. Bini, *Numerical computation of polynomial zeros by means of Aberth's method*, Numer. Algorithms **13** (1996) 179–200.
 - O. Aberth, *Iteration methods for finding all zeros of a polynomial simultaneously*, Math. Comp. **27** (1973) 339–344.
 - M. A. Jenkins and J. F. Traub, *Algorithm 419: Zeros of a complex polynomial*, Comm. ACM **15** (1972) 97–99 (CPOLY, ACM TOMS 419).
 - Source: [`src/numerical_roots/nroots.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/nroots.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nroots.c)
 
 ## Notes & additional examples

@@ -72,7 +72,7 @@ graph, else the call is unevaluated.
 - `Protected`. A non-graph argument is left unevaluated.
 - Vertices are relabelled `1..n`, `g1`'s first; edges are translated in order.
 - `GraphDisjointUnion[g]` is `g` (not relabelled).
-- Weights are dropped, as in Mathematica. Shares the set-operation machinery
+- Weights are dropped, as in the reference. Shares the set-operation machinery
   described under `GraphUnion`.
 
 **Attributes:** `Protected`.

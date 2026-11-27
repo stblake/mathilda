@@ -1,0 +1,8 @@
+---
+source: src/calculus/integrate.c
+---
+**Algorithm.** `$TragerCascadeBudget` is a plain variable with no builtin. At init, `integrate_init` gives it the OwnValue `TRAGER_CASCADE_BUDGET_DEFAULT` (10). On each pass of the `Automatic` `Integrate` cascade, `cascade_budget("$TragerCascadeBudget", 10)` reads it: a positive Integer or Real is the budget in seconds, `Infinity` means no limit (0), and anything else falls back to 10. `try_trager_cascade` runs `cascade_gate_trager` first. If the gate passes, `run_cascade_decider` evaluates ``TimeConstrained[Integrate`Trager[f, x], budget, Integrate`Private`$CascadeBudgetExpired]``. When the sentinel comes back, `trager_expired` is set and the cascade continues with its later elementary stages. If none of them closes the integrand, and this is the outermost `Integrate` (`g_integrate_depth == 1`), `try_cascade_resumed("Integrate`Trager", ...)` reruns the method with budget 0 (unlimited) at stage `17b Trager/Bronstein resumed`, before `ParallelMixedSpecial`.
+
+**Data structures.** One OwnValue on the symbol. The cascade keeps a local `trager_expired` flag for each top-level pass.
+
+**Complexity / limits.** Reading the budget costs one symbol evaluation per cascade pass. The budget is wall-clock time, so the same integrand can expire under machine load and then be finished by the resumed run. Only the outermost `Integrate` resumes, so a nested speculative sub-integral declines when its budget runs out. An explicit `Method -> "Trager"` ignores the variable. The symbol has no attributes, so `Block[{$TragerCascadeBudget = t}, ...]` scopes a change.

@@ -27,7 +27,7 @@ In[1]:= NSolve[x^5 - 2 x + 3 == 0, x, Reals]
 Out[1]= {{x -> -1.42361}}
 
 In[2]:= NSolve[{x^2 + y^2 == 1, x^3 - y^3 == 2}, {x, y}]
-Out[2]= {{x -> -1.09791 + 0.839887*I, y -> 1.09791 + 0.839887*I}, {x -> -1.09791 - 0.839887*I, y -> 1.09791 - 0.839887*I}, {x -> 1.22333 - 0.0729987*I, y -> 0.125423 + 0.712005*I}, {x -> 1.22333 + 0.0729987*I, y -> 0.125423 - 0.712005*I}, {x -> -0.125423 + 0.712005*I, y -> -1.22333 - 0.0729987*I}, {x -> -0.125423 - 0.712005*I, y -> -1.22333 + 0.0729987*I}}
+Out[2]= {{x -> -1.09791 + 0.839887*I, y -> 1.09791 + 0.839887*I}, {x -> -1.09791 - 0.839887*I, y -> 1.09791 - 0.839887*I}, {x -> 1.22333 + 0.0729987*I, y -> 0.125423 - 0.712005*I}, {x -> 1.22333 - 0.0729987*I, y -> 0.125423 + 0.712005*I}, {x -> -0.125423 + 0.712005*I, y -> -1.22333 - 0.0729987*I}, {x -> -0.125423 - 0.712005*I, y -> -1.22333 + 0.0729987*I}}
 
 In[3]:= NSolve[{x^2 + y^3 == 1, 2 x + 3 y == 4}, {x, y}, Reals]
 Out[3]= {{x -> 7.93641, y -> -3.95761}}
@@ -43,7 +43,7 @@ Out[5]= {{x -> -6.99909}, {x -> 2.22154}}
 
 ```mathematica
 In[6]:= NSolve[{x^2 + y^2 == 1, x^3 - y^3 == 2}, {x, y}, WorkingPrecision -> 25]
-Out[6]= {{x -> -1.0979116727228235764163996 + 0.83988692161565920362280281*I, y -> 1.0979116727228235764163996 + 0.83988692161565920362280281*I}, {x -> -1.0979116727228235764163996 - 0.83988692161565920362280281*I, y -> 1.0979116727228235764163996 - 0.83988692161565920362280281*I}, {x -> 1.2233348984131033766895813 - 0.072998738390442569855466144*I, y -> 0.12542322569027980027318178 + 0.71200452485314764855498901*I}, {x -> 1.2233348984131033766895813 + 0.072998738390442569855466144*I, y -> 0.12542322569027980027318178 - 0.71200452485314764855498901*I}, {x -> -0.12542322569027980027318178 + 0.71200452485314764855498901*I, y -> -1.2233348984131033766895813 - 0.072998738390442569855466144*I}, {x -> -0.12542322569027980027318178 - 0.71200452485314764855498901*I, y -> -1.2233348984131033766895813 + 0.072998738390442569855466144*I}}
+Out[6]= {{x -> -1.097911672722823576416400 + 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 + 0.8398869216156592036228028*I}, {x -> -1.097911672722823576416400 - 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 - 0.8398869216156592036228028*I}, {x -> 1.223334898413103376689581 + 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 - 0.7120045248531476485549890*I}, {x -> 1.223334898413103376689581 - 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 + 0.7120045248531476485549890*I}, {x -> -0.1254232256902798002731818 + 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 - 0.07299873839044256985546615*I}, {x -> -0.1254232256902798002731818 - 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 + 0.07299873839044256985546615*I}}
 ```
 
 ### Worked examples (1)
@@ -191,8 +191,10 @@ form, default 1234). `NSolve[expr, vars, Reals]` filters to real values; the
 - D. A. Cox, J. Little and D. O'Shea, *Using Algebraic Geometry*, 2nd ed. (Springer, 2005), ch. 2 — the eigenvalue method for zero-dimensional ideals.
 - Source: [`src/numerical_roots/nsolve.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/nsolve.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
-- Tests: [`tests/test_nsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsolve.c)
-- Tests: [`tests/test_nsolve_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsolve_stress.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
+- Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
+- Tests: [`tests/test_nroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nroots.c)
 
 ## Notes & additional examples
 

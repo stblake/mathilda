@@ -57,7 +57,7 @@ Beside the zero x0 = 0.52382..., still relatively accurate
 
 ```mathematica
 In[6]:= CoshIntegral[0.5238]
-Out[6]= -4.91387e-05
+Out[6]= -0.0000491387
 ```
 
 A negative real is on the cut: the value from above, Chi(2) + I Pi
@@ -85,7 +85,7 @@ Arbitrary precision
 
 ```mathematica
 In[10]:= N[CoshIntegral[2], 50]
-Out[10]= 2.45266692264691452190613264749949287660178068872851
+Out[10]= 2.4526669226469145219061326474994928766017806887285
 ```
 
 Threads element-wise over a packed real list
@@ -99,7 +99,7 @@ The logarithmic Taylor series
 
 ```mathematica
 In[12]:= Series[CoshIntegral[x], {x, 0, 4}]
-Out[12]= EulerGamma + Log[x] + 1/4 x^2 + 1/96 x^4 + O[x]^5
+Out[12]= (EulerGamma + Log[x]) + 1/4 x^2 + 1/96 x^4 + O[x]^5
 ```
 
 The derivative is Cosh[x]/x
@@ -213,10 +213,10 @@ A machine result that overflows a double comes back as a 53-bit MPFR real.
 - W. J. Cody and H. C. Thacher, *Chebyshev approximations for the exponential integral Ei(x)*, Math. Comp. 23 (1969) 289–303.
 - Source: [`src/special_functions/coshintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/coshintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_coshintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coshintegral.c)
-- Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
 
 ## Notes & additional examples
 

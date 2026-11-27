@@ -50,6 +50,23 @@ In[5]:= Length[x]
 Out[5]= 0
 ```
 
+## Options & behaviour
+
+**Rational and Complex are atoms.** `3/4` and `2 + 3 I` are stored as
+two-argument `Rational`/`Complex` nodes, but every structural builtin treats
+them as atoms (shared helper `expr_is_number_atom`, `src/common.h`):
+
+| Builtin | Result on a number atom |
+|---|---|
+| `Dimensions`, `ArrayDepth` | `{}`, `0` |
+| `Apply`, `ReplacePart` | unchanged |
+| `Take`, `Drop`, `Append`, `Prepend`, `Sort`, `SortBy`, `Reverse`, `Flatten`, `Select` | `::normal`, unevaluated |
+| `Delete` | `::partw`, unevaluated |
+| `Insert` | `::ins`, unevaluated |
+
+Patterns still see the stored form: `MatchQ[1/2, Rational[a_, b_]]` and
+`MatchQ[1/2, h_[___]]` are `True`.
+
 ## Performance
 
 Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
@@ -68,18 +85,21 @@ Against other systems, from the benchmark suite (same input, results cross-check
 `builtin_length` (in `src/core.c`) returns an `EXPR_INTEGER` equal to the argument's `arg_count` when it is an `EXPR_FUNCTION`, and `0` for atoms (which have no parts).
 
 - Returns the count of top-level arguments for functions.
-- Returns `0` for all atomic expressions.
+- Returns `0` for all atomic expressions, including rational and complex
+  numbers (`Length[3/4]` and `Length[2 + 3 I]` are `0`).
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Dimensions](../../structural-manipulation/Dimensions/), [ArrayDepth](../../data-structures/ArrayDepth/), [Apply](../../data-structures/Apply/), [ReplacePart](../../assignment-and-rules/ReplacePart/), [Take](../../data-structures/Take/), [Drop](../../data-structures/Drop/)
+
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 
 ## Notes & additional examples
 

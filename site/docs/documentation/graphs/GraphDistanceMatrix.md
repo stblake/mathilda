@@ -87,24 +87,24 @@ Out[11]= 5
 - Part of the distances / centralities / clustering / graph-families module,
   implemented in `src/graph/gmet_*.c` (header `src/graph/graph_metrics.h`,
   registered by `graph_metrics_init()` at the end of `graph_init()`). Every
-  convention of this module was checked against Mathematica 15 with
-  `wolframscript` on small graphs, including the undocumented ones (noted
+  convention of this module was checked against the reference
+  on small graphs, including the undocumented ones (noted
   *reverse-engineered* in the sections concerned).
 - Numeric vector/matrix results of the module are **packed** (`NDArrayQ` is
   `True`) whenever they are uniform machine numbers; a result containing
-  `Infinity` or exact rationals is an ordinary list, as in Wolfram.
+  `Infinity` or exact rationals is an ordinary list, as in the reference.
 - Edge direction is followed; an undirected edge is usable both ways.
   `Infinity` marks an unreachable pair.
 - **Weights** *(w)*: uses `EdgeWeight` as edge lengths and then answers in
-  machine reals (Wolfram converts even integer weights). Unweighted results are
+  machine reals (the reference converts even integer weights). Unweighted results are
   Integers (packed when every pair is reachable). A symbolic, complex or
-  negative weight leaves the call unevaluated (Wolfram also refuses symbolic
-  weights; negative weights, which Wolfram routes to Bellman–Ford, are not
+  negative weight leaves the call unevaluated (the reference also refuses symbolic
+  weights; negative weights, which the reference routes to Bellman–Ford, are not
   supported). The same weight rule applies to every head marked *(w)* in this
   module (`GraphDistance`, `VertexEccentricity`, the diameter family,
   `MeanGraphDistance`, `ClosenessCentrality`, `EccentricityCentrality`,
   `EdgeBetweennessCentrality`); the other heads ignore weights exactly as
-  Wolfram does.
+  the reference does.
 - **Algorithm — bit-parallel multi-source BFS** (MS-BFS): 256 sources advance
   together, one bit per source per vertex, so each BFS level walks the
   adjacency once for the whole batch; batches run on a pthread team
@@ -118,7 +118,7 @@ Out[11]= 5
   per `(head, graph node, other arguments)` in a 16-slot cache holding
   references, the same soundness argument as the validated-graph memo.
 - Benchmarks: `benchmarks/94-graph-metrics` (warm and cold cases, vs
-  Mathematica and networkx).
+  the reference and networkx).
 
 **Attributes:** `Protected`.
 
@@ -128,6 +128,7 @@ Out[11]= 5
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

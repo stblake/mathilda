@@ -47,7 +47,7 @@ In[5]:= D[UnitStep[x], x]
 Out[5]= Piecewise[{{Indeterminate, x == 0}}, 0]
 
 In[6]:= D[UnitStep[x, y, z], z]
-Out[6]= UnitStep[x, y] Piecewise[{{Indeterminate, z == 0}}, 0]
+Out[6]= Piecewise[{{Indeterminate, z == 0}}, 0] UnitStep[x, y]
 ```
 
 ### Applications (6)
@@ -128,11 +128,13 @@ following `Sign[-0.] = 0`). A non-real or sign-undecidable argument stays symbol
   input, including `Real`/`MPFR` arguments (e.g. `UnitStep[{-1.6, 3.2}]` gives
   `{0, 1}`).
 - **Exact symbolic real arguments** (`Pi`, `Sqrt[2]`, `E - 3`, ...) are
-  resolved by numerical certification: the argument is numericalized to MPFR at
-  increasing precision and the sign is accepted only once two successive
-  precisions agree on the same non-zero sign. This separates tight cases such
-  as `Sqrt[2] - 99/70` ($\approx -6.4\times10^{-5}$) from zero without ever
-  guessing; an argument whose sign cannot be certified is left unevaluated.
+  resolved by the certified sign `Positive` uses: a rigorous ball evaluation,
+  else an MPFR-resolved comparison or the exact zero test. This separates tight
+  cases such as `Sqrt[2] - 99/70` ($\approx -6.4\times10^{-5}$) from zero
+  without ever guessing, and recognises an exact zero:
+  `UnitStep[Sqrt[5 + 2 Sqrt[6]] - Sqrt[2] - Sqrt[3]]` is `1` (UnitStep#1; the
+  old agreement of two MPFR precisions took rounding noise for a sign). An
+  argument whose sign cannot be certified is left unevaluated.
 - Non-real arguments (a `Complex` with non-zero imaginary part) and unresolved
   symbolic arguments are left unevaluated. In a multidimensional call the
   proven-non-negative arguments are dropped (they contribute a factor of `1`),
@@ -142,14 +144,14 @@ following `Sign[-0.] = 0`). A non-real or sign-undecidable argument stays symbol
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Complex](../../arithmetic/Complex/)
+**See also:** [Orderless](../../expression-information/Orderless/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Positive](../../expression-information/Positive/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
 
 ## Notes & additional examples
 

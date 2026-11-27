@@ -20,27 +20,28 @@ In[1]:= TrigExpand[Sin[2 x]]
 Out[1]= 2 Cos[x] Sin[x]
 
 In[2]:= TrigExpand[Sin[x + y]]
-Out[2]= Cos[x] Sin[y] + Sin[x] Cos[y]
+Out[2]= Cos[y] Sin[x] + Cos[x] Sin[y]
 
 In[3]:= TrigExpand[Sin[3 x]]
-Out[3]= -Sin[x]^3 + 3 Cos[x]^2 Sin[x]
+Out[3]= 3 Cos[x]^2 Sin[x] - Sin[x]^3
 
 In[4]:= TrigExpand[Cos[x + y + z]]
-Out[4]= Cos[x] Cos[y] Cos[z] - Cos[x] Sin[y] Sin[z] - Sin[x] Cos[y] Sin[z] - Sin[x] Sin[y] Cos[z]
+Out[4]= Cos[x] Cos[y] Cos[z] - Cos[z] Sin[x] Sin[y] - Cos[y] Sin[x] Sin[z] - Cos[x] Sin[y] Sin[z]
 
 In[5]:= TrigExpand[Sin[x]^2 + Cos[x]^2] In[5b]:= TrigExpand[Sin[4 x]^2 + Cos[4 x]^2] Out[5b]= 1
+Out[5]= $Failed
 
 In[6]:= TrigExpand[Sinh[4 x]]
-Out[6]= 4 Cosh[x] Sinh[x]^3 + 4 Cosh[x]^3 Sinh[x]
+Out[6]= 4 Cosh[x]^3 Sinh[x] + 4 Cosh[x] Sinh[x]^3
 
 In[7]:= TrigExpand[Cosh[x - y]]
 Out[7]= Cosh[x] Cosh[y] - Sinh[x] Sinh[y]
 
 In[8]:= TrigExpand[Tanh[2 t]]
-Out[8]= 2 Cosh[t] Sinh[t] Sech[2 t]
+Out[8]= (2 Cosh[t] Sinh[t])/(Cosh[t]^2 + Sinh[t]^2)
 
 In[9]:= TrigExpand[{Tan[2 x], Sinh[x + y]}]
-Out[9]= {2 Cos[x] Sin[x] Sec[2 x], Cosh[x] Sinh[y] + Sinh[x] Cosh[y]}
+Out[9]= {(2 Cos[x] Sin[x])/(Cos[x]^2 - Sin[x]^2), Cosh[y] Sinh[x] + Cosh[x] Sinh[y]}
 
 In[10]:= TrigExpand[1 < Cos[x + y] < 2]
 Out[10]= 1 < Cos[x] Cos[y] - Sin[x] Sin[y] < 2
@@ -50,17 +51,21 @@ Out[10]= 1 < Cos[x] Cos[y] - Sin[x] Sin[y] < 2
 
 ```mathematica
 In[11]:= TrigExpand[Sin[a + b]]
-Out[11]= Cos[a] Sin[b] + Sin[a] Cos[b]
+Out[11]= Cos[b] Sin[a] + Cos[a] Sin[b]
 
 In[12]:= TrigExpand[Sin[3 x]]
-Out[12]= -Sin[x]^3 + 3 Cos[x]^2 Sin[x]
+Out[12]= 3 Cos[x]^2 Sin[x] - Sin[x]^3
 
 In[13]:= TrigExpand[Cos[2 x]]
 Out[13]= Cos[x]^2 - Sin[x]^2
 
 In[14]:= TrigExpand[Sinh[x + y]]
-Out[14]= Cosh[x] Sinh[y] + Sinh[x] Cosh[y]
+Out[14]= Cosh[y] Sinh[x] + Cosh[x] Sinh[y]
 ```
+
+## Options & behaviour
+
+Hold, HoldForm and HoldComplete subexpressions are left untouched by TrigExpand, TrigFactor and TrigReduce (TrigExpand[Hold[Sin[2 x]]] = Hold[Sin[2 x]]; before, a half-applied rule Hold[Sin[(2 - 1) x] ...] leaked).
 
 ## Implementation notes
 
@@ -144,5 +149,6 @@ calls. The pipeline (with the trig canonicalizer suppressed throughout):
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_trigexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigexpand.c)
 - Tests: [`tests/test_trigfactor.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigfactor.c)

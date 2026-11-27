@@ -33,15 +33,18 @@ Out[4]= {x, b}
 
 `Longest` is a pattern wrapper, not a function. It is recognised structurally by the matcher in `match.c`: the sequence-matching loop peels off `Longest[p]` (alongside `Pattern`, `Shortest`, and `Optional` wrappers) before binding, setting an `is_longest` flag on the underlying pattern `p`. The flag controls the order in which the backtracking sequence matcher tries argument-count partitions for `__`/`___`/`Repeated` sub-patterns — `Longest` makes the matcher try the greediest (largest) consumption first (the default for `__`/`___`), whereas `Shortest` flips the order to try the smallest first. It does not change *which* matches are possible, only which one is found first. `Longest` appears in the matcher's list of recognised pattern heads that `eval.c` keeps unevaluated.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Shortest](../../pattern-matching/Shortest/), [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/)
+
 - Source: [`src/match.c`](https://github.com/stblake/mathilda/blob/main/src/match.c)
 - Specification: [`docs/spec/builtins/pattern-matching.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/pattern-matching.md)
+- Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
 - Tests: [`tests/test_match_extensive.c`](https://github.com/stblake/mathilda/blob/main/tests/test_match_extensive.c)
+- Tests: [`tests/test_repeated.c`](https://github.com/stblake/mathilda/blob/main/tests/test_repeated.c)
 - Tests: [`tests/test_replace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_replace.c)
-- Tests: [`tests/test_stringfns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringfns.c)
 
 ## Notes & additional examples
 

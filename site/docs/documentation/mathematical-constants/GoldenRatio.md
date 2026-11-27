@@ -1,7 +1,7 @@
 # GoldenRatio
 
-!!! note "Status: Experimental"
-    present and registered, but lightly documented and not yet covered by dedicated tests.
+!!! success "Status: Stable"
+    documented, exercised by the test suite and/or worked examples, with no known limitations recorded.
 
 ## Description
 
@@ -27,10 +27,10 @@ In[1]:= N[GoldenRatio]
 Out[1]= 1.61803
 
 In[2]:= N[GoldenRatio, 40]
-Out[2]= 1.6180339887498948482045868343656381177203
+Out[2]= 1.618033988749894848204586834365638117720
 
 In[3]:= N[GoldenRatio^2 - GoldenRatio - 1, 40]
-Out[3]= 1.9913648889155653462861004972096397569889e-59
+Out[3]= 0.*^-40
 
 In[4]:= FromContinuedFraction[{1, {1}}]
 Out[4]= 1/2 (1 + Sqrt[5])

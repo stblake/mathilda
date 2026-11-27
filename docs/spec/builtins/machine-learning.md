@@ -815,3 +815,96 @@ Out[2]= {"a" -> 0.641, "b" -> 0.174, "c" -> 0.185}
 **Fifty trees, fixed.** The reference tunes the count against held-out data. Doing that here would
 mean carving a validation split out of the user's data without being asked, and guessing
 silently is worse than a documented constant.
+
+## ExponentialDistribution
+
+`ExponentialDistribution[lambda]` is the exponential distribution with rate
+`lambda > 0`. It is an inert parameter object (`src/ml/dist.c`, closed forms in
+`src/ml/dist_formula.c`) read by `PDF`, `CDF`, `Quantile`, `InverseCDF`, `Mean`,
+`Median`, `Variance` (so `StandardDeviation`) and `RandomVariate`.
+Attributes: `Protected`.
+
+- `PDF[d, x]` is `Piecewise[{{lambda E^(-lambda x), x >= 0}}, 0]` and `CDF[d, x]`
+  is `Piecewise[{{1 - E^(-lambda x), x >= 0}}, 0]`, exact for exact input,
+  symbolic for a symbolic `x`, and threading over a list of points.
+- `Quantile[d, q]` and `InverseCDF[d, q]` are `-Log[1 - q]/lambda` for `q` in
+  `[0, 1]` (`Infinity` at `q = 1`).
+- `Mean`, `Median` and `Variance` are `1/lambda`, `Log[2]/lambda` and `1/lambda^2`.
+- `RandomVariate` samples by inversion, `-Log[1 - u]/lambda` (computed with
+  `log1p`), from the same stream as `RandomReal`, so `SeedRandom` reproduces it.
+- A numeric rate that is not positive raises `ExponentialDistribution::posprm`,
+  and the call stays unevaluated.
+
+```mathematica
+In[1]:= PDF[ExponentialDistribution[3], x]
+Out[1]= Piecewise[{{3/E^(3 x), x >= 0}}, 0]
+
+In[2]:= CDF[ExponentialDistribution[2], {0, 1, -1}]
+Out[2]= {0, 1 - 1/E^2, 0}
+
+In[3]:= {Mean[ExponentialDistribution[2]], Median[ExponentialDistribution[2]], Variance[ExponentialDistribution[2]]}
+Out[3]= {1/2, 1/2 Log[2], 1/4}
+
+In[4]:= InverseCDF[ExponentialDistribution[l], 1/2]
+Out[4]= Log[2]/l
+```
+
+## InverseCDF
+
+`InverseCDF[dist, q]` is the inverse of the cumulative distribution function at
+probability `q`. For the continuous univariate distributions supported here it
+equals `Quantile[dist, q]`: `builtin_inverse_cdf` (`src/ml/dist.c`) calls
+`ml_dist_property(ML_PROP_QUANTILE, ...)`. Attributes: `Protected`.
+
+- `NormalDistribution[m, s]`: `m - Sqrt[2] s InverseErfc[2 q]`.
+- `UniformDistribution[{a, b}]`: `a + (b - a) q`.
+- `ExponentialDistribution[lambda]`: `-Log[1 - q]/lambda`.
+- A univariate `SmoothKernelDistribution`: the root of `CDF[d, x] == q`, by bisection.
+- `q` must be a number in `[0, 1]`. A symbolic `q`, or one outside that range,
+  leaves the call unevaluated. A list of probabilities threads. Arbitrary-precision
+  `q` keeps its precision.
+
+```mathematica
+In[1]:= InverseCDF[NormalDistribution[], 0.975]
+Out[1]= 1.95996
+
+In[2]:= InverseCDF[UniformDistribution[{2, 6}], {0, 1/2, 1}]
+Out[2]= {2, 4, 6}
+
+In[3]:= InverseCDF[ExponentialDistribution[1], 1]
+Out[3]= Infinity
+
+In[4]:= CDF[NormalDistribution[], InverseCDF[NormalDistribution[], 0.3]]
+Out[4]= 0.3
+```
+
+## FittedModel
+
+`FittedModel["Linear", {bestFit, params, basis, vars}, nvars, nbasis]` is the
+object returned by `LinearModelFit[data, {f1, ...}, vars]` and by the design-matrix
+form `LinearModelFit[{m, v}]` (`src/ml/predict.c`). It is inert. Applying it is
+handled by `lmf_apply`. Attributes: `Protected`.
+
+- `model[x1, ...]` substitutes the values into the best fit. Symbolic values give
+  the fitted expression in them.
+- `model["BestFit"]` is the fitted expression `c0 + c1 f1 + ...`.
+  `model["BestFitParameters"]` is the coefficient list, `model["BasisFunctions"]`
+  the basis with the constant `1` first, and `model["Function"]` a pure `Function`.
+- A design-matrix fit is written in slots (`1.0 #1 + 2.0 #2`), so its
+  `"Function"` is a slot function.
+- Regression diagnostics (`"RSquared"`, standard errors, ANOVA) are not
+  implemented. Such a property stays unevaluated and is not approximated.
+
+```mathematica
+In[1]:= fm = LinearModelFit[{{0, 1}, {1, 3}, {2, 7}, {3, 13}}, {x, x^2}, x]
+Out[1]= FittedModel["Linear", {1.0 + 1.0 x + 1.0 x^2, {1.0, 1.0, 1.0}, {1, x, x^2}, {x}}, 1, 3]
+
+In[2]:= {fm[4], fm["BasisFunctions"]}
+Out[2]= {21.0, {1, x, x^2}}
+
+In[3]:= fm["Function"]
+Out[3]= Function[{x}, 1.0 + 1.0 x + 1.0 x^2]
+
+In[4]:= LinearModelFit[{{{1, 1}, {1, 2}, {1, 3}}, {3, 5, 7}}]["Function"]
+Out[4]= 1.0 #1 + 2.0 #2 &
+```

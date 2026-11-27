@@ -81,7 +81,7 @@ are exact `Rational`s (or `0`). `EdgeWeight` is ignored; a mixed graph is left
 unevaluated.
 
 - All clustering heads are exact, ignore weights, and leave mixed graphs
-  unevaluated (as in Wolfram).
+  unevaluated (as in the reference).
 - Undirected: `t(v)/C(d(v), 2)`, with `t(v)` the triangles at `v` and `d(v)`
   its degree.
 - Directed (*reverse-engineered*): triangles are directed 3-cycles; local

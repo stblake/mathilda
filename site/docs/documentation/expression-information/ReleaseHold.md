@@ -89,7 +89,7 @@ Out[13]= 42
 
 - `Protected`.
 - `ReleaseHold` removes only one layer of `Hold` etc.; it does not remove inner occurrences in nested `Hold` etc. functions.
-- `ReleaseHold` traverses into subexpressions of `expr` and strips any hold wrapper it finds, but does not recurse into the contents of the stripped wrapper.
+- `ReleaseHold` traverses into subexpressions of `expr`, heads included, and strips any hold wrapper it finds, but does not recurse into the contents of the stripped wrapper: `ReleaseHold[Hold[f][x]]` is `f[x]` and `ReleaseHold[Hold[Hold[f]][x]]` is `Hold[f][x]`, as in the reference (v0.6014).
 - When `expr` does not contain any hold wrappers, `ReleaseHold` acts as identity.
 - `ReleaseHold` removes all standard unevaluated containers: `Hold`, `HoldForm`, `HoldComplete`, and `HoldPattern`.
 
@@ -101,10 +101,10 @@ Out[13]= 42
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_scoping_constructs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_scoping_constructs.c)
 - Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
 - Tests: [`tests/test_extreme_definite_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extreme_definite_corpus.c)
-- Tests: [`tests/test_mse_trick_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mse_trick_corpus.c)
-- Tests: [`tests/test_principal_value_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_principal_value_corpus.c)
 
 ## Notes & additional examples
 

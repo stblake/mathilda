@@ -18,21 +18,28 @@ Related to the Tricomi confluent hypergeometric function by W\_{k,m}(z) = E^(-z/
 
 </details>
 
-## Examples (13)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (4)
 
 ```mathematica
 In[1]:= WhittakerW[2, 3, 4.5]
 Out[1]= 11.3063
 
 In[2]:= D[WhittakerW[k, m, z], z]
-Out[2]= -WhittakerW[1 + k, m, z]/z + (1/2 - k/z) WhittakerW[k, m, z]
+Out[2]= (1/2 - k/z) WhittakerW[k, m, z] - WhittakerW[1 + k, m, z]/z
 
 In[3]:= WhittakerW[k, 1/2, 0]
 Out[3]= 1/Gamma[1 - k]
+```
+
+-E^(-1/2): the U polynomial case
+
+```mathematica
+In[4]:= WhittakerW[2, 1/2, 1.]
+Out[4]= -0.606531
 ```
 
 ### Applications (10)
@@ -40,71 +47,71 @@ Out[3]= 1/Gamma[1 - k]
 Machine value
 
 ```mathematica
-In[4]:= WhittakerW[2, 3, 4.5]
-Out[4]= 11.3063
+In[5]:= WhittakerW[2, 3, 4.5]
+Out[5]= 11.3063
 ```
 
 The same value from the defining U form
 
 ```mathematica
-In[5]:= Exp[-2.25] 4.5^3.5 HypergeometricU[1.5, 7, 4.5]
-Out[5]= 11.3063
+In[6]:= Exp[-2.25] 4.5^3.5 HypergeometricU[1.5, 7, 4.5]
+Out[6]= 11.3063
 ```
 
 Checked against W_{0,m}(z) = √(z/π) K_m(z/2)
 
 ```mathematica
-In[6]:= WhittakerW[0, 1/4, 2.] - Sqrt[2./Pi] BesselK[1/4, 1.]
-Out[6]= -5.55112e-17
+In[7]:= WhittakerW[0, 1/4, 2.] - Sqrt[2./Pi] BesselK[1/4, 1.]
+Out[7]= -5.55112*^-17
 ```
 
 Arbitrary precision through HypergeometricU / arb
 
 ```mathematica
-In[7]:= N[WhittakerW[3/5, 1/3, 1/7], 30]
-Out[7]= 0.3970969447006262740475282170027
+In[8]:= N[WhittakerW[3/5, 1/3, 1/7], 30]
+Out[8]= 0.397096944700626274047528217003
 ```
 
 Complex order
 
 ```mathematica
-In[8]:= WhittakerW[1/5, 2 - I, 2.]
-Out[8]= 0.314759 - 1.27345*I
+In[9]:= WhittakerW[1/5, 2 - I, 2.]
+Out[9]= 0.314759 - 1.27345*I
 ```
 
 Symmetry W_{k,m} = W_{k,-m}
 
 ```mathematica
-In[9]:= WhittakerW[0.5, 0.25, 1.] - WhittakerW[0.5, -0.25, 1.]
-Out[9]= 0.0
+In[10]:= WhittakerW[0.5, 0.25, 1.] - WhittakerW[0.5, -0.25, 1.]
+Out[10]= 0.0
 ```
 
 Values at the origin, decided by 1/2 - |Re m|
 
 ```mathematica
-In[10]:= {WhittakerW[0, 0, 0], WhittakerW[0, 1, 0], WhittakerW[k, 1/2, 0]}
-Out[10]= {0, ComplexInfinity, 1/Gamma[1 - k]}
+In[11]:= {WhittakerW[0, 0, 0], WhittakerW[0, 1, 0], WhittakerW[k, 1/2, 0]}
+Out[11]= {0, ComplexInfinity, 1/Gamma[1 - k]}
 ```
 
 DLMF 13.14.31
 
 ```mathematica
-In[11]:= D[WhittakerW[k, m, z], z]
-Out[11]= -WhittakerW[1 + k, m, z]/z + (1/2 - k/z) WhittakerW[k, m, z]
+In[12]:= D[WhittakerW[k, m, z], z]
+Out[12]= (1/2 - k/z) WhittakerW[k, m, z] - WhittakerW[1 + k, m, z]/z
 ```
 
 Terminating case, via the Laguerre rewrite
 
 ```mathematica
-In[12]:= Series[WhittakerW[2, 1/2, x], {x, Infinity, 5}]
-Out[12]= -x (2 - x) E^(-1/2 x)
+In[13]:= Series[WhittakerW[2, 1/2, x], {x, Infinity, 5}]
+Out[13]= -((2 - x) x)/E^(1/2 x)
 ```
 
 Listable
 
 ```mathematica
-In[13]:= WhittakerW[2, 3, {1.5, 2.5, 3.5}]
-Out[13]= {86.3829, 32.8767, 17.992}
+In[14]:= WhittakerW[2, 3, {1.5, 2.5, 3.5}]
+Out[14]= {86.3829, 32.8767, 17.992}
 ```
 
 ## Algorithm
@@ -165,8 +172,10 @@ In the common case of integer or half-integer m, the U kernel's log series advan
 - DLMF §13.14.31 (the derivative used for D); §13.2.9 (the integer-b log series behind the machine kernel).
 - Source: [`src/special_functions/whittaker.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/whittaker.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_sf_machine_hyper.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_hyper.c)
-- Tests: [`tests/test_whittaker.c`](https://github.com/stblake/mathilda/blob/main/tests/test_whittaker.c)
+- Tests: [`tests/test_simp_sf_airy.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simp_sf_airy.c)
 
 ## Notes & additional examples
 

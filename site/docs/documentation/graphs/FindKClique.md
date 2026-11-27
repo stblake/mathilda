@@ -7,7 +7,7 @@
 
 **`FindKClique[g, k]`**
 
-gives {c} with c a largest k-clique of g: a vertex set whose members are pairwise within distance k.
+gives {c} with c a largest k-clique of g: a vertex set whose members are pairwise within distance k. FindKClique\[g, k, n\] finds one with at most n vertices, \[g, k, {n}\] exactly n, \[g, k, {nmin, nmax}\] between; FindKClique\[g, k, nspec, s\] gives up to s of them (All for every one), as FindClique does.
 
 ## Examples (5)
 
@@ -77,6 +77,7 @@ non-graph argument, or a `k` that is not a positive integer, returns unevaluated
 - P. San Segundo, D. Rodríguez-Losada and A. Jiménez, *An exact bit-parallel algorithm for the maximum clique problem*, Comput. Oper. Res. **38** (2011) 571-581.
 - Source: [`src/graph/galg_clique.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_clique.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

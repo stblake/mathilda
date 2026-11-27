@@ -126,6 +126,7 @@ the relative case adds a primitive-element build and an express-in-field solve.
 - Source: [`src/poly/algebraicnumbertrace.c`](https://github.com/stblake/mathilda/blob/main/src/poly/algebraicnumbertrace.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_algebraicnumbertrace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbertrace.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 
 ## Notes & additional examples
 

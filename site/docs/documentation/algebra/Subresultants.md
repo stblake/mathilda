@@ -105,6 +105,7 @@ For algebraic-number coefficients (Sqrt, cube roots — `subres_has_algebraic`),
 - M. Bronstein, *Symbolic Integration I: Transcendental Functions*, 2nd ed. (Springer, 2005).
 - Source: [`src/poly/subresultants.c`](https://github.com/stblake/mathilda/blob/main/src/poly/subresultants.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_subresultantpolynomials.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subresultantpolynomials.c)
 - Tests: [`tests/test_subresultants.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subresultants.c)
 

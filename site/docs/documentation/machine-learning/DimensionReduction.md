@@ -71,6 +71,8 @@ Out[7]= 1
 A reducer is the *same* representation as a `PredictorFunction` — positional and
 method-tagged — which is why adding it needed no new evaluation machinery.
 
+- `Method -> "PrincipalComponentsAnalysis"` (or `Automatic`), the method it implements, is accepted; any other declines.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_dimension_reduction` is the reusable counterpart to
@@ -123,6 +125,7 @@ exactly.
 - I. T. Jolliffe, *Principal Component Analysis*, 2nd ed. (Springer, 2002).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_pca.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_pca.c)
 - Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 

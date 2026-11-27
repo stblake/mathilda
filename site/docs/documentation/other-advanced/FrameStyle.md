@@ -63,7 +63,7 @@ inside a `Graphics[...]`, it is consumed only when the frame is drawn and has no
 unless a frame is present. It never changes the plotted data, so a call carrying it still
 reduces to an ordinary `Graphics[...]` object.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

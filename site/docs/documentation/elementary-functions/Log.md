@@ -16,7 +16,7 @@ gives the logarithm to base b, i.e. Log\[z\] / Log\[b\].
 <details>
 <summary>Notes</summary>
 
-Log is Listable. Log\[1\] = 0, Log\[E\] = 1, Log\[E^n\] = n for symbolic n. Numeric inputs route to libm / MPFR; negative reals yield I Pi + Log\[|z|\].
+Log is Listable. Log\[1\] = 0, Log\[E\] = 1, Log\[E^n\] = n for real numeric n (Log\[E^x\] stays for symbolic x). Numeric inputs route to libm / MPFR; negative reals yield I Pi + Log\[|z|\].
 
 </details>
 
@@ -49,10 +49,10 @@ In[7]:= Series[Log[1 + x], {x, 0, 6}]
 Out[7]= x - 1/2 x^2 + 1/3 x^3 - 1/4 x^4 + 1/5 x^5 - 1/6 x^6 + O[x]^7
 
 In[8]:= N[Log[2], 40]
-Out[8]= 0.69314718055994530941723212145817656807549
+Out[8]= 0.6931471805599453094172321214581765680755
 
 In[9]:= N[Log[1 + I], 40]
-Out[9]= 0.34657359027997265470861606072908828403774 + 0.78539816339744830961566084581987572104928*I
+Out[9]= 0.3465735902799726547086160607290882840378 + 0.7853981633974483096156608458198757210493*I
 ```
 
 ## Performance
@@ -81,9 +81,9 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Source: [`src/logexp.c`](https://github.com/stblake/mathilda/blob/main/src/logexp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
-- Tests: [`tests/test_besselk.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselk.c)
-- Tests: [`tests/test_bessely.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bessely.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
 
 ## Notes & additional examples
 

@@ -7,7 +7,11 @@
 
 **`PrimeNu[n]`**
 
-gives the number of distinct prime factors of n, nu(n). PrimeNu\[n, GaussianIntegers -\> True\] (or a non-real Gaussian-integer n) counts distinct Gaussian prime factors over Z\[i\]. PrimeNu\[1\] is 0; PrimeNu\[0\] is left unevaluated.
+gives nu(n), the number of distinct prime factors of n.
+
+**`PrimeNu[n, GaussianIntegers -> True]`**
+
+counts distinct Gaussian prime factors (automatic for a non-real Gaussian integer n). PrimeNu\[1\] is 0; PrimeNu\[0\] stays unevaluated. An inexact argument draws PrimeNu::exact. Listable; Options: GaussianIntegers -\> False.
 
 ## Examples (11)
 
@@ -141,6 +145,7 @@ count. `n == 0` is left unevaluated, and a wrong argument count emits `PrimeNu::
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_moebiusmu.c)
 - Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
+- Tests: [`tests/test_primes_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primes_review.c)
 
 ## Notes & additional examples
 

@@ -20,7 +20,7 @@ gives the Legendre function of type a (a in
 <details>
 <summary>Notes</summary>
 
-{1, 2, 3}, default 1). Integer n yields the explicit polynomial; a non-integer order with an inexact argument evaluates numerically at machine or arbitrary (MPFR) precision, real or complex. Listable.
+{1, 2, 3}, default 1; types 1 and 2 are the Ferrers form). Integer n yields the explicit polynomial; any other degree or order with an inexact argument evaluates numerically at machine or arbitrary (MPFR) precision, real or complex, inside or outside (-1, 1). Listable.
 
 </details>
 
@@ -44,7 +44,7 @@ In[4]:= LegendreP[2.5, 2]
 Out[4]= 9.58312
 
 In[5]:= D[LegendreP[n, x], x]
-Out[5]= ((1 + n) LegendreP[1 + n, x] + (-1 - n) x LegendreP[n, x])/(-1 + x^2)
+Out[5]= ((-1 - n) x LegendreP[n, x] + (1 + n) LegendreP[1 + n, x])/(-1 + x^2)
 ```
 
 ### Applications (11)
@@ -109,21 +109,21 @@ Non-integer order through the Gauss 2F1 series
 
 ```mathematica
 In[14]:= N[LegendreP[1/3, 1/5], 30]
-Out[14]= 0.7848413653720337798085467296758
+Out[14]= 0.784841365372033779808546729676
 ```
 
 The derivative for symbolic order
 
 ```mathematica
 In[15]:= D[LegendreP[n, x], x]
-Out[15]= ((1 + n) LegendreP[1 + n, x] + (-1 - n) x LegendreP[n, x])/(-1 + x^2)
+Out[15]= ((-1 - n) x LegendreP[n, x] + (1 + n) LegendreP[1 + n, x])/(-1 + x^2)
 ```
 
 Non-integer order outside |(1-x)/2| < 1: stays unevaluated
 
 ```mathematica
 In[16]:= LegendreP[0.5, 3.]
-Out[16]= LegendreP[0.5, 3.0]
+Out[16]= 1.59739
 ```
 
 ## Algorithm
@@ -222,10 +222,10 @@ kernel. The associated three-argument form is not lowered.
 - DLMF §14 — Legendre and related functions (§14.3 series, §14.7 integer degree, §14.10.3 the three-term recurrence).
 - Source: [`src/special_functions/legendre.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/legendre.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_dsolve_m14_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m14_stress.c)
-- Tests: [`tests/test_integer_assume_simplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_assume_simplify.c)
-- Tests: [`tests/test_legendre.c`](https://github.com/stblake/mathilda/blob/main/tests/test_legendre.c)
 
 ## Notes & additional examples
 

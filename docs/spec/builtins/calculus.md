@@ -4299,7 +4299,9 @@ longer instead of declining; a time limit is the caller's (`TimeConstrained`).
 
 **Declines (no verdict):**
 
-- several radicands (a compositum);
+- several radicands that `KummerSplit` cannot separate (e.g. radicals summed in a
+  denominator, `1/(Sqrt[x] + Sqrt[x + 1])`); a separable compositum is split and
+  each piece integrated;
 - transcendental functions;
 - an internal invariant failure (a bug never becomes an answer or a false
   certificate).
@@ -4313,7 +4315,7 @@ certified non-elementary.
 | Integral | Result |
 |---|---|
 | `Integrate[1/Sqrt[x^2 + 1], x, Method -> "Trager"]` | `Log[x + Sqrt[1 + x^2]]` |
-| `Integrate[1/Sqrt[1 - x^2], x, Method -> "Trager"]` | `-ArcTan[Sqrt[1 - x^2]/x]` |
+| `Integrate[1/Sqrt[1 - x^2], x, Method -> "Trager"]` | `ArcTan[x/Sqrt[1 - x^2]]` |
 | `Integrate[1/(x Sqrt[1 - x^3]), x, Method -> "Trager"]` (torsion order 3) | `1/3 Log[(-2 + x^3 + 2 Sqrt[1 - x^3])/x^3]` |
 | `Integrate[(x^4 + 1)^(-1/4), x, Method -> "Trager"]` (genus 3, torsion 4) | `1/4 Log[...] + 1/4 ArcTan[...]` |
 | `Integrate[x/Sqrt[1 - x^3], x, Method -> "Trager"]` | `Integrate::nonelem` (pole at infinity after Hermite) |
@@ -4439,7 +4441,7 @@ the uncertain steps of the C Risch DE, against a ratchet that only moves down.
 | `Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x]` | unevaluated, `Integrate::incomplete` (nested radicals) |
 | `Integrate[Sqrt[x] + Sqrt[x + 1], x, Method -> "Bronstein"]` | `(2 x^(3/2) + 2 Sqrt[1 + x] + 2 x Sqrt[1 + x])/3` (Galois components, v0.6645) |
 | `Integrate[E^Sqrt[1 + x^3] + Log[x + Sqrt[2 + x^2]]/x, x, Method -> "Bronstein"]` | unevaluated, `Integrate::incomplete` (several non-elementary support groups) |
-| `Integrate[Sin[x] Sqrt[Log[x]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::incomplete` (trigonometric kernel, not yet supported) |
+| `Integrate[Sin[x] Sqrt[Log[x]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (certified through the trigonometric front end) |
 | `Integrate[Erf[x] Sqrt[Log[x]], x, Method -> "Bronstein"]` | unevaluated, no message |
 
 **Symbolic parameters (Phase 4.4 step 5, v0.6578).** `Method -> "Bronstein"` takes
@@ -5125,7 +5127,7 @@ not close.  `Protected`.
 
 ```mathematica
 In[1]:= Integrate[1/Sqrt[(x + 1)/(x - 1)], x]
-Out[1]= (2 Sqrt[(1 + x)/(-1 + x)])/(-1 + (1 + x)/(-1 + x)) - 2 ArcTanh[Sqrt[(1 + x)/(-1 + x)]]
+Out[1]= (2 Sqrt[(1 + x)/(-1 + x)])/(-1 + (1 + x)/(-1 + x)) - 2 ArcTanh[1/Sqrt[(1 + x)/(-1 + x)]]
 
 In[2]:= Integrate[1/Sqrt[(2 x + 1)/(x + 3)], x, Method -> "LinearRatioRadicals"]
 Out[2]= -(5 Sqrt[(1 + 2 x)/(3 + x)])/(-4 + (2 (1 + 2 x))/(3 + x)) + (5 ArcTanh[Sqrt[(1 + 2 x)/(3 + x)]/Sqrt[2]])/(2 Sqrt[2])
@@ -7095,3 +7097,45 @@ Out[10]= {1, {x -> -1, y -> -3}}
 ## Audit wave 4 notes
 
 - **PDEClassify.** A third- or higher-order equation is declined (unevaluated); the variables may be listed in any order.
+
+## $TragerCascadeBudget, $BronsteinCascadeBudget
+
+`$TragerCascadeBudget` and `$BronsteinCascadeBudget` are the wall-clock budgets,
+in seconds, of the Trager and Bronstein stages of the `Automatic` `Integrate`
+cascade (`src/calculus/integrate.c`). Both default to `10`. They are ordinary
+unprotected symbols, so `Block` or a plain assignment changes them. A positive
+Integer or Real sets the budget, and `Infinity` removes it. Any other value falls
+back to the default (`cascade_budget`).
+
+- **Where the stages run.** Both are decision procedures, so they run early in
+  the cascade (stages `08b Trager` and `08c Bronstein`), each behind a structural
+  gate (``Integrate`CascadeGateQ``). The Trager gate admits an x-dependent radical
+  and only rational operations and powers. The Bronstein gate admits a radical
+  whose radicand contains a `Log`/`Exp` kernel of `x`.
+- **A budget expiry defers the stage; it does not decline it.** The stage runs
+  under `TimeConstrained[..., budget]`. When the time runs out, the cascade moves
+  on to the cheaper later stages (`ParallelMixedTower`, `GeneralisedGoursat`). If
+  none of them closes the integrand, `try_cascade_resumed` reruns the method
+  **with no limit** at stage `17b Trager/Bronstein resumed`, before
+  `ParallelMixedSpecial`. That way an elementary answer is still preferred to a
+  special-function one. The resume happens only at the outermost `Integrate`, so
+  a speculative nested sub-integral still declines promptly. The user's own
+  `TimeConstrained` bounds the resumed run as usual.
+- `$BronsteinCascadeBudget` also bounds the whole-integrand Bronstein decision
+  that `Linearity` tries when its term-by-term answer brought in a special
+  function. An expiry there keeps the special answer.
+- An explicit `Method -> "Trager"` or `Method -> "Bronstein"` is never budgeted.
+
+```mathematica
+In[1]:= {$TragerCascadeBudget, $BronsteinCascadeBudget}
+Out[1]= {10, 10}
+
+In[2]:= Block[{$TragerCascadeBudget = 1}, Integrate[(2 x^3 - 1)/Sqrt[x^4 - 2 x], x]]
+Out[2]= Sqrt[-2 x + x^4]
+
+In[3]:= Block[{$TragerCascadeBudget = Infinity, $BronsteinCascadeBudget = Infinity}, Integrate[(1 + Log[x])/Sqrt[x Log[x]], x]]
+Out[3]= 2 Sqrt[x Log[x]]
+
+In[4]:= {Integrate`CascadeGateQ["Trager", x/Sqrt[x^4 + 1], x], Integrate`CascadeGateQ["Bronstein", Sin[x] Sqrt[Log[x]], x]}
+Out[4]= {True, False}
+```

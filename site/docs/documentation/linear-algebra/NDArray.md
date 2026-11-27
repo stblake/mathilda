@@ -156,19 +156,24 @@ Against other systems, from the benchmark suite (same input, results cross-check
   warning and leave the expression unevaluated: `NDArray[{1., 3.}] + a`,
   `c NDArray[{1., 3.}]`, `NDArray[{1., 3.}]^n`. A numeric scalar operand
   (Integer/Real/Rational/Complex) still broadcasts silently and is unaffected.
+  An infinite or indeterminate operand (`Infinity`, `-Infinity`,
+  `ComplexInfinity`, `Indeterminate`) is numeric, not symbolic: the array
+  degrades to the List path, `NDArray[{1., 2.}] + Infinity` is
+  `{Infinity, Infinity}` (it returned a bare `Infinity`; audit NDArray#1), and
+  a 0/0 lane is `Indeterminate`, as `Divide[0., 0.]` now is (audit NDArray#2).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [DataType](../../other-advanced/DataType/), [SameQ](../../comparisons/SameQ/), [List](../../other-advanced/List/), [MatrixQ](../../expression-information/MatrixQ/), [VectorQ](../../expression-information/VectorQ/), [ListQ](../../expression-information/ListQ/), [Head](../../structural-manipulation/Head/)
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Real](../../other-advanced/Real/), [DataType](../../other-advanced/DataType/), [SameQ](../../comparisons/SameQ/), [Dimensions](../../structural-manipulation/Dimensions/), [Length](../../structural-manipulation/Length/)
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
-- Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
 
 ## Notes & additional examples
 

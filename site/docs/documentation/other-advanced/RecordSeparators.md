@@ -47,7 +47,7 @@ adjacent separators is kept.
 it has a registered default, `SetOptions[Read, RecordSeparators -> ...]` works. Related
 tokenisation options are `WordSeparators`, `TokenWords`, `NullRecords` and `NullWords`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

@@ -3997,3 +3997,72 @@ In[2]:= HessenbergDecomposition[{{1, 2}, {3, 4}}]
 HessenbergDecomposition::schurf: HessenbergDecomposition has received a matrix with infinite precision.
 Out[2]= HessenbergDecomposition[{{1, 2}, {3, 4}}]
 ```
+
+## Band
+`Band[start]`, `Band[start, end]` and `Band[start, end, step]` specify a diagonal
+run of positions in a `SparseArray` rule (`src/sparse/sparse_build.c`,
+`put_band`). `Band` has no evaluation rule of its own: it is `Protected` and stays
+as written, and `SparseArray` interprets it when it reads its rules.
+
+**Features**:
+- `Band[start] -> v` with a scalar `v` fills every position from `start` along the
+  diagonal (step `{1, 1, …}`) until it leaves the array. With a vector `v`, the
+  elements fill successive positions, and values that do not fit give
+  `SparseArray::bndtr` and are dropped.
+- `Band[start, end, step]` gives an explicit end and step in each dimension. A
+  negative step walks backwards, for example along the antidiagonal.
+- A negative start or end index counts from the end of that dimension.
+- A block of the array's rank (or a list of blocks) is placed as a subblock at
+  `start`, with successive blocks continuing down the diagonal.
+- When `SparseArray` gets no dimensions, the bands contribute to the inferred size.
+
+```mathematica
+In[1]:= Normal[SparseArray[{Band[{1, 1}] -> 2, Band[{1, 2}] -> -1, Band[{2, 1}] -> -1}, {4, 4}]]
+Out[1]= {{2, -1, 0, 0}, {-1, 2, -1, 0}, {0, -1, 2, -1}, {0, 0, -1, 2}}
+
+In[2]:= Normal[SparseArray[Band[{1, 1}] -> {1, 2, 3}]]
+Out[2]= {{1, 0, 0}, {0, 2, 0}, {0, 0, 3}}
+
+In[3]:= Normal[SparseArray[Band[{1, 3}, {3, 1}, {1, -1}] -> 1, {3, 3}]]
+Out[3]= {{0, 0, 1}, {0, 1, 0}, {1, 0, 0}}
+
+In[4]:= Normal[SparseArray[Band[{1, 1}] -> {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}, {4, 4}]]
+Out[4]= {{1, 2, 0, 0}, {3, 4, 0, 0}, {0, 0, 5, 6}, {0, 0, 7, 8}}
+```
+
+## LinearSolveFunction
+The object that `LinearSolve[m]` returns (`src/linalg/linsolvefn.c`):
+`LinearSolveFunction[{rows, cols}, {key, m, {opts}}]`. Applying it to a
+right-hand side solves the linear system without factoring `m` again.
+
+**Features**:
+- `f[b]` solves `m . x == b` for a vector `b`, or for each column of a matrix `b`.
+  `f[b, "T"]`, `f[b, "C"]` and `f[b, "J"]` solve with the transpose, the conjugate
+  transpose and the conjugate of `m`. `f[b, "N"]` is the default.
+- A square machine matrix (dense or SparseArray) is factored once at construction
+  (UMFPACK, CHOLMOD, LAPACK or a band solver), and a square arbitrary-precision
+  matrix by an MPFR LU at its own precision. The factor is kept in a small LRU
+  cache under `key`. The object carries `m`, so an evicted factor is recomputed
+  automatically.
+- Exact numeric, singular (`LinearSolve::sing1`) and rectangular
+  (`LinearSolve::sqmat1`) matrices give an object with `key` 0, which solves from
+  scratch on each application.
+- Properties: `f["MatrixDimensions"]`, `f["Properties"]` and
+  `f["ConditionNumber"]` (machine factors only; otherwise
+  `Missing["NotAvailable"]`, as for `"getL"`, `"getU"` and `"getPermutations"`).
+- A right-hand side of the wrong length gives `LinearSolveFunction::lslc`, and an
+  unknown mode gives `LinearSolve::notrhsm`. Attributes: `Protected`.
+
+```mathematica
+In[1]:= f = LinearSolve[{{2, 1}, {1, 3}}]; f[{1, 2}]
+Out[1]= {1/5, 3/5}
+
+In[2]:= f["MatrixDimensions"]
+Out[2]= {2, 2}
+
+In[3]:= LinearSolve[N[{{2, 1}, {1, 3}}]][{1., 2.}, "T"]
+Out[3]= {0.2, 0.6}
+
+In[4]:= LinearSolve[{{1, I}, {0, 2}}][{1, 1}, "C"]
+Out[4]= {1, 1/2 + 1/2*I}
+```

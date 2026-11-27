@@ -33,7 +33,7 @@ And carries no attributes
 
 ```mathematica
 In[3]:= Attributes[Record]
-Out[3]= {}
+Out[3]= {Protected}
 ```
 
 ## Implementation notes
@@ -50,7 +50,7 @@ its `Head` is `Symbol` and it carries no attributes.
 **Usage & limits.** Meaningful only as the type argument of `Read`/`ReadList` over a
 file or an open stream; standing alone it is just a symbol. each record is returned as a `String`, split on the `RecordSeparators` strings.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

@@ -21,7 +21,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= RepeatedTiming[Sum[i, {i, 100}]]
-Out[1]= {1.15532e-05, 5050}
+Out[1]= {9.02822*^-6, 5050}
 
 In[2]:= Last[RepeatedTiming[Factorial[100]]]
 Out[2]= 93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000
@@ -44,10 +44,11 @@ Out[3]= 50005000
 
 ## References
 
-**See also:** [HoldFirst](../../other-advanced/HoldFirst/), [SequenceHold](../../expression-information/SequenceHold/)
+**See also:** [N](../../arithmetic/N/), [HoldFirst](../../other-advanced/HoldFirst/), [SequenceHold](../../expression-information/SequenceHold/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
+- Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
 
 ## Notes & additional examples

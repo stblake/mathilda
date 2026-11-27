@@ -7,7 +7,7 @@
 
 **`Closing[image, r]`**
 
-dilates then erodes with the same element, filling dark features smaller than it. Idempotent, like Opening, and the two bracket the image: Erosion \<= Opening \<= image \<= Closing \<= Dilation pointwise everywhere A "Bit" image stays "Bit"; other types give "Real".
+dilates then erodes with the same element, filling dark features smaller than it. Idempotent, like Opening, and the two bracket the image: Erosion \<= Opening \<= image \<= Closing \<= Dilation pointwise everywhere. A "Bit" image stays "Bit"; other types give "Real".
 
 ## Examples (41)
 
@@ -180,6 +180,7 @@ rank-3 two-pass path.
 - J. Serra, *Image Analysis and Mathematical Morphology* (Academic Press, 1982).
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

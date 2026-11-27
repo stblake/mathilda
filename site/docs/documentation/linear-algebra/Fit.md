@@ -44,7 +44,7 @@ In[4]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x, x^2}, x, WorkingPrecision -> Infin
 Out[4]= 135/199 - 53/199 x + 38/199 x^2
 
 In[5]:= Fit[{{0.,0.},{0.001,1},{0.01,1}}, {1, x, x^2}, x, FitRegularization -> {"Tikhonov", 1}]
-Out[5]= 0.499985 + 0.00549961 x + 5.0496e-05 x^2
+Out[5]= 0.499985 + 0.00549961 x + 0.000050496 x^2
 
 In[6]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x}, x, NormFunction -> Function[Norm[#, 1]]]
 Out[6]= -1.0 + 1.0 x
@@ -57,7 +57,7 @@ In[7]:= Fit[{1, 2, 1.3, 3.75, 2.25}, {1, x}, x]
 Out[7]= 0.785 + 0.425 x
 
 In[8]:= Fit[{1, 4, 9, 16}, {1, x, x^2}, x]
-Out[8]= 0.0 + 0.0 x + 1.0 x^2
+Out[8]= 0.0 + 1.0 x^2
 
 In[9]:= Fit[{{0, 1}, {1, 2.7}, {2, 7.4}, {3, 20.1}}, {1, x, x^2}, x]
 Out[9]= 1.25 - 2.05 x + 2.75 x^2
@@ -164,10 +164,11 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [FindMinimum](../../numerical-calculus/FindMinimum/), [LeastSquares](../../linear-algebra/LeastSquares/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Conjugate](../../arithmetic/Conjugate/), [FindMinimum](../../numerical-calculus/FindMinimum/), [LeastSquares](../../linear-algebra/LeastSquares/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/fit.c`](https://github.com/stblake/mathilda/blob/main/src/fit.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fit.c)
 - Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 

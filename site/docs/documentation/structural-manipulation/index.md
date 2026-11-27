@@ -1,20 +1,25 @@
 # Structural Manipulation
 
-32 built-in function(s) in this category.
+38 built-in function(s) in this category.
 
+- [`AppendTo`](AppendTo.md) — AppendTo[x, elem]  _(Stable)_
 - [`ArrayFlatten`](ArrayFlatten.md) — ArrayFlatten[a]  _(Stable)_
+- [`CoefficientArrays`](CoefficientArrays.md) — CoefficientArrays[polys, vars] gives the coefficient arrays of the polynomial system polys in the variables vars, grouped by total degree: element d + 1 holds every degree-d coefficient, so {b, m} = CoefficientArrays[eqs, vars] is the constant vector and coefficient matrix of a linear system. A degree-d coefficient sits at the index tuple naming its variables in non-decreasing order, every other permutation being 0; a list of polynomials carries the equation index as the leading axis. CoefficientArrays[poly, vars] treats a non-List first argument as a single polynomial. Option Modulus -> p reduces the coefficients. Each array is a SparseArray (background 0); the constant term of a single polynomial is a scalar.  _(Stable)_
 - [`CoefficientRules`](CoefficientRules.md) — CoefficientRules[poly, {x1, x2, ...}] gives {expvec -> coeff, ...} for the monomials of poly.  _(Stable)_
 - [`Complement`](Complement.md) — Complement[eall, e1, e2, ...]  _(Stable)_
+- [`Depth`](Depth.md) — Depth[expr]  _(Stable)_
 - [`Dimensions`](Dimensions.md) — Dimensions[expr]  _(Stable)_
+- [`DuplicateFreeQ`](DuplicateFreeQ.md) — DuplicateFreeQ[list]  _(Stable)_
 - [`ExpandAll`](ExpandAll.md) — ExpandAll[expr]  _(Stable)_
 - [`Exponent`](Exponent.md) — Exponent[expr, form] gives the maximum power with which form appears in the  _(Stable)_
 - [`Extract`](Extract.md) — Extract[expr, pos]  _(Stable)_
-- [`FactorList`](FactorList.md) — FactorList[poly] gives a list of the irreducible factors of poly together  _(Stable)_
-- [`FactorSquareFreeList`](FactorSquareFreeList.md) — FactorSquareFreeList[poly] gives a list of the square-free factors of poly  _(Stable)_
+- [`FactorList`](FactorList.md) — FactorList[poly]  _(Stable)_
+- [`FactorSquareFreeList`](FactorSquareFreeList.md) — FactorSquareFreeList[poly]  _(Stable)_
 - [`Flatten`](Flatten.md) — Flatten[list]  _(Stable)_
 - [`FlattenAt`](FlattenAt.md) — FlattenAt[list, n]  _(Stable)_
 - [`FromCoefficientRules`](FromCoefficientRules.md) — FromCoefficientRules[{expvec -> coeff, ...}, {x1, x2, ...}] reconstructs the polynomial  _(Stable)_
 - [`Head`](Head.md) — Head[expr]  _(Stable)_
+- [`IntersectingQ`](IntersectingQ.md) — IntersectingQ[a, b]  _(Stable)_
 - [`Intersection`](Intersection.md) — Intersection[list]  _(Stable)_
 - [`Length`](Length.md) — Length[expr]  _(Stable)_
 - [`Level`](Level.md) — Level[expr, levelspec]  _(Stable)_
@@ -25,11 +30,12 @@
 - [`PadLeft`](PadLeft.md) — PadLeft[list, n]  _(Stable)_
 - [`PadRight`](PadRight.md) — PadRight[list, n]  _(Stable)_
 - [`PolynomialReduce`](PolynomialReduce.md) — PolynomialReduce[poly, {p1, ..., pn}, {x1, ..., xk}] gives {{a1, ..., an}, b} with  _(Stable)_
+- [`PrependTo`](PrependTo.md) — PrependTo[x, elem]  _(Stable)_
 - [`RankedMax`](RankedMax.md) — RankedMax[list, n]  _(Stable)_
 - [`RankedMin`](RankedMin.md) — RankedMin[list, n]  _(Stable)_
-- [`Reverse`](Reverse.md) — Reverse[expr] reverses the order of elements in expr.  _(Stable)_
-- [`RotateLeft`](RotateLeft.md) — RotateLeft[expr, n] rotates the elements of expr n positions to the left.  _(Stable)_
-- [`RotateRight`](RotateRight.md) — RotateRight[expr, n] rotates the elements of expr n positions to the right.  _(Stable)_
+- [`Reverse`](Reverse.md) — Reverse[expr] reverses the order of elements in expr. Reverse[expr, n] or Reverse[expr, {n1, n2, ...}] reverses at the given levels. On a LinkedList it gives a new LinkedList.  _(Stable)_
+- [`RotateLeft`](RotateLeft.md) — RotateLeft[expr, n]  _(Stable)_
+- [`RotateRight`](RotateRight.md) — RotateRight[expr, n]  _(Stable)_
 - [`Span`](Span.md) — i;;j represents a span of elements i through j. i;;j;;k represents a span in steps of k.  _(Stable)_
 - [`Split`](Split.md) — Split[list]  _(Stable)_
 - [`Union`](Union.md) — Union[list]  _(Stable)_

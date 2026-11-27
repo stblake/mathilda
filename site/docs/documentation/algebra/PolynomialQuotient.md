@@ -81,21 +81,22 @@ returned through `out_Q`/`out_R` pointers.
 - Default path uses polynomial long division over the field of rational functions in the coefficients.
 - Option `Extension -> alpha` (default `None`) lifts $p, q$ into $\mathbb{Q}(\alpha)[x]$ and runs the Q($\alpha$)-aware long division (`qaupoly_divrem`). Recognised forms for $\alpha$: `Sqrt[c]`, `c^(1/n)`, and `I`. `Extension -> None` and `Extension -> Automatic` are accepted and currently behave as the default. The extension path requires univariate input (a single live polynomial variable other than the alpha generator); multivariate inputs fall through to the standard path.
 - Threading Extension here keeps the polynomial arithmetic in the Q($\alpha$)[x] substrate and avoids the multivariate Q[$\alpha$, x] subresultant-PRS path that is exponentially slow on Sqrt[$\alpha$]-laden coefficients.
+- **Algebraic-number coefficients over a rational leading coefficient.** When the divisor's leading coefficient is rational and every coefficient is a constant algebraic number (rationals, radicals, `I`, `Root` objects, also inside denominators -- no free parameter), each division step only combines like terms. Whether a coefficient is zero is decided exactly, in the number field the coefficients' atoms generate. The coefficients are no longer put over a common denominator with `Together` / `Cancel`: that cannot reduce a `Root` object by its minimal polynomial, and it multiplied the denominators out at every step. The answer keeps the input's form of each coefficient. The same applies to `PolynomialRemainder` and `PolynomialQuotientRemainder`. A degree-12 dividend with coefficients rational in `Root[-1 - 4 #1 + #1^3 &, 1]`, over a monic degree-6 divisor, took over 20 s and now takes about 20 ms. A free parameter keeps the `Together` / `Cancel` step.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/)
+**See also:** [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 2 (division with remainder over a field).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 2.
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_extension_auto_builtins.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_auto_builtins.c)
 - Tests: [`tests/test_extension_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_options.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
 
 ## Notes & additional examples
 

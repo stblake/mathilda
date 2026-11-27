@@ -82,10 +82,12 @@ Out[10]= 36
 **Complexity / limits.** `O(n * |offsets|)` edge generation plus an `O(E log E)` sort. Calls with a non-integer `n` or offset, a non-positive `n`, `n` above 10^8 vertices, or more than 5 x 10^7 edges are left unevaluated. Options are not supported; the result is always undirected.
 
 - Undirected on `1..n`; the edge list is the sorted list of pairs `{i, j}`,
-  `i < j`, identical to Wolfram's `EdgeList`.
+  `i < j`, identical to the reference's `EdgeList`.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limit: more than 10^8 vertices or 5×10^7 edges is left
-  unevaluated.
+  unevaluated; the edge count is of distinct edges, so a repeated or mirrored
+  jump (`{1, 1, 1}`, `{1, n - 1}`) or the half-turn `n/2` costs nothing
+  against it (audit CirculantGraph#1).
 
 **Attributes:** `Protected`.
 
@@ -95,6 +97,7 @@ Out[10]= 36
 
 - Source: [`src/graph/gmet_generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

@@ -86,6 +86,8 @@ the number of entries. Once the lazy index exists, `Lookup`/`KeyExistsQ` and
 
 ## References
 
+**See also:** [Lookup](../../data-structures/Lookup/), [Key](../../data-structures/Key/)
+
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §11 (hash tables, open addressing).
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

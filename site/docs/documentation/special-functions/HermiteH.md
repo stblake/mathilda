@@ -30,7 +30,7 @@ In[2]:= Table[HermiteH[10, x], {x, 1, 5}]
 Out[2]= {8224, 200416, -3093984, 125984224, 3275529760}
 
 In[3]:= HermiteH[100, N[5, 16]]
-Out[3]= 8.1931937130591502e+98
+Out[3]= 8.193193713059151*^98
 
 In[4]:= D[HermiteH[n, z], z]
 Out[4]= 2 n HermiteH[-1 + n, z]
@@ -49,7 +49,7 @@ The value at the origin for a symbolic order
 
 ```mathematica
 In[6]:= HermiteH[n, 0]
-Out[6]= (Sqrt[Pi] 2^n)/Gamma[1/2 (1 - n)]
+Out[6]= (2^n Sqrt[Pi])/Gamma[1/2 (1 - n)]
 ```
 
 The Hermite equation y'' - 2x y' + 2n y = 0
@@ -77,14 +77,14 @@ A degree-40 value at machine precision
 
 ```mathematica
 In[10]:= HermiteH[40, 2.5]
-Out[10]= -7.60498e+30
+Out[10]= -7.60498*^30
 ```
 
 The same value at 20 digits
 
 ```mathematica
 In[11]:= N[HermiteH[40, 5/2], 20]
-Out[11]= -7.60498442897757420469e+30
+Out[11]= -7.6049844289775742047*^30
 ```
 
 A fractional order through the 1F1 form
@@ -112,7 +112,7 @@ The algebraic asymptotic series at infinity
 
 ```mathematica
 In[15]:= Series[HermiteH[n, x], {x, Infinity, 2}]
-Out[15]= (2 x)^n (1 + 1/4 n (1 - n) (1/x)^2 + O[1/x]^4)
+Out[15]= 2^n x^n (1 + ((1 - n) n)/(4 x^2) + O[1/x]^4)
 ```
 
 A fractional order with a symbolic argument stays unevaluated
@@ -178,13 +178,15 @@ Deferred (left symbolic): negative-integer order with an exact argument (no Erfc
 
 ## References
 
-**See also:** [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Piecewise](../../control-flow/Piecewise/)
+**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Piecewise](../../control-flow/Piecewise/)
 
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrence, §18.3 orthogonality); §13.2 for the Kummer-function form of H_ν.
 - Source: [`src/special_functions/hermite_h.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hermite_h.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_hermite_h.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hermite_h.c)
-- Tests: [`tests/test_possiblezeroq_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_possiblezeroq_stress.c)
+- Tests: [`tests/test_nroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nroots.c)
 
 ## Notes & additional examples
 

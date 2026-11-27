@@ -41,7 +41,7 @@ it, so an operator glued to its operands (`a+b` with `TokenWords -> {"+"}`) spli
 works. Related tokenisation options are `WordSeparators`, `RecordSeparators`,
 `NullWords` and `NullRecords`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

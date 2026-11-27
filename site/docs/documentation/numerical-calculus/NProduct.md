@@ -71,6 +71,9 @@ Euler-Maclaurin, Wynn epsilon, Cohen-Villegas-Zagier, MPFR working precision, la
   - parse NProduct's own option names and map them onto NSum's;
   - add guard digits on the arbitrary-precision path (Exp amplifies the
     absolute error of the exponent into relative error of the product);
+  - on an infinite range, sum a cancellation-free form of Log[f]
+    (2 ArcTanh[g/(2 + g)], g = f - 1; see np_log_summand), since machine
+    Log[1 + g] loses g's digits and vanishes in a far tail;
   - handle multidimensional products by recursion (inner NProduct as body);
   - special-case divergence (NSum -> ComplexInfinity).
 ```
@@ -121,6 +124,7 @@ divergent product gives `ComplexInfinity`), `AccuracyGoal`, `PrecisionGoal`.
 - J. B. Keiper, *Numerical computation of infinite products*, Wolfram Research tech. report (1992) — the Exp[NSum[Log]] reduction.
 - Source: [`src/numerical_calculus/nprod.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nprod.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_nprod.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nprod.c)
 

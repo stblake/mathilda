@@ -24,13 +24,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= SolveAlways[a x + b == 0, x]
-Out[1]= {{b -> 0, a -> 0}}
+Out[1]= {{a -> 0, b -> 0}}
 
 In[2]:= SolveAlways[(a + b) x + (a - b) y == 0, {x, y}]
 Out[2]= {{a -> 0, b -> 0}}
 
 In[3]:= SolveAlways[{a x + b == 0, c x + d == 0}, x]
-Out[3]= {{b -> 0, a -> 0, d -> 0, c -> 0}}
+Out[3]= {{a -> 0, b -> 0, c -> 0, d -> 0}}
 
 In[4]:= SolveAlways[(a - b) x == 0, x]
 Out[4]= {{b -> a}}
@@ -40,13 +40,13 @@ Out[4]= {{b -> a}}
 
 ```mathematica
 In[5]:= SolveAlways[a x^2 + b x + c == 0, x]
-Out[5]= {{c -> 0, b -> 0, a -> 0}}
+Out[5]= {{a -> 0, b -> 0, c -> 0}}
 
 In[6]:= SolveAlways[(a + b) x + (a - b - 2) == 0, x]
 Out[6]= {{a -> 1, b -> -1}}
 
 In[7]:= SolveAlways[p x^2 + q x + r == (x - 1)(x - 2), x]
-Out[7]= {{r -> 2, q -> -3, p -> 1}}
+Out[7]= {{p -> 1, q -> -3, r -> 2}}
 ```
 
 ## Algorithm
@@ -85,10 +85,11 @@ Scope (v1):
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/), [List](../../other-advanced/List/), [Unequal](../../comparisons/Unequal/), [Series](../../power-series/Series/), [CoefficientList](../../algebra/CoefficientList/), [Equal](../../comparisons/Equal/)
+**See also:** [Solve](../../solutions-of-equations/Solve/), [List](../../other-advanced/List/), [TrigToExp](../../elementary-functions/TrigToExp/), [Unequal](../../comparisons/Unequal/), [Or](../../control-flow/Or/), [Series](../../power-series/Series/), [CoefficientList](../../algebra/CoefficientList/), [Equal](../../comparisons/Equal/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_solvealways.c`](https://github.com/stblake/mathilda/blob/main/tests/test_solvealways.c)
 
 ## Notes & additional examples

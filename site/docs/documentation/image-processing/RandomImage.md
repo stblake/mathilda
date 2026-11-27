@@ -7,7 +7,7 @@
 
 **`RandomImage[]`**
 
-gives a 150x150 grey image of uniform noise on \[0, 1\]. RandomImage\[max\] scales the range to \[0, max\]; RandomImage\[max, {w, h}\] sets the size, and a single n means {n, n}. ColorSpace -\> "RGB" gives three independent channels. Samples are drawn from the same stream as RandomReal, so SeedRandom makes the result reproducible.
+gives a 150x150 grey image of uniform noise on \[0, 1\]. RandomImage\[max\] scales the range to \[0, max\]; RandomImage\[max, {w, h}\] sets the size, and a single n means {n, n}, and {w, h, d} gives an Image3D; RandomImage\[{min, max}, size\] draws on \[min, max\]; RandomImage\[dist, size\] draws each pixel from the distribution dist by RandomVariate. ColorSpace -\> "RGB" gives three independent channels. Samples are drawn from the same stream as RandomReal, so SeedRandom makes the result reproducible.
 
 ## Examples (23)
 
@@ -179,15 +179,17 @@ unsupported colour space declines rather than defaulting to grey.
 - Noise is the input a filter is most often judged on — a smoothing radius means nothing
   on a checkerboard and everything on a noise field.
 - An unsupported colour space declines rather than silently returning grey.
+- A size no machine can hold (`RandomImage[1, {2^40, 2^40}]`) emits `General::nomem` and aborts at once (`$Aborted`) (audit RandomImage#1).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/), [Export](../../file-io/Export/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [Image3D](../../image-processing/Image3D/), [RandomVariate](../../machine-learning/RandomVariate/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/), [Export](../../file-io/Export/)
 
 - Source: [`src/imageio.c`](https://github.com/stblake/mathilda/blob/main/src/imageio.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

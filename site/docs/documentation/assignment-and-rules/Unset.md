@@ -92,6 +92,10 @@ No matching rule: still Null
 In[12]:= undefinedthing =.
 ```
 
+## Options & behaviour
+
+- `{a, b} =.` unsets each element (audit Unset#1), and `Format[lhs] =.` removes the display rules `Format[lhs] = rhs` made (audit Format#2, FormatValues#1).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_unset` (`src/core.c`) implements `lhs =.`, removing the
@@ -121,6 +125,9 @@ argument.
   guard against a trailing digit keeps `k =.5` parsing as `Set[k, 0.5]`.
 - `Unset` has attributes `{HoldFirst, Protected}`; it holds `lhs`, so the symbol
   (not its value) is operated on. `Protected` symbols are not affected.
+- The *arguments* of `lhs` are evaluated exactly as `Set` evaluates them, so
+  `i = 2; f[i] = 1; f[i] =.` removes the `f[2]` rule, and `sv[i][j] =.` finds a
+  SubValue at every level. Patterns and Hold-attributed positions stay held.
 - Always returns `Null`, whether or not a matching rule was found.
 
 **Attributes:** `HoldFirst`, `Protected`.
@@ -131,7 +138,9 @@ argument.
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_unset.c`](https://github.com/stblake/mathilda/blob/main/tests/test_unset.c)
+- Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
 
 ## Notes & additional examples
 

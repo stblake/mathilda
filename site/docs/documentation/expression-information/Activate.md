@@ -66,8 +66,10 @@ whatever re-evaluation the reactivated heads subsequently trigger. `Activate` is
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 - Tests: [`tests/test_inactive.c`](https://github.com/stblake/mathilda/blob/main/tests/test_inactive.c)
+- Tests: [`tests/test_meijergreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_meijergreduce.c)
 
 ## Notes & additional examples
 

@@ -5,9 +5,9 @@
 
 ## Description
 
-**`ColorQuantize[image, n]`**
+**`ColorQuantize[image, {c1, c2, ...}]`**
 
-reduces the image to at most n colours by MEDIAN CUT: the box with the widest single-channel spread is split at its median until n boxes remain, and each collapses to its mean colour. Widest spread rather than most pixels, since a large box of nearly identical colours does not need splitting and a small one spanning half the spectrum does. Median cut rather than k-means because it is DETERMINISTIC -- a palette that depended on the random stream could not be tested or documented. The channel count is preserved and alpha passes through.
+maps each pixel to the nearest palette colour. ColorQuantize\[image, n\] reduces the image to at most n colours by MEDIAN CUT: the box with the widest single-channel spread is split at its median until n boxes remain, and each collapses to its mean colour. Widest spread rather than most pixels, since a large box of nearly identical colours does not need splitting and a small one spanning half the spectrum does. Median cut rather than k-means because it is DETERMINISTIC -- a palette that depended on the random stream could not be tested or documented. The channel count is preserved and alpha passes through.
 
 ## Examples (11)
 
@@ -106,7 +106,10 @@ through.
 - Median cut rather than k-means because it is **deterministic**: a palette that depended on the
   random stream could be neither tested nor documented.
 - Channel count and dimensions are preserved; alpha passes through.
-- Asking for more colours than the image holds cannot invent any.
+- Asking for more colours than the image holds cannot invent any. A box is cut at the **value
+  boundary** nearest its median, never inside a run of one value, so identical pixels always stay
+  together and an image with at most `n` colours comes back unchanged (exactly: a grey image's level
+  is the mean of identical values, not a luminance recombination).
 
 **Attributes:** `Protected`.
 
@@ -115,6 +118,7 @@ through.
 - P. Heckbert, *Color image quantization for frame buffer display*, Computer Graphics (SIGGRAPH) **16** (1982) 297-307.
 - Source: [`src/imagecolor.c`](https://github.com/stblake/mathilda/blob/main/src/imagecolor.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

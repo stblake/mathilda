@@ -81,7 +81,7 @@ call is left unevaluated.
   hyperedge, `O(Σ_v deg(v)²)`.
 - `s` must be a positive integer; otherwise unevaluated.
 - Benchmark (experiment 96): `s = 2` on 10⁵ hyperedges 18.4 ms warm / 18.6 ms
-  cold (Mathematica 1306 ms, xgi 2466 ms).
+  cold (the reference 1306 ms, xgi 2466 ms).
 
 **Attributes:** `Protected`.
 

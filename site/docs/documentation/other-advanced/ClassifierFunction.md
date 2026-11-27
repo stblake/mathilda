@@ -7,7 +7,7 @@
 
 **`ClassifierFunction[method, parameters, featureCount, k]`**
 
-is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and "Probabilities" to get one rule per class.
+is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and "Probabilities" to get one rule per class, "TopProbabilities" (or {"TopProbabilities", n}) for those of nonzero probability most likely first, or "Decision" for the class.
 
 ## Examples (2)
 

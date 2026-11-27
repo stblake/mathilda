@@ -438,6 +438,8 @@ def slugify(title):
 # URLs and already-relative (`../`) links are excluded by the lookahead.
 _SPEC_LINK_RE = re.compile(
     r"\]\((?!https?://|/|\.{1,2}/)([a-z0-9][a-z0-9-]*)\.md(#[A-Za-z0-9._-]+)?\)")
+# ``](../../design/foo.md)`` from a spec file: a repository file outside the site.
+_SPEC_REPO_LINK_RE = re.compile(r"\]\(\.\./\.\./((?!\.\./)[^)\s]+)\)")
 
 
 def rewrite_spec_links(text, cat_slugs, anchor_to_cat):
@@ -452,6 +454,10 @@ def rewrite_spec_links(text, cat_slugs, anchor_to_cat):
     (``cat_slugs``) are left untouched."""
     def repl(m):
         slug, anchor = m.group(1), m.group(2)
+        # The FLINT spec is rendered as its own section (not a System category),
+        # so it is absent from ``cat_slugs`` but still has an index page.
+        if slug == FLINT_SLUG:
+            return f"](../{FLINT_SLUG}/index.md)"
         if slug not in cat_slugs:
             return m.group(0)
         if anchor:
@@ -460,7 +466,13 @@ def rewrite_spec_links(text, cat_slugs, anchor_to_cat):
                 cat, disp = hit
                 return f"](../{cat}/{disp}.md)"
         return f"](../{slug}/index.md)"
-    return _SPEC_LINK_RE.sub(repl, text)
+    text = _SPEC_LINK_RE.sub(repl, text)
+    # A spec file sits in docs/spec/builtins/, so ``../../<path>`` names a file
+    # under docs/ (design notes and the like) that is not part of the site. Point
+    # it at the repository copy instead of leaving a link that dangles on the site
+    # and aborts ``mkdocs build --strict``.
+    return _SPEC_REPO_LINK_RE.sub(
+        lambda m: f"]({GITHUB_BLOB}/docs/{m.group(1)})", text)
 
 
 def parse_spec_files():

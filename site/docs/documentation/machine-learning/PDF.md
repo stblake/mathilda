@@ -7,60 +7,47 @@
 
 **`PDF[dist, x]`**
 
-gives the probability density of dist at x, and threads over a list of x. Supports NormalDistribution and UniformDistribution.
+gives the probability density of dist at x, and threads over a list of x. Supports NormalDistribution and UniformDistribution (on an interval {a, b} or a box {{a1, b1}, ...}) -- exactly for exact input, at the input precision for arbitrary-precision input, and as a formula for symbolic input -- and every LearnedDistribution; a univariate learned distribution takes a scalar point. PDF\[dist\]\[x\] is PDF\[dist, x\]. A parameter set that is no distribution (NormalDistribution\[m, s\] with s \<= 0, decreasing bounds) gives a message.
 
-## Examples (8)
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
-
-### Basic examples (3)
-
-```mathematica
-In[1]:= SeedRandom[42]; RandomVariate[NormalDistribution[], 5]
-Out[1]= {0.981398, -0.56572, 1.34033, 0.402313, -0.964221}
-
-In[2]:= SeedRandom[1]; s = RandomVariate[NormalDistribution[5., 2.], 20000]; {Mean[s], StandardDeviation[s]}
-Out[2]= {5.00479, 1.99627}
-
-In[3]:= PDF[NormalDistribution[], {-1., 0., 1.}]
-Out[3]= {0.241971, 0.398942, 0.241971}
-```
 
 ### Applications (5)
 
 The standard normal at its peak
 
 ```mathematica
-In[4]:= PDF[NormalDistribution[], 0]
-Out[4]= 0.398942
+In[1]:= PDF[NormalDistribution[], 0]
+Out[1]= 1/Sqrt[2 Pi]
 ```
 
 A scalar distribution threads over a list of points
 
 ```mathematica
-In[5]:= PDF[NormalDistribution[], {-1., 0., 1.}]
-Out[5]= {0.241971, 0.398942, 0.241971}
+In[2]:= PDF[NormalDistribution[], {-1., 0., 1.}]
+Out[2]= {0.241971, 0.398942, 0.241971}
 ```
 
 Zero outside the support, flat inside
 
 ```mathematica
-In[6]:= PDF[UniformDistribution[{0., 2.}], {-1., 1., 3.}]
-Out[6]= {0.0, 0.5, 0.0}
+In[3]:= PDF[UniformDistribution[{0., 2.}], {-1., 1., 3.}]
+Out[3]= {0.0, 0.5, 0.0}
 ```
 
 A fitted multinormal
 
 ```mathematica
-In[7]:= m = LearnDistribution[{{1., 2.}, {2., 3.}, {3., 5.}, {4., 4.}, {5., 7.}, {6., 8.}}]
-Out[7]= LearnedDistribution["Multinormal", <>]
+In[4]:= m = LearnDistribution[{{1., 2.}, {2., 3.}, {3., 5.}, {4., 4.}, {5., 7.}, {6., 8.}}]
+Out[4]= LearnedDistribution["Multinormal", <>]
 ```
 
 A matrix threads to one density per row
 
 ```mathematica
-In[8]:= PDF[m, {{3.5, 4.8}, {50., 50.}}]
-Out[8]= {0.113186, 3.6193e-169}
+In[5]:= PDF[m, {{3.5, 4.8}, {50., 50.}}]
+Out[5]= {0.113186, 3.6193*^-169}
 ```
 
 ## Implementation notes
@@ -97,8 +84,11 @@ kernels, against an independent Cholesky-based path that also integrates to `1`.
 
 ## References
 
+**See also:** [LearnedDistribution](../../other-advanced/LearnedDistribution/), [CDF](../../machine-learning/CDF/), [Mean](../../data-structures/Mean/)
+
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_classify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_classify.c)
 - Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
 

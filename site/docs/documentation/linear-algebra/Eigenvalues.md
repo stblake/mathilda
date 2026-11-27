@@ -110,7 +110,7 @@ In[10]:= Eigenvalues[{{0, 1}, {-1, 0}}]
 Out[10]= {I, -I}
 
 In[11]:= Eigenvalues[{{a, b}, {c, d}}]
-Out[11]= {1/2 (a + d + Sqrt[(-a - d)^2 - 4 (-b c + a d)]), 1/2 (a + d - Sqrt[(-a - d)^2 - 4 (-b c + a d)])}
+Out[11]= {1/2 (a + d - Sqrt[(-a - d)^2 - 4 (-b c + a d)]), 1/2 (a + d + Sqrt[(-a - d)^2 - 4 (-b c + a d)])}
 
 In[12]:= Eigenvalues[{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}}]
 Out[12]= {(-1)^(2/3), 1, -(-1)^(1/3)}
@@ -165,6 +165,9 @@ first such fall-back per process emits a single
 line tagged with the reason, so an explicit FEAST call always
 returns *some* sensible answer — at worst the full Direct spectrum.
 
+- The second argument is a count `k`, `-k` or `UpTo[k]` (`k >= 0`); anything else (a symbol, `1.5`, `UpTo[-1]`, a second matrix -- the generalized form is `Eigenvalues[{m, a}]`) is `Eigenvalues::seqs`, unevaluated. A non-square List is `::matsq`. A `k` past the order still gives every eigenvalue.
+- An unknown `Method` value is reported under the calling head and names the value (`Eigenvectors::method: Method -> "Foo" ...`), every call.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_eigenvalues` (dispatcher in `eigen.c`; kernels in `eigen_common.c`, `eigen_direct.c`, `eigen_banded.c`, `eigen_arnoldi.c`, `eigen_feast.c`) chooses between an exact/symbolic path and numerical kernels based on whether the matrix is inexact.
@@ -188,7 +191,7 @@ returns *some* sensible answer — at worst the full Direct spectrum.
 - Repeated eigenvalues appear with their algebraic multiplicity.
 - Eigenvalues are sorted in order of decreasing absolute value. On an exact
   modulus tie — the case that matters is a complex-conjugate pair `a ± b I` —
-  the `+imag` member is listed first, matching Mathematica
+  the `+imag` member is listed first, matching the reference
   (`Eigenvalues[{{0,-1},{1,0}}]` → `{I, -I}`). This holds for both the numeric
   Direct kernel and the symbolic (`Root[]` / radical) path, so
   `N[Eigenvalues[m]]` and `Eigenvalues[N[m]]` agree on the sign order
@@ -198,9 +201,22 @@ returns *some* sensible answer — at worst the full Direct spectrum.
   free variables (no concrete modulus) retain Solve's natural order.
 - When `m, a` have a shared null space, `Eigenvalues[{m, a}]` returns
   `Infinity` for each degree drop in the characteristic polynomial.
+  When `det(m - lambda a)` vanishes identically because `m` and `a` share a
+  `d`-dimensional null space (on both sides), `d` eigenvalues are
+  `Indeterminate` and the rest are those of the pencil deflated onto its
+  complement: `Eigenvalues[{{{1,2},{2,4}}, {{1,2},{2,4}}}]` is
+  `{1, Indeterminate}` (audit Eigenvalues#1).
+- A numeric pencil `{m, a}` is solved at the precision of its entries: machine
+  input through LAPACK (`dsygv` for a symmetric `m` with symmetric positive
+  definite `a`, `dggev` otherwise), arbitrary-precision real input in MPFR —
+  the Cholesky reduction `L^-1 m L^-T` (`a = L L^T`) and the symmetric kernel
+  when `a` is symmetric positive definite, so the spectrum is real by
+  construction, else `a^-1 m` by partial-pivoting elimination and the general
+  kernel.  A singular `a` (an infinite eigenvalue) and a complex
+  arbitrary-precision pencil take the machine / symbolic path.
 - Options: `Cubics -> False`, `Quartics -> False` (defaults), `Method`.  With
   the defaults a general irreducible cubic/quartic characteristic polynomial is
-  returned as held `Root[]` objects (matching Mathematica); `Cubics -> True` /
+  returned as held `Root[]` objects (matching the reference); `Cubics -> True` /
   `Quartics -> True` force explicit radicals for the general case.  The special
   always-solvable families — binomials (`a x^n + b`), quadratic-in-`x^m`, and
   biquadratic-after-depression quartics — are always returned in radical form
@@ -208,6 +224,17 @@ returns *some* sensible answer — at worst the full Direct spectrum.
   radicals keeps its closed form.  `Root[]` objects numericalize (including
   after numeric substitution), so `N` and the numeric optimizers work either
   way.
+- **Arbitrary-precision nonsymmetric matrices** (the Direct kernel):
+  Householder reduction to Hessenberg form with every inner product fused
+  (`arb_approx_dot`; `v = A u`, `w = A^T u` as fused dots and each entry one
+  two-term fused update `A - u y^T - x u^T` per step, rows threaded when
+  large), then Francis double-shift QR. For eigenvalues alone the reflectors
+  reach only the active block (rows above it and columns past it are never
+  read again). A subdiagonal also deflates once it is below `u ||A||_F`
+  (`u = 2^-bits`, the input's own rounding level), so the noise eigenvalues
+  of a numerically low-rank matrix need no iteration: the 64 x 64 Nystrom
+  matrix of a smooth kernel at 20 digits took 83 sweeps (70 of them on ~50
+  eigenvalues of size `u ||A||`), 13 now; 0.29 s -> 0.04 s.
 - For approximate-numeric (`Real` / MPFR) matrices `Method` selects the
   numerical kernel.  Accepted values: `Automatic` (default; routes
   among Direct / Arnoldi / Banded based on shape and `k`), `"Direct"`,
@@ -215,12 +242,19 @@ returns *some* sensible answer — at worst the full Direct spectrum.
   list form (`Method -> {"Name", "Key" -> value, ...}`); see the
   per-method sections in the `?Eigenvalues` REPL docstring and the
   weekly changelog entries under `docs/spec/changelog/`.
+- Machine real symmetric eigenvalues (no vectors) with LAPACK: a narrow band
+  (half-bandwidth `<= n/64`, `n >= 128`) goes to the band solver `dsbevd`
+  (`O(n^2 kd)`); otherwise, at `n >= 800` with Accelerate, the two-stage
+  `dsyev_2stage`, whose dense-to-band reduction is BLAS-3 (1.8x on a
+  1600 x 1600 Laplacian); else `dsyev`.  With LAPACK present `Automatic`
+  no longer prefers the in-file Givens `"Banded"` kernel (it is `O(n^3)` with
+  full-row updates); `Method -> "Banded"` runs `dsbevd`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/)
+**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Eigensystem](../../linear-algebra/Eigensystem/), [SparseArray](../../data-structures/SparseArray/), [Solve](../../solutions-of-equations/Solve/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — the symmetric and unsymmetric eigenvalue problems.
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — eigenvalue algorithms and the QR iteration.
@@ -228,10 +262,10 @@ returns *some* sensible answer — at worst the full Direct spectrum.
 - J. H. Wilkinson, *The Algebraic Eigenvalue Problem* (Oxford University Press, 1965).
 - Source: [`src/linalg/eigen.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/eigen.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
+- Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
 - Tests: [`tests/test_lapack_builtin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lapack_builtin.c)
-- Tests: [`tests/test_mateigen_arnoldi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_arnoldi.c)
-- Tests: [`tests/test_mateigen_banded.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_banded.c)
 
 ## Notes & additional examples
 

@@ -20,7 +20,7 @@ aborts cleanly via the cooperative deadline hook.  Lex order can be exponentiall
 <details>
 <summary>Notes</summary>
 
-Free symbols in pi that are not in vars (and not a known constant like Pi, E, EulerGamma, ...) are auto-promoted to coefficient-ring parameters and survive in the basis polynomials. Options: MonomialOrder -\> Lexicographic (default) | DegreeReverseLexicographic | EliminationOrder | a weight matrix {{...}, ...} of integers (one column per variable, defining a custom term order); CoefficientDomain -\> Rationals (default); Method -\> "Buchberger" (default) | "GroebnerWalk"; Sort -\> True reverses the main-variable list; ParameterVariables -\> p or {p1, ...} marks parameters explicitly (the main-variable list is then optional and is auto-derived from the polys).  Other settings emit GroebnerBasis::nimpl and fall back; Modulus emits GroebnerBasis::modnotimpl and falls back to the rational basis. Polynomial equations (Equal\[a, b\]) are accepted in place of polynomials; each is rewritten as a - b before computation.
+Free symbols in pi that are not in vars (and not a known constant like Pi, E, EulerGamma, ...) are auto-promoted to coefficient-ring parameters and survive in the basis polynomials. Options: MonomialOrder -\> Lexicographic (default) | DegreeReverseLexicographic | EliminationOrder | a weight matrix {{...}, ...} of integers (one column per variable, defining a custom term order); CoefficientDomain -\> Rationals (default) | Integers | RationalFunctions | InexactNumbers\[prec\]; Modulus -\> p (a prime below 2^31) computes the basis over GF(p); Sort -\> True reverses the main-variable list; ParameterVariables -\> p or {p1, ...} marks parameters explicitly (the main-variable list is then optional and is auto-derived from the polys). Method -\> Automatic (default) | "F4" | "Buchberger" | "GroebnerWalk".  Automatic runs Faugere's F4 for every GF(p) basis (Modulus -\> p, and each prime of the multi-modular routes over Q, combined by CRT and rational reconstruction) and Buchberger's algorithm elsewhere; "F4" forces the modular routes over Q (GroebnerBasis::f4na when F4 cannot apply, e.g. CoefficientDomain -\> Integers or MonomialOrder -\> EliminationOrder); "Buchberger" switches F4 off; "GroebnerWalk" converts a degree-reverse-lexicographic basis to the target order.  F5 is not implemented.  Other settings emit GroebnerBasis::nimpl and fall back; a non-prime Modulus emits GroebnerBasis::modnotimpl and the basis is computed over Q. Polynomial equations (Equal\[a, b\]) are accepted in place of polynomials; each is rewritten as a - b before computation.
 
 </details>
 
@@ -89,9 +89,9 @@ Out[14]= {-1 + z^3, y^2 + y z + z^2, x + y + z}
 | Option               | Default          | Supported                                           |
 | -------------------- | ---------------- | --------------------------------------------------- |
 | `MonomialOrder`      | `Lexicographic`  | `Lexicographic`, `DegreeLexicographic`, `DegreeReverseLexicographic`, `EliminationOrder`, or an integer **weight matrix** `{{...}, ...}` (one column per variable) defining a custom term order. The `Negative*` orders are not well-founded (global) term orders, so they fall back to `Lexicographic` with a note. |
-| `CoefficientDomain`  | `Rationals`      | `Rationals`, `Automatic`, `Integers` (strong Gröbner basis over Z), `RationalFunctions` (basis over the field Q(params)), `Polynomials[x, ...]` (named symbols become coefficient-ring parameters), `InexactNumbers[p]` (monic basis with `p`-digit real coefficients) |
-| `Method`             | `Automatic`      | `"Buchberger"`, `"GroebnerWalk"`, `Automatic`        |
-| `Sort`               | `False`          | `True` reverses the main-variable list before the basis is computed (matching Mathematica's empirical behaviour). |
+| `CoefficientDomain`  | `Automatic` (`Rationals`; `InexactNumbers` for approximate input) | `Rationals`, `Automatic`, `Integers` (strong Gröbner basis over Z), `RationalFunctions` (basis over the field Q(params)), `Polynomials[x, ...]` (named symbols become coefficient-ring parameters), `InexactNumbers[p]` (monic basis with `p`-digit real coefficients) |
+| `Method`             | `Automatic`      | `Automatic`, `"F4"`, `"Buchberger"`, `"GroebnerWalk"` (v0.6463). See the **Methods** list below the table. F5 is not implemented. |
+| `Sort`               | `False`          | `True` reverses the main-variable list before the basis is computed (matching the reference's empirical behaviour). |
 | `ParameterVariables` | (unset)          | Symbol or list of symbols treated as coefficient-ring parameters; with no positional `vars` argument the main-variable list is auto-derived from the polynomials. |
 | `Modulus`            | `0`              | `Modulus -> p` with **prime** `p` in `[2, 2^31)` computes the basis over the finite field `GF(p)` (`src/poly/gbmod.c`, `Lexicographic` / `DegreeReverseLexicographic`). A non-prime `p`, an out-of-range `p`, or a coefficient with no image in `GF(p)` falls back to the rational basis with a one-shot note. Not combined with elimination or `RationalFunctions` parameters in this version. |
 
@@ -123,20 +123,41 @@ content is preserved (it is ideal data over Z), so a constant generator
 
 `CoefficientDomain -> Polynomials[x, ...]` makes the named symbols
 coefficient-ring variables (equivalent to listing them in
-`ParameterVariables`).  `CoefficientDomain -> InexactNumbers[p]` computes
-the exact basis, makes each polynomial monic, and renders coefficients as
-`p`-digit machine/MPFR reals; inexact (`Real`) input coefficients are
-rationalised before the computation.  This is exact-compute-then-round,
-not a genuine floating-point Buchberger run.
+`ParameterVariables`).  `CoefficientDomain -> InexactNumbers[p]` returns
+a monic basis with `p`-digit machine/MPFR real coefficients; inexact
+(`Real`) input coefficients are rationalised before the computation.  Inexact
+in, inexact out: under the default domain an approximate input coefficient
+selects `InexactNumbers` at the input's precision, so
+`GroebnerBasis[{x^2 + y^2 - 1.5, x - 2.1 y}, {x, y}]` is the monic
+`{-0.277264 + 1. y^2, 1. x - 2.1 y}` with machine-real coefficients (an
+arbitrary-precision input gives the least input precision).  An explicit
+`CoefficientDomain -> Rationals` keeps the exact basis of the rationalised
+input.  For a
+zero-dimensional ideal in a lexicographic order the coefficients come from
+a numeric FGLM: the DRL basis and the multiplication matrices exactly, the
+lex staircase and leading monomials from modular FGLM runs (two primes
+agreeing), and each relation's coefficients by MPFR linear algebra at two
+precisions that must agree to `p` digits plus a guard (else the precision
+doubles) — not from the exact rationals, whose CRT and rational
+reconstruction are most of the exact computation (ISSAC '97 problem 6: ~900
+digit coefficients, the inexact basis 3x faster than the exact one).
+Otherwise the exact basis is computed and rounded.  Either way the exponent
+vectors are the exact basis's.
 
 `CoefficientDomain -> RationalFunctions` computes the basis over the field
 Q(params), where the parameters (the non-main symbols) are units.  The
-ring basis over Q[params][main vars] is autoreduced — generators whose
-main leading monomial is a multiple of another's are dropped — yielding
-the (typically smaller) field basis; coefficients are kept as primitive
-integer polynomials in the parameters.  Honoured in the plain form only
-(no elimination block) and equivalent to `Rationals` when there are no
-parameters.
+ring basis over Q[params][main vars] is computed under a block order (lex
+on the main variables, then degree-reverse-lex on the parameters; full lex
+on all of them cost over a minute on a 4-unknown, 4-parameter system that
+now takes ~0.1 s) and interreduced over Q(params) with FLINT
+rational-function coefficients (`fmpz_mpoly_q`, each generator monic):
+generators whose main leading monomial is a multiple of another's drop
+out.  Each generator is then cleared of denominators and divided by its
+content in Z[params], so `Q x2 - p1 Q` is reported as `-p1 + x2`.  Until
+v0.6127 the reduction was a fraction-free pseudo-division that scaled only
+half of each polynomial, which could leave a parameter-only "generator"
+(a false unit ideal).  Honoured in the plain form only (no elimination
+block) and equivalent to `Rationals` when there are no parameters.
 
 ## Algorithm
 
@@ -161,7 +182,8 @@ Supported options (others emit `GroebnerBasis::nimpl`):
                       | DegreeReverseLexicographic
                       | EliminationOrder         (forced by the 3-arg form)
   CoefficientDomain  -> Rationals | Automatic    (default)
-  Method             -> "Buchberger" | Automatic (default)
+  Method             -> Automatic (default) | "F4" | "Buchberger"
+                      | "GroebnerWalk"
 ```
 
 ## Performance
@@ -190,13 +212,76 @@ For expensive target orders the front end can route through the **Gröbner walk*
 **Complexity / limits.** Buchberger's algorithm is doubly-exponential in the worst case; lexicographic bases especially can blow up, which is why grevlex-then-walk is offered. Arithmetic is exact (`mpq_t`/`mpz`-guarded int64 weights). Unsupported option values emit a `GroebnerBasis::nimpl` diagnostic.
 
 - `Protected`.
+- **Generalised atoms** (v0.6132). Any maximal subexpression that is not a
+  polynomial operation (not `Plus`, `Times` or an integer `Power`) and not a
+  numeric quantity is an indeterminate of its own, whether a variable or a
+  coefficient: `GroebnerBasis[{m^2 x[1]^2, 2 m^2 x[1]}, {x[1]}]` is `{m^2 x[1]}`,
+  coefficients like `SPD[p, p]` are parameters, and `Sin[x]` is an indeterminate
+  (`GroebnerBasis[{Sin[x] + x, x^2 - 1}, {x}]` is `{-1 + Sin[x]^2, x + Sin[x]}`),
+  all as in the reference. Each atom is replaced by a fresh symbol for the
+  computation and restored afterwards.
 - Computes the *reduced* Gröbner basis under the requested monomial order
-  via Buchberger's algorithm.  Pair selection uses the normal strategy
-  (smallest LCM total degree first); pair pruning uses Buchberger's
-  coprime-LMs criterion together with Gebauer-Möller's M / F / B chain
-  criteria.  Each basis polynomial is returned in primitive-over-Z form
-  with positive leading coefficient and the basis is sorted ascending by
-  leading monomial — matching Mathematica's output convention.
+  via Buchberger's algorithm.  Each basis polynomial is returned in
+  primitive-over-Z form with positive leading coefficient and the basis is
+  sorted ascending by leading monomial.
+- **FLINT engine** (`src/poly/gb_flint.c`, v0.6078) for `Lexicographic`,
+  `DegreeLexicographic` and `DegreeReverseLexicographic`, over Q and under
+  `Modulus -> p`: polynomials are `fmpz_mpoly` (kept primitive) or
+  `nmod_mpoly` (kept monic); pairs are chosen by the sugar strategy and
+  pruned by the Gebauer–Möller criteria; every S-polynomial gets its full
+  normal form by the shortest applicable reducer (over Z fraction-free,
+  the joint content divided out after every scaling step; over GF(p) one
+  heap division), every basis element remaining a reducer.  It is also
+  the engine behind `Eliminate`, `Solve`'s and `NSolve`'s polynomial
+  systems and `Method -> "GroebnerWalk"` targets it has.  Elimination
+  block orders and general weight matrices keep the classical engines.
+  `MATHILDA_GB_FLINT=off` restores them.
+- **F4 over GF(p)** (`src/poly/gb_f4.c`): every GF(p) basis -- `Modulus -> p`
+  and the per-prime bases of the modular routes below -- comes from
+  Faugère's F4: normal-strategy selection under the Gebauer–Möller
+  criteria, symbolic preprocessing over a monomial hash table, the matrix
+  reduced against the reducer rows and the S-rows reduced before
+  (one-word branch-free accumulation below 2^32, two-word 128-bit sums for
+  62-bit primes), then a heap interreduction to the reduced basis.
+  `MATHILDA_GB_F4=off` restores Buchberger.
+- **Over Q: certified multi-modular routes.**  The fraction-free run pays
+  for coefficient growth in every intermediate polynomial; the modular
+  routes compute the basis modulo 62-bit primes (batches on worker
+  threads), combine the images by CRT and rational reconstruction (an
+  unlucky prime -- different leading monomials -- is dropped; two primes
+  agreeing against the reference replace it), and **certify** the candidate
+  G exactly, never probabilistically:
+  (a) every Gebauer–Möller S-pair and (b) every input reduces to 0 by G over
+  Z, and (c) in a degree order, the Hilbert series of LT(G) equals that of
+  the homogenised system modulo p (an upper bound on the Hilbert function of
+  the ideal), so ⟨F⟩ = ⟨G⟩.  When the homogenised system has components at
+  infinity (cyclic-n, noon-n) the leading monomials come instead from a
+  certified basis of the homogenised ideal.  In Lex, (c) is replaced by
+  membership of every element in the ideal, tested against the certified DRL
+  basis; zero-dimensional ideals get their Lex image per prime by FGLM from
+  the F4 DRL basis, positive-dimensional ones by F4 in Lex.  A small system
+  is first tried directly under a work budget.  The result is the reduced
+  basis the fraction-free engine would return.  `MATHILDA_GB_MODULAR_OFF=1`
+  disables the routes.  cyclic-7 DRL over Q: 6.8 s (beyond 120 s before);
+  katsura-8 DRL: 2.9 s.
+- **Lex over Q in shape position** (the generic zero-dimensional case: the
+  basis is h(w), x_i - g_i(w)): h and the rational univariate representation
+  q_i = g_i h' mod h are lifted instead of the g_i, which are D times larger
+  (1303 bits instead of 15997 on four quadrics with 6-digit coefficients);
+  g_i = q_i / h' mod h follows from cheap modular images, each checked
+  exactly.  Certified by the coprime leading monomials, an integer
+  divisibility test for the inputs, and dim Q[X]/⟨F⟩ ≤ D from the Hilbert
+  function of the homogenised system mod p.  `MATHILDA_GB_SHAPE_OFF=1`
+  disables it.
+- **Lex over Q, zero-dimensional ideals: DRL then FGLM.**  The DRL basis
+  is computed first; the multiplication matrices of the quotient (dimension
+  D ≤ 600) are built exactly; FGLM runs modulo 62-bit primes (a prime with
+  a different staircase is dropped as unlucky); the coefficients are
+  combined by CRT and rationally reconstructed until two reconstructions
+  agree, and the result is **certified exactly** — every element reduces
+  to 0 by the DRL basis and the leading monomials leave exactly D standard
+  monomials, so LT(I) = ⟨LM(G)⟩.  Positive-dimensional ideals run Lex
+  directly.  `MATHILDA_GB_FGLM_OFF=1` disables the conversion.
 - Polynomial *equations* (`Equal[a, b]`) are accepted in place of
   polynomials; each is rewritten as `a - b` and `Expand`ed before
   conversion.
@@ -211,23 +296,37 @@ For expensive target orders the front end can route through the **Gröbner walk*
   the conventional "Gröbner basis over `Z[params][main_vars]`" form;
   consistency constraints on the parameter values themselves (purely-
   parameter polynomials) are kept in the output.
-- **Cooperative abort**: the Buchberger loop calls `tc_check_deadline()`
-  once per S-pair iteration so `TimeConstrained[GroebnerBasis[...], t]`
-  aborts cleanly when the budget expires (returns `$Aborted`).
-- **Performance note**: pure-lex Gröbner-basis computation is subject to
-  exponential coefficient blowup on many systems with three or more
-  variables; if `GroebnerBasis[polys, vars]` is slow, switching to
-  `MonomialOrder -> DegreeReverseLexicographic` is often dramatically
-  faster.  `Method -> "GroebnerWalk"` computes a cheap grevlex basis and
-  then converts it to the requested order along the Gröbner fan; for hard
-  lex (or weight-matrix) targets this is usually much faster than direct
-  Buchberger while returning the identical reduced basis.
+- **Cooperative abort**: the engines check the deadline once per S-pair
+  so `TimeConstrained[GroebnerBasis[...], t]` aborts cleanly when the
+  budget expires (returns `$Aborted`); the FLINT engine polls without
+  unwinding, frees its state, then unwinds.
+- **Methods** (v0.6463):
+  - `Automatic` runs Faugère's F4 (`src/poly/gb_f4.c`) for every basis over
+    GF(p): `Modulus -> p`, and each prime of the multi-modular routes over Q,
+    whose bases are combined by CRT and rational reconstruction and then
+    certified. Elsewhere it uses Buchberger's algorithm with the
+    Gebauer–Möller criteria: a small system over Q runs it directly under a
+    work budget, and so do elimination orders and weight matrices.
+  - `"F4"` skips that direct run, so every Q basis comes from F4 at each
+    prime. If F4 produced no basis at all, which happens for an order,
+    coefficient domain or form it does not cover
+    (`CoefficientDomain -> Integers`, `MonomialOrder -> EliminationOrder`,
+    ...; the three-argument elimination form is covered), the Buchberger basis is returned
+    with a `GroebnerBasis::f4na` note.
+  - `"Buchberger"` switches F4 off for the call. The basis is the same; only
+    the engine differs, which is useful for A/B comparison.
+  - `"GroebnerWalk"` converts a degree-reverse-lexicographic basis along the
+    Gröbner fan.
+- **Performance note**: a positive-dimensional Lex basis can still suffer
+  coefficient growth; `MonomialOrder -> DegreeReverseLexicographic` is then
+  usually far faster.  `Method -> "GroebnerWalk"` converts a grevlex basis
+  along the Gröbner fan for the orders the FLINT engine lacks.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Expand](../../algebra/Expand/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [EulerGamma](../../mathematical-constants/EulerGamma/), [Catalan](../../mathematical-constants/Catalan/), [Degree](../../mathematical-constants/Degree/), [Sort](../../data-structures/Sort/), [Modulus](../../other-advanced/Modulus/)
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Eliminate](../../solutions-of-equations/Eliminate/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [Expand](../../algebra/Expand/), [Pi](../../mathematical-constants/Pi/)
 
 - Cox, Little & O'Shea, "Ideals, Varieties, and Algorithms" (Springer) — Buchberger's algorithm, monomial orders, and elimination.
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 21 (Gröbner bases).
@@ -237,8 +336,10 @@ For expensive target orders the front end can route through the **Gröbner walk*
 - T. Becker, V. Weispfenning, *Gröbner Bases* (Springer, 1993).
 - Source: [`src/poly/groebnerbasis.c`](https://github.com/stblake/mathilda/blob/main/src/poly/groebnerbasis.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_compound_variables.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compound_variables.c)
 - Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
-- Tests: [`tests/test_polynomialreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polynomialreduce.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

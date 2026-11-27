@@ -24,7 +24,7 @@ In[1]:= ConjugateTranspose[{{1, 2 I, 3}, {3 + 4 I, 5, I}}]
 Out[1]= {{1, 3 - 4*I}, {-2*I, 5}, {3, -I}}
 
 In[2]:= ConjugateTranspose[{{a + b I, c + d I}}]
-Out[2]= {{Conjugate[a + I b]}, {Conjugate[c + I d]}}
+Out[2]= {{Conjugate[a] - I Conjugate[b]}, {Conjugate[c] - I Conjugate[d]}}
 
 In[3]:= ConjugateTranspose[{1, 2 I, 3 + 4 I}]
 Out[3]= {1, -2*I, 3 - 4*I}
@@ -49,7 +49,7 @@ Out[6]= True
 
 - `Protected`.
 - On a 1-D vector, `ConjugateTranspose[vec]` conjugates the entries but
-  does not change the shape of `vec` (matches the Mathematica convention).
+  does not change the shape of `vec` (matches the reference convention).
 - For symbolic entries, `Conjugate[x]` is left wrapped around `x`.
 - Works on higher-rank tensors with the same `spec` semantics as
   `Transpose`.
@@ -65,10 +65,10 @@ Out[6]= True
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_cholesky.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cholesky.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
-- Tests: [`tests/test_conjugate_transpose.c`](https://github.com/stblake/mathilda/blob/main/tests/test_conjugate_transpose.c)
-- Tests: [`tests/test_hermitian_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hermitian_matrix_q.c)
-- Tests: [`tests/test_negative_definite_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_negative_definite_matrix_q.c)
 
 ## Notes & additional examples
 

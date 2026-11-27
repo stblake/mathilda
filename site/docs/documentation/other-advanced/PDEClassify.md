@@ -99,6 +99,7 @@ functions/variables, also decline.
 
 - Source: [`src/calculus/dsolve_pdeclassify.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/dsolve_pdeclassify.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples

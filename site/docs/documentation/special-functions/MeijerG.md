@@ -20,7 +20,7 @@ is the generalized form, s -\> r s with a factor r
 
 </details>
 
-## Examples (18)
+## Examples (20)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -28,13 +28,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= N[MeijerG[{{},{2}},{{1/2,3/2},{}},3],50]
-Out[1]= 0.0415911598753969836703303907497787586265297151590396
+Out[1]= 0.041591159875396983670330390749778758626529715159039
 
 In[2]:= MeijerG[{{},{}},{{v},{-v}},z]
 Out[2]= BesselJ[2 v, 2 Sqrt[z]]
 
 In[3]:= MeijerG[{{1/2},{}},{{0},{0}},x]
-Out[3]= Sqrt[Pi] BesselI[0, 1/2 x] E^(-1/2 x)
+Out[3]= (Sqrt[Pi] BesselI[0, 1/2 x])/E^(1/2 x)
 
 In[4]:= MeijerG[{{3+I},{2.}},{{2/3,1/5},{4}},3]
 Out[4]= -0.664578 - 3.02966*I
@@ -46,7 +46,7 @@ In[6]:= D[MeijerG[{{a1,a2},{a3,a4}},{{v},{-v}},z],z]
 Out[6]= MeijerG[{{-1, -1 + a1, -1 + a2}, {-1 + a3, -1 + a4}}, {{-1 + v}, {0, -1 - v}}, z]
 ```
 
-### Worked examples (2)
+### Worked examples (4)
 
 ```mathematica
 In[7]:= MeijerG[{{1},{2}},{{2/3,1/5},{4}},z]
@@ -54,6 +54,12 @@ Out[7]= MeijerG[{{1}, {2}}, {{1/5, 2/3}, {4}}, z]
 
 In[8]:= MeijerG[{{31,4},{2,3}},{{5,3/2},{1/10}},3]
 Out[8]= -MeijerG[{{2, 4, 31}, {3}}, {{3/2}, {1/10, 5}}, 3]
+
+In[9]:= MeijerG[{{},{0}},{{0,0},{}},z]
+Out[9]= E^(-z)
+
+In[10]:= MeijerG[{{0,0},{0}},{{0},{}},z]
+Out[10]= MeijerG[{{0, 0}, {}}, {{}, {}}, z]
 ```
 
 ### Applications (10)
@@ -61,71 +67,71 @@ Out[8]= -MeijerG[{{2, 4, 31}, {3}}, {{3/2}, {1/10, 5}}, 3]
 The simplest G-function, G^{1,0}_{0,1}, is the exponential
 
 ```mathematica
-In[9]:= MeijerG[{{},{}},{{0},{}},z]
-Out[9]= E^(-z)
+In[11]:= MeijerG[{{},{}},{{0},{}},z]
+Out[11]= E^(-z)
 ```
 
 A one-term Slater sum that names its 2F1: the logarithm
 
 ```mathematica
-In[10]:= MeijerG[{{1,1},{}},{{1},{0}},z]
-Out[10]= Log[1 + z]
+In[12]:= MeijerG[{{1,1},{}},{{1},{0}},z]
+Out[12]= Log[1 + z]
 ```
 
 A 2F1 with parameters 1/2, 1/2; 1 is named as EllipticK
 
 ```mathematica
-In[11]:= MeijerG[{{1/2,1/2},{}},{{0},{0}},z]
-Out[11]= 2 EllipticK[-z]
+In[13]:= MeijerG[{{1/2,1/2},{}},{{0},{0}},z]
+Out[13]= 2 EllipticK[-z]
 ```
 
 Parameters sorted within each group; two 2F2 terms do not reduce
 
 ```mathematica
-In[12]:= MeijerG[{{1},{2}},{{2/3,1/5},{4}},z]
-Out[12]= MeijerG[{{1}, {2}}, {{1/5, 2/3}, {4}}, z]
+In[14]:= MeijerG[{{1},{2}},{{2/3,1/5},{4}},z]
+Out[14]= MeijerG[{{1}, {2}}, {{1/5, 2/3}, {4}}, z]
 ```
 
 The log case, b's an integer apart: machine kernel
 
 ```mathematica
-In[13]:= MeijerG[{{},{2}},{{1/2,3/2},{}},3.]
-Out[13]= 0.0415912
+In[15]:= MeijerG[{{},{2}},{{1/2,3/2},{}},3.]
+Out[15]= 0.0415912
 ```
 
 Checked against G^{2,0}_{1,2}(z|a;b,c) = z^b e^(-z) U(a-c, 1+b-c, z)
 
 ```mathematica
-In[14]:= N[Sqrt[3] Exp[-3] HypergeometricU[1/2, 0, 3], 30] - N[MeijerG[{{},{2}},{{1/2,3/2},{}},3], 30]
-Out[14]= 0.0
+In[16]:= N[Sqrt[3] Exp[-3] HypergeometricU[1/2, 0, 3], 30] - N[MeijerG[{{},{2}},{{1/2,3/2},{}},3], 30]
+Out[16]= 0.*^-31
 ```
 
 Complex parameters
 
 ```mathematica
-In[15]:= MeijerG[{{3+I},{2.}},{{2/3,1/5},{4}},3]
-Out[15]= -0.664578 - 3.02966*I
+In[17]:= MeijerG[{{3+I},{2.}},{{2/3,1/5},{4}},3]
+Out[17]= -0.664578 - 3.02966*I
 ```
 
 The generalized form: MeijerG[a, b, z, r] = MeijerG[a, b, z^(1/r)], so e^-2
 
 ```mathematica
-In[16]:= MeijerG[{{},{}},{{0},{}},4., 2]
-Out[16]= 0.135335
+In[18]:= MeijerG[{{},{}},{{0},{}},4., 2]
+Out[18]= 0.135335
 ```
 
 The derivative is another MeijerG
 
 ```mathematica
-In[17]:= D[MeijerG[{{1},{2}},{{1/5,2/3},{4}},z],z]
-Out[17]= MeijerG[{{-1, 0}, {1}}, {{-4/5, -1/3}, {0, 3}}, z]
+In[19]:= D[MeijerG[{{1},{2}},{{1/5,2/3},{4}},z],z]
+Out[19]= MeijerG[{{-1}, {1}}, {{-4/5, -1/3}, {3}}, z]
 ```
 
 Pole collision, a_1 - b_1 a positive integer: MeijerG::hdiv, unevaluated
 
 ```mathematica
-In[18]:= MeijerG[{{2},{}},{{1},{}},z]
-Out[18]= MeijerG[{{2}, {}}, {{1}, {}}, z]
+In[20]:= MeijerG[{{2},{}},{{1},{}},z]
+Out[20]= MeijerG[{{2}, {}}, {{1}, {}}, z]
 ```
 
 ## Algorithm
@@ -156,7 +162,9 @@ Evaluation order in builtin_meijer_g:
      a plain List z threads element-wise (MeijerG is not Listable: its first
      two arguments ARE lists);
   3. canonical order: each of the four parameter groups sorted (the function
-     is symmetric within a group), as Mathematica does;
+     is symmetric within a group), as the reference system does;
+  3b. Gamma-pair cancellation: equal parameters in opposite groups drop out
+     (mg_cancel_pairs); hdiv when that leaves m = n = 0;
   4. consistency: m = n = 0, or some a_k - b_j (k <= n, j <= m) a positive
      integer (the contour cannot separate the two pole families): hdiv;
   5. machine-precision call: sf_mg_eval (sf_machine_meijerg.c), the helper
@@ -217,8 +225,10 @@ Reduced forms carry `HypergeometricPFQ[...]/Gamma[...]` because Mathilda has no 
 - DLMF §16.17 — the Meijer G-function, its Mellin–Barnes definition and expansions in pFq.
 - Source: [`src/special_functions/meijer_g.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/meijer_g.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_meijerg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_meijerg.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_hrep.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hrep.c)
 
 ## Notes & additional examples
 

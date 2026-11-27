@@ -140,6 +140,50 @@ Out[9]= (x + y)/(1 + x)
 
 **Wave 5 (2026-11).** `Trig -> True`: the circular functions as rational functions of `Sin`/`Cos`, reduced modulo `Sin^2 + Cos^2 == 1` (`Cancel[(1 - Cos[x]^2)/Sin[x], Trig -> True]` is `Sin[x]`).
 
+## RatCanonNormalize, RatCanonCancel
+
+Internal test entry points of the rat_canon engine (`src/poly/ratcanon.c`), the unified rational-function normaliser that `Together` and `Cancel` try first on exact single-argument input. They expose the engine's raw answer so it can be tested on its own. They are not user-facing functions: use `Together` and `Cancel`. `RatCanonPrototype` is the Phase-1 prototype of the same engine.
+
+- `RatCanonNormalize[expr]`: one canonical fraction, Together mode.
+- `RatCanonCancel[expr]`: cancels each top-level term of a sum separately without combining them, Cancel mode.
+
+**Features**:
+- `Protected`.
+- **Pipeline.** `rat_canon_build` turns `expr` into one generator tower. Transcendental kernels (`E^x`, `Log[x]`, ...) become free generators, with commensurate exponentials collapsed to one fundamental generator and logs never expanded. `I`, radicals and roots of unity become algebraic generators carrying their minimal relation. `rat_canon_reduce` then calls `flint_tower_reduce`: one combine over the free ring, a reduction modulo the relation ideal, and a re-cancel. A number-field GCD (`rat_canon_nf_complete`) completes a pre-formed cancellation when a radical is left in the denominator.
+- **Output form.** The leading term of the denominator is made positive, and the denominator comes out expanded. `Together` can present the same fraction differently: `Together[1/(x - 1) - 1/(x + 1)]` keeps the denominator factored.
+- **Declines.** The call stays unevaluated on inexact input, on kernels outside the tower (such as `Sin`), on any other argument count, and on radical forms that only the classical `Together`/`Cancel` cascade handles. That cascade is what `Together` and `Cancel` fall back to.
+
+```mathematica
+In[1]:= RatCanonNormalize[1/(x - 1) - 1/(x + 1)]
+Out[1]= 2/(-1 + x^2)
+
+In[2]:= RatCanonNormalize[(E^(2 x) - 1)/(E^x - 1)]
+Out[2]= 1 + E^x
+
+In[3]:= RatCanonNormalize[1/(1 + I x) + 1/(1 - I x)]
+Out[3]= 2/(1 + x^2)
+
+In[4]:= RatCanonNormalize[(x^2 - 2)/(x - Sqrt[2])]
+Out[4]= Sqrt[2] + x
+
+In[5]:= RatCanonNormalize[x/(5 - x^2)]
+Out[5]= -x/(-5 + x^2)
+```
+
+```mathematica
+In[1]:= RatCanonCancel[(x^2 - 1)/(x - 1) + (y^2 - 4)/(y - 2)]
+Out[1]= 3 + x + y
+
+In[2]:= RatCanonCancel[1/x + 1/y]
+Out[2]= 1/x + 1/y
+
+In[3]:= RatCanonCancel[(y - 1)/(y^(1/3) - 1)]
+Out[3]= 1 + y^(1/3) + y^(2/3)
+
+In[4]:= RatCanonCancel[1 + Sin[x]/x]
+Out[4]= RatCanonCancel[1 + Sin[x]/x]
+```
+
 ## Together
 
 **Audit wave 4.** `Trig -> True` combines over the circular functions as rational functions of Sin and Cos: `Together[Tan[x] + 1, Trig -> True]` is `(Cos[x] + Sin[x]) Sec[x]`.

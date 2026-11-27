@@ -58,6 +58,10 @@ In[10]:= NegativeDefiniteMatrixQ[-Table[1/(i + j - 1), {i, 3}, {j, 3}]]
 Out[10]= True
 ```
 
+## Options & behaviour
+
+- An arbitrary-precision matrix is decided at its precision, as for `PositiveDefiniteMatrixQ`.
+
 ## Algorithm
 
 src/linalg/negdef_q.c
@@ -86,6 +90,8 @@ input was negative definite.  When USE_LAPACK is unavailable we fall
 
 back to an in-house Cholesky.
 
+Exact input (every entry Integer / Rational / Complex of those) never reaches the double buffer: flint_mat_definite decides it exactly by Sylvester's criterion (fraction-free elimination of the Hermitian part). Rounding made {{10^16, 10^16+1}, {10^16+1, 10^16+2}} (det -1) negative definite and lost 10^-400 / 10^400 entries to 0 / Inf.
+
 For symbolic / non-numeric input we return False -- "explicitly negative definite" follows the Mathematica convention that the predicate refuses to make claims it cannot prove.
 
 Diagnostics:
@@ -105,6 +111,9 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 - Equivalent to: `-m` is positive definite, i.e. the negated Hermitian
   part `-(m + ConjugateTranspose[m]) / 2` has only positive eigenvalues
   and admits a Cholesky factorisation with a real positive diagonal.
+- An exact matrix is decided exactly (Sylvester's criterion on the
+  negated Hermitian part), and a `SparseArray` is tested as its dense
+  form (audit NegativeDefiniteMatrixQ#1, #2).
 - On numeric matrices the test is performed by attempting Cholesky on
   the negated Hermitian part.  When `USE_LAPACK` is available the
   routine dispatches to BLAS/LAPACK's `dpotrf` (real) or `zpotrf`
@@ -119,7 +128,7 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 - Returns `False` (rather than leaving unevaluated) on non-matrix,
   non-square, ragged, empty, or higher-rank tensor inputs.
 - Exactly one argument is accepted; any other count emits a
-  Mathematica-compatible
+  reference-compatible
 
   ```
   NegativeDefiniteMatrixQ::argx: NegativeDefiniteMatrixQ called with N arguments; 1 argument is expected.
@@ -131,8 +140,11 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 
 ## References
 
+**See also:** [PositiveDefiniteMatrixQ](../../linear-algebra/PositiveDefiniteMatrixQ/), [SparseArray](../../data-structures/SparseArray/)
+
 - Source: [`src/linalg/negdef_q.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/negdef_q.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 - Tests: [`tests/test_negative_definite_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_negative_definite_matrix_q.c)
 

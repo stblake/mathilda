@@ -20,7 +20,7 @@ Options: Assumptions (default $Assumptions) -- facts assumed while simplifying. 
 
 </details>
 
-## Examples (44)
+## Examples (46)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -128,7 +128,7 @@ In[32]:= Simplify[a + b, TransformationFunctions -> {(# /. a -> 0 &)}]
 Out[32]= b
 ```
 
-### Worked examples (2)
+### Worked examples (4)
 
 ```mathematica
 In[33]:= Simplify[Root[1+#^4&,2]^3 + Root[1+#^4&,2]]
@@ -136,6 +136,12 @@ Out[33]= I Sqrt[2]
 
 In[34]:= Simplify[D[Integrate[Sqrt[Tan[x]], x], x] - Sqrt[Tan[x]]]
 Out[34]= 0
+
+In[35]:= Simplify[Gamma[x+2]/Gamma[x]]
+Out[35]= x (1 + x)
+
+In[36]:= Simplify[Beta[a, 1 - a]]
+Out[36]= Pi Csc[a Pi]
 ```
 
 ### Applications (10)
@@ -143,71 +149,71 @@ Out[34]= 0
 Rational cancellation through the SHAPE_RATIONAL fast path
 
 ```mathematica
-In[35]:= Simplify[(x^2 - 1)/(x - 1)]
-Out[35]= 1 + x
+In[37]:= Simplify[(x^2 - 1)/(x - 1)]
+Out[37]= 1 + x
 ```
 
 Constant-phase angle expansion proves the triple-tangent identity
 
 ```mathematica
-In[36]:= Simplify[Tan[x] + Tan[x + Pi/3] + Tan[x + 2 Pi/3] - 3 Tan[3 x]]
-Out[36]= 0
+In[38]:= Simplify[Tan[x] + Tan[x + Pi/3] + Tan[x + 2 Pi/3] - 3 Tan[3 x]]
+Out[38]= 0
 ```
 
 Trig at rational multiples of Pi is folded as an exact algebraic number
 
 ```mathematica
-In[37]:= Simplify[Tan[Pi/7] Tan[2 Pi/7] Tan[3 Pi/7]]
-Out[37]= Sqrt[7]
+In[39]:= Simplify[Tan[Pi/7] Tan[2 Pi/7] Tan[3 Pi/7]]
+Out[39]= Sqrt[7]
 ```
 
 Machin's formula, certified by exp(i e) == 1 in qqbar
 
 ```mathematica
-In[38]:= Simplify[4 ArcTan[1/5] - ArcTan[1/239] - Pi/4]
-Out[38]= 0
+In[40]:= Simplify[4 ArcTan[1/5] - ArcTan[1/239] - Pi/4]
+Out[40]= 0
 ```
 
 Integer-assumption rules: parity, roots of unity, floor division, Gamma ratios, coprimality
 
 ```mathematica
-In[39]:= Simplify[{(-1)^(n^2), I^(4 n + 2), Floor[n/2] + Ceiling[n/2], Gamma[n + 2]/Gamma[n], GCD[n, n + 1]}, Element[n, Integers]]
-Out[39]= {(-1)^n, -1, n, n (1 + n), 1}
+In[41]:= Simplify[{(-1)^(n^2), I^(4 n + 2), Floor[n/2] + Ceiling[n/2], Gamma[n + 2]/Gamma[n], GCD[n, n + 1]}, Element[n, Integers]]
+Out[41]= {(-1)^n, -1, n, n (1 + n), 1}
 ```
 
 The Reduce-backed sign oracle resolves both absolute values
 
 ```mathematica
-In[40]:= Simplify[Abs[x - 2] + Abs[x + 3], 0 < x < 1]
-Out[40]= 5
+In[42]:= Simplify[Abs[x - 2] + Abs[x + 3], 0 < x < 1]
+Out[42]= 5
 ```
 
 Multiple-angle collapse, emitted only after Reduce proves it on the region
 
 ```mathematica
-In[41]:= Simplify[ArcCos[1 - 2 x^2], 0 < x < 1]
-Out[41]= 2 ArcSin[x]
+In[43]:= Simplify[ArcCos[1 - 2 x^2], 0 < x < 1]
+Out[43]= 2 ArcSin[x]
 ```
 
 Branch-gated power fold: Im of the exponent stays in the principal strip
 
 ```mathematica
-In[42]:= Simplify[Sqrt[E^(2 I x)], -Pi/2 < x < Pi/2]
-Out[42]= E^(I x)
+In[44]:= Simplify[Sqrt[E^(2 I x)], -Pi/2 < x < Pi/2]
+Out[44]= E^(I x)
 ```
 
 Honest decline: Cos changes sign at Pi/2
 
 ```mathematica
-In[43]:= Simplify[Abs[Cos[x]], 0 < x < Pi]
-Out[43]= Abs[Cos[x]]
+In[45]:= Simplify[Abs[Cos[x]], 0 < x < Pi]
+Out[45]= Abs[Cos[x]]
 ```
 
 A scalar TimeConstraint bounds the whole call
 
 ```mathematica
-In[44]:= Simplify[Expand[(x + y)^20]/(x + y)^18, TimeConstraint -> 5]
-Out[44]= (x + y)^2
+In[46]:= Simplify[Expand[(x + y)^20]/(x + y)^18, TimeConstraint -> 5]
+Out[46]= (x + y)^2
 ```
 
 ## Options & behaviour
@@ -228,6 +234,62 @@ canonical forms that the generic pipeline alone does not:
   `Cos[Pi/7] Cos[2 Pi/7] Cos[3 Pi/7] -> 1/8`,
   `Tan[Pi/7] Tan[2 Pi/7] Tan[3 Pi/7] -> Sqrt[7]`, and `RootReduce[Sin[Pi/7]]`
   is an exact `Root[...]`.
+- **Special functions** (`src/simp/simp_sf_engine.c`; derivations in
+  [`docs/design/simp_special_functions.md`](https://github.com/stblake/mathilda/blob/main/docs/design/simp_special_functions.md)).
+  Special functions whose shift arguments differ by integers form *families*
+  tied by exact recurrences. Each family is rewritten onto one basis:
+  `{C[m]}` for Gamma-type families, `{C[m], C[m+1]}` for three-term families.
+  Canonical generators, reflections and Wronskian pairs are applied too. A
+  rewrite is kept when it strictly lowers the complexity, or when it eliminates
+  special-function kernels at a bounded score cost. Covered:
+  - **Bessel J/Y/I/K** contiguous orders (DLMF 10.6.1, 10.29.1). For an order
+    outside `1/2 + Z` this is a complete zero test. Also:
+    - the Casoratians `J[m+1] Y[m] - J[m] Y[m+1] = 2/(Pi z)` and
+      `I[m+1] K[m] + I[m] K[m+1] = 1/z`
+    - `BesselK` evenness
+    - integer-order reflection under `Element[n, Integers]`.
+  - **Gamma** and the ratio heads **Pochhammer, Beta, Binomial, Factorial**
+    (onto Gamma), incomplete **Gamma[a, z]**, **LogGamma** and **BarnesG**.
+    Also Euler reflection and Gauss multiplication. , , and Pascal's rule
+    closes. Factorial-only input is left to the FactorialRules pass.
+  - **PolyGamma** (integer order), **HarmonicNumber**, **HurwitzZeta**,
+    **Zeta[s, a]**, **LerchPhi**: shift recurrences, PolyGamma reflection and
+    multiplication, and the Riemann functional equation.
+  - **PolyLog**: reflection and duplication. Landen needs `u < 1` and inversion
+    needs `u < 0` proved, because both fail on a real half-line.
+  - **Erf/Erfc/Erfi**, Erf[z0, z1], **InverseErf/InverseErfc**,
+    **ExpIntegralE** (order recurrence), **LogIntegral/ExpIntegralEi**,
+    **Si/Ci/Shi/Chi** and **Fresnel S/C**. `CosIntegral[-x]` and
+    `CoshIntegral[-x]` reflect under `x > 0`.
+
+  - **Orthogonal polynomials**: three-term recurrences in the degree, valid at
+    non-integer degree, for **LegendreP/Q** (and associated P), **ChebyshevT/U**,
+    **HermiteH** and **LaguerreL**. Generalized LaguerreL uses a 2-D (n, a)
+    lattice. Also:
+    - the Legendre P/Q Casoratian `1/(n+1)`
+    - `T = (U[n] - U[n-2])/2` and the Laguerre `a = 0` embedding (so the
+      Chebyshev and Laguerre ODEs close)
+    - class-preserving reflections, and integer parity under assumptions.
+  - **Airy** Wronskian `Ai Bi' - Ai' Bi = 1/Pi`, the **StruveH** inhomogeneous
+    recurrence and ODE, **WhittakerM/W** k-recurrences, and **Fibonacci/LucasL**
+    (numbers and polynomials, every n) with `F[n+1] L[n] - F[n] L[n+1] = 2 Cos[Pi n]`.
+
+  - **Hypergeometric** 2F1/1F1/0F1 (through `HypergeometricPFQ`) and
+    **HypergeometricU**. Covered:
+    - the parameter lists are canonically ordered
+    - contiguous lattices: 2F1 in a, b and c, 1F1 in a and b, 0F1 in b, U in a.
+      Their shift matrices are derived from the ODE and the raising operators in
+      θ = z d/dz, so the hypergeometric ODEs and the Gauss relations close
+    - Kummer for 1F1 and for U
+    - Euler and Pfaff for 2F1, under `z < 1`.
+  - **EllipticK/E**: Legendre's relation (`... = Pi/2`, at any m).
+  - **ProductLog**: `W E^W = z`, `E^(k W) = (z/W)^k`, `Log[W] = Log[z] - W`, and
+    `ProductLog[u E^u] = u` for u real, `u >= -1`.
+  - **QPochhammer**: the n-shift `(a; q)_{n+1} = (a; q)_n (1 - a q^n)`.
+
+  Every identity is checked numerically at real and complex points by the
+  `tests/test_simp_sf_*.c` suites, with at least 50 cases per family.
+  `MATHILDA_NO_SF_ENGINE=1` disables the pass for A/B comparison.
 - **Radical denesting** — `Sqrt[A + Sqrt[B]]` and cube-root towers collapse via
   the half-sum identity when the result is cleaner.
 - **Inverse trig / hyperbolic identities** — standard relations such as
@@ -312,7 +374,11 @@ canonical forms that the generic pipeline alone does not:
 - **Pi-periodicity with a compound integer coefficient** — `Sin[K Pi] -> 0`,
   `Cos[K Pi] -> (-1)^K`, and the shift `Sin[t + K Pi] -> (-1)^K Sin[t]` fire for
   any provably-integer `K` (not only a bare symbol), so e.g.
-  `Sin[(n+m) Pi] -> 0` and `Cos[(n+m) Pi] - (-1)^(n+m) -> 0`. The emitted
+  `Sin[(n+m) Pi] -> 0` and `Cos[(n+m) Pi] - (-1)^(n+m) -> 0`. A factored
+  coefficient that is not itself an integer is split into its integer part and
+  a residual (v0.6142): `Cos[(n - 1/2) Pi] -> 0`, `Sin[(2n+1) Pi/2] -> (-1)^n`,
+  `Sin[(n + 1/3) Pi] -> (-1)^n Sqrt[3]/2`, `Sin[(n + x) Pi] -> (-1)^n Sin[Pi x]`
+  `(n/2 + 1/2) Pi`, with no integer term, is left alone. The emitted
   `(-1)^K` is then canonicalised by the root-of-unity reducer above. Also
   `E^(2 I Pi n + z) -> E^z` and `E^(I Pi n + z) -> (-1)^n E^z`.
 - **Symbolic GCD/LCM and orthogonal-polynomial values under integer
@@ -374,6 +440,115 @@ canonical forms that the generic pipeline alone does not:
   `Csc = 1/Sin`) are handled too: the inverse odd-generator powers the relation
   injects are cleared before the denominator is rationalised, so
   `Simplify[Cot[x]/Sqrt[Cot[x]]] -> Sqrt[Cot[x]]`.
+- **Radical function-field normal form** (radical function-field work,
+  `nfrat_radical_normal_form` in `src/poly/nfrat.c`, called first by
+  `simp_algebraic_field`). An expression rational in variables `x1..xm`, in
+  constant algebraic numbers and in radicals `B^(p/q)` of non-constant radicands
+  `B` in `K(x)` is an element of `L = K(x)[h_1..h_r]/(h_i^Q_i - R_i)`, `K` the
+  number field of the constants (`Q` when there is none):
+  - *the tower*: one generator per radicand class, a class being a radicand up
+    to a positive rational factor (`(2 x)^(1/3) = 2^(1/3) x^(1/3)` holds for
+    principal values, since `arg(2 x) = arg(x)`). `Q_i` is the lcm of the
+    class's indices, and `B^(p/q) = g^(p Q/q)` with `g = B^(1/Q)`: an integer
+    power of one principal radical is always exact, so
+    `(8 + x^3)^(5/3) = (8 + x^3) g^2`. A rational radicand `N/D` is rescaled to
+    the integral `h = D g`, `h^Q = N D^(Q - 1)`. A bare-symbol radicand `s` is
+    eliminated, `s = t^Q` with `t` transcendental (exact on every branch, no
+    dimension). No other identification is made: `Sqrt[a] Sqrt[b] -> Sqrt[a b]`
+    and `(-B)^(1/2) -> I B^(1/2)` fail on part of the plane, so dependent
+    radicands keep separate generators.
+  - *arithmetic*: an element is `A / P_1^e_1 .. P_s^e_s`, `A` reduced modulo the
+    relations and the `P_j` generator-free monic polynomials over `K`.
+    Denominators are rationalised by the norm: per generator, the traces
+    `Tr(A^k) = Q [h^0] A^k` give the characteristic polynomial of
+    multiplication by `A` (Newton's identities), and Cayley-Hamilton gives
+    `A adj = Norm(A)`. The identity holds in any commutative ring, so the
+    rewrite is exact; a zero norm (a zero divisor, `(x^2)^(1/2) - x`) declines.
+    The content is cancelled over `K` with certified gcds.
+  - *canonical form and zero test*: the form is canonical when `L` is a field,
+    which Kummer theory decides (each radicand has a squarefree factor, of
+    multiplicity prime to its index, coprime to every other radicand). A zero
+    normal form is a proof of zero in every case.
+  - *read-back*: `Sum c_m(x) y^m`, each `c_m` factored over `K` and written in
+    the caller's own constant radicals, with a radicand factor absorbed into its
+    radical when that shortens the term
+    (`c y^2/(8 + x^3) = c (8 + x^3)^(-1/3)`). The sum, the sum over one
+    denominator and the dual `1/nf(1/nf)` are scored, and the lowest is kept
+    when it beats the input; the generator engine below is the fallback
+    (nested radicals, transcendental atoms).
+
+  The reported `D[Integrate`GeneralisedGoursat[(x - 1 - Sqrt[3] I)/((x + 1 +
+  Sqrt[3] I) (x^3 + 8)^(1/3)), x], x]` (902 leaves, constants `(-1)^(1/3)`,
+  `2^(1/3)`, `(-2)^(1/3)`, `(-1/2)^(1/3)`, `Sqrt[3]`) took 3.3 s (7.4 s on a
+  loaded machine) and returned about 15 unsimplified fractions; `Simplify` now
+  gives `(-2 (-1)^(1/3) + x)/((2 (-1)^(1/3) + x) (8 + x^3)^(1/3))`, the integrand
+  (`2 (-1)^(1/3) = 1 + I Sqrt[3]`), in 0.15 s. Branch traps stay as they are:
+  `Simplify[Sqrt[x] Sqrt[1 + x] - Sqrt[x + x^2]]`, `Simplify[Sqrt[-x] - I Sqrt[x]]`,
+  `Simplify[(x^3)^(1/3) - x]` and `Simplify[(-8 - x^3)^(1/3) + (8 + x^3)^(1/3)]`
+  are unchanged. Caps: dimension 64 (eliminated radicands free), 6 classes,
+  16 variables, the nfrat term budget, and an a-priori bound on `[K:Q]` (read
+  off the prime factors of rational radicands, the root-of-unity orders and the
+  index of each nested radical; at most 32 for the rational part), because the
+  primitive element of a degree-54 field takes ~25 s to build. When the field
+  takes an input of more than 1000 leaves the generator engine is skipped, and
+  on a result of more than 150 leaves neither the re-dispatch polish nor
+  `simp_dispatch`'s second pass over a kernel-free result runs: they work in
+  the same field and never improved the form there, and on an 89k-leaf Trager
+  derivative they were whole Simplify searches on every sub-node (3 s).
+
+  On a 146-case sample of benchmark 265 (`Simplify[D[F, x]]`, `F` the
+  `GeneralisedGoursat` answer) the integrand or a form no larger comes back in
+  134 cases, against 105 before; total time 1148 s -> 230 s. On 118 `Trager`
+  answers, 96 against 89. No case got worse. The misses are `RootSum` answers
+  (not a radical field), two forms one and three leaves larger, the
+  degree-54 field, and timeouts in both binaries.
+- **Algebraic-function-field canonical form** (v0.6117, `simp_algebraic_field`
+  in `src/simp/radrat.c`) — a rational function of radicals with a symbolic radicand
+  gets the `RootReduce` canonical form over the field its radicals generate (any
+  number of radicals, parameters and nesting levels; see `RootReduce` in
+  `algebra.md`). The denominator is rationalised by one linear solve over
+  `Q(params)`, and radicand factors are absorbed back into the radicals. The pass
+  runs as a top-level fast path, before the per-subnode descent, and in
+  `simp_dispatch`. Its result is adopted only when the score strictly improves, and
+  it is then polished by the assumption-aware bottom-up pass. It returns a
+  re-differentiated algebraic antiderivative to its integrand in milliseconds:
+  `Simplify[D[Integrate[1/(x^4 + 1)^(1/4), x, Method -> "Trager"], x]] ->
+  1/(1 + x^4)^(1/4)` (3 ms; was left as an unreduced quotient), and
+  `Simplify[D[Integrate[x^(4/3)/(a Sqrt[x] + b)^(2/3), x], x]] ->
+  x^(4/3)/(b + a Sqrt[x])^(2/3)` (5 ms; was unreduced). Algebraic dimension is
+  capped at 64 and input size at 20000 leaves.
+  **Transcendental atoms** (v0.6585). Simplify's call builds the field over
+  `Q(params, T_1..T_k)(radicals)`. Each atom `T_i` the algebra cannot see into is
+  a free parameter:
+  - a kernel (`Log[x]`, `f[x]`, `BesselJ[0, x]`)
+  - a power with a symbolic exponent, split into integer powers of one generator.
+    `E^(3x)` and `E^(6x)` become `g^3` and `g^6` with `g = E^x`, and
+    `E^(-I x)` becomes `(E^(I x))^-1`.
+
+  The layer runs only when a radicand outside the kernels holds an atom
+  (`Sqrt[a + E^(3x)]`, `Sqrt[a + Log[x]]`). An atom next to radicals with plain
+  radicands (`U Erf[..]/(Sqrt[1/nu] Sqrt[nu])`) leaves the engine declining as
+  before, so the general search, which the fast path would otherwise pre-empt,
+  keeps those inputs. The layer has its own budget: dimension ≤ 8 and ≤ 6
+  parameters. Once it runs, the imaginary unit enters as the root of unity `omega`
+  (`omega^2 + 1 = 0`), ordered below every radical. This is sound: an identity in independent
+  indeterminates survives substituting each atom's value. A numeric-constant
+  kernel (`Root[..]`, `Sin[Pi/7]`) is not generic, so it declines. When the input
+  has circular or hyperbolic heads, Simplify also reduces `TrigToExp[input]`, reads
+  it back with `ExpToTrig`, and keeps the lower-scoring form. Trig atoms are
+  related (`Sin^2 + Cos^2 = 1`), and over `E^(I x)` the field sees that relation.
+  Examples:
+  - `Simplify[D[Integrate[1/Sqrt[E^(3x) + a], x, Method -> "Bronstein"], x]] ->
+    1/Sqrt[a + E^(3 x)]` (was `-1/Sqrt[a] - E^(3 x)/(a Sqrt[a + E^(3 x)] -
+    Sqrt[a] (a + E^(3 x)))`)
+  - `... Cos[x]/Sqrt[3 + Sin[x]] ... -> Cos[x]/Sqrt[3 + Sin[x]]`
+  - `... 1/(x Log[x] Sqrt[a + Log[x]]) ...` round-trips.
+
+  RootReduce and the Together/Cancel zero test keep the plain field. The
+  out-of-sample sweep `tools/simplify_atoms/gen.m` covers 300 random integrands
+  in 15 families, 3 seeds and the Bronstein and Automatic methods. 285 are
+  decided, all recovered: 279 as the integrand itself, and 6 with the numeric
+  content of a radicand pulled out (`Sqrt[4 + y]/Sqrt[2]` for `Sqrt[2 + y/2]`).
 - **Multi-generator radical rational normal form** — a rational function of two
   or more distinct radical bases (e.g. `a^(1/3)` and `(a+b x)^(1/3)`) is reduced
   in the quotient ring `K[g_1, ..., g_n] / <g_k^{q_k} - base_k>`: each base is
@@ -405,7 +580,15 @@ combinations of these. A list `{a1, a2, ...}` is treated as the conjunction
 `And[a1, a2, ...]`. Under provable positivity / reality, `Simplify` applies
 `Log`/`Power` identities — `Log[a b] -> Log[a] + Log[b]`, `(a b)^c -> a^c b^c`,
 `(a^p)^q -> a^(p q)`, `Log[a^p] -> p Log[a]` and the like — whenever the
-operand-domain conditions follow from the assumption set. Per-symbol sign facts
+operand-domain conditions follow from the assumption set. The reverse
+direction, fusing `Sum[c_i Log[a_i]]` into one `Log`, needs every `a_i > 0`
+and either integer ratios `c_i/c_1` (fused as `c_1 Log[Product[a_i^(c_i/c_1)]]`)
+or every `c_i` real. A positivity that the reduction-based entailment or
+`Refine` derives counts only when every variable of `a_i` is known to be real,
+since both read `a > 0` with real variables. So `Log[2 + x^2] + Log[3 + x^2]`
+and `x Log[2] + x^2 Log[3]` are left alone with no assumptions (each fusion
+is off by `2 Pi I` at `x = 1 + 2 I`), and are fused under
+`Element[x, Reals]`. Per-symbol sign facts
 drive `Sqrt[x^2] -> x` / `-x` / `Abs[x]`, and integer facts drive the
 `Sin[n Pi] -> 0`, `Cos[n Pi] -> (-1)^n` family.
 
@@ -449,6 +632,20 @@ A predicate that appears literally among the assumed facts folds to `True`:
   but it does **not** interrupt a single long-running kernel call mid-flight (a
   pathological single `Together`/`Factor` is instead bounded by the poly engine's
   own degree/size guards). `Infinity` (the default) imposes no limit.
+
+**Inverse-trig folding to rational multiples of π (v0.6491).** A sum of
+ArcTan/ArcSin/ArcCos/ArcCot terms whose value is (p/q)π, with q ≤ 360, folds to
+that value only when the inverse-function decider proves the difference zero:
+`Simplify[4 ArcTan[1/5] - ArcTan[1/239]] = Pi/4`.
+
+**Kummer-field denesting and Root objects (v0.6493).**
+- A pure radical constant with a nested radical r^(1/n) is denested when
+  r^(1/n) = c^(1/n) u with c rational and u in the Kummer field of r's
+  radicals. The candidate is found by lattice reduction and proved exactly:
+  `Simplify[(2^(1/3) - 1)^(1/3)] = (3^(1/3) - 6^(1/3) + 12^(1/3))/3`.
+- A Root of a composed binomial or quadratic q(x^m) is given in radicals.
+
+**Wave 5 (2026-11).** An And/Or of real comparisons in one variable with exact polynomial sides is decided by the univariate real solver: `Simplify[x < 2 && x > 3]` is `False`, `Simplify[x > 3 && x > 2]` is `x > 3`. `Max`/`Min` are refined under the assumptions (`Simplify[Max[x, y], x > y]` is `x`). Wrong argument counts give `Simplify::argt` / `::nonopt`.
 
 ## Performance
 
@@ -610,15 +807,15 @@ NDArray or `Compile[]` path.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Expand](../../algebra/Expand/), [Factor](../../algebra/Factor/), [FactorSquareFree](../../algebra/FactorSquareFree/), [Apart](../../algebra/Apart/), [TrigExpand](../../elementary-functions/TrigExpand/)
+**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Conjugate](../../arithmetic/Conjugate/), [Abs](../../arithmetic/Abs/), [Sign](../../arithmetic/Sign/), [Variables](../../algebra/Variables/), [ExpToTrig](../../elementary-functions/ExpToTrig/), [Times](../../arithmetic/Times/)
 
 - Joel S. Cohen, *Computer Algebra and Symbolic Computation: Mathematical Methods* (A K Peters, 2003).
 - Source: [`src/simp/simp_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_builtins.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)
+- Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
 - Tests: [`tests/test_assuming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assuming.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_cherry_dilog.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog.c)
-- Tests: [`tests/test_cherry_dilog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog_exp.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

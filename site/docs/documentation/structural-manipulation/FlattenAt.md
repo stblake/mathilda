@@ -95,10 +95,11 @@ construction, so it is deliberately never repacked. A structural head — not on
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [MapAt](../../data-structures/MapAt/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/)
+**See also:** [List](../../other-advanced/List/), [MapAt](../../data-structures/MapAt/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [HoldComplete](../../expression-information/HoldComplete/)
 
 - Source: [`src/list/flatten_at.c`](https://github.com/stblake/mathilda/blob/main/src/list/flatten_at.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_flatten_at.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flatten_at.c)
 
 ## Notes & additional examples

@@ -81,7 +81,7 @@ unevaluated. (Mathematica spells this operation `ConnectedComponents`; Mathilda 
 explicit name as well.)
 
 - `Protected`. Tarjan's algorithm, listed in the same sinks-first order as
-  `ConnectedComponents` on a directed graph (Mathematica has no separate head:
+  `ConnectedComponents` on a directed graph (the reference has no separate head:
   there `ConnectedComponents` is the strong notion). On an undirected graph the
   strong components are the ordinary ones.
 - Unevaluated on a non-graph.

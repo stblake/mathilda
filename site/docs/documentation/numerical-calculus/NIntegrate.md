@@ -53,7 +53,7 @@ In[7]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}]
 Out[7]= 1.77245
 
 In[8]:= NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}, WorkingPrecision -> 30]
-Out[8]= 1.772453850905516027298167483341
+Out[8]= 1.77245385090551602729816748334
 
 In[9]:= NIntegrate[Sin[x]/x, {x, 0, Infinity}]
 Out[9]= 1.5708
@@ -161,7 +161,7 @@ arithmetic-warning mute so an inner iterated integral stays quiet).
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [Boole](../../control-flow/Boole/), [UnitStep](../../elementary-functions/UnitStep/), [Cos](../../elementary-functions/Cos/), [Sin](../../elementary-functions/Sin/), [D](../../calculus/D/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [AccuracyGoal](../../other-advanced/AccuracyGoal/)
+**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselY](../../special-functions/BesselY/), [BesselI](../../special-functions/BesselI/), [Block](../../scoping-constructs/Block/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [NDSolve](../../numerical-calculus/NDSolve/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [Log](../../elementary-functions/Log/)
 
 - R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K. Kahaner, *QUADPACK: A Subroutine Package for Automatic Integration* (Springer, 1983) — the QAG/QAGS adaptive Gauss–Kronrod strategy.
 - A. C. Genz and A. A. Malik, *An adaptive algorithm for numerical integration over an N-dimensional rectangular region*, J. Comput. Appl. Math. **6** (1980) 295–302.
@@ -170,9 +170,10 @@ arithmetic-warning mute so an inner iterated integral stays quiet).
 - D. Levin, *Fast integration of rapidly oscillatory functions*, J. Comput. Appl. Math. **67** (1996) 95–101.
 - Source: [`src/numerical_calculus/nint.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nint.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_integrate_newton_leibniz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_newton_leibniz.c)
-- Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

@@ -91,6 +91,8 @@ Out[14]= 4
 > `cplx_t = {re, im}` struct stands in for `double _Complex` to keep
 > the build strictly C99.
 
+- `MatrixRank[m, Modulus -> p]` is the pivot count of `RowReduce[m, Modulus -> p]`; `MatrixRank[m, ZeroTest -> f]` that of the `ZeroTest` Gauss-Jordan.
+
 ## Algorithm
 
 matrank.c
@@ -131,7 +133,10 @@ Algorithm dispatch:
 Default tolerance (when Tolerance -> Automatic, the default):
 
 ```text
-  - If the matrix contains any Real / MPFR leaf:
+  - If every inexact leaf is MPFR (precision p bits > 53): partial-
+    pivot elimination at p bits (rref_numeric_rank), a pivot counting
+    as zero at 64 max(rows, cols) 2^(1-p) max(|entries|).
+  - If the matrix contains a machine Real leaf:
       tol = max(rows, cols) * DBL_EPSILON * max(|entries|)
     (the standard "rank-by-SVD" surrogate; we substitute max(|entries|)
     for the largest singular value, which is exact in the row /
@@ -176,6 +181,19 @@ The **exact path** (every leaf exact, no `Tolerance`, or the numeric coercion fa
     `double`-complex kernel with tolerance-aware pivot selection: a
     column is skipped when its largest sub-pivot `|entry|` is `<= t`.
     `Method` does not affect this path.
+    An inexact matrix that also holds free symbols gets its *generic*
+    rank on this path: each symbol is replaced by a fixed complex value
+    off every proper subvariety, rows and then columns are scaled to unit
+    max-modulus, and the result is eliminated numerically
+    (`MatrixRank[{{a, 2. a}, {1., 2.}}]` is `1`, `MatrixRank[{{a, 1.}, {1., a}}]`
+    is `2`).
+  - *Arbitrary-precision path* (every inexact leaf MPFR, default
+    `Tolerance`): partial-pivot elimination at the matrix's own precision
+    `p` bits, a pivot counting as zero at
+    `64 max(rows, cols) 2^(1 - p) Max[|entries|]` (the numeric `RowReduce`
+    rule). `MatrixRank[N[HilbertMatrix[40], 100]]` is `40` (condition number
+    `~10^58`: far beyond machine precision, far within 100 digits); until
+    v0.6226 it was rounded to doubles and answered `21`.
 - **Tolerance** accepted forms:
   - `Tolerance -> Automatic` (default) — `max(rows, cols) *
     MachineEpsilon * Max[|entries|]` for inexact matrices; `0`
@@ -195,14 +213,16 @@ The **exact path** (every leaf exact, no `Tolerance`, or the numeric coercion fa
 
 ## References
 
+**See also:** [RowReduce](../../linear-algebra/RowReduce/)
+
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — rank and the row echelon form.
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — rank and linear independence.
 - Source: [`src/linalg/matrank.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/matrank.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_diagonal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal.c)
 - Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
 - Tests: [`tests/test_fourier.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fourier.c)
-- Tests: [`tests/test_matrank.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matrank.c)
 
 ## Notes & additional examples
 

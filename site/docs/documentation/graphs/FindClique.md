@@ -120,7 +120,7 @@ Mathematica, does not specify which maximum clique.
 - `Protected`; unevaluated on a non-graph.
 - A directed graph needs edges both ways between clique members.
 - Maximal cliques are listed by size, largest first; within one size
-  Mathematica's order is reproduced
+  the reference's order is reproduced
   (`FindClique[CycleGraph[5], Infinity, All]` gives
   `{{4,5},{3,4},{2,3},{1,5},{1,2}}`).
 - `FindClique[g, 2]` is `{}` when every maximal clique is larger.
@@ -145,6 +145,7 @@ Mathematica, does not specify which maximum clique.
 - C. Bron and J. Kerbosch, *Algorithm 457: finding all cliques of an undirected graph*, Comm. ACM **16** (1973) 575-577.
 - Source: [`src/graph/galg_clique.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_clique.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

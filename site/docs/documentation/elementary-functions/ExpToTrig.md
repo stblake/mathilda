@@ -42,6 +42,10 @@ In[7]:= ExpToTrig[E^(I x) + E^(-I x)]
 Out[7]= 2 Cos[x]
 ```
 
+## Options & behaviour
+
+The log differences also match under a common coefficient, which is how TrigToExp writes ArcTan and ArcTanh: ExpToTrig[TrigToExp[ArcTan[x]]] = ArcTan[x], ExpToTrig[TrigToExp[ArcTanh[x]]] = ArcTanh[x].
+
 ## Implementation notes
 
 **Algorithm.** `builtin_exptotrig` is the partial inverse of TrigToExp. It runs
@@ -70,10 +74,11 @@ other trig builtins.
 
 ## References
 
-**See also:** [TrigToExp](../../elementary-functions/TrigToExp/)
+**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Expand](../../algebra/Expand/), [ArcTanh](../../elementary-functions/ArcTanh/), [TrigToExp](../../elementary-functions/TrigToExp/)
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 - Tests: [`tests/test_simp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simp.c)
 - Tests: [`tests/test_trigexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigexpand.c)

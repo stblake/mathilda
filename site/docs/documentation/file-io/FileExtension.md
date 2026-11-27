@@ -42,6 +42,7 @@ Out[2]= "txt"
 - Pure string operation — does not touch the filesystem.
 - Returns `""` when the leaf has no extension, when it ends with `.`, when the leaf has only a leading `.` (e.g. `".bashrc"`), or when the path has the form of a directory (ends with `/`).
 - Always ignores everything up to and including the final `/`.
+- `File["name"]` is the same name as `"name"`.
 
 **Attributes:** `Protected`.
 
@@ -49,6 +50,7 @@ Out[2]= "txt"
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 
 ## Notes & additional examples

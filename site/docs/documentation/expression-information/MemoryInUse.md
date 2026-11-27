@@ -17,10 +17,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= MemoryInUse[]
-Out[1]= 8433664
+Out[1]= 13742080
 
 In[2]:= N[MemoryInUse[]/1024^2, 4]
-Out[2]= 8.0742
+Out[2]= 13.14
 ```
 
 ### Applications (2)
@@ -41,7 +41,7 @@ Out[4]= True
 
 ## Algorithm
 
-meminfo.c -- MemoryInUse and MaxMemoryUsed.
+meminfo.c -- MemoryInUse, MaxMemoryUsed, $SystemMemory and $ProcessorCount.
 
 WHAT THESE MEASURE, AND HOW IT DIFFERS FROM MATHEMATICA. Wolfram's MemoryInUse[] reports the bytes used to store the data of the current session -- expressions, definitions, caches -- and nothing else. Mathilda reports the process's RESIDENT SET SIZE, which also includes the binary, the shared libraries (GMP, MPFR, LAPACK, Readline, and on a graphics build Raylib), the stacks, and whatever the allocator is holding but has not returned to the OS.
 
@@ -110,12 +110,12 @@ run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
 `Protected`.
 
 - `Protected`.
-- **This is the process resident set size, which is not the same quantity Mathematica
-  reports.** Wolfram's `MemoryInUse[]` counts the bytes holding the current session's data —
+- **This is the process resident set size, which is not the same quantity the reference
+  reports.** The reference's `MemoryInUse[]` counts the bytes holding the current session's data —
   expressions, definitions, caches — and nothing else. Mathilda's also includes the binary,
   the shared libraries (GMP, MPFR, LAPACK, Readline, and Raylib on a graphics build), the
   stacks, and whatever the allocator is holding without having returned it to the system. On
-  a freshly started kernel Wolfram's figure is small where this one is tens of megabytes of
+  a freshly started kernel the reference's figure is small where this one is tens of megabytes of
   mapped libraries, so the two are **not interchangeable**.
 - The difference is deliberate on both counts. Reporting session-data bytes exactly would
   mean routing every allocation in the tree through a counting wrapper — around 500 modules,
@@ -137,6 +137,7 @@ run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
 
 - Source: [`src/meminfo.c`](https://github.com/stblake/mathilda/blob/main/src/meminfo.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
 - Tests: [`tests/test_meminfo.c`](https://github.com/stblake/mathilda/blob/main/tests/test_meminfo.c)
 
 ## Notes & additional examples

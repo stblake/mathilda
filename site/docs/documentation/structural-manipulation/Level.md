@@ -86,6 +86,8 @@ option `Heads -> True` additionally includes function heads as level elements.
 
 - `Protected`.
 - Default option: `Heads -> False`.
+- `Level[expr, levelspec, f]` applies `f` to the sequence of parts:
+  `Level[a + b, {1}, g]` is `g[a, b]` (the third argument was ignored).
 - Standard level specifications:
   - `n`: levels 1 through `n`.
   - `Infinity`: levels 1 through `Infinity`.
@@ -97,17 +99,21 @@ option `Heads -> True` additionally includes function heads as level elements.
 - An association's parts are its values: `Level[<|a -> 1, b -> 2|>, {1}]` is
   `{1, 2}` (see [Association atomicity](../data-structures/index.md)).
 - Lists subexpressions in post-order (depth-first), resulting in lexicographic ordering of indices.
+- A visible `NDArray` answers as its List does:
+  `Level[NDArray[{{1, 2, 3}, {5, 6, 7}}], {2}]` is `NDArray[{1, 2, 3, 5, 6, 7}]`.
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [NDArray](../../linear-algebra/NDArray/)
+
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
-- Tests: [`tests/test_solve_integers.c`](https://github.com/stblake/mathilda/blob/main/tests/test_solve_integers.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 
 ## Notes & additional examples
 

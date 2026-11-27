@@ -5,16 +5,7 @@
 
 ## Description
 
-**`Times[x, Power[y, -1]]`**
-
-so it inherits Times's flattening and ordering.
-
-<details>
-<summary>Notes</summary>
-
-x / y or Divide\[x, y\] represents x / y; rewritten by the evaluator to
-
-</details>
+x / y or Divide\[x, y\] represents x / y. Machine operands (and machine arrays, elementwise) are divided with ONE rounding, which x / y also gets; anything else is rewritten to Times\[x, Power\[y, -1\]\].
 
 ## Examples (3)
 
@@ -41,11 +32,14 @@ Out[3]= a/b
 
 ## References
 
+**See also:** [Compile](../../control-flow/Compile/)
+
 - Source: [`src/arithmetic.c`](https://github.com/stblake/mathilda/blob/main/src/arithmetic.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 - Tests: [`tests/test_numeric_domain.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_domain.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 
 ## Notes & additional examples
 

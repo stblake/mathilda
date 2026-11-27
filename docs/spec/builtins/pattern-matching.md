@@ -314,3 +314,27 @@ Out[1]= {{1, 2}, {17, 2}, {3, 4}}
 ## OrderlessPatternSequence
 
 - A `Condition` around it (`OrderlessPatternSequence[x_, y_] /; x < y`) is checked once the run is bound (audit OrderlessPatternSequence#1).
+
+## Literal
+
+- `Literal[expr]`: an obsolete synonym of `HoldPattern`. It is equivalent to
+  `expr` for pattern matching and keeps `expr` unevaluated.
+
+**Features**:
+- Every pattern consumer treats it exactly as `HoldPattern`: the matcher's
+  `SYM_IS_HOLDPATTERN` test accepts both heads, so rules, assignments,
+  `ReplaceAll`, `Cases` and `MatchQ` look through it.
+- It stays a distinct symbol: it prints as `Literal`, is not `SameQ` to the
+  matching `HoldPattern`, and `ReleaseHold` does not remove it.
+- Attributes `HoldAll`, `Protected`. New code should use `HoldPattern`.
+
+```mathematica
+In[1]:= Cases[{a + b, x^2, a + c}, Literal[_ + _]]
+Out[1]= {a + b, a + c}
+
+In[2]:= Hold[1 + 1, 2] /. Literal[1 + 1] -> two
+Out[2]= Hold[two, 2]
+
+In[3]:= ReleaseHold[Literal[1 + 1]]
+Out[3]= Literal[1 + 1]
+```

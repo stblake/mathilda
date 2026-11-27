@@ -138,7 +138,7 @@ In[3]:= Integrate[2*x*Exp[x^2], x, Method -> "RischTranscendental"]
 Out[3]= E^x^2
 
 In[4]:= Integrate[(2*x^2 + 1)*Exp[x^2], x, Method -> "RischTranscendental"]
-Out[4]= x E^x^2
+Out[4]= E^x^2 x
 ```
 
 Notice the delicacy: \(2x\,e^{x^2}\) integrates (the RDE has solution \(p = 1\)),
@@ -300,7 +300,4 @@ outcome rather than a special-function answer from a later stage.
 
 ---
 
-Next: **[Cherry's special-function extensions](cherry-special-functions.md)** —
-what to do when Risch proves an integral is *not* elementary, but it still has a
-closed form in \(\mathrm{erf}\), \(\mathrm{Ei}\), \(\mathrm{li}\), or the
-dilogarithm.
+Next: **[Trager's algorithm for algebraic functions](trager.md)** · [All integration methods](index.md)

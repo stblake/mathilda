@@ -77,7 +77,7 @@ The same `size_t simp_default_complexity` function is consumed internally by
   `Complex[re, im]` counts `SimplifyCount[re] + SimplifyCount[im] + 1`; a real
   (machine or MPFR) counts `2`; a function `h[a1, ...]` counts
   `SimplifyCount[h] + Sum SimplifyCount[ai]`.
-- Matches Mathematica's definition, so the integer-digit penalty keeps
+- Matches the reference's definition, so the integer-digit penalty keeps
   `100 Log[2]` (count 6) ahead of `Log[2^100]` (count 32).
 
 **Attributes:** `Listable`, `Protected`.
@@ -88,6 +88,8 @@ The same `size_t simp_default_complexity` function is consumed internally by
 
 - Source: [`src/simp/simp_complexity.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_complexity.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
+- Tests: [`tests/test_simplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simplify.c)
 
 ## Notes & additional examples
 

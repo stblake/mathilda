@@ -7,7 +7,7 @@
 
 **`ImageLevels[image]`**
 
-gives {{level, count}, ...}: the histogram as DATA, not a plot -- use Histogram over the result for a picture. ImageLevels\[image, n\] uses n bins. Levels are on the same unit scale as ImageData, so a level can be compared against a pixel value without rescaling. A "Bit" image uses its 2 natural levels and "Byte" its 256, because those ARE the distinct values; a "Real" image has no natural set and is binned into 256 over \[0, 1\]. The counts sum to the pixel count exactly, every pixel landing in one bin. Accepts volumes as well as planes.
+gives {{level, count}, ...} ({{level, {c1, ..., cn}}, ...} per channel for a multichannel image): the histogram as DATA, not a plot -- use Histogram over the result for a picture. ImageLevels\[image, n\] uses n bins. Levels are on the same unit scale as ImageData, so a level can be compared against a pixel value without rescaling. A "Bit" image uses its 2 natural levels and "Byte" its 256, because those ARE the distinct values; a "Real" image has no natural set and is binned into 256 over \[0, 1\]. The counts sum to the pixel count exactly, every pixel landing in one bin. Accepts volumes as well as planes.
 
 ## Examples (6)
 
@@ -73,6 +73,7 @@ image's channels are binned together into the same histogram.
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

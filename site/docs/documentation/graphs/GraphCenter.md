@@ -7,7 +7,7 @@
 
 **`GraphCenter[g]`**
 
-gives the vertices of g with minimum eccentricity; {} unless g is (strongly) connected.
+gives the vertices of g with minimum eccentricity. An unweighted g gives {} unless it is (strongly) connected; a weighted g uses weighted eccentricities, Infinity for a vertex that does not reach every other one, so a disconnected weighted g has every vertex in its center. Integer weights compare exactly.
 
 ## Examples (6)
 
@@ -45,6 +45,10 @@ In[6]:= GraphCenter[Graph[{1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 5}]]
 Out[6]= {3}
 ```
 
+## Options & behaviour
+
+- Ties compare exactly for Integer weights whose total is at most `2^53` (`10^15` and `10^15 + 1` differ), and within a relative `10^-12` otherwise. A disconnected weighted graph has every eccentricity `Infinity`, so every vertex is in its center.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_graph_center` gives the vertices whose eccentricity equals the graph
@@ -78,6 +82,7 @@ unevaluated.
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

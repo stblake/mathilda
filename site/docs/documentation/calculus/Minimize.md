@@ -15,20 +15,20 @@ exact minimum with respect to several variables.
 
 **`Minimize[{f, cons}, vars]`**
 
-exact minimum of f subject to the constraints cons (a single constraint or an And of equalities (==) and inequalities (\<, \<=, \>, \>=); additional list elements {f, c1, c2, ...} are implicitly And-ed).
+exact minimum of f subject to the constraints cons (a single constraint or an And of equalities (==), inequalities (\<, \<=, \>, \>=) and chained inequalities a \<= x \<= b; additional list elements {f, c1, c2, ...} are implicitly And-ed; Element\[{vars}, Integers\] over every variable selects the Integers domain).
 
 **`Minimize[..., dom]`**
 
-constrains the variables to the domain dom (Reals, the default).
+constrains the variables to the domain dom (Reals, the default, or Integers).
 
 <details>
 <summary>Notes</summary>
 
-Minimize finds a GLOBAL minimum and returns {f\_min, {x -\> x\_min, ...}}.  Exact input yields an exact result (Integer / Rational / radical / Root\[\] values); with inexact (approximate) input it automatically calls NMinimize.  Special return forms: {-Infinity, {x -\> Indeterminate, ...}} when f is unbounded below, {Infinity, {x -\> Indeterminate, ...}} when the constraints are infeasible, and {f\_inf, {x -\> Indeterminate, ...}} with the Minimize::natt message when the infimum f\_inf is not attained. This release handles: univariate polynomial objectives; multivariate polynomial objectives with isolated critical points; and polynomial objectives under polynomial constraints over the Reals (small linear programs included).  Every result is backed by an exact decision procedure (Solve/Reduce over the reals, the exact real-algebraic sign oracle); when a case cannot be decided exactly the expression is left unevaluated rather than guessed.  Minimize is Protected (not HoldAll).
+Minimize finds a GLOBAL minimum and returns {f\_min, {x -\> x\_min, ...}}.  Exact input yields an exact result (Integer / Rational / radical / Root\[\] values, radical answers in simplified form); with inexact (approximate) input it calls NMinimize.  Special return forms: {-Infinity, {x -\> Indeterminate, ...}} with the Minimize::natt message when f is unbounded below, and {Infinity, {x -\> Indeterminate, ...}} with Minimize::infeas when the constraints are infeasible. Scope over the Reals: univariate polynomial and piecewise (Abs) objectives; multivariate polynomials with isolated critical points, separable sums (minimised block by block, constant multiples included) and flat valleys (positive-dimensional minima, via quantifier elimination); polynomial objectives under polynomial constraints (KKT active-set enumeration, an extreme-value shortcut on compact regions, linear programs); rational objectives p/q whose denominator has a strict sign on the region (a pole on an open boundary is allowed); radical and fractional-power objectives.  Over the Integers: bounded regions (integer linear programs included) and Diophantine equality families.  Every result is backed by an exact decision procedure (Solve/Reduce over the reals, the exact real-algebraic sign oracle); a case that cannot be decided exactly, or an infimum that is not attained, is left unevaluated rather than guessed. Option TimeConstraint -\> t (default 30 seconds; Infinity for no limit) bounds the whole call; on expiry the expression is left unevaluated.  Minimize is Protected (not HoldAll).
 
 </details>
 
-## Examples (28)
+## Examples (29)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -70,11 +70,11 @@ In[9]:= Minimize[(x y - 3)^2 + 1, {x, y}]
 Out[9]= {1, {x -> -1, y -> -3}}
 ```
 
-### Worked examples (9)
+### Worked examples (10)
 
 ```mathematica
 In[10]:= Minimize[{x^2+y^2, (x-2)^2+(y-3)^2==1}, {x,y}]
-Out[10]= {1/169 (-39 + 3 Sqrt[13])^2 + 1/169 (-26 + 2 Sqrt[13])^2, {x -> -1/13 (-26 + 2 Sqrt[13]), y -> -1/13 (-39 + 3 Sqrt[13])}}
+Out[10]= {14 - 2 Sqrt[13], {x -> 2 - 2/Sqrt[13], y -> 3 - 3/Sqrt[13]}}
 
 In[11]:= Power[g, p/q]
 Out[11]= g^(p/q)
@@ -94,11 +94,14 @@ Out[15]= {-7, {x -> -4, y -> -3}}
 In[16]:= Minimize[{x^2+y^2, x+y>=3 && 0<=x<=5 && 0<=y<=5}, {x,y}, Integers]
 Out[16]= {5, {x -> 2, y -> 1}}
 
-In[17]:= Minimize[(x y - 3)^2 + 1, {x, y}]
-Out[17]= {1, {x -> -1, y -> -3}}
+In[17]:= Maximize[{60a+100b+120c, 10a+20b+30c<=50 && 0<=a<=1 && 0<=b<=1 && 0<=c<=1}, {a,b,c}, Integers]
+Out[17]= {220, {a -> 0, b -> 1, c -> 1}}
 
-In[18]:= Minimize[{x + y, x <= y^2}, {x, y}]
-Out[18]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[18]:= Minimize[(x y - 3)^2 + 1, {x, y}]
+Out[18]= {1, {x -> -1, y -> -3}}
+
+In[19]:= Minimize[{(x^2+1)/(x+1), x > -1}, x]
+Out[19]= {-2 + 2 Sqrt[2], {x -> -1 + Sqrt[2]}}
 ```
 
 ### Applications (10)
@@ -106,71 +109,71 @@ Out[18]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
 A quartic with two wells: the global minimiser is the least real root of the cubic f' = 0, kept exact as a Root object
 
 ```mathematica
-In[19]:= Minimize[x^4 - 3 x^2 + x, x]
-Out[19]= {Root[1 - 6 #1 + 4 #1^3 &, 1]^4 + Root[1 - 6 #1 + 4 #1^3 &, 1] - 3 Root[1 - 6 #1 + 4 #1^3 &, 1]^2, {x -> Root[1 - 6 #1 + 4 #1^3 &, 1]}}
+In[20]:= Minimize[x^4 - 3 x^2 + x, x]
+Out[20]= {Root[1 - 6 #1 + 4 #1^3 &, 1] - 3 Root[1 - 6 #1 + 4 #1^3 &, 1]^2 + Root[1 - 6 #1 + 4 #1^3 &, 1]^4, {x -> Root[1 - 6 #1 + 4 #1^3 &, 1]}}
 ```
 
 Numerically -3.51391 at x = -1.30084, the deeper well; FindMinimum started at x = 2 stops in the shallower well at -1.07023
 
 ```mathematica
-In[20]:= N[Minimize[x^4 - 3 x^2 + x, x]]
-Out[20]= {-3.51391, {x -> -1.30084}}
+In[21]:= N[Minimize[x^4 - 3 x^2 + x, x]]
+Out[21]= {-3.51391, {x -> -1.30084}}
 ```
 
 Mixed equality and inequality constraints: AM-GM on the simplex
 
 ```mathematica
-In[21]:= Maximize[{x y z, x + y + z == 3 && x >= 0 && y >= 0 && z >= 0}, {x, y, z}]
-Out[21]= {1, {x -> 1, y -> 1, z -> 1}}
+In[22]:= Maximize[{x y z, x + y + z == 3 && x >= 0 && y >= 0 && z >= 0}, {x, y, z}]
+Out[22]= {1, {x -> 1, y -> 1, z -> 1}}
 ```
 
 Squared distance from the origin to a circle, (Sqrt[13] - 1)^2; the raw value is an unsimplified radical sum
 
 ```mathematica
-In[22]:= Simplify[First[Minimize[{x^2 + y^2, (x - 2)^2 + (y - 3)^2 == 1}, {x, y}]]]
-Out[22]= 14 - 2 Sqrt[13]
+In[23]:= Simplify[First[Minimize[{x^2 + y^2, (x - 2)^2 + (y - 3)^2 == 1}, {x, y}]]]
+Out[23]= 14 - 2 Sqrt[13]
 ```
 
 Rational objective: the denominator is proved positive on the region, giving 2 Sqrt[5] - 4 at x = Sqrt[5] - 2
 
 ```mathematica
-In[23]:= Minimize[{(x^2 + 1)/(x + 2), x >= 0}, x]
-Out[23]= {-(4 - 2 Sqrt[5]), {x -> -(2 - Sqrt[5])}}
+In[24]:= Minimize[{(x^2 + 1)/(x + 2), x >= 0}, x]
+Out[24]= {-4 + 2 Sqrt[5], {x -> -2 + Sqrt[5]}}
 ```
 
 Piecewise-linear objective minimised exactly over its sign cells; every x in [25, 36] is optimal
 
 ```mathematica
-In[24]:= Minimize[Sum[Abs[x - i^2], {i, 1, 10}], x]
-Out[24]= {275, {x -> 25}}
+In[25]:= Minimize[Sum[Abs[x - i^2], {i, 1, 10}], x]
+Out[25]= {275, {x -> 25}}
 ```
 
 The Integers domain: lattice points on a circle, found with Solve over the integers
 
 ```mathematica
-In[25]:= Minimize[{x + y, x^2 + y^2 == 25}, {x, y}, Integers]
-Out[25]= {-7, {x -> -4, y -> -3}}
+In[26]:= Minimize[{x + y, x^2 + y^2 == 25}, {x, y}, Integers]
+Out[26]= {-7, {x -> -4, y -> -3}}
 ```
 
 Unbounded below: proved with quantifier elimination, returns -Infinity and emits Minimize::natt
 
 ```mathematica
-In[26]:= Minimize[{x + y, x <= y^2}, {x, y}]
-Out[26]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[27]:= Minimize[{x + y, x <= y^2}, {x, y}]
+Out[27]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
 ```
 
 An empty region: Infinity with Indeterminate rules and Minimize::infeas
 
 ```mathematica
-In[27]:= Minimize[{x + y, x^2 < -1}, {x, y}]
-Out[27]= {Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[28]:= Minimize[{x + y, x^2 < -1}, {x, y}]
+Out[28]= {Infinity, {x -> Indeterminate, y -> Indeterminate}}
 ```
 
 Transcendental objectives are not handled yet, so the call stays unevaluated
 
 ```mathematica
-In[28]:= Minimize[Exp[x] - x, x]
-Out[28]= Minimize[-x + E^x, x]
+In[29]:= Minimize[Exp[x] - x, x]
+Out[29]= Minimize[E^x - x, x]
 ```
 
 ## Algorithm
@@ -207,7 +210,9 @@ Scope this release (see docs/spec/builtins/numerical_calculus.md):
       False) reports -Infinity; an un-attained infimum declines.
 ```
 
-Deferred (declines, never guesses): transcendental closed forms, parametric Piecewise answers, CONSTRAINED or non-attained positive-dimensional minima, general not-attained-under-constraints via quantifier elimination, exact Integers/ILP optimisation.
+Later scope (see the per-stage comments): separable sums, rational and radical objectives, univariate Abs/piecewise, the compact-region shortcut, equality elimination, and bounded Integers-domain problems. Deferred (declines, never guesses): transcendental closed forms, parametric Piecewise answers, non-attained minima, mixed integer/continuous problems.
+
+Time: TimeConstraint bounds the WHOLE call through one per-call deadline (g_mz_deadline) that clamps every internal probe, and a declined call is memoised for the rest of the top-level evaluation (mz_memo_*), so the evaluator's re-examination of the unevaluated call does not repeat it.
 
 Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the variables are unbound symbols that evaluate to themselves, so the objective and constraints arrive in symbolic form and the engine proceeds by value-preserving substitution (D, Solve, Reduce).
 
@@ -223,14 +228,17 @@ Minimize/Maximize are Protected but NOT HoldAll (matching Mathematica): the vari
 
 ## References
 
-**See also:** [Maximize](../../calculus/Maximize/), [NMinimize](../../numerical-calculus/NMinimize/), [NMaximize](../../numerical-calculus/NMaximize/), [HoldAll](../../expression-information/HoldAll/), [Solve](../../solutions-of-equations/Solve/), [Reduce](../../solutions-of-equations/Reduce/), [Sqrt](../../arithmetic/Sqrt/), [Abs](../../arithmetic/Abs/)
+**See also:** [Maximize](../../calculus/Maximize/), [Max](../../data-structures/Max/), [Min](../../data-structures/Min/), [Piecewise](../../control-flow/Piecewise/), [Abs](../../arithmetic/Abs/), [NMinimize](../../numerical-calculus/NMinimize/), [NMaximize](../../numerical-calculus/NMaximize/), [HoldAll](../../expression-information/HoldAll/)
 
 - H. W. Kuhn and A. W. Tucker, *Nonlinear programming*, Proc. Second Berkeley Symp. on Mathematical Statistics and Probability (1951) 481–492 — the KKT stationarity system enumerated per active set.
 - F. John, *Extremum problems with inequalities as subsidiary conditions*, in Studies and Essays Presented to R. Courant (Interscience, 1948) 187–204 — the singular (rank-deficient) candidates that complete the compact-region search.
 - G. E. Collins, *Quantifier elimination for real closed fields by cylindrical algebraic decomposition*, LNCS 33 (1975) 134–183 — the CAD behind the Reduce/Resolve certificates.
 - Source: [`src/calculus/minimize.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/minimize.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
-- Tests: [`tests/test_minimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_minimize.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
+- Tests: [`tests/test_lean_verify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_verify.c)
 
 ## Notes & additional examples
 

@@ -7,7 +7,7 @@
 
 **`Classify[data]`**
 
-trains a classifier and returns a ClassifierFunction. Data is a list of rules {features -\> class, ...}; a class may be any expression -- a string, a symbol, a number -- and the distinct classes are numbered by first appearance. Method -\> "NearestNeighbors" is the only method implemented and is the default, with NeighborsNumber defaulting to 1: a classifier votes rather than averages, so at k = 1 it reproduces its training labels exactly. Apply the result to a feature vector for a class, or with "Probabilities" for the vote shares. It also answers "Classes", "Method", "FeatureCount" and "NeighborCount". Method -\> "NaiveBayes" fits a Gaussian per class with a diagonal covariance; Method -\> "LogisticRegression" fits a logistic model by iteratively reweighted least squares with a small ridge on the non-intercept coefficients -- the ridge is load-bearing, because on linearly separable data the unpenalised likelihood is unbounded and the coefficients would diverge. Two classes give a single fit; more than two are fitted one-vs-rest, one binary model per class, and the class is the arg-max of the fitted probabilities. Those probabilities are normalised to sum to 1, which is a convention rather than a likelihood -- being monotone it cannot change the arg-max, so the class is the better-founded of the two answers. A single class declines: it is not a classification problem.
+trains a classifier and returns a ClassifierFunction. Data is a list of rules {features -\> class, ...}; a class may be any expression -- a string, a symbol, a number -- and the distinct classes are numbered by first appearance. Methods: "NearestNeighbors" (the default), "NaiveBayes", "LogisticRegression", "DecisionTree" and "RandomForest". NearestNeighbors has NeighborsNumber defaulting to 1: a classifier votes rather than averages, so at k = 1 it reproduces its training labels exactly. Apply the result to a feature vector for a class, or with "Probabilities" for the vote shares. It also answers "Classes", "Method", "FeatureCount" and "NeighborCount". Method -\> "NaiveBayes" fits a Gaussian per class with a diagonal covariance; Method -\> "LogisticRegression" fits a logistic model by iteratively reweighted least squares with a small ridge on the non-intercept coefficients -- the ridge is load-bearing, because on linearly separable data the unpenalised likelihood is unbounded and the coefficients would diverge. Two classes give a single fit; more than two are fitted one-vs-rest, one binary model per class, and the class is the arg-max of the fitted probabilities. Those probabilities are normalised to sum to 1, which is a convention rather than a likelihood -- being monotone it cannot change the arg-max, so the class is the better-founded of the two answers. A single class declines: it is not a classification problem.
 
 ## Examples (11)
 
@@ -154,6 +154,8 @@ together: any error in how coefficients are stored, read back, or recombined sho
 On the test data the boundary lands at exactly 5.0, the midpoint of the gap, with coefficients
 `{-33.27, 6.65}` — finite, which is the ridge working.
 
+- A `ClassifierFunction` also answers `c[x, "Decision"]` (the class) and `c[x, "TopProbabilities"]` / `c[x, {"TopProbabilities", n}]` (the rules of nonzero probability, most likely first).
+
 ## Algorithm
 
 classify.c -- Classify and ClassifierFunction.
@@ -228,7 +230,7 @@ declines; `"NeighborsNumber"` on any non-k-NN method is refused, not ignored.
 
 ## References
 
-**See also:** [ClassifierFunction](../../other-advanced/ClassifierFunction/), [FindClusters](../../lists-and-iteration/FindClusters/), [Predict](../../machine-learning/Predict/)
+**See also:** [ClassifierFunction](../../other-advanced/ClassifierFunction/), [List](../../other-advanced/List/), [InputForm](../../expression-information/InputForm/), [Predict](../../machine-learning/Predict/), [FindClusters](../../lists-and-iteration/FindClusters/)
 
 - L. Breiman, J. H. Friedman, R. A. Olshen and C. J. Stone, *Classification and Regression Trees* (Wadsworth, 1984).
 - L. Breiman, *Random Forests*, Machine Learning **45** (2001) 5-32.
@@ -236,6 +238,7 @@ declines; `"NeighborsNumber"` on any non-k-NN method is refused, not ignored.
 - T. Hastie, R. Tibshirani and J. Friedman, *The Elements of Statistical Learning*, 2nd ed. (Springer, 2009).
 - Source: [`src/ml/classify.c`](https://github.com/stblake/mathilda/blob/main/src/ml/classify.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_classify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_classify.c)
 
 ## Notes & additional examples

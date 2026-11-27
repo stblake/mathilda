@@ -73,7 +73,7 @@ unevaluated on a non-hypergraph.
 - `UniformHypergraphQ` gives `False` for a non-hypergraph; the other three are
   left unevaluated on one.
 - Benchmark (experiment 96): `HyperedgeSizes` on 10⁵ hyperedges 0.024 ms warm /
-  0.025 ms cold (Mathematica 5.6 ms, xgi 9.6 ms).
+  0.025 ms cold (the reference 5.6 ms, xgi 9.6 ms).
 
 **Attributes:** `Protected`.
 

@@ -7,24 +7,17 @@
 
 **`PowerMod[a, b, m]`**
 
-gives a^b mod m by square-and-multiply, reducing modulo m at every step so the full power is never formed.
+gives a^b mod m, by square-and-multiply.
 
 **`PowerMod[a, -1, m]`**
 
-finds the modular inverse of a modulo m (a consequence of Euler's theorem).
+the modular inverse of a (PowerMod::ninv when gcd(a, m) != 1).
 
 **`PowerMod[a, 1/r, m]`**
 
-finds a modular r-th root of a (Tonelli-Shanks / Hensel lifting / CRT).
+a modular r-th root of a (PowerMod::root when none exists). a and m may be Gaussian integers (integer b), reduced with Mod's nearest quotient. A zero modulus draws PowerMod::divz, an inexact or ill-typed argument PowerMod::pmod; a negative integer modulus stays unevaluated. Listable.
 
-<details>
-<summary>Notes</summary>
-
-Exact via GMP for arbitrary-precision integers; Listable.
-
-</details>
-
-## Examples (12)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -50,26 +43,36 @@ In[6]:= PowerMod[2, 1/2, 10^18 + 9]
 Out[6]= 742174169206529574
 ```
 
+### Worked examples (2)
+
+```mathematica
+In[7]:= PowerMod[1 + I, 3, 5]
+Out[7]= -2 + 2*I
+
+In[8]:= PowerMod[2, 10, 2 + I]
+Out[8]= -1
+```
+
 ### Applications (6)
 
 ```mathematica
-In[7]:= PowerMod[3, 1000000, 7]
-Out[7]= 4
+In[9]:= PowerMod[3, 1000000, 7]
+Out[9]= 4
 
-In[8]:= PowerMod[2, 100, 101]
-Out[8]= 1
+In[10]:= PowerMod[2, 100, 101]
+Out[10]= 1
 
-In[9]:= PowerMod[7, -1, 11]
-Out[9]= 8
+In[11]:= PowerMod[7, -1, 11]
+Out[11]= 8
 
-In[10]:= PowerMod[2, -1, 4]
-Out[10]= PowerMod[2, -1, 4]
+In[12]:= PowerMod[2, -1, 4]
+Out[12]= PowerMod[2, -1, 4]
 
-In[11]:= PowerMod[2, 1/2, 7]
-Out[11]= 3
+In[13]:= PowerMod[2, 1/2, 7]
+Out[13]= 3
 
-In[12]:= PowerMod[17, -1, 10^9 + 7]
-Out[12]= 352941179
+In[14]:= PowerMod[17, -1, 10^9 + 7]
+Out[14]= 352941179
 ```
 
 ## Options & behaviour
@@ -97,27 +100,47 @@ Out[12]= 352941179
 - Integer-exponent path uses GMP `mpz_powm` / `mpz_invert`; `a`, `b`, `m`
   may all be arbitrary-precision bignums.
 - Rational-exponent path `PowerMod[a, p/q, m]` solves the modular `q`-th
-  root of `a^p` via Tonelli–Shanks, the coprime closed form, Hensel
-  lifting, and CRT over the factorisation of `m`. The
-  Adleman–Manders–Miller branch (`gcd(q, p-1) > 1` for `q > 2` over a
-  large prime) is not yet supported.
-- Returns unevaluated if the corresponding inverse or root does not exist
-  (or cannot be computed by the implemented algorithms).
+  root of `a^p` completely: per prime power `p^e` of `m`, the `p`-part of
+  `a^p` is split off (a root needs `q` to divide its valuation), and the unit
+  root is taken in the cyclic unit group (for `p = 2`, `{±1} x <5>`) by
+  reducing `q` to `gcd(q, N)` and taking one Adleman–Manders–Miller step per
+  prime factor; the roots are combined by CRT and the result is checked by
+  raising it back. A modulus up to 10^6 answers with its smallest root.
+  `PowerMod::root` is issued only when no root exists (it was issued for the
+  solvable `PowerMod[9, 1/2, 2^21]`, `PowerMod[1009^2, 1/2, 1009^3]` and
+  `PowerMod[1, 1/3, 1000003]`; PowerMod#1–#3); a root degree with a prime
+  factor above 2^20 that needs a discrete log leaves the call unevaluated
+  without a message.
+- Messages, as in the reference (each leaves the call unevaluated):
+  - `PowerMod::ninv` when the base is not invertible;
+  - `PowerMod::root` when no modular root exists;
+  - `PowerMod::divz` for a zero modulus;
+  - `PowerMod::pmod` for an inexact argument, a non-integer base or modulus, or a non-rational exponent;
+  - `PowerMod::argr` / `::argrx` for a wrong argument count.
+- **A negative integer modulus** stays unevaluated, as in the reference. It used to be read as `|m|`. The packed path declines it, and `Compile` already bailed.
+- **Gaussian integers** (integer exponent): a Gaussian base and/or modulus is reduced with `Mod`'s nearest quotient after every product (`gi_powmod`): `PowerMod[1 + I, 3, 5]` → `-2 + 2 I`, `PowerMod[2, 10, 2 + I]` → `-1`.
+  - This agrees with the reference on 399 of 400 random cases. The remaining one is a rounding tie in the final reduction, with an equally valid representative.
+  - A machine route covers modulus components below 2¹⁶.
+  - **Deliberate difference:** the reference leaves a few invertible Gaussian bases unevaluated under a negative exponent; Mathilda answers them.
+- Machine fast path: a machine base, a non-negative exponent and a modulus below 2³² square-and-multiply in `uint64`. The `Do`-loop of 10^5 calls went from 0.050 s to 0.022 s (the reference 0.034 s).
+- `Compile`: the scalar form lowers to `OP_POWMOD_I`, and the array form `PowerMod[v, e, m]` delegates to `ndint_powermod` through `A_NDFN`. That takes it out of the coverage BASELINE.
 - Allows threading over lists natively.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
+**See also:** [Compile](../../control-flow/Compile/), [Mod](../../arithmetic/Mod/), [Do](../../control-flow/Do/)
+
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on modular exponentiation and modular inverses.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on the extended Euclidean algorithm.
 - A. Tonelli, "Bemerkung über die Auflösung quadratischer Congruenzen", Göttinger Nachrichten, 1891; D. Shanks, "Five number-theoretic algorithms", 1973.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_modular.c`](https://github.com/stblake/mathilda/blob/main/tests/test_modular.c)
-- Tests: [`tests/test_multiplicative_order.c`](https://github.com/stblake/mathilda/blob/main/tests/test_multiplicative_order.c)
+- Tests: [`tests/test_congruence_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_congruence_review.c)
 
 ## Notes & additional examples
 

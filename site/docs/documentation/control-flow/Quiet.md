@@ -7,7 +7,11 @@
 
 **`Quiet[expr]`**
 
-evaluates expr with messages suppressed and returns its value. Quiet\[expr, spec\] suppresses all messages regardless of spec.
+evaluates expr with messages suppressed and returns its value.
+
+**`Quiet[expr, {s1::t1, ...}]`**
+
+suppresses only the named messages (General::t names t under every head; All and None also work). A suppressed message is not seen by a Check outside the Quiet, so Check\[Quiet\[1/0\]; 5, 7\] is 5.
 
 ## Examples (4)
 
@@ -39,6 +43,10 @@ In[4]:= Quiet[Log[0]]
 Out[4]= -Infinity
 ```
 
+## Options & behaviour
+
+**Wave 5 G8.** A spec that is not `All`, `None`, a message name, a message group (a string) or a list of names is `Quiet::anmlist` (`Quiet[1/0, Power]`), and the call stays unevaluated.
+
 ## Implementation notes
 
 **Algorithm.** `Quiet` is `HoldAll, Protected`, so the argument is evaluated
@@ -62,21 +70,22 @@ leave messages silenced for the rest of the session.
 affects only the *display* of diagnostics; it changes neither the value computed
 nor whether a message is considered to have fired.
 
-- `HoldAll`, so the argument is evaluated under the suppression, not before it.
-- A message still *fires* while suppressed (an enclosing `Check` sees it); only the printing is silenced.
+- `HoldAll`, so the argument is evaluated under the suppression, not before it. The `spec` is read as written: a symbol whose value is a list of messages names nothing, as in the reference.
+- A suppressed message is hidden from every `Check` *outside* the `Quiet`, and seen by a `Check` *inside* it: `Check[Quiet[1/0]; 5, 7]` is `5`, while `Quiet[Check[1/0; 5, 7]]` is `7`. It is not added to `$MessageList`.
+- `Quiet[expr, moff, mon]`: the third argument (messages to switch back on) is ignored.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Check](../../control-flow/Check/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Check](../../control-flow/Check/), [$MessageList](../../control-flow/$MessageList/)
 
 - Source: [`src/message.c`](https://github.com/stblake/mathilda/blob/main/src/message.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
-- Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
-- Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
-- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 
 ## Notes & additional examples
 

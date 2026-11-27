@@ -122,14 +122,14 @@ clip the curve.
 
 ## References
 
-**See also:** [Show](../../graphics/Show/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/), [UnitStep](../../elementary-functions/UnitStep/), [Sign](../../arithmetic/Sign/), [PolarPlot](../../graphics/PolarPlot/)
 
 - Source: [`src/graphics/plot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/plot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 - Tests: [`tests/test_graphics_sampling.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_sampling.c)
-- Tests: [`tests/test_manipulate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_manipulate.c)
 
 ## Notes & additional examples
 

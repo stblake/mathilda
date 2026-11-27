@@ -37,7 +37,7 @@ In[3]:= LucasL[-11.]
 Out[3]= -199.0
 
 In[4]:= N[LucasL[11/3], 50]
-Out[4]= 5.92396265296195541013569786219401262875198554223617
+Out[4]= 5.9239626529619554101356978621940126287519855422362
 ```
 
 ### Applications (5)
@@ -56,7 +56,7 @@ In[8]:= LucasL[-7]
 Out[8]= -29
 
 In[9]:= N[LucasL[20]/LucasL[19], 20]
-Out[9]= 1.61803401433308375228
+Out[9]= 1.6180340143330837523
 ```
 
 ## Algorithm
@@ -117,10 +117,10 @@ Memory: the builtin honours the ownership contract -- it never frees `res`, retu
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_lucas.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lucas.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

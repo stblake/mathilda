@@ -87,7 +87,7 @@ Out[11]= 1.0
 - Computed per strongly connected component: each component `C` with
   `|C| > 1` gets its Perron vector scaled to total
   `(|C| - 1)/Σ(|C'| - 1)`; single-vertex components get 0, so a DAG gives all
-  zeros (*reverse-engineered*: reproduces Wolfram exactly on every
+  zeros (*reverse-engineered*: reproduces the reference exactly on every
   disconnected / non-strongly-connected case tried, e.g. `K4 ⊔ K3 ⊔ K2` totals
   3:2:1).
 - Weights ignored.
@@ -101,6 +101,7 @@ Out[11]= 1.0
 
 - Source: [`src/graph/gmet_spectral.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_spectral.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

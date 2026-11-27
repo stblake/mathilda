@@ -96,10 +96,10 @@ returning a `~1e16` garbage answer.
 
 - Solves `x = a A^T x + b`, with `b` = 1 by default, a number, or a list.
   Weights ignored.
-- Answered even beyond the convergence radius, like Wolfram (`K4` with
+- Answered even beyond the convergence radius, like the reference (`K4` with
   `a = 1/2` gives `-2`); uses a dense LAPACK solve, `n <= 4000`. A system
   singular up to rounding (LU pivot ratio below `1e-12`, e.g. `K4` with
-  `a = 1/3`) is left unevaluated. Mathematica 15 returns rounding noise there
+  `a = 1/3`) is left unevaluated. The reference returns rounding noise there
   (about `1.8*10^16` per vertex for `K4`, `a = 1/3`).
 - No edges, or an exact `a = 0`, return `b` exactly.
 

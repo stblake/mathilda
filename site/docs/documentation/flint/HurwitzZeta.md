@@ -15,7 +15,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FLINT`HurwitzZeta[2, 1/2]
-Out[1]= 4.934802200544679
+Out[1]= 4.9348
 ```
 
 ## Implementation notes

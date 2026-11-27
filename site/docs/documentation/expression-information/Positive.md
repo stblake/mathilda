@@ -98,14 +98,14 @@ machine precision is classified by its machine sign. Attributes `Listable`,
 
 ## References
 
-**See also:** [NumericQ](../../expression-information/NumericQ/), [Negative](../../expression-information/Negative/), [NonNegative](../../expression-information/NonNegative/), [NonPositive](../../expression-information/NonPositive/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [NumericQ](../../expression-information/NumericQ/), [Negative](../../expression-information/Negative/), [NonNegative](../../expression-information/NonNegative/), [NonPositive](../../expression-information/NonPositive/), [UnitStep](../../elementary-functions/UnitStep/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
+- Tests: [`tests/test_nasser_2026_11.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nasser_2026_11.c)
 - Tests: [`tests/test_ndarray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_positive.c`](https://github.com/stblake/mathilda/blob/main/tests/test_positive.c)
 
 ## Notes & additional examples
 

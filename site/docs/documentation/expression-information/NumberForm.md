@@ -67,6 +67,10 @@ In[8]:= FullForm[NumberForm[1.23, 2]]
 Out[8]= NumberForm[1.23, 2]
 ```
 
+## Options & behaviour
+
+- A machine real shows at most 16 significant digits, its precision: `NumberForm[0.1, 20]` is `0.1` (audit NumberForm#1).
+
 ## Algorithm
 
 ```text
@@ -131,6 +135,7 @@ evaluation.
 
 - Source: [`src/numberform.c`](https://github.com/stblake/mathilda/blob/main/src/numberform.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_numberform.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numberform.c)
 - Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
 

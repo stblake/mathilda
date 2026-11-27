@@ -7,18 +7,11 @@
 
 **`PrimitiveRoot[n]`**
 
-gives the smallest primitive root of n -- a generator of the multiplicative group (Z/nZ)\* of units modulo n.
+gives the smallest primitive root of n: a generator of the unit group (Z/nZ)\*.
 
 **`PrimitiveRoot[n, k]`**
 
-gives the smallest primitive root of n greater than or equal to k.
-
-<details>
-<summary>Notes</summary>
-
-A primitive root exists (and PrimitiveRoot returns a value) only when the group is cyclic, that is when n is 2, 4, an odd prime power p^k, or twice an odd prime power 2 p^k; otherwise the result is unevaluated.
-
-</details>
+the smallest primitive root of n that is \>= k. One exists only for n = 2, 4, p^k or 2 p^k (p an odd prime); otherwise unevaluated. An argument that is not an integer \> 1 (\> 0 for k) draws PrimitiveRoot::intg. Listable.
 
 ## Examples (11)
 
@@ -65,6 +58,12 @@ In[11]:= PrimitiveRoot[8]
 Out[11]= PrimitiveRoot[8]
 ```
 
+## Options & behaviour
+
+When Pollard rho cannot split p - 1 within its budget, the FactorInteger engine
+(`facint_factor_complete`, as MultiplicativeOrder uses) proves the factorisation:
+`PrimitiveRoot[2000000000005408000000000197359]` is 11.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_primitiveroot` returns the smallest primitive root of `n` ≥ an optional second-argument start (`PrimitiveRoot[n]` / `PrimitiveRoot[n, k]`). It first classifies `n` with `pr_classify` to confirm the unit group `(Z/nZ)*` is cyclic (i.e. `n ∈ {1, 2, 4, p^e, 2p^e}` for odd prime p), then computes `φ(n)` and its distinct prime divisors. `pr_smallest_primitive_root` scans candidates `g`, testing each with `pr_is_primitive_root`: `g` is a primitive root iff `gcd(g, n) = 1` and `g^(φ(n)/q) ≢ 1 (mod n)` for every prime `q | φ(n)` (via `mpz_powm`). Non-integer numeric input emits `PrimitiveRoot::intg`; `n < 2` likewise; wrong arg count emits `PrimitiveRoot::argt`; symbolic input returns unevaluated.
@@ -80,7 +79,7 @@ Out[11]= PrimitiveRoot[8]
 - The 1-argument form returns a canonical primitive root: smallest for
   $n \in \{2, 4\}$ and odd prime powers; for $n = 2 p^k$ the formula
   $g$ if $g$ is odd else $g + p^k$ is applied, where $g$ is the smallest
-  primitive root of $p^k$. This matches Mathematica's convention so that,
+  primitive root of $p^k$. This matches the reference's convention so that,
   e.g. `PrimitiveRoot[10] == 7` while `PrimitiveRoot[10, 1] == 3`.
 - The 2-argument form walks forward from `k`; if `k > n - 1` the call is
   left unevaluated.
@@ -101,6 +100,7 @@ Out[11]= PrimitiveRoot[8]
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
 - Tests: [`tests/test_multiplicative_order.c`](https://github.com/stblake/mathilda/blob/main/tests/test_multiplicative_order.c)
 - Tests: [`tests/test_primitive_root.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primitive_root.c)

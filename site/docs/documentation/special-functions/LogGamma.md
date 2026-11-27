@@ -67,7 +67,7 @@ Arbitrary precision
 
 ```mathematica
 In[8]:= N[LogGamma[100], 40]
-Out[8]= 359.13420536957539877604401046028690961264
+Out[8]= 359.1342053695753987760440104602869096126
 ```
 
 The continuous branch: the imaginary part keeps growing where Log[Gamma] wraps
@@ -88,7 +88,7 @@ Arbitrary-precision complex through Stirling's series
 
 ```mathematica
 In[11]:= N[LogGamma[1 + I], 30]
-Out[11]= -0.6509231993018563388852168315042 - 0.3016403204675331978875316577968*I
+Out[11]= -0.650923199301856338885216831504 - 0.301640320467533197887531657797*I
 ```
 
 The derivative is the digamma function
@@ -97,6 +97,10 @@ The derivative is the digamma function
 In[12]:= D[LogGamma[z], z]
 Out[12]= PolyGamma[0, z]
 ```
+
+## Options & behaviour
+
+A machine argument whose value leaves the double range gives the 53-bit extended-exponent real (LogGamma[1.*^307] ~ 7.05894*^309) instead of staying unevaluated.
 
 ## Algorithm
 
@@ -193,10 +197,10 @@ An `Interval` argument routes through `interval_apply_function`.
 - T. J. Dekker, *A floating-point technique for extending the available precision*, Numer. Math. 18 (1971) 224–242.
 - Source: [`src/special_functions/loggamma.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/loggamma.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_fullsimplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fullsimplify.c)
-- Tests: [`tests/test_gamma_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gamma_machine.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

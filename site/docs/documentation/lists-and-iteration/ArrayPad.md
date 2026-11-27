@@ -102,11 +102,14 @@ array leaves the call unevaluated.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [PadRight](../../structural-manipulation/PadRight/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/list/array_pad.c`](https://github.com/stblake/mathilda/blob/main/src/list/array_pad.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
 - Tests: [`tests/test_array_pad.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_pad.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 
 ## Notes & additional examples
 

@@ -60,7 +60,7 @@ Half-integer orders close in elementary functions
 
 ```mathematica
 In[7]:= BesselY[3/2, x]
-Out[7]= -(Cos[x] Sqrt[2/(Pi x)])/x - Sin[x] Sqrt[2/(Pi x)]
+Out[7]= -(Sqrt[2/Pi] Cos[x])/x^(3/2) - (Sqrt[2/Pi] Sin[x])/Sqrt[x]
 ```
 
 Negative integer order reflects: Y_{-n} = (-1)^n Y_n
@@ -102,14 +102,14 @@ Fifty digits
 
 ```mathematica
 In[13]:= N[BesselY[0, 1], 50]
-Out[13]= 0.0882569642156769579829267660235151628278175230906755
+Out[13]= 0.088256964215676957982926766023515162827817523090676
 ```
 
 The Wronskian J_1 Y_0 - J_0 Y_1 = 2/(Pi z) holds to working precision
 
 ```mathematica
 In[14]:= N[BesselJ[1, 5] BesselY[0, 5] - BesselJ[0, 5] BesselY[1, 5] - 2/(5 Pi), 30]
-Out[14]= 2.138211768073756516912429173721e-50
+Out[14]= 0.*^-30
 ```
 
 No parity fold: the negative axis is a branch cut
@@ -147,10 +147,10 @@ Out[16]= BesselY[11/2, 1]
 - N. M. Temme, On the numerical evaluation of the modified Bessel function of the third kind, J. Comput. Phys. 19 (1975) 324-337.
 - Source: [`src/special_functions/bessel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bessel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_bessely.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bessely.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m61_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m61_stress.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

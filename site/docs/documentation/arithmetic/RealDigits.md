@@ -129,6 +129,11 @@ In[17]:= RealDigits[Pi]
 Out[17]= RealDigits[Pi]
 ```
 
+## Options & behaviour
+
+A machine real's digits are those of its shortest round-trip decimal, zero padded
+(`RealDigits[1.*^-20]` is `{{1, 0, ...}, -19}`, not sixteen 9s); `DigitCount` follows.
+
 ## Algorithm
 
 real.c
@@ -218,10 +223,11 @@ Zero is handled separately. Exact `0` gives `{{0}, 0}`. Inexact zero gives `{{0}
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [FromDigits](../../arithmetic/FromDigits/)
+**See also:** [Rational](../../arithmetic/Rational/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [FromDigits](../../arithmetic/FromDigits/), [DigitCount](../../arithmetic/DigitCount/)
 
 - Source: [`src/real.c`](https://github.com/stblake/mathilda/blob/main/src/real.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_real_digits.c`](https://github.com/stblake/mathilda/blob/main/tests/test_real_digits.c)
 
 ## Notes & additional examples

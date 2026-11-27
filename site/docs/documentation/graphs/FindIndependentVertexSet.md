@@ -105,7 +105,7 @@ Out[11]= {{3, 6}, {2, 5}, {1, 4}}
   20000, so a huge non-bipartite sparse input (e.g.
   `RandomGraph[{200000, 300000}]`) returns unevaluated in bounded memory rather
   than exhausting it. The `TimeConstrained` deadline is polled.
-- Weighted graphs: optimizes cardinality, as the Wolfram documentation states.
+- Weighted graphs: optimizes cardinality, as the reference documentation states.
 
 **Attributes:** `Protected`.
 
@@ -116,6 +116,7 @@ Out[11]= {{3, 6}, {2, 5}, {1, 4}}
 - F. V. Fomin, F. Grandoni and D. Kratsch, *A measure and conquer approach for the analysis of exact algorithms*, J. ACM **56**(5) (2009) Art. 25.
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

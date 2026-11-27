@@ -7,7 +7,7 @@
 
 **`RemoveAlphaChannel[image]`**
 
-drops the alpha channel. RemoveAlphaChannel\[image, b\] instead COMPOSITES over a background of brightness b, which is the difference between forgetting the transparency and resolving it: a half-transparent white pixel over black is grey, where dropping alpha would leave it white.
+drops the alpha channel. RemoveAlphaChannel\[image, b\] (a level or a colour) instead COMPOSITES over a background of brightness b, which is the difference between forgetting the transparency and resolving it: a half-transparent white pixel over black is grey, where dropping alpha would leave it white.
 
 ## Examples (7)
 
@@ -76,6 +76,7 @@ alpha channel is returned with its colour channels intact (the composite reads
 
 - Source: [`src/imagecompose.c`](https://github.com/stblake/mathilda/blob/main/src/imagecompose.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

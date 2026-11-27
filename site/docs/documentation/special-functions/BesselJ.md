@@ -55,7 +55,7 @@ Half-integer orders close in elementary functions
 
 ```mathematica
 In[6]:= BesselJ[5/2, x]
-Out[6]= -Sin[x] Sqrt[2/(Pi x)] + (3 (-Cos[x] Sqrt[2/(Pi x)] + (Sin[x] Sqrt[2/(Pi x)])/x))/x
+Out[6]= -(Sqrt[2/Pi] Sin[x])/Sqrt[x] + (3 (-(Sqrt[2/Pi] Cos[x])/Sqrt[x] + (Sqrt[2/Pi] Sin[x])/x^(3/2)))/x
 ```
 
 Integer-order parity J_n(-z) = (-1)^n J_n(z)
@@ -125,7 +125,7 @@ Numericalise explicitly instead
 
 ```mathematica
 In[16]:= N[BesselJ[11/2, 1]]
-Out[16]= 7.38531e-05
+Out[16]= 0.0000738531
 ```
 
 ## Performance
@@ -163,10 +163,10 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - I. J. Thompson and A. R. Barnett, Modified Bessel functions I_nu(z) and K_nu(z) of real order and complex argument, to selected accuracy, Comput. Phys. Commun. 47 (1987) 245-257.
 - Source: [`src/special_functions/bessel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bessel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m61_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m61_stress.c)
 
 ## Notes & additional examples
 

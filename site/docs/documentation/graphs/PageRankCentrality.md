@@ -69,6 +69,10 @@ In[10]:= Total[PageRankCentrality[PathGraph[{1, 2, 3, 4, 5}]]]
 Out[10]= 1.0
 ```
 
+## Options & behaviour
+
+- `PageRankCentrality[g, alpha, beta]` with a positive scalar `beta` (a uniform initial centrality) is the two-argument answer; a per-vertex `beta` list is not implemented.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_pagerank_centrality` accepts `[g]` or `[g, a]` with damping `0 <= a <= 1`, default `0.85`. It solves `x = a P^T x + (1 - a)/n` with `P` the row-stochastic walk matrix, by power iteration from the uniform vector. A vertex with no out-arc (dangling) jumps uniformly: each step adds `a * (sum of dangling mass) / n` to the teleport term. After every pull the vector is renormalized to sum 1 before the L1 change is measured, and iteration stops when that change falls below `1e-14` (or after 10000 steps). An undirected edge counts as an arc each way, and `EdgeWeight` is ignored.
@@ -81,7 +85,7 @@ Out[10]= 1.0
   normalized to `Total[x] = 1`. Default `a = 0.85`; requires `0 <= a <= 1`
   (otherwise unevaluated). Weights ignored.
 - Computed by (Jacobi) iteration with a correct stopping rule, converged to
-  `1e-14` (Wolfram stops near `1e-9`, so they agree to ~9 digits).
+  `1e-14` (the reference stops near `1e-9`, so they agree to ~9 digits).
 
 **Attributes:** `Protected`.
 
@@ -90,6 +94,7 @@ Out[10]= 1.0
 - S. Brin and L. Page, *The anatomy of a large-scale hypertextual Web search engine*, Computer Networks and ISDN Systems **30** (1998) 107-117.
 - Source: [`src/graph/gmet_spectral.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_spectral.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

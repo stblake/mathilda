@@ -7,13 +7,13 @@
 
 **`Abs[z]`**
 
-gives the absolute value (modulus) of numeric z, Sqrt\[Re\[z\]^2 + Im\[z\]^2\] for complex z.
+gives the absolute value (modulus) of numeric z, Sqrt\[Re\[z\]^2 + Im\[z\]^2\] for complex z; exact constants evaluate by a certified sign test (Abs\[Pi - 4\] = 4 - Pi).
 
-## Examples (18)
+## Examples (21)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,83 +36,96 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (11)
 
 ```mathematica
-In[8]:= Abs[-5]
-Out[8]= 5
+In[11]:= Abs[-5]
+Out[11]= 5
 ```
 
 The modulus of a Gaussian integer, exactly
 
 ```mathematica
-In[9]:= Abs[3 + 4 I]
-Out[9]= 5
+In[12]:= Abs[3 + 4 I]
+Out[12]= 5
 ```
 
 Listable
 
 ```mathematica
-In[10]:= Abs[{-1, 2, -3/4}]
-Out[10]= {1, 2, 3/4}
+In[13]:= Abs[{-1, 2, -3/4}]
+Out[13]= {1, 2, 3/4}
 ```
 
 |1 + I|^10 = Sqrt[2]^10
 
 ```mathematica
-In[11]:= Abs[(1 + I)^10]
-Out[11]= 32
+In[14]:= Abs[(1 + I)^10]
+Out[14]= 32
 ```
 
 The modulus of an exact complex expression
 
 ```mathematica
-In[12]:= Abs[Sqrt[2] + Sqrt[3] I]
-Out[12]= Sqrt[5]
+In[15]:= Abs[Sqrt[2] + Sqrt[3] I]
+Out[15]= Sqrt[5]
 ```
 
 |-2^63| does not fit an int64, so it becomes a bignum
 
 ```mathematica
-In[13]:= Abs[-9223372036854775807 - 1]
-Out[13]= 9223372036854775808
+In[16]:= Abs[-9223372036854775807 - 1]
+Out[16]= 9223372036854775808
 ```
 
 A negative real Root stays an exact algebraic number
 
 ```mathematica
-In[14]:= Abs[Root[#^3 - 2 # + 1 &, 1]]
-Out[14]= -Root[#1^3 - 2 #1 + 1 &, 1]
+In[17]:= Abs[Root[#^3 - 2 # + 1 &, 1]]
+Out[17]= -Root[#1^3 - 2 #1 + 1 &, 1]
 ```
 
 Interval arithmetic
 
 ```mathematica
-In[15]:= Abs[Interval[{-2, 1}]]
-Out[15]= Interval[{0, 2}]
+In[18]:= Abs[Interval[{-2, 1}]]
+Out[18]= Interval[{0, 2}]
 ```
 
 An MPFR complex goes through mpfr_hypot at 40 digits
 
 ```mathematica
-In[16]:= Abs[N[Gamma[1/3 + 2 I], 40]]
-Out[16]= 0.096659594257326641410227978598687975893249
+In[19]:= Abs[N[Gamma[1/3 + 2 I], 40]]
+Out[19]= 0.09665959425732664141022797859868797589325
 ```
 
 The int64 kernel keeps integers exact
 
 ```mathematica
-In[17]:= Abs[NDArray[{-1, 2, -3}, DataType -> "int64"]]
-Out[17]= NDArray[{1, 2, 3}]
+In[20]:= Abs[NDArray[{-1, 2, -3}, DataType -> "int64"]]
+Out[20]= NDArray[{1, 2, 3}]
 ```
 
 Not yet evaluated: exact real constants other than rationals stay as they are
 
 ```mathematica
-In[18]:= Abs[Sqrt[2]]
-Out[18]= Abs[Sqrt[2]]
+In[21]:= Abs[Sqrt[2]]
+Out[21]= Sqrt[2]
 ```
 
 ## Performance
@@ -121,12 +134,12 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 | case | Mathilda | Wolfram | Python |
 |---|---:|---:|---:|
+| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
+| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
+| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
 | NI 50-digit Gaussian | 6.87 s | 2.11 s | 1.1 s |
 | NI 2-D ridge | 2.54 s | 43.5 s | 0.685 s |
-| NI oscillatory k=40 | 0.515 s | 4.05 s | 0.002 s |
-| NI oscillatory k=200 | 0.477 s | 21.5 s | 0.002 s |
-| NI oscillatory k=1000 | 0.389 s | 140 s | 0.002 s |
-| NI oscillatory k=1001 nonzero | 0.382 s | 1.03 s | 0.626 s |
+| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
 
 ## Implementation notes
 
@@ -145,9 +158,9 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 
 ## Notes & additional examples
 

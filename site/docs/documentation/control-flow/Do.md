@@ -35,7 +35,7 @@ iterates over multiple variables, with the rightmost varying fastest.
 
 **`Break[]`**
 
-inside expr exits the innermost Do loop.
+inside expr exits the Do (all of a multi-iterator Do).
 
 **`Continue[]`**
 
@@ -43,7 +43,7 @@ inside expr skips the rest of expr and proceeds to the next iteration.
 
 **`Return[v]`**
 
-inside expr causes the enclosing function to yield v; Do itself returns Null.
+inside expr exits the Do (all of a multi-iterator Do), which then gives v; it does not leave the enclosing function. Otherwise Do returns Null.
 
 <details>
 <summary>Notes</summary>
@@ -74,6 +74,12 @@ In[4]:= (p = 1; Do[p = p*2, {3}]; p)
 Out[4]= 8
 ```
 
+## Options & behaviour
+
+**Wave 4 G8.** A symbolic range whose length is known, `{i, a, a + 2}` ((imax - imin)/di an explicit number), iterates over its values `a, 1 + a, 2 + a` (Table too).
+
+**Wave 5 G8.** An iterator whose bounds are not numbers is `Do::iterb` ("Iterator {i, x} does not have appropriate bounds.") and leaves the call unevaluated.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_do` is `ATTR_HOLDALL`, so the body and iterator spec are re-evaluated on every pass rather than once at call time. A multi-spec `Do[expr, s1,...,sk]` is rewritten as nested two-spec `Do[Do[expr, sk], s1,...,s_{k-1}]` and handed back to the evaluator, reducing every case to a single iterator. The spec is parsed by the shared `iter_spec_parse` into an `IterSpec` (kinds `COUNT` for `n`/`{n}`, `RANGE` for `{i,imin,imax,di}` with defaults, `LIST` for `{i,{...}}`); numeric bounds are resolved to doubles by `iter_spec_resolve_numeric`, with `Infinity` allowed for unbounded loops.
@@ -84,7 +90,7 @@ Out[4]= 8
 
 - `HoldAll`, evaluating its body only after arguments are substituted.
 - Employs exact dynamic iteration identical to `Table` but discards the evaluated results, returning `Null`.
-- Supports explicit break states (`Return`, `Break`, `Continue`, `Throw`, `Abort`, `Quit`).
+- Supports explicit break states (`Return`, `Break`, `Continue`, `Throw`, `Abort`, `Quit`). `Return[v]` exits only the `Do`, which yields `v`. A multi-iterator `Do[body, s1, s2, ...]` is one loop: `Break[]` and `Return` leave all of it.
 - Can execute an infinite loop using `Do[expr, Infinity]`.
 - Numeric symbolic bounds (`Do[..., {x, 0, 2 Pi, Pi/2}]`) iterate the lattice
   up to the bound, as `Table` does; the loop used to run forever because its
@@ -121,14 +127,14 @@ Out[4]= 8
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [Return](../../control-flow/Return/), [Break](../../control-flow/Break/), [Continue](../../control-flow/Continue/), [Throw](../../control-flow/Throw/), [Pi](../../mathematical-constants/Pi/), [For](../../control-flow/For/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [Return](../../control-flow/Return/), [Break](../../control-flow/Break/), [Continue](../../control-flow/Continue/), [Throw](../../control-flow/Throw/), [Abort](../../control-flow/Abort/), [Quit](../../control-flow/Quit/)
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 
 ## Notes & additional examples
 

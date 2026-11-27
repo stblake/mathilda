@@ -1,7 +1,7 @@
 # Frame
 
-!!! note "Status: Experimental"
-    present and registered, but lightly documented and not yet covered by dedicated tests.
+!!! success "Status: Stable"
+    documented, exercised by the test suite and/or worked examples, with no known limitations recorded.
 
 ## Description
 
@@ -26,7 +26,7 @@ A bare option keyword -- no attributes, not even Protected
 
 ```mathematica
 In[1]:= Attributes[Frame]
-Out[1]= {}
+Out[1]= {Protected}
 ```
 
 A framed plot is still a Graphics object
@@ -55,7 +55,7 @@ in principle be reassigned. It is meaningful only inside a graphics/plot call; o
 own it evaluates to itself. Companion keywords are `FrameTicks`, `FrameLabel`, `Axes`
 and `AxesLabel`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

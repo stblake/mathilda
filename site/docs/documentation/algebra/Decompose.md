@@ -26,7 +26,7 @@ In[3]:= Decompose[x^4 + 2 x^3 + 3 x^2 + 2 x + 5, x]
 Out[3]= {5 + 2 x + x^2, x + x^2}
 
 In[4]:= Decompose[x^6, x]
-Out[4]= {x^6}
+Out[4]= {x^2, x^3}
 ```
 
 ## Implementation notes
@@ -44,6 +44,7 @@ Out[4]= {x^6}
 - D. Kozen and S. Landau, "Polynomial Decomposition Algorithms", J. Symbolic Computation 7 (1989).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
 
 ## Notes & additional examples

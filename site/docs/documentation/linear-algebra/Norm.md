@@ -7,7 +7,7 @@
 
 **`Norm[expr]`**
 
-gives the 2-norm of a number, vector, or matrix (Frobenius norm for matrices).
+gives the 2-norm of a number, vector, or matrix (for a matrix the spectral norm, its largest singular value -- exact as a radical or Root for an exact matrix).
 
 **`Norm[expr, p]`**
 
@@ -58,8 +58,33 @@ In[11]:= Norm[{1, 2, 3, 4}, 3]
 Out[11]= 10^(2/3)
 
 In[12]:= N[Norm[{1, 2, 3}], 40]
-Out[12]= 3.7416573867739413855837487323165493017559
+Out[12]= 3.741657386773941385583748732316549301756
 ```
+
+## Options & behaviour
+
+### Norm: the spectral norm of an exact, symbolic or MPFR matrix
+`Norm[m]` (`Norm[m, 2]`) of an exact or symbolic matrix is `Sqrt` of the
+largest eigenvalue of the smaller Gram matrix `m . m^H` / `m^H . m`, in the
+reference's form: `Norm[{{4, 1}, {0, 5}}]` is `Sqrt[21 + Sqrt[41]]`,
+`Norm[{{1, 2, 3}, {4, 5, 6}}]` is `Sqrt[(91 + Sqrt[8065])/2]`, a 3 x 3 gives
+`Sqrt[Root[...]]`, and a symbolic matrix a `Max` over the `Sqrt` of every
+eigenvalue (it has no order). An MPFR matrix answers its largest singular value
+(one-sided Jacobi) at the input precision; both were left unevaluated.
+
+### Norm: symbolic entries, and a one-element vector or 1 x 1 matrix
+A symbolic `SparseArray` answers as its `Normal` does, and both now agree with
+the reference head for head: the numeric factor of an entry comes out of `Abs`
+(`Norm[SparseArray[{{2 xb}}], 1]`, `..., Infinity]` and `..., "Frobenius"]` are
+`2 Abs[xb]`, where `Abs[2 xb]` was given), and a single nonzero entry's 2-norm
+is `Abs[x]`, not `Sqrt[Abs[x]^2]`: `Norm[{x}]`, `Norm[{x, 0}]`,
+`Norm[{{x}}, "Frobenius"]` and `Norm[{x}, 3]` are `Abs[x]`. Neither is a `Norm`
+rule. They are the reference's general `Abs` rule (a product's numeric factors
+split off, see `Abs` in arithmetic.md) and `Power` rule
+(`(Abs[u]^p)^q = Abs[u]^(p q)` for exact rationals). The matrix 2-norm of
+`{{x}}` stays `Sqrt[x Conjugate[x]]`, the largest singular value, as there.
+
+- A string order other than `"Frobenius"` is `Norm::ptype`, unevaluated. A scalar's `Norm[x, p]` is `Abs[x]` for every order `p`.
 
 ## Algorithm
 
@@ -70,9 +95,16 @@ Vector and matrix norms.
   Norm[v]       vector  -> 2-norm
   Norm[v, p]    vector  -> p-norm, also Infinity
   Norm[m, "Frobenius"]  -> Frobenius norm (works on any tensor rank)
-```
 
-Other matrix norms (SVD-based 2-norm, etc.) are not yet implemented and fall through to NULL so the call stays symbolic.
+  Norm[m] / Norm[m, 2]  -> the spectral norm, the largest singular value:
+      machine   LAPACK (ndla_matrix_norm_direct),
+      MPFR      svd_mpfr_values at the input precision,
+      exact / symbolic   Sqrt of the largest eigenvalue of the smaller Gram
+                matrix m.m^H or m^H.m, as the reference answers it:
+                Norm[{{4, 1}, {0, 5}}] is Sqrt[21 + Sqrt[41]], a 3 x 3
+                gives Sqrt[Root[...]], and a symbolic matrix a Max of the
+                Sqrt of every eigenvalue.
+```
 
 ## Implementation notes
 
@@ -85,7 +117,13 @@ Other matrix norms (SVD-based 2-norm, etc.) are not yet implemented and fall thr
 - For vectors, `Norm[v]` defaults to the 2-norm: `Sqrt[v . Conjugate[v]]`.
 - For vectors, `Norm[v, p]` is `Total[Abs[v]^p]^(1/p)`.
 - For vectors, `Norm[v, Infinity]` is the $\infty$-norm given by `Max[Abs[v]]`.
+- A numeric `p < 1` is no norm (the triangle inequality fails; `p = 0` divides by zero): `Norm::ptype`, and the call stays unevaluated (audit Norm#1).
+- An infinite entry gives `Infinity` (`Norm[{Infinity, 1}]`), an `Indeterminate` one `Indeterminate`, through `Abs` of the infinities.
 - `Norm[m, "Frobenius"]` gives the Frobenius norm of a matrix `m`.
+- `Norm[m]` and `Norm[m, 2]` of a matrix are the spectral norm, the largest
+  singular value: LAPACK for machine numbers, the MPFR SVD at the input
+  precision for arbitrary-precision entries (an explicit `2` used to leave an
+  arbitrary-precision matrix unevaluated).
 - **Packed/NDArray fast path**: an inexact vector or matrix routes through the
   LAPACK-backed `ndla_norm` (`dlange`/`zlange`, and an SVD for the induced
   matrix 2-norm); `Norm` is on the packed-array `AWARE` list. A machine-precision
@@ -113,14 +151,14 @@ Other matrix norms (SVD-based 2-norm, etc.) are not yet implemented and fall thr
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Normalize](../../linear-algebra/Normalize/), [Real](../../other-advanced/Real/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [FindRoot](../../calculus/FindRoot/)
+**See also:** [Abs](../../arithmetic/Abs/), [List](../../other-advanced/List/), [Normalize](../../linear-algebra/Normalize/), [Real](../../other-advanced/Real/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [FindRoot](../../calculus/FindRoot/)
 
 - Source: [`src/linalg/norm.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/norm.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
-- Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_diagonal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 
 ## Notes & additional examples
 

@@ -1,29 +1,27 @@
 # Other & Advanced
 
-105 built-in function(s) in this category.
+102 built-in function(s) in this category.
 
 - [`$AutoArrayPacking`]($AutoArrayPacking.md) — $AutoArrayPacking  _(Stable)_
 - [`$AutoCompilation`]($AutoCompilation.md) — $AutoCompilation  _(Stable)_
 - [`$PlotLegendData`]($PlotLegendData.md) — $PlotLegendData[{color1, label1}, ...]  _(Stable)_
 - [`$PlotResample`]($PlotResample.md) — $PlotResample[var, {f...}, {plotPoints, maxRecursion, maxPlotPoints, mesh, regionFunction, exclusions, colorFunction, colorFunctionScaling, filling, fillingStyle}]  _(Experimental)_
 - [`$RaylibVerbose`]($RaylibVerbose.md) — $RaylibVerbose  _(Experimental)_
-- [`$StreamColorBar`]($StreamColorBar.md) — $StreamColorBar[speed_min, speed_max]  _(Experimental)_
-- [`AccuracyGoal`](AccuracyGoal.md) — AccuracyGoal  _(Experimental)_
+- [`$StreamColorBar`]($StreamColorBar.md) — $StreamColorBar[speed_min, speed_max]  _(Stable)_
+- [`AccuracyGoal`](AccuracyGoal.md) — AccuracyGoal  _(Stable)_
 - [`AiryAiPrime`](AiryAiPrime.md) — AiryAiPrime[z]  _(Stable)_
 - [`AiryBiPrime`](AiryBiPrime.md) — AiryBiPrime[z]  _(Stable)_
 - [`AspectRatio`](AspectRatio.md) — AspectRatio  _(Stable)_
 - [`BarSpacing`](BarSpacing.md) — BarSpacing  _(Experimental)_
-- [`BesselJZero`](BesselJZero.md) — BesselJZero[n, k] gives the k-th positive zero of BesselJ[n, x]. Stays symbolic for symbolic arguments.  _(Stable)_
 - [`Black`](Black.md) — Black  _(Experimental)_
 - [`Blue`](Blue.md) — Blue  _(Experimental)_
-- [`BooleanQ`](BooleanQ.md) — BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.  _(Experimental)_
+- [`BooleanQ`](BooleanQ.md) — BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.  _(Stable)_
 - [`Brown`](Brown.md) — Brown  _(Experimental)_
 - [`Byte`](Byte.md) — Byte  _(Stable)_
 - [`Character`](Character.md) — Character  _(Stable)_
 - [`ChartLabels`](ChartLabels.md) — ChartLabels  _(Experimental)_
 - [`ChartStyle`](ChartStyle.md) — ChartStyle  _(Experimental)_
-- [`ClassifierFunction`](ClassifierFunction.md) — ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and "Probabilities" to get one rule per class.  _(Stable)_
-- [`CoefficientArrays`](CoefficientArrays.md) — CoefficientArrays[polys, vars] gives the coefficient arrays of the polynomial system polys in the variables vars, grouped by total degree: element d + 1 holds every degree-d coefficient, so {b, m} = CoefficientArrays[eqs, vars] is the constant vector and coefficient matrix of a linear system. A degree-d coefficient sits at the index tuple naming its variables in non-decreasing order, every other permutation being 0; a list of polynomials carries the equation index as the leading axis. CoefficientArrays[poly, vars] treats a non-List first argument as a single polynomial. Option Modulus -> p reduces the coefficients. The arrays are dense Lists rather than SparseArrays.  _(Experimental)_
+- [`ClassifierFunction`](ClassifierFunction.md) — ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and "Probabilities" to get one rule per class, "TopProbabilities" (or {"TopProbabilities", n}) for those of nonzero probability most likely first, or "Decision" for the class.  _(Stable)_
 - [`ComplexQ`](ComplexQ.md) — ComplexQ[expr]  _(Experimental)_
 - [`ContourLabels`](ContourLabels.md) — ContourLabels  _(Experimental)_
 - [`ContourShading`](ContourShading.md) — ContourShading  _(Experimental)_
@@ -32,12 +30,12 @@
 - [`Cyan`](Cyan.md) — Cyan  _(Experimental)_
 - [`DataType`](DataType.md) — DataType[a]  _(Stable)_
 - [`DimensionReducerFunction`](DimensionReducerFunction.md) — DimensionReducerFunction[method, {means, loadings...}, featureCount, reducedDimension] is the reusable reducer DimensionReduction returns. Apply it to a feature vector, or to a matrix of them, to project into the reduced space.  _(Stable)_
-- [`EndOfFile`](EndOfFile.md) — EndOfFile  _(Experimental)_
-- [`ExactNumberQ`](ExactNumberQ.md) — ExactNumberQ[expr]  _(Experimental)_
+- [`EndOfFile`](EndOfFile.md) — EndOfFile  _(Stable)_
+- [`ExactNumberQ`](ExactNumberQ.md) — ExactNumberQ[expr]  _(Stable)_
 - [`Expression`](Expression.md) — Expression  _(Stable)_
 - [`File`](File.md) — File["name"]  _(Stable)_
 - [`FourierParameters`](FourierParameters.md) — FourierParameters is an option for Fourier and InverseFourier that  _(Experimental)_
-- [`Frame`](Frame.md) — Frame  _(Experimental)_
+- [`Frame`](Frame.md) — Frame  _(Stable)_
 - [`FrameStyle`](FrameStyle.md) — FrameStyle  _(Experimental)_
 - [`FrameTicks`](FrameTicks.md) — FrameTicks  _(Experimental)_
 - [`Gray`](Gray.md) — Gray  _(Experimental)_
@@ -45,8 +43,8 @@
 - [`HoldFirst`](HoldFirst.md) — HoldFirst  _(Experimental)_
 - [`HoldRest`](HoldRest.md) — HoldRest  _(Experimental)_
 - [`ImageSize`](ImageSize.md) — ImageSize  _(Experimental)_
-- [`InexactNumberQ`](InexactNumberQ.md) — InexactNumberQ[expr]  _(Experimental)_
-- [`InputStream`](InputStream.md) — InputStream["name", n]  _(Experimental)_
+- [`InexactNumberQ`](InexactNumberQ.md) — InexactNumberQ[expr]  _(Stable)_
+- [`InputStream`](InputStream.md) — InputStream["name", n]  _(Stable)_
 - [`Interval`](Interval.md) — Interval[{min, max}] represents the range of real values between min and max, inclusive. Interval[{a1,b1}, {a2,b2}, ...] is the union of the ranges. Arithmetic and elementary functions thread through intervals, producing rigorous enclosures; exact endpoints are kept exact.  _(Stable)_
 - [`IntervalIntersection`](IntervalIntersection.md) — IntervalIntersection[i1, i2, ...] gives the interval representing the intersection of the intervals ij (Interval[] if they are disjoint).  _(Stable)_
 - [`IntervalMemberQ`](IntervalMemberQ.md) — IntervalMemberQ[interval, x] gives True if x lies within interval, and False otherwise. IntervalMemberQ[interval, other] tests whether the interval other is wholly contained in interval.  _(Stable)_
@@ -65,7 +63,7 @@
 - [`LightYellow`](LightYellow.md) — LightYellow  _(Experimental)_
 - [`Lighting`](Lighting.md) — Lighting  _(Experimental)_
 - [`List`](List.md) — {e1, e2, ...} or List[e1, e2, ...]  _(Stable)_
-- [`MachineIntegerQ`](MachineIntegerQ.md) — MachineIntegerQ[expr]  _(Experimental)_
+- [`MachineIntegerQ`](MachineIntegerQ.md) — MachineIntegerQ[expr]  _(Stable)_
 - [`Magenta`](Magenta.md) — Magenta  _(Experimental)_
 - [`Modulus`](Modulus.md) — Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]  _(Experimental)_
 - [`NDArrayQ`](NDArrayQ.md) — NDArrayQ[expr]  _(Stable)_
@@ -74,17 +72,16 @@
 - [`NullWords`](NullWords.md) — NullWords  _(Experimental)_
 - [`Number`](Number.md) — Number  _(Stable)_
 - [`Orange`](Orange.md) — Orange  _(Experimental)_
-- [`OrderlessPatternSequence`](OrderlessPatternSequence.md) — OrderlessPatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, in any order, that together match p1, p2, ....  _(Experimental)_
-- [`OutputStream`](OutputStream.md) — OutputStream["name", n]  _(Experimental)_
+- [`OutputStream`](OutputStream.md) — OutputStream["name", n]  _(Stable)_
 - [`PDEClassify`](PDEClassify.md) — PDEClassify[eqn, u, {v1, v2}] classifies a second-order linear PDE by the discriminant Δ = B² − 4 A C of its principal part A u_{v1 v1} + B u_{v1 v2} + C u_{v2 v2}: "Hyperbolic" (Δ > 0, e.g. the wave equation), "Parabolic" (Δ == 0, e.g. the heat equation), or "Elliptic" (Δ < 0, e.g. Laplace's equation). Only the highest-order terms determine the type. A discriminant whose sign is not a decidable constant (a mixed-type / parameter-dependent equation such as Tricomi's y u_xx + u_yy == 0) leaves the call unevaluated.  _(Stable)_
-- [`PatternSequence`](PatternSequence.md) — PatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, each in turn matching p1, p2, ....  _(Experimental)_
+- [`PatternSequence`](PatternSequence.md) — PatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, each in turn matching p1, p2, ....  _(Stable)_
 - [`Pink`](Pink.md) — Pink  _(Experimental)_
 - [`PolynomialSqrt`](PolynomialSqrt.md) — PolynomialSqrt[p] gives a polynomial s with s^2 == p when p is a perfect square (every non-constant irreducible factor has even multiplicity; the numeric content is carried through Sqrt), and $Failed otherwise. PolynomialSqrt[p, x] treats p as a polynomial in x.  _(Stable)_
 - [`PrecisionGoal`](PrecisionGoal.md) — PrecisionGoal  _(Experimental)_
-- [`PredictorFunction`](PredictorFunction.md) — PredictorFunction[method, coefficients, featureCount] is the fitted object Predict returns. Apply it to a feature vector to get a prediction, or to "Method", "Coefficients" or "FeatureCount" to read it. A one-feature model also accepts a bare scalar.  _(Stable)_
+- [`PredictorFunction`](PredictorFunction.md) — PredictorFunction[method, params, featureCount, extra] is the fitted object Predict returns: method "LinearRegression" (params the coefficients, intercept first; extra 0) or "NearestNeighbors" (params the training rows; extra the neighbour count). Apply it to a feature vector to get a prediction, or to "Method", "Coefficients", "FeatureCount" or "Properties" to read it (NearestNeighbors also "NeighborCount" and "TrainingData"). A one-feature model also accepts a bare scalar.  _(Stable)_
 - [`Purple`](Purple.md) — Purple  _(Experimental)_
 - [`RatCanonPrototype`](RatCanonPrototype.md) — RatCanonPrototype[expr] (Phase-1 prototype) reduces a rational function over the differential/algebraic tower of expr via one FLINT reduction.  _(Stable)_
-- [`RationalQ`](RationalQ.md) — RationalQ[expr]  _(Experimental)_
+- [`RationalQ`](RationalQ.md) — RationalQ[expr]  _(Stable)_
 - [`Real`](Real.md) — Real  _(Stable)_
 - [`Reap`](Reap.md) — Reap[expr]  _(Stable)_
 - [`Record`](Record.md) — Record  _(Experimental)_
@@ -102,7 +99,7 @@
 - [`VectorPoints`](VectorPoints.md) — VectorPoints  _(Experimental)_
 - [`VectorScale`](VectorScale.md) — VectorScale  _(Experimental)_
 - [`VectorStyle`](VectorStyle.md) — VectorStyle  _(Experimental)_
-- [`Verbatim`](Verbatim.md) — Verbatim[expr] is a pattern object that matches expr taken literally: the pattern constructs inside expr (Blank, Pattern, ...) are not interpreted, so Verbatim[x_] matches only the literal expression x_.  _(Experimental)_
+- [`Verbatim`](Verbatim.md) — Verbatim[expr] is a pattern object that matches expr taken literally: the pattern constructs inside expr (Blank, Pattern, ...) are not interpreted, so Verbatim[x_] matches only the literal expression x_.  _(Stable)_
 - [`White`](White.md) — White  _(Experimental)_
 - [`Word`](Word.md) — Word  _(Experimental)_
 - [`WordSeparators`](WordSeparators.md) — WordSeparators  _(Experimental)_

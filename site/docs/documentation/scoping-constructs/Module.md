@@ -42,6 +42,10 @@ In[7]:= Module[{x = 1}, Do[x = x + 1/x, {5}]; x]
 Out[7]= 969581/272890
 ```
 
+## Options & behaviour
+
+- **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor `sym = v` (`Module[{f[1]}, 2]`) issues `Module::lvsym` and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
+
 ## Performance
 
 Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
@@ -64,21 +68,46 @@ The rename is applied to the body by `substitute_scoping`, a recursive tree walk
 
 - `HoldAll`, `Protected`.
 - Variables are renamed to `name$nnn` using `$ModuleNumber`.
+- **`$ModuleNumber` is a counter, read through `Internal`ModuleNumber[]`** (v0.6653).
+  The symbol holds the delayed OwnValue `$ModuleNumber :> Internal`ModuleNumber[]`, so
+  `Module` and `Unique` advance the counter without rewriting a definition or moving the
+  evaluation clock. A user `$ModuleNumber = n`, or `Clear[$ModuleNumber]`, takes effect
+  at the next `Module` or `Unique`. A fresh local's initial value is bound without a
+  clock bump.
+  - Divergences: `OwnValues[$ModuleNumber]` shows the sentinel rule. Modules run inside
+    `Block[{$ModuleNumber = n}, …]` leave the counter where they left it.
+  - See `docs/design/scoping_substitution.md`.
 - Created symbols have the `Temporary` attribute.
+- **Temporary locals are removed once nothing refers to them** (v0.6056), as
+  in the reference.
+  - **Before.** Every local stayed for the session: about 550 bytes and one
+    symbol per local per call, and +111,005 symbols (+44 MB) after one issue
+    #112 Dirac trace.
+  - **When.** A local is removed at its `Module`'s exit, or, if it escaped
+    (returned, stored, captured by a closure, a rule or an UpValue), when the
+    last outside reference is gone. That is checked as each top-level
+    evaluation ends, and also during a long evaluation once a few thousand
+    escaped locals are waiting (v0.6058). So a loop that stores and drops a
+    `Module` result or closure per iteration runs in bounded memory: 200,000
+    such iterations in one `Do` leave +0.9 MB, where they left +50 MB before.
+  - **Nothing is left behind** (v0.6058). The removed symbol's name is freed
+    too. Before, names were kept, at about 23 bytes per local.
+  - **Exemptions.** A local whose `Temporary` attribute is cleared is kept, as
+    is one created over a name that already existed.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Unique](../../scoping-constructs/Unique/), [Do](../../control-flow/Do/)
 
 - Harold Abelson and Gerald Jay Sussman, *Structure and Interpretation of Computer Programs*, 2nd ed., §3.1 (local state and lexical scoping).
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
 
 ## Notes & additional examples
 

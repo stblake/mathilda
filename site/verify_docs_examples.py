@@ -50,6 +50,10 @@ EXEMPT = {
     "time-and-date/Timing",                # wall-clock time varies
     "time-and-date/RepeatedTiming",        # wall-clock time varies
     "time-and-date/AbsoluteTime",          # wall-clock seconds; sci-notation rounding drifts
+    "time-and-date/TimeConstrained",       # AbsoluteTiming of the abort varies
+    "random-number-generation/RandomPrime",  # unseeded RandomPrime draws
+    # A multi-line Out[] containing a blank line, which extract_pairs ends at:
+    "expression-information/Definition",   # attributes, blank line, then rules
     # Rendered order/grouping != execution order (generator runs spec blocks in
     # one session and in spec order; render_examples splits/reorders them):
     "linear-algebra/Inverse",       # Options example reuses a matrix set in Basic

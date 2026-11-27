@@ -9,7 +9,7 @@
 
 gives the sum of f for i from 1 to imax. Sum\[f, {i, imin, imax}\], Sum\[f, {i, imin, imax, di}\] and Sum\[f, {i, {i1, i2, ...}}\] use the standard iterator forms; multiple iterators give nested sums. Sum\[f, i\] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -\> "Polynomial" | "Geometric" | "Gosper".
 
-## Examples (36)
+## Examples (39)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -26,14 +26,14 @@ In[3]:= Sum[f[i, j], {i, 1, 3}, {j, 1, i}]
 Out[3]= f[1, 1] + f[2, 1] + f[2, 2] + f[3, 1] + f[3, 2] + f[3, 3]
 ```
 
-### Scope (26)
+### Scope (29)
 
 ```mathematica
 In[4]:= Sum[i^3, {i, 1, n}]
 Out[4]= 1/4 n^2 (1 + n)^2
 
 In[5]:= Sum[i^2, i]
-Out[5]= 1/6 i (-1 + i) (-1 + 2 i)
+Out[5]= 1/6 (-1 + i) i (-1 + 2 i)
 
 In[6]:= Sum[a^i, i]
 Out[6]= a^i/(-1 + a)
@@ -71,66 +71,75 @@ Out[16]= 1 + 1/2 Pi
 In[17]:= Sum[1/Binomial[2 k, k], {k, 0, Infinity}]
 Out[17]= 4/3 + (2 Pi)/(9 Sqrt[3])
 
-In[18]:= Sum[1/i^2, {i, 1, Infinity}]
-Out[18]= 1/6 Pi^2
+In[18]:= Sum[1/(k + 3/7), {k, 12, 3000000}]
+Out[18]= -PolyGamma[0, 87/7] + PolyGamma[0, 21000010/7]
 
-In[19]:= Sum[1/(i^2 (i^2 + 1)), {i, 1, Infinity}]
-Out[19]= 1/6 (3 + Pi^2 - 3 Pi Coth[Pi])
+In[19]:= Sum[1/k^3, {k, 1, 10^7}]
+Out[19]= 1/2 (-PolyGamma[2, 1] + PolyGamma[2, 10000001])
 
-In[20]:= Sum[1/(i (i^2 + 1)), {i, 1, Infinity}]
-Out[20]= 1/2 (2 EulerGamma + PolyGamma[0, 1 - I] + PolyGamma[0, 1 + I])
+In[20]:= Sum[1/(k^3 + k + 1), {k, 1, 10^7}]
+Out[20]= -RootSum[1 + #1 + #1^3 &, (4/31 - 9/31 #1 + 6/31 #1^2) PolyGamma[0, 1 - #1] &] + RootSum[1 + #1 + #1^3 &, (4/31 - 9/31 #1 + 6/31 #1^2) PolyGamma[0, 10000001 - #1] &]
 
-In[21]:= Sum[(-1)^(k + 1)/k, {k, 1, Infinity}]
-Out[21]= Log[2]
+In[21]:= Sum[1/i^2, {i, 1, Infinity}]
+Out[21]= 1/6 Pi^2
 
-In[22]:= Sum[(-1)^k/(2 k + 1), {k, 1, Infinity}]
-Out[22]= 1/4 (PolyGamma[0, 3/4] - PolyGamma[0, 5/4])
+In[22]:= Sum[1/(i^2 (i^2 + 1)), {i, 1, Infinity}]
+Out[22]= 1/6 (3 + Pi^2 - 3 Pi Coth[Pi])
 
-In[23]:= Sum[(-1)^k/(2 k + 1)^2, {k, 0, Infinity}]
-Out[23]= Catalan
+In[23]:= Sum[1/(i (i^2 + 1)), {i, 1, Infinity}]
+Out[23]= 1/2 (2 EulerGamma + PolyGamma[0, 1 - I] + PolyGamma[0, 1 + I])
 
-In[24]:= Sum[HarmonicNumber[k]/k^2, {k, 1, Infinity}]
-Out[24]= 2 Zeta[3]
+In[24]:= Sum[(-1)^(k + 1)/k, {k, 1, Infinity}]
+Out[24]= Log[2]
 
-In[25]:= Sum[HarmonicNumber[k, 2]/k^3, {k, 1, Infinity}]
-Out[25]= -9/2 Zeta[5] + 1/2 Pi^2 Zeta[3]
+In[25]:= Sum[(-1)^k/(2 k + 1), {k, 1, Infinity}]
+Out[25]= 1/4 (-4 + Pi)
 
-In[26]:= Sum[HarmonicNumber[k]^2/k^2, {k, 1, Infinity}]
-Out[26]= 17/360 Pi^4
+In[26]:= Sum[(-1)^k/(2 k + 1)^2, {k, 0, Infinity}]
+Out[26]= Catalan
 
-In[27]:= Sum[Sin[k]/k, {k, 1, Infinity}]
-Out[27]= 1/2 (-1 + Pi)
+In[27]:= Sum[HarmonicNumber[k]/k^2, {k, 1, Infinity}]
+Out[27]= 2 Zeta[3]
 
-In[28]:= Sum[Cos[k]/k, {k, 1, Infinity}]
-Out[28]= -(Log[2] + Log[Sin[1/2]])
+In[28]:= Sum[HarmonicNumber[k, 2]/k^3, {k, 1, Infinity}]
+Out[28]= 1/2 Pi^2 Zeta[3] - 9/2 Zeta[5]
 
-In[29]:= Sum[Sin[k]/k^2, {k, 1, Infinity}]
-Out[29]= Im[PolyLog[2, E^I]]
+In[29]:= Sum[HarmonicNumber[k]^2/k^2, {k, 1, Infinity}]
+Out[29]= 17/360 Pi^4
+
+In[30]:= Sum[Sin[k]/k, {k, 1, Infinity}]
+Out[30]= 1/2 (-1 + Pi)
+
+In[31]:= Sum[Cos[k]/k, {k, 1, Infinity}]
+Out[31]= -Log[2] - Log[Sin[1/2]]
+
+In[32]:= Sum[Sin[k]/k^2, {k, 1, Infinity}]
+Out[32]= Im[PolyLog[2, E^I]]
 ```
 
 ### Applications (7)
 
 ```mathematica
-In[30]:= Sum[k, {k, 1, 10}]
-Out[30]= 55
+In[33]:= Sum[k, {k, 1, 10}]
+Out[33]= 55
 
-In[31]:= Sum[k^2, {k, 1, n}]
-Out[31]= 1/6 n (1 + n) (1 + 2 n)
+In[34]:= Sum[k^2, {k, 1, n}]
+Out[34]= 1/6 n (1 + n) (1 + 2 n)
 
-In[32]:= Sum[k^5, {k, 1, n}]
-Out[32]= 1/12 n^2 (1 + n)^2 (-1 + 2 n + 2 n^2)
+In[35]:= Sum[k^5, {k, 1, n}]
+Out[35]= 1/12 n^2 (1 + n)^2 (-1 + 2 n + 2 n^2)
 
-In[33]:= Sum[r^k, {k, 0, n}]
-Out[33]= -1/(-1 + r) + r^(1 + n)/(-1 + r)
+In[36]:= Sum[r^k, {k, 0, n}]
+Out[36]= -1/(-1 + r) + r^(1 + n)/(-1 + r)
 
-In[34]:= Sum[k x^k, {k, 1, n}]
-Out[34]= x/(1 - 2 x + x^2) + (x^(1 + n) (-1 - n - x + (1 + n) x))/(1 - 2 x + x^2)
+In[37]:= Sum[k x^k, {k, 1, n}]
+Out[37]= x/(1 - 2 x + x^2) + (x^(1 + n) (-1 - n - x + (1 + n) x))/(1 - 2 x + x^2)
 
-In[35]:= Sum[1/2^k, {k, 0, Infinity}]
-Out[35]= 2
+In[38]:= Sum[1/2^k, {k, 0, Infinity}]
+Out[38]= 2
 
-In[36]:= Sum[x^k/k!, {k, 0, Infinity}]
-Out[36]= E^x
+In[39]:= Sum[x^k/k!, {k, 0, Infinity}]
+Out[39]= E^x
 ```
 
 ## Algorithm
@@ -221,7 +230,7 @@ non-summable inputs fall through to the held form. No creative-telescoping
 
 ## References
 
-**See also:** [Integrate](../../calculus/Integrate/), [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [Pi](../../mathematical-constants/Pi/), [Product](../../calculus/Product/), [Compile](../../control-flow/Compile/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/)
+**See also:** [Integrate](../../calculus/Integrate/), [HoldAll](../../expression-information/HoldAll/), [Plus](../../arithmetic/Plus/), [Table](../../lists-and-iteration/Table/), [Pi](../../mathematical-constants/Pi/), [Product](../../calculus/Product/), [Compile](../../control-flow/Compile/), [Real](../../other-advanced/Real/)
 
 - Petkovšek, Wilf & Zeilberger, "A=B" (A K Peters, 1996).
 - Graham, Knuth & Patashnik, "Concrete Mathematics", 2nd ed. (Addison-Wesley, 1994), ch. 2 & 6.
@@ -229,10 +238,10 @@ non-summable inputs fall through to the held form. No creative-telescoping
 - M. Petkovšek, H. S. Wilf, D. Zeilberger, *A = B* (A K Peters, 1996).
 - Source: [`src/sum/sum_gosper.c`](https://github.com/stblake/mathilda/blob/main/src/sum/sum_gosper.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
-- Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 
 ## Notes & additional examples
 

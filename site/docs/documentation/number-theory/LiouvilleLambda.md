@@ -128,6 +128,7 @@ argument count emits `LiouvilleLambda::argt`.
 - Source: [`src/numbertheory/liouvillelambda.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/liouvillelambda.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_liouvillelambda.c`](https://github.com/stblake/mathilda/blob/main/tests/test_liouvillelambda.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 - Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
 - Tests: [`tests/test_sum_product_families.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum_product_families.c)
 

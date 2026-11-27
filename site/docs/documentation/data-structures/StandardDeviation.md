@@ -36,7 +36,7 @@ In[5]:= StandardDeviation[{2, 4, 4, 4, 5, 5, 7, 9}]
 Out[5]= 4 Sqrt[2/7]
 
 In[6]:= N[StandardDeviation[{2, 4, 4, 4, 5, 5, 7, 9}], 40]
-Out[6]= 2.1380899352993950774764278470380281724321
+Out[6]= 2.138089935299395077476427847038028172432
 
 In[7]:= Variance[{1, 2, 3, 4, 5}]
 Out[7]= 5/2
@@ -58,9 +58,9 @@ Out[8]= 0
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
-- Tests: [`tests/test_ml_pca.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_pca.c)
 
 ## Notes & additional examples
 

@@ -7,7 +7,7 @@
 
 **`Predict[data]`**
 
-fits a predictor to data and returns a PredictorFunction, which can be stored and applied to new inputs. Data is either a list of rules {features -\> value, ...} or a matrix whose last column is the response. Method -\> "LinearRegression" is the only method implemented and is the default; any other declines rather than silently linear-regressing. The returned object also answers "Method", "Coefficients" and "FeatureCount". A collinear feature set has no unique fit and returns unevaluated.
+fits a predictor to data and returns a PredictorFunction, which can be stored and applied to new inputs. Data is a list of rules {features -\> value, ...}, {x1, x2, ...} -\> {y1, y2, ...}, an Association \<|x1 -\> y1, ...|\>, or a matrix whose last column is the response. Methods: "LinearRegression" (the default) and "NearestNeighbors"; any other declines rather than silently linear-regressing. The returned object also answers "Method", "Coefficients", "FeatureCount" and "Properties". A collinear feature set has no unique fit and returns unevaluated.
 
 ## Examples (8)
 
@@ -73,6 +73,8 @@ validated against separate code. `Nearest` supports only the one-neighbour scala
 here (its `k` form and point form decline), so that check covers selection at `k = 1`
 and says nothing about the averaging, which is asserted directly instead.
 
+- The data may also be `{x1, x2, ...} -> {y1, y2, ...}` or an Association `<|x1 -> y1, ...|>`, read as the rules `{x1 -> y1, ...}`. A `PredictorFunction` answers `"Properties"` (the names it answers).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_predict` reads its training data with `ml_read_training`, which
@@ -133,11 +135,12 @@ one-element list. A wrongly-shaped input leaves the application unevaluated.
 
 ## References
 
-**See also:** [PredictorFunction](../../other-advanced/PredictorFunction/), [Nearest](../../lists-and-iteration/Nearest/)
+**See also:** [PredictorFunction](../../other-advanced/PredictorFunction/), [ClassifierFunction](../../other-advanced/ClassifierFunction/), [Nearest](../../lists-and-iteration/Nearest/)
 
 - T. Hastie, R. Tibshirani and J. Friedman, *The Elements of Statistical Learning*, 2nd ed. (Springer, 2009), §3.2 (least squares).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 
 ## Notes & additional examples

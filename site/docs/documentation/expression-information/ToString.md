@@ -135,22 +135,31 @@ Out[16]= ToString[x, FooForm]
 **Complexity / limits.** Linear in the size of the printed form. Mathilda's `OutputForm` is one-dimensional (`ToString[1/2]` is `"1/2"`), whereas Mathematica's is a 2-D layout. An unknown form such as `ToString[x, FooForm]` leaves the call unevaluated, so a typo shows at the call site. `Protected`.
 
 - `Protected`.
+- A machine real shows six significant digits, positionally down to `10^-5`
+  and with `*^` beyond (the six-digit display form): `ToString[0.000012]` is
+  `"0.000012"`, `ToString[0.0000012]` is `"1.2*^-6"`, `ToString[1.*^20]` is
+  `"1.0*^20"`. A whole real keeps its `.0` (`"3.0"`): Mathilda's printed reals
+  always carry a digit after the point (numeric-tower review C9a).
+- `Not` and `Part` print in operator form, in every form but `FullForm`:
+  `ToString[!a]` is `"!a"`, `ToString[Hold[a[[1]]]]` is `"Hold[a[[1]]]"`, and
+  operands are parenthesised as the parser reads them back (`!(a && b)`,
+  `(a + b)[[1, 2]]`, `!(!a)`).
 - An unsupported form leaves the call unevaluated (e.g. `ToString[x, FooForm]` returns `ToString[x, FooForm]`), so a typo is visible at the call site rather than silently downgraded.
-- `TeXForm` renders the generated constant `C[k]` (from `DSolve`, `Reduce`, `Integrate`) as the subscripted `c_k`, matching Mathematica: `ToString[C[1], TeXForm]` is `"c_1"`, and `ToString[C[10], TeXForm]` is `"c_{10}"` (single-character subscripts bare, longer ones braced). The same holds for the notebook LaTeX renderer.
+- `TeXForm` renders the generated constant `C[k]` (from `DSolve`, `Reduce`, `Integrate`) as the subscripted `c_k`, matching the reference: `ToString[C[1], TeXForm]` is `"c_1"`, and `ToString[C[10], TeXForm]` is `"c_{10}"` (single-character subscripts bare, longer ones braced). The same holds for the notebook LaTeX renderer.
 - `TeXForm` sets the infix heads infix: `Rule` as `\to`, `RuleDelayed` as `:\to`, `Set` as `=`, `SetDelayed` as `:=`, `And`/`Or` as `\land`/`\lor`, the relations as `=`, `\neq`, `<`, `>`, `\leq`, `\geq`, `SameQ`/`UnsameQ` as `\equiv`/`\not\equiv`, `Not` as `\neg`, and a chained `Inequality` as the chain (`1<x<2`). `RuleDelayed` is deliberately distinguished from `Rule` — one glyph for both would make `a -> b` and `a :> b` indistinguishable once typeset, the same reason `SetDelayed` is `:=`. The notebook LaTeX renderer agrees, and additionally brackets a nested operator that binds looser than the one holding it (`(a || b) && c`, but not `a && b || c`).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [String](../../other-advanced/String/), [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [StandardForm](../../expression-information/StandardForm/), [DSolve](../../calculus/DSolve/), [Reduce](../../solutions-of-equations/Reduce/), [Integrate](../../calculus/Integrate/)
+**See also:** [String](../../other-advanced/String/), [InputForm](../../expression-information/InputForm/), [HoldForm](../../expression-information/HoldForm/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [StandardForm](../../expression-information/StandardForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_blas.c`](https://github.com/stblake/mathilda/blob/main/tests/test_blas.c)
-- Tests: [`tests/test_compile_assoc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_assoc.c)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 
 ## Notes & additional examples
 

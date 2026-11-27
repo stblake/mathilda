@@ -80,9 +80,9 @@ head** (preserved via `expr_copy(list_head)`). Shares all machinery with `Fold`.
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_differences.c`](https://github.com/stblake/mathilda/blob/main/tests/test_differences.c)
-- Tests: [`tests/test_fold.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fold.c)
 
 ## Notes & additional examples
 

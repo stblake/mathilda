@@ -72,7 +72,7 @@ Out[10]= 1 - 3 z + 3 z^2 - z^3
 
 ```mathematica
 In[11]:= N[HypergeometricPFQ[{1, 2, 3}, {4, 5}, 1/2], 40]
-Out[11]= 1.1898747542564229318256831180919799547257
+Out[11]= 1.189874754256422931825683118091979954726
 ```
 
 Complex argument, machine complex kernel
@@ -118,6 +118,22 @@ Out[15]= HypergeometricPFQ[{1, 1, 1}, {2, 2}, 1.5]
 > the scalar loop's exact arithmetic. 10^6 elements: `1F1(1;2;x)` 11 ms (was
 > 1.3 s; SciPy 27 ms), `2F1(1,2;3;x)` 0.14 s (was 2.6 s; SciPy 0.16 s),
 > `2F2(1,2;3,4;x)` 0.19 s (was 1.3 s).
+
+- **Integer-shifted parameter pairs** (v0.6490). An upper parameter that exceeds a
+  lower one by a positive integer n (n ≤ 12) reduces through
+  `pFq[U ∪ {b+n}, L ∪ {b}, z] = P(θ) pFq[U, L, z]`, θ = z d/dz,
+  P(k) = (b+n)ₖ/(b)ₖ, when the reduced series closes:
+  `HypergeometricPFQ[{2, 2}, {1, 1}, z] -> E^z (1 + 3 z + z^2)` (the Touchard /
+  Dobinski sums), `HypergeometricPFQ[{a, c+1}, {c}, z] -> (1-z)^(-a-1) (1 - z + a z/c)`.
+  A lower parameter that is a non-positive integer is a pole and is never paired.
+
+**Classical summation theorems (v0.6491).** At z = 1: Gauss 2F1, Pfaff–Saalschütz
+(a terminating, balanced 3F2, including a symbolic degree), Dixon 3F2, and
+Dougall's very-well-poised 5F4. At z = −1: Kummer 2F1. Parameters are matched in
+any order by exact comparison of the linear relations. A numeric parameter set
+outside the region of convergence (for example Re(c − a − b) ≤ 0 for Gauss) is
+declined. An upper parameter b + n over a lower b (n = 1…12) reduces through
+P(z d/dz) when the reduced series closes.
 
 ## Implementation notes
 
@@ -185,6 +201,19 @@ the kernel at the REPL.
   `2F1(1,1;1/2;z) -> 1/(1-z) + Sqrt[z] ArcSin[Sqrt[z]]/(1-z)^(3/2)`,
   `2F1(1,1;3/2;z) -> ArcSin[Sqrt[z]]/(Sqrt[z] Sqrt[1-z])`,
   `2F1(2,1;3/2;z) -> 1/(2(1-z)) + ArcSin[Sqrt[z]]/(2 Sqrt[z] (1-z)^(3/2))`.
+  The error-function family (as the reference evaluates it):
+  `1F1(1/2;3/2;-z) -> Sqrt[Pi] Erf[Sqrt[z]]/(2 Sqrt[z])` (`Erfi` for `+z`), and
+  every `1F1(a;a+1;z)` with `a` a half-integer or a positive integer through
+  `F_(a+1) = (a+1)(E^z - F_a)/z` (`1F1(-1/2;1/2;z) -> E^z - Sqrt[Pi] Sqrt[z]
+  Erfi[Sqrt[z]]`, `1F1(2;3;z)` elementary); Kummer's `1F1(1;c;z) = E^z
+  1F1(c-1;c;-z)` onto that family. Other `a` stay — the incomplete-gamma form
+  `a (-z)^-a Gamma[a, 0, -z]` would have no numerics for real `z > 0`.
+  `2F1(1/2,1;3/2;z) -> ArcTanh[Sqrt[z]]/Sqrt[z]` (`ArcTan[Sqrt[-z]]/Sqrt[-z]`
+  for a negated `z`), `2F1(1/2,1/2;3/2;z) -> ArcSin[Sqrt[z]]/Sqrt[z]`
+  (`ArcSinh` for a negated `z`). Gauss: `2F1(a,b;c;1) = Γ(c)Γ(c−a−b)/(Γ(c−a)Γ(c−b))`
+  for rational parameters with `c − a − b > 0` (symbolic ones stay, as in the
+  reference). Each identity is verified to 30 digits against the series in
+  `tests/test_hypergeopfq.c`.
   A table-backed very-well-poised reduction closes the classic
   central-binomial-cubed Ramanujan `1/Pi` series:
   `4F3({1/2,1/2,1/2,5/4}, {1/4,1,1}, -1) -> 2/Pi` (general `1/Pi` summation is an
@@ -194,7 +223,9 @@ the kernel at the REPL.
   converges — `p <= q` (entire) and `p == q+1` with `|z| < 1`; for `p > q+1`,
   and `p == q+1` with `|z| >= 1` other than `2F1`, the call stays unevaluated.
   `2F1` (`{a, b}, {c}`) is analytically continued to the whole plane (see
-  `Hypergeometric2F1`).
+  `Hypergeometric2F1`) — at arbitrary precision too (arb's `acb_hypgeom_2f1`)
+  everywhere off the cut `[1, ∞)`: `N[HypergeometricPFQ[{2/3,11/12},{5/3},-1], 20]`
+  is a number.
 - **Machine precision: one raw-`double` kernel** (`sf_machine_hyper.c`), real and
   complex (raw re/im), answering every machine-precision call — exact
   (Integer / Rational) parameters included — *before* the exact rewrites, so the
@@ -223,17 +254,17 @@ the kernel at the REPL.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [Hypergeometric0F1](../../special-functions/Hypergeometric0F1/), [Compile](../../control-flow/Compile/), [Plot](../../graphics/Plot/), [NIntegrate](../../numerical-calculus/NIntegrate/), [NDSolve](../../numerical-calculus/NDSolve/)
+**See also:** [List](../../other-advanced/List/), [Erfi](../../special-functions/Erfi/), [ArcSinh](../../elementary-functions/ArcSinh/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [Hypergeometric0F1](../../special-functions/Hypergeometric0F1/), [Compile](../../control-flow/Compile/), [Plot](../../graphics/Plot/), [NIntegrate](../../numerical-calculus/NIntegrate/)
 
 - DLMF §16 — generalized hypergeometric functions pFq.
 - T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18 (1971) 224-242 — the double-double re-sum.
 - Y. Hida, X. S. Li and D. H. Bailey, Algorithms for quad-double precision floating point arithmetic, ARITH-15 (2001).
 - Source: [`src/special_functions/hypergeopfq.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hypergeopfq.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_hypergeopfq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergeopfq.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
-- Tests: [`tests/test_meijerg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_meijerg.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples
 

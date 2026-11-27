@@ -93,6 +93,7 @@ exact linear Diophantine system solving (src/solve/solveint_linear.c).
 - H. Cohen, *A Course in Computational Algebraic Number Theory* (Springer, 1993), §2.4 — Hermite Normal Forms.
 - Source: [`src/linalg/hnf.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/hnf.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_latticereduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_latticereduce.c)
 
 ## Notes & additional examples

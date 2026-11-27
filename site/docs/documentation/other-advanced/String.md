@@ -71,7 +71,7 @@ line as a string. The bare symbol `String` is itself an `EXPR_SYMBOL`, so
 stream, so it cannot be exercised on a bare literal. `String` performs no
 computation on its own in either role.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

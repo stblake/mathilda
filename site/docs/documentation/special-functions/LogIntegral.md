@@ -7,16 +7,7 @@
 
 **`LogIntegral[z]`**
 
-gives the logarithmic integral li(z), the principal value of Integral\_0^z dt/ln t, equal to ExpIntegralEi\[Log\[z\]\], with a branch cut on (-Infinity, 1). LogIntegral\[0\] = 0, LogIntegral\[1\] = -Infinity,
-
-**`LogIntegral[Infinity] = Infinity. Real and complex inputs evaluate`**
-
-<details>
-<summary>Notes</summary>
-
-numerically at machine or arbitrary (MPFR) precision; D\[LogIntegral\[z\], z\] = 1/Log\[z\]. Listable.
-
-</details>
+The logarithmic integral li(z), the principal value of Integral\_0^z dt/Log\[t\], equal to ExpIntegralEi\[Log\[z\]\], with a branch cut on (-Infinity, 1). LogIntegral\[0\] = 0 (also for 0.), LogIntegral\[1\] = -Infinity, LogIntegral\[Infinity\] = Infinity; LogIntegral\[ComplexInfinity\] stays unevaluated. Real and complex arguments evaluate at machine or arbitrary precision; packed arrays, NDArray and Compile share the machine kernel. D\[LogIntegral\[z\], z\] = 1/Log\[z\]. Listable, NumericFunction.
 
 ## Examples (4)
 
@@ -26,7 +17,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= N[LogIntegral[2], 40]
-Out[1]= 1.0451637801174927848445888891946131365227
+Out[1]= 1.045163780117492784844588889194613136523
 
 In[2]:= D[LogIntegral[z], z]
 Out[2]= 1/Log[z]
@@ -35,8 +26,12 @@ In[3]:= N[LogIntegral[10^6], 30]
 Out[3]= 78627.5491594621819198629107479
 
 In[4]:= N[LogIntegral[1000], 20]
-Out[4]= 177.609657990152226688
+Out[4]= 177.60965799015222669
 ```
+
+## Options & behaviour
+
+Arbitrary-precision arguments below machine precision keep their precision (LogIntegral[2.`10] has precision 10).
 
 ## Algorithm
 
@@ -96,8 +91,11 @@ ndk_LogIntegral_r, ... }` (the real kernel is `sf_machine_li`), registered
 and rank-1 array shapes (`Compiled -> True`).
 
 - Exact special values: `LogIntegral[0] = 0`, `LogIntegral[1] = -Infinity`,
-  `LogIntegral[Infinity] = Infinity`; `ComplexInfinity` and `Indeterminate` map
-  to `Indeterminate`.
+  `LogIntegral[Infinity] = Infinity`, `LogIntegral[Indeterminate] =
+  Indeterminate`; `LogIntegral[ComplexInfinity]` stays unevaluated (the limit
+  depends on the direction). An inexact zero is li(0) = 0 (v0.476:
+  `LogIntegral[0.] = LogIntegral[-0.] = 0.`, `LogIntegral[0.`30] = 0.`, also in
+  packed, `NDArray` and compiled code; it was `Indeterminate`).
 - Exact non-special arguments stay symbolic (`LogIntegral[2]`,
   `LogIntegral[1/2]`); numeric values follow from a `Real`/MPFR argument or from
   `N`.
@@ -130,15 +128,15 @@ and rank-1 array shapes (`Compiled -> True`).
 
 ## References
 
-**See also:** [ExpIntegralEi](../../special-functions/ExpIntegralEi/), [Log](../../elementary-functions/Log/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/), [D](../../calculus/D/)
+**See also:** [ExpIntegralEi](../../special-functions/ExpIntegralEi/), [Log](../../elementary-functions/Log/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/), [D](../../calculus/D/)
 
 - DLMF §6.2 — the logarithmic integral li.
 - Source: [`src/special_functions/logintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/logintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_cherry_li.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_li.c)
 - Tests: [`tests/test_cherry_sigma.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_sigma.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
 
 ## Notes & additional examples
 

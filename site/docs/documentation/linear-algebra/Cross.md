@@ -40,7 +40,7 @@ In[5]:= Cross[{1,0,0},{0,1,0}]
 Out[5]= {0, 0, 1}
 
 In[6]:= Cross[{a1,a2,a3},{b1,b2,b3}]
-Out[6]= {-a3 b2 + a2 b3, -(-a3 b1 + a1 b3), -a2 b1 + a1 b2}
+Out[6]= {-a3 b2 + a2 b3, a3 b1 - a1 b3, -a2 b1 + a1 b2}
 
 In[7]:= Cross[{2,1,-1},{1,-1,2}]
 Out[7]= {1, -5, -3}
@@ -51,6 +51,10 @@ Out[8]= {-2, 1}
 In[9]:= Cross[{1,2,3,4},{5,6,7,8},{9,10,11,13}]
 Out[9]= {4, -8, 4, 0}
 ```
+
+## Options & behaviour
+
+- A non-List argument leaves the call unevaluated silently whichever position it is in; `Cross::nonn1` is for Lists of the wrong lengths only.
 
 ## Algorithm
 
@@ -73,7 +77,7 @@ the minor obtained by deleting the i-th column from the matrix of stacked rows.
 - `Protected`.
 - Returns the cross product or totally antisymmetric product of $n-1$ vectors of length $n$.
 - Works for symbolic and numerical inputs.
-- Outputs `Cross::nonn1` error message if inputs are not equal-length vectors or if the number of arguments is not one less than their length.
+- Outputs `Cross::nonn1` if list arguments are not equal-length vectors or if the number of arguments is not one less than their length. A non-list argument (`Cross[a[x], b[x]]`) leaves the call unevaluated silently, as in the reference (v0.6134).
 
 **Attributes:** `Protected`.
 
@@ -81,10 +85,10 @@ the minor obtained by deleting the i-th column from the matrix of stacked rows.
 
 - Source: [`src/linalg/cross.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/cross.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
+- Tests: [`tests/test_d_multilinear.c`](https://github.com/stblake/mathilda/blob/main/tests/test_d_multilinear.c)
 - Tests: [`tests/test_distribute.c`](https://github.com/stblake/mathilda/blob/main/tests/test_distribute.c)
-- Tests: [`tests/test_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg.c)
-- Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 
 ## Notes & additional examples
 

@@ -63,7 +63,7 @@ unevaluated.
 
 - Returns `{h, A.h}`; `h` is built like `EigenvectorCentrality` but for
   `A^T A`, whose blocks are the classes of vertices sharing an in-neighbour
-  (*reverse-engineered*; reproduces Wolfram exactly, including degenerate
+  (*reverse-engineered*; reproduces the reference exactly, including degenerate
   spectra such as `PathGraph[5]` and the all-zero answer for mixed graphs whose
   classes are singletons).
 - Weights ignored. Spectral blocks use the same restarted Arnoldi solver as
@@ -78,6 +78,7 @@ unevaluated.
 - J. M. Kleinberg, *Authoritative sources in a hyperlinked environment*, J. ACM **46** (1999) 604-632.
 - Source: [`src/graph/gmet_spectral.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_spectral.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

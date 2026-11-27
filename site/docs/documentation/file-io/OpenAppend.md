@@ -19,7 +19,7 @@ OpenWrite truncates the file
 
 ```mathematica
 In[1]:= str = OpenWrite["/tmp/mathilda_io_open.txt"]
-Out[1]= OutputStream["/tmp/mathilda_io_open.txt", 1]
+Out[1]= OutputStream["/tmp/mathilda_io_open.txt", 3]
 ```
 
 ```mathematica
@@ -33,7 +33,7 @@ OpenAppend keeps the prior contents
 
 ```mathematica
 In[4]:= app = OpenAppend["/tmp/mathilda_io_open.txt"]
-Out[4]= OutputStream["/tmp/mathilda_io_open.txt", 2]
+Out[4]= OutputStream["/tmp/mathilda_io_open.txt", 4]
 ```
 
 ```mathematica
@@ -43,7 +43,7 @@ In[6]:= Close[app]
 Out[6]= "/tmp/mathilda_io_open.txt"
 
 In[7]:= ins = OpenRead["/tmp/mathilda_io_open.txt"]
-Out[7]= InputStream["/tmp/mathilda_io_open.txt", 3]
+Out[7]= InputStream["/tmp/mathilda_io_open.txt", 5]
 ```
 
 Both lines survive the append
@@ -98,18 +98,21 @@ the returned object, the id handle, and the `Close`/`atexit` lifecycle are ident
 
 **Complexity / limits.** `O(1)`. Pure ANSI C99 (`fopen`), no POSIX guards. `ATTR_PROTECTED`.
 
-- `Protected`. Return `$Failed` (with an `Open*::noopen` diagnostic) if the file cannot be opened.
+- `Protected`. Return `$Failed` (with an `Open*::noopen` diagnostic) if the file cannot be opened; a directory is not a file (`OpenRead["."]` is `OpenRead::noopen`).
+- A file specification that is not a non-empty string or `File["name"]` emits `Open*::fstr` and gives `$Failed`.
 - The integer in the returned object is an internal handle into the stream registry; the object is inert and prints as itself.
 - The registry is freed on `Close` or, for anything still open, at program exit (no leaks).
+- Options: an output stream keeps `FormatType -> form` (the form `Write` renders in; `InputForm` by default, `OutputForm` (strings unquoted), `FortranForm` and `CForm` supported) and `PageWidth -> n` (78 by default; a `FortranForm` or `CForm` stream breaks a wider expression into continuation lines, see `FortranForm`). Other options (`CharacterEncoding`, ...) are accepted and ignored.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [OpenRead](../../file-io/OpenRead/), [OpenWrite](../../file-io/OpenWrite/), [Close](../../file-io/Close/)
+**See also:** [OpenRead](../../file-io/OpenRead/), [OpenWrite](../../file-io/OpenWrite/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

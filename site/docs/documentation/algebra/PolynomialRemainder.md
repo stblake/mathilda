@@ -74,21 +74,22 @@ fast exact-integer-division path for pure integer/bigint leading coefficients. T
 - The degree of the result in $x$ is guaranteed to be smaller than the degree of $q$.
 - If the dividend is a multiple of the divisor, then the remainder is zero.
 - Option `Extension -> alpha`: see `PolynomialQuotient` for the recognised alpha forms and the fall-through rules.
+- Algebraic-number coefficients over a rational leading coefficient (radicals, `I`, `Root` objects, also in denominators) skip the per-step `Together` / `Cancel` and are zero-tested exactly, as for `PolynomialQuotient`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [PolynomialQuotient](../../algebra/PolynomialQuotient/)
+**See also:** [PolynomialQuotient](../../algebra/PolynomialQuotient/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 2 (division with remainder over a field).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 2.
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_bronstein_perf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_perf.c)
+- Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
 - Tests: [`tests/test_extension_auto_builtins.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_auto_builtins.c)
 - Tests: [`tests/test_extension_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_options.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
 
 ## Notes & additional examples
 

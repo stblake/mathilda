@@ -31,14 +31,14 @@ Out[2]= 6
 
 ## References
 
-**See also:** [SetDelayed](../../assignment-and-rules/SetDelayed/)
+**See also:** [SetDelayed](../../assignment-and-rules/SetDelayed/), [HoldPattern](../../pattern-matching/HoldPattern/), [DownValues](../../assignment-and-rules/DownValues/), [Orderless](../../expression-information/Orderless/), [PatternSequence](../../other-advanced/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/), [Shortest](../../pattern-matching/Shortest/)
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_dispatch_slot_keys.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dispatch_slot_keys.c)
 - Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 - Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
 - Tests: [`tests/test_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg.c)
-- Tests: [`tests/test_linearsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linearsolve.c)
 
 ## Notes & additional examples
 

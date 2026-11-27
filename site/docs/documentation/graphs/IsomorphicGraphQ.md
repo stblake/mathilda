@@ -84,9 +84,9 @@ isomorphic. Any non-graph argument gives `False`; only budget exhaustion or allo
 returns unevaluated.
 
 - `Protected`. `False` if any argument is not a graph; one argument stays
-  unevaluated, as in Mathematica.
-- Directed and mixed graphs are supported (Mathematica leaves mixed graphs
-  unevaluated). Edge weights are ignored, as in Mathematica.
+  unevaluated, as in the reference.
+- Directed and mixed graphs are supported (the reference leaves mixed graphs
+  unevaluated). Edge weights are ignored, as in the reference.
 - The reduction to the engine also folds self-loops into vertex colours and
   turns an edge of multiplicity k > 1 into a coloured subdivision vertex, so
   loops and multigraphs will work unchanged once `Graph` accepts them (today's
@@ -103,7 +103,7 @@ returns unevaluated.
   unevaluated on budget exhaustion; polls `TimeConstrained`.
 - Performance: on an exactly 3-regular random graph with 10^4 vertices (where
   colour refinement alone learns nothing) `IsomorphicGraphQ` takes about 4 ms
-  against about 0.8 s in Mathematica 15; at 10^5 vertices about 0.2 s against
+  against about 0.8 s in the reference; at 10^5 vertices about 0.2 s against
   about 60 s.
 
 **Attributes:** `Protected`.

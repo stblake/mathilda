@@ -78,6 +78,10 @@ In[13]:= Head[GraphPlot[PathGraph[{1, 2, 3}], VertexLabels -> "Name"]]
 Out[13]= Graphics
 ```
 
+## Options & behaviour
+
+- `GraphPlot[m]` of a square matrix draws `AdjacencyGraph[m]`; `GraphPlot[]` is `GraphPlot::argx`.
+
 ## Algorithm
 
 graphplot.c - GraphPlot[g, opts]: draw a graph as a Graphics[...] expression, plus the drawing helpers GraphPlot shares with HypergraphPlot (glayout.h).
@@ -196,7 +200,7 @@ graphics heads, `GraphPlot` carries no NDArray/`Compile` fast path.
   towards the inside of the drawing); `EdgeLabels -> {e -> lbl, ...}` labels
   chosen edges. `VertexSize -> d` sets the disk diameter to `d` edge lengths.
 - **Look**: vertices are disks in `RGBColor[0.368417, 0.506779, 0.709798]`
-  (Mathematica's `ColorData[97]` blue) with a thin darker rim, edges 1.1 pt in
+  (the reference's `ColorData[97]` blue) with a thin darker rim, edges 1.1 pt in
   grey-blue `RGBColor[0.571589, 0.586483, 0.699215]`, the disk radius scaled to
   the median edge length and the extent of the drawing. The result carries
   `PlotRange`, `AspectRatio -> Automatic`, `Axes -> False` and an explicit
@@ -215,6 +219,7 @@ graphics heads, `GraphPlot` carries no NDArray/`Compile` fast path.
 - T. M. J. Fruchterman and E. M. Reingold, *Graph drawing by force-directed placement*, Software: Practice and Experience **21** (1991) 1129-1164.
 - Source: [`src/graph/graphplot.c`](https://github.com/stblake/mathilda/blob/main/src/graph/graphplot.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graphplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphplot.c)
 

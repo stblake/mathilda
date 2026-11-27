@@ -15,7 +15,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FLINT`FactorSquareFree[(x - 1)^2 (x + 1)]
-Out[1]= (1 + x) (-1 + x)^2
+Out[1]= (-1 + x)^2 (1 + x)
 ```
 
 ## Implementation notes

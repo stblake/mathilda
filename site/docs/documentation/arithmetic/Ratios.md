@@ -83,7 +83,7 @@ Out[10]= {3, 6, 18, 36}
 - `Protected`.
 - `Ratios[list]` divides successive elements by preceding ones, giving `{list[[2]]/list[[1]], list[[3]]/list[[2]], ...}` of length `l - 1`; `Ratios[{x1, x2}]` gives `{x2/x1}`.
 - `Ratios[list, n]` applies the ratio operator `n` times, giving length `l - n`. `n` must be a non-negative integer (`n = 0` returns `list` unchanged).
-- `Ratios[list, {n1, n2, ...}]` gives the successive `nk`-th ratios at level `k` of a nested list, and is equivalent to `Ratios[Ratios[list, n1], {0, n2, ...}]`. Each `nk` must be a non-negative integer.
+- `Ratios[list, {n1, n2, ...}]` gives the successive `nk`-th ratios at level `k` of a nested list, and is equivalent to `Ratios[Ratios[list, n1], {0, n2, ...}]`. Each `nk` must be a non-negative integer. Below the top level only a `List` is a level: a spec deeper than the array (`Ratios[{1, 2, 3}, {1, 1}]`) draws `Ratios::lvldep` and stays unevaluated, where it used to take "ratios" of the parts of `3/2` (Ratios#1). `Differences` behaves the same (`Differences::lvldep`).
 - Division threads element-wise over sublists via the `Listable` `Power`/`Times`, so for a matrix `m`, `Ratios[m]` (= `Ratios[m, 1]` = `Ratios[m, {1, 0}]`) takes ratios of successive rows within each column, while `Ratios[m, {0, 1}]` takes ratios of columns within each row.
 - The head of the input is preserved. A list shorter than the reduction yields the empty list. First ratios are constant for a geometric sequence.
 - Works on machine integers, GMP arbitrary-precision integers (exact `Rational` results), machine-precision doubles, and symbolic expressions.
@@ -92,14 +92,14 @@ Out[10]= {3, 6, 18, 36}
 
 ## References
 
-**See also:** [Differences](../../arithmetic/Differences/), [Power](../../arithmetic/Power/), [Times](../../arithmetic/Times/), [Rational](../../arithmetic/Rational/)
+**See also:** [Differences](../../arithmetic/Differences/), [List](../../other-advanced/List/), [Power](../../arithmetic/Power/), [Times](../../arithmetic/Times/), [Rational](../../arithmetic/Rational/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
-- Tests: [`tests/test_ratios.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ratios.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 
 ## Notes & additional examples
 

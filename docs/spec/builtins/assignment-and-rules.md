@@ -601,6 +601,54 @@ In[2]:= a = 5; OwnValues[a]
 Out[2]= {HoldPattern[a] :> 5}
 ```
 
+## DefaultValues
+
+- `DefaultValues[f]`: the default values `f` supplies for optional arguments
+  (`x_.`), as `{HoldPattern[Default[f, ...]] :> v, ...}`.
+
+**Features**:
+- Lists every rule set by `Default[f] = v`, `Default[f, i] = v` and
+  `Default[f, i, n] = v`, in definition order. They are stored as DownValues of
+  `Default` keyed by their first argument, and `builtin_default_values` selects
+  the ones for `f`.
+- Built-in defaults are not listed: `DefaultValues[Plus]` is `{}` although
+  `Default[Plus]` is `0`.
+- `ClearAll[f]` removes them, so `DefaultValues[f]` is then `{}`. A non-symbol
+  argument gives `DefaultValues::sym` and stays unevaluated.
+- Attributes `HoldAll`, `Protected`.
+
+```mathematica
+In[1]:= Default[dv] = 7; Default[dv, 2] = 3; DefaultValues[dv]
+Out[1]= {HoldPattern[Default[dv]] :> 7, HoldPattern[Default[dv, 2]] :> 3}
+
+In[2]:= dv[x_, y_.] := {x, y}; dv[1]
+Out[2]= {1, 3}
+```
+
+## NValues
+
+- `NValues[s]`: the values `N` gives `s` or calls of `s`, as
+  `{HoldPattern[N[lhs, prec]] :> v, ...}`.
+- `NValues[s] = {rules}` replaces them; `Clear[s]` removes them.
+
+**Features**:
+- Set by `N[s] = v`, `s /: N[s] = v`, `N[s, p_] := v` or `N[s[...], p_] := v`.
+- A one-argument `N[s] = v` is stored, and listed, as
+  `N[s, {MachinePrecision, MachinePrecision}]`, the form `N` asks for at machine
+  precision; a rule with an explicit precision pattern is used at every other
+  precision.
+- Only `N` consults the rules: `s + 1` stays symbolic, `N[s + 1]` uses the value.
+- Accepts a symbol or a string naming one; `{}` when there are none.
+  Attributes `HoldAll`, `Protected`.
+
+```mathematica
+In[1]:= N[c0] = 1.25; N[c0, p_] := N[5/4, p]; NValues[c0]
+Out[1]= {HoldPattern[N[c0, {MachinePrecision, MachinePrecision}]] :> 1.25, HoldPattern[N[c0, p_]] :> N[5/4, p]}
+
+In[2]:= {N[c0], N[c0, 20]}
+Out[2]= {1.25, 1.2500000000000000000}
+```
+
 ## Format, FormatValues, MakeBoxes
 
 - `Format[expr] := rhs` / `Format[expr, form] := rhs`: display `expr` as `rhs`.

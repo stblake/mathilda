@@ -29,10 +29,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Distribute[(a + b) . (x + y + z)]
-Out[1]= Dot[a, x] + Dot[b, x] + Dot[a, y] + Dot[b, y] + Dot[a, z] + Dot[b, z]
+Out[1]= a . x + a . y + a . z + b . x + b . y + b . z
 
 In[2]:= Distribute[f[a + b, c + d + e]]
-Out[2]= f[a, c] + f[b, c] + f[a, d] + f[b, d] + f[a, e] + f[b, e]
+Out[2]= f[a, c] + f[a, d] + f[a, e] + f[b, c] + f[b, d] + f[b, e]
 
 In[3]:= Distribute[(a + b + c) (u + v), Plus, Times]
 Out[3]= a u + b u + c u + a v + b v + c v
@@ -51,7 +51,7 @@ In[6]:= Distribute[(a + b)(c + d)]
 Out[6]= a c + b c + a d + b d
 
 In[7]:= Distribute[f[a + b, c + d]]
-Out[7]= f[a, c] + f[b, c] + f[a, d] + f[b, d]
+Out[7]= f[a, c] + f[a, d] + f[b, c] + f[b, d]
 
 In[8]:= Distribute[And[a, Or[b, c]], Or, And]
 Out[8]= a && b || a && c
@@ -89,16 +89,21 @@ expansion is genuinely combinatorial.
 - `Protected`.
 - `Distribute` explicitly constructs the complete result of a distribution; `Expand`, on the other hand, builds up results iteratively, simplifying at each stage.
 - For pure products, `Distribute` gives the same results as `Expand`.
+- A visible `NDArray`, as the expression or as one of its arguments,
+  distributes as its List does: `Distribute[NDArray[{{1, 2}, {3, 4}}], List]`
+  is `NDArray[{{1, 3}, {1, 4}, {2, 3}, {2, 4}}]`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Expand](../../algebra/Expand/)
+**See also:** [Plus](../../arithmetic/Plus/), [Expand](../../algebra/Expand/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_distribute.c`](https://github.com/stblake/mathilda/blob/main/tests/test_distribute.c)
+- Tests: [`tests/test_map_ndarray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_map_ndarray.c)
 
 ## Notes & additional examples
 

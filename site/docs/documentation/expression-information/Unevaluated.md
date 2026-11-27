@@ -89,6 +89,13 @@ Out[12]= {HoldAllComplete, Protected}
 - The wrapper is likewise **not** stripped when the enclosing function has `HoldAllComplete` (e.g. `HoldComplete`, or `Unevaluated` itself).
 - Stripping happens **after** `Sequence` flattening, so a `Sequence` directly inside `Unevaluated` survives into the argument slot (`Length[Unevaluated[Sequence[a, b]]]` gives `2`).
 - Nested `Unevaluated` wrappers are stripped one layer per evaluation step.
+- When no rule, builtin or attribute uses the call, the wrappers are put back,
+  as in the reference: `f[Unevaluated[1 + 1]]` with `f` undefined stays
+  `f[Unevaluated[1 + 1]]` (it evaluated to `f[2]` on the next pass),
+  `Hold[Evaluate[f[Unevaluated[1 + 2]]]]` is `Hold[f[Unevaluated[1 + 2]]]`, and
+  `FullForm[Unevaluated[1 + 1]]` shows `Unevaluated[Plus[1, 1]]`. A call that
+  a rule or builtin does take gets the unevaluated argument
+  (`g[x_] := x^2; g[Unevaluated[1 + 1]]` is `4`).
 - As a top-level expression, `Unevaluated[expr]` evaluates to itself (because of `HoldAllComplete`).
 
 **Attributes:** `HoldAllComplete`, `Protected`.
@@ -99,10 +106,10 @@ Out[12]= {HoldAllComplete, Protected}
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
-- Tests: [`tests/test_evaluate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_evaluate.c)
-- Tests: [`tests/test_expr_pool.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expr_pool.c)
-- Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
-- Tests: [`tests/test_purefunc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_purefunc.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
 
 ## Notes & additional examples
 

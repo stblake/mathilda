@@ -45,7 +45,7 @@ evaluates the expression it read while `Read[s, Hold[Expression]]` keeps it in r
 its own it returns itself. With no explicit type, `ReadList["file"]` reads every
 remaining expression. Past end of file the reader returns `EndOfFile`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

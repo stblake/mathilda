@@ -11,7 +11,15 @@ Generates a nested list of the expressions produced while evaluating expr. Each 
 
 **`Trace[expr, form]`**
 
-Includes only the steps whose expression matches the pattern form (e.g. Trace\[expr, \_Integer\]).
+Includes only the steps whose expression matches the pattern form (e.g. Trace\[expr, \_Integer\]), keeping the nesting.
+
+**`Trace[expr, s]`**
+
+Includes the evaluations that use rules for the symbol s.
+
+**`Trace[expr, form -> rhs]`**
+
+Gives rhs, with form's bindings, for each step that matches form.
 
 ## Examples (12)
 
@@ -79,14 +87,18 @@ Out[12]= {f[f[f[x]]]}
 
 Trace[expr] / Trace[expr, form] — user-facing builtin (beads-planning-b3k Phase 3; the two-arg form is beads-planning-h4u).
 
-A thin wrapper over the evaluator-side collector eval_collect_trace() (src/eval.c). Trace[expr] returns a NESTED List that mirrors the structure of expr's evaluation: each argument sub-evaluation that takes a step appears as a sublist, and the reassembled intermediate form appears as a step (matching Mathematica). E.g. Trace[2^3 + 4^2 + 1] -> {{2^3,8},{4^2,16},8+16+1,25}.
+A thin wrapper over the evaluator-side collector eval_collect_trace() (src/eval.c). Trace[expr] returns a NESTED List that mirrors the structure of expr's evaluation: each argument sub-evaluation that takes a step appears as a sublist, and the reassembled intermediate form appears as a step (as in the reference). E.g. Trace[2^3 + 4^2 + 1] -> {{2^3,8},{4^2,16},8+16+1,25}.
 
 ```text
   - >=1 rewrite -> the nested list of forms
   - no rewrite (inert atom / normal form) -> {}
 ```
 
-Trace[expr, form] filters that nested trace to the step leaves whose expression matches the pattern `form` (same structural matcher as MatchQ, src/match.c), flattening the nesting away into a plain List of matches. Because Trace is HoldAll, `form` reaches the builtin unevaluated, so pattern literals like `_Integer` or `f[_]` work directly. A form that matches nothing yields {}.
+Trace[expr, form] filters that nested trace to the steps whose expression matches the pattern `form` (same structural matcher as MatchQ, src/match.c), keeping the nesting and dropping the sublists left empty; Trace[expr, s] keeps the evaluations that use rules for the symbol s, and Trace[expr, form -> rhs] gives rhs for each matching step. Because Trace is HoldAll, `form` reaches the builtin unevaluated, so pattern literals like
+
+```text
+`_Integer` or `f[_]` work directly. A form that matches nothing yields {}.
+```
 
 All the nesting/clock/ownership subtlety lives in eval_collect_trace; this file only handles arity dispatch, form filtering, HoldForm wrapping, registration, attributes, and the docstring. Arities other than 1 or 2 return NULL so the call stays unevaluated rather than silently misbehaving.
 
@@ -127,7 +139,7 @@ implemented. Attributes `HoldAll`, `Protected`.
 - **Automatic-rewrite steps are atomic.** A builtin's internal computation (e.g.
   `Range` folding) and `Listable` threading of the threaded elements are shown as
   a single rewrite, not decomposed — so `Range[10]` and `x^{1..10}` each appear
-  as one step, matching Mathematica.
+  as one step, matching the reference.
 - Each step leaf is returned wrapped in `HoldForm` (printed transparently), so
   the result stays inert and does not re-evaluate.
 - Not memoized: `Trace` bumps the evaluation clock once per call so an
@@ -145,7 +157,9 @@ implemented. Attributes `HoldAll`, `Protected`.
 
 - Source: [`src/trace.c`](https://github.com/stblake/mathilda/blob/main/src/trace.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
+- Tests: [`tests/test_recursion_limit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_recursion_limit.c)
 - Tests: [`tests/test_trace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trace.c)
 
 ## Notes & additional examples

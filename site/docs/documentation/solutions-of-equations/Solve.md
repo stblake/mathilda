@@ -9,6 +9,10 @@
 
 Attempts to solve the equation or system expr for the variables vars.
 
+**`Solve[expr]  |  Solve[expr, {}]`**
+
+Solves for every variable expr mentions.
+
 **`Solve[expr, vars, dom]`**
 
 Solves over the domain dom.  Default Complexes; Reals filters down to real roots via per-degree discriminant and sign tests; Integers finds all integer solutions.  For a single univariate polynomial it filters the roots to concrete integers; a polynomial equation or system with constraints invokes a Diophantine engine -- linear via Hermite Normal Form, Pell and generalised/negative Pell by continued fractions, binary and ternary quadratic forms, Mordell curves, Thue equations (Tzanakis-de Weger), sum-of-three-cubes (Booker; the mod-9 impossibility globally), exponential Diophantine (Catalan, Ramanujan-Nagell), and additive power-sum searches (meet-in-the-middle).  An empty result {} is always a proof of no solution; an out-of-reach input is left unevaluated, never guessed.
@@ -64,7 +68,7 @@ In[7]:= Solve[x^3 + x + 1 == 0, x]
 Out[7]= {{x -> Root[1 + #1 + #1^3 &, 1]}, {x -> Root[1 + #1 + #1^3 &, 2]}, {x -> Root[1 + #1 + #1^3 &, 3]}}
 
 In[8]:= Solve[Sin[x] == 0, x]
-Out[8]= {{x -> ConditionalExpression[Pi + 2 C[1] Pi, Element[C[1], Integers]]}, {x -> ConditionalExpression[2 C[1] Pi, Element[C[1], Integers]]}}
+Out[8]= {{x -> ConditionalExpression[Pi + 2 Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[2 Pi C[1], Element[C[1], Integers]]}}
 
 In[9]:= Solve[a/x + b == 0, x]
 Out[9]= {{x -> -a/b}}
@@ -88,7 +92,7 @@ In[15]:= Solve[{1.5 x + y == 4.5, x - y == 0.5}, {x, y}]
 Out[15]= {{x -> 2.0, y -> 1.5}}
 
 In[16]:= Solve[N[Pi, 50] x == 1, x]
-Out[16]= {{x -> 0.318309886183790679458993446443125399383289683168242}}
+Out[16]= {{x -> 0.31830988618379067153776752674502872406891929148091}}
 
 In[17]:= Solve[x^3 + 1 == 0, x, Reals]
 Out[17]= {{x -> -1}}
@@ -113,10 +117,10 @@ In[22]:= Solve[x y == 1, {x, y}]
 Out[22]= {{x -> 1/y}}
 
 In[23]:= Solve[x^2 + y^2 == 1, {x, y}]
-Out[23]= {{x -> -1/2 Sqrt[-4 (-1 + y^2)]}, {x -> 1/2 Sqrt[-4 (-1 + y^2)]}}
+Out[23]= {{x -> -Sqrt[1 - y^2]}, {x -> Sqrt[1 - y^2]}}
 
 In[24]:= Solve[E^(2x)-3E^x+2==0, x]
-Out[24]= Solve[2 - 3.0 2.71828^x + E^(2 x) == 0, x]
+Out[24]= {{x -> ConditionalExpression[(2*I) Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[(2*I) Pi C[1] + Log[2], Element[C[1], Integers]]}}
 
 In[25]:= Solve[Log[x]^2-3Log[x]+2==0, x]
 Out[25]= {{x -> E}, {x -> E^2}}
@@ -125,7 +129,7 @@ In[26]:= Solve[Sec[x+y]-Tan[x+y]==0, y]
 Out[26]= {}
 
 In[27]:= Tan[x+y]+Tan[-x-y]==0
-Out[27]= Tan[x + y] + Tan[-x - y] == 0
+Out[27]= True
 
 In[28]:= Coth[x+y]-Tanh[x+y]==0
 Out[28]= Coth[x + y] - Tanh[x + y] == 0
@@ -156,19 +160,19 @@ In[35]:= Solve[{x + y == 3, x - y == 1}, {x, y}]
 Out[35]= {{x -> 2, y -> 1}}
 
 In[36]:= Solve[x y == 1 && x + y == 3, {x, y}]
-Out[36]= {{x -> -1/2 (-3 + Sqrt[5]), y -> 1/2 (3 + Sqrt[5])}, {x -> -1/2 (-3 - Sqrt[5]), y -> 1/2 (3 - Sqrt[5])}}
+Out[36]= {{x -> 1/2 (3 - Sqrt[5]), y -> 1/2 (3 + Sqrt[5])}, {x -> 1/2 (3 + Sqrt[5]), y -> 1/2 (3 - Sqrt[5])}}
 
 In[37]:= Solve[x y == 6 && x + y == 5, {x, y}, Integers]
-Out[37]= {{x -> 3, y -> 2}, {x -> 2, y -> 3}}
+Out[37]= {{x -> 2, y -> 3}, {x -> 3, y -> 2}}
 
 In[38]:= Solve[a x^2 + b x + c == 0, x]
-Out[38]= {{x -> (-b + Sqrt[b^2 - 4 a c])/(2 a)}, {x -> (-b - Sqrt[b^2 - 4 a c])/(2 a)}}
+Out[38]= {{x -> (-b - Sqrt[b^2 - 4 a c])/(2 a)}, {x -> (-b + Sqrt[b^2 - 4 a c])/(2 a)}}
 
 In[39]:= Solve[x^4 - 1 == 0, x]
 Out[39]= {{x -> -1}, {x -> 1}, {x -> -I}, {x -> I}}
 
 In[40]:= Solve[Sin[x] == 0, x]
-Out[40]= {{x -> ConditionalExpression[Pi + 2 C[1] Pi, Element[C[1], Integers]]}, {x -> ConditionalExpression[2 C[1] Pi, Element[C[1], Integers]]}}
+Out[40]= {{x -> ConditionalExpression[Pi + 2 Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[2 Pi C[1], Element[C[1], Integers]]}}
 ```
 
 ## Options & behaviour
@@ -199,6 +203,28 @@ roots), and `Rationals` (keep provably-concrete `Integer`/`Rational` roots --
 ,
 ).  `Algebraics`, `Booleans`, and
 `Primes` are not yet wired and leave `Solve` unevaluated.
+
+**v0.6036.** In one variable, `Solve[{eqn}, x]` is `Solve[eqn, x]` (`Solve[{Log[y] == 3}, y]` is `{{y -> E^3}}`). The exponential-kernel stage (`u = E^(c x)`) hands a u-equation that is algebraic but not polynomial to the radical solver.
+
+- **Lambert W** (v0.6490). An equation with one var-containing term
+  `k (a x + b) Π Bᵢ^{Mᵢ(x)} + c == 0` (Bᵢ free of x, Σ Mᵢ Log[Bᵢ] = p x + q linear), or
+  the sum form `L(x) + k Π Bᵢ^{Mᵢ(x)} + c == 0` with L linear, is solved as
+  `x = ProductLog[n, Z]/p - b/a`, Z = -c p e^{p b/a - q}/(k a). Over `Complexes`
+  every branch: `ConditionalExpression[ProductLog[C[1], Z] …, C[1] ∈ Integers]`
+  over `Reals` with real Z: W₀ for Z ≥ 0, W₀ and W₋₁ on [-1/e, 0), `{}` below -1/e
+  otherwise W₀ with `Solve::ifun`. `Solve[x Exp[x] == 1, x]` is `{{x -> ProductLog[1]}}`,
+  `Solve[x == Exp[-x], x]` likewise, `Solve[x 2^x == 3, x, Reals]` is
+  `{{x -> ProductLog[3 Log[2]]/Log[2]}}`.
+- A one-element equation list in one variable (`Solve[{eqn}, {x}]`) no longer
+  mutates its input: a declined call keeps its equation (it printed `Solve[{Null}, {x}]`).
+
+**Domain from `Element` constraints (v0.6492).** When every variable is
+constrained by `Element[v, Integers]` among the equations (and no other domain
+is given), Solve treats the system as Diophantine:
+`Solve[{x^2 - 61 y^2 == 1, Element[x, Integers] && x > 0 && Element[y, Integers] && y > 0}, {x, y}]`
+gives the Pell family, indexed by `Element[C[1], Integers] && C[1] >= 1`.
+
+**Wave 5 (2026-11).** `Solve::ifun` is reported once per top-level `Solve` call.
 
 ## Algorithm
 
@@ -430,7 +456,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     `−b/a < 0`.  Complex roots (no Reals constraint) are emitted as
     `r * (-1)^(2k/n)` for the principal radical `r = (-b/a)^(1/n)` and
     `k = 0..n-1`, then folded by `Power`'s rational-exponent canonicaliser
-    so output matches Mathematica's standard form (e.g.
+    so output matches the reference's standard form (e.g.
     `Solve[x^5 + 1 == 0, x]` returns
     `{{x -> (-1)^(1/5)}, {x -> (-1)^(3/5)}, {x -> -1},
        {x -> -(-1)^(2/5)}, {x -> -(-1)^(4/5)}}`).
@@ -848,7 +874,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   that `-1` is a quadratic residue modulo every odd prime factor of the
   opposite-sign coefficient (tested per prime with `mpz_legendre`). An
   unsolvable form returns the **trivial solution** `{{x->0,y->0,z->0}}` — a
-  proof of no nontrivial solution, *not* `{}` (matching Mathematica) — so
+  proof of no nontrivial solution, *not* `{}` (matching the reference) — so
   `Solve[x^2 + y^2 == 3 z^2, {x,y,z}, Integers] -> {{0,0,0}}`. A solvable form
   returns the **complete** integer family: `Solve[x^2 + y^2 == z^2, …]` is the
   Pythagorean parametrisation and `Solve[x^2 + y^2 == 2 z^2, …]` the full family
@@ -881,7 +907,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   family, `G(V)·P0 − 2(P0^T M V)V` over `V = C[1] e_i + C[2] e_j` with scale
   `C[3]`, plus the tangent line `C[1]·P0`, is the **complete projective**
   solution — every branch is a solution and every integer solution is a rational
-  multiple of a family point, exactly the representation Mathematica / sympy
+  multiple of a family point, exactly the representation the reference / sympy
   return. So `Solve[4 x^2 - 5 y^2 + z^2 == 0, {x,y,z}, Integers]`,
   `Solve[x^2 + 3 x y + 2 y^2 - z^2 == 0, …]` and the multi-representation
   `Solve[x^2 + y^2 == 65 z^2, …]` now solve. Degenerate (rank-deficient) forms,
@@ -893,7 +919,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   `(1,0,...,0,1)`, giving the standard stereographic parametric family
   (parameters `C[1..k]`): `x_i -> 2 C[i] C[k]` (`i < k`),
   `x_k -> Σ_{i<k} C[i]^2 - C[k]^2`, `y -> Σ_{i<k} C[i]^2 + C[k]^2`. One family is
-  emitted, matching Mathematica / sympy. So `Solve[x^2 + y^2 + z^2 == w^2,
+  emitted, matching the reference / sympy. So `Solve[x^2 + y^2 + z^2 == w^2,
   {x,y,z,w}, Integers]` and `Solve[x^2 + y^2 + z^2 + w^2 == v^2, …]` solve.
   Weighted summand coefficients decline (a documented follow-up).
 - **General binary quadratic — parabolic and hyperbolic families**
@@ -964,16 +990,16 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/), [Sec](../../elementary-functions/Sec/), [Csc](../../elementary-functions/Csc/)
+**See also:** [Log](../../elementary-functions/Log/), [PolynomialGCD](../../algebra/PolynomialGCD/), [Pi](../../mathematical-constants/Pi/), [FindInstance](../../solutions-of-equations/FindInstance/), [Together](../../algebra/Together/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 14 (polynomial roots and resolution).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 9 (solving systems).
 - Source: [`src/solve/solve.c`](https://github.com/stblake/mathilda/blob/main/src/solve/solve.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_bronstein_hermite_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hermite_special.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_integrate_line.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_line.c)
-- Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
-- Tests: [`tests/test_root_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_root_numeric.c)
+- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 
 ## Notes & additional examples
 

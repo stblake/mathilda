@@ -7,7 +7,7 @@
 
 **`EulerPhi[n]`**
 
-gives the Euler totient phi(n), the number of integers from 1 to n coprime to n -- equivalently the order of the group (Z/nZ)\* of units, so a^phi(n) == 1 (mod n) whenever gcd(a, n) == 1 (Euler's theorem).
+gives the Euler totient phi(n): the number of 1 \<= k \<= n coprime to n, the order of the unit group (Z/nZ)\*, so a^phi(n) == 1 (mod n) when gcd(a, n) == 1. phi(0) = 0 and the sign of n is ignored. A non-integer number draws EulerPhi::int; symbolic arguments stay unevaluated. Listable.
 
 ## Examples (6)
 
@@ -52,6 +52,14 @@ Out[6]= 30
 - `Listable`, `Protected`.
 - Counts the number of positive integers less than or equal to $n$ that are relatively prime to $n$.
 - Returns 0 for $n = 0$, and handles negative integers via $\phi(-n) = \phi(n)$.
+- Messages, as in the reference: a non-integer number (`EulerPhi[1/2]`,
+  `EulerPhi[2.]`, `EulerPhi[3 + I]`) draws `EulerPhi::int`, and a wrong
+  argument count draws `EulerPhi::argx`. Symbolic arguments stay unevaluated
+  silently.
+- Machine surfaces share one int64 helper (`ndint_euler_phi_i64`): the scalar
+  path for `|n| <= 2^20`, the packed / `NDArray` kernel, and `Compile`
+  (`OP_PHI_I`, at scalar and array shapes). A large buffer factors off one
+  smallest-prime-factor sieve, so `EulerPhi[Range[10^7]]` takes 0.57 s.
 - Accepts arbitrary-precision integers (`BigInt`). Factorization runs in GMP
   through the same trial-division / Pollard-rho / ECM cascade used by
   `FactorInteger`, so inputs of cryptographic size are tractable.
@@ -63,15 +71,15 @@ Out[6]= 30
 
 ## References
 
-**See also:** [FactorInteger](../../number-theory/FactorInteger/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [FactorInteger](../../number-theory/FactorInteger/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the totient function and Euler's theorem.
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
-- Tests: [`tests/test_divisors.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisors.c)
 
 ## Notes & additional examples
 

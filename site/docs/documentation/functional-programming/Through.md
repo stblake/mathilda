@@ -40,6 +40,10 @@ In[5]:= f[x_] := x^2; g[x_] := x + 1; Through[(f + g)[3]]
 Out[5]= 13
 ```
 
+## Options & behaviour
+
+- `Through[expr, h]` applies only when the head of `expr` is `h[...]`; otherwise `expr` is returned unchanged (audit Through#2).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_through` implements `Through[p[f1,f2,...][x,y,...]] ->
@@ -61,13 +65,15 @@ returned by `expr_copy`.
 
 - `Protected`.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_funcprog_through.c`](https://github.com/stblake/mathilda/blob/main/tests/test_funcprog_through.c)
+- Tests: [`tests/test_sparse_func.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_func.c)
 
 ## Notes & additional examples
 

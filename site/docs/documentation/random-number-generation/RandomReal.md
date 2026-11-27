@@ -62,7 +62,7 @@ Out[7]= RandomReal[x]
 
 ```mathematica
 In[8]:= SeedRandom[42]; Precision[RandomReal[1, WorkingPrecision -> 40]]
-Out[8]= 40.037
+Out[8]= 40.0
 ```
 
 ### Applications (5)
@@ -99,7 +99,7 @@ Out[12]= 0.698786
 
 ```mathematica
 In[13]:= SeedRandom[1]; RandomReal[{0, 1}, 3, WorkingPrecision -> 30]
-Out[13]= {0.4603584700202491976408685272501, 0.3896202478046461081440296684121, 0.9468091928475074732095949575463}
+Out[13]= {0.590430608497162174212610486885, 0.759176477359738230073671631312, 0.924849652239881096000262597579}
 ```
 
 ## Implementation notes
@@ -119,20 +119,20 @@ When a precision argument requests extended precision, the MPFR path (`randomrea
   the same values either way. Does not apply to `WorkingPrecision` above
   `MachinePrecision`, which yields MPFR atoms.
 - Accepts integer, real, rational, and bigint range arguments, as well as symbolic-but-numeric bounds that `N[]` can reduce to a machine (or MPFR) number, e.g. `RandomReal[{-Pi, Pi}]` or `RandomReal[{0, Sqrt[2]}]`.
-- `WorkingPrecision -> n` accepts `MachinePrecision` (the default) or a positive number of decimal digits. Digit counts above MachinePrecision route generation through MPFR, so range bounds keep their full working precision and the result is an MPFR atom.
+- `WorkingPrecision -> n` accepts `MachinePrecision` (the default) or a positive number of decimal digits. Any digit count other than MachinePrecision -- below it included (`WorkingPrecision -> 10` gives `Precision` 10., as `N[x, 10]` does) -- routes generation through MPFR, so range bounds keep their full working precision and the result is an MPFR atom. A rejected value (`WorkingPrecision -> -1`) is `RandomReal::precw`; a bad range is `::unifr` and a bad dimension spec `::array` (also for `RandomInteger` and `RandomComplex`).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/)
+**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/), [Precision](../../arithmetic/Precision/), [RandomInteger](../../random-number-generation/RandomInteger/), [RandomComplex](../../random-number-generation/RandomComplex/)
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
-- Tests: [`tests/test_convolutions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_convolutions.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_correlations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_correlations.c)
-- Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 
 ## Notes & additional examples
 

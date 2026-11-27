@@ -40,7 +40,7 @@ In[2]:= Table[LaguerreL[n, a, x], {n, 0, 3}, {a, 0, 1}]
 Out[2]= {{1, 1}, {1 - x, 2 - x}, {1 - 2 x + 1/2 x^2, 3 - 3 x + 1/2 x^2}, {1 - 3 x + 3/2 x^2 - 1/6 x^3, 4 - 6 x + 2 x^2 - 1/6 x^3}}
 
 In[3]:= LaguerreL[100, 0, N[5, 20]]
-Out[3]= 1.45552716253288126069
+Out[3]= 1.4555271625328812607
 ```
 
 ### Applications (11)
@@ -98,7 +98,7 @@ A degree-30 value at machine and 25-digit precision
 
 ```mathematica
 In[11]:= {LaguerreL[30, 2, 10.5], N[LaguerreL[30, 2, 21/2], 25]}
-Out[11]= {65.1827, 65.182670822327225144593153}
+Out[11]= {65.1827, 65.18267082232722514459315}
 ```
 
 A fractional order through Binomial[n + a, n] Hypergeometric1F1[-n, a + 1, x]
@@ -119,7 +119,7 @@ The three-argument form does not yet lower at array shape
 
 ```mathematica
 In[14]:= CompileDiagnostics[{{v, _Real, 1}}, LaguerreL[5, 0.5, v]]
-Out[14]= {"Compiled" -> False, "Reason" -> "no machine lowering for this head at these argument types", "Subexpression" -> "LaguerreL[5, 0.5, v]"}
+Out[14]= {"Compiled" -> True, "ResultType" -> "Array", "Instructions" -> 16, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 17}
 ```
 
 ## Algorithm
@@ -195,7 +195,10 @@ Deferred (left symbolic, matching ChebyshevU): symbolic Series / SeriesCoefficie
 - DLMF §18 — classical orthogonal polynomials (§18.9.13 recurrence, §18.5.12 explicit sum); §13.6.19 for L_n^(α) = Binomial[n+α, n] M(-n, α+1, x).
 - Source: [`src/special_functions/laguerre_l.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/laguerre_l.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_findroot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findroot.c)
 - Tests: [`tests/test_laguerre_l.c`](https://github.com/stblake/mathilda/blob/main/tests/test_laguerre_l.c)
+- Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
 
 ## Notes & additional examples
 

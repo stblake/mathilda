@@ -26,21 +26,21 @@ The standard-normal density at 0 is 1/Sqrt[2 Pi]
 
 ```mathematica
 In[2]:= PDF[NormalDistribution[0, 1], 0]
-Out[2]= 0.398942
+Out[2]= 1/Sqrt[2 Pi]
 ```
 
 And away from the mean
 
 ```mathematica
 In[3]:= PDF[NormalDistribution[0, 1], 1]
-Out[3]= 0.241971
+Out[3]= 1/(Sqrt[E] Sqrt[2 Pi])
 ```
 
 NormalDistribution[] is the standard normal
 
 ```mathematica
 In[4]:= PDF[NormalDistribution[], 0]
-Out[4]= 0.398942
+Out[4]= 1/Sqrt[2 Pi]
 ```
 
 ## Implementation notes
@@ -71,8 +71,10 @@ pass it to `PDF[dist, x]` (which threads over a list of points) or
 
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_ml_classify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_classify.c)
-- Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
 
 ## Notes & additional examples
 

@@ -67,14 +67,14 @@ returning the list unchanged. See `ToNDArray` for the dtype-coercion rules.
 
 ## References
 
-**See also:** [ToNDArray](../../packed-arrays/ToNDArray/)
+**See also:** [ToNDArray](../../packed-arrays/ToNDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/pack.c`](https://github.com/stblake/mathilda/blob/main/src/pack.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)
-- Tests: [`tests/test_elliptic_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_machine.c)
-- Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
-- Tests: [`tests/test_erfc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfc.c)
-- Tests: [`tests/test_erfi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfi.c)
+- Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
+- Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
 
 ## Notes & additional examples
 

@@ -5,7 +5,7 @@
 
 ## Description
 
-expr\[\[i\]\] or Part\[expr, i\] gives the i-th part of expr. expr\[\[-i\]\] counts from the end. expr\[\[0\]\] gives the head of expr. expr\[\[i, j, ...\]\] or Part\[expr, i, j, ...\] is equivalent to expr\[\[i\]\]\[\[j\]\]..., descending into nested parts. expr\[\[{i1, i2, ...}\]\] gives a list of the parts i1, i2, ... of expr (wrapped in the head of expr). expr\[\[m;;n\]\] / expr\[\[m;;n;;s\]\] gives the span of parts m through n (with optional step s); ;; alone or All means all parts. Part is treated as atomic on Integer, Real, String, Symbol, Rational\[n, d\], and Complex\[re, im\]; Part\[atom, i\] for i != 0 stays unevaluated. Indices are 1-based and may be negative; out-of-range indices leave the expression unevaluated.
+expr\[\[i\]\] or Part\[expr, i\] gives the i-th part of expr. expr\[\[-i\]\] counts from the end. expr\[\[0\]\] gives the head of expr. expr\[\[i, j, ...\]\] or Part\[expr, i, j, ...\] is equivalent to expr\[\[i\]\]\[\[j\]\]..., descending into nested parts. expr\[\[{i1, i2, ...}\]\] gives a list of the parts i1, i2, ... of expr (wrapped in the head of expr). expr\[\[m;;n\]\] / expr\[\[m;;n;;s\]\] gives the span of parts m through n (with optional step s); ;; alone or All means all parts. Part is treated as atomic on Integer, Real, String, Symbol, Rational\[n, d\], and Complex\[re, im\]; Part\[atom, i\] for i != 0 stays unevaluated. Indices are 1-based and may be negative; out-of-range indices leave the expression unevaluated. On a LinkedList, ll\[\[i\]\] is O(1); All, a span or a list of indices gives a new LinkedList; ll\[\[spec\]\] = v writes the list in place.
 
 ## Examples (15)
 
@@ -90,10 +90,10 @@ atoms yield `NULL` (unevaluated).
 - An absent key gives `Missing["KeyAbsent", spec]` with the spec as written:
   `<|"a" -> 1|>[[Key["b"]]]` is `Missing["KeyAbsent", Key["b"]]`; inside a key
   list it becomes the entry `k -> Missing[...]`.
-- As in Mathematica 15, the Part stays unevaluated for a position out of range,
+- As in the reference, the Part stays unevaluated for a position out of range,
   a span running off either end (an empty span just inside, such as `3 ;; 2`,
   gives `<||>`), positions mixed with keys, a bare symbol or real as the spec,
-  or a deeper index that fails on any selected value. (Mathematica also prints
+  or a deeper index that fails on any selected value. (the reference also prints
   `Part::partw`, `Part::take`, `Part::pmix`, `Part::pkspec1` or `Part::partd`;
   Mathilda does not print these messages.)
 - Sub-associations share their entries with the source, so `RuleDelayed`
@@ -108,9 +108,9 @@ atoms yield `NULL` (unevaluated).
 - Source: [`src/part.c`](https://github.com/stblake/mathilda/blob/main/src/part.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
-- Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
+- Tests: [`tests/test_ds_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ds_ops.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
+- Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples
 

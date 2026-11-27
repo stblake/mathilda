@@ -20,13 +20,13 @@ In[1]:= EllipticK[0]
 Out[1]= 1/2 Pi
 
 In[2]:= N[EllipticK[1/2], 25]
-Out[2]= 1.8540746773013719184338503
+Out[2]= 1.854074677301371918433850
 
 In[3]:= D[EllipticF[phi, m], phi]
 Out[3]= 1/Sqrt[1 - m Sin[phi]^2]
 
 In[4]:= N[EllipticPi[3/2, ArcSin[Sqrt[2] Sqrt[1/(1 + 7/5)]], 1/2], 20]
-Out[4]= 0.987739699728522080208 - 2.7206990463513267759*I
+Out[4]= 0.98773969972852208021 - 2.7206990463513267759*I
 
 In[5]:= EllipticK[2.]
 Out[5]= 1.31103 - 1.31103*I
@@ -69,7 +69,7 @@ The parameter derivative, checked against a 30-digit central difference before i
 
 ```mathematica
 In[11]:= D[EllipticF[phi, m], m]
-Out[11]= -EllipticF[phi, m]/(2 m) - EllipticE[phi, m]/(2 m (-1 + m)) + Sin[2 phi]/(4 (-1 + m) Sqrt[1 - m Sin[phi]^2])
+Out[11]= -EllipticE[phi, m]/(2 (-1 + m) m) - EllipticF[phi, m]/(2 m) + Sin[2 phi]/(4 (-1 + m) Sqrt[1 - m Sin[phi]^2])
 ```
 
 ```mathematica
@@ -84,21 +84,21 @@ The quasi-period F(phi + k Pi) = F(phi) + 2k K, residual at 20 digits
 
 ```mathematica
 In[14]:= N[EllipticF[1/5 + 3 Pi, 1/2] - (EllipticF[1/5, 1/2] + 6 EllipticK[1/2]), 20]
-Out[14]= 1.17549435082228750797e-38
+Out[14]= 0.*^-20
 ```
 
 |z| > 1 makes ArcSin[z] complex -- the normal case for an elliptic pencil
 
 ```mathematica
 In[15]:= N[EllipticF[ArcSin[3/2], 1/2], 20]
-Out[15]= 1.3820851603910208068 - 1.85407467730137191843*I
+Out[15]= 1.3820851603910208068 - 1.8540746773013719184*I
 ```
 
 The amplitude that used to cost eight digits
 
 ```mathematica
 In[16]:= N[EllipticF[Pi/2 - 10^-8, 99/100], 20]
-Out[16]= 3.69563726298987467781
+Out[16]= 3.6956372629898746778
 ```
 
 Listable, and the list rides the packed buffer
@@ -112,7 +112,7 @@ Honest limitation: no machine-complex kernel, so Arb answers and the result is a
 
 ```mathematica
 In[18]:= EllipticF[0.5 + 0.2 I, 0.3]
-Out[18]= 0.5033102181386211 + 0.2069544103393203*I
+Out[18]= 0.50331 + 0.206954*I
 ```
 
 The defining integral along the straight path to the complex amplitude
@@ -121,6 +121,22 @@ The defining integral along the straight path to the complex amplitude
 In[19]:= NIntegrate[(0.5 + 0.2 I)/Sqrt[1 - 0.3 Sin[(0.5 + 0.2 I) s]^2], {s, 0, 1}]
 Out[19]= 0.50331 + 0.206954*I
 ```
+
+## Options & behaviour
+
+**Known deficiencies** (found by the integration shootout, 2026-11-12; reproducer in
+`tasks/elliptic_branch_cut_deficiencies/`). Both occur where `1 - m Sin[phi]^2` is
+exactly `-1`, on the branch cut of the integrand:
+- `N[EllipticF[ArcSin[Sqrt[1 + I Sqrt[3]]], (1 - I Sqrt[3])/2], 30]` returns
+  `0.3937261347... + 1.4694059390... I`. The machine-precision value, mpmath's
+  `ellipf` and the reference system all give `1.8663879592... + 0.7907081549... I`.
+  The arbitrary-precision path takes the other side of the cut, so the two
+  precisions disagree. An exact input also emits `N::meprec`.
+- `N[EllipticPi[-I/Sqrt[3], phi, (1 - I Sqrt[3])/2], 20]` does not return when
+  phi is the same amplitude spelled `ArcSin[Sqrt[(-1 + (-1)^(2/3))/(1/2 + (-1)^(2/3))]]`.
+  Spelled `ArcSin[Sqrt[1 + I Sqrt[3]]]`, it answers. The same call on 30-digit numbers answers
+  `2.3118298015... - 0.2402478141... I` in 0.07 s. The likely cause is that N raises
+  the precision repeatedly against an indeterminate Arb ball.
 
 ## Performance
 
@@ -199,6 +215,43 @@ derivatives, which stay inert.
     crosses `sin²t = 1/n`. It is not a real principal value — `Π(3/2 | 1/2)` is
     `−0.456720313453 − 2.72069904635 i`, mpmath and Arb agreeing — so the machine
     kernel declines there and Arb answers.
+- **Values on a cut, and the incomplete forms' Carlson assembly**
+  (`nb_ell_*` in `src/flint_num_bridge.c`, `nbc_elliptic` in `src/numeric.c`).
+  The incomplete integrals are assembled from Carlson's forms on the strip
+  `|Re φ| ≤ π/2` — `F = s R_F(x, y, 1)`, `E = s R_F − (m/3) s³ R_D`,
+  `Π = s R_F + (n/3) s³ R_J(x, y, 1, p)`, `s = sin φ`, `x = cos²φ`,
+  `y = 1 − m sin²φ`, `p = 1 − n sin²φ` — plus the quasi-period; this is Arb's
+  own construction (bit-identical on 3000 random complex triples), so values off
+  the cuts are unchanged. It is the integral along the straight segment in
+  `v = sin t`, so its cuts are where `x`, `y` or `p` is on `(−∞, 0]`.
+  - **Convention.** On a cut the value is the limit from `Im x, Im y, Im p > 0`
+    — for real φ, `m → m − i0` and `n → n − i0`, the placement real arguments
+    already had; the complete forms follow the same rule on `m ≥ 1`, `n ≥ 1`.
+    Where `Re φ` is an odd multiple of `π/2` (`EllipticF[ArcSin[2], m]`) `x` is
+    on its cut and the side picks the quasi-period shift: the one that keeps φ
+    inside the strip as φ moves in the direction giving `Im x` that sign. Checked
+    against the defining integral moved to the named side (`NIntegrate`, 20
+    digits) for `Π` on `p`, `F`/`E` on `y`, `K` on `m = 3` and real `n > 1`
+    (path indented below the pole).
+  - **Exact arguments on a cut.** An exact argument can put `x`, `y` or `p`
+    exactly on the cut (the antiderivative of `1/((x − 3)√(1 + x³))` carries
+    `EllipticPi[4/(1 + (-1)^(1/3)), ArcSin[√((1 + (-1)^(1/3))/(1 + x))], (1 − i√3)/2]`
+    with `p = (x − 3)/(x + 1) < 0` on `−1 < x < 3`). `N` decides the side
+    exactly — qqbar's sign of the exact quantity's imaginary part, else a
+    precision climb on the quantity alone up to `$MaxExtraPrecision` — instead
+    of by a rounding residue: `N[.., 30]` and `N[.., 40]` used to differ
+    (`0.45997 − 1.49460 i` against `−0.34896 + 1.52434 i`). The complete heads'
+    argument cuts join the existing exact-argument rule for `Sqrt`/`Log`/`ArcSin`.
+  - **Speed.** `R_J` takes Carlson's duplication directly for real
+    non-negative `x, y` or a conjugate pair `y = x̄` with `z > 0` (proven cases;
+    a pair conjugate to within `2⁻⁽ⁱⁿᵇ⁻⁸⁾` is symmetrised), and for `p` exactly on
+    `(−∞, 0)` the Cauchy principal value of DLMF 19.20.14 less the half residue
+    `3πi/(2√((x−p)(y−p)(z−p)))`; Arb's numerical integration is left only for
+    the general complex case. The example above: machine 120 ms → 0.19 ms, 300
+    digits 85 s → 10 ms, 1000 digits 61 ms. A wrong constant built from it is
+    rejected by `PossibleZeroQ` in 7 ms (was 1.6 s). Remaining gap: `y` exactly
+    on its cut with `x` not real or conjugate still integrates (~1 s per call at
+    300 bits, `EllipticPi[1/3, φ, m]` with `1 − m sin²φ < 0`).
 - **Complete integrals at machine precision** (`src/special_functions/sf_machine_ellk.c`).
   One kernel per (function, real | complex), called by the scalar builtin, the
   packed/NDArray element-wise path and `Compile[]` alike, so all five surfaces
@@ -215,7 +268,7 @@ derivatives, which stay inert.
     `E = K (1 − Σ 2ⁿ⁻¹ cₙ²)` (DLMF 19.8.5–6), in raw `double` re/im with the
     "right choice" of square root at each step (Cox 1984), which gives the
     principal branch with the cut on `[1, ∞)`; on the cut the value is the limit
-    from below (`EllipticK[2.] = 1.31103 − 1.31103 I`, as Mathematica and
+    from below (`EllipticK[2.] = 1.31103 − 1.31103 I`, as the reference and
     mpmath). Max 3.4 ulp (`K`), 3.9 ulp (`E`) on `|Re m|, |Im m| ≤ 0.9`; ≤ 4.7
     ulp on `|Re m|, |Im m| ≤ 20`.
   - A machine **complex** argument, and a machine **real** `m > 1`, now return
@@ -343,7 +396,7 @@ derivatives, which stay inert.
 
 ## References
 
-**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [Complex](../../arithmetic/Complex/), [List](../../other-advanced/List/)
+**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [NIntegrate](../../numerical-calculus/NIntegrate/), [$MaxExtraPrecision](../../arithmetic/$MaxExtraPrecision/)
 
 - B. C. Carlson, *Computing elliptic integrals by duplication*, Numer. Math. **33** (1979) 1-16.
 - B. C. Carlson, *Numerical computation of real or complex elliptic integrals*, Numer. Algorithms **10** (1995) 13-26.
@@ -351,8 +404,10 @@ derivatives, which stay inert.
 - DLMF §19.25.5 — `F(φ|m) = s R_F(1−s², 1−m s², 1)`, `s = sin φ`.
 - Source: [`src/special_functions/elliptic.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/elliptic.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_bronstein_phase3.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase3.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
-- Tests: [`tests/test_parallelmixedspecial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedspecial.c)
+- Tests: [`tests/test_integrate_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_elliptic.c)
 
 ## Notes & additional examples
 

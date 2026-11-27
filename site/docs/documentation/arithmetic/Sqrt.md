@@ -49,7 +49,7 @@ In[7]:= Sqrt[I]
 Out[7]= (1 + I)/Sqrt[2]
 
 In[8]:= N[Sqrt[I], 40]
-Out[8]= 0.70710678118654752440084436210484903928487 + 0.70710678118654752440084436210484903928487*I
+Out[8]= 0.7071067811865475244008443621048490392848 + 0.7071067811865475244008443621048490392848*I
 
 In[9]:= Series[Sqrt[1 + x], {x, 0, 5}]
 Out[9]= 1 + 1/2 x - 1/8 x^2 + 1/16 x^3 - 5/128 x^4 + 7/256 x^5 + O[x]^6
@@ -76,16 +76,16 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [FactorInteger](../../number-theory/FactorInteger/)
+**See also:** [Compile](../../control-flow/Compile/), [FactorInteger](../../number-theory/FactorInteger/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on square-free factorization and radical simplification.
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on integer square roots.
 - Source: [`src/power.c`](https://github.com/stblake/mathilda/blob/main/src/power.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
 
 ## Notes & additional examples
 

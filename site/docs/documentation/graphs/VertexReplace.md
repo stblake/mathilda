@@ -78,7 +78,7 @@ Out[9]= {3 -> 2, 1 -> 2}
 - Patterns and `RuleDelayed` work, as in `Replace`.
 - Vertices mapped to the same name merge.
 - Deviation: Mathilda graphs are simple, so merging two adjacent vertices (which
-  would create a self-loop) is left unevaluated; Mathematica returns a
+  would create a self-loop) is left unevaluated; the reference returns a
   multigraph.
 
 **Attributes:** `Protected`.

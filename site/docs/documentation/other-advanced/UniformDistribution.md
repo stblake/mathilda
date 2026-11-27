@@ -26,14 +26,14 @@ Density 1/(hi - lo) inside the support
 
 ```mathematica
 In[2]:= PDF[UniformDistribution[{0, 1}], 1/2]
-Out[2]= 1.0
+Out[2]= 1
 ```
 
 Zero strictly outside [lo, hi]
 
 ```mathematica
 In[3]:= PDF[UniformDistribution[{2, 6}], 10]
-Out[3]= 0.0
+Out[3]= 0
 ```
 
 ## Implementation notes
@@ -64,6 +64,9 @@ object and are left unevaluated. It sits beside `NormalDistribution` in the same
 
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
 
 ## Notes & additional examples

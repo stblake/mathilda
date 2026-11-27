@@ -7,7 +7,7 @@
 
 **`ParametricPlot[{fx, fy}, {t, tmin, tmax}, opts...]`**
 
-Adaptively samples the parametric curve (fx(t), fy(t)) over \[tmin, tmax\] and returns a Graphics\[...\] object (auto-displayed). The body may be any expression that evaluates to a 2-element {x,y} list (not just a literal {fx,fy}). Multiple curves: ParametricPlot\[{{fx1,fy1}, ...}, {t,...}\]. Two-iterator (filled region) form: ParametricPlot\[body, {t,...}, {r,...}\] samples a PlotPoints x PlotPoints grid and emits Polygon\[\] quads. Default AspectRatio -\> 1 (both axes equally important). Options: PlotPoints (default 25), MaxRecursion (default 6), MaxPlotPoints, Mesh (All: dots for curves, grid lines for regions), PlotLegends (Automatic/"Expressions"/{labels...}: draws a legend), ColorFunction ("Rainbow" or f\[t\] / f\[t,r\]), ColorFunctionScaling (default True), RegionFunction (f\[x,y\] mask), PlotStyle, AspectRatio, Axes, PlotRange, PlotRangePadding, AxesLabel, AxesOrigin, Frame, FrameLabel, GridLines, Prolog, Epilog, PlotLabel, Background, ImageSize (all passed through to Graphics).
+Adaptively samples the parametric curve (fx(t), fy(t)) over \[tmin, tmax\] and returns a Graphics\[...\] object (auto-displayed). The body may be any expression that evaluates to a 2-element {x,y} list (not just a literal {fx,fy}). Multiple curves: ParametricPlot\[{{fx1,fy1}, ...}, {t,...}\]. Two-iterator (filled region) form: ParametricPlot\[body, {t,...}, {r,...}\] samples a PlotPoints x PlotPoints grid and emits Polygon\[\] quads. Default AspectRatio -\> 1 (both axes equally important). Options: PlotPoints (default 50 for curves, 75 for the two-iterator region form), MaxRecursion (default 6), MaxPlotPoints, Mesh (All: dots for curves, grid lines for regions; n: n points equally spaced in t along a curve), PlotLegends (Automatic/"Expressions"/{labels...}: draws a legend), ColorFunction ("Rainbow", or f\[x, y, t\] for a curve / f\[t, r\] for a region, each argument scaled to \[0, 1\]), ColorFunctionScaling (default True), RegionFunction (f\[x,y\] mask), PlotStyle, AspectRatio, Axes, PlotRange, PlotRangePadding, AxesLabel, AxesOrigin, Frame, FrameLabel, GridLines, Prolog, Epilog, PlotLabel, Background, ImageSize (all passed through to Graphics).
 
 ## Examples (14)
 
@@ -136,10 +136,11 @@ invalid corner (no partial-triangle handling). Default `AspectRatio -> 1`,
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/)
+**See also:** [Plot](../../graphics/Plot/), [PolarPlot](../../graphics/PolarPlot/), [HoldAll](../../expression-information/HoldAll/)
 
 - Source: [`src/graphics/parametricplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/parametricplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 - Tests: [`tests/test_parametricplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parametricplot.c)

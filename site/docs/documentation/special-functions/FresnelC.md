@@ -72,14 +72,14 @@ The scaled axis series handles a huge argument just off the real axis
 
 ```mathematica
 In[9]:= FresnelC[1.*^10 + 1.*^-10 I]
-Out[9]= 0.5 + 3.67608e-10*I
+Out[9]= 0.5 + 3.67608*^-10*I
 ```
 
 Arbitrary precision through the guarded MPFR series
 
 ```mathematica
 In[10]:= N[FresnelC[2], 50]
-Out[10]= 0.488253406075340754500223503357261037688367154509216
+Out[10]= 0.48825340607534075450022350335726103768836715450922
 ```
 
 Threads element-wise over a packed real list
@@ -187,10 +187,10 @@ The phase `πx²/2` is reduced exactly: `x²` is split as a Dekker double-double
 - T. J. Dekker, *A floating-point technique for extending the available precision*, Numer. Math. 18 (1971) 224–242.
 - Source: [`src/special_functions/fresnel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/fresnel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_fresnelc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fresnelc.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_sf_machine_error.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_error.c)
 
 ## Notes & additional examples
 

@@ -112,6 +112,7 @@ answer is `1`.
 - Source: [`src/poly/algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/src/poly/algebraicnumberdenominator.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 
 ## Notes & additional examples
 

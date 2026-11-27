@@ -7,7 +7,7 @@
 
 **`GaussianMatrix[r]`**
 
-gives a (2r+1) x (2r+1) Gaussian matrix normalised to sum 1. GaussianMatrix\[{r, sigma}\] states the standard deviation; it defaults to r/2, which puts the kernel's edge at two standard deviations. Normalisation divides by the realised sum rather than the analytic 2 pi sigma^2, because the analytic constant is correct only for an infinite kernel and using it on a truncated one leaves the sum under 1 -- which darkens an image slightly on every pass.
+gives a (2r+1) x (2r+1) Gaussian matrix normalised to sum 1. GaussianMatrix\[r, {n1, n2}\] differentiates it n1 times down the rows and n2 times across the columns. GaussianMatrix\[{r, sigma}\] states the standard deviation; it defaults to r/2, which puts the kernel's edge at two standard deviations. Normalisation divides by the realised sum rather than the analytic 2 pi sigma^2, because the analytic constant is correct only for an infinite kernel and using it on a truncated one leaves the sum under 1 -- which darkens an image slightly on every pass.
 
 ## Examples (6)
 
@@ -69,8 +69,11 @@ capped at 512. `GaussianFilter[image, r]` is defined as
 
 ## References
 
+**See also:** [BoxMatrix](../../image-processing/BoxMatrix/)
+
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

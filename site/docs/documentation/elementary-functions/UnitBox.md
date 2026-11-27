@@ -82,6 +82,10 @@ In[12]:= UnitBox[x]
 Out[12]= UnitBox[x]
 ```
 
+## Options & behaviour
+
+Integrate takes UnitBox[u] as UnitStep[u + 1/2] - UnitStep[u - 1/2] (equal almost everywhere): Integrate[UnitBox[x], {x, -1, 1}] = 1.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_unitbox` reuses `ustep_class` twice rather than adding a
@@ -106,7 +110,7 @@ box to `CT_INT` at scalar and rank-1 shapes (`UnitBox[0.5]` is `1`, not `1.`). A
 non-real or undecidable argument is left unevaluated.
 
 - `Listable`, `NumericFunction`, `Orderless`, `Protected`, matching
-  Mathematica. `Orderless` reflects the variadic multidimensional box
+  the reference. `Orderless` reflects the variadic multidimensional box
   (`UnitBox[x, y, ...]`, like `UnitStep`); this implementation evaluates the
   single-argument pulse.
 - The result is **always exact** -- an integer `0` or `1` -- for real numeric
@@ -139,6 +143,7 @@ non-real or undecidable argument is left unevaluated.
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_unitbox.c`](https://github.com/stblake/mathilda/blob/main/tests/test_unitbox.c)
 
 ## Notes & additional examples

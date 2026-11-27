@@ -29,7 +29,7 @@ In[1]:= BesselK[0, 4.0]
 Out[1]= 0.0111597
 
 In[2]:= D[BesselK[n, x], x]
-Out[2]= -1/2 (BesselK[-1 + n, x] + BesselK[1 + n, x])
+Out[2]= 1/2 (-BesselK[-1 + n, x] - BesselK[1 + n, x])
 
 In[3]:= BesselK[0, -1.0]
 Out[3]= 0.421024 - 3.97746*I
@@ -62,7 +62,7 @@ Half-integer orders give decaying elementary forms
 
 ```mathematica
 In[7]:= BesselK[3/2, x]
-Out[7]= E^(-x) Sqrt[Pi/(2 x)] + (E^(-x) Sqrt[Pi/(2 x)])/x
+Out[7]= Sqrt[1/2 Pi]/(E^x x^(3/2)) + Sqrt[1/2 Pi]/(E^x Sqrt[x])
 ```
 
 Even in the order
@@ -111,14 +111,14 @@ Fifty digits
 
 ```mathematica
 In[14]:= N[BesselK[0, 4], 50]
-Out[14]= 0.0111596760858530242697451959798334892250090238884744
+Out[14]= 0.011159676085853024269745195979833489225009023888474
 ```
 
 An underflowing double is promoted rather than flushed to zero
 
 ```mathematica
 In[15]:= BesselK[0, 800.]
-Out[15]= 1.625030835448122e-349
+Out[15]= 1.62503*^-349
 ```
 
 An NDArray runs through the element-wise kernel
@@ -158,10 +158,10 @@ Out[17]= BesselK[1, -z]
 - I. J. Thompson and A. R. Barnett, Modified Bessel functions I_nu(z) and K_nu(z) of real order and complex argument, to selected accuracy, Comput. Phys. Commun. 47 (1987) 245-257.
 - Source: [`src/special_functions/bessel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bessel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_besselk.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselk.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_gruntz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

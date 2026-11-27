@@ -85,7 +85,7 @@ unevaluated.
   negative weights leave it unevaluated).
 - Unweighted: the largest distance to a vertex that `v` reaches, so it is
   finite on disconnected graphs.
-- Weighted: `Infinity` if `v` does not reach every vertex (Wolfram's weighted
+- Weighted: `Infinity` if `v` does not reach every vertex (the reference's weighted
   rule).
 - Computed from the cached per-source MS-BFS summary (see
   `GraphDistanceMatrix`).

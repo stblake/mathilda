@@ -73,6 +73,10 @@ In[10]:= Det[KirchhoffMatrix[CycleGraph[4]]]
 Out[10]= 0
 ```
 
+## Options & behaviour
+
+- `KirchhoffMatrix[Graph[{}]]` is `{}`, the 0 x 0 matrix.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_kirchhoff_matrix` forms the Laplacian `D - A` in a single pass over the edge list. For each edge `k` with endpoints `a = eu[k]`, `b = ev[k]` it increments both diagonal entries, so each vertex's diagonal entry is the number of edges incident to it. It then sets `K[a][b] = -1`, and also `K[b][a] = -1` when the edge is undirected. Edge weights are ignored. A directed edge `u -> v` therefore contributes to both degrees but only to the `u`-to-`v` off-diagonal entry.
@@ -83,7 +87,7 @@ Out[10]= 0
 
 - `D` is the diagonal matrix of the number of incident edges of each vertex,
   `A` the (directed) adjacency matrix; weights ignored.
-- **Deviation:** returns a dense packed Integer matrix (Wolfram returns a
+- **Deviation:** returns a dense packed Integer matrix (the reference returns a
   `SparseArray`; this is its `Normal`).
 
 **Attributes:** `Protected`.
@@ -94,6 +98,7 @@ Out[10]= 0
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

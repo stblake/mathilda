@@ -7,7 +7,7 @@
 
 **`EccentricityCentrality[g]`**
 
-gives 1/VertexEccentricity\[g, v\] for each vertex v (0 when the eccentricity is 0). Uses EdgeWeight as lengths.
+gives, for each vertex v, 1/e where e is the greatest distance from v to a vertex v reaches (0 when e is 0). Uses EdgeWeight as lengths; unlike a weighted VertexEccentricity, a vertex v cannot reach does not make e Infinity.
 
 ## Examples (8)
 

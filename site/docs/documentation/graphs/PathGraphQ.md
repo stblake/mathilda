@@ -7,7 +7,7 @@
 
 **`PathGraphQ[g]`**
 
-gives True if g is a path: connected with at least one vertex and, if undirected, every degree at most 2 and one edge fewer than vertices; if directed, every in- and out-degree at most 1. Mixed graphs are never paths.
+gives True if g is a path: connected with at least one vertex and, if undirected, every degree at most 2 (so a cycle is a closed path: PathGraphQ\[CycleGraph\[4\]\] is True); if directed, every in- and out-degree at most 1. Mixed graphs are never paths.
 
 ## Examples (6)
 
@@ -53,6 +53,10 @@ In[6]:= PathGraphQ[CompleteGraph[4]]
 Out[6]= False
 ```
 
+## Options & behaviour
+
+- A cycle is a closed path: `PathGraphQ[CycleGraph[4]]` is `True` (undirected: every degree at most 2, connected).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_path_graph_q` follows Mathematica's definition of a path:
@@ -74,9 +78,9 @@ early `ne > n` rejection keeps a dense graph from even allocating the degree
 arrays.
 
 - `Protected`. A non-graph argument gives `False`.
-- Mathematica's definition: at least one vertex, connected, and every degree
+- The reference's definition: at least one vertex, connected, and every degree
   `<= 2` (undirected) or every in/out-degree `<= 1` (directed). So cycles count:
-  `PathGraphQ[CycleGraph[3]]` is `True`, as in Mathematica.
+  `PathGraphQ[CycleGraph[3]]` is `True`, as in the reference.
 - Mixed graphs are never paths.
 
 **Attributes:** `Protected`.
@@ -85,6 +89,7 @@ arrays.
 
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

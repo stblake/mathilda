@@ -245,3 +245,7 @@ proof, and silence is the correct answer when no proof exists.
     elementary when one exists, and a Cherry special function when Liouville's
     theorem rules the elementary answer out. Together they turn "can this be
     integrated?" into a question with a definite, provable answer.
+
+---
+
+Next: **[Special-function antiderivatives over a mixed tower](parallel-mixed-special.md)** · [All integration methods](index.md)

@@ -45,7 +45,7 @@ In[3]:= D[Sin[a x], {x, 3}]
 Out[3]= -a^3 Cos[a x]
 
 In[4]:= D[f[g[x]], x]
-Out[4]= Derivative[1][g][x] Derivative[1][f][g[x]]
+Out[4]= Derivative[1][f][g[x]] Derivative[1][g][x]
 
 In[5]:= D[f[x, y], x]
 Out[5]= Derivative[1, 0][f][x, y]
@@ -57,7 +57,7 @@ In[7]:= D[{x, x^2, Sin[x]}, x]
 Out[7]= {1, 2 x, Cos[x]}
 
 In[8]:= D[Log[b, x], x]
-Out[8]= 1/(Log[b] x)
+Out[8]= 1/(x Log[b])
 ```
 
 Gradient
@@ -113,14 +113,20 @@ In[17]:= D[x^x, x]
 Out[17]= x^(-1 + x) (x + x Log[x])
 
 In[18]:= D[Sin[x]^Cos[x], x]
-Out[18]= Sin[x]^(-1 + Cos[x]) (Cos[x]^2 - Sin[x]^2 Log[Sin[x]])
+Out[18]= Sin[x]^(-1 + Cos[x]) (Cos[x]^2 - Log[Sin[x]] Sin[x]^2)
 
 In[19]:= D[Log[Gamma[x]], x]
 Out[19]= PolyGamma[0, x]
 
 In[20]:= D[f[g[x]], x]
-Out[20]= Derivative[1][g][x] Derivative[1][f][g[x]]
+Out[20]= Derivative[1][f][g[x]] Derivative[1][g][x]
 ```
+
+## Options & behaviour
+
+### Examples
+
+**Wave 5 (2026-11).** `D[f]` (no variables) is `f`. A positive bigint order differentiates until the tree vanishes (`D[x^2, {x, 10^30}]` is 0); a function that never vanishes stays `D[f, {x, n}]`. `D::dvar` routes through the message funnel.
 
 ## Algorithm
 
@@ -187,6 +193,15 @@ the closed-form symbolic-order path.
   `Exp`, `Log`, `Log[b, f]`, all six trig heads and their inverses,
   all six hyperbolic heads and their inverses, and threads
   element-wise over `List`.
+- **A compound head is an unknown function of its arguments** (v0.6013), as
+  in the reference: `D[g[a][x], x]` is `Derivative[1][g[a]][x]`, and
+  `D[g[a][x, y], x]` is `Derivative[1, 0][g[a]][x, y]`. A head that depends on
+  `x` adds the derivative through the head, applied to the arguments:
+  `D[g[x][x], x]` is `Derivative[1][g[x]][x] + Derivative[1][g][x][x]`.
+  An inactive integral over a non-list variable follows the Leibniz form
+  `e D[v, x] + Inactive[Integrate][D[e, x], v]`, so
+  `D[Inactive[Integrate][f[u], Sqrt[x]], x]` is `f[u]/(2 Sqrt[x])`. Any other
+  inactive integral, and a held expression (`D[Hold[x], x]`), stays inert.
 - For a single-argument unknown head, applies the standard chain
   rule `D[f[g], x] -> Derivative[1][f][g] * D[g, x]`.
 - For multi-argument unknown heads, emits the multi-index
@@ -242,15 +257,15 @@ the closed-form symbolic-order path.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Sqrt](../../arithmetic/Sqrt/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/)
+**See also:** [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [NonCommutativeMultiply](../../arithmetic/NonCommutativeMultiply/), [Cross](../../linear-algebra/Cross/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/), [Sqrt](../../arithmetic/Sqrt/), [Exp](../../elementary-functions/Exp/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
-- Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 
 ## Notes & additional examples
 

@@ -7,7 +7,7 @@
 
 **`MoebiusMu[n]`**
 
-gives the Moebius function mu(n): 0 if n has a squared prime factor, otherwise (-1)^k where k is the number of distinct primes. A non-real Gaussian-integer argument is handled over Z\[i\].
+gives the Moebius function mu(n). mu(n) is 0 if n has a squared prime factor, else (-1)^k for k distinct prime factors; mu(1) = 1, mu(0) = 0, and the sign of n is ignored. A non-real Gaussian integer is factored over Z\[i\] (units do not count). Non-integers stay unevaluated. Listable.
 
 ## Examples (12)
 
@@ -116,20 +116,30 @@ confident wrong `-1`. `MoebiusMu[0]` is left unevaluated, and a wrong argument c
 - A non-real Gaussian-integer argument `Complex[a, b]` is handled over `Z[i]`:
   the input is factored into Gaussian primes (the unit factor does not count),
   giving `0` for a repeated Gaussian prime factor and `(-1)^m` otherwise.
-- Non-integer or zero `n` is left unevaluated; a wrong argument count issues a
-  `MoebiusMu::argx` message.
+- `MoebiusMu[0]` is `0` (every square divides 0), as in the reference. It was
+  left unevaluated before v0.471. A non-integer `n` is left unevaluated; a
+  wrong argument count issues a `MoebiusMu::argx` message.
+- Machine surfaces share one int64 helper (`ndint_moebius_mu_i64`): the scalar
+  path for `|n| <= 2^20`, the packed / `NDArray` kernel, and `Compile`
+  (`OP_MU_I`).
+  - A large buffer factors off one smallest-prime-factor sieve
+    (`NDUnaryKernel.whole_i`), so `MoebiusMu[Range[10^7]]` takes 0.44 s and
+    scales linearly.
+  - The `Do`-loop of 10^5 calls takes 38 ms (the reference 36 ms).
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
+**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Do](../../control-flow/Do/)
+
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the Moebius function and Moebius inversion (Chapter 16).
 - Source: [`src/numbertheory/moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/moebiusmu.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
+- Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
+- Tests: [`tests/test_message.c`](https://github.com/stblake/mathilda/blob/main/tests/test_message.c)
 - Tests: [`tests/test_moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_moebiusmu.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
-- Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
 
 ## Notes & additional examples
 

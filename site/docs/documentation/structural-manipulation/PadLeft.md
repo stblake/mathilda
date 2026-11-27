@@ -120,7 +120,10 @@ lowering (`CompileDiagnostics` reports `Compiled -> False` for this head).
 
 - Source: [`src/list/pad.c`](https://github.com/stblake/mathilda/blob/main/src/list/pad.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 - Tests: [`tests/test_padleft.c`](https://github.com/stblake/mathilda/blob/main/tests/test_padleft.c)
+- Tests: [`tests/test_sparse_struct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_struct.c)
 
 ## Notes & additional examples
 

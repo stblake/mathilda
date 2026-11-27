@@ -66,7 +66,7 @@ canonical `Graph`; a non-graph or mixed argument returns unevaluated.
   by shared endpoint, then by `i`.
 - Directed `g`: `i -> j` when edge `i` ends where edge `j` starts, in `(i, j)` order.
 - Mixed graphs are left unevaluated.
-- Deviation: Mathematica numbers directed line-graph vertices in a traversal
+- Deviation: the reference numbers directed line-graph vertices in a traversal
   order of its own; Mathilda always uses `EdgeList` position (an isomorphic graph).
 
 **Attributes:** `Protected`.

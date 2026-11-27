@@ -7,14 +7,7 @@
 
 **`FactorSquareFreeList[poly]`**
 
-gives a list of the square-free factors of poly
-
-<details>
-<summary>Notes</summary>
-
-together with their multiplicities, as {factor, exponent} pairs.  A thin wrapper over FactorSquareFree: it splits that product form into pairs and forwards the Extension option verbatim.  The first element is always the overall numerical factor {c, 1} (it is {1, 1} when there is none).
-
-</details>
+gives the square-free factors of poly with their multiplicities, as {{c, 1}, {f1, e1}, ...}, the numerical factor first (a rational one as {p, 1}, {q, -1}).  Takes FactorSquareFree's options (Extension, Modulus, Trig) and does not thread over lists or equations.
 
 ## Examples (6)
 
@@ -43,7 +36,7 @@ Square-free factors with their multiplicities
 
 ```mathematica
 In[4]:= FactorSquareFreeList[(x - 1)^2 (x + 1)]
-Out[4]= {{1, 1}, {1 + x, 1}, {-1 + x, 2}}
+Out[4]= {{1, 1}, {-1 + x, 2}, {1 + x, 1}}
 ```
 
 (x^2 - 1)^2, grouped by multiplicity
@@ -119,13 +112,13 @@ than full `Factor`, and sufficient when only multiplicities are needed); the
 pair-split is one linear pass. A symbolic structural head — no packed/NDArray or
 `Compile[]` path. `Listable` and `Protected`.
 
-- `Listable`, `Protected`.
-- A thin wrapper over `FactorSquareFree`: it decomposes via `FactorSquareFree[poly, opts...]` (the `Extension` option is forwarded verbatim) and splits the product into `{factor, exponent}` pairs.  The relationship to `FactorSquareFree` is exactly `FactorList`'s to `Factor`.
-- The first element is always the overall numerical factor `{c, 1}` — it is `{1, 1}` when there is no numerical factor.
+- `Protected` (not `Listable`, v0.6066: a list or an equation is one factor of itself, `{{1, 1}, {list, 1}}`).
+- A thin wrapper over `FactorSquareFree`: it decomposes via `FactorSquareFree[poly, opts...]` and splits the product into `{factor, exponent}` pairs.  Options are validated under its own name (`FactorSquareFreeList::optx`, `::modp`).  The relationship to `FactorSquareFree` is exactly `FactorList`'s to `Factor`.
+- The first element is the overall numerical factor `{c, 1}` — `{1, 1}` when there is none; a rational factor `p/q` is listed as `{p, 1}, {q, -1}`, as in `FactorList`.
 - Each square-free factor keeps its multiplicity; unlike `FactorList`, the factors are *not* further reduced to irreducibles (`x^2 - 1` stays whole rather than splitting into `(-1 + x)(1 + x)`).
 - `Times @@ Power @@@ FactorSquareFreeList[poly]` reconstructs `poly` (up to `FactorSquareFree`'s normal form).
 
-**Attributes:** `Listable`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -133,6 +126,9 @@ pair-split is one linear pass. A symbolic structural head — no packed/NDArray 
 
 - Source: [`src/poly/facpoly_list.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_list.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_factor_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_options.c)
 - Tests: [`tests/test_factorsquarefreelist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorsquarefreelist.c)
 
 ## Notes & additional examples

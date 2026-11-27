@@ -36,7 +36,7 @@ In[4]:= Tan[Pi/12]
 Out[4]= 2 - Sqrt[3]
 
 In[5]:= N[Tan[1], 40]
-Out[5]= 1.5574077246549022305069748074583601730872
+Out[5]= 1.557407724654902230506974807458360173087
 
 In[6]:= Simplify[Tan[ArcSin[x]]]
 Out[6]= x/Sqrt[1 - x^2]
@@ -68,9 +68,9 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 
 ## Notes & additional examples
 

@@ -9,30 +9,33 @@
 
 gives the Struve function H\_nu(z), the particular solution of the inhomogeneous Bessel equation with forcing (z/2)^(nu+1).
 
-**`StruveH[nu, 0] = 0 for Re nu > -1. Numericizes to arbitrary precision via`**
+**`StruveH[nu, 0] = 0 for Re nu > -1. A half-odd-integer order nu = n + 1/2`**
 
 <details>
 <summary>Notes</summary>
 
-H\_nu(z) = (z/2)^(nu+1) (2/(Sqrt\[Pi\] Gamma\[nu+3/2\])) 1F2(1; 3/2, nu+3/2; -z^2/4). FLINT/arb (the regularized 1F2, rigorous, all nu and complex z), and at machine precision via a fast real double kernel (convergent series / Y\_nu+K\_nu asymptotic) that also serves the packed/NDArray and Compile\[\] paths. Listable.
+H\_nu(z) = (z/2)^(nu+1) (2/(Sqrt\[Pi\] Gamma\[nu+3/2\])) 1F2(1; 3/2, nu+3/2; -z^2/4). reduces to elementary functions (sin, cos, powers); a negative integer order -n to (-1)^n StruveH\[n, z\] plus a Laurent polynomial (StruveH\[-1, z\] = 2/Pi - StruveH\[1, z\]). D\[StruveH\[nu, z\], z\] = ((z/2)^nu/(Sqrt\[Pi\] Gamma\[nu+3/2\]) + StruveH\[nu-1, z\] - StruveH\[nu+1, z\])/2. Numericizes to arbitrary precision via FLINT/arb (the regularized 1F2, rigorous, all nu and complex z), and at machine precision via a fast real double kernel (convergent series / Y\_nu+K\_nu asymptotic) that also serves the packed/NDArray and Compile\[\] paths. Listable.
 
 </details>
 
-## Examples (13)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (4)
 
 ```mathematica
 In[1]:= StruveH[0, 1.5]
 Out[1]= 0.736723
 
 In[2]:= N[StruveH[1, 13/10], 30]
-Out[2]= 0.3201231459764202395239403961771
+Out[2]= 0.320123145976420239523940396177
 
 In[3]:= StruveH[1, {0.5, 1., 2.}]
 Out[3]= {0.0521737, 0.198457, 0.646764}
+
+In[4]:= {StruveH[-3/2, 2.], StruveH[-5/2, 2.]}
+Out[4]= {-0.491294, 0.223925}
 ```
 
 ### Applications (10)
@@ -40,71 +43,71 @@ Out[3]= {0.0521737, 0.198457, 0.646764}
 No closed form is substituted for exact symbolic input
 
 ```mathematica
-In[4]:= StruveH[1/2, x]
-Out[4]= StruveH[1/2, x]
+In[5]:= StruveH[1/2, x]
+Out[5]= Sqrt[2]/(Sqrt[Pi] Sqrt[x]) - (Sqrt[2] Cos[x])/(Sqrt[Pi] Sqrt[x])
 ```
 
 Machine value from the double series kernel
 
 ```mathematica
-In[5]:= StruveH[0, 1.5]
-Out[5]= 0.736723
+In[6]:= StruveH[0, 1.5]
+Out[6]= 0.736723
 ```
 
 The Poisson-type integral (2/π)∫ sin(z cos θ) dθ gives the same number
 
 ```mathematica
-In[6]:= NIntegrate[2/Pi Sin[1.5 Cos[t]], {t, 0, Pi/2}]
-Out[6]= 0.736723
+In[7]:= NIntegrate[2/Pi Sin[1.5 Cos[t]], {t, 0, Pi/2}]
+Out[7]= 0.736723
 ```
 
 Agreement with the elementary half-integer form, to rounding
 
 ```mathematica
-In[7]:= StruveH[1/2, 2.] - Sqrt[2/(Pi 2.)] (1 - Cos[2.])
-Out[7]= 1.11022e-16
+In[8]:= StruveH[1/2, 2.] - Sqrt[2/(Pi 2.)] (1 - Cos[2.])
+Out[8]= 1.11022*^-16
 ```
 
 Arbitrary precision through the regularized 1F2 in arb
 
 ```mathematica
-In[8]:= N[StruveH[1, 13/10], 40]
-Out[8]= 0.32012314597642023952394039617728160520309
+In[9]:= N[StruveH[1, 13/10], 40]
+Out[9]= 0.3201231459764202395239403961772816052031
 ```
 
 The arb path at ν = -3/2, checked against H_{-3/2} = -J_{3/2}
 
 ```mathematica
-In[9]:= N[StruveH[-3/2, 2], 20] - N[-BesselJ[3/2, 2], 20]
-Out[9]= 0.0
+In[10]:= N[StruveH[-3/2, 2], 20] - N[-BesselJ[3/2, 2], 20]
+Out[10]= 0.*^-20
 ```
 
 Large argument: the Y_ν + K_ν asymptotic regime
 
 ```mathematica
-In[10]:= StruveH[0, 30.]
-Out[10]= -0.0960984
+In[11]:= StruveH[0, 30.]
+Out[11]= -0.0960984
 ```
 
 Independent check of the previous line
 
 ```mathematica
-In[11]:= NIntegrate[2/Pi Sin[30 Cos[t]], {t, 0, Pi/2}]
-Out[11]= -0.0960984
+In[12]:= NIntegrate[2/Pi Sin[30 Cos[t]], {t, 0, Pi/2}]
+Out[12]= -0.0960984
 ```
 
 Listable; a packed list runs the same kernel
 
 ```mathematica
-In[12]:= StruveH[1, {0.5, 1., 2.}]
-Out[12]= {0.0521737, 0.198457, 0.646764}
+In[13]:= StruveH[1, {0.5, 1., 2.}]
+Out[13]= {0.0521737, 0.198457, 0.646764}
 ```
 
 Complex z needs N: the machine kernel is real-only
 
 ```mathematica
-In[13]:= N[StruveH[0, 1 + I], 20]
-Out[13]= 0.766322794092971087217 + 0.484304188659985084847*I
+In[14]:= N[StruveH[0, 1 + I], 20]
+Out[14]= 0.76632279409297108721 + 0.48430418865998508485*I
 ```
 
 ## Algorithm
@@ -120,8 +123,14 @@ Evaluation:
 
 ```text
   StruveH[nu, 0] = 0            exact, for a real nu > -1
-  numeric nu and inexact z      via the 1F2 representation (reusing the tested
-                                HypergeometricPFQ numeric evaluator)
+  machine precision, real nu,z  the shared double kernel sf_machine_struve_h
+                                (bit-for-bit with NDArray / Compile[])
+  anything else numeric         arb's regularized 1F2 (flint_num_struveh),
+                                demoted to machine numbers for machine input;
+                                the unregularized 1F2 template only without FLINT
+  exact half-odd-integer nu     elementary closed form (sh_half_integer)
+  exact integer nu = -n < 0     (-1)^n H_n(z) + a Laurent polynomial
+                                (struve_negative_integer_order)
   everything else               stays symbolic (return NULL)
 ```
 
@@ -145,6 +154,28 @@ Attributes: Listable, NumericFunction, Protected.
 **Complexity / limits.** The series costs O(|z|) terms, with a cap of 8000. The asymptotic regime stops at its least term, at most 400 terms. The two error curves cross near z ≈ 12–24 for small ν, and there the double result is only good to about 1e-9 absolute. There is no complex machine kernel, so a machine complex z stays unevaluated; an exact complex z under `N` works through arb. There is no `D` rule. One defect: at a non-positive half-integer ν (where Γ(ν+3/2) has a pole), the machine fallback template returns an unevaluated `0.0 HypergeometricPFQ[...]` instead of a number. The arb path gets these values right.
 
 - Exact value: `StruveH[nu, 0] = 0` for a real ν > −1.
+- **Half-odd-integer order → elementary** (any exact or symbolic `z`), as the
+  reference reduces it: `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` and
+  `H_{n+½}(z) = Y_{n+½}(z) + (1/π) Σ_{j=0}^n Γ(j+½)(z/2)^(n−2j−½)/(n−j)!`
+  (DLMF 11.4.4/11.4.5), with the half-integer Bessel functions written out in
+  their spherical (Hankel-sum) form, so the cost is linear in n and no Bessel
+  rewrite is involved: `StruveH[1/2, x] = Sqrt[2]/(Sqrt[Pi] Sqrt[x]) -
+  (Sqrt[2] Cos[x])/(Sqrt[Pi] Sqrt[x])`, `StruveH[1/2, 2] = 1/Sqrt[Pi] -
+  Cos[2]/Sqrt[Pi]`; `StruveH[101/2, x]` in 6 ms. Other rational orders stay
+  symbolic.
+- **Negative integer order → order +n plus a Laurent polynomial.** At ν = −n
+  the series has no Gamma pole, and re-indexing its terms k ≥ n by k → k + n
+  gives (−1)ⁿ times the series of H_n, so
+  `H_{−n}(z) = (−1)ⁿ H_n(z) + Σ_{k=0}^{n−1} (−1)^k (z/2)^(2k−n+1)/(Γ(k+3/2) Γ(k−n+3/2))`:
+  `StruveH[-1, x] = 2/Pi - StruveH[1, x]`,
+  `StruveH[-2, x] = -2/(Pi x) - (2 x)/(3 Pi) + StruveH[2, x]`,
+  `StruveH[-1, 0] = 2/Pi`.
+- **Derivative.** `D[StruveH[ν, z], z] = ((z/2)^ν/(√π Γ(ν+3/2)) + H_{ν−1}(z) −
+  H_{ν+1}(z))/2`; the ν-derivative is the inert `Derivative[1, 0][StruveH]`.
+  At ν = 0 the neighbour H_{−1} reduces and the ½ cancels:
+  `D[StruveH[0, x], x] = 2/Pi - StruveH[1, x]`.
+  `D[StruveL[ν, z], z]` gets the analogue `((z/2)^ν/(√π Γ(ν+3/2)) + L_{ν−1}(z) +
+  L_{ν+1}(z))/2` (see StruveL below).
 - **Arbitrary precision** (`N[StruveH[ν, z], p]` with an exact or MPFR argument):
   the rigorous FLINT/arb kernel `H_ν(z) = (z/2)^(ν+1) · ₁F̃₂(1; 3/2, ν+3/2; −z²/4)`
   (the *regularized* ₁F₂, so it is entire in ν — no pole to dodge — and valid for
@@ -161,9 +192,22 @@ Attributes: Listable, NumericFunction, Protected.
   narrow transition band z ∈ [~17, ~24] (small ν) both elementary series are
   intrinsically ill-conditioned and the result degrades to ~1e-9 absolute (as it
   does for every double implementation, scipy included) — the arb path above
-  gives full precision there. A real argument the kernel declines falls back to
-  the ₁F₂ template; a complex machine argument stays unevaluated (use `N` on an
-  exact argument: `N[StruveH[0, 1 + I], 20]` goes through arb).
+  gives full precision there. A half-integer order makes both Hankel-type
+  series finite, so they are summed whole: `ν = −(n+½)` is exact to rounding at
+  every `z`, where `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` (DLMF 11.4.4) — the
+  convergent series drops the terms killed by the `Γ(ν+3/2)` poles and
+  `K_ν ≡ 0` (`StruveH[-3/2, 2.] = -0.491294 = −J_{3/2}(2)`; this returned
+  `0.0 HypergeometricPFQ[…]` previously). An argument the kernel declines —
+  a complex `z`, a real `z < 0` with a complex value — goes to the arb kernel at
+  53 bits and comes back as machine numbers
+  (`StruveH[-3/2, 2. + I] = -0.646752 - 0.172081 I`).
+- **Large real z** (audit StruveH#1): the `Y_ν + K_ν` sum now stops once its terms
+  are below half an ulp (it ran into an `inf · 0` NaN past z ≈ 10^3 and declined,
+  sending `StruveH[0, 1.*^8]` to a 1.4·10^8-bit series), the phase is taken from
+  `sin z`, `cos z` of the exact double (not a rounded `z − c`), and arbitrary
+  precision at large real z uses `Y_ν` plus the `K_ν` series with its DLMF 11.6(i)
+  remainder bound; machine results are within 3 ulp of `BesselY + K` at 40 digits
+  up to z = 10^300.
 - Mellin transform: `∫₀^∞ x^(s-1) StruveH[0, a x] dx =
   π 2^(s-1) a^(-s)/(Cos(πs/2) Γ(1−s/2)²)`, closed by `Method -> "Mellin"` through
   the ₁F₂ reduction.
@@ -172,14 +216,14 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
-
 - DLMF §11.2.1 — the power series H_ν(z) = (z/2)^(ν+1) Σ (−1)^k (z/2)^(2k)/(Γ(k+3/2) Γ(k+ν+3/2)).
 - DLMF §11.6.1 — the large-argument asymptotic expansion of K_ν = H_ν − Y_ν; DLMF §10.17.4 — the Hankel asymptotic expansion of Y_ν.
 - Source: [`src/special_functions/struveh.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/struveh.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_facpoly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_facpoly.c)
 - Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
-- Tests: [`tests/test_struveh.c`](https://github.com/stblake/mathilda/blob/main/tests/test_struveh.c)
 
 ## Notes & additional examples
 

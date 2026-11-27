@@ -7,9 +7,9 @@
 
 **`Compile[{x, ...}, expr]`**
 
-or Compile\[{{x, \_Real}, ...}, expr\] builds a CompiledFunction that evaluates expr over machine numbers (types \_Real, \_Integer, \_Complex; default \_Real), falling back to the interpreter for symbolic arguments or non-compilable bodies. With RuntimeAttributes -\> Listable the object threads over List arguments; the default is RuntimeAttributes -\> {}. RuntimeOptions -\> {"CatchMachineIntegerOverflow" -\> False} (or the shorthand RuntimeOptions -\> "Speed") lets machine-integer arithmetic wrap instead of falling back to the interpreter, which is faster and gives a different answer from the interpreter once a result leaves the machine-integer range; the default True never does. WorkingPrecision -\> n compiles real/complex arithmetic in MPFR at n decimal digits (one fixed precision for the whole function), for the straight-line arithmetic + elementary-function subset; MachinePrecision (the default) keeps the machine path unchanged. "BigIntegers" -\> True makes integer arithmetic exact (GMP) instead of int64.
+or Compile\[{{x, \_Real}, ...}, expr\] builds a CompiledFunction that evaluates expr over machine numbers (types \_Real, \_Integer, \_Complex; default \_Real), falling back to the interpreter for symbolic arguments or non-compilable bodies. With RuntimeAttributes -\> Listable the object threads over List arguments; the default is RuntimeAttributes -\> {}. RuntimeOptions -\> {"CatchMachineIntegerOverflow" -\> False} (or the shorthand RuntimeOptions -\> "Speed") lets machine-integer arithmetic wrap instead of falling back to the interpreter, which is faster and gives a different answer from the interpreter once a result leaves the machine-integer range; the default True never does. WorkingPrecision -\> n compiles real/complex arithmetic in MPFR at n decimal digits (one fixed precision for the whole function), for the straight-line arithmetic, the elementary functions and the special functions (each through its own arbitrary-precision evaluator; see Internal\`CompileArbitraryPrecisionHeads\[\]); MachinePrecision (the default) keeps the machine path unchanged. "BigIntegers" -\> True makes integer arithmetic exact (GMP) instead of int64.
 
-## Examples (22)
+## Examples (23)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -55,7 +55,7 @@ In[8]:= Compile[{{n, _Integer}}, n^20, "BigIntegers" -> True][99]
 Out[8]= 8179069375972308708891986605443361898001
 ```
 
-### Options (4)
+### Options (5)
 
 RuntimeAttributes -> Listable: the object threads over lists
 
@@ -73,10 +73,13 @@ Out[10]= {3.0, 7.0}
 
 ```mathematica
 In[11]:= f = Compile[{{x, _Real}}, Sin[x] Cos[x] + x^3, WorkingPrecision -> 40]; f[N[7/5, 40]]
-Out[11]= 2.9114940750779524597719268763562110530148
+Out[11]= 2.911494075077952459771926876356211053015
 
 In[12]:= Compile[{{z, _Complex}}, Exp[z] + z^2, WorkingPrecision -> 45][N[1/2 + I/3, 45]]
-Out[12]= 1.696859506173835946311071541529964410492750645 + 0.8727861896014286091867555415942467494395774456*I
+Out[12]= 1.69685950617383594631107154152996441049275065 + 0.872786189601428609186755541594246749439577445*I
+
+In[13]:= Compile[{{x, _Real}}, Erf[x] + BesselK[2, x] Sin[x], WorkingPrecision -> 30][N[7/10, 30]]
+Out[13]= 3.03649471340395693927736515763
 ```
 
 ### Applications (10)
@@ -84,71 +87,71 @@ Out[12]= 1.696859506173835946311071541529964410492750645 + 0.8727861896014286091
 A machine-number function applied to a Real
 
 ```mathematica
-In[13]:= f = Compile[{{x, _Real}}, x^2 + 1]; f[3.0]
-Out[13]= 10.0
+In[14]:= f = Compile[{{x, _Real}}, x^2 + 1]; f[3.0]
+Out[14]= 10.0
 ```
 
 A symbolic argument transparently falls back to the interpreter
 
 ```mathematica
-In[14]:= f[a]
-Out[14]= 1 + a^2
+In[15]:= f[a]
+Out[15]= 1 + a^2
 ```
 
 Integer arithmetic stays exact past the int64 range: overflow defers to the interpreter
 
 ```mathematica
-In[15]:= Compile[{{n, _Integer}}, n^3][3000000]
-Out[15]= 27000000000000000000
+In[16]:= Compile[{{n, _Integer}}, n^3][3000000]
+Out[16]= 27000000000000000000
 ```
 
 Opting out of overflow checking keeps the wrapped int64, 27*10^18 mod 2^64
 
 ```mathematica
-In[16]:= Compile[{{n, _Integer}}, n^3, RuntimeOptions -> "Speed"][3000000]
-Out[16]= 8553255926290448384
+In[17]:= Compile[{{n, _Integer}}, n^3, RuntimeOptions -> "Speed"][3000000]
+Out[17]= 8553255926290448384
 ```
 
 Special functions with a complex machine kernel lower directly
 
 ```mathematica
-In[17]:= Compile[{{z, _Complex}}, Gamma[z] + Erf[z]][0.5 + 1.0 I]
-Out[17]= 1.50554 + 0.599433*I
+In[18]:= Compile[{{z, _Complex}}, Gamma[z] + Erf[z]][0.5 + 1.0 I]
+Out[18]= 1.50554 + 0.599433*I
 ```
 
 Whole-array Chop and Clip over a rank-1 parameter
 
 ```mathematica
-In[18]:= Compile[{{v, _Real, 1}}, Clip[Chop[v - 1., 0.000001], {-1., 1.}]][{0.5, 1.0000000001, 3., -4.}]
-Out[18]= {-0.5, 0.0, 1.0, -1.0}
+In[19]:= Compile[{{v, _Real, 1}}, Clip[Chop[v - 1., 0.000001], {-1., 1.}]][{0.5, 1.0000000001, 3., -4.}]
+Out[19]= {-0.5, 0.0, 1.0, -1.0}
 ```
 
 A rank-1 parameter consumes one level, so a Listable object maps over the rows
 
 ```mathematica
-In[19]:= Compile[{{v, _Real, 1}}, Total[v], RuntimeAttributes -> Listable][{{1., 2.}, {3., 4.}}]
-Out[19]= {3.0, 7.0}
+In[20]:= Compile[{{v, _Real, 1}}, Total[v], RuntimeAttributes -> Listable][{{1., 2.}, {3., 4.}}]
+Out[20]= {3.0, 7.0}
 ```
 
 One unlowered head sends the whole body to the interpreter; the diagnostics name it
 
 ```mathematica
-In[20]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + myf[x]]
-Out[20]= {"Compiled" -> False, "Reason" -> "no machine lowering for this head at these argument types", "Subexpression" -> "myf[x]"}
+In[21]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + myf[x]]
+Out[21]= {"Compiled" -> False, "Reason" -> "no machine lowering for this head at these argument types", "Subexpression" -> "myf[x]"}
 ```
 
 Opt-in MPFR arithmetic at a fixed 40 digits
 
 ```mathematica
-In[21]:= Compile[{{x, _Real}}, Sin[x] Cos[x] + x^3, WorkingPrecision -> 40][N[7/5, 40]]
-Out[21]= 2.9114940750779524597719268763562110530148
+In[22]:= Compile[{{x, _Real}}, Sin[x] Cos[x] + x^3, WorkingPrecision -> 40][N[7/5, 40]]
+Out[22]= 2.911494075077952459771926876356211053015
 ```
 
 Opt-in exact GMP integers inside the compiled program
 
 ```mathematica
-In[22]:= Compile[{{n, _Integer}}, n^20, "BigIntegers" -> True][99]
-Out[22]= 8179069375972308708891986605443361898001
+In[23]:= Compile[{{n, _Integer}}, n^20, "BigIntegers" -> True][99]
+Out[23]= 8179069375972308708891986605443361898001
 ```
 
 ## Performance
@@ -229,14 +232,14 @@ Arbitrary-precision arrays are not implemented yet.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Mod](../../arithmetic/Mod/), [Quotient](../../arithmetic/Quotient/), [Power](../../arithmetic/Power/), [Gamma](../../special-functions/Gamma/), [Erf](../../special-functions/Erf/), [BesselJ](../../special-functions/BesselJ/), [Zeta](../../special-functions/Zeta/)
+**See also:** [CompiledFunction](../../control-flow/CompiledFunction/), [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Plot](../../graphics/Plot/), [FindMinimum](../../numerical-calculus/FindMinimum/), [NDSolve](../../numerical-calculus/NDSolve/), [Head](../../structural-manipulation/Head/)
 
 - Source: [`src/compile/compiled_function.c`](https://github.com/stblake/mathilda/blob/main/src/compile/compiled_function.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compile_arbprec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_arbprec.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

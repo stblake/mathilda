@@ -7,46 +7,83 @@
 
 **`NextPrime[x]`**
 
-gives the next prime after x.
+gives the smallest prime above x.
 
-## Examples (4)
+**`NextPrime[x, k]`**
+
+gives the k-th prime above x (k \> 0) or below x (k \< 0). Negative primes count: NextPrime\[-10\] is -7, NextPrime\[3, -2\] is -2. x may be any real number; NextPrime\[x, 0\] is x for a (signed) prime and stays unevaluated otherwise. Lists are threaded (NextPrime is not Listable).
+
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Worked examples (8)
+
+```mathematica
+In[1]:= NextPrime[{4, 10}, 2]
+Out[1]= {7, 13}
+
+In[2]:= NextPrime[4, {1, 2}]
+Out[2]= {5, 7}
+
+In[3]:= NextPrime[-10]
+Out[3]= -7
+
+In[4]:= NextPrime[2, -1]
+Out[4]= -2
+
+In[5]:= NextPrime[3, -2]
+Out[5]= -2
+
+In[6]:= NextPrime[2.5, -1]
+Out[6]= 2
+
+In[7]:= NextPrime[Pi]
+Out[7]= 5
+
+In[8]:= NextPrime[Sqrt[2]]
+Out[8]= 2
+```
 
 ### Applications (4)
 
 ```mathematica
-In[1]:= NextPrime[100]
-Out[1]= 101
+In[9]:= NextPrime[100]
+Out[9]= 101
 
-In[2]:= NextPrime[10, 3]
-Out[2]= 17
+In[10]:= NextPrime[10, 3]
+Out[10]= 17
 
-In[3]:= NextPrime[10^20]
-Out[3]= 100000000000000000039
+In[11]:= NextPrime[10^20]
+Out[11]= 100000000000000000039
 
-In[4]:= NextPrime[2^31, 5]
-Out[4]= 2147483777
+In[12]:= NextPrime[2^31, 5]
+Out[12]= 2147483777
 ```
 
 ## Implementation notes
 
 `builtin_nextprime` computes `NextPrime[x]` / `NextPrime[x, k]`. The start point is taken as `⌊x⌋` for Real/Rational and exactly for Integer/BigInt, into a GMP `mpz_t`. `k = 0` returns x unchanged. For `k > 0` it iterates GMP's `mpz_nextprime` k times (the next probable prime strictly greater than the current value). For `k < 0` it iterates `mpz_prevprime` |k| times, returning unevaluated (NULL) if it would step at or below 2 or no previous prime exists. The result is normalised via `expr_bigint_normalize`.
 
-- `Protected`.
-- Supports negative $k$ for finding previous primes.
-- Remains unevaluated if no such prime exists (e.g., `NextPrime[2, -1]`).
+- `Protected`, **not** `Listable` (as in the reference), but a list in either argument is threaded explicitly: `NextPrime[{4, 10}, 2]` → `{7, 13}`, `NextPrime[4, {1, 2}]` → `{5, 7}`.
+- **Negative primes count**, as in the reference (v0.472). The primes are ordered …, −7, −5, −3, −2, 2, 3, 5, 7, …, so `NextPrime[-10]` → `-7`, `NextPrime[2, -1]` → `-2` and `NextPrime[3, -2]` → `-2`. Before v0.472, `NextPrime[-10]` was `2` and `NextPrime[2, -1]` stayed unevaluated.
+- `NextPrime[x, 0]` is `x` when `x` is a (signed) prime, and unevaluated otherwise.
+- A real or rational `x` starts from `Floor[x]` going up and `Ceiling[x]` going down: `NextPrime[2.5, -1]` → `2`. Rationals of any size are exact (`NextPrime[(355/113)^720 + 123948304759283749084]` needs no `Floor`), and any other real numeric quantity is rounded by `Floor`/`Ceiling` itself: `NextPrime[Pi]` → `5`, `NextPrime[Sqrt[2]]` → `2` (v0.525). A symbolic, complex or infinite `x` stays unevaluated.
+- A non-integer `k` leaves the call unevaluated. A wrong argument count draws `NextPrime::argt`.
+- Checked against the reference on the full grid $x \in [-15, 15]$, $k \in [-3, 3]$, plus non-integer starts.
 
-**Attributes:** `Listable`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/)
 
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
 - Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
-- Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
 
 ## Notes & additional examples
 

@@ -346,3 +346,7 @@ Jordan integral.
   evaluates a contour integral segment by segment.
 - [Calculus tutorial](../08-calculus.md) — `Integrate`, `D`, `Series`, `Limit`.
 - `?Integrate`ContourResidue` in the REPL for the built-in help string.
+
+---
+
+Next: **[Integration along a contour (line integrals)](lineintegral.md)** · [All integration methods](index.md)

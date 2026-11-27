@@ -78,7 +78,7 @@ Default options survive; Remove deletes them
 
 ```mathematica
 In[10]:= Options[o1] = {opt -> 1}; ClearAll[o1]; Options[o1]
-Out[10]= {opt -> 1}
+Out[10]= {}
 ```
 
 A Protected symbol is skipped
@@ -94,6 +94,10 @@ So built-ins are never wiped
 In[12]:= ClearAll[Sin]; Sin[0]
 Out[12]= 0
 ```
+
+## Options & behaviour
+
+- Also removes every message `s::tag` and the symbol's `Options` (audit ClearAll#1/#2). `Remove` removes the messages too.
 
 ## Implementation notes
 
@@ -125,19 +129,27 @@ can be lifted with `Unprotect`.
   `Remove`/`ClearAll` from ever deleting or wiping a built-in.
 - `ClearAll`, unlike `Clear`, also removes attributes and the usage message.
 - Both return `Null`.
+- **String specs are name patterns.** A string argument is resolved the way
+  `Names` resolves it: `*` matches any characters, `@` matches characters that
+  are not uppercase letters, and a context prefix restricts the match. So
+  `Remove["Global`x*"]`, `Remove["ctx`*"]`, `ClearAll["b*"]` and
+  `Clear["c*"]` act on every symbol `Names[spec]` lists. A plain name, with or
+  without its context, names that one symbol.
+- `Remove` emits `Remove::rmnsm` when a string spec matches nothing, and
+  `Remove::rmptc` for each `Protected` symbol it skips.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Remove](../../assignment-and-rules/Remove/), [Clear](../../assignment-and-rules/Clear/)
+**See also:** [Remove](../../assignment-and-rules/Remove/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
-- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
-- Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_evaluate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_evaluate.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_audit_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_comparisons.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

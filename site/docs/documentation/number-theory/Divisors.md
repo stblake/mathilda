@@ -7,7 +7,11 @@
 
 **`Divisors[n]`**
 
-gives a list of the integers that divide n. Divisors\[n, GaussianIntegers -\> True\] includes Gaussian-integer divisors.
+gives the ascending list of the positive integers dividing n (the sign of n is ignored); Divisors\[1\] is {1}, Divisors\[0\] stays unevaluated.
+
+**`Divisors[n, GaussianIntegers -> True]`**
+
+gives the Gaussian-integer divisors, one first-quadrant representative per associate class; a non-real Gaussian integer n switches to Z\[i\] automatically. Divisors\[\] draws Divisors::argx; a bad option ::nonopt / ::optx / ::opttf. Listable; Options: GaussianIntegers -\> False.
 
 ## Examples (12)
 
@@ -118,20 +122,26 @@ are all left unevaluated; `Divisors[]` emits `Divisors::argx`. The sign of `n` i
   primes `p ≡ 1 (mod 4)` split via a sum-of-two-squares (Cornacchia)
   decomposition, and primes `p ≡ 3 (mod 4)` stay inert.
 - `Divisors[0]`, non-integer arguments, and calls whose divisor count would
-  overflow (e.g. `Divisors[100!]`) are left unevaluated; `Divisors[]` issues a
-  `Divisors::argx` message.
+  overflow (e.g. `Divisors[100!]`) are left unevaluated.
+- Messages, matching the reference and routed through the `Quiet`/`Check`
+  funnel: `Divisors::argx` (no arguments), `Divisors::nonopt` (a second
+  non-rule argument), `Divisors::optx` (unknown option), `Divisors::opttf`
+  (`GaussianIntegers` set to anything but `True`/`False`). When an option is
+  given twice, the first setting wins.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
+**See also:** [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — divisors and perfect numbers (Chapter 16).
 - Source: [`src/numbertheory/divisors.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/divisors.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_complement.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complement.c)
 - Tests: [`tests/test_divisors.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisors.c)
 - Tests: [`tests/test_divisorsigma.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisorsigma.c)
-- Tests: [`tests/test_intersection.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intersection.c)
 
 ## Notes & additional examples
 

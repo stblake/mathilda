@@ -31,7 +31,7 @@ In[1]:= Log[E^3]
 Out[1]= 3
 
 In[2]:= N[E, 40]
-Out[2]= 2.7182818284590452353602874713526624977572
+Out[2]= 2.718281828459045235360287471352662497757
 
 In[3]:= Sum[1/n!, {n, 0, Infinity}]
 Out[3]= E
@@ -82,6 +82,8 @@ on demand by `N`.
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)
 - Tests: [`tests/test_dsolve_m19_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m19_stress.c)
+- Tests: [`tests/test_dsolve_m84_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m84_stress.c)
+- Tests: [`tests/test_gmp64_llp64.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gmp64_llp64.c)
 
 ## Notes & additional examples
 

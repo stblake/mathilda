@@ -24,7 +24,7 @@ In[3]:= Solve[x^4 - 5 x^2 + 6 == 0, x]
 Out[3]= {{x -> -Sqrt[2]}, {x -> Sqrt[2]}, {x -> -Sqrt[3]}, {x -> Sqrt[3]}}
 
 In[4]:= Solve[x^4 - 2 == 0, x]
-Out[4]= {{x -> -2^(1/4)}, {x -> 2^(1/4)}, {x -> -I 2^(1/4)}, {x -> I 2^(1/4)}}
+Out[4]= {{x -> -I 2^(1/4)}, {x -> I 2^(1/4)}, {x -> -2^(1/4)}, {x -> 2^(1/4)}}
 
 In[5]:= Solve[x^4 - 10 x^2 + 1 == 0, x]
 Out[5]= {{x -> -Sqrt[1/2 (10 - 4 Sqrt[6])]}, {x -> Sqrt[1/2 (10 - 4 Sqrt[6])]}, {x -> -Sqrt[1/2 (10 + 4 Sqrt[6])]}, {x -> Sqrt[1/2 (10 + 4 Sqrt[6])]}}
@@ -34,7 +34,7 @@ Out[5]= {{x -> -Sqrt[1/2 (10 - 4 Sqrt[6])]}, {x -> Sqrt[1/2 (10 - 4 Sqrt[6])]}, 
 
 `Quartics` is not a builtin function — it is an option symbol for `Solve`, registered (with its docstring) in `solve_init`. It is recognised by `is_known_option_name` and consumed in `apply_option`, which sets `opts.poly.quartics_radical = (rhs === True)`. With the default `Quartics -> False`, quartic equations are returned as held `Root[]` objects; `Quartics -> True` requests explicit radical (Ferrari) formulas from the polynomial specialist (`src/poly/solvepoly.c`). The same option is forwarded by `Eigenvalues`/`Eigensystem` (`src/linalg/`) so the characteristic-polynomial roots can likewise be returned as radicals or held `Root[]`s.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

@@ -70,7 +70,7 @@ nodes are shared by reference.
 an invalid argument returns unevaluated. Always undirected.
 
 - Undirected on `1..n`, larger parts first; the edge list is the sorted list
-  of pairs `{i, j}`, `i < j`, identical to Wolfram's `EdgeList`.
+  of pairs `{i, j}`, `i < j`, identical to the reference's `EdgeList`.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limit: more than 10^8 vertices or 5×10^7 edges is left
   unevaluated.

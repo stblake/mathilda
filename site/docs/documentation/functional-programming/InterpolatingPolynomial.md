@@ -43,7 +43,7 @@ Value 8, slope 0 at x=4
 
 ```mathematica
 In[2]:= InterpolatingPolynomial[{4, 7, 2, {8, 0}, 9}, x]
-Out[2]= 4 + (-1 + x) (3 + (-2 + x) (-4 + (-3 + x) (19/6 + (-4 + x) (-107/36 + 109/72 (-4 + x)))))
+Out[2]= 4 + (3 + (-4 + (19/6 + (-107/36 + 109/72 (-4 + x)) (-4 + x)) (-3 + x)) (-2 + x)) (-1 + x)
 ```
 
 ```mathematica
@@ -88,7 +88,7 @@ Symbolic data gives a symbolic polynomial
 
 ```mathematica
 In[9]:= InterpolatingPolynomial[{a, b, c}, x]
-Out[9]= a + (-1 + x) (-a + b + 1/2 (a - 2 b + c) (-2 + x))
+Out[9]= a + (-a + b + 1/2 (a - 2 b + c) (-2 + x)) (-1 + x)
 ```
 
 The same fit over Z/7Z
@@ -186,7 +186,9 @@ denominators.
 - K. O. Geddes, S. R. Czapor and G. Labahn, *Algorithms for Computer Algebra* (Kluwer, 1992) — exact/symbolic interpolation over a ring.
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_interp_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp_poly.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

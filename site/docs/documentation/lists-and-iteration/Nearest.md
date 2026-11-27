@@ -117,8 +117,8 @@ the two-argument form is implemented (no n-nearest, radius, rule or
   result — unlike
   [`MinimalBy`](../functional-programming/index.md), which orders
   symbolic keys after all numbers and so silently omits them.
-- A rational with a bigint component declines, because `Abs` does not evaluate
-  one: `Nearest[{1/10^25, 1}, 0]` stays unevaluated.
+- A rational with a bigint component is measured exactly like any other:
+  `Nearest[{1/10^25, 1}, 0]` is `{1/10000000000000000000000000}`.
 - Only the two-argument form is implemented. The `n`-nearest, radius, rule, and
   all-pairs forms, the `NearestTo` operator form, and the `DistanceFunction`
   option are not yet available.
@@ -127,10 +127,12 @@ the two-argument form is implemented (no n-nearest, radius, rule or
 
 ## References
 
-**See also:** [MinimalBy](../../functional-programming/MinimalBy/), [Abs](../../arithmetic/Abs/)
+**See also:** [MinimalBy](../../functional-programming/MinimalBy/)
 
 - Source: [`src/list/nearest.c`](https://github.com/stblake/mathilda/blob/main/src/list/nearest.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
 - Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 

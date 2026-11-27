@@ -177,7 +177,9 @@ Pipeline (early exit at any stage that yields a definite verdict):
             precision (machine → 200 → 500 → 1000 bits) and retry.
             A non-zero result stays roughly constant across precisions;
             a true zero shrinks geometrically. Surviving the full ladder
-            implies "True".
+            implies "True".  Every magnitude (residual, scale, threshold)
+            is a log2, so values far outside the double range -- Pi/3^700,
+            10^500 Pi -- are measured, not rounded to 0 or Inf.
 
   Stage 3 — Schwartz–Zippel. For inputs with free symbols, substitute
             each free symbol with a random REAL rational of moderate
@@ -263,16 +265,16 @@ expand with `ComplexExpand`, before relying on that verdict.
 
 ## References
 
-**See also:** [ExpandAll](../../structural-manipulation/ExpandAll/), [Times](../../arithmetic/Times/), [Erf](../../special-functions/Erf/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Expand](../../algebra/Expand/)
+**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [I](../../mathematical-constants/I/), [Expand](../../algebra/Expand/), [ExpandAll](../../structural-manipulation/ExpandAll/), [Times](../../arithmetic/Times/), [Erf](../../special-functions/Erf/), [Pi](../../mathematical-constants/Pi/)
 
 - J. T. Schwartz, "Fast probabilistic algorithms for verification of polynomial identities", JACM 27 (1980).
 - R. Zippel, "Probabilistic algorithms for sparse polynomials", EUROSAM 1979.
 - Source: [`src/zero_test.c`](https://github.com/stblake/mathilda/blob/main/src/zero_test.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
-- Tests: [`tests/test_divisorsigma.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisorsigma.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m5_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m5_stress.c)
-- Tests: [`tests/test_dsolve_m62_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m62_stress.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 
 ## Notes & additional examples
 

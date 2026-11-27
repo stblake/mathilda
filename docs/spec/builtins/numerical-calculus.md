@@ -3773,3 +3773,98 @@ Out[6]= {1.41421, {x -> 0.70710, y -> 0.70711}}
 ## Audit wave 4 notes
 
 - **NMaximize.** An infeasible problem is `NMaximize::nsol` with `{-Infinity, {x -> Indeterminate}}` (`NMinimize` gives `+Infinity`).
+
+## NDEigenvalues
+
+`NDEigenvalues[{op, DirichletCondition[...], ...}, u[x, y], {x, y} ∈ reg, n]`
+gives the `n` smallest eigenvalues of the linear second-order operator `op` on
+the planar region `reg`, in increasing order, using quadratic finite elements
+(`src/numerical_calculus/fem.c`). It shares the pipeline of `NDEigensystem`, with
+the same regions, mesh options, Richardson extrapolation over three nested
+meshes, and machine precision. See
+[Finite elements](#finite-elements-ndeigenvalues-ndeigensystem-ndsolve-over-a-region)
+for the method. Attributes: `Protected`. Options: `DependentVariables`, `Method`.
+
+- Boundary parts with no `DirichletCondition` have the natural zero-flux
+  condition, so a bare operator gives the Neumann spectrum.
+- The Dirichlet values must be homogeneous, and the operator may not contain a
+  `NeumannValue`. Otherwise the call stays unevaluated with `NDEigenvalues::femfail`.
+- `Method -> {"FiniteElement", "Extrapolation" -> False}` solves on one mesh.
+
+```mathematica
+In[1]:= Round[NDEigenvalues[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], {x, y} ∈ Rectangle[{0, 0}, {Pi, Pi}], 4], 0.001]
+Out[1]= {2.0, 5.0, 5.0, 8.0}
+
+In[2]:= Round[NDEigenvalues[{-Laplacian[u[x, y], {x, y}]}, u[x, y], {x, y} ∈ Rectangle[], 3], 0.001]
+Out[2]= {0.0, 9.87, 9.87}
+
+In[3]:= Round[NDEigenvalues[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], {x, y} ∈ Disk[], 1], 0.001]
+Out[3]= {5.783}
+```
+
+## DirichletCondition
+
+`DirichletCondition[u[x, y] == h, pred]` is an inert boundary condition read
+by `NDSolve`, `NDSolveValue`, `NDEigenvalues` and `NDEigensystem` over a region
+(`fem_read_dirichlet` in `src/numerical_calculus/fem.c`). It fixes `u = h` at
+every boundary node where `pred` (a predicate in `x`, `y`; `True` for the whole
+boundary) holds, and at the end vertices of every boundary edge whose midside
+node satisfies it. So the condition holds on the closure of the selected
+boundary part. When several conditions are given, the first one that holds wins.
+One side must be `u[x, y]` itself and the other side must be free of `u`. A
+malformed condition raises `::femfail` under the calling solver. Eigenvalue problems need `h = 0`.
+Attributes: `Protected`.
+
+```mathematica
+In[1]:= Round[NDSolveValue[{-Laplacian[u[x, y], {x, y}] == 0, DirichletCondition[u[x, y] == x, True]}, u, {x, y} ∈ Rectangle[]][0.3, 0.7], 0.0001]
+Out[1]= 0.3
+
+In[2]:= Round[NDEigenvalues[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, x == 0]}, u[x, y], {x, y} ∈ Rectangle[], 2], 0.001]
+Out[2]= {2.467, 12.337}
+```
+
+## NeumannValue
+
+`NeumannValue[g, pred]` is an inert flux term written on the right-hand side
+of a finite-element `NDSolve` equation, `op u == f + NeumannValue[g, pred]`. It
+imposes `n·(c ∇u) = g` on the boundary edges whose midpoint satisfies `pred`.
+Each such edge contributes `∫ g v` to the weak form, integrated by 5-point
+Gauss–Legendre. `g` may be linear in `u`, which gives a Robin condition. Boundary
+edges with neither a `NeumannValue` nor a `DirichletCondition` have zero flux. A
+`NeumannValue` in an eigenvalue operator, a `g` nonlinear in `u`, or a
+non-constant factor in front of the term is `::femfail`. Attributes: `Protected`.
+
+```mathematica
+In[1]:= s = NDSolveValue[{-Laplacian[u[x, y], {x, y}] == NeumannValue[1, x == 1], DirichletCondition[u[x, y] == 0, x == 0]}, u, {x, y} ∈ Rectangle[]]; Round[{s[1, 0.5], s[0.5, 0.5]}, 0.0001]
+Out[1]= {1.0, 0.5}
+
+In[2]:= r = NDSolveValue[{-Laplacian[u[x, y], {x, y}] == NeumannValue[2 - u[x, y], x == 1], DirichletCondition[u[x, y] == 0, x == 0]}, u, {x, y} ∈ Rectangle[]]; Round[r[1, 0.5], 0.0001]
+Out[2]= 1.0
+```
+
+## WhenEvent
+
+`WhenEvent[event, action]` is an inert event specification, with attributes
+`HoldAll` and `Protected`. Given among the equations of an ODE initial-value
+problem in `NDSolve` or `NDSolveValue`, it runs `action` whenever `event` occurs
+(`src/numerical_calculus/ndsolve_events.c`). The full semantics, covering event
+kinds, actions, location accuracy and what is not supported, are under
+*Events (WhenEvent)* in the `NDSolve` section above. In brief:
+
+- `lhs == rhs` fires on a zero crossing in either direction. An inequality, or
+  any other condition, fires when it becomes `True`. `Mod[u, p] == c` does not
+  fire at the wrap-around jump.
+- The actions are `"StopIntegration"`, `"RemoveEvent"`, a state reset
+  `u[t] -> expr` or a list of resets, and any other expression evaluated at the
+  event with `t` and the state bound.
+
+```mathematica
+In[1]:= NDSolveValue[{y'[t] == y[t], y[0] == 1, WhenEvent[y[t] == 2, "StopIntegration"]}, y["Domain"], {t, 0, 5}]
+Out[1]= {{0.0, 0.693147}}
+
+In[2]:= Round[Reap[NDSolve[{y''[t] == -9.8, y[0] == 1, y'[0] == 0, WhenEvent[y[t] == 0, {y'[t] -> -0.9 y'[t], Sow[t]}]}, y, {t, 0, 2}]][[2, 1]], 0.0001]
+Out[2]= {0.4518, 1.2649, 1.9968}
+
+In[3]:= Round[Reap[NDSolve[{y'[t] == 1, y[0] == 0, WhenEvent[Mod[t, 1] == 1/2, Sow[t]]}, y, {t, 0, 3}]][[2, 1]], 0.0001]
+Out[3]= {0.5, 1.5, 2.5}
+```

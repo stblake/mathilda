@@ -47,12 +47,14 @@ Out[5]= True
 
 ## References
 
+**See also:** [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [AlgebraicNumber](../../algebra/AlgebraicNumber/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [NumberQ](../../expression-information/NumberQ/), [AtomQ](../../expression-information/AtomQ/), [ExactNumberQ](../../other-advanced/ExactNumberQ/)
+
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_dirichletl.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletl.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 
 ## Notes & additional examples
 

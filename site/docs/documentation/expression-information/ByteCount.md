@@ -17,19 +17,19 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= ByteCount[5]
-Out[1]= 64
+Out[1]= 56
 
 In[2]:= ByteCount[{1, 2, 3}]
-Out[2]= 349
+Out[2]= 309
 
 In[3]:= ByteCount[x^2 + 1]
-Out[3]= 493
+Out[3]= 437
 
 In[4]:= ByteCount[Range[100]]
-Out[4]= 872
+Out[4]= 864
 
 In[5]:= ByteCount[Factorial[50]]
-Out[5]= 96
+Out[5]= 88
 ```
 
 ## Implementation notes
@@ -39,16 +39,23 @@ Out[5]= 96
 - `Protected`.
 - Uses `sizeof()` in C and measures the internal AST memory allocation boundaries, dynamically capturing sizes of individual strings, symbols, allocated blocks, arrays, and expression structs.
 - Counts the payload of leaf atoms that own out-of-node storage: `EXPR_BIGINT` (GMP limbs), `EXPR_NDARRAY` (the `dims[]` array plus the flat data buffer, sized by element count and dtype width), and `EXPR_MPFR` (significand storage, scaling with precision). For an `NDArray`, the buffer dominates, so `ByteCount` scales with the number of elements and the dtype's bytes-per-element.
+- The walk is iterative, so an expression of any nesting depth is measured (`ByteCount[Nest[f, x, 200000]]` is an integer; audit ByteCount#1).
+- A `SparseArray` counts its payload -- dims, the index pattern (row pointers
+  and each stored entry's coordinates), the value buffer and the background --
+  so the count grows with the stored entries (it was a flat 56).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 
 ## Notes & additional examples
 

@@ -92,10 +92,12 @@ Out[7]= {{5.28583, -0.302136}, {1.6734, 0.58098}, {-0.141634, -3.22424}, {-1.809
 
 ### Not implemented
 
-Wolfram's `DimensionReduce` can also choose `k` itself and can
+the reference's `DimensionReduce` can also choose `k` itself and can
 return a `DimensionReducerFunction` applicable to *new* data. The second is the
 substantive gap — a reusable reducer is a trained model, and that representation is
 being designed with the `Predict` family rather than invented twice.
+
+- `Method -> Automatic` is the default method. `n` centred points span at most `n - 1` dimensions, so PCA (like MDS) declines `k > Min[dim, n - 1]` rather than padding; LSA, which does not centre, allows `Min[dim, n]`.
 
 ## Implementation notes
 
@@ -143,6 +145,7 @@ the same quadratic-memory reason, as `FindClusters`' `"Spectral"` method. Reduci
 - S. Deerwester et al., *Indexing by latent semantic analysis*, J. Amer. Soc. Inf. Sci. **41** (1990) 391-407.
 - Source: [`src/ml/pca.c`](https://github.com/stblake/mathilda/blob/main/src/ml/pca.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_pca.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_pca.c)
 
 ## Notes & additional examples

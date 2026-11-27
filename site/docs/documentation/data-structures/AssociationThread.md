@@ -7,13 +7,13 @@
 
 **`AssociationThread[{k...}, {v...}]  |  AssociationThread[keys -> values]`**
 
-Builds \<|k1 -\> v1, ...|\> from parallel key and value lists.
+Builds \<|k1 -\> v1, ...|\> from parallel key and value lists; a non-list value is given to every key.
 
-## Examples (4)
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (2)
+### Basic examples (3)
 
 ```mathematica
 In[1]:= AssociationThread[{"a", "b"}, {1, 2}]
@@ -21,20 +21,23 @@ Out[1]= <|"a" -> 1, "b" -> 2|>
 
 In[2]:= AssociationThread[{"a", "b"} -> {1, 2}]
 Out[2]= <|"a" -> 1, "b" -> 2|>
+
+In[3]:= AssociationThread[{a, b, c} -> True]
+Out[3]= <|a -> True, b -> True, c -> True|>
 ```
 
 ### Applications (2)
 
 ```mathematica
-In[3]:= AssociationThread[{a, b, c}, {1, 2, 3}]
-Out[3]= <|a -> 1, b -> 2, c -> 3|>
+In[4]:= AssociationThread[{a, b, c}, {1, 2, 3}]
+Out[4]= <|a -> 1, b -> 2, c -> 3|>
 ```
 
 The keys -> values rule form
 
 ```mathematica
-In[4]:= AssociationThread[{a, b} -> {1, 2}]
-Out[4]= <|a -> 1, b -> 2|>
+In[5]:= AssociationThread[{a, b} -> {1, 2}]
+Out[5]= <|a -> 1, b -> 2|>
 ```
 
 ## Implementation notes
@@ -63,7 +66,9 @@ requirement.
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 
 ## Notes & additional examples
 

@@ -20,10 +20,10 @@ In[1]:= Implies[True, q]
 Out[1]= q
 
 In[2]:= Implies[p, False]
-Out[2]= Not[p]
+Out[2]= !p
 
 In[3]:= LogicalExpand[Implies[p, q]]
-Out[3]= Not[p] || q
+Out[3]= !p || q
 ```
 
 ### Applications (5)
@@ -46,7 +46,7 @@ P implies False is the negation of p
 
 ```mathematica
 In[6]:= Implies[p, False]
-Out[6]= Not[p]
+Out[6]= !p
 ```
 
 A statement implies itself
@@ -60,7 +60,7 @@ The definition, !p || q
 
 ```mathematica
 In[8]:= LogicalExpand[Implies[p, q]]
-Out[8]= Not[p] || q
+Out[8]= !p || q
 ```
 
 ## Implementation notes
@@ -87,8 +87,10 @@ reasoning is done at this layer; `LogicalExpand` and `Reduce` rewrite
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
-- Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
 
 ## Notes & additional examples
 

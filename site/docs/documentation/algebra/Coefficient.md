@@ -60,9 +60,17 @@ Out[9]= 6
 
 - `Protected`, `Listable`.
 - `Coefficient[expr, form, 0]` picks out terms that do NOT contain `form`.
+- `n` may be negative: `Coefficient[a/x + b x, x, -1]` is `a`, and a term in
+  `1/x` is not part of the `x^0` coefficient (`Coefficient[x1/e + x2, e, 0]`
+  is `x2`).
+- A term whose other factors put `form` in a denominator (`x/(1 + x)` for form
+  `x`) has no coefficient of any order; factors that merely contain `form`
+  elsewhere count (`Coefficient[x Sin[x] + x, x]` is `1 + Sin[x]`).
 - `Coefficient[expr, form, n]` stays unevaluated when `n` is not an explicit
   integer (a symbol, `Real`, or `Rational`).
-- Works whether or not `expr` is explicitly given in expanded form (it automatically expands internally).
+- Expands only in `form`, as the reference does, after taking out the factors
+  free of it: `Coefficient[(a l^2 + b l^2 + c)/d, l, 2]` is `(a + b)/d` and
+  `Coefficient[(a + b) x/c + d x, x]` is `(a + b)/c + d` (v0.592).
 - Treats distinct transcendental powers as algebraically unrelated (e.g., `x^s` is treated as a separate base from `x`).
 
 **Attributes:** `Listable`, `Protected`.
@@ -74,10 +82,10 @@ Out[9]= 6
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (monomial extraction from polynomial normal forms).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m14_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m14_stress.c)
-- Tests: [`tests/test_dsolve_m60_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m60_stress.c)
-- Tests: [`tests/test_dsolve_m61_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m61_stress.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 
 ## Notes & additional examples
 

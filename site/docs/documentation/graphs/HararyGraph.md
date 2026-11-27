@@ -88,7 +88,7 @@ those bounds leaves the call unevaluated. Note the argument order is
 
 - Requires `k >= 2` and `n > k`; otherwise unevaluated.
 - Undirected on `1..n`; the edge list is the sorted list of pairs `{i, j}`,
-  `i < j`, identical to Wolfram's `EdgeList`.
+  `i < j`, identical to the reference's `EdgeList`.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limit: more than 10^8 vertices or 5×10^7 edges is left
   unevaluated.

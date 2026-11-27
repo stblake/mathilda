@@ -10,7 +10,7 @@
 <details>
 <summary>Notes</summary>
 
-f' represents the derivative of a function f of one argument. obtained from f by differentiating n1 times with respect to the first argument, n2 times with respect to the second argument, and so on. f' is equivalent to Derivative\[1\]\[f\]; f'' evaluates to Derivative\[2\]\[f\]. Derivative is a functional operator acting on functions to give derivative functions. Derivative is generated when D is applied to functions whose derivatives the system does not know. Mathilda attempts to convert Derivative\[n1,...,nm\]\[f\] to a pure function. When f is a symbol carrying DownValues, the evaluator rewrites the head as Function\[{t1,...,tm}, f\[t1,...,tm\]\] with the rule expanded into the body, then differentiates that pure function. If no DownValue matches, the original Derivative form is returned. Attributes: Protected.
+f' represents the derivative of a function f of one argument. obtained from f by differentiating n1 times with respect to the first argument, n2 times with respect to the second argument, and so on. f' is equivalent to Derivative\[1\]\[f\]; f'' evaluates to Derivative\[2\]\[f\]. Derivative is a functional operator acting on functions to give derivative functions. Derivative is generated when D is applied to functions whose derivatives the system does not know. Mathilda attempts to convert Derivative\[n1,...,nm\]\[f\] to a pure function. When f is a symbol carrying DownValues, the evaluator rewrites the head as Function\[{t1,...,tm}, f\[t1,...,tm\]\] with the rule expanded into the body, then differentiates that pure function. If no DownValue matches, the original Derivative form is returned. Attributes: NHoldAll (not Protected: rules such as Derivative\[1\]\[f\] = g may be attached).
 
 </details>
 
@@ -54,13 +54,13 @@ In[10]:= D[f[x], x]
 Out[10]= Derivative[1][f][x]
 
 In[11]:= Derivative[2][Cos]
-Out[11]= Derivative[2][Cos]
+Out[11]= -Cos[#1] &
 
 In[12]:= D[f[g[x]], x]
-Out[12]= Derivative[1][g][x] Derivative[1][f][g[x]]
+Out[12]= Derivative[1][f][g[x]] Derivative[1][g][x]
 
 In[13]:= D[f[g[x], h[x]], x]
-Out[13]= Derivative[1][g][x] Derivative[1, 0][f][g[x], h[x]] + Derivative[1][h][x] Derivative[0, 1][f][g[x], h[x]]
+Out[13]= Derivative[1][h][x] Derivative[0, 1][f][g[x], h[x]] + Derivative[1][g][x] Derivative[1, 0][f][g[x], h[x]]
 
 In[14]:= D[(f[x])^2, x]
 Out[14]= 2 f[x] Derivative[1][f][x]
@@ -122,7 +122,8 @@ registering them in the symbol table.
 **Complexity / limits.** Only nonnegative integer derivative orders are
 reduced; symbolic or negative orders stay unevaluated.
 
-- `Protected`.
+- Attributes `{NHoldAll}` (not `Protected`: rules such as `Derivative[1][f] = g` may be attached).
+- An applied derivative of a built-in numeric function up to total order 64 evaluates to its closed form (`Derivative[17][Sin][x]` is `Cos[x]`).
 - Acts primarily as a tag carried through the differentiation
   pipeline: `D` and `Dt` produce `Derivative[...]` heads for
   unknown functions and advance their indices when differentiating
@@ -136,19 +137,19 @@ reduced; symbolic or negative orders stay unevaluated.
   user-defined `f`. When `f` has no matching DownValue the form is
   left unevaluated, matching Mathematica.
 
-**Attributes:** `Protected`.
+**Attributes:** `NHoldAll`.
 
 ## References
 
-**See also:** [D](../../calculus/D/), [Dt](../../calculus/Dt/)
+**See also:** [Exp](../../elementary-functions/Exp/), [Cos](../../elementary-functions/Cos/), [D](../../calculus/D/), [BesselJ](../../special-functions/BesselJ/), [BesselI](../../special-functions/BesselI/), [BesselY](../../special-functions/BesselY/), [BesselK](../../special-functions/BesselK/), [Dt](../../calculus/Dt/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
-- Tests: [`tests/test_beta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_beta.c)
-- Tests: [`tests/test_collect_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_collect_corpus.c)
-- Tests: [`tests/test_crc_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_crc_corpus.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

@@ -13,68 +13,65 @@ gives the n-th harmonic number H\_n = Sum\_{i=1}^n 1/i.
 
 gives the order-r harmonic number H\_n^(r) = Sum\_{i=1}^n 1/i^r.
 
+**`HarmonicNumber[Infinity, r]`**
+
+is
+
 **`Zeta[r]; a non-positive integer order r gives the Faulhaber polynomial in n.`**
 
 <details>
 <summary>Notes</summary>
 
-Non-negative integer n expands to the exact finite sum (a rational for integer r, an explicit sum for symbolic r); HarmonicNumber\[Infinity, r\] is Inexact arguments evaluate numerically at machine or arbitrary (MPFR) precision, including complex order, via Zeta\[r\] - Zeta\[r, n+1\] (and the digamma form for r = 1). Listable.
+Non-negative integer n gives the exact rational for positive integer r (n \<= 10^5), and the explicit sum for any other r when n \<= 4; Inexact arguments evaluate numerically at machine or arbitrary (MPFR) precision, including complex order, via Zeta\[r\] - Zeta\[r, n+1\] (and the digamma form for r = 1). Listable.
 
 </details>
 
-## Examples (7)
+## Examples (6)
 
 Every input below was run against the current Mathilda build and its output recorded.
-
-### Worked examples (1)
-
-```mathematica
-In[1]:= HarmonicNumber[Infinity]
-Out[1]= ComplexInfinity
-```
 
 ### Applications (6)
 
 The exact fourth harmonic number 25/12
 
 ```mathematica
-In[2]:= HarmonicNumber[4]
-Out[2]= 25/12
+In[1]:= HarmonicNumber[4]
+Out[1]= 25/12
 ```
 
 Generalized order-2 harmonic number, an exact rational
 
 ```mathematica
-In[3]:= HarmonicNumber[10, 2]
-Out[3]= 1968329/1270080
+In[2]:= HarmonicNumber[10, 2]
+Out[2]= 1968329/1270080
 ```
 
 The limit is Zeta[2] = Pi^2/6
 
 ```mathematica
-In[4]:= HarmonicNumber[Infinity, 2]
-Out[4]= 1/6 Pi^2
+In[3]:= HarmonicNumber[Infinity, 2]
+Out[3]= 1/6 Pi^2
 ```
 
 Numericalised via EulerGamma + PolyGamma[0, n+1]
 
 ```mathematica
-In[5]:= N[HarmonicNumber[10], 20]
-Out[5]= 2.92896825396825396826
+In[4]:= N[HarmonicNumber[10], 20]
+Out[4]= 2.9289682539682539683
 ```
 
 Non-positive order gives the Faulhaber polynomial in n
 
 ```mathematica
-In[6]:= HarmonicNumber[n, -2]
-Out[6]= 1/6 n + 1/2 n^2 + 1/3 n^3
+In[5]:= HarmonicNumber[n, -2]
+Out[5]= 1/6 n + 1/2 n^2 + 1/3 n^3
 ```
 
 Threads over the list
 
 ```mathematica
-In[7]:= HarmonicNumber[Range[4]]
-Out[7]= {1, 3/2, 11/6, 25/12}
+In[6]:= HarmonicNumber[Range[4]]
+Out[6]= {1, 3/2, 11/6, 25/12}
 ```
 
 ## Algorithm
@@ -89,13 +86,19 @@ Mathilda -- HarmonicNumber: generalized (order-r) harmonic numbers.
 Rather than carry bespoke numeric kernels, HarmonicNumber reduces to the primitives the system already provides and lets the evaluator finish the job:
 
 ```text
-  n a non-negative integer  ->  explicit finite sum  Sum_{i=1}^n i^-r
-                                (combines to an exact rational for integer r,
-                                 stays an explicit Plus for symbolic/complex r)
   n -> Infinity             ->  Zeta[r]
   r a non-positive integer  ->  Faulhaber polynomial (built from BernoulliB)
+  n a non-negative integer,
+    r a positive integer    ->  exact rational by GMP binary splitting
+                                (n <= HN_EXPAND_CAP; ~10 ms at n = 10^5)
+    r inexact and numeric   ->  explicit sum for n <= HN_SUM_CAP, else the
+                                analytic reduction below
+    r anything else         ->  explicit Plus  1 + 2^-r + ... + n^-r  for
+                                n <= HN_SUM_CAP, else symbolic
   inexact argument          ->  N[ Zeta[r] - Zeta[r, n+1] ]   (r != 1)
                                 N[ EulerGamma + PolyGamma[0, n+1] ]  (r == 1)
+                                (a machine-real n with r == 1 goes straight
+                                 to the ND kernel's helper sf_machine_harmonic)
   otherwise                 ->  symbolic (return NULL)
 
 The analytic identity  H_n^(r) = Zeta[r] - Zeta[r, n+1]  (and its r == 1
@@ -125,16 +128,16 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [BernoulliB](../../special-functions/BernoulliB/)
+**See also:** [N](../../arithmetic/N/), [Zeta](../../special-functions/Zeta/), [BernoulliB](../../special-functions/BernoulliB/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - DLMF §25.11 — the Hurwitz zeta function and the relation H_n^{(r)} = ζ(r) - ζ(r, n+1).
 - DLMF §5.15 — the digamma function (H_n = γ + ψ(n+1)).
 - Source: [`src/special_functions/harmonicnumber.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/harmonicnumber.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_harmonicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_harmonicnumber.c)
-- Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
 
 ## Notes & additional examples
 

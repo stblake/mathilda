@@ -76,11 +76,12 @@ linear in the pixel count with path-compressed union-find. Foreground is
 
 ## References
 
-**See also:** [Image](../../image-processing/Image/), [ImageData](../../image-processing/ImageData/), [Max](../../data-structures/Max/), [List](../../other-advanced/List/)
+**See also:** [Erosion](../../image-processing/Erosion/), [Dilation](../../image-processing/Dilation/), [Opening](../../image-processing/Opening/), [Closing](../../image-processing/Closing/), [MedianFilter](../../image-processing/MedianFilter/), [MeanFilter](../../image-processing/MeanFilter/), [GaussianFilter](../../image-processing/GaussianFilter/), [DerivativeFilter](../../image-processing/DerivativeFilter/)
 
 - R. M. Haralick and L. G. Shapiro, *Computer and Robot Vision*, vol. 1 (Addison-Wesley, 1992), ch. 2 (connected components labelling).
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

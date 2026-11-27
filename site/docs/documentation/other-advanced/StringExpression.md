@@ -19,7 +19,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FullForm["a" ~~ "b" ~~ "c"]
-Out[1]= StringExpression["a", "b", "c"]
+Out[1]= "abc"
 ```
 
 Letters then digits
@@ -35,6 +35,24 @@ A two-character run
 In[3]:= StringReplace["hello", "l" ~~ "l" -> "L"]
 Out[3]= "heLo"
 ```
+
+## Algorithm
+
+regex_init.c - registration of the regular-expression string builtins.
+
+Registers RegularExpression (an inert pattern head) and the regex-aware
+
+```text
+string functions.  None are Listable: each hand-threads over a list of
+```
+
+subject strings so the pattern/rule argument is never threaded (matching the
+
+```text
+StringReplacePart / Replace precedent).  Docstrings live in info.c.
+```
+
+Called from core_init() (core.c) immediately after strings_init().
 
 ## Implementation notes
 
@@ -66,10 +84,10 @@ replacement spec used by `StringReplace`.
 
 - Source: [`src/strings/regex/regex_init.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/regex_init.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
 - Tests: [`tests/test_stringcontainsq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringcontainsq.c)
 - Tests: [`tests/test_stringfns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringfns.c)
-- Tests: [`tests/test_stringposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringposition.c)
 
 ## Notes & additional examples
 

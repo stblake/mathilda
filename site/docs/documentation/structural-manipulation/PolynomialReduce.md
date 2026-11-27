@@ -16,7 +16,7 @@ a1 p1 + ... + an pn + b == poly and b minimal: no term of b is divisible by any 
 
 </details>
 
-## Examples (10)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -27,7 +27,7 @@ In[1]:= PolynomialReduce[x^3 + y^3, {x^2 - y^2 - 1, x + 2 y - 7}, {x, y}]
 Out[1]= {{x, 1 + y^2}, 7 - 2 y + 7 y^2 - y^3}
 
 In[2]:= f == First[%].{x^2 - y^2 - 1, x + 2 y - 7} + Last[%] // Expand
-Out[2]= f == -1 + Dot[-1, {-1 + x^2 - y^2, -7 + x + 2 y}]
+Out[2]= f == -1 + -1 . {-1 + x^2 - y^2, -7 + x + 2 y}
 
 In[3]:= PolynomialReduce[2 x^3 + y^3 + 3 y, {x^2 + y^2 - 1, x y - 2}, {x, y}]
 Out[3]= {{2 x, -2 y}, 2 x - y + y^3}
@@ -49,27 +49,34 @@ In[7]:= PolynomialReduce[x^3, {x^2 + 1}, {x}, Modulus -> 7]
 Out[7]= {{x}, 6 x}
 ```
 
+### Worked examples (1)
+
+```mathematica
+In[8]:= PolynomialReduce[b c, {Pi - b c}, {b, c}]
+Out[8]= {{-1}, Pi}
+```
+
 ### Applications (3)
 
 {{quotient}, remainder}
 
 ```mathematica
-In[8]:= PolynomialReduce[x^2 + y^2, {x - y}, {x, y}]
-Out[8]= {{x + y}, 2 y^2}
+In[9]:= PolynomialReduce[x^2 + y^2, {x - y}, {x, y}]
+Out[9]= {{x + y}, 2 y^2}
 ```
 
 Several divisors
 
 ```mathematica
-In[9]:= PolynomialReduce[x^2 y + x y^2 + y^2, {x y - 1, y^2 - 1}, {x, y}]
-Out[9]= {{x + y, 1}, 1 + x + y}
+In[10]:= PolynomialReduce[x^2 y + x y^2 + y^2, {x y - 1, y^2 - 1}, {x, y}]
+Out[10]= {{x + y, 1}, 1 + x + y}
 ```
 
 Univariate division
 
 ```mathematica
-In[10]:= PolynomialReduce[x^2, {x - 1}, {x}]
-Out[10]= {{1 + x}, 1}
+In[11]:= PolynomialReduce[x^2, {x - 1}, {x}]
+Out[11]= {{1 + x}, 1}
 ```
 
 ## Options & behaviour
@@ -172,12 +179,19 @@ combinations decline with a note. A symbolic head — no packed/NDArray or
 `Compile[]` path. `Protected`.
 
 - `Protected`.
-- The engine is `gb_divmod` (`src/poly/groebner.c`), the same normal-form
-  division Buchberger uses; over Q with `Lexicographic` order it dispatches
-  to FLINT's `fmpq_mpoly_divrem_ideal` when FLINT is present.
+- Over Q the division is FLINT's `fmpq_mpoly_divrem_ideal` for
+  `Lexicographic`, `DegreeLexicographic` and `DegreeReverseLexicographic`
+  (v0.6078; formerly `Lexicographic` only), the variables in the user's
+  order — the same division as `gb_divmod` (`src/poly/groebner.c`), which
+  remains for general weight matrices and when FLINT is absent
+  (`MATHILDA_POLYREDUCE_FLINT=off`).
 - Shares `GroebnerBasis`'s monomial orders (including `DegreeLexicographic`
   via the shared named-order weight matrix) and its parameter discovery: a
   free symbol outside the variable list is a coefficient-field parameter.
+- Exact constants outside Q, such as `Pi`, `E` and `Sqrt[2]`, are field
+  coefficients even when no free parameter is present (v0.537), so
+  `PolynomialReduce[b c, {Pi - b c}, {b, c}]` → `{{-1}, Pi}`. Before this, the
+  rational engine declined such input and the call stayed unevaluated.
 - The quotients and the remainder depend on the monomial order and on the
   order of the `pi` (as in `GroebnerBasis` / the multivariate division
   algorithm).
@@ -187,14 +201,15 @@ combinations decline with a note. A symbolic head — no packed/NDArray or
 
 ## References
 
-**See also:** [Variables](../../algebra/Variables/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Expand](../../algebra/Expand/), [Modulus](../../other-advanced/Modulus/)
+**See also:** [Variables](../../algebra/Variables/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Expand](../../algebra/Expand/), [Modulus](../../other-advanced/Modulus/)
 
 - D. Cox, J. Little and D. O'Shea, *Ideals, Varieties, and Algorithms*, 4th ed. (Springer, 2015), ch. 2 §3 — the multivariate division algorithm.
 - Source: [`src/poly/polynomialreduce.c`](https://github.com/stblake/mathilda/blob/main/src/poly/polynomialreduce.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_polynomialreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polynomialreduce.c)
-- Tests: [`tests/test_risch_field.c`](https://github.com/stblake/mathilda/blob/main/tests/test_risch_field.c)
-- Tests: [`tests/test_risch_hypertangent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_risch_hypertangent.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
 
 ## Notes & additional examples
 

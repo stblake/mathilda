@@ -103,11 +103,15 @@ an undirected one.
 - For a graph with directed edges, the edges counted run from `part1` (the
   source side) to `part2`.
 - Among equal cuts the shore without `VertexList[g][[1]]` is listed first for
-  undirected graphs (Mathematica's tie choice is not reproducible; the value
+  undirected graphs (the reference's tie choice is not reproducible; the value
   always agrees).
 - Integer weights give an Integer; Rational or Real weights give a Real (as
-  Mathematica); a negative or symbolic weight leaves the call unevaluated.
+  the reference); a negative or symbolic weight leaves the call unevaluated.
   Computation is exact in int64 (reals scaled by a common power of two).
+  Capacities too far apart for one int64 scale (`1.*^20` beside `1.`) are
+  clamped to just above the computed value and re-scaled until the small ones
+  are exact -- the clamp leaves every minimum cut unchanged -- so they are
+  never rounded to 0 (audit FindMaximumFlow#1, FindMinimumCut#1).
 - Algorithms: Nagamochi-Ibaraki for undirected global minimum cuts
   (maximum-adjacency orders that contract every edge whose attachment reaches
   the current bound, not one pair per phase as in Stoer-Wagner); `2(n-1)`
@@ -124,6 +128,7 @@ an undirected one.
 - E. A. Dinic, *Algorithm for solution of a problem of maximum flow in networks with power estimation*, Soviet Math. Dokl. **11** (1970) 1277-1280.
 - Source: [`src/graph/galg_flow.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_flow.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

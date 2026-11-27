@@ -27,10 +27,10 @@ In[1]:= $MachinePrecision
 Out[1]= 15.9546
 
 In[2]:= $MachineEpsilon
-Out[2]= 2.22045e-16
+Out[2]= 2.22045*^-16
 
 In[3]:= {$MinMachineNumber, $MaxMachineNumber}
-Out[3]= {2.22507e-308, 1.79769e+308}
+Out[3]= {2.22507*^-308, 1.79769*^308}
 ```
 
 MPFR, not machine
@@ -46,7 +46,7 @@ The smallest e for which 1 + e differs from 1 in machine arithmetic
 
 ```mathematica
 In[5]:= $MachineEpsilon
-Out[5]= 2.22045e-16
+Out[5]= 2.22045*^-16
 ```
 
 Exactly two to the minus fifty-two for an IEEE 754 double
@@ -64,7 +64,7 @@ A read-only system constant bound as an OwnValue in `system_constants_init` (`sr
 
 ## References
 
-**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/)
+**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Precision](../../arithmetic/Precision/), [Gamma](../../special-functions/Gamma/), [NumericQ](../../expression-information/NumericQ/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

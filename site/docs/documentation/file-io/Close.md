@@ -21,14 +21,14 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= str = OpenWrite["/tmp/mathilda_io_close.txt"]
-Out[1]= OutputStream["/tmp/mathilda_io_close.txt", 1]
+Out[1]= OutputStream["/tmp/mathilda_io_close.txt", 3]
 ```
 
 The stream is open
 
 ```mathematica
 In[2]:= Streams["/tmp/mathilda_io_close.txt"]
-Out[2]= {OutputStream["/tmp/mathilda_io_close.txt", 1]}
+Out[2]= {OutputStream["/tmp/mathilda_io_close.txt", 3]}
 ```
 
 Close returns the file name
@@ -101,6 +101,9 @@ flushed to disk. Pure ANSI C99 (`fclose`). `ATTR_PROTECTED`.
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_fortran_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fortran_form.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

@@ -64,6 +64,10 @@ In[8]:= {f[x], f["x"], f[2]} /. f[s_Symbol] :> g[s]
 Out[8]= {g[x], f["x"], f[2]}
 ```
 
+## Options & behaviour
+
+- A name ending in a backtick is a context, not a symbol: `Symbol["`"]` issues `Symbol::symname` (audit Symbol#1).
+
 ## Implementation notes
 
 `builtin_symbol` (`src/core.c`) converts a string to a symbol. It validates the name with `symbol_name_is_valid` (each backtick-delimited context segment must start with a letter or `$` and continue with alphanumerics/`$`), runs it through `context_resolve_name` to apply the current context, and returns an `EXPR_SYMBOL`. Invalid names emit a `Symbol::symname` message and return `NULL`.
@@ -82,10 +86,10 @@ Out[8]= {g[x], f["x"], f[2]}
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_findmin_dogleg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_dogleg.c)
 - Tests: [`tests/test_findmin_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_methods.c)
 - Tests: [`tests/test_findmin_neldermead.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_neldermead.c)
-- Tests: [`tests/test_findmin_newtoncg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin_newtoncg.c)
 
 ## Notes & additional examples
 

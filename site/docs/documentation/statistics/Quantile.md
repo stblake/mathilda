@@ -84,6 +84,11 @@ In[11]:= Quantile[{1., 2., 3., 4., 5.}, {0.25, 0.5, 0.75}]
 Out[11]= {2.0, 3.0, 4.0}
 ```
 
+## Options & behaviour
+
+`Quartiles[list, {{a, b}, {c, d}}]` needs numeric parameters; a symbolic one leaves
+the call unevaluated.
+
 ## Algorithm
 
 quantile.c -- Quantile[].
@@ -145,9 +150,10 @@ No `Compile[]` lowering and no packed kernel — a visible `NDArray` is unpacked
 first.
 
 - `Protected`.
-- Default parameters are `{{0, 0}, {1, 0}}` (Wolfram's Type-1 / left-continuous inverse CDF), so `Quantile[{1, 2, 3, 4}, 1/2]` is `2` while `Median[{1, 2, 3, 4}]` is `5/2` — the two deliberately differ on even-length data.
-- `Quartiles[data]` is `Quantile[data, {1/4, 1/2, 3/4}, {{1/2, 0}, {0, 1}}]`.
-- Exact input gives exact output; sorting uses the canonical `Sort` order.
+- Default parameters are `{{0, 0}, {1, 0}}` (the reference's Type-1 / left-continuous inverse CDF), so `Quantile[{1, 2, 3, 4}, 1/2]` is `2` while `Median[{1, 2, 3, 4}]` is `5/2` — the two deliberately differ on even-length data.
+- `Quartiles[data]` is `Quantile[data, {1/4, 1/2, 3/4}, {{1/2, 0}, {0, 1}}]`. A second argument that is not `{{a, b}, {c, d}}` prints `Quartiles::parm` and the call stays unevaluated (audit Quartiles#4).
+- Exact input gives exact output. The data is ordered by **numeric value** (certified: exact, then MPFR at increasing precision when two values are close), not by the canonical `Sort` order, which put every explicit number before `Sqrt[2]`, `E` or `Pi`: `Quantile[{2, Sqrt[3]}, 0]` is `Sqrt[3]` (audit Quantile#1). `Median`, `Quartiles`, `InterquartileRange` and `MedianDeviation` share the same order (audit Median#1/#2, InterquartileRange#1, MedianDeviation#1).
+- Ragged or mixed-depth data (`{{1, 2}, {3}}`, `{{1, 2}, 3}`) gives `Quantile::rectn` and stays unevaluated; it used to recurse through an unevaluated `Transpose` to `$RecursionLimit` (audit Quantile#2). `Quartiles`, `InterquartileRange`, `Median` and `MedianDeviation` likewise give their own `::rectn` (audit Quartiles#1, InterquartileRange#2).
 - For $w \in [0, 1]$ the interpolation is evaluated as the convex combination $(1-w)x_{(j)} + w\,x_{(j+1)}$, not as $x_{(j)} + w\,(x_{(j+1)} - x_{(j)})$. The two are equal in exact arithmetic, but the difference form overflows on `Real` data whose neighbours straddle zero near the machine range: `Quantile[{-1.0*10^308, 1.0*10^308}, 1/2, {{1/2, 0}, {0, 1}}]` is `0.0`, not `Infinity`. Outside $[0, 1]$ — which `{{a,b},{c,d}}` permits, though no standard quantile type uses it — the difference form is used instead, because there the convex form is the one that can produce `NaN`. At $w = 0$ or $w = 1$ the element is selected outright rather than computed.
 - For `MatrixQ` data the quantile is computed per column.
 - `Quantile` requires REAL numeric data and numeric $q \in [0, 1]$ (`Quantile::q100` otherwise); symbolic arguments stay unevaluated. A `Complex[re, im]` element is rejected with `Quantile::rectn` when `im` is nonzero — including an already-evaluated complex such as `2 + I` (`Complex[2, 1]`), which carries no literal `I` to search for — and accepted when `im` is zero, since `Complex[x, 0]` at MPFR precision is a real number. Not yet caught: a complex value nested under a numeric head, such as `Sqrt[2 + I]`.
@@ -157,11 +163,13 @@ first.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [Real](../../other-advanced/Real/), [MatrixQ](../../expression-information/MatrixQ/), [I](../../mathematical-constants/I/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [NormalDistribution](../../other-advanced/NormalDistribution/), [UniformDistribution](../../other-advanced/UniformDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [Sort](../../data-structures/Sort/), [E](../../mathematical-constants/E/), [Pi](../../mathematical-constants/Pi/), [Median](../../data-structures/Median/), [Quartiles](../../statistics/Quartiles/)
 
 - R. J. Hyndman and Y. Fan, *Sample quantiles in statistical packages*, The American Statistician **50** (1996) 361–365.
 - Source: [`src/stats/quantile.c`](https://github.com/stblake/mathilda/blob/main/src/stats/quantile.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_quantile_family.c`](https://github.com/stblake/mathilda/blob/main/tests/test_quantile_family.c)
 
 ## Notes & additional examples

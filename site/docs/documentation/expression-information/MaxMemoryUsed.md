@@ -45,7 +45,7 @@ The returned value changes from run to run, so examples assert only structure:
 
 ## Algorithm
 
-meminfo.c -- MemoryInUse and MaxMemoryUsed.
+meminfo.c -- MemoryInUse, MaxMemoryUsed, $SystemMemory and $ProcessorCount.
 
 WHAT THESE MEASURE, AND HOW IT DIFFERS FROM MATHEMATICA. Wolfram's MemoryInUse[] reports the bytes used to store the data of the current session -- expressions, definitions, caches -- and nothing else. Mathilda reports the process's RESIDENT SET SIZE, which also includes the binary, the shared libraries (GMP, MPFR, LAPACK, Readline, and on a graphics build Raylib), the stacks, and whatever the allocator is holding but has not returned to the OS.
 
@@ -120,10 +120,10 @@ count. Attributes `Protected`.
   largest value some earlier call to `MemoryInUse` happened to observe. That distinction is
   the point: a polled maximum misses any spike falling between two polls, and a status bar
   polling once a second would miss nearly every spike worth knowing about.
-- The peak never decreases within a run. It and `MemoryInUse[]` are read from two different
-  OS counters (`getrusage` versus the per-task resident size), so the two are not guaranteed
-  to agree to the byte at a given instant — near startup `ru_maxrss` can even read a page
-  below the current RSS, so `MaxMemoryUsed[] >= MemoryInUse[]` is not a reliable invariant.
+- The peak never decreases within a run, and `MaxMemoryUsed[] >= MemoryInUse[]` holds. The
+  two are read from different OS counters (`getrusage` versus the per-task resident size), and
+  Linux folds its high-water mark in lazily, so `ru_maxrss` can read a few pages below the
+  live RSS. The peak is therefore clamped to the current resident size (v0.6039).
 - **`ru_maxrss` is in different units on the two platforms** — bytes on Darwin, kilobytes on
   Linux — so it is scaled per platform. An unconverted use is wrong by a factor of 1024 on
   one of them while looking plausible on both.
@@ -142,6 +142,7 @@ count. Attributes `Protected`.
 
 - Source: [`src/meminfo.c`](https://github.com/stblake/mathilda/blob/main/src/meminfo.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_meminfo.c`](https://github.com/stblake/mathilda/blob/main/tests/test_meminfo.c)
 
 ## Notes & additional examples

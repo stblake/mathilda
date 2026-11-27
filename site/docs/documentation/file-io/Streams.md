@@ -21,24 +21,24 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= a = OpenWrite["/tmp/mathilda_io_a.txt"]
-Out[1]= OutputStream["/tmp/mathilda_io_a.txt", 1]
+Out[1]= OutputStream["/tmp/mathilda_io_a.txt", 3]
 
 In[2]:= b = OpenWrite["/tmp/mathilda_io_b.txt"]
-Out[2]= OutputStream["/tmp/mathilda_io_b.txt", 2]
+Out[2]= OutputStream["/tmp/mathilda_io_b.txt", 4]
 ```
 
-All open streams
+All open streams, the standard ones first
 
 ```mathematica
 In[3]:= Streams[]
-Out[3]= {OutputStream["/tmp/mathilda_io_a.txt", 1], OutputStream["/tmp/mathilda_io_b.txt", 2]}
+Out[3]= {OutputStream["stdout", 1], OutputStream["stderr", 2], OutputStream["/tmp/mathilda_io_a.txt", 3], OutputStream["/tmp/mathilda_io_b.txt", 4]}
 ```
 
 Just the streams for one file
 
 ```mathematica
 In[4]:= Streams["/tmp/mathilda_io_a.txt"]
-Out[4]= {OutputStream["/tmp/mathilda_io_a.txt", 1]}
+Out[4]= {OutputStream["/tmp/mathilda_io_a.txt", 3]}
 ```
 
 ```mathematica
@@ -88,10 +88,11 @@ code should test membership rather than match a printed form. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [InputStream](../../other-advanced/InputStream/), [OutputStream](../../other-advanced/OutputStream/)
+**See also:** [InputStream](../../other-advanced/InputStream/), [OutputStream](../../other-advanced/OutputStream/), [Write](../../file-io/Write/), [WriteString](../../file-io/WriteString/), [Put](../../file-io/Put/), [Close](../../file-io/Close/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

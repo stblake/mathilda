@@ -79,7 +79,7 @@ Out[10]= {4, 4, 4, 4, 4}
 
 - Exact degrees, in `VertexList` order; weights ignored.
 - On a mixed graph an undirected edge counts once in each direction (so it
-  adds 2 to the default total), as in Wolfram.
+  adds 2 to the default total), as in the reference.
 - An unknown direction string leaves the call unevaluated.
 
 **Attributes:** `Protected`.
@@ -90,6 +90,7 @@ Out[10]= {4, 4, 4, 4, 4}
 
 - Source: [`src/graph/gmet_centrality.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_centrality.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

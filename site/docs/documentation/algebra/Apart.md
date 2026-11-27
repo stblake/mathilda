@@ -13,10 +13,14 @@ rewrites a rational expression as a sum of terms with minimal denominators.
 
 treats all variables other than var as constants.
 
+**`Apart[expr, var, opts]`**
+
+decomposes with the options opts.
+
 <details>
 <summary>Notes</summary>
 
-Option Extension -\> alpha factors the denominator over Q(alpha) before decomposition, splitting (x^2 - 2) into (x - Sqrt\[2\])(x + Sqrt\[2\]) under Extension -\> Sqrt\[2\] and producing the corresponding linear-factor partial fractions.  Default Extension -\> None decomposes over Q.
+The result is the polynomial part in var plus, for each irreducible factor p of the denominator with multiplicity k, terms c\_j/p^j (j = 1..k) with deg c\_j \< deg p. Other variables are parameters: Apart\[1/((x + a)(x + b)), x\] gives 1/((-a + b)(a + x)) + 1/((a - b)(b + x)). Without var, the last variable in canonical order is used. A radical of var (Sqrt\[x\], x^(1/3)) is decomposed through a new generator. The denominator is factored over the rationals, over Q(I) when expr has Gaussian coefficients, over Q(alpha) with Extension -\> alpha (Automatic: the field of the algebraic numbers in expr), and over the integers modulo p with Modulus -\> p (p prime; one variable). Trig -\> False is the default and only setting. Apart is Listable and threads over equations, inequalities and logical operators.
 
 </details>
 
@@ -28,13 +32,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Apart[1/((1+x)(5+x))]
-Out[1]= -1/(4 (5 + x)) + 1/(4 (1 + x))
+Out[1]= 1/(4 (1 + x)) - 1/(4 (5 + x))
 
 In[2]:= Apart[(x^5-2)/((1+x+x^2)(2+x)(1-x))]
-Out[2]= 2 - x - 34/(9 (2 + x)) + 1/(9 (-1 + x)) + (-1 - 1/3 x)/(1 + x + x^2)
+Out[2]= 2 + 1/(9 (-1 + x)) - x - 34/(9 (2 + x)) + (-3 - x)/(3 (1 + x + x^2))
 
 In[3]:= Apart[(x+y)/((x+1)(y+1)(x-y)), x]
-Out[3]= -(-1 + y)/((1 + x) (1 + y)^2) + (2 y)/((1 + y)^2 (x - y))
+Out[3]= (1 - y)/((1 + x) (1 + y)^2) + (2 y)/((x - y) (1 + y)^2)
 
 In[4]:= Apart[1/(y^(2/3) - 1/y^(1/3))]
 Out[4]= 1/(3 (-1 + y^(1/3))) + (1/3 - 1/3 y^(1/3))/(1 + y^(1/3) + y^(2/3))
@@ -47,7 +51,7 @@ Out[5]= 1/(2 + Sqrt[x]) - 1/(3 + Sqrt[x])
 
 ```mathematica
 In[6]:= Apart[1/(x^2 - 2), x, Extension -> Sqrt[2]]
-Out[6]= -1/(2 Sqrt[2] (Sqrt[2] + x)) + 1/(2 Sqrt[2] (-Sqrt[2] + x))
+Out[6]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
 ```
 
 ### Applications (6)
@@ -57,19 +61,19 @@ In[7]:= Apart[1/(x (x+1))]
 Out[7]= 1/x - 1/(1 + x)
 
 In[8]:= Apart[(x+2)/(x^2 - 1)]
-Out[8]= -1/(2 (1 + x)) + 3/(2 (-1 + x))
+Out[8]= 3/(2 (-1 + x)) - 1/(2 (1 + x))
 
 In[9]:= Apart[1/(x^2 (x+1))]
 Out[9]= 1/x^2 - 1/x + 1/(1 + x)
 
 In[10]:= Apart[(x^3 + 1)/(x^2 - 1)]
-Out[10]= x + 1/(-1 + x)
+Out[10]= 1/(-1 + x) + x
 
 In[11]:= Apart[(2 x + 3)/((x+1)^2 (x^2+1))]
-Out[11]= 1/(2 (1 + x)^2) + 3/(2 (1 + x)) + (1 - 3/2 x)/(1 + x^2)
+Out[11]= 1/(2 (1 + x)^2) + 3/(2 (1 + x)) + (2 - 3 x)/(2 (1 + x^2))
 
 In[12]:= Apart[1/(x^2 - 2), Extension -> Sqrt[2]]
-Out[12]= -1/(2 Sqrt[2] (Sqrt[2] + x)) + 1/(2 Sqrt[2] (-Sqrt[2] + x))
+Out[12]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
 ```
 
 ## Implementation notes
@@ -88,6 +92,51 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] + x)) + 1/(2 Sqrt[2] (-Sqrt[2] + x))
 **Complexity / limits.** Dominated by `Factor[D]` and the `O(S^3)` `RowReduce` over symbolic entries. Partial fractions are undefined when `N`/`D` are not polynomial in the chosen variable (handled by returning the combined fraction), and the matrix path assumes integer/rational coefficient structure.
 
 - `Protected`, `Listable`.
+- **Coefficients reduced over the number field** (2026-11-27). Over algebraic
+  coefficients (`I`, `Sqrt[3]`, ...) each coefficient of the decomposition is
+  reduced in the field (`Internal`NumberFieldCanonical`): the symbolic
+  `RowReduce` returned quotients of unreduced field elements, so a degree-6
+  denominator over `Q(I, Sqrt[3])` gave 110 leaves of 100-digit numbers
+  (`-(u/(-3 + u^3)) + ((49 - 196 I Sqrt[3]) u)/(-429 + 540 I Sqrt[3] + 343 u^3)`,
+  42 leaves, now). A squarefree denominator with algebraic coefficients takes the
+  residue-formula (Bezout) path, which was gated on symbolic radicals only: over
+  `Q(k)(I Sqrt[3])` 1.1 s -> 3 ms. A nested radical (`Sqrt[-567 - 324 Sqrt[3]]`)
+  keeps the previous paths and spelling.
+- **As the reference, v0.6137:** a denominator already split over radicals
+  keeps its factors (`Apart[1/((z - Sqrt[2]) (z + Sqrt[2])), z]` is a sum of
+  two terms; the radicals are treated as parameters and put back); a compound
+  variable is decomposed in (`Apart[g[x[3]]/(x[3]^2 - 1), x[3]]` is
+  `g[x[3]]/(2 (-1 + x[3])) - g[x[3]]/(2 (1 + x[3]))`); an expression free of
+  the variable is returned as it is (`Apart[(a + b)/(c d), y]`).
+- **Native partial fractions over Q and Q(params)** (v0.6072,
+  `src/poly/ratfun.c`). The input is converted once and reduced; the
+  denominator is factored with `fmpz_mpoly_factor` (an irreducible factor over
+  `Z[x, params]` of positive degree in `x` is irreducible over `Q(params)`);
+  factors free of `x` join the coefficient. With no parameters the
+  decomposition is a CRT split and a `p`-adic expansion in `fmpq_poly`; with
+  parameters, the same in `gr_poly` over `fmpz_mpoly_q` — replacing the
+  symbolic `RowReduce`, which grew exponentially with the parameter count:
+  `Apart[1/((x+a)(x+b)(x+c)(x+d)(x+f)), x]` 2.0 s → 1.6 ms (six parameters:
+  a 60 s timeout → 3 ms). The factors are
+  normalised to a positive leading coefficient in `var`, and each coefficient is
+  one fraction over the parameters with its denominator factored:
+  `Apart[x^3/(x - a), x]` is `a^2 + a x + x^2 + a^3/(-a + x)`,
+  `Apart[1/((x + a)(x + b)), x]` is `1/((-a + b) (a + x)) + 1/((a - b) (b + x))`.
+  One variable over Q(i) or a number field factors the denominator with the
+  Trager engine and decomposes in `gr_poly` over the field (10 Gaussian linear
+  factors 27 ms → 1.7 ms). `Extension` keeps the classical path.
+- **`Apart[expr]` picks the last variable** in canonical order, as the reference
+  does. When the denominator is free of it, the answer is a polynomial in that
+  variable with coefficients in Q(params), each kept as one factored fraction
+  (v0.6115): `Apart[1/((x - 1) (x + 2)) + y]` is `1/((-1 + x) (2 + x)) + y`.
+  It used to be spread over the expanded denominator, term by term. The
+  variable may be a kernel (`y[3]`, `Sin[z]`, `Log[x]`); it is mapped to a
+  fresh symbol for the decomposition, so
+  `Apart[1/((Sin[z] - 1) (Sin[z] + 1))]` is
+  `1/(2 (-1 + Sin[z])) - 1/(2 (1 + Sin[z]))`.
+- **`Modulus -> p`** (v0.6072): partial fractions over the integers modulo a
+  prime, one variable (`fmpz_mod_poly` factor, CRT, digits):
+  `Apart[1/(x^3 - 1), x, Modulus -> 7]` is `6/(3 + x) + 3/(5 + x) + 5/(6 + x)`.
 - Writes `expr` as a polynomial in `var` together with a sum of ratios of polynomials with minimal denominators.
 - If `var` is not specified, intelligently selects the main polynomial variable natively.
 - **Algebraic-generator substitution.** When the input is a rational function of a radical or fractional power `g = u^(1/m)` (e.g. `Sqrt[x]`, `y^(1/3)`), the decomposition happens in `g`: the generator is substituted for a fresh symbol, `Apart` runs in that symbol, then `g` is back-substituted — so `Apart[1/((Sqrt[x]+2)(Sqrt[x]+3))]` gives `1/(2+Sqrt[x]) - 1/(3+Sqrt[x])`. The explicit two-argument form applies this too, but only when the radical is a genuine radical of `var` itself (`Apart[f[Sqrt[x]], x]`); a radical of any other symbol is left as an opaque constant in `var`.
@@ -100,17 +149,17 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] + x)) + 1/(2 Sqrt[2] (-Sqrt[2] + x))
 
 ## References
 
-**See also:** [RowReduce](../../linear-algebra/RowReduce/), [Together](../../algebra/Together/)
+**See also:** [I](../../mathematical-constants/I/), [RowReduce](../../linear-algebra/RowReduce/), [Together](../../algebra/Together/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on partial fraction decomposition.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on partial fractions and the extended Euclidean algorithm.
 - K. O. Geddes, S. R. Czapor and G. Labahn, *Algorithms for Computer Algebra* (Kluwer, 1992), ch. on partial-fraction decomposition.
 - Source: [`src/parfrac.c`](https://github.com/stblake/mathilda/blob/main/src/parfrac.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
 - Tests: [`tests/test_expr_sharing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expr_sharing.c)
 - Tests: [`tests/test_extension_auto_builtins.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_auto_builtins.c)
-- Tests: [`tests/test_extension_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extension_options.c)
 
 ## Notes & additional examples
 

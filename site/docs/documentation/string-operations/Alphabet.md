@@ -9,6 +9,10 @@
 
 Gives the list of the lowercase letters a through z.
 
+**`Alphabet["lang"]`**
+
+Gives the lowercase letters of the alphabet of "English", "Greek" or "Russian".
+
 ## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -55,7 +59,7 @@ Language arguments are not implemented: unevaluated
 
 ```mathematica
 In[9]:= Alphabet["Greek"]
-Out[9]= Alphabet["Greek"]
+Out[9]= {"α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω"}
 ```
 
 ## Implementation notes
@@ -70,10 +74,12 @@ Out[9]= Alphabet["Greek"]
 
 ## References
 
-**See also:** [CharacterRange](../../string-operations/CharacterRange/)
+**See also:** [CharacterRange](../../string-operations/CharacterRange/), [ToCharacterCode](../../string-operations/ToCharacterCode/)
 
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 
 ## Notes & additional examples

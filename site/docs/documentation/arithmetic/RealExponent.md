@@ -34,7 +34,7 @@ In[2]:= RealExponent[123.456, 2]
 Out[2]= 6.94785
 
 In[3]:= RealExponent[N[Pi, 32]]
-Out[3]= 0.497149872694133854351268288290899
+Out[3]= 0.49714987269413385435126828829090
 
 In[4]:= RealExponent[Pi, E]
 Out[4]= 1.14473
@@ -131,14 +131,14 @@ Implementation only supports integer bases b >= 2.  Non-integer bases
   Plain symbols with no numeric value are left unevaluated.
 - Output is a machine `Real` unless one of the inputs already carries
   MPFR precision, in which case the result is `MPFR` at the higher of
-  the input precisions.  This matches Mathematica's contagion: an
+  the input precisions.  This matches the reference's contagion: an
   explicit `N[..., p]` lifts the exponent to the same precision.
 - The base must be a real number `> 1`; non-positive, `<= 1`, or complex
   bases emit `RealExponent::ibase` and leave the call unevaluated.
 - Complex arguments with non-zero imaginary part emit
   `RealExponent::realx` and leave the call unevaluated.
 - Sign of `x` is discarded.
-- Zero handling (Mathematica-compatible):
+- Zero handling (reference-compatible):
   - Exact zero (Integer 0, BigInt 0, Rational 0/n) → `-Infinity`.
   - Machine `0.` → `Log[b, $MinMachineNumber]` (`≈ -307.65` for base 10).
   - MPFR `0``p` of `p` digits → `-p / Log10[b]` (`-p` for base 10).
@@ -151,6 +151,7 @@ Implementation only supports integer bases b >= 2.  Non-integer bases
 
 - Source: [`src/real.c`](https://github.com/stblake/mathilda/blob/main/src/real.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_real_exponent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_real_exponent.c)
 
 ## Notes & additional examples

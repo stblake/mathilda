@@ -64,6 +64,22 @@ Out[10]= 5
 - Applies a rule only once to an expression.
 - Returns `expr` unmodified if no rules apply.
 - Maps across lists of rules appropriately.
+- **A `Rational` or `Complex` number is an atom**: rules never reach its parts
+  or its head (`{1/2} /. 2 -> 3` and `{1/2} /. Rational -> f` stay `{1/2}`, and
+  `{I} /. Complex -> h` stays `{I}`). A rule for the number as a whole still
+  matches: `{1/2} /. Rational[a_, b_] -> g[a, b]` is `{g[1, 2]}`. The same holds
+  for `Replace` at any level and for `ReplaceRepeated`.
+- **A guard on a delayed rule's right-hand side** is part of the match:
+  `lhs :> body /; test` behaves as `lhs /; test :> body`, so a failing guard
+  backtracks into other assignments of the pattern (which pair of a `Plus`)
+  and then lets the next rule try; a scoped guard
+  (`lhs :> Module[{t = ...}, v /; cond]`) is evaluated in its scope. The same
+  holds for `Replace`, `ReplaceRepeated`, `ReplaceList` and `Cases`. A `Rule`
+  (`->`) keeps a `Condition` value (v0.586).
+- **Unevaluated replacements.** The outer `Unevaluated` of a replacement is
+  removed as it is inserted: `x /. d -> Unevaluated[Sequence[]]` deletes `d`
+  (also in `d^2`, giving `Power[2]` = `2`), and `Hold[d] /. d :> Unevaluated[1 + 1]`
+  is `Hold[1 + 1]`. `ReplacePart` does the same (v0.586).
 - Inside an association the rules reach the values only, never the keys:
   `<|a -> 1, b -> 2|> /. b -> a` is unchanged. An association is itself a rule
   set with literal keys: `{x, y} /. <|x -> 1|>` is `{1, y}` (see
@@ -73,12 +89,14 @@ Out[10]= 5
 
 ## References
 
+**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Replace](../../assignment-and-rules/Replace/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Plus](../../arithmetic/Plus/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Cases](../../data-structures/Cases/), [Rule](../../assignment-and-rules/Rule/)
+
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
-- Tests: [`tests/test_integrate_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_residue.c)
 
 ## Notes & additional examples
 

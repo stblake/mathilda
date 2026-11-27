@@ -108,6 +108,7 @@ Lengths count characters (Unicode code points): StringRepeat["a\:00e9", 2, 3] is
 
 - Source: [`src/strings/stringrepeat.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringrepeat.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 - Tests: [`tests/test_stringrepeat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringrepeat.c)
 

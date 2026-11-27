@@ -46,6 +46,10 @@ In[5]:= Goto[nowhere]
 Out[5]= Goto[nowhere]
 ```
 
+## Options & behaviour
+
+**Wave 4 G8.** A Goto inside a Do / While / For / Scan body leaves the loop and reaches a Label in the CompoundExpression around the loop.
+
 ## Implementation notes
 
 **Algorithm.** `Goto` is `Protected` with no `Hold` attributes, so `tag` is
@@ -94,6 +98,7 @@ to an outer `CompoundExpression` mid-evaluation stays silent.
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_goto_label.c`](https://github.com/stblake/mathilda/blob/main/tests/test_goto_label.c)
 
 ## Notes & additional examples

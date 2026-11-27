@@ -79,6 +79,14 @@ In[8]:= DateList[{"9/28/2026", {"Month", "/", "Day", "/", "Year"}}]
 Out[8]= {2026, 9, 28, 0, 0, 0.0}
 ```
 
+## Options & behaviour
+
+Free-form strings: numbers joined by `:` are the clock time, `AM`/`PM` applies a
+12-hour clock (also to a lone trailing hour, `"Sep 28 2026 3 PM"`), an ISO `T`
+separator and ordinal suffixes are skipped, a time alone is today at that time, and an
+all-numeric date whose first field exceeds 12 is day-first (no ambiguity warning).
+Rational AbsoluteTimes and fields are accepted.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_date_list` reduces every surface form — the current time
@@ -122,6 +130,7 @@ numeric buffer op — no packed/`Compile[]` surface.
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
+- Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
 
 ## Notes & additional examples

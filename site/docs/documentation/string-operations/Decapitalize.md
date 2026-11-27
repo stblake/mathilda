@@ -13,6 +13,10 @@ Gives "string" with its first character in lowercase.
 
 Decapitalizes each string.
 
+**`Decapitalize[s, "AllWords"]`**
+
+Decapitalizes the first letter of every word.
+
 ## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -90,6 +94,7 @@ Out[10]= Decapitalize[{"Alpha", 1}]
 - The Unicode Consortium, *The Unicode Standard, Version 16.0* (2024), §3.13 Default Case Algorithms, and the Unicode Character Database (UnicodeData.txt, SpecialCasing.txt).
 - Source: [`src/strings/stringcase.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringcase.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 
 ## Notes & additional examples

@@ -69,7 +69,7 @@ In[7]:= Eigenvectors[{{2, 1}, {1, 2}}]
 Out[7]= {{1, 1}, {-1, 1}}
 
 In[8]:= Eigenvectors[{{a, b}, {c, d}}]
-Out[8]= {{-b/(1/2 a - 1/2 d - 1/2 Sqrt[(-a - d)^2 - 4 (-b c + a d)]), 1}, {-b/(1/2 a - 1/2 d + 1/2 Sqrt[(-a - d)^2 - 4 (-b c + a d)]), 1}}
+Out[8]= {{a/(2 c) - d/(2 c) - Sqrt[(-a - d)^2 - 4 (-b c + a d)]/(2 c), 1}, {a/(2 c) - d/(2 c) + Sqrt[(-a - d)^2 - 4 (-b c + a d)]/(2 c), 1}}
 
 In[9]:= Eigenvectors[{{2, 0, 0}, {1, 2, 0}, {0, 1, 3}}]
 Out[9]= {{0, 0, 1}, {0, -1, 1}, {0, 0, 0}}
@@ -115,7 +115,7 @@ For inexact input the matrix is first **rationalised** (`common_rationalize_inpu
   domain, then numericalized and normalised to unit `Norm`. Exact /
   symbolic matrices return un-normalised eigenvectors.
 - Generalised case: vectors that fall in the shared null space of `m`
-  and `a` are returned as zero vectors (matching Mathematica's
+  and `a` are returned as zero vectors (matching the reference's
   `Eigenvectors::geinsl1` warning behaviour).
 - Options: same as Eigenvalues, including the numerical `Method`
   dispatch (`Automatic`, `"Direct"`, `"Arnoldi"`, `"Banded"`,
@@ -136,10 +136,10 @@ For inexact input the matrix is first **rationalised** (`common_rationalize_inpu
 - J. H. Wilkinson, *The Algebraic Eigenvalue Problem* (Oxford University Press, 1965).
 - Source: [`src/linalg/eigen.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/eigen.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
+- Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
 - Tests: [`tests/test_mateigen_arnoldi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_arnoldi.c)
-- Tests: [`tests/test_mateigen_banded.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_banded.c)
-- Tests: [`tests/test_mateigen_direct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_direct.c)
 
 ## Notes & additional examples
 

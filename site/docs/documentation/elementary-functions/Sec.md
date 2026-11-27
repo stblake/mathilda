@@ -45,7 +45,7 @@ In[7]:= Series[Sec[x], {x, 0, 6}]
 Out[7]= 1 + 1/2 x^2 + 5/24 x^4 + 61/720 x^6 + O[x]^7
 
 In[8]:= N[Sec[1], 40]
-Out[8]= 1.8508157176809256179117532413986501934704
+Out[8]= 1.850815717680925617911753241398650193470
 ```
 
 ## Implementation notes
@@ -60,10 +60,10 @@ Out[8]= 1.8508157176809256179117532413986501934704
 
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m14_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m14_stress.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_bronstein_trig.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_trig.c)
 
 ## Notes & additional examples
 

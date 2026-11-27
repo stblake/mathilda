@@ -133,6 +133,10 @@ fixed exact number, so asking for extra precision on `I` alone changes nothing.
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)
+- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
+- Tests: [`tests/test_bronstein_field_fn.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_field_fn.c)
+- Tests: [`tests/test_simp_bessel.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simp_bessel.c)
+- Tests: [`tests/test_simp_sf_bessel.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simp_sf_bessel.c)
 
 ## Notes & additional examples
 

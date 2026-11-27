@@ -42,7 +42,7 @@ In[1]:= Put[10, 20, 30, "/tmp/mathilda_io_read.txt"]
 
 ```mathematica
 In[2]:= str = OpenRead["/tmp/mathilda_io_read.txt"]
-Out[2]= InputStream["/tmp/mathilda_io_read.txt", 1]
+Out[2]= InputStream["/tmp/mathilda_io_read.txt", 3]
 
 In[3]:= Read[str, Number]
 Out[3]= 10
@@ -121,6 +121,12 @@ In[16]:= Close[ins]
 Out[16]= "/tmp/mathilda_read.txt"
 ```
 
+## Options & behaviour
+
+### Basic Examples
+
+**Wave 4 G8.** A syntax error is `Syntax::sntx` and `$Failed`, with the read point moved past the offending line; `EndOfFile` only at the true end of the data. A stream object resolves only when its id, its direction (`InputStream` / `OutputStream`) and its name all match an open stream.
+
 ## Algorithm
 
 read.c — the shared file-reading engine and the Read[] builtin.
@@ -186,6 +192,8 @@ the call unevaluated. Pure ANSI C99. `ATTR_PROTECTED`.
 - `Protected`.
 - Returns `EndOfFile` once past end of file. Within a partly-read `{type_1, ...}` structure, the unread trailing slots are filled with `EndOfFile`; a read that begins already at end of file returns a bare `EndOfFile`.
 - Returns `$Failed` for a stream that is not open, or (with `Read::readn`) for a token that is not of the requested numeric type.
+- `Read[]` is `Read::argt`; a source that is no stream or file name (`Read[123]`) is `General::stream`; a type that is no read type (`Read[s, Foo]`) is `Read::readf`. Each leaves the call unevaluated.
+- `Number` / `Real` accept only a number **literal**: an optional sign, digits with an optional decimal point, and an optional exponent written `e`, `E`, `*^` or `*10^` (`-4`, `2.5`, `1.5e3`, `-2.*^-2`, `2.*10^5`, `.5`). The token is never evaluated, so `1/2`, `2^3` or `Print["x"]` in the file are each a `Read::readn` and `$Failed` — reading data does not run it.
 - The `Expression` leaf is read **unevaluated** and the constructed result is then evaluated by the surrounding evaluator — so `Read[s, Expression]` evaluates while `Read[s, Hold[Expression]]` stays held.
 
 **Attributes:** `Protected`.
@@ -196,6 +204,7 @@ the call unevaluated. Pure ANSI C99. `ATTR_PROTECTED`.
 
 - Source: [`src/io/read.c`](https://github.com/stblake/mathilda/blob/main/src/io/read.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

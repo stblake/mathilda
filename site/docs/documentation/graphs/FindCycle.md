@@ -7,7 +7,7 @@
 
 **`FindCycle[g]`**
 
-finds a cycle of g, as {list of edges}, or {}. FindCycle\[g, k\] finds a cycle of length at most k, FindCycle\[g, {k}\] of length exactly k, FindCycle\[g, {kmin, kmax}\] of length in that range; FindCycle\[g, kspec, n\] finds at most n (n an integer or All). Each cycle is reported once. Length-bounded searches are exhaustive and give up (unevaluated) after 5\*10^7 steps; use TimeConstrained to bound them.
+finds a cycle of g, as {list of edges}, or {}. FindCycle\[g, k\] finds a cycle of length at most k, FindCycle\[g, {k}\] of length exactly k, FindCycle\[g, {kmin, kmax}\] of length in that range; FindCycle\[g, kspec, n\] finds at most n (n an integer or All). FindCycle\[{g, v}, ...\] finds cycles through the vertex v. Each cycle is reported once. Length-bounded searches are exhaustive and give up (unevaluated) after 5\*10^7 steps; use TimeConstrained to bound them.
 
 ## Examples (13)
 
@@ -86,6 +86,10 @@ In[13]:= FindCycle[CompleteGraph[4], Infinity, 2]
 Out[13]= {{1 <-> 2, 2 <-> 3, 3 <-> 1}, {1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 1}}
 ```
 
+## Options & behaviour
+
+- A BigInt length bound or count (`FindCycle[g, 2^70]`) is no bound, as `Infinity` / `All`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_find_cycle` takes `FindCycle[g]`, `FindCycle[g, kspec]`, `FindCycle[g, kspec, n]` and `FindCycle[{g, v}, ...]`, with `kspec` being `k`, `Infinity`, `{k}` or `{kmin, kmax}` (cycle length counts edges) and `n` a positive integer or `All`. The plain one-cycle form is a stack-based DFS (`dfs_any_cycle`) that reports the first back edge to a vertex on the current root path, written from that ancestor, following Mathematica's search order. With `{g, v}` it runs a BFS from `v` (`bfs_cycle_through`). Length-bounded and multi-cycle forms backtrack from each vertex as the lowest-positioned vertex of the cycle, so each cycle is reported once rather than once per rotation or direction. Undirected cycles need length 3 or more, directed ones length 2 or more.
@@ -95,9 +99,9 @@ Out[13]= {{1 <-> 2, 2 <-> 3, 3 <-> 1}, {1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 1}}
 **Complexity / limits.** `O(V + E)` for the single-cycle and through-a-vertex forms. The length-bounded and enumerating forms are exponential in the worst case (a cycle of exact length k is NP-hard), so they poll `TimeConstrained` and give up, leaving the call unevaluated, after a fixed step budget. Mixed directed/undirected graphs, and weighted graphs with a length spec, are left unevaluated. No cycle gives `{}`. For the bounded forms the choice and order of cycles is Mathilda's own deterministic one.
 
 - `Protected`. A non-graph argument is left unevaluated.
-- Plain form: linear time, by Mathematica's own search order (a stack DFS that
+- Plain form: linear time, by the reference's own search order (a stack DFS that
   scans a vertex's edges when visiting it), so the reported cycle matches
-  Mathematica's.
+  the reference's.
 - `FindCycle[{g, v}]` (plain form) is found by BFS from `v`, in linear time.
 - Each cycle is reported once. Cycle length counts edges; undirected cycles have
   length `>= 3`, directed `>= 2`.
@@ -105,7 +109,7 @@ Out[13]= {{1 <-> 2, 2 <-> 3, 3 <-> 1}, {1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 1}}
   cycle's lowest vertex — exponential in the worst case (a cycle of exact length
   `n` is a Hamiltonian cycle) — poll `TimeConstrained`, and give up (unevaluated)
   after `5*10^7` steps. Their choice and order of cycles is Mathilda's own
-  (Mathematica's differs).
+  (the reference's differs).
 - Mixed graphs, and weighted graphs with a length spec, are left unevaluated.
 - Reuses the per-graph incidence-list cache shared with `FindPath` and
   `FindEulerianCycle`.
@@ -118,6 +122,7 @@ Out[13]= {{1 <-> 2, 2 <-> 3, 3 <-> 1}, {1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 1}}
 
 - Source: [`src/graph/gops_cycles.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_cycles.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

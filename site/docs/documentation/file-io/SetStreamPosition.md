@@ -23,7 +23,7 @@ In[1]:= Put[100, 200, 300, "/tmp/mathilda_io_sp.txt"]
 
 ```mathematica
 In[2]:= str = OpenRead["/tmp/mathilda_io_sp.txt"]
-Out[2]= InputStream["/tmp/mathilda_io_sp.txt", 1]
+Out[2]= InputStream["/tmp/mathilda_io_sp.txt", 3]
 
 In[3]:= Read[str, Number]
 Out[3]= 100
@@ -130,6 +130,7 @@ in **bytes**. A non-integer, non-`Infinity` target leaves the call unevaluated. 
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 
 ## Notes & additional examples

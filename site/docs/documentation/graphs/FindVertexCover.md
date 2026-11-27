@@ -91,7 +91,7 @@ Out[10]= 6
   exhausted. All of them poll the `TimeConstrained` deadline, so e.g.
   `TimeConstrained[FindClique[g], 1]` returns `$Aborted` rather than hanging.
   They never return a merely-good answer.
-- Weighted graphs: optimizes cardinality, as the Wolfram documentation states.
+- Weighted graphs: optimizes cardinality, as the reference documentation states.
 
 **Attributes:** `Protected`.
 
@@ -102,6 +102,7 @@ Out[10]= 6
 - F. V. Fomin, F. Grandoni and D. Kratsch, *A measure and conquer approach for the analysis of exact algorithms*, J. ACM **56**(5) (2009) Art. 25.
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

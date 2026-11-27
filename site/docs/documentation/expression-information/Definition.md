@@ -9,25 +9,31 @@
 
 prints the own-, down- and up-values associated with s.
 
-## Examples (10)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= g /: f[g[x_]] := h[x]; Definition[g]
-Out[1]= g /: f[g[x_]] := h[x]
+Out[1]= f[g[x_]] ^:= h[x]
 
-In[2]:= c0 = 3; Definition[c0]
-Out[2]= c0 = 3
+In[2]:= area[sq[s_]] ^= s^2; Definition[sq]
+Out[2]= area[sq[s_]] ^= s^2
+
+In[3]:= a /: b[a, c] = 7; Definition[a]
+Out[3]= a /: b[a, c] = 7
+
+In[4]:= c0 = 3; c0[x_] = x^2; Definition[c0] c0[x_] = x^2
+Out[4]= x^2
 ```
 
 Display only
 
 ```mathematica
-In[3]:= fd[x_] := x^2; FullForm[Definition[fd]]
-Out[3]= Definition[fd]
+In[5]:= fd[x_] := x^2; FullForm[Definition[fd]]
+Out[5]= Definition[fd]
 ```
 
 ### Applications (7)
@@ -35,52 +41,53 @@ Out[3]= Definition[fd]
 An OwnValue
 
 ```mathematica
-In[4]:= c0 = 3; Definition[c0]
-Out[4]= c0 = 3
+In[6]:= c0 = 3; Definition[c0]
+Out[6]= c0 = 3
 ```
 
 DownValues, the special case first; the immediate fd[0] = 1 is shown with :=
 
 ```mathematica
-In[5]:= fd[x_] := x^2; fd[0] = 1; Definition[fd]
-Out[5]= fd[0] := 1
+In[7]:= fd[x_] := x^2; fd[0] = 1; Definition[fd]
+Out[7]= fd[0] = 1
 fd[x_] := x^2
 ```
 
 An UpValue, shown in tag form
 
 ```mathematica
-In[6]:= g /: f[g[x_]] := h[x]; Definition[g]
-Out[6]= g /: f[g[x_]] := h[x]
+In[8]:= g /: f[g[x_]] := h[x]; Definition[g]
+Out[8]= f[g[x_]] ^:= h[x]
 ```
 
 All three kinds: own, then down, then up
 
 ```mathematica
-In[7]:= gq = 7; gq[0] = z; gq /: f[gq[x_]] := h[x]; Definition[gq]
-Out[7]= gq = 7
-gq[0] := z
-gq /: f[gq[x_]] := h[x]
+In[9]:= gq = 7; gq[0] = z; gq /: f[gq[x_]] := h[x]; Definition[gq]
+Out[9]= gq = 7
+gq[0] = z
 ```
 
 Nothing defined
 
 ```mathematica
-In[8]:= Definition[neverdefined]
+In[10]:= Definition[neverdefined]
 ```
 
 The head is only displayed this way; the expression is still Definition[fd]
 
 ```mathematica
-In[9]:= FullForm[Definition[fd]]
-Out[9]= Definition[fd]
+In[11]:= FullForm[Definition[fd]]
+Out[11]= Definition[fd]
 ```
 
-Attributes are not listed, unlike Mathematica
+The attributes come first, then the rules
 
 ```mathematica
-In[10]:= SetAttributes[fl, Listable]; fl[x_] := x + 1; Definition[fl]
-Out[10]= fl[x_] := x + 1
+In[12]:= SetAttributes[fl, Listable]; fl[x_] := x + 1; Definition[fl]
+Out[12]= Attributes[fl] = {Listable}
+
+fl[x_] := x + 1
 ```
 
 ## Implementation notes
@@ -95,10 +102,12 @@ Out[10]= fl[x_] := x + 1
 
 ## References
 
-**See also:** [FullForm](../../expression-information/FullForm/)
+**See also:** [FullForm](../../expression-information/FullForm/), [UpSet](../../assignment-and-rules/UpSet/), [Information](../../expression-information/Information/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
 - Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
 
 ## Notes & additional examples

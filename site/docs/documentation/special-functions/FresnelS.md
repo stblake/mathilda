@@ -72,14 +72,14 @@ The tiny imaginary component is accurate relative to itself
 
 ```mathematica
 In[9]:= FresnelS[1.*^10 + 1.*^-10 I]
-Out[9]= 0.5 - 3.25467e-30*I
+Out[9]= 0.5 - 3.25467*^-30*I
 ```
 
 Arbitrary precision
 
 ```mathematica
 In[10]:= N[FresnelS[2], 30]
-Out[10]= 0.3434156783636982421953008159582
+Out[10]= 0.343415678363698242195300815958
 ```
 
 The packed list and the scalar calls agree
@@ -185,10 +185,10 @@ A machine call first goes through `fresnel_machine`, which uses the `sf_machine_
 - T. J. Dekker, *A floating-point technique for extending the available precision*, Numer. Math. 18 (1971) 224–242.
 - Source: [`src/special_functions/fresnel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/fresnel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_fresnels.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fresnels.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_series_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series_assumptions.c)
 
 ## Notes & additional examples
 

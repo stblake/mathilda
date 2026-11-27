@@ -42,7 +42,7 @@ In[7]:= -Grad[k q/r, {r, t, p}, "Spherical"]
 Out[7]= {(k q)/r^2, 0, 0}
 
 In[8]:= Laplacian[Sin[r^2], {r, t}, "Polar"] // Simplify
-Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
+Out[8]= 4 (Cos[r^2] - r^2 Sin[r^2])
 ```
 
 ### Applications (4)
@@ -112,6 +112,8 @@ out of scope.
 
 - Source: [`src/vectoranal.c`](https://github.com/stblake/mathilda/blob/main/src/vectoranal.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 - Tests: [`tests/test_vectoranal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_vectoranal.c)
 
 ## Notes & additional examples

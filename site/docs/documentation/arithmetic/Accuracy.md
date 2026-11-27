@@ -7,7 +7,7 @@
 
 **`Accuracy[x]`**
 
-Returns the number of digits of accuracy in x — equal to Precision\[x\] − Log10\[Abs\[x\]\]. Exact numbers (including exact 0) return Infinity. Inexact zeros are finite: machine 0. returns ≈ 323.607; MPFR 0 of precision p returns p digits.
+Returns the number of digits of accuracy in x — equal to Precision\[x\] − Log10\[Abs\[x\]\]. Exact numbers (including exact 0) return Infinity. Inexact zeros are finite: machine 0. returns ≈ 323.607; MPFR 0 of precision p returns p digits. For a list, matrix or any compound expression, the minimum accuracy of its numbers (one scalar).
 
 ## Examples (6)
 
@@ -23,13 +23,13 @@ In[2]:= Accuracy[5]
 Out[2]= Infinity
 
 In[3]:= Accuracy[N[Pi, 30]]
-Out[3]= 29.6058
+Out[3]= 29.5029
 
 In[4]:= Accuracy[N[10^20, 30]]
-Out[4]= 10.103
+Out[4]= 10.0
 
 In[5]:= Accuracy[N[1/10^20, 30]]
-Out[5]= 50.103
+Out[5]= 50.0
 
 In[6]:= Accuracy[0.]
 Out[6]= 323.607
@@ -39,16 +39,16 @@ Out[6]= 323.607
 
 `builtin_accuracy` (`src/precision.c`) delegates to `accuracy_of`, which returns the number of correct digits to the right of the decimal point. Exact quantities (integers, bigints, exact rationals, strings, symbols, exact zero) return `Infinity`. For inexact reals it returns `MachinePrecisionDigits - log10|x|`; for `EXPR_MPFR` it uses the value's actual precision (`mpfr_get_prec / log2(10)`) minus `log10|x|` (inexact zero gets the precision in digits directly). `Complex[re, im]` and general function arguments recurse and take the minimum (`precision_min`) over components/arguments. `Accuracy` is `ATTR_LISTABLE`, so it threads over lists.
 
-**Attributes:** `Listable`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
 - Source: [`src/precision.c`](https://github.com/stblake/mathilda/blob/main/src/precision.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
-- Tests: [`tests/test_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_parser_precision.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parser_precision.c)
-- Tests: [`tests/test_real_digits.c`](https://github.com/stblake/mathilda/blob/main/tests/test_real_digits.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
+- Tests: [`tests/test_mp_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mp_linalg.c)
 
 ## Notes & additional examples
 

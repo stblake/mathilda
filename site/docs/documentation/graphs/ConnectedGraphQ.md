@@ -96,13 +96,13 @@ no expression is hashed during the scan.
 failure; a non-graph argument also returns `NULL`, since the builtin requires a
 buildable adjacency.
 
-- `Protected`. As in Mathematica, a graph with a directed edge must be
+- `Protected`. As in the reference, a graph with a directed edge must be
   **strongly** connected (every vertex reaches every other along the edges'
   directions; an undirected edge goes both ways); an undirected graph must be
   connected. So it agrees with `Length[ConnectedComponents[g]] == 1`.
 - The null graph is not connected.
 - Unlike the `*Q` structural predicates (see `UndirectedGraphQ`), a non-graph
-  argument leaves `ConnectedGraphQ` unevaluated; Mathematica gives `False`.
+  argument leaves `ConnectedGraphQ` unevaluated; the reference gives `False`.
 
 **Attributes:** `Protected`.
 

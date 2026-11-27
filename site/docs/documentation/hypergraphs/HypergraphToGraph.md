@@ -70,7 +70,7 @@ is a `Graph` on `VertexList[h]`.
 amortised `O(1)` each. The simple-graph normalisation (dropped self-loops, merged
 parallels, retained vertices) is the documented deviation from the FR multigraph.
 
-- Wolfram Function Repository name and semantics: hyperedge `{v1, ..., vk}`
+- reference function repository name and semantics: hyperedge `{v1, ..., vk}`
   contributes `v_a -> v_b` for every `a < b`.
 - Accepts a bare List of hyperedges, as the FR function does.
 - *Deviation:* Mathilda graphs are simple, so self-loops (from a repeated

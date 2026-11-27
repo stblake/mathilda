@@ -105,16 +105,16 @@ but **not** `HoldAll`, and shares `NMinimize`'s options
 
 ## References
 
-**See also:** [NMinimize](../../numerical-calculus/NMinimize/), [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [HoldAll](../../expression-information/HoldAll/), [Rule](../../assignment-and-rules/Rule/), [Sqrt](../../arithmetic/Sqrt/), [Round](../../arithmetic/Round/), [AccuracyGoal](../../other-advanced/AccuracyGoal/)
+**See also:** [NMinimize](../../numerical-calculus/NMinimize/), [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [HoldAll](../../expression-information/HoldAll/), [Max](../../data-structures/Max/), [And](../../control-flow/And/), [Rule](../../assignment-and-rules/Rule/), [Or](../../control-flow/Or/)
 
 - R. Storn and K. Price, *Differential Evolution — a simple and efficient heuristic for global optimization over continuous spaces*, J. Global Optim. **11** (1997) 341–359.
 - K. Deb, *An efficient constraint handling method for genetic algorithms*, Comput. Methods Appl. Mech. Engrg. **186** (2000) 311–338.
 - Source: [`src/numerical_calculus/nm_driver.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nm_driver.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
 - Tests: [`tests/test_direct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_direct.c)
 - Tests: [`tests/test_dual_annealing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dual_annealing.c)
-- Tests: [`tests/test_nminimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nminimize.c)
 
 ## Notes & additional examples
 

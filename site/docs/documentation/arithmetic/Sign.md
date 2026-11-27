@@ -7,13 +7,13 @@
 
 **`Sign[x]`**
 
-gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs\[z\] for a nonzero numeric complex z.
+gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs\[z\] for a nonzero numeric complex z; exact constants such as Pi - 3 or I Pi use a certified sign test.
 
-## Examples (18)
+## Examples (21)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,81 +36,94 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (11)
 
 ```mathematica
-In[8]:= Sign[-7]
-Out[8]= -1
+In[11]:= Sign[-7]
+Out[11]= -1
 ```
 
 Listable
 
 ```mathematica
-In[9]:= Sign[{-2, 0, 5}]
-Out[9]= {-1, 0, 1}
+In[12]:= Sign[{-2, 0, 5}]
+Out[12]= {-1, 0, 1}
 ```
 
 The sign of an inexact real is still the exact integer -1
 
 ```mathematica
-In[10]:= Sign[-2.5]
-Out[10]= -1
+In[13]:= Sign[-2.5]
+Out[13]= -1
 ```
 
 A bignum rational
 
 ```mathematica
-In[11]:= Sign[-1/10^25]
-Out[11]= -1
+In[14]:= Sign[-1/10^25]
+Out[14]= -1
 ```
 
 A complex number gives the unit vector z/Abs[z]
 
 ```mathematica
-In[12]:= Sign[3 + 4 I]
-Out[12]= 3/5 + 4/5*I
+In[15]:= Sign[3 + 4 I]
+Out[15]= 3/5 + 4/5*I
 ```
 
 (1 + I)^2 = 2 I points straight up
 
 ```mathematica
-In[13]:= Sign[(1 + I)^2]
-Out[13]= I
+In[16]:= Sign[(1 + I)^2]
+Out[16]= I
 ```
 
 ```mathematica
-In[14]:= Sign[2 - 2 I]
-Out[14]= (1/2 - 1/2*I) Sqrt[2]
+In[17]:= Sign[2 - 2 I]
+Out[17]= (1 - I)/Sqrt[2]
 ```
 
 MPFR components keep their precision
 
 ```mathematica
-In[15]:= Sign[N[1 + I, 25]]
-Out[15]= 0.70710678118654752440084433 + 0.70710678118654752440084433*I
+In[18]:= Sign[N[1 + I, 25]]
+Out[18]= 0.7071067811865475244008444 + 0.7071067811865475244008444*I
 ```
 
 An interval maps monotonically
 
 ```mathematica
-In[16]:= Sign[Interval[{-1, 2}]]
-Out[16]= Interval[{-1, 1}]
+In[19]:= Sign[Interval[{-1, 2}]]
+Out[19]= Interval[{-1, 1}]
 ```
 
 The narrowing kernel writes an int64 buffer
 
 ```mathematica
-In[17]:= Sign[NDArray[{-1.5, 0., 2.}]]
-Out[17]= NDArray[{-1, 0, 1}]
+In[20]:= Sign[NDArray[{-1.5, 0., 2.}]]
+Out[20]= NDArray[{-1, 0, 1}]
 ```
 
 Not yet evaluated: exact real constants other than rationals stay as they are
 
 ```mathematica
-In[18]:= Sign[Pi - 3]
-Out[18]= Sign[-3 + Pi]
+In[21]:= Sign[Pi - 3]
+Out[21]= 1
 ```
 
 ## Implementation notes
@@ -129,10 +142,10 @@ Out[18]= Sign[-3 + Pi]
 
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
 
 ## Notes & additional examples
 

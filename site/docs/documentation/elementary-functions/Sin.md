@@ -39,16 +39,16 @@ In[5]:= Sin[Pi/10]
 Out[5]= 1/4 (-1 + Sqrt[5])
 
 In[6]:= Sin[Pi/12]
-Out[6]= 1/4 (Sqrt[6] - Sqrt[2])
+Out[6]= 1/4 (-Sqrt[2] + Sqrt[6])
 
 In[7]:= Sin[I]
 Out[7]= I Sinh[1]
 
 In[8]:= TrigExpand[Sin[3 x]]
-Out[8]= -Sin[x]^3 + 3 Cos[x]^2 Sin[x]
+Out[8]= 3 Cos[x]^2 Sin[x] - Sin[x]^3
 
 In[9]:= N[Sin[1], 40]
-Out[9]= 0.84147098480789650665250232163029899962254
+Out[9]= 0.8414709848078965066525023216302989996226
 ```
 
 ## Performance
@@ -81,9 +81,9 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 
 ## Notes & additional examples
 

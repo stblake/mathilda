@@ -143,7 +143,7 @@ NOT free `res`; it returns a fresh Expr* the evaluator owns, or NULL to leave th
     numericalised back, which recovers the genuine block structure.
 - Result-fidelity notes: the exact printed `s` is not canonical (any
   Jordan basis satisfying `m == s . j . Inverse[s]` is valid); numeric
-  block-splitting is not bit-reproducible from Mathematica (an ill-posed
+  block-splitting is not bit-reproducible from the reference (an ill-posed
   problem), so the numeric contract is the residual `m ≈ s . j . Inverse[s]`
   plus a block structure matching the numeric nullities.
 - Limitation: an exact matrix with an *irrational, defective* eigenvalue
@@ -166,6 +166,7 @@ NOT free `res`; it returns a fresh Expr* the evaluator owns, or NULL to leave th
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed. (Cambridge, 2013), ch. 3 — Canonical Forms.
 - Source: [`src/linalg/jordandecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/jordandecomp.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_jordandecomp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jordandecomp.c)
 
 ## Notes & additional examples

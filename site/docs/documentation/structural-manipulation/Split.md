@@ -59,12 +59,14 @@ accumulated run is emitted. Output is a list of run sublists.
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/), [Gather](../../data-structures/Gather/)
+**See also:** [Throw](../../control-flow/Throw/), [SameQ](../../comparisons/SameQ/), [Gather](../../data-structures/Gather/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_integer_exponent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_exponent.c)
-- Tests: [`tests/test_split.c`](https://github.com/stblake/mathilda/blob/main/tests/test_split.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 
 ## Notes & additional examples
 

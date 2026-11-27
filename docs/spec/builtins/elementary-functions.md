@@ -109,6 +109,47 @@ Out[4]= 1/4*Pi
 
 Inverse values: ArcSin and ArcCos compare against the evaluated table values, so ArcSin[Sin[Pi/12]] = Pi/12, ArcSin[(1 + Sqrt[5])/4] = 3 Pi/10. The even and odd functions pull the sign out of an all-negative sum (Cos[-x - y] = Cos[x + y], Sin[-x - y] = -Sin[x + y]; Sin[x - y] stays). ArcCot, ArcSec and ArcCsc have docstrings.
 
+## ArcCot, ArcSec, ArcCsc
+
+The reciprocal inverse circular functions: `ArcCot[z]` is `ArcTan[1/z]`, `ArcSec[z]` is `ArcCos[1/z]`, and `ArcCsc[z]` is `ArcSin[1/z]`, each on the principal branch.
+
+**Features**:
+- `Listable`, `NumericFunction`, `Protected`.
+- **Exact values** come from inverting the forward tables. `ArcCot` tries the denominators 1, 2, 3, 4, 5, 6, 8, 10 and 12; `ArcSec` and `ArcCsc` try 1, 2, 3, 4, 5, 6, 10 and 12. An argument that matches `Cot`, `Sec` or `Csc` of `n/d Pi` gives `n/d Pi` (`ArcCot[-1 + Sqrt[2]]` is `3 Pi/8`).
+- **Symmetry.** `ArcCot` and `ArcCsc` are odd. `ArcSec[-x]` is rewritten to `Pi - ArcSec[x]`. An imaginary argument goes to the hyperbolic twin: `ArcCot[I y]` is `-I ArcCoth[y]`, and `ArcCsc[I y]` is `-I ArcCsch[y]`.
+- **Special points.** Every infinity gives `0` for `ArcCot` and `ArcCsc`, and `Pi/2` for `ArcSec`. `ArcSec[0]` and `ArcCsc[0]` are `ComplexInfinity`, and `ArcCot[0]` is `Pi/2`. A machine zero follows its IEEE sign, so `ArcCot[-0.]` is `-Pi/2`.
+- **Real domain.** `ArcCot` is real on the whole real line, with values in `(-Pi/2, Pi/2]`. `ArcSec` and `ArcCsc` are real for `|x| >= 1`. Inside `(-1, 1)` they take the complex value of `ArcCos` or `ArcSin` at `1/x`, and the machine, `N` and MPFR paths take the same side of the cut.
+- **Arbitrary precision.** A real `ArcSec`/`ArcCsc` argument is computed as `atan2` of `sqrt((x - 1)(x + 1))` and `sign x`, never through a rounded `1/x`, so precision is kept next to `x = +-1`.
+- **Buffers and Compile.** Each has an ND kernel in `src/ndkernels.c`: `ArcCot` is real-closed, while `ArcSec` and `ArcCsc` escape to complex. `Compile[]` lowers all three at scalar and array shapes through those kernels.
+
+```mathematica
+In[1]:= {ArcCot[1], ArcCot[Sqrt[3]], ArcCot[-1 + Sqrt[2]], ArcCot[0], ArcCot[Infinity]}
+Out[1]= {1/4 Pi, 1/6 Pi, 3/8 Pi, 1/2 Pi, 0}
+
+In[2]:= {ArcSec[2], ArcSec[Sqrt[2]], ArcSec[-1], ArcSec[0], ArcSec[-x]}
+Out[2]= {1/3 Pi, 1/4 Pi, Pi, ComplexInfinity, Pi - ArcSec[x]}
+
+In[3]:= {ArcCsc[2], ArcCsc[Sqrt[2]], ArcCsc[-1], ArcCsc[Infinity], ArcCsc[I]}
+Out[3]= {1/6 Pi, 1/4 Pi, -1/2 Pi, 0, -I ArcCsch[1]}
+```
+
+```mathematica
+In[1]:= N[{ArcCot[2], ArcSec[3], ArcCsc[3]}, 20]
+Out[1]= {0.46364760900080611621, 1.2309594173407746821, 0.33983690945412193710}
+
+In[2]:= ArcCot[{-2., -0., 0., 2.}]
+Out[2]= {-0.463648, -1.5708, 1.5708, 0.463648}
+
+In[3]:= ArcSec[{-2., 2., 0.5, -0.5}]
+Out[3]= {2.0944, 1.0472, 0.0 + 1.31696*I, 3.14159 - 1.31696*I}
+
+In[4]:= ArcCsc[{-2., 2., 0.5, -0.5}]
+Out[4]= {-0.523599, 0.523599, 1.5708 - 1.31696*I, -1.5708 + 1.31696*I}
+
+In[5]:= {ArcCot[1. + 2. I], ArcSec[1. + 1. I], ArcCsc[1. + 1. I]}
+Out[5]= {0.231824 - 0.402359*I, 1.11852 + 0.530638*I, 0.452278 - 0.530638*I}
+```
+
 ## Hyperbolic Functions
 `Sinh`, `Cosh`, `Tanh`, `Coth`, `Sech`, `Csch` and their inverses.
 
@@ -123,6 +164,135 @@ Inverse values: ArcSin and ArcCos compare against the evaluated table values, so
 The I Pi quarter periods are reduced: Cosh[x + I Pi] = -Cosh[x], Sinh[x + I Pi/2] = I Cosh[x], Tanh[x + I Pi/2] = Coth[x], a 2 I Pi shift drops out. Sinh[ArcCsch[x]] = Cosh[ArcSech[x]] = 1/x. An all-negative sum loses its sign as for the trig functions (Cosh[-x - y] = Cosh[x + y]).
 
 **Wave 5 (2026-11).** Of `Log[a]`: `Sinh = (a - 1/a)/2`, `Cosh = (a + 1/a)/2`, `Tanh = (a^2 - 1)/(a^2 + 1)`, `Coth`, `Sech = 2 a/(a^2 + 1)`, `Csch` likewise (`Sech[Log[2]]` is `4/5`). A term `m I Pi` (integer `m`) in the argument is shed (`Sech[2 + I Pi]` is `-Sech[2]`), and a sum whose every term is negative pulls the sign out (`Tanh[-x - y]` is `-Tanh[x + y]`). `ArcSech` of an exact rational with an exact `ArcCosh[1/z]` evaluates (`ArcSech[2]` is `I Pi/3`). Every hyperbolic and inverse-hyperbolic head has a docstring.
+
+## ArcSinh, ArcCosh, ArcTanh
+
+The principal inverse hyperbolic functions, with `ArcSinh[z] = Log[z + Sqrt[z^2 + 1]]`, `ArcCosh[z] = Log[z + Sqrt[z - 1] Sqrt[z + 1]]` and `ArcTanh[z] = (Log[1 + z] - Log[1 - z])/2`. The branch-cut table in Trig Functions above gives the value on each cut.
+
+**Features**:
+- `Listable`, `NumericFunction`, `Protected`.
+- **Real domain.** `ArcSinh` is real on the whole real line. `ArcCosh` is real for `x >= 1`, and `ArcTanh` for `-1 < x < 1`. Elsewhere the result is complex. Each cut is approached from the side the definition gives: `ArcCosh[-2.]` is `1.31696 + 3.14159 I`, `ArcTanh[2.]` is `0.549306 - 1.5708 I`, and `ArcSinh` and `ArcTanh` stay odd on their cuts.
+- **Exact values.** `ArcSinh[0] = ArcTanh[0] = ArcCosh[1] = 0`. An imaginary argument goes through the circular inverse: `ArcSinh[I y]` is `I ArcSin[y]`, and `ArcTanh[I y]` is `I ArcTan[y]`. An exact `x` in `[-1, 1)` with an exact `ArcCos` gives `ArcCosh[x] = I ArcCos[x]`.
+- **Poles and infinities.** `ArcTanh[+-1] = +-Infinity`, `ArcTanh[Infinity] = -I Pi/2`, `ArcSinh[Infinity] = ArcCosh[Infinity] = Infinity`, and `ArcSinh[ComplexInfinity] = ArcCosh[ComplexInfinity] = ComplexInfinity`. `ArcTanh[ComplexInfinity]` stays unevaluated, because the limit depends on the direction.
+- **No inverse folding.** `ArcSinh[Sinh[x]]` and its siblings stay as written, since they equal `x` only on a strip. The forward compositions do fold (`Sinh[ArcSinh[x]]` is `x`).
+- **Buffers and Compile.** `ArcSinh` has a real-closed ND kernel, so a real packed list stays real and packed. `ArcCosh` and `ArcTanh` have escaping kernels, whose output turns complex when any element leaves the real domain. `Compile[]` lowers all three at scalar and array shapes. The scalar, packed and compiled answers agree.
+
+```mathematica
+In[1]:= {ArcSinh[0], ArcSinh[I/2], ArcCosh[0], ArcCosh[1/2], ArcTanh[1], ArcTanh[I], ArcTanh[Infinity]}
+Out[1]= {0, (1/6*I) Pi, (1/2*I) Pi, (1/3*I) Pi, Infinity, (1/4*I) Pi, (-1/2*I) Pi}
+
+In[2]:= N[{ArcSinh[1], ArcCosh[2], ArcTanh[1/2]}, 20]
+Out[2]= {0.88137358701954302523, 1.3169578969248167086, 0.54930614433405484570}
+
+In[3]:= N[ArcCosh[2 + I], 20]
+Out[3]= 1.4693517443681852733 + 0.50735630321714456304*I
+```
+
+```mathematica
+In[1]:= ArcSinh[Range[-2., 2., 1.]]
+Out[1]= {-1.44364, -0.881374, 0.0, 0.881374, 1.44364}
+
+In[2]:= ArcCosh[{1., 2., 0.5, -2.}]
+Out[2]= {0.0, 1.31696, 0.0 + 1.0472*I, 1.31696 + 3.14159*I}
+
+In[3]:= ArcTanh[{0.5, 2., -2.}]
+Out[3]= {0.549306, 0.549306 - 1.5708*I, -0.549306 + 1.5708*I}
+
+In[4]:= {ArcSinh[1.5 + 2. I], ArcCosh[2. + 1. I], ArcTanh[0.5 + 1. I]}
+Out[4]= {1.60041 + 0.887765*I, 1.46935 + 0.507356*I, 0.238878 + 0.847576*I}
+```
+
+```mathematica
+In[1]:= {D[ArcSinh[x], x], D[ArcCosh[x], x], D[ArcTanh[x], x]}
+Out[1]= {1/Sqrt[1 + x^2], 1/Sqrt[-1 + x^2], 1/(1 - x^2)}
+```
+
+## ArcCoth, ArcSech, ArcCsch
+
+The reciprocal inverse hyperbolic functions: `ArcCoth[z]` is `ArcTanh[1/z]`, `ArcSech[z]` is `ArcCosh[1/z]`, and `ArcCsch[z]` is `ArcSinh[1/z]`, each on the principal branch.
+
+**Features**:
+- `Listable`, `NumericFunction`, `Protected`.
+- **Real domain.** `ArcCoth` is real for `|x| > 1`, `ArcSech` on `(0, 1]`, and `ArcCsch` on the real line except `0`. `ArcCoth` inside `(-1, 1)` has imaginary part `-+ Pi/2`. `ArcSech` is purely imaginary on `(1, Infinity)` and has imaginary part `Pi` on `(-Infinity, 0)`. Machine, `N` and MPFR evaluation agree on the side of each cut.
+- **Exact values.** `ArcCoth[0] = I Pi/2`, `ArcCoth[+-1] = +-Infinity`, `ArcSech[0] = Infinity`, `ArcSech[1] = 0` and `ArcCsch[0] = ComplexInfinity`. At every infinity `ArcCoth` and `ArcCsch` give `0`, and `ArcSech` gives `I Pi/2`. An exact rational whose `ArcCosh[1/z]` has a closed form gives an exact `ArcSech` (`ArcSech[-2]` is `2 I Pi/3`). Imaginary arguments go to the circular twins: `ArcCoth[I y]` is `-I ArcCot[y]`, and `ArcCsch[I y]` is `-I ArcCsc[y]`.
+- **Arbitrary precision.** A real `ArcCoth` argument is computed as `sign(x) log1p(2/(|x| - 1))/2`, and a real `ArcSech` argument with a `log1p` of an uncancelled sum. Neither forms `1/x`, so accuracy is kept next to `x = +-1`.
+- **Buffers and Compile.** `ArcCsch` has a real-closed ND kernel. `ArcCoth` and `ArcSech` have escaping kernels that apply the same cut sides. `Compile[]` lowers all three at scalar and array shapes.
+
+```mathematica
+In[1]:= {ArcCoth[0], ArcCoth[1], ArcCoth[I], ArcSech[0], ArcSech[2], ArcSech[-2], ArcCsch[0], ArcCsch[2 I], ArcCsch[Infinity]}
+Out[1]= {(1/2*I) Pi, Infinity, (-1/4*I) Pi, Infinity, (1/3*I) Pi, (2/3*I) Pi, ComplexInfinity, (-1/6*I) Pi, 0}
+
+In[2]:= N[{ArcCoth[2], ArcSech[1/2], ArcCsch[1]}, 20]
+Out[2]= {0.54930614433405484570, 1.3169578969248167086, 0.88137358701954302523}
+```
+
+```mathematica
+In[1]:= ArcCoth[{-3., -0.5, 0.5, 2.}]
+Out[1]= {-0.346574, -0.549306 + 1.5708*I, 0.549306 - 1.5708*I, 0.549306}
+
+In[2]:= ArcSech[{0.5, 1., 2., -0.5}]
+Out[2]= {1.31696, 0.0, 0.0 + 1.0472*I, 1.31696 + 3.14159*I}
+
+In[3]:= ArcCsch[Range[0.5, 2., 0.5]]
+Out[3]= {1.44364, 0.881374, 0.625145, 0.481212}
+
+In[4]:= {ArcCoth[1. + 1. I], ArcSech[0.5 + 0.5 I], ArcCsch[1. + 1. I]}
+Out[4]= {0.402359 - 0.553574*I, 1.06128 - 0.904557*I, 0.530638 - 0.452278*I}
+```
+
+```mathematica
+In[1]:= {D[ArcCoth[x], x], D[ArcSech[x], x], D[ArcCsch[x], x]}
+Out[1]= {1/(1 - x^2), -1/(Sqrt[-1 + 1/x^2] x^2), -1/(Sqrt[1 + 1/x^2] x^2)}
+```
+
+## Coth, Sech, Csch
+
+The reciprocal hyperbolic functions: `Coth[z] = Cosh[z]/Sinh[z]`, `Sech[z] = 1/Cosh[z]` and `Csch[z] = 1/Sinh[z]`.
+
+**Features**:
+- `Listable`, `NumericFunction`, `Protected`.
+- **Special values.** `Coth[0]` and `Csch[0]` are `ComplexInfinity`, and so are `Coth[0.]` and `Csch[0.]`. `Sech[0] = 1`, `Coth[+-Infinity] = +-1`, and `Sech` and `Csch` are `0` at `+-Infinity`.
+- **Automatic rewrites**, shared with `Sinh`, `Cosh` and `Tanh` (see Hyperbolic Functions):
+  - parity: `Coth` and `Csch` are odd, `Sech` is even;
+  - the imaginary-unit bridge: `Coth[I y]` is `-I Cot[y]`, `Sech[I y]` is `Sec[y]`, and `Csch[I y]` is `-I Csc[y]`;
+  - the `I Pi/2` quarter-period shifts (`Coth[x + I Pi/2]` is `Tanh[x]`);
+  - rational functions of `a` at `Log[a]` (`Coth[Log[2]]` is `5/3`);
+  - forward-of-inverse folds (`Coth[ArcTanh[x]]` is `1/x`, `Csch[ArcSinh[x]]` is `1/x`).
+- **Range.** A machine `Sech` or `Csch` that underflows a double is promoted to an extended-exponent number (`Sech[800.]` is `7.33575*10^-348`), never `0.`.
+- **Buffers and Compile.** Each has a real-closed ND kernel (`1/tanh`, `1/cosh`, `1/sinh`) that is the same expression as the scalar machine helper. `Compile[]` lowers all three at scalar and array shapes, and every surface agrees.
+
+```mathematica
+In[1]:= {Coth[0], Coth[Infinity], Coth[I Pi/4], Coth[Log[2]], Sech[0], Sech[I Pi/3], Sech[Log[2]], Csch[I Pi/2], Csch[Log[2]]}
+Out[1]= {ComplexInfinity, 1, -I, 5/3, 1, 2, 4/5, -I, 4/3}
+
+In[2]:= {Coth[x + I Pi/2], Sech[2 + I Pi], Coth[ArcTanh[x]], Csch[ArcSinh[x]]}
+Out[2]= {Tanh[x], -Sech[2], 1/x, 1/x}
+
+In[3]:= N[{Coth[1], Sech[1], Csch[1]}, 20]
+Out[3]= {1.3130352854993313036, 0.64805427366388539957, 0.85091812823932154513}
+```
+
+```mathematica
+In[1]:= Coth[Range[0.5, 2., 0.5]]
+Out[1]= {2.16395, 1.31304, 1.10479, 1.03731}
+
+In[2]:= Sech[Range[0., 2., 0.5]]
+Out[2]= {1.0, 0.886819, 0.648054, 0.425096, 0.265802}
+
+In[3]:= {Coth[1. + 1. I], Sech[1. + 1. I], Csch[1. + 1. I]}
+Out[3]= {0.868014 - 0.217622*I, 0.498337 - 0.591084*I, 0.303931 - 0.621518*I}
+
+In[4]:= {Sech[800.], Csch[-800.]}
+Out[4]= {7.33575*^-348, -7.33575*^-348}
+```
+
+```mathematica
+In[1]:= {D[Coth[x], x], D[Sech[x], x], D[Csch[x], x]}
+Out[1]= {-Csch[x]^2, -Sech[x] Tanh[x], -Coth[x] Csch[x]}
+
+In[2]:= Series[Coth[x], {x, 0, 5}]
+Out[2]= 1/x + 1/3 x - 1/45 x^3 + 2/945 x^5 + O[x]^6
+```
 
 ## Exponential and Logarithmic Functions
 

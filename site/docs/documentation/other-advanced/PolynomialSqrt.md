@@ -73,6 +73,7 @@ non-constant factor is `$Failed`.
 
 - Source: [`src/poly/facpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_polynomialsqrt.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polynomialsqrt.c)
 
 ## Notes & additional examples

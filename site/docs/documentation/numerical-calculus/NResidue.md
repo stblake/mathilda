@@ -28,7 +28,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= NResidue[1/x, {x, 0}]
-Out[1]= 1.0 + 1.70484e-17*I
+Out[1]= 1.0 + 5.55112*^-18*I
 
 In[2]:= NResidue[Sin[1/(10 x)], {x, 0}] // Chop
 Out[2]= 0.1
@@ -53,7 +53,7 @@ In[7]:= NResidue[Exp[1/x], {x, 0}, Radius -> Automatic] // Chop
 Out[7]= 1.0
 
 In[8]:= 10! NResidue[Zeta[x]/x^11, {x, 0}, Radius -> 1/2, WorkingPrecision -> 30]
-Out[8]= -3628799.999456765884220291526686 + 2.823257449139100034435257009205e-22*I
+Out[8]= -3.62879999945676588422029152777*^6 - 1.88042792352114301879167740771*^-26*I
 ```
 
 ### Applications (4)
@@ -63,13 +63,13 @@ In[9]:= Chop[NResidue[Cot[z], {z, 0}]]
 Out[9]= 1.0
 
 In[10]:= NResidue[1/(z^2 + 1), {z, I}]
-Out[10]= 5.10703e-17 - 0.5*I
+Out[10]= -3.46945*^-17 - 0.5*I
 
 In[11]:= NResidue[Gamma[z], {z, -3}]
-Out[11]= -0.166667 + 1.13798e-17*I
+Out[11]= -0.166667 + 1.13798*^-17*I
 
 In[12]:= NResidue[Exp[1/z], {z, 0}, Radius -> 1]
-Out[12]= 1.0 - 1.38778e-17*I
+Out[12]= 1.0 + 1.73472*^-17*I
 ```
 
 ## Algorithm
@@ -141,6 +141,7 @@ only one). All diagnostics route through `mth_message`.
 - L. N. Trefethen and J. A. C. Weideman, *The exponentially convergent trapezoidal rule*, SIAM Rev. **56** (2014) 385–458 — periodic-trapezoidal contour integration.
 - Source: [`src/numerical_calculus/nresidue.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nresidue.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nderiv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nderiv.c)
 - Tests: [`tests/test_nresidue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nresidue.c)
 - Tests: [`tests/test_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_residue.c)

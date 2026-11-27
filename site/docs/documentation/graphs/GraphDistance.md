@@ -73,6 +73,12 @@ In[10]:= GraphDistance[Graph[{1, 2, 3}, {1 <-> 2}], 1, 3]
 Out[10]= Infinity
 ```
 
+## Options & behaviour
+
+- `GraphDistance[g, s, t, Method -> m]` accepts `m` = `Automatic`, `"Dijkstra"`, `"BellmanFord"`, `"FloydWarshall"` or `"Johnson"` (the distances do not depend on it).
+- A symbolic edge weight leaves `GraphDistance[g, s, t]` unevaluated, as `GraphDistance[g, s]` is (it gave the hop count).
+- `GraphDistanceMatrix[g, d]` keeps a weighted distance equal to `d` up to round-off (`1/10 + 2/10` against `3/10`); Integer weights compare exactly.
+
 ## Algorithm
 
 shortestpath.c - FindShortestPath[g,s,t] and GraphDistance[g,s,t].
@@ -137,11 +143,11 @@ demote the query to an unweighted hop count.
   its pre-existing form (`[g, s, t]`) to the original builtin.
 - `[g, s, t]` uses the same weight-aware dispatch as `FindShortestPath`
   (Dijkstra when every weight is non-negative and numeric, BFS otherwise) and
-  on a weighted graph returns a machine real, as the Wolfram Language does
+  on a weighted graph returns a machine real, as the reference does
   (weights `{5, 7}` give `12.`), identical to `GraphDistance[g, s]` and
   `GraphDistanceMatrix`.
 - Single-source form, weighted: machine reals, except the source's own entry,
-  which is an exact `0` as in Wolfram. A symbolic, complex or negative weight
+  which is an exact `0` as in the reference. A symbolic, complex or negative weight
   leaves the single-source form unevaluated.
 - Unweighted single-source results are Integers, packed when every vertex is
   reachable. Edge direction is followed; an undirected edge is usable both
@@ -151,11 +157,12 @@ demote the query to an unweighted hop count.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
+**See also:** [VertexList](../../graphs/VertexList/), [Pi](../../mathematical-constants/Pi/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
 
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §§22.2 (BFS) and 24.3 (Dijkstra).
 - Source: [`src/graph/shortestpath.c`](https://github.com/stblake/mathilda/blob/main/src/graph/shortestpath.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 - Tests: [`tests/test_hypergraph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergraph.c)

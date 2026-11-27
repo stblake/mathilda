@@ -12,7 +12,7 @@ pauses for at least n seconds.
 <details>
 <summary>Notes</summary>
 
-Pause is accurate only down to a granularity of at least $TimeUnit seconds. The time elapsed during the execution of Pause is counted in SessionTime and AbsoluteTiming, but not in TimeUsed or Timing.
+Pause is accurate only down to a granularity of at least $TimeUnit seconds. The time elapsed during the execution of Pause is counted in SessionTime and AbsoluteTiming, but not in TimeUsed or Timing. An interactive interrupt ends the pause.
 
 </details>
 
@@ -74,8 +74,9 @@ numeric kernel — no packed/`Compile[]` surface.
   or `TimeUsed`. `Timing[Pause[1]]` reports ≈ 0; `AbsoluteTiming[Pause[1]]`
   reports ≈ 1.
 - Accurate down to a granularity of at least `$TimeUnit` seconds.
-- The sleep resumes across signal interruptions, so the full duration is always
-  observed ("at least `n` seconds").
+- The sleep resumes across signal interruptions, so the full duration is
+  observed ("at least `n` seconds"), except an interactive interrupt (Ctrl-C),
+  which ends it within 50 ms (not inside `AbortProtect`).
 - `n` may be any non-negative number: an integer, real, rational (`Pause[1/4]`),
   or a `NumericQ` symbolic form (`Pause[Pi]`). Zero or negative `n` returns
   immediately. A non-numeric argument leaves `Pause[x]` unevaluated.
@@ -84,11 +85,14 @@ numeric kernel — no packed/`Compile[]` surface.
 
 ## References
 
-**See also:** [AbsoluteTiming](../../time-and-date/AbsoluteTiming/), [SessionTime](../../time-and-date/SessionTime/), [Timing](../../time-and-date/Timing/), [TimeUsed](../../time-and-date/TimeUsed/), [$TimeUnit](../../time-and-date/$TimeUnit/), [NumericQ](../../expression-information/NumericQ/)
+**See also:** [AbsoluteTiming](../../time-and-date/AbsoluteTiming/), [SessionTime](../../time-and-date/SessionTime/), [Timing](../../time-and-date/Timing/), [TimeUsed](../../time-and-date/TimeUsed/), [$TimeUnit](../../time-and-date/$TimeUnit/), [AbortProtect](../../control-flow/AbortProtect/), [NumericQ](../../expression-information/NumericQ/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
+- Tests: [`tests/test_interrupt.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interrupt.c)
 
 ## Notes & additional examples
 

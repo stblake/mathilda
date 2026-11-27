@@ -28,7 +28,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= {q, r} = QRDecomposition[{{1, 2}, {3, 4}, {5, 6}}]; Transpose[q] . r
-Out[1]= {{1, 26/35 + (2 Sqrt[7/5] + 6 Sqrt[5/7])/Sqrt[35]}, {3, 8/35 + (3 (2 Sqrt[7/5] + 6 Sqrt[5/7]))/Sqrt[35]}, {5, -2/7 + (5 (2 Sqrt[7/5] + 6 Sqrt[5/7]))/Sqrt[35]}}
+Out[1]= {{1, 2}, {3, 4}, {5, 6}}
 
 In[2]:= {q, r} = QRDecomposition[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}]; {Length[q], Length[r]}
 Out[2]= {2, 2}
@@ -97,6 +97,24 @@ Out[10]= {{{1/Sqrt[5], 2/Sqrt[5]}, {-2/Sqrt[5], 1/Sqrt[5]}}, {{2 Sqrt[5], 7/Sqrt
 > Complex head, no `I` leaf) skip the conjugation to keep the
 > printed form free of `Conjugate[Sqrt[...]]` residues that
 > Mathilda's simplifier does not reduce.
+
+### QRDecomposition: exact radicals, machine residual
+- An integer / rational matrix is factored by Gram-Schmidt over Q with the
+  square roots taken only at the end (`flint_mat_qr`), each entry in the
+  reference's canonical radical form `k Sqrt[B/A]`:
+  `QRDecomposition[{{1, 2}, {3, 4}}]` is
+  `{{{1/Sqrt[10], 3/Sqrt[10]}, {3/Sqrt[10], -1/Sqrt[10]}}, {{Sqrt[10], 7 Sqrt[2/5]}, {0, Sqrt[2/5]}}}`.
+  A 5 x 5 integer matrix took a minute; it takes about a millisecond.
+- A machine QR drops only trailing rows of `r` that are negligible in their
+  entirety; cutting at the first small diagonal discarded live rows (a wide
+  65 x 75 matrix had `|q^H . r - m| = 0.84`).
+- The LAPACK fast path is for machine precision only; an MPFR matrix keeps
+  its precision through the Householder kernel.
+- The exact zero matrix answers the reference's one row:
+  `QRDecomposition[ConstantArray[0, {3, 4}]]` is `{{{1, 0, 0}}, {{0, 0, 0, 0}}}`.
+- Known difference: a rank-deficient machine matrix is truncated to its
+  numerical rank (q is rank x n); the reference returns the full
+  min(m, n)-row factorisation.
 
 ## Algorithm
 
@@ -264,10 +282,10 @@ The symbolic core `qr_symbolic_core` is **Modified Gram-Schmidt** on the columns
 - P. A. Businger and G. H. Golub, "Linear Least Squares Solutions by Householder Transformations", Numer. Math. 7 (1965).
 - Source: [`src/linalg/qrdecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/qrdecomp.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 - Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 - Tests: [`tests/test_nminimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nminimize.c)
-- Tests: [`tests/test_qrdecomposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_qrdecomposition.c)
-- Tests: [`tests/test_qrdecomposition_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_qrdecomposition_machine.c)
 
 ## Notes & additional examples
 

@@ -17,16 +17,16 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= RootSum[Function[t, t^2 + t + 1], Function[t, t^3]]
-Out[1]= RootSum[Function[t, t^2 + t + 1], Function[t, t^3]]
+Out[1]= 2
 
 In[2]:= RootSum[#^2 + 1 &, # &]
-Out[2]= RootSum[#1^2 + 1 &, #1 &]
+Out[2]= 0
 
 In[3]:= Integrate[1/(x^3 - x + 1), x]
-Out[3]= RootSum[1 + #1^3 - #1 &, Log[-#1 + x]/(-1 + 3 #1^2) &]
+Out[3]= RootSum[1 - #1 + #1^3 &, Log[x - #1]/(-1 + 3 #1^2) &]
 
 In[4]:= D[RootSum[Function[t, t^3 + t + 1], Function[t, Log[x - t]/t]], x]
-Out[4]= RootSum[Function[t, t^3 + t + 1], Function[t, 1/(t (-t + x))]]
+Out[4]= (-1 + 3 x - x^2)/(1 + x + x^3)
 ```
 
 ## Algorithm
@@ -77,7 +77,10 @@ The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, T
 - Manuel Bronstein, *Symbolic Integration I: Transcendental Functions*, 2nd ed. (Springer, 2005).
 - Source: [`src/root.c`](https://github.com/stblake/mathilda/blob/main/src/root.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
-- Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_bronstein_completeness.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_completeness.c)
+- Tests: [`tests/test_bronstein_params.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_params.c)
+- Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
 
 ## Notes & additional examples
 

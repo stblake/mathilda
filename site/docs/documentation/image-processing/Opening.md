@@ -7,7 +7,7 @@
 
 **`Opening[image, r]`**
 
-erodes then dilates with the same element, removing bright features smaller than it while leaving larger ones close to their original size. IDEMPOTENT: Opening\[Opening\[f\]\] equals Opening\[f\], which is the defining property and the reason opening twice is not a sharpening loop A "Bit" image stays "Bit"; other types give "Real".
+erodes then dilates with the same element, removing bright features smaller than it while leaving larger ones close to their original size. IDEMPOTENT: Opening\[Opening\[f\]\] equals Opening\[f\], which is the defining property and the reason opening twice is not a sharpening loop. A "Bit" image stays "Bit"; other types give "Real".
 
 ## Examples (40)
 
@@ -182,6 +182,7 @@ packed buffer (`make check-image-packing`).
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

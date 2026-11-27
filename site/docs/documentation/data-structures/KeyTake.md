@@ -50,7 +50,7 @@ with no call-node round-trip.
 argument that is neither an association nor a threadable list leaves the call
 unevaluated.
 
-- Matches Mathematica 15: absent keys are skipped, and a key requested more
+- Matches the reference: absent keys are skipped, and a key requested more
   than once is placed at its last occurrence (`{"c", "a", "c"}` gives
   `<|"a" -> .., "c" -> ..|>`).
 - `O(n + m)`: the association's entries are hash-indexed once; `RuleDelayed`
@@ -67,7 +67,7 @@ unevaluated.
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_compile_assoc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_assoc.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 
 ## Notes & additional examples
 

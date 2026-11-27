@@ -86,7 +86,7 @@ the result and seeds the graph memo. Edges are generated in row-major pair order
 cost is output-bound. A negative or non-integer `n` leaves the call unevaluated.
 
 - All graph families of this module are undirected on `1..N`; the edge list is
-  the sorted list of pairs `{i, j}`, `i < j` — identical to Wolfram's
+  the sorted list of pairs `{i, j}`, `i < j` — identical to the reference's
   `EdgeList` for each family.
 - `CompleteGraph[{n}]` is `K_n`.
 - `CompleteGraph` is re-registered by a wrapper that delegates its
@@ -103,10 +103,10 @@ cost is output-bound. A negative or non-integer `n` leaves the call unevaluated.
 
 - Source: [`src/graph/generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
-- Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples
 

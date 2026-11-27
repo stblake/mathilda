@@ -7,7 +7,7 @@
 
 **`PrimeQ[n]`**
 
-gives True if n is a prime integer and False otherwise, using a Baillie-PSW and Miller-Rabin probabilistic primality test (no known counterexample, and definite below 2^64).
+gives True if n is a prime integer (the sign is ignored), and False otherwise.
 
 **`PrimeQ[z]`**
 
@@ -15,16 +15,9 @@ for a Gaussian integer z = a + b I, gives True if z is a Gaussian prime.
 
 **`PrimeQ[n, GaussianIntegers -> True]`**
 
-tests primality of n in Z\[i\] rather than in Z.
+tests the integer n as a Gaussian prime (|n| prime and |n| = 3 mod 4). Deterministic Miller-Rabin below 2^64, Baillie-PSW above. A packed list is answered in one pass (a sieve for dense small values). A malformed call draws PrimeQ::argx / ::nonopt / ::optx / ::opttf and stays unevaluated. Listable.
 
-<details>
-<summary>Notes</summary>
-
-Primality is tested with GMP's mpz\_probab\_prime\_p using 25 Miller-Rabin rounds on top of a Baillie-PSW pre-screen, so composite false positives have probability below 4^-25 (definite for n \< 2^64).
-
-</details>
-
-## Examples (16)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -63,29 +56,36 @@ In[9]:= PrimeQ[3, GaussianIntegers -> True]
 Out[9]= True
 ```
 
+### Worked examples (1)
+
+```mathematica
+In[10]:= PrimeQ[1, 2]
+Out[10]= PrimeQ[1, 2]
+```
+
 ### Applications (7)
 
 ```mathematica
-In[10]:= PrimeQ[97]
-Out[10]= True
-
-In[11]:= PrimeQ[2^31 - 1]
+In[11]:= PrimeQ[97]
 Out[11]= True
 
-In[12]:= PrimeQ[2^67 - 1]
-Out[12]= False
+In[12]:= PrimeQ[2^31 - 1]
+Out[12]= True
 
-In[13]:= PrimeQ[561]
+In[13]:= PrimeQ[2^67 - 1]
 Out[13]= False
 
-In[14]:= PrimeQ[5, GaussianIntegers -> True]
+In[14]:= PrimeQ[561]
 Out[14]= False
 
-In[15]:= PrimeQ[3, GaussianIntegers -> True]
-Out[15]= True
+In[15]:= PrimeQ[5, GaussianIntegers -> True]
+Out[15]= False
 
-In[16]:= PrimeQ[2 + 3 I]
+In[16]:= PrimeQ[3, GaussianIntegers -> True]
 Out[16]= True
+
+In[17]:= PrimeQ[2 + 3 I]
+Out[17]= True
 ```
 
 ## Implementation notes
@@ -93,9 +93,17 @@ Out[16]= True
 `builtin_primeq` is a `*Q` predicate: it always returns `True` or `False`, never unevaluated. For an `EXPR_INTEGER`/`EXPR_BIGINT` it takes `|n|` and runs GMP's `mpz_probab_prime_p(n, 25)` (Baillie–PSW plus 25 Miller–Rabin rounds). With `GaussianIntegers -> True` (parsed by `primeq_parse_options`; a malformed option list yields `False`), a rational integer is a Gaussian prime iff `|n|` is prime and `|n| ≡ 3 (mod 4)`, and a `Complex[a, b]` with integer parts is tested by `gaussian_prime_test` — pure-real/pure-imaginary need the `≡ 3 mod 4` condition, mixed needs `a^2 + b^2` prime. Reals, rationals, strings, symbols, and symbolic functions are all `False`.
 
 - `Listable`, `Protected`.
-- Always returns `True` or `False`. For non-integer / non-Gaussian
-  inputs (symbols, `Sqrt[2]`, `Exp[2 Pi I/3]`, strings, etc.) returns
-  `False` — `*Q` predicates never remain symbolic.
+- Every well-formed call returns `True` or `False`. Non-integer and non-Gaussian
+  inputs (symbols, `Sqrt[2]`, `Exp[2 Pi I/3]`, strings, etc.) give `False`.
+- A **malformed** call stays unevaluated with the reference's message: `PrimeQ[]` →
+  `PrimeQ::argx`, `PrimeQ[1, 2]` → `::nonopt`, an unknown option → `::optx`, and
+  `GaussianIntegers -> Automatic` → `::opttf`. (Before v0.472 these gave `False`.)
+- Packed `int64` buffers answer in one pass with a packed `True`/`False` List
+  (`ndint_primeq`). Dense small values (max ≤ 2²⁶ with at least max/64 elements)
+  use a byte sieve; anything else uses the scalar's deterministic Miller–Rabin.
+  `PrimeQ[Range[10^6]]` went from 0.53 s to 0.004 s (the reference 0.32 s).
+  `PrimeQ[n]` compiles to `OP_PRIMEQ_I`; the direct array form is in the
+  coverage BASELINE with the other boolean predicates.
 - A Gaussian integer `a + b I` is a Gaussian prime if:
   - Both `a` and `b` are nonzero and `a^2 + b^2` is an ordinary prime, or
   - One of `a`, `b` is zero and the absolute value of the other is a prime congruent to 3 mod 4.
@@ -108,10 +116,10 @@ Out[16]= True
 - R. Baillie and S. S. Wagstaff Jr., "Lucas pseudoprimes", *Math. Comp.* 35 (1980), 1391–1417.
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 - Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
-- Tests: [`tests/test_nestwhile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nestwhile.c)
-- Tests: [`tests/test_nestwhilelist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nestwhilelist.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
 
 ## Notes & additional examples
 

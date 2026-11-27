@@ -75,7 +75,7 @@ Out[9]= PermutationGroup[{Cycles[{{2, 3}}], Cycles[{{3, 4}}], Cycles[{{1, 4}}]}]
 **Complexity / limits.** Computing a generating set is not known to be polynomial in general, but the pruned search is fast on most graphs, and only a generating set is returned (never the elements), so the output stays compact even when the group is enormous. The search is budgeted at 5e7 nodes and respects `TimeConstrained`; on exhaustion the head stays unevaluated. A graph with no symmetry yields `PermutationGroup[{}]`. The set of generators is not unique.
 
 - `Protected`; unevaluated on a non-graph.
-- The group is given by a generating set: the group is Mathematica's, but the
+- The group is given by a generating set: the group is the reference's, but the
   generators may differ.
 - Mathilda has no permutation-group functions, so the result is an inert
   expression.

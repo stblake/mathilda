@@ -1,6 +1,6 @@
 # Algebra
 
-42 built-in function(s) in this category.
+44 built-in function(s) in this category.
 
 - [`AlgebraicIntegerQ`](AlgebraicIntegerQ.md) — AlgebraicIntegerQ[x]  _(Stable)_
 - [`AlgebraicNumber`](AlgebraicNumber.md) — AlgebraicNumber[theta, {c0, c1, ..., cn}]  _(Stable)_
@@ -8,8 +8,8 @@
 - [`AlgebraicNumberNorm`](AlgebraicNumberNorm.md) — AlgebraicNumberNorm[a]  _(Stable)_
 - [`AlgebraicNumberPolynomial`](AlgebraicNumberPolynomial.md) — AlgebraicNumberPolynomial[a, x]  _(Stable)_
 - [`AlgebraicNumberTrace`](AlgebraicNumberTrace.md) — AlgebraicNumberTrace[a]  _(Stable)_
-- [`Apart`](Apart.md) — Apart[expr] rewrites a rational expression as a sum of terms with minimal denominators.  _(Stable)_
-- [`Cancel`](Cancel.md) — Cancel[expr] cancels out common factors in the numerator and denominator of expr.  _(Stable)_
+- [`Apart`](Apart.md) — Apart[expr]  _(Stable)_
+- [`Cancel`](Cancel.md) — Cancel[expr]  _(Stable)_
 - [`Coefficient`](Coefficient.md) — Coefficient[expr, form]  _(Stable)_
 - [`CoefficientList`](CoefficientList.md) — CoefficientList[poly, var] gives a list of coefficients of powers of var in poly, starting with power 0.  _(Stable)_
 - [`Collect`](Collect.md) — Collect[expr, x]  _(Stable)_
@@ -19,7 +19,7 @@
 - [`Expand`](Expand.md) — Expand[expr] expands out products and powers in expr.  _(Stable)_
 - [`ExpandDenominator`](ExpandDenominator.md) — ExpandDenominator[expr]  _(Stable)_
 - [`ExpandNumerator`](ExpandNumerator.md) — ExpandNumerator[expr]  _(Stable)_
-- [`Factor`](Factor.md) — Factor[poly] factors a polynomial over the integers.  _(Stable)_
+- [`Factor`](Factor.md) — Factor[poly]  _(Stable)_
 - [`FactorSquareFree`](FactorSquareFree.md) — FactorSquareFree[poly]  _(Stable)_
 - [`FactorTerms`](FactorTerms.md) — FactorTerms[poly]  _(Stable)_
 - [`FactorTermsList`](FactorTermsList.md) — FactorTermsList[poly]  _(Stable)_
@@ -37,10 +37,12 @@
 - [`PolynomialQuotient`](PolynomialQuotient.md) — PolynomialQuotient[p, q, x] gives the quotient of p and q, treated as polynomials in x, with any remainder dropped.  _(Stable)_
 - [`PolynomialRemainder`](PolynomialRemainder.md) — PolynomialRemainder[p, q, x] gives the remainder from dividing p by q, treated as polynomials in x.  _(Stable)_
 - [`PowerExpand`](PowerExpand.md) — PowerExpand[expr]  _(Stable)_
+- [`RatCanonCancel`](RatCanonCancel.md) — RatCanonCancel[expr]  _(Stable)_
+- [`RatCanonNormalize`](RatCanonNormalize.md) — RatCanonNormalize[expr]  _(Stable)_
 - [`Resultant`](Resultant.md) — Resultant[p, q, var]  _(Stable)_
 - [`RootReduce`](RootReduce.md) — RootReduce[expr] canonicalises an algebraic expression: a constant algebraic number becomes a rational, a quadratic radical, or a Root object; a rational function over a radical tower has its denominator rationalised; a polynomial/rational function in a free variable has its constant-algebraic coefficients canonicalised. Threads over lists, rules (Solve results), equations, inequalities and logic. Option: Method -> "Automatic" | "Recursive" | "NumberField".  _(Stable)_
 - [`SubresultantPolynomials`](SubresultantPolynomials.md) — SubresultantPolynomials[poly1, poly2, var]  _(Stable)_
 - [`Subresultants`](Subresultants.md) — Subresultants[poly1, poly2, var]  _(Stable)_
 - [`ToNumberField`](ToNumberField.md) — ToNumberField[a, theta]  _(Stable)_
-- [`Together`](Together.md) — Together[expr] combines fractions over a common denominator, then cancels.  _(Stable)_
+- [`Together`](Together.md) — Together[expr]  _(Stable)_
 - [`Variables`](Variables.md) — Variables[poly]  _(Stable)_

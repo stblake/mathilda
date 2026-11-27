@@ -83,7 +83,8 @@ re-evaluates the test. A `Continue[]` that reaches top level is reported with
 inert `Hold[Continue[]]`.
 
 - Has attribute `Protected`.
-- Takes effect as soon as it is evaluated. In `Do` it advances the iterator and
+- Takes effect as soon as it is evaluated, from anywhere in the body's dynamic
+  extent (function arguments included: audit Continue#1). In `Do` it advances the iterator and
   re-tests; in `For` it evaluates the increment step then re-tests; in `While` it
   re-evaluates the test.
 - Outside any loop, `Continue[]` emits the message `Continue::nofwd` and returns
@@ -97,7 +98,9 @@ inert `Hold[Continue[]]`.
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_iter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_iter.c)
+- Tests: [`tests/test_ratfun.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ratfun.c)
 - Tests: [`tests/test_return.c`](https://github.com/stblake/mathilda/blob/main/tests/test_return.c)
 
 ## Notes & additional examples

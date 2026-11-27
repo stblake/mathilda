@@ -55,6 +55,27 @@ In[8]:= Throw[orphan]
 Out[8]= Hold[Throw[orphan]]
 ```
 
+## Options & behaviour
+
+**Throws from callbacks.** A `Throw` raised inside a user callback leaves
+the builtin that called the callback:
+- predicates: `Select`, `TakeWhile`, `LengthWhile`, `KeySelect`
+- comparators and same-tests: `Sort`, `Split`, `DeleteDuplicates`, `Union`
+  with `SameTest`, `Tally`
+- key functions: `SortBy`, `GatherBy`, `SplitBy`, `GroupBy`, `MaximalBy`,
+  `MinimalBy`
+- pattern tests and guards: `_?f` and `/; cond` in `Cases`, `Count`,
+  `DeleteCases`, `Position`, `MemberQ`, `FreeQ`, `MatchQ`, `ReplaceAll` and
+  DownValue dispatch.
+
+Before, such a builtin read the in-flight `Throw` as "not `True`" and dropped
+it, so `Catch[Select[{1, 2, 3}, If[# == 2, Throw[9], True] &]]` gave
+`{1, 3}`; it now gives `9`. Speculative internal evaluation is not a callback,
+so `Sum`'s symbolic probe of its summand does not leak a `Throw` that its
+numeric loop never reaches.
+
+**Wave 5 G8.** `Throw[]` and `Throw` with more than three arguments are `Throw::argb` and stay unevaluated.
+
 ## Implementation notes
 
 **Algorithm.** `Throw` is `Protected` with no `Hold` attributes, so `value`,
@@ -87,14 +108,14 @@ returns `f[value, tag]`.
 
 ## References
 
-**See also:** [Catch](../../control-flow/Catch/), [Return](../../control-flow/Return/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Map](../../data-structures/Map/), [Sum](../../calculus/Sum/), [Table](../../lists-and-iteration/Table/)
+**See also:** [Catch](../../control-flow/Catch/), [Return](../../control-flow/Return/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Map](../../data-structures/Map/), [Sum](../../calculus/Sum/), [Table](../../lists-and-iteration/Table/), [Select](../../data-structures/Select/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
-- Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
-- Tests: [`tests/test_core_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core_algebra.c)
-- Tests: [`tests/test_fixedpoint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fixedpoint.c)
-- Tests: [`tests/test_scan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_scan.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

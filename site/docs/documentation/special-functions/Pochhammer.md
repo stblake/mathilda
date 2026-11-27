@@ -36,7 +36,7 @@ In[4]:= Pochhammer[3/2, 1/2]
 Out[4]= 2/Sqrt[Pi]
 
 In[5]:= N[Pochhammer[1/3, 7], 50]
-Out[5]= 505.971650663008687700045724737082761774119798811158
+Out[5]= 505.97165066300868770004572473708276177411979881116
 
 In[6]:= Pochhammer[{2, 3, 5, 7, 11}, 3]
 Out[6]= {24, 60, 210, 504, 1716}
@@ -107,7 +107,7 @@ Attributes: Listable, NumericFunction, Protected.
   `Pochhammer[{2, 3, 5, 7, 11}, 3] = {24, 60, 210, 504, 1716}`.
 - All other arguments (e.g. `Pochhammer[a, n]`, `Pochhammer[a, 1/2]`,
   `Pochhammer[1/2, 1/3]`) stay unevaluated. (Derivatives and series, which
-  Mathematica expresses through `PolyGamma`, are not yet implemented.)
+  the reference expresses through `PolyGamma`, are not yet implemented.)
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
 
@@ -120,10 +120,10 @@ Attributes: Listable, NumericFunction, Protected.
 - Knuth, "The Art of Computer Programming, Vol. 1: Fundamental Algorithms", on rising and falling factorial powers.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_fullsimplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fullsimplify.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

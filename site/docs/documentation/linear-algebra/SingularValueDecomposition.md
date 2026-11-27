@@ -63,7 +63,7 @@ MPFR Jacobi -- output at the input precision
 
 ```mathematica
 In[3]:= SingularValueDecomposition[N[{{1, 2}, {3, 4}}, 30]]
-Out[3]= {{{0.4045535848337569316424487226274, -0.9145142956773044526791769738123}, {0.9145142956773044526791769738107, 0.4045535848337569316424487226246}}, {{5.464985704219042650451188493292, 0.0}, {0.0, 0.3659661906262578204229643842617}}, {{0.5760484367663207913310985819436, 0.8174155604703632730886523884647}, {0.8174155604703632730886523884647, -0.5760484367663207913310985819436}}}
+Out[3]= {{{0.404553584833756931642448722628, -0.914514295677304452679176973810}, {0.914514295677304452679176973810, 0.404553584833756931642448722628}}, {{5.46498570421904265045118849328, 0.*^-30}, {0.*^-30, 0.365966190626257820422964384261}}, {{0.576048436766320791331098581943, 0.817415560470363273088652388464}, {0.817415560470363273088652388464, -0.576048436766320791331098581943}}}
 ```
 
 ### Options (1)
@@ -72,7 +72,7 @@ Explicit Tolerance preserves the tiny singular value
 
 ```mathematica
 In[4]:= SingularValueDecomposition[{{1.0, 0}, {1.0, 10^-14}}, Tolerance -> 10^-15]
-Out[4]= {{{-0.707107, -0.707107}, {-0.707107, 0.707107}}, {{1.41421, 0.0}, {0.0, 7.07107e-15}}, {{-1.0, -5e-15}, {-5e-15, 1.0}}}
+Out[4]= {{{-0.707107, -0.707107}, {-0.707107, 0.707107}}, {{1.41421, 0.0}, {0.0, 7.07107*^-15}}, {{-1.0, -5.0*^-15}, {-5.0*^-15, 1.0}}}
 ```
 
 ### Applications (3)
@@ -94,7 +94,7 @@ Out[7]= {{{-0.404554, -0.914514}, {-0.914514, 0.404554}}, {{5.46499, 0.0}, {0.0,
 - Real or complex machine-precision input is forwarded to LAPACK
   `dggsvd3` (real) or `zggsvd3` (complex).  The output of LAPACK,
   `A = U . D1 . (0 R) . Q^H` and `B = V . D2 . (0 R) . Q^H`, maps to
-  Mathematica's form with `u = U`, `ua = V`, `v = Q`, and
+  the reference's form with `u = U`, `ua = V`, `v = Q`, and
   `sigma = D1 . (0 R)` and `sigma_a = D2 . (0 R)` materialised as
   dense rectangular matrices.  Mathilda handles both LAPACK
   layouts (`M >= K+L` and `M < K+L`, the latter splits `R` across
@@ -123,6 +123,17 @@ Out[7]= {{{-0.404554, -0.914514}, {-0.914514, 0.404554}}, {{5.46499, 0.0}, {0.0,
 >   precision; orthonormal completion of `u` via Gram-Schmidt; emits
 >   MPFR zeros (not Real 0.0) for off-diagonal sigma entries so
 >   downstream Dot products preserve the working precision.
+
+### SingularValueDecomposition: wide MPFR matrices
+The one-sided Jacobi kernel needs rows >= columns; a wide MPFR matrix is
+decomposed through its conjugate transpose. It overran `U` and crashed
+(`SingularValueDecomposition[N[{{1, 2, 3}, {4, 5, 6}}, 30]]`, and
+`LeastSquares` on it); the factors now agree with the reference digit for
+digit, signs included.
+
+- A vector `{1, 2}` is `::matrix`, as `{1, 2, 3}` is. `k` is read as given (a BigInt saturates), so `2^40` is `::sval` naming `1099511627776` (it read as `0`); `UpTo[-1]` is `::sval`.
+
+- `SingularValueList` of a matrix with an `Indeterminate` entry is a list of `Indeterminate` (it was `{Infinity, Infinity}`).
 
 ## Algorithm
 
@@ -178,9 +189,11 @@ expr_free(res) - the evaluator owns `res` and frees it on a non-NULL return (MEM
   currently evaluates back to a dense matrix because Mathilda has no
   unevaluated structured-matrix head yet).
 - Works on every input family:
-  - exact integer / rational matrices (output stays exact, with
-    `Sqrt[lambda]` forms for the singular values when the
-    characteristic polynomial of `m^H . m` doesn't simplify further);
+  - exact integer / rational matrices (output stays exact: the singular
+    values are `Sqrt[lambda]` of the eigenvalues of `m^H . m`, radicals
+    where those are real -- quadratic and biquadratic factors -- and
+    `Sqrt[Root[...]]` for an irreducible cubic or quartic factor, as
+    `Eigenvalues` gives them by default);
   - complex matrices (`u` and `v` are unitary in the Hermitian inner
     product);
   - machine-precision Real matrices (output Real at machine precision
@@ -196,9 +209,16 @@ expr_free(res) - the evaluator owns `res` and frees it on a non-NULL return (MEM
     over column pairs of `A`, apply the rotation that diagonalises
     `[<a_i,a_i>, <a_i,a_j>; <a_i,a_j>, <a_j,a_j>]` to columns `i` and
     `j` of both `A` and the accumulating `V`.  After convergence (off-
-    diagonal norm below `2^(-bits/2)`), column norms of `A` are the
+    diagonal norm below `n · 2^(-bits)` of the column norms -- v0.6143; it
+    was `2^(-bits/2)`, which left `u` and `v` accurate to only half the
+    displayed digits), column norms of `A` are the
     singular values and `A[:, i] / sigma_i` are the left singular
-    vectors.  Orthonormal completion of the `n - rank` remaining
+    vectors.  A singular value at or below `max(n, p) 2^(-bits)
+    sigma_max` is rounding residue, not a value the input precision
+    resolves: it is reported as an exact zero and its `u` column comes
+    from the completion (2026-11-22; before, normalising the residue gave
+    a `u` column of noise, so `u^H u - I` was `O(1)` on a singular
+    input).  Orthonormal completion of the `n - rank` remaining
     columns of `u` uses Gram-Schmidt at the working precision.  Real
     and complex MPFR inputs are both supported: the complex path uses
     paired (re, im) MPFR buffers throughout and factors each 2x2
@@ -222,6 +242,29 @@ expr_free(res) - the evaluator owns `res` and frees it on a non-NULL return (MEM
     route documented under `Eigenvectors`; it now reconstructs to
     `1.7e-34` in 0.81 s. **Radical depth, not rank deficiency, was the
     trigger** — that is a separate failure, fixed 2026-08-02.
+
+    The eigendecomposition runs at the default `Cubics`/`Quartics`
+    settings (2026-11-22; it forced both to `True`). The gram is
+    Hermitian, so an irreducible cubic factor always has three real
+    roots and its Cardano form is always the complex casus-irreducibilis
+    nest; normalising the vectors and forming `m . v / sigma` on that nest
+    took 7.7 s for the 3 x 3 `{{-4,0,0},{9,14,1},{2,-9,-14}}`, against
+    18 ms with `Root` eigenvalues. `Root` objects are accepted only for a
+    purely numeric matrix; with free symbols a `Root` still declines.
+
+    Within a group of **equal** eigenvalues of the gram, the eigenvectors
+    are Gram-Schmidt orthogonalised (Hermitian inner product, on the
+    unnormalised vectors, so rational eigenvectors stay rational until
+    the final `1/Sqrt[w^H w]`) before they are normalised (2026-11-22).
+    `Eigenvectors` returns a basis of each eigenspace that need not be
+    orthogonal, and normalising alone gave `u^T u - I = 0.5` for
+    `{{2,1,1},{1,2,1},{1,1,2}}` (singular values `4, 1, 1`). Group
+    membership is structural equality of the eigenvalues, which is how
+    `Eigenvalues` reports a repeated one. The `u` columns `m . v / sigma`
+    of a repeated `sigma` are then orthogonal automatically, and the
+    null-space completion is orthogonal to them by construction. All
+    three invariants hold exactly (`Simplify` to the zero matrix) for
+    repeated nonzero, repeated zero, complex, tall and wide cases.
   - When BLAS/LAPACK is unavailable at build time (`USE_LAPACK=0`),
     machine-precision inputs transparently route to the symbolic
     kernel; similarly `USE_MPFR=0` routes MPFR inputs to symbolic.
@@ -248,16 +291,16 @@ expr_free(res) - the evaluator owns `res` and frees it on a non-NULL return (MEM
 
 ## References
 
-**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/)
+**See also:** [SparseArray](../../data-structures/SparseArray/), [Eigensystem](../../linear-algebra/Eigensystem/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Root](../../solutions-of-equations/Root/), [Simplify](../../simplification/Simplify/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013).
 - J. Demmel and K. Veselić, "Jacobi's Method is More Accurate than QR", SIAM J. Matrix Anal. Appl. 13 (1992).
 - Source: [`src/linalg/svdecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/svdecomp.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 - Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 - Tests: [`tests/test_singularvaluedecomposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_singularvaluedecomposition.c)
-- Tests: [`tests/test_singularvaluedecomposition_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_singularvaluedecomposition_machine.c)
-- Tests: [`tests/test_singularvaluedecomposition_mpfr.c`](https://github.com/stblake/mathilda/blob/main/tests/test_singularvaluedecomposition_mpfr.c)
 
 ## Notes & additional examples
 

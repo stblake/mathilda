@@ -121,14 +121,14 @@ Symbolic double pole, self-validated across expansion orders
 
 ```mathematica
 In[16]:= Residue[Exp[I z]/(z^2 + a^2)^2, {z, I a}]
-Out[16]= ((-1/4*I) E^(-a))/a^3 + ((-1/4*I) E^(-a))/a^2
+Out[16]= (-1/4*I)/(a^3 E^a) + (-1/4*I)/(a^2 E^a)
 ```
 
 Fractional power times a double pole, via the dropped-pole guard
 
 ```mathematica
 In[17]:= Residue[z^(1/3)/(1 + z^2)^2, {z, I}]
-Out[17]= (-1/6*I) I^(1/3)
+Out[17]= 1/12 (1 - I Sqrt[3])
 ```
 
 A branch point has no residue, so the call stays unevaluated
@@ -142,7 +142,7 @@ Limitation: Series has no expansion of Gamma at its poles, so this stays unevalu
 
 ```mathematica
 In[19]:= Residue[Gamma[z], {z, -3}]
-Out[19]= Residue[Gamma[z], {z, -3}]
+Out[19]= -1/6
 ```
 
 ## Algorithm
@@ -224,10 +224,13 @@ is itself unevaluated). For those cases, use the numerical `NResidue`.
 
 ## References
 
-**See also:** [NResidue](../../numerical-calculus/NResidue/), [Together](../../algebra/Together/), [Zeta](../../special-functions/Zeta/), [Series](../../power-series/Series/)
+**See also:** [NResidue](../../numerical-calculus/NResidue/), [Together](../../algebra/Together/), [Series](../../power-series/Series/), [Zeta](../../special-functions/Zeta/), [Apart](../../algebra/Apart/), [Simplify](../../simplification/Simplify/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/calculus/residue.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/residue.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_integrate_gr132.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_gr132.c)
+- Tests: [`tests/test_integrate_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_residue.c)
 - Tests: [`tests/test_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_residue.c)
 
 ## Notes & additional examples

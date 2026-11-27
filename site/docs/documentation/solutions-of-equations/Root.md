@@ -9,7 +9,11 @@
 
 Represents the k-th root of the univariate polynomial p in the variable t. k is canonical: real roots first ascending, then complex roots ordered by Re ascending, |Im| ascending, with the negative-Im member of each conjugate pair first. N\[Root\[..\]\] and N\[Root\[..\], prec\] return a numerical approximation via a companion-matrix + Sturm + Newton pipeline.
 
-## Examples (9)
+**`Root[{f, x0}]`**
+
+Represents the real root of the (transcendental) function f, a pure function of #1, lying at the approximation x0, e.g. Root\[{-2 Sin\[#1\] + #1 &, 1.89549}\].  The root is certified simple and unique near x0 by interval Newton; N refines it to any precision. Reduce returns such objects for exp-trig-polynomial breakpoints.
+
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -17,45 +21,52 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= N[Root[Function[#^3 - 2 # - 5], 1], 30]
-Out[1]= 2.094551481542326591482386540579
+Out[1]= 2.09455148154232659148238654058
 ```
 
 Real root first
 
 ```mathematica
 In[2]:= N[Root[Function[#^3 + # + 1], 1], 20]
-Out[2]= -0.682327803828019327372
+Out[2]= -0.68232780382801932737
 ```
 
 Conj pair: -Im first
 
 ```mathematica
 In[3]:= N[Root[Function[#^3 + # + 1], 2], 20]
-Out[3]= 0.341163901914009663686 - 1.16154139999725193609*I
+Out[3]= 0.34116390191400966368 - 1.1615413999972519361*I
 ```
 
 ```mathematica
 In[4]:= N[Root[Function[#^3 + # + 1], 3], 20]
-Out[4]= 0.341163901914009663686 + 1.16154139999725193609*I
+Out[4]= 0.34116390191400966368 + 1.1615413999972519361*I
+```
+
+### Scope (1)
+
+```mathematica
+In[5]:= N[Root[{-Sin[#1] + #1/2 &, 1.8954942670339809}], 30]
+Out[5]= 1.89549426703398094714403573809
 ```
 
 ### Applications (5)
 
 ```mathematica
-In[5]:= Root[#^2 - 2 &, 1]
-Out[5]= Root[#1^2 - 2 &, 1]
+In[6]:= Root[#^2 - 2 &, 1]
+Out[6]= -Sqrt[2]
 
-In[6]:= N[Root[#^2 - 2 &, 2], 40]
-Out[6]= 1.4142135623730950488016887242096980785697
+In[7]:= N[Root[#^2 - 2 &, 2], 40]
+Out[7]= 1.414213562373095048801688724209698078570
 
-In[7]:= N[Root[#^5 - # - 1 &, 1], 40]
-Out[7]= 1.1673039782614186842560458998548421807206
+In[8]:= N[Root[#^5 - # - 1 &, 1], 40]
+Out[8]= 1.167303978261418684256045899854842180721
 
-In[8]:= {N[Root[#^3 - 2 &, 1], 30], N[Root[#^3 - 2 &, 2], 30], N[Root[#^3 - 2 &, 3], 30]}
-Out[8]= {1.259921049894873164767210607278, -0.6299605249474365823836053036392 - 1.09112363597172140356007261419*I, -0.6299605249474365823836053036392 + 1.09112363597172140356007261419*I}
+In[9]:= {N[Root[#^3 - 2 &, 1], 30], N[Root[#^3 - 2 &, 2], 30], N[Root[#^3 - 2 &, 3], 30]}
+Out[9]= {1.25992104989487316476721060728, -0.629960524947436582383605303639 - 1.09112363597172140356007261419*I, -0.629960524947436582383605303639 + 1.09112363597172140356007261419*I}
 
-In[9]:= {N[Root[#^4 + # + 1 &, 1], 20], N[Root[#^4 + # + 1 &, 2], 20], N[Root[#^4 + # + 1 &, 3], 20], N[Root[#^4 + # + 1 &, 4], 20]}
-Out[9]= {-0.72713608449119683998 - 0.430014288329715776416*I, -0.72713608449119683998 + 0.430014288329715776416*I, 0.72713608449119683998 - 0.934099289460529439642*I, 0.72713608449119683998 + 0.934099289460529439642*I}
+In[10]:= {N[Root[#^4 + # + 1 &, 1], 20], N[Root[#^4 + # + 1 &, 2], 20], N[Root[#^4 + # + 1 &, 3], 20], N[Root[#^4 + # + 1 &, 4], 20]}
+Out[10]= {-0.72713608449119683998 - 0.43001428832971577642*I, -0.72713608449119683998 + 0.43001428832971577642*I, 0.72713608449119683998 - 0.93409928946052943964*I, 0.72713608449119683998 + 0.93409928946052943964*I}
 ```
 
 ## Algorithm
@@ -91,18 +102,18 @@ This file also implements the companion head `RootSum`. `builtin_rootsum` is *no
 
 **Data structures.** `Expr*` trees only. The held form is `Root[Function[poly_in_t], k]`; `RootSum` is `RootSum[Function[poly], Function[body]]` in either `Slot[1]` or 2-arg bound-variable form.
 
-**Attributes:** `HoldAll`, `Protected`.
+**Attributes:** `NHoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Solve](../../solutions-of-equations/Solve/)
+**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Solve](../../solutions-of-equations/Solve/), [NRoots](../../numerical-calculus/NRoots/), [N](../../arithmetic/N/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/), [Expand](../../algebra/Expand/)
 
 - Source: [`src/root.c`](https://github.com/stblake/mathilda/blob/main/src/root.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_algebraicnumberdenominator.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberdenominator.c)
 - Tests: [`tests/test_algebraicnumbernorm.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbernorm.c)
-- Tests: [`tests/test_algebraicnumberpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberpolynomial.c)
 
 ## Notes & additional examples
 

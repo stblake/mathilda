@@ -7,13 +7,13 @@
 
 **`MatrixPower[m, n]`**
 
-gives the n-th matrix power of the square matrix m. MatrixPower\[m, n, v\] gives the n-th matrix power of the matrix m applied to the vector v. When n is negative, MatrixPower finds powers of the inverse of the matrix m. MatrixPower\[m, 0\] gives IdentityMatrix\[Length\[m\]\]. Fractional matrix powers are not currently supported.
+gives the n-th matrix power of the square matrix m. MatrixPower\[m, n, v\] gives the n-th matrix power of the matrix m applied to the vector v. When n is negative, MatrixPower finds powers of the inverse of the matrix m. MatrixPower\[m, 0\] gives IdentityMatrix\[Length\[m\]\]. A non-integer (rational, real, complex or symbolic) n gives the principal power, exp(n log m).
 
-## Examples (17)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (10)
+### Basic examples (12)
 
 ```mathematica
 In[1]:= MatrixPower[{{a, b}, {c, d}}, 2]
@@ -45,32 +45,75 @@ Out[9]= {{1, 0}, {0, 1}}
 
 In[10]:= MatrixPower[{{5}}, -2]
 Out[10]= {{1/25}}
+
+In[11]:= MatrixPower[{{2, 1}, {1, 2}}, 1/2]
+Out[11]= {{1/2 + 1/2 Sqrt[3], -1/2 + 1/2 Sqrt[3]}, {-1/2 + 1/2 Sqrt[3], 1/2 + 1/2 Sqrt[3]}}
+
+In[12]:= MatrixPower[{{1., 2.}, {3., 4.}}, 0.5]
+Out[12]= {{0.553689 + 0.464394*I, 0.806961 - 0.212426*I}, {1.21044 - 0.31864*I, 1.76413 + 0.145754*I}}
 ```
 
 ### Applications (7)
 
 ```mathematica
-In[11]:= MatrixPower[{{1, 1}, {0, 1}}, 3]
-Out[11]= {{1, 3}, {0, 1}}
+In[13]:= MatrixPower[{{1, 1}, {0, 1}}, 3]
+Out[13]= {{1, 3}, {0, 1}}
 
-In[12]:= MatrixPower[{{2, 0}, {0, 3}}, 2]
-Out[12]= {{4, 0}, {0, 9}}
+In[14]:= MatrixPower[{{2, 0}, {0, 3}}, 2]
+Out[14]= {{4, 0}, {0, 9}}
 
-In[13]:= MatrixPower[{{2, 0}, {0, 4}}, -1]
-Out[13]= {{1/2, 0}, {0, 1/4}}
+In[15]:= MatrixPower[{{2, 0}, {0, 4}}, -1]
+Out[15]= {{1/2, 0}, {0, 1/4}}
 
-In[14]:= MatrixPower[{{2, 0}, {0, 3}}, 2, {1, 1}]
-Out[14]= {4, 9}
+In[16]:= MatrixPower[{{2, 0}, {0, 3}}, 2, {1, 1}]
+Out[16]= {4, 9}
 
-In[15]:= MatrixPower[{{2, 1}, {0, 2}}, -2]
-Out[15]= {{1/4, -1/4}, {0, 1/4}}
+In[17]:= MatrixPower[{{2, 1}, {0, 2}}, -2]
+Out[17]= {{1/4, -1/4}, {0, 1/4}}
 
-In[16]:= MatrixPower[{{0, 1}, {1, 1}}, 10]
-Out[16]= {{34, 55}, {55, 89}}
+In[18]:= MatrixPower[{{0, 1}, {1, 1}}, 10]
+Out[18]= {{34, 55}, {55, 89}}
 
-In[17]:= MatrixPower[{{0, 1}, {1, 1}}, 10][[1, 2]] == Fibonacci[10]
-Out[17]= True
+In[19]:= MatrixPower[{{0, 1}, {1, 1}}, 10][[1, 2]] == Fibonacci[10]
+Out[19]= True
 ```
+
+## Options & behaviour
+
+### MatrixPower: negative powers of a singular matrix
+`MatrixPower[m, -k]` says `MatrixPower::sing` (not `Inverse::sing`) when `m` is
+singular, and for a machine matrix already when its 1-norm rcond is below
+`100 eps` (probed: `2.22*^-14` is singular, `2.3*^-14` is not); between that and
+`10^6 eps` it answers with `Inverse::luc`, as the reference does. An MPFR matrix
+keeps its precision through the inverse.
+
+- An integer exponent past int64 (`10^30`) takes the closed form of the matrix-function path: `MatrixPower[{{1, 1}, {0, 1}}, 10^30]` is `{{1, 10^30}, {0, 1}}`; a growing entry overflows through `Power` (`Overflow[]`).
+- A List exponent is no exponent: `MatrixPower[m, {2, 3}]` stays unevaluated.
+
+## Algorithm
+
+MatrixPower[m, e] and MatrixPower[m, e, v].
+
+Implements integer matrix exponentiation via square-and-multiply. Negative exponents are handled by composing with Inverse[m] (which lives
+
+```text
+in matinv.c).  Any other exponent (rational, real, complex, symbolic) is
+```
+
+the principal power, handed to matfunc_matrixpower (matfunc.c).
+
+## Performance
+
+Against other systems, from the benchmark suite (same input, results cross-checked for agreement):
+
+| case | Mathilda | Wolfram | Python |
+|---|---:|---:|---:|
+| Eigenvalues 600x600 (general) | 270 s | 163 s | 79.2 s |
+| SingularValueDecomposition 400x400 | 23.6 s | 45.7 s | 8.93 s |
+| QRDecomposition 400x400 | 7.98 s | 18.6 s | 2.46 s |
+| Inverse 600x600 | 2.38 s | 5.72 s | 2.85 s |
+| LinearSolve 600x600 | 1.27 s | 2.66 s | 1.22 s |
+| Det 600x600 | 1.12 s | 2.84 s | 1.17 s |
 
 ## Implementation notes
 
@@ -90,22 +133,42 @@ Out[17]= True
   is materialised first and stays exact, because the exact fourth power of an
   integer matrix is an integer matrix and a float64 buffer cannot hold one past
   2^53.
-- Fractional matrix powers are not currently supported and generate a warning.
+- **Non-integer exponents** (rational, real, complex or symbolic `n`) give the
+  principal power, `exp(n log m)`, through the [MatrixFunction](#matrixfunction)
+  machinery (`src/linalg/matfunc.c`): an exact matrix with an exact or symbolic
+  `n` uses its Jordan form (`MatrixPower[{{2, 1}, {0, 2}}, s]` is
+  `{{2^s, 2^(-1 + s) s}, {0, 2^s}}`); a machine matrix uses the complex Schur
+  form -- the Bjorck--Hammarling square root for `n == 1/2`, Schur--Parlett with
+  the closed-form derivatives of `z^n` otherwise; an MPFR matrix keeps its
+  precision (Denman--Beavers square roots, `exp(n log m)`). An exact matrix with
+  a machine `n` is computed in machine arithmetic. A real matrix whose power is
+  real (no eigenvalue on the negative real axis) gets a real answer; a negative
+  eigenvalue gives the principal complex power. A real exponent always takes
+  this route, even an integer-valued one (`MatrixPower[m, 2.]`), as in the
+  reference; the integer path is unchanged.
+- `MatrixPower::zegev` for a negative power of a singular machine matrix;
+  `MatrixPower::nosol` when a zero eigenvalue sits in a Jordan block
+  (`MatrixPower[{{0., 1.}, {0., 0.}}, 0.5]`); the exact nilpotent case stays
+  unevaluated without a message, as in the reference.
+- Compile: `MatrixPower[m, s]` lowers for a real or complex rank-2 `m` and an
+  integer OR real `s` (the A_NDFN trailing argument may be a Real register);
+  when a real matrix's power is complex the compiled call declines to the
+  interpreter, which gives the complex answer.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Dot](../../linear-algebra/Dot/)
+**See also:** [Dot](../../linear-algebra/Dot/), [Power](../../arithmetic/Power/)
 
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — powers of matrices.
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — repeated multiplication and inversion.
 - Source: [`src/linalg/matpow.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/matpow.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
 - Tests: [`tests/test_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_parallelmixedtower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedtower.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 
 ## Notes & additional examples
 

@@ -94,8 +94,8 @@ An unknown source or target vertex leaves the call unevaluated.
 - An out-of-range hyperedge index or an unknown vertex leaves the call
   unevaluated.
 - Benchmark (experiment 96), single source on 10⁵ hyperedges:
-  `HyperedgeDistance` 2.8 ms warm / 3.3 ms cold (Mathematica 7255 ms, xgi
-  1048 ms); `HypergraphDistance` 2.9 ms warm / 3.5 ms cold (Mathematica
+  `HyperedgeDistance` 2.8 ms warm / 3.3 ms cold (the reference 7255 ms, xgi
+  1048 ms); `HypergraphDistance` 2.9 ms warm / 3.5 ms cold (the reference
   5791 ms, xgi 1057 ms).
 
 **Attributes:** `Protected`.

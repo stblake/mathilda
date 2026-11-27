@@ -1,7 +1,7 @@
 # EndOfFile
 
-!!! note "Status: Experimental"
-    present and registered, but lightly documented and not yet covered by dedicated tests.
+!!! success "Status: Stable"
+    documented, exercised by the test suite and/or worked examples, with no known limitations recorded.
 
 ## Description
 
@@ -55,7 +55,7 @@ stream incrementally tests for it to know when to stop — `While[(x = Read[s, W
 EndOfFile, ...]`. It is a plain marker value with no numeric or structural meaning of its
 own.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

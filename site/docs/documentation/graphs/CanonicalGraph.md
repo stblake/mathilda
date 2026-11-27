@@ -93,9 +93,9 @@ as in Mathematica.
 
 - `Protected`; unevaluated on a non-graph.
 - `CanonicalGraph[g] === CanonicalGraph[h]` iff `g` and `h` are isomorphic.
-- The particular representative differs from Mathematica's (both are
+- The particular representative differs from the reference's (both are
   arbitrary).
-- Properties such as `EdgeWeight` are dropped, as in Mathematica.
+- Properties such as `EdgeWeight` are dropped, as in the reference.
 - Canonical labeling keeps the best leaf by (trace, relabeled graph) with
   automorphism pruning (leaf and internal-node automorphisms, jump-back,
   first-path orbits) on the `IsomorphicGraphQ` engine. Directed and mixed graphs

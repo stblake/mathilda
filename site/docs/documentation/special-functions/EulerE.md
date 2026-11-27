@@ -50,7 +50,7 @@ In[6]:= Sum[EulerE[2 k] / (2 k)! Pi^(2 k), {k, 0, 5}]
 Out[6]= 1 - 1/2 Pi^2 + 5/24 Pi^4 - 61/720 Pi^6 + 277/8064 Pi^8 - 50521/3628800 Pi^10
 
 In[7]:= N[EulerE[5, 1/3], 40]
-Out[7]= -0.24897119341563786008230452674897119341565
+Out[7]= -0.2489711934156378600823045267489711934156
 ```
 
 ## Algorithm
@@ -122,6 +122,8 @@ Attributes: Listable, Protected.
 - DLMF §24.2, §24.4 — Euler numbers and polynomials: generating function 2 e^{xt}/(e^t+1), E_n = 2^n E_n(1/2), and the recurrence for E_{2m}.
 - Source: [`src/special_functions/eulere.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/eulere.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_eulere.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eulere.c)
 - Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
 

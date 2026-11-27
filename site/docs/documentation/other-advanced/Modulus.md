@@ -58,7 +58,7 @@ mis-factored), and the default `Modulus -> 0` means the ordinary integer ring. T
 option is inert outside a head that reads it: `Modulus` on its own just evaluates to
 itself.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

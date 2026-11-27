@@ -67,10 +67,11 @@ not pre-evaluated; it requires exactly two arguments.
 
 ## References
 
-**See also:** [AddTo](../../assignment-and-rules/AddTo/), [SubtractFrom](../../assignment-and-rules/SubtractFrom/), [TimesBy](../../assignment-and-rules/TimesBy/), [HoldFirst](../../other-advanced/HoldFirst/), [Part](../../data-structures/Part/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Increment](../../assignment-and-rules/Increment/)
+**See also:** [AddTo](../../assignment-and-rules/AddTo/), [SubtractFrom](../../assignment-and-rules/SubtractFrom/), [TimesBy](../../assignment-and-rules/TimesBy/), [Part](../../data-structures/Part/), [Increment](../../assignment-and-rules/Increment/), [Decrement](../../assignment-and-rules/Decrement/), [PreIncrement](../../assignment-and-rules/PreIncrement/), [PreDecrement](../../assignment-and-rules/PreDecrement/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 
 ## Notes & additional examples
 

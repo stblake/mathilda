@@ -11,7 +11,7 @@ gives the q-Pochhammer symbol prod\_{k=0}^{n-1} (1 - a q^k).
 
 **`QPochhammer[a, q]`**
 
-gives the infinite q-Pochhammer (a;q)\_Inf for |q|\<1. The finite form is exact/symbolic for a non-negative integer n; the infinite form evaluates for machine-real a, q. Listable, NumericFunction.
+gives the infinite q-Pochhammer (a;q)\_Inf for |q|\<1. The finite form is exact/symbolic for an integer n (n \< 0 gives 1/prod\_{k=1}^{-n} (1 - a q^-k)); a non-integer n with an inexact argument is (a;q)\_Inf/(a q^n;q)\_Inf. The infinite form evaluates for inexact a, q: machine real, complex, or arbitrary precision. Listable, NumericFunction.
 
 ## Examples (5)
 
@@ -69,12 +69,9 @@ machine / MPFR precision for inexact a, q (so N works through it).  A
 
 symbolic / non-integer n is left unevaluated -- which is exactly what Product relies on to emit QPochhammer[a, q, n] as a closed form.
 
-Infinite form (2 args): evaluated for machine-real a, q with |q| < 1 by
+Infinite form (2 args): evaluated for machine-real a, q with |q| < 1 by the shared kernel sf_machine_qpochhammer (also the NDArray / Compile one), and for complex or arbitrary-precision a, q through arb at the call's precision. Symbolic or |q| >= 1 inputs stay unevaluated.
 
-```text
-accumulating factors until they fall below machine epsilon.  Symbolic or
-|q| >= 1 inputs stay unevaluated.
-```
+A negative integer n gives 1 / prod_{k=1}^{|n|} (1 - a q^-k); a non-integer n, with an inexact argument, (a; q)_inf / (a q^n; q)_inf.
 
 Memory: honours the builtin ownership contract (never frees res).
 
@@ -107,15 +104,15 @@ to 100000 factors. `Compile[]` lowers at both scalar and rank-1 array shapes
 
 ## References
 
-**See also:** [Product](../../calculus/Product/)
+**See also:** [Product](../../calculus/Product/), [Compile](../../control-flow/Compile/)
 
 - DLMF §17.2 — q-series and the q-Pochhammer symbol (q-shifted factorial).
 - Source: [`src/special_functions/qpochhammer.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/qpochhammer.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_product.c`](https://github.com/stblake/mathilda/blob/main/tests/test_product.c)
-- Tests: [`tests/test_product_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_product_special.c)
-- Tests: [`tests/test_sum_product_families.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum_product_families.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_mixed_numericalize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mixed_numericalize.c)
 
 ## Notes & additional examples
 

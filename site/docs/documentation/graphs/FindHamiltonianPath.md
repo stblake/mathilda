@@ -86,7 +86,7 @@ polled against the `TimeConstrained` deadline, leaves the call unevaluated when
 exhausted — never a wrong "no".
 
 - `Protected`; unevaluated on a non-graph.
-- The one-vertex graph gives `{}`, as in Mathematica.
+- The one-vertex graph gives `{}`, as in the reference.
 - Paths reduce to cycles through an added vertex and use the
   `FindHamiltonianCycle` engine (exact; polls `TimeConstrained`).
 

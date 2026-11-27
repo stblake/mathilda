@@ -52,6 +52,10 @@ In[7]:= EdgeCount[CycleGraph[4]] == Length[EdgeList[CycleGraph[4]]]
 Out[7]= True
 ```
 
+## Algorithm
+
+edgelist.c - EdgeList[g] / EdgeList[g, patt]: the graph's edges (canonical Directed/UndirectedEdge form), in order (those matching patt, for the two-argument form). g may also be a list of edges (see graph_coerce). NULL (unevaluated) if g is not a graph (a Hypergraph goes to its own reader). Memory (SPEC section 4): returns a fresh copy; the evaluator frees res.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_edge_list` validates `g` and returns a deep copy of the
@@ -83,10 +87,10 @@ disturbing the graph. No adjacency structure is consulted.
 
 - Source: [`src/graph/edgelist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/edgelist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
-- Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples
 

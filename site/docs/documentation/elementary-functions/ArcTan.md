@@ -49,7 +49,7 @@ In[7]:= Integrate[ArcTan[x], x]
 Out[7]= x ArcTan[x] - 1/2 Log[1 + x^2]
 
 In[8]:= N[16 ArcTan[1/5] - 4 ArcTan[1/239], 40]
-Out[8]= 3.1415926535897932384626433832795028841971
+Out[8]= 3.141592653589793238462643383279502884197
 ```
 
 ## Implementation notes
@@ -64,10 +64,10 @@ Out[8]= 3.1415926535897932384626433832795028841971
 
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_arc_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_arc_exact.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 
 ## Notes & additional examples
 

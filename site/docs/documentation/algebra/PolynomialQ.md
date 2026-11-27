@@ -56,6 +56,10 @@ In[8]:= PolynomialQ[x^2 + y/x, x]
 Out[8]= False
 ```
 
+## Options & behaviour
+
+**`` Internal`RationalFunctionQ ``** (v0.6139). `` Internal`RationalFunctionQ[expr, vars] `` is `True` when `expr` is a rational function of `vars` (one variable or a list). That means it is built from `Plus`, `Times` and integer powers of the variables and of subexpressions free of them. `Sin[x]` is a coefficient for `D`; `Sqrt[D]`, `D^2.5`, `2^D`, `f[D]`, a list or an equation are not rational in `D`. A variable may be compound. Called with one argument it gives `::argr` and stays unevaluated. FeynCalc's `PaVeLimitTo4` checks its `D`-dependent prefactors with it.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_polynomialq` is a structural predicate. It normalises the second
@@ -76,11 +80,14 @@ containing a variable in a non-polynomial position (e.g. `Sin[x]`, `1/x`, `x^(1/
 
 ## References
 
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [D](../../calculus/D/)
+
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
-- Tests: [`tests/test_risch_canonical.c`](https://github.com/stblake/mathilda/blob/main/tests/test_risch_canonical.c)
-- Tests: [`tests/test_rootreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_rootreduce.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_bronstein_perf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_perf.c)
+- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
+- Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
 
 ## Notes & additional examples
 

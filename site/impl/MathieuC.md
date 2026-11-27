@@ -1,0 +1,15 @@
+---
+references:
+  - "NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation)."
+source:
+  - src/special_functions/mathieu.c
+  - src/special_functions/sf_machine_mathieu.c
+  - src/special_functions/mathieu_arb.c
+  - src/flint_num_bridge.c
+  - src/ndkernels.c
+---
+**Algorithm.** `builtin_mathieuc` is `mathieu_builtin(res, "MathieuC", 0, 0)`, the driver shared by all four Mathieu heads. It tries, in order: `mathieu_ndarray` for a packed/`NDArray` `z` with constant machine `a`, `q`; `mathieu_exact` (the `q = 0` closed forms and the parity rule on a superficially negative `z`); then, for inexact numeric arguments, the machine helper `sf_machine_mathieu_fn` when the lowest input precision is at most 53 bits, else the arb kernel `flint_num_mathieu` -> `mathieu_acb`. The value is the cosine Floquet sum `Sum[c_k Cos[(nu + 2k) z]]`. A plan per `(a, q)` (`build_plan`) finds the characteristic exponent `nu` from Hill's determinant (`mth_hill_cos`, or `mth_monodromy_cos` by RK4 when Hill's determinant cancels at large `q`), picks the representative with `pick_nu`, refines it by Newton on the continued-fraction consistency function (`consistency_g`), finds the dominant coefficient by inverse iteration (`dominant_index`), and builds the coefficients from two Miller sweeps glued there (`glue_coefficients`; `glue_integer` when `nu` is an integer, i.e. `a` is a characteristic value). Generic `nu` is normalised to `Sum[c_k^2] = 1`; an integer `nu` takes the DLMF normalisation. `eval_plan` sums the series by Horner in `E^(2 I z)` (a single real pass on the real stable path); the odd functions use `taylor_eval` for small `|z|`. When the machine plan declines (Floquet-sum cancellation, a degenerate normalisation), the 53-bit ball kernel answers and is demoted to a machine number.
+
+**Data structures.** `MathieuPlan` holds `a`, `q`, `nu`, the dominant index `m` and the coefficient window `c_{lo .. lo+n-1}` (to about `1e-300`), with flags for the real hot path and for purely imaginary normalised values. Plans live in a two-slot thread-local cache `g_plans[2]` keyed on the bit patterns of `(Re a, Im a, Re q, Im q)` (`key_of` / `get_plan`), so a sweep over `z` at fixed `(a, q)` builds one plan. The arb kernel (`mathieu_arb.c`) runs the same steps on `acb` balls, with a per-index precision profile (`profile_build`) and Clenshaw/Miller recurrences evaluated on midpoints with an a-priori error bound.
+
+**Complexity / limits.** A new `(a, q)` plan costs tens of microseconds; each further `z` is one short sum (about 80 ns real, 200 ns complex). Packed and `NDArray` `z` loop over `sf_machine_mathieu_fn` directly, and `Compile[]` lowers the head at scalar and rank-1 shapes through the same helper, so the scalar, buffer and compiled answers agree bit for bit. All-exact numeric arguments stay unevaluated. Far from the real axis the arb kernel switches to a Bessel-series continuation (`far_plan` / `far_eval`); beyond `|Im z|` of about 2048 the call declines. In instability bands or for complex `a`, `q` the analytic normalisation `Sum[c_k^2] = 1` fixes the function only up to that convention.

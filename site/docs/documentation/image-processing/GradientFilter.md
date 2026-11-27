@@ -7,7 +7,7 @@
 
 **`GradientFilter[image]`**
 
-gives the gradient magnitude Sqrt\[dx^2 + dy^2\], using the normalised Sobel derivatives of DerivativeFilter. The magnitude rather than |dx| + |dy| because it is ROTATION INVARIANT: an edge at 45 degrees reports the same strength as one at 0, where the absolute sum would report it sqrt(2) times stronger and so bias every downstream threshold by orientation. A colour image is reduced to luminance first and differentiated once, rather than differentiated per channel and combined by some arbitrary rule.
+gives the gradient magnitude Sqrt\[dx^2 + dy^2\], using the normalised Sobel derivatives of DerivativeFilter. GradientFilter\[image, r\] and GradientFilter\[image, {r, sigma}\] use the derivatives of a Gaussian of pixel radius r (standard deviation sigma, default r/2), normalised so a ramp of slope s gives s. The magnitude rather than |dx| + |dy| because it is ROTATION INVARIANT: an edge at 45 degrees reports the same strength as one at 0, where the absolute sum would report it sqrt(2) times stronger and so bias every downstream threshold by orientation. A colour image is reduced to luminance first and differentiated once, rather than differentiated per channel and combined by some arbitrary rule.
 
 ## Examples (4)
 
@@ -70,8 +70,11 @@ buffer — `make check-image-packing`).
 
 ## References
 
+**See also:** [DerivativeFilter](../../image-processing/DerivativeFilter/), [GaussianFilter](../../image-processing/GaussianFilter/)
+
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

@@ -20,13 +20,13 @@ In[1]:= EllipticK[0]
 Out[1]= 1/2 Pi
 
 In[2]:= N[EllipticK[1/2], 25]
-Out[2]= 1.8540746773013719184338503
+Out[2]= 1.854074677301371918433850
 
 In[3]:= D[EllipticF[phi, m], phi]
 Out[3]= 1/Sqrt[1 - m Sin[phi]^2]
 
 In[4]:= N[EllipticPi[3/2, ArcSin[Sqrt[2] Sqrt[1/(1 + 7/5)]], 1/2], 20]
-Out[4]= 0.987739699728522080208 - 2.7206990463513267759*I
+Out[4]= 0.98773969972852208021 - 2.7206990463513267759*I
 
 In[5]:= EllipticK[2.]
 Out[5]= 1.31103 - 1.31103*I
@@ -69,7 +69,7 @@ The same number to 30 digits, through Arb
 
 ```mathematica
 In[11]:= N[EllipticK[1/2], 30]
-Out[11]= 1.854074677301371918433850347195
+Out[11]= 1.85407467730137191843385034720
 ```
 
 A dedicated kernel: the generic Taylor path hits 0/0 here
@@ -83,7 +83,7 @@ Past the branch point at m = 1 the value is complex
 
 ```mathematica
 In[13]:= N[EllipticK[9/5], 20]
-Out[13]= 1.41933775128651291929 - 1.348846512193268578*I
+Out[13]= 1.4193377512865129193 - 1.3488465121932685780*I
 ```
 
 A machine m past the cut gets a machine Complex: the limit from below, from the complex AGM kernel
@@ -97,7 +97,7 @@ Cross-check by the reciprocal-parameter identity K(m) = (K(1/m) - I K(1 - 1/m))/
 
 ```mathematica
 In[15]:= N[(EllipticK[1/2] - I EllipticK[1/2])/Sqrt[2], 20]
-Out[15]= 1.31102877714605990523 - 1.31102877714605990523*I
+Out[15]= 1.3110287771460599052 - 1.3110287771460599052*I
 ```
 
 Complex parameter at machine precision: AGM in raw double re/im
@@ -132,14 +132,14 @@ Here dK/dm ~ 2^56, and all 20 digits are still right
 
 ```mathematica
 In[20]:= N[EllipticK[1 - 10^-17], 20]
-Out[20]= 20.9582676515692789829
+Out[20]= 20.958267651569278983
 ```
 
 The parameter derivative, in terms of E and K themselves
 
 ```mathematica
 In[21]:= D[EllipticK[m], m]
-Out[21]= (EllipticE[m] - EllipticK[m] (1 - m))/(2 m (1 - m))
+Out[21]= (EllipticE[m] - (1 - m) EllipticK[m])/(2 (1 - m) m)
 ```
 
 Certified: K is increasing in m below 1
@@ -155,6 +155,22 @@ Real in, Real out -- so the result packs
 In[23]:= Precision[EllipticK[0.5]]
 Out[23]= MachinePrecision
 ```
+
+## Options & behaviour
+
+**Known deficiencies** (found by the integration shootout, 2026-11-12; reproducer in
+`tasks/elliptic_branch_cut_deficiencies/`). Both occur where `1 - m Sin[phi]^2` is
+exactly `-1`, on the branch cut of the integrand:
+- `N[EllipticF[ArcSin[Sqrt[1 + I Sqrt[3]]], (1 - I Sqrt[3])/2], 30]` returns
+  `0.3937261347... + 1.4694059390... I`. The machine-precision value, mpmath's
+  `ellipf` and the reference system all give `1.8663879592... + 0.7907081549... I`.
+  The arbitrary-precision path takes the other side of the cut, so the two
+  precisions disagree. An exact input also emits `N::meprec`.
+- `N[EllipticPi[-I/Sqrt[3], phi, (1 - I Sqrt[3])/2], 20]` does not return when
+  phi is the same amplitude spelled `ArcSin[Sqrt[(-1 + (-1)^(2/3))/(1/2 + (-1)^(2/3))]]`.
+  Spelled `ArcSin[Sqrt[1 + I Sqrt[3]]]`, it answers. The same call on 30-digit numbers answers
+  `2.3118298015... - 0.2402478141... I` in 0.07 s. The likely cause is that N raises
+  the precision repeatedly against an indeterminate Arb ball.
 
 ## Implementation notes
 
@@ -233,6 +249,43 @@ a dedicated kernel rather than Taylor-via-`D`, because `d/dm K` at `m = 0` is
     crosses `sin²t = 1/n`. It is not a real principal value — `Π(3/2 | 1/2)` is
     `−0.456720313453 − 2.72069904635 i`, mpmath and Arb agreeing — so the machine
     kernel declines there and Arb answers.
+- **Values on a cut, and the incomplete forms' Carlson assembly**
+  (`nb_ell_*` in `src/flint_num_bridge.c`, `nbc_elliptic` in `src/numeric.c`).
+  The incomplete integrals are assembled from Carlson's forms on the strip
+  `|Re φ| ≤ π/2` — `F = s R_F(x, y, 1)`, `E = s R_F − (m/3) s³ R_D`,
+  `Π = s R_F + (n/3) s³ R_J(x, y, 1, p)`, `s = sin φ`, `x = cos²φ`,
+  `y = 1 − m sin²φ`, `p = 1 − n sin²φ` — plus the quasi-period; this is Arb's
+  own construction (bit-identical on 3000 random complex triples), so values off
+  the cuts are unchanged. It is the integral along the straight segment in
+  `v = sin t`, so its cuts are where `x`, `y` or `p` is on `(−∞, 0]`.
+  - **Convention.** On a cut the value is the limit from `Im x, Im y, Im p > 0`
+    — for real φ, `m → m − i0` and `n → n − i0`, the placement real arguments
+    already had; the complete forms follow the same rule on `m ≥ 1`, `n ≥ 1`.
+    Where `Re φ` is an odd multiple of `π/2` (`EllipticF[ArcSin[2], m]`) `x` is
+    on its cut and the side picks the quasi-period shift: the one that keeps φ
+    inside the strip as φ moves in the direction giving `Im x` that sign. Checked
+    against the defining integral moved to the named side (`NIntegrate`, 20
+    digits) for `Π` on `p`, `F`/`E` on `y`, `K` on `m = 3` and real `n > 1`
+    (path indented below the pole).
+  - **Exact arguments on a cut.** An exact argument can put `x`, `y` or `p`
+    exactly on the cut (the antiderivative of `1/((x − 3)√(1 + x³))` carries
+    `EllipticPi[4/(1 + (-1)^(1/3)), ArcSin[√((1 + (-1)^(1/3))/(1 + x))], (1 − i√3)/2]`
+    with `p = (x − 3)/(x + 1) < 0` on `−1 < x < 3`). `N` decides the side
+    exactly — qqbar's sign of the exact quantity's imaginary part, else a
+    precision climb on the quantity alone up to `$MaxExtraPrecision` — instead
+    of by a rounding residue: `N[.., 30]` and `N[.., 40]` used to differ
+    (`0.45997 − 1.49460 i` against `−0.34896 + 1.52434 i`). The complete heads'
+    argument cuts join the existing exact-argument rule for `Sqrt`/`Log`/`ArcSin`.
+  - **Speed.** `R_J` takes Carlson's duplication directly for real
+    non-negative `x, y` or a conjugate pair `y = x̄` with `z > 0` (proven cases;
+    a pair conjugate to within `2⁻⁽ⁱⁿᵇ⁻⁸⁾` is symmetrised), and for `p` exactly on
+    `(−∞, 0)` the Cauchy principal value of DLMF 19.20.14 less the half residue
+    `3πi/(2√((x−p)(y−p)(z−p)))`; Arb's numerical integration is left only for
+    the general complex case. The example above: machine 120 ms → 0.19 ms, 300
+    digits 85 s → 10 ms, 1000 digits 61 ms. A wrong constant built from it is
+    rejected by `PossibleZeroQ` in 7 ms (was 1.6 s). Remaining gap: `y` exactly
+    on its cut with `x` not real or conjugate still integrates (~1 s per call at
+    300 bits, `EllipticPi[1/3, φ, m]` with `1 − m sin²φ < 0`).
 - **Complete integrals at machine precision** (`src/special_functions/sf_machine_ellk.c`).
   One kernel per (function, real | complex), called by the scalar builtin, the
   packed/NDArray element-wise path and `Compile[]` alike, so all five surfaces
@@ -249,7 +302,7 @@ a dedicated kernel rather than Taylor-via-`D`, because `d/dm K` at `m = 0` is
     `E = K (1 − Σ 2ⁿ⁻¹ cₙ²)` (DLMF 19.8.5–6), in raw `double` re/im with the
     "right choice" of square root at each step (Cox 1984), which gives the
     principal branch with the cut on `[1, ∞)`; on the cut the value is the limit
-    from below (`EllipticK[2.] = 1.31103 − 1.31103 I`, as Mathematica and
+    from below (`EllipticK[2.] = 1.31103 − 1.31103 I`, as the reference and
     mpmath). Max 3.4 ulp (`K`), 3.9 ulp (`E`) on `|Re m|, |Im m| ≤ 0.9`; ≤ 4.7
     ulp on `|Re m|, |Im m| ≤ 20`.
   - A machine **complex** argument, and a machine **real** `m > 1`, now return
@@ -377,7 +430,7 @@ a dedicated kernel rather than Taylor-via-`D`, because `d/dm K` at `m = 0` is
 
 ## References
 
-**See also:** [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [Complex](../../arithmetic/Complex/), [List](../../other-advanced/List/)
+**See also:** [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [NIntegrate](../../numerical-calculus/NIntegrate/), [$MaxExtraPrecision](../../arithmetic/$MaxExtraPrecision/)
 
 - M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (Dover, 1964), §17.3.34 — the `P(t) − log(t) Q(t)` form of `K`.
 - S. L. Moshier, *Cephes Math Library* (1984–2000), `ellpk` — the polynomial-with-logarithm structure (coefficients re-fitted for Mathilda).
@@ -388,9 +441,10 @@ a dedicated kernel rather than Taylor-via-`D`, because `d/dm K` at `m = 0` is
 - B. C. Carlson, *Numerical computation of real or complex elliptic integrals*, Numer. Algorithms **10** (1995) 13-26.
 - Source: [`src/special_functions/elliptic.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/elliptic.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
 - Tests: [`tests/test_elliptic_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_machine.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
 
 ## Notes & additional examples
 

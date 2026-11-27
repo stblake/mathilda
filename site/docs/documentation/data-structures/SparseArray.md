@@ -5,35 +5,68 @@
 
 ## Description
 
-**`SparseArray[{pos1 -> v1, ...}], SparseArray[rules, dims], SparseArray[rules, dims, default]`**
+**`SparseArray[{pos1 -> v1, pos2 -> v2, ...}]`**
 
-specify an array whose listed positions hold vi and whose other entries are the default (0). Positions are Integer lists (an Integer for a vector); rules may be {p1, p2} -\> {v1, v2}, patterns ({i\_, i\_} -\> 1, needing dims) or Band\[start\] -\> v. SparseArray\[list\] and the internal form SparseArray\[Automatic, dims, default, {1, {rowptr, colidx}, vals}\] are accepted.
+gives a sparse array whose elements are zero except the vi at positions posi.
+
+**`SparseArray[list]`**
+
+gives a sparse array version of list.
+
+**`SparseArray[data, {d1, d2, ...}]`**
+
+gives a d1 x d2 x ... sparse array.
+
+**`SparseArray[data, dims, val]`**
+
+takes unspecified elements to be val.
 
 <details>
 <summary>Notes</summary>
 
-Mathilda has no sparse storage: SparseArray stays inert, and Normal converts it to the dense List.
+Rules may be {pos1, pos2, ...} -\> {v1, v2, ...}, a pattern patt -\> v or patt :\> v (every matching position), or Band\[start(, end(, step))\] -\> v (a diagonal, vector or subblocks); the first rule for a position wins. SparseArray\[s\] removes explicit background entries. The result is a raw object in the standard form SparseArray\[Automatic, dims, val, {1, {rowptr, colidx}, vals}\]; Normal gives the dense array, and Listable functions (Plus, Times, Sin, ...) act element-wise. s\["prop"\] gives a property: "NonzeroPositions", "NonzeroValues", "Background", "Density", "RowPointers", "ColumnIndices", "Properties", ...
 
 </details>
 
-## Examples (11)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (6)
 
 ```mathematica
-In[1]:= Normal[SparseArray[{1 -> 1, 3 -> 2}]]
-Out[1]= {1, 0, 2}
+In[1]:= s = SparseArray[{{1, 1} -> 1, {2, 3} -> x}, {3, 3}]
+Out[1]= SparseArray[<2>, {3, 3}]
 
-In[2]:= Normal[SparseArray[{{i_, i_} -> 1}, {3, 3}]]
-Out[2]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+In[2]:= InputForm[s]
+Out[2]= SparseArray[Automatic, {3, 3}, 0, {1, {{0, 1, 2, 2}, {{1}, {3}}}, {1, x}}]
 
-In[3]:= Normal[SparseArray[{{1, 1} -> a, {2, 3} -> b}, {2, 3}, x]]
-Out[3]= {{a, x, x}, {x, x, b}}
+In[3]:= Normal[s + 1]
+Out[3]= {{2, 1, 1}, {1, 1, 1 + x}, {1, 1, 1}}
 
-In[4]:= Normal[SparseArray[Band[{1, 2}] -> {p, q}, {3, 3}]]
-Out[4]= {{0, p, 0}, {0, 0, q}, {0, 0, 0}}
+In[4]:= InputForm[Cos[SparseArray[{1 -> 1.}, 3]]]
+Out[4]= SparseArray[Automatic, {3}, 1, {1, {{0, 1}, {{1}}}, {0.5403023058681398}}]
+
+In[5]:= Normal[SparseArray[Band[{1, 2}] -> {p, q}, {3, 3}]]
+Out[5]= {{0, p, 0}, {0, 0, q}, {0, 0, 0}}
+
+In[6]:= ArrayRules[s]
+Out[6]= {{1, 1} -> 1, {2, 3} -> x, {_, _} -> 0}
+```
+
+### Scope (4)
+
+```mathematica
+In[7]:= s = SparseArray[{{1, 1} -> 1, {2, 3} -> 2, {3, 2} -> -1, {3, 3} -> 4}, {3, 3}];
+
+In[8]:= {Total[s], Det[s], s . {1, 2, 3}}
+Out[8]= {{1, -1, 6}, 2, {1, 6, 10}}
+
+In[9]:= Transpose[s]
+Out[9]= SparseArray[<4>, {3, 3}]
+
+In[10]:= {Count[s, 1], MemberQ[s, 2]}
+Out[10]= {0, False}
 ```
 
 ### Applications (7)
@@ -41,50 +74,50 @@ Out[4]= {{0, p, 0}, {0, 0, q}, {0, 0, 0}}
 Stays inert: there is no sparse storage
 
 ```mathematica
-In[5]:= SparseArray[{1 -> a, 3 -> c, 5 -> e}, 5]
-Out[5]= SparseArray[{1 -> a, 3 -> c, 5 -> e}, 5]
+In[11]:= SparseArray[{1 -> a, 3 -> c, 5 -> e}, 5]
+Out[11]= SparseArray[<3>, {5}]
 ```
 
 Confirming it does not evaluate
 
 ```mathematica
-In[6]:= Head[SparseArray[{1 -> 5}, 3]]
-Out[6]= SparseArray
+In[12]:= Head[SparseArray[{1 -> 5}, 3]]
+Out[12]= SparseArray
 ```
 
 Normal expands to the dense list
 
 ```mathematica
-In[7]:= Normal[SparseArray[{1 -> a, 3 -> c, 5 -> e}, 5]]
-Out[7]= {a, 0, c, 0, e}
+In[13]:= Normal[SparseArray[{1 -> a, 3 -> c, 5 -> e}, 5]]
+Out[13]= {a, 0, c, 0, e}
 ```
 
 A 2x2 identity
 
 ```mathematica
-In[8]:= Normal[SparseArray[{{1, 1} -> 1, {2, 2} -> 1}, {2, 2}]]
-Out[8]= {{1, 0}, {0, 1}}
+In[14]:= Normal[SparseArray[{{1, 1} -> 1, {2, 2} -> 1}, {2, 2}]]
+Out[14]= {{1, 0}, {0, 1}}
 ```
 
 Pattern rule: the 3x3 identity
 
 ```mathematica
-In[9]:= Normal[SparseArray[{i_, i_} -> 1, {3, 3}]]
-Out[9]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+In[15]:= Normal[SparseArray[{i_, i_} -> 1, {3, 3}]]
+Out[15]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 ```
 
 A non-zero default
 
 ```mathematica
-In[10]:= Normal[SparseArray[{2 -> 7}, 4, -1]]
-Out[10]= {-1, 7, -1, -1}
+In[16]:= Normal[SparseArray[{2 -> 7}, 4, -1]]
+Out[16]= {-1, 7, -1, -1}
 ```
 
 Band fills a diagonal
 
 ```mathematica
-In[11]:= Normal[SparseArray[Band[{1, 1}] -> 1, {3, 3}]]
-Out[11]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+In[17]:= Normal[SparseArray[Band[{1, 1}] -> 1, {3, 3}]]
+Out[17]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 ```
 
 ## Implementation notes
@@ -114,34 +147,18 @@ and linear algebra are **not** accelerated on a `SparseArray` — it must be
 above `SA_MAX_ELEMENTS = 2^27` slots or `SA_MAX_RANK = 32`, to avoid a multi-gigabyte
 allocation. This is a deliberate, documented limitation.
 
-- Mathilda has **no sparse storage**: a `SparseArray[...]` expression stays
-  inert, exactly as written. `Normal` converts it to the dense nested List it
-  denotes; that is the conversion Mathematica code relies on, and until
-  2026-09-28 `Normal` handed the `SparseArray` back unchanged.
-- Positions are Integer lists (an Integer for a vector); without `dims` the
-  size is the per-coordinate maximum of the positions. Negative indices count
-  from the end once `dims` are known. When several rules name one position the
-  **first** wins, as in Mathematica.
-- Rule forms: `{p1, p2, ...} -> {v1, v2, ...}`; pattern rules
-  (`{i_, i_} -> 1`, `{i_, j_} :> i + j`, conditions allowed), which need `dims`;
-  and `Band[start] -> v`, `Band[start, end]`, `Band[start, end, step]`, with `v`
-  a scalar or a List of successive values.
-- The InputForm of Mathematica's own representation,
-  `SparseArray[Automatic, dims, default, {1, {rowptr, colidx}, vals}]`, is
-  accepted, so a value pasted out of Mathematica round-trips through `Normal`.
-- A specification Mathilda cannot densify (pattern rules without `dims`, a
-  position outside `dims`, a result over 2^27 entries) leaves `Normal[...]`
-  unevaluated.
-
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Normal](../../data-structures/Normal/)
+**See also:** [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [Union](../../structural-manipulation/Union/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Normal](../../data-structures/Normal/), [Length](../../structural-manipulation/Length/)
 
-- Source: [`src/sparsearray.c`](https://github.com/stblake/mathilda/blob/main/src/sparsearray.c)
+- Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
-- Tests: [`tests/test_sparsearray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparsearray.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 
 ## Notes & additional examples
 

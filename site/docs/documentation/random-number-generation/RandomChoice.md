@@ -85,6 +85,19 @@ In[10]:= SeedRandom[1]; RandomChoice[{0.1, 0.1, 0.8} -> {a, b, c}, 12]
 Out[10]= {c, c, b, c, b, c, c, c, a, b, c, c}
 ```
 
+## Options & behaviour
+
+- **Array-valued choices pack too** (v0.6465). Choices that are all rectangular
+  arrays of one machine head and one shape give a packed array of shape
+  `dims ++ cellShape`. So `RandomChoice[w -> {{3, 1}, {3, -1}}, 10^6]` is a packed
+  `10^6 × 2` integer array (20 ms, was 35 ms boxed), which a following
+  `FoldList[#2[[1]] + #2[[2]]/#1 &, ...]` reads directly. It is one draw per cell,
+  in the same order as the boxed path. Ragged or mixed choices keep the boxed
+  path.
+
+Weights that overflow a double (an exact `10^400`) or whose sum does are rescaled by
+the largest (read through log2), so only their ratios matter. RandomSample's weights alike.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_randomchoice` (in `src/random.c`) selects elements *with replacement*. For the uniform form `RandomChoice[{e1,...,ek}]`, `random_index(k)` draws an index with `mpz_urandomm` over the shared Mersenne Twister state and the chosen element is deep-copied. For the weighted form `RandomChoice[{w1,...}->{e1,...}]`, the handler builds a cumulative-weight array and `weighted_random_index` performs inverse-CDF sampling: it draws `u = U(0,1) * total` and **binary-searches** for the first index whose cumulative weight exceeds `u` (O(log k) per draw). The `RandomChoice[spec, n]` and `RandomChoice[spec, {n1,...}]` forms recurse over the dimension spec via `random_choice_array` / `weighted_choice_array`, drawing one element per leaf. Selection is always with replacement; for sampling without replacement see `RandomSample`.
@@ -94,16 +107,33 @@ Out[10]= {c, c, b, c, b, c, c, c, a, b, c, c}
 - RandomChoice gives a different sequence of pseudorandom choices whenever you run Mathilda. You can start with a particular seed using SeedRandom.
 - Weighted selection uses cumulative weight binary search for efficient O(log n) per choice.
 - Weights must be non-negative real numbers with a positive total.
+- **Packed result.** When every choice is a machine `Real` (or every one a machine
+  `Integer`), `RandomChoice[list, n]` and `RandomChoice[list, {n1, ...}]` (uniform or
+  weighted) write their answer straight into a packed array, so a pipeline such as
+  `Exp[Mean[Log[RandomChoice[{1., 2.}, 10^6]]]]` stays on the buffer path end to end
+  (17 ms, from 330 ms when the result was 10^6 boxed copies). The draws are the same
+  sequence, in row-major order, as the boxed path, so a seeded call gives identical
+  values either way.
+- **Batched draws.** The indices are drawn a block of 1024 at a time with the
+  generator state held in registers, then gathered into the buffer:
+  `RandomChoice[{1., 2.}, 10^6]` takes ~1.6-2.5 ms (from ~6 ms; numpy's
+  `default_rng(1).choice([1.0, 2.0], 10**6)` takes ~18 ms on the same machine).
+  The stream is unchanged: n batched draws are exactly n single `RandomChoice`
+  calls, and leave the generator in the same state. Mixed or symbolic choices (`{1, 2.}`, `{a, b}`) build an
+  ordinary List.
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Real](../../other-advanced/Real/)
+
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
-- Tests: [`tests/test_nminimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nminimize.c)
-- Tests: [`tests/test_random.c`](https://github.com/stblake/mathilda/blob/main/tests/test_random.c)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
+- Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
 
 ## Notes & additional examples
 

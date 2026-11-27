@@ -38,7 +38,7 @@ In[2]:= Gamma[2.3 + I]
 Out[2]= 0.719141 + 0.540614*I
 
 In[3]:= Gamma[3, x]
-Out[3]= E^(-x) (2 + 2 x + x^2)
+Out[3]= (2 + 2 x + x^2)/E^x
 ```
 
 ### Worked examples (4)
@@ -84,7 +84,7 @@ Arbitrary-precision real through mpfr_gamma
 
 ```mathematica
 In[11]:= N[Gamma[1/3], 40]
-Out[11]= 2.6789385347077476336556929409746776441286
+Out[11]= 2.678938534707747633655692940974677644129
 ```
 
 Machine complex on the shared double kernel
@@ -105,14 +105,14 @@ Arbitrary-precision complex through Spouge's approximation
 
 ```mathematica
 In[14]:= N[Gamma[3 + 4 I], 20]
-Out[14]= 0.00522553847136921419473 - 0.172547079294300187719*I
+Out[14]= 0.0052255384713692141947 - 0.17254707929430018772*I
 ```
 
 A positive-integer first argument gives the finite closed form
 
 ```mathematica
 In[15]:= Gamma[3, x]
-Out[15]= E^(-x) (2 + 2 x + x^2)
+Out[15]= (2 + 2 x + x^2)/E^x
 ```
 
 Upper and generalized incomplete gamma, numerically
@@ -175,13 +175,19 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
 - Exact reductions for `Gamma[z]`:
   - Positive integers: `Gamma[n] = (n-1)!` (exact, with GMP BigInt for large `n`).
   - Non-positive integers are poles: `Gamma[0]`, `Gamma[-n]` → `ComplexInfinity`.
+  - Only they are: a value past MPFR's range is `Overflow[]` (`General::ovfl`;
+    `N[Gamma[5000000000/3], 20]`, which was `ComplexInfinity`), and one below it is
+    `Underflow[]` (`Gamma[N[-3000000001/2, 20]]` is `-Underflow[]`).
   - Half-integers reduce to rational multiples of `Sqrt[Pi]`, e.g.
     `Gamma[1/2] = Sqrt[Pi]`, `Gamma[5/2] = 3/4 Sqrt[Pi]`,
     `Gamma[-1/2] = -2 Sqrt[Pi]` (via the Factorial functional equation).
   - `Gamma[Infinity]` → `Infinity`, `Gamma[-Infinity]` → `Indeterminate`,
     `Gamma[ComplexInfinity]` → `ComplexInfinity`.
 - Exact reductions for the incomplete form:
-  - `Gamma[a, 0] = Gamma[a]`, `Gamma[a, Infinity] = 0`.
+  - `Gamma[a, 0] = Gamma[a]` for `Re a > 0` (and symbolic `a`); for `Re a < 0`
+    or `a = 0` the integral diverges at 0 (`Gamma(a, z) ~ -z^a/a`), so
+    `Gamma[-1/2, 0] = Gamma[-1.5, 0] = ComplexInfinity`; a numeric `a = I t`
+    (no limit) stays unevaluated. `Gamma[a, Infinity] = 0`.
   - **Positive integer first argument** reduces to its finite closed form
     `Gamma[n, z] = (n-1)! e^-z Σ_{k=0}^{n-1} z^k/k!` for symbolic or exact `z`,
     e.g. `Gamma[1, z] = E^-z`, `Gamma[2, x] = (1 + x) E^-x`,
@@ -210,8 +216,11 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
   - Incomplete real (machine or MPFR) → `mpfr_gamma_inc`, e.g.
     `Gamma[1.5, 7.5] = 0.00160996`, `Gamma[1, 1.1, 2.2] = 0.222068`.
   - **Incomplete complex** `Gamma[a, z]` (machine or arbitrary precision) →
-    a lower-incomplete series (`Re(z) < Re(a)+1`) or a Lentz continued
-    fraction otherwise, e.g. `Gamma[2.0, 1 + I] = (2 + I) e^-(1+I)` and
+    a Lentz continued fraction where it is valid and fast (`Re(z) > 0` and
+    `Re(z) >= Re(a)+1`), and the lower-incomplete series everywhere else, with
+    `~1.44|z|` guard bits for its cancellation when `Re(z) < 0` (v0.6582: a
+    negative `a` with a small negative `z`, such as `Gamma[-1.7, -0.5]`, used to
+    reach the continued fraction, run 200000 iterations and stay unevaluated), e.g. `Gamma[2.0, 1 + I] = (2 + I) e^-(1+I)` and
     `N[Gamma[3/2, 2 + I], 30] = 0.160487401929263240… − 0.176588715957602346… I`.
 - Derivatives: `D[Gamma[a, z], z] = -z^(a-1) E^-z` (chain rule on both
   arguments; the `a`-derivative is the generic `Derivative[1,0][Gamma][a,z]`).
@@ -239,8 +248,8 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_beta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_beta.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

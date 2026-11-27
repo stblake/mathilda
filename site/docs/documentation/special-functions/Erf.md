@@ -33,7 +33,7 @@ In[1]:= Erf[0.95]
 Out[1]= 0.820891
 
 In[2]:= Erf[1.*^-300 + 2. I]
-Out[2]= 6.16074e-299 + 18.5648*I
+Out[2]= 6.16074*^-299 + 18.5648*I
 
 In[3]:= Erf[1.5, 2]
 Out[3]= 0.0292171
@@ -59,21 +59,21 @@ Next to the imaginary axis the tiny real part is still accurate to every digit
 
 ```mathematica
 In[6]:= Erf[1.*^-300 + 2. I]
-Out[6]= 6.16074e-299 + 18.5648*I
+Out[6]= 6.16074*^-299 + 18.5648*I
 ```
 
 Arbitrary-precision real through mpfr_erf
 
 ```mathematica
 In[7]:= N[Erf[1], 40]
-Out[7]= 0.84270079294971486934122063508260925929605
+Out[7]= 0.8427007929497148693412206350826092592961
 ```
 
 Arbitrary-precision complex through the guarded Maclaurin series
 
 ```mathematica
 In[8]:= N[Erf[1 + I], 20]
-Out[8]= 1.31615128169794764488 + 0.190453469237834686284*I
+Out[8]= 1.3161512816979476449 + 0.19045346923783468628*I
 ```
 
 The generalized form erf(z1) - erf(z0)
@@ -101,7 +101,7 @@ The chain rule on the Gaussian derivative
 
 ```mathematica
 In[12]:= D[Erf[x^2], x]
-Out[12]= (4 x E^(-x^4))/Sqrt[Pi]
+Out[12]= (4 x)/(E^x^4 Sqrt[Pi])
 ```
 
 An exact non-special argument stays unevaluated
@@ -110,6 +110,10 @@ An exact non-special argument stays unevaluated
 In[13]:= Erf[2]
 Out[13]= Erf[2]
 ```
+
+## Options & behaviour
+
+Erf[InverseErf[x]] is x (the principal inverse makes the composition the identity).
 
 ## Algorithm
 
@@ -170,10 +174,15 @@ A declined call, and any MPFR call, goes to `erf_one_arg`:
 
 - Exact special values: `Erf[0] = 0`, `Erf[Infinity] = 1`,
   `Erf[-Infinity] = -1`, `Erf[I Infinity] = DirectedInfinity[I]`,
-  `Erf[-I Infinity] = DirectedInfinity[-I]`, plus `ComplexInfinity` and
-  `Indeterminate` pass through.
+  `Erf[-I Infinity] = DirectedInfinity[-I]`; `Indeterminate` passes through, and
+  `Erf[ComplexInfinity]` (likewise `Erfc`, `Erfi`) is `Indeterminate`: the function
+  has an essential singularity at infinity (+-1 along the real axis, an infinity
+  along the imaginary one), so no single value (audit Erf#2).
 - Odd symmetry for symbolic arguments: `Erf[-x] = -Erf[x]`,
   `Erf[-2 x] = -Erf[2 x]`.
+- An exact imaginary multiple goes to `Erfi` (v0.6691): `Erf[I x] = I Erfi[x]`,
+  `Erf[-I x] = -I Erfi[x]`, `Erf[2 I] = I Erfi[2]`, and
+  `Erf[(-I/2) (2 + 2 x)] = I Erfi[(-2 - 2 x)/2]`. `Erf[(1 + I) x]` stays.
 - Numeric evaluation:
   - **Machine precision** (real and complex) → the raw-double kernels of
     `src/special_functions/sf_machine_error.c`, shared bit-for-bit by the
@@ -207,6 +216,13 @@ A declined call, and any MPFR call, goes to `erf_one_arg`:
     `Erf[1.5 - I] = 1.0784 + 0.0279637 I`,
     `N[Erf[1/2 + I], 30] = 1.20484755831421800270211268210 + 1.02440088160844588172486045441 I`.
     A `double complex` series is the fallback for `USE_MPFR=0` builds.
+  - **Large complex |z| (> 20)** → arb's `acb_hypgeom_erf` (likewise
+    `Erfc`/`Erfi`): the series would need |z|²/ln2 guard bits and ~e|z|² terms
+    (16 s at |z| = 100). A machine call whose value leaves the double range
+    returns the extended-exponent value, as `Erfc`/`Erfi` already did:
+    `Erf[3. + 30. I] = -1.248977832667308×10³⁸⁵ - 1.143536811453673×10³⁸⁵ I`
+    (formerly `Overflow[]`), `Erf[0.5 + 100. I] = -1.976×10⁴³⁴⁰ + 3.327×10⁴³⁴⁰ I`
+    (formerly unevaluated: the series' term cap was 2|z|², now 3|z|²).
 - The two-argument form `Erf[z0, z1]` reduces to `erf(z1) − erf(z0)` only when
   both reduce to something concrete, e.g. `Erf[1.5, 2] = 0.0292171`,
   `Erf[-Infinity, Infinity] = 2`; exact/symbolic pairs such as `Erf[2, 3]` and
@@ -220,17 +236,17 @@ A declined call, and any MPFR call, goes to `erf_one_arg`:
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [Erfc](../../special-functions/Erfc/), [Erfi](../../special-functions/Erfi/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
 
 - DLMF §7.2, §7.6.2 — the error function and its Maclaurin series erf(z) = (2/sqrt(π)) e^{-z^2} Sum_n t_n.
 - H. E. Salzer, *Formulas for calculating the error function of a complex variable*, Math. Tables Aids Comput. 5 (1951) 67–70 (A&S 7.1.29).
 - T. J. Dekker, *A floating-point technique for extending the available precision*, Numer. Math. 18 (1971) 224–242.
 - Source: [`src/special_functions/erf.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/erf.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_bronstein_completeness.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_completeness.c)
+- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
 
 ## Notes & additional examples
 

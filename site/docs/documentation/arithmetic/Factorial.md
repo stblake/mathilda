@@ -47,6 +47,10 @@ In[7]:= (1/2)!
 Out[7]= 1/2 Sqrt[Pi]
 ```
 
+## Options & behaviour
+
+`D[x!, x]` is `Gamma[1 + x] PolyGamma[0, 1 + x]`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_factorial` reduces only concrete numeric arguments. A non-negative integer `n` uses an `int64` loop for `n <= 20` and GMP's `mpz_fac_ui` beyond that; a negative integer gives `ComplexInfinity` (pole of `Gamma`). A machine `Real` evaluates `tgamma(x+1)`; an MPFR real evaluates `mpfr_gamma` of `x+1` at the input precision. Half-integer arguments (`d == ±2`) are folded to the closed form `coeff * Sqrt[Pi]` via the double-factorial relation, building `coeff` as an exact `Rational`. Other rationals and symbolic inputs return `NULL`. A `EXPR_BIGINT` argument is deliberately left symbolic — its factorial is astronomically large.
@@ -67,10 +71,10 @@ Out[7]= 1/2 Sqrt[Pi]
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on the Gamma function and special values.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 
 ## Notes & additional examples
 

@@ -33,7 +33,7 @@ In[4]:= CylindricalDecomposition[x y > 1, {x, y}]
 Out[4]= x < 0 && y < 1/x || x > 0 && y > 1/x
 
 In[5]:= CylindricalDecomposition[x^2 + y^2 <= 1, {x, y}]
-Out[5]= -1 <= x <= 1 && -1/2 Sqrt[4 - 4 x^2] <= y <= 1/2 Sqrt[4 - 4 x^2]
+Out[5]= -1 <= x <= 1 && -Sqrt[1 - x^2] <= y <= Sqrt[1 - x^2]
 
 In[6]:= CylindricalDecomposition[x^2 + 1 > 0, {x}]
 Out[6]= True
@@ -81,7 +81,7 @@ decomposition cannot be produced exactly.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Reduce](../../solutions-of-equations/Reduce/), [Modulus](../../other-advanced/Modulus/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/)
+**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [List](../../other-advanced/List/), [Reduce](../../solutions-of-equations/Reduce/), [Modulus](../../other-advanced/Modulus/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Solve](../../solutions-of-equations/Solve/)
 
 - Collins, "Quantifier Elimination for Real Closed Fields by Cylindrical Algebraic Decomposition", LNCS 33 (1975).
 - Collins & Hong, "Partial Cylindrical Algebraic Decomposition for Quantifier Elimination", J. Symbolic Computation 12 (1991).
@@ -89,6 +89,7 @@ decomposition cannot be produced exactly.
 - Basu, Pollack & Roy, "Algorithms in Real Algebraic Geometry" (2nd ed., 2006), Ch. 5 & 11.
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 
 ## Notes & additional examples

@@ -46,6 +46,13 @@ In[5]:= Skewness[{2., 4., 4., 4., 5., 5., 7., 9.}]
 Out[5]= 0.65625
 ```
 
+## Options & behaviour
+
+A machine vector takes the buffer kernel, so a short list answers what its packed
+form does; when the moments leave the double range (data of size `1.*^-200` or
+`1.*^120`) the deviations are rescaled by their largest first, the ratio being
+scale-free. `Kurtosis` likewise.
+
 ## Algorithm
 
 skewness.c -- Skewness[]. Split from stats.c; see stats.h and stats_common.h for the subsystem layout.
@@ -93,11 +100,12 @@ delegate) and participates in auto-compilation. A symmetric sample gives exactly
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [Kurtosis](../../statistics/Kurtosis/)
 
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), §3.31 (the standardized third moment).
 - Source: [`src/stats/skewness.c`](https://github.com/stblake/mathilda/blob/main/src/stats/skewness.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stats.c)
 
 ## Notes & additional examples

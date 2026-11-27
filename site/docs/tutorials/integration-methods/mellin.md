@@ -416,3 +416,7 @@ Two operational rules extend the table:
   `PolyLog`, `BesselJ`, and the hypergeometric family that appear as answers
   here.
 - `?Integrate`RamanujanMasterTheorem` in the REPL for the built-in help string.
+
+---
+
+Next: **[Rational functions times powers of a logarithm](rational-log.md)** · [All integration methods](index.md)

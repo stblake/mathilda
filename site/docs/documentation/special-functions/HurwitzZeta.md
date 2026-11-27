@@ -88,7 +88,7 @@ Arbitrary precision via arb
 
 ```mathematica
 In[11]:= N[HurwitzZeta[1/3, 2/7], 40]
-Out[11]= 0.22385839328154108697904688142087606725148
+Out[11]= 0.2238583932815410869790468814208760672515
 ```
 
 Principal versus symmetric powers for negative a
@@ -164,10 +164,10 @@ Attributes: Listable, NumericFunction, Protected.
 - DLMF §25.11 — the Hurwitz zeta function ζ(s,a) = Sum_{k>=0} (k+a)^{-s} and the Euler–Maclaurin summation formula 25.11.5.
 - Source: [`src/special_functions/hurwitzzeta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hurwitzzeta.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_hurwitzzeta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hurwitzzeta.c)
-- Tests: [`tests/test_integrate_intrep.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_intrep.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

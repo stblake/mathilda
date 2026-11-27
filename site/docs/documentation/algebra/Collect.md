@@ -17,11 +17,11 @@ collects with respect to each xi in turn (nested grouping).
 
 applies f to each coefficient before re-assembling the sum, useful for f = Simplify or f = Factor.
 
-## Examples (7)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= Collect[a x + b y + c x + d y, x]
@@ -32,22 +32,28 @@ Out[2]= -7 + (1 + 2 a^2 - 3 b) x + (a + b) x^4
 
 In[3]:= Collect[a Sqrt[x] + Sqrt[x] + x^(2/3) - c x + 3x - 2b x^(2/3) + 5, x]
 Out[3]= 5 + (1 + a) Sqrt[x] + (1 - 2 b) x^(2/3) + (3 - c) x
+
+In[4]:= Collect[1 + 3 Sqrt[1 + x^2] + x Sqrt[1 + x^2], Power[_, 1/2]]
+Out[4]= 1 + (3 + x) Sqrt[1 + x^2]
+
+In[5]:= Collect[a f[1] + b f[1] + c f[2] + d f[2], f[_]]
+Out[5]= (a + b) f[1] + (c + d) f[2]
 ```
 
 ### Applications (4)
 
 ```mathematica
-In[4]:= Collect[a x^2 + b x^2 + c x + x, x]
-Out[4]= (1 + c) x + (a + b) x^2
+In[6]:= Collect[a x^2 + b x^2 + c x + x, x]
+Out[6]= (1 + c) x + (a + b) x^2
 
-In[5]:= Collect[(1 + x + y)^3, x]
-Out[5]= 1 + x^3 + 3 y + 3 y^2 + y^3 + x (3 + 6 y + 3 y^2) + x^2 (3 + 3 y)
+In[7]:= Collect[(1 + x + y)^3, x]
+Out[7]= 1 + x^3 + 3 y + 3 y^2 + y^3 + x^2 (3 + 3 y) + x (3 + 6 y + 3 y^2)
 
-In[6]:= Collect[Expand[(1 + x)^4 (1 + y)^2], x, Factor]
-Out[6]= (1 + y)^2 + 4 x (1 + y)^2 + 6 x^2 (1 + y)^2 + 4 x^3 (1 + y)^2 + x^4 (1 + y)^2
+In[8]:= Collect[Expand[(1 + x)^4 (1 + y)^2], x, Factor]
+Out[8]= (1 + y)^2 + 4 x (1 + y)^2 + 6 x^2 (1 + y)^2 + 4 x^3 (1 + y)^2 + x^4 (1 + y)^2
 
-In[7]:= Collect[(x + y + z)^2, {x, y}]
-Out[7]= x^2 + y^2 + 2 y z + z^2 + x (2 y + 2 z)
+In[9]:= Collect[(x + y + z)^2, {x, y}]
+Out[9]= x^2 + y^2 + 2 y z + z^2 + x (2 y + 2 z)
 ```
 
 ## Implementation notes
@@ -59,16 +65,22 @@ Out[7]= x^2 + y^2 + 2 y z + z^2 + x (2 y + 2 z)
 - `Protected`.
 - Automatically threads over lists, equations, inequalities, and logic functions.
 - Effectively writes `expr` as a polynomial in `x` or a fractional power of `x`.
-- `Collect[expr, var, h]` applies `h` to the expression that forms the coefficient of each term obtained.
+- `Collect[expr, var, h]` applies `h` to the expression that forms the coefficient of each term obtained. `h` runs at the caller's level (v0.6176), so `Collect[e, v, Together]` gives `Together`'s user-level factored form, as in the reference (`(a b)/(x0 (1 + x0))`, not `(a b)/(x0 + x0^2)`).
+- `var` may be a pattern (`Power[_, 1/2]`, `f[_]`, `x^_`, `p | q`, `f[n_] /; n > 0`). Every distinct subexpression of `expr` that matches it, at levels 1 to Infinity, becomes a collection variable of its own, in canonical order (v0.516).
+- Numeric coefficients are never powers of the key: `Collect[2 x + 2 y, Sqrt[2]]` stays `2 x + 2 y` (v0.516).
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [Together](../../algebra/Together/)
+
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_collect_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_collect_corpus.c)
-- Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
+- Tests: [`tests/test_feyncalc_round14.c`](https://github.com/stblake/mathilda/blob/main/tests/test_feyncalc_round14.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
 
 ## Notes & additional examples
 

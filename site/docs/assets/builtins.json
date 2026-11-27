@@ -24,12 +24,44 @@
     "url": "documentation/other-advanced/$AutoCompilation/"
   },
   {
+    "name": "$BaseDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "$BaseDirectory",
+    "url": "documentation/file-io/$BaseDirectory/"
+  },
+  {
+    "name": "$BronsteinCascadeBudget",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "$BronsteinCascadeBudget is the wall-clock budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Bronstein\" is unbudgeted.",
+    "url": "documentation/calculus/$BronsteinCascadeBudget/"
+  },
+  {
+    "name": "$CloudEvaluation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$CloudEvaluation",
+    "url": "documentation/expression-information/$CloudEvaluation/"
+  },
+  {
     "name": "$Context",
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
     "status": "Stable",
     "summary": "$Context is a string giving the current context. New symbols are created",
     "url": "documentation/scoping-constructs/$Context/"
+  },
+  {
+    "name": "$ContextAliases",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$ContextAliases is an Association of context aliases \"alias`\" -> \"ctx`\":",
+    "url": "documentation/expression-information/$ContextAliases/"
   },
   {
     "name": "$ContextPath",
@@ -48,6 +80,62 @@
     "url": "documentation/control-flow/$Epilog/"
   },
   {
+    "name": "$FrontEnd",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$FrontEnd",
+    "url": "documentation/expression-information/$FrontEnd/"
+  },
+  {
+    "name": "$HomeDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$HomeDirectory",
+    "url": "documentation/file-io/$HomeDirectory/"
+  },
+  {
+    "name": "$IgnoreEOF",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "$IgnoreEOF",
+    "url": "documentation/control-flow/$IgnoreEOF/"
+  },
+  {
+    "name": "$InputFileName",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "$InputFileName",
+    "url": "documentation/file-io/$InputFileName/"
+  },
+  {
+    "name": "$InstallationDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$InstallationDirectory",
+    "url": "documentation/file-io/$InstallationDirectory/"
+  },
+  {
+    "name": "$KernelCount",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$KernelCount",
+    "url": "documentation/expression-information/$KernelCount/"
+  },
+  {
+    "name": "$KernelID",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$KernelID",
+    "url": "documentation/expression-information/$KernelID/"
+  },
+  {
     "name": "$MachineEpsilon",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -62,6 +150,14 @@
     "status": "Stable",
     "summary": "$MachinePrecision",
     "url": "documentation/expression-information/$MachinePrecision/"
+  },
+  {
+    "name": "$MaxExtraPrecision",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "$MaxExtraPrecision",
+    "url": "documentation/arithmetic/$MaxExtraPrecision/"
   },
   {
     "name": "$MaxMachineNumber",
@@ -80,6 +176,22 @@
     "url": "documentation/expression-information/$MaxNumber/"
   },
   {
+    "name": "$MaxPrecision",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$MaxPrecision",
+    "url": "documentation/expression-information/$MaxPrecision/"
+  },
+  {
+    "name": "$MessageList",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "$MessageList",
+    "url": "documentation/control-flow/$MessageList/"
+  },
+  {
     "name": "$MinMachineNumber",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -94,6 +206,46 @@
     "status": "Stable",
     "summary": "$MinNumber",
     "url": "documentation/expression-information/$MinNumber/"
+  },
+  {
+    "name": "$MinPrecision",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$MinPrecision",
+    "url": "documentation/expression-information/$MinPrecision/"
+  },
+  {
+    "name": "$Notebooks",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$Notebooks",
+    "url": "documentation/expression-information/$Notebooks/"
+  },
+  {
+    "name": "$Packages",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$Packages is the list of contexts of the packages loaded in this session,",
+    "url": "documentation/expression-information/$Packages/"
+  },
+  {
+    "name": "$Path",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "$Path is the list of directories (strings) that Get and Needs search, in",
+    "url": "documentation/file-io/$Path/"
+  },
+  {
+    "name": "$PathnameSeparator",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "$PathnameSeparator",
+    "url": "documentation/file-io/$PathnameSeparator/"
   },
   {
     "name": "$PlotLegendData",
@@ -144,6 +296,22 @@
     "url": "documentation/control-flow/$PreRead/"
   },
   {
+    "name": "$PreferencesDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$PreferencesDirectory",
+    "url": "documentation/file-io/$PreferencesDirectory/"
+  },
+  {
+    "name": "$ProcessorCount",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$ProcessorCount",
+    "url": "documentation/expression-information/$ProcessorCount/"
+  },
+  {
     "name": "$RaylibVerbose",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -171,9 +339,49 @@
     "name": "$StreamColorBar",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "$StreamColorBar[speed_min, speed_max]",
     "url": "documentation/other-advanced/$StreamColorBar/"
+  },
+  {
+    "name": "$System",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$System",
+    "url": "documentation/expression-information/$System/"
+  },
+  {
+    "name": "$SystemID",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$SystemID",
+    "url": "documentation/expression-information/$SystemID/"
+  },
+  {
+    "name": "$SystemMemory",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Experimental",
+    "summary": "$SystemMemory",
+    "url": "documentation/expression-information/$SystemMemory/"
+  },
+  {
+    "name": "$SystemWordLength",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "$SystemWordLength",
+    "url": "documentation/expression-information/$SystemWordLength/"
+  },
+  {
+    "name": "$TemporaryDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$TemporaryDirectory",
+    "url": "documentation/file-io/$TemporaryDirectory/"
   },
   {
     "name": "$TimeUnit",
@@ -182,6 +390,30 @@
     "status": "Stable",
     "summary": "$TimeUnit gives the minimum time interval in seconds recorded on the computer system.",
     "url": "documentation/time-and-date/$TimeUnit/"
+  },
+  {
+    "name": "$TragerCascadeBudget",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "$TragerCascadeBudget is the wall-clock budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Trager\" is unbudgeted.",
+    "url": "documentation/calculus/$TragerCascadeBudget/"
+  },
+  {
+    "name": "$UserBaseDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$UserBaseDirectory",
+    "url": "documentation/file-io/$UserBaseDirectory/"
+  },
+  {
+    "name": "$UserDocumentsDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "$UserDocumentsDirectory",
+    "url": "documentation/file-io/$UserDocumentsDirectory/"
   },
   {
     "name": "$Version",
@@ -200,12 +432,36 @@
     "url": "documentation/expression-information/$VersionNumber/"
   },
   {
+    "name": "Abort",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Abort[]",
+    "url": "documentation/control-flow/Abort/"
+  },
+  {
+    "name": "AbortProtect",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "AbortProtect[expr]",
+    "url": "documentation/control-flow/AbortProtect/"
+  },
+  {
     "name": "Abs",
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z.",
+    "summary": "Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z; exact constants evaluate by a certified sign test (Abs[Pi - 4] = 4 - Pi).",
     "url": "documentation/arithmetic/Abs/"
+  },
+  {
+    "name": "AbsoluteFileName",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "AbsoluteFileName[\"name\"]",
+    "url": "documentation/file-io/AbsoluteFileName/"
   },
   {
     "name": "AbsoluteTime",
@@ -243,7 +499,7 @@
     "name": "AccuracyGoal",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "AccuracyGoal",
     "url": "documentation/other-advanced/AccuracyGoal/"
   },
@@ -294,6 +550,14 @@
     "status": "Stable",
     "summary": "AdjacencyMatrix[g] gives the 0/1 adjacency matrix of g (symmetric for undirected graphs).",
     "url": "documentation/graphs/AdjacencyMatrix/"
+  },
+  {
+    "name": "Adjugate",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Adjugate[m]",
+    "url": "documentation/linear-algebra/Adjugate/"
   },
   {
     "name": "AiryAi",
@@ -400,12 +664,36 @@
     "url": "documentation/string-operations/Alphabet/"
   },
   {
+    "name": "And",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "e1 && e2 && ... (And[e1, e2, ...])",
+    "url": "documentation/control-flow/And/"
+  },
+  {
+    "name": "AngerJ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AngerJ[nu, z]",
+    "url": "documentation/special-functions/AngerJ/"
+  },
+  {
     "name": "Animate",
     "category": "Graphics",
     "slug": "graphics",
     "status": "Stable",
     "summary": "Animate[expr, {t, tmin, tmax}, opts...]",
     "url": "documentation/graphics/Animate/"
+  },
+  {
+    "name": "Annulus",
+    "category": "Computational geometry",
+    "slug": "geometry",
+    "status": "Stable",
+    "summary": "Annulus[{x, y}, {rin, rout}] represents the closed annulus rin <= |p - {x, y}| <= rout.",
+    "url": "documentation/geometry/Annulus/"
   },
   {
     "name": "AnyTrue",
@@ -420,16 +708,56 @@
     "category": "Algebra",
     "slug": "algebra",
     "status": "Stable",
-    "summary": "Apart[expr] rewrites a rational expression as a sum of terms with minimal denominators.",
+    "summary": "Apart[expr]",
     "url": "documentation/algebra/Apart/"
+  },
+  {
+    "name": "AppellF1",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AppellF1[a, b1, b2, c, x, y]",
+    "url": "documentation/special-functions/AppellF1/"
+  },
+  {
+    "name": "AppellF2",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AppellF2[a, b1, b2, c1, c2, x, y]",
+    "url": "documentation/special-functions/AppellF2/"
+  },
+  {
+    "name": "AppellF3",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AppellF3[a1, a2, b1, b2, c, x, y]",
+    "url": "documentation/special-functions/AppellF3/"
+  },
+  {
+    "name": "AppellF4",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AppellF4[a, b, c1, c2, x, y]",
+    "url": "documentation/special-functions/AppellF4/"
   },
   {
     "name": "Append",
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Append[expr, elem] adds elem to the end of expr.",
+    "summary": "Append[expr, elem] adds elem to the end of expr. On a LinkedList it gives a new LinkedList; AppendTo changes one in place.",
     "url": "documentation/data-structures/Append/"
+  },
+  {
+    "name": "AppendTo",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "AppendTo[x, elem]",
+    "url": "documentation/structural-manipulation/AppendTo/"
   },
   {
     "name": "Apply",
@@ -456,12 +784,84 @@
     "url": "documentation/elementary-functions/ArcCos/"
   },
   {
+    "name": "ArcCosh",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcCosh[z]",
+    "url": "documentation/elementary-functions/ArcCosh/"
+  },
+  {
+    "name": "ArcCot",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcCot[z]",
+    "url": "documentation/elementary-functions/ArcCot/"
+  },
+  {
+    "name": "ArcCoth",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcCoth[z]",
+    "url": "documentation/elementary-functions/ArcCoth/"
+  },
+  {
+    "name": "ArcCsc",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcCsc[z]",
+    "url": "documentation/elementary-functions/ArcCsc/"
+  },
+  {
+    "name": "ArcCsch",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcCsch[z]",
+    "url": "documentation/elementary-functions/ArcCsch/"
+  },
+  {
+    "name": "ArcLength",
+    "category": "Computational geometry",
+    "slug": "geometry",
+    "status": "Stable",
+    "summary": "ArcLength[Line[{p1, ..., pn}]] gives the length of the polyline (any dimension).",
+    "url": "documentation/geometry/ArcLength/"
+  },
+  {
+    "name": "ArcSec",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcSec[z]",
+    "url": "documentation/elementary-functions/ArcSec/"
+  },
+  {
+    "name": "ArcSech",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcSech[z]",
+    "url": "documentation/elementary-functions/ArcSech/"
+  },
+  {
     "name": "ArcSin",
     "category": "Elementary Functions",
     "slug": "elementary-functions",
     "status": "Stable",
     "summary": "ArcSin[z]",
     "url": "documentation/elementary-functions/ArcSin/"
+  },
+  {
+    "name": "ArcSinh",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcSinh[z]",
+    "url": "documentation/elementary-functions/ArcSinh/"
   },
   {
     "name": "ArcTan",
@@ -472,11 +872,19 @@
     "url": "documentation/elementary-functions/ArcTan/"
   },
   {
+    "name": "ArcTanh",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "ArcTanh[z]",
+    "url": "documentation/elementary-functions/ArcTanh/"
+  },
+  {
     "name": "Area",
     "category": "Computational geometry",
     "slug": "geometry",
     "status": "Stable",
-    "summary": "Area[Polygon[{{x1, y1}, ...}]] gives the area of a simple 2D polygon. Exact (Integer/Rational) coordinates give an exact result; any Real coordinate gives a machine-precision result. A polygon with fewer than 3 distinct vertices has Undefined area.",
+    "summary": "Area[Polygon[{{x1, y1}, ...}]] gives the area of a simple 2D polygon. Exact (Integer/Rational) coordinates give an exact result; any Real coordinate gives a machine-precision result. A polygon with fewer than 3 distinct vertices has Undefined area. Also Disk, Annulus and their sectors, Rectangle, Triangle, multi-polygons, polygons with holes, and exact irrational coordinates (Sqrt[2], Pi) exactly.",
     "url": "documentation/geometry/Area/"
   },
   {
@@ -494,6 +902,14 @@
     "status": "Stable",
     "summary": "Array[f, n]",
     "url": "documentation/lists-and-iteration/Array/"
+  },
+  {
+    "name": "ArrayDepth",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "ArrayDepth[expr] gives the depth to which expr is a full array (0 for an atom).",
+    "url": "documentation/data-structures/ArrayDepth/"
   },
   {
     "name": "ArrayFlatten",
@@ -520,12 +936,28 @@
     "url": "documentation/graphics/ArrayPlot/"
   },
   {
+    "name": "ArrayQ",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "ArrayQ[expr] gives True if expr is a full array (a list, or a SparseArray, with",
+    "url": "documentation/data-structures/ArrayQ/"
+  },
+  {
     "name": "ArrayReshape",
     "category": "Lists and Iteration",
     "slug": "lists-and-iteration",
     "status": "Stable",
     "summary": "ArrayReshape[list, dims]",
     "url": "documentation/lists-and-iteration/ArrayReshape/"
+  },
+  {
+    "name": "ArrayRules",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "ArrayRules[s] gives the rules {pos1 -> v1, ..., {_, _, ...} -> val} specifying",
+    "url": "documentation/data-structures/ArrayRules/"
   },
   {
     "name": "AspectRatio",
@@ -608,6 +1040,14 @@
     "url": "documentation/expression-information/Attributes/"
   },
   {
+    "name": "Band",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Band[{i, j, ...}] represents the positions on a diagonal starting at {i, j, ...}.",
+    "url": "documentation/linear-algebra/Band/"
+  },
+  {
     "name": "BarChart",
     "category": "Graphics",
     "slug": "graphics",
@@ -673,11 +1113,11 @@
   },
   {
     "name": "BesselJZero",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Special Functions",
+    "slug": "special-functions",
     "status": "Stable",
-    "summary": "BesselJZero[n, k] gives the k-th positive zero of BesselJ[n, x]. Stays symbolic for symbolic arguments.",
-    "url": "documentation/other-advanced/BesselJZero/"
+    "summary": "BesselJZero[n, k]",
+    "url": "documentation/special-functions/BesselJZero/"
   },
   {
     "name": "BesselK",
@@ -696,12 +1136,28 @@
     "url": "documentation/special-functions/BesselY/"
   },
   {
+    "name": "BesselYZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "BesselYZero[n, k]",
+    "url": "documentation/special-functions/BesselYZero/"
+  },
+  {
     "name": "Beta",
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
     "summary": "Beta[a, b]",
     "url": "documentation/special-functions/Beta/"
+  },
+  {
+    "name": "BetaRegularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "BetaRegularized[z, a, b]",
+    "url": "documentation/special-functions/BetaRegularized/"
   },
   {
     "name": "BetweennessCentrality",
@@ -716,7 +1172,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Binarize[image] thresholds image by Otsu's method (see FindThreshold), giving a \"Bit\" image. Binarize[image, t] thresholds at t. A pixel STRICTLY ABOVE the threshold becomes 1, so a pixel exactly at it becomes 0 -- which matters, because \"above\" and \"at or above\" differ on exactly the pixels a threshold was chosen to sit between. A colour image is reduced to luminance first.",
+    "summary": "Binarize[image] thresholds image by Otsu's method (see FindThreshold), giving a \"Bit\" image (a one-level image, which Otsu cannot split, at 0.5). Binarize[image, {t1, t2}] gives 1 for values in [t1, t2]. Binarize[image, t] thresholds at t. A pixel STRICTLY ABOVE the threshold becomes 1, so a pixel exactly at it becomes 0 -- which matters, because \"above\" and \"at or above\" differ on exactly the pixels a threshold was chosen to sit between. A colour image is reduced to luminance first.",
     "url": "documentation/image-processing/Binarize/"
   },
   {
@@ -736,12 +1192,84 @@
     "url": "documentation/graphs/BipartiteGraphQ/"
   },
   {
+    "name": "BitAnd",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitAnd[n1, n2, ...] gives the bitwise AND of the integers ni: the integer whose binary representation has ones at positions where all of the ni have ones.",
+    "url": "documentation/bitwise/BitAnd/"
+  },
+  {
+    "name": "BitClear",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitClear[n, k] sets to 0 the bit corresponding to the coefficient of 2^k in the integer n, the bit k places from the right.",
+    "url": "documentation/bitwise/BitClear/"
+  },
+  {
+    "name": "BitGet",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitGet[n, k] gets the bit corresponding to the coefficient of 2^k in the integer n, the bit k places from the right, as 0 or 1.",
+    "url": "documentation/bitwise/BitGet/"
+  },
+  {
     "name": "BitLength",
     "category": "Bitwise operations",
     "slug": "bitwise",
     "status": "Stable",
     "summary": "BitLength[n] gives the number of binary bits needed to represent the integer n.",
     "url": "documentation/bitwise/BitLength/"
+  },
+  {
+    "name": "BitNot",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitNot[n] gives the bitwise NOT of the integer n: ones become zeros and vice versa.",
+    "url": "documentation/bitwise/BitNot/"
+  },
+  {
+    "name": "BitOr",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitOr[n1, n2, ...] gives the bitwise OR of the integers ni: the integer whose binary representation has ones at positions where any of the ni have ones.",
+    "url": "documentation/bitwise/BitOr/"
+  },
+  {
+    "name": "BitSet",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitSet[n, k] sets to 1 the bit corresponding to the coefficient of 2^k in the integer n, the bit k places from the right.",
+    "url": "documentation/bitwise/BitSet/"
+  },
+  {
+    "name": "BitShiftLeft",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitShiftLeft[n, k] shifts the binary bits in the integer n to the left by k places, padding with zeros on the right.",
+    "url": "documentation/bitwise/BitShiftLeft/"
+  },
+  {
+    "name": "BitShiftRight",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitShiftRight[n, k] shifts the binary bits in the integer n to the right by k places, dropping bits shifted past the units position.",
+    "url": "documentation/bitwise/BitShiftRight/"
+  },
+  {
+    "name": "BitXor",
+    "category": "Bitwise operations",
+    "slug": "bitwise",
+    "status": "Stable",
+    "summary": "BitXor[n1, n2, ...] gives the bitwise XOR of the integers ni: the integer whose binary representation has ones at positions where an odd number of the ni have ones.",
+    "url": "documentation/bitwise/BitXor/"
   },
   {
     "name": "Black",
@@ -803,7 +1331,7 @@
     "name": "BooleanQ",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "BooleanQ[expr] gives True if expr is either True or False, and False otherwise. Unlike TrueQ it tests the symbol, so BooleanQ[False] is True.",
     "url": "documentation/other-advanced/BooleanQ/"
   },
@@ -812,7 +1340,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "BoxMatrix[r] gives a (2r+1) x (2r+1) matrix of 1s. It is NOT normalised, matching Mathematica, so ImageConvolve[image, BoxMatrix[1]] is nine times too bright; the normalised version is a mean filter. Kept faithful rather than helpfully rescaled, since a caller using BoxMatrix in arithmetic needs the ones.",
+    "summary": "BoxMatrix[r] gives a (2r+1) x (2r+1) matrix of 1s; BoxMatrix[{r1, r2}] a (2 r1 + 1) x (2 r2 + 1) one. It is NOT normalised, matching Mathematica, so ImageConvolve[image, BoxMatrix[1]] is nine times too bright; the normalised version is a mean filter. Kept faithful rather than helpfully rescaled, since a caller using BoxMatrix in arithmetic needs the ones.",
     "url": "documentation/image-processing/BoxMatrix/"
   },
   {
@@ -848,6 +1376,22 @@
     "url": "documentation/expression-information/ByteCount/"
   },
   {
+    "name": "CDF",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
+    "status": "Stable",
+    "summary": "CDF[dist, x] gives the cumulative distribution function of dist at x, and threads over a list of x. NormalDistribution[m, s] gives Erfc[(m - x)/(Sqrt[2] s)]/2 and UniformDistribution[{a, b}] the piecewise-linear ramp, exactly for exact input; a univariate SmoothKernelDistribution gives the mean of its kernel CDFs.",
+    "url": "documentation/machine-learning/CDF/"
+  },
+  {
+    "name": "CForm",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "CForm[expr]",
+    "url": "documentation/expression-information/CForm/"
+  },
+  {
     "name": "CMYKColor",
     "category": "Graphics",
     "slug": "graphics",
@@ -860,7 +1404,7 @@
     "category": "Algebra",
     "slug": "algebra",
     "status": "Stable",
-    "summary": "Cancel[expr] cancels out common factors in the numerator and denominator of expr.",
+    "summary": "Cancel[expr]",
     "url": "documentation/algebra/Cancel/"
   },
   {
@@ -1000,12 +1544,28 @@
     "url": "documentation/control-flow/Check/"
   },
   {
+    "name": "CheckAbort",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "CheckAbort[expr, failexpr]",
+    "url": "documentation/control-flow/CheckAbort/"
+  },
+  {
     "name": "ChineseRemainder",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}] gives the smallest x >= 0 satisfying the integer congruences x mod mi == ri mod mi for all i, lying in 0 <= x < LCM[m1, m2, ...].",
+    "summary": "ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}]",
     "url": "documentation/number-theory/ChineseRemainder/"
+  },
+  {
+    "name": "CholeskyDecomposition",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "CholeskyDecomposition[m]",
+    "url": "documentation/linear-algebra/CholeskyDecomposition/"
   },
   {
     "name": "Chop",
@@ -1028,7 +1588,7 @@
     "category": "Other & Advanced",
     "slug": "other-advanced",
     "status": "Stable",
-    "summary": "ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and \"Probabilities\" to get one rule per class.",
+    "summary": "ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and \"Probabilities\" to get one rule per class, \"TopProbabilities\" (or {\"TopProbabilities\", n}) for those of nonzero probability most likely first, or \"Decision\" for the class.",
     "url": "documentation/other-advanced/ClassifierFunction/"
   },
   {
@@ -1036,7 +1596,7 @@
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Stable",
-    "summary": "Classify[data] trains a classifier and returns a ClassifierFunction. Data is a list of rules {features -> class, ...}; a class may be any expression -- a string, a symbol, a number -- and the distinct classes are numbered by first appearance. Method -> \"NearestNeighbors\" is the only method implemented and is the default, with NeighborsNumber defaulting to 1: a classifier votes rather than averages, so at k = 1 it reproduces its training labels exactly. Apply the result to a feature vector for a class, or with \"Probabilities\" for the vote shares. It also answers \"Classes\", \"Method\", \"FeatureCount\" and \"NeighborCount\". Method -> \"NaiveBayes\" fits a Gaussian per class with a diagonal covariance; Method -> \"LogisticRegression\" fits a logistic model by iteratively reweighted least squares with a small ridge on the non-intercept coefficients -- the ridge is load-bearing, because on linearly separable data the unpenalised likelihood is unbounded and the coefficients would diverge. Two classes give a single fit; more than two are fitted one-vs-rest, one binary model per class, and the class is the arg-max of the fitted probabilities. Those probabilities are normalised to sum to 1, which is a convention rather than a likelihood -- being monotone it cannot change the arg-max, so the class is the better-founded of the two answers. A single class declines: it is not a classification problem.",
+    "summary": "Classify[data] trains a classifier and returns a ClassifierFunction. Data is a list of rules {features -> class, ...}; a class may be any expression -- a string, a symbol, a number -- and the distinct classes are numbered by first appearance. Methods: \"NearestNeighbors\" (the default), \"NaiveBayes\", \"LogisticRegression\", \"DecisionTree\" and \"RandomForest\". NearestNeighbors has NeighborsNumber defaulting to 1: a classifier votes rather than averages, so at k = 1 it reproduces its training labels exactly. Apply the result to a feature vector for a class, or with \"Probabilities\" for the vote shares. It also answers \"Classes\", \"Method\", \"FeatureCount\" and \"NeighborCount\". Method -> \"NaiveBayes\" fits a Gaussian per class with a diagonal covariance; Method -> \"LogisticRegression\" fits a logistic model by iteratively reweighted least squares with a small ridge on the non-intercept coefficients -- the ridge is load-bearing, because on linearly separable data the unpenalised likelihood is unbounded and the coefficients would diverge. Two classes give a single fit; more than two are fitted one-vs-rest, one binary model per class, and the class is the arg-max of the fitted probabilities. Those probabilities are normalised to sum to 1, which is a convention rather than a likelihood -- being monotone it cannot change the arg-max, so the class is the better-founded of the two answers. A single class declines: it is not a classification problem.",
     "url": "documentation/machine-learning/Classify/"
   },
   {
@@ -1092,7 +1652,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Closing[image, r] dilates then erodes with the same element, filling dark features smaller than it. Idempotent, like Opening, and the two bracket the image: Erosion <= Opening <= image <= Closing <= Dilation pointwise everywhere A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
+    "summary": "Closing[image, r] dilates then erodes with the same element, filling dark features smaller than it. Idempotent, like Opening, and the two bracket the image: Erosion <= Opening <= image <= Closing <= Dilation pointwise everywhere. A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
     "url": "documentation/image-processing/Closing/"
   },
   {
@@ -1105,11 +1665,11 @@
   },
   {
     "name": "CoefficientArrays",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
-    "status": "Experimental",
-    "summary": "CoefficientArrays[polys, vars] gives the coefficient arrays of the polynomial system polys in the variables vars, grouped by total degree: element d + 1 holds every degree-d coefficient, so {b, m} = CoefficientArrays[eqs, vars] is the constant vector and coefficient matrix of a linear system. A degree-d coefficient sits at the index tuple naming its variables in non-decreasing order, every other permutation being 0; a list of polynomials carries the equation index as the leading axis. CoefficientArrays[poly, vars] treats a non-List first argument as a single polynomial. Option Modulus -> p reduces the coefficients. The arrays are dense Lists rather than SparseArrays.",
-    "url": "documentation/other-advanced/CoefficientArrays/"
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "CoefficientArrays[polys, vars] gives the coefficient arrays of the polynomial system polys in the variables vars, grouped by total degree: element d + 1 holds every degree-d coefficient, so {b, m} = CoefficientArrays[eqs, vars] is the constant vector and coefficient matrix of a linear system. A degree-d coefficient sits at the index tuple naming its variables in non-decreasing order, every other permutation being 0; a list of polynomials carries the equation index as the leading axis. CoefficientArrays[poly, vars] treats a non-List first argument as a single polynomial. Option Modulus -> p reduces the coefficients. Each array is a SparseArray (background 0); the constant term of a single polynomial is a scalar.",
+    "url": "documentation/structural-manipulation/CoefficientArrays/"
   },
   {
     "name": "CoefficientList",
@@ -1148,7 +1708,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ColorQuantize[image, n] reduces the image to at most n colours by MEDIAN CUT: the box with the widest single-channel spread is split at its median until n boxes remain, and each collapses to its mean colour. Widest spread rather than most pixels, since a large box of nearly identical colours does not need splitting and a small one spanning half the spectrum does. Median cut rather than k-means because it is DETERMINISTIC -- a palette that depended on the random stream could not be tested or documented. The channel count is preserved and alpha passes through.",
+    "summary": "ColorQuantize[image, {c1, c2, ...}] maps each pixel to the nearest palette colour. ColorQuantize[image, n] reduces the image to at most n colours by MEDIAN CUT: the box with the widest single-channel spread is split at its median until n boxes remain, and each collapses to its mean colour. Widest spread rather than most pixels, since a large box of nearly identical colours does not need splitting and a small one spanning half the spectrum does. Median cut rather than k-means because it is DETERMINISTIC -- a palette that depended on the random stream could not be tested or documented. The channel count is preserved and alpha passes through.",
     "url": "documentation/image-processing/ColorQuantize/"
   },
   {
@@ -1172,7 +1732,7 @@
     "category": "Control Flow",
     "slug": "control-flow",
     "status": "Stable",
-    "summary": "Compile[{x, ...}, expr] or Compile[{{x, _Real}, ...}, expr] builds a CompiledFunction that evaluates expr over machine numbers (types _Real, _Integer, _Complex; default _Real), falling back to the interpreter for symbolic arguments or non-compilable bodies. With RuntimeAttributes -> Listable the object threads over List arguments; the default is RuntimeAttributes -> {}. RuntimeOptions -> {\"CatchMachineIntegerOverflow\" -> False} (or the shorthand RuntimeOptions -> \"Speed\") lets machine-integer arithmetic wrap instead of falling back to the interpreter, which is faster and gives a different answer from the interpreter once a result leaves the machine-integer range; the default True never does. WorkingPrecision -> n compiles real/complex arithmetic in MPFR at n decimal digits (one fixed precision for the whole function), for the straight-line arithmetic + elementary-function subset; MachinePrecision (the default) keeps the machine path unchanged. \"BigIntegers\" -> True makes integer arithmetic exact (GMP) instead of int64.",
+    "summary": "Compile[{x, ...}, expr] or Compile[{{x, _Real}, ...}, expr] builds a CompiledFunction that evaluates expr over machine numbers (types _Real, _Integer, _Complex; default _Real), falling back to the interpreter for symbolic arguments or non-compilable bodies. With RuntimeAttributes -> Listable the object threads over List arguments; the default is RuntimeAttributes -> {}. RuntimeOptions -> {\"CatchMachineIntegerOverflow\" -> False} (or the shorthand RuntimeOptions -> \"Speed\") lets machine-integer arithmetic wrap instead of falling back to the interpreter, which is faster and gives a different answer from the interpreter once a result leaves the machine-integer range; the default True never does. WorkingPrecision -> n compiles real/complex arithmetic in MPFR at n decimal digits (one fixed precision for the whole function), for the straight-line arithmetic, the elementary functions and the special functions (each through its own arbitrary-precision evaluator; see Internal`CompileArbitraryPrecisionHeads[]); MachinePrecision (the default) keeps the machine path unchanged. \"BigIntegers\" -> True makes integer arithmetic exact (GMP) instead of int64.",
     "url": "documentation/control-flow/Compile/"
   },
   {
@@ -1190,6 +1750,14 @@
     "status": "Stable",
     "summary": "CompilePrint[cf] prints the bytecode of the CompiledFunction cf: its argument and result registers with their types, the scalar/array/tile register banks, and one line per instruction giving both the raw operands and a readable rendering. For an object whose body did not compile it reports the bail reason instead. Returns Null.",
     "url": "documentation/control-flow/CompilePrint/"
+  },
+  {
+    "name": "CompiledFunction",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "CompiledFunction[{x, ...}, expr] is the object Compile[] returns: a function of its parameters that runs expr as bytecode over machine numbers, and through the interpreter for other arguments. Head gives CompiledFunction and _CompiledFunction matches it; it is an atom (AtomQ is True), so it has no parts beyond part 0.",
+    "url": "documentation/control-flow/CompiledFunction/"
   },
   {
     "name": "Complement",
@@ -1420,7 +1988,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "CoprimeQ[n1, n2, ...] yields True if the arguments are pairwise relatively prime -- pairwise GCD equal to 1 -- and False otherwise; two random integers are coprime with probability 6/Pi^2.",
+    "summary": "CoprimeQ[n1, n2, ...] yields True if the ni are pairwise relatively prime, else False.",
     "url": "documentation/number-theory/CoprimeQ/"
   },
   {
@@ -1428,7 +1996,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "CornerFilter[image] gives the corner strength at every pixel, from the eigenvalues of the Gaussian-weighted second-moment matrix of the gradient (the structure tensor). Both eigenvalues small is flat, one large is an edge, both large is a corner. CornerFilter[image, r] sets the window radius (default 2); CornerFilter[image, r, method] selects \"MinimumEigenvalue\" (the default -- Shi-Tomasi's lambda_min, which is directly \"how much does the weaker direction vary\" and is comparable across images) or \"Harris\" (det - 0.04 trace^2, cheaper since it needs no square root, and negative on edges). A STRAIGHT EDGE SCORES ZERO under both: every gradient in the window is parallel, so the matrix has rank 1 and its determinant and smaller eigenvalue vanish. Colour is reduced to luminance first, since a corner is a property of brightness.",
+    "summary": "CornerFilter[image] gives the corner strength at every pixel, from the eigenvalues of the Gaussian-weighted second-moment matrix of the gradient (the structure tensor). Both eigenvalues small is flat, one large is an edge, both large is a corner. CornerFilter[image, r] sets the window radius (default 2); CornerFilter[image, r, method] selects \"MinimumEigenvalue\" (the default -- Shi-Tomasi's lambda_min, which is directly \"how much does the weaker direction vary\" and is comparable across images) or \"Harris\" (det - 0.04 trace^2, cheaper since it needs no square root, and negative on edges). On a STRAIGHT EDGE every gradient in the window is parallel, so the matrix has rank 1: its smaller eigenvalue and determinant vanish, so \"MinimumEigenvalue\" scores exactly 0 there while \"Harris\" is -0.04 trace^2 < 0. Colour is reduced to luminance first, since a corner is a property of brightness.",
     "url": "documentation/image-processing/CornerFilter/"
   },
   {
@@ -1488,6 +2056,14 @@
     "url": "documentation/elementary-functions/Cot/"
   },
   {
+    "name": "Coth",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Coth[z]",
+    "url": "documentation/elementary-functions/Coth/"
+  },
+  {
     "name": "Count",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -1510,6 +2086,14 @@
     "status": "Stable",
     "summary": "CountDistinctBy[expr, f]",
     "url": "documentation/data-structures/CountDistinctBy/"
+  },
+  {
+    "name": "CountRoots",
+    "category": "Solutions of Equations",
+    "slug": "solutions-of-equations",
+    "status": "Stable",
+    "summary": "CountRoots[poly, x]",
+    "url": "documentation/solutions-of-equations/CountRoots/"
   },
   {
     "name": "Counts",
@@ -1552,6 +2136,22 @@
     "url": "documentation/elementary-functions/Csc/"
   },
   {
+    "name": "Csch",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Csch[z]",
+    "url": "documentation/elementary-functions/Csch/"
+  },
+  {
+    "name": "CubeRoot",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "CubeRoot[x]",
+    "url": "documentation/special-functions/CubeRoot/"
+  },
+  {
     "name": "Cubics",
     "category": "Solutions of Equations",
     "slug": "solutions-of-equations",
@@ -1582,6 +2182,14 @@
     "status": "Stable",
     "summary": "CycleGraph[n] gives the cycle graph on n vertices.",
     "url": "documentation/graphs/CycleGraph/"
+  },
+  {
+    "name": "Cycles",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "Cycles[{{c11, c12, ...}, {c21, ...}, ...}]",
+    "url": "documentation/lists-and-iteration/Cycles/"
   },
   {
     "name": "CylindricalDecomposition",
@@ -1624,6 +2232,14 @@
     "url": "documentation/time-and-date/DateList/"
   },
   {
+    "name": "DaubechiesWavelet",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "DaubechiesWavelet[n] represents the Daubechies wavelet with n vanishing moments",
+    "url": "documentation/special-functions/DaubechiesWavelet/"
+  },
+  {
     "name": "Decapitalize",
     "category": "String Operations",
     "slug": "string-operations",
@@ -1651,9 +2267,17 @@
     "name": "Default",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Default[f]",
     "url": "documentation/pattern-matching/Default/"
+  },
+  {
+    "name": "DefaultValues",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "DefaultValues[s] gives the list of default values of s for optional arguments,",
+    "url": "documentation/assignment-and-rules/DefaultValues/"
   },
   {
     "name": "Definition",
@@ -1684,7 +2308,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Delete[expr, n] deletes the element at position n in expr.",
+    "summary": "Delete[expr, n]",
     "url": "documentation/data-structures/Delete/"
   },
   {
@@ -1712,6 +2336,14 @@
     "url": "documentation/data-structures/DeleteDuplicatesBy/"
   },
   {
+    "name": "DeleteFile",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "DeleteFile[\"file\"]",
+    "url": "documentation/file-io/DeleteFile/"
+  },
+  {
     "name": "DeleteMissing",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -1734,6 +2366,14 @@
     "status": "Stable",
     "summary": "DensityPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]",
     "url": "documentation/graphics/DensityPlot/"
+  },
+  {
+    "name": "Depth",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "Depth[expr]",
+    "url": "documentation/structural-manipulation/Depth/"
   },
   {
     "name": "Derivative",
@@ -1792,6 +2432,30 @@
     "url": "documentation/linear-algebra/DiagonalMatrixQ/"
   },
   {
+    "name": "Dialog",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Dialog[]",
+    "url": "documentation/control-flow/Dialog/"
+  },
+  {
+    "name": "DialogProlog",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "DialogProlog",
+    "url": "documentation/control-flow/DialogProlog/"
+  },
+  {
+    "name": "DialogSymbols",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "DialogSymbols",
+    "url": "documentation/control-flow/DialogSymbols/"
+  },
+  {
     "name": "DifferenceDelta",
     "category": "Calculus",
     "slug": "calculus",
@@ -1812,7 +2476,7 @@
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "DigitCount[n] gives a list of the counts of digits 1, 2, ..., 9, 0 in the base-10 representation of n.",
+    "summary": "DigitCount[n] gives the counts of digits 1, 2, ..., 9, 0 in the decimal digits of n.",
     "url": "documentation/arithmetic/DigitCount/"
   },
   {
@@ -1836,7 +2500,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Dilation[image, r] gives the maximum over a (2r+1) x (2r+1) square neighbourhood; Dilation[image, elem] uses the SUPPORT of the matrix elem -- its nonzero positions -- as the neighbourhood. This is flat morphology: the element's values do not enter the maximum, which is what keeps Dilation[img, BoxMatrix[1]] and Dilation[img, 1] the same operation. Padding replicates the border, the same rule the convolutions use, which is what makes Dilation >= image hold at the edges too. A full rectangle is separable for the maximum exactly as for a sum, so it costs kw + kh comparisons rather than kw * kh. A \"Bit\" image gives a \"Bit\" image; other types give \"Real\".",
+    "summary": "Dilation[image, r] gives the maximum over a (2r+1) x (2r+1) square neighbourhood (max f(x - b): an element is stamped as written); Dilation[image, elem] uses the SUPPORT of the matrix elem -- its nonzero positions -- as the neighbourhood. This is flat morphology: the element's values do not enter the maximum, which is what keeps Dilation[img, BoxMatrix[1]] and Dilation[img, 1] the same operation. Padding replicates the border, the same rule the convolutions use, which is what makes Dilation >= image hold at the edges too. A full rectangle is separable for the maximum exactly as for a sum, so it costs kw + kh comparisons rather than kw * kh. A \"Bit\" image gives a \"Bit\" image; other types give \"Real\".",
     "url": "documentation/image-processing/Dilation/"
   },
   {
@@ -1888,12 +2552,60 @@
     "url": "documentation/graphs/DirectedGraphQ/"
   },
   {
+    "name": "DirectedInfinity",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "DirectedInfinity[z] represents an infinite quantity in the direction of the complex number z; it evaluates to the canonical Infinity, -Infinity or c Infinity with c = z/Abs[z], and DirectedInfinity[] (or [0]) to ComplexInfinity.",
+    "url": "documentation/arithmetic/DirectedInfinity/"
+  },
+  {
+    "name": "Directory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "Directory[]",
+    "url": "documentation/file-io/Directory/"
+  },
+  {
+    "name": "DirectoryName",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "DirectoryName[\"name\"]",
+    "url": "documentation/file-io/DirectoryName/"
+  },
+  {
+    "name": "DirectoryQ",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "DirectoryQ[\"name\"]",
+    "url": "documentation/file-io/DirectoryQ/"
+  },
+  {
+    "name": "DirectoryStack",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "DirectoryStack[]",
+    "url": "documentation/file-io/DirectoryStack/"
+  },
+  {
     "name": "DirichletCharacter",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
     "summary": "DirichletCharacter[k, j, n]",
     "url": "documentation/number-theory/DirichletCharacter/"
+  },
+  {
+    "name": "DirichletCondition",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "DirichletCondition[u[x, y] == h, pred] represents the boundary condition u = h on the parts",
+    "url": "documentation/numerical-calculus/DirichletCondition/"
   },
   {
     "name": "DirichletL",
@@ -1920,11 +2632,19 @@
     "url": "documentation/algebra/Discriminant/"
   },
   {
+    "name": "Dispatch",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "Dispatch[{lhs1 -> rhs1, lhs2 -> rhs2, ...}]",
+    "url": "documentation/assignment-and-rules/Dispatch/"
+  },
+  {
     "name": "DistanceTransform",
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "DistanceTransform[image] replaces each pixel by its EXACT Euclidean distance to the nearest background pixel; background pixels are 0, so the value rises toward the interior of a blob. DistanceTransform[image, t] takes pixels above t as foreground (default 0). Exact rather than the classic two-pass chamfer approximation, which cannot represent sqrt(2) with integer steps and so gets diagonal distances a few percent wrong -- invisible on a picture and fatal to a test. Uses Felzenszwalb and Huttenlocher's lower-envelope-of-parabolas method, O(n) per row with no sorting. Separability is EXACT here because squared Euclidean distance is a sum over the axes, so minimising it decomposes per axis; the square root is taken once at the end rather than per pass.",
+    "summary": "DistanceTransform[image, DistanceFunction -> ManhattanDistance | ChessboardDistance] uses that metric (exact two-pass chamfer). DistanceTransform[image] replaces each pixel by its EXACT Euclidean distance to the nearest background pixel; background pixels are 0, so the value rises toward the interior of a blob. DistanceTransform[image, t] takes pixels above t as foreground (default 0). An image with no background pixel has no distance to give: DistanceTransform::nobg, unevaluated. Exact rather than the classic two-pass chamfer approximation, which cannot represent sqrt(2) with integer steps and so gets diagonal distances a few percent wrong -- invisible on a picture and fatal to a test. Uses Felzenszwalb and Huttenlocher's lower-envelope-of-parabolas method, O(n) per row with no sorting. Separability is EXACT here because squared Euclidean distance is a sum over the axes, so minimising it decomposes per axis; the square root is taken once at the end rather than per pass.",
     "url": "documentation/image-processing/DistanceTransform/"
   },
   {
@@ -1934,6 +2654,14 @@
     "status": "Stable",
     "summary": "Distribute[f[x1, x2, ...]]",
     "url": "documentation/functional-programming/Distribute/"
+  },
+  {
+    "name": "DistributeDefinitions",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/DistributeDefinitions/"
   },
   {
     "name": "Div",
@@ -1948,7 +2676,7 @@
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "x / y or Divide[x, y] represents x / y; rewritten by the evaluator to",
+    "summary": "x / y or Divide[x, y] represents x / y. Machine operands (and machine",
     "url": "documentation/arithmetic/Divide/"
   },
   {
@@ -1964,7 +2692,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "Divisible[n, m] yields True if n is an integer multiple of m -- the divisibility relation m | n, effectively Mod[n, m] == 0 -- and False otherwise.",
+    "summary": "Divisible[n, m] yields True if n is an integer multiple of m (m | n), else False.",
     "url": "documentation/number-theory/Divisible/"
   },
   {
@@ -1972,7 +2700,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "DivisorSigma[k, n] gives the divisor function sigma_k(n), the sum of the k-th powers of the divisors of n. DivisorSigma[k, n, GaussianIntegers -> True] sums over Gaussian-integer divisors.",
+    "summary": "DivisorSigma[k, n]",
     "url": "documentation/number-theory/DivisorSigma/"
   },
   {
@@ -1980,7 +2708,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "Divisors[n] gives a list of the integers that divide n. Divisors[n, GaussianIntegers -> True] includes Gaussian-integer divisors.",
+    "summary": "Divisors[n] gives the ascending list of the positive integers dividing n (the sign of n",
     "url": "documentation/number-theory/Divisors/"
   },
   {
@@ -2024,6 +2752,14 @@
     "url": "documentation/calculus/Dt/"
   },
   {
+    "name": "DuplicateFreeQ",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "DuplicateFreeQ[list]",
+    "url": "documentation/structural-manipulation/DuplicateFreeQ/"
+  },
+  {
     "name": "E",
     "category": "Mathematical Constants",
     "slug": "mathematical-constants",
@@ -2036,8 +2772,24 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "EccentricityCentrality[g] gives 1/VertexEccentricity[g, v] for each vertex v (0 when the eccentricity is 0). Uses EdgeWeight as lengths.",
+    "summary": "EccentricityCentrality[g] gives, for each vertex v, 1/e where e is the greatest distance from v to a vertex v reaches (0 when e is 0). Uses EdgeWeight as lengths; unlike a weighted VertexEccentricity, a vertex v cannot reach does not make e Infinity.",
     "url": "documentation/graphs/EccentricityCentrality/"
+  },
+  {
+    "name": "Echo",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Echo[expr] prints >> expr and returns expr.",
+    "url": "documentation/expression-information/Echo/"
+  },
+  {
+    "name": "EchoTiming",
+    "category": "Time and Date",
+    "slug": "time-and-date",
+    "status": "Stable",
+    "summary": "EchoTiming[expr] evaluates expr, prints the elapsed wall-clock seconds as >> t, and returns the result.",
+    "url": "documentation/time-and-date/EchoTiming/"
   },
   {
     "name": "EdgeAdd",
@@ -2152,6 +2904,14 @@
     "url": "documentation/lists-and-iteration/EditDistance/"
   },
   {
+    "name": "Eigensystem",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Eigensystem[m]",
+    "url": "documentation/linear-algebra/Eigensystem/"
+  },
+  {
     "name": "Eigenvalues",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
@@ -2224,6 +2984,22 @@
     "url": "documentation/special-functions/EllipticPi/"
   },
   {
+    "name": "EllipticTheta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "EllipticTheta[a, u, q]",
+    "url": "documentation/special-functions/EllipticTheta/"
+  },
+  {
+    "name": "EllipticThetaPrime",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "EllipticThetaPrime[a, u, q]",
+    "url": "documentation/special-functions/EllipticThetaPrime/"
+  },
+  {
     "name": "EmptyGraphQ",
     "category": "Graphs",
     "slug": "graphs",
@@ -2243,7 +3019,7 @@
     "name": "EndOfFile",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "EndOfFile",
     "url": "documentation/other-advanced/EndOfFile/"
   },
@@ -2254,6 +3030,14 @@
     "status": "Stable",
     "summary": "EndPackage[] restores the state saved by BeginPackage and prepends the",
     "url": "documentation/scoping-constructs/EndPackage/"
+  },
+  {
+    "name": "Environment",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "Environment[\"var\"]",
+    "url": "documentation/file-io/Environment/"
   },
   {
     "name": "Equal",
@@ -2300,7 +3084,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Erosion[image, r] gives the minimum over a (2r+1) x (2r+1) square neighbourhood; Erosion[image, elem] uses the support of elem. Dual to Dilation: for a symmetric element, Erosion[f, k] equals 1 - Dilation[1 - f, k] exactly, which holds at the border only because the replicate padding is itself self-dual A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
+    "summary": "Erosion[image, r] gives the minimum over a (2r+1) x (2r+1) square neighbourhood; Erosion[image, elem] uses the support of elem. Dual to Dilation: for a symmetric element, Erosion[f, k] equals 1 - Dilation[1 - f, k] exactly, which holds at the border only because the replicate padding is itself self-dual. A radius beyond the image is the whole axis, so any radius is accepted. A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
     "url": "documentation/image-processing/Erosion/"
   },
   {
@@ -2332,7 +3116,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "EulerPhi[n] gives the Euler totient phi(n), the number of integers from 1 to n coprime to n -- equivalently the order of the group (Z/nZ)* of units, so a^phi(n) == 1 (mod n) whenever gcd(a, n) == 1 (Euler's theorem).",
+    "summary": "EulerPhi[n] gives the Euler totient phi(n): the number of 1 <= k <= n coprime to n,",
     "url": "documentation/number-theory/EulerPhi/"
   },
   {
@@ -2363,7 +3147,7 @@
     "name": "ExactNumberQ",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "ExactNumberQ[expr]",
     "url": "documentation/other-advanced/ExactNumberQ/"
   },
@@ -2374,6 +3158,14 @@
     "status": "Stable",
     "summary": "Exists[x, expr]",
     "url": "documentation/solutions-of-equations/Exists/"
+  },
+  {
+    "name": "Exit",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Exit[] terminates the Mathilda session; Exit[n] terminates with exit status n. A synonym for Quit.",
+    "url": "documentation/control-flow/Exit/"
   },
   {
     "name": "Exp",
@@ -2448,6 +3240,14 @@
     "url": "documentation/structural-manipulation/Exponent/"
   },
   {
+    "name": "ExponentialDistribution",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
+    "status": "Stable",
+    "summary": "ExponentialDistribution[lambda] represents an exponential distribution with rate lambda > 0: PDF lambda E^(-lambda x) for x >= 0, Mean 1/lambda, Median Log[2]/lambda, Variance 1/lambda^2. Supported by PDF, CDF, Quantile, InverseCDF, Mean, Median, Variance and RandomVariate.",
+    "url": "documentation/machine-learning/ExponentialDistribution/"
+  },
+  {
     "name": "ExponentialMovingAverage",
     "category": "Statistics",
     "slug": "statistics",
@@ -2460,7 +3260,7 @@
     "category": "File I/O",
     "slug": "file-io",
     "status": "Stable",
-    "summary": "Export[\"file\", obj] writes obj to a file, choosing the format from the file extension; Export[\"file\", obj, \"FMT\"] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. Returns the file name, so Import[Export[f, img]] round-trips.",
+    "summary": "Export[\"file\", obj] writes obj to a file, choosing the format from the file extension; Export[\"file\", obj, \"FMT\"] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats \"Text\" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), \"Lines\" (one element per line) and \"String\" (the bytes exactly) write what Import reads back in the same format. Returns the file name, so Import[Export[f, img]] round-trips; $Failed with Export::nodir or OpenWrite::noopen when the file cannot be written, and Export::infer for a name with no extension and no format.",
     "url": "documentation/file-io/Export/"
   },
   {
@@ -2476,7 +3276,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "ExtendedGCD[n1, n2, ...] gives the extended GCD {g, {r1, r2, ...}}, where g == GCD[n1, ...] and g == r1 n1 + r2 n2 + ... -- Bezout's identity, the certificate that also yields modular inverses.",
+    "summary": "ExtendedGCD[n1, n2, ...] gives the extended GCD {g, {r1, r2, ...}}: g == GCD[n1, n2, ...] and",
     "url": "documentation/number-theory/ExtendedGCD/"
   },
   {
@@ -2552,12 +3352,60 @@
     "url": "documentation/flint/PolyGamma/"
   },
   {
+    "name": "FLINT`PolynomialDetAdjugate",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialDetAdjugate[m, x, opts] gives {det, adj} for the square polynomial matrix m over K[x]: its determinant and its adjugate, with adj . m == det IdentityMatrix. K and the field opts as for FLINT`PolynomialHermiteForm, and \"Products\" -> {gens, table} as there (m replaced by the products of its rows with gens). Computed via FLINT gr_mat. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialDetAdjugate/"
+  },
+  {
+    "name": "FLINT`PolynomialExtendedGCD",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialExtendedGCD[a, b, x, opts] gives {g, {s, t}} with g the monic greatest common divisor of a and b over K[x] and s a + t b == g. K and opts as for FLINT`PolynomialQuotientRemainder. Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialExtendedGCD/"
+  },
+  {
+    "name": "FLINT`PolynomialFieldGCD",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialFieldGCD[a, b, x, opts] gives the monic greatest common divisor of a and b over K[x]. K and opts as for FLINT`PolynomialQuotientRemainder; over Q[t]/(mu) the certified modular algorithm is used (no coefficient growth with the field degree). Computed via FLINT. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialFieldGCD/"
+  },
+  {
     "name": "FLINT`PolynomialGCD",
     "category": "FLINT context",
     "slug": "flint",
     "status": "Stable",
     "summary": "FLINT`PolynomialGCD[a, b] gives the monic greatest common divisor of the polynomials a and b over the rationals, computed directly via FLINT (fmpq_mpoly_gcd). Multivariate. Returns unevaluated if an argument is not a polynomial over Q.",
     "url": "documentation/flint/PolynomialGCD/"
+  },
+  {
+    "name": "FLINT`PolynomialHermiteForm",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialHermiteForm[m, x, opts] gives the Hermite normal form of the module over K[x] spanned by the rows of the polynomial matrix m: upper triangular, monic pivots, entries above each pivot of lower degree, zero rows dropped (the module must have full column rank). K is Q, GF(p) with Modulus -> p, or Q[t]/(mu) with Extension -> {t, mu}; \"DeterminantMultiple\" -> D (a multiple of the determinant of the module) reduces entries modulo D during the elimination; \"Products\" -> {gens, table} takes the module spanned by the products of the rows with gens in the algebra with basis w_0..w_(m-1) and w_i w_j = f w_k (table[[i+1, j+1]] = {k, f}); \"Denominator\" -> den gives {H, den'} for the module m/den in lowest terms (factors of den, over the prime field, dividing every entry removed). Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialHermiteForm/"
+  },
+  {
+    "name": "FLINT`PolynomialQuotientRemainder",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialQuotientRemainder[a, b, x, opts] gives {q, r} with a == q b + r and deg r < deg b, over K[x]: K is Q, GF(p) with Modulus -> p, or Q[t]/(mu) with Extension -> {t, mu} (coefficients polynomials in t, reduced modulo mu). Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialQuotientRemainder/"
+  },
+  {
+    "name": "FLINT`PolynomialWeakPopovForm",
+    "category": "FLINT context",
+    "slug": "flint",
+    "status": "Stable",
+    "summary": "FLINT`PolynomialWeakPopovForm[m, x, shifts, opts] reduces the rows of the polynomial matrix m over K[x] (same module) until their leading columns are distinct: the leading column of a row maximises k deg(e_j) + shifts[[j]], k given by \"DegreeScale\" -> k (default 1), and two rows with the same leading column are reduced by cancelling the leading term of the one of greater key against x^s times the other. K and the field opts as for FLINT`PolynomialHermiteForm. Computed via FLINT gr_poly. Returns unevaluated if out of scope.",
+    "url": "documentation/flint/PolynomialWeakPopovForm/"
   },
   {
     "name": "FLINT`Resultant",
@@ -2596,7 +3444,7 @@
     "category": "Algebra",
     "slug": "algebra",
     "status": "Stable",
-    "summary": "Factor[poly] factors a polynomial over the integers.",
+    "summary": "Factor[poly]",
     "url": "documentation/algebra/Factor/"
   },
   {
@@ -2612,7 +3460,7 @@
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
     "status": "Stable",
-    "summary": "FactorList[poly] gives a list of the irreducible factors of poly together",
+    "summary": "FactorList[poly]",
     "url": "documentation/structural-manipulation/FactorList/"
   },
   {
@@ -2628,7 +3476,7 @@
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
     "status": "Stable",
-    "summary": "FactorSquareFreeList[poly] gives a list of the square-free factors of poly",
+    "summary": "FactorSquareFreeList[poly]",
     "url": "documentation/structural-manipulation/FactorSquareFreeList/"
   },
   {
@@ -2728,6 +3576,22 @@
     "url": "documentation/file-io/FileNameSplit/"
   },
   {
+    "name": "FileNameTake",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "FileNameTake[\"name\"]",
+    "url": "documentation/file-io/FileNameTake/"
+  },
+  {
+    "name": "FileNames",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "FileNames[]",
+    "url": "documentation/file-io/FileNames/"
+  },
+  {
     "name": "FilePrint",
     "category": "File I/O",
     "slug": "file-io",
@@ -2742,6 +3606,22 @@
     "status": "Stable",
     "summary": "FileSize[\"name\"]",
     "url": "documentation/file-io/FileSize/"
+  },
+  {
+    "name": "FileType",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "FileType[\"name\"]",
+    "url": "documentation/file-io/FileType/"
+  },
+  {
+    "name": "FilterRules",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "FilterRules[rules, spec]",
+    "url": "documentation/assignment-and-rules/FilterRules/"
   },
   {
     "name": "FindClique",
@@ -2764,7 +3644,7 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "FindCycle[g] finds a cycle of g, as {list of edges}, or {}. FindCycle[g, k] finds a cycle of length at most k, FindCycle[g, {k}] of length exactly k, FindCycle[g, {kmin, kmax}] of length in that range; FindCycle[g, kspec, n] finds at most n (n an integer or All). Each cycle is reported once. Length-bounded searches are exhaustive and give up (unevaluated) after 5*10^7 steps; use TimeConstrained to bound them.",
+    "summary": "FindCycle[g] finds a cycle of g, as {list of edges}, or {}. FindCycle[g, k] finds a cycle of length at most k, FindCycle[g, {k}] of length exactly k, FindCycle[g, {kmin, kmax}] of length in that range; FindCycle[g, kspec, n] finds at most n (n an integer or All). FindCycle[{g, v}, ...] finds cycles through the vertex v. Each cycle is reported once. Length-bounded searches are exhaustive and give up (unevaluated) after 5*10^7 steps; use TimeConstrained to bound them.",
     "url": "documentation/graphs/FindCycle/"
   },
   {
@@ -2852,7 +3732,7 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "FindKClique[g, k] gives {c} with c a largest k-clique of g: a vertex set whose members are pairwise within distance k.",
+    "summary": "FindKClique[g, k] gives {c} with c a largest k-clique of g: a vertex set whose members are pairwise within distance k. FindKClique[g, k, n] finds one with at most n vertices, [g, k, {n}] exactly n, [g, k, {nmin, nmax}] between; FindKClique[g, k, nspec, s] gives up to s of them (All for every one), as FindClique does.",
     "url": "documentation/graphs/FindKClique/"
   },
   {
@@ -2916,7 +3796,7 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "FindShortestPath[g,s,t] gives a shortest path from s to t as a list of vertices ({} if none).",
+    "summary": "FindShortestPath[g,s,t] gives a shortest path from s to t as a list of vertices ({} if none). FindShortestPath[g, s, All] gives a function that returns the path from s to any target t; FindShortestPath[g, All, All] one that takes (s, t). Both are computed once, by one search per source.",
     "url": "documentation/graphs/FindShortestPath/"
   },
   {
@@ -2932,7 +3812,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "FindThreshold[image] gives a threshold separating the image into two classes, by Otsu's method: the level maximising the BETWEEN-class variance w0 w1 (mu0 - mu1)^2, which is algebraically the same as minimising the weighted within-class variance but needs only one incremental pass over a 256-bin histogram. A colour image is reduced to Rec. 601 luminance first. Returns unevaluated for an image whose pixels are all identical, since no threshold splits one cluster into two.",
+    "summary": "FindThreshold[image] gives a threshold separating the image into two classes, by Otsu's method (Method -> \"Cluster\", the default; Method -> \"Mean\" gives the mean intensity). Otsu's method is the level maximising the BETWEEN-class variance w0 w1 (mu0 - mu1)^2, which is algebraically the same as minimising the weighted within-class variance but needs only one incremental pass over a 256-bin histogram. A colour image is reduced to Rec. 601 luminance first. Returns unevaluated for an image whose pixels are all identical, since no threshold splits one cluster into two.",
     "url": "documentation/image-processing/FindThreshold/"
   },
   {
@@ -2964,7 +3844,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "First[expr] gives the first element of expr.",
+    "summary": "First[expr]",
     "url": "documentation/data-structures/First/"
   },
   {
@@ -2990,6 +3870,14 @@
     "status": "Stable",
     "summary": "Fit[data, {f1, ..., fn}, vars] finds a least-squares fit a1 f1 + ... + an fn to data for functions of the variables vars (a symbol or list of symbols).",
     "url": "documentation/linear-algebra/Fit/"
+  },
+  {
+    "name": "FittedModel",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
+    "status": "Stable",
+    "summary": "FittedModel[\"Linear\", {bestFit, params, basis, vars}, nvars, nbasis] is the model LinearModelFit[data, funs, vars] returns. model[x, ...] evaluates the fit; \"BestFit\", \"BestFitParameters\", \"BasisFunctions\" and \"Function\" are its properties.",
+    "url": "documentation/machine-learning/FittedModel/"
   },
   {
     "name": "FixedPoint",
@@ -3072,6 +3960,30 @@
     "url": "documentation/solutions-of-equations/ForAll/"
   },
   {
+    "name": "Format",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "Format[expr] := rhs (or Format[expr, form] := rhs) makes expr display as rhs.",
+    "url": "documentation/assignment-and-rules/Format/"
+  },
+  {
+    "name": "FormatValues",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "FormatValues[s] gives the list of display rules for s, defined by Format[...] := ...",
+    "url": "documentation/assignment-and-rules/FormatValues/"
+  },
+  {
+    "name": "FortranForm",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "FortranForm[expr]",
+    "url": "documentation/expression-information/FortranForm/"
+  },
+  {
     "name": "Fourier",
     "category": "Fourier Transforms",
     "slug": "fourier-transforms",
@@ -3115,7 +4027,7 @@
     "name": "Frame",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Frame",
     "url": "documentation/other-advanced/Frame/"
   },
@@ -3188,7 +4100,7 @@
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "FromDigits[list] constructs an integer from a list of decimal digits, most-significant first.",
+    "summary": "FromDigits[list] constructs a number from a list of decimal digits, most significant first.",
     "url": "documentation/arithmetic/FromDigits/"
   },
   {
@@ -3236,7 +4148,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "GCD[n1, n2, ...] gives the greatest common divisor of the integers ni, the largest integer dividing them all -- the quantity the Euclidean algorithm computes.",
+    "summary": "GCD[n1, n2, ...] gives the greatest common divisor of the ni.",
     "url": "documentation/number-theory/GCD/"
   },
   {
@@ -3276,8 +4188,16 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "GaussianMatrix[r] gives a (2r+1) x (2r+1) Gaussian matrix normalised to sum 1. GaussianMatrix[{r, sigma}] states the standard deviation; it defaults to r/2, which puts the kernel's edge at two standard deviations. Normalisation divides by the realised sum rather than the analytic 2 pi sigma^2, because the analytic constant is correct only for an infinite kernel and using it on a truncated one leaves the sum under 1 -- which darkens an image slightly on every pass.",
+    "summary": "GaussianMatrix[r] gives a (2r+1) x (2r+1) Gaussian matrix normalised to sum 1. GaussianMatrix[r, {n1, n2}] differentiates it n1 times down the rows and n2 times across the columns. GaussianMatrix[{r, sigma}] states the standard deviation; it defaults to r/2, which puts the kernel's edge at two standard deviations. Normalisation divides by the realised sum rather than the analytic 2 pi sigma^2, because the analytic constant is correct only for an infinite kernel and using it on a truncated one leaves the sum under 1 -- which darkens an image slightly on every pass.",
     "url": "documentation/image-processing/GaussianMatrix/"
+  },
+  {
+    "name": "GegenbauerC",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "GegenbauerC[n, lambda, z]",
+    "url": "documentation/special-functions/GegenbauerC/"
   },
   {
     "name": "GeneratedParameters",
@@ -3323,7 +4243,7 @@
     "name": "GoldenRatio",
     "category": "Mathematical Constants",
     "slug": "mathematical-constants",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "GoldenRatio",
     "url": "documentation/mathematical-constants/GoldenRatio/"
   },
@@ -3348,7 +4268,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "GradientFilter[image] gives the gradient magnitude Sqrt[dx^2 + dy^2], using the normalised Sobel derivatives of DerivativeFilter. The magnitude rather than |dx| + |dy| because it is ROTATION INVARIANT: an edge at 45 degrees reports the same strength as one at 0, where the absolute sum would report it sqrt(2) times stronger and so bias every downstream threshold by orientation. A colour image is reduced to luminance first and differentiated once, rather than differentiated per channel and combined by some arbitrary rule.",
+    "summary": "GradientFilter[image] gives the gradient magnitude Sqrt[dx^2 + dy^2], using the normalised Sobel derivatives of DerivativeFilter. GradientFilter[image, r] and GradientFilter[image, {r, sigma}] use the derivatives of a Gaussian of pixel radius r (standard deviation sigma, default r/2), normalised so a ramp of slope s gives s. The magnitude rather than |dx| + |dy| because it is ROTATION INVARIANT: an edge at 45 degrees reports the same strength as one at 0, where the absolute sum would report it sqrt(2) times stronger and so bias every downstream threshold by orientation. A colour image is reduced to luminance first and differentiated once, rather than differentiated per channel and combined by some arbitrary rule.",
     "url": "documentation/image-processing/GradientFilter/"
   },
   {
@@ -3372,7 +4292,7 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "GraphCenter[g] gives the vertices of g with minimum eccentricity; {} unless g is (strongly) connected.",
+    "summary": "GraphCenter[g] gives the vertices of g with minimum eccentricity. An unweighted g gives {} unless it is (strongly) connected; a weighted g uses weighted eccentricities, Infinity for a vertex that does not reach every other one, so a disconnected weighted g has every vertex in its center. Integer weights compare exactly.",
     "url": "documentation/graphs/GraphCenter/"
   },
   {
@@ -3544,12 +4464,36 @@
     "url": "documentation/data-structures/GroupBy/"
   },
   {
+    "name": "GroupElements",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "GroupElements[group]",
+    "url": "documentation/lists-and-iteration/GroupElements/"
+  },
+  {
+    "name": "GroupOrder",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "GroupOrder[group]",
+    "url": "documentation/lists-and-iteration/GroupOrder/"
+  },
+  {
     "name": "HITSCentrality",
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
     "summary": "HITSCentrality[g] gives {h, a}: h is the principal eigenvector of A^T A (per block of vertices sharing in-neighbours, each block of k > 1 vertices weighted k - 1, total 1) and a = A h, with A the adjacency matrix (Wolfram's convention). Edge weights are ignored.",
     "url": "documentation/graphs/HITSCentrality/"
+  },
+  {
+    "name": "HaarWavelet",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "HaarWavelet[] represents the Haar wavelet: phi = 1 on [0, 1), psi = 1 on (0, 1/2)",
+    "url": "documentation/special-functions/HaarWavelet/"
   },
   {
     "name": "HamiltonianGraphQ",
@@ -3632,6 +4576,14 @@
     "url": "documentation/linear-algebra/HermitianMatrixQ/"
   },
   {
+    "name": "HessenbergDecomposition",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "HessenbergDecomposition[m]",
+    "url": "documentation/linear-algebra/HessenbergDecomposition/"
+  },
+  {
     "name": "HilbertMatrix",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
@@ -3652,7 +4604,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "HistogramTransform[image] equalises the histogram, spreading the brightness distribution toward uniform over 256 bins by mapping each value through the cumulative distribution. The mapping is computed from the LUMINANCE and applied to every channel as a ratio, so hue survives; equalising each channel independently would shift colour, since it removes exactly the imbalance that makes an image warm or cool. A black pixel has no ratio to scale and takes the new luminance in every channel. Alpha passes through.",
+    "summary": "HistogramTransform[image, ref] matches the histogram of a reference image, and HistogramTransform[image, dist] that of a distribution. HistogramTransform[image] equalises the histogram, spreading the brightness distribution toward uniform over 256 bins by mapping each value through the cumulative distribution. The mapping is computed from the LUMINANCE and applied to every channel as a ratio, so hue survives; equalising each channel independently would shift colour, since it removes exactly the imbalance that makes an image warm or cool. A black pixel has no ratio to scale and takes the new luminance in every channel. Alpha passes through.",
     "url": "documentation/image-processing/HistogramTransform/"
   },
   {
@@ -3996,7 +4948,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Image[data] is a raster image, normalising to the canonical Image[data, type]. The data is a rectangular height x width array of pixel values, or height x width x channels for a colour image, so it is indexed data[[y, x]] with rows running down the image -- note that ImageDimensions reports {width, height}, transposed relative to this. The type is inferred from the values: all-integer data in {0, 1} is \"Bit\", all-integer in 0..255 is \"Byte\", anything else is \"Real\". Image[data, type] states the type instead -- \"Bit\" (0 or 1), \"Byte\" (0..255), \"Bit16\" (0..65535) or \"Real\" (\"Real32\" and \"Real64\" are accepted as synonyms) -- and, as in Mathematica, COERCES the data to it: an integer type rounds each value to the nearest integer and clips it to the type's range, so Image[{{0, 300}}, \"Byte\"] stores {0, 255}; \"Real\" keeps any real value. Image[image, type] converts an image between types, preserving brightness. Data that is not a rectangular array of real numbers (ragged, non-numeric or complex) is left unevaluated.",
+    "summary": "Image[data] is a raster image, normalising to the canonical Image[data, type]; presentation options (ColorSpace, Interleaving, ImageSize, ...) are accepted and dropped. The data is a rectangular height x width array of pixel values, or height x width x channels for a colour image, so it is indexed data[[y, x]] with rows running down the image -- note that ImageDimensions reports {width, height}, transposed relative to this. The type is inferred from the values: all-integer data in {0, 1} is \"Bit\", all-integer in 0..255 is \"Byte\", anything else is \"Real\". Image[data, type] states the type instead -- \"Bit\" (0 or 1), \"Byte\" (0..255), \"Bit16\" (0..65535) or \"Real\" (\"Real32\" and \"Real64\" are accepted as synonyms) -- and, as in Mathematica, COERCES the data to it: an integer type rounds each value to the nearest integer and clips it to the type's range, so Image[{{0, 300}}, \"Byte\"] stores {0, 255}; \"Real\" keeps any real value. Image[image, type] converts an image between types, preserving brightness. Data that is not a rectangular array of real numbers (ragged, non-numeric or complex) is left unevaluated.",
     "url": "documentation/image-processing/Image/"
   },
   {
@@ -4004,7 +4956,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Image3D[data] is a volumetric image, normalising to Image3D[data, type]. The data is a depth x height x width array of voxels, or depth x height x width x channels for colour, so it is indexed data[[z, y, x]] with slices outermost. ImageDimensions reports {width, height, depth} -- FULLY REVERSED from that order, which is Mathematica's convention. Type inference and the accessors match Image: ImageQ is False for a volume (use Image3DQ), while ImageDimensions, ImageChannels, ImageType and ImageData all accept either rank.",
+    "summary": "Image3D[data] is a volumetric image, normalising to Image3D[data, type]; Image3D[{img1, img2, ...}] stacks 2-D images as slices. The data is a depth x height x width array of voxels, or depth x height x width x channels for colour, so it is indexed data[[z, y, x]] with slices outermost. ImageDimensions reports {width, height, depth} -- FULLY REVERSED from that order, which is Mathematica's convention. Type inference and the accessors match Image: ImageQ is False for a volume (use Image3DQ), while ImageDimensions, ImageChannels, ImageType and ImageData all accept either rank.",
     "url": "documentation/image-processing/Image3D/"
   },
   {
@@ -4020,7 +4972,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageAdjust[image] stretches to the full range: the darkest pixel becomes exactly 0 and the brightest exactly 1. It is IDEMPOTENT, a second stretch being the identity. A constant image has no range to stretch and comes back unchanged, since dividing by zero is not the answer and mapping the single value to either end would be arbitrary. ImageAdjust[image, {c, b}] and [image, {c, b, g}] apply contrast c, brightness b and gamma g by a curve stated here rather than inferred: v' = (v - 1/2)(1 + c) + 1/2 + b, clipped to [0, 1], then raised to the power 1/g. Contrast pivots about mid-grey so it does not also shift brightness; clipping precedes gamma because a negative base has no real power. This curve is Mathilda's documented choice, not a claim of bit-compatibility with Mathematica. Accepts volumes as well as planes.",
+    "summary": "ImageAdjust[image, c] is ImageAdjust[image, {c, 0}]. ImageAdjust[image] stretches to the full range: the darkest pixel becomes exactly 0 and the brightest exactly 1. It is IDEMPOTENT, a second stretch being the identity. A constant image has no range to stretch and comes back unchanged, since dividing by zero is not the answer and mapping the single value to either end would be arbitrary. ImageAdjust[image, {c, b}] and [image, {c, b, g}] apply contrast c, brightness b and gamma g by a curve stated here rather than inferred: v' = (v - 1/2)(1 + c) + 1/2 + b, clipped to [0, 1], then raised to the power 1/g. Contrast pivots about mid-grey so it does not also shift brightness; clipping precedes gamma because a negative base has no real power. This curve is Mathilda's documented choice, not a claim of bit-compatibility with Mathematica. Accepts volumes as well as planes.",
     "url": "documentation/image-processing/ImageAdjust/"
   },
   {
@@ -4052,7 +5004,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageConvolve[image, kernel] convolves image with the rank-2 numeric kernel. This is true convolution: the kernel is REFLECTED before summing, so it differs from correlation on an asymmetric kernel (the two agree exactly on a symmetric one such as a Gaussian or a box). Out-of-range reads clamp to the nearest edge pixel, replicating the border, so a constant image convolved with a kernel summing to 1 comes back unchanged everywhere including the edges -- zero padding would darken them. The result is always a \"Real\" image of the same dimensions, since a filtered byte is not generally a byte. Each colour channel is convolved independently.",
+    "summary": "ImageConvolve[image, kernel] convolves image with the rank-2 numeric kernel; Padding -> p (\"Fixed\" by default, or any ImagePad scheme or value) sets the border. This is true convolution: the kernel is REFLECTED before summing, so it differs from correlation on an asymmetric kernel (the two agree exactly on a symmetric one such as a Gaussian or a box). Out-of-range reads clamp to the nearest edge pixel, replicating the border, so a constant image convolved with a kernel summing to 1 comes back unchanged everywhere including the edges -- zero padding would darken them. The result is always a \"Real\" image of the same dimensions, since a filtered byte is not generally a byte. Each colour channel is convolved independently.",
     "url": "documentation/image-processing/ImageConvolve/"
   },
   {
@@ -4068,7 +5020,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageCorrelate[image, kernel] correlates image with kernel: the kernel is NOT reflected, which is the only difference from ImageConvolve. The two are related exactly -- correlation equals convolution with the kernel reversed on both axes -- and they agree on any symmetric kernel, so the distinction only shows on an asymmetric one, where a delta with {{1,2,3}} gives {3,2,1} here and {1,2,3} convolved. The kernel may also be a single-channel Image, whose unit-scale pixels are used as the matrix. ImageCorrelate[image, template, \"NormalizedCrossCorrelation\"] is template matching: it subtracts the local mean and divides by the local standard deviation, so it measures SHAPE and is invariant to brightness offset and contrast scale. Plain correlation is maximised by brightness rather than similarity -- a white patch beats a correct but darker match -- which is why raw correlation is a poor matcher. Where the template is a crop of the image the score is exactly 1 and is the global maximum. A flat window has no shape to compare and scores 0 rather than dividing by zero; scoring 1 would make every flat region match everything. Colour is reduced to luminance first for the NCC form.",
+    "summary": "ImageCorrelate[image, kernel, f] with f EuclideanDistance, SquaredEuclideanDistance, ManhattanDistance or ChessboardDistance gives f[neighbourhood, kernel] per pixel. ImageCorrelate[image, kernel] correlates image with kernel: the kernel is NOT reflected, which is the only difference from ImageConvolve. The two are related exactly -- correlation equals convolution with the kernel reversed on both axes -- and they agree on any symmetric kernel, so the distinction only shows on an asymmetric one, where a delta with {{1,2,3}} gives {3,2,1} here and {1,2,3} convolved. The kernel may also be a single-channel Image, whose unit-scale pixels are used as the matrix. ImageCorrelate[image, template, \"NormalizedCrossCorrelation\"] is template matching: it subtracts the local mean and divides by the local standard deviation, so it measures SHAPE and is invariant to brightness offset and contrast scale. Plain correlation is maximised by brightness rather than similarity -- a white patch beats a correct but darker match -- which is why raw correlation is a poor matcher. Where the template is a crop of the image the score is 1 to within rounding (a few ulp) and is the global maximum. A flat window has no shape to compare and scores 0 rather than dividing by zero; scoring 1 would make every flat region match everything. Colour is reduced to luminance first for the NCC form.",
     "url": "documentation/image-processing/ImageCorrelate/"
   },
   {
@@ -4100,7 +5052,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageLevels[image] gives {{level, count}, ...}: the histogram as DATA, not a plot -- use Histogram over the result for a picture. ImageLevels[image, n] uses n bins. Levels are on the same unit scale as ImageData, so a level can be compared against a pixel value without rescaling. A \"Bit\" image uses its 2 natural levels and \"Byte\" its 256, because those ARE the distinct values; a \"Real\" image has no natural set and is binned into 256 over [0, 1]. The counts sum to the pixel count exactly, every pixel landing in one bin. Accepts volumes as well as planes.",
+    "summary": "ImageLevels[image] gives {{level, count}, ...} ({{level, {c1, ..., cn}}, ...} per channel for a multichannel image): the histogram as DATA, not a plot -- use Histogram over the result for a picture. ImageLevels[image, n] uses n bins. Levels are on the same unit scale as ImageData, so a level can be compared against a pixel value without rescaling. A \"Bit\" image uses its 2 natural levels and \"Byte\" its 256, because those ARE the distinct values; a \"Real\" image has no natural set and is binned into 256 over [0, 1]. The counts sum to the pixel count exactly, every pixel landing in one bin. Accepts volumes as well as planes.",
     "url": "documentation/image-processing/ImageLevels/"
   },
   {
@@ -4108,7 +5060,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImagePad[image, m] pads m pixels on every side; ImagePad[image, {{left, right}, {bottom, top}}] pads each side separately, in Mathematica's VISUAL order -- so `top` adds rows at the start of the data, since row 1 is the top of the image. Negative amounts crop, but may not erase the image. ImagePad[image, m, v] fills with the value v (default 0); ImagePad[image, m, \"Fixed\"] replicates the edge pixel, the same boundary rule the filters use, so padding then filtering composes with it; ImagePad[image, m, \"Reflected\"] mirrors WITHOUT repeating the edge -- {1,2,3} padded by 1 gives {2,1,2,3,2}, not {1,1,2,3,3}, because doubling the edge sample biases any later average toward the border. Reflection uses a period of 2n-2, so padding deeper than the image still works.",
+    "summary": "ImagePad[image, m] pads m pixels on every side; ImagePad[image, {{left, right}, {bottom, top}}] pads each side separately, in Mathematica's VISUAL order -- so `top` adds rows at the start of the data, since row 1 is the top of the image. Negative amounts crop, but may not erase the image. ImagePad[image, m, v] fills with the value v (default 0), or a colour (RGBColor, GrayLevel or a channel list); \"Periodic\" wraps around and \"Reversed\" mirrors repeating the edge pixel; ImagePad[image, m, \"Fixed\"] replicates the edge pixel, the same boundary rule the filters use, so padding then filtering composes with it; ImagePad[image, m, \"Reflected\"] mirrors WITHOUT repeating the edge -- {1,2,3} padded by 1 gives {2,1,2,3,2}, not {1,1,2,3,3}, because doubling the edge sample biases any later average toward the border. Reflection uses a period of 2n-2, so padding deeper than the image still works.",
     "url": "documentation/image-processing/ImagePad/"
   },
   {
@@ -4124,7 +5076,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageReflect[image] reflects top to bottom; ImageReflect[image, Left] or Right reflects left to right, and Top or Bottom is the vertical reflection again -- either name of a pair selects the same axis, since reflecting to the top and reflecting to the bottom are one operation. For an Image3D, Front or Back selects the DEPTH axis, the pair Mathematica uses for volumes; those two DECLINE on a plane, which has no depth axis, rather than being reinterpreted as some other axis and turning a mistake into a wrong picture. A reflection is a pure index permutation, so it interpolates nothing: reflecting twice about the same axis is the identity bit for bit, and reflections about different axes commute exactly.",
+    "summary": "ImageReflect[image] reflects top to bottom; ImageReflect[image, side1 -> side2] maps one side onto another (opposite sides flip that axis, adjacent sides reflect about a diagonal, so a w x h image becomes h x w); the pixel type is kept. ImageReflect[image, Left] or Right reflects left to right, and Top or Bottom is the vertical reflection again -- either name of a pair selects the same axis, since reflecting to the top and reflecting to the bottom are one operation. For an Image3D, Front or Back selects the DEPTH axis, the pair Mathematica uses for volumes; those two DECLINE on a plane, which has no depth axis, rather than being reinterpreted as some other axis and turning a mistake into a wrong picture. A reflection is a pure index permutation, so it interpolates nothing: reflecting twice about the same axis is the identity bit for bit, and reflections about different axes commute exactly.",
     "url": "documentation/image-processing/ImageReflect/"
   },
   {
@@ -4132,7 +5084,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "ImageResize[image, {w, h}] resizes to w x h pixels; ImageResize[image, w] gives width w with the height following to preserve the aspect ratio. Resampling -> \"Nearest\" | \"Bilinear\" | \"Average\" selects the method; the default Automatic uses AREA AVERAGING when either axis shrinks and bilinear otherwise. That default is about aliasing: point-sampling a shrinking image destroys every frequency above half the new sampling rate -- a fine checkerboard reduced by nearest-neighbour comes back a flat field -- and no interpolation afterwards can restore what point-sampling discarded. Area averaging is a box prefilter and a resample in one pass, exact for integer reduction factors, using true fractional coverage so a 3 -> 2 reduction is as correct as 4 -> 2. Enlarging has no frequencies to remove, so bilinear is used there; area averaging on an enlargement would degenerate to nearest. Coordinates are centre-aligned, avoiding the half-pixel shift that sx = i * scale introduces at any scale other than 1:1. The result is a \"Real\" image; sizes must be positive integers.",
+    "summary": "ImageResize[image, {w, h}] resizes to w x h pixels; ImageResize[image, w] gives width w with the height following to preserve the aspect ratio, as do {w, Automatic} and {Automatic, h}; ImageResize[image, Scaled[s]] scales both dimensions by s. Resampling -> \"Nearest\" | \"Bilinear\" | \"Average\" selects the method; the default Automatic uses AREA AVERAGING when either axis shrinks and bilinear otherwise. That default is about aliasing: point-sampling a shrinking image destroys every frequency above half the new sampling rate -- a fine checkerboard reduced by nearest-neighbour comes back a flat field -- and no interpolation afterwards can restore what point-sampling discarded. Area averaging is a box prefilter and a resample in one pass, exact for integer reduction factors, using true fractional coverage so a 3 -> 2 reduction is as correct as 4 -> 2. Enlarging has no frequencies to remove, so bilinear is used there; area averaging on an enlargement would degenerate to nearest. Coordinates are centre-aligned, avoiding the half-pixel shift that sx = i * scale introduces at any scale other than 1:1. The result is a \"Real\" image; sizes must be positive integers.",
     "url": "documentation/image-processing/ImageResize/"
   },
   {
@@ -4235,7 +5187,7 @@
     "name": "InexactNumberQ",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "InexactNumberQ[expr]",
     "url": "documentation/other-advanced/InexactNumberQ/"
   },
@@ -4267,7 +5219,7 @@
     "name": "InputStream",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "InputStream[\"name\", n]",
     "url": "documentation/other-advanced/InputStream/"
   },
@@ -4276,7 +5228,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Insert[expr, elem, n] inserts elem at position n in expr.",
+    "summary": "Insert[expr, elem, n]",
     "url": "documentation/data-structures/Insert/"
   },
   {
@@ -4284,7 +5236,7 @@
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "IntegerDigits[n] gives a list of the decimal digits in the integer n.",
+    "summary": "IntegerDigits[n] gives the list of the decimal digits of the integer n (sign ignored).",
     "url": "documentation/arithmetic/IntegerDigits/"
   },
   {
@@ -4316,7 +5268,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "IntegerPartitions[n] gives the partitions of the integer n -- the ways to write n as a sum of positive parts (equivalently, its Young diagrams) -- in reverse-lexicographic order.",
+    "summary": "IntegerPartitions[n]",
     "url": "documentation/number-theory/IntegerPartitions/"
   },
   {
@@ -4376,6 +5328,14 @@
     "url": "documentation/statistics/InterquartileRange/"
   },
   {
+    "name": "IntersectingQ",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "IntersectingQ[a, b]",
+    "url": "documentation/structural-manipulation/IntersectingQ/"
+  },
+  {
     "name": "Intersection",
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
@@ -4424,6 +5384,14 @@
     "url": "documentation/linear-algebra/Inverse/"
   },
   {
+    "name": "InverseCDF",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
+    "status": "Stable",
+    "summary": "InverseCDF[dist, q] gives the inverse of the CDF of dist at the probability q: for the continuous univariate distributions here, Quantile[dist, q] (NormalDistribution, UniformDistribution and a univariate SmoothKernel LearnedDistribution).",
+    "url": "documentation/machine-learning/InverseCDF/"
+  },
+  {
     "name": "InverseErf",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -4448,6 +5416,14 @@
     "url": "documentation/fourier-transforms/InverseFourier/"
   },
   {
+    "name": "InverseFunction",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "InverseFunction[f]",
+    "url": "documentation/expression-information/InverseFunction/"
+  },
+  {
     "name": "InverseFunctions",
     "category": "Solutions of Equations",
     "slug": "solutions-of-equations",
@@ -4470,6 +5446,14 @@
     "status": "Stable",
     "summary": "IsomorphicGraphQ[g1, g2, ...] gives True if all the graphs are isomorphic. Colour refinement with individualization-refinement search.",
     "url": "documentation/graphs/IsomorphicGraphQ/"
+  },
+  {
+    "name": "JacobiP",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiP[n, a, b, x]",
+    "url": "documentation/special-functions/JacobiP/"
   },
   {
     "name": "JacobiSymbol",
@@ -4518,6 +5502,14 @@
     "status": "Stable",
     "summary": "KatzCentrality[g, a] gives the Katz centrality x = a A^T x + 1 of each vertex; KatzCentrality[g, a, b] uses b (a number or a list) in place of 1. Edge weights are ignored.",
     "url": "documentation/graphs/KatzCentrality/"
+  },
+  {
+    "name": "Kernels",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/Kernels/"
   },
   {
     "name": "Key",
@@ -4664,6 +5656,22 @@
     "url": "documentation/graphs/KirchhoffMatrix/"
   },
   {
+    "name": "KroneckerDelta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KroneckerDelta[n1, n2, ...]",
+    "url": "documentation/special-functions/KroneckerDelta/"
+  },
+  {
+    "name": "KroneckerProduct",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "KroneckerProduct[a, b, ...] gives the Kronecker product of the arrays a, b, ...",
+    "url": "documentation/linear-algebra/KroneckerProduct/"
+  },
+  {
     "name": "Kurtosis",
     "category": "Statistics",
     "slug": "statistics",
@@ -4676,8 +5684,16 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "LCM[n1, n2, ...] gives the least common multiple of the integers ni, the smallest positive integer they all divide; with the gcd it satisfies GCD[a, b] LCM[a, b] == a b.",
+    "summary": "LCM[n1, n2, ...] gives the least common multiple of the ni.",
     "url": "documentation/number-theory/LCM/"
+  },
+  {
+    "name": "LUBackSubstitution",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "LUBackSubstitution[{lu, p, c}, b]",
+    "url": "documentation/linear-algebra/LUBackSubstitution/"
   },
   {
     "name": "LUDecomposition",
@@ -4728,12 +5744,28 @@
     "url": "documentation/linear-algebra/LatticeReduce/"
   },
   {
+    "name": "LaunchKernels",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/LaunchKernels/"
+  },
+  {
     "name": "LeafCount",
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
     "summary": "LeafCount[expr] gives the total number of indivisible subexpressions in expr.",
     "url": "documentation/expression-information/LeafCount/"
+  },
+  {
+    "name": "LeanForm",
+    "category": "Formal verification (Lean 4)",
+    "slug": "formal-verification",
+    "status": "Stable",
+    "summary": "LeanForm[expr]",
+    "url": "documentation/formal-verification/LeanForm/"
   },
   {
     "name": "LearnDistribution",
@@ -4948,7 +5980,7 @@
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Partial",
-    "summary": "LinearModelFit[data] fits a linear model with an intercept and returns a PredictorFunction carrying its coefficients. Wolfram's version returns a FittedModel with regression diagnostics (RSquared, standard errors, ANOVA); those are not implemented and are not approximated. The coefficients are the same ones Predict finds.",
+    "summary": "LinearModelFit[data] fits a linear model with an intercept and returns a PredictorFunction carrying its coefficients. LinearModelFit[data, {f1, ...}, vars] fits c0 + c1 f1 + ... by least squares (data {y1, ...} at x = 1, 2, ..., or rows {x1, ..., y}) and returns a FittedModel: model[x] evaluates the fit, and \"BestFit\", \"BestFitParameters\", \"BasisFunctions\", \"Function\" are its properties. Wolfram's version returns a FittedModel with regression diagnostics (RSquared, standard errors, ANOVA); those are not implemented and are not approximated. The coefficients are the same ones Predict finds.",
     "url": "documentation/machine-learning/LinearModelFit/"
   },
   {
@@ -4958,6 +5990,22 @@
     "status": "Stable",
     "summary": "LinearSolve[m, b]",
     "url": "documentation/linear-algebra/LinearSolve/"
+  },
+  {
+    "name": "LinearSolveFunction",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "LinearSolveFunction[dims, data]",
+    "url": "documentation/linear-algebra/LinearSolveFunction/"
+  },
+  {
+    "name": "LinkedList",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "LinkedList[]",
+    "url": "documentation/data-structures/LinkedList/"
   },
   {
     "name": "LiouvilleLambda",
@@ -5022,6 +6070,14 @@
     "status": "Stable",
     "summary": "ListQ[expr] gives True if expr is a list (head List), False otherwise.",
     "url": "documentation/expression-information/ListQ/"
+  },
+  {
+    "name": "Literal",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
+    "summary": "Literal[expr]",
+    "url": "documentation/pattern-matching/Literal/"
   },
   {
     "name": "LoadModule",
@@ -5128,6 +6184,22 @@
     "url": "documentation/string-operations/LowerCaseQ/"
   },
   {
+    "name": "LowerTriangularMatrixQ",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "LowerTriangularMatrixQ[m]",
+    "url": "documentation/linear-algebra/LowerTriangularMatrixQ/"
+  },
+  {
+    "name": "LowerTriangularize",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "LowerTriangularize[m] gives m with every entry above the leading diagonal replaced by 0.",
+    "url": "documentation/linear-algebra/LowerTriangularize/"
+  },
+  {
     "name": "LucasL",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -5139,7 +6211,7 @@
     "name": "MachineIntegerQ",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "MachineIntegerQ[expr]",
     "url": "documentation/other-advanced/MachineIntegerQ/"
   },
@@ -5158,6 +6230,22 @@
     "status": "Experimental",
     "summary": "Magenta",
     "url": "documentation/other-advanced/Magenta/"
+  },
+  {
+    "name": "MakeBoxes",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "MakeBoxes[expr, form] is the low-level box construction for expr in form.",
+    "url": "documentation/assignment-and-rules/MakeBoxes/"
+  },
+  {
+    "name": "MangoldtLambda",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "MangoldtLambda[n]",
+    "url": "documentation/number-theory/MangoldtLambda/"
   },
   {
     "name": "ManhattanDistance",
@@ -5230,6 +6318,78 @@
     "status": "Stable",
     "summary": "MatchQ[expr, form]",
     "url": "documentation/pattern-matching/MatchQ/"
+  },
+  {
+    "name": "MathieuC",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuC[a, q, z]",
+    "url": "documentation/special-functions/MathieuC/"
+  },
+  {
+    "name": "MathieuCPrime",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuCPrime[a, q, z]",
+    "url": "documentation/special-functions/MathieuCPrime/"
+  },
+  {
+    "name": "MathieuCharacteristicA",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuCharacteristicA[r, q]",
+    "url": "documentation/special-functions/MathieuCharacteristicA/"
+  },
+  {
+    "name": "MathieuCharacteristicB",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuCharacteristicB[r, q]",
+    "url": "documentation/special-functions/MathieuCharacteristicB/"
+  },
+  {
+    "name": "MathieuS",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuS[a, q, z]",
+    "url": "documentation/special-functions/MathieuS/"
+  },
+  {
+    "name": "MathieuSPrime",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MathieuSPrime[a, q, z]",
+    "url": "documentation/special-functions/MathieuSPrime/"
+  },
+  {
+    "name": "MatrixExp",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "MatrixExp[m]",
+    "url": "documentation/linear-algebra/MatrixExp/"
+  },
+  {
+    "name": "MatrixFunction",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "MatrixFunction[f, m]",
+    "url": "documentation/linear-algebra/MatrixFunction/"
+  },
+  {
+    "name": "MatrixLog",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "MatrixLog[m]",
+    "url": "documentation/linear-algebra/MatrixLog/"
   },
   {
     "name": "MatrixPower",
@@ -5360,12 +6520,28 @@
     "url": "documentation/special-functions/MeijerG/"
   },
   {
+    "name": "MeijerGReduce",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "MeijerGReduce[expr, x]",
+    "url": "documentation/special-functions/MeijerGReduce/"
+  },
+  {
     "name": "MemberQ",
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
     "summary": "MemberQ[list, form] returns True if an element of list matches form, and False otherwise.",
     "url": "documentation/expression-information/MemberQ/"
+  },
+  {
+    "name": "MemoryConstrained",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "MemoryConstrained[expr, b]",
+    "url": "documentation/control-flow/MemoryConstrained/"
   },
   {
     "name": "MemoryInUse",
@@ -5388,7 +6564,7 @@
     "category": "Control Flow",
     "slug": "control-flow",
     "status": "Stable",
-    "summary": "Message[sym::tag, args] prints the named message unless messages are suppressed.",
+    "summary": "Message[sym::tag, e1, e2, ...]",
     "url": "documentation/control-flow/Message/"
   },
   {
@@ -5430,6 +6606,14 @@
     "status": "Stable",
     "summary": "Minimize[f, x]",
     "url": "documentation/calculus/Minimize/"
+  },
+  {
+    "name": "Minors",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Minors[m]",
+    "url": "documentation/linear-algebra/Minors/"
   },
   {
     "name": "Minus",
@@ -5492,7 +6676,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "MoebiusMu[n] gives the Moebius function mu(n): 0 if n has a squared prime factor, otherwise (-1)^k where k is the number of distinct primes. A non-real Gaussian-integer argument is handled over Z[i].",
+    "summary": "MoebiusMu[n] gives the Moebius function mu(n).",
     "url": "documentation/number-theory/MoebiusMu/"
   },
   {
@@ -5502,6 +6686,14 @@
     "status": "Stable",
     "summary": "Moment[data, r]",
     "url": "documentation/statistics/Moment/"
+  },
+  {
+    "name": "Monitor",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Monitor[expr, mon]",
+    "url": "documentation/control-flow/Monitor/"
   },
   {
     "name": "MonomialList",
@@ -5524,7 +6716,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Most[expr] gives all but the last element of expr.",
+    "summary": "Most[expr] gives all but the last element of expr. On a LinkedList it gives a new LinkedList (Most::nomost when empty).",
     "url": "documentation/data-structures/Most/"
   },
   {
@@ -5544,11 +6736,19 @@
     "url": "documentation/statistics/MovingMedian/"
   },
   {
+    "name": "Multinomial",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "Multinomial[n1, n2, ...]",
+    "url": "documentation/arithmetic/Multinomial/"
+  },
+  {
     "name": "MultiplicativeOrder",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "MultiplicativeOrder[k, n] gives the multiplicative order of k modulo n, the smallest positive integer m such that k^m is congruent to 1 modulo n; reversing it -- recovering the exponent x with k^x congruent to a given target -- is the discrete logarithm problem, whose presumed hardness underlies Diffie-Hellman key exchange and the ElGamal and DSA schemes.",
+    "summary": "MultiplicativeOrder[k, n] gives the smallest m >= 1 with k^m == 1 (mod n).",
     "url": "documentation/number-theory/MultiplicativeOrder/"
   },
   {
@@ -5584,12 +6784,36 @@
     "url": "documentation/other-advanced/NDArrayQ/"
   },
   {
+    "name": "NDEigensystem",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NDEigensystem[{op, DirichletCondition[...]}, u[x, y], {x, y} \u2208 reg, n] gives",
+    "url": "documentation/numerical-calculus/NDEigensystem/"
+  },
+  {
+    "name": "NDEigenvalues",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NDEigenvalues[{op, DirichletCondition[u[x, y] == 0, pred], ...}, u[x, y], {x, y} \u2208 reg, n]",
+    "url": "documentation/numerical-calculus/NDEigenvalues/"
+  },
+  {
     "name": "NDSolve",
     "category": "Numerical Calculus",
     "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "NDSolve[eqns, u, {x, xmin, xmax}]",
     "url": "documentation/numerical-calculus/NDSolve/"
+  },
+  {
+    "name": "NDSolveValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NDSolveValue[eqns, expr, {x, xmin, xmax}]",
+    "url": "documentation/numerical-calculus/NDSolveValue/"
   },
   {
     "name": "NIntegrate",
@@ -5672,11 +6896,19 @@
     "url": "documentation/numerical-calculus/NSum/"
   },
   {
+    "name": "NValues",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "NValues[s] gives the list of values N gives s or calls of s, defined by",
+    "url": "documentation/assignment-and-rules/NValues/"
+  },
+  {
     "name": "Names",
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
-    "summary": "Names[\"string\"] gives a sorted list of the names of symbols matching the string. Names[patt] matches a string pattern with metacharacters * (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression[\"re\"]. Names[{p1, p2, ...}] matches any of the patterns. Names[] lists all symbol names.",
+    "summary": "Names[\"string\"] gives a sorted list of the names of symbols matching the string. Names[patt] matches a string pattern with metacharacters * (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression[\"re\"]. Names[{p1, p2, ...}] matches any of the patterns. Names[] lists all symbol names. Names are returned as they print: without their context when it is $Context or on $ContextPath.",
     "url": "documentation/expression-information/Names/"
   },
   {
@@ -5686,6 +6918,14 @@
     "status": "Stable",
     "summary": "Nearest[list, x]",
     "url": "documentation/lists-and-iteration/Nearest/"
+  },
+  {
+    "name": "Needs",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Needs[\"context`\"]",
+    "url": "documentation/expression-information/Needs/"
   },
   {
     "name": "Negative",
@@ -5744,11 +6984,19 @@
     "url": "documentation/functional-programming/NestWhileList/"
   },
   {
+    "name": "NeumannValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NeumannValue[g, pred] represents the flux n . (c grad u) = g on the parts of the boundary",
+    "url": "documentation/numerical-calculus/NeumannValue/"
+  },
+  {
     "name": "NextPrime",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "NextPrime[x] gives the next prime after x.",
+    "summary": "NextPrime[x] gives the smallest prime above x.",
     "url": "documentation/number-theory/NextPrime/"
   },
   {
@@ -5814,6 +7062,14 @@
     "status": "Stable",
     "summary": "Normalize[v]",
     "url": "documentation/linear-algebra/Normalize/"
+  },
+  {
+    "name": "Not",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Not[e] (!e) is the logical negation of e: Not[True] is False, !!a is a, a two-argument relation flips (!(x == 0) is x != 0, !(x < 1) is x >= 1) and !Element[x, d] is NotElement[x, d].",
+    "url": "documentation/control-flow/Not/"
   },
   {
     "name": "NotElement",
@@ -5912,6 +7168,22 @@
     "url": "documentation/expression-information/OddQ/"
   },
   {
+    "name": "Off",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Off[sym::tag]",
+    "url": "documentation/control-flow/Off/"
+  },
+  {
+    "name": "On",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "On[sym::tag]",
+    "url": "documentation/control-flow/On/"
+  },
+  {
     "name": "OneIdentity",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -5948,8 +7220,16 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "Opening[image, r] erodes then dilates with the same element, removing bright features smaller than it while leaving larger ones close to their original size. IDEMPOTENT: Opening[Opening[f]] equals Opening[f], which is the defining property and the reason opening twice is not a sharpening loop A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
+    "summary": "Opening[image, r] erodes then dilates with the same element, removing bright features smaller than it while leaving larger ones close to their original size. IDEMPOTENT: Opening[Opening[f]] equals Opening[f], which is the defining property and the reason opening twice is not a sharpening loop. A \"Bit\" image stays \"Bit\"; other types give \"Real\".",
     "url": "documentation/image-processing/Opening/"
+  },
+  {
+    "name": "OptionQ",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "OptionQ[e]",
+    "url": "documentation/assignment-and-rules/OptionQ/"
   },
   {
     "name": "OptionValue",
@@ -5974,6 +7254,14 @@
     "status": "Stable",
     "summary": "Options[f] gives the list of default option rules for the symbol f.",
     "url": "documentation/assignment-and-rules/Options/"
+  },
+  {
+    "name": "Or",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "e1 || e2 || ... (Or[e1, e2, ...])",
+    "url": "documentation/control-flow/Or/"
   },
   {
     "name": "Orange",
@@ -6017,11 +7305,27 @@
   },
   {
     "name": "OrderlessPatternSequence",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
-    "status": "Experimental",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
     "summary": "OrderlessPatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, in any order, that together match p1, p2, ....",
-    "url": "documentation/other-advanced/OrderlessPatternSequence/"
+    "url": "documentation/pattern-matching/OrderlessPatternSequence/"
+  },
+  {
+    "name": "Orthogonalize",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Orthogonalize[{v1, v2, ...}]",
+    "url": "documentation/linear-algebra/Orthogonalize/"
+  },
+  {
+    "name": "Out",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Out[n] or %n is the value produced on the nth output line. Out[] or % gives the last output, and Out[-k] or %%...% (k times) the output k lines back.",
+    "url": "documentation/expression-information/Out/"
   },
   {
     "name": "Outer",
@@ -6035,9 +7339,17 @@
     "name": "OutputStream",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "OutputStream[\"name\", n]",
     "url": "documentation/other-advanced/OutputStream/"
+  },
+  {
+    "name": "Overflow",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "Overflow[]",
+    "url": "documentation/arithmetic/Overflow/"
   },
   {
     "name": "OwnValues",
@@ -6060,8 +7372,24 @@
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Stable",
-    "summary": "PDF[dist, x] gives the probability density of dist at x, and threads over a list of x. Supports NormalDistribution and UniformDistribution.",
+    "summary": "PDF[dist, x] gives the probability density of dist at x, and threads over a list of x. Supports NormalDistribution and UniformDistribution (on an interval {a, b} or a box {{a1, b1}, ...}) -- exactly for exact input, at the input precision for arbitrary-precision input, and as a formula for symbolic input -- and every LearnedDistribution; a univariate learned distribution takes a scalar point. PDF[dist][x] is PDF[dist, x]. A parameter set that is no distribution (NormalDistribution[m, s] with s <= 0, decreasing bounds) gives a message.",
     "url": "documentation/machine-learning/PDF/"
+  },
+  {
+    "name": "PVector",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "PVector[]",
+    "url": "documentation/data-structures/PVector/"
+  },
+  {
+    "name": "PVectorQ",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "PVectorQ[e]",
+    "url": "documentation/data-structures/PVectorQ/"
   },
   {
     "name": "PackedArrayQ",
@@ -6096,6 +7424,38 @@
     "url": "documentation/graphs/PageRankCentrality/"
   },
   {
+    "name": "ParabolicCylinderD",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "ParabolicCylinderD[nu, z]",
+    "url": "documentation/special-functions/ParabolicCylinderD/"
+  },
+  {
+    "name": "ParallelEvaluate",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/ParallelEvaluate/"
+  },
+  {
+    "name": "ParallelMap",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/ParallelMap/"
+  },
+  {
+    "name": "ParallelTable",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "",
+    "url": "documentation/control-flow/ParallelTable/"
+  },
+  {
     "name": "ParametricPlot",
     "category": "Graphics",
     "slug": "graphics",
@@ -6110,6 +7470,14 @@
     "status": "Stable",
     "summary": "ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}, opts...]",
     "url": "documentation/graphics/ParametricPlot3D/"
+  },
+  {
+    "name": "ParentDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "ParentDirectory[]",
+    "url": "documentation/file-io/ParentDirectory/"
   },
   {
     "name": "Part",
@@ -6132,7 +7500,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PartitionsP[n] gives the number p(n) of unrestricted partitions of the integer n, evaluated exactly through the Hardy-Ramanujan-Rademacher series (p(n) grows like exp(Pi Sqrt[2n/3])).",
+    "summary": "PartitionsP[n]",
     "url": "documentation/number-theory/PartitionsP/"
   },
   {
@@ -6140,7 +7508,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PartitionsQ[n] gives the number q(n) of partitions of the integer n into distinct parts -- equal, by Euler's theorem, to the number of partitions into odd parts.",
+    "summary": "PartitionsQ[n]",
     "url": "documentation/number-theory/PartitionsQ/"
   },
   {
@@ -6156,14 +7524,14 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "PathGraphQ[g] gives True if g is a path: connected with at least one vertex and, if undirected, every degree at most 2 and one edge fewer than vertices; if directed, every in- and out-degree at most 1. Mixed graphs are never paths.",
+    "summary": "PathGraphQ[g] gives True if g is a path: connected with at least one vertex and, if undirected, every degree at most 2 (so a cycle is a closed path: PathGraphQ[CycleGraph[4]] is True); if directed, every in- and out-degree at most 1. Mixed graphs are never paths.",
     "url": "documentation/graphs/PathGraphQ/"
   },
   {
     "name": "PatternSequence",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "PatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, each in turn matching p1, p2, ....",
     "url": "documentation/other-advanced/PatternSequence/"
   },
@@ -6180,8 +7548,32 @@
     "category": "Computational geometry",
     "slug": "geometry",
     "status": "Stable",
-    "summary": "Perimeter[Polygon[{{x1, y1}, ...}]] gives the perimeter of a simple 2D polygon: the sum of its edge lengths, including the closing edge. Exact coordinates give an exact (possibly symbolic, e.g. 2 + Sqrt[2]) result; Real coordinates give a machine-precision result.",
+    "summary": "Perimeter[Polygon[{{x1, y1}, ...}]] gives the perimeter of a simple 2D polygon: the sum of its edge lengths, including the closing edge. Exact coordinates give an exact (possibly symbolic, e.g. 2 + Sqrt[2]) result; Real coordinates give a machine-precision result. The same regions as Area are accepted.",
     "url": "documentation/geometry/Perimeter/"
+  },
+  {
+    "name": "PermutationCycles",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "PermutationCycles[list]",
+    "url": "documentation/lists-and-iteration/PermutationCycles/"
+  },
+  {
+    "name": "PermutationGroup",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "PermutationGroup[{g1, g2, ...}]",
+    "url": "documentation/lists-and-iteration/PermutationGroup/"
+  },
+  {
+    "name": "PermutationList",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "PermutationList[perm]",
+    "url": "documentation/lists-and-iteration/PermutationList/"
   },
   {
     "name": "Permutations",
@@ -6190,6 +7582,14 @@
     "status": "Stable",
     "summary": "Permutations[list]",
     "url": "documentation/lists-and-iteration/Permutations/"
+  },
+  {
+    "name": "Permute",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "Permute[expr, perm]",
+    "url": "documentation/lists-and-iteration/Permute/"
   },
   {
     "name": "PetersenGraph",
@@ -6384,6 +7784,22 @@
     "url": "documentation/other-advanced/PolynomialSqrt/"
   },
   {
+    "name": "Pop",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "Pop[ll]",
+    "url": "documentation/data-structures/Pop/"
+  },
+  {
+    "name": "PopFirst",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "PopFirst[ll]",
+    "url": "documentation/data-structures/PopFirst/"
+  },
+  {
     "name": "Position",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -6444,7 +7860,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PowerMod[a, b, m] gives a^b mod m by square-and-multiply, reducing modulo m at every step so the full power is never formed.",
+    "summary": "PowerMod[a, b, m] gives a^b mod m, by square-and-multiply.",
     "url": "documentation/number-theory/PowerMod/"
   },
   {
@@ -6484,7 +7900,7 @@
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Stable",
-    "summary": "Predict[data] fits a predictor to data and returns a PredictorFunction, which can be stored and applied to new inputs. Data is either a list of rules {features -> value, ...} or a matrix whose last column is the response. Method -> \"LinearRegression\" is the only method implemented and is the default; any other declines rather than silently linear-regressing. The returned object also answers \"Method\", \"Coefficients\" and \"FeatureCount\". A collinear feature set has no unique fit and returns unevaluated.",
+    "summary": "Predict[data] fits a predictor to data and returns a PredictorFunction, which can be stored and applied to new inputs. Data is a list of rules {features -> value, ...}, {x1, x2, ...} -> {y1, y2, ...}, an Association <|x1 -> y1, ...|>, or a matrix whose last column is the response. Methods: \"LinearRegression\" (the default) and \"NearestNeighbors\"; any other declines rather than silently linear-regressing. The returned object also answers \"Method\", \"Coefficients\", \"FeatureCount\" and \"Properties\". A collinear feature set has no unique fit and returns unevaluated.",
     "url": "documentation/machine-learning/Predict/"
   },
   {
@@ -6492,7 +7908,7 @@
     "category": "Other & Advanced",
     "slug": "other-advanced",
     "status": "Stable",
-    "summary": "PredictorFunction[method, coefficients, featureCount] is the fitted object Predict returns. Apply it to a feature vector to get a prediction, or to \"Method\", \"Coefficients\" or \"FeatureCount\" to read it. A one-feature model also accepts a bare scalar.",
+    "summary": "PredictorFunction[method, params, featureCount, extra] is the fitted object Predict returns: method \"LinearRegression\" (params the coefficients, intercept first; extra 0) or \"NearestNeighbors\" (params the training rows; extra the neighbour count). Apply it to a feature vector to get a prediction, or to \"Method\", \"Coefficients\", \"FeatureCount\" or \"Properties\" to read it (NearestNeighbors also \"NeighborCount\" and \"TrainingData\"). A one-feature model also accepts a bare scalar.",
     "url": "documentation/other-advanced/PredictorFunction/"
   },
   {
@@ -6500,15 +7916,23 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Prepend[expr, elem] adds elem to the beginning of expr.",
+    "summary": "Prepend[expr, elem] adds elem to the beginning of expr. On a LinkedList it gives a new LinkedList; PrependTo changes one in place.",
     "url": "documentation/data-structures/Prepend/"
+  },
+  {
+    "name": "PrependTo",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
+    "status": "Stable",
+    "summary": "PrependTo[x, elem]",
+    "url": "documentation/structural-manipulation/PrependTo/"
   },
   {
     "name": "Prime",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "Prime[n] gives the nth prime number. Listable. Small n is read from a sieve table; large n inverts PrimePi via an asymptotic estimate refined against the exact prime counter. Defined for positive integers up to n ~ 1.4*10^12; non-positive-integer arguments give Prime::intpp.",
+    "summary": "Prime[n] gives the n-th prime.",
     "url": "documentation/number-theory/Prime/"
   },
   {
@@ -6516,7 +7940,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimeNu[n] gives the number of distinct prime factors of n, nu(n). PrimeNu[n, GaussianIntegers -> True] (or a non-real Gaussian-integer n) counts distinct Gaussian prime factors over Z[i]. PrimeNu[1] is 0; PrimeNu[0] is left unevaluated.",
+    "summary": "PrimeNu[n] gives nu(n), the number of distinct prime factors of n.",
     "url": "documentation/number-theory/PrimeNu/"
   },
   {
@@ -6524,7 +7948,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimeOmega[n] gives the number of prime factors of n counted with multiplicity, Omega(n). PrimeOmega[n, GaussianIntegers -> True] (or a non-real Gaussian-integer n) counts Gaussian prime factors over Z[i]. PrimeOmega[1] is 0; PrimeOmega[0] is left unevaluated.",
+    "summary": "PrimeOmega[n] gives Omega(n), the number of prime factors of n counted with multiplicity.",
     "url": "documentation/number-theory/PrimeOmega/"
   },
   {
@@ -6532,15 +7956,23 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimePi[x] gives the number of primes less than or equal to x, exact for x up to 5*10^13 (larger x is left unevaluated). The option Method -> m selects the algorithm: Automatic (default), \"Sieve\", \"Legendre\", \"Meissel\", \"Lehmer\", \"LMO\" (Lagarias-Miller-Odlyzko), \"DelegliseRivat\", or \"LucyHedgehog\".",
+    "summary": "PrimePi[x] gives the number of primes p <= x, for any real x.",
     "url": "documentation/number-theory/PrimePi/"
+  },
+  {
+    "name": "PrimePowerQ",
+    "category": "Number Theory",
+    "slug": "number-theory",
+    "status": "Stable",
+    "summary": "PrimePowerQ[expr]",
+    "url": "documentation/number-theory/PrimePowerQ/"
   },
   {
     "name": "PrimeQ",
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimeQ[n] gives True if n is a prime integer and False otherwise, using a Baillie-PSW and Miller-Rabin probabilistic primality test (no known counterexample, and definite below 2^64).",
+    "summary": "PrimeQ[n] gives True if n is a prime integer (the sign is ignored), and False otherwise.",
     "url": "documentation/number-theory/PrimeQ/"
   },
   {
@@ -6548,7 +7980,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimitiveRoot[n] gives the smallest primitive root of n -- a generator of the multiplicative group (Z/nZ)* of units modulo n.",
+    "summary": "PrimitiveRoot[n] gives the smallest primitive root of n: a generator of the unit",
     "url": "documentation/number-theory/PrimitiveRoot/"
   },
   {
@@ -6556,7 +7988,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "PrimitiveRootList[n] gives the sorted list of all primitive roots of n in the canonical residues {1, ..., n-1}; when n admits any, there are exactly EulerPhi[EulerPhi[n]] of them.",
+    "summary": "PrimitiveRootList[n] gives the sorted list of the primitive roots of n in",
     "url": "documentation/number-theory/PrimitiveRootList/"
   },
   {
@@ -6576,6 +8008,14 @@
     "url": "documentation/expression-information/Print/"
   },
   {
+    "name": "PrintTemporary",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "PrintTemporary[expr1, expr2, ...]",
+    "url": "documentation/expression-information/PrintTemporary/"
+  },
+  {
     "name": "Product",
     "category": "Calculus",
     "slug": "calculus",
@@ -6590,6 +8030,14 @@
     "status": "Stable",
     "summary": "ProductLog[z]",
     "url": "documentation/special-functions/ProductLog/"
+  },
+  {
+    "name": "Projection",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "Projection[u, v]",
+    "url": "documentation/linear-algebra/Projection/"
   },
   {
     "name": "Protect",
@@ -6622,6 +8070,14 @@
     "status": "Experimental",
     "summary": "Purple",
     "url": "documentation/other-advanced/Purple/"
+  },
+  {
+    "name": "Push",
+    "category": "Data Structures",
+    "slug": "data-structures",
+    "status": "Stable",
+    "summary": "Push[ll, e]",
+    "url": "documentation/data-structures/Push/"
   },
   {
     "name": "Put",
@@ -6684,8 +8140,16 @@
     "category": "Control Flow",
     "slug": "control-flow",
     "status": "Stable",
-    "summary": "Quiet[expr] evaluates expr with messages suppressed and returns its value. Quiet[expr, spec] suppresses all messages regardless of spec.",
+    "summary": "Quiet[expr] evaluates expr with messages suppressed and returns its value.",
     "url": "documentation/control-flow/Quiet/"
+  },
+  {
+    "name": "Quit",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Quit[] terminates the Mathilda session, running $Epilog first. Quit[n] terminates with process exit status n. Works at the REPL, in -file scripts and inside files read with Get.",
+    "url": "documentation/control-flow/Quit/"
   },
   {
     "name": "Quotient",
@@ -6732,7 +8196,7 @@
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
-    "summary": "RandomGraph[{n, m}] gives a random undirected graph with n vertices and m edges. RandomGraph[{n, m}, k] gives a list of k such graphs; memory use grows with k.",
+    "summary": "RandomGraph[{n, m}] gives a random undirected graph with n vertices and m edges. RandomGraph[{n, m}, k] gives a list of k such graphs; memory use grows with k. DirectedEdges -> True draws m of the n(n-1) directed edges instead. RandomGraph[BernoulliGraphDistribution[n, p]] includes each of the n(n-1)/2 possible edges with probability p.",
     "url": "documentation/graphs/RandomGraph/"
   },
   {
@@ -6748,7 +8212,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "RandomImage[] gives a 150x150 grey image of uniform noise on [0, 1]. RandomImage[max] scales the range to [0, max]; RandomImage[max, {w, h}] sets the size, and a single n means {n, n}. ColorSpace -> \"RGB\" gives three independent channels. Samples are drawn from the same stream as RandomReal, so SeedRandom makes the result reproducible.",
+    "summary": "RandomImage[] gives a 150x150 grey image of uniform noise on [0, 1]. RandomImage[max] scales the range to [0, max]; RandomImage[max, {w, h}] sets the size, and a single n means {n, n}, and {w, h, d} gives an Image3D; RandomImage[{min, max}, size] draws on [min, max]; RandomImage[dist, size] draws each pixel from the distribution dist by RandomVariate. ColorSpace -> \"RGB\" gives three independent channels. Samples are drawn from the same stream as RandomReal, so SeedRandom makes the result reproducible.",
     "url": "documentation/image-processing/RandomImage/"
   },
   {
@@ -6758,6 +8222,14 @@
     "status": "Stable",
     "summary": "RandomInteger[{imin, imax}]",
     "url": "documentation/random-number-generation/RandomInteger/"
+  },
+  {
+    "name": "RandomPrime",
+    "category": "Random Number Generation",
+    "slug": "random-number-generation",
+    "status": "Stable",
+    "summary": "RandomPrime[{imin, imax}]",
+    "url": "documentation/random-number-generation/RandomPrime/"
   },
   {
     "name": "RandomReal",
@@ -6780,7 +8252,7 @@
     "category": "Machine Learning",
     "slug": "machine-learning",
     "status": "Stable",
-    "summary": "RandomVariate[dist] draws one value from dist; RandomVariate[dist, n] draws a list of n. Supports NormalDistribution[mu, sigma] and UniformDistribution[{lo, hi}], each also usable with no arguments for the standard case. Draws come from the same stream as RandomReal, so SeedRandom makes them reproducible. A non-positive standard deviation, or an inverted range, returns unevaluated rather than producing NaNs.",
+    "summary": "RandomVariate[dist] draws one value from dist; RandomVariate[dist, n] draws a list of n, and RandomVariate[dist, {n1, n2, ...}] an n1 x n2 x ... array. Parameters may be exact numeric constants (Pi, Sqrt[2]). Supports NormalDistribution[mu, sigma] and UniformDistribution[{lo, hi}], each also usable with no arguments for the standard case, and every LearnedDistribution LearnDistribution or SmoothKernelDistribution returns (Multinormal, GaussianMixture, SmoothKernel); a multivariate one gives a vector per draw. Draws come from the same stream as RandomReal, so SeedRandom makes them reproducible. A non-positive standard deviation, or an inverted range, returns unevaluated rather than producing NaNs.",
     "url": "documentation/machine-learning/RandomVariate/"
   },
   {
@@ -6808,6 +8280,22 @@
     "url": "documentation/structural-manipulation/RankedMin/"
   },
   {
+    "name": "RatCanonCancel",
+    "category": "Algebra",
+    "slug": "algebra",
+    "status": "Stable",
+    "summary": "RatCanonCancel[expr]",
+    "url": "documentation/algebra/RatCanonCancel/"
+  },
+  {
+    "name": "RatCanonNormalize",
+    "category": "Algebra",
+    "slug": "algebra",
+    "status": "Stable",
+    "summary": "RatCanonNormalize[expr]",
+    "url": "documentation/algebra/RatCanonNormalize/"
+  },
+  {
     "name": "RatCanonPrototype",
     "category": "Other & Advanced",
     "slug": "other-advanced",
@@ -6827,7 +8315,7 @@
     "name": "RationalQ",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "RationalQ[expr]",
     "url": "documentation/other-advanced/RationalQ/"
   },
@@ -6878,6 +8366,14 @@
     "status": "Stable",
     "summary": "ReadList[\"file\"]",
     "url": "documentation/file-io/ReadList/"
+  },
+  {
+    "name": "ReadString",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "ReadString[\"file\"]",
+    "url": "documentation/file-io/ReadString/"
   },
   {
     "name": "Real",
@@ -6956,15 +8452,23 @@
     "category": "Computational geometry",
     "slug": "geometry",
     "status": "Stable",
-    "summary": "RegionCentroid[Polygon[{{x1, y1}, ...}]] gives the centroid {cx, cy} of a simple 2D polygon with nonzero area. Exact coordinates give an exact result; Real coordinates give a machine-precision result.",
+    "summary": "RegionCentroid[Polygon[{{x1, y1}, ...}]] gives the centroid {cx, cy} of a simple 2D polygon with nonzero area. Exact coordinates give an exact result; Real coordinates give a machine-precision result. Disk and Annulus sectors, Rectangle, Triangle and multi-polygons are accepted.",
     "url": "documentation/geometry/RegionCentroid/"
+  },
+  {
+    "name": "RegionMeasure",
+    "category": "Computational geometry",
+    "slug": "geometry",
+    "status": "Stable",
+    "summary": "RegionMeasure[reg] gives the measure of a region: the area of a Polygon,",
+    "url": "documentation/geometry/RegionMeasure/"
   },
   {
     "name": "RegionMember",
     "category": "Computational geometry",
     "slug": "geometry",
     "status": "Stable",
-    "summary": "RegionMember[Polygon[{{x1, y1}, ...}], {x, y}] gives True if the point lies inside or on the boundary of the simple 2D polygon, and False otherwise.",
+    "summary": "RegionMember[Polygon[{{x1, y1}, ...}], {x, y}] gives True if the point lies inside or on the boundary of the simple 2D polygon, and False otherwise. Also Disk, Annulus, Rectangle, Triangle, Circle, Ball, Point, Line, planar 3D polygons, polygons with holes and multi-polygons; a list of points is tested point by point.",
     "url": "documentation/geometry/RegionMember/"
   },
   {
@@ -6996,7 +8500,7 @@
     "category": "Image Processing",
     "slug": "image-processing",
     "status": "Stable",
-    "summary": "RemoveAlphaChannel[image] drops the alpha channel. RemoveAlphaChannel[image, b] instead COMPOSITES over a background of brightness b, which is the difference between forgetting the transparency and resolving it: a half-transparent white pixel over black is grey, where dropping alpha would leave it white.",
+    "summary": "RemoveAlphaChannel[image] drops the alpha channel. RemoveAlphaChannel[image, b] (a level or a colour) instead COMPOSITES over a background of brightness b, which is the difference between forgetting the transparency and resolving it: a half-transparent white pixel over black is grey, where dropping alpha would leave it white.",
     "url": "documentation/image-processing/RemoveAlphaChannel/"
   },
   {
@@ -7056,6 +8560,14 @@
     "url": "documentation/assignment-and-rules/ReplaceList/"
   },
   {
+    "name": "ReplacePart",
+    "category": "Assignment and Rules",
+    "slug": "assignment-and-rules",
+    "status": "Stable",
+    "summary": "ReplacePart[expr, i -> new]",
+    "url": "documentation/assignment-and-rules/ReplacePart/"
+  },
+  {
     "name": "ReplaceRepeated",
     "category": "Assignment and Rules",
     "slug": "assignment-and-rules",
@@ -7070,6 +8582,14 @@
     "status": "Stable",
     "summary": "Rescale[x, {min, max}]",
     "url": "documentation/lists-and-iteration/Rescale/"
+  },
+  {
+    "name": "ResetDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "ResetDirectory[]",
+    "url": "documentation/file-io/ResetDirectory/"
   },
   {
     "name": "Residue",
@@ -7092,7 +8612,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "Rest[expr] gives all but the first element of expr.",
+    "summary": "Rest[expr] gives all but the first element of expr. On a LinkedList it gives a new LinkedList (Rest::norest when empty).",
     "url": "documentation/data-structures/Rest/"
   },
   {
@@ -7116,7 +8636,7 @@
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
     "status": "Stable",
-    "summary": "Reverse[expr] reverses the order of elements in expr.",
+    "summary": "Reverse[expr] reverses the order of elements in expr. Reverse[expr, n] or Reverse[expr, {n1, n2, ...}] reverses at the given levels. On a LinkedList it gives a new LinkedList.",
     "url": "documentation/structural-manipulation/Reverse/"
   },
   {
@@ -7142,6 +8662,30 @@
     "status": "Stable",
     "summary": "ReverseSortBy[list, f]",
     "url": "documentation/functional-programming/ReverseSortBy/"
+  },
+  {
+    "name": "RiemannR",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "RiemannR[x]",
+    "url": "documentation/special-functions/RiemannR/"
+  },
+  {
+    "name": "RiemannSiegelTheta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "RiemannSiegelTheta[t]",
+    "url": "documentation/special-functions/RiemannSiegelTheta/"
+  },
+  {
+    "name": "RiemannSiegelZ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "RiemannSiegelZ[t]",
+    "url": "documentation/special-functions/RiemannSiegelZ/"
   },
   {
     "name": "Riffle",
@@ -7188,7 +8732,7 @@
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
     "status": "Stable",
-    "summary": "RotateLeft[expr, n] rotates the elements of expr n positions to the left.",
+    "summary": "RotateLeft[expr, n]",
     "url": "documentation/structural-manipulation/RotateLeft/"
   },
   {
@@ -7196,8 +8740,16 @@
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
     "status": "Stable",
-    "summary": "RotateRight[expr, n] rotates the elements of expr n positions to the right.",
+    "summary": "RotateRight[expr, n]",
     "url": "documentation/structural-manipulation/RotateRight/"
+  },
+  {
+    "name": "RotationMatrix",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "RotationMatrix[t]",
+    "url": "documentation/linear-algebra/RotationMatrix/"
   },
   {
     "name": "Round",
@@ -7278,6 +8830,14 @@
     "status": "Stable",
     "summary": "Sec[z]",
     "url": "documentation/elementary-functions/Sec/"
+  },
+  {
+    "name": "Sech",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Sech[z]",
+    "url": "documentation/elementary-functions/Sech/"
   },
   {
     "name": "SeedRandom",
@@ -7392,6 +8952,14 @@
     "url": "documentation/assignment-and-rules/SetDelayed/"
   },
   {
+    "name": "SetDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "SetDirectory[\"dir\"]",
+    "url": "documentation/file-io/SetDirectory/"
+  },
+  {
     "name": "SetOptions",
     "category": "Assignment and Rules",
     "slug": "assignment-and-rules",
@@ -7436,8 +9004,16 @@
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
-    "summary": "Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z.",
+    "summary": "Sign[x] gives -1, 0, or 1 for real numeric x according to its sign, and z/Abs[z] for a nonzero numeric complex z; exact constants such as Pi - 3 or I Pi use a certified sign test.",
     "url": "documentation/arithmetic/Sign/"
+  },
+  {
+    "name": "Signature",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
+    "status": "Stable",
+    "summary": "Signature[list]",
+    "url": "documentation/lists-and-iteration/Signature/"
   },
   {
     "name": "SimpleGraphQ",
@@ -7496,6 +9072,14 @@
     "url": "documentation/linear-algebra/SingularValueDecomposition/"
   },
   {
+    "name": "SingularValueList",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "SingularValueList[m]",
+    "url": "documentation/linear-algebra/SingularValueList/"
+  },
+  {
     "name": "Sinh",
     "category": "Elementary Functions",
     "slug": "elementary-functions",
@@ -7520,11 +9104,27 @@
     "url": "documentation/statistics/Skewness/"
   },
   {
+    "name": "Skip",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "Skip[stream, type]",
+    "url": "documentation/file-io/Skip/"
+  },
+  {
+    "name": "SlashCommand",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "SlashCommand[\"name\", f, \"summary\"]",
+    "url": "documentation/control-flow/SlashCommand/"
+  },
+  {
     "name": "Slot",
     "category": "Functional Programming",
     "slug": "functional-programming",
     "status": "Stable",
-    "summary": "# or Slot[n] represents the n-th argument of a pure function. #name (Slot[\"name\"], also #\"str\") is the value of key \"name\" in the association the function is applied to.",
+    "summary": "# or Slot[n] represents the n-th argument of a pure function; #0 is the pure function itself, for anonymous recursion. #name (Slot[\"name\"], also #\"str\") is the value of key \"name\" in the association the function is applied to.",
     "url": "documentation/functional-programming/Slot/"
   },
   {
@@ -7532,7 +9132,7 @@
     "category": "Functional Programming",
     "slug": "functional-programming",
     "status": "Stable",
-    "summary": "## or SlotSequence[n] represents arguments from the n-th onward.",
+    "summary": "## or SlotSequence[n] represents the sequence of arguments from the n-th onward (empty when none remain).",
     "url": "documentation/functional-programming/SlotSequence/"
   },
   {
@@ -7596,7 +9196,7 @@
     "category": "Data Structures",
     "slug": "data-structures",
     "status": "Stable",
-    "summary": "SparseArray[{pos1 -> v1, ...}], SparseArray[rules, dims], SparseArray[rules, dims, default]",
+    "summary": "SparseArray[{pos1 -> v1, pos2 -> v2, ...}] gives a sparse array whose elements are",
     "url": "documentation/data-structures/SparseArray/"
   },
   {
@@ -7636,7 +9236,7 @@
     "category": "Number Theory",
     "slug": "number-theory",
     "status": "Stable",
-    "summary": "SquareFreeQ[expr] gives True if expr is a square-free number or polynomial -- no prime (or irreducible factor) occurs more than once, equivalently MoebiusMu[n] != 0 for an integer -- and False otherwise; the squarefree integers have density 6/Pi^2.",
+    "summary": "SquareFreeQ[expr] gives True if expr is a square-free number or polynomial -- no prime",
     "url": "documentation/number-theory/SquareFreeQ/"
   },
   {
@@ -7976,6 +9576,14 @@
     "url": "documentation/string-operations/StringTakeDrop/"
   },
   {
+    "name": "StringToStream",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "StringToStream[\"string\"]",
+    "url": "documentation/file-io/StringToStream/"
+  },
+  {
     "name": "StringTrim",
     "category": "String Operations",
     "slug": "string-operations",
@@ -7998,6 +9606,22 @@
     "status": "Stable",
     "summary": "StruveH[nu, z]",
     "url": "documentation/special-functions/StruveH/"
+  },
+  {
+    "name": "StruveL",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "StruveL[nu, z]",
+    "url": "documentation/special-functions/StruveL/"
+  },
+  {
+    "name": "SubValues",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "SubValues[f]",
+    "url": "documentation/expression-information/SubValues/"
   },
   {
     "name": "Subdivide",
@@ -8088,6 +9712,14 @@
     "url": "documentation/calculus/Sum/"
   },
   {
+    "name": "Surd",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "Surd[x, n]",
+    "url": "documentation/special-functions/Surd/"
+  },
+  {
     "name": "Switch",
     "category": "Control Flow",
     "slug": "control-flow",
@@ -8118,6 +9750,14 @@
     "status": "Stable",
     "summary": "SymmetricMatrixQ[m]",
     "url": "documentation/linear-algebra/SymmetricMatrixQ/"
+  },
+  {
+    "name": "SyntaxQ",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "SyntaxQ[\"string\"]",
+    "url": "documentation/expression-information/SyntaxQ/"
   },
   {
     "name": "Table",
@@ -8232,6 +9872,14 @@
     "url": "documentation/expression-information/TeXForm/"
   },
   {
+    "name": "TensorProduct",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "TensorProduct[t1, t2, ...]",
+    "url": "documentation/linear-algebra/TensorProduct/"
+  },
+  {
     "name": "Thinning",
     "category": "Image Processing",
     "slug": "image-processing",
@@ -8320,6 +9968,14 @@
     "url": "documentation/expression-information/ToExpression/"
   },
   {
+    "name": "ToFileName",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "ToFileName[{\"dir1\", \"dir2\", ...}, \"name\"]",
+    "url": "documentation/file-io/ToFileName/"
+  },
+  {
     "name": "ToLowerCase",
     "category": "String Operations",
     "slug": "string-operations",
@@ -8388,7 +10044,7 @@
     "category": "Algebra",
     "slug": "algebra",
     "status": "Stable",
-    "summary": "Together[expr] combines fractions over a common denominator, then cancels.",
+    "summary": "Together[expr]",
     "url": "documentation/algebra/Together/"
   },
   {
@@ -8528,6 +10184,14 @@
     "url": "documentation/graphs/TuranGraph/"
   },
   {
+    "name": "Underflow",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
+    "status": "Stable",
+    "summary": "Underflow[]",
+    "url": "documentation/arithmetic/Underflow/"
+  },
+  {
     "name": "UndirectedGraph",
     "category": "Graphs",
     "slug": "graphs",
@@ -8588,7 +10252,7 @@
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
     "status": "Stable",
-    "summary": "Unique[] generates a new symbol; Unique[\"x\"] or Unique[x] uses a name prefix; Unique[{x, ...}] gives a list of fresh symbols. Each is Temporary and never previously used.",
+    "summary": "Unique[x] generates a new symbol x$nnn (numbered by $ModuleNumber); Unique[\"x\"] generates xnnn; Unique[] generates $nnn; Unique[{x, ...}] gives a list of fresh symbols. Each is Temporary and never previously used.",
     "url": "documentation/scoping-constructs/Unique/"
   },
   {
@@ -8614,6 +10278,14 @@
     "status": "Stable",
     "summary": "UnitVector[k]",
     "url": "documentation/lists-and-iteration/UnitVector/"
+  },
+  {
+    "name": "Unitize",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Unitize[x]",
+    "url": "documentation/elementary-functions/Unitize/"
   },
   {
     "name": "UnixTime",
@@ -8694,6 +10366,14 @@
     "status": "Stable",
     "summary": "UpperTriangularMatrixQ[m]",
     "url": "documentation/linear-algebra/UpperTriangularMatrixQ/"
+  },
+  {
+    "name": "UpperTriangularize",
+    "category": "Linear Algebra",
+    "slug": "linear-algebra",
+    "status": "Stable",
+    "summary": "UpperTriangularize[m] gives m with every entry below the leading diagonal replaced by 0.",
+    "url": "documentation/linear-algebra/UpperTriangularize/"
   },
   {
     "name": "ValueQ",
@@ -8779,7 +10459,7 @@
     "name": "Verbatim",
     "category": "Other & Advanced",
     "slug": "other-advanced",
-    "status": "Experimental",
+    "status": "Stable",
     "summary": "Verbatim[expr] is a pattern object that matches expr taken literally: the pattern constructs inside expr (Blank, Pattern, ...) are not interpreted, so Verbatim[x_] matches only the literal expression x_.",
     "url": "documentation/other-advanced/Verbatim/"
   },
@@ -8896,12 +10576,92 @@
     "url": "documentation/graphs/VertexReplace/"
   },
   {
+    "name": "WaveletFilterCoefficients",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WaveletFilterCoefficients[wave, \"PrimalLowpass\" | \"PrimalHighpass\"]",
+    "url": "documentation/special-functions/WaveletFilterCoefficients/"
+  },
+  {
+    "name": "WaveletPhi",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WaveletPhi[wave, x]",
+    "url": "documentation/special-functions/WaveletPhi/"
+  },
+  {
+    "name": "WaveletPsi",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WaveletPsi[wave, x]",
+    "url": "documentation/special-functions/WaveletPsi/"
+  },
+  {
     "name": "WeaklyConnectedComponents",
     "category": "Graphs",
     "slug": "graphs",
     "status": "Stable",
     "summary": "WeaklyConnectedComponents[g] gives the weakly connected components of g (edge directions ignored), largest first. WeaklyConnectedComponents[g, {v1, ...}] keeps only those containing some vi.",
     "url": "documentation/graphs/WeaklyConnectedComponents/"
+  },
+  {
+    "name": "WeberE",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeberE[nu, z]",
+    "url": "documentation/special-functions/WeberE/"
+  },
+  {
+    "name": "WeierstrassHalfPeriods",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassHalfPeriods[{g2, g3}]",
+    "url": "documentation/special-functions/WeierstrassHalfPeriods/"
+  },
+  {
+    "name": "WeierstrassInvariants",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassInvariants[{w1, w3}]",
+    "url": "documentation/special-functions/WeierstrassInvariants/"
+  },
+  {
+    "name": "WeierstrassP",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassP[u, {g2, g3}]",
+    "url": "documentation/special-functions/WeierstrassP/"
+  },
+  {
+    "name": "WeierstrassPPrime",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassPPrime[u, {g2, g3}]",
+    "url": "documentation/special-functions/WeierstrassPPrime/"
+  },
+  {
+    "name": "WeierstrassSigma",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassSigma[u, {g2, g3}]",
+    "url": "documentation/special-functions/WeierstrassSigma/"
+  },
+  {
+    "name": "WeierstrassZeta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "WeierstrassZeta[u, {g2, g3}]",
+    "url": "documentation/special-functions/WeierstrassZeta/"
   },
   {
     "name": "WeightedAdjacencyMatrix",
@@ -8926,6 +10686,14 @@
     "status": "Stable",
     "summary": "WheelGraph[n] gives the wheel graph with n vertices: vertex 1 joined to every vertex of the cycle 2, ..., n.",
     "url": "documentation/graphs/WheelGraph/"
+  },
+  {
+    "name": "WhenEvent",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "WhenEvent[event, action]",
+    "url": "documentation/numerical-calculus/WhenEvent/"
   },
   {
     "name": "Which",
@@ -9030,5 +10798,13 @@
     "status": "Stable",
     "summary": "Zeta[s]",
     "url": "documentation/special-functions/Zeta/"
+  },
+  {
+    "name": "ZetaZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "ZetaZero[k]",
+    "url": "documentation/special-functions/ZetaZero/"
   }
 ]

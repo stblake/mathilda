@@ -33,7 +33,7 @@ A plain inert symbol, with no value of its own
 
 ```mathematica
 In[3]:= Attributes[WordSeparators]
-Out[3]= {}
+Out[3]= {Protected}
 ```
 
 ## Implementation notes
@@ -56,7 +56,7 @@ tokens; it does not affect `Number`, `Record` (which uses `RecordSeparators`) or
 `String` (whole line) reads. The symbol performs no computation — it names the
 option whose value the reader consults.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

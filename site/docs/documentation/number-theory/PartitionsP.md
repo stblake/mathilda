@@ -7,20 +7,24 @@
 
 **`PartitionsP[n]`**
 
-gives the number p(n) of unrestricted partitions of the integer n, evaluated exactly through the Hardy-Ramanujan-Rademacher series (p(n) grows like exp(Pi Sqrt\[2n/3\])).
+the number p(n) of unrestricted partitions of the integer n: p(0) = 1, p(n) = 0 for n \< 0, PartitionsP\[100\] is 190569292. Exact for any machine-integer n, by a table below 1000 and the Hardy-Ramanujan-Rademacher series above.
+
+**`IntegerPartitions[n]`**
+
+lists the partitions themselves.
 
 <details>
 <summary>Notes</summary>
 
-n must be an integer; p(n) = 0 for n \< 0. Threads over lists. For the partitions themselves use IntegerPartitions\[n\].
+Listable; a packed integer list and Compile answer from the same int64 table while p(n) fits (n \<= 405). A non-integer or symbolic n stays unevaluated; the wrong number of arguments draws PartitionsP::argx.
 
 </details>
 
-## Examples (8)
+## Examples (7)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (3)
 
 ```mathematica
 In[1]:= Table[PartitionsP[k], {k, 0, 12}]
@@ -31,29 +35,26 @@ Out[2]= 190569292
 
 In[3]:= PartitionsP[4096]
 Out[3]= 6927233917602120527467409170319882882996950147283323368445315320451
-
-In[4]:= Table[Times @@ PartitionsP[Last /@ FactorInteger[n]], {n, 12}]
-Out[4]= {1, 1, 1, 2, 1, 1, 1, 3, 2, 1, 1, 2}
 ```
 
 ### Worked examples (1)
 
 ```mathematica
-In[5]:= PartitionsP[{2, 4, 6}]
-Out[5]= {2, 5, 11}
+In[4]:= PartitionsP[{2, 4, 6}]
+Out[4]= {2, 5, 11}
 ```
 
 ### Applications (3)
 
 ```mathematica
-In[6]:= PartitionsP[10]
-Out[6]= 42
+In[5]:= PartitionsP[10]
+Out[5]= 42
 
-In[7]:= PartitionsP[100]
-Out[7]= 190569292
+In[6]:= PartitionsP[100]
+Out[6]= 190569292
 
-In[8]:= Table[Mod[PartitionsP[5 k + 4], 5], {k, 0, 5}]
-Out[8]= {0, 0, 0, 0, 0, 0}
+In[7]:= Table[Mod[PartitionsP[5 k + 4], 5], {k, 0, 5}]
+Out[7]= {0, 0, 0, 0, 0, 0}
 ```
 
 ## Algorithm
@@ -69,9 +70,12 @@ Forms:
   IntegerPartitions[n, k]                  into at most k parts
   IntegerPartitions[n, {k}]                into exactly k parts
   IntegerPartitions[n, {kmin, kmax}]       between kmin and kmax parts
-  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts
-  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec
-  IntegerPartitions[n, kspec, sspec, m]    first m (m>0) or last |m| (m<0)
+  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts (dk < 0
+                                           counts down from kmin to kmax)
+  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec (a list,
+                                           or a number s for Range[s])
+  IntegerPartitions[n, kspec, sspec, m]    first m (m>0), last |m| (m<0), None,
+                                           or a Take sequence {a}, {a, b}, {a, b, s}
 ```
 
 n and the s_i may be rational and/or negative. Results are in reverse lexicographic order; within a partition the parts appear in the order of the reversed sspec (descending for the default Range[n]).
@@ -105,27 +109,29 @@ can be built; symbolic or non-integer arguments stay unevaluated; a wrong argume
 emits `PartitionsP::argx`.
 
 - `Protected`, `Listable` — `PartitionsP[{2, 4, 6}]` → `{2, 5, 11}`.
-- Two engines, dispatched by the size of `n` (threshold `n = 1000`):
-  - **Small `n`** — Euler's pentagonal-number-theorem recurrence
-    `p(m) = Σ_k (-1)^(k-1) [p(m - g_k) + p(m - g_k')]` over the generalized
-    pentagonal numbers `g_k = k(3k∓1)/2`, using exact GMP integers only.
-    O(n^1.5) integer additions; O(n·√n)-bit table.
-  - **Large `n`** — the non-recursive **Hardy–Ramanujan–Rademacher** exact
-    formula evaluated in MPFR (Johansson, arXiv:1205.5991): a convergent
-    series `p(n) = Σ_{k=1}^N √(3/k)·(4/(24n−1))·A_k(n)·U(C/k)` with
-    `U(x) = cosh x − sinh x / x`, `C = (π/6)√(24n−1)`. The exponential sums
-    `A_k(n)` use Selberg's cosine-sum identity (no Dedekind sums). The number
-    of terms `N` is chosen from Rademacher's rigorous remainder bound so the
-    rounded sum is provably exact; working precision is `≈ C/ln 2` bits plus
-    guard bits. Uses only O(√n)-bit precision, so memory stays tiny while the
-    recurrence's table would be prohibitive.
-- Both engines are cross-validated to agree exactly (see
-  `tests/test_partitionsp.c`). The result auto-promotes to a big integer
-  (`p(4096)` has 67 digits; `p(10000)` has 106).
-- `p(0) = 1`; `p(n) = 0` for `n < 0`.
-- Non-integer, symbolic, or astronomically large (big-integer) arguments are
-  left unevaluated; `PartitionsP` called with other than one argument emits
-  `PartitionsP::argx` and is left unevaluated.
+- **`n < 1000`**: a table of `p(0..999)` filled at startup by Euler's
+  pentagonal-number-theorem recurrence
+  `p(m) = Σ_k (-1)^(k-1) [p(m - g_k) + p(m - g_k')]`, with `g_k = k(3k∓1)/2`
+  (about 40k GMP additions). A loop over small `n` is therefore a copy:
+  `Do[PartitionsP[i], {i, 300}]` takes 0.05 ms, against 7 ms before.
+- **`n ≥ 1000`**: the **Hardy–Ramanujan–Rademacher** exact formula evaluated in
+  MPFR (Johansson, arXiv:1205.5991):
+  `p(n) = Σ_{k=1}^N √(3/k)·(4/(24n−1))·A_k(n)·U(C/k)`, with
+  `U(x) = cosh x − sinh x / x` and `C = (π/6)√(24n−1)`.
+  - The `A_k(n)` use Selberg's cosine-sum identity.
+  - `N` comes from Rademacher's rigorous remainder bound, so the rounded sum is
+    provably exact. Without MPFR the recurrence answers.
+- **Machine surfaces**: the int64 prefix of the table (`p(n)` fits for
+  `n ≤ 405`) is the one machine answer, shared by:
+  - the scalar builtin;
+  - the packed/NDArray kernel (`NDKU_PartitionsP`, on `AWARE` and `INT64_OK`),
+    which takes 12 ms for 10⁶ elements;
+  - `Compile[]` (`OP_PARTP_I`) at scalar and rank-1 shapes.
+
+  Past `n = 405` the packed path declines and the List path answers in
+  bignums, and the Compile VM bails to the interpreter.
+- `p(0) = 1`; `p(n) = 0` for `n < 0`. A non-integer, symbolic or bignum argument
+  stays unevaluated; the wrong number of arguments emits `PartitionsP::argx`.
 
 **Attributes:** `Listable`, `Protected`.
 
@@ -139,7 +145,9 @@ emits `PartitionsP::argx`.
 - H. Rademacher, *On the partition function p(n)*, Proc. London Math. Soc. 43 (1937) 241-254.
 - Source: [`src/partitions.c`](https://github.com/stblake/mathilda/blob/main/src/partitions.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
+- Tests: [`tests/test_partitions_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitions_review.c)
 - Tests: [`tests/test_partitionsp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitionsp.c)
 
 ## Notes & additional examples

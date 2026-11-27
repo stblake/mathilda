@@ -58,7 +58,7 @@ In[9]:= Eliminate[{u == Sqrt[x^2 + 1], v == 1/Sqrt[x^2 + 1]}, x]
 Out[9]= u v == 1
 ```
 
-Algebraisation pre-pass; equivalent to Mathematica's u^2 Dt[u]^2 + u(-2 Dt[u]^2 - 4 Dt[y]^2) == -Dt[u]^2
+Algebraisation pre-pass; equivalent to the reference's u^2 Dt[u]^2 + u(-2 Dt[u]^2 - 4 Dt[y]^2) == -Dt[u]^2
 
 ```mathematica
 In[10]:= Eliminate[{Dt[y] == x^3/Sqrt[x^2 + 1] Dt[x], u == x^2 + 1, Dt[u] == 2 x Dt[x]}, {Dt[x], x}]
@@ -80,7 +80,7 @@ In[13]:= HornerForm[a + b x + c x^2, x]
 Out[13]= a + x (b + c x)
 
 In[14]:= HornerForm[(11 x^3 - 4 x^2 + 7 x + 2)/(x^2 - 3 x + 1)]
-Out[14]= (2 + x (7 + x (-4 + 11 x)))/(1 + x (-3 + x))
+Out[14]= (2 + x (7 + x (-4 + 11 x)))/(1 + (-3 + x) x)
 ```
 
 ### Applications (6)
@@ -158,9 +158,20 @@ The algebraic path moves each equation to `lhs − rhs` form, collects all varia
 **Complexity / limits.** Inherits Buchberger's worst-case doubly-exponential cost (lex/elimination orders are the expensive case). `gb_from_expr` cannot atomise Power-headed main variables, so genuinely transcendental systems outside the simple-invertible pre-pass fall back to leaving the input unevaluated.
 
 - `Protected`.
-- Drives the lex-order Buchberger engine (`GroebnerBasis`) with an
-  elimination block: `vars` are placed in the high-priority block so
-  that any polynomial mentioning them is filtered out before output.
+- Gaussian-rational coefficients are eliminated over `Q(i)`: `i` is adjoined
+  as a parameter `g` with `g^2 + 1 == 0`, ordered last, and read back as `I`.
+  `Eliminate[{x == I y, y == 2}, y]` is `x == 2 I`.
+- Drives the lex-order Buchberger engine (`GroebnerBasis`, the FLINT
+  engine since v0.6078) with an elimination block: `vars` are placed in
+  the high-priority block so that any polynomial mentioning them is
+  filtered out before output.
+- The eliminant of a system that is polynomial as given is returned whole:
+  `Eliminate[{x^2+y+z == 1, x+y^2+z == 1, x+y+z^2 == 1}, {y, z}]` is
+  `4x^3 + x^6 == x^2 + 4x^4`, keeping the factor `x^2` (the solution
+  `(0, 0, 1)`).  Before v0.6078 a monomial factor was always divided out,
+  which lost such roots; that division is now made only after the radical,
+  kernel or inverse-function pre-passes, whose cross-multiplication is
+  where spurious monomial factors come from.
 - A single-layer principal-branch inverse-function pre-pass handles
   equations of the form `f[u] == v` (or `v == f[u]`) for `f` in
   `{Sin, Cos, Tan, Sinh, Cosh, Tanh, Exp, Log}` and their inverses,
@@ -267,12 +278,13 @@ The algebraic path moves each equation to `lhs − rhs` form, collects all varia
 
 ## References
 
-**See also:** [GroebnerBasis](../../algebra/GroebnerBasis/), [Reduce](../../solutions-of-equations/Reduce/), [TrigExpand](../../elementary-functions/TrigExpand/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [I](../../mathematical-constants/I/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Reduce](../../solutions-of-equations/Reduce/), [TrigExpand](../../elementary-functions/TrigExpand/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/)
 
 - T. Becker, V. Weispfenning, *Gröbner Bases* (Springer, 1993).
 - D. Cox, J. Little, D. O'Shea, *Ideals, Varieties, and Algorithms* (Springer).
 - Source: [`src/poly/eliminate.c`](https://github.com/stblake/mathilda/blob/main/src/poly/eliminate.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_eliminate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eliminate.c)
 
 ## Notes & additional examples

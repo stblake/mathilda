@@ -1,26 +1,43 @@
 # Expression Information
 
-69 built-in function(s) in this category.
+92 built-in function(s) in this category.
 
+- [`$CloudEvaluation`]($CloudEvaluation.md) — $CloudEvaluation  _(Experimental)_
+- [`$ContextAliases`]($ContextAliases.md) — $ContextAliases is an Association of context aliases "alias`" -> "ctx`":  _(Stable)_
+- [`$FrontEnd`]($FrontEnd.md) — $FrontEnd  _(Experimental)_
+- [`$KernelCount`]($KernelCount.md) — $KernelCount  _(Experimental)_
+- [`$KernelID`]($KernelID.md) — $KernelID  _(Experimental)_
 - [`$MachineEpsilon`]($MachineEpsilon.md) — $MachineEpsilon  _(Stable)_
 - [`$MachinePrecision`]($MachinePrecision.md) — $MachinePrecision  _(Stable)_
 - [`$MaxMachineNumber`]($MaxMachineNumber.md) — $MaxMachineNumber  _(Stable)_
 - [`$MaxNumber`]($MaxNumber.md) — $MaxNumber  _(Stable)_
+- [`$MaxPrecision`]($MaxPrecision.md) — $MaxPrecision  _(Stable)_
 - [`$MinMachineNumber`]($MinMachineNumber.md) — $MinMachineNumber  _(Stable)_
 - [`$MinNumber`]($MinNumber.md) — $MinNumber  _(Stable)_
+- [`$MinPrecision`]($MinPrecision.md) — $MinPrecision  _(Stable)_
+- [`$Notebooks`]($Notebooks.md) — $Notebooks  _(Experimental)_
+- [`$Packages`]($Packages.md) — $Packages is the list of contexts of the packages loaded in this session,  _(Stable)_
+- [`$ProcessorCount`]($ProcessorCount.md) — $ProcessorCount  _(Stable)_
+- [`$System`]($System.md) — $System  _(Stable)_
+- [`$SystemID`]($SystemID.md) — $SystemID  _(Stable)_
+- [`$SystemMemory`]($SystemMemory.md) — $SystemMemory  _(Experimental)_
+- [`$SystemWordLength`]($SystemWordLength.md) — $SystemWordLength  _(Stable)_
 - [`$Version`]($Version.md) — $Version  _(Stable)_
 - [`$VersionNumber`]($VersionNumber.md) — $VersionNumber  _(Stable)_
 - [`Activate`](Activate.md) — Activate[expr] reactivates every Inactive[h] in expr (replacing Inactive[h] by h) and re-evaluates, so an inactive integral Inactive[Integrate][g,x] becomes Integrate[g,x] and evaluates.  _(Stable)_
 - [`AtomQ`](AtomQ.md) — AtomQ[expr]  _(Stable)_
 - [`Attributes`](Attributes.md) — Attributes[s] gives the list of attributes for s.  _(Stable)_
 - [`ByteCount`](ByteCount.md) — ByteCount[expr] gives the number of bytes used internally by Mathilda to store expr.  _(Stable)_
+- [`CForm`](CForm.md) — CForm[expr]  _(Stable)_
 - [`ClearAttributes`](ClearAttributes.md) — ClearAttributes[s, attr] removes attr from the list of attributes of s.  _(Stable)_
 - [`ComposeList`](ComposeList.md) — ComposeList[{f1, f2, ...}, x]  _(Stable)_
 - [`Composition`](Composition.md) — Composition[f1, f2, f3, ...]  _(Stable)_
 - [`Definition`](Definition.md) — Definition[s] prints the own-, down- and up-values associated with s.  _(Stable)_
+- [`Echo`](Echo.md) — Echo[expr] prints >> expr and returns expr.  _(Stable)_
 - [`Evaluate`](Evaluate.md) — Evaluate[expr]  _(Stable)_
 - [`EvenQ`](EvenQ.md) — EvenQ[n] gives True if n is an even integer (Integer or BigInt), False otherwise.  _(Stable)_
 - [`Flat`](Flat.md) — Flat is an attribute that can be assigned to a symbol f to indicate that all expressions involving nested functions f should be flattened out. This property is accounted for in pattern matching.  _(Partial)_
+- [`FortranForm`](FortranForm.md) — FortranForm[expr]  _(Stable)_
 - [`FreeQ`](FreeQ.md) — FreeQ[expr, form]  _(Stable)_
 - [`FullForm`](FullForm.md) — FullForm[expr]  _(Stable)_
 - [`Hash`](Hash.md) — Hash[expr] gives an integer hash code for expr (the "Expression" hash).  _(Stable)_
@@ -34,6 +51,7 @@
 - [`Information`](Information.md) — Information[symbol] or ?symbol returns information on symbol.  _(Stable)_
 - [`InputForm`](InputForm.md) — InputForm[expr]  _(Stable)_
 - [`IntegerQ`](IntegerQ.md) — IntegerQ[expr]  _(Stable)_
+- [`InverseFunction`](InverseFunction.md) — InverseFunction[f]  _(Stable)_
 - [`LeafCount`](LeafCount.md) — LeafCount[expr] gives the total number of indivisible subexpressions in expr.  _(Stable)_
 - [`ListQ`](ListQ.md) — ListQ[expr] gives True if expr is a list (head List), False otherwise.  _(Stable)_
 - [`MachineNumberQ`](MachineNumberQ.md) — MachineNumberQ[expr] gives True if expr is a machine-precision real or complex number, and False otherwise.  _(Stable)_
@@ -41,7 +59,8 @@
 - [`MaxMemoryUsed`](MaxMemoryUsed.md) — MaxMemoryUsed[] gives the peak number of bytes resident for the Mathilda process over its lifetime. The high-water mark comes from the operating system, so it catches spikes that occurred between two calls to MemoryInUse rather than only the largest value previously observed.  _(Stable)_
 - [`MemberQ`](MemberQ.md) — MemberQ[list, form] returns True if an element of list matches form, and False otherwise.  _(Stable)_
 - [`MemoryInUse`](MemoryInUse.md) — MemoryInUse[] gives the number of bytes of memory currently resident for the Mathilda process. This is the process resident set size, so unlike Mathematica's MemoryInUse it also counts the binary, the shared libraries and whatever the allocator holds without returning it to the system -- it is the figure Activity Monitor and top report, not a count of session data alone. Returns unevaluated on a platform that offers no way to ask, rather than reporting zero.  _(Stable)_
-- [`Names`](Names.md) — Names["string"] gives a sorted list of the names of symbols matching the string. Names[patt] matches a string pattern with metacharacters * (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression["re"]. Names[{p1, p2, ...}] matches any of the patterns. Names[] lists all symbol names.  _(Stable)_
+- [`Names`](Names.md) — Names["string"] gives a sorted list of the names of symbols matching the string. Names[patt] matches a string pattern with metacharacters * (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression["re"]. Names[{p1, p2, ...}] matches any of the patterns. Names[] lists all symbol names. Names are returned as they print: without their context when it is $Context or on $ContextPath.  _(Stable)_
+- [`Needs`](Needs.md) — Needs["context`"]  _(Stable)_
 - [`Negative`](Negative.md) — Negative[x]  _(Stable)_
 - [`NonNegative`](NonNegative.md) — NonNegative[x]  _(Stable)_
 - [`NonPositive`](NonPositive.md) — NonPositive[x]  _(Stable)_
@@ -51,9 +70,11 @@
 - [`OddQ`](OddQ.md) — OddQ[n] gives True if n is an odd integer (Integer or BigInt), False otherwise.  _(Stable)_
 - [`OneIdentity`](OneIdentity.md) — OneIdentity is an attribute that can be assigned to a symbol f to indicate that f[x], f[f[x]], etc. are all equivalent to x for the purpose of pattern matching.  _(Experimental)_
 - [`Orderless`](Orderless.md) — Orderless is an attribute that can be assigned to a symbol f to indicate that the elements e_i in expressions of the form f[e_1, e_2, ...] should automatically be sorted into canonical order. This property is accounted for in pattern matching.  _(Partial)_
+- [`Out`](Out.md) — Out[n] or %n is the value produced on the nth output line. Out[] or % gives the last output, and Out[-k] or %%...% (k times) the output k lines back.  _(Stable)_
 - [`Positive`](Positive.md) — Positive[x]  _(Stable)_
 - [`PossibleZeroQ`](PossibleZeroQ.md) — PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise.  _(Stable)_
 - [`Print`](Print.md) — Print[expr1, expr2, ...]  _(Stable)_
+- [`PrintTemporary`](PrintTemporary.md) — PrintTemporary[expr1, expr2, ...]  _(Stable)_
 - [`ReleaseHold`](ReleaseHold.md) — ReleaseHold[expr]  _(Stable)_
 - [`Row`](Row.md) — Row[{e1, e2, ...}] displays the ei concatenated together in a row.  _(Stable)_
 - [`Sequence`](Sequence.md) — Sequence[e1, e2, ...]  _(Stable)_
@@ -61,7 +82,9 @@
 - [`SetAttributes`](SetAttributes.md) — SetAttributes[s, attr] sets the attributes for s.  _(Stable)_
 - [`StandardForm`](StandardForm.md) — StandardForm[expr]  _(Stable)_
 - [`StringQ`](StringQ.md) — StringQ[expr]  _(Stable)_
+- [`SubValues`](SubValues.md) — SubValues[f]  _(Stable)_
 - [`Symbol`](Symbol.md) — Symbol["name"]  _(Stable)_
+- [`SyntaxQ`](SyntaxQ.md) — SyntaxQ["string"]  _(Stable)_
 - [`TeXForm`](TeXForm.md) — TeXForm[expr]  _(Stable)_
 - [`ToExpression`](ToExpression.md) — ToExpression[input]  _(Stable)_
 - [`ToString`](ToString.md) — ToString[expr]  _(Stable)_

@@ -30,7 +30,7 @@ In[3]:= {PDF[m, {3.5}], PDF[NormalDistribution[Mean[{1.,2.,3.,4.,5.,6.}], Standa
 Out[3]= {0.213244, 0.213244}
 
 In[4]:= PDF[LearnDistribution[{{1.,2.},{2.,3.},{3.,5.},{4.,4.},{5.,7.},{6.,8.}}], {{3.5, 4.8}, {50., 50.}}]
-Out[4]= {0.113186, 3.6193e-169}
+Out[4]= {0.113186, 3.6193*^-169}
 ```
 
 ### Options (2)
@@ -100,7 +100,7 @@ lengths per species, to 0.1 cm, have 45 values but only 28 distinct ones — and
 duplicate's zero distance to its twin put the median at 0, the floor at `1e-300`, and the
 fit at nine components, two of them a single point with weight 1/45. Measured between
 distinct values the floor is the data's real resolution (0.1² here) and BIC picks two
-components, weights `{1/3, 2/3}` with means 1.42 and 4.91 — the same model Mathematica 15
+components, weights `{1/3, 2/3}` with means 1.42 and 4.91 — the same model the reference
 learns. The floor is also held to at least `1e-4` of the average per-coordinate variance
 (a component standard deviation of 1% of the data's), and the component count is capped
 by the number of distinct points, as `FindClusters`' mixture path caps it.
@@ -119,6 +119,8 @@ no code and agree exactly, including 3.5σ into the tail where a wrong log-deter
 would show as a small relative error rather than an obvious one. The density also
 integrates to `1.0` over ±6σ, which pins the *normalisation* absolutely — an agreement
 test alone would pass two densities that shared a normalisation error.
+
+- `Method -> Automatic` is the default; with it (or no `Method`), data with no numeric leaf -- strings, symbols -- is learned as a `"ContingencyTable"`.
 
 ## Implementation notes
 
@@ -188,6 +190,7 @@ unlike `PrincipalComponents`.
 - C. M. Bishop, *Pattern Recognition and Machine Learning* (Springer, 2006), §9.2 (Gaussian mixtures).
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
 
 ## Notes & additional examples

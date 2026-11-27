@@ -32,7 +32,7 @@ In[2]:= Sinc[2.]
 Out[2]= 0.454649
 
 In[3]:= N[Sinc[2], 45]
-Out[3]= 0.4546487134128408476980099329558724213511274858
+Out[3]= 0.454648713412840847698009932955872421351127486
 
 In[4]:= Sinc[1. + I]
 Out[4]= 0.966711 - 0.331747*I
@@ -86,14 +86,14 @@ rank-1 array shapes (`Compiled -> True`).
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [SinIntegral](../../special-functions/SinIntegral/)
+**See also:** [Sin](../../elementary-functions/Sin/), [NDArray](../../linear-algebra/NDArray/), [SinIntegral](../../special-functions/SinIntegral/)
 
 - Source: [`src/special_functions/sinc.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/sinc.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_sf_machine_error.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_error.c)
 
 ## Notes & additional examples
 

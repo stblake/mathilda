@@ -5,9 +5,9 @@
 
 ## Description
 
-**`Unique[]`**
+**`Unique[x]`**
 
-generates a new symbol; Unique\["x"\] or Unique\[x\] uses a name prefix; Unique\[{x, ...}\] gives a list of fresh symbols. Each is Temporary and never previously used.
+generates a new symbol x$nnn (numbered by $ModuleNumber); Unique\["x"\] generates xnnn; Unique\[\] generates $nnn; Unique\[{x, ...}\] gives a list of fresh symbols. Each is Temporary and never previously used.
 
 ## Examples (5)
 
@@ -16,8 +16,8 @@ Every input below was run against the current Mathilda build and its output reco
 ### Basic examples (1)
 
 ```mathematica
-In[1]:= {Unique[], Unique["x"], Unique[{a, b}]}
-Out[1]= {$1, x2, {a3, b3}}
+In[1]:= {Unique[a], Unique[{a, a}], Unique[{a, b}], Unique["x"], Unique[]}
+Out[1]= {a$1, {a$2, a$3}, {a$4, b$4}, x1, $2}
 ```
 
 ### Applications (4)
@@ -27,14 +27,25 @@ In[2]:= Unique[]
 Out[2]= $1
 
 In[3]:= Unique[x]
-Out[3]= x2
+Out[3]= x$1
 
 In[4]:= Unique["c"]
-Out[4]= c3
+Out[4]= c2
 
 In[5]:= Unique[{p, q}]
-Out[5]= {p4, q4}
+Out[5]= {p$2, q$2}
 ```
+
+## Options & behaviour
+
+- `Unique["str"]` needs a valid symbol name: `Unique["1abc"]` issues `Unique::usym` (audit Unique#1).
+- `Unique[x, attrs]` (and `Unique[{x, ...}, attrs]`) gives the fresh symbols the attributes `attrs` as well as `Temporary` (audit Unique#2).
+
+- The `$ModuleNumber` counter is not bounded by the machine range: past
+  `2^63 - 1` it keeps counting in GMP, so `$ModuleNumber = 2^63 - 1
+  {Unique[w], Unique[v]}` is `{w$9223372036854775807, w$9223372036854775808}`
+  (the second was `v$-9223372036854775808`), and `$ModuleNumber = 10^30` is
+  honoured by `Unique` and `Module` alike.
 
 ## Implementation notes
 
@@ -58,9 +69,14 @@ is evaluated normally. It accepts zero or one argument; the list form yields one
 suffix-sharing symbol per element.
 
 - `Protected`.
-- The numeric suffix is drawn from the shared `$ModuleNumber` counter (the same
-  source `Module` uses), advanced until the generated name is unused, so every
-  result is genuinely fresh and distinct.
+- Every suffix is advanced until the generated name is unused. In a list,
+  distinct sources share one number (`{a$5, b$5}`), while a repeated source gets
+  a new number each time (`Unique[{a, a}]` is `{a$5, a$6}`); `$ModuleNumber` then
+  moves past the largest number used.
+- `Unique["x"]` and `Unique[]` draw from their own counter, not `$ModuleNumber`.
+- A user assignment to `$ModuleNumber` is honoured, as for `Module`.
+- An argument that is neither a symbol nor a string emits `Unique::usym` and is
+  left unevaluated.
 - Created symbols have the `Temporary` attribute.
 
 **Attributes:** `Protected`.
@@ -71,7 +87,10 @@ suffix-sharing symbol per element.
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
-- Tests: [`tests/test_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series.c)
+- Tests: [`tests/test_audit_scoping_constructs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_scoping_constructs.c)
+- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
+- Tests: [`tests/test_parallelmixedtower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedtower.c)
+- Tests: [`tests/test_scoping_semantics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_scoping_semantics.c)
 
 ## Notes & additional examples
 

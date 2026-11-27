@@ -88,7 +88,7 @@ Out[12]= True
 **Complexity / limits.** `O(N)` for `N` vertices, with `N - 1` edges. The level-size loop checks overflow and refuses a tree exceeding 10^8 vertices; non-integer, zero or negative arguments leave the call unevaluated. `KaryTree[n, k]` shares the same builder but takes a vertex count instead of a level count.
 
 - Undirected on `1..N`, root `1`, vertices numbered level by level; the edge
-  list is the sorted list of pairs `{i, j}`, `i < j`, identical to Wolfram's
+  list is the sorted list of pairs `{i, j}`, `i < j`, identical to the reference's
   `EdgeList`.
 - `KaryTree` counts vertices; `CompleteKaryTree` counts levels.
 - Options (`DirectedEdges`, layout options) are not supported.

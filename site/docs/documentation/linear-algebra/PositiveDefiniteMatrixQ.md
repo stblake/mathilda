@@ -58,6 +58,10 @@ In[10]:= PositiveDefiniteMatrixQ[{{2, I}, {-I, 2}}]
 Out[10]= True
 ```
 
+## Options & behaviour
+
+- An arbitrary-precision matrix is decided at its precision (the leading minors of the Hermitian part): `PositiveDefiniteMatrixQ[N[{{1, 1}, {1, 1 + 10^-30}}, 50]]` is `True` (rounded to doubles it was `False`).
+
 ## Algorithm
 
 src/linalg/posdef_q.c
@@ -79,6 +83,8 @@ to LAPACK's `dpotrf` / `zpotrf`.  Cholesky returns info == 0 iff the
 ```
 
 matrix is positive definite, so the predicate is exactly that test. When USE_LAPACK is unavailable we fall back to an in-house Cholesky.
+
+Exact input (every entry Integer / Rational / Complex of those) never reaches the double buffer: flint_mat_definite decides it exactly by Sylvester's criterion (fraction-free elimination of the Hermitian part). Rounding made {{10^16, 10^16+1}, {10^16+1, 10^16+2}} (det -1) positive definite and lost 10^-400 / 10^400 entries to 0 / Inf.
 
 For symbolic / non-numeric input we return False -- "explicitly positive definite" follows the Mathematica convention that the predicate refuses to make claims it cannot prove.
 
@@ -104,6 +110,12 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
   dispatches to BLAS/LAPACK's `dpotrf` (real) or `zpotrf` (complex);
   otherwise an in-house Cholesky is used.  Either returns `info == 0`
   iff the matrix is positive definite.
+- An exact matrix (Integer / Rational / Complex entries) is decided
+  exactly, by Sylvester's criterion through fraction-free elimination
+  (a certified ball Cholesky answers `True` first for a real one), never
+  by rounding to double: `{{10^16, 10^16+1}, {10^16+1, 10^16+2}}` (det
+  -1) is `False`, `HilbertMatrix[40]` and `{{10^-400}}` are `True`
+  (audit PositiveDefiniteMatrixQ#1).
 - Builds the Hermitian part regardless of whether the input is
   Hermitian, so e.g. a real matrix with non-symmetric entries is
   tested via `(m + m^T) / 2`.
@@ -113,7 +125,7 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 - Returns `False` (rather than leaving unevaluated) on non-matrix,
   non-square, ragged, empty, or higher-rank tensor inputs.
 - Exactly one argument is accepted; any other count emits a
-  Mathematica-compatible
+  reference-compatible
 
   ```
   PositiveDefiniteMatrixQ::argx: PositiveDefiniteMatrixQ called with N arguments; 1 argument is expected.
@@ -125,8 +137,11 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 
 ## References
 
+**See also:** [Pi](../../mathematical-constants/Pi/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [NegativeDefiniteMatrixQ](../../linear-algebra/NegativeDefiniteMatrixQ/)
+
 - Source: [`src/linalg/posdef_q.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/posdef_q.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 - Tests: [`tests/test_negative_definite_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_negative_definite_matrix_q.c)
 - Tests: [`tests/test_positive_definite_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_positive_definite_matrix_q.c)

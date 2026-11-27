@@ -50,7 +50,7 @@ In[6]:= Clip[Re[2 - 3 I]] + Clip[Im[2 - 3 I]] I
 Out[6]= 1 - I
 
 In[7]:= N[Clip[1/11, {1/7, 5}], 50]
-Out[7]= 0.142857142857142857142857142857142857142857142857142
+Out[7]= 0.14285714285714285714285714285714285714285714285714
 ```
 
 ### Worked examples (1)
@@ -158,10 +158,10 @@ value preserves the original exact/symbolic `x`.
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_clip.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clip.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 
 ## Notes & additional examples
 

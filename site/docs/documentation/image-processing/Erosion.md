@@ -7,7 +7,7 @@
 
 **`Erosion[image, r]`**
 
-gives the minimum over a (2r+1) x (2r+1) square neighbourhood; Erosion\[image, elem\] uses the support of elem. Dual to Dilation: for a symmetric element, Erosion\[f, k\] equals 1 - Dilation\[1 - f, k\] exactly, which holds at the border only because the replicate padding is itself self-dual A "Bit" image stays "Bit"; other types give "Real".
+gives the minimum over a (2r+1) x (2r+1) square neighbourhood; Erosion\[image, elem\] uses the support of elem. Dual to Dilation: for a symmetric element, Erosion\[f, k\] equals 1 - Dilation\[1 - f, k\] exactly, which holds at the border only because the replicate padding is itself self-dual. A radius beyond the image is the whole axis, so any radius is accepted. A "Bit" image stays "Bit"; other types give "Real".
 
 ## Examples (41)
 
@@ -185,10 +185,11 @@ for an arbitrary element. Radius ≤ 256 planar, ≤ 64 volumetric.
 
 ## References
 
-**See also:** [Dilation](../../image-processing/Dilation/), [Image3D](../../image-processing/Image3D/)
+**See also:** [Dilation](../../image-processing/Dilation/), [Opening](../../image-processing/Opening/), [Closing](../../image-processing/Closing/), [Image3D](../../image-processing/Image3D/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

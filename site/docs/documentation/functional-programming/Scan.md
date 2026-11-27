@@ -24,7 +24,7 @@ In[1]:= s = 0; Scan[(s = s + #) &, <|"a" -> 1, "b" -> 2, "c" -> 3|>]; s
 Out[1]= 6
 
 In[2]:= Scan[Print, {{{a}}}, Infinity] a {a} {{a}}
-Out[2]= {{Null a^3}}
+Out[2]= {{a^3 Null}}
 
 In[3]:= Catch[Scan[If[# > 5, Throw[#]] &, {2, 4, 6, 8}]]
 Out[3]= 6
@@ -34,7 +34,7 @@ Out[3]= 6
 
 ```mathematica
 In[4]:= Scan[Print, {a, b}, Heads -> True] List a b
-Out[4]= List Null a b
+Out[4]= a b List Null
 ```
 
 ### Applications (4)
@@ -103,10 +103,10 @@ element's whole subtree. `get_depth` is consulted only for a negative bound.
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 
 ## Notes & additional examples
 

@@ -30,7 +30,7 @@ In[3]:= Expand[(x+1)^2 + (y+1)^2, x]
 Out[3]= 1 + 2 x + x^2 + (1 + y)^2
 
 In[4]:= Expand[(a+b)(x[1]+x[2])^2, x[_]]
-Out[4]= (a + b) x[1]^2 + (a + b) x[2]^2 + 2 (a + b) x[1] x[2]
+Out[4]= (a + b) x[1]^2 + 2 (a + b) x[1] x[2] + (a + b) x[2]^2
 
 In[5]:= Length[Expand[(1 + x + 5 x^3 + 8 x^17)^341]]
 Out[5]= 5758
@@ -112,6 +112,10 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
 **Complexity / limits.** Worst case is the full cross-product blow-up of distribution: expanding `(x_1+...+x_m)^k` produces `O(m^k)`-sized output, and `Power` is capped at exponent `< 100` to bound it.
 
 - `Protected`.
+- Options `Trig -> False` and `Modulus -> 0` (the defaults) are read as
+  options, never as `patt`: `Expand[(a+b)^2, Trig -> False]` is
+  `a^2 + 2 a b + b^2`. Other settings (`Trig -> True`, a nonzero `Modulus`)
+  are not implemented and leave the call unevaluated.
 - Works only on positive integer powers and distributes products over sums.
 - Threads over equations, inequalities, and lists.
 - **Polynomials over the rationals are expanded through FLINT** (packed
@@ -121,6 +125,20 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
   in a few hundredths of a second. Non-polynomial parts (transcendental heads,
   symbolic/fractional exponents, inexact coefficients) fall back to the generic
   binary-splitting distributor and repeated-squaring power expander.
+- **Opaque kernels are FLINT generators too** (v0.6054). A polynomial in
+  kernels such as `f[1]`, `g[x[i], x[j]]`, `Sin[x]` or `Log[y]` is expanded in
+  packed arithmetic, each distinct kernel one variable (found through a hash
+  table), and the result is evaluated, so products that `Times` rewrites
+  (`Sin[x] Csc[x]` is `1`) come out exactly as term-by-term distribution gives
+  them. Speed-ups: `(f[1] + ... + f[6])^8` takes 4.9 ms (was 78 ms), and
+  `(x + Sin[x] + g[y] + 1)^12` takes 1.4 ms (was 26 ms).
+  - **When it is used.** Only when sums are actually multiplied together (a
+    power of a sum, or two or more sum factors). Distributing one monomial over
+    an expanded sum stays on the classical path, which keeps canonical order.
+  - **What stays classical.** Heads with their own multiplication semantics:
+    System heads without `NumericFunction` (`List`, `Interval`, `SeriesData`,
+    `ConditionalExpression`, ...), a head with UpValues, user rules for
+    `Plus`/`Times`/`Power`, and inputs needing more than 128 generators.
 - In a **mixed product** — one where a non-polynomial factor (e.g. `Log[x]`)
   would otherwise force the whole product onto the generic path — the
   polynomial-over-`Q` factors are still multiplied together through FLINT, and
@@ -136,21 +154,31 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
   the per-variable degree box — so univariate and low-dimensional expansions of
   *any* degree are recognised as cheap and always run; only a genuinely
   high-dimensional combinatorial blow-up (e.g. `(a+b+c+d+e+f+g)^60`) overflows.
+- **`Overflow[]` is a user-level answer only.** A call made from inside another
+  builtin (`eval_builtin_depth() > 1`: Simplify's passes, the helpers of
+  Together, Cancel and the integrators, which reach `Expand` through the
+  evaluator) gets its subject back unexpanded instead, which has the same
+  value. `Overflow[]` was not a value for those callers: it entered their
+  arithmetic, and `Overflow[]/Overflow[]` is `Indeterminate`. That is how
+  Simplify returned `Indeterminate` for a 1152-leaf algebraic derivative: its
+  trig-rational pass multiplied a 530k-leaf denominator by its conjugate, both
+  expansions overflowed, and `Indeterminate` won on leaf count. It now returns a
+  75-leaf form equal to the integrand (82 leaves).
 - `Expand[expr, patt]` leaves unexpanded any parts of `expr` that are free of the pattern `patt`. Inside a product, pattern-free factors are carried along as an unexpanded coefficient rather than being distributed.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [ExpandNumerator](../../algebra/ExpandNumerator/), [ExpandDenominator](../../algebra/ExpandDenominator/)
+**See also:** [Modulus](../../other-advanced/Modulus/), [Times](../../arithmetic/Times/), [List](../../other-advanced/List/), [Interval](../../other-advanced/Interval/), [SeriesData](../../power-series/SeriesData/), [ConditionalExpression](../../control-flow/ConditionalExpression/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (normal forms and the distributive expansion of polynomials).
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
-- Tests: [`tests/test_bernoullib.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bernoullib.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 
 ## Notes & additional examples
 

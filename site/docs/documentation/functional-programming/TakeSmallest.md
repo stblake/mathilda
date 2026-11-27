@@ -66,14 +66,14 @@ must be an explicit integer; a larger `n` returns every element.
 
 ## References
 
-**See also:** [TakeLargest](../../functional-programming/TakeLargest/), [TakeLargestBy](../../functional-programming/TakeLargestBy/), [TakeSmallestBy](../../functional-programming/TakeSmallestBy/)
+**See also:** [TakeLargest](../../functional-programming/TakeLargest/), [TakeLargestBy](../../functional-programming/TakeLargestBy/), [TakeSmallestBy](../../functional-programming/TakeSmallestBy/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 
 ## Notes & additional examples
 

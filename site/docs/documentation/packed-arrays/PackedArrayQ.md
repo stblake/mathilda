@@ -78,14 +78,14 @@ packed-`List` presentation) and allocates only the returned `True`/`False` symbo
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/), [AtomQ](../../expression-information/AtomQ/), [ListQ](../../expression-information/ListQ/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [List](../../other-advanced/List/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [NDArrayQ](../../other-advanced/NDArrayQ/), [AtomQ](../../expression-information/AtomQ/), [ListQ](../../expression-information/ListQ/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)
-- Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
-- Tests: [`tests/test_dirichletl.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletl.c)
-- Tests: [`tests/test_elliptic_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_machine.c)
-- Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
+- Tests: [`tests/test_betaregularized.c`](https://github.com/stblake/mathilda/blob/main/tests/test_betaregularized.c)
+- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
 
 ## Notes & additional examples
 

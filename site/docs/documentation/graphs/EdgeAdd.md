@@ -88,15 +88,18 @@ Out[10]= {1 <-> 2}
 - A new edge has weight 1 in a weighted graph.
 - Deviation: Mathilda graphs are simple, so adding an edge that already exists
   (which would create parallel edges) or a self-loop is left unevaluated;
-  Mathematica returns a multigraph.
+  the reference returns a multigraph.
 - `O(V + E)` plus one hash per argument item; result seeded into the graph memo.
 
 **Attributes:** `Protected`.
 
 ## References
 
+**See also:** [FindMaximumFlow](../../graphs/FindMaximumFlow/)
+
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

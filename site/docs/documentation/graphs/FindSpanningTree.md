@@ -117,24 +117,26 @@ are compared exactly; a non-real weight (symbol, Complex) leaves the call
 unevaluated. Trailing `Method -> ...` options are accepted and ignored — every
 method yields the same optimum.
 
-- `Protected`. Matches Mathematica case by case:
+- `Protected`. Matches the reference case by case:
   - undirected, unweighted: a BFS spanning forest;
   - undirected, weighted: a minimum spanning forest (Kruskal with union-find),
     ties between equal weights broken by the edge's vertex positions, lowest
-    first — which reproduces Mathematica's choice on tied inputs;
+    first — which reproduces the reference's choice on tied inputs;
   - directed, unweighted: a BFS *branching* (edges followed forwards), roots
     taken in decreasing DFS finishing time so as few roots as possible are used;
   - directed, weighted: a minimum-weight spanning branching (Chu–Liu/Edmonds,
     `O(E log V)`) among those with the fewest roots — the minimum spanning
-    arborescence whenever some vertex reaches all;
-  - mixed graphs are left unevaluated, as in Mathematica.
+    arborescence whenever some vertex reaches all. An edge internal to a contracted
+    cycle is discarded rather than recorded as a one-vertex cycle, which overran the
+    cycle table and returned cyclic, session-dependent results (audit FindSpanningTree#1/#2);
+  - mixed graphs are left unevaluated, as in the reference.
 - Weights are compared **exactly**: integers, rationals and reals become GMP
   rationals (a real's exact binary value), so `1/3` and `0.3333333333333333`
   are told apart; other numeric weights (`Sqrt[2]`, `Pi`) are compared via
   `N[w, 40]`. A weight that is not a real number (a symbol, a complex number)
   leaves the call unevaluated. Negative weights are fine.
 - The result carries each tree edge's own `EdgeWeight` (and `EdgeCapacity`).
-  As in Mathematica, an undirected tree edge is written lower vertex position
+  As in the reference, an undirected tree edge is written lower vertex position
   first, and the edges are sorted by their endpoints' positions. The result's
   `VertexList` is `g`'s, or for `{g, v}` just the vertices of `v`'s tree.
 - A `v` that is not a vertex of `g` emits `FindSpanningTree::inv` and leaves the
@@ -150,6 +152,7 @@ method yields the same optimum.
 - Y. J. Chu and T. H. Liu, *On the shortest arborescence of a directed graph*, Sci. Sinica **14** (1965) 1396-1400; J. Edmonds, *Optimum branchings*, J. Res. NBS **71B** (1967) 233-240.
 - Source: [`src/graph/spanningtree.c`](https://github.com/stblake/mathilda/blob/main/src/graph/spanningtree.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

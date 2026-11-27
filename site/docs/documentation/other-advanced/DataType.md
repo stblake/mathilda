@@ -7,7 +7,7 @@
 
 **`DataType[a]`**
 
-gives the element data type of the NDArray a as a string: one of "float64", "float32", "complex64", or "complex32". Set the type when constructing with NDArray\[list, DataType -\> "float32"\]; the four types map onto BLAS's s/d/c/z precisions. Returns unevaluated for a non-NDArray argument.
+gives the element data type of the NDArray a as a string: one of "float64", "float32", "complex64", "complex32", "int64" or "bool". Set the type when constructing with NDArray\[list, DataType -\> "float32"\]; the four floating types map onto BLAS's s/d/c/z precisions, "int64" holds machine integers and "bool" True/False. Returns unevaluated for a non-NDArray argument.
 
 ## Examples (4)
 
@@ -74,10 +74,10 @@ precision). The function emits a freshly allocated `EXPR_STRING`.
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
+- Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
 - Tests: [`tests/test_fourier.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fourier.c)
-- Tests: [`tests/test_ndarray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
 
 ## Notes & additional examples
 

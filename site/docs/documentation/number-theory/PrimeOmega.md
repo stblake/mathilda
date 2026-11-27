@@ -7,7 +7,11 @@
 
 **`PrimeOmega[n]`**
 
-gives the number of prime factors of n counted with multiplicity, Omega(n). PrimeOmega\[n, GaussianIntegers -\> True\] (or a non-real Gaussian-integer n) counts Gaussian prime factors over Z\[i\]. PrimeOmega\[1\] is 0; PrimeOmega\[0\] is left unevaluated.
+gives Omega(n), the number of prime factors of n counted with multiplicity.
+
+**`PrimeOmega[n, GaussianIntegers -> True]`**
+
+counts Gaussian prime factors (automatic for a non-real Gaussian integer n). PrimeOmega\[1\] is 0; PrimeOmega\[0\] and non-integers stay unevaluated. An inexact argument draws PrimeOmega::exact. Listable; Options: GaussianIntegers -\> False.
 
 ## Examples (11)
 
@@ -131,6 +135,7 @@ unevaluated, and a wrong argument count emits `PrimeOmega::argt`.
 - Source: [`src/numbertheory/primeomega.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/primeomega.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_moebiusmu.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 - Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
 - Tests: [`tests/test_primeomega.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primeomega.c)
 

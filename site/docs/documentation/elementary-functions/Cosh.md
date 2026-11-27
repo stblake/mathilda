@@ -42,7 +42,7 @@ In[6]:= Series[Cosh[x], {x, 0, 6}]
 Out[6]= 1 + 1/2 x^2 + 1/24 x^4 + 1/720 x^6 + O[x]^7
 
 In[7]:= N[Cosh[1], 40]
-Out[7]= 1.5430806348152437784779056207570616826015
+Out[7]= 1.543080634815243778477905620757061682602
 ```
 
 ## Implementation notes
@@ -57,10 +57,10 @@ Out[7]= 1.5430806348152437784779056207570616826015
 
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_coshintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coshintegral.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
+- Tests: [`tests/test_bronstein_trig.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_trig.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

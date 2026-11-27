@@ -57,6 +57,8 @@ Out[7]= {{19, 22}, {43, 50}}
 > operator pair has no kernel and takes the ordinary path with the same
 > answer.
 
+- A call outside 3 to 5 arguments is `Inner::argb` / `Inner::argbu`, left unevaluated (`Inner[f, l1, l2, g, h, k]` used to drop the sixth).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_inner` is the generalisation of `Dot` that replaces the elementwise multiply with an arbitrary `f` and the summation with an arbitrary `g`: `Inner[f, A, B, g]` contracts the last index of `A` with the first index of `B`, combining matched leaves with `f` and reducing each contraction list with `g` (both default chains are built so that `Inner[Times, A, B, Plus]` reproduces `Dot`). `g` defaults to `Plus` when omitted. The contraction is performed recursively by the `inner_A`/`inner_n1_A` helpers (the `n == 1` form contracts first-index-with-first-index directly), producing an unevaluated `g[f[…], …]` tree that is then run through `evaluate`. Non-`List`-structured operands, or mismatched contraction lengths, return `NULL` (leave unevaluated).
@@ -66,6 +68,10 @@ Out[7]= {{19, 22}, {43, 50}}
 - `Protected`.
 - Like `Dot`, `Inner` effectively contracts the last index of the first tensor with the first index of the second tensor.
 - Applying `Inner` to a rank $r$ tensor and a rank $s$ tensor gives a rank $r+s-2$ tensor.
+- The contracted lengths must agree: otherwise `Inner::incom` and the call
+  stays unevaluated (they were truncated, or padded with `Null`), and
+  `Inner[f, a, b, g, n]` contracts index `n` of `a` for every valid `n`
+  (only `n = 1` was honoured; audit Inner#1, #2).
 
 **Attributes:** `Protected`.
 
@@ -75,7 +81,9 @@ Out[7]= {{19, 22}, {43, 50}}
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_distribute.c`](https://github.com/stblake/mathilda/blob/main/tests/test_distribute.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
 
 ## Notes & additional examples

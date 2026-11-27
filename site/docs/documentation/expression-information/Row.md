@@ -100,6 +100,7 @@ argument as its content, with an optional string separator. Attributes
 
 - Source: [`src/numberform.c`](https://github.com/stblake/mathilda/blob/main/src/numberform.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_numberform.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numberform.c)
 
 ## Notes & additional examples

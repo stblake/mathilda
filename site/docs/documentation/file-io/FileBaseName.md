@@ -47,6 +47,7 @@ Out[2]= "archive.tar"
 - Drops everything up to and including the final `/`.
 - Only the last extension is split off: `FileBaseName["file.tar.gz"]` is `"file.tar"`.
 - When the leaf has no extension, the leaf is returned verbatim (including trailing `.` or leading `.`).
+- `File["name"]` is the same name as `"name"`.
 
 **Attributes:** `Protected`.
 
@@ -56,6 +57,7 @@ Out[2]= "archive.tar"
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 
 ## Notes & additional examples

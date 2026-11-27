@@ -67,13 +67,7 @@ Reap[expr, {p1..pk}]  `second` has one slot per pattern (nesting one deeper)
 Reap[expr, patt, f]   each entry is f[tag, {values}] instead of {values}
 ```
 
-Data structures --------------- Per the design, values and tag-groups are singly linked lists of Expr, which give O(1) ordered append and preserve Sow order exactly. Each Reap frame lives on builtin_reap's C stack and is linked into a file-global stack via
-
-```text
-`prev`, so push/pop is a pointer write and the frame struct itself needs no
-```
-
-heap allocation. The system is single-threaded, so a plain global head is sufficient. Every return path of builtin_reap pops its frame, keeping the stack strictly balanced (LIFO).
+Data structures --------------- Per the design, values and tag-groups are singly linked lists of Expr, which give O(1) ordered append and preserve Sow order exactly. Each Reap frame lives on builtin_reap's C stack and is pushed onto a file-global array of frame pointers, so push/pop is a pointer write and the frame struct itself needs no heap allocation. The system is single-threaded. Every return path of builtin_reap pops its frame, keeping the stack strictly balanced (LIFO). The one exception is a TimeConstrained timeout, which siglongjmps past builtin_reap's pop: the depth is therefore a registered unwind counter, so the jump puts it back and the dead frames above it are never read (a linked list head would have been left pointing into the abandoned C stack, and the next Sow walked it).
 
 ## Implementation notes
 
@@ -107,7 +101,10 @@ keeping the stack strictly balanced.
 
 - Source: [`src/sowreap.c`](https://github.com/stblake/mathilda/blob/main/src/sowreap.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
-- Tests: [`tests/test_sow_reap.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sow_reap.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_findroot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findroot.c)
+- Tests: [`tests/test_ndsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve.c)
 
 ## Notes & additional examples
 

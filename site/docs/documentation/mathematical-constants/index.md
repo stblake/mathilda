@@ -8,7 +8,7 @@
 - [`EulerGamma`](EulerGamma.md) — EulerGamma  _(Stable)_
 - [`Glaisher`](Glaisher.md) — Glaisher  _(Stable)_
 - [`GoldenAngle`](GoldenAngle.md) — GoldenAngle  _(Stable)_
-- [`GoldenRatio`](GoldenRatio.md) — GoldenRatio  _(Experimental)_
+- [`GoldenRatio`](GoldenRatio.md) — GoldenRatio  _(Stable)_
 - [`I`](I.md) — I  _(Stable)_
 - [`Khinchin`](Khinchin.md) — Khinchin  _(Stable)_
 - [`Pi`](Pi.md) — Pi  _(Stable)_

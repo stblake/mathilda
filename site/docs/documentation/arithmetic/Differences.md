@@ -86,6 +86,7 @@ Out[10]= {1, 4, 9, 16, 25}
 - Subtraction threads element-wise over sublists via the `Listable` `Plus`/`Times`, so for a matrix `m`, `Differences[m]` (= `Differences[m, 1]` = `Differences[m, {1, 0}]`) differences successive rows within each column, while `Differences[m, {0, 1}]` differences columns within each row.
 - The head of the input is preserved. A list shorter than the reduction yields the empty list.
 - Works on machine integers, GMP arbitrary-precision integers, machine-precision doubles, and symbolic expressions.
+- A step of `-2^63` is handled like any step longer than the list (`Differences[{1, 2, 3}, 1, -2^63]` is `{}`) (audit Differences#1).
 
 **Attributes:** `Protected`.
 
@@ -96,9 +97,9 @@ Out[10]= {1, 4, 9, 16, 25}
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_convolutions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_convolutions.c)
-- Tests: [`tests/test_correlations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_correlations.c)
 
 ## Notes & additional examples
 

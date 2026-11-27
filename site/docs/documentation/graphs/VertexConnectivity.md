@@ -100,7 +100,7 @@ unevaluated.
   with Esfahanian-Hakimi pair selection), replacing the former exponential
   subset search.
 - Edge direction is currently ignored (the underlying undirected graph is
-  used), so a directed cycle scores like an undirected one. Mathematica uses
+  used), so a directed cycle scores like an undirected one. The reference uses
   strong connectivity for directed graphs (a directed cycle has vertex
   connectivity 1).
 
@@ -114,6 +114,7 @@ unevaluated.
 - A. H. Esfahanian and S. L. Hakimi, *On computing the connectivities of graphs and digraphs*, Networks **14** (1984) 355-366.
 - Source: [`src/graph/connectivity.c`](https://github.com/stblake/mathilda/blob/main/src/graph/connectivity.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

@@ -93,14 +93,14 @@ Out[12]= {}
 
 - `Protected`. A non-graph argument is left unevaluated.
 - Plain form: the first path a DFS meets, taking neighbours in `EdgeList` order
-  — linear time and the same path as Mathematica.
+  — linear time and the same path as the reference.
 - `s == t` gives `{}`.
 - With a `kspec`, simple paths are enumerated depth-first within the length
   bounds and the first `n` (or `All`) are reported shortest first —
-  Mathematica's order.
-- Weighted graphs with a `kspec` are left unevaluated (Mathematica measures the
+  the reference's order.
+- Weighted graphs with a `kspec` are left unevaluated (the reference measures the
   `kspec` in total weight there).
-- Reuses the per-graph incidence-list cache; 1.1–1.6x faster than Mathematica 15
+- Reuses the per-graph incidence-list cache; 1.1–1.6x faster than the reference
   at `10^5` vertices (`benchmarks/93-graph-ops-editing`).
 
 **Attributes:** `Protected`.
@@ -111,6 +111,7 @@ Out[12]= {}
 
 - Source: [`src/graph/gops_cycles.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_cycles.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

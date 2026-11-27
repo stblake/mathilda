@@ -85,21 +85,21 @@ Arbitrary precision
 
 ```mathematica
 In[10]:= N[CosIntegral[2], 50]
-Out[10]= 0.422980828774864995698565153198255894135737756306189
+Out[10]= 0.42298082877486499569856515319825589413573775630619
 ```
 
 The logarithmic Taylor series at the origin
 
 ```mathematica
 In[11]:= Series[CosIntegral[x], {x, 0, 6}]
-Out[11]= EulerGamma + Log[x] - 1/4 x^2 + 1/96 x^4 - 1/4320 x^6 + O[x]^7
+Out[11]= (EulerGamma + Log[x]) - 1/4 x^2 + 1/96 x^4 - 1/4320 x^6 + O[x]^7
 ```
 
 The trig-prefactored asymptotic expansion
 
 ```mathematica
 In[12]:= Normal[Series[CosIntegral[x], {x, Infinity, 3}]]
-Out[12]= -Cos[x]/x^2 + Sin[x] (1/x - 2/x^3)
+Out[12]= -Cos[x]/x^2 + (-2/x^3 + 1/x) Sin[x]
 ```
 
 No symmetry fold
@@ -195,10 +195,10 @@ Complex MPFR values use the shared `ncpx` toolkit.
 - S. L. Moshier, *Methods and Programs for Mathematical Functions* (Ellis Horwood, 1989) — the Cephes `sici` structure of the real kernel.
 - Source: [`src/special_functions/cosintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/cosintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_cosintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cosintegral.c)
-- Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
 
 ## Notes & additional examples
 

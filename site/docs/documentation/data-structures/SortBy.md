@@ -96,10 +96,10 @@ on the `f`-values. The one-argument `SortBy[f]` returns the operator form
 element (the key is computed up front, not re-evaluated inside the comparator). The
 `{f1, f2, …}` form sorts by `f1`, then `f2`, … as tie-breakers.
 
-- With an ordering function, the sort is Mathematica 15's top-down merge sort
+- With an ordering function, the sort is the reference's top-down merge sort
   (the merge keeps the left element unless `p[left, right]` is `False` or
   `-1`), so ties under a strict `p` such as `Greater` land exactly where
-  Mathematica puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
+  the reference puts them. `Ordering[..., p]` and `KeySort[assoc, p]` share it.
 
 **Attributes:** `Protected`.
 
@@ -109,6 +109,7 @@ element (the key is computed up front, not re-evaluated inside the comparator). 
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)

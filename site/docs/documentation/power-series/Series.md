@@ -51,10 +51,10 @@ In[5]:= Series[x^x, {x, 0, 4}]
 Out[5]= 1 + Log[x] x + 1/2 Log[x]^2 x^2 + 1/6 Log[x]^3 x^3 + 1/24 Log[x]^4 x^4 + O[x]^5
 
 In[6]:= Series[(1 + x)^n, {x, 0, 4}]
-Out[6]= 1 + n x + 1/2 n (-1 + n) x^2 + 1/6 n (-2 + n) (-1 + n) x^3 + 1/24 n (-3 + n) (-2 + n) (-1 + n) x^4 + O[x]^5
+Out[6]= 1 + n x + 1/2 (-1 + n) n x^2 + 1/6 (-2 + n) (-1 + n) n x^3 + 1/24 (-3 + n) (-2 + n) (-1 + n) n x^4 + O[x]^5
 
 In[7]:= Series[Sin[1/x], {x, Infinity, 10}]
-Out[7]= 1/x - 1/6 (1/x)^3 + 1/120 (1/x)^5 - 1/5040 (1/x)^7 + 1/362880 (1/x)^9 + O[1/x]^11
+Out[7]= 1/x - 1/(6 x^3) + 1/(120 x^5) - 1/(5040 x^7) + 1/(362880 x^9) + O[1/x]^11
 
 In[8]:= Series[Sin[x + y], {x, 0, 3}, {y, 0, 3}]
 Out[8]= y - 1/6 y^3 + O[y]^4 + (1 - 1/2 y^2 + O[y]^4) x + (-1/2 y + 1/12 y^3 + O[y]^4) x^2 + (-1/6 + 1/12 y^2 + O[y]^4) x^3 + O[x]^4
@@ -67,16 +67,16 @@ Out[9]= {x - 1/6 x^3 + 1/120 x^5 + O[x]^6, 1 - 1/2 x^2 + 1/24 x^4 + O[x]^6, x + 
 
 ```mathematica
 In[10]:= Series[Erf[x], {x, Infinity, 2}]
-Out[10]= 1 + E^(-x^2) (-1/(Sqrt[Pi] x) + O[1/x]^3)
+Out[10]= 1 + (-1/(Sqrt[Pi] x) + O[1/x]^3)/E^x^2
 
 In[11]:= Series[LogGamma[x], {x, Infinity, 2}]
-Out[11]= 1/2 Log[2 Pi] - x + Log[x] (-1/2 + x) + 1/(12 x) + O[1/x]^3
+Out[11]= -x + 1/2 Log[2 Pi] + (-1/2 + x) Log[x] + 1/(12 x) + O[1/x]^3
 
 In[12]:= Series[PolyGamma[0, x], {x, Infinity, 4}]
-Out[12]= Log[x] + -1/(2 x) - 1/12 (1/x)^2 + 1/120 (1/x)^4 + O[1/x]^5
+Out[12]= Log[x] - 1/(2 x) - 1/(12 x^2) + 1/(120 x^4) + O[1/x]^5
 
 In[13]:= Series[PolyGamma[1, x], {x, Infinity, 5}]
-Out[13]= 1/x + 1/2 (1/x)^2 + 1/6 (1/x)^3 - 1/30 (1/x)^5 + O[1/x]^6
+Out[13]= 1/x + 1/(2 x^2) + 1/(6 x^3) - 1/(30 x^5) + O[1/x]^6
 ```
 
 ### Applications (10)
@@ -120,7 +120,7 @@ Stirling's expansion, keeping the additive growth head symbolic
 
 ```mathematica
 In[19]:= Series[LogGamma[x], {x, Infinity, 3}]
-Out[19]= 1/2 Log[2 Pi] - x + Log[x] (-1/2 + x) + 1/(12 x) - 1/360 (1/x)^3 + O[1/x]^4
+Out[19]= -x + 1/2 Log[2 Pi] + (-1/2 + x) Log[x] + 1/(12 x) - 1/(360 x^3) + O[1/x]^4
 ```
 
 A branch point, with Mathematica's (-1)^Floor[...] sheet discriminator
@@ -148,7 +148,7 @@ Limitation: the pole of Gamma at 0 is not expanded, so the call stays unevaluate
 
 ```mathematica
 In[23]:= Series[Gamma[x], {x, 0, 1}]
-Out[23]= Series[Gamma[x], {x, 0, 1}]
+Out[23]= 1/x - EulerGamma + 1/2 (EulerGamma^2 + 1/6 Pi^2) x + O[x]^2
 ```
 
 ## Options & behaviour
@@ -179,15 +179,30 @@ Expansions where the inner series diverges at the expansion point (e.g. `Series[
 - `Series[ExpIntegralE[1, x], {x, Infinity, n}]` returns the first-kind exponential-integral asymptotic (DLMF 6.12.1): `E_1(x) ~ E^(-x) Σ_{k≥0} (-1)^k k!/x^(k+1)` = `E^(-x)(1/x - 1/x^2 + 2/x^3 - ...)`, the decaying `E^(-x)` kept as a symbolic prefactor (mirroring `ExpIntegralEi`).
 - `Series[Zeta[x], {x, Infinity, n}]` returns the truncated Dirichlet head `1 + 2^-x + 3^-x + ... + (n+1)^-x`. Because `Zeta[x] = Σ_{k≥1} k^-x` and each `k^-x = Exp[-x Log[k]]` is exponentially smaller than the previous as `x → +∞`, the natural asymptotic scale here is *exponential* (`2^-x`), not a power of `1/x` — so this is a plain `Plus` of powers, not a `SeriesData` with an `O`-term. `n` counts the correction terms kept (bases `2..n+1`); the leading `1` is always present. This is exactly the exp-log form the Gruntz mrv engine consumes to resolve limits like `(Zeta[x] - 1) 2^x → 1` and `Log[Zeta[x] - 1]/x → -Log[2]`.
 
+**Branch phase of a fractional power or Log of a vanishing base** (v0.6162). Near a zero of the base, `s = a0 t^r (1 + u)` with `t = x - x0` and `r = nmin/den`, and `s^alpha = P(t) t^(r alpha) (1 + u)^alpha`, where the phase `P(t) = (a0 t^r)^alpha / t^(r alpha)` is constant on each real half-line but is **not** `a0^alpha` in general. It is kept in the coefficient, as the reference system does: `Series[Sqrt[x^2], {x, 0, 2}]` = `SeriesData[x, 0, {Sqrt[x^2]/x, 0}, 1, 3, 1]`, `Series[Sqrt[x^2 + x^3], {x, 0, 2}]` = `(Sqrt[x^2]/x) x + (Sqrt[x^2]/(2 x)) x^2 + O[x]^3`, `Series[Sqrt[-x], {x, 0, 1}]` = `(Sqrt[-x]/Sqrt[x]) Sqrt[x] + ...`. Likewise the constant `Log[a0 t^r]` of `Log[s]` is no longer split as `Log[a0] + r Log[t]`: `Series[Log[x^2], {x, 0, 2}]` = `Log[x^2] + O[x]^3`, `Series[Log[-x], ...]` = `Log[-x] + ...` (they were `2 Log[x]` and `I Pi + Log[x]`, both wrong for `x < 0`). The splits that are exact still happen: a positive factor of `a0` comes out (`Sqrt[2 x + x^2]` = `Sqrt[2] Sqrt[x] + ...`, `Log[2 x]` = `Log[2] + Log[x] + ...`), and for `-1 < r <= 1` with no residual sign the phase is `1` (`Sqrt[x]`, `Sqrt[Sin[x]]`, `Log[Sqrt[x]] = Log[x]/2`). When the side of `x0` is known the phase is its value at `t = +-1`: at `+Infinity` (`t = 1/x > 0`) and under `Assumptions -> x > x0` it is `a0^alpha` / `Log[a0] + r Log[t]`, the old coefficient; under `x < x0`, e.g. `Series[Sqrt[x^2 + x^3], {x, 0, 2}, Assumptions -> x < 0]` = `-x - x^2/2 + O[x]^3`, `Series[Log[x^2] - 2 Log[x], {x, 0, 2}, Assumptions -> x < 0]` = `-2 I Pi + O[x]^3`.
+
+**Half-Pi constants of ArcTan / ArcCot / ArcTanh / ArcCoth at a pole or zero of the argument** (v0.6162). `ArcTan[1/v]` = `ArcCot[v]` = `(Pi/2) v Sqrt[v^-2] - ArcTan[v]`, and `ArcTanh[1/v]` = `ArcCoth[v]` = `-(Pi/2) v Sqrt[-v^-2] + ArcTanh[v]`, for vanishing `v ~ lead (x - x0)^r`. The constant is `(Pi/2) Sign[v]` / `-(I Pi/2) Sign[v]` on the real line. It is resolved to a number when the sign of the whole monomial is known: from the side of `x0` (an assumption, or the `+Infinity` remap), for an even `r`, and from `lead`'s numeric or assumed sign. Otherwise the reference form is kept: `Series[ArcTan[1/x], {x, 0, 1}]` = `(Pi/2) x Sqrt[x^-2] - x + O[x]^2`, `Series[ArcCoth[x], {x, 0, 1}]` = `-(Pi/2) x Sqrt[-x^-2] + x + ...`, `Series[ArcTan[1/x], {x, 0, 1}, Assumptions -> x < 0]` = `-Pi/2 - x + ...`.
+
 **Logarithmic series at `x = 0` for special functions**: Some functions have a finite-radius series at the origin built around a single `Log[x]` branch term, with the log baked into the `x^0` coefficient. Naive Taylor-via-`D` cannot reach these (`f(0)` is infinite or the derivatives have poles), so they are emitted from dedicated identities:
 - `Series[ExpIntegralEi[x], {x, 0, n}]` returns `EulerGamma + Log[x] + x + x^2/4 + x^3/18 + ... + O[x]^(n+1)`, i.e. `SeriesData[x, 0, {EulerGamma + Log[x], 1, 1/4, ..., 1/(n*n!)}, 0, n+1, 1]` (DLMF 6.6.2: `Ei(x) = EulerGamma + Log[x] + Σ_{k≥1} x^k/(k k!)`). The `EulerGamma + Log[x]` branch term occupies the `x^0` slot. With `Assumptions -> x < 0` the branch term becomes `EulerGamma + Log[-x]`.
 
 **Generalized series in `Log[x]` at `x = 0`**: `LogIntegral[x] = Ei(Log[x])` has *no* ordinary Taylor (or Laurent/Puiseux) series at `x = 0`: as `x -> 0+`, `L = Log[x] -> -Infinity` drives it into Ei's asymptotic regime, so the result is a generalized series whose `x^1` coefficient is itself a series in `1/Log[x]`.
-- `Series[LogIntegral[x], {x, 0, n}]` returns `x Σ_{k=0}^{2n+1} k!/Log[x]^(k+1) + O[x]^(n+1)`. For `n = 2` this is `((120 + 24 Log[x] + 6 Log[x]^2 + 2 Log[x]^3 + Log[x]^4 + Log[x]^5) x)/Log[x]^6 + O[x]^3`, matching Mathematica's `Assumptions -> x > 0` output. Since the only `x`-dependence is the prefactor `E^L = x`, every term carries exactly `x^1`; the coefficient slot is emitted as `Together[Σ k!/Log[x]^(k+1)]`. Mathematica's no-assumptions form additionally wraps this in a `Floor[Arg[...]]` branch discriminator (to track `Log[1/x]` vs `Log[x]` across the cut); Mathilda emits the principal `x > 0` form by default, or — with `Assumptions -> x < 0` — the `x < 0` form, where every `Log[x]` becomes `Log[-x]` and an additive `I Pi` (the `x^0` term, from `Log[x] = Log[-x] + I Pi`) leads the series: `I Pi + ((120 + 24 Log[-x] + ... + Log[-x]^5) x)/Log[-x]^6 + O[x]^3`.
+- `Series[LogIntegral[x], {x, 0, n}]` returns `x Σ_{k=0}^{2n+1} k!/Log[x]^(k+1) + O[x]^(n+1)`. For `n = 2` this is `((120 + 24 Log[x] + 6 Log[x]^2 + 2 Log[x]^3 + Log[x]^4 + Log[x]^5) x)/Log[x]^6 + O[x]^3`, matching the reference's `Assumptions -> x > 0` output. Since the only `x`-dependence is the prefactor `E^L = x`, every term carries exactly `x^1`; the coefficient slot is emitted as `Together[Σ k!/Log[x]^(k+1)]`. The reference's no-assumptions form additionally wraps this in a `Floor[Arg[...]]` branch discriminator (to track `Log[1/x]` vs `Log[x]` across the cut); Mathilda emits the principal `x > 0` form by default, or — with `Assumptions -> x < 0` — the `x < 0` form, where every `Log[x]` becomes `Log[-x]` and an additive `I Pi` (the `x^0` term, from `Log[x] = Log[-x] + I Pi`) leads the series: `I Pi + ((120 + 24 Log[-x] + ... + Log[-x]^5) x)/Log[-x]^6 + O[x]^3`.
 
 ### Internal padding for symbolic expansion points
 
 The engine computes series at a padded internal order (user order + 12 by default) so that intermediate Laurent/Puiseux operations don't lose accuracy. When the expansion point `x0` is not a literal number, padding is capped at 2 — at a symbolic point the series coefficients are themselves symbolic expressions (e.g. `Cosh[a]`, `Sinh[a]`), and the `O(N^2)` convolution inside `so_inv`/`so_div` would otherwise spin indefinitely on exponentially growing expression trees. This makes cases like `Series[Coth[x], {x, a, 1}]`, `Series[Tanh[x], {x, a, 1}]`, `Series[Sec[x], {x, a, 1}]`, and `Series[1/Cosh[x], {x, a, 1}]` terminate in milliseconds.
+
+**Requested order is guaranteed at a numeric expansion point** (v0.6088).
+- **Why it was needed.** The pad of 12 was a guess. Every order of pole that flows through `so_inv`/`so_mul` costs
+  one order of relative precision: an `Apart`-merged denominator such as `e^7 + e^8`, or `1/e^k` squared up by
+  `so_pow_int`. So a pole of order ≥ 7 used up the pad, and the expansion came back short of the requested O-term.
+- **What went wrong.** `Series[Sqrt[(1+e)^2+e^6]/(e^7 (1+e)), {e,0,0}]` gave `1/e^7 + O[e]^-1`, and
+  `SeriesCoefficient` read the missing `e^-1` coefficient as 0.
+- **The fix.** `do_series_single` now measures any shortfall and re-expands with the pad widened by exactly that
+  much, for at most 4 rounds. The symbolic-centre pad stays tight on purpose; `residue.c` compensates there.
+- **A related fix.** The single-term branch of `so_inv` no longer overstates the precision of a truncated monomial:
+  its O-term moves to `order - 2 nmin`.
 
 ### Constant inputs
 
@@ -204,24 +219,42 @@ A factor of `x^alpha` with `alpha` symbolic (non-integer, non-rational) is pulle
 - **Monomial binomial** `(a + b x^m)^alpha` with `alpha` non-integer. The generic path factors out `a`, forms `u = (b/a) x^m`, and feeds `(1+u)^alpha` through Horner composition. When `u` is a single-term series (exactly one non-zero coefficient in `SeriesObj` terms) we skip the `O(N^2)` convolution and emit `binomial(alpha, k) * (b/a)^k` directly at exponent `k*m`. This covers `Sqrt[1+x]`, `(1 - x^2)^(1/2)`, `(1+x)^(-1/2)`, `(2 + 3x)^(1/3)`, `(1+x)^n` with symbolic `n`, and Puiseux bases like `(1+x^(1/2))^(1/2)`.
 - **split-two-term probe** (`series_split_two_term` in `series.h`). Structural decomposition of `e` into `a + b*x^(p/q)` without running the full series-expansion pipeline. Feeds the Log fast path and the Apart gate; exposed for unit testing.
 - **Log fast path**: when `arg` matches `a + b x^(p/q)` with `a, b` both free of `x` and `a != 1`, rewrite `Log[a + b x^c]` as `Log[a] + Log[1 + (b/a) x^c]` and let the `Log1p` kernel compose with a pure monomial. Maxima's `sp2log` uses the same identity.
-- **Apart preprocessing**: if the input contains `Power[p(x), -n]` for `p` a polynomial in `x`, run `Apart[f, x]` to decompose into partial fractions before expanding. Composite denominators like `1/((1-x)(1-2x)(1-3x))` then break up into geometric-series pieces that hit the monomial fast path. Gated by a polynomial check so non-rational denominators (e.g. `1/(Exp[x] - 1 - x)`) bypass Apart and fall through to the generic `so_inv` path.
+- **Apart preprocessing**: if the input contains `Power[p(x), -n]` for `p` a polynomial in `x`, run `Apart[f, x]` to decompose into partial fractions before expanding. Composite denominators like `1/((1-x)(1-2x)(1-3x))` then break up into geometric-series pieces that hit the monomial fast path. Gated by a polynomial check so non-rational denominators (e.g. `1/(Exp[x] - 1 - x)`) bypass Apart and fall through to the generic `so_inv` path. Also skipped when the input carries an **irrational algebraic number** (a radical of a literal number such as `Sqrt[3]` or `(-1)^(1/3)`, a `Root`, an `AlgebraicNumber`): Apart treats such a constant as an independent transcendental, never applies `Sqrt[3]^2 = 3` in its partial-fraction linear solve, and its cost grows steeply with the denominator's degree. The double pole of `1/(1 + x^2 + x^4)^2` at `1/2 + I Sqrt[3]/2`, shifted to `w^2 (6 - 6 I Sqrt[3] + ...)` of degree 8, spent over 120 s in Apart; the direct `so_inv` inversion takes milliseconds.
 
-**Branch-point expansion for inverse trig / hyperbolic heads** (MMA-faithful). All eight `Arc*` heads expand at their branch points with the same wrapped output shape:
+**Branch-point expansion for inverse trig / hyperbolic heads** (reference-faithful). All eight `Arc*` heads expand at their branch points. Two mathematical families:
 
-The `(-1)^Floor[...]` factor is the MMA branch discriminator — it is `1` on the principal sheet near `x0` and flips sign across the branch cut. Two mathematical families:
-
-- **Family A — square-root branches** (derivative ~ `1/Sqrt[(x - x0) * linear]`): `ArcSin` / `ArcCos` at `x = ±1`; `ArcSinh` at `x = ±I`; `ArcCosh` at `x = ±1`. Output is a Puiseux series with `den = 2` and no `Log` term. Derived from the identities `ArcCos[1 - s] = Sqrt[2s] · Σ b_k s^k / (2k+1)`, `b_k = (2k)! / (8^k (k!)^2)`, `ArcSinh[σI + u] = σ·I·π/2 + 2 ArcSinh[Sqrt[u / (2σI)]]`, and the principal-branch `ArcCosh[1 + u] = 2 ArcSinh[Sqrt[u/2]]`.
-- **Family B — logarithmic branches** (derivative has a simple pole at `x0`): `ArcTan` / `ArcCot` at `x = ±I`; `ArcTanh` / `ArcCoth` at `x = ±1`. Output contains an explicit `Log[x - x0]` term with its own coefficient (e.g. `-1/2` for `ArcTanh@1`, `-I/2` for `ArcTan@I`) plus a regular power series with `den = 1`. Derived from the identities `ArcTanh[x] = (1/2) Log[(1 + x)/(1 - x)]` and `ArcTan[z] = (1/(2 I)) Log[(1 + I z)/(1 - I z)]`.
+- **Family A — square-root branches** (derivative ~ `1/Sqrt[(x - x0) * linear]`): `ArcSin` / `ArcCos` at `x = ±1`; `ArcSinh` at `x = ±I`; `ArcCosh` at `x = ±1`. Output is a Puiseux series with `den = 2` and no `Log` term, wrapped as `f(x0) + (-1)^Floor[(Pi/2 - Arg[x - x0])/(2 Pi)] SeriesData[...]`; the `(-1)^Floor[...]` factor is `1` on the principal sheet near `x0` and flips the sign of the square root across the cut. Derived from the identities `ArcCos[1 - s] = Sqrt[2s] · Σ b_k s^k / (2k+1)`, `b_k = (2k)! / (8^k (k!)^2)`, `ArcSinh[σI + u] = σ·I·π/2 + 2 ArcSinh[Sqrt[u / (2σI)]]`, and the principal-branch `ArcCosh[1 + u] = 2 ArcSinh[Sqrt[u/2]]`.
+- **Family B — logarithmic branches** (derivative has a simple pole at `x0`): `ArcTan` / `ArcCot` at `x = ±I`; `ArcTanh` / `ArcCoth` at `x = ±1`. Each head is, exactly, `base + L Log[X u] + (regular Log1p part)` with `u = x0 + q (x - x0) - x0` the inner series (`q` its linear coefficient) — e.g. `ArcTanh[1 + u] = (Log[2 + u] - Log[-u])/2`, `ArcTan[I + u] = I/2 (Log[2 - I u] - Log[I u])`, the principal-`Log` definitions the numeric kernels use, cuts included (`ArcTanh[2.] = 0.549 - I Pi/2`). The singular log is split as `Log[X q t] = Log[X q] + Log[t]`, exact for `t = x - x0 > 0`, so the constant carries `L Log[X q]` (the slope `q` matters: `ArcTanh[1 + 2 I t]` has constant `I Pi/4`). Off that ray the split jumps by `2 Pi I`, and the output carries the jump additively, as the reference writes it: `2 Pi I L K` with `K = -Ceiling[(Arg[X q] + Arg[x - x0] - Pi)/(2 Pi)]` (0 for `x - x0 > 0`). With `Assumptions -> x > x0` / `x < x0` the side is known and the constant is resolved directly, with no `Ceiling` term. Composed (nested) expansions use the `x - x0 > 0` sheet.
 
 The handler fires when the inner series at `x0` is exactly `c + q (x - x0)` (constant plus linear, with `q ≠ 0`) and `c` matches the branch-point value. For nested cases (e.g. `Sin[ArcSinh[x]]` near `x = I`), composition is preserved by emitting a constant-inside `SeriesObj` instead of the wrapper.
 
 Examples:
 
-`Normal[Series[ArcTanh[x], {x, 1, 3}]]` preserves the `Log[x - 1]` term and the branch discriminator — `Normal` collapses the inner `SeriesData` but the surrounding `Plus`/`Times` pass through unchanged (matching MMA).
+`Normal[Series[ArcTanh[x], {x, 1, 3}]]` preserves the `Log[x - 1]` term and the branch correction — `Normal` collapses the inner `SeriesData` but the surrounding `Plus` passes through unchanged (matching the reference).
+
+**Leading coefficients at an algebraic point are zero-tested.** Expanding about an algebraic point can leave a vanishing coefficient unreduced — `1 + x^2 + x^4` about `x0 = (-1)^(1/3)` has constant term `1 - (-1)^(1/3) + (-1)^(2/3)`, which is `0` (`x0^2 = x0 - 1`) though no evaluation rule says so. Every reader of a leading coefficient (series inverse, fractional power, `Log`) first zero-tests leading coefficients that are exact numeric constants but not literal numbers, so `Series[1/(1 + x^2 + x^4)^2, {x, (-1)^(1/3), -1}]` has its double pole and `Residue` at such a point is not `0`. Inexact coefficients are never tested (smallness is not zero), and a literal leading coefficient costs nothing.
 
 ### Naive-Taylor fallback
 
 For expansion points that are not branch points (e.g. `Series[ArcSinh[x], {x, 1 + I, 3}]`, `Series[ArcSin[x], {x, 1/2, 3}]`), `series_expand` falls back to naive Taylor via repeated `D`. The fallback caps iterations and bails out on `Infinity` / `Indeterminate` derivatives so unknown heads cannot spin the engine. The singularity probe **evaluates** the substituted `f^(k)(x0)` with arithmetic warnings muted before testing for infinities, so an *unevaluated* pole produced by the substitution (e.g. `f[1/x]` at `x = 0` becoming `f[1/0]`) collapses to `ComplexInfinity` / `Indeterminate` and is detected cleanly — it no longer spills a spurious `Power::infy: 1/0` to stderr before the guard fires. So heads with no recognised expansion at the requested point (e.g. `Series[Gamma[x], {x, Infinity, 2}]`) return unevaluated silently rather than with a stray warning.
+
+### Exact arithmetic over Q
+
+When every coefficient is a rational number -- a polynomial or rational
+function with rational coefficients, the elementary functions at `0` and their
+compositions -- products, inverses, integer powers and compositions with
+`Exp`/`Sin`/`Cos`/`Sinh`/`Cosh`/`ArcTan`/... run as truncated polynomial
+arithmetic over Q (FLINT `mullow`, `inv_series`, `pow_trunc`,
+`compose_series`). `Series[(x + 1)^2000 (x^2 + x + 1)^1000 (x^4 + x^3 + x^2 +
+x + 1)^500, {x, 0, 3000}]` takes about the time of `Expand` of the same
+product, and `Series[f[x], {x, 0, 25}]` for a sum of twelve 3-fold Sin/Tan/
+Sinh/Tanh compositions about 30 ms. An expanded polynomial at `0` is read off
+as its coefficient list, and a rational function over Q is expanded directly
+rather than through `Apart`. Series inversion is exact to the requested order
+for numeric coefficients (`SeriesCoefficient[Series[1/(1 - x - x^2), {x, 0,
+100}], 100]` is `Fibonacci[101]`); with symbolic coefficients it may stop
+early to bound expression growth, and the `O`-term then moves down to the
+last computed term.
 
 ## Algorithm
 
@@ -335,11 +368,61 @@ deferred. A Puiseux base at a genuine branch point is handled only where an
 explicit handler exists. This is a symbolic routine with no packed, NDArray or
 `Compile[]` surface.
 
-- `Protected` only — **`Series` does not hold its arguments**, matching Mathematica (and `Limit`, `D` and `NSeries` here). So a *named* argument behaves exactly like the literal it stands for: `s = {x, 0, 3}; Series[Exp[x], s]` expands, `Series[Exp[x], Sequence @@ {{x, 0, 3}}]` splices, `l = {Sin[x], Cos[x]}; Series[l, {x, 0, 2}]` threads into a list of two series just as the literal list does, and a call that cannot be expanded echoes the evaluated argument rather than the name. (Through v0.235 these all froze: `Series` carried a stray `HoldAll`.)
+- The expansion is dense (one coefficient slot per exponent), so an order no machine can hold -- `Series[x, {x, 0, 2^62}]` -- emits `General::nomem` and aborts (`$Aborted`) rather than sizing the buffer unchecked; a constant is still returned verbatim at any order (audit Series#1, v0.6708).
+- `Protected` only — **`Series` does not hold its arguments**, matching the reference (and `Limit`, `D` and `NSeries` here). So a *named* argument behaves exactly like the literal it stands for: `s = {x, 0, 3}; Series[Exp[x], s]` expands, `Series[Exp[x], Sequence @@ {{x, 0, 3}}]` splices, `l = {Sin[x], Cos[x]}; Series[l, {x, 0, 2}]` threads into a list of two series just as the literal list does, and a call that cannot be expanded echoes the evaluated argument rather than the name. (Through v0.235 these all froze: `Series` carried a stray `HoldAll`.)
 - **A variable naming a symbol is resolved**, because that is what ordinary argument evaluation does: `Module[{w}, w = Unique["w"]; Normal[Series[Sqrt[1 + w^4], {w, 0, 4}]]]` expands in the generated symbol and gives `1 + w11^4/2`. This matters for any `.m` routine that expands in a freshly generated symbol — without the resolution the symbol does not occur in the expression at all, the expression is *constant* in it, and the "series" is the input itself, returned silently with no message. `SeriesCoefficient` resolves the same way.
-- **The expansion variable must be a symbol.** Anything else — a variable carrying a numeric or compound value, or a literal non-symbol — declines with `Series::ivar` / `SeriesCoefficient::ivar` (`5 is not a valid variable.`) and leaves the call unevaluated, as in Mathematica and as `NSeries` already did. Nothing downstream type-checks the variable, so this is a correctness gate rather than tidiness: with `x = 5` in scope the spec is `{5, 0, 3}`, the "free of x" early-out cannot fire for a literal that occurs in the body, and the Taylor engine would otherwise answer `Series[Sin[5], {5, 0, 3}]` = `5 - 1/6 5^3 + O[5]^4`. A second argument that is no spec at all (`Series[f, x]`), and an unrecognised option name, are left unevaluated *silently*, as before. The message is capped at three consecutive appearances per head and re-armed by the next well-formed call, because the iterator heads are `HoldAll` and bind a fresh value per step — `Plot[Normal[Series[Sin[x], {x, 0, 5}]], {x, 0, 1}]` would otherwise print one line per sample point. That spelling needs `Plot[Evaluate[...], ...]`, exactly as in Mathematica.
+- **Compound expansion variables** (v0.6130). As in the reference, the variable may be any expression that is not a numeric quantity and not built by `Plus`, `Times` or `Power`: `g[q]`, `a[1]`, `Log[y]`, `Derivative[1][f][x]`. Like `D`, the variable is treated as an independent symbol: it is replaced by a fresh symbol in the body and the spec, the expansion runs on that, and the variable is put back, so `Series[f[g[q]], {g[q], 0, 2}]` is `SeriesData[g[q], 0, {f[0], f'[0], f''[0]/2}, 0, 3, 1]`. `x^2`, `x + y` and `Sin[2]` still give `Series::ivar`. `SeriesCoefficient` accepts the same variables.
+- **Otherwise the expansion variable must be a symbol.** Anything else — a variable carrying a numeric value, or a literal non-symbol of the excluded shapes — declines with `Series::ivar` / `SeriesCoefficient::ivar` (`5 is not a valid variable.`) and leaves the call unevaluated, as in the reference and as `NSeries` already did. Nothing downstream type-checks the variable, so this is a correctness gate rather than tidiness: with `x = 5` in scope the spec is `{5, 0, 3}`, the "free of x" early-out cannot fire for a literal that occurs in the body, and the Taylor engine would otherwise answer `Series[Sin[5], {5, 0, 3}]` = `5 - 1/6 5^3 + O[5]^4`. A second argument that is no spec at all (`Series[f, x]`), and an unrecognised option name, are left unevaluated *silently*, as before. The message is capped at three consecutive appearances per head and re-armed by the next well-formed call, because the iterator heads are `HoldAll` and bind a fresh value per step — `Plot[Normal[Series[Sin[x], {x, 0, 5}]], {x, 0, 1}]` would otherwise print one line per sample point. That spelling needs `Plot[Evaluate[...], ...]`, exactly as in the reference.
+- Products and integer powers of series whose coefficients are all machine
+  reals (or exact zeros) are convolved in doubles, in the same order as the
+  general coefficient loop (so with the same values), instead of evaluating a
+  `Times` and a `Plus` per coefficient pair: `s^30` of a 30-term machine series
+  1 ms -> 0.04 ms. A non-normal intermediate (overflow, underflow) takes the
+  general path.
+- An elementary kernel (`Sin`, `Exp`, `Log`, ...) of a rational monomial
+  argument `c (x - x0)^e` is the kernel's own coefficient list rescaled,
+  `K_k c^k` at `(x - x0)^(k e)`. It is built that way rather than through
+  FLINT's `compose_series` and the two coefficient conversions around it. The
+  coefficients are the same exact rationals: an exact
+  `Series[(2 Sin[z])^20, {z, 0, 30}]` went from 0.51 ms to 0.33 ms.
+- **Inexact analytic input is expanded numerically.** `Series` of an
+  expression carrying machine or MPFR numbers rationalizes it as before (so
+  `0.1` still means `1/10`). When the expansion is a plain Taylor series of
+  `Plus`, `Times`, `Power`, `Exp`, `Log`, `Sin`, `Cos`, `Sinh` and `Cosh`, it is
+  then computed in MPFR at the answer's precision plus guard bits, rather than
+  exactly and numericalized afterwards. Each coefficient carries a bound on the
+  size of the terms summed into it. A coefficient below that bound's rounding
+  level is the exact expansion's zero (`Cos[x]^2 + Sin[x]^2 - 1.` gives
+  `0.` coefficients, not rounding noise). If a coefficient cannot be resolved
+  to the answer's precision, or the expansion has a pole, a branch point, a
+  symbolic parameter or a complex constant, the call takes the exact round
+  trip. The result has the same form as before: full coefficient list, `nmin`
+  0, numericalized zeros, input precision kept. At arbitrary precision the
+  series is numericalized as a whole, exact zeros included, as the round trip
+  does. Its zeros then carry the guard accuracy (`0``49.` for 30-digit input),
+  not that of a bare `N[0, 30]`. Accuracy-30 zeros cost a 110 × 110
+  Schroeder solve 10 of its 60 digits through significance arithmetic. The values are now correctly
+  rounded. The old route evaluated the symbolic coefficient in doubles, so
+  `Series[(2.^(z/2 + 1) - 2)^3, {z, 0, 5}]` gave
+  `0.33302465198892944` at `z^3` where `Log[2]^3 = 0.333024651988929479...`.
+  The exact route spelled `2^(z/2 + 1)` with `Log[2]^k` symbolically, which is
+  where the time went. `Series[(2.^(z/2 + 1) - 2)^30, {z, 0, 30}]` went from
+  30 ms to 0.1 ms. The same at 60 digits and order 110 went from ~0.6 s to
+  under 1 ms per power. Powers use Miller's recurrence, which is O(n^2) for any
+  exponent. A small integer power whose high-order coefficients cancel in that
+  recurrence is recomputed by convolution.
 - Threaded over lists: `Series[{f1, f2, ...}, spec]` becomes `{Series[f1, spec], Series[f2, spec], ...}`.
 - Handles Taylor expansions for smooth functions, Laurent expansions where the function has a pole at `x0`, Puiseux expansions for fractional-power cases such as `Sqrt[Sin[x]]`, and logarithmic expansions for cases like `x^x` where `Log[x]` survives as a symbolic coefficient.
+- `Gamma`, `PolyGamma` and `Beta` expand at their **poles** (an argument whose
+  value at `x0` is a non-positive integer `−n`). The argument is shifted off the
+  pole by the functional equations `Gamma[u] = Gamma[u+n+1]/(u (u+1) ... (u+n))`
+  and `PolyGamma[m,u] = PolyGamma[m,u+n+1] − (−1)^m m! Σ_{k=0}^{n} (u+k)^−(m+1)`,
+  and `Beta` is written as its Gamma ratio. So `Series[Gamma[s], {s,0,1}]` is
+  `1/s − EulerGamma + (EulerGamma² + Pi²/6) s/2 + O[s]^2` and
+  `Series[PolyGamma[s], {s,0,1}]` is `−1/s − EulerGamma + Pi² s/6 + O[s]^2`.
+  Before, these were left unevaluated, and so `Limit` could not resolve
+  `Limit[Gamma[s] Sin[s], s → 0]`.
+- `PolyLog[s, u]` (order `s` free of the variable) expands where `u` vanishes by its defining series `Sum u^k/k^s`, composed through `u`'s own series: `Series[PolyLog[2, t], {t, 0, 3}]` = `t + t^2/4 + t^3/9 + O[t]^4`, `Series[PolyLog[3, 2 t^2], {t, 0, 4}]` = `2 t^2 + t^4/2 + O[t]^5`. Taylor via `D` cannot reach it (`Li_(s-1)(u) u'/u` is 0/0 at `u = 0`), so this also decides limits such as `Limit[Log[t] PolyLog[2, t], t -> 0]` = `0`, the endpoint values of the polylogarithm ladder.
 - Symbolic parameters in exponents are supported: `Series[(1 + x)^n, {x, 0, 4}]` returns the binomial expansion with `n` kept unexpanded.
 - Approximate numeric coefficients flow through series arithmetic unchanged.
 - For unknown heads (e.g. `f[x]` where `f` has no rules), the engine falls back to naive Taylor via `D` at the expansion point; the coefficients appear as `Derivative[k][f][x0]`.
@@ -355,7 +438,7 @@ explicit handler exists. This is a symbolic routine with no packed, NDArray or
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [ArcTan](../../elementary-functions/ArcTan/), [Limit](../../calculus/Limit/), [D](../../calculus/D/), [NSeries](../../numerical-calculus/NSeries/), [HoldAll](../../expression-information/HoldAll/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/)
+**See also:** [Normal](../../data-structures/Normal/), [SeriesData](../../power-series/SeriesData/), [ArcTan](../../elementary-functions/ArcTan/), [ArcCot](../../elementary-functions/ArcCot/), [Limit](../../calculus/Limit/), [D](../../calculus/D/), [NSeries](../../numerical-calculus/NSeries/), [HoldAll](../../expression-information/HoldAll/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 3.
 - Joel S. Cohen, *Computer Algebra and Symbolic Computation: Mathematical Methods* (A K Peters, 2003).
@@ -364,8 +447,8 @@ explicit handler exists. This is a symbolic routine with no packed, NDArray or
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
-- Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
+- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

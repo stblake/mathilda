@@ -11,7 +11,7 @@ gives a list of the prime factors of the integer n, together with their exponent
 
 **`FactorInteger[n, k]`**
 
-does a partial factorisation: at most k entries, the last of which may be an unfactored remainder.
+does a partial factorisation into at most k entries: the small primes found by trial division (below 2^16) keep their k - 1 largest and merge the rest, a large cofactor stays unsplit when there is no room (FactorInteger\[360, 2\] is {{5, 1}, {72, 1}}). k = All or Infinity is the complete factorisation; k = 1 gives {{n, 1}}.
 
 **`FactorInteger[n, Automatic]`**
 
@@ -77,8 +77,8 @@ Out[6]= {{-1, 1}, {2, 2}, {3, 1}}
 In[7]:= FactorInteger[3/4]
 Out[7]= {{2, -2}, {3, 1}}
 
-In[8]:= FactorInteger[100, 2]
-Out[8]= {{2, 2}, {25, 1}}
+In[8]:= FactorInteger[360, 2]
+Out[8]= {{5, 1}, {72, 1}}
 
 In[9]:= FactorInteger`ECM[2^128 + 1]
 Out[9]= {{59649589127497217, 1}, {5704689200685129054721, 1}}
@@ -114,7 +114,7 @@ At most three entries; the last is the unfactored remainder
 
 ```mathematica
 In[14]:= FactorInteger[10^30 + 1, 3]
-Out[14]= {{61, 1}, {101, 1}, {162311313098522967050803441, 1}}
+Out[14]= {{27961, 1}, {216001216001, 1}, {165573604901641, 1}}
 ```
 
 A balanced 60-digit semiprime: Automatic's ECM tiers hand over to the quadratic sieve
@@ -247,10 +247,10 @@ n may be an integer, a rational (the denominator's primes get negative exponents
 - S. Blake, "Rational Base Descent: A Deterministic Algorithm for Factoring Structured Semiprimes" and "Lattice-Augmented Rational Base Descent" (manuscripts).
 - Source: [`src/numbertheory/factorinteger/fi_builtin.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/factorinteger/fi_builtin.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
-- Tests: [`tests/test_partitionsp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitionsp.c)
+- Tests: [`tests/test_factor_digits_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_digits_review.c)
 
 ## Notes & additional examples
 

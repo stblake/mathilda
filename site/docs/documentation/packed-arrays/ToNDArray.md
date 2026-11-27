@@ -129,14 +129,14 @@ answers exactly as the ordinary list does or falls back to it.
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Real](../../other-advanced/Real/), [ToPackedArray](../../packed-arrays/ToPackedArray/), [DataType](../../other-advanced/DataType/), [List](../../other-advanced/List/)
+**See also:** [DataType](../../other-advanced/DataType/), [FromNDArray](../../packed-arrays/FromNDArray/), [FromPackedArray](../../packed-arrays/FromPackedArray/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Real](../../other-advanced/Real/), [ToPackedArray](../../packed-arrays/ToPackedArray/), [List](../../other-advanced/List/)
 
 - Source: [`src/pack.c`](https://github.com/stblake/mathilda/blob/main/src/pack.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
-- Tests: [`tests/test_erfc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfc.c)
-- Tests: [`tests/test_erfi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfi.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 
 ## Notes & additional examples
 

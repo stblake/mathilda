@@ -17,11 +17,15 @@ Gives the string of the characters with those codes.
 
 Gives one string per sublist.
 
-## Examples (12)
+**`FromCharacterCode[codes, "enc"]`**
+
+Decodes codes in encoding "enc": "UTF8" (a byte sequence), "ISOLatin1", "ASCII" or "Unicode".
+
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= ToCharacterCode["h\:00e9"]
@@ -32,63 +36,69 @@ Out[2]= "Hi"
 
 In[3]:= FromCharacterCode[{{72, 105}, {955, 8364}}]
 Out[3]= {"Hi", "λ€"}
+
+In[4]:= ToCharacterCode["a\[Alpha]", "UTF8"]
+Out[4]= {97, 206, 177}
+
+In[5]:= ToCharacterCode["a\[Alpha]", "ASCII"]
+Out[5]= {97, None}
 ```
 
 ### Applications (9)
 
 ```mathematica
-In[4]:= FromCharacterCode[{72, 105}]
-Out[4]= "Hi"
+In[6]:= FromCharacterCode[{72, 105}]
+Out[6]= "Hi"
 ```
 
 A single code gives a one-character string
 
 ```mathematica
-In[5]:= FromCharacterCode[955]
-Out[5]= "λ"
+In[7]:= FromCharacterCode[955]
+Out[7]= "λ"
 ```
 
 A matrix gives one string per row
 
 ```mathematica
-In[6]:= FromCharacterCode[{{72, 105}, {955, 8364}}]
-Out[6]= {"Hi", "λ€"}
+In[8]:= FromCharacterCode[{{72, 105}, {955, 8364}}]
+Out[8]= {"Hi", "λ€"}
 ```
 
 A code point outside the BMP
 
 ```mathematica
-In[7]:= FromCharacterCode[128512]
-Out[7]= "😀"
+In[9]:= FromCharacterCode[128512]
+Out[9]= "😀"
 ```
 
 ```mathematica
-In[8]:= FromCharacterCode[Reverse[ToCharacterCode["stressed"]]]
-Out[8]= "desserts"
+In[10]:= FromCharacterCode[Reverse[ToCharacterCode["stressed"]]]
+Out[10]= "desserts"
 
-In[9]:= FromCharacterCode[Range[97, 102]]
-Out[9]= "abcdef"
+In[11]:= FromCharacterCode[Range[97, 102]]
+Out[11]= "abcdef"
 ```
 
 An int64 NDArray is read directly
 
 ```mathematica
-In[10]:= FromCharacterCode[NDArray[{77, 97, 116}, DataType -> "int64"]]
-Out[10]= "Mat"
+In[12]:= FromCharacterCode[NDArray[{77, 97, 116}, DataType -> "int64"]]
+Out[12]= "Mat"
 ```
 
 Beyond U+10FFFF: FromCharacterCode::notunicode
 
 ```mathematica
-In[11]:= FromCharacterCode[{65, 2000000}]
-Out[11]= FromCharacterCode[{65, 2000000}]
+In[13]:= FromCharacterCode[{65, 2000000}]
+Out[13]= FromCharacterCode[{65, 2000000}]
 ```
 
 Negative: FromCharacterCode::intnm
 
 ```mathematica
-In[12]:= FromCharacterCode[-1]
-Out[12]= FromCharacterCode[-1]
+In[14]:= FromCharacterCode[-1]
+Out[14]= FromCharacterCode[-1]
 ```
 
 ## Implementation notes
@@ -103,11 +113,13 @@ Out[12]= FromCharacterCode[-1]
 
 ## References
 
-**See also:** [ToCharacterCode](../../string-operations/ToCharacterCode/), [NDArray](../../linear-algebra/NDArray/), [String](../../other-advanced/String/)
+**See also:** [ToCharacterCode](../../string-operations/ToCharacterCode/), [StringLength](../../string-operations/StringLength/), [NDArray](../../linear-algebra/NDArray/), [String](../../other-advanced/String/)
 
 - F. Yergeau, *UTF-8, a transformation format of ISO 10646*, RFC 3629 (IETF, 2003).
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 
 ## Notes & additional examples

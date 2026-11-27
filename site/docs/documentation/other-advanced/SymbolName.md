@@ -62,7 +62,10 @@ Wrong arity declines.
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_mathar_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_regressions.c)
+- Tests: [`tests/test_scoping_semantics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_scoping_semantics.c)
+- Tests: [`tests/test_sum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum.c)
 
 ## Notes & additional examples
 

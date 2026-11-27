@@ -9,11 +9,11 @@
 
 gives the complex conjugate Re\[z\] - I Im\[z\] of numeric z; real and real-valued (Re/Im/Abs/Arg) arguments are returned unchanged.
 
-## Examples (16)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,67 +36,80 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (9)
 
 ```mathematica
-In[8]:= Conjugate[3 + 4 I]
-Out[8]= 3 - 4*I
+In[11]:= Conjugate[3 + 4 I]
+Out[11]= 3 - 4*I
 ```
 
 Listable; real numbers are fixed
 
 ```mathematica
-In[9]:= Conjugate[{1 + I, 2 - 3 I, 5}]
-Out[9]= {1 - I, 2 + 3*I, 5}
+In[12]:= Conjugate[{1 + I, 2 - 3 I, 5}]
+Out[12]= {1 - I, 2 + 3*I, 5}
 ```
 
 The conjugate of an exact quotient
 
 ```mathematica
-In[10]:= Conjugate[(2 + I)/(1 - 3 I)]
-Out[10]= -1/10 - 7/10*I
+In[13]:= Conjugate[(2 + I)/(1 - 3 I)]
+Out[13]= -1/10 - 7/10*I
 ```
 
 The squared modulus
 
 ```mathematica
-In[11]:= z Conjugate[z] /. z -> 3 + 4 I
-Out[11]= 25
+In[14]:= z Conjugate[z] /. z -> 3 + 4 I
+Out[14]= 25
 ```
 
 An involution, even for symbolic z
 
 ```mathematica
-In[12]:= Conjugate[Conjugate[z]]
-Out[12]= z
+In[15]:= Conjugate[Conjugate[z]]
+Out[15]= z
 ```
 
 An exact real constant is its own conjugate
 
 ```mathematica
-In[13]:= Conjugate[Sqrt[2] Log[3]]
-Out[13]= Log[3] Sqrt[2]
+In[16]:= Conjugate[Sqrt[2] Log[3]]
+Out[16]= Sqrt[2] Log[3]
 ```
 
 ```mathematica
-In[14]:= Conjugate[Sqrt[-2]]
-Out[14]= -I Sqrt[2]
+In[17]:= Conjugate[Sqrt[-2]]
+Out[17]= -I Sqrt[2]
 ```
 
 The NDArray kernel
 
 ```mathematica
-In[15]:= Conjugate[NDArray[{1. + 2. I, 3. - I}]]
-Out[15]= NDArray[{1.0 - 2.0*I, 3.0 + 1.0*I}]
+In[18]:= Conjugate[NDArray[{1. + 2. I, 3. - I}]]
+Out[18]= NDArray[{1.0 - 2.0*I, 3.0 + 1.0*I}]
 ```
 
 Symbols are not assumed real
 
 ```mathematica
-In[16]:= Conjugate[z]
-Out[16]= Conjugate[z]
+In[19]:= Conjugate[z]
+Out[19]= Conjugate[z]
 ```
 
 ## Implementation notes
@@ -115,10 +128,10 @@ Out[16]= Conjugate[z]
 
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
 - Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
-- Tests: [`tests/test_blas.c`](https://github.com/stblake/mathilda/blob/main/tests/test_blas.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
 
 ## Notes & additional examples
 

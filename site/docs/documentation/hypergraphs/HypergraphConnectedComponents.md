@@ -72,15 +72,15 @@ from Graph `ConnectedComponents` (which is largest-first / strong components); t
 hypergraph form is deterministically ordered by first vertex.
 
 - Components are ordered by their first vertex, vertices within a component in
-  VertexList order. (Graph `ConnectedComponents` instead follows Mathematica:
+  VertexList order. (Graph `ConnectedComponents` instead follows the reference:
   largest first when undirected, strong components when directed.) Isolated
   vertices are singleton components.
 - Union–find, near-linear in the total incidence.
-- `ConnectedHypergraphQ` is the Wolfram Function Repository name. It accepts a
+- `ConnectedHypergraphQ` is the reference function repository name. It accepts a
   bare List of hyperedges; the FR function leaves `{}` unevaluated, Mathilda
   gives `False`. It gives `False` for any non-hypergraph.
 - Benchmark (experiment 96): `HypergraphConnectedComponents` on 10⁵ hyperedges
-  2.3 ms warm and cold (Mathematica 160 ms, xgi 282 ms);
+  2.3 ms warm and cold (the reference 160 ms, xgi 282 ms);
   `ConnectedHypergraphQ` 20.1 ms (FR function 261 ms, xgi 546 ms).
 
 **Attributes:** `Protected`.

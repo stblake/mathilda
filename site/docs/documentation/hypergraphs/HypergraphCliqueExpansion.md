@@ -73,7 +73,7 @@ graph whose shortest-path distance `HypergraphDistance` measures.
   gives no self-loop.
 - Also equals the graph whose distance `HypergraphDistance` measures.
 - Benchmark (experiment 96): 10⁵ hyperedges 32.3 ms warm / 33.8 ms cold
-  (Mathematica 278 ms, xgi 729 ms).
+  (the reference 278 ms, xgi 729 ms).
 
 **Attributes:** `Protected`.
 

@@ -59,6 +59,8 @@ Out[5]= {x, x}
 - `Extract[expr, {i, j, ...}]` is equivalent to `Part[expr, i, j, ...]`.
 - `pos` can be of the more general form `{part1, part2, ...}` where `parti` are `Part` specifications such as an integer `i`, `All` or `Span`.
 - You can use `Extract[expr, ..., Hold]` to extract parts without evaluation.
+- `Extract[expr, {}]` is `{}` (an empty list of positions), and `Extract[expr, {{}}]`
+  is `{expr}` (the one empty path) (v0.586).
 - Reads a [packed list](../packed-arrays/index.md) through the buffer, the same gather
   `Part` uses, so pulling three elements out of a 10^6-element array costs three
   reads rather than a materialisation of the whole array. An element from an
@@ -75,8 +77,8 @@ Out[5]= {x, x}
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_mapindexed.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mapindexed.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 
 ## Notes & additional examples
 

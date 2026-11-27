@@ -72,6 +72,7 @@ for a fuller tower-canonicalisation, not a general simplifier — use `Together`
 
 - Source: [`src/poly/ratcanon.c`](https://github.com/stblake/mathilda/blob/main/src/poly/ratcanon.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_ratcanon_spec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ratcanon_spec.c)
 
 ## Notes & additional examples

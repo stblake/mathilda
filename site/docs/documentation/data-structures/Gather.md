@@ -9,11 +9,15 @@
 
 Gathers identical elements of list into sublists, giving {{group1}, {group2}, ...}. Sublists appear in order of the first occurrence of their element, and elements keep their input order within a sublist. Equal elements are collected from anywhere in the list, not only from adjacent runs (unlike Split). Gather\[list\] is equivalent to GatherBy\[list, Identity\].
 
-## Examples (6)
+**`Gather[list, test]`**
+
+gathers elements e1, e2 into one sublist when test\[e1, e2\] is True, comparing each element with the first element of each sublist.
+
+## Examples (7)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (4)
 
 ```mathematica
 In[1]:= Gather[{1, 7, 3, 7, 2, 3, 9}]
@@ -22,21 +26,24 @@ Out[1]= {{1}, {7, 7}, {3, 3}, {2}, {9}}
 In[2]:= Gather[{a, b, a}]
 Out[2]= {{a, a}, {b}}
 
-In[3]:= Gather[{}]
-Out[3]= {}
+In[3]:= Gather[{1, 2, 3, 4, 5}, Mod[#1, 2] == Mod[#2, 2] &]
+Out[3]= {{1, 3, 5}, {2, 4}}
+
+In[4]:= Gather[{}]
+Out[4]= {}
 ```
 
 ### Applications (3)
 
 ```mathematica
-In[4]:= Gather[{1, 7, 3, 7, 2, 3, 9}]
-Out[4]= {{1}, {7, 7}, {3, 3}, {2}, {9}}
+In[5]:= Gather[{1, 7, 3, 7, 2, 3, 9}]
+Out[5]= {{1}, {7, 7}, {3, 3}, {2}, {9}}
 
-In[5]:= Gather[{a, b, a}]
-Out[5]= {{a, a}, {b}}
+In[6]:= Gather[{a, b, a}]
+Out[6]= {{a, a}, {b}}
 
-In[6]:= Gather[{3, 1, 3, 2, 1}]
-Out[6]= {{3, 3}, {1, 1}, {2}}
+In[7]:= Gather[{3, 1, 3, 2, 1}]
+Out[7]= {{3, 3}, {1, 1}, {2}}
 ```
 
 ## Algorithm
@@ -50,7 +57,21 @@ Gather partitions a list into sublists of structurally identical elements: every
     Gather[{a, b, a}]              ->  {{a, a}, {b}}
 ```
 
-The grouping itself is not reimplemented here. assoc_gather_core (assoc.c) is the same hash-indexed O(n) engine that backs GatherBy; passing a NULL key function selects the identity key, so Gather[l] and GatherBy[l, Identity] agree by construction, and the identity path skips the n Identity[x] applications that spelling it as GatherBy[l, Identity] would evaluate. --------------------------------------------------------------------------
+The grouping itself is not reimplemented here. assoc_gather_core (assoc.c) is the same hash-indexed O(n) engine that backs GatherBy; passing a NULL key function selects the identity key, so Gather[l] and GatherBy[l, Identity] agree by construction, and the identity path skips the n Identity[x] applications that spelling it as GatherBy[l, Identity] would evaluate.
+
+Gather[list, test] takes the equivalence from a two-argument test: an element joins the first sublist whose FIRST element e gives test[e, elem] ===
+
+```text
+True, else it opens a new sublist.  No hash key exists for an arbitrary test,
+```
+
+so this is O(n g) test calls for g groups (each element is compared with one representative per group, never with every member).
+
+```text
+    Gather[{1, 2, 3, 4}, Mod[#1, 2] == Mod[#2, 2] &]  ->  {{1, 3}, {2, 4}}
+```
+
+--------------------------------------------------------------------------
 
 ## Implementation notes
 
@@ -76,12 +97,15 @@ single argument; returns `NULL` otherwise.
 
 ## References
 
-**See also:** [Split](../../structural-manipulation/Split/)
+**See also:** [Split](../../structural-manipulation/Split/), [SameQ](../../comparisons/SameQ/), [GatherBy](../../data-structures/GatherBy/)
 
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §11 (hash tables, open addressing).
 - Source: [`src/list/gather.c`](https://github.com/stblake/mathilda/blob/main/src/list/gather.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
+- Tests: [`tests/test_sparse_func.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_func.c)
 
 ## Notes & additional examples
 

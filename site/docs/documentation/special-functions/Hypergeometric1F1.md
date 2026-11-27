@@ -56,14 +56,14 @@ Out[7]= 1 - 2 z + 1/2 z^2
 
 ```mathematica
 In[8]:= N[Hypergeometric1F1[1, 2, 3], 40]
-Out[8]= 6.3618456410625559136428432181939059656629
+Out[8]= 6.361845641062555913642843218193905965663
 ```
 
 The closed form agrees
 
 ```mathematica
 In[9]:= N[(E^3 - 1)/3, 40]
-Out[9]= 6.3618456410625559136428432181939059656629
+Out[9]= 6.361845641062555913642843218193905965663
 ```
 
 An alternating series, kept accurate by Kummer's transformation
@@ -77,14 +77,14 @@ Large argument, the asymptotic expansion
 
 ```mathematica
 In[11]:= Hypergeometric1F1[1.5, 2.5, 100.]
-Out[11]= 4.01191e+41
+Out[11]= 4.01191*^41
 ```
 
 Past the double range: promoted to MPFR
 
 ```mathematica
 In[12]:= Hypergeometric1F1[1., 2., 900.]
-Out[12]= 8.143126913674914e+387
+Out[12]= 8.14313*^387
 ```
 
 Complex parameter
@@ -98,7 +98,7 @@ Arbitrary precision for negative argument
 
 ```mathematica
 In[14]:= N[Hypergeometric1F1[1/2, 3/2, -30], 30]
-Out[14]= 0.1618021593796400696905131930601
+Out[14]= 0.161802159379640069690513193060
 ```
 
 ## Implementation notes
@@ -147,10 +147,10 @@ while the buffer path still serves the REPL.
 - T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18 (1971) 224-242.
 - Source: [`src/special_functions/hypergeopfq.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hypergeopfq.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m19_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m19_stress.c)
-- Tests: [`tests/test_hypergeopfq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergeopfq.c)
 
 ## Notes & additional examples
 

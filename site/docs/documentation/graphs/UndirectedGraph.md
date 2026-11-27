@@ -79,7 +79,7 @@ u`.
 - `u -> v` and `v -> u` merge into one edge whose weight is the sum (`Plus`) of theirs.
 - Edges are oriented and ordered by `VertexList` position (upper triangle, row-major).
 - An undirected `g` is returned unchanged.
-- Performance: 1.1–1.6x faster than Mathematica 15 at `10^5` vertices
+- Performance: 1.1–1.6x faster than the reference at `10^5` vertices
   (`benchmarks/93-graph-ops-editing`).
 
 **Attributes:** `Protected`.
@@ -90,6 +90,7 @@ u`.
 
 - Source: [`src/graph/gops_transform.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_transform.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

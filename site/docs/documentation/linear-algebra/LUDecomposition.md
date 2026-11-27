@@ -140,8 +140,15 @@ The symbolic core `lu_symbolic_core` is Doolittle's algorithm (Gaussian eliminat
     fast path: `dgetrf` / `zgetrf` for the factorisation, plus
     `dgecon` / `zgecon` (with `dlange` / `zlange` for ‖A‖∞) for the
     condition estimate.
-  - **MPFR inputs (`min_bits > 53`)** use a hand-rolled Doolittle
-    kernel over row-major MPFR arrays (paired re/im for complex).
+  - **MPFR inputs (`min_bits > 53`)** use a hand-rolled kernel over
+    row-major MPFR arrays (paired re/im for complex). A real matrix (with
+    FLINT) is eliminated in Crout's order: each entry of `L` and `U` is one
+    fused dot product (`arb_approx_dot`, rounded once), and the independent
+    dot products of each step run on worker threads -- the same pivots and
+    permutation as the right-looking Doolittle loop, which complex matrices
+    keep. A 256 x 256 matrix at 500 digits factors ~4.5x faster than the
+    v0.6225 Doolittle loop (2.5 s against 11.3-13.5 s, back to back on one
+    loaded 16-core machine; 3.5 s for the old loop unloaded).
     For real matrices the condition number is estimated by the
     Hager-Higham one-norm iteration on `A^{-T}` (LAPACK's `*lacn2`
     strategy; typically 2-5 triangular-solve pairs, each `O(n^2)`).
@@ -153,11 +160,11 @@ The symbolic core `lu_symbolic_core` is Doolittle's algorithm (Gaussian eliminat
     when every entry of the active column is an exact numeric
     (`Integer` / `BigInt` / `Rational` / `Complex` of those) the pivot
     with the **smallest absolute value** is chosen — matching
-    Mathematica (e.g. `LUDecomposition[{{1/2, 1/3}, {1/5, 1/7}}]`
+    the reference (e.g. `LUDecomposition[{{1/2, 1/3}, {1/5, 1/7}}]`
     picks the `1/5` pivot, keeping intermediate `L` entries small).
     For any column containing a free symbol, `Sqrt`, or other
     non-exact-numeric leaf, the rule falls back to "first non-zero"
-    — matching the Mathematica example
+    — matching the reference example
     `LUDecomposition[{{a, b}, {c, d}}]` returning `p = {1, 2}`.
   - When BLAS/LAPACK is unavailable at build time (`USE_LAPACK=0`)
     or MPFR is unavailable (`USE_MPFR=0`) the corresponding fast
@@ -166,11 +173,11 @@ The symbolic core `lu_symbolic_core` is Doolittle's algorithm (Gaussian eliminat
     → numericalise round-trip.
 - Singular inputs emit `LUDecomposition::sing` and the factorisation
   completes with a zero on U's diagonal at the singular step
-  (matching Mathematica's behaviour).
+  (matching the reference's behaviour).
 - Ill-conditioned numerical inputs emit `LUDecomposition::luc`: the
   factorisation completes but the reported `c` exceeds the
   precision-loss threshold (`1 / $MachineEpsilon` for machine input,
-  `2^bits` for MPFR input), matching Mathematica's
+  `2^bits` for MPFR input), matching the reference's
   `LUDecomposition::luc` behaviour.  Both warnings are one-shot per
   process; subsequent calls are silent.
 
@@ -185,10 +192,10 @@ The symbolic core `lu_symbolic_core` is Doolittle's algorithm (Gaussian eliminat
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013).
 - Source: [`src/linalg/ludecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/ludecomp.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 - Tests: [`tests/test_ludecomposition.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ludecomposition.c)
 - Tests: [`tests/test_ludecomposition_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ludecomposition_machine.c)
-- Tests: [`tests/test_ludecomposition_mpfr.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ludecomposition_mpfr.c)
-- Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 
 ## Notes & additional examples
 

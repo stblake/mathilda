@@ -7,11 +7,11 @@
 
 **`PolynomialMod[poly, m]`**
 
-reduces poly modulo m.  If m is an integer, each coefficient of poly is reduced to a canonical residue in {0, ..., m-1}.  If m is a polynomial, poly is reduced modulo m as polynomials over the rationals (in contrast to PolynomialRemainder, the leading coefficient of m is not normalised).
+reduces poly modulo m.  If m is an integer, each coefficient of poly is reduced to a canonical residue in {0, ..., m-1}.  If m is a polynomial, multiples of m are subtracted without ever dividing: a step needs the leading coefficient of m to divide the term's coefficient (unlike PolynomialRemainder), so PolynomialMod\[x^3, 2x - 1\] is x^3.
 
 **`PolynomialMod[poly, {m1, m2, ...}]`**
 
-reduces modulo each mi in turn.
+reduces modulo each mi in turn.  Attributes: Protected (not Listable, so a List of moduli is one modulus set); a List, equation or logical combination as poly is threaded over.
 
 ## Examples (7)
 
@@ -61,10 +61,23 @@ integers, lifted coefficientwise).
 **Data structures.** Ordinary `Expr` polynomial trees; integer coefficient reduction uses the
 standard integer/bigint arithmetic helpers.
 
-- `Protected`, `Listable`.
+- `Protected` only, not `Listable`: a List second argument is a set of moduli,
+  each reduced by in turn, so threading over it would change the answer. A List,
+  equation, inequality or logical combination as the first argument is threaded
+  over explicitly (`PolynomialMod[{x^2, x^3}, x - 1]` is `{1, 1}`).
 - Reduces a polynomial modulo an integer, another polynomial, or a list of integers/polynomials.
+- A polynomial modulus is reduced by without dividing: a step subtracts
+  `q x^k m` with `q` the integer part (toward zero) of the term's coefficient
+  over the leading coefficient of `m` (or the exact quotient when it needs no
+  new denominator), so `PolynomialMod[x^3, 2x - 1]` is `x^3`,
+  `PolynomialMod[2x^2 + 1, 2x + 1]` is `1 - x` and
+  `PolynomialMod[3x^3 + 21x^2 - 7x + 55, 2x^2 - 7]` is `125 + x^2 + x^3` (they
+  were `1/8`, `3/2` and `257/2 + 7/2 x`, the remainders over Q).
+- The integer modulus may be a bignum: `PolynomialMod[10^25 x + 3, 10^20 + 3]`
+  is `3 + 99999999999999700003 x` (a bignum modulus used to be ignored).
+- Rational coefficients reduce through the modular inverse, including each
+  part of a Gaussian coefficient: `PolynomialMod[3/2 + 3 I, 5]` is `4 + 3 I`.
 - Always gives a result with minimal degree and leading coefficients.
-- Handles rational division mapping perfectly scaling over exact modulo structures dynamically.
 
 **Attributes:** `Protected`.
 
@@ -72,8 +85,10 @@ standard integer/bigint arithmetic helpers.
 
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 - Tests: [`tests/test_polymod.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polymod.c)
-- Tests: [`tests/test_polynomialreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_polynomialreduce.c)
 
 ## Notes & additional examples
 

@@ -96,6 +96,7 @@ unpacked to the exact `List` path first.
 - R. J. Hyndman and Y. Fan, *Sample quantiles in statistical packages*, The American Statistician **50** (1996) 361–365.
 - Source: [`src/stats/interquartilerange.c`](https://github.com/stblake/mathilda/blob/main/src/stats/interquartilerange.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
 - Tests: [`tests/test_quantile_family.c`](https://github.com/stblake/mathilda/blob/main/tests/test_quantile_family.c)
 
 ## Notes & additional examples

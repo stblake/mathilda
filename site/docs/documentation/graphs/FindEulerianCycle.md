@@ -109,11 +109,11 @@ is a concrete edge list, not a graph.
 - Hierholzer's algorithm, iterative, linear time: starts at the first vertex with
   an edge, takes edges in `EdgeList` order, reports undirected cycles in pop
   order and directed ones forwards; undirected edges are written in the
-  direction walked. This reproduces Mathematica's cycle in most cases (not all).
+  direction walked. This reproduces the reference's cycle in most cases (not all).
 - `n > 1` / `All` and mixed graphs are left unevaluated.
 - The cycle/path finders reuse a small per-graph cache of incidence lists
   (holding a reference to the graph, like the memo), so repeating a query skips
-  the CSR build. 1.1–1.6x faster than Mathematica 15 at `10^5` vertices
+  the CSR build. 1.1–1.6x faster than the reference at `10^5` vertices
   (`benchmarks/93-graph-ops-editing`).
 
 **Attributes:** `Protected`.

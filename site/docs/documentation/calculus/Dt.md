@@ -28,10 +28,10 @@ In[1]:= Dt[y^2 + Sin[x]]
 Out[1]= Cos[x] Dt[x] + 2 y Dt[y]
 
 In[2]:= Dt[Pi + 3 + x y]
-Out[2]= Dt[x] y + x Dt[y]
+Out[2]= y Dt[x] + x Dt[y]
 
 In[3]:= Dt[x^n, x]
-Out[3]= x^(-1 + n) (n + x Log[x] Dt[n, x])
+Out[3]= x^(-1 + n) (n + x Dt[n, x] Log[x])
 
 In[4]:= Dt[a x + b, x]
 Out[4]= a + x Dt[a, x] + Dt[b, x]
@@ -44,7 +44,7 @@ Out[5]= 2
 
 ```mathematica
 In[6]:= Dt[x y]
-Out[6]= Dt[x] y + x Dt[y]
+Out[6]= y Dt[x] + x Dt[y]
 
 In[7]:= Dt[Sin[x]]
 Out[7]= Cos[x] Dt[x]
@@ -56,13 +56,13 @@ In[9]:= Dt[a x, x]
 Out[9]= a + x Dt[a, x]
 
 In[10]:= Dt[x^n]
-Out[10]= x^(-1 + n) (n Dt[x] + Dt[n] x Log[x])
+Out[10]= x^(-1 + n) (n Dt[x] + x Dt[n] Log[x])
 
 In[11]:= Dt[f[g[x]]]
-Out[11]= Dt[x] Derivative[1][g][x] Derivative[1][f][g[x]]
+Out[11]= Dt[x] Derivative[1][f][g[x]] Derivative[1][g][x]
 
 In[12]:= Dt[x^2 y^3]
-Out[12]= 2 x Dt[x] y^3 + 3 x^2 y^2 Dt[y]
+Out[12]= 2 x y^3 Dt[x] + 3 x^2 y^2 Dt[y]
 ```
 
 ## Algorithm
@@ -126,9 +126,10 @@ is shared with `D`.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
 - Tests: [`tests/test_eliminate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eliminate.c)
-- Tests: [`tests/test_powerexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_powerexpand.c)
+- Tests: [`tests/test_package_compat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_package_compat.c)
 
 ## Notes & additional examples
 

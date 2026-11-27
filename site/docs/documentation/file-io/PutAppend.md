@@ -38,7 +38,13 @@ In[3]:= FilePrint["/tmp/mathilda_demo.m"]
 
 readwrite.c - File I/O builtins (Get, Put).
 
-Get reads Mathilda source from a file and evaluates each expression, returning the last value (used by the REPL bootstrap to load the internal .m initialization files).
+Get reads Mathilda source from a file and evaluates each expression, returning the last value (used by the REPL bootstrap to load
+
+```text
+the internal .m initialization files).  Its argument is either a file
+```
+
+name or a context name ("Pkg`", "A`B`"); both are searched for along $Path (see readwrite_resolve), which Needs relies on.
 
 Put writes one or more expressions to a file in InputForm so the
 
@@ -64,6 +70,8 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 - Source: [`src/readwrite.c`](https://github.com/stblake/mathilda/blob/main/src/readwrite.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
 - Tests: [`tests/test_readwrite.c`](https://github.com/stblake/mathilda/blob/main/tests/test_readwrite.c)
 
 ## Notes & additional examples

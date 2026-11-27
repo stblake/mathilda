@@ -150,6 +150,7 @@ vector with integer order; participates in auto-compilation.
 - `Protected`.
 - A central moment is `Variance` without the $n/(n-1)$ bias correction: it divides by `n` (not `n-1`), raises to the power `r` (not a square), and needs only `n >= 1`.
 - For a matrix or array the moment is taken columnwise over the first axis (equivalent to `ArrayReduce[CentralMoment[#, r]&, x, 1]`).
+- `CentralMoment[data, 0]` is `1` (the mean of the empty products `(x - mu)^0`, with `0^0 = 1` as in any sum of powers), exact for exact data and `1.` for approximate data (audit CentralMoment#1; the exact path used to raise `Power::indet`).
 - Exact input yields exact output; approximate input yields approximate output; symbolic data is handled symbolically.
 - Fast path on `NDArray`/packed real buffers (`ndred_central_moment`); an integer buffer degrades to the exact `Rational` `List` result, like `Variance`.
 - Lowerable inside `Compile[]` for a real vector and integer order (participates in auto-compilation).
@@ -163,6 +164,8 @@ vector with integer order; participates in auto-compilation.
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), ch. 3 (moments about the mean).
 - Source: [`src/stats/central_moment.c`](https://github.com/stblake/mathilda/blob/main/src/stats/central_moment.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_audit_statistics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_statistics.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stats.c)
 
 ## Notes & additional examples

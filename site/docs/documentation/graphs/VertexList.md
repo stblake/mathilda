@@ -45,6 +45,10 @@ In[6]:= VertexList[PathGraph[{a, b, c}]]
 Out[6]= {a, b, c}
 ```
 
+## Algorithm
+
+vertexlist.c - VertexList[g] / VertexList[g, patt]: the graph's vertices, in canonical order (those matching patt, for the two-argument form). g may also be a list of edges ({1 -> 2, ...}, see graph_coerce). NULL (unevaluated) if g is not a graph (a Hypergraph goes to its own reader). Memory (SPEC section 4): returns a fresh copy; the evaluator frees res.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_vertex_list` is a thin reader: for a valid graph it returns a copy of
@@ -69,14 +73,14 @@ already holds its vertices in the order `VertexList` reports.
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/), [VertexCount](../../graphs/VertexCount/), [EdgeCount](../../graphs/EdgeCount/), [AdjacencyList](../../graphs/AdjacencyList/), [VertexDegree](../../graphs/VertexDegree/), [VertexInDegree](../../graphs/VertexInDegree/), [VertexOutDegree](../../graphs/VertexOutDegree/), [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [EdgeList](../../graphs/EdgeList/), [VertexCount](../../graphs/VertexCount/), [EdgeCount](../../graphs/EdgeCount/), [ConnectedComponents](../../graphs/ConnectedComponents/), [AdjacencyList](../../graphs/AdjacencyList/), [VertexDegree](../../graphs/VertexDegree/), [VertexInDegree](../../graphs/VertexInDegree/), [VertexOutDegree](../../graphs/VertexOutDegree/)
 
 - Source: [`src/graph/vertexlist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/vertexlist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
-- Tests: [`tests/test_hypergraph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergraph.c)
 
 ## Notes & additional examples
 

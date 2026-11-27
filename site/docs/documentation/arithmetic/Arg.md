@@ -9,11 +9,11 @@
 
 gives the argument (phase angle in (-Pi, Pi\]) of numeric z; 0 for nonnegative reals, Pi for negative reals.
 
-## Examples (17)
+## Examples (20)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,6 +36,19 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (10)
@@ -43,65 +56,65 @@ Out[7]= 1/6 Pi
 The principal value lies in (-Pi, Pi]
 
 ```mathematica
-In[8]:= Arg[-1]
-Out[8]= Pi
+In[11]:= Arg[-1]
+Out[11]= Pi
 ```
 
 ```mathematica
-In[9]:= Arg[1 + I]
-Out[9]= 1/4 Pi
+In[12]:= Arg[1 + I]
+Out[12]= 1/4 Pi
 ```
 
 Powers of 1 + I go once round the circle and fold back at Pi
 
 ```mathematica
-In[10]:= Table[Arg[(1 + I)^k], {k, 0, 8}]
-Out[10]= {0, 1/4 Pi, 1/2 Pi, 3/4 Pi, Pi, -3/4 Pi, -1/2 Pi, -1/4 Pi, 0}
+In[13]:= Table[Arg[(1 + I)^k], {k, 0, 8}]
+Out[13]= {0, 1/4 Pi, 1/2 Pi, 3/4 Pi, Pi, -3/4 Pi, -1/2 Pi, -1/4 Pi, 0}
 ```
 
 An exact root of unity gives an exact multiple of Pi
 
 ```mathematica
-In[11]:= Arg[(-1)^(1/6)]
-Out[11]= 1/6 Pi
+In[14]:= Arg[(-1)^(1/6)]
+Out[14]= 1/6 Pi
 ```
 
 ```mathematica
-In[12]:= Arg[-(-1)^(5/6)]
-Out[12]= -1/6 Pi
+In[15]:= Arg[-(-1)^(5/6)]
+Out[15]= -1/6 Pi
 ```
 
 Read from the exact sign, so it does not underflow
 
 ```mathematica
-In[13]:= Arg[-1/10^400]
-Out[13]= Pi
+In[16]:= Arg[-1/10^400]
+Out[16]= Pi
 ```
 
 A generic Gaussian gives the two-argument ArcTan
 
 ```mathematica
-In[14]:= Arg[2 + 3 I]
-Out[14]= ArcTan[2, 3]
+In[17]:= Arg[2 + 3 I]
+Out[17]= ArcTan[3/2]
 ```
 
 ```mathematica
-In[15]:= N[Arg[2 + 3 I], 40]
-Out[15]= 0.98279372324732906798571061101466601449686
+In[18]:= N[Arg[2 + 3 I], 40]
+Out[18]= 0.9827937232473290679857106110146660144969
 ```
 
 An MPFR argument goes through mpfr_atan2 at its own precision
 
 ```mathematica
-In[16]:= Arg[N[-1 + I, 30]]
-Out[16]= 2.356194490192344928846982537459
+In[19]:= Arg[N[-1 + I, 30]]
+Out[19]= 2.35619449019234492884698253746
 ```
 
 The NDArray kernel
 
 ```mathematica
-In[17]:= Arg[NDArray[{1. + I, -1., -I}]]
-Out[17]= NDArray[{0.785398, 3.14159, -1.5708}]
+In[20]:= Arg[NDArray[{1. + I, -1., -I}]]
+Out[20]= NDArray[{0.785398, 3.14159, -1.5708}]
 ```
 
 ## Implementation notes
@@ -120,10 +133,10 @@ Out[17]= NDArray[{0.785398, 3.14159, -1.5708}]
 
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 
 ## Notes & additional examples
 

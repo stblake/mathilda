@@ -15,20 +15,20 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Solve[Sin[x] == 1/2, x]
-Out[1]= {{x -> ConditionalExpression[2 C[1] Pi + 5/6 Pi, Element[C[1], Integers]]}, {x -> ConditionalExpression[2 C[1] Pi + 1/6 Pi, Element[C[1], Integers]]}}
+Out[1]= {{x -> ConditionalExpression[5/6 Pi + 2 Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[1/6 Pi + 2 Pi C[1], Element[C[1], Integers]]}}
 
 In[2]:= Solve[Sin[x] == 1/2, x, InverseFunctions -> False]
 Out[2]= Solve[Sin[x] == 1/2, x, InverseFunctions -> False]
 
 In[3]:= Solve[Exp[x] == 5, x]
-Out[3]= {{x -> ConditionalExpression[Log[5] + (2*I) C[1] Pi, Element[C[1], Integers]]}}
+Out[3]= {{x -> ConditionalExpression[(2*I) Pi C[1] + Log[5], Element[C[1], Integers]]}}
 ```
 
 ## Implementation notes
 
 `InverseFunctions` is an option symbol for `Solve`, not a callable function. It is interned in `sym_names.c` and documented in `solve.c`; it has no builtin handler. `solve.c`'s option parser recognises `InverseFunctions -> spec`: the default `Automatic` (and any value other than `False`) leaves the `enabled` flag set in the solver state (`solveinv.h`), while `InverseFunctions -> False` disables it. When enabled, `Solve` is allowed to "peel" invertible heads (Exp, Log, trig, powers) off an equation by applying their inverse function — the work is done by the inverse-function specialist registered as `` Solve`SolveInverseFunctions `` in `solveinv.c`. The symbol is consumed only as a configuration key.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

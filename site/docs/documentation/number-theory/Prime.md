@@ -7,7 +7,7 @@
 
 **`Prime[n]`**
 
-gives the nth prime number. Listable. Small n is read from a sieve table; large n inverts PrimePi via an asymptotic estimate refined against the exact prime counter. Defined for positive integers up to n ~ 1.4\*10^12; non-positive-integer arguments give Prime::intpp.
+gives the n-th prime. Small n is read from a table; larger n estimates p\_n from Riemann's R, counts the primes there exactly (PrimePi) and sieves the short gap. Defined up to p\_n \<= 5\*10^13 (n ~ 1.6\*10^12); beyond that the call stays unevaluated. A non-positive or non-integer argument draws Prime::intpp. Listable; a packed list of indices is answered from one sieve.
 
 ## Examples (6)
 
@@ -94,10 +94,12 @@ exceed that bound, the call is left unevaluated.
 
 - `Listable`, `Protected`.
 - Small `n` is read directly from a sieve table of the primes below $10^6$.
-- Large `n` inverts `PrimePi`: a Cipolla asymptotic estimate for $p_n$ is refined
-  by a Newton step against the exact prime counter, then `NextPrime`/`PrevPrime`
-  steps land exactly on $p_n$.  Exact for `n` up to about $1.4 \times 10^{12}$
-  ($p_n \le 5 \times 10^{13}$); beyond that the call is left unevaluated.
+- Large `n` (v0.472):
+  - $p_n$ is estimated by Newton on Riemann's $R(x) \approx \mathrm{li}(x) - \mathrm{li}(\sqrt x)/2 - \mathrm{li}(x^{1/3})/3$, which is within $O(\sqrt{p_n})$.
+  - **One** exact `PrimePi` is taken there; a second only if the estimate is far off.
+  - The short gap to $p_n$ is closed with a segmented sieve (`primecount_nth_from`) instead of stepping `NextPrime` over up to $10^6$ primes.
+  - Timings: `Prime[10^9]` went from 0.24 s to 0.018 s, `Prime[10^11]` takes 0.41 s and `Prime[10^12]` 2.4 s. The reference takes 1.4 ms for `Prime[10^9]` (from tables), but 3.0 s for `Prime[10^11]` and 15.7 s for `Prime[10^12]`.
+  - Exact for $p_n \le 5 \times 10^{13}$ ($n \approx 1.6 \times 10^{12}$); beyond that the call is left unevaluated.
 - A non-positive-integer argument emits `Prime::intpp`; a wrong argument count
   emits `Prime::argx`; both leave the call unevaluated.
 
@@ -110,10 +112,10 @@ exceed that bound, the call is left unevaluated.
 - M. Cipolla, "La determinazione assintotica dell'n-esimo numero primo", Rend. Accad. Sci. Fis. Mat. Napoli 8 (1902), 132–166.
 - Source: [`src/numbertheory/prime.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/prime.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_chinese_remainder.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chinese_remainder.c)
-- Tests: [`tests/test_iter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_iter.c)
-- Tests: [`tests/test_jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jacobisymbol.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
+- Tests: [`tests/test_dense_struct_fixes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dense_struct_fixes.c)
 
 ## Notes & additional examples
 

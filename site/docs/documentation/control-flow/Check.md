@@ -9,6 +9,10 @@
 
 returns failexpr if a message is generated while evaluating expr, otherwise the value of expr.
 
+**`Check[expr, failexpr, {s1::t1, ...}]`**
+
+or Check\[expr, failexpr, s1::t1, s2::t2, ...\] checks only for the named messages. A message suppressed by a Quiet inside the Check does not count.
+
 ## Examples (6)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -49,6 +53,10 @@ In[6]:= Quiet[Check[1/0, caughtit]]
 Out[6]= caughtit
 ```
 
+## Options & behaviour
+
+**Wave 5 G8.** Fewer than two arguments is `Check::argm` / `Check::argmu`.
+
 ## Implementation notes
 
 **Algorithm.** `Check` is `HoldAll, Protected`, so its argument arrives
@@ -73,20 +81,21 @@ the value first and lets the sentinel propagate unchanged, so a throw escapes
 `Check` rather than being reported as a failure.
 
 - `HoldAll`. A `Throw` inside `expr` propagates (it is not a message).
+- A message suppressed by a `Quiet` *inside* the `Check` does not count (`Check[Quiet[1/0]; 5, 7]` is `5`). A message an inner `Check` already caught still counts for an outer one (`Check[Check[1/0, a], b]` is `b`).
 - Typically wrapped as `Quiet[Check[expr, failexpr]]` to detect a failure without printing its message.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Throw](../../control-flow/Throw/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Throw](../../control-flow/Throw/), [Quiet](../../control-flow/Quiet/)
 
 - Source: [`src/message.c`](https://github.com/stblake/mathilda/blob/main/src/message.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
-- Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
-- Tests: [`tests/test_dirichletl.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletl.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_factorinteger.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorinteger.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 
 ## Notes & additional examples
 

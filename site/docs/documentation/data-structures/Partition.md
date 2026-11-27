@@ -13,6 +13,14 @@ partitions list into non-overlapping sublists of length n; trailing elements tha
 
 uses offset d between successive sublists; d = 1 gives a moving window, d = n gives non-overlapping blocks.
 
+**`Partition[list, n, d, {kL, kR}]`**
+
+puts the first element of list at position kL of the first sublist and the last element at or after position kR of the last, padding cyclically with list itself; k alone means {k, k}.
+
+**`Partition[list, n, d, {kL, kR}, x]`**
+
+pads with x; {x1, x2, ...} pads cyclically with the xi, {} not at all.
+
 ## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -71,9 +79,9 @@ Trailing partial blocks (when no `UpTo`) are dropped, following the no-padding d
 - `Insert` removes an existing entry with the inserted key, so the new position
   wins; a non-rule element returns the association unchanged, and an
   out-of-range position or absent key leaves the call unevaluated
-  (Mathematica 15).
+  (the reference).
 - An association used as a `Pick` selector is atomic: the whole expression if
-  it matches the pattern, else `Sequence[]`, as in Mathematica 15 (it no longer
+  it matches the pattern, else `Sequence[]`, as in the reference (it no longer
   builds malformed `Rule[]` nodes).
 
 **Attributes:** `Protected`.
@@ -85,9 +93,9 @@ Trailing partial blocks (when no `UpTo`) are dropped, following the no-padding d
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
-- Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
-- Tests: [`tests/test_ndarray_selection.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_selection.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
+- Tests: [`tests/test_dense_struct_fixes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dense_struct_fixes.c)
 
 ## Notes & additional examples
 

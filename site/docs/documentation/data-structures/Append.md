@@ -7,7 +7,7 @@
 
 **`Append[expr, elem]`**
 
-adds elem to the end of expr.
+adds elem to the end of expr. On a LinkedList it gives a new LinkedList; AppendTo changes one in place.
 
 ## Examples (7)
 
@@ -58,15 +58,15 @@ Out[7]= <|a -> 1, b -> 2, c -> 3|>
 
 `builtin_append` (in `src/core.c`) requires a 2-arg call `Append[expr, elem]` whose first argument is an `EXPR_FUNCTION`. It allocates a fresh argument array one slot longer than `expr`, deep-copies every existing argument plus `elem` into it, and rebuilds a new `EXPR_FUNCTION` with the same head. Works on any head, not just `List`. Returns `NULL` (unevaluated) when the first argument is atomic.
 
-- As in Mathematica 15, an existing entry with the same key is **moved**: it is
+- As in the reference, an existing entry with the same key is **moved**: it is
   removed from its old position and the new value is placed at the end
   (`Append`) or the front (`Prepend`).
 - A non-rule element leaves `Append`/`Prepend` unevaluated; `AppendTo[a, 5]`
-  assigns the unevaluated `Append[a, 5]`, exactly like Mathematica.
+  assigns the unevaluated `Append[a, 5]`, exactly like the reference.
 - `O(n + m)`: membership is tested through an indexed association of the new
   rules.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

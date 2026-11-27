@@ -60,6 +60,11 @@ In[9]:= Total[Table[1/k^2, {k, 1, 100}]]
 Out[9]= 1589508694133037873112297928517553859702383498543709859889432834803818131090369901/972186144434381030589657976672623144161975583995746241782720354705517986165248000
 ```
 
+## Options & behaviour
+
+`Total[h[e1, e2, ...]]` sums the arguments for any head (`Total[f[1, 2, 3]]` is 6)
+`Rational` and `Complex` are numbers, not containers.
+
 ## Performance
 
 Measured on arm64 Darwin at commit `2dea9cc05`.
@@ -92,6 +97,7 @@ Against other systems, from the benchmark suite (same input, results cross-check
   is fast even when the result collapses to a few distinct terms.
 - `Total[list, n]` totals all elements down to level `n`.
 - `Total[list, {n}]` totals elements at level `n` only.
+- `Total[list, (n,) Method -> m]`: `"CompensatedSummation"` sums a flat machine-real list (packed or not) with Kahan compensation, so `Total[Join[{1.}, Table[10.^-16, {10^4}]], Method -> "CompensatedSummation"]` is the correctly rounded `1.000000000001`; other methods, and exact or symbolic input, use the ordinary sum.
 - Supports negative levels to count from the bottom (`-1` is the last dimension).
 - Handles ragged arrays correctly by summing from the inside out when multiple levels are specified.
 - `Total[list, Infinity]` totals all atoms in the expression.
@@ -107,11 +113,11 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [Select](../../data-structures/Select/)
+**See also:** [Select](../../data-structures/Select/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/list/list_init.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_init.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_algebraicnumbertrace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumbertrace.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)

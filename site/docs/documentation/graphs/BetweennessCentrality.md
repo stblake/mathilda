@@ -71,7 +71,7 @@ unevaluated.
 
 - Unnormalized; summed over unordered pairs on undirected graphs, ordered
   pairs on directed ones; weights ignored. Machine reals.
-- **Deviation:** mixed graphs are left unevaluated (Wolfram's values there
+- **Deviation:** mixed graphs are left unevaluated (the reference's values there
   match no standard definition, e.g. `{1<->2, 2->3}` gives vertex 2 a
   betweenness of 0).
 - **Algorithm:** Brandes, O(nm), with the sources spread over threads with
@@ -84,6 +84,7 @@ unevaluated.
 - U. Brandes, *A faster algorithm for betweenness centrality*, J. Math. Sociology **25** (2001) 163-177.
 - Source: [`src/graph/gmet_centrality.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_centrality.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

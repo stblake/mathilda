@@ -45,7 +45,7 @@ types (`Byte`, `Character`, `Expression`, `Number`, `Real`, `Record`, `String`,
 its own it simply returns itself. Past end of file the reader returns `EndOfFile`.
 Contrast `Byte`, which returns the raw integer code 0-255 rather than a string.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

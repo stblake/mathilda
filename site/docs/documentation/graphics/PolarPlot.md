@@ -99,6 +99,7 @@ accepted but its polar grid overlay is not yet rendered (see
 
 - Source: [`src/graphics/polarplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/polarplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 
 ## Notes & additional examples

@@ -15,42 +15,59 @@ solves a system.
 
 **`NDSolve[eqns, u[x], {x, xmin, xmax}]`**
 
-gives u\[x\] -\> InterpolatingFunction\[...\]\[x\]. Higher-order equations (u''\[x\] == ...) are reduced to first order.
+gives u\[x\] -\> InterpolatingFunction\[...\]\[x\]. Higher-order equations (u''\[x\] == ...) are reduced to first order. Conditions at two or more points (u\[0\] == 0, u'\[1\] == 0), or coupling values (u\[0\] + u'\[0\] == 1, u\[0\] == u\[1\]), pose a boundary-value problem, solved by shooting with Newton's method. WhenEvent\[event, action\] items among eqns are events (see WhenEvent).
 
 **`NDSolve[eqns, u, {t, tmin, tmax}, {x, xmin, xmax}]`**
 
-solves a partial differential equation over a rectangular region by the method of lines, giving a 2-D InterpolatingFunction applied as u\[t, x\]. Options: Method, WorkingPrecision, AccuracyGoal, PrecisionGoal, MaxSteps, MaxStepSize, MaxStepFraction, StartingStepSize, InterpolationOrder, StepMonitor, EvaluationMonitor.
+solves a partial differential equation over a rectangular region by the method of lines, giving a 2-D InterpolatingFunction applied as u\[t, x\]. The arguments are evaluated (equations may be held in a symbol). At WorkingPrecision above machine precision the Automatic method is a Taylor-series integrator when the right-hand side is elementary. Options: Method, WorkingPrecision, AccuracyGoal, PrecisionGoal, MaxSteps, MaxStepSize, MaxStepFraction, StartingStepSize, InterpolationOrder, StepMonitor, EvaluationMonitor.
 
-## Examples (11)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (3)
 
 ```mathematica
-In[1]:= sol = NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}]; y[1] /. sol
-Out[1]= {0.367879}
+In[1]:= (y /. First[NDSolve[{y'[t] == y[t], y[0] == 1, WhenEvent[y[t] == 2, "StopIntegration"]}, y, {t, 0, 5}]])["Domain"]
+Out[1]= {{0.0, 0.693147}}
+
+In[2]:= Reap[NDSolve[{y''[t] == -y[t], y[0] == 1, y'[0] == 0, WhenEvent[y[t] == 0, Sow[t]]}, y, {t, 0, 10}]][[2]]
+Out[2]= {{1.5708, 4.71239, 7.85398}}
+```
+
+Bouncing ball
+
+```mathematica
+In[3]:= NDSolve[{y''[t] == -9.8, y[0] == 1, y'[0] == 0, WhenEvent[y[t] == 0, y'[t] -> -0.9 y'[t]]}, y, {t, 0, 2}]
+Out[3]= {{y -> InterpolatingFunction[{{0.0, 2.0}}, <>]}}
+```
+
+### Scope (4)
+
+```mathematica
+In[4]:= sol = NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}]; y[1] /. sol
+Out[4]= {0.367879}
 ```
 
 = Cos[3]
 
 ```mathematica
-In[2]:= NDSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[0] == 0}, y, {x, 0, 6}]; y[3.0] /. %
-Out[2]= y[3.0]
+In[5]:= NDSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[0] == 0}, y, {x, 0, 6}]; y[3.0] /. %
+Out[5]= ReplaceAll[y[3.0], Out[-1]]
 ```
 
 Circle: {Cos t, -Sin t}
 
 ```mathematica
-In[3]:= NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 6}]
-Out[3]= {{x -> InterpolatingFunction[{{0.0, 6.0}}, <>], y -> InterpolatingFunction[{{0.0, 6.0}}, <>]}}
+In[6]:= NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 6}]
+Out[6]= {{x -> InterpolatingFunction[{{0.0, 6.0}}, <>], y -> InterpolatingFunction[{{0.0, 6.0}}, <>]}}
 ```
 
 Wave equation u_tt = u_xx (default adaptive DOPRI5)
 
 ```mathematica
-In[4]:= NDSolve[{D[u[t, x], {t, 2}] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], Derivative[1, 0][u][0, x] == 0, u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.5}, {x, 0, 1}]
-Out[4]= {{u -> InterpolatingFunction[{{0.0, 0.5}, {0.0, 1.0}}, <>]}}
+In[7]:= NDSolve[{D[u[t, x], {t, 2}] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], Derivative[1, 0][u][0, x] == 0, u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.5}, {x, 0, 1}]
+Out[7]= {{u -> InterpolatingFunction[{{0.0, 0.5}, {0.0, 1.0}}, <>]}}
 ```
 
 ### Options (3)
@@ -58,20 +75,20 @@ Out[4]= {{u -> InterpolatingFunction[{{0.0, 0.5}, {0.0, 1.0}}, <>]}}
 Stiff
 
 ```mathematica
-In[5]:= NDSolve[{y'[x] == -1000 (y[x] - Cos[x]) - Sin[x], y[0] == 1}, y, {x, 0, 3}, Method -> "BackwardEuler"]
-Out[5]= {{y -> InterpolatingFunction[{{0.0, 3.0}}, <>]}}
+In[8]:= NDSolve[{y'[x] == -1000 (y[x] - Cos[x]) - Sin[x], y[0] == 1}, y, {x, 0, 3}, Method -> "BackwardEuler"]
+Out[8]= {{y -> InterpolatingFunction[{{0.0, 3.0}}, <>]}}
 ```
 
 ```mathematica
-In[6]:= NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}, WorkingPrecision -> 30, PrecisionGoal -> 22, MaxSteps -> 200000]
-Out[6]= {{y -> InterpolatingFunction[{{0.0, 1.0}}, <>]}}
+In[9]:= NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}, WorkingPrecision -> 30, PrecisionGoal -> 22, MaxSteps -> 200000]
+Out[9]= {{y -> InterpolatingFunction[{{0.*^-30, 1.00000000000000000000000000000}}, <>]}}
 ```
 
 Heat equation u_t = u_xx, Dirichlet, method of lines
 
 ```mathematica
-In[7]:= sol = NDSolve[{D[u[t, x], t] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.05}, {x, 0, 1}, Method -> "BDF"]; u[0.05, 0.5] /. sol
-Out[7]= {0.610498}
+In[10]:= sol = NDSolve[{D[u[t, x], t] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.05}, {x, 0, 1}, Method -> "BDF"]; u[0.05, 0.5] /. sol
+Out[10]= {0.610498}
 ```
 
 ### Applications (4)
@@ -79,29 +96,29 @@ Out[7]= {0.610498}
 The solution is returned as an InterpolatingFunction
 
 ```mathematica
-In[8]:= NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}]
-Out[8]= {{y -> InterpolatingFunction[{{0.0, 1.0}}, <>]}}
+In[11]:= NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}]
+Out[11]= {{y -> InterpolatingFunction[{{0.0, 1.0}}, <>]}}
 ```
 
 Y[1] = E
 
 ```mathematica
-In[9]:= First[y[1] /. NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}]]
-Out[9]= 2.71828
+In[12]:= First[y[1] /. NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}]]
+Out[12]= 2.71828
 ```
 
 A second-order ODE: y = Sin[x]
 
 ```mathematica
-In[10]:= First[y[1.5] /. NDSolve[{y''[x] + y[x] == 0, y[0] == 0, y'[0] == 1}, y, {x, 0, 10}]]
-Out[10]= 0.997495
+In[13]:= First[y[1.5] /. NDSolve[{y''[x] + y[x] == 0, y[0] == 0, y'[0] == 1}, y, {x, 0, 10}]]
+Out[13]= 0.997495
 ```
 
 A first-order system: x = Cos[t]
 
 ```mathematica
-In[11]:= First[x[1] /. NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 10}]]
-Out[11]= 0.540302
+In[14]:= First[x[1] /. NDSolve[{x'[t] == y[t], y'[t] == -x[t], x[0] == 1, y[0] == 0}, {x, y}, {t, 0, 10}]]
+Out[14]= 0.540302
 ```
 
 ## Performance
@@ -184,20 +201,21 @@ integration failures (`ndsz`/`ndcf`/`nrnum`/maxsteps) report through
 `mth_message` and return the partial solution where one exists. `NDSolve` is
 `HoldAll`.
 
-**Attributes:** `HoldAll`, `Protected`.
+**Attributes:** `Protected`.
 
 ## References
 
-**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Derivative](../../calculus/Derivative/), [Dt](../../calculus/Dt/), [Interpolation](../../functional-programming/Interpolation/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [ComplexExpand](../../arithmetic/ComplexExpand/)
+**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [HoldAll](../../expression-information/HoldAll/), [Block](../../scoping-constructs/Block/), [Derivative](../../calculus/Derivative/), [Dt](../../calculus/Dt/), [Interpolation](../../functional-programming/Interpolation/), [AccuracyGoal](../../other-advanced/AccuracyGoal/)
 
 - J. R. Dormand and P. J. Prince, *A family of embedded Runge–Kutta formulae*, J. Comput. Appl. Math. **6** (1980) 19–26.
 - E. Hairer, S. P. Nørsett and G. Wanner, *Solving Ordinary Differential Equations I: Nonstiff Problems*, 2nd ed. (Springer, 1993) — the initial-step heuristic (§II.4).
 - B. Fornberg, *Generation of finite difference formulas on arbitrarily spaced grids*, Math. Comp. **51** (1988) 699–706 — the method-of-lines spatial stencils.
 - Source: [`src/numerical_calculus/ndsolve.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/ndsolve.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
-- Tests: [`tests/test_ndsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve.c)
-- Tests: [`tests/test_ndsolve_classical.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_classical.c)
-- Tests: [`tests/test_ndsolve_pde.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_pde.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_findroot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findroot.c)
 
 ## Notes & additional examples
 

@@ -63,7 +63,7 @@ suppresses ticks and labels, and a `{{l, r}, {b, t}}` nesting is read per edge.
 frame; with `Frame -> False` there are no frame edges to tick. The symbol itself
 performs no computation — all behaviour is in the renderer's reading of the rule.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

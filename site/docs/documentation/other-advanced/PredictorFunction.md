@@ -5,9 +5,9 @@
 
 ## Description
 
-**`PredictorFunction[method, coefficients, featureCount]`**
+**`PredictorFunction[method, params, featureCount, extra]`**
 
-is the fitted object Predict returns. Apply it to a feature vector to get a prediction, or to "Method", "Coefficients" or "FeatureCount" to read it. A one-feature model also accepts a bare scalar.
+is the fitted object Predict returns: method "LinearRegression" (params the coefficients, intercept first; extra 0) or "NearestNeighbors" (params the training rows; extra the neighbour count). Apply it to a feature vector to get a prediction, or to "Method", "Coefficients", "FeatureCount" or "Properties" to read it (NearestNeighbors also "NeighborCount" and "TrainingData"). A one-feature model also accepts a bare scalar.
 
 ## Examples (4)
 

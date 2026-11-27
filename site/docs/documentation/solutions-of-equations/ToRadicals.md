@@ -60,10 +60,10 @@ In[8]:= ToRadicals[Root[#^2 + # - 1 &, 1]]
 Out[8]= 1/2 (-1 - Sqrt[5])
 
 In[9]:= ToRadicals[Root[1 + #1 + #1^3 &, 1]]
-Out[9]= -1/3 ((1/2 (27 + 3 Sqrt[93]))^(1/3) - 3/(1/2 (27 + 3 Sqrt[93]))^(1/3))
+Out[9]= 1/3 (3/(1/2 (27 + 3 Sqrt[93]))^(1/3) - (1/2 (27 + 3 Sqrt[93]))^(1/3))
 
 In[10]:= ToRadicals[Solve[x^3 - 2 == 0, x]]
-Out[10]= {{x -> 2^(1/3)}, {x -> -(-1)^(1/3) 2^(1/3)}, {x -> (-1)^(2/3) 2^(1/3)}}
+Out[10]= {{x -> -(-2)^(1/3)}, {x -> 2^(1/3)}, {x -> (-1)^(2/3) 2^(1/3)}}
 ```
 
 ## Algorithm
@@ -122,7 +122,12 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
 
 **Complexity / limits.** Closed forms exist only up to degree 4 (Abel–Ruffini); degree ≥ 5 is supported solely for binomials. Root selection costs one numeric `Root` evaluation per node.
 
+- **Canonical order is decided on values, not roundoff (v0.6040).** The numeric path sorts its QR eigenvalue estimates before Newton refinement, and compares Re and |Im| within the estimates' accuracy (2^-30 relative from LAPACK, half the working precision from MPFR QR). Roots on the imaginary axis and conjugate pairs therefore take the same index on every LAPACK build: `Root[49 + 18 #^2 + #^4 &, 4]` is `3.83 I` everywhere.
+
 - `Protected`.
+- A polynomial with inexact coefficients gives the root's numerical value
+  (`ToRadicals[Root[#^3 - 2.0 &, 1]]` is `1.25992`), not a Cardano form whose
+  rounding would leave a spurious imaginary part.
 - Closed-form radicals are always returned when the polynomial has degree
   at most four — linear (trivial), quadratic (`Sqrt`), cubic (Cardano), and
   quartic (Ferrari via the depressed quartic + resolvent cubic).
@@ -131,7 +136,7 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
   by `(-1)^(2 (k-1) / n)`.
 - Other Root objects of degree ≥ 5 are returned unchanged — the system
   makes no attempt at decomposition or solvable-Galois detection (cf.
-  Mathematica's note "ToRadicals cannot find them").
+  The reference's note "ToRadicals cannot find them").
 - The k-th radical root is selected to agree with `N[Root[poly, k]]`'s
   canonical ordering (real-first ascending, complex by `Re` / `|Im|` /
   negative-`Im` first) — each formula's natural emission order is
@@ -139,7 +144,7 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
   When the polynomial carries parametric coefficients (no numericalisation
   possible), the natural per-formula index `k - 1` is used and the result
   is allowed to disagree with `expr` for some parameter values, matching
-  Mathematica's `nongen` behaviour.
+  the reference's `nongen` behaviour.
 - Walks its argument recursively, so `Root[..]` nodes inside `List`,
   `Equal`, `Less`, `Greater`, `And`, `Or`, `Not`, `Implies`, ... thread
   automatically — every `Root` anywhere in the tree is processed
@@ -151,11 +156,14 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Less](../../comparisons/Less/), [Greater](../../comparisons/Greater/), [Implies](../../control-flow/Implies/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Less](../../comparisons/Less/), [Greater](../../comparisons/Greater/), [And](../../control-flow/And/)
 
 - G. Cardano, *Ars Magna*, 1545 (cubic); L. Ferrari (quartic resolvent, via Cardano).
 - Source: [`src/radicals.c`](https://github.com/stblake/mathilda/blob/main/src/radicals.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_factor_extension.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_extension.c)
+- Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
 - Tests: [`tests/test_radicals.c`](https://github.com/stblake/mathilda/blob/main/tests/test_radicals.c)
 
 ## Notes & additional examples

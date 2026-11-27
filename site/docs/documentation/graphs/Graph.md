@@ -101,6 +101,8 @@ Out[17]= {5, 7}
 **Malformed input** is returned unevaluated (a self-loop, a duplicate edge, an
 endpoint missing from the vertex list, a weight list of the wrong length):
 
+- `Graph[g]` of a graph `g` is `g` itself.
+
 ## Algorithm
 
 construct.c - builtin_graph: normalize, derive, validate, canonicalize.
@@ -212,14 +214,14 @@ the already-canonical case returns `NULL` to reach a fixed point.
 
 ## References
 
-**See also:** [FindMaximumFlow](../../graphs/FindMaximumFlow/), [Rule](../../assignment-and-rules/Rule/), [EdgeWeight](../../graphs/EdgeWeight/), [List](../../other-advanced/List/), [GraphDistance](../../graphs/GraphDistance/), [FindShortestPath](../../graphs/FindShortestPath/), [FindSpanningTree](../../graphs/FindSpanningTree/), [EdgeDelete](../../graphs/EdgeDelete/)
+**See also:** [VertexList](../../graphs/VertexList/), [VertexCount](../../graphs/VertexCount/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [FindMaximumFlow](../../graphs/FindMaximumFlow/), [Rule](../../assignment-and-rules/Rule/), [EdgeWeight](../../graphs/EdgeWeight/), [List](../../other-advanced/List/), [GraphDistance](../../graphs/GraphDistance/)
 
 - Source: [`src/graph/construct.c`](https://github.com/stblake/mathilda/blob/main/src/graph/construct.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
-- Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples
 

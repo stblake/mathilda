@@ -23,27 +23,31 @@ In[2]:= TrigToExp[ArcSin[x]]
 Out[2]= -I Log[I x + Sqrt[1 - x^2]]
 
 In[3]:= TrigToExp[{Sin[x], Cos[x], Tan[x]}]
-Out[3]= {(-1/2*I) E^(I x) + (1/2*I) E^(-I x), 1/2 E^(-I x) + 1/2 E^(I x), -(I E^(I x))/(E^(-I x) + E^(I x)) + (I E^(-I x))/(E^(-I x) + E^(I x))}
+Out[3]= {(1/2*I) E^(-I x) + (-1/2*I) E^(I x), 1/2 E^(-I x) + 1/2 E^(I x), (I E^(-I x))/(E^(-I x) + E^(I x)) - (I E^(I x))/(E^(-I x) + E^(I x))}
 ```
 
 ### Applications (5)
 
 ```mathematica
 In[4]:= TrigToExp[Sin[x]]
-Out[4]= (-1/2*I) E^(I x) + (1/2*I) E^(-I x)
+Out[4]= (1/2*I) E^(-I x) + (-1/2*I) E^(I x)
 
 In[5]:= TrigToExp[Cos[x]]
 Out[5]= 1/2 E^(-I x) + 1/2 E^(I x)
 
 In[6]:= TrigToExp[Cosh[x]]
-Out[6]= 1/2 E^x + 1/2 E^(-x)
+Out[6]= 1/(2 E^x) + 1/2 E^x
 
 In[7]:= TrigToExp[ArcTan[x]]
-Out[7]= (-1/2*I) Log[1 + I x] + (1/2*I) Log[1 - I x]
+Out[7]= (1/2*I) Log[1 - I x] + (-1/2*I) Log[1 + I x]
 
 In[8]:= TrigToExp[ArcSin[x]]
 Out[8]= -I Log[I x + Sqrt[1 - x^2]]
 ```
+
+## Options & behaviour
+
+A wrong argument count prints TrigToExp::argx (ExpToTrig likewise).
 
 ## Implementation notes
 
@@ -68,7 +72,7 @@ Expand`, which costs 30–130 ms on Tan-rich inputs.
 - Operates on both circular and hyperbolic functions, and their inverses.
 - Rewrites recursively, including trig heads nested inside the *argument* of an
   outer trig head — e.g. `TrigToExp[Sin[Cos[x]]]` exponentializes the inner
-  `Cos[x]` as well, matching Wolfram Language semantics.
+  `Cos[x]` as well, matching the reference semantics.
 - Automatically threads over lists, equations, inequalities, and logic functions.
 
 **Attributes:** `Listable`, `Protected`.
@@ -77,7 +81,7 @@ Expand`, which costs 30–130 ms on Tan-rich inputs.
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
 - Tests: [`tests/test_cherry_ei.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_ei.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_simp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_simp.c)
-- Tests: [`tests/test_trigexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigexpand.c)

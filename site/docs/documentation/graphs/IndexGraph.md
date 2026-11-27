@@ -56,6 +56,10 @@ In[7]:= EdgeList[IndexGraph[CycleGraph[4], 10]]
 Out[7]= {10 <-> 11, 11 <-> 12, 12 <-> 13, 13 <-> 10}
 ```
 
+## Options & behaviour
+
+- The first label `r` may be a BigInt, and `r + n - 1` may pass `2^63`: the labels are then BigInts (`IndexGraph[g, 2^70]`).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_index_graph` handles `IndexGraph[g]` and `IndexGraph[g, r]` with `r` a machine integer (default 1). Vertex `i` of `VertexList[g]` is renamed to the integer `r + i`, so the vertices become `r, r+1, ...` in their existing order. Every edge is rebuilt from the same endpoint indices with its own directedness, so orientation and edge order are preserved, and any `EdgeWeight` list is copied across. An offset that would overflow `int64` leaves the call unevaluated.
@@ -75,6 +79,7 @@ Out[7]= {10 <-> 11, 11 <-> 12, 12 <-> 13, 13 <-> 10}
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

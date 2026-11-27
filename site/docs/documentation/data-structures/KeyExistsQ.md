@@ -63,20 +63,20 @@ of rules; it is a `*Q` predicate and otherwise always answers a Boolean.
   construct (`_`, `x_h`, `Alternatives`, `Except`, `PatternTest`, `Condition`,
   ...) is matched against every key.
 - `KeyExistsQ` never treats its key as a pattern: `KeyExistsQ[a, _]` looks for
-  the literal key `_`, as in Mathematica.
+  the literal key `_`, as in the reference.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [KeyMemberQ](../../data-structures/KeyMemberQ/), [KeyFreeQ](../../data-structures/KeyFreeQ/)
+**See also:** [KeyMemberQ](../../data-structures/KeyMemberQ/), [KeyFreeQ](../../data-structures/KeyFreeQ/), [PatternSequence](../../other-advanced/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/), [Shortest](../../pattern-matching/Shortest/), [KeyValuePattern](../../data-structures/KeyValuePattern/)
 
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_compile_assoc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_assoc.c)
-- Tests: [`tests/test_parallelmixedtower.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parallelmixedtower.c)
+- Tests: [`tests/test_bronstein_divisors_torsion.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_divisors_torsion.c)
+- Tests: [`tests/test_bronstein_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_nf.c)
 
 ## Notes & additional examples
 

@@ -67,6 +67,8 @@ Out[8]= {8, -4, -4, 1}
 > `LatticeReduce`, reusing its exact Gaussian-rational LLL kernel
 > (`lll_reduce`, extended to report `minᵢ |b*ᵢ|²`).
 
+- An exact numeric bound `d` (`Sqrt[5]`, `Pi`) is read at machine precision; the bound test allows a relative `10^-12`, so a relation of norm exactly `Sqrt[5]` qualifies.
+
 ## Algorithm
 
 latticereduce.c
@@ -152,9 +154,9 @@ SPEC.md S4.1).
   `B = √(M² / (1 + n/4))` on the norm of *any* integer relation (`M² =
   minᵢ |b*ᵢ|²`), conditional on the numeric evaluation being correct to
   precision. `B` drives the no-relation diagnostics. Because this is the
-  LLL bound (not the tighter PSLQ bound Wolfram reports), it is
+  LLL bound (not the tighter PSLQ bound the reference reports), it is
   conservative: near the minimal-relation norm Mathilda may return the
-  relation with a `lgrelb` message where Wolfram proves nonexistence.
+  relation with a `lgrelb` message where the reference proves nonexistence.
 - Relations are returned up to sign and (for complex input) up to a
   Gaussian-unit multiple — `{a}`, `{-a}`, and `{I a}` are all valid null
   vectors.
@@ -171,13 +173,15 @@ SPEC.md S4.1).
 
 ## References
 
-**See also:** [LatticeReduce](../../linear-algebra/LatticeReduce/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [$MachinePrecision](../../expression-information/$MachinePrecision/)
+**See also:** [LatticeReduce](../../linear-algebra/LatticeReduce/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [$MachinePrecision](../../expression-information/$MachinePrecision/), [Pi](../../mathematical-constants/Pi/)
 
 - A. K. Lenstra, H. W. Lenstra, L. Lovász, "Factoring Polynomials with Rational Coefficients", Mathematische Annalen 261 (1982).
 - Henri Cohen, *A Course in Computational Algebraic Number Theory* (Springer, 1993).
 - Source: [`src/linalg/latticereduce.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/latticereduce.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_findintegernullvector.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findintegernullvector.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

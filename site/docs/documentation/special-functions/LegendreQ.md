@@ -20,7 +20,7 @@ gives the Legendre function of type a (a in
 <details>
 <summary>Notes</summary>
 
-{1, 2, 3}, default 1). For integer n the explicit closed form P\_n(x) (Log\[1+x\] - Log\[1-x\])/2 + v\_n(x) is generated; a non-integer order with an inexact argument on the cut (|x| \< 1) evaluates numerically at machine or arbitrary (MPFR) precision, real or complex. D\[LegendreQ\[n,x\],x\] and the origin Series are supported. Listable.
+{1, 2, 3}, default 1). For integer n the explicit closed form P\_n(x) (Log\[1+x\] - Log\[1-x\])/2 + v\_n(x) is generated; a non-integer degree or order with an inexact argument evaluates numerically at machine or arbitrary (MPFR) precision, real or complex, inside or outside (-1, 1). D\[LegendreQ\[n,x\],x\] and the origin Series are supported. Listable.
 
 </details>
 
@@ -32,7 +32,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= LegendreQ[2, x]
-Out[1]= -3/2 x + (1/2 Log[1 + x] - 1/2 Log[1 - x]) (-1/2 + 3/2 x^2)
+Out[1]= -3/2 x + (-1/2 + 3/2 x^2) (-1/2 Log[1 - x] + 1/2 Log[1 + x])
 
 In[2]:= LegendreQ[2, 0.5]
 Out[2]= -0.818663
@@ -41,7 +41,7 @@ In[3]:= LegendreQ[3, 2.]
 Out[3]= 0.00487112 - 26.7035*I
 
 In[4]:= LegendreQ[1/2, 0]
-Out[4]= -(Gamma[3/4] Sqrt[Pi])/(2 Sqrt[2] Gamma[5/4])
+Out[4]= -(Sqrt[Pi] Gamma[3/4])/(2 Sqrt[2] Gamma[5/4])
 ```
 
 ### Applications (10)
@@ -50,21 +50,21 @@ The second-kind solution carries a logarithm
 
 ```mathematica
 In[5]:= LegendreQ[0, x]
-Out[5]= 1/2 Log[1 + x] - 1/2 Log[1 - x]
+Out[5]= -1/2 Log[1 - x] + 1/2 Log[1 + x]
 ```
 
 P_2(x) L(x) plus a polynomial
 
 ```mathematica
 In[6]:= LegendreQ[2, x]
-Out[6]= -3/2 x + (1/2 Log[1 + x] - 1/2 Log[1 - x]) (-1/2 + 3/2 x^2)
+Out[6]= -3/2 x + (-1/2 + 3/2 x^2) (-1/2 Log[1 - x] + 1/2 Log[1 + x])
 ```
 
 High precision from the closed form
 
 ```mathematica
 In[7]:= N[LegendreQ[3, 1/3], 30]
-Out[7]= 0.2476922409970481777113045678512
+Out[7]= 0.247692240997048177711304567851
 ```
 
 Listable, machine kernel
@@ -99,7 +99,7 @@ An exact value at the origin for non-integer order
 
 ```mathematica
 In[12]:= LegendreQ[1/2, 0]
-Out[12]= -(Gamma[3/4] Sqrt[Pi])/(2 Sqrt[2] Gamma[5/4])
+Out[12]= -(Sqrt[Pi] Gamma[3/4])/(2 Sqrt[2] Gamma[5/4])
 ```
 
 Non-integer order on the cut, by two Frobenius 2F1 series
@@ -113,7 +113,7 @@ Non-integer order off the cut: stays unevaluated
 
 ```mathematica
 In[14]:= LegendreQ[1.5, 2.]
-Out[14]= LegendreQ[1.5, 2.0]
+Out[14]= 0.0451587 - 5.09557*I
 ```
 
 ## Algorithm
@@ -207,15 +207,16 @@ through the same kernel.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Log](../../elementary-functions/Log/), [LegendreP](../../special-functions/LegendreP/)
+**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [ArcTanh](../../elementary-functions/ArcTanh/), [Log](../../elementary-functions/Log/), [LegendreP](../../special-functions/LegendreP/)
 
 - DLMF §14 — Legendre functions of the second kind (§14.3, §14.5.22, §14.7, §14.10.3).
 - W. Kahan, Branch cuts for complex elementary functions, in The State of the Art in Numerical Analysis (1987) — the cancellation-free Q_0.
 - Source: [`src/special_functions/legendre.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/legendre.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_dsolve_m14_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m14_stress.c)
 - Tests: [`tests/test_legendre_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_legendre_machine.c)
-- Tests: [`tests/test_legendreq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_legendreq.c)
 
 ## Notes & additional examples
 

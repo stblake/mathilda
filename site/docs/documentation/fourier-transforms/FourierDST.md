@@ -98,8 +98,10 @@ direct delegation to `builtin_fourier_dst` (real→real, no complex wrapper).
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.
 - Source: [`src/fourier.c`](https://github.com/stblake/mathilda/blob/main/src/fourier.c)
 - Specification: [`docs/spec/builtins/fourier-transforms.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/fourier-transforms.md)
+- Tests: [`tests/test_audit_fourier_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_fourier_transforms.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_fourier.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fourier.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

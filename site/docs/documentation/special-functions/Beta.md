@@ -82,7 +82,7 @@ Arbitrary precision through the Gamma ratio
 
 ```mathematica
 In[9]:= N[Beta[22/10, 33/10], 50]
-Out[9]= 0.0564856913732825668070517540044914293695377770152413
+Out[9]= 0.056485691373282566807051754004491429369537777015241
 ```
 
 The incomplete beta terminates when b is a positive integer
@@ -171,10 +171,10 @@ The incomplete form uses `Beta[z, a, b] = z^a/a · 2F1(a, 1-b; a+1; z)` through 
 - DLMF §8.17 — the incomplete beta function B_z(a,b) and its relation to the Gauss hypergeometric function.
 - Source: [`src/special_functions/beta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/beta.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_beta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_beta.c)
+- Tests: [`tests/test_betaregularized.c`](https://github.com/stblake/mathilda/blob/main/tests/test_betaregularized.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_gamma_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gamma_machine.c)
-- Tests: [`tests/test_integrate_beta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_beta.c)
 
 ## Notes & additional examples
 

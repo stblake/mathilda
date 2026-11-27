@@ -70,14 +70,14 @@ Out[8]= 5
 - `Protected`. A non-graph first argument is left unevaluated.
 - A list always means a list of vertices; to add a vertex that is itself a list,
   wrap it in another list (`VertexAdd[g, {{1, 2}}]`).
-- Vertex and edge orders follow Mathematica 15. Existing weights are kept.
+- Vertex and edge orders follow the reference. Existing weights are kept.
 - Shared conventions of the graph-editing family (`VertexAdd`, `VertexDelete`,
   `EdgeAdd`, `EdgeDelete`, `Subgraph`, `NeighborhoodGraph`, `VertexReplace`,
   `EdgeRules`, `VertexIndex`, `EdgeIndex`, `IndexGraph`), the transforms, set
   operations, predicates and cycle/path finders: implemented in
   `src/graph/gops_*.c` (header `src/graph/graph_ops.h`). Every head leaves a
   non-graph argument unevaluated (the `*Q` predicates give `False`). Orders —
-  of vertices, of edges, of cycle edges — follow Mathematica 15 unless a
+  of vertices, of edges, of cycle edges — follow the reference unless a
   deviation is listed.
 - Performance: every edit is an integer pass over the validated-graph memo's
   endpoint arrays: `O(V + E)` plus one hash per argument item, with vertex, edge
@@ -85,12 +85,12 @@ Out[8]= 5
   (`graph_memo_seed`) from the endpoint arrays already computed and stamped as
   evaluated, so returning a graph costs one vertex hash per vertex — not a full
   re-validation — and the first accessor on the result is a memo hit. At `10^5`
-  vertices the edits run in 4–16 ms: 8–200x faster than Mathematica 15 (warm
+  vertices the edits run in 4–16 ms: 8–200x faster than the reference (warm
   and cold) and 20–60x faster than networkx (`benchmarks/93-graph-ops-editing`).
 - Deviation (whole editing family): Mathilda graphs are simple, so an edit whose
   result would have a self-loop or parallel edges — `EdgeAdd` of an existing
   edge, `VertexReplace` merging two adjacent vertices — is left unevaluated
-  (Mathematica returns a multigraph).
+  (the reference returns a multigraph).
 
 **Attributes:** `Protected`.
 
@@ -100,6 +100,7 @@ Out[8]= 5
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 
 ## Notes & additional examples

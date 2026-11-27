@@ -63,7 +63,7 @@ Each squared factor resolved by a CAD sign proof
 
 ```mathematica
 In[8]:= Refine[Sqrt[(a + b)^2 (a - b)^2], a > b > 0]
-Out[8]= (a + b) (a - b)
+Out[8]= (a - b) (a + b)
 ```
 
 Sign of a compound polynomial on an interval
@@ -114,6 +114,12 @@ Undecided: true for x > 1 only, so the predicate is returned unchanged
 In[15]:= Refine[x^2 > 1, x > 0]
 Out[15]= x^2 > 1
 ```
+
+## Options & behaviour
+
+**Wave 4 G8.** Boole[c] and ConditionalExpression[v, c] whose condition the assumptions decide are settled: Boole to 1 / 0, the conditional to v / Undefined (`Refine[Boole[x > 0], x > 0]` is 1). Simplify with assumptions does the same first.
+
+**Wave 5 (2026-11).** `Max`/`Min` with an argument the assumptions prove dominates the rest refine to it; a `Piecewise` case the assumptions decide is taken or dropped; `Sqrt[x^(2k)]` is `Abs[x]^k` for real `x` (so `Sqrt[x^4]` is `x^2`); `NotElement` is decided as the negation of `Element`.
 
 ## Algorithm
 
@@ -222,9 +228,17 @@ expressions rather than machine numbers.
   `Log[x rest] -> Log[x] + Log[rest]` (positive `x`), `Sin[k Pi] -> 0` and
   `Cos[x + k Pi] -> (-1)^k Cos[x]` (integer `k`), `ArcTan[Tan[x]] -> x` on the
   principal domain, `Re`/`Im`/`Conjugate`/`Arg`/`Abs` of real-symbol expressions
-  (e.g. `Abs[a + b I] -> Sqrt[a^2 + b^2]`),
+  (e.g. `Abs[a + b I] -> Sqrt[a^2 + b^2]`), `Re[z] -> z` / `Im[z] -> 0` for a
+  provably-real `z`, with `Re`/`Im` distributed over the provably-real terms of a
+  sum. So `Refine[Re[Log[b]], b > 0]` is `Log[b]`, not the sign-agnostic
+  `Log[b^2]/2`, and `Refine[Re[-I Pi - Log[a] + Log[b]], a > 0 && b > 0]` is
+  `-Log[a] + Log[b]`,
   `Floor`/`Ceiling`/`Round`/`IntegerPart`/`FractionalPart` and `Mod` under
-  integer / interval / modular facts. The per-symbol rule synthesis is pruned to
+  integer / interval / modular facts. A `DirectedInfinity[d]` whose direction
+  has a decidable sign settles to its canonical form
+  (`Refine[DirectedInfinity[1/(s - 1)], s > 1] -> Infinity`,
+  `DirectedInfinity[1 - s] -> -Infinity`); an undecidable direction is left
+  as it is. The per-symbol rule synthesis is pruned to
   the symbols the target actually uses, so a large assumption set does not
   overflow the rule buffer.
 - Predicate decisions: `Element[x, dom]` via the assumption-aware domain
@@ -237,6 +251,20 @@ expressions rather than machine numbers.
   inequalities are assumed real. The zero test is sound under coupling equality
   assumptions: it never reports a genuine identity as non-zero (it downgrades to
   undecided rather than sampling points the assumptions exclude).
+- `Arg[c r] -> Arg[c]` for a numeric constant `c` and a provably positive `r`
+  (a sum is factored first): `Refine[Arg[(-a - I Sqrt[3] a)/2], a > 0]` is
+  `-2/3 Pi`, `Refine[Arg[(-1 + I) a], a > 0]` is `3/4 Pi`.
+- The Reduce-backed sign proof behind `Sign`/`Abs`/`Arg`/`Sqrt[p^2]` runs only
+  on a provably real `p`. Over the reals, both `p > 0` and `p <= 0` are
+  unsatisfiable for a non-real `p`, so the proof was vacuous:
+  `Refine[Arg[-a + I a], a > 0]` was `0` and `Refine[Abs[-a + I a], a > 0]`
+  was `-a + I a`. A sign is now read only when the realness is provable.
+- Sign facts that follow by transitivity along an inequality chain are known
+  to the fast sign prover: `a > b > 0` (or `a > b && b > 0`) gives `a > 0`, so
+  `Refine[Sqrt[a^2], a > b > 0]` is `a`, `Refine[Abs[a], a >= b >= 1]` is `a`
+  and `Refine[Sqrt[a^2], a < b < 0]` is `-a`. A chain whose far end has no
+  known sign (`a > b` alone) decides nothing. The closure is computed once,
+  when the assumption context is built, so it costs no Reduce call per query.
 - Purely symbolic/structural: no packed/NDArray kernel and no `Compile[]`
   lowering (it returns symbolic expressions, not machine numbers).
 
@@ -248,8 +276,10 @@ expressions rather than machine numbers.
 
 - Source: [`src/refine.c`](https://github.com/stblake/mathilda/blob/main/src/refine.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)
-- Tests: [`tests/test_possiblezeroq_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_possiblezeroq_assumptions.c)
-- Tests: [`tests/test_refine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_refine.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
+- Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

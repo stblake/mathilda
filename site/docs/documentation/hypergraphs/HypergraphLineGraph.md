@@ -79,7 +79,7 @@ positive integer, else the call is left unevaluated.
   bounds the 1-line graph's size anyway.
 - `s` must be a positive integer; otherwise unevaluated.
 - Benchmark (experiment 96): 10⁵ hyperedges 47.0 ms warm / 48.5 ms cold
-  (Mathematica 819 ms, xgi 1117 ms).
+  (the reference 819 ms, xgi 1117 ms).
 
 **Attributes:** `Protected`.
 

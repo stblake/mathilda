@@ -72,6 +72,9 @@ list. (`DeleteDuplicates` in the same file does the order-preserving variant usi
 keyed on `expr_hash`/`expr_eq`.)
 
 - `Flat`, `OneIdentity`, `Protected`.
+- Without `SameTest`, duplicates are removed by hashing first and only the
+  distinct elements are sorted (v0.6052). This is O(total + unique log unique)
+  rather than a sort of every element.
 - All expressions must have the same head.
 - Result has the same head as the inputs.
 
@@ -83,10 +86,10 @@ keyed on `expr_hash`/`expr_eq`.)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_complement.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complement.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_dsolve_m62_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m62_stress.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 
 ## Notes & additional examples
 

@@ -62,7 +62,7 @@ original order rather than erroring.
 
 - `KeySort[assoc, p]` orders the keys exactly as `Sort[Keys[assoc], p]` would
   (the shared merge sort), so a `p` that does not evaluate to `False`/`-1`
-  leaves the order alone, as in Mathematica 15.
+  leaves the order alone, as in the reference.
 
 **Attributes:** `Protected`.
 
@@ -72,6 +72,7 @@ original order rather than erroring.
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
 
 ## Notes & additional examples
 

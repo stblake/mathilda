@@ -192,6 +192,114 @@ In[34]:= Limit[f[x], x -> 0]
 Out[34]= Limit[f[x], x -> 0]
 ```
 
+## Options & behaviour
+
+### Examples
+
+**v0.6033.** The Series layer settles a positive leading exponent whose coefficient mentions x only through logarithms: `Limit[x Log[1 - E^(-I x)], x -> 0]` is `0`.
+
+**Leading terms at a finite point.** After the Series layer, a limit at a
+finite point is read off the leading term `c (x - x0)^p` (`c` provably
+nonzero): `c` for `p = 0`, `0` for `p > 0`. The term is built structurally --
+products multiply leading terms, integer powers raise them, and a composition
+`F(G(x))` whose inner `G ~ b (x - x0)^q` vanishes (`q > 0`) has leading term
+`a b^s (x - x0)^(s q)` from `F(y) ~ a y^s` at `y = 0` (`s` an integer, `a`
+nonzero) -- and a truncated Series is used only for the sums that must cancel,
+to the order the cancellation needs. `Limit[f[g[x]]/g[f[x]], x -> 0]` for the
+ISSAC '97 problem 7 pair, both sides cancelling to `x^165`, is
+`2451447860952057740817096729600000000000000000000/801034487517232030831498951509084442801`
+in under a second. A factor with no term through order 64 that the zero tester
+also finds zero is identically zero (`Limit[(Sin[x]^2 + Cos[x]^2 - 1)/x^5, x -> 0]`
+is `0`).
+
+At a finite point the oscillatory layer runs only when some phase -- the
+argument of `Sin`/`Cos`/... or the imaginary exponent of `E^z` -- diverges
+there (`Sin[1/x]` at 0); a phase finite at the point cannot oscillate. The
+late small-argument rule `H[g] ~ g` (`Sin`, `Tan`, `ArcTan`, ...) is applied
+only to a multiplicative factor, where it is exact for the limit; inside a sum
+the dropped `O(g^3)` can be the leading term after cancellation.
+
+**One-sheet expansions.** With the side unknown, Series expands a composed
+branch point (`ArcTanh`, `Log` inside a sum) on the `x > x0` sheet, leaving
+`x` in its coefficients. When the value read off such an expansion is
+non-real or `Indeterminate`, the Series layer re-derives it per side, with
+`x < x0` or `x > x0` assumed. If that fails, the one-sheet value is kept only
+for `"FromAbove"` and infinite points. Real, zero and infinite values hold on
+every sheet and are used as they are. `Limit[2 ArcTanh[1 - 2 z] - Log[1 - z],
+z -> 1]` is `0` from either side (it was `2 I Pi` from below), and
+`Limit[Log[x - 1] - Log[1 - x], x -> 1]` is `-I Pi` from above and `I Pi`
+from below.
+
+**Hidden zeros in a leading coefficient.** A Series coefficient that is a
+closed-form constant but not a literal number is zero-tested before it is read
+as the leading term: Series keeps special-function values at their special
+points unnormalised, so `2 PolyGamma[2, 1] + 4 Zeta[3]` (zero) used to be read
+as a pole. `Limit[(LogGamma[1 + x] + EulerGamma x - Zeta[2] x^2/2 + Zeta[3]
+x^3/3)/x^4, x -> 0]` is `Pi^4/360` (it was `ComplexInfinity`). The Gruntz
+engine does the same for its coefficients in the slower scales, after the log
+scale is restored, so `Limit[(x^(x^x) - x)/(x^2 Log[x]^2), x -> 0, Direction ->
+"FromAbove"]` is `1` (it crashed).
+
+**Special-function asymptotics carry their remainder.** The leading-term
+rewrites of `Erfc`, `Gamma` (Stirling), incomplete `Gamma`, Hurwitz `Zeta` at
+`+Infinity` and `BesselJ`/`BesselY` at `0+` substitute `approx + c R`, `R` the
+order of the first dropped term and `c` a fresh symbol, unless the function is
+only a factor of the expression; a limit that depends on `c` depended on what
+was dropped and the rewrite declines. `Erfc` is expanded through Series at
+increasing order until the limit is free of `c`: `Limit[x^6 (Sqrt[Pi] x
+E^(x^2) Erfc[x] - 1 + 1/(2 x^2) - 3/(4 x^4)), x -> Infinity]` is `-15/8` (it
+was `Infinity`), `Limit[x^2 (Sqrt[Pi] x E^(x^2) Erfc[x] - 1), x -> Infinity]`
+is `-1/2` and `Limit[x (Gamma[x] E^x x^(1/2 - x)/Sqrt[2 Pi] - 1), x ->
+Infinity]` is `1/12` (both were `0`). `Gamma[A]/Gamma[B]` is `A^(A - B)`, not
+`x^(A - B)`. Under `Method -> "Gruntz"` the semi-tractable expansions carry the
+remainder as `+R` and `-R` and a value is accepted only when both agree.
+`HarmonicNumber[u]` with `u -> Infinity` is rewritten exactly as
+`PolyGamma[0, u + 1] + EulerGamma` (`HarmonicNumber[u, r]` as `Zeta[r] -
+Zeta[r, u + 1]`): `Limit[n^2 (HarmonicNumber[n] - Log[n] - EulerGamma -
+1/(2 n)), n -> Infinity]` is `-1/12`. `Limit[n (Zeta[1 + 1/n] - n -
+EulerGamma), n -> Infinity]` is `-StieltjesGamma[1]`.
+
+**Symbolic-point 0/0 under assumptions (v0.6492).** A denominator that
+vanishes only under the assumptions (a parameter radical, Abs or Log) is
+detected. Such a quotient is then resolved by L'Hôpital, up to three
+derivatives, ahead of Series:
+`Limit[(-a (x a^2)^(1/3) + Sqrt[2 x a^3 - x^4])/(a - (a x^3)^(1/4)), x -> a, Assumptions -> a > 0] = 16 a/9`.
+
+### One-sided limits at a branch cut (v0.6539)
+
+`Log[g]`, `Arg[g]`, `g^p` (p not an integer) and `ArcTan[u, v]` are
+discontinuous across their branch cut. When the cut passes through the limit
+point (`g` negative real there; `v = 0` with `u < 0`) and `g` is not real near
+the point, the limit depends on which side of the cut `g` approaches from: the
+sign `s` of `Im g` (of `v`) on the approach side, read from its leading term.
+On that side `Log[g] = Log[-g] + s I Pi`, `Arg[g] = Arg[-g] + s Pi`,
+`ArcTan[u, v] = ArcTan[-u, -v] + s Pi` and `g^p = (-g)^p E^(s I Pi p)`, each
+continuous at the point, so the limit is taken of that form. A two-sided limit
+takes both sides and is `Indeterminate` when they differ. A real `g`
+(`Log[x - 2]` at `x = 1`) stays on its cut and keeps the principal value.
+
+### ExpIntegralEi at an infinite argument off the real axis (v0.6539)
+
+`Ei(z) = -E1(-z) + I Pi Sign[Im z]` off the real axis, so as `Re z -> -Infinity`
+with `Im z` of one sign, `Ei(z) -> I Pi Sign[Im z]`, not 0. The Gruntz
+expansion of `Ei` now carries that connection constant, and the
+composition layer no longer folds `head[Limit[g]]` for a head whose two
+boundary values on a cut reaching infinity are finite and different
+(`ExpIntegralEi`, `CosIntegral`, `ArcTanh`) when `g` is not real.
+
+### ExpIntegralEi / CosIntegral / CoshIntegral at a zero of the argument (v0.6542)
+
+At `g = 0` these heads are `EulerGamma` plus a logarithm plus a convergent
+power series in `g`: `Ei[g] = EulerGamma + (Log[g] - Log[1/g])/2 + Sum g^k/(k k!)`
+(real on both sides of 0, since Ei is real on the negative axis),
+`Ci[g] = EulerGamma + Log[g] + ...`, `Chi[g] = EulerGamma + Log[g] + ...`. A limit
+at a zero of `g` substitutes the expansion truncated at two orders and accepts the
+result only when both agree. `Series[ExpIntegralEi[x], {x, 0, n}]` with no side
+given uses the two-sided log term; `Series` of `ExpIntegralEi[g]` with `g(x0) = 0`
+expands that representation.
+
+**Wave 5 (2026-11).** At `Infinity`, `Fibonacci` and `LucasL` of the variable are read in Binet form: `Limit[Fibonacci[n + 1]/Fibonacci[n], n -> Infinity]` is `GoldenRatio`.
+
 ## Algorithm
 
 ============================================================================ limit.c -- Symbolic limits for Mathilda. ============================================================================
@@ -334,6 +442,15 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   `Method -> Automatic`.
 - **Direction** selects the approach: `Reals`/`"TwoSided"` (default),
   `"FromAbove"` (or `-1`), `"FromBelow"` (or `+1`), or `Complexes`.
+- **Branch phases at a finite point** (v0.6162). When the Series layer's
+  expansion has coefficients that still depend on `x` — typically the branch
+  phase of a fractional power or Log of a vanishing base (`Sqrt[x^2]` expands
+  as `(Sqrt[x^2]/x) x`) — a one-sided limit re-expands with the side as an
+  assumption (`x > a` / `x < a`), which reduces the phase to a constant, and a
+  two-sided limit takes both sides and returns `Indeterminate` when they
+  differ: `Limit[Sqrt[x^2]/x, x -> 0, Direction -> 1]` = `-1`,
+  `Direction -> -1` = `1`, two-sided `Indeterminate`;
+  `Limit[Sqrt[1 - Cos[x]]/x, x -> 0, Direction -> 1]` = `-1/Sqrt[2]`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply
@@ -346,7 +463,11 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   - `"Series"` — Taylor / Laurent / Puiseux leading-term expansion.
   - `"LHospital"` — L'Hospital's rule with growth guardrails.
   - `"Asymptotic"` — dominant-term / `Log` / exponential reductions at
-    infinity, including `f^g` via `Exp[g Log f]`, and the compose-at-infinity
+    infinity (a summand dominates only when its EXACT growth exponent beats
+    every other summand's upper bound: `(1 - x)/x^2` is bounded by `x^1` but
+    grows like `x^-1`, so it does not dominate `1` in `Log[1 + (1 - x)/x^2]`,
+    whose split had wrapped by `2 Pi I` -- `Limit[3/32 (Log[1 + x + x^2] -
+    Log[1 - x + x^2]), x -> Infinity]` is `0`, not `-15/16 I Pi`), including `f^g` via `Exp[g Log f]`, and the compose-at-infinity
     rule: for `f[g(x)]` whose inner argument diverges to `±Infinity`, apply the
     builtin's own value at Infinity (`Erf[Infinity] = 1`, `Tanh[Infinity] = 1`,
     `ArcTan[Infinity] = Pi/2`, `Gamma[Infinity] = Infinity`, …). Functions that
@@ -491,7 +612,13 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
     Infinity`, and the compose / one-sided-pole cases follow
     (`Limit[Tanh[c x], x -> Infinity, Assumptions -> c < 0] = -1`,
     `Limit[c/x, x -> 0, Direction -> "FromBelow", Assumptions -> c < 0] =
-    Infinity`).
+    Infinity`). The coefficient's sign also reads through an affine threshold
+    and an integer power: `Limit[x^s Zeta[s, x], x -> Infinity, Assumptions ->
+    s > 1] = Infinity` (coefficient `1/(s - 1)`), never the non-canonical
+    `DirectedInfinity[1/(-1 + s)]`. A coefficient whose sign stays undecidable
+    is returned as `DirectedInfinity[c]` with the side of approach applied
+    (`Limit[c/x, x -> 0, Direction -> "FromBelow"] = DirectedInfinity[-c]`; a
+    two-sided odd pole is `ComplexInfinity`).
   - **growth ordering / divergent monomial** — a strict order fact ranks powers
     (`Limit[x^n/x^m, x -> Infinity, Assumptions -> n > m] = Infinity`), and a
     function of one divergent parametric monomial `x^a` (`a > 0`) is closed by
@@ -582,16 +709,16 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
 
 ## References
 
-**See also:** [Abs](../../arithmetic/Abs/), [Log](../../elementary-functions/Log/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Plus](../../arithmetic/Plus/), [Interval](../../other-advanced/Interval/), [TrigToExp](../../elementary-functions/TrigToExp/), [Expand](../../algebra/Expand/)
+**See also:** [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/), [Abs](../../arithmetic/Abs/), [Log](../../elementary-functions/Log/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Plus](../../arithmetic/Plus/), [Interval](../../other-advanced/Interval/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 3.
 - D. Gruntz, *On Computing Limits in a Symbolic Manipulation System*, PhD thesis, ETH Zürich, 1996.
 - Source: [`src/calculus/limit.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/limit.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
 - Tests: [`tests/test_besselk.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselk.c)
-- Tests: [`tests/test_gruntz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz.c)
-- Tests: [`tests/test_gruntz_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz_stress.c)
-- Tests: [`tests/test_inexact_dispatch.c`](https://github.com/stblake/mathilda/blob/main/tests/test_inexact_dispatch.c)
 
 ## Notes & additional examples
 

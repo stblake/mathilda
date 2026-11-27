@@ -175,7 +175,7 @@ or symbolic endpoint keeps the exact/general path. `ATTR_PROTECTED`.
   the general path.
 - Such a result is a [packed list](../packed-arrays/index.md) built directly, with no
   `Expr` node constructed at all. The interior points are `min + i (max - min)/n`
-  in doubles, which is the rule `numpy.linspace` uses and which Mathematica
+  in doubles, which is the rule `numpy.linspace` uses and which the reference
   agrees with: `Subdivide[0., 1., 10]` gives `0.30000000000000004` for its
   fourth point, not `0.3`.
 - `n` must be a **positive integer**. Zero, negative, rational, real, and
@@ -190,6 +190,8 @@ or symbolic endpoint keeps the exact/general path. `ATTR_PROTECTED`.
 
 - Source: [`src/list/subdivide.c`](https://github.com/stblake/mathilda/blob/main/src/list/subdivide.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
+- Tests: [`tests/test_integrate_roach.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_roach.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
 - Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 

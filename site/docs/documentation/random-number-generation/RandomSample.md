@@ -103,6 +103,8 @@ Out[14]= {d, c}
 > the ordinary path uses — so `SeedRandom[n]` gives the same answer whether
 > the argument is packed or not.
 
+`RandomSample[{}]`, `RandomSample[{}, 0]` and `RandomSample[{}, UpTo[k]]` are `{}`.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_randomsample` (in `src/random.c`) selects elements *without replacement*. The uniform form uses `fisher_yates_sample(total, n)`: a partial Fisher–Yates shuffle of an index array `[0..total)` that performs only the first `n` swaps (each swap picks `j` uniformly from the remaining suffix via `random_index`), returning the first `n` shuffled indices. With no count it returns a full random permutation. The size argument may be an integer or `UpTo[n]` (clamped to the list length via `is_upto`).
@@ -126,10 +128,10 @@ The weighted form `RandomSample[{w1,...}->{e1,...}, n]` uses `weighted_sample_wi
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
+- Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 - Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
-- Tests: [`tests/test_nminimize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nminimize.c)
-- Tests: [`tests/test_random.c`](https://github.com/stblake/mathilda/blob/main/tests/test_random.c)
 
 ## Notes & additional examples
 

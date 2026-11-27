@@ -7,7 +7,7 @@
 
 **`Image[data]`**
 
-is a raster image, normalising to the canonical Image\[data, type\]. The data is a rectangular height x width array of pixel values, or height x width x channels for a colour image, so it is indexed data\[\[y, x\]\] with rows running down the image -- note that ImageDimensions reports {width, height}, transposed relative to this. The type is inferred from the values: all-integer data in {0, 1} is "Bit", all-integer in 0..255 is "Byte", anything else is "Real". Image\[data, type\] states the type instead -- "Bit" (0 or 1), "Byte" (0..255), "Bit16" (0..65535) or "Real" ("Real32" and "Real64" are accepted as synonyms) -- and, as in Mathematica, COERCES the data to it: an integer type rounds each value to the nearest integer and clips it to the type's range, so Image\[{{0, 300}}, "Byte"\] stores {0, 255}; "Real" keeps any real value. Image\[image, type\] converts an image between types, preserving brightness. Data that is not a rectangular array of real numbers (ragged, non-numeric or complex) is left unevaluated.
+is a raster image, normalising to the canonical Image\[data, type\]; presentation options (ColorSpace, Interleaving, ImageSize, ...) are accepted and dropped. The data is a rectangular height x width array of pixel values, or height x width x channels for a colour image, so it is indexed data\[\[y, x\]\] with rows running down the image -- note that ImageDimensions reports {width, height}, transposed relative to this. The type is inferred from the values: all-integer data in {0, 1} is "Bit", all-integer in 0..255 is "Byte", anything else is "Real". Image\[data, type\] states the type instead -- "Bit" (0 or 1), "Byte" (0..255), "Bit16" (0..65535) or "Real" ("Real32" and "Real64" are accepted as synonyms) -- and, as in Mathematica, COERCES the data to it: an integer type rounds each value to the nearest integer and clips it to the type's range, so Image\[{{0, 300}}, "Byte"\] stores {0, 255}; "Real" keeps any real value. Image\[image, type\] converts an image between types, preserving brightness. Data that is not a rectangular array of real numbers (ragged, non-numeric or complex) is left unevaluated.
 
 ## Examples (43)
 
@@ -276,10 +276,12 @@ numbers is left unevaluated, which is what makes validity decidable by `ImageQ`.
 
 ## References
 
-**See also:** [ImageQ](../../image-processing/ImageQ/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageData](../../image-processing/ImageData/), [ImageType](../../image-processing/ImageType/)
+**See also:** [ImageSize](../../other-advanced/ImageSize/), [ImageQ](../../image-processing/ImageQ/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageData](../../image-processing/ImageData/), [ImageType](../../image-processing/ImageType/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

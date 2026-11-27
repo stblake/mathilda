@@ -15,7 +15,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FLINT`StieltjesGamma[0]
-Out[1]= 0.5772156649015329
+Out[1]= 0.577216
 ```
 
 ## Implementation notes

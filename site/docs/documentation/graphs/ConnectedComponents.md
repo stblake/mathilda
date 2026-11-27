@@ -103,13 +103,13 @@ A non-graph argument returns unevaluated.
 
 - `Protected`. Directed and mixed graphs: Tarjan's algorithm, the components
   listed so that no edge runs from a component to a later one (sinks first) —
-  exactly Mathematica's order, e.g. `ConnectedComponents[Graph[{3->1, 1->5,
+  exactly the reference's order, e.g. `ConnectedComponents[Graph[{3->1, 1->5,
   2->4, 2->6, 3->5, 4->6}]]` is `{{5}, {1}, {3}, {6}, {4}, {2}}` in both. An
   undirected edge links its endpoints both ways.
 - Undirected graphs, and `WeaklyConnectedComponents` always: the largest
-  component first, as Mathematica documents; equal-sized components keep
+  component first, as the reference documents; equal-sized components keep
   first-appearance order.
-- Vertices within a component are in `VertexList` order. (Mathematica's order
+- Vertices within a component are in `VertexList` order. (the reference's order
   inside an undirected component, and between equal-sized ones, follows no
   documented rule and is not reproduced.)
 - Linear time. The null graph has no components; unevaluated on a non-graph.
@@ -123,6 +123,7 @@ A non-graph argument returns unevaluated.
 - R. E. Tarjan, *Depth-first search and linear graph algorithms*, SIAM J. Comput. **1** (1972) 146-160.
 - Source: [`src/graph/components.c`](https://github.com/stblake/mathilda/blob/main/src/graph/components.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_hypergraph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergraph.c)
 

@@ -7,7 +7,22 @@
 
 **`Insert[expr, elem, n]`**
 
-inserts elem at position n in expr.
+inserts elem at position n in expr (negative n counts from the end).
+
+**`Insert[expr, elem, {i, j, ...}]`**
+
+inserts at the position {i, j, ...} inside expr.
+
+**`Insert[expr, elem, {{i1, ...}, {i2, ...}, ...}]`**
+
+inserts at several positions, each naming a place in the original expr.
+
+<details>
+<summary>Notes</summary>
+
+On a LinkedList it gives a new LinkedList; a position outside the list gives Insert::ins.
+
+</details>
 
 ## Examples (9)
 
@@ -65,12 +80,12 @@ Out[9]= {a, x, b, c, x, d}
 - `Insert` removes an existing entry with the inserted key, so the new position
   wins; a non-rule element returns the association unchanged, and an
   out-of-range position or absent key leaves the call unevaluated
-  (Mathematica 15).
+  (the reference).
 - An association used as a `Pick` selector is atomic: the whole expression if
-  it matches the pattern, else `Sequence[]`, as in Mathematica 15 (it no longer
+  it matches the pattern, else `Sequence[]`, as in the reference (it no longer
   builds malformed `Rule[]` nodes).
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -80,8 +95,8 @@ Out[9]= {a, x, b, c, x, d}
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_part.c`](https://github.com/stblake/mathilda/blob/main/tests/test_part.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_ds_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ds_ops.c)
 
 ## Notes & additional examples
 

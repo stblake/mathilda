@@ -52,6 +52,11 @@ In[9]:= FromContinuedFraction[{a, b, c}]
 Out[9]= (a + (1 + a b) c)/(1 + b c)
 ```
 
+## Options & behaviour
+
+A periodic form evaluates to the ATTRACTING fixed point of the period's Mobius map,
+the limit of the convergents: `FromContinuedFraction[{{-1}}]` is `(-1 - Sqrt[5])/2`.
+
 ## Algorithm
 
 contfrac.c — ContinuedFraction[x] and ContinuedFraction[x, n].
@@ -128,6 +133,7 @@ Attributes: Listable, Protected.
   Möbius transform and rationalised to a single `(P + Q Sqrt[R]) / S` in lowest
   terms.
 - `FromContinuedFraction[{}]` is `0`; `FromContinuedFraction[{x}]` is `x`.
+- An `Infinity` term ends the fraction (`1/(Infinity + ...)` is `0`): `FromContinuedFraction[{1, 2, Infinity}]` is `3/2`, and a leading `Infinity` is the value `Infinity` (audit FromContinuedFraction#2).
 - Left unevaluated for a non-list argument, a sub-list anywhere but last, an
   empty period block, or non-integer terms in a periodic form.
 
@@ -140,6 +146,8 @@ Attributes: Listable, Protected.
 - A. Ya. Khinchin, *Continued Fractions*, Dover, 1997 — convergents and their approximation properties.
 - Source: [`src/contfrac.c`](https://github.com/stblake/mathilda/blob/main/src/contfrac.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
+- Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
 - Tests: [`tests/test_contfrac.c`](https://github.com/stblake/mathilda/blob/main/tests/test_contfrac.c)
 
 ## Notes & additional examples

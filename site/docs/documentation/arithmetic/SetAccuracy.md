@@ -7,7 +7,7 @@
 
 **`SetAccuracy[x, n]`**
 
-Returns an expression equivalent to x with numeric values re-rounded or promoted to n decimal digits of accuracy. Requires a USE\_MPFR build for high-accuracy outputs.
+Returns an expression equivalent to x with numeric values re-rounded or promoted to n decimal digits of accuracy; SetAccuracy\[x, Infinity\] gives exact values. Requires a USE\_MPFR build for high-accuracy outputs.
 
 ## Examples (4)
 
@@ -17,13 +17,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= SetAccuracy[1.5, 30]
-Out[1]= 1.5
+Out[1]= 1.500000000000000000000000000000
 
 In[2]:= Accuracy[SetAccuracy[1.5, 30]]
-Out[2]= 30.2279
+Out[2]= 30.8239
 
 In[3]:= SetAccuracy[Pi, 30]
-Out[3]= 3.141592653589793238462643383279
+Out[3]= 3.141592653589793238462643383280
 
 In[4]:= SetAccuracy[123.456, 20]
 Out[4]= 123.45600000000000306954
@@ -39,7 +39,10 @@ Out[4]= 123.45600000000000306954
 
 - Source: [`src/precision.c`](https://github.com/stblake/mathilda/blob/main/src/precision.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric.c)
+- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
+- Tests: [`tests/test_numeric_tower_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_stress.c)
 
 ## Notes & additional examples
 

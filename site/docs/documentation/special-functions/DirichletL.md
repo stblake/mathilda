@@ -7,14 +7,7 @@
 
 **`DirichletL[k, j, s]`**
 
-gives the Dirichlet L-function L(chi, s) for the character
-
-<details>
-<summary>Notes</summary>
-
-chi = DirichletCharacter\[k, j, .\]; for Re s \> 1 it is Sum\_{n\>=1} chi(n) n^-s. DirichletL\[1, 1, s\] is Zeta\[s\]. Exact values are generated for non-positive integer s (generalized Bernoulli numbers) and for s = 1 with a non-principal character. Evaluates to any precision for real or complex s, and encloses Interval arguments for real characters. Listable.
-
-</details>
+The Dirichlet L-function L(chi, s) of chi = DirichletCharacter\[k, j, .\]: for Re s \> 1, Sum\_{n\>=1} chi(n) n^-s, continued analytically. DirichletL\[1, 1, s\] = Zeta\[s\]. Exact values at integer s \<= 0 (generalized Bernoulli numbers) and at s = 1 for a non-principal character. Real and complex s evaluate to any precision; Interval s (machine or exact endpoints, rounded outward) gives an enclosure for a real character. k and j must be positive integers with j \<= EulerPhi\[k\] (DirichletL::intp, ::invl). N keeps k and j exact. Attributes: Listable, NHoldAll (not NumericFunction).
 
 ## Examples (16)
 
@@ -33,7 +26,7 @@ In[3]:= {DirichletL[4, 2, 0], DirichletL[4, 2, -2], DirichletL[4, 2, -3]}
 Out[3]= {1/2, -1/2, 0}
 
 In[4]:= N[DirichletL[4, 2, 2], 30]
-Out[4]= 0.9159655941772190150546035149325
+Out[4]= 0.915965594177219015054603514932
 ```
 
 ### Applications (12)
@@ -84,21 +77,21 @@ The value at s = 2 for the character mod 4 is Catalan's constant
 
 ```mathematica
 In[11]:= {N[DirichletL[4, 2, 2], 30], N[Catalan, 30]}
-Out[11]= {0.9159655941772190150546035149325, 0.9159655941772190150546035149325}
+Out[11]= {0.915965594177219015054603514932, 0.915965594177219015054603514932}
 ```
 
 Near the first zero on the critical line
 
 ```mathematica
 In[12]:= DirichletL[4, 2, 0.5 + 6.0209489 I]
-Out[12]= 8.58558e-10 - 6.09043e-09*I
+Out[12]= 8.58558*^-10 - 6.09043*^-9*I
 ```
 
 A complex character at complex s, 25 digits through arb
 
 ```mathematica
 In[13]:= N[DirichletL[5, 2, 5/2 + I], 25]
-Out[13]= 1.0515319720792428817994336 + 0.12794042693768998717861571*I
+Out[13]= 1.051531972079242881799434 + 0.1279404269376899871786157*I
 ```
 
 A packed Range of s runs the machine kernel over the buffer
@@ -126,7 +119,7 @@ Out[16]= DirichletL[4, 2, 2]
 
 dirichlet_l.c -- DirichletL[k, j, s], the Dirichlet L-function L(chi, s) of the character chi = DirichletCharacter[k, j, .].
 
-Attributes: Listable | NumericFunction | Protected. N keeps k and j exact (numericalize_rec in src/numeric.c), as Mathematica's NHoldAll + N rule does.
+Attributes: Listable | NHoldAll | Protected. Not NumericFunction: NumericQ is False and 1. + DirichletL[4, 2, 3] stays unevaluated, while an explicit N keeps k and j exact and numericalizes s (numericalize_rec in src/numeric.c).
 
 Evaluation order:
 
@@ -155,7 +148,7 @@ Exact values live in the cyclotomic field Q(zeta_O), O = order of chi; they are 
 
 **Complexity / limits.** A machine evaluation costs about `M f` terms (about 1.5–4 µs per call at small `k`). The machine kernel declines beyond about 2·10⁷ terms or a conductor above 2^22. The exact closed forms are bounded: `f ≤ 2^20` for `s ≤ 0` (`DL_EXACT_FMAX`), and a cyclotomic order of at most 4096 at `s = 1`; beyond these bounds the call stays unevaluated. Exact `s ≥ 2` for `k > 1`, non-integer exact `s`, and an interval containing `s = 1` all stay unevaluated.
 
-**Attributes:** `Listable`, `NumericFunction`, `Protected`.
+**Attributes:** `Listable`, `NHoldAll`, `Protected`.
 
 ## References
 
@@ -165,6 +158,8 @@ Exact values live in the cyclotomic field Q(zeta_O), O = order of chi; they are 
 - F. Johansson, Arb: efficient arbitrary-precision midpoint-radius interval arithmetic, IEEE Trans. Comput. 66 (2017) 1281–1292 — acb_dirichlet_l.
 - Source: [`src/special_functions/dirichlet_l.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/dirichlet_l.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_dirichletl.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletl.c)
 
 ## Notes & additional examples

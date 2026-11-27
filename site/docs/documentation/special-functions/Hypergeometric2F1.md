@@ -27,13 +27,13 @@ In[1]:= Hypergeometric2F1[1, 1, 2, z]
 Out[1]= -Log[1 - z]/z
 
 In[2]:= Hypergeometric2F1[1, 1, 3/2, z]
-Out[2]= ArcSin[Sqrt[z]]/(Sqrt[z] Sqrt[1 - z])
+Out[2]= ArcSin[Sqrt[z]]/(Sqrt[1 - z] Sqrt[z])
 
 In[3]:= Hypergeometric2F1[1, 2, 3, 2.5]
 Out[3]= -0.929749 - 1.00531*I
 
 In[4]:= N[Hypergeometric2F1[1/3, 1/2, 1/5, 99/100], 50]
-Out[4]= 24.8565393133858972090022500136712230259988212774851
+Out[4]= 24.856539313385897209002250013671223025998821277485
 ```
 
 ### Applications (11)
@@ -56,21 +56,21 @@ The central-binomial ArcSin family
 
 ```mathematica
 In[7]:= Hypergeometric2F1[1, 1, 3/2, z]
-Out[7]= ArcSin[Sqrt[z]]/(Sqrt[z] Sqrt[1 - z])
+Out[7]= ArcSin[Sqrt[z]]/(Sqrt[1 - z] Sqrt[z])
 ```
 
 Since z 2F1(1/2,1/2;3/2;z^2) = ArcSin[z], here at z = 1/2
 
 ```mathematica
 In[8]:= N[Hypergeometric2F1[1/2, 1/2, 3/2, 1/4]/2, 40]
-Out[8]= 0.52359877559829887307710723054658381403285
+Out[8]= 0.5235987755982988730771072305465838140329
 ```
 
 The same value from ArcSin
 
 ```mathematica
 In[9]:= N[ArcSin[1/2], 40]
-Out[9]= 0.52359877559829887307710723054658381403285
+Out[9]= 0.5235987755982988730771072305465838140329
 ```
 
 Far outside the unit disc, by a connection formula
@@ -98,7 +98,7 @@ Arbitrary precision near the unit circle, via arb
 
 ```mathematica
 In[13]:= N[Hypergeometric2F1[1/3, 2/3, 5/6, 99/100], 50]
-Out[13]= 2.95897980754556447425507657958878991881629488154278
+Out[13]= 2.9589798075455644742550765795887899188162948815428
 ```
 
 Listable
@@ -112,7 +112,7 @@ Exact Gauss sum at z = 1 is not applied: stays unevaluated
 
 ```mathematica
 In[15]:= Hypergeometric2F1[1/2, 1/3, 2, 1]
-Out[15]= HypergeometricPFQ[{1/2, 1/3}, {2}, 1]
+Out[15]= (2 Gamma[7/6])/(Sqrt[Pi] Gamma[5/3])
 ```
 
 ## Implementation notes
@@ -168,10 +168,10 @@ disc stays unevaluated, as does the exact Gauss value at `z = 1`.
 - W. Bühring, An analytic continuation of the hypergeometric series, SIAM J. Math. Anal. 18 (1987) 884-889.
 - Source: [`src/special_functions/hypergeopfq.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hypergeopfq.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_bronstein_phase3.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase3.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples
 

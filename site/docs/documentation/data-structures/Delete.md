@@ -7,7 +7,19 @@
 
 **`Delete[expr, n]`**
 
-deletes the element at position n in expr.
+deletes the element at position n in expr (negative n counts from the end).
+
+**`Delete[expr, {i, j, ...}]`**
+
+deletes the part at position {i, j, ...}.
+
+**`Delete[expr, {{i1, ...}, {i2, ...}, ...}]`**
+
+deletes the parts at several positions.
+
+**`Delete[expr, 0]`**
+
+replaces the head by Sequence; Delete\[expr, {}\] deletes nothing. On a LinkedList it gives a new LinkedList; a position outside the list gives Delete::partw.
 
 ## Examples (6)
 
@@ -55,7 +67,7 @@ Out[6]= f[a, c]
 
 `builtin_delete` (in `src/part.c`) drives the recursive helper `delete_path`, which walks an integer position (or position path) into the expression tree and removes the targeted element by rebuilding the enclosing function with all arguments except that index. Negative indices count from the end, position `0` targets the head (replaced by a `Sequence[...]` of the remaining parts), and out-of-range indices leave the structure unchanged.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -65,8 +77,8 @@ Out[6]= f[a, c]
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
-- Tests: [`tests/test_part.c`](https://github.com/stblake/mathilda/blob/main/tests/test_part.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 
 ## Notes & additional examples
 

@@ -44,7 +44,7 @@ Both rules work together, and the unrelated term x is kept
 
 ```mathematica
 In[6]:= mod[2, 5] + 3 mod[3, 5] + x
-Out[6]= mod[1, 5] + x
+Out[6]= x + mod[1, 5]
 ```
 
 Delayed: the right side runs on every use
@@ -65,7 +65,7 @@ The stored rule, with the condition moved onto the left side
 
 ```mathematica
 In[9]:= Definition[pt]
-Out[9]= pt /: norm[pt[x_, y_]] /; NumericQ[x] := Sqrt[x^2 + y^2]
+Out[9]= norm[pt[x_, y_]] ^:= Sqrt[x^2 + y^2] /; NumericQ[x]
 ```
 
 A Protected tag refuses the assignment: TagSetDelayed::write
@@ -85,15 +85,35 @@ Out[10]= failed
 
 - `TagSet`, `TagSetDelayed` and `TagUnset` are `HoldAll` and `Protected`; for the
   immediate `TagSet` the `rhs` is evaluated before the rule is stored.
-- If the tag does not occur in `lhs`, a `tagnf` message is issued and nothing is
-  installed. `SubValues` (`f[x][y]`, the tag as the head of the head) are not
+- If the tag does not occur in `lhs`, `TagSet::tagnf` / `TagSetDelayed::tagnf`
+  ("Tag k not found in lhs.") is issued and nothing is installed. If it occurs
+  but too deep to key a rule -- `k /: h[sq[k[s_]]] := 1` -- the message is
+  `::tagpos`: "Tag k in h[sq[k[s_]]] is too deep for an assigned rule to be
+  found." On either refusal `TagSetDelayed` gives `$Failed` and `TagSet` its
+  `rhs`. `SubValues` (`f[x][y]`, the tag as the head of the head) are not
   supported and are declined with a message.
+- The rule remembers whether it was made by `=` or `:=`; `Definition` renders it
+  back that way (see `Definition`).
+- **Upvalues for the assignment heads.** An upvalue whose pattern is a `Set`,
+  `SetDelayed` or `Unset` call intercepts that assignment. Nothing is stored;
+  the rule's value is the result. Packages use this to keep bookkeeping when
+  a value is assigned:
+  ```mathematica
+  sp /: Set[sp[a_, b_], z_] := (spv[a, b] = z);  sp[p, q] = m^2;  spv[p, q]  (* m^2 *)
+  g /: Set[g, v_] := Print[v];  g = 3        (* prints 3; g gets no OwnValue *)
+  ```
+  A rule fires only when its whole pattern matches the assignment, so an
+  upvalue with a different shape cannot intercept an unrelated `Set`. The
+  definitional forms (`UpSet`, `TagSet`, ...) are not intercepted.
+- A `MakeBoxes` or `Format` rule (`f /: MakeBoxes[f[x_], TraditionalForm] := ...`,
+  `CLC /: MakeBoxes[CLC[x___][y___], fmt] := ...`) is stored in the tag's
+  `FormatValues`, not its `UpValues`, as in the reference. See `FormatValues`.
 
 **Attributes:** `HoldAll`, `Protected`, `SequenceHold`.
 
 ## References
 
-**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagUnset](../../assignment-and-rules/TagUnset/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagUnset](../../assignment-and-rules/TagUnset/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldAll](../../expression-information/HoldAll/), [SubValues](../../expression-information/SubValues/), [Definition](../../expression-information/Definition/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/)
 
 - D. Withoff, *Mathematica Internals* (Wolfram Research technical report, 1992), §3.1 (evaluation order: upvalues before downvalues).
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)

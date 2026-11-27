@@ -66,7 +66,8 @@ VectorPlot is HoldAll: vx, vy, and the iterator specs are held unevaluated until
 Options:
 
 ```text
-  VectorPoints    integer n → n × n grid (default 15); Automatic = 15
+  VectorPoints    integer n → n × n grid (default 15); {nx, ny} → nx × ny;
+                  Automatic = 15
   VectorScale     Automatic: normalise all arrows to equal display length
                   None:      proportional to magnitude
                   real f:    arrow length = f × grid_spacing
@@ -112,10 +113,11 @@ emitted. Defaults `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`,
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [ScalingFunctions](../../other-advanced/ScalingFunctions/), [DensityPlot](../../graphics/DensityPlot/), [ContourPlot](../../graphics/ContourPlot/), [StreamPlot](../../graphics/StreamPlot/)
 
 - Source: [`src/graphics/vectorplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/vectorplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 
 ## Notes & additional examples

@@ -38,6 +38,10 @@ As a bare statement a Label evaluates to Null
 In[4]:= Label[done]
 ```
 
+## Options & behaviour
+
+**Wave 4 G8.** A Goto inside a Do / While / For / Scan body leaves the loop and reaches a Label in the CompoundExpression around the loop.
+
 ## Implementation notes
 
 **Algorithm.** `Label[tag]` marks a jump target inside a `CompoundExpression`.
@@ -79,6 +83,7 @@ normal top-to-bottom flow simply evaluates to `Null` and execution continues.
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_goto_label.c`](https://github.com/stblake/mathilda/blob/main/tests/test_goto_label.c)
 
 ## Notes & additional examples

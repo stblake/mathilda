@@ -11,7 +11,7 @@ replaces approximate real numbers in expr that are close to zero by the exact in
 
 **`Chop[expr, delta]`**
 
-replaces numbers smaller in absolute magnitude than delta by 0.
+replaces numbers smaller in absolute magnitude than delta by 0. delta is any real number: 10^-6, 1/1000, 1.\*^-8, Pi/10^6, ...
 
 <details>
 <summary>Notes</summary>
@@ -65,7 +65,7 @@ Out[10]= 0.0 + 2.5*I
 ## Options & behaviour
 
 **Complex handling**.  `Complex[re, im]` whose components are both
-machine reals is the "machine complex" case and gets Mathematica's
+machine reals is the "machine complex" case and gets the reference's
 special treatment:
 
 | `re` below tolerance | `im` below tolerance | result |
@@ -105,16 +105,21 @@ are ever affected; exact integers and rationals are never chopped.
   arbitrary heads, lists, and held forms are all chopped.
 - Exact numbers (`Integer`, BigInt, `Rational`, symbolic constants) and
   symbolic input pass through untouched.
-- `delta` may be supplied as `Integer`, `Real`, `Rational[n, d]`,
-  BigInt, or (when `USE_MPFR=1`) `MPFR`; its absolute value is the
-  effective tolerance.
+- `delta` may be any real numeric quantity — `Integer`, `Real`,
+  `Rational[n, d]`, BigInt, `MPFR` (when `USE_MPFR=1`), or a symbolic constant
+  such as `Pi/10^6` (numericalized to a machine real); its absolute value is the
+  effective tolerance. A complex or symbolic `delta` leaves the call
+  unevaluated.
 - **Packed/NDArray fast path** (packed-aware): a machine buffer is scanned and
   kept untouched when nothing chops (the common cleanup call); a chopping rank-1
   buffer builds the exact mixed `{…, 0, …}` result in one pass, else it degrades
   to the list path. See [packed arrays](../packed-arrays/index.md).
-- **`Compile[]`/auto-compilation**: `Chop[x]` / `Chop[x, δ]` (literal `δ`) lower to
-  the branchless `x * (Abs[x] >= δ)`, returning a machine `0.` where the
+- **`Compile[]`/auto-compilation**: `Chop[x]` / `Chop[x, δ]` lower to the
+  branchless `x * (Abs[x] >= |δ|)`, returning a machine `0.` where the
   interpreter gives the exact `Integer 0`; a machine integer is the identity.
+  `δ` is any real scalar operand: a machine literal, an exact one (`10^-6`,
+  `1/1000`, `Pi/10^6` — folded to a machine constant), or a runtime argument.
+  A rank-1 array maps the scalar lowering over the buffer.
 
 **Attributes:** `Protected`.
 
@@ -124,10 +129,10 @@ are ever affected; exact integers and rationals are never chopped.
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_chop.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chop.c)
-- Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
 
 ## Notes & additional examples
 

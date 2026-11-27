@@ -7,7 +7,7 @@
 
 **`Dilation[image, r]`**
 
-gives the maximum over a (2r+1) x (2r+1) square neighbourhood; Dilation\[image, elem\] uses the SUPPORT of the matrix elem -- its nonzero positions -- as the neighbourhood. This is flat morphology: the element's values do not enter the maximum, which is what keeps Dilation\[img, BoxMatrix\[1\]\] and Dilation\[img, 1\] the same operation. Padding replicates the border, the same rule the convolutions use, which is what makes Dilation \>= image hold at the edges too. A full rectangle is separable for the maximum exactly as for a sum, so it costs kw + kh comparisons rather than kw \* kh. A "Bit" image gives a "Bit" image; other types give "Real".
+gives the maximum over a (2r+1) x (2r+1) square neighbourhood (max f(x - b): an element is stamped as written); Dilation\[image, elem\] uses the SUPPORT of the matrix elem -- its nonzero positions -- as the neighbourhood. This is flat morphology: the element's values do not enter the maximum, which is what keeps Dilation\[img, BoxMatrix\[1\]\] and Dilation\[img, 1\] the same operation. Padding replicates the border, the same rule the convolutions use, which is what makes Dilation \>= image hold at the edges too. A full rectangle is separable for the maximum exactly as for a sum, so it costs kw + kh comparisons rather than kw \* kh. A "Bit" image gives a "Bit" image; other types give "Real".
 
 ## Examples (43)
 
@@ -193,6 +193,7 @@ only (an arbitrary 3-D element is not separable).
 - J. Gil and M. Werman, *Computing 2-D min, median, and max filters*, IEEE TPAMI **15** (1993) 504-507.
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

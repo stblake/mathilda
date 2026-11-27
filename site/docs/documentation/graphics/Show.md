@@ -131,6 +131,7 @@ it contributes no extent; a combined object keeps only `g1`'s non-merged options
 
 - Source: [`src/graphics/show.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/show.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 
 ## Notes & additional examples

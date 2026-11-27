@@ -37,7 +37,7 @@ In[3]:= Fibonacci[5.8, 3]
 Out[3]= 283.483
 
 In[4]:= N[Fibonacci[15/17], 50]
-Out[4]= 0.956519913924311225085822634276922986486069690120607
+Out[4]= 0.95651991392431122508582263427692298648606969012061
 
 In[5]:= Fibonacci[1/2, 0]
 Out[5]= 1/2
@@ -128,10 +128,10 @@ Memory: the builtin honours the ownership contract -- it never frees `res`, retu
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_fibonacci.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fibonacci.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

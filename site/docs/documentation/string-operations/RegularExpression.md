@@ -138,15 +138,15 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [StringCases](../../string-operations/StringCases/), [StringReplace](../../string-operations/StringReplace/), [StringSplit](../../string-operations/StringSplit/)
+**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [StringCases](../../string-operations/StringCases/), [StringReplace](../../string-operations/StringReplace/), [StringSplit](../../string-operations/StringSplit/), [StringContainsQ](../../string-operations/StringContainsQ/)
 
 - P. Hazel, *PCRE2 — Perl-Compatible Regular Expressions*, 10.x, https://www.pcre.org/.
 - Source: [`src/strings/regex/regularexpression.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/regularexpression.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
-- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
-- Tests: [`tests/test_regex.c`](https://github.com/stblake/mathilda/blob/main/tests/test_regex.c)
-- Tests: [`tests/test_stringcontainsq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringcontainsq.c)
-- Tests: [`tests/test_stringcount.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringcount.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 
 ## Notes & additional examples
 

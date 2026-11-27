@@ -9,6 +9,10 @@
 
 gives the coefficient of (x - x0)^k in the power-series expansion of f about x = x0. Works for a concrete integer index k and a finite expansion
 
+**`SeriesCoefficient[series, n]`**
+
+gives the coefficient of (x - x0)^n in an existing SeriesData: 0 below the first term, Indeterminate at or past the O-term. {n1, n2, ...} indexes a nested multivariate series.
+
 <details>
 <summary>Notes</summary>
 
@@ -66,6 +70,22 @@ A symbolic index returns the closed-form general term
 In[7]:= SeriesCoefficient[ProductLog[x], {x, 0, n}]
 Out[7]= Piecewise[{{(-n)^(-1 + n)/Factorial[n], n >= 1}}, 0]
 ```
+
+## Options & behaviour
+
+**Special compositions (2026-11).** `Zeta[u]` with `u(x0) = 1` expands
+through the Laurent series that defines the Stieltjes constants, composed
+through `u` (`Series[Zeta[1 + Sin[x]], {x, 0, 1}]` is `1/x + EulerGamma + (1/6
+- StieltjesGamma[1]) x + O[x]^2`; `Zeta[1 + 1/n]` at `n -> Infinity`).
+`HarmonicNumber[x]` at `Infinity` is `Log[x] + EulerGamma + 1/(2x) -
+Sum B_(2k)/(2k) x^(-2k)`. `BesselJ[n, u]` / `BesselI[n, u]` (`n` a literal
+integer) with `u(x0) = 0` compose their defining power series through `u`
+instead of differentiating the composite (`Series[BesselJ[1, Sin[x]], {x, 0,
+5}]` is `x/2 - 7/48 x^3 + 73/1920 x^5 + O[x]^6`). `Exp` and `Log` of a series
+whose coefficients are not all rational (`Log[2]`, `Pi`, parameters) use the
+O(n^2) recurrences of `E' = u' E` and `(1 + v) L' = v'`, each coefficient
+expanded in packed FLINT arithmetic, in place of composing the kernel:
+`Series[((2^x + 3^x + 5^x)/3)^(1/x), {x, 0, 4}]` takes 0.25 s (it took 24 s).
 
 ## Algorithm
 
@@ -129,6 +149,13 @@ expansions at `Infinity`, `1/x` expansions), and non-integer indices, are left u
 other symbolic `n` declines. Being a structural head returning symbolic coefficients, it
 carries no NDArray/packed kernel and no `Compile[]` lowering.
 
+- On a `SeriesData` the coefficient is read directly: `0` below the first term
+  or off the series' exponent grid (an integer `n` in a Puiseux series in
+  `x^(1/2)`), `Indeterminate` at or past the `O`-term.
+  `SeriesCoefficient[Series[Exp[Sin[x]], {x, 0, 10}], 8]` is `31/5760`, and `11`
+  gives `Indeterminate`. A plain expression with a bare index
+  (`SeriesCoefficient[x + x^2, 2]`) is not a series and stays unevaluated, as
+  in the reference.
 - `Protected` only; the arguments are evaluated and the expansion variable must be
   a symbol (see `Series` above — the same `ivar` decline applies, under the head
   `SeriesCoefficient`).
@@ -143,14 +170,14 @@ carries no NDArray/packed kernel and no `Compile[]` lowering.
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [SeriesData](../../power-series/SeriesData/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
 - Tests: [`tests/test_besselj.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besselj.c)
-- Tests: [`tests/test_fresnelc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fresnelc.c)
-- Tests: [`tests/test_fresnels.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fresnels.c)
-- Tests: [`tests/test_hermite_h.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hermite_h.c)
+- Tests: [`tests/test_compound_variables.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compound_variables.c)
 
 ## Notes & additional examples
 

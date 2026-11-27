@@ -29,7 +29,7 @@ In[1]:= AiryBiPrime[0]
 Out[1]= 3^(1/6)/Gamma[1/3]
 
 In[2]:= N[AiryBiPrime[0], 40]
-Out[2]= 0.44828835735382635791482371039882839086621
+Out[2]= 0.4482883573538263579148237103988283908662
 
 In[3]:= D[AiryBiPrime[z], z]
 Out[3]= z AiryBi[z]
@@ -150,7 +150,9 @@ stay symbolic.
 - Source: [`src/special_functions/airybi.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/airybi.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

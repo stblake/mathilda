@@ -9,23 +9,30 @@
 
 prints the bytecode of the CompiledFunction cf: its argument and result registers with their types, the scalar/array/tile register banks, and one line per instruction giving both the raw operands and a readable rendering. For an object whose body did not compile it reports the bail reason instead. Returns Null.
 
-## Examples (2)
+## Examples (3)
 
 Every input below was run against the current Mathilda build and its output recorded.
+
+### Basic examples (1)
+
+```mathematica
+In[1]:= CompilePrint[Compile[{x}, Integrate[x, x]]] Signature   CompiledFunction[{x : Real}, Integrate[x, x]] Program     not compiled — every call runs the interpreter Reason      no machine lowering for this head at these argument types Bailed on   Integrate[x, x]
+Out[1]= 1/2 argument at Bailed call compiled every for head interpreter lowering machine no not Null on Program Reason runs Signature the these this types x^2 — CompiledFunction[{x:Real}, Integrate[x, x]]
+```
 
 ### Applications (2)
 
 Prints the bytecode to the terminal; the call itself returns Null
 
 ```mathematica
-In[1]:= CompilePrint[Compile[{{x, _Real}}, x^2 + 2.5 x + 1]]
+In[2]:= CompilePrint[Compile[{{x, _Real}}, x^2 + 2.5 x + 1]]
 ```
 
 Anything that is not a CompiledFunction is left unevaluated
 
 ```mathematica
-In[2]:= CompilePrint[42]
-Out[2]= CompilePrint[42]
+In[3]:= CompilePrint[42]
+Out[3]= CompilePrint[42]
 ```
 
 ## Implementation notes
@@ -58,10 +65,11 @@ about an object.
 
 ## References
 
-**See also:** [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [HoldAll](../../expression-information/HoldAll/), [Compile](../../control-flow/Compile/), [Attributes](../../expression-information/Attributes/)
+**See also:** [CompiledFunction](../../control-flow/CompiledFunction/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [HoldAll](../../expression-information/HoldAll/), [Compile](../../control-flow/Compile/), [Attributes](../../expression-information/Attributes/)
 
 - Source: [`src/compile/compiled_function.c`](https://github.com/stblake/mathilda/blob/main/src/compile/compiled_function.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_compile_assoc.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_assoc.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 

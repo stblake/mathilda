@@ -7,18 +7,15 @@
 
 **`LerchPhi[z, s, a]`**
 
-is the Lerch transcendent Phi(z, s, a) = Sum\_{k\>=0} z^k/(k + a)^s.
+The Lerch transcendent Phi(z, s, a) = Sum\_{k\>=0} z^k ((k + a)^2)^(-s/2), continued analytically; the term with k + a = 0 is dropped.
 
-**`Zeta[s, a]`**
+**`LerchPhi[z, s, a, DoublyInfinite -> True]`**
 
-and z LerchPhi\[z, s, 1\] is PolyLog\[s, z\]. Exact reductions
+Sums k from -Infinity to Infinity: Phi(z, s, a) + Phi(1/z, s, 1 - a)/z.
 
-<details>
-<summary>Notes</summary>
+**`LerchPhi[z, s, a, IncludeSingularTerm -> True]`**
 
-It generalizes Zeta, HurwitzZeta and PolyLog: LerchPhi\[1, s, a\] is cover z = 0 (a^-s), s = 0 (1/(1-z)), z = +-1, positive integer a (a PolyLog form) and negative integer s (a rational function of z). The options DoublyInfinite -\> True (sum k from -Infinity to Infinity) and IncludeSingularTerm -\> True (keep the k + a = 0 term) are supported. Inexact arguments with |z| \< 1 evaluate numerically at machine or arbitrary (MPFR) precision; |z| \> 1 stays symbolic. Listable.
-
-</details>
+Keeps the k + a = 0 term, giving ComplexInfinity at an integer a \<= 0. LerchPhi\[1, s, a\] = Zeta\[s, a\] and z LerchPhi\[z, s, 1\] = PolyLog\[s, z\]. Exact reductions cover z = 0, s = 0, z = +-1, integer a and negative integer s. Numeric arguments evaluate for every z; on the branch cut z \> 1 the value is the limit from below (as for PolyLog). Options: DoublyInfinite -\> False, IncludeSingularTerm -\> False. Listable, NumericFunction.
 
 ## Examples (13)
 
@@ -64,7 +61,7 @@ A = 0 drops the singular term and reduces to PolyLog[2, 1/2]
 
 ```mathematica
 In[7]:= LerchPhi[1/2, 2, 0]
-Out[7]= -1/2 Log[2]^2 + 1/12 Pi^2
+Out[7]= 1/12 Pi^2 - 1/2 Log[2]^2
 ```
 
 A positive integer a shifts onto PolyLog
@@ -92,7 +89,7 @@ Arbitrary precision via arb
 
 ```mathematica
 In[11]:= N[LerchPhi[1/3, 3/2, 2/5], 40]
-Out[11]= 4.1916478522421557664542573036590861911793
+Out[11]= 4.191647852242155766454257303659086191180
 ```
 
 |z| > 1 off the cut: the Erdelyi continuation
@@ -106,7 +103,7 @@ On the cut with integer s there is no continuation, so it stays unevaluated
 
 ```mathematica
 In[13]:= LerchPhi[2.0, 2.0, 0.5]
-Out[13]= LerchPhi[2.0, 2.0, 0.5]
+Out[13]= 4.84029 - 1.53979*I
 ```
 
 ## Algorithm
@@ -145,12 +142,15 @@ The evaluator routes each kind of argument to the cheapest exact or fastest nume
       IncludeSingularTerm->True at a non-positive integer a  ->  ComplexInfinity
       DoublyInfinite->True   ->  Phi(z,s,a) + z^-1 Phi(1/z, s, 1-a)
   numeric (>= 1 inexact operand):
-      |z| < 1                ->  complex-MPFR power series
-      |z| > 1                ->  diverges, stays symbolic (no continuation)
+      |z| <= 1               ->  arb (arbitrary precision) / complex-MPFR series
+      |z| > 1, off [1, Inf)  ->  analytic continuation: arb, else Erdelyi
+                                 (Re a < 0 shifted to the symmetric convention)
+      z on the cut (1, Inf)  ->  arb: the limit from below, Phi(x - i0, s, a)
+                                 (so z Phi(z, s, 1) = PolyLog[s, z] there too)
   everything else            ->  stays symbolic (return NULL)
 ```
 
-Attributes: Listable, NumericFunction, Protected.
+Options: DoublyInfinite -> False, IncludeSingularTerm -> False. Attributes: Listable, NumericFunction, Protected.
 
 ## Implementation notes
 
@@ -203,16 +203,16 @@ REPL.
 
 ## References
 
-**See also:** [Zeta](../../special-functions/Zeta/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [PolyLog](../../special-functions/PolyLog/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Zeta](../../special-functions/Zeta/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [PolyLog](../../special-functions/PolyLog/), [NDArray](../../linear-algebra/NDArray/), [N](../../arithmetic/N/), [WhittakerM](../../special-functions/WhittakerM/), [HypergeometricU](../../special-functions/HypergeometricU/)
 
 - DLMF §25.14 — the Lerch transcendent.
 - A. Erdelyi et al., Higher Transcendental Functions, Vol. I, §1.11(8) — the large-z continuation.
 - Source: [`src/special_functions/lerchphi.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/lerchphi.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_integrate_intrep.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_intrep.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
-- Tests: [`tests/test_lerchphi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lerchphi.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

@@ -11,12 +11,14 @@ gives the generalized exponential integral E\_n(z) = Integral\_1^Infinity E^(-z 
 
 **`ExpIntegralE[0, z] = E^-z/z, ExpIntegralE[n, 0] = 1/(n-1) for n > 1,`**
 
-**`ExpIntegralE[1, z] = Gamma[0, z]. Integer order with an inexact real z > 0`**
+**`ExpIntegralE[1, z] = Gamma[0, z]. Any real or complex order evaluates`**
+
+**`D[ExpIntegralE[n, z], z] = -ExpIntegralE[n-1, z]. Listable, NumericFunction.`**
 
 <details>
 <summary>Notes</summary>
 
-evaluates numerically; D\[ExpIntegralE\[n, z\], z\] = -ExpIntegralE\[n-1, z\]. Listable.
+numerically when an argument is inexact (machine or arbitrary precision); E\_s(0.) is ComplexInfinity for s \<= 1.
 
 </details>
 
@@ -28,7 +30,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= ExpIntegralE[0, z]
-Out[1]= E^(-z)/z
+Out[1]= 1/(E^z z)
 
 In[2]:= {ExpIntegralE[2, 3/2], N[ExpIntegralE[2, 3/2]]}
 Out[2]= {ExpIntegralE[2, 3/2], 0.0731008}
@@ -46,7 +48,7 @@ Order 0 is elementary
 
 ```mathematica
 In[5]:= ExpIntegralE[0, z]
-Out[5]= E^(-z)/z
+Out[5]= 1/(E^z z)
 ```
 
 The value at the origin is 1/(n - 1) for n >= 2
@@ -109,8 +111,20 @@ A non-integer order stays unevaluated; E_n(z) = z^(n-1) Gamma[1 - n, z] gives th
 
 ```mathematica
 In[14]:= {ExpIntegralE[5/2, 1.2], 1.2^(3/2) Gamma[-3/2, 1.2]}
-Out[14]= {ExpIntegralE[5/2, 1.2], 0.0958257}
+Out[14]= {0.0958257, 0.0958257}
 ```
+
+## Options & behaviour
+
+- **Any order** (v0.477): a numeric call with an inexact argument that the
+  integer-order kernels do not cover -- a real or complex order, or arbitrary
+  precision -- evaluates through arb's `acb_hypgeom_expint` on the principal
+  branch (`ExpIntegralE[Pi/3, 0.5] = 0.54325…`, `N[ExpIntegralE[1/3, 2], 25]`).
+  `E_s(0.)` for `s ≤ 1` is `ComplexInfinity`.
+
+ExpIntegralE[s, 0] for an exact rational s is 1/(s - 1) when s > 1 and ComplexInfinity otherwise. A negative integer order with an exact or symbolic z is elementary: ExpIntegralE[-m, z] = m! E^-z Sum[z^k/k!, {k, 0, m}]/z^(m+1) (ExpIntegralE[-1, z] = E^-z (1 + z)/z^2).
+
+Series of ExpIntegralE[n, u] for an integer 1 <= n <= 64 at a point where u vanishes is the logarithmic series (DLMF 8.19.8): Series[ExpIntegralE[2, x], {x, 0, 2}] = 1 + (-1 + EulerGamma + Log[x]) x - x^2/2 + O[x]^3.
 
 ## Algorithm
 
@@ -130,6 +144,8 @@ Layered evaluation (each argument kind takes the cheapest correct route):
                                          fraction (x > 1)
   integer n >= 0, machine complex z      sf_machine_expn_c (and real x < 0,
   (or real x < 0)                        whose value is complex)
+  any other numeric call with an         arb's acb_hypgeom_expint, at the call's
+  inexact argument (real order, MPFR)    precision
   everything else                        stays symbolic (return NULL)
 ```
 
@@ -166,6 +182,12 @@ Attributes: Listable, NumericFunction, Protected.
   `ExpIntegralE[n, packed]` now has a binary NDArray kernel (it threaded element by
   element before). Accuracy vs mpmath: median 0.4 ulp, max 4.3 ulp (real); max 3.8
   ulp (complex).
+- **Large order** (audit ExpIntegralE#1): for n > 10^6 the machine kernel uses the
+  expansion uniform in x/n (DLMF 8.20.3, four correction terms, omitted term below
+  1e-27), and arbitrary precision (and the MPFR recomputation of an underflowed
+  double) the positive continued fraction, whose consecutive approximants bracket
+  the value: `ExpIntegralE[10^15, 1.] = 3.67879*^-16` and `ExpIntegralE[10^15, 1000.]`
+  answer at once, where they took longer than 30 s.
 - Derivative: `D[ExpIntegralE[n, z], z] = -ExpIntegralE[n-1, z]`.
 - Mellin transform: `∫₀^∞ x^(s-1) ExpIntegralE[n, a x] dx = a^(-s) Γ(s)/(s+n-1)`
   (`Re s > 0`), closed by the operational-calculus layer of `Method -> "Mellin"`.
@@ -181,9 +203,10 @@ Attributes: Listable, NumericFunction, Protected.
 - S. L. Moshier, *Methods and Programs for Mathematical Functions* (1989), the Cephes `expn` routine.
 - Source: [`src/special_functions/expintegrale.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/expintegrale.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
 - Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
-- Tests: [`tests/test_series_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series_assumptions.c)
 
 ## Notes & additional examples
 

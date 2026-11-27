@@ -80,8 +80,8 @@ Out[10]= {}
 - `Protected`; unevaluated on non-graph arguments.
 - The Association runs over `VertexList[g1]` in order.
 - The order of the list of isomorphisms is the engine's search order;
-  Mathematica's differs.
-- Two empty graphs give `{<||>}` (Mathematica gives `{}`, which contradicts its
+  the reference's differs.
+- Two empty graphs give `{<||>}` (the reference gives `{}`, which contradicts its
   own `IsomorphicGraphQ` answer `True`).
 - Uses the `IsomorphicGraphQ` individualization-refinement engine; every map
   returned is verified edge by edge. Directed and mixed graphs are supported;

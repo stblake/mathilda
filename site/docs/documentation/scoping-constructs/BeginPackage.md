@@ -31,7 +31,6 @@ In[1]:= $Context
 Out[1]= "Global`"
 
 In[2]:= BeginPackage["MyPkg`"]
-Out[2]= "MyPkg`"
 
 In[3]:= $Context
 Out[3]= "MyPkg`"
@@ -50,7 +49,10 @@ Out[4]= {"MyPkg`", "System`"}
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 - Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
+- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
 
 ## Notes & additional examples
 

@@ -62,6 +62,11 @@ Out[9]= {1, 4, 10, 16, 19, 16, 10, 4, 1}
 - Gives an array of coefficients starting with power 0.
 - Returns a full rectangular array for multiple variables. Combinations of powers that do not appear in `poly` give zeros in the array.
 - Automatically expands the polynomial internally.
+- A non-polynomial input -- the variable under a power that is not a
+  non-negative integer, as in `1/x + x`, `x^n`, `Sqrt[x]`, `x^2.`,
+  `1/(1 + x)` -- is `CoefficientList::poly` and stays unevaluated; those terms
+  used to be dropped silently. An opaque x-dependent kernel (`Sin[x]`, `E^x`)
+  is still a coefficient.
 
 **Attributes:** `Protected`.
 
@@ -70,7 +75,10 @@ Out[9]= {1, 4, 10, 16, 19, 16, 10, 4, 1}
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (dense polynomial coefficient vectors).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
-- Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_expand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expand.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
 
 ## Notes & additional examples
 

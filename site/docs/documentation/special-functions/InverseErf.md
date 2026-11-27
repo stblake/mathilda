@@ -73,14 +73,14 @@ Arbitrary precision by Newton's method with precision doubling
 
 ```mathematica
 In[8]:= N[InverseErf[33/100], 50]
-Out[8]= 0.301332146133705826128502718158394773965824282828535
+Out[8]= 0.30133214613370582612850271815839477396582428282853
 ```
 
 The 95% quantile of the standard normal distribution
 
 ```mathematica
 In[9]:= N[Sqrt[2] InverseErf[2 (95/100) - 1], 30]
-Out[9]= 1.644853626951472714863848907992
+Out[9]= 1.64485362695147271486384890799
 ```
 
 The generalized form: the z with Erf[0.4, z] = 0.2
@@ -103,6 +103,10 @@ Outside [-1, 1], and complex arguments, stay unevaluated
 In[12]:= {InverseErf[2], InverseErf[0.5 + 0.1 I]}
 Out[12]= {InverseErf[2], InverseErf[0.5 + 0.1*I]}
 ```
+
+## Options & behaviour
+
+Odd symmetry takes negative exact numbers: InverseErf[-1/2] = -InverseErf[1/2].
 
 ## Algorithm
 
@@ -177,6 +181,9 @@ The two-argument form `InverseErf[z0, s]` rewrites to `InverseErf[s + Erf[z0]]`,
   - Arbitrary precision (MPFR) real → Newton with precision doubling on
     `mpfr_erf`, output precision tracking the input, e.g.
     `N[InverseErf[33/100], 50] = 0.30133214613370582612850271815839477396582428282853`.
+    For |s| > 1/2 it solves `InverseErfc[1 - |s|]` instead (1 − |s| is exact), so
+    s next to ±1 keeps all its digits: `InverseErf[N[1 - 10^-20, 40]] = 6.6015806…`
+    (it was `Indeterminate`, the double seed having rounded s to 1).
 - Two-argument form: `InverseErf[0.4, 0.2] = 0.631776`; if `Erf[z0]` does not
   reduce the call stays in two-argument form, while a reducible `z0` collapses to
   the one-argument inverse, e.g. `InverseErf[0, 1.3] = InverseErf[1.3]`.
@@ -198,10 +205,10 @@ The two-argument form `InverseErf[z0, s]` rewrites to `InverseErf[s + Erf[z0]]`,
 - S. Winitzki, *A handy approximation for the error function and its inverse* (2008) — the closed-form fallback seed.
 - Source: [`src/special_functions/inverf.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/inverf.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
 - Tests: [`tests/test_inverf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_inverf.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
 
 ## Notes & additional examples
 

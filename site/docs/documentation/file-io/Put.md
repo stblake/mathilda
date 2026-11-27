@@ -43,11 +43,21 @@ In[2]:= FilePrint["/tmp/mathilda_demo.m"]
 - `>>` has a low precedence (`30`) — below `Set`/`SetDelayed` (`40`) and above `CompoundExpression` (`10`). `a + b >> "f"` therefore parses as `Put[a + b, "f"]`.
 - The bare-word filename accepts identifier characters plus `.`, `/`, `\`, `-`, `_`, `~`, and `$`.
 
+**Wave 4 G8.** `Put[e, File["f"]]` and `PutAppend[e, File["f"]]` are accepted, and `::noopen` goes through the message funnel (Quiet silences it, Check sees it).
+
+**Wave 5 G8.** The destination may be an open `OutputStream`: `Put[1 + x, s]` writes `1 + x` and a newline to the stream, which stays open. A closed stream is `Put::openx` and `$Failed`.
+
 ## Algorithm
 
 readwrite.c - File I/O builtins (Get, Put).
 
-Get reads Mathilda source from a file and evaluates each expression, returning the last value (used by the REPL bootstrap to load the internal .m initialization files).
+Get reads Mathilda source from a file and evaluates each expression, returning the last value (used by the REPL bootstrap to load
+
+```text
+the internal .m initialization files).  Its argument is either a file
+```
+
+name or a context name ("Pkg`", "A`B`"); both are searched for along $Path (see readwrite_resolve), which Needs relies on.
 
 Put writes one or more expressions to a file in InputForm so the
 
@@ -71,10 +81,13 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ## References
 
-**See also:** [PutAppend](../../file-io/PutAppend/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/)
+**See also:** [Get](../../file-io/Get/), [PutAppend](../../file-io/PutAppend/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [OutputStream](../../other-advanced/OutputStream/)
 
 - Source: [`src/readwrite.c`](https://github.com/stblake/mathilda/blob/main/src/readwrite.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
+- Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
 - Tests: [`tests/test_readwrite.c`](https://github.com/stblake/mathilda/blob/main/tests/test_readwrite.c)
 
 ## Notes & additional examples

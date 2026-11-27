@@ -1,10 +1,13 @@
 # Data Structures
 
-82 built-in function(s) in this category.
+91 built-in function(s) in this category.
 
-- [`Append`](Append.md) — Append[expr, elem] adds elem to the end of expr.  _(Stable)_
+- [`Append`](Append.md) — Append[expr, elem] adds elem to the end of expr. On a LinkedList it gives a new LinkedList; AppendTo changes one in place.  _(Stable)_
 - [`Apply`](Apply.md) — f @@ expr or Apply[f, expr]  _(Stable)_
 - [`ApplyTo`](ApplyTo.md) — ApplyTo[x, f]  _(Stable)_
+- [`ArrayDepth`](ArrayDepth.md) — ArrayDepth[expr] gives the depth to which expr is a full array (0 for an atom).  _(Stable)_
+- [`ArrayQ`](ArrayQ.md) — ArrayQ[expr] gives True if expr is a full array (a list, or a SparseArray, with  _(Stable)_
+- [`ArrayRules`](ArrayRules.md) — ArrayRules[s] gives the rules {pos1 -> v1, ..., {_, _, ...} -> val} specifying  _(Stable)_
 - [`AssociateTo`](AssociateTo.md) — AssociateTo[s, key -> val]  |  AssociateTo[s, {rules}]  _(Stable)_
 - [`Association`](Association.md) — Association[key1 -> val1, key2 -> val2, ...]  (also written <|...|>)  _(Stable)_
 - [`AssociationComap`](AssociationComap.md) — AssociationComap[{f1, f2, ...}, x]  _(Stable)_
@@ -18,19 +21,19 @@
 - [`CountDistinctBy`](CountDistinctBy.md) — CountDistinctBy[expr, f]  _(Stable)_
 - [`Counts`](Counts.md) — Counts[list]  _(Stable)_
 - [`CountsBy`](CountsBy.md) — CountsBy[list, f]  _(Stable)_
-- [`Delete`](Delete.md) — Delete[expr, n] deletes the element at position n in expr.  _(Stable)_
+- [`Delete`](Delete.md) — Delete[expr, n]  _(Stable)_
 - [`DeleteCases`](DeleteCases.md) — DeleteCases[expr, pattern] removes all elements of expr that match pattern.  _(Stable)_
 - [`DeleteDuplicates`](DeleteDuplicates.md) — DeleteDuplicates[list]  _(Stable)_
 - [`DeleteDuplicatesBy`](DeleteDuplicatesBy.md) — DeleteDuplicatesBy[expr, f]  _(Stable)_
 - [`DeleteMissing`](DeleteMissing.md) — DeleteMissing[expr]  _(Stable)_
 - [`Discard`](Discard.md) — Discard[expr, crit]  _(Stable)_
 - [`Drop`](Drop.md) — Drop[list, n]  _(Stable)_
-- [`First`](First.md) — First[expr] gives the first element of expr.  _(Stable)_
+- [`First`](First.md) — First[expr]  _(Stable)_
 - [`FoldList`](FoldList.md) — FoldList[f, x, list]  _(Stable)_
 - [`Gather`](Gather.md) — Gather[list]  _(Stable)_
 - [`GatherBy`](GatherBy.md) — GatherBy[list, f]  _(Stable)_
 - [`GroupBy`](GroupBy.md) — GroupBy[list, f]  _(Stable)_
-- [`Insert`](Insert.md) — Insert[expr, elem, n] inserts elem at position n in expr.  _(Stable)_
+- [`Insert`](Insert.md) — Insert[expr, elem, n]  _(Stable)_
 - [`Join`](Join.md) — Join[list1, list2, ...]  _(Stable)_
 - [`JoinAcross`](JoinAcross.md) — JoinAcross[{a1, ...}, {b1, ...}, spec]  _(Stable)_
 - [`Key`](Key.md) — Key[k]  _(Stable)_
@@ -51,6 +54,7 @@
 - [`Keys`](Keys.md) — Keys[assoc]  _(Stable)_
 - [`Last`](Last.md) — Last[expr] gives the last element of expr.  _(Stable)_
 - [`LengthWhile`](LengthWhile.md) — LengthWhile[list, crit]  _(Stable)_
+- [`LinkedList`](LinkedList.md) — LinkedList[]  _(Stable)_
 - [`Lookup`](Lookup.md) — Lookup[assoc, key]  _(Stable)_
 - [`Map`](Map.md) — f /@ expr or Map[f, expr]  _(Stable)_
 - [`MapAt`](MapAt.md) — MapAt[f, expr, n]  _(Stable)_
@@ -62,19 +66,24 @@
 - [`MinMax`](MinMax.md) — MinMax[list]  _(Stable)_
 - [`Missing`](Missing.md) — Missing[]  |  Missing["reason"]  |  Missing["reason", data]  _(Stable)_
 - [`MissingQ`](MissingQ.md) — MissingQ[expr]  _(Stable)_
-- [`Most`](Most.md) — Most[expr] gives all but the last element of expr.  _(Stable)_
+- [`Most`](Most.md) — Most[expr] gives all but the last element of expr. On a LinkedList it gives a new LinkedList (Most::nomost when empty).  _(Stable)_
 - [`Normal`](Normal.md) — Normal[expr]  _(Stable)_
+- [`PVector`](PVector.md) — PVector[]  _(Stable)_
+- [`PVectorQ`](PVectorQ.md) — PVectorQ[e]  _(Stable)_
 - [`Part`](Part.md) — expr[[i]] or Part[expr, i]  _(Stable)_
 - [`Partition`](Partition.md) — Partition[list, n]  _(Stable)_
 - [`Pick`](Pick.md) — Pick[expr, sel]  _(Stable)_
+- [`Pop`](Pop.md) — Pop[ll]  _(Stable)_
+- [`PopFirst`](PopFirst.md) — PopFirst[ll]  _(Stable)_
 - [`Position`](Position.md) — Position[expr, pattern] gives a list of the positions at which objects matching pattern appear in expr.  _(Stable)_
 - [`PositionIndex`](PositionIndex.md) — PositionIndex[list]  _(Stable)_
-- [`Prepend`](Prepend.md) — Prepend[expr, elem] adds elem to the beginning of expr.  _(Stable)_
-- [`Rest`](Rest.md) — Rest[expr] gives all but the first element of expr.  _(Stable)_
+- [`Prepend`](Prepend.md) — Prepend[expr, elem] adds elem to the beginning of expr. On a LinkedList it gives a new LinkedList; PrependTo changes one in place.  _(Stable)_
+- [`Push`](Push.md) — Push[ll, e]  _(Stable)_
+- [`Rest`](Rest.md) — Rest[expr] gives all but the first element of expr. On a LinkedList it gives a new LinkedList (Rest::norest when empty).  _(Stable)_
 - [`Select`](Select.md) — Select[list, crit]  _(Stable)_
 - [`Sort`](Sort.md) — Sort[list] sorts the elements of list into canonical order.  _(Stable)_
 - [`SortBy`](SortBy.md) — SortBy[list, f]  _(Stable)_
-- [`SparseArray`](SparseArray.md) — SparseArray[{pos1 -> v1, ...}], SparseArray[rules, dims], SparseArray[rules, dims, default]  _(Stable)_
+- [`SparseArray`](SparseArray.md) — SparseArray[{pos1 -> v1, pos2 -> v2, ...}] gives a sparse array whose elements are  _(Stable)_
 - [`Splice`](Splice.md) — Splice[{e1, e2, ...}]  _(Stable)_
 - [`StandardDeviation`](StandardDeviation.md) — StandardDeviation[data] gives the standard deviation estimate of the elements in data.  _(Stable)_
 - [`SubsetQ`](SubsetQ.md) — SubsetQ[a, b]  _(Stable)_

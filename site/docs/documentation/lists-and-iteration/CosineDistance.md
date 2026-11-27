@@ -90,13 +90,13 @@ machinery with `EuclideanDistance`, `SquaredEuclideanDistance` and
   introducing a root -- which is how `FindClusters` stays exact in n dimensions.
 - **Complex components contribute their modulus**, because the definition takes
   `Abs` before squaring rather than squaring the difference. This matters only
-  for complex input, where the two orders differ, and follows Mathematica.
+  for complex input, where the two orders differ, and follows the reference.
 - Symbolic input survives rather than being rejected: `ManhattanDistance[{a},
-  {b}]` is `Abs[a - b]`, as in Mathematica.
+  {b}]` is `Abs[a - b]`, as in the reference.
 - `CosineDistance` ranges over `[0, 2]` -- `0` parallel, `1` orthogonal, `2`
   antiparallel -- and ignores magnitude. It is **not** a metric (it violates the
   triangle inequality) and has no squared form that ranks identically, so it is
-  used directly. A zero vector on either side gives `0`, following Mathematica;
+  used directly. A zero vector on either side gives `0`, following the reference;
   that is a convention, not a derivation, since the quotient is `0/0`.
 - Mismatched lengths, or an argument that is a matrix, leave the call
   unevaluated.
@@ -105,10 +105,12 @@ machinery with `EuclideanDistance`, `SquaredEuclideanDistance` and
 
 ## References
 
-**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [List](../../other-advanced/List/), [FindClusters](../../lists-and-iteration/FindClusters/), [Abs](../../arithmetic/Abs/)
+**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [I](../../mathematical-constants/I/), [List](../../other-advanced/List/), [FindClusters](../../lists-and-iteration/FindClusters/), [Abs](../../arithmetic/Abs/)
 
 - Source: [`src/list/distance.c`](https://github.com/stblake/mathilda/blob/main/src/list/distance.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
 
 ## Notes & additional examples

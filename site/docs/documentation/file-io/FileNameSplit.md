@@ -84,6 +84,12 @@ In[8]:= FileNameSplit["C:\\path\\file.txt", OperatingSystem -> "Windows"]
 Out[8]= {"C:", "path", "file.txt"}
 ```
 
+## Options & behaviour
+
+### Basic Examples
+
+**Wave 4 G8.** The OperatingSystem default set by `SetOptions[FileNameSplit, ...]` (and `SetOptions[FileNameJoin, ...]`) is honoured; an explicit option still overrides it.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_filenamesplit` is the structural inverse of
@@ -112,6 +118,7 @@ reconstructs a canonicalized `name`. `ATTR_PROTECTED`.
 - A leading pathname separator marks an absolute path and yields a leading `""` part; trailing and duplicate separators are dropped (`"a//b/"` → `{"a", "b"}`).
 - `"Windows"` treats a leading `\\server\share` UNC prefix as a single part and a drive like `C:` as an ordinary first part; `"MacOSX"`/`"Unix"` split on `/`. The default is the host operating system's separator.
 - `Options[FileNameSplit]` reports the `OperatingSystem` default.
+- Options may be given as a list of rules (`FileNameSplit["a/b", {OperatingSystem -> "Windows"}]`); the first setting applies.
 - `FileNameJoin[FileNameSplit[name]]` reconstructs a canonicalized `name`.
 - `FileNameSplit[]` prints `FileNameSplit::argx` and stays unevaluated; a non-string argument or an unknown OS leaves the call unevaluated.
 
@@ -123,6 +130,7 @@ reconstructs a canonicalized `name`. `ATTR_PROTECTED`.
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 
 ## Notes & additional examples

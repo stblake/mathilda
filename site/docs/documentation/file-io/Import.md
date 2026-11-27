@@ -9,6 +9,10 @@
 
 reads a raster image file (PNG, JPEG, BMP, GIF, TGA, PSD, HDR, PNM) and returns an Image. Import\["file", "Image"\] is the same. Samples are scaled by 1/255 into the unit interval, so the result is a "Real" image whatever the file's bit depth, and the file's channel count is preserved -- grey stays 1 channel, RGBA keeps its alpha. Gives $Failed for a missing or malformed file.
 
+**`Import["file", "Text"]`**
+
+gives the file's contents as a string, less one trailing line break; "String" gives them exactly; "Lines" gives a list of lines. Line ends are normalised to \n. A ".txt" file imports as "Text" by default.
+
 ## Examples (25)
 
 Every input below was run against the current Mathilda build and its output recorded.
@@ -142,6 +146,15 @@ In[25]:= ImageType[Import["/tmp/mathilda_import.png"]]
 Out[25]= "Real"
 ```
 
+## Options & behaviour
+
+### Applications
+
+- `Import[file, "String"]` (and `"Text"`, `"Lines"`) keeps the bytes after a
+  NUL: a 0 byte becomes the character U+0000 (held as C0 80, the strings'
+  representation), so the string of a binary file is as long as the file. It
+  used to end at the first NUL (8 characters of a 71-byte PNG).
+
 ## Algorithm
 
 imageio.c -- Import and Export for raster image files.
@@ -202,6 +215,8 @@ every downstream kernel's arithmetic meaning stable (see `ImageData`). `ATTR_PRO
 
 - Source: [`src/imageio.c`](https://github.com/stblake/mathilda/blob/main/src/imageio.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

@@ -87,6 +87,12 @@ In[10]:= LoadModule[42]
 Out[10]= LoadModule[42]
 ```
 
+## Options & behaviour
+
+### Basic Examples
+
+**Wave 4 G8.** A directory is not a module (`LoadModule::nofile`, False). The at-most-once memo is keyed by the normalised path, so `"simp//FullSimplify.m"` and `"./simp/FullSimplify.m"` name the module already loaded.
+
 ## Algorithm
 
 loadmodule.c -- runtime loading of Mathilda (.m) source modules.
@@ -176,6 +182,10 @@ part-way through a module still counts as a successful load. Attributes:
 
 - Source: [`src/loadmodule.c`](https://github.com/stblake/mathilda/blob/main/src/loadmodule.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
+- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
+- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
 
 ## Notes & additional examples
 

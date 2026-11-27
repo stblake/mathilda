@@ -95,7 +95,7 @@ Out[18]= SeriesData[x, 0, {0, 1, 1, 0, 0}, 0, 5, 2]
 ### Calculus on SeriesData
 
 `D` and `Integrate` operate on a `SeriesData` term-by-term, returning a new
-`SeriesData` (matching Mathematica).
+`SeriesData` (matching the reference).
 
 - **Differentiation w.r.t. the series variable** applies the power rule to each
   term: the coefficient of `(x - x0)^((nmin+i)/den)` is multiplied by
@@ -131,7 +131,7 @@ order of the operands.
   variable, polynomials, and transcendental functions are series-expanded with
   the full engine. Mixed exact/approximate coefficients (integer, bigint,
   rational, machine real, MPFR) combine per-coefficient, so adding a real folds
-  it into `a0` while leaving the other coefficients exact, as in Mathematica.
+  it into `a0` while leaving the other coefficients exact, as in the reference.
 - **Incompatible operands** — series about a different variable or expansion
   point — leave the `Plus`/`Times`/`Power` **unevaluated** (a symbolic sum or
   product of the `SeriesData` objects).
@@ -158,6 +158,13 @@ computation in `series_expand`.
 - `Protected`.
 - `SeriesData` is a pure data head; it has no evaluator and is normally
   produced by `Series`.
+- A one-argument numeric function of a `SeriesData` composes to the series'
+  order: `Sin[Series[x, {x, 0, 3}]]` is `x - x^3/6 + O[x]^4`, and likewise
+  `Cos`, `Log`, `Sinh`, `ArcTan`, ... (only `Power`/`Exp` composed before).
+- `Exp` of a series `u` with leading exponent `nmin` keeps every kernel term
+  `u^k` with `k nmin < order`; one was missing when `nmin` did not divide the
+  order, so `Exp[x^2 + O[x]^3]` and `SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x`
+  lost their `x^2`.
 - Standard printing renders the series as an ordinary mathematical sum:
   `a0 + a1 (x - x0) + a2 (x - x0)^2 + ... + O[x - x0]^p`. Zero
   coefficients are suppressed, and `x0 == 0` is displayed as simply `x`
@@ -165,19 +172,37 @@ computation in `series_expand`.
 - `InputForm[...]` switches to the literal `SeriesData[x, x0, {...},
   nmin, nmax, den]` form, which round-trips through the parser.
 - `FullForm[...]` shows the raw tree structure.
+- `N[SeriesData[...]]` numericalises the variable, the point and the
+  coefficients and leaves `nmin`, `nmax` and `den` exact, as the reference
+  does: `N[SeriesData[x, 1/2, {1, 1/3}, 1, 5, 2]]` is
+  `SeriesData[x, 0.5, {1., 0.333333}, 1, 5, 2]`.  A series with `5.` as an
+  order is not a series (`Normal` and series arithmetic reject it).
+- `Series` of an inexact expression keeps those fields exact and also keeps an
+  exact expansion point exact: `Series[Exp[0.5 x], {x, 0, 3}]` is
+  `SeriesData[x, 0, {1., 0.5, 0.125, 0.0208333}, 0, 4, 1]` (it was
+  `SeriesData[x, 0., {...}, 0., 4., 1.]`, whose `Normal` was a polynomial in
+  `0. + x`).  An inexact point (`{x, 0.5, 2}`) stays inexact.
+- `Series` of an inexact expression is in general computed by rationalising it,
+  expanding exactly and numericalising back at the input's precision (the
+  leading-term zero tests need exact coefficients). A plain Taylor expansion
+  of real analytic operations is instead computed numerically on the same
+  rationalised input (see *Inexact analytic input is expanded numerically*
+  below). Products of series whose coefficients are all MPFR reals convolve in
+  MPFR at the smallest input precision, the twin of the machine-real
+  convolution, rather than with two evaluator calls per term.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [D](../../calculus/D/), [Integrate](../../calculus/Integrate/), [Log](../../elementary-functions/Log/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Divide](../../arithmetic/Divide/)
+**See also:** [Series](../../power-series/Series/), [Cos](../../elementary-functions/Cos/), [Log](../../elementary-functions/Log/), [Sinh](../../elementary-functions/Sinh/), [ArcTan](../../elementary-functions/ArcTan/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/), [Normal](../../data-structures/Normal/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
-- Tests: [`tests/test_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series.c)
-- Tests: [`tests/test_series_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series_assumptions.c)
+- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
+- Tests: [`tests/test_compound_variables.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compound_variables.c)
+- Tests: [`tests/test_mathar_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_regressions.c)
 
 ## Notes & additional examples
 

@@ -7,20 +7,13 @@
 
 **`ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}]`**
 
-gives the smallest x \>= 0 satisfying the integer congruences x mod mi == ri mod mi for all i, lying in 0 \<= x \< LCM\[m1, m2, ...\].
+the smallest x \>= 0 with x == ri (mod mi) for all i; 0 \<= x \< LCM\[m1, m2, ...\].
 
 **`ChineseRemainder[{r1, r2, ...}, {m1, m2, ...}, d]`**
 
-gives the smallest such x \>= d, lying in d \<= x \< d + LCM\[m1, m2, ...\].
+the smallest such x \>= d. The moduli need not be pairwise coprime: a solution exists iff each pair of congruences agrees modulo the gcd of their moduli; an inconsistent system stays unevaluated. Exact via GMP for arbitrary-precision residues and moduli. Lists that are not equal-length integers with positive moduli draw ChineseRemainder::pilist; a non-integer d draws ChineseRemainder::int.
 
-<details>
-<summary>Notes</summary>
-
-The moduli need not be pairwise coprime; a solution exists iff every pair of congruences agrees modulo the gcd of their moduli, and ChineseRemainder returns unevaluated when the system is inconsistent (e.g. ChineseRemainder\[{1, 2}, {6, 10}\]).  Solved by a streaming extended-Euclidean CRT fold, exact via GMP, so residues and moduli may be arbitrary-precision integers -- the recovery step of a residue number system.  Protected.
-
-</details>
-
-## Examples (12)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -43,33 +36,26 @@ In[5]:= Mod[ChineseRemainder[{123, 456, 789}, {1000000007, 1000000009, 100000002
 Out[5]= {123, 456, 789}
 ```
 
-### Worked examples (1)
-
-```mathematica
-In[6]:= ChineseRemainder[{}, {}]
-Out[6]= 0
-```
-
 ### Applications (6)
 
 ```mathematica
-In[7]:= ChineseRemainder[{2, 3}, {3, 5}]
-Out[7]= 8
+In[6]:= ChineseRemainder[{2, 3}, {3, 5}]
+Out[6]= 8
 
-In[8]:= ChineseRemainder[{1, 2, 3}, {2, 3, 5}]
-Out[8]= 23
+In[7]:= ChineseRemainder[{1, 2, 3}, {2, 3, 5}]
+Out[7]= 23
 
-In[9]:= ChineseRemainder[{3, 4}, {5, 7}, 2]
-Out[9]= 18
+In[8]:= ChineseRemainder[{3, 4}, {5, 7}, 2]
+Out[8]= 18
 
-In[10]:= ChineseRemainder[{2, 8}, {6, 10}]
-Out[10]= 8
+In[9]:= ChineseRemainder[{2, 8}, {6, 10}]
+Out[9]= 8
 
-In[11]:= ChineseRemainder[{1, 2}, {6, 10}]
-Out[11]= ChineseRemainder[{1, 2}, {6, 10}]
+In[10]:= ChineseRemainder[{1, 2}, {6, 10}]
+Out[10]= ChineseRemainder[{1, 2}, {6, 10}]
 
-In[12]:= ChineseRemainder[{123, 456}, {10^9 + 7, 10^9 + 9}]
-Out[12]= 499999841499998989
+In[11]:= ChineseRemainder[{123, 456}, {10^9 + 7, 10^9 + 9}]
+Out[11]= 499999841499998989
 ```
 
 ## Implementation notes
@@ -104,8 +90,11 @@ sub-quadratic GCD. No factorisation of the moduli is required.
 - The moduli need **not** be pairwise coprime: a solution exists iff every pair of congruences agrees modulo the gcd of their moduli. When the system is inconsistent, `ChineseRemainder` is left unevaluated, e.g. `ChineseRemainder[{1, 2}, {6, 10}]` (since `1 ≢ 2 (mod gcd(6, 10) = 2)`).
 - Computed by a streaming pairwise CRT fold: an accumulator congruence `x ≡ x_acc (mod m_acc)` is merged with each `(ri, |mi|)` via `mpz_gcdext` (`x_acc += ((ri − x_acc)/g)·u·m_acc`, `m_acc = lcm`), reducing modulo the running lcm each step. The final `x = d + ((x_acc − d) mod L)` gives the smallest `x ≥ d` and handles a negative `d` and empty lists (`L = 1`).
 - If all `0 ≤ ri < mi` the result satisfies `x mod mi == ri`; unreduced or negative residues are handled (the result gives `x mod mi == ri mod mi`).
-- Edge cases: `ChineseRemainder[{}, {}]` → `0`; a zero modulus, a length mismatch between the two lists, and non-integer or symbolic arguments leave the call unevaluated.
-- Diagnostic: `ChineseRemainder::argt` when called with other than 2 or 3 arguments.
+- Edge cases and messages (as in the reference):
+  - Two lists of numbers that are not equal-length integers with **positive** moduli draw `ChineseRemainder::pilist`. That covers a zero or negative modulus, a length mismatch, and a rational, real or complex entry. Symbolic entries leave the call unevaluated silently.
+  - A non-integer offset `d` draws `ChineseRemainder::int`.
+  - Empty lists stay unevaluated. They used to give `0`; the reference itself gives `ChineseRemainder[{}, {}, 5]` an `argrx` message, which Mathilda does not copy.
+  - A wrong argument count draws `ChineseRemainder::argr` (one argument) or `::argrx`, with the reference's "2 arguments are expected" wording.
 
 **Attributes:** `Protected`.
 
@@ -118,6 +107,8 @@ sub-quadratic GCD. No factorisation of the moduli is required.
 - Source: [`src/numbertheory/chineseremainder.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/chineseremainder.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_chinese_remainder.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chinese_remainder.c)
+- Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
+- Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 
 ## Notes & additional examples
 

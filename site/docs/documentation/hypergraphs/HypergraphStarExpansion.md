@@ -72,7 +72,7 @@ well-formed hypergraph.
 - Returns a simple `Graph`, validated and memoized as usual.
 - Unevaluated if some vertex of `h` is itself such a `Hyperedge[j]` node.
 - Benchmark (experiment 96): 10⁵ hyperedges 38.5 ms warm / 38.3 ms cold
-  (Mathematica 313 ms, xgi 466 ms).
+  (the reference 313 ms, xgi 466 ms).
 
 **Attributes:** `Protected`.
 

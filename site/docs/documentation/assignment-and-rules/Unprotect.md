@@ -27,6 +27,7 @@ In[1]:= f[x_] := x^2; Protect[f]
 Out[1]= {"f"}
 
 In[2]:= f[x_, y_] := x + y
+Out[2]= $Failed
 
 In[3]:= Unprotect[f]
 Out[3]= {"f"}
@@ -85,6 +86,22 @@ In[12]:= Protect[Sin]
 Out[12]= {"Sin"}
 ```
 
+## Options & behaviour
+
+**Protected, everywhere it can be written (builtin audit S7, v0.6709).** Every
+System symbol that is not a user-settable variable is `Protected` -- `List`,
+`Head`, `First`, `Length`, `Append`, `Blank`, `Integer`, `String`, `True`,
+`Null`, `Infinity`, the attribute names and the option names among them (an
+unprotected `List = 5` turned every list into `5[...]`). Deliberately settable:
+the `$`-variables, `MakeBoxes`, `Derivative` and `Default`. Every writer honours
+the attribute: `f[] = v` (`Set::write`; a zero-argument left side used to find
+no target), `Options[f] = ...` and `Default[f] = ...` (`Set::write`, tag `f`),
+`Clear[f]` (`Clear::wrsym`, values kept), `ClearAll[f]` (`ClearAll::wrsym` for a
+named symbol; a string pattern skips Protected symbols silently), `f =.`
+(`Unset::wrsym`, `$Failed`), and `AppendTo`/`PrependTo` (`Set::wrsym`, the
+variable unchanged). `N[x] =.` removes the NValue `N[x] = v` installed.
+- A string argument is a `Names` pattern: `Protect["xa*"]` protects every matching symbol and creates none (audit Protect#1, Unprotect#1).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_unprotect` (`src/core.c`) is the mirror of `Protect`: it
@@ -109,16 +126,23 @@ sealing attribute, so nothing is beyond `Unprotect`'s reach.
 - Both have attributes `{HoldAll, Protected}` and hold their arguments.
 - The typical sequence for adding rules to an existing symbol is
   `Unprotect[f]; definition; Protect[f]`.
+- This applies to builtins too: `Unprotect[Sin]` really removes `Protected`, so
+  `Attributes[Sin]` is `{Listable, NumericFunction}` and `Sin[x] = ...` is
+  accepted until `Protect[Sin]`. `SetAttributes`/`ClearAttributes` change a
+  builtin's attributes in the same way (issue #103).
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Protect](../../assignment-and-rules/Protect/)
+**See also:** [Protect](../../assignment-and-rules/Protect/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/), [Length](../../structural-manipulation/Length/), [Append](../../data-structures/Append/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
+- Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
 
 ## Notes & additional examples
 

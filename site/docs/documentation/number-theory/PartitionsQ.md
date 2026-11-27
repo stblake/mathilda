@@ -7,20 +7,20 @@
 
 **`PartitionsQ[n]`**
 
-gives the number q(n) of partitions of the integer n into distinct parts -- equal, by Euler's theorem, to the number of partitions into odd parts.
+the number q(n) of partitions of the integer n into distinct parts -- by Euler's theorem also the number into odd parts: q(0) = 1, q(n) = 0 for n \< 0, PartitionsQ\[100\] is 444793. Exact for any machine-integer n, by a table below 1000 and Hagis' Rademacher-type series above.
 
 <details>
 <summary>Notes</summary>
 
-n must be an integer; q(n) = 0 for n \< 0. Threads over lists. For the partitions themselves use IntegerPartitions.
+Listable; a packed integer list and Compile answer from the same int64 table while q(n) fits (n \<= 769). A non-integer or symbolic n stays unevaluated; the wrong number of arguments draws PartitionsQ::argx.
 
 </details>
 
-## Examples (6)
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (2)
 
 ```mathematica
 In[1]:= Table[PartitionsQ[k], {k, 0, 20}]
@@ -28,26 +28,23 @@ Out[1]= {1, 1, 1, 2, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 27, 32, 38, 46, 54, 6
 
 In[2]:= PartitionsQ[100]
 Out[2]= 444793
-
-In[3]:= PartitionsQ[{2, 4, 6}]
-Out[3]= {1, 2, 4}
 ```
 
 ### Worked examples (1)
 
 ```mathematica
-In[4]:= PartitionsQ[{2, 4, 6}]
-Out[4]= {1, 2, 4}
+In[3]:= PartitionsQ[{2, 4, 6}]
+Out[3]= {1, 2, 4}
 ```
 
 ### Applications (2)
 
 ```mathematica
-In[5]:= PartitionsQ[10]
-Out[5]= 10
+In[4]:= PartitionsQ[10]
+Out[4]= 10
 
-In[6]:= PartitionsQ[6]
-Out[6]= 4
+In[5]:= PartitionsQ[6]
+Out[5]= 4
 ```
 
 ## Algorithm
@@ -63,9 +60,12 @@ Forms:
   IntegerPartitions[n, k]                  into at most k parts
   IntegerPartitions[n, {k}]                into exactly k parts
   IntegerPartitions[n, {kmin, kmax}]       between kmin and kmax parts
-  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts
-  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec
-  IntegerPartitions[n, kspec, sspec, m]    first m (m>0) or last |m| (m<0)
+  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts (dk < 0
+                                           counts down from kmin to kmax)
+  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec (a list,
+                                           or a number s for Range[s])
+  IntegerPartitions[n, kspec, sspec, m]    first m (m>0), last |m| (m<0), None,
+                                           or a Take sequence {a}, {a, b}, {a, b, s}
 ```
 
 n and the s_i may be rational and/or negative. Results are in reverse lexicographic order; within a partition the parts appear in the order of the reversed sspec (descending for the default Range[n]).
@@ -99,46 +99,46 @@ cross-check in the unit tests. Big-integer arguments are rejected (unevaluated),
 for `n < 0`, and a wrong argument count emits `PartitionsQ::argx`.
 
 - `Protected`, `Listable` — `PartitionsQ[{2, 4, 6}]` → `{1, 2, 4}`.
-- Two engines, dispatched by the size of `n` (threshold `n = 1000`):
-  - **Small `n`** — an exact GMP recurrence derived from the Euler identity
-    `∏(1−x^k)·∏(1+x^k) = ∏(1−x^{2k})`:
-    `q(m) = r(m) + Σ_k (−1)^(k−1) [q(m − g_k) + q(m − g_k')]` over the same
-    generalized pentagonal numbers `g_k = k(3k∓1)/2` as `PartitionsP`, with an
-    inhomogeneous term `r(m) = (−1)^k` when `m/2` is the generalized pentagonal
-    number `g_k` (else `0`). O(n^1.5) integer additions; O(n·√n)-bit table.
-  - **Large `n`** — the **Hardy–Ramanujan–Rademacher / Hagis** exact convergent
-    series evaluated in MPFR (Hagis, *Amer. J. Math.* 85 (1963) 213–222):
-    `q(n) = (π/√(24n+1)) · Σ_{k odd} (1/k)·A_k(n)·I₁(π√(48n+2)/(12k))`, summing
-    over **odd `k` only**, with the modified Bessel function `I₁` (computed by
-    its everywhere-positive power series, as MPFR has no `I₁`) and the character
-    sum `A_k(n) = Σ_{gcd(h,k)=1} cos(π(s(h,k) − s(2h,k)) − 2πnh/k)` built from
-    exact Dedekind sums `s(h,k)`. Working precision `≈ π√(n/3)/ln 2` bits plus
-    guard bits; memory stays tiny where the recurrence's table would be
-    prohibitive.
-- Unlike `PartitionsP`, the q-series has no clean closed-form Rademacher
-  remainder bound, so the HRR engine's term count is convergence-driven (sum
-  `≈√n` odd terms; accept only when the sum lies within `1/4` of an integer and
-  the last term is below `1/8`, growing terms/precision otherwise). Correctness
-  is pinned by an exhaustive HRR-equals-recurrence cross-check (every `n` up to
-  1500 plus a strided sample and large spot values to `n = 100000`; see
-  `tests/test_partitionsq.c`).
-- `q(0) = 1`; `q(n) = 0` for `n < 0`. The result auto-promotes to a big integer
-  (`q(1000)` has 22 digits; `q(100000)` has 245).
-- Non-integer, symbolic, or astronomically large (big-integer) arguments are
-  left unevaluated; `PartitionsQ` called with other than one argument emits
-  `PartitionsQ::argx` and is left unevaluated.
+- **`n < 1000`**: a table filled at startup by the recurrence from
+  `∏(1−x^k)·∏(1+x^k) = ∏(1−x^{2k})`:
+  `q(m) = r(m) + Σ_k (−1)^(k−1) [q(m − g_k) + q(m − g_k')]`. Here
+  `r(m) = (−1)^k` when `m/2` is the generalized pentagonal number `g_k`, and
+  `0` otherwise.
+- **`n ≥ 1000`**: the **Hardy–Ramanujan–Rademacher / Hagis** exact series in
+  MPFR (Hagis, *Amer. J. Math.* 85 (1963) 213–222):
+  `q(n) = (π/√(24n+1)) · Σ_{k odd} (1/k)·A_k(n)·I₁(π√(48n+2)/(12k))`, with
+  `A_k(n) = Σ_{gcd(h,k)=1} cos(π(s(h,k) − s(2h,k)) − 2πnh/k)`.
+  - **Exact angles.** `6k·s(h,k)` is an integer, so each Dedekind sum is run by
+    reciprocity in double precision and rounded. An exact GMP fallback takes
+    over if the rounding is not clean. Every angle is then the exact rational
+    `πR/(6k)`.
+  - **Per-term precision.** `|term_k| ≤ pref·e^(B/k)`, so each term is computed
+    at its own magnitude plus guard bits. Most terms are summed in double, and
+    only the first few dozen `k` need MPFR.
+  - **Speed.** `q(10^4)` takes 0.0027 s and `q(10^5)` 0.024 s, against 0.125 s
+    and 1.72 s before (0.034 s and 0.73 s for the reference). Over the same
+    range the series now beats the recurrence from `n ≈ 700`.
+  - **Termination.** As before, it is convergence-driven: the sum must lie
+    within `1/4` of an integer and the last term must be below `1/8`.
+    Correctness is pinned by the exhaustive series-equals-recurrence check up to
+    `n = 1500` in `tests/test_partitionsq.c`; that suite went from 83 s to 4 s.
+- **Machine surfaces**: as for `PartitionsP`. `q(n)` fits int64 for `n ≤ 769`
+  (`OP_PARTQ_I`, `NDKU_PartitionsQ`).
+- `q(0) = 1`; `q(n) = 0` for `n < 0`; a non-integer, symbolic or bignum
+  argument stays unevaluated; `PartitionsQ::argx` for the wrong arity.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
-**See also:** [IntegerPartitions](../../number-theory/IntegerPartitions/), [PartitionsP](../../number-theory/PartitionsP/)
+**See also:** [PartitionsP](../../number-theory/PartitionsP/)
 
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998 — distinct-parts partitions and Euler's identity.
 - P. Hagis, *Partitions into odd summands*, Amer. J. Math. 85 (1963) 213-222.
 - H. Rademacher, *Topics in Analytic Number Theory*, Springer, 1973.
 - Source: [`src/partitions.c`](https://github.com/stblake/mathilda/blob/main/src/partitions.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_partitions_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitions_review.c)
 - Tests: [`tests/test_partitionsq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitionsq.c)
 
 ## Notes & additional examples

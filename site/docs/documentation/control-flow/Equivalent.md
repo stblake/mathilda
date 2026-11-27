@@ -20,7 +20,7 @@ In[1]:= Equivalent[True, a, b]
 Out[1]= a && b
 
 In[2]:= Equivalent[False, a]
-Out[2]= Not[a]
+Out[2]= !a
 
 In[3]:= Equivalent[True, False]
 Out[3]= False
@@ -53,7 +53,7 @@ A literal False negates the remaining atom
 
 ```mathematica
 In[7]:= Equivalent[False, a]
-Out[7]= Not[a]
+Out[7]= !a
 ```
 
 Distinct symbolic atoms stay symbolic
@@ -86,15 +86,17 @@ truth-functional meaning is left to `LogicalExpand`/`Reduce`/`FindInstance`, whi
 expand `Equivalent[a1, …, an]` to the cyclic conjunction
 `Implies[a1, a2] && … && Implies[an, a1]`.
 
-**Attributes:** `Flat`, `OneIdentity`, `Orderless`, `Protected`.
+**Attributes:** `Orderless`, `Protected`.
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [OneIdentity](../../expression-information/OneIdentity/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/), [FindInstance](../../solutions-of-equations/FindInstance/)
+**See also:** [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/), [FindInstance](../../solutions-of-equations/FindInstance/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
+- Tests: [`tests/test_lean_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_form.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 
 ## Notes & additional examples

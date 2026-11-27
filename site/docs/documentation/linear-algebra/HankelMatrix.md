@@ -129,6 +129,7 @@ Diagnostics mirror Wolfram's surface text:
   two-vector form (`Compile[{{c, _Real, 1}, {r, _Real, 1}}, HankelMatrix[c, r]]`,
   rank 1 × rank 1 → rank 2) **compile**, delegating to this builtin. See
   [`packed-arrays.md`](../packed-arrays/index.md).
+- A size no machine can hold (`HankelMatrix[2^31]`) emits `General::nomem` and aborts (`$Aborted`) (audit HankelMatrix#1).
 
 **Attributes:** `Protected`.
 
@@ -138,6 +139,7 @@ Diagnostics mirror Wolfram's surface text:
 
 - Source: [`src/linalg/hankelmat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/hankelmat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
 - Tests: [`tests/test_hankelmatrix.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hankelmatrix.c)
 - Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)

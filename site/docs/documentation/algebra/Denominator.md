@@ -39,11 +39,15 @@ In[6]:= Denominator[Together[a/b + c/d]]
 Out[6]= b d
 
 In[7]:= Denominator[(x^2-1)/((x-2)^3 (x+5))]
-Out[7]= (5 + x) (-2 + x)^3
+Out[7]= (-2 + x)^3 (5 + x)
 
 In[8]:= Denominator[x^(-2) y^3 z^(-1)]
 Out[8]= x^2 z
 ```
+
+## Options & behaviour
+
+**Wave 5 (2026-11).** `Trig -> True` (also for `Numerator`): `Denominator[Tan[x], Trig -> True]` is `Cos[x]`.
 
 ## Implementation notes
 
@@ -57,13 +61,15 @@ Out[8]= x^2 z
 
 ## References
 
+**See also:** [Numerator](../../algebra/Numerator/)
+
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational normal forms.
 - Source: [`src/rat.c`](https://github.com/stblake/mathilda/blob/main/src/rat.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
-- Tests: [`tests/test_field_together_cancel.c`](https://github.com/stblake/mathilda/blob/main/tests/test_field_together_cancel.c)
-- Tests: [`tests/test_integrate_newton_leibniz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_newton_leibniz.c)
-- Tests: [`tests/test_integrate_risch_transcendental.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_risch_transcendental.c)
+- Tests: [`tests/test_bronstein_curve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_curve.c)
 
 ## Notes & additional examples
 

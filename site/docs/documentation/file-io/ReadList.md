@@ -113,6 +113,12 @@ In[13]:= ReadList["/tmp/mathilda_rl3.txt", Word, WordSeparators -> {","}]
 Out[13]= {"a", "b", "c", "1", "2", "3"}
 ```
 
+## Options & behaviour
+
+### Basic Examples
+
+**Wave 4 G8.** A malformed or incomplete expression is a `Syntax::sntx` message and the object `$Failed` (`ReadList[StringToStream["x+1\n1+"]]` is `{1 + x, $Failed}`), never a silent truncation. Expressions are line-ended as in Get. `Character` reads one UTF-8 character, not one byte.
+
 ## Algorithm
 
 readlist.c — ReadList[] file-reading builtin.
@@ -187,6 +193,8 @@ file be parsed field by field. Pure ANSI C99. `ATTR_PROTECTED`.
 
 - Source: [`src/io/readlist.c`](https://github.com/stblake/mathilda/blob/main/src/io/readlist.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 - Tests: [`tests/test_readlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_readlist.c)
 - Tests: [`tests/test_streams.c`](https://github.com/stblake/mathilda/blob/main/tests/test_streams.c)
 

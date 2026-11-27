@@ -1,9 +1,44 @@
 title: Integration methods
 nav:
   - index.md
-  - risch-transcendental.md
-  - cherry-special-functions.md
-  - mellin.md
-  - residue.md
-  - lineintegral.md
-  - diffunderint.md
+  - "Indefinite: elementary":
+    - derivative-divides.md
+    - bronstein-rational.md
+    - linear-radicals.md
+    - quadratic-radicals.md
+    - linear-ratio-radicals.md
+    - chebychev-algebraic.md
+    - weierstrass.md
+    - risch-transcendental.md
+    - trager.md
+    - bronstein.md
+    - generalised-goursat.md
+    - parallel-mixed-tower.md
+  - "Indefinite: special functions and tables":
+    - cherry-special-functions.md
+    - parallel-mixed-special.md
+    - polylog-ladder.md
+    - holonomic.md
+    - bessel-hypergeometric.md
+    - roach.md
+    - crc-table.md
+    - gr-table.md
+    - undefined.md
+  - "Definite integrals":
+    - newton-leibniz.md
+    - piecewise.md
+    - symmetry.md
+    - king.md
+    - beta.md
+    - trig-power.md
+    - sin-power-monomial.md
+    - oscillatory-power.md
+    - mellin.md
+    - rational-log.md
+    - series-expansion.md
+    - feynman-parameter.md
+    - integral-representation.md
+    - meijer-convolution.md
+    - residue.md
+    - lineintegral.md
+    - diffunderint.md

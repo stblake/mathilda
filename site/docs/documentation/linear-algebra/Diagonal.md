@@ -80,6 +80,10 @@ In[11]:= Diagonal[NDArray[{{1., 2.}, {3., 4.}}]]
 Out[11]= NDArray[{1.0, 4.0}]
 ```
 
+## Options & behaviour
+
+- A BigInt `k` lies past every diagonal: `Diagonal[m, 2^70]` is `{}`.
+
 ## Algorithm
 
 Diagonal[m] / Diagonal[m, k] -- extract the k-th diagonal of a matrix.
@@ -117,7 +121,9 @@ A machine-precision matrix (a packed List or a visible NDArray) takes the buffer
 
 - Source: [`src/linalg/diagonal.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/diagonal.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_diagonal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal.c)
+- Tests: [`tests/test_flint_polymat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_polymat.c)
 - Tests: [`tests/test_jordandecomp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jordandecomp.c)
 
 ## Notes & additional examples

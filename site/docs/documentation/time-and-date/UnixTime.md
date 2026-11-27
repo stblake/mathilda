@@ -83,6 +83,10 @@ In[8]:= UnixTime[0]
 Out[8]= -2208988800
 ```
 
+## Options & behaviour
+
+Rational times and fields are accepted; the nearest second rounds a half to even.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_unix_time` gives seconds since the Unix epoch
@@ -125,6 +129,7 @@ surface.
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
+- Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
 
 ## Notes & additional examples

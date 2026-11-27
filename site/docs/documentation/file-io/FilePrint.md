@@ -55,16 +55,18 @@ In[2]:= FilePrint["/tmp/mathilda_demo.m"]
 - A positive integer larger than the file's line count clamps to "print everything"; the same applies to `-n`.
 - When the file's final line lacks a trailing `\n` and the selection actually emits it, `FilePrint` adds one so the next REPL prompt isn't appended to the file content.
 - Bad selectors (zero step, wrong types, wrong arity) leave the call unevaluated rather than producing partial output.
-- Returns `Null` on success and `$Failed` (with a `FilePrint::noopen` diagnostic) when the file cannot be opened.
+- Returns `Null` on success and `$Failed` (with a `FilePrint::noopen` diagnostic, through the message funnel, so `Quiet` silences it and `Check` sees it) when the file cannot be opened.
+- `File["file"]` (and a leading `~`) is accepted; a bignum count `n` prints every line.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Span](../../structural-manipulation/Span/)
+**See also:** [Span](../../structural-manipulation/Span/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 
 ## Notes & additional examples

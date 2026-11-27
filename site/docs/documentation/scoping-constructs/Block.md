@@ -39,20 +39,35 @@ The body is then `evaluate`d directly — any reference to `x` anywhere in the c
 
 - `HoldAll`, `Protected`.
 - Affects only values, not names.
-- Restores original values and attributes after execution.
+- **Localises attributes and built-in rules too** (v0.6170), as in the reference: inside
+  `Block[{f}, ...]` the symbol has no attributes and no C builtin, so `Attributes[f]` is `{}`,
+  an `Orderless` `f[b, a]` stays unsorted, `Block[{Sin}, Sin[{0, 1}]]` is `Sin[{0, 1}]`, and
+  `Block[{Message}, ...]` makes `Message` calls inert. Before, the attributes were saved and
+  restored but never cleared. Inside `Block[{Times}, ...]` the reference still multiplies
+  numbers (`Times[2, 3, b]` is `6 b`); Mathilda leaves a blocked `Times` entirely inert.
+- Restores original values, attributes and builtins after execution.
+- **A duplicate local is rejected** (audit Block#1): `Block[{x = 1, x = 2}, x]` issues
+  `Block::dup` and stays unevaluated, leaving the outer `x` untouched; `Module::dup` and
+  `With::dup` likewise. Before, the frame saved `x` twice and its exit restored `x = 1`.
+- **The returned value is evaluated again once the symbols are restored**
+  (v0.6053), as in the reference: `x = 5; Block[{x}, x + y]` is `5 + y`, and
+  with `f[a_] := a^2`, `Block[{f}, f[3]]` is `9`. Before, the fixed-point stamp
+  made while the symbol was blocked survived the restore, so these came back
+  as `x + y` and `f[3]`.
+- **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym` and stays unevaluated.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Orderless](../../expression-information/Orderless/), [Message](../../control-flow/Message/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
-- Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
-- Tests: [`tests/test_iter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_iter.c)
-- Tests: [`tests/test_limit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_limit.c)
-- Tests: [`tests/test_limit_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_limit_assumptions.c)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 
 ## Notes & additional examples
 

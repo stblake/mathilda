@@ -1167,3 +1167,32 @@ FilePrint["/etc/hosts", 2;;5]            (* lines 2..5    *)
 FilePrint["/etc/hosts", 5;;1;;-1]        (* lines 5..1 reversed *)
 FilePrint["/etc/hosts", 1;;-1;;2]        (* every other line *)
 ```
+
+## $Path
+The list of directories, as strings, that `Get` (and so `Needs`) searches in
+order for a relative file name or a package context. Implemented in
+`src/readwrite.c` (`rw_search_path`).
+- The default is `{"."}`, the working directory.
+- A relative file name that does not open as given is tried as `<dir>/<name>`
+  for each entry. An absolute name never consults `$Path`.
+- A context ``"A`B`"`` is looked for as `A/B.m`, `A/B.wl`, `A/B/init.m`,
+  `A/B/init.wl`, `A/B/Kernel/init.m` and `A/B/Kernel/init.wl` under each entry.
+- Empty strings and non-string entries are skipped. A `$Path` that is not a
+  `List` searches only `"."`.
+- An ordinary assignable variable with no attributes: extend it with
+  `AppendTo[$Path, "dir"]`, or scope a change with `Block`.
+
+```mathematica
+In[1]:= $Path
+Out[1]= {"."}
+
+In[2]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_spec_path.m"}]; WriteString[f, "Range[4]^2"]; Close[f];
+        Block[{$Path = {$TemporaryDirectory}}, Get["mthdoc_spec_path.m"]]
+Out[2]= {1, 4, 9, 16}
+
+In[3]:= DeleteFile[f]; {$Path, FileExistsQ[f]}
+Out[3]= {{"."}, False}
+
+In[4]:= Attributes[$Path]
+Out[4]= {}
+```

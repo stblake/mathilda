@@ -30,7 +30,7 @@ In[2]:= N[BarnesG[6.0]]
 Out[2]= 288.0
 
 In[3]:= N[BarnesG[13/2], 30]
-Out[3]= 2548.745769568498989735906106363
+Out[3]= 2548.74576956849898973590610636
 
 In[4]:= N[BarnesG[2.5 + 1.0 I]]
 Out[4]= 0.743798 - 0.0953168*I
@@ -70,7 +70,7 @@ Evaluated at a half-integer through the asymptotic continuation
 
 ```mathematica
 In[9]:= N[BarnesG[7/2], 20]
-Out[9]= 1.25964825749519214408
+Out[9]= 1.2596482574951921441
 ```
 
 Non-positive integers are (double) zeros
@@ -118,10 +118,10 @@ Memory: honours the builtin ownership contract.
 - DLMF §5.17 — Barnes G-function: G(z+1) = Gamma(z) G(z), the Glaisher–Kinkelin constant, and the asymptotic expansion of log G.
 - Source: [`src/special_functions/barnesg.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/barnesg.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
-- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_ndsolve_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

@@ -15,7 +15,7 @@ searches for a numerical solution to the equation.
 
 **`FindRoot[f, {x, x0, x1}]`**
 
-uses a variant of the secant method with x0 and x1 as the first two approximations.
+uses the secant method with x0 and x1 as the first two approximations, switching to Brent's method once two iterates bracket a root.
 
 **`FindRoot[f, {x, xstart, xmin, xmax}]`**
 
@@ -25,10 +25,14 @@ uses Brent's method on the bracket \[xmin, xmax\].
 
 searches for a simultaneous numerical root of the system.
 
+**`FindRoot[F[x, y] == {a, b}, {{x, x0}, {y, y0}}]`**
+
+solves a vector equation; F may be an opaque (NumericQ-guarded) function returning a vector, whose Jacobian is then taken by finite differences.
+
 <details>
 <summary>Notes</summary>
 
-Options: Method (Automatic | 'Newton' | 'Secant' | 'Brent'). The default is Automatic, which selects by the starting spec: Newton for {x, x0}, a secant variant for {x, x0, x1}, and Brent for the bracket {x, xstart, xmin, xmax}. Further options: WorkingPrecision, MaxIterations, AccuracyGoal, PrecisionGoal, DampingFactor, Jacobian, StepMonitor, EvaluationMonitor.  FindRoot has HoldAll and effectively uses Block to localize variables.
+Options: Method (Automatic | 'Newton' | 'Secant' | 'Brent'). The default is Automatic, which selects by the starting spec: Newton for {x, x0}, a secant variant for {x, x0, x1}, and Brent for the bracket {x, xstart, xmin, xmax}. Further options: WorkingPrecision (digit count, Integer or Real), MaxIterations (positive integer), AccuracyGoal, PrecisionGoal, DampingFactor, Jacobian (an n x n matrix for n equations; {{d}} or d for one), StepMonitor, EvaluationMonitor.  Every method runs at WorkingPrecision; a machine solve whose values overflow a double is rerun in arbitrary precision.  FindRoot has HoldAll and effectively uses Block to localize variables.
 
 </details>
 
@@ -45,18 +49,18 @@ Out[1]= {x -> -0.588533}
 In[2]:= FindRoot[Cos[x] == x, {x, 0}]
 Out[2]= {x -> 0.739085}
 
-In[3]:= FindRoot[{y == Exp[x], x + y == 2}, {{x, 1}, {y, 1}}]
-Out[3]= {x -> 0.442854, y -> 1.55715}
+In[3]:= FindRoot[{y == Exp[x], x + y == 2}, {{x, 1}, {y, 1}}] In[3b]:= g[a_?NumericQ, b_?NumericQ] := {a^2 + b - 3, a - b^2 + 1}; FindRoot[g[a, b] == {0, 0}, {{a, 1.2}, {b, 1.1}}] Out[3b]= {a -> 1.22777, b -> 1.49257}
+Out[3]= {a -> 1.22777, b -> 1.49257}
 
 In[4]:= FindRoot[(Cos[z + I] - 2) (z + 2), {z, 1.0 + 0.1 I}]
-Out[4]= {z -> -1.66935e-13 + 0.316958*I}
+Out[4]= {z -> -6.10464*^-33 + 0.316958*I}
 ```
 
 ### Options (4)
 
 ```mathematica
 In[5]:= FindRoot[Sin[x], {x, 3}, WorkingPrecision -> 50]
-Out[5]= {x -> 3.14159265358979323846264338328757519744320987120168}
+Out[5]= {x -> 3.1415926535897932384626433832795028841971693993751}
 
 In[6]:= FindRoot[Cos[x] - x, {x, 0, 1}, Method -> "Brent"]
 Out[6]= {x -> 0.739085}
@@ -85,13 +89,13 @@ In[11]:= FindRoot[x^2 - 2, {x, 1}]
 Out[11]= {x -> 1.41421}
 
 In[12]:= FindRoot[Cos[x] == x, {x, 1}, WorkingPrecision -> 40]
-Out[12]= {x -> 0.73908513321516064165531208767387340401341}
+Out[12]= {x -> 0.7390851332151606416553120876738734040134}
 
 In[13]:= FindRoot[BesselJ[0, x], {x, 2, 3}]
 Out[13]= {x -> 2.40483}
 
 In[14]:= FindRoot[Sin[x] == 0, {x, 3}, WorkingPrecision -> 40]
-Out[14]= {x -> 3.1415926535897932384626433832875751974431}
+Out[14]= {x -> 3.141592653589793238462643383279502884197}
 
 In[15]:= FindRoot[{x^2 + y^2 == 1, x == y}, {{x, 1}, {y, 1}}]
 Out[15]= {x -> 0.707107, y -> 0.707107}
@@ -111,6 +115,8 @@ Supported forms ---------------
   FindRoot[f,        {x, x0, x1}]           secant from two starts
   FindRoot[f,        {x, xstart, xmin, xmax}]  Brent bracket
   FindRoot[{f1,...}, {{x, x0}, {y, y0}, ...}] system Newton
+  FindRoot[F[x, y] == {a, b}, {{x, x0}, {y, y0}}] vector equation (F may be
+                                            an opaque vector-valued function)
 ```
 
 Options (Rule[…] in the trailing positions, in any order):
@@ -194,14 +200,15 @@ fails to converge.
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [Rule](../../assignment-and-rules/Rule/), [Solve](../../solutions-of-equations/Solve/), [D](../../calculus/D/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [PolyGamma](../../special-functions/PolyGamma/), [Complex](../../arithmetic/Complex/), [Sin](../../elementary-functions/Sin/)
+**See also:** [Block](../../scoping-constructs/Block/), [NumericQ](../../expression-information/NumericQ/), [NDSolve](../../numerical-calculus/NDSolve/), [D](../../calculus/D/), [Log](../../elementary-functions/Log/), [Zeta](../../special-functions/Zeta/), [ArcTan](../../elementary-functions/ArcTan/), [Rule](../../assignment-and-rules/Rule/)
 
 - W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007) — Newton, secant, Brent's method.
 - Source: [`src/numerical_roots/findroot.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/findroot.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
-- Tests: [`tests/test_findroot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findroot.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

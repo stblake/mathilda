@@ -7,7 +7,7 @@
 
 **`NDArrayQ[expr]`**
 
-Gives True if expr is an NDArray object, else False.
+gives True if expr is held in a dense machine buffer: a visible NDArray\[...\] object or a packed List (ToNDArray\[{1., 2.}\] is a List for Head, and NDArrayQ of it is True); False otherwise.
 
 ## Examples (4)
 
@@ -70,10 +70,10 @@ plain list that was never packed gives `False`, while `Range[10000]` under the d
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
+- Tests: [`tests/test_cholesky.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cholesky.c)
 - Tests: [`tests/test_compile_transforms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_transforms.c)
-- Tests: [`tests/test_diagonal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_diagonal.c)
-- Tests: [`tests/test_fourier.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fourier.c)
-- Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
+- Tests: [`tests/test_dense_struct_fixes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dense_struct_fixes.c)
 
 ## Notes & additional examples
 

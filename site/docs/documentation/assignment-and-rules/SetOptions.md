@@ -7,7 +7,11 @@
 
 **`SetOptions[s, name -> value, ...]`**
 
-sets default options for the symbol s and returns the new Options\[s\].  It can change Protected symbols, and only changes existing options -- an unknown name raises SetOptions::optnf.  Use AppendTo\[Options\[s\], ...\] to add one.
+sets default options for the symbol s and returns the new Options\[s\]; the rules may also come as a list.
+
+**`SetOptions[{s1, s2, ...}, rules]`**
+
+sets them on every symbol and returns the list of the new options.  It can change Protected symbols, and only changes existing options -- an unknown name raises SetOptions::optnf.  Use AppendTo\[Options\[s\], ...\] to add one.
 
 ## Examples (16)
 
@@ -102,27 +106,20 @@ In[16]:= SetOptions[StringCases, IgnoreCase -> False]
 Out[16]= {IgnoreCase -> False, Overlaps -> False}
 ```
 
-## Algorithm
+## Options & behaviour
 
-options_builtin.c — Options, SetOptions, OptionValue and the registry of default option settings for option-accepting builtins.
+**`OptionValue` in a condition.** A rule whose LHS carries `OptionsPattern[]`
+resolves `OptionValue[name]` in its `/;` guard exactly as it does in its RHS,
+against the supplied options and then the head's defaults:
 
-Mathilda stores a symbol's default options as a List[Rule[name, val], ...] on SymbolDef.default_options (the DefaultValues-equivalent), reached through symtab_set_options / symtab_get_options. This file implements:
+A failing guard falls through to the next rule. This also applies to a guard
+written on the LHS (`g[x_, OptionsPattern[]] /; OptionValue[o] == 1 := ...`).
+That case is deliberately more permissive than the reference, which leaves
+such a call unevaluated.
 
-```text
-  Options[...]      query a symbol's defaults or an expression's explicit
-                    options, optionally selected by name.
-  SetOptions[...]   redefine individual default options of a symbol.
-  OptionValue[...]  resolve a single option value from explicit options plus
-                    defaults; the bare/2-arg forms are resolved inside a rule
-                    by optionvalue_inject_context (see apply_down_values).
-  options_register_defaults  the comprehensive table wired from core_init.
-```
-
-Memory: every result is freshly built. Sub-expressions taken from `res` or from the stored options are duplicated with expr_copy (a refcount bump), so nothing aliased is mutated in place and the evaluator remains free to release
-
-```text
-`res` after a builtin returns.
-```
+- **An aliased option name** resolves at lookup: after `Options[f] = {al -> 1}`
+  and a later `al = real`, `OptionValue[al]` (which arrives as `real`) still
+  finds the option (v0.586).
 
 ## Implementation notes
 
@@ -180,14 +177,14 @@ the target symbol.
 
 ## References
 
-**See also:** [Options](../../assignment-and-rules/Options/), [OptionValue](../../assignment-and-rules/OptionValue/), [Set](../../assignment-and-rules/Set/), [Hold](../../expression-information/Hold/), [Integrate](../../calculus/Integrate/), [Limit](../../calculus/Limit/), [Series](../../power-series/Series/), [PowerExpand](../../algebra/PowerExpand/)
+**See also:** [Options](../../assignment-and-rules/Options/), [OptionValue](../../assignment-and-rules/OptionValue/), [DefaultValues](../../assignment-and-rules/DefaultValues/), [Set](../../assignment-and-rules/Set/), [PrependTo](../../structural-manipulation/PrependTo/), [Hold](../../expression-information/Hold/), [Integrate](../../calculus/Integrate/), [Limit](../../calculus/Limit/)
 
 - Source: [`src/options_builtin.c`](https://github.com/stblake/mathilda/blob/main/src/options_builtin.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
-- Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
-- Tests: [`tests/test_numberform.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numberform.c)
-- Tests: [`tests/test_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_options.c)
 
 ## Notes & additional examples
 

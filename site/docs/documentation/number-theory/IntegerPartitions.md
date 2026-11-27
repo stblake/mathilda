@@ -7,28 +7,32 @@
 
 **`IntegerPartitions[n]`**
 
-gives the partitions of the integer n -- the ways to write n as a sum of positive parts (equivalently, its Young diagrams) -- in reverse-lexicographic order.
+the partitions of n -- the ways to write n as a sum of positive integer parts, order ignored -- in reverse-lexicographic order, parts descending.
 
-**`IntegerPartitions[n, k]`**
+**`IntegerPartitions[n, kspec]`**
 
-gives partitions into at most k parts;
+partitions with a number of parts given by kspec: k (at most k), {k} (exactly k), {kmin, kmax}, or {kmin, kmax, dk} (kmin, kmin + dk, ...; a negative dk counts down from kmin to kmax); All or Infinity for any number.
 
-**`PartitionsP[n]`**
+**`IntegerPartitions[n, kspec, sspec]`**
 
-for the plain form.
+parts drawn only from sspec: a list of values (each entry its own part, in the reversed order of the list), or a number s for Range\[s\]; All is Range\[n\].
+
+**`IntegerPartitions[n, kspec, sspec, m]`**
+
+the first m (m \> 0) or last |m| (m \< 0), None for none, or a sequence specification {i}, {i, j} or {i, j, step} as in Take.
 
 <details>
 <summary>Notes</summary>
 
-{k} exactly k; {kmin, kmax} between; {kmin, kmax, dk} stepped. A third argument restricts the parts (sspec; All = Range\[n\]); a fourth limits the result to the first m (m\>0) or last |m| (m\<0). n and the parts may be rational and negative; Length equals
+n and the parts may be rational or negative (Length\[IntegerPartitions\[n\]\] is PartitionsP\[n\]). Bad arguments draw IntegerPartitions::rat, ::nninfseq, ::rseq or ::seq; an infinitely large answer ::undef; a sequence past the end ::take.
 
 </details>
 
-## Examples (7)
+## Examples (6)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (3)
+### Basic examples (4)
 
 ```mathematica
 In[1]:= IntegerPartitions[5]
@@ -37,28 +41,21 @@ Out[1]= {{5}, {4, 1}, {3, 2}, {3, 1, 1}, {2, 2, 1}, {2, 1, 1, 1}, {1, 1, 1, 1, 1
 In[2]:= IntegerPartitions[50, All, {6, 9, 20}]
 Out[2]= {{20, 9, 9, 6, 6}, {20, 6, 6, 6, 6, 6}}
 
-In[3]:= IntegerPartitions[5, 10, {1, -1}]
-Out[3]= {{-1, -1, 1, 1, 1, 1, 1, 1, 1}, {-1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}}
-```
+In[3]:= IntegerPartitions[8, {6, 2, -2}, All, 3]
+Out[3]= {{7, 1}, {6, 2}, {5, 3}}
 
-### Worked examples (2)
-
-```mathematica
-In[4]:= IntegerPartitions[1/2]
-Out[4]= {}
-
-In[5]:= IntegerPartitions[1/2, All, {1/6, 1/3}]
-Out[5]= {{1/3, 1/6}, {1/6, 1/6, 1/6}}
+In[4]:= IntegerPartitions[6, All, All, {2, 4}]
+Out[4]= {{5, 1}, {4, 2}, {4, 1, 1}}
 ```
 
 ### Applications (2)
 
 ```mathematica
-In[6]:= IntegerPartitions[4]
-Out[6]= {{4}, {3, 1}, {2, 2}, {2, 1, 1}, {1, 1, 1, 1}}
+In[5]:= IntegerPartitions[4]
+Out[5]= {{4}, {3, 1}, {2, 2}, {2, 1, 1}, {1, 1, 1, 1}}
 
-In[7]:= Length[IntegerPartitions[10]]
-Out[7]= 42
+In[6]:= Length[IntegerPartitions[10]]
+Out[6]= 42
 ```
 
 ## Algorithm
@@ -74,9 +71,12 @@ Forms:
   IntegerPartitions[n, k]                  into at most k parts
   IntegerPartitions[n, {k}]                into exactly k parts
   IntegerPartitions[n, {kmin, kmax}]       between kmin and kmax parts
-  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts
-  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec
-  IntegerPartitions[n, kspec, sspec, m]    first m (m>0) or last |m| (m<0)
+  IntegerPartitions[n, {kmin, kmax, dk}]   kmin, kmin+dk, ... parts (dk < 0
+                                           counts down from kmin to kmax)
+  IntegerPartitions[n, kspec, sspec]       parts drawn only from sspec (a list,
+                                           or a number s for Range[s])
+  IntegerPartitions[n, kspec, sspec, m]    first m (m>0), last |m| (m<0), None,
+                                           or a Take sequence {a}, {a, b}, {a, b, s}
 ```
 
 n and the s_i may be rational and/or negative. Results are in reverse lexicographic order; within a partition the parts appear in the order of the reversed sspec (descending for the default Range[n]).
@@ -116,10 +116,13 @@ unevaluated.
 
 ## References
 
+**See also:** [Take](../../data-structures/Take/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [List](../../other-advanced/List/)
+
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998 — the standard reference on partitions and their generating functions.
 - Source: [`src/partitions.c`](https://github.com/stblake/mathilda/blob/main/src/partitions.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_integer_partitions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_partitions.c)
+- Tests: [`tests/test_partitions_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_partitions_review.c)
 
 ## Notes & additional examples
 

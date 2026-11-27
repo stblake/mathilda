@@ -7,14 +7,11 @@
 
 **`Divisible[n, m]`**
 
-yields True if n is an integer multiple of m -- the divisibility relation m | n, effectively Mod\[n, m\] == 0 -- and False otherwise.
+yields True if n is an integer multiple of m (m | n), else False.
 
-<details>
-<summary>Notes</summary>
+**`Divisible[n, m1, m2, ...]`**
 
-Works for machine and BigInt integers, Gaussian integers, rationals, and exact numeric quantities (the quotient n/m must reduce to an integer or Gaussian integer).  Returns False unless n and m are manifestly divisible; symbolic, non-numeric arguments are left unevaluated.  Listable.
-
-</details>
+tests the chain: n divisible by m1, m1 by m2, and so on. Works for integers of any size, Gaussian integers, rationals and exact numeric quantities (Divisible\[2 Pi, Pi\] is True): the quotient must be an integer or Gaussian integer. A zero divisor draws Divisible::divz, an inexact argument Divisible::exact; symbolic arguments stay unevaluated. Listable.
 
 ## Examples (18)
 
@@ -48,13 +45,13 @@ Out[6]= {False, True, False, True, False, True}
 In[7]:= Divisible[10^3000 + 1, 16001]
 Out[7]= True
 
-In[8]:= Divisible[0, 0]
+In[8]:= Divisible[10, -2]
 Out[8]= True
 
-In[9]:= Divisible[6, 0]
+In[9]:= Divisible[12, 2, 3]
 Out[9]= False
 
-In[10]:= Divisible[10, -2]
+In[10]:= Divisible[8, 2, 2]
 Out[10]= True
 
 In[11]:= Divisible[3 + I, 1 - I]
@@ -113,11 +110,15 @@ evaluation of the quotient. Sign is ignored through the multiple test, `Divisibl
 is `True`, and a numeric but non-divisible pair is `False`, while symbolic arguments stay
 unevaluated.
 
-- Machine integers and GMP bigints: tested directly with `mpz_divisible_p`, so large cases such as `Divisible[10^3000 + 1, 16001]` → `True` are exact. By the GMP convention, divisibility by `0` holds iff `n == 0` (`Divisible[0, 0]` → `True`, `Divisible[6, 0]` → `False`); sign is ignored (`Divisible[10, -2]` → `True`).
+- Machine integers and GMP bigints: tested directly with `mpz_divisible_p`, so large cases such as `Divisible[10^3000 + 1, 16001]` → `True` are exact. Sign is ignored (`Divisible[10, -2]` → `True`).
+- A zero divisor draws `Divisible::divz` and leaves the call unevaluated, as in the reference (`Divisible[6, 0]` and `Divisible[0, 0]`). This happens only when every argument is a number, so `Divisible[x, 0]` stays unevaluated silently. An inexact argument draws `Divisible::exact`.
+- `Divisible[n, m1, m2, ...]` is a **chain**, as in the reference: `n` divisible by `m1`, `m1` by `m2`, and so on. So `Divisible[12, 2, 3]` → `False` and `Divisible[8, 2, 2]` → `True`.
+- Packed `int64` buffers (against an exact Integer, or an equal-shape buffer) answer straight off the buffer with a packed `True`/`False` List (`ndint_binary_predicate`). `Divisible[Range[10^6], 7]` takes 9 ms (the reference 0.28 s). A zero divisor degrades to the element path, so `::divz` still fires.
 - Gaussian integers, rationals, and exact numeric quantities: the quotient `n/m` is formed and evaluated; the result is `True` iff it reduces to an integer or a Gaussian integer. So `Divisible[3 + I, 1 - I]` → `True`, `Divisible[3/2, 1/2]` → `True`, `Divisible[2 Pi, Pi/2]` → `True`, while `Divisible[Sqrt[6], Sqrt[2]]` → `False`.
 - `Listable`: threads element-wise over lists, e.g. `Divisible[{1, 2, 3, 4, 5, 6}, 2]` → `{False, True, False, True, False, True}`.
 - Symbolic, non-numeric arguments leave the call unevaluated (e.g. `Divisible[x, 2]`).
-- Diagnostics: too few arguments emit `Divisible::argm`, too many emit `Divisible::argt`; both leave the call unevaluated.
+- An infinite argument (`Infinity`, `-Infinity`, `ComplexInfinity`) leaves the call unevaluated: an infinity is no integer multiple of anything (it used to give `True`; audit Divisible#1).
+- Diagnostics: one argument emits `Divisible::argmu`, none `Divisible::argm`; both leave the call unevaluated.
 
 **Attributes:** `Listable`, `Protected`.
 
@@ -126,10 +127,10 @@ unevaluated.
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — divisibility (Chapter I).
 - Source: [`src/numbertheory/divisible.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/divisible.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
 - Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
+- Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
 - Tests: [`tests/test_divisible.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisible.c)
-- Tests: [`tests/test_divisors.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisors.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 
 ## Notes & additional examples
 

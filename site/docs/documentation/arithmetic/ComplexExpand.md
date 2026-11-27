@@ -21,7 +21,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= ComplexExpand[Sin[x + I y]]
-Out[1]= Sin[x] Cosh[y] + I Cos[x] Sinh[y]
+Out[1]= Cosh[y] Sin[x] + I Cos[x] Sinh[y]
 
 In[2]:= ComplexExpand[Re[z^2], {z}]
 Out[2]= -Im[z]^2 + Re[z]^2
@@ -43,7 +43,7 @@ Every free symbol is assumed real
 
 ```mathematica
 In[5]:= ComplexExpand[Sin[x + I y]]
-Out[5]= Sin[x] Cosh[y] + I Cos[x] Sinh[y]
+Out[5]= Cosh[y] Sin[x] + I Cos[x] Sinh[y]
 ```
 
 Binomial over real a, b
@@ -71,7 +71,7 @@ With z declared complex, split via Re[z], Im[z]
 
 ```mathematica
 In[9]:= ComplexExpand[z^2, {z}]
-Out[9]= -Im[z]^2 + Re[z]^2 + (2*I) Im[z] Re[z]
+Out[9]= -Im[z]^2 + (2*I) Im[z] Re[z] + Re[z]^2
 ```
 
 A variable times its conjugate is the squared modulus
@@ -85,7 +85,7 @@ Polar output basis
 
 ```mathematica
 In[11]:= ComplexExpand[z^2, {z}, TargetFunctions -> {Abs, Arg}]
-Out[11]= Abs[z]^2 Cos[Arg[z]]^2 - Abs[z]^2 Sin[Arg[z]]^2 + (2*I) Abs[z]^2 Cos[Arg[z]] Sin[Arg[z]]
+Out[11]= Abs[z]^2 Cos[Arg[z]]^2 + (2*I) Abs[z]^2 Cos[Arg[z]] Sin[Arg[z]] - Abs[z]^2 Sin[Arg[z]]^2
 ```
 
 Threads over the equation
@@ -183,6 +183,7 @@ inert, so an expression carrying those is as far as the decomposition reduces.
 
 - Source: [`src/complex_expand.c`](https://github.com/stblake/mathilda/blob/main/src/complex_expand.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_cherry_ei.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_ei.c)
 - Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
 - Tests: [`tests/test_integrate_residue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_residue.c)

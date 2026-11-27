@@ -73,7 +73,7 @@ Out[11]= False
   vector, empty (`{}`, `{{}}`), ragged, rectangular, or higher-rank
   tensor inputs.
 - Exactly one argument is accepted; any other count emits a
-  Mathematica-compatible
+  reference-compatible
 
   ```
   SquareMatrixQ::argx: SquareMatrixQ called with N arguments; 1 argument is expected.
@@ -87,6 +87,7 @@ Out[11]= False
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_projection_tensorproduct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_projection_tensorproduct.c)
 - Tests: [`tests/test_square_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_square_matrix_q.c)
 
 ## Notes & additional examples

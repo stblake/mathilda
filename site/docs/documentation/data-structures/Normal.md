@@ -7,7 +7,7 @@
 
 **`Normal[expr]`**
 
-converts expr to a normal expression. If expr is a SeriesData object, the O-term is dropped and the truncated polynomial (or Laurent/Puiseux sum) is returned. Normal\[SparseArray\[...\]\] gives the dense nested List the sparse specification denotes, Normal\[assoc\] its list of rules and Normal\[ndarray\] its nested List. Other expressions pass through unchanged.
+converts expr to a normal expression. If expr is a SeriesData object, the O-term is dropped and the truncated polynomial (or Laurent/Puiseux sum) is returned. Normal\[s\] gives the dense array a SparseArray represents (packed when its values and background are machine numbers of one type), Normal\[assoc\] its list of rules and Normal\[ndarray\] its nested List. SparseArrays and SeriesData nested inside expr are converted too. Other expressions pass through unchanged.
 
 ## Examples (6)
 
@@ -77,10 +77,10 @@ for degenerate cases), evaluating the result. Any argument that is not a 6-eleme
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
-- Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_bessely.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bessely.c)
-- Tests: [`tests/test_blas.c`](https://github.com/stblake/mathilda/blob/main/tests/test_blas.c)
 
 ## Notes & additional examples
 

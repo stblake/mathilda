@@ -43,7 +43,7 @@ In[5]:= MantissaExponent[2^100, 2]
 Out[5]= {1/2, 101}
 
 In[6]:= MantissaExponent[N[Pi, 30]]
-Out[6]= {0.3141592653589793238462643383278, 1}
+Out[6]= {0.314159265358979323846264338328, 1}
 
 In[7]:= MantissaExponent[-3/2]
 Out[7]= {-3/20, 1}
@@ -62,11 +62,15 @@ In[10]:= MantissaExponent[1024, 2]
 Out[10]= {1/2, 11}
 
 In[11]:= MantissaExponent[N[Pi, 30]]
-Out[11]= {0.3141592653589793238462643383278, 1}
+Out[11]= {0.314159265358979323846264338328, 1}
 
 In[12]:= MantissaExponent[255, 16]
 Out[12]= {255/256, 2}
 ```
+
+## Options & behaviour
+
+An exact real constant keeps its exact form: `MantissaExponent[Pi]` is `{Pi/10, 1}`.
 
 ## Algorithm
 
@@ -123,6 +127,10 @@ Implementation only supports integer bases b >= 2.  Non-integer bases
 - For exact inputs the mantissa is an exact `Rational` of the form
   `x / b^e`; for inexact inputs the mantissa is returned with the same
   precision as `x`.
+- For a machine real the exponent is decided on the double's exact value, so a
+  value just above a power of the base is on the right side of it
+  (`MantissaExponent[0.01]` is `{0.1, -1}`, since the double 0.01 is
+  0.0100000000000000002...), and the mantissa is rounded once.
 - Bases must be integers `>= 2`. Non-integer bases leave the call
   unevaluated (general `Real` / symbolic bases are not yet supported).
 - Complex arguments emit `MantissaExponent::realx` and leave the call
@@ -137,7 +145,10 @@ Implementation only supports integer bases b >= 2.  Non-integer bases
 
 - Source: [`src/real.c`](https://github.com/stblake/mathilda/blob/main/src/real.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_fortran_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fortran_form.c)
 - Tests: [`tests/test_mantissa_exponent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mantissa_exponent.c)
+- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
 
 ## Notes & additional examples
 

@@ -17,6 +17,10 @@ gives the interpolated value using tensor-product piecewise- polynomial (default
 
 gives an InterpolatingFunction for the mixed partial derivative.
 
+**`InterpolatingFunction[...]["prop"] gives a property: "Domain",`**
+
+"Coordinates", "Grid", "ValuesOnGrid", "InterpolationOrder", "Properties".
+
 <details>
 <summary>Notes</summary>
 
@@ -126,18 +130,20 @@ map `entryAt`, and the flat value tensor `V`. Parsing `domain`+`table` into an
 repeated applications of the same object reuse the grid (the returned `IFun` is
 borrowed, owned by the cache).
 
-**Attributes:** `HoldAll`, `Protected`.
+**Attributes:** `HoldAll`, `NHoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Function](../../functional-programming/Function/), [FullForm](../../expression-information/FullForm/)
+**See also:** [InputForm](../../expression-information/InputForm/), [StandardForm](../../expression-information/StandardForm/), [Function](../../functional-programming/Function/), [N](../../arithmetic/N/), [SetPrecision](../../arithmetic/SetPrecision/), [NDSolve](../../numerical-calculus/NDSolve/), [WhenEvent](../../numerical-calculus/WhenEvent/), [Check](../../control-flow/Check/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001).
 - E. H. Neville, "Iterative Interpolation", J. Indian Math. Soc. 1934.
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_interp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interp.c)
-- Tests: [`tests/test_ndsolve_pde.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve_pde.c)
+- Tests: [`tests/test_ndsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndsolve.c)
 
 ## Notes & additional examples
 

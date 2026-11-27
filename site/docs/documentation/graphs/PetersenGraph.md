@@ -89,7 +89,7 @@ graph `GP(5, 2)` is 3-regular on 10 vertices with 15 edges.
 
 - Undirected on `1..2n`: the inner star is `1..n`, the outer cycle `n+1..2n`;
   the edge list is the sorted list of pairs `{i, j}`, `i < j`, identical to
-  Wolfram's `EdgeList`.
+  the reference's `EdgeList`.
 - `PetersenGraph[]` is `PetersenGraph[5, 2]`.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limit: more than 10^8 vertices or 5×10^7 edges is left

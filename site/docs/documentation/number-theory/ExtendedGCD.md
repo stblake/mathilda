@@ -7,43 +7,39 @@
 
 **`ExtendedGCD[n1, n2, ...]`**
 
-gives the extended GCD {g, {r1, r2, ...}}, where g == GCD\[n1, ...\] and g == r1 n1 + r2 n2 + ... -- Bezout's identity, the certificate that also yields modular inverses.
+gives the extended GCD {g, {r1, r2, ...}}: g == GCD\[n1, n2, ...\] and g == r1 n1 + r2 n2 + ... (Bezout's identity; it yields modular inverses). Integers: the cofactors are GMP's minimal ones, |r1| \< |n2|/(2 g), folded pairwise. Gaussian integers: a nearest-rounding Euclid in Z\[i\] with g first-quadrant normalised -- ExtendedGCD\[3 + I, 2\] is {1 + I, {-I, 2 I}}; the cofactors are always a valid Bezout pair. A non-integer exact argument draws ExtendedGCD::egcd, an inexact one ExtendedGCD::exact. Listable.
 
-<details>
-<summary>Notes</summary>
-
-Computed by folding GMP's mpz\_gcdext pairwise; accepts machine and BigInt integers and threads over lists. Non-integer or inexact arguments leave ExtendedGCD unevaluated.
-
-</details>
-
-## Examples (6)
+## Examples (7)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Worked examples (1)
+### Worked examples (2)
 
 ```mathematica
-In[1]:= ExtendedGCD[3, {5, 15}]
-Out[1]= {{1, {2, -1}}, {3, {1, 0}}}
+In[1]:= ExtendedGCD[3 + I, 2]
+Out[1]= {1 + I, {-I, 2*I}}
+
+In[2]:= ExtendedGCD[3, {5, 15}]
+Out[2]= {{1, {2, -1}}, {3, {1, 0}}}
 ```
 
 ### Applications (5)
 
 ```mathematica
-In[2]:= ExtendedGCD[12, 18]
-Out[2]= {6, {-1, 1}}
+In[3]:= ExtendedGCD[12, 18]
+Out[3]= {6, {-1, 1}}
 
-In[3]:= ExtendedGCD[15, 25, 35]
-Out[3]= {5, {2, -1, 0}}
+In[4]:= ExtendedGCD[15, 25, 35]
+Out[4]= {5, {2, -1, 0}}
 
-In[4]:= ExtendedGCD[17, 100]
-Out[4]= {1, {-47, 8}}
+In[5]:= ExtendedGCD[17, 100]
+Out[5]= {1, {-47, 8}}
 
-In[5]:= PowerMod[17, -1, 100]
-Out[5]= 53
+In[6]:= PowerMod[17, -1, 100]
+Out[6]= 53
 
-In[6]:= ExtendedGCD[2^64, 3^40]
-Out[6]= {1, {3997565229372176830, -6065478849745282079}}
+In[7]:= ExtendedGCD[2^64, 3^40]
+Out[7]= {1, {3997565229372176830, -6065478849745282079}}
 ```
 
 ## Implementation notes
@@ -54,7 +50,10 @@ Out[6]= {1, {3997565229372176830, -6065478849745282079}}
 
 **Complexity / limits.** Dominated by the `gcdext` chain, `O(N · M(d) log d)` for `d`-digit inputs (`M` = GMP's multiplication cost).
 
-- Integer-only; both machine integers and GMP bigints are accepted, and cofactors demote back to machine integers when they fit.
+- Integers: both machine integers and GMP bigints are accepted, and cofactors demote back to machine integers when they fit. Two machine integers skip GMP entirely, and the int64 path reproduces `mpz_gcdext`'s unique cofactors exactly (checked against the GMP fold on 500 random 10¹⁵-sized pairs).
+- **Gaussian integers** (any non-real Gaussian argument): a Euclidean algorithm in `Z[i]` that starts from the operand of larger norm and rounds each quotient component to the nearest integer, ties to even (the reference's `Round`). `g` is first-quadrant normalised. `ExtendedGCD[3 + I, 2]` → `{1 + I, {-I, 2 I}}`.
+  - **Deliberate difference:** the cofactors match the reference's on 99% of random pairs (397 of 400 in one sample, 399 of 400 in another). The rest are different, equally valid Bézout pairs.
+  - A non-integer Gaussian rational draws `ExtendedGCD::egcd`.
 - Computed by folding GMP's `mpz_gcdext` pairwise: `gcd(running_g, n_i) = s·running_g + t·n_i`, scaling the accumulated cofactors by `s` and appending `t` each step. The running gcd stays non-negative, so `g` is exactly `GCD` and the sign convention is the conventional one.
 - Threads element-wise over lists, e.g. `ExtendedGCD[3, {5, 15}]` → `{{1, {2, -1}}, {3, {1, 0}}}`.
 - Edge cases: `ExtendedGCD[]` → `{0, {}}`; `ExtendedGCD[n]` → `{|n|, {±1}}`; zeros and negatives handled (`g` non-negative).
@@ -64,14 +63,17 @@ Out[6]= {1, {3997565229372176830, -6065478849745282079}}
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [OneIdentity](../../expression-information/OneIdentity/), [GCD](../../number-theory/GCD/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [OneIdentity](../../expression-information/OneIdentity/), [Round](../../arithmetic/Round/), [GCD](../../number-theory/GCD/)
 
 - D. E. Knuth, *The Art of Computer Programming, Vol. 2: Seminumerical Algorithms*, 3rd ed., Addison-Wesley, 1997 — the extended Euclidean algorithm and Bézout's identity (§4.5.2).
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, Springer, 1993 — extended GCD and modular inversion.
 - D. E. Knuth, *The Art of Computer Programming, Vol. 2: Seminumerical Algorithms*, 3rd ed. (Addison-Wesley, 1997), §4.5.2.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
+- Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
 - Tests: [`tests/test_extended_gcd.c`](https://github.com/stblake/mathilda/blob/main/tests/test_extended_gcd.c)
+- Tests: [`tests/test_message.c`](https://github.com/stblake/mathilda/blob/main/tests/test_message.c)
 
 ## Notes & additional examples
 

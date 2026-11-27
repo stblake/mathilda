@@ -53,6 +53,10 @@ In[8]:= Outer[List, {1, 2}, {a, b}, {X, Y}]
 Out[8]= {{{{1, a, X}, {1, a, Y}}, {{1, b, X}, {1, b, Y}}}, {{{2, a, X}, {2, a, Y}}, {{2, b, X}, {2, b, Y}}}}
 ```
 
+## Options & behaviour
+
+- Operands with different heads are `Outer::heads` (`Outer[f, {a, b}, g[c, d]]`), unevaluated; an Association operand leaves the call unevaluated (it built an Association of non-rules).
+
 ## Implementation notes
 
 **Algorithm.** `builtin_outer` computes the generalised outer product `Outer[f, t1, t2, ..., {n1, ...}]`. It first counts trailing Integer / `Infinity` arguments as per-tensor depth limits (default `INT64_MAX`, i.e. descend to the leaves), leaving the remaining arguments after `f` as the input tensors. The recursive worker `outer_rec` walks each tensor down to its target depth, collecting one atom per tensor into `current_atoms`, and at the deepest level emits `f[a1, a2, ...]`; the assembled tree is then `evaluate`-d once. The result head for the assembled levels is taken from the first function-typed tensor.
@@ -62,18 +66,29 @@ Out[8]= {{{{1, a, X}, {1, a, Y}}, {{1, b, X}, {1, b, Y}}}, {{{2, a, X}, {2, a, Y
 - `Protected`.
 - Applying `Outer` to two tensors of ranks $r$ and $s$ gives a tensor of rank $r+s$.
 - The heads of all `listi` must be the same, but need not necessarily be `List`.
+- **Compiled cells.** When every `listi` is a flat List of machine reals, or of
+  MPFR reals at one precision, and applying `f` is a pure substitution -- a
+  `Function[{x, y, ...}, body]`, or a symbol whose only definition is
+  `f[x_, y_, ...] := body` with plain distinct blanks (no condition, not
+  `Orderless` / `Flat`) -- the body is compiled once (auto-compilation,
+  machine or at that working precision) and run per cell. The values are the
+  interpreter's bit for bit; a cell the compiled code declines (complex,
+  non-finite) is evaluated by the interpreter. `Outer[K, pts, pts]` with
+  `K[x_, y_] := E^(x + y + x^2 + y^2 + x y + x^2 y^2)` on 64 points: 1.3 ms
+  machine (was 40 ms), 47 ms at 20 digits (was 260 ms).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [List](../../other-advanced/List/), [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
+- Tests: [`tests/test_dense_struct_fixes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dense_struct_fixes.c)
 - Tests: [`tests/test_deriv_array.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv_array.c)
-- Tests: [`tests/test_distribute.c`](https://github.com/stblake/mathilda/blob/main/tests/test_distribute.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
 
 ## Notes & additional examples
 

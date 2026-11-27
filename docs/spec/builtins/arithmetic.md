@@ -372,6 +372,70 @@ raised working precision of the pass (`N[f[1], 20]` gave 39).
 held in whole digits, so the accuracy obtained is at least n (it can exceed it by the
 fractional part of the magnitude's logarithm).
 
+## Overflow, Underflow
+
+`Overflow[]` and `Underflow[]` stand for a number whose magnitude lies outside the exponent range of arbitrary-precision numbers: too large, or nonzero and too small. A machine result that only leaves the double range is not one of these. It is promoted to an extended-exponent number instead (see "Machine overflow never leaks a libm artifact" in [`elementary-functions.md`](elementary-functions.md)).
+
+**Features**:
+- `Protected`. Both are zero-argument expressions with no evaluator of their own. Their behaviour is given by arithmetic rules.
+- **Messages.** Producing one issues `General::ovfl` or `General::unfl` through the message funnel, so `Quiet` silences it and `Check` sees it. Internal numeric probes run muted.
+- **Overflow arithmetic.** `Plus` and `Times` absorb `Overflow[]`: `Overflow[] + 1`, `2 Overflow[]` and `-Overflow[]` are all `Overflow[]`, so a negative overflow prints as `Overflow[]`. `1/Overflow[]` is `Underflow[]`.
+- **Underflow arithmetic.** A machine factor or term rounds it away (`3. Underflow[]` is `0.`, `1. + Underflow[]` is `1.`). An exact or arbitrary-precision real factor keeps it with its sign (`-3 Underflow[]` is `-Underflow[]`), and an exact term leaves the sum symbolic. `Underflow[]^k` is `Underflow[]`, `1/Underflow[]` is `Overflow[]`, `Overflow[] Underflow[]` is `Indeterminate`, and `N[Underflow[]]` is `0.`.
+- **Underflow is not zero.** `Underflow[] == 0` is `False`, `Sign[Underflow[]]` is `1`, and `Underflow[] > 0` is `True`.
+
+```mathematica
+In[1]:= Exp[10.^25]
+Out[1]= Overflow[]
+
+In[2]:= Exp[-10.^10]
+Out[2]= Underflow[]
+
+In[3]:= {Exp[800.], MachineNumberQ[Exp[800.]]}
+Out[3]= {2.72637*^347, False}
+
+In[4]:= Check[Exp[10.^25], "overflowed"]
+Out[4]= "overflowed"
+```
+
+```mathematica
+In[1]:= {Overflow[] + 1, 2 Overflow[], 1/Overflow[], Overflow[] Underflow[]}
+Out[1]= {Overflow[], Overflow[], Underflow[], Indeterminate}
+
+In[2]:= {3. Underflow[], 1. + Underflow[], -3 Underflow[], 1/Underflow[], N[Underflow[]]}
+Out[2]= {0.0, 1.0, -Underflow[], Overflow[], 0.0}
+
+In[3]:= {Underflow[] == 0, Sign[Underflow[]]}
+Out[3]= {False, 1}
+```
+
+## $MaxExtraPrecision
+
+`$MaxExtraPrecision` bounds the extra decimal digits of working precision that `N[expr, p]` may add beyond the requested `p` to make up for cancellation. Default `50.`.
+
+**Features**:
+- A settable system variable, not `Protected`, meant for `Block`. `Infinity` means an internal cap of 100000 digits, and any real number is read by value. `$MaxPrecision` also clips the working precision.
+- **Where it applies.** It is the bound in three places:
+  - the adaptive re-evaluation of `N[expr, p]` on a cancelling sum, which raises the working precision until two passes agree to `p` bits and no addition cancelled below `p`;
+  - the branch-cut side decision for an exact argument on a cut that the exact algebraic test cannot settle;
+  - the same decision for the elliptic integrals.
+
+  Each caps the working precision at `p + $MaxExtraPrecision` digits plus a guard.
+- **Reaching the bound.** When the cap does not certify `p` correct digits, `N` issues `N::meprec` through the message funnel and returns what the last pass gave. An unresolved cancellation comes back as a zero with no correct digits, such as `0.*^-20`, rather than as an uncertified value.
+
+```mathematica
+In[1]:= $MaxExtraPrecision
+Out[1]= 50.0
+
+In[2]:= N[Cos[10^-20] - 1, 20]
+Out[2]= -5.0000000000000000000*^-41
+
+In[3]:= Check[N[E^1000 (E^(1/1000 - E^-1000) - E^(1/1000)), 20], "meprec"]
+Out[3]= "meprec"
+
+In[4]:= Block[{$MaxExtraPrecision = 1000}, N[E^1000 (E^(1/1000 - E^-1000) - E^(1/1000)), 20]]
+Out[4]= -1.0010005001667083417
+```
+
 ## Plus (+)
 
 Symbolic sum.

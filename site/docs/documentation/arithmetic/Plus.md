@@ -109,15 +109,70 @@ Out[14]= Indeterminate
 
 - `Flat`, `Orderless`, `Listable`.
 - Combines numeric constants and collects like terms (e.g., `x + 2x` becomes `3x`).
+- Infinities in different directions have no sum: `Infinity + I Infinity` and
+  `-Infinity + (1 + I) Infinity` are `Indeterminate` with `Infinity::indet`
+  (the complex-directed term used to be absorbed, giving `Infinity`; Plus#1).
+  A finite term beside a complex-directed infinity stays as written
+  (`3 + I Infinity`).
+- Two complex-directed infinities have a sum only when their directions agree:
+  `I Infinity + I Infinity` is `I Infinity`, and `I Infinity - I Infinity` is
+  `Indeterminate` with `Infinity::indet` (the coefficients used to cancel to `0`;
+  audit Subtract#1).
 - Like-term collection is hash-based (O(N) expected) and canonically sorts only
   the collapsed result, so a large flat sum (e.g. `Total` of 10^5 monomials) does
   not pay the generic `Orderless` sort over all N raw terms. `Times` collects
   factors the same way.
+- Honours a cleared `Orderless` (`ClearAttributes[Plus, Orderless]`), as the
+  reference does: numbers still collect into one leading term, but like terms
+  combine only with the term just before them and the result keeps argument
+  order -- `b + a` stays `b + a`, `b + a + 1 + 2` is `3 + b + a`,
+  `b + a + b` stays, `b + a + a` is `b + 2 a`. `Times` likewise (`b a b`
+  stays, `b a^2 a` is `b a^3`, `b a 2 3` is `6 b a`). With the default
+  attributes the behaviour and cost are unchanged.
 - A collected term is a flat `Times`: `2 a b + x` holds `Times[2, a, b]`, never
   `Times[2, Times[a, b]]`. The coefficient is spliced in front of the
   monomial's factors.
+- Exact big-integer sums and products (`Plus`, and `Times` of BigInts with
+  Integers or machine Rationals) read the operands' GMP limbs in place and move
+  the result into its node: one pass over the digits instead of four copies,
+  so an exact recurrence over 4000-digit integers (`Fold[{#1[[2]], 2 #1[[2]] +
+  #2 #1[[1]]} &, {1, 1}, list]`, 10^4 steps) costs ~30 ms instead of ~42 ms.
+  Rationals with denominators past 32 bits reduce with a binary gcd.
+- A sum of 64 or more exact rationals (Integer, BigInt, Rational) adds them as a
+  balanced binary tree, reducing at every node, and then collects the remaining
+  terms as usual. Left-to-right addition of `n` rationals with distinct
+  denominators is `O(n^2)` in bit cost, because the running total grows with
+  every term; the tree is `O(M(S) log n)`. `Total[Table[1/k, {k, 10^6}]]` takes
+  2.3 s. An enumerated `Sum` of 3 * 10^6 terms used to run for hours. The value
+  is the same: exact addition does not depend on the order.
+- Two-operand `Plus` / `Times` threaded over flat Lists of machine numbers
+  (`{2, 1} - {0.5, 0.1}`, `p + t v`) are computed in place when every element
+  pair holds a machine Real: no per-element `Plus` call is built and evaluated
+  (2 us -> 0.6 us for two elements). The values are the builtin's own (two
+  operands commute exactly in IEEE arithmetic); an exact `0` summand returns
+  the other operand, and an exact zero factor, an overflow / underflow, or any
+  non-number take the general path. Machine contagion of an Integer or a
+  machine-sized Rational partner converts it directly to the correctly
+  rounded double.
 - Returns `0` if no arguments are provided.
-- Returns `Overflow[]` if integer addition overflows or if any argument is `Overflow[]`.
+- **Machine overflow / underflow** (v0.6594). A machine sum that overflows
+  (`1.*^308 + 1.*^308`), has an exact operand past `DBL_MAX` (`1.5 + 10^400`),
+  or lands below `DBL_MIN` is recomputed at machine precision in MPFR (53 bits,
+  MPFR's exponent range) -- the policy `Power`/`Exp` already followed
+  (`Exp[1000.]`). An exact zero (`1. - 1.`) stays a machine zero. `Overflow[]`
+  is reserved for values past the MPFR range, or an `Overflow[]` argument.
+  The packed / NDArray buffer path declines such a lane, or a scalar a double
+  cannot hold (`{1., 2.} 10^400`), to the element path, so every surface gives
+  this answer (v0.6595; it leaked `inf.0`).
+- **Every numeric head** follows the policy (v0.6598): the evaluator recomputes
+  in MPFR any machine result of a `NumericFunction` head (other than the Flat
+  `Plus`/`Times`, which apply it themselves) that is subnormal, non-finite, or
+  zero from a nonzero machine argument. If the true value is 0 it stays a
+  machine `0.`. A head's machine fast path used to return first, so
+  `Erfc[30.]` was `0.` and `Erfc[27.]` a subnormal. Complex results follow
+  too: `Exp[-800. + I]` was `0.`, `(1.*^200 + 1.*^200 I)^2` was `Overflow[]`.
+- Operands of the machine path are read correctly rounded: a BigInt or a
+  `Rational` with BigInt parts no longer truncates (or reads as `0`).
 - A finite term plus a real `±Infinity` absorbs the finite part (`Infinity + 3 → Infinity`),
   but a finite term plus a **directed (complex) infinity** keeps its direction rather
   than collapsing to a real `Infinity`: `1/2 - I Infinity` stays
@@ -128,7 +183,7 @@ Out[14]= Indeterminate
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Total](../../arithmetic/Total/), [Times](../../arithmetic/Times/), [Integrate](../../calculus/Integrate/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Total](../../arithmetic/Total/), [Times](../../arithmetic/Times/), [Sum](../../calculus/Sum/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/), [Rational](../../arithmetic/Rational/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on arbitrary-precision integer addition.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on normal forms for sums.
@@ -136,8 +191,8 @@ Out[14]= Indeterminate
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
 
 ## Notes & additional examples
 

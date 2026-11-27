@@ -27,7 +27,7 @@ In[1]:= WhittakerM[2, 3, 4.5]
 Out[1]= 68.967
 
 In[2]:= D[WhittakerM[k, m, z], z]
-Out[2]= ((1/2 + k + m) WhittakerM[1 + k, m, z])/z + (1/2 - k/z) WhittakerM[k, m, z]
+Out[2]= (1/2 - k/z) WhittakerM[k, m, z] + ((1/2 + k + m) WhittakerM[1 + k, m, z])/z
 
 In[3]:= Series[WhittakerM[2, 1/2, x], {x, 0, 6}]
 Out[3]= x - x^2 + 3/8 x^3 - 1/12 x^4 + 5/384 x^5 - 1/640 x^6 + O[x]^7
@@ -53,7 +53,7 @@ Checked against M_{0,1/2}(z) = 2 sinh(z/2)
 
 ```mathematica
 In[6]:= WhittakerM[0, 1/2, 2.] - 2 Sinh[1.]
-Out[6]= 4.44089e-16
+Out[6]= 4.44089*^-16
 ```
 
 Arbitrary precision through Hypergeometric1F1
@@ -88,7 +88,7 @@ DLMF 13.4.27
 
 ```mathematica
 In[11]:= D[WhittakerM[k, m, z], z]
-Out[11]= ((1/2 + k + m) WhittakerM[1 + k, m, z])/z + (1/2 - k/z) WhittakerM[k, m, z]
+Out[11]= (1/2 - k/z) WhittakerM[k, m, z] + ((1/2 + k + m) WhittakerM[1 + k, m, z])/z
 ```
 
 Origin series
@@ -102,7 +102,7 @@ At infinity only the terminating case is expanded: here the exact closed form
 
 ```mathematica
 In[13]:= Series[WhittakerM[2, 1/2, x], {x, Infinity, 5}]
-Out[13]= x E^(-1/2 x) (1 - 1/2 x)
+Out[13]= ((1 - 1/2 x) x)/E^(1/2 x)
 ```
 
 ## Algorithm
@@ -163,10 +163,10 @@ Deferred / best-effort, as the sibling special functions: tight Interval enclosu
 - DLMF §13.4.27 (the derivative recurrence used for D).
 - Source: [`src/special_functions/whittaker.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/whittaker.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_dsolve_m19_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m19_stress.c)
 - Tests: [`tests/test_dsolve_m55_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m55_stress.c)
-- Tests: [`tests/test_sf_machine_hyper.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_hyper.c)
-- Tests: [`tests/test_whittaker.c`](https://github.com/stblake/mathilda/blob/main/tests/test_whittaker.c)
 
 ## Notes & additional examples
 

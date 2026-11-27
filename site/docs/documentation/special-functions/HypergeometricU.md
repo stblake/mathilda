@@ -14,15 +14,15 @@ gives the Tricomi confluent hypergeometric function U(a, b, z).
 <details>
 <summary>Notes</summary>
 
-The second solution of z w'' + (b-z) w' - a w = 0, with a branch cut on z from -Infinity to 0. With an inexact argument it evaluates numerically at machine or arbitrary (MPFR) precision, real or complex: a real machine argument uses a shared double kernel (also driving the NDArray/packed fast path and Compile\[\]); MPFR/complex/z\<=0 use FLINT's rigorous acb\_hypgeom\_u. Exact reductions U(0,b,z) = 1 and U(a,a+1,z) = z^(-a).
+The second solution of z w'' + (b-z) w' - a w = 0, with a branch cut on z from -Infinity to 0. With an inexact argument it evaluates numerically at machine or arbitrary (MPFR) precision, real or complex: a real machine argument uses a shared double kernel (also driving the NDArray/packed fast path and Compile\[\]); MPFR/complex/z\<=0 use FLINT's rigorous acb\_hypgeom\_u. Exact reductions U(0,b,z) = 1 and U(a,a+1,z) = z^(-a); a non-positive integer a gives the expanded polynomial (e.g. U(-1,b,z) = z - b).
 
 </details>
 
-## Examples (14)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= HypergeometricU[1, 2, z]
@@ -36,6 +36,9 @@ Out[3]= 0.645694
 
 In[4]:= D[HypergeometricU[a, b, z], z]
 Out[4]= -a HypergeometricU[1 + a, 1 + b, z]
+
+In[5]:= {HypergeometricU[-1, 2, 1.], HypergeometricU[-2, 1, 1.37]}
+Out[5]= {-1.0, -1.6031}
 ```
 
 ### Applications (10)
@@ -43,71 +46,71 @@ Out[4]= -a HypergeometricU[1 + a, 1 + b, z]
 The reduction U(a, a+1, z) = z^-a
 
 ```mathematica
-In[5]:= HypergeometricU[1, 2, z]
-Out[5]= 1/z
+In[6]:= HypergeometricU[1, 2, z]
+Out[6]= 1/z
 ```
 
 Machine value
 
 ```mathematica
-In[6]:= HypergeometricU[1.5, 7, 4.5]
-Out[6]= 0.554931
+In[7]:= HypergeometricU[1.5, 7, 4.5]
+Out[7]= 0.554931
 ```
 
 The Laplace-type integral U = (1/Γ(a))∫ e^(-zt) t^(a-1) (1+t)^(b-a-1) dt gives the same
 
 ```mathematica
-In[7]:= NIntegrate[Exp[-4.5 t] t^0.5 (1 + t)^4.5, {t, 0, Infinity}]/Gamma[1.5]
-Out[7]= 0.554931
+In[8]:= NIntegrate[Exp[-4.5 t] t^0.5 (1 + t)^4.5, {t, 0, Infinity}]/Gamma[1.5]
+Out[8]= 0.554931
 ```
 
 Arbitrary precision through FLINT's acb_hypgeom_u
 
 ```mathematica
-In[8]:= N[HypergeometricU[3/2, 7, 9/2], 30]
-Out[8]= 0.5549311339066449498555946197268
+In[9]:= N[HypergeometricU[3/2, 7, 9/2], 30]
+Out[9]= 0.554931133906644949855594619727
 ```
 
 Integer b: the log series, checked against U(1/2,1,z) = e^(z/2) K_0(z/2)/√π
 
 ```mathematica
-In[9]:= HypergeometricU[1/2, 1, 2.] - Exp[1.] BesselK[0, 1.]/Sqrt[Pi]
-Out[9]= 1.11022e-16
+In[10]:= HypergeometricU[1/2, 1, 2.] - Exp[1.] BesselK[0, 1.]/Sqrt[Pi]
+Out[10]= 1.11022*^-16
 ```
 
 Real z < 0 lies on the cut: the principal complex value
 
 ```mathematica
-In[10]:= HypergeometricU[0.7, 1.3, -2.]
-Out[10]= -0.354426 - 0.642952*I
+In[11]:= HypergeometricU[0.7, 1.3, -2.]
+Out[11]= -0.354426 - 0.642952*I
 ```
 
 Complex parameters go to arb, demoted to machine precision
 
 ```mathematica
-In[11]:= HypergeometricU[3 - I, 2 I, 3.0]
-Out[11]= -0.00526539 + 0.000793166*I
+In[12]:= HypergeometricU[3 - I, 2 I, 3.0]
+Out[12]= -0.00526539 + 0.000793166*I
 ```
 
 DLMF 13.3.22
 
 ```mathematica
-In[12]:= D[HypergeometricU[a, b, z], z]
-Out[12]= -a HypergeometricU[1 + a, 1 + b, z]
+In[13]:= D[HypergeometricU[a, b, z], z]
+Out[13]= -a HypergeometricU[1 + a, 1 + b, z]
 ```
 
 Listable over a packed buffer
 
 ```mathematica
-In[13]:= HypergeometricU[1, 2, {2., 4., 5.}]
-Out[13]= {0.5, 0.25, 0.2}
+In[14]:= HypergeometricU[1, 2, {2., 4., 5.}]
+Out[14]= {0.5, 0.25, 0.2}
 ```
 
 The Laguerre-polynomial case is not expanded for symbolic arguments
 
 ```mathematica
-In[14]:= HypergeometricU[-2, b, z]
-Out[14]= HypergeometricU[-2, b, z]
+In[15]:= HypergeometricU[-2, b, z]
+Out[15]= b + b^2 - 2 z - 2 b z + z^2
 ```
 
 ## Algorithm
@@ -124,6 +127,8 @@ Evaluation is layered so each argument shape takes the cheapest accurate route (
 
 ```text
   U(0, b, z) = 1,  U(a, a+1, z) = z^(-a)   -> exact (symbolic or numeric).
+  U(-m, b, z), m a positive integer        -> the expanded polynomial
+                                            (hu_terminating, DLMF 13.2.7).
   machine-precision call (a, b exact or  -> the shared double helpers
   machine real; z machine real/complex)     sf_machine_hyperu (real z > 0) /
                                             sf_machine_hyperu_c (complex z, or
@@ -168,15 +173,16 @@ The integer-b and connection regimes decline when cancellation amplifies roundin
 
 ## References
 
-**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [FunctionExpand](../../special-functions/FunctionExpand/)
+**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [WhittakerM](../../special-functions/WhittakerM/), [WhittakerW](../../special-functions/WhittakerW/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [LerchPhi](../../special-functions/LerchPhi/), [FunctionExpand](../../special-functions/FunctionExpand/)
 
 - DLMF §13.2 — the Kummer and Tricomi functions; §13.2.9 — U at integer b (the logarithmic case); §13.2.42 — the connection between U and 1F1.
 - DLMF §13.4.4 — the integral representation U = (1/Γ(a)) ∫₀^∞ e^(−zt) t^(a−1) (1+t)^(b−a−1) dt; §13.7 — the asymptotic expansion; §13.3.22 — the z-derivative.
 - Source: [`src/special_functions/hypergeometricu.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hypergeometricu.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 - Tests: [`tests/test_hypergeometricu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergeometricu.c)
-- Tests: [`tests/test_sf_machine_hyper.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sf_machine_hyper.c)
-- Tests: [`tests/test_whittaker.c`](https://github.com/stblake/mathilda/blob/main/tests/test_whittaker.c)
 
 ## Notes & additional examples
 

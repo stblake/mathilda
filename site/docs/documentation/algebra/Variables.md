@@ -43,7 +43,7 @@ In[5]:= Variables[a x^2 + b x + c]
 Out[5]= {a, b, c, x}
 
 In[6]:= Variables[Sin[x] + y]
-Out[6]= {Sin[x], y}
+Out[6]= {y, Sin[x]}
 
 In[7]:= Variables[x^2 + 3 x + 2]
 Out[7]= {x}
@@ -65,20 +65,26 @@ input is treated as a polynomial/rational expression.
 - Looks for variables only inside `Plus`, `Times`, and `Power` with rational exponents.
 - Returns a sorted `List` of variables.
 - Symbolic constants like `Pi`, `E`, and `I` are not treated as variables.
+- **A power with a symbolic exponent splits** as the reference reads it:
+  `b^(n + k t)` is `b^n (b^t)^k`, so `Variables[x^(1 + e) + x^(2 + e)]` is
+  `{x, x^e}`. `x^(2 e)` and `x^(-e)` give `x^e`, while `x^(e/2)` and
+  `x^(a e)` are their own variables. A numeric base is a constant:
+  `Variables[2^(1 + x)]` is `{}`. The same generators drive `Factor` and
+  `FactorList` (`src/poly/expsplit.c`).
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [List](../../other-advanced/List/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/)
+**See also:** [EulerGamma](../../mathematical-constants/EulerGamma/), [Catalan](../../mathematical-constants/Catalan/), [Degree](../../mathematical-constants/Degree/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Khinchin](../../mathematical-constants/Khinchin/), [Glaisher](../../mathematical-constants/Glaisher/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (multivariate polynomial representation and variable sets).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_bronstein_params.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_params.c)
 - Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
-- Tests: [`tests/test_div2.c`](https://github.com/stblake/mathilda/blob/main/tests/test_div2.c)
-- Tests: [`tests/test_integrate_goursat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_goursat.c)
 
 ## Notes & additional examples
 

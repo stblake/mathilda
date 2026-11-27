@@ -55,14 +55,14 @@ Still a machine double near the top of the range
 
 ```mathematica
 In[6]:= Erfi[26.]
-Out[6]= 8.31464e+291
+Out[6]= 8.31464*^291
 ```
 
 Past the double range the MPFR series returns an extended-exponent number
 
 ```mathematica
 In[7]:= Erfi[30.]
-Out[7]= 1.379047205635398e+389
+Out[7]= 1.37905*^389
 ```
 
 Machine complex through the complex erf kernel
@@ -76,14 +76,14 @@ The all-positive Maclaurin series at arbitrary precision
 
 ```mathematica
 In[9]:= N[Erfi[1/2], 50]
-Out[9]= 0.614952094696510980839681185623641393051345617895404
+Out[9]= 0.61495209469651098083968118562364139305134561789540
 ```
 
 Another arbitrary-precision value
 
 ```mathematica
 In[10]:= N[Erfi[1], 30]
-Out[10]= 1.650425758797542876025337729561
+Out[10]= 1.65042575879754287602533772956
 ```
 
 Like Erf's series without the alternating signs
@@ -99,6 +99,10 @@ The derivative has the positive exponent
 In[12]:= D[Erfi[z], z]
 Out[12]= (2 E^z^2)/Sqrt[Pi]
 ```
+
+## Options & behaviour
+
+An arbitrary-precision argument below machine precision gives a result at that precision (Precision[Erfi[1.5`3]] is 3.), as Erf does.
 
 ## Algorithm
 
@@ -163,10 +167,12 @@ Results pass through `numeric_promote_result_if_degenerate`, so `Erfi[30.]` come
 - Exact special values: `Erfi[0] = 0`, `Erfi[Infinity] = Infinity`,
   `Erfi[-Infinity] = -Infinity`. The imaginary-axis limits are **finite** (unlike
   `Erf`): `Erfi[I Infinity] = I`, `Erfi[-I Infinity] = -I`, since
-  erfi(i y) = -i·erf(-y) → i as y → ∞. `ComplexInfinity` and `Indeterminate`
-  pass through.
+  erfi(i y) = -i·erf(-y) → i as y → ∞. `Indeterminate` passes through and
+  `Erfi[ComplexInfinity]` is `Indeterminate` (essential singularity).
 - Odd symmetry for symbolic arguments: `Erfi[-x] = -Erfi[x]`,
   `Erfi[-2 x] = -Erfi[2 x]`.
+- An exact imaginary multiple goes to `Erf` (v0.6691): `Erfi[I x] = I Erf[x]`,
+  `Erfi[-I x] = -I Erf[x]`.
 - Numeric evaluation (there is no libm/MPFR `erfi`, so the kernels are
   hand-rolled):
   - **Machine precision** → the shared kernels of `sf_machine_error.c`. Real:
@@ -205,10 +211,10 @@ Results pass through `numeric_promote_result_if_degenerate`, so `Erfi[30.]` come
 - H. E. Salzer, *Formulas for calculating the error function of a complex variable*, Math. Tables Aids Comput. 5 (1951) 67–70.
 - Source: [`src/special_functions/erfi.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/erfi.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_cherry_ei.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_ei.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_erfi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erfi.c)
-- Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
 
 ## Notes & additional examples
 

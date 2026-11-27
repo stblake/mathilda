@@ -7,7 +7,7 @@
 
 **`BarSpacing`**
 
-BarChart/Histogram option: gap between bars as a fraction of bar width (default 0.2). 0 = touching bars; 1 = all gap.
+BarChart option: gap between bars as a fraction of bar width (default 0.2). 0 or None = touching bars; Automatic = the default.
 
 ## Examples (3)
 

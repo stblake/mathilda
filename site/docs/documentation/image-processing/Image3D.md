@@ -7,7 +7,7 @@
 
 **`Image3D[data]`**
 
-is a volumetric image, normalising to Image3D\[data, type\]. The data is a depth x height x width array of voxels, or depth x height x width x channels for colour, so it is indexed data\[\[z, y, x\]\] with slices outermost. ImageDimensions reports {width, height, depth} -- FULLY REVERSED from that order, which is Mathematica's convention. Type inference and the accessors match Image: ImageQ is False for a volume (use Image3DQ), while ImageDimensions, ImageChannels, ImageType and ImageData all accept either rank.
+is a volumetric image, normalising to Image3D\[data, type\]; Image3D\[{img1, img2, ...}\] stacks 2-D images as slices. The data is a depth x height x width array of voxels, or depth x height x width x channels for colour, so it is indexed data\[\[z, y, x\]\] with slices outermost. ImageDimensions reports {width, height, depth} -- FULLY REVERSED from that order, which is Mathematica's convention. Type inference and the accessors match Image: ImageQ is False for a volume (use Image3DQ), while ImageDimensions, ImageChannels, ImageType and ImageData all accept either rank.
 
 ## Examples (71)
 
@@ -278,10 +278,11 @@ rank; only `ImageQ`/`Image3DQ` are rank-specific.
 
 ## References
 
-**See also:** [ImageDimensions](../../image-processing/ImageDimensions/), [ImageQ](../../image-processing/ImageQ/), [Image3DQ](../../image-processing/Image3DQ/), [Image](../../image-processing/Image/), [ImageData](../../image-processing/ImageData/), [ImageChannels](../../image-processing/ImageChannels/), [ImageType](../../image-processing/ImageType/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [Image](../../image-processing/Image/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageQ](../../image-processing/ImageQ/), [Image3DQ](../../image-processing/Image3DQ/), [ImageData](../../image-processing/ImageData/), [ImageChannels](../../image-processing/ImageChannels/), [ImageType](../../image-processing/ImageType/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
 
 ## Notes & additional examples

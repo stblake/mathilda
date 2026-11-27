@@ -75,7 +75,7 @@ the total size of the dual's hyperedges. A bare List of hyperedges is not accept
 - Hyperedges are read as sets. The dual of the dual recovers the incidence
   structure on `1..n`.
 - Linear in the total incidence. Benchmark (experiment 96): 10⁵ hyperedges
-  8.1 ms warm / 10.1 ms cold (Mathematica 236 ms, xgi 361 ms).
+  8.1 ms warm / 10.1 ms cold (the reference 236 ms, xgi 361 ms).
 - A bare List of hyperedges is not accepted (unevaluated).
 
 **Attributes:** `Protected`.

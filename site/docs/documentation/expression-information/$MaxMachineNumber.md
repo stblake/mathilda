@@ -27,10 +27,10 @@ In[1]:= $MachinePrecision
 Out[1]= 15.9546
 
 In[2]:= $MachineEpsilon
-Out[2]= 2.22045e-16
+Out[2]= 2.22045*^-16
 
 In[3]:= {$MinMachineNumber, $MaxMachineNumber}
-Out[3]= {2.22507e-308, 1.79769e+308}
+Out[3]= {2.22507*^-308, 1.79769*^308}
 ```
 
 MPFR, not machine
@@ -46,7 +46,7 @@ The largest finite IEEE 754 double, DBL_MAX
 
 ```mathematica
 In[5]:= $MaxMachineNumber
-Out[5]= 1.79769e+308
+Out[5]= 1.79769*^308
 ```
 
 ## Implementation notes
@@ -57,7 +57,7 @@ A Protected OwnValue set in `system_constants_init` (`src/core.c`) to `expr_new_
 
 ## References
 
-**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/)
+**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Precision](../../arithmetic/Precision/), [Gamma](../../special-functions/Gamma/), [NumericQ](../../expression-information/NumericQ/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

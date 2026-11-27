@@ -39,10 +39,10 @@ In[5]:= Sinh[I x]
 Out[5]= I Sin[x]
 
 In[6]:= TrigExpand[Sinh[x + y]]
-Out[6]= Cosh[x] Sinh[y] + Sinh[x] Cosh[y]
+Out[6]= Cosh[y] Sinh[x] + Cosh[x] Sinh[y]
 
 In[7]:= N[Sinh[1], 40]
-Out[7]= 1.1752011936438014568823818505956008151557
+Out[7]= 1.175201193643801456882381850595600815156
 ```
 
 ## Implementation notes
@@ -58,9 +58,9 @@ Out[7]= 1.1752011936438014568823818505956008151557
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
-- Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_coshintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coshintegral.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_power_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_power_series.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

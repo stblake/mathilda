@@ -27,7 +27,7 @@ In[4]:= Map[f, {a, {b, c}}]
 Out[4]= {f[a], f[{b, c}]}
 
 In[5]:= f //@ (x^2 + y)
-Out[5]= f[f[f[x]^f[2]] + f[y]]
+Out[5]= f[f[y] + f[f[x]^f[2]]]
 
 In[6]:= MapAll[g, 1 + x^2]
 Out[6]= g[g[1] + g[g[x]^g[2]]]
@@ -50,8 +50,9 @@ mapped children and then wraps each node (including the whole expression at leve
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_map_ndarray.c`](https://github.com/stblake/mathilda/blob/main/tests/test_map_ndarray.c)
-- Tests: [`tests/test_sow_reap.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sow_reap.c)
 
 ## Notes & additional examples
 

@@ -81,9 +81,9 @@ OwnValue.
 - Source: [`src/simp/simp_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_builtins.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)
 - Tests: [`tests/test_assuming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assuming.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
 - Tests: [`tests/test_element.c`](https://github.com/stblake/mathilda/blob/main/tests/test_element.c)
-- Tests: [`tests/test_invtrig_simplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_invtrig_simplify.c)
-- Tests: [`tests/test_limit_assumptions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_limit_assumptions.c)
+- Tests: [`tests/test_fullsimplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fullsimplify.c)
 
 ## Notes & additional examples
 

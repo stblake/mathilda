@@ -7,18 +7,11 @@
 
 **`SquareFreeQ[expr]`**
 
-gives True if expr is a square-free number or polynomial -- no prime (or irreducible factor) occurs more than once, equivalently MoebiusMu\[n\] != 0 for an integer -- and False otherwise; the squarefree integers have density 6/Pi^2.
+gives True if expr is a square-free number or polynomial -- no prime (or irreducible factor) occurs more than once -- and False otherwise.
 
 **`SquareFreeQ[expr, vars]`**
 
-gives True if expr is square-free with respect to the variables vars.
-
-<details>
-<summary>Notes</summary>
-
-Option GaussianIntegers -\> True | False | Automatic switches to Gaussian integers.
-
-</details>
+tests square-freeness with respect to the variables vars. Options: GaussianIntegers -\> Automatic | True | False; Modulus -\> p tests a univariate polynomial over GF(p) (p prime; other moduli and several variables stay unevaluated). An unknown option, or Modulus on a number, draws SquareFreeQ::par. Not Listable: SquareFreeQ\[{...}\] stays unevaluated.
 
 ## Examples (18)
 
@@ -96,14 +89,15 @@ Diagnostics:
 - `SquareFreeQ[]` emits `SquareFreeQ::argb` and stays unevaluated.
 - A non-`Rule` past the optional vars slot (e.g. `SquareFreeQ[1, 2, 3]`)
   emits `SquareFreeQ::nonopt` and stays unevaluated.
-- `Modulus -> n` with `n != 0` emits `SquareFreeQ::modnotimpl` and stays
-  unevaluated (e.g. `SquareFreeQ[x^2 + 1, Modulus -> 2]`).
+- `SquareFreeQ::par` ("Inappropriate parameter: ..."), as in the reference, for
+  an unknown option, a bad option value, or `Modulus -> p` on a number
+  (`SquareFreeQ[12, Modulus -> 5]`). The call stays unevaluated.
 
 ## Algorithm
 
 squarefreeq.c -- SquareFreeQ[expr] / SquareFreeQ[expr, vars] / opts.
 
-Always returns True or False on a structurally valid call. Wrong arg count emits `SquareFreeQ::argb` to stderr and returns NULL. Malformed options emit `SquareFreeQ::nonopt` and return NULL.
+Always returns True or False on a structurally valid call. Wrong arg count emits `SquareFreeQ::argb` to stderr and returns NULL. A non-rule option emits `SquareFreeQ::nonopt`, an unknown one `::par`.
 
 Algorithms:
 
@@ -121,7 +115,7 @@ Algorithms:
     manifestly square free" semantics.
 ```
 
-The Modulus option is parsed but only Modulus -> 0 is honoured; non-zero values emit `SquareFreeQ::modnotimpl` and return the call unevaluated until a real mod-p polynomial sqfree test is wired in.
+Modulus -> p (p prime) tests a univariate polynomial over GF(p) through gcd(f, f') (sqfree_modp); multivariate input and a non-prime modulus stay unevaluated, and a number with a modulus draws SquareFreeQ::par. Unknown options draw SquareFreeQ::par; a List argument stays unevaluated (SquareFreeQ is not Listable).
 
 ## Implementation notes
 
@@ -129,8 +123,8 @@ The Modulus option is parsed but only Modulus -> 0 is honoured; non-zero values 
 
 **Data structures.** `Expr*`; integer/Gaussian work on GMP `mpz_t` via `FactorInteger`; the polynomial path uses the expand + `PolynomialGCD` machinery. `Modulus` is parsed but only `Modulus -> 0` is honoured (non-zero emits `SquareFreeQ::modnotimpl` and leaves the call unevaluated).
 
-- `Protected`. Not `Listable` -- passing a list of inputs treats the list as
-  the expression (`SquareFreeQ[{1, 2, 3}]` returns `False`).
+- `Protected`. Not `Listable`: `SquareFreeQ[{1, 2, 3}]` stays unevaluated, as
+  in the reference.
 - Always returns `True` or `False` on a structurally valid call. For inputs
   that are neither a recognised number nor a manifest polynomial -- reals,
   `Sqrt[2]`, `Sin[x]`, `Pi`, strings -- the result is `False`, never
@@ -154,10 +148,13 @@ The Modulus option is parsed but only Modulus -> 0 is honoured; non-zero values 
   - `p ≡ 1 (mod 4)`: `p` splits as `pi * conj(pi)`; ambiguous cases (the
     `e_in_norm == 2` slice) are resolved by computing `pi` via a
     Cornacchia search and stripping the multiplicity directly.
-- The `Modulus -> p` option is parsed but only `Modulus -> 0` (the default
-  no-modulus path) is wired in; any other value -- non-zero integer,
-  non-integer, or symbolic -- emits `SquareFreeQ::modnotimpl` and leaves
-  the call unevaluated until a polynomial sqfree-mod-`p` test is added.
+- `Modulus -> p` (p prime) tests a univariate polynomial over GF(p): the
+  polynomial is reduced mod p, and it is square-free iff
+  `PolynomialGCD[f, D[f, x], Modulus -> p]` is a constant
+  (`SquareFreeQ[x^5 + 1, Modulus -> 5]` is `False`, since x^5 + 1 = (x + 1)^5
+  there). `Modulus -> 0` is the ordinary test. A multivariate polynomial or a
+  composite modulus stays unevaluated, without a message.
+- `Extension -> ...` stays unevaluated, without a message.
 
 **Attributes:** `Protected`.
 
@@ -168,6 +165,7 @@ The Modulus option is parsed but only Modulus -> 0 is honoured; non-zero values 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — squarefree numbers and their density `6/π²`.
 - Source: [`src/poly/squarefreeq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/squarefreeq.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_factor_digits_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_digits_review.c)
 - Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
 - Tests: [`tests/test_squarefreeq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_squarefreeq.c)
 

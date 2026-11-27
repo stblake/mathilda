@@ -83,7 +83,7 @@ call unevaluated.
 
 - `Protected`; unevaluated on a non-graph.
 - Cuts are weighted by `EdgeWeight`; the edges are returned in `EdgeList` order.
-- The `s`-`t` cut is the one closest to `s`, as in Mathematica.
+- The `s`-`t` cut is the one closest to `s`, as in the reference.
 - Directed graphs use strong connectivity.
 - Uses the same exact int64 flow machinery as `FindMaximumFlow` /
   `FindMinimumCut` (Dinic; Nagamochi-Ibaraki for undirected global cuts).
@@ -98,6 +98,7 @@ call unevaluated.
 - E. A. Dinic, *Algorithm for solution of a problem of maximum flow in a network with power estimation*, Soviet Math. Dokl. **11** (1970) 1277-1280.
 - Source: [`src/graph/galg_flow.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_flow.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_algos.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_algos.c)
 
 ## Notes & additional examples

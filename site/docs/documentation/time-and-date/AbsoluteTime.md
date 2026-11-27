@@ -39,8 +39,23 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= AbsoluteTime[]
-Out[1]= 4.00134e+09
+Out[1]= 4.00484*^9
 ```
+
+## Options & behaviour
+
+Accepts date strings and `{"string", {elements}}` specs (the DateList parsers), and
+exact rational times and fields.
+
+- **Any year.** An all-integer specification past the machine range (a BigInt
+  field, or a total beyond `2^52` seconds) is converted exactly, in GMP, by
+  the same proleptic Gregorian formulas: `AbsoluteTime[{10^30}]` is
+  `31556951999999999999999999940041769600`, `DateList[{10^20}]` is
+  `{100000000000000000000, 1, 1, 0, 0, 0.}`, `DateList[10^30]` a normalised
+  date with a BigInt year, and `UnixTime[{10^20}]` the exact
+  `3155695199999999937832780800`. (The year field used to be cast to int64,
+  which gave garbage.) A fractional field beside such a year has no machine
+  reading and leaves the call unevaluated.
 
 ## Implementation notes
 
@@ -58,11 +73,14 @@ Out[1]= 4.00134e+09
 
 ## References
 
-**See also:** [DateList](../../time-and-date/DateList/)
+**See also:** [List](../../other-advanced/List/), [DateList](../../time-and-date/DateList/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
+- Tests: [`tests/test_dsolve_m84_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m84_stress.c)
 
 ## Notes & additional examples
 

@@ -7,16 +7,12 @@
 
 **`FactorSquareFree[poly]`**
 
-writes poly as a product of pairwise-coprime square-free factors, collecting repeated factors into powers.
-
-**`FactorSquareFree[poly, Extension -> alpha]`**
-
-performs the decomposition
+writes poly as a product of pairwise coprime square-free factors, each raised to its multiplicity.  Options: Extension -\> None | alpha | {a1, ...}   decompose over Q(alpha) Modulus -\> 0 | p                         over GF(p), p prime A rational function decomposes its numerator and denominator; the function threads over lists, equations, inequalities and logical combinations.  The numerical content stands in front and each factor has a positive leading coefficient.  Cheaper than Factor when only multiplicities are wanted.
 
 <details>
 <summary>Notes</summary>
 
-Computed via the Yun / Musser square-free decomposition using polynomial GCDs of poly with its derivative; cheaper than full Factor and sufficient when only multiplicities are needed. over Q(alpha) (alpha = Sqrt\[c\], c^(1/n), I, or a list of generators), grouping the irreducible-over-Q(alpha) factors by multiplicity; the default Extension -\> None factors over Q.
+Method: FLINT's multivariate square-free decomposition over Q or GF(p); Yun's algorithm on expressions without FLINT.
 
 </details>
 
@@ -37,14 +33,14 @@ In[3]:= FactorSquareFree[x^5 - x^3 y^2 - x^2 y^3 + y^5]
 Out[3]= (x - y)^2 (x^3 + 2 x^2 y + 2 x y^2 + y^3)
 
 In[4]:= FactorSquareFree[{(x^2 - 1)(x - 1), (x^4 - 1)(x^2 - 1)}]
-Out[4]= {(1 + x) (-1 + x)^2, (1 + x^2) (-1 + x^2)^2}
+Out[4]= {(-1 + x)^2 (1 + x), (-1 + x^2)^2 (1 + x^2)}
 ```
 
 ### Worked examples (1)
 
 ```mathematica
 In[5]:= FactorSquareFree[x^2 - 2 Sqrt[2] x + 2, Extension -> Sqrt[2]]
-Out[5]= (-Sqrt[2] + x)^2
+Out[5]= (Sqrt[2] - x)^2
 ```
 
 ### Applications (7)
@@ -67,14 +63,14 @@ Multivariate: square-free parts x and y (x + y), the latter squared
 
 ```mathematica
 In[8]:= FactorSquareFree[x^3 y^2 + 2 x^2 y^3 + x y^4]
-Out[8]= x (x y + y^2)^2
+Out[8]= x y^2 (x + y)^2
 ```
 
 A square over Q(Sqrt[2])
 
 ```mathematica
 In[9]:= FactorSquareFree[x^2 - 2 Sqrt[2] x + 2, Extension -> Sqrt[2]]
-Out[9]= (-Sqrt[2] + x)^2
+Out[9]= (Sqrt[2] - x)^2
 ```
 
 The companion list of {factor, multiplicity} pairs
@@ -95,7 +91,7 @@ Limitation: a rational function is returned unchanged
 
 ```mathematica
 In[12]:= FactorSquareFree[(x^2 - 1)/(x^2 + 2 x + 1)]
-Out[12]= (-1 + x^2)/(1 + 2 x + x^2)
+Out[12]= (-1 + x)/(1 + x)
 ```
 
 ## Implementation notes
@@ -108,7 +104,9 @@ Out[12]= (-1 + x^2)/(1 + 2 x + x^2)
 
 **Complexity / limits.** Dominated by the GCD chain; the cheap pre-check avoids one full multivariate GCD in the common square-free case. Square-free decomposition is a prerequisite stage for full `Factor`. Only polynomials are decomposed: a rational function comes back unchanged, and `Modulus` is not supported. `FactorSquareFree` is `Listable`, `Protected`, and symbolic only.
 
-- `Listable`, `Protected`.
+- `Listable`, `Protected`.  `Options[FactorSquareFree]` is `{Extension -> None, Modulus -> 0, Trig -> False}`; any other option is `FactorSquareFree::optx` (in particular `GaussianIntegers`).
+- **FLINT** (v0.6061): a polynomial over Q, and each side of a rational function, decomposes through `fmpq_mpoly_factor_squarefree`, 65-340x faster than the classical Yun loop on expression trees (a 4-variable, 10920-term input: 102.7 s -> 0.57 s).  The numerical content stands in front, monomial factors are split out and each factor has a positive leading coefficient: `FactorSquareFree[x + 7 x^2 + 12 x^3]` is `x (1 + 7 x + 12 x^2)`, `FactorSquareFree[(x^2 - 1)^2/(x + 1)^3]` is `(-1 + x)^2/(1 + x)`.  The classical path below remains for builds without FLINT and for inputs FLINT declines.
+- `Modulus -> p` decomposes over GF(p) (`fmpz_mod_mpoly_factor_squarefree`): `FactorSquareFree[x^3 + x^2, Modulus -> 2]` is `x^2 (1 + x)`.
 - Automatically threads over lists, as well as equations, inequalities and logic functions.
 - Works on both univariate and multivariate polynomials.
 - Bigint coefficients (above 2^63) are coefficients, not variables: `FactorSquareFree[Expand[3^45 (1 + t)^2]]` gives `2954312706550833698643 (1 + t)^2` (v0.458; it used to come back unfactored).
@@ -121,16 +119,16 @@ Out[12]= (-1 + x^2)/(1 + 2 x + x^2)
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/)
+**See also:** [I](../../mathematical-constants/I/), [Factor](../../algebra/Factor/)
 
 - D. Y. Y. Yun, "On square-free decomposition algorithms", SYMSAC 1976.
 - K. O. Geddes, S. R. Czapor, G. Labahn, *Algorithms for Computer Algebra* (Kluwer, 1992).
 - Source: [`src/poly/facpoly_squarefree.inc`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_squarefree.inc)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_facpoly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_facpoly.c)
-- Tests: [`tests/test_factorsquarefreelist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorsquarefreelist.c)
-- Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
-- Tests: [`tests/test_inexact_dispatch.c`](https://github.com/stblake/mathilda/blob/main/tests/test_inexact_dispatch.c)
+- Tests: [`tests/test_factor_extension.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_extension.c)
+- Tests: [`tests/test_factor_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_options.c)
 
 ## Notes & additional examples
 

@@ -67,7 +67,7 @@ of the tokenisation options alongside `WordSeparators`, `TokenWords`, `RecordSep
 and `NullRecords`, all defaulting from `Options[Read]` so `SetOptions[Read, ...]` adjusts
 them globally.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

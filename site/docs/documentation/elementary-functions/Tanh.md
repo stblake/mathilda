@@ -33,7 +33,7 @@ In[3]:= Tanh[ArcTanh[z]]
 Out[3]= z
 
 In[4]:= N[Tanh[1], 40]
-Out[4]= 0.76159415595576488811945828260479359041279
+Out[4]= 0.7615941559557648881194582826047935904128
 
 In[5]:= D[Tanh[x], x]
 Out[5]= Sech[x]^2
@@ -54,10 +54,10 @@ Out[6]= x - 1/3 x^3 + 2/15 x^5 - 17/315 x^7 + O[x]^8
 
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
+- Tests: [`tests/test_bronstein_trig.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_trig.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_complexexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_complexexpand.c)
-- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples
 

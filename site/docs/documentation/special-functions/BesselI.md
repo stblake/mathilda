@@ -62,7 +62,7 @@ Half-integer orders give hyperbolic closed forms; I is not even at half-integer 
 
 ```mathematica
 In[7]:= BesselI[-1/2, x]
-Out[7]= Cosh[x] Sqrt[2/(Pi x)]
+Out[7]= (Sqrt[2/Pi] Cosh[x])/Sqrt[x]
 ```
 
 Even in an integer order
@@ -104,21 +104,21 @@ Fifty digits
 
 ```mathematica
 In[13]:= N[BesselI[0, 1], 50]
-Out[13]= 1.26606587775200833559824462521471753760767031135496
+Out[13]= 1.2660658777520083355982446252147175376076703113550
 ```
 
 Beyond the double range the value comes back at arbitrary precision
 
 ```mathematica
 In[14]:= BesselI[0, 800.]
-Out[14]= 3.8460816154192104336e+345
+Out[14]= 3.84608*^345
 ```
 
 The Wronskian I_0 K_1 + I_1 K_0 = 1/z, here 1/2
 
 ```mathematica
 In[15]:= N[BesselI[0, 2] BesselK[1, 2] + BesselI[1, 2] BesselK[0, 2], 30]
-Out[15]= 0.5
+Out[15]= 0.500000000000000000000000000000
 ```
 
 From the integral tables
@@ -155,10 +155,10 @@ Out[17]= Infinity
 - D. E. Amos, A portable package for Bessel functions of a complex argument and nonnegative order, ACM TOMS 12 (1986) 265-273 (Algorithm 644).
 - Source: [`src/special_functions/bessel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bessel.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
-- Tests: [`tests/test_gruntz.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gruntz.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

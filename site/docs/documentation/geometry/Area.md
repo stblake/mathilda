@@ -7,7 +7,7 @@
 
 **`Area[Polygon[{{x1, y1}, ...}]]`**
 
-gives the area of a simple 2D polygon. Exact (Integer/Rational) coordinates give an exact result; any Real coordinate gives a machine-precision result. A polygon with fewer than 3 distinct vertices has Undefined area.
+gives the area of a simple 2D polygon. Exact (Integer/Rational) coordinates give an exact result; any Real coordinate gives a machine-precision result. A polygon with fewer than 3 distinct vertices has Undefined area. Also Disk, Annulus and their sectors, Rectangle, Triangle, multi-polygons, polygons with holes, and exact irrational coordinates (Sqrt\[2\], Pi) exactly.
 
 ## Examples (8)
 
@@ -96,6 +96,7 @@ than compute on an infinity.
 
 - Source: [`src/geometry.c`](https://github.com/stblake/mathilda/blob/main/src/geometry.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)
+- Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)
 - Tests: [`tests/test_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_geometry.c)
 
 ## Notes & additional examples

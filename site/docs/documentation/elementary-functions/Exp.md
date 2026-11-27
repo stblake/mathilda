@@ -36,13 +36,13 @@ In[4]:= Exp[2 Log[x]]
 Out[4]= x^2
 
 In[5]:= D[Exp[Sin[x]], x]
-Out[5]= Cos[x] E^Sin[x]
+Out[5]= E^Sin[x] Cos[x]
 
 In[6]:= Series[Exp[x], {x, 0, 6}]
 Out[6]= 1 + x + 1/2 x^2 + 1/6 x^3 + 1/24 x^4 + 1/120 x^5 + 1/720 x^6 + O[x]^7
 
 In[7]:= N[Exp[1], 50]
-Out[7]= 2.71828182845904523536028747135266249775724709369996
+Out[7]= 2.7182818284590452353602874713526624977572470937000
 ```
 
 ## Performance
@@ -71,9 +71,9 @@ Against other systems, from the benchmark suite (same input, results cross-check
 - Source: [`src/logexp.c`](https://github.com/stblake/mathilda/blob/main/src/logexp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
-- Tests: [`tests/test_basin_hopping.c`](https://github.com/stblake/mathilda/blob/main/tests/test_basin_hopping.c)
+- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 
 ## Notes & additional examples
 

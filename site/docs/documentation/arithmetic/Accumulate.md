@@ -74,6 +74,11 @@ In[9]:= Accumulate[{{1, 2}, {3, 4}, {5, 6}}]
 Out[9]= {{1, 2}, {4, 6}, {9, 12}}
 ```
 
+## Options & behaviour
+
+`Method -> "CompensatedSummation"` applies only to a list holding a machine Real; an
+all-exact list is accumulated exactly, as without the option.
+
 ## Implementation notes
 
 `builtin_accumulate` returns the list of cumulative sums (prefix sums), keeping the input expression's head. The default path folds `running = Plus[running, elem]` left to right via the evaluator, so it works on any addable elements (integers, rationals, symbolics, matrix rows). When the optional `Method -> "CompensatedSummation"` is supplied and every element is a machine number, it instead runs **Kahan compensated summation** in `double` precision (tracking a running correction term `c`), emitting `Real` partial sums. An empty list returns a copy unchanged.
@@ -94,9 +99,9 @@ Out[9]= {{1, 2}, {4, 6}, {9, 12}}
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_ndarray_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_reduce.c)
-- Tests: [`tests/test_numloop.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numloop.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
 
 ## Notes & additional examples
 

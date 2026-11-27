@@ -11,16 +11,18 @@ gives the polylogarithm Li\_n(z) = Sum\_{k\>=1} z^k/k^n.
 
 **`PolyLog[n, p, z]`**
 
-gives the Nielsen generalized polylogarithm S\_{n,p}(z) (accepted but
+gives the Nielsen generalized polylogarithm S\_{n,p}(z); p = 1 is PolyLog\[n + 1, z\]. An inexact call with Re p \> 0 evaluates for |z| \<= 1, for integer n \<= 0 at any z, and for |z| \> 1 with integer n and p.
 
 **`PolyLog[1, z] = -Log[1-z], PolyLog[0, z] = z/(1-z), negative integer`**
 
 **`PolyLog[n, -1] = (2^(1-n)-1) Zeta[n] for integer n >= 2, with exact forms`**
 
+**`D[PolyLog[n, p, z], z] = PolyLog[n-1, p, z]/z. Listable.`**
+
 <details>
 <summary>Notes</summary>
 
-left unevaluated). Special arguments reduce in closed form: PolyLog\[n, 0\] = 0, orders give rational functions, PolyLog\[n, 1\] = Zeta\[n\] and for PolyLog\[2, 1/2\] and PolyLog\[3, 1/2\]. Inexact real or complex arguments evaluate numerically at machine or arbitrary (MPFR) precision via a power series or the Jonquiere/zeta expansion. There is a branch cut from 1 to Infinity. Listable.
+Special arguments reduce in closed form: PolyLog\[n, 0\] = 0, orders give rational functions, PolyLog\[n, 1\] = Zeta\[n\] and for PolyLog\[2, 1/2\] and PolyLog\[3, 1/2\]. Inexact real or complex arguments evaluate numerically at machine or arbitrary (MPFR) precision via a power series or the Jonquiere/zeta expansion. There is a branch cut from 1 to Infinity. D\[PolyLog\[n, z\], z\] = PolyLog\[n-1, z\]/z and
 
 </details>
 
@@ -32,7 +34,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= PolyLog[3, 1/2]
-Out[1]= 1/6 Log[2]^3 - 1/12 Log[2] Pi^2 + 7/8 Zeta[3]
+Out[1]= -1/12 Pi^2 Log[2] + 1/6 Log[2]^3 + 7/8 Zeta[3]
 
 In[2]:= PolyLog[2, 0.9]
 Out[2]= 1.29971
@@ -54,7 +56,7 @@ Euler's closed form mixing Log[2], Pi^2 and Zeta[3]
 
 ```mathematica
 In[5]:= PolyLog[3, 1/2]
-Out[5]= 1/6 Log[2]^3 - 1/12 Log[2] Pi^2 + 7/8 Zeta[3]
+Out[5]= -1/12 Pi^2 Log[2] + 1/6 Log[2]^3 + 7/8 Zeta[3]
 ```
 
 The dilogarithm at I: Catalan's constant appears
@@ -75,14 +77,14 @@ A complex argument at 30 digits
 
 ```mathematica
 In[8]:= N[PolyLog[3, 1/2 + I/2], 30]
-Out[8]= 0.48615953708556007896672148708 + 0.5700774070887689781956097575898*I
+Out[8]= 0.486159537085560078966721487080 + 0.570077407088768978195609757590*I
 ```
 
 A fractional order at high precision via arb
 
 ```mathematica
 In[9]:= N[PolyLog[1/3, 9/10], 40]
-Out[9]= 5.1131317264553797957509609457956961662068
+Out[9]= 5.113131726455379795750960945795696166207
 ```
 
 On the cut the value is taken from below: Im = -Pi Log[3]
@@ -120,9 +122,11 @@ Mathilda -- the polylogarithm PolyLog.
 ```text
   PolyLog[n, z]     Li_n(z) = Sum_{k>=1} z^k / k^n      (|z| < 1; analytic
                     continuation elsewhere, branch cut [1, Infinity))
-  PolyLog[n, p, z]  Nielsen generalized polylogarithm S_{n,p}(z).  Accepted
-                    for surface compatibility but left symbolic -- there is
-                    no closed-form / numeric engine for it here.
+  PolyLog[n, p, z]  Nielsen generalized polylogarithm S_{n,p}(z). p = 1 is
+                    PolyLog[n + 1, z]; an inexact call evaluates where the
+                    reference does (see polylog_nielsen): series in arb for
+                    |z| < 1, tanh-sinh quadrature beyond, the closed form
+                    for n <= 0.
 ```
 
 Evaluation is layered so each kind of argument takes the cheapest exact or fastest numeric route, mirroring src/gamma.c and src/zeta.c:
@@ -198,17 +202,17 @@ order the machine kernel declines) the call stays symbolic. `Compile[]` lowers
 
 ## References
 
-**See also:** [Gamma](../../special-functions/Gamma/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Gamma](../../special-functions/Gamma/), [Zeta](../../special-functions/Zeta/), [FunctionExpand](../../special-functions/FunctionExpand/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - DLMF §25.12 — the polylogarithm and Jonquiere's function (§25.12.11/12 for the zeta expansion, §25.12.4 and §25.12.13 for the inversion formulas).
 - G. 't Hooft and M. Veltman, Scalar one-loop integrals, Nucl. Phys. B153 (1979) 365-401 — the Bernoulli series for Li_2 in u = -log(1-z).
 - R. E. Crandall, Note on fast polylogarithm computation (2006) — the dilogarithm series and the integer-order inversion formula.
 - Source: [`src/special_functions/polylog.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/polylog.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_cherry_dilog.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog.c)
 - Tests: [`tests/test_cherry_dilog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog_exp.c)
 - Tests: [`tests/test_cherry_polylog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_polylog_exp.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 
 ## Notes & additional examples
 

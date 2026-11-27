@@ -7,7 +7,7 @@
 
 **`RandomVariate[dist]`**
 
-draws one value from dist; RandomVariate\[dist, n\] draws a list of n. Supports NormalDistribution\[mu, sigma\] and UniformDistribution\[{lo, hi}\], each also usable with no arguments for the standard case. Draws come from the same stream as RandomReal, so SeedRandom makes them reproducible. A non-positive standard deviation, or an inverted range, returns unevaluated rather than producing NaNs.
+draws one value from dist; RandomVariate\[dist, n\] draws a list of n, and RandomVariate\[dist, {n1, n2, ...}\] an n1 x n2 x ... array. Parameters may be exact numeric constants (Pi, Sqrt\[2\]). Supports NormalDistribution\[mu, sigma\] and UniformDistribution\[{lo, hi}\], each also usable with no arguments for the standard case, and every LearnedDistribution LearnDistribution or SmoothKernelDistribution returns (Multinormal, GaussianMixture, SmoothKernel); a multivariate one gives a vector per draw. Draws come from the same stream as RandomReal, so SeedRandom makes them reproducible. A non-positive standard deviation, or an inverted range, returns unevaluated rather than producing NaNs.
 
 ## Examples (6)
 
@@ -49,6 +49,10 @@ In[6]:= RandomVariate[NormalDistribution[], 0]
 Out[6]= {}
 ```
 
+## Options & behaviour
+
+- A `"ContingencyTable"` `LearnedDistribution` draws outcomes with their empirical probabilities; `UniformDistribution[{{a1, b1}, ...}]` draws a point of the box.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_randomvariate` reads the distribution with `ml_read_dist` (which
@@ -75,6 +79,12 @@ reproducibility that half-works is worse than none.
 `π/4 ≈ 0.785` per pair. Only `NormalDistribution` and `UniformDistribution` are sampled;
 each is also usable with no arguments for the standard case.
 
+- **Learned distributions are sampled from their definition.** `"Multinormal"`: `mu + L z`
+  with `L` the Cholesky factor of the fitted covariance and `z` standard normal.
+  `"GaussianMixture"`: a component chosen with probability equal to its weight, then that
+  component's `mu + L z`. `"SmoothKernel"`: a sample point chosen uniformly plus independent
+  `N(0, h_a)` noise per dimension — the KDE is exactly that mixture. (These used to return a
+  constant `0.0`.)
 - **Draws come from the same stream as `RandomReal`**, so `SeedRandom` makes them
   reproducible. A sampler with its own generator would silently ignore `SeedRandom`
   while `RandomReal` honoured it — reproducibility half-working is worse than not
@@ -89,12 +99,13 @@ each is also usable with no arguments for the standard case.
 
 ## References
 
-**See also:** [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/)
+**See also:** [NormalDistribution](../../other-advanced/NormalDistribution/), [UniformDistribution](../../other-advanced/UniformDistribution/), [ExponentialDistribution](../../machine-learning/ExponentialDistribution/), [LearnedDistribution](../../other-advanced/LearnedDistribution/), [LearnDistribution](../../machine-learning/LearnDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/)
 
 - G. Marsaglia and T. A. Bray, *A convenient method for generating normal variables*, SIAM Review **6** (1964) 260-264 (the polar method).
 - D. E. Knuth, *The Art of Computer Programming*, Vol. 2, 3rd ed. (Addison-Wesley, 1997), §3.4.1.
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_dist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_dist.c)
 
 ## Notes & additional examples

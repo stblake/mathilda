@@ -7,7 +7,11 @@
 
 **`HammingDistance[u, v]`**
 
-Gives the number of positions at which two equal-length strings or lists differ. Returns unevaluated when the lengths differ.
+Gives the number of positions at which two equal-length strings or lists differ. Different lengths are HammingDistance::idim, unevaluated.
+
+**`HammingDistance[u, v, IgnoreCase -> True]`**
+
+compares letters of strings without regard to case.
 
 ## Examples (7)
 
@@ -78,7 +82,7 @@ does not require equal lengths.
 - Strings are compared **byte by byte**, so a multi-byte UTF-8 character counts
   as several elements.
 - `HammingDistance` requires equal lengths and leaves the call unevaluated
-  otherwise, matching Mathematica's `::idim`.
+  otherwise, matching the reference's `::idim`.
 - `EditDistance` costs `O(m n)` time and `O(min(m, n))` memory (two DP rows).
 
 **Attributes:** `Protected`.
@@ -89,6 +93,8 @@ does not require equal lengths.
 
 - Source: [`src/list/distance.c`](https://github.com/stblake/mathilda/blob/main/src/list/distance.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
+- Tests: [`tests/test_audit_lists_and_iteration.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_lists_and_iteration.c)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
 
 ## Notes & additional examples

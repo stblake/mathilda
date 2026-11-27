@@ -41,7 +41,7 @@ In[3]:= NullSpace[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}]
 Out[3]= {}
 
 In[4]:= NullSpace[{{a, b, c}, {c, b, a}, {0, 0, 0}}]
-Out[4]= {{1, -(a/b + c/b), 1}}
+Out[4]= {{1, -a/b - c/b, 1}}
 
 In[5]:= NullSpace[{{3, 2, 2, 4}, {2, 3, -2, 7}, {3, 2, 5, 7}}]
 Out[5]= {{12, -23, -5, 5}}
@@ -78,6 +78,12 @@ Out[12]= {0, 0, 0}
 > `matnull_init`).  The basis extraction calls back into RowReduce via
 > the evaluator, so any future improvement to RowReduce automatically
 > propagates to NullSpace.
+
+### NullSpace at arbitrary precision
+An MPFR matrix (and a machine complex one) uses the tolerance-aware elimination
+and returns an orthonormal basis at the input precision
+(`NullSpace[N[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}, 30]]` is
+`{{0.408..., -0.816..., 0.408...}}`, as in the reference); it answered `{}`.
 
 ## Algorithm
 
@@ -179,8 +185,10 @@ owns `res` and frees it; on NULL return the caller retains ownership of `res`.
 
 - Source: [`src/linalg/nullspace.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/nullspace.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
-- Tests: [`tests/test_nullspace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nullspace.c)
-- Tests: [`tests/test_packed_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_packed_list.c)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
+- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
+- Tests: [`tests/test_lean_verify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_verify.c)
 
 ## Notes & additional examples
 

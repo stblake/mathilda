@@ -36,7 +36,7 @@ The moved condition
 
 ```mathematica
 In[4]:= area[sq[s_]] ^:= s^2 /; s > 0; UpValues[sq]
-Out[4]= {HoldPattern[area[sq[s_]] /; s > 0] :> s^2}
+Out[4]= {HoldPattern[area[sq[s_]]] :> s^2 /; s > 0}
 ```
 
 ### Applications (8)
@@ -80,7 +80,7 @@ A moved condition shows up inside the HoldPattern
 
 ```mathematica
 In[10]:= area[sq[s_]] ^:= s^2 /; s > 0; UpValues[sq]
-Out[10]= {HoldPattern[area[sq[s_]] /; s > 0] :> s^2}
+Out[10]= {HoldPattern[area[sq[s_]]] :> s^2 /; s > 0}
 ```
 
 Clear removes UpValues as well
@@ -113,6 +113,8 @@ Out[12]= {HoldAll, Protected}
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
 - Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
 
 ## Notes & additional examples

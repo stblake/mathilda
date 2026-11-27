@@ -9,11 +9,11 @@
 
 gives the real part of numeric z; Re\[Re\[z\]\], Re\[Im\[z\]\], Re\[Abs\[z\]\], Re\[Arg\[z\]\] fold since those heads are real-valued.
 
-## Examples (16)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,69 +36,82 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (9)
 
 ```mathematica
-In[8]:= Re[3 + 4 I]
-Out[8]= 3
+In[11]:= Re[3 + 4 I]
+Out[11]= 3
 ```
 
 Listable
 
 ```mathematica
-In[9]:= Re[{1 + I, 2 - 3 I, 5}]
-Out[9]= {1, 2, 5}
+In[12]:= Re[{1 + I, 2 - 3 I, 5}]
+Out[12]= {1, 2, 5}
 ```
 
 (1 + I)^10 = 32 I is purely imaginary
 
 ```mathematica
-In[10]:= Re[(1 + I)^10]
-Out[10]= 0
+In[13]:= Re[(1 + I)^10]
+Out[13]= 0
 ```
 
 The exact real part of a quotient
 
 ```mathematica
-In[11]:= Re[1/(2 + 3 I)]
-Out[11]= 2/13
+In[14]:= Re[1/(2 + 3 I)]
+Out[14]= 2/13
 ```
 
 A bignum is its own real part
 
 ```mathematica
-In[12]:= Re[10^30]
-Out[12]= 1000000000000000000000000000000
+In[15]:= Re[10^30]
+Out[15]= 1000000000000000000000000000000
 ```
 
 Re, Im, Abs and Arg are real-valued by construction
 
 ```mathematica
-In[13]:= Re[Re[z]]
-Out[13]= Re[z]
+In[16]:= Re[Re[z]]
+Out[16]= Re[z]
 ```
 
 A real Root object is returned unchanged
 
 ```mathematica
-In[14]:= Re[Root[#^3 - 2 &, 1]]
-Out[14]= Root[#1^3 - 2 &, 1]
+In[17]:= Re[Root[#^3 - 2 &, 1]]
+Out[17]= Root[#1^3 - 2 &, 1]
 ```
 
 The NDArray projection kernel
 
 ```mathematica
-In[15]:= Re[NDArray[{1. + 2. I, 3. - I}]]
-Out[15]= NDArray[{1.0, 3.0}]
+In[18]:= Re[NDArray[{1. + 2. I, 3. - I}]]
+Out[18]= NDArray[{1.0, 3.0}]
 ```
 
 Symbols are not assumed real: use ComplexExpand for that
 
 ```mathematica
-In[16]:= Re[x + I y]
-Out[16]= Re[x + I y]
+In[19]:= Re[x + I y]
+Out[19]= -Im[y] + Re[x]
 ```
 
 ## Implementation notes

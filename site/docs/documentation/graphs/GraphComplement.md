@@ -85,7 +85,7 @@ under `TimeConstrained`.
   as a directed edge.
 - Edges in row-major `VertexList` order; weights are dropped.
 - Performance: the complement of a 1000-cycle (498500 new edges) is at parity
-  with Mathematica 15, its time dominated by allocating and freeing edge
+  with the reference, its time dominated by allocating and freeing edge
   expressions (`benchmarks/93-graph-ops-editing`).
 
 **Attributes:** `Protected`.

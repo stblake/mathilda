@@ -53,6 +53,9 @@ Out[6]= 1968329/1270080
 - Automatically simplifies to lowest terms (e.g. `Rational[15, 5]` evaluates to `3`, `Rational[2, 4]` evaluates to `Rational[1, 2]`).
 - Returns `Indeterminate` when `n` and `d` are both `0` (e.g. `Rational[0, 0]`).
 - Returns `ComplexInfinity` when `n` is non-zero and `d` is `0` (e.g. `Rational[1, 0]`).
+- BigInt parts are canonicalised too (v0.6594): `Rational[2^70, 2^70]` is `1`,
+  `Rational[6, -2^70]` is `Rational[-3, 2^69]` (positive denominator), and an
+  unnormalised int64-sized BigInt part is demoted.
 
 **Attributes:** `Protected`.
 
@@ -61,9 +64,9 @@ Out[6]= 1968329/1270080
 - Source: [`src/arithmetic.c`](https://github.com/stblake/mathilda/blob/main/src/arithmetic.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_arc_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_arc_exact.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_bigint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bigint.c)
 - Tests: [`tests/test_bignum_rational_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bignum_rational_numeric.c)
-- Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
 
 ## Notes & additional examples
 

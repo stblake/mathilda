@@ -41,7 +41,7 @@ In[8]:= TrigFactor[Cosh[x]^2 - Cosh[x]^4]
 Out[8]= -Cosh[x]^2 Sinh[x]^2
 
 In[9]:= TrigFactor[Sin[x+y]^2 + Tan[x+y]]
-Out[9]= Tan[x + y] (1 + Cos[x + y] Sin[x + y])
+Out[9]= (1 + Cos[x + y] Sin[x + y]) Tan[x + y]
 
 In[10]:= TrigFactor[Cos[x + y] + Sin[x] Sin[y]]
 Out[10]= Cos[x] Cos[y]
@@ -164,4 +164,5 @@ Memoized through the active `FactorMemo` via the `builtin_trigfactor` wrapper.
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_trigfactor.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigfactor.c)

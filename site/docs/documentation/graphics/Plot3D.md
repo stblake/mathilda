@@ -109,6 +109,7 @@ locally wiggly patch forces the entire grid finer.
 
 - Source: [`src/graphics/plot3d.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/plot3d.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
+- Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_manipulate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_manipulate.c)
 - Tests: [`tests/test_plot3d.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot3d.c)

@@ -97,7 +97,7 @@ The asymptotic expansion
 
 ```mathematica
 In[12]:= Normal[Series[SinIntegral[x], {x, Infinity, 3}]]
-Out[12]= 1/2 Pi - Sin[x]/x^2 + Cos[x] (-1/x + 2/x^3)
+Out[12]= 1/2 Pi + (2/x^3 - 1/x) Cos[x] - Sin[x]/x^2
 ```
 
 The derivative is Sinc
@@ -173,10 +173,10 @@ Complex values use the `ncpx` toolkit.
 - S. L. Moshier, *Methods and Programs for Mathematical Functions* (Ellis Horwood, 1989) — the Cephes `sici` structure of the real kernel.
 - Source: [`src/special_functions/sinintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/sinintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
-- Tests: [`tests/test_integrate_divergent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_divergent.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
 
 ## Notes & additional examples
 

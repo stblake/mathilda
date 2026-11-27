@@ -59,6 +59,10 @@ In[8]:= GraphPeriphery[CompleteGraph[4]]
 Out[8]= {1, 2, 3, 4}
 ```
 
+## Options & behaviour
+
+- Ties compare exactly for Integer weights whose total is at most `2^53` (`10^15` and `10^15 + 1` differ), and within a relative `10^-12` otherwise. A disconnected weighted graph has every eccentricity `Infinity`, so every vertex is in its center.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_graph_periphery` gives the vertices of maximum

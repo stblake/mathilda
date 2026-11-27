@@ -78,7 +78,7 @@ The same value to 30 digits through the MPFR recurrence
 
 ```mathematica
 In[9]:= N[ChebyshevT[60, 7/10], 30]
-Out[9]= -0.8253130244838482248764016705343
+Out[9]= -0.825313024483848224876401670534
 ```
 
 A non-integer order, through 2F1 / Cos[v ArcCos[x]]
@@ -181,8 +181,10 @@ Deferred (left symbolic), matching ChebyshevU: symbolic Series / SeriesCoefficie
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrences, §18.3 and §18.5.11 for T_n(cos θ) = cos nθ and the 2F1 form).
 - Source: [`src/special_functions/chebyshev_t.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/chebyshev_t.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_chebyshev_t.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chebyshev_t.c)
-- Tests: [`tests/test_possiblezeroq_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_possiblezeroq_stress.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_countroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_countroots.c)
 
 ## Notes & additional examples
 

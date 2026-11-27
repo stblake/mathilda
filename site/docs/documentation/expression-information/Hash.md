@@ -130,7 +130,7 @@ Out[15]= Hash[x, "SHA256"]
 - `Protected` (not `Listable`: `Hash[{1, 2, 3}]` hashes the whole list, not element-wise).
 - The argument is evaluated first, so `Hash[1 + 1]` equals `Hash[2]`.
 - Only the default `"Expression"` hash `type` is implemented: the 64-bit FNV-1a structural
-  hash computed from `expr`'s internal representation. Like Mathematica's, this value is
+  hash computed from `expr`'s internal representation. Like the reference's, this value is
   **implementation-defined** — it may differ between computer systems and between versions of
   Mathilda — so treat it as a stable key within one build, not a portable digest. Other hash
   types (`"SHA256"`, `{"SHA", b}`, `"MD5"`, `"CRC32"`, …) are left unevaluated for now.
@@ -150,7 +150,10 @@ Out[15]= Hash[x, "SHA256"]
 - G. Fowler, L. C. Noll, K.-P. Vo, D. Eastlake and T. Hansen, *The FNV Non-Cryptographic Hash Algorithm*, IETF Internet-Draft draft-eastlake-fnv.
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_hash.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hash.c)
+- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
 
 ## Notes & additional examples
 

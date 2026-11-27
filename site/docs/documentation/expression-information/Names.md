@@ -7,17 +7,17 @@
 
 **`Names["string"]`**
 
-gives a sorted list of the names of symbols matching the string. Names\[patt\] matches a string pattern with metacharacters \* (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression\["re"\]. Names\[{p1, p2, ...}\] matches any of the patterns. Names\[\] lists all symbol names.
+gives a sorted list of the names of symbols matching the string. Names\[patt\] matches a string pattern with metacharacters \* (zero or more characters) and @ (one or more non-uppercase characters), or a RegularExpression\["re"\]. Names\[{p1, p2, ...}\] matches any of the patterns. Names\[\] lists all symbol names. Names are returned as they print: without their context when it is $Context or on $ContextPath.
 
-## Examples (8)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (5)
 
 ```mathematica
 In[1]:= Names["List*"]
-Out[1]= {"List", "ListConvolve", "ListCorrelate", "ListGradient", "ListInterpolation", "ListPlot", "ListQ"}
+Out[1]= {"List", "Listable", "ListConvolve", "ListCorrelate", "ListGradient", "ListInterpolation", "ListPlot", "ListQ"}
 
 In[2]:= Names["Ar@"]
 Out[2]= {"Area", "Arg", "Array", "Arrow"}
@@ -25,36 +25,39 @@ Out[2]= {"Area", "Arg", "Array", "Arrow"}
 In[3]:= Names[RegularExpression["Si."]]
 Out[3]= {"Sin"}
 
-In[4]:= MemberQ[Names["System`*"], "System`Sin"]
-Out[4]= True
+In[4]:= Names["System`FileS*"]
+Out[4]= {"FileSize"}
+
+In[5]:= Foo`bar = 1; {Names["Foo`*"], Names["bar"]}
+Out[5]= {{"Foo`bar"}, {}}
 ```
 
 ### Applications (4)
 
 ```mathematica
-In[5]:= Names["Sin"]
-Out[5]= {"Sin"}
+In[6]:= Names["Sin"]
+Out[6]= {"Sin"}
 ```
 
 @ matches a run of one-or-more non-uppercase letters
 
 ```mathematica
-In[6]:= Names["Ar@"]
-Out[6]= {"Area", "Arg", "Array", "Arrow"}
+In[7]:= Names["Ar@"]
+Out[7]= {"Area", "Arg", "Array", "Arrow"}
 ```
 
 A PCRE pattern, anchored to the whole name
 
 ```mathematica
-In[7]:= Names[RegularExpression["Si."]]
-Out[7]= {"Sin"}
+In[8]:= Names[RegularExpression["Si."]]
+Out[8]= {"Sin"}
 ```
 
 A backtick pattern enumerates builtins
 
 ```mathematica
-In[8]:= MemberQ[Names["System`*"], "System`Sin"]
-Out[8]= True
+In[9]:= MemberQ[Names["System`*"], "System`Sin"]
+Out[9]= False
 ```
 
 ## Algorithm
@@ -75,7 +78,7 @@ A string pattern is matched against the whole name (anchored) and supports two m
   @   matches one or more characters that are NOT uppercase letters
 ```
 
-Every other character (including the ` used in context prefixes) is literal.
+Every other character (including the ` used in context prefixes) is literal. A string pattern containing a backtick is split at its LAST backtick into a context part and a short-name part, matched separately against the symbol's context and short name: in the context part `*` may span subcontexts ("Tes*`f*" and "*`fun" both find Test`Private`fun), but the short-name part never crosses a backtick, so "Test`*" lists only the symbols of Test` itself, not those of Test`Private` (issue #109).
 
 A pattern element may instead be RegularExpression["re"], matched against the
 
@@ -93,19 +96,27 @@ matching Wolfram-Language ordering for the common ASCII case.  All symbols in
 
 the table are candidates -- there is no filtering of internal helper symbols.
 
-Context handling: symbols are stored under bare names for the System` and Global` contexts (builtins and unqualified user symbols) and under explicit
+Context handling: symbols are stored under bare names for the System` and Global` contexts (builtins and unqualified user symbols) and under explicit backtick-qualified names for other contexts, so each symbol's fully context-qualified name (System`Sin, Global`x, Foo`bar) is reconstructed
 
 ```text
-backtick-qualified names for other contexts.  A pattern element that itself
+before matching.  Each name is RETURNED the way it prints -- without its
 ```
 
-contains a backtick (e.g. "System`*") is matched against -- and returns -- each symbol's fully context-qualified name (System`Sin, Global`x, ...); a plain pattern (no backtick) is matched against, and returns, the stored name
+context when that context is $Context or on $ContextPath, fully qualified otherwise (context_display_name) -- and the pattern decides what it is matched against:
 
 ```text
-exactly as before.  This is what makes Names["System`*"] enumerate the
+  - a pattern containing a backtick ("System`*", "*`x", a regex such as
+    "Foo`ba.") is matched against the fully-qualified name;
+  - a pattern without one ("Sin", "F*") names symbols as they are typed, so
+    it is matched against the short name of the symbols whose context is
+    visible, and never sees a symbol in a context off $ContextPath.
 ```
 
-builtins instead of returning {} (nothing is stored with a literal "System`" prefix).
+So Names["System`File*"] gives {"File", ...}; Names["Foo`*"] gives {"Foo`bar", ...} while Foo` is off the path and {"bar", ...} inside Begin["Foo`"]; Names["bar"] finds Foo`bar only once Foo` is visible
+
+```text
+(issue #105).  Names[] lists every symbol, by display name.
+```
 
 ## Implementation notes
 
@@ -138,12 +149,14 @@ fully-qualified name, which is what lets `Names["System`*"]` list the builtins. 
 
 ## References
 
-**See also:** [RegularExpression](../../string-operations/RegularExpression/)
+**See also:** [RegularExpression](../../string-operations/RegularExpression/), [$Context](../../scoping-constructs/$Context/), [$ContextPath](../../scoping-constructs/$ContextPath/)
 
 - Source: [`src/names.c`](https://github.com/stblake/mathilda/blob/main/src/names.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
-- Tests: [`tests/test_list.c`](https://github.com/stblake/mathilda/blob/main/tests/test_list.c)
-- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
+- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 
 ## Notes & additional examples
 

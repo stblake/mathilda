@@ -1,7 +1,7 @@
 # AccuracyGoal
 
-!!! note "Status: Experimental"
-    present and registered, but lightly documented and not yet covered by dedicated tests.
+!!! success "Status: Stable"
+    documented, exercised by the test suite and/or worked examples, with no known limitations recorded.
 
 ## Description
 
@@ -67,7 +67,7 @@ recursion — up to a resource cap; if the goal is not met it issues a `Head::ac
 best approximation. Set `WorkingPrecision` at least as large as `AccuracyGoal`, or the
 result may fall well short.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

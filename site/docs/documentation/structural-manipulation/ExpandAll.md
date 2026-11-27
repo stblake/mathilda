@@ -40,7 +40,7 @@ In[4]:= ExpandAll[((1+a) (1+b))[x]]
 Out[4]= (1 + a + b + a b)[x]
 
 In[5]:= ExpandAll[(f[(x+y)^2] + g[(y+z)^2])^2, x]
-Out[5]= f[x^2 + 2 x y + y^2]^2 + g[(y + z)^2]^2 + 2 f[x^2 + 2 x y + y^2] g[(y + z)^2]
+Out[5]= f[x^2 + 2 x y + y^2]^2 + 2 f[x^2 + 2 x y + y^2] g[(y + z)^2] + g[(y + z)^2]^2
 ```
 
 ### Applications (4)
@@ -63,7 +63,7 @@ The denominator is expanded as well
 
 ```mathematica
 In[8]:= ExpandAll[(x + 1)^2/(x + 2)^2]
-Out[8]= 1/(4 + 4 x + x^2) + x^2/(4 + 4 x + x^2) + (2 x)/(4 + 4 x + x^2)
+Out[8]= 1/(4 + 4 x + x^2) + (2 x)/(4 + 4 x + x^2) + x^2/(4 + 4 x + x^2)
 ```
 
 A second argument confines expansion to parts containing x
@@ -107,6 +107,9 @@ inequalities, logic functions, and lists; `Protected`.
   where a top-level `Expand` reaches none of them.
 - `ExpandAll[expr, patt]` avoids expanding parts of `expr` that do not contain
   terms matching the pattern `patt`.
+- Held parts are left alone: an argument that its head holds (`HoldForm[x]`,
+  `Hold[...]`, the branches of `If`) is not descended into, so a held
+  abbreviation is never evaluated (v0.586).
 - Threads over `List`, equations, inequalities, and logic functions.
 - Called with a number of arguments other than 1 or 2, emits `ExpandAll::argt`
   and stays unevaluated.
@@ -115,11 +118,13 @@ inequalities, logic functions, and lists; `Protected`.
 
 ## References
 
-**See also:** [Expand](../../algebra/Expand/), [ExpandDenominator](../../algebra/ExpandDenominator/), [List](../../other-advanced/List/)
+**See also:** [Modulus](../../other-advanced/Modulus/), [Expand](../../algebra/Expand/), [And](../../control-flow/And/), [Or](../../control-flow/Or/), [ExpandDenominator](../../algebra/ExpandDenominator/), [If](../../control-flow/If/), [List](../../other-advanced/List/)
 
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
+- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
 - Tests: [`tests/test_expand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expand.c)
 
 ## Notes & additional examples

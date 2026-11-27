@@ -1,16 +1,27 @@
 # Elementary Functions
 
-26 built-in function(s) in this category.
+39 built-in function(s) in this category.
 
 - [`ArcCos`](ArcCos.md) — ArcCos[z]  _(Stable)_
+- [`ArcCosh`](ArcCosh.md) — ArcCosh[z]  _(Stable)_
+- [`ArcCot`](ArcCot.md) — ArcCot[z]  _(Stable)_
+- [`ArcCoth`](ArcCoth.md) — ArcCoth[z]  _(Stable)_
+- [`ArcCsc`](ArcCsc.md) — ArcCsc[z]  _(Stable)_
+- [`ArcCsch`](ArcCsch.md) — ArcCsch[z]  _(Stable)_
+- [`ArcSec`](ArcSec.md) — ArcSec[z]  _(Stable)_
+- [`ArcSech`](ArcSech.md) — ArcSech[z]  _(Stable)_
 - [`ArcSin`](ArcSin.md) — ArcSin[z]  _(Stable)_
+- [`ArcSinh`](ArcSinh.md) — ArcSinh[z]  _(Stable)_
 - [`ArcTan`](ArcTan.md) — ArcTan[z]  _(Stable)_
+- [`ArcTanh`](ArcTanh.md) — ArcTanh[z]  _(Stable)_
 - [`Chop`](Chop.md) — Chop[expr]  _(Stable)_
 - [`Clip`](Clip.md) — Clip[x]  _(Stable)_
 - [`Cos`](Cos.md) — Cos[z]  _(Stable)_
 - [`Cosh`](Cosh.md) — Cosh[z]  _(Stable)_
 - [`Cot`](Cot.md) — Cot[z]  _(Stable)_
+- [`Coth`](Coth.md) — Coth[z]  _(Stable)_
 - [`Csc`](Csc.md) — Csc[z]  _(Stable)_
+- [`Csch`](Csch.md) — Csch[z]  _(Stable)_
 - [`Exp`](Exp.md) — Exp[z]  _(Stable)_
 - [`ExpToTrig`](ExpToTrig.md) — ExpToTrig[expr]  _(Stable)_
 - [`Log`](Log.md) — Log[z]  _(Stable)_
@@ -18,6 +29,7 @@
 - [`Log2`](Log2.md) — Log2[z]  _(Stable)_
 - [`Ramp`](Ramp.md) — Ramp[x]  _(Stable)_
 - [`Sec`](Sec.md) — Sec[z]  _(Stable)_
+- [`Sech`](Sech.md) — Sech[z]  _(Stable)_
 - [`Sin`](Sin.md) — Sin[z]  _(Stable)_
 - [`Sinh`](Sinh.md) — Sinh[z]  _(Stable)_
 - [`Tan`](Tan.md) — Tan[z]  _(Stable)_
@@ -28,3 +40,4 @@
 - [`TrigToExp`](TrigToExp.md) — TrigToExp[expr]  _(Stable)_
 - [`UnitBox`](UnitBox.md) — UnitBox[x]  _(Stable)_
 - [`UnitStep`](UnitStep.md) — UnitStep[x]  _(Stable)_
+- [`Unitize`](Unitize.md) — Unitize[x]  _(Stable)_

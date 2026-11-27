@@ -83,6 +83,7 @@ pass over the blocks; `r` is capped at `AF_MAX_R`. A structural head over nested
 - `Protected`. Default `r = 2`.
 - Blocks must fit: matrices in the same grid row must share their first dimension, and matrices in the same column their second; the output size along an axis is the sum of the block sizes. Disagreeing blocks leave the call unevaluated.
 - Elements whose array depth is less than `r` are treated as scalars and replicated to fill a rank-`r` block (e.g. `0` becomes a zero block).
+- Only a block's first `r` levels are inspected; anything deeper (however deeply nested, or ragged) is element content carried along verbatim (audit ArrayFlatten#1).
 
 **Attributes:** `Protected`.
 
@@ -91,6 +92,9 @@ pass over the blocks; `r` is capped at `AF_MAX_R`. A structural head over nested
 - Source: [`src/list/array_flatten.c`](https://github.com/stblake/mathilda/blob/main/src/list/array_flatten.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_array_flatten.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_flatten.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
+- Tests: [`tests/test_sparse_la_solve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_la_solve.c)
 
 ## Notes & additional examples
 

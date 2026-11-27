@@ -29,7 +29,7 @@ In[1]:= AiryAiPrime[0]
 Out[1]= -1/(3^(1/3) Gamma[1/3])
 
 In[2]:= N[AiryAiPrime[0], 40]
-Out[2]= -0.25881940379280679840518356018920396347911
+Out[2]= -0.2588194037928067984051835601892039634791
 
 In[3]:= D[AiryAiPrime[z], z]
 Out[3]= z AiryAi[z]
@@ -137,8 +137,8 @@ argument left unevaluated by design.
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
 
 ## Notes & additional examples
 

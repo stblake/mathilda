@@ -76,7 +76,7 @@ unevaluated.
 - `"Acyclic"`: gives a DAG for undirected `g`, with edges sorted by (tail, head)
   `VertexList` position; a mixed `g` keeps its edge order.
 - Other methods (`"Random"`, ...) are left unevaluated.
-- Performance: 1.1–1.6x faster than Mathematica 15 at `10^5` vertices
+- Performance: 1.1–1.6x faster than the reference at `10^5` vertices
   (`benchmarks/93-graph-ops-editing`).
 
 **Attributes:** `Protected`.

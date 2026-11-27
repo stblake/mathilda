@@ -16,7 +16,7 @@ specifies that singular values smaller than t times the maximum singular value s
 <details>
 <summary>Notes</summary>
 
-For non-singular square matrices m, the pseudoinverse coincides with the standard inverse: PseudoInverse\[m\] == Inverse\[m\]. PseudoInverse works on exact (Integer / Rational / Complex) matrices and on approximate (Real / MPFR) matrices.  For exact input the result is exact; for inexact input the input is rationalised, the pseudoinverse is computed in exact arithmetic via a full-rank decomposition, and the result is numericalised back to the input precision. Algorithm: row-reduce m to identify rank r and a full-rank decomposition m = B . C with B m x r and C r x n.  Then PseudoInverse\[m\] = ConjugateTranspose\[C\] . Inverse\[C . ConjugateTranspose\[C\]\] . Inverse\[ConjugateTranspose\[B\] . B\] . ConjugateTranspose\[B\]. When m is the zero matrix the pseudoinverse is the corresponding zero matrix of transposed shape.
+For non-singular square matrices m, the pseudoinverse coincides with the standard inverse: PseudoInverse\[m\] == Inverse\[m\]. PseudoInverse works on exact (Integer / Rational / Complex) matrices and on approximate (Real / MPFR) matrices.  For exact input the result is exact, via a full-rank decomposition.  A machine or MPFR matrix goes through its singular value decomposition at the input precision: singular values at or below the cutoff are dropped -- max(m, n) eps sigma1 for Tolerance -\> Automatic, t sigma1 for an explicit Tolerance -\> t. Algorithm: row-reduce m to identify rank r and a full-rank decomposition m = B . C with B m x r and C r x n.  Then PseudoInverse\[m\] = ConjugateTranspose\[C\] . Inverse\[C . ConjugateTranspose\[C\]\] . Inverse\[ConjugateTranspose\[B\] . B\] . ConjugateTranspose\[B\]. When m is the zero matrix the pseudoinverse is the corresponding zero matrix of transposed shape.
 
 </details>
 
@@ -64,6 +64,13 @@ Out[10]= {{1/4, 1/4}, {1/4, 1/4}}
 In[11]:= PseudoInverse[{{1., 2.}, {3., 4.}, {5., 6.}}]
 Out[11]= {{-1.33333, -0.333333, 0.666667}, {1.08333, 0.333333, -0.416667}}
 ```
+
+## Options & behaviour
+
+### PseudoInverse: machine complex
+A machine complex matrix (and any small machine matrix, packed without the
+packing threshold) uses the complex SVD (`zgesdd`, `P = V S^+ U^H` by
+`zgemm`); it ran the rationalised exact pipeline and a 20 x 20 did not finish.
 
 ## Algorithm
 
@@ -139,15 +146,23 @@ using `hermitian_transpose`, `mat_mult`, and `mat_invert` on the small `r × r` 
   exact or symbolic matrix and an unusable one for a machine matrix — it did not
   finish on a 300 × 300 in 180 s, where the SVD path takes 23 ms. An exact
   matrix is unaffected and still answers exactly.
-- MPFR matrices, and any `Real` matrix small enough not to be held as a
-  [packed list](../packed-arrays/index.md), are rationalised at the input precision,
+- **An MPFR matrix takes the arbitrary-precision SVD** (v0.6143): `A⁺ = V Σ⁺ Uᴴ`,
+  the rank decided by the precision. The automatic cutoff is
+  `max(m, n) × 2^(1−bits) × σ₁`, the precision analogue of the machine rule. Rationalising
+  an MPFR matrix instead turns entries known to 24 digits, such as
+  `Sin[2 N[Pi, 24]] ≈ 1e-24`, into exact nonzero numbers, making a rank-deficient
+  matrix full rank and its pseudoinverse meaningless (a 24-digit `Fit` with a
+  vanishing basis column returned `-637534208 Sin[x/2]`). The exact pipeline remains
+  the fallback when the SVD does not evaluate.
+- A `Real` matrix small enough not to be held as a
+  [packed list](../packed-arrays/index.md) is rationalised at machine precision,
   computed exactly to preserve rank, and numericalised back.
 - The `Tolerance` option accepts `Automatic` (default), a non-negative
   number, or a non-negative `Rational`. It takes effect on the SVD path, where
   there are singular values to truncate: `Automatic` is
   `max(m, n) × $MachineEpsilon × σ₁` — LAPACK's own rank criterion, and NumPy's
   default `rcond` — and an explicit `t` is a fraction of the largest singular
-  value `σ₁`. The exact pipeline has no singular values and ignores it.
+  value `σ₁`. The exact pipeline has no singular values and ignores it; the MPFR SVD path honours it as the machine one does.
 - Issues `PseudoInverse::matrix` warning and returns unevaluated if the
   argument is not a non-empty rank-2 tensor.
 - Returns unevaluated when an unknown option name is supplied or
@@ -159,15 +174,15 @@ using `hermitian_transpose`, `mat_mult`, and `mat_invert` on the small `r × r` 
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/)
+**See also:** [Fit](../../linear-algebra/Fit/), [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/)
 
 - A. Ben-Israel and T. N. E. Greville, *Generalized Inverses: Theory and Applications*, 2nd ed. (Springer, 2003).
 - Source: [`src/linalg/inv.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/inv.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_compile_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_linalg.c)
+- Tests: [`tests/test_linalg_conformance.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg_conformance.c)
 - Tests: [`tests/test_matinv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matinv.c)
-- Tests: [`tests/test_matlstsq.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matlstsq.c)
-- Tests: [`tests/test_ndarray_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_linalg.c)
 
 ## Notes & additional examples
 

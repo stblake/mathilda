@@ -87,16 +87,18 @@ first-match early stop (contrast `FirstPosition`, which passes `n = 1` to
 `Position`). A level spec is not accepted: the third argument is the default, not
 a level.
 
-**Attributes:** `Protected`.
+**Attributes:** `HoldRest`, `Protected`.
 
 ## References
 
-**See also:** [SelectFirst](../../functional-programming/SelectFirst/)
+**See also:** [SelectFirst](../../functional-programming/SelectFirst/), [HoldRest](../../other-advanced/HoldRest/)
 
 - Source: [`src/patterns.c`](https://github.com/stblake/mathilda/blob/main/src/patterns.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_ndarray_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_functions.c)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
+- Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 
 ## Notes & additional examples
 

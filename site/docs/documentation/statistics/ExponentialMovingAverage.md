@@ -52,7 +52,7 @@ In[8]:= ExponentialMovingAverage[{1, 2, 3, 4, 5}, 0.2]
 Out[8]= {1.0, 1.2, 1.56, 2.048, 2.6384}
 
 In[9]:= N[ExponentialMovingAverage[{10, 20, 30, 40}, 1/3], 20]
-Out[9]= {10.0, 13.3333333333333333334, 18.888888888888888889, 25.9259259259259259259}
+Out[9]= {10.000000000000000000, 13.333333333333333333, 18.888888888888888889, 25.925925925925925926}
 
 In[10]:= ExponentialMovingAverage[{a, b, c}, alpha]
 Out[10]= {a, a + alpha (-a + b), a + alpha (-a + b) + alpha (-a - alpha (-a + b) + c)}
@@ -76,6 +76,7 @@ Out[10]= {a, a + alpha (-a + b), a + alpha (-a + b) + alpha (-a - alpha (-a + b)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)
+- Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
 - Tests: [`tests/test_ndarray_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ndarray_reduce.c)
 - Tests: [`tests/test_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stats.c)
 

@@ -7,24 +7,20 @@
 
 **`FactorTerms[poly]`**
 
-pulls out any overall numerical factor in poly.
+pulls out the overall numerical factor of poly, signed so that the remaining polynomial has a positive leading term.
 
 **`FactorTerms[poly, x]`**
 
-pulls out any overall factor in poly that does not depend on x.
+also pulls out the factor that does not depend on x (the content).
 
 **`FactorTerms[poly, {x1, x2, ...}]`**
 
-pulls out any overall factor in poly that does not depend on any of the xi, then progressively factors with respect to smaller subsets {x1, ..., x\_{k-1}}.
-
-**`FactorTerms[poly, x]`**
-
-extracts the content of poly with respect to x.
+pulls out the factor free of all the xi, then of progressively fewer.
 
 <details>
 <summary>Notes</summary>
 
-FactorTerms automatically threads over lists, equations, inequalities and logic functions.
+Modulus -\> p reduces the coefficients mod p first.  FactorTerms threads over lists, equations, inequalities and logical combinations.
 
 </details>
 
@@ -45,7 +41,7 @@ In[3]:= FactorTerms[12 a^4 + 9 x^2 + 66 b^2]
 Out[3]= 3 (4 a^4 + 22 b^2 + 3 x^2)
 
 In[4]:= FactorTerms[7 x + (14 y + 21)/z]
-Out[4]= (7 (3 + 2 y + x z))/z
+Out[4]= 7 (x + 3/z + (2 y)/z)
 
 In[5]:= FactorTerms[{5 x^2 - 15, 7 x^4 - 77, 8 x^8 - 24}]
 Out[5]= {5 (-3 + x^2), 7 (-11 + x^4), 8 (-3 + x^8)}
@@ -101,7 +97,7 @@ Rational functions round-trip through Together
 
 ```mathematica
 In[14]:= FactorTerms[7 x + (14 y + 21)/z]
-Out[14]= (7 (3 + 2 y + x z))/z
+Out[14]= 7 (x + 3/z + (2 y)/z)
 ```
 
 Threads over equations
@@ -123,7 +119,8 @@ Since v0.277 `ft_content_wrt_set` never returns a zero content for a nonzero inp
 
 **Complexity / limits.** The cost is one `Together` plus one multivariate GCD over the coefficients for each variable subset. A Gaussian-integer content is not extracted as a Gaussian unit; only the integer GCD is pulled out. The head is `Protected` only (it threads by hand rather than through `Listable`), and symbolic only.
 
-- `Protected`.
+- `Protected`.  `FactorTerms[poly, Modulus -> p]` reduces the coefficients mod p first (`FactorTerms[3 x + 6, Modulus -> 3]` is `0`).
+- The numerical factor is signed so the rest has a positive leading term (lexicographic, variables in canonical order): `FactorTerms[-6 x^2 - 12 x y]` is `-6 (x^2 + 2 x y)` (v0.6061).
 - Auto-threads over `List`, `Equal`, `Unequal`, `Less`, `LessEqual`,
   `Greater`, `GreaterEqual`, `And`, `Or`, `Not`, `Xor`.
 - Together-normalises rational inputs before extracting content from the
@@ -145,11 +142,14 @@ Since v0.277 `ft_content_wrt_set` never returns a zero content for a nonzero inp
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/), [Xor](../../control-flow/Xor/)
+**See also:** [FactorTermsList](../../algebra/FactorTermsList/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/)
 
 - Source: [`src/poly/facpoly_factorterms.inc`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_factorterms.inc)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_factor_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_options.c)
 - Tests: [`tests/test_factor_terms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_terms.c)
+- Tests: [`tests/test_intrat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_intrat.c)
 
 ## Notes & additional examples
 

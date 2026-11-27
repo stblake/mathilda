@@ -73,7 +73,7 @@ separated without deleting an endpoint). A non-graph argument, or `s == t`, retu
 - Works on the underlying undirected graph; vertices are returned in
   `VertexList` order.
 - The `s`-`t` separator is the one closest to `t`; `{}` for adjacent `s`, `t`.
-- Mathematica's conventions: a complete undirected graph gives its first `n-1`
+- The reference's conventions: a complete undirected graph gives its first `n-1`
   vertices; a graph with a directed edge whose underlying graph is complete
   gives `{}`.
 - Algorithm: Even's split-vertex network with Esfahanian-Hakimi pair selection,

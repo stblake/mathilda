@@ -15,10 +15,10 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= Solve[Exp[x] == 2, x]
-Out[1]= {{x -> ConditionalExpression[Log[2] + (2*I) C[1] Pi, Element[C[1], Integers]]}}
+Out[1]= {{x -> ConditionalExpression[(2*I) Pi C[1] + Log[2], Element[C[1], Integers]]}}
 
 In[2]:= Solve[Exp[x] == 2, x, GeneratedParameters -> K]
-Out[2]= {{x -> ConditionalExpression[Log[2] + (2*I) K[1] Pi, Element[K[1], Integers]]}}
+Out[2]= {{x -> ConditionalExpression[(2*I) Pi K[1] + Log[2], Element[K[1], Integers]]}}
 
 In[3]:= Solve[Sin[x] == 0, x, GeneratedParameters -> n]
 Out[3]= {{x -> ConditionalExpression[Pi + 2 Pi n[1], Element[n[1], Integers]]}, {x -> ConditionalExpression[2 Pi n[1], Element[n[1], Integers]]}}
@@ -28,7 +28,7 @@ Out[3]= {{x -> ConditionalExpression[Pi + 2 Pi n[1], Element[n[1], Integers]]}, 
 
 `GeneratedParameters` is an option symbol for `Solve`, not a callable function. It is interned in `sym_names.c` and given a docstring in `solve.c`; it has no builtin handler. `solve.c`'s option parser recognises `GeneratedParameters -> head` and stores the (interned) head string in the solver state's `param_head` field (declared in `solveinv.h`, default `"C"`). When `Solve` returns a parameterised family (e.g. integer-multiple solutions of a trig equation), the inverse-function specialist (`solveinv.c`) emits the free parameters as `head[k]` — so `GeneratedParameters -> C` produces `C[1]`, `C[2]`, … This is purely a configuration key consulted during solving.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

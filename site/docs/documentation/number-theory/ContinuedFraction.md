@@ -139,7 +139,11 @@ Attributes: Listable, Protected.
   period would be astronomically long.
 - **Inexact reals** (machine `Real` or arbitrary-precision MPFR) yield terms
   only as far as the input precision determines them, tracking the value's
-  uncertainty and stopping when the next term is no longer pinned down.
+  uncertainty and stopping when the next term is no longer pinned down. A
+  value that is an integer to within its (small) uncertainty ends the
+  expansion with that integer: `ContinuedFraction[0.1]` is `{0, 10}` and
+  `ContinuedFraction[0.7]` is `{0, 1, 2, 3}` (the last term used to be
+  dropped; ContinuedFraction#1).
 - **Exact symbolic reals with an explicit `n`** (e.g. `Pi`, `Sqrt[E]`,
   `Exp[Pi Sqrt[163]]`) are numericised at adaptively increasing precision
   until `n` terms are confirmed by two consecutive evaluations.
@@ -156,6 +160,8 @@ Attributes: Listable, Protected.
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — Chapter X, continued fractions.
 - Source: [`src/contfrac.c`](https://github.com/stblake/mathilda/blob/main/src/contfrac.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
+- Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
+- Tests: [`tests/test_comparisons.c`](https://github.com/stblake/mathilda/blob/main/tests/test_comparisons.c)
 - Tests: [`tests/test_contfrac.c`](https://github.com/stblake/mathilda/blob/main/tests/test_contfrac.c)
 
 ## Notes & additional examples

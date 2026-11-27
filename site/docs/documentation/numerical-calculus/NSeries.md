@@ -30,17 +30,17 @@ In[2]:= NSeries[Exp[x], {x, I, 5}] // Chop
 Out[2]= 0.540302 + 0.841471*I + (0.540302 + 0.841471*I) (x - I) + (0.270151 + 0.420735*I) (x - I)^2 + (0.0900504 + 0.140245*I) (x - I)^3 + (0.0225126 + 0.0350613*I) (x - I)^4 + (0.00450252 + 0.00701226*I) (x - I)^5 + O[x - I]^6
 
 In[3]:= NSeries[Sin[x + 1/x], {x, 0, 10}] // Chop
-Out[3]= 2.49234e-06/x^9 - 0.000174944/x^7 + 0.00703963/x^5 - 0.128943/x^3 + 0.576725/x + 0.576725 x - 0.128943 x^3 + 0.00703963 x^5 - 0.000174944 x^7 + 2.49234e-06 x^9 + O[x]^11
+Out[3]= 2.49234*^-6/x^9 - 0.000174944/x^7 + 0.00703963/x^5 - 0.128943/x^3 + 0.576725/x + 0.576725 x - 0.128943 x^3 + 0.00703963 x^5 - 0.000174944 x^7 + 2.49234*^-6 x^9 + O[x]^11
 ```
 
 ### Options (2)
 
 ```mathematica
 In[4]:= NSeries[1/((1 + x) (3 + x)), {x, 0, 10}, Radius -> 5] // Chop
-Out[4]= (9841.0 + 1.52137e-09*I)/x^10 + (-3280.0 - 6.34196e-10*I)/x^9 + (1093.0 + 1.09497e-10*I)/x^8 - 364.0/x^7 + 121.0/x^6 - 40.0/x^5 + 13.0/x^4 - 4.0/x^3 + 1.0/x^2 + O[x]^11
+Out[4]= (9841.0 + 1.52945*^-9*I)/x^10 + (-3280.0 - 6.3338*^-10*I)/x^9 + (1093.0 + 1.10254*^-10*I)/x^8 - 364.0/x^7 + 121.0/x^6 - 40.0/x^5 + 13.0/x^4 - 4.0/x^3 + 1.0/x^2 + O[x]^11
 
 In[5]:= NSeries[Exp[x], {x, 0, 5}, WorkingPrecision -> 30] // Chop
-Out[5]= 0.9999999999999999999999999999984 + 0.9999999999999999999999999999968 x + 0.4999999999999999999999999999992 x^2 + 0.1666666666666666666666666666661 x^3 + 0.0416666666666666666666666666658 x^4 + 0.008333333333333333333333333330738 x^5 + O[x]^6
+Out[5]= 1.00000000000000000000000000000 + 1.00000000000000000000000000000 x + 0.500000000000000000000000000000 x^2 + 0.166666666666666666666666666667 x^3 + 0.0416666666666666666666666666667 x^4 + 0.00833333333333333333333333333333 x^5 + O[x]^6
 ```
 
 ### Applications (2)
@@ -144,13 +144,15 @@ route through `mth_message`.
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [Real](../../other-advanced/Real/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [Real](../../other-advanced/Real/)
 
 - J. N. Lyness and G. Sande, *Algorithm 413: ENTCAF and ENTCRE: evaluation of normalized Taylor coefficients of an analytic function*, Comm. ACM **14** (1971) 669–675.
 - F. Bornemann, *Accuracy and stability of computing high-order derivatives of analytic functions by Cauchy integrals*, Found. Comput. Math. **11** (2011) 1–63.
 - Source: [`src/numerical_calculus/nseries.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nseries.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
+- Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_nseries.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nseries.c)
+- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
 
 ## Notes & additional examples
 

@@ -158,12 +158,14 @@ Against other systems, from the benchmark suite (same input, results cross-check
 
 ## References
 
-**See also:** [StringReplace](../../string-operations/StringReplace/)
+**See also:** [StringCases](../../string-operations/StringCases/), [StringMatchQ](../../string-operations/StringMatchQ/), [StringContainsQ](../../string-operations/StringContainsQ/), [StringFreeQ](../../string-operations/StringFreeQ/), [StringStartsQ](../../string-operations/StringStartsQ/), [StringEndsQ](../../string-operations/StringEndsQ/), [StringReplace](../../string-operations/StringReplace/)
 
 - Source: [`src/strings/stringsplit.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringsplit.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
-- Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
-- Tests: [`tests/test_stringfns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_stringfns.c)
+- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
+- Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
 
 ## Notes & additional examples
 

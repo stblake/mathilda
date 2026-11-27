@@ -81,6 +81,10 @@ In[10]:= Attributes[Remove]
 Out[10]= {HoldAll, Protected}
 ```
 
+## Options & behaviour
+
+- Also removes every message `s::tag` and the symbol's `Options` (audit ClearAll#1/#2). `Remove` removes the messages too.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_remove` (`src/core.c`) shares the `core_apply_symbol_action`
@@ -109,16 +113,26 @@ ignored. A removed symbol's registered default options go with it, whereas
   `Remove`/`ClearAll` from ever deleting or wiping a built-in.
 - `ClearAll`, unlike `Clear`, also removes attributes and the usage message.
 - Both return `Null`.
+- **String specs are name patterns.** A string argument is resolved the way
+  `Names` resolves it: `*` matches any characters, `@` matches characters that
+  are not uppercase letters, and a context prefix restricts the match. So
+  `Remove["Global`x*"]`, `Remove["ctx`*"]`, `ClearAll["b*"]` and
+  `Clear["c*"]` act on every symbol `Names[spec]` lists. A plain name, with or
+  without its context, names that one symbol.
+- `Remove` emits `Remove::rmnsm` when a string spec matches nothing, and
+  `Remove::rmptc` for each `Protected` symbol it skips.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Clear](../../assignment-and-rules/Clear/)
+**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
+- Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
+- Tests: [`tests/test_subvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subvalues.c)
 
 ## Notes & additional examples
 

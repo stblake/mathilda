@@ -414,3 +414,7 @@ Gaussians those produce. That is enough to close the standard corpus of
 - [Residue theorem](residue.md) and [Contour / line integrals](lineintegral.md)
   — the complex-analytic methods in the cascade.
 - `` ?Integrate`DiffUnderInt `` in the REPL for the built-in help string.
+
+---
+
+Next: back to **[all integration methods](index.md)**.

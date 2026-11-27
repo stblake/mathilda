@@ -108,17 +108,25 @@ packed/NDArray or `Compile[]` path. `Protected`.
   coefficient vanishes).
 - `vars` may be `All` (equivalent to `Variables[poly]`).
 - `Plus @@ MonomialList[poly, vars]` reconstructs the expanded polynomial.
+- Exponents are exact at full 64-bit width (as are `CoefficientRules`'):
+  `MonomialList[x^(2^40) + 1, x]` is `{x^1099511627776, 1}` and
+  `MonomialList[x^2147483647 x, x]` is `{x^2147483648}`. They were C `int`s,
+  which truncated or wrapped above `2^31` and merged distinct monomials. An
+  exponent sum past `2^63`, or an order weight that overflows, declines.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/)
+**See also:** [Sort](../../data-structures/Sort/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
 
 - D. Cox, J. Little and D. O'Shea, *Ideals, Varieties, and Algorithms*, 4th ed. (Springer, 2015), ch. 2 — monomial orderings.
 - Source: [`src/poly/monomials.c`](https://github.com/stblake/mathilda/blob/main/src/poly/monomials.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
+- Tests: [`tests/test_groebner.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner.c)
+- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 
 ## Notes & additional examples
 

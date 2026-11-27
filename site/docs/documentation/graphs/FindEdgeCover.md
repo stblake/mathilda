@@ -64,9 +64,9 @@ non-graph argument returns unevaluated. The cover returned *is* a minimum.
 - `Protected`; unevaluated on a non-graph.
 - Computed as a maximum matching (`FindIndependentEdgeSet`) plus one edge per
   exposed vertex.
-- `{}` when `g` has an isolated vertex, as in Mathematica.
-- Weighted graphs: optimizes cardinality, as the Wolfram documentation states.
-  (The differential test found Mathematica returning non-minimum edge covers on
+- `{}` when `g` has an isolated vertex, as in the reference.
+- Weighted graphs: optimizes cardinality, as the reference documentation states.
+  (The differential test found the reference returning non-minimum edge covers on
   weighted graphs.)
 
 **Attributes:** `Protected`.

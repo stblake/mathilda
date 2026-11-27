@@ -114,14 +114,14 @@ Out[12]= True
 
 ## References
 
-**See also:** [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [NumberForm](../../expression-information/NumberForm/), [StandardForm](../../expression-information/StandardForm/), [TraditionalForm](../../expression-information/TraditionalForm/), [HoldForm](../../expression-information/HoldForm/), [Print](../../expression-information/Print/), [SeriesData](../../power-series/SeriesData/)
+**See also:** [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [RootSum](../../solutions-of-equations/RootSum/), [Integrate](../../calculus/Integrate/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [NumberForm](../../expression-information/NumberForm/), [StandardForm](../../expression-information/StandardForm/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
-- Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
-- Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
-- Tests: [`tests/test_hypergraph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergraph.c)
-- Tests: [`tests/test_numeric_largearg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_largearg.c)
+- Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)
+- Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
+- Tests: [`tests/test_coshintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coshintegral.c)
 
 ## Notes & additional examples
 

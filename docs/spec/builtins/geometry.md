@@ -195,8 +195,8 @@ Out[4]= 4
   range, `ArcLength` returns the `NIntegrate` value (machine precision); the
   reference returns the inert `Integrate[...]`, but `N` of an inert `Integrate`
   is not a number in Mathilda, so that form would be a dead end. Elliptic cases
-  the reference closes (`ArcLength[Sin[t], {t, 0, Pi}] = 2 Sqrt[2] EllipticE[1/2]`)
-  therefore come back as `3.82019778902771`. A symbolic range keeps the inert
+  that `Integrate` closes come back exact
+  (`ArcLength[Sin[t], {t, 0, Pi}] = 2 Sqrt[2] EllipticE[1/2]`). A symbolic range keeps the inert
   integral. (The exact attempt costs whatever `Integrate` takes to give up, a few
   seconds for `Sqrt[1 + 3 Cos[t]^2]`.)
 - `Point[...]` and every region of dimension 2 or more (`Disk`, `Annulus`,

@@ -39,7 +39,7 @@ Out[4]= -5
 
 ```mathematica
 In[5]:= Minus[a + b]
-Out[5]= -(a + b)
+Out[5]= -a - b
 ```
 
 Negates a complex number
@@ -109,7 +109,7 @@ Protected`, so `Minus` threads over a list and `CompileDiagnostics` reports
 `` Internal`SyntacticNegativeQ ``, the leading-minus-sign predicate the ported
 integrator's term ordering is built on.
 
-- `Listable`, `NumericFunction`, `Protected`, as in Mathematica.
+- `Listable`, `NumericFunction`, `Protected`, as in the reference.
 - Rewrites to `Times[-1, x]`, so numbers, rationals, complex numbers, `Plus`
   distribution and symbolic arguments all behave exactly like `-x`.
 - Usable as a sort key: `SortBy[list, Minus]`, `KeySortBy[a, Minus]`.
@@ -127,6 +127,7 @@ integrator's term ordering is built on.
 - Source: [`src/minus.c`](https://github.com/stblake/mathilda/blob/main/src/minus.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 
 ## Notes & additional examples
 

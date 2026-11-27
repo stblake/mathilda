@@ -87,7 +87,7 @@ hashing is needed — the tree structure is arithmetic on the indices.
 unevaluated.
 
 - Undirected on `1..N`, root `1`, vertices numbered level by level; the edge
-  list is the sorted list of pairs `{i, j}`, `i < j`, identical to Wolfram's
+  list is the sorted list of pairs `{i, j}`, `i < j`, identical to the reference's
   `EdgeList`.
 - `KaryTree` counts vertices; `CompleteKaryTree` counts levels.
 - Options (`DirectedEdges`, layout options) are not supported.
@@ -102,6 +102,7 @@ unevaluated.
 
 - Source: [`src/graph/gmet_generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)
 
 ## Notes & additional examples

@@ -88,7 +88,7 @@ machine-independent.
 
 - A transversal (hitting set) meets every hyperedge; it is minimal when no
   proper subset is one.
-- `TransversalHypergraph` is the Wolfram Function Repository name. In the
+- `TransversalHypergraph` is the reference function repository name. In the
   bare-List form, non-List elements (the FR's "isolated vertices") are
   ignored. No hyperedges → `{{}}`; an empty hyperedge → `{}`. The FR function
   leaves `{}`, `{{}}`, `{{1},{1,2}}` and `{{1,2},{1,2}}` unevaluated; these are
@@ -114,7 +114,7 @@ machine-independent.
   `TimeConstrained` interrupts them.
 - Benchmark (experiment 96): `TransversalHypergraph` on 16 vertices 4.2 ms (FR
   function 5219 ms); `FindMinimumTransversal` on 80 vertices × 200 hyperedges
-  245 ms against MILP baselines (Mathematica `LinearOptimization` 874 ms,
+  245 ms against MILP baselines (the reference `LinearOptimization` 874 ms,
   scipy/HiGHS 784 ms) — 3.2–3.6× faster at this size, and comparable to the
   MILPs at 100 vertices.
 

@@ -76,14 +76,14 @@ Past the double range the result is an extended-exponent number, not Infinity
 
 ```mathematica
 In[9]:= SinhIntegral[10.^6]
-Out[9]= 1.516609215011776e+434288
+Out[9]= 1.51661*^434288
 ```
 
 Arbitrary precision
 
 ```mathematica
 In[10]:= N[SinhIntegral[2], 50]
-Out[10]= 2.50156743335497564147337248272754239891627287369153
+Out[10]= 2.5015674333549756414733724827275423989162728736915
 ```
 
 All-positive Taylor coefficients
@@ -177,10 +177,10 @@ When a machine-real result overflows a double (`SinhIntegral[10.^6]`), it comes 
 - W. J. Cody and H. C. Thacher, *Chebyshev approximations for the exponential integral Ei(x)*, Math. Comp. 23 (1969) 289–303.
 - Source: [`src/special_functions/sinhintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/sinhintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_sinhintegral.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sinhintegral.c)
 
 ## Notes & additional examples
 

@@ -65,16 +65,16 @@ has **no** `Orderless` attribute, so `{3, 1, 2}` is not sorted. In fact `Attribu
 is empty (`{}`): it carries no attributes at all. Its uniformity is the point —
 everything is an expression, so one set of generic tools works on every list.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
 - Source: [`src/parse.c`](https://github.com/stblake/mathilda/blob/main/src/parse.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
 - Tests: [`tests/test_array_flatten.c`](https://github.com/stblake/mathilda/blob/main/tests/test_array_flatten.c)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_backtrack.c`](https://github.com/stblake/mathilda/blob/main/tests/test_backtrack.c)
-- Tests: [`tests/test_blas.c`](https://github.com/stblake/mathilda/blob/main/tests/test_blas.c)
-- Tests: [`tests/test_coefficient_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_coefficient_rules.c)
 
 ## Notes & additional examples
 

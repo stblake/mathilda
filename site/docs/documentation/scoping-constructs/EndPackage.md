@@ -24,7 +24,6 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= BeginPackage["MyPkg`"]
-Out[1]= "MyPkg`"
 
 In[2]:= EndPackage[]
 
@@ -32,7 +31,7 @@ In[3]:= $Context
 Out[3]= "Global`"
 
 In[4]:= $ContextPath
-Out[4]= {"MyPkg`", "FullSimplify`", "Global`", "System`"}
+Out[4]= {"MyPkg`", "Global`", "Mathilda`", "System`"}
 ```
 
 ## Implementation notes
@@ -45,7 +44,10 @@ Out[4]= {"MyPkg`", "FullSimplify`", "Global`", "System`"}
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 - Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
+- Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
 
 ## Notes & additional examples
 

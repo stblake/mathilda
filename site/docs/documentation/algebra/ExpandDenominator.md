@@ -30,7 +30,7 @@ In[2]:= ExpandDenominator[1/(x+1) + 2/(x+1)^2 + 3/(x+1)^3]
 Out[2]= 1/(1 + x) + 2/(1 + 2 x + x^2) + 3/(1 + 3 x + 3 x^2 + x^3)
 
 In[3]:= ExpandDenominator[(a+b)(a-b)/((c+d)(c-d))]
-Out[3]= ((a + b) (a - b))/(c^2 - d^2)
+Out[3]= ((a - b) (a + b))/(c^2 - d^2)
 ```
 
 ### Applications (3)
@@ -67,6 +67,7 @@ Out[6]= ((1 + x) (2 + x))/(y + y^2)
 
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_expandfrac.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expandfrac.c)
 
 ## Notes & additional examples

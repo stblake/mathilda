@@ -55,6 +55,10 @@ In[8]:= EdgeCount[Graph[{1 -> 2, 2 -> 3}]]
 Out[8]= 2
 ```
 
+## Algorithm
+
+counts.c - VertexCount[g] / VertexCount[g, patt] and EdgeCount[g] / EdgeCount[g, patt]: cardinalities as integers. Thin readers over the canonical form. g may also be a list of edges ({1 -> 2, ...}, see graph_coerce). The pattern form counts the vertices or edges matching patt (graph_filter_pattern). NULL (unevaluated) if g is not a graph (a Hypergraph is handed to its own reader). Memory (SPEC section 4): returns a fresh integer; the evaluator frees res.
+
 ## Implementation notes
 
 **Algorithm.** `builtin_edge_count` is a thin reader over the canonical form
@@ -82,10 +86,11 @@ form (`EdgeCount[g, patt]` is left unevaluated).
 
 ## References
 
-**See also:** [VertexCount](../../graphs/VertexCount/), [VertexList](../../graphs/VertexList/)
+**See also:** [VertexCount](../../graphs/VertexCount/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/)
 
 - Source: [`src/graph/counts.c`](https://github.com/stblake/mathilda/blob/main/src/graph/counts.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)
 - Tests: [`tests/test_hypergraph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hypergraph.c)

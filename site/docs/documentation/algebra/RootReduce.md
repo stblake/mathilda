@@ -216,8 +216,8 @@ relation unevaluated rather than guessing. `Listable`, `Protected`; option
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_algebraicnumberpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumberpolynomial.c)
-- Tests: [`tests/test_nf_rowreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nf_rowreduce.c)
-- Tests: [`tests/test_nullspace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nullspace.c)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
+- Tests: [`tests/test_field_together_cancel.c`](https://github.com/stblake/mathilda/blob/main/tests/test_field_together_cancel.c)
 
 ## Notes & additional examples
 

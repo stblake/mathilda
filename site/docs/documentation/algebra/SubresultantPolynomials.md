@@ -95,6 +95,7 @@ By the fundamental theorem of subresultants each `S_j` is either zero or a scala
 - M. Bronstein, *Symbolic Integration I: Transcendental Functions*, 2nd ed. (Springer, 2005).
 - Source: [`src/poly/subresultantpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/subresultantpoly.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
+- Tests: [`tests/test_audit_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_algebra.c)
 - Tests: [`tests/test_subresultantpolynomials.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subresultantpolynomials.c)
 
 ## Notes & additional examples

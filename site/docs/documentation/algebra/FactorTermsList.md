@@ -7,11 +7,18 @@
 
 **`FactorTermsList[poly]`**
 
-gives a list in which the first element is the overall numerical factor in poly, and the second element is the polynomial with the overall factor removed.
+gives {c, rest}: the overall numerical factor c (rational, signed so that rest has a positive leading term, including the integer content of a denominator) and poly / c.  FactorTermsList\[0\] is {1, 0}.
 
 **`FactorTermsList[poly, {x1, x2, ...}]`**
 
-gives a list of factors of poly. The first element in the list is the overall numerical factor. The second element is a factor that does not depend on any of the xi. Subsequent elements are factors which depend on progressively more of the xi.
+gives {c, f0, f1, ..., rest}: c numerical, f0 free of all the xi, and each further factor depending on progressively more of them.
+
+<details>
+<summary>Notes</summary>
+
+Modulus -\> p reduces the coefficients mod p first.
+
+</details>
 
 ## Examples (9)
 
@@ -62,8 +69,12 @@ Out[9]= {6, 1, y, 3 x^2 + 2 x^3}
 - The product of the returned list always reproduces the input (after
   Together-normalisation), so `Apply[Times, FactorTermsList[poly]]` is a
   faithful round-trip.
+- A power of a numeric constant to a non-constant exponent (`E^x`, `2^x`) is a
+  generator like `a^x` or `Sin[x]`: `FactorTermsList[2 E^x + 4]` is
+  `{2, 2 + E^x}` (it put the whole sum in the numerical-factor slot).
 - Variables in the second argument that do not actually appear in `poly`
   are filtered out, so the output never contains spurious trailing `1`s.
+- The numerical factor (v0.6066) is rational and signed: `FactorTermsList[-6 x^2 - 12 x y]` is `{-6, x^2 + 2 x y}`, `FactorTermsList[3/4 x + 3/2]` is `{3/4, 2 + x}` (the integer content of a denominator belongs to it: `FactorTermsList[(4 x + 4)/(6 y)]` is `{2/3, 1/y + x/y}`), and `FactorTermsList[0]` is `{1, 0}`.  A list argument is `General::poly`.  `Modulus -> p` reduces the coefficients first.
 
 **Attributes:** `Protected`.
 
@@ -73,6 +84,8 @@ Out[9]= {6, 1, y, 3 x^2 + 2 x^3}
 
 - Source: [`src/poly/facpoly_factorterms.inc`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_factorterms.inc)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
+- Tests: [`tests/test_factor_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_options.c)
 - Tests: [`tests/test_factor_terms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factor_terms.c)
 
 ## Notes & additional examples

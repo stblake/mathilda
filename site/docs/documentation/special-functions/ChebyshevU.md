@@ -78,7 +78,7 @@ The same value at 25 digits
 
 ```mathematica
 In[9]:= N[ChebyshevU[60, 7/10], 25]
-Out[9]= -1.3788057165596781581949098
+Out[9]= -1.378805716559678158194910
 ```
 
 A non-integer order
@@ -106,7 +106,7 @@ The derivative for a symbolic order
 
 ```mathematica
 In[13]:= D[ChebyshevU[n, x], x]
-Out[13]= (n x ChebyshevU[n, x] + (-1 - n) ChebyshevU[-1 + n, x])/(-1 + x^2)
+Out[13]= ((-1 - n) ChebyshevU[-1 + n, x] + n x ChebyshevU[n, x])/(-1 + x^2)
 ```
 
 The compiled array result is bit-identical to the packed one
@@ -176,8 +176,10 @@ The argument-shape predicates, the explicit-polynomial assembler, the MPFR resul
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrences; U_n(cos θ) = sin((n+1)θ)/sin θ and the 2F1 representation).
 - Source: [`src/special_functions/chebyshev_u.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/chebyshev_u.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_chebyshev_t.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chebyshev_t.c)
 - Tests: [`tests/test_chebyshev_u.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chebyshev_u.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

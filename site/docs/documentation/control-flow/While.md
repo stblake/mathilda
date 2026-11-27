@@ -23,7 +23,7 @@ inside body skips the rest of body and re-evaluates test.
 
 **`Return[v]`**
 
-inside body causes While to yield v; otherwise While returns Null.
+inside body stops the loop and leaves the enclosing function with v; Return\[v, While\] leaves only the While, which then gives v. Otherwise While returns Null.
 
 <details>
 <summary>Notes</summary>
@@ -79,7 +79,7 @@ Out[6]= 12
 - Has attribute `HoldAll`; both `test` and `body` are re-evaluated each iteration.
 - `Break[]` inside `body` exits the loop, yielding `Null`.
 - `Continue[]` inside `body` skips the rest of `body` and returns to re-evaluating `test`.
-- `Return[v]` inside `body` causes `While` to yield `v`.
+- `Return[v]` inside `body` stops the loop and leaves the enclosing function with `v` (the `While` does not consume it; see [Return](#return)). `Return[v, While]` makes the `While` yield `v`.
 - `Throw`, `Abort`, and `Quit` propagate unchanged.
 - If the very first evaluation of `test` is not `True`, `body` is never evaluated.
 - Returns `Null` unless an explicit `Return` is issued.
@@ -88,14 +88,14 @@ Out[6]= 12
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Throw](../../control-flow/Throw/), [Return](../../control-flow/Return/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Throw](../../control-flow/Throw/), [Abort](../../control-flow/Abort/), [Quit](../../control-flow/Quit/), [Return](../../control-flow/Return/)
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_iter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_iter.c)
-- Tests: [`tests/test_mateigen_direct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_direct.c)
 
 ## Notes & additional examples
 

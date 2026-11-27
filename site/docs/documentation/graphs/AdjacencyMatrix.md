@@ -80,7 +80,7 @@ Out[11]= {{0, 0, 1}, {0, 0, 0}, {1, 0, 0}}
 
 adjmat.c - AdjacencyMatrix[g]: dense 0/1 adjacency matrix.
 
-Returns an n x n dense List-of-Lists (n = |V|, in canonical vertex order), consumable directly by Det, Tr, and Eigenvalues with no linalg changes. A DirectedEdge[a,b] sets M[a][b] = 1; an UndirectedEdge sets both M[a][b] and M[b][a], so undirected graphs yield a symmetric matrix. Entries are always 0/1 since parallel edges are forbidden.
+Returns an n x n dense List-of-Lists (n = |V|, in canonical vertex order), consumable directly by Det, Tr, and Eigenvalues with no linalg changes. A DirectedEdge[a,b] sets M[a][b] = 1; an UndirectedEdge sets both M[a][b] and M[b][a], so undirected graphs yield a symmetric matrix. Entries count edges: a mixed graph may join one pair by a DirectedEdge and an UndirectedEdge (Graph[{1->2, 2->1, 1<->2}] gives {{0, 2}, {2, 0}}), so each edge adds 1.
 
 Future hook: a WeightedAdjacencyMatrix would fill entries with edge weights instead of 1 (Locked Decision 2); not implemented in the MVP.
 
@@ -99,7 +99,7 @@ Memory (SPEC section 4): returns a freshly-allocated matrix; frees res.
 - Linear-algebra interop: the result is an ordinary matrix, so `Det`, `Tr`,
   `Eigenvalues`, `MatrixPower`, etc. apply directly. Inverse: `AdjacencyGraph`.
   Weighted variant: `WeightedAdjacencyMatrix`.
-- Mathematica returns a `SparseArray`; Mathilda returns a dense list of lists.
+- The reference returns a `SparseArray`; Mathilda returns a dense list of lists.
 - Unevaluated on a non-graph.
 
 **Attributes:** `Protected`.
@@ -110,6 +110,7 @@ Memory (SPEC section 4): returns a freshly-allocated matrix; frees res.
 
 - Source: [`src/graph/adjmat.c`](https://github.com/stblake/mathilda/blob/main/src/graph/adjmat.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
+- Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)
 - Tests: [`tests/test_graph.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph.c)
 
 ## Notes & additional examples

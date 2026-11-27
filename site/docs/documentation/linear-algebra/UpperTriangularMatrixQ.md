@@ -95,7 +95,7 @@ Out[13]= True
   vector, ragged, or higher-rank tensor inputs.  `{}` is rejected; an
   `n`-by-`0` matrix (e.g. `{{}, {}}`) is vacuously upper triangular and
   returns `True`.
-- Zero positional arguments emits a Mathematica-compatible
+- Zero positional arguments emits a reference-compatible
 
   ```
   UpperTriangularMatrixQ::argt: UpperTriangularMatrixQ called with 0 arguments; 1 or 2 arguments are expected.
@@ -120,6 +120,8 @@ Out[13]= True
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_projection_tensorproduct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_projection_tensorproduct.c)
 - Tests: [`tests/test_schurdecomp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_schurdecomp.c)
 - Tests: [`tests/test_upper_triangular_matrix_q.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upper_triangular_matrix_q.c)
 

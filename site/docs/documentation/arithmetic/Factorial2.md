@@ -10,7 +10,7 @@
 <details>
 <summary>Notes</summary>
 
-For non-negative integer n: n!! = n \* (n-2) \* (n-4) \* ... down to 2 (n even) or 1 (n odd). Special values: 0!! = 1, (-1)!! = 1. Negative even integers and negative odd integers below -1 give ComplexInfinity. A non-integer numeric argument (under N) evaluates via 2^(n/2) (Pi/2)^((Cos\[n Pi\]-1)/4) Gamma\[n/2+1\] (real, complex, arbitrary precision). Factorial2 stays unevaluated on symbolic arguments.
+For non-negative integer n: n!! = n \* (n-2) \* (n-4) \* ... down to 2 (n even) or 1 (n odd). Special values: 0!! = 1, (-1)!! = 1. Negative even integers give ComplexInfinity; a negative odd integer -(2k+1) gives (-1)^k/(2k-1)!! ((-3)!! = -1, (-5)!! = 1/3). A non-integer numeric argument (under N) evaluates via 2^(n/2) (Pi/2)^((Cos\[n Pi\]-1)/4) Gamma\[n/2+1\] (real, complex, arbitrary precision). Factorial2 stays unevaluated on symbolic arguments.
 
 </details>
 
@@ -47,10 +47,10 @@ Out[5]= True
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
-- Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
+- Tests: [`tests/test_audit_simplification.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_simplification.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_factorial_simplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_factorial_simplify.c)
 - Tests: [`tests/test_integer_assume_simplify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integer_assume_simplify.c)
-- Tests: [`tests/test_numeric_domain.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_domain.c)
 
 ## Notes & additional examples
 

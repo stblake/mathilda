@@ -17,7 +17,7 @@ runs a specific elimination algorithm.  Accepted method names: "Automatic"      
 
 uses the predicate f to decide when an entry is zero during the reduction (an entry is zero iff f\[entry\] is True).  Both a body such as (RootReduce\[Together\[#\]\] === 0 &) and a predicate head such as PossibleZeroQ are accepted; use it to catch algebraic zeros a structural test would miss.  May be combined with Method.
 
-## Examples (9)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -31,34 +31,58 @@ In[2]:= RowReduce[{{a, b, c}, {d, e, f}, {a+d, b+e, c+f}}]
 Out[2]= {{1, 0, (c e)/(-b d + a e) - (b f)/(-b d + a e)}, {0, 1, -(c d)/(-b d + a e) + (a f)/(-b d + a e)}, {0, 0, 0}}
 ```
 
+### Scope (1)
+
+```mathematica
+In[3]:= RowReduce[{{1., 2, 3}, {4, 5, 6}, {7, 8, 9}}]
+Out[3]= {{1.0, 0.0, -1.0}, {0.0, 1.0, 2.0}, {0.0, 0.0, 0.0}}
+```
+
 ### Options (2)
 
 ```mathematica
-In[3]:= RowReduce[{{2, 1, 0}, {0, 3, 1}, {1, 0, 2}}, Method -> "CofactorExpansion"]
-Out[3]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+In[4]:= RowReduce[{{2, 1, 0}, {0, 3, 1}, {1, 0, 2}}, Method -> "CofactorExpansion"]
+Out[4]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 
-In[4]:= RowReduce[{{a, b}, {c, d}}, Method -> "OneStepRowReduction"]
-Out[4]= {{1, 0}, {0, 1}}
+In[5]:= RowReduce[{{a, b}, {c, d}}, Method -> "OneStepRowReduction"]
+Out[5]= {{1, 0}, {0, 1}}
 ```
 
 ### Applications (5)
 
 ```mathematica
-In[5]:= RowReduce[{{1, 2}, {3, 4}}]
-Out[5]= {{1, 0}, {0, 1}}
+In[6]:= RowReduce[{{1, 2}, {3, 4}}]
+Out[6]= {{1, 0}, {0, 1}}
 
-In[6]:= RowReduce[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}]
-Out[6]= {{1, 0, -1}, {0, 1, 2}, {0, 0, 0}}
+In[7]:= RowReduce[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}]
+Out[7]= {{1, 0, -1}, {0, 1, 2}, {0, 0, 0}}
 
-In[7]:= RowReduce[{{1, 1, 1, 1}, {1, 2, 4, 8}, {1, 3, 9, 27}, {1, 4, 16, 64}}]
-Out[7]= {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}
+In[8]:= RowReduce[{{1, 1, 1, 1}, {1, 2, 4, 8}, {1, 3, 9, 27}, {1, 4, 16, 64}}]
+Out[8]= {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}
 
-In[8]:= RowReduce[{{2, 1, -1, 8}, {-3, -1, 2, -11}, {-2, 1, 2, -3}}]
-Out[8]= {{1, 0, 0, 2}, {0, 1, 0, 3}, {0, 0, 1, -1}}
+In[9]:= RowReduce[{{2, 1, -1, 8}, {-3, -1, 2, -11}, {-2, 1, 2, -3}}]
+Out[9]= {{1, 0, 0, 2}, {0, 1, 0, 3}, {0, 0, 1, -1}}
 
-In[9]:= RowReduce[{{a, b}, {c, d}}]
-Out[9]= {{1, 0}, {0, 1}}
+In[10]:= RowReduce[{{a, b}, {c, d}}]
+Out[10]= {{1, 0}, {0, 1}}
 ```
+
+## Options & behaviour
+
+### RowReduce of an inexact matrix
+A machine or MPFR matrix (real or complex) is reduced by a tolerance-aware
+Gauss-Jordan with partial pivoting (`src/linalg/rref_numeric.c`): a candidate
+pivot counts as zero when `|p| <= max(r, c) eps max|a_ij|` for a machine matrix
+-- the reference's own rule, probed on `diag(1, e)` of orders 2, 3 and 6 -- and
+64 times that at arbitrary precision. A machine matrix answers in machine
+reals throughout (`1.` at the pivots, `0.` elsewhere, one head, so the result
+packs); an MPFR matrix has the reference's exact `1` at the pivots and exact
+`0` below and above them and in the zero rows. A machine pivot below
+`10^6 eps max|a_ij|` warns `RowReduce::luc`. A singular 30-digit matrix used to
+row-reduce to the identity (the `10^-30` residue taken as a pivot) or to
+`Overflow[]` entries.
+
+- `Options[RowReduce]` is `{Method -> Automatic, Modulus -> 0, Tolerance -> Automatic, ZeroTest -> Automatic}`; an unknown option is `RowReduce::optx`; an explicit numeric `Tolerance` is not implemented (unevaluated).
 
 ## Algorithm
 
@@ -111,24 +135,33 @@ Algorithm choice for the four supported matrix families:
 - Accepts an optional `Method -> "<name>"` argument:
   - `Method -> Automatic` or `Method -> "Automatic"` (default) — alias for `"DivisionFreeRowReduction"`.
   - `Method -> "DivisionFreeRowReduction"` — Bareiss-like fraction-free Gauss-Jordan. Best for exact integer / rational / symbolic input — never produces a denominator larger than necessary.
+    When every entry is a rational function over Q of symbols, with radicals allowed, the elimination runs natively on FLINT `fmpz_mpoly` (`flint_mpoly_mat_rref`, src/poly/flint_bridge.c, since v0.6108). The entries' field is first mapped onto a purely transcendental one:
+    - a radical of a symbol, `s^(p/q)`, makes `s` stand for its own m-th root;
+    - a radical of a compound base `B`, such as `Sqrt[(a - 1) b^2 + c]`, becomes a fresh generator `g`, with a variable `v` in which `B` is linear eliminated: `B = kappa v + B0` gives `v = (g^m - B0)/kappa`.
+
+    Rows are cleared to `Z[t]`, the fraction-free Gauss-Jordan runs with exact `fmpz_mpoly` divisions, and the pivot rows are normalised in lowest terms and mapped back. Radicals of numbers (`Sqrt[2]`), numeric-constant symbols (`Pi`), and a compound base linear in no variable (`Sqrt[a^2 + b^2]`) are not free generators; those matrices take the expression-level path below. On a 17 x 6 parametric ansatz system that path did not finish; the native one takes 1 s.
+    Its exact divisions (`exact_div_wrapper`, src/linalg/util.c, shared with `LinearSolve`, `NullSpace`, `MatrixRank` and `Inverse`) work over radical entries: when plain exact division fails, each radical base `B` with exponent denominator `m` is rewritten as `g^m` (the substitution `Together` and `Cancel` use), so `c`, `Sqrt[c]` and `c^(3/2)` become powers of one generator. The division then runs in a free polynomial ring and maps back; the quotient is checked in the original ring. Entries with `AlgebraicNumber` coefficients, or with a radical of a constant (`Sqrt[2]`), keep the old path: neither is a free generator (`g = Sqrt[2]` still satisfies `g^2 = 2`, which the free ring forgets). Before v0.6107 they were three independent variables, so a quotient such as `c^2/Sqrt[c]` was missed, and the unreduced fraction left in its place defeated the pivot zero tests. A consistent system over `Q(a, b, c)(Sqrt[c])` then reduced as inconsistent.
   - `Method -> "OneStepRowReduction"` — classical Gauss-Jordan with one division per pivot per element. Each entry is canonicalised via `Together` so symbolic cancellations are still detected. Fast on numeric matrices.
   - `Method -> "CofactorExpansion"` — for a non-singular square matrix, returns the identity (verified via `Det[m] != 0` computed by Laplace cofactor expansion). On singular or rectangular input, falls back to `"DivisionFreeRowReduction"` and emits `RowReduce::cofnsq`.
 - `ZeroTest -> f` supplies a predicate deciding when an entry is zero during the reduction (zero iff `f[entry]` is `True`). Both a body such as `(RootReduce[Together[#]] === 0 &)` and a predicate head such as `PossibleZeroQ` are accepted. With a `ZeroTest`, an exact Gauss-Jordan RREF consults the predicate at every pivot (a structural RREF would pivot on an algebraic zero the predicate rejects) and keeps entries canonical via `Together`. Shares the machinery with `NullSpace` (`matsol_rref_with_zerotest`); `Method` and `ZeroTest` may be combined.
 - Unknown method names emit `RowReduce::method` and the call remains unevaluated.
+- The pivot 1s of a machine-real matrix are Reals, even where a pivot row
+  divides to exactly 1: `RowReduce[{{1., 2., 1.}, {2., 4., 2.}}]` is
+  `{{1., 2., 1.}, {0., 0., 0.}}`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Together](../../algebra/Together/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [NullSpace](../../linear-algebra/NullSpace/)
+**See also:** [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Degree](../../mathematical-constants/Degree/), [MatrixRank](../../linear-algebra/MatrixRank/), [PseudoInverse](../../linear-algebra/PseudoInverse/), [Pi](../../mathematical-constants/Pi/), [LinearSolve](../../linear-algebra/LinearSolve/), [NullSpace](../../linear-algebra/NullSpace/), [Inverse](../../linear-algebra/Inverse/)
 
 - E. H. Bareiss, "Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination", Math. Comp. 22 (1968).
 - Source: [`src/linalg/linsolve.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/linsolve.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
 - Tests: [`tests/test_flint_bridge.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_bridge.c)
 - Tests: [`tests/test_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg.c)
-- Tests: [`tests/test_matsol_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matsol_methods.c)
 
 ## Notes & additional examples
 

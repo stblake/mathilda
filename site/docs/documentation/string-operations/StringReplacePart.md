@@ -17,10 +17,6 @@ Inserts copies of "snew" at several positions.
 
 Replaces the characters at each range by the corresponding new string; the two lists must be the same length.
 
-**`StringReplacePart[{s1, s2, ...}, snew, part]`**
-
-Gives the list of results for each of the si.
-
 **`StringReplacePart[new, part]`**
 
 is the operator form: StringReplacePart\[new, part\]\[old\] == StringReplacePart\[old, new, part\]. Positions use the form returned by StringPosition and refer to "string" before any replacement is done. Negative positions count from the end. Positions may not overlap. An empty new string deletes the selected characters.
@@ -94,6 +90,7 @@ Out[11]= "1cd2gh"
 
 - Source: [`src/strings/stringreplacepart.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringreplacepart.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 - Tests: [`tests/test_strings.c`](https://github.com/stblake/mathilda/blob/main/tests/test_strings.c)
 

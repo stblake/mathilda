@@ -61,6 +61,8 @@ Out[9]= {{1/2, -2/3}, {1, 1/3}}
 > Lovász swap via the conjugate-aware Cohen swap formulas — so no full
 > recomputation is needed.
 
+- A zero row is a dependent set: `LatticeReduce[{{0, 0, 0}}]` is `LatticeReduce::dep`, as `{{0, 0}, {0, 0}}` is.
+
 ## Algorithm
 
 latticereduce.c
@@ -153,6 +155,7 @@ SPEC.md S4.1).
 - Henri Cohen, *A Course in Computational Algebraic Number Theory* (Springer, 1993).
 - Source: [`src/linalg/latticereduce.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/latticereduce.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
+- Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_latticereduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_latticereduce.c)
 
 ## Notes & additional examples

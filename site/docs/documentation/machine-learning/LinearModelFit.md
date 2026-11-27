@@ -7,7 +7,7 @@
 
 **`LinearModelFit[data]`**
 
-fits a linear model with an intercept and returns a PredictorFunction carrying its coefficients. Wolfram's version returns a FittedModel with regression diagnostics (RSquared, standard errors, ANOVA); those are not implemented and are not approximated. The coefficients are the same ones Predict finds.
+fits a linear model with an intercept and returns a PredictorFunction carrying its coefficients. LinearModelFit\[data, {f1, ...}, vars\] fits c0 + c1 f1 + ... by least squares (data {y1, ...} at x = 1, 2, ..., or rows {x1, ..., y}) and returns a FittedModel: model\[x\] evaluates the fit, and "BestFit", "BestFitParameters", "BasisFunctions", "Function" are its properties. Wolfram's version returns a FittedModel with regression diagnostics (RSquared, standard errors, ANOVA); those are not implemented and are not approximated. The coefficients are the same ones Predict finds.
 
 ## Examples (7)
 
@@ -82,11 +82,12 @@ here — only the coefficients, under a name a reader of regression code will lo
 
 ## References
 
-**See also:** [PredictorFunction](../../other-advanced/PredictorFunction/), [Predict](../../machine-learning/Predict/)
+**See also:** [LeastSquares](../../linear-algebra/LeastSquares/), [PredictorFunction](../../other-advanced/PredictorFunction/), [Predict](../../machine-learning/Predict/), [FittedModel](../../machine-learning/FittedModel/)
 
 - T. Hastie, R. Tibshirani and J. Friedman, *The Elements of Statistical Learning*, 2nd ed. (Springer, 2009), §3.2 (least squares).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)
+- Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
 - Tests: [`tests/test_ml_predict.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ml_predict.c)
 
 ## Notes & additional examples

@@ -71,6 +71,10 @@ In[10]:= Length[FixedPointList[If[EvenQ[#], #/2, 3 # + 1] &, 27, SameTest -> (#2
 Out[10]= 112
 ```
 
+## Options & behaviour
+
+**Wave 5 G8.** `FixedPoint` and `FixedPointList` take two or three positional arguments (`::argtu` / `::nonopt` otherwise), and a negative bound is `::intnm` ("Non-negative machine-sized integer expected at position 3").
+
 ## Implementation notes
 
 **Algorithm.** `builtin_fixedpointlist` (`fixedpoint_impl(res, true)`) iterates
@@ -94,19 +98,20 @@ the kept history under a `List` head.
 - `Protected`.
 - `FixedPointList[f, expr]` is equivalent to `NestWhileList[f, expr, UnsameQ, 2]`.
 - `n` (when given) must be a non-negative integer or `Infinity`. Malformed argument specs leave `FixedPointList` unevaluated.
+- The default `SameQ` test is O(1) per step for a growing iterate: two expressions whose (memoised) hashes differ are not `SameQ`, so only a hash match pays a structural comparison. `FixedPointList[f, x, 100000]` runs in linear time (audit FixedPointList#1). `0.` and `-0.` are `SameQ` and hash alike.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/)
+**See also:** [SameQ](../../comparisons/SameQ/), [FixedPoint](../../functional-programming/FixedPoint/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
+- Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 - Tests: [`tests/test_fixedpoint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fixedpoint.c)
 - Tests: [`tests/test_fixedpointlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fixedpointlist.c)
-- Tests: [`tests/test_numloop.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numloop.c)
 
 ## Notes & additional examples
 

@@ -27,10 +27,10 @@ In[1]:= TrigReduce[2 Cos[x]^2]
 Out[1]= 1 + Cos[2 x]
 
 In[2]:= TrigReduce[2 Sin[x] Cos[y]]
-Out[2]= Sin[x + y] + Sin[x - y]
+Out[2]= Sin[x - y] + Sin[x + y]
 
 In[3]:= TrigReduce[2 Cosh[x] Cosh[y]]
-Out[3]= Cosh[x + y] + Cosh[x - y]
+Out[3]= Cosh[x - y] + Cosh[x + y]
 
 In[4]:= TrigReduce[Sin[a] (Cos[b] - Sin[b]) + Cos[a] (Sin[b] + Cos[b])]
 Out[4]= Cos[a + b] + Sin[a + b]
@@ -42,16 +42,16 @@ In[6]:= TrigReduce[Coth[x] + Coth[y]]
 Out[6]= Csch[x] Csch[y] Sinh[x + y]
 
 In[7]:= TrigReduce[Sin[x]^4]
-Out[7]= 1/8 (3 + Cos[4 x] - 4 Cos[2 x])
+Out[7]= 1/8 (3 - 4 Cos[2 x] + Cos[4 x])
 
 In[8]:= TrigReduce[2 Sin[x + y] Cos[x - y]]
 Out[8]= Sin[2 x] + Sin[2 y]
 
 In[9]:= TrigReduce[{Tan[x] + Cot[y], Tanh[x] - Coth[y]}]
-Out[9]= {Sec[x] Csc[y] Cos[x - y], Tanh[x] - Coth[y]}
+Out[9]= {Cos[x - y] Csc[y] Sec[x], -Cosh[x - y] Csch[y] Sech[x]}
 
 In[10]:= TrigReduce[4 Sin[x]^4 == 1 && 2 Cos[x]^2 >= 1]
-Out[10]= 1/2 (3 + Cos[4 x] - 4 Cos[2 x]) == 1 && 1 + Cos[2 x] >= 1
+Out[10]= 1/2 (3 - 4 Cos[2 x] + Cos[4 x]) == 1 && 1 + Cos[2 x] >= 1
 ```
 
 ### Applications (5)
@@ -70,7 +70,7 @@ In[14]:= TrigReduce[Sin[x]^2 Cos[x]^2]
 Out[14]= 1/8 (1 - Cos[4 x])
 
 In[15]:= TrigReduce[2 Sin[x] Sin[y]]
-Out[15]= -Cos[x + y] + Cos[x - y]
+Out[15]= Cos[x - y] - Cos[x + y]
 ```
 
 ## Options & behaviour
@@ -162,4 +162,5 @@ through the active `FactorMemo` via the `builtin_trigreduce` wrapper.
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
+- Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
 - Tests: [`tests/test_trigreduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigreduce.c)

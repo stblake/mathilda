@@ -15,7 +15,7 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= FLINT`PolyGamma[1, 2]
-Out[1]= 0.6449340668482264
+Out[1]= 0.644934
 ```
 
 ## Implementation notes

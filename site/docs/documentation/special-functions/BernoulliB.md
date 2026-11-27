@@ -91,7 +91,7 @@ Bernoulli numbers B_n are computed by the recurrence
   B_0 = 1,   B_m = -1/(m+1) Sum_{k=0}^{m-1} C(m+1, k) B_k   (m >= 1),
 ```
 
-using exact GMP rationals in a lazily-grown, process-lifetime cache. (The same construction lives in src/zeta.c and src/polygamma.c; it is replicated here to keep this module self-contained.)
+using exact GMP rationals in a lazily-grown, process-lifetime cache (odd terms k > 1 are skipped: they vanish). With FLINT a single BernoulliB[n] past the cache is computed directly by arith_bernoulli_number. (The same construction lives in src/zeta.c and src/polygamma.c; it is replicated here to keep this module self-contained.)
 
 Attributes: Listable, Protected.
 
@@ -112,10 +112,10 @@ Attributes: Listable, Protected.
 - DLMF §24.2, §24.4 — Bernoulli numbers and polynomials: generating function, the recurrence, and B_n(x) = Sum_j C(n,j) B_{n-j} x^j.
 - Source: [`src/special_functions/bernoullib.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bernoullib.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_bernoullib.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bernoullib.c)
 - Tests: [`tests/test_boolean.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boolean.c)
-- Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_possiblezeroq_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_possiblezeroq_stress.c)
+- Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 
 ## Notes & additional examples
 

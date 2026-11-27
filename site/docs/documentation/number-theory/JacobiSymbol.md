@@ -72,18 +72,21 @@ emits `JacobiSymbol::argrx`.
 - For prime `m` the Jacobi symbol reduces to the Legendre symbol, equal to
   `±1` according to whether `n` is a quadratic residue modulo `m`, and `0`
   when `m` divides `n`.
-- Following the Wolfram Language, this is the full Kronecker-symbol
+- Following the reference, this is the full Kronecker-symbol
   generalisation: the second argument `m` may be even or non-positive, and
   the first argument `n` may be negative.
 - Computed with GMP `mpz_kronecker` in $O((\log m)^2)$ time, so `n` and `m`
   may be arbitrary-precision bignums.
 - Non-integer numeric inputs and symbolic arguments flow through
   unevaluated with no diagnostic.
-- Diagnostic: `JacobiSymbol::argrx` when called with other than 2 arguments.
+- Diagnostic: `JacobiSymbol::argr` for one argument and `::argrx` otherwise, as in the reference.
+- Machine surfaces: two machine integers use an int64 Kronecker symbol (`ndint_kronecker_i64`, Cohen Alg. 1.4.10). That same function serves the packed / `NDArray` kernel (on `AWARE` and `INT64_OK`) and `Compile` (`OP_JACOBI_I`, at scalar and array shapes), so all of them agree with `mpz_kronecker`. `JacobiSymbol[Range[10^6], 1009]` takes 63 ms (the reference 0.29 s).
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
+
+**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - K. Ireland and M. Rosen, *A Classical Introduction to Modern Number Theory*, 2nd ed., Springer, 1990 — the Legendre and Jacobi symbols and quadratic reciprocity (Chapter 5).
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008.
@@ -91,7 +94,9 @@ emits `JacobiSymbol::argrx`.
 - Source: [`src/numbertheory/jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/jacobisymbol.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
+- Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
 - Tests: [`tests/test_jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jacobisymbol.c)
+- Tests: [`tests/test_trager_normalize_ideal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_normalize_ideal.c)
 
 ## Notes & additional examples
 

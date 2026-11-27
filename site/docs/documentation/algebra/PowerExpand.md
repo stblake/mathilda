@@ -31,7 +31,7 @@ In[1]:= PowerExpand[Sqrt[x y]]
 Out[1]= Sqrt[x] Sqrt[y]
 
 In[2]:= PowerExpand[Log[(a b)^c]]
-Out[2]= (Log[a] + Log[b]) c
+Out[2]= c (Log[a] + Log[b])
 
 In[3]:= PowerExpand[Sqrt[a b] + Sqrt[c d], {a, b}]
 Out[3]= Sqrt[a] Sqrt[b] + Sqrt[c d]
@@ -44,7 +44,7 @@ In[4]:= PowerExpand[Sqrt[z^2], Assumptions -> z < 0]
 Out[4]= -z
 
 In[5]:= PowerExpand[Log[x y], Assumptions -> True]
-Out[5]= Log[x] + Log[y] + (2*I) Pi Floor[1/2 - (Arg[x] + Arg[y])/(2 Pi)]
+Out[5]= (2*I) Pi Floor[1/2 - (Arg[x] + Arg[y])/(2 Pi)] + Log[x] + Log[y]
 ```
 
 ### Applications (5)
@@ -63,7 +63,7 @@ In[9]:= PowerExpand[Sqrt[x^2], {x}]
 Out[9]= x
 
 In[10]:= PowerExpand[(a b)^n, Assumptions -> True]
-Out[10]= a^n b^n E^((2*I) Pi Floor[1/2 - (Arg[a] + Arg[b])/(2 Pi)] n)
+Out[10]= a^n b^n E^((2*I) n Pi Floor[1/2 - (Arg[a] + Arg[b])/(2 Pi)])
 ```
 
 ## Options & behaviour
@@ -133,6 +133,11 @@ variable-restricted form `PowerExpand[expr, {x1, …}]`.
   `Log[a^b] -> b Log[a]`, and `Arg[a b] -> Arg[a] + Arg[b]`. Because `Sqrt[x]` is
   `Power[x, 1/2]` and `Log[1/z]` is `Log[z^-1]`, these also give
   `Sqrt[x y] -> Sqrt[x] Sqrt[y]`, `Sqrt[z^2] -> z`, and `Log[1/z] -> -Log[z]`.
+- **The log of a rational splits into prime logs** (v0.6131), as in the
+  reference: `PowerExpand[Log[12]]` is `2 Log[2] + Log[3]`,
+  `PowerExpand[Log[3/4]]` is `-2 Log[2] + Log[3]`, `PowerExpand[Log[-8]]` is
+  `I Pi + 3 Log[2]`. This is exact on the principal branch, so it needs no
+  assumption. `Log[7]` is left alone.
 - Rules are applied top-down to a fixed point, so `Log[(a b)^c]` becomes
   `c (Log[a] + Log[b])` rather than expanding the inner power first.
 - When a product raised to a non-integer (root) exponent carries a negative
@@ -160,14 +165,14 @@ variable-restricted form `PowerExpand[expr, {x1, …}]`.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Floor](../../arithmetic/Floor/), [Arg](../../arithmetic/Arg/), [Im](../../arithmetic/Im/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/), [List](../../other-advanced/List/)
+**See also:** [Log](../../elementary-functions/Log/), [Plus](../../arithmetic/Plus/), [Floor](../../arithmetic/Floor/), [Arg](../../arithmetic/Arg/), [Im](../../arithmetic/Im/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/expand_power.c`](https://github.com/stblake/mathilda/blob/main/src/expand_power.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_cherry_dilog.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog.c)
 - Tests: [`tests/test_cherry_dilog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog_exp.c)
 - Tests: [`tests/test_cherry_li.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_li.c)
-- Tests: [`tests/test_cherry_polylog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_polylog_exp.c)
 
 ## Notes & additional examples
 

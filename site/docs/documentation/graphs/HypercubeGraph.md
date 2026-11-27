@@ -82,7 +82,7 @@ Out[10]= {{0, 1, 1, 0}, {1, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 1, 0}}
 **Complexity / limits.** `O(d * 2^d)` time and `d * 2^(d-1)` edges. The dimension must be a machine integer in `0..24` (`HypercubeGraph[0]` is a single vertex); larger or non-integer arguments, and anything exceeding the 5 x 10^7 edge cap, are left unevaluated.
 
 - Undirected on `1..2^n`; the edge list is the sorted list of pairs `{i, j}`,
-  `i < j`, identical to Wolfram's `EdgeList`.
+  `i < j`, identical to the reference's `EdgeList`.
 - `HypercubeGraph[0]` is a single vertex.
 - Options (`DirectedEdges`, layout options) are not supported.
 - Resource limit: more than 10^8 vertices or 5×10^7 edges is left

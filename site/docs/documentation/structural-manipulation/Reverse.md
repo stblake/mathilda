@@ -7,7 +7,7 @@
 
 **`Reverse[expr]`**
 
-reverses the order of elements in expr.
+reverses the order of elements in expr. Reverse\[expr, n\] or Reverse\[expr, {n1, n2, ...}\] reverses at the given levels. On a LinkedList it gives a new LinkedList.
 
 ## Examples (2)
 
@@ -48,12 +48,14 @@ reversed depending on whether the current level is selected, and recursing into 
 
 ## References
 
+**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/)
+
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_convolutions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_convolutions.c)
+- Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
+- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 
 ## Notes & additional examples
 

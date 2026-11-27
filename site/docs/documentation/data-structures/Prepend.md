@@ -7,7 +7,7 @@
 
 **`Prepend[expr, elem]`**
 
-adds elem to the beginning of expr.
+adds elem to the beginning of expr. On a LinkedList it gives a new LinkedList; PrependTo changes one in place.
 
 ## Examples (6)
 
@@ -54,15 +54,15 @@ element is a copy of the new element followed by copies of all original argument
 form only; returns `NULL` if the first argument is an atom. (`PrependTo` is the mutating
 variant that writes the result back to a symbol's OwnValue.)
 
-- As in Mathematica 15, an existing entry with the same key is **moved**: it is
+- As in the reference, an existing entry with the same key is **moved**: it is
   removed from its old position and the new value is placed at the end
   (`Append`) or the front (`Prepend`).
 - A non-rule element leaves `Append`/`Prepend` unevaluated; `AppendTo[a, 5]`
-  assigns the unevaluated `Append[a, 5]`, exactly like Mathematica.
+  assigns the unevaluated `Append[a, 5]`, exactly like the reference.
 - `O(n + m)`: membership is tested through an indexed association of the new
   rules.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 
@@ -73,7 +73,7 @@ variant that writes the result back to a symbol's OwnValue.)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_assoc_read.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_read.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
-- Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
+- Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 
 ## Notes & additional examples
 

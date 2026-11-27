@@ -63,7 +63,7 @@ and never changes the plotted data — a call carrying it still reduces to an or
 `Graphics[...]` object. It is not among the rules returned by `Options[Plot]`, since `Plot`
 forwards it to the renderer rather than storing it as a plotting default.
 
-**Attributes:** none registered.
+**Attributes:** `Protected`.
 
 ## References
 

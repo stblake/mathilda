@@ -9,11 +9,11 @@
 
 gives the imaginary part of numeric z, and 0 for real or real-valued (Re/Im/Abs/Arg) arguments.
 
-## Examples (16)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Re[1/(2 + 3 I)]
@@ -36,65 +36,78 @@ Out[6]= -1/10 - 7/10*I
 
 In[7]:= Arg[(-1)^(1/6)]
 Out[7]= 1/6 Pi
+
+In[8]:= {Abs[Pi - 4], Sign[Sqrt[2]], Im[Pi - 4], Arg[Pi - 4]}
+Out[8]= {4 - Pi, 1, 0, Pi}
+
+In[9]:= {Re[E + I Pi], Sign[I Pi], Arg[-1 + I Sqrt[2]]}
+Out[9]= {E, I, Pi - ArcTan[Sqrt[2]]}
+```
+
+Exactly 0: undecidable sign, left alone
+
+```mathematica
+In[10]:= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
+Out[10]= Abs[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]]
 ```
 
 ### Applications (9)
 
 ```mathematica
-In[8]:= Im[3 + 4 I]
-Out[8]= 4
+In[11]:= Im[3 + 4 I]
+Out[11]= 4
 
-In[9]:= Im[7]
-Out[9]= 0
+In[12]:= Im[7]
+Out[12]= 0
 ```
 
 Sqrt[-4] evaluates to 2 I
 
 ```mathematica
-In[10]:= Im[Sqrt[-4]]
-Out[10]= 2
+In[13]:= Im[Sqrt[-4]]
+Out[13]= 2
 ```
 
 The principal branch: Log[-1] = I Pi
 
 ```mathematica
-In[11]:= Im[Log[-1]]
-Out[11]= Pi
+In[14]:= Im[Log[-1]]
+Out[14]= Pi
 ```
 
 Listable
 
 ```mathematica
-In[12]:= Im[{1 + 2 I, 3 - 4 I, 5}]
-Out[12]= {2, -4, 0}
+In[15]:= Im[{1 + 2 I, 3 - 4 I, 5}]
+Out[15]= {2, -4, 0}
 ```
 
 A real-valued head gives 0
 
 ```mathematica
-In[13]:= Im[Abs[z]]
-Out[13]= 0
+In[16]:= Im[Abs[z]]
+Out[16]= 0
 ```
 
 No closed form, so it stays symbolic
 
 ```mathematica
-In[14]:= Im[Gamma[1 + I]]
-Out[14]= Im[Gamma[1 + I]]
+In[17]:= Im[Gamma[1 + I]]
+Out[17]= Im[Gamma[1 + I]]
 ```
 
 But it evaluates numerically
 
 ```mathematica
-In[15]:= N[Im[Gamma[1 + I]], 40]
-Out[15]= -0.15494982830181068512495513048388660519589
+In[18]:= N[Im[Gamma[1 + I]], 40]
+Out[18]= -0.1549498283018106851249551304838866051959
 ```
 
 The narrowing kernel gives exact zeros for integer data
 
 ```mathematica
-In[16]:= Im[NDArray[{1, 2}, DataType -> "int64"]]
-Out[16]= NDArray[{0, 0}]
+In[19]:= Im[NDArray[{1, 2}, DataType -> "int64"]]
+Out[19]= NDArray[{0, 0}]
 ```
 
 ## Implementation notes
@@ -114,9 +127,9 @@ Out[16]= NDArray[{0, 0}]
 - Source: [`src/complex.c`](https://github.com/stblake/mathilda/blob/main/src/complex.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_accuracygoal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_accuracygoal.c)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
-- Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 
 ## Notes & additional examples
 

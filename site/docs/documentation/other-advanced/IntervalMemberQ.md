@@ -73,6 +73,7 @@ call unevaluated rather than guessing.
 
 - Source: [`src/interval.c`](https://github.com/stblake/mathilda/blob/main/src/interval.c)
 - Specification index: [`Mathilda_spec.md`](https://github.com/stblake/mathilda/blob/main/Mathilda_spec.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_interval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interval.c)
 
 ## Notes & additional examples

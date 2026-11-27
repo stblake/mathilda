@@ -69,7 +69,7 @@ Asymptotic expansion with the essential factor kept symbolic
 
 ```mathematica
 In[8]:= Series[AiryAi[x], {x, Infinity, 2}]
-Out[8]= E^(-2/3 x^(3/2)) ((1/x)^(1/4)/(2 Sqrt[Pi]) - (5 (1/x)^(7/4))/(96 Sqrt[Pi]) + O[1/x]^(13/4))
+Out[8]= ((1/x)^(1/4)/(2 Sqrt[Pi]) - (5 (1/x)^(7/4))/(96 Sqrt[Pi]) + O[1/x]^(13/4))/E^(2/3 x^(3/2))
 ```
 
 Complex argument, machine kernel
@@ -90,28 +90,28 @@ Below the double range; promoted instead of flushed to zero
 
 ```mathematica
 In[11]:= AiryAi[120.]
-Out[11]= 2.157498091032858e-382
+Out[11]= 2.1575*^-382
 ```
 
 Overflow on the imaginary axis returns an arbitrary-precision value
 
 ```mathematica
 In[12]:= AiryAi[150. I]
-Out[12]= 8.1951500071418076667e+374 + 6.3801431687816647218e+374*I
+Out[12]= 8.19515*^374 + 6.38014*^374*I
 ```
 
 Fifty digits through arb
 
 ```mathematica
 In[13]:= N[AiryAi[2], 50]
-Out[13]= 0.0349241304232743791353220807918076097610602138975833
+Out[13]= 0.034924130423274379135322080791807609761060213897583
 ```
 
 Precision follows the input
 
 ```mathematica
 In[14]:= AiryAi[4.8`40]
-Out[14]= 0.00017032552328643494849005822667939733412419
+Out[14]= 0.0001703255232864349484900582266793973341241
 ```
 
 The Wronskian Ai Bi' - Ai' Bi = 1/Pi
@@ -212,8 +212,8 @@ Attributes (both heads): Listable, NumericFunction, Protected.
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
 - Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
 
 ## Notes & additional examples
 

@@ -85,7 +85,7 @@ and the undirected build uses index-order orientation when `maxdeg^2 <= 4m`
 **Complexity / limits.** `O(m^1.5)` time, exact `Integer` result. `EdgeWeight` is
 ignored; a mixed graph is left unevaluated.
 
-- Exact, weights ignored, mixed graphs unevaluated (as in Wolfram).
+- Exact, weights ignored, mixed graphs unevaluated (as in the reference).
 - Undirected: the number of 3-cliques. Directed (*reverse-engineered*):
   triangles are directed 3-cycles, so a transitive triple `1->2, 2->3, 1->3`
   does not count.

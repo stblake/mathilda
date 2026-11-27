@@ -7,7 +7,7 @@
 
 **`SetPrecision[x, n]`**
 
-Returns an expression equivalent to x with numeric values re-rounded or promoted to n decimal digits of precision. Requires a USE\_MPFR build for n \> MachinePrecision.
+Returns an expression equivalent to x with numeric values re-rounded or promoted to n decimal digits of precision. SetPrecision\[x, Infinity\] replaces each approximate number by its exact rational value. Requires a USE\_MPFR build for n \> MachinePrecision.
 
 ## Examples (4)
 
@@ -17,16 +17,16 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= SetPrecision[1.5, 30]
-Out[1]= 1.5
+Out[1]= 1.50000000000000000000000000000
 
 In[2]:= Precision[SetPrecision[1.5, 30]]
-Out[2]= 30.103
+Out[2]= 30.0
 
 In[3]:= SetPrecision[Pi, 50]
 Out[3]= 3.1415926535897932384626433832795028841971693993751
 
 In[4]:= SetPrecision[1/3, 40]
-Out[4]= 0.33333333333333333333333333333333333333332
+Out[4]= 0.3333333333333333333333333333333333333333
 ```
 
 ## Implementation notes
@@ -39,10 +39,10 @@ Out[4]= 0.33333333333333333333333333333333333333332
 
 - Source: [`src/precision.c`](https://github.com/stblake/mathilda/blob/main/src/precision.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
-- Tests: [`tests/test_elliptic_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_machine.c)
-- Tests: [`tests/test_mateigen_direct.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mateigen_direct.c)
-- Tests: [`tests/test_matinv_methods.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matinv_methods.c)
 
 ## Notes & additional examples
 

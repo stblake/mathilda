@@ -59,7 +59,7 @@ Close to the zero x0 = 0.37250741..., still relatively accurate
 
 ```mathematica
 In[6]:= ExpIntegralEi[0.3725]
-Out[6]= -2.88742e-05
+Out[6]= -0.0000288742
 ```
 
 On the branch cut the principal value is real
@@ -87,21 +87,21 @@ Past the double range the MPFR path returns an extended-exponent number
 
 ```mathematica
 In[10]:= ExpIntegralEi[800.]
-Out[10]= 3.412238865448377e+344
+Out[10]= 3.41224*^344
 ```
 
 Arbitrary precision through mpfr_eint
 
 ```mathematica
 In[11]:= N[ExpIntegralEi[2], 50]
-Out[11]= 4.95423435600189016337950513022703527551805356242004
+Out[11]= 4.9542343560018901633795051302270352755180535624200
 ```
 
 Arbitrary-precision complex
 
 ```mathematica
 In[12]:= N[ExpIntegralEi[I], 30]
-Out[12]= 0.3374039229009681346626462038893 + 2.516879397162079634172675005462*I
+Out[12]= 0.337403922900968134662646203889 + 2.51687939716207963417267500546*I
 ```
 
 The derivative E^z/z with the chain rule
@@ -248,10 +248,10 @@ An explicit low-precision request (an MPFR leaf below 53 bits) gets an MPFR resu
 - W. J. Cody and H. C. Thacher, *Chebyshev approximations for the exponential integral Ei(x)*, Math. Comp. 23 (1969) 289–303.
 - Source: [`src/special_functions/expintegralei.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/expintegralei.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
+- Tests: [`tests/test_bronstein_hermite_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_hermite_special.c)
+- Tests: [`tests/test_cherry_dilog_exp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_dilog_exp.c)
 - Tests: [`tests/test_cherry_ei.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_ei.c)
 - Tests: [`tests/test_cherry_li.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cherry_li.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_expint_machine.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expint_machine.c)
 
 ## Notes & additional examples
 
