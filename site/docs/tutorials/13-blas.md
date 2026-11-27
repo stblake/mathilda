@@ -121,7 +121,7 @@ Out[12]= 5.0
 
 ```mathematica
 In[13]:= BLAS`zgemm[1, {{Complex[1, 0], Complex[0, 1]}}, {{I}, {1}}, 0, {{0}}]
-Out[13]= {{0.0 + 2.0*I}}
+Out[13]= NDArray[{{0.0 + 2.0*I}}]
 ```
 
 ## When a call stays put
