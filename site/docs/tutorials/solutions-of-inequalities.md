@@ -234,18 +234,16 @@ instance, is `x` between `−1` and `1` with `y` between `±√(1 − x²)`:
 
 ```mathematica
 In[1]:= Reduce[x^2 + y^2 < 1, {x, y}, Reals]
-Out[1]= -1 < x < 1 && -1/2 Sqrt[4 - 4 x^2] < y < 1/2 Sqrt[4 - 4 x^2]
+Out[1]= -1 < x < 1 && -Sqrt[1 - x^2] < y < Sqrt[1 - x^2]
 ```
 
-The bound `1/2 Sqrt[4 - 4 x^2]` is just `Sqrt[1 - x^2]` written in Mathilda's
-canonical surface form — a good reminder that `Out[]` shows the system's exact
-value, which is not always the tidiest way you would write it by hand. Closing
+The bound comes back as exactly the `Sqrt[1 - x^2]` you would write by hand. Closing
 the inequality to `<=` closes the region's boundary, and the `x`-range along with
 it:
 
 ```mathematica
 In[1]:= Reduce[x^2 + y^2 <= 1, {x, y}, Reals]
-Out[1]= -1 <= x <= 1 && -1/2 Sqrt[4 - 4 x^2] <= y <= 1/2 Sqrt[4 - 4 x^2]
+Out[1]= -1 <= x <= 1 && -Sqrt[1 - x^2] <= y <= Sqrt[1 - x^2]
 ```
 
 The same machinery extends to three variables and beyond — an origin-centred
