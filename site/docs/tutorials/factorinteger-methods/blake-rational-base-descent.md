@@ -271,7 +271,7 @@ In[13]:= {BitLength[n1], PrimeQ[n1/q255], BitLength[n1/q255]}
 Out[13]= {1140, True, 886}
 
 In[14]:= N[n1/q255 - Floor[1002003004005 (22/7)^512]]
-Out[14]= -1.35852e+178
+Out[14]= -1.35852*^178
 
 In[15]:= MemberQ[FactorInteger`BlakeRationalBaseDescent[n1, "Base" -> 22/7][[All, 1]], q255]
 Out[15]= True
