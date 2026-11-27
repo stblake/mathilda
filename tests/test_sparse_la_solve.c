@@ -336,6 +336,16 @@ static void test_lsf(void) {
     chk_true("Chop[g[{1., 2.}, \"J\"] - LinearSolve[Conjugate[{{1. + I, 2.}, {0., 3. - I}}], {1., 2.}]] == {0, 0}");
     /* exact, singular, rectangular (reference: still a LinearSolveFunction) */
     chk("e = LinearSolve[{{1, 2}, {3, 4}}]; e[{1, 1}]", "{-1, 1}");
+    /* "ConditionNumber" without a machine factor: the 1-norm condition number
+     * ||m||_1 ||m^-1||_1, exact then numericalised for an exact matrix, at the
+     * matrix's own precision for an MPFR one (both were Missing) */
+    chk("e[\"ConditionNumber\"]", "21.0");
+    chk_true("Abs[LinearSolve[N[{{1, 2}, {3, 4}}, 30]][\"ConditionNumber\"] - 21] < 10^-25");
+    chk_true("Precision[LinearSolve[N[{{1, 2}, {3, 4}}, 30]][\"ConditionNumber\"]] >= 29");
+    chk_true("Module[{h = HilbertMatrix[12]}, "
+             "Abs[LinearSolve[h][\"ConditionNumber\"]/N[Norm[h, 1] Norm[Inverse[h], 1]] - 1] < 10^-12]");
+    chk("Quiet[LinearSolve[{{1, 2}, {2, 4}}]][\"ConditionNumber\"]", "Infinity");
+    chk("LinearSolve[{{a, b}, {c, d}}][\"ConditionNumber\"]", "Missing[\"NotAvailable\"]");
     chk_msg("LinearSolve[{{1., 2.}, {2., 4.}}]", "LinearSolve::sing1");
     chk("Head[Quiet[LinearSolve[{{1., 2.}, {2., 4.}}]]]", "LinearSolveFunction");
     chk_msg("LinearSolve[{{1., 2., 3.}, {4., 5., 6.}}]", "LinearSolve::sqmat1");

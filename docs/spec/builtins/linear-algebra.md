@@ -3217,7 +3217,11 @@ Out[8]= {6, 4, 5}
   reference's). `f[b]`, `f[B]` (several right-hand sides),
   `f[b, "T"]` (transpose), `f[b, "C"]` (conjugate transpose), `f[b, "J"]`
   (conjugate), `f[b, "N"]`; `f["Properties"]`, `f["MatrixDimensions"]`,
-  `f["ConditionNumber"]` (1-norm estimate). A machine matrix, dense or
+  `f["ConditionNumber"]` (1-norm estimate for a machine factor; for an exact
+  numeric matrix the exact 1-norm condition number `Norm[m, 1] Norm[Inverse[m], 1]`
+  as a machine number, for an arbitrary-precision one the same at the matrix's
+  precision, `Infinity` when singular; `Missing["NotAvailable"]` only for a
+  symbolic matrix). A machine matrix, dense or
   SparseArray, is factored once (UMFPACK / CHOLMOD / LAPACK, see below) and the
   factor kept in a small LRU cache keyed by `key`; because the object carries
   `m`, an evicted factor is recomputed transparently. An **arbitrary-precision**

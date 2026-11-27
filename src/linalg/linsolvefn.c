@@ -24,6 +24,7 @@
 #include "message.h"
 #include "core.h"   /* tc_deadline_passed */
 #include "print.h"
+#include "parse.h"   /* parse_expression: the condition-number template */
 #include "attr.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -438,6 +439,33 @@ static Expr* solve_afresh(const Expr* m, char mode, const Expr* b, const Expr* o
     return r;
 }
 
+/* The 1-norm condition number ||m||_1 ||m^-1||_1 of a square matrix of
+ * numbers that has no machine factor: an exact matrix (computed exactly, then
+ * given as a machine number, the diagnostic's precision) or an
+ * arbitrary-precision one (computed at its own precision, in MPFR).  Infinity
+ * for a singular matrix (exact: Det is 0; inexact: Inverse declines).  NULL
+ * for a matrix with a symbolic entry or a non-square one: no number to give. */
+static Expr* condition_number_numeric(const Expr* m) {
+    if (!is_list(m) || m->data.function.arg_count == 0 || has_symbolic_entry(m)) return NULL;
+    size_t n = m->data.function.arg_count;
+    for (size_t i = 0; i < n; i++)
+        if (!is_list(m->data.function.args[i]) || m->data.function.args[i]->data.function.arg_count != n)
+            return NULL;
+    Expr* t = parse_expression(
+        "Function[Module[{inv = Quiet[Inverse[#1]], k},"
+        "  If[(Precision[#1] === Infinity && Det[#1] === 0) || !MatrixQ[inv, NumberQ],"
+        "     Infinity,"
+        "     k = Norm[#1, 1] Norm[inv, 1];"
+        "     If[Precision[#1] === Infinity, N[k], k]]]]");
+    if (!t) return NULL;
+    Expr* a[1] = { expr_copy((Expr*)m) };
+    Expr* r = evaluate_owned(expr_new_function(t, a, 1));
+    bool ok = r && (r->type == EXPR_REAL || r->type == EXPR_MPFR ||
+                    (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Infinity));
+    if (!ok) { expr_free(r); return NULL; }
+    return r;
+}
+
 static Expr* property(const Expr* head, const char* p, SpFactor* f) {
     const Expr* d = head->data.function.args[0];
     if (strcmp(p, "MatrixDimensions") == 0) return expr_copy((Expr*)d);
@@ -452,6 +480,13 @@ static Expr* property(const Expr* head, const char* p, SpFactor* f) {
         double rc = f ? spf_rcond(f) : -1.0;
         if (rc > 0.0) return expr_new_real(1.0 / rc);
         if (rc == 0.0) return expr_new_symbol("Infinity");
+        /* no machine factor (an exact or arbitrary-precision matrix): from
+         * the matrix the object carries */
+        if (!f) {
+            const Expr* dat = head->data.function.args[1];
+            Expr* c = condition_number_numeric(dat->data.function.args[1]);
+            if (c) return c;
+        }
     }
     if (strcmp(p, "ConditionNumber") == 0 || strcmp(p, "getL") == 0 || strcmp(p, "getU") == 0 ||
         strcmp(p, "getPermutations") == 0) {
