@@ -49,7 +49,7 @@ the cancellation visible, and the partial product is `(n+1)/(2n)`, tending to
 
 ```mathematica
 In[1]:= Product[1 - 1/k^2, {k, 2, n}]
-Out[1]= (1/2 (1 + n))/n
+Out[1]= (1 + n)/(2 n)
 
 In[2]:= Product[1 - 1/k^2, {k, 2, Infinity}]
 Out[2]= 1/2
@@ -165,14 +165,14 @@ factorizations simultaneously (`k⁴-1` uses both `sin` and `sinh`, `k⁴+1` use
 the fourth roots of `-1`). The result is `π sinh(π)/(cosh(√2 π) - cos(√2 π))` —
 and here is a genuine caution for the reader: several online sources quote this
 as `cosh(π) - cos(π)`, **dropping the `√2`**. `NProduct` settles the matter to
-eighteen digits:
+twenty digits:
 
 ```mathematica
 In[1]:= NProduct[(k^4 - 1)/(k^4 + 1), {k, 2, Infinity}, WorkingPrecision -> 20]
-Out[1]= 0.848054049352900392127
+Out[1]= 0.84805404935290039213
 
 In[2]:= N[Pi*Sinh[Pi]/(Cosh[Sqrt[2]*Pi] - Cos[Sqrt[2]*Pi]), 20]
-Out[2]= 0.848054049352900392134
+Out[2]= 0.84805404935290039213
 ```
 
 The `√2` version matches; the `cosh(π) - cos(π)` version would give `≈ 2.881`, a
@@ -235,10 +235,10 @@ memorable rearrangement of Stirling's constant `√(2π)`:
 
 ```mathematica
 In[1]:= NProduct[(1 + 1/k)^(k + 1/2)/E, {k, 1, Infinity}, WorkingPrecision -> 20]
-Out[1]= 1.08443755141922754661
+Out[1]= 1.0844375514192275466
 
 In[2]:= N[E/Sqrt[2*Pi], 20]
-Out[2]= 1.08443755141922754661
+Out[2]= 1.0844375514192275466
 ```
 
 The value is `e/√(2π) ≈ 1.0844`. Here too the naive reciprocal `√(2π)/e ≈ 0.922`
