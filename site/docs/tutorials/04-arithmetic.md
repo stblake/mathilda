@@ -150,13 +150,14 @@ demonstration:
 
 ```mathematica
 In[1]:= 0.1 + 0.2 - 0.3
-Out[1]= 2.77556e-17
+Out[1]= 5.55112*^-17
 
 In[2]:= 1/10 + 2/10 - 3/10
 Out[2]= 0
 ```
 
-The answer should be exactly zero. With machine reals it is not (`In[1]`),
+The answer should be exactly zero. With machine reals it is not (`In[1]`, which
+reads \(5.55 \times 10^{-17}\): `*^` is the exponent marker in printed numbers),
 because `0.1`, `0.2`, and `0.3` cannot be represented exactly in binary — each is
 rounded as it is entered, and the tiny errors survive. Do the same sum *exactly*
 with rationals (`In[2]`) and the error vanishes completely.
@@ -177,10 +178,10 @@ In[3]:= N[Pi, 50]
 Out[3]= 3.1415926535897932384626433832795028841971693993751
 
 In[4]:= N[Sqrt[2], 40]
-Out[4]= 1.4142135623730950488016887242096980785697
+Out[4]= 1.414213562373095048801688724209698078570
 
 In[5]:= N[E, 60]
-Out[5]= 2.718281828459045235360287471352662497757247093699959574966968
+Out[5]= 2.71828182845904523536028747135266249775724709369995957496697
 ```
 
 `Pi` on its own stays the exact symbol `Pi`; wrapping it in `N` produces its
@@ -192,30 +193,30 @@ point:
 
 ```mathematica
 In[1]:= Precision[N[Pi, 50]]
-Out[1]= 50.272
+Out[1]= 50.0
 
 In[2]:= Accuracy[N[Pi, 50]]
-Out[2]= 49.7749
+Out[2]= 49.5029
 
 In[3]:= N[2^100]
-Out[3]= 1.26765e+30
+Out[3]= 1.26765*^30
 ```
 
-The result of `N[Pi, 50]` carries about 50 reliable significant digits (the few
-extra are internal guard digits) and, since π ≈ 3, about 49.8 of those sit after
-the decimal point. `In[3]` is the cautionary note about going *down* the ladder:
+The result of `N[Pi, 50]` carries exactly the 50 significant digits asked for,
+and, since π ≈ 3, \(50 - \log_{10}\pi \approx 49.5\) of those sit after the decimal
+point. `In[3]` is the cautionary note about going *down* the ladder:
 applying bare `N` to a large exact integer throws away all but the first ~16 of
-its 31 digits.
+its 31 digits (`1.26765*^30` is \(1.26765 \times 10^{30}\)).
 
 When you need to fix the precision or accuracy of a number directly — rather than
 recompute a symbolic expression — use `SetPrecision` and `SetAccuracy`:
 
 ```mathematica
 In[1]:= SetPrecision[Pi, 40]
-Out[1]= 3.1415926535897932384626433832795028841971
+Out[1]= 3.141592653589793238462643383279502884197
 
 In[2]:= SetAccuracy[1.23456, 3]
-Out[2]= 1.234
+Out[2]= 1.235
 ```
 
 `SetPrecision[Pi, 40]` re-evaluates π to 40-digit precision, like `N[Pi, 40]`.
@@ -557,10 +558,10 @@ golden ratio — and exact arithmetic lets us pin that down to many digits:
 
 ```mathematica
 In[1]:= N[Fibonacci[200]/Fibonacci[199], 25]
-Out[1]= 1.6180339887498948482045868
+Out[1]= 1.618033988749894848204587
 
 In[2]:= N[GoldenRatio, 25]
-Out[2]= 1.6180339887498948482045868
+Out[2]= 1.618033988749894848204587
 ```
 
 `Fibonacci[200]/Fibonacci[199]` is an exact rational of two 40-ish-digit
