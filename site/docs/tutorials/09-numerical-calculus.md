@@ -126,7 +126,7 @@ Ask for more precision with `WorkingPrecision`:
 
 ```mathematica
 In[1]:= NSum[1/n^2, {n, 1, Infinity}, WorkingPrecision -> 30]
-Out[1]= 1.644934066848226436472415166649
+Out[1]= 1.64493406684822643647241516665
 ```
 
 That is `π²/6` to 30 digits. If you feed `NSum` a series that does not converge,
@@ -248,15 +248,15 @@ target; a result is accepted once the estimated error drops below the combined
 tolerance `10^-AccuracyGoal + |x| · 10^-PrecisionGoal`. The default goals both
 *track* `WorkingPrecision` rather than stopping at a fixed 16 digits, so asking
 for more precision automatically raises the accuracy target too. That is why the
-30-digit `NSum` further up returns about 28 correct digits, and a numerical limit
+30-digit `NSum` further up is correct to all 30 digits, and a numerical limit
 sharpens the same way:
 
 ```mathematica
 In[1]:= NLimit[Sin[x]/x, x -> 0, WorkingPrecision -> 30]
-Out[1]= 0.9999999999999999999999999999976
+Out[1]= 1.00000000000000000000000000000
 ```
 
-That is `sin(x)/x → 1` resolved to ~28 nines — the default `MachinePrecision`
+That is `sin(x)/x → 1` resolved to all 30 digits — the default `MachinePrecision`
 accuracy goal followed `WorkingPrecision -> 30` upward, instead of halting at
 machine precision. When a goal genuinely cannot be reached within a routine's
 internal work budget, the routine does *not* fail: it prints a `Head::accgl`
