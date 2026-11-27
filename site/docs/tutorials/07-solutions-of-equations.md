@@ -64,7 +64,7 @@ In[1]:= Solve[a x + b == 0, x]
 Out[1]= {{x -> -b/a}}
 
 In[2]:= Solve[a x^2 + b x + c == 0, x]
-Out[2]= {{x -> (1/2 (-b + Sqrt[b^2 - 4 a c]))/a}, {x -> (1/2 (-b - Sqrt[b^2 - 4 a c]))/a}}
+Out[2]= {{x -> (-b - Sqrt[b^2 - 4 a c])/(2 a)}, {x -> (-b + Sqrt[b^2 - 4 a c])/(2 a)}}
 ```
 
 `In[1]` is the solution of `ax + b = 0`, and `In[2]` is the quadratic formula
@@ -147,10 +147,10 @@ that the cubic formula is verbose:
 
 ```mathematica
 In[1]:= Solve[x^3 - 3 x + 1 == 0, x, Cubics -> True]
-Out[1]= {{x -> -1/3 ((1/2 (27 + (27*I) Sqrt[3]))^(1/3) + 9/(1/2 (27 + (27*I) Sqrt[3]))^(1/3))}, {x -> -1/3 (-9 (-1)^(1/3)/(1/2 (27 + (27*I) Sqrt[3]))^(1/3) + (-1)^(2/3) (1/2 (27 + (27*I) Sqrt[3]))^(1/3))}, {x -> -1/3 (-(-1)^(1/3) (1/2 (27 + (27*I) Sqrt[3]))^(1/3) + 9 (-1)^(2/3)/(1/2 (27 + (27*I) Sqrt[3]))^(1/3))}}
+Out[1]= {{x -> 1/3 (-9/(1/2 (27 + (27*I) Sqrt[3]))^(1/3) - (1/2 (27 + (27*I) Sqrt[3]))^(1/3))}, {x -> 1/3 (-(9 (-1)^(2/3))/(1/2 (27 + (27*I) Sqrt[3]))^(1/3) + (-1)^(1/3) (1/2 (27 + (27*I) Sqrt[3]))^(1/3))}, {x -> 1/3 ((9 (-1)^(1/3))/(1/2 (27 + (27*I) Sqrt[3]))^(1/3) - (-1)^(2/3) (1/2 (27 + (27*I) Sqrt[3]))^(1/3))}}
 
 In[2]:= Solve[x^4 - 2 == 0, x, Quartics -> True]
-Out[2]= {{x -> -2^(1/4)}, {x -> 2^(1/4)}, {x -> -I 2^(1/4)}, {x -> I 2^(1/4)}}
+Out[2]= {{x -> -I 2^(1/4)}, {x -> I 2^(1/4)}, {x -> -2^(1/4)}, {x -> 2^(1/4)}}
 ```
 
 `In[1]` is Cardano's formula spelled out for all three roots — correct, but a
@@ -222,10 +222,10 @@ Equations involving `Sin`, `Cos`, `Exp`, `Log`, and the like usually have
 
 ```mathematica
 In[1]:= Solve[Sin[x] == 0, x]
-Out[1]= {{x -> ConditionalExpression[Pi + 2 C[1] Pi, Element[C[1], Integers]]}, {x -> ConditionalExpression[2 C[1] Pi, Element[C[1], Integers]]}}
+Out[1]= {{x -> ConditionalExpression[Pi + 2 Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[2 Pi C[1], Element[C[1], Integers]]}}
 
 In[2]:= Solve[Cos[x] == 1/2, x]
-Out[2]= {{x -> ConditionalExpression[2 C[1] Pi - 1/3 Pi, Element[C[1], Integers]]}, {x -> ConditionalExpression[2 C[1] Pi + 1/3 Pi, Element[C[1], Integers]]}}
+Out[2]= {{x -> ConditionalExpression[-1/3 Pi + 2 Pi C[1], Element[C[1], Integers]]}, {x -> ConditionalExpression[1/3 Pi + 2 Pi C[1], Element[C[1], Integers]]}}
 ```
 
 `In[1]` captures *all* solutions of `sin x = 0` — namely `x = kπ`, split into
@@ -236,7 +236,7 @@ Exponential equations work the same way through the complex logarithm:
 
 ```mathematica
 In[1]:= Solve[Exp[x] == 2, x]
-Out[1]= {{x -> ConditionalExpression[Log[2] + (2*I) C[1] Pi, Element[C[1], Integers]]}}
+Out[1]= {{x -> ConditionalExpression[(2*I) Pi C[1] + Log[2], Element[C[1], Integers]]}}
 ```
 
 The real solution `x = log 2` is the `C[1] = 0` member of the family; the others
@@ -282,7 +282,7 @@ not on `x`:
 
 ```mathematica
 In[1]:= SolveAlways[a x + b == c x + d, x]
-Out[1]= {{d -> b, c -> a}}
+Out[1]= {{c -> a, d -> b}}
 
 In[2]:= SolveAlways[(x + 1)^2 == x^2 + 2 x + a, x]
 Out[2]= {{a -> 1}}
@@ -502,7 +502,7 @@ where the circle `x² + y² = 25` meets the parabola `y = x² − 13`:
 
 ```mathematica
 In[1]:= Solve[{x^2 + y^2 == 25, y == x^2 - 13}, {x, y}]
-Out[1]= {{x -> -3, y -> -4}, {x -> 3, y -> -4}, {x -> -4, y -> 3}, {x -> 4, y -> 3}}
+Out[1]= {{x -> -4, y -> 3}, {x -> -3, y -> -4}, {x -> 3, y -> -4}, {x -> 4, y -> 3}}
 ```
 
 Underneath that answer sits `Resultant[p, q, x]`, the classical elimination
@@ -543,14 +543,17 @@ The result reads outermost-first: `x⁴ + x² + 1 = p(q(x))` with the outer
 
 ```mathematica
 In[2]:= Solve[u^2 + u + 1 == 0, u]
-Out[2]= {{u -> 1/2 (-1 - I Sqrt[3])}, {u -> 1/2 (-1 + I Sqrt[3])}}
+Out[2]= {{u -> -(-1)^(1/3)}, {u -> (-1)^(2/3)}}
 
 In[3]:= Solve[x^4 + x^2 + 1 == 0, x]
-Out[3]= {{x -> -Sqrt[1/2 (-1 - I Sqrt[3])]}, {x -> Sqrt[1/2 (-1 - I Sqrt[3])]}, {x -> -Sqrt[1/2 (-1 + I Sqrt[3])]}, {x -> Sqrt[1/2 (-1 + I Sqrt[3])]}}
+Out[3]= {{x -> -(-1)^(1/3)}, {x -> (-1)^(1/3)}, {x -> -(-1)^(2/3)}, {x -> (-1)^(2/3)}}
 ```
 
-Each root of the outer quadratic feeds `x = ±√u`, and `In[3]` confirms it: the
-four roots of the quartic are exactly the square roots of the two `u` values.
+The outer roots are the primitive cube roots of unity, which Mathilda writes as
+powers of \(-1\): \((-1)^{2/3} = e^{2\pi i/3}\) and its conjugate \(-(-1)^{1/3}\).
+Each feeds `x = ±√u`, and `In[3]` confirms it: the four roots of the quartic,
+\(\pm(-1)^{1/3}\) and \(\pm(-1)^{2/3}\), are exactly the square roots of the two
+`u` values.
 `Decompose` turns "solve a degree-4 equation" into "solve two quadratics" — and
 it nests deeper, peeling a sextic such as `x⁶ + 3x⁴ + 3x² + 2` into
 `{2 + 3x + 3x² + x³, x²}`, a cubic composed with a square.
