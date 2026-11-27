@@ -502,6 +502,11 @@ static Expr* named_group_to_permgroup(const Expr* g) {
     return expr_new_function(expr_new_symbol(SYM_PermutationGroup), &gl, 1);
 }
 
+int perm_is_group(const Expr* group) {
+    int64_t n;
+    return has_head(group, SYM_PermutationGroup) || named_group_kind(group, &n) >= 0;
+}
+
 uint32_t* perm_group_elements(const Expr* group, size_t* order, size_t* deg) {
     if (!has_head(group, SYM_PermutationGroup)) {
         Expr* pg = named_group_to_permgroup(group);

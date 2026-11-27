@@ -118,6 +118,11 @@ Out[7]= {f[a, b, c], f[a, c, b], f[b, a, c], f[b, c, a], f[c, a, b], f[c, b, a]}
   `expr[[PermutationList[g, n]]]`. For example,
   `Permute[{a, b, c, d}, PermutationGroup[{Cycles[{{1, 2, 3}}]}]]` is
   `{{a, b, c, d}, {b, c, a, d}, {c, a, b, d}}`.
+- Every group `GroupElements` accepts is a group here too: a `PermutationGroup`
+  or a named group (`SymmetricGroup[n]`, `AlternatingGroup[n]`,
+  `CyclicGroup[n]`, `DihedralGroup[n]`), through the same element expansion.
+  `Permute[{a, b, c}, CyclicGroup[3]]` is `{{a, b, c}, {b, c, a}, {c, a, b}}`
+  (it stayed unevaluated).
 - `Protected`.
 
 ## Cycles

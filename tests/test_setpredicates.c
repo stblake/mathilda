@@ -157,6 +157,14 @@ static void test_permutation_groups(void) {
     assert_eval_eq("Permute[{a, b, c, d}, PermutationGroup[{Cycles[{{1, 2, 3}}]}]]",
                    "{{a, b, c, d}, {b, c, a, d}, {c, a, b, d}}", 0);
     assert_eval_eq("Permute[{a, b, c}, PermutationGroup[{}]]", "{{a, b, c}}", 0);
+    /* Every group GroupElements accepts: the named groups expand through the
+     * same element list (Permute[l, CyclicGroup[3]] stayed unevaluated). */
+    assert_eval_eq("Permute[{a, b, c}, CyclicGroup[3]]", "{{a, b, c}, {b, c, a}, {c, a, b}}", 0);
+    assert_eval_eq("Permute[{a, b, c}, SymmetricGroup[3]] === "
+                   "Permute[{a, b, c}, PermutationGroup[{Cycles[{{1, 2}}], Cycles[{{1, 2, 3}}]}]]", "True", 0);
+    assert_eval_eq("Length[Permute[{a, b, c, d}, DihedralGroup[4]]] == GroupOrder[DihedralGroup[4]]", "True", 0);
+    assert_eval_eq("Permute[{a, b, c, d}, AlternatingGroup[3]]",
+                   "{{a, b, c, d}, {b, c, a, d}, {c, a, b, d}}", 0);
     assert_eval_eq("Quiet[Permute[{a, b}, PermutationGroup[{Cycles[{{1, 3}}]}]]]",
                    "Permute[{a, b}, PermutationGroup[{Cycles[{{1, 3}}]}]]", 0);
     /* Cycles is a System symbol: a package's Cycles is this one. */

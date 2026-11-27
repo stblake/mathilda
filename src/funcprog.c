@@ -3977,10 +3977,11 @@ Expr* builtin_permute(Expr* res) {
                 dest[cl->data.function.args[j]->data.integer - 1] =
                     (size_t)cl->data.function.args[(j + 1) % m]->data.integer - 1;
         }
-    } else if (perm->type == EXPR_FUNCTION && perm->data.function.head->type == EXPR_SYMBOL
-               && perm->data.function.head->data.symbol.name == SYM_PermutationGroup) {
+    } else if (perm_is_group(perm)) {
         /* Permute[expr, group]: expr permuted by every element, in
-         * GroupElements order -- element g gives expr[[PermutationList[g, n]]]. */
+         * GroupElements order -- element g gives expr[[PermutationList[g, n]]].
+         * Every group GroupElements accepts (a PermutationGroup or a named
+         * group) goes through the same expansion, perm_group_elements(). */
         free(dest);
         size_t order = 0, deg = 0;
         uint32_t* el = perm_group_elements(perm, &order, &deg);
