@@ -12,6 +12,15 @@
  *     Integrate[x f'[x] + f[x], x]           -> x f[x]
  *     Integrate[f'[x] g[x] + f[x] g'[x], x]  -> f[x] g[x]
  *
+ * Partial answers.  When the by-parts reduction leaves an integral it cannot
+ * close, the answer keeps it: Integrate[x f'[x], x] -> x f[x] - Integrate[f[x],
+ * x].  The residual is strictly lower in the derivative tower and has already
+ * been through the whole Integrate cascade (the nested Integrate evaluated),
+ * so the partial answer ends the cascade like a closed one.  An answer that
+ * contains (a constant multiple of) its own input integral is a DECLINE: the
+ * cascade continues, the profiler counts no close, and a pinned
+ * Method -> "Undefined" stays unevaluated (Integrate[f'[x] g'[x], x]).
+ *
  * Provides the package builtin `Integrate`Undefined[f, x]` and a direct
  * entry point used by the Integrate dispatcher.
  */

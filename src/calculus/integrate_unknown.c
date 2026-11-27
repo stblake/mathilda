@@ -699,6 +699,52 @@ static Expr* iu_integrate_core(Expr* f, Expr* x) {
 static Expr* iu_stack[IU_MAX_DEPTH];
 static int   iu_depth = 0;
 
+/* Is g a constant (x-free, nonzero) multiple of h?  Both borrowed.  A by-parts
+ * step pulls x-free factors out of its residual integral, so the same
+ * integrand recurs as c g: the cycle guard and the self-reproduction test
+ * below must both compare modulo such a factor (with exact equality,
+ * Integrate[3 f'[x] g'[x], x] slipped past both and answered
+ * 3 f g' - 3 Integrate[f g'', x], a rewriting no simpler than its input). */
+static bool iu_proportional(const Expr* g, const Expr* h, const Expr* x) {
+    if (expr_eq((Expr*)g, (Expr*)h)) return true;
+    Expr* ratio = canon(mk_fn2("Times", expr_copy((Expr*)g),
+                               mk_fn2("Power", expr_copy((Expr*)h), mk_int(-1))));
+    bool prop = ratio && !is_lit_zero(ratio) && expr_free_of(ratio, x);
+    if (ratio) expr_free(ratio);
+    return prop;
+}
+
+/* Does `r` contain an unevaluated Integrate[g, x] with g a constant multiple
+ * of `f`?  That is the by-parts chain closing on itself:
+ * Integrate[f'[x] g'[x], x] -> f g' - (f g' - Integrate[f' g', x]) leaves the
+ * input integral (possibly scaled, in another term order). */
+static bool iu_reproduces_input(const Expr* r, const Expr* f, const Expr* x) {
+    if (!r || r->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)r, SYM_Integrate) && r->data.function.arg_count == 2
+        && expr_eq(r->data.function.args[1], (Expr*)x)
+        && iu_proportional(r->data.function.args[0], f, x))
+        return true;
+    for (size_t i = 0; i < r->data.function.arg_count; i++)
+        if (iu_reproduces_input(r->data.function.args[i], f, x)) return true;
+    return false;
+}
+
+/* The method's answer contract.
+ *
+ * A PARTIAL answer is accepted: W - Integrate[newI, x] with newI strictly
+ * lower in the derivative tower (by construction it is free of the top atom),
+ * e.g. Integrate[x f'[x], x] -> x f[x] - Integrate[f[x], x].  The residual is
+ * not a guess: it was already handed back to the full Integrate cascade when
+ * the nested Integrate[newI, x] evaluated, and is what no stage could close.
+ * The partial answer ends the cascade for the input -- no later stage
+ * integrates an undefined function -- exactly like a closed answer.
+ *
+ * An answer that CONTAINS ITS OWN INPUT is not progress and is a decline
+ * (NULL): the integrand is left to the rest of the cascade, the stage profiler
+ * counts a decline, and Method -> "Undefined" returns the call unevaluated as
+ * any declining method does.  Integrate[f'[x] g'[x], x] used to come back as
+ * that very integral and be counted as a close. */
+
 static Expr* iu_integrate(Expr* f, Expr* x) {
     if (x->type != EXPR_SYMBOL) return NULL;
     if (!has_deriv_atom(f, x) && !has_log_gen(f, x)) return NULL;
@@ -706,7 +752,7 @@ static Expr* iu_integrate(Expr* f, Expr* x) {
     Expr* key = canon(expr_copy(f));
     if (!key) return NULL;
     for (int i = 0; i < iu_depth; i++) {
-        if (expr_eq(iu_stack[i], key)) { expr_free(key); return NULL; }
+        if (iu_proportional(key, iu_stack[i], x)) { expr_free(key); return NULL; }
     }
     if (iu_depth >= IU_MAX_DEPTH) { expr_free(key); return NULL; }
     iu_stack[iu_depth++] = key;
@@ -715,6 +761,7 @@ static Expr* iu_integrate(Expr* f, Expr* x) {
 
     iu_depth--;
     expr_free(iu_stack[iu_depth]);
+    if (r && iu_reproduces_input(r, f, x)) { expr_free(r); return NULL; }
     return r;
 }
 

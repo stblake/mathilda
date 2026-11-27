@@ -236,6 +236,23 @@ static void test_cycle_detection_terminates(void) {
     expr_free(res);
 }
 
+/* The answer contract.  A by-parts chain that closes on itself returns the
+ * input integral; that is a DECLINE (NULL), not an answer: the pinned method
+ * stays unevaluated as a declining method does, and the stage profiler
+ * counts no close.  A partial answer whose residual is strictly lower in the
+ * derivative tower is accepted. */
+static void test_self_reproduction_declines(void) {
+    run_eq("Integrate[f'[x] g'[x], x, Method -> \"Undefined\"]",
+           "Integrate[Derivative[1][f][x] Derivative[1][g][x], x, Method -> \"Undefined\"]");
+    run_eq("Integrate`Undefined[f'[x] g'[x], x]",
+           "Integrate`Undefined[Derivative[1][f][x] Derivative[1][g][x], x]");
+    run_eq("Integrate`Undefined[3 f'[x] g'[x], x]",
+           "Integrate`Undefined[3 Derivative[1][f][x] Derivative[1][g][x], x]");
+    /* partial answers: the residual Integrate[f[x], x] is lower in the tower */
+    run_eq("Integrate[x f'[x], x, Method -> \"Undefined\"]", "x f[x] - Integrate[f[x], x]");
+    run_eq("Integrate`Undefined[x^2 f'[x], x]", "x^2 f[x] - 2 Integrate[x f[x], x]");
+}
+
 /* ------------------------------------------------------------------ */
 /* Method option                                                       */
 /* ------------------------------------------------------------------ */
@@ -301,6 +318,7 @@ int main(void) {
     TEST(test_negative_no_derivative);
     TEST(test_negative_nonintegrable);
     TEST(test_cycle_detection_terminates);
+    TEST(test_self_reproduction_declines);
     TEST(test_method_option);
     TEST(test_stress_roundtrip);
 

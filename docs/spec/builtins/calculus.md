@@ -2948,7 +2948,14 @@ monotonically down.
     50 of the 58 differing cases and it predates this stage. On the 247 cases it does
     close, Mathilda is the fastest of the four ports (0.070 s median against
     Mathematica's 0.110 s).
-  - `"Undefined"` — `Integrate\`Undefined[f, x]`.
+  - `"Undefined"` — `Integrate\`Undefined[f, x]`. A by-parts residual it
+    cannot close stays in the answer as a partial result
+    (`Integrate[x f'[x], x]` -> `x f[x] - Integrate[f[x], x]`; the residual is
+    lower in the derivative tower and has already been through the cascade),
+    and that ends the cascade like a closed answer. An answer containing a
+    constant multiple of its own input integral is a decline: the cascade
+    continues, and the pinned method stays unevaluated
+    (`Integrate[f'[x] g'[x], x, Method -> "Undefined"]`).
   - `"Symmetry"` — origin-symmetry reduction for an interval `[-c, c]`, `c`
     finite or `Infinity` (`Integrate\`Symmetry[f, {x, -c, c}]`): an odd integrand
     integrates to `0`, an even one to `2 Integrate[f, {x, 0, c}]`. The parity is
