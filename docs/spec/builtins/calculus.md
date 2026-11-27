@@ -2650,7 +2650,10 @@ monotonically down.
   - `"MeijerConvolution"` (definite, (0, Infinity); v0.460): `C x^alpha K1(x) K2(x)` with two kernels from `BesselJ`, `BesselY`, `BesselK`, `E^(-p x)`, `E^(-p x^2)`, `Cos`, `Sin` and `(a^2 + x^2)^-r` at arbitrary scales (`src/internal/MeijerConvolution.m`).
     - Each kernel is written as a Meijer G-function of x^2; exp, cos and sin of x get there through the duplication formula.
     - The x^alpha weight is absorbed into the first G, and the convolution theorem (Prudnikov-Brychkov-Marichev 2.24.1.1) gives a single MeijerG, which Mathilda's MeijerG evaluator reduces where it can (pFq, Bessel, Gamma).
-    - Convergence at 0 and Infinity is checked from the kernels' asymptotics (with an equal-frequency rule for oscillatory products). An unproved condition is returned as a `ConditionalExpression`; a refuted one declines. No numeric quadrature is used.
+    - A G-function of `b^2 x^2/4` is even in the scale `b`, so an odd kernel carries its phase: `BesselJ[nu, b x]` is `(b/Sqrt[b^2])^nu G`, `Sin[b x]` is `(b/Sqrt[b^2]) Sqrt[Pi] G`, valid for every `b != 0` (`J_{1/2}(-x) = I J_{1/2}(x)`, so the Laplace transform at `a = -1` is `0.45509 I`). `BesselY`, `BesselK` and `E^(-p x)` have no such continuation and carry the side condition `Re[b] > 0` (`Re[p] > 0`).
+    - `BesselJ[nu, b x]^2` is one kernel, `Pi^(-1/2) G^{1,1}_{1,3}(b^2 x^2 | 1/2; nu, -nu, 0)`, and any other power of a kernel is that many kernels (`BesselK[0, x]^2`), so `Integrate[BesselK[0, x]^2, {x, 0, Infinity}]` (`Pi^2/4`), `x^3 BesselK[0, x]^2` (`1/3`) and `BesselJ[0, x]^2 E^-x` close.
+    - Convergence is the shared certificate [Integrate`ConvergenceCertificate](#integrateconvergencecertificate), run on the whole integrand under the kernels' side conditions; a complex scale makes a Bessel or trig kernel grow like `E^(|Im b| x)` and appears in the condition (`Im[a] < Re[p] && ...`). An unproved condition is returned as a `ConditionalExpression`; a refuted one declines. No numeric quadrature is used.
+    - The two arms of a Weber-Schafheitlin `Piecewise` are each reduced (FunctionExpand, Refine) under their own side `q < 1` / `q > 1`: `Integrate[BesselJ[0, a x] Sin[b x]/x, {x, 0, Infinity}, Assumptions -> a > 0 && b > 0]` is `Piecewise[{{ArcSin[b/a], b^2/a^2 < 1}, {Pi/2, b^2/a^2 > 1}}, Pi/2]`.
     - Example: `Integrate[BesselJ[nu, a x] E^(-p x), {x, 0, Infinity}, Assumptions -> a > 0 && p > 0 && nu > 0]` closes.
   - Kummer's Fourier series (definite, `{x, 0, 1}`, Automatic only): `LogGamma[x]`
     (or `Log[Gamma[x]]`, or the reflected `LogGamma[1 - x]`) times a trigonometric
@@ -2940,7 +2943,11 @@ monotonically down.
   - `"TrigPower"` — `Sin[x]^m Cos[x]^n` over a canonical trig interval
     (`Integrate\`TrigPower[f, {x, 0, c}]`): over `[0, Pi/2]` it is
     `Beta[(m+1)/2, (n+1)/2]/2`; over `[0, Pi]`/`[0, 2Pi]` the standard parity
-    multipliers apply (an odd power integrates to `0`).
+    multipliers apply (an odd power integrates to `0`).  The parity rules hold
+    only when every quarter-period piece converges, so the stage first runs
+    the convergence certificate: `Integrate[Sin[x]^(-3/2) Cos[x], {x, 0, Pi}]`
+    diverges (idiv, unevaluated), and `Integrate[Sin[x]^a Cos[x], {x, 0, Pi}]`
+    is `ConditionalExpression[0, Re[a] > -1]`.
     Under Automatic, `Beta`, `TrigPower` and the Mellin/Ramanujan method
     (below) — all deterministic and correct-by-construction, gated by a cheap
     interval/shape test — run **before** Newton-Leibniz (confidence-first
@@ -2984,11 +2991,24 @@ monotonically down.
     (after residue and Newton-Leibniz). See **Differentiation under the integral
     sign** below.
   - `"SinPowerMonomial"` — `Sin[r x]^k / x^m` on `[0, Infinity)` (the ssp
-    family); `Integrate\`SinPowerMonomial[f, {x, 0, Infinity}]`.
+    family); `Integrate\`SinPowerMonomial[f, {x, 0, Infinity}]`.  The
+    TrigReduce/Mellin sum is an analytic continuation in `s = 1 - m`, so the
+    stage first proves convergence (at 0: `m < k + 1`; at Infinity: `m > 1`,
+    or `m = 1` with odd `k`): `Sin[x]/x^3`, `Sin[x]^2/x^4`, `Sin[x]^3/x^5` and
+    `Sin[x]^2/x` diverge (idiv, unevaluated).
   - `"OscillatoryPower"` — Fresnel-type `Cos[b x^n]` / `Sin[b x^n]` on
-    `[0, Infinity)`; `Integrate\`OscillatoryPower[f, {x, 0, Infinity}]`.
+    `[0, Infinity)`; `Integrate\`OscillatoryPower[f, {x, 0, Infinity}]`.  An
+    exponential kernel `E^(c x^n)` has its strip decided from `Re c` and
+    `Im c`: decay (`Re c < 0`) needs `Re s > 0`, a pure oscillation
+    (`Re c = 0`, `c != 0`) needs `0 < Re s < n`; a symbolic `c = I r` gives the
+    condition `Element[r, Reals] && r != 0`.  `Integrate[Exp[I x^2], {x, 0,
+    Infinity}]` is `(1/2 + I/2) Sqrt[Pi]/Sqrt[2]` with no condition (it was
+    conditioned on `-I > 0`, with `Greater::nord`).
   - `"RationalLog"` — `R(x) Log[x]^n` on `[0, Infinity)` for a proper rational
-    `R` with negative-real-axis poles; `Integrate\`RationalLog[f, {x, 0, Infinity}]`.
+    `R` whose poles lie on the negative real axis, each linear factor of any
+    slope (`(alpha x + beta)^-p = alpha^-p (x + beta/alpha)^-p`, `beta/alpha >
+    0`); `Integrate\`RationalLog[f, {x, 0, Infinity}]`.  Convergence is proved
+    first: `R` must decay like `x^-2` (`Log[x]/(x + 1)` diverges).
   - `"RamanujanMasterTheorem"` (alias `"Mellin"`) — half-line `∫₀^∞ x^{s-1} f(x) dx`
     by the Mellin-transform / Ramanujan Master Theorem method;
     `Integrate\`RamanujanMasterTheorem[f, {x, 0, Infinity}]`. Under Automatic it
@@ -3013,6 +3033,13 @@ monotonically down.
     `a,c>0` gated separately so the scaled `a/c>0` discharges, `Re s>1` when `z=1`
     else `Re s>0`) — e.g. `E^(-a x) x^(s-1)/(1-E^(-x))` → `Gamma[s] HurwitzZeta[s, a]`.
     Each gate is proved from Assumptions; correct-by-construction, no NIntegrate.
+    Every family's value is also passed through the shared convergence
+    certificate (the Laplace-Bessel identity holds only for `Re nu > -1`:
+    `E^(-x) BesselJ[-7/5, x]` diverges at 0 and is left unevaluated; a symbolic
+    `nu` gives `ConditionalExpression[..., Re[nu] > -1]`; a negative integer
+    order is reflected, `J_{-n} = (-1)^n J_n`).  The three families the
+    certificate cannot read (`E^(-A Cosh[x])`, the essential `E^(-B/x)` at 0,
+    the Lerch denominator) rely on their own complete gates.
     Under Automatic it runs after Ramanujan, before Newton-Leibniz.  (The Euler
     finite-interval generalization `x^(a-1)(1-x)^(b-1)(alpha+beta x)^e` on `[0,1]`
     → `alpha^e Beta[a,b] Hypergeometric2F1[-e, a, a+b, -beta/alpha]` runs under the
@@ -5356,6 +5383,46 @@ Regression coverage: `tests/test_mathar_regressions.c`; corpus: `tests/MatharDef
   sign uses the real ArcTan form.
 
 **Wave 5 (2026-11).** Definite integrals of `Floor`, `Ceiling`, `IntegerPart`, `FractionalPart` and `Round` of an argument linear in `x` over a finite numeric range are split at the jumps (`Integrate[Floor[x], {x, 0, 3}]` is 3). A divergent even integrand over the whole line reports one `Integrate::idiv`, naming the user's interval.
+
+## Integrate`ConvergenceCertificate
+
+`Integrate`ConvergenceCertificate[f, {x, a, b}]` proves or refutes the
+convergence of `Integrate[f, {x, a, b}]` and returns `True`, `False`, the
+convergence condition, or `Undecided`.  It is the shared certificate every
+closed-form definite method (SinPowerMonomial, RationalLog, TrigPower,
+IntegralRepresentation, MeijerConvolution, the Beta divergence report)
+consults before returning a value, because their formulas are analytic
+continuations that stay finite where the integral diverges
+(`src/calculus/integrate_converge.c`).
+
+- **Finite points** (each finite endpoint and each interior singularity --
+  the real zeros of the base of a negative or non-integer power, of a `Log`
+  argument, the poles of `Tan`/`Sec`/`Cot`/`Csc`, the argument of `BesselY` /
+  `BesselK`): the leading order `f ~ C (x - c)^p Log^k`, from the first
+  non-vanishing derivative of an analytic factor, the exponent of a power,
+  `J_nu ~ z^nu` (`J_{-n} ~ z^n`), `Y_nu, K_nu ~ z^(-|Re nu|)` (`Log` at
+  `nu = 0`).  Integrable iff `Re p > -1` (or `p = -1` with `k < -1`).
+- **Infinity**: `f ~ x^P Log^K W`, with `W` the product of the exponential,
+  trig and hyperbolic factors and the Hankel surrogates of the Bessel
+  functions (`J ~ Cos[z - nu Pi/2 - Pi/4]`, `Y ~ Sin[...]`, `K ~ E^-z`).
+  `TrigToExp[W]` is a sum of `C_j E^(H_j(x))`; terms with the same phase are
+  combined (so `J0 J1` has no mean term), and each is decided by the real
+  part of its leading coefficient: decay converges, growth diverges, and a
+  pure oscillation of phase degree `d` converges iff `Re P < d - 1` (the
+  non-oscillating term needs `Re P < -1`).  So `Sin[x]/x` and `E^(I x^2)`
+  converge, `Sin[x]^2/x`, `J0(x)^2` and `x E^(I x^2)` do not.
+- Undecided comparisons become the condition, reduced under `Assumptions`
+  (`E^(-a x)` → `Re[a] > 0`, `E^(-x) BesselJ[nu, x]` → `Re[nu] > -1`,
+  `E^(-p x) BesselJ[nu, a x]` → `Re[nu] > -1 && Im[a] < Re[p] && ...`).
+  A bound that is not exact (a lower bound for an order, an upper bound for a
+  growth) proves convergence but never divergence, so `False` is a proof.
+- `"SideConditions" -> c`: conditions known to hold for the integrand's
+  representation (`Re[a] > 0` for `(a + x^2)^-r`), used only to locate its
+  singular points.
+- A method that proves divergence records it; the definite cascade then
+  emits `Integrate::idiv` and stops, so `Integrate[x^(a-1) (1-x)^(b-1), {x,
+  0, 1}, Assumptions -> a < 0]` is unevaluated in milliseconds (it spent 67 s
+  in the later stages before).
 
 ## Integrate`IntRationalLogPart
 
