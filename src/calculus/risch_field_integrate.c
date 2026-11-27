@@ -40,7 +40,7 @@
  * that v contributes to a proper fraction — derived from the input, no cap. */
 static long rt_var_mult_at_zero(Expr* p, Expr* v) {
     long a = 0;
-    Expr* cl = rt_eval2("CoefficientList", expr_copy(p), expr_copy(v));
+    Expr* cl = rt_coefficient_list(expr_copy(p), expr_copy(v));
     if (cl && cl->type == EXPR_FUNCTION
         && cl->data.function.head->type == EXPR_SYMBOL
         && cl->data.function.head->data.symbol.name == intern_symbol("List")) {
@@ -2338,7 +2338,7 @@ static int rt_limited_field_integrate_std(Expr* r, RtTower* T, long L, Expr* x, 
 static Expr* rt_int_hyperexp_poly(Expr* num, Expr* den, RtTower* T, long L, Expr* x) {
     Expr* t = T->t[L];
     long a = 0;
-    Expr* cl = rt_eval2("CoefficientList", expr_copy(den), expr_copy(t));
+    Expr* cl = rt_coefficient_list(expr_copy(den), expr_copy(t));
     if (cl && cl->type == EXPR_FUNCTION
         && cl->data.function.head->type == EXPR_SYMBOL
         && cl->data.function.head->data.symbol.name == intern_symbol("List")) {

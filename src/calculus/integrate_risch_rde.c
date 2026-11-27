@@ -1066,7 +1066,7 @@ static Expr* rc_den(Expr* e, RdeCtx* C) {
  * order at tau = 0); 0 when p == 0 or tau does not divide p. */
 static long rc_ord_tau(Expr* p, RdeCtx* C) {
     if (rt_is_zero(p)) return 0;
-    Expr* cl = rt_eval2("CoefficientList", expr_copy(p), expr_copy(C->tau));
+    Expr* cl = rt_coefficient_list(expr_copy(p), expr_copy(C->tau));
     long o = 0;
     if (cl && cl->type == EXPR_FUNCTION
         && cl->data.function.head->type == EXPR_SYMBOL

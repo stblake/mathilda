@@ -1004,7 +1004,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
     if (ok) {
         /* a = multiplicity of t in den (first nonzero t-coefficient). */
         long a = 0;
-        Expr* cl = rt_eval2("CoefficientList", expr_copy(den), expr_copy(tsym));
+        Expr* cl = rt_coefficient_list(expr_copy(den), expr_copy(tsym));
         if (cl && cl->type == EXPR_FUNCTION
             && cl->data.function.head->type == EXPR_SYMBOL
             && cl->data.function.head->data.symbol.name == intern_symbol("List")) {

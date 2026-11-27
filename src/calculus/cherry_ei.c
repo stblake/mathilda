@@ -392,8 +392,8 @@ static Expr* rt_cherry_ei_conjpair_nf(Expr* f, Expr* v, Expr* g, Expr* a0, Expr*
                 (Expr*[]){ expr_copy(rd), expr_copy(chs), mk_int(0) }, 3);     /* chs^0 part */
             Expr* B = rt_eval_call("Coefficient",
                 (Expr*[]){ rd, expr_copy(chs), mk_int(1) }, 3);                /* adopts rd; chs^1 part */
-            Expr* clA = A ? rt_eval2("CoefficientList", A, expr_copy(x)) : NULL;
-            Expr* clB = B ? rt_eval2("CoefficientList", B, expr_copy(x)) : NULL;
+            Expr* clA = A ? rt_coefficient_list(A, expr_copy(x)) : NULL;   /* NULL: not polynomial */
+            Expr* clB = B ? rt_coefficient_list(B, expr_copy(x)) : NULL;
             Expr* allc = (clA && clB) ? rt_eval2("Join", clA, clB) : NULL;     /* adopts clA, clB */
             if (!allc) { if (clA) expr_free(clA); if (clB) expr_free(clB); }
             Expr* eqs = allc ? rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
@@ -678,14 +678,16 @@ Expr* rt_cherry_ei(Expr* f, Expr* x) {
          * unknowns EXPLICITLY (the ansatz syms) rather than via SolveAlways —
          * SolveAlways would also try to solve for any symbolic PARAMETER in the
          * integrand (e.g. the `a` in E^((x^4+a)/x^2)), which corrupts the system. */
-        Expr* clist = rt_eval2("CoefficientList", rnum, expr_copy(x));   /* adopts rnum */
-        Expr* eqs = rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
-            (Expr*[]){ clist, mk_int(0) }, 2));                          /* {c_i == 0} */
-        Expr** ul = malloc((nsym ? nsym : 1) * sizeof(Expr*));
-        for (size_t jj = 0; jj < nsym; jj++) ul[jj] = expr_copy(syms[jj]);
-        Expr* unklist = expr_new_function(mk_sym("List"), ul, nsym);
-        free(ul);
-        sol = rt_eval2("Solve", eqs, unklist);
+        Expr* clist = rt_coefficient_list(rnum, expr_copy(x));   /* adopts rnum; NULL: not polynomial */
+        if (clist) {
+            Expr* eqs = rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
+                (Expr*[]){ clist, mk_int(0) }, 2));                      /* {c_i == 0} */
+            Expr** ul = malloc((nsym ? nsym : 1) * sizeof(Expr*));
+            for (size_t jj = 0; jj < nsym; jj++) ul[jj] = expr_copy(syms[jj]);
+            Expr* unklist = expr_new_function(mk_sym("List"), ul, nsym);
+            free(ul);
+            sol = rt_eval2("Solve", eqs, unklist);
+        }
     }
 
     /* 6. Assemble the answer from the solution and diff-back verify. */
@@ -807,7 +809,7 @@ Expr* rt_cherry_exp_multiterm(Expr* f, Expr* x) {
         && rt_find_exp_of_x(F, x) == NULL && rt_find_log_of_x(F, x) == NULL;
     long a = -1; Expr* lc = NULL;
     if (shape) {
-        Expr* cl = rt_eval2("CoefficientList", expr_copy(den), expr_copy(t));
+        Expr* cl = rt_coefficient_list(expr_copy(den), expr_copy(t));
         if (cl && cl->type == EXPR_FUNCTION && rt_head_is(cl, "List")) {
             size_t nz = 0;
             for (size_t i = 0; i < cl->data.function.arg_count; i++)

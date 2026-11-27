@@ -300,17 +300,21 @@ Expr* rt_cherry_dilog(Expr* f, Expr* x) {
         vl[nr] = expr_copy(x);
         Expr* varlist = expr_new_function(mk_sym("List"), vl, nr + 1);
         free(vl);                       /* List copied the element pointers */
-        Expr* clist = rt_eval2("CoefficientList", rnum, varlist);      /* adopts both */
-        Expr* threaded = rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
-            (Expr*[]){ rt_eval1("Flatten", clist), mk_int(0) }, 2));
-        /* drop the trivially-true equations (a vanishing coefficient Threads to
-         * `True`); Solve returns unevaluated if any `True` is left in the list. */
-        Expr* eqs = rt_eval2("DeleteCases", threaded, expr_new_symbol("True"));
-        Expr** ul = malloc((nc ? nc : 1) * sizeof(Expr*));
-        for (size_t i = 0; i < nc; i++) ul[i] = expr_copy(syms[i]);
-        Expr* unklist = expr_new_function(mk_sym("List"), ul, nc);
-        free(ul);
-        sol = rt_eval2("Solve", eqs, unklist);
+        /* NULL when rnum is not polynomial in {u_k, x} (a radical of a kernel
+         * survives the substitution): the ansatz does not apply */
+        Expr* clist = rt_coefficient_list(rnum, varlist);              /* adopts both */
+        if (clist) {
+            Expr* threaded = rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
+                (Expr*[]){ rt_eval1("Flatten", clist), mk_int(0) }, 2));
+            /* drop the trivially-true equations (a vanishing coefficient Threads to
+             * `True`); Solve returns unevaluated if any `True` is left in the list. */
+            Expr* eqs = rt_eval2("DeleteCases", threaded, expr_new_symbol("True"));
+            Expr** ul = malloc((nc ? nc : 1) * sizeof(Expr*));
+            for (size_t i = 0; i < nc; i++) ul[i] = expr_copy(syms[i]);
+            Expr* unklist = expr_new_function(mk_sym("List"), ul, nc);
+            free(ul);
+            sol = rt_eval2("Solve", eqs, unklist);
+        }
     }
 
     /* 6. assemble and PowerExpand diff-back verify. */

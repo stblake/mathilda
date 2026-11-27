@@ -173,6 +173,29 @@ static void test_cherry_li_declines(void) {
     assert_declines("x^3/Log[x^3-x]");      /* reducible w -> product args     */
 }
 
+/* A radical of the log kernel (Sqrt[x + Log[x]] is Sqrt[t + x] in t = Log[x])
+ * is outside every Cherry ansatz.  Their probes used to hand that
+ * non-polynomial to CoefficientList, whose CoefficientList::poly reached the
+ * user and fired an enclosing Check[] (rt_coefficient_list now tests
+ * PolynomialQ first).  Each must decline or answer with no message. */
+static void test_cherry_no_coefficientlist_leak(void) {
+    static const char* const cases[] = {
+        "Integrate[Sqrt[x + Log[x]], x, Method -> \"RischTranscendental\"]",
+        "Integrate[Sqrt[x + Log[x]], x]",
+        "Integrate[Sqrt[Log[x]], x]",
+        "Integrate[Log[1 + E^x]^(1/3)/(1 + Log[1 + E^x]), x]",
+        "Integrate[x/Sqrt[1 + Log[x]], x, Method -> \"RischTranscendental\"]",
+        "Integrate[Log[x]^(1/3)/x^2, x, Method -> \"RischTranscendental\"]" };
+    char buf[512];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        /* Integrate::nonelem is a genuine certificate, not the leak */
+        snprintf(buf, sizeof buf,
+            "Quiet[Check[%s; \"clean\", \"msg\", {CoefficientList::poly}], {Integrate::nonelem}]",
+            cases[i]);
+        ASSERT_MSG(eval_is(buf, "\"clean\""), "%s: CoefficientList::poly leaked", cases[i]);
+    }
+}
+
 /* Generalized mixed exp/log kernel g = Exp[D]: f = c g'/Log[g] with g not a
  * polynomial in x (Log[g] present as a SUM, not a Log node).  The kernel is
  * discovered from the denominator, so these close where the polynomial-w
@@ -191,6 +214,7 @@ int main(void) {
     TEST(test_cherry_li_laurent);
     TEST(test_cherry_li_declines);
     TEST(test_cherry_li_kernel);
+    TEST(test_cherry_no_coefficientlist_leak);
     printf("All Cherry LogIntegral tests passed.\n");
     return 0;
 }

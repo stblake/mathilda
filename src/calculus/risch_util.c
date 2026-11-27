@@ -288,7 +288,8 @@ Expr* rt_solve_ansatz(Expr* eqn, Expr* vars, const Expr* unknowns) {
         }
     }
     if (poly) {
-        Expr* coeffs = rt_eval1("Flatten", rt_eval2("CoefficientList", expr_copy(lhs), expr_copy(vars)));
+        Expr* cl0 = rt_coefficient_list(expr_copy(lhs), expr_copy(vars));
+        Expr* coeffs = cl0 ? rt_eval1("Flatten", cl0) : NULL;
         if (coeffs && rt_head_is(coeffs, "List")) {
             /* the unknowns that actually occur; none: the identity holds ({{}})
              * or it does not ({}) */
@@ -404,11 +405,33 @@ bool rt_is_poly(Expr* e, Expr* x) {
     if (r) expr_free(r);
     return t;
 }
+/* CoefficientList[e, vars] when e is a polynomial in vars (a symbol or a List
+ * of them), NULL otherwise; adopts e and vars.
+ *
+ * The polynomial test comes FIRST, and is the point: CoefficientList of a
+ * non-polynomial emits CoefficientList::poly, a user-visible message that also
+ * fires an enclosing Check[] -- and the Cherry ansatz builders reach it on
+ * every integrand their kernel substitution leaves non-polynomial (a radical
+ * of the kernel: Sqrt[x + Log[x]] is Sqrt[t + x], Sqrt[Log[x]] is Sqrt[t]), as
+ * a probe whose only correct outcome is "this ansatz does not apply".  The
+ * Risch / Cherry probes all go through here (rde_alg_poly alone calls
+ * CoefficientList directly: its input is a polynomial by construction). */
+Expr* rt_coefficient_list(Expr* e, Expr* vars) {
+    if (!e || !vars) { if (e) expr_free(e); if (vars) expr_free(vars); return NULL; }
+    Expr* pq = rt_eval2("PolynomialQ", expr_copy(e), expr_copy(vars));
+    bool poly = rt_is_true(pq);
+    if (pq) expr_free(pq);
+    if (!poly) { expr_free(e); expr_free(vars); return NULL; }
+    Expr* cl = rt_eval2("CoefficientList", e, vars);
+    if (cl && !rt_head_is(cl, "List")) { expr_free(cl); return NULL; }
+    return cl;
+}
+
 /* Degree of a polynomial in x via Length[CoefficientList[e, x]] - 1
- * (Mathilda has no Exponent builtin).  Returns -1 if CoefficientList does
- * not reduce to a List.  Call only after rt_is_poly. */
+ * (Mathilda has no Exponent builtin).  Returns -1 when e is not a polynomial
+ * in x (checked here, so a caller need not test PolynomialQ first). */
 long rt_degree(Expr* e, Expr* x) {
-    Expr* cl = rt_eval2("CoefficientList", expr_copy(e), expr_copy(x));
+    Expr* cl = rt_coefficient_list(expr_copy(e), expr_copy(x));
     long d = -1;
     if (cl && cl->type == EXPR_FUNCTION
         && cl->data.function.head->type == EXPR_SYMBOL

@@ -326,15 +326,18 @@ Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
             for (size_t k = 0; k < nr; k++) vl[2 + k] = expr_copy(us[k]);
             Expr* varlist = expr_new_function(mk_sym("List"), vl, nr + 2);
             free(vl);
-            Expr* clist = rt_eval2("CoefficientList", rnum, varlist);
-            Expr* threaded = rt_eval1("Thread", mk_fn2("Equal",
-                rt_eval1("Flatten", clist), mk_int(0)));
-            Expr* eqs = rt_eval2("DeleteCases", threaded, mk_sym("True"));
-            Expr** ul = malloc(nc * sizeof(Expr*));
-            for (size_t i = 0; i < nc; i++) ul[i] = expr_copy(syms[i]);
-            Expr* unklist = expr_new_function(mk_sym("List"), ul, nc);
-            free(ul);
-            sol = rt_eval2("Solve", eqs, unklist);
+            /* NULL when rnum is not polynomial in the kernels: no ansatz fits */
+            Expr* clist = rt_coefficient_list(rnum, varlist);   /* adopts both */
+            if (clist) {
+                Expr* threaded = rt_eval1("Thread", mk_fn2("Equal",
+                    rt_eval1("Flatten", clist), mk_int(0)));
+                Expr* eqs = rt_eval2("DeleteCases", threaded, mk_sym("True"));
+                Expr** ul = malloc(nc * sizeof(Expr*));
+                for (size_t i = 0; i < nc; i++) ul[i] = expr_copy(syms[i]);
+                Expr* unklist = expr_new_function(mk_sym("List"), ul, nc);
+                free(ul);
+                sol = rt_eval2("Solve", eqs, unklist);
+            }
         }
     }
     if (Fk) expr_free(Fk);
