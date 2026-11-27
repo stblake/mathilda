@@ -146,7 +146,7 @@ In[1]:= Integrate[1/(x^2 + 1), {x, 0, Infinity}, Method -> "Residue"]
 Out[1]= 1/2 Pi
 
 In[2]:= Integrate[1/(x^4 + 1), {x, 0, Infinity}, Method -> "Residue"]
-Out[2]= (1/2 Pi)/Sqrt[2]
+Out[2]= Pi/(2 Sqrt[2])
 ```
 
 ### 4.2 Fourier / Jordan integrands (Family B)
@@ -212,7 +212,7 @@ arithmetic:
 ```mathematica
 In[1]:= Integrate[Cos[k*x]/(x^2 + a^2), {x, -Infinity, Infinity},
           Assumptions -> {a > 0, k > 0}, Method -> "Residue"]
-Out[1]= (Pi E^(-a k))/a
+Out[1]= Pi/(a E^(a k))
 ```
 
 **Principal value — a removable pole on the axis.** `Sin[x]/x` has a *removable*
@@ -234,7 +234,7 @@ two horizontal edges differ by the constant factor \(1 - e^{2\pi i a}\). With
 ```mathematica
 In[1]:= Integrate[Exp[a*x]/(Exp[x] + 1), {x, -Infinity, Infinity},
           Assumptions -> 0 < a < 1, Method -> "Residue"]
-Out[1]= Pi Csc[Pi a]
+Out[1]= Pi Csc[a Pi]
 ```
 
 **Sector wedge — a symbolic exponent.** \(1/(1+x^n)\) on the half-line closes into
@@ -266,7 +266,20 @@ In[1]:= Integrate[Sqrt[x]/(x^2 + 1), {x, 0, Infinity}, Method -> "Residue"]
 Out[1]= Pi/Sqrt[2]
 
 In[2]:= Integrate[1/(1 + x^3), {x, 0, Infinity}, Method -> "Residue"]
-Out[2]= (2/3 Pi)/Sqrt[3]
+Out[2]= (2 Pi)/(3 Sqrt[3])
+```
+
+**Logarithmic weights.** A logarithm is a branch cut rather than a pole, but the
+classical exercises still close: a logarithm against a double pole, and a
+\(\log(1+x^2)\) whose branch points \(x = \pm i\) lie on the closing contour.
+Their values are the textbook \(-\pi/4\) and \(\pi\log 2\):
+
+```mathematica
+In[1]:= Integrate[Log[x]/(x^2 + 1)^2, {x, 0, Infinity}, Method -> "Residue"]
+Out[1]= -1/4 Pi
+
+In[2]:= Integrate[Log[1 + x^2]/(1 + x^2), {x, 0, Infinity}, Method -> "Residue"]
+Out[2]= Pi Log[2]
 ```
 
 ---
@@ -313,24 +326,6 @@ Jordan integral.
 
 - **Improper or periodic ranges only.** The method needs a closing contour, so a
   generic finite range is declined (see [§3](#3-invoking-the-method)).
-
-- **Logarithmic integrands are largely out of scope.** The keyhole engine carries
-  a single branch *power* \(x^p\), not the \(\log\)-weighted integrands whose
-  keyhole picks up a \((\log)^2\) or a squared pole. Both of these return
-  unevaluated:
-
-  ```mathematica
-  In[1]:= Integrate[Log[x]/(x^2 + 1)^2, {x, 0, Infinity}, Method -> "Residue"]
-  Out[1]= Integrate[Log[x]/(1 + x^2)^2, {x, 0, Infinity}, Method -> "Residue"]
-
-  In[2]:= Integrate[Log[1 + x^2]/(1 + x^2), {x, 0, Infinity}, Method -> "Residue"]
-  Out[2]= Integrate[Log[1 + x^2]/(1 + x^2), {x, 0, Infinity}, Method -> "Residue"]
-  ```
-
-  The first pairs a logarithm with a double pole; the second has branch points at
-  \(x = \pm i\) *on* the closing contour. Both are classical residue exercises, but
-  outside the families this method recognises — a natural direction for a future
-  extension.
 
 - **Undetermined parameter signs are refused.** A symbolic parameter that
   `Assumptions` leaves two-sided unbounded cannot be classified against the
