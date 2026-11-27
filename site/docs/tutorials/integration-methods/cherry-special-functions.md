@@ -115,11 +115,11 @@ In[1]:= Integrate[Exp[-x^2], x]
 Out[1]= 1/2 Sqrt[Pi] Erf[x]
 
 In[2]:= Integrate[Exp[x^2], x]
-Out[2]= (1/2*I) Sqrt[Pi] Erf[-I x]
+Out[2]= 1/2 Sqrt[Pi] Erfi[x]
 ```
 
-`Out[2]` is the imaginary-error-function form
-\(\tfrac{\sqrt\pi}{2}\,\mathrm{erfi}(x)\) written through `Erf`; differentiating
+`Out[2]` is the imaginary error function,
+\(\tfrac{\sqrt\pi}{2}\,\mathrm{erfi}(x)\) (`Erfi`); differentiating
 recovers \(e^{x^2}\) exactly. The engine that decided **False** for
 `Risch`ElementaryIntegralQ[Exp[x^2], x]` is the very one that now supplies the
 closed form — the decision and the construction are two faces of Cherry's theory.
@@ -139,25 +139,28 @@ Out[1]= LogIntegral[x]
 
 The prime-counting connection makes the next one memorable — the density
 \(x/\log x\) of the prime number theorem integrates to \(\operatorname{li}(x^2)\),
-found by Cherry's degree-1 \(\Sigma\)-decomposition over the generator \(w = x\):
+found by Cherry's degree-1 \(\Sigma\)-decomposition over the generator \(w = x\).
+Mathilda writes it as \(\operatorname{Ei}(2\log x)\), which is
+\(\operatorname{li}(x^2)\) for \(x > 0\) and differentiates to \(x/\log x\) everywhere:
 
 ```mathematica
 In[2]:= Integrate[x/Log[x], x]
-Out[2]= LogIntegral[x^2]
+Out[2]= ExpIntegralEi[2 Log[x]]
 ```
 
 And the two special functions meet: \(\operatorname{li}\) and
 \(\operatorname{Ei}\) are related by \(\operatorname{li}(x) =
 \operatorname{Ei}(\log x)\), which the engine uses to split a mixed integrand
-into an elementary piece plus an \(\mathrm{Ei}\) of a logarithm:
+into an elementary piece plus an \(\mathrm{Ei}\) of a logarithm, that is, an
+\(\operatorname{li}\):
 
 ```mathematica
 In[3]:= Integrate[1/Log[x]^2, x]
-Out[3]= -x/Log[x] + ExpIntegralEi[Log[x]]
+Out[3]= -x/Log[x] + LogIntegral[x]
 ```
 
 Differentiating back, \(\frac{d}{dx}\!\left(-x/\log x +
-\operatorname{Ei}(\log x)\right) = 1/\log^2 x\). ✓
+\operatorname{li}(x)\right) = 1/\log^2 x\). ✓
 
 ---
 
@@ -209,7 +212,7 @@ Out[2]= -PolyLog[2, -x]
 
 ```mathematica
 In[3]:= Integrate[Log[x]/(1 - x), x]
-Out[3]= PolyLog[2, -(-1 + x)]
+Out[3]= PolyLog[2, 1 - x]
 
 In[4]:= Integrate[Log[x]/(1 + x), x]
 Out[4]= Log[x] Log[1 + x] + PolyLog[2, -x]
@@ -226,15 +229,21 @@ Out[4]= Log[x] Log[1 + x] + PolyLog[2, -x]
 
 Cherry's class is finite: \(\mathrm{erf}\), \(\mathrm{Ei}\), \(\mathrm{li}\),
 \(\mathrm{Si}\), \(\mathrm{Ci}\), the Fresnel integrals, and the dilogarithm.
-Integrands whose antiderivative needs something *outside* this class — a genuine
-iterated exponential, say — are still returned unevaluated, honestly:
+The class reaches further than it looks: an iterated exponential such as
+\(e^{e^x}\) is inside it, because \(u = e^x\) turns the integral into
+\(\int e^u/u\,du = \operatorname{Ei}(u)\). Integrands whose antiderivative needs
+something genuinely *outside* the class — the power tower \(x^x\), say — are
+returned unevaluated, honestly:
 
 ```mathematica
 In[1]:= Integrate[Exp[Exp[x]], x]
-Out[1]= Integrate[E^E^x, x]
+Out[1]= ExpIntegralEi[E^x]
+
+In[2]:= Integrate[x^x, x]
+Out[2]= Integrate[x^x, x]
 ```
 
-There is no closed form for \(\int e^{e^x}\,dx\) in elementary functions *or*
+There is no closed form for \(\int x^x\,dx\) in elementary functions *or*
 Cherry's special functions, and Mathilda declines to invent one. This is the same
 discipline as the Risch decision procedure: a result is emitted only behind a
 proof, and silence is the correct answer when no proof exists.
