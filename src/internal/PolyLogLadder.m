@@ -1,8 +1,19 @@
 (* PolyLogLadder.m -- polylogarithmic antiderivatives of R(x) Log[a x + b]^k.
 
    Loaded lazily by the Integrate cascade stage "PolyLogLadder"
-   (src/calculus/integrate_polylog.c).  All symbols are fully qualified in the
-   PolyLogLadder` context; the file is not a package.
+   (try_polylogladder in src/calculus/integrate.c), which calls
+   PolyLogLadder`Integrate[f, x].  The file is not a package: the entry points
+   are fully qualified in the PolyLogLadder` context.
+
+   SCOPING.  The body is read with $ContextPath = {"System`"} inside
+   Begin["PolyLogLadder`Private`"] (restored at the end of the file), so every
+   unqualified symbol -- pattern variables, Module locals, and the iterators of
+   Sum / Do / Table -- is a PolyLogLadder`Private` symbol.  The file is loaded
+   lazily, after the user's input has been parsed, so without this an iterator
+   named like a user symbol is the user's symbol: Sum[..., {t, 0, k - 1}] in
+   SimpleLog then ran over the t inside the pole c = -1/t of
+   Integrate[Log[1 + t x]/(1 + x^2), x], and the stage declined (the same
+   integrand closed with the parameter named s).
 
    CLASS.  f = R0(x) + Sum_i Sum_k R_ik(x) Log[w_i]^k, where every R is a
    rational function of x and every w_i = a_i x + b_i is LINEAR in x (a single
@@ -28,14 +39,19 @@
    d/dW Log[1 - W/c] = 1/(W - c), so every term differentiates back exactly.
    The C stage re-checks the result by differentiation regardless.
 
-   TRIG ROUTE.  A polynomial in x times a rational function of trig/hyperbolic
-   functions of linear arguments (x^2 Csc[x], x/(1 + E^x) Cos[x], ...) is
-   rewritten with TrigToExp and handed to the exponential-tower Risch stage,
-   whose polylogarithm ladder (cherry_polylog_exp.c) closes it.  Without the
-   rewrite that ladder never sees trig input.
+   TRIG ROUTE (TrigRun).  A polynomial in x times a rational function of
+   trig/hyperbolic functions and exponentials of linear arguments (x^2 Csc[x],
+   x/(1 + E^x) Cos[x], ...) is rewritten with TrigToExp in one exponential
+   kernel T = E^(base x) and closed HERE, by partial fractions in T and the
+   exponential polylogarithm ladder (see the comment above TrigRun); nothing is
+   handed to another stage.
 
    Returns the antiderivative, or $Failed when the integrand is outside the
    class (the stage then declines and the cascade continues). *)
+
+PolyLogLadder`plSavedContextPath = $ContextPath;
+$ContextPath = {"System`"};
+Begin["PolyLogLadder`Private`"];
 
 PolyLogLadder`$maxDenDegree = 4;
 
@@ -80,12 +96,13 @@ PolyLogLadder`Ladder[R_, W_, k_] := Catch[Module[
   If[! PolynomialQ[num, W] || ! PolynomialQ[den, W], Return[$Failed]];
   poly = PolynomialQuotient[num, den, W];
   rem = PolynomialRemainder[num, den, W];
-  (* polynomial part *)
-  poly = Expand[poly];
-  Do[
-    If[Coefficient[poly, W, n] =!= 0,
-      res += Coefficient[poly, W, n] PolyLogLadder`PowLog[n, k, W]],
-    {n, 0, Exponent[poly, W]}];
+  (* polynomial part, over its coefficient list: a proper R has quotient 0,
+     whose Exponent is -Infinity -- not a Do bound (Do::iterb) *)
+  With[{pc = CoefficientList[Expand[poly], W]},
+    Do[
+      If[pc[[n + 1]] =!= 0,
+        res += pc[[n + 1]] PolyLogLadder`PowLog[n, k, W]],
+      {n, 0, Length[pc] - 1}]];
   If[PolyLogLadder`ZeroQ[rem], Return[res]];
   If[Exponent[den, W] == 0, Return[res + PolyLogLadder`PowLog[0, k, W] rem/den]];
   roots = PolyLogLadder`RootsMult[den, W];
@@ -542,10 +559,6 @@ PolyLogLadder`Integrate[f_, x_Symbol] := Module[{r},
    Each identity differentiates back exactly; the stage re-checks the result
    by differentiation regardless.
    --------------------------------------------------------------------------- *)
-
-PolyLogLadder`plSavedContextPath = $ContextPath;
-$ContextPath = {"System`"};
-Begin["PolyLogLadder`Private`"];
 
 PolyLogLadder`PLRatQ[e_, t_] := With[{tg = Together[e]},
   PolynomialQ[Numerator[tg], t] && PolynomialQ[Denominator[tg], t]];

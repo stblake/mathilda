@@ -57,9 +57,42 @@ static void test_log_ladder(void) {
     check_antideriv("Log[x]/(1 + x)^3");
     check_antideriv("(1 + x^2) Log[2 x + 1]^2/(x^2 - 3)");
     check_antideriv("Log[x]/(x^3 + 1) + Log[1 - x]/x");
-    /* symbolic parameter */
-    check_eq("Module[{F = Integrate[Log[1 + t x]/(1 + x^2), x]}, "
-             "Chop[N[(D[F, x] - Log[1 + t x]/(1 + x^2)) /. {x -> 37/100, t -> 1/3}, 20], 10^-12]]", "0");
+    /* symbolic parameter.  The FreeQ guard matters: D of an unevaluated
+     * Integrate is the integrand, so without it a DECLINE passed this check --
+     * which hid that the package's Sum iterator t captured the user's t. */
+    check_eq("Module[{F = Integrate[Log[1 + t x]/(1 + x^2), x]}, If[!FreeQ[F, Integrate], \"open\", "
+             "Chop[N[(D[F, x] - Log[1 + t x]/(1 + x^2)) /. {x -> 37/100, t -> 1/3}, 20], 10^-12]]]", "0");
+}
+
+/* The package is read in a private context: no pattern variable, Module local
+ * or Sum/Do iterator of PolyLogLadder.m may be the user's symbol.  Parameters
+ * named like the package's own names (t, c, k, n, j, b, m, W) must integrate
+ * exactly as a neutral name does. */
+static void test_ladder_scoping(void) {
+    const char* const names[] = { "t", "c", "k", "n", "j", "b", "m", "W", "s" };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        const char* p = names[i];
+        snprintf(buf, sizeof buf,
+                 "Module[{F = Integrate[Log[1 + %s x]/(1 + x^2), x]}, If[!FreeQ[F, Integrate], \"open\", "
+                 "Chop[N[(D[F, x] - Log[1 + %s x]/(1 + x^2)) /. {x -> 37/100, %s -> 1/3}, 20], 10^-12]]]",
+                 p, p, p);
+        check_eq(buf, "0");
+        snprintf(buf, sizeof buf,
+                 "Module[{F = Integrate[Log[x]^2/(x - %s), x]}, If[!FreeQ[F, Integrate], \"open\", "
+                 "Chop[N[(D[F, x] - Log[x]^2/(x - %s)) /. {x -> 37/100, %s -> 5/3}, 20], 10^-12]]]",
+                 p, p, p);
+        check_eq(buf, "0");
+    }
+    /* Log[x]/(x - c) hit $RecursionLimit (c captured) both pinned and in the
+     * Automatic cascade; it is the one-step ladder */
+    check_eq("Integrate[Log[x]/(x - c), x, Method -> \"PolyLogLadder\"]",
+             "Log[x] Log[1 - x/c] + PolyLog[2, x/c]");
+    check_eq("Integrate[Log[x]/(x - c), x]", "Log[x] Log[1 - x/c] + PolyLog[2, x/c]");
+    /* a proper rational part has polynomial quotient 0: no Do::iterb from the
+     * package's polynomial-part loop when it is called directly */
+    check_eq("Check[PolyLogLadder`Run[Log[x]/(x - c), x], \"msg\"]",
+             "Log[x] Log[1 - x/c] + PolyLog[2, x/c]");
 }
 
 static void test_trig_route(void) {
@@ -367,6 +400,7 @@ int main(void) {
     core_init();
 
     TEST(test_log_ladder);
+    TEST(test_ladder_scoping);
     TEST(test_trig_route);
     TEST(test_log_trig);
     TEST(test_definite);
