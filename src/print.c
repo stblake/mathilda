@@ -317,6 +317,17 @@ static bool g_print_output_form = false;
  * Set by those entry points only. */
 static bool g_apply_formats = false;
 static int g_format_depth = 0;
+/* > 0 while printing inside HoldPattern[...]: a held left-hand side is a
+ * pattern, not a value, so no display rule applies to it -- after
+ * Format[a[t_]] := ToString[t] <> " deg", FormatValues[a] showed the stored
+ * HoldPattern[a[t_]] as HoldPattern["t_ deg"], the rule applied to its own
+ * left-hand side. */
+static int g_held_pattern_depth = 0;
+
+static bool is_hold_pattern(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_HoldPattern;
+}
 #define FORMAT_DEPTH_LIMIT 256
 
 /* The display rewrite of e under its symbol's FormatValues, its right-hand
@@ -330,6 +341,7 @@ static int g_format_depth = 0;
  * MakeBoxes[f[...], FormatType_] twin of a plain rule is never used here:
  * its FormatType is a pattern, not the form.) */
 static Expr* format_value_rewrite(Expr* e, const char* form) {
+    if (g_held_pattern_depth > 0) return NULL;
     const Expr* k = e;
     while (k->type == EXPR_FUNCTION) k = k->data.function.head;
     if (k->type != EXPR_SYMBOL) return NULL;
@@ -1400,7 +1412,15 @@ static bool print_complex_rational_im_inputform(Expr* e) {
     return true;
 }
 
+static void print_standard_impl(Expr* e, int parent_prec);
 static void print_standard(Expr* e, int parent_prec) {
+    bool hp = is_hold_pattern(e);
+    if (hp) g_held_pattern_depth++;
+    print_standard_impl(e, parent_prec);
+    if (hp) g_held_pattern_depth--;
+}
+
+static void print_standard_impl(Expr* e, int parent_prec) {
     if (!e) { printf("Null"); return; }
     /* Format[...] display rules. A rewrite is itself displayed (and so
      * formatted again: Format[a[x_]] := b[x], Format[b[x_]] := 9 shows 9); a
@@ -3345,7 +3365,15 @@ static void print_tex_factor_sep(const Expr* next) {
     printf(tex_leads_with_digit(next) ? "\\ " : " ");
 }
 
+static void print_tex_impl(Expr* e, int parent_prec);
 static void print_tex(Expr* e, int parent_prec) {
+    bool hp = is_hold_pattern(e);
+    if (hp) g_held_pattern_depth++;
+    print_tex_impl(e, parent_prec);
+    if (hp) g_held_pattern_depth--;
+}
+
+static void print_tex_impl(Expr* e, int parent_prec) {
     if (!e) { printf("\\text{Null}"); return; }
 
     if (e->type == EXPR_INTEGER || e->type == EXPR_REAL || e->type == EXPR_BIGINT

@@ -113,6 +113,15 @@ static void test_wave4_g4_assignment(void) {
     audit_run("Format[kg4[x_]] := x + 1");
     audit_chk("FormatValues#1", "Format[kg4[x_]] =.", "Null");
     audit_chk("FormatValues#1", "FormatValues[kg4]", "{}");
+    /* a format rule is not applied to the held left-hand side of a stored rule
+     * (FormatValues showed HoldPattern["t_ deg"]); the value itself still
+     * formats */
+    audit_run("ClearAll[ang5]; Format[ang5[t_]] := ToString[t] <> \" deg\"");
+    audit_chk("FormatValues#2", "StringContainsQ[ToString[FormatValues[ang5]], \"HoldPattern[ang5[t_]]\"]", "True");
+    audit_chk("FormatValues#2", "StringContainsQ[ToString[FormatValues[ang5]], \"t_ deg\"]", "False");
+    audit_chk("FormatValues#2", "ToString[ang5[30]]", "\"30 deg\"");
+    audit_chk("FormatValues#2", "ToString[{ang5[1], HoldPattern[ang5[2]]}]", "\"{1 deg, HoldPattern[ang5[2]]}\"");
+    audit_chk("FormatValues#2", "StringContainsQ[ToString[TeXForm[HoldPattern[ang5[t_]]]], \"ang5\"]", "True");
     audit_run("ClearAll[fov4]; Options[fov4] = {a -> 1, b -> 2}");
     audit_chk("OptionValue#1", "OptionValue[fov4, {a, b}]", "{1, 2}");
     audit_chk("OptionValue#1", "OptionValue[fov4, {a, nope}]", "OptionValue[fov4, {a, nope}]");
