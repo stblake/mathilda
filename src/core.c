@@ -341,7 +341,8 @@ static void system_constants_init(void) {
         "\trepresents a number too large to represent: past the exponent range of\n"
         "\tarbitrary-precision numbers (a machine result that only overflows a double\n"
         "\tis kept at machine precision with a wider exponent instead). Emitted with\n"
-        "\tGeneral::ovfl; -Overflow[] for a negative one.");
+        "\tGeneral::ovfl. It has no sign: -Overflow[] is Overflow[], a numeric factor or\n"
+        "\tterm is absorbed, and Sign[Overflow[]] stays unevaluated.");
     symtab_set_docstring("Underflow",
         "Underflow[]\n"
         "\trepresents a nonzero number too small to represent: below the exponent\n"

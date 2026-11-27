@@ -2723,7 +2723,9 @@ static Expr* nonfinite_construct(bool nan, bool neg) {
                       "Overflow occurred in computation.");
     if (neg) {
         Expr* a[2] = { expr_new_integer(-1), make_overflow_expr() };
-        return expr_new_function(expr_new_symbol(SYM_Times), a, 2);   /* -Overflow[] */
+        /* -Overflow[]; Overflow[] has no sign, so Times absorbs the -1 and
+         * this evaluates to Overflow[] (numeric_overflow_times below) */
+        return expr_new_function(expr_new_symbol(SYM_Times), a, 2);
     }
     return make_overflow_expr();
 }
