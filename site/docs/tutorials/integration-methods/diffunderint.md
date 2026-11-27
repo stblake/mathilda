@@ -15,11 +15,12 @@ Los Alamos. Its informal name, **"Feynman's trick,"** dates from that book.
 
 ```mathematica
 In[1]:= Integrate[(x^a - 1)/Log[x], {x, 0, 1}, Method -> "DiffUnderInt"]
-Out[1]= Log[1 + a]
+Out[1]= ConditionalExpression[Log[1 + a], Re[a] > -1]
 ```
 
 The integrand \((x^a-1)/\log x\) has no elementary antiderivative in \(x\), yet
-the answer is a clean logarithm. The trick: differentiate under the integral
+the answer is a clean logarithm, returned with the condition under which the
+integral converges (\(\operatorname{Re} a > -1\), from the endpoint \(x = 0\)). The trick: differentiate under the integral
 sign with respect to \(a\), and the integral *collapses*.
 
 ---
@@ -186,10 +187,10 @@ Pin the method with `Method -> "DiffUnderInt"` (the long alias
 
 ```mathematica
 In[1]:= Integrate[(x^a - 1)/Log[x], {x, 0, 1}, Method -> "DifferentiationUnderIntegral"]
-Out[1]= Log[1 + a]
+Out[1]= ConditionalExpression[Log[1 + a], Re[a] > -1]
 
 In[2]:= Integrate`DiffUnderInt[(x^a - 1)/Log[x], {x, 0, 1}]
-Out[2]= Log[1 + a]
+Out[2]= ConditionalExpression[Log[1 + a], Re[a] > -1]
 ```
 
 The integrand must contain a **free parameter** to differentiate with respect to
@@ -200,7 +201,7 @@ and are used to clean the closed forms:
 ```mathematica
 In[1]:= Integrate[Sin[a x]^2/x^2, {x, 0, Infinity},
           Method -> "DiffUnderInt", Assumptions -> a > 0]
-Out[1]= 1/2 Pi a
+Out[1]= 1/2 a Pi
 ```
 
 You do not normally need to name the parameter: the method tries each free symbol
@@ -210,8 +211,9 @@ in turn and keeps the first that yields a verified closed form.
 
 ## 4. Worked examples
 
-Every transcript below is reproduced from the current build. Timings (from
-`// Timing`) are indicative only.
+Every transcript below is reproduced from the current build (and checked
+against it by `make check-tutorials`). Each runs in well under a second; wrap
+one in `AbsoluteTiming` to measure it on your machine.
 
 ### 4.1 The logarithm trick
 
@@ -220,12 +222,12 @@ x\). With two exponents the answers just superpose (linearity of the parameter
 integral):
 
 ```mathematica
-In[1]:= Integrate[(x^a - 1)/Log[x], {x, 0, 1}, Method -> "DiffUnderInt"] // Timing
-Out[1]= {0.005486, Log[1 + a]}
+In[1]:= Integrate[(x^a - 1)/Log[x], {x, 0, 1}, Method -> "DiffUnderInt"]
+Out[1]= ConditionalExpression[Log[1 + a], Re[a] > -1]
 
 In[2]:= Integrate[(x^a - x^b)/Log[x], {x, 0, 1},
           Method -> "DiffUnderInt", Assumptions -> {a > -1, b > -1}]
-Out[2]= Log[1 + a] - Log[1 + b]
+Out[2]= Log[(1 + a)/(1 + b)]
 ```
 
 ### 4.2 Frullani integrals
@@ -251,7 +253,7 @@ factor \(\cos(cx)\) gives a two-parameter version that still closes:
 In[1]:= Integrate[(Exp[-a x] - Exp[-b x])/x Cos[c x], {x, 0, Infinity},
           Method -> "DiffUnderInt",
           Assumptions -> {a > 0, b > 0, Element[c, Reals]}]
-Out[1]= -1/2 Log[a^2 + c^2] + 1/2 Log[b^2 + c^2]
+Out[1]= 1/2 (-Log[a^2 + c^2] + Log[b^2 + c^2])
 ```
 
 i.e. \(\tfrac12\log\!\big((b^2+c^2)/(a^2+c^2)\big)\). The split-`Log` form is the
@@ -264,12 +266,12 @@ Integrands with \(1/x^2\) or \(1/x\) reduce, after one differentiation, to a
 
 ```mathematica
 In[1]:= Integrate[Sin[a x]^2/x^2, {x, 0, Infinity},
-          Method -> "DiffUnderInt", Assumptions -> a > 0] // Timing
-Out[1]= {0.063488, 1/2 Pi a}
+          Method -> "DiffUnderInt", Assumptions -> a > 0]
+Out[1]= 1/2 a Pi
 
 In[2]:= Integrate[(1 - Cos[a x])/x^2, {x, 0, Infinity},
           Method -> "DiffUnderInt", Assumptions -> a > 0]
-Out[2]= 1/2 Pi a
+Out[2]= 1/2 a Pi
 ```
 
 Adding an exponential window differentiates to \(\int_0^\infty e^{-ax}\cos(bx)\,dx\),
@@ -278,11 +280,11 @@ whose parameter integral is the arctangent:
 ```mathematica
 In[1]:= Integrate[Exp[-a x] Sin[b x]/x, {x, 0, Infinity},
           Method -> "DiffUnderInt", Assumptions -> {a > 0, b > 0}]
-Out[1]= 1/2 Pi - ArcTan[a/b]
+Out[1]= ArcTan[b/a]
 ```
 
-which is \(\operatorname{arctan}(b/a)\) (the two differ by the identity
-\(\operatorname{arctan} t+\operatorname{arctan}(1/t)=\pi/2\)).
+equivalently \(\pi/2-\operatorname{arctan}(a/b)\), by the identity
+\(\operatorname{arctan} t+\operatorname{arctan}(1/t)=\pi/2\) for \(t>0\).
 
 ### 4.4 Rational half-line with a logarithm
 
@@ -295,8 +297,8 @@ In[1]:= Integrate[Log[1 + a^2 x^2]/(1 + x^2), {x, 0, Infinity},
 Out[1]= Pi Log[1 + a]
 
 In[2]:= Integrate[Log[1 + a^2 x^2]/(x^2 (1 + x^2)), {x, 0, Infinity},
-          Method -> "DiffUnderInt", Assumptions -> a > 0] // Timing
-Out[2]= {0.050109, Pi (a - Log[1 + a])}
+          Method -> "DiffUnderInt", Assumptions -> a > 0]
+Out[2]= Pi (a - Log[1 + a])
 
 In[3]:= Integrate[ArcTan[a x]/(x (1 + x^2)), {x, 0, Infinity},
           Method -> "DiffUnderInt", Assumptions -> a > 0]
@@ -313,8 +315,8 @@ returns a real arctangent directly:
 
 ```mathematica
 In[1]:= Integrate[Exp[-c x] (1 - Cos[a x])/x^2, {x, 0, Infinity},
-          Method -> "DiffUnderInt", Assumptions -> {a > 0, c > 0}] // Timing
-Out[1]= {0.653151, a ArcTan[a/c] - 1/2 c (-2 Log[c] + Log[a^2 + c^2])}
+          Method -> "DiffUnderInt", Assumptions -> {a > 0, c > 0}]
+Out[1]= a ArcTan[a/c] - 1/2 c Log[1 + a^2/c^2]
 ```
 
 that is, \(a\operatorname{arctan}(a/c)-\tfrac{c}{2}\log\!\big(1+a^2/c^2\big)\).
@@ -328,8 +330,8 @@ e^{-x^2}\cos(ax)\,dx=\tfrac{\sqrt\pi}{2}e^{-a^2/4}\); integrating that back over
 
 ```mathematica
 In[1]:= Integrate[Exp[-x^2] Sin[a x]/x, {x, 0, Infinity},
-          Method -> "DiffUnderInt"] // Timing
-Out[1]= {0.15825, 1/2 Pi Erf[1/2 a]}
+          Method -> "DiffUnderInt"]
+Out[1]= 1/2 Pi Erf[1/2 a]
 ```
 
 The `Erf` comes from the Gaussian parameter back-integration \(\int
@@ -388,8 +390,7 @@ Gaussians those produce. That is enough to close the standard corpus of
   ```mathematica
   In[1]:= Integrate[Sin[a x] Sin[b x]/x^2, {x, 0, Infinity},
             Method -> "DiffUnderInt", Assumptions -> {a > 0, b > 0}]
-  Out[1]= Integrate[(Sin[a x] Sin[b x])/x^2, {x, 0, Infinity},
-            Assumptions -> {a > 0, b > 0}, Method -> "DiffUnderInt"]
+  Out[1]= Integrate[(Sin[a x] Sin[b x])/x^2, {x, 0, Infinity}, Method -> "DiffUnderInt", Assumptions -> {a > 0, b > 0}]
   ```
 
 - **Some inner integrals are out of family.** Finite-period trigonometric
