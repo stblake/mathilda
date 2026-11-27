@@ -2768,7 +2768,7 @@ typedef enum {
     METHOD_RATIONAL_LOG,     /* definite-only: R(x) Log[x]^n on [0,Inf) */
     METHOD_INTEGRAL_REP,     /* definite-only: special-function integral reps (half-line) */
     METHOD_MEIJER_CONV,      /* definite-only: Meijer G convolution of two kernels (half-line) */
-    METHOD_ROACH,            /* definite-only: Roach's Meijer G algorithm (src/internal/RoachIntegrate.m) */
+    METHOD_ROACH,            /* Roach's Meijer G algorithm (src/internal/RoachIntegrate.m); also indefinite (eq. 26) */
     METHOD_PIECEWISE,        /* definite-only: Abs/Sign/Heaviside/UnitStep/Min/Max/Piecewise */
     METHOD_SERIES,           /* definite-only: series term-by-term on [0,1] (R(x) Log[x]^k) */
     METHOD_KING,             /* definite-only: general King reflection x -> a+b-x */
@@ -5299,6 +5299,11 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_UNDEFINED:
             result = try_undefined(effective_f, x);
             break;
+        case METHOD_ROACH:
+            /* Adamchik-Marichev eq. 26: the indefinite form of the Meijer G
+             * method; unbudgeted when pinned. */
+            result = try_roach_indefinite(effective_f, x, 0);
+            break;
         case METHOD_NEWTON_LEIBNIZ:
         case METHOD_LINE_INTEGRAL:
         case METHOD_RESIDUE:
@@ -5311,20 +5316,19 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_OSC_POWER:
         case METHOD_RATIONAL_LOG:
         case METHOD_INTEGRAL_REP:
-        case METHOD_ROACH:
-            /* Adamchik-Marichev eq. 26: the indefinite form of the Meijer G
-             * method; unbudgeted when pinned. */
-            result = try_roach_indefinite(effective_f, x, 0);
-            break;
         case METHOD_MEIJER_CONV:
         case METHOD_PIECEWISE:
         case METHOD_SERIES:
         case METHOD_KING:
         case METHOD_FEYNMAN_PARAM:
-            /* Definite-only mechanisms.  Meaningless on the indefinite form
-             * Integrate[f, x, Method -> "NewtonLeibniz" / "LineIntegral" /
-             * "Residue" / "DiffUnderInt" / "RamanujanMasterTheorem" /
-             * "IntegralRepresentation"]; leave unevaluated. */
+            /* Definite-only mechanisms: each evaluates an integral over an
+             * interval and has no antiderivative to offer, so the indefinite
+             * Integrate[f, x, Method -> <one of them>] is left unevaluated
+             * (no message: a recognised method that does not apply declines
+             * silently, as a pinned indefinite method does on an integrand
+             * outside its class).  They used to fall through into the Roach
+             * case above, which answered with an unbudgeted Meijer-G search:
+             * Method -> "TrigPower" integrated x E^x, and "Beta" ran 6 s. */
             break;
         case METHOD_INVALID:
             break;  /* unreachable: handled above */

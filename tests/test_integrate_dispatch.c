@@ -93,6 +93,29 @@ static void test_method_invalid(void) {
     expr_free(result);
 }
 
+/* Every definite-only method leaves an INDEFINITE integral unevaluated, at
+ * once and silently (Check[] does not fire).  They used to fall through into
+ * the Roach case, which ran its unbudgeted Meijer-G search: "TrigPower"
+ * integrated x E^x and "Beta" took 6 s on x^(a-1) (1-x)^(b-1).  Roach itself
+ * has an indefinite form and still answers. */
+static void test_definite_only_methods_on_indefinite(void) {
+    static const char* const methods[] = {
+        "NewtonLeibniz", "LineIntegral", "Residue", "DiffUnderInt",
+        "RamanujanMasterTheorem", "Symmetry", "Beta", "TrigPower",
+        "SinPowerMonomial", "OscillatoryPower", "RationalLog",
+        "IntegralRepresentation", "MeijerConvolution", "Piecewise",
+        "SeriesExpansion", "King", "FeynmanParameter" };
+    char in[256], out[256];
+    for (size_t i = 0; i < sizeof(methods) / sizeof(methods[0]); i++) {
+        snprintf(in, sizeof in, "Check[Integrate[x E^x, x, Method -> \"%s\"], \"msg\"]", methods[i]);
+        snprintf(out, sizeof out, "Integrate[E^x x, x, Method -> \"%s\"]", methods[i]);
+        assert_eval_eq(in, out, 0);
+    }
+    double t = elapsed_seconds("Integrate[x^(a - 1) (1 - x)^(b - 1), x, Method -> \"Beta\"]");
+    ASSERT(t < 1.0);
+    assert_eval_eq("Integrate[x E^x, x, Method -> \"Roach\"]", "E^x (-1 + x)", 0);
+}
+
 static void test_crctable_termination(void) {
     /* These integrands match the LHS of the 1/(a + b x^2)^m reduction
      * (Formula 67; the c^2-squared Formula 49 that first diverged here was
@@ -578,6 +601,7 @@ void test_integrate_dispatch(void) {
     TEST(test_root_kernel_keeps_radicals);
     TEST(test_linearity_distributes_product);
     TEST(test_step_and_impulse_indefinite);
+    TEST(test_definite_only_methods_on_indefinite);
     TEST(test_constant_factor_split);
     TEST(test_crctable_formula493_m_minus_one);
 

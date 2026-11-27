@@ -3147,8 +3147,15 @@ monotonically down.
   The definite mechanisms name themselves only: the actual mechanism is
   chosen from the spec type, so on a definite integral any *other* method name
   is passed through to the inner indefinite integration that produces the
-  antiderivative, and either definite-mechanism name on the indefinite
-  `Integrate[f, x, …]` form is a no-op (stays unevaluated).
+  antiderivative, and every definite-only method name (`NewtonLeibniz`,
+  `LineIntegral`, `Residue`, `DiffUnderInt`, `RamanujanMasterTheorem`,
+  `Symmetry`, `Beta`, `TrigPower`, `SinPowerMonomial`, `OscillatoryPower`,
+  `RationalLog`, `IntegralRepresentation`, `MeijerConvolution`, `Piecewise`,
+  `SeriesExpansion`, `King`, `FeynmanParameter`) on the indefinite
+  `Integrate[f, x, …]` form is a no-op: it stays unevaluated, at once and with
+  no message (a recognised method that does not apply declines silently).
+  `Roach` is not definite-only: its indefinite form (Adamchik-Marichev eq. 26)
+  answers.
   Unknown method names emit `Integrate::method` and bubble back.
 - Universal correctness predicate: `Cancel[Together[D[Integrate[f,x],x] - f]] === 0`.
 
