@@ -1,146 +1,173 @@
 #!/usr/bin/env python3
 """Tutorial example verifier / transcript generator.
 
-Drives the compiled ``./Mathilda`` exactly like ``generate.py`` does, so the
-worked transcripts in ``site/docs/tutorials/*.md`` can be checked against the
-real binary (or generated from a list of inputs).
+Drives the compiled ``./Mathilda`` exactly like ``generate.py`` does (its
+``run_session``, over the NDJSON pipe protocol), so the worked transcripts in
+``site/docs/tutorials/**.md`` are checked against the real binary.
 
 Usage:
   # Run a newline-separated list of input expressions and print In/Out pairs.
   python3 site/verify_tutorial.py transcript inputs.txt
 
-  # Check every ```mathematica``` block in a tutorial: parse its In[k]:= lines,
-  # re-run them, and report any Out[k]= line that disagrees with the binary.
+  # Check every fenced block of one or more tutorial pages: parse its
+  # In[k]:= / Out[k]= pairs, re-run the inputs, and report each Out[k]= that
+  # disagrees with the binary. Exit status is nonzero on any mismatch.
   python3 site/verify_tutorial.py check site/docs/tutorials/04-arithmetic.md
 
-A tutorial is run as ONE continuous session (state carries across blocks), and
+  # Check every tutorial page (what `make check-tutorials` runs).
+  python3 site/verify_tutorial.py check-all
+
+A page is run as ONE continuous session (state carries across blocks), and
 inputs are matched to outputs by position; the displayed In[k]/Out[k] numbers
 are cosmetic and ignored.
+
+An ``In[k]:=`` may span several lines: it continues until the input is
+complete by the REPL's Return rule (brackets balanced outside strings and
+comments; see ``transcript.py``), and the whole input is sent as one request.
+An ``Out[k]=`` continues until the next In/Out line or the end of the fence.
+A multi-line Out is a wrapped display of a one-line result, so it is compared
+with runs of whitespace collapsed; a single-line Out is compared exactly.
 """
+import concurrent.futures
 import os
-import re
-import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-MATHILDA = Path(os.environ.get("MATHILDA_BIN", ROOT / "Mathilda"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate  # noqa: E402  (run_session + the $MATHILDA_BIN-aware binary path)
+import transcript  # noqa: E402
 
-OUT_RE = re.compile(r"^Out\[\d+\]=\s?(.*)$")
-IN_RE = re.compile(r"^In\[\d+\]:=\s?(.*)$")
-OUTLINE_RE = re.compile(r"^Out\[(\d+)\]=\s?(.*)$")
-FENCE_RE = re.compile(r"^```")
+ROOT = generate.ROOT
+MATHILDA = generate.MATHILDA
+TUTORIALS = ROOT / "site" / "docs" / "tutorials"
+FENCE = "```"
 
+# A whole tutorial session can run minutes (the integration-method pages);
+# override with $MATHILDA_TUTORIAL_TIMEOUT (seconds).
+TIMEOUT = float(os.environ.get("MATHILDA_TUTORIAL_TIMEOUT", "1200"))
 
-def run_session(lines, timeout=180):
-    """Evaluate `lines` in one Mathilda session and return one output string per
-    line, in order.
-
-    Mathilda serves a non-tty stdin with a line-based NDJSON protocol (see
-    src/repl.c pipe_mode_loop), NOT the interactive In[]/Out[] transcript — so
-    each expression is sent as {"id": k, "expr": ...} and its result read back
-    from the matching {"id": k, "type": "expr", "payload": ...} line. The
-    payload is exactly the OutputForm string the REPL would print as Out[k]=.
-    Matching by id keeps a `;`-suppressed line (payload "Null") and any raw
-    Print output from confusing the alignment."""
-    import json
-    proc = subprocess.Popen([str(MATHILDA)], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            text=True, bufsize=1)
-    payloads = {}
-    try:
-        for k, e in enumerate(lines, 1):
-            proc.stdin.write(json.dumps({"id": k, "expr": e}) + "\n")
-        proc.stdin.write('{"type":"quit"}\n')
-        proc.stdin.flush()
-        proc.stdin.close()
-        for line in proc.stdout:
-            line = line.strip()
-            if not (line.startswith("{") and '"type"' in line):
-                continue  # raw Print/CompilePrint output, or a blank line
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if msg.get("type") == "expr" and "id" in msg:
-                payloads.setdefault(msg["id"], msg.get("payload", ""))
-            elif msg.get("type") == "error" and "id" in msg:
-                payloads.setdefault(msg["id"], msg.get("message", ""))
-        proc.wait(timeout=timeout)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-    # One entry per input line, in order; missing (e.g. a bare-Null with no
-    # emit) becomes "" so the position still lines up with `lines`.
-    return [payloads.get(k, "") for k in range(1, len(lines) + 1)]
+# Outputs that no replay can reproduce. Only genuinely nondeterministic output
+# (wall-clock timings, memory sizes, random draws) belongs here; a drifted
+# answer is fixed on the page instead. Keyed by the page path relative to
+# site/docs/tutorials, each entry maps an input (exactly as it appears after
+# multi-line joining) to a one-line reason. The input is still RUN -- only its
+# Out comparison is skipped -- so the session state downstream is unchanged.
+EXEMPT = {
+}
 
 
 def extract_inputs(md_text):
-    """Return list of (input_expr, expected_out) from fenced mathematica blocks.
-    expected_out is the single-line Out text following each In (or None)."""
-    pairs = []
-    in_fence = False
-    pending = None
+    """Return ``[(input, expected_or_None), ...]`` from every fenced block.
+
+    A fence may be indented (inside a list item or an admonition); its lines
+    are dedented by the fence's own indent before they are read."""
+    pairs, fence, indent = [], None, 0
     for line in md_text.splitlines():
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
-            continue
-        mi = IN_RE.match(line)
-        mo = OUTLINE_RE.match(line)
-        if mi:
-            if pending is not None:
-                pairs.append((pending, None))
-            pending = mi.group(1).strip()
-        elif mo and pending is not None:
-            pairs.append((pending, mo.group(2).strip()))
-            pending = None
-    if pending is not None:
-        pairs.append((pending, None))
+        stripped = line.lstrip(" ")
+        if stripped.startswith(FENCE):
+            if fence is None:
+                fence, indent = [], len(line) - len(stripped)
+            else:
+                pairs.extend(transcript.extract_pairs(fence))
+                fence = None
+        elif fence is not None:
+            pad = len(line) - len(line.lstrip(" "))
+            fence.append(line[min(pad, indent):])
+    if fence:
+        pairs.extend(transcript.extract_pairs(fence))
     return pairs
 
 
+def run_inputs(inputs):
+    """Run `inputs` in one session; one output string per input, in order."""
+    if not inputs:
+        return []
+    result = generate.run_session(inputs, timeout=TIMEOUT, all_results=True)
+    if result is None:
+        return None
+    return result[0]
+
+
+def _same(expected, actual):
+    if "\n" in expected:
+        return " ".join(expected.split()) == " ".join(actual.split())
+    return expected == actual
+
+
 def cmd_transcript(path):
-    lines = [l.rstrip("\n") for l in Path(path).read_text().splitlines()
-             if l.strip() and not l.lstrip().startswith("#")]
-    outs = run_session(lines)
-    if len(outs) != len(lines):
-        print(f"!! input/output count mismatch: {len(lines)} in, {len(outs)} out",
-              file=sys.stderr)
+    lines = [ln.rstrip("\n") for ln in Path(path).read_text().splitlines()
+             if ln.strip() and not ln.lstrip().startswith("#")]
+    outs = run_inputs(lines)
+    if outs is None:
+        sys.exit(f"!! session timed out after {TIMEOUT:.0f} s")
     for i, (expr, out) in enumerate(zip(lines, outs), 1):
         print(f"In[{i}]:= {expr}")
         print(f"Out[{i}]= {out}\n")
 
 
-def cmd_check(path):
-    text = Path(path).read_text()
-    pairs = extract_inputs(text)
+def check_page(path):
+    """Check one page; return ``(mismatch_count, report_text)``."""
+    path = Path(path).resolve()
+    try:
+        rel = str(path.relative_to(TUTORIALS))
+    except ValueError:
+        rel = path.name
+    exempt = EXEMPT.get(rel, {})
+    pairs = extract_inputs(path.read_text())
     inputs = [p[0] for p in pairs]
-    outs = run_session(inputs)
-    if len(outs) != len(inputs):
-        print(f"!! count mismatch: {len(inputs)} inputs, {len(outs)} outputs")
-    nbad = 0
+    outs = run_inputs(inputs)
+    if outs is None:
+        return 1, f"FAIL: {rel}: session timed out after {TIMEOUT:.0f} s"
+    nbad = nchecked = 0
+    out = []  # buffered, not printed: pages run in parallel
     for (expr, expected), actual in zip(pairs, outs):
+        if expected is None or expr in exempt:
+            continue  # setup line, or a nondeterministic output
+        nchecked += 1
         actual = actual.strip()
-        if expected is None:
-            continue  # input with no shown Out[] line — nothing to check
-        if expected != actual:
+        if not _same(expected, actual):
             nbad += 1
-            print(f"MISMATCH for: {expr}")
-            print(f"   doc:    {expected!r}")
-            print(f"   binary: {actual!r}\n")
-    print(f"{'OK' if nbad == 0 else 'FAIL'}: {len(inputs)} inputs, {nbad} mismatch(es) in {Path(path).name}")
-    return nbad
+            out += [f"MISMATCH  {rel}", f"    In   : {expr}",
+                    f"    page : {expected!r}", f"    build: {actual!r}\n"]
+    for expr in exempt:
+        if expr not in inputs:
+            nbad += 1
+            out.append(f"STALE EXEMPT  {rel}: no input {expr!r} on the page\n")
+    out.append(f"{'OK  ' if nbad == 0 else 'FAIL'}: {rel}: {len(inputs)} inputs, "
+               f"{nchecked} outputs checked, {nbad} mismatch(es)")
+    return nbad, "\n".join(out)
+
+
+def all_pages():
+    return [p for p in sorted(TUTORIALS.rglob("*.md")) if p.name != "index.md"]
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] not in ("transcript", "check", "check-all") \
+            or (argv[1] != "check-all" and len(argv) < 3):
+        print(__doc__)
+        return 2
+    if not MATHILDA.exists():
+        sys.exit(f"error: {MATHILDA} not found; run `make` first.")
+    if argv[1] == "transcript":
+        cmd_transcript(argv[2])
+        return 0
+    pages = all_pages() if argv[1] == "check-all" else argv[2:]
+    # Each page is its own session, so pages run concurrently; reports are
+    # printed whole, in page order.
+    workers = min(os.cpu_count() or 4, 6)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(check_page, pages))
+    bad = []
+    for page, (nbad, report) in zip(pages, results):
+        print(report)
+        if nbad:
+            bad.append(page)
+    if len(pages) > 1:
+        print(f"\n{'FAIL' if bad else 'OK'}: {len(pages)} tutorial pages, "
+              f"{len(bad)} with mismatches")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("transcript", "check"):
-        print(__doc__)
-        sys.exit(2)
-    if not MATHILDA.exists():
-        sys.exit(f"error: {MATHILDA} not found — run `make` first.")
-    if sys.argv[1] == "transcript":
-        cmd_transcript(sys.argv[2])
-    else:
-        sys.exit(1 if cmd_check(sys.argv[2]) else 0)
+    sys.exit(main(sys.argv))

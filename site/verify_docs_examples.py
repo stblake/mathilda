@@ -29,11 +29,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate  # noqa: E402  (reuse run_session + the correct binary path)
+import transcript  # noqa: E402  (shared In/Out extraction)
 
 DOC = generate.DOC_OUT
 
-IN_RE = re.compile(r"^In\[\d+\]:=\s?(.*)$")
-OUT_RE = re.compile(r"^Out\[\d+\]=\s?(.*)$")
 FENCE_RE = re.compile(r"```mathematica\n(.*?)```", re.S)
 HEADING_RE = re.compile(r"^#{1,6} ", re.M)
 
@@ -69,30 +68,12 @@ def extract_pairs(text):
     ``expected`` is None for a setup line (an input with no ``Out[]``); such a
     line is still fed to the session but not compared. A multi-line ``Out[]``
     (a matrix, a series) is captured until the next In/Out line, a blank line,
-    or the end of the fence."""
+    or the end of the fence. The lexing is shared with the tutorial checker
+    (transcript.extract_pairs), so an input wrapped across lines is read whole."""
     pairs = []
     for fence in FENCE_RE.findall(text):
-        lines = fence.split("\n")
-        i = 0
-        while i < len(lines):
-            m = IN_RE.match(lines[i])
-            if not m:
-                i += 1
-                continue
-            expr = m.group(1).strip()
-            i += 1
-            if i < len(lines) and OUT_RE.match(lines[i]):
-                out_lines = [OUT_RE.match(lines[i]).group(1)]
-                i += 1
-                while i < len(lines):
-                    ln = lines[i]
-                    if ln.strip() == "" or IN_RE.match(ln) or OUT_RE.match(ln):
-                        break
-                    out_lines.append(ln)
-                    i += 1
-                pairs.append((expr, "\n".join(out_lines).strip()))
-            elif expr:
-                pairs.append((expr, None))
+        pairs.extend(transcript.extract_pairs(fence.split("\n"),
+                                              out_stops_at_blank=True))
     return pairs
 
 

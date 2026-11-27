@@ -347,10 +347,15 @@ def parse_flint_spec():
 OUT_RE = re.compile(r"^Out\[\d+\]=\s?(.*)$")
 
 
-def run_session(lines, timeout=60):
+def run_session(lines, timeout=60, all_results=False):
     """Feed `lines` to ./Mathilda and return the printed output value for each
     input line, in order (empty string when an input produced no value).
-    Returns None on timeout.
+    Returns None on timeout. With `all_results`, every reply a REPL user sees
+    as the input's Out counts too: the docstring a ``?Name`` query answers with
+    (``{"type": "usage"}``, raw text, as the REPL prints it) and the message of
+    an input the binary rejects (``{"type": "error"}``: a parse error, out of
+    memory). A transcript checker must see both; the generator wants only true
+    expression results.
 
     When stdin is not a terminal the REPL speaks a line-based NDJSON protocol
     (see src/repl.c): each request ``{"id": N, "expr": "..."}`` yields one or
@@ -384,6 +389,10 @@ def run_session(lines, timeout=60):
             continue
         if msg.get("type") == "expr" and "payload" in msg:
             payloads[msg.get("id")] = msg["payload"]
+        elif all_results and msg.get("type") == "usage":
+            payloads.setdefault(msg.get("id"), msg.get("payload", ""))
+        elif all_results and msg.get("type") == "error":
+            payloads.setdefault(msg.get("id"), msg.get("message", ""))
         elif msg.get("type") == "image":
             # An image result arrives as its own message type, not as an expr. Collecting only
             # "expr" recorded nothing for it, so every image-valued example was discarded as
