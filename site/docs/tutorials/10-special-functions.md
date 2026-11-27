@@ -257,7 +257,7 @@ In[2]:= CosIntegral[0]
 Out[2]= -Infinity
 
 In[3]:= CosIntegral[-2.]
-Out[3]= 0.422981 + 3.14159 I
+Out[3]= 0.422981 + 3.14159*I
 ```
 
 The two are linked through their derivatives. Differentiating the sine integral
