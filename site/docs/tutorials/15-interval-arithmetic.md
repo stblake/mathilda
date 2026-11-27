@@ -241,7 +241,7 @@ nothing warns you it should be zero:
 
 ```mathematica
 In[1]:= Sin[N[Pi]]
-Out[1]= 1.22465e-16
+Out[1]= 1.22465*^-16
 ```
 
 `N[Pi]` is π only to machine precision — accurate to about `10^-16`. Feed `Sin` an
@@ -250,7 +250,7 @@ truth, `0`:
 
 ```mathematica
 In[2]:= Sin[Interval[{N[Pi] - 10^-15, N[Pi] + 10^-15}]]
-Out[2]= Interval[{-7.65714e-16, 1.01064e-15}]
+Out[2]= Interval[{-7.65714*^-16, 1.01064*^-15}]
 ```
 
 The enclosure straddles zero. The same discipline unmasks the textbook rounding
@@ -258,7 +258,7 @@ error: `0.1 + 0.2 - 0.3` is not zero in binary floating point —
 
 ```mathematica
 In[3]:= 0.1 + 0.2 - 0.3
-Out[3]= 5.55112e-17
+Out[3]= 5.55112*^-17
 ```
 
 — but the interval computation, rounding each step outward, produces a range that is
@@ -266,7 +266,7 @@ Out[3]= 5.55112e-17
 
 ```mathematica
 In[4]:= Interval[0.1] + Interval[0.2] - Interval[0.3]
-Out[4]= Interval[{-1.11022e-16, 1.66533e-16}]
+Out[4]= Interval[{-1.11022*^-16, 1.66533*^-16}]
 
 In[5]:= IntervalMemberQ[Interval[0.1] + Interval[0.2] - Interval[0.3], 0]
 Out[5]= True
@@ -288,7 +288,7 @@ the enclosure widen — each step roughly quadruples the width (the Lyapunov exp
 
 ```mathematica
 In[7]:= NestList[4 # (1 - #) &, Interval[0.5], 5]
-Out[7]= {Interval[{0.5, 0.5}], Interval[{1.0, 1.0}], Interval[{-3.55271e-15, 2.66454e-15}], Interval[{-1.42109e-14, 1.06581e-14}], Interval[{-5.68434e-14, 4.26326e-14}], Interval[{-2.27374e-13, 1.7053e-13}]}
+Out[7]= {Interval[{0.5, 0.5}], Interval[{1.0, 1.0}], Interval[{-3.55271*^-15, 2.66454*^-15}], Interval[{-1.42109*^-14, 1.06581*^-14}], Interval[{-5.68434*^-14, 4.26326*^-14}], Interval[{-2.27374*^-13, 1.7053*^-13}]}
 ```
 
 Crucially, every one of those widening intervals still **contains** the true orbit
