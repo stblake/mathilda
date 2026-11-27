@@ -161,8 +161,7 @@ Gammas:
 ```mathematica
 In[1]:= Integrate[x^(s - 1) Hypergeometric1F1[a, c, -x], {x, 0, Infinity},
           Method -> "Mellin"]
-Out[1]= ConditionalExpression[(Gamma[c] Gamma[s] Gamma[a - s])/(Gamma[a] Gamma[c - s]),
-          s > 0 && s < a]
+Out[1]= ConditionalExpression[(Gamma[c] Gamma[a - s] Gamma[s])/(Gamma[a] Gamma[c - s]), s > 0 && s < a]
 ```
 
 and for the Gauss function \({}_2F_1\) there is simply one more Gamma factor top
@@ -171,9 +170,7 @@ and bottom:
 ```mathematica
 In[1]:= Integrate[x^(s - 1) Hypergeometric2F1[a, b, c, -x], {x, 0, Infinity},
           Method -> "Mellin"]
-Out[1]= ConditionalExpression[
-          (Gamma[c] Gamma[s] Gamma[a - s] Gamma[b - s])/(Gamma[a] Gamma[b] Gamma[c - s]),
-          s > 0 && s < a && s < b]
+Out[1]= ConditionalExpression[(Gamma[c] Gamma[a - s] Gamma[b - s] Gamma[s])/(Gamma[a] Gamma[b] Gamma[c - s]), s > 0 && s < a && s < b]
 ```
 
 These are the general pattern
@@ -192,16 +189,16 @@ of them (`Erf`, `Erfc`, the lower incomplete Gamma, spherical Bessel) into
 
 ```mathematica
 In[1]:= Integrate[x^(s - 1) Erf[x], {x, 0, Infinity}, Method -> "Mellin"]
-Out[1]= ConditionalExpression[-Gamma[1/2 (1 + s)]/(Sqrt[Pi] s),
-          1/2 (1 + s) > 0 && 1/2 (1 + s) < 1/2]
+Out[1]= ConditionalExpression[-Gamma[1/2 (1 + s)]/(Sqrt[Pi] s), -1 < s < 0]
 ```
 
 ---
 
 ## 5. Worked examples
 
-Every transcript below is reproduced from the current build. Timings (from
-`// Timing`) are indicative only.
+Every transcript below is reproduced from the current build (and checked
+against it by `make check-tutorials`). Each runs in well under a second; wrap
+one in `AbsoluteTiming` to measure it on your machine.
 
 ### 5.1 The classical transforms
 
@@ -213,10 +210,11 @@ In[1]:= Integrate[x^(s - 1)/(1 + x)^a, {x, 0, Infinity}, Method -> "Mellin"]
 Out[1]= ConditionalExpression[Beta[s, a - s], s > 0 && s < a]
 
 In[2]:= Integrate[x^(s - 1)/(1 + x), {x, 0, Infinity}, Method -> "Mellin"]
-Out[2]= ConditionalExpression[Beta[s, 1 - s], s > 0 && s < 1]
+Out[2]= ConditionalExpression[Pi Csc[Pi s], 0 < s < 1]
 ```
 
-The second is the \(a=1\) special case; recall \(B(s,1-s)=\pi/\sin(\pi s)\) — the
+The second is the \(a=1\) special case, returned already reduced by the
+reflection formula \(B(s,1-s)=\Gamma(s)\Gamma(1-s)=\pi/\sin(\pi s)\) — the
 reflection formula in integral form.
 
 The Gaussian is handled by a monomial substitution \(x \mapsto x^2\), which halves
@@ -239,7 +237,7 @@ which is the numerically robust representation near the strip edges:
 
 ```mathematica
 In[1]:= Integrate[x^(s - 1) Cos[x], {x, 0, Infinity}, Method -> "Mellin"]
-Out[1]= ConditionalExpression[(1/2 Pi Csc[1/2 Pi s])/Gamma[1 - s], s > 0 && s < 1]
+Out[1]= ConditionalExpression[(Pi Csc[1/2 Pi s])/(2 Gamma[1 - s]), 0 < s < 1]
 ```
 
 The Dirichlet integral \(\int_0^\infty \frac{\sin x}{x}\,dx=\frac{\pi}{2}\) falls
@@ -247,7 +245,7 @@ straight out as the \(s=1\) slice of the \(\sin x / x\) transform:
 
 ```mathematica
 In[1]:= Integrate[x^(s - 1) Sin[x]/x, {x, 0, Infinity}, Method -> "Mellin"]
-Out[1]= ConditionalExpression[(1/2 Pi Sec[1/2 Pi (-1 + s)])/Gamma[2 - s], s > 0 && s < 2]
+Out[1]= ConditionalExpression[(Pi Sec[1/2 Pi (-1 + s)])/(2 Gamma[2 - s]), 0 < s < 2]
 
 In[2]:= Integrate[Sin[x]/x, {x, 0, Infinity}, Method -> "Mellin"]
 Out[2]= 1/2 Pi
@@ -265,71 +263,68 @@ hypergeometric layer. Each is returned with its exact strip.
 **Exponential — the Gamma function.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Exp[-x], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.001454, ConditionalExpression[Gamma[s], s > 0]}
+In[1]:= Integrate[x^(s - 1) Exp[-x], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[Gamma[s], s > 0]
 ```
 
 **Algebraic binomial — the Beta function.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1)/(1 + x)^a, {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.001405, ConditionalExpression[Beta[s, a - s], s > 0 && s < a]}
+In[1]:= Integrate[x^(s - 1)/(1 + x)^a, {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[Beta[s, a - s], s > 0 && s < a]
 ```
 
 **A logarithm kernel.** `Log[1 + x]/x` has \(\rho=-1\), shifting \(s\to s-1\)
-inside the \(\pi\csc\) transform:
+inside the \(\pi\csc\) transform (and \(\csc(\pi(s-1))=-\csc(\pi s)\) gives the sign):
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Log[1 + x]/x, {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.147829, ConditionalExpression[(Pi Csc[Pi (-1 + s)])/(-1 + s), s > 0 && s < 1]}
+In[1]:= Integrate[x^(s - 1) Log[1 + x]/x, {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[-(Pi Csc[Pi s])/(-1 + s), 0 < s < 1]
 ```
 
 **Trigonometric kernel with a square-root argument.** `Cos[Sqrt[x]]` triggers the
-\(x \mapsto x^2\) monomial substitution, doubling the strip's slope
-(\(2s < 1\)) and the \(\Gamma\) argument:
+\(x \mapsto x^2\) monomial substitution, which halves the strip
+(\(0 < s < 1/2\)) and doubles the \(s\) in the \(\Gamma\) argument:
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Cos[Sqrt[x]], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.057947, ConditionalExpression[(Pi Csc[Pi s])/Gamma[1 - 2 s], s > 0 && 2 s < 1]}
+In[1]:= Integrate[x^(s - 1) Cos[Sqrt[x]], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[(Pi Csc[Pi s])/Gamma[1 - 2 s], 0 < s < 1/2]
 ```
 
 **Another square-root argument, with a prefactor.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Sin[Sqrt[x]]/Sqrt[x], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.246038, ConditionalExpression[(Pi Sec[-1/2 Pi + Pi s])/Gamma[2 - 2 s], s > 0 && s < 1]}
+In[1]:= Integrate[x^(s - 1) Sin[Sqrt[x]]/Sqrt[x], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[(Pi Csc[Pi s])/Gamma[2 - 2 s], 0 < s < 1]
 ```
 
 **A Bessel-function kernel.** The Weber–Schafheitlin-type transform of
 \(J_\nu(2\sqrt{x})\,x^{-\nu/2}\) collapses to a ratio of two Gammas:
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) BesselJ[nu, 2 Sqrt[x]]/x^(nu/2), {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.012294, ConditionalExpression[Gamma[s]/Gamma[1 + nu - s], s > 0 && -3/2 + 2 s < nu]}
+In[1]:= Integrate[x^(s - 1) BesselJ[nu, 2 Sqrt[x]]/x^(nu/2), {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[Gamma[s]/Gamma[1 + nu - s], s > 0 && -3/2 + 2 s < nu]
 ```
 
 **An arctangent kernel.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) ArcTan[Sqrt[x]]/Sqrt[x], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.31456, ConditionalExpression[-(Pi Sec[-1/2 Pi + Pi s])/(-1 + 2 s), s > 0 && 2 s < 1]}
+In[1]:= Integrate[x^(s - 1) ArcTan[Sqrt[x]]/Sqrt[x], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[-(Pi Csc[Pi s])/(-1 + 2 s), 0 < s < 1/2]
 ```
 
 **Confluent hypergeometric — Ramanujan's Master Theorem.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Hypergeometric1F1[a, c, -x], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.008704, ConditionalExpression[(Gamma[c] Gamma[s] Gamma[a - s])/(Gamma[a] Gamma[c - s]),
-          s > 0 && s < a]}
+In[1]:= Integrate[x^(s - 1) Hypergeometric1F1[a, c, -x], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[(Gamma[c] Gamma[a - s] Gamma[s])/(Gamma[a] Gamma[c - s]), s > 0 && s < a]
 ```
 
 **Gauss hypergeometric — Ramanujan's Master Theorem.**
 
 ```mathematica
-In[1]:= Integrate[x^(s - 1) Hypergeometric2F1[a, b, c, -x], {x, 0, Infinity}, Method -> "Mellin"] // Timing
-Out[1]= {0.01787, ConditionalExpression[
-          (Gamma[c] Gamma[s] Gamma[a - s] Gamma[b - s])/(Gamma[a] Gamma[b] Gamma[c - s]),
-          s > 0 && s < a && s < b]}
+In[1]:= Integrate[x^(s - 1) Hypergeometric2F1[a, b, c, -x], {x, 0, Infinity}, Method -> "Mellin"]
+Out[1]= ConditionalExpression[(Gamma[c] Gamma[a - s] Gamma[b - s] Gamma[s])/(Gamma[a] Gamma[b] Gamma[c - s]), s > 0 && s < a && s < b]
 ```
 
 ---
@@ -385,18 +380,24 @@ Two operational rules extend the table:
 
 ## 8. Limitations
 
-- **One transcendental kernel per term.** A product of two transcendental
-  factors is a Mellin convolution and is out of scope. Such an integral is
-  returned unevaluated rather than approximated:
+- **One transcendental kernel per term.** A product of two genuinely different
+  transcendental factors is a Mellin convolution and is out of scope. Such an
+  integral is returned unevaluated rather than approximated:
 
   ```mathematica
-  In[1]:= Integrate[x^(s - 1) Exp[-x] Cos[x], {x, 0, Infinity}, Method -> "Mellin"]
-  Out[1]= Integrate[Cos[x] E^(-x) x^(-1 + s), {x, 0, Infinity}, Method -> "Mellin"]
+  In[1]:= Integrate[x^(s - 1) Exp[-x] ArcTan[x], {x, 0, Infinity}, Method -> "Mellin"]
+  Out[1]= Integrate[(x^(-1 + s) ArcTan[x])/E^x, {x, 0, Infinity}, Method -> "Mellin"]
   ```
 
-  (This particular integral does have a closed form via a contour or
-  Laplace-transform argument; the Mellin *table* method simply does not carry
-  convolution rules.)
+  A product that is one kernel in disguise is not a convolution:
+  \(e^{-x}\cos x = \operatorname{Re} e^{-(1-i)x}\) is a single exponential with a
+  complex scale, so its transform is \(\Gamma(s)\operatorname{Re}(1-i)^{-s} =
+  \Gamma(s)\,2^{-s/2}\cos(\pi s/4)\):
+
+  ```mathematica
+  In[2]:= Integrate[x^(s - 1) Exp[-x] Cos[x], {x, 0, Infinity}, Method -> "Mellin"]
+  Out[2]= ConditionalExpression[(Cos[1/4 Pi s] Gamma[s])/2^(1/2 s), s > 0]
+  ```
 
 - **Half-line only.** The method integrates over `{x, 0, Infinity}`. For finite
   or doubly-infinite ranges use the other methods in the
