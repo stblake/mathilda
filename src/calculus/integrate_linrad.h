@@ -16,8 +16,11 @@
  *         Mk = mk n / nk,
  *
  * a *rational function of u* that the BronsteinRational stage integrates
- * exactly.  The antiderivative is then back-substituted u -> (a x + b)^(1/n)
- * and verified by differentiation.  Examples the other stages miss cleanly:
+ * exactly.  The antiderivative is then back-substituted u -> (a x + b)^(1/n).
+ * It is NOT re-verified by differentiation: the substitution is an exact
+ * bijection, so the result is correct once the rational integral closes (the
+ * same convention as integrate_quadrad.c).  Examples the other stages miss
+ * cleanly:
  *
  *     Integrate[1/Sqrt[x + 1], x]      -> 2 Sqrt[1 + x]
  *     Integrate[1/(1 + x^(1/3)), x]    -> rational-in-u antiderivative

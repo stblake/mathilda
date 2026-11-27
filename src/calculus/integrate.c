@@ -507,7 +507,9 @@ static Expr* try_derivdivides(Expr* f, Expr* x) {
 
 /* Stage 1c: linear-radical substitution.  Recognises a rational function of x
  * and radicals (a x + b)^(m/n) of one shared linear argument, rationalises via
- * u = (a x + b)^(1/n), integrates the rational result, and verifies. */
+ * u = (a x + b)^(1/n), integrates the rational result, and back-substitutes.
+ * No differentiate-back check: the substitution is an exact bijection (see
+ * integrate_linrad.h). */
 static Expr* try_linrad(Expr* f, Expr* x) {
     return integrate_linrad_try(f, x);
 }

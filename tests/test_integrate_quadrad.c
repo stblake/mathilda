@@ -160,6 +160,23 @@ static void test_irrational_numeric_leading_coefficient(void) {
     }
 }
 
+/* The Euler back-substitution u -> Sqrt[rad] - Sqrt[a] x is inserted by
+ * ReplaceAll as given, so inside a held RootSum Function body an unevaluated
+ * literal stays forever: x/(x^2 Sqrt[x^2 + 1] + 1) carried Sqrt[1] x.  The
+ * substitution pieces are evaluated when built. */
+static void test_backsubstitution_evaluated_in_held_body(void) {
+    static const char* const fs[] = {
+        "x/(x^2 Sqrt[x^2 + 1] + 1)", "1/(x^2 Sqrt[x^2 + 1] + 1)", "x/(x^2 Sqrt[4 x^2 + 1] + 1)" };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof(fs) / sizeof(fs[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "Module[{r = Integrate[%s, x, Method -> \"QuadraticRadicals\"]}, "
+            "{FreeQ[r, Integrate], StringFreeQ[ToString[InputForm[r]], \"Sqrt[1]\" | \"Sqrt[4]\"], "
+            "Chop[N[(D[r, x] - (%s)) /. x -> 37/100, 30], 10^-15]}]", fs[i], fs[i]);
+        assert_eval_eq(buf, "{True, True, 0}", 0);
+    }
+}
+
 void test_integrate_quadrad(void) {
     symtab_init();
     core_init();
@@ -170,6 +187,7 @@ void test_integrate_quadrad(void) {
     TEST(test_strict_no_match);
     TEST(test_symbolic_leading_coefficient);
     TEST(test_irrational_numeric_leading_coefficient);
+    TEST(test_backsubstitution_evaluated_in_held_body);
 
     printf("All Integrate QuadraticRadicals tests passed!\n");
 }

@@ -250,6 +250,23 @@ typedef struct {
     Expr* U;     /* u as a function of x (back-substitution)   */
 } QrSub;
 
+/* Evaluate every piece of a substitution, consuming the built trees.
+ *
+ * The builders assemble X, ysub, dx and U as raw trees (Sqrt[a] with a = 1 is
+ * the literal Sqrt[1]).  X, ysub and dx only ever reach the answer through an
+ * evaluating ReplaceAll, but U is the REPLACEMENT in the back-substitution
+ * u -> U(x), and ReplaceAll inserts its right-hand side as given: inside a held
+ * body -- the Function of a RootSum -- nothing evaluates it afterwards, so
+ * Integrate[x/(x^2 Sqrt[x^2 + 1] + 1), x] carried a literal Sqrt[1] x in its
+ * RootSum.  Evaluated here, no unevaluated literal can reach a held body. */
+static QrSub qr_sub_eval(QrSub s) {
+    s.X    = s.X    ? eval_take(s.X)    : NULL;
+    s.ysub = s.ysub ? eval_take(s.ysub) : NULL;
+    s.dx   = s.dx   ? eval_take(s.dx)   : NULL;
+    s.U    = s.U    ? eval_take(s.U)    : NULL;
+    return s;
+}
+
 /* Euler's first substitution (a > 0, or symbolic a): Sqrt[rad] = Sqrt[a] x + u.
  *   X  = (u^2 - c)/(b - 2 Sqrt[a] u)
  *   dx = 2(-Sqrt[a] u^2 + b u - Sqrt[a] c)/(b - 2 Sqrt[a] u)^2
@@ -869,8 +886,15 @@ static Expr* qr_core(Expr* f, Expr* x) {
 
     /* --- 4. Rationalise: exy * dx /. {y -> ysub, x -> X}, then Cancel. --- */
     {
-        QrSub s = (branch == 1) ? qr_euler1(a, b, c, rad, x, u, sq)
-                                : qr_euler3(a, b, c, rad, x, u);
+        QrSub s = qr_sub_eval((branch == 1) ? qr_euler1(a, b, c, rad, x, u, sq)
+                                            : qr_euler3(a, b, c, rad, x, u));
+        if (!s.X || !s.ysub || !s.dx || !s.U) {
+            if (s.X) expr_free(s.X);
+            if (s.ysub) expr_free(s.ysub);
+            if (s.dx) expr_free(s.dx);
+            if (s.U) expr_free(s.U);
+            goto done;
+        }
         su = s.U;                                       /* freed at done */
         Expr* prod  = mk_fn2("Times", expr_copy(exy), s.dx);   /* consumes s.dx */
         Expr* ruleY = mk_fn2("Rule", expr_copy(y), s.ysub);    /* consumes s.ysub */
