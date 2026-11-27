@@ -1100,10 +1100,29 @@ Out[3]= {a, b, c}
 ```
 
 ## InverseFunction
-- `InverseFunction[f]` represents the inverse of `f` and stays symbolic. `InverseFunction[Identity]`
+- `InverseFunction[f]` represents the inverse of `f`. `InverseFunction[Identity]`
   is `Identity`, `InverseFunction[InverseFunction[f]]` is `f`, and
   `InverseFunction[Composition[f, g]]` is `Composition[InverseFunction[g], InverseFunction[f]]`
   (audit Identity#2, Composition#1). Attributes `NHoldAll`, `Protected`.
+- A named function with a principal inverse evaluates to it, from a table of
+  inverse pairs read both ways: `Exp`/`Log`, the six trigonometric and six
+  hyperbolic functions and their inverses (`InverseFunction[Sin]` is `ArcSin`,
+  `InverseFunction[ArcCosh]` is `Cosh`), `Erf`/`InverseErf`, `Erfc`/`InverseErfc`;
+  and one way, as pure functions, `Sqrt` (`#1^2 &`), `CubeRoot` (`#1^3 &`),
+  `Log10` (`10^#1 &`), `ProductLog` (`#1 E^#1 &`). `InverseFunction[Exp][2]` is
+  `Log[2]`.
+- A one-variable pure function (`body &`, `Function[x, body]`,
+  `Function[{x}, body]`) is inverted by `Solve[f[x] == y, x]`: with exactly one
+  solution, the result is that pure function of `#1`
+  (`InverseFunction[2 # + 1 &]` is `(-1 + #1)/2 &`). A solution valid on a
+  condition of `y` alone (the range of `f`) or a periodic family `C[k]` is taken
+  as the principal member, `C[k] -> 0` (`InverseFunction[Exp[#] + 1 &]` is
+  `Log[-1 + #1] &`). Several solutions (`#^2 &`), none, or one that restates the
+  question leaves `InverseFunction[f]` symbolic.
+- `D` uses the inverse-function rule on a symbolic inverse:
+  `Derivative[n][InverseFunction[f]]` is `1/f'[InverseFunction[f][#1]] &`
+  differentiated `n - 1` more times, so `D[InverseFunction[f][x], x]` is
+  `1/f'[InverseFunction[f][x]]`.
 
 ## Composition
 - `Composition[f1, f2, f3, ...]` represents the symbolic composition of the functions `f1, f2, f3, ...`. Applied to arguments, the composition acts innermost-first:

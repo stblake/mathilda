@@ -109,4 +109,12 @@ Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym);
  * is Derivative[k1..km][f].  Neither is consumed (audit Derivative#3). */
 Expr* derivative_merge_nested(Expr* outer_head, Expr* inner);
 
+/* Derivative[n][InverseFunction[f]] for a single order n >= 1: the
+ * inverse-function rule (f^-1)' = 1/f'(f^-1), as the pure function
+ * 1/Derivative[1][f][InverseFunction[f][#1]] & (n = 1), or Derivative[n-1]
+ * of it (n > 1), which the pure-function pipeline then differentiates.
+ * NULL when `inv` is not a one-argument InverseFunction[f] or the order is
+ * not a single positive integer.  Borrows both arguments. */
+Expr* derivative_of_inverse_function(Expr* deriv_head, Expr* inv);
+
 #endif /* MATHILDA_DERIV_H */

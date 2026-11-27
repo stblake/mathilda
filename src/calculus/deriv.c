@@ -4845,6 +4845,29 @@ Expr* derivative_merge_nested(Expr* outer_head, Expr* inner) {
 }
 
 /* See deriv.h for the contract. */
+Expr* derivative_of_inverse_function(Expr* deriv_head, Expr* inv) {
+    if (!deriv_head || !inv || deriv_head->type != EXPR_FUNCTION ||
+        !is_sym(deriv_head->data.function.head, "Derivative") ||
+        deriv_head->data.function.arg_count != 1)
+        return NULL;
+    const Expr* ord = deriv_head->data.function.args[0];
+    if (ord->type != EXPR_INTEGER || ord->data.integer < 1) return NULL;
+    if (inv->type != EXPR_FUNCTION || inv->data.function.arg_count != 1 ||
+        !is_sym(inv->data.function.head, "InverseFunction"))
+        return NULL;
+    Expr* f = inv->data.function.args[0];
+    /* 1/Derivative[1][f][InverseFunction[f][#1]] & */
+    Expr* at = mk_fn_head1(expr_copy(inv), make_slot(1));
+    Expr* fp = mk_fn_head1(mk_fn1("Derivative", mk_int(1)), expr_copy(f));
+    Expr* body = mk_fn2("Power", mk_fn_head1(fp, at), mk_int(-1));
+    Expr* fn_args[1] = { body };
+    Expr* pure = expr_new_function(mk_sym("Function"), fn_args, 1);
+    if (ord->data.integer == 1) return pure;
+    Expr* dh = mk_fn1("Derivative", mk_int(ord->data.integer - 1));
+    return mk_fn_head1(dh, pure);
+}
+
+/* See deriv.h for the contract. */
 Expr* derivative_of_symbol(Expr* deriv_head, Expr* fsym) {
     if (!deriv_head || !fsym) return NULL;
     if (deriv_head->type != EXPR_FUNCTION) return NULL;

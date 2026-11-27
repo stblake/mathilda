@@ -5053,6 +5053,21 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
             } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
                        head->data.function.head->data.symbol.name == SYM_Derivative &&
                        res->data.function.arg_count == 1 &&
+                       res->data.function.args[0]->type == EXPR_FUNCTION &&
+                       res->data.function.args[0]->data.function.head->type == EXPR_SYMBOL &&
+                       res->data.function.args[0]->data.function.head->data.symbol.name == SYM_InverseFunction) {
+                /* 7b'''. Derivative[n][InverseFunction[f]]: the inverse-function
+                 * rule, 1/f'[InverseFunction[f][#1]] & (differentiated n - 1
+                 * more times), so D[InverseFunction[f][x], x] closes. */
+                Expr* reduced = derivative_of_inverse_function(head, res->data.function.args[0]);
+                if (reduced) {
+                    expr_free(res);
+                    *changed = true;
+                    return reduced;
+                }
+            } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
+                       head->data.function.head->data.symbol.name == SYM_Derivative &&
+                       res->data.function.arg_count == 1 &&
                        res->data.function.args[0]->type == EXPR_SYMBOL) {
                 /* 7b'. Derivative[n1,...,nm][f] where f is a symbol with
                  * DownValues. Reduce by synthesising

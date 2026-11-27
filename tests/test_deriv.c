@@ -366,6 +366,17 @@ static void test_builtin_applied_derivative(void) {
     /* no closed form in the order: stays inert, and does not recurse */
     check("Derivative[1, 0][BesselJ][n, z]", "Derivative[1, 0][BesselJ][n, z]");
     check("Derivative[1][f][x]", "Derivative[1][f][x]");
+    /* the inverse-function rule: (f^-1)' = 1/f'(f^-1), to any order */
+    check("D[InverseFunction[f][x], x]",
+          "Power[Derivative[1][f][InverseFunction[f][x]], -1]");
+    check("D[InverseFunction[f][x], {x, 2}]",
+          "Times[-1, Power[Derivative[1][f][InverseFunction[f][x]], -3], "
+          "Derivative[2][f][InverseFunction[f][x]]]");
+    check("InverseFunction[f]'", "Function[Power[Derivative[1][f][InverseFunction[f][Slot[1]]], -1]]");
+    check("D[InverseFunction[f][g[x]], x]",
+          "Times[Power[Derivative[1][f][InverseFunction[f][g[x]]], -1], Derivative[1][g][x]]");
+    /* consistent with a named inverse: f = Exp gives 1/Exp[Log[x]] = 1/x */
+    check("D[InverseFunction[f][x], x] /. f -> Exp", "Power[x, -1]");
     check("Abs[N[Derivative[0, 1][BesselJ][3/8, 5/8]] - 0.247419323528419] < 1*^-13", "True");
     check("Abs[Derivative[1][Gamma][0.5] - (-3.4802309069132620)] < 1*^-12", "True");
     check("Abs[N[Derivative[1, 0][BesselJ][3/8, 5/8]] - (-0.69163376597669110428)] < 1*^-14", "True");

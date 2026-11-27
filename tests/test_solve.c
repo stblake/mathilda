@@ -90,6 +90,25 @@ static void test_quadratic_content_cancelled(void) {
                   "List[Rule[x, Times[Rational[1, 2], Plus[5, Power[33, Rational[1, 2]]]]]]]");
 }
 
+/* InverseFunction of a named function is its principal inverse; of a pure
+ * function, the pure function Solve inverts it to (one solution, the
+ * principal member of a periodic family). */
+static void test_inverse_function(void) {
+    run_test("InverseFunction[Exp][2]", "Log[2]");
+    run_test("{InverseFunction[Sin], InverseFunction[ArcCosh], InverseFunction[Erf], InverseFunction[Log]}",
+             "List[ArcSin, Cosh, InverseErf, Exp]");
+    run_test("InverseFunction[Sqrt][y]", "Power[y, 2]");
+    run_test("InverseFunction[# + 1 &][y]", "Plus[-1, y]");
+    run_test("InverseFunction[2 # &][y]", "Times[Rational[1, 2], y]");
+    run_test("InverseFunction[Function[x, 3 x - 7]][y]", "Times[Rational[1, 3], Plus[7, y]]");
+    run_test("InverseFunction[Exp[#] + 1 &][y]", "Log[Plus[-1, y]]");
+    run_test("Composition[InverseFunction[2 # + 1 &], 2 # + 1 &][x]", "x");
+    /* no single inverse: stays symbolic */
+    run_test("InverseFunction[#^2 &]", "InverseFunction[Function[Power[Slot[1], 2]]]");
+    run_test("InverseFunction[f]", "InverseFunction[f]");
+    run_test("InverseFunction[g[#] &]", "InverseFunction[Function[g[Slot[1]]]]");
+}
+
 /* Multiplicity: (x-1)^2 == 0 emits x -> 1 twice. */
 static void test_multiplicity(void) {
     run_test("Solve[(x-1)^2 == 0, x]",
@@ -1476,6 +1495,7 @@ int main(void) {
     TEST(test_quadratic_real);
     TEST(test_quadratic_complex_and_reals);
     TEST(test_quadratic_content_cancelled);
+    TEST(test_inverse_function);
     TEST(test_multiplicity);
     TEST(test_pre_factored_cubic);
     TEST(test_binomial);

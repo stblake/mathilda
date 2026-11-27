@@ -3512,17 +3512,106 @@ Expr* builtin_identity(Expr* res) {
     return expr_copy(res->data.function.args[0]);
 }
 
-/* InverseFunction[f]: the inverse of f, kept symbolic (InverseFunction[f][y]
- * stays as written; Solve builds on the inert form).  Only the structural
- * identities evaluate: InverseFunction[Identity] is Identity (audit
- * Identity#2), InverseFunction[InverseFunction[f]] is f, and the inverse of a
- * composition is the composition of the inverses in reverse order (audit
- * Composition#1). */
+/* The principal inverses of the named one-argument functions, as a data table
+ * of pairs: each row gives the inverse of `f` as the text of an expression (a
+ * symbol, or a pure function where the inverse has no name).  A symbol-valued
+ * row is read in both directions (Sin <-> ArcSin), so the table lists each
+ * pair once; a pure-function row is one-way (Sqrt -> #1^2 &).  Every inverse
+ * is the principal one: f^-1(f(x)) = x on the principal branch of f^-1,
+ * which is what InverseFunction means for a many-to-one f. */
+static const struct { const char* f; const char* inv; bool pair; } INVFN_TABLE[] = {
+    { "Exp",     "Log",     true },
+    { "Sin",     "ArcSin",  true }, { "Cos",     "ArcCos",  true },
+    { "Tan",     "ArcTan",  true }, { "Cot",     "ArcCot",  true },
+    { "Sec",     "ArcSec",  true }, { "Csc",     "ArcCsc",  true },
+    { "Sinh",    "ArcSinh", true }, { "Cosh",    "ArcCosh", true },
+    { "Tanh",    "ArcTanh", true }, { "Coth",    "ArcCoth", true },
+    { "Sech",    "ArcSech", true }, { "Csch",    "ArcCsch", true },
+    { "Erf",     "InverseErf",  true },
+    { "Erfc",    "InverseErfc", true },
+    { "Sqrt",      "#1^2 &",        false },
+    { "CubeRoot",  "#1^3 &",        false },
+    { "Log10",     "10^#1 &",       false },
+    { "ProductLog", "#1 E^#1 &",    false },
+};
+#define INVFN_TABLE_N (sizeof(INVFN_TABLE) / sizeof(INVFN_TABLE[0]))
+
+/* The table's inverse of the symbol f (a new expression), or NULL. */
+static Expr* invfn_named(const Expr* f) {
+    static const char* fn[INVFN_TABLE_N];
+    static const char* iv[INVFN_TABLE_N];
+    if (!fn[0])
+        for (size_t i = 0; i < INVFN_TABLE_N; i++) {
+            fn[i] = intern_symbol(INVFN_TABLE[i].f);
+            iv[i] = INVFN_TABLE[i].pair ? intern_symbol(INVFN_TABLE[i].inv) : NULL;
+        }
+    const char* name = f->data.symbol.name;
+    for (size_t i = 0; i < INVFN_TABLE_N; i++) {
+        if (fn[i] == name)
+            return INVFN_TABLE[i].pair ? expr_new_symbol(iv[i])
+                                       : eval_and_free(parse_expression(INVFN_TABLE[i].inv));
+        if (iv[i] && iv[i] == name) return expr_new_symbol(fn[i]);
+    }
+    return NULL;
+}
+
+/* The inverse of a one-variable pure function (body &, or Function[x, body]
+ * / Function[{x}, body]) by solving f[x] == y for x: a new pure function of
+ * #1 when Solve finds exactly one solution, free of x, of conditions, of
+ * arbitrary constants and of an unevaluated InverseFunction (which would just
+ * restate the question); NULL otherwise (#1^2 & has two inverses on C). */
+static Expr* invfn_pure(const Expr* f) {
+    if (f->data.function.arg_count == 2) {
+        const Expr* v = f->data.function.args[0];
+        if (head_is(v, SYM_List)) {
+            if (v->data.function.arg_count != 1) return NULL;
+            v = v->data.function.args[0];
+        }
+        if (v->type != EXPR_SYMBOL) return NULL;
+    } else if (f->data.function.arg_count != 1) return NULL;
+    /* A named Function, so the Slot[1] of the answer is not its own slot.
+     * One solution, as a ConditionalExpression whose condition restricts only
+     * y (the range of f, where the inverse lives) and the integer C[k] of a
+     * periodic family: the principal member, C[k] -> 0. */
+    Expr* tmpl = parse_expression(
+        "Function[{InverseFunction`f}, Module[{x, y, s, r},"
+        "  s = Quiet[Solve[InverseFunction`f[x] == y, x]];"
+        "  If[MatchQ[s, {{x -> _}}],"
+        "    r = s[[1, 1, 2]];"
+        "    If[Head[r] === ConditionalExpression && FreeQ[r[[2]], x], r = r[[1]] /. C[_] -> 0];"
+        "    If[FreeQ[r, x | _ConditionalExpression | _C | _InverseFunction | _Root | _Solve],"
+        "      Function @@ {r /. y -> Slot[1]}, $Failed],"
+        "    $Failed]]]");
+    if (!tmpl) return NULL;
+    Expr* arg = expr_copy((Expr*)f);
+    Expr* r = eval_and_free(expr_new_function(tmpl, &arg, 1));
+    if (r && !head_is(r, SYM_Function)) { expr_free(r); r = NULL; }
+    return r;
+}
+
+/* InverseFunction[f]: the inverse of f.  A named function with a principal
+ * inverse evaluates to it (InverseFunction[Exp] is Log, InverseFunction[Sin]
+ * is ArcSin; the table above), a one-variable pure function to the pure
+ * function Solve inverts it to (InverseFunction[2 # + 1 &] is (-1 + #1)/2 &);
+ * anything else stays symbolic (InverseFunction[f][y] stays as written; Solve
+ * builds on the inert form, and D differentiates it by the inverse-function
+ * rule).  The structural identities: InverseFunction[Identity] is Identity
+ * (audit Identity#2), InverseFunction[InverseFunction[f]] is f, and the
+ * inverse of a composition is the composition of the inverses in reverse order
+ * (audit Composition#1). */
 Expr* builtin_inverse_function(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 1) return NULL;
     Expr* f = res->data.function.args[0];
     if (f->type == EXPR_SYMBOL && f->data.symbol.name == SYM_Identity)
         return expr_new_symbol(SYM_Identity);
+    if (f->type == EXPR_SYMBOL) {
+        Expr* g = invfn_named(f);
+        if (g) return g;
+    }
+    if (head_is(f, SYM_Function)) {
+        Expr* g = invfn_pure(f);
+        if (g) return g;
+    }
     if (head_is(f, SYM_InverseFunction) && f->data.function.arg_count == 1)
         return expr_copy(f->data.function.args[0]);
     if (head_is(f, SYM_Composition) && f->data.function.arg_count >= 2) {
