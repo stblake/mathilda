@@ -62,6 +62,21 @@ static void test_linear_model_fit_agrees_with_predict(void) {
                    "Predict[" PLANE "][\"Coefficients\"]", "True", 0);
 }
 
+/* A data coordinate that is numeric in value but exact and symbolic (Pi/2,
+ * Sqrt[2]) is numericalised; the fit is the one of the numericalised data
+ * (LinearModelFit[{{0, 0.}, {Pi/2, 1.}}, {Sin[x]}, x] stayed unevaluated). */
+static void test_linear_model_fit_exact_numeric_coordinates(void) {
+    assert_eval_eq("Chop[LinearModelFit[{{0, 0.}, {Pi/2, 1.}}, {Sin[x]}, x][\"BestFitParameters\"] - {0, 1}, 10^-12]",
+                   "{0, 0}", 0);
+    assert_eval_eq("LinearModelFit[{{0, 0.}, {Pi/2, 1.}, {Pi, 0.}}, {Sin[x]}, x][\"BestFitParameters\"] === "
+                   "LinearModelFit[N[{{0, 0.}, {Pi/2, 1.}, {Pi, 0.}}], {Sin[x]}, x][\"BestFitParameters\"]", "True", 0);
+    assert_eval_eq("LinearModelFit[{{1, 2}, {Sqrt[2], 3}, {E, 5}}][\"Coefficients\"] === "
+                   "LinearModelFit[N[{{1, 2}, {Sqrt[2], 3}, {E, 5}}]][\"Coefficients\"]", "True", 0);
+    /* a genuinely symbolic coordinate still declines, as written */
+    assert_eval_eq("LinearModelFit[{{0, 0.}, {a, 1.}}, {Sin[x]}, x]",
+                   "LinearModelFit[{{0, 0.0}, {a, 1.0}}, {Sin[x]}, x]", 0);
+}
+
 static void test_rules_and_matrix_forms_agree(void) {
     /* The same data written both ways must fit the same model -- which form was used is
      * deliberately not remembered. */
@@ -216,6 +231,7 @@ int main(void) {
     TEST(test_a_one_feature_model_accepts_a_bare_scalar);
     TEST(test_properties_are_readable);
     TEST(test_linear_model_fit_agrees_with_predict);
+    TEST(test_linear_model_fit_exact_numeric_coordinates);
     TEST(test_rules_and_matrix_forms_agree);
     TEST(test_singular_and_malformed_input_declines);
     TEST(test_wrong_shaped_application_stays_unevaluated);

@@ -18,6 +18,7 @@
 #include "predict.h"
 #include "pack.h"       /* pack_eval_plain: a packed LeastSquares solution */
 #include "eval.h"       /* evaluate: basis-function values for LinearModelFit[data, funs, vars] */
+#include "numeric.h"    /* expr_is_numeric_quantity: exact numeric data coordinates */
 
 /* Solve the normal equations (A'A) c = A'y where A is [1 | x], by Gaussian
  * elimination with partial pivoting.
@@ -631,7 +632,51 @@ static Expr* lmf_design_fit(Expr* data) {
     return out;
 }
 
+/* Does the data hold a coordinate that is numeric in value but not a number
+ * (Pi/2, Sqrt[2], E)?  Containers (List, Rule, Association) are walked; any
+ * other non-number leaf that is not NumericQ (a symbol) is left for the
+ * readers to reject. */
+static bool lmf_has_exact_numeric(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    bool container = h->type == EXPR_SYMBOL &&
+        (h->data.symbol.name == SYM_List || h->data.symbol.name == SYM_Rule ||
+         h->data.symbol.name == SYM_Association);
+    if (!container) {
+        double re, im;
+        return !na_read_scalar(e, &re, &im) && expr_is_numeric_quantity(e);
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (lmf_has_exact_numeric(e->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* lmf_dispatch(Expr* res);
+
+/* LinearModelFit: the data readers take numbers, so a coordinate that is an
+ * exact numeric quantity is numericalised first (N[data]); the fit is a
+ * machine-precision fit either way.  The call is rebuilt rather than edited, so
+ * a decline leaves the user's expression as written. */
 static Expr* builtin_linear_model_fit(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc >= 1 && lmf_has_exact_numeric(res->data.function.args[0])) {
+        Expr* na[1] = { expr_copy(res->data.function.args[0]) };
+        Expr* nd = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), na, 1));
+        if (!nd || lmf_has_exact_numeric(nd)) { expr_free(nd); return NULL; }
+        Expr** a = malloc(sizeof(Expr*) * argc);
+        if (!a) { expr_free(nd); return NULL; }
+        a[0] = nd;
+        for (size_t i = 1; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
+        Expr* call = expr_new_function(expr_copy(res->data.function.head), a, argc);
+        free(a);
+        Expr* out = lmf_dispatch(call);
+        expr_free(call);
+        return out;
+    }
+    return lmf_dispatch(res);
+}
+
+static Expr* lmf_dispatch(Expr* res) {
     if (res->data.function.arg_count == 3) return lmf_basis_fit(res);
     if (res->data.function.arg_count != 1) return NULL;
     {

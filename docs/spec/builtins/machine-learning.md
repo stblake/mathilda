@@ -264,6 +264,11 @@ and returns `FittedModel["Linear", {bestFit, params, basis, vars}, nvars, nbasis
 `model["BasisFunctions"]` and `model["Function"]` are properties. The `f_k` are arbitrary
 expressions, evaluated numerically at each data point.
 
+A data coordinate that is numeric in value but not a number (`Pi/2`, `Sqrt[2]`, `E`) is
+numericalised first, in every form: `LinearModelFit[{{0, 0.}, {Pi/2, 1.}}, {Sin[x]}, x]` is the
+fit of `N` of its data (it stayed unevaluated). A coordinate that is not numeric (a symbol)
+still declines, and the call is left as written.
+
 Both forms solve the **centred** problem (`x - x̄`, `y - ȳ`, intercept recovered as
 `ȳ - x̄·b`): forming the normal equations on raw columns squares in the offset, and data on
 `y = 2x - 199999997` at `x ≈ 10⁸` came back with slope 1.68.
