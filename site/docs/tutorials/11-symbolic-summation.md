@@ -228,7 +228,7 @@ In[1]:= Sum[Sin[k]/k, {k, 1, Infinity}]
 Out[1]= 1/2 (-1 + Pi)
 
 In[2]:= Sum[Cos[k]/k, {k, 1, Infinity}]
-Out[2]= -(Log[2] + Log[Sin[1/2]])
+Out[2]= -Log[2] - Log[Sin[1/2]]
 ```
 
 The first is the value `(π - 1)/2` of the sawtooth `(π - x)/2` at `x = 1`; the
@@ -251,7 +251,7 @@ In[2]:= Sum[HarmonicNumber[k]/k^3, {k, 1, Infinity}]
 Out[2]= 1/72 Pi^4
 
 In[3]:= Sum[HarmonicNumber[k]/k^4, {k, 1, Infinity}]
-Out[3]= 3 Zeta[5] - 1/6 Pi^2 Zeta[3]
+Out[3]= -1/6 Pi^2 Zeta[3] + 3 Zeta[5]
 ```
 
 `In[1]` is the famous identity `Σ H_k/k² = 2ζ(3)`. `In[2]` has even weight `4`,
@@ -268,7 +268,7 @@ In[1]:= Sum[HarmonicNumber[k]^2/k^2, {k, 1, Infinity}]
 Out[1]= 17/360 Pi^4
 
 In[2]:= Sum[HarmonicNumber[k, 2]/k^3, {k, 1, Infinity}]
-Out[2]= -9/2 Zeta[5] + 1/2 Pi^2 Zeta[3]
+Out[2]= 1/2 Pi^2 Zeta[3] - 9/2 Zeta[5]
 ```
 
 The weight-5 result in `In[2]` is `3ζ(2)ζ(3) - (9/2)ζ(5)` (recall
@@ -290,7 +290,7 @@ In[1]:= Sum[2^k/Binomial[2*k, k], {k, 1, Infinity}]
 Out[1]= 1 + 1/2 Pi
 
 In[2]:= Sum[1/(k*Binomial[2*k, k]), {k, 1, Infinity}]
-Out[2]= (1/3 Pi)/Sqrt[3]
+Out[2]= Pi/(3 Sqrt[3])
 ```
 
 `In[1]` is the arcsine-family sum `1 + π/2`; `In[2]` is the elegant
@@ -310,10 +310,10 @@ the preceding ones. Summed in full it is exactly `π`:
 
 ```mathematica
 In[1]:= N[Sum[(1/16^k)*(4/(8*k + 1) - 2/(8*k + 4) - 1/(8*k + 5) - 1/(8*k + 6)), {k, 0, Infinity}], 30]
-Out[1]= 3.141592653589793238462643383279
+Out[1]= 3.14159265358979323846264338328
 
 In[2]:= N[Pi, 30]
-Out[2]= 3.141592653589793238462643383279
+Out[2]= 3.14159265358979323846264338328
 ```
 
 [**Ramanujan** (1914)](https://en.wikipedia.org/wiki/Ramanujan%E2%80%93Sato_series)
@@ -323,10 +323,10 @@ hypergeometric value; twenty-two digits confirm the closed form:
 
 ```mathematica
 In[1]:= N[Sum[(1103 + 26390*k)*(4*k)!/((k!)^4*396^(4*k)), {k, 0, Infinity}], 22]
-Out[1]= 1103.0000268319745734639
+Out[1]= 1103.000026831974573464
 
 In[2]:= N[9801*Sqrt[2]/(4*Pi), 22]
-Out[2]= 1103.0000268319745734639
+Out[2]= 1103.000026831974573464
 ```
 
 One series *does* close symbolically all the way to `2/π` — a
