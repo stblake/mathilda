@@ -1447,6 +1447,18 @@ static void test_number_field_long_chain_log_part(void) {
            " FreeQ[P, Integrate] && PossibleZeroQ[D[P, u] - h]], 5, False]", "True");
 }
 
+/* Sqrt of a squared real algebraic coefficient: (r^2)^(1/2) = |r| for a real
+ * r of certified sign, so the ArcTan coefficient of 1/(x^2 + r^2) is 1/r and
+ * not Sqrt[Root[...]^-2]. */
+static void test_root_coefficient_sqrt_of_square(void) {
+    run_eq("Integrate[1/(x^2 + Root[#^3 - # - 1 &, 1]^2), x]",
+           "ArcTan[x/Root[-1 - #1 + #1^3 &, 1]]/Root[-1 - #1 + #1^3 &, 1]");
+    run_eq("Integrate[1/(x^2 + Root[#^3 + # + 1 &, 1]^2), x]",
+           "ArcTan[x/Root[1 + #1 + #1^3 &, 1]]/Root[1 + #1 + #1^3 &, 1]");
+    run_eq("FreeQ[Integrate[1/(x^2 + x Root[#^3 - # - 1 &, 1] + Root[#^3 - # - 1 &, 1]^2), x], "
+           "Sqrt[_Root^_]]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1530,6 +1542,7 @@ int main(void) {
     TEST(test_bronstein_log_to_real);
     TEST(test_realform_complex_field_branch_safe);
     TEST(test_number_field_long_chain_log_part);
+    TEST(test_root_coefficient_sqrt_of_square);
 
     printf("All Phase 1-7 (full BronsteinRational pipeline) tests passed!\n");
     return 0;

@@ -1105,6 +1105,8 @@ Out[3]= {3, 2, 1}
 
 **Audit wave 6.** A rational power of a negative exact coefficient times known-positive factors splits off `(-1)^(p/q)`: `Sqrt[-Pi^2]` is `I Pi`, `Sqrt[-4 Pi]` is `2 I Sqrt[Pi]`, `Sqrt[-E^2]` is `I E` (principal branch: the base and -1 have the same argument).
 
+**Power of a power of a real constant.** `(B^p)^q` with `p`, `q` exact rationals and `B` a real numeric quantity of certified sign composes: `B > 0` gives `B^(p q)`, and `B < 0` with `p` an even integer gives `(-B)^(p q)` (`B^p = (-B)^p`). So `Sqrt[(1 - Sqrt[2])^2]` is `-1 + Sqrt[2]`, `Sqrt[Log[2]^2]` is `Log[2]`, `Sqrt[Root[#^3 - # - 1 &, 1]^2]` is the `Root` itself and `Sqrt[Root[#^3 + # + 1 &, 1]^2]` its negative. The sign comes from the same certified decision as `Positive` (a closed form is never signed from a rounded value); an undecided sign, an odd inner power of a negative base (`Sqrt[(1 - Sqrt[2])^3]`) or a symbolic base (`Sqrt[a^2]`) stays as it is.
+
 
 - `Power[]` is `1`. A Gaussian-integer perfect square under an odd half-integer power is reduced: `Sqrt[3 + 4 I]` is `2 + I`, `Sqrt[2 I]` is `1 + I`, `(3 + 4 I)^(3/2)` is `2 + 11 I` (audit Power#3/#5, Sqrt#3).
 Exponentiation.

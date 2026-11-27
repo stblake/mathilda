@@ -182,6 +182,22 @@ static void test_i_half_integer_powers(void) {
           "{0, 0, 0, 0, 0, 0, 0, 0, 0, 0}");
 }
 
+/* (B^p)^q for a real numeric B of certified sign: B > 0 composes to
+ * B^(p q); B < 0 with p even to (-B)^(p q).  Other shapes stay. */
+static void test_power_of_square_of_real_constant(void) {
+    check("Sqrt[(1 - Sqrt[2])^2]",               "-1 + Sqrt[2]");
+    check("Sqrt[Log[2]^2]",                      "Log[2]");
+    check("Sqrt[(1 - Pi)^2]",                    "-1 + Pi");
+    check("Sqrt[Root[#^3 - # - 1 &, 1]^2]",      "Root[#1^3 - #1 - 1 &, 1]");
+    check("Sqrt[Root[#^3 + # + 1 &, 1]^2]",      "-Root[#1^3 + #1 + 1 &, 1]");
+    check("Sqrt[Root[#^3 + # + 1 &, 1]^(-2)]",   "-1/Root[#1^3 + #1 + 1 &, 1]");
+    check("(Root[#^3 - # - 1 &, 1]^2)^(1/4)",    "Sqrt[Root[#1^3 - #1 - 1 &, 1]]");
+    /* an odd inner power of a negative base is not a principal-branch identity */
+    check("Sqrt[(1 - Sqrt[2])^3]",               "Sqrt[(1 - Sqrt[2])^3]");
+    /* symbolic bases are untouched */
+    check("Sqrt[a^2]",                           "Sqrt[a^2]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -192,6 +208,7 @@ int main(void) {
     TEST(test_large_radicands_are_not_trial_divided);
     TEST(test_large_cube_roots_are_not_trial_divided);
     TEST(test_i_half_integer_powers);
+    TEST(test_power_of_square_of_real_constant);
 
     printf("All power integer-radical tests passed!\n");
     return 0;

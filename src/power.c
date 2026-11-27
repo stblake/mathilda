@@ -2629,10 +2629,31 @@ rat_imag_fallthrough: ;
                             && is_real_number(inner_exp))
                         || inner_exp_abs_lt_one(inner_exp)
                         || abs_rational;
+        /* (e) B a real numeric quantity of certified sign (Sqrt[2] - 1,
+         * Log[2], a real Root[...]), p and q exact rationals: B > 0 is (b)
+         * for a base is_known_positive_pwr cannot see, and for B < 0 with p
+         * an even integer B^p = (-B)^p, so (B^p)^q = (-B)^(p q).  Without it
+         * Sqrt[Root[#^3 - # - 1 &, 1]^2] stayed unevaluated (in the rational
+         * integrator's ArcTan coefficients, Sqrt[Root[...]^-2]), and so did
+         * Sqrt[(1 - Sqrt[2])^2].  The sign is certified (an exact closed form
+         * is never signed from a rounded value); undecided leaves it alone. */
+        Expr* neg_base = NULL;
+        if (!can_compose && is_rational(inner_exp, &ap_, &aq_) && is_rational(exp, &bp_, &bq_)
+            && expr_is_numeric_quantity(inner_base)) {
+            int sb = 0;
+            if (numeric_certified_real_sign(inner_base, &sb) == 1) {
+                if (sb > 0) can_compose = true;
+                else if (sb < 0 && aq_ == 1 && ap_ % 2 == 0) {
+                    can_compose = true;
+                    neg_base = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_integer(-1), expr_copy(inner_base) }, 2));
+                }
+            }
+        }
         if (can_compose) {
             Expr* t_args[2] = { expr_copy(inner_exp), expr_copy(exp) };
             Expr* new_exp = expr_new_function(expr_new_symbol(SYM_Times), t_args, 2);
-            Expr* p_args[2] = { expr_copy(inner_base), new_exp };
+            Expr* p_args[2] = { neg_base ? neg_base : expr_copy(inner_base), new_exp };
             return expr_new_function(expr_new_symbol(SYM_Power), p_args, 2);
         }
     }
