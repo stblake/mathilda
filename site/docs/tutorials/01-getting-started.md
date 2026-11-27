@@ -154,36 +154,55 @@ Every built-in function carries a short documentation string. To read it, type
 
 ```mathematica
 In[1]:= ?Range
-Out[1]= "Range[n]
+Out[1]= Range[n]
 	generates the list {1, 2, 3, ..., n}.
 Range[n, m]
 	generates the list {n, n + 1, ..., m - 1, m}.
 Range[n, m, d]
-	uses step d."
+	uses step d.
 ```
 
 The docstrings are concise but complete. Here's `?Sin`:
 
 ```mathematica
 In[1]:= ?Sin
-Out[1]= "Sin[z]
+Out[1]= Sin[z]
 	gives the sine of z (argument in radians).
 Sin is Listable. Numeric inputs are evaluated via libm (Real) or MPFR
-(arbitrary precision); rational multiples of Pi reduce to exact values."
+(arbitrary precision); rational multiples of Pi reduce to exact values.
 ```
 
 Some functions have longer entries. `?Factor`, for instance, describes its
-extension options and the underlying algorithm — the output begins:
+output conventions, its options and the underlying algorithm:
 
 ```mathematica
 In[1]:= ?Factor
-Out[1]= "Factor[poly] factors a polynomial over the integers.
-Factor[poly, Extension -> alpha] factors over Q(alpha), where alpha is
-Sqrt[c], c^(1/n) (rational c), or I.  ...
+Out[1]= Factor[poly]
+	factors a polynomial over the rationals into irreducible factors:
+	the numerical content in front, then each factor primitive over the
+	integers with a positive leading coefficient (lexicographic, the
+	variables in canonical order), repeated factors as powers.
+Factor[poly, opts]
+	  Extension -> None | Automatic | alpha | {a1, ...}
+		factor over Q(alpha) (alpha algebraic, e.g. Sqrt[2], 2^(1/3), I);
+		Automatic uses the algebraic numbers in poly
+	  GaussianIntegers -> True   factor over the Gaussian rationals Q(I)
+	  Modulus -> 0 | p           factor over GF(p) for a prime p of any size
+		(monic factors, coefficients in [0, p))
+	  Trig -> False | True       accepted; no trigonometric rewriting
+A rational function factors its numerator and denominator; Factor threads
+over lists, equations, inequalities and logical combinations.  Products
+and powers factor base by base without expansion.  Non-polynomial
+subexpressions (Sin[x], E^x, x^(1/3), f[x]) act as independent
+variables.  Inexact coefficients are made exact, factored, and numericalised.
+Messages: nonopt, optx, modp, bmod, mext, facim, nmod, lrgexp (a
+variable exponent of 2^20 or more).
+Method: FLINT (fmpz_poly / fmpq_mpoly / fmpz_mod_mpoly factorisation,
+cyclotomic splitting of x^n +- 1) and Trager's norm method for algebraic
+extensions; Berlekamp-Zassenhaus and Hensel lifting without FLINT.
 ```
 
-(truncated — the full string continues with the compositum and primitive-element
-details). When you're exploring, `?Name` is the fastest way to recall what a
+When you are exploring, `?Name` is the fastest way to recall what a
 function does and how to call it.
 
 ## Assignment basics
@@ -219,13 +238,15 @@ evaluates to itself — it's symbolic once more.
 
 ## Multiline input and exiting
 
-For a long expression, end a line with a backslash `\` and Mathilda will wait
-for the rest on the next line before evaluating. The two physical lines below
-are treated as one input:
+For a long expression, just keep typing: while a bracket, string or comment is
+still open, Return starts a continuation line instead of evaluating, and
+Mathilda evaluates once the input is complete. (Esc then Return forces an
+evaluation of an input that is still open, so a genuine syntax error can always
+be reported.) The two physical lines below are treated as one input:
 
 ```mathematica
-In[1]:= 1 + 2 + \
-3 + 4
+In[1]:= Plus[1, 2,
+          3, 4]
 Out[1]= 10
 ```
 
