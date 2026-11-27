@@ -45,6 +45,16 @@ static void test_haar(void) {
     check("WaveletPsi[HaarWavelet[], 0.]", "0.0");
     check("WaveletPhi[HaarWavelet[], x] /. x -> 0.5", "1");
     check("Head[WaveletPsi[HaarWavelet[], x]]", "Piecewise");
+    /* DaubechiesWavelet[1] is the Haar wavelet: its phi is discontinuous, so
+     * the interpolated cascade grid was wrong next to each jump
+     * (WaveletPhi[DaubechiesWavelet[1], 0.999] was 0.256) */
+    check("WaveletPhi[DaubechiesWavelet[1], 0.999]", "1.0");
+    check("WaveletPhi[DaubechiesWavelet[1], {0., 0.001, 0.5, 0.9999, 1., 1.001}]",
+          "{1.0, 1.0, 1.0, 1.0, 0.0, 0.0}");
+    check("WaveletPsi[DaubechiesWavelet[1], {0.001, 0.499, 0.501, 0.999, 1/2}]",
+          "{1.0, 1.0, -1.0, -1.0, 0.0}");
+    check("WaveletPhi[DaubechiesWavelet[1], 1 - 10^-30]", "1.0");
+    check("WaveletPhi[DaubechiesWavelet[1], x] === WaveletPhi[HaarWavelet[], x]", "True");
 }
 
 static void test_daubechies_values(void) {
@@ -60,8 +70,11 @@ static void test_daubechies_values(void) {
     CLOSE("WaveletPsi[DaubechiesWavelet[3], 0.3]", "0.6058574872971068", "1*^-14");
     CLOSE("WaveletPsi[DaubechiesWavelet[3], -1.5]", "0.064081996982659", "1*^-14");
     CLOSE("WaveletPhi[DaubechiesWavelet[4], 2.2]", "-0.29182565197467675", "1*^-14");
-    CLOSE("WaveletPhi[DaubechiesWavelet[1], 0.999]", "0.256", "1*^-13");
-    check("WaveletPsi[DaubechiesWavelet[1], 0.5]", "-1.0");
+    /* n = 1 is the Haar wavelet (above): the box, not the 0.256 a linearly
+     * interpolated cascade grid gives beside the jump at 1, and Haar's
+     * psi(1/2) = 0 at the jump of psi */
+    check("WaveletPhi[DaubechiesWavelet[1], 0.999]", "1.0");
+    check("WaveletPsi[DaubechiesWavelet[1], 0.5]", "0.0");
     CLOSE("WaveletPhi[DaubechiesWavelet[], 0.25]", "0.6372595264191645", "1*^-15");
     CLOSE("WaveletPhi[DaubechiesWavelet[2], 1.3, MaxRecursion -> 4]", "0.3323557158514988", "1*^-15");
     CLOSE("WaveletPhi[DaubechiesWavelet[2], 1.3, MaxRecursion -> 12]", "0.34080374356886867", "1*^-15");

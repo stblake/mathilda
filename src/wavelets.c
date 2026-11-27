@@ -629,6 +629,14 @@ static Expr* wv_builtin(Expr* res, bool psi) {
     bool haar;
     long n = wv_family(wv_at(res, 0), &haar);
     if (n == 0) return NULL;
+    /* The linear interpolant of the cascade grid converges to phi only where
+     * phi is continuous.  Every Daubechies phi_n with n >= 2 is (Hoelder
+     * exponent > 0); phi_1 is not: its filter {1/2, 1/2} is Haar's, phi_1 is
+     * the box 1 on [0, 1) and psi_1 the Haar step, discontinuous at 0, 1/2 and
+     * 1, where the interpolant smears each jump over a grid cell
+     * (WaveletPhi[DaubechiesWavelet[1], 0.999] was 0.256).  DaubechiesWavelet[1]
+     * IS the Haar wavelet, so it takes the exact step values. */
+    if (n == 1) haar = true;
     /* the value at an undetermined point is undetermined (audit WaveletPhi#1,
      * WaveletPsi#2) -- not the 0 of a point outside the support */
     {

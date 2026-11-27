@@ -5729,14 +5729,17 @@ of `HaarWavelet[]` or `DaubechiesWavelet[n]` (`n` vanishing moments, `2n` taps;
 `DaubechiesWavelet[] = DaubechiesWavelet[2]`). Options `MaxRecursion ->
 Automatic` (= 8) and `WorkingPrecision -> MachinePrecision`. src/wavelets.c.
 
-- Haar: the exact step functions -- `phi = 1` on `[0, 1)`; `psi = 1` on
+- Haar, and `DaubechiesWavelet[1]` (the same filter `{1/2, 1/2}`, so the same
+  wavelet): the exact step functions -- `phi = 1` on `[0, 1)`; `psi = 1` on
   `(0, 1/2)`, `-1` on `(1/2, 1)`, else 0 (`psi(0) = psi(1/2) = 0`), returned as
   Reals; a symbolic `x` gives the reference's `Piecewise`.
 - Daubechies: the cascade's exact values on the dyadic grid of spacing
   `2^-MaxRecursion` -- `phi` at the integers from the two-scale eigenproblem
   (normalised `Sum phi(k) = 1`), each finer level from `phi(x) = 2 Sum h_k
   phi(2x - k)`, and `psi(x) = 2 Sum g_k phi(2x - k)`, `g_k = (-1)^k h_(1-k)`
-  (support `[1 - n, n]`) -- LINEARLY interpolated between grid points, which is
+  (support `[1 - n, n]`; `n >= 2`, where `phi` is continuous, so the
+  interpolant converges to it -- `n = 1` is discontinuous and takes the exact Haar
+  steps above; `WaveletPhi[DaubechiesWavelet[1], 0.999]` was `0.256`) -- LINEARLY interpolated between grid points, which is
   what the reference returns: `WaveletPhi[DaubechiesWavelet[2], 1.3] =
   0.34067377391167836263936642769158893255...` (40 digits agree). A symbolic `x`
   gives `Piecewise[{{InterpolatingFunction[..][x], 0 <= x <= 2n - 1}}, 0]` (an
