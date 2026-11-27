@@ -82,6 +82,22 @@ static void test_wronskian(void) {
     check_eq("Integrate[1/AiryAi[x]^2, x]", "(Pi AiryBi[x])/AiryAi[x]");
 }
 
+/* The answer is moved to the order window where it is smallest by the
+ * three-term recurrence: INT J_1 = -J_0, not -(2/x) J_1 + J_2 in the
+ * {J_1, J_2} basis of the integrand's least order. */
+static void test_minimal_order(void) {
+    check_eq("Integrate[BesselJ[1, x], x, Method -> \"Holonomic\"]", "-BesselJ[0, x]");
+    check_eq("Integrate[BesselJ[1, 3 x], x, Method -> \"Holonomic\"]", "-1/3 BesselJ[0, 3 x]");
+    check_eq("Integrate[BesselI[1, x], x, Method -> \"Holonomic\"]", "BesselI[0, x]");
+    check_eq("Integrate[BesselK[1, x], x, Method -> \"Holonomic\"]", "-BesselK[0, x]");
+    check_eq("Integrate[x^2 BesselJ[1, x], x, Method -> \"Holonomic\"]", "x^2 BesselJ[2, x]");
+    check_eq("Integrate[x^(-nu) BesselJ[nu + 1, x], x, Method -> \"Holonomic\"]",
+             "-BesselJ[nu, x]/x^nu");
+    check_antideriv("BesselJ[1, x]");
+    check_antideriv("BesselY[3, x]/x^2");
+    check_antideriv("x^(-nu) BesselJ[nu + 1, x]");
+}
+
 static void test_declines(void) {
     /* x J_1 needs Struve H: no antiderivative in the module */
     check_eq("Head[Integrate[x BesselJ[1, x], x, Method -> \"Holonomic\"]]", "Integrate");
@@ -98,6 +114,7 @@ int main(void) {
     TEST(test_bessel_products);
     TEST(test_mixed_kernels);
     TEST(test_wronskian);
+    TEST(test_minimal_order);
     TEST(test_declines);
 
     printf("All Integrate Holonomic tests passed!\n");

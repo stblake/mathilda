@@ -32,7 +32,15 @@
    homogeneous solution starts at x^(-alpha - e_M): lo is the least of
    jmin + 1 and every such exponent that is an integer -- exact.  Infinity is
    an irregular singular point, where a complete degree bound needs Barkatou's
-   super-reduction (not implemented); hi is a heuristic, deg f + 1 (or, for an
+   super-reduction (not implemented).  No bound is read off the indicial
+   exponents there: at an irregular point the formal solutions are
+   exp(q(x)) x^r (series in 1/x) with q a polynomial in x (e^(+-i b x) for
+   J, Y), so the leading exponents r bound the growth of each exponential
+   sector, but a combination of kernel monomials with polynomial coefficients
+   can cancel the leading terms of a sector to any depth the module allows,
+   and that depth -- the "defect" of the monomial basis at Infinity -- is
+   exactly what super-reduction (a basis normal at Infinity) computes.  So hi
+   is a heuristic, deg f + 1 (or, for an
    integer alpha, D - alpha with D the total kernel degree, because kernel
    combinations such as J_nu^2 + J_(nu+1)^2 ~ 2/(Pi x) decay faster than their
    coefficients grow) plus the dimension.  The window only limits what is
@@ -192,6 +200,59 @@ Holonomic`Wronskian[f_, x_Symbol] := Module[{prs, y1, y2, w, h, g, F},
      back to the integrand for a non-integer e too *)
   F /. {Holonomic`t^e_ :> y2^e y1^(-e)} /. Holonomic`t -> y2/y1];
 
+(* MINIMAL ORDER.  The ansatz writes its answer in the basis {Z_nu0, Z_(nu0+1)}
+   of each Bessel family, nu0 the least order of the integrand, but the
+   antiderivative's natural basis can sit lower or higher: INT J_1 = -J_0 came
+   back as -(2/x) J_1 + J_2.  The three-term recurrence moves a family's basis
+   window by one order, exactly (an identity, so the answer stays exact):
+     down to {Z_(nu0-1), Z_nu0}:  Z_(nu0+1) = (2 nu0/(b x)) Z_nu0 - Z_(nu0-1)   (J, Y)
+                                            = Z_(nu0-1) - (2 nu0/(b x)) Z_nu0   (I)
+                                            = Z_(nu0-1) + (2 nu0/(b x)) Z_nu0   (K)
+     up to {Z_(nu0+1), Z_(nu0+2)}: Z_nu0 = (2 (nu0+1)/(b x)) Z_(nu0+1) - Z_(nu0+2) (J, Y)
+                                         = Z_(nu0+2) + (2 (nu0+1)/(b x)) Z_(nu0+1) (I)
+                                         = Z_(nu0+2) - (2 (nu0+1)/(b x)) Z_(nu0+1) (K)
+   Each family is moved, one order at a time and in each direction, for as
+   long as the rendered answer's LeafCount strictly falls; the window with the
+   smallest answer is kept.  The LeafCount strictly decreases, so the descent
+   terminates. *)
+Holonomic`Shift1[res_, fams_, i_, syms_, x_, dir_] := Module[
+  {kind, h, nu, b, p = syms[[2 i - 1]], q = syms[[2 i]], rule, nf = fams},
+  {kind, h, nu, b} = fams[[i]];
+  rule = Which[
+    dir < 0 && (h === BesselJ || h === BesselY), {p -> q, q -> (2 nu/(b x)) q - p},
+    dir < 0 && h === BesselI, {p -> q, q -> p - (2 nu/(b x)) q},
+    dir < 0 && h === BesselK, {p -> q, q -> p + (2 nu/(b x)) q},
+    dir > 0 && (h === BesselJ || h === BesselY), {p -> (2 (nu + 1)/(b x)) p - q, q -> p},
+    dir > 0 && h === BesselI, {p -> q + (2 (nu + 1)/(b x)) p, q -> p},
+    dir > 0 && h === BesselK, {p -> q - (2 (nu + 1)/(b x)) p, q -> p}];
+  nf[[i, 3]] = nu + dir;
+  {Expand[res /. rule], nf}];
+
+Holonomic`Render[res_, fams_, syms_, x_] := Module[{back, e, ks},
+  back = Flatten[Table[Holonomic`Back[fams[[i]], x], {i, Length[fams]}]];
+  e = Expand[res /. Thread[syms -> back]];
+  (* a shifted order can evaluate (BesselJ[-1, x] -> -BesselJ[1, x]), so the
+     kernels are read off the expression rather than from back *)
+  ks = DeleteDuplicates[Cases[e, (BesselJ | BesselY | BesselI | BesselK | AiryAi |
+         AiryBi | AiryAiPrime | AiryBiPrime | Sin | Cos)[__], {0, Infinity}]];
+  Collect[e, ks, Together]];
+
+Holonomic`MinimalOrder[res_, fams_, syms_, x_] := Module[
+  {best = res, bf = fams, bl, cand, cf, cl, improved},
+  bl = LeafCount[Holonomic`Render[res, fams, syms, x]];
+  Do[
+    If[fams[[i, 1]] === "bessel",
+      Do[
+        improved = True;
+        While[improved,
+          improved = False;
+          {cand, cf} = Holonomic`Shift1[best, bf, i, syms, x, dir];
+          cl = LeafCount[Holonomic`Render[cand, cf, syms, x]];
+          If[cl < bl, best = cand; bf = cf; bl = cl; improved = True]],
+        {dir, {-1, 1}}]],
+    {i, Length[fams]}];
+  {best, bf}];
+
 Holonomic`Integrate[f_, x_Symbol] := Module[{r},
   r = Catch[Holonomic`Ansatz[f, x], Holonomic`fail];
   If[r === $Failed, r = Catch[Holonomic`Wronskian[f, x], Holonomic`fail]];
@@ -199,6 +260,7 @@ Holonomic`Integrate[f_, x_Symbol] := Module[{r},
 
 Holonomic`Ansatz[f_, x_Symbol] := Catch[Module[
   {ks, fams, n, syms, dsyms, rules, back, g, cr, groups, keyed, res = 0, alpha, terms, degs, F},
+  (* F is reused below for the families of the minimal-order window *)
   ks = Holonomic`Kernels[f, x];
   (* the gate: at least one Bessel or Airy kernel *)
   If[!MemberQ[ks[[All, 1]], "bessel" | "airy"], Throw[$Failed, Holonomic`fail]];
@@ -238,7 +300,10 @@ Holonomic`Ansatz[f_, x_Symbol] := Catch[Module[
         {cl, cls}]],
     {grp, groups}];
   If[res === 0, Throw[$Failed, Holonomic`fail]];
-  back = Flatten[Table[Holonomic`Back[fams[[i]], x], {i, n}]];
-  res = res /. Thread[syms -> back];
-  Collect[Expand[res], back, Together]],
+  (* the answer in the module basis, reduced to its smallest order window *)
+  {res, F} = Holonomic`MinimalOrder[res, fams, syms, x];
+  If[F === fams,
+    back = Flatten[Table[Holonomic`Back[fams[[i]], x], {i, n}]];
+    Collect[Expand[res /. Thread[syms -> back]], back, Together],
+    Holonomic`Render[res, F, syms, x]]],
   Holonomic`fail];
