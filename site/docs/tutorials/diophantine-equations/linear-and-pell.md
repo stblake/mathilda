@@ -127,7 +127,7 @@ Mathilda returns the *entire* orbit as one closed-form family:
 
 ```mathematica
 In[2]:= Solve[x^2 - 2 y^2 == 1 && x > 0 && y > 0, {x, y}, Integers]
-Out[2]= {{x -> ConditionalExpression[1/2 ((3 - 2 Sqrt[2])^C[1] + (3 + 2 Sqrt[2])^C[1]), C[1] >= 1], y -> ConditionalExpression[(1/2 ((3 + 2 Sqrt[2])^C[1] - (3 - 2 Sqrt[2])^C[1]))/Sqrt[2], C[1] >= 1]}}
+Out[2]= {{x -> ConditionalExpression[1/2 ((3 - 2 Sqrt[2])^C[1] + (3 + 2 Sqrt[2])^C[1]), Element[C[1], Integers] && C[1] >= 1], y -> ConditionalExpression[(-(3 - 2 Sqrt[2])^C[1] + (3 + 2 Sqrt[2])^C[1])/(2 Sqrt[2]), Element[C[1], Integers] && C[1] >= 1]}}
 ```
 
 That is the exact expression for the \(k\)-th solution, with `C[1]` playing the
