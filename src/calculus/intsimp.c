@@ -1726,8 +1726,125 @@ static bool it_contains_integrate(const Expr* e) {
     return false;
 }
 
+/* Does `e` mention `x` (structurally)? */
+static bool it_mentions(const Expr* e, const Expr* x) {
+    if (expr_eq((Expr*)e, (Expr*)x)) return true;
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (it_mentions(e->data.function.head, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (it_mentions(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* If `t` is c Log[b] with b mentioning x and c free of x (c may be 1 or a
+ * product of x-free factors), return b^c (built, unevaluated) and true. */
+static bool it_log_term_as_power(const Expr* t, const Expr* x, Expr** out) {
+    const Expr* lg = NULL;
+    Expr* coef[64]; size_t nc = 0;
+    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL
+        && t->data.function.head->data.symbol.name == SYM_Log && t->data.function.arg_count == 1) {
+        lg = t;
+    } else if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL
+               && t->data.function.head->data.symbol.name == SYM_Times
+               && t->data.function.arg_count <= 64) {
+        for (size_t i = 0; i < t->data.function.arg_count; i++) {
+            const Expr* f = t->data.function.args[i];
+            bool is_log = f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+                && f->data.function.head->data.symbol.name == SYM_Log && f->data.function.arg_count == 1;
+            if (is_log && !lg && it_mentions(f, x)) { lg = f; continue; }
+            if (it_mentions(f, x)) return false;          /* c must be free of x */
+            coef[nc++] = (Expr*)f;
+        }
+    }
+    if (!lg || !it_mentions(lg, x)) return false;
+    Expr* c;
+    if (nc == 0) c = expr_new_integer(1);
+    else if (nc == 1) c = expr_copy(coef[0]);
+    else {
+        Expr** cs = (Expr**)malloc(sizeof(Expr*) * nc);
+        for (size_t i = 0; i < nc; i++) cs[i] = expr_copy(coef[i]);
+        c = expr_new_function(expr_new_symbol(SYM_Times), cs, nc);
+        free(cs);
+    }
+    *out = expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ expr_copy(lg->data.function.args[0]), c }, 2);
+    return true;
+}
+
+/* E^(a + c Log[b]) -> E^a b^c, for every summand c Log[b] of an exponent with
+ * b depending on x and c free of x.  An identity on the whole complex plane:
+ * b^c is DEFINED as E^(c Log[b]), principal branch, so nothing about the
+ * domain of x or of c is assumed.  The evaluator does not apply it, and a
+ * method that integrates in a transformed variable hands back exactly this
+ * shape: ParallelMixedTower's x^(k-1) E^(x^k) came back as
+ * E^(x^k + (-1 + k) Log[x] - k Log[x]) x/k, which is E^(x^k)/k once the
+ * powers x^(-1 + k) x^-k x combine.  Held bodies (Function, inside RootSum)
+ * are not entered: nothing would evaluate the rewrite there.  Consumes `e`. */
+static Expr* it_exp_log_recombine(Expr* e, const Expr* x, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION) return e;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Function) return e;
+    /* children first, rebuilding (never writing through: nodes are shared) */
+    {
+        size_t na = e->data.function.arg_count;
+        Expr** na_args = (Expr**)malloc(sizeof(Expr*) * (na ? na : 1));
+        bool any = false;
+        for (size_t i = 0; i < na; i++) {
+            bool ch = false;
+            na_args[i] = it_exp_log_recombine(expr_copy(e->data.function.args[i]), x, &ch);
+            if (ch) any = true;
+        }
+        if (any) {
+            Expr* rebuilt = expr_new_function(expr_copy(e->data.function.head), na_args, na);
+            expr_free(e);
+            e = rebuilt;
+            h = e->data.function.head;
+            *changed = true;
+        } else {
+            for (size_t i = 0; i < na; i++) expr_free(na_args[i]);
+        }
+        free(na_args);
+    }
+    if (!(h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
+          && e->data.function.arg_count == 2
+          && e->data.function.args[0]->type == EXPR_SYMBOL
+          && e->data.function.args[0]->data.symbol.name == SYM_E))
+        return e;
+    const Expr* p = e->data.function.args[1];
+    size_t n = (p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL
+                && p->data.function.head->data.symbol.name == SYM_Plus) ? p->data.function.arg_count : 0;
+    if (n < 2) return e;                       /* a lone c Log[b] already evaluates */
+    Expr** rest = (Expr**)malloc(sizeof(Expr*) * n);
+    Expr** pows = (Expr**)malloc(sizeof(Expr*) * (n + 1));
+    size_t nr = 0, np = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* bp = NULL;
+        if (it_log_term_as_power(p->data.function.args[i], x, &bp)) pows[1 + np++] = bp;
+        else rest[nr++] = expr_copy(p->data.function.args[i]);
+    }
+    if (np == 0) { for (size_t i = 0; i < nr; i++) expr_free(rest[i]); free(rest); free(pows); return e; }
+    Expr* ex = nr == 0 ? expr_new_integer(0)
+             : nr == 1 ? rest[0]
+             : expr_new_function(expr_new_symbol(SYM_Plus), rest, nr);
+    free(rest);
+    pows[0] = expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ expr_new_symbol(SYM_E), ex }, 2);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Times), pows, np + 1);
+    free(pows);
+    expr_free(e);
+    *changed = true;
+    return out;
+}
+
 Expr* intsimp_finalize(Expr* r, Expr* x) {
     if (!r) return NULL;
+
+    /* E^(a + c Log[b]) -> E^a b^c (an identity; see it_exp_log_recombine). */
+    if (!it_contains_integrate(r) && it_contains_head(r, SYM_Log)) {
+        bool changed = false;
+        r = it_exp_log_recombine(r, x, &changed);
+        if (changed) r = eval_and_free(r);
+    }
 
     /* This pass is scoped to radical-bearing antiderivatives — the only
      * class where the per-method pipelines leave the deficiency (the

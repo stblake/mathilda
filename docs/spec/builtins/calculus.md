@@ -1598,6 +1598,13 @@ remaining child crashes from earlier runs are eliminated, while
   distributed and sign-normalised. This is why
   `Integrate[1/(x^3 (a+b x)^(1/3)), x]` returns the compact
   `(4 (a+b x)^(5/3) - 7 a (a+b x)^(2/3))/(6 a^2 x^2) + ...` form.
+  Before that, for every closed result (radical or not), an exponential
+  whose exponent has summands `c Log[b]` (b depending on x, c free of x) is
+  split: `E^(a + c Log[b]) -> E^a b^c`, an identity for all complex values
+  because `b^c` is defined as `E^(c Log[b])`. Held bodies (a `RootSum`'s
+  `Function`) are not entered. So `Integrate[x^(k-1) E^(x^k), x]` is
+  `E^(x^k)/k`; ParallelMixedTower, working in a transformed variable, had
+  answered `E^(x^k + (-1 + k) Log[x] - k Log[x]) x/k`.
 
 Inputs whose denominator is real-irreducible-over-Q with degree > 4
 or non-biquadratic degree 4 close in held `RootSum` form rather than

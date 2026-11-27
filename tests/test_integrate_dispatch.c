@@ -116,6 +116,17 @@ static void test_definite_only_methods_on_indefinite(void) {
     assert_eval_eq("Integrate[x E^x, x, Method -> \"Roach\"]", "E^x (-1 + x)", 0);
 }
 
+/* The post-method chokepoint (intsimp_finalize) rewrites E^(a + c Log[b]),
+ * b depending on x and c free of x, as E^a b^c -- an identity for every
+ * complex value, since b^c is defined as E^(c Log[b]).  ParallelMixedTower
+ * answered x^(k-1) E^(x^k) with E^(x^k + (-1 + k) Log[x] - k Log[x]) x/k. */
+static void test_exp_log_recombination(void) {
+    assert_eval_eq("Integrate[x^(k - 1) Exp[x^k], x]", "E^x^k/k", 0);
+    assert_eval_eq("Integrate[x^(k - 1) Exp[x^k], x, Method -> \"ParallelMixedTower\"]",
+                   "E^x^k/k", 0);
+    assert_eval_eq("Integrate[x^(2 k - 1) Exp[x^(2 k)], x]", "E^x^(2 k)/(2 k)", 0);
+}
+
 static void test_crctable_termination(void) {
     /* These integrands match the LHS of the 1/(a + b x^2)^m reduction
      * (Formula 67; the c^2-squared Formula 49 that first diverged here was
@@ -602,6 +613,7 @@ void test_integrate_dispatch(void) {
     TEST(test_linearity_distributes_product);
     TEST(test_step_and_impulse_indefinite);
     TEST(test_definite_only_methods_on_indefinite);
+    TEST(test_exp_log_recombination);
     TEST(test_constant_factor_split);
     TEST(test_crctable_formula493_m_minus_one);
 
