@@ -26,6 +26,13 @@
  *      = (-1)^k k!/(m+1)^(k+1).  Each inner Sum is handed verbatim to Sum[].
  *   4. The closed form is numerically cross-checked against NIntegrate before it
  *      is returned; any disagreement (or a Sum[] that does not close) declines.
+ *      Symbolic parameters are given values drawn from the Assumptions region
+ *      (integrate_sample.h) for the check.
+ *
+ * x-free factors of the integrand, and the content Q(0) of the denominator,
+ * are factored out as a constant multiplier first, so c Log[x]/(1 + x^2) and
+ * Log[x]/(c + c x^2) are in scope; parameters may also appear in the
+ * numerator's coefficients.
  *
  * Correct-by-construction on the rational cyclotomic class; declines everything
  * else (non-rational factor, non-[0,1] interval, pole at 0, denominator not a

@@ -1032,6 +1032,7 @@ set(COMMON_SRC
     ../src/calculus/integrate_series.c
     ../src/calculus/integrate_king.c
     ../src/calculus/integrate_feynparam.c
+    ../src/calculus/integrate_sample.c
     ../src/calculus/integrate_elliptic.c
     ../src/calculus/laplace.c
     ../src/calculus/intrat.c

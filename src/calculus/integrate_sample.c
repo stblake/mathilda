@@ -1,0 +1,230 @@
+/* integrate_sample.c -- sample points of an assumption region for the numeric
+ * cross-checks of the definite-integration methods.  See integrate_sample.h. */
+
+#include "integrate_sample.h"
+#include "expr.h"
+#include "eval.h"
+#include "sym_names.h"
+#include "message.h"
+#include "arithmetic.h"      /* arith_warnings_mute_push/pop */
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+static Expr* mk_fn2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+static Expr* eval_take(Expr* call) { Expr* r = evaluate(call); expr_free(call); return r; }
+static bool head_is(const Expr* e, const char* name) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == name;
+}
+
+static bool is_known_const(const char* s) {
+    static const char* K[] = { "Pi", "E", "EulerGamma", "Catalan", "Degree", "GoldenRatio",
+        "I", "Infinity", "ComplexInfinity", "Indeterminate", "Glaisher", "Khinchin",
+        "True", "False", NULL };
+    for (int i = 0; K[i]; i++) if (strcmp(s, K[i]) == 0) return true;
+    return false;
+}
+
+static void collect(const Expr* e, const Expr* x, const Expr** out, size_t* n, size_t cap) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        if ((x && x->type == EXPR_SYMBOL && e->data.symbol.name == x->data.symbol.name) ||
+            is_known_const(e->data.symbol.name)) return;
+        for (size_t i = 0; i < *n && i < cap; i++)
+            if (out[i]->data.symbol.name == e->data.symbol.name) return;
+        if (*n < cap) out[*n] = e;
+        (*n)++;
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    /* arguments only: a head (Log, Power, f) is not a parameter */
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        collect(e->data.function.args[i], x, out, n, cap);
+}
+
+size_t integrate_sample_collect_params(const Expr* e, const Expr* x,
+                                       const Expr** out, size_t cap) {
+    size_t n = 0;
+    collect(e, x, out, &n, cap);
+    return n;
+}
+
+/* Generic sample values: distinct non-integer rationals per parameter, at the
+ * scales a parameter region usually has -- inside (0, 1), around 2-3, around
+ * 20, around 50 and 1000, and the negatives -- so an interval assumption of
+ * either sign or a lower bound finds one.  Columns are parameters. */
+#define SAMPLE_NCOL 8
+static const long SAMPLE_TABLE[][SAMPLE_NCOL][2] = {
+    { {3,7},   {5,11},  {7,13},  {11,17}, {13,19}, {2,3},   {4,9},   {6,23}  },
+    { {17,7},  {23,9},  {29,11}, {31,13}, {37,15}, {41,17}, {43,19}, {47,21} },
+    { {-3,7},  {-5,11}, {-7,13}, {-11,17},{-13,19},{-2,3},  {-4,9},  {-6,23} },
+    { {-17,7}, {-23,9}, {-29,11},{-31,13},{-37,15},{-41,17},{-43,19},{-47,21} },
+    { {61,3},  {73,4},  {97,5},  {113,6}, {131,7}, {151,8}, {173,9}, {191,10} },
+    { {-61,3}, {-73,4}, {-97,5}, {-113,6},{-131,7},{-151,8},{-173,9},{-191,10} },
+    { {301,7}, {353,8}, {409,9}, {457,10},{503,11},{557,12},{601,13},{653,14} },
+    { {7001,7},{8009,8},{9011,9},{10007,10},{11003,11},{12007,12},{13001,13},{14009,14} },
+};
+#define SAMPLE_NROW ((int)(sizeof(SAMPLE_TABLE) / sizeof(SAMPLE_TABLE[0])))
+
+static Expr* table_point(const Expr* const* params, size_t n, int row) {
+    Expr** rules = malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        long p = SAMPLE_TABLE[row][i][0], q = SAMPLE_TABLE[row][i][1];
+        Expr* v = eval_take(mk_fn2("Rational", expr_new_integer((int64_t)p),
+                                   expr_new_integer((int64_t)q)));
+        rules[i] = mk_fn2("Rule", expr_copy((Expr*)params[i]), v);
+    }
+    Expr* l = expr_new_function(expr_new_symbol("List"), rules, n);
+    free(rules);
+    return l;
+}
+
+/* Do the assumptions evaluate to True at the point?  Silent probe. */
+static bool admissible(const Expr* as, const Expr* point) {
+    if (!as) return true;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* r = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)as), expr_copy((Expr*)point)));
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return ok;
+}
+
+/* Every value of the instance is numeric and every parameter is bound. */
+static Expr* instance_point(const Expr* inst, const Expr* const* params, size_t n) {
+    if (!head_is(inst, SYM_List)) return NULL;
+    Expr** rules = malloc(n * sizeof(Expr*));
+    size_t got = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* val = NULL;
+        for (size_t j = 0; j < inst->data.function.arg_count && !val; j++) {
+            const Expr* r = inst->data.function.args[j];
+            if (head_is(r, SYM_Rule) && r->data.function.arg_count == 2 &&
+                expr_eq(r->data.function.args[0], (Expr*)params[i]))
+                val = r->data.function.args[1];
+        }
+        if (!val) break;
+        Expr* nq = eval_take(expr_new_function(expr_new_symbol("NumericQ"),
+                                               (Expr*[]){ expr_copy((Expr*)val) }, 1));
+        bool num = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
+        if (nq) expr_free(nq);
+        if (!num) break;
+        rules[got++] = mk_fn2("Rule", expr_copy((Expr*)params[i]), expr_copy((Expr*)val));
+    }
+    if (got < n) {
+        for (size_t k = 0; k < got; k++) expr_free(rules[k]);
+        free(rules);
+        return NULL;
+    }
+    Expr* l = expr_new_function(expr_new_symbol("List"), rules, n);
+    free(rules);
+    return l;
+}
+
+Expr* integrate_sample_region_point(const Expr* assumptions,
+                                    const Expr* const* params, size_t n,
+                                    int index) {
+    if (index < 0) return NULL;
+    if (n == 0)
+        return index == 0 ? expr_new_function(expr_new_symbol("List"), NULL, 0) : NULL;
+    if (n > SAMPLE_NCOL) return NULL;
+    int seen = 0;
+    for (int row = 0; row < SAMPLE_NROW; row++) {
+        Expr* pt = table_point(params, n, row);
+        if (admissible(assumptions, pt)) {
+            if (seen == index) return pt;
+            seen++;
+        }
+        expr_free(pt);
+    }
+    if (!assumptions) return NULL;
+    /* No (further) generic table point: ask FindInstance for index - seen + 1
+     * points of the region.  An internal probe -- its diagnostics are neither
+     * printed nor seen by an enclosing Check[]. */
+    int want = index - seen + 1;
+    Expr** vs = malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) vs[i] = expr_copy((Expr*)params[i]);
+    Expr* vl = expr_new_function(expr_new_symbol("List"), vs, n);
+    free(vs);
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* fi = eval_take(expr_new_function(expr_new_symbol("FindInstance"),
+        (Expr*[]){ expr_copy((Expr*)assumptions), vl, expr_new_symbol("Reals"),
+                   expr_new_integer(want) }, 4));
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    Expr* out = NULL;
+    if (head_is(fi, SYM_List) && fi->data.function.arg_count >= (size_t)want) {
+        out = instance_point(fi->data.function.args[want - 1], params, n);
+        if (out && !admissible(assumptions, out)) { expr_free(out); out = NULL; }
+    }
+    if (fi) expr_free(fi);
+    return out;
+}
+
+/* ---- the cross-check ---------------------------------------------------- */
+
+static int to_double(const Expr* e, double* out) {   /* borrows e */
+    Expr* n = eval_take(expr_new_function(expr_new_symbol("N"),
+                                          (Expr*[]){ expr_copy((Expr*)e) }, 1));
+    int ok = 0;
+    if (n && n->type == EXPR_REAL)         { *out = n->data.real; ok = 1; }
+    else if (n && n->type == EXPR_INTEGER) { *out = (double)n->data.integer; ok = 1; }
+    if (n) expr_free(n);
+    return ok;
+}
+
+#define SAMPLE_CHECK_POINTS 2
+
+bool integrate_sample_numeric_agrees(const Expr* f, const Expr* x, const Expr* a,
+                                     const Expr* b, const Expr* val,
+                                     const Expr* assumptions, double rtol) {
+    const Expr* params[SAMPLE_NCOL + 1];
+    const Expr* vparams[SAMPLE_NCOL + 1];
+    size_t np = integrate_sample_collect_params(f, x, params, SAMPLE_NCOL + 1);
+    size_t nv = integrate_sample_collect_params(val, x, vparams, SAMPLE_NCOL + 1);
+    if (np > SAMPLE_NCOL || nv > SAMPLE_NCOL) return false;
+    /* every parameter of the value must be one of the integrand's: a symbol
+     * the integrand does not have (a stray internal variable) is never right */
+    for (size_t i = 0; i < nv; i++) {
+        bool found = false;
+        for (size_t j = 0; j < np && !found; j++)
+            found = vparams[i]->data.symbol.name == params[j]->data.symbol.name;
+        if (!found) return false;
+    }
+    int agreed = 0;
+    int npts = np ? SAMPLE_CHECK_POINTS : 1;
+    for (int k = 0; k < npts; k++) {
+        Expr* pt = integrate_sample_region_point(assumptions, params, np, k);
+        if (!pt) break;
+        Expr* vn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)val), expr_copy(pt)));
+        Expr* fn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)f), pt));   /* pt consumed */
+        double vd = 0.0, nd = 0.0;
+        int vok = vn ? to_double(vn, &vd) : 0;
+        if (vn) expr_free(vn);
+        if (!vok || !fn) { if (fn) expr_free(fn); continue; }
+        /* an internal probe: silent, and invisible to an enclosing Check[] */
+        unsigned long fired = mth_msg_fired_count();
+        mth_msg_suppress_push();
+        arith_warnings_mute_push();
+        Expr* spec = expr_new_function(expr_new_symbol("List"),
+            (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
+        Expr* ni = eval_take(mk_fn2("NIntegrate", fn, spec));
+        arith_warnings_mute_pop();
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired);
+        int nok = ni ? to_double(ni, &nd) : 0;
+        if (ni) expr_free(ni);
+        if (!nok || !isfinite(nd) || !isfinite(vd)) continue;
+        if (fabs(vd - nd) > rtol * (1.0 + fabs(vd))) return false;   /* disagreement */
+        agreed++;
+    }
+    return agreed > 0;
+}

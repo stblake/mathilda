@@ -14,7 +14,7 @@
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
-#include "arithmetic.h"      /* arith_warnings_mute_push/pop */
+#include "integrate_sample.h"
 
 #include <string.h>
 #include <stdbool.h>
@@ -109,38 +109,6 @@ static bool poly_in_x(const Expr* e, const Expr* x) {
     return is_true_(eval_take(mk_fn2("PolynomialQ", cp(e), cp((Expr*)x))));
 }
 
-/* Evaluate N[e]; extract a finite machine real.  Returns 1 on success. */
-static int series_real_double(Expr* e, double* out) {
-    Expr* n = ev1("N", cp(e));
-    if (!n) return 0;
-    int ok = 0;
-    if (n->type == EXPR_REAL)         { *out = n->data.real;            ok = 1; }
-    else if (n->type == EXPR_INTEGER) { *out = (double) n->data.integer; ok = 1; }
-    expr_free(n);
-    return ok;
-}
-
-/* Numeric backstop: the closed form V must agree with NIntegrate to a loose
- * relative tolerance.  Rejects (returns false) if either side is not a finite
- * real -- a free symbolic parameter, a complex value, or an NIntegrate that
- * cannot produce a number all decline, keeping the zero-wrong-answer invariant.
- * (Every in-scope integrand on [0,1] is fully numeric.) */
-static bool series_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
-    double vd;
-    if (!series_real_double(V, &vd)) return false;
-
-    arith_warnings_mute_push();
-    Expr* spec = mk_fn3b("List", cp(x), cp(a), cp(b));
-    Expr* ni   = eval_take(mk_fn2("NIntegrate", cp(f), spec));   /* spec consumed */
-    arith_warnings_mute_pop();
-
-    double nd;
-    int k = ni ? series_real_double(ni, &nd) : 0;
-    if (ni) expr_free(ni);
-    if (k != 1) return false;
-    return fabs(vd - nd) <= 1e-3 * (1.0 + fabs(vd));
-}
-
 /* The exact weight Integrate[x^m Log[x]^k, {x,0,1}] = (-1)^k k! / (m+1)^(k+1),
  * returned as sign*k! times (m+1)^-(k+1).  k >= 1, m >= 0. */
 static Expr* logmoment_weight(long k, long m) {
@@ -164,6 +132,7 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
     /* 1. Strip Log[x]^k (k >= 1); collect the remaining factors as `rest`. */
     int k = 0;
     Expr* restparts[64]; size_t nrest = 0;
+    Expr* konstparts[64]; size_t nkonst = 0;
     Expr** fac; size_t nf; Expr* one[1];
     if (head_name_is(f, "Times")) { fac = f->data.function.args; nf = f->data.function.arg_count; }
     else { one[0] = f; fac = one; nf = 1; }
@@ -178,6 +147,13 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
             fe->data.function.args[1]->type == EXPR_INTEGER &&
             fe->data.function.args[1]->data.integer >= 1) {
             k += (int) fe->data.function.args[1]->data.integer; continue;
+        }
+        /* An x-free factor (c, 2 a, Sqrt[b]) is a constant multiplier of the
+         * value: it is factored out here, so only the x-dependent rest has to
+         * be of the method's shape. */
+        if (!contains_symbol(fe, x)) {
+            if (nkonst < 64) konstparts[nkonst++] = fe; else return NULL;
+            continue;
         }
         if (nrest < 64) restparts[nrest++] = fe; else return NULL;
     }
@@ -201,8 +177,22 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
         expr_free(N); expr_free(Q); return NULL;
     }
     Expr* q0 = eval_take(mk_fn2("ReplaceAll", cp(Q), mk_fn2("Rule", cp(x), mk_int(0))));
-    bool q0_zero = is_zero_simp_(q0);           /* consumes q0 */
-    if (q0_zero) { expr_free(N); expr_free(Q); return NULL; }   /* pole at x=0 */
+    bool q0_zero = is_zero_simp_(cp(q0));       /* consumes the copy */
+    if (q0_zero) { expr_free(q0); expr_free(N); expr_free(Q); return NULL; }   /* pole at x=0 */
+
+    /* The constant multiplier: the x-free factors, and the content of Q.
+     * Q is normalised to Q(0) = 1, the constant term of 1 - eps x^d, so a
+     * symbolic scale of the denominator (c + c x^2) is a factor 1/c of the
+     * value and the divisibility test below sees the bare cyclotomic shape. */
+    Expr* konst;
+    {
+        Expr** kp = malloc((nkonst + 1) * sizeof(Expr*));
+        for (size_t i = 0; i < nkonst; i++) kp[i] = cp(konstparts[i]);
+        kp[nkonst] = Pow_(cp(q0), mk_int(-1));
+        konst = eval_take(mk_fn("Times", kp, nkonst + 1));
+        free(kp);
+    }
+    Q = ev1("Expand", Times_(Q, Pow_(q0, mk_int(-1))));   /* consumes Q and q0 */
 
     /* 3. Smallest d, sign eps with Q | (1 - eps x^d).  denom_poly = 1 - eps x^d,
      *    so eps=-1 is 1+x^d and eps=+1 is 1-x^d.  Test eps=-1 first so a factor
@@ -225,7 +215,7 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
             expr_free(denom);
         }
     }
-    if (!d_found) { expr_free(N); expr_free(Q); return NULL; }
+    if (!d_found) { expr_free(N); expr_free(Q); expr_free(konst); return NULL; }
     long d = d_found; int eps = eps_found;
 
     /* N := Expand[N * cof]; integrand (sans Log) = N / (1 - eps x^d). */
@@ -280,7 +270,8 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
         acc = Plus_(acc, Times_(sj, Times_(logmoment_weight(k, 0), inner)));
     }
     expr_free(S);
-    if (!ok) { expr_free(acc); return NULL; }
+    if (!ok) { expr_free(acc); expr_free(konst); return NULL; }
+    acc = Times_(konst, acc);
 
     Expr* val = assumptions ? simp2(acc, assumptions) : simp(acc);
     if (!val || contains_symbol(val, x) || mentions_nonfinite(val)) {
@@ -288,8 +279,12 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
         return NULL;
     }
 
-    /* 5. Numeric backstop against NIntegrate. */
-    if (!series_crosscheck_ok(f, x, a, b, val)) { expr_free(val); return NULL; }
+    /* 5. Numeric backstop against NIntegrate, the parameters (if any) given
+     *    values drawn from the assumption region (integrate_sample.h). */
+    if (!integrate_sample_numeric_agrees(f, x, a, b, val, assumptions, 1e-3)) {
+        expr_free(val);
+        return NULL;
+    }
     return val;
 }
 
@@ -325,13 +320,16 @@ void integrate_series_init(void) {
     symtab_get_def("Integrate`SeriesExpansion")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`SeriesExpansion",
         "Integrate`SeriesExpansion[f, {x, 0, 1}] evaluates a log-weighted "
-        "rational integral R(x) Log[x]^k over [0,1] (k >= 1) whose denominator "
-        "is a root-of-unity cyclotomic factor 1 +/- x^d, by expanding the "
+        "rational integral c R(x) Log[x]^k over [0,1] (k >= 1, c free of x) whose "
+        "denominator divides a root-of-unity factor 1 +/- x^d, by expanding the "
         "geometric series, integrating term-by-term via "
         "Integrate[x^m Log[x]^k, {x,0,1}] = (-1)^k k!/(m+1)^(k+1), and resumming "
-        "with Sum[] (-> Catalan / DirichletBeta / Zeta).  The alternating "
-        "1 + x^d case that Integrate`RationalLog (HurwitzZeta) cannot represent "
-        "is this mechanism's.  Numerically cross-checked against NIntegrate; "
-        "returns unevaluated when the integrand is not of this form, the "
-        "interval is not [0,1], or the resummation does not close.");
+        "with Sum[] (-> Catalan / DirichletBeta / Zeta).  Constant factors and the "
+        "content of the denominator are factored out, so symbolic parameters may "
+        "appear there and in the numerator's coefficients.  The alternating "
+        "1 + x^d case is this mechanism's; the 1 - x^m case with a monomial "
+        "numerator is also closed, in HurwitzZeta form, by the Beta stage.  "
+        "Checked against NIntegrate at parameter points drawn from the "
+        "assumption region; returns unevaluated when the integrand is not of "
+        "this form, the interval is not [0,1], or the resummation does not close.");
 }

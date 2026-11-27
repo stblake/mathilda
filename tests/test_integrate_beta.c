@@ -288,9 +288,57 @@ static void test_beta_gate_refine(void) {
              "1/2 Beta[1/2 + n, 1/2]");
 }
 
+/* -------------------------------------------------------------------------
+ * Integrate`FeynmanParameter: (Sum c_i x^e_i)/Log[x] on [0,1].
+ * ---------------------------------------------------------------------- */
+static void test_feynparam_family(void) {
+    /* A factored numerator is expanded into its monomial basis first:
+     * (1-x)^2 = 1 - 2x + x^2 -> Log[1] - 2 Log[2] + Log[3] = Log[3/4]. */
+    check_eq("Integrate[(1-x)^2/Log[x], {x,0,1}, Method -> \"FeynmanParameter\"]", "Log[3/4]");
+    check_eq("Integrate[(1-x)^2/Log[x], {x,0,1}]", "Log[3/4]");
+    check_eq("Integrate[x (x-1)/Log[x], {x,0,1}, Method -> \"FeynmanParameter\"]", "Log[3/2]");
+    /* a symbolic coefficient, and a product of symbolic-exponent factors */
+    check_eq("Integrate[c (x-1)/Log[x], {x,0,1}, Method -> \"FeynmanParameter\"]", "c Log[2]");
+    check_eq("Integrate[(x^a-1)(x^b-1)/Log[x], {x,0,1}, Assumptions -> a > 0 && b > 0, "
+             "Method -> \"FeynmanParameter\"]", "Log[1 + a + b] - Log[1 + a + b + a b]");
+    /* The numeric check samples the assumption region, not fixed primes:
+     * -1 < a < 1 and a > 30 admit none of 2, 3, 5, ... */
+    check_eq("Integrate[(x^a-1)/Log[x], {x,0,1}, Assumptions -> -1 < a < 1, "
+             "Method -> \"FeynmanParameter\"]", "Log[1 + a]");
+    check_eq("Integrate[(x^a-1)/Log[x], {x,0,1}, Assumptions -> a > 30, "
+             "Method -> \"FeynmanParameter\"]", "Log[1 + a]");
+    check_eq("Integrate[(x^a-x^b)/Log[x], {x,0,1}, Assumptions -> -1 < b < a < 0, "
+             "Method -> \"FeynmanParameter\"]", "Log[(1 + a)/(1 + b)]");
+    /* declines: Sum c_i != 0 (divergent at x = 1); e + 1 > 0 not provable */
+    check_eq("Head[Integrate[x^2/Log[x], {x,0,1}, Method -> \"FeynmanParameter\"]]", "Integrate");
+    check_eq("Head[Integrate[(x^a-1)/Log[x], {x,0,1}, Method -> \"FeynmanParameter\"]]",
+             "Integrate");
+}
+
+/* -------------------------------------------------------------------------
+ * Integrate`SeriesExpansion: c R(x) Log[x]^k with symbolic constants.
+ * ---------------------------------------------------------------------- */
+static void test_series_parameters(void) {
+    check_eq("Integrate[Log[x]/(1+x^2), {x,0,1}, Method -> \"SeriesExpansion\"]", "-Catalan");
+    /* an x-free factor, and a symbolic content of the denominator, factor out */
+    check_eq("Integrate[c Log[x]/(1+x^2), {x,0,1}, Method -> \"SeriesExpansion\"]", "-c Catalan");
+    check_eq("Integrate[Log[x]/(c + c x^2), {x,0,1}, Method -> \"SeriesExpansion\"]", "-Catalan/c");
+    check_eq("Integrate[Sqrt[b] Log[x]^2/(1-x), {x,0,1}, Assumptions -> b > 0, "
+             "Method -> \"SeriesExpansion\"]", "2 Sqrt[b] Zeta[3]");
+    /* a parameter in the numerator's coefficients: verified at sampled a */
+    check_eq("Simplify[Integrate[(a + x) Log[x]/(1 + x^2), {x,0,1}, "
+             "Method -> \"SeriesExpansion\"] - (-a Catalan - Pi^2/48)]", "0");
+    /* a denominator that does not divide 1 +/- x^d still declines */
+    check_eq("Head[Integrate[c Log[x]/(2 + x^2), {x,0,1}, Method -> \"SeriesExpansion\"]]",
+             "Integrate");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_feynparam_family);
+    TEST(test_series_parameters);
 
     TEST(test_tanbeta);
     TEST(test_invtrig_beta);

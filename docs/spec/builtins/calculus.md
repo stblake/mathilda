@@ -3136,7 +3136,13 @@ monotonically down.
     the `1 - x^m` HurwitzZeta case and runs first); this closes the `1 + x^d`
     alternating case. E.g. `Integrate[Log[x]/(1+x^2), {x,0,1}] = -Catalan`,
     `Integrate[Log[x]^2/(1+x^2), {x,0,1}] = Pi^3/16`,
-    `Integrate[Log[x]^2/(1+x), {x,0,1}] = (3/2) Zeta[3]`. Under Automatic it runs in
+    `Integrate[Log[x]^2/(1+x), {x,0,1}] = (3/2) Zeta[3]`. Constant factors and the
+    content of the denominator are factored out first, so symbolic parameters may
+    stand there and in the numerator's coefficients:
+    `Integrate[c Log[x]/(1+x^2), {x,0,1}] = -c Catalan`,
+    `Integrate[Log[x]/(c + c x^2), {x,0,1}] = -Catalan/c`; the `NIntegrate` check
+    then gives the parameters values drawn from the Assumptions region (see
+    `"FeynmanParameter"`). Under Automatic it runs in
     the pre-FTC `[0,1]` block (these integrands have non-elementary PolyLog
     antiderivatives).
   - `"King"` (alias `"Reflection"`) — the general King reflection `x -> a+b-x` on a
@@ -3157,16 +3163,26 @@ monotonically down.
     requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`
     (reflected sum 0) is not reported as `0`. It is numeric-only: a parametric
     integrand is out of scope. Under Automatic it runs before Newton-Leibniz.
-  - `"FeynmanParameter"` — the parameter / Frullani-logarithm family on `[0,1]`
-    (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), i.e. differentiation under the
-    integral sign w.r.t. the exponent:
+  - `"FeynmanParameter"` — the Frullani-logarithm family on `[0,1]`
+    (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), by differentiation under the
+    integral sign w.r.t. the exponent (the integrand's parameter, hence the name;
+    it does **not** apply the Feynman parametrisation
+    `1/(A B) = Integrate[1/(u A + (1-u) B)^2, {u,0,1}]`, whose integrals the
+    Newton-Leibniz and Beta stages close):
     `Integrate[(Σ cᵢ x^{eᵢ})/Log[x], {x,0,1}] = Σ cᵢ Log[eᵢ+1]`, valid when
     `Σ cᵢ = 0` (so the `1/Log[x]` singularity at `x=1` is integrable) and each
-    `eᵢ+1 > 0` (proved from Assumptions). The inner `x`-power integral is taken
-    directly as `1/(e+1)`. E.g. `(x^a-1)/Log[x] → Log[a+1]` (`a>-1`),
-    `(x^a-x^b)/Log[x] → Log[(a+1)/(b+1)]`. Numerically cross-checked against
-    `NIntegrate`; `1/Log[x]` (coefficient sum `≠ 0`, divergent) declines. Under
-    Automatic it runs in the pre-FTC `[0,1]` block.
+    `eᵢ+1 > 0` (proved from Assumptions). The numerator is expanded into its
+    monomial basis first, so a factored form is in scope, with symbolic exponents
+    and coefficients: `(1-x)^2/Log[x] → Log[3/4]`, `c (x-1)/Log[x] → c Log[2]`,
+    `(x^a-1)(x^b-1)/Log[x] → Log[1+a+b] - Log[1+a+b+a b]`. The inner `x`-power
+    integral is taken directly as `1/(e+1)`. E.g. `(x^a-1)/Log[x] → Log[a+1]`
+    (`a>-1`), `(x^a-x^b)/Log[x] → Log[(a+1)/(b+1)]`. The value is checked against
+    `NIntegrate` at up to two points of the parameters drawn from the Assumptions
+    region (a table of generic rationals at several scales and signs, kept where
+    the Assumptions hold, else `FindInstance`; `src/calculus/integrate_sample.c`),
+    so `-1 < a < 1` and `a > 30` verify; any disagreement declines. `1/Log[x]`
+    (coefficient sum `≠ 0`, divergent) declines. Under Automatic it runs in the
+    pre-FTC `[0,1]` block.
   The definite mechanisms name themselves only: the actual mechanism is
   chosen from the spec type, so on a definite integral any *other* method name
   is passed through to the inner indefinite integration that produces the
