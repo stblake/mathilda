@@ -36,6 +36,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import transcript  # noqa: E402  (shared lexer: strings, nested comments)
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -940,8 +943,10 @@ OPTION_RE = re.compile(r"\b[A-Z][A-Za-z0-9]*\s*->")
 
 
 # A one-line explanation attached to an example, written as a Mathilda comment
-# in the spec or overlay: `Expand[(x+1)^3]  (* binomial coefficients *)`.
-EX_NOTE_RE = re.compile(r"\s*\(\*(.+?)\*\)\s*")
+# in the spec or overlay: `Expand[(x+1)^3]  (* binomial coefficients *)`. The
+# split is lexical (transcript.split_trailing_note): a `(*` inside a string
+# literal is text and comments nest, so `{SyntaxQ["(* c *)"]}  (* note *)`
+# keeps its whole input. A regex cut at the first `(*` published it truncated.
 
 
 def _example_fence(pairs, start=1, figures=None):
@@ -975,8 +980,7 @@ def _example_fence(pairs, start=1, figures=None):
         run.clear()
 
     for expr, res in pairs:
-        note = EX_NOTE_RE.search(expr)
-        clean = EX_NOTE_RE.sub(" ", expr).strip() if note else expr
+        clean, note = transcript.split_trailing_note(expr)
         inp = f"In[{n}]:= {clean}"
         outp = f"Out[{n}]= {res}" if res else None
         n += 1
@@ -986,8 +990,7 @@ def _example_fence(pairs, start=1, figures=None):
             # produced it. Grouped into a shared fence it would follow some later, unrelated example.
             flush_run()
             if note:
-                text = note.group(1).strip()
-                out.append(text[0].upper() + text[1:] if text else text)
+                out.append(note[0].upper() + note[1:])
             out.append("```mathematica\n" + inp
                        + (("\n" + outp) if outp else "") + "\n```")
             if pic:

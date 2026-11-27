@@ -77,6 +77,19 @@ def extract_pairs(text):
     return pairs
 
 
+def self_test():
+    """The note splitter must respect string literals: a `(*` inside a string
+    is text, so this input publishes whole and its trailing note goes above
+    the cell. (It used to be cut at the first `(*`.) Exits 1 on failure."""
+    md, _ = generate._example_fence(
+        [('{SyntaxQ["(* c *)"]}  (* note *)', "{True}")])
+    want = ('Note\n\n```mathematica\nIn[1]:= {SyntaxQ["(* c *)"]}\n'
+            'Out[1]= {True}\n```')
+    if md != want:
+        print(f"FAIL: self-test: example note splitter rendered\n{md}")
+        sys.exit(1)
+
+
 def split_sections(text):
     """Split a page at every heading line, so each ``###`` subsection is its own
     chunk. `generate.py` runs each example group (which renders as one
@@ -126,6 +139,7 @@ def check_page(page):
 
 
 def main():
+    self_test()
     args = sys.argv[1:]
     if args:
         pages = []
