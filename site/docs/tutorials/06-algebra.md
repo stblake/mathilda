@@ -55,13 +55,13 @@ In[1]:= Factor[x^2 - 5 x + 6]
 Out[1]= (-3 + x) (-2 + x)
 
 In[2]:= Factor[6 x^2 + 11 x + 3]
-Out[2]= (1 + 3 x) (3 + 2 x)
+Out[2]= (3 + 2 x) (1 + 3 x)
 
 In[3]:= Factor[x^4 - 1]
 Out[3]= (-1 + x) (1 + x) (1 + x^2)
 
 In[4]:= Factor[x^6 - 1]
-Out[4]= (-1 + x) (1 + x) (1 + x + x^2) (1 - x + x^2)
+Out[4]= (-1 + x) (1 + x) (1 - x + x^2) (1 + x + x^2)
 ```
 
 The quadratic in `In[1]` splits into two linear factors; `In[2]` shows `Factor`
@@ -311,7 +311,7 @@ fractions over a single common denominator:
 
 ```mathematica
 In[1]:= Together[1/x + 1/(x + 1)]
-Out[1]= (1 + 2 x)/(x + x^2)
+Out[1]= (1 + 2 x)/(x (1 + x))
 
 In[2]:= Together[a/b + c/d]
 Out[2]= (b c + a d)/(b d)
@@ -326,7 +326,7 @@ In[1]:= Apart[(2 x + 3)/((x + 1)(x + 2))]
 Out[1]= 1/(1 + x) + 1/(2 + x)
 
 In[2]:= Apart[(x^3 + x + 1)/(x^2 - 1)]
-Out[2]= x + 1/2/(1 + x) + 3/2/(-1 + x)
+Out[2]= 3/(2 (-1 + x)) + x + 1/(2 (1 + x))
 ```
 
 `In[1]` breaks a proper fraction into two simple ones. `In[2]` first divides out
