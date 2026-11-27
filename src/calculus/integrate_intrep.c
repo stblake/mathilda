@@ -8,6 +8,7 @@
  */
 
 #include "integrate_intrep.h"
+#include "integrate_converge.h"
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -152,6 +153,15 @@ static Expr* rec_laplace_bessel(Expr* f, Expr* x, Expr* as) {
         expr_free(C); return NULL;                          /* unrecognised x-factor */
     }
     if (!g || !nu) { expr_free(C); return NULL; }
+    /* J_{-n} = (-1)^n J_n: the closed form below is the transform of J_nu for
+     * Re nu > -1 only, so a negative integer order is reflected first. */
+    Expr* nu_own = NULL;
+    if (nu->type == EXPR_INTEGER && nu->data.integer < 0) {
+        int64_t n = -nu->data.integer;
+        if (n % 2) C = Times_(C, mk_int(-1));
+        nu_own = expr_new_integer(n);
+        nu = nu_own;
+    }
     /* g must be -p x (linear, no constant); barg must be q x. */
     Expr* g1 = coeff(g, x, 1), *g0 = coeff(g, x, 0);
     Expr* q  = coeff(barg, x, 1), *b0 = coeff(barg, x, 0);
@@ -162,7 +172,7 @@ static Expr* rec_laplace_bessel(Expr* f, Expr* x, Expr* as) {
     Expr* p = simp(Times_(mk_int(-1), cp(g1)));    /* p = -Coefficient[g,x,1] */
     expr_free(g1);
     if (!shape || !prove_pos(p, as)) {
-        expr_free(C); expr_free(p); expr_free(q); return NULL;
+        expr_free(C); expr_free(p); expr_free(q); if (nu_own) expr_free(nu_own); return NULL;
     }
     /* value = C (Sqrt[q^2+p^2]-p)^nu / (q^nu Sqrt[q^2+p^2]); nu=0 -> C/Sqrt[q^2+p^2]
      * (q sign irrelevant). For nu != 0 the q^nu factor needs q > 0. */
@@ -175,8 +185,9 @@ static Expr* rec_laplace_bessel(Expr* f, Expr* x, Expr* as) {
         val = Times_(C, Times_(
                   Pow_(Plus_(cp(root), Times_(mk_int(-1), cp(p))), cp(nu)),
                   Times_(Pow_(cp(q), Times_(mk_int(-1), cp(nu))), Pow_(root, mk_int(-1)))));
-    } else { expr_free(C); expr_free(root); expr_free(p); expr_free(q); return NULL; }
+    } else { expr_free(C); expr_free(root); expr_free(p); expr_free(q); if (nu_own) expr_free(nu_own); return NULL; }
     expr_free(p); expr_free(q);
+    if (nu_own) expr_free(nu_own);
     return simp2(val, as);
 }
 
@@ -476,13 +487,29 @@ Expr* integrate_intrep_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
     if (!is_zero_expr(a) || !is_pos_inf(b)) return NULL;   /* half line [0,Inf) only */
     if (!contains_symbol(f, x)) return NULL;
 
-    Expr* v;
-    if ((v = rec_laplace_bessel(f, x, assumptions))) return v;
-    if ((v = rec_bessel_cossin(f, x, assumptions)))  return v;
-    if ((v = rec_besselk_cosh(f, x, assumptions)))   return v;
-    if ((v = rec_besselk_exp(f, x, assumptions)))    return v;
-    if ((v = rec_airy(f, x, assumptions)))           return v;
-    if ((v = rec_lerch_hurwitz(f, x, assumptions)))  return v;
+    /* Each identity is the value of the integral only where the integral
+     * converges.  The shared certificate decides that from the integrand
+     * (e.g. E^(-x) BesselJ[-7/5, x] diverges at 0, where J ~ x^(-7/5); a
+     * complex Bessel scale q grows like E^(|Im q| x) and needs p > |Im q|).
+     * Three families sit outside what the certificate can analyse -- a
+     * double-exponential E^(-A Cosh[x]), an essential E^(-B/x) at 0, and the
+     * Lerch denominator 1 - z E^(-c x) -- and there the family's own gates are
+     * the complete convergence proof (A > 0; A, B > 0; A/c > 0, z < 1 real
+     * and the Re s bound at 0, as listed above each recogniser). */
+    Expr* v = NULL;
+    bool self_gated = false;
+    if ((v = rec_laplace_bessel(f, x, assumptions))) ;
+    else if ((v = rec_bessel_cossin(f, x, assumptions))) ;
+    else if ((v = rec_besselk_cosh(f, x, assumptions))) self_gated = true;
+    else if ((v = rec_besselk_exp(f, x, assumptions)))  self_gated = true;
+    else if ((v = rec_airy(f, x, assumptions))) ;
+    else if ((v = rec_lerch_hurwitz(f, x, assumptions))) self_gated = true;
+    if (!v) return NULL;
+    Expr* cond = NULL;
+    IConvVerdict cv = integrate_conv_require(f, x, a, b, assumptions, &cond);
+    if (cv == ICONV_PROVED || cv == ICONV_CONDITIONAL) return integrate_conv_wrap(v, cond);
+    if (cv == ICONV_UNKNOWN && self_gated) return v;
+    expr_free(v);
     return NULL;
 }
 
@@ -527,6 +554,9 @@ void integrate_intrep_init(void) {
         "Pi (3p)^(-1/3) AiryAi[q (3p)^(-1/3)]; x^(s-1) E^(-a x)/(1 - z E^(-x)) -> "
         "Gamma[s] LerchPhi[z, s, a] (and Gamma[s] HurwitzZeta[s, a] when z == 1).  "
         "Each is gated on its convergence condition (p, A, B, a > 0; Re s > 1) "
-        "proved from Assumptions.  Returns unevaluated when the integrand or "
+        "proved from Assumptions, and on Integrate`ConvergenceCertificate for "
+        "the whole integrand (Re nu > -1 for Laplace-Bessel; a complex Bessel "
+        "scale q needs p > |Im q|); an undecided condition is returned as a "
+        "ConditionalExpression.  Returns unevaluated when the integrand or "
         "interval is not of a recognised form.");
 }

@@ -54,6 +54,7 @@
 #include "integrate_diffunderint.h"
 #include "integrate_ramanujan.h"
 #include "integrate_intrep.h"
+#include "integrate_converge.h"
 #include "integrate_series.h"
 #include "integrate_king.h"
 #include "integrate_feynparam.h"
@@ -2973,6 +2974,22 @@ static Expr* try_kummer_loggamma(Expr* f, Expr* x, Expr* a, Expr* b) {
 static MthLazyLoad mcv_load;   /* attempt state; see mathilda_lazy_due */
 static bool mcv_load_succeeded = false;
 
+/* The divergence protocol (integrate_converge.h): a closed-form stage that has
+ * PROVED the integral divergent records it and declines; right after such a
+ * stage the cascade takes the record for this very problem, emits
+ * Integrate::idiv and stops, so no later method grinds on a divergent integral
+ * (or returns an analytic continuation for it).  Not under PrincipalValue,
+ * where a divergent ordinary integral may still have a principal value. */
+#define DEFINITE_STOP_IF_DIVERGENT()                                            \
+    do {                                                                        \
+        if (!r && !principal_value &&                                           \
+            integrate_conv_take_divergence(cur, x, a, b, assumptions)) {        \
+            integrate_emit_idiv(cur, a, b);                                     \
+            expr_free(cur);                                                     \
+            return NULL;                                                        \
+        }                                                                       \
+    } while (0)
+
 static Expr* try_meijer_convolution(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) {
     if (!(a->type == EXPR_INTEGER && a->data.integer == 0)) return NULL;
     if (!(b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_Infinity)) return NULL;
@@ -3355,6 +3372,7 @@ static Expr* integrate_definite(Expr* res) {
                 r = integrate_feynparam_try(cur, x, a, b, assumptions);
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_beta_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_BETA))
                 r = integrate_euler_2f1_try(cur, x, a, b, assumptions);
             /* Half-Beta: x^(c-1)(1-x^2)^e Log[x]^i on [0,1] (substitution t=x^2),
@@ -3373,6 +3391,7 @@ static Expr* integrate_definite(Expr* res) {
             /* Sin^m Cos^n over a canonical trig interval ([0,Pi/2], [0,Pi], [0,2Pi]). */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_TRIG_POWER))
                 r = integrate_trigpower_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Log[Sin[x]] / Log[Cos[x]] over a canonical [0, Pi/2] or [0, Pi]
              * interval (the classical log-sine values -(Pi/2)Log2 / -Pi Log2). */
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
@@ -3407,6 +3426,7 @@ static Expr* integrate_definite(Expr* res) {
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RAMANUJAN ||
                        mech == METHOD_OSC_POWER))
                 r = integrate_ramanujan_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Principal value of x^(c-1)/(1-x^d) (on-axis pole at x=1; the d-th
              * roots of unity defeat the residue root-finder on a symbolic d). */
             if (!r && !has_undef && principal_value && mech == METHOD_AUTOMATIC)
@@ -3420,6 +3440,7 @@ static Expr* integrate_definite(Expr* res) {
              * FTC/DiffUnderInt. */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_INTEGRAL_REP))
                 r = integrate_intrep_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Meijer G convolution: C x^alpha K1(x) K2(x) on (0, Infinity) for
              * Bessel J/Y/K, exponential, Gaussian, trig and (a^2+x^2)^-r kernels
              * at arbitrary scales (src/internal/MeijerConvolution.m).  After
@@ -3482,6 +3503,7 @@ static Expr* integrate_definite(Expr* res) {
                 r = integrate_sinpowmono_try(cur, x, a, b, assumptions);
             if (!r && mech == METHOD_RATIONAL_LOG)
                 r = integrate_ratlogpow_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Differentiation under the integral sign: last resort under
              * Automatic (parameter-dependent improper/periodic integrals that
              * residue and FTC cannot close), or the pinned mechanism.  Skipped
@@ -5571,6 +5593,9 @@ void integrate_init(void) {
     integrate_diffunderint_init();
     integrate_ramanujan_init();
     integrate_intrep_init();
+    /* The shared convergence certificate of the closed-form definite
+     * methods: Integrate`ConvergenceCertificate. */
+    integrate_converge_init();
     integrate_series_init();
     integrate_king_init();
     integrate_feynparam_init();

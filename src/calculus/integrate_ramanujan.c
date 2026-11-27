@@ -43,6 +43,7 @@
 
 #include "hypergeopfq.h"   /* hyper_named_to_pfq */
 #include "integrate_ramanujan.h"
+#include "integrate_converge.h"
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -338,6 +339,58 @@ static Expr* exp_exponent(const Expr* K) {
  * transform in a fresh symbol for the removable-point Limit fallback.
  * ---------------------------------------------------------------------- */
 
+static bool sym_is_true(const Expr* e) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_True;
+}
+
+/* True iff e contains a subexpression with head `name`. */
+static bool contains_head_name(const Expr* e, const char* name) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_name_is(e, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (contains_head_name(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* The convergence predicate of an exponential kernel E^(c x^n) in the Mellin
+ * transform x^(sv-1) E^(c x^n), for a frequency c that may be complex.
+ *   Re c < 0            decay at Infinity:   0 < Re sv
+ *   Re c = 0, c != 0    pure oscillation:    0 < Re sv < n   (u = x^n turns it
+ *                       into x^(sv/n - 1) E^(I beta u), the Fresnel/Euler
+ *                       integral, conditionally convergent on 0 < sv/n < 1)
+ * A comparison such as -c > 0 is only meaningful for a real c, so the real and
+ * imaginary parts are separated first: a numeric c is decided outright, a
+ * symbolic c = I r (r free of I) is the oscillatory case under r real and
+ * nonzero, and any other symbolic c keeps the decay rate -c > 0, phrased so
+ * that a weak assumption such as a > 0 discharges it. */
+static Expr* exp_kernel_strip(const Expr* c, const Expr* sv, long n) {
+    Expr* nq = ev1("NumericQ", cp(c));
+    bool numeric = sym_is_true(nq);
+    expr_free(nq);
+    if (numeric) {
+        Expr* re = simp(mk_fn1("Re", cp(c)));
+        Expr* nre = ev1("N", cp(re));
+        double r = 0; bool have = false;
+        if (nre && nre->type == EXPR_REAL) { r = nre->data.real; have = true; }
+        else if (nre && nre->type == EXPR_INTEGER) { r = (double)nre->data.integer; have = true; }
+        if (nre) expr_free(nre);
+        bool re_zero = is_zero_now(re);
+        expr_free(re);
+        if (re_zero && !is_zero_now(c))
+            return And2(Gt(cp(sv), mk_int(0)), Lt(cp(sv), mk_int(n)));
+        if (have && !re_zero && r < 0) return Gt(cp(sv), mk_int(0));
+        return mk_sym("False");
+    }
+    Expr* r = simp(Tms(Neg(mk_sym("I")), cp((Expr*)c)));                /* c = I r */
+    bool imag = !contains_symbol_name(r, "I") && !contains_head_name(r, "Complex");
+    if (imag)
+        return And2(And2(mk_fn2("Element", r, mk_sym("Reals")),
+                         mk_fn2("Unequal", cp(r), mk_int(0))),
+                    And2(Gt(cp(sv), mk_int(0)), Lt(cp(sv), mk_int(n))));
+    expr_free(r);
+    return And2(Gt(cp(sv), mk_int(0)), Gt(Neg(cp(c)), mk_int(0)));
+}
+
 /* Exp[c x], Re(c) < 0:  M = e^{c0} Gamma(sv) (-c)^(-sv),  0 < Re sv. */
 static bool rec_exp(const Expr* K, const Expr* x, const Expr* sv,
                     Expr** M, Expr** P) {
@@ -349,9 +402,8 @@ static bool rec_exp(const Expr* K, const Expr* x, const Expr* sv,
     if (!free_of_x_now(c0, x)) { expr_free(c1); expr_free(c0); return false; }
     *M = Tms3(ExpE(cp(c0)), Gamma_(cp(sv)),
               Pw(Neg(cp(c1)), Neg(cp(sv))));
-    /* Convergence Re(c) < 0, phrased as the positive decay rate -c > 0 so weak
-     * assumption reasoning (a > 0) discharges it. */
-    *P = And2(Gt(cp(sv), mk_int(0)), Gt(Neg(cp(c1)), mk_int(0)));
+    /* Convergence: decay (Re c < 0) or pure oscillation (exp_kernel_strip). */
+    *P = exp_kernel_strip(c1, sv, 1);
     expr_free(c1); expr_free(c0);
     return true;
 }
@@ -380,8 +432,8 @@ static bool rec_gauss(const Expr* K, const Expr* x, const Expr* sv,
     *M = Tms(ExpE(cp(c0)),
              Tms3(Rat(1, 2), Pw(Neg(cp(c2)), Neg(Half(cp(sv)))),
                   Gamma_(Half(cp(sv)))));
-    /* Convergence Re(c) < 0, as the positive rate -c > 0 (see rec_exp). */
-    *P = And2(Gt(cp(sv), mk_int(0)), Gt(Neg(cp(c2)), mk_int(0)));
+    /* Convergence: decay (Re c < 0) or pure oscillation (exp_kernel_strip). */
+    *P = exp_kernel_strip(c2, sv, 2);
     expr_free(c1d); expr_free(c2d); expr_free(c2); expr_free(c0);
     return true;
 }
@@ -2332,8 +2384,16 @@ Expr* integrate_sinpowmono_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpt
     }
     if (!ok || !rarg || k < 1 || m < 1) { expr_free(Cc); return NULL; }
 
+    /* The TrigReduce/Mellin sum below is the analytic continuation in s = 1-m:
+     * it is finite also where the integral diverges (Sin[x]/x^3 at 0, where
+     * m >= k+1; Sin[x]^2/x at Infinity, where the mean term survives).  The
+     * shared certificate proves convergence at 0 and at Infinity first. */
+    Expr* conv = NULL;
+    IConvVerdict cv = integrate_conv_require(f, x, a, b, assumptions, &conv);
+    if (cv != ICONV_PROVED && cv != ICONV_CONDITIONAL) { expr_free(Cc); return NULL; }
+
     Expr* r = linear_coeff(rarg, x);
-    if (!r) { expr_free(Cc); return NULL; }
+    if (!r) { expr_free(Cc); if (conv) expr_free(conv); return NULL; }
     /* A positive harmonic frequency is required for the closed form c^(m-1)
      * (= c^(-s)) to carry the magnitude correctly.  A proven-NEGATIVE frequency
      * is handled by analytic continuation: with F(r) the formula the code below
@@ -2346,7 +2406,7 @@ Expr* integrate_sinpowmono_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpt
         Expr* negr = Neg(cp(r));
         bool neg = prove_pos(negr, assumptions);
         expr_free(negr);
-        if (!neg) { expr_free(Cc); expr_free(r); return NULL; }
+        if (!neg) { expr_free(Cc); expr_free(r); if (conv) expr_free(conv); return NULL; }
         if ((k + m - 1) % 2 != 0) freq_sign = -1;
     }
     expr_free(r);
@@ -2357,7 +2417,7 @@ Expr* integrate_sinpowmono_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpt
      * coefficient*harmonic terms the loop below can split. */
     Expr* sink = Pw(mk_fn1("Sin", cp(rarg)), mk_int(k));
     Expr* G = ev1("Expand", mk_fn1("TrigReduce", sink));
-    if (!G) { expr_free(Cc); expr_free(sExpr); return NULL; }
+    if (!G) { expr_free(Cc); expr_free(sExpr); if (conv) expr_free(conv); return NULL; }
 
     size_t nt; Expr** terms; Expr* single[1];
     if (head_name_is(G, "Plus")) { nt = G->data.function.arg_count; terms = G->data.function.args; }
@@ -2371,14 +2431,15 @@ Expr* integrate_sinpowmono_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpt
         total = Pls(total, v);
     }
     expr_free(G); expr_free(sExpr);
-    if (!good) { expr_free(total); expr_free(Cc); return NULL; }
+    if (!good) { expr_free(total); expr_free(Cc); if (conv) expr_free(conv); return NULL; }
 
     Expr* value = fullsimp2(Tms(mk_int(freq_sign), Tms(Cc, total)), assumptions);
     if (!value || !is_finite_value(value) || contains_symbol(value, x)) {
         if (value) expr_free(value);
+        if (conv) expr_free(conv);
         return NULL;
     }
-    return value;
+    return integrate_conv_wrap(value, conv);
 }
 
 /* -------------------------------------------------------------------------
@@ -2411,14 +2472,20 @@ static Expr* ratlog_term(Expr* term, const Expr* x, const Expr* s, Expr* as) {
             g->data.function.args[1]->type == EXPR_INTEGER &&
             g->data.function.args[1]->data.integer < 0 && !a) {
             Expr* base = g->data.function.args[0];
-            /* base must be x + a with unit x-coefficient. */
+            /* base must be linear, alpha x + beta (alpha != 0 free of x):
+             * (alpha x + beta)^(-p) = alpha^(-p) (x + a)^(-p),  a = beta/alpha. */
             Expr* slope = simp(mk_fn2("D", cp(base), cp((Expr*)x)));
-            bool unit = slope && slope->type == EXPR_INTEGER && slope->data.integer == 1;
-            if (slope) expr_free(slope);
-            if (!unit) { expr_free(c); return NULL; }
-            Expr* aval = simp(mk_fn2("Subtract", cp(base), cp((Expr*)x)));   /* a = base - x */
-            if (!aval || contains_symbol(aval, x)) { if (aval) expr_free(aval); expr_free(c); return NULL; }
-            a = aval; p = -g->data.function.args[1]->data.integer;
+            bool lin = slope && !contains_symbol(slope, x) && !is_zero_now(slope);
+            if (!lin) { if (slope) expr_free(slope); expr_free(c); return NULL; }
+            Expr* aval = simp(Tms(mk_fn2("Subtract", cp(base), Tms(cp(slope), cp((Expr*)x))),
+                                  Pw(cp(slope), mk_int(-1))));          /* a = beta/alpha */
+            if (!aval || contains_symbol(aval, x)) {
+                if (aval) { expr_free(aval); }
+                expr_free(slope); expr_free(c); return NULL;
+            }
+            p = -g->data.function.args[1]->data.integer;
+            c = Tms(c, Pw(slope, mk_int(-p)));                         /* alpha^(-p) */
+            a = aval;
             continue;
         }
         expr_free(c); return NULL;                 /* polynomial part or unexpected factor */
@@ -2752,11 +2819,19 @@ Expr* integrate_ratlogpow_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
     }
     if (!ok || n < 1) { expr_free(R); return NULL; }
 
+    /* The Mellin derivative M^(n)(1) below is the analytic continuation of the
+     * transform: it is finite also where the integral diverges (Log[x]/(x+1):
+     * R decays only like 1/x, and no Log weight rescues that).  Prove
+     * convergence first, with the shared certificate. */
+    Expr* conv = NULL;
+    IConvVerdict cv = integrate_conv_require(f, x, a, b, assumptions, &conv);
+    if (cv != ICONV_PROVED && cv != ICONV_CONDITIONAL) { expr_free(R); return NULL; }
+
     /* Partial-fraction R over x (Together first so a product of factors becomes
      * a single fraction Apart can decompose). */
     Expr* Rtog = ev1("Together", R);          /* consumes R */
     Expr* Ap = Rtog ? ev2("Apart", Rtog, cp((Expr*)x)) : NULL;
-    if (!Ap) return NULL;
+    if (!Ap) { if (conv) expr_free(conv); return NULL; }
 
     Expr* s = mk_sym("Integrate`RL`s");
     size_t nt; Expr** terms; Expr* single[1];
@@ -2771,7 +2846,7 @@ Expr* integrate_ratlogpow_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
         M = Pls(M, v);
     }
     expr_free(Ap);
-    if (!good) { expr_free(M); expr_free(s); return NULL; }
+    if (!good) { expr_free(M); expr_free(s); if (conv) expr_free(conv); return NULL; }
 
     /* Int R Log^n = M^(n)(1) = n! * [coefficient of (s-1)^n in M(s)].  The
      * SeriesCoefficient handles the removable singularity of M at s = 1 (where
@@ -2786,9 +2861,10 @@ Expr* integrate_ratlogpow_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
     Expr* value = fullsimp2(ats1, assumptions);
     if (!value || !is_finite_value(value) || contains_symbol_name(value, "Integrate`RL`s")) {
         if (value) expr_free(value);
+        if (conv) expr_free(conv);
         return NULL;
     }
-    return value;
+    return integrate_conv_wrap(value, conv);
 }
 
 /* -------------------------------------------------------------------------
@@ -2850,7 +2926,14 @@ static Expr* gaussdiff_try(Expr* f, const Expr* x, Expr* assumptions) {
         if (c0) expr_free(c0);
         if (!shape) { if (c2) expr_free(c2); expr_free(C); bad = true; break; }
         Expr* p = simp(Neg(c2));                       /* p = -c2 */
-        if (!prove_true(Gt(cp(p), mk_int(0)), assumptions)) { expr_free(p); expr_free(C); bad = true; break; }
+        /* Decay needs Re p > 0; a comparison p > 0 is meaningless for a complex
+         * p (E^(I x^2): Greater::nord), so the real part is tested there. */
+        Expr* pre = ev1("NumericQ", cp(p));
+        bool pnum = sym_is_true(pre);
+        expr_free(pre);
+        bool decays = pnum ? prove_true(Gt(mk_fn1("Re", cp(p)), mk_int(0)), assumptions)
+                           : prove_true(Gt(cp(p), mk_int(0)), assumptions);
+        if (!decays) { expr_free(p); expr_free(C); bad = true; break; }
         if (!have_k) { kcommon = k; have_k = true; }
         else if (k != kcommon) { expr_free(p); expr_free(C); bad = true; break; }
         Cs[ns] = C; Ps[ns] = p; ns++;
@@ -2910,6 +2993,10 @@ Expr* integrate_ramanujan_try(Expr* f, Expr* x, Expr* a, Expr* b,
      * whole rather than through the term loop. */
     Expr* rlp = integrate_ratlogpow_try(f, x, a, b, assumptions);
     if (rlp) return rlp;
+
+    /* A pre-pass that PROVED the integral divergent ends the method: the
+     * term-by-term Mellin loop below would only look for a continuation. */
+    if (integrate_conv_divergence_recorded(f, x, a, b, assumptions)) return NULL;
 
     Expr* fr = reduce_to_hypergeometric(f);
     if (!fr) return NULL;
@@ -3049,8 +3136,10 @@ void integrate_ramanujan_init(void) {
         "x^m over the half line (the ssp family): TrigReduce lowers the power to "
         "a sum of cos/sin harmonics and the analytically-continued Mellin "
         "transforms of cos and sin (reflection form, so the Gamma pole cancels "
-        "against the trig zero) are summed.  Returns unevaluated when the "
-        "integrand is not of this form or the result is not finite (divergent).");
+        "against the trig zero) are summed.  The sum is an analytic continuation, "
+        "so convergence is proved first by Integrate`ConvergenceCertificate (at "
+        "0 m < k + 1, at Infinity m > 1 or m = 1 with k odd).  Returns "
+        "unevaluated when the integrand is not of this form or diverges.");
 
     symtab_add_builtin("Integrate`RationalLog", builtin_integrate_ratlogpow);
     symtab_get_def("Integrate`RationalLog")->attributes |=
@@ -3058,11 +3147,13 @@ void integrate_ramanujan_init(void) {
     symtab_set_docstring("Integrate`RationalLog",
         "Integrate`RationalLog[f, {x, 0, Infinity}] evaluates R(x) Log[x]^n over "
         "the half line for a proper rational R whose poles all lie on the "
-        "negative real axis: the Mellin transform M(s) = Integrate[x^(s-1) R(x)] "
+        "negative real axis (linear factors alpha x + beta of any slope): the "
+        "Mellin transform M(s) = Integrate[x^(s-1) R(x)] "
         "is summed over the partial fractions of R (each pole x = -a contributing "
         "a^(s-p) Beta[s, p-s]) and the integral is the n-th s-derivative of M at "
-        "s = 1.  Returns unevaluated when R has a positive-real / complex pole, is "
-        "improper, or the result is not finite.");
+        "s = 1.  Convergence is proved first by Integrate`ConvergenceCertificate "
+        "(R must decay like x^-2).  Returns unevaluated when R has a "
+        "positive-real / complex pole, is improper, or the integral diverges.");
 
     symtab_add_builtin("Integrate`OscillatoryPower", builtin_integrate_oscpower);
     symtab_get_def("Integrate`OscillatoryPower")->attributes |=

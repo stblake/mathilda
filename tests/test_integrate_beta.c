@@ -107,7 +107,7 @@ static void test_trigpower_unit(void) {
     /* undecided without assumptions: still conditioned */
     check_eq("Integrate`TrigPower[Sin[x]^m Cos[x]^n, {x, 0, Pi/2}]",
              "ConditionalExpression[1/2 Beta[1/2 (1 + m), 1/2 (1 + n)], "
-             "1/2 (1 + Re[m]) > 0 && 1/2 (1 + Re[n]) > 0]");
+             "Re[m] > -1 && Re[n] > -1]");
     /* Over [0, Pi] only n parity matters, so m may stay symbolic (n = 2 even). */
     check_eq("Integrate`TrigPower[Sin[x]^m Cos[x]^2, {x, 0, Pi}, "
              "Assumptions -> m>0]",

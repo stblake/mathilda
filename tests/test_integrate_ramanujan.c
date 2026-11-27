@@ -75,6 +75,9 @@ static void assert_head_unevaluated(const char* input, const char* head) {
     expr_free(result);
 }
 
+static void test_complex_frequency_strip(void);
+static void test_ratlog_slopes(void);
+
 /* Gaussian moments Integrate[x^n Exp[-x^2], {x,0,Inf}] = (1/2) Gamma[(n+1)/2]. */
 static void test_gaussian_moments(void) {
     assert_closes("Integrate[Exp[-x^2], {x, 0, Infinity}, Method -> \"RamanujanMasterTheorem\"]",
@@ -628,6 +631,8 @@ void test_integrate_ramanujan(void) {
     core_init();
 
     TEST(test_gaussian_moments);
+    TEST(test_complex_frequency_strip);
+    TEST(test_ratlog_slopes);
     TEST(test_exponential_gamma);
     TEST(test_algebraic_binomial);
     TEST(test_trig);
@@ -686,6 +691,38 @@ static void check_quiet(const char* input, const char* expected) {
 static void test_mellin_removable_point(void) {
     check_quiet("Integrate[E^-x Sin[x]/x, {x, 0, Infinity}]", "1/4 Pi");
     check_quiet("Check[Integrate[E^-x Sin[x]/x, {x, 0, Infinity}], \"msg\"]", "1/4 Pi");
+}
+
+
+/* An exponential kernel E^(c x^n) with a complex frequency: the strip is
+ * decided from Re c and Im c, not by a comparison -c > 0 (which read
+ * "-I > 0" for E^(I x^2) and raised Greater::nord). */
+static void test_complex_frequency_strip(void) {
+    assert_eval_eq("Integrate[Exp[I x^2], {x, 0, Infinity}, Method -> \"OscillatoryPower\"]",
+                   "((1/2 + 1/2*I) Sqrt[Pi])/Sqrt[2]", 0);
+    assert_eval_eq("Integrate[Exp[-I x^2], {x, 0, Infinity}, Method -> \"OscillatoryPower\"]",
+                   "((1/2 - 1/2*I) Sqrt[Pi])/Sqrt[2]", 0);
+    assert_eval_eq("Integrate[Exp[I x]/Sqrt[x], {x, 0, Infinity}]",
+                   "((1 + I) Sqrt[Pi])/Sqrt[2]", 0);
+    assert_eval_eq("Integrate[Exp[I b x^2], {x, 0, Infinity}, Method -> \"OscillatoryPower\"]",
+                   "ConditionalExpression[Sqrt[Pi]/(2 Sqrt[-I b]), Element[b, Reals] && b != 0]", 0);
+    /* x E^(I x^2) does not converge (amplitude x vs phase degree 2) */
+    assert_head_unevaluated("Integrate[x Exp[I x^2], {x, 0, Infinity}, "
+                            "Method -> \"OscillatoryPower\"]", "Integrate");
+    /* no Greater::nord from the strip */
+    assert_eval_eq("Check[Integrate[Exp[I x^2], {x, 0, Infinity}], $Failed] === $Failed",
+                   "False", 0);
+}
+
+/* RationalLog: a linear factor of any slope, alpha x + beta, is the shifted
+ * pole alpha^-p (x + beta/alpha)^-p of the same Mellin algorithm. */
+static void test_ratlog_slopes(void) {
+    assert_eval_eq("Integrate[Log[x]/(x + 1/2)^2, {x, 0, Infinity}, Method -> \"RationalLog\"]",
+                   "-2 Log[2]", 0);
+    assert_eval_eq("Integrate[Log[x]/((2 x + 1) (x + 2)), {x, 0, Infinity}, "
+                   "Method -> \"RationalLog\"]", "0", 0);
+    assert_eval_eq("Chop[N[Integrate[Log[x]^2/(2 x + 3)^2, {x, 0, Infinity}, "
+                   "Method -> \"RationalLog\"] - 0.5757116812649363837662444250, 20]]", "0", 0);
 }
 
 int main(void) {

@@ -176,10 +176,28 @@ static void test_declines(void) {
     check_unevaluated("Integrate[(x^(a-1)(1-x)^(b-1))/(x-2)^(a+b), {x,0,1}, Method -> \"Beta\", Assumptions -> a>0 && b>0]");
 }
 
+
+/* The Laplace-Bessel identity holds for Re nu > -1 only: the certificate
+ * gates it (J_{-7/5} ~ x^(-7/5) diverges at 0), a symbolic order carries the
+ * condition, and a negative integer order is reflected (J_{-n} = (-1)^n J_n). */
+static void test_laplace_bessel_order(void) {
+    check_unevaluated("Integrate[Exp[-x] BesselJ[-7/5, x], {x, 0, Infinity}, "
+                      "Method -> \"IntegralRepresentation\"]");
+    check_num("Integrate[Exp[-x] BesselJ[-2, x], {x, 0, Infinity}, "
+              "Method -> \"IntegralRepresentation\"]", "3/Sqrt[2] - 2", "{}");
+    check_num("Integrate[Exp[-x] BesselJ[-3, 2 x], {x, 0, Infinity}, "
+              "Method -> \"IntegralRepresentation\"]",
+              "-(Sqrt[5] - 1)^3/(8 Sqrt[5])", "{}");
+    check_num("(Integrate[Exp[-x] BesselJ[nu, x], {x, 0, Infinity}, "
+              "Method -> \"IntegralRepresentation\"] /. ConditionalExpression[v_, Re[nu] > -1] :> v)",
+              "(Sqrt[2] - 1)^nu/Sqrt[2]", "{nu -> 3/7}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_laplace_bessel_order);
     TEST(test_laplace_bessel);
     TEST(test_besselk_cosh);
     TEST(test_besselk_exp);

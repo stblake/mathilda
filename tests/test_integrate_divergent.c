@@ -128,6 +128,96 @@ static void test_principal_value_still_works(void) {
     check_eq("Integrate[1/(x - 1), {x, 0, 3}, PrincipalValue -> True]", "Log[2]");
 }
 
+
+/* -------------------------------------------------------------------------
+ * The shared convergence certificate (src/calculus/integrate_converge.c):
+ * local orders at the finite endpoints and interior singularities, and the
+ * algebraic / exponential / oscillatory behaviour at Infinity.
+ * ---------------------------------------------------------------------- */
+static void test_convergence_certificate(void) {
+    /* at 0: Sin[x]/x^3 ~ x^-2 diverges; Sin[x]/x is regular */
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]/x^3, {x, 0, Infinity}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]/x, {x, 0, Infinity}]", "True");
+    /* at Infinity: a surviving mean term (Sin^2) diverges, a zero-mean one
+     * (Sin^3) converges conditionally */
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]^2/x, {x, 1, Infinity}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]^3/x, {x, 1, Infinity}]", "True");
+    /* Hankel asymptotics: J0 J1 has no mean term (phases differ by Pi/2), J0^2 has */
+    check_eq("Integrate`ConvergenceCertificate[BesselJ[0, x] BesselJ[1, x], {x, 0, Infinity}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[BesselJ[0, x]^2, {x, 0, Infinity}]", "False");
+    /* phase of degree 2: E^(I x^2) converges, x E^(I x^2) does not */
+    check_eq("Integrate`ConvergenceCertificate[E^(I x^2), {x, 0, Infinity}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[x E^(I x^2), {x, 0, Infinity}]", "False");
+    /* logarithmic boundary cases */
+    check_eq("Integrate`ConvergenceCertificate[1/(x Log[x]^2), {x, 2, Infinity}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[1/(x Log[x]), {x, 2, Infinity}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Log[x]/(1 + x), {x, 0, Infinity}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Log[x]/(1 + x)^2, {x, 0, Infinity}]", "True");
+    /* interior singularities: a pole of Tan, a simple pole, Cos^-1 at Pi/2 */
+    check_eq("Integrate`ConvergenceCertificate[Tan[x], {x, 0, 2}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[1/(x^2 - 1), {x, 0, 2}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Cos[x]/Sin[x]^(3/2), {x, 0, Pi}]", "False");
+    /* symbolic exponents and rates become conditions */
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]^a Cos[x], {x, 0, Pi}]", "Re[a] > -1");
+    check_eq("Integrate`ConvergenceCertificate[E^(-x) BesselJ[nu, x], {x, 0, Infinity}]",
+             "Re[nu] > -1");
+    check_eq("Integrate`ConvergenceCertificate[E^(-x) BesselJ[-7/5, x], {x, 0, Infinity}]",
+             "False");
+    check_eq("Integrate`ConvergenceCertificate[E^(-a x), {x, 0, Infinity}]", "Re[a] > 0");
+    check_eq("Integrate`ConvergenceCertificate[x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}, "
+             "Assumptions -> a < 0]", "False");
+    check_eq("Integrate`ConvergenceCertificate[x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}, "
+             "Assumptions -> a > 0]", "Re[b] > 0");
+}
+
+/* -------------------------------------------------------------------------
+ * Closed-form definite methods return an analytic continuation, which is
+ * finite also where the integral diverges.  Each now proves convergence with
+ * the certificate first; a divergent integral is left unevaluated (idiv).
+ * ---------------------------------------------------------------------- */
+static void test_closed_form_methods_prove_convergence(void) {
+    /* SinPowerMonomial (also the Mellin pre-pass): divergent at 0 */
+    check_unevaluated("Integrate[Sin[x]/x^3, {x, 0, Infinity}]");
+    check_unevaluated("Integrate[Sin[x]^2/x^4, {x, 0, Infinity}]");
+    check_unevaluated("Integrate[Sin[x]^3/x^5, {x, 0, Infinity}, Method -> \"SinPowerMonomial\"]");
+    check_unevaluated("Integrate[Sin[x]^2/x, {x, 0, Infinity}, Method -> \"SinPowerMonomial\"]");
+    check_eq("Integrate[Sin[x]^3/x^3, {x, 0, Infinity}]", "3/8 Pi");
+    check_eq("Integrate[Sin[x]^2/x^2, {x, 0, Infinity}, Method -> \"SinPowerMonomial\"]", "1/2 Pi");
+    /* RationalLog: R must decay like x^-2 */
+    check_unevaluated("Integrate[Log[x]/(x + 1), {x, 0, Infinity}]");
+    check_unevaluated("Integrate[Log[x]^2/(x + 1), {x, 0, Infinity}, Method -> \"RationalLog\"]");
+    check_unevaluated("Integrate[x Log[x]/((x + 1) (x + 2)), {x, 0, Infinity}]");
+    check_unevaluated("Integrate[Log[x]/(x + 2), {x, 0, Infinity}, Method -> \"Mellin\"]");
+    check_eq("Integrate[Log[x]/((x + 1) (x + 2)), {x, 0, Infinity}]", "1/2 Log[2]^2");
+    /* TrigPower: the odd-Cos symmetry needs each half to converge */
+    check_unevaluated("Integrate[Sin[x]^(-3/2) Cos[x], {x, 0, Pi}]");
+    check_unevaluated("Integrate[Sin[x]^(-3/2) Cos[x], {x, 0, Pi}, Method -> \"TrigPower\"]");
+    check_eq("Integrate[Sin[x]^a Cos[x], {x, 0, Pi}, Method -> \"TrigPower\"]",
+             "ConditionalExpression[0, Re[a] > -1]");
+    check_eq("Integrate[Sin[x]^(1/2) Cos[x], {x, 0, Pi}]", "0");
+    /* IntegralRepresentation (Laplace-Bessel): J_nu ~ x^nu at 0 */
+    check_unevaluated("Integrate[Exp[-x] BesselJ[-7/5, x], {x, 0, Infinity}]");
+    check_unevaluated("Integrate[Exp[-x] BesselJ[-7/5, x], {x, 0, Infinity}, "
+                      "Method -> \"IntegralRepresentation\"]");
+}
+
+/* -------------------------------------------------------------------------
+ * A method that proves divergence stops the cascade: Beta knows the strip
+ * Re[a] > 0 is excluded under a < 0, so the later stages no longer grind
+ * (67 s before) and Integrate::idiv is reported.
+ * ---------------------------------------------------------------------- */
+static void test_divergence_stops_cascade(void) {
+    check_eq("Module[{t = AbsoluteTiming[Integrate[x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}, "
+             "Assumptions -> a < 0]]}, {t[[1]] < 10, FreeQ[t[[2]], Integrate]}]",
+             "{True, False}");
+    check_eq("Module[{t = AbsoluteTiming[Integrate[x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}, "
+             "Assumptions -> b < -1]]}, {t[[1]] < 10, FreeQ[t[[2]], Integrate]}]",
+             "{True, False}");
+    /* the convergent strip still closes */
+    check_eq("Integrate[x^(a - 1) (1 - x)^(b - 1), {x, 0, 1}, Assumptions -> a > 0 && b > 0]",
+             "Beta[a, b]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -137,6 +227,9 @@ int main(void) {
     TEST(test_convergent_unaffected);
     TEST(test_integrable_singularity);
     TEST(test_principal_value_still_works);
+    TEST(test_convergence_certificate);
+    TEST(test_closed_form_methods_prove_convergence);
+    TEST(test_divergence_stops_cascade);
 
     printf("All integrate_divergent tests passed.\n");
     return 0;

@@ -15,6 +15,7 @@
  */
 
 #include "integrate_beta.h"
+#include "integrate_converge.h"
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -310,6 +311,10 @@ Expr* integrate_beta_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
     Expr* value2 = beta_gate(value, Ash, Bsh, assumptions);
     expr_free(Ash); expr_free(Bsh);
     expr_free(A); expr_free(B);
+    /* A refuted strip: the shared certificate decides whether that is a proof
+     * of divergence (recorded, so the cascade stops instead of grinding the
+     * later methods on a divergent integral) or only an undecided case. */
+    if (!value2) (void)integrate_conv_require(f, x, a, b, assumptions, NULL);
     return value2;
 }
 
@@ -808,6 +813,19 @@ Expr* integrate_trigpower_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
     }
     (void)need_int;
 
+    /* Convergence.  The parity rules (an odd Cos power cancels the two halves
+     * of [0, Pi]) and the multipliers only hold when each quarter-period piece
+     * converges: Sin[x]^(-3/2) Cos[x] on [0, Pi] is two divergent halves, not
+     * 0.  The shared certificate proves it from the local orders at 0, Pi/2,
+     * Pi, ...; should it not decide, the quarter-period Beta strip is the
+     * exact condition (every piece is +- the quarter integral). */
+    Expr* conv = NULL;
+    IConvVerdict cv = integrate_conv_require(f, x, a, b, assumptions, &conv);
+    if (cv == ICONV_DIVERGES) {
+        expr_free(m); expr_free(n); expr_free(Barg1s); expr_free(Barg2s);
+        expr_free(quarter); expr_free(c.C); return NULL;
+    }
+
     Expr* value;
     if (vanishes) {
         expr_free(quarter);
@@ -819,11 +837,14 @@ Expr* integrate_trigpower_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
 
     if (!value || mentions_nonfinite(value)) {
         if (value) expr_free(value);
+        if (conv) expr_free(conv);
         expr_free(Barg1s); expr_free(Barg2s);
         return NULL;
     }
-    if (vanishes) { expr_free(Barg1s); expr_free(Barg2s); return value; }
-
+    if (cv == ICONV_PROVED || cv == ICONV_CONDITIONAL) {
+        expr_free(Barg1s); expr_free(Barg2s);
+        return integrate_conv_wrap(value, conv);
+    }
     /* Convergence strip: Re[(m+1)/2] > 0 && Re[(n+1)/2] > 0. */
     Expr* value2 = beta_gate(value, Barg1s, Barg2s, assumptions);
     expr_free(Barg1s); expr_free(Barg2s);
@@ -1132,6 +1153,8 @@ void integrate_beta_init(void) {
         "[0, Pi] it is 0 when n is an odd integer and twice the quarter-period "
         "value when n is even; over [0, 2 Pi] it is 0 unless both m and n are "
         "even integers, and four times the quarter-period value otherwise.  "
-        "Gated on Re[(m+1)/2] > 0 && Re[(n+1)/2] > 0.  Returns unevaluated when "
-        "the integrand or interval is not of this form.");
+        "Every case, the vanishing ones included, is gated on the convergence "
+        "of each quarter-period piece (Integrate`ConvergenceCertificate; "
+        "Re[m] > -1, Re[n] > -1 where Sin or Cos vanish).  Returns unevaluated "
+        "when the integrand or interval is not of this form or diverges.");
 }
