@@ -127,7 +127,7 @@ In[10]:= poly[1.5]
 Out[10]= 1.375
 
 In[11]:= CompileDiagnostics[{{x, _Real}}, x^3 - 2 x + 1]
-Out[11]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 6, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 12}
+Out[11]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 11}
 ```
 
 A single call is too cheap to be worth compiling — the win is in a *loop*. The
@@ -366,7 +366,7 @@ In[35]:= mean[<|"x" -> 3.0, "y" -> 5.0|>]
 Out[35]= 4.0
 
 In[36]:= CompileDiagnostics[{{a, _Association}}, (Lookup[a, "x"] + Lookup[a, "y"])/2]
-Out[36]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 8}
+Out[36]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 7}
 ```
 
 The set-algebra and higher-order operations compile too — `KeyDrop`, `KeyTake`,
