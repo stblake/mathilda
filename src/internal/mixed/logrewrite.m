@@ -426,12 +426,13 @@ RewriteLogs[terms_, T_, Y_, real0_, verbose_] := Module[
    the radical), rat the list of the polynomial part, f the integrand list.  Returns {the
    logarithmic part rewritten, rat}, rat with its imaginary part dropped when the
    logarithmic part was averaged with its formal conjugate. *)
-$RewriteBudget = 30;         (* seconds the rewrite may take before the sum is left as it is *)
+defaultRewriteBudget = 30;   (* seconds the rewrite may take before the sum is left as it is *)
+If[! ValueQ[$RewriteBudget], $RewriteBudget = defaultRewriteBudget];   (* only when unset: see BudgetOf *)
 LogToReal[terms_, rat_, f_, T_, Y_, verbose_] := Module[{real, r, rat2 = rat},
   real = FreeQ[{f, T["derivs"], T["q"]}, _Complex];
-  r = TimeConstrained[RewriteLogs[terms, T, Y, real, verbose], $RewriteBudget, $Aborted];
+  r = TimeConstrained[RewriteLogs[terms, T, Y, real, verbose], BudgetOf[$RewriteBudget, defaultRewriteBudget], $Aborted];
   If[r === $Aborted,
-    If[verbose, Print["  real form: not attempted within ", $RewriteBudget, " s, the logarithms are kept"]];
+    If[verbose, Print["  real form: not attempted within ", BudgetOf[$RewriteBudget, defaultRewriteBudget], " s, the logarithms are kept"]];
     Return[{Total[#[[1]] Log[#[[2]]] & /@ terms], rat}]];
   If[r[[4]], rat2 = RealPart[#, T["gens"]] & /@ rat];
   {r[[1]], rat2}];

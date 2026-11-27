@@ -603,6 +603,25 @@ static void test_trig_exponent_tower(void) {
                     "Integrate[E^Sin[x], x] declines in under 5 s");
 }
 
+/* MUST RUN FIRST: the package is loaded lazily, and this is about the call
+ * that loads it.  A caller's Block around that first call must keep its budget
+ * (the load used to overwrite it: the Block's 2 s became 45 s), and the Block's
+ * exit -- which restores the value from BEFORE the load, i.e. none -- must not
+ * leave the stage without a budget (every later explicit call used to come back
+ * unevaluated, TimeConstrained handed a symbolic limit). */
+static void test_budget_block_around_lazy_load(void) {
+    assert_true_msg(
+        "Module[{t = AbsoluteTiming[Block[{ParallelMixed`$SpecialTimeBudget = 2}, "
+        "Integrate[Sin[x^2 + Log[x]] Cos[x], x, Method -> \"ParallelMixedSpecial\"]]][[1]]}, t < 15]",
+        "the Block's 2 s budget applies on the loading call");
+    assert_eval("Integrate[Exp[-x^2], x, Method -> \"ParallelMixedSpecial\"]",
+                "-1/2 Sqrt[Pi] Erfc[x]");
+    /* a set value is kept, an unusable one falls back to the default */
+    assert_eval("Block[{ParallelMixed`$SpecialTimeBudget = foo}, "
+                "Integrate[Exp[-x^2], x, Method -> \"ParallelMixedSpecial\"]]",
+                "-1/2 Sqrt[Pi] Erfc[x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -610,6 +629,7 @@ int main(void) {
      * resolves src/internal/ParallelMixedSpecial.m. */
     test_load_init_m();
 
+    TEST(test_budget_block_around_lazy_load);   /* first: it is about the lazy load */
     TEST(test_kernel_ei);
     TEST(test_kernel_li);
     TEST(test_kernel_sici);

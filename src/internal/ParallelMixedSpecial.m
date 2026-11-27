@@ -142,8 +142,15 @@ SpecialProfileReset[] := ($SpecialStages = <||>;);
    src/calculus/integrate.c, which Blocks this symbol; it is exported from the
    ParallelMixed` public section, so it is ParallelMixed`$SpecialTimeBudget) : a stage applied to every integrand
    nothing else closed must be cheap, where an explicit
-   Method -> "ParallelMixedSpecial" is a deliberate request for the full search. *)
-$SpecialTimeBudget = 45;
+   Method -> "ParallelMixedSpecial" is a deliberate request for the full search.
+
+   Initialised only when unset, and read through BudgetOf (mixed/ParallelMixed.m)
+   at every use: this file is loaded lazily, possibly inside a caller's
+   Block[{ParallelMixed`$SpecialTimeBudget = t}, ...], whose value must win and
+   whose exit must not leave the stage without a budget. *)
+defaultSpecialTimeBudget = 45;
+If[! ValueQ[$SpecialTimeBudget], $SpecialTimeBudget = defaultSpecialTimeBudget];
+SpecialBudget[] := BudgetOf[$SpecialTimeBudget, defaultSpecialTimeBudget];
 
 (* ------------------------------------------------------------------ helpers *)
 ToStr[e_] := ToString[e, InputForm];
@@ -441,7 +448,7 @@ SplitIntegratePartial[blocks_, integrandN_, x_, special_, verbose_, samples0_] :
   If[samples === None,
     x0 = SamplePoint[integrandN, x];
     samples = {If[x0 =!= None, x0, 7/5], 9/4, 13/5}];
-  rs = Block[{$SpecialTimeBudget = $SpecialTimeBudget/k},
+  rs = Block[{$SpecialTimeBudget = SpecialBudget[]/k},
     Function[b, IntegrateSurfacePartial[b[[1]], x, "Special" -> special,
       "Verbose" -> verbose, "Samples" -> samples, "Additive" -> False]] /@ blocks];
   (* any block that did not return a {answer, flag} pair -- a failure or a
@@ -482,7 +489,7 @@ SplitIntegrateSpecial[blocks_, integrandN_, x_, strict_, verbose_, samples0_] :=
   If[samples === None,
     x0 = SamplePoint[integrandN, x];
     samples = {If[x0 =!= None, x0, 7/5], 9/4, 13/5}];
-  rs = Block[{$SpecialTimeBudget = $SpecialTimeBudget/k},
+  rs = Block[{$SpecialTimeBudget = SpecialBudget[]/k},
     Function[b, IntegrateSurfaceSpecial[b[[1]], x, "Verbose" -> verbose,
       "Samples" -> samples, "Strict" -> strict, "Additive" -> False]] /@ blocks];
   If[! AllTrue[rs, ListQ[#] && Length[#] == 2 && BooleanQ[#[[2]]] &], Return[None]];
@@ -1584,7 +1591,7 @@ IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := TimeCo
     x0 = SamplePoint[integrandN, x];
     samples = {If[x0 =!= None, x0, 7/5], 9/4, 13/5}];
   PMStage["PresentSpecial", PresentSpecial[res, integrandN, x, T, back, samples, strict, verbose, TrueQ[OptionValue["Details"]]]]], "PIM"],
-  $SpecialTimeBudget, {"failed", "time budget exceeded"}];
+  SpecialBudget[], {"failed", "time budget exceeded"}];
 
 (* PresentSpecial: the surface form of a result of ParallelIntegrateSpecial: substitute
    back, fix the branch of every special term against its kernel, present, verify;
@@ -2440,7 +2447,7 @@ IntegrateSurfacePartial[integrand_, x_Symbol, OptionsPattern[]] := TimeConstrain
     ok = AllTrue[samples, With[{a = Quiet[Num[d, x, #]], b = Quiet[Num[integrandN, x, #]]},
       NumericQ[a] && NumericQ[b] && Abs[a - b] < 10^-15 (1 + Abs[b])] &]];
   {total + Inactive[Integrate][r, x], ok}], "PIM"],
-  $SpecialTimeBudget, {"failed", "time budget exceeded"}];
+  SpecialBudget[], {"failed", "time budget exceeded"}];
 
 
 End[];

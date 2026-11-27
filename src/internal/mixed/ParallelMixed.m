@@ -114,6 +114,23 @@ Undecided;
 
 Begin["`Private`"];
 
+(* BudgetOf[v, d]: the wall-clock budget a budget symbol holds, or its default d
+   when the symbol has no usable value (a positive number or Infinity).
+
+   The four public budgets ($ParallelMixedTimeBudget, $ParallelMixedVerifyBudget,
+   $RewriteBudget, $SpecialTimeBudget) are user settings, and this package is
+   loaded LAZILY -- on the first call that needs it, which may sit inside the
+   caller's own Block[{ParallelMixed`$SpecialTimeBudget = 2}, Integrate[...]].
+   Two rules keep such a setting effective:
+     * a budget is initialised only when it has no value, so a load inside the
+       caller's Block keeps the caller's value instead of overwriting it (it used
+       to: the Block's 2 s became 45 s and the call ran 31.8 s);
+     * every use reads the budget through BudgetOf with the default, so the
+       budget survives the Block's exit too -- Block restores the value the
+       symbol had BEFORE the load, which is none, and every later call used to
+       hand TimeConstrained a symbolic budget and return unevaluated. *)
+BudgetOf[v_, d_] := If[v === Infinity || (NumericQ[v] && TrueQ[v > 0]), v, d];
+
 (* ------------------------------------------------------------ pair arithmetic *)
 (* Can[e]
    Canonical form of a rational function with algebraic-number coefficients:
@@ -3350,7 +3367,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstraine
         Scan[If[TrueQ[PossibleZeroQ[dsurf - # integrand0, Assumptions -> Element[x, Complexes]]],
                Throw[1/#, "unit"]] &, {1, -1, I, -I}];
         0, "unit"]]],
-    $ParallelMixedVerifyBudget, 0];
+    BudgetOf[$ParallelMixedVerifyBudget, defaultVerifyBudget], 0];
   fac = branchUnit[surf];                 (* a Module local: a stale global
                                               value must never pass the gate *)
   (* Second embedding of the constant field.  The ansatz is solved over Q(i) (or
@@ -3423,7 +3440,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstraine
     surf,
     {"failed", "verification failed"}]],
   {"failed", "internal error: $RecursionLimit exceeded"}, {$RecursionLimit::reclim}],
-  $ParallelMixedTimeBudget, {"failed", "time budget exceeded"}];
+  BudgetOf[$ParallelMixedTimeBudget, defaultTimeBudget], {"failed", "time budget exceeded"}];
 
 (* Robustness backstop: a few integrands drive an internal stage (split-specials
    over Fbar + a number-field compositum, a two-generator ansatz blow-up, or a
@@ -3435,8 +3452,12 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstraine
    degree caps are follow-up work.  Overridable by the caller if needed; an
    explicit Method -> "ParallelMixedTower" request Blocks all three budgets to
    Infinity (src/calculus/integrate.c, builtin_integrate_pmt). *)
-$ParallelMixedTimeBudget = 45;
-$ParallelMixedVerifyBudget = 15;
+defaultTimeBudget = 45;
+defaultVerifyBudget = 15;
+(* only when unset: a caller's value, even one Blocked around the lazy load,
+   is never overwritten (see BudgetOf) *)
+If[! ValueQ[$ParallelMixedTimeBudget], $ParallelMixedTimeBudget = defaultTimeBudget];
+If[! ValueQ[$ParallelMixedVerifyBudget], $ParallelMixedVerifyBudget = defaultVerifyBudget];
 
 (* "StructureTheorem" -> True is the DEFAULT here, unlike Options[BuildTower],
    and it is a soundness requirement rather than a refinement.  Without it
