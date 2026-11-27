@@ -236,7 +236,12 @@ Attempts to solve an equation or system of equations for one or more variables.
   hidden-zero constant is treated as a tautology
   (`Solve[Sqrt[5 + 2 Sqrt[6]] - Sqrt[3] - Sqrt[2] == 0, x]` returns `{{}}`).
 - Per-degree handling for irreducible factors:
-  - Degree 1 / 2: closed-form rules.
+  - Degree 1 / 2: closed-form rules. With exact (Gaussian) rational
+    coefficients each quadratic root is put `Together`, so the square factor
+    `Sqrt[D]` pulls out cancels against `-b` and `2a`:
+    `Solve[x^2 - 6 x + 7 == 0, x]` is `{{x -> 3 - Sqrt[2]}, {x -> 3 + Sqrt[2]}}`
+    (it was `(6 - 2 Sqrt[2])/2`), and an irreducible one keeps its denominator
+    (`(5 - Sqrt[33])/2`).
   - Quadratic in `Reals`: discriminant-aware.  Δ < 0 → no real roots;
     Δ = 0 → the double root is emitted *twice* (multiplicity preserved
     in step with the `Complexes` path); Δ > 0 → two distinct real

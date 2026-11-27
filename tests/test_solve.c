@@ -72,6 +72,24 @@ static void test_quadratic_complex_and_reals(void) {
              "List[]");
 }
 
+/* Exact coefficients: the square factor Sqrt[D] pulls out cancels against
+ * -b and 2a (x^2 - 6 x + 7 gave (6 - 2 Sqrt[2])/2); an irreducible
+ * numerator keeps its denominator. */
+static void test_quadratic_content_cancelled(void) {
+    run_test("Solve[x^2 - 6 x + 7 == 0, x]",
+             "List[List[Rule[x, Plus[3, Times[-1, Power[2, Rational[1, 2]]]]]], "
+                  "List[Rule[x, Plus[3, Power[2, Rational[1, 2]]]]]]");
+    run_test("Solve[x^2 + 2 x + 3 == 0, x]",
+             "List[List[Rule[x, Plus[-1, Times[Complex[0, -1], Power[2, Rational[1, 2]]]]]], "
+                  "List[Rule[x, Plus[-1, Times[Complex[0, 1], Power[2, Rational[1, 2]]]]]]]");
+    run_test("Solve[2 x^2 + 2 x - 1 == 0, x]",
+             "List[List[Rule[x, Times[Rational[1, 2], Plus[-1, Times[-1, Power[3, Rational[1, 2]]]]]]], "
+                  "List[Rule[x, Times[Rational[1, 2], Plus[-1, Power[3, Rational[1, 2]]]]]]]");
+    run_test("Solve[x^2 - 5 x - 2 == 0, x]",
+             "List[List[Rule[x, Times[Rational[1, 2], Plus[5, Times[-1, Power[33, Rational[1, 2]]]]]]], "
+                  "List[Rule[x, Times[Rational[1, 2], Plus[5, Power[33, Rational[1, 2]]]]]]]");
+}
+
 /* Multiplicity: (x-1)^2 == 0 emits x -> 1 twice. */
 static void test_multiplicity(void) {
     run_test("Solve[(x-1)^2 == 0, x]",
@@ -1457,6 +1475,7 @@ int main(void) {
     TEST(test_one_element_list_and_radical_kernel);
     TEST(test_quadratic_real);
     TEST(test_quadratic_complex_and_reals);
+    TEST(test_quadratic_content_cancelled);
     TEST(test_multiplicity);
     TEST(test_pre_factored_cubic);
     TEST(test_binomial);

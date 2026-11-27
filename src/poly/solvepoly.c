@@ -224,6 +224,16 @@ static Expr* solve_linear(Expr* a, Expr* b) {
     return r;
 }
 
+/* An exact rational number, or a Complex of two. */
+static bool is_gaussian_rational(const Expr* e) {
+    if (is_rational_like(e)) return true;
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Complex &&
+           e->data.function.arg_count == 2 &&
+           is_rational_like(e->data.function.args[0]) &&
+           is_rational_like(e->data.function.args[1]);
+}
+
 /* a*x^2 + b*x + c == 0.  Discriminant-aware in Reals. */
 static Expr** solve_quadratic(Expr* a, Expr* b, Expr* c,
                               bool reals_only, size_t* out_n) {
@@ -255,6 +265,20 @@ static Expr** solve_quadratic(Expr* a, Expr* b, Expr* c,
     /* r_plus = (-b + sqrtD) * inv_2a */
     Expr* num_p = mk_fn2("Plus", neg_b, sqrtD);
     Expr* r_plus = eval_and_free(mk_fn2("Times", num_p, inv_2a));
+
+    /* With exact rational (or Gaussian rational) coefficients the square
+     * root pulls a square factor out of D (Sqrt[8] = 2 Sqrt[2]), and that
+     * factor's common content with -b and 2a must cancel: x^2 - 6x + 7 gave
+     * (6 - 2 Sqrt[2])/2, not 3 - Sqrt[2] (and every exact Eigenvalues /
+     * Eigensystem built on it).  Together cancels the content of the
+     * radical-coefficient numerator against the rational denominator and
+     * leaves an irreducible one ((5 - Sqrt[33])/2) as it is. */
+    if (is_gaussian_rational(a) && is_gaussian_rational(b) && is_gaussian_rational(c)) {
+        Expr* tm = eval_and_free(mk_fn1("Together", r_minus));
+        Expr* tp = eval_and_free(mk_fn1("Together", r_plus));
+        r_minus = tm;
+        r_plus = tp;
+    }
 
     /* When Δ = 0 we deliberately emit *both* r_minus and r_plus rather
      * than collapsing to a single rule: Mathematica's convention is to

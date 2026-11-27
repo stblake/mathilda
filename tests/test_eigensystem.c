@@ -41,6 +41,21 @@ static void test_exact(void) {
     chk_true("Simplify[Eigensystem[{{{1,2},{3,4}},{{2,0},{0,1}}}] - "
              "{{(9 + Sqrt[97])/4, (9 - Sqrt[97])/4}, {{(-7 + Sqrt[97])/12, 1}, {(-7 - Sqrt[97])/12, 1}}}] == "
              "{{0, 0}, {{0, 0}, {0, 0}}}");
+    /* exact algebraic eigenpairs come back normalised: the eigenvalue with its
+     * content cancelled (3 + Sqrt[2], not (6 + 2 Sqrt[2])/2), each vector
+     * component the canonical element of Q(lambda) (no nested fractions, a
+     * rationalised denominator; a polynomial in a Root eigenvalue) */
+    chk_if("Eigensystem[{{1,2},{3,4}}]",
+           "{{(5 + Sqrt[33])/2, (5 - Sqrt[33])/2}, {{(-3 + Sqrt[33])/6, 1}, {(-3 - Sqrt[33])/6, 1}}}");
+    chk_if("Eigensystem[{{2,1},{1,4}}]", "{{3 + Sqrt[2], 3 - Sqrt[2]}, {{-1 + Sqrt[2], 1}, {-1 - Sqrt[2], 1}}}");
+    chk_if("Eigenvalues[{{3,1},{2,3}}]", "{3 + Sqrt[2], 3 - Sqrt[2]}");
+    chk_if("Eigenvectors[{{1,2,0},{2,1,1},{0,1,3}}][[1]]",
+           "{1 - 2*Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3] + Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3]^2/2, "
+           "-3 + Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3], 1}");
+    chk_pairs("{{1,2,0},{2,1,1},{0,1,3}}", "10^-12");
+    chk_pairs("{{2,1},{1,4}}", "10^-12");
+    chk_true("Module[{es = Eigensystem[{{1,2,0},{2,1,1},{0,1,3}}]}, "
+             "And @@ Table[RootReduce[{{1,2,0},{2,1,1},{0,1,3}} . es[[2, i]] - es[[1, i]] es[[2, i]]] === {0, 0, 0}, {i, 3}]]");
     chk_es("{{1,2},{3,4}}", "0");
     chk_es("{{1,2,3},{4,5,6},{7,8,10}}", "0");
     chk_es("{{1,2,3},{4,5,6},{7,8,10}}, 2", "0");

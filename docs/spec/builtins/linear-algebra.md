@@ -3841,6 +3841,16 @@ Gives the eigenvalues and the matching eigenvectors of a square matrix.
   last bits of a machine eigenvalue, since a values-only LAPACK call
   (`Eigenvalues`) and a values-and-vectors call (`Eigensystem`) may round
   differently.
+- **Exact algebraic eigenpairs are normalised.** An eigenvalue from the
+  quadratic formula has its content cancelled (`Eigenvalues[{{2, 1}, {1, 4}}]` is
+  `{3 + Sqrt[2], 3 - Sqrt[2]}`, it was `(6 + 2 Sqrt[2])/2`; this is `Solve`'s
+  quadratic formula, which now cancels it for every exact quadratic). Each
+  component of the eigenvector of an irrational eigenvalue `r` is put in the
+  normal form of the number field `Q(r)`: for a `Root` eigenvalue the polynomial
+  in `r` of degree below that of its minimal polynomial `q` (numerator times the
+  inverse of the denominator mod `q`), for a radical one the canonical radical
+  form (`RootReduce`; `{{1, 2}, {3, 4}}` gives `{(-3 + Sqrt[33])/6, 1}`, it was
+  `-2/(-3/2 - Sqrt[33]/2)`). The free component stays `1`.
 - A defective matrix pads with zero vectors in place, as `Eigenvectors` does:
   `Eigensystem[{{1, 1}, {0, 1}}]` is `{{1, 1}, {{1, 0}, {0, 0}}}`.
 - Messages (reference text): `::matsq`, `::seqs` (a bad sequence

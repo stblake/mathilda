@@ -99,8 +99,7 @@ static void test_cube_root_exponents(void) {
  * 4 - 2 Sqrt[3] root (residual ~2.31, not 0). */
 static void test_rational_radical_extraneous_filter(void) {
     run_test("Solve[(x + Sqrt[x])/Sqrt[x] + Sqrt[x]/(x + Sqrt[x]) == 4, x]",
-             "List[List[Rule[x, Times[Rational[1, 2], "
-                  "Plus[8, Times[4, Power[3, Rational[1, 2]]]]]]]]");
+             "List[List[Rule[x, Plus[4, Times[2, Power[3, Rational[1, 2]]]]]]]");
 }
 
 /* x + Sqrt[x - 1] == 1.  Polynomial elimination yields x = 1 and x = 2;

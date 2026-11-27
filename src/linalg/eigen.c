@@ -13,6 +13,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "ndarray.h"
 #include "print.h"
+#include "parse.h"     /* parse_expression: the number-field normal form */
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -369,6 +370,64 @@ static Expr* eigen_normalize_vector(Expr* v) {
     return scaled;
 }
 
+/* The exact eigenvector v of the irrational algebraic eigenvalue `val`, in
+ * the normal form of the number field Q(val).  The null-space computation
+ * leaves each component a rational expression in val's radicals or Root
+ * object -- -2/(-3/2 - Sqrt[33]/2), a nested fraction over a Root -- which is
+ * a correct but unnormalised field element.  The normal form:
+ *   - val a Root object (degree >= 3, held): each component is a rational
+ *     function c(r) of r = val; with q the minimal polynomial of r, it is
+ *     reduced to the polynomial N(x) D(x)^-1 mod q of degree < deg q (the
+ *     inverse by the extended Euclidean algorithm; q irreducible, so it
+ *     exists for every nonzero D), then x -> r: one canonical representative
+ *     a0 + a1 r + ... per field element;
+ *   - val a radical: RootReduce gives the canonical radical form of a
+ *     quadratic-field element, a + b Sqrt[d] over the least denominator
+ *     ((-3 + Sqrt[33])/6); a component it can only express as a Root (a
+ *     nested-radical field) keeps its radical form.
+ * The scaling is unchanged (the null space's free component is 1).  Returns a
+ * new vector, or a copy of v when no step applies. */
+static Expr* eigen_vector_field_normal_form(Expr* v, Expr* val) {
+    bool is_root = val->type == EXPR_FUNCTION && val->data.function.head->type == EXPR_SYMBOL &&
+                   val->data.function.head->data.symbol.name == SYM_Root;
+    Expr* f = is_root
+        ? parse_expression(
+            "Function[{Eigen`v, Eigen`r}, Module[{x, q, ok = True, out},"
+            "  q = MinimalPolynomial[Eigen`r, x];"
+            "  out = Map[Function[{Eigen`c}, Module[{t, g},"
+            "      t = Together[Eigen`c /. Eigen`r -> x];"
+            "      If[!PolynomialQ[Numerator[t], x] || !PolynomialQ[Denominator[t], x] ||"
+            "         !FreeQ[t, _Root], ok = False; Eigen`c,"
+            "        g = PolynomialExtendedGCD[Denominator[t], q, x];"
+            "        If[!FreeQ[g[[1]], x], ok = False; Eigen`c,"
+            "          Expand[PolynomialRemainder[Expand[Numerator[t] g[[2, 1]]/g[[1]]], q, x]]"
+            "            /. x -> Eigen`r]]]], Eigen`v];"
+            "  If[ok && PolynomialQ[q, x] && Exponent[q, x] >= 2, out, Eigen`v]]]")
+        : parse_expression(
+            "Function[{Eigen`v}, Map[Function[{Eigen`c},"
+            "  Module[{t = RootReduce[Eigen`c]}, If[FreeQ[t, _Root], t, Eigen`c]]], Eigen`v]]");
+    if (!f) return expr_copy(v);
+    Expr* a[2] = { expr_copy(v), expr_copy(val) };
+    Expr* r = eval_and_free(expr_new_function(f, a, is_root ? 2 : 1));
+    if (!is_root) expr_free(a[1]);
+    if (!r || r->type != EXPR_FUNCTION || r->data.function.arg_count != v->data.function.arg_count) {
+        expr_free(r);
+        return expr_copy(v);
+    }
+    return r;
+}
+
+/* True for an exact numeric eigenvalue that is not a (Gaussian) rational: the
+ * ones whose eigenvectors live in a proper extension of Q. */
+static bool eigen_val_is_irrational_algebraic(const Expr* val) {
+    if (!val || val->type == EXPR_INTEGER || val->type == EXPR_BIGINT) return false;
+    if (val->type != EXPR_FUNCTION) return false;
+    const char* h = val->data.function.head->type == EXPR_SYMBOL
+                  ? val->data.function.head->data.symbol.name : NULL;
+    if (h == SYM_Rational || h == SYM_Complex || h == SYM_DirectedInfinity) return false;
+    return expr_is_numeric_quantity(val) && !eigen_matrix_is_inexact((Expr*)val);
+}
+
 /* The numerical dispatch shared by Eigenvectors (want = VECTORS) and
  * Eigensystem (want = BOTH): Banded / Arnoldi / FEAST / Direct in the same
  * preference order as builtin_eigenvalues.  NULL when no numerical kernel
@@ -549,6 +608,8 @@ static Expr* eigen_vectors_symbolic(EigenOpts* o, Expr* m, Expr* a, int64_t n,
         for (size_t k = 0; k < take && vc < (size_t)n; k++) {
             Expr* v = basis[k];
             if (inexact) v = eigen_normalize_vector(v);
+            else if (eigen_val_is_irrational_algebraic(val))
+                v = eigen_vector_field_normal_form(v, val);
             else v = expr_copy(v);
             vectors[vc++] = v;
         }

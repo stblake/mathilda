@@ -436,9 +436,8 @@ void test_eigenvectors_diagonal_basis(void) {
 /* Symmetric tridiagonal 3x3: closed-form Sqrt[2] spectrum. */
 void test_eigenvalues_symmetric_tridiagonal(void) {
     run_test("Eigenvalues[{{2, -1, 0}, {-1, 2, -1}, {0, -1, 2}}]",
-             "List[Times[Rational[1, 2], Plus[4, Times[2, Power[2, Rational[1, 2]]]]], "
-             "2, "
-             "Times[Rational[1, 2], Plus[4, Times[-2, Power[2, Rational[1, 2]]]]]]");
+             "List[Plus[2, Power[2, Rational[1, 2]]], 2, "
+             "Plus[2, Times[-1, Power[2, Rational[1, 2]]]]]");
 }
 
 /* Symmetric tridiagonal 3x3: corresponding eigenvectors verify m.v == lambda*v. */
@@ -465,8 +464,8 @@ void test_eigenvalues_cubics_option_singular(void) {
 void test_eigenvalues_quartics_option_singular(void) {
     run_test("Eigenvalues[{{1,2,3,4},{5,6,7,8},{9,10,11,12},{13,14,15,16}}, "
              "Quartics -> False]",
-             "List[Times[Rational[1, 2], Plus[34, Times[6, Power[41, Rational[1, 2]]]]], "
-             "Times[Rational[1, 2], Plus[34, Times[-6, Power[41, Rational[1, 2]]]]], 0, 0]");
+             "List[Plus[17, Times[3, Power[41, Rational[1, 2]]]], "
+             "Plus[17, Times[-3, Power[41, Rational[1, 2]]]], 0, 0]");
 }
 
 /* Non-square arg with k stays unevaluated. */
@@ -496,8 +495,8 @@ void test_eigenvalues_bigint_diagonal(void) {
 /* Rational-entry matrix produces a closed-form spectrum. */
 void test_eigenvalues_rational_2x2(void) {
     run_test("Eigenvalues[{{1/2, 1/3}, {1/4, 1/5}}]",
-             "List[Times[Rational[1, 120], Plus[42, Times[2, Power[381, Rational[1, 2]]]]], "
-             "Times[Rational[1, 120], Plus[42, Times[-2, Power[381, Rational[1, 2]]]]]]");
+             "List[Times[Rational[1, 60], Plus[21, Power[381, Rational[1, 2]]]], "
+             "Times[Rational[1, 60], Plus[21, Times[-1, Power[381, Rational[1, 2]]]]]]");
 }
 
 /* 5x5 upper triangular: spectrum is the diagonal (descending |lambda|). */
