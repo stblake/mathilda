@@ -95,7 +95,7 @@ product rules express themselves in general:
 
 ```mathematica
 In[1]:= D[f[g[x]], x]
-Out[1]= Derivative[1][g][x] Derivative[1][f][g[x]]
+Out[1]= Derivative[1][f][g[x]] Derivative[1][g][x]
 
 In[2]:= D[f[x], {x, 2}]
 Out[2]= Derivative[2][f][x]
@@ -113,7 +113,7 @@ differentiation variable:
 
 ```mathematica
 In[1]:= Dt[x y]
-Out[1]= Dt[x] y + x Dt[y]
+Out[1]= y Dt[x] + x Dt[y]
 
 In[2]:= Dt[x^2, x]
 Out[2]= 2 x
@@ -163,10 +163,10 @@ automatically. Two classic cases are `x e^x` and `x^2 log x`:
 
 ```mathematica
 In[1]:= Integrate[x Exp[x], x]
-Out[1]= -E^x + x E^x
+Out[1]= E^x (-1 + x)
 
 In[2]:= Integrate[x^2 Log[x], x]
-Out[2]= 1/9 (-x^3 + 3 x^3 Log[x])
+Out[2]= -1/9 x^3 + 1/3 x^3 Log[x]
 ```
 
 You can always check an integral by differentiating it — antidifferentiation and
@@ -174,12 +174,15 @@ differentiation are inverses, so the derivative of the answer must recover the
 integrand:
 
 ```mathematica
-In[1]:= D[-E^x + x E^x, x]
-Out[1]= x E^x
+In[1]:= D[E^x (-1 + x), x]
+Out[1]= E^x + E^x (-1 + x)
+
+In[2]:= Simplify[D[E^x (-1 + x), x]]
+Out[2]= E^x x
 ```
 
-The derivative of `In[1]` of the previous block returns `x E^x`, confirming the
-integration by parts.
+The derivative of `In[1]` of the previous block comes back as a sum, which
+`Simplify` collapses to the integrand `x E^x`, confirming the integration by parts.
 
 A *rational function* is integrated by first splitting it into partial fractions
 (the `Apart` of the algebra tutorial) and integrating each piece. Mathilda does
