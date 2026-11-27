@@ -80,7 +80,7 @@ CertifyNonconstant::usage = "CertifyNonconstant[tau, gens] decides exactly wheth
   Undecided -- the expression contains more than one algebraic function, or a non-square-root algebraic function, and no verdict is issued.
 The decision reduces tau to the canonical form (a + b Sqrt[A]) / D0 with a, b, D0 rational in the generators; tau is constant iff b = 0 and a/D0 is free of the generators. A constant-in-disguise must never be mistaken for an obstruction, so a syntactic free-variable test is not used.";
 
-ParallelIntegrateMixed::usage = "ParallelIntegrateMixed[integrand, x, opts] returns an antiderivative, {\"not elementary\", ...} (independently confirmed) or {\"failed\", reason, ...}. It integrates an expression in x built from rational operations, one square root of a polynomial (the radical y^2 = q), pure roots that flatten (Lemma 3.2: a root whose base is linear in a generator with a constant coefficient, such as Sqrt[x], Sqrt[x + Log[x]], (x + Exp[x])^(1/3), Sqrt[Log[x]]), and logarithms, exponentials and tangents of expressions in the field generated so far. The tower is constructed automatically (BuildTower), the integral computed by the pair form below, and the result returned in terms of x. Option \"Verify\" -> True additionally checks D[result, x] against the integrand numerically at three points.
+ParallelIntegrateMixed::usage = "ParallelIntegrateMixed[integrand, x, opts] returns an antiderivative, {\"not elementary\", ...} (independently confirmed) or {\"failed\", reason, ...}. It integrates an expression in x built from rational operations, one square root of a polynomial (the radical y^2 = q), pure roots that flatten (Lemma 3.2: a root whose base is linear in a generator with a constant coefficient, such as Sqrt[x], Sqrt[x + Log[x]], (x + Exp[x])^(1/3), Sqrt[Log[x]]), and logarithms, exponentials and tangents of expressions in the field generated so far. The tower is constructed automatically (BuildTower), the integral computed by the pair form below, and the result returned in terms of x. Every antiderivative is verified before it is returned: PossibleZeroQ[D[result, x] - u integrand] with x complex, for a global unit u in {1, -1, I, -I} (the branch of the radical), and a result that cannot be verified within $ParallelMixedVerifyBudget declines with {\"failed\", \"verification failed\"}.
 ParallelIntegrateMixed[{f0, f1}, T, opts] integrates f = f0 + f1 y over the tower T by the parallel (Risch-Norman) method of the paper (Algorithm 4), with y = Sqrt[q]. It returns one of
   an expression in the generators and Sqrt[q]   -- the integral, verified inside the routine by re-differentiation;
   {\"not elementary\", p, tau}                    -- certified: the residue tau at a normal prime over p is not a constant (Proposition 9.2(a));
@@ -107,7 +107,7 @@ BuildTower::residual = "Could not reduce the integrand to a rational function of
    logrewrite.m, both loaded into ParallelMixed`Private`; declaring them here makes
    their short names resolve to the public symbols. *)
 $ParallelMixedTimeBudget::usage = "$ParallelMixedTimeBudget is the wall-clock budget in seconds (default 45) for one ParallelIntegrateMixed solve; past it the solve declines with {\"failed\", \"time budget exceeded\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
-$ParallelMixedVerifyBudget::usage = "$ParallelMixedVerifyBudget is the wall-clock budget in seconds (default 15) for the numeric verification of one ParallelIntegrateMixed antiderivative; past it the antiderivative is accepted as the principal-branch answer. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
+$ParallelMixedVerifyBudget::usage = "$ParallelMixedVerifyBudget is the wall-clock budget in seconds (default 15) for the PossibleZeroQ verification of one ParallelIntegrateMixed antiderivative; past it the antiderivative is declined, with {\"failed\", \"verification failed\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
 $RewriteBudget::usage = "$RewriteBudget is the wall-clock budget in seconds (default 30) for rewriting the logarithmic part of a ParallelIntegrateMixed antiderivative in real form; past it the complex logarithms are kept. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
 $SpecialTimeBudget::usage = "$SpecialTimeBudget is the wall-clock budget in seconds (default 45) for one special-function-stage solve (IntegrateSurfaceSpecial); the Automatic Integrate cascade scopes it down to 10 s.";
 Undecided;
@@ -2921,9 +2921,10 @@ BuildTower[integrand_, x_Symbol, OptionsPattern[]] := Module[
    their defining expressions, flattened roots to base^(1/m), Y to Sqrt[q]).
    A certificate or failure tuple is returned as is, with the same
    back-substitution applied so the prime and residue read in surface terms.
-   With "Verify" -> True the surface result is differentiated and compared
-   with the integrand numerically at three points; a mismatch prints a
-   warning and still returns the result.                                     *)
+   An antiderivative is returned only once the verify-or-decline gate below
+   (branchUnit) has confirmed it; there is no option to skip or weaken that
+   check (the former "Verify" option, a three-point numeric spot check, was
+   never read and is gone: the gate is strictly stronger).                   *)
 (* VanishingDenominator[fpair, back, x]: a denominator of the pair that vanishes identically
    once the tower identifies dependent generators (1/(ArcSinh[x] - Log[x + Sqrt[x^2 + 1]])):
    zero at every rational point where it evaluates; the surface form, or None *)
@@ -3476,7 +3477,7 @@ If[! ValueQ[$ParallelMixedVerifyBudget], $ParallelMixedVerifyBudget = defaultVer
    default belongs on the safe side.  The special-function stage has always
    passed True explicitly (ParallelMixedSpecial.m), which is exactly why it was
    immune to all four; this brings the ParallelMixedTower surface into line. *)
-Options[ParallelIntegrateMixed] = {"Bounds" -> None, "Verbose" -> False, "Verify" -> False, "SplitSpecials" -> Automatic, "SpecialExponent" -> 0,
+Options[ParallelIntegrateMixed] = {"Bounds" -> None, "Verbose" -> False, "SplitSpecials" -> Automatic, "SpecialExponent" -> 0,
   "StructureTheorem" -> True};
 Options[pmtSurfaceBody] = Options[ParallelIntegrateMixed];
 (* iPIM shares these options via OptionsPattern[ParallelIntegrateMixed]; an

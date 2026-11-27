@@ -2150,7 +2150,7 @@ monotonically down.
      (v0.6087): in the Automatic cascade three wall-clock backstops apply --
      `ParallelMixed`$ParallelMixedTimeBudget` (45 s, the solve; past it
      `{"failed", "time budget exceeded"}`), `$ParallelMixedVerifyBudget` (15 s,
-     the numeric verification) and `$RewriteBudget` (30 s, the real-form rewrite
+     the `PossibleZeroQ` verification; past it the answer is declined) and `$RewriteBudget` (30 s, the real-form rewrite
      of the logarithms) -- so the stage can never hang an interactive
      `Integrate`.  An explicit `Method -> "ParallelMixedTower"` (or
      `Integrate\`ParallelMixedTower[f, x]`) Blocks all three to `Infinity`: the
@@ -2163,7 +2163,9 @@ monotonically down.
      `Sqrt[q] = I Sqrt[-q]`); a surface whose sign flips between regions is
      declined (it used to be accepted, after numeric sampling, as "the
      principal-branch answer, valid on each real component"), and so is a
-     verification that exhausts its budget.  Acceptance is on positive evidence only
+     verification that exhausts its budget.  There is no option to skip or weaken
+     the check (`ParallelIntegrateMixed` no longer declares the never-read
+     `"Verify"` option).  Acceptance is on positive evidence only
      (v0.6089): a verified unit factor, dependence on x, no `Hold`, and no escaped
      Module local (a `Temporary` symbol other than a `Function`'s bound variable or
      the integration variable, which the u = x^k pre-pass names with `Unique`; v0.6098).

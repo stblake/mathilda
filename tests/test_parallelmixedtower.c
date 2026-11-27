@@ -754,6 +754,16 @@ static void test_nontorsion_divisor_certificate(void) {
         "True");
 }
 
+/* Every answer passes the PossibleZeroQ verify-or-decline gate; there is no
+ * "Verify" option (it was declared, never read, and documented as a weaker
+ * numeric spot check), and an exhausted verification budget DECLINES. */
+static void test_verify_contract(void) {
+    assert_eval("MemberQ[Options[ParallelMixed`ParallelIntegrateMixed][[All, 1]], \"Verify\"]", "False");
+    assert_eval("Block[{ParallelMixed`$ParallelMixedVerifyBudget = 10^-6}, "
+                "ParallelMixed`ParallelIntegrateMixed[Sqrt[x^2 + 1], x]]",
+                "{\"failed\", \"verification failed\"}");
+}
+
 void test_parallelmixedtower(void) {
     symtab_init();
     core_init();
@@ -764,6 +774,7 @@ void test_parallelmixedtower(void) {
     TEST(test_message_subsystem);
     TEST(test_core_assignment_fixes);
     TEST(test_method_transcendental);
+    TEST(test_verify_contract);   /* after a call has loaded the package */
     TEST(test_method_radical);
     TEST(test_method_real_form);
     TEST(test_method_split_specials);
