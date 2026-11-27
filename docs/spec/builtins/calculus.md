@@ -2251,6 +2251,13 @@ monotonically down.
     over).  `x -> Log[u]` alone applies to every exponential integrand and
     simplifies none of them; `(1 + 5 x^2 + E^x (1 + 4 x + x^2))/(2 Sqrt[E^x + x])`
     stays unevaluated under the method.
+    A power kernel `x^n` also offers its root kernels `x^d` (`d | n`), under
+    which `x^n` is read exactly as `u^(n/d)`: `x/Sqrt[1 - x^4]` is the `u = x^2`
+    substitution, `ArcSin[x^2]/2` (over `u = x^4` it came back as
+    `ArcSin[Sqrt[x^4]]/2`, right only where `Re[x^2] >= 0`), and
+    `x^3/(1 + x^8)` gives `ArcTan[x^4]/4`. A kernel that is not a subexpression
+    is not searched: `Sin[x]^3` over `u = Cos[x]` needs the pinned
+    `"Substitution" -> Cos[x]`.
   - `"LinearRadicals"` — `Integrate\`LinearRadicals[f, x]`.
   - `"QuadraticRadicals"` — `Integrate\`QuadraticRadicals[f, x]`.
   - `"LinearRatioRadicals"` — `Integrate\`LinearRatioRadicals[f, x]`.
@@ -5030,10 +5037,12 @@ over the sampler):
 
 The reduced integral re-enters the full `Integrate`, so substitutions compose.
 `Integrate` takes a **`TimeConstraint`** option (default **3**, `Infinity` for no
-budget; `Options[Integrate]`). It gives the cascade a wall-clock budget, honoured
-between stages at every recursion depth and inside this stage's kernel and branch
-loops and its `Eliminate`/`Solve` calls. It is **not yet a hard bound** — a single
-long-running evaluation inside one stage can overrun it — and it is deliberately
+budget; `Options[Integrate]`). It gives this stage a wall-clock deadline, armed
+once per top-level evaluation (`integrate_arm_budget` hands it to the stage) and
+shared by every nested descent, which bounds the kernel and branch loops and the
+`Eliminate`/`Solve` calls; the cascade itself also keeps its own per-candidate
+(0.5 s) and per-stage (3 s) CPU budgets. It is **not yet a hard bound** — a single
+long-running evaluation inside another stage can overrun it — and it is deliberately
 **not** allowed to abandon the rest of the cascade: doing so was measured to cost
 eight closes in 125, because the stages after the expensive one are cheap
 (ParallelMixedTower 0.27 s, ParallelMixedSpecial 0.34 s mean) and are often the

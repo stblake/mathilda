@@ -306,6 +306,40 @@ static void test_constant_multiple_invariance(void) {
     assert_head_unevaluated("Integrate[Cos[x], x, Method -> \"DerivativeDivides\"]", "Integrate");
 }
 
+/* Integrate's TimeConstraint reaches the stage's own deadline
+ * (integrate_arm_budget -> integrate_derivdivides_set_budget), on the explicit
+ * surface too when TimeConstraint is passed; and a deadline armed for an
+ * earlier evaluation never leaks into a later explicit call. */
+static void test_time_constraint_reaches_stage(void) {
+    /* a spent budget: the stage declines at entry */
+    assert_head_unevaluated(
+        "Integrate[x Exp[x^2], x, Method -> \"DerivativeDivides\", TimeConstraint -> 10^-9]",
+        "Integrate");
+    /* without TimeConstraint the explicit method is unbounded ... */
+    assert_eval_eq("Integrate[x Exp[x^2], x, Method -> \"DerivativeDivides\"]", "1/2 E^x^2", 0);
+    /* ... also after an Automatic call whose (default, 3 s) deadline has since
+     * passed: that deadline belongs to another evaluation */
+    assert_eval_eq("Integrate[x Cos[x^2], x]", "1/2 Sin[x^2]", 0);
+    assert_eval_eq("Pause[3.2]; Integrate[x Exp[x^2], x, Method -> \"DerivativeDivides\"]",
+                   "1/2 E^x^2", 0);
+}
+
+/* A power kernel x^n also offers its root kernels x^d, d | n, read exactly
+ * (x^n = u^(n/d)): the substitution then needs no radical of u, whose
+ * back-substitution left radicals of powers of x (ArcSin[Sqrt[x^4]]/2, right
+ * only where Re[x^2] >= 0). */
+static void test_power_kernel_divisors(void) {
+    assert_eval_eq("Integrate[x/Sqrt[1 - x^4], x, Method -> \"DerivativeDivides\"]",
+                   "1/2 ArcSin[x^2]", 0);
+    assert_eval_eq("Integrate[x^2/Sqrt[1 - x^6], x, Method -> \"DerivativeDivides\"]",
+                   "1/3 ArcSin[x^3]", 0);
+    assert_eval_eq("Integrate[x^3/(1 + x^8), x, Method -> \"DerivativeDivides\"]",
+                   "1/4 ArcTan[x^4]", 0);
+    /* valid for complex x too: the derivative is the integrand identically */
+    assert_eval_eq("Together[D[Integrate[x/Sqrt[1 - x^4], x, Method -> \"DerivativeDivides\"], x]"
+                   " - x/Sqrt[1 - x^4]]", "0", 0);
+}
+
 void test_integrate_derivdivides(void) {
     symtab_init();
     core_init();
@@ -321,6 +355,8 @@ void test_integrate_derivdivides(void) {
     TEST(test_substitution_option);
     TEST(test_exponential_kernel_inverse);
     TEST(test_constant_multiple_invariance);
+    TEST(test_time_constraint_reaches_stage);
+    TEST(test_power_kernel_divisors);
 
     printf("All Integrate DerivativeDivides tests passed!\n");
 }

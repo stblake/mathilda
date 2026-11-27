@@ -311,14 +311,14 @@ static double cascade_budget(const char* name, double dflt);
 /* NOTE -- a stage-boundary `TimeConstrained[Integrate`DerivativeDivides[f,x], t]`
  * wrapper was built here and REMOVED. It did make TimeConstraint a hard bound
  * (3 s measured 3.00 s, 1 s measured 1.00 s), but it changed the stage's RESULT:
- * `Sqrt[Sin[x]]/(Sin[x]^2 + 1)`, which the recursion gate in
- * integrate_derivdivides.c closes in 0.066 s, became a 3 s DECLINE under the
+ * `Sqrt[Sin[x]]/(Sin[x]^2 + 1)`, which integrate_derivdivides.c closes in
+ * 0.066 s, became a 3 s DECLINE under the
  * wrapper. Something about reaching the stage through its registered head inside
  * TimeConstrained -- the fail-memo keying, or the argument-evaluation order --
  * loses the close, so the wrapper cost an answer to buy a bound. Not reinstated
- * without understanding that; the recursion gate removes the need in this case
- * (20 s abort -> 0.066 s close) and TimeConstraint remains the between-stages
- * backstop described with g_intg_deadline below. */
+ * without understanding that.  The stage is bounded instead by its own
+ * per-candidate and per-stage CPU budgets and by the TimeConstraint deadline,
+ * which integrate_arm_budget hands it (integrate_derivdivides_set_budget). */
 
 /* Stage 0: undefined-function integrator (Roach 1992, §1.7).  Handles
  * integrands rational in unknown functions u[x] and their derivatives,
@@ -3737,6 +3737,11 @@ static void integrate_arm_budget(double seconds) {
     g_intg_budget_set = true;
     g_intg_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
                           ? intg_mono_seconds() + seconds : HUGE_VAL;
+    /* The same deadline bounds DerivativeDivides' kernel search, the stage that
+     * is nearly the whole cost of a cascade that fails to close (see
+     * integrate_derivdivides.h).  Armed on the same epoch, so every nested
+     * descent of this top-level evaluation shares the one cutoff. */
+    integrate_derivdivides_set_budget(seconds);
 }
 
 /* Kept for the in-stage bounds to consult via integrate.h; the cascade itself
@@ -4890,11 +4895,13 @@ static Expr* builtin_integrate_body(Expr* res) {
      * search.  A trailing option may appear in any order and any combination,
      * which is why this is a loop rather than the single-option test it replaced. */
     double time_constraint = INTEGRATE_DEFAULT_TIME_CONSTRAINT;
+    bool time_constraint_given = false;
     for (size_t t = 2; t < argc; t++) {
         Expr* opt = res->data.function.args[t];
         if (option_lhs_is(opt, SYM_Assumptions)) continue;   /* accepted, not yet consumed */
         if (integrate_option_is(opt, "TimeConstraint")) {
             time_constraint = integrate_parse_time_constraint(opt->data.function.args[1]);
+            time_constraint_given = true;
             continue;
         }
         method = parse_method_option(opt, &method_sub);
@@ -4961,7 +4968,7 @@ static Expr* builtin_integrate_body(Expr* res) {
      * is being bounded.  An explicit `Method -> ...` is a deliberate request for
      * the full search and is left unbounded unless the caller passed
      * TimeConstraint themselves. */
-    if (g_integrate_depth == 0 && method == METHOD_AUTOMATIC)
+    if (g_integrate_depth == 0 && (method == METHOD_AUTOMATIC || time_constraint_given))
         integrate_arm_budget(time_constraint);
 
     /* Integrate[c g, x] = c Integrate[g, x]: the cascade runs on g alone (see

@@ -29,18 +29,35 @@
  *       Solve for Dt[y], reduce each branch with Factor //@ , PowerExpand and
  *       Cancel[. / Dt[u]], and integrate the branch that differentiates back
  *       to f.  Handles algebraic entanglement the direct method cannot (e.g.
- *       1/Cos[x] canonicalised to Sec[x], or the Pythagorean reduction of
- *       Sin[x]^3 over u = Cos[x]).  May emit Eliminate's ::ifun / ::alg
- *       branch-caveat diagnostics, so it is reserved for the explicit method.
+ *       1/Cos[x] canonicalised to Sec[x], or a radical kernel such as
+ *       u = Sqrt[Tan[x]]).  Eliminate's ::ifun / ::alg branch-caveat
+ *       diagnostics are muted while the stage runs it.
+ *
+ * Which entry runs which strategy:
+ *   - Automatic cascade (try_derivdivides in integrate.c): both strategies
+ *     (integrate_derivdivides_full_cascade), except on a pseudo-elliptic or
+ *     elliptic-curve integrand, which gets the direct quotient only
+ *     (integrate_derivdivides_try_cascade).  Every candidate kernel is bounded
+ *     by 0.5 s of CPU time (DD_CASCADE_CANDIDATE_SECONDS, with a load-scaled
+ *     wall-clock backstop), the stage as a whole by 3 s of CPU time
+ *     (DD_CASCADE_TOTAL_SECONDS), and both by Integrate's TimeConstraint
+ *     (integrate_derivdivides_set_budget).
+ *   - Explicit Method -> "DerivativeDivides" and Integrate`DerivativeDivides:
+ *     both strategies, no per-candidate or stage budget; only an explicit
+ *     TimeConstraint bounds them.
+ *
+ * Kernels are every x-dependent subexpression of the integrand.  A kernel that
+ * is not a subexpression is not searched: Sin[x]^3 over u = Cos[x] (the
+ * Pythagorean reduction Sin[x]^2 = 1 - u^2) closes only with the pinned
+ * Method -> {"DerivativeDivides", "Substitution" -> Cos[x]}.
  */
 #ifndef INTEGRATE_DERIVDIVIDES_H
 #define INTEGRATE_DERIVDIVIDES_H
 
 #include "expr.h"
 
-/* Direct entry point for the Integrate dispatcher's Automatic cascade.
- * Runs the *direct quotient* strategy only (strategy 1 above): fast, emits
- * no diagnostics, and picks the correct branch inherently.  Returns a
+/* The direct quotient strategy only (strategy 1 above), unbudgeted: fast,
+ * emits no diagnostics, and picks the correct branch inherently.  Returns a
  * freshly owned antiderivative of `f` with respect to symbol `x`, or NULL
  * when no kernel substitution closes the integral.  Does NOT take ownership
  * of `f` or `x`. */
@@ -53,7 +70,8 @@ Expr* integrate_derivdivides_try(Expr* f, Expr* x);
 Expr* integrate_derivdivides_full(Expr* f, Expr* x);
 
 /* The Automatic cascade's entry points: integrate_derivdivides_try / _full with
- * every candidate kernel bounded by 0.2 s (its substitution and sub-integral). */
+ * every candidate kernel bounded by 0.5 s of CPU time (its substitution and
+ * sub-integral, both passes) and the stage by 3 s of CPU time in all. */
 Expr* integrate_derivdivides_try_cascade(Expr* f, Expr* x);
 Expr* integrate_derivdivides_full_cascade(Expr* f, Expr* x);
 

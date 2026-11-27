@@ -248,6 +248,16 @@ static size_t leaf_count(const Expr* e) {
     return n;
 }
 
+/* n when e is x^n with n an integer (|n| >= 2), else 0. */
+static int64_t dd_integer_power_of(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || !head_is((Expr*)e, SYM_Power)
+        || e->data.function.arg_count != 2) return 0;
+    if (!expr_eq(e->data.function.args[0], (Expr*)x)) return 0;
+    const Expr* k = e->data.function.args[1];
+    if (k->type != EXPR_INTEGER) return 0;
+    return (k->data.integer >= 2 || k->data.integer <= -2) ? k->data.integer : 0;
+}
+
 /* Collect every distinct subexpression of `e` that depends on x, excluding
  * x itself and the whole integrand `f`. */
 static void collect_kernels(const Expr* e, const Expr* x, const Expr* f,
@@ -264,6 +274,24 @@ static void collect_kernels(const Expr* e, const Expr* x, const Expr* f,
                      h == SYM_LessEqual || h == SYM_GreaterEqual || h == SYM_Equal ||
                      h == SYM_Unequal || h == SYM_And || h == SYM_Or || h == SYM_Not ||
                      h == SYM_Inequality;
+    }
+    /* x^n with |n| composite also offers its root kernels x^d, d | n: the
+     * substitution u = x^d reads x^n as u^(n/d) EXACTLY (see
+     * dd_subst_power_kernel), where the kernel x^n itself leaves radicals of u
+     * that come back as radicals of powers of x.  Integrate[x/Sqrt[1 - x^4], x]
+     * is the u = x^2 substitution (ArcSin[x^2]/2); over u = x^4 it came back as
+     * ArcSin[Sqrt[x^4]]/2, which is ArcSin[x^2]/2 only where Re[x^2] >= 0.
+     * Added before x^n (largest d first), so the order of equally sized kernels
+     * tries them first. */
+    {
+        int64_t n = dd_integer_power_of(e, x);
+        int64_t an = n < 0 ? -n : n;
+        for (int64_t d = an / 2; d >= 2 && an <= 64; d--)
+            if (an % d == 0) {
+                Expr* k = mk_fn2("Power", expr_copy((Expr*)x), mk_int(d));
+                if (!expr_eq(k, (Expr*)f)) vec_add_unique(out, k);
+                expr_free(k);
+            }
     }
     if (!structural && !expr_eq((Expr*)e, (Expr*)x) && !expr_eq((Expr*)e, (Expr*)f)) {
         vec_add_unique(out, e);
@@ -350,9 +378,10 @@ static int dd_depth = 0;
  * for most integrands. And Pass 1 is not cheap either: try_direct_kernel ->
  * integrate_in -> Integrate[qu, u] re-enters the WHOLE cascade once per candidate
  * kernel (the cascade switch runs at every depth), so a kernel list of n buys n
- * full descents, each able to fan out again. The gate in try_direct_kernel
- * addresses the second source structurally; this deadline bounds both, which is
- * why it is absolute -- set once at the outermost entry, so every nested
+ * full descents, each able to fan out again. The per-candidate and per-stage
+ * CPU budgets below bound the cascade's share of both; this deadline (armed from
+ * Integrate's TimeConstraint by integrate_arm_budget in integrate.c) bounds both
+ * on every surface that sets one, which is why it is absolute -- set once at the outermost entry, so every nested
  * re-entry inherits the same cutoff. A per-call budget would be multiplied by
  * the fan-out, i.e. by the very thing being bounded.
  * ---------------------------------------------------------------------- */
@@ -462,6 +491,15 @@ void integrate_derivdivides_set_budget(double seconds) {
     dd_budget_epoch_set = true;
     dd_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
                       ? dd_mono_seconds() + seconds : HUGE_VAL;
+}
+
+/* A deadline armed for an EARLIER top-level evaluation is stale: an explicit
+ * Method -> "DerivativeDivides" without TimeConstraint arms nothing, and must not
+ * inherit the previous Automatic call's (long expired) cutoff.  Called by the
+ * outermost frame of every descent. */
+static void dd_drop_stale_deadline(void) {
+    if (!dd_budget_epoch_set || dd_budget_epoch != eval_toplevel_id())
+        dd_deadline = HUGE_VAL;
 }
 
 static bool dd_expired(void) {
@@ -647,75 +685,35 @@ static int dd_invertible_kernel_kind(const Expr* w, const Expr* x) {
     return kind;
 }
 
-static bool dd_polynomial_in(const Expr* g, const Expr* u) {
-    Expr* args[2] = { expr_copy((Expr*)g), expr_copy((Expr*)u) };
-    Expr* call = internal_polynomialq(args, 2);
-    Expr* val  = evaluate(call);
-    expr_free(call);
-    bool ok = val && val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_True;
-    expr_free(val);
-    return ok;
-}
-
-static bool dd_rational_in(const Expr* g, const Expr* u) {
-    Expr* tog = eval_take(mk_fn1("Together", expr_copy((Expr*)g)));
-    if (!tog) return false;
-    Expr* num = eval_take(mk_fn1("Numerator", expr_copy(tog)));
-    Expr* den = eval_take(mk_fn1("Denominator", tog));          /* consumes tog */
-    bool ok = num && den && dd_polynomial_in(num, u) && dd_polynomial_in(den, u);
-    expr_free(num); expr_free(den);
-    return ok;
-}
-
-/* Every sub-structure containing u must be rational, or a rational power of a
- * polynomial of degree <= 2 in u.  Walks the tree; no evaluation except the
- * degree test, which only runs on a radicand. */
-static bool dd_algebraic_rationalisable(const Expr* g, const Expr* u) {
-    if (!g) return true;
-    if (!dd_contains_sym(g, u)) return true;                 /* free of u: fine */
-    if (g->type == EXPR_SYMBOL) return true;                 /* u itself */
-    if (g->type != EXPR_FUNCTION) return true;
-    const Expr* h = g->data.function.head;
-    if (!h || h->type != EXPR_SYMBOL) return false;
-    const char* hn = h->data.symbol.name;
-    if (hn == SYM_Plus || hn == SYM_Times) {
-        for (size_t i = 0; i < g->data.function.arg_count; i++)
-            if (!dd_algebraic_rationalisable(g->data.function.args[i], u)) return false;
-        return true;
+/* For a power kernel w = x^d, replace every x^n with d | n by u^(n/d) -- an
+ * identity, (x^d)^(n/d) = x^n for integer n/d -- rebuilding (nodes are
+ * shared, never written through).  A bare x or an x^n with d not dividing n
+ * is left, so the caller's free-of-x test still rejects a kernel that does
+ * not eliminate x.  Consumes e; returns the owned, unevaluated result. */
+static Expr* dd_subst_power_kernel(Expr* e, const Expr* x, int64_t d, const Expr* u) {
+    if (!e || e->type != EXPR_FUNCTION) return e;
+    int64_t n = dd_integer_power_of(e, x);
+    if (n != 0 && n % d == 0) {
+        expr_free(e);
+        return mk_fn2("Power", expr_copy((Expr*)u), mk_int(n / d));
     }
-    /* Exp / Log of something already in the class: the reduced integrand is then
-     * rational in the Risch monomial tower (u, E^p(u), Log p(u)), which the
-     * transcendental Risch stage decides algorithmically -- the same standard as
-     * "convertible to rational", one tower level up. Without this the gate loses
-     * genuine closes: O079/O080 of the overintegration corpus,
-     * E^ArcCsc[x] (... Log[...] ...), reduce to exactly this shape and were
-     * closed by RischTranscendental before the gate existed. */
-    if ((hn == SYM_Exp || hn == SYM_Log) && g->data.function.arg_count == 1)
-        return dd_algebraic_rationalisable(g->data.function.args[0], u);
-    if (hn == SYM_Power && g->data.function.arg_count == 2) {
-        /* E^anything-in-the-class is the Exp case written as a Power. */
-        const Expr* b0 = g->data.function.args[0];
-        if (b0->type == EXPR_SYMBOL && b0->data.symbol.name == SYM_E)
-            return dd_algebraic_rationalisable(g->data.function.args[1], u);
-        const Expr* base = g->data.function.args[0];
-        const Expr* ex   = g->data.function.args[1];
-        if (ex->type == EXPR_INTEGER)                        /* rational so far */
-            return dd_algebraic_rationalisable(base, u);
-        /* fractional exponent: the radicand must be a polynomial of degree <= 2 */
-        if (!dd_polynomial_in(base, u)) return false;
-        Expr* deg = eval_take(mk_fn2("Exponent", expr_copy((Expr*)base),
-                                     expr_copy((Expr*)u)));
-        bool small = deg && deg->type == EXPR_INTEGER && deg->data.integer <= 2;
-        expr_free(deg);
-        return small;
+    size_t na = e->data.function.arg_count;
+    Expr** args = malloc((na ? na : 1) * sizeof(Expr*));
+    bool any = false;
+    for (size_t i = 0; i < na; i++) {
+        Expr* a = e->data.function.args[i];
+        args[i] = dd_subst_power_kernel(expr_copy(a), x, d, u);
+        if (args[i] != a) any = true;
     }
-    return false;                                            /* transcendental in u */
-}
-
-MATHILDA_MAYBE_UNUSED static bool dd_decidable_class(const Expr* g, const Expr* u) {
-    if (dd_polynomial_in(g, u)) return true;
-    if (dd_rational_in(g, u))   return true;
-    return dd_algebraic_rationalisable(g, u);
+    if (!any) {
+        for (size_t i = 0; i < na; i++) expr_free(args[i]);
+        free(args);
+        return e;
+    }
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), args, na);
+    free(args);
+    expr_free(e);
+    return out;
 }
 
 /* A substitution kernel u = Tan[l] / Cot[l] (l linear in x) wraps the real
@@ -783,6 +781,18 @@ static Expr* try_direct_kernel(const Expr* f, const Expr* x, const Expr* w) {
     }
 
 
+    /* A power kernel w = x^d: the quotient mentions x^n, d | n, not w itself
+     * (x/Sqrt[1 - x^4] over w = x^2 leaves 1/(2 Sqrt[1 - x^4])). */
+    if (qu && !expr_free_of(qu, x)) {
+        int64_t d = dd_integer_power_of(w, x);
+        if (d >= 2) {
+            Expr* s2 = dd_subst_power_kernel(expr_copy(qu), x, d, u);
+            Expr* q2 = s2 ? cancel_together(s2) : NULL;
+            if (q2 && expr_free_of(q2, x)) { expr_free(qu); qu = q2; }
+            else if (q2) expr_free(q2);
+        }
+    }
+
     /* A bare w -> u can leave the variable behind when w is a root of x (the
      * radicand still mentions x, e.g. Sqrt[x + Sqrt[x]] -> 2 u Sqrt[u + x]).
      * For a unit root w = x^(1/n) the inverse x = u^n closes the substitution
@@ -843,30 +853,6 @@ static Expr* try_direct_kernel(const Expr* f, const Expr* x, const Expr* w) {
 }
 
 
-/* ------------------------------------------------------------------------
- * Is `g` in a class the cascade's cheap deterministic stages can DECIDE?
- *
- * The recursion in Pass 1 is speculative: for every candidate kernel w it forms
- * the reduced integrand qu and calls Integrate[qu, u], which re-enters the whole
- * cascade. When qu is rational -- or one of the concrete algebraic shapes that
- * rationalise ALGORITHMICALLY -- that descent is cheap and decisive, and it is
- * the point of the substitution: the whole method exists to turn an integrand
- * into a rational one. When qu is anything else, the descent is a full cascade
- * search on an integrand no simpler than the one we started from, and the fan-out
- * (one descent per kernel, each able to fan out again) is what makes this stage
- * 47% of the cost of every integral the cascade fails to close.
- *
- * So: recurse when qu is polynomial or rational in u, or when its only
- * non-rational structure is a rational power of a polynomial of degree <= 2 in u
- * -- the linear-radical, quadratic-radical, linear-ratio-radical and
- * binomial-differential forms that stages 03-06 rationalise by construction.
- * A transcendental kernel in u (Log, Exp, a trig head) or a radical of a cubic or
- * higher polynomial is NOT decidable here and does not earn a descent.
- *
- * This is a gate on the RECURSION, not on the answer: the differentiate-back
- * check still guards every result, so a declined descent can only cost a kernel
- * that would have closed, never produce a wrong one.
- * ---------------------------------------------------------------------- */
 /* ---------------------------------------------------------------------- */
 /* Strategy 2: Eliminate / Solve with branch selection                    */
 /* ---------------------------------------------------------------------- */
@@ -971,6 +957,7 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
     if (x->type != EXPR_SYMBOL) return NULL;
     if (expr_free_of(f, x))      return NULL;   /* nothing to integrate in x */
     if (dd_depth >= DD_MAX_DEPTH) return NULL;
+    if (dd_depth == 0) dd_drop_stale_deadline();
     if (dd_expired())            return NULL;   /* TimeConstraint spent */
     /* Symbolic-exponent monomials (x^k, x^(k-1), ...) send the Together/Cancel
      * quotient normalisation into a PolynomialGCD pseudo-remainder blow-up and
