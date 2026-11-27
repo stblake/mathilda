@@ -982,6 +982,15 @@ docs-serve:
 check-docs-examples: $(TARGET)
 	python3 site/verify_docs_examples.py
 
+# Same backstop for the hand-written tutorials under site/docs/tutorials/: run
+# each page as one session and fail on any Out[] that disagrees with the binary.
+# Multi-line In/Out cells are read whole (site/transcript.py, whose doctests run
+# first). Honours $MATHILDA_BIN; per-input exemptions for nondeterministic output
+# only, each with a reason, live in site/verify_tutorial.py's EXEMPT.
+check-tutorials: $(if $(MATHILDA_BIN),,$(TARGET))
+	python3 site/transcript.py
+	python3 site/verify_tutorial.py check-all
+
 # Portability gate: catch POSIX-only symbols that glibc hides under -std=c99 —
 # both <math.h> constants (M_PI, M_E, ...) used without a C99 fallback and
 # POSIX functions (jn, yn, strdup, fileno, ...) used without a feature-test
@@ -1356,7 +1365,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-c99 check-equality check-bronstein-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \
