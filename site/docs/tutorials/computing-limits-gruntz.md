@@ -174,12 +174,17 @@ In[1]:= Limit[E^(E^(x + E^(-x^2)))/E^(E^x), x -> Infinity, Method -> "Gruntz"]
 Out[1]= 1
 ```
 
-!!! note "An honest limit of the reach"
-    Push the same balance one level deeper — `E^{E^{E^{x + E^{-x}}}}/E^{E^{E^x}}`
-    — and the required cancellation exceeds what the dense-series machinery
-    reaches here. Rather than risk a wrong value, Gruntz's engine returns the
-    input **unevaluated**. Knowing when to abstain is part of a trustworthy
-    limit engine; §11 collects these.
+One level deeper the balance breaks. In
+`E^{E^{E^{x + E^{-x}}}}/E^{E^{E^x}}` the middle exponent gains the same constant,
+`E^{E^x + 1 + ...}`, but now that constant sits inside an exponential: the ratio
+behaves like `E^{(E - 1) E^{E^x}}` and diverges. Getting there needs the
+cancellation carried one level further than the examples above, and the engine
+does it:
+
+```mathematica
+In[1]:= Limit[E^(E^(E^(x + E^-x)))/E^(E^(E^x)), x -> Infinity, Method -> "Gruntz"]
+Out[1]= Infinity
+```
 
 ---
 
@@ -387,20 +392,16 @@ Out[3]= 1
 A limit engine that occasionally returns a *wrong* finite value is worse than
 useless. When a case needs a cancellation or an asymptotic form beyond the
 current machinery, Mathilda's Gruntz engine returns the input **unevaluated**
-rather than guess. These are honest gaps, not errors:
+rather than guess. This is an honest gap, not an error:
 
 ```mathematica
-In[1]:= Limit[E^(E^(E^(x + E^-x)))/E^(E^(E^x)), x -> Infinity, Method -> "Gruntz"]
-Out[1]= Limit[E^(-E^E^x + E^E^(x + E^(-x))), x -> Infinity, Method -> "Gruntz"]
-
-In[2]:= Limit[(Gamma[x + 1/Gamma[x]] - Gamma[x])/Log[x], x -> Infinity, Method -> "Gruntz"]
-Out[2]= Limit[(-Gamma[x] + Gamma[x + 1/Gamma[x]])/Log[x], x -> Infinity, Method -> "Gruntz"]
+In[1]:= Limit[(Gamma[x + 1/Gamma[x]] - Gamma[x])/Log[x], x -> Infinity, Method -> "Gruntz"]
+Out[1]= Limit[(-Gamma[x] + Gamma[x + 1/Gamma[x]])/Log[x], x -> Infinity, Method -> "Gruntz"]
 ```
 
-The first is the three-level tower of §5; the second is the Gamma-*difference*
-asymptotic of thesis 8.28, which needs the Stirling series expanded and
-cancelled to an order the dense-polynomial series does not reach. Both are
-correct *refusals*.
+It is the Gamma-*difference* asymptotic of thesis 8.28, which needs the Stirling
+series expanded and cancelled to an order the dense-polynomial series does not
+reach. It is a correct *refusal*.
 
 ---
 
