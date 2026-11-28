@@ -854,10 +854,12 @@ static void test_step_and_block_summands(void) {
  * n = 10.  Kinked blocks: sum_d (T(b^(d-1)) - T(b^d))/d with T(a) =
  * sum_{n >= a} (-1)^n/n = (-1)^a (PolyGamma[0, (a+1)/2] - PolyGamma[0, a/2])/2,
  * and the 1/n^2 analogue with (-1)^a (PolyGamma[1, a/2] - PolyGamma[1, (a+1)/2])/4.
- * A staircase the engine cannot follow -- steps on squares (Floor[Sqrt[n]]),
- * on e^k (Floor[Log[n]]), or a summand that vanishes between its steps (the
- * paired form of the first sum) -- is declined with NSum::conv; it had been
- * extrapolated to -0.706947 (the sum is -Log[2]), -0.691552 and -0.666667. */
+ * A staircase the engine cannot follow -- an alternating summand on the
+ * jittered breakpoints Ceiling[E^k] (Floor[Log[n]]), or a summand that
+ * vanishes between its steps (the paired form of the first sum) -- is
+ * declined with NSum::conv; it had been extrapolated to -0.691552 and
+ * -0.666667.  (Steps on squares, Floor[Sqrt[n]], are now summed:
+ * test_staircase_summands.) */
 static void test_alternating_block_summands(void) {
     char* s = eval_str("Check[If[Abs[NSum[(-1)^n/IntegerLength[n], {n, 1, Infinity}] + 1] < 10^-13,"
                        " ok, bad], warned]");
@@ -888,7 +890,6 @@ static void test_alternating_block_summands(void) {
                  "4.32597084672048487201066701504", 1e-13);
     /* staircases off a geometric block structure: declined */
     static const char* declined[] = {
-        "NSum[(-1)^n/Floor[Sqrt[n]], {n, 1, Infinity}]",
         "NSum[(-1)^n/Floor[Log[n]], {n, 3, Infinity}]",
         "NSum[-1/IntegerLength[2 m - 1] + 1/IntegerLength[2 m], {m, 1, Infinity}]",
     };
@@ -1178,9 +1179,50 @@ static void test_alternating_inside_function(void) {
     ASSERT_CLOSE("NSum[(-1)^k/k, {k, 1, Infinity}]", "-Log[2]", 1e-14);
 }
 
+/* Staircase summands f(n, s(n)), s = Floor/Ceiling/Round of an increasing g:
+ * summed block by block between s's breakpoints start(k) = min{n : s(n) >= k},
+ * read off g's inverse and corrected exactly (squares, cubes, 3 k, Ceiling[E^k]).
+ * (-1)^n/Floor[Sqrt[n]] was declined, (-1)^n/(n Floor[Sqrt[n]]) -0.756069 with
+ * no warning.  References: block k of Floor[Sqrt[n]] is [k^2, (k+1)^2), 2k + 1
+ * terms starting at a k-parity index, so (-1)^n/Floor[Sqrt[n]] (and the cube
+ * root, and Ceiling[Sqrt[n]]) sum to sum_k (-1)^k/k = -Log[2], Round[Sqrt[n]]
+ * (blocks of 2k terms) to 0; 1/Floor[n^(1/3)]^4 is sum_k (3k^2 + 3k + 1)/k^4;
+ * the kinked sums are sum_k of PolyGamma differences over the blocks, checked
+ * against direct sums of 10^7 terms. */
+static void test_staircase_summands(void) {
+    char* s = eval_str("Check[If[Abs[NSum[(-1)^n/Floor[Sqrt[n]], {n, 1, Infinity}] + Log[2]] < 10^-13,"
+                       " ok, bad], warned]");
+    ASSERT_MSG(strcmp(s, "ok") == 0, "(-1)^n/Floor[Sqrt[n]]: %s", s);
+    free(s);
+    ASSERT_CLOSE("NSum[(-1)^n/Floor[Sqrt[n]], {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-Log[2]", 1e-27);
+    ASSERT_CLOSE("NSum[(-1)^n/Floor[n^(1/3)], {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-Log[2]", 1e-27);
+    ASSERT_CLOSE("NSum[(-1)^n/Ceiling[Sqrt[n]], {n, 1, Infinity}]", "-Log[2]", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/Floor[n/3], {n, 3, Infinity}]", "-Log[2]", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/Round[Sqrt[n]], {n, 1, Infinity}]", "0", 1e-13);
+    ASSERT_CLOSE("NSum[1/Floor[n^(1/3)]^4, {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "Sum[(3 k^2 + 3 k + 1)/k^4, {k, 1, Infinity}]", 1e-26);
+    /* kinked: smooth in n between the breakpoints */
+    ASSERT_CLOSE("NSum[(-1)^n/(n Floor[Sqrt[n]]), {n, 1, Infinity}]", "-0.75544691772", 1e-10);
+    ASSERT_CLOSE("NSum[1/(n^2 Floor[Sqrt[n]]), {n, 1, Infinity}]", "1.47371743422568", 1e-12);
+    ASSERT_CLOSE("NSum[(-1)^Floor[Sqrt[n]]/n, {n, 1, Infinity}]", "-1.2940812219", 1e-9);
+    /* Ceiling[E^k] breakpoints: block sums of a positive summand converge
+     * past their rounding transient */
+    ASSERT_CLOSE("NSum[1/(n Floor[Log[n]]^2), {n, 3, Infinity}]", "1.7366585258577123", 1e-12);
+    /* an alternating summand on jittered breakpoints (Floor[Sqrt[2 n]]:
+     * Ceiling[k^2/2]) has no block law: declined */
+    s = eval_str("Quiet[Check[r$w30 = NSum[(-1)^n/Floor[Sqrt[2 n]], {n, 1, Infinity}]; ok, conv]]"
+                 " === conv && Head[r$w30] === NSum");
+    ASSERT_MSG(strcmp(s, "True") == 0, "(-1)^n/Floor[Sqrt[2 n]] not declined: %s", s);
+    free(s);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_staircase_summands);
 
     TEST(test_hurwitz_closed_form);
     TEST(test_integer_vanishing_summand);

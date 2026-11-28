@@ -58,11 +58,14 @@ typedef struct NsbLevel {
     long                    tq;       /* bits this level's terms must carry          */
     bool                    alt;      /* the terms are (-1)^n G(n), G smooth per block:
                                        * a block is summed by Boole, not Euler–Maclaurin */
+    const NsbBreaks*        brk;      /* non-NULL: term k = [start(k), start(k+1)) of the
+                                       * parent, from the caller's staircase (b, c unused) */
 } NsbLevel;
 
 typedef struct {
     NsbTermFn    f;
     void*        ud;
+    const NsbBreaks* brk;         /* the caller's staircase breakpoints, or NULL   */
     long         tb;              /* target bits                                   */
     long         tq;              /* bits each term must carry: tb plus the
                                    * amplification of the Levin transform over
@@ -225,9 +228,16 @@ static bool nsb_stir_build(NsbCtx* x) {
 static bool nsb_block(NsbCtx* x, const NsbLevel* P, const mpz_t A, const mpz_t B,
                       mpfr_t out, double* err);
 
-/* Start of block k of a structure (b, c): b^(k-1) + c.  False past the index
- * budget. */
-static bool nsb_block_start(NsbCtx* x, const mpz_t b, long c, const mpz_t k, mpz_t out) {
+/* Start of block k of a structure (b, c): b^(k-1) + c, or start(k) of the
+ * caller's staircase when brk is given.  False past the index budget (or when
+ * the staircase cannot say: x->bad). */
+static bool nsb_block_start(NsbCtx* x, const mpz_t b, long c, const NsbBreaks* brk,
+                            const mpz_t k, mpz_t out) {
+    if (brk) {
+        if (!brk->start(brk->ud, k, out)) { x->bad = true; return false; }
+        if (mpz_sizeinbase(out, 2) > x->max_index_bits) { x->budget_hit = true; return false; }
+        return true;
+    }
     if (mpz_sgn(k) <= 0 || !mpz_fits_ulong_p(k)) { x->budget_hit = true; return false; }
     unsigned long e = mpz_get_ui(k) - 1;
     double bits = (double)e * nsb_log2_z(b);
@@ -255,8 +265,8 @@ static bool nsb_term(NsbCtx* x, const NsbLevel* L, const mpz_t k, mpfr_t out, do
      * level (x->gq, set by the caller). */
     long gsave = x->gq;
     if (L->tq < x->gq) x->gq = L->tq;
-    bool ok = nsb_block_start(x, L->b, L->c, k, A)
-           && nsb_block_start(x, L->b, L->c, k1, B)
+    bool ok = nsb_block_start(x, L->b, L->c, L->brk, k, A)
+           && nsb_block_start(x, L->b, L->c, L->brk, k1, B)
            && nsb_block(x, L->parent, A, B, out, err);
     x->gq = gsave;
     if (ok && nsb_debug() > 1 && L->depth == 1)
@@ -674,9 +684,15 @@ static bool nsb_is_power(unsigned long u, unsigned long b) {
  * blocks, is BLOCKED like G itself, and its blocks are summed by Boole's
  * formula.  ((-1)^n/IntegerLength[n] was taken, sign by sign, for a rough
  * head, and the alternating-series accelerator summed its staircase of
- * magnitudes to -0.75 for -1.) */
+ * magnitudes to -0.75 for -1.)
+ *
+ * With the caller's staircase breakpoints (kb[0..nkb-1], the starts inside the
+ * window, sorted) the structure is known instead of found: every flag and
+ * every sign change must be one of them, the terms must be smooth everywhere
+ * else, and the head is then BLOCKED by them, whatever its shape (a jump of
+ * 1/k to 1/(k+1) is below the flag threshold past k ~ 20). */
 static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, long* cout,
-                             bool* altout) {
+                             bool* altout, const long* kb, int nkb) {
     *altout = false;
     if (n < 16) return NSB_MORE;
     double* l = malloc(sizeof(double) * (size_t)n);
@@ -709,6 +725,9 @@ static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, lon
 #define ER(i) fabs(l[i] - (4*l[(i)+1] - 6*l[(i)+2] + 4*l[(i)+3] - l[(i)+4]))
         bool* isflag = calloc((size_t)n, sizeof(bool));
         if (!isflag) goto done;
+        /* a known breakpoint is a flag position for the roughness test */
+        for (int j = 0; j < nkb; j++)
+            if (kb[j] >= k0 && kb[j] < k0 + n) isflag[kb[j] - k0] = true;
         for (int i = 5; i + 5 < n; i++) {
             bool sides = ER(i) < NSB_FLAG_SMALL && EL(i - 1) < NSB_FLAG_SMALL;
             bool mag = EL(i) > NSB_FLAG_BIG && ER(i - 1) > NSB_FLAG_BIG;
@@ -740,6 +759,23 @@ static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, lon
      * other than 1 or 2 is neither: ROUGH. */
     int nchg = 0;
     for (int i = 1; i < n; i++) if (sg[i] != sg[i - 1]) nchg++;
+    if (kb) {
+        /* Known breakpoints: flags and sign changes on them only. */
+        bool good = nchg < n / 2;
+        for (int i = 0; i < nf && good; i++) {
+            bool on = false;
+            for (int j = 0; j < nkb && !on; j++) on = kb[j] == F[i];
+            good = on;
+        }
+        for (int i = 1; i < n && good; i++) {
+            if (sg[i] == sg[i - 1]) continue;
+            bool on = false;
+            for (int j = 0; j < nkb && !on; j++) on = kb[j] == k0 + i;
+            good = on;
+        }
+        if (good) { *bout = 0; *cout = 0; shape = NSB_BLOCKED; }
+        goto done;
+    }
     if (nf == 0) {
         if (nchg == 0 || nchg == n - 1) shape = NSB_SMOOTH;
         *altout = false;   /* Levin sums an alternating smooth law as it is */
@@ -949,6 +985,9 @@ static bool nsb_settled(NsbCtx* x, mpfr_t* a, int n, const mpfr_t S, double* tai
     if (!isfinite(lS)) return false;
     double lr = -INFINITY;
     for (int i = n - 4; i < n; i++) {
+        /* a zero among the last terms (short of six in a row) is no decay
+         * rate: log2 0 - log2 0 is a NaN, which every test below passed */
+        if (mpfr_zero_p(a[i]) || mpfr_zero_p(a[i - 1])) return false;
         double li = nsb_log2(a[i]), lp = nsb_log2(a[i - 1]);
         if (li > lS - (double)(x->tb + 10)) return false;
         if (li - lp > log2(0.9)) return false;
@@ -985,13 +1024,150 @@ static double nsb_powtail(mpfr_t* a, int n, long k0) {
     return 2.0 * exp2(l1) * (double)(k0 + n - 1) / (p - 1.0);
 }
 
+/* ------------------------------------------------------------------ *
+ *  Block structures: geometric (b, c) or the caller's staircase        *
+ * ------------------------------------------------------------------ */
+
+/* The breakpoints of the caller's staircase inside the window [k0, k0 + n),
+ * sorted, in a fresh array (*kb, never NULL on success). */
+static bool nsb_window_breaks(NsbCtx* x, long k0, int n, long** kb, int* nkb) {
+    *kb = malloc(sizeof(long) * (size_t)(n + 1));
+    *nkb = 0;
+    if (!*kb) return false;
+    mpz_t k, s;
+    mpz_inits(k, s, (mpz_ptr)0);
+    mpz_set_si(s, k0);
+    bool ok = x->brk->index(x->brk->ud, s, k);
+    while (ok) {
+        mpz_add_ui(k, k, 1);
+        if (!x->brk->start(x->brk->ud, k, s)) { ok = false; break; }
+        if (mpz_cmp_si(s, k0 + n) >= 0) break;
+        if (mpz_cmp_si(s, k0) <= 0) { ok = false; break; }     /* not increasing */
+        long v = mpz_get_si(s);
+        if (*nkb == 0 || (*kb)[*nkb - 1] != v) {
+            if (*nkb > n) { ok = false; break; }
+            if (*nkb > 0 && (*kb)[*nkb - 1] > v) { ok = false; break; }
+            (*kb)[(*nkb)++] = v;
+        }
+    }
+    mpz_clears(k, s, (mpz_ptr)0);
+    if (!ok) { free(*kb); *kb = NULL; x->bad = true; }
+    return ok;
+}
+
+/* The first block start m >= max(NSB_EM_FLOOR, k0 + 1) and its block index
+ * *kc (a long, >= 1). */
+static bool nsb_first_block(NsbCtx* x, const mpz_t bz, long c, const NsbBreaks* brk, long k0,
+                            mpz_t m, mpz_t kc) {
+    long T = k0 + 1 > NSB_EM_FLOOR ? k0 + 1 : NSB_EM_FLOOR;
+    if (brk) {
+        mpz_t t;
+        mpz_init_set_si(t, T - 1);
+        bool ok = brk->index(brk->ud, t, kc);
+        mpz_clear(t);
+        if (ok) { mpz_add_ui(kc, kc, 1); ok = brk->start(brk->ud, kc, m); }
+        if (!ok || mpz_cmp_si(m, T) < 0 || !mpz_fits_slong_p(kc) || mpz_cmp_si(kc, 1) < 0
+            || mpz_cmp_si(kc, LONG_MAX / 4) > 0) {
+            x->bad = true;
+            return false;
+        }
+        return true;
+    }
+    mpz_t pw;
+    mpz_init_set(pw, bz);
+    long j = 1;
+    for (;;) {                                     /* m = b^j + c, first >= T */
+        mpz_set(m, pw);
+        if (c >= 0) mpz_add_ui(m, m, (unsigned long)c); else mpz_sub_ui(m, m, (unsigned long)(-c));
+        if (mpz_cmp_si(m, T) >= 0) break;
+        mpz_mul(pw, pw, bz);
+        j++;
+    }
+    mpz_clear(pw);
+    mpz_set_si(kc, j + 1);                         /* block j + 1 = [b^j + c, b^(j+1) + c) */
+    return true;
+}
+
+/* The first block start > from. */
+static bool nsb_next_start(NsbCtx* x, const mpz_t bz, long c, const NsbBreaks* brk,
+                           const mpz_t from, mpz_t nb) {
+    if (brk) {
+        mpz_t k;
+        mpz_init(k);
+        bool ok = brk->index(brk->ud, from, k);
+        if (ok) { mpz_add_ui(k, k, 1); ok = brk->start(brk->ud, k, nb); }
+        mpz_clear(k);
+        if (!ok || mpz_cmp(nb, from) <= 0) { x->bad = true; return false; }
+        return true;
+    }
+    mpz_t q;
+    mpz_init_set(q, bz);
+    for (;;) {
+        mpz_set(nb, q);
+        if (c >= 0) mpz_add_ui(nb, nb, (unsigned long)c); else mpz_sub_ui(nb, nb, (unsigned long)(-c));
+        if (mpz_cmp(nb, from) > 0) break;
+        mpz_mul(q, q, bz);
+    }
+    mpz_clear(q);
+    return true;
+}
+
+/* log2 of the largest block index a staircase reaches within the index
+ * budget 2^lmax (the child level's lmax; cf. log2(lmax / log2 b) for b^k). */
+static double nsb_staircase_lmax(NsbCtx* x, const NsbBreaks* brk, double lmax) {
+    double bits = lmax < (double)x->max_index_bits ? lmax : (double)x->max_index_bits;
+    if (!(bits >= 1.0)) return 0.0;
+    mpz_t t, k;
+    mpz_inits(t, k, (mpz_ptr)0);
+    mpz_ui_pow_ui(t, 2, (unsigned long)bits);
+    double r = 0.0;
+    if (brk->index(brk->ud, t, k) && mpz_cmp_ui(k, 1) > 0) r = nsb_log2_z(k);
+    mpz_clears(t, k, (mpz_ptr)0);
+    return r;
+}
+
+/* A jittered staircase (start(k) the ceiling of an irrational inverse): the
+ * block sums carry a rounding transient ~ 1/start(k), as the b^-k transient
+ * below; the first k >= k0 with start(k) >= 2^(tb + 16), as an offset from
+ * k0, by doubling and bisection (start is nondecreasing).  -1 when that is
+ * past NSB_STAIR_TRANSIENT_MAX terms: a transient that decays that slowly
+ * (Ceiling[k^(3/2)], or the period-p jitter of Floor[p n/q]) is no part of a
+ * law the block series can be extrapolated by, and the level declines. */
+#define NSB_STAIR_TRANSIENT_MAX 4000
+static int nsb_staircase_transient(NsbCtx* x, const NsbBreaks* brk, long k0) {
+    if (!brk->jitter) return 0;
+    size_t want = (size_t)x->tb + 16;
+    mpz_t k, s;
+    mpz_inits(k, s, (mpz_ptr)0);
+    long lo = 0, hi = 1, res = -1;
+    for (;;) {                                         /* doubling */
+        mpz_set_si(k, k0 + hi);
+        if (!brk->start(brk->ud, k, s)) break;
+        if (mpz_sizeinbase(s, 2) > want) { res = hi; break; }
+        lo = hi;
+        if (hi > NSB_STAIR_TRANSIENT_MAX) break;
+        hi *= 2;
+    }
+    while (res > 0 && hi - lo > 1) {                   /* bisection on (lo, hi] */
+        long mid = lo + (hi - lo) / 2;
+        mpz_set_si(k, k0 + mid);
+        if (!brk->start(brk->ud, k, s)) { res = -1; break; }
+        if (mpz_sizeinbase(s, 2) > want) hi = mid; else lo = mid;
+        res = hi;
+    }
+    mpz_clears(k, s, (mpz_ptr)0);
+    if (res > NSB_STAIR_TRANSIENT_MAX) res = -1;
+    return (int)res;
+}
+
 /* A level of block sums (depth >= 1) carries, besides the law it converges
  * by, the Euler–Maclaurin endpoint terms of each block, which fall off like
  * b^-k: real terms of the series, but no part of the algebraic model Levin
  * extrapolates, and amplified by it.  The first index past which they are
  * below the target, relative: (tb + 16) / log2 b; as a start offset from k0. */
-static int nsb_transient_start(const NsbCtx* x, const NsbLevel* L, long k0) {
+static int nsb_transient_start(NsbCtx* x, const NsbLevel* L, long k0) {
     if (L->depth == 0) return 0;
+    if (L->brk) return nsb_staircase_transient(x, L->brk, k0);
     double lb = nsb_log2_z(L->b);
     if (!(lb > 0.0)) return 0;
     long k = (long)ceil(((double)x->tb + 16.0) / lb);
@@ -1022,6 +1198,7 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
     long gsave = x->gq;
     x->gq = L->tq;
     int s0 = nsb_transient_start(x, L, k0);
+    if (s0 < 0) { x->gq = gsave; return false; }
     /* Level 0 starts on a short head and widens to NSB_H0 when it shows
      * breakpoints, or when its terms are cheap enough that looking three
      * decades out for a late breakpoint costs nothing (an expensive smooth
@@ -1053,10 +1230,22 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
             ok = true;
             goto out;
         }
-        shape = nsb_classify(a, n, k0, &b, &c, &alt);
+        long* kb = NULL;
+        int nkb = 0;
+        if (L->depth == 0 && x->brk && !nsb_window_breaks(x, k0, n, &kb, &nkb)) goto out;
+        shape = nsb_classify(a, n, k0, &b, &c, &alt, kb, nkb);
         if (nsb_debug())
-            fprintf(stderr, "[nsb] depth %d k0 %ld n %d shape %d b %lu c %ld budget %d\n",
-                    L->depth, k0, n, (int)shape, b, c, (int)x->budget_hit);
+            fprintf(stderr, "[nsb] depth %d k0 %ld n %d shape %d b %lu c %ld nkb %d budget %d\n",
+                    L->depth, k0, n, (int)shape, b, c, nkb, (int)x->budget_hit);
+        /* The caller's staircase: BLOCKED by it once the head agrees, looked
+         * at to the full head first (the agreement is the only check the
+         * blocks past the head get), and never SMOOTH. */
+        if (L->depth == 0 && x->brk) {
+            free(kb);
+            if (shape != NSB_ROUGH && n == H && H < Hmax && !x->budget_hit) { H = Hmax; continue; }
+            if (shape != NSB_BLOCKED) goto out;
+            break;
+        }
         if (L->depth == 0) {
             bool widen = n == H && H < Hmax && !x->budget_hit
                       && (shape == NSB_MORE || (shape == NSB_SMOOTH && per < NSB_CHEAP_TERM_S));
@@ -1069,51 +1258,48 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
         H = 3 * H + 10;
         if (H > Hmax) H = Hmax;
     }
+    /* An alternating summand on a jittered staircase: Boole's block sum
+     * (-1)^A F(A) + (-1)^E (G(E) - F(E)) depends on the parities of the
+     * block ends, and those of Ceiling[E^k] are no law in k, so the block
+     * series is a pseudo-random +-G(k) series (-1)^n/Floor[Log[n]]: blocks
+     * summing to -1, 1, 0, 0, -1, 1, 0, -1, ... times 1/k) that no transient
+     * start or extrapolation sums.  Declined. */
+    if (shape == NSB_BLOCKED && L->depth == 0 && x->brk && x->brk->jitter && alt) goto out;
     if (shape == NSB_BLOCKED && L->depth + 1 <= NSB_MAX_DEPTH) {
-        L->alt = alt;          /* how nsb_block sums this level's blocks */
+        L->alt = alt;         /* how nsb_block sums this level's blocks */
         /* The head up to the first block start >= NSB_EM_FLOOR, then the
          * block series (nsb_block decides, per block, what is summed term by
          * term). */
-        mpz_t bz, pw, m;
-        mpz_inits(bz, pw, m, (mpz_ptr)0);
+        const NsbBreaks* brk = L->depth == 0 ? x->brk : NULL;
+        mpz_t bz, m, kc;
+        mpz_inits(bz, m, kc, (mpz_ptr)0);
         mpz_set_ui(bz, b);
-        long j = 1;
-        mpz_set(pw, bz);
-        for (;;) {                                     /* m = b^j + c, first >= T, > k0 */
-            mpz_set(m, pw);
-            if (c >= 0) mpz_add_ui(m, m, (unsigned long)c); else mpz_sub_ui(m, m, (unsigned long)(-c));
-            if (mpz_cmp_ui(m, NSB_EM_FLOOR) >= 0 && mpz_cmp_si(m, k0) > 0) break;
-            mpz_mul(pw, pw, bz);
-            j++;
-        }
+        /* m: the first block start >= NSB_EM_FLOOR and > k0; kc: its block
+         * index, the child level's first index */
+        bool hok = nsb_first_block(x, bz, c, brk, k0, m, kc);
+        long j = hok ? mpz_get_si(kc) - 1 : 0;
         /* head = window terms below m, then each block between the window end
          * and m (they are whole blocks: the window is contiguous from k0). */
         mpfr_t head, s;
         mpfr_inits2(x->p, head, s, (mpfr_ptr)0);
         mpfr_set_ui(head, 0, MPFR_RNDN);
         int i = 0;
-        for (; i < n && mpz_cmp_si(m, k0 + i) > 0; i++) mpfr_add(head, head, a[i], MPFR_RNDN);
-        bool hok = true;
-        if (i == n && mpz_cmp_si(m, k0 + n) > 0) {
+        if (hok)
+            for (; i < n && mpz_cmp_si(m, k0 + i) > 0; i++) mpfr_add(head, head, a[i], MPFR_RNDN);
+        if (hok && i == n && mpz_cmp_si(m, k0 + n) > 0) {
             /* blocks [from, next breakpoint) up to m */
-            mpz_t from, nb, q;
-            mpz_inits(from, nb, q, (mpz_ptr)0);
+            mpz_t from, nb;
+            mpz_inits(from, nb, (mpz_ptr)0);
             mpz_set_si(from, k0 + n);
             while (hok && mpz_cmp(from, m) < 0) {
-                /* next breakpoint > from */
-                mpz_set(q, bz);
-                for (;;) {
-                    mpz_set(nb, q);
-                    if (c >= 0) mpz_add_ui(nb, nb, (unsigned long)c); else mpz_sub_ui(nb, nb, (unsigned long)(-c));
-                    if (mpz_cmp(nb, from) > 0) break;
-                    mpz_mul(q, q, bz);
-                }
+                hok = nsb_next_start(x, bz, c, brk, from, nb);
+                if (!hok) break;
                 if (mpz_cmp(nb, m) > 0) mpz_set(nb, m);
                 hok = nsb_block(x, L, from, nb, s, &lerr);
                 if (hok) mpfr_add(head, head, s, MPFR_RNDN);
                 mpz_set(from, nb);
             }
-            mpz_clears(from, nb, q, (mpz_ptr)0);
+            mpz_clears(from, nb, (mpz_ptr)0);
         }
         if (hok) {
             NsbLevel child;
@@ -1122,6 +1308,7 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
             mpz_init_set(child.b, bz);
             child.c = c;
             child.alt = false;
+            child.brk = brk;
             /* How far the index budget lets the block series run: its index i
              * needs this level's index b^i + c.  A series that cannot reach the
              * Levin length is closed by the short-head rule, which neither
@@ -1129,8 +1316,12 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
              * its remainder much below half the target: its terms are computed
              * to half the target bits (their quadrature error still charged). */
             {
-                double r = L->lmax / nsb_log2_z(bz);
-                child.lmax = r > 1.0 ? log2(r) : 0.0;
+                if (brk) {
+                    child.lmax = nsb_staircase_lmax(x, brk, L->lmax);
+                } else {
+                    double r = L->lmax / nsb_log2_z(bz);
+                    child.lmax = r > 1.0 ? log2(r) : 0.0;
+                }
                 double m = exp2(child.lmax) - (double)(j + 1) + 1.0;
                 long half = x->tb / 2 > 53 ? x->tb / 2 : 53;
                 child.tq = (m < (double)nsb_levin_len(x) + 8.0) ? half + 8 : x->tq;
@@ -1148,7 +1339,7 @@ static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* e
             }
         }
         mpfr_clears(head, s, (mpfr_ptr)0);
-        mpz_clears(bz, pw, m, (mpz_ptr)0);
+        mpz_clears(bz, m, kc, (mpz_ptr)0);
         if (ok || x->bad) goto out;
         /* The block series could not be summed (budget): fall through to the
          * honest Levin estimate on the head below. */
@@ -1252,6 +1443,7 @@ bool nsb_sum(NsbTermFn f, void* ud, const mpz_t n0, const NsbParams* prm,
     NsbCtx x;
     memset(&x, 0, sizeof x);
     x.f = f; x.ud = ud;
+    x.brk = prm->breaks;
     x.tb = prm->target_bits > 0 ? prm->target_bits : 53;
     x.tq = x.tb + nsb_levin_len(&x) + 16;
     /* The working precision carries tq plus the equispaced interpolant's
@@ -1276,6 +1468,7 @@ bool nsb_sum(NsbTermFn f, void* ud, const mpz_t n0, const NsbParams* prm,
         mpz_init(L0.b);
         L0.c = 0;
         L0.alt = false;
+        L0.brk = NULL;
         L0.lmax = (double)x.max_index_bits;
         L0.tq = x.tq;
         x.gq = x.tq;

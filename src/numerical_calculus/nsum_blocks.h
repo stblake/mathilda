@@ -29,6 +29,17 @@
  *              formula (endpoint stencils only), so (-1)^n/IntegerLength[n]
  *              is -1, its even-length blocks cancelling exactly.
  *
+ *   STAIRCASE  the caller knows the block structure exactly (NsbBreaks): the
+ *              summand is f(n, s(n)) with s a nondecreasing integer staircase
+ *              (Floor[Sqrt[n]], Floor[n^(1/3)], Floor[Log[n]], Floor[n/3])
+ *              and f smooth in n, so the blocks are the level sets of s, with
+ *              breakpoints start(k) = min{n : s(n) >= k} that the caller
+ *              computes from s's inverse and corrects exactly.  The head is
+ *              checked against those breakpoints (no jump or sign change off
+ *              them, smooth between them) and the blocks are summed by the
+ *              BLOCKED machinery.  Used when the terms show no geometric
+ *              b^j + c structure.
+ *
  *   ROUGH      anything else (1/Prime[n]^2, arithmetic functions): declined,
  *              so the caller keeps its own method.
  *
@@ -51,7 +62,23 @@
  * then declines). */
 typedef bool (*NsbTermFn)(void* ud, const mpz_t n, mpfr_t out);
 
+/* A staircase's breakpoints (STAIRCASE above), exact integers: start(k) is
+ * the first index of block k (nondecreasing in k), index(n) the block that
+ * contains n, start(index(n)) <= n < start(index(n) + 1).  False when it
+ * cannot be computed (the level then declines).  `jitter`: start(k) is the
+ * ceiling of an irrational inverse (Ceiling[E^k]), so the block sums carry a
+ * rounding transient of relative size ~1/start(k) that the block series is
+ * summed past (as the b^-k transient of a geometric structure). */
+typedef bool (*NsbBreakFn)(void* ud, const mpz_t in, mpz_t out);
 typedef struct {
+    NsbBreakFn start;
+    NsbBreakFn index;
+    void*      ud;
+    bool       jitter;
+} NsbBreaks;
+
+typedef struct {
+    const NsbBreaks* breaks;  /* NULL: the block structure is read off the terms */
     long   target_bits;   /* accuracy wanted (53 for machine precision)      */
     long   work_bits;     /* arithmetic precision (> target_bits)            */
     double budget_s;      /* CPU-time budget for the whole sum (mth_cpu_seconds) */

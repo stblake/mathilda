@@ -809,13 +809,36 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
     structure is never overridden by the Wynn estimate;
   - *rough* (prime gaps, divisor counts, a sign change off the breakpoints such
     as `(-1)^n/f(BitLength[n])`): declined, and the two-length Wynn estimate
-    above stands (when both run, the smaller honest error wins).  A *staircase*
-    the engine declines — steps on squares (`(-1)^n/Floor[Sqrt[n]]`, −0.706947
-    for −Log[2]), on `e^k` (`Floor[Log[n]]`), or a summand vanishing between
-    its steps (the paired `−1/IntegerLength[2m−1] + 1/IntegerLength[2m]`,
-    −0.666667 for −1) — has no partial-sum model either, and is declined with
-    `NSum::conv`, unless the arithmetic tail model (`PrimePi[k]`) checks the
-    Wynn estimate.
+    above stands (when both run, the smaller honest error wins);
+  - *staircase* (the summand is `f(n, s(n))` with one staircase atom
+    `s = Floor/Ceiling/IntegerPart/Round[g]` of an increasing `g`, `f` smooth
+    in `n`): tried when the terms show no geometric structure.  The blocks are
+    the level sets of `s`; the breakpoints `start(k) = min{n : s(n) ≥ k}` come
+    from `g`'s inverse (Solve, checked at a sample point) — `Ceiling[g⁻¹(k)]`,
+    `Floor[g⁻¹(k−1)] + 1` for `Ceiling`, `Ceiling[g⁻¹(k − 1/2)]` for `Round` —
+    and are then corrected by evaluating `s` exactly at the neighbouring
+    integers, so `s(start − 1) < k ≤ s(start)` always holds: squares for
+    `Floor[Sqrt[n]]`, cubes for `Floor[n^(1/3)]`, `3k` for `Floor[n/3]`,
+    `Ceiling[E^k]` for `Floor[Log[n]]`.  The head must agree (jumps and sign
+    changes only on those breakpoints, smooth between them), and the blocks are
+    summed by the machinery above.  An inexact inverse (`Ceiling[E^k]`) puts a
+    rounding transient `~1/start(k)` into the block sums; the block series is
+    started past it, and declined when that is beyond 4000 terms.  An
+    alternating summand on such breakpoints is declined: its Boole block sums
+    depend on the parities of `Ceiling[E^k]`, which follow no law.
+    `(-1)^n/Floor[Sqrt[n]]`, `(-1)^n/Floor[n^(1/3)]`, `(-1)^n/Ceiling[Sqrt[n]]`
+    are −Log[2] to any precision, `(-1)^n/Round[Sqrt[n]]` is 0,
+    `1/Floor[n^(1/3)]^4` is `Σ_k (3k² + 3k + 1)/k⁴`; a summand that varies
+    between the steps is integer-only too (it is not left to Euler–Maclaurin or
+    the alternating accelerator): `(-1)^n/(n Floor[Sqrt[n]])` is −0.7554469177
+    (it was −0.756069, silently), `1/(n^2 Floor[Sqrt[n]])` 1.4737174342257,
+    `1/(n Floor[Log[n]]^2)` from 3 1.7366585258577.  A staircase the engine
+    still declines — `(-1)^n/Floor[Log[n]]`, `(-1)^n/Floor[Sqrt[2 n]]`, or a
+    summand vanishing between its steps (the paired
+    `−1/IntegerLength[2m−1] + 1/IntegerLength[2m]`, −0.666667 for −1) — has no
+    partial-sum model either, and is declined with `NSum::conv`, unless the
+    arithmetic tail model (`PrimePi[k]`) checks the Wynn estimate.
+
 
   Σ `1/(n IntegerLength[n]^2)`, `1/(n BitLength[n]^2)`, `1/(n IntegerLength[n]!)`,
   `(-1)^BitLength[n]/(n BitLength[n])` are exact to the target at machine

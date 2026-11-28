@@ -2360,6 +2360,118 @@ static bool ns_term_is_noise(NsCtx* c, long k, double mag) {
     return mag <= noise;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Staircase atoms                                                    *
+ * ------------------------------------------------------------------ *
+ *
+ * A staircase atom of the index n is Floor[g], Ceiling[g], IntegerPart[g] or
+ * Round[g] of a function g of n that is not itself integer-valued at the
+ * integers (Floor[Sqrt[n]], Floor[n/3], Floor[Log[n]]; not Floor[2 n + 1]).
+ * A summand holding one is a function of n that jumps wherever the atom does,
+ * even when it varies between the jumps (1/(n Floor[Sqrt[n]]), where
+ * ns_summand_is_step sees no plateau): Euler–Maclaurin integrates across the
+ * jumps and the alternating-series accelerator reads the kinks as its moment
+ * law -- (-1)^n/(n Floor[Sqrt[n]]) was -0.756069, silently, for -0.755447.
+ * Such a summand is integer-only, and the integer-series engine sums it block
+ * by block between the atom's breakpoints (ns_staircase_setup). */
+
+/* Copy of e with every occurrence of the symbol var replaced by v. */
+static Expr* ns_subst_sym(const Expr* e, const char* var, const Expr* v) {
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == var) return expr_copy((Expr*)v);
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = ns_subst_sym(e->data.function.args[i], var, v);
+    Expr* out = expr_new_function(ns_subst_sym(e->data.function.head, var, v), a, n);
+    free(a);
+    return out;
+}
+
+/* Copy of e with every subexpression equal to atom replaced by v. */
+static Expr* ns_subst_atom(const Expr* e, const Expr* atom, const Expr* v) {
+    if (expr_eq((Expr*)e, (Expr*)atom)) return expr_copy((Expr*)v);
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = ns_subst_atom(e->data.function.args[i], atom, v);
+    Expr* out = expr_new_function(ns_subst_atom(e->data.function.head, atom, v), a, n);
+    free(a);
+    return out;
+}
+
+/* e (consumed) evaluated with every message muted and invisible to Check[]:
+ * the callers are internal probes. */
+static Expr* ns_quiet_eval(Expr* e) {
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    Expr* r = eval_and_free(e);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return r;
+}
+
+/* e under a CPU-time limit, quietly; NULL on timeout. */
+static Expr* ns_quiet_eval_tc(Expr* e, int seconds) {
+    const char* failed = intern_symbol("$Failed");
+    Expr* r = ns_quiet_eval(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+        (Expr*[]){ e, expr_new_integer(seconds), expr_new_symbol(failed) }, 3));
+    if (r && ns_mentions_name(r, failed)) { expr_free(r); r = NULL; }
+    return r;
+}
+
+static bool ns_is_stair_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 1 ||
+        e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Floor || h == SYM_Ceiling || h == SYM_IntegerPart || h == SYM_Round;
+}
+
+/* Is g integer-valued at the integers (at three of them, exactly)?  Then
+ * Floor[g] is g there and no staircase. */
+static bool ns_integer_valued(const Expr* g, const char* var) {
+    static const int64_t pts[3] = { 7, 8, 11 };
+    for (int i = 0; i < 3; i++) {
+        Expr* v = expr_new_integer(pts[i]);
+        Expr* r = ns_quiet_eval(ns_subst_sym(g, var, v));
+        expr_free(v);
+        bool in = r && expr_is_integer_like(r);
+        expr_free(r);
+        if (!in) return false;
+    }
+    return true;
+}
+
+/* The distinct staircase atoms of var in e, up to cap of them, into atoms[]
+ * (copies; *n counts them, and keeps counting past cap). */
+static void ns_stair_collect(const Expr* e, const char* var, Expr** atoms, int* n, int cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (ns_is_stair_head(e) && ns_mentions_name(e->data.function.args[0], var) &&
+        !ns_integer_valued(e->data.function.args[0], var)) {
+        bool dup = false;
+        for (int i = 0; i < *n && i < cap && !dup; i++) dup = expr_eq(atoms[i], (Expr*)e);
+        if (!dup) {
+            if (*n < cap) atoms[*n] = expr_copy((Expr*)e);
+            (*n)++;
+        }
+    }
+    ns_stair_collect(e->data.function.head, var, atoms, n, cap);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ns_stair_collect(e->data.function.args[i], var, atoms, n, cap);
+}
+
+/* Does the summand hold a staircase atom of its index? */
+static bool ns_has_staircase(const NsCtx* c) {
+    if (!c->bind || !c->bind->name) return false;
+    Expr* atoms[1];
+    int n = 0;
+    ns_stair_collect(c->body, c->bind->name, atoms, &n, 1);
+    if (n > 0) expr_free(atoms[0]);
+    return n > 0;
+}
+
 /* Build the head probe + far-tail magnitude ladder and derive the divergence
  * and decay-onset signals.  The ladder costs ~20 term evaluations and runs only
  * when verifying convergence or selecting the method automatically. */
@@ -2402,6 +2514,7 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
      * ones that would otherwise take it. */
     p->continuous = ns_summand_is_continuous(c);
     if (p->continuous && ns_summand_is_step(c)) p->continuous = false, p->step = true;
+    else if (p->continuous && ns_has_staircase(c)) p->continuous = false, p->step = true;
     else if (!p->continuous && ns_head_plateaus(&p->head)) p->step = true;
     /* If the head probe already shows a monotone-decreasing tail the summand has
      * settled (no late peak, not divergent), so skip the far-tail ladder — this
@@ -2598,6 +2711,220 @@ static bool ns_intseq_term(void* ud, const mpz_t n, mpfr_t out) {
     expr_free(num);
     return ok;
 }
+
+static bool ns_ar_head(const Expr* e);
+static bool ns_ar_mentions(const Expr* e, const char* var);
+
+/* The breakpoints of a staircase summand, for the integer-series engine
+ * (nsum_blocks.h NsbBreaks).  The summand is f(n, s(n)) with s = H[g] one
+ * staircase atom (H = Floor, Ceiling, IntegerPart, Round) of an increasing g,
+ * and f smooth in n; block k is the level set s = k, and its first index
+ *     start(k) = min{n : s(n) >= k}
+ * is read off g's inverse: Ceiling[g^-1(k)] for Floor and IntegerPart,
+ * Floor[g^-1(k - 1)] + 1 for Ceiling, Ceiling[g^-1(k - 1/2)] for Round (the
+ * inverse from Solve, checked numerically, its value rounded exactly).  The
+ * candidate is then CORRECTED by evaluating the atom itself, exactly, at the
+ * integers next to it, so every breakpoint the engine uses satisfies
+ * s(start - 1) < k <= s(start) whatever the inverse's branch or rounding:
+ * squares for Floor[Sqrt[n]], cubes for Floor[n^(1/3)], Ceiling[E^k] for
+ * Floor[Log[n]], 3 k for Floor[n/3]. */
+#define NS_STAIR_CACHE 8
+typedef struct {
+    NsCtx*      c;               /* the summand's context: its bind is the index */
+    Expr*       atom;            /* the staircase atom (owned)                    */
+    const char* head;
+    Expr*       inv;             /* g^-1 in the symbol K (owned)                 */
+    const char* K;
+    mpz_t       lo;              /* the first index: the atom is not asked below */
+    mpz_t       ck[NS_STAIR_CACHE], cv[NS_STAIR_CACHE];
+    bool        cu[NS_STAIR_CACHE];
+    int         cnext;
+} NsStair;
+
+static Expr* ns_mpz_expr(const mpz_t z) {
+    int64_t v;
+    return expr_mpz_get_int64(z, &v) ? expr_new_integer(v) : expr_new_bigint_from_mpz(z);
+}
+
+/* s(n), exactly; false unless it is an integer. */
+static bool ns_stair_atom_at(NsStair* st, const mpz_t n, mpz_t out) {
+    ns_bind_set(st->c->bind, ns_mpz_expr(n));
+    eval_clock_bump();
+    Expr* r = ns_quiet_eval(expr_copy(st->atom));
+    bool ok = r && expr_is_integer_like(r);
+    if (ok) expr_to_mpz(r, out);
+    expr_free(r);
+    return ok;
+}
+
+static bool ns_stair_index(void* ud, const mpz_t n, mpz_t out) {
+    return ns_stair_atom_at((NsStair*)ud, n, out);
+}
+
+static bool ns_stair_start(void* ud, const mpz_t k, mpz_t out) {
+    NsStair* st = (NsStair*)ud;
+    for (int i = 0; i < NS_STAIR_CACHE; i++)
+        if (st->cu[i] && mpz_cmp(st->ck[i], k) == 0) { mpz_set(out, st->cv[i]); return true; }
+    /* the candidate from the inverse */
+    Expr* kk = ns_mpz_expr(k);
+    Expr* arg = st->head == SYM_Ceiling ? ns_mk2("Plus", kk, expr_new_integer(-1))
+              : st->head == SYM_Round
+                  ? ns_mk2("Plus", kk, ns_mk2("Rational", expr_new_integer(-1), expr_new_integer(2)))
+                  : kk;
+    arg = eval_and_free(arg);
+    Expr* x = ns_subst_sym(st->inv, st->K, arg);
+    expr_free(arg);
+    Expr* cand = st->head == SYM_Ceiling
+               ? ns_mk2("Plus", ns_mk1("Floor", x), expr_new_integer(1))
+               : ns_mk1("Ceiling", x);
+    cand = ns_quiet_eval(cand);
+    bool ok = cand && expr_is_integer_like(cand);
+    if (ok) expr_to_mpz(cand, out);
+    expr_free(cand);
+    if (!ok) return false;
+    /* exact correction: s(out - 1) < k <= s(out) */
+    mpz_t t, v;
+    mpz_inits(t, v, (mpz_ptr)0);
+    int steps = 0;
+    for (; ok && steps < 4; steps++) {
+        mpz_sub_ui(t, out, 1);
+        if (mpz_cmp(t, st->lo) < 0) break;
+        if (!ns_stair_atom_at(st, t, v)) { ok = false; break; }
+        if (mpz_cmp(v, k) < 0) break;
+        mpz_set(out, t);
+    }
+    if (steps == 4) ok = false;
+    for (steps = 0; ok && steps < 4; steps++) {
+        if (!ns_stair_atom_at(st, out, v)) { ok = false; break; }
+        if (mpz_cmp(v, k) >= 0) break;
+        mpz_add_ui(out, out, 1);
+    }
+    if (steps == 4) ok = false;
+    mpz_clears(t, v, (mpz_ptr)0);
+    if (ok) {
+        int i = st->cnext;
+        st->cnext = (st->cnext + 1) % NS_STAIR_CACHE;
+        mpz_set(st->ck[i], k);
+        mpz_set(st->cv[i], out);
+        st->cu[i] = true;
+    }
+    return ok;
+}
+
+static void ns_stair_clear(NsStair* st) {
+    expr_free(st->atom);
+    expr_free(st->inv);
+    mpz_clear(st->lo);
+    for (int i = 0; i < NS_STAIR_CACHE; i++) { mpz_clear(st->ck[i]); mpz_clear(st->cv[i]); }
+}
+
+/* Does e hold a head of var that is not smooth off the integers (a sawtooth,
+ * a digit or arithmetic function), so that f(n, k) is not smooth in n? */
+static bool ns_rough_head_of(const Expr* e, const char* var) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL && ns_mentions_name(e, var)) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Mod || h == SYM_Quotient || h == SYM_FractionalPart || h == SYM_DigitCount
+            || h == SYM_IntegerLength || h == SYM_BitLength || ns_is_stair_head(e) || ns_ar_head(e))
+            return true;
+    }
+    if (ns_rough_head_of(e->data.function.head, var)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ns_rough_head_of(e->data.function.args[i], var)) return true;
+    return false;
+}
+
+/* Set up the breakpoints of a summand with exactly one staircase atom of an
+ * increasing argument whose inverse Solve finds; false (nothing to clear)
+ * otherwise. */
+static bool ns_staircase_setup(NsCtx* c, NsStair* st, bool* jitter) {
+    if (!c->bind || !c->bind->name || !expr_is_integer_like(c->imin)) return false;
+    const char* var = c->bind->name;
+    Expr* atoms[2] = { NULL, NULL };
+    int na = 0;
+    ns_stair_collect(c->body, var, atoms, &na, 2);
+    if (na != 1) {
+        for (int i = 0; i < na && i < 2; i++) expr_free(atoms[i]);
+        return false;
+    }
+    Expr* atom = atoms[0];
+    Expr* g = atom->data.function.args[0];
+    /* f(n, k): the atom frozen to a constant must leave a smooth summand */
+    const char* ksym = intern_symbol("NSum`Private`stairK$");
+    {
+        Expr* kv = expr_new_symbol(ksym);
+        Expr* f = ns_subst_atom(c->body, atom, kv);
+        bool rough = ns_rough_head_of(f, var) || ns_ar_mentions(f, var);
+        expr_free(f);
+        expr_free(kv);
+        if (rough || ns_rough_head_of(g, var)) { expr_free(atom); return false; }
+    }
+    ns_bind_clear_temp(symtab_get_def(var));             /* the index symbolic */
+    eval_clock_bump();
+    bool ok = false;
+    Expr* inv = NULL;
+    /* g increasing on the range: Simplify[D[g, n] > 0, n >= imin] is True */
+    Expr* dpos = ns_quiet_eval_tc(ns_mk2("Simplify",
+        ns_mk2("Greater", ns_mk2("D", expr_copy(g), expr_new_symbol(var)), expr_new_integer(0)),
+        ns_mk2("GreaterEqual", expr_new_symbol(var), expr_copy(c->imin))), 2);
+    bool incr = dpos && dpos->type == EXPR_SYMBOL && dpos->data.symbol.name == SYM_True;
+    expr_free(dpos);
+    Expr* sol = incr ? ns_quiet_eval_tc(ns_mk2("Solve",
+        ns_mk2("Equal", expr_copy(g), expr_new_symbol(ksym)), expr_new_symbol(var)), 2) : NULL;
+    if (sol && sol->type == EXPR_FUNCTION && sol->data.function.head->type == EXPR_SYMBOL &&
+        sol->data.function.head->data.symbol.name == SYM_List) {
+        for (size_t i = 0; i < sol->data.function.arg_count && !ok; i++) {
+            Expr* r = sol->data.function.args[i];
+            if (r->type == EXPR_FUNCTION && r->data.function.arg_count == 1)
+                r = r->data.function.args[0];                     /* {n -> s} */
+            if (r->type != EXPR_FUNCTION || r->data.function.arg_count != 2 ||
+                r->data.function.head->type != EXPR_SYMBOL ||
+                r->data.function.head->data.symbol.name != SYM_Rule)
+                continue;
+            Expr* s = r->data.function.args[1];
+            if (s->type == EXPR_FUNCTION && s->data.function.head->type == EXPR_SYMBOL &&
+                s->data.function.head->data.symbol.name == SYM_ConditionalExpression &&
+                s->data.function.arg_count >= 1)
+                s = s->data.function.args[0];
+            if (ns_mentions_name(s, var)) continue;
+            /* the inverse checked at K = 50: a real point where g is 50 */
+            Expr* k50 = expr_new_integer(50);
+            Expr* xs = ns_quiet_eval(ns_mk1("N", ns_subst_sym(s, ksym, k50)));
+            double xd = 0.0, gd = 0.0;
+            bool good = xs && ns_to_double_real(xs, &xd);
+            if (good) {
+                Expr* gx = ns_quiet_eval(ns_mk1("N", ns_subst_sym(g, var, xs)));
+                good = gx && ns_to_double_real(gx, &gd) && fabs(gd - 50.0) < 1e-8 * 50.0;
+                expr_free(gx);
+            }
+            expr_free(xs);
+            expr_free(k50);
+            if (good) { inv = expr_copy(s); ok = true; }
+        }
+    }
+    expr_free(sol);
+    if (!ok) { expr_free(atom); return false; }
+    /* exact breakpoints (no rounding transient) when the inverse is an
+     * integer at the integers: k^2, k^3, 3 k */
+    *jitter = false;
+    for (int64_t k = 2; k <= 9 && !*jitter; k++) {
+        Expr* kv = expr_new_integer(k);
+        Expr* v = ns_quiet_eval(ns_subst_sym(inv, ksym, kv));
+        if (!v || !expr_is_integer_like(v)) *jitter = true;
+        expr_free(v);
+        expr_free(kv);
+    }
+    st->c = c;
+    st->atom = atom;
+    st->head = atom->data.function.head->data.symbol.name;
+    st->inv = inv;
+    st->K = ksym;
+    mpz_init(st->lo);
+    expr_to_mpz(c->imin, st->lo);
+    for (int i = 0; i < NS_STAIR_CACHE; i++) { mpz_init(st->ck[i]); mpz_init(st->cv[i]); st->cu[i] = false; }
+    st->cnext = 0;
+    return true;
+}
 #endif
 
 /* Sum an integer-only summand (no smooth extension off the integers: 1/Prime[n]
@@ -2641,8 +2968,27 @@ static Expr* ns_integer_only(NsCtx* c, const NsOpts* o, bool step, bool* decline
         mpfr_init2(zero, (mpfr_prec_t)prm.work_bits);
         mpfr_set_ui(zero, 0, MPFR_RNDN);
         double e = INFINITY;
-        if (nsb_sum(ns_intseq_term, &s, n0, &prm, v, &e, &levels)
-            && (isfinite(e) || levels > 0)) {
+        prm.breaks = NULL;
+        bool got = nsb_sum(ns_intseq_term, &s, n0, &prm, v, &e, &levels)
+                && (isfinite(e) || levels > 0);
+        /* No geometric structure: a staircase atom's own breakpoints. */
+        NsStair st;
+        bool jitter = false;
+        if (!got && step && ns_staircase_setup(&s.ctx, &st, &jitter)) {
+            NsbBreaks brk;
+            brk.start = ns_stair_start;
+            brk.index = ns_stair_index;
+            brk.ud = &st;
+            brk.jitter = jitter;
+            prm.breaks = &brk;
+            e = INFINITY;
+            levels = 0;
+            got = nsb_sum(ns_intseq_term, &s, n0, &prm, v, &e, &levels)
+               && (isfinite(e) || levels > 0);
+            prm.breaks = NULL;
+            ns_stair_clear(&st);
+        }
+        if (got) {
             ob = o->prec_mpfr ? ns_from_complex_mpfr(v, zero)
                               : expr_new_real(mpfr_get_d(v, MPFR_RNDN));
             /* A block series whose remainder the reachable terms cannot bound
