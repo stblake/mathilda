@@ -4829,6 +4829,27 @@ every path evaluates it. `MeijerG[alist, blist, z, 1]` is the ordinary function.
   each 2F1 term diverges but `G` does not) by the Gauss regular parts. The output
   precision is the lowest input precision; a machine Real anywhere gives a
   machine answer.
+- **`p = q >= 3` across `|w| = 1`** (`mg_ode` in `flint_num_bridge.c`).
+  For `0.8 < |w| < 1.25` the Slater sums (series in `w` or `1/w`) converge
+  arbitrarily slowly or not at all, and on `|w| = 1` the engine used to give up.
+  There the G-equation `[∏(θ − b_j) − u ∏(θ − a_j + 1)] G = 0`,
+  `u = (−1)^(p−m−n) w`, is continued with the p+1Fp ODE stepper (`pc_walk`, the
+  same transition-matrix steps in ball arithmetic) from `|u0| = 3/4`, the
+  initial derivatives from parameter shifts (`(b_1 − θ) G = G[b_1 + 1]`, or
+  `(θ + 1 − a_1) G = G[a_1 − 1]` when `m = 0`) evaluated by Slater's sum. The
+  inner (`|w| < 1`) and outer G are different functions unless
+  `δ = m + n − p > 0` (cf. the `Piecewise` above), so `|w| > 1` is continued in
+  the dual `G^{n,m}_{p,p}(1 − b; 1 − a | 1/w)` inside its own disc, and the
+  circle itself is answered only for `δ > 0` (where the vertical Mellin–Barnes
+  integral converges and joins them). The path keeps to `w`'s own side of the
+  negative axis (`arg w = ±π` is the limit from that side). Declined: the
+  singular point `w = (−1)^(p−m−n)`, `δ <= 0` on the circle, and `|arg w| > π`.
+  Verified at 30 digits against the Mellin–Barnes integral by NIntegrate at
+  `WorkingPrecision -> 40` (`G^{2,2}_{3,3}` at `w = 1, i, e^{2i}, e^{3i/10},
+  e^{−5i/2}`), against `Γ(a)/Γ(b) 3F2(a; b; −w)` for `G^{1,3}_{3,3}` at seven
+  points on and near the circle, and against the Slater sums at 64 annulus
+  points off the circle (log case, `m = 0`, complex parameters, both signs of
+  `(−1)^(p−m−n)`, the negative axis).
 - **Buffers and Compile.** A packed List / NDArray `z` is evaluated in one pass
   with the plan built once (`nd_parallel_for`), bit-for-bit equal to the scalar
   path; `Compile[]` lowers MeijerG at scalar and rank-1 `z`, real and complex

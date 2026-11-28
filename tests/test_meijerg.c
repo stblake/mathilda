@@ -529,6 +529,48 @@ void test_mg_function_expand_named() {
     }
 }
 
+/* p == q >= 3 across |w| = 1: the G-equation continued from |w| = 3/4 inside
+ * (from the dual inside |1/w| < 1 for |w| > 1). On the circle the value
+ * exists when delta = m + n - p > 0 (the vertical Mellin-Barnes integral
+ * converges there); the 30-digit references are that integral by
+ * NIntegrate at WorkingPrecision 40 and, for G^{1,3}_{3,3}, the 3F2 it is
+ * (DLMF 16.18.1). The singular point w = (-1)^(p-m-n) and the circle when
+ * delta <= 0 (inner and outer G are different functions there) decline. */
+/* a 30-digit literal reference: agreement to 28 digits */
+static void check_mg_lit(const char* lit, const char* params, const char* z) {
+    char e[2048];
+    snprintf(e, sizeof e, "Abs[N[MeijerG[%s, N[%s, 50]], 40] - (%s)] < 10^-28 Abs[%s]",
+             params, z, lit, lit);
+    assert_true(e);
+}
+
+void test_mg_unit_circle() {
+    const char* g = "{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}";      /* m = n = 2: delta 1 */
+    check_mg_lit("1.75551366531696418740366095202", g, "1");
+    check_mg_lit("1.89746889991258133885539521039 - 0.678133106002852167662526872811 I", g, "I");
+    check_mg_lit("2.02943143727792305513660992129 - 0.941349461598993167160978674424 I", g, "Exp[2 I]");
+    check_mg_lit("1.75967071269568021478056007631 - 0.116401568809675351955574701143 I", g, "Exp[3 I/10]");
+    check_mg_lit("2.35637190901671858440044615883 + 1.39988124586557566711727308063 I", g, "Exp[-5 I/2]");
+    /* G^{1,3}_{3,3}(w | 1 - a; 0, 1 - b) = Gamma(a)/Gamma(b) 3F2(a; b; -w) */
+    const char* ws[] = { "1", "I", "-I", "Exp[2 I]", "Exp[-3 I]", "9/10 Exp[I/3]", "11/10 Exp[-I/5]" };
+    for (size_t k = 0; k < sizeof ws / sizeof ws[0]; k++) {
+        char c[512];
+        snprintf(c, sizeof c, "Gamma[1/3] Gamma[1/2] Gamma[3/4]/(Gamma[5/4] Gamma[7/3]) "
+                              "HypergeometricPFQ[{1/3, 1/2, 3/4}, {5/4, 7/3}, -N[%s, 50]]", ws[k]);
+        check_mg30(c, "{{2/3, 1/2, 1/4}, {}}, {{0}, {-1/4, -4/3}}", ws[k]);
+    }
+    /* the machine call and its MPFR twin agree */
+    assert_true("Abs[MeijerG[{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}, Exp[2. I]] - "
+                "(2.02943143727792305513660992129 - 0.941349461598993167160978674424 I)] < 10^-14");
+    /* the singular point (w = -1 here) and delta <= 0 on the circle stay unevaluated */
+    assert_true("Head[MeijerG[{{1/2, 1/3}, {1/4}}, {{0, 1/5}, {1/6}}, -1.]] === MeijerG");
+    assert_true("Head[MeijerG[{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}, 1.*I]] === MeijerG");
+    /* inside and outside the annulus agree with the Slater sums they replace */
+    check_mg_lit("-0.0103674562490505824652101530668",
+                 "{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}", "6/5");
+    assert_true("MeijerG[{{1/3, 1/4, 2/7}, {}}, {{}, {1/6, 3/5, 1/11}}, 0.9] == 0");
+}
+
 void test_mg_attributes() {
     SymbolDef* d = symtab_get_def("MeijerG");
     ASSERT(d && (d->attributes & ATTR_NUMERICFUNCTION) && (d->attributes & ATTR_PROTECTED));
@@ -549,6 +591,7 @@ int main() {
     TEST(test_mg_log_case);
     TEST(test_mg_arbitrary_precision);
     TEST(test_mg_surfaces);
+    TEST(test_mg_unit_circle);
     TEST(test_mg_compile);
     TEST(test_mg_reductions);
     TEST(test_mg_zero);

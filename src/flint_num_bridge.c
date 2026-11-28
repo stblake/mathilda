@@ -3688,6 +3688,10 @@ Expr* flint_num_kelvin(const Expr* nu, const Expr* z, int which) {
 
 #define MG_EPS_GUARD 24
 #define MG_MAX_ATTEMPTS 16
+/* log 0.8 < log |w| < log 1.25: the annulus where mg_ode replaces Slater's sums
+ * for p == q >= 3 (outside it they converge at least like 0.8^n). */
+#define MG_ODE_LOG_INNER (-0.22314355131420976)
+#define MG_ODE_LOG_OUTER ( 0.22314355131420976)
 
 /* The inputs, either as Exprs (the MPFR / exact-via-N path) or as doubles (the
  * machine fallback); reloaded at each working precision because a Rational is
@@ -3696,7 +3700,15 @@ typedef struct {
     size_t n, p, m, q;
     const Expr* const* a;  const Expr* const* b;  const Expr* z;  const Expr* r;
     const double *ar, *ai, *br, *bi; double r_d, zr, zi;
+    /* mg_ode's sub-evaluations: the same parameters with b_1 += shb and
+     * a_1 -= sha, at the exact point w = owr + i owi (r = 1) */
+    int ovr; double owr, owi; long shb, sha;
+    int ocut;      /* -1: a w0 on the negative axis is the limit from below */
+    int dualx;     /* ... of the dual G^{n,m}_{q,p}(1 - b; 1 - a | 1/w) */
 } MgSrc;
+
+static int mg_ode(const MgSrc* s, acb_srcptr A, acb_srcptr B, const acb_t logw,
+                  slong wp, acb_t res);
 
 static int mg_load(const MgSrc* s, acb_ptr A, acb_ptr B, acb_t logw, slong wp) {
     acb_t z, r;
@@ -3715,9 +3727,25 @@ static int mg_load(const MgSrc* s, acb_ptr A, acb_ptr B, acb_t logw, slong wp) {
         acb_set_d_d(z, s->zr, s->zi == 0.0 ? 0.0 : s->zi);
         acb_set_d(r, s->r_d);
     }
+    if (ok && s->dualx) {                   /* (n, m) are swapped by the caller */
+        acb_t u; acb_init(u);
+        for (size_t j = 0; j < s->p; j++) {
+            acb_swap(u, A + j);
+            acb_neg(A + j, B + j); acb_add_ui(A + j, A + j, 1, wp);
+            acb_neg(B + j, u);     acb_add_ui(B + j, B + j, 1, wp);
+        }
+        acb_clear(u);
+    }
+    if (ok && s->ovr) {
+        acb_set_d_d(z, s->owr, s->owi);
+        acb_one(r);
+        if (s->q) acb_add_si(B, B, s->shb, wp);
+        if (s->p) acb_sub_si(A, A, s->sha, wp);
+    }
     if (ok && (acb_is_zero(z) || acb_contains_zero(r))) ok = 0;
     if (ok) {
         acb_log(logw, z, wp);      /* principal: arg(-x) = +pi for exact real z < 0 */
+        if (s->ovr && s->ocut < 0 && s->owi == 0.0 && s->owr < 0.0) acb_conj(logw, logw);
         acb_div(logw, logw, r, wp);
     }
     acb_clear(z); acb_clear(r);
@@ -3844,16 +3872,24 @@ static int mg_eval_at(const MgSrc* s, slong wp, slong E, acb_t res, int* logc) {
     int ok = 0;
     *logc = 0;
     if (!mg_load(s, A, B, logw, wp)) goto out;
+    /* p == q >= 3 near |w| = 1: neither Slater sum converges usefully (both are
+     * pF(p-1) series in w or 1/w, divergent past the circle and arbitrarily slow
+     * on it), so the G-equation is continued across it (mg_ode). p == q == 2
+     * keeps its 2F1 terms, which arb continues itself. */
+    if (p == q && p >= 3) {
+        double lr = arf_get_d(arb_midref(acb_realref(logw)), ARF_RND_NEAR);
+        if (lr > MG_ODE_LOG_INNER && lr < MG_ODE_LOG_OUTER) {
+            ok = mg_ode(s, A, B, logw, wp, res);
+            goto out;
+        }
+    }
     /* Which expansion: by p vs q, and by |w| when p == q. */
     int dual;
     if (p < q) dual = 0;
     else if (p > q) dual = 1;
     else if (arb_is_negative(acb_realref(logw))) dual = 0;
     else if (arb_is_positive(acb_realref(logw))) dual = 1;
-    else {
-        if (p > 2) goto out;      /* |w| ~ 1, pF(p-1) with p >= 3: no continuation */
-        dual = 0;
-    }
+    else dual = 0;
     size_t n2, p2, m2, q2;
     if (!dual) {
         n2 = s->n; p2 = p; m2 = s->m; q2 = q;
@@ -4161,30 +4197,31 @@ static void pc_inverse(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t
     _acb_vec_clear(U, P); _acb_vec_clear(L, P);
 }
 
-/* The operator as sum_{j<=P} z^j (Aj[j] - z Bj[j]) D^j: the theta-polynomials
- * theta prod(theta + b - 1) and prod(theta + a), rewritten through
- * theta^m = sum_j S(m, j) z^j D^j (Stirling numbers of the second kind). */
-static void pc_ode_coeffs(acb_ptr Aj, acb_ptr Bj, acb_srcptr A, slong P, acb_srcptr B,
-                          slong wp) {
+/* The operator prod_{j<P} (theta + al_j) - z prod_{j<P} (theta + be_j) as
+ * sum_{j<=P} z^j (Aj[j] - z Bj[j]) D^j, the theta-polynomials rewritten
+ * through theta^m = sum_j S(m, j) z^j D^j (Stirling numbers of the second
+ * kind). Both products are monic of degree P, so the operator is singular at
+ * 0, 1 and Infinity only -- the form pc_step continues. The p+1Fp operator
+ * theta prod(theta + b - 1) - z prod(theta + a) is one instance, Meijer's
+ * G-equation in u = (-1)^(p-m-n) w another. */
+static void pc_theta_coeffs(acb_ptr Aj, acb_ptr Bj, acb_srcptr alv, acb_srcptr bev,
+                            slong P, slong wp) {
     acb_ptr al = _acb_vec_init(P + 1), be = _acb_vec_init(P + 1);
-    acb_t c;
-    acb_init(c);
-    acb_one(al + 1);                                  /* theta */
-    for (slong j = 0; j + 1 < P; j++) {               /* * (theta + b_j - 1) */
-        acb_sub_ui(c, B + j, 1, wp);
-        for (slong k = j + 2; k >= 1; k--) {
-            acb_mul(al + k, al + k, c, wp);
+    acb_one(al);
+    for (slong j = 0; j < P; j++) {                   /* * (theta + al_j) */
+        for (slong k = j + 1; k >= 1; k--) {
+            acb_mul(al + k, al + k, alv + j, wp);
             acb_add(al + k, al + k, al + k - 1, wp);
         }
-        acb_mul(al, al, c, wp);
+        acb_mul(al, al, alv + j, wp);
     }
     acb_one(be);
-    for (slong i = 0; i < P; i++) {                   /* * (theta + a_i) */
+    for (slong i = 0; i < P; i++) {                   /* * (theta + be_i) */
         for (slong k = i + 1; k >= 1; k--) {
-            acb_mul(be + k, be + k, A + i, wp);
+            acb_mul(be + k, be + k, bev + i, wp);
             acb_add(be + k, be + k, be + k - 1, wp);
         }
-        acb_mul(be, be, A + i, wp);
+        acb_mul(be, be, bev + i, wp);
     }
     ulong S[PC_MAXP + 1][PC_MAXP + 1];
     memset(S, 0, sizeof S);
@@ -4198,8 +4235,17 @@ static void pc_ode_coeffs(acb_ptr Aj, acb_ptr Bj, acb_srcptr A, slong P, acb_src
             acb_addmul_ui(Bj + j, be + m, S[m][j], wp);
         }
     }
-    acb_clear(c);
     _acb_vec_clear(al, P + 1); _acb_vec_clear(be, P + 1);
+}
+
+/* The p+1Fp operator: al = (0, b_j - 1), be = a. */
+static void pc_ode_coeffs(acb_ptr Aj, acb_ptr Bj, acb_srcptr A, slong P, acb_srcptr B,
+                          slong wp) {
+    acb_ptr al = _acb_vec_init(P);
+    acb_zero(al);
+    for (slong j = 0; j + 1 < P; j++) acb_sub_ui(al + 1 + j, B + j, 1, wp);
+    pc_theta_coeffs(Aj, Bj, al, A, P, wp);
+    _acb_vec_clear(al, P);
 }
 
 /* One Taylor step from center c to c + h. y[k] = F^(k)(c)/k! on entry and
@@ -4368,31 +4414,78 @@ static int pc_step(acb_ptr y, const acb_t c, const acb_t h, acb_srcptr Aj, acb_s
     return ok;
 }
 
-/* PC_INNER < |z| < PC_OUTER, z != 1: the ODE carried from a start c0 inside
- * the disc where the series converges (|c0| <= PC_INNER). The path stays in
- * C minus [1, Infinity): radially when arg z is at least pi/4 away from the
- * positive axis (distance >= sin(pi/4) from 1), else from c0 = 0.55 +- i/2
- * along Im = +-1/2 (the sign of Im z; below for a real z, the cut convention)
- * and then vertically onto z -- every point at distance >= 1/2 from {0, 1}
- * until the last approach, where the steps shrink geometrically. */
-static int pc_ode(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t Z, slong wp) {
+/* The path for a continuation to Z (PC_INNER < |Z| < PC_OUTER, Z != 1) from a
+ * start c0 = way[0] inside the disc (|c0| <= PC_INNER), in C minus [1,
+ * Infinity): radially when arg Z is at least pi/4 away from the positive axis
+ * (distance >= sin(pi/4) from 1), else from c0 = 0.55 +- i/2 along Im = +-1/2
+ * (the sign of Im Z; below for a real Z, the cut convention) and then
+ * vertically onto Z -- every point at distance >= 1/2 from {0, 1} until the
+ * last approach, where the steps shrink geometrically. side = +-1 forces the
+ * half plane of that detour (for a Z on the real axis that stands for a limit
+ * from one side); 0 takes it from Im Z. Returns the number of waypoints after
+ * c0 (the last is Z itself), 0 for Z = 0 or non-finite. */
+static int pc_plan(const acb_t Z, int side, double way[2][2]) {
     double zr = pc_mid_d(acb_realref(Z)), zi = pc_mid_d(acb_imagref(Z));
     double az = hypot(zr, zi);
     if (!(az > 0.0) || !isfinite(az)) return 0;
-    double way[2][2]; int nw;
     if (fabs(atan2(zi, zr)) >= 0.78539816339744830962 /* pi/4 */) {
-        way[0][0] = PC_INNER * zr / az; way[0][1] = PC_INNER * zi / az; nw = 1;
-    } else {
-        double sg = zi > 0.0 ? 0.5 : -0.5;
-        way[0][0] = 0.55; way[0][1] = sg;     /* |c0| = 0.743 <= PC_INNER */
-        way[1][0] = zr;   way[1][1] = sg;
-        nw = 2;
+        way[0][0] = PC_INNER * zr / az; way[0][1] = PC_INNER * zi / az;
+        return 1;
     }
+    double sg = side ? 0.5 * side : (zi > 0.0 ? 0.5 : -0.5);
+    way[0][0] = 0.55; way[0][1] = sg;     /* |c0| = 0.743 <= PC_INNER */
+    way[1][0] = zr;   way[1][1] = sg;
+    return 2;
+}
+
+/* Carry the state y (y[k] = F^(k)(c)/k!) of a solution of the operator
+ * (Aj, Bj) from c = way[0] through the waypoints onto Z (see pc_plan), in
+ * steps of at most half the distance to {0, 1}. On success y is the state at
+ * Z. Returns 0 when a step does not settle or the path stalls. */
+static int pc_walk(acb_ptr y, double way[2][2], int nw, const acb_t Z, acb_srcptr Aj,
+                   acb_srcptr Bj, slong P, slong wp) {
+    double zr = pc_mid_d(acb_realref(Z)), zi = pc_mid_d(acb_imagref(Z));
+    acb_t c, h, t;
+    acb_init(c); acb_init(h); acb_init(t);
+    acb_set_d_d(c, way[0][0], way[0][1]);
+    int ok = 1;
+    for (int w = 1; w <= nw && ok; w++) {
+        int last = (w == nw);
+        double tr = last ? zr : way[w][0], ti = last ? zi : way[w][1];
+        for (int it = 0; ok; it++) {
+            if (it > 4096) { ok = 0; break; }
+            double cr = pc_mid_d(acb_realref(c)), ci = pc_mid_d(acb_imagref(c));
+            double rc = hypot(cr, ci), r1 = hypot(cr - 1.0, ci);
+            if (r1 < rc) rc = r1;
+            double dr = tr - cr, di = ti - ci, dist = hypot(dr, di);
+            int arrive = dist <= 0.5 * rc;
+            if (arrive) {
+                if (last) acb_sub(h, Z, c, wp);
+                else { acb_set_d_d(t, tr, ti); acb_sub(h, t, c, wp); }
+            } else {
+                double sc = 0.5 * rc / dist;
+                acb_set_d_d(h, dr * sc, di * sc);
+            }
+            if (!acb_is_zero(h) && !pc_step(y, c, h, Aj, Bj, P, wp)) { ok = 0; break; }
+            acb_add(c, c, h, wp);
+            if (arrive) break;
+        }
+    }
+    acb_clear(c); acb_clear(h); acb_clear(t);
+    return ok;
+}
+
+/* PC_INNER < |z| < PC_OUTER, z != 1: the p+1Fp ODE carried from c0 (pc_plan),
+ * where the series gives the initial state. */
+static int pc_ode(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t Z, slong wp) {
+    double way[2][2];
+    int nw = pc_plan(Z, 0, way);
+    if (!nw) return 0;
     slong Q = P - 1;
     acb_ptr y = _acb_vec_init(P), A2 = _acb_vec_init(P), B2 = _acb_vec_init(Q > 0 ? Q : 1);
     acb_ptr Aj = _acb_vec_init(P + 1), Bj = _acb_vec_init(P + 1);
-    acb_t c, h, t;
-    acb_init(c); acb_init(h); acb_init(t);
+    acb_t c, t;
+    acb_init(c); acb_init(t);
     int ok = 1;
     /* Initial state: F^(k)(c0)/k! = (a)_k / ((b)_k k!) F(a + k; b + k; c0). */
     acb_set_d_d(c, way[0][0], way[0][1]);
@@ -4416,32 +4509,159 @@ static int pc_ode(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t Z, s
         if (!acb_is_finite(y + k)) ok = 0;
     }
     pc_ode_coeffs(Aj, Bj, A, P, B, wp);
-    for (int w = 1; w <= nw && ok; w++) {
-        int last = (w == nw);
-        double tr = last ? zr : way[w][0], ti = last ? zi : way[w][1];
-        for (int it = 0; ok; it++) {
-            if (it > 4096) { ok = 0; break; }
-            double cr = pc_mid_d(acb_realref(c)), ci = pc_mid_d(acb_imagref(c));
-            double rc = hypot(cr, ci), r1 = hypot(cr - 1.0, ci);
-            if (r1 < rc) rc = r1;
-            double dr = tr - cr, di = ti - ci, dist = hypot(dr, di);
-            int arrive = dist <= 0.5 * rc;
-            if (arrive) {
-                if (last) acb_sub(h, Z, c, wp);
-                else { acb_set_d_d(t, tr, ti); acb_sub(h, t, c, wp); }
-            } else {
-                double sc = 0.5 * rc / dist;
-                acb_set_d_d(h, dr * sc, di * sc);
-            }
-            if (!acb_is_zero(h) && !pc_step(y, c, h, Aj, Bj, P, wp)) { ok = 0; break; }
-            acb_add(c, c, h, wp);
-            if (arrive) break;
-        }
-    }
+    if (ok) ok = pc_walk(y, way, nw, Z, Aj, Bj, P, wp);
     if (ok) acb_set(R, y);
-    acb_clear(c); acb_clear(h); acb_clear(t);
+    acb_clear(c); acb_clear(t);
     _acb_vec_clear(y, P); _acb_vec_clear(A2, P); _acb_vec_clear(B2, Q > 0 ? Q : 1);
     _acb_vec_clear(Aj, P + 1); _acb_vec_clear(Bj, P + 1);
+    return ok;
+}
+
+/* G^{m,n}_{p,p}(w), p >= 3, for 0.8 < |w| < 1.25 (mg_eval_at's annulus).
+ *
+ * For p == q the inner Slater sum (a series in w) and the outer one (in 1/w)
+ * are two DIFFERENT functions in general: the defining contours differ, and
+ * only when delta = m + n - p > 0 does the vertical-line integral converge on
+ * |w| = 1 and join them into one analytic function there (G^{1,0}_{1,1}(w | a;
+ * b) is w^b (1 - w)^(a-b-1) / Gamma(a - b) inside and 0 outside). So each is
+ * continued within its own disc: |w| < 1 directly, |w| > 1 through the dual
+ * G^{n,m}_{p,p}(1 - b; 1 - a | 1/w) (DLMF 16.19.1), and |w| = 1 only when
+ * delta > 0 (from inside); otherwise the circle is declined, as is the
+ * singular point w = (-1)^(p-m-n) and a w off the principal sheet (|arg w| >
+ * Pi, from MeijerG's r argument). */
+static int mg_ode_in(const MgSrc* s, acb_srcptr A, acb_srcptr B, const acb_t logw,
+                     slong wp, acb_t res);
+
+static int mg_ode(const MgSrc* s, acb_srcptr A, acb_srcptr B, const acb_t logw,
+                  slong wp, acb_t res) {
+    if (s->p != s->q || s->p > PC_MAXP || (s->m == 0 && s->n == 0)) return 0;
+    if (arb_is_negative(acb_realref(logw))) return mg_ode_in(s, A, B, logw, wp, res);
+    if (!arb_is_positive(acb_realref(logw))) {
+        if ((long)s->m + (long)s->n - (long)s->p <= 0) return 0;
+        return mg_ode_in(s, A, B, logw, wp, res);
+    }
+    MgSrc d = *s;
+    d.n = s->m; d.m = s->n; d.dualx = 1;
+    slong P = (slong)s->p;
+    acb_ptr A2 = _acb_vec_init(P), B2 = _acb_vec_init(P);
+    acb_t lw; acb_init(lw);
+    for (slong j = 0; j < P; j++) {
+        acb_neg(A2 + j, B + j); acb_add_ui(A2 + j, A2 + j, 1, wp);
+        acb_neg(B2 + j, A + j); acb_add_ui(B2 + j, B2 + j, 1, wp);
+    }
+    acb_neg(lw, logw);
+    int ok = mg_ode_in(&d, A2, B2, lw, wp, res);
+    acb_clear(lw);
+    _acb_vec_clear(A2, P); _acb_vec_clear(B2, P);
+    return ok;
+}
+
+/* The continuation itself, inside the disc |w| <= 1 of the function s names:
+ * Meijer's G-equation (DLMF 16.21.1)
+ *   [prod_j (theta - b_j) - u prod_j (theta - a_j + 1)] G = 0,  u = (-1)^(p-m-n) w,
+ * is the pc_theta_coeffs operator with al = -b, be = 1 - a (theta = u d/du =
+ * w d/dw), singular only at u = 0, 1, Infinity. The state is set up at the
+ * start u0 = way[0] of pc_plan's path (|u0| <= 3/4, where Slater's sum
+ * converges) and carried by pc_walk onto u. The path is radial, or keeps to
+ * one half plane near u = 1 -- the half plane of w's own side of the real
+ * axis, read off arg w (a w on the cut, arg w = +-Pi, is the limit from that
+ * side) -- so it never crosses the cut of w^b on the negative w axis, and is
+ * homotopic to a path inside the disc: the value is the principal-branch G.
+ *
+ * Derivatives come from parameter shifts of the Mellin-Barnes integrand: with
+ * m >= 1, (b_1 - theta) G = G[b_1 + 1] (Gamma(b_1 - s)(b_1 - s) = Gamma(b_1 +
+ * 1 - s)); with m = 0, n >= 1, (theta + 1 - a_1) G = G[a_1 - 1]. Then w^k D^k =
+ * theta (theta - 1) .. (theta - k + 1) is a combination of the P values
+ * g_j = G[b_1 + j] (or G[a_1 - j]) at w0 = (-1)^(p-m-n) u0, each by Slater's
+ * sum (log case by the certified perturbation ladder). */
+static int mg_ode_in(const MgSrc* s, acb_srcptr A, acb_srcptr B, const acb_t logw,
+                     slong wp, acb_t res) {
+    slong P = (slong)s->p;
+    double th = pc_mid_d(acb_imagref(logw)), pi_d = 3.14159265358979323846;
+    if (fabs(th) > pi_d + 1e-12) return 0;
+    /* the side of the real axis w lies on: +-1, or 0 on the positive axis */
+    int wside = fabs(th) < 1e-12 ? 0 : (th > 0.0 ? 1 : -1);
+    int on_axis = fabs(th) < 1e-12 || fabs(fabs(th) - pi_d) < 1e-12;
+    int sigma = (((long)s->p - (long)s->m - (long)s->n) % 2 != 0) ? -1 : 1;
+    acb_t U, t, w0, kap;
+    acb_init(U); acb_init(t); acb_init(w0); acb_init(kap);
+    acb_ptr y = _acb_vec_init(P), g = _acb_vec_init(P);
+    acb_ptr Aj = _acb_vec_init(P + 1), Bj = _acb_vec_init(P + 1);
+    acb_ptr al = _acb_vec_init(P), be = _acb_vec_init(P);
+    acb_ptr f = _acb_vec_init(P + 1), f2 = _acb_vec_init(P + 1);
+    int ok = 0;
+    double way[2][2];
+    int nw;
+    acb_exp(U, logw, wp);
+    if (sigma < 0) acb_neg(U, U);
+    if (on_axis) arb_zero(acb_imagref(U));      /* the side is wside, not a rounding */
+    acb_sub_ui(t, U, 1, wp);
+    if (acb_contains_zero(t)) goto out;                     /* the singular point */
+    nw = pc_plan(U, sigma * wside, way);
+    if (!nw) goto out;
+    acb_set_d_d(w0, way[0][0], way[0][1]);
+    if (sigma < 0) acb_neg(w0, w0);
+    /* G at w0 for the P shifted parameter sets (reloaded from the source at
+     * each rung of their own ladder, w0 exact: the log case cancels
+     * ~(m + 1) E bits, which a w0 or parameter ball of wp bits could not
+     * supply) */
+    {
+        int use_b = s->m >= 1;
+        MgSrc in = *s;
+        in.ovr = 1;
+        in.owr = pc_mid_d(acb_realref(w0)); in.owi = pc_mid_d(acb_imagref(w0));
+        in.ocut = wside;
+        for (slong j = 0; j < P; j++) {
+            in.shb = use_b ? (long)j : 0;
+            in.sha = use_b ? 0 : (long)j;
+            /* The shifted parameters are balls of wp bits, so the target is
+             * what they carry (asking wp would climb the inner ladder to
+             * thousands of bits for digits the inputs do not have). */
+            if (!nb_perturbed_ladder(mg_eval_cb, &in, wp - NB_GUARD / 2, g + j) ||
+                !acb_is_finite(g + j))
+                goto out;
+        }
+        /* On the shifted values g_j: theta g_j = (kap + d j) g_j + tau g_(j+1),
+         * with (kap, d, tau) = (b_1, 1, -1) or (a_1 - 1, -1, 1). The state
+         * needs f_k = theta (theta - 1) .. (theta - k + 1) G = sum_j f_j g_j. */
+        int tau = use_b ? -1 : 1, d = use_b ? 1 : -1;
+        if (use_b) acb_set(kap, B); else acb_sub_ui(kap, A, 1, wp);
+        _acb_vec_zero(f, P + 1);
+        acb_one(f);
+        acb_t wk, sk; acb_init(wk); acb_init(sk);
+        acb_one(wk);                                       /* w0^-k sigma^k / k! */
+        for (slong k = 0; k < P; k++) {
+            acb_zero(y + k);
+            for (slong j = 0; j <= k; j++) acb_addmul(y + k, f + j, g + j, wp);
+            acb_mul(y + k, y + k, wk, wp);
+            /* f <- (theta - k) f */
+            _acb_vec_zero(f2, P + 1);
+            for (slong j = 0; j <= k; j++) {
+                acb_add_si(sk, kap, (slong)(d * j - k), wp);
+                acb_addmul(f2 + j, f + j, sk, wp);
+                if (tau > 0) acb_add(f2 + j + 1, f2 + j + 1, f + j, wp);
+                else         acb_sub(f2 + j + 1, f2 + j + 1, f + j, wp);
+            }
+            _acb_vec_swap(f, f2, P + 1);
+            acb_div(wk, wk, w0, wp);
+            if (sigma < 0) acb_neg(wk, wk);
+            acb_div_ui(wk, wk, (ulong)(k + 1), wp);
+        }
+        acb_clear(wk); acb_clear(sk);
+    }
+    for (slong j = 0; j < P; j++) {
+        acb_neg(al + j, B + j);
+        acb_neg(be + j, A + j); acb_add_ui(be + j, be + j, 1, wp);
+    }
+    pc_theta_coeffs(Aj, Bj, al, be, P, wp);
+    ok = pc_walk(y, way, nw, U, Aj, Bj, P, wp + 24);
+    if (ok) acb_set(res, y);
+out:
+    acb_clear(U); acb_clear(t); acb_clear(w0); acb_clear(kap);
+    _acb_vec_clear(y, P); _acb_vec_clear(g, P);
+    _acb_vec_clear(Aj, P + 1); _acb_vec_clear(Bj, P + 1);
+    _acb_vec_clear(al, P); _acb_vec_clear(be, P);
+    _acb_vec_clear(f, P + 1); _acb_vec_clear(f2, P + 1);
     return ok;
 }
 
