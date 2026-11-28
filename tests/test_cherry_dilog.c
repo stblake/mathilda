@@ -77,10 +77,20 @@ static void test_dilog_declines(void) {
         "Log[x]Log[1+x]/x should decline");
 }
 
+/* The log-linearity test borrows its argument (rt_degree): the Numerator of
+ * the Together it was handed for a non-polynomial F was never freed, 6 blocks
+ * per Integrate[Sqrt[x + Log[x]], x]. */
+static void test_dilog_degree_test_frees(void) {
+    assert_eval_leak_free("Integrate[Sqrt[x + Log[x]], x]");
+    assert_eval_leak_free("Integrate[1/(x + Log[x]), x]");
+    assert_eval_leak_free("Integrate[Log[x]/(1 + x Log[x]), x]");
+}
+
 int main(void) {
     core_init();
     TEST(test_dilog);
     TEST(test_dilog_declines);
+    TEST(test_dilog_degree_test_frees);
     printf("All Cherry dilogarithm tests passed.\n");
     return 0;
 }

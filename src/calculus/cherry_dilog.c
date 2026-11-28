@@ -188,8 +188,13 @@ Expr* rt_cherry_dilog(Expr* f, Expr* x) {
         (Expr*[]){ expr_copy(f), rl }, 2));
     /* require F rational in x and LINEAR (degree <= 1) in every log kernel. */
     bool ok = F && rt_free_of_head(F, "Log");
-    for (size_t i = 0; ok && i < nw; i++) ok = rt_is_poly(F, ts[i]) ? (rt_degree(F, ts[i]) <= 1)
-        : (rt_degree(rt_eval1("Numerator", rt_eval1("Together", expr_copy(F))), ts[i]) <= 1);
+    for (size_t i = 0; ok && i < nw; i++) {
+        if (rt_is_poly(F, ts[i])) { ok = rt_degree(F, ts[i]) <= 1; continue; }
+        /* rt_degree borrows its argument: the numerator is ours to free. */
+        Expr* num = rt_eval1("Numerator", rt_eval1("Together", expr_copy(F)));
+        ok = num && rt_degree(num, ts[i]) <= 1;
+        if (num) expr_free(num);
+    }
     if (F) expr_free(F);
     if (!ok) { for (size_t i = 0; i < nw; i++) { expr_free(ws[i]); expr_free(ts[i]); }
                free(ts); return NULL; }

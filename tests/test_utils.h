@@ -92,24 +92,57 @@ static inline void assert_eval_eq(const char* input, const char* expected, int i
  * args array and variable-size block while a memory frame is open, so a leaked
  * node shows up as a nonzero delta in a release build, without valgrind or
  * leaks(1).  One untimed warm-up run first fills the lazy caches (installed
- * helper definitions, memo tables, interned symbols), which are not leaks. */
+ * helper definitions, memo tables, interned symbols), which are not leaks.
+ * Each evaluation is its own input line, as at the REPL: $MessageList, which
+ * lists the messages of the current line, is emptied first, or a message the
+ * input prints would read as a leak. */
 extern int64_t g_mth_mem_live;
 int  mc_frame_push(int64_t budget);
 void cf_unwind_to(int depth);
+void mth_message_list_reset(void);
 static inline int64_t test_eval_live_delta(const char* input, int reps) {
+    mth_message_list_reset();
     struct Expr* p = parse_expression(input);
     expr_free(evaluate(p));
     expr_free(p);
+    mth_message_list_reset();
     int depth = mc_frame_push((int64_t)1 << 50);   /* a budget no test reaches */
     int64_t before = g_mth_mem_live;
+    for (int i = 0; i < reps; i++) {
+        mth_message_list_reset();
+        p = parse_expression(input);
+        expr_free(evaluate(p));
+        expr_free(p);
+    }
+    mth_message_list_reset();
+    int64_t delta = g_mth_mem_live - before;
+    cf_unwind_to(depth);
+    return delta;
+}
+
+/* assert_symbols_stable(input, reps): `reps` evaluations of `input`, each its
+ * own statement, intern no symbol that outlives them.  For a method whose
+ * bounded caches make the byte count of assert_eval_leak_free churn, this
+ * still catches the per-call symbol-table growth that caches cannot explain. */
+static inline void assert_symbols_stable(const char* input, int reps) {
+    struct Expr* p = parse_expression(input);
+    expr_free(evaluate(p));
+    expr_free(p);
+    struct Expr* q = parse_expression("Length[Names[\"*`*\"]] + Length[Names[\"*\"]]");
+    struct Expr* n0 = evaluate(q);
     for (int i = 0; i < reps; i++) {
         p = parse_expression(input);
         expr_free(evaluate(p));
         expr_free(p);
     }
-    int64_t delta = g_mth_mem_live - before;
-    cf_unwind_to(depth);
-    return delta;
+    struct Expr* n1 = evaluate(q);
+    expr_free(q);
+    if (!expr_eq(n0, n1)) {
+        char* a = expr_to_string(n0); char* b = expr_to_string(n1);
+        fprintf(stderr, "FAIL: %s interns symbols: %s -> %s over %d evaluations\n", input, a, b, reps);
+        abort();
+    }
+    expr_free(n0); expr_free(n1);
 }
 
 /* assert_eval_leak_free(input): repeated evaluation of `input` holds no memory. */
