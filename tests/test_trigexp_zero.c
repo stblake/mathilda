@@ -180,6 +180,18 @@ void test_tez_hyperbolic_structural(void) {
     assert_eval_eq("Simplify[Sinh[I x] - I Sin[x]]", "0", 0);
 }
 
+/* A grid point at a pole of the expression is an expected probe outcome: its
+ * 1/0 is muted, so neither the message nor Check[] sees it. */
+static void test_tez_pole_points_are_silent(void) {
+    assert_eval_eq("Check[PossibleZeroQ[10/(-17 + 8 Cos[2 x]) + 10/(9 Cos[x]^2 + 25 Sin[x]^2)], fired]",
+                   "True", 0);
+    assert_eval_eq("Check[PossibleZeroQ[D[2/3 ArcTan[5/3 Tan[x]], x] + 10/(-17 + 8 Cos[2 x])], fired]",
+                   "True", 0);
+    assert_eval_eq("Check[Integrate[-10/(-17 + 8 Cos[2 x]), x, Method -> \"DerivativeDivides\"]; ok, fired]",
+                   "ok", 0);
+    assert_eval_eq("Check[Integrate[-10/(-17 + 8 Cos[2 x]), x]; ok, fired]", "ok", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -196,6 +208,7 @@ int main(void) {
     TEST(test_tez_constant_phase);
     TEST(test_tez_hyperbolic_phase);
     TEST(test_tez_hyperbolic_structural);
+    TEST(test_tez_pole_points_are_silent);
 
     printf("All trigexp_zero tests passed!\n");
     return 0;

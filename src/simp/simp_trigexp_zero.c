@@ -40,6 +40,7 @@
 #include "simp_internal.h"
 
 #include "eval.h"
+#include "arithmetic.h"   /* arith_warnings_mute_push */
 #include "expr.h"
 #include "sym_names.h"
 
@@ -500,6 +501,13 @@ static PointResult eval_point(const Expr* df, const KernelSet* ks, long t0,
 
     Expr* rulelist = expr_new_function(mk_sym(SYM_List), rules, nrules);
     free(rules);
+    /* A grid point is an exact value of the kernels, and it can be a pole of
+     * df (Tan at t0 = I, a denominator vanishing at a root of unity): that is
+     * PT_POLE, an expected outcome of the probe, so its 1/0 is muted -- it is
+     * neither shown nor counted by Check[] (PossibleZeroQ[10/(-17 + 8 Cos[2 x])
+     * + 10/(9 Cos[x]^2 + 25 Sin[x]^2)] printed Power::infy and
+     * Infinity::indet). */
+    arith_warnings_mute_push();
     Expr* val = eval_and_free(mk_fn2(SYM_ReplaceAll, expr_copy((Expr*)df), rulelist));
     PointResult r = classify_point(val);
     /* Algebraic-extension residue.  When the antiderivative carries a radical
@@ -517,6 +525,7 @@ static PointResult eval_point(const Expr* df, const KernelSet* ks, long t0,
         if (r2 != PT_UNDECIDED) r = r2;
         if (tg) expr_free(tg);
     }
+    arith_warnings_mute_pop();
     if (val) expr_free(val);
     return r;
 }
