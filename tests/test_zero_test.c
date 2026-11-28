@@ -1681,6 +1681,23 @@ static void test_list_is_not_an_atom(void) {
     assert_eval_eq("PossibleZeroQ[{f[1], 2}[[1]] - f[1]]", "True", 0);
 }
 
+/* A RootSum whose summand carries an opaque call is written out over its
+ * roots, so f[#] is f[Root[p, 1]], f[Root[p, 2]], ... -- distinct atoms.  Kept
+ * whole, it could not be sampled and the UNKNOWN read as True, so a wrong
+ * antiderivative of f[x]/(1 + x^2) passed as verified. */
+static void test_rootsum_opaque_summand(void) {
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[#1] &] - 3]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[#1] &]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[#1] #1 &]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^3 &, f[#1] &] - 3 f[-1]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[-(f[x]/(1 + x^2)) + "
+                   "RootSum[1 + #1^2 &, -1/2*(f[#1]*#1)/(x - #1) &]]", "False", 0);
+    /* genuine identities stay True */
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[#1] &] - f[I] - f[-I]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - 2 &, f[#1^3] &] - 3 f[2]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[x] #1 &]]", "True", 0);
+}
+
 /* A List inside a numeric head is a parameter list, not an atom (v0.6789):
  * HypergeometricPFQ / MeijerG now sample to numbers, so their identities are
  * actually tested.  Before, {1/2, 1/2} became an atom, every sample was a
@@ -2040,6 +2057,7 @@ int main(void) {
     TEST(test_ladder_on_exact_point_top_rungs);
     TEST(test_distributions);
     TEST(test_trigexp_opaque_false_untrusted);
+    TEST(test_rootsum_opaque_summand);
     TEST(test_nonholomorphic_conjugate_minus_x);
     TEST(test_nonholomorphic_re_minus_x);
     TEST(test_nonholomorphic_genuine_identities);

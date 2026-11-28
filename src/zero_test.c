@@ -3930,9 +3930,70 @@ static bool pzq_same_atom(const Expr* a, const Expr* b) {
     return true;
 }
 
+/* Does `e` contain an opaque call (a pure function's slots and its Function
+ * head are not calls)? */
+static bool pzq_has_opaque(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && (h->data.symbol.name == SYM_Slot ||
+                                   h->data.symbol.name == SYM_SlotSequence))
+        return false;
+    bool is_function = h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Function;
+    if (!is_function && pzq_opaque_call(e)) return true;
+    if (pzq_has_opaque(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pzq_has_opaque(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* RootSum[p, fn] written out as fn[Root[p, 1]] + ... + fn[Root[p, d]]
+ * (evaluated), d = deg p; NULL when p's degree is not a positive integer.
+ * Borrows e. */
+static Expr* pzq_expand_rootsum(const Expr* e) {
+    const Expr* p = e->data.function.args[0];
+    const Expr* fn = e->data.function.args[1];
+    Expr* s = expr_new_symbol(intern_symbol("PossibleZeroQ`Private`rootvar"));
+    Expr* ps = expr_new_function(expr_copy((Expr*)p), (Expr*[]){ expr_copy(s) }, 1);
+    Expr* dg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
+                                               (Expr*[]){ ps, s }, 2));
+    int64_t d = (dg && dg->type == EXPR_INTEGER) ? dg->data.integer : 0;
+    if (dg) expr_free(dg);
+    if (d < 1) return NULL;
+    Expr** terms = (Expr**)malloc(sizeof(Expr*) * (size_t)d);
+    for (int64_t k = 0; k < d; k++) {
+        Expr* root = expr_new_function(expr_new_symbol(SYM_Root),
+            (Expr*[]){ expr_copy((Expr*)p), expr_new_integer(k + 1) }, 2);
+        terms[k] = expr_new_function(expr_copy((Expr*)fn), (Expr*[]){ root }, 1);
+    }
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)d);
+    free(terms);
+    return eval_and_free(sum);
+}
+
 /* Owned copy of `e` with every opaque call replaced; NULL if none. */
 static Expr* pzq_abstract(const Expr* e, PzqAtoms* at) {
     if (e->type != EXPR_FUNCTION) return NULL;
+    /* A RootSum whose summand carries an opaque call: the call's argument
+     * runs over the roots, so no single atom stands for it (f[#] in
+     * RootSum[1 + #^2 &, f[#] &] is f[I] at one root and f[-I] at the other).
+     * Kept whole, the sampler could not evaluate the RootSum, the decision
+     * was UNKNOWN, and PossibleZeroQ answered True for
+     * RootSum[1 + #^2 &, f[#] &] - 3 -- so a verifier accepted a "partial
+     * fraction" antiderivative of f[x]/(1 + x^2) that treated f as constant.
+     * Written out over its roots, each f[Root[p, k]] is an ordinary opaque
+     * call, abstracted like any other. */
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_RootSum &&
+        e->data.function.arg_count == 2 &&
+        pzq_has_opaque(e->data.function.args[1])) {
+        Expr* ex = pzq_expand_rootsum(e);
+        if (ex) {
+            Expr* r = pzq_abstract(ex, at);
+            if (!r) return ex;
+            expr_free(ex);
+            return r;
+        }
+    }
     /* A pure function is code, not an independent quantity: Function has no
      * builtin (the evaluator applies it), so it read as opaque and
      * RootSum[1/256 + #^4 &, Log[1 + 64 v^(1/4) #] # &] lost its v.  Kept

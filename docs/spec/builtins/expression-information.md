@@ -299,7 +299,14 @@ container, not such a call: its elements are abstracted one by one. (Read as
 opaque, the clause list of a `Piecewise` -- `D[Floor[g], x]` is
 `Piecewise[{{0, g > Floor[g]}}, Indeterminate]` -- became one sampled scalar,
 and every sample printed `Piecewise::pairs` from inside a `PossibleZeroQ`,
-tripping an enclosing `Check`; fixed 2026-11-28.) The same change means the
+tripping an enclosing `Check`; fixed 2026-11-28.) A `RootSum[p, fn]` whose
+summand carries such a call is written out over its roots first,
+`fn[Root[p, 1]] + ... + fn[Root[p, d]]`, because the call's argument runs over
+the roots and no single symbol stands for it. Kept whole, the sum could not be
+sampled and the test said `True` for `RootSum[1 + #^2 &, f[#] &] - 3`, and for
+the residual of a "partial-fraction antiderivative" of `f[x]/(1 + x^2)` that
+treated `f` as a constant. Now both are `False`, and
+`RootSum[1 + #^2 &, f[#] &] - f[I] - f[-I]` is `True`. The same change means the
 parameter lists of `HypergeometricPFQ` and `MeijerG` are sampled to numbers,
 so their identities are actually tested; before, every sample of
 `D[(2 x HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, -x^2])/Sqrt[Pi], x] - Erfc[x]/x`
