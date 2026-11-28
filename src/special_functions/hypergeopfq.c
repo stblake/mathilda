@@ -932,6 +932,166 @@ static bool approx_machine(const Expr* e, double complex* out, bool* inexact) {
     return false;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Lower-parameter poles and the boundary point z = 1                 */
+/* ------------------------------------------------------------------ */
+
+#define HGPFQ_UNIT_MAXP 32
+
+/* True when the number e is exactly zero: Integer 0, a Real / MPFR zero. */
+static bool hg_is_zero_number(const Expr* e) {
+    if (e->type == EXPR_INTEGER) return e->data.integer == 0;
+    if (e->type == EXPR_REAL) return e->data.real == 0.0;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return mpfr_zero_p(e->data.mpfr) != 0;
+#endif
+    return false;
+}
+
+/* True when the parameter e HAS the value of a non-positive integer, exact or
+ * inexact: Integer -n, a machine Real or MPFR whose value is integral and
+ * <= 0, or a Complex of such with an exactly zero imaginary part. *v gets the
+ * integer. The test is equality, not nearness: -1.0000001 is no pole (its
+ * series has huge but finite terms), -1. is one, as -1 is. */
+static bool hg_value_nonpos_int(const Expr* e, int64_t* v) {
+    if (e->type == EXPR_INTEGER) {
+        if (e->data.integer > 0) return false;
+        *v = e->data.integer; return true;
+    }
+    if (e->type == EXPR_REAL) {
+        double x = e->data.real;
+        if (!(x <= 0.0) || x != floor(x) || x < -9.0e15) return false;
+        *v = (int64_t)x; return true;
+    }
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) {
+        if (!mpfr_integer_p(e->data.mpfr) || mpfr_sgn(e->data.mpfr) > 0 ||
+            mpfr_cmp_d(e->data.mpfr, -9.0e15) < 0) return false;
+        *v = (int64_t)mpfr_get_d(e->data.mpfr, MPFR_RNDN); return true;
+    }
+#endif
+    Expr *re, *im;
+    if (is_complex((Expr*)e, &re, &im) && hg_is_zero_number(im))
+        return hg_value_nonpos_int(re, v);
+    return false;
+}
+
+/* A lower parameter at a non-positive integer -n is a pole of the series:
+ * the coefficient of z^(n+1) divides by (b)_(n+1) = 0 -- unless an upper
+ * parameter -m with m <= n ends the series first (a polynomial, summed by
+ * the termination step or the numeric kernels). The rule is the same for an
+ * exact and an inexact parameter (Hypergeometric1F1[1, 0, z] and
+ * Hypergeometric2F1[1, 1, -2., 0.5] are ComplexInfinity, audit
+ * Hypergeometric1F1#2 / 2F1#3), and the same for every p and q. The value at
+ * z = 0 is still 1. NULL when there is no unterminated pole. */
+static Expr* hg_lower_pole(const Expr* a, const Expr* b, const Expr* z) {
+    if (hg_is_zero_number(z)) return NULL;
+    int64_t worst = 1, v;                 /* the pole nearest 0: the first zero */
+    for (size_t j = 0; j < b->data.function.arg_count; j++)
+        if (hg_value_nonpos_int(b->data.function.args[j], &v) && (worst == 1 || v > worst))
+            worst = v;
+    if (worst > 0) return NULL;
+    for (size_t i = 0; i < a->data.function.arg_count; i++)
+        if (hg_value_nonpos_int(a->data.function.args[i], &v) && v >= worst)
+            return NULL;                  /* terminates at or before the pole */
+    return expr_new_symbol(SYM_ComplexInfinity);
+}
+
+/* Sign of the real part and zero-ness of the imaginary part of a number
+ * (Integer, BigInt, Rational, Real, MPFR, or Complex of those). */
+static bool hg_number_parts(Expr* v, int* re_sign, bool* im_zero) {
+    Expr *re, *im;
+    if (is_complex(v, &re, &im)) {
+        bool dummy;
+        if (!hg_number_parts(re, re_sign, &dummy)) return false;
+        int is; bool d2;
+        if (!hg_number_parts(im, &is, &d2)) return false;
+        *im_zero = (is == 0);
+        return true;
+    }
+    *im_zero = true;
+    int64_t n, d;
+    if (v->type == EXPR_INTEGER) { *re_sign = (v->data.integer > 0) - (v->data.integer < 0); return true; }
+    if (v->type == EXPR_BIGINT)  { *re_sign = mpz_sgn(v->data.bigint); return true; }
+    if (v->type == EXPR_REAL)    { *re_sign = (v->data.real > 0.0) - (v->data.real < 0.0); return true; }
+#ifdef USE_MPFR
+    if (v->type == EXPR_MPFR)    { *re_sign = mpfr_sgn(v->data.mpfr); return true; }
+#endif
+    if (is_rational(v, &n, &d))  { *re_sign = (n > 0) - (n < 0); return true; }
+    return false;
+}
+
+/* Sign of Gamma(x) for a real x that is not a pole: + for x > 0, and
+ * (-1)^(floor(-x) + 1) on (-n-1, -n). */
+static int hg_gamma_sign(double x) {
+    if (x > 0.0) return 1;
+    return ((long long)floor(-x) % 2 == 0) ? -1 : 1;
+}
+
+/* p+1Fp at z = 1 where its series diverges: s = sum b - sum a with Re s <= 0
+ * and no terminating upper parameter (a lower pole was answered before).
+ * The terms are c_n ~ K n^(-s-1), K = prod Gamma(b) / prod Gamma(a) != 0, and
+ * F(z) ~ K Gamma(-s) (1 - z)^s as z -> 1 (log(1/(1-z)) for s = 0), so:
+ *   Re s < 0, or s = 0:   |F| -> Infinity. When every term is real (each
+ *       non-real parameter has its conjugate on the same side) the partial
+ *       sums run to sign(K) Infinity; otherwise ComplexInfinity.
+ *   Re s = 0, s != 0:     the partial sums (and F(z) as z -> 1) stay bounded
+ *       and oscillate like n^(-i Im s): there is no limit, Indeterminate.
+ * The same answer for an exact 1 and an inexact 1, exact or inexact
+ * parameters, every p: the analysis needs only s and K's sign. NULL when Re s
+ * > 0 (the series converges), the parameters are not numbers, or the call is
+ * not p+1Fp at z = 1. */
+static Expr* hg_unit_point(const Expr* a, const Expr* b, const Expr* z) {
+    size_t p = a->data.function.arg_count, q = b->data.function.arg_count;
+    if (p != q + 1) return NULL;
+    bool one = (z->type == EXPR_INTEGER && z->data.integer == 1) ||
+               (z->type == EXPR_REAL && z->data.real == 1.0);
+#ifdef USE_MPFR
+    one = one || (z->type == EXPR_MPFR && mpfr_cmp_ui(z->data.mpfr, 1) == 0);
+#endif
+    if (!one || p > HGPFQ_UNIT_MAXP) return NULL;
+    double complex pa[HGPFQ_UNIT_MAXP], pb[HGPFQ_UNIT_MAXP];
+    int64_t v;
+    for (size_t i = 0; i < p; i++) {
+        if (!approx_machine(a->data.function.args[i], &pa[i], NULL)) return NULL;
+        if (hg_value_nonpos_int(a->data.function.args[i], &v)) return NULL;   /* polynomial */
+    }
+    for (size_t j = 0; j < q; j++)
+        if (!approx_machine(b->data.function.args[j], &pb[j], NULL)) return NULL;
+    /* s, evaluated (exactly for exact parameters, at the parameters' own
+     * precision otherwise): Re s = 0 must be decided exactly. */
+    Expr** terms = malloc(sizeof(Expr*) * (p + q));
+    for (size_t j = 0; j < q; j++) terms[j] = HG_CP(b->data.function.args[j]);
+    for (size_t i = 0; i < p; i++) terms[q + i] = hg_neg(HG_CP(a->data.function.args[i]));
+    Expr* s = hg_eval(hg_fn(SYM_Plus, terms, p + q));
+    free(terms);
+    int re_sign; bool im_zero;
+    bool known = hg_number_parts(s, &re_sign, &im_zero);
+    expr_free(s);
+    if (!known || re_sign > 0) return NULL;
+    /* Are all terms real? Pair every non-real parameter with its conjugate. */
+    bool real_terms = true;
+    int sign = 1;
+    for (int side = 0; side < 2 && real_terms; side++) {
+        double complex* x = side ? pb : pa;
+        size_t cnt = side ? q : p;
+        bool used[HGPFQ_UNIT_MAXP] = { false };
+        for (size_t i = 0; i < cnt && real_terms; i++) {
+            if (used[i]) continue;
+            if (cimag(x[i]) == 0.0) { sign *= hg_gamma_sign(creal(x[i])); continue; }
+            bool found = false;
+            for (size_t j = i + 1; j < cnt && !found; j++)
+                if (!used[j] && creal(x[j]) == creal(x[i]) && cimag(x[j]) == -cimag(x[i]))
+                    used[j] = found = true;       /* Gamma(x) Gamma(conj x) > 0 */
+            real_terms = found;
+        }
+    }
+    if (re_sign == 0 && !im_zero) return expr_new_symbol(SYM_Indeterminate);
+    if (!real_terms) return expr_new_symbol(SYM_ComplexInfinity);
+    if (sign > 0) return expr_new_symbol(SYM_Infinity);
+    return hg_fn(SYM_Times, (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2);
+}
+
 /* True if z is (near) a non-positive integer -- a lower-parameter pole. */
 static bool near_nonpos_int(double complex z) {
     if (fabs(cimag(z)) > 1e-9) return false;
@@ -1244,30 +1404,6 @@ static Expr* hgpfq_demote_to_machine(Expr* e) {
 /*  Numeric dispatch                                                   */
 /* ------------------------------------------------------------------ */
 
-/* The value at z = 1 of a p+1Fp whose series diverges there (Re s <= 0,
- * s = sum b - sum a): the terms behave like K n^(-s-1), K = prod Gamma(b) /
- * prod Gamma(a), so for real parameters the sum runs to sign(K) Infinity;
- * otherwise ComplexInfinity. NULL when Re s > 0 (the series converges; its
- * value was not obtained) or K = 0 (a terminating series). */
-static Expr* hg_unit_divergence(const double complex* ac, size_t p,
-                                const double complex* bc, size_t q, bool all_real) {
-    double complex s = 0.0;
-    for (size_t j = 0; j < q; j++) s += bc[j];
-    for (size_t i = 0; i < p; i++) s -= ac[i];
-    if (creal(s) > 0.0) return NULL;
-    if (!all_real) return expr_new_symbol(SYM_ComplexInfinity);
-    int sign = 1;
-    for (size_t j = 0; j < q; j++) if (tgamma(creal(bc[j])) < 0.0) sign = -sign;
-    for (size_t i = 0; i < p; i++) {
-        double g = tgamma(creal(ac[i]));
-        if (!isfinite(g)) return NULL;            /* a pole of Gamma(a): K = 0 */
-        if (g < 0.0) sign = -sign;
-    }
-    if (sign > 0) return expr_new_symbol(SYM_Infinity);
-    return expr_new_function(expr_new_symbol(SYM_Times),
-                             (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2);
-}
-
 static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
     size_t p = a->data.function.arg_count;
     size_t q = b->data.function.arg_count;
@@ -1368,10 +1504,8 @@ static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
      * continuation of the ODE near |z| = 1, the Hurwitz-zeta tail at z = 1),
      * principal branch with the cut from below as for 2F1 above. A machine
      * call that reached here (the machine kernel declined: e.g. an MPFR
-     * parameter beside a machine z) answers a machine number. At z = 1 with
-     * Re(sum b - sum a) <= 0 the series diverges: the signed Infinity for real
-     * parameters (the sign of prod Gamma(b)/prod Gamma(a), the coefficient of
-     * the divergent n^(-s-1) tail), ComplexInfinity otherwise. */
+     * parameter beside a machine z) answers a machine number. z = 1 with
+     * Re(sum b - sum a) <= 0 never reaches here (hg_unit_point). */
 #ifdef USE_MPFR
     if (p == q + 1 && q >= 2 && cabs(zc) >= 1.0 - 1e-12) {
         long gov = numeric_min_inexact_bits(z);
@@ -1389,7 +1523,6 @@ static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
             Expr* dn = hgpfq_demote_to_machine(v);
             if (dn) { expr_free(v); v = dn; }
         }
-        if (!v && zc == 1.0) v = hg_unit_divergence(ac, p, bc, q, all_real);
         if (v) { free(ac); free(bc); return v; }
     }
 #endif
@@ -1623,7 +1756,16 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
         return lst;
     }
 
-    /* (2a) z an inexact 1 with exact parameters: z = 1 is the boundary point
+    /* (2a) A lower parameter at a non-positive integer (exact or inexact)
+     * that no upper parameter terminates first: ComplexInfinity. Then z = 1
+     * (exact or inexact) where the p+1Fp series diverges: the signed or
+     * complex Infinity, or Indeterminate for a bounded oscillation. Both ahead
+     * of every closed form, which would otherwise divide by zero at the point
+     * (2F1(1/2, 1; 1/2; 1) cancels to (1 - z)^-1: Power::infy). */
+    { Expr* r = hg_lower_pole(a, b, z); if (r) return r; }
+    { Expr* r = hg_unit_point(a, b, z); if (r) return r; }
+
+    /* (2a') z an inexact 1 with exact parameters: z = 1 is the boundary point
      * where the series diverges when Re[sum b - sum a] <= 0, and the exact
      * call there knows it (2F1(1, 1; 2; 1) = Infinity); the inexact call
      * names the same point, so it answers the same infinity rather than the
@@ -1656,32 +1798,6 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
     {
         Expr* m = hg_machine_pfq(a, b, z);
         if (m) return m;
-    }
-
-    /* (2c) A lower parameter at a non-positive integer -n is a pole: the
-     * coefficient of z^(n+1) divides by (b)_(n+1) = 0 -- unless an upper
-     * parameter -m with m <= n ends the series first (that polynomial is
-     * try_terminate's). Hypergeometric1F1[1, 0, z] and Hypergeometric2F1[1,
-     * 1, -2, 0.5] are ComplexInfinity (audit Hypergeometric1F1#2,
-     * Hypergeometric2F1#3); the value at z = 0 is still 1. */
-    if (!(z->type == EXPR_INTEGER && z->data.integer == 0)) {
-        /* the first zero denominator comes from the pole nearest 0 */
-        int64_t worst = 1;
-        for (size_t j = 0; j < b->data.function.arg_count; j++) {
-            Expr* bj = b->data.function.args[j];
-            if (bj->type == EXPR_INTEGER && bj->data.integer <= 0 &&
-                (worst == 1 || bj->data.integer > worst))
-                worst = bj->data.integer;
-        }
-        if (worst <= 0) {
-            bool terminates = false;
-            for (size_t i = 0; i < a->data.function.arg_count && !terminates; i++) {
-                Expr* ai = a->data.function.args[i];
-                terminates = ai->type == EXPR_INTEGER && ai->data.integer <= 0 &&
-                             ai->data.integer >= worst;
-            }
-            if (!terminates) return expr_new_symbol(SYM_ComplexInfinity);
-        }
     }
 
     /* (2d) 1F1(a; b; z) as z -> +Infinity, exact real a and b: Kummer's

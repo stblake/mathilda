@@ -324,6 +324,60 @@ static void test_pfq_continuation_unit(void) {
     assert_eval_eq("HypergeometricPFQ[{1. + I, 1.2, 1.3}, {2., 1.4}, 1.]", "ComplexInfinity", 0);
 }
 
+/* z = 1 where the p+1Fp series diverges (Re s <= 0, s = sum b - sum a): the
+ * same answer for exact and inexact z and parameters, every p. Real terms
+ * (each non-real parameter beside its conjugate) run to sign(K) Infinity, K =
+ * prod Gamma(b)/prod Gamma(a); otherwise ComplexInfinity; Re s = 0 with s != 0
+ * is a bounded oscillation (n^(-1 - i Im s) terms), Indeterminate. No message
+ * (2F1(1/2, 1; 1/2; 1) used to cancel to (1 - z)^-1 and emit Power::infy). */
+static void test_unit_point_divergence(void) {
+    const char* ci[] = {
+        "Hypergeometric2F1[1/2 + I, 1, 1/2, 1.]", "Hypergeometric2F1[1/2 + I, 1, 1/2, 1]",
+        "Hypergeometric2F1[1/2 + I, 1, 1/2, 1.`30]", "Hypergeometric2F1[0.5 + I, 1., 0.5, 1.]",
+        "Hypergeometric2F1[1/2 + I, 1/2, 1 + I, 1.]",         /* s = 0, complex terms */
+        "HypergeometricPFQ[{1/2 + I, 2, 1}, {1, 1}, 1]" };
+    for (size_t i = 0; i < sizeof ci / sizeof *ci; i++) {
+        char buf[256];
+        snprintf(buf, sizeof buf, "Check[%s, msg]", ci[i]);
+        assert_eval_eq(buf, "ComplexInfinity", 0);
+    }
+    assert_eval_eq("Check[Hypergeometric2F1[1/2, 1, 1/2, 1], msg]", "Infinity", 0);
+    assert_eval_eq("Hypergeometric2F1[3/2, 1, 1/2, 1.]", "Infinity", 0);
+    assert_eval_eq("Hypergeometric2F1[1/2, 1/2, 1, 1.]", "Infinity", 0);           /* s = 0 */
+    assert_eval_eq("Hypergeometric2F1[1 + I, 1 - I, 1/2, 1.]", "Infinity", 0);     /* conjugates */
+    assert_eval_eq("Hypergeometric2F1[1/2 + I, 1/2 - I, 1, 1]", "Infinity", 0);
+    assert_eval_eq("Hypergeometric2F1[-1/2, 1, -19/14, 1.]", "-Infinity", 0);     /* K < 0 */
+    assert_eval_eq("Hypergeometric2F1[1, 2, 3. + I, 1.]", "Indeterminate", 0);
+    assert_eval_eq("Hypergeometric2F1[1/2 + I, 1/2, 1 + 2 I, 1]", "Indeterminate", 0);
+    assert_eval_eq("HypergeometricPFQ[{1, 1, 1}, {2, 1 + I}, 1.]", "Indeterminate", 0);
+    /* the convergent side is untouched */
+    assert_eval_eq("Hypergeometric2F1[1, 1, 3, 1.]", "2.0", 0);
+    close30("Gamma[2 + I]/(Gamma[3/2 + I] Gamma[3/2])",
+            "Hypergeometric2F1[1/2 + I, 1/2, 2 + I, 1`40]");
+    /* terminating: a polynomial at z = 1 */
+    assert_eval_eq("Hypergeometric2F1[-2, 1, -5/2, 1]", "7/3", 0);   /* Chu-Vandermonde */
+}
+
+/* A lower parameter at a non-positive integer, exact or inexact, is a pole
+ * (ComplexInfinity) unless an upper -m with m <= n terminates the series
+ * first; for every pFq and the 0F1/1F1/2F1 heads, at every precision. */
+static void test_inexact_lower_pole(void) {
+    const char* ci[] = {
+        "HypergeometricPFQ[{1, 2, 3}, {-1., 4}, 0.5]", "HypergeometricPFQ[{1, 2}, {-1., 4}, 0.5]",
+        "HypergeometricPFQ[{-3., 2, 3}, {-2., 4}, 0.5]", "Hypergeometric1F1[1, -2.`30, 0.5]",
+        "Hypergeometric0F1[-1.`20, 2]", "Hypergeometric2F1[1, 2, -1.`25, 0.5`25]",
+        "Hypergeometric2F1[1, 2, -1., 0.5]", "Hypergeometric1F1[1, -2., 0.5]",
+        "Hypergeometric0F1[-2., 0.5]", "HypergeometricPFQ[{1}, {-1.}, x]" };
+    for (size_t i = 0; i < sizeof ci / sizeof *ci; i++)
+        assert_eval_eq(ci[i], "ComplexInfinity", 0);
+    assert_eval_eq("HypergeometricPFQ[{-1., 2, 3}, {-1., 4}, 0.5]", "1.75", 0);
+    assert_eval_eq("HypergeometricPFQ[{-1, 2, 3}, {-2., 4}, 0.5]", "1.375", 0);
+    assert_eval_eq("Hypergeometric2F1[-1., 2, -1., 0.5]", "2.0", 0);
+    assert_eval_eq("Hypergeometric1F1[1, -2., 0.]", "1.0", 0);
+    /* near a pole is not a pole */
+    assert_eval_eq("Abs[Hypergeometric1F1[1, -2.0000001, 0.5]] > 10^5", "True", 0);
+}
+
 /* The surfaces agree bit for bit: scalar, packed List, NDArray, Compile[]. */
 static void test_pfq_continuation_surfaces(void) {
     assert_eval_eq(
@@ -365,6 +419,8 @@ int main(void) {
     TEST(test_pfq_continuation_2f1_reduction);
     TEST(test_pfq_continuation_unit);
     TEST(test_pfq_continuation_surfaces);
+    TEST(test_unit_point_divergence);
+    TEST(test_inexact_lower_pole);
     TEST(test_derivative);
     printf("All HypergeometricPFQ tests passed.\n");
     return 0;

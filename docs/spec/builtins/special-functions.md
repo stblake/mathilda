@@ -1622,13 +1622,36 @@ HypergeometricPFQ[{a1,…,ap}, {b1,…,bq}, z]
   distance to `{0, 1}`, each step a transition matrix with arb error balls;
   at `z = 1` with `Re(Σb − Σa) > 0` the series plus its tail from Stirling's
   expansion of the term summed with `HurwitzZeta` (`3F2(a,b,c; 1+a−b, 1+a−c; 1)`
-  matches Dixon to 30 digits), and with `Re(Σb − Σa) <= 0` the signed `Infinity`
-  for real parameters (`ComplexInfinity` otherwise). The cut `(1, ∞)` is taken
+  matches Dixon to 30 digits); `Re(Σb − Σa) <= 0` is the divergence rule below.
+  The cut `(1, ∞)` is taken
   from below, as for `2F1`: `HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, 2.]` is
   `PolyLog[2, 2 - 0 I]/2 = 1.2337 - 1.08879 I`. The scalar, packed, NDArray and
   `Compile[]` surfaces reach the same helper (bit-identical). Verified against
   `Li_n(z)/z`, the Euler integral at `WorkingPrecision -> 40` (on the cut too,
   split at `t = 1/z`), and `3F2(a, b, d; c, d; z) = 2F1(a, b; c; z)`.
+- **Poles and the point `z = 1`, ahead of every closed form** (`hg_lower_pole`,
+  `hg_unit_point` in `hypergeopfq.c`), one rule for exact and inexact
+  parameters and every `p`, `q` (so `0F1`/`1F1`/`2F1` too):
+  - a lower parameter whose *value* is a non-positive integer `−n` — `-1`, `-1.`,
+    ``-1.`30``, `-1. + 0. I` — is a pole: `ComplexInfinity`, unless an upper
+    parameter `−m` with `m <= n` terminates the series first (then the
+    polynomial): `HypergeometricPFQ[{1, 2, 3}, {-1., 4}, 0.5]` is
+    `ComplexInfinity`, `HypergeometricPFQ[{-1., 2, 3}, {-1., 4}, 0.5]` is `1.75`.
+    The test is equality, not nearness (`-2.0000001` is an ordinary parameter).
+    `z = 0` is still `1`.
+  - `p == q+1` at `z = 1` (exact `1`, `1.` or an MPFR 1) with `s = Σb − Σa`,
+    `Re s <= 0`, not terminating: the terms are `c_n ~ K n^(−s−1)`,
+    `K = ∏Γ(b)/∏Γ(a)`. `Re s < 0` or `s = 0` (the logarithmic case) diverge:
+    `sign(K) Infinity` when every term is real (each non-real parameter has its
+    conjugate on the same side: `Hypergeometric2F1[1 + I, 1 - I, 1/2, 1.]` is
+    `Infinity`, `Hypergeometric2F1[-1/2, 1, -19/14, 1.]` is `-Infinity`), else
+    `ComplexInfinity` (`Hypergeometric2F1[1/2 + I, 1, 1/2, 1.]`). `Re s = 0`,
+    `s != 0` is a bounded oscillation — partial sums and `F(z)` as `z → 1` move
+    like `n^(−i Im s)` with no limit — so `Indeterminate`
+    (`Hypergeometric2F1[1, 2, 3. + I, 1.]`). `s` is decided exactly for exact
+    parameters. No message: `Hypergeometric2F1[1/2, 1, 1/2, 1]` used to cancel to
+    `(1 − z)^−1` and emit `Power::infy`; the complex-parameter 2F1 at `1.`
+    returned `Indeterminate` with `Power::infy`, later stayed unevaluated.
 - **Machine precision: one raw-`double` kernel** (`sf_machine_hyper.c`), real and
   complex (raw re/im), answering every machine-precision call — exact
   (Integer / Rational) parameters included — *before* the exact rewrites, so the
