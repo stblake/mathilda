@@ -388,6 +388,9 @@ typedef struct {
     int ready;
     /* the radical function field's generator table (RnTab), or NULL */
     void* rad;
+    /* the canonical form (nfrat_canonical): a constant input is accepted and
+     * a Root power past the degree is reduced in K like any other constant */
+    int canon;
 } Nr;
 
 typedef struct {
@@ -1033,8 +1036,11 @@ static int nr_scan(const Expr* e, Nr* N, size_t* acap) {
         e->data.function.args[1]->type == EXPR_INTEGER) {
         /* Together / Cancel do not reduce a Root power modulo its polynomial
          * (the reference keeps Root[f, k]^5 as written); the field arithmetic
-         * here would, so such an input is left to the generator paths. */
-        if (head_is(e->data.function.args[0], SYM_Root) && !nr_root_power_ok(e)) return 0;
+         * here would, so such an input is left to the generator paths.  The
+         * canonical form reduces it: that is its contract (every constant
+         * reduced in K), and a caller deciding equality in K(x) by it needs
+         * Root[f, k]^deg(f) to meet its reduced spelling. */
+        if (!N->canon && head_is(e->data.function.args[0], SYM_Root) && !nr_root_power_ok(e)) return 0;
         return nr_scan(e->data.function.args[0], N, acap);
     }
     /* The radical function field (nfrat_radical_normal_form): a radical of a
@@ -1133,13 +1139,15 @@ static int nr_scan_ext(const Expr* ext, Nr* N, size_t* acap) {
 
 static int nr_setup_field(Nr* N);
 
-/* allow_const: an expression with no variable is accepted (the canonical
- * form of a constant; Together / Cancel leave numbers to the evaluator). */
-static int nr_setup_ex(Nr* N, const Expr* e, const Expr* ext, int allow_const) {
+/* canon: the canonical form (nfrat_canonical).  An expression with no
+ * variable is accepted (Together / Cancel leave numbers to the evaluator),
+ * and so is an unreduced Root power (Together / Cancel keep it as written). */
+static int nr_setup_ex(Nr* N, const Expr* e, const Expr* ext, int canon) {
     memset(N, 0, sizeof *N);
+    N->canon = canon;
     size_t acap = 0;
     if (!nr_scan(e, N, &acap) || !nr_scan_ext(ext, N, &acap) || N->na == 0 ||
-        (N->ngens == 0 && !allow_const))
+        (N->ngens == 0 && !canon))
         return 0;
     return nr_setup_field(N);
 }

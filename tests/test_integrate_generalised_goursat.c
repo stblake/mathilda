@@ -233,6 +233,17 @@ static void test_cubic_field(void) {
      * unevaluated integral -- never an unverified closed form */
     check_eq("If[FreeQ[gg$rc[\"Antiderivative\"], GeneralisedGoursat`Private`ggIntegral],"
              " GeneralisedGoursat`GoursatVerify[gg$rc, gg$Fc, t], True]", "True");
+    /* j = 0 and an irreducible resolvent (R = t^3 + 2, stress_11
+     * sqrt-nonelementary #10): the piece over Q(Root[2 + #^3 &, 1]) is
+     * computed.  The descent's invariance test compared field elements that
+     * carried Root[..]^5, which the canonical form declined to reduce, so the
+     * piece failed with "descend: not invariant" and the certified partial
+     * answer carried an unevaluated integral */
+    run("gg$Fn = (5616 - 26880 t + 27504 t^2 + 2952 t^3 - 10200 t^4 + 1152 t^5 + 72 t^6 - 1080 t^7"
+        " - 225 t^8)/(2064 - 3200 t + 2064 t^3 - 1400 t^4 + 516 t^6 + 100 t^7)");
+    reduce("gg$Fn", "t^3 + 2", "1/2", "non-elementary");
+    check_eq("FreeQ[GeneralisedGoursat`GoursatReduce[gg$Fn, t^3 + 2, t, 1/2][\"Antiderivative\"],"
+             " GeneralisedGoursat`Private`ggIntegral]", "True");
     /* the V4-invariant part of 1/(t-2) is of the third kind: undecided */
     check_eq("GeneralisedGoursat`GoursatReduce[1/(t - 2), t^4 + t + 1, t, 1/2][\"Status\"]",
              "\"undecided\"");

@@ -470,6 +470,19 @@ static void test_numberfield_canonical_and_apart(void) {
     run_true("Module[{e = (k + 2^(1/3) t)/(k^2 - 2^(2/3) t^2)}, "
              "PossibleZeroQ[Internal`NumberFieldCanonical[e] - e]]");
     run_true("Internal`NumberFieldCanonical[x + 1] === $Failed");
+    /* a Root power past the degree is reduced in K (it was $Failed: the scan
+     * kept Together's rule of leaving Root[f, k]^5 as written, so the
+     * GeneralisedGoursat descent over Q(Root[2 + #^3 &, 1]) could not see its
+     * own quotient was invariant and left the cubic-field piece unevaluated) */
+    run_true("With[{r = Root[2 + #1^3 &, 1]}, Internal`NumberFieldCanonical[x + r^5] === x - 2 r^2]");
+    run_true("With[{r = Root[2 + 3 #1 + #1^3 &, 1]}, "
+             "Internal`NumberFieldCanonical[x + r^5] === 6 + x + 9 r - 2 r^2]");
+    run_true("With[{r = Root[2 + #1^3 &, 1]}, "
+             "Internal`NumberFieldCanonical[(x^3 + 2)/(x + r^4/2)] === x^2 + r x + r^2]");
+    run_true("With[{r = Root[2 + #1^3 &, 1]}, "
+             "Internal`NumberFieldCanonical[(x^2 + r x + r^2) - (x^3 + 2)/(x - r^7/4)] === 0]");
+    /* ... while Cancel keeps it as written */
+    run_true("With[{r = Root[2 + #1^3 &, 1]}, !FreeQ[Cancel[x + r^5], r^5]]");
     /* Apart over Q(I, Sqrt[3]): reduced coefficients (was 110 leaves of 100-digit
      * numbers) and the same function */
     run_true("Module[{h = ((1302 - 1652 I Sqrt[3]) (-27 u + 10 I Sqrt[3] u + 49 u^4))/((143 + 180 I Sqrt[3])"
