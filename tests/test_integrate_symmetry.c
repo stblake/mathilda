@@ -195,6 +195,10 @@ static void test_piecewise_nested_and_family(void) {
     check_eq("Integrate[x^2 HeavisidePi[x/3], {x, -2, 2}]", "9/4");
     check_eq("Integrate[UnitBox[x, 2 x], {x, -1, 1}]", "1/2");
     check_eq("Integrate[Clip[x, {0, 1}], {x, -1, 2}]", "3/2");
+    /* a piece on x <= 0 is reflected x -> -x; the -x it substituted leaked */
+    assert_eval_leak_free("Integrate[Abs[Abs[x] - 1], {x, -2, 2}]");
+    assert_eval_leak_free("Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}]");
+    assert_eval_leak_free("Integrate[x^2 HeavisidePi[x/3], {x, -2, 2}]");
 }
 
 /* King's averaging over the exponential field: h = f(x) + f(a+b-x) is

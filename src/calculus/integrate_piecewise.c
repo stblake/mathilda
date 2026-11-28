@@ -765,7 +765,9 @@ static Expr* integrate_piece(const Expr* piece, const Expr* x,
     const Expr* ip = piece; const Expr* ix = x; const Expr* ip_lo = p; const Expr* ip_hi = q;
     Expr* rpiece = NULL; Expr* rlo = NULL; Expr* rhi = NULL;
     if (refine_true(mk_fn2("LessEqual", cp(q), expr_new_integer(0)), as)) {
-        rpiece = subst(piece, x, neg_of(cp(x)));
+        Expr* negx = neg_of(cp(x));            /* subst borrows its value */
+        rpiece = subst(piece, x, negx);
+        expr_free(negx);
         rlo = eval_take(neg_of(cp(q)));
         rhi = eval_take(neg_of(cp(p)));
         ip = rpiece; ip_lo = rlo; ip_hi = rhi;
