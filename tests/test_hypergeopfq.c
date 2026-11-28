@@ -171,6 +171,18 @@ static void test_numeric_mpfr(void) {
     /* 35-digit request: prefix must match. */
     assert_eval_startswith("N[HypergeometricPFQ[{1,1},{3,3,3},2],35]",
                            "1.0789");
+    /* A deep cancellation (~ |z|/ln 2 = 41200 bits) is still summed by arb:
+     * 2x/Sqrt[Pi] 2F2(1/2, 1/2; 3/2, 3/2; -x^2) = Int_0^x Erf[t]/t dt
+     * ~ Log[x] + Log[2] + EulerGamma/2, which gives 0.032049 at x = 169. */
+    assert_eval_startswith("N[HypergeometricPFQ[{1/2,1/2},{3/2,3/2},-13^4],30]",
+                           "0.03204918398070204");
+    /* Past the arb ladder's last rung (estimated loss 120500 bits > 65536)
+     * the series declines at once instead of climbing every rung first
+     * (16 s before; PossibleZeroQ paid it on every sample). */
+    assert_eval_eq("Head[N[HypergeometricPFQ[{1/2,1/2},{3/2,3/2},-17^4],30]]",
+                   "HypergeometricPFQ", 0);
+    assert_eval_eq("First[Timing[N[HypergeometricPFQ[{1/2,1/2},{3/2,3/2},-17^4],30]]] < 2",
+                   "True", 0);
 }
 
 static void test_convergence_gate(void) {

@@ -1108,6 +1108,25 @@ static Expr* hgpfq_mpfr_sum_g(const Expr* z, Expr* a, Expr* b,
         for (size_t j = 0; j < q; j++)
             r /= hypot(mpfr_get_d(bc[j].re, MPFR_RNDN) + K, mpfr_get_d(bc[j].im, MPFR_RNDN));
         if (!terminating && !(r < 1.0)) failed = true;
+        /* The same for the cancellation.  For p <= q the terms peak at
+         * k* ~ |z|^(1/nu), nu = q - p + 1, near 2^(nu k* / ln 2), and the value
+         * grows only like exp(nu Re z^(1/nu)) (or algebraically when that
+         * is negative), so ~ nu |z|^(1/nu) (1 - max(0, cos(arg z/nu)))/ln 2
+         * bits cancel: 5818 for 2F2(1/2, 1/2; 3/2, 3/2; -4033) (measured
+         * ~5800).  Past the arb ladder's last rung (NB_PFQ_MAX_WP = 65536
+         * working bits) neither the MPFR series (capped at
+         * HGPFQ_MPFR_MAX_LOSS) nor arb can carry it, and the arb ladder would
+         * climb four rungs of ~k* terms first: 16 s to decline 2F2(1/2, 1/2;
+         * 3/2, 3/2; -17^4) (estimate 120500 bits), so PossibleZeroQ of the
+         * Erf[x^2]/x antiderivative x^2 2F2(..; -x^4) spent a minute on its
+         * samples.  Decline at once. */
+        if (!terminating && !failed && p <= q) {
+            double zr = mpfr_get_d(zc.re, MPFR_RNDN), zi = mpfr_get_d(zc.im, MPFR_RNDN);
+            double nu = (double)(q - p + 1);
+            double c = cos(atan2(zi, zr) / nu);
+            double loss = nu * pow(hypot(zr, zi), 1.0 / nu) * (1.0 - (c > 0.0 ? c : 0.0)) / M_LN2;
+            if (loss > 65536.0) failed = true;
+        }
     }
     for (; k < HGPFQ_MPFR_MAX_TERMS && !failed; k++) {
         /* fac = z / (k+1) * prod(a_i + k) / prod(b_j + k) */
