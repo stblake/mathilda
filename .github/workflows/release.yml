@@ -109,7 +109,7 @@ jobs:
             libsuitesparse-dev libarpack2-dev \
             libx11-dev xvfb xauth libgl1-mesa-dri libglx-mesa0 \
             latexmk biber texlive-latex-recommended texlive-latex-extra \
-            texlive-fonts-recommended texlive-fonts-extra texlive-bibtex-extra
+            texlive-fonts-recommended texlive-fonts-extra texlive-bibtex-extra lmodern
           # The book's code font; fail here rather than deep in a LaTeX log.
           kpsewhich inconsolata.sty || { echo "::error::inconsolata.sty not found"; exit 1; }
 
