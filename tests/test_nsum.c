@@ -87,10 +87,11 @@ static void test_infinite_monotone(void) {
  * this and route straight to partial-sum extrapolation with enough head terms.
  * References: prime zeta P(2)=0.4522474200…, P(4)=0.0769931397…. */
 static void test_integer_only_summand(void) {
-    /* Convergent prime-zeta: slow, irregular tail — a few digits, not a wild miss
-     * (the pre-fix Euler–Maclaurin fallback gave 0.4485). */
-    ASSERT_CLOSE("NSum[1./Prime[n]^2,{n,1,Infinity}]", "0.4522474200410655", 2e-3);
-    ASSERT_CLOSE("NSum[1/Prime[n]^4,{n,1,Infinity}]", "0.0769931397642468", 1e-6);
+    /* Convergent prime zeta: the tail through the Euler product (ns_prime_zeta),
+     * to machine accuracy (it was 0.452219 with NSum::accgl, and before that the
+     * Euler–Maclaurin fallback gave 0.4485). */
+    ASSERT_CLOSE("NSum[1./Prime[n]^2,{n,1,Infinity}]", "0.4522474200410655", 1e-14);
+    ASSERT_CLOSE("NSum[1/Prime[n]^4,{n,1,Infinity}]", "0.0769931397642468", 1e-15);
     /* Another integer-only head, fast-converging. */
     ASSERT_CLOSE("NSum[1./(n PartitionsP[n]),{n,1,Infinity}]", "1.4815", 1e-3);
     /* The continuous sibling must still take Euler–Maclaurin and be exact. */
@@ -526,6 +527,54 @@ static void test_nonsmooth_honest(void) {
     free(s);
 }
 
+/* Prime-indexed summands g(Prime[k]) (ns_prime_zeta): the head summed, the
+ * tail sum_(p > p_K) g(p) written through the prime zeta function
+ * P_K(s) = sum_n mu(n)/n log(zeta(n s) prod_(p <= p_K) (1 - p^-ns)).  The
+ * reference values are the textbook series P(s) = sum_n mu(n)/n log zeta(n s)
+ * (K = 0, an independent route) at 40+ digits. */
+static void test_prime_zeta(void) {
+    /* the audit case: 0.452219 with NSum::accgl before */
+    char* s = eval_str("Check[Abs[NSum[1/Prime[k]^2, {k, 1, Infinity}]"
+                       " - 0.452247420041065498506543364832] < 10^-15, warned]");
+    ASSERT_STR_EQ(s, "True");
+    free(s);
+    /* real, rational and machine exponents; a later lower bound */
+    ASSERT_CLOSE("NSum[1/Prime[k]^3, {k, 1, Infinity}]", "0.17476263929944353642", 1e-15);
+    ASSERT_CLOSE("NSum[Prime[k]^-1.5, {k, 1, Infinity}]", "0.84956268362156644635", 1e-14);
+    ASSERT_CLOSE("NSum[1/Prime[k]^(11/10), {k, 1, Infinity}]", "2.1088436903320927055", 1e-14);
+    ASSERT_CLOSE("NSum[1/Prime[k]^2, {k, 5, Infinity}]", "0.030728145664648264946", 1e-16);
+    ASSERT_CLOSE("NSum[1/Prime[k]^2, {k, 1000, Infinity}]",
+                 "0.0000127169261660198104197", 1e-18);
+    /* linear combinations, complex coefficients */
+    ASSERT_CLOSE("NSum[3/Prime[k]^2 + I/Prime[k]^4, {k, 1, Infinity}]",
+                 "1.3567422601231964955 + 0.076993139764246844943 I", 1e-14);
+    /* g analytic in 1/p: through its series, measured at the first tail prime
+     * (sum_p 1/(p^2 - 1) = sum_m P(2 m); sum_p -Log[1 - p^-2] = Log[zeta(2)]) */
+    ASSERT_CLOSE("NSum[1/(Prime[k]^2 - 1), {k, 1, Infinity}]", "0.55169329765699918444", 1e-14);
+    ASSERT_CLOSE("NSum[-Log[1 - 1/Prime[k]^2], {k, 1, Infinity}]", "Log[Pi^2/6]", 1e-14);
+    /* arbitrary precision */
+    s = eval_str("Abs[NSum[1/Prime[k]^2, {k, 1, Infinity}, WorkingPrecision -> 40]"
+                 " - 0.4522474200410654985065433648322479341732313432`50] < 10^-38");
+    ASSERT_STR_EQ(s, "True");
+    free(s);
+    /* not this route: an exponent with no value stays unevaluated */
+    s = eval_str("Head[Quiet[NSum[1/Prime[k]^s, {k, 1, Infinity}]]]");
+    ASSERT_STR_EQ(s, "NSum");
+    free(s);
+    /* a series in 1/p whose radius barely reaches the tail (a pole at
+     * p = 1000, the tail from 1223 on): the order doubles and the head grows
+     * until the measured truncation holds, with each P_K(2 m) carried to the
+     * bits its coefficient 10^(6 (m - 1)) needs.  The reference: the primes to
+     * Prime[10^5] summed directly, the rest as sum_m 10^(6 (m-1)) (P(2 m) - head). */
+    ASSERT_CLOSE("NSum[1/(Prime[k]^2 - 1000^2), {k, 200, Infinity}]",
+                 "0.00014673452938383891188", 1e-18);
+    /* not analytic in 1/p (a Log[p]): left to the integer-only route, which
+     * says it misses the goal rather than claim the digits */
+    s = eval_str("Check[NSum[Log[Prime[k]]/Prime[k]^2, {k, 1, Infinity}]; ok, warned, NSum::accgl]");
+    ASSERT_STR_EQ(s, "warned");
+    free(s);
+}
+
 /* Step-function and digit-length summands (nsum_blocks.c).  A summand defined
  * through Round[n] has values off the integers but is a staircase there, so
  * Euler–Maclaurin saw the jumps: 1/Round[n]^2 came back 1.62533 (Pi^2/6 =
@@ -681,7 +730,8 @@ static void test_memory_loop(void) {
         "NSum[1/2^i,{i,0,Infinity,2}]",
         "NSum[(-1)^n (2/n)^k/k^2,{n,2,Infinity},{k,1,n}]",
         "NSum[1/i^2,{i,1,Infinity},WorkingPrecision->30]",
-        "NSum[1./Prime[i]^2,{i,1,Infinity}]",   /* integer-only: continuity probe */
+        "NSum[1./Prime[i]^2,{i,1,Infinity}]",   /* prime zeta: power terms */
+        "NSum[1/(Prime[i]^2-1),{i,1,Infinity}]", /* prime zeta: series in 1/p */
         "NSum[Sin[n]/n,{n,1,Infinity}]",        /* phase split, Abel–Plana */
         "NSum[(-1)^n Log[n]/n,{n,1,Infinity}]", /* phase split, CVZ */
         "NSum[1/(n Log[n]^2),{n,2,Infinity}]",  /* log-substituted tail */
@@ -796,6 +846,7 @@ int main(void) {
     TEST(test_trig_oscillatory);
     TEST(test_dirichlet_series);
     TEST(test_nonsmooth_honest);
+    TEST(test_prime_zeta);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
     TEST(test_bessel_oscillatory);

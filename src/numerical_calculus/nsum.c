@@ -3583,6 +3583,407 @@ static Expr* ns_dirichlet(Expr* body, const char* var, Expr* imin, Expr* di,
 }
 
 /* ------------------------------------------------------------------ *
+ *  Prime-indexed summands: the prime zeta function                    *
+ * ------------------------------------------------------------------ *
+ *
+ * A summand g(Prime[k]) is a function of the k-th prime, which has no smooth
+ * extension in k: Prime[k + 1/2] is not a number, the gaps p_(k+1) - p_k are
+ * irregular, and the tail sum_(p > N) p^-s decays like N^(1-s)/log N with an
+ * arithmetic remainder that no partial-sum transform models.  The integer-only
+ * route (ns_integer_only) can then only extrapolate, and stops at a few digits
+ * with NSum::accgl (NSum[1/Prime[k]^2, ...] was 0.452219 for P(2) =
+ * 0.4522474200...).  But the tail has an exact, fast-converging representation
+ * through the Euler product: for real s > 1 and the primes above p_K,
+ *
+ *     P_K(s) = sum_(p > p_K) p^-s = sum_(n >= 1) mu(n)/n log zeta_K(n s),
+ *     zeta_K(s) = zeta(s) prod_(p <= p_K) (1 - p^-s),
+ *
+ * (Moebius inversion of log zeta_K(s) = sum_m P_K(m s)/m), whose n-th term is
+ * ~ p_(K+1)^(-n s): with p_K >= 997 every term gains ~10 s bits.  So
+ *
+ *     sum_(k >= imin) g(p_k) = sum_(k = imin)^K g(p_k)  +  sum_(k > K) g(p_k),
+ *
+ * the head summed exactly, and the tail written through P_K:
+ *   - g(p) = sum_j c_j p^(-s_j) (after Expand, numeric c_j, real s_j > 1): the
+ *     tail is sum_j c_j P_K(s_j) -- exact, for any real exponents;
+ *   - otherwise g analytic in t = 1/p at t = 0: Series[g(1/t), {t, 0, M}] =
+ *     sum_i c_i t^(e_i) with every e_i > 1, so the tail is sum_i c_i P_K(e_i)
+ *     (1/(p^2 - 1), Log[1 - 1/p^2], ...).  The truncation is MEASURED, not
+ *     assumed: the truncated series must reproduce g(p_(K+1)) -- the largest
+ *     t any tail term sees -- to the working precision, else decline.
+ * A summand with Prime[k] and k elsewhere (k/Prime[k]^3), or a term that
+ * diverges (s_j <= 1), is left to the other routes. */
+
+#ifdef USE_MPFR
+#define NS_PZ_HEAD      168       /* primes <= 997 summed in the head        */
+#define NS_PZ_MAX_K     200000    /* lower bound cap (sieve to ~2.8e6)       */
+#define NS_PZ_MAX_TERMS 160       /* power terms / series coefficients       */
+
+/* Copy of e with every Prime[var] replaced by the symbol p; NULL when var
+ * occurs anywhere else.  *hit counts the replacements. */
+static Expr* ns_pz_subst(const Expr* e, const char* var, const char* p, int* hit) {
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == var) return NULL;
+        return expr_copy((Expr*)e);
+    }
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Prime &&
+        e->data.function.arg_count == 1 && e->data.function.args[0]->type == EXPR_SYMBOL &&
+        e->data.function.args[0]->data.symbol.name == var) {
+        (*hit)++;
+        return expr_new_symbol(p);
+    }
+    Expr* nh = ns_pz_subst(h, var, p, hit);
+    if (!nh) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        a[i] = ns_pz_subst(e->data.function.args[i], var, p, hit);
+        if (!a[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(a[j]);
+            free(a);
+            expr_free(nh);
+            return NULL;
+        }
+    }
+    Expr* out = expr_new_function(nh, a, n);
+    free(a);
+    return out;
+}
+
+/* mu(n) by trial division (n is small: at most a few hundred). */
+static int ns_pz_moebius(long n) {
+    int mu = 1;
+    for (long d = 2; d * d <= n; d++) {
+        if (n % d) continue;
+        n /= d;
+        if (n % d == 0) return 0;
+        mu = -mu;
+    }
+    if (n > 1) mu = -mu;
+    return mu;
+}
+
+/* The first `count` primes (a sieve to the Rosser-Schoenfeld bound). */
+static long* ns_pz_primes(long count) {
+    double n = (double)(count < 6 ? 6 : count);
+    long lim = (long)(n * (log(n) + log(log(n)))) + 16;
+    unsigned char* comp = calloc((size_t)lim + 1, 1);
+    long* pr = malloc(sizeof(long) * (size_t)count);
+    if (!comp || !pr) { free(comp); free(pr); return NULL; }
+    long got = 0;
+    for (long i = 2; i <= lim && got < count; i++) {
+        if (comp[i]) continue;
+        pr[got++] = i;
+        for (long j = i * i; j <= lim; j += i) comp[j] = 1;
+    }
+    free(comp);
+    if (got < count) { free(pr); return NULL; }
+    return pr;
+}
+
+/* P_K(s) = sum over the primes above pr[K-1] of p^-s, real s > 1, into out
+ * (absolute error ~2^-(wp - 8)). */
+static void ns_pz_tail(mpfr_t out, const mpfr_t s, const long* pr, long K, long wp) {
+    mpfr_prec_t P = (mpfr_prec_t)wp;
+    mpfr_t ns, z, f, L;
+    mpfr_inits2(P, ns, z, f, L, (mpfr_ptr)0);
+    mpfr_set_ui(out, 0, MPFR_RNDN);
+    double lq = log2((double)pr[K]);              /* first prime of the tail */
+    double sd = mpfr_get_d(s, MPFR_RNDN);
+    for (long n = 1; n < 4096; n++) {
+        /* |term| ~ q^(-n s)/n against the absolute budget 2^-(wp - 8) */
+        if (n > 1 && (double)n * sd * lq > (double)wp + 8.0) break;
+        int mu = ns_pz_moebius(n);
+        if (mu == 0) continue;
+        mpfr_mul_ui(ns, s, (unsigned long)n, MPFR_RNDN);
+        mpfr_zeta(z, ns, MPFR_RNDN);
+        mpfr_neg(L, ns, MPFR_RNDN);
+        for (long i = 0; i < K; i++) {
+            /* a factor 1 - p^-ns below 2^-(wp + 24) moves log zeta_K by less
+             * than the budget even summed over every remaining prime */
+            if ((double)n * sd * log2((double)pr[i]) > (double)wp + 24.0) break;
+            mpfr_set_ui(f, (unsigned long)pr[i], MPFR_RNDN);
+            mpfr_pow(f, f, L, MPFR_RNDN);          /* p^-ns */
+            mpfr_ui_sub(f, 1, f, MPFR_RNDN);
+            mpfr_mul(z, z, f, MPFR_RNDN);
+        }
+        mpfr_log(f, z, MPFR_RNDN);
+        mpfr_div_si(f, f, n * (long)mu, MPFR_RNDN);
+        mpfr_add(out, out, f, MPFR_RNDN);
+    }
+    mpfr_clears(ns, z, f, L, (mpfr_ptr)0);
+}
+
+/* A numeric Expr's parts at wp bits (numericalized first). */
+static bool ns_pz_value(const Expr* e, long wp, mpfr_t re, mpfr_t im) {
+    NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = wp;
+    Expr* v = numericalize(e, sp);
+    if (!v) return false;
+    bool inexact;
+    bool ok = get_approx_mpfr(v, re, im, &inexact) && mpfr_number_p(re) && mpfr_number_p(im);
+    expr_free(v);
+    return ok;
+}
+
+static void ns_pz_free_terms(Expr** c, mpfr_t* s, int n) {
+    for (int k = 0; k < n; k++) { expr_free(c[k]); mpfr_clear(s[k]); }
+}
+
+/* g as sum_j c_j p^(-s_j), real s_j > 1: fills c (Exprs) and s and returns the
+ * count, or -1. */
+static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, long wp) {
+    const Expr* const* terms = (const Expr* const*)&g;
+    size_t nt = 1;
+    if (g->type == EXPR_FUNCTION && g->data.function.head->type == EXPR_SYMBOL &&
+        g->data.function.head->data.symbol.name == SYM_Plus) {
+        terms = (const Expr* const*)g->data.function.args;
+        nt = g->data.function.arg_count;
+    }
+    if (nt > NS_PZ_MAX_TERMS) return -1;
+    int n = 0;
+    for (size_t i = 0; i < nt; i++) {
+        const Expr* t = terms[i];
+        const Expr* const* fs = (const Expr* const*)&t;
+        size_t nf = 1;
+        if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+            t->data.function.head->data.symbol.name == SYM_Times) {
+            fs = (const Expr* const*)t->data.function.args;
+            nf = t->data.function.arg_count;
+        }
+        const Expr* ex = NULL;
+        Expr* coef = expr_new_integer(1);
+        bool ok = true;
+        for (size_t j = 0; j < nf && ok; j++) {
+            const Expr* f = fs[j];
+            if (!ex && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+                f->data.function.head->data.symbol.name == SYM_Power &&
+                f->data.function.arg_count == 2 && f->data.function.args[0]->type == EXPR_SYMBOL &&
+                f->data.function.args[0]->data.symbol.name == p) {
+                ex = f->data.function.args[1];
+            } else if (ns_mentions_name(f, p) || !expr_is_numeric_quantity(f)) {
+                ok = false;
+            } else {
+                coef = eval_and_free(ns_mk2("Times", coef, expr_copy((Expr*)f)));
+            }
+        }
+        mpfr_t im;
+        mpfr_init2(im, (mpfr_prec_t)wp);
+        mpfr_init2(s[n], (mpfr_prec_t)wp);
+        ok = ok && ex && !ns_mentions_name(ex, p) && ns_pz_value(ex, wp, s[n], im) &&
+             mpfr_zero_p(im);
+        if (ok) {
+            mpfr_neg(s[n], s[n], MPFR_RNDN);
+            ok = mpfr_cmp_ui(s[n], 1) > 0;             /* a convergent term only */
+        }
+        mpfr_clear(im);
+        if (!ok) {
+            mpfr_clear(s[n]);
+            expr_free(coef);
+            ns_pz_free_terms(c, s, n);
+            return -1;
+        }
+        c[n++] = coef;
+    }
+    return n;
+}
+
+/* g analytic in t = 1/p at 0: its Series to t^order, as sum_i c_i p^(-e_i)
+ * with every e_i > 1; the count, or -1. */
+static int ns_pz_series(const Expr* g, const char* p, int order, Expr** c, mpfr_t* s, long wp) {
+    const char* t = intern_symbol("NSum`Private`t$");
+    Expr* sub = ns_mk2("ReplaceAll", expr_copy((Expr*)g),
+                       ns_mk2("Rule", expr_new_symbol(p),
+                              ns_mk2("Power", expr_new_symbol(t), expr_new_integer(-1))));
+    Expr* it[3] = { expr_new_symbol(t), expr_new_integer(0), expr_new_integer(order) };
+    Expr* ser = ns_mk2("Series", sub, expr_new_function(expr_new_symbol(SYM_List), it, 3));
+    Expr* tca[3] = { ser, expr_new_integer(5), expr_new_symbol(intern_symbol("$Failed")) };
+    Expr* tc = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), tca, 3);
+    Expr* r = eval_and_free(ns_mk1("Quiet", tc));
+    int n = -1;
+    if (r && r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_SeriesData &&
+        r->data.function.arg_count == 6) {
+        Expr** A = r->data.function.args;
+        const Expr* cl = A[2];
+        bool ok = A[3]->type == EXPR_INTEGER && A[5]->type == EXPR_INTEGER &&
+                  cl->type == EXPR_FUNCTION && cl->data.function.head->type == EXPR_SYMBOL &&
+                  cl->data.function.head->data.symbol.name == SYM_List &&
+                  cl->data.function.arg_count <= NS_PZ_MAX_TERMS;
+        int64_t nmin = ok ? A[3]->data.integer : 0, den = ok ? A[5]->data.integer : 1;
+        ok = ok && den >= 1;
+        n = 0;
+        for (size_t i = 0; ok && i < cl->data.function.arg_count; i++) {
+            const Expr* ci = cl->data.function.args[i];
+            if (ci->type == EXPR_INTEGER && ci->data.integer == 0) continue;
+            /* every exponent (nmin + i)/den present must exceed 1 */
+            if (nmin + (int64_t)i <= den || ns_mentions_name(ci, t) ||
+                !expr_is_numeric_quantity(ci)) { ok = false; break; }
+            c[n] = expr_copy((Expr*)ci);
+            mpfr_init2(s[n], (mpfr_prec_t)wp);
+            mpfr_set_si(s[n], (long)(nmin + (int64_t)i), MPFR_RNDN);
+            mpfr_div_si(s[n], s[n], (long)den, MPFR_RNDN);
+            n++;
+        }
+        if (!ok || n == 0) {
+            ns_pz_free_terms(c, s, n);
+            n = -1;
+        }
+    }
+    if (r) expr_free(r);
+    return n;
+}
+
+/* The summand at the integer index k, at wp bits; false if not numeric. */
+static bool ns_pz_term(NsBind* bind, Expr* body, long k, long wp, mpfr_t re, mpfr_t im) {
+    ns_bind_set(bind, expr_new_integer(k));
+    Expr* t = eval_and_free(expr_copy(body));
+    bool ok = t && ns_pz_value(t, wp, re, im);
+    if (t) expr_free(t);
+    return ok;
+}
+
+/* Does the truncated series sum_i c_i q^(-s_i) reproduce g(q) = term K+1 to
+ * 2^-(target + 8) relative? */
+static bool ns_pz_series_holds(NsBind* bind, Expr* body, const long* pr, long K,
+                               Expr** c, mpfr_t* s, int n, long wp, long target) {
+    mpfr_prec_t P = (mpfr_prec_t)wp;
+    mpfr_t vr, vi, er, ei, tr, ti, q;
+    mpfr_inits2(P, vr, vi, er, ei, tr, ti, q, (mpfr_ptr)0);
+    bool ok = ns_pz_term(bind, body, K + 1, wp, vr, vi);
+    mpfr_set_ui(er, 0, MPFR_RNDN);
+    mpfr_set_ui(ei, 0, MPFR_RNDN);
+    for (int i = 0; i < n && ok; i++) {
+        ok = ns_pz_value(c[i], wp, tr, ti);
+        mpfr_neg(q, s[i], MPFR_RNDN);
+        mpfr_ui_pow(q, (unsigned long)pr[K], q, MPFR_RNDN);
+        mpfr_mul(tr, tr, q, MPFR_RNDN);
+        mpfr_mul(ti, ti, q, MPFR_RNDN);
+        mpfr_add(er, er, tr, MPFR_RNDN);
+        mpfr_add(ei, ei, ti, MPFR_RNDN);
+    }
+    if (ok) {
+        mpfr_sub(er, er, vr, MPFR_RNDN);
+        mpfr_sub(ei, ei, vi, MPFR_RNDN);
+        double d = fabs(mpfr_get_d(er, MPFR_RNDN)) + fabs(mpfr_get_d(ei, MPFR_RNDN));
+        double m = fabs(mpfr_get_d(vr, MPFR_RNDN)) + fabs(mpfr_get_d(vi, MPFR_RNDN));
+        ok = m > 0.0 && d <= ldexp(m, -(int)(target + 8));
+    }
+    mpfr_clears(vr, vi, er, ei, tr, ti, q, (mpfr_ptr)0);
+    return ok;
+}
+
+static Expr* ns_prime_zeta(Expr* body, const char* var, Expr* imin, Expr* di, const NsOpts* o) {
+    if (!(di->type == EXPR_INTEGER && di->data.integer == 1)) return NULL;
+    if (imin->type != EXPR_INTEGER || imin->data.integer < 1 ||
+        imin->data.integer > NS_PZ_MAX_K)
+        return NULL;
+    const char* p = intern_symbol("NSum`Private`p$");
+    int hit = 0;
+    Expr* g0 = ns_pz_subst(body, var, p, &hit);
+    if (!g0 || hit == 0) { expr_free(g0); return NULL; }
+
+    long target = o->prec_mpfr ? (o->target_bits > 0 ? o->target_bits : o->bits) : 53;
+    long wp = (o->prec_mpfr ? o->bits : 2 * target) + 40;
+    long K = imin->data.integer - 1 > NS_PZ_HEAD ? (long)imin->data.integer - 1 : NS_PZ_HEAD;
+    long* pr = ns_pz_primes(K + 1);
+    if (!pr) { expr_free(g0); return NULL; }
+
+    NsBind bind; ns_bind_snapshot(&bind, var);      /* the index stays symbolic */
+    Expr* g = eval_and_free(ns_mk1("Expand", g0));
+    Expr* out = NULL;
+    Expr* c[NS_PZ_MAX_TERMS];
+    mpfr_t s[NS_PZ_MAX_TERMS];
+
+    int nterm = g ? ns_pz_powers(g, p, c, s, wp) : -1;
+    /* the series in t = 1/p, to the order at which q^-order clears the target
+     * (every tail prime is >= q = pr[K] > 997).  A g whose singularities in p
+     * lie near the head (1/(p^2 - 1000^2)) converges too slowly at q = 1009;
+     * a longer head (K x 8, x 64) moves q out until the measured truncation
+     * holds, or the route declines. */
+    for (int tries = 0; g && nterm < 0 && tries < 3; tries++) {
+        if (tries > 0) {
+            if (K * 8 > NS_PZ_MAX_K) break;
+            K *= 8;
+            free(pr);
+            pr = ns_pz_primes(K + 1);
+            if (!pr) break;
+        }
+        /* at this K, the order doubles (a radius below 1 in t^... slows it)
+         * while the series still fits the term table */
+        bool no_series = false;
+        for (int order = (int)ceil((double)(target + 16) / log2((double)pr[K])) + 4;
+             nterm < 0 && order < NS_PZ_MAX_TERMS; order *= 2) {
+            nterm = ns_pz_series(g, p, order, c, s, wp);
+            if (nterm < 0) { no_series = true; break; }   /* no series in 1/p */
+            if (!ns_pz_series_holds(&bind, body, pr, K, c, s, nterm, wp, target)) {
+                ns_pz_free_terms(c, s, nterm);
+                nterm = -1;
+            }
+        }
+        if (no_series) break;
+    }
+    if (!pr) nterm = -1;
+    if (nterm > 0) {
+        mpfr_prec_t P = (mpfr_prec_t)wp;
+        mpfr_t accr, acci, tr, ti, T;
+        mpfr_inits2(P, accr, acci, tr, ti, T, (mpfr_ptr)0);
+        mpfr_set_ui(accr, 0, MPFR_RNDN);
+        mpfr_set_ui(acci, 0, MPFR_RNDN);
+        /* the tail: sum_j c_j P_K(s_j).  P_K is computed to an ABSOLUTE
+         * 2^-(bits - 8), so each term's bits cover its coefficient's size and
+         * the size of the tail itself (~|g(q)|, the first tail term): a series
+         * coefficient 10^(6 m) (1/(p^2 - 10^6)) or a tail of 10^-8 (a lower
+         * bound of 1000) would otherwise swamp the answer in rounding. */
+        bool ok = ns_pz_term(&bind, body, K + 1, wp, tr, ti);
+        long scale_bits = 0;
+        if (ok) {
+            mpfr_abs(tr, tr, MPFR_RNDN);
+            mpfr_abs(ti, ti, MPFR_RNDN);
+            mpfr_max(tr, tr, ti, MPFR_RNDN);
+            if (!mpfr_zero_p(tr) && mpfr_get_exp(tr) < 0) scale_bits = -(long)mpfr_get_exp(tr);
+        }
+        for (int i = 0; i < nterm && ok; i++) {
+            ok = ns_pz_value(c[i], wp, tr, ti);
+            if (!ok) break;
+            long cb = 0;
+            if (!mpfr_zero_p(tr) && mpfr_get_exp(tr) > cb) cb = (long)mpfr_get_exp(tr);
+            if (!mpfr_zero_p(ti) && mpfr_get_exp(ti) > cb) cb = (long)mpfr_get_exp(ti);
+            ns_pz_tail(T, s[i], pr, K, wp + cb + scale_bits + 8);
+            mpfr_mul(tr, tr, T, MPFR_RNDN);
+            mpfr_mul(ti, ti, T, MPFR_RNDN);
+            mpfr_add(accr, accr, tr, MPFR_RNDN);
+            mpfr_add(acci, acci, ti, MPFR_RNDN);
+        }
+        /* the head: the summand itself at k = imin .. K */
+        for (long k = (long)imin->data.integer; ok && k <= K; k++) {
+            ok = ns_pz_term(&bind, body, k, wp, tr, ti);
+            if (ok) {
+                mpfr_add(accr, accr, tr, MPFR_RNDN);
+                mpfr_add(acci, acci, ti, MPFR_RNDN);
+            }
+        }
+        if (ok && mpfr_number_p(accr) && mpfr_number_p(acci)) {
+            if (o->prec_mpfr) {
+                out = ns_from_complex_mpfr(accr, acci);
+            } else {
+                double re = mpfr_get_d(accr, MPFR_RNDN), im = mpfr_get_d(acci, MPFR_RNDN);
+                out = mpfr_zero_p(acci) ? expr_new_real(re)
+                                        : make_complex(expr_new_real(re), expr_new_real(im));
+            }
+        }
+        mpfr_clears(accr, acci, tr, ti, T, (mpfr_ptr)0);
+        ns_pz_free_terms(c, s, nterm);
+    }
+    if (g) expr_free(g);
+    ns_bind_restore(&bind);
+    free(pr);
+    return out;
+}
+#endif /* USE_MPFR */
+
+/* ------------------------------------------------------------------ *
  *  Iterator-spec parsing                                              *
  * ------------------------------------------------------------------ */
 
@@ -4059,6 +4460,12 @@ static Expr* ns_builtin(Expr* res) {
      * no smooth tail model (see ns_dirichlet). */
     if (!bad && infinite && o.method == SYM_Automatic && nspecs == 1)
         out = ns_dirichlet(eff_body, var, imin, di, &o);
+    /* Prime-indexed summands g(Prime[k]): the head summed, the tail through the
+     * prime zeta function (see ns_prime_zeta). */
+#ifdef USE_MPFR
+    if (!out && !bad && infinite && o.method == SYM_Automatic && nspecs == 1)
+        out = ns_prime_zeta(eff_body, var, imin, di, &o);
+#endif
     /* A summand decaying at least geometrically is summed directly, no
      * acceleration and no phase split (see ns_fast_decay). */
     if (!out && !bad && infinite && o.method == SYM_Automatic)

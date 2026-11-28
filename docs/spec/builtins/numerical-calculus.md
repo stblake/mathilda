@@ -688,6 +688,23 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
   `Σ σ_a(n)/n^s = ζ(s)ζ(s−a)`, ...) is taken from `Sum` at the working precision,
   less the head terms below the lower bound; the identity is used only where the
   series converges absolutely (`Re s > σ_a`).
+- **Prime-indexed summands** (part of `Automatic`, infinite iterator, unit step,
+  lower bound a positive integer `<= 2*10^5`) -- a summand `g(Prime[k])` in which
+  `k` occurs only inside `Prime[k]` has no smooth extension in `k` and an
+  arithmetic tail no partial-sum transform models (`NSum[1/Prime[k]^2, ...]` was
+  `0.452219` with `NSum::accgl`; `P(2) = 0.4522474200410654985...`).  The head
+  `k <= K` (`K = max(imin - 1, 168)`, i.e. the primes up to 997) is summed exactly
+  and the tail through the prime zeta function of the primes above `p_K`,
+  `P_K(s) = Σ_n μ(n)/n log(ζ(n s) Π_{p <= p_K}(1 - p^-ns))`, whose `n`-th term is
+  `~p_(K+1)^(-n s)` (~10 s bits per term).  `g` is read either as `Σ c_j p^(-s_j)`
+  (after `Expand`; numeric `c_j`, any real `s_j > 1`: `Prime[k]^-1.5`,
+  `3/Prime[k]^2 + I/Prime[k]^4`), or, failing that, through its `Series` in
+  `t = 1/p` (every exponent `> 1`: `1/(Prime[k]^2 - 1)`, `-Log[1 - 1/Prime[k]^2] =
+  Log[ζ(2)]`), whose truncation is measured against `g(p_(K+1))` -- the largest
+  `t` of the tail -- to the target precision, declining otherwise.  A divergent
+  exponent (`s <= 1`), a symbolic one, or `k` outside `Prime[k]` (`k/Prime[k]^3`)
+  leaves the summand to the integer-only route below.  Machine and
+  `WorkingPrecision -> n` alike (the tail at `2 B + 40` bits).
 - **Direct summation of rapidly decaying summands** (part of `Automatic`, any
   infinite iterator, tried before the phase split and the method probe) -- a
   summand whose terms fall at least geometrically (an eigen-series
@@ -731,9 +748,9 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
   anything that rejects a fractional argument — cannot use it (every off-integer
   sample fails, emitting messages and forcing a fallback).  Such a summand is
   detected by evaluating it at two non-integer index points and routed straight
-  to partial-sum extrapolation, with the head-term count raised (to 100) so the
-  irregular, slowly-converging prime-type tail (`Σ 1/Prime[n]^2 → 0.45225`) is
-  well seeded.  Because such partial sums carry an irregular arithmetic
+  to partial-sum extrapolation, with the head-term count raised (to 100) so an
+  irregular, slowly-converging tail is well seeded (a prime-indexed summand
+  `g(Prime[k])` is summed exactly first, by the prime-zeta route above).  Because such partial sums carry an irregular arithmetic
   remainder, the extrapolation's own last-step difference is not an error
   estimate: the sum is extrapolated from two head lengths (N and 2N) and the
   accuracy-goal test sees their difference, so an inaccurate result comes with a
