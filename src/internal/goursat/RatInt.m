@@ -87,20 +87,64 @@ conjugatePiece[rho_, m_, done_List] := Module[{c},
   None];
 
 (* Antiderivative of a rational function rho of m (coefficients: Q(algebraics)). *)
-ratInt[rho0_, m_] := Module[{rho, P},
+(* Two routes, each verified (ratOK):                                          *)
+(*   Integrate  the system rational integrator (sympy: ratint), over Q and     *)
+(*              over Q(algebraics) alike: its log part works natively in the    *)
+(*              number field and writes the residues out explicitly            *)
+(*   RootSum    Hermite's rational part plus logarithms summed over the roots   *)
+(*              of the rational squarefree norm of the denominator (ratIntAlg): *)
+(*              the answer stays over the coefficient field K of rho            *)
+(* Which goes first is decided by the field the explicit answer needs, never by *)
+(* which one finishes inside a CPU budget (residueFieldSmallQ):                 *)
+(*  - every irreducible factor of the denominator over K of degree <= 2: the    *)
+(*    explicit logarithms and arctangents live in K(Sqrt[delta]) -- the system  *)
+(*    integrator first, as goursat.py's ratint;                                 *)
+(*  - a factor of degree d >= 3: its explicit residues need the splitting field  *)
+(*    of that factor (degree up to d! over K; Cardano's and Ferrari's radicals,  *)
+(*    or nested surds), which every later step -- the back-substitution of a     *)
+(*    uniformiser, the normal form of each logarithm's argument in               *)
+(*    Q(t)[y]/(y^n - R), the verifier -- then computes in.  The RootSum keeps K. *)
+(*    So the RootSum route first, the integrator as the fallback.  With the      *)
+(*    order left to the 4 s budget, stress_11 cbrt-second-level #14 (residue     *)
+(*    factor 531461 m^6 - 516521772 m^4 + ... over Q) was decided by machine     *)
+(*    load: when the integrator finished, its 6th-root radicals went into the    *)
+(*    second-level tidy, whose extension gcds over Q(I Sqrt[3], 2^(1/3), 5^(1/3), *)
+(*    Sqrt[531461], ...) ran past 120 s; when it ran out of budget the case took *)
+(*    10 s, and with the RootSum first it takes 1 s.                             *)
+(*  - a Root object among the coefficients is the generator theta1 = Root[res, 1] *)
+(*    of CubicField.m, whose piece is a formula in theta read at all three       *)
+(*    conjugates: it must be a polynomial identity in theta.  The RootSum route  *)
+(*    is one by construction (ring operations in Q(theta)[m], the RootSum over a *)
+(*    polynomial over Q) and its conjugate sum is decided by one power-sum check; *)
+(*    the integrator's normal forms are those of the embedding theta1, and the   *)
+(*    conjugate check of its formula ran past its 60 s budget and failed         *)
+(*    (stress_7 sqrt-klein #17, UNEVAL; now 7 s).  RootSum first here too.       *)
+ratInt[rho0_, m_] := Module[{rho, P, routes},
   rho = gK[rho0];
   If[rho === 0, Return[0, Module]];
-  (* 1. the system rational integrator (sympy: ratint), over Q and over       *)
-  (*    Q(algebraics) alike: its log part works natively in the number field.  *)
+  routes = If[FreeQ[rho, _Root] && residueFieldSmallQ[rho, m],
+    {"Integrate", "RootSum"}, {"RootSum", "Integrate"}];
+  Do[P = ratIntRoute[route, rho, m];
+     If[P =!= $Failed, Return[P, Module]],
+    {route, routes}];
+  ggDecline["rational integration"]];
+
+(* Every irreducible factor of rho's denominator over its coefficient field has *)
+(* degree <= 2 in m (a polynomial rho: no residues at all).                     *)
+residueFieldSmallQ[rho_, m_] := Module[{den = Denominator[Together[rho]], fl},
+  If[FreeQ[den, m], Return[True, Module]];
+  fl = Quiet[FactorList[den, Extension -> Automatic]];
+  If[!ListQ[fl], fl = FactorList[den]];
+  AllTrue[fl, Exponent[#[[1]], m] <= 2 &]];
+
+(* One route of ratInt: a verified antiderivative, or $Failed. *)
+ratIntRoute["Integrate", rho_, m_] := Module[{P},
   P = stage["ratInt: Integrate", Quiet[Internal`CPUTimeConstrained[
         Integrate[rho, m, Method -> "BronsteinRational"], ratIntBudget[], $Failed]]];
-  If[P =!= $Failed && FreeQ[P, Integrate] && stage["ratInt: check", ratOK[P, rho, m]],
-    Return[P, Module]];
-  (* 2. Hermite's rational part plus logarithms summed over the roots of the *)
-  (*    rational squarefree norm of the denominator                           *)
+  If[P =!= $Failed && FreeQ[P, Integrate] && stage["ratInt: check", ratOK[P, rho, m]], P, $Failed]];
+ratIntRoute["RootSum", rho_, m_] := Module[{P},
   P = stage["ratInt: RootSum", Catch[ratIntAlg[rho, m], "GoursatFail"]];
-  If[!MatchQ[P, _ggFail] && stage["ratInt: check", ratOK[P, rho, m]], Return[P, Module]];
-  ggDecline["rational integration"]];
+  If[!MatchQ[P, _ggFail] && stage["ratInt: check", ratOK[P, rho, m]], P, $Failed]];
 
 (* P' == rho, exactly: the RootSum-aware derivative of Verify.m over the     *)
 (* trivial extension (n = 1, R = 1), PossibleZeroQ for anything else.        *)

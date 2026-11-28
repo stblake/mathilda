@@ -254,6 +254,51 @@ static void test_cubic_field(void) {
              " r = GeneralisedGoursat`Private`tidyArgs[e, t^3 - t + 1, t, GeneralisedGoursat`y, 2];"
              " {r =!= e, MatchQ[r, RootSum[_, Function[{w_}, b_] /; !FreeQ[b, w]]]}]",
              "{True, True}");
+    /* Over Q(theta) (theta = Root[res, 1]) the piece is a formula in theta read
+     * at all three conjugates: ratInt takes the RootSum over the rational norm
+     * first (a polynomial identity in theta, decided by one power-sum check).
+     * The rational integrator's form, normalised for the embedding theta1, made
+     * the conjugate check run past its 60 s budget and fail, and both cases
+     * below ended UNEVAL (stress_7 sqrt-klein #17, stress_2026 sqrt-mixed #8;
+     * now 7 CPU s each, verified) */
+    run("gg$Fk = (1557 t^12 - 20892 t^11 + 127761 t^10 - 505578 t^9 + 1487070 t^8 - 3338604 t^7"
+        " + 5550174 t^6 - 6236712 t^5 + 3716937 t^4 + 3418200 t^3 - 10920279 t^2 + 9520962 t"
+        " - 2807508)/(692 t^11 - 8676 t^10 + 49280 t^9 - 188040 t^8 + 555768 t^7 - 1259040 t^6"
+        " + 2203584 t^5 - 2973240 t^4 + 2910660 t^3 - 1516204 t^2 + 47376 t + 182480)");
+    run("gg$rk = GeneralisedGoursat`GoursatReduce[gg$Fk, t^3 - 3 t^2 + 3 t + 1, t, 1/2]");
+    check_eq("{gg$rk[\"Status\"], FreeQ[gg$rk[\"Antiderivative\"], GeneralisedGoursat`Private`ggIntegral],"
+             " GeneralisedGoursat`GoursatVerify[gg$rk, gg$Fk, t]}", "{\"elementary\", True, True}");
+    run("gg$Fm = (-359 t^11 + 4290 t^10 - 25382 t^9 + 105132 t^8 - 323406 t^7 + 740292 t^6"
+        " - 1281696 t^5 + 1567188 t^4 - 1089567 t^3 + 403858 t^2 - 115806 t + 24688)/(346 t^11"
+        " - 4338 t^10 + 24640 t^9 - 94020 t^8 + 277884 t^7 - 629520 t^6 + 1101792 t^5 - 1486620 t^4"
+        " + 1455330 t^3 - 758102 t^2 + 23688 t + 91240)");
+    run("gg$rm = GeneralisedGoursat`GoursatReduce[gg$Fm, t^3 - 3 t^2 + 3 t + 1, t, 1/2]");
+    check_eq("{gg$rm[\"Status\"], FreeQ[gg$rm[\"Antiderivative\"], GeneralisedGoursat`Private`ggIntegral],"
+             " GeneralisedGoursat`GoursatVerify[gg$rm, gg$Fm, t]}", "{\"elementary\", True, True}");
+    /* A residue factor of degree >= 3 takes the RootSum route first, whatever
+     * the CPU budget does (residueFieldSmallQ).  stress_11 cbrt-second-level #14:
+     * a first-level rational integrand with the irreducible sextic residue
+     * factor 531461 m^6 - 516521772 m^4 + ... ; the system integrator's
+     * Cardano radicals (2^(1/3), 5^(1/3), Sqrt[531461], 6th roots) went into the
+     * second-level tidy and its extension gcds ran past 120 s whenever the
+     * integrator finished inside its 4 s budget, so the verdict depended on the
+     * machine's load.  Now 1 CPU s, at any $ModuleNumber. */
+    run("gg$F14 = (-600372892610552889 t^24 + 324215088136827601860 t^21 - 33265950477748493501016 t^18"
+        " + 1938215034394864620920928 t^15 - 104661882848463774606384192 t^12 + 5651835040295425234605426048 t^9"
+        " - 282862239805522194154775104896 t^6 + 8038884351177462298963104610560 t^3"
+        " - 43408137670593444477287793563904)/(48029605467340805320 t^24 - 275693577673772101186328256 t^21"
+        " + 111660660805082155017265589760 t^18 - 17486002003779021124624267651968 t^15"
+        " + 1329532733714256289891228389413760 t^12 - 50989181843019625599404364473138688 t^9"
+        " + 949456851822618648712490276602306560 t^6 - 6835797803298065274634545475458379776 t^3"
+        " + 3472634677633629959727323873003520)");
+    check_eq("Module[{r = Internal`CPUTimeConstrained[GeneralisedGoursat`GoursatReduce[gg$F14, t^3 - 54, t, 2/3], 60, $Failed]},"
+             " {r[\"Status\"], FreeQ[r[\"Antiderivative\"], GeneralisedGoursat`Private`ggIntegral],"
+             " GeneralisedGoursat`GoursatVerify[r, gg$F14, t]}]", "{\"elementary\", True, True}");
+    check_eq("{GeneralisedGoursat`Private`residueFieldSmallQ[(1 + m)/(m^2 + 3), m],"
+             " GeneralisedGoursat`Private`residueFieldSmallQ[1/((m^2 + 1) (m^2 - 2)), m],"
+             " GeneralisedGoursat`Private`residueFieldSmallQ[1/(m^3 + 2), m],"
+             " GeneralisedGoursat`Private`residueFieldSmallQ[1/(m^4 + 2 m^2 + 3), m]}",
+             "{True, True, False, False}");
     /* the V4-invariant part of 1/(t-2) is of the third kind: undecided */
     check_eq("GeneralisedGoursat`GoursatReduce[1/(t - 2), t^4 + t + 1, t, 1/2][\"Status\"]",
              "\"undecided\"");

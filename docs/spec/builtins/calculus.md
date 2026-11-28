@@ -1974,6 +1974,18 @@ monotonically down.
           `goursat.py`, and Integrate declines. (The rational integrator's
           closed forms over `Q(Root[f, k])` are not used: they can hold for one
           embedding of the root only, which `PossibleZeroQ` does not detect.)
+          Every rational integrand `rho(m)` of a reduction (`ratInt`) has two
+          verified routes, the rational integrator (explicit residues) and the
+          RootSum over the rational norm of the denominator (residues kept
+          over the coefficient field `K`).  The order is decided by the field,
+          not by which finishes inside the 4 s budget: the integrator first
+          only when every irreducible factor of the denominator over `K` has
+          degree at most 2 (explicit logarithms in `K(Sqrt[delta])`) and no
+          `Root` generator is present; otherwise the RootSum first, since a
+          degree-`d` factor's explicit residues need its splitting field, in
+          which the back-substitution, the normal forms of the log arguments
+          and the verifier then all compute (stress_11 cbrt-second-level #14:
+          120 s TIMEOUT or 10 s depending on machine load, now 1 s).
         - `p = 1/3, 2/3`: the decomposition over `Q(x0)`, `x0 = G/R`, through the
           Hessian `H` and Jacobian `G`: the two components along the roots of
           `H` (in `Q(Sqrt[-3 disc])`) through `u = y/(t - gamma)`, the odd part
