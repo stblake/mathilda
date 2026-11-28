@@ -2470,7 +2470,13 @@ context-qualified name when the caller has already classified its input.
      combination the solution depends on (`k p/Sqrt[1 + p^2] == w` gives
      `p -> w/(k Sqrt[1 - w^2/k^2])`, valid for every `k`, where solving
      with `k` and `w` apart gave `+-w/Sqrt[k^2 - w^2]`, each valid on a
-     region only).  **`Root[]` candidates are
+     region only).  Isolation applies only when `-b/a` carries none of
+     `F`'s own parameters: `t` is then sampled independently of them,
+     which is valid only if `t -> -b/a` moves it independently.  With a
+     shared parameter (`y == 1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u)`,
+     cleared of `u`, has `t = -1/(2 a)`) the equation is solved directly,
+     giving `u -> y/(a y^2 - b)` rather than the branch-mixed pair
+     `(4 a y +- 4 Sqrt[a^2 y^2])/(8 a (a y^2 - b))`.  **`Root[]` candidates are
      verified the same way, not exempted:** the elimination hands every
      branch of the substituted `u = base^(1/L)` to the polynomial solver,
      but only the branch matching the principal `Sqrt` / `x^(p/q)`

@@ -650,14 +650,30 @@ static Expr* solverad_isolated(Expr* e_orig, Expr* var, Expr* dom) {
     }
     free(dep);
 
-    /* t = -b/a must carry a parameter, else there is nothing to isolate. */
+    /* t = -b/a must carry a parameter, else there is nothing to isolate.
+     * And it must carry ONLY parameters that F does not see.  The generic-
+     * validity pass treats t as a free parameter, sampled independently of
+     * F's own parameters; the substitution t -> -b/a keeps its verdicts only
+     * when the map from the original parameters to (F's parameters, t) is
+     * onto an open set, i.e. when -b/a moves t independently of them.  With
+     * a parameter shared (1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u) == y,
+     * cleared of u to Sqrt[1 + 4 a b u^2]/(2 a) - u y + 1/(2 a), t = -1/(2 a))
+     * the original parameters reach only the measure-zero subvariety
+     * t = -1/(2 a) of the sampled space: there each regional candidate of the
+     * isolated equation collapses onto a branch-mixed form,
+     * (4 a y +- 4 Sqrt[a^2 y^2])/(...), whose - member is 0 wherever
+     * Sqrt[a^2 y^2] == a y, and the root y/(a y^2 - b) is never produced.
+     * Then the equation is solved directly. */
     Expr* t_val = eval_and_free(mk_fn2("Times", mk_neg(b),
                                        mk_pow(a, mk_int(-1))));
     ZtGenSampler tv; zt_gen_init(&tv);
     zt_gen_collect(&tv, t_val, var);
     size_t n_t = tv.n_atoms;
+    bool shared = false;
+    for (size_t i = 0; i < tv.n_atoms && !shared; i++)
+        if (contains_any_symbol_from(F, tv.atoms[i])) shared = true;
     zt_gen_free(&tv);
-    if (n_t == 0) {
+    if (n_t == 0 || shared) {
         expr_free(t_val);
         expr_free(F);
         return NULL;

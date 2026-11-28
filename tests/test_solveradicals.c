@@ -221,6 +221,30 @@ static void test_isolated_parameters(void) {
     assert_symbols_stable("Quiet[Solve[k p/Sqrt[1 + p^2] == w, p]]", 3);
 }
 
+/* Isolation needs t = -b/a to move independently of F's own parameters.
+ * 1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u) == y, cleared of u, is
+ * Sqrt[1 + 4 a b u^2]/(2 a) - u y + 1/(2 a) == 0: t = -1/(2 a) shares a with
+ * F, so the sampled (a, b, y, t) space is not reached by the parameters, and
+ * the isolated route returned the branch-mixed pair
+ * (4 a y +- 4 Sqrt[a^2 y^2])/(8 a (a y^2 - b)), the - one valid only where
+ * Sqrt[a^2 y^2] == -a y (the PDE (a y^2 + b x^2) w_x + 2 b x y w_y == 0 got
+ * an invariant that is 0 there).  Now: the single root y/(a y^2 - b). */
+static void test_isolation_shared_parameter(void) {
+    run_true("Module[{s = Quiet[Solve[y == 1/(2 a E^c) + Sqrt[1 + 4 a b E^(2 c)]/(2 a E^c), c]]}, "
+             "Length[s] == 1 && FreeQ[s, Sqrt[a^2 y^2]] && "
+             "PossibleZeroQ[Exp[Normal[c /. s[[1]]] /. C[1] -> 0] - y/(a y^2 - b)]]");
+    run_true("Module[{s = Quiet[Solve[y == x (1/(2 a E^c x) + Sqrt[1 + 4 a b E^(2 c) x^2]/(2 a E^c x)), c]]}, "
+             "Length[s] == 1 && "
+             "PossibleZeroQ[Exp[Normal[c /. s[[1]]] /. C[1] -> 0] - y/(a y^2 - b x^2)]]");
+    /* one parameter beside the isolated one: unchanged */
+    run_true("Module[{s = Quiet[Solve[k p/Sqrt[1 + p^2] == w, p]]}, Length[s] == 1]");
+    run_true("Module[{s = Quiet[DSolve[(a y^2 + b x^2) D[w[x, y], x] + 2 b x y D[w[x, y], y] == 0, "
+             "w[x, y], {x, y}]], r}, Length[s] == 1 && "
+             "(r = ((a y^2 + b x^2) D[w[x, y], x] + 2 b x y D[w[x, y], y]) /. "
+             "w -> Function[{x, y}, Evaluate[(w[x, y] /. s[[1]]) /. C[1] -> (Sin[#] + #^2 &)]]; "
+             "PossibleZeroQ[r])]");
+}
+
 /* The qualified builtin is directly callable: a quick smoke test
  * verifies the dispatch wiring registered the right entry. */
 static void test_qualified_builtin(void) {
@@ -248,6 +272,7 @@ int main(void) {
     TEST(test_qualified_builtin);
     TEST(test_generic_branch_selection);
     TEST(test_isolated_parameters);
+    TEST(test_isolation_shared_parameter);
 
     printf("All solveradicals tests passed!\n");
     return 0;
