@@ -33,7 +33,7 @@
  * Runs LATE in the first-order cascade -- after every deterministic specialist and
  * before the heuristic Lie backstop -- because it recurses DSolve and is therefore
  * expensive (matching Maple's late dp ordering).  All recursion is bounded exactly
- * as M14 (TimeConstrained sub-solves + a wall-clock deadline + a re-entry guard +
+ * as M14 (CPUTimeConstrained sub-solves + a CPU-time deadline + a re-entry guard +
  * a per-top-level decline memo), since the induced-ODE solve re-enters DSolve.
  * Parametric IVP-fitting is future (an IVP is declined by the substrate), as with
  * DSolve`Lagrange.
@@ -49,11 +49,11 @@
 #include "../common.h"
 #include <stdlib.h>
 #include <stdint.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 /* ---- recursion bounding kit (mirrors dsolve_changevar.c) ---- */
-static time_t g_sfy_deadline;
-static bool sfy_expired(void) { return time(NULL) >= g_sfy_deadline; }
+static double g_sfy_deadline;
+static bool sfy_expired(void) { return mth_cpu_seconds() >= g_sfy_deadline; }
 static int  g_sfy_active = 0;   /* re-entry guard: no solve-for inside solve-for */
 
 /* decline memo (the evaluator re-invokes a declining builtin ~3x/call) */
@@ -74,7 +74,7 @@ static void sfy_count(const Expr* e, long* a, long b){
 static bool sfy_too_big(const Expr* e){ long a=0; sfy_count(e,&a,40000); return a>40000; }
 
 static Expr* sfy_beval(Expr* e, int secs){
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     return eval_and_free(g);
 }
@@ -289,7 +289,7 @@ static Expr** sfy_solve_for(DSolveProblem* P, bool for_y, bool lin_gate, size_t*
     if (pqE) expr_free(pqE);
     if (!ispoly) { expr_free(R); expr_free(R0); sfy_memo_add(h); return NULL; }
 
-    g_sfy_deadline = time(NULL) + 4;
+    g_sfy_deadline = mth_cpu_seconds() + 4;
 
     /* Solve R==0 for the isolated variable (TimeConstrained backstop). */
     Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
@@ -333,8 +333,8 @@ static Expr** sfy_solve_for(DSolveProblem* P, bool for_y, bool lin_gate, size_t*
         Expr* ode = expr_new_function(expr_new_symbol(SYM_Equal),
                         (Expr*[]){ ds_make_funcapp(Ff, 1, Pn), rhs }, 2);   /* consumes rhs */
 
-        /* recurse under the remaining wall-clock budget (hard-caps each direction) */
-        long rem = (long)(g_sfy_deadline - time(NULL));
+        /* recurse under the remaining CPU-time budget (hard-caps each direction) */
+        long rem = (long)(g_sfy_deadline - mth_cpu_seconds());
         if (rem < 1) { expr_free(ode); expr_free(G); break; }
         g_sfy_active++;
         Expr* Fr = sfy_run_raw(ode, Ff, Pn, (int)(rem < 3 ? rem : 3));

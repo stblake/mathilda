@@ -7215,8 +7215,9 @@ every stage of the cascade (rational reformulation, separable split, KKT,
 compact-region shortcut, certificate, quantifier elimination, integer box), is
 handed only the time left — so a quantifier-elimination blow-up, or a problem
 with many probes, declines gracefully rather than hanging. The budget is the
-`TimeConstraint -> t` option (seconds; default `30`; `TimeConstraint ->
-Infinity` removes it). A declined call is remembered for the rest of the
+`TimeConstraint -> t` option (seconds of process CPU time, like `Simplify`'s
+and `Integrate`'s: which stage answers must not depend on machine load;
+default `30`; `TimeConstraint -> Infinity` removes it). A declined call is remembered for the rest of the
 top-level evaluation, so the evaluator's re-examination of the unevaluated
 `Minimize[...]` does not repeat the search (it used to run about three times,
 tripling the decline); a decline forced by an *enclosing* `TimeConstrained` is

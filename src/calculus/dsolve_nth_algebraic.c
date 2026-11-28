@@ -23,7 +23,7 @@
 #include "../common.h"
 #include "integrate.h"
 #include <stdlib.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 /* This method sits SECOND in the scalar cascade and its per-root recursion is a full
  * `DSolve`, so an unbounded one lets any degree->=2-in-y' equation burn arbitrary time
@@ -32,12 +32,12 @@
  * IMPLICIT relation, which `dsolve_extract_applied_bodies` (explicit bodies only) then
  * discards -- 11.5 s of work, all of it thrown away -- and, with no decline memo, the
  * evaluator's fixed-point re-invocation repeated it, for ~25 s in total on an equation
- * `Clairaut` answers in 0.01 s.  Hence the standard kit: a wall-clock deadline, a
+ * `Clairaut` answers in 0.01 s.  Hence the standard kit: a CPU-time deadline, a
  * per-branch TimeConstrained, and a per-top-level decline memo. */
 #define NA_TOTAL_BUDGET_SEC   6
 #define NA_BRANCH_BUDGET_SEC  4
-static time_t g_na_deadline;
-static bool na_expired(void) { return time(NULL) >= g_na_deadline; }
+static double g_na_deadline;
+static bool na_expired(void) { return mth_cpu_seconds() >= g_na_deadline; }
 
 #define NA_MEMO_SLOTS 32
 static uint64_t na_epoch = 0;
@@ -71,10 +71,10 @@ static void recurse_collect(Expr* subeqn, const char* yname, const char* xvar,
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ subeqn, ds_make_funcapp(yname, 0, xvar),
                                 expr_new_symbol(xvar) }, 3);
-    long left = (long)(g_na_deadline - time(NULL));
+    long left = (long)(g_na_deadline - mth_cpu_seconds());
     if (left > NA_BRANCH_BUDGET_SEC) left = NA_BRANCH_BUDGET_SEC;
     if (left < 1) left = 1;
-    call = expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
+    call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                (Expr*[]){ call, expr_new_integer(left),
                           expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = eval_and_free(call);
@@ -152,7 +152,7 @@ static void na_normalise_quadratic_roots(Expr** gs, size_t ng, const Expr* poly,
  * otherwise unclosed result becomes the inert Inactive[Integrate][f, v].  f consumed. */
 static Expr* na_integral_or_inert(Expr* f, const char* v) {
     Expr* call = ds_call2(SYM_Integrate, expr_copy(f), expr_new_symbol(v));
-    Expr* g = expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(NA_BINOM_INT_SEC),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     unsigned long fired0 = mth_msg_fired_count();
@@ -265,7 +265,7 @@ Expr** dsolve_nth_algebraic_try(DSolveProblem* P, size_t* nbranch) {
     uint64_t memo_h = expr_hash(R);
     na_memo_sync(eval_toplevel_id());
     if (na_memo_seen(memo_h)) return NULL;
-    g_na_deadline = time(NULL) + NA_TOTAL_BUDGET_SEC;
+    g_na_deadline = mth_cpu_seconds() + NA_TOTAL_BUDGET_SEC;
 
     Expr** acc = NULL; size_t nacc = 0;
     Expr** rel = NULL; size_t nrel = 0;     /* first-integral LHSs, for the implicit pass */

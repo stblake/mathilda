@@ -52,7 +52,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>               /* clock() — C99, for the per-call deadline */
 
 #include "attr.h"
 #include "eval.h"
@@ -60,7 +59,7 @@
 #include "symtab.h"
 #include "sym_names.h"
 #include "message.h"            /* mth_message + mth_msg_suppress_push/pop */
-#include "mtime.h"              /* mth_mono_seconds: the per-call wall deadline */
+#include "mtime.h"              /* mth_cpu_seconds: the per-call CPU deadline */
 #include "reduce_real_util.h"   /* rru_is_polynomial / rru_sign_of / rru_sign_compare */
 #include "core.h"               /* leaf_count_internal (LeafCount) */
 
@@ -331,15 +330,21 @@ bad:
     return 0;
 }
 
-/* Per-CALL wall-clock deadline of the Minimize/Maximize invocation in progress:
- * an absolute mth_mono_seconds() instant, or 0 for none (TimeConstraint ->
+/* Per-CALL deadline of the Minimize/Maximize invocation in progress, on the
+ * process-CPU clock: an absolute mth_cpu_seconds() instant, or 0 for none (TimeConstraint ->
  * Infinity). mz_run sets it once from the TimeConstraint option and EVERY
  * bounded probe (mz_beval) is clamped to the time left before it, so the option
  * bounds the WHOLE call — every stage of the cascade (rational reformulation,
  * separable split, KKT, compact shortcut, certificate, QE, integer box) shares
  * one budget instead of each stage, or each probe, getting a fresh one. Saved
  * and restored around a nested call; a stale value left by a TimeConstrained
- * unwind is harmless because every call overwrites it on entry. */
+ * unwind is harmless because every call overwrites it on entry.
+ *
+ * CPU, not elapsed, time: the deadline decides WHICH stage's answer (or a
+ * decline) comes back, so it must measure the work done -- on a loaded machine
+ * an elapsed-time deadline expired stages earlier and the same input got a
+ * different answer. The probes run under Internal`CPUTimeConstrained for the
+ * same reason (see mth_cpu_seconds in src/mtime.h). */
 static double g_mz_deadline = 0.0;
 
 /* Set when a probe was cut short by an ENCLOSING TimeConstrained (it aborted
@@ -348,7 +353,7 @@ static double g_mz_deadline = 0.0;
  * recorded in the decline memo (mz_memo_*). */
 static bool g_mz_foreign_abort = false;
 
-/* Bounded evaluation: run `e` under TimeConstrained[e, t, $Aborted] so a
+/* Bounded evaluation: run `e` under Internal`CPUTimeConstrained[e, t, $Aborted] so a
  * blow-up in an internal Solve/Reduce probe declines gracefully instead of
  * hanging. `t` is the smaller of `budget` (<= 0 = "no per-stage limit") and the
  * time left before the per-call deadline; with neither, `e` runs unbounded. A
@@ -361,17 +366,17 @@ static bool g_mz_foreign_abort = false;
 static Expr* mz_beval(Expr* e, int budget) {
     double lim = (budget > 0) ? (double)budget : 0.0;     /* 0 = unlimited */
     if (g_mz_deadline > 0.0) {
-        double rem = g_mz_deadline - mth_mono_seconds();
+        double rem = g_mz_deadline - mth_cpu_seconds();
         if (rem <= 0.0) { expr_free(e); return expr_new_symbol(SYM_DollarAborted); }
         if (lim <= 0.0 || rem < lim) lim = rem;
     }
     if (lim <= 0.0) return eval_and_free(e);
-    double t0 = mth_mono_seconds();
-    Expr* g = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    double t0 = mth_cpu_seconds();
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_real(lim),
                              expr_new_symbol(SYM_DollarAborted) }, 3);
     Expr* r = eval_and_free(g);
-    if (mz_is_sym(r, SYM_DollarAborted) && mth_mono_seconds() - t0 < 0.9 * lim)
+    if (mz_is_sym(r, SYM_DollarAborted) && mth_cpu_seconds() - t0 < 0.9 * lim)
         g_mz_foreign_abort = true;
     return r;
 }
@@ -381,11 +386,11 @@ static Expr* mz_beval(Expr* e, int budget) {
  * <= 0 = unlimited), return the seconds left to hand the NEXT probe: 0 means
  * unlimited, a positive value is the remaining budget, and -1 means the deadline
  * is spent (the caller declines). So the whole call is bounded by `budget`. */
-static int mz_rem_budget(clock_t t0, int budget) {
-    if (g_mz_deadline > 0.0 && mth_mono_seconds() >= g_mz_deadline)
+static int mz_rem_budget(double t0, int budget) {
+    if (g_mz_deadline > 0.0 && mth_cpu_seconds() >= g_mz_deadline)
         return -1;                                     /* per-call deadline spent */
     if (budget <= 0) return 0;                         /* unlimited */
-    double el = (double)(clock() - t0) / (double)CLOCKS_PER_SEC;
+    double el = mth_cpu_seconds() - t0;
     int rem = budget - (int)el;
     return rem > 0 ? rem : -1;
 }
@@ -885,7 +890,7 @@ static Expr* mz_univar_piecewise(const Expr* f, Expr* x, const char* head, int b
     Expr** bp = NULL; size_t nbp = 0;
     Expr*** cand = NULL; size_t ncand = 0, candcap = 0;
     bool unbounded = false;
-    clock_t t0 = clock();                           /* per-call deadline anchor */
+    double t0 = mth_cpu_seconds();       /* per-call deadline anchor */
 
     /* Resolving every Abs (+1) must leave a polynomial — else an Abs wraps a
      * non-polynomial argument and the piecewise reduction does not apply. */
@@ -1171,7 +1176,7 @@ static int mz_bounded_polyhedron(Expr*** dzEQ, size_t neq, Expr*** dzIN, size_t 
 static bool mz_add_singular_candidates(Expr** EQ, size_t neq, MzIneq* IN, size_t nin,
                                        Expr*** dzEQ, Expr*** dzIN,
                                        Expr* const* vars, size_t n,
-                                       clock_t t0, int budget,
+                                       double t0, int budget,
                                        Expr**** cand, size_t* ncand, size_t* candcap) {
     MzSubsets sub;
     mz_subsets_init(&sub, nin, (n + 1 > neq) ? n + 1 - neq : 0);
@@ -1285,7 +1290,7 @@ static Expr* mz_exact_poly(const Expr* f, const Expr* cons,
     Expr* consN = NULL;                           /* cons with Inequality chains split */
     bool constrained = (cons != NULL) && !mz_is_true(cons);
     bool kkt_all_clean = true;                    /* every active-set solve was clean */
-    clock_t t0 = clock();                         /* per-call deadline anchor */
+    double t0 = mth_cpu_seconds();       /* per-call deadline anchor */
 
     if (!mz_poly_in_vars(f, vars, n)) return NULL;
 
@@ -1593,7 +1598,7 @@ static Expr** mz_point_from_findinstance(const Expr* W, const Expr* f,
  * the remaining budget — an un-attained infimum or beyond reach: decline). */
 static Expr** mz_qe_witness(const Expr* f, const Expr* cons, Expr* const* vars,
                             size_t n, const Expr* v, const char* head,
-                            clock_t t0, int budget) {
+                            double t0, int budget) {
     bool constrained = (cons && !mz_is_true(cons));
     int rem = mz_rem_budget(t0, budget);
     if (rem >= 0) {
@@ -1694,13 +1699,13 @@ static Expr** mz_qe_witness(const Expr* f, const Expr* cons, Expr* const* vars,
  * guesses. f must be polynomial in vars (semialgebraic) for the QE to be
  * decidable — a non-polynomial objective declines at the gate. Maximize reaches
  * this on -f (handled by the caller's is_max negation), so it is covered too.
- * A per-call clock() deadline bounds the Reduce probe and the whole witness
+ * A per-call CPU-time deadline bounds the Reduce probe and the whole witness
  * search by the TimeConstraint budget. */
 static Expr* mz_qe_infimum(const Expr* f, const Expr* cons, Expr* const* vars,
                            size_t n, const char* head, int budget) {
     if (!mz_poly_in_vars(f, vars, n)) return NULL;
     bool constrained = (cons && !mz_is_true(cons));
-    clock_t t0 = clock();                             /* per-call deadline anchor */
+    double t0 = mth_cpu_seconds();       /* per-call deadline anchor */
 
     /* R = Reduce[ForAll[{vars}, cons ⇒ f >= b], {b}, Reals] (the Implies drops
      * to f >= b when unconstrained). */
@@ -1823,7 +1828,7 @@ static Expr* mz_integer_box(const Expr* f, const Expr* cons, Expr* const* vars,
     int64_t* hi = (int64_t*)malloc(sizeof(int64_t) * n);
     int64_t* cur = (int64_t*)malloc(sizeof(int64_t) * n);
     Expr* bestv = NULL; Expr** bestpt = NULL;
-    clock_t t0 = clock();                            /* deadline across all bounds */
+    double t0 = mth_cpu_seconds();      /* deadline across all bounds */
     bool ok = true;
     for (size_t i = 0; i < n && ok; i++) {
         int r1 = mz_rem_budget(t0, budget);          /* remaining before the min */
@@ -2020,7 +2025,7 @@ static Expr* mz_integer_opt(const Expr* f, const Expr* cons, Expr* const* vars,
     (void)head;
     if (!cons || mz_is_true(cons)) return NULL;     /* unconstrained: unbounded */
     if (!mz_poly_in_vars(f, vars, n)) return NULL;
-    clock_t t0 = clock();
+    double t0 = mth_cpu_seconds();
     Expr* r = mz_integer_solve(f, cons, vars, n, budget);
     if (r) return r;
     int rem = mz_rem_budget(t0, budget);
@@ -2707,7 +2712,7 @@ static Expr* mz_run_body(Expr* res, const char* head, bool is_max) {
     int budget = mz_option_int(&A[pos_end], argc - pos_end,
                                "TimeConstraint", MZ_DEFAULT_TIMECONSTRAINT);
     /* ONE deadline for the whole call (see g_mz_deadline). */
-    g_mz_deadline = (budget > 0) ? mth_mono_seconds() + (double)budget : 0.0;
+    g_mz_deadline = (budget > 0) ? mth_cpu_seconds() + (double)budget : 0.0;
 
     Expr* arg0 = A[0];
     Expr* arg1 = A[1];
@@ -2863,7 +2868,7 @@ static Expr* mz_run_body(Expr* res, const char* head, bool is_max) {
                     /* Share ONE deadline across the three constrained attempts
                      * (eliminate → KKT → QE) so a problem that declines slowly in
                      * each is bounded by the TimeConstraint total, not 3× it. */
-                    clock_t t0c = clock();
+                    double t0c = mth_cpu_seconds();
                     int b1 = mz_rem_budget(t0c, budget);
                     result = (b1 < 0) ? NULL
                            : mz_eliminate_solve(fobj, cons, vars, n, head, b1);

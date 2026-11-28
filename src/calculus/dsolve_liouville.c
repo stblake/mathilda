@@ -107,7 +107,7 @@ Expr** dsolve_liouville_try(DSolveProblem* P, size_t* nbranch) {
  * Inactive[Integrate][e, v].  `e` consumed. */
 static Expr* lv_quad(Expr* e, const char* v) {
     Expr* call = ds_call2(SYM_Integrate, expr_copy(e), expr_new_symbol(v));
-    Expr* g = expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(2),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     g_integrate_quiet++;

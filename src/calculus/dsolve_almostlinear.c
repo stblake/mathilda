@@ -27,7 +27,7 @@
 #define AL_SIMPLIFY_SEC 1
 static Expr* al_bsimplify(Expr* e) {
     Expr* call = expr_new_function(expr_new_symbol(SYM_Simplify), (Expr*[]){ e }, 1);
-    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(AL_SIMPLIFY_SEC),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3));
     if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == intern_symbol("$Aborted")) {

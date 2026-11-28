@@ -22,7 +22,7 @@
  *
  * Runs after the direct rational-coefficient methods (SpecialFunctionForm,
  * Kovacic) and before the series fallback.  All recursive sub-solves are
- * TimeConstrained-bounded with a wall-clock deadline and a per-top-level decline
+ * TimeConstrained-bounded with a CPU-time deadline and a per-top-level decline
  * memo (see the M12 lessons); a re-entry guard prevents recursion into itself.
  */
 #include "dsolve_common.h"
@@ -38,10 +38,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
-static time_t g_cv_deadline;
-static bool cv_expired(void) { return time(NULL) >= g_cv_deadline; }
+static double g_cv_deadline;
+static bool cv_expired(void) { return mth_cpu_seconds() >= g_cv_deadline; }
 int dsolve_cv_active = 0;       /* re-entry guard; also read by dsolve_specialform.c (dsolve.h) */
 #define g_cv_active dsolve_cv_active
 
@@ -65,7 +65,7 @@ static void cv_count(const Expr* e, long* a, long b){
 static bool cv_too_big(const Expr* e){ long a=0; cv_count(e,&a,40000); return a>40000; }
 
 static Expr* cv_beval(Expr* e, int secs){
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     return eval_and_free(g);
 }
@@ -537,7 +537,7 @@ Expr** dsolve_changevar_try(DSolveProblem* P, size_t* nbranch){
     cv_memo_sync(eval_toplevel_id());
     if (cv_memo_seen(h)) { expr_free(Pc); expr_free(Qc); return NULL; }
 
-    g_cv_deadline = time(NULL) + 8;
+    g_cv_deadline = mth_cpu_seconds() + 8;
     const char* tv = intern_symbol("DSolve`cvt");
     Expr* body = NULL;
     if (trig){

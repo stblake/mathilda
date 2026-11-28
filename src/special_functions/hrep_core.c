@@ -1521,11 +1521,11 @@ static bool solve_module(Expr* const* a, int p, Expr* const* b, int q,
 static const char* HR_TIDY_DEF[] = {
     /* A constant result (an evaluation at z = 1, -1, 1/2, ...): Gamma at a
      * rational is shifted into (0, 1) and reflected past 1/2, then
-     * Simplify, capped at 2 seconds. Roach's printed form for
+     * Simplify, capped at 2 s of CPU time. Roach's printed form for
      * 3F2(-11/4, -5/2, -5/2; -7/2, 1/4; 1) is 355 Gamma[1/4]^2/(56 Sqrt[2 Pi]). */
     "Hrep`gnorm[Hrep`e_] := Hrep`e /. Gamma[Hrep`x_Rational] :> With[{Hrep`f = Hrep`x - Floor[Hrep`x]},"
     " Pochhammer[Hrep`f, Floor[Hrep`x]] If[Hrep`f > 1/2, Pi/(Sin[Pi Hrep`f] Gamma[1 - Hrep`f]), Gamma[Hrep`f]]]",
-    "Hrep`const[Hrep`e_] := With[{Hrep`s = TimeConstrained[Simplify[Hrep`gnorm[Hrep`creal[Hrep`e]]], 2, Hrep`e]},"
+    "Hrep`const[Hrep`e_] := With[{Hrep`s = Internal`CPUTimeConstrained[Simplify[Hrep`gnorm[Hrep`creal[Hrep`e]]], 2, Hrep`e]},"
     " If[LeafCount[Hrep`s] <= LeafCount[Hrep`e], Hrep`s, Hrep`e]]",
     /* A constant written with complex numbers: a Lerch Phi value at a
      * negative argument takes the principal (complex) root, so

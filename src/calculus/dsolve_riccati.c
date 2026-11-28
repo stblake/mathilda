@@ -367,7 +367,7 @@ Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
          * 1225 leaves -- sends Simplify past any budget (> 20 s); the tidy form is
          * worth at most a bounded attempt, the raw quotient is already the answer. */
         Expr* keep = expr_copy(raw);
-        body = eval_and_free(expr_new_function(expr_new_symbol("TimeConstrained"),
+        body = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                    (Expr*[]){ ds_call1(SYM_Simplify, raw), expr_new_integer(2), keep }, 3));
     } else body = ds_simplify(raw);
 

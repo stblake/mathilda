@@ -51,7 +51,7 @@ typedef bool (*NsbTermFn)(void* ud, const mpz_t n, mpfr_t out);
 typedef struct {
     long   target_bits;   /* accuracy wanted (53 for machine precision)      */
     long   work_bits;     /* arithmetic precision (> target_bits)            */
-    double budget_s;      /* wall-clock budget for the whole sum             */
+    double budget_s;      /* CPU-time budget for the whole sum (mth_cpu_seconds) */
 } NsbParams;
 
 /* Sum_{n >= n0} f(n).  True with *out and *err (an absolute error estimate,

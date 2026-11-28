@@ -236,7 +236,7 @@ Expr** dsolve_homog_g_try(DSolveProblem* P, size_t* nbranch){
     Expr* ode = expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ Ft, expr_new_integer(0) }, 2);
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ ode, ds_make_funcapp(un, 0, tn), expr_new_symbol(tn) }, 3);
-    call = expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
+    call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                (Expr*[]){ call, expr_new_integer(HG_SUBSOLVE_SEC),
                           expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     g_hg_active++;

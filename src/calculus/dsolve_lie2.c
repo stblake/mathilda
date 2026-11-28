@@ -39,15 +39,15 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 /* Wall-clock (CPU) budget: the reduction chains recursive DSolve/Solve/Integrate
  * calls whose cost is data-dependent; without a deadline a pathological rational
  * Phi can spin for tens of seconds.  Bound one top-level SecondOrderSymmetry call
  * to ~6 s of CPU, checked between steps, and decline on expiry (never a wrong
  * answer — the cascade falls through to the series fallback). */
-static time_t g_l2_deadline;
-static bool l2_expired(void) { return time(NULL) >= g_l2_deadline; }
+static double g_l2_deadline;
+static bool l2_expired(void) { return mth_cpu_seconds() >= g_l2_deadline; }
 
 /* Per-toplevel decline memo.  The evaluator's fixed-point loop re-invokes a
  * declining builtin several times per DSolve call (the equation re-normalizes each
@@ -115,7 +115,7 @@ static Expr* l2_run_applied(Expr* eqn, const char* fname, const char* varname) {
     Expr* lhs  = ds_call1(fname, expr_new_symbol(varname));
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ eqn, lhs, expr_new_symbol(varname) }, 3);
-    Expr* guarded = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* guarded = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                      (Expr*[]){ call, expr_new_integer(2),
                                 expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = eval_and_free(guarded);
@@ -142,7 +142,7 @@ static Expr* l2_run_applied(Expr* eqn, const char* fname, const char* varname) {
  * pre-existing slow path in Solve/Integrate/NullSpace makes lie2 decline the
  * symmetry rather than spin.  `e` consumed; result owned. */
 static Expr* l2_beval(Expr* e, int secs) {
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     return eval_and_free(g);
@@ -533,7 +533,7 @@ Expr** dsolve_lie2_try(DSolveProblem* P, size_t* nbranch) {
         if (linear) { expr_free(Phi); return NULL; }
     }
 
-    g_l2_deadline = time(NULL) + 6;   /* ~6 s wall-clock budget per call */
+    g_l2_deadline = mth_cpu_seconds() + 6;   /* ~6 s CPU-time budget per call */
     Expr* body = NULL;
     for (int degree = 1; degree <= 2 && !body && !l2_expired(); degree++) {
         size_t nsym = 0;

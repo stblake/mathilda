@@ -387,7 +387,7 @@ static Expr** exactode_core(DSolveProblem* P, size_t* nbranch, int mode) {
                              (Expr*[]){ reduced, ds_make_funcapp(yname, 0, xvar),
                                         expr_new_symbol(xvar) }, 3);
             if (!b)   /* nonlinear path */
-                call = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+                call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                            (Expr*[]){ call, expr_new_integer(3),
                                       expr_new_symbol(intern_symbol("$Aborted")) }, 3);
             ds_exfic_nest++;

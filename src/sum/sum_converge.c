@@ -425,14 +425,16 @@ static bool sc_limit_safe(const Expr* e) {
     return true;
 }
 
-/* TimeConstrained[Limit[e, k -> Infinity], budget]; owned result or NULL. */
+/* Internal`CPUTimeConstrained[Limit[e, k -> Infinity], budget]; owned result
+ * or NULL.  CPU time, not elapsed: whether the Limit closes decides the
+ * convergence verdict, which must not depend on machine load. */
 static Expr* sc_limit(Expr* e, Expr* k) {
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                      (Expr*[]){ expr_copy(k), expr_new_symbol(SYM_Infinity) }, 2);
     Expr* lim = expr_new_function(expr_new_symbol(SYM_Limit),
                     (Expr*[]){ expr_copy(e), rule }, 2);
-    Expr* r = sum_eval("TimeConstrained", (Expr*[]){ lim, sum_int(SC_LIMIT_SECONDS),
-                                                     expr_new_symbol(SYM_Indeterminate) }, 3);
+    Expr* r = sum_eval(SYM_CPUTimeConstrained, (Expr*[]){ lim, sum_int(SC_LIMIT_SECONDS),
+                                                           expr_new_symbol(SYM_Indeterminate) }, 3);
     return r;
 }
 

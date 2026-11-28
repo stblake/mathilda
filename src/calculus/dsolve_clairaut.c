@@ -89,7 +89,7 @@ static void clairaut_shifted(const Expr* R, const char* xvar,
     Expr* F = eval_and_free(ds_subst(expr_copy((Expr*)R), expr_new_symbol(Yn), shift));
     if (!ds_free_of(F, xvar) || ds_free_of(F, Wn) || ds_free_of(F, Pn)) { expr_free(F); return; }
     Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ F, expr_new_integer(0) }, 2);
-    Expr* call = expr_new_function(expr_new_symbol(SYM_TimeConstrained), (Expr*[]){
+    Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
         ds_call2(SYM_Solve, eq, expr_new_symbol(Wn)), expr_new_integer(3),
         expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     unsigned long fired0 = mth_msg_fired_count();

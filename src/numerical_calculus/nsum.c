@@ -3978,7 +3978,8 @@ static Expr* ns_builtin(Expr* res) {
             Expr* blk = expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){
                 expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(ovar) }, 1),
                 sum }, 2);
-            Expr* tc = expr_new_function(expr_new_symbol(SYM_TimeConstrained), (Expr*[]){
+            /* CPU-time budget: whether the inner Sum closes decides the summand. */
+            Expr* tc = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
                 blk, expr_new_integer(5), expr_new_symbol(g_ns_failed) }, 3);
             Expr* closed = eval_and_free(expr_new_function(expr_new_symbol(g_ns_quiet_sym),
                                                            (Expr*[]){ tc }, 1));

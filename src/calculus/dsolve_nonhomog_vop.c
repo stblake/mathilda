@@ -23,7 +23,7 @@
  * `SpecialFunctionForm` for a Bessel/Airy set) closes it before Kovacic — whose
  * constant-r nonhomogeneous path can churn — is reached on the FULL equation.
  *
- * Bounded exactly as the M12/M14 methods (TimeConstrained sub-solve + wall-clock
+ * Bounded exactly as the M12/M14 methods (CPUTimeConstrained sub-solve + CPU-time
  * deadline + re-entry guard + per-top-level decline memo); every returned branch
  * is numerically self-verified (`ds_branch_num_ok`) and rejected if it carries an
  * inert Integrate, since the VoP particular's residual can be undecidable by
@@ -39,10 +39,10 @@
 #include "../core.h"   /* tc_register_unwind_counter */
 #include <stdlib.h>
 #include <stdio.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
-static time_t g_nh_deadline;
-static bool nh_expired(void) { return time(NULL) >= g_nh_deadline; }
+static double g_nh_deadline;
+static bool nh_expired(void) { return mth_cpu_seconds() >= g_nh_deadline; }
 
 /* Re-entry guard, ALSO read by dsolve_specialform.c: while this method is solving
  * the homogeneous part (recursively), it needs SpecialFunctionForm's normal-form
@@ -204,7 +204,7 @@ static Expr** nh_try_core(DSolveProblem* P, size_t* nbranch, bool inert){
     nh_memo_sync(eval_toplevel_id());
     if (nh_memo_seen(h)) { for (int k=0;k<=n;k++) expr_free(c[k]); free(c); expr_free(g); return NULL; }
 
-    g_nh_deadline = time(NULL) + 12;
+    g_nh_deadline = mth_cpu_seconds() + 12;
 
     /* homogeneous equation: Sum_k c[k] y^(k)[x] == 0 */
     Expr** terms = malloc((size_t)(n+1)*sizeof(Expr*));

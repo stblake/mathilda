@@ -30,7 +30,7 @@
  * parameters instantiated), so a mis-read transform can only decline.
  *
  * BRIEF rules for a recursive method: top-level only (g_dsolve_depth <= 1), a
- * re-entry guard registered with tc_register_unwind_counter, a wall-clock deadline
+ * re-entry guard registered with tc_register_unwind_counter, a CPU-time deadline
  * over all candidates, a per-top-level decline memo, and the killswitch
  * MATHILDA_NO_RATSUBST.  It runs LATE (after DSolve`RiemannP), so it only turns an
  * UNEVAL into an answer.
@@ -45,11 +45,11 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 static int g_rs_active = 0;          /* re-entry guard */
-static time_t g_rs_deadline;
-static bool rs_expired(void) { return time(NULL) >= g_rs_deadline; }
+static double g_rs_deadline;
+static bool rs_expired(void) { return mth_cpu_seconds() >= g_rs_deadline; }
 
 #define RS_MEMO_SLOTS 32
 static uint64_t rs_epoch = 0;
@@ -80,7 +80,7 @@ static Expr* rs_run_applied(const Expr* eqn, const char* fname, const char* tv, 
                                         expr_new_string(method) }, 2) }, 4)
         : expr_new_function(expr_new_symbol(SYM_DSolve),
               (Expr*[]){ expr_copy((Expr*)eqn), ds_call1(fname, expr_new_symbol(tv)), expr_new_symbol(tv) }, 3);
-    Expr* r = eval_and_free(expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3));
     Expr* body = NULL;
     if (head_is(r, SYM_List) && r->data.function.arg_count >= 1) {
@@ -132,7 +132,7 @@ static Expr* rs_solve(const DSolveProblem* P, const Expr* Pc, const Expr* Qc,
     Expr* Yt = NULL;
     g_rs_active++;
     for (int i = 0; i <= 3 && !Yt; i++) {
-        int secs = (int)(g_rs_deadline - time(NULL));
+        int secs = (int)(g_rs_deadline - mth_cpu_seconds());
         if (secs > 3) secs = 3;
         if (secs < 1) break;
         Yt = rs_run_applied(eq, Yf, tv, secs, direct[i]);
@@ -281,7 +281,7 @@ Expr** dsolve_ratsubst_try(DSolveProblem* P, size_t* nbranch) {
         expr_free(Pc); expr_free(Qc); return NULL;
     }
 
-    g_rs_deadline = time(NULL) + 6;
+    g_rs_deadline = mth_cpu_seconds() + 6;
     const char* tv = intern_symbol("DSolve`rst");
     Expr* body = NULL;
 

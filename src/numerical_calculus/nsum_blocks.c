@@ -30,7 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "mtime.h"
+#include "mtime.h"   /* mth_cpu_seconds: the block budget and per-term cost clock */
 #include "seqaccel.h"
 
 #ifndef M_PI
@@ -67,7 +67,9 @@ typedef struct {
                                    * the terms (~2^L for L terms of a
                                    * logarithmically convergent series)           */
     mpfr_prec_t  p;               /* working bits                                  */
-    double       t_end;           /* budget deadline (monotone seconds)            */
+    double       t_end;           /* budget deadline (process CPU seconds: it
+                                   * decides how far a level is summed, so it
+                                   * measures work, not machine load)              */
     size_t       max_index_bits;  /* largest index the summand is asked for        */
     bool         budget_hit;
     bool         bad;             /* a non-real / non-numeric term: decline        */
@@ -118,7 +120,7 @@ static int nsb_debug(void) {
 
 static bool nsb_over_budget(NsbCtx* x) {
     if (x->budget_hit) return true;
-    if (mth_mono_seconds() > x->t_end) { x->budget_hit = true; return true; }
+    if (mth_cpu_seconds() > x->t_end) { x->budget_hit = true; return true; }
     return false;
 }
 
@@ -920,9 +922,9 @@ static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, dou
     unsigned long b = 0; long c = 0;
     for (;;) {
         int nbefore = n;
-        double t0 = mth_mono_seconds();
+        double t0 = mth_cpu_seconds();
         nsb_fetch(x, L, a, &n, H, k0, S, &lerr, L->depth > 0, &settled, &tail);
-        double per = (n > nbefore) ? (mth_mono_seconds() - t0) / (double)(n - nbefore) : INFINITY;
+        double per = (n > nbefore) ? (mth_cpu_seconds() - t0) / (double)(n - nbefore) : INFINITY;
         if (x->bad) goto out;
         if (settled) {
             mpfr_set(out, S, MPFR_RNDN);
@@ -1135,7 +1137,7 @@ bool nsb_sum(NsbTermFn f, void* ud, const mpz_t n0, const NsbParams* prm,
         long need = x.tq + NSB_QMAX + 24;
         x.p = (mpfr_prec_t)(prm->work_bits > need ? prm->work_bits : need);
     }
-    x.t_end = mth_mono_seconds() + (prm->budget_s > 0 ? prm->budget_s : 2.0);
+    x.t_end = mth_cpu_seconds() + (prm->budget_s > 0 ? prm->budget_s : 2.0);
     /* Largest index the summand is asked for: 60000 bits (an n of 18000
      * digits), where one evaluation of a digit-length summand still costs
      * microseconds; past it a block level is closed by its tail bound. */

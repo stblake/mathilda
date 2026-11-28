@@ -229,19 +229,23 @@ findWitness[prob_, dom_, t_] := Module[{cond, r},
   If[t <= 0, Return[None, Module]];
   cond = (negHeld @@ prob["Body"]) && (And @@ ((ReleaseHold[#] != 0) & /@ prob["Dens"])) &&
     ReleaseHold[Lookup[prob, "Assume", Hold[True]]];
-  r = TimeConstrained[Quiet[If[dom === All, FindInstance[cond, prob["Vars"]],
+  r = Internal`CPUTimeConstrained[Quiet[If[dom === All, FindInstance[cond, prob["Vars"]],
     FindInstance[cond, prob["Vars"], dom]]], t, None];
   If[MatchQ[r, {{__Rule}, ___}], Thread[prob["Vars"] -> (prob["Vars"] /. First[r])], None]];
 
 (* A witness rule list (kernel-eligible first), or None, within budget
    seconds: sums at n = a .. a + 30; the exact grid; FindInstance over
    Integers / Rationals (domain re-checked); then, Exact-only, FindInstance
-   over C (char-0 form) or the reals (ordered form). *)
-searchCounterexample[prob_, budget_] := Module[{t0 = AbsoluteTime[], left, w, df},
-  If[$witnessOverride =!= None, Return[$witnessOverride, Module]];
-  left := budget - (AbsoluteTime[] - t0);  (* the time still available *)
+   over C (char-0 form) or the reals (ordered form).  The budget is process
+   CPU time (Internal`CPUTimeConstrained around the whole search; each phase
+   gets what is left of it): whether a witness is found decides the answer,
+   so it must not depend on machine load. *)
+searchCounterexample[prob_, budget_] := If[$witnessOverride =!= None, $witnessOverride,
+  Internal`CPUTimeConstrained[searchCounterexample0[prob, budget], budget, None]];
+searchCounterexample0[prob_, budget_] := Module[{left, w, df},
+  left := Internal`TimeConstrainedRemaining[];  (* the time still available *)
   df = prob["DomainForm"];
-  w = TimeConstrained[Switch[prob["Form"],
+  w = Internal`CPUTimeConstrained[Switch[prob["Form"],
       "Closed", If[closedTruth[prob] === False, {}, None],
       "Induction", Module[{a = prob["Shift"], hit = None},
         Do[If[fastWitnessQ[prob, {First[prob["Vars"]] -> n0}],

@@ -42,15 +42,15 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 #include <math.h>
 
 /* Recursion bounding (needed only once the method reduces order 3+: a stage-2
  * quadrature such as Integrate[1/Sqrt[y Log[y]+...]] is non-elementary and makes
  * the separable sub-solve spin; the order-2 path is fast and never trips these).
  * A per-top-level decline memo collapses the evaluator's ~3x re-invocation. */
-static time_t g_ar_deadline;
-static bool ar_expired(void) { return time(NULL) >= g_ar_deadline; }
+static double g_ar_deadline;
+static bool ar_expired(void) { return mth_cpu_seconds() >= g_ar_deadline; }
 
 #define AR_MEMO_SLOTS 32
 static uint64_t ar_epoch = 0;
@@ -67,7 +67,7 @@ static Expr* run_dsolve_applied(Expr* eqn, const char* fname, const char* varnam
     Expr* lhs  = ds_call1(fname, expr_new_symbol(varname));       /* fname[varname] */
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ eqn, lhs, expr_new_symbol(varname) }, 3);
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(secs < 1 ? 1 : secs),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = eval_and_free(g);
@@ -129,7 +129,7 @@ static Expr** run_dsolve_branches(Expr* eqn, const char* fname, const char* varn
     Expr* fv   = ds_call1(fname, expr_new_symbol(varname));
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ eqn, expr_copy(fv), expr_new_symbol(varname) }, 3);
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(secs < 1 ? 1 : secs),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = eval_and_free(g);
@@ -163,7 +163,7 @@ static Expr** run_dsolve_branches(Expr* eqn, const char* fname, const char* varn
         rel = ar_sym_consts(rel, 1, 4, true);
         rel = eval_and_free(ds_call1("Simplify", rel));
         Expr* sv = ds_call2("Solve", rel, expr_new_symbol(Pv));
-        Expr* sg = expr_new_function(expr_new_symbol("TimeConstrained"),
+        Expr* sg = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                        (Expr*[]){ sv, expr_new_integer(2),
                                   expr_new_symbol(intern_symbol("$Aborted")) }, 3);
         mth_msg_suppress_push();
@@ -180,7 +180,7 @@ static Expr** run_dsolve_branches(Expr* eqn, const char* fname, const char* varn
                 /* Solve's roots of a squared-up radical arrive expanded; a bounded
                  * Simplify recovers the readable radical (value-preserving). */
                 Expr* v = expr_copy(rule->data.function.args[1]);
-                v = eval_and_free(expr_new_function(expr_new_symbol("TimeConstrained"),
+                v = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                         (Expr*[]){ ds_call1("Simplify", expr_copy(v)), expr_new_integer(1),
                                    v }, 3));
                 v = ar_sym_consts(v, 1, 4, false);
@@ -427,7 +427,7 @@ static Expr** ar_reduce_compute(DSolveProblem* P, int* n_out, size_t* nb_out) {
         if (has_x) return NULL;
     }
 
-    g_ar_deadline = time(NULL) + 5;
+    g_ar_deadline = mth_cpu_seconds() + 5;
 
     Expr* F = dsolve_solve_top_derivative(P, n);          /* y^(n) == F(x, y, ..., y^(n-1)) */
     if (!F) return NULL;
@@ -485,11 +485,11 @@ static Expr** ar_reduce_compute(DSolveProblem* P, int* n_out, size_t* nb_out) {
     size_t nb = 0;
     Expr* eq1  = expr_new_function(expr_new_symbol(SYM_Equal),
                      (Expr*[]){ expr_copy(lhs1), expr_copy(rhs1) }, 2);
-    Expr** bodies = run_dsolve_branches(eq1, pfun, Ysym, (int)(g_ar_deadline - time(NULL)), &nb);
+    Expr** bodies = run_dsolve_branches(eq1, pfun, Ysym, (int)(g_ar_deadline - mth_cpu_seconds()), &nb);
     if (!bodies && !expr_eq(rhsT, rhs1) && !ar_expired()) {
         eq1 = expr_new_function(expr_new_symbol(SYM_Equal),
                   (Expr*[]){ expr_copy(lhs1), expr_copy(rhsT) }, 2);
-        bodies = run_dsolve_branches(eq1, pfun, Ysym, (int)(g_ar_deadline - time(NULL)), &nb);
+        bodies = run_dsolve_branches(eq1, pfun, Ysym, (int)(g_ar_deadline - mth_cpu_seconds()), &nb);
     }
     expr_free(lhs1); expr_free(rhs1); expr_free(rhsT);
     if (!bodies) return NULL;
@@ -700,7 +700,7 @@ static Expr* ar_symbolize_constants(Expr* e, int n, bool forward) {
 static Expr* ar_try_quadrature_raw(const Expr* invp, const char* Ysym, bool* closed) {
     *closed = false;
     Expr* call = ds_call2(SYM_Integrate, expr_copy((Expr*)invp), expr_new_symbol(Ysym));
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(AR_QUAD_SECS),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     g_integrate_quiet++;
@@ -799,7 +799,7 @@ static Expr* ar_stage2(DSolveProblem* P, Expr* pbody, int n) {
             stage2 = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ eq2, ic }, 2);
         }
     }
-    Expr* ybody = run_dsolve_applied(stage2, yname, xvar, (int)(g_ar_deadline - time(NULL)));
+    Expr* ybody = run_dsolve_applied(stage2, yname, xvar, (int)(g_ar_deadline - mth_cpu_seconds()));
     if (ybody && ds_free_of(ybody, xvar)) { expr_free(ybody); ybody = NULL; }
     return ybody;
 }
@@ -815,7 +815,7 @@ Expr** dsolve_autonomous_try(DSolveProblem* P, size_t* nbranch) {
     int n = 0; size_t nb = 0;
     Expr** pb = ar_reduce(P, &n, &nb);
     if (!pb) { ar_memo_add(memo_h); return NULL; }
-    g_ar_deadline = time(NULL) + 5;
+    g_ar_deadline = mth_cpu_seconds() + 5;
 
     Expr** out = malloc(nb * sizeof(Expr*));
     size_t no = 0;

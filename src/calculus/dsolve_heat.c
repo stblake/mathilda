@@ -234,7 +234,7 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
                     expr_copy(body->data.function.args[1]->data.function.args[0]),
                     expr_copy(body->data.function.args[1]->data.function.args[1]),
                     ds_call2(SYM_Rule, expr_new_symbol(SYM_Assumptions), expr_copy(asm_)) }, 3);
-                Expr* tc = eval_and_free(ds_call2(intern_symbol("TimeConstrained"), integ,
+                Expr* tc = eval_and_free(ds_call2(SYM_CPUTimeConstrained, integ,
                                                   expr_new_integer(10)));
                 if (tc && !ds_contains(tc, SYM_Integrate) && !ds_contains(tc, intern_symbol("$Aborted"))
                     && !ds_contains(tc, SYM_ConditionalExpression)) {

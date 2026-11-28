@@ -14,7 +14,7 @@
 (* the certificate data, never from the generator's own "PreCheck".  The    *)
 (* encoder (exactEncode) only builds the checks: each is                    *)
 (* <|"Check" -> readable text, "Test" -> Hold[predicate]|>, evaluated by    *)
-(* exactRun under TimeConstrained, so Verify -> False runs nothing.  All    *)
+(* exactRun under a CPU budget, so Verify -> False runs nothing.  All       *)
 (* messages are in Lean.m.  The file opens the package itself (every symbol *)
 (* is in Lean`Private`).                                                    *)
 (* ====================================================================== *)
@@ -315,14 +315,15 @@ exactChecks[_, ir_] := {exUndecided["no exact check for this certificate kind"]}
    failed, Missing["Exact", False] (Certify::exactfail); otherwise
    Missing["NotChecked"].  Each check runs quietly (a 0/0 in a refuted
    claim is a False, not a message) under
-   TimeConstrained[..., Min[TimeConstraint, 10]]; a timeout is not decided. *)
+   Internal`CPUTimeConstrained[..., Min[TimeConstraint, 10]] (CPU time, so a
+   verdict does not depend on machine load); a timeout is not decided. *)
 exactRun[items_List, o_] := Module[{tl = Min[o["TimeConstraint"], 10]},
   Map[Function[item, Module[{cs = item["G"]["Checks"], rs, logs = {}, t, v},
     If[!TrueQ[o["Verify"]],
       Return[<|"Verified" -> Missing["NotChecked"], "Timing" -> 0., "Logs" -> {},
         "Cached" -> False, "Checks" -> ((#["Check"] -> Missing["NotChecked"]) & /@ cs)|>,
         Module]];
-    t = First[AbsoluteTiming[rs = Map[Function[c, With[{r = TimeConstrained[
+    t = First[AbsoluteTiming[rs = Map[Function[c, With[{r = Internal`CPUTimeConstrained[
           Quiet[ReleaseHold[c["Test"]]], tl, $exactTimeout]},
         Which[BooleanQ[r], r,
           r === $exactTimeout, AppendTo[logs, "timed out after " <> ToString[tl] <>
@@ -376,7 +377,7 @@ exactRefuteCheck[rir_, o_] := Module[{text, ok, t},
 witness in the statement's domain), by exact arithmetic";
   If[!TrueQ[o["Verify"]], Return[<|"Verified" -> Missing["NotChecked"], "Timing" -> 0.,
     "Logs" -> {}, "Cached" -> False, "Checks" -> {text -> Missing["NotChecked"]}|>, Module]];
-  t = First[AbsoluteTiming[ok = TimeConstrained[witnessOK[rir["Problem"], rir["Witness"]],
+  t = First[AbsoluteTiming[ok = Internal`CPUTimeConstrained[witnessOK[rir["Problem"], rir["Witness"]],
     Min[o["TimeConstraint"], 10], $exactTimeout]]];
   <|"Verified" -> If[ok === True, Missing["Exact", True], Missing["NotChecked"]],
     "Timing" -> t, "Logs" -> {}, "Cached" -> False,

@@ -44,12 +44,12 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
-/* ---- wall-clock budget + per-toplevel decline memo (mirrors dsolve_lie2.c) ---- */
+/* ---- CPU-time budget + per-toplevel decline memo (mirrors dsolve_lie2.c) ---- */
 
-static time_t g_if_deadline;
-static bool if_expired(void) { return time(NULL) >= g_if_deadline; }
+static double g_if_deadline;
+static bool if_expired(void) { return mth_cpu_seconds() >= g_if_deadline; }
 
 /* Optional decline tracing: MATHILDA_IF_DEBUG=1 prints where the search stops. */
 static void if_dbg(const char* where, const Expr* e) {
@@ -113,7 +113,7 @@ static bool if_has_undef_fn(const Expr* e) {
 
 /* Evaluate `e` under TimeConstrained (returns $Aborted on timeout). e consumed. */
 static Expr* if_beval(Expr* e, int secs) {
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     return eval_and_free(g);
@@ -151,7 +151,7 @@ static Expr* if_run_applied(Expr* eqn, const char* fname, const char* varname) {
     Expr* lhs  = ds_call1(fname, expr_new_symbol(varname));
     Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve),
                      (Expr*[]){ eqn, lhs, expr_new_symbol(varname) }, 3);
-    Expr* guarded = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* guarded = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                      (Expr*[]){ call, expr_new_integer(3),
                                 expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = eval_and_free(guarded);
@@ -700,7 +700,7 @@ static Expr* ifactor_mu_y_y1(const Expr* Phi, const char* xv, const char* Yn, co
  * ===================================================================== */
 
 /* Shape gate + Φ(x, ifY, ifP) extraction + undefined-fn / linearity gate.
- * Returns Phi (owned) or NULL to decline.  Sets the wall-clock deadline. */
+ * Returns Phi (owned) or NULL to decline.  Sets the CPU-time deadline. */
 static Expr* ifactor_prepare(DSolveProblem* P, const char* xv, const char* yname,
                              const char* Yn, const char* Pn) {
     Expr* F = dsolve_solve_top_derivative(P, 2);      /* y'' == F(x, y, y') */
@@ -724,7 +724,7 @@ static Expr* ifactor_prepare(DSolveProblem* P, const char* xv, const char* yname
     expr_free(dY); expr_free(dP);
     if (linear) { expr_free(Phi); return NULL; }
 
-    g_if_deadline = time(NULL) + 6;
+    g_if_deadline = mth_cpu_seconds() + 6;
     return Phi;
 }
 

@@ -35,7 +35,7 @@
 #include "../message.h"         /* mth_msg_suppress_push: mute the inversion Solve */
 #include <stdlib.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 /* Fast numeric pre-filter for the separability check  chk = F - g*h  (in x and
  * Y): returns false only when chk evaluates to a clearly NON-zero finite number
@@ -253,7 +253,7 @@ static bool sep_find_split(DSolveProblem* P, Expr** g_out, Expr** h_out,
 
 static uint64_t g_sep_epoch = 0;
 static bool     g_sep_epoch_set = false;
-static time_t   g_sep_deadline = 0;
+static double   g_sep_deadline = 0;
 
 /* Seconds left in this top-level solve's separable budget; 0 when it is spent.  The
  * deadline is (re)armed on the first call of each top-level evaluation, so the
@@ -262,9 +262,9 @@ static int sep_remaining(void) {
     uint64_t ep = eval_toplevel_id();
     if (!g_sep_epoch_set || ep != g_sep_epoch) {
         g_sep_epoch = ep; g_sep_epoch_set = true;
-        g_sep_deadline = time(NULL) + SEP_BUDGET_SEC;
+        g_sep_deadline = mth_cpu_seconds() + SEP_BUDGET_SEC;
     }
-    time_t now = time(NULL);
+    double now = mth_cpu_seconds();
     return (g_sep_deadline > now) ? (int)(g_sep_deadline - now) : 0;
 }
 
@@ -281,7 +281,7 @@ static Expr* sep_integrate_bounded(Expr* integrand, const char* var, bool* spent
     integrand = ds_sym_consts(integrand, true);
     Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate),
                      (Expr*[]){ integrand, expr_new_symbol(var) }, 2);
-    Expr* guarded = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* guarded = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                      (Expr*[]){ call, expr_new_integer(left),
                                 expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* out = eval_and_free(guarded);

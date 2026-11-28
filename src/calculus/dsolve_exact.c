@@ -22,7 +22,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 static Expr* pw_inv(Expr* base) {
     return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ base, expr_new_integer(-1) }, 2);
@@ -334,18 +334,18 @@ static Expr* exact_drop_var(Expr* r, const char* var) {
 }
 
 /* Integrate[e, v] -- unbounded as before, or (`deadline` > 0) inside what is left
- * of that wall-clock deadline, a timeout reading as non-elementary (a decline).
+ * of that CPU-time deadline, a timeout reading as non-elementary (a decline).
  * The bound is used only for a mu(u) factor, whose potentials can be far harder
  * than the equation (§2.2.54-5320 spun past the corpus wall where the methods
  * after Exact answer in 0.5 s).  e consumed. */
 #define EXACT_MU_U_BUDGET_SEC 2
-static Expr* exact_integrate(Expr* e, const char* var, time_t deadline) {
+static Expr* exact_integrate(Expr* e, const char* var, double deadline) {
     if (deadline <= 0) return ds_integrate(e, expr_new_symbol(var));
-    long left = (long)(deadline - time(NULL));
+    long left = (long)(deadline - mth_cpu_seconds());
     if (left < 1) { expr_free(e); return NULL; }
     Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate),
                      (Expr*[]){ e, expr_new_symbol(var) }, 2);
-    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(left),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3));
     if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == intern_symbol("$Aborted")) {
@@ -391,11 +391,11 @@ static Expr* exact_potential(DSolveProblem* P, const char* xvar, const char* Yn,
     Expr* diff = eval_and_free(ds_call2(SYM_Subtract, My, Nx));
 
     Expr* Mu = NULL;
-    time_t pot_deadline = 0;           /* bounded potential integrals (mu(u) only) */
+    double pot_deadline = 0;           /* bounded potential integrals (mu(u) only) */
     if (mu_u_only) {
         if (!ds_is_zero(diff)) {
             Mu = exact_mu_u_factor(M, N, diff, xvar, Yn);
-            if (Mu) pot_deadline = time(NULL) + EXACT_MU_U_BUDGET_SEC;
+            if (Mu) pot_deadline = mth_cpu_seconds() + EXACT_MU_U_BUDGET_SEC;
         }
     } else if (ds_is_zero(diff)) {
         Mu = expr_new_integer(1);

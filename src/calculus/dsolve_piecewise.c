@@ -28,7 +28,7 @@
  * Runs BEFORE UndeterminedCoefficients / LinearConstantCoefficients (whose
  * variation-of-parameters leaves Integrate[UnitStep[...]*Cos[...],t] inert); a
  * gate (forcing must carry Piecewise/UnitStep AND be an IVP) keeps it from firing
- * on smooth forcing, and a re-entry guard + TimeConstrained sub-solves + wall-clock
+ * on smooth forcing, and a re-entry guard + CPUTimeConstrained sub-solves + CPU-time
  * deadline + per-top-level decline memo bound it (the M12/M14 pattern).
  */
 #include "dsolve_common.h"
@@ -42,12 +42,12 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 #define PW_MAX_BREAKS 8            /* cap intervals so work stays bounded          */
 
-static time_t g_pw_deadline;
-static bool pw_expired(void) { return time(NULL) >= g_pw_deadline; }
+static double g_pw_deadline;
+static bool pw_expired(void) { return mth_cpu_seconds() >= g_pw_deadline; }
 static int  g_pw_active = 0;       /* re-entry guard (no self-recursion)           */
 
 /* decline memo (the evaluator re-invokes a declining builtin ~3x/call) */
@@ -61,7 +61,7 @@ static void pw_memo_add(uint64_t h){ if(pw_memo_n<PW_MEMO_SLOTS && !pw_memo_seen
 
 /* TimeConstrained[e, secs, $Aborted]; e consumed. */
 static Expr* pw_beval(Expr* e, int secs){
-    Expr* g = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     return eval_and_free(g);
 }
@@ -303,7 +303,7 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
     free(cand);
     if (m == 0) return pw_free_cg(coeffs, order, g);   /* no genuine breakpoint > t0 */
 
-    g_pw_deadline = time(NULL) + 8;
+    g_pw_deadline = mth_cpu_seconds() + 8;
 
     /* interval midpoints (numeric, interior) for clause selection + verification.
      * interval 0 = (-inf, b0): midpoint below b0 (>= t0); j = 1..m-1: (b_{j-1},b_j);

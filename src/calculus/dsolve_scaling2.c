@@ -81,7 +81,7 @@ static bool sc_memo_seen(uint64_t h){ for(int i=0;i<sc_memo_n;i++) if(sc_memo[i]
 static void sc_memo_add(uint64_t h){ if(sc_memo_n<SC_MEMO_SLOTS && !sc_memo_seen(h)) sc_memo[sc_memo_n++]=h; }
 
 static Expr* sc_tc(Expr* call, int secs) {
-    return expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
+    return expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                (Expr*[]){ call, expr_new_integer(secs),
                           expr_new_symbol(intern_symbol("$Aborted")) }, 3);
 }

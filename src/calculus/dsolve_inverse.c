@@ -56,7 +56,7 @@ static void inv_memo_add(uint64_t h){ if(inv_memo_n<INV_MEMO_SLOTS && !inv_memo_
  * must not leak through Quiet[] or flip Check[], matching the nested-DSolve mute).
  * e consumed. */
 static Expr* inv_beval(Expr* e, int secs){
-    Expr* g = expr_new_function(expr_new_symbol("TimeConstrained"),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ e, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     mth_msg_suppress_push();
     Expr* r = eval_and_free(g);

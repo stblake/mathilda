@@ -39,15 +39,15 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <time.h>
+#include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 
 /* Wall-clock budget (CPU time, no alarm): the Case-1c apparent-singularity search
  * is pole-structure driven, and a NON-REAL pole (declined below) is the main
  * hazard; this deadline is a secondary backstop checked between combination-loop
  * iterations.  time()-based, so unlike a nested TimeConstrained it leaves no stray
  * SIGALRM to fire across the hundreds of Kovacic calls in a single-process test. */
-static time_t g_kv_deadline;
-static bool kv_expired(void) { return time(NULL) >= g_kv_deadline; }
+static double g_kv_deadline;
+static bool kv_expired(void) { return mth_cpu_seconds() >= g_kv_deadline; }
 
 /* `e` (consumed) evaluated under TimeConstrained for what is left of the per-call
  * budget; NULL when the budget is already spent or runs out.  The deadline above is
@@ -57,10 +57,10 @@ static bool kv_expired(void) { return time(NULL) >= g_kv_deadline; }
  * never returned, starving every method behind Kovacic (RiemannP solves both in
  * 0.03 s).  Nested budgets clamp to an enclosing TimeConstrained. */
 static Expr* kv_bounded(Expr* e) {
-    time_t left = g_kv_deadline - time(NULL);
+    double left = g_kv_deadline - mth_cpu_seconds();
     if (left <= 0) { expr_free(e); return NULL; }
-    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(intern_symbol("TimeConstrained")),
-                  (Expr*[]){ e, expr_new_integer((int64_t)left),
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+                  (Expr*[]){ e, expr_new_real(left),
                              expr_new_symbol(intern_symbol("$Aborted")) }, 3));
     if (r && r->type == EXPR_SYMBOL && r->data.symbol.name == intern_symbol("$Aborted")) {
         expr_free(r); return NULL;
@@ -826,7 +826,7 @@ static Expr* kovacic_case1_general(const Expr* r, const Expr* rd,
         for (int sinf = 0; sinf < 2; sinf++) {          /* ∞ sign: 1 = '+', 0 = '-' */
             Expr* ainf = sinf ? ainf_p : ainf_m;
             for (size_t mask = 0; mask < ncomb; mask++) {
-                if (kv_expired()) { sinf = 2; break; }   /* wall-clock budget spent */
+                if (kv_expired()) { sinf = 2; break; }   /* CPU-time budget spent */
                 bool redundant = false;                 /* skip fixed bits of degenerate poles */
                 for (size_t i = 0; i < k; i++)
                     if (degen[i] && ((mask >> i) & 1)) { redundant = true; break; }
@@ -1027,13 +1027,13 @@ Expr** dsolve_kovacic_try(DSolveProblem* P, size_t* nbranch) {
     /* Missing y-term (Q == 0): the equation is y'' + P y' == g -- first order in y'
      * -- which ReductionOfOrder / quadrature solve cleanly and fast, so Kovacic is
      * never the uniquely-needed method here.  Its normal form r = P^2/4 + P'/2 is
-     * nonzero, though, so the Case-1 pole/degree search CHURNS to the wall-clock
+     * nonzero, though, so the Case-1 pole/degree search CHURNS to the CPU-time
      * budget (5 s) before declining, starving the rest of the cascade past the
      * corpus 8 s bound (2.2.33-3256, (1-x^2)y''+x y'==1, where ReductionOfOrder has
      * the answer in ~1 s but never runs).  Decline immediately. */
     if (ds_is_structural_zero(Qc)) { expr_free(Pc); expr_free(Qc); return NULL; }
 
-    g_kv_deadline = time(NULL) + 5;   /* per-call wall-clock budget */
+    g_kv_deadline = mth_cpu_seconds() + 5;   /* per-call CPU-time budget */
 
     /* Inhomogeneous? g(x) = -(residual with y and all derivatives zeroed).  When
      * forced, Case 2's inline numeric_verify (which checks the FULL equation)

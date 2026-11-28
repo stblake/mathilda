@@ -1501,16 +1501,18 @@ static bool ell_normalise(Expr* f, Expr* x, Pt* lo, Pt* hi, Expr* xmid,
 
 /* Moderate clean-up of a closed form: Simplify, then the purely algebraic
  * terms (no elliptic / inverse-trig / log head) are combined and reduced to a
- * single radical when RootReduce can do so without a Root object. */
+ * single radical when RootReduce can do so without a Root object.  Both steps
+ * run on CPU-time budgets (Internal`CPUTimeConstrained): which form comes back
+ * must not depend on machine load. */
 static Expr* ell_finish(Expr* r) {
     return ell_x(
-        "Module[{s = If[LeafCount[#1] <= 600, TimeConstrained[Simplify[#1], 6, #1], #1], tl, alg, rest, ar}, "
+        "Module[{s = If[LeafCount[#1] <= 600, Internal`CPUTimeConstrained[Simplify[#1], 6, #1], #1], tl, alg, rest, ar}, "
         "s = If[FreeQ[s, Root], s, #1]; "
         "tl = If[Head[s] === Plus, List @@ s, {s}]; "
         "alg = Select[tl, Function[{u}, FreeQ[u, EllipticF | EllipticE | EllipticK | EllipticPi | "
         "ArcTan | ArcTanh | ArcSin | Log | Pi]]]; "
         "rest = Complement[tl, alg]; "
-        "ar = TimeConstrained[RootReduce[Plus @@ alg], 4, Plus @@ alg]; "
+        "ar = Internal`CPUTimeConstrained[RootReduce[Plus @@ alg], 4, Plus @@ alg]; "
         "If[FreeQ[ar, Root] && LeafCount[ar] < LeafCount[Plus @@ alg], ar + Plus @@ rest, s]]", 1, r);
 }
 
@@ -2088,12 +2090,12 @@ Expr* builtin_integrate_elliptic(Expr* res) {
 void integrate_elliptic_init(void) {
     tc_register_unwind_counter(&ell_depth);
     /* the coefficient simplifier: Simplify (only on expressions of modest
-     * size, and under a 2-second budget -- a timed-out Simplify is both slow
+     * size, and under a 2-second CPU-time budget -- a timed-out Simplify is both slow
      * and leaky), kept only when it does not trade radicals for Root objects
      * (which neither print well nor compare reliably) */
     Expr* def = parse_expression(
         "Integrate`Elliptic`Private`simp[Integrate`Elliptic`Private`e_] := "
-        "With[{Integrate`Elliptic`Private`r = If[LeafCount[Integrate`Elliptic`Private`e] > 250, Integrate`Elliptic`Private`e, TimeConstrained[Simplify[Integrate`Elliptic`Private`e], 2, Integrate`Elliptic`Private`e]]}, "
+        "With[{Integrate`Elliptic`Private`r = If[LeafCount[Integrate`Elliptic`Private`e] > 250, Integrate`Elliptic`Private`e, Internal`CPUTimeConstrained[Simplify[Integrate`Elliptic`Private`e], 2, Integrate`Elliptic`Private`e]]}, "
         "If[FreeQ[Integrate`Elliptic`Private`r, Root], Integrate`Elliptic`Private`r, "
         "Integrate`Elliptic`Private`e]]");
     if (def) { Expr* r = evaluate(def); expr_free(r); expr_free(def); }

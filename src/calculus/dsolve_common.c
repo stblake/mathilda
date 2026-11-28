@@ -1585,7 +1585,7 @@ static bool ds_fit_meets_conditions(const DSolveProblem* P, const Expr* body) {
         if (nonfinite && ds_free_of(P->conds[c].point, xvar)) {
             /* the two-sided limit at the point */
             Expr* rule = ds_call2(SYM_Rule, expr_new_symbol(xvar), expr_copy(P->conds[c].point));
-            Expr* lim = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+            Expr* lim = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                             (Expr*[]){ ds_call2(SYM_Limit, expr_copy(dexpr), rule), expr_new_integer(2),
                                        expr_new_symbol(intern_symbol("$Aborted")) }, 3);
             mth_msg_suppress_push();
@@ -3007,7 +3007,7 @@ Expr* dsolve_variation_of_parameters_mode(Expr** basis, size_t n, const Expr* g,
                     /* Bounded attempt — see dsolve_vp_set_integral_budget. */
                     Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate),
                                      (Expr*[]){ expr_copy(uip), expr_new_symbol(xvar) }, 2);
-                    Expr* guarded = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+                    Expr* guarded = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                                      (Expr*[]){ call, expr_new_integer(g_vp_int_budget),
                                                 expr_new_symbol(intern_symbol("$Aborted")) }, 3);
                     ui = eval_and_free(guarded);
@@ -4549,7 +4549,7 @@ Expr* ds_integrate_or_inert(Expr* f, const char* xvar, int secs) {
     g_integrate_quiet++;
     Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate),
                      (Expr*[]){ ds_sym_consts(expr_copy(f), true), expr_new_symbol(xvar) }, 2);
-    Expr* guarded = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* guarded = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                         (Expr*[]){ call, expr_new_integer(secs > 0 ? secs : 1),
                                    expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     Expr* r = ds_sym_consts(eval_and_free(guarded), false);

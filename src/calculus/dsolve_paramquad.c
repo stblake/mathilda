@@ -62,7 +62,7 @@ static void pq_memo_add(uint64_t h){ if(pq_memo_n<PQ_MEMO_SLOTS && !pq_memo_seen
  * rolled back (a speculative Solve::ifun / Integrate::nonelem is probe noise).
  * Consumes f; NULL on abort. */
 static Expr* pq_beval(Expr* f, int secs){
-    Expr* g = expr_new_function(expr_new_symbol(SYM_TimeConstrained),
+    Expr* g = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ f, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3);
     unsigned long fired0 = mth_msg_fired_count();
     mth_msg_suppress_push();

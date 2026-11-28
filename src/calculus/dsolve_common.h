@@ -335,7 +335,7 @@ Expr* dsolve_variation_of_parameters_mode(Expr** basis, size_t n, const Expr* g,
                                           const Expr* leadcoef, const char* xvar,
                                           DSolveVPMode mode, bool* inert_out);
 
-/* Optional per-term wall-clock budget (seconds) for the Wronskian integrals of
+/* Optional per-term CPU-time budget (seconds) for the Wronskian integrals of
  * either variation-of-parameters entry point.  0 — the default — is unbounded and
  * byte-identical to the historical behaviour.  A caller that needs an ELEMENTARY
  * closure sets it around its call and restores 0 after: the structural
