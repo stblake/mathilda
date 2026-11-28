@@ -1535,7 +1535,12 @@ inputs (used by `DSolve`'s Green's-function solutions of impulse-forced ODEs).
   linear denominator `L(t) = c₁ t + c₀` (pole `ρ = −c₀/c₁`), so an `(x + t)`
   denominator closes too.  `N[RootSum[…]]` sums the body over the numericalized
   roots, so a `Log` logand or other non-rational body evaluates numerically
-  (docs/notes/MATHILDA_DIVERGENCES.md A12).- **Phase 8c — NaiveLogPart wired as universal LogToReal fallback** —
+  (docs/notes/MATHILDA_DIVERGENCES.md A12).  A literal `Function` argument whose body is `Evaluate[...]` is evaluated
+  (RootSum is HoldAll, so the `Evaluate` was otherwise never honoured):
+  `With[{v = a - b t}, RootSum[p, Function[Evaluate[# Log[v /. t -> #]]]]]` is
+  `RootSum[p, Log[a - b #1] #1 &]`, and its derivative is a derivative rather
+  than `Derivative[1][Evaluate][...]`.
+- **Phase 8c — NaiveLogPart wired as universal LogToReal fallback** —
   the closure preference becomes
     1. `IntRationalLogPart -> LogToReal` (real elementary form),
     2. linear-Q closer (`Log + ArcTanh` combination),

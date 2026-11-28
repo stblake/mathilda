@@ -298,6 +298,23 @@ static void test_rootsum_rational_body(void) {
                " + (x + Sqrt[6])/(x^3 - Sqrt[25 - 120 I Sqrt[6]]) #1^2 + 7) &]]];][[1]] < 0.1");
 }
 
+/* RootSum is HoldAll; a literal Function argument with an Evaluate body is
+ * evaluated, so Function[Evaluate[...]] built from a computed expression is
+ * the plain summand, and D of it is a derivative (was
+ * Derivative[1][Evaluate][...] Derivative[1, 0][ReplaceAll][...], which broke
+ * the Bronstein verifier once PossibleZeroQ wrote such a RootSum out). */
+static void test_rootsum_evaluate_body(void) {
+    check_true("With[{v = a - b t}, RootSum[-2 + #1^2 &, Function[Evaluate[#1 Log[v /. t -> #1]]]]]"
+               " === RootSum[-2 + #1^2 &, Log[a - b #1] #1 &]");
+    check_true("With[{v = a - b t}, D[RootSum[-2 + #1^2 &, Function[Evaluate[#1 Log[v /. t -> #1]]]], a]]"
+               " === (4 b)/(a^2 - 2 b^2)");
+    /* the polynomial argument too, and a named parameter */
+    check_true("With[{q = z^3 + z + 1}, RootSum[Function[Evaluate[q /. z -> #1]], #1^2 &]] === -2");
+    check_true("With[{v = a + t^2}, RootSum[#1^2 - 3 &, Function[s, Evaluate[v /. t -> s]]]] === 2 a + 6");
+    /* a held Evaluate one level down is not touched */
+    check_eq("FreeQ[RootSum[#1^3 - #1 - 1 &, Log[x - #1] Hold[Evaluate[1 + 1]] &], Evaluate]", "False");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -327,6 +344,7 @@ int main(void) {
     TEST(test_machine_coefficients_high_precision);
     TEST(test_rootsum_inexact);
     TEST(test_rootsum_rational_body);
+    TEST(test_rootsum_evaluate_body);
 
     printf("All N[Root[..]] tests passed!\n");
     return 0;

@@ -853,8 +853,42 @@ static Expr* rootsum_slot_form(const Expr* f) {
     return expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){ body }, 1);
 }
 
+/* Is `f` a literal Function with an Evaluate[...] argument (Function[Evaluate[
+ * body]], Function[t, Evaluate[body]])? */
+static bool rootsum_fn_has_evaluate(const Expr* f) {
+    if (f->type != EXPR_FUNCTION || f->data.function.head->type != EXPR_SYMBOL ||
+        f->data.function.head->data.symbol.name != SYM_Function) return false;
+    for (size_t i = 0; i < f->data.function.arg_count; i++) {
+        const Expr* a = f->data.function.args[i];
+        if (a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL &&
+            a->data.function.head->data.symbol.name == SYM_Evaluate) return true;
+    }
+    return false;
+}
+
 static Expr* builtin_rootsum(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    /* RootSum is HoldAll, so a literal Function argument is never evaluated,
+     * and an Evaluate in its body was never honoured: the idiom that builds a
+     * summand from a computed expression, With[{v = ...}, RootSum[p,
+     * Function[Evaluate[# Log[v /. t -> #]]]]], kept Evaluate[...] and the
+     * ReplaceAll inside the body.  Every reader of the body then saw them as
+     * calls: D threaded through them as Derivative[1][Evaluate][...] and
+     * Derivative[1, 0][ReplaceAll][...], so the derivative of such a RootSum
+     * was garbage (PossibleZeroQ, once it wrote a RootSum with an opaque
+     * summand out over its roots, rightly refused it, and Bronstein's verifier
+     * lost every RootSum log part built this way).  Evaluating the Function is
+     * exactly what an unheld argument would get: Function is itself HoldAll,
+     * so only the Evaluate-wrapped part is evaluated. */
+    if (rootsum_fn_has_evaluate(res->data.function.args[0]) ||
+        rootsum_fn_has_evaluate(res->data.function.args[1])) {
+        Expr* a[2];
+        for (int i = 0; i < 2; i++) {
+            Expr* f = res->data.function.args[i];
+            a[i] = rootsum_fn_has_evaluate(f) ? evaluate(f) : expr_copy(f);
+        }
+        return expr_new_function(expr_new_symbol(SYM_RootSum), a, 2);
+    }
     Expr* fn1 = res->data.function.args[0];
     Expr* fn2 = res->data.function.args[1];
     /* RootSum is HoldAll, so a Function-valued symbol (pf = Function[...];
