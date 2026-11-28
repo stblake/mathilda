@@ -258,6 +258,64 @@ static bool certified_real_sign(Expr* e, int* s) {
     return true;
 }
 
+/* True iff e = Sum c_i Log[a_i] (+ a rational c_0 == 0 is not allowed) with
+ * rational c_i and positive real algebraic a_i is EXACTLY zero: then
+ * Product a_i^c_i == 1 as algebraic numbers (qqbar), and since the real
+ * logarithm is injective on (0, oo) the sum of real logs is 0.  This is the
+ * zero the ball certifier cannot see: the real part of Log[-1/2] + Log[2]
+ * after ComplexExpand is Log[2] - Log[4]/2, a ball around 0 at any precision,
+ * so Re[Log[-1/2] + Log[2]] stayed unevaluated. */
+static bool log_combination_is_zero(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    size_t nt = head_is((Expr*)e, SYM_Plus) ? e->data.function.arg_count : 1;
+    Expr* const* t = head_is((Expr*)e, SYM_Plus) ? e->data.function.args : (Expr* const*)&e;
+    Expr** fac = malloc(sizeof(Expr*) * (nt ? nt : 1));
+    size_t nf = 0;
+    bool ok = nt > 0;
+    for (size_t i = 0; i < nt && ok; i++) {
+        const Expr* ti = t[i];
+        Expr* c = NULL;
+        const Expr* lg = ti;
+        if (head_is((Expr*)ti, SYM_Times) && ti->data.function.arg_count == 2 &&
+            is_rational_like(ti->data.function.args[0])) {
+            c = ti->data.function.args[0];
+            lg = ti->data.function.args[1];
+        }
+        if (!head_is((Expr*)lg, SYM_Log) || lg->data.function.arg_count != 1) { ok = false; break; }
+        const Expr* a = lg->data.function.args[0];
+        int r, im;
+        if (!flint_qqbar_is_constant_algebraic(a) ||
+            !flint_cert_parts_sign(a, &r, &im) || im != 0 || r != 1) { ok = false; break; }
+        fac[nf++] = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_copy((Expr*)a), c ? expr_copy(c) : expr_new_integer(1) }, 2);
+    }
+    bool zero = false;
+    if (ok) {
+        Expr* W = expr_new_function(expr_new_symbol(SYM_Times), fac, nf);
+        nf = 0;
+        Expr* Wc = flint_qqbar_canonical(W, QQBAR_METHOD_AUTOMATIC);
+        expr_free(W);
+        zero = Wc && Wc->type == EXPR_INTEGER && Wc->data.integer == 1;
+        if (Wc) expr_free(Wc);
+    }
+    for (size_t i = 0; i < nf; i++) expr_free(fac[i]);
+    free(fac);
+    return zero;
+}
+
+/* certified_real_sign, and when that fails an exact-zero certificate; on a
+ * proven zero *e is replaced by the literal 0 (owned; the old value freed). */
+static bool certified_real_sign_or_zero(Expr** e, int* s) {
+    if (certified_real_sign(*e, s)) return true;
+    if (log_combination_is_zero(*e)) {
+        expr_free(*e);
+        *e = expr_new_integer(0);
+        *s = 0;
+        return true;
+    }
+    return false;
+}
+
 static bool exact_constant_parts(Expr* arg, Expr** re_out, Expr** im_out,
                                  int* rs, int* is) {
     if (!arg || (arg->type != EXPR_FUNCTION && arg->type != EXPR_SYMBOL)) return false;
@@ -290,7 +348,7 @@ static bool exact_constant_parts(Expr* arg, Expr** re_out, Expr** im_out,
         expr_free(ce);
         if (!ok) return false;
     }
-    if (!certified_real_sign(re, rs) || !certified_real_sign(im, is)) {
+    if (!certified_real_sign_or_zero(&re, rs) || !certified_real_sign_or_zero(&im, is)) {
         expr_free(re); expr_free(im);
         return false;
     }

@@ -187,9 +187,30 @@ void test_cx_argcount(void) {
     assert_eval_eq("ComplexExpand[x, 2, 3, 4]", "ComplexExpand[x, 2, 3, 4]", 0);
 }
 
+/* Re / Im of exact constants on a branch cut, and an exact zero real part. */
+static void test_re_im_on_cut(void) {
+    struct { const char* in; const char* out; } cs[] = {
+        { "Re[-ArcTanh[2]]", "-1/2 Log[3]" },
+        { "Im[ArcTanh[2]]", "-1/2 Pi" },
+        { "Re[Log[-1/2] + Log[2]]", "0" },
+        { "Re[ArcSin[2]]", "1/2 Pi" },
+        { "Re[ArcCos[-2]]", "Pi" },
+        { "Im[ArcCosh[1/2]]", "1/3 Pi" },
+        /* the convention is N's: Re/Im agree with N on every one of them */
+        { "Chop[N[Im[ArcTanh[-3]]] - Im[N[ArcTanh[-3]]]]", "0" },
+        { "Chop[N[Im[ArcSin[-2]]] - Im[N[ArcSin[-2]]]]", "0" },
+        { "Chop[N[Im[ArcCos[3]]] - Im[N[ArcCos[3]]]]", "0" },
+        { "Chop[N[Im[ArcCosh[-2]]] - Im[N[ArcCosh[-2]]]]", "0" },
+        { "Chop[N[Re[ArcCosh[-2]]] - Re[N[ArcCosh[-2]]]]", "0" },
+    };
+    for (size_t i = 0; i < sizeof cs / sizeof cs[0]; i++)
+        assert_eval_eq(cs[i].in, cs[i].out, 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_re_im_on_cut);
 
     TEST(test_cx_trig);
     TEST(test_cx_polynomial);

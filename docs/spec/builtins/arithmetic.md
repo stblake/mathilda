@@ -2249,6 +2249,16 @@ Complex number functions.
   `Im`, `Abs`, `Arg` (all real-valued by construction).
 - `Im[z]`: Imaginary part. Folds `Im[f[z]] -> 0` for the same set of `f`.
 - `ReIm[z]`: Returns `{Re[z], Im[z]}`; inherits the same folding.
+- **Exact constants on a branch cut.** `ArcTanh`, `ArcSin`, `ArcCos` and
+  `ArcCosh` of an exact real number on their real-axis cut are evaluated with
+  the values `N` gives there (`ArcTanh[x] = ArcTanh[1/x] - Sign[x] I Pi/2` for
+  `|x| > 1`, `ArcSin[x] = Sign[x] (Pi/2 - I ArcCosh[|x|])`, `ArcCosh[x] =
+  I ArcCos[x]` on `[-1, 1)`), so `Re[ArcTanh[2]] = Log[3]/2`,
+  `Im[ArcTanh[2]] = -Pi/2`, `Re[ArcSin[2]] = Pi/2`. A real part that is an exact
+  zero combination of logarithms is certified exactly (the product of the
+  arguments' powers is `1` over the algebraic numbers), so
+  `Re[Log[-1/2] + Log[2]] = 0`. Principal values of `Integrate` came back
+  wrapped in `Re[...]` for want of both.
 - `Abs[z]`: Magnitude. Numeric arguments (`Integer`, `BigInt`, `Real`,
   arbitrary-precision `MPFR`, `Rational`) reduce to a concrete value at the
   input precision; complex arguments use `Sqrt[Re^2 + Im^2]`. When `z` is

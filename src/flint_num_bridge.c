@@ -4129,6 +4129,65 @@ static void cert_set_real(acb_t out, const arb_t r) {
     arb_zero(acb_imagref(out));
 }
 
+/* ArcSin / ArcCos / ArcTanh / ArcCosh of an EXACTLY real x lying on the
+ * function's real-axis cut (|x| > 1, resp. x < 1 for ArcCosh), with the
+ * values the evaluator gives there (N[ArcTanh[2]] = 0.549 - 1.571 I):
+ *     ArcTanh[x] = ArcTanh[1/x] - Sign[x] I Pi/2          (|x| > 1)
+ *     ArcSin[x]  = Sign[x] (Pi/2 - I ArcCosh[|x|])         (|x| > 1)
+ *     ArcCos[x]  = Pi/2 - ArcSin[x]                        (|x| > 1)
+ *     ArcCosh[x] = I ArcCos[x]                             (-1 <= x < 1)
+ *                = ArcCosh[-x] + I Pi                      (x < -1)
+ * Like cert_log on the negative axis, the side of the cut is a convention,
+ * not an approximation; a ball that is not certifiably off the domain's
+ * boundary (|x| = 1, x = -1) is refused.  Without this, Re[ArcTanh[2]] (a
+ * principal-value residue) stayed unevaluated.  Returns 1 on success. */
+static int cert_real_on_cut(acb_t out, const char* h, const arb_t x, slong prec) {
+    arb_t a, t; arb_init(a); arb_init(t);
+    int ok = 0;
+    if (h == SYM_ArcCosh) {
+        arb_add_ui(a, x, 1, prec);                    /* x + 1 */
+        arb_sub_ui(t, x, 1, prec);                    /* x - 1 */
+        if (arb_is_negative(t) && arb_is_nonnegative(a)) {        /* -1 <= x < 1 */
+            arb_zero(acb_realref(out));
+            arb_acos(acb_imagref(out), x, prec);
+            ok = 1;
+        } else if (arb_is_negative(a)) {                          /* x < -1 */
+            arb_neg(t, x);
+            arb_acosh(acb_realref(out), t, prec);
+            arb_const_pi(acb_imagref(out), prec);
+            ok = 1;
+        }
+    } else {
+        arb_abs(a, x);
+        arb_sub_ui(t, a, 1, prec);
+        int sx = arb_is_positive(x) ? 1 : arb_is_negative(x) ? -1 : 0;
+        if (arb_is_positive(t) && sx != 0) {                      /* |x| > 1 */
+            if (h == SYM_ArcTanh) {
+                arb_inv(t, x, prec);
+                arb_atanh(acb_realref(out), t, prec);
+                arb_const_pi(acb_imagref(out), prec);
+                arb_mul_2exp_si(acb_imagref(out), acb_imagref(out), -1);
+                if (sx > 0) arb_neg(acb_imagref(out), acb_imagref(out));
+            } else {
+                arb_acosh(t, a, prec);                            /* ArcCosh[|x|] */
+                arb_const_pi(acb_realref(out), prec);
+                arb_mul_2exp_si(acb_realref(out), acb_realref(out), -1);
+                arb_neg(acb_imagref(out), t);                     /* ArcSin[|x|] */
+                if (sx < 0) acb_neg(out, out);
+                if (h == SYM_ArcCos) {                            /* Pi/2 - ArcSin */
+                    acb_neg(out, out);
+                    arb_const_pi(t, prec);
+                    arb_mul_2exp_si(t, t, -1);
+                    arb_add(acb_realref(out), acb_realref(out), t, prec);
+                }
+            }
+            ok = 1;
+        }
+    }
+    arb_clear(a); arb_clear(t);
+    return ok;
+}
+
 /* Principal Log with a branch-cut guard.  On the cut itself (Im exactly 0,
  * Re certified < 0) the value is Log|z| + I Pi, Mathematica's convention; a
  * ball that merely touches the closed negative real axis is refused. */
@@ -4311,6 +4370,7 @@ static int cert_unary(const char* h, acb_t out, const acb_t z, slong prec) {
             }
             arb_clear(a);
             if (ok) cert_set_real(out, r);
+            else ok = cert_real_on_cut(out, h, x, prec);
         } else if (!arb_contains_zero(acb_imagref(z))) {
             if (h == SYM_ArcSin)       acb_asin(out, z, prec);
             else if (h == SYM_ArcCos)  acb_acos(out, z, prec);
