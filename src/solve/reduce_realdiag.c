@@ -165,7 +165,7 @@ static int gen_sign_at(const Expr* poly, const Expr* x, const Expr* sample) {
     /* Within tolerance of 0: the sample is typically an exact root of poly
      * (a breakpoint Solve returned, -ProductLog[-1/3] for E^x - 3 x); the
      * exact zero test confirms it. */
-    if (s == -2 && zero_test_decide(val) == ZERO_TEST_TRUE) s = 0;
+    if (s == -2 && zero_test_decide_real(val) == ZERO_TEST_TRUE) s = 0;
     expr_free(val);
     return s;
 }
@@ -351,8 +351,10 @@ static bool soft_roots(const Expr* poly, const Expr* x, Expr*** arr, int* n, int
     if (!is_head(sols, SYM_List)) {
         expr_free(sols);
         /* Solve cannot express an identity (ArcSin[x] + ArcCos[x] - Pi/2): a
-         * residual that is identically zero has no isolated roots to miss. */
-        if (zero_test_decide(poly) == ZERO_TEST_TRUE) return true;
+         * residual that is identically zero has no isolated roots to miss.
+         * The sign diagram lives on the real line, so "identically zero" is
+         * the real-line question (Log[E^x] - x is zero for every real x). */
+        if (zero_test_decide_real(poly) == ZERO_TEST_TRUE) return true;
         /* Roots unknown.  Record the residual: the driver accepts it only if,
          * on every cell of the known breakpoints, it is identically zero or
          * nowhere real (Log[x^2] - 2 Log[-x]: zero for x < 0, non-real for

@@ -259,6 +259,29 @@ is fast but not always exact — it may produce a small number of
 one-sided false positives on identities that hold only on a measure-
 zero subset of the complex plane.
 
+**A symbol with no assumption is a complex number.** `PossibleZeroQ[e]`
+asks whether `e` vanishes identically as a function of its free symbols
+over the complex numbers, so the sampler draws a symbol that no assumption
+mentions at generic complex points: half of its screening points on the
+real line (in banded magnitudes, every sign orthant), half at points of
+every quadrant of the plane. A principal-branch expression is only
+piecewise analytic, and one that vanishes at every real point need not
+vanish off the line: `PossibleZeroQ[(x^4)^(1/4) - Sqrt[x^2]]`,
+`PossibleZeroQ[Log[E^x] - x]` and
+`PossibleZeroQ[MeijerG[{{}, {}}, {{1/6}, {-1/6}}, x^4] - BesselJ[1/3, 2 x^2]]`
+are `False` (they are nonzero at `x = 1/2 + I`, `x = 4 I`, `x = -1/2 + I`),
+and so is `PossibleZeroQ[Sqrt[x^2] - x]`, which vanishes on the half plane
+`Re x > 0` only. An assumption sets the domain: each of them is `True` under
+`Element[x, Reals]`, and `PossibleZeroQ[(x^2)^(1/2) - x, Assumptions -> x > 0]`
+is `True`. Until 2026-11-28 a symbol was sampled on the real line unless it
+occurred under a non-holomorphic head (`Conjugate`, `Re`, `Im`, `Abs`, `Arg`,
+`Sign`), and every one of these read `True`; PossibleZeroQ is the verifier of
+Integrate's and DSolve's answers, so an antiderivative right on the real line
+and wrong off it (a G form in `x^4` of a Bessel function) was accepted. The
+internal entry `zero_test_decide` asks the same complex question;
+`zero_test_decide_real` is the real-line one, for callers whose contract is
+real values (Reduce over the reals).
+
 **Inert calls are variables.** Before the pipeline runs, the builtin
 replaces each distinct maximal subexpression whose head is not a symbol
 (`Derivative[1][f][x]`) or names neither a builtin nor a `NumericFunction`

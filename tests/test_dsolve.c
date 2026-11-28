@@ -2852,8 +2852,13 @@ static void t_linearizable_first_order(void) {
     /* C[1] instantiated so the check is decided: PossibleZeroQ does not sample a
      * C[k] application (an unsampled residue reads as True), and with a plain symbol in
      * its place the sampler's large draws put E^(E^x (C[1] + x)) beyond its ladder. */
-    check_true("PossibleZeroQ[(y'[x] - y[x](Exp[x] + Log[y[x]])) /. "
-               "DSolve[y'[x] == y[x](Exp[x] + Log[y[x]]), y, x][[1]] /. C[1] -> 1/3]");
+    /* A branch ODE (Log[y]): y = E^w solves it where Log[E^w] = w, the
+     * principal region |Im w| < Pi, not for every complex x, so the check is
+     * the DSolve verifier's policy -- PossibleZeroQ, then PossibleZeroQ of the
+     * PowerExpand'ed residual. */
+    check_true("With[{r = (y'[x] - y[x](Exp[x] + Log[y[x]])) /. "
+               "DSolve[y'[x] == y[x](Exp[x] + Log[y[x]]), y, x][[1]] /. C[1] -> 1/3}, "
+               "PossibleZeroQ[r] || PossibleZeroQ[PowerExpand[r]]]");
     /* Exp-family -> linear in Exp[y] */
     check_true("PossibleZeroQ[(y'[x] - Exp[x - y[x]](Exp[x] - Exp[y[x]])) /. "
                "DSolve[y'[x] == Exp[x - y[x]](Exp[x] - Exp[y[x]]), y, x][[1]]]");

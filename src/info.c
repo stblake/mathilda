@@ -3300,7 +3300,9 @@ void info_init(void) {
         "Option GaussianIntegers -> True tests irreducibility over the Gaussian rationals.");
     symtab_set_docstring("PossibleZeroQ",
         "PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest "
-        "that expr has value zero, and False otherwise.\n"
+        "that expr has value zero, and False otherwise. A symbol with no "
+        "assumption is a generic complex number: expr must vanish as a function "
+        "over the complex plane, not only on the real line.\n"
         "PossibleZeroQ[expr, Assumptions -> assum] tests under the assumptions "
         "assum; it also respects an ambient Assuming[] / $Assumptions scope. "
         "Assumptions restrict the numeric sampler to the assumed region (integer, "

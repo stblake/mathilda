@@ -31,16 +31,22 @@
  *             10^500 Pi -- are measured, not rounded to 0 or Inf.
  *
  *   Stage 3 — Schwartz–Zippel. For inputs with free symbols, substitute
- *             each free symbol with a random REAL rational of moderate
- *             magnitude, recurse into Stage 2, and require independent
- *             confirmations. Sampling is real-line only: an analytic identity
- *             holding on a real interval holds on a complex neighbourhood
- *             (identity theorem), so real points confirm it, while complex
- *             samples needlessly cross branch cuts (Log/ArcTan/Sqrt) and blow
- *             up special functions (Gamma), manufacturing false negatives.
- *             The draw stream is seeded deterministically from the input's
- *             structural hash, so the verdict is a pure function of the input
- *             (no run-to-run flakiness) and the user's RNG stream is untouched.
+ *             each free symbol with a random value, recurse into Stage 2, and
+ *             require independent confirmations.  A symbol no assumption
+ *             mentions is a generic COMPLEX number: half of the screen draws
+ *             it on the real line, half at points of every quadrant.  Real
+ *             points alone cannot certify an identity of a principal-branch
+ *             expression, which is only piecewise analytic --
+ *             (x^4)^(1/4) - Sqrt[x^2] vanishes on R and not at x = 1/2 + I,
+ *             Log[E^x] - x not at x = 4 I -- and points of one sheet alone
+ *             cannot either
+ *             (Sqrt[x^2] - x vanishes for Re x > 0 only).  An assumption
+ *             (Element[x, Reals], x > 0, Element[n, Integers], Re[z] > 0)
+ *             confines the draw to its region; zero_test_decide_real is the
+ *             real-line question.  The draw stream is seeded deterministically
+ *             from the input's structural hash, so the verdict is a pure
+ *             function of the input (no run-to-run flakiness) and the user's
+ *             RNG stream is untouched.
  */
 #include "linkedlist.h"
 #include "zero_test.h"
@@ -118,6 +124,10 @@ static const long PRECISION_LADDER[] = { 53, 200, 500, 1000 };
  * ZT_CPLX_SCREEN_MAX points (see decide_schwartz_zippel_core). */
 #define ZT_CPLX_ORTHANT_VISITS 32
 #define ZT_CPLX_SCREEN_MAX     2048
+/* Orthant-stratified symbols of a screen whose complex symbols are complex
+ * by default, not by an Element[_, Complexes] assumption (see
+ * decide_schwartz_zippel_core): 32 << 2 = 128 points at most. */
+#define ZT_CPLX_DEFAULT_SIGN_BITS 2
 #define ZT_CONFIRM_SAMPLES 4
 
 /* Region-conforming rejection sampling (coupling assumptions). When an
@@ -141,11 +151,9 @@ static const long PRECISION_LADDER[] = { 53, 200, 500, 1000 };
  * false negatives this sampler must avoid. +-64 still spans ~10 periods of
  * 2*pi, so periodic identities are still probed across many branches, and the
  * full-granularity denominator keeps the distinct-value set large (~2^23) for
- * the Schwartz-Zippel bound. Samples are purely real: an analytic identity
- * true on a real interval is true on a complex neighbourhood (identity
- * theorem), so real points suffice to confirm it, whereas complex points
- * cross branch cuts of Log/Sqrt/ArcTan where the symbolic identity legitimately
- * fails. */
+ * the Schwartz-Zippel bound.  These bounds apply to each real coordinate: a
+ * complex-domain symbol draws its real and imaginary parts from the same
+ * magnitude range (sample_random_value_spec). */
 #define ZT_NUMERATOR_BITS    6
 #define ZT_DENOMINATOR_BITS  16
 
@@ -301,36 +309,6 @@ static void collect_free(const Expr* e, SymPtrSet* out) {
             collect_free(e->data.function.args[i], out);
         }
     }
-}
-
-/* True for a head that is NOT holomorphic in its argument: it is defined by
- * the real/imaginary split (Conjugate, Re, Im) or by the modulus/argument
- * (Abs, Arg, Sign).  For such a head the identity theorem does not apply — a
- * relation that holds on the real line (Conjugate[x] == x, Re[x] == x,
- * Abs[x]^2 == x^2) need not hold off it — so real sample points cannot
- * certify a zero. */
-static bool is_nonholomorphic_head(const char* h) {
-    return h == SYM_Conjugate || h == SYM_Re  || h == SYM_Im ||
-           h == SYM_Abs       || h == SYM_Arg || h == SYM_Sign;
-}
-
-/* Collect the free symbols of `e` that occur INSIDE the argument of a
- * non-holomorphic head (see is_nonholomorphic_head).  Only those symbols need
- * complex sample points: a symbol that appears solely in holomorphic positions
- * leaves the expression holomorphic in it (for every fixed value of the
- * others), so real draws for it remain decisive by the identity theorem. */
-static void collect_nonholomorphic_free(const Expr* e, bool inside, SymPtrSet* out) {
-    if (!e) return;
-    if (e->type == EXPR_SYMBOL) {
-        if (inside) collect_free(e, out);
-        return;
-    }
-    if (e->type != EXPR_FUNCTION) return;
-    const Expr* h = e->data.function.head;
-    bool in = inside || (h && h->type == EXPR_SYMBOL &&
-                         is_nonholomorphic_head(h->data.symbol.name));
-    for (size_t i = 0; i < e->data.function.arg_count; ++i)
-        collect_nonholomorphic_free(e->data.function.args[i], in, out);
 }
 
 static bool has_free_symbols(const Expr* e) {
@@ -2186,10 +2164,8 @@ static int64_t draw_int_range(int64_t lo, int64_t hi) {
 /* Build a random REAL sample value of moderate magnitude. A Real leaf
  * (EXPR_REAL) is used rather than an exact Rational[n, d] because several
  * Mathilda numeric heads only take the fast numeric path when the components
- * are already Real. Sampling is real-only by design (see the ZT_NUMERATOR_BITS
- * note): complex samples cross branch cuts and inflate special functions,
- * which manufactures cancellation/branch false negatives for genuine
- * real-line identities. */
+ * are already Real.  This is the draw of a REAL-domain symbol; a symbol with
+ * no assumption is complex (sample_random_value_spec, SDOM_CPLX). */
 /* Sign stratification for the Stage-3 screen.  When g_zt_sign_pattern >= 0,
  * the sign of symbol number g_zt_sym_index is bit g_zt_sym_index of the pattern
  * (screen trial t uses pattern t), so the first 2^n screen points visit every
@@ -2198,6 +2174,9 @@ static int64_t draw_int_range(int64_t lo, int64_t hi) {
  * rarely -- 96 random-sign screen points still missed it.  -1 = random signs. */
 static int g_zt_sign_pattern = -1;
 static int g_zt_sym_index = 0;
+/* Symbols 0 .. g_zt_sign_bits - 1 take their sign from the pattern; the
+ * others draw it at random (the complex screen narrows it to cplx_bits). */
+static int g_zt_sign_bits = 30;
 /* Real-axis schedule for complex-domain symbols in the screen: 1 = this
  * trial draws them real, 0 = complex, -1 = a random third real (the
  * confirm phase and every non-screen draw). */
@@ -2222,7 +2201,7 @@ static int g_zt_cplx_re_band = -1;
 static int g_zt_cplx_im_band = -1;
 
 static bool zt_negative_draw(void) {
-    if (g_zt_sign_pattern >= 0 && g_zt_sym_index < 30)
+    if (g_zt_sign_pattern >= 0 && g_zt_sym_index < g_zt_sign_bits)
         return ((g_zt_sign_pattern >> g_zt_sym_index) & 1) != 0;
     return draw_int_range(0, 1) != 0;
 }
@@ -2941,7 +2920,7 @@ static ZeroTestResult sz_trial(const Expr* e, const char** syms,
     for (;;) {
         for (size_t i = 0; i < nsyms; ++i) {
             g_zt_sym_index = (int)i;
-            vals[i] = sample_random_value_spec(specs ? &specs[i] : NULL, num_bits);
+            vals[i] = sample_random_value_spec(&specs[i], num_bits);
         }
         if (nconform == 0 ||
             assignment_conforms(conform_facts, nconform, syms, vals, nsyms))
@@ -2954,6 +2933,14 @@ static ZeroTestResult sz_trial(const Expr* e, const char** syms,
         }
     }
 
+    /* The point is the sampler's, not the user's: a diagnostic raised while
+     * evaluating the expression there (Greater::nord from a real-only
+     * comparison at a complex point, a 1/0 at a pole the draw happened to
+     * hit) is sampling noise.  It is neither printed nor seen by an enclosing
+     * Check[] -- otherwise Check[Integrate[...], fired] fires on the
+     * integrator's own verification. */
+    unsigned long fired0 = mth_msg_fired_count();
+    mth_msg_suppress_push();
     Expr* sub = substitute_symbols(e, syms, vals, nsyms);
 
     ZeroTestResult r = ZERO_TEST_UNKNOWN;
@@ -2961,6 +2948,8 @@ static ZeroTestResult sz_trial(const Expr* e, const char** syms,
         r = zt_point_verdict(sub, screen, out_overflow);
         expr_free(sub);
     }
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired0);
 
     for (size_t i = 0; i < nsyms; ++i) expr_free(vals[i]);
     free(vals);
@@ -3104,9 +3093,9 @@ static ZeroTestResult sz_trial_shelled(const Expr* e, const char** syms,
     return r;   /* all shells overflowed: UNKNOWN, *overflow == true */
 }
 
-/* Shared engine for the plain and assumption-aware samplers. When `ctx` is
- * non-NULL a per-symbol SampleSpec restricts each draw to the assumed region;
- * ctx == NULL reproduces the legacy unconstrained real-only draw exactly. */
+/* Shared engine for the plain and assumption-aware samplers.  A per-symbol
+ * SampleSpec restricts each draw to the assumed region (ctx); a symbol no fact
+ * mentions is drawn over the whole complex plane. */
 static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx* ctx) {
     SymPtrSet syms; sps_init(&syms);
     collect_free(e, &syms);
@@ -3115,30 +3104,28 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
         return ZERO_TEST_UNKNOWN;
     }
 
-    /* Symbols under a non-holomorphic head (Conjugate/Re/Im/Abs/Arg/Sign) must
-     * be drawn off the real line: Conjugate[x] - x vanishes at every real x but
-     * is not zero.  A symbol whose REAL domain is only the default (no
-     * assumption fact constrains it) is therefore sampled at a generic complex
-     * point; an explicit Element[x, Reals] / x > 0 / ... keeps it real.  With
-     * no such symbol the draw stream is byte-for-byte the legacy one. */
-    SymPtrSet nonhol; sps_init(&nonhol);
-    collect_nonholomorphic_free(e, false, &nonhol);
-
-    SampleSpec* specs = NULL;
-    if (ctx || nonhol.count) {
-        specs = malloc(sizeof(SampleSpec) * syms.count);
-        if (specs)
-            for (size_t i = 0; i < syms.count; ++i) {
-                /* extract_spec(NULL, ..) is the unconstrained REAL spec, whose
-                 * draw equals sample_random_value's exactly. */
-                specs[i] = extract_spec(ctx, syms.items[i]);
-                if (!specs[i].mentioned && sps_contains(&nonhol, syms.items[i])) {
-                    specs[i].domain = SDOM_CPLX;
-                    channel_init(&specs[i].im);
-                }
-            }
+    /* The domain of a free symbol.  With no assumption about it, a symbol is a
+     * generic COMPLEX number: PossibleZeroQ[e] asks whether e vanishes
+     * identically as a function over C, and a principal-branch expression is
+     * only piecewise analytic, so a zero on the real line proves nothing off
+     * it -- (x^4)^(1/4) - Sqrt[x^2] and Log[E^x] - x vanish at every real x
+     * and not at x = 1/2 + I and x = 4 I; Conjugate[x] - x is the
+     * non-holomorphic case of the same.  The complex draw (sample_random_value_spec, SDOM_CPLX) puts
+     * half of the screen on the real line and half at banded points of every
+     * quadrant, so a failure on a real-axis cut or on one side of an
+     * off-axis cut is reached as well.  An assumption fact about the symbol
+     * (Element[x, Reals], x > 0, Re[x] > 0, Element[x, Integers], ...) sets
+     * its domain; a caller whose contract is the real line says so with
+     * Element[x, Reals] (zero_test_decide_real). */
+    SampleSpec* specs = malloc(sizeof(SampleSpec) * syms.count);
+    if (!specs) { sps_free(&syms); return ZERO_TEST_UNKNOWN; }
+    for (size_t i = 0; i < syms.count; ++i) {
+        specs[i] = extract_spec(ctx, syms.items[i]);
+        if (!specs[i].mentioned) {
+            specs[i].domain = SDOM_CPLX;
+            channel_init(&specs[i].im);
+        }
     }
-    sps_free(&nonhol);
 
     /* Classify every ctx fact touching e's symbols into one of three handlings,
      * because the per-symbol SampleSpec can only express single-variable regions:
@@ -3226,19 +3213,37 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
      * with the complex-domain symbols real; the real visits cycle the 4
      * magnitude bands of g_zt_cplx_band and the complex visits the 16 band
      * pairs of (Re, Im) (g_zt_cplx_re_band / _im_band), so 32 visits cover
-     * each pair once.  The screen is machine precision (~0.5 ms a point), and
-     * only complex-domain tests pay for it. */
+     * each pair once.  The screen is machine precision (~0.5 ms a point).
+     *
+     * That full stratification (up to 7 symbols, 2048 points) is what an
+     * explicit Element[x, Complexes] buys.  A symbol that is complex only by
+     * default -- no assumption mentions it, the case of every internal zero
+     * test -- stratifies the orthants of at most ZT_CPLX_DEFAULT_SIGN_BITS
+     * symbols (at most 128 screen points, against the real-only screen's 96)
+     * and draws the signs of the others at random: both halves of the plane,
+     * real and complex, still meet every magnitude band. */
     int cplx_bits = -1;
-    if (specs)
-        for (size_t i = 0; i < syms.count; ++i)
-            if (specs[i].domain == SDOM_CPLX) { cplx_bits = syms.count < 7 ? (int)syms.count : 7; break; }
+    bool cplx_explicit = false;
+    for (size_t i = 0; i < syms.count; ++i)
+        if (specs[i].domain == SDOM_CPLX) {
+            cplx_bits = 0;
+            if (specs[i].mentioned) cplx_explicit = true;
+        }
+    if (cplx_bits >= 0) {
+        int cap = cplx_explicit ? 7 : ZT_CPLX_DEFAULT_SIGN_BITS;
+        cplx_bits = (int)syms.count < cap ? (int)syms.count : cap;
+    }
     if (cplx_bits >= 0) {
         int n_cplx = ZT_CPLX_ORTHANT_VISITS << cplx_bits;
         if (n_cplx > ZT_CPLX_SCREEN_MAX) n_cplx = ZT_CPLX_SCREEN_MAX;
         if (n_cplx > screen_n) screen_n = n_cplx;
     }
     int saved_pattern = g_zt_sign_pattern;
+    int saved_sign_bits = g_zt_sign_bits;
     int saved_cplx_real = g_zt_cplx_real;
+    /* the trial bits above cplx_bits schedule the real/complex visit and its
+     * bands, so they must not double as the signs of further symbols */
+    if (cplx_bits >= 0) g_zt_sign_bits = cplx_bits;
     for (int trial = 0; trial < screen_n; ++trial) {
         bool overflow = false, skip = false;
         g_zt_sign_pattern = trial;      /* orthant stratification (see zt_negative_draw) */
@@ -3259,6 +3264,7 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
         ++screen_informative;                             /* TRUE: informative zero-ish point */
     }
     g_zt_sign_pattern = saved_pattern;   /* confirm phase: random signs */
+    g_zt_sign_bits = saved_sign_bits;
     g_zt_cplx_real = saved_cplx_real;
     g_zt_cplx_band = -1;
     g_zt_cplx_re_band = g_zt_cplx_im_band = -1;
@@ -3286,6 +3292,7 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
 
 done:
     g_zt_sign_pattern = saved_pattern;
+    g_zt_sign_bits = saved_sign_bits;
     g_zt_cplx_real = saved_cplx_real;
     g_zt_cplx_band = -1;
     g_zt_cplx_re_band = g_zt_cplx_im_band = -1;
@@ -3579,6 +3586,30 @@ ZeroTestResult zero_test_decide_assuming(const Expr* e, const struct AssumeCtx* 
     Expr* norm = zt_normalize_exp_kernels(e);
     ZeroTestResult r = zt_decide_assuming_core(norm ? norm : e, ctx);
     if (norm) expr_free(norm);
+    return r;
+}
+
+/* The zero test over the REAL line: every free symbol of `e` is taken to be a
+ * real number (Element[{x, y, ...}, Reals]), the contract of a caller that
+ * only ever asks about real values -- a residual of ComplexExpand'ed real and
+ * imaginary parts, a real-variable region.  zero_test_decide itself asks
+ * about generic complex values. */
+ZeroTestResult zero_test_decide_real(const Expr* e) {
+    SymPtrSet syms; sps_init(&syms);
+    collect_free(e, &syms);
+    if (syms.count == 0) { sps_free(&syms); return zero_test_decide(e); }
+    Expr** xs = malloc(sizeof(Expr*) * syms.count);
+    if (!xs) { sps_free(&syms); return ZERO_TEST_UNKNOWN; }
+    for (size_t i = 0; i < syms.count; ++i) xs[i] = expr_new_symbol(syms.items[i]);
+    Expr* el[2] = { expr_new_function(expr_new_symbol(SYM_List), xs, syms.count),
+                    expr_new_symbol(SYM_Reals) };
+    free(xs);
+    sps_free(&syms);
+    Expr* fact = expr_new_function(expr_new_symbol(SYM_Element), el, 2);
+    AssumeCtx* ctx = assume_ctx_from_expr(fact);
+    expr_free(fact);
+    ZeroTestResult r = ctx ? zero_test_decide_assuming(e, ctx) : ZERO_TEST_UNKNOWN;
+    assume_ctx_free(ctx);
     return r;
 }
 

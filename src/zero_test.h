@@ -39,6 +39,13 @@ typedef enum {
  * distinguish "unknown" from "true zero" should use this entry. */
 ZeroTestResult zero_test_decide(const Expr* e);
 
+/* The same question over the REAL line: every free symbol of `e` is assumed
+ * real (Element[{x, ...}, Reals]).  zero_test_decide samples a symbol at
+ * generic COMPLEX points, so an expression zero on R but not as an analytic
+ * function over C ((x^4)^(1/4) - Sqrt[x^2], Log[E^x] - x) is FALSE there and
+ * TRUE here.  For callers whose contract is real values only. */
+ZeroTestResult zero_test_decide_real(const Expr* e);
+
 /* Assumption-aware variant. `ctx` is a normalized fact set (see simp.h); a
  * NULL or empty ctx reproduces zero_test_decide(e) exactly. With facts, the
  * Schwartz–Zippel sampler draws only values that conform to the assumed region

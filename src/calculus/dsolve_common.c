@@ -20,7 +20,6 @@
 #include "../common.h"
 #include "../internal.h"
 #include "../zero_test.h"
-#include "../simp/simp.h"      /* assume_ctx_from_expr: ds_is_zero_real_params */
 #include "../ndarray.h"
 #include "../parse.h"           /* parse_expression: verify-residual normalisation rule */
 #include "integrate.h"          /* g_integrate_quiet: silence speculative nonelem */
@@ -82,44 +81,12 @@ bool ds_contains(const Expr* e, const char* name) {
 bool ds_is_zero(const Expr* e)    { return zero_test_decide(e) == ZERO_TEST_TRUE; }
 bool ds_is_nonzero(const Expr* e) { return zero_test_decide(e) == ZERO_TEST_FALSE; }
 
-/* Free non-numeric symbols in argument positions of e (heads skipped), each once. */
-static void ds_collect_params(const Expr* e, Expr*** out, size_t* n, size_t* cap) {
-    if (e->type == EXPR_SYMBOL) {
-        Expr* nq = eval_and_free(ds_call1("NumericQ", expr_copy((Expr*)e)));
-        bool numeric = nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
-        expr_free(nq);
-        if (numeric) return;
-        for (size_t i = 0; i < *n; i++)
-            if ((*out)[i]->data.symbol.name == e->data.symbol.name) return;
-        if (*n == *cap) { *cap = *cap ? 2 * *cap : 4; *out = realloc(*out, *cap * sizeof(Expr*)); }
-        (*out)[(*n)++] = expr_copy((Expr*)e);
-        return;
-    }
-    if (e->type != EXPR_FUNCTION) return;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        ds_collect_params(e->data.function.args[i], out, n, cap);
-}
-
 /* ds_is_zero with every free parameter of e assumed real.  The real-coefficient
  * conventions of a DSolve basis (a conjugate root pair -> Cos/Sin) take the
- * parameters as real; the plain zero test samples a symbol under Conjugate/Re/Im
- * at complex points, where Sqrt[-a^2] and -Sqrt[-a^2] are no conjugate pair. */
+ * parameters as real; the plain zero test samples a symbol at complex points,
+ * where Sqrt[-a^2] and -Sqrt[-a^2] are no conjugate pair. */
 bool ds_is_zero_real_params(const Expr* e) {
-    Expr** syms = NULL; size_t n = 0, cap = 0;
-    ds_collect_params(e, &syms, &n, &cap);
-    if (n == 0) { free(syms); return ds_is_zero(e); }
-    Expr** facts = malloc(n * sizeof(Expr*));
-    for (size_t i = 0; i < n; i++)
-        facts[i] = expr_new_function(expr_new_symbol(SYM_Element),
-                       (Expr*[]){ syms[i], expr_new_symbol(SYM_Reals) }, 2);
-    free(syms);
-    Expr* assum = expr_new_function(expr_new_symbol(SYM_And), facts, n);
-    free(facts);
-    AssumeCtx* ctx = assume_ctx_from_expr(assum);
-    bool z = zero_test_decide_assuming(e, ctx) == ZERO_TEST_TRUE;
-    assume_ctx_free(ctx);
-    expr_free(assum);
-    return z;
+    return zero_test_decide_real(e) == ZERO_TEST_TRUE;
 }
 
 /* STRUCTURAL zero test: Expand[e] is the literal integer 0.  Use this -- not

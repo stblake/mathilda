@@ -196,9 +196,10 @@ brShapeA[T_Association, f_, x_Symbol] := Module[{cf, n, g, yh, total, cc, cv, re
 
 brIntegrateKappaSplit::usage = "brIntegrateKappaSplit[f, x, rl] integrates f split along its reducible logarithms (rl = brReducibleLogSplit[f, x]): f = Sum K^alpha g_alpha, K standing for kappa = Log[a] - L0, locally constant. Every g_alpha is integrated (brIntegrateBody); when all are elementary, Sum kappa^alpha G_alpha is the verified antiderivative. Certificates: a non-elementary g_0 certifies f on every region. With ONE reducible logarithm and kappa nonzero at a sample point, kappa is a nonzero constant kappa0 on that region, and kappa0 is transcendental (a logarithm of an algebraic number other than 1, Hermite-Lindemann), so f = Sum kappa0^j g_j there is elementary iff every g_j is (docs/notes/bronstein_extensions.tex, E6a); a non-elementary g_j is then a certificate ("no elementary antiderivative on the whole domain"). Otherwise a non-elementary g_alpha leaves the integral undecided (Tower:reducible-log).";
 brIntegrateKappaSplit[f_, x_Symbol, rl_Association] := Module[{ks = rl["kappas"], terms = rl["terms"], res, F, kap},
-  (* No "kappa identically 0" shortcut: a zero test cannot prove it
-     (PossibleZeroQ[Log[E^x] - x] is True, yet the difference is -2 Pi I for
-     Im x in (Pi, 3 Pi]); every coefficient is integrated instead. *)
+  (* No "kappa identically 0" shortcut: kappa is locally constant, zero on
+     one region and not on another (Log[E^x] - x is 0 on |Im x| < Pi and
+     -2 Pi I for Im x in (Pi, 3 Pi]), so "zero" would hold on a region only;
+     every coefficient is integrated instead. *)
   res = Block[{brInRegion = True}, Map[{#[[1]], brCatch[brIntegrateBody[#[[2]], x]]} &, terms]];
   If[AnyTrue[res, brFailQ[#[[2]]] &],
     With[{bad = SelectFirst[res, brFailQ[#[[2]]] &]},
@@ -532,8 +533,10 @@ brKernelSubstitution[f_, x_Symbol] := Module[{logs, exps, e0, rs, d, w, th, u = 
      D[G(theta), x] = f.  The test in u is small and exact where the test in x is
      not: on 257 cM-3-152 PossibleZeroQ in x read the correct answer False (huge
      E^(x^2) cancellation, G-pzq-1) while in u it is True in 0.02 s.  Both the
-     complex-domain and the real-line test must hold in u. *)
-  If[!(antiderivativeQ[h, G, u] && TrueQ[Quiet[PossibleZeroQ[D[G, u] - h]]]), Return[None]];
+     complex-domain and the real-line test must hold in u (a symbol is complex
+     by default, so the real line is said explicitly). *)
+  If[!(antiderivativeQ[h, G, u] &&
+       TrueQ[Quiet[PossibleZeroQ[D[G, u] - h, Assumptions -> Element[u, Reals]]]]), Return[None]];
   (* the construction itself, checked exactly: f is h(theta) D theta *)
   If[!TrueQ[Quiet[PossibleZeroQ[f - (h /. u -> th) D[th, x]]]], Return[None]];
   G /. u -> th];

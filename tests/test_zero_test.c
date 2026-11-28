@@ -543,12 +543,48 @@ static void test_battery_weierstrass_cosh_product_roundtrip(void) {
 }
 
 static void test_battery_log_exp_real_line(void) {
-    /* Log[Exp[x]] - x holds on the real line (and its complex neighbourhood);
-     * under real-first sampling it is True.  Off the principal strip it would
-     * differ, but real-variable identity semantics is what the Integrate gate
-     * and WL-style usage want. */
+    /* Log[Exp[x]] - x vanishes on the real line and on the principal strip
+     * |Im x| < Pi, and is -2 Pi I for Im x in (Pi, 3 Pi]: not identically zero
+     * over C, the domain of a symbol with no assumption.  Over the reals it is
+     * zero. */
     seed_rng(11);
-    assert_pzq("PossibleZeroQ[Log[Exp[x]] - x]", "True");
+    assert_pzq("PossibleZeroQ[Log[Exp[x]] - x]", "False");
+    assert_pzq("PossibleZeroQ[Log[Exp[x]] - x, Assumptions -> Element[x, Reals]]", "True");
+}
+
+/* With no assumption a free symbol is a generic COMPLEX number.  An
+ * expression that vanishes at every real point but not as an analytic
+ * function over C -- a principal-branch expression is only piecewise analytic
+ * -- is not identically zero, and one that vanishes on one side of a cut only
+ * (Sqrt[x^2] - x, zero for Re x > 0) is not either.  An assumption confines
+ * the sample points to its region. */
+static void test_complex_default_domain(void) {
+    /* zero for every real x; at x = 1/2 + I, (x^4)^(1/4) = -I x != Sqrt[x^2] = x */
+    assert_pzq("PossibleZeroQ[(x^4)^(1/4) - Sqrt[x^2]]", "False");
+    assert_pzq("PossibleZeroQ[(x^4)^(1/4) - Sqrt[x^2], Assumptions -> Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[(x^4)^(1/4) - Abs[x], Assumptions -> Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[(x^6)^(1/6) - (x^2)^(1/2)]", "False");
+    /* zero on the half plane Re x > 0 only */
+    assert_pzq("PossibleZeroQ[Sqrt[x^2] - x]", "False");
+    assert_pzq("PossibleZeroQ[(x^2)^(1/2) - x, Assumptions -> x > 0]", "True");
+    assert_pzq("PossibleZeroQ[(x^2)^(1/2) - x, Assumptions -> Re[x] > 0]", "True");
+    /* a G form in x^4 of a Bessel function: equal to BesselJ[1/3, 2 x^2] on
+     * the real line and on |Arg[x]| < Pi/4, not elsewhere (an antiderivative
+     * verifier used to accept such forms) */
+    assert_pzq("PossibleZeroQ[MeijerG[{{}, {}}, {{1/6}, {-1/6}}, x^4] - BesselJ[1/3, 2 x^2]]", "False");
+    assert_pzq("PossibleZeroQ[MeijerG[{{}, {}}, {{1/6}, {-1/6}}, x^4] - BesselJ[1/3, 2 x^2], "
+               "Assumptions -> Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[(x^4)^(1/6) BesselJ[1/3, 2 x^2]/(x^2)^(1/3) - BesselJ[1/3, 2 x^2]]", "False");
+    /* one parameter real, the other not: Sqrt[a^2 b^2] - Sqrt[a^2] Sqrt[b^2] */
+    assert_pzq("PossibleZeroQ[Sqrt[a^2 b^2] - Sqrt[a^2] Sqrt[b^2]]", "False");
+    assert_pzq("PossibleZeroQ[Sqrt[a^2 b^2] - Sqrt[a^2] Sqrt[b^2], "
+               "Assumptions -> Element[{a, b}, Reals]]", "True");
+    /* analytic identities stay identities over C */
+    assert_pzq("PossibleZeroQ[Sqrt[x^2]^2 - x^2]", "True");
+    assert_pzq("PossibleZeroQ[Gamma[x + 1] - x Gamma[x]]", "True");
+    assert_pzq("PossibleZeroQ[D[ArcTan[x], x] - 1/(1 + x^2)]", "True");
+    assert_pzq("PossibleZeroQ[Exp[Log[x]] - x]", "True");
+    assert_pzq("PossibleZeroQ[ArcSin[x] + ArcCos[x] - Pi/2]", "True");
 }
 
 /* ============================================================== */
@@ -1480,8 +1516,13 @@ static void test_nonholomorphic_assumed_real_stays_real(void) {
 static void test_uninformative_points_are_redrawn(void) {
     assert_pzq("PossibleZeroQ[D[(2 - 3 Coth[x]^2 + Coth[x]^4)/((-1 + Coth[x])^(3/2) (1 + Coth[x])^(3/2)), x]"
                " - Cosh[x] Coth[x]^2]", "False");
+    /* right on the real line only: (-1 + u)^(1/2) (1 + u)^(1/2) is Csch[x]
+     * for |Im x| < Pi/2 and -Csch[x] on Pi/2 < Im x < 3 Pi/2, where Coth[x]
+     * has crossed the cut [-1, 1], so the derivative there is -Cosh Coth^2 */
     assert_pzq("PossibleZeroQ[D[(-2 + 3 Coth[x]^2 - Coth[x]^4)/((-1 + Coth[x])^(3/2) (1 + Coth[x])^(3/2)), x]"
-               " - Cosh[x] Coth[x]^2]", "True");
+               " - Cosh[x] Coth[x]^2, Assumptions -> Element[x, Reals]]", "True");
+    assert_pzq("PossibleZeroQ[D[(-2 + 3 Coth[x]^2 - Coth[x]^4)/((-1 + Coth[x])^(3/2) (1 + Coth[x])^(3/2)), x]"
+               " - Cosh[x] Coth[x]^2]", "False");
     assert_pzq("PossibleZeroQ[D[Log[-33 + 32 Sinh[x]^2 - (8 (-49 - 33 Sinh[x]^2 + 16 Sinh[x]^4))/"
                "(Sqrt[-7 + 4 Sinh[x]] Sqrt[7 + 4 Sinh[x]] Sqrt[1 + Sinh[x]^2])]/2, x]"
                " - Sinh[x]/Sqrt[-49/16 + Sinh[x]^2]]", "False");
@@ -1892,6 +1933,7 @@ int main(void) {
     TEST(test_nonholomorphic_re_minus_x);
     TEST(test_nonholomorphic_genuine_identities);
     TEST(test_nonholomorphic_assumed_real_stays_real);
+    TEST(test_complex_default_domain);
     TEST(test_uninformative_points_are_redrawn);
     TEST(test_log_of_large_integer_nonzero);
     TEST(test_deep_cancellation_point_is_not_evidence);

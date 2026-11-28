@@ -1059,24 +1059,23 @@ Roach`upperDef[f_, x_, a_, b_, assum_] := Module[{ts, rs, F, y = Unique["Roach`y
   {(F /. y -> b) - If[a === 0, 0, F /. y -> a],
    Roach`decide[And[If[a === 0, b >= 0, b >= a], And @@ rs[[All, 2]]], assum]}]
 
-(* an antiderivative is checked by differentiating it: PossibleZeroQ, or the
-   residual at two generic points (in x > 0 and the parameters' assumptions)
-   relative to the integrand. A residual that is not a number rejects. *)
+(* an antiderivative is checked by differentiating it: PossibleZeroQ, with x
+   complex and the parameters under their assumptions, or, when it does not
+   decide in its budget, the residual at generic points (in x > 0 and the
+   parameters' assumptions, and off the real axis) relative to the integrand.
+   A residual that is not a number rejects. *)
 Roach`verifyD[f_, x_, F_, assum_] := Module[{d, vars, pt, pts, ok = True, pz},
   d = D[F, x] - f;
   vars = Complement[Cases[{f, F}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity], {x}];
-  pz = Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[d], 5, $Failed]];
-  (* PossibleZeroQ's False is a sampled non-zero residual: reject. (It used
-     to fall through to the numeric check below, which never looks at x < 0
-     when the integrand is complex there, so an answer valid on one half plane
-     only passed: Sqrt[x] BesselJ[1/3, 2 x^2] -> x^(13/6) pFq(-x^4).) *)
+  (* x has no assumption, so PossibleZeroQ samples it over the complex plane,
+     where a G form of the wrong branch fails (Sqrt[x] BesselJ[1/3, 2 x^2] ->
+     x^(13/6) pFq(-x^4) is right on x > 0 only); its False is a sampled
+     non-zero residual and rejects, its True accepts *)
+  pz = Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[d, Assumptions -> assum], 5, $Failed]];
   If[pz === False, Return[False]];
-  pt = Roach`genericPt[Join[{x}, vars], And[assum, x > 0]];
-  (* PossibleZeroQ samples a symbol on the real line, and the off-axis points
-     are where a G form of the wrong branch fails: every answer, decided or
-     not, is also checked in the four quadrants *)
-  If[pt =!= $Failed && !Roach`offAxisOK[d, f, x, pt], Return[False]];
   If[pz === True, Return[True]];
+  pt = Roach`genericPt[Join[{x}, vars], And[assum, x > 0]];
+  If[pt =!= $Failed && !Roach`offAxisOK[d, f, x, pt], Return[False]];
   If[pt === $Failed, Return[False]];
   pts = {pt, pt /. (x -> v_) :> (x -> v/3)};
   Do[With[{r = Quiet[N[d /. p0, 30]], s0 = Quiet[N[f /. p0, 30]]},

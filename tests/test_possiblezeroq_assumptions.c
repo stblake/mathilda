@@ -81,8 +81,14 @@ void test_pzq_reals_via_im_zero(void) {
 /* ---- Real value with a Re[x] sign constraint (coordination) ----------- */
 
 void test_pzq_real_with_repart_sign(void) {
-    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0]",
+    /* (x^a)^b == x^(a b) for x > 0 needs a and b real too: a symbol with no
+     * assumption is complex, and at x = 2, a = 5 I, b = 1/2 the two differ
+     * (Im[a Log[x]] = 5 Log[2] > Pi). */
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), "
+                   "Assumptions -> Im[x] == 0 && Re[x] > 0 && Element[{a, b}, Reals]]",
                    "True", 0);
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0]",
+                   "False", 0);
     assert_eval_eq("PossibleZeroQ[Im[Gamma[z]], Assumptions -> Im[z] == 0 && Re[z] > 0]",
                    "True", 0);
 }
