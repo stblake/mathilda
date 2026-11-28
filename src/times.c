@@ -1481,6 +1481,31 @@ static bool times_opaque_factor(Expr* a) {
            !(d->attributes & ATTR_NUMERICFUNCTION);
 }
 
+/* May the factor `e` of a product be infinite at some value of its symbols?
+ * Only a function that is numeric in its arguments (NumericFunction: Plus,
+ * Power, Sin, Gamma, ...) passes an infinity through to its value, so the walk
+ * descends through those heads alone and stops at any other: f[0^p] and
+ * Hold[0^p] are opaque, finite as far as Times can tell.  A leaf is a
+ * possible infinity when it is a power of an exact 0 with an undecided
+ * exponent (0^p is ComplexInfinity for Re[p] < 0) or an explicit infinity
+ * (Infinity, ComplexInfinity, DirectedInfinity[z]).  Linear in the factor;
+ * called only when a product's coefficient is an exact 0. */
+static bool times_factor_may_be_infinite(Expr* e) {
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Infinity || e->data.symbol.name == SYM_ComplexInfinity;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_DirectedInfinity) return true;
+    if (h == SYM_Power && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_INTEGER
+        && e->data.function.args[0]->data.integer == 0)
+        return true;
+    if (!(call_head_attributes(e) & ATTR_NUMERICFUNCTION)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (times_factor_may_be_infinite(e->data.function.args[i])) return true;
+    return false;
+}
+
 static int g_times_fast_off = 0;   /* differential self-check: run the full path */
 
 /* Product of machine-integer coefficients and DISTINCT opaque factors -- every
@@ -2130,12 +2155,55 @@ Expr* builtin_times(Expr* res) {
         }
     }
 
+    /* An exact zero coefficient.  0 is the power 0^1, so it first joins a
+     * factor of the same base: 0 0^p is 0^(1 + p), 0 0^(-1 + a) is 0^a.
+     * Absorbing it instead was a wrong answer, since 0^p is ComplexInfinity
+     * whenever Re[p] < 0.  With no such factor, 0 absorbs every factor that is
+     * finite wherever it is defined (0 x, 0 f[0^p], 0 Sin[x]) but not one
+     * that may be infinite (times_factor_may_be_infinite: 0 Sin[0^p] and
+     * 0 (1 + x Infinity) stay); a bare DirectedInfinity[z] is infinite, so
+     * 0 DirectedInfinity[z] is Indeterminate.  This runs only on the zero
+     * path, so an ordinary product pays nothing for it. */
     if (num_prod->type == EXPR_INTEGER && num_prod->data.integer == 0) {
-        if (complex_val) expr_free(complex_val);
-        if (interval_val) expr_free(interval_val);   /* 0 * Interval -> 0 */
-        for(size_t j=0; j<group_count; j++) { expr_free(groups[j].base); expr_free(groups[j].exponent); }
-        if (heap_bufs) free(groups);
-        return num_prod;
+        size_t zb = group_count;
+        for (size_t j = 0; j < group_count && zb == group_count; j++)
+            if (groups[j].base->type == EXPR_INTEGER && groups[j].base->data.integer == 0)
+                zb = j;
+        bool keep_zero = false, indet = false;
+        if (zb == group_count) {
+            for (size_t j = 0; j < group_count && !indet; j++) {
+                Expr* gb = groups[j].base;
+                if (gb->type == EXPR_FUNCTION && gb->data.function.head->type == EXPR_SYMBOL
+                    && gb->data.function.head->data.symbol.name == SYM_DirectedInfinity
+                    && groups[j].exponent->type == EXPR_INTEGER
+                    && groups[j].exponent->data.integer > 0)
+                    indet = true;
+                else if (times_factor_may_be_infinite(gb)
+                         || times_factor_may_be_infinite(groups[j].exponent))
+                    keep_zero = true;
+            }
+        }
+        if (indet || (zb == group_count && !keep_zero)) {
+            if (complex_val) expr_free(complex_val);
+            if (interval_val) expr_free(interval_val);   /* 0 * Interval -> 0 */
+            for(size_t j=0; j<group_count; j++) { expr_free(groups[j].base); expr_free(groups[j].exponent); }
+            if (heap_bufs) free(groups);
+            if (!indet) return num_prod;
+            expr_free(num_prod);
+            mth_message_gated(g_arith_warnings_muted, "Infinity", "indet",
+                    "Indeterminate expression 0 DirectedInfinity encountered.");
+            return expr_new_symbol(SYM_Indeterminate);
+        }
+        /* The zero absorbs the other numbers (0 I is 0, 0 Interval[..] is 0)
+         * and either becomes part of the zero power or stays the coefficient. */
+        if (complex_val) { expr_free(complex_val); complex_val = NULL; }
+        if (interval_val) { expr_free(interval_val); interval_val = NULL; }
+        if (zb < group_count) {
+            groups[zb].exponent = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                                      (Expr*[]){ groups[zb].exponent, expr_new_integer(1) }, 2));
+            expr_free(num_prod);
+            num_prod = expr_new_integer(1);
+        }
     }
     /* An inexact zero absorbs symbolic factors, as in the reference:
      * 0. d is 0., 0. (d y) is 0.  (A factor that is an infinity keeps the

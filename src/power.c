@@ -1641,6 +1641,31 @@ Expr* builtin_power(Expr* res) {
         else if (sg > 0) exp_is_positive = true;
     }
 
+    /* Any other numeric exponent decides 0^e by the sign of its real part,
+     * when that sign is certified: 0^(2 + I) and 0^(Pi - 3) are 0,
+     * 0^(-2 + I) and 0^(3 - Pi) are ComplexInfinity, 0^(I b) is
+     * Indeterminate (handled above for a literal).  An undecided sign keeps
+     * the power, which Times then treats as possibly infinite. */
+    if (base_is_zero && base->type == EXPR_INTEGER && !exp_is_negative && !exp_is_positive
+        && !arg_is_inexact(exp) && expr_is_numeric_quantity(exp)) {
+        Expr *cre = NULL, *cim = NULL;
+        Expr* re_part = is_complex(exp, &cre, &cim) ? expr_copy(cre)
+            : eval_and_free(expr_new_function(expr_new_symbol(SYM_Re),
+                                              (Expr*[]){ expr_copy(exp) }, 1));
+        int sg = 0;
+        int kind = numeric_certified_real_sign(re_part, &sg);
+        expr_free(re_part);
+        if (kind == 1 && sg > 0) exp_is_positive = true;
+        else if (kind == 1 && sg < 0) exp_is_negative = true;
+        else if (kind == 1) {
+            char* es = expr_to_string(exp);
+            mth_message_gated(g_arith_warnings_muted, "Power", "indet",
+                    "Indeterminate expression 0^%s encountered.", es ? es : "");
+            free(es);
+            return expr_new_symbol(SYM_Indeterminate);
+        }
+    }
+
     if (base_is_zero && exp_is_negative) {
         mth_message_gated(g_arith_warnings_muted, "Power", "infy",
                 "Infinite expression 1/0 encountered.");

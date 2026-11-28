@@ -100,9 +100,60 @@ static void test_symbolic_exponent_power_is_not_positive(void) {
     assert_eval_eq("Sqrt[I Pi]", "(-1)^(1/4) Sqrt[Pi]", 0);
 }
 
+/* An exact 0 is the power 0^1: it joins a power of 0 before it absorbs any
+ * factor (0 0^(1 - a) was 0, wrong whenever Re[a] > 1, where 0^(1 - a) is
+ * ComplexInfinity).  It then absorbs a factor finite wherever it is defined,
+ * but not one that may be infinite: a numeric function of a power of 0 with
+ * an undecided exponent, or of an infinity.  A non-numeric head is opaque. */
+static void test_exact_zero_merges_zero_powers(void) {
+    assert_eval_eq("0 0^(1 - a)", "0^(2 - a)", 0);
+    assert_eval_eq("0 0^p", "0^(1 + p)", 0);
+    assert_eval_eq("0^p 0^q", "0^(p + q)", 0);
+    assert_eval_eq("0 0^p 0^q", "0^(1 + p + q)", 0);
+    assert_eval_eq("0 0^(-1 + a)", "0^a", 0);
+    assert_eval_eq("0 0^p f[x]", "0^(1 + p) f[x]", 0);
+    assert_eval_eq("0/0^p", "0^(1 - p)", 0);
+    assert_eval_eq("0 0^p Sin[0^q]", "0^(1 + p) Sin[0^q]", 0);
+    /* absorbed: finite wherever defined, or opaque */
+    assert_eval_eq("0 x", "0", 0);
+    assert_eval_eq("0 x^p", "0", 0);
+    assert_eval_eq("0 f[x]", "0", 0);
+    assert_eval_eq("0 f[0^p]", "0", 0);
+    assert_eval_eq("0 Sin[x] Log[y]", "0", 0);
+    assert_eval_eq("0/x", "0", 0);
+    /* kept: may be infinite */
+    assert_eval_eq("0 Sin[0^p]", "0 Sin[0^p]", 0);
+    assert_eval_eq("0 (x + 0^p)", "0 (0^p + x)", 0);
+    assert_eval_eq("0 x^(0^p)", "0 x^0^p", 0);
+    assert_eval_eq("0 Gamma[0^p]", "0 Gamma[0^p]", 0);
+    assert_eval_eq("0 Exp[x Infinity]", "0 E^(x Infinity)", 0);
+    /* an explicit infinity */
+    assert_eval_eq("Quiet[0 Infinity]", "Indeterminate", 0);
+    assert_eval_eq("Quiet[0 ComplexInfinity]", "Indeterminate", 0);
+    assert_eval_eq("Quiet[0 DirectedInfinity[x]]", "Indeterminate", 0);
+    /* an inexact zero absorbs every finite factor, as before */
+    assert_eval_eq("0. 0^p", "0.0", 0);
+    assert_eval_eq("0. (1 + 0^p)", "0.0", 0);
+}
+
+/* A power of an exact 0 with a numeric exponent is decided by the certified
+ * sign of the exponent's real part. */
+static void test_zero_power_numeric_exponent(void) {
+    assert_eval_eq("0^(2 + I)", "0", 0);
+    assert_eval_eq("0^(Pi - 3)", "0", 0);
+    assert_eval_eq("0^(Sqrt[2] - 1)", "0", 0);
+    assert_eval_eq("Quiet[0^(-2 + I)]", "ComplexInfinity", 0);
+    assert_eval_eq("Quiet[0^(3 - Pi)]", "ComplexInfinity", 0);
+    assert_eval_eq("Quiet[0^I]", "Indeterminate", 0);
+    assert_eval_eq("Quiet[0 0^(-2 + I)]", "Indeterminate", 0);
+    assert_eval_eq("0 0^(2 + I)", "0", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_exact_zero_merges_zero_powers);
+    TEST(test_zero_power_numeric_exponent);
     TEST(test_power_base_merge);
     TEST(test_inexact_zero_absorbs);
     TEST(test_collected_product_is_recollected);
