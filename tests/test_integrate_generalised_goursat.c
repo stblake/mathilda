@@ -341,6 +341,20 @@ static void test_front_end(void) {
     algebraic("((t + 3 I)^(-1))/(t^2 - 3)^(1/3)", "elementary");
 }
 
+/* The package's domain is Q(t, R^(1/n)): an integrand with any other function
+ * of t declines.  f[t]/(1 + t^2) was integrated as if f were a constant
+ * (a RootSum of f[#] Log[t - #]); the same gate covers a call under the
+ * radical's field. */
+static void test_domain_gate(void) {
+    declines("f[t]/(1 + t^2)");
+    declines("f[t]/Sqrt[t^3 + 1]");
+    declines("Sin[t]/(1 + t^2)");
+    declines("E^t/(1 + t)");
+    declines("t^a/Sqrt[t^3 + 1]");
+    /* an x-free call is a constant of the field */
+    ok("g[a]/(t^3 - 1)^(1/3)");
+}
+
 static void test_integrate_method(void) {
     ok("t/Sqrt[(t^2-1)(t^2-4)]");
     ok("1/(t^3-1)^(1/3)");
@@ -533,6 +547,7 @@ int main(void) {
     TEST(test_cubic_field);
     TEST(test_verifier_rejects);
     TEST(test_front_end);
+    TEST(test_domain_gate);
     TEST(test_integrate_method);
     TEST(test_integrate_partial);
     TEST(test_parametric);

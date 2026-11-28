@@ -71,6 +71,15 @@ lin[g_, t_] := If[g === Infinity, 1, t - g];
 allCoeffs[f_, t_] := Module[{c = CoefficientList[Expand[f], t]},
   If[c === {}, {0}, Reverse[c]]];
 
+(* Is e a rational function of the variables vs: built from Plus, Times and   *)
+(* integer Powers over the vs and subexpressions free of them?  Structural, so *)
+(* it costs one walk.  An x-dependent call -- f[x], Sin[x], Log[x] -- is not:  *)
+(* the package's field arithmetic would read it as a constant of the field,    *)
+(* and integrate f[x]/(1 + x^2) as if f were constant.                         *)
+ratFunQ[e_, vs_List] := FreeQ[e, Alternatives @@ vs] || MemberQ[vs, e] ||
+  MatchQ[e, (Plus | Times)[__]] && AllTrue[List @@ e, ratFunQ[#, vs] &] ||
+  MatchQ[e, Power[_, _Integer]] && ratFunQ[e[[1]], vs];
+
 (* Is v an exact rational number? *)
 ratQ[v_] := MatchQ[v, _Integer | _Rational];
 

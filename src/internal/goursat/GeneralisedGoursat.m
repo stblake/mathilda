@@ -183,6 +183,9 @@ radicalsOf[e_, t_] := Union[Cases[e, Power[b_, q_Rational] /; !FreeQ[b, t], {0, 
 integrateAlgebraic[expr_, t_] := Module[
   {rads, n, bases, R, y, y2, E1, cs, anti, resid = 0, parts = {}, stat = {}, r, rad, status},
   rads = radicalsOf[expr, t];
+  (* the domain Q(t)(R^(1/n)): no call of t other than the radicals *)
+  If[rads === {} && !ratFunQ[expr, {t}],
+    ggDecline["not a rational function of the variable"]];
   If[rads === {},
     Return[<|"Status" -> "elementary", "Antiderivative" -> ratInt[gK[expr], t],
              "Residual" -> 0, "Parts" -> {}|>, Module]];
@@ -195,6 +198,8 @@ integrateAlgebraic[expr_, t_] := Module[
   E1 = expr /. Power[b_, q_Rational] /; !FreeQ[b, t] :> y^(q n);
   If[radicalsOf[E1, t] =!= {},
     ggDecline["radical left after substitution"]];
+  If[!ratFunQ[E1, {t, y}],
+    ggDecline["not in Q(x, R^(1/n)): a non-algebraic function of the variable"]];
   cs = CoefficientList[stage["normalize", normalizeAlgebraic[E1, R, t, y, n]], y];
   cs = Join[cs, ConstantArray[0, n - Length[cs]]];
   anti = ratInt[gK[cs[[1]]], t];

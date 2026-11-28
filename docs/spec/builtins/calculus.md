@@ -2419,6 +2419,11 @@ monotonically down.
     `.m` rewrite: Hermite reduction, covariant symmetry reductions, second level,
     exact verification, and a certified non-elementary partial answer with an
     inactive remainder; item 7b). It replaced `"GoursatAlgebraic"` on 2026-11-28.
+    Its domain is `Q(x, R^(1/n))`: an integrand with any other function of `x`
+    (`f[x]/(1 + x^2)`, `Sin[x]/Sqrt[x^3 + 1]`, `x^a/Sqrt[x^3 + 1]`) declines, as
+    the structural `ratFunQ` gate in `goursat/Common.m` requires. Before the
+    gate, `f[x]/(1 + x^2)` was integrated with `f` treated as a constant. An
+    `x`-free call (`g[a]`) is a constant of the field.
   - `"Weierstrass"` — `Integrate\`Weierstrass[f, x]` (no denominator gate: applies
     to any rational function of the trig/hyperbolic kernels of `x`, including
     polynomial trig).
