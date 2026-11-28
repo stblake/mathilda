@@ -2776,6 +2776,14 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
                     pargs[0] = expr_copy(lhs->data.function.head);
                     for (size_t i = 0; i < nk; i++) {
                         Expr* kev = evaluate(lhs->data.function.args[i]);   /* evaluate borrows */
+                        /* an aborted key evaluation is no key: see expr_part_assign */
+                        if (eval_is_inflight_unwind(kev)) {
+                            eval_park_unwind(kev);
+                            expr_free(kev);
+                            for (size_t j = 0; j <= i; j++) expr_free(pargs[j]);
+                            free(pargs);
+                            return false;
+                        }
                         Expr** karg = malloc(sizeof(Expr*));
                         karg[0] = kev;
                         pargs[i + 1] = expr_new_function(expr_new_symbol(SYM_Key), karg, 1);

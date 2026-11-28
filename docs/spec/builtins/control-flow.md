@@ -776,6 +776,18 @@ An `Abort[]` (or `Throw`) raised by an `NIntegrate` integrand unwinds the `NInte
     timeout that unwinds a `Simplify` takes that `Simplify`'s Factor/Together
     memo with it. Such a memo used to outlive the timeout and could hand a
     later, unconstrained computation an `Abort[]` that no constraint owned.
+  - An assignment whose read of the variable is aborted does not happen:
+    `a[k] = v`, `a[[i]] = v`, `AppendTo`, `AddTo` and friends read the current
+    value, and when a constraint trips during that read the abort goes on and
+    the variable keeps its value.  `a[k] = v` used to store `Abort[]` as `a`
+    itself, so every later read of `a` aborted (a session-wide memo of the
+    integrator made a later `Integrate` return `$Aborted` after a timed-out
+    stage).
+  - Evaluating the sentinel again while a constraint's abort is unwinding (a
+    caller that built a new expression from an aborted result) does not raise
+    the sticky flag described below: the constraint already re-raises its abort
+    at every poll until its own frame consumes it, and the flag would have
+    outlived the frame as an abort no constraint owned.
 - `Interrupt[]` is not implemented: outside a notebook it ends the session in
   the reference, which is not an abort.
 

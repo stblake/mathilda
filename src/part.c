@@ -671,6 +671,7 @@ Expr* expr_part_assign(Expr* lhs, Expr* rhs) {
         for (size_t i = 0; i < nin; i++) {
             idx[i + 1] = evaluate(sym->data.function.args[i + 1]);
             if (idx[i + 1]->type != EXPR_INTEGER) ok = false;
+            eval_park_unwind(idx[i + 1]);   /* an abort / Throw goes on; see below */
         }
         if (!ok) {
             for (size_t i = 0; i < nin; i++) expr_free(idx[i + 1]);
@@ -695,6 +696,20 @@ Expr* expr_part_assign(Expr* lhs, Expr* rhs) {
 
     Expr* current_val = symtab_get_own_values(sym->data.symbol.name) ? evaluate(sym) : NULL;
     if (!current_val) return NULL;
+    /* Reading the variable is an evaluation, so it can end in an in-flight
+     * Abort[] / Throw (a TimeConstrained that tripped while the assignment ran
+     * turns the next poll into the sentinel).  That is not the variable's
+     * value: no assignment happens, and the sentinel is parked so the Set's
+     * frame returns it.  Before, the general path below rebuilt "the value
+     * with the part replaced" from Abort[] and stored it -- memo[key] = v left
+     * memo = Abort[], and every later read of the memo re-raised an abort that
+     * no constraint owned (ParallelMixed's session-wide $CanFieldMemo: a
+     * timed-out cascade stage made a LATER Integrate return $Aborted). */
+    if (eval_is_inflight_unwind(current_val)) {
+        eval_park_unwind(current_val);
+        expr_free(current_val);
+        return NULL;
+    }
 
     /* A variable holding a LinkedList: write the shared object in place; the
      * OwnValue already points at it and is not rebound. */

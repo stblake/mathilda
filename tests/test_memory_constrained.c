@@ -225,6 +225,36 @@ static void test_state_restored(void) {
     assert_at_rest("restored");
 }
 
+/* A constraint that trips while an indexed assignment runs (the right side
+ * allocated past the budget; the next poll is the read of the variable) must
+ * not store the abort as the variable's value.  Before, a["k"] = v and
+ * c[[2]] = v rebuilt "the value with the part replaced" from Abort[] and
+ * stored it: a was Abort[], and every later read of a aborted an evaluation
+ * no constraint owned (ParallelMixed's session-wide memo made a later
+ * Integrate return $Aborted, mathar M8071). */
+static void test_part_assignment_not_poisoned(void) {
+    assert_eval_eq("a$mc = <|\"z\" -> 1|>; MemoryConstrained[a$mc[\"k\"] = Range[10^6], 10^5, \"mc\"]",
+                   "\"mc\"", 0);
+    assert_eval_eq("a$mc", "<|\"z\" -> 1|>", 0);
+    assert_eval_eq("a$mc[\"z\"] + 1", "2", 0);
+    assert_eval_eq("c$mc = {1, 2, 3}; MemoryConstrained[c$mc[[2]] = Range[10^6], 10^5, \"mc\"]",
+                   "\"mc\"", 0);
+    assert_eval_eq("c$mc", "{1, 2, 3}", 0);
+    assert_eval_eq("m$mc = {{1, 2}, {3, 4}}; MemoryConstrained[m$mc[[1]][[2]] = Range[10^6], 10^5, \"mc\"]; m$mc",
+                   "{{1, 2}, {3, 4}}", 0);
+    /* the same for a time budget tripping inside a memo loop, whenever it
+     * trips: the memo stays an Association and nothing aborts afterwards */
+    assert_eval_eq("Internal`CPUTimeConstrained[(z$mc = <||>; Do[z$mc[i] = Sum[Sin[j], {j, 30}], "
+                   "{i, 10^6}]), 0.3, \"tc\"]", "\"tc\"", 0);
+    assert_eval_eq("{AssociationQ[z$mc], 2 + 2}", "{True, 4}", 0);
+    assert_eval_eq("l$mc = {1}; MemoryConstrained[AppendTo[l$mc, Range[10^6]], 10^5, \"mc\"]; l$mc",
+                   "{1}", 0);
+    assert_eval_eq("x$mc = 1; MemoryConstrained[x$mc += Range[10^6], 10^5, \"mc\"]; x$mc", "1", 0);
+    /* an ordinary assignment under the budget still happens */
+    assert_eval_eq("MemoryConstrained[a$mc[\"k\"] = 5, 10^5, \"mc\"]; a$mc[\"k\"]", "5", 0);
+    assert_at_rest("part assignment");
+}
+
 static void test_compile(void) {
     assert_eval_eq("mcf = Compile[{{n, _Integer}}, MemoryConstrained[Total[Range[n]], 10^4, -1]]; "
                    "{mcf[10], mcf[10^6], mcf[100]}", "{55, -1, 5050}", 0);
@@ -287,6 +317,7 @@ int main(void) {
     TEST(test_nesting);
     TEST(test_with_time_constrained);
     TEST(test_state_restored);
+    TEST(test_part_assignment_not_poisoned);
     TEST(test_compile);
     TEST(test_autocompile);
     printf("All MemoryConstrained tests passed.\n");

@@ -1614,8 +1614,16 @@ Expr* builtin_abort(Expr* res) {
      * (CheckAbort[FindRoot[Abort[], {x, 1}], c] gave FindRoot[...] with a
      * solver message).  With the flag up, the evaluator's next poll re-raises
      * the abort, worker threads stop (tc_deadline_passed), and the consumer
-     * sees it even when the callee returned unevaluated. */
-    mth_interrupt_request();
+     * sees it even when the callee returned unevaluated.
+     *
+     * Not while a constraint's trip is pending (g_cf_tripped): then this is
+     * the constraint's own sentinel being evaluated again on its way out (a
+     * caller that put the result of an aborted evaluation into a new
+     * expression), not a new abort.  The trip already re-raises the abort at
+     * every poll until the frame that owns it consumes it; raising the sticky
+     * flag as well turned it into an abort NO frame owns, which outlived the
+     * constraint and aborted whatever the session evaluated next. */
+    if (g_cf_tripped < 0) mth_interrupt_request();
     return NULL;   /* stays Abort[]: the sentinel */
 }
 

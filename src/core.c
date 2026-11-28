@@ -3184,6 +3184,10 @@ static Expr* append_to_impl(Expr* res, bool prepend) {
 
     Expr* current_val = evaluate(sym);
     if (!current_val) return NULL;
+    /* Reading the variable ended in an in-flight Abort[] / Throw (a constraint
+     * tripped): that is no value to grow -- no update, and the sentinel goes
+     * on as this call's result (see expr_part_assign). */
+    if (eval_is_inflight_unwind(current_val)) return current_val;
     /* An indexed target h[1] with no value evaluates to itself: like an
      * unset symbol it is ::rvalue, not an expression to grow and assign as a
      * new definition (audit PrependTo#2). */
@@ -5928,6 +5932,8 @@ static Expr* increment_core(Expr* lhs, Expr* dx, int mode, bool pre, const char*
         if (!frozen) return unwind;
         lhs = frozen;
         old_val = evaluate(lhs);
+        /* the read ended in an abort / Throw: no update (see expr_part_assign) */
+        if (eval_is_inflight_unwind(old_val)) { expr_free(frozen); return old_val; }
     }
 
     /* Build Plus[old, +-dx] or Times[old, dx^+-1] and evaluate, so list
