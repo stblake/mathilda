@@ -95,6 +95,37 @@ by category.
 
 ## Quick start
 
+### Download
+
+Prebuilt, self-contained builds are published on the
+[releases page](https://github.com/stblake/mathilda/releases/latest) every week, and only once
+all the unit tests and every platform's build pass. Each one bundles its libraries and The
+Mathilda Book, so nothing else needs to be installed. The links below always point at the
+newest release.
+
+| Platform | Archive | Installer |
+|---|---|---|
+| Linux x86_64 (glibc 2.35+) | [mathilda-linux-x86_64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-linux-x86_64.tar.gz) | [AppImage](https://github.com/stblake/mathilda/releases/latest/download/mathilda-linux-x86_64.AppImage) |
+| macOS Apple silicon | [mathilda-macos-arm64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-arm64.tar.gz) | [.pkg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-arm64.pkg) |
+| macOS Intel | [mathilda-macos-x86_64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-x86_64.tar.gz) | [.pkg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-x86_64.pkg) |
+| Windows x86_64 | [mathilda-windows-x86_64.zip](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64.zip) | [setup.exe](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64-setup.exe) |
+| The Mathilda Book (PDF) | [TheMathildaBook.pdf](https://github.com/stblake/mathilda/releases/latest/download/TheMathildaBook.pdf) | |
+
+Checksums are in [SHA256SUMS.txt](https://github.com/stblake/mathilda/releases/latest/download/SHA256SUMS.txt).
+To run:
+
+- **Linux:** `tar xzf mathilda-linux-x86_64.tar.gz && mathilda/bin/Mathilda`, or
+  `chmod +x mathilda-linux-x86_64.AppImage && ./mathilda-linux-x86_64.AppImage`.
+- **macOS:** `tar xzf mathilda-macos-arm64.tar.gz && mathilda/bin/Mathilda`, or open the `.pkg`
+  (it installs `/usr/local/bin/Mathilda`). The builds are not notarized: right-click the `.pkg`
+  and choose Open, or run `xattr -dr com.apple.quarantine mathilda` on the unpacked folder.
+- **Windows:** run the installer and start Mathilda from the Start menu, or unzip and run
+  `mathilda\bin\Mathilda.exe`.
+
+See [Prebuilt binaries](docs/building.md#prebuilt-binaries) for what each package contains.
+
+### Build from source
+
 Mathilda needs GCC (Apple clang is rejected), GMP and MPFR. GNU Readline is
 recommended for the REPL. FLINT, GMP-ECM, LAPACK, SuiteSparse (UMFPACK,
 CHOLMOD), ARPACK, FFTW, PCRE2 and Raylib are optional and auto-detected.

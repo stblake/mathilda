@@ -171,7 +171,8 @@ CRC integral table behind `Integrate`, the Bessel and distribution rules, and th
 `ParallelMixedTower` integration method will all be missing (you'll see a
 `LoadModule::nofile` diagnostic on stderr). An install must therefore provide the
 runtime module tree (the whole `src/internal/` directory) and the shared
-libraries the binary was linked against.
+libraries the binary was linked against. The [prebuilt binaries](#prebuilt-binaries)
+are packaged this way and need no build at all.
 
 #### `make install` (recommended)
 
@@ -246,6 +247,73 @@ the **target machine needs those same libraries** (`ldd ./Mathilda` on Linux,
   runtime, …) beside the executable or on `PATH` (`C:\msys64\ucrt64\bin`, or
   `C:\msys64\mingw64\bin` for a MinGW64 build); `ldd ./Mathilda.exe` in the
   MSYS2 shell lists them. The desktop app bundles the sidecar and its DLLs.
+
+### Prebuilt binaries
+
+`.github/workflows/release.yml` builds self-contained packages every Monday
+(03:00 UTC, or on a manual dispatch) and publishes them as the release
+`v<version>`, titled `Mathilda <YYYYMM> (v<version>)` and marked latest. A
+release goes out only when every job passes: the unit tier of the test suite
+(`ctest -LE nightly`, as in `tests.yml`), the book, and every platform's build,
+package and smoke tests. A week in which the version has not changed publishes
+nothing. Asset names carry no version, so
+`https://github.com/stblake/mathilda/releases/latest/download/<asset>` always
+names the newest release. The packaging scripts are in `tools/package/`: `package.sh` stages and bundles, `smoke.sh` tests an
+unpacked bundle, and `macos-pkg.sh`, `appimage.sh` and `windows.iss` build the
+installers.
+
+| Platform | Built on | Archive | Installer |
+|---|---|---|---|
+| Linux x86_64 | Ubuntu 22.04 (runs on glibc 2.35+) | `mathilda-linux-x86_64.tar.gz` | `mathilda-linux-x86_64.AppImage` |
+| macOS arm64 | macOS 14 (runs on 14+) | `mathilda-macos-arm64.tar.gz` | `mathilda-macos-arm64.pkg` |
+| macOS x86_64 | macOS 15 Intel (runs on 15+) | `mathilda-macos-x86_64.tar.gz` | `mathilda-macos-x86_64.pkg` |
+| Windows x86_64 | MSYS2 UCRT64 | `mathilda-windows-x86_64.zip` | `mathilda-windows-x86_64-setup.exe` |
+
+Every archive unpacks to one `mathilda/` directory with the same layout `make
+install` creates, so the module lookup (see [How the binary finds its modules](#how-the-binary-finds-its-modules)) finds `share/` with no environment
+variable:
+
+```
+mathilda/
+  bin/Mathilda            (Windows: bin\Mathilda.exe and its DLLs)
+  lib/                    bundled shared libraries (Linux, macOS)
+  share/mathilda/internal/
+  README.txt  LICENSE  TheMathildaBook.pdf
+```
+
+The directory is relocatable, but keep `bin/`, `lib/` and `share/` together: a
+binary copied out on its own finds neither its modules nor its libraries. Each
+package also carries **The Mathilda Book**, built from `book/` by the same
+workflow (a failed book build fails the release); it is attached to the release
+on its own as `TheMathildaBook.pdf` too.
+
+What the packages bundle:
+
+* **Linux:** GMP, MPFR, FLINT 3, GMP-ECM, Readline, PCRE2, FFTW, LAPACK/OpenBLAS
+  and, where the build detects them, SuiteSparse and ARPACK, with their own
+  dependencies, in `lib/` (the binary's
+  RUNPATH is `$ORIGIN/../lib`). glibc, the GCC runtime and X11/GL come from the
+  system. Graphics are off, so `Plot` prints a text placeholder.
+* **macOS:** the Homebrew GMP, MPFR, FLINT, GMP-ECM, Readline, PCRE2, FFTW and
+  ARPACK, plus the GCC runtime, with load paths rewritten to
+  `@executable_path/../lib` and every file ad-hoc signed. LAPACK is Apple's
+  Accelerate. Graphics are off. The binaries are **not signed with a Developer ID
+  or notarized**, so Gatekeeper may refuse them the first time: right-click the
+  `.pkg` and choose Open, or clear the quarantine flag with
+  `xattr -dr com.apple.quarantine mathilda` (on the unpacked folder). The `.pkg`
+  installs to `/usr/local/mathilda/` and links `/usr/local/bin/Mathilda`.
+* **Windows:** GMP, MPFR, the GCC runtime and whichever of FLINT, PCRE2 and FFTW
+  the build job could enable (the job log records the final flags), as DLLs
+  beside `Mathilda.exe`. GMP-ECM, Readline, LAPACK and graphics are off, as in
+  the CI build. The installer is per-user by default, installs to
+  `Mathilda` under Program Files, adds Start-menu entries for Mathilda and the
+  book, and can add `bin\` to the user `PATH`.
+* **AppImage:** the Linux bundle as `usr/bin`, `usr/lib`, `usr/share/mathilda`,
+  with the book in `usr/share/doc/mathilda/`. Without FUSE, run it with
+  `--appimage-extract-and-run`.
+
+The embedding API (`mathilda_ffi.h`, `libmathilda`) is not included; build it
+from source with `make install`.
 
 ### Embedding library (libmathilda)
 
@@ -381,30 +449,30 @@ The `.deb` and `.AppImage` are in `frontend/src-tauri/target/release/bundle/`.
 
 ---
 
-### Windows (MSYS2 + MinGW64)
+### Windows (MSYS2 + UCRT64)
 
 Mathilda uses GNU make and GCC. The recommended Windows build environment is
-**MSYS2** with the MinGW64 toolchain. The Tauri side uses the standard Windows
-Rust/MSVC toolchain.
+**MSYS2** with the UCRT64 toolchain, which is what the CI and release jobs use.
+The Tauri side uses the standard Windows Rust/MSVC toolchain.
 
 #### Dependencies
 
 1. Install [MSYS2](https://www.msys2.org/) (default path `C:\msys64`).
 
-2. In the **MSYS2 MinGW64** shell, install the C toolchain, GMP and MPFR:
+2. In the **MSYS2 UCRT64** shell, install the C toolchain, GMP and MPFR:
    ```bash
    pacman -S --noconfirm \
-     mingw-w64-x86_64-gcc \
-     mingw-w64-x86_64-gmp \
-     mingw-w64-x86_64-mpfr \
-     mingw-w64-x86_64-make \
-     mingw-w64-x86_64-pkg-config
+     make \
+     mingw-w64-ucrt-x86_64-gcc \
+     mingw-w64-ucrt-x86_64-gmp \
+     mingw-w64-ucrt-x86_64-mpfr \
+     mingw-w64-ucrt-x86_64-pkgconf
    ```
    MPFR is on by default (`USE_MPFR=1`) and, unlike the pkg-config-autodetected
    libraries, has no graceful-degrade — so it must be installed, or you must
-   pass `USE_MPFR=0`, otherwise the link fails on `-lmpfr`. (On the **UCRT64**
-   environment, substitute the `mingw-w64-ucrt-x86_64-` package prefix; this is
-   what the CI Windows job uses.)
+   pass `USE_MPFR=0`, otherwise the link fails on `-lmpfr`. (On the older
+   **MINGW64** environment, substitute the `mingw-w64-x86_64-` package prefix
+   and `C:\msys64\mingw64` for `C:\msys64\ucrt64` below.)
 
    **Supported environments: UCRT64 and MINGW64 (GCC).** The CLANG64 and CLANGARM64
    environments are deliberately unsupported: Mathilda is built with real GCC only,
@@ -422,9 +490,9 @@ Rust/MSVC toolchain.
 6. Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
    (the MSVC linker is required by the Rust/MSVC toolchain).
 
-7. Add the MSYS2 MinGW64 binaries to your Windows `PATH`:
+7. Add the MSYS2 UCRT64 binaries to your Windows `PATH`:
    ```
-   C:\msys64\mingw64\bin
+   C:\msys64\ucrt64\bin
    C:\msys64\usr\bin
    ```
    This lets `make`, `gcc`, and `pkg-config` work from PowerShell/CMD.
@@ -484,7 +552,7 @@ Run `build-sidecar.sh` (or `build-sidecar.bat`) first and confirm that
 **GMP not found**
 - macOS: `brew install gmp`
 - Ubuntu/Debian: `sudo apt-get install libgmp-dev`
-- Windows: install `mingw-w64-x86_64-gmp` via pacman in MSYS2 MinGW64
+- Windows: install `mingw-w64-ucrt-x86_64-gmp` via pacman in the MSYS2 UCRT64 shell
 
 **Readline link error on Windows**
 Build with `make USE_READLINE=0`. GNU Readline is not available in MinGW.

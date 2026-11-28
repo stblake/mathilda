@@ -1,0 +1,8 @@
+#!/bin/sh
+# postinstall -- run by the macOS installer after the payload is laid down at
+# /usr/local/mathilda. Puts Mathilda on the default PATH through a symlink;
+# the binary resolves its module tree from its real (symlink-free) path.
+set -eu
+mkdir -p /usr/local/bin
+ln -sf /usr/local/mathilda/bin/Mathilda /usr/local/bin/Mathilda
+exit 0

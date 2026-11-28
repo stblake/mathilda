@@ -1,0 +1,607 @@
+name: Release (prebuilt binaries)
+
+# Weekly release: builds self-contained Mathilda bundles and installers for
+# Linux, macOS and Windows and publishes them as a full GitHub release on the
+# version tag v<version>, titled "Mathilda <YYYYMM> (v<version>)". Asset names
+# carry no version, so README.md links the newest release with
+#
+#   https://github.com/stblake/mathilda/releases/latest/download/<asset>
+#
+# A release goes out only when EVERY job passes: the unit tier of the test
+# suite (the same `ctest -LE nightly` tests.yml runs), The Mathilda Book, and
+# every platform's build, package and smoke tests. No partial release.
+#
+# Assets:
+#   mathilda-linux-x86_64.tar.gz      mathilda-linux-x86_64.AppImage
+#   mathilda-macos-arm64.tar.gz       mathilda-macos-arm64.pkg
+#   mathilda-macos-x86_64.tar.gz      mathilda-macos-x86_64.pkg
+#   mathilda-windows-x86_64.zip       mathilda-windows-x86_64-setup.exe
+#   TheMathildaBook.pdf               SHA256SUMS.txt
+#
+# If v<version> already has a release, the version has not moved since the
+# last run: the scheduled run skips publishing, a dispatched run replaces the
+# assets. `publish: false` builds and tests everything and publishes nothing.
+#
+# The packaging logic lives in tools/package/ (package.sh, smoke.sh,
+# macos-pkg.sh, appimage.sh, windows.iss); this file only drives it.
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # Mondays 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish (false: build and test only)"
+        type: boolean
+        default: true
+
+# One release run at a time; a second waits rather than cancelling a publish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # -------------------------------------------------------------------------
+  # The release gate: the unit tier, exactly as tests.yml runs it on a push.
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake libgmp-dev libmpfr-dev libreadline-dev \
+            libecm-dev liblapacke-dev libopenblas-dev \
+            libflint-dev libpcre2-dev libfftw3-dev \
+            libsuitesparse-dev libarpack2-dev
+          sudo apt-get install -y --no-install-recommends libraylib-dev libx11-dev \
+            || echo "raylib unavailable -- tests build with USE_GRAPHICS=OFF"
+
+      - name: Configure
+        run: cmake -S tests -B tests/build
+
+      - name: Build test suites
+        run: cmake --build tests/build -j"$(nproc)"
+
+      - name: Run ctest (unit tier)
+        working-directory: tests/build
+        run: |
+          ctest -LE nightly -j"$(nproc)" --timeout 900 --output-on-failure \
+                --output-junit ctest-junit.xml
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-release
+          path: |
+            tests/build/ctest-junit.xml
+            tests/build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  # -------------------------------------------------------------------------
+  # The Mathilda Book. book/generated/ is not committed, so the whole pipeline
+  # (links, version, example transcripts, usage cards, figures, CompilePrint
+  # listings) runs against a freshly built binary. Most figures are vector
+  # PDFs, but those marked `# format: png` are rendered through Raylib and
+  # OpenGL, so this job builds WITH graphics and runs under Xvfb with Mesa's
+  # software renderer. (No apt cache: the TeX packages are large and a cache
+  # restore is not much faster than the mirror.)
+  book:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build, graphics and TeX dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libreadline-dev \
+            libecm-dev liblapacke-dev libopenblas-dev \
+            libflint-dev libpcre2-dev libfftw3-dev \
+            libsuitesparse-dev libarpack2-dev \
+            libx11-dev xvfb xauth libgl1-mesa-dri libglx-mesa0 \
+            latexmk biber texlive-latex-recommended texlive-latex-extra \
+            texlive-fonts-recommended texlive-fonts-extra texlive-bibtex-extra
+          # The book's code font; fail here rather than deep in a LaTeX log.
+          kpsewhich inconsolata.sty || { echo "::error::inconsolata.sty not found"; exit 1; }
+
+      # raylib is universe-only and not on every runner image; build it from
+      # its release tarball when apt does not have it.
+      - name: Install raylib
+        run: |
+          if sudo apt-get install -y --no-install-recommends libraylib-dev; then
+            exit 0
+          fi
+          echo "::notice::libraylib-dev unavailable; building raylib 5.5 from source"
+          sudo apt-get install -y --no-install-recommends cmake libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libgl-dev
+          curl -fsSL -o "$RUNNER_TEMP/raylib.tar.gz" \
+            https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
+          tar -xzf "$RUNNER_TEMP/raylib.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/raylib-5.5" -B "$RUNNER_TEMP/raylib-build" \
+            -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/raylib-build" -j"$(nproc)"
+          sudo cmake --install "$RUNNER_TEMP/raylib-build"
+          sudo ldconfig
+
+      - name: Build Mathilda (with graphics)
+        run: |
+          make -j"$(nproc)"
+          make print-flags | grep -q -- '-DUSE_GRAPHICS' \
+            || { echo "::error::Mathilda built without graphics; the PNG figures need it"; exit 1; }
+
+      - name: Build the book
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" make -C book pdf
+
+      - name: Show the LaTeX log on failure
+        if: failure()
+        run: tail -n 200 book/TheMathildaBook.log || echo "no TheMathildaBook.log"
+
+      - name: Check the PDF
+        run: |
+          test -s book/TheMathildaBook.pdf
+          ls -l book/TheMathildaBook.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: book
+          path: book/TheMathildaBook.pdf
+          if-no-files-found: error
+
+  # -------------------------------------------------------------------------
+  # Linux: built on Ubuntu 22.04 (glibc 2.35) so the bundle runs on that and
+  # anything newer. apt ships FLINT 2.x there, so FLINT 3 is built from source.
+  # Graphics are off, so no X11/GL is bundled.
+  linux:
+    needs: book
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      MAKE_ARGS: USE_GRAPHICS=0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libreadline-dev \
+            libecm-dev liblapacke-dev libopenblas-dev \
+            libpcre2-dev libfftw3-dev \
+            libsuitesparse-dev libarpack2-dev \
+            patchelf
+          ./tools/install-flint.sh
+          sudo ldconfig
+
+      - name: Build
+        run: |
+          make print-cc
+          # shellcheck disable=SC2086
+          make -j"$(nproc)" $MAKE_ARGS
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: book
+          path: ${{ runner.temp }}/book
+
+      - name: Package (tarball)
+        run: BOOK_PDF="$RUNNER_TEMP/book/TheMathildaBook.pdf" tools/package/package.sh linux-x86_64 dist
+
+      - name: Package (AppImage)
+        run: tools/package/appimage.sh dist/stage/mathilda dist
+
+      - name: Smoke test (unpacked tarball)
+        run: |
+          d=$(mktemp -d)
+          tar -xzf dist/mathilda-linux-x86_64.tar.gz -C "$d"
+          test -f "$d/mathilda/TheMathildaBook.pdf"
+          tools/package/smoke.sh "$d/mathilda"
+
+      - name: Smoke test (AppImage)
+        run: |
+          d=$(mktemp -d)
+          cp dist/mathilda-linux-x86_64.AppImage "$d/"
+          (cd "$d" && ./mathilda-linux-x86_64.AppImage --appimage-extract >/dev/null)
+          test -f "$d/squashfs-root/usr/share/doc/mathilda/TheMathildaBook.pdf"
+          tools/package/smoke.sh "$d/squashfs-root/usr"
+          # And through AppRun itself (extract-and-run: no FUSE on runners).
+          echo 'Print[Integrate[1/(1 + x^2), x]]' > "$d/t.m"
+          out=$(APPIMAGE_EXTRACT_AND_RUN=1 "$d/mathilda-linux-x86_64.AppImage" -file "$d/t.m")
+          echo "$out"
+          test "$out" = "ArcTan[x]"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-linux-x86_64
+          path: |
+            dist/mathilda-linux-x86_64.tar.gz
+            dist/mathilda-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  # The bundle on a machine with none of the build dependencies: a bare
+  # Debian container has no GMP, MPFR, FLINT, readline, BLAS, ...
+  linux-portability:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: debian:bookworm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-linux-x86_64
+          path: dist
+
+      - name: Smoke test in debian:bookworm
+        run: |
+          d=$(mktemp -d)
+          tar -xzf dist/mathilda-linux-x86_64.tar.gz -C "$d"
+          sh tools/package/smoke.sh "$d/mathilda"
+
+      # Artifacts lose the executable bit in transit, hence the chmod.
+      - name: AppImage in debian:bookworm
+        run: |
+          chmod +x dist/mathilda-linux-x86_64.AppImage
+          echo 'Print[Factor[x^4 - 1]]' > /tmp/t.m
+          out=$(cd /tmp && APPIMAGE_EXTRACT_AND_RUN=1 "$GITHUB_WORKSPACE/dist/mathilda-linux-x86_64.AppImage" -file /tmp/t.m)
+          echo "$out"
+          test "$out" = "(-1 + x) (1 + x) (1 + x^2)"
+
+  # -------------------------------------------------------------------------
+  # macOS: Homebrew GCC and libraries, bundled into lib/ with rewritten load
+  # paths and ad-hoc signatures. macos-13 (the last Intel image of that line)
+  # has been retired; macos-15-intel is GitHub's x86_64 image. A bundle runs on
+  # the macOS version of its runner and newer, since that is what the Homebrew
+  # bottles it carries were built for.
+  macos:
+    needs: book
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      MAKE_ARGS: USE_GRAPHICS=0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install gcc gmp mpfr flint gmp-ecm readline pcre2 fftw arpack
+
+      - name: Build
+        run: |
+          make print-cc
+          # shellcheck disable=SC2086
+          make -j"$(sysctl -n hw.ncpu)" $MAKE_ARGS
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: book
+          path: ${{ runner.temp }}/book
+
+      - name: Package (tarball)
+        run: BOOK_PDF="$RUNNER_TEMP/book/TheMathildaBook.pdf" tools/package/package.sh "macos-${{ matrix.arch }}" dist
+
+      - name: Package (.pkg)
+        run: tools/package/macos-pkg.sh dist/stage/mathilda "${{ matrix.arch }}" dist
+
+      - name: Smoke test (unpacked tarball, Homebrew hidden)
+        run: |
+          d=$(mktemp -d /tmp/mathilda-smoke-root.XXXXXX)
+          tar -xzf "dist/mathilda-macos-${{ matrix.arch }}.tar.gz" -C "$d"
+          test -f "$d/mathilda/TheMathildaBook.pdf"
+          # Prove nothing resolves into the build machine's prefixes.
+          for f in "$d"/mathilda/bin/Mathilda "$d"/mathilda/lib/*; do
+            if otool -L "$f" | tail -n +2 | grep -E '(/opt/|/usr/local/)'; then
+              echo "::error::$f still references a build-machine path"; exit 1
+            fi
+          done
+          # Hide Homebrew's Cellar (every opt/ and lib/ link points into it):
+          # a dependency the bundle missed must fail here.
+          cellar=$(brew --cellar)
+          sudo mv "$cellar" "$cellar.hidden"
+          status=0
+          env -i PATH=/usr/bin:/bin HOME="$d" sh tools/package/smoke.sh "$d/mathilda" || status=$?
+          sudo mv "$cellar.hidden" "$cellar"
+          exit "$status"
+
+      - name: Inspect the .pkg payload
+        run: |
+          files=$(mktemp)
+          pkgutil --payload-files "dist/mathilda-macos-${{ matrix.arch }}.pkg" > "$files"
+          grep -qx './usr/local/mathilda/bin/Mathilda' "$files"
+          grep -qx './usr/local/mathilda/TheMathildaBook.pdf' "$files"
+          grep -qx './usr/local/mathilda/share/mathilda/internal/init.m' "$files"
+          if grep '/\._' "$files"; then echo "::error::AppleDouble files in the payload"; exit 1; fi
+          grep -c . "$files"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-macos-${{ matrix.arch }}
+          path: |
+            dist/mathilda-macos-${{ matrix.arch }}.tar.gz
+            dist/mathilda-macos-${{ matrix.arch }}.pkg
+          if-no-files-found: error
+
+  # -------------------------------------------------------------------------
+  # Windows: MSYS2 UCRT64, bundling the UCRT64 DLLs beside Mathilda.exe.
+  # ECM, readline, graphics and LAPACK stay off, as in build.yml's Windows job.
+  # FLINT, PCRE2 and FFTW have UCRT64 packages but build.yml has never compiled
+  # them on Windows, so each is TRIED: a package that fails to install is
+  # dropped, and if the build or a functional check fails with them on, the job
+  # falls back to build.yml's minimal flag set. Either way the decision is
+  # logged as a warning annotation.
+  windows:
+    needs: book
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            zip
+            unzip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gmp
+            mingw-w64-ucrt-x86_64-mpfr
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Optional dependencies
+        run: |
+          flags="USE_ECM=0 USE_READLINE=0 USE_GRAPHICS=0 USE_LAPACK=0"
+          for dep in flint:USE_FLINT pcre2:USE_REGEX fftw:USE_FFTW; do
+            pkg=${dep%%:*} var=${dep#*:}
+            if pacman -S --noconfirm --needed "mingw-w64-ucrt-x86_64-$pkg"; then
+              flags="$flags $var=1"
+            else
+              echo "::warning::$pkg did not install; building with $var=0"
+              flags="$flags $var=0"
+            fi
+          done
+          echo "MAKE_ARGS=$flags" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          make print-cc
+          # A functional check of what the optional libraries back: Factor
+          # (FLINT), Fourier (FFTW, or its fallback) and, only when PCRE2 is
+          # enabled, a regular expression.
+          check() {
+            probe='Print[2 + 3]; Print[Factor[x^4 - 1]]; Print[Chop[Fourier[{1., 0., 0., 0.}]]]'
+            want=$(printf '5\n(-1 + x) (1 + x) (1 + x^2)\n{0.5, 0.5, 0.5, 0.5}')
+            case " $MAKE_ARGS " in *" USE_REGEX=1 "*)
+              probe="$probe; Print[StringReplace[\"abc\", RegularExpression[\"b\"] -> \"X\"]]"
+              want=$(printf '%s\naXc' "$want") ;;
+            esac
+            printf '%s\n' "$probe" > t.m
+            out=$(./Mathilda.exe -file t.m | tr -d '\r') || return 1
+            echo "$out"
+            [ "$out" = "$want" ]
+          }
+          # shellcheck disable=SC2086
+          if make -j4 $MAKE_ARGS && check; then
+            echo "built with: $MAKE_ARGS"
+          else
+            minimal="USE_ECM=0 USE_READLINE=0 USE_GRAPHICS=0 USE_LAPACK=0 USE_FLINT=0 USE_REGEX=0 USE_FFTW=0"
+            echo "::warning::the build with '$MAKE_ARGS' failed or misbehaved; falling back to '$minimal'"
+            make clean >/dev/null
+            # shellcheck disable=SC2086
+            make -j4 $minimal
+            echo "MAKE_ARGS=$minimal" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: book
+          path: book-artifact
+
+      - name: Package (zip)
+        run: BOOK_PDF=book-artifact/TheMathildaBook.pdf tools/package/package.sh windows-x86_64 dist
+
+      - name: Smoke test (unpacked zip)
+        run: |
+          d=$(mktemp -d)
+          (cd "$d" && unzip -q "$GITHUB_WORKSPACE/dist/mathilda-windows-x86_64.zip")
+          test -f "$d/mathilda/TheMathildaBook.pdf"
+          tools/package/smoke.sh "$d/mathilda"
+
+      # Inno Setup 6 is preinstalled on the windows-latest image; install it if
+      # an image update ever drops it. Run from PowerShell: MSYS2 would rewrite
+      # the /D... arguments as paths.
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (Select-String -Path src/version.h -Pattern '#define\s+MATHILDA_VERSION_STRING\s+"(.*)"').Matches[0].Groups[1].Value
+          & $iscc "/DSourceDir=$PWD\dist\stage\mathilda" "/DAppVersion=$version" "/DOutputDir=$PWD\dist" tools\package\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item dist\mathilda-windows-x86_64-setup.exe
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\mathilda-installed"
+          $p = Start-Process -Wait -PassThru dist\mathilda-windows-x86_64-setup.exe `
+                -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$dir", '/TASKS=addtopath', "/LOG=$env:RUNNER_TEMP\setup.log"
+          Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 20
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (-not (Test-Path "$dir\bin\Mathilda.exe")) { throw "Mathilda.exe was not installed" }
+          if (-not (Test-Path "$dir\TheMathildaBook.pdf")) { throw "The book was not installed" }
+          $path = (Get-ItemProperty HKCU:\Environment).Path
+          if ($path -notlike "*$dir\bin*") { throw "bin was not added to the user PATH" }
+
+      - name: Smoke test (installed copy)
+        run: tools/package/smoke.sh "$(cygpath -u "$RUNNER_TEMP")/mathilda-installed"
+
+      - name: Uninstall silently
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\mathilda-installed"
+          $p = Start-Process -Wait -PassThru "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          Start-Sleep -Seconds 3   # the uninstaller finishes from a temp copy
+          if (Test-Path "$dir\bin\Mathilda.exe") { throw "uninstall left Mathilda.exe behind" }
+          $path = (Get-ItemProperty HKCU:\Environment).Path
+          if ($path -like "*$dir\bin*") { throw "uninstall left bin on the user PATH" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-windows-x86_64
+          path: |
+            dist/mathilda-windows-x86_64.zip
+            dist/mathilda-windows-x86_64-setup.exe
+          if-no-files-found: error
+
+  # -------------------------------------------------------------------------
+  # Runs only when every job above succeeded (a failed `needs` skips it).
+  publish:
+    needs: [unit-tests, book, linux, linux-portability, macos, windows]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release identity
+        run: |
+          version=$(sed -n 's/^#define[[:space:]]*MATHILDA_VERSION_STRING[[:space:]]*"\(.*\)".*/\1/p' src/version.h)
+          test -n "$version"
+          yyyymm=$(date -u +%Y%m)
+          {
+            echo "VERSION=$version"
+            echo "TAG=v$version"
+            echo "YYYYMM=$yyyymm"
+          } >> "$GITHUB_ENV"
+          echo "Mathilda $yyyymm (v$version)"
+
+      # A scheduled run whose version already has a release has nothing new to
+      # ship; a dispatched run replaces that release's assets instead.
+      - name: Already released?
+        id: existing
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              echo "::notice::$TAG is already released; the version has not changed since the last run, so nothing is published"
+            fi
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.existing.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+        with:
+          pattern: pkg-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        if: steps.existing.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+        with:
+          name: book
+          path: dist
+
+      - name: Checksums and release notes
+        if: steps.existing.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+        run: |
+          expected="mathilda-linux-x86_64.tar.gz mathilda-linux-x86_64.AppImage
+                    mathilda-macos-arm64.tar.gz mathilda-macos-arm64.pkg
+                    mathilda-macos-x86_64.tar.gz mathilda-macos-x86_64.pkg
+                    mathilda-windows-x86_64.zip mathilda-windows-x86_64-setup.exe
+                    TheMathildaBook.pdf"
+          for f in $expected; do
+            test -s "dist/$f" || { echo "::error::missing asset $f"; exit 1; }
+          done
+          (cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          {
+            echo "Mathilda $YYYYMM, version $VERSION, built from ${GITHUB_SHA} on $(date -u +%Y-%m-%d)."
+            echo
+            echo "Weekly release, published only after the unit tests, the book and every platform's build and smoke tests passed."
+            echo
+            echo "| Platform | Archive | Installer |"
+            echo "|---|---|---|"
+            echo "| Linux x86_64 (glibc 2.35+) | \`mathilda-linux-x86_64.tar.gz\` | \`mathilda-linux-x86_64.AppImage\` |"
+            echo "| macOS Apple silicon (14+) | \`mathilda-macos-arm64.tar.gz\` | \`mathilda-macos-arm64.pkg\` |"
+            echo "| macOS Intel (15+) | \`mathilda-macos-x86_64.tar.gz\` | \`mathilda-macos-x86_64.pkg\` |"
+            echo "| Windows x86_64 | \`mathilda-windows-x86_64.zip\` | \`mathilda-windows-x86_64-setup.exe\` |"
+            echo
+            echo "Every package includes The Mathilda Book (\`TheMathildaBook.pdf\`, also attached on its own)."
+            echo
+            echo "The macOS binaries and packages are not signed with a Developer ID or notarized:"
+            echo "right-click the .pkg and choose Open, or run \`xattr -dr com.apple.quarantine <path>\`"
+            echo "on the downloaded file or the unpacked folder."
+            echo
+            echo "SHA-256:"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+
+      # Every substantive commit is tagged v<version>; tag this commit only if
+      # that tag is missing.
+      - name: Ensure the version tag
+        if: steps.existing.outputs.exists == 'false'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            git fetch --quiet origin "refs/tags/$TAG:refs/tags/$TAG"
+            tagged=$(git rev-list -n 1 "$TAG")
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::notice::$TAG is $tagged; the assets are built from $GITHUB_SHA (same version, later commit)"
+            fi
+          else
+            echo "::notice::$TAG does not exist; tagging $GITHUB_SHA"
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
+      - name: Publish the release
+        if: steps.existing.outputs.exists == 'false'
+        run: |
+          gh release create "$TAG" --verify-tag --latest \
+            --title "Mathilda $YYYYMM ($TAG)" --notes-file notes.md dist/*
+
+      - name: Replace the assets (dispatch on an existing release)
+        if: steps.existing.outputs.exists == 'true' && github.event_name == 'workflow_dispatch'
+        run: |
+          gh release edit "$TAG" --latest --prerelease=false \
+            --title "Mathilda $YYYYMM ($TAG)" --notes-file notes.md
+          gh release upload "$TAG" dist/* --clobber
+          # Drop assets this build did not produce (a renamed or retired file).
+          gh release view "$TAG" --json assets -q '.assets[].name' | while read -r name; do
+            if [ ! -f "dist/$name" ]; then
+              echo "deleting stale asset $name"
+              gh release delete-asset "$TAG" "$name" -y
+            fi
+          done

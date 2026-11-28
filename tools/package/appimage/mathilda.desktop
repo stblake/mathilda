@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mathilda
+GenericName=Computer algebra system
+Comment=Symbolic computer algebra system
+Exec=Mathilda
+Icon=mathilda
+Terminal=true
+Categories=Science;Math;Education;
+Keywords=algebra;calculus;symbolic;CAS;

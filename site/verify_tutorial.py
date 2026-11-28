@@ -89,6 +89,21 @@ def run_inputs(inputs):
     return result[0]
 
 
+def run_session(lines, timeout=TIMEOUT):
+    """One session over `lines`; one output string per line, in order.
+
+    The book's generators (book/tools/build_examples.py, gen_figures.py) import
+    this name so their transcripts come from the same driver as the tutorial
+    checker. Unlike run_inputs it runs in the caller's directory and raises on
+    a timeout, since a book build must not silently drop a transcript."""
+    if not lines:
+        return []
+    result = generate.run_session(lines, timeout=timeout, all_results=True)
+    if result is None:
+        raise RuntimeError(f"Mathilda session timed out after {timeout} s")
+    return result[0]
+
+
 def _same(expected, actual):
     if "\n" in expected:
         return " ".join(expected.split()) == " ".join(actual.split())
