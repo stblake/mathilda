@@ -686,6 +686,64 @@ static void test_arithmetic_convergence(void) {
     free(s);
 }
 
+/* A smooth summand at the convergence boundary (terms -> 0, ratio -> 1) is
+ * decided at a symbolic index by Sum's own tests (ns_smooth_convergence)
+ * before anything is extrapolated: NSum[1/k] was 4.82 with only NSum::accgl.
+ * A difference whose leading orders cancel is read by its leading asymptotic
+ * term.  What the tests cannot read is summed as before -- never a false
+ * divergence (an exponent within rounding of 1; Sum's Sin[Pi k], which is 0
+ * at the integers). */
+static void test_smooth_convergence(void) {
+    const char* divergent[] = {
+        "NSum[1/k, {k, 1, Infinity}]",
+        "NSum[1/(k Log[k]), {k, 2, Infinity}]",
+        "NSum[1/Sqrt[k], {k, 1, Infinity}]",
+        "NSum[Log[1 + 1/k], {k, 1, Infinity}]",
+        "NSum[Sqrt[k + 1] - Sqrt[k], {k, 1, Infinity}]",
+        "NSum[Gamma[k + 1/2]/Gamma[k + 1], {k, 1, Infinity}]",
+        "NSum[1/k, {k, 1, Infinity}, WorkingPrecision -> 30]",
+    };
+    for (size_t i = 0; i < sizeof divergent / sizeof *divergent; i++) {
+        ASSERT_MSG(nsum_check_is(divergent[i], "NSum::div", "w18msg"), "%s: no NSum::div",
+                   divergent[i]);
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Quiet[%s]", divergent[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "ComplexInfinity") == 0, "%s -> %s", divergent[i], s);
+        free(s);
+    }
+    /* convergent: summed, the alternating one to machine precision */
+    ASSERT_CLOSE("NSum[(-1)^k/k, {k, 1, Infinity}]", "-Log[2]", 1e-14);
+    ASSERT_CLOSE("NSum[(-1)^k/Sqrt[k], {k, 1, Infinity}]", "(Sqrt[2] - 1) Zeta[1/2]", 1e-12);
+    ASSERT_CLOSE("Quiet[NSum[1/k^1.0001, {k, 1, Infinity}]]", "Zeta[10001/10000]", 1e-6);
+    ASSERT_CLOSE("NSum[1/(k Log[k]^2), {k, 2, Infinity}]", "2.10974280123689197447", 1e-10);
+    const char* not_div[] = {
+        "NSum[(-1)^k/k, {k, 1, Infinity}]",
+        "NSum[1/k^1.0001, {k, 1, Infinity}]",
+        "NSum[1/k^(1 + 10^-13), {k, 1, Infinity}]",
+        "NSum[Sin[k]/k, {k, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof not_div / sizeof *not_div; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Quiet[Check[%s; w22none, w22div, NSum::div]]", not_div[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "w22none") == 0, "%s: false NSum::div (%s)", not_div[i], s);
+        free(s);
+    }
+    /* the growth test through Sum: Sin[Pi k] is not an oscillation */
+    char* s = eval_str("Quiet[Check[Sum[Sin[Pi k], {k, 1, Infinity}]; w22none, w22div, Sum::div]]");
+    ASSERT_STR_EQ(s, "w22none");
+    free(s);
+    /* VerifyConvergence -> False sums it anyway */
+    s = eval_str("Head[Quiet[NSum[1/k, {k, 1, Infinity}, VerifyConvergence -> False]]]");
+    ASSERT_STR_EQ(s, "Real");
+    free(s);
+    /* the test is internal: no message of its own, and Check[] sees none */
+    s = eval_str("Check[NSum[1/k^2, {k, 1, Infinity}]; w22none, w22msg]");
+    ASSERT_STR_EQ(s, "w22none");
+    free(s);
+}
+
 /* Step-function and digit-length summands (nsum_blocks.c).  A summand defined
  * through Round[n] has values off the integers but is a staircase there, so
  * Euler–Maclaurin saw the jumps: 1/Round[n]^2 came back 1.62533 (Pi^2/6 =
@@ -959,6 +1017,7 @@ int main(void) {
     TEST(test_nonsmooth_honest);
     TEST(test_prime_zeta);
     TEST(test_arithmetic_convergence);
+    TEST(test_smooth_convergence);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
     TEST(test_bessel_oscillatory);

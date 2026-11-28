@@ -149,6 +149,68 @@ static void test_working_precision(void) {
                  "Sinh[Pi]/Pi", 1e-25);
 }
 
+/* A divergent log-sum is read by the SIGN of its divergence (ns_divergent):
+ * Sum Log|f| -> -Infinity is a product tending to 0 (returned, silently),
+ * +Infinity one without a finite limit (NProduct::div, ComplexInfinity), and a
+ * divergence whose direction is not read declines.  NProduct[1 - 1/Prime[k]]
+ * was ComplexInfinity with NProduct::div (Sum Log[1 - 1/p] = -Infinity: the
+ * Euler product of zeta at 1, it IS 0), and the smooth products tending to 0
+ * came back as numbers with NProduct::accgl.  A product whose log-sum the
+ * tests cannot read but whose factor Product's test can (Sum g convergent,
+ * Sum g^2 divergent) is 0 too. */
+static char* np_quiet_check(const char* call) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Quiet[Check[If[(%s) === 0., w22zero, notzero], w22msg]]", call);
+    return eval_str(buf);
+}
+
+static void test_divergence_direction(void) {
+    const char* zero[] = {
+        "NProduct[1 - 1/Prime[k], {k, 1, Infinity}]",
+        "NProduct[1 - 1/(2 Prime[k]), {k, 1, Infinity}]",
+        "NProduct[1 - 1/(k + 1), {k, 1, Infinity}]",
+        "NProduct[1 - 1/(2 k), {k, 1, Infinity}]",
+        "NProduct[1 - 1/Sqrt[k + 1], {k, 1, Infinity}]",
+        "NProduct[Exp[-1/k], {k, 1, Infinity}]",
+        "NProduct[1/k!, {k, 1, Infinity}]",
+        "NProduct[1 + (-1)^k/Sqrt[k], {k, 2, Infinity}]",
+        "NProduct[1 - 1/(k + 1), {k, 1, Infinity}, WorkingPrecision -> 30]",
+    };
+    for (size_t i = 0; i < sizeof zero / sizeof *zero; i++) {
+        char* s = np_quiet_check(zero[i]);
+        ASSERT_MSG(strcmp(s, "w22zero") == 0, "%s -> %s (want 0. without a message)", zero[i], s);
+        free(s);
+    }
+    const char* infinite[] = {
+        "NProduct[1 + 1/k, {k, 1, Infinity}]",
+        "NProduct[1 + 1/Prime[k], {k, 1, Infinity}]",
+        "NProduct[1 + 2^k, {k, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof infinite / sizeof *infinite; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Quiet[Check[%s, w22div, NProduct::div]]", infinite[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "w22div") == 0, "%s: no NProduct::div (%s)", infinite[i], s);
+        free(s);
+        snprintf(buf, sizeof buf, "Quiet[%s]", infinite[i]);
+        s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "ComplexInfinity") == 0, "%s -> %s", infinite[i], s);
+        free(s);
+    }
+    /* |1 + I/Sqrt[k]| grows, but the log-sum's leading term is imaginary: the
+     * direction is not read, and NProduct declines rather than guess */
+    char* s = eval_str("Head[Quiet[NProduct[1 + I/Sqrt[k], {k, 1, Infinity}]]]");
+    ASSERT_STR_EQ(s, "NProduct");
+    free(s);
+    /* convergent products are untouched */
+    ASSERT_CLOSE("NProduct[1 - 1/Prime[k]^2, {k, 1, Infinity}]", "6/Pi^2", 1e-14);
+    ASSERT_CLOSE("NProduct[1 - 1/k^2, {k, 2, Infinity}]", "1/2", 1e-14);
+    /* VerifyConvergence -> False skips every test */
+    s = eval_str("Head[Quiet[NProduct[1 - 1/(2 k), {k, 1, Infinity}, VerifyConvergence -> False]]]");
+    ASSERT_STR_EQ(s, "Real");
+    free(s);
+}
+
 static void test_unevaluated_forms(void) {
     char* s1 = eval_str("NProduct[1+1/i^2,{i,1,m}]");      /* symbolic upper bound */
     ASSERT_MSG(strstr(s1, "NProduct[") != NULL, "symbolic bound should stay: %s", s1);
@@ -287,6 +349,7 @@ int main(void) {
     TEST(test_long_finite);
     TEST(test_sin_identity);
     TEST(test_working_precision);
+    TEST(test_divergence_direction);
     TEST(test_unevaluated_forms);
     TEST(test_attributes);
     TEST(test_memory_loop);

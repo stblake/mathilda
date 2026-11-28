@@ -426,6 +426,12 @@ static bool sc_growth(Expr* e, Expr* k, ScGrowth* g) {
         bool ok = sc_num(a, &ar, &ai) && fabs(ai) < 1e-12 && ar != 0.0;
         expr_free(a); expr_free(b);
         if (!ok) return false;
+        /* a frequency a = n Pi is no oscillation at the integers: Sin[n Pi k + b]
+         * = (-1)^(n k) Sin[b] there, identically 0 for Sin[Pi k] (whose
+         * symbolic form the evaluator keeps), so the term test would call
+         * Sum[Sin[Pi k]] divergent.  Not read. */
+        double turns = ar / (4.0 * atan(1.0));
+        if (fabs(turns - nearbyint(turns)) < 1e-9) return false;
         g->osc = true;
         return true;
     }
@@ -438,6 +444,17 @@ static bool sc_growth(Expr* e, Expr* k, ScGrowth* g) {
 static SumConvergence sc_growth_verdict(const ScGrowth* g, bool absolute) {
     if (g->geo < 1.0 - 1e-12) return SUM_CONV_YES;     /* geometric decay dominates */
     if (g->geo > 1.0 + 1e-12) return SUM_CONV_NO;
+    /* An order within rounding of a threshold but not on it (a machine
+     * exponent k^-1.0000000000001, an exact 1 + 10^-13 read as a double) is
+     * on neither side as far as this test can tell: the p-test and the term
+     * test treat it as the boundary itself, which would call a convergent
+     * series divergent.  Undecided. */
+    {
+        double d1 = fabs(g->ad + 1.0), d0 = fabs(g->ad), l1 = fabs(g->lg + 1.0), l0 = fabs(g->lg);
+        if ((d1 > 0.0 && d1 <= 1e-12) || (d0 > 0.0 && d0 <= 1e-12) ||
+            ((d1 <= 1e-12 || d0 <= 1e-12) && ((l1 > 0.0 && l1 <= 1e-12) || (l0 > 0.0 && l0 <= 1e-12))))
+            return SUM_CONV_UNKNOWN;
+    }
     bool no_decay = g->ad > 1e-12 || (fabs(g->ad) <= 1e-12 && g->lg >= -1e-12);
     if (no_decay) return SUM_CONV_NO;                  /* term test */
     /* p-test / Bertrand on |t_k| */
@@ -564,17 +581,28 @@ static ProductConvergence sc_classify_limit(Expr* L, bool* is_one) {
 }
 
 /* Prod (1 + g) with g -> 0: decided by the series of g. */
+int sum_divergence_direction(Expr* f, Expr* k);
 static ProductConvergence sc_product_tail(Expr* f, Expr* k) {
     Expr* g = sum_eval("Plus", (Expr*[]){ expr_copy(f), sum_int(-1) }, 2);
     ProductConvergence v = PROD_CONV_UNKNOWN;
     SumConvergence sg = sum_series_convergence(g, k);
     if (sg == SUM_CONV_YES) {
-        /* An alternating g also needs Sum g^2 (Prod (1 + (-1)^k/Sqrt[k]) -> 0). */
+        /* An alternating g also needs Sum g^2 (Prod (1 + (-1)^k/Sqrt[k]) -> 0).
+         * Log[1 + g] = g - g^2/2 + O(|g|^3): with Sum g convergent and
+         * Sum |g|^3 too (|g| ~ k^ad, ad < -1/3), Sum Log[1 + g] tends to
+         * -Infinity exactly when Re Sum g^2 tends to +Infinity -- a real g, or
+         * any g whose square has a leading coefficient with Re > 0 -- and to
+         * +Infinity when it tends to -Infinity (g = I/Sqrt[k]). */
         Expr* g2 = sum_eval("Expand", (Expr*[]){ sum_eval("Power", (Expr*[]){ expr_copy(g), sum_int(2) }, 2) }, 1);
         SumConvergence s2 = sum_series_convergence(g2, k);
+        if (s2 == SUM_CONV_YES) v = PROD_CONV_YES;
+        else if (s2 == SUM_CONV_NO) {
+            ScGrowth gg = { 0, 0, 1, false, false };
+            int d = sc_growth(g, k, &gg) && gg.ad < -1.0 / 3.0 - 1e-12
+                        ? sum_divergence_direction(g2, k) : 0;
+            v = d > 0 ? PROD_CONV_ZERO : d < 0 ? PROD_CONV_DIV : PROD_CONV_UNKNOWN;
+        }
         expr_free(g2);
-        v = s2 == SUM_CONV_YES ? PROD_CONV_YES
-          : s2 == SUM_CONV_NO ? PROD_CONV_ZERO : PROD_CONV_UNKNOWN;
     }
     if (v == PROD_CONV_UNKNOWN && sc_limit_safe(g)) {
         /* g ~ lambda/k: lambda > 0 -> Infinity, lambda < 0 -> 0 */
@@ -620,10 +648,123 @@ ProductConvergence product_convergence(Expr* f, Expr* k) {
         return v;
     }
     expr_free(num); expr_free(den);
+    /* f = 1 + g with g's growth readable and decaying -- a (-1)^k or a
+     * bounded oscillation allowed, which Limit cannot read -- tends to 1. */
+    {
+        Expr* g = sum_eval("Plus", (Expr*[]){ expr_copy(f), sum_int(-1) }, 2);
+        ScGrowth gg = { 0, 0, 1, false, false };
+        const double eps = 1e-12;
+        bool to1 = sc_growth(g, k, &gg) &&
+                   (gg.geo < 1.0 - eps ||
+                    (fabs(gg.geo - 1.0) <= eps &&
+                     (gg.ad < -eps || (fabs(gg.ad) <= eps && gg.lg < -eps))));
+        expr_free(g);
+        if (to1) return sc_product_tail(f, k);
+    }
     if (!sc_limit_safe(f)) return PROD_CONV_UNKNOWN;
     Expr* L = sc_limit(f, k);
     bool one = false;
     if (L) { v = sc_classify_limit(L, &one); expr_free(L); }
     if (one) v = sc_product_tail(f, k);
     return v;
+}
+
+/* ------------------------------------------------------------------ */
+/*  The direction of a divergent series                                 */
+/* ------------------------------------------------------------------ */
+
+/* Heads under which the leading-coefficient Limit below is a bounded
+ * question: sc_limit_safe's, plus the H(u) ~ u heads the growth test reads
+ * (NProduct's 2 ArcTanh[g/(2 + g)] logarithm). */
+static bool sc_dir_limit_safe(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL) return false;
+    const char* n = h->data.symbol.name;
+    if (!(n == SYM_Plus || n == SYM_Times || n == SYM_Power || n == SYM_Log
+          || n == SYM_Sin || n == SYM_Tan || n == SYM_Sinh || n == SYM_Tanh
+          || n == SYM_ArcSin || n == SYM_ArcTan || n == SYM_ArcSinh || n == SYM_ArcTanh
+          || n == SYM_Rational || n == SYM_Complex)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!sc_dir_limit_safe(e->data.function.args[i])) return false;
+    return true;
+}
+
+/* e with every factor c^(a k + b) whose c^a is exactly 1 ((-1)^(2 k), the
+ * square of an alternating term) replaced by its value c^b at the integers,
+ * which Limit cannot see through. */
+static Expr* sc_drop_unit_geometric(Expr* e, Expr* k) {
+    if (e->type != EXPR_FUNCTION) return expr_copy(e);
+    if (sc_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
+        sum_free_of(e->data.function.args[0], k) && !sum_free_of(e->data.function.args[1], k)) {
+        Expr *a = NULL, *b = NULL;
+        if (sc_linear(e->data.function.args[1], k, &a, &b)) {
+            Expr* ca = sum_eval("Power", (Expr*[]){ expr_copy(e->data.function.args[0]), a }, 2);
+            bool unit = sc_is_int(ca, 1);
+            expr_free(ca);
+            if (unit)
+                return sum_eval("Power", (Expr*[]){ expr_copy(e->data.function.args[0]), b }, 2);
+            expr_free(b);
+        }
+        return expr_copy(e);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = sc_drop_unit_geometric(e->data.function.args[i], k);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return eval_and_free(r);
+}
+
+/* k^ad Log[k]^lg with the orders made exact (Rationalize). */
+static Expr* sc_growth_model(Expr* k, double ad, double lg) {
+    Expr* ea = sum_eval("Rationalize", (Expr*[]){ expr_new_real(ad) }, 1);
+    Expr* el = sum_eval("Rationalize", (Expr*[]){ expr_new_real(lg) }, 1);
+    Expr* lk = expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ expr_copy(k) }, 1);
+    return sum_eval("Times", (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(k), ea }, 2),
+        expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ lk, el }, 2) }, 2);
+}
+
+int sum_divergence_direction(Expr* f, Expr* k) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return 0;
+    double re, im;
+    if (sum_free_of(f, k))
+        return sc_num(f, &re, &im) && fabs(re) > 1e-12 * fabs(im)
+                   ? (re > 0 ? 1 : -1) : 0;
+    ScGrowth g = { 0, 0, 1, false, false };
+    if (sc_growth(f, k, &g)) {
+        /* Eventually t ~ C k^ad Log[k]^lg with C a nonzero constant (no
+         * (-1)^k, oscillation or geometric factor, whose phase the growth
+         * does not keep).  Only a divergent growth is asked about; Re t has
+         * the same order when Re C != 0, so Re of the partial sums goes to
+         * sign(Re C) Infinity.  C is the Limit of t over the model. */
+        const double eps = 1e-12;
+        if (g.alt || g.osc || fabs(g.geo - 1.0) > eps) return 0;
+        bool div = g.ad > -1.0 + eps || (fabs(g.ad + 1.0) <= eps && g.lg >= -1.0 - eps);
+        if (!div || !sc_dir_limit_safe(f)) return 0;
+        Expr* model = sc_growth_model(k, g.ad, g.lg);
+        Expr* q = sc_div(sc_drop_unit_geometric(f, k), model);
+        Expr* C = sc_limit(q, k);
+        expr_free(q);
+        int dir = 0;
+        if (C && sc_num(C, &re, &im) && isfinite(re) && isfinite(im) &&
+            fabs(re) > 1e-12 * (fabs(re) + fabs(im)))
+            dir = re > 0 ? 1 : -1;
+        if (C) expr_free(C);
+        return dir;
+    }
+    if (!sc_head(f, SYM_Plus)) return 0;
+    /* one divergent term among convergent ones sets the direction */
+    Expr* divt = NULL;
+    for (size_t i = 0; i < f->data.function.arg_count; i++) {
+        Expr* t = f->data.function.args[i];
+        SumConvergence v = sum_series_convergence(t, k);
+        if (v == SUM_CONV_UNKNOWN) return 0;
+        if (v == SUM_CONV_NO) {
+            if (divt) return 0;
+            divt = t;
+        }
+    }
+    return divt ? sum_divergence_direction(divt, k) : 0;
 }

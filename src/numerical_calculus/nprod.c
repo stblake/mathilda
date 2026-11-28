@@ -48,6 +48,7 @@
 #include "arithmetic.h" /* is_rational, is_complex */
 #include "nsum.h"       /* nsum_eval_for_nproduct */
 #include "pack.h"       /* pack_eval_plain */
+#include "sum/sum.h"    /* product_convergence */
 
 /* Extra digits carried on the MPFR path before the final Exp/round. */
 #define NP_GUARD_DIGITS 10.0
@@ -368,6 +369,34 @@ static Expr* np_head_product(Expr* f, Expr* spec, long peel, double digits) {
                                 np_table(nf, spec, 0, peel - 1)));
 }
 
+/* Does the infinite product of f over spec tend to 0?  Product's own test
+ * (product_convergence: f -> 1 and Sum (f - 1), with Sum (f - 1)^2 when f - 1
+ * alternates; f -> L with |L| < 1; the sign of lambda in f - 1 ~ lambda/k), on
+ * the factor at a symbolic index.  It catches what the log-sum's tests read
+ * only through the sum of 1 + g, not its square: Prod (1 + (-1)^k/Sqrt[k])
+ * tends to 0 because Sum g^2 diverges, while Sum Log[1 + g] is never read
+ * (the summand has no growth model).  Silent and invisible to Check[]; a
+ * factor that is not numeric at an index (a symbolic coefficient) is not
+ * judged. */
+static bool np_tends_to_zero(Expr* body, Expr* spec) {
+    Expr* tq = np_apply1("Quiet", np_table(np_apply1("N", expr_copy(body)), spec, 7, 7));
+    Expr* first = pack_eval_plain(tq);
+    expr_free(tq);
+    double re, im;
+    bool numeric = first && first->type == EXPR_FUNCTION && first->data.function.arg_count == 1
+                && np_to_complex(first->data.function.args[0], &re, &im);
+    expr_free(first);
+    if (!numeric) return false;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* f = np_block_eval(expr_copy(body), spec);
+    bool zero = f && product_convergence(f, spec->data.function.args[0]) == PROD_CONV_ZERO;
+    expr_free(f);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return zero;
+}
+
 /* ------------------------------------------------------------------ *
  *  Options                                                            *
  * ------------------------------------------------------------------ */
@@ -575,6 +604,12 @@ Expr* builtin_nprod(Expr* res) {
         infinite = np_is_infinity(hi);
         expr_free(hi);
     }
+    /* A product that tends to 0 IS 0 (its log-sum diverges to -Infinity). */
+    bool verify = !(o.verify && o.verify->type == EXPR_SYMBOL && o.verify->data.symbol.name == SYM_False);
+    if (infinite && verify && np_tends_to_zero(eff_body, spec0)) {
+        expr_free(eff_body);
+        return expr_new_real(0.0);
+    }
     NpLogSum ls = { NULL, NULL, 0 };
     Expr* tail_spec;
     if (infinite) {
@@ -626,10 +661,20 @@ Expr* builtin_nprod(Expr* res) {
     Expr* s = nsum_eval_for_nproduct(nsum, ls.twin);
     expr_free(ls.twin);
 
-    /* Divergent product: NSum reports the divergent log-sum as ComplexInfinity. */
+    /* Divergent product: NSum reports a log-sum tending to +Infinity (or
+     * without a readable direction it could still prove divergent) as
+     * ComplexInfinity, with NProduct::div; one tending to -Infinity as
+     * -Infinity, silently: the product tends to 0 (see ns_divergent). */
     if (s && s->type == EXPR_SYMBOL && s->data.symbol.name == SYM_ComplexInfinity) {
         expr_free(s);
         return expr_new_symbol(SYM_ComplexInfinity);
+    }
+    if (s && (is_neg_infinity_form(s) ||
+              (s->type == EXPR_FUNCTION && s->data.function.head->type == EXPR_SYMBOL &&
+               s->data.function.head->data.symbol.name == SYM_DirectedInfinity &&
+               s->data.function.arg_count == 1 && expr_numeric_sign(s->data.function.args[0]) < 0))) {
+        expr_free(s);
+        return expr_new_real(0.0);
     }
     /* Could not reduce to a number (symbolic body / bound): stay unevaluated. */
     if (!s || (!np_is_numberlike(s) && !np_is_infinity(s))) {

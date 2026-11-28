@@ -260,6 +260,9 @@ int main(void) {
     check("Product[x - i, {i, 1, 4}]", "(-4 + x) (-3 + x) (-2 + x) (-1 + x)");
     check("Product[(2 k - 1)/(2 k), {k, 1, 6}]", "231/1024");
     check("Product[i^2, {i, 1, n}]", "Factorial[n]^2");
+    /* a factor 1 + g whose g decays with a (-1)^k (Limit cannot read it): Sum g
+     * converges, Sum g^2 diverges, so the product tends to 0 */
+    check("Product[1 + (-1)^k/Sqrt[k], {k, 2, Infinity}]", "0");
     /* balanced multiplication: 9000 exact rational factors (11 s when they
      * were multiplied in sequence) */
     check("Module[{t = First[AbsoluteTiming[p = Product[1 + 1/k^2, {k, 1, 9000}]]]}, "

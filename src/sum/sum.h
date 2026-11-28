@@ -67,6 +67,18 @@ bool sum_term_growth(Expr* f, Expr* k, SumGrowth* g);
  */
 SumConvergence sum_comparison_convergence(Expr* f, Expr* k);
 
+/*
+ * The direction of the partial sums of a divergent Sum[f, {k, ., Infinity}]:
+ * +1 when Re of them tends to +Infinity, -1 to -Infinity, 0 when it cannot be
+ * shown (an alternating, oscillating or geometric term, a complex leading
+ * coefficient with Re 0, a Limit that does not close).  Read from the growth:
+ * f ~ C k^ad Log[k]^lg, C = Limit[f/(k^ad Log[k]^lg)], direction sign(Re C);
+ * a Plus by its one divergent term.  For NProduct, whose log-sum diverging to
+ * -Infinity is a product tending to 0.  The caller has shown divergence; this
+ * only reads its sign.
+ */
+int sum_divergence_direction(Expr* f, Expr* k);
+
 void sum_init(void);
 
 #endif

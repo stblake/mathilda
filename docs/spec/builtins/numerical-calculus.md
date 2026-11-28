@@ -856,25 +856,44 @@ over a span past the direct budget is best split at the spike.
 | `NSumTerms` | `15` | head terms summed explicitly before extrapolation. |
 | `NSumExtraTerms` | auto | length of the Wynn partial-sum sequence. |
 | `WynnDegree` | `1` | `WynnEpsilon` iterations. |
-| `VerifyConvergence` | `True` | ratio-test divergence check (infinite sums). |
+| `VerifyConvergence` | `True` | convergence test of infinite sums (symbolic, then the numeric profile); `False` skips it. |
 | `AccuracyGoal` / `PrecisionGoal` | `MachinePrecision` / `Automatic` | absolute / relative error targets in the combined tolerance (see intro). |
 
 ### Convergence
 
-For infinite sums `VerifyConvergence -> True` runs a tail ratio test; a clearly
-divergent sum (`|a_{k+1}/a_k| > 1`) yields `NSum::div` and `ComplexInfinity`.
-The test is deliberately blind to ratios → 1, so (like the reference) it does not
-detect the divergence of `Σ 1/k` (an arithmetic summand such as `Σ 1/Prime[n]`
-is decided symbolically instead, see *Arithmetic summands* below).  This is a genuine
-limitation, not an oversight: at the convergence *boundary* (terms → 0 with
-`a_{k+1}/a_k → 1`) convergence is undecidable from finitely many samples — the
-Cauchy-condensation terms of the divergent `Σ 1/(n ln n)` (ratio → 0.941 per
-octave) are numerically indistinguishable from those of the convergent
-`Σ 1/n^1.1` (ratio → 0.933), so any flag that caught the former would
-false-positive on the latter.  A boundary sum therefore returns its extrapolated
-value; when the extrapolation has not stabilised the `NSum::accgl` /
-`NSum::ncvg` warning signals that the digits are not trustworthy.
-`VerifyConvergence -> False` skips the ratio test and returns the formal
+For infinite sums `VerifyConvergence -> True` decides convergence **before**
+anything is extrapolated, in two stages.
+
+**Symbolically, at a symbolic index** (`ns_smooth_convergence`).  The summand is
+evaluated with the index shadowed (under a 1 s CPU budget, messages muted and
+invisible to `Check[]`) and handed to the tests `Sum` itself uses
+(`sum_series_convergence` in `src/sum/sum_converge.c`): the ratio test with
+Raabe's test, the p-test and Bertrand's test on the growth `k^a Log[k]^b`, the
+term test, Leibniz for a monotone `(-1)^k` term, and a sum by its terms.  A
+summand they cannot read as written, such as a difference whose leading orders
+cancel (`Sqrt[k + 1] - Sqrt[k]`), is read by its leading asymptotic term from
+`Series[f, {k, Infinity, 4}]` (limit comparison).  `1/k`, `1/(k Log[k])`,
+`1/Sqrt[k]`, `Log[1 + 1/k]`, `Sqrt[k + 1] - Sqrt[k]` and
+`Gamma[k + 1/2]/Gamma[k + 1]` give `NSum::div` and `ComplexInfinity`
+(`NSum[1/k, ...]` used to return `4.82` with only `NSum::accgl`); `(-1)^k/k`,
+`1/k^1.0001` and `1/(k Log[k]^2)` are proven convergent and summed.  The cost
+on an ordinary convergent sum is one symbolic evaluation and a growth walk
+(~0.2 ms).  Arithmetic summands are decided by comparison instead (below).
+
+**Numerically**, when the symbolic stage cannot decide: a tail ratio test on
+the far-tail ladder; terms still clearly growing (`|a_{k+1}/a_k| > 1`) give
+`NSum::div` and `ComplexInfinity`.  That test is blind to ratios → 1: at the
+convergence boundary convergence is undecidable from finitely many samples
+(the Cauchy-condensation terms of the divergent `Σ 1/(n ln n)` are numerically
+indistinguishable from those of the convergent `Σ 1/n^1.1`).  So a summand the
+symbolic tests cannot read either (an unknown head, an oscillation in the
+boundary band, an exponent within rounding of `1` such as `1/k^(1 + 10^-13)`)
+returns its extrapolated value, with `NSum::accgl` / `NSum::ncvg` when the
+extrapolation has not stabilised.  The symbolic stage never gives a false
+divergence: an order within rounding of a threshold is undecided, not the
+threshold.
+
+`VerifyConvergence -> False` skips both stages and returns the formal
 accelerated value (e.g. `NSum[2^i, {i,0,Infinity}]` gives the Shanks value
 `-1`).
 
@@ -1032,8 +1051,25 @@ include one, they are multiplied out directly and the sum starts after them.
 v0.6513. Messages from the internal sum carry the `NProduct` head, and
 `ncvg` names `NProductExtraFactors`.
 
-Like the reference, NProduct can miss the divergence of slowly diverging products
-(e.g. `∏(1+1/k)`, whose log-sum is the harmonic series) and may leave a harmless
+**Divergence is read by its sign.**  The log-sum's convergence is decided by
+NSum's tests (above, symbolic and arithmetic), and a divergent one by the
+**direction** of `Σ Log|f|`: the leading coefficient `C` of the term's growth
+`C k^a Log[k]^b` (`sum_divergence_direction`, by `Limit`), or, for an
+arithmetic summand, that of its comparison model, or, for a log-sum still
+growing far out, the sign of its far terms.
+- `-Infinity`: the product tends to `0` and IS `0.`, with no message:
+  `NProduct[1 - 1/Prime[k], {k, 1, Infinity}]` (`Σ Log[1 - 1/p] = -∞`; it was
+  `ComplexInfinity` with `NProduct::div`), `NProduct[1 - 1/(k + 1), ...]`,
+  `NProduct[1 - 1/(2 k), ...]`, `NProduct[1/k!, ...]` (these returned numbers
+  with `NProduct::accgl`).
+- `+Infinity`: `NProduct::div` and `ComplexInfinity` (`∏(1 + 1/k)`,
+  `∏(1 + 1/Prime[k])`, `∏(1 + 2^k)`).
+- no readable direction (an oscillating or complex leading term,
+  `∏(1 + I/Sqrt[k])`): `NProduct::div`, and the call stays unevaluated.
+Before the log-sum, the factor itself goes through `Product`'s test
+(`product_convergence`), which also sees `Σ g^2`: `NProduct[1 + (-1)^k/Sqrt[k],
+{k, 2, Infinity}]` (`Σ g` converges, `Σ g^2` diverges) is `0.`.
+`VerifyConvergence -> False` skips all of these.  NProduct may leave a harmless
 `+0. I` residue on products of real negative factors.
 
 ### Examples

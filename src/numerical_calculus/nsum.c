@@ -59,6 +59,7 @@
 #include "sym_names.h"
 #include "symtab.h"
 #include "sum/sum.h"
+#include "message.h"
 #include "flint_num_bridge.h"   /* flint_zeta_jet_mpfr */      /* sum_comparison_convergence, sum_term_growth */
 
 #ifndef M_PI
@@ -484,6 +485,10 @@ typedef struct {
      * f'/f, compact and cancellation-free. */
     const Expr* deriv_of;
     Expr* deriv_body;
+    /* The symbolic test proved the series divergent but could not read the
+     * direction NProduct needs (see ns_divergent); the numeric profile is
+     * asked for it instead of summing. */
+    bool  div_known;
 } NsOpts;
 
 /* The expression whose symbolic derivatives stand for those of c's summand. */
@@ -2186,6 +2191,8 @@ typedef struct {
     bool    rising_far;            /* |a_k| still clearly growing far out  */
     long    settle;                /* decay-onset index (peak turned over), or -1 */
     bool    continuous;            /* summand numericalises off the integers */
+    int     far_dir;               /* +1 / -1: the head's second half and the far
+                                    * ladder are real and of that one sign; 0 not */
 } NsProfile;
 
 /* Does the summand have a value at a non-integer index?  Euler–Maclaurin samples
@@ -2274,6 +2281,7 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
     p->head = ns_probe(c, count);
     p->nl = 0; p->ladder_ok = false; p->rising_far = false; p->settle = -1;
     p->continuous = true;
+    p->far_dir = 0;
     /* The far-tail ladder samples deep indices.  For a nested numeric summand
      * with a dependent inner bound {k,1,n} that means a large inner computation
      * per sample for no benefit (the settle index is irrelevant there), so skip
@@ -2323,12 +2331,28 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
     }
     p->ladder_ok = true;
     long k = 4;
+    /* The sign of the far terms: every ladder sample and the second half of
+     * the head probe real and of one sign.  The ladder alone (k = 4, 8, 16,
+     * ...: all even) cannot see a (-1)^k; the consecutive head terms can. */
+    int dir = 0;
+    bool one_sign = p->head.ok && p->head.n >= 4;
+    for (int i = p->head.n / 2; one_sign && i < p->head.n; i++) {
+        double re = creal(p->head.t[i]), im = cimag(p->head.t[i]);
+        int sg = re > 0 ? 1 : re < 0 ? -1 : 0;
+        if (sg == 0 || fabs(im) > 1e-9 * fabs(re) || (dir != 0 && sg != dir)) one_sign = false;
+        else dir = sg;
+    }
     for (int j = 0; j < NS_LADDER_MAX; j++, k *= 2) {
         if (count >= 0 && k >= count) break;
         double _Complex t;
         if (!ns_term_machine(c, k, &t)) { p->ladder_ok = false; break; }
         p->lidx[p->nl] = k; p->lmag[p->nl] = cabs(t); p->nl++;
+        double re = creal(t), im = cimag(t);
+        int sg = re > 0 ? 1 : re < 0 ? -1 : 0;
+        if (sg == 0 || fabs(im) > 1e-9 * fabs(re) || (dir != 0 && sg != dir)) one_sign = false;
+        else dir = sg;
     }
+    p->far_dir = one_sign && p->ladder_ok ? dir : 0;
     if (p->nl >= 3) {
         double a = p->lmag[p->nl - 3], b = p->lmag[p->nl - 2], cc = p->lmag[p->nl - 1];
         p->rising_far = (cc > 1.1 * b) && (b >= a);   /* sustained far-tail growth */
@@ -2561,6 +2585,25 @@ static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
     return out;
 }
 
+/* The result of a divergent sum.  NSum: NSum::div and ComplexInfinity, for
+ * any direction.  NProduct's log-sum (Exp[NSum[Log[f]]]): the direction is the
+ * product's limit -- a log-sum tending to -Infinity is a product tending to 0
+ * (returned as -Infinity, silently, for NProduct to exponentiate), to
+ * +Infinity a product without a finite limit (NProduct::div, ComplexInfinity);
+ * a divergence of unknown direction (oscillating, or not read) has no answer
+ * at all: NProduct::div and NULL, the call stays unevaluated. */
+static Expr* ns_divergent(int dir) {
+    if (!g_ns_as_nprod) {
+        ns_warn("div", "the sum does not appear to converge");
+        return expr_new_symbol(SYM_ComplexInfinity);
+    }
+    if (dir < 0)
+        return expr_new_function(expr_new_symbol(SYM_DirectedInfinity),
+                                 (Expr*[]){ expr_new_integer(-1) }, 1);
+    ns_warn("div", "the product does not converge");
+    return dir > 0 ? expr_new_symbol(SYM_ComplexInfinity) : NULL;
+}
+
 /* Sum the infinite series Σ_{k≥0} f(imin + k·di) by method dispatch.  When
  * `do_verify`, a clearly divergent series returns the ComplexInfinity symbol. */
 static Expr* ns_sum_infinite(NsCtx* c, const char* var, NsOpts* o, bool do_verify) {
@@ -2571,10 +2614,10 @@ static Expr* ns_sum_infinite(NsCtx* c, const char* var, NsOpts* o, bool do_verif
     if (do_verify || method == SYM_Automatic) {
         NsProfile prof;
         ns_build_profile(c, -1, &prof);
-        if (do_verify && ns_diverges(&prof)) {
-            ns_warn("div", "the sum does not appear to converge");
-            return expr_new_symbol(SYM_ComplexInfinity);
-        }
+        if (do_verify && (ns_diverges(&prof) || o->div_known))
+            /* the far terms' sign stands for the direction only where the
+             * profile itself sees them growing */
+            return ns_divergent(ns_diverges(&prof) ? prof.far_dir : 0);
         if (method == SYM_Automatic) method = ns_choose_method(&prof);
         settle = prof.settle;
         continuous = prof.continuous;
@@ -3736,8 +3779,12 @@ static SumConvergence ns_ar_signed(Expr* h, Expr* k) {
     return SUM_CONV_UNKNOWN;                            /* the Riemann-hypothesis strip */
 }
 
-/* One term of the (expanded) summand. */
-static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
+/* One term of the (expanded) summand.  *dir: for a divergent term, the
+ * direction of its partial sums (sum_divergence_direction of the comparison
+ * model, which has the term's eventual sign: an ASYM model is asymptotic to
+ * it, a MEAN or BOUND factor is positive), 0 when unknown. */
+static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k, int* dir) {
+    *dir = 0;
     /* the single linear arithmetic factor, if any */
     Expr* const* fs = &t;
     size_t nf = 1;
@@ -3759,6 +3806,7 @@ static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
     if (lin < 0) {                            /* only Prime / PrimePi */
         Expr* c = ns_ar_subst_asym(t, var);
         SumConvergence v = c ? sum_comparison_convergence(c, k) : SUM_CONV_UNKNOWN;
+        if (v == SUM_CONV_NO && g_ns_as_nprod) *dir = sum_divergence_direction(c, k);
         expr_free(c);
         return v;
     }
@@ -3776,6 +3824,7 @@ static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
         } else if (kind == NS_AR_MEAN) {
             Expr* c = eval_and_free(ns_mk2("Times", expr_copy(model), expr_copy(h)));
             v = sum_comparison_convergence(c, k);
+            if (v == SUM_CONV_NO && g_ns_as_nprod) *dir = sum_divergence_direction(c, k);
             expr_free(c);
         } else if (kind == NS_AR_BOUND) {
             Expr* c = eval_and_free(ns_mk2("Times", expr_copy(model), expr_copy(h)));
@@ -3784,6 +3833,7 @@ static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
             SumConvergence lo = sum_comparison_convergence(h, k);
             v = up == SUM_CONV_YES ? SUM_CONV_YES
               : lo == SUM_CONV_NO  ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
+            if (v == SUM_CONV_NO && g_ns_as_nprod) *dir = sum_divergence_direction(h, k);
         }
     }
     expr_free(model);
@@ -3792,8 +3842,11 @@ static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
 }
 
 /* The verdict on sum_k body(k), k -> Infinity.  *found: the summand has an
- * arithmetic head of var (otherwise the verdict is UNKNOWN and irrelevant). */
-static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* found) {
+ * arithmetic head of var (otherwise the verdict is UNKNOWN and irrelevant).
+ * *dir: the direction of a divergent sum, for NProduct (ns_divergent). */
+static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* found,
+                                           int* dir) {
+    *dir = 0;
     *found = ns_ar_mentions(body, var);
     if (!*found) return SUM_CONV_UNKNOWN;
     NsBind bind; ns_bind_snapshot(&bind, var);
@@ -3823,9 +3876,10 @@ static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* fo
         size_t ndiv = 0;
         bool unknown = false;
         for (size_t i = 0; i < nt && !unknown; i++) {
-            SumConvergence vt = ns_ar_term(ts[i], var, k);
+            int dt = 0;
+            SumConvergence vt = ns_ar_term(ts[i], var, k, &dt);
             if (vt == SUM_CONV_UNKNOWN) unknown = true;
-            else if (vt == SUM_CONV_NO) ndiv++;
+            else if (vt == SUM_CONV_NO) { ndiv++; *dir = dt; }
         }
         v = unknown ? SUM_CONV_UNKNOWN : ndiv == 0 ? SUM_CONV_YES
           : ndiv == 1 ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
@@ -3834,6 +3888,139 @@ static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* fo
     }
     expr_free(f);
     expr_free(k);
+    ns_bind_restore(&bind);
+    return v;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Convergence of a smooth summand, decided symbolically              *
+ * ------------------------------------------------------------------ *
+ *
+ * The numeric profile (ns_diverges) sees only terms that are still growing
+ * far out; at the convergence boundary -- terms tending to 0 with
+ * a_(k+1)/a_k -> 1 -- finitely many samples cannot tell a divergent series
+ * from a convergent one (the condensed terms of 1/(k Log[k]) and of
+ * 1/k^1.1 are numerically alike), so NSum[1/k] was extrapolated to 4.82 with
+ * only NSum::accgl.  The summand at a SYMBOLIC index has no such limit: the
+ * tests Sum itself uses (sum_series_convergence: the ratio test with Raabe,
+ * the p-test / Bertrand on the growth k^ad Log[k]^lg, the term test,
+ * Leibniz for a monotone (-1)^k term, a sum by its terms) decide 1/k,
+ * 1/(k Log[k]), 1/Sqrt[k] (divergent), (-1)^k/k and 1/k^1.0001 (convergent)
+ * from the expression, for the cost of one evaluation and a growth walk.
+ * Anything they cannot read (an unknown head, an oscillation in the boundary
+ * band, a symbolic coefficient) is UNKNOWN and NSum proceeds as before.
+ *
+ * The index is shadowed (Block-like) and the summand evaluated under a CPU
+ * budget with every message muted and kept out of Check[]: a summand that
+ * is not meant for a symbolic index (an NIntegrate in k, a recursion on
+ * integers) must neither talk nor stall.  *dir: the direction of a divergent
+ * sum, read only for NProduct (ns_divergent). */
+#define NS_SMOOTH_CONV_SECONDS 1
+#define NS_SERIES_ORDER 4
+
+/* The leading term c k^-e of the asymptotic expansion of f at k -> Infinity
+ * (Series in 1/k, under a CPU budget), owned; NULL when Series does not give
+ * one or every coefficient to NS_SERIES_ORDER vanishes.  The coefficient may
+ * carry Log[k] (a log-type expansion). */
+/* The largest denominator of a Rational in e (0: none). */
+static int64_t ns_max_rational_den(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Rational &&
+        e->data.function.arg_count == 2) {
+        const Expr* d = e->data.function.args[1];
+        return d->type == EXPR_INTEGER ? d->data.integer : INT64_MAX;
+    }
+    int64_t m = ns_max_rational_den(h);
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        int64_t d = ns_max_rational_den(e->data.function.args[i]);
+        if (d > m) m = d;
+    }
+    return m;
+}
+
+#define NS_SERIES_MAX_DEN 64
+
+static Expr* ns_series_leading(Expr* f, Expr* k) {
+    /* A SeriesData is dense in steps of 1/den, so an exponent 1 + 10^-13
+     * would ask for 10^13 coefficients: not asked. */
+    if (ns_max_rational_den(f) > NS_SERIES_MAX_DEN) return NULL;
+    const char* failed = intern_symbol("$Failed");
+    Expr* it[3] = { expr_copy(k), expr_new_symbol(SYM_Infinity), expr_new_integer(NS_SERIES_ORDER) };
+    Expr* ser = ns_mk2("Series", expr_copy(f), expr_new_function(expr_new_symbol(SYM_List), it, 3));
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+        ser, expr_new_integer(NS_SMOOTH_CONV_SECONDS), expr_new_symbol(failed) }, 3));
+    Expr* L = NULL;
+    if (r && r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+        r->data.function.head->data.symbol.name == SYM_SeriesData &&
+        r->data.function.arg_count == 6) {
+        Expr** A = r->data.function.args;
+        Expr* inv = eval_and_free(ns_mk2("Power", expr_copy(k), expr_new_integer(-1)));
+        bool ok = expr_eq(A[0], inv) && A[1]->type == EXPR_INTEGER && A[1]->data.integer == 0 &&
+                  A[3]->type == EXPR_INTEGER && A[5]->type == EXPR_INTEGER &&
+                  A[5]->data.integer >= 1 && A[2]->type == EXPR_FUNCTION &&
+                  A[2]->data.function.head->type == EXPR_SYMBOL &&
+                  A[2]->data.function.head->data.symbol.name == SYM_List;
+        expr_free(inv);
+        for (size_t i = 0; ok && i < A[2]->data.function.arg_count; i++) {
+            Expr* c = A[2]->data.function.args[i];
+            if (c->type == EXPR_INTEGER && c->data.integer == 0) continue;
+            int64_t e = A[3]->data.integer + (int64_t)i;
+            /* c (1/k)^(e/den) */
+            L = eval_and_free(ns_mk2("Times", expr_copy(c),
+                    ns_mk2("Power", expr_copy(k),
+                           ns_mk2("Rational", expr_new_integer(-e),
+                                  expr_new_integer(A[5]->data.integer)))));
+            break;
+        }
+    }
+    if (r) expr_free(r);
+    return L;
+}
+
+static SumConvergence ns_smooth_convergence(Expr* body, const char* var, int* dir) {
+    *dir = 0;
+    if (ns_body_is_blackbox(body)) return SUM_CONV_UNKNOWN;
+    NsBind bind; ns_bind_snapshot(&bind, var);
+    /* not numeric at an index (a symbolic coefficient, which might be 0):
+     * NSum reports it later */
+    double _Complex z0;
+    ns_bind_set(&bind, expr_new_integer(7));
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    bool numeric = ns_const_machine(expr_copy(body), &z0);
+    ns_bind_clear_temp(symtab_get_def(var));             /* the index symbolic again */
+    eval_clock_bump();
+    SumConvergence v = SUM_CONV_UNKNOWN;
+    if (numeric) {
+        const char* failed = intern_symbol("$Failed");
+        Expr* tc = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+            expr_copy(body), expr_new_integer(NS_SMOOTH_CONV_SECONDS),
+            expr_new_symbol(failed) }, 3);
+        Expr* f = eval_and_free(tc);
+        Expr* k = expr_new_symbol(var);
+        if (f && !ns_mentions_name(f, failed) && !ns_body_is_blackbox(f)) {
+            v = sum_series_convergence(f, k);
+            if (v == SUM_CONV_NO && g_ns_as_nprod) *dir = sum_divergence_direction(f, k);
+            if (v == SUM_CONV_UNKNOWN) {
+                /* A summand the tests cannot read as written -- a difference
+                 * whose leading orders cancel (Sqrt[k + 1] - Sqrt[k]) -- by
+                 * its leading asymptotic term L, f/L -> 1: the comparison
+                 * verdict on L (absolute convergence, the term test, or the
+                 * divergence of a one-signed series) transfers to f. */
+                Expr* L = ns_series_leading(f, k);
+                if (L) {
+                    v = sum_comparison_convergence(L, k);
+                    if (v == SUM_CONV_NO && g_ns_as_nprod) *dir = sum_divergence_direction(L, k);
+                    expr_free(L);
+                }
+            }
+        }
+        expr_free(k);
+        if (f) expr_free(f);
+    }
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
     ns_bind_restore(&bind);
     return v;
 }
@@ -4711,6 +4898,7 @@ static Expr* ns_builtin(Expr* res) {
     o.prec_goal = NC_GOAL_AUTO;                    /* PrecisionGoal -> Automatic */
     o.deriv_of = body;
     o.deriv_body = g_ns_cur_deriv;
+    o.div_known = false;
     g_ns_cur_deriv = NULL;          /* this call's alone, not a nested NSum's */
     for (size_t i = pos_end; i < argc; i++)
         if (!ns_apply_option(res->data.function.args[i], &o)) return NULL;
@@ -4867,14 +5055,22 @@ static Expr* ns_builtin(Expr* res) {
      * growing summand.  Undecided: declined with NSum::conv -- the integer-only
      * route would extrapolate partial sums it has no model for, and a value
      * from a divergent series is a wrong answer, not an inaccurate one.
+     * A smooth summand is decided by Sum's own tests at a symbolic index
+     * (ns_smooth_convergence); undecided, it is summed as before.
      * VerifyConvergence -> False skips the test. */
     bool declined = false;
     if (!out && !bad && infinite && nspecs == 1 && o.verify) {
         bool found = false;
-        SumConvergence cv = ns_arith_convergence(eff_body, var, &found);
-        if (found && cv == SUM_CONV_NO) {
-            ns_warn("div", "the sum does not appear to converge");
-            out = expr_new_symbol(SYM_ComplexInfinity);
+        int dir = 0;
+        SumConvergence cv = ns_arith_convergence(eff_body, var, &found, &dir);
+        if (!found) cv = ns_smooth_convergence(eff_body, var, &dir);
+        if (cv == SUM_CONV_NO) {
+            if (g_ns_as_nprod && dir == 0) {
+                o.div_known = true;     /* the profile may still read the sign */
+            } else {
+                out = ns_divergent(dir);
+                declined = (out == NULL);
+            }
         } else if (found && cv == SUM_CONV_UNKNOWN) {
             ns_warn("conv", "the convergence of a sum of an arithmetic function could not be "
                     "established, so it is not extrapolated; VerifyConvergence -> False "
@@ -4884,7 +5080,8 @@ static Expr* ns_builtin(Expr* res) {
     }
     /* Linear-phase summands (Sin[n]/n, (-1)^n Log[n]/n) are split by frequency
      * before the ordinary dispatch, which cannot sum them (see ns_phase_split). */
-    if (!out && !bad && !declined && infinite && o.method == SYM_Automatic && nspecs == 1)
+    if (!out && !bad && !declined && !o.div_known && infinite && o.method == SYM_Automatic &&
+        nspecs == 1)
         out = ns_phase_split(eff_body, var, imin, di, &o);
     if (!bad && !out && !declined)
         out = ns_run_single(eff_body, var, imin, di, infinite, count, &o);

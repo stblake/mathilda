@@ -6421,6 +6421,16 @@ A divergent series gives `Sum::div` and stays unevaluated, as in the reference
 left to the stages: `Sum[x^k, {k, 0, Infinity}]` is `1/(1 - x)`, as in the
 reference. `VerifyConvergence -> False` skips the test.
 
+Two edges of the growth test are undecided rather than guessed: a frequency
+that is a multiple of `Pi` (`Sin[Pi k]`, which is `0` at the integers, is not
+an oscillation there; `Sum[Sin[Pi k], {k, 1, Infinity}]` was `Sum::div`), and an
+order within rounding of a threshold but not on it (`k^-(1 + 10^-13)`, which the
+p-test read as the harmonic series). An infinite product whose factor is
+`1 + g`, with the growth of `g` readable and decaying, is decided without a
+`Limit` (which cannot read `(-1)^k`): `Sum g` convergent and `Sum g^2`
+divergent makes it `0` when `Re g^2` is eventually positive and `Sum |g|^3`
+converges (`Product[1 + (-1)^k/Sqrt[k], {k, 2, Infinity}]` is `0`).
+
 The conventions the oracle checks follow the reference. A symbolic upper bound
 `n` is assumed to lie on the lattice `imin + Integers`: `Product[k, {k, 1/2, n}]`
 is `Pochhammer[1/2, 1/2 + n]`. `Sum[f, {c}]`, with `c` the summand's own symbol,
