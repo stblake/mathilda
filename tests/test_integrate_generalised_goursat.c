@@ -244,6 +244,16 @@ static void test_cubic_field(void) {
     reduce("gg$Fn", "t^3 + 2", "1/2", "non-elementary");
     check_eq("FreeQ[GeneralisedGoursat`GoursatReduce[gg$Fn, t^3 + 2, t, 1/2][\"Antiderivative\"],"
              " GeneralisedGoursat`Private`ggIntegral]", "True");
+    /* tidy rebuilds the outer RootSum over the cubic's roots with its bound
+     * variable intact.  It used With to put the tidied body back, and With
+     * renames a binder of its body (which holds the node itself) that the
+     * injected body mentions: Function[{v$1}, b(v)] came back, the outer sum
+     * collapsed, and the reduction of t/(1 + t^2) on t^3 - t + 1 did not verify */
+    check_eq("Module[{v, e, r}, e = RootSum @@ {#1^3 - #1 + 1 &, Function @@ {{v},"
+             " RootSum[#1^2 + v &, Log[1/(GeneralisedGoursat`y (t - v)) - #1] &]/2}};"
+             " r = GeneralisedGoursat`Private`tidyArgs[e, t^3 - t + 1, t, GeneralisedGoursat`y, 2];"
+             " {r =!= e, MatchQ[r, RootSum[_, Function[{w_}, b_] /; !FreeQ[b, w]]]}]",
+             "{True, True}");
     /* the V4-invariant part of 1/(t-2) is of the third kind: undecided */
     check_eq("GeneralisedGoursat`GoursatReduce[1/(t - 2), t^4 + t + 1, t, 1/2][\"Status\"]",
              "\"undecided\"");

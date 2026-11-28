@@ -242,19 +242,25 @@ normArg[a_, R_, t_, y_, n_] := Module[{p, q, r},
 (* Structurally, rebuilding RootSum and Function nodes by Apply so that each new *)
 (* argument is evaluated before it goes back in: a rule's right-hand side is    *)
 (* not evaluated inside a held RootSum body.                                    *)
-tidyArgs[e_, R_, t_, y_, n_] := Which[
+(* The rebuilt parts are held in Module variables, never injected by With: With *)
+(* renames a binder of its body that the injected value mentions, and the body  *)
+(* holds e itself -- so a Function[{v}, b] node (the outer RootSum over a cubic *)
+(* field's conjugates, CubicField.m) came back as Function[{v$1}, b'] with b'    *)
+(* still in v: the outer sum fell away, leaving the summand with v free.        *)
+tidyArgs[e_, R_, t_, y_, n_] := Module[{a2, b2, as, as2}, Which[
   AtomQ[e] || FreeQ[e, Log | ArcTan | ArcTanh | ArcCot | ArcCoth | RootSum], e,
   (* a node whose arguments are unchanged is returned as it is: rebuilding it    *)
   (* re-evaluates it (a RootSum over Q(k)(I Sqrt[3]) is renormalised), which was *)
   (* most of the cost of a tidy that changes nothing                            *)
   MatchQ[Head[e], Log | ArcTan | ArcTanh | ArcCot | ArcCoth] && Length[e] == 1 &&
     !FreeQ[e[[1]], t | y],
-    With[{a2 = normArg[e[[1]], R, t, y, n]}, If[a2 === e[[1]], e, Head[e][a2]]],
+    a2 = normArg[e[[1]], R, t, y, n]; If[a2 === e[[1]], e, Head[e][a2]],
   Head[e] === RootSum && Length[e] == 2,
-    With[{b2 = tidyArgs[e[[2]], R, t, y, n]}, If[b2 === e[[2]], e, RootSum @@ {e[[1]], b2}]],
+    b2 = tidyArgs[e[[2]], R, t, y, n]; If[b2 === e[[2]], e, RootSum @@ {e[[1]], b2}],
   Head[e] === Function,
-    With[{b2 = tidyArgs[Last[e], R, t, y, n]},
-      If[b2 === Last[e], e, Function @@ Append[Most[List @@ e], b2]]],
+    b2 = tidyArgs[Last[e], R, t, y, n];
+    If[b2 === Last[e], e, Function @@ Append[Most[List @@ e], b2]],
   True,
-    With[{as = List @@ e},
-      With[{as2 = tidyArgs[#, R, t, y, n] & /@ as}, If[as2 === as, e, Head[e] @@ as2]]]];
+    as = List @@ e;
+    as2 = tidyArgs[#, R, t, y, n] & /@ as;
+    If[as2 === as, e, Head[e] @@ as2]]];
