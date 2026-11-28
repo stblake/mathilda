@@ -104,6 +104,40 @@ static void test_series_rational_power_exact(void) {
     assert_outputform("Series[(x + x^2)^(1/2), {x, 0, 3}]", "Sqrt[x] + 1/2 x^(3/2) - 1/8 x^(5/2) + O[x]^(7/2)");
 }
 
+/* Puiseux exponents with a large denominator.  The dense grid would need a
+ * slot per 1/q step (Series[1/k^(1 + 10^-13), {k, Infinity, 4}] asked for
+ * ~10^13 and segfaulted); the power is peeled and the cofactor re-indexed, so
+ * a monomial is one coefficient whatever q is, with the O-term the dense
+ * convention places (terms below n + 1/D: x^(1/3) gives O[x]^(13/3)). */
+static void test_series_large_puiseux_denominator(void) {
+    setup_full();
+    assert_fullform("Series[1/k^(1 + 10^-13), {k, Infinity, 4}]",
+                    "SeriesData[Power[k, -1], 0, List[1], 10000000000001, 40000000000001, "
+                    "10000000000000]");
+    assert_fullform("Series[x^(1/1000000), {x, 0, 4}]",
+                    "SeriesData[x, 0, List[1], 1, 4000001, 1000000]");
+    assert_fullform("Series[k^(-7/100003), {k, Infinity, 3}]",
+                    "SeriesData[Power[k, -1], 0, List[1], 7, 300010, 100003]");
+    /* a cofactor with few terms re-indexes onto the fine grid */
+    assert_fullform("Series[k^(-7/30011) (1 + 1/k), {k, Infinity, 2}] === "
+                    "SeriesData[k^-1, 0, Join[{1}, ConstantArray[0, 30010], {1}], 7, 60023, 30011]",
+                    "True");
+    /* a cofactor too long to re-index stays behind the peeled power */
+    assert_fullform("Series[x^(1/1000000) Sin[x], {x, 0, 4}]",
+                    "Times[Power[x, Rational[1, 1000000]], SeriesData[x, 0, "
+                    "List[0, 1, 0, Rational[-1, 6], 0], 0, 5, 1]]");
+    assert_fullform("Series[(x - 1)^(1/1000000) Cos[x - 1], {x, 1, 3}]",
+                    "Times[Power[Plus[-1, x], Rational[1, 1000000]], SeriesData[x, 1, "
+                    "List[1, 0, Rational[-1, 2], 0], 0, 4, 1]]");
+    /* an intrinsically fine grid is declined with Series::pgrid, not a crash */
+    assert_fullform("Quiet[Check[Series[x^(1/1000000) + x, {x, 0, 2}], \"pgrid\", Series::pgrid]]",
+                    "\"pgrid\"");
+    assert_fullform("Quiet[Series[(x + x^2)^(1/1000000), {x, 0, 2}]]",
+                    "Series[Power[Plus[x, Power[x, 2]], Rational[1, 1000000]], List[x, 0, 2]]");
+    assert_fullform("Normal[Series[1/k^(1 + 10^-13), {k, Infinity, 4}]]",
+                    "Power[Power[k, -1], Rational[10000000000001, 10000000000000]]");
+}
+
 /* 1. Taylor: Series[Exp[x], {x, 0, 10}] */
 static void test_series_taylor_exp(void) {
     setup_full();
@@ -2830,6 +2864,7 @@ static void test_series_monomial_compose(void) {
 
 int main(void) {
     TEST(test_series_taylor_exp);
+    TEST(test_series_large_puiseux_denominator);
     TEST(test_series_machine_product);
     TEST(test_series_inexact_numeric);
     TEST(test_series_monomial_compose);

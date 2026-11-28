@@ -27,6 +27,7 @@
 #include "ds_ops.h"
 #include "series.h"
 #include "checked_alloc.h"
+#include "checked_int.h"   /* ci_*_i64: the dense-grid exponent arithmetic */
 
 /* Head-room over the requested order that the expansion may use: the Laurent
  * pad (12) plus the deficit-widening rounds' slack.  Bounds the order gate in
@@ -477,6 +478,37 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx);
 static SeriesObj* so_from_seriesdata(Expr* sd);
 static int64_t so_first_nonzero_exp(SeriesObj* s, int64_t from_exp);
 
+/* ----------------------------------------------------------------------------
+ * The dense-grid budget
+ *
+ * A SeriesObj is dense over the common exponent denominator: one slot per step
+ * of 1/den from nmin to order.  A Puiseux exponent with a large denominator
+ * therefore asks for a slot count proportional to that denominator --
+ * Series[1/k^(1 + 10^-13), {k, Infinity, 4}] asked so_alloc for ~10^13 slots,
+ * the calloc failed and the first store segfaulted.  No dense grid that size
+ * can exist, so the allocator refuses it: past SO_DENSE_MAX slots (or on an
+ * int64 overflow of the exponent arithmetic, see so_rescale / lcm_i64) it
+ * raises g_so_overflow and hands back an EMPTY series (order == nmin, no
+ * coefficients), which every consumer already tolerates.  The flag poisons the
+ * whole computation: so_to_expr refuses to build a SeriesData while it is
+ * raised, so an expansion that ran out of grid is never returned as an answer
+ * (an empty series would claim f = O[x]^nmin, which is false).
+ *
+ * The flag is scoped by the public entry points (so_guard_enter / _leave):
+ * each starts with a clear flag and restores the caller's on the way out, so a
+ * nested Series evaluated inside a coefficient neither clears an outer
+ * overflow nor leaks its own (it has already answered NULL, unevaluated, for
+ * it).  do_series_single then re-expands the input with its rational
+ * power factors peeled off (series_peel_rational_powers), which represents
+ * x^(p/q) g(x) for any q in O(terms of g) space; only an input whose fine grid
+ * is intrinsic (x^(1/10^6) + x) is declined, with Series::pgrid.
+ * -------------------------------------------------------------------------- */
+#define SO_DENSE_MAX INT64_C(65536)
+static int g_so_overflow = 0;
+
+static int so_guard_enter(void) { int saved = g_so_overflow; g_so_overflow = 0; return saved; }
+static void so_guard_leave(int saved) { g_so_overflow = saved; }
+
 static SeriesObj* so_alloc(Expr* x, Expr* x0, int64_t nmin, int64_t order, int64_t den) {
     SeriesObj* s = calloc(1, sizeof(SeriesObj));
     s->x = expr_copy(x);
@@ -484,7 +516,12 @@ static SeriesObj* so_alloc(Expr* x, Expr* x0, int64_t nmin, int64_t order, int64
     s->nmin = nmin;
     s->order = order < nmin ? nmin : order;
     s->den = den <= 0 ? 1 : den;
-    int64_t count = s->order - s->nmin;
+    int64_t count;
+    if (ci_sub_i64(s->order, s->nmin, &count) || count > SO_DENSE_MAX) {
+        g_so_overflow = 1;           /* no dense grid that size: see above */
+        s->order = s->nmin;
+        count = 0;
+    }
     if (count < 0) count = 0;
     s->coef_count = (size_t)count;
     if (count > 0) {
@@ -548,8 +585,11 @@ static SeriesObj* so_rescale(SeriesObj* s, int64_t new_den) {
         return c;
     }
     int64_t k = new_den / s->den;
-    int64_t new_nmin = s->nmin * k;
-    int64_t new_order = s->order * k;
+    int64_t new_nmin, new_order;
+    if (ci_mul_i64(s->nmin, k, &new_nmin) || ci_mul_i64(s->order, k, &new_order)) {
+        g_so_overflow = 1;                       /* exponent grid past int64 */
+        return so_alloc(s->x, s->x0, 0, 0, s->den);
+    }
     SeriesObj* r = so_alloc(s->x, s->x0, new_nmin, new_order, new_den);
     /* Only multiples-of-k exponents carry coefficients. */
     for (size_t i = 0; i < s->coef_count; i++) {
@@ -566,7 +606,12 @@ static int64_t gcd_i64(int64_t a, int64_t b) {
 
 static int64_t lcm_i64(int64_t a, int64_t b) {
     if (a == 0 || b == 0) return 0;
-    return (a / gcd_i64(a, b)) * b;
+    int64_t r;
+    if (ci_mul_i64(a / gcd_i64(a, b), b, &r)) {
+        g_so_overflow = 1;            /* a common denominator past int64 */
+        return a;
+    }
+    return r;
 }
 
 /* Align two series to a common denominator. Returns fresh objects; the
@@ -628,6 +673,9 @@ static SeriesObj* so_from_variable(Expr* x, Expr* x0, int64_t order, int64_t den
  * -------------------------------------------------------------------------- */
 
 static Expr* so_to_expr(const SeriesObj* s) {
+    /* An expansion that ran out of dense grid is not an answer (see
+     * SO_DENSE_MAX); the caller leaves its call unevaluated. */
+    if (g_so_overflow) return NULL;
     Expr** list_args = NULL;
     if (s->coef_count > 0) {
         list_args = calloc(s->coef_count, sizeof(Expr*));
@@ -895,8 +943,13 @@ static SeriesObj* so_shift_by_rational(SeriesObj* s, int64_t p, int64_t q) {
     if (q < 0) { q = -q; p = -p; }
     int64_t needed_den = lcm_i64(s->den, q);
     SeriesObj* a = so_rescale(s, needed_den);
-    int64_t shift = p * (needed_den / q);
-    SeriesObj* r = so_alloc(a->x, a->x0, a->nmin + shift, a->order + shift, a->den);
+    int64_t shift, lo, hi;
+    if (ci_mul_i64(p, needed_den / q, &shift) || ci_add_i64(a->nmin, shift, &lo) ||
+        ci_add_i64(a->order, shift, &hi)) {
+        g_so_overflow = 1;                       /* exponent grid past int64 */
+        lo = hi = 0;
+    }
+    SeriesObj* r = so_alloc(a->x, a->x0, lo, hi, a->den);
     for (size_t i = 0; i < a->coef_count; i++) {
         so_set_coef(r, i, expr_copy(a->coefs[i]));
     }
@@ -1594,8 +1647,13 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
         else { expr_free(a0_pow); so_free(s); return NULL; }
         /* Build SeriesData with the single coefficient a0_pow at exponent
          * nmin*p/(den*q). */
-        int64_t out_p = nmin * p;
-        int64_t out_q = s->den * q;
+        int64_t out_p, out_q;
+        if (ci_mul_i64(nmin, p, &out_p) || ci_mul_i64(s->den, q, &out_q)) {
+            g_so_overflow = 1;                   /* exponent past int64 */
+            SeriesObj* r = so_alloc(s->x, s->x0, 0, 0, 1);
+            expr_free(a0_pow); so_free(s);
+            return r;
+        }
         int64_t g = gcd_i64(abs_i64(out_p), abs_i64(out_q));
         if (g) { out_p /= g; out_q /= g; }
         if (out_q < 0) { out_q = -out_q; out_p = -out_p; }
@@ -1607,8 +1665,13 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
          * right for out_q = 2 only because the pad happens to make 25/2 the
          * target. */
         int64_t D = lcm_i64(out_q, s->den);
-        int64_t nmin_D = out_p * (D / out_q);
-        int64_t order_D = nmin_D + (s->order - nmin) * (D / s->den);
+        int64_t nmin_D, span, order_D;
+        if (ci_mul_i64(out_p, D / out_q, &nmin_D) ||
+            ci_mul_i64(s->order - nmin, D / s->den, &span) ||
+            ci_add_i64(nmin_D, span, &order_D)) {
+            g_so_overflow = 1;                   /* exponent past int64 */
+            nmin_D = order_D = 0;
+        }
         SeriesObj* r = so_alloc(s->x, s->x0, nmin_D, order_D, D);
         if (r->coef_count > 0) so_set_coef(r, 0, a0_pow);
         else expr_free(a0_pow);
@@ -1633,7 +1696,13 @@ static SeriesObj* so_pow_expr(SeriesObj* s_in, Expr* alpha, int tsign,
         if (alpha->type == EXPR_INTEGER) { p = alpha->data.integer; q = 1; }
         else if (is_rational(alpha, &p, &q)) { /* ok */ }
         else { so_free(scaled); so_free(s); return NULL; }
-        final_result = so_shift_by_rational(scaled, nmin * p, s->den * q);
+        int64_t sp, sq;
+        if (ci_mul_i64(nmin, p, &sp) || ci_mul_i64(s->den, q, &sq)) {
+            g_so_overflow = 1;                   /* exponent past int64 */
+            final_result = so_alloc(scaled->x, scaled->x0, 0, 0, 1);
+        } else {
+            final_result = so_shift_by_rational(scaled, sp, sq);
+        }
         so_free(scaled);
     }
     so_free(s);
@@ -4334,7 +4403,7 @@ static SeriesObj* so_from_seriesdata(Expr* sd) {
  * series variable, apply the power rule to each term; otherwise (var free of
  * the expansion point) differentiate each coefficient, keeping the powers.
  * Returns NULL when the shape is unsupported, so the caller falls back. */
-Expr* series_differentiate(Expr* sd, Expr* var) {
+static Expr* series_differentiate_impl(Expr* sd, Expr* var) {
     SeriesObj* s = so_from_seriesdata(sd);
     if (!s) return NULL;
 
@@ -4379,7 +4448,7 @@ Expr* series_differentiate(Expr* sd, Expr* var) {
  * coefficient. Returns NULL when unsupported, including the residue case where
  * a nonzero coefficient sits at exponent -1 (whose integral is a Log term that
  * SeriesData cannot represent). */
-Expr* series_integrate(Expr* sd, Expr* var) {
+static Expr* series_integrate_impl(Expr* sd, Expr* var) {
     SeriesObj* s = so_from_seriesdata(sd);
     if (!s) return NULL;
 
@@ -4627,15 +4696,25 @@ static Expr* series_combine(Expr* const* args, size_t n,
     return out;
 }
 
+/* The SeriesData entry points each run with a clear dense-grid flag (see
+ * SO_DENSE_MAX): an operand whose grid cannot be held densely (two series on
+ * coprime large denominators) leaves the call unevaluated, never a truncated
+ * series.  The caller's flag is restored on the way out. */
 Expr* series_combine_plus(Expr* const* args, size_t n) {
-    return series_combine(args, n, so_add);
+    int saved = so_guard_enter();
+    Expr* r = series_combine(args, n, so_add);
+    so_guard_leave(saved);
+    return r;
 }
 
 Expr* series_combine_times(Expr* const* args, size_t n) {
-    return series_combine(args, n, so_mul);
+    int saved = so_guard_enter();
+    Expr* r = series_combine(args, n, so_mul);
+    so_guard_leave(saved);
+    return r;
 }
 
-Expr* series_power(Expr* base, Expr* exp) {
+static Expr* series_power_impl(Expr* base, Expr* exp) {
     bool base_series = is_series_data(base);
     bool exp_series  = is_series_data(exp);
     if (!base_series && !exp_series) return NULL;
@@ -4693,7 +4772,7 @@ Expr* series_power(Expr* base, Expr* exp) {
  * Log, ArcTan, Sinh, ... stayed unevaluated although the expander composes
  * them (series_expand adopts an embedded SeriesData). NULL when f has no
  * series there (non-analytic, an unsupported head): the call stays as it is. */
-Expr* series_apply_unary(Expr* call) {
+static Expr* series_apply_unary_impl(Expr* call) {
     if (call->type != EXPR_FUNCTION || call->data.function.arg_count != 1) return NULL;
     Expr* sd = call->data.function.args[0];
     if (!is_series_data(sd)) return NULL;
@@ -4710,6 +4789,36 @@ Expr* series_apply_unary(Expr* call) {
     Expr* out = so_to_expr(r);
     so_free(r);
     return out;
+}
+
+/* Public faces of the SeriesData operations above, each under its own
+ * dense-grid scope (see SO_DENSE_MAX and series_combine_plus). */
+Expr* series_differentiate(Expr* sd, Expr* var) {
+    int saved = so_guard_enter();
+    Expr* r = series_differentiate_impl(sd, var);
+    so_guard_leave(saved);
+    return r;
+}
+
+Expr* series_integrate(Expr* sd, Expr* var) {
+    int saved = so_guard_enter();
+    Expr* r = series_integrate_impl(sd, var);
+    so_guard_leave(saved);
+    return r;
+}
+
+Expr* series_power(Expr* base, Expr* exp) {
+    int saved = so_guard_enter();
+    Expr* r = series_power_impl(base, exp);
+    so_guard_leave(saved);
+    return r;
+}
+
+Expr* series_apply_unary(Expr* call) {
+    int saved = so_guard_enter();
+    Expr* r = series_apply_unary_impl(call);
+    so_guard_leave(saved);
+    return r;
 }
 
 static Expr* seriesdata_to_normal(Expr* arg) {
@@ -7610,6 +7719,217 @@ static Expr* meijerg_series_find(const Expr* f, Expr* x, bool at0, const Expr** 
 
 static Expr* series_subst_structural(const Expr* e, const Expr* from, const Expr* to);
 static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
+                              const AssumeCtx* assume);
+static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
+                                    const AssumeCtx* assume);
+
+/* ----------------------------------------------------------------------------
+ * Large-denominator Puiseux factors
+ *
+ * The dense grid (SO_DENSE_MAX) cannot hold x^(p/q) for a large q, yet such a
+ * factor contributes only a shift of every exponent: x^(p/q) g(x) has exactly
+ * the terms of g, moved by p/q.  So when the dense expansion overflows, the
+ * factors t^(p/q) of the expansion monomial t (x at 0, x - x0 at a finite x0,
+ * 1/x at Infinity, where x^e = t^-e) are peeled off a Times (or a bare Power),
+ * the cofactor g is expanded on its own (coarse) grid, and the shift is put
+ * back by re-indexing g's SeriesData onto the common denominator D: the list
+ * then has (terms of g - 1) * D/den_g + 1 slots, which is small whenever g has
+ * few terms -- one for a pure monomial, whatever q is.  The O-term follows the
+ * dense convention of the ordinary path (terms of exponent < n + 1/D kept), so
+ * the answer is the one a dense grid of unlimited size would give.  When even
+ * the re-indexed list would not fit, the peeled power stays a prefactor,
+ * x^(p/q) (g + O[x]^m), as for a symbolic exponent (try_factor_power_prefactor).
+ * NULL when nothing can be peeled (a fine grid intrinsic to a sum such as
+ * x^(1/10^6) + x) or the cofactor does not expand.
+ * -------------------------------------------------------------------------- */
+static Expr* series_peel_rational_powers(Expr* f, Expr* x, Expr* x0, int64_t n,
+                                         bool leading_only, const AssumeCtx* assume) {
+    Expr* fe = eval_and_free(expr_copy(f));
+    Expr* x0e = eval_and_free(expr_copy(x0));
+    bool at_inf = x0e->type == EXPR_SYMBOL && x0e->data.symbol.name == SYM_Infinity;
+    Expr* tbase = (at_inf || is_lit_zero(x0e)) ? expr_copy(x)
+                : (series_is_neg_infinity(x0e) ? NULL : series_build_xmx0(x, x0e));
+    Expr* out = NULL;
+    if (!tbase) goto done;
+    {
+        Expr* const* fa = &fe;
+        size_t nf = 1;
+        if (has_symbol_head(fe, "Times")) { fa = fe->data.function.args; nf = fe->data.function.arg_count; }
+        Expr** rest = calloc(nf, sizeof(Expr*));
+        Expr** peeled = calloc(nf, sizeof(Expr*));
+        size_t nr = 0, np = 0;
+        int64_t P = 0, Q = 1;              /* total exponent in t, P/Q */
+        bool ok = true;
+        for (size_t i = 0; i < nf; i++) {
+            Expr* a = fa[i];
+            int64_t p, q;
+            if (has_symbol_head(a, "Power") && a->data.function.arg_count == 2 &&
+                expr_eq(a->data.function.args[0], tbase) &&
+                is_rational(a->data.function.args[1], &p, &q) && q > 1) {
+                if (at_inf) p = -p;
+                /* P/Q + p/q, exactly or not at all */
+                int64_t g = gcd_i64(Q, q), l, np1, np2;
+                if (ci_mul_i64(Q / g, q, &l) || ci_mul_i64(P, l / Q, &np1) ||
+                    ci_mul_i64(p, l / q, &np2) || ci_add_i64(np1, np2, &P)) { ok = false; break; }
+                Q = l;
+                int64_t r = gcd_i64(abs_i64(P), Q);
+                if (r > 1) { P /= r; Q /= r; }
+                peeled[np++] = expr_copy(a);
+            } else {
+                rest[nr++] = expr_copy(a);
+            }
+        }
+        if (!ok || np == 0 || Q == 1) {
+            for (size_t i = 0; i < nr; i++) expr_free(rest[i]);
+            for (size_t i = 0; i < np; i++) expr_free(peeled[i]);
+            free(rest); free(peeled);
+            goto done;
+        }
+        Expr* body = nr == 0 ? expr_new_integer(1)
+                   : nr == 1 ? rest[0]
+                   : eval_and_free(expr_new_function(mk_symbol("Times"), rest, nr));
+        free(rest);
+        Expr* pref = np == 1 ? peeled[0]
+                   : expr_new_function(mk_symbol("Times"), peeled, np);
+        free(peeled);
+        /* The cofactor to the order its shifted terms need: exponents up to n
+         * - P/Q (rounded up), so its O-term lands past the target n + 1/D. */
+        int64_t nb = n;
+        if (!leading_only) {
+            int64_t num;          /* ceil(n - P/Q) = -floor((P - n Q)/Q) */
+            if (ci_mul_i64(n, Q, &num) || ci_sub_i64(P, num, &num)) { expr_free(body); expr_free(pref); goto done; }
+            int64_t fl = num >= 0 ? num / Q : -((-num + Q - 1) / Q);
+            nb = -fl;
+        }
+        Expr* B = NULL;
+        if (expr_free_of(body, x)) {
+            B = body;                         /* a constant: one term, no O-term */
+            body = NULL;
+        } else {
+            B = do_series_single(body, x, x0e, nb, leading_only, assume);
+            expr_free(body);
+        }
+        if (!B) { expr_free(pref); goto done; }
+        /* Re-index onto D = lcm(den_g, Q). */
+        bool is_sd = is_series_data(B) && B->data.function.args[3]->type == EXPR_INTEGER &&
+                     B->data.function.args[4]->type == EXPR_INTEGER &&
+                     B->data.function.args[5]->type == EXPR_INTEGER &&
+                     B->data.function.args[5]->data.integer > 0 &&
+                     has_symbol_head(B->data.function.args[2], "List");
+        bool is_const = expr_free_of(B, x);
+        Expr* sd = NULL;
+        if (is_sd || is_const) {
+            int64_t nmin_b = is_sd ? B->data.function.args[3]->data.integer : 0;
+            int64_t den_b = is_sd ? B->data.function.args[5]->data.integer : 1;
+            bool has_o = is_sd;
+            int64_t nmax_b = is_sd ? B->data.function.args[4]->data.integer : 0;
+            Expr* const* cs = is_sd ? B->data.function.args[2]->data.function.args : &B;
+            size_t nc = is_sd ? B->data.function.args[2]->data.function.arg_count : 1;
+            while (nc > 0 && is_lit_zero(cs[nc - 1])) nc--;
+            int64_t g = gcd_i64(den_b, Q), D, K, shift, lo, hi = INT64_MAX, tgt;
+            bool fits = !ci_mul_i64(den_b / g, Q, &D);
+            if (fits) {
+                K = D / den_b;
+                fits = !ci_mul_i64(P, D / Q, &shift) && !ci_mul_i64(nmin_b, K, &lo) &&
+                       !ci_add_i64(lo, shift, &lo);
+            }
+            if (fits && has_o)
+                fits = !ci_mul_i64(nmax_b, K, &hi) && !ci_add_i64(hi, shift, &hi);
+            if (fits && !leading_only) {
+                fits = !ci_mul_i64(n, D, &tgt) && !ci_add_i64(tgt, 1, &tgt);
+                if (fits && tgt < hi) hi = tgt;
+            }
+            /* a leading-only constant: the O-term one unit past its term */
+            if (fits && hi == INT64_MAX) fits = !ci_add_i64(lo, D, &hi);
+            size_t keep = 0;                 /* coefficients below the O-term */
+            while (fits && keep < nc) {
+                int64_t e;
+                if (ci_mul_i64((int64_t)keep, K, &e) || ci_add_i64(lo, e, &e) || e >= hi) break;
+                keep++;
+            }
+            int64_t len = 0;
+            if (fits && keep > 0 &&
+                (ci_mul_i64((int64_t)(keep - 1), K, &len) || ++len > SO_DENSE_MAX)) fits = false;
+            if (fits && lo > hi) lo = hi;
+            if (fits) {
+                Expr** dl = len > 0 ? calloc((size_t)len, sizeof(Expr*)) : NULL;
+                for (int64_t j = 0; j < len; j++) dl[j] = NULL;
+                for (size_t i = 0; i < keep; i++) dl[(size_t)((int64_t)i * K)] = expr_copy(cs[i]);
+                for (int64_t j = 0; j < len; j++) if (!dl[j]) dl[j] = expr_new_integer(0);
+                Expr* lst = expr_new_function(mk_symbol("List"), dl, (size_t)len);
+                free(dl);
+                Expr* sx = is_sd ? expr_copy(B->data.function.args[0])
+                                 : (at_inf ? mk_power(expr_copy(x), expr_new_integer(-1)) : expr_copy(x));
+                Expr* sx0 = is_sd ? expr_copy(B->data.function.args[1])
+                                  : (at_inf ? expr_new_integer(0) : expr_copy(x0e));
+                Expr* args[6] = { sx, sx0, lst, expr_new_integer(lo), expr_new_integer(hi),
+                                  expr_new_integer(D) };
+                sd = mk_fn(mk_symbol("SeriesData"), args, 6);
+            }
+        }
+        if (sd) { out = sd; expr_free(pref); expr_free(B); }
+        else    out = mk_times(pref, B);   /* x^(p/q) (g + O[x]^m) */
+    }
+done:
+    expr_free(tbase);
+    expr_free(x0e);
+    expr_free(fe);
+    return out;
+}
+
+/* Series of one variable: the dense expansion, under its own dense-grid scope.
+ * When the grid overflows (a Puiseux exponent with a large denominator, see
+ * SO_DENSE_MAX) whatever the dense pass produced is discarded and the input is
+ * expanded with its rational power factors peeled off; failing that the call
+ * is declined with Series::pgrid -- never a crash, never a truncated series. */
+/* The largest denominator q of an exponent p/q on a base that involves x: the
+ * dense grid needs at least q slots per unit of order.  0 when there is none. */
+static int64_t series_max_power_den(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    int64_t m = 0;
+    if (has_symbol_head((Expr*)e, "Power") && e->data.function.arg_count == 2 &&
+        !expr_free_of(e->data.function.args[0], x)) {
+        const Expr* ex = e->data.function.args[1];
+        if (has_symbol_head((Expr*)ex, "Rational") && ex->data.function.arg_count == 2)
+            m = ex->data.function.args[1]->type == EXPR_INTEGER
+                    ? ex->data.function.args[1]->data.integer : INT64_MAX;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        int64_t d = series_max_power_den(e->data.function.args[i], x);
+        if (d > m) m = d;
+    }
+    return m;
+}
+
+static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
+                              const AssumeCtx* assume) {
+    int saved = so_guard_enter();
+    /* A grid known up front not to fit (q slots per unit of order, over the
+     * requested order and the Laurent pad) skips the dense pass: it could only
+     * overflow, after spending time proportional to q in the preprocessing
+     * (Apart of k^(-7/100003) (1 + 1/k) treats k^(1/100003) as a generator of
+     * degree 100003, and did not finish in 20 s). */
+    int64_t q = series_max_power_den(f, x), need;
+    bool too_fine = q > 1 && (ci_mul_i64(q, (n < 0 ? 0 : n) + 1 + 12, &need) || need > SO_DENSE_MAX);
+    Expr* r = too_fine ? NULL : do_series_single_dense(f, x, x0, n, leading_only, assume);
+    if (too_fine || g_so_overflow) {
+        if (r) expr_free(r);
+        g_so_overflow = 0;
+        r = series_peel_rational_powers(f, x, x0, n, leading_only, assume);
+        if (!r || g_so_overflow) {
+            if (r) expr_free(r);
+            r = NULL;
+            mth_message("Series", "pgrid",
+                        "the expansion needs fractional exponents on a grid finer than %lld "
+                        "coefficient slots can hold; the call is left unevaluated.",
+                        (long long)SO_DENSE_MAX);
+        }
+    }
+    so_guard_leave(saved);
+    return r;
+}
+
+static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool leading_only,
                               const AssumeCtx* assume) {
     /* Sign of the expansion variable under the assumptions: -1 forces the
      * Log[-x] branch, +1 (and 0, "unknown") the principal Log[x] branch, in
@@ -7731,7 +8051,11 @@ static Expr* do_series_single(Expr* f, Expr* x, Expr* x0, int64_t n, bool leadin
              * (-1)^(nmin+i). Fall back to a structural x -> -x substitution for
              * shapes that are not a plain integer-step SeriesData (a prefactor *
              * SeriesData, or a Puiseux den > 1 asymptotic). */
-            SeriesObj* hs = is_series_data(H) ? so_from_seriesdata(H) : NULL;
+            /* (den read first: a fine-grid H -- a peeled large-denominator
+             * power, see series_peel_rational_powers -- has no dense form.) */
+            bool den1 = is_series_data(H) && H->data.function.args[5]->type == EXPR_INTEGER &&
+                        H->data.function.args[5]->data.integer == 1;
+            SeriesObj* hs = den1 ? so_from_seriesdata(H) : NULL;
             if (hs && hs->den == 1) {
                 for (size_t i = 0; i < hs->coef_count; i++) {
                     if ((hs->nmin + (int64_t)i) & 1) {
