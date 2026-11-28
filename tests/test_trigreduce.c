@@ -229,6 +229,19 @@ void test_trigreduce_sin_pair_cancellation(void) {
                    "2 Cos[a - b]", 0);
 }
 
+/* Step 3.5 of the pipeline negates a negative-leading odd argument
+ * (Sinh[-u + v] -> -Sinh[u - v]) term by term; each negated term and the
+ * rebuilt Plus were passed to evaluate(), which does not free its argument,
+ * so every such argument leaked (Simplify reaches TrigReduce on most
+ * exponential inputs: Simplify[E^(u + v)] leaked 8 nodes per call). */
+void test_trigreduce_odd_arg_normalisation_leak_free(void) {
+    assert_eval_eq("TrigReduce[Cosh[v] Sinh[u] + Cosh[u] Sinh[v]]", "Sinh[u + v]", 0);
+    assert_eval_leak_free("TrigReduce[Cosh[v] Sinh[u] + Cosh[u] Sinh[v]]");
+    assert_eval_leak_free("TrigReduce[Cos[u] Cos[v] + Sin[u] Sin[v] + Cos[u] Sin[v]]");
+    assert_eval_leak_free("TrigReduce[Sin[a - b] + Sin[b - a]]");
+    assert_eval_leak_free("TrigReduce[Sin[a - b] Cos[b - a]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -277,6 +290,7 @@ int main(void) {
     TEST(test_trigreduce_compound_product);
 
     TEST(test_trigreduce_sin_pair_cancellation);
+    TEST(test_trigreduce_odd_arg_normalisation_leak_free);
 
     printf("All TrigReduce tests passed!\n");
     return 0;

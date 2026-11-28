@@ -1300,6 +1300,17 @@ void test_simplify_sqrt_half_sin_y_combination(void) {
         "0", 0);
 }
 
+/* Simplify's search reaches TrigReduce through its ExpToTrig seed, and
+ * TrigReduce's odd-argument normalisation leaked every node it evaluated
+ * (264 blocks for the third input below, 24 for the fourth). */
+static void test_simplify_exponential_leak_free(void) {
+    assert_eval_eq("Simplify[Exp[u + v]]", "E^(u + v)", 0);
+    assert_eval_leak_free("Simplify[Exp[u + v]]");
+    assert_eval_leak_free("Simplify[1/(1 + E^(1/u + u))]");
+    assert_eval_leak_free("Simplify[(TrigToExp[Sin[x]^4/(1 + E^Sin[x])] /. x -> -I Log[u])/(I u)]");
+    assert_eval_leak_free("Simplify[(TrigToExp[E^Cos[x] Cos[3 x]] /. x -> -I Log[u])/(I u)]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1456,6 +1467,7 @@ int main(void) {
     TEST(test_simplify_sqrt_half_sin_y_combination);
     TEST(test_simplify_cyclotomic);
     TEST(test_simplify_trig_rational_pi_products);
+    TEST(test_simplify_exponential_leak_free);
 
     printf("All Simplify tests passed!\n");
     return 0;

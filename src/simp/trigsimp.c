@@ -1084,9 +1084,9 @@ static Expr* trigreduce_normalize_odd_args(Expr* e) {
             for (size_t k = 0; k < pn; k++) {
                 Expr* tf[2] = { expr_new_integer(-1),
                                 expr_copy(arg->data.function.args[k]) };
-                pterms[k] = evaluate(expr_new_function(expr_new_symbol(SYM_Times), tf, 2));
+                pterms[k] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), tf, 2));
             }
-            Expr* pos = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), pterms, pn));
+            Expr* pos = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), pterms, pn));
             free(pterms);
             Expr* ia[1] = { pos };
             Expr* inner = expr_new_function(expr_copy(out->data.function.head), ia, 1);

@@ -86,6 +86,42 @@ static inline void assert_eval_eq(const char* input, const char* expected, int i
     expr_free(evaluated);
 }
 
+/* Net bytes of heap the evaluator still holds after `reps` evaluations of
+ * `input`, each result freed: the leak tripwire.  It reads the allocation
+ * ledger MemoryConstrained keeps (src/memacct.h), which counts every Expr node,
+ * args array and variable-size block while a memory frame is open, so a leaked
+ * node shows up as a nonzero delta in a release build, without valgrind or
+ * leaks(1).  One untimed warm-up run first fills the lazy caches (installed
+ * helper definitions, memo tables, interned symbols), which are not leaks. */
+extern int64_t g_mth_mem_live;
+int  mc_frame_push(int64_t budget);
+void cf_unwind_to(int depth);
+static inline int64_t test_eval_live_delta(const char* input, int reps) {
+    struct Expr* p = parse_expression(input);
+    expr_free(evaluate(p));
+    expr_free(p);
+    int depth = mc_frame_push((int64_t)1 << 50);   /* a budget no test reaches */
+    int64_t before = g_mth_mem_live;
+    for (int i = 0; i < reps; i++) {
+        p = parse_expression(input);
+        expr_free(evaluate(p));
+        expr_free(p);
+    }
+    int64_t delta = g_mth_mem_live - before;
+    cf_unwind_to(depth);
+    return delta;
+}
+
+/* assert_eval_leak_free(input): repeated evaluation of `input` holds no memory. */
+static inline void assert_eval_leak_free(const char* input) {
+    int64_t d = test_eval_live_delta(input, 4);
+    if (d != 0) {
+        fprintf(stderr, "FAIL: %s leaks %lld bytes over 4 evaluations\n",
+                input, (long long)d);
+        abort();
+    }
+}
+
 /* Like assert_eval_eq but only requires that the printed result *starts
  * with* the expected prefix. Useful for arbitrary-precision outputs whose
  * low-order digits depend on exact bit-level rounding. */
