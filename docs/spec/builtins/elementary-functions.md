@@ -1000,8 +1000,11 @@ at both endpoints, matching the `UnitStep[0] = 1` convention below.
 **Features**:
 - `Listable`, `NumericFunction`, `Orderless`, `Protected`, matching
   the reference. `Orderless` reflects the variadic multidimensional box
-  (`UnitBox[x, y, ...]`, like `UnitStep`); this implementation evaluates the
-  single-argument pulse.
+  (`UnitBox[x, y, ...]`, like `UnitStep`). The multi-argument form is the
+  product of the one-argument boxes (`UnitBox[0.2, -0.5] = 1`,
+  `UnitBox[x, 2] = 0`, `UnitBox[x, y]` stays); a machine-real call folds the
+  machine box, which is what its binary narrowing kernel (packed / `NDArray`) and
+  `Compile[]` (`KERN2_RI` / `KERN2_II`) compute.
 - The result is **always exact** -- an integer `0` or `1` -- for real numeric
   input, including `Real`/`MPFR` arguments.
 - Implemented by reusing `UnitStep`'s sign classifier twice, on `x + 1/2` and

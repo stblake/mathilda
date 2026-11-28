@@ -684,11 +684,53 @@ Expr* builtin_ramp(Expr* res) {
  * non-real argument, or one whose sign can't be certified on either side,
  * is left unevaluated.
  */
+static Expr* product_of_factors(Expr* res, Expr* (*factor)(Expr*));
+/* One factor of UnitBox: 1 inside the closed box [-1/2, 1/2], 0 outside, NULL
+ * when undecided.  A machine Real goes to unitbox_machine_r. */
+static Expr* unitbox_factor(Expr* x);
+
+/* The closed box on machine numbers (the ND kernels' arms and the scalar fold):
+ * an exact Integer 0/1; NaN declines.  Two arguments: the product. */
+bool unitbox_machine_r(double x, int64_t* out) {
+    if (isnan(x)) return false;
+    *out = (x >= -0.5 && x <= 0.5) ? 1 : 0;           /* UnitBox[1/2] = 1 */
+    return true;
+}
+bool unitbox_machine_i(int64_t x, int64_t* out) { *out = (x == 0) ? 1 : 0; return true; }
+bool unitbox2_machine_r(double x, double y, int64_t* out) {
+    int64_t a, b;
+    if (!unitbox_machine_r(x, &a) || !unitbox_machine_r(y, &b)) return false;
+    *out = a * b;
+    return true;
+}
+bool unitbox2_machine_i(int64_t x, int64_t y, int64_t* out) {
+    *out = (x == 0 && y == 0) ? 1 : 0;
+    return true;
+}
+
+/* UnitBox[x1, ..., xn] = UnitBox[x1] ... UnitBox[xn], the multidimensional box
+ * (UnitTriangle's product form): a machine-real call folds unitbox_machine_r,
+ * which is what the binary kernel computes; otherwise a zero factor decides
+ * and every factor must be known.  UnitBox[] stays unevaluated. */
 Expr* builtin_unitbox(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
-    if (res->data.function.arg_count != 1) return NULL;
+    size_t n = res->data.function.arg_count;
+    if (n == 0) return NULL;
+    if (n == 1) return unitbox_factor(res->data.function.args[0]);
+    SFMachineArgs ma;
+    if (sf_machine_scalar_args(res, &ma) && !ma.any_complex) {
+        int64_t v;
+        bool all = true;
+        for (int i = 0; i < ma.n; i++) {
+            if (!unitbox_machine_r(ma.re[i], &v)) { all = false; continue; }
+            if (v == 0) return expr_new_integer(0);
+        }
+        if (all) return expr_new_integer(1);
+    }
+    return product_of_factors(res, unitbox_factor);
+}
 
-    Expr* x = res->data.function.args[0];
+static Expr* unitbox_factor(Expr* x) {
 
     Expr* half_args[2] = { expr_new_integer(1), expr_new_integer(2) };
     Expr* half = expr_new_function(expr_new_symbol(SYM_Rational), half_args, 2);

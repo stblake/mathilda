@@ -555,8 +555,8 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         *out = CT_INT; return true;
     }
     if (h == SYM_UnitBox && na == 1) {
-        /* Single-argument box, matching the interpreter (multi-arg UnitBox is
-         * left unevaluated there). An array argument routes to the narrowing
+        /* Single-argument box (UnitBox[x, y] takes the generic binary narrowing
+         * kernel, KERN2_RI / KERN2_II). An array argument routes to the narrowing
          * kernel; a scalar lowers to the pair of comparisons in the emitter and
          * answers with an exact Integer 0/1, so CT_INT like UnitStep. */
         IT(0, ta);

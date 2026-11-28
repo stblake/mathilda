@@ -49,6 +49,11 @@ bool heavisidepi_machine_i(int64_t x, int64_t* out);
  * HeavisideTheta (x > 0 -> 1, x < 0 -> 0, declining at 0, where the
  * distribution has no value).  NaN declines. */
 bool unittriangle2_machine_r(double x, double y, double* out);
+/* UnitBox, the closed box (an exact Integer 0/1), one and two arguments. */
+bool unitbox_machine_r(double x, int64_t* out);
+bool unitbox_machine_i(int64_t x, int64_t* out);
+bool unitbox2_machine_r(double x, double y, int64_t* out);
+bool unitbox2_machine_i(int64_t x, int64_t y, int64_t* out);
 bool heavisidepi2_machine_r(double x, double y, int64_t* out);
 bool heavisidepi2_machine_i(int64_t x, int64_t y, int64_t* out);
 bool heavisidetheta_machine_r(double x, int64_t* out);

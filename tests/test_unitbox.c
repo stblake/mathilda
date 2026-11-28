@@ -158,8 +158,12 @@ static void test_unitbox_no_args_unevaluated(void) {
     assert_eval_eq("UnitBox[]", "UnitBox[]", 0);
 }
 
+/* UnitBox[x1, ..., xn] is the product of the one-argument boxes: a zero factor
+ * decides it, every factor must be known otherwise. */
 static void test_unitbox_too_many_args_unevaluated(void) {
-    assert_eval_eq("UnitBox[1, 2]", "UnitBox[1, 2]", 0);
+    assert_eval_eq("{UnitBox[1, 2], UnitBox[0, 1/2], UnitBox[0.2, -0.5], UnitBox[0.2, 0.7], UnitBox[0, 0, 1/3]}",
+                   "{0, 1, 1, 0, 1}", 0);
+    assert_eval_eq("{UnitBox[x, 2], UnitBox[x, 0], UnitBox[x, y]}", "{0, UnitBox[0, x], UnitBox[x, y]}", 0);
 }
 
 /* ------------------------------------------------------------------------
@@ -286,6 +290,8 @@ static void test_two_arg_surfaces(void) {
     assert_nd_surfaces("HeavisidePi[#, 0.3] &", xs);
     assert_nd_surfaces("HeavisidePi[#, #] &", xs);
     assert_nd_surfaces("HeavisidePi[#, 0.5] &", "{0.3, 0.7, 2.}");
+    assert_nd_surfaces("UnitBox[#, 0.3] &", xs);
+    assert_nd_surfaces("UnitBox[#, #] &", "{0.3, -0.5, 0.5, 0.7, -2.}");
     assert_eval_eq("{HeavisideTheta[0.], HeavisideTheta[-0.], HeavisideTheta[0]}",
                    "{HeavisideTheta[0.0], HeavisideTheta[0.0], HeavisideTheta[0]}", 0);
     assert_eval_eq("{HeavisideTheta[0., -0.3], HeavisideTheta[0., 0.3], HeavisideTheta[0, 0]}",

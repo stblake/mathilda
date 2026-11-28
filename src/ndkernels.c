@@ -429,6 +429,10 @@ static const NDBinaryKernel NDKB_UnitTriangle =
     { ndk_UnitTriangle2_c, true, NULL, NULL, false, NULL, NULL };
 static const NDBinaryKernel NDKB_HeavisidePi =
     { NULL, false, heavisidepi2_machine_r, heavisidepi2_machine_i, true, NULL, NULL };
+/* UnitBox[x, y] = UnitBox[x] UnitBox[y], the closed box, narrowing like the
+ * one-argument kernel (piecewise.c unitbox2_machine_r / _i). */
+static const NDBinaryKernel NDKB_UnitBox =
+    { NULL, false, unitbox2_machine_r, unitbox2_machine_i, true, NULL, NULL };
 static const NDBinaryKernel NDKB_HeavisideTheta =
     { NULL, false, heavisidetheta2_machine_r, heavisidetheta2_machine_i, true, NULL, NULL };
 
@@ -1539,6 +1543,7 @@ void ndkernels_init(void) {
     REG_B(UnitTriangle, NDKB_UnitTriangle);   /* H[x, y] = H[x] H[y] */
     symtab_set_ndarray_binary_kernel("HeavisideLambda", &NDKB_UnitTriangle);
     REG_B(HeavisidePi, NDKB_HeavisidePi);
+    REG_B(UnitBox, NDKB_UnitBox);             /* UnitBox[x, y] */
     REG_B(HeavisideTheta, NDKB_HeavisideTheta);
     REG_U(Unitize); REG_B(Unitize, NDKB_Unitize);
     REG_U(Floor); REG_U(Ceiling); REG_U(Round);
