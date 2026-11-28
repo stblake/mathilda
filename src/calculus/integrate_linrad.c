@@ -49,6 +49,7 @@
 #include "arithmetic.h"
 #include "poly.h"
 #include "expand.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -127,12 +128,11 @@ static Expr* integrate_in(const Expr* g, const Expr* u) {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Recursion guard + fresh-symbol counter                                 */
+/* Recursion guard                                                       */
 /* ---------------------------------------------------------------------- */
 
 #define LR_MAX_DEPTH 8
 static int lr_depth = 0;
-static unsigned long lr_sym_counter = 0;
 
 /* ---------------------------------------------------------------------- */
 /* Identification: the shared linear base and its radical LCM             */
@@ -212,9 +212,12 @@ static Expr* lr_core(Expr* f, Expr* x) {
     if (!a || !b) { expr_free(base); if (a) expr_free(a); if (b) expr_free(b); return NULL; }
 
     /* Fresh substitution variable u. */
-    char uname[80];
-    snprintf(uname, sizeof(uname), "Integrate`LinearRadicals`u$%lu", lr_sym_counter++);
-    Expr* u = expr_new_symbol(uname);
+    /* A scratch symbol, reclaimed once the descent drops it: a session-long
+     * counter interned a new permanent u$N per call and the symbol table grew
+     * on every Integrate that reached this method.  `u` stays alive to the
+     * end, so its name may be passed by string below. */
+    Expr* u = mth_scratch_symbol("Integrate`LinearRadicals`u");
+    const char* uname = u->data.symbol.name;
 
     Expr* result = NULL;
 

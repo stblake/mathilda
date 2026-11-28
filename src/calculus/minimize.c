@@ -54,6 +54,7 @@
 #include <string.h>
 
 #include "attr.h"
+#include "modular.h"           /* mth_scratch_symbol */
 #include "eval.h"
 #include "expr.h"
 #include "symtab.h"
@@ -135,13 +136,8 @@ static bool mz_is_constraint_tree(const Expr* e) {
 
 /* A fresh, collision-free symbol (for Lagrange multipliers in the KKT system). */
 static Expr* mz_fresh_symbol(void) {
-    static uint64_t ctr = 0;
-    char buf[64];
-    for (;;) {
-        snprintf(buf, sizeof(buf), "Minimize$%llu", (unsigned long long)ctr++);
-        if (!symtab_lookup(buf)) break;
-    }
-    return expr_new_symbol(buf);
+    /* a scratch symbol, reclaimed once nothing names it */
+    return mth_scratch_symbol("Minimize");
 }
 
 /* ±Infinity as canonical Expr values. */

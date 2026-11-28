@@ -111,6 +111,23 @@ static void test_no_wrong_elliptic_value(void) {
         " Abs[N[r, 20] - 0.0160745346391821514209] < 10^-12, True]]", "True", 0);
 }
 
+/* The substitution variable u = (a x + b)^(1/n) is a scratch symbol
+ * (mth_scratch_symbol), reclaimed once the descent drops it.  It was interned
+ * from a session-long counter, Integrate`LinearRadicals`u$N, so the symbol table
+ * grew by one symbol per call; the sibling QuadraticRadicals and
+ * ChebychevAlgebraic substitutions did the same. */
+static void test_scratch_symbols_reclaimed(void) {
+    assert_eval_leak_free("Integrate[1/(1 + x^(1/3)), x, Method -> \"LinearRadicals\"]");
+    assert_eval_leak_free("Integrate[Sqrt[2 x + 3]/x, x]");
+    assert_eval_leak_free("Integrate[1/(Sqrt[x] + x^(1/3)), x]");
+    assert_eval_leak_free("Integrate[Sqrt[x^2 + 2 x + 3]/x, x]");          /* QuadraticRadicals */
+    assert_eval_leak_free("Integrate[x^3/(1 + x^2)^(1/3), x]");            /* ChebychevAlgebraic */
+    /* two statements: the queue is swept when the outermost evaluation ends */
+    assert_eval_eq("Do[Integrate[1/(1 + x^(1/3)), x, Method -> \"LinearRadicals\"], {20}]",
+                   "Null", 0);
+    assert_eval_eq("Length[Names[\"Integrate`LinearRadicals`u$*\"]]", "0", 0);
+}
+
 void test_integrate_linrad(void) {
     symtab_init();
     core_init();
@@ -119,6 +136,7 @@ void test_integrate_linrad(void) {
     TEST(test_method_plumbing);
     TEST(test_strict_no_match);
     TEST(test_no_wrong_elliptic_value);
+    TEST(test_scratch_symbols_reclaimed);
 
     printf("All Integrate LinearRadicals tests passed!\n");
 }

@@ -10,6 +10,14 @@ Expr* builtin_block(Expr* res);
 Expr* builtin_with(Expr* res);
 Expr* builtin_unique(Expr* res);
 
+/* A fresh scratch symbol prefix$nnn for an internal computation (the
+ * Unique[prefix] of C code; prefix may carry a context).  It is Temporary and
+ * reclaimed, like a Module local, once nothing outside its own definitions
+ * names it -- so a C method that needs a substitution variable per call does
+ * not grow the symbol table.  The caller owns the returned node and must keep
+ * a node naming the symbol alive for as long as it uses the name. */
+Expr* mth_scratch_symbol(const char* prefix);
+
 /* Capture-avoiding pattern substitution support, used by replace_bindings.
  * expr_is_binding_scope: is `e` a lexical scoping construct (Module/With/Function;
  * not Block, and not the Block-like iterators of Table/Do/Sum/Product) that

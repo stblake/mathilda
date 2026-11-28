@@ -527,6 +527,27 @@ static bool unique_source_of(Expr* e, UniqueSrc* out) {
     return false;
 }
 
+/* The node of a fresh Temporary symbol `name` (not yet interned), made
+ * reclaimable exactly like a Module local: the SymbolDef is flagged before any
+ * node names it, so every node is counted, and it is queued at once, so a
+ * sweep removes it as soon as nothing outside its own definitions refers to it
+ * (the reference's Temporary semantics).  Unique used to intern a permanent
+ * symbol per call, so every scratch symbol an internal .m method made with
+ * Unique["s"] -- and every capture-avoiding rename of a nested Function /
+ * Module / With local (scoping_capture_avoid), which draws its names from
+ * here -- stayed in the symbol table for the whole session: the table grew on
+ * every Integrate call through the Trager or ParallelMixed methods. */
+static Expr* unique_new_temp(const char* name) {
+    bool fresh = false;
+    SymbolDef* d = symtab_intern_def(name, &fresh);
+    d->attributes |= ATTR_TEMPORARY;
+    bool temp = fresh && symtab_temp_begin(d);
+    Expr* node = expr_new_symbol_def(d);
+    /* The caller's node is live, so this only queues the symbol for a sweep. */
+    if (temp) symtab_temp_release(d);
+    return node;
+}
+
 /* Build a batch of fresh symbols, one per source. Every source of one kind
  * starts from that kind's current counter value n; a name that already exists
  * (including one made earlier in this batch) advances that element's suffix
@@ -552,8 +573,7 @@ static void unique_make_batch(const UniqueSrc* srcs, size_t count, Expr** out) {
                 snprintf(name, blen, "%s$%s", srcs[i].prefix, num ? num : "");
                 free(num);
                 if (symtab_lookup(name) == NULL) {
-                    out[i] = expr_new_symbol(name);
-                    symtab_get_def(name)->attributes |= ATTR_TEMPORARY;
+                    out[i] = unique_new_temp(name);
                     free(name);
                     break;
                 }
@@ -568,8 +588,7 @@ static void unique_make_batch(const UniqueSrc* srcs, size_t count, Expr** out) {
             snprintf(buf, sizeof(buf), "%s%lld", srcs[i].prefix, (long long)n);
             if (symtab_lookup(buf) == NULL) break;
         }
-        out[i] = expr_new_symbol(buf);
-        symtab_get_def(buf)->attributes |= ATTR_TEMPORARY;
+        out[i] = unique_new_temp(buf);
         if (n + 1 > next_str) next_str = n + 1;
     }
     unique_string_number = next_str;
@@ -577,6 +596,13 @@ static void unique_make_batch(const UniqueSrc* srcs, size_t count, Expr** out) {
 }
 
 /* Unique::usym -- the argument is neither a symbol nor a name string. */
+Expr* mth_scratch_symbol(const char* prefix) {
+    UniqueSrc src = { prefix, true };
+    Expr* out[1];
+    unique_make_batch(&src, 1, out);
+    return out[0];
+}
+
 static void unique_usym(Expr* bad) {
     char* str = bad->type == EXPR_STRING ? mathilda_strdup(bad->data.string)
                                          : expr_to_string(bad);

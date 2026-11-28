@@ -456,12 +456,16 @@ static bool temp_try_reclaim(SymbolDef* d) {
     return true;
 }
 
-void symtab_temp_sweep(void) {
+/* One pass over the queue; true when it reclaimed anything. */
+static bool temp_sweep_pass(void) {
     size_t w = 0;
+    bool any = false;
     for (size_t i = 0; i < g_temp_pending_n; i++) {
         SymbolDef* d = g_temp_pending[i];
-        if (d->module_temp && (d->attributes & ATTR_TEMPORARY) && temp_try_reclaim(d))
+        if (d->module_temp && (d->attributes & ATTR_TEMPORARY) && temp_try_reclaim(d)) {
+            any = true;
             continue;
+        }
         if (!d->module_temp || !(d->attributes & ATTR_TEMPORARY)) {
             /* Temporary cleared by the user: keep it for good. */
             d->temp_pending = 0;
@@ -470,6 +474,20 @@ void symtab_temp_sweep(void) {
         g_temp_pending[w++] = d;
     }
     g_temp_pending_n = w;
+    return any;
+}
+
+void symtab_temp_sweep(void) {
+    /* To a fixed point: reclaiming one symbol frees its definitions, which may
+     * hold the last nodes of another queued one -- a Module local whose value
+     * is a Unique symbol, x$1 = u5, queued in the order u5, x$1.  One pass
+     * walked u5 while x$1 still held it, then reclaimed x$1, and cleared the
+     * dirty mark that drop had raised, so u5 survived until some later
+     * statement happened to queue a local.  A pass that frees such a node
+     * raises g_temp_dirty again; a pass that reclaims nothing ends the loop. */
+    do g_temp_dirty = 0;
+    while (temp_sweep_pass() && g_temp_dirty);
+    size_t w = g_temp_pending_n;
     g_temp_queued_since_sweep = 0;
     g_temp_dirty = 0;
     /* Survivors are still referenced; re-walk them only once the queue has

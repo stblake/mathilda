@@ -49,6 +49,7 @@
  */
 
 #include "integrate_chebychev.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
 #include "eval.h"
@@ -194,7 +195,6 @@ static void frac_add(int64_t an, int64_t ad, int64_t bn, int64_t bd,
 
 #define CH_MAX_DEPTH 8
 static int ch_depth = 0;
-static unsigned long ch_sym_counter = 0;
 
 /* ---------------------------------------------------------------------- */
 /* Recognition                                                            */
@@ -502,10 +502,9 @@ static Expr* ch_core(Expr* f, Expr* x, bool general) {
         return NULL;
 
     /* Fresh substitution variable. */
-    char uname[96];
-    snprintf(uname, sizeof(uname),
-             "Integrate`ChebychevAlgebraic`u$%lu", ch_sym_counter++);
-    Expr* u = expr_new_symbol(uname);
+    /* A scratch symbol, reclaimed once the descent drops it (a session-long
+     * counter interned a permanent u$N per call). */
+    Expr* u = mth_scratch_symbol("Integrate`ChebychevAlgebraic`u");
 
     Expr* result = NULL;
     Expr* g = NULL;   /* rationalised integrand in u */

@@ -41,6 +41,7 @@
  */
 
 #include "integrate_quadrad.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
 #include "eval.h"
@@ -170,7 +171,6 @@ static bool is_int_zero(const Expr* e) {
 
 #define QR_MAX_DEPTH 8
 static int qr_depth = 0;
-static unsigned long qr_sym_counter = 0;
 
 /* ---------------------------------------------------------------------- */
 /* Identification: the shared degree-2 radicand                           */
@@ -434,9 +434,8 @@ static Expr* qr_fold_y(Expr* poly, Expr* y, Expr* rad, int parity) {
  * the conjugate over y^2 = rad.  Sets *E_out,*H_out (owned) and returns true;
  * false on failure.  Borrows f,rad,x. */
 static bool qr_split(Expr* f, Expr* rad, Expr* x, Expr** E_out, Expr** H_out) {
-    char yname[96];
-    snprintf(yname, sizeof yname, "Integrate`QuadraticRadicals`g$%lu", qr_sym_counter++);
-    Expr* y = expr_new_symbol(yname);
+    Expr* y = mth_scratch_symbol("Integrate`QuadraticRadicals`g");   /* reclaimed after */
+    const char* yname = y->data.symbol.name;
     Expr* one = mk_int(1);
     Expr* exy = poly_subst_radical_to_gen(f, rad, one, 2, yname);
     expr_free(one);
@@ -824,9 +823,8 @@ static Expr* qr_core(Expr* f, Expr* x) {
     }
 
     /* --- 2. Substitute radicals -> y and require a rational function. --- */
-    char yname[96];
-    snprintf(yname, sizeof yname, "Integrate`QuadraticRadicals`y$%lu", qr_sym_counter++);
-    y = expr_new_symbol(yname);
+    y = mth_scratch_symbol("Integrate`QuadraticRadicals`y");   /* reclaimed after */
+    const char* yname = y->data.symbol.name;
     {
         Expr* one = mk_int(1);
         exy = poly_subst_radical_to_gen(f, rad, one, 2, yname);
@@ -847,9 +845,7 @@ static Expr* qr_core(Expr* f, Expr* x) {
     }
 
     /* Fresh substitution variable u. */
-    char uname[96];
-    snprintf(uname, sizeof uname, "Integrate`QuadraticRadicals`u$%lu", qr_sym_counter++);
-    u = expr_new_symbol(uname);
+    u = mth_scratch_symbol("Integrate`QuadraticRadicals`u");
 
     /* A SYMBOLIC leading coefficient enters the substitution as an opaque symbol
      * sq standing for Sqrt[a], not as Sqrt[a] itself.  The u-integrand otherwise
@@ -875,9 +871,7 @@ static Expr* qr_core(Expr* f, Expr* x) {
         if (r) expr_free(r);
     }
     if (branch == 1 && (expr_numeric_sign(a) == 0 || irrational_root)) {
-        char sname[96];
-        snprintf(sname, sizeof sname, "Integrate`QuadraticRadicals`s$%lu", qr_sym_counter++);
-        sq = expr_new_symbol(sname);
+        sq = mth_scratch_symbol("Integrate`QuadraticRadicals`s");
         sqval = irrational_root
               ? eval_take(mk_sqrt(expr_copy(a)))
               : eval_take(mk_fn1("PowerExpand", mk_sqrt(eval_take(mk_fn1("Factor", expr_copy(a))))));

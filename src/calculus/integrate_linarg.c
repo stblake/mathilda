@@ -16,6 +16,7 @@
  */
 
 #include "integrate_linarg.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
 #include "eval.h"
@@ -174,15 +175,10 @@ static bool contains_integrate(const Expr* r) {
     return false;
 }
 
-/* A fresh symbol guaranteed absent from the current symbol table. */
+/* A fresh symbol guaranteed absent from the current symbol table; a scratch
+ * symbol, reclaimed once nothing names it (it used to stay interned). */
 static Expr* fresh_symbol(void) {
-    static uint64_t ctr = 0;
-    char buf[64];
-    for (;;) {
-        snprintf(buf, sizeof(buf), "Integrate$lin$%llu", (unsigned long long)ctr++);
-        if (!symtab_lookup(buf)) break;
-    }
-    return expr_new_symbol(buf);
+    return mth_scratch_symbol("Integrate$lin");
 }
 
 /* ReplaceAll[expr, Rule[lhs, rhs]]; consumes expr, lhs, rhs; returns owned. */

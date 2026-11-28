@@ -37,6 +37,7 @@
  */
 
 #include "integrate_unknown.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
 #include "eval.h"
@@ -167,7 +168,6 @@ typedef struct {
     size_t cap;
 } AtomMap;
 
-static unsigned long iu_sym_counter = 0;
 
 static void map_init(AtomMap* m) {
     m->atoms = NULL; m->syms = NULL; m->orders = NULL; m->n = 0; m->cap = 0;
@@ -199,10 +199,8 @@ static void map_add(AtomMap* m, const Expr* atom, int order) {
         m->syms   = realloc(m->syms,   m->cap * sizeof(Expr*));
         m->orders = realloc(m->orders, m->cap * sizeof(int));
     }
-    char name[64];
-    snprintf(name, sizeof(name), "Integrate`u$%lu", iu_sym_counter++);
     m->atoms[m->n]  = expr_copy((Expr*)atom);
-    m->syms[m->n]   = expr_new_symbol(name);
+    m->syms[m->n]   = mth_scratch_symbol("Integrate`u");   /* reclaimed after */
     m->orders[m->n] = order;
     m->n++;
 }
@@ -580,9 +578,7 @@ static Expr* try_byparts(const AtomMap* m, size_t ai, const Expr* Isub,
 static Expr* try_byparts_log(const Expr* L, const Expr* I, const Expr* x) {
     const Expr* eta = L->data.function.args[0];
 
-    char name[64];
-    snprintf(name, sizeof(name), "Integrate`L$%lu", iu_sym_counter++);
-    Expr* Lsym = expr_new_symbol(name);
+    Expr* Lsym = mth_scratch_symbol("Integrate`L");
 
     Expr* from[1] = { (Expr*)L };
     Expr* to[1]   = { Lsym };

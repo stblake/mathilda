@@ -15,6 +15,7 @@
  */
 
 #include "solve.h"
+#include "modular.h"           /* mth_scratch_symbol */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -355,15 +356,12 @@ typedef struct {
     const char* fresh;  /* interned symbol name                          */
 } SolveVarSub;
 
-/* Per-process counter for generating fresh internal symbol names.
- * Monotonic so distinct Solve calls don't collide -- the symbols are
- * never visible to the user (they only exist between the dispatch
- * and unsubst). */
-static const char* gen_fresh_var_name(void) {
-    static int counter = 0;
-    char buf[64];
-    snprintf(buf, sizeof(buf), "Solve$var$%d", ++counter);
-    return intern_symbol(buf);
+/* A fresh internal symbol for a compound variable.  The symbols are never
+ * visible to the user (they only exist between the dispatch and unsubst), so
+ * each is a scratch symbol, reclaimed once nothing names it; vars_subst holds
+ * the node, and with it the name, until unsubst has run. */
+static Expr* gen_fresh_var(void) {
+    return mth_scratch_symbol("Solve$var");
 }
 
 /* Replace every subexpression structurally equal to `from` with a
@@ -450,8 +448,8 @@ static size_t collect_and_subst_compound_vars(
             return 0;
         }
         /* Bare compound variable. */
-        const char* fresh = gen_fresh_var_name();
-        Expr* fresh_sym = expr_new_symbol(fresh);
+        Expr* fresh_sym = gen_fresh_var();
+        const char* fresh = fresh_sym->data.symbol.name;
         Expr* new_expr = subst_expr(*expr_inout, vars_in, fresh_sym);
         expr_free(*expr_inout);
         *expr_inout = new_expr;
@@ -469,8 +467,8 @@ static size_t collect_and_subst_compound_vars(
             new_args[i] = expr_copy(v);
             continue;
         }
-        const char* fresh = gen_fresh_var_name();
-        Expr* fresh_sym = expr_new_symbol(fresh);
+        Expr* fresh_sym = gen_fresh_var();
+        const char* fresh = fresh_sym->data.symbol.name;
         Expr* new_expr = subst_expr(*expr_inout, v, fresh_sym);
         expr_free(*expr_inout);
         *expr_inout = new_expr;

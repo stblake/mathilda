@@ -148,6 +148,23 @@ Generates fresh symbols that have never been used before.
 - An argument that is neither a symbol nor a string emits `Unique::usym` and is
   left unevaluated.
 - Created symbols have the `Temporary` attribute.
+- **They are removed once nothing refers to them**, exactly like `Module`
+  locals (same mechanism, same timing). Before, every `Unique` symbol stayed for
+  the session, and so did every alpha-renamed local of capture avoidance
+  (`Function[x, Function[y, x + y]][y]` minted a permanent `y$n`); internal
+  `.m` methods that make a scratch symbol per call with `Unique` (Trager,
+  ParallelMixedTower) grew the symbol table on every `Integrate`. A symbol that
+  is still referenced -- stored in a variable, held in a result or a
+  definition -- stays, with its values: `s = Unique["k"]; Evaluate[s] = 5` keeps
+  `k1`.
+- C code takes its scratch symbols from the same source
+  (`mth_scratch_symbol(prefix)`, `src/modular.h`): the substitution variables
+  of `Integrate`'s LinearRadicals, QuadraticRadicals, ChebychevAlgebraic,
+  linear-argument and unknown-function methods, `Solve`'s compound-variable
+  stand-ins and `Minimize`'s multipliers. They were interned from session-long
+  counters (`Integrate`LinearRadicals`u$N`, `Solve$var$N`, ...) and never removed.
+- The reclamation sweep runs to a fixed point, so a `Module` local whose value is
+  a `Unique` symbol (`Module[{s = Unique["s"]}, ...]`) frees both in one sweep.
 
 ```mathematica
 In[1]:= {Unique[a], Unique[{a, a}], Unique[{a, b}], Unique["x"], Unique[]}

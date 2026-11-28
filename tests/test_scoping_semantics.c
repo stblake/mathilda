@@ -146,6 +146,24 @@ static void test_module_number(void) {
     probe("Module[{x}, StringMatchQ[SymbolName[x], \"x$*\"]]", "True");
 }
 
+/* Unique symbols are Temporary and are removed once nothing refers to them,
+ * like Module locals; so are the x$n renames capture avoidance makes.  Both
+ * used to stay in the symbol table for the session.  A Module local whose
+ * value is a Unique symbol is reclaimed in the same sweep (the sweep runs to a
+ * fixed point). */
+static void test_unique_reclaimed(void) {
+    assert_eval_leak_free("Unique[\"uqa\"]");
+    assert_eval_leak_free("Unique[uqb]");
+    assert_eval_leak_free("Module[{s = Unique[\"uqc\"]}, Expand[(s + 1)^2]; 0]");
+    assert_eval_leak_free("Function[x, Function[y, x + y]][y]");
+    run("Module[{s = Unique[\"uqd\"]}, Expand[(s + 1)^2]; 0]");
+    probe("Names[\"uqd*\"]", "{}");
+    /* a referenced Unique symbol stays, with its value */
+    run("uqkeep = Unique[\"uqe\"]; Evaluate[uqkeep] = 5");
+    probe("{Length[Names[\"uqe*\"]], uqkeep + 1}", "{1, 6}");
+    probe("With[{n = First[Names[\"uqe*\"]]}, Attributes[n]]", "{Temporary}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -155,6 +173,7 @@ int main(void) {
     TEST(test_large_bodies_and_repetition);
     TEST(test_epoch);
     TEST(test_module_number);
+    TEST(test_unique_reclaimed);
 
     if (g_fail) { fprintf(stderr, "%d scoping probe(s) failed\n", g_fail); return 1; }
     printf("All scoping semantics probes passed.\n");
