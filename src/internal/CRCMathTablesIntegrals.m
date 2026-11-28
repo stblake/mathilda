@@ -14,8 +14,8 @@
 
 (* Elementary forms *)
 IntegrateTable[a_, x_] /; FreeQ[a, x] := a x;
-IntegrateTable[a_ f_, x_] /; FreeQ[a, x] := a IntegrateTable[f, x];
-IntegrateTable[f_ + g_, x_] := IntegrateTable[f, x] + IntegrateTable[g, x];
+IntegrateTable[a_ f_, x_] /; FreeQ[a, x] := a Integrate`CRCRec[f, x];
+IntegrateTable[f_ + g_, x_] := Integrate`CRCRec[f, x] + Integrate`CRCRec[g, x];
 IntegrateTable[x_^n_., x_] /; FreeQ[n, x] && n =!= -1 := x^(n + 1)/(n + 1);
 IntegrateTable[1/x_, x_] := Log[x];
 IntegrateTable[Exp[a_. x_], x_] /; FreeQ[a, x] := Exp[a x]/a;
@@ -44,15 +44,15 @@ IntegrateTable[x_^2 (b_. x_ + a_.)^n_, x_] /; FreeQ[{a, b, n}, x] && n =!= -1 &&
 (* Formula 26: Three distinct reduction forms are provided. *)
 (* Form 1: Reduces the power of the binomial *)
 IntegrateTable[x_^m_ (b_. x_ + a_.)^n_, x_] /; FreeQ[{a, b, m, n}, x] && m + n + 1 =!= 0 && IntegerQ[m] && IntegerQ[n] && n > 0 :=
-  (x^(m + 1) (a + b x)^n)/(m + n + 1) + (a n)/(m + n + 1) IntegrateTable[x^m (a + b x)^(n - 1), x];
+  (x^(m + 1) (a + b x)^n)/(m + n + 1) + (a n)/(m + n + 1) Integrate`CRCRec[x^m (a + b x)^(n - 1), x];
 
 (* Form 2: Increases the power of the binomial *)
 IntegrateTable[x_^m_ (b_. x_ + a_.)^n_, x_] /; FreeQ[{a, b, m, n}, x] && n =!= -1 && IntegerQ[m] && IntegerQ[n] && n < -1 :=
-  1/(a (n + 1)) (-x^(m + 1) (a + b x)^(n + 1) + (m + n + 2) IntegrateTable[x^m (a + b x)^(n + 1), x]);
+  1/(a (n + 1)) (-x^(m + 1) (a + b x)^(n + 1) + (m + n + 2) Integrate`CRCRec[x^m (a + b x)^(n + 1), x]);
 
 (* Form 3: Reduces the power of x *)
 IntegrateTable[x_^m_ (b_. x_ + a_.)^n_, x_] /; FreeQ[{a, b, m, n}, x] && m + n + 1 =!= 0 && IntegerQ[m] && IntegerQ[n] && m > 0 :=
-  1/(b (m + n + 1)) (x^m (a + b x)^(n + 1) - m a IntegrateTable[x^(m - 1) (a + b x)^n, x]);
+  1/(b (m + n + 1)) (x^m (a + b x)^(n + 1) - m a Integrate`CRCRec[x^(m - 1) (a + b x)^n, x]);
 
 (* Formula 27 *)
 IntegrateTable[1/(a_ + b_. x_), x_] /; FreeQ[{a, b}, x] := 1/b Log[a + b x];
@@ -132,14 +132,14 @@ IntegrateTable[x_/((a_ + b_. x_)^2 (c_ + d_. x_)), x_] /; FreeQ[{a, b, c, d}, x]
 IntegrateTable[x_^2/((a_ + b_. x_)^2 (c_ + d_. x_)), x_] /; FreeQ[{a, b, c, d}, x] := With[{k = a d - b c, u = a + b x, v = c + d x}, a^2/(b^2 k u) + 1/k^2 (c^2/d Log[v] + (a (k - b c))/b^2 Log[u])];
 
 (* Formula 57 *)
-IntegrateTable[1/((a_ + b_. x_)^n_ (c_ + d_. x_)^m_), x_] /; FreeQ[{a, b, c, d, n, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := With[{k = a d - b c, u = a + b x, v = c + d x}, 1/(k (m - 1)) (-1/(u^(n - 1) v^(m - 1)) - b (m + n - 2) IntegrateTable[1/(u^n v^(m - 1)), x])];
+IntegrateTable[1/((a_ + b_. x_)^n_ (c_ + d_. x_)^m_), x_] /; FreeQ[{a, b, c, d, n, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := With[{k = a d - b c, u = a + b x, v = c + d x}, 1/(k (m - 1)) (-1/(u^(n - 1) v^(m - 1)) - b (m + n - 2) Integrate`CRCRec[1/(u^n v^(m - 1)), x])];
   
 (* Formula 58 *)
 IntegrateTable[(a_ + b_. x_)/(c_ + d_. x_), x_] /; FreeQ[{a, b, c, d}, x] := With[{k = a d - b c, u = a + b x, v = c + d x}, (b x)/d + k/d^2 Log[v]];
 
 
 (* Formula 59 *)
-IntegrateTable[(a_. + b_. x_)^m_. (c_. + d_. x_)^nn_., x_] /; FreeQ[{a, b, c, d, m, nn}, x] && IntegerQ[nn] && nn < -1 := With[{k = a d - b c, u = a + b x, v = c + d x, n = -nn}, -1/(k (n - 1)) (u^(m + 1)/v^(n - 1) + b (n - m - 2) IntegrateTable[u^m/v^(n - 1), x])];
+IntegrateTable[(a_. + b_. x_)^m_. (c_. + d_. x_)^nn_., x_] /; FreeQ[{a, b, c, d, m, nn}, x] && IntegerQ[nn] && nn < -1 := With[{k = a d - b c, u = a + b x, v = c + d x, n = -nn}, -1/(k (n - 1)) (u^(m + 1)/v^(n - 1) + b (n - m - 2) Integrate`CRCRec[u^m/v^(n - 1), x])];
 
 (* Formula 60 *)
 IntegrateTable[(a_. + b_. x_^2)^-1, x_] /; FreeQ[{a, b}, x] && a b > 0 := 1/Sqrt[a b] ArcTan[(x Sqrt[a b])/a];
@@ -155,35 +155,35 @@ IntegrateTable[(a_. + b_. x_^2)^-1, x_] /; FreeQ[{a, b}, x] && a b < 0 := 1/(2 S
 IntegrateTable[x_ (a_. + b_. x_^2)^-1, x_] /; FreeQ[{a, b}, x] := 1/(2 b) Log[a + b x^2];
 
 (* Formula 64 *)
-IntegrateTable[x_^2 (a_. + b_. x_^2)^-1, x_] /; FreeQ[{a, b}, x] := x/b - a/b IntegrateTable[(a + b x^2)^-1, x];
+IntegrateTable[x_^2 (a_. + b_. x_^2)^-1, x_] /; FreeQ[{a, b}, x] := x/b - a/b Integrate`CRCRec[(a + b x^2)^-1, x];
 
 (* Formula 65 *)
-IntegrateTable[1/(a_ + b_. x_^2)^2, x_] /; FreeQ[{a, b}, x] := x/(2 a (a + b x^2)) + 1/(2 a) IntegrateTable[1/(a + b x^2), x];
+IntegrateTable[1/(a_ + b_. x_^2)^2, x_] /; FreeQ[{a, b}, x] := x/(2 a (a + b x^2)) + 1/(2 a) Integrate`CRCRec[1/(a + b x^2), x];
 
 (* Formula 66 (1/(a_^2 - b_^2 x_^2)) omitted: squared pattern constants never
    matched a numeric argument, and the integrand is already covered by
    Formula 61, `(a_. + b_. x_^2)^-1` with a b < 0. *)
 
 (* Formula 67: Mapped n+1 to m *)
-IntegrateTable[1/(a_ + b_. x_^2)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := x/(2 a (m - 1) (a + b x^2)^(m - 1)) + (2 m - 3)/(2 a (m - 1)) IntegrateTable[1/(a + b x^2)^(m - 1), x];
+IntegrateTable[1/(a_ + b_. x_^2)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := x/(2 a (m - 1) (a + b x^2)^(m - 1)) + (2 m - 3)/(2 a (m - 1)) Integrate`CRCRec[1/(a + b x^2)^(m - 1), x];
 
 (* Formula 68: Mapped m+1 to m *)
 IntegrateTable[x_/(a_ + b_. x_^2)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 := -1/(2 b (m - 1) (a + b x^2)^(m - 1));
 
 (* Formula 69: Mapped m+1 to m *)
-IntegrateTable[x_^2/(a_ + b_. x_^2)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := -x/(2 b (m - 1) (a + b x^2)^(m - 1)) + 1/(2 b (m - 1)) IntegrateTable[1/(a + b x^2)^(m - 1), x];
+IntegrateTable[x_^2/(a_ + b_. x_^2)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := -x/(2 b (m - 1) (a + b x^2)^(m - 1)) + 1/(2 b (m - 1)) Integrate`CRCRec[1/(a + b x^2)^(m - 1), x];
 
 (* Formula 70 *)
 IntegrateTable[1/(x_ (a_ + b_. x_^2)), x_] /; FreeQ[{a, b}, x] := 1/(2 a) Log[x^2/(a + b x^2)];
 
 (* Formula 71 *)
-IntegrateTable[1/(x_^2 (a_ + b_. x_^2)), x_] /; FreeQ[{a, b}, x] := -1/(a x) - b/a IntegrateTable[1/(a + b x^2), x];
+IntegrateTable[1/(x_^2 (a_ + b_. x_^2)), x_] /; FreeQ[{a, b}, x] := -1/(a x) - b/a Integrate`CRCRec[1/(a + b x^2), x];
 
 (* Formula 72: Mapped n+1 to n *)
-IntegrateTable[1/(x_ (a_ + b_. x_^2)^n_), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(2 a (n - 1) (a + b x^2)^(n - 1)) + 1/a IntegrateTable[1/(x (a + b x^2)^(n - 1)), x];
+IntegrateTable[1/(x_ (a_ + b_. x_^2)^n_), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(2 a (n - 1) (a + b x^2)^(n - 1)) + 1/a Integrate`CRCRec[1/(x (a + b x^2)^(n - 1)), x];
 
 (* Formula 73: Mapped m+1 to n *)
-IntegrateTable[1/(x_^2 (a_ + b_. x_^2)^n_), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/a IntegrateTable[1/(x^2 (a + b x^2)^(n - 1)), x] - b/a IntegrateTable[1/(a + b x^2)^n, x];
+IntegrateTable[1/(x_^2 (a_ + b_. x_^2)^n_), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/a Integrate`CRCRec[1/(x^2 (a + b x^2)^(n - 1)), x] - b/a Integrate`CRCRec[1/(a + b x^2)^n, x];
 
 
 (* Formula 74 *)
@@ -223,16 +223,16 @@ IntegrateTable[x_^3/(a_ + b_. x_^4), x_] /; FreeQ[{a, b}, x] := 1/(4 b) Log[a + 
 IntegrateTable[1/(x_ (a_ + b_. x_^n_)), x_] /; FreeQ[{a, b, n}, x] && n =!= 0 := 1/(a n) Log[x^n/(a + b x^n)];
 
 (* Formula 84: Mapped m+1 to m *)
-IntegrateTable[1/(a_ + b_. x_^n_)^m_, x_] /; FreeQ[{a, b, n, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := 1/a IntegrateTable[1/(a + b x^n)^(m - 1), x] - b/a IntegrateTable[x^n/(a + b x^n)^m, x];
+IntegrateTable[1/(a_ + b_. x_^n_)^m_, x_] /; FreeQ[{a, b, n, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := 1/a Integrate`CRCRec[1/(a + b x^n)^(m - 1), x] - b/a Integrate`CRCRec[x^n/(a + b x^n)^m, x];
 
 (* Formula 85: Mapped p+1 to p *)
-IntegrateTable[x_^m_/(a_ + b_. x_^n_)^p_, x_] /; FreeQ[{a, b, n, m, p}, x] && p =!= 1 && IntegerQ[p] && p > 1 := 1/b IntegrateTable[x^(m - n)/(a + b x^n)^(p - 1), x] - a/b IntegrateTable[x^(m - n)/(a + b x^n)^p, x];
+IntegrateTable[x_^m_/(a_ + b_. x_^n_)^p_, x_] /; FreeQ[{a, b, n, m, p}, x] && p =!= 1 && IntegerQ[p] && p > 1 := 1/b Integrate`CRCRec[x^(m - n)/(a + b x^n)^(p - 1), x] - a/b Integrate`CRCRec[x^(m - n)/(a + b x^n)^p, x];
 
 (* Formula 86: Mapped p+1 to p *)
-IntegrateTable[1/(x_^m_ (a_ + b_. x_^n_)^p_), x_] /; FreeQ[{a, b, n, m, p}, x] && p =!= 1 && IntegerQ[p] && p > 1 := 1/a IntegrateTable[1/(x^m (a + b x^n)^(p - 1)), x] - b/a IntegrateTable[1/(x^(m - n) (a + b x^n)^p), x];
+IntegrateTable[1/(x_^m_ (a_ + b_. x_^n_)^p_), x_] /; FreeQ[{a, b, n, m, p}, x] && p =!= 1 && IntegerQ[p] && p > 1 := 1/a Integrate`CRCRec[1/(x^m (a + b x^n)^(p - 1)), x] - b/a Integrate`CRCRec[1/(x^(m - n) (a + b x^n)^p), x];
 
 (* Formula 87: Form 1 *)
-IntegrateTable[x_^m_ (a_ + b_. x_^n_)^p_, x_] /; FreeQ[{a, b, n, m, p}, x] && IntegerQ[m] && IntegerQ[n] && n > 0 && m >= n && n p + m + 1 =!= 0 := 1/(b (n p + m + 1)) (x^(m - n + 1) (a + b x^n)^(p + 1) - a (m - n + 1) IntegrateTable[x^(m - n) (a + b x^n)^p, x]);
+IntegrateTable[x_^m_ (a_ + b_. x_^n_)^p_, x_] /; FreeQ[{a, b, n, m, p}, x] && IntegerQ[m] && IntegerQ[n] && n > 0 && m >= n && n p + m + 1 =!= 0 := 1/(b (n p + m + 1)) (x^(m - n + 1) (a + b x^n)^(p + 1) - a (m - n + 1) Integrate`CRCRec[x^(m - n) (a + b x^n)^p, x]);
 
 (* Formulas 88-106 (c^3 ± x^3, c^4 ± x^4 and their powers).  Squared/cubed
    pattern constants c_^3, c_^4 never matched a numeric argument.  The
@@ -244,20 +244,20 @@ IntegrateTable[x_^m_ (a_ + b_. x_^n_)^p_, x_] /; FreeQ[{a, b, n, m, p}, x] && In
    (c^3 -> c, c^6 -> c^2); their recursion bottoms out in the linear forms. *)
 
 (* Formula 89 *)
-IntegrateTable[1/(c_ + x_^3)^2, x_] /; FreeQ[c, x] := x/(3 c (c + x^3)) + 2/(3 c) IntegrateTable[1/(c + x^3), x];
-IntegrateTable[1/(c_ - x_^3)^2, x_] /; FreeQ[c, x] := x/(3 c (c - x^3)) + 2/(3 c) IntegrateTable[1/(c - x^3), x];
+IntegrateTable[1/(c_ + x_^3)^2, x_] /; FreeQ[c, x] := x/(3 c (c + x^3)) + 2/(3 c) Integrate`CRCRec[1/(c + x^3), x];
+IntegrateTable[1/(c_ - x_^3)^2, x_] /; FreeQ[c, x] := x/(3 c (c - x^3)) + 2/(3 c) Integrate`CRCRec[1/(c - x^3), x];
 
 (* Formula 90 *)
-IntegrateTable[1/(c_ + x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x/(c + x^3)^(n - 1) + (3 n - 4) IntegrateTable[1/(c + x^3)^(n - 1), x]);
-IntegrateTable[1/(c_ - x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x/(c - x^3)^(n - 1) + (3 n - 4) IntegrateTable[1/(c - x^3)^(n - 1), x]);
+IntegrateTable[1/(c_ + x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x/(c + x^3)^(n - 1) + (3 n - 4) Integrate`CRCRec[1/(c + x^3)^(n - 1), x]);
+IntegrateTable[1/(c_ - x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x/(c - x^3)^(n - 1) + (3 n - 4) Integrate`CRCRec[1/(c - x^3)^(n - 1), x]);
 
 (* Formula 92 *)
-IntegrateTable[x_/(c_ + x_^3)^2, x_] /; FreeQ[c, x] := x^2/(3 c (c + x^3)) + 1/(3 c) IntegrateTable[x/(c + x^3), x];
-IntegrateTable[x_/(c_ - x_^3)^2, x_] /; FreeQ[c, x] := x^2/(3 c (c - x^3)) + 1/(3 c) IntegrateTable[x/(c - x^3), x];
+IntegrateTable[x_/(c_ + x_^3)^2, x_] /; FreeQ[c, x] := x^2/(3 c (c + x^3)) + 1/(3 c) Integrate`CRCRec[x/(c + x^3), x];
+IntegrateTable[x_/(c_ - x_^3)^2, x_] /; FreeQ[c, x] := x^2/(3 c (c - x^3)) + 1/(3 c) Integrate`CRCRec[x/(c - x^3), x];
 
 (* Formula 93 *)
-IntegrateTable[x_/(c_ + x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x^2/(c + x^3)^(n - 1) + (3 n - 5) IntegrateTable[x/(c + x^3)^(n - 1), x]);
-IntegrateTable[x_/(c_ - x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x^2/(c - x^3)^(n - 1) + (3 n - 5) IntegrateTable[x/(c - x^3)^(n - 1), x]);
+IntegrateTable[x_/(c_ + x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x^2/(c + x^3)^(n - 1) + (3 n - 5) Integrate`CRCRec[x/(c + x^3)^(n - 1), x]);
+IntegrateTable[x_/(c_ - x_^3)^n_, x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c) (x^2/(c - x^3)^(n - 1) + (3 n - 5) Integrate`CRCRec[x/(c - x^3)^(n - 1), x]);
 
 (* Formula 95.  (An explicit n = 2 form is given alongside the general n_ rule:
    a pattern exponent `(c_ + x_^3)^n_` in a denominator does not match a
@@ -272,16 +272,16 @@ IntegrateTable[1/(x_ (c_ + x_^3)^2), x_] /; FreeQ[c, x] := 1/(3 c (c + x^3)) + 1
 IntegrateTable[1/(x_ (c_ - x_^3)^2), x_] /; FreeQ[c, x] := 1/(3 c (c - x^3)) + 1/(3 c^2) Log[x^3/(c - x^3)];
 
 (* Formula 98 *)
-IntegrateTable[1/(x_ (c_ + x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c (c + x^3)^(n - 1)) + 1/c IntegrateTable[1/(x (c + x^3)^(n - 1)), x];
-IntegrateTable[1/(x_ (c_ - x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c (c - x^3)^(n - 1)) + 1/c IntegrateTable[1/(x (c - x^3)^(n - 1)), x];
+IntegrateTable[1/(x_ (c_ + x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c (c + x^3)^(n - 1)) + 1/c Integrate`CRCRec[1/(x (c + x^3)^(n - 1)), x];
+IntegrateTable[1/(x_ (c_ - x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/(3 (n - 1) c (c - x^3)^(n - 1)) + 1/c Integrate`CRCRec[1/(x (c - x^3)^(n - 1)), x];
 
 (* Formula 99 *)
-IntegrateTable[1/(x_^2 (c_ + x_^3)), x_] /; FreeQ[c, x] := -1/(c x) - 1/c IntegrateTable[x/(c + x^3), x];
-IntegrateTable[1/(x_^2 (c_ - x_^3)), x_] /; FreeQ[c, x] := -1/(c x) + 1/c IntegrateTable[x/(c - x^3), x];
+IntegrateTable[1/(x_^2 (c_ + x_^3)), x_] /; FreeQ[c, x] := -1/(c x) - 1/c Integrate`CRCRec[x/(c + x^3), x];
+IntegrateTable[1/(x_^2 (c_ - x_^3)), x_] /; FreeQ[c, x] := -1/(c x) + 1/c Integrate`CRCRec[x/(c - x^3), x];
 
 (* Formula 100 *)
-IntegrateTable[1/(x_^2 (c_ + x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/c IntegrateTable[1/(x^2 (c + x^3)^(n - 1)), x] - 1/c IntegrateTable[x/(c + x^3)^n, x];
-IntegrateTable[1/(x_^2 (c_ - x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/c IntegrateTable[1/(x^2 (c - x^3)^(n - 1)), x] + 1/c IntegrateTable[x/(c - x^3)^n, x];
+IntegrateTable[1/(x_^2 (c_ + x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/c Integrate`CRCRec[1/(x^2 (c + x^3)^(n - 1)), x] - 1/c Integrate`CRCRec[x/(c + x^3)^n, x];
+IntegrateTable[1/(x_^2 (c_ - x_^3)^n_), x_] /; FreeQ[{c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := 1/c Integrate`CRCRec[1/(x^2 (c - x^3)^(n - 1)), x] + 1/c Integrate`CRCRec[x/(c - x^3)^n, x];
 
 (* Formula 107 (x_^3/(c_^4 ± x_^4)) omitted: the squared pattern constant never
    matched a numeric argument, and the integrand is already covered by
@@ -294,54 +294,54 @@ IntegrateTable[1/(a_ + b_. x_ + c_. x_^2), x_] /; FreeQ[{a, b, c}, x] && 4 a c -
 
 (* Formula 109 *)
 IntegrateTable[1/(a_ + b_. x_ + c_. x_^2)^2, x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    (2 c x + b)/(q X) + (2 c)/q IntegrateTable[1/X, x]];
+    (2 c x + b)/(q X) + (2 c)/q Integrate`CRCRec[1/X, x]];
 
 (* Formula 110 *)
 IntegrateTable[1/(a_ + b_. x_ + c_. x_^2)^3, x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    (2 c x + b)/q (1/(2 X^2) + (3 c)/(q X)) + (6 c^2)/q^2 IntegrateTable[1/X, x]];
+    (2 c x + b)/q (1/(2 X^2) + (3 c)/(q X)) + (6 c^2)/q^2 Integrate`CRCRec[1/X, x]];
 
 (* Formula 111: Mapped n+1 to n *)
 IntegrateTable[1/(a_ + b_. x_ + c_. x_^2)^n_, x_] /; FreeQ[{a, b, c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := With[{X = a + b x + c x^2, q = 4 a c - b^2},
-    (2 c x + b)/((n - 1) q X^(n - 1)) + (2 (2 n - 3) c)/(q (n - 1)) IntegrateTable[1/X^(n - 1), x]];
+    (2 c x + b)/((n - 1) q X^(n - 1)) + (2 (2 n - 3) c)/(q (n - 1)) Integrate`CRCRec[1/X^(n - 1), x]];
 
 (* Formula 112 *)
 IntegrateTable[x_/(a_ + b_. x_ + c_. x_^2), x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2}, 
-    1/(2 c) Log[X] - b/(2 c) IntegrateTable[1/X, x]];
+    1/(2 c) Log[X] - b/(2 c) Integrate`CRCRec[1/X, x]];
 
 (* Formula 113 *)
 IntegrateTable[x_/(a_ + b_. x_ + c_. x_^2)^2, x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    -(b x + 2 a)/(q X) - b/q IntegrateTable[1/X, x]];
+    -(b x + 2 a)/(q X) - b/q Integrate`CRCRec[1/X, x]];
 
 (* Formula 114: Mapped n+1 to n *)
 IntegrateTable[x_/(a_ + b_. x_ + c_. x_^2)^n_, x_] /; FreeQ[{a, b, c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := With[{X = a + b x + c x^2, q = 4 a c - b^2},
-    -(2 a + b x)/((n - 1) q X^(n - 1)) - (b (2 n - 3))/((n - 1) q) IntegrateTable[1/X^(n - 1), x]];
+    -(2 a + b x)/((n - 1) q X^(n - 1)) - (b (2 n - 3))/((n - 1) q) Integrate`CRCRec[1/X^(n - 1), x]];
 
 (* Formula 115 *)
 IntegrateTable[x_^2/(a_ + b_. x_ + c_. x_^2), x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2}, 
-    x/c - b/(2 c^2) Log[X] + (b^2 - 2 a c)/(2 c^2) IntegrateTable[1/X, x]];
+    x/c - b/(2 c^2) Log[X] + (b^2 - 2 a c)/(2 c^2) Integrate`CRCRec[1/X, x]];
 
 (* Formula 116 *)
 IntegrateTable[x_^2/(a_ + b_. x_ + c_. x_^2)^2, x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    ((b^2 - 2 a c) x + a b)/(c q X) + (2 a)/q IntegrateTable[1/X, x]];
+    ((b^2 - 2 a c) x + a b)/(c q X) + (2 a)/q Integrate`CRCRec[1/X, x]];
 
 (* Formula 117: Mapped n+1 to n *)
 IntegrateTable[x_^m_/(a_ + b_. x_ + c_. x_^2)^n_, x_] /; FreeQ[{a, b, c, m, n}, x] && n =!= 1 && IntegerQ[m] && m > 1 := With[{X = a + b x + c x^2},
-    -x^(m - 1)/((2 n - m - 1) c X^(n - 1)) - (n - m)*b/((2 n - m - 1) c) IntegrateTable[x^(m - 1)/X^n, x] + (m - 1)*a/((2 n - m - 1) c) IntegrateTable[x^(m - 2)/X^n, x]];
+    -x^(m - 1)/((2 n - m - 1) c X^(n - 1)) - (n - m)*b/((2 n - m - 1) c) Integrate`CRCRec[x^(m - 1)/X^n, x] + (m - 1)*a/((2 n - m - 1) c) Integrate`CRCRec[x^(m - 2)/X^n, x]];
 
 (* Formula 118 *)
-IntegrateTable[1/(x_ (a_ + b_. x_ + c_. x_^2)), x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2}, 1/(2 a) Log[x^2/X] - b/(2 a) IntegrateTable[1/X, x]];
+IntegrateTable[1/(x_ (a_ + b_. x_ + c_. x_^2)), x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2}, 1/(2 a) Log[x^2/X] - b/(2 a) Integrate`CRCRec[1/X, x]];
 
 (* Formula 119 *)
 IntegrateTable[1/(x_^2 (a_ + b_. x_ + c_. x_^2)), x_] /; FreeQ[{a, b, c}, x] := With[{X = a + b x + c x^2}, 
-    b/(2 a^2) Log[X/x^2] - 1/(a x) + (b^2/(2 a^2) - c/a) IntegrateTable[1/X, x]];
+    b/(2 a^2) Log[X/x^2] - 1/(a x) + (b^2/(2 a^2) - c/a) Integrate`CRCRec[1/X, x]];
 
 (* Formula 120: Mapped n to n-1 in denominators for smooth matching *)
 IntegrateTable[1/(x_ (a_ + b_. x_ + c_. x_^2)^n_), x_] /; FreeQ[{a, b, c, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := With[{X = a + b x + c x^2},
-    1/(2 a (n - 1) X^(n - 1)) - b/(2 a) IntegrateTable[1/X^n, x] + 1/a IntegrateTable[1/(x X^(n - 1)), x]];
+    1/(2 a (n - 1) X^(n - 1)) - b/(2 a) Integrate`CRCRec[1/X^n, x] + 1/a Integrate`CRCRec[1/(x X^(n - 1)), x]];
 
 (* Formula 121: Mapped n+1 to n for smoother general matching *)
 IntegrateTable[1/(x_^m_ (a_ + b_. x_ + c_. x_^2)^n_), x_] /; FreeQ[{a, b, c, m, n}, x] && m =!= 1 && IntegerQ[m] && m > 1 := With[{X = a + b x + c x^2},
-    -1/((m - 1) a x^(m - 1) X^(n - 1)) - ((n + m - 2) b)/((m - 1) a) IntegrateTable[1/(x^(m - 1) X^n), x] - ((2 n + m - 3) c)/((m - 1) a) IntegrateTable[1/(x^(m - 2) X^n), x]];
+    -1/((m - 1) a x^(m - 1) X^(n - 1)) - ((n + m - 2) b)/((m - 1) a) Integrate`CRCRec[1/(x^(m - 1) X^n), x] - ((2 n + m - 3) c)/((m - 1) a) Integrate`CRCRec[1/(x^(m - 2) X^n), x]];
 
 (* Formula 122 *)
 IntegrateTable[Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b}, x] := 2/(3 b) (a + b x)^(3/2);
@@ -358,13 +358,13 @@ IntegrateTable[x_^2 Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b}, x] := (2 (8 a^2 - 12
  * m -> -1/2 -> -3/2 -> ... without ever reaching the base case, recursing until
  * $RecursionLimit and emitting a spurious 1/0 as it crosses m = -3/2 (where the
  * 2 m + 3 denominator vanishes).  Guarded like its siblings (Formulas 127, 134). *)
-IntegrateTable[x_^m_ Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := 2/(b (2 m + 3)) (x^m (a + b x)^(3/2) - m a IntegrateTable[x^(m - 1) Sqrt[a + b x], x]);
+IntegrateTable[x_^m_ Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := 2/(b (2 m + 3)) (x^m (a + b x)^(3/2) - m a Integrate`CRCRec[x^(m - 1) Sqrt[a + b x], x]);
 
 (* Formula 126 *)
-IntegrateTable[Sqrt[a_ + b_. x_]/x_, x_] /; FreeQ[{a, b}, x] := 2 Sqrt[a + b x] + a IntegrateTable[1/(x Sqrt[a + b x]), x];
+IntegrateTable[Sqrt[a_ + b_. x_]/x_, x_] /; FreeQ[{a, b}, x] := 2 Sqrt[a + b x] + a Integrate`CRCRec[1/(x Sqrt[a + b x]), x];
 
 (* Formula 127 *)
-IntegrateTable[Sqrt[a_ + b_. x_]/x_^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := -1/((m - 1) a) ((a + b x)^(3/2)/x^(m - 1) + ((2 m - 5) b)/2 IntegrateTable[Sqrt[a + b x]/x^(m - 1), x]);
+IntegrateTable[Sqrt[a_ + b_. x_]/x_^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := -1/((m - 1) a) ((a + b x)^(3/2)/x^(m - 1) + ((2 m - 5) b)/2 Integrate`CRCRec[Sqrt[a + b x]/x^(m - 1), x]);
 
 (* Formula 128 *)
 IntegrateTable[1/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b}, x] := 2/b Sqrt[a + b x];
@@ -378,7 +378,7 @@ IntegrateTable[x_^2/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b}, x] := (2 (8 a^2 - 4 
 (* Formula 131.  As with Formula 125, this m -> m - 1 recursion terminates at the
  * m = 0 base case (Formula 128) only for positive integer m; a non-integer m
  * would recurse unboundedly and hit a 1/0 at m = -1/2 (vanishing 2 m + 1). *)
-IntegrateTable[x_^m_/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := 2/((2 m + 1) b) (x^m Sqrt[a + b x] - m a IntegrateTable[x^(m - 1)/Sqrt[a + b x], x]);
+IntegrateTable[x_^m_/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := 2/((2 m + 1) b) (x^m Sqrt[a + b x] - m a Integrate`CRCRec[x^(m - 1)/Sqrt[a + b x], x]);
 
 (* Formula 132 *)
 IntegrateTable[1/(x_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b}, x] && a < 0 := 2/Sqrt[-a] ArcTan[Sqrt[(a + b x)/-a]];
@@ -386,10 +386,10 @@ IntegrateTable[1/(x_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b}, x] && a < 0 := 2/S
 IntegrateTable[1/(x_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b}, x] && a > 0 := 1/Sqrt[a] Log[(Sqrt[a + b x] - Sqrt[a])/(Sqrt[a + b x] + Sqrt[a])];
 
 (* Formula 133 *)
-IntegrateTable[1/(x_^2 Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b}, x] := -Sqrt[a + b x]/(a x) - b/(2 a) IntegrateTable[1/(x Sqrt[a + b x]), x];
+IntegrateTable[1/(x_^2 Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b}, x] := -Sqrt[a + b x]/(a x) - b/(2 a) Integrate`CRCRec[1/(x Sqrt[a + b x]), x];
 
 (* Formula 134 *)
-IntegrateTable[1/(x_^n_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := -Sqrt[a + b x]/((n - 1) a x^(n - 1)) - ((2 n - 3) b)/(2 (n - 1) a) IntegrateTable[1/(x^(n - 1) Sqrt[a + b x]), x];
+IntegrateTable[1/(x_^n_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 := -Sqrt[a + b x]/((n - 1) a x^(n - 1)) - ((2 n - 3) b)/(2 (n - 1) a) Integrate`CRCRec[1/(x^(n - 1) Sqrt[a + b x]), x];
 
 (* Formula 135 & 136: Converted textbook ±n/2 to general rational power m_ *)
 IntegrateTable[(a_ + b_. x_)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= -1 := (a + b x)^(m + 1)/(b (m + 1));
@@ -397,9 +397,9 @@ IntegrateTable[(a_ + b_. x_)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= -1 := (a + 
 IntegrateTable[x_ (a_ + b_. x_)^m_, x_] /; FreeQ[{a, b, m}, x] && m =!= -1 && m =!= -2 := 1/b^2 ((a + b x)^(m + 2)/(m + 2) - a (a + b x)^(m + 1)/(m + 1));
 
 (* Formula 137 & 138: Using general rational power m_ *)
-IntegrateTable[1/(x_ (a_ + b_. x_)^m_), x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 1 := 1/a IntegrateTable[1/(x (a + b x)^(m - 1)), x] - b/a IntegrateTable[1/(a + b x)^m, x];
+IntegrateTable[1/(x_ (a_ + b_. x_)^m_), x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 1 := 1/a Integrate`CRCRec[1/(x (a + b x)^(m - 1)), x] - b/a Integrate`CRCRec[1/(a + b x)^m, x];
 
-IntegrateTable[(a_ + b_. x_)^m_/x_, x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := b IntegrateTable[(a + b x)^(m - 1), x] + a IntegrateTable[(a + b x)^(m - 1)/x, x];
+IntegrateTable[(a_ + b_. x_)^m_/x_, x_] /; FreeQ[{a, b, m}, x] && IntegerQ[m] && m > 0 := b Integrate`CRCRec[(a + b x)^(m - 1), x] + a Integrate`CRCRec[(a + b x)^(m - 1)/x, x];
 
 (* Formula 139 *)
 IntegrateTable[1/Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] && b d > 0 := 2/Sqrt[b d] ArcTanh[Sqrt[b d (a + b x) (c + d x)]/(b (c + d x))];
@@ -408,7 +408,7 @@ IntegrateTable[1/Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x
 
 (* Formula 140 *)
 IntegrateTable[Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] := With[{u = a + b x, v = c + d x, k = a d - b c}, 
-    (k + 2 b v)/(4 b d) Sqrt[u v] - k^2/(8 b d) IntegrateTable[1/Sqrt[u v], x]];
+    (k + 2 b v)/(4 b d) Sqrt[u v] - k^2/(8 b d) Integrate`CRCRec[1/Sqrt[u v], x]];
 
 (* Formula 141 *)
 (* Integral[1/((a+b x) Sqrt[(a+b x)(c+d x)]), x] = (2/k) Sqrt[(c+d x)/(a+b x)],
@@ -422,7 +422,7 @@ IntegrateTable[1/((a_ + b_. x_) Sqrt[(a_ + b_. x_) (c_ + d_. x_)]), x_] /; FreeQ
 
 (* Formula 142 *)
 IntegrateTable[x_/Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] := With[{u = a + b x, v = c + d x}, 
-    Sqrt[u v]/(b d) - (a d + b c)/(2 b d) IntegrateTable[1/Sqrt[u v], x]];
+    Sqrt[u v]/(b d) - (a d + b c)/(2 b d) Integrate`CRCRec[1/Sqrt[u v], x]];
 
 (* Formula 143 *)
 IntegrateTable[1/((c_ + d_. x_) Sqrt[(a_ + b_. x_) (c_ + d_. x_)]), x_] /; FreeQ[{a, b, c, d}, x] := With[{u = a + b x, v = c + d x, k = a d - b c}, 
@@ -430,7 +430,7 @@ IntegrateTable[1/((c_ + d_. x_) Sqrt[(a_ + b_. x_) (c_ + d_. x_)]), x_] /; FreeQ
 
 (* Formula 144 *)
 IntegrateTable[(c_ + d_. x_)/Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] := With[{u = a + b x, v = c + d x, k = a d - b c}, 
-    Sqrt[u v]/b - k/(2 b) IntegrateTable[1/Sqrt[u v], x]];
+    Sqrt[u v]/b - k/(2 b) Integrate`CRCRec[1/Sqrt[u v], x]];
 
 (* Formula 145.  Direct closed form in the ORIGINAL radical Sqrt[(c+dx)/(a+bx)]
  * (no Abs).  k = a d - b c.  The previous
@@ -448,15 +448,15 @@ IntegrateTable[Sqrt[(c_ + d_. x_)/(a_ + b_. x_)], x_] /; FreeQ[{a, b, c, d}, x] 
 
 (* Formula 146 *)
 IntegrateTable[(c_ + d_. x_)^m_ Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, c, d, m}, x] := With[{u = a + b x, v = c + d x, k = a d - b c}, 
-    1/((2 m + 3) d) (2 v^(m + 1) Sqrt[u] + k IntegrateTable[v^m/Sqrt[u], x])];
+    1/((2 m + 3) d) (2 v^(m + 1) Sqrt[u] + k Integrate`CRCRec[v^m/Sqrt[u], x])];
 
 (* Formula 147 *)
 IntegrateTable[1/((c_ + d_. x_)^m_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b, c, d, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 := With[{u = a + b x, v = c + d x, k = a d - b c},
-    -1/((m - 1) k) (Sqrt[u]/v^(m - 1) + (m - 3/2) b IntegrateTable[1/(v^(m - 1) Sqrt[u]), x])];
+    -1/((m - 1) k) (Sqrt[u]/v^(m - 1) + (m - 3/2) b Integrate`CRCRec[1/(v^(m - 1) Sqrt[u]), x])];
 
 (* Formula 148 *)
 IntegrateTable[(c_ + d_. x_)^m_/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, c, d, m}, x] && IntegerQ[m] && m > 0 := With[{u = a + b x, v = c + d x, k = a d - b c},
-    2/(b (2 m + 1)) (v^m Sqrt[u] - m k IntegrateTable[v^(m - 1)/Sqrt[u], x])];
+    2/(b (2 m + 1)) (v^m Sqrt[u] - m k Integrate`CRCRec[v^(m - 1)/Sqrt[u], x])];
 
 (* Formulas 149-190.  The squared constant a_^2 (which the matcher cannot
    bind against a numeric argument) is replaced by a single a_ bound to the
@@ -560,10 +560,10 @@ IntegrateTable[1/(x_^3 (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && TrueQ[a < 0] :=
   -1/(2 a x^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[-a]) ArcSec[x/Sqrt[-a]];
 
 (* Formula 182: Recursive reductions for positive powers *)
-IntegrateTable[x_^m_/Sqrt[x_^2 + a_], x_] /; FreeQ[{a, m}, x] && m =!= 0 && IntegerQ[m] && m > 1 := x^(m - 1)/m Sqrt[x^2 + a] - ((m - 1) a)/m IntegrateTable[x^(m - 2)/Sqrt[x^2 + a], x];
+IntegrateTable[x_^m_/Sqrt[x_^2 + a_], x_] /; FreeQ[{a, m}, x] && m =!= 0 && IntegerQ[m] && m > 1 := x^(m - 1)/m Sqrt[x^2 + a] - ((m - 1) a)/m Integrate`CRCRec[x^(m - 2)/Sqrt[x^2 + a], x];
 
 (* Formula 185: Recursive reductions for negative powers *)
-IntegrateTable[1/(x_^m_ Sqrt[x_^2 + a_]), x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 2 := -Sqrt[x^2 + a]/((m - 1) a x^(m - 1)) - (m - 2)/((m - 1) a) IntegrateTable[1/(x^(m - 2) Sqrt[x^2 + a]), x];
+IntegrateTable[1/(x_^m_ Sqrt[x_^2 + a_]), x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 2 := -Sqrt[x^2 + a]/((m - 1) a x^(m - 1)) - (m - 2)/((m - 1) a) Integrate`CRCRec[1/(x^(m - 2) Sqrt[x^2 + a]), x];
 
 (* Formula 189 & 190.  Here a_ is bound linearly from (x -+ a_), but the
    matcher still cannot verify the `a_^2` inside the radical, so the radical
@@ -663,9 +663,9 @@ IntegrateTable[1/(x_^3 (a_ - x_^2)^(3/2)), x_] /; FreeQ[a, x] :=
 
 (* Formula 217 & 220: General Reduction Rules *)
 IntegrateTable[x_^m_/Sqrt[a_ - x_^2], x_] /; FreeQ[{a, m}, x] && m =!= 0 && IntegerQ[m] && m > 1 :=
-  -x^(m - 1)/m Sqrt[a - x^2] + ((m - 1) a)/m IntegrateTable[x^(m - 2)/Sqrt[a - x^2], x];
+  -x^(m - 1)/m Sqrt[a - x^2] + ((m - 1) a)/m Integrate`CRCRec[x^(m - 2)/Sqrt[a - x^2], x];
 IntegrateTable[1/(x_^m_ Sqrt[a_ - x_^2]), x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 2 :=
-  -Sqrt[a - x^2]/((m - 1) a x^(m - 1)) + (m - 2)/((m - 1) a) IntegrateTable[1/(x^(m - 2) Sqrt[a - x^2]), x];
+  -Sqrt[a - x^2]/((m - 1) a x^(m - 1)) + (m - 2)/((m - 1) a) Integrate`CRCRec[1/(x^(m - 2) Sqrt[a - x^2]), x];
 
 (* Formula 223.  Both squared constants a_^2, b_^2 become linear a_, b_ (each
    positive), recovered via Sqrt on the RHS; a^2 > b^2 <-> a > b. *)
@@ -702,7 +702,7 @@ IntegrateTable[1/(a_ + b_. x_ + c_. x_^2)^(5/2), x_] /; FreeQ[{a, b, c}, x] :=
 IntegrateTable[1/((a_ + b_. x_ + c_. x_^2)^n_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c, n}, x] && n =!= 0 && IntegerQ[n] && n > 0 :=
   With[{q = 4 a c - b^2},
     With[{X = a + b x + c x^2, k = (4 c)/q},
-      (2 (2 c x + b) Sqrt[X])/((2 n + 1) q X^(n + 1)) + (2 k n)/(2 n + 1) IntegrateTable[1/(X^(n - 1) Sqrt[X]), x]
+      (2 (2 c x + b) Sqrt[X])/((2 n + 1) q X^(n + 1)) + (2 k n)/(2 n + 1) Integrate`CRCRec[1/(X^(n - 1) Sqrt[X]), x]
     ]
   ];
 
@@ -714,19 +714,19 @@ IntegrateTable[1/((a_ + b_. x_ + c_. x_^2)^n_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_]
 IntegrateTable[Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] :=
   With[{q = 4 a c - b^2},
     With[{X = a + b x + c x^2, k = (4 c)/q},
-      ((2 c x + b) Sqrt[X])/(4 c) + 1/(2 k) IntegrateTable[1/Sqrt[X], x]
+      ((2 c x + b) Sqrt[X])/(4 c) + 1/(2 k) Integrate`CRCRec[1/Sqrt[X], x]
     ]
   ];
 IntegrateTable[(a_ + b_. x_ + c_. x_^2)^(3/2), x_] /; FreeQ[{a, b, c}, x] :=
   With[{q = 4 a c - b^2},
     With[{X = a + b x + c x^2, k = (4 c)/q},
-      ((2 c x + b) Sqrt[X])/(8 c) (X + 3/(2 k)) + 3/(8 k^2) IntegrateTable[1/Sqrt[X], x]
+      ((2 c x + b) Sqrt[X])/(8 c) (X + 3/(2 k)) + 3/(8 k^2) Integrate`CRCRec[1/Sqrt[X], x]
     ]
   ];
 IntegrateTable[(a_ + b_. x_ + c_. x_^2)^(5/2), x_] /; FreeQ[{a, b, c}, x] :=
   With[{q = 4 a c - b^2},
     With[{X = a + b x + c x^2, k = (4 c)/q},
-      ((2 c x + b) Sqrt[X])/(12 c) (X^2 + (5 X)/(4 k) + 15/(8 k^2)) + 5/(16 k^3) IntegrateTable[1/Sqrt[X], x]
+      ((2 c x + b) Sqrt[X])/(12 c) (X^2 + (5 X)/(4 k) + 15/(8 k^2)) + 5/(16 k^3) Integrate`CRCRec[1/Sqrt[X], x]
     ]
   ];
 
@@ -734,14 +734,14 @@ IntegrateTable[(a_ + b_. x_ + c_. x_^2)^(5/2), x_] /; FreeQ[{a, b, c}, x] :=
 IntegrateTable[(a_ + b_. x_ + c_. x_^2)^n_ Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && IntegerQ[n] && n > 0 :=
   With[{q = 4 a c - b^2},
     With[{X = a + b x + c x^2, k = (4 c)/q},
-      ((2 c x + b) X^n Sqrt[X])/(4 (n + 1) c) + (2 n + 1)/(2 (n + 1) k) IntegrateTable[X^(n - 1) Sqrt[X], x]
+      ((2 c x + b) X^n Sqrt[X])/(4 (n + 1) c) + (2 n + 1)/(2 (n + 1) k) Integrate`CRCRec[X^(n - 1) Sqrt[X], x]
     ]
   ];
 
 (* Formula 234 *)
 IntegrateTable[x_/Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] := 
   With[{X = a + b x + c x^2}, 
-    Sqrt[X]/c - b/(2 c) IntegrateTable[1/Sqrt[X], x]
+    Sqrt[X]/c - b/(2 c) Integrate`CRCRec[1/Sqrt[X], x]
   ];
 
 (* Formula 235 & 236 *)
@@ -749,31 +749,31 @@ IntegrateTable[x_/(a_ + b_. x_ + c_. x_^2)^(3/2), x_] /; FreeQ[{a, b, c}, x] :=
   With[{X = a + b x + c x^2, q = 4 a c - b^2}, -(2 (b x + 2 a))/(q Sqrt[X])];
 IntegrateTable[x_/((a_ + b_. x_ + c_. x_^2)^n_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c, n}, x] && n =!= 0 := 
   With[{X = a + b x + c x^2}, 
-    -Sqrt[X]/((2 n - 1) c X^n) - b/(2 c) IntegrateTable[1/(X^n Sqrt[X]), x]
+    -Sqrt[X]/((2 n - 1) c X^n) - b/(2 c) Integrate`CRCRec[1/(X^n Sqrt[X]), x]
   ];
 
 (* Formula 237 - 239 *)
 IntegrateTable[x_^2/Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] := 
   With[{X = a + b x + c x^2}, 
-    (x/(2 c) - (3 b)/(4 c^2)) Sqrt[X] + (3 b^2 - 4 a c)/(8 c^2) IntegrateTable[1/Sqrt[X], x]
+    (x/(2 c) - (3 b)/(4 c^2)) Sqrt[X] + (3 b^2 - 4 a c)/(8 c^2) Integrate`CRCRec[1/Sqrt[X], x]
   ];
 IntegrateTable[x_^2/(a_ + b_. x_ + c_. x_^2)^(3/2), x_] /; FreeQ[{a, b, c}, x] := 
   With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    ((2 b^2 - 4 a c) x + 2 a b)/(c q Sqrt[X]) + 1/c IntegrateTable[1/Sqrt[X], x]
+    ((2 b^2 - 4 a c) x + 2 a b)/(c q Sqrt[X]) + 1/c Integrate`CRCRec[1/Sqrt[X], x]
   ];
 IntegrateTable[x_^2/((a_ + b_. x_ + c_. x_^2)^n_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c, n}, x] && n =!= 0 := 
   With[{X = a + b x + c x^2, q = 4 a c - b^2}, 
-    ((2 b^2 - 4 a c) x + 2 a b)/((2 n - 1) c q X^(n - 1) Sqrt[X]) + (4 a c + (2 n - 3) b^2)/((2 n - 1) c q) IntegrateTable[1/(X^(n - 1) Sqrt[X]), x]
+    ((2 b^2 - 4 a c) x + 2 a b)/((2 n - 1) c q X^(n - 1) Sqrt[X]) + (4 a c + (2 n - 3) b^2)/((2 n - 1) c q) Integrate`CRCRec[1/(X^(n - 1) Sqrt[X]), x]
   ];
 
 (* Formula 240 & 241 *)
 IntegrateTable[x_^3/Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] := 
   With[{X = a + b x + c x^2}, 
-    (x^2/(3 c) - (5 b x)/(12 c^2) + (5 b^2)/(8 c^3) - (2 a)/(3 c^2)) Sqrt[X] + ((3 a b)/(4 c^2) - (5 b^3)/(16 c^3)) IntegrateTable[1/Sqrt[X], x]
+    (x^2/(3 c) - (5 b x)/(12 c^2) + (5 b^2)/(8 c^3) - (2 a)/(3 c^2)) Sqrt[X] + ((3 a b)/(4 c^2) - (5 b^3)/(16 c^3)) Integrate`CRCRec[1/Sqrt[X], x]
   ];
 IntegrateTable[x_^n_/Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && n =!= 0 && IntegerQ[n] && n > 0 :=
   With[{X = a + b x + c x^2},
-    1/(n c) x^(n - 1) Sqrt[X] - ((2 n - 1) b)/(2 n c) IntegrateTable[x^(n - 1)/Sqrt[X], x] - ((n - 1) a)/(n c) IntegrateTable[x^(n - 2)/Sqrt[X], x]
+    1/(n c) x^(n - 1) Sqrt[X] - ((2 n - 1) b)/(2 n c) Integrate`CRCRec[x^(n - 1)/Sqrt[X], x] - ((n - 1) a)/(n c) Integrate`CRCRec[x^(n - 2)/Sqrt[X], x]
   ];
 
 (* Formula 242 - 245.
@@ -792,16 +792,16 @@ IntegrateTable[x_ (a_ + b_. x_ + c_. x_^2)^(3/2), x_] /; FreeQ[{a, b, c}, x] :=
     With[{X = a + b x + c x^2, k = (4 c)/q},
       X^(5/2)/(5 c)
         - (b (2 c x + b) Sqrt[X])/(16 c^2) (X + 3/(2 k))
-        - (3 b)/(16 c k^2) IntegrateTable[1/Sqrt[X], x]
+        - (3 b)/(16 c k^2) Integrate`CRCRec[1/Sqrt[X], x]
     ]
   ];
 IntegrateTable[x_ X_^n_ Sqrt[X_], x_] /; FreeQ[{a, b, c, n}, x] && IntegerQ[n] && n > 0 :=
   With[{X = a + b x + c x^2},
-    (X^(n + 1) Sqrt[X])/((2 n + 3) c) - b/(2 c) IntegrateTable[X^n Sqrt[X], x]
+    (X^(n + 1) Sqrt[X])/((2 n + 3) c) - b/(2 c) Integrate`CRCRec[X^n Sqrt[X], x]
   ];
 IntegrateTable[x_^2 Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] := 
   With[{X = a + b x + c x^2}, 
-    (x - (5 b)/(6 c)) (X Sqrt[X])/(4 c) + (5 b^2 - 4 a c)/(16 c^2) IntegrateTable[Sqrt[X], x]
+    (x - (5 b)/(6 c)) (X Sqrt[X])/(4 c) + (5 b^2 - 4 a c)/(16 c^2) Integrate`CRCRec[Sqrt[X], x]
   ];
 
 (* Formula 246 *)
@@ -812,11 +812,11 @@ IntegrateTable[1/(x_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c}, x] &
 
 (* Formula 247 - 249 *)
 IntegrateTable[1/(x_^2 Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c}, x] := 
-  With[{X = a + b x + c x^2}, -Sqrt[X]/(a x) - b/(2 a) IntegrateTable[1/(x Sqrt[X]), x]];
+  With[{X = a + b x + c x^2}, -Sqrt[X]/(a x) - b/(2 a) Integrate`CRCRec[1/(x Sqrt[X]), x]];
 IntegrateTable[Sqrt[a_ + b_. x_ + c_. x_^2]/x_, x_] /; FreeQ[{a, b, c}, x] := 
-  With[{X = a + b x + c x^2}, Sqrt[X] + b/2 IntegrateTable[1/Sqrt[X], x] + a IntegrateTable[1/(x Sqrt[X]), x]];
+  With[{X = a + b x + c x^2}, Sqrt[X] + b/2 Integrate`CRCRec[1/Sqrt[X], x] + a Integrate`CRCRec[1/(x Sqrt[X]), x]];
 IntegrateTable[Sqrt[a_ + b_. x_ + c_. x_^2]/x_^2, x_] /; FreeQ[{a, b, c}, x] := 
-  With[{X = a + b x + c x^2}, -Sqrt[X]/x + b/2 IntegrateTable[1/(x Sqrt[X]), x] + c IntegrateTable[1/Sqrt[X], x]];
+  With[{X = a + b x + c x^2}, -Sqrt[X]/x + b/2 Integrate`CRCRec[1/(x Sqrt[X]), x] + c Integrate`CRCRec[1/Sqrt[X], x]];
 
 (* Formula 250 *)
 IntegrateTable[Sqrt[2 a_ x_ - x_^2], x_] /; FreeQ[a, x] := 
@@ -828,19 +828,19 @@ IntegrateTable[1/Sqrt[2 a_ x_ - x_^2], x_] /; FreeQ[a, x] :=
 
 (* Formula 252 *)
 IntegrateTable[x_^n_ Sqrt[2 a_ x_ - x_^2], x_] /; FreeQ[{a, n}, x] && n =!= -2 && IntegerQ[n] && n > 0 :=
-  -((x^(n - 1) (2 a x - x^2)^(3/2))/(n + 2)) + ((2 n + 1) a)/(n + 2) IntegrateTable[x^(n - 1) Sqrt[2 a x - x^2], x];
+  -((x^(n - 1) (2 a x - x^2)^(3/2))/(n + 2)) + ((2 n + 1) a)/(n + 2) Integrate`CRCRec[x^(n - 1) Sqrt[2 a x - x^2], x];
 
 (* Formula 253 *)
 IntegrateTable[Sqrt[2 a_ x_ - x_^2]/x_^n_, x_] /; FreeQ[{a, n}, x] && n =!= 3/2 && IntegerQ[n] && n > 0 :=
-  (2 a x - x^2)^(3/2)/((3 - 2 n) a x^n) + (n - 3)/((2 n - 3) a) IntegrateTable[Sqrt[2 a x - x^2]/x^(n - 1), x];
+  (2 a x - x^2)^(3/2)/((3 - 2 n) a x^n) + (n - 3)/((2 n - 3) a) Integrate`CRCRec[Sqrt[2 a x - x^2]/x^(n - 1), x];
 
 (* Formula 254 *)
 IntegrateTable[x_^n_/Sqrt[2 a_ x_ - x_^2], x_] /; FreeQ[{a, n}, x] && n =!= 0 && IntegerQ[n] && n > 0 :=
-  -(x^(n - 1) Sqrt[2 a x - x^2])/n + (a (2 n - 1))/n IntegrateTable[x^(n - 1)/Sqrt[2 a x - x^2], x];
+  -(x^(n - 1) Sqrt[2 a x - x^2])/n + (a (2 n - 1))/n Integrate`CRCRec[x^(n - 1)/Sqrt[2 a x - x^2], x];
 
 (* Formula 255 *)
 IntegrateTable[1/(x_^n_ Sqrt[2 a_ x_ - x_^2]), x_] /; FreeQ[{a, n}, x] && n =!= 1/2 && IntegerQ[n] && n > 0 :=
-  Sqrt[2 a x - x^2]/(a (1 - 2 n) x^n) + (n - 1)/((2 n - 1) a) IntegrateTable[1/(x^(n - 1) Sqrt[2 a x - x^2]), x];
+  Sqrt[2 a x - x^2]/(a (1 - 2 n) x^n) + (n - 1)/((2 n - 1) a) Integrate`CRCRec[1/(x^(n - 1) Sqrt[2 a x - x^2]), x];
 
 (* Formula 256 *)
 IntegrateTable[1/(2 a_ x_ - x_^2)^(3/2), x_] /; FreeQ[a, x] := 
@@ -883,7 +883,7 @@ IntegrateTable[1/Sqrt[a_. x_^2 + c_], x_] /; FreeQ[{a, c}, x] && a > 0 :=
 
 (* Formula 263: Generalized m+1/2 exponent to general m_ *)
 IntegrateTable[(a_. x_^2 + c_)^m_, x_] /; FreeQ[{a, c, m}, x] && m =!= -1/2 && IntegerQ[m] && m > 0 :=
-  (x (a x^2 + c)^m)/(2 m + 1) + (2 m c)/(2 m + 1) IntegrateTable[(a x^2 + c)^(m - 1), x];
+  (x (a x^2 + c)^m)/(2 m + 1) + (2 m c)/(2 m + 1) Integrate`CRCRec[(a x^2 + c)^(m - 1), x];
 
 (* Formula 264 *)
 IntegrateTable[x_ (a_. x_^2 + c_)^m_, x_] /; FreeQ[{a, c, m}, x] && m =!= -1 := 
@@ -891,11 +891,11 @@ IntegrateTable[x_ (a_. x_^2 + c_)^m_, x_] /; FreeQ[{a, c, m}, x] && m =!= -1 :=
 
 (* Formula 265 *)
 IntegrateTable[(a_. x_^2 + c_)^m_/x_, x_] /; FreeQ[{a, c, m}, x] && m =!= 0 && IntegerQ[m] && m > 0 :=
-  (a x^2 + c)^m/(2 m) + c IntegrateTable[(a x^2 + c)^(m - 1)/x, x];
+  (a x^2 + c)^m/(2 m) + c Integrate`CRCRec[(a x^2 + c)^(m - 1)/x, x];
 
 (* Formula 266 *)
 IntegrateTable[1/(a_. x_^2 + c_)^m_, x_] /; FreeQ[{a, c, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 :=
-  x/((2 m - 2) c (a x^2 + c)^(m - 1)) + (2 m - 3)/((2 m - 2) c) IntegrateTable[1/(a x^2 + c)^(m - 1), x];
+  x/((2 m - 2) c (a x^2 + c)^(m - 1)) + (2 m - 3)/((2 m - 2) c) Integrate`CRCRec[1/(a x^2 + c)^(m - 1), x];
 
 (* Formula 267: Already covered structurally by 261 out of the box! *)
 
@@ -949,7 +949,7 @@ IntegrateTable[Sin[a_. x_]^4, x_] /; FreeQ[a, x] := (3 x)/8 - Sin[2 a x]/(4 a) +
 
 (* Formula 282 *)
 IntegrateTable[Sin[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 0 && IntegerQ[n] && n > 1 :=
-  -(Sin[a x]^(n - 1) Cos[a x])/(n a) + (n - 1)/n IntegrateTable[Sin[a x]^(n - 2), x];
+  -(Sin[a x]^(n - 1) Cos[a x])/(n a) + (n - 1)/n Integrate`CRCRec[Sin[a x]^(n - 2), x];
 
 (* Formula 285 *)
 IntegrateTable[Cos[a_. x_]^2, x_] /; FreeQ[a, x] := x/2 + Sin[2 a x]/(4 a);
@@ -962,27 +962,27 @@ IntegrateTable[Cos[a_. x_]^4, x_] /; FreeQ[a, x] := (3 x)/8 + Sin[2 a x]/(4 a) +
 
 (* Formula 288 *)
 IntegrateTable[Cos[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 0 && IntegerQ[n] && n > 1 :=
-  (Cos[a x]^(n - 1) Sin[a x])/(n a) + (n - 1)/n IntegrateTable[Cos[a x]^(n - 2), x];
+  (Cos[a x]^(n - 1) Sin[a x])/(n a) + (n - 1)/n Integrate`CRCRec[Cos[a x]^(n - 2), x];
 
 (* Formula 291 *)
 IntegrateTable[1/Sin[a_. x_]^2, x_] /; FreeQ[a, x] := -Cot[a x]/a;
 
 (* Formula 292 *)
 IntegrateTable[1/Sin[a_. x_]^m_, x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 2 :=
-  -Cos[a x]/(a (m - 1) Sin[a x]^(m - 1)) + (m - 2)/(m - 1) IntegrateTable[1/Sin[a x]^(m - 2), x];
+  -Cos[a x]/(a (m - 1) Sin[a x]^(m - 1)) + (m - 2)/(m - 1) Integrate`CRCRec[1/Sin[a x]^(m - 2), x];
 
 (* Formula 295 *)
 IntegrateTable[1/Cos[a_. x_]^2, x_] /; FreeQ[a, x] := Tan[a x]/a;
 
 (* Formula 296 *)
 IntegrateTable[1/Cos[a_. x_]^m_, x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 2 :=
-  Sin[a x]/(a (m - 1) Cos[a x]^(m - 1)) + (m - 2)/(m - 1) IntegrateTable[1/Cos[a x]^(m - 2), x];
+  Sin[a x]/(a (m - 1) Cos[a x]^(m - 1)) + (m - 2)/(m - 1) Integrate`CRCRec[1/Cos[a x]^(m - 2), x];
 
 (* Sec Reduction (missing from CRC tables; the reciprocal-power rules
    above only fire on 1/Cos[a x]^m, not on the Sec head).  Mirrors the
    Sech reduction; terminates at Sec[a x] (odd n) or a constant (even n). *)
 IntegrateTable[Sec[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 :=
-  (Sec[a x]^(n - 2) Tan[a x])/(a (n - 1)) + (n - 2)/(n - 1) IntegrateTable[Sec[a x]^(n - 2), x];
+  (Sec[a x]^(n - 2) Tan[a x])/(a (n - 1)) + (n - 2)/(n - 1) Integrate`CRCRec[Sec[a x]^(n - 2), x];
 
 (* Csc Reduction (missing from CRC tables; the reciprocal-power rules
    above only fire on 1/Sin[a x]^m, not on the Csc head).  The second
@@ -991,7 +991,7 @@ IntegrateTable[Sec[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 :=
    flips the recursion sign.  Terminates at Csc[a x] (odd n) or a
    constant (even n). *)
 IntegrateTable[Csc[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 :=
-  -(Csc[a x]^(n - 2) Cot[a x])/(a (n - 1)) + (n - 2)/(n - 1) IntegrateTable[Csc[a x]^(n - 2), x];
+  -(Csc[a x]^(n - 2) Cot[a x])/(a (n - 1)) + (n - 2)/(n - 1) Integrate`CRCRec[Csc[a x]^(n - 2), x];
 
 (* Formula 299 *)
 IntegrateTable[Sin[m_. x_] Sin[n_. x_], x_] /; FreeQ[{m, n}, x] && m^2 =!= n^2 := 
@@ -1021,15 +1021,15 @@ IntegrateTable[Sin[a_. x_]^m_ Cos[a_. x_], x_] /; FreeQ[{a, m}, x] && m =!= -1 :
 
 (* Formula 306 *)
 IntegrateTable[Cos[a_. x_]^m_ Sin[a_. x_]^n_, x_] /; FreeQ[{a, m, n}, x] && m + n =!= 0 && IntegerQ[m] && m > 1 :=
-  (Cos[a x]^(m - 1) Sin[a x]^(n + 1))/((m + n) a) + (m - 1)/(m + n) IntegrateTable[Cos[a x]^(m - 2) Sin[a x]^n, x];
+  (Cos[a x]^(m - 1) Sin[a x]^(n + 1))/((m + n) a) + (m - 1)/(m + n) Integrate`CRCRec[Cos[a x]^(m - 2) Sin[a x]^n, x];
 
 (* Formula 307 *)
 IntegrateTable[Cos[a_. x_]^m_/Sin[a_. x_]^n_, x_] /; FreeQ[{a, m, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  -Cos[a x]^(m + 1)/(a (n - 1) Sin[a x]^(n - 1)) - (m - n + 2)/(n - 1) IntegrateTable[Cos[a x]^m/Sin[a x]^(n - 2), x];
+  -Cos[a x]^(m + 1)/(a (n - 1) Sin[a x]^(n - 1)) - (m - n + 2)/(n - 1) Integrate`CRCRec[Cos[a x]^m/Sin[a x]^(n - 2), x];
 
 (* Formula 308 *)
 IntegrateTable[Sin[a_. x_]^m_/Cos[a_. x_]^n_, x_] /; FreeQ[{a, m, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  Sin[a x]^(m - 1)/(a (n - 1) Cos[a x]^(n - 1)) - (m - n + 2)/(n - 1) IntegrateTable[Sin[a x]^m/Cos[a x]^(n - 2), x];
+  Sin[a x]^(m - 1)/(a (n - 1) Cos[a x]^(n - 1)) - (m - n + 2)/(n - 1) Integrate`CRCRec[Sin[a x]^m/Cos[a x]^(n - 2), x];
 
 (* Mixed tangent/secant and cotangent/cosecant powers.  Mathilda canonicalises
    the Formula 307/308 quotients into these heads: Sin^m/Cos^n -> Tan^m Sec^(n-m)
@@ -1043,9 +1043,9 @@ IntegrateTable[Tan[a_. x_] Sec[a_. x_]^n_., x_] /; FreeQ[{a, n}, x] && IntegerQ[
 IntegrateTable[Cot[a_. x_] Csc[a_. x_]^n_., x_] /; FreeQ[{a, n}, x] && IntegerQ[n] :=
   -Csc[a x]^n/(a n);
 IntegrateTable[Tan[a_. x_]^m_Integer Sec[a_. x_]^n_., x_] /; FreeQ[{a, m, n}, x] && IntegerQ[n] && m > 1 :=
-  Tan[a x]^(m - 1) Sec[a x]^n/(a (m + n - 1)) - (m - 1)/(m + n - 1) IntegrateTable[Tan[a x]^(m - 2) Sec[a x]^n, x];
+  Tan[a x]^(m - 1) Sec[a x]^n/(a (m + n - 1)) - (m - 1)/(m + n - 1) Integrate`CRCRec[Tan[a x]^(m - 2) Sec[a x]^n, x];
 IntegrateTable[Cot[a_. x_]^m_Integer Csc[a_. x_]^n_., x_] /; FreeQ[{a, m, n}, x] && IntegerQ[n] && m > 1 :=
-  -Cot[a x]^(m - 1) Csc[a x]^n/(a (m + n - 1)) - (m - 1)/(m + n - 1) IntegrateTable[Cot[a x]^(m - 2) Csc[a x]^n, x];
+  -Cot[a x]^(m - 1) Csc[a x]^n/(a (m + n - 1)) - (m - 1)/(m + n - 1) Integrate`CRCRec[Cot[a x]^(m - 2) Csc[a x]^n, x];
 
 (* Formula 309 *)
 IntegrateTable[Sin[a_. x_]/Cos[a_. x_]^2, x_] /; FreeQ[a, x] := Sec[a x]/a;
@@ -1066,7 +1066,7 @@ IntegrateTable[1/(Sin[a_. x_] Cos[a_. x_]^2), x_] /; FreeQ[a, x] :=
 
 (* Formula 314 *)
 IntegrateTable[1/(Sin[a_. x_] Cos[a_. x_]^n_), x_] /; FreeQ[{a, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  1/(a (n - 1) Cos[a x]^(n - 1)) + IntegrateTable[1/(Sin[a x] Cos[a x]^(n - 2)), x];
+  1/(a (n - 1) Cos[a x]^(n - 1)) + Integrate`CRCRec[1/(Sin[a x] Cos[a x]^(n - 2)), x];
 
 (* Formula 315 *)
 IntegrateTable[1/(Sin[a_. x_]^2 Cos[a_. x_]), x_] /; FreeQ[a, x] := 
@@ -1077,7 +1077,7 @@ IntegrateTable[1/(Sin[a_. x_]^2 Cos[a_. x_]^2), x_] /; FreeQ[a, x] := -2/a Cot[2
 
 (* Formula 317 *)
 IntegrateTable[1/(Sin[a_. x_]^m_ Cos[a_. x_]^n_), x_] /; FreeQ[{a, m, n}, x] && m =!= 1 && IntegerQ[m] && m > 1 :=
-  -(1/(a (m - 1) Sin[a x]^(m - 1) Cos[a x]^(n - 1))) + (m + n - 2)/(m - 1) IntegrateTable[1/(Sin[a x]^(m - 2) Cos[a x]^n), x];
+  -(1/(a (m - 1) Sin[a x]^(m - 1) Cos[a x]^(n - 1))) + (m + n - 2)/(m - 1) Integrate`CRCRec[1/(Sin[a x]^(m - 2) Cos[a x]^n), x];
 
 (* Formulas 312-317 keyed on the Csc / Sec HEADS.  Mathilda canonicalises
    1/Sin -> Csc and 1/Cos -> Sec, so the reciprocal `1/(Sin^m Cos^n)` forms
@@ -1087,9 +1087,9 @@ IntegrateTable[1/(Sin[a_. x_]^m_ Cos[a_. x_]^n_), x_] /; FreeQ[{a, m, n}, x] && 
    hyperbolic Csch/Sech analogue.  Terminate at Csc Sec or single Sec^n/Csc^n. *)
 IntegrateTable[Csc[a_. x_] Sec[a_. x_], x_] /; FreeQ[a, x] := Log[Tan[a x]]/a;
 IntegrateTable[Csc[a_. x_] Sec[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 :=
-  Sec[a x]^(n - 1)/(a (n - 1)) + IntegrateTable[Csc[a x] Sec[a x]^(n - 2), x];
+  Sec[a x]^(n - 1)/(a (n - 1)) + Integrate`CRCRec[Csc[a x] Sec[a x]^(n - 2), x];
 IntegrateTable[Csc[a_. x_]^m_Integer Sec[a_. x_]^n_Integer, x_] /; FreeQ[{a, m, n}, x] && m > 1 :=
-  -(Csc[a x]^(m - 1) Sec[a x]^(n - 1))/(a (m - 1)) + (m + n - 2)/(m - 1) IntegrateTable[Csc[a x]^(m - 2) Sec[a x]^n, x];
+  -(Csc[a x]^(m - 1) Sec[a x]^(n - 1))/(a (m - 1)) + (m + n - 2)/(m - 1) Integrate`CRCRec[Csc[a x]^(m - 2) Sec[a x]^n, x];
 
 (* Formula 318 *)
 IntegrateTable[Sin[a_ + b_. x_], x_] /; FreeQ[{a, b}, x] := -Cos[a + b x]/b;
@@ -1163,15 +1163,15 @@ IntegrateTable[Sin[a_. x_]/(1 - Sin[a_. x_])^2, x_] /; FreeQ[a, x] :=
 
 (* Formula 339 *)
 IntegrateTable[Sin[x_]/(a_ + b_. Sin[x_]), x_] /; FreeQ[{a, b}, x] := 
-  x/b - a/b IntegrateTable[1/(a + b Sin[x]), x];
+  x/b - a/b Integrate`CRCRec[1/(a + b Sin[x]), x];
 
 (* Formula 340 *)
 IntegrateTable[1/(Sin[x_] (a_ + b_. Sin[x_])), x_] /; FreeQ[{a, b}, x] := 
-  1/a Log[Tan[x/2]] - b/a IntegrateTable[1/(a + b Sin[x]), x];
+  1/a Log[Tan[x/2]] - b/a Integrate`CRCRec[1/(a + b Sin[x]), x];
 
 (* Formula 341 *)
 IntegrateTable[1/(a_ + b_. Sin[x_])^2, x_] /; FreeQ[{a, b}, x] && a^2 =!= b^2 := 
-  (b Cos[x])/((a^2 - b^2) (a + b Sin[x])) + a/(a^2 - b^2) IntegrateTable[1/(a + b Sin[x]), x];
+  (b Cos[x])/((a^2 - b^2) (a + b Sin[x])) + a/(a^2 - b^2) Integrate`CRCRec[1/(a + b Sin[x]), x];
 
 (* Formula 342 & 343 *)
 IntegrateTable[1/(a_ + b_ Sin[c_. x_]^2), x_] /; FreeQ[{a, b, c}, x] && Not[TrueQ[b < 0]] :=
@@ -1207,19 +1207,19 @@ IntegrateTable[Cos[a_. x_]/(1 - Cos[a_. x_])^2, x_] /; FreeQ[a, x] :=
 
 (* Formula 352 *)
 IntegrateTable[Cos[x_]/(a_ + b_. Cos[x_]), x_] /; FreeQ[{a, b}, x] := 
-  x/b - a/b IntegrateTable[1/(a + b Cos[x]), x];
+  x/b - a/b Integrate`CRCRec[1/(a + b Cos[x]), x];
 
 (* Formula 353 *)
 IntegrateTable[1/(Cos[x_] (a_ + b_. Cos[x_])), x_] /; FreeQ[{a, b}, x] := 
-  1/a Log[Tan[x/2 + Pi/4]] - b/a IntegrateTable[1/(a + b Cos[x]), x];
+  1/a Log[Tan[x/2 + Pi/4]] - b/a Integrate`CRCRec[1/(a + b Cos[x]), x];
 
 (* Formula 354 *)
 IntegrateTable[1/(a_ + b_. Cos[x_])^2, x_] /; FreeQ[{a, b}, x] && a^2 =!= b^2 := 
-  (b Sin[x])/((b^2 - a^2) (a + b Cos[x])) - a/(b^2 - a^2) IntegrateTable[1/(a + b Cos[x]), x];
+  (b Sin[x])/((b^2 - a^2) (a + b Cos[x])) - a/(b^2 - a^2) Integrate`CRCRec[1/(a + b Cos[x]), x];
 
 (* Formula 355 *)
 IntegrateTable[Cos[x_]/(a_ + b_. Cos[x_])^2, x_] /; FreeQ[{a, b}, x] && a^2 =!= b^2 := 
-  (a Sin[x])/((a^2 - b^2) (a + b Cos[x])) - b/(a^2 - b^2) IntegrateTable[1/(a + b Cos[x]), x];
+  (a Sin[x])/((a^2 - b^2) (a + b Cos[x])) - b/(a^2 - b^2) Integrate`CRCRec[1/(a + b Cos[x]), x];
 
 (* Formula 356 (1/(a_^2 + b_^2 - 2 a_ b_ Cos[c x])) omitted: the squared/product
    pattern constants never matched a numeric argument, and once expanded the
@@ -1309,7 +1309,7 @@ IntegrateTable[x_^3 Sin[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 374: General Reduction *)
 IntegrateTable[x_^m_ Sin[a_. x_], x_] /; FreeQ[{a, m}, x] && m > 0 := 
-  -(x^m Cos[a x]/a) + m/a IntegrateTable[x^(m - 1) Cos[a x], x];
+  -(x^m Cos[a x]/a) + m/a Integrate`CRCRec[x^(m - 1) Cos[a x], x];
 
 (* Formula 375 *)
 IntegrateTable[x_ Cos[a_. x_], x_] /; FreeQ[a, x] := 
@@ -1325,7 +1325,7 @@ IntegrateTable[x_^3 Cos[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 378: General Reduction *)
 IntegrateTable[x_^m_ Cos[a_. x_], x_] /; FreeQ[{a, m}, x] && m > 0 := 
-  x^m Sin[a x]/a - m/a IntegrateTable[x^(m - 1) Sin[a x], x];
+  x^m Sin[a x]/a - m/a Integrate`CRCRec[x^(m - 1) Sin[a x], x];
 
 (* Formula 381 *)
 IntegrateTable[x_ Sin[a_. x_]^2, x_] /; FreeQ[a, x] := 
@@ -1360,11 +1360,11 @@ IntegrateTable[Cos[a_. x_]/x_, x_] /; FreeQ[a, x] := CosIntegral[a x];
 
 (* Formula 387: Reduction for Negative Powers *)
 IntegrateTable[Sin[a_. x_]/x_^m_, x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 :=
-  -Sin[a x]/((m - 1) x^(m - 1)) + a/(m - 1) IntegrateTable[Cos[a x]/x^(m - 1), x];
+  -Sin[a x]/((m - 1) x^(m - 1)) + a/(m - 1) Integrate`CRCRec[Cos[a x]/x^(m - 1), x];
 
 (* Formula 388: Reduction for Negative Powers *)
 IntegrateTable[Cos[a_. x_]/x_^m_, x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 :=
-  -Cos[a x]/((m - 1) x^(m - 1)) - a/(m - 1) IntegrateTable[Sin[a x]/x^(m - 1), x];
+  -Cos[a x]/((m - 1) x^(m - 1)) - a/(m - 1) Integrate`CRCRec[Sin[a x]/x^(m - 1), x];
 
 (* Formula 389 *)
 IntegrateTable[x_/(1 + Sin[a_. x_]), x_] /; FreeQ[a, x] := 
@@ -1450,7 +1450,7 @@ IntegrateTable[Tan[a_. x_]^4, x_] /; FreeQ[a, x] :=
 
 (* Formula 405 *)
 IntegrateTable[Tan[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  Tan[a x]^(n - 1)/(a (n - 1)) - IntegrateTable[Tan[a x]^(n - 2), x];
+  Tan[a x]^(n - 1)/(a (n - 1)) - Integrate`CRCRec[Tan[a x]^(n - 2), x];
 
 (* Formula 406 *)
 IntegrateTable[Cot[a_. x_]^2, x_] /; FreeQ[a, x] := 
@@ -1466,7 +1466,7 @@ IntegrateTable[Cot[a_. x_]^4, x_] /; FreeQ[a, x] :=
 
 (* Formula 409 *)
 IntegrateTable[Cot[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  -Cot[a x]^(n - 1)/(a (n - 1)) - IntegrateTable[Cot[a x]^(n - 2), x];
+  -Cot[a x]^(n - 1)/(a (n - 1)) - Integrate`CRCRec[Cot[a x]^(n - 2), x];
 
 (* Formula 410 *)
 IntegrateTable[x_/Sin[a_. x_]^2, x_] /; FreeQ[a, x] := 
@@ -1474,7 +1474,7 @@ IntegrateTable[x_/Sin[a_. x_]^2, x_] /; FreeQ[a, x] :=
 
 (* Formula 411 *)
 IntegrateTable[x_/Sin[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 1 && n =!= 2 && IntegerQ[n] && n > 2 :=
-  -(x Cos[a x])/(a (n - 1) Sin[a x]^(n - 1)) - 1/(a^2 (n - 1) (n - 2) Sin[a x]^(n - 2)) + (n - 2)/(n - 1) IntegrateTable[x/Sin[a x]^(n - 2), x];
+  -(x Cos[a x])/(a (n - 1) Sin[a x]^(n - 1)) - 1/(a^2 (n - 1) (n - 2) Sin[a x]^(n - 2)) + (n - 2)/(n - 1) Integrate`CRCRec[x/Sin[a x]^(n - 2), x];
 
 (* Formula 412 *)
 IntegrateTable[x_/Cos[a_. x_]^2, x_] /; FreeQ[a, x] := 
@@ -1482,7 +1482,7 @@ IntegrateTable[x_/Cos[a_. x_]^2, x_] /; FreeQ[a, x] :=
 
 (* Formula 413 *)
 IntegrateTable[x_/Cos[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 1 && n =!= 2 && IntegerQ[n] && n > 2 :=
-  (x Sin[a x])/(a (n - 1) Cos[a x]^(n - 1)) - 1/(a^2 (n - 1) (n - 2) Cos[a x]^(n - 2)) + (n - 2)/(n - 1) IntegrateTable[x/Cos[a x]^(n - 2), x];
+  (x Sin[a x])/(a (n - 1) Cos[a x]^(n - 1)) - 1/(a^2 (n - 1) (n - 2) Cos[a x]^(n - 2)) + (n - 2)/(n - 1) Integrate`CRCRec[x/Cos[a x]^(n - 2), x];
 
 (* Formulas 410-413 keyed on the Csc / Sec HEADS: Mathilda folds x/Sin^n into
    x Csc^n, so the reciprocal forms above never match.  Even n closes on the
@@ -1491,11 +1491,11 @@ IntegrateTable[x_/Cos[a_. x_]^n_, x_] /; FreeQ[{a, n}, x] && n =!= 1 && n =!= 2 
 IntegrateTable[x_ Csc[a_. x_]^2, x_] /; FreeQ[a, x] :=
   -x Cot[a x]/a + Log[Sin[a x]]/a^2;
 IntegrateTable[x_ Csc[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 2 :=
-  -x Cot[a x] Csc[a x]^(n - 2)/(a (n - 1)) - Csc[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) IntegrateTable[x Csc[a x]^(n - 2), x];
+  -x Cot[a x] Csc[a x]^(n - 2)/(a (n - 1)) - Csc[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) Integrate`CRCRec[x Csc[a x]^(n - 2), x];
 IntegrateTable[x_ Sec[a_. x_]^2, x_] /; FreeQ[a, x] :=
   x Tan[a x]/a + Log[Cos[a x]]/a^2;
 IntegrateTable[x_ Sec[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 2 :=
-  x Tan[a x] Sec[a x]^(n - 2)/(a (n - 1)) - Sec[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) IntegrateTable[x Sec[a x]^(n - 2), x];
+  x Tan[a x] Sec[a x]^(n - 2)/(a (n - 1)) - Sec[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) Integrate`CRCRec[x Sec[a x]^(n - 2), x];
 
 (* Formulas 414-421.  The squared coefficient b_^2 (which never matched a numeric
    argument) is bound linearly as b_ and recovered via Sqrt[b]; a_ is the
@@ -1573,11 +1573,11 @@ IntegrateTable[x_ ArcCos[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 439 *)
 IntegrateTable[x_^n_ ArcSin[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcSin[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/Sqrt[1 - a^2 x^2], x];
+  x^(n + 1)/(n + 1) ArcSin[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/Sqrt[1 - a^2 x^2], x];
 
 (* Formula 440 *)
 IntegrateTable[x_^n_ ArcCos[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcCos[a x] + a/(n + 1) IntegrateTable[x^(n + 1)/Sqrt[1 - a^2 x^2], x];
+  x^(n + 1)/(n + 1) ArcCos[a x] + a/(n + 1) Integrate`CRCRec[x^(n + 1)/Sqrt[1 - a^2 x^2], x];
 
 (* Formula 441 *)
 IntegrateTable[x_ ArcTan[a_. x_], x_] /; FreeQ[a, x] := 
@@ -1585,7 +1585,7 @@ IntegrateTable[x_ ArcTan[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 442 *)
 IntegrateTable[x_^n_ ArcTan[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcTan[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/(1 + a^2 x^2), x];
+  x^(n + 1)/(n + 1) ArcTan[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/(1 + a^2 x^2), x];
 
 (* Formula 443 *)
 IntegrateTable[x_ ArcCot[a_. x_], x_] /; FreeQ[a, x] := 
@@ -1593,7 +1593,7 @@ IntegrateTable[x_ ArcCot[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 444 *)
 IntegrateTable[x_^n_ ArcCot[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcCot[a x] + a/(n + 1) IntegrateTable[x^(n + 1)/(1 + a^2 x^2), x];
+  x^(n + 1)/(n + 1) ArcCot[a x] + a/(n + 1) Integrate`CRCRec[x^(n + 1)/(1 + a^2 x^2), x];
 
 (* Formula 445 *)
 IntegrateTable[ArcSin[a_. x_]/x_^2, x_] /; FreeQ[a, x] := 
@@ -1631,7 +1631,7 @@ IntegrateTable[ArcSin[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] &&
 (* recurrence term vanishes (coefficient n - 1 = 0), so odd powers bottom out   *)
 (* cleanly without a separate n = 1 rule. *)
 IntegrateTable[x_^n_. ArcSin[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && c === 1 && a === -b^2 && IntegerQ[n] && n > 0 :=
-  -(x^(n - 1)/(n (-a))) Sqrt[1 + a x^2] ArcSin[Sqrt[-a] x] + x^n/(n^2 Sqrt[-a]) + (n - 1)/(n (-a)) IntegrateTable[(x^(n - 2) ArcSin[Sqrt[-a] x])/Sqrt[1 + a x^2], x];
+  -(x^(n - 1)/(n (-a))) Sqrt[1 + a x^2] ArcSin[Sqrt[-a] x] + x^n/(n^2 Sqrt[-a]) + (n - 1)/(n (-a)) Integrate`CRCRec[(x^(n - 2) ArcSin[Sqrt[-a] x])/Sqrt[1 + a x^2], x];
 
 (* Formula 455 *)
 IntegrateTable[ArcCos[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] && c === 1 && a === -b^2 :=
@@ -1639,7 +1639,7 @@ IntegrateTable[ArcCos[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] &&
 
 (* Formula 456 *)
 IntegrateTable[x_^n_. ArcCos[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && c === 1 && a === -b^2 && IntegerQ[n] && n > 0 :=
-  -(x^(n - 1)/(n (-a))) Sqrt[1 + a x^2] ArcCos[Sqrt[-a] x] - x^n/(n^2 Sqrt[-a]) + (n - 1)/(n (-a)) IntegrateTable[(x^(n - 2) ArcCos[Sqrt[-a] x])/Sqrt[1 + a x^2], x];
+  -(x^(n - 1)/(n (-a))) Sqrt[1 + a x^2] ArcCos[Sqrt[-a] x] - x^n/(n^2 Sqrt[-a]) + (n - 1)/(n (-a)) Integrate`CRCRec[(x^(n - 2) ArcCos[Sqrt[-a] x])/Sqrt[1 + a x^2], x];
 
 (* Formula 457 *)
 IntegrateTable[ArcTan[b_. x_]/(c_ + a_. x_^2), x_] /; FreeQ[{a, b, c}, x] && c === 1 && a === b^2 :=
@@ -1655,7 +1655,7 @@ IntegrateTable[x_ ArcSec[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 460 *)
 IntegrateTable[x_^n_ ArcSec[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcSec[a x] - 1/(n + 1) IntegrateTable[x^n/Sqrt[a^2 x^2 - 1], x];
+  x^(n + 1)/(n + 1) ArcSec[a x] - 1/(n + 1) Integrate`CRCRec[x^n/Sqrt[a^2 x^2 - 1], x];
 
 (* Formula 461 *)
 IntegrateTable[ArcSec[a_. x_]/x_^2, x_] /; FreeQ[a, x] := 
@@ -1667,7 +1667,7 @@ IntegrateTable[x_ ArcCsc[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 463 *)
 IntegrateTable[x_^n_ ArcCsc[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcCsc[a x] + 1/(n + 1) IntegrateTable[x^n/Sqrt[a^2 x^2 - 1], x];
+  x^(n + 1)/(n + 1) ArcCsc[a x] + 1/(n + 1) Integrate`CRCRec[x^n/Sqrt[a^2 x^2 - 1], x];
 
 (* Formula 464 *)
 IntegrateTable[ArcCsc[a_. x_]/x_^2, x_] /; FreeQ[a, x] :=
@@ -1727,11 +1727,11 @@ IntegrateTable[x_ ArcCosh[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 439h *)
 IntegrateTable[x_^n_ ArcSinh[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
-  x^(n + 1)/(n + 1) ArcSinh[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/Sqrt[1 + a^2 x^2], x];
+  x^(n + 1)/(n + 1) ArcSinh[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/Sqrt[1 + a^2 x^2], x];
 
 (* Formula 440h *)
 IntegrateTable[x_^n_ ArcCosh[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
-  x^(n + 1)/(n + 1) ArcCosh[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/Sqrt[a^2 x^2 - 1], x];
+  x^(n + 1)/(n + 1) ArcCosh[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/Sqrt[a^2 x^2 - 1], x];
 
 (* Formula 441h *)
 IntegrateTable[x_ ArcTanh[a_. x_], x_] /; FreeQ[a, x] :=
@@ -1739,7 +1739,7 @@ IntegrateTable[x_ ArcTanh[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 442h *)
 IntegrateTable[x_^n_ ArcTanh[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
-  x^(n + 1)/(n + 1) ArcTanh[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/(1 - a^2 x^2), x];
+  x^(n + 1)/(n + 1) ArcTanh[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/(1 - a^2 x^2), x];
 
 (* Formula 443h *)
 IntegrateTable[x_ ArcCoth[a_. x_], x_] /; FreeQ[a, x] :=
@@ -1747,7 +1747,7 @@ IntegrateTable[x_ ArcCoth[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 444h *)
 IntegrateTable[x_^n_ ArcCoth[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
-  x^(n + 1)/(n + 1) ArcCoth[a x] - a/(n + 1) IntegrateTable[x^(n + 1)/(1 - a^2 x^2), x];
+  x^(n + 1)/(n + 1) ArcCoth[a x] - a/(n + 1) Integrate`CRCRec[x^(n + 1)/(1 - a^2 x^2), x];
 
 (* Formula 445h *)
 IntegrateTable[ArcSinh[a_. x_]/x_^2, x_] /; FreeQ[a, x] :=
@@ -1779,7 +1779,7 @@ IntegrateTable[ArcSinh[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] &
 
 (* Formula 454h *)
 IntegrateTable[x_^n_. ArcSinh[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && c === 1 && a === b^2 && IntegerQ[n] && n > 0 :=
-  (x^(n - 1)/(n a)) Sqrt[1 + a x^2] ArcSinh[Sqrt[a] x] - x^n/(n^2 Sqrt[a]) - (n - 1)/(n a) IntegrateTable[(x^(n - 2) ArcSinh[Sqrt[a] x])/Sqrt[1 + a x^2], x];
+  (x^(n - 1)/(n a)) Sqrt[1 + a x^2] ArcSinh[Sqrt[a] x] - x^n/(n^2 Sqrt[a]) - (n - 1)/(n a) Integrate`CRCRec[(x^(n - 2) ArcSinh[Sqrt[a] x])/Sqrt[1 + a x^2], x];
 
 (* Formula 455h *)
 IntegrateTable[ArcCosh[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] && c === -1 && a === b^2 :=
@@ -1787,7 +1787,7 @@ IntegrateTable[ArcCosh[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c}, x] &
 
 (* Formula 456h *)
 IntegrateTable[x_^n_. ArcCosh[b_. x_]/Sqrt[c_ + a_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && c === -1 && a === b^2 && IntegerQ[n] && n > 0 :=
-  (x^(n - 1)/(n a)) Sqrt[a x^2 - 1] ArcCosh[Sqrt[a] x] - x^n/(n^2 Sqrt[a]) + (n - 1)/(n a) IntegrateTable[(x^(n - 2) ArcCosh[Sqrt[a] x])/Sqrt[a x^2 - 1], x];
+  (x^(n - 1)/(n a)) Sqrt[a x^2 - 1] ArcCosh[Sqrt[a] x] - x^n/(n^2 Sqrt[a]) + (n - 1)/(n a) Integrate`CRCRec[(x^(n - 2) ArcCosh[Sqrt[a] x])/Sqrt[a x^2 - 1], x];
 
 (* Formula 457h *)
 IntegrateTable[ArcTanh[b_. x_]/(c_ + a_. x_^2), x_] /; FreeQ[{a, b, c}, x] && c === 1 && a === -b^2 :=
@@ -1803,7 +1803,7 @@ IntegrateTable[x_ ArcSech[a_. x_], x_] /; FreeQ[a, x] :=
 
 (* Formula 460h *)
 IntegrateTable[x_^n_ ArcSech[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
-  x^(n + 1)/(n + 1) ArcSech[a x] + 1/(n + 1) IntegrateTable[x^n/Sqrt[1 - a^2 x^2], x];
+  x^(n + 1)/(n + 1) ArcSech[a x] + 1/(n + 1) Integrate`CRCRec[x^n/Sqrt[1 - a^2 x^2], x];
 
 (* Formula 461h *)
 IntegrateTable[ArcSech[a_. x_]/x_^2, x_] /; FreeQ[a, x] :=
@@ -1821,7 +1821,7 @@ IntegrateTable[x_ ArcCsch[a_. x_], x_] /; FreeQ[a, x] :=
    audit ArcCsch#2). *)
 IntegrateTable[x_^n_ ArcCsch[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 :=
   x^(n + 1)/(n + 1) ArcCsch[a x] +
-    Sqrt[1 + a^2 x^2]/(a x Sqrt[1 + 1/(a^2 x^2)] (n + 1)) IntegrateTable[x^n/Sqrt[1 + a^2 x^2], x];
+    Sqrt[1 + a^2 x^2]/(a x Sqrt[1 + 1/(a^2 x^2)] (n + 1)) Integrate`CRCRec[x^n/Sqrt[1 + a^2 x^2], x];
 
 (* Formula 464h, valid on both sides of 0 (the table's Sqrt[1 + a^2 x^2]/x
    is a Sqrt[1 + 1/(a^2 x^2)] for a x > 0 only; audit ArcCsch#2). *)
@@ -1862,11 +1862,11 @@ IntegrateTable[1/(x_ Log[x_]^n_), x_] /; FreeQ[n, x] && n =!= 1 :=
 
 (* Formula 475 *)
 IntegrateTable[x_^m_/Log[x_]^n_, x_] /; FreeQ[{m, n}, x] && n =!= 1 && IntegerQ[n] && n > 1 :=
-  x^(m + 1)/((1 - n) Log[x]^(n - 1)) + (m + 1)/(n - 1) IntegrateTable[x^m/Log[x]^(n - 1), x];
+  x^(m + 1)/((1 - n) Log[x]^(n - 1)) + (m + 1)/(n - 1) Integrate`CRCRec[x^m/Log[x]^(n - 1), x];
 
 (* Formula 476 *)
 IntegrateTable[x_^m_ Log[x_]^n_, x_] /; FreeQ[{m, n}, x] && IntegerQ[n] && n > 0 :=
-  (x^(m + 1) Log[x]^n)/(m + 1) - n/(m + 1) IntegrateTable[x^m Log[x]^(n - 1), x];
+  (x^(m + 1) Log[x]^n)/(m + 1) - n/(m + 1) Integrate`CRCRec[x^m Log[x]^(n - 1), x];
 
 (* Formula 477 *)
 IntegrateTable[x_^p_ Cos[b_. Log[x_]], x_] /; FreeQ[{p, b}, x] := 
@@ -1905,7 +1905,7 @@ IntegrateTable[Log[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] && b^2 - 
 (* Formula 487 *)
 IntegrateTable[x_^n_ Log[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c, n}, x] && n =!= -1 := 
   With[{X = a + b x + c x^2}, 
-    x^(n + 1)/(n + 1) Log[X] - (2 c)/(n + 1) IntegrateTable[x^(n + 2)/X, x] - b/(n + 1) IntegrateTable[x^(n + 1)/X, x]
+    x^(n + 1)/(n + 1) Log[X] - (2 c)/(n + 1) Integrate`CRCRec[x^(n + 2)/X, x] - b/(n + 1) Integrate`CRCRec[x^(n + 1)/X, x]
   ];
 
 (* Formulas 488-495.  These rules matched a squared constant as `a_^2`,
@@ -1943,7 +1943,7 @@ IntegrateTable[x_ Log[x_ + Sqrt[x_^2 + a_]], x_] /; FreeQ[a, x] :=
 (* Formula 493 (m = -1 excluded: the 1/(m + 1) is 1/0 there, and the integral of
    Log[x + Sqrt[x^2 + a]]/x is not elementary; it returned Indeterminate) *)
 IntegrateTable[x_^m_ Log[x_ + Sqrt[x_^2 + a_]], x_] /; FreeQ[{a, m}, x] && m =!= -1 :=
-  x^(m + 1)/(m + 1) Log[x + Sqrt[x^2 + a]] - 1/(m + 1) IntegrateTable[x^(m + 1)/Sqrt[x^2 + a], x];
+  x^(m + 1)/(m + 1) Log[x + Sqrt[x^2 + a]] - 1/(m + 1) Integrate`CRCRec[x^(m + 1)/Sqrt[x^2 + a], x];
 
 (* Formula 494 *)
 IntegrateTable[Log[x_ + Sqrt[x_^2 + a_]]/x_^2, x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] :=
@@ -1967,15 +1967,15 @@ IntegrateTable[x_ E^(a_. x_), x_] /; FreeQ[a, x] := E^(a x)/a^2 (a x - 1);
 
 (* Formula 501: Recursive reduction *)
 IntegrateTable[x_^m_ E^(a_. x_), x_] /; FreeQ[{a, m}, x] && m > 0 := 
-  (x^m E^(a x))/a - m/a IntegrateTable[x^(m - 1) E^(a x), x];
+  (x^m E^(a x))/a - m/a Integrate`CRCRec[x^(m - 1) E^(a x), x];
 
 (* Formula 503 *)
 IntegrateTable[E^(a_. x_)/x_^m_, x_] /; FreeQ[{a, m}, x] && m =!= 1 && IntegerQ[m] && m > 1 :=
-  1/(1 - m) E^(a x)/x^(m - 1) + a/(m - 1) IntegrateTable[E^(a x)/x^(m - 1), x];
+  1/(1 - m) E^(a x)/x^(m - 1) + a/(m - 1) Integrate`CRCRec[E^(a x)/x^(m - 1), x];
 
 (* Formula 504 *)
 IntegrateTable[E^(a_. x_) Log[x_], x_] /; FreeQ[a, x] := 
-  (E^(a x) Log[x])/a - 1/a IntegrateTable[E^(a x)/x, x];
+  (E^(a x) Log[x])/a - 1/a Integrate`CRCRec[E^(a x)/x, x];
 
 (* Formula 505 *)
 IntegrateTable[1/(1 + E^x_), x_] := 
@@ -2050,27 +2050,27 @@ IntegrateTable[E^(a_. x_) Cos[b_. x_] Sin[b_. x_ + c_], x_] /; FreeQ[{a, b, c}, 
 
 (* Formula 522 *)
 IntegrateTable[E^(a_. x_) Sin[b_. x_]^n_, x_] /; FreeQ[{a, b, n}, x] && n =!= 0 && IntegerQ[n] && n > 1 :=
-  1/(a^2 + n^2 b^2) (E^(a x) Sin[b x]^(n - 1) (a Sin[b x] - n b Cos[b x]) + n (n - 1) b^2 IntegrateTable[E^(a x) Sin[b x]^(n - 2), x]);
+  1/(a^2 + n^2 b^2) (E^(a x) Sin[b x]^(n - 1) (a Sin[b x] - n b Cos[b x]) + n (n - 1) b^2 Integrate`CRCRec[E^(a x) Sin[b x]^(n - 2), x]);
 
 (* Formula 523 *)
 IntegrateTable[E^(a_. x_) Cos[b_. x_]^n_, x_] /; FreeQ[{a, b, n}, x] && n =!= 0 && IntegerQ[n] && n > 1 :=
-  1/(a^2 + n^2 b^2) (E^(a x) Cos[b x]^(n - 1) (a Cos[b x] + n b Sin[b x]) + n (n - 1) b^2 IntegrateTable[E^(a x) Cos[b x]^(n - 2), x]);
+  1/(a^2 + n^2 b^2) (E^(a x) Cos[b x]^(n - 1) (a Cos[b x] + n b Sin[b x]) + n (n - 1) b^2 Integrate`CRCRec[E^(a x) Cos[b x]^(n - 2), x]);
 
 (* Formula 524 *)
 IntegrateTable[x_^m_ E^x_ Sin[x_], x_] /; FreeQ[m, x] && m > 0 := 
-  1/2 x^m E^x (Sin[x] - Cos[x]) - m/2 IntegrateTable[x^(m - 1) E^x Sin[x], x] + m/2 IntegrateTable[x^(m - 1) E^x Cos[x], x];
+  1/2 x^m E^x (Sin[x] - Cos[x]) - m/2 Integrate`CRCRec[x^(m - 1) E^x Sin[x], x] + m/2 Integrate`CRCRec[x^(m - 1) E^x Cos[x], x];
 
 (* Formula 525 *)
 IntegrateTable[x_^m_ E^(a_. x_) Sin[b_. x_], x_] /; FreeQ[{a, b, m}, x] && m > 0 := 
-  (x^m E^(a x) (a Sin[b x] - b Cos[b x]))/(a^2 + b^2) - m/(a^2 + b^2) IntegrateTable[x^(m - 1) E^(a x) (a Sin[b x] - b Cos[b x]), x];
+  (x^m E^(a x) (a Sin[b x] - b Cos[b x]))/(a^2 + b^2) - m/(a^2 + b^2) Integrate`CRCRec[x^(m - 1) E^(a x) (a Sin[b x] - b Cos[b x]), x];
 
 (* Formula 526 *)
 IntegrateTable[x_^m_ E^x_ Cos[x_], x_] /; FreeQ[m, x] && m > 0 := 
-  1/2 x^m E^x (Sin[x] + Cos[x]) - m/2 IntegrateTable[x^(m - 1) E^x Sin[x], x] - m/2 IntegrateTable[x^(m - 1) E^x Cos[x], x];
+  1/2 x^m E^x (Sin[x] + Cos[x]) - m/2 Integrate`CRCRec[x^(m - 1) E^x Sin[x], x] - m/2 Integrate`CRCRec[x^(m - 1) E^x Cos[x], x];
 
 (* Formula 527 *)
 IntegrateTable[x_^m_ E^(a_. x_) Cos[b_. x_], x_] /; FreeQ[{a, b, m}, x] && m > 0 := 
-  (x^m E^(a x) (a Cos[b x] + b Sin[b x]))/(a^2 + b^2) - m/(a^2 + b^2) IntegrateTable[x^(m - 1) E^(a x) (a Cos[b x] + b Sin[b x]), x];
+  (x^m E^(a x) (a Cos[b x] + b Sin[b x]))/(a^2 + b^2) - m/(a^2 + b^2) Integrate`CRCRec[x^(m - 1) E^(a x) (a Cos[b x] + b Sin[b x]), x];
 
 (* Formula 528 (E^(a x) Cos^m Sin^n) was left as a truncated, RHS-less
    statement in the CRC port and never fired; removed rather than kept as dead
@@ -2097,10 +2097,10 @@ IntegrateTable[E^(a_. x_) Sinh[b_. x_], x_] /; FreeQ[{a, b}, x] && b === -a :=
   -E^(2 a x)/(4 a) + x/2;
 IntegrateTable[E^(a_. x_) Sinh[b_. x_]^n_, x_] /; FreeQ[{a, b, n}, x] && IntegerQ[n] && n > 1 && a^2 =!= n^2 b^2 :=
   (E^(a x) Sinh[b x]^(n - 1) (a Sinh[b x] - n b Cosh[b x]))/(a^2 - n^2 b^2) +
-  (n (n - 1) b^2)/(a^2 - n^2 b^2) IntegrateTable[E^(a x) Sinh[b x]^(n - 2), x];
+  (n (n - 1) b^2)/(a^2 - n^2 b^2) Integrate`CRCRec[E^(a x) Sinh[b x]^(n - 2), x];
 IntegrateTable[E^(a_. x_) Cosh[b_. x_]^n_, x_] /; FreeQ[{a, b, n}, x] && IntegerQ[n] && n > 1 && a^2 =!= n^2 b^2 :=
   (E^(a x) Cosh[b x]^(n - 1) (a Cosh[b x] - n b Sinh[b x]))/(a^2 - n^2 b^2) -
-  (n (n - 1) b^2)/(a^2 - n^2 b^2) IntegrateTable[E^(a x) Cosh[b x]^(n - 2), x];
+  (n (n - 1) b^2)/(a^2 - n^2 b^2) Integrate`CRCRec[E^(a x) Cosh[b x]^(n - 2), x];
 
 (* Formula 534 - 539 *)
 (* Single-function bases generalised to argument a x (the CRC originals bound a
@@ -2125,9 +2125,9 @@ IntegrateTable[x_ Cosh[a_. x_], x_] /; FreeQ[a, x] := x Sinh[a x]/a - Cosh[a x]/
 
 (* Formula 541 & 543 (generalised to argument a x) *)
 IntegrateTable[x_^n_ Sinh[a_. x_], x_] /; FreeQ[{a, n}, x] && n > 0 :=
-  x^n Cosh[a x]/a - n/a IntegrateTable[x^(n - 1) Cosh[a x], x];
+  x^n Cosh[a x]/a - n/a Integrate`CRCRec[x^(n - 1) Cosh[a x], x];
 IntegrateTable[x_^n_ Cosh[a_. x_], x_] /; FreeQ[{a, n}, x] && n > 0 :=
-  x^n Sinh[a x]/a - n/a IntegrateTable[x^(n - 1) Sinh[a x], x];
+  x^n Sinh[a x]/a - n/a Integrate`CRCRec[x^(n - 1) Sinh[a x], x];
 
 (* Polynomial x Sinh^m / Cosh^m (hyperbolic analogues of circular Formulas
    381-386).  Derived by the power-reduction Sinh^2 = (Cosh 2ax - 1)/2,
@@ -2157,11 +2157,11 @@ IntegrateTable[x_ Cosh[a_. x_]^3, x_] /; FreeQ[a, x] :=
 IntegrateTable[x_ Csch[a_. x_]^2, x_] /; FreeQ[a, x] :=
   -x Coth[a x]/a + Log[Sinh[a x]]/a^2;
 IntegrateTable[x_ Csch[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 2 :=
-  -x Coth[a x] Csch[a x]^(n - 2)/(a (n - 1)) - Csch[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) - (n - 2)/(n - 1) IntegrateTable[x Csch[a x]^(n - 2), x];
+  -x Coth[a x] Csch[a x]^(n - 2)/(a (n - 1)) - Csch[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) - (n - 2)/(n - 1) Integrate`CRCRec[x Csch[a x]^(n - 2), x];
 IntegrateTable[x_ Sech[a_. x_]^2, x_] /; FreeQ[a, x] :=
   x Tanh[a x]/a - Log[Cosh[a x]]/a^2;
 IntegrateTable[x_ Sech[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 2 :=
-  x Tanh[a x] Sech[a x]^(n - 2)/(a (n - 1)) + Sech[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) IntegrateTable[x Sech[a x]^(n - 2), x];
+  x Tanh[a x] Sech[a x]^(n - 2)/(a (n - 1)) + Sech[a x]^(n - 2)/(a^2 (n - 1) (n - 2)) + (n - 2)/(n - 1) Integrate`CRCRec[x Sech[a x]^(n - 2), x];
 
 (* Formula 544 & 545 (generalised to argument a x) *)
 IntegrateTable[Sech[a_. x_] Tanh[a_. x_], x_] /; FreeQ[a, x] := -Sech[a x]/a;
@@ -2191,7 +2191,7 @@ IntegrateTable[Sinh[a_. x_]^m_ Cosh[a_. x_], x_] /; FreeQ[{a, m}, x] && m =!= -1
 
 (* Formula 547 (generalised to argument a x) *)
 IntegrateTable[Sinh[a_. x_]^m_Integer Cosh[a_. x_]^n_Integer, x_] /; FreeQ[{a, m, n}, x] && m + n =!= 0 && n > 1 :=
-  (Sinh[a x]^(m + 1) Cosh[a x]^(n - 1))/((m + n) a) + (n - 1)/(m + n) IntegrateTable[Sinh[a x]^m Cosh[a x]^(n - 2), x];
+  (Sinh[a x]^(m + 1) Cosh[a x]^(n - 1))/((m + n) a) + (n - 1)/(m + n) Integrate`CRCRec[Sinh[a x]^m Cosh[a x]^(n - 2), x];
 
 (* Hyperbolic reciprocal-product reductions, keyed on the Csch / Sech HEADS.
    Mathilda canonicalises 1/Sinh -> Csch and 1/Cosh -> Sech, so the CRC
@@ -2202,33 +2202,33 @@ IntegrateTable[Sinh[a_. x_]^m_Integer Cosh[a_. x_]^n_Integer, x_] /; FreeQ[{a, m
    Terminate at Csch Sech (odd m and n) or the single-head Sech^n / Csch^n. *)
 IntegrateTable[Csch[a_. x_] Sech[a_. x_], x_] /; FreeQ[a, x] := Log[Tanh[a x]]/a;
 IntegrateTable[Csch[a_. x_] Sech[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 :=
-  Sech[a x]^(n - 1)/(a (n - 1)) + IntegrateTable[Csch[a x] Sech[a x]^(n - 2), x];
+  Sech[a x]^(n - 1)/(a (n - 1)) + Integrate`CRCRec[Csch[a x] Sech[a x]^(n - 2), x];
 IntegrateTable[Csch[a_. x_]^m_Integer Sech[a_. x_]^n_Integer, x_] /; FreeQ[{a, m, n}, x] && m > 1 :=
-  -(Csch[a x]^(m - 1) Sech[a x]^(n - 1))/(a (m - 1)) - (m + n - 2)/(m - 1) IntegrateTable[Csch[a x]^(m - 2) Sech[a x]^n, x];
+  -(Csch[a x]^(m - 1) Sech[a x]^(n - 1))/(a (m - 1)) - (m + n - 2)/(m - 1) Integrate`CRCRec[Csch[a x]^(m - 2) Sech[a x]^n, x];
 
 (* Formula 550 *)
 IntegrateTable[Tanh[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  -Tanh[a x]^(n - 1)/(a (n - 1)) + IntegrateTable[Tanh[a x]^(n - 2), x];
+  -Tanh[a x]^(n - 1)/(a (n - 1)) + Integrate`CRCRec[Tanh[a x]^(n - 2), x];
 
 (* Formula 554 *)
 IntegrateTable[Coth[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  -Coth[a x]^(n - 1)/(a (n - 1)) + IntegrateTable[Coth[a x]^(n - 2), x];
+  -Coth[a x]^(n - 1)/(a (n - 1)) + Integrate`CRCRec[Coth[a x]^(n - 2), x];
 
 (* Sinh Reduction (missing from CRC tables) *)
 IntegrateTable[Sinh[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  (Sinh[a x]^(n - 1) Cosh[a x])/(a n) - (n - 1)/n IntegrateTable[Sinh[a x]^(n - 2), x];
+  (Sinh[a x]^(n - 1) Cosh[a x])/(a n) - (n - 1)/n Integrate`CRCRec[Sinh[a x]^(n - 2), x];
 
 (* Cosh Reduction (missing from CRC tables) *)
 IntegrateTable[Cosh[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  (Cosh[a x]^(n - 1) Sinh[a x])/(a n) + (n - 1)/n IntegrateTable[Cosh[a x]^(n - 2), x];
+  (Cosh[a x]^(n - 1) Sinh[a x])/(a n) + (n - 1)/n Integrate`CRCRec[Cosh[a x]^(n - 2), x];
 
 (* Sech Reduction (missing from CRC tables) *)
 IntegrateTable[Sech[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  (Sech[a x]^(n - 2) Tanh[a x])/(a (n - 1)) + (n - 2)/(n - 1) IntegrateTable[Sech[a x]^(n - 2), x];
+  (Sech[a x]^(n - 2) Tanh[a x])/(a (n - 1)) + (n - 2)/(n - 1) Integrate`CRCRec[Sech[a x]^(n - 2), x];
 
 (* Csch Reduction (missing from CRC tables) *)
 IntegrateTable[Csch[a_. x_]^n_Integer, x_] /; FreeQ[{a, n}, x] && n > 1 := 
-  -(Csch[a x]^(n - 2) Coth[a x])/(a (n - 1)) - (n - 2)/(n - 1) IntegrateTable[Csch[a x]^(n - 2), x];
+  -(Csch[a x]^(n - 2) Coth[a x])/(a (n - 1)) - (n - 2)/(n - 1) Integrate`CRCRec[Csch[a x]^(n - 2), x];
 
 (* Mixed Tanh/Sech and Coth/Csch powers — hyperbolic analogues of the Tan/Sec
    and Cot/Csc reductions above; the canonical form of Sinh^m/Cosh^n and
@@ -2241,9 +2241,9 @@ IntegrateTable[Tanh[a_. x_] Sech[a_. x_]^n_., x_] /; FreeQ[{a, n}, x] && Integer
 IntegrateTable[Coth[a_. x_] Csch[a_. x_]^n_., x_] /; FreeQ[{a, n}, x] && IntegerQ[n] :=
   -Csch[a x]^n/(a n);
 IntegrateTable[Tanh[a_. x_]^m_Integer Sech[a_. x_]^n_., x_] /; FreeQ[{a, m, n}, x] && IntegerQ[n] && m > 1 :=
-  -Tanh[a x]^(m - 1) Sech[a x]^n/(a (m + n - 1)) + (m - 1)/(m + n - 1) IntegrateTable[Tanh[a x]^(m - 2) Sech[a x]^n, x];
+  -Tanh[a x]^(m - 1) Sech[a x]^n/(a (m + n - 1)) + (m - 1)/(m + n - 1) Integrate`CRCRec[Tanh[a x]^(m - 2) Sech[a x]^n, x];
 IntegrateTable[Coth[a_. x_]^m_Integer Csch[a_. x_]^n_., x_] /; FreeQ[{a, m, n}, x] && IntegerQ[n] && m > 1 :=
-  -Coth[a x]^(m - 1) Csch[a x]^n/(a (m + n - 1)) + (m - 1)/(m + n - 1) IntegrateTable[Coth[a x]^(m - 2) Csch[a x]^n, x];
+  -Coth[a x]^(m - 1) Csch[a x]^n/(a (m + n - 1)) + (m - 1)/(m + n - 1) Integrate`CRCRec[Coth[a x]^(m - 2) Csch[a x]^n, x];
 
 (* Formula 556 - 558 *)
 IntegrateTable[Sinh[m_. x_] Sinh[n_. x_], x_] /; FreeQ[{m, n}, x] && m^2 =!= n^2 :=
@@ -2274,8 +2274,24 @@ IntegrateTable[x_ BesselI[0, x_], x_] := x BesselI[1, x];
 
 SetAttributes[IntegrateTable, {Protected}];
 
-(* Public wrapper.  The C dispatcher treats either head
-   (Integrate`CRCTable or IntegrateTable) as a "no rule matched" signal. *)
-Integrate`CRCTable[f_, x_] := IntegrateTable[f, x];
-SetAttributes[Integrate`CRCTable, {Protected}];
+(* Recursion bound.  Every recursive call a rule's right-hand side makes goes
+   through Integrate`CRCRec, which counts the nesting depth (a Block, so the
+   count unwinds with the evaluation) and gives up past 256 levels: the whole
+   lookup is then a decline, with Integrate`CRCTable::depth.  Each reduction
+   rule carries an index guard that makes it terminate (IntegerQ[n] && n > 1,
+   ...), so the bound is defence in depth against a rule that escapes that
+   audit; without it a divergent rule would run to $RecursionLimit, whose
+   overflow degrades every later cascade stage.  A sum of n terms recurses n
+   levels deep through the Plus rule, so the bound is generous. *)
+Integrate`CRCDepth = 0;
+Integrate`CRCTable::depth = "rule recursion exceeded `1` levels; the table has a divergent rule for this integrand.";
+Integrate`CRCRec[f_, x_] := If[Integrate`CRCDepth >= 256,
+  Message[Integrate`CRCTable::depth, 256]; Throw[$Failed, "Integrate`CRCDepth"],
+  Block[{Integrate`CRCDepth = Integrate`CRCDepth + 1}, IntegrateTable[f, x]]];
+
+(* Public wrapper.  The C dispatcher treats either head (Integrate`CRCTable or
+   IntegrateTable) left in the answer as a "no rule matched" signal, and
+   $Failed as a decline. *)
+Integrate`CRCTable[f_, x_] := Catch[Integrate`CRCRec[f, x], "Integrate`CRCDepth"];
+SetAttributes[{Integrate`CRCTable, Integrate`CRCRec}, {Protected}];
 

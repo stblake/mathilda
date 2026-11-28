@@ -4818,11 +4818,15 @@ pay nothing for the table.
 Every recursive rule in the table carries an `IntegerQ[index] && index
 > base` (or `< base`) guard sufficient to guarantee termination via
 first-principles analysis of the reduction direction.  Without these
-guards rules such as Formula 49 (the `1/(x^2 - c^2)^n` reduction)
-would diverge on negative or non-integer `n`.  As defence-in-depth,
-the C dispatcher caps CRC-rule recursion depth at 256 levels and
-emits `Integrate`CRCTable::depth` rather than locking up on any rule
-that escapes the audit.
+guards rules such as Formula 67 (the `1/(a + b x^2)^m` reduction, guarded
+`IntegerQ[m] && m > 1`) would diverge on negative or non-integer `m`.  As
+defence in depth, every recursive call a rule makes goes through
+`Integrate`CRCRec`, which counts the nesting depth of `IntegrateTable`
+itself (a `Block`, so the count unwinds with the evaluation) and, past 256
+levels, emits `Integrate`CRCTable::depth` and abandons the lookup (a
+decline) rather than running into `$RecursionLimit`.  (Until 2026-11-28 the
+cap counted re-entries into the C stage only, which the table's own
+recursion never makes, so it bounded nothing.)
 
 The table covers the inverse-trig and inverse-hyperbolic families
 (Formulas 427–464 and their `427h`–`464h` analogs) among many others.

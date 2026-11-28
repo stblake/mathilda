@@ -5,7 +5,7 @@
  *  - Cascade routing: rational integrand goes through BronsteinRational, an
  *    elementary one through the transcendental Risch stage, an explicit CRCTable call
  *    survives without infinite-looping on the formerly-divergent
- *    inputs (Formula 49 family).
+ *    inputs (the 1/(a + b x^2)^m reduction, Formula 67).
  *  - Method option: strict passthrough; unknown method bubbles back
  *    with Integrate::method.
  *  - Termination: pathological inputs that would have looped under
@@ -94,11 +94,11 @@ static void test_method_invalid(void) {
 }
 
 static void test_crctable_termination(void) {
-    /* These integrands match the LHS of Formula 49 (line 119 in the
-     * CRC .m file) with non-positive integer exponents — the
-     * pre-2026-05-15 rule would have spun forever.  With the
-     * IntegerQ + bound guard added in this change, each call must
-     * return promptly. */
+    /* These integrands match the LHS of the 1/(a + b x^2)^m reduction
+     * (Formula 67; the c^2-squared Formula 49 that first diverged here was
+     * removed) with non-positive integer exponents -- the pre-2026-05-15
+     * rule would have spun forever.  With the IntegerQ + bound guard each
+     * call must return promptly. */
     double t1 = elapsed_seconds(
         "Integrate[1/(x^2 - 1)^(-3), x, Method -> \"CRCTable\"]");
     double t2 = elapsed_seconds(
@@ -108,11 +108,11 @@ static void test_crctable_termination(void) {
 
     /* A correct termination guard returns within a few hundred
      * milliseconds even at REPL warm-up.  Allow 5s wall-clock as a
-     * very generous ceiling — Formula 49's old form would lock the
+     * very generous ceiling -- the unguarded form would lock the
      * REPL indefinitely. */
-    ASSERT_MSG(t1 < 5.0, "Formula 49 (n=-3) took %.2fs (>5s) — likely diverging.", t1);
-    ASSERT_MSG(t2 < 5.0, "Formula 49 (n=-5) took %.2fs (>5s) — likely diverging.", t2);
-    ASSERT_MSG(t3 < 5.0, "Formula 49 (n=-7) took %.2fs (>5s) — likely diverging.", t3);
+    ASSERT_MSG(t1 < 5.0, "Formula 67 (m=-3) took %.2fs (>5s) — likely diverging.", t1);
+    ASSERT_MSG(t2 < 5.0, "Formula 67 (m=-5) took %.2fs (>5s) — likely diverging.", t2);
+    ASSERT_MSG(t3 < 5.0, "Formula 67 (m=-7) took %.2fs (>5s) — likely diverging.", t3);
 }
 
 static void test_crctable_reciprocal_sqrt_branch(void) {
@@ -142,6 +142,17 @@ static void test_crctable_reciprocal_sqrt_branch(void) {
     assert_eval_eq(
         "Abs[N[(D[Integrate[1/Sqrt[1 + Sin[x]], x, Method -> \"CRCTable\"], x]"
         " - 1/Sqrt[1 + Sin[x]]) /. x -> 8.0]] < 0.000001", "True", 0);
+}
+
+/* The CRC rule recursion is bounded inside the table (Integrate`CRCRec): a
+ * deep but finite reduction still closes. */
+static void test_crctable_recursion_bound(void) {
+    assert_eval_eq("Head[Integrate[Sin[x]^31, x, Method -> \"CRCTable\"]] =!= Integrate", "True", 0);
+    assert_eval_eq("Head[Integrate[Sec[x]^25, x, Method -> \"CRCTable\"]] =!= Integrate", "True", 0);
+    assert_eval_eq("Integrate`CRCDepth", "0", 0);
+    /* past the bound a recursive call gives up: the lookup is a decline */
+    assert_eval_eq("Quiet[Block[{Integrate`CRCDepth = 256}, "
+                   "Catch[Integrate`CRCRec[x^2, x], \"Integrate`CRCDepth\"]]]", "$Failed", 0);
 }
 
 static void test_arctanh_real_branch(void) {
@@ -516,6 +527,7 @@ void test_integrate_dispatch(void) {
     TEST(test_method_invalid);
     TEST(test_crctable_termination);
     TEST(test_crctable_reciprocal_sqrt_branch);
+    TEST(test_crctable_recursion_bound);
     TEST(test_crctable_secant_cosecant_powers);
     TEST(test_crctable_trig_power_family);
     TEST(test_crctable_hyperbolic_products);

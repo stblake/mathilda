@@ -1284,9 +1284,9 @@ static Expr* try_exp_rewrite(Expr* f, Expr* x) {
 }
 
 /* Stage 3: CRC integral table.  Loaded from disk on first invocation
- * (lazy) so unaffected sessions pay nothing for it. */
-#define MAX_CRC_DEPTH 256
-static int crc_depth = 0;
+ * (lazy) so unaffected sessions pay nothing for it.  The table bounds its own
+ * rule recursion (Integrate`CRCRec, 256 levels); see
+ * src/internal/CRCMathTablesIntegrals.m. */
 static MthLazyLoad crc_load;        /* attempt state; see mathilda_lazy_due */
 static bool crc_load_succeeded  = false;
 
@@ -1326,17 +1326,15 @@ static Expr* try_crctable(Expr* f, Expr* x) {
     crc_lazy_load();
     if (!crc_load_succeeded) return NULL;
 
-    if (crc_depth >= MAX_CRC_DEPTH) {
-        mth_message("Integrate`CRCTable", "depth",
-            "rule recursion exceeded %d levels; "
-            "the table has a divergent rule for this integrand.",
-            MAX_CRC_DEPTH);
+    Expr* result = call_stage("Integrate`CRCTable", f, x);
+    if (!result) return NULL;
+
+    /* $Failed: the table declined -- a rule recursed past the table's depth
+     * bound. */
+    if (result->type == EXPR_SYMBOL && result->data.symbol.name == SYM_DollarFailed) {
+        expr_free(result);
         return NULL;
     }
-    crc_depth++;
-    Expr* result = call_stage("Integrate`CRCTable", f, x);
-    crc_depth--;
-    if (!result) return NULL;
 
     /* "Failed" sentinels: either the public head is unresolved (no
      * rule matched the CRCTable wrapper) or the internal IntegrateTable
