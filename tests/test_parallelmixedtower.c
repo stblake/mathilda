@@ -469,6 +469,23 @@ static void test_parametric_conic(void) {
                 "w^2 + b - 2 Sqrt[-b c^2] w/c, w]] === Expand[w^2 + b - 2 Sqrt[-b c^2] w/c]", "True");
 }
 
+/* Repeated Part II integrations hold no memory.  $analyses and $AnsatzColMemo
+ * were session-wide memos keyed by the descent's own scratch symbols (and, for
+ * $analyses, a fresh "sp<n>" key per SPAnalyse), so they grew on every call;
+ * they are now scoped to one top-level descent (pmtDescent).  Their keys' Unique
+ * symbols, and the capture-avoiding renames of Function[names, ...] (names$N),
+ * are reclaimed with them.  Sqrt[x + Log[x]] also passes through
+ * rt_cherry_dilog, whose degree test leaked its Together/Numerator result. */
+static void test_repeated_calls_hold_no_memory(void) {
+    assert_eval_leak_free("Integrate[Sqrt[x + Log[x]], x]");
+    assert_eval_leak_free("Integrate[Sqrt[x + Log[x]], x, Method -> \"ParallelMixedTower\"]");
+    assert_eval_leak_free("Integrate[Sqrt[x + E^x], x, Method -> \"ParallelMixedTower\"]");
+    assert_symbols_stable("Integrate[1/Sqrt[Log[x]], x, Method -> \"ParallelMixedTower\"]", 4);
+    assert_symbols_stable("Integrate[x/(1 + x^4)^(1/3), x]", 4);
+    assert_symbols_stable("Integrate[Sqrt[1 + E^x], x, Method -> \"ParallelMixedTower\"]", 4);
+    assert_eval_eq("Length[Names[\"ParallelMixed`Private`names$*\"]]", "0", 0);
+}
+
 static void test_recursion_overflow_declines(void) {
     assert_eval("ParallelMixed`Private`boom[n_] := 1 + ParallelMixed`Private`boom[n + 1]; "
                 "ClearAll[ParallelMixed`Private`VanishingDenominator]; "
@@ -795,6 +812,7 @@ void test_parallelmixedtower(void) {
     TEST(test_kummer_pieces_through_trager);
     TEST(test_kernel_and_conic_power_substitution);
     TEST(test_parametric_conic);
+    TEST(test_repeated_calls_hold_no_memory);
     TEST(test_recursion_overflow_declines);   /* last: redefines a package helper */
 
     printf("All ParallelMixedTower tests passed!\n");

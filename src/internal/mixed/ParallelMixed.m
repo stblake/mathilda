@@ -248,6 +248,24 @@ Can[e_] := Module[{atoms, fd, u},
 
 (* $analyses: the once-per-integrand analyses of iPIM (Steps 1--14 of Algorithm 4), keyed by Hash[{f0, T}] *)
 $analyses = <||>;
+(* pmtDescent[body]: body, with the per-integration memos scoped to ONE
+   top-level descent: $analyses, $AnsatzColMemo, $ClassifyMemo (below) and
+   logrewrite.m's $lrRZF.  They exist to share work between the rungs and
+   sub-calls of one integration; their keys carry the descent's own scratch
+   symbols (the radical's y, the tower generators, Module locals) -- directly,
+   or through a Hash of them -- and, for $analyses, a fresh "sp<n>" per
+   SPAnalyse, so no later integration can ever hit them.  Kept for the session
+   they grew on every Integrate call that reached Part II (20+ symbols and
+   ~1 KB of analyses per call, never released).  The outermost entry (either surface
+   form, or IntegrateSurfaceSpecial) opens the scope; a nested entry shares it.
+   Block restores (and so frees) the memos on every exit path, a Throw or an
+   abort included.  $CanFieldMemo stays session-wide: it is keyed by the
+   integrand's CONSTANT atoms only (Sqrt[2], Root objects), so it is a bounded
+   cache of number fields that later integrals reuse, not per-call state. *)
+SetAttributes[pmtDescent, HoldAll];
+pmtDescent[body_] := If[TrueQ[$pmtInDescent], body,
+  Block[{$pmtInDescent = True, $analyses = <||>, $AnsatzColMemo = <||>,
+          $ClassifyMemo = <||>, $lrRZF = <||>}, body]];
 (* Padd[u, v], Pscale[s, u], Pmul[u, v, q], Pdiv[u, v, q]
    Arithmetic in L = K(y), y^2 = q, on pairs {a, b} = a + b y.
      Padd     componentwise sum;
@@ -3268,7 +3286,7 @@ pmtConfirmCertificate[f_, x_Symbol, r_] := Module[{c, ks},
   If[c, r, {"failed", "non-elementarity not independently confirmed (tower generators not proven independent)", Rest[r]}]];
 
 ParallelIntegrateMixed[integrand0_, x_Symbol, opts : OptionsPattern[]] :=
-  pmtConfirmCertificate[integrand0, x, pmtSurfaceBody[integrand0, x, opts]];
+  pmtDescent[pmtConfirmCertificate[integrand0, x, pmtSurfaceBody[integrand0, x, opts]]];
 
 pmtSurfaceBody::usage = "pmtSurfaceBody[integrand, x, opts] is the body of the surface entry ParallelIntegrateMixed[integrand, x, opts] before its certificate confirmation (pmtConfirmCertificate).";
 pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Check[Module[{bt, T, fpair, back, Y, res, surf, ok, sgn, den, branchUnit, surfC, fac, red, ownR, ks, integrand = integrand0},
@@ -3500,7 +3518,7 @@ TransConsts[exprs_, gens_] := Union[Join[
 (* the pair-form entry point.  No non-elementarity certificate is issued when the coefficient
    field has transcendental constants (parameters, E, Pi, Log[2]): the unit and S'-unit
    searches are complete over a number field only *)
-ParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[]] := Module[{trans, r = {"failed", "internal error: no result"}},
+ParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[]] := pmtDescent @ Module[{trans, r = {"failed", "internal error: no result"}},
   trans = TransConsts[{f00, T0["derivs"], T0["q"]}, T0["gens"]];
   (* r starts as a failure tuple, so an interrupted assignment can never
      return the bare local r$NNN *)

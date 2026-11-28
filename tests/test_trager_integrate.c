@@ -596,8 +596,27 @@ static void test_former_slowdowns(void) {
     TR_ANTIDERIV("(x^2 + 2)/((x^2 + 1)*(x^3 + x)^(1/3))", "Trager");
 }
 
+/* Repeated Trager integrations hold no memory.  Pipeline.m, Residues.m,
+ * Validate.m and LogToArcTan.m make their scratch symbols with Unique["Y"],
+ * Unique["u"], ...; Unique interned a permanent symbol per call, so every
+ * Integrate through the method grew the symbol table (~20 symbols per call).
+ * Unique symbols are now Temporary symbols reclaimed like Module locals. */
+/* kauersFieldMemo and $goodPrimeInvariants, keyed by those symbols, are now
+ * scoped to one top-level integration (tragerDescent): they grew by an entry
+ * per call up to their size caps (~1.6 KB per Integrate[1/(x^4 + 1)^(1/4), x]). */
+static void test_scratch_symbols_reclaimed(void) {
+    assert_eval_leak_free("Integrate[1/((x + 1) Sqrt[x^3 + 1]), x, Method -> \"Trager\"]");
+    assert_symbols_stable("Integrate[1/(x^4 + 1)^(1/4), x, Method -> \"Trager\"]", 5);
+    assert_symbols_stable("Integrate[x/Sqrt[x^4 + 1], x, Method -> \"Trager\"]", 5);
+    assert_symbols_stable("Integrate[x^3/(x - 2) (x^2 + 1)^(1/6), x, Method -> \"Trager\"]", 3);
+    /* bounded: what the memos held before was one entry per call */
+    int64_t d = test_eval_live_delta("Integrate[1/(x^4 + 1)^(1/4), x, Method -> \"Trager\"]", 4);
+    if (d > 512) { fprintf(stderr, "FAIL: Trager holds %lld bytes over 4 calls\n", (long long)d); abort(); }
+}
+
 int main(void) {
     tr_init();
+    test_scratch_symbols_reclaimed();
     test_integrate_component();
     test_integrate_curve_rational();
     test_assembly_helpers();

@@ -236,11 +236,24 @@ reduceRadicalPowers[e_, yh_Symbol, n_Integer, g_] := Module[{roots, syms, t, r},
   r = Together[reduceYDegree[Numerator[t], yh, n, g]/reduceYDegree[Denominator[t], yh, n, g]];
   r /. Thread[syms -> roots]];
 
-TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := Module[{r},
+(* tragerDescent[body]: body, with the memos that only ever hit inside one
+   integration (kauersFieldMemo, $goodPrimeInvariants) scoped to the outermost
+   entry.  Their keys carry the integration's own scratch symbols (the residue
+   variable Z, the field generator t), so no later integration can hit them:
+   kept for the session, each grew by an entry per call up to its size cap
+   (32, 64) and was then emptied, holding dead fields and their symbols in
+   between (~1.6 KB per Integrate[1/(x^4 + 1)^(1/4), x] that never came back).
+   A nested entry (Bronstein calling in, a sub-curve) shares the scope; Block
+   restores, and so frees, them on every exit path. *)
+SetAttributes[tragerDescent, HoldAll];
+tragerDescent[body_] := If[TrueQ[tragerInDescent], body,
+  Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>}, body]];
+
+TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := tragerDescent @ Module[{r},
   r = catchTrager[integrateComponent[a, x, m, G, method]];
   If[tragerFailQ[r], failToList[r], r]];
 
-TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := Module[{r, f = tragerExtractRadicalContent[f0, x]},
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x]},
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x])
      become one radical: tragerExtractRadicalContent, an identity (Phase 4.3b C7) *)
   (* constant field Q(i) for Gaussian-rational constants (keeps an outer

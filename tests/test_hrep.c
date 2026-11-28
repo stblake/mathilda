@@ -299,6 +299,18 @@ static void test_no_circular_certificate(void) {
     assert_eval_eq("FunctionExpand[Hypergeometric2F1[1, 1, 2, z]]", "-Log[1 - z]/z", 0);
 }
 
+/* Repeated FunctionExpand through the hrep certificate search holds no
+ * memory: its internal Integrate probes reach Trager and ParallelMixed, whose
+ * Unique scratch symbols and memos are now reclaimed per call. */
+static void test_repeated_calls_hold_no_memory(void) {
+    assert_eval_leak_free("FunctionExpand[Hypergeometric2F1[1, 1, 2, z]]");
+    assert_eval_leak_free("FunctionExpand[Hypergeometric2F1[1/2, 1, 3/2, z]]");
+    /* these two run CPU-budgeted Integrate probes, so their caches differ
+     * from run to run; the symbol table must not grow all the same */
+    assert_symbols_stable("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]", 3);
+    assert_symbols_stable("FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]]", 3);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -319,6 +331,7 @@ int main(void) {
     TEST(test_constant_tidy);
     TEST(test_declines);
     TEST(test_no_circular_certificate);
+    TEST(test_repeated_calls_hold_no_memory);
     printf("All hrep tests passed!\n");
     return 0;
 }

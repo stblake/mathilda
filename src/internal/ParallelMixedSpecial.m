@@ -1564,7 +1564,7 @@ Options[IntegrateSurfaceSpecial] = {"Verbose" -> False, "Tower" -> None, "Sample
    differentiation.  {answer, verified} or a status list. *)
 (* Catch "PIM": the ParallelMixed valuation routines (VP, Eta, ...) report a
    failure with Throw[{"failed", ...}, "PIM"]; it is this entry's status. *)
-IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Catch[Module[{verbose = TrueQ[OptionValue["Verbose"]],
+IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := pmtDescent @ Internal`CPUTimeConstrained[Catch[Module[{verbose = TrueQ[OptionValue["Verbose"]],
     tower = OptionValue["Tower"], integrandN = integrand /. PMExp -> Exp, bt, T, fp, back, Ysym, strict, res, samples, x0, yExpr, out, total, anti, kern, fixed, ver, blocks, sp},
   strict = If[OptionValue["Strict"] === None, $StrictSP, TrueQ[OptionValue["Strict"]]];
   (* the additive fast path.  Skipped when the caller pinned a tower (a tower
