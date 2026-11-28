@@ -565,7 +565,7 @@ ifeq ($(USE_SUITESPARSE), 1)
 endif
 ifeq ($(USE_ARPACK), 1)
   ARPACK_PROBE := $(shell f=/tmp/mathilda_arprobe_$$$$; \
-    printf '\043include <arpack/arpack.h>\nint main(void){a_int ido=0,info=0,ip[11]={0},pp[11]={0};double r[1],v[1],wd[3],wl[1];dsaupd_c(&ido,"I",1,"LM",1,0.0,r,1,v,1,ip,pp,wd,wl,1,&info);return 0;}\n' > $$f.c 2>/dev/null && \
+    printf '\043include <arpack/arpack.h>\nint main(void){a_int ido=0,info=0,ip[11]={0},pp[11]={0};double r[1],v[1],wd[3],wl[1];dsaupd_c(&ido,"I",1,"LM",1,0.0,r,1,v,1,ip,pp,wd,wl,1,&info);a_dcomplex zr[1],zv[1],zwd[3],zwl[1];double rw[1];znaupd_c(&ido,"I",1,"LM",1,0.0,zr,1,zv,1,ip,pp,zwd,zwl,1,rw,&info);return 0;}\n' > $$f.c 2>/dev/null && \
     $(CC) $$f.c -o $$f $(ARPACK_CFLAGS) $(SYSPREFIX_CFLAGS) $(PKGMGR_CFLAGS) \
       $(ARPACK_LDDIR) $(SYSPREFIX_LDFLAGS) $(PKGMGR_LDFLAGS) -larpack 2>/dev/null && echo y; \
     rm -f $$f.c $$f)
@@ -573,7 +573,7 @@ ifeq ($(USE_ARPACK), 1)
     CFLAGS  += -DUSE_ARPACK $(ARPACK_CFLAGS)
     LDFLAGS += $(ARPACK_LDDIR) -larpack
   else
-    $(warning ARPACK (arpack-ng >= 3.8, ISO C binding) not detected; building with USE_ARPACK=0 (sparse eigensolvers use the native Arnoldi))
+    $(warning ARPACK (arpack-ng >= 3.9, ISO C binding with a_dcomplex) not detected; building with USE_ARPACK=0 (sparse eigensolvers use the native Arnoldi))
     $(warning   macOS (Homebrew): brew install arpack)
     $(warning   macOS (MacPorts): sudo port install arpack)
     $(warning   Ubuntu/Debian:    sudo apt install libarpack2-dev)

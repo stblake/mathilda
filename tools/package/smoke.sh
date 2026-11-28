@@ -76,8 +76,10 @@ expect_line 2 '3.1415926535897932384626433832795028841971693993751' 'N[Pi, 50] (
 expect_line 3 '(-1 + x) (1 + x) (1 + x^2)' 'Factor'
 expect_line 4 'ArcTan[x]' 'Integrate (modules)'
 got=$(printf '%s\n' "$out" | sed -n 5p)
-# Compare case-insensitively: Windows may report the drive letter either way.
-lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# Compare case-insensitively and separator-insensitively: on Windows the binary
+# reports its native path (backslash separators) and either drive-letter case.
+# shellcheck disable=SC1003,SC2018,SC2019  # ASCII drive letters; a literal backslash
+lc() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr '\\' '/'; }
 [ "$(lc "$got")" = "$(lc "$EXPECT_DIR")" ] \
     || die "\$InstallationDirectory: expected '$EXPECT_DIR', got '$got'"
 printf 'ok  %-22s %s\n' "\$InstallationDirectory" "$got"
