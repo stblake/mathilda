@@ -54,6 +54,16 @@ extern int g_integrate_quiet;
  * where they do not must not cost two passes through ParallelMixedSpecial. */
 extern int g_integrate_no_special;
 
+/* Raised (++/--) by a caller that will reject any answer still carrying a
+ * hypergeometric function: the Formula algorithm's integration probes
+ * (src/special_functions/hrep_core.c), which want a NAMED closed form for a
+ * lower-order function and treat a pFq answer as "did not close".  While > 0 the
+ * cascade skips the Chebychev 2F1 stage, whose whole product is such an answer
+ * (and whose FunctionExpand naming step would re-enter the Formula algorithm on
+ * the very function the probe belongs to).  Every other stage, the elliptic
+ * forms of ParallelMixedSpecial included, runs as usual. */
+extern int g_integrate_no_hypergeometric;
+
 /* Emits the user-facing `Integrate::nonelem` diagnostic for the original
  * integrand `f` (in variable `x`), shared by every method that can PROVE the
  * integrand has no elementary antiderivative (RischTranscendental via its field

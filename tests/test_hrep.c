@@ -283,6 +283,22 @@ static void test_declines(void) {
                    "Hypergeometric2F1[-3/2, -1/2, 1/2, z]", 0);
 }
 
+/* A probe integral that comes back as a named 2F1 is not a closed form: the
+ * certificate built from it is the target in another spelling.  FunctionExpand
+ * of a 2F1 with no named form returned a Pfaff transform of itself; it now
+ * returns its input, and a named form is still found. */
+static void test_no_circular_certificate(void) {
+    assert_eval_eq("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]] === "
+                   "Hypergeometric2F1[1/2, 2/3, 5/3, z]", "True", 0);
+    assert_eval_eq("HypergeometricPFQ`Representation[{1/2, 2/3}, {5/3}, z]",
+                   "HypergeometricPFQ`Representation[{1/2, 2/3}, {5/3}, z]", 0);
+    assert_eval_eq("HypergeometricPFQ`Representation[{1/2, 1/3}, {4/3}, -x^3]",
+                   "HypergeometricPFQ`Representation[{1/2, 1/3}, {4/3}, -x^3]", 0);
+    assert_eval_eq("FreeQ[FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]], Hypergeometric2F1]",
+                   "True", 0);
+    assert_eval_eq("FunctionExpand[Hypergeometric2F1[1, 1, 2, z]]", "-Log[1 - z]/z", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -302,6 +318,7 @@ int main(void) {
     TEST(test_duplication);
     TEST(test_constant_tidy);
     TEST(test_declines);
+    TEST(test_no_circular_certificate);
     printf("All hrep tests passed!\n");
     return 0;
 }

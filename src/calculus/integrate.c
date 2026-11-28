@@ -3835,6 +3835,7 @@ int g_integrate_quiet = 0;
  * around its recursive sub-integrals so a non-closing reduction declines promptly
  * instead of paying ParallelMixedTower/Special twice. */
 int g_integrate_no_special = 0;
+int g_integrate_no_hypergeometric = 0;
 
 /* De-dup flag for the user-facing Integrate::nonelem diagnostic within ONE
  * top-level Integrate cascade.  Two cascade stages can each PROVE the same
@@ -5117,8 +5118,10 @@ static Expr* builtin_integrate_body(Expr* res) {
              * FunctionExpand that cost ~6 s when the 2F1 has no named form,
              * and wrote (b + a x^r)^q as b^q (1 + a x^r/b)^q, wrong off the
              * principal branch (1/Sqrt[-1 + x^6] for |x| < 1). */
-            if (!g_integrate_no_special && binom_nonelem)
-                IP_STAGE(IP_ROACH,    integrate_chebychev_hypergeometric(effective_f, x));
+            if (!g_integrate_no_special && binom_nonelem) {
+                if (!g_integrate_no_hypergeometric)
+                    IP_STAGE(IP_ROACH, integrate_chebychev_hypergeometric(effective_f, x));
+            }
             else if (!g_integrate_no_special)
                 IP_STAGE(IP_ROACH,    try_roach_indefinite(effective_f, x,
                                                            ROACH_INDEFINITE_BUDGET_SECONDS));
@@ -5309,6 +5312,7 @@ void integrate_init(void) {
     tc_register_unwind_counter(&g_integrate_depth);
     /* LogByParts' speculative sub-integral guard, same shape. */
     tc_register_unwind_counter(&g_integrate_no_special);
+    tc_register_unwind_counter(&g_integrate_no_hypergeometric);
 
     /* The ParallelMixedTower method symbol (lazy-loads src/internal/mixed/
      * ParallelMixed.m on first use).  Registered here so the qualified-symbol

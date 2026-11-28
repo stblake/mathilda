@@ -4928,7 +4928,15 @@ lookup certificates).
 
   Each `Integrate` probe has a 3-second deadline. A generated certificate,
   and a Lerch result, is checked against the series at w = 1/7 and −1/5
-  (parameters at sample rationals) before it is used.
+  (parameters at sample rationals) before it is used.  A probe integral is a
+  closed form only if it is free of every pFq spelling, the named
+  `Hypergeometric0F1`/`1F1`/`2F1` included: for a non-elementary Chebychev
+  binomial the integrator answers with a 2F1, and the certificate built from
+  it is the target in another spelling (until 2026-11-28
+  `FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]` returned a Pfaff
+  transform of its input).  The probes also run with the integrator's
+  Chebychev 2F1 stage off, since its answer can only be rejected and its own
+  `FunctionExpand` naming step would re-enter this algorithm.
 - **PFD duplication formula** (Roach '96 §19, generated certificates).
   Write Δ(c, n) = c/n, (c+1)/n, …, (c+n−1)/n, so Π_i ((c+i)/n)_l =
   (c)_{nl}/n^{nl}, and count the 1 of l! as a lower parameter. When the upper

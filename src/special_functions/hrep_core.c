@@ -88,6 +88,7 @@
 #include "flint_bridge.h"
 #include "message.h"
 #include "core.h"            /* tc_register_unwind_counter */
+#include "integrate.h"       /* g_integrate_no_hypergeometric */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -830,7 +831,13 @@ static bool has_head_sym(const Expr* e, const char* h) {
 }
 
 /* True when e is a finite closed form: no unevaluated Integrate / Limit /
- * HypergeometricPFQ, no infinities. */
+ * pFq, no infinities.  The pFq test covers the named spellings too:
+ * HypergeometricPFQ[{a, b}, {c}, z] evaluates to Hypergeometric2F1[a, b, c, z],
+ * so testing the PFQ head alone let a probe integral that came back as a 2F1
+ * (the integrator's answer for a non-elementary Chebychev binomial) through as
+ * a "closed form".  The certificate it built was the target in another
+ * spelling, and FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]] spent
+ * 2 s to return a Pfaff transform of its own input. */
 static bool closed_finite(const Expr* e) {
     if (!e) return false;
     if (e->type == EXPR_SYMBOL) {
@@ -841,7 +848,9 @@ static bool closed_finite(const Expr* e) {
     }
     if (e->type != EXPR_FUNCTION) return true;
     if (has_head_sym(e, "Integrate") || has_head_sym(e, "Limit") ||
-        has_head_sym(e, "HypergeometricPFQ") || has_head_sym(e, "DirectedInfinity"))
+        has_head_sym(e, "HypergeometricPFQ") || has_head_sym(e, "Hypergeometric0F1") ||
+        has_head_sym(e, "Hypergeometric1F1") || has_head_sym(e, "Hypergeometric2F1") ||
+        has_head_sym(e, "DirectedInfinity"))
         return false;
     if (!closed_finite(e->data.function.head)) return false;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
@@ -937,9 +946,13 @@ static bool integration_candidate(Expr* const* a, int p, Expr* const* b, int q,
                 mk2(SYM_Plus, expr_copy(ap), expr_new_integer(-1))), expr_copy(G));
         /* Each probe gets its own deadline: an integrand the integrator
          * cannot finish must cost a decline, not the caller's whole time. */
+        /* A pFq answer fails closed_finite below, so the integrator is told
+         * not to produce one (see g_integrate_no_hypergeometric). */
+        g_integrate_no_hypergeometric++;
         F = ev(expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
                 mk2("Integrate", integrand, expr_copy(tsym)),
                 expr_new_integer(HR_PROBE_SECONDS), expr_new_symbol("$Failed") }, 3));
+        g_integrate_no_hypergeometric--;
         if (!closed_finite(F)) goto done;
         F0 = ev(expr_new_function(expr_new_symbol("Limit"), (Expr*[]){
                 expr_copy(F),
