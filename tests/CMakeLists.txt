@@ -1255,6 +1255,7 @@ set(COMMON_SRC
     ../src/solve/solvethue.c
     ../src/solve/solveint_thue.c
     ../src/zero_test.c
+    ../src/zero_test_generic.c
     ../src/zero_test_distrib.c
     ../src/numeric_complex.c
     ../src/flint_num_bridge.c

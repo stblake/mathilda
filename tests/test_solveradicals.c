@@ -167,6 +167,60 @@ static void test_hang_parametric_rational_radical(void) {
              "Power[x, 2]]]]]");
 }
 
+/* Evaluate `input` and require the symbol True. */
+static void run_true(const char* input) {
+    run_test(input, "True");
+}
+
+/* Generic validity of a squared candidate.  Squaring p/Sqrt[1 + p^2] == u gives
+ * p^2 (1 - u^2) == u^2, whose roots +-Sqrt[u^2 (1 - u^2)]/(1 - u^2) are each a
+ * solution only where the sign of u agrees, so both used to be returned.  The
+ * solution for generic (complex) u is u/Sqrt[1 - u^2]: p/Sqrt[1 + p^2] is then
+ * u/(Sqrt[1 - u^2] Sqrt[1/(1 - u^2)]), which is u off the real rays |u| > 1,
+ * while -u/Sqrt[1 - u^2] gives -u there and solves the equation only ON them.
+ * The candidates are decided at sample points; the regional root is re-chosen
+ * on its factors' branches (Sqrt[u^2 d] -> u Sqrt[d]) and kept if that form is
+ * valid wherever the root was and further; a regional root covered by a wider
+ * solution, and one valid at no point (after a further 48 confirmation points),
+ * are dropped. */
+static void test_generic_branch_selection(void) {
+    run_test("Solve[p/Sqrt[1 + p^2] == u, p]",
+             "List[List[Rule[p, Times[u, Power[Plus[1, Times[-1, Power[u, 2]]], "
+             "Rational[-1, 2]]]]]]");
+    run_test("Solve[x/Sqrt[1 - x^2] == u, x]",
+             "List[List[Rule[x, Times[u, Power[Plus[1, Power[u, 2]], Rational[-1, 2]]]]]]");
+    /* a solution on a region only (Re a > 0) is kept */
+    run_test("Solve[Sqrt[x] == a, x]", "List[List[Rule[x, Power[a, 2]]]]");
+    run_true("Length[Solve[Sqrt[x + a] - Sqrt[x] == 1, x]] == 1 && "
+             "PossibleZeroQ[(x /. Solve[Sqrt[x + a] - Sqrt[x] == 1, x][[1]]) - (a - 1)^2/4]");
+    /* both roots genuine for every parameter value: both kept */
+    run_true("Sort[x /. Solve[Sqrt[x^2 + b] == Sqrt[a], x]] === Sort[{Sqrt[a - b], -Sqrt[a - b]}]");
+    /* each root valid on its own region of (a, c), the + root only for Re a well
+     * below 0 -- a region the base sample points miss and the confirmation
+     * points (half of them near the real axis) find: both kept */
+    run_true("Length[Solve[Sqrt[a x + c] + 3 x == 5, x]] == 2");
+    /* the sampler, the rewrite and the redundancy pass hold no memory */
+    assert_eval_leak_free("Quiet[Solve[p/Sqrt[1 + p^2] == u, p]]");
+    assert_eval_leak_free("Quiet[Solve[Sqrt[a x + c] + 3 x == 5, x]]");
+}
+
+/* Isolation of the parameters: k p/Sqrt[1 + p^2] == w is solved as
+ * p/Sqrt[1 + p^2] == t, t -> w/k.  Solving with k and w separately, the
+ * quadratic formula fixes each radical's branch by k and w apart and yields
+ * +-w/Sqrt[k^2 - w^2], each valid only on a region of (k, w); the solution's
+ * branch follows the ratio w/k. */
+static void test_isolated_parameters(void) {
+    run_true("Module[{s = Solve[k p/Sqrt[1 + p^2] == w, p]}, Length[s] == 1 && "
+             "PossibleZeroQ[(p /. s[[1]]) - (w/k)/Sqrt[1 - (w/k)^2]]]");
+    /* the residual vanishes on both sides of k = 0 and off the real line */
+    run_true("Module[{s = Solve[k p/Sqrt[1 + p^2] == w, p], r}, "
+             "r = (k p/Sqrt[1 + p^2] - w) /. s[[1]]; "
+             "AllTrue[{{k -> 2, w -> 1/3}, {k -> -2, w -> 1/3}, {k -> 3/2 + I, w -> -1/5 + 2 I}}, "
+             "Abs[N[r /. #]] < 10^-12 &]]");
+    assert_eval_leak_free("Quiet[Solve[k p/Sqrt[1 + p^2] == w, p]]");
+    assert_symbols_stable("Quiet[Solve[k p/Sqrt[1 + p^2] == w, p]]", 3);
+}
+
 /* The qualified builtin is directly callable: a quick smoke test
  * verifies the dispatch wiring registered the right entry. */
 static void test_qualified_builtin(void) {
@@ -192,6 +246,8 @@ int main(void) {
     TEST(test_parametric_nongen);
     TEST(test_hang_parametric_rational_radical);
     TEST(test_qualified_builtin);
+    TEST(test_generic_branch_selection);
+    TEST(test_isolated_parameters);
 
     printf("All solveradicals tests passed!\n");
     return 0;

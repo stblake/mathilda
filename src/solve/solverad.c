@@ -385,6 +385,144 @@ static VerifyResult verify_candidate(Expr* e_orig, Expr* var, Expr* cand) {
 }
 
 /* ------------------------------------------------------------------ *
+ *  Generic validity of a parametric candidate.                        *
+ *                                                                     *
+ *  Squaring (more generally, u^L = base) hands the polynomial solver  *
+ *  every branch of every radical, so a candidate with free parameters *
+ *  is a root of the ORIGINAL equation on some region of parameter     *
+ *  space -- possibly all of it, possibly none of it.  verify_candidate *
+ *  cannot decide that symbolically (it returns UNKNOWN), and keeping  *
+ *  every UNKNOWN candidate returned, for p/Sqrt[1 + p^2] == u, a      *
+ *  candidate that is valid almost nowhere next to the true one.       *
+ *                                                                     *
+ *  The decision is made at sample points instead: the parameters are  *
+ *  replaced by fixed pseudo-random exact numbers, the residual is     *
+ *  decided at each point by the zero test, and the candidate is       *
+ *  classified                                                         *
+ *                                                                     *
+ *    GENERIC  -- the residual vanishes at every decided point;        *
+ *    NOWHERE  -- it vanishes at none: the candidate is not a solution *
+ *                for generic parameters, and is dropped;              *
+ *    REGIONAL -- it vanishes at some: a solution on a region (x -> a^2 *
+ *                for Sqrt[x] == a, valid for Re a > 0), kept.         *
+ *                                                                     *
+ *  A REGIONAL candidate is usually a branch-mixed form of a GENERIC   *
+ *  one: the quadratic formula's Sqrt[u^2 (1 - u^2)]/(1 - u^2) is      *
+ *  u/Sqrt[1 - u^2] where Re u > 0 and -u/Sqrt[1 - u^2] elsewhere.     *
+ *  Pulling the perfect-power factors out of each radicand             *
+ *  (Sqrt[s^2 d] -> s Sqrt[d]) re-chooses the branch per factor; the   *
+ *  rewrite is not an identity, so it is accepted only if IT is        *
+ *  GENERIC.  Finally a REGIONAL candidate is redundant -- and dropped *
+ *  -- when at each point where it is valid it equals a GENERIC one:   *
+ *  it adds no solution.                                               *
+ *                                                                     *
+ *  "Generic" is measured where the parameters live: Solve over the    *
+ *  complexes treats them as complex, so the points are complex (a     *
+ *  real point is a measure-zero special value there -- -u/Sqrt[1-u^2] *
+ *  solves p/Sqrt[1 + p^2] == u only on the real rays |u| > 1, and is  *
+ *  dropped like any other special-value solution); over Reals they    *
+ *  are real.                                                          *
+ * ------------------------------------------------------------------ */
+
+#include "zero_test_generic.h"
+
+/* The residual e_orig /. var -> cand (unevaluated: the sampler evaluates it
+ * at each point). */
+static Expr* gen_residual(Expr* e_orig, Expr* var, Expr* cand) {
+    Expr* rule = mk_rule(expr_copy(var), expr_copy(cand));
+    return internal_replace_all((Expr*[]){ expr_copy(e_orig), rule }, 2);
+}
+
+/* True when the valid set a (per-point verdicts, 1 = valid) strictly contains
+ * the valid set b. */
+static bool gen_dominates(const int* a, const int* b) {
+    bool more = false;
+    for (size_t k = 0; k < ZT_GEN_POINTS; k++) {
+        if (b[k] == 1 && a[k] != 1) return false;
+        if (a[k] == 1 && b[k] != 1) more = true;
+    }
+    return more;
+}
+
+static ZtGenClass gen_classify(const ZtGenSampler* g, Expr* e_orig, Expr* var,
+                               Expr* cand, int* valid) {
+    Expr* res = gen_residual(e_orig, var, cand);
+    ZtGenClass c = zt_gen_classify(g, res, valid);
+    expr_free(res);
+    return c;
+}
+
+/* Pull perfect-power factors out of every radicand:
+ *   (c f1^e1 ... fm^em)^(p/q)  ->  f1^(k1 p) ... fm^(km p) (c f1^r1 ... fm^rm)^(p/q)
+ * with e_i = k_i q + r_i, the radicand factored over Q.  Each radical is
+ * thereby re-chosen on a branch that varies with its factors -- NOT an
+ * identity, which is why the caller re-verifies the result. */
+static Expr* gen_extract_powers(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** args = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) args[i] = gen_extract_powers(e->data.function.args[i]);
+    /* evaluated, so a rewritten radical combines with its neighbours */
+    Expr* out = eval_and_free(expr_new_function(expr_copy(e->data.function.head), args, n));
+    free(args);
+    if (!(head_eq(out, SYM_Power) && out->data.function.arg_count == 2)) return out;
+
+    Expr* ex = out->data.function.args[1];
+    if (!head_eq(ex, SYM_Rational)
+        || ex->data.function.args[0]->type != EXPR_INTEGER
+        || ex->data.function.args[1]->type != EXPR_INTEGER)
+        return out;
+    int64_t p = ex->data.function.args[0]->data.integer;
+    int64_t q = ex->data.function.args[1]->data.integer;
+    if (q < 2) return out;
+    Expr* base = out->data.function.args[0];
+    if (base->type != EXPR_FUNCTION && base->type != EXPR_SYMBOL) return out;
+
+    Expr* fac = eval_and_free(internal_factor((Expr*[]){ expr_copy(base) }, 1));
+    size_t nf = head_eq(fac, SYM_Times) ? fac->data.function.arg_count : 1;
+    Expr** fs = head_eq(fac, SYM_Times) ? fac->data.function.args : &fac;
+    Expr** outside = (Expr**)malloc(sizeof(Expr*) * (nf + 1));   /* + the radical */
+    Expr** inside  = (Expr**)malloc(sizeof(Expr*) * nf);
+    size_t no = 0, ni = 0;
+    for (size_t i = 0; i < nf; i++) {
+        Expr* f = fs[i];
+        if (head_eq(f, SYM_Power) && f->data.function.arg_count == 2
+            && f->data.function.args[1]->type == EXPR_INTEGER
+            && (f->data.function.args[1]->data.integer >= q
+                || f->data.function.args[1]->data.integer <= -q)) {
+            int64_t m = f->data.function.args[1]->data.integer;
+            int64_t kq = m / q, r = m % q;
+            outside[no++] = mk_pow(expr_copy(f->data.function.args[0]),
+                                   mk_int(kq * p));
+            if (r) inside[ni++] = mk_pow(expr_copy(f->data.function.args[0]),
+                                         mk_int(r));
+        } else {
+            inside[ni++] = expr_copy(f);
+        }
+    }
+    expr_free(fac);
+    if (no == 0) {
+        for (size_t i = 0; i < ni; i++) expr_free(inside[i]);
+        free(outside); free(inside);
+        return out;
+    }
+    /* Multiply the remaining radicand back out, so it reads -- and combines
+     * with equal bases outside the radical -- as the user's polynomial
+     * (Sqrt[1 - u^2]/(1 - u^2) -> 1/Sqrt[1 - u^2]), not as Factor's form. */
+    Expr* in_prod = eval_and_free(expr_new_function(mk_sym("Times"), inside, ni));
+    Expr* in_num = eval_and_free(internal_expand((Expr*[]){
+        eval_and_free(internal_numerator((Expr*[]){ expr_copy(in_prod) }, 1)) }, 1));
+    Expr* in_den = eval_and_free(internal_expand((Expr*[]){
+        eval_and_free(internal_denominator((Expr*[]){ in_prod }, 1)) }, 1));
+    outside[no++] = mk_pow(mk_fn2("Times", in_num, mk_pow(in_den, mk_int(-1))),
+                           expr_copy(ex));
+    Expr* rew = eval_and_free(expr_new_function(mk_sym("Times"), outside, no));
+    free(outside); free(inside);
+    expr_free(out);
+    return rew;
+}
+
+/* ------------------------------------------------------------------ *
  *  Generator-variable management.                                     *
  * ------------------------------------------------------------------ */
 
@@ -454,6 +592,99 @@ static const char* fresh_u_name(Expr* witness1, Expr* witness2, int* counter) {
  * Real radical equations use small denominators (2, 3, 4, 6, 12, ...). */
 #define SOLVERAD_MAX_LCM 120
 
+/* The isolation step (see its use below): e_orig = a F(var) + b with a, b
+ * free of var; solve F(var) == t for a fresh symbol t and substitute
+ * t -> -b/a.  Returns NULL when it does not apply (fewer than two parameter
+ * atoms -- one is already isolated -- or no var-free part) or when the
+ * isolated equation is not solved; the caller then solves e_orig directly.
+ * Not re-entered: the isolated equation has a single parameter t outside F. */
+static int g_isolate_depth = 0;
+
+static Expr* solverad_isolated(Expr* e_orig, Expr* var, Expr* dom) {
+    if (g_isolate_depth > 0) return NULL;
+
+    ZtGenSampler all; zt_gen_init(&all);
+    zt_gen_collect(&all, e_orig, var);
+    size_t n_all = all.n_atoms;
+    zt_gen_free(&all);
+    if (n_all < 2) return NULL;
+
+    bool is_plus = head_eq(e_orig, SYM_Plus);
+    size_t nt = is_plus ? e_orig->data.function.arg_count : 1;
+    Expr** ts = is_plus ? e_orig->data.function.args : &e_orig;
+    Expr** dep = (Expr**)malloc(sizeof(Expr*) * nt);
+    Expr** fre = (Expr**)malloc(sizeof(Expr*) * nt);
+    size_t nd = 0, nf = 0;
+    for (size_t i = 0; i < nt; i++) {
+        if (contains_any_symbol_from(ts[i], var)) dep[nd++] = expr_copy(ts[i]);
+        else fre[nf++] = expr_copy(ts[i]);
+    }
+    if (nd == 0) {
+        for (size_t i = 0; i < nf; i++) expr_free(fre[i]);
+        free(dep); free(fre);
+        return NULL;
+    }
+    Expr* b = eval_and_free(expr_new_function(mk_sym("Plus"), fre, nf));
+    free(fre);
+
+    Expr* a = mk_int(1);
+    Expr* F;
+    if (nd == 1 && head_eq(dep[0], SYM_Times)) {
+        Expr* tm = dep[0];
+        size_t nm = tm->data.function.arg_count;
+        Expr** fd = (Expr**)malloc(sizeof(Expr*) * nm);
+        Expr** ff = (Expr**)malloc(sizeof(Expr*) * nm);
+        size_t nfd = 0, nff = 0;
+        for (size_t i = 0; i < nm; i++) {
+            Expr* f = tm->data.function.args[i];
+            if (contains_any_symbol_from(f, var)) fd[nfd++] = expr_copy(f);
+            else ff[nff++] = expr_copy(f);
+        }
+        expr_free(a);
+        a = eval_and_free(expr_new_function(mk_sym("Times"), ff, nff));
+        F = eval_and_free(expr_new_function(mk_sym("Times"), fd, nfd));
+        free(fd); free(ff);
+        expr_free(tm);
+    } else {
+        F = eval_and_free(expr_new_function(mk_sym("Plus"), dep, nd));
+    }
+    free(dep);
+
+    /* t = -b/a must carry a parameter, else there is nothing to isolate. */
+    Expr* t_val = eval_and_free(mk_fn2("Times", mk_neg(b),
+                                       mk_pow(a, mk_int(-1))));
+    ZtGenSampler tv; zt_gen_init(&tv);
+    zt_gen_collect(&tv, t_val, var);
+    size_t n_t = tv.n_atoms;
+    zt_gen_free(&tv);
+    if (n_t == 0) {
+        expr_free(t_val);
+        expr_free(F);
+        return NULL;
+    }
+
+    int counter = 0;
+    char buf[32];
+    const char* t_name = NULL;
+    for (;;) {
+        snprintf(buf, sizeof(buf), "$radt%d$", counter++);
+        t_name = intern_symbol(buf);
+        if (!walk_contains_name(e_orig, t_name)) break;
+    }
+    Expr* eq = mk_fn2("Equal", F, mk_sym(t_name));
+    g_isolate_depth++;
+    Expr* sols = solverad_solve_radicals_equality(eq, var, dom);
+    g_isolate_depth--;
+    expr_free(eq);
+    if (!sols) {
+        expr_free(t_val);
+        return NULL;
+    }
+    Expr* out = eval_and_free(internal_replace_all(
+        (Expr*[]){ sols, mk_rule(mk_sym(t_name), t_val) }, 2));
+    return out;
+}
+
 Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
     if (!equation || !var) return NULL;
     if (var->type != EXPR_SYMBOL) return NULL;
@@ -496,6 +727,27 @@ Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
             return NULL;
         }
         expr_free(probe);
+    }
+
+    /* ------ Isolation of the parameters. ------ *
+     *
+     * Write e_orig = a F(var) + b with a, b free of var, and solve
+     * F(var) == t for a fresh symbol t, then put t -> -b/a back.  The
+     * quadratic formula fixes the branch of each radical by the parameters
+     * it sees: for k p/Sqrt[1 + p^2] == w it sees k and w separately and
+     * yields +-w/Sqrt[k^2 - w^2], each valid only on a region of (k, w) --
+     * the solution is (w/k)/Sqrt[1 - (w/k)^2], whose branch follows the
+     * ratio.  With one parameter t the generic-validity pass below can find
+     * the generic form, and validity for generic t carries over to generic
+     * parameters (t = -b/a is a non-constant analytic function of them, so
+     * the preimage of a measure-zero set is measure-zero). */
+    {
+        Expr* sol = solverad_isolated(e_orig, var, dom);
+        if (sol) {
+            expr_free(current);
+            expr_free(e_orig);
+            return sol;
+        }
     }
 
     /* ------ Substitution loop. ------ */
@@ -703,9 +955,9 @@ Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
      *       satisfies the original Sqrt / x^(1/L) on the real line.
      *
      * Per-candidate verification rejects (1) and (2) numerically;
-     * candidates that depend on free parameters we cannot decide
-     * symbolically are kept and trigger Solve::nongen, matching
-     * Mathematica's convention.  We also deduplicate the surviving
+     * candidates that depend on free parameters are decided for generic
+     * parameter values (the "Generic validity" section above), and every
+     * one that survives triggers Solve::nongen.  We also deduplicate the surviving
      * candidates (structural equality) because the resultant can
      * produce repeated factors -- e.g. an irrelevant x^2 factor in the
      * rational test case.  Multiplicity > 1 in a *valid* root would
@@ -716,6 +968,15 @@ Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
     size_t kept = 0;
     bool any_nongen = false;
 
+    /* Parametric candidates (verify_candidate UNKNOWN) are decided for
+     * GENERIC parameter values at shared sample points; see the
+     * "Generic validity" section.  gcls[j] / gval[j] belong to good[j]. */
+    ZtGenSampler gs; zt_gen_init(&gs);
+    bool gs_ready = false;
+    ZtGenClass* gcls = nc ? (ZtGenClass*)malloc(sizeof(ZtGenClass) * nc) : NULL;
+    int (*gval)[ZT_GEN_POINTS] = nc
+        ? (int (*)[ZT_GEN_POINTS])malloc(sizeof(int[ZT_GEN_POINTS]) * nc) : NULL;
+
     for (size_t i = 0; i < nc; i++) {
         Expr* sol = candidates->data.function.args[i];
         /* sol is expected to be List[Rule[var, val]]. */
@@ -724,6 +985,8 @@ Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
             || sol->data.function.arg_count != 1
             || !head_eq(sol->data.function.args[0], SYM_Rule)) {
             /* Unusual shape -- pass through unverified, conservatively. */
+            gcls[kept] = ZT_GEN_UNDECIDED;
+            for (size_t k = 0; k < ZT_GEN_POINTS; k++) gval[kept][k] = -1;
             good[kept++] = expr_copy(sol);
             any_nongen = true;
             continue;
@@ -734,16 +997,108 @@ Expr* solverad_solve_radicals_equality(Expr* equation, Expr* var, Expr* dom) {
         VerifyResult v = verify_candidate(e_orig, var, val);
         if (v == VERIFY_REJECT) continue;
 
+        Expr* keep = expr_copy(sol);
+        ZtGenClass cls = ZT_GEN_UNDECIDED;
+        int pv[ZT_GEN_POINTS];
+        for (size_t k = 0; k < ZT_GEN_POINTS; k++) pv[k] = -1;
+        if (v == VERIFY_UNKNOWN) {
+            if (!gs_ready) {
+                zt_gen_collect(&gs, e_orig, var);
+                for (size_t j = 0; j < nc; j++) {
+                    Expr* sj = candidates->data.function.args[j];
+                    if (head_eq(sj, SYM_List) && sj->data.function.arg_count == 1
+                        && head_eq(sj->data.function.args[0], SYM_Rule))
+                        zt_gen_collect(&gs, sj->data.function.args[0]
+                                            ->data.function.args[1], var);
+                }
+                zt_gen_build(&gs, dom && dom->type == EXPR_SYMBOL
+                                      && dom->data.symbol.name == SYM_Reals);
+                gs_ready = true;
+            }
+            if (gs.n_atoms > 0) {
+                cls = gen_classify(&gs, e_orig, var, val, pv);
+                if (cls == ZT_GEN_SOME) {
+                    /* Try the branch-rechosen form; adopt it only if it is a
+                     * solution wherever the candidate is, and somewhere more. */
+                    Expr* alt = gen_extract_powers(val);
+                    int av[ZT_GEN_POINTS];
+                    if (!expr_eq(alt, val)) {
+                        ZtGenClass ac = gen_classify(&gs, e_orig, var, alt, av);
+                        if (ac == ZT_GEN_ALL || (ac == ZT_GEN_SOME && gen_dominates(av, pv))) {
+                            expr_free(keep);
+                            keep = mk_list((Expr*[]){ mk_rule(expr_copy(var), alt) }, 1);
+                            alt = NULL;
+                            cls = ac;
+                            memcpy(pv, av, sizeof pv);
+                        }
+                    }
+                    expr_free(alt);
+                }
+                if (cls == ZT_GEN_NONE) {
+                    Expr* res = gen_residual(e_orig, var, val);
+                    bool gone = zt_gen_none_confirmed(&gs, res);
+                    expr_free(res);
+                    if (gone) { expr_free(keep); continue; }
+                    cls = ZT_GEN_SOME;   /* valid somewhere after all: keep */
+                }
+            }
+        }
+
         /* Dedupe against already-kept candidates. */
         bool dup = false;
         for (size_t j = 0; j < kept; j++) {
-            if (expr_eq(good[j], sol)) { dup = true; break; }
+            if (expr_eq(good[j], keep)) { dup = true; break; }
         }
-        if (dup) continue;
+        if (dup) { expr_free(keep); continue; }
 
         if (v == VERIFY_UNKNOWN) any_nongen = true;
-        good[kept++] = expr_copy(sol);
+        gcls[kept] = cls;
+        memcpy(gval[kept], pv, sizeof pv);
+        good[kept++] = keep;
     }
+
+    /* A REGIONAL candidate adds no solution when another kept candidate is
+     * valid on strictly more of the points (a superset of its own) and equals
+     * it at each point where it is valid: drop it.  Strictness keeps two
+     * candidates that coincide from removing each other. */
+    for (size_t j = 0; gs_ready && j < kept; ) {
+        bool redundant = false;
+        if (gcls[j] == ZT_GEN_SOME) {
+            Expr* cj = good[j]->data.function.args[0]->data.function.args[1];
+            for (size_t m = 0; m < kept && !redundant; m++) {
+                if (m == j || (gcls[m] != ZT_GEN_ALL && gcls[m] != ZT_GEN_SOME)
+                    || !gen_dominates(gval[m], gval[j]))
+                    continue;
+                Expr* cm = good[m]->data.function.args[0]->data.function.args[1];
+                Expr* d = eval_and_free(mk_fn2("Plus", expr_copy(cj),
+                                               mk_neg(expr_copy(cm))));
+                /* judged on at least one point (a candidate kept on the
+                 * confirmation points alone has no base point to compare) */
+                bool same = true, seen = false;
+                for (size_t k = 0; k < ZT_GEN_POINTS && same; k++)
+                    if (gval[j][k] == 1) {
+                        seen = true;
+                        if (zt_gen_zero_at(&gs, k, d) != 1) same = false;
+                    }
+                expr_free(d);
+                redundant = same && seen;
+            }
+        }
+        if (redundant) {
+            expr_free(good[j]);
+            for (size_t m = j + 1; m < kept; m++) {
+                good[m - 1] = good[m];
+                gcls[m - 1] = gcls[m];
+                memcpy(gval[m - 1], gval[m], sizeof gval[m]);
+            }
+            kept--;
+        } else {
+            j++;
+        }
+    }
+    if (gs_ready) zt_gen_free(&gs);
+    free(gcls);
+    free(gval);
 
     if (any_nongen) {
         mth_message("Solve", "nongen", "There may be values of the parameters for which some or all solutions are not valid.");

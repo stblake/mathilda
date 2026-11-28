@@ -1101,6 +1101,21 @@ generated constants to the conditions: inverting `ArcCos[C[1] ...] == Pi/4` for
 `C[1]` raises `Solve::ifun` inside it, and `Check[DSolve[{y'[x] == 1 - Sin[x + y[x]]/
 (Sin[y[x]] Cos[x]), y[Pi/4] == Pi/4}, y, x], $Failed]` returns the solution.
 
+A body is accepted when its residual is zero by `PossibleZeroQ`, or, for a body
+carrying a radical, when the residual vanishes at generic **complex** values of the
+independent variable and every parameter (`zero_test_decide_complex_generic`): the
+real samples of the zero test can lie on the cut of a principal branch, where the
+residual reads the jump. The same test overrides the real-grid branch filter for a
+first-order explicit branch. A branch-mixed body (valid on a region only) is
+zero at some complex points and not others, and stays rejected. So
+`DSolve[k y''[x] == (1 + y'[x]^2)^(3/2), y, x]` is the single branch
+`C[2] - k Sqrt[2 (x/k + C[1]) - (x/k + C[1])^2]`, right for both signs of `k`.
+
+The fallback that fits conditions one at a time tries every root of each
+condition's `Solve` and backtracks: a complete fit is accepted only when every
+condition it was fitted to still holds (a root of a condition inverted through a
+square root holds only on part of the later constants' range).
+
 Answers are returned with two unconditional identities collapsed when a method
 leaves them split across a sum: `c Cos[u]^2 + c Sin[u]^2 → c` and
 `c Cosh[u] ± c Sinh[u] → c E^(±u)` (e.g. the system 2.2.42-4175's particular

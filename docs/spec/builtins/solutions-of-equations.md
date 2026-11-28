@@ -2446,9 +2446,31 @@ context-qualified name when the caller has already classified its input.
      (e.g. `Sqrt[2]` in the elimination): `Simplify` on the back-
      substituted residual can run for seconds per candidate, while
      `N[]` evaluates the same residual in microseconds.  Candidates
-     whose residual still depends on free parameters (and so cannot
-     be decided either way) are kept and trigger `Solve::nongen`,
-     matching the reference's convention.  **`Root[]` candidates are
+     whose residual still depends on free parameters are decided for
+     **generic** parameter values (`src/zero_test_generic.c`): the
+     parameters (free symbols, and calls of undefined heads such as
+     `C[1]`) are replaced by 12 fixed pseudo-random Gaussian rationals
+     (real rationals for `Reals`) and the residual is zero-tested at each
+     point.  A candidate zero at every point is a generic solution; one
+     zero at some points only is a solution on a region (`x -> a^2` for
+     `Sqrt[x] == a`, valid for `Re a > 0`) and is kept; one zero at none
+     is dropped only after 48 further confirmation points (wider
+     magnitudes, half of them within a few percent of the real axis, so a
+     thin region of validity around real parameters is still found).  A
+     regional candidate is first re-chosen on its radicands' branches by
+     pulling perfect powers out of each radical (`Sqrt[u^2 d] -> u
+     Sqrt[d]`, not an identity), and the rewrite is adopted when it is
+     valid wherever the candidate was and at more points; a regional
+     candidate equal to a wider one at each point where it is valid is
+     redundant and dropped.  Every surviving parametric candidate still
+     triggers `Solve::nongen`.  **Isolation of the parameters:** an
+     equation `a F(var) + b == 0` with `a`, `b` free of `var` and at
+     least two parameters is solved as `F(var) == t` for a fresh `t`,
+     then `t -> -b/a`, so the radicals' branches follow the one
+     combination the solution depends on (`k p/Sqrt[1 + p^2] == w` gives
+     `p -> w/(k Sqrt[1 - w^2/k^2])`, valid for every `k`, where solving
+     with `k` and `w` apart gave `+-w/Sqrt[k^2 - w^2]`, each valid on a
+     region only).  **`Root[]` candidates are
      verified the same way, not exempted:** the elimination hands every
      branch of the substituted `u = base^(1/L)` to the polynomial solver,
      but only the branch matching the principal `Sqrt` / `x^(p/q)`
@@ -2508,7 +2530,16 @@ Solve::nongen: There may be values of the parameters for which some or
               all solutions are not valid.
 Out[9]= {{x -> 1/18 (30 + a - Sqrt[60 a + a^2 + 36 c])},
          {x -> 1/18 (30 + a + Sqrt[60 a + a^2 + 36 c])}}
+
+In[10]:= Solve[p/Sqrt[1 + p^2] == u, p]
+Solve::nongen: There may be values of the parameters for which some or
+              all solutions are not valid.
+Out[10]= {{p -> u/Sqrt[1 - u^2]}}
 ```
+
+`-u/Sqrt[1 - u^2]`, the other root of the squared equation, solves
+`p/Sqrt[1 + p^2] == u` only on the real rays `|u| > 1` (a measure-zero set
+of complex `u`) and is not returned.
 
 ## Cubics
 

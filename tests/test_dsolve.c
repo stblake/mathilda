@@ -3887,6 +3887,28 @@ static void t_nasser_lower_reduce(void) {
     /* no Solve::nongen leaks from the separable inversion */
     check_true("Check[DSolve[q'[x] q[x] == a Sqrt[1 + b^2 q[x]^2], q, x]; True, False]");
 }
+/* k y'' == (1 + y'^2)^(3/2): y'/Sqrt[1 + y'^2] == (x + c)/k, so y' == u/Sqrt[1 - u^2]
+ * with u == (x + c)/k for EVERY k -- the other root of the squared relation solves it
+ * nowhere -- and y == C[2] - k Sqrt[1 - u^2] (convex for k > 0, concave for k < 0).
+ * This used to come back as +Sqrt[k^2 - (x + c)^2], the k < 0 circle, for every k:
+ * Solve returned both roots and the real-grid branch filter kept the one valid on
+ * the grid's cut.  Checked: one branch, its residual zero at a real point inside the
+ * domain for k of both signs, and the IVP y(0) == y'(0) == 0 is k - Sqrt[k^2 - x^2]
+ * (sign k), whose sequential constant fit has to keep y(0) == 0 true. */
+static void t_curvature_generic_branch(void) {
+    check_true("Module[{s = DSolve[k y''[x] == (1 + y'[x]^2)^(3/2), y, x], r}, "
+               "Length[s] == 1 && (r = (k y''[x] - (1 + y'[x]^2)^(3/2)) /. s[[1]]; "
+               "AllTrue[{1, 2, -1, -2, 1/3}, "
+               "Abs[N[r /. {k -> #, C[1] -> 1 - 1/(5 #), C[2] -> 0, x -> 1/2}]] < 10^-12 && "
+               "Im[N[y'[1/2] /. s[[1]] /. {k -> #, C[1] -> 1 - 1/(5 #)}]] == 0 &])]");
+    check_form("DSolve[{y''[x] == (1 + y'[x]^2)^(3/2), y[0] == 0, y'[0] == 0}, y, x]",
+               "{{y -> Function[{x}, 1 - Sqrt[2 (1 + x) - (1 + x)^2]]}}");
+    check_form("DSolve[{-y''[x] == (1 + y'[x]^2)^(3/2), y[0] == 0, y'[0] == 0}, y, x]",
+               "{{y -> Function[{x}, -1 + Sqrt[2 (1 - x) - (1 - x)^2]]}}");
+    check_true("Module[{s = DSolve[{2 y''[x] == (1 + y'[x]^2)^(3/2), y[0] == 0, y'[0] == 0}, "
+               "y, x]}, Length[s] == 1 && PossibleZeroQ[(y[x] /. s[[1]]) - (2 - Sqrt[4 - x^2])]]");
+}
+
 /* The exact third-order ODE: no messages, and a combined held integrand. */
 static void t_nasser_exact_inert_tidy(void) {
     check_true("Module[{ode = Sin[x] y[x] - 2 Cos[x] y'[x] - Sin[x] y''[x] + y'''[x] == Log[x], s}, "
@@ -4279,6 +4301,7 @@ int main(void) {
     TEST(t_exp_log_answer_algebraic);
     TEST(t_integrating_factor_algebraic);
     TEST(t_undetcoeff_residual_expand);
+    TEST(t_curvature_generic_branch);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

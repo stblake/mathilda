@@ -20,6 +20,7 @@
 #include "../common.h"
 #include "../internal.h"
 #include "../zero_test.h"
+#include "../zero_test_generic.h"   /* zero_test_decide_complex_generic */
 #include "../ndarray.h"
 #include "../parse.h"           /* parse_expression: verify-residual normalisation rule */
 #include "integrate.h"          /* g_integrate_quiet: silence speculative nonelem */
@@ -1253,9 +1254,10 @@ static bool ds_branch_corpus_verifiable(const DSolveProblem* P, const Expr* body
         sub = ds_subst(sub, ds_make_funcapp(yname, 1, xvar), dk);
         sub = ds_subst(sub, ds_make_funcapp(yname, 0, xvar), expr_copy((Expr*)body));
         if (ds_residual_is_distributional(sub)) { expr_free(sub); continue; }
+        Expr* sub0 = expr_copy(sub);
         Expr* R = ds_subst_generics(sub, xvar);              /* consumes sub */
         if (ds_has_undefined_function(R) || ds_has_head(R, SYM_Integrate)) {
-            expr_free(R); continue;                          /* non-numericizable -> keep */
+            expr_free(R); expr_free(sub0); continue;         /* non-numericizable -> keep */
         }
         int nsmall = 0, nnum = 0;
         for (int k = 0; k < 6; k++) {
@@ -1270,7 +1272,19 @@ static bool ds_branch_corpus_verifiable(const DSolveProblem* P, const Expr* body
             if (mag < 1e-6) nsmall++;                        /* $dsTol */
         }
         expr_free(R);
-        if (nnum >= 2 && nsmall < (nnum + 1) / 2) return false;   /* prelude verdict "BAD" */
+        /* The grid is real and the generic constants are fixed, so it can lie
+         * wholly where the solution is complex-valued -- on the cut of its
+         * principal branch, where the residual reads the jump.  p' == (1 +
+         * p^2)^(3/2)/k is solved by p == u/Sqrt[1 - u^2], u == (x + C[1])/k, for
+         * every k; at the generic k, C[1] the grid has |u| > 1, and the branch
+         * the grid accepted there, -u/Sqrt[1 - u^2], is the wrong real solution
+         * wherever one exists (k y'' == (1 + y'^2)^(3/2) was answered on the
+         * wrong side of the circle).  A residual that vanishes at generic
+         * complex points is an analytic solution: the grid does not veto it. */
+        bool bad = nnum >= 2 && nsmall < (nnum + 1) / 2;    /* prelude verdict "BAD" */
+        if (bad && zero_test_decide_complex_generic(sub0) == ZERO_TEST_TRUE) bad = false;
+        expr_free(sub0);
+        if (bad) return false;
     }
     return true;
 }
@@ -1721,11 +1735,10 @@ static double ds_cond_mag(Expr* R) {                 /* R consumed */
     return mag;
 }
 
-static bool ds_fit_meets_conditions(const DSolveProblem* P, const Expr* body) {
-    if (P->nfun != 1) return true;                 /* systems fit/verified separately */
+/* Does `body` meet condition c (false only when CONFIDENTLY violated)? */
+static bool ds_fit_meets_condition(const DSolveProblem* P, const Expr* body, size_t c) {
     const char* xvar = P->ind_names[0];
-    for (size_t c = 0; c < P->ncond; c++) {
-        if (P->conds[c].fi != 0) continue;
+    {
         Expr* dexpr = expr_copy((Expr*)body);
         for (int d = 0; d < P->conds[c].order; d++)
             dexpr = ds_d(dexpr, expr_new_symbol(xvar));
@@ -1736,7 +1749,7 @@ static bool ds_fit_meets_conditions(const DSolveProblem* P, const Expr* body) {
         Expr* resid = ds_call2(SYM_Subtract, bexpr, expr_copy((Expr*)P->conds[c].value));
         Expr* R = ds_subst_generics(resid, xvar);  /* instantiate free params; consumes resid */
         if (ds_has_undefined_function(R) || ds_has_head(R, SYM_Integrate)) {
-            expr_free(R); expr_free(dexpr); continue;
+            expr_free(R); expr_free(dexpr); return true;
         }
         bool nonfinite = ds_contains(R, SYM_Indeterminate) || ds_contains(R, SYM_ComplexInfinity)
                       || ds_contains(R, SYM_Infinity);
@@ -1760,6 +1773,13 @@ static bool ds_fit_meets_conditions(const DSolveProblem* P, const Expr* body) {
         expr_free(dexpr);
         if (!isnan(mag) && mag > 1e-4) return false;   /* condition violated (incl. a pole) */
     }
+    return true;
+}
+
+static bool ds_fit_meets_conditions(const DSolveProblem* P, const Expr* body) {
+    if (P->nfun != 1) return true;                 /* systems fit/verified separately */
+    for (size_t c = 0; c < P->ncond; c++)
+        if (P->conds[c].fi == 0 && !ds_fit_meets_condition(P, body, c)) return false;
     return true;
 }
 
@@ -1797,6 +1817,17 @@ static bool dsolve_verify_body(const DSolveProblem* P, const Expr* body) {
          * residual falls through to zero_test unchanged (reject path preserved). */
         if (ds_residual_numeric_zero(sub, xvar)) { expr_free(sub); continue; }
         ZeroTestResult zt = zero_test_decide(sub);
+        /* zero_test_decide samples the line, and a principal-branch body is not
+         * analytic ON its cut: y == C[2] - k Sqrt[1 - ((x + C[1])/k)^2], the
+         * solution of k y'' == (1 + y'^2)^(3/2), has its cut on the real x where
+         * |x + C[1]| > |k| -- where no real solution exists -- and the residual
+         * read there is the jump, not zero.  A residual that vanishes at generic
+         * COMPLEX values of x and every parameter is an analytic solution; a
+         * branch-mixed body (Sin[Log[x] + C[1]] for x y' == Sqrt[1 - y^2], valid
+         * where Cos > 0) vanishes on a region only and is still rejected. */
+        if (zt == ZERO_TEST_FALSE && ds_has_radical_power(sub)
+            && zero_test_decide_complex_generic(sub) == ZERO_TEST_TRUE)
+            zt = ZERO_TEST_TRUE;
         if (zt == ZERO_TEST_FALSE) { expr_free(sub); return false; }
         expr_free(sub);
     }
@@ -1860,50 +1891,89 @@ static size_t ds_nconsts(const Expr* e) {
  * Runs only AFTER the list form produced no fit, so it cannot alter a fit that
  * already worked; and it accepts a substitution only when the constant count
  * drops, so a bubbled scalar Solve cannot smuggle an unfitted body through. */
-static Expr* ds_fit_sequential(const DSolveProblem* P, const Expr* body,
-                               const char* xvar) {
-    Expr* cur = expr_copy((Expr*)body);
-    bool any = false;
-    for (size_t c = 0; c < P->ncond; c++) {
-        if (P->conds[c].fi != 0) continue;
-        Expr** params = NULL; size_t npar = 0;
-        ds_collect_consts(cur, &params, &npar);
-        if (npar == 0) { free(params); break; }
+/* At most this many roots of one condition are tried (each opens a branch of
+ * the search over the later conditions). */
+#define DS_FIT_SEQ_MAX_ROOTS 8
 
-        Expr* bexpr = expr_copy(cur);
-        for (int d = 0; d < P->conds[c].order; d++)
-            bexpr = ds_d(bexpr, expr_new_symbol(xvar));
-        bexpr = ds_subst(bexpr, expr_new_symbol(xvar), expr_copy(P->conds[c].point));
-        bexpr = ds_generic_step_derivative(bexpr);
-        Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
-                      (Expr*[]){ bexpr, eval_and_free(expr_copy(P->conds[c].value)) }, 2);
+/* Conditions c.. of the sequential fit, from the body `cur` (borrowed); `used`
+ * marks the conditions a constant was fitted to so far.  Returns the fitted
+ * body (owned) or NULL.
+ *
+ * Every root of a condition's Solve is a candidate, not just the first: a
+ * condition inverted through a square root (y(0) == 0 on C[2] - Sqrt[2 C[1] -
+ * C[1]^2] gives C[1] == 1 -+ Sqrt[1 - C[2]^2]) holds only for the constants on
+ * that root's branch, and which root keeps it true is decided by the LATER
+ * conditions -- y'(0) == 0 then gives C[2] == +-1, and only C[2] == 1 leaves
+ * y(0) == 0 true.  So a complete fit is accepted only when every condition it
+ * was fitted to still holds (ds_fit_meets_condition); otherwise the search
+ * backtracks.  (Taking the first root and never re-checking answered
+ * {y'' == (1 + y'^2)^(3/2), y(0) == 0, y'(0) == 0} with y(0) == -2.) */
+static Expr* ds_fit_seq_rec(const DSolveProblem* P, const Expr* cur, size_t c,
+                            const char* xvar, bool* used, bool any) {
+    while (c < P->ncond && P->conds[c].fi != 0) c++;
+    if (c >= P->ncond) {
+        if (!any) return NULL;
+        for (size_t u = 0; u < P->ncond; u++)
+            if (used[u] && !ds_fit_meets_condition(P, cur, u)) return NULL;
+        return expr_copy((Expr*)cur);
+    }
+    Expr** params = NULL; size_t npar = 0;
+    ds_collect_consts(cur, &params, &npar);
+    if (npar == 0) {
+        free(params);
+        return ds_fit_seq_rec(P, cur, P->ncond, xvar, used, any);
+    }
 
-        size_t before = npar;
-        for (size_t k = 0; k < npar; k++) {
-            Expr* sol = ds_solve_quiet(expr_copy(eq), expr_copy(params[k]));
-            bool took = false;
-            if (sol && head_is(sol, SYM_List) && sol->data.function.arg_count > 0
-                && head_is(sol->data.function.args[0], SYM_List)) {
+    Expr* bexpr = expr_copy((Expr*)cur);
+    for (int d = 0; d < P->conds[c].order; d++)
+        bexpr = ds_d(bexpr, expr_new_symbol(xvar));
+    bexpr = ds_subst(bexpr, expr_new_symbol(xvar), expr_copy(P->conds[c].point));
+    bexpr = ds_generic_step_derivative(bexpr);
+    Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
+                  (Expr*[]){ bexpr, eval_and_free(expr_copy(P->conds[c].value)) }, 2);
+
+    Expr* out = NULL;
+    bool took_any = false;
+    for (size_t k = 0; k < npar && !out; k++) {
+        Expr* sol = ds_solve_quiet(expr_copy(eq), expr_copy(params[k]));
+        if (sol && head_is(sol, SYM_List)) {
+            size_t nr = sol->data.function.arg_count;
+            if (nr > DS_FIT_SEQ_MAX_ROOTS) nr = DS_FIT_SEQ_MAX_ROOTS;
+            for (size_t r = 0; r < nr && !out; r++) {
+                Expr* root = sol->data.function.args[r];
+                if (!head_is(root, SYM_List)) continue;
                 Expr* cand = eval_and_free(internal_replace_all(
-                    (Expr*[]){ expr_copy(cur), expr_copy(sol->data.function.args[0]) }, 2));
+                    (Expr*[]){ expr_copy((Expr*)cur), expr_copy(root) }, 2));
                 cand = ds_collapse_principal(cand);
-                if (ds_nconsts(cand) < before
+                if (ds_nconsts(cand) < npar
                     && !ds_contains(cand, SYM_Undefined)
                     && !ds_contains(cand, intern_symbol("$Failed"))) {
-                    expr_free(cur); cur = cand; took = true; any = true;
-                } else {
-                    expr_free(cand);
+                    took_any = true;
+                    used[c] = true;
+                    out = ds_fit_seq_rec(P, cand, c + 1, xvar, used, true);
+                    used[c] = false;
                 }
+                expr_free(cand);
             }
-            if (sol) expr_free(sol);
-            if (took) break;
         }
-        expr_free(eq);
-        for (size_t k = 0; k < npar; k++) expr_free(params[k]);
-        free(params);
+        if (sol) expr_free(sol);
     }
-    if (!any) { expr_free(cur); return NULL; }
-    return cur;
+    expr_free(eq);
+    for (size_t k = 0; k < npar; k++) expr_free(params[k]);
+    free(params);
+    /* No constant could be fitted to this condition: leave it, as an
+     * under-determined fit does, and go on to the next. */
+    if (!out && !took_any) out = ds_fit_seq_rec(P, cur, c + 1, xvar, used, any);
+    return out;
+}
+
+static Expr* ds_fit_sequential(const DSolveProblem* P, const Expr* body,
+                               const char* xvar) {
+    if (P->ncond == 0) return NULL;
+    bool* used = calloc(P->ncond, sizeof(bool));
+    Expr* r = ds_fit_seq_rec(P, body, 0, xvar, used, false);
+    free(used);
+    return r;
 }
 
 /* Fit generated constants to the initial/boundary conditions; returns a fresh
