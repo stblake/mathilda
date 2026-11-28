@@ -1,25 +1,32 @@
 /*
  * integrate_symmetry.h -- Definite integration by symmetry reduction over an
- * interval symmetric about the origin, [-c, c] (c finite or +Infinity).
+ * interval symmetric about the origin, [-c, c] (c finite or +Infinity), or one
+ * period of a periodic integrand.
  *
- * Two reductions, each verified symbolically (Simplify-to-0, never
- * PossibleZeroQ) and each gated on the *half* integral actually converging so
- * a divergent principal value is never mistaken for a value:
+ * The reductions, each verified symbolically (Simplify-to-0, never
+ * PossibleZeroQ), and each claimed only for a convergent integral so a
+ * divergent principal value is never mistaken for a value:
  *
  *   odd  f(-x) == -f(x):  Integrate[f, {x, -c, c}] = 0
- *                         (only when Integrate[f, {x, 0, c}] is finite)
+ *                         (when a convergence certificate -- a local exponent
+ *                          < 1 at every singular point, decay faster than
+ *                          1/x at an infinite end -- proves |f| integrable, or
+ *                          else Integrate[f, {x, 0, c}] closes to a finite value)
  *   even f(-x) ==  f(x):  Integrate[f, {x, -c, c}] = 2 Integrate[f, {x, 0, c}]
- *                         (finite intervals only; the infinite even half-line is
- *                          already handled by the residue even reduction)
+ *                         (finite or infinite c; the half must be finite)
+ *   period f(x + T) == f(x) with T = b - a (a trigonometric f, T a rational
+ *                         multiple of Pi): Integrate[f, {x, a, b}] =
+ *                         Integrate[f, {x, -T/2, T/2}], then parity.
  *
- * This is the first mechanism the definite dispatcher tries: an odd integrand
- * short-circuits to 0 without any antiderivative, and both reductions map the
- * problem onto the (usually easier) half-line / half-interval.  On NULL the
- * dispatcher falls through to residue / Newton-Leibniz / Ramanujan / DiffUnderInt
- * exactly as before, so it can only add coverage, never remove it.
+ * The definite dispatcher tries it after Piecewise and Residue (which keep the
+ * clean closed forms of the families they own) and before the transform
+ * tables and Newton-Leibniz: an odd integrand short-circuits to 0 without any
+ * antiderivative, and the even reduction maps the problem onto the (usually
+ * easier) half-line / half-interval.  On NULL the dispatcher falls through
+ * unchanged, so it can only add coverage, never remove it.
  *
  * Reachable three ways:
- *   Integrate[f, {x, -c, c}]                        (automatic dispatch, first)
+ *   Integrate[f, {x, -c, c}]                        (automatic dispatch)
  *   Integrate[f, {x, -c, c}, Method -> "Symmetry"]  (strict: no fallback)
  *   Integrate`Symmetry[f, {x, -c, c}]               (explicit entry point)
  */

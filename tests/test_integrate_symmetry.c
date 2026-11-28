@@ -134,9 +134,76 @@ static void test_stress(void) {
              "- Sqrt[Pi]]]", "0");
 }
 
+/* -------------------------------------------------------------------------
+ * The odd value 0 from a convergence certificate, without the half integral
+ * in closed form; the periodic shift to the centred period.
+ * ---------------------------------------------------------------------- */
+static void test_convergence_certificate(void) {
+    /* the half of x^3 Cos[x]/(1 + x^4) has no closed form */
+    check_eq("Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}]", "0");
+    check_eq("Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}, Method -> \"Symmetry\"]", "0");
+    check_eq("Integrate`Symmetry[x^3 Cos[x]/(1 + x^4), {x, -1, 1}]", "0");
+    check_eq("Integrate[Sin[x] E^(x^2), {x, -2, 2}]", "0");
+    /* integrable singularity at the centre (local exponent 1/2) */
+    check_eq("Integrate[Sin[x]/Sqrt[Abs[x]], {x, -1, 1}]", "0");
+    check_eq("Integrate[x Exp[-x^2] Cos[x^3], {x, -Infinity, Infinity}]", "0");
+    /* negative controls: a non-integrable singularity is never certified */
+    check_eq("Integrate`Symmetry[Tan[x], {x, -2, 2}]", "Integrate`Symmetry[Tan[x], {x, -2, 2}]");
+    check_eq("Integrate`Symmetry[Sin[x]/x^2, {x, -1, 1}]",
+             "Integrate`Symmetry[Sin[x]/x^2, {x, -1, 1}]");
+}
+
+static void test_periodic_shift(void) {
+    check_eq("Integrate[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}, Method -> \"Symmetry\"]", "0");
+    check_eq("Integrate`Symmetry[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}]", "0");
+    check_eq("Integrate[Sin[3 x]/(2 + Cos[x]), {x, 2, 2 + 2 Pi}]", "0");
+    check_eq("Integrate`Symmetry[Cos[x]^4, {x, 1, 1 + Pi}]", "3/8 Pi");
+    /* not a period: unevaluated by this method */
+    check_eq("Integrate`Symmetry[Sin[x]^5, {x, 1, 2}]", "Integrate`Symmetry[Sin[x]^5, {x, 1, 2}]");
+}
+
+/* -------------------------------------------------------------------------
+ * King: the reflected sum need only be simpler, not constant; the x g(x)
+ * form belongs to Method -> "King".
+ * ---------------------------------------------------------------------- */
+static void test_king_averaging(void) {
+    check_eq("Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}]", "1");
+    check_eq("Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}, Method -> \"King\"]", "1");
+    check_eq("Integrate`King[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}]", "1");
+    check_eq("Integrate[x^2/(1 + E^x), {x, -1, 1}]", "1/3");
+    check_eq("Integrate[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}, Method -> \"King\"]", "1/2 Pi");
+    check_eq("Integrate[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}, Method -> \"King\"]", "1/4 Pi^2");
+    check_eq("Integrate`King[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}]", "1/4 Pi^2");
+    check_eq("Integrate[1/(1 + Tan[x]^Sqrt[2]), {x, 0, Pi/2}, Method -> \"King\"]", "1/4 Pi");
+}
+
+/* -------------------------------------------------------------------------
+ * Piecewise: nested branch heads solved piece by piece; the box / triangle /
+ * clip family.
+ * ---------------------------------------------------------------------- */
+static void test_piecewise_nested_and_family(void) {
+    check_eq("Integrate[Abs[Abs[x] - 1], {x, -2, 2}]", "2");
+    check_eq("Integrate[Abs[Abs[x] - 1], {x, -2, 2}, Method -> \"Piecewise\"]", "2");
+    check_eq("Integrate[Abs[Abs[Abs[x] - 1] - 1/2], {x, -2, 2}]", "1");
+    check_eq("Integrate[Sign[Abs[x - 1] - 1] x, {x, -1, 3}]", "0");
+    check_eq("Integrate[Max[Abs[x], 1/2], {x, -1, 1}]", "5/4");
+    check_eq("Integrate[Abs[x^2 - Abs[x]], {x, -2, 2}]", "2");
+    check_eq("Integrate[UnitBox[x], {x, -2, 2}, Method -> \"Piecewise\"]", "1");
+    check_eq("Integrate[UnitTriangle[x], {x, -2, 2}, Method -> \"Piecewise\"]", "1");
+    check_eq("Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}]", "2 - 2 Cos[1]");
+    check_eq("Integrate[HeavisideLambda[x/2], {x, -3, 3}]", "2");
+    check_eq("Integrate[x^2 HeavisidePi[x/3], {x, -2, 2}]", "9/4");
+    check_eq("Integrate[UnitBox[x, 2 x], {x, -1, 1}]", "1/2");
+    check_eq("Integrate[Clip[x, {0, 1}], {x, -1, 2}]", "3/2");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_convergence_certificate);
+    TEST(test_periodic_shift);
+    TEST(test_king_averaging);
+    TEST(test_piecewise_nested_and_family);
 
     TEST(test_unit_odd);
     TEST(test_unit_even);

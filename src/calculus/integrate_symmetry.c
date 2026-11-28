@@ -1,17 +1,22 @@
 /* integrate_symmetry.c
  *
- * Definite integration by origin-symmetry reduction.  See integrate_symmetry.h
- * for the contract.  The two reductions are:
+ * Definite integration by symmetry reduction.  See integrate_symmetry.h for
+ * the contract.  The reductions are:
  *
- *   odd  f(-x) == -f(x):  Int_{-c}^{c} f = 0        (half must converge)
- *   even f(-x) ==  f(x):  Int_{-c}^{c} f = 2 Int_0^c f   (finite c only)
+ *   odd  f(-x) == -f(x):  Int_{-c}^{c} f = 0             (the integral converges)
+ *   even f(-x) ==  f(x):  Int_{-c}^{c} f = 2 Int_0^c f   (c finite or Infinity)
+ *   periodic f(x + T) == f(x), T = b - a:
+ *                         Int_a^b f = Int_{-T/2}^{T/2} f, then parity
  *
- * Correctness hinges on two things: (1) the parity test is a *proof*
- * (Simplify[f +/- f(-x)] === 0, not the heuristic PossibleZeroQ, which mistakes
+ * Correctness hinges on two things: (1) the parity and period tests are
+ * *proofs* (Simplify[...] === 0, not the heuristic PossibleZeroQ, which mistakes
  * a decaying trend for a zero -- see project_possiblezeroq_decay_false_positive),
- * and (2) the value is only claimed once the half integral is confirmed finite,
- * so a divergent principal value (e.g. Int x/(1+x^2) over the whole line) is
- * never reported as 0 but instead left for another mechanism.
+ * and (2) the odd value 0 is only claimed once the integral is known to
+ * converge -- by the convergence certificate integrate_absolutely_integrable
+ * (every singular point and an infinite end checked by a local exponent) or, failing
+ * that, by the half integral closing to a finite value -- so a divergent
+ * principal value (e.g. Int x/(1+x^2) over the whole line) is never reported
+ * as 0 but instead left for another mechanism.
  */
 
 #include "integrate_symmetry.h"
@@ -20,7 +25,8 @@
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
-#include "integrate_newton_leibniz.h"   /* integrate_idiv_defer_begin */
+#include "integrate_newton_leibniz.h"   /* integrate_idiv_defer_begin, _absolutely_integrable */
+#include "arithmetic.h"                 /* arith_warnings_mute_push/pop */
 
 #include <string.h>
 #include <stdbool.h>
@@ -200,13 +206,67 @@ static bool pole_at_center(const Expr* f, const Expr* x) {
     return pole;
 }
 
+/* ---- periodic shift ------------------------------------------------------ */
+
+static bool contains_head_named(const Expr* e, const char* const* heads) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    for (int i = 0; heads[i]; i++) if (head_name_is(e, heads[i])) return true;
+    if (contains_head_named(e->data.function.head, heads)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (contains_head_named(e->data.function.args[i], heads)) return true;
+    return false;
+}
+
+/* For f with period T = b - a (f(x + T) == f(x), proved by Simplify):
+ * Integrate[f, {x, a, a + T}] = Integrate[f, {x, -T/2, T/2}], since the
+ * integral of a periodic function over any full period is the same -- and on
+ * the centred period the parity reductions apply.  Gated to a trigonometric f
+ * (Sin/Cos/Tan/... -- the periodic heads) and a T that is a rational multiple
+ * of Pi, so the proof is attempted only where a period can exist.  Returns the
+ * centred bounds through lo and hi (owned) or false. */
+static bool sym_period_shift(const Expr* f, const Expr* x, const Expr* a, const Expr* b,
+                             Expr** lo, Expr** hi) {
+    static const char* const trig[] = { "Sin", "Cos", "Tan", "Cot", "Sec", "Csc", NULL };
+    if (!contains_head_named(f, trig)) return false;
+    Expr* T = eval_take(mk_fn2("Plus", cp(b), mk_fn2("Times", expr_new_integer(-1), cp(a))));
+    if (!T || contains_symbol(T, x)) { if (T) expr_free(T); return false; }
+    /* T / Pi a nonzero rational */
+    Expr* r = eval_take(mk_fn2("Times", cp(T), mk_fn2("Power", expr_new_symbol("Pi"),
+                                                       expr_new_integer(-1))));
+    bool rat = r && (r->type == EXPR_INTEGER || head_name_is(r, "Rational")) &&
+               !(r->type == EXPR_INTEGER && r->data.integer == 0);
+    if (r) expr_free(r);
+    if (!rat) { expr_free(T); return false; }
+    Expr* shifted = eval_take(mk_fn2("ReplaceAll", cp(f),
+                        mk_fn2("Rule", cp(x), mk_fn2("Plus", cp(x), cp(T)))));
+    /* an internal probe: a transient 1/0 inside Simplify must not surface */
+    arith_warnings_mute_push();
+    bool periodic = shifted &&
+        proves_zero(mk_fn2("Plus", shifted, mk_fn2("Times", expr_new_integer(-1), cp(f))));
+    arith_warnings_mute_pop();
+    if (!periodic) { expr_free(T); return false; }
+    *hi = eval_take(mk_fn2("Times", mk_fn2("Rational", expr_new_integer(1), expr_new_integer(2)),
+                           cp(T)));
+    *lo = eval_take(mk_fn2("Times", mk_fn2("Rational", expr_new_integer(-1), expr_new_integer(2)),
+                           T));
+    return true;
+}
+
 Expr* integrate_symmetry_try(Expr* f, Expr* x, Expr* a, Expr* b,
                              Expr* assumptions, bool principal_value) {
     if (!f || !x || !a || !b || x->type != EXPR_SYMBOL) return NULL;
     if (!contains_symbol(f, x)) return NULL;
 
     bool infinite = false;
-    if (!interval_is_symmetric(a, b, &infinite)) return NULL;
+    if (!interval_is_symmetric(a, b, &infinite)) {
+        /* A full period of a periodic f: the centred period is symmetric. */
+        Expr *lo = NULL, *hi = NULL;
+        if (principal_value || !sym_period_shift(f, x, a, b, &lo, &hi)) return NULL;
+        Expr* r = expr_eq(lo, a) ? NULL
+                : integrate_symmetry_try(f, x, lo, hi, assumptions, false);
+        expr_free(lo); expr_free(hi);
+        return r;
+    }
 
     /* A pole at the center makes the ordinary (non-PV) integral diverge: decline
      * so it is left unevaluated rather than reduced to a spurious 0 / 2*half.
@@ -222,6 +282,14 @@ Expr* integrate_symmetry_try(Expr* f, Expr* x, Expr* a, Expr* b,
     bool is_odd = proves_zero(odd_sum);
     if (is_odd) {
         expr_free(fr);
+        /* Converges absolutely: the odd integral is 0, whatever the half's
+         * closed form (x^3 Cos[x]/(1 + x^4) on [-1, 1] has none). */
+        if (!principal_value) {
+            Expr* zero = expr_new_integer(0);
+            bool conv = integrate_absolutely_integrable(f, x, zero, b, assumptions);
+            expr_free(zero);
+            if (conv) return expr_new_integer(0);
+        }
         Expr* half = half_integral(f, x, b, assumptions, principal_value);
         bool fin = is_finite_value(half, x);
         if (half) expr_free(half);
@@ -235,7 +303,6 @@ Expr* integrate_symmetry_try(Expr* f, Expr* x, Expr* a, Expr* b,
      * its clean closed forms are preserved; it mainly unlocks the half-line
      * Ramanujan/Mellin path for a non-rational even integrand, and the PV even
      * reduction Integrate[Cos[x]/(x^2-a^2),{x,-Inf,Inf},PV] = 2 PV half. */
-    (void)infinite;
     Expr* even_diff = mk_fn2("Plus", cp(f), mk_fn2("Times", expr_new_integer(-1), fr));
     bool is_even = proves_zero(even_diff);
     if (is_even) {
@@ -298,11 +365,15 @@ void integrate_symmetry_init(void) {
         ATTR_PROTECTED;
     symtab_set_docstring("Integrate`Symmetry",
         "Integrate`Symmetry[f, {x, a, b}] evaluates a definite integral over an "
-        "interval symmetric about the origin by parity: an odd integrand "
-        "(f(-x) == -f(x)) integrates to 0, and an even integrand (f(-x) == f(x)) "
-        "over a finite [-c, c] reduces to 2 Integrate[f, {x, 0, c}].  The parity "
-        "is proved by Simplify; the value is claimed only when the half integral "
-        "converges, so a divergent principal value is never reported as 0.  "
-        "Returns unevaluated when the interval is not symmetric, the integrand "
-        "has no definite parity, or the half integral does not close.");
+        "interval symmetric about the origin, [-c, c] with c finite or Infinity, by "
+        "parity: an odd integrand (f(-x) == -f(x)) integrates to 0, and an even "
+        "integrand (f(-x) == f(x)) reduces to 2 Integrate[f, {x, 0, c}].  An "
+        "interval that is one period of a trigonometric f (f(x + b - a) == f(x)) "
+        "is first moved to the centred period [-(b-a)/2, (b-a)/2].  Parity and "
+        "period are proved by Simplify; the odd value 0 is claimed only when the "
+        "integral converges (a local-exponent certificate at every singular point "
+        "and infinite end, or else a finite half integral), so a divergent "
+        "principal value is never reported as 0.  Returns unevaluated when the "
+        "interval is neither symmetric nor a period, the integrand has no "
+        "definite parity, or convergence is not established.");
 }

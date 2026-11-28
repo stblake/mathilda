@@ -2931,12 +2931,23 @@ monotonically down.
     close, Mathilda is the fastest of the four ports (0.070 s median against
     Mathematica's 0.110 s).
   - `"Undefined"` — `Integrate\`Undefined[f, x]`.
-  - `"Symmetry"` — origin-symmetry reduction for an interval `[-c, c]`
-    (`Integrate\`Symmetry[f, {x, -c, c}]`): an odd integrand integrates to `0`,
-    an even one to `2 Integrate[f, {x, 0, c}]`. The parity is proved by
-    `Simplify`, and a value is claimed only when the half integral converges, so
-    a divergent principal value is never reported as `0`. Under Automatic it runs
-    after residue and before Newton-Leibniz.
+  - `"Symmetry"` — origin-symmetry reduction for an interval `[-c, c]`, `c`
+    finite or `Infinity` (`Integrate\`Symmetry[f, {x, -c, c}]`): an odd integrand
+    integrates to `0`, an even one to `2 Integrate[f, {x, 0, c}]`. The parity is
+    proved by `Simplify`. The odd value is claimed only for a convergent
+    integral: the convergence certificate `integrate_absolutely_integrable`
+    (shared with King; every singular point of `f` — the poles of `f`, of the
+    `Tan`/`Cot`/`Sec`/`Csc` heads and of every inner argument, all decided —
+    must have a local exponent `< 1`, `|x - p|^(9/10) f` bounded, and an infinite
+    end must decay faster than `1/x`) proves it without any antiderivative, so
+    `Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}] = 0` although the half has no
+    closed form; failing the certificate, the half integral must close to a
+    finite value. A divergent principal value is never reported as `0`. An
+    interval that is one period of a trigonometric `f` (`f(x + b - a) == f(x)`
+    proved, `b - a` a rational multiple of `Pi`) is first moved to the centred
+    period `[-(b-a)/2, (b-a)/2]`: `Integrate[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}] = 0`.
+    Under Automatic it runs after Piecewise and Residue and before
+    Newton-Leibniz.
   - `"Beta"` — Euler-Beta reduction on `[0,1]`
     (`Integrate\`Beta[f, {x, 0, 1}]`): `x^(k-1) (1-x)^(l-1) → Beta[k, l]`, with
     `Log[x]^i Log[1-x]^j` weights giving the mixed parameter derivative of
