@@ -1166,8 +1166,33 @@ static int simp_invhyp_combo_is_zero(const Expr* e) {
 
 /* Dispatcher: a constant inverse-function combination is zero (circular via
  * the e^{i e}==1 certifier, hyperbolic via e^e==1). */
+/* True iff some Times in e has a Plus factor: a constant multiple of a sum
+ * that the term-by-term deciders below read as ONE opaque term. */
+static bool simp_has_times_over_plus(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Times))
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (head_is(e->data.function.args[i], SYM_Plus)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (simp_has_times_over_plus(e->data.function.args[i])) return true;
+    return false;
+}
+
 static int simp_invfn_combo_is_zero(const Expr* e) {
-    return simp_invtrig_combo_is_zero(e) || simp_invhyp_combo_is_zero(e);
+    if (simp_invtrig_combo_is_zero(e) || simp_invhyp_combo_is_zero(e)) return 1;
+    /* The deciders read a Z-combination term by term, so a constant factor
+     * over a sum -- 2 (ArcTan[1/2] + ArcTan[2]) - Pi -- hid its atoms inside
+     * one term and the addition identity never fired.  Distribute and retry
+     * (Expand of a constant combination only multiplies out coefficients). */
+    if (simp_has_times_over_plus(e)) {
+        Expr* x = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                                                  (Expr*[]){ expr_copy((Expr*)e) }, 1));
+        int z = x && !expr_eq(x, e) && x->type == EXPR_FUNCTION &&
+                (simp_invtrig_combo_is_zero(x) || simp_invhyp_combo_is_zero(x));
+        if (x) expr_free(x);
+        return z;
+    }
+    return 0;
 }
 
 /* ----------------------------------------------------------------------- */
@@ -2791,6 +2816,62 @@ static Expr* simp_rational_pi_candidate(const Expr* e) {
     return NULL;
 }
 
+/* e (a constant Plus/Times of inverse-trig values) folded to the nonzero
+ * rational multiple (p/q) Pi it equals, or NULL.  The candidate comes from the
+ * machine value; it is returned only when e - (p/q) Pi is PROVEN zero by the
+ * exact inverse-function decider, so a numerical near-miss never folds. */
+static Expr* simp_fold_invtrig_pi(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || !(head_is(e, SYM_Plus) || head_is(e, SYM_Times)))
+        return NULL;
+    if (!(sf_contains_head(e, SYM_ArcTan) || sf_contains_head(e, SYM_ArcSin)
+          || sf_contains_head(e, SYM_ArcCos) || sf_contains_head(e, SYM_ArcCot)))
+        return NULL;
+    Expr* cand = simp_rational_pi_candidate(e);
+    if (!cand) return NULL;
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ expr_copy((Expr*)e), expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), expr_copy(cand) }, 2) }, 2);
+    Expr* d = eval_and_free(diff);
+    bool zero = d && d->type == EXPR_FUNCTION && simp_invfn_combo_is_zero(d);
+    if (d) expr_free(d);
+    if (zero) return cand;
+    expr_free(cand);
+    return NULL;
+}
+
+/* simp_fold_invtrig_pi at e and, bottom-up, at every constant sum inside it:
+ * the identity ArcTan[1/2] + ArcTan[2] = Pi/2 holds wherever that sum sits,
+ * so 3 (ArcTan[1/3] + ArcTan[3]) + 1 and (ArcTan[1/2] + ArcTan[2])/Pi fold
+ * too, not only a whole expression that is itself a multiple of Pi.  Returns
+ * the evaluated rewrite, or NULL when nothing folded.  e borrowed. */
+static Expr* simp_fold_invtrig_pi_walk(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    Expr* top = simp_fold_invtrig_pi(e);
+    if (top) return top;
+    if (!(sf_contains_head(e, SYM_ArcTan) || sf_contains_head(e, SYM_ArcSin)
+          || sf_contains_head(e, SYM_ArcCos) || sf_contains_head(e, SYM_ArcCot)))
+        return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** na = malloc(sizeof(Expr*) * (n ? n : 1));
+    bool changed = false;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = simp_fold_invtrig_pi_walk(e->data.function.args[i]);
+        if (r) changed = true;
+        na[i] = r ? r : expr_copy(e->data.function.args[i]);
+    }
+    if (!changed) {
+        for (size_t i = 0; i < n; i++) expr_free(na[i]);
+        free(na);
+        return NULL;
+    }
+    Expr* out = eval_and_free(expr_new_function(expr_copy(e->data.function.head), na, n));
+    free(na);
+    /* the rewritten whole may now be a multiple of Pi itself */
+    Expr* again = simp_fold_invtrig_pi(out);
+    if (again) { expr_free(out); return again; }
+    return out;
+}
+
 static Expr* builtin_simplify_core(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -3449,20 +3530,9 @@ static Expr* builtin_simplify_core(Expr* res) {
      * + 24 ArcTan[1/12943] -> Pi/4.  The candidate (p/q) Pi comes from the
      * machine value (smallest q <= 360); it is returned only when E - (p/q) Pi is
      * PROVEN zero, so a numerical near-miss can never be folded. */
-    if (best->type == EXPR_FUNCTION && head_is(best, SYM_Plus)
-        && (sf_contains_head(best, SYM_ArcTan) || sf_contains_head(best, SYM_ArcSin)
-            || sf_contains_head(best, SYM_ArcCos) || sf_contains_head(best, SYM_ArcCot))) {
-        Expr* cand = simp_rational_pi_candidate(best);
-        if (cand) {
-            Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
-                (Expr*[]){ expr_copy(best), expr_new_function(expr_new_symbol(SYM_Times),
-                    (Expr*[]){ expr_new_integer(-1), expr_copy(cand) }, 2) }, 2);
-            Expr* d = eval_and_free(diff);
-            bool zero = d && d->type == EXPR_FUNCTION && simp_invfn_combo_is_zero(d);
-            if (d) expr_free(d);
-            if (zero) { expr_free(best); best = cand; cand = NULL; }
-        }
-        if (cand) expr_free(cand);
+    {
+        Expr* folded = simp_fold_invtrig_pi_walk(best);
+        if (folded) { expr_free(best); best = folded; }
     }
 
     /* Region-identity fold: an inverse-function addition identity that holds on

@@ -210,7 +210,11 @@ canonical forms that the generic pipeline alone does not:
   closed forms and proven to equal `1` over the algebraic numbers (so
   `e == 0 mod 2 Pi`), with a numeric screen only selecting the `2 Pi` branch.
   Machin-type identities reduce — `4 ArcTan[1/5] - ArcTan[1/239] - Pi/4 -> 0`,
-  `ArcSin[3/5] + ArcSin[5/13] - ArcSin[56/65] -> 0`. The hyperbolic constant
+  `ArcSin[3/5] + ArcSin[5/13] - ArcSin[56/65] -> 0`. A constant factor over the
+  sum is distributed first, and the rational-multiple-of-`Pi` fold applies to
+  every constant sum inside the expression, not only to the whole:
+  `FullSimplify[2 (ArcTan[1/2] + ArcTan[2])] = Pi`,
+  `FullSimplify[3 (ArcTan[1/3] + ArcTan[3]) + 1] = 1 + 3 Pi/2`. The hyperbolic constant
   combinations (`ArcSinh`/`ArcCosh`/`ArcTanh`) reduce likewise via `e^e == 1`.
 - **Conditional identities under `Assumptions`** — identities true only on a
   region/domain reduce when the assumptions establish it, via general machinery

@@ -57,9 +57,20 @@ static void chk_contains(const char* input, const char* needle) {
     expr_free(res);
 }
 
+/* A constant factor over an inverse-trig sum, and a sum inside a larger
+ * constant, fold by the addition identity too. */
+static void test_invtrig_scaled_sums(void) {
+    chk("FullSimplify[2 (ArcTan[1/2] + ArcTan[2])]", "Pi");
+    chk("FullSimplify[3 (ArcTan[1/3] + ArcTan[3]) + 1]", "1 + 3/2 Pi");
+    chk("FullSimplify[(ArcTan[1/2] + ArcTan[2])/Pi]", "1/2");
+    chk("FullSimplify[2 (4 ArcTan[1/5] - ArcTan[1/239])]", "1/2 Pi");
+    chk("FullSimplify[ArcTan[1/2] + ArcTan[2]]", "1/2 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    test_invtrig_scaled_sums();
 
     /* --- The driver is available and protected. --- */
     chk("Attributes[FullSimplify]", "{Protected}");
