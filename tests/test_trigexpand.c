@@ -32,6 +32,24 @@ void test_trigexpand_higher_angle(void) {
                    "4 Cosh[x]^3 Sinh[x] + 4 Cosh[x] Sinh[x]^3", 0);
 }
 
+/* A large multiple angle is expanded in closed form (de Moivre), linear in n.
+ * The one-step recursion Sin[n x] -> Sin[(n-1) x] Cos[x] + Cos[(n-1) x] Sin[x]
+ * built a 2^n-node tree: Sin[14 t] took 1.3 s and Sin[30 t] did not finish, and
+ * Simplify of A Cos[30 t] + B Sin[30 t] (which TrigExpands) hung. */
+void test_trigexpand_large_multiple_angle(void) {
+    assert_eval_eq("TrigExpand[Sin[5x]]",
+                   "5 Cos[x]^4 Sin[x] - 10 Cos[x]^2 Sin[x]^3 + Sin[x]^5", 0);
+    assert_eval_eq("TrigExpand[Cosh[4x]]",
+                   "Cosh[x]^4 + 6 Cosh[x]^2 Sinh[x]^2 + Sinh[x]^4", 0);
+    /* the expansion is Im/Re of (Cos[x] + I Sin[x])^n */
+    assert_eval_eq("Module[{e = TrigExpand[Sin[40 x]] + I TrigExpand[Cos[40 x]]}, "
+                   "Expand[I (Cos[x] - I Sin[x])^40 - e]]", "0", 0);
+    assert_eval_eq("TimeConstrained[LeafCount[TrigExpand[Sin[60 x] + Cos[61 x]]], 10, $Aborted]",
+                   "599", 0);
+    assert_eval_eq("TimeConstrained[Simplify[3 Cos[30 t] + 5 Sin[30 t]], 20, $Aborted]",
+                   "3 Cos[30 t] + 5 Sin[30 t]", 0);
+}
+
 void test_trigexpand_negative_integer_multiple(void) {
     /* Sin[-2x] auto-simplifies (odd) then expands. */
     assert_eval_eq("TrigExpand[Sin[-2x]]", "-2 Cos[x] Sin[x]", 0);
@@ -205,6 +223,7 @@ int main(void) {
     TEST(test_trigexpand_multi_term_sum);
     TEST(test_trigexpand_mixed_sum);
     TEST(test_trigexpand_pythagorean);
+    TEST(test_trigexpand_large_multiple_angle);
     TEST(test_trigexpand_hyperbolic_pythagorean);
     TEST(test_trigexpand_tan_cot_sec_csc);
     TEST(test_trigexpand_hyperbolic_reciprocals);

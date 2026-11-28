@@ -1344,9 +1344,18 @@ void trigsimp_init(void) {
      *    matching the first summand and grouping the rest back up with Plus.
      *    Multi-term arguments are handled by iterated application of the
      *    binary formula via ReplaceRepeated.
-     * 2. Multiple-angle: rewrite Sin[n x] in terms of Sin[(n-1) x] and
-     *    Cos[(n-1) x] for integer n >= 2, so ReplaceRepeated reduces the
-     *    argument down to Sin[x] and Cos[x]. Negative-integer arguments are
+     * 2. Multiple-angle: Sin[n x] and Cos[n x] for integer n >= 2 in closed
+     *    form, the imaginary and real parts of (Cos[x] + I Sin[x])^n (de
+     *    Moivre): Sin[n x] = Sum_k (-1)^k Binomial[n, 2k+1] Cos^(n-2k-1) Sin^(2k+1),
+     *    Cos[n x] = Sum_k (-1)^k Binomial[n, 2k] Cos^(n-2k) Sin^(2k), and the
+     *    hyperbolic pair without the signs.  This is exactly the distributed
+     *    form the one-step recursion Sin[n x] -> Sin[(n-1) x] Cos[x] +
+     *    Cos[(n-1) x] Sin[x] reaches after Expand, but the recursion rewrote
+     *    BOTH Sin[(n-1) x] and Cos[(n-1) x], a binary tree of 2^n nodes before
+     *    Expand saw it: TrigExpand[Sin[14 t]] took 1.3 s and Sin[30 t] did not
+     *    finish, and Simplify of a 2-term undetermined-coefficients particular
+     *    A Cos[10 t] + B Sin[10 t] took 1.2 s (section 2.2.10-915).  The sum
+     *    has n/2 + 1 terms.  Negative-integer arguments are
      *    folded out by the existing parity simplifications in trig.c / hyperbolic.c
      *    (e.g. Sin[-2 x] auto-evaluates to -Sin[2 x]).
      * 3. Tan/Cot/Sec/Csc (and their hyperbolic analogs) with a sum argument
@@ -1369,10 +1378,18 @@ void trigsimp_init(void) {
         "Cos[x_ + y__] :> Cos[x] Cos[Plus[y]] - Sin[x] Sin[Plus[y]], "
         "Sinh[x_ + y__] :> Sinh[x] Cosh[Plus[y]] + Cosh[x] Sinh[Plus[y]], "
         "Cosh[x_ + y__] :> Cosh[x] Cosh[Plus[y]] + Sinh[x] Sinh[Plus[y]], "
-        "Sin[n_Integer x_] /; n > 1 :> Sin[(n-1) x] Cos[x] + Cos[(n-1) x] Sin[x], "
-        "Cos[n_Integer x_] /; n > 1 :> Cos[(n-1) x] Cos[x] - Sin[(n-1) x] Sin[x], "
-        "Sinh[n_Integer x_] /; n > 1 :> Sinh[(n-1) x] Cosh[x] + Cosh[(n-1) x] Sinh[x], "
-        "Cosh[n_Integer x_] /; n > 1 :> Cosh[(n-1) x] Cosh[x] + Sinh[(n-1) x] Sinh[x], "
+        "Sin[n_Integer x_] /; n > 1 :> Sum[(-1)^TrigExpand`k Binomial[n, 2 TrigExpand`k + 1] "
+            "Cos[x]^(n - 2 TrigExpand`k - 1) Sin[x]^(2 TrigExpand`k + 1), "
+            "{TrigExpand`k, 0, Floor[(n - 1)/2]}], "
+        "Cos[n_Integer x_] /; n > 1 :> Sum[(-1)^TrigExpand`k Binomial[n, 2 TrigExpand`k] "
+            "Cos[x]^(n - 2 TrigExpand`k) Sin[x]^(2 TrigExpand`k), "
+            "{TrigExpand`k, 0, Floor[n/2]}], "
+        "Sinh[n_Integer x_] /; n > 1 :> Sum[Binomial[n, 2 TrigExpand`k + 1] "
+            "Cosh[x]^(n - 2 TrigExpand`k - 1) Sinh[x]^(2 TrigExpand`k + 1), "
+            "{TrigExpand`k, 0, Floor[(n - 1)/2]}], "
+        "Cosh[n_Integer x_] /; n > 1 :> Sum[Binomial[n, 2 TrigExpand`k] "
+            "Cosh[x]^(n - 2 TrigExpand`k) Sinh[x]^(2 TrigExpand`k), "
+            "{TrigExpand`k, 0, Floor[n/2]}], "
         "Tan[x_ + y__] :> Sin[x + y] / TrigExpand[Cos[x + y]], "
         "Cot[x_ + y__] :> Cos[x + y] / TrigExpand[Sin[x + y]], "
         "Sec[x_ + y__] :> 1 / TrigExpand[Cos[x + y]], "

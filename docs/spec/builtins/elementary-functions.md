@@ -626,8 +626,13 @@ functions.
 - Applies angle-addition formulas to `Sin[a + b + …]`, `Cos[a + b + …]`,
   `Sinh[a + b + …]`, `Cosh[a + b + …]` to a fixed point.
 - Applies multiple-angle reductions to `Sin[n x]`, `Cos[n x]`, `Sinh[n x]`,
-  `Cosh[n x]` for integer `n`, recursively reducing to `Sin[x]` / `Cos[x]` /
-  `Sinh[x]` / `Cosh[x]`.
+  `Cosh[n x]` for integer `n` in closed form, the imaginary and real parts of
+  `(Cos[x] + I Sin[x])^n` (de Moivre; `n/2 + 1` terms):
+  `Sin[n x] = Sum[(-1)^k Binomial[n, 2k+1] Cos[x]^(n-2k-1) Sin[x]^(2k+1), {k, 0, ...}]`,
+  and the hyperbolic pair without the signs.  (Until 2026-11-28 a one-step
+  recursion rewrote both `Sin[(n-1) x]` and `Cos[(n-1) x]`, a `2^n`-node tree:
+  `TrigExpand[Sin[14 t]]` took 1.3 s, `Sin[30 t]` did not finish, and neither did
+  `Simplify[3 Cos[30 t] + 5 Sin[30 t]]`, which tries `TrigExpand`.)
 - `Tan`, `Cot`, `Sec`, `Csc` (and `Tanh`, `Coth`, `Sech`, `Csch`) with sum or
   integer-multiple arguments are rewritten as ratios of `Sin`/`Cos`
   (resp. `Sinh`/`Cosh`) and then expanded.
