@@ -23,6 +23,7 @@
 #include "parse.h"
 #include "symtab.h"
 #include "test_utils.h"
+#include "numeric.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1759,6 +1760,76 @@ static void test_zero_base_power_is_independent(void) {
     assert_pzq("Simplify[0^(-1 + a) + x] === 0^(-1 + a) + x", "True");
 }
 
+/* The machine rung reads a sample point through the subtree memo
+ * (numericalize_machine_unplanned_memo).  A hit must be the value the
+ * re-evaluation gives -- bit for bit, at real and at complex points, for an
+ * expression whose subtrees repeat (a complex machine 2F1 is an arb call). */
+static void assert_memo_same_value(const char* input) {
+    Expr* parsed = parse_expression(input);
+    ASSERT(parsed != NULL);
+    Expr* held = evaluate(parsed);       /* Hold[...] keeps the tree unevaluated */
+    expr_free(parsed);
+    ASSERT(held && held->type == EXPR_FUNCTION && held->data.function.arg_count == 1);
+    const Expr* e = held->data.function.args[0];
+    Expr* a = numericalize_machine_unplanned(e);
+    Expr* b = numericalize_machine_unplanned_memo(e);
+    ASSERT(a != NULL && b != NULL);
+    if (!expr_eq(a, b)) {
+        char* sa = expr_to_string(a);
+        char* sb = expr_to_string(b);
+        fprintf(stderr, "FAIL: memo value differs for %s\n  plain: %s\n  memo:  %s\n",
+                input, sa, sb);
+        free(sa); free(sb);
+        exit(1);
+    }
+    expr_free(a); expr_free(b); expr_free(held);
+}
+
+static void test_machine_memo_same_value(void) {
+    assert_memo_same_value(
+        "Hold[Hypergeometric2F1[1/3, 0.7 + 0.2 I, 2.1, (1 - Sin[0.4 - 0.3 I])/2] "
+        "(1 - Sin[0.4 - 0.3 I])^(0.35 + 0.1 I) + "
+        "(1 - Sin[0.4 - 0.3 I])^(0.35 + 0.1 I) Cos[0.4 - 0.3 I] "
+        "Hypergeometric2F1[1/3, 0.7 + 0.2 I, 2.1, (1 - Sin[0.4 - 0.3 I])/2]^2]");
+    assert_memo_same_value(
+        "Hold[Hypergeometric2F1[0.3, 1.7, 2.1, (1 - Sin[0.4])/2] (1 - Sin[0.4])^0.35 - "
+        "3 (1 - Sin[0.4])^0.35 Hypergeometric2F1[0.3, 1.7, 2.1, (1 - Sin[0.4])/2] + "
+        "Sqrt[2] Log[1 + (1 - Sin[0.4])^0.35]]");
+}
+
+/* A residual of the size and shape of a DSolve PDE check (the first integral
+ * of pde-668 has 57 copies of three 2F1 calls in 10k leaves): every symbol
+ * unassumed, so half the screen is at complex points, where each 2F1 is an
+ * arb call and every radicand is read against its cut.  Gauss's contiguous
+ * relation, weighted by repeated radicals and differentiated, is identically
+ * zero.  The point cost was dominated by work repeated at each copy -- the
+ * cut pre-read of every radicand copy on an exact twin of the whole tree, the
+ * operand scale read in a second evaluation -- not by the 2F1s themselves;
+ * it took ~2.3 s of CPU and now takes ~0.25 s (over the reals 0.9 s ->
+ * 0.09 s), so the budgets sit well between the two.  The neighbours pin the verdicts the speed must not cost: a
+ * 10^-8 perturbation is found, and a term zero only on the real line is
+ * non-zero over C and zero under x > 0. */
+static void test_complex_screen_repeated_subtrees(void) {
+    const char* defs =
+        "zz = (1 - Sin[l x])/2; "
+        "ww = (1 - Sin[l x])^(a/(2 l)) (1 + (-1 + Sin[l x])/2)^(b/(2 l)); "
+        "r0 = c (c - 1) (zz - 1) Hypergeometric2F1[a, b, c - 1, zz] + "
+        "c (c - 1 - (2 c - a - b - 1) zz) Hypergeometric2F1[a, b, c, zz] + "
+        "(c - a) (c - b) zz Hypergeometric2F1[a, b, c + 1, zz]; "
+        "res = Expand[ww r0 + ww^2 D[r0, x]/(1 + y^2)];";
+    Expr* p = parse_expression(defs);
+    ASSERT(p != NULL);
+    Expr* v = evaluate(p);
+    expr_free(p);
+    expr_free(v);
+    assert_pzq_timed("PossibleZeroQ[res]", "True", 1.5);
+    assert_pzq("PossibleZeroQ[res + 10^-8 ww Hypergeometric2F1[a, b, c, zz]]", "False");
+    assert_pzq("PossibleZeroQ[res + ww (Sqrt[x^2] - x)]", "False");
+    assert_pzq("PossibleZeroQ[res + ww (Sqrt[x^2] - x), Assumptions -> x > 0]", "True");
+    assert_pzq_timed("PossibleZeroQ[res, Assumptions -> Element[{a, b, c, l, x, y}, Reals]]",
+                     "True", 0.8);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1982,6 +2053,8 @@ int main(void) {
     TEST(test_list_is_not_an_atom);
     TEST(test_parameter_lists_are_sampled);
     TEST(test_zero_base_power_is_independent);
+    TEST(test_machine_memo_same_value);
+    TEST(test_complex_screen_repeated_subtrees);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
 #endif

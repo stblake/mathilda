@@ -1081,8 +1081,10 @@ static double zt_deep_zero_floor(double scale, long bits) {
 static Expr* numericalize_at(const Expr* e, long bits) {
     if (bits <= 53) {
         /* the machine rung screens: a doubtful point climbs the MPFR rungs,
-         * so it runs in doubles, without N's working-precision raise */
-        return numericalize_machine_unplanned(e);
+         * so it runs in doubles, without N's working-precision raise, and
+         * with the subtree memo -- a sample-point residual repeats its
+         * subtrees, which at a complex point are often arb calls */
+        return numericalize_machine_unplanned_memo(e);
     }
 #ifdef USE_MPFR
     NumericSpec s; s.mode = NUMERIC_MODE_MPFR; s.bits = bits;
@@ -1217,6 +1219,60 @@ static NumericSpec spec_at_bits(long bits) {
 #endif
 }
 
+/* log2 of the L1 norm of the numeric values in `vals[0..n)`, -INFINITY when
+ * none is finite. */
+static double zt_l1_scale(Expr* const* vals, size_t n) {
+    double sum = -INFINITY;
+    for (size_t i = 0; i < n; ++i) {
+        double m = 0.0;
+        if (vals[i] && expr_log2_abs(vals[i], &m) && isfinite(m)) sum = zt_l2_add(sum, m);
+    }
+    return sum;
+}
+
+/* The machine-rung value of a top-level Plus e together with its operand
+ * scale (magnitude_scale_at's L1 norm of the numericalized terms), from ONE
+ * numericalization of the terms: they are read in a single memo pass as a
+ * List, the scale is their L1 norm, and the value is their Plus, evaluated.
+ * That is the value numericalize gives e itself (a Plus numericalizes its
+ * terms and adds them; the machine rung has no working-precision plan to
+ * round differently), at half the cost -- reading the scale term by term in
+ * passes of its own evaluated the whole residual a second time, without a
+ * memo shared across terms.  NULL when e is not a Plus or the terms did not
+ * come back as a List of the same length. */
+static Expr* zt_machine_plus_value(const Expr* e, double* out_scale) {
+    if (!e || e->type != EXPR_FUNCTION || !e->data.function.head ||
+        e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_Plus || e->data.function.arg_count < 2)
+        return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** terms = malloc(sizeof(Expr*) * n);
+    if (!terms) return NULL;
+    for (size_t i = 0; i < n; ++i) terms[i] = expr_copy(e->data.function.args[i]);
+    Expr* list = expr_new_function(expr_new_symbol(SYM_List), terms, n);
+    free(terms);
+    Expr* vals = numericalize_machine_unplanned_memo(list);
+    expr_free(list);
+    if (!vals || vals->type != EXPR_FUNCTION || vals->data.function.arg_count != n ||
+        !vals->data.function.head || vals->data.function.head->type != EXPR_SYMBOL ||
+        vals->data.function.head->data.symbol.name != SYM_List) {
+        if (vals) expr_free(vals);
+        return NULL;
+    }
+    double sum = zt_l1_scale(vals->data.function.args, n);
+    *out_scale = isfinite(sum) ? sum : magnitude_scale(e);
+    /* the List's terms become the Plus's: numbers, so N only adds them */
+    Expr** nums = malloc(sizeof(Expr*) * n);
+    if (!nums) { expr_free(vals); return NULL; }
+    for (size_t i = 0; i < n; ++i) nums[i] = expr_copy(vals->data.function.args[i]);
+    expr_free(vals);
+    Expr* plus = expr_new_function(expr_new_symbol(SYM_Plus), nums, n);
+    free(nums);
+    Expr* z = numericalize_machine_unplanned(plus);
+    expr_free(plus);
+    return z;
+}
+
 /* Refined operand-magnitude scale at a given precision. For Plus at the
  * top of `e`, the scale is the L1 norm of the numericalized arguments —
  * this correctly captures cancellation depth even when the inner
@@ -1235,7 +1291,7 @@ static double magnitude_scale_at(const Expr* e, NumericSpec spec) {
         double sum = -INFINITY;
         for (size_t i = 0; i < e->data.function.arg_count; ++i) {
             Expr* n = spec.mode == NUMERIC_MODE_MACHINE
-                    ? numericalize_machine_unplanned(e->data.function.args[i])
+                    ? numericalize_machine_unplanned_memo(e->data.function.args[i])
                     : numericalize(e->data.function.args[i], spec);
             if (n) {
                 double m = 0.0;
@@ -1310,7 +1366,10 @@ static ZeroTestResult evaluate_rung_core(const Expr* e, long bits,
     if (out_overflow) *out_overflow = false;
     if (out_pinned) *out_pinned = false;
     const uint64_t ext0 = numeric_extended_count();
-    Expr* z = numericalize_at(e, bits);
+    /* the machine rung reads the value and the operand scale in one pass */
+    double fused_scale = NAN;
+    Expr* z = (bits <= 53 && isnan(in_scale)) ? zt_machine_plus_value(e, &fused_scale) : NULL;
+    if (!z) { fused_scale = NAN; z = numericalize_at(e, bits); }
     if (!z) return ZERO_TEST_UNKNOWN;
     if (bits <= 53 && numeric_extended_count() != ext0) {
         /* The machine rung made an extended-range COMPLEX value: kept at
@@ -1413,7 +1472,8 @@ static ZeroTestResult evaluate_rung_core(const Expr* e, long bits,
     *out_mag = mag;
 
     double scale = !isnan(in_scale) ? in_scale
-                                    : magnitude_scale_at(e, spec_at_bits(bits));
+                 : !isnan(fused_scale) ? fused_scale
+                                       : magnitude_scale_at(e, spec_at_bits(bits));
     if (out_scale) *out_scale = scale;
     double tol = nonzero_threshold(scale, bits);
     if (mag > tol) return ZERO_TEST_FALSE;
@@ -2755,9 +2815,26 @@ static bool zt_plainly_off_cut(const Expr* b, int axis, bool neg) {
     return off;
 }
 
+static int zt_cut_class_exact(const Expr* b, int axis, bool neg);
+
+/* The class of base b of the sample tree.  The machine pre-read is taken on b
+ * itself -- its machine reals are the doubles the exact twin's dyadic
+ * rationals convert back to, so the read is the same -- and only a base that
+ * is not plainly off its cut is made exact (zt_exactify_reals) for the MPFR
+ * reads.  Exactifying the whole sample tree first cost more than evaluating
+ * it: a 10k-leaf residual at a complex point spent 2.8 ms of 5 ms on it,
+ * where its one or two distinct radicands were all plainly off their cuts. */
 static int zt_cut_class(const Expr* b, int axis, bool neg) {
     if (!b || b->type != EXPR_FUNCTION) return ZT_CUT_NONE;
     if (zt_plainly_off_cut(b, axis, neg)) return ZT_CUT_NONE;
+    Expr* ex = zt_exactify_reals(b);
+    int c = zt_cut_class_exact(ex ? ex : b, axis, neg);
+    if (ex) expr_free(ex);
+    return c;
+}
+
+/* zt_cut_class past the machine pre-read, on the exact base b. */
+static int zt_cut_class_exact(const Expr* b, int axis, bool neg) {
     double prev = 0.0;
     if (zt_cut_read(b, 200, axis, neg, &prev) != ZT_READ_CPLX || prev >= -150.0)
         return ZT_CUT_NONE;
@@ -2795,6 +2872,9 @@ static const Expr* zt_cut_base(const Expr* e, int* axis, bool* neg) {
     if (hn == SYM_Power && n == 2) {
         const Expr* p = e->data.function.args[1];
         if (p->type == EXPR_INTEGER || p->type == EXPR_BIGINT) return NULL;
+        /* a machine exponent of integer value is an Integer once made exact */
+        if (p->type == EXPR_REAL && isfinite(p->data.real) && p->data.real == floor(p->data.real))
+            return NULL;
         *neg = true;
         return e->data.function.args[0];
     }
@@ -2823,21 +2903,52 @@ static void zt_cut_scan(const Expr* e, bool* cplx, bool* cut) {
         zt_cut_scan(e->data.function.args[i], cplx, cut);
 }
 
-/* The sample tree e with every base b whose EXACT twin (the same node of ex,
- * the point with its machine reals made exact) is ZT_CUT_REAL replaced by
- * Re[b], inner ones first; NULL when nothing changed.  The class is read on
- * the exact twin, where rounding noise falls with the precision; the rewrite
- * goes on e, so every other node reads as it did -- at the exact point the
- * evaluation differs elsewhere too (Sqrt[-q] picks up real-part noise that
- * moves ArcTan across its cut on the imaginary axis).  *amb is set when a
- * ZT_CUT_AMBIGUOUS base was met. */
-static Expr* zt_snap_cuts(const Expr* e, const Expr* ex, bool* amb) {
+/* The cut classes already read at one sample point, keyed by the exact base.
+ * zt_cut_class is a function of the base alone (its value at the point, read
+ * at fixed precisions), so a base that recurs -- a derivative residual repeats
+ * (1 - Sin[lambda x])^(a/(2 lambda)) and its siblings dozens of times -- is
+ * classified once: the same verdict, one machine pre-read (and at most one
+ * 200/400/800-bit read) instead of one per copy. */
+typedef struct { const Expr** keys; uint64_t* hash; int* cls; size_t n, cap; } ZtCutMemo;
+
+static int zt_cut_class_memo(ZtCutMemo* m, const Expr* b, int axis, bool neg) {
+    if (!m || !b || b->type != EXPR_FUNCTION) return zt_cut_class(b, axis, neg);
+    /* the class depends on (b, axis, neg): fold the two flags into the key */
+    uint64_t h = expr_hash(b) ^ ((uint64_t)(axis * 2 + (neg ? 1 : 0)) * UINT64_C(0x9E3779B97F4A7C15));
+    for (size_t i = 0; i < m->n; ++i)
+        if (m->hash[i] == h && expr_eq((Expr*)m->keys[i], (Expr*)b)) return m->cls[i];
+    int c = zt_cut_class(b, axis, neg);
+    if (m->n == m->cap) {
+        size_t nc = m->cap ? 2 * m->cap : 16;
+        const Expr** nk = realloc((void*)m->keys, nc * sizeof(*nk));
+        if (!nk) return c;
+        m->keys = nk;
+        uint64_t* nh = realloc(m->hash, nc * sizeof(*nh));
+        if (!nh) return c;
+        m->hash = nh;
+        int* ncl = realloc(m->cls, nc * sizeof(*ncl));
+        if (!ncl) return c;
+        m->cls = ncl;
+        m->cap = nc;
+    }
+    m->keys[m->n] = b; m->hash[m->n] = h; m->cls[m->n] = c; m->n++;
+    return c;
+}
+
+/* The sample tree e with every base b whose EXACT twin (b with its machine
+ * reals made exact) is ZT_CUT_REAL replaced by Re[b], inner ones first; NULL
+ * when nothing changed.  The class is read on the exact twin, where rounding
+ * noise falls with the precision (zt_cut_class); the rewrite goes on e, so
+ * every other node reads as it did -- at the exact point the evaluation
+ * differs elsewhere too (Sqrt[-q] picks up real-part noise that moves ArcTan
+ * across its cut on the imaginary axis).  An outer base is classified on its
+ * own unsnapped subtree.  *amb is set when a ZT_CUT_AMBIGUOUS base was met. */
+static Expr* zt_snap_cuts(const Expr* e, bool* amb, ZtCutMemo* memo) {
     if (!e || e->type != EXPR_FUNCTION) return NULL;
     size_t n = e->data.function.arg_count;
-    if (!ex || ex->type != EXPR_FUNCTION || ex->data.function.arg_count != n) ex = e;
     Expr** args = NULL;
     for (size_t i = 0; i < n; i++) {
-        Expr* a = zt_snap_cuts(e->data.function.args[i], ex->data.function.args[i], amb);
+        Expr* a = zt_snap_cuts(e->data.function.args[i], amb, memo);
         if (!a) continue;
         if (!args) {
             args = malloc(sizeof(Expr*) * n);
@@ -2847,8 +2958,8 @@ static Expr* zt_snap_cuts(const Expr* e, const Expr* ex, bool* amb) {
     }
     int axis = ZT_AXIS_REAL;
     bool neg = false;
-    const Expr* b = zt_cut_base(ex, &axis, &neg);
-    int c = b ? zt_cut_class(b, axis, neg) : ZT_CUT_NONE;
+    const Expr* b = zt_cut_base(e, &axis, &neg);
+    int c = b ? zt_cut_class_memo(memo, b, axis, neg) : ZT_CUT_NONE;
     if (c == ZT_CUT_AMBIGUOUS) *amb = true;
     if (!args && c != ZT_CUT_REAL) return NULL;
     Expr** out = malloc(sizeof(Expr*) * n);
@@ -2882,15 +2993,16 @@ static ZeroTestResult zt_point_verdict(const Expr* sub, bool screen, bool* out_o
     bool cplx = false, cut = false;
     zt_cut_scan(sub, &cplx, &cut);
     if (cplx && cut) {
-        /* read on the EXACT point: a machine-real coordinate stays a machine
-         * number under N, so the 200-bit reading of the radicand carries
-         * machine noise (2^-53, not 2^-190) and the cut goes unseen */
-        Expr* exact = zt_exactify_reals(sub);
+        /* the cut class of a radicand is read on the EXACT point (zt_cut_class):
+         * a machine-real coordinate stays a machine number under N, so the
+         * 200-bit reading of the radicand would carry machine noise (2^-53,
+         * not 2^-190) and the cut would go unseen */
         bool amb = false;
-        Expr* snapped = zt_snap_cuts(sub, exact, &amb);
+        ZtCutMemo memo = { NULL, NULL, NULL, 0, 0 };
+        Expr* snapped = zt_snap_cuts(sub, &amb, &memo);
+        free((void*)memo.keys); free(memo.hash); free(memo.cls);
         ZeroTestResult r = zt_point_verdict_raw(snapped ? snapped : sub, screen, out_overflow);
         if (snapped) expr_free(snapped);
-        if (exact) expr_free(exact);
         /* a non-zero reading through an unresolvable cut is no evidence:
          * re-draw, like an out-of-range coordinate */
         if (amb && r == ZERO_TEST_FALSE && out_overflow) {

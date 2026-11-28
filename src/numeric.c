@@ -1343,6 +1343,43 @@ static bool nmemo_eligible(const Expr* e) {
         && (get_attributes(h->data.symbol.name) & ATTR_NUMERICFUNCTION);
 }
 
+/* Key equality for the memo: expr_eq, except that an inexact leaf must be the
+ * SAME number, not merely an equal one.  expr_eq calls 0. and -0. equal (and
+ * MPFR values of different precisions), but they are different inputs: a
+ * signed zero picks the side of a branch cut (Sqrt[-1 + 0. I] is I,
+ * Sqrt[-1 - 0. I] is -I), and an MPFR leaf's precision sets the precision N
+ * keeps.  A machine pass memoizes sample points full of machine numbers, so
+ * the key must not merge them. */
+static bool nmemo_key_eq(const Expr* a, const Expr* b) {
+    if (a == b) return true;
+    if (!a || !b || a->type != b->type) return expr_eq((Expr*)a, (Expr*)b);
+    switch (a->type) {
+        case EXPR_REAL:
+            if (isnan(a->data.real) || isnan(b->data.real))
+                return isnan(a->data.real) && isnan(b->data.real);
+            return a->data.real == b->data.real &&
+                   signbit(a->data.real) == signbit(b->data.real);
+#ifdef USE_MPFR
+        case EXPR_MPFR:
+            return mpfr_get_prec(a->data.mpfr) == mpfr_get_prec(b->data.mpfr) &&
+                   mpfr_signbit(a->data.mpfr) == mpfr_signbit(b->data.mpfr) &&
+                   expr_eq((Expr*)a, (Expr*)b);
+#endif
+        case EXPR_FUNCTION: {
+            size_t n = a->data.function.arg_count;
+            if (n != b->data.function.arg_count ||
+                !nmemo_key_eq(a->data.function.head, b->data.function.head))
+                return false;
+            for (size_t i = 0; i < n; i++)
+                if (!nmemo_key_eq(a->data.function.args[i], b->data.function.args[i]))
+                    return false;
+            return true;
+        }
+        default:
+            return expr_eq((Expr*)a, (Expr*)b);
+    }
+}
+
 static Expr* nmemo_find(const Expr* e, uint64_t h, NumericSpec spec) {
     NMemo* m = nmemo_current();
     if (!m->cap) return NULL;
@@ -1350,7 +1387,7 @@ static Expr* nmemo_find(const Expr* e, uint64_t h, NumericSpec spec) {
         NMemoEntry* t = &m->tab[i];
         if (!t->key) return NULL;
         if (t->h == h && t->bits == spec.bits && t->mode == (int)spec.mode
-            && t->contagion == g_n_contagion && expr_eq(t->key, (Expr*)e))
+            && t->contagion == g_n_contagion && nmemo_key_eq(t->key, e))
             return expr_copy(t->val);
     }
 }
@@ -1421,6 +1458,7 @@ static void nmemo_pop(void) {
 
 static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec);
 static Expr* numericalize_pass(const Expr* e, NumericSpec spec);
+static Expr* numericalize_pass_memo(const Expr* e, NumericSpec spec, bool memo);
 
 static Expr* numericalize_function(const Expr* e, NumericSpec spec) {
     if (!nmemo_eligible(e)) return numericalize_function_uncached(e, spec);
@@ -4489,18 +4527,35 @@ Expr* numericalize(const Expr* e, NumericSpec spec) {
  * threshold is relative (2^-12) and which escalates any doubtful point up its
  * own MPFR ladder -- pays ~10x for nothing: on a 10k-leaf antiderivative
  * residual, 85 ms a point against a few. */
-Expr* numericalize_machine_unplanned(const Expr* e) {
+static Expr* numericalize_machine_unplanned_pass(const Expr* e, bool memo) {
     int saved = g_n_held_depth;
     bool saved_contagion = g_n_contagion;
     bool saved_user = g_n_user;
     g_n_held_depth = 0;
     g_n_contagion = false;
     g_n_user = false;
-    Expr* r = numericalize_pass(e, numeric_machine_spec());
+    Expr* r = numericalize_pass_memo(e, numeric_machine_spec(), memo);
     g_n_held_depth = saved;
     g_n_contagion = saved_contagion;
     g_n_user = saved_user;
     return r;
+}
+
+Expr* numericalize_machine_unplanned(const Expr* e) {
+    return numericalize_machine_unplanned_pass(e, false);
+}
+
+/* numericalize_machine_unplanned with the pass's subexpression memo on (see
+ * NMemo).  A machine pass normally runs without it, because an elementary
+ * machine call costs about what the lookup does.  The zero test's sample
+ * points are the exception: a derivative residual repeats its subtrees many
+ * times over (the 10k-leaf residual of a 2F1 PDE answer holds 57 copies of
+ * three Hypergeometric2F1 calls), and at a COMPLEX point those calls are not
+ * elementary -- a complex machine 2F1 runs in arb, ~50 us a call.  The memo
+ * keys on the exact subtree, the spec and the contagion mode, so a hit is the
+ * value a re-evaluation would give: the result is unchanged. */
+Expr* numericalize_machine_unplanned_memo(const Expr* e) {
+    return numericalize_machine_unplanned_pass(e, true);
 }
 
 /* numericalize for an exact operand of an inexact Plus / Times: as above,
@@ -4520,18 +4575,23 @@ static Expr* numericalize_contagion(const Expr* e, NumericSpec spec) {
 }
 
 /* One evaluation of `e` at `spec` with its own subexpression memo (see
- * NMemo), restoring the enclosing pass's memo afterwards. */
-static Expr* numericalize_pass(const Expr* e, NumericSpec spec) {
-    /* Machine-precision passes run without it: a machine call costs about
-     * what the lookup does, so only an arbitrary-precision pass gains. */
-#ifdef USE_MPFR
-    nmemo_push(numeric_spec_is_mpfr(spec));
-#else
-    nmemo_push(false);
-#endif
+ * NMemo) when `memo`, restoring the enclosing pass's memo afterwards. */
+static Expr* numericalize_pass_memo(const Expr* e, NumericSpec spec, bool memo) {
+    nmemo_push(memo);
     Expr* r = numericalize_rec(e, spec);
     nmemo_pop();
     return r;
+}
+
+static Expr* numericalize_pass(const Expr* e, NumericSpec spec) {
+    /* Machine-precision passes run without the memo: a machine call costs
+     * about what the lookup does, so only an arbitrary-precision pass gains
+     * (numericalize_machine_unplanned_memo is the screening exception). */
+#ifdef USE_MPFR
+    return numericalize_pass_memo(e, spec, numeric_spec_is_mpfr(spec));
+#else
+    return numericalize_pass_memo(e, spec, false);
+#endif
 }
 
 static Expr* numericalize_top(const Expr* e, NumericSpec spec) {
