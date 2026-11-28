@@ -151,6 +151,20 @@ static void test_two_args(void) {
     check_fullform("JordanDecomposition[{{1,2},{3,4}}, x]",
                    "JordanDecomposition[List[List[1, 2], List[3, 4]], x]");
 }
+/* The eigenvalues I^k 24^(1/4) are products of radicals.  The exact null-space
+ * solve maps the entries into a number field: the field of the radical
+ * MONOMIALS (I 2^(3/4) 3^(1/4), degree 4), not the compositum
+ * Q(I, 2^(1/4), 3^(1/4)) of degree 32, whose construction took > 30 s. */
+static void test_radical_monomial_eigenvalues(void) {
+    check_true("Module[{s,j,m,r},m={{0,1,0,0},{0,0,2,0},{0,0,0,3},{4,0,0,0}};"
+               "r=TimeConstrained[JordanDecomposition[m],10,$Aborted];"
+               "r=!=$Aborted && ({s,j}=r; Expand[m.s-s.j]==ConstantArray[0,{4,4}]) && "
+               "Sort[Expand[Diagonal[j]^4]]=={24,24,24,24}]");
+    check_true("Module[{m={{0,1,0},{0,0,1},{6,0,0}},s,j,r},"
+               "r=TimeConstrained[JordanDecomposition[m],10,$Aborted];"
+               "r=!=$Aborted && ({s,j}=r; Expand[m.s-s.j]==ConstantArray[0,{3,3}])]");
+}
+
 static void test_nonsquare(void) {
     check_fullform("JordanDecomposition[{{1,2,3},{4,5,6}}]",
                    "JordanDecomposition[List[List[1, 2, 3], List[4, 5, 6]]]");
@@ -186,6 +200,7 @@ int main(void) {
     TEST(test_ndarray_input);
     TEST(test_arg_error);
     TEST(test_two_args);
+    TEST(test_radical_monomial_eigenvalues);
     TEST(test_nonsquare);
     TEST(test_docstring);
 
