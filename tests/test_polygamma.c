@@ -15,6 +15,7 @@
 #include "core.h"
 #include "print.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -207,6 +208,19 @@ void test_polygamma_attributes() {
     ASSERT_MSG((lg->attributes & ATTR_PROTECTED) != 0, "LogGamma must be Protected");
 }
 
+/* PolyGamma[nu, z] for a non-integer nu at machine precision
+ * (sf_machine_polygamma_frac), on every surface where it answers. */
+static void test_polygamma_fractional_machine(void) {
+    nd_surfaces_install();
+    assert_nd_surfaces("PolyGamma[2.5, #] &", "{0.3, 1.5, 0.05}");
+    assert_nd_surfaces("PolyGamma[-0.5, #] &", "{0.3, 1.5, 5., 24.1}");
+    assert_eval_eq("Max[Table[Abs[PolyGamma[nu, z] / N[PolyGamma[SetPrecision[nu, Infinity], "
+                   "SetPrecision[z, Infinity]], 25] - 1], {nu, {2.5, -0.5, -1.7}}, {z, {0.1, 1., 3.29799}}]] < 2*10^-15",
+                   "True", 0);
+    /* a cancelling call declines to arb, with arb's answer */
+    assert_eval_eq("Abs[PolyGamma[2.5, 5.] / N[PolyGamma[5/2, 5], 25] - 1] < 10^-15", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -226,6 +240,7 @@ int main() {
     TEST(test_polygamma_derivatives);
     TEST(test_polygamma_listable);
     TEST(test_polygamma_attributes);
+    TEST(test_polygamma_fractional_machine);
 
     printf("All PolyGamma tests passed.\n");
     return 0;

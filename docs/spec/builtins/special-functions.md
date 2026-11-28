@@ -1445,6 +1445,16 @@ Out[3]= 0.0415431 - 0.163057*I
   polygamma as ν approaches an integer. Machine and arbitrary precision, real
   and complex z; |z| > 5000 stays unevaluated.
 
+**Non-integer order at machine precision.** `PolyGamma[nu, z]` with a real
+non-integer `nu` and real `0 < z <= 1000` has a machine helper,
+`sf_machine_polygamma_frac`, behind the scalar call, the binary kernel and
+`Compile[]`: the same Riemann-Liouville decomposition as the arbitrary-precision
+route, with each `1 - 2F1(1,1;1-nu;-x)` formed as `(x/(1-nu)) 2F1(1,2;2-nu;-x)`
+(no subtraction from 1) through the machine 2F1 kernel and the tail through the
+machine Hurwitz zeta. It declines (to arb) when its two pieces cancel by more than
+4x -- large `z` for positive `nu` -- so what it answers is within ~6 ulp; ~20-500 us
+per value against ~2-10 ms through arb.
+
 ## LogGamma
 
 `LogGamma[z]` is the log-gamma function log Γ(z) — the analytic continuation of

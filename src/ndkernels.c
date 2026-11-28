@@ -860,8 +860,13 @@ static const NDUnaryKernel NDKU_AiryBiPrime = { ndk_AiryBiPrime_c, sf_airy_bip_r
 /* Integer order n, real or complex x: the Gamma family's kernel. */
 static bool ndk_PolyGamma_c(double nre, double nim, double xre, double xim,
                             double* rr, double* ri) {
-    if (nim != 0.0 || nre < 0.0 || nre != floor(nre) ||
-        nre > (double)SFG_POLYGAMMA_MAX_N) return false;
+    if (nim != 0.0) return false;
+    if (nre != floor(nre)) {                     /* fractional order: the scalar's helper */
+        if (xim != 0.0) return false;
+        *ri = 0.0;
+        return sf_machine_polygamma_frac(nre, xre, rr);
+    }
+    if (nre < 0.0 || nre > (double)SFG_POLYGAMMA_MAX_N) return false;
     return sfg_polygamma_c((int)nre, xre, xim, rr, ri);
 }
 /* HurwitzZeta: real and complex arms are both sf_hurwitz_c (which hands an

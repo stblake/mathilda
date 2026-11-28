@@ -313,6 +313,65 @@ bool sf_machine_polygamma(double n, double x, double* out) {
     return sfg_polygamma((int)n, x, out);
 }
 
+/* PolyGamma[nu, z] for a real NON-integer order nu and real z > 0: the
+ * Riemann-Liouville fractional derivative of digamma, the convention of the
+ * builtin's arbitrary-precision route (flint_num_bridge.c nb_polygamma_frac,
+ * whose derivation this transcribes into doubles):
+ *   psi^(nu)(z) = z^-nu/Gamma(1-nu) [ -gamma + Sum_{k=1}^{K} (1 - 2F1(1,1;1-nu;-z/k))/k
+ *                    - Sum_{n>=1} n!/(1-nu)_n (-z)^n zeta(n+1, K+1) ]
+ *                 - z^(-1-nu)/Gamma(-nu) (log z - psi(-nu) - gamma),
+ * K = 4z + 4, so the tail ratio z/(K+1) is at most 1/4 and ~30 Hurwitz terms
+ * reach 2^-60.  Each bracket term 1 - 2F1(1,1;1-nu;-x) is formed as
+ * (x/(1-nu)) 2F1(1,2;2-nu;-x), with no subtraction from 1.  The two pieces
+ * can cancel each other: their
+ * magnitudes are kept and the value declines (to arb) when they cancel by more
+ * than 4x, as it does for any piece the machine kernels decline.  arb's route
+ * costs one arbitrary-precision 2F1 per k -- 2.4 ms per value at z ~ 1 -- where
+ * this costs ~10-40 us.  Declines z <= 0, z > 1000, an integer nu (the ordinary
+ * polygamma owns it), |nu| > 30. */
+bool sf_machine_polygamma_frac(double nu, double z, double* out) {
+    const double EULER = 0.57721566490153286061;
+    if (!isfinite(nu) || !isfinite(z) || nu == floor(nu) || fabs(nu) > 30.0) return false;
+    if (!(z > 0.0) || z > 1000.0) return false;
+    double t = 1.0 - nu;                             /* 1 - nu, not an integer */
+    long K = (long)(4.0 * z) + 4;
+    double sum = -EULER, mag = EULER;
+    for (long k = K; k >= 1; k--) {                  /* small terms first */
+        /* 1 - 2F1(1,1;t;-x) = (x/t) 2F1(1,2;t+1;-x) (DLMF 15.5.1 with the
+         * 3F2 contracted), formed without subtracting from 1 */
+        double h, x = z / (double)k;
+        if (!sf_machine_hyper2f1(1.0, 2.0, t + 1.0, -x, &h)) return false;
+        double term = x / t * h / (double)k;
+        sum += term; mag += fabs(term);
+    }
+    /* tail: Sum_{n>=1} n!/(1-nu)_n (-z)^n zeta(n+1, K+1) */
+    double coef = 1.0, pw = 1.0, tail = 0.0;
+    for (int n = 1; n <= 200; n++) {
+        coef *= (double)n / (t + (double)(n - 1));
+        pw *= -z;
+        double hz;
+        if (!sf_machine_hurwitz_zeta((double)(n + 1), (double)(K + 1), &hz)) return false;
+        double term = coef * pw * hz;
+        tail += term; mag += fabs(term);
+        if (fabs(term) <= 1e-18 * fabs(tail) && n > 2) break;
+        if (n == 200) return false;
+    }
+    sum -= tail;
+    double g1 = tgamma(t);                           /* Gamma(1 - nu) */
+    double S = pow(z, -nu) / g1 * sum;
+    double dm;
+    if (!sf_machine_digamma(-nu, &dm)) return false;
+    double g0 = tgamma(-nu);                         /* Gamma(-nu) */
+    double P = pow(z, -1.0 - nu) / g0 * (log(z) - dm - EULER);
+    double v = S - P;
+    if (!isfinite(v) || !isfinite(S) || !isfinite(P)) return false;
+    if (mag > 4.0 * fabs(sum)) return false;         /* the bracket cancelled */
+    if (fabs(S) + fabs(P) > 4.0 * fabs(v)) return false;
+    if (v != 0.0 && fabs(v) < DBL_MIN) return false;
+    *out = v;
+    return true;
+}
+
 /* Sign of Gamma(x), computed rather than taken from lgamma_r or the global
  * signgam: lgamma_r is POSIX rather than C99 and signgam is not thread-safe.
  * Gamma alternates sign on the negative axis, negative on (-1,0), positive on

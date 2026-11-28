@@ -56,6 +56,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "sf_scalar.h"        /* sf_machine_scalar_args: the machine-scalar gate */
 #include "flint_num_bridge.h" /* a non-integer order through arb */
+#include "sf_machine.h"       /* sf_machine_polygamma_frac */
 #include "sf_machine_gamma.h" /* sfg_polygamma(_c): the shared double kernels */
 
 #ifdef USE_MPFR
@@ -1010,8 +1011,16 @@ static Expr* pg_machine(const Expr* res, size_t argc) {
     int n = 0;
     if (argc == 2) {
         double nv = ma.re[0];
-        if (ma.is_complex[0] || nv != floor(nv) || nv < 0.0 ||
-            nv > (double)SFG_POLYGAMMA_MAX_N) return NULL;
+        if (ma.is_complex[0]) return NULL;
+        if (nv != floor(nv)) {
+            /* A non-integer order: the fractional helper the binary ND kernel
+             * and Compile[] share (real z > 0; a decline takes arb). */
+            double v;
+            if (!ma.is_complex[1] && sf_machine_polygamma_frac(nv, ma.re[1], &v))
+                return expr_new_real(v);
+            return NULL;
+        }
+        if (nv < 0.0 || nv > (double)SFG_POLYGAMMA_MAX_N) return NULL;
         n = (int)nv;
     }
     if (!ma.is_complex[zi]) {
