@@ -3129,6 +3129,126 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     expr_free(factorial);
     return s;
 }
+
+/* True iff `e` holds a head that marks a derivative as not a closed analytic
+ * form: an unevaluated Derivative (Abs', Sign', Re', Clip', an undefined f'),
+ * a Piecewise (Floor', Round', Ramp', UnitStep'), or a distribution (DiracDelta
+ * from HeavisideTheta'). */
+static bool series_has_nonanalytic_derivative(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Piecewise || n == SYM_DiracDelta) return true;
+    }
+    if (h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
+        h->data.function.head->data.symbol.name == SYM_Derivative)
+        return true;
+    if (series_has_nonanalytic_derivative(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (series_has_nonanalytic_derivative(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Outer-Taylor composition: f[a_1, ..., g(x), ..., a_n] with g(x) the ONLY
+ * argument that depends on x, g's expansion a Taylor or Puiseux series
+ * g = g0 + u (u -> 0, any exponent denominator), and f analytic in that slot
+ * at g0:
+ *
+ *     f(g) = sum_k f^(k)(g0)/k! u^k,
+ *
+ * the coefficients f^(k)(g0) by differentiating f in the slot (a fresh
+ * symbol w) and substituting w -> g0, and the sum by so_compose_scalar_kernel.
+ *
+ * This is what series_taylor_via_D computes when g itself is a Taylor series
+ * (the chain rule then yields the same coefficients), but Taylor-via-D
+ * differentiates the composite in x, and when g is Puiseux -- Sqrt[x] at 0,
+ * Sqrt[c/(z - 1)] at z = Infinity -- the first x-derivative is already
+ * infinite at x0, so every head without its own kernel was left unexpanded:
+ * Erf[Sqrt[x]], Gamma[1 + Sqrt[x]], Zeta[2 + Sqrt[x]], EllipticF[Sqrt[x], m],
+ * EllipticPi[n, Sqrt[x], m], and so Limit[EllipticF[ArcSin[Sqrt[c/(z - 1)]],
+ * m], z -> Infinity] (a Newton-Leibniz boundary value of a Carlson-reduced
+ * elliptic antiderivative) stayed unevaluated.
+ *
+ * Analyticity is read off the derivatives themselves: f^(k)(g0) must be finite
+ * and closed -- no infinity or Indeterminate (a pole or branch point at g0:
+ * Sqrt[w] at 0, Gamma[w] at 0), no unevaluated Derivative (Abs, Sign, Re, Arg,
+ * Clip, an undefined function), no Piecewise or DiracDelta (Floor, Round,
+ * UnitStep, HeavisideTheta). Any of these declines, and the caller leaves the
+ * Series unevaluated as before. The number of terms is capped like
+ * Taylor-via-D's; past the cap the result's order is lowered to what the terms
+ * computed determine, never padded with wrong coefficients. */
+static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return NULL;
+    size_t n = e->data.function.arg_count, slot = n;
+    for (size_t i = 0; i < n; i++) {
+        if (expr_free_of(e->data.function.args[i], ctx->x)) continue;
+        if (slot != n) return NULL;              /* two x-dependent slots */
+        slot = i;
+    }
+    if (slot == n) return NULL;
+    if (ctx->order < 1) return NULL;
+
+    SeriesObj* inner = series_expand_nested(e->data.function.args[slot], ctx);
+    if (!inner) return NULL;
+    Expr* g0; SeriesObj* u;
+    so_split_constant(inner, &g0, &u);
+    so_free(inner);
+    if (u->nmin < 1 || u->coef_count == 0 || has_infinity(g0) ||
+        !expr_free_of(g0, ctx->x)) {
+        expr_free(g0); so_free(u); return NULL;
+    }
+    /* Terms needed: k u^k contributes from exponent k nmin on, so k < order/nmin. */
+    int64_t K = (u->order - 1) / u->nmin + 1;
+    if (K > MAX_NAIVE_ORDER) {
+        K = MAX_NAIVE_ORDER;
+        int64_t new_order = K * u->nmin;         /* known exactly below this */
+        SeriesObj* t = so_alloc(u->x, u->x0, u->nmin, new_order, u->den);
+        for (size_t i = 0; i < t->coef_count && i < u->coef_count; i++)
+            so_set_coef(t, i, expr_copy(u->coefs[i]));
+        so_free(u);
+        u = t;
+    }
+
+    Expr* w = mk_symbol("Series`OuterTaylor`w");
+    Expr** args = malloc(n * sizeof(Expr*));
+    if (!args) { expr_free(w); expr_free(g0); so_free(u); return NULL; }
+    for (size_t i = 0; i < n; i++)
+        args[i] = (i == slot) ? expr_copy(w) : expr_copy(e->data.function.args[i]);
+    Expr* current = simp(mk_fn(expr_copy(e->data.function.head), args, n));
+    free(args);
+
+    Expr** kernel = calloc((size_t)K, sizeof(Expr*));
+    bool ok = kernel != NULL;
+    Expr* factorial = expr_new_integer(1);
+    for (int64_t k = 0; ok && k < K; k++) {
+        if (k > 0) factorial = simp(mk_times(factorial, expr_new_integer(k)));
+        if (series_has_nonanalytic_derivative(current)) { ok = false; break; }
+        arith_warnings_mute_push();
+        Expr* at = eval_and_free(replace_all_of(current, w, g0));
+        arith_warnings_mute_pop();
+        if (!at || has_infinity(at) || series_has_nonanalytic_derivative(at) ||
+            !expr_free_of(at, w)) {
+            if (at) expr_free(at);
+            ok = false; break;
+        }
+        kernel[k] = simp(mk_times(at, mk_power(expr_copy(factorial), expr_new_integer(-1))));
+        if (k + 1 < K) current = simp(mk_fn2("D", current, expr_copy(w)));
+    }
+    expr_free(current);
+    expr_free(factorial);
+    /* kernel[0] = f(g0) lands at exponent 0 of the composition. */
+    SeriesObj* r = ok ? so_compose_scalar_kernel(kernel, (size_t)K, u) : NULL;
+    if (kernel) {
+        for (int64_t k = 0; k < K; k++) if (kernel[k]) expr_free(kernel[k]);
+        free(kernel);
+    }
+    expr_free(w);
+    expr_free(g0);
+    so_free(u);
+    return r;
+}
 #undef MAX_NAIVE_ORDER
 
 /* True iff `e` is an elementary head we have a direct kernel for. */
@@ -4306,6 +4426,7 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
              * (ArcSin[x] at x = 1) because the derivative blows up there,
              * which Puiseux expansion would handle but is out of scope. */
             if (!r) r = series_taylor_via_D(e, ctx);
+            if (!r) r = series_outer_taylor_compose(e, ctx);
             return r;
         }
     }
@@ -4336,8 +4457,12 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
         }
     }
 
-    /* Fallback: naive Taylor via D. */
-    return series_taylor_via_D(e, ctx);
+    /* Fallback: naive Taylor via D, then -- for a Puiseux argument, where the
+     * composite's x-derivatives are infinite at x0 -- the outer-Taylor
+     * composition in the one x-dependent argument slot. */
+    SeriesObj* td = series_taylor_via_D(e, ctx);
+    if (!td) td = series_outer_taylor_compose(e, ctx);
+    return td;
 }
 
 /* ----------------------------------------------------------------------------

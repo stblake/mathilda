@@ -215,8 +215,47 @@ static bool is_indeterminate(Expr* e) {
     return is_sym(e, "Indeterminate");
 }
 
+/* c Infinity with c a numeric factor: the evaluated form of an infinity in
+ * direction c.  DirectedInfinity[d] evaluates to it for every d off the
+ * positive reals (DirectedInfinity[2 I] is Times[I, Infinity]), so a limit
+ * built by simp(c * Infinity) arrives in this form, not as DirectedInfinity.
+ * -Infinity (Times[-1, Infinity]) is the real signed infinity is_neg_infinity
+ * reads, and is not counted here. */
+static bool is_scaled_infinity(Expr* e) {
+    if (!head_is(e, SYM_Times) || is_neg_infinity(e)) return false;
+    size_t n = e->data.function.arg_count, ninf = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* a = e->data.function.args[i];
+        if (is_infinity_sym(a)) { ninf++; continue; }
+        if (!expr_is_numeric_quantity(a)) return false;
+    }
+    return ninf == 1 && n >= 2;
+}
+
+/* An infinity with a direction other than +-1 (or the same one, spelled as
+ * DirectedInfinity): DirectedInfinity[d], or its evaluated form c Infinity. */
 static bool is_directed_infinity(Expr* e) {
-    return head_is(e, SYM_DirectedInfinity);
+    return head_is(e, SYM_DirectedInfinity) || is_scaled_infinity(e);
+}
+
+/* The direction of an infinity, owned: 1 for Infinity, d for
+ * DirectedInfinity[d], the product of the numeric factors for c Infinity;
+ * NULL for anything else (ComplexInfinity has no direction). */
+static Expr* infinity_direction(Expr* e) {
+    if (is_infinity_sym(e)) return expr_new_integer(1);
+    if (is_neg_infinity(e)) return expr_new_integer(-1);
+    if (head_is(e, SYM_DirectedInfinity))
+        return e->data.function.arg_count == 1 ? expr_copy(e->data.function.args[0]) : NULL;
+    if (!is_scaled_infinity(e)) return NULL;
+    size_t n = e->data.function.arg_count, k = 0;
+    Expr** a = (Expr**)malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        if (!is_infinity_sym(e->data.function.args[i]))
+            a[k++] = expr_copy(e->data.function.args[i]);
+    Expr* d = (k == 1) ? a[0]
+                       : simp(expr_new_function(expr_new_symbol(SYM_Times), a, k));
+    free(a);
+    return d;
 }
 
 /* Returns true for any flavour of infinity or undefined value anywhere
@@ -3672,13 +3711,14 @@ static Expr* sfa_erfc(Expr* f, LimitCtx* ctx) {
 static bool sfa_infinity_off_negative_axis(Expr* lz) {
     if (!lz) return false;
     if (is_infinity_sym(lz)) return true;
-    if (!is_directed_infinity(lz) || lz->data.function.arg_count != 1) return false;
-    Expr* d = lz->data.function.args[0];
+    /* DirectedInfinity[d] or its evaluated form d Infinity (I x^2 -> I Infinity) */
+    Expr* d = infinity_direction(lz);
+    if (!d) return false;
     /* d numeric and not (Im d == 0 && Re d < 0) */
     Expr* q = simp(mk_fn2("And", mk_fn1("NumericQ", expr_copy(d)),
         mk_fn1("Not", mk_fn2("And",
             mk_fn2("Equal", mk_fn1("Im", expr_copy(d)), mk_int(0)),
-            mk_fn2("Less", mk_fn1("Re", expr_copy(d)), mk_int(0))))));
+            mk_fn2("Less", mk_fn1("Re", d), mk_int(0))))));
     bool ok = q && is_sym(q, "True");
     if (q) expr_free(q);
     return ok;
@@ -4985,6 +5025,52 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
      * circuits the whole function on the first success. */
     int only = (ctx->method != LIMIT_M_AUTOMATIC && ctx->depth == 1)
                ? ctx->method : 0;
+
+    /* Numeric constant factor: Limit[c g, x -> a] = c Limit[g, x -> a] for a
+     * finite nonzero NUMBER c (-1/(90 Sqrt[6]), 3 I, Pi/2), whatever g does --
+     * a convergent, divergent or nonexistent limit of g is the same kind of
+     * limit of c g.  So the whole cascade runs on g alone, ONCE, instead of
+     * on the product: every single-head layer (layer_compose_at_infinity
+     * folding ArcTan[g] -> Pi/2 at Infinity, the special-function asymptotics)
+     * sees only a bare call, and a Times wrapper sent such a term on to the
+     * Series layers, where c ArcTan[R(z)/Sqrt[P(z)]] at Infinity cost 7 s
+     * against 0.01 s bare (the Newton-Leibniz boundary value of a
+     * Carlson-reduced elliptic antiderivative).  A symbolic factor is left to
+     * the late layer_constant_factor, since it may vanish (a Infinity at
+     * a = 0); so is a pinned Method at the top level, which names the layers
+     * that may answer. */
+    if (!only && head_is(f, SYM_Times)) {
+        size_t n = f->data.function.arg_count, nv = 0;
+        Expr* c = mk_int(1);
+        Expr** var_factors = (Expr**)malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            Expr* a = f->data.function.args[i];
+            if (free_of(a, ctx->x)) c = simp(mk_times(c, expr_copy(a)));
+            else var_factors[nv++] = expr_copy(a);
+        }
+        if (nv > 0 && nv < n && expr_is_numeric_quantity(c) &&
+            !is_divergent(c) && !is_lit_zero(c) && !is_indeterminate(c)) {
+            Expr* rest = (nv == 1)
+                ? var_factors[0]
+                : expr_new_function(expr_new_symbol(SYM_Times), var_factors, nv);
+            free(var_factors);
+            expr_free(f);
+            /* At this frame's depth: a renormalisation, not a sub-limit (rest
+             * holds no x-free factor, so it cannot strip again). */
+            ctx->depth--;
+            Expr* lim_rest = compute_limit(rest, ctx);
+            expr_free(rest);
+            if (!lim_rest) { expr_free(c); return NULL; }
+            if (expr_contains(lim_rest, ctx->x)) {
+                expr_free(c); expr_free(lim_rest); return NULL;
+            }
+            /* c Indeterminate = Indeterminate: no limit of g, none of c g. */
+            return simp(mk_times(c, lim_rest));
+        }
+        expr_free(c);
+        for (size_t i = 0; i < nv; i++) expr_free(var_factors[i]);
+        free(var_factors);
+    }
     #define TRY(grp, call) do {                                  \
         if (!only || only == (grp)) {                            \
             r = lim_resolve_zero_power_husk(call);               \

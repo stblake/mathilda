@@ -1361,6 +1361,28 @@ static void test_limit_parametric_zero_power(void) {
           "Gamma[a]");
 }
 
+/* A Puiseux argument at Infinity under a special function (the boundary
+ * value of a Carlson-reduced elliptic antiderivative) closes through Series'
+ * outer-Taylor composition; a numeric constant factor is taken out before the
+ * cascade, so c ArcTan[R/Sqrt[P]] folds like the bare call (was 7 s in the
+ * Series layers) and a proven nonexistence or infinity keeps its form. */
+static void test_limit_puiseux_special_and_numeric_factor(void) {
+    check("Limit[Sqrt[z] EllipticF[ArcSin[Sqrt[(12 - 9 I)/(z - 1)]], 7/25 + 24 I/25], "
+          "z -> Infinity]", "Sqrt[12 - 9*I]");
+    check("Limit[EllipticF[ArcSin[Sqrt[2/(z - 1)]], 1/2], z -> Infinity]", "0");
+    check("Limit[-ArcTan[z^2/Sqrt[z^3 + 1]]/(90 Sqrt[6]), z -> Infinity]", "-Pi/(180 Sqrt[6])");
+    check("Limit[3 Sin[z], z -> Infinity]", "Indeterminate");
+    check("Limit[2 I z, z -> Infinity]", "I Infinity");
+    check("Limit[-2 Sin[x]/x, x -> 0]", "-2");
+    check("Limit[a Sin[x]/x, x -> 0]", "a");
+    /* The factored limit is built by evaluation, so I x^2 -> I Infinity
+     * arrives as Times[I, Infinity] (what DirectedInfinity[I] evaluates to);
+     * the incomplete-Gamma asymptotic reads that direction too. */
+    check("Limit[I Gamma[-1, I x^2], x -> Infinity]", "0");
+    check("Limit[(I Gamma[-1, I x^2] - I Gamma[-1, -I x^2])/4, x -> Infinity]", "0");
+    check("Integrate[(1 - Cos[x^2])/x^3, {x, 0, Infinity}]", "1/4 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1415,6 +1437,7 @@ int main(void) {
     TEST(test_limit_harmonic_asymptotics);
     TEST(test_limit_asymptotic_remainder);
     TEST(test_limit_composed_cancellation);
+    TEST(test_limit_puiseux_special_and_numeric_factor);
 
     printf("All limit tests passed.\n");
     return 0;

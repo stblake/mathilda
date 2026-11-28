@@ -386,6 +386,15 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   `Method -> Automatic`.
 - **Direction** selects the approach: `Reals`/`"TwoSided"` (default),
   `"FromAbove"` (or `-1`), `"FromBelow"` (or `+1`), or `Complexes`.
+- **A numeric constant factor is taken out first.** For a finite nonzero
+  number `c`, `Limit[c g, x -> a]` is `c Limit[g, x -> a]`, and the cascade
+  runs once, on `g` alone. So a single-head layer sees the bare call:
+  `Limit[-ArcTan[z^2/Sqrt[z^3 + 1]]/(90 Sqrt[6]), z -> Infinity]` folds through
+  `ArcTan[Infinity]` in milliseconds. It had cost 7 s in the Series layers, as
+  a Newton-Leibniz boundary value of an elliptic antiderivative. A proven
+  nonexistence keeps its form (`Limit[3 Sin[z], z -> Infinity]` is
+  `Indeterminate`). A symbolic factor may vanish, so it is still left to the
+  late linearity layer, and a pinned `Method` is not affected.
 - **Branch phases at a finite point** (v0.6162). When the Series layer's
   expansion has coefficients that still depend on `x` — typically the branch
   phase of a fractional power or Log of a vanishing base (`Sqrt[x^2]` expands

@@ -2791,6 +2791,35 @@ static void test_series_special_compositions(void) {
         "Log[2] x - 1/2 Log[2]^2 x^2 + 1/3 Log[2]^3 x^3 + O[x]^4");
 }
 
+/* Outer-Taylor composition: f[..., g(x), ...] with g Puiseux at x0 and f
+ * analytic in that slot at g(x0).  Taylor-via-D differentiates the composite
+ * in x, whose first derivative is infinite there, so these were unevaluated.
+ * The coefficients are f^(k)(g0)/k! composed with g - g0 (Erf: 2/Sqrt[Pi]
+ * (s - s^3/3); EllipticF[phi, m] = phi + m phi^3/6; EllipticPi[n, phi, m] =
+ * phi + (2 n + m) phi^3/6).  A non-analytic slot (Abs, Floor, HeavisideTheta,
+ * an undefined function) still declines. */
+static void test_series_outer_taylor_puiseux(void) {
+    setup_full();
+    assert_outputform("Series[Erf[Sqrt[x]], {x, 0, 2}]",
+        "(2 Sqrt[x])/Sqrt[Pi] - (2 x^(3/2))/(3 Sqrt[Pi]) + O[x]^(5/2)");
+    assert_outputform("Series[EllipticF[Sqrt[x], m], {x, 0, 2}]",
+        "Sqrt[x] + 1/6 m x^(3/2) + O[x]^(5/2)");
+    assert_outputform("Series[EllipticPi[1/3, Sqrt[x], 1/2], {x, 0, 2}]",
+        "Sqrt[x] + 7/36 x^(3/2) + O[x]^(5/2)");
+    assert_outputform("Series[Gamma[1 + Sqrt[x]], {x, 0, 1}]",
+        "1 - EulerGamma Sqrt[x] + 1/2 (EulerGamma^2 + 1/6 Pi^2) x + O[x]^(3/2)");
+    /* At Infinity: Sqrt[2/(z - 1)] = Sqrt[2] u^(1/2) (1 + u/2 + ...), u = 1/z;
+     * u^(3/2): Sqrt[2]/2 + Sqrt[2]/3 (ArcSin) + Sqrt[2]/6 (EllipticF, m = 1/2). */
+    assert_outputform("Series[EllipticF[ArcSin[Sqrt[2/(z - 1)]], 1/2], {z, Infinity, 2}]",
+        "Sqrt[2] Sqrt[1/z] + Sqrt[2] (1/z)^(3/2) + O[1/z]^(5/2)");
+    assert_outputform("Series[Abs[1 + Sqrt[x]], {x, 0, 2}]", "Series[Abs[1 + Sqrt[x]], {x, 0, 2}]");
+    assert_outputform("Series[Floor[1/2 + Sqrt[x]], {x, 0, 2}]",
+        "Series[Floor[1/2 + Sqrt[x]], {x, 0, 2}]");
+    assert_outputform("Series[HeavisideTheta[1 + Sqrt[x]], {x, 0, 1}]",
+        "Series[HeavisideTheta[1 + Sqrt[x]], {x, 0, 1}]");
+    assert_outputform("Series[g[Sqrt[x]], {x, 0, 1}]", "Series[g[Sqrt[x]], {x, 0, 1}]");
+}
+
 /* Products and powers of SeriesData with machine-real coefficients run in
  * doubles (so_mul_machine); the coefficients must equal the generic loop's,
  * which multiplies and adds in the same order: compare against the
@@ -3054,6 +3083,7 @@ int main(void) {
     TEST(test_series_tan_coefficients_bernoulli);
     TEST(test_series_rational_power_exact);
     TEST(test_series_special_compositions);
+    TEST(test_series_outer_taylor_puiseux);
 
     printf("All series tests passed.\n");
     return 0;

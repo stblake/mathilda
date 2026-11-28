@@ -197,6 +197,22 @@ Produces the power-series expansion of an expression about a point.
   exponent. A small integer power whose high-order coefficients cancel in that
   recurrence is recomputed by convolution.
 - Threaded over lists: `Series[{f1, f2, ...}, spec]` becomes `{Series[f1, spec], Series[f2, spec], ...}`.
+- **A function of a Puiseux argument.** `f[..., g(x), ...]` with `g` the only
+  argument that depends on `x`, `g = g0 + u` a Taylor or Puiseux series
+  (`u -> 0`), and `f` analytic in that slot at `g0` expands as
+  `Sum_k f^(k)(g0)/k! u^k`, the derivatives taken in the slot. The
+  Taylor-via-`D` fallback cannot do this, because the composite's
+  `x`-derivatives are already infinite at `x0`. So every head without its own
+  kernel was left unexpanded: `Series[Erf[Sqrt[x]], {x, 0, 2}]` is now
+  `(2 Sqrt[x])/Sqrt[Pi] - (2 x^(3/2))/(3 Sqrt[Pi]) + O[x]^(5/2)`,
+  `EllipticF[Sqrt[x], m]` is `Sqrt[x] + 1/6 m x^(3/2) + O[x]^(5/2)`, and
+  `Gamma[1 + Sqrt[x]]`, `EllipticPi[n, Sqrt[x], m]`,
+  `ExpIntegralEi[1 + Sqrt[x]]` and `EllipticF[ArcSin[Sqrt[2/(z - 1)]], m]` at
+  `z = Infinity` all expand. Analyticity is read off the derivatives: every
+  `f^(k)(g0)` must be finite and closed. An unevaluated `Derivative` (`Abs`,
+  `Sign`, `Re`, `Clip`, an undefined `g`, `Zeta` in its argument), a
+  `Piecewise` (`Floor`, `Round`, `UnitStep`) or a `DiracDelta`
+  (`HeavisideTheta`) declines, and so does a pole or branch point at `g0`.
 - Handles Taylor expansions for smooth functions, Laurent expansions where the function has a pole at `x0`, Puiseux expansions for fractional-power cases such as `Sqrt[Sin[x]]`, and logarithmic expansions for cases like `x^x` where `Log[x]` survives as a symbolic coefficient.
 - `Gamma`, `PolyGamma` and `Beta` expand at their **poles** (an argument whose
   value at `x0` is a non-positive integer `−n`). The argument is shifted off the
