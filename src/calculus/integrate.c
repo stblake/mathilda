@@ -2608,7 +2608,14 @@ static Expr* pms_verified_answer(Expr* r) {
  * sat ON the cubic group, so whether 1/Sqrt[1 + x^3] closed here depended on a
  * few percent of CPU time (and, while it was a wall-clock budget, on how busy
  * the machine was).  A budget must be far from the work on both sides, so
- * that neither a faster nor a slower machine moves a case across it. */
+ * that neither a faster nor a slower machine moves a case across it.
+ *
+ * That margin did not hold: later speedups brought the cubic group down to
+ * 0.26-0.45 s (x86-64, v0.6910), onto this budget again.  So the budget no
+ * longer picks the answer.  try_binomial_special computes the 2F1 as well and
+ * keeps the smaller candidate; every cubic pencil is larger than its 2F1, so
+ * the cubic group gives the 2F1 whether or not PMS finishes in time, and the
+ * budget only has to stay above the quartic group (0.03-0.10 s). */
 #define PMS_BINOMIAL_BUDGET_SECONDS 0.3
 
 /* Armed by try_parallelmixedspecial when it is running the stage as part of the
@@ -2744,6 +2751,41 @@ static Expr* try_parallelmixedspecial(Expr* f, Expr* x, double budget) {
         return NULL;
     }
     return result;
+}
+
+extern int g_integrate_no_hypergeometric;   /* defined with the cascade below */
+
+/* The special-function answer for a binomial x^p (a x^r + b)^q that Chebychev
+ * proves non-elementary (integrate_chebychev_nonelementary).
+ *
+ * Two candidates: the Chebychev 2F1 (integrate_chebychev_hypergeometric:
+ * exact, branch-safe, computed directly, written as a named function when
+ * FunctionExpand has one) and the elliptic pencil ParallelMixedSpecial may
+ * find.  Both are verified antiderivatives; the smaller one (LeafCount) is the
+ * answer, the 2F1 on a tie.  So 1/Sqrt[1 - x^4] keeps EllipticF[ArcSin[x], -1]
+ * (7 leaves against the 2F1's named form) and 1/Sqrt[1 + x^3] is
+ * x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3] (11 leaves against a 120-leaf
+ * EllipticF form with (-1)^(1/3) moduli).
+ *
+ * Before, the first candidate to arrive was the answer, and which arrived
+ * first was decided by PMS_BINOMIAL_BUDGET_SECONDS: the cubic pencils took
+ * 0.26-0.45 CPU s against a 0.3 s budget, so Integrate[1/Sqrt[1 + x^3], x]
+ * was the EllipticF form on an idle machine and the 2F1 on a loaded one.  Now
+ * the budget only bounds the search for a SMALLER answer: a pencil PMS finds
+ * after it would have lost the comparison anyway (the cubic ones all do), so
+ * the answer no longer depends on where the budget falls. */
+static Expr* try_binomial_special(Expr* f, Expr* x) {
+    Expr* cheb = g_integrate_no_hypergeometric ? NULL
+                                               : integrate_chebychev_hypergeometric(f, x);
+    Expr* pms = try_parallelmixedspecial(f, x, PMS_BINOMIAL_BUDGET_SECONDS);
+    if (!cheb) return pms;
+    if (!pms) return cheb;
+    if (leaf_count_internal(pms, true) < leaf_count_internal(cheb, true)) {
+        expr_free(cheb);
+        return pms;
+    }
+    expr_free(pms);
+    return cheb;
 }
 
 /* Method-option parsing.  Mirrors the canonical SYM_Method / SYM_Rule
@@ -5242,9 +5284,14 @@ static Expr* builtin_integrate_body(Expr* res) {
              * Skipped under g_integrate_no_special (a LogByParts speculative
              * sub-integral): the whole point of the flag is to not pay this
              * search twice. */
-            if (!g_integrate_no_special)
+            /* A binomial Chebychev proves non-elementary takes the smaller of
+             * its 2F1 and a PMS elliptic pencil (try_binomial_special), so the
+             * answer does not depend on PMS_BINOMIAL_BUDGET_SECONDS. */
+            if (!g_integrate_no_special && binom_nonelem)
+                IP_STAGE(IP_PMS,      try_binomial_special(effective_f, x));
+            else if (!g_integrate_no_special)
                 IP_STAGE(IP_PMS,      try_parallelmixedspecial(effective_f, x,
-                    binom_nonelem ? PMS_BINOMIAL_BUDGET_SECONDS : PMS_CASCADE_BUDGET_SECONDS));
+                                                               PMS_CASCADE_BUDGET_SECONDS));
             /* Adamchik-Marichev eq. 26 (Roach`RunIndefinite): x^s F(c x^q),
              * F with a Meijer G form, integrates to one G function, which
              * FunctionExpand writes as pFq or named functions. After every
@@ -5252,17 +5299,14 @@ static Expr* builtin_integrate_body(Expr* res) {
              * usually hypergeometric, and anything an earlier stage closes
              * keeps that form. Its own budget; skipped under
              * g_integrate_no_special like the other tail stages. */
-            /* A binomial Chebychev proves non-elementary gets its 2F1 directly
-             * (integrate_chebychev_hypergeometric: exact, branch-safe, no
-             * FunctionExpand).  Roach's route to the same 2F1 went through a
+            /* A binomial Chebychev proves non-elementary had its 2F1 in the
+             * PMS slot above (integrate_chebychev_hypergeometric: exact,
+             * branch-safe).  Roach's route to the same 2F1 went through a
              * FunctionExpand that cost ~6 s when the 2F1 has no named form,
              * and wrote (b + a x^r)^q as b^q (1 + a x^r/b)^q, wrong off the
-             * principal branch (1/Sqrt[-1 + x^6] for |x| < 1). */
-            if (!g_integrate_no_special && binom_nonelem) {
-                if (!g_integrate_no_hypergeometric)
-                    IP_STAGE(IP_ROACH, integrate_chebychev_hypergeometric(effective_f, x));
-            }
-            else if (!g_integrate_no_special)
+             * principal branch (1/Sqrt[-1 + x^6] for |x| < 1), so it is
+             * skipped for them. */
+            if (!g_integrate_no_special && !binom_nonelem)
                 IP_STAGE(IP_ROACH,    try_roach_indefinite(effective_f, x,
                                                            ROACH_INDEFINITE_BUDGET_SECONDS));
             /* The G&R table, LAST: a reference table is the fallback after

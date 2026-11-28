@@ -159,6 +159,19 @@ static void test_nonelementary_hypergeometric(void) {
     /* the exact 2F1 form, and no Integrate::nonelem once it closes */
     check_eq("Check[Integrate[x^3/Sqrt[2 + x^6], x], msg, {Integrate::nonelem}]",
              "(x^4 Hypergeometric2F1[1/2, 2/3, 5/3, -1/2 x^6])/(4 Sqrt[2])");
+    /* The smaller of the 2F1 and a ParallelMixedSpecial elliptic pencil, so
+     * the answer does not depend on whether the pencil search finishes inside
+     * its budget (the cubic pencils took 0.26-0.45 CPU s against 0.3 s, and
+     * these were EllipticF forms on an idle machine, the 2F1 on a busy one). */
+    check_eq("Integrate[1/Sqrt[x^3 + 1], x]", "x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]");
+    check_eq("Integrate[1/(x^3 Sqrt[x^3 - 1]), x]",
+             "-(Sqrt[1 - x^3] Hypergeometric2F1[1/2, -2/3, 1/3, x^3])/(2 x^2 Sqrt[-1 + x^3])");
+    check_eq("Integrate[Sqrt[1 - x^3], x]", "x Hypergeometric2F1[-1/2, 1/3, 4/3, x^3]");
+    special_ok("1/(x^3 Sqrt[x^3 - 1])");
+    special_ok("Sqrt[1 - x^3]");
+    /* a quartic pencil is the smaller answer and is kept */
+    check_eq("Integrate[1/Sqrt[1 - x^4], x]", "EllipticF[ArcSin[x], -1]");
+    check_eq("Integrate[x^2/Sqrt[1 - x^4], x]", "EllipticE[ArcSin[x], -1] - EllipticF[ArcSin[x], -1]");
     /* FunctionExpand of a 2F1 with no named form declines promptly: its
      * integration probes are binomials of this class (was ~6.6 s) */
     check_eq("First[AbsoluteTiming[FunctionExpand[Hypergeometric2F1[2/3, 1/2, 5/3, z]]]] < 3",
