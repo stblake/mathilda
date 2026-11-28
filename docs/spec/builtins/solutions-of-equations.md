@@ -1171,7 +1171,13 @@ is moot from inside `Reduce`. Genuine `Solve` diagnostics (`Solve::svars`,
   every inequality / disequation side relation holds there and — over the Reals —
   every coordinate is real, each decided **exactly** by the FLINT `qqbar`
   algebraic-number oracle (sign, equality, realness). The surviving branches are
-  emitted as an `Or` of `And(var == value)`. This is complete for
+  emitted as an `Or` of `And(var == value)`. An atom free of every variable is
+  a parameter condition, not an equation to solve: Reduce carries it at the
+  head of each branch (`Reduce[x^2 == 1 && z^2 == 4 && y == 2, {x, z}]` is the
+  four points, each with `y == 2`; it was `False`, because Solve found the
+  augmented system inconsistent), and Solve's generic answer takes a parameter
+  equation as false and a parameter disequation as true
+  (`Solve[x^2 == 1 && y != 2, x]` is `{{x -> -1}, {x -> 1}}`). This is complete for
   zero-dimensional systems (the finite solution set is enumerated and filtered
   exactly) and sound (a positive-dimensional / unsolvable system, or any
   undecidable test, declines). Examples:

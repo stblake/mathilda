@@ -190,6 +190,16 @@ static void test_equations(void) {
              "And[Equal[a, 0], Equal[b, 0], Equal[c, 0]]]");
 }
 
+/* A parameter atom (free of the variables) in a zero-dimensional conjunct is
+ * a condition on the branch, not an equation to solve: handed to Solve it made
+ * the system inconsistent, and Reduce answered False. */
+static void test_zerodim_parameter_atoms(void) {
+    run_test("Reduce[x^2 == 1 && z^2 == 4 && y == 2, {x, z}]", "Or[And[Equal[y, 2], Equal[x, -1], Equal[z, -2]], And[Equal[y, 2], Equal[x, -1], Equal[z, 2]], And[Equal[y, 2], Equal[x, 1], Equal[z, -2]], And[Equal[y, 2], Equal[x, 1], Equal[z, 2]]]");
+    /* Solve's generic answer: a parameter disequation holds, an equation fails */
+    run_test("Solve[x^2 == 1 && y != 2, x]", "List[List[Rule[x, -1]], List[Rule[x, 1]]]");
+    run_test("Solve[x^2 == 1 && y == 2 && x != 1, x]", "List[]");
+}
+
 /* Phase-1 soundness boundary: Complexes routes only on a single equation atom;
  * anything else (!=, conjunction/disjunction of equations, transcendental,
  * the a x==0 asymmetry, no-variable form) must NOT invent an answer. */
@@ -1894,6 +1904,7 @@ int main(void) {
     TEST(test_decides_false);
     TEST(test_equations);
     TEST(test_equations_decline);
+    TEST(test_zerodim_parameter_atoms);
     TEST(test_domain_and_inferred_vars);
     TEST(test_timeconstrained_preempt);
     TEST(test_sos_emptiness);

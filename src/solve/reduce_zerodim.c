@@ -70,22 +70,59 @@ static Expr* subst_branch(const Expr* poly, Expr** vars, Expr** val, int nv) {
  *  List[Rule[var, val], ...] over all nv variables.                   *
  * ------------------------------------------------------------------ */
 
-typedef struct { Expr** b; int n, cap; } Branches;
+/* Each branch may carry a parameter condition (an owned relation free of the
+ * variables, or NULL): the branch holds only where its condition does. */
+typedef struct { Expr** b; Expr** cond; int n, cap; } Branches;
 
-static void branches_push(Branches* B, Expr* branch /*owned*/) {
+static void branches_push(Branches* B, Expr* branch /*owned*/, Expr* cond /*owned, NULL*/) {
     /* Structural dedup: a solution reached via two conjuncts appears once. */
     for (int i = 0; i < B->n; i++)
-        if (expr_eq(B->b[i], branch)) { expr_free(branch); return; }
+        if (expr_eq(B->b[i], branch)
+            && ((!B->cond[i] && !cond) || (B->cond[i] && cond && expr_eq(B->cond[i], cond)))) {
+            expr_free(branch);
+            if (cond) expr_free(cond);
+            return;
+        }
     if (B->n == B->cap) {
         B->cap = B->cap ? B->cap * 2 : 4;
         B->b = realloc(B->b, (size_t)B->cap * sizeof(Expr*));
+        B->cond = realloc(B->cond, (size_t)B->cap * sizeof(Expr*));
     }
+    B->cond[B->n] = cond;
     B->b[B->n++] = branch;
 }
 
 static void branches_free(Branches* B) {
-    for (int i = 0; i < B->n; i++) expr_free(B->b[i]);
+    for (int i = 0; i < B->n; i++) { expr_free(B->b[i]); if (B->cond[i]) expr_free(B->cond[i]); }
     free(B->b);
+    free(B->cond);
+}
+
+/* A relation `poly REL 0` as an expression. */
+static Expr* zd_atom_expr(const RAtom* a) {
+    const char* h = a->rel == R_EQ ? SYM_Equal : a->rel == R_NE ? SYM_Unequal
+                  : a->rel == R_LT ? SYM_Less : SYM_LessEqual;
+    return expr_new_function(expr_new_symbol(h),
+        (Expr*[]){ expr_copy(a->poly), expr_new_integer(0) }, 2);
+}
+
+/* The parameter condition of a conjunct: the conjunction of its atoms free of
+ * the variables, reduced over its own symbols when Reduce can (y - 2 == 0 is
+ * y == 2, y^2 - 2 == 0 is y == -Sqrt[2] || y == Sqrt[2]), else kept as it
+ * stands.  Owned. */
+static Expr* zd_param_condition(const RAtom** pa, int npa, bool reals) {
+    Expr** parts = malloc((size_t)npa * sizeof(Expr*));
+    for (int i = 0; i < npa; i++) parts[i] = zd_atom_expr(pa[i]);
+    Expr* P = npa == 1 ? parts[0] : expr_new_function(expr_new_symbol(SYM_And), parts, (size_t)npa);
+    free(parts);
+    P = eval_and_free(P);
+    Expr* r = eval_and_free(reals
+        ? expr_new_function(expr_new_symbol(SYM_Reduce),
+              (Expr*[]){ expr_copy(P), expr_new_symbol(SYM_Reals) }, 2)
+        : expr_new_function(expr_new_symbol(SYM_Reduce), (Expr*[]){ expr_copy(P) }, 1));
+    if (is_head(r, SYM_Reduce)) { expr_free(r); return P; }
+    expr_free(P);
+    return r;
 }
 
 /* ------------------------------------------------------------------ *
@@ -161,19 +198,37 @@ static bool has_head_deep(const Expr* e, const char* h) {
  * surviving branches to `B`.  Returns 1 (handled -- branches appended, possibly
  * none) or 0 (DECLINE). */
 static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
-                        const ReduceOpts* opts, Branches* B) {
+                        bool solve_mode, const ReduceOpts* opts, Branches* B) {
     if (conj->is_false) return 1;                 /* no solutions, handled */
 
-    /* Partition atoms into equations and side relations. */
+    /* Partition atoms into equations, side relations and parameter atoms --
+     * those free of every variable (y == 2 in Reduce[x^2 == 1 && y == 2, x]).
+     * A parameter atom cannot be solved for the variables: handed to Solve as
+     * an equation it made the system inconsistent, so the conjunct came out
+     * False.  Reduce carries it as the condition of each branch; Solve's
+     * generic answer treats a parameter equation as false and a parameter
+     * disequation as true, and declines on a parameter ordering. */
     Expr** eqs = malloc((size_t)(conj->n ? conj->n : 1) * sizeof(Expr*));
     int neq = 0;
     const RAtom** side = malloc((size_t)(conj->n ? conj->n : 1) * sizeof(RAtom*));
     int nside = 0;
+    const RAtom** pat = malloc((size_t)(conj->n ? conj->n : 1) * sizeof(RAtom*));
+    int npat = 0;
+    Expr* pcond = NULL;
     int rc = 1;                                   /* 1 = handled, 0 = decline */
 
     for (int k = 0; k < conj->n; k++) {
         const RAtom* a = &conj->a[k];
         if (a->rel == R_ELEM || a->nonconst_denom) { rc = 0; goto cleanup; }
+        if (!contains_solve_var(a->poly, vars, nv)) {
+            if (solve_mode) {
+                if (a->rel == R_EQ) goto cleanup;            /* generically false */
+                if (a->rel == R_NE) continue;                /* generically true */
+                rc = 0; goto cleanup;
+            }
+            pat[npat++] = a;
+            continue;
+        }
         if (a->rel == R_EQ) {
             eqs[neq++] = expr_new_function(expr_new_symbol(SYM_Equal),
                 (Expr*[]){ expr_copy(a->poly), expr_new_integer(0) }, 2);
@@ -265,7 +320,9 @@ static int zerodim_conj(const RConj* conj, Expr** vars, int nv, bool reals,
         for (int i = 0; i < nv; i++)
             rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ expr_copy(vars[i]), expr_copy(val[i]) }, 2);
-        branches_push(B, expr_new_function(expr_new_symbol(SYM_List), rules, (size_t)nv));
+        if (npat && !pcond) pcond = zd_param_condition(pat, npat, reals);
+        branches_push(B, expr_new_function(expr_new_symbol(SYM_List), rules, (size_t)nv),
+                      pcond ? expr_copy(pcond) : NULL);
         free(rules);
     }
     free(val);
@@ -275,16 +332,18 @@ cleanup:
     for (int i = 0; i < neq; i++) expr_free(eqs[i]);
     free(eqs);
     free((void*)side);
+    free((void*)pat);
+    if (pcond) expr_free(pcond);
     return rc;
 }
 
 /* Fill `B` from every conjunct of `F`; returns false (and frees `B`) on any
  * decline. */
 static bool collect_branches(const RForm* F, Expr** vars, int nv, bool reals,
-                             const ReduceOpts* opts, Branches* B) {
+                             bool solve_mode, const ReduceOpts* opts, Branches* B) {
     memset(B, 0, sizeof(*B));
     for (int i = 0; i < F->n; i++)
-        if (!zerodim_conj(F->c[i], vars, nv, reals, opts, B)) {
+        if (!zerodim_conj(F->c[i], vars, nv, reals, solve_mode, opts, B)) {
             branches_free(B);
             return false;
         }
@@ -296,15 +355,18 @@ static bool collect_branches(const RForm* F, Expr** vars, int nv, bool reals,
  * ------------------------------------------------------------------ */
 
 /* One branch (List[Rule[var,val]]) -> And(Equal[var,val], ...). */
-static Expr* branch_to_and(const Expr* branch) {
+static Expr* branch_to_and(const Expr* branch, const Expr* cond) {
     size_t n = branch->data.function.arg_count;
-    Expr** parts = malloc(n * sizeof(Expr*));
+    size_t k = cond ? 1 : 0;   /* the parameter condition leads */
+    Expr** parts = malloc((n + k) * sizeof(Expr*));
+    if (cond) parts[0] = expr_copy((Expr*)cond);
     for (size_t j = 0; j < n; j++) {
         Expr* rule = branch->data.function.args[j];
-        parts[j] = expr_new_function(expr_new_symbol(SYM_Equal),
+        parts[k + j] = expr_new_function(expr_new_symbol(SYM_Equal),
             (Expr*[]){ expr_copy(rule->data.function.args[0]),
                        expr_copy(rule->data.function.args[1]) }, 2);
     }
+    n += k;
     Expr* out = (n == 1) ? parts[0]
         : expr_new_function(expr_new_symbol(SYM_And), parts, n);
     free(parts);
@@ -317,13 +379,13 @@ Expr* reduce_zerodim(const RForm* F, Expr** vars, int nv, bool reals,
     if (F->n == 0)  return expr_new_symbol(SYM_False);
 
     Branches B;
-    if (!collect_branches(F, vars, nv, reals, opts, &B)) return NULL;
+    if (!collect_branches(F, vars, nv, reals, false, opts, &B)) return NULL;
 
     Expr* out;
     if (B.n == 0) out = expr_new_symbol(SYM_False);
     else {
         Expr** disj = malloc((size_t)B.n * sizeof(Expr*));
-        for (int i = 0; i < B.n; i++) disj[i] = branch_to_and(B.b[i]);
+        for (int i = 0; i < B.n; i++) disj[i] = branch_to_and(B.b[i], B.cond[i]);
         out = (B.n == 1) ? disj[0]
             : expr_new_function(expr_new_symbol(SYM_Or), disj, (size_t)B.n);
         free(disj);
@@ -420,7 +482,7 @@ Expr* reduce_zerodim_solve(const Expr* expr, const Expr* vars, const Expr* dom,
         out = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);   /* {} */
     } else {
         Branches B;
-        if (collect_branches(F, vlist, nv, reals, &opts, &B)) {
+        if (collect_branches(F, vlist, nv, reals, true, &opts, &B)) {
             Expr** rows = B.n ? malloc((size_t)B.n * sizeof(Expr*)) : NULL;
             for (int i = 0; i < B.n; i++) rows[i] = expr_copy(B.b[i]);
             out = expr_new_function(expr_new_symbol(SYM_List), rows, (size_t)B.n);

@@ -244,6 +244,10 @@
    * answer is verified here like any other. *)
   {"cx-neq",             x != 0,                           x,       Automatic, "solved"},
   {"cx-neq-poly",        (x - 1) (x + 2) != 0,             x,       Automatic, "solved"},
+  (* a parameter equation inside a zero-dimensional conjunct (reduce_zerodim)
+   * is a condition, not an unsolvable equation (was False) *)
+  {"zdim-param-cond",    x^2 == 1 && z^2 == 4 && y == 2,  {x, z},  Automatic, "solved"},
+  {"zdim-param-ne",      x^2 == 1 && x != z && z^2 == 1 && y == 2, {x, z}, Automatic, "solved"},
 
   (* ---- zero-dimensional nonlinear equation systems over Complexes: the
    *      equations pin the variety to finitely many points, solved exactly by
