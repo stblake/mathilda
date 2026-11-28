@@ -1,3 +1,73 @@
+# Bug campaign from the docs-site review (started 2026-11-28)
+
+Source: the 2026-11-28 docs pass (216 builtin pages + 32 Integrate-method tutorials). Every
+item was reproduced on HEAD v0.6767. User directive: fix each one in a fully general,
+algorithmic way, with no patches. Not bugs, because the ground truth agrees: BitShiftRight on
+negatives, Permute-with-group order, Out/% in pipe mode.
+
+Workers: one worktree each, disjoint files, commits with no bump. The lead integrates
+serially (bump +0.0001, tag, changelog). Brief: scratchpad CAMPAIGN_BRIEF.md.
+
+- [ ] W1 Definite-integral convergence soundness (one shared certificate, used by every
+  closed-form definite method):
+  - SinPowerMonomial `Sin[x]/x^3` → -Pi/4 (it diverges);
+  - RationalLog `Log[x]/(x+1)` on [0,∞) → -Pi^2/6 (it diverges);
+  - TrigPower `Sin^(-3/2) Cos` on [0,π] → 0 (it diverges);
+  - IntegralRepresentation `E^-x BesselJ[-7/5,x]` (it diverges);
+  - MeijerConvolution: the Bessel scale sign is never checked;
+  - OscillatoryPower: the condition `-I > 0`;
+  - Beta: the 67 s grind when the assumptions exclude the strip;
+  - RationalLog: slope≠1 linear factors; MeijerConvolution: squared kernels and unreduced G.
+- [ ] W2 Table soundness: GR 2.621.1 is wrong on (π,3π/2); CRC 181 is wrong for x<-2. Make the
+  table self-check sample every real component and period (negative x included). Check the
+  Trager (x^2)^(1/3) vs x^(2/3) branch.
+- [ ] W3a Trig antiderivatives:
+  - TrigExpand inside denominators;
+  - the Automatic `Sin^2/(1+Sin^2)` answer jumps by π;
+  - Weierstrass: no continuity correction with symbolic coefficients; `Tan/(1+Tan)` jump;
+  - the `Piecewise::pairs` leak;
+  - `x^3/Sqrt[2+x^6]` takes 2 s.
+- [ ] W3b Definite core:
+  - `Sqrt[1-Cos[x]]` → Indeterminate, and NewtonLeibniz accepts a non-finite antiderivative;
+  - an endpoint at a Weierstrass pole;
+  - `Refine[0^(1+n), n>-1]` and `Limit[x^(1+n), x->0]`;
+  - PV `Re[...]` wrapping; `FullSimplify[2 (ArcTan[1/2]+ArcTan[2])]`;
+  - King: non-constant reflected sum, and the x g(x) form when pinned;
+  - the has_undef guard skips pinned methods;
+  - Piecewise: `Abs[Abs[x]-1]`, and UnitBox when pinned;
+  - Symmetry: the odd rule needs the half integral.
+- [ ] W4a Integrate dispatch and stages:
+  - definite-only Methods fall through to Roach on indefinite integrals;
+  - PolyLogLadder: the unscoped `t`, and `$RecursionLimit` on `Log[x]/(x-c)`;
+  - the `CoefficientList::poly` leak (cherry);
+  - DerivativeDivides: the budget setter is never called, and its outputs are unsimplified;
+  - Undefined: an unevaluated integral counted as a close;
+  - ParallelMixedSpecial: a Block before the package load;
+  - PMT: the unused Verify option and its stale docstring;
+  - QuadraticRadicals: `Sqrt[1]` inside a RootSum.
+- [ ] W4b Families:
+  - FeynmanParameter (Frullani): factored numerators, and sampling under assumptions;
+  - SeriesExpansion: symbolic constant factors;
+  - BronsteinRational: the smallest splitting field (F18), `Sqrt[Root^2]`, the invalid
+    sub-option message;
+  - Holonomic: -J0 instead of the J1 basis.
+- [ ] W5 Non-Integrate kernel:
+  - `-Overflow[]` sign;
+  - Permute with named groups;
+  - WeierstrassInvariants: the closed form for the equianharmonic lattice, and the
+    numeric g2 noise;
+  - InverseFunction: named inverses and the derivative rule;
+  - DaubechiesWavelet[1] phi;
+  - exact Eigensystem simplification;
+  - LinearModelFit with symbolic data;
+  - LinearSolveFunction "ConditionNumber" for exact matrices;
+  - the FormatValues display.
+- [ ] W6 Docs and tooling (lead):
+  - 17 drifted tutorials;
+  - `verify_tutorial.py`: multi-line In, and a make target;
+  - the `_split_call` `(*`-in-string split;
+  - stale doc comments and spec items listed in the agent reports.
+
 # GeneralisedGoursat: rewrite of the Goursat method as a .m package (started 2026-11-26)
 
 Plan: `~/.claude/plans/let-s-plan-a-complete-nifty-charm-*.md`. Port of the sympy reference
