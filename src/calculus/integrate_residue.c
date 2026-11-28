@@ -1330,6 +1330,35 @@ static Expr* res_ess0(Expr* g, Expr* u) {
     return coeff;
 }
 
+/* True iff f(x + 2 Pi) == f(x), decided by PossibleZeroQ.  The hypothesis of
+ * every full-period contour: only a 2 Pi-periodic integrand turns the interval
+ * into the closed unit circle. */
+static bool is_2pi_periodic_in(Expr* f, Expr* x) {
+    Expr* fs = eval_take(mk_fn2("ReplaceAll", expr_copy(f),
+                                mk_fn2("Rule", expr_copy(x),
+                                       mk_fn2("Plus", expr_copy(x),
+                                              mk_fn2("Times", mk_int(2), mk_sym(SYM_Pi))))));
+    if (!fs) return false;
+    Expr* diff = mk_fn2("Plus", fs, mk_fn2("Times", mk_int(-1), expr_copy(f)));
+    Expr* pz = ev1("PossibleZeroQ", diff);
+    bool ok = pz && pz->type == EXPR_SYMBOL && pz->data.symbol.name == SYM_True;
+    if (pz) expr_free(pz);
+    return ok;
+}
+
+/* True iff every power of u in e has an integer exponent, so the substituted
+ * integrand is single-valued around u = 0 (u^(-I), Sqrt[u] are not: they are
+ * what a non-periodic E^x or x^p becomes under x -> -I Log[u]). */
+static bool res_integer_powers_of(const Expr* e, Expr* u) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (head_name_is((Expr*)e, "Power") && e->data.function.arg_count == 2 &&
+        contains_symbol(e->data.function.args[0], u) &&
+        e->data.function.args[1]->type != EXPR_INTEGER) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!res_integer_powers_of(e->data.function.args[i], u)) return false;
+    return true;
+}
+
 static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
                                           bool* diverges) {
     if (!is_full_period(a, b)) return NULL;
@@ -1340,6 +1369,10 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
       bool has_e = contains_symbol(f, E);
       expr_free(E);
       if (!has_e) return NULL; }
+    /* The circle closes only for a 2 Pi-periodic integrand.  Sin[x]^2/(1 + E^x)
+     * on (-Pi, Pi) is not periodic: x -> -I Log[u] made E^x the branch power
+     * u^(-I), whose "residue" at u = 0 gave 0 (the integral is Pi/2). */
+    if (!is_2pi_periodic_in(f, x)) return NULL;
 
     Expr* u = mk_sym(RES_W);
     /* t -> -I Log[u]; Simplify collapses E^(k Log u + r) -> u^k E^r. */
@@ -1354,7 +1387,8 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
     /* G must be a meromorphic function of u alone: x eliminated and no residual
      * Log[u] (a bare x / Log[x] in the integrand would leave one -- not a contour
      * integrand). */
-    if (contains_symbol(G, x) || contains_head(G, "Log")) {
+    if (contains_symbol(G, x) || contains_head(G, "Log") ||
+        !res_integer_powers_of(G, u)) {
         expr_free(u); expr_free(G); return NULL;
     }
 

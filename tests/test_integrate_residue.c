@@ -544,6 +544,25 @@ static void test_contour_param(void) {
              "{True, 0}");
     /* The ordinary rational-in-{Cos,Sin} trig family is unaffected. */
     check_eq("Integrate[1/(2 + Cos[t]), {t, 0, 2 Pi}, Method -> \"Residue\"]", "(2 Pi)/Sqrt[3]");
+    /* A NON-periodic integrand over a period-length interval is no contour
+     * integral: E^x became the branch power u^(-I) under t -> -I Log[u] and
+     * its "residue" at 0 gave 0 for Sin[x]^2/(1 + E^x) on (-Pi, Pi) (true value
+     * Pi/2).  The family now requires f(x + 2 Pi) == f(x) and a single-valued
+     * substituted integrand; a pinned Residue declines. */
+    check_eq("Integrate`ContourResidue[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}]",
+             "Integrate`ContourResidue[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}]");
+    check_eq("Integrate`ContourResidue[1/(2 + E^x), {x, -Pi, Pi}]",
+             "Integrate`ContourResidue[1/(2 + E^x), {x, -Pi, Pi}]");
+    check_eq("Integrate`ContourResidue[Cos[x]^2/(1 + E^x), {x, 0, 2 Pi}]",
+             "Integrate`ContourResidue[Cos[x]^2/(1 + E^x), {x, 0, 2 Pi}]");
+    check_eq("Head[Integrate[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}, Method -> \"Residue\"]]",
+             "Integrate");
+    /* the automatic cascade closes it by King's reflection: (1/2) Int Sin^2 */
+    check_eq("Integrate[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}]", "1/2 Pi");
+    check_eq("Integrate[Cos[x]^4/(1 + E^(3 x)), {x, -Pi/2, Pi/2}]", "3/16 Pi");
+    check_eq("Integrate[x^2/(1 + 2^x), {x, -1, 1}]", "1/3");
+    /* periodic transcendental integrands keep the family */
+    check_eq("Integrate`ContourResidue[Exp[Cos[x]], {x, 0, 2 Pi}]", "2 Pi BesselI[0, 1]");
 }
 
 /* -------------------------------------------------------------------------
