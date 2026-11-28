@@ -282,6 +282,46 @@ int main(void) {
     /* the private dummy iterator never leaks into an answer */
     check("FreeQ[{Sum[f[q], {2}], Sum[a, {m}]}, _Symbol?(StringMatchQ[SymbolName[#], \"count$*\"] &)]", "True");
 
+    /* Sum`Hurwitz: Sum c (a k + b)^-s = c a^-s Zeta[s, k0 + b/a] for any
+     * non-integer or symbolic order, first in the cascade.  An exponent with
+     * a huge denominator ran Factor on k^(10^13 + 1) (Factor::lrgexp,
+     * $RecursionLimit) and Simplify for minutes; no stage closed even
+     * Sum[1/k^(3/2)].  Re s > 1 and Re q > 0 are decided exactly (never on a
+     * rounded double) or returned as the condition. */
+    check("Check[Sum[1/k^(1 + 10^-13), {k, 1, Infinity}] === Zeta[1 + 10^-13], msg]", "True");
+    check("Sum[k^(-1 - 10^-13), {k, 1, Infinity}] === Zeta[1 + 10^-13]", "True");
+    check("Sum[1/k^(1 + 1/12345678901), {k, 1, Infinity}] === Zeta[1 + 1/12345678901]", "True");
+    /* (10^20 + 1)/10^20 is 1. as a double: the p-test read the harmonic series
+     * and held the sum with Sum::div */
+    check("Check[Sum[1/k^((10^20 + 1)/10^20), {k, 1, Infinity}] === Zeta[1 + 10^-20], msg]", "True");
+    check("Abs[N[Sum[1/(2 k + 1)^(1 + 10^-9), {k, 0, Infinity}], 30]/"
+          "N[(1 - 2^(-1 - 10^-9)) Zeta[1 + 10^-9], 30] - 1] < 10^-25", "True");
+    check("Abs[N[Sum[1/(2 k + 1)^(1 + 10^-9), {k, 1, Infinity}], 30]/"
+          "N[(1 - 2^(-1 - 10^-9)) Zeta[1 + 10^-9] - 1, 30] - 1] < 10^-25", "True");
+    check("Sum[1/k^(3/2), {k, 1, Infinity}] === Zeta[3/2]", "True");
+    check("Sum[x/k^(3/2), {k, 5, Infinity}] === x Zeta[3/2, 5]", "True");
+    check("Sum[1/(3 k + 2)^(5/2), {k, 0, Infinity}] === 3^(-5/2) Zeta[5/2, 2/3]", "True");
+    check("Sum[1/k^(3/2 + 2 I), {k, 1, Infinity}] === Zeta[3/2 + 2 I]", "True");
+    check("Abs[Sum[1/k^1.5, {k, 1, Infinity}] - 2.612375348685488] < 10^-12", "True");
+    check("Sum[1/k^s, {k, 1, Infinity}] === ConditionalExpression[Zeta[s], Re[s] > 1]", "True");
+    check("Sum[1/k^(p/q), {k, 1, Infinity}] === ConditionalExpression[Zeta[p/q], Re[p/q] > 1]", "True");
+    check("Sum[1/(3 k + 2)^s, {k, 0, Infinity}] === "
+          "ConditionalExpression[3^-s Zeta[s, 2/3], Re[s] > 1]", "True");
+    check("Sum[1/(k + a)^s, {k, 0, Infinity}] === "
+          "ConditionalExpression[Zeta[s, a], Re[s] > 1 && Re[a] > 0]", "True");
+    check("Assuming[s > 2, Sum[1/k^s, {k, 1, Infinity}]]", "Zeta[s]");
+    /* outside the identity's region: divergent, the continuation is not the sum */
+    check("Head[Quiet[Sum[1/k^(1/2), {k, 1, Infinity}]]]", "Sum");
+    check("Head[Sum[1/k^(1 + I), {k, 1, Infinity}]]", "Sum");
+    check("Head[Sum[1/k^(1/3 + 2 I), {k, 1, Infinity}]]", "Sum");
+    /* a base reaching the negative axis breaks the principal-power split */
+    check("Head[Sum[1/(1 - 2 k)^(3/2), {k, 1, Infinity}]]", "Sum");
+    /* a term on a pole of a fractional power is the sum's value */
+    check("Quiet[Sum[1/k^(3/2), {k, 0, Infinity}]]", "ComplexInfinity");
+    check("Quiet[Sum[1/(k - 3)^(3/2), {k, 1, Infinity}]]", "ComplexInfinity");
+    /* integer orders stay with Sum`Rational's reduced forms */
+    check("Sum[1/(2 k + 1)^2, {k, 0, Infinity}] === Pi^2/8", "True");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

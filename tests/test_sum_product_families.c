@@ -69,8 +69,9 @@ int main(void) {
     same("Sum[DivisorSigma[0, k]^2/k^3, {k, 1, Infinity}]", "945 Zeta[3]^4/Pi^6");
     same("Sum[MangoldtLambda[k]/k^s, {k, 1, Infinity}]", "-Zeta'[s]/Zeta[s]");
     same("Sum[MangoldtLambda[k]/k^3, {k, 1, Infinity}]", "-Zeta'[3]/Zeta[3]");
-    /* not a Dirichlet series -> falls through, stays a plain zeta/rational sum */
-    check("Sum[1/k^s, {k, 1, Infinity}]", "Sum[1/k^s, {k, 1, Infinity}]");
+    /* not a Dirichlet series: the plain p-series, closed by Sum`Hurwitz with
+     * its convergence condition (it stayed unevaluated before) */
+    check("Sum[1/k^s, {k, 1, Infinity}]", "ConditionalExpression[Zeta[s], Re[s] > 1]");
 
     /* ---- Sum`ZetaSeries: order-swap of Zeta[a k + b] series ---- */
     check("Sum[Zeta[k] - 1, {k, 2, Infinity}]", "1");

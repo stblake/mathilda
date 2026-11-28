@@ -107,9 +107,11 @@ size_t sum_integer_poles(Expr* f, Expr* var, int64_t* out, size_t cap) {
     size_t nf = su_head(fac, SYM_Times) ? fac->data.function.arg_count : 1;
     for (size_t i = 0; i < nf; i++) {
         Expr* t = su_head(fac, SYM_Times) ? fac->data.function.args[i] : fac;
-        if (su_head(t, SYM_Power) && t->data.function.arg_count == 2
-            && t->data.function.args[1]->type == EXPR_INTEGER
-            && t->data.function.args[1]->data.integer > 0)
+        /* Any power of a linear factor vanishes where the factor does: a
+         * fractional or symbolic order (k^(3/2), (2 k - 4)^s) is a candidate
+         * pole too.  The caller evaluates the term there, so a candidate that
+         * is no pole costs nothing. */
+        if (su_head(t, SYM_Power) && t->data.function.arg_count == 2)
             t = t->data.function.args[0];
         su_linear_integer_root(t, var, out, cap, &n);
     }

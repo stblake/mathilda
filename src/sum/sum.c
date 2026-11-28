@@ -187,7 +187,12 @@ static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
                                  Expr* imin, Expr* imax) {
     switch (method) {
         case SUM_METHOD_AUTOMATIC: {
-            Expr* r = try_def("Sum`Polynomial", f, var, imin, imax);
+            /* The p-series / Hurwitz family first: it is the definition of
+             * Zeta[s, q] and needs no algebra, while every later family that
+             * takes a non-integer power apart turns the exponent's denominator
+             * into a polynomial degree (sum_hurwitz.c). */
+            Expr* r = try_def("Sum`Hurwitz", f, var, imin, imax);
+            if (!r) r = try_def("Sum`Polynomial", f, var, imin, imax);
             if (!r) r = try_def("Sum`Geometric", f, var, imin, imax);
             if (!r) r = try_def("Sum`Gosper", f, var, imin, imax);
             if (!r) r = try_def("Sum`Alternating", f, var, imin, imax);
@@ -1139,4 +1144,6 @@ void sum_init(void) {
     sum_logzeta_init();
     void sum_logrational_init(void);
     sum_logrational_init();
+    void sum_hurwitz_init(void);
+    sum_hurwitz_init();
 }

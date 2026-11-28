@@ -40,8 +40,6 @@ fin-xk-over-k            # UNEVAL  G6/G7
 fin-2k-over-k            # UNEVAL  G6/G7
 fin-floor                # UNEVAL  G6/G7
 fin-mod                  # UNEVAL  G6/G7
-inf-zeta-s               # UNEVAL  G2
-inf-zeta-3half           # UNEVAL  G2
 inf-eta-half             # UNEVAL  G2
 inf-eta-s                # UNEVAL  G2
 inf-log-sinh             # UNEVAL  G7

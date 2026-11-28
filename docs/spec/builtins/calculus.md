@@ -6436,6 +6436,37 @@ The conventions the oracle checks follow the reference. A symbolic upper bound
 is `Pochhammer[1/2, 1/2 + n]`. `Sum[f, {c}]`, with `c` the summand's own symbol,
 is the indefinite sum in `c`: `Sum[k, {k}]` is `(k - 1) k/2`.
 
+### Sum`Hurwitz
+
+The p-series and its arithmetic-progression shifts, for any non-integer or
+symbolic order, first in the `Automatic` cascade:
+`Sum[c (a k + b)^-s, {k, k0, Infinity}] = c a^-s Zeta[s, k0 + b/a]` (`Zeta[s]`
+when `k0 + b/a = 1`), with `a > 0` and `c`, `a`, `b`, `s` free of `k`. The two
+conditions of the identity, `Re s > 1` (absolute convergence; at `Re s <= 1`
+the series diverges and `Zeta` is only its continuation) and `Re (k0 + b/a) > 0`
+(every base off the negative axis, so the principal powers split), are decided
+exactly when they are numeric, under `$Assumptions` otherwise, and an open one is
+returned as the condition of a `ConditionalExpression`; a false one declines.
+Integer orders stay with `Sum`Rational`.
+
+- `Sum[1/k^(1 + 10^-13), {k, 1, Infinity}]` is `Zeta[10000000000001/10000000000000]`
+  (it ran `Factor` on `k^(10^13 + 1)`, with `Factor::lrgexp` and
+  `$RecursionLimit`, and did not finish in 60 s); `Sum[1/k^(3/2), ...]` is
+  `Zeta[3/2]` (it stayed unevaluated).
+- `Sum[1/(2 k + 1)^(1 + 10^-9), {k, 0, Infinity}]` is
+  `(1 - 2^(-1 - 10^-9)) Zeta[1 + 10^-9]`; `Sum[1/(3 k + 2)^(5/2), {k, 0, Infinity}]`
+  is `Zeta[5/2, 2/3]/(9 Sqrt[3])`.
+- `Sum[1/k^s, {k, 1, Infinity}]` is `ConditionalExpression[Zeta[s], Re[s] > 1]`;
+  `Assuming[s > 2, Sum[1/k^s, {k, 1, Infinity}]]` is `Zeta[s]`;
+  `Sum[1/(k + a)^s, {k, 0, Infinity}]` is
+  `ConditionalExpression[Zeta[s, a], Re[s] > 1 && Re[a] > 0]`.
+- `Sum[1/k^((10^20 + 1)/10^20), {k, 1, Infinity}]` is `Zeta[1 + 10^-20]`. The
+  convergence pre-check read the exact order as the double `1.`, the harmonic
+  series, and held it with `Sum::div`; an exact order whose double lies on a
+  p-test threshold is now undecided there, and the exact stages decide it.
+- A term on a pole of a fractional power is the sum's value:
+  `Sum[1/k^(3/2), {k, 0, Infinity}]` is `ComplexInfinity`.
+
 ### Sum`Polynomial
 
 Closed-form summation of polynomials via Newton forward differences in

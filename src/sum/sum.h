@@ -55,6 +55,12 @@ typedef struct {
 
 bool sum_term_growth(Expr* f, Expr* k, SumGrowth* g);
 
+/* t = c (a k + b)^e with c, a, b, e free of k and exactly one factor of t in
+ * k (sum_hurwitz.c)?  The parts are owned by the caller on success; t is not
+ * consumed.  The shape of the Hurwitz zeta series, shared by Sum`Hurwitz and
+ * NSum's Hurwitz closed form. */
+bool sum_power_of_linear(Expr* t, Expr* k, Expr** c, Expr** a, Expr** b, Expr** e);
+
 /*
  * Signs of period 2 in a term.  sum_has_period2_sign: f contains c^(a k + b)
  * with c^a == -1 ((-1)^k, (-1)^(k + 1), I^(2 k)) -- when `nonfactor_only`,

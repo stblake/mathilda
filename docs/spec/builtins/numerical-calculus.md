@@ -903,6 +903,8 @@ working precision.  `NSum[1/k^(1 + 10^-13), {k, 1, Infinity}]` is
 `1.0000000000000578*^13` (`Zeta[1 + 10^-13]`); it was `4.81596` with
 `NSum::accgl`, since a tail decaying like `k^(-10^-13)` is a constant to every
 sampled model.  `NSum[1/(2 k + 1)^3, {k, 0, Infinity}]` is `7 Zeta[3]/8`.
+The shape `c (a k + b)^-s` is read by the same matcher as `Sum`Hurwitz`
+(`sum_power_of_linear`).
 
 **Internal probes are silent.** Every sample OFF the summation lattice
 `imin + k di` (the continuity and step-function tests at `imin + 1/2`, the

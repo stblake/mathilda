@@ -300,6 +300,36 @@ typedef SumGrowth ScGrowth;      /* declared in sum.h */
 
 static bool sc_growth(Expr* e, Expr* k, ScGrowth* g);
 
+/* The double `er` read off an EXACT rational exponent `ex` can round onto a
+ * threshold of the p-test: (10^20 + 1)/10^20 is exactly 1.0 as a double, so
+ * k^-((10^20 + 1)/10^20) read as k^-1, the harmonic series, and Sum held it
+ * with Sum::div although it converges (it is Zeta[1 + 10^-20]).  When the
+ * double differs from the exact value, move it a relative 1e-14 to the side
+ * the exact value lies on: far from a threshold that changes nothing, and next
+ * to one it lands inside the verdict's undecided band, which is the truth --
+ * a double test cannot decide it, so the exact closed-form stages run. */
+static double sc_exact_order(const Expr* ex, double er) {
+    if (!sc_head(ex, SYM_Rational) || ex->data.function.arg_count != 2) return er;
+    const Expr* n = ex->data.function.args[0];
+    const Expr* d = ex->data.function.args[1];
+    if (!expr_is_integer_like(n) || !expr_is_integer_like(d) || !isfinite(er)) return er;
+    mpq_t qe, qd;
+    mpq_init(qe); mpq_init(qd);
+    mpz_t zn, zd;
+    expr_to_mpz(n, zn);
+    expr_to_mpz(d, zd);
+    mpz_set(mpq_numref(qe), zn);
+    mpz_set(mpq_denref(qe), zd);
+    mpq_canonicalize(qe);
+    mpz_clear(zn); mpz_clear(zd);
+    mpq_set_d(qd, er);                      /* the double, exactly */
+    int side = mpq_cmp(qe, qd);
+    mpq_clear(qe); mpq_clear(qd);
+    if (side == 0) return er;
+    double step = 1e-14 * (fabs(er) > 1.0 ? fabs(er) : 1.0);
+    return side > 0 ? er + step : er - step;
+}
+
 static bool sc_growth_power(Expr* base, Expr* ex, Expr* k, ScGrowth* g) {
     if (sum_free_of(base, k)) {                 /* c^(a k + b) */
         Expr *a = NULL, *b = NULL;
@@ -318,6 +348,7 @@ static bool sc_growth_power(Expr* base, Expr* ex, Expr* k, ScGrowth* g) {
     }
     double er, ei;
     if (!sum_free_of(ex, k) || !sc_num(ex, &er, &ei) || fabs(ei) > 1e-12) return false;
+    er = sc_exact_order(ex, er);
     ScGrowth gb = { 0, 0, 1, false, false };
     if (!sc_growth(base, k, &gb) || gb.alt || gb.osc || gb.geo != 1.0) return false;
     g->ad += er * gb.ad;

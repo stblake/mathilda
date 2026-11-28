@@ -3721,60 +3721,31 @@ static bool ns_is_true(Expr* e) {            /* consumes e */
 /* One term c L^e (L linear in k): the closed form of its sum and the extra
  * bits its exponent needs, or NULL. */
 static Expr* ns_hurwitz_term(Expr* t, Expr* k, Expr* imin, Expr* di, double* extra) {
-    const char* var = k->data.symbol.name;
-    Expr* const* fa = &t;
-    size_t nf = 1;
-    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
-        t->data.function.head->data.symbol.name == SYM_Times) {
-        fa = t->data.function.args; nf = t->data.function.arg_count;
-    }
-    Expr* pw = NULL;
-    for (size_t i = 0; i < nf; i++) {
-        if (!ns_mentions_name(fa[i], var)) continue;
-        if (pw) return NULL;                         /* two factors in k */
-        pw = fa[i];
-    }
-    if (!pw || pw->type != EXPR_FUNCTION || pw->data.function.head->type != EXPR_SYMBOL ||
-        pw->data.function.head->data.symbol.name != SYM_Power || pw->data.function.arg_count != 2 ||
-        ns_mentions_name(pw->data.function.args[1], var))
-        return NULL;
-    Expr* L = pw->data.function.args[0];
-    Expr* s = eval_and_free(ns_mk2("Times", expr_new_integer(-1), expr_copy(pw->data.function.args[1])));
-    Expr* a = eval_and_free(ns_mk2("D", expr_copy(L), expr_copy(k)));
+    /* The shape c (a k + b)^-s is read by the same matcher as Sum`Hurwitz. */
+    Expr *c = NULL, *a = NULL, *b = NULL, *e = NULL;
+    if (!sum_power_of_linear(t, k, &c, &a, &b, &e)) return NULL;
+    Expr* s = eval_and_free(ns_mk2("Times", expr_new_integer(-1), e));
     Expr* out = NULL;
-    if (a && !ns_mentions_name(a, var)) {
-        Expr* zero = expr_new_integer(0);
-        Expr* b = eval_and_free(ns_mk2("ReplaceAll", expr_copy(L), ns_mk2("Rule", expr_copy(k), zero)));
-        /* L == a k + b exactly, a d > 0, q > 0, Re s > 1 */
-        Expr* resid = ns_mk2("Plus", expr_copy(L),
-                             ns_mk2("Times", expr_new_integer(-1),
-                                    ns_mk2("Plus", ns_mk2("Times", expr_copy(a), expr_copy(k)),
-                                           expr_copy(b))));
-        Expr* rz = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){ resid }, 1));
-        bool linear = rz && rz->type == EXPR_INTEGER && rz->data.integer == 0;
-        expr_free(rz);
-        Expr* ad = eval_and_free(ns_mk2("Times", expr_copy(a), expr_copy(di)));
-        Expr* q = eval_and_free(ns_mk2("Times",
-                      ns_mk2("Plus", ns_mk2("Times", expr_copy(a), expr_copy(imin)), expr_copy(b)),
-                      ns_mk2("Power", expr_copy(ad), expr_new_integer(-1))));
-        if (linear && ns_is_true(ns_mk2("Greater", expr_copy(ad), expr_new_integer(0))) &&
-            ns_is_true(ns_mk2("Greater", expr_copy(q), expr_new_integer(0))) &&
-            ns_is_true(ns_mk2("Greater", expr_new_function(expr_new_symbol(SYM_Re),
-                                             (Expr*[]){ expr_copy(s) }, 1), expr_new_integer(1)))) {
-            double _Complex sm1;
-            if (ns_const_machine(ns_mk2("Plus", expr_copy(s), expr_new_integer(-1)), &sm1) &&
-                cabs(sm1) > 0.0)
-                *extra = fmax(0.0, -log2(cabs(sm1)));
-            Expr* c = expr_new_integer(1);
-            for (size_t i = 0; i < nf; i++)
-                if (fa[i] != pw) c = ns_mk2("Times", c, expr_copy(fa[i]));
-            out = eval_and_free(ns_mk2("Times", ns_mk2("Times", c,
-                                    ns_mk2("Power", expr_copy(ad), ns_mk2("Times", expr_new_integer(-1), expr_copy(s)))),
-                                ns_mk2("HurwitzZeta", expr_copy(s), expr_copy(q))));
-        }
-        expr_free(b); expr_free(ad); expr_free(q);
+    /* a d > 0, q > 0, Re s > 1 */
+    Expr* ad = eval_and_free(ns_mk2("Times", expr_copy(a), expr_copy(di)));
+    Expr* q = eval_and_free(ns_mk2("Times",
+                  ns_mk2("Plus", ns_mk2("Times", expr_copy(a), expr_copy(imin)), expr_copy(b)),
+                  ns_mk2("Power", expr_copy(ad), expr_new_integer(-1))));
+    if (ns_is_true(ns_mk2("Greater", expr_copy(ad), expr_new_integer(0))) &&
+        ns_is_true(ns_mk2("Greater", expr_copy(q), expr_new_integer(0))) &&
+        ns_is_true(ns_mk2("Greater", expr_new_function(expr_new_symbol(SYM_Re),
+                                         (Expr*[]){ expr_copy(s) }, 1), expr_new_integer(1)))) {
+        double _Complex sm1;
+        if (ns_const_machine(ns_mk2("Plus", expr_copy(s), expr_new_integer(-1)), &sm1) &&
+            cabs(sm1) > 0.0)
+            *extra = fmax(0.0, -log2(cabs(sm1)));
+        out = eval_and_free(ns_mk2("Times", ns_mk2("Times", c,
+                                ns_mk2("Power", expr_copy(ad), ns_mk2("Times", expr_new_integer(-1), expr_copy(s)))),
+                            ns_mk2("HurwitzZeta", expr_copy(s), expr_copy(q))));
+        c = NULL;
     }
-    expr_free(a); expr_free(s);
+    if (c) expr_free(c);
+    expr_free(a); expr_free(b); expr_free(ad); expr_free(q); expr_free(s);
     return out;
 }
 
