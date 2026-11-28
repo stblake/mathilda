@@ -89,8 +89,14 @@ cd "flint-${FLINT_VERSION}"
 
 # --disable-static keeps the build fast and the install small; the shared lib is
 # all Mathilda links against.
-say "Configuring"
-./configure --prefix="$PREFIX" --disable-static
+# FLINT_CONFIGURE_FLAGS adds configure options. FLINT defaults to
+# --enable-arch=native (-march=native), which is right for a local build but
+# makes a library that may SIGILL on another CPU; a redistributed build (the
+# release workflow) passes "--disable-arch --disable-assembly" for a generic
+# x86-64 library.
+say "Configuring ${FLINT_CONFIGURE_FLAGS:+(${FLINT_CONFIGURE_FLAGS})}"
+# shellcheck disable=SC2086  # word-splitting the flag list is intended
+./configure --prefix="$PREFIX" --disable-static ${FLINT_CONFIGURE_FLAGS:-}
 say "Compiling (this is the slow part — a few minutes)"
 make -j"$JOBS"
 say "Installing to ${PREFIX} ${SUDO:+(with sudo)}"

@@ -180,7 +180,9 @@ jobs:
             libpcre2-dev libfftw3-dev \
             libsuitesparse-dev libarpack2-dev \
             patchelf
-          ./tools/install-flint.sh
+          # Generic x86-64 FLINT: its default -march=native would bake the
+          # runner's CPU into a library we redistribute.
+          FLINT_CONFIGURE_FLAGS="--disable-arch --disable-assembly" ./tools/install-flint.sh
           sudo ldconfig
 
       - name: Build
@@ -260,8 +262,9 @@ jobs:
 
   # -------------------------------------------------------------------------
   # macOS: Homebrew GCC and libraries, bundled into lib/ with rewritten load
-  # paths and ad-hoc signatures. macos-13 (the last Intel image of that line)
-  # has been retired; macos-15-intel is GitHub's x86_64 image. A bundle runs on
+  # paths and ad-hoc signatures. macos-13 and macos-14 have been retired
+  # (macos-14 now fails with "configuration ... is not supported"); macos-15 is
+  # the arm64 image and macos-15-intel the x86_64 one. A bundle runs on
   # the macOS version of its runner and newer, since that is what the Homebrew
   # bottles it carries were built for.
   macos:
@@ -270,7 +273,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14
+          - runner: macos-15
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64

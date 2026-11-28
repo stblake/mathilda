@@ -265,7 +265,7 @@ installers.
 | Platform | Built on | Archive | Installer |
 |---|---|---|---|
 | Linux x86_64 | Ubuntu 22.04 (runs on glibc 2.35+) | `mathilda-linux-x86_64.tar.gz` | `mathilda-linux-x86_64.AppImage` |
-| macOS arm64 | macOS 14 (runs on 14+) | `mathilda-macos-arm64.tar.gz` | `mathilda-macos-arm64.pkg` |
+| macOS arm64 | macOS 15 (runs on 15+) | `mathilda-macos-arm64.tar.gz` | `mathilda-macos-arm64.pkg` |
 | macOS x86_64 | macOS 15 Intel (runs on 15+) | `mathilda-macos-x86_64.tar.gz` | `mathilda-macos-x86_64.pkg` |
 | Windows x86_64 | MSYS2 UCRT64 | `mathilda-windows-x86_64.zip` | `mathilda-windows-x86_64-setup.exe` |
 
