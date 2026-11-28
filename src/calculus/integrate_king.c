@@ -18,7 +18,8 @@
 #include "arithmetic.h"      /* arith_warnings_mute_push/pop */
 #include "core.h"            /* tc_register_unwind_counter */
 #include "integrate_beta.h"  /* integrate_kingreflect_try */
-#include "integrate_newton_leibniz.h"  /* integrate_nl_interior_poles, _absolutely_integrable */
+#include "integrate_newton_leibniz.h"  /* integrate_nl_interior_poles */
+#include "integrate_converge.h"         /* the shared convergence certificate */
 
 #include <string.h>
 #include <stdbool.h>
@@ -277,13 +278,16 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
      * (Tan[x] -- whose reflected sum on [-2, 2] is 0, which made the divergent
      * Integrate[Tan[x], {x, -2, 2}] "0", the symmetric NIntegrate agreeing) or
      * inside an argument (E^(1/x)).  When the pole detector places any pole in
-     * (a, b), the integral must be certified absolutely convergent. */
+     * (a, b), the integral must be certified convergent. */
     {
         Expr* pl = NULL;
         bool decided = integrate_nl_interior_poles(f, x, a, b, assumptions, &pl);
         bool poles = decided && pl->data.function.arg_count > 0;
         if (pl) expr_free(pl);
-        if (poles && !integrate_absolutely_integrable(f, x, a, b, assumptions)) return NULL;
+        /* A proved divergence is recorded (the cascade then stops with
+         * idiv); anything short of a proof of convergence declines. */
+        if (poles && integrate_conv_require(f, x, a, b, assumptions, NULL) != ICONV_PROVED)
+            return NULL;
     }
 
     /* Numeric-domain precondition.  King is an inherently NUMERIC method (it

@@ -56,6 +56,15 @@ IConvVerdict integrate_conv_certify(Expr* f, Expr* x, Expr* a, Expr* b,
 IConvVerdict integrate_conv_certify_side(Expr* f, Expr* x, Expr* a, Expr* b,
                                          Expr* assumptions, Expr* side, Expr** cond);
 
+/* The certificate's verdict at ONE finite point c of the integrand: the
+ * local order (exact or a bound) and, where there is none, the limit
+ * fallback.  side > 0 approaches c from above (a lower endpoint), side < 0
+ * from below (an upper endpoint), 0 from both sides (an interior point).
+ * ICONV_DIVERGES is a proof that f is not integrable at c.  For the
+ * Newton-Leibniz breakpoint logic, which places the points itself. */
+IConvVerdict integrate_conv_point(Expr* f, Expr* x, Expr* c, int side,
+                                  Expr* assumptions, Expr** cond);
+
 /* Apply a certificate to a method's candidate `value` (consumed): PROVED ->
  * value; CONDITIONAL -> ConditionalExpression[value, cond]; DIVERGES -> NULL
  * after integrate_conv_report_divergence; UNKNOWN -> NULL. */

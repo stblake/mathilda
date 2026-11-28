@@ -375,16 +375,123 @@ static int exponent_verdict(Expr* p, long k, bool exact, int sign, Expr* thr, lo
     return ICONV_CONDITIONAL;
 }
 
-/* Verdict at a finite point c (an endpoint or an interior singularity). */
-static int point_verdict(const Expr* f, const Expr* x, const Expr* c, Expr* as, Expr** cond) {
+/* ---- the limit fallback (a point the order analysis cannot read) --------
+ *
+ * ord_at reads the order of a power, a logarithm, a Bessel function, an
+ * analytic factor.  An essential singularity (the 0 of E^(1/x)), an
+ * oscillating factor of an unbounded argument (Sin[1/x]) or a head it does
+ * not know has no order; for those the certificate falls back to two
+ * one-sided limits, each a proof:
+ *   - |x - c|^(9/10) f bounded as x -> c from the side: |f| <= C |x - c|^(-9/10)
+ *     is absolutely integrable there (PROVED);
+ *   - (x - c) f -> L, L a nonzero number or a directed infinity: then
+ *     Re(conj(L) (x - c) f) is eventually >= |L|^2/2 (or -> +Infinity), so
+ *     conj(L) f >= |L|^2/(2|x - c|) on one side, a non-integrable bound of one
+ *     sign (DIVERGES).  E^(1/x) x at 0 from above: x^2 E^(1/x) -> Infinity.
+ * At Infinity the same pair reads x^(11/10) f bounded (PROVED) and x f -> L
+ * (DIVERGES).  An undecided or oscillating limit proves nothing. */
+
+typedef enum { SIDE_BOTH = 0, SIDE_ABOVE = 1, SIDE_BELOW = -1 } Side;
+
+/* Limit[g, x -> c] from `side` under `as`, quietly (owned, may be NULL). */
+static Expr* lim_side(Expr* g, const Expr* x, const Expr* c, Side side, Expr* as) {
+    Expr* opts[4]; size_t no = 0;
+    opts[no++] = g;
+    opts[no++] = mk_fn2("Rule", cp(x), cp(c));
+    if (side != SIDE_BOTH)
+        opts[no++] = mk_fn2("Rule", mk_sym("Direction"),
+                            expr_new_string(side == SIDE_ABOVE ? "FromAbove" : "FromBelow"));
+    if (as) opts[no++] = mk_fn2("Rule", mk_sym("Assumptions"), cp(as));
+    return eval_take(mk_fn1("Quiet", mk_fn("Limit", opts, no)));
+}
+
+/* A limit value that bounds a function: a finite number or a finite Interval
+ * (the range of a bounded oscillating factor). */
+static bool lim_bounded(const Expr* v, const Expr* x) {
+    if (!v || has_x(v, x) || nonfinite(v) || head_is(v, "Limit")) return false;
+    if (numeric_q(v)) return true;
+    if (!head_is(v, "Interval")) return false;
+    for (size_t i = 0; i < argc_of(v); i++) {
+        const Expr* iv = arg_of(v, i);
+        if (!head_is(iv, "List")) return false;
+        for (size_t j = 0; j < argc_of(iv); j++)
+            if (!numeric_q(arg_of(iv, j)) || nonfinite(arg_of(iv, j))) return false;
+    }
+    return true;
+}
+
+/* A limit value L that proves divergence of f ~ L/dist: a nonzero number, or
+ * a directed infinity (never ComplexInfinity, whose direction is unknown). */
+static bool lim_nonzero_or_directed(const Expr* v, const Expr* x) {
+    if (!v || has_x(v, x)) return false;
+    if (sym_is(v, "Infinity")) return true;
+    if (head_is(v, "DirectedInfinity") && argc_of(v) == 1) return numeric_q(arg_of(v, 0));
+    if (head_is(v, "Times") && argc_of(v) == 2 && is_int(arg_of(v, 0), -1) &&
+        sym_is(arg_of(v, 1), "Infinity")) return true;
+    if (nonfinite(v) || !numeric_q(v)) return false;
+    Expr* z = ev1("PossibleZeroQ", cp(v));
+    bool zero = sym_is(z, "True");
+    expr_free(z);
+    return !zero;
+}
+
+/* dist = the distance to c on `side` (x - c above, c - x below). */
+static Expr* side_dist(const Expr* x, const Expr* c, Side side) {
+    return side == SIDE_ABOVE ? Pls(cp(x), Neg(cp(c))) : Pls(cp(c), Neg(cp(x)));
+}
+
+static int point_limit_verdict(const Expr* f, const Expr* x, const Expr* c, Side side,
+                               Expr* as) {
+    Expr* g = Tms(mk_fn2("Power", side_dist(x, c, side),
+                         mk_fn2("Rational", mk_int(9), mk_int(10))), cp(f));
+    Expr* L = lim_side(g, x, c, side, as);
+    bool bounded = lim_bounded(L, x);
+    if (L) expr_free(L);
+    if (bounded) return ICONV_PROVED;
+    Expr* h = Tms(side_dist(x, c, side), cp(f));
+    Expr* M = lim_side(h, x, c, side, as);
+    bool div = lim_nonzero_or_directed(M, x);
+    if (M) expr_free(M);
+    return div ? ICONV_DIVERGES : ICONV_UNKNOWN;
+}
+
+static int inf_limit_verdict(const Expr* f, const Expr* x, Expr* as) {
+    Expr* inf = mk_sym("Infinity");
+    Expr* g = Tms(mk_fn2("Power", cp(x), mk_fn2("Rational", mk_int(11), mk_int(10))), cp(f));
+    Expr* L = lim_side(g, x, inf, SIDE_BOTH, as);
+    bool bounded = lim_bounded(L, x);
+    if (L) expr_free(L);
+    int v = ICONV_UNKNOWN;
+    if (bounded) v = ICONV_PROVED;
+    else {
+        Expr* M = lim_side(Tms(cp(x), cp(f)), x, inf, SIDE_BOTH, as);
+        if (lim_nonzero_or_directed(M, x)) v = ICONV_DIVERGES;
+        if (M) expr_free(M);
+    }
+    expr_free(inf);
+    return v;
+}
+
+/* Verdict at a finite point c (an endpoint or an interior singularity),
+ * approached from `side` (SIDE_BOTH: both sides of an interior point). */
+static int point_verdict(const Expr* f, const Expr* x, const Expr* c, Side side,
+                         Expr* as, Expr** cond) {
     *cond = NULL;
     Ord o;
-    if (!ord_at(f, x, c, as, &o)) return ICONV_UNKNOWN;
-    Expr* thr = mk_int(-1);
-    int v = exponent_verdict(o.p, o.k, o.exact, +1, thr, -1, as, cond);
-    expr_free(thr);
-    expr_free(o.p);
-    return v;
+    if (ord_at(f, x, c, as, &o)) {
+        Expr* thr = mk_int(-1);
+        int v = exponent_verdict(o.p, o.k, o.exact, +1, thr, -1, as, cond);
+        expr_free(thr);
+        expr_free(o.p);
+        if (v != ICONV_UNKNOWN) return v;
+    }
+    /* No order, or only a bound that decides nothing: the limit fallback. */
+    if (side != SIDE_BOTH) return point_limit_verdict(f, x, c, side, as);
+    int lo = point_limit_verdict(f, x, c, SIDE_BELOW, as);
+    if (lo == ICONV_DIVERGES) return lo;
+    int hi = point_limit_verdict(f, x, c, SIDE_ABOVE, as);
+    if (hi == ICONV_DIVERGES) return hi;
+    return (lo == ICONV_PROVED && hi == ICONV_PROVED) ? ICONV_PROVED : ICONV_UNKNOWN;
 }
 
 /* ======================================================================
@@ -768,6 +875,14 @@ static int inf_verdict(const Expr* f, const Expr* x, Expr* as, Expr** cond) {
     return acc.state;
 }
 
+/* inf_verdict, with the limit fallback when the asymptotic split cannot read
+ * the integrand at Infinity. */
+static int inf_verdict_full(const Expr* f, const Expr* x, Expr* as, Expr** cond) {
+    int v = inf_verdict(f, x, as, cond);
+    if (v == ICONV_UNKNOWN) v = inf_limit_verdict(f, x, as);
+    return v;
+}
+
 /* ======================================================================
  * 4. Interior singular points
  * ====================================================================== */
@@ -926,6 +1041,45 @@ static bool sing_points(const Expr* f, const Expr* x, const Expr* lo, const Expr
     return true;
 }
 
+/* The second detector, for an integrand sing_points cannot walk (a
+ * denominator that is no polynomial, 1/(2 - Cos[x]); a head outside its
+ * list): the real poles of the integrand and of every inner argument
+ * (integrate_nl_interior_poles, the Newton-Leibniz breakpoint detector, which
+ * solves Denominator[Together[.]] and sees the poles of Tan/Cot/Sec/Csc and
+ * of a head's argument -- the 0 of E^(1/x)).  It is complete only when every
+ * head is one whose real singularities are such poles: the field operations,
+ * the trig ratios, functions continuous wherever their argument is finite, and
+ * Log / fractional powers, whose zero-of-argument singularity is integrable
+ * unless a pole meets it -- and a pole is a candidate point, checked locally.
+ * The points found join s; false when the set cannot be decided. */
+static bool pole_complete_heads(const Expr* e, const Expr* x) {
+    static const char* const ok[] = {
+        "Plus", "Times", "Power", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+        "Sinh", "Cosh", "Tanh", "Sech", "ArcTan", "ArcSinh", "Log", "Abs",
+        "Sign", "Erf", "Erfc", "Sqrt", "Exp", NULL };
+    if (!e || e->type != EXPR_FUNCTION || !has_x(e, x)) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL) return false;
+    bool known = false;
+    for (int i = 0; ok[i] && !known; i++) known = strcmp(h->data.symbol.name, ok[i]) == 0;
+    if (!known) return false;
+    for (size_t i = 0; i < argc_of(e); i++)
+        if (!pole_complete_heads(arg_of(e, i), x)) return false;
+    return true;
+}
+
+static bool pole_points(const Expr* f, const Expr* x, const Expr* lo, const Expr* hi,
+                        Expr* as, PtSet* s) {
+    if (!pole_complete_heads(f, x)) return false;
+    Expr* pl = NULL;
+    if (!integrate_nl_interior_poles((Expr*)f, (Expr*)x, (Expr*)lo, (Expr*)hi, as, &pl))
+        return false;
+    bool ok = true;
+    for (size_t i = 0; ok && i < argc_of(pl); i++) ok = pts_add(s, cp(arg_of(pl, i)));
+    expr_free(pl);
+    return ok;
+}
+
 /* ======================================================================
  * 5. The certificate
  * ====================================================================== */
@@ -936,26 +1090,28 @@ static IConvVerdict certify_core(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,
     Expr* c = NULL;
     /* Finite endpoints. */
     if (!is_neg_inf(a) && !is_pos_inf(a)) {
-        int v = point_verdict(f, x, a, as, &c); acc_add(&acc, v, c);
+        int v = point_verdict(f, x, a, SIDE_ABOVE, as, &c); acc_add(&acc, v, c);
     }
     if (acc.state != ICONV_DIVERGES && !is_pos_inf(b) && !is_neg_inf(b)) {
-        int v = point_verdict(f, x, b, as, &c); acc_add(&acc, v, c);
+        int v = point_verdict(f, x, b, SIDE_BELOW, as, &c); acc_add(&acc, v, c);
     }
     /* Infinite ends. */
     if (acc.state != ICONV_DIVERGES && is_pos_inf(b)) {
-        int v = inf_verdict(f, x, as, &c); acc_add(&acc, v, c);
+        int v = inf_verdict_full(f, x, as, &c); acc_add(&acc, v, c);
     }
     if (acc.state != ICONV_DIVERGES && is_neg_inf(a)) {
         Expr* fr = eval_take(mk_fn2("ReplaceAll", cp(f), mk_fn2("Rule", cp(x), Neg(cp(x)))));
-        int v = inf_verdict(fr, x, as, &c); acc_add(&acc, v, c);
+        int v = inf_verdict_full(fr, x, as, &c); acc_add(&acc, v, c);
         expr_free(fr);
     }
     /* Interior singularities. */
     if (acc.state != ICONV_DIVERGES) {
         PtSet s = { {0}, 0 };
-        if (!sing_points(f, x, a, b, sing_as, &s, 0)) acc_add(&acc, ICONV_UNKNOWN, NULL);
+        if (!sing_points(f, x, a, b, sing_as, &s, 0) &&
+            !pole_points(f, x, a, b, sing_as, &s))
+            acc_add(&acc, ICONV_UNKNOWN, NULL);
         for (size_t i = 0; i < s.n && acc.state != ICONV_DIVERGES; i++) {
-            int v = point_verdict(f, x, s.pt[i], as, &c); acc_add(&acc, v, c);
+            int v = point_verdict(f, x, s.pt[i], SIDE_BOTH, as, &c); acc_add(&acc, v, c);
         }
         pts_free(&s);
     }
@@ -994,6 +1150,25 @@ IConvVerdict integrate_conv_certify_side(Expr* f, Expr* x, Expr* a, Expr* b,
 IConvVerdict integrate_conv_certify(Expr* f, Expr* x, Expr* a, Expr* b,
                                     Expr* assumptions, Expr** cond) {
     return integrate_conv_certify_side(f, x, a, b, assumptions, NULL, cond);
+}
+
+IConvVerdict integrate_conv_point(Expr* f, Expr* x, Expr* c, int side,
+                                  Expr* assumptions, Expr** cond) {
+    if (cond) *cond = NULL;
+    if (!f || !x || !c || x->type != EXPR_SYMBOL) return ICONV_UNKNOWN;
+    Expr* as = (assumptions && !sym_is(assumptions, "True")) ? assumptions : NULL;
+    Side sd = side > 0 ? SIDE_ABOVE : side < 0 ? SIDE_BELOW : SIDE_BOTH;
+    /* An internal probe: silent, and invisible to Check[]. */
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    Expr* cc = NULL;
+    int v = point_verdict(f, x, c, sd, as, &cc);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    if (v == ICONV_CONDITIONAL && cond) *cond = cc; else if (cc) expr_free(cc);
+    return (IConvVerdict)v;
 }
 
 IConvVerdict integrate_conv_require(Expr* f, Expr* x, Expr* a, Expr* b,

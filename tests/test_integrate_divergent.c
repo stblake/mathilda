@@ -218,6 +218,35 @@ static void test_divergence_stops_cascade(void) {
              "Beta[a, b]");
 }
 
+/* The one certificate (integrate_converge.c), after the merge of the
+ * absolute-integrability certificate Symmetry and King used: its limit
+ * fallback where a point has no order (the essential 0 of E^(1/x), Sin[1/x]),
+ * the pole detector that sees poles inside a head's argument and in a
+ * non-polynomial denominator, one-sided endpoints, and the conditional
+ * convergence of an oscillating tail -- one verdict for every caller. */
+static void test_merged_certificate(void) {
+    check_eq("Integrate`ConvergenceCertificate[E^(1/x) x, {x, -1, 1}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[E^(1/x) x, {x, -1, 0}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[E^(1/x) x, {x, 0, 1}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Sin[1/x], {x, 0, 1}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[1/(1 - 2 Cos[x]), {x, 0, 2}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Tan[x], {x, -2, 2}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[Tan[x]^3, {x, -1, 1}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]/x, {x, 0, Infinity}]", "True");
+    check_eq("Integrate`ConvergenceCertificate[Sin[x]^2/x, {x, 1, Infinity}]", "False");
+    check_eq("Integrate`ConvergenceCertificate[x^a, {x, 0, 1}]", "Re[a] > -1");
+    check_eq("Integrate`ConvergenceCertificate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}]", "True");
+    /* every caller acts on the same verdict */
+    check_unevaluated("Integrate[E^(1/x) x, {x, -1, 1}]");
+    check_unevaluated("Integrate[Tan[x], {x, -2, 2}, Method -> \"King\"]");
+    check_unevaluated("Integrate[Tan[x], {x, -2, 2}, Method -> \"Symmetry\"]");
+    check_unevaluated("Integrate[x Sin[x^2], {x, -Infinity, Infinity}]");
+    check_unevaluated("Integrate[1/(1 - 2 Cos[x]), {x, 0, 2}]");
+    check_eq("Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}]", "0");
+    check_eq("Integrate[Sin[x]/Sqrt[Abs[x]], {x, -1, 1}]", "0");
+    check_eq("Integrate[x/(1 + x^4) Sin[x]^2, {x, -Infinity, Infinity}]", "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -230,6 +259,7 @@ int main(void) {
     TEST(test_convergence_certificate);
     TEST(test_closed_form_methods_prove_convergence);
     TEST(test_divergence_stops_cascade);
+    TEST(test_merged_certificate);
 
     printf("All integrate_divergent tests passed.\n");
     return 0;

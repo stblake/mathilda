@@ -5586,7 +5586,11 @@ closed-form definite method (SinPowerMonomial, RationalLog, TrigPower,
 IntegralRepresentation, MeijerConvolution, the Beta divergence report)
 consults before returning a value, because their formulas are analytic
 continuations that stay finite where the integral diverges
-(`src/calculus/integrate_converge.c`).
+(`src/calculus/integrate_converge.c`).  It is also the ONE certificate of
+Symmetry (the odd value 0), King (a reflection across a pole) and the
+Newton-Leibniz divergence test at a pole or an endpoint
+(`integrate_conv_point`, the verdict at a single point): there is no second
+convergence test.
 
 - **Finite points** (each finite endpoint and each interior singularity --
   the real zeros of the base of a negative or non-integer power, of a `Log`
@@ -5595,6 +5599,19 @@ continuations that stay finite where the integral diverges
   non-vanishing derivative of an analytic factor, the exponent of a power,
   `J_nu ~ z^nu` (`J_{-n} ~ z^n`), `Y_nu, K_nu ~ z^(-|Re nu|)` (`Log` at
   `nu = 0`).  Integrable iff `Re p > -1` (or `p = -1` with `k < -1`).
+- **Points with no order** (the essential `0` of `E^(1/x)`, `Sin[1/x]`, a
+  head the order analysis does not know, or a bound that decides nothing):
+  one-sided limits, each a proof.  `|x - c|^(9/10) f` bounded proves
+  absolute integrability; `(x - c) f -> L`, `L` a nonzero number or a directed
+  infinity, proves divergence (`E^(1/x) x` diverges at `0` from above and
+  converges from below).  At `Infinity` the pair is `x^(11/10) f` bounded and
+  `x f -> L`.  An endpoint is approached from inside the interval, an interior
+  point from both sides.
+- **Singular points the walker cannot place** (a denominator that is not a
+  polynomial, `1/(1 - 2 Cos[x])`): the Newton-Leibniz pole detector, which
+  also sees poles inside a head's argument (`E^(1/x)`), complete when every
+  head is a field operation, a trig ratio, or continuous where its argument
+  is finite.
 - **Infinity**: `f ~ x^P Log^K W`, with `W` the product of the exponential,
   trig and hyperbolic factors and the Hankel surrogates of the Bessel
   functions (`J ~ Cos[z - nu Pi/2 - Pi/4]`, `Y ~ Sin[...]`, `K ~ E^-z`).

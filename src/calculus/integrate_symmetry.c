@@ -12,8 +12,8 @@
  * *proofs* (Simplify[...] === 0, not the heuristic PossibleZeroQ, which mistakes
  * a decaying trend for a zero -- see project_possiblezeroq_decay_false_positive),
  * and (2) the odd value 0 is only claimed once the integral is known to
- * converge -- by the convergence certificate integrate_absolutely_integrable
- * (every singular point and an infinite end checked by a local exponent) or, failing
+ * converge -- by the shared convergence certificate (integrate_converge.h:
+ * every endpoint, interior singular point and infinite end checked) or, failing
  * that, by the half integral closing to a finite value -- so a divergent
  * principal value (e.g. Int x/(1+x^2) over the whole line) is never reported
  * as 0 but instead left for another mechanism.
@@ -25,7 +25,8 @@
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
-#include "integrate_newton_leibniz.h"   /* integrate_idiv_defer_begin, _absolutely_integrable */
+#include "integrate_newton_leibniz.h"   /* integrate_idiv_defer_begin */
+#include "integrate_converge.h"         /* the shared convergence certificate */
 #include "arithmetic.h"                 /* arith_warnings_mute_push/pop */
 
 #include <string.h>
@@ -282,13 +283,17 @@ Expr* integrate_symmetry_try(Expr* f, Expr* x, Expr* a, Expr* b,
     bool is_odd = proves_zero(odd_sum);
     if (is_odd) {
         expr_free(fr);
-        /* Converges absolutely: the odd integral is 0, whatever the half's
-         * closed form (x^3 Cos[x]/(1 + x^4) on [-1, 1] has none). */
+        /* Converges: the odd integral is 0, whatever the half's closed form
+         * (x^3 Cos[x]/(1 + x^4) on [-1, 1] has none).  The shared certificate
+         * decides it -- conditionally convergent tails and symbolic exponents
+         * included (a condition becomes a ConditionalExpression); a proved
+         * divergence is recorded, so the cascade stops with idiv. */
         if (!principal_value) {
-            Expr* zero = expr_new_integer(0);
-            bool conv = integrate_absolutely_integrable(f, x, zero, b, assumptions);
-            expr_free(zero);
-            if (conv) return expr_new_integer(0);
+            Expr* cond = NULL;
+            IConvVerdict cv = integrate_conv_require(f, x, a, b, assumptions, &cond);
+            if (cv == ICONV_PROVED || cv == ICONV_CONDITIONAL)
+                return integrate_conv_wrap(expr_new_integer(0), cond);
+            if (cv == ICONV_DIVERGES) return NULL;
         }
         Expr* half = half_integral(f, x, b, assumptions, principal_value);
         bool fin = is_finite_value(half, x);

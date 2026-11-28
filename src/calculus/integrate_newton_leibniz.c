@@ -53,6 +53,8 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "limit.h"     /* limit_head_has_finite_cut_at_infinity */
 #include "numeric.h"
+#include "integrate_sample.h"   /* integrate_sample_region_point */
+#include "integrate_converge.h"  /* integrate_conv_point: the shared certificate */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -1306,46 +1308,6 @@ static Expr* nl_split_logs(Expr* e, Expr* as) {
     return eval_take(out);
 }
 
-/* Rebind the `var -> value` rules[0..n) to a point FindInstance finds in the
- * region `as`; the rules are left as they are when it finds none (or does not
- * bind every variable to a variable-free value). */
-static void nl_sample_from_region(Expr** rules, size_t n, Expr* as) {
-    Expr** vs = malloc(n * sizeof(Expr*));
-    for (size_t k = 0; k < n; k++) vs[k] = expr_copy(rules[k]->data.function.args[0]);
-    Expr* vl = expr_new_function(mk_sym("List"), vs, n);
-    free(vs);
-    /* an internal probe: its diagnostics are neither printed nor seen by Check */
-    unsigned long fired = mth_msg_fired_count();
-    mth_msg_suppress_push();
-    Expr* fi = eval_take(mk_fn2("FindInstance", expr_copy(as), vl));
-    mth_msg_suppress_pop();
-    mth_msg_fired_restore(fired);
-    if (fi && head_name_is(fi, "List") && fi->data.function.arg_count == 1
-        && head_name_is(fi->data.function.args[0], "List")) {
-        Expr* inst = fi->data.function.args[0];
-        Expr** vals = calloc(n, sizeof(Expr*));
-        double dummy;
-        bool all = true;
-        for (size_t k = 0; k < n && all; k++) {
-            const Expr* var = rules[k]->data.function.args[0];
-            for (size_t j = 0; j < inst->data.function.arg_count; j++) {
-                Expr* r = inst->data.function.args[j];
-                if (head_name_is(r, "Rule") && r->data.function.arg_count == 2
-                    && expr_eq(r->data.function.args[0], var)
-                    && nl_numeric(r->data.function.args[1], &dummy) == 1)
-                    vals[k] = r->data.function.args[1];
-            }
-            all = vals[k] != NULL;
-        }
-        for (size_t k = 0; k < n && all; k++) {
-            expr_free(rules[k]->data.function.args[1]);
-            rules[k]->data.function.args[1] = expr_copy(vals[k]);
-        }
-        free(vals);
-    }
-    if (fi) expr_free(fi);
-}
-
 /* A principal value computed as Re[F(b)-F(a)] is trustworthy only if it is in
  * fact real: instantiate every non-constant free variable at a sample value and
  * confirm N[.] is a finite real.  Catches the case where Re[] failed to strip a
@@ -1355,42 +1317,25 @@ static void nl_sample_from_region(Expr** rules, size_t n, Expr* as) {
 static bool nl_realness_ok(Expr* pvval, Expr* as) {
     Expr** rules = NULL; size_t n = 0, cap = 0;
     nl_collect_vars(pvval, &rules, &n, &cap);
-    /* The sample point must satisfy the assumptions: under 0 < a < b the
-     * all-equal sample a = b = 2 sits on the boundary a == b, where the genuine
-     * PV Log[b - a] - Log[a] is -Infinity, and the probe would reject a correct
-     * real value.  Try the all-2 sample first (unchanged when it is admissible),
-     * then distinct increasing and decreasing samples, keeping the first the
-     * assumptions accept; with none admissible, fall back to all-2. */
-    static const int64_t INC[] = { 2, 3, 5, 7, 11, 13, 17, 19 };
-    const size_t NI = sizeof INC / sizeof *INC;
-    int pick = 0;
-    bool any_admissible = false;
-    if (as && n > 0 && n <= NI) {
-        for (int pat = 0; pat < 3; pat++) {
-            Expr** rr = malloc(n * sizeof(Expr*));
-            for (size_t k = 0; k < n; k++) {
-                int64_t v = pat == 0 ? 2 : pat == 1 ? INC[k] : INC[n - 1 - k];
-                rr[k] = mk_fn2("Rule", expr_copy(rules[k]->data.function.args[0]),
-                               expr_new_integer(v));
-            }
-            Expr* rl = expr_new_function(mk_sym("List"), rr, n);
-            free(rr);
-            Expr* ok = eval_take(mk_fn2("ReplaceAll", expr_copy(as), rl));
-            bool admissible = ok && ok->type == EXPR_SYMBOL && ok->data.symbol.name == SYM_True;
-            if (ok) expr_free(ok);
-            if (admissible) { pick = pat; any_admissible = true; break; }
+    /* The sample point must lie in the assumptions' region: under 0 < a < b
+     * a point on the boundary a == b (where the genuine PV Log[b - a] - Log[a]
+     * is -Infinity) would reject a correct real value, and -1 < a < b < 1
+     * admits no integer point at all.  The shared region sampler
+     * (integrate_sample.h: generic rationals kept where the assumptions hold,
+     * else FindInstance) supplies it; with no admissible point the
+     * placeholder values stay. */
+    if (n > 0) {
+        const Expr** ps = malloc(n * sizeof(*ps));
+        for (size_t k = 0; k < n; k++) ps[k] = rules[k]->data.function.args[0];
+        Expr* pt = integrate_sample_region_point(as, ps, n, 0);
+        free(ps);
+        for (size_t k = 0; pt && k < n; k++) {
+            expr_free(rules[k]->data.function.args[1]);
+            rules[k]->data.function.args[1] =
+                expr_copy(pt->data.function.args[k]->data.function.args[1]);
         }
+        if (pt) expr_free(pt);
     }
-    for (size_t k = 0; k < n && pick != 0; k++) {
-        int64_t v = pick == 1 ? INC[k] : INC[n - 1 - k];
-        expr_free(rules[k]->data.function.args[1]);
-        rules[k]->data.function.args[1] = expr_new_integer(v);
-    }
-    /* No integer sample is admissible (-1 < a < b < 1 admits none, and the
-     * all-2 fallback puts a pole of 1/(a - b) under the probe): take a point
-     * of the assumptions' region from FindInstance, exact for the polynomial
-     * inequalities assumptions usually are. */
-    if (as && n > 0 && n <= NI && !any_admissible) nl_sample_from_region(rules, n, as);
     Expr* subbed;
     /* An internal probe: instantiating at a sample can hit a transient
      * Power::infy / Infinity::indet (e.g. 0^(1-b) -> 0^-1 at b=2).  Quiet alone
@@ -1536,47 +1481,17 @@ Expr* integrate_newton_leibniz_try(Expr* f, Expr* x, Expr* a, Expr* b,
     return integrate_newton_leibniz_try_pv(f, x, a, b, method, false, NULL);
 }
 
-/* True if the integrand f has a NON-INTEGRABLE singularity at the finite point pt:
- * Limit[(x - pt) f, x -> pt] is nonzero or infinite (a pole of order >= 1).  A
- * removable or integrable singularity (continuous f, Log, x^(-p) with p<1) gives
- * the limit 0.  The test is on the integrand itself (not on the antiderivative's
- * boundary limit, which a nested evaluation context can mis-return as finite), so
- * it is context-independent.  An undecided limit (x survives / Indeterminate) is
- * treated as integrable -- never force a divergence that isn't proven. */
-static bool nl_nonintegrable_at(Expr* f, Expr* x, Expr* pt, Expr* as) {
-    /* f finite at pt by direct substitution: not a pole.  (The limit test below
-     * on a radical endpoint, e.g. b = 2 - Sqrt[3], can return an unsimplified
-     * zero whose N value is a rounding residue, which read as a simple pole and
-     * declared Integrate[Log[x]/(1 + x^2), {x, 0, 2 - Sqrt[3]}] divergent.) */
-    {
-        arith_warnings_mute_push();
-        Expr* at = eval_take(mk_fn1("Quiet", mk_fn1("N",
-                       mk_fn2("ReplaceAll", expr_copy(f),
-                              mk_fn2("Rule", expr_copy(x), expr_copy(pt))))));
-        arith_warnings_mute_pop();
-        double v;
-        bool finite = at && nl_numeric(at, &v) == 1 && isfinite(v);
-        if (at) expr_free(at);
-        if (finite) return false;
-    }
-    Expr* shift = mk_fn2("Plus", expr_copy(x),
-                      mk_fn2("Times", expr_new_integer(-1), expr_copy(pt)));
-    Expr* g = mk_fn2("Times", shift, expr_copy(f));
-    Expr* lim = nl_limit(g, x, pt, NL_DIR_NONE, as);   /* borrows g */
-    expr_free(g);
-    if (!lim) return false;
-    bool nonint = false;
-    if (nl_is_infinite(lim)) {
-        nonint = true;                                  /* order > 1 pole */
-    } else if (nl_is_finite_closed(lim, x)) {
-        double v;
-        bool is_zero = (lim->type == EXPR_INTEGER && lim->data.integer == 0) ||
-                       (lim->type == EXPR_REAL && lim->data.real == 0.0) ||
-                       (nl_numeric(lim, &v) == 1 && fabs(v) < 1e-12);
-        nonint = !is_zero;                              /* nonzero finite -> simple pole */
-    }
-    expr_free(lim);
-    return nonint;
+/* True if the integrand f is provably NOT integrable at the finite point pt,
+ * approached from `side` (+1 above: a lower endpoint, -1 below: an upper one,
+ * 0 both: an interior pole).  The verdict is the shared convergence
+ * certificate's (integrate_converge.h): the local order of f at pt, and where
+ * it has none, the limits of |x - pt|^(9/10) f and (x - pt) f.  The test is on
+ * the integrand itself, not on the antiderivative's boundary limit (which a
+ * nested evaluation context can mis-return as finite), so it is
+ * context-independent; an undecided verdict is integrable here -- a divergence
+ * is never forced that is not proven. */
+static bool nl_nonintegrable_at(Expr* f, Expr* x, Expr* pt, int side, Expr* as) {
+    return integrate_conv_point(f, x, pt, side, as, NULL) == ICONV_DIVERGES;
 }
 
 /* True iff e contains the symbol named `name`. */
@@ -1714,16 +1629,16 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
          * diverge; the telescoping sum below would otherwise silently return the
          * Cauchy principal value (an odd pole's infinities cancel -> 0). */
         for (size_t i = 0; i < poles.n && !divergent; i++)
-            if (nl_nonintegrable_at(f, x, poles.pts[i], assumptions)) divergent = true;
+            if (nl_nonintegrable_at(f, x, poles.pts[i], 0, assumptions)) divergent = true;
         /* Finite endpoints: a non-integrable boundary pole (1/x on [0,1]) also
          * diverges.  The telescoping's boundary limit can be mis-returned as finite
          * in a nested context (e.g. the symmetry reduction of 1/x on [-1,1] via the
          * half Integrate[1/x,{x,0,1}]), so test the integrand directly. */
         double ev;
         if (!divergent && nl_numeric(a, &ev) == 1 &&
-            nl_nonintegrable_at(f, x, a, assumptions)) divergent = true;
+            nl_nonintegrable_at(f, x, a, +1, assumptions)) divergent = true;
         if (!divergent && nl_numeric(b, &ev) == 1 &&
-            nl_nonintegrable_at(f, x, b, assumptions)) divergent = true;
+            nl_nonintegrable_at(f, x, b, -1, assumptions)) divergent = true;
         if (divergent) {
             poleset_free(&poles);
             expr_free(F);
@@ -1932,117 +1847,6 @@ Expr* builtin_integrate_newton_leibniz(Expr* res) {
     Expr* x; Expr* a; Expr* b;
     if (!nl_parse_spec(res->data.function.args[1], &x, &a, &b)) return NULL;
     return integrate_newton_leibniz_try(f, x, a, b, NULL);
-}
-
-/* ---- absolute-integrability certificate ---------------------------------- */
-
-/* Heads whose real singularities the pole detector sees: the field operations
- * (a pole of Together), the trig ratios (Tan/Cot/Sec/Csc poles), and functions
- * continuous on the reals wherever their argument is finite (an argument's
- * own poles are collected too); plus Log, whose real singularity at a zero of
- * its argument is integrable unless a pole meets it -- and a pole is a
- * candidate point, checked locally. */
-static bool nl_cert_known_head(const char* h) {
-    static const char* const ok[] = {
-        "Plus", "Times", "Power", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
-        "Sinh", "Cosh", "Tanh", "Sech", "ArcTan", "ArcSinh", "Log", "Abs",
-        "Sign", "Erf", "Erfc", "Sqrt", "Exp", NULL };
-    for (int i = 0; ok[i]; i++) if (strcmp(h, ok[i]) == 0) return true;
-    return false;
-}
-
-static bool nl_cert_heads_ok(const Expr* e, const Expr* x) {
-    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, (Expr*)x)) return true;
-    const Expr* h = e->data.function.head;
-    if (h->type != EXPR_SYMBOL || !nl_cert_known_head(h->data.symbol.name)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!nl_cert_heads_ok(e->data.function.args[i], x)) return false;
-    return true;
-}
-
-/* A limit value that bounds a function: a finite number, or a finite Interval
- * (the range of a bounded oscillating factor). */
-static bool nl_cert_bounded(const Expr* v, const Expr* x) {
-    if (!v || contains_symbol(v, (Expr*)x) || nl_contains_singular(v)) return false;
-    if (contains_head(v, "Limit")) return false;
-    Expr* q = eval_take(mk_fn1("NumericQ", expr_copy((Expr*)v)));
-    bool num = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
-    if (q) expr_free(q);
-    if (num) return true;
-    if (!head_name_is(v, "Interval")) return false;
-    for (size_t i = 0; i < v->data.function.arg_count; i++) {
-        const Expr* iv = v->data.function.args[i];
-        if (!head_name_is(iv, "List")) return false;
-        for (size_t j = 0; j < iv->data.function.arg_count; j++) {
-            Expr* r = eval_take(mk_fn1("NumericQ", expr_copy(iv->data.function.args[j])));
-            bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
-            if (r) expr_free(r);
-            if (!ok) return false;
-        }
-    }
-    return true;
-}
-
-/* dist^q f bounded as x -> target (dir), dist >= 0 the distance to the
- * target ((x - p), (p - x), x, or -x for the infinite ends). */
-static bool nl_cert_limit_bounded(Expr* f, Expr* x, Expr* dist, int64_t qn, int64_t qd,
-                                  Expr* target, NLDir dir, Expr* as) {
-    Expr* g = mk_fn2("Times", mk_fn2("Power", dist,
-                         mk_fn2("Rational", expr_new_integer(qn), expr_new_integer(qd))),
-                     expr_copy(f));
-    Expr* lim = nl_limit(g, x, target, dir, as);
-    expr_free(g);
-    bool ok = nl_cert_bounded(lim, x);
-    if (lim) expr_free(lim);
-    return ok;
-}
-
-/* |x - p|^(9/10) f bounded on the side dir of p: |f| <= C |x - p|^(-9/10). */
-static bool nl_cert_local(Expr* f, Expr* x, Expr* p, NLDir dir, Expr* as) {
-    Expr* dist = dir == NL_DIR_ABOVE
-        ? mk_fn2("Plus", expr_copy(x), mk_fn2("Times", expr_new_integer(-1), expr_copy(p)))
-        : mk_fn2("Plus", expr_copy(p), mk_fn2("Times", expr_new_integer(-1), expr_copy(x)));
-    return nl_cert_limit_bounded(f, x, dist, 9, 10, p, dir, as);
-}
-
-static bool nl_cert_finite_at(Expr* f, Expr* x, Expr* p) {
-    Expr* v = eval_take(mk_fn1("Quiet", mk_fn1("N",
-                  mk_fn2("ReplaceAll", expr_copy(f), mk_fn2("Rule", expr_copy(x), expr_copy(p))))));
-    double d;
-    bool ok = v && ((nl_numeric(v, &d) == 1 && isfinite(d)) ||
-                    (head_name_is(v, "Complex") && !nl_contains_singular(v)));
-    if (v) expr_free(v);
-    return ok;
-}
-
-bool integrate_absolutely_integrable(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as) {
-    if (!f || !x || x->type != EXPR_SYMBOL) return false;
-    bool ainf = nl_is_infinite(a), binf = nl_is_infinite(b);
-    double av = 0.0, bv = 0.0;
-    if (!ainf && nl_numeric(a, &av) != 1) return false;
-    if (!binf && nl_numeric(b, &bv) != 1) return false;
-    if (!ainf && !binf && !(av < bv)) return false;
-    if (ainf && !is_neg_infinity_form(a)) return false;
-    if (binf && !is_infinity_sym(b)) return false;
-    if (!nl_cert_heads_ok(f, x)) return false;
-    arith_warnings_mute_push();
-    Expr* pl = NULL;
-    bool ok = integrate_nl_interior_poles(f, x, a, b, as, &pl);
-    for (size_t i = 0; ok && i < pl->data.function.arg_count; i++) {
-        Expr* p = pl->data.function.args[i];
-        ok = nl_cert_local(f, x, p, NL_DIR_BELOW, as) &&
-             nl_cert_local(f, x, p, NL_DIR_ABOVE, as);
-    }
-    if (pl) expr_free(pl);
-    if (ok && !ainf && !nl_cert_finite_at(f, x, a)) ok = nl_cert_local(f, x, a, NL_DIR_ABOVE, as);
-    if (ok && !binf && !nl_cert_finite_at(f, x, b)) ok = nl_cert_local(f, x, b, NL_DIR_BELOW, as);
-    if (ok && binf)
-        ok = nl_cert_limit_bounded(f, x, expr_copy(x), 11, 10, b, NL_DIR_NONE, as);
-    if (ok && ainf)
-        ok = nl_cert_limit_bounded(f, x, mk_fn2("Times", expr_new_integer(-1), expr_copy(x)),
-                                   11, 10, a, NL_DIR_NONE, as);
-    arith_warnings_mute_pop();
-    return ok;
 }
 
 bool integrate_nl_interior_poles(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,

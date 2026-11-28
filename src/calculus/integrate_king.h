@@ -23,7 +23,7 @@
  * the identity still pays: the value is half the ordinary definite integral of
  * Simplify[h] (king_average), cross-checked the same way.  The identity needs
  * f integrable: a pole the detector places inside (a, b) requires the
- * convergence certificate integrate_absolutely_integrable (Tan[x] on [-2, 2]
+ * shared convergence certificate (integrate_converge.h; Tan[x] on [-2, 2]
  * has h = 0 and a divergent integral).
  *
  * The distinct f = x g(x), g invariant, shape (integrate_kingreflect_try,

@@ -3441,6 +3441,7 @@ static Expr* integrate_definite(Expr* res) {
              * reported as 0, and NULL always falls through unchanged. */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_SYMMETRY))
                 r = integrate_symmetry_try(cur, x, a, b, assumptions, principal_value);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Deterministic, correct-by-construction transform reductions run
              * BEFORE the Newton-Leibniz FTC search (confidence-first ordering,
              * the rule the Weierstrass and Symmetry placements already follow):
@@ -3528,6 +3529,7 @@ static Expr* integrate_definite(Expr* res) {
              * value NIntegrate-cross-checked, so a mis-detection declines. */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_KING))
                 r = integrate_king_try(cur, x, a, b, assumptions);
+            DEFINITE_STOP_IF_DIVERGENT();
             /* Raabe's integral: Integrate[Log[Gamma[x]], {x, t, t+1}]. */
             if (!r && !has_undef && mech == METHOD_AUTOMATIC)
                 r = integrate_raabe_try(cur, x, a, b, assumptions);
