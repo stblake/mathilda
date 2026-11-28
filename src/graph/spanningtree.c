@@ -69,20 +69,11 @@ static int is_int_like(const Expr* e) {
     return e && (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT);
 }
 
-/* dst = the integer e, into an ALREADY initialized mpz (expr_to_mpz itself
- * initializes its target, so it cannot write into an mpq's parts). */
-static void set_mpz(mpz_t dst, const Expr* e) {
-    mpz_t tmp;
-    expr_to_mpz(e, tmp);
-    mpz_set(dst, tmp);
-    mpz_clear(tmp);
-}
-
 /* The value of an already-numeric atom (or Rational) as an exact rational.
  * Returns 1 on success, 0 if w is not one of those shapes. */
 static int atom_to_mpq(const Expr* w, mpq_t q) {
     if (is_int_like(w)) {
-        set_mpz(mpq_numref(q), w);
+        expr_set_mpz(w, mpq_numref(q));
         mpz_set_ui(mpq_denref(q), 1);
         return 1;
     }
@@ -100,8 +91,8 @@ static int atom_to_mpq(const Expr* w, mpq_t q) {
 #endif
     if (head_is(w, SYM_Rational) && w->data.function.arg_count == 2
         && is_int_like(w->data.function.args[0]) && is_int_like(w->data.function.args[1])) {
-        set_mpz(mpq_numref(q), w->data.function.args[0]);
-        set_mpz(mpq_denref(q), w->data.function.args[1]);
+        expr_set_mpz(w->data.function.args[0], mpq_numref(q));
+        expr_set_mpz(w->data.function.args[1], mpq_denref(q));
         if (mpz_sgn(mpq_denref(q)) == 0) return 0;
         mpq_canonicalize(q);
         return 1;

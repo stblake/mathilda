@@ -1867,7 +1867,7 @@ static bool is_negative(Expr* e) {
 static void get_int_content(const Expr* e, mpz_t out) {
     if (!e) { mpz_set_ui(out, 1); return; }
     if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
-        expr_to_mpz(e, out);
+        expr_set_mpz(e, out);   /* out is initialised: the arms below reuse it */
         mpz_abs(out, out);
         return;
     }
@@ -4064,23 +4064,30 @@ static Expr* polygcd_rationals(Expr* res) {
         else if (!expr_is_integer_like(a)) return NULL;
     }
     if (!any_rational) return NULL;
-    mpz_t g, l, num, den;
-    mpz_inits(g, l, num, den, NULL);
+    /* Read-only views of each part (expr_mpz_borrow), released per argument:
+     * expr_to_mpz INITIALISES its target, so re-reading into the same mpz on
+     * every pass leaked the previous argument's limbs (12 GMP blocks per
+     * Integrate[1/(1 + x Sqrt[1 + x^2 + x^4]), x], through LinearSolve). */
+    mpz_t g, l;
+    mpz_inits(g, l, NULL);
     mpz_set_ui(l, 1);
     for (size_t i = 0; i < n; i++) {
         Expr* a = res->data.function.args[i];
+        const Expr* ne = head_is(a, SYM_Rational) ? a->data.function.args[0] : a;
+        mpz_t ns;
+        mpz_srcptr nv = expr_mpz_borrow(ne, ns);
+        mpz_gcd(g, g, nv);
+        expr_mpz_release(ne, ns);
         if (head_is(a, SYM_Rational)) {
-            expr_to_mpz(a->data.function.args[0], num);
-            expr_to_mpz(a->data.function.args[1], den);
-        } else {
-            expr_to_mpz(a, num);
-            mpz_set_ui(den, 1);
+            const Expr* de = a->data.function.args[1];
+            mpz_t ds;
+            mpz_srcptr dv = expr_mpz_borrow(de, ds);
+            mpz_lcm(l, l, dv);
+            expr_mpz_release(de, ds);
         }
-        mpz_gcd(g, g, num);
-        mpz_lcm(l, l, den);
     }
     Expr* r = make_rational_mpz(g, l);
-    mpz_clears(g, l, num, den, NULL);
+    mpz_clears(g, l, NULL);
     return r;
 }
 

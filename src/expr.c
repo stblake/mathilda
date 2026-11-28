@@ -593,6 +593,14 @@ void expr_to_mpz(const Expr* e, mpz_t out) {
     }
 }
 
+void expr_set_mpz(const Expr* e, mpz_t out) {
+    if (e->type == EXPR_INTEGER) {
+        mth_mpz_set_i64(out, e->data.integer);
+    } else { // EXPR_BIGINT
+        mpz_set(out, e->data.bigint);
+    }
+}
+
 mpz_srcptr expr_mpz_borrow(const Expr* e, mpz_t scratch) {
     if (e->type == EXPR_BIGINT) return e->data.bigint;
     mth_mpz_init_set_i64(scratch, e->data.integer);

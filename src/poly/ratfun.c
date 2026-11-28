@@ -3602,7 +3602,7 @@ int ratfun_modulus_option(const Expr* res, const char* head, mpz_t p, Expr** str
     if (at >= 0) {
         const Expr* v = res->data.function.args[at]->data.function.args[1];
         if (expr_is_integer_like(v)) {
-            expr_to_mpz(v, p);
+            expr_set_mpz(v, p);
             mpz_abs(p, p);
             if (mpz_sgn(p) != 0 && mpz_probab_prime_p(p, 30) == 0) {
                 char* s = expr_to_string((Expr*)v);

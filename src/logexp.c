@@ -146,7 +146,7 @@ static bool is_power_call(Expr* e) {
  * Rational[n, d] with integer-like parts) into n, d (d > 0). */
 static bool exact_rational_parts(const Expr* e, mpz_t n, mpz_t d) {
     if (expr_is_integer_like(e)) {
-        expr_to_mpz(e, n);
+        expr_set_mpz(e, n);
         mpz_set_ui(d, 1);
         return true;
     }
@@ -155,8 +155,8 @@ static bool exact_rational_parts(const Expr* e, mpz_t n, mpz_t d) {
         && e->data.function.arg_count == 2
         && expr_is_integer_like(e->data.function.args[0])
         && expr_is_integer_like(e->data.function.args[1])) {
-        expr_to_mpz(e->data.function.args[0], n);
-        expr_to_mpz(e->data.function.args[1], d);
+        expr_set_mpz(e->data.function.args[0], n);
+        expr_set_mpz(e->data.function.args[1], d);
         return mpz_sgn(d) > 0;
     }
     return false;

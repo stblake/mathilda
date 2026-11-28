@@ -416,7 +416,15 @@ char* mathilda_strdup(const char* s);
 #endif
 
 /* Helpers used by arithmetic modules */
+/* out = the integer-like e, INITIALISING out (mpz_init_set semantics): out must
+ * be uninitialised, or cleared, on entry, and the caller mpz_clears it.  Into
+ * an mpz that already holds a value (a loop's reused scratch, an mpq part, an
+ * out-parameter the caller initialised) this leaks that value's limbs -- use
+ * expr_set_mpz there. */
 void  expr_to_mpz(const Expr* e, mpz_t out);
+/* out = the integer-like e, into an ALREADY initialised mpz (mpz_set
+ * semantics); out keeps its allocation and its owner still clears it. */
+void  expr_set_mpz(const Expr* e, mpz_t out);
 /* Read-only mpz view of an integer-like `e` WITHOUT copying a BigInt's limbs:
  * returns e's own mpz for a BigInt, or `scratch` initialised from an Integer.
  * Pair every call with expr_mpz_release(e, scratch). expr_to_mpz copies the

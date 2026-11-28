@@ -409,6 +409,21 @@ void test_exponent_generators() {
              "List[Power[Plus[x, y], Plus[-3, Times[3, e]]], List[List[1, 1], List[Power[Plus[x, y], Times[Rational[1, 2], e]], 1]]]");
 }
 
+/* Reading an integer into an mpz that already holds one leaked its limbs:
+ * expr_to_mpz INITIALISES its target, and the rational-gcd loop (and the
+ * Times/Plus/Complex arms of the content reader) re-read into the same mpz on
+ * every argument.  The exact allocation ledger must not move. */
+void test_number_content_leak_free() {
+    run_test("PolynomialGCD[3/2, 9/4, 5/6, 7]", "Rational[1, 12]");
+    run_test("PolynomialGCD[10^30/7, 3/2, 10^25]", "Rational[1, 14]");
+    assert_eval_leak_free("PolynomialGCD[3/2, 9/4, 5/6, 7]");
+    assert_eval_leak_free("PolynomialGCD[10^30/7, 3/2, 10^25, 2^70/3]");
+    assert_eval_leak_free("PolynomialLCM[7*10^18 x, 13 y]");
+    assert_eval_leak_free("PolynomialLCM[10^30 x, 3 x, 2^80 (1 + x)]");
+    assert_eval_leak_free("PolynomialGCD[4 + 4 x + 10^30 y, 4]");
+    assert_eval_leak_free("NRoots[x^3/3 - x/7 + 1/5 == 0, x]");
+}
+
 int main() {
     setbuf(stdout, NULL);
     printf("Starting poly_tests\n");
@@ -438,6 +453,7 @@ int main() {
     TEST(test_discriminant);
     TEST(test_polynomialextendedgcd);
     TEST(test_polynomial_modulus);
+    TEST(test_number_content_leak_free);
 
     printf("All polynomial tests passed!\n");
     return 0;

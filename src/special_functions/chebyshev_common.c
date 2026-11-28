@@ -269,8 +269,8 @@ Expr* cheb_exact_rational(int kind, unsigned long n, const Expr* x_e) {
     else if (x_e->type == EXPR_FUNCTION && x_e->data.function.head->type == EXPR_SYMBOL &&
              x_e->data.function.head->data.symbol.name == SYM_Rational &&
              x_e->data.function.arg_count == 2) {
-        expr_to_mpz(x_e->data.function.args[0], p);
-        expr_to_mpz(x_e->data.function.args[1], q);
+        expr_set_mpz(x_e->data.function.args[0], p);
+        expr_set_mpz(x_e->data.function.args[1], q);
     } else ok = false;
     if (ok && n == 0) { mpz_clear(p); mpz_clear(q); return expr_new_integer(1); }
     /* a size budget: |T_n| <= (|x| + Sqrt[x^2 + 1])^n, over q^n */

@@ -440,8 +440,8 @@ static bool parse_range(Expr* arg, mpz_t imin, mpz_t imax) {
         if (!expr_is_integer_like(lo) || !expr_is_integer_like(hi))
             return false;
 
-        expr_to_mpz(lo, imin);
-        expr_to_mpz(hi, imax);
+        expr_set_mpz(lo, imin);
+        expr_set_mpz(hi, imax);
         return true;
     }
     return false;
@@ -2977,14 +2977,14 @@ static bool rp_parse_range(Expr* arg, mpz_t lo, mpz_t hi) {
         Expr* b = arg->data.function.args[1];
         if (!rp_is_positive_integer(a)) return rp_intp(a);
         if (!rp_is_positive_integer(b)) return rp_intp(b);
-        expr_to_mpz(a, lo);
-        expr_to_mpz(b, hi);
+        expr_set_mpz(a, lo);
+        expr_set_mpz(b, hi);
         if (mpz_cmp(lo, hi) > 0) mpz_swap(lo, hi);
         return true;
     }
     if (!rp_is_positive_integer(arg)) return rp_intp(arg);
     mpz_set_ui(lo, 1);
-    expr_to_mpz(arg, hi);
+    expr_set_mpz(arg, hi);
     return true;
 }
 

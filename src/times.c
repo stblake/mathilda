@@ -716,16 +716,15 @@ typedef struct { mpz_t v; Expr* e; int src; } O4Atom;  /* v^e, v > 1; src: the
 
 static bool o4_rat_parts(const Expr* x, mpz_t num, mpz_t den) {
     if (expr_is_integer_like(x)) {
-        mpz_t t; expr_to_mpz(x, t); mpz_set(num, t); mpz_clear(t);
+        expr_set_mpz(x, num);
         mpz_set_ui(den, 1);
         return mpz_sgn(num) != 0;
     }
     if (x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
         x->data.function.head->data.symbol.name == SYM_Rational && x->data.function.arg_count == 2 &&
         expr_is_integer_like(x->data.function.args[0]) && expr_is_integer_like(x->data.function.args[1])) {
-        mpz_t t;
-        expr_to_mpz(x->data.function.args[0], t); mpz_set(num, t); mpz_clear(t);
-        expr_to_mpz(x->data.function.args[1], t); mpz_set(den, t); mpz_clear(t);
+        expr_set_mpz(x->data.function.args[0], num);
+        expr_set_mpz(x->data.function.args[1], den);
         return true;
     }
     return false;
@@ -1096,7 +1095,7 @@ static bool o5_exact_number(const Expr* x, mpq_t re, mpq_t im) {
     mpz_init(n); mpz_init(d);
     bool ok = false;
     if (o4_rat_parts(x, n, d) || (expr_is_integer_like(x))) {
-        if (expr_is_integer_like(x)) { mpz_t t; expr_to_mpz(x, t); mpz_set(n, t); mpz_clear(t); mpz_set_ui(d, 1); }
+        if (expr_is_integer_like(x)) { expr_set_mpz(x, n); mpz_set_ui(d, 1); }
         mpq_set_num(re, n); mpq_set_den(re, d); mpq_canonicalize(re);
         mpq_set_ui(im, 0, 1);
         ok = true;
@@ -1107,8 +1106,8 @@ static bool o5_exact_number(const Expr* x, mpq_t re, mpq_t im) {
         const Expr* b = x->data.function.args[1];
         mpz_t n2, d2;
         mpz_init(n2); mpz_init(d2);
-        bool oa = expr_is_integer_like(a) ? (expr_to_mpz(a, n), mpz_set_ui(d, 1), true) : o4_rat_parts(a, n, d);
-        bool ob = expr_is_integer_like(b) ? (expr_to_mpz(b, n2), mpz_set_ui(d2, 1), true) : o4_rat_parts(b, n2, d2);
+        bool oa = expr_is_integer_like(a) ? (expr_set_mpz(a, n), mpz_set_ui(d, 1), true) : o4_rat_parts(a, n, d);
+        bool ob = expr_is_integer_like(b) ? (expr_set_mpz(b, n2), mpz_set_ui(d2, 1), true) : o4_rat_parts(b, n2, d2);
         if (oa && ob) {
             mpq_set_num(re, n); mpq_set_den(re, d); mpq_canonicalize(re);
             mpq_set_num(im, n2); mpq_set_den(im, d2); mpq_canonicalize(im);
@@ -1138,7 +1137,7 @@ static bool o5_radical(const Expr* a, mpz_t num, mpz_t den, mpq_t e) {
     if (!ok) return false;
     const Expr* b = a->data.function.args[0];
     if (expr_is_integer_like(b)) {
-        mpz_t t; expr_to_mpz(b, t); mpz_set(num, t); mpz_clear(t);
+        expr_set_mpz(b, num);
         mpz_set_ui(den, 1);
     } else if (!o4_rat_parts(b, num, den)) {
         return false;

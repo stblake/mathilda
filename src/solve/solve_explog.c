@@ -101,15 +101,15 @@ static Expr* mpq_expr(const mpq_t q) {
 static bool rat_parts(const Expr* e, mpz_t n, mpz_t d) {
     if (!e) return false;
     if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
-        expr_to_mpz(e, n);
+        expr_set_mpz(e, n);
         mpz_set_ui(d, 1);
         return true;
     }
     if (head_is(e, SYM_Rational) && e->data.function.arg_count == 2
         && expr_is_integer_like(e->data.function.args[0])
         && expr_is_integer_like(e->data.function.args[1])) {
-        expr_to_mpz(e->data.function.args[0], n);
-        expr_to_mpz(e->data.function.args[1], d);
+        expr_set_mpz(e->data.function.args[0], n);
+        expr_set_mpz(e->data.function.args[1], d);
         if (mpz_sgn(d) == 0) return false;
         if (mpz_sgn(d) < 0) { mpz_neg(n, n); mpz_neg(d, d); }
         return true;

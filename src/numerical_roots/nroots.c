@@ -174,7 +174,7 @@ static bool nr_expr_to_ncpx(Expr* e, ncpx* out) {
 static bool nr_exact_rational(Expr* e, mpz_t num, mpz_t den) {
     if (!e) return false;
     if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
-        expr_to_mpz(e, num); mpz_set_ui(den, 1); return true;
+        expr_set_mpz(e, num); mpz_set_ui(den, 1); return true;
     }
     if (e->type == EXPR_REAL) {
         if (!isfinite(e->data.real)) return false;
@@ -199,7 +199,7 @@ static bool nr_exact_rational(Expr* e, mpz_t num, mpz_t den) {
         Expr* a = e->data.function.args[0];
         Expr* b = e->data.function.args[1];
         if (!expr_is_integer_like(a) || !expr_is_integer_like(b)) return false;
-        expr_to_mpz(a, num); expr_to_mpz(b, den);
+        expr_set_mpz(a, num); expr_set_mpz(b, den);   /* den: one mpz for every coefficient */
         return mpz_sgn(den) != 0;
     }
     return false;
