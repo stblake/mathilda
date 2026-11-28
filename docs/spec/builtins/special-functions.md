@@ -4747,7 +4747,21 @@ every path evaluates it. `MeijerG[alist, blist, z, 1]` is the ordinary function.
   and only when every term's pF(p−1) converges there (parameter excess
   `Re(Σa − Σb) − 1` above 0 at `x = 1`, above −1 at `x = −1`, by Abel's theorem):
   `MeijerG[{{1/2},{1}},{{0,1/2},{}},1]` = `Pi/2`. Everything else — e.g. two 2F2
-  terms, or the log case — stays `MeijerG`. The dual named shapes (BesselK /
+  terms, or the log case — stays `MeijerG`.
+- **The jump at the singular point z = 1.** For `p = q` with `m + n = p` the
+  inner and outer expansions are different functions, and `G` has its
+  singular point at `z = 1`; with `Σa − Σb = 1` it jumps there
+  (`G^{0,1}_{1,1}(z | 1; 0)` is 0 for `|z| < 1` and 1 for `|z| > 1`). The
+  Mellin–Barnes integral converges at `z = 1` as a principal value, to the
+  **mean** of the two radial limits, so `MeijerG[{{1},{}},{{},{0}},1]` =
+  `MeijerG[{{},{1}},{{0},{}},1]` = `1/2`, exactly and numerically (this is the
+  `Pi/4` of `Integrate[Sin[x] Cos[x]/x, {x, 0, Infinity}]`, the equal-frequency
+  case of the convolution theorem). The numerical evaluator takes the same
+  mean for `m + n = p` at `z = 1` (for `Σa − Σb > 1` both limits agree), and
+  declines (`MeijerG` stays) where a radial limit is infinite
+  (`MeijerG[{{1/2},{}},{{},{0}},1.]`) and anywhere else on `|z| = 1` when
+  `m + n ≤ p`, where `G` is not defined by its integral; it used to return
+  the inner sum's value there (`0.` at `z = 1`). The dual named shapes (BesselK /
   HypergeometricU in `1/z`) are left to `FunctionExpand`, as in the reference.
 - **Gamma-pair cancellation.** Equal parameters in opposite groups — an `a_k`
   (`k > n`) equal to a `b_j` (`j ≤ m`), or an `a_k` (`k ≤ n`) equal to a `b_j`

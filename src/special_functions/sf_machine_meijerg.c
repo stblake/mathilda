@@ -787,6 +787,27 @@ static bool eval_log_series(const SfMgSeries* S, double zr, double zi, double r,
     return true;
 }
 
+/* One expansion S (sl = +1: the series in w, -1: in 1/w) at z. */
+static bool eval_expansion(const SfMgPlan* P, const SfMgSeries* S, double sl,
+                           double zr, double zi, double lr, double li,
+                           double* rr, double* ri, bool* is_c) {
+    bool real_lane = P->real_params && S->real && li == 0.0 && zi == 0.0 && zr > 0.0;
+    if (S->log_case) {
+        if (!eval_log_series(S, zr, zi, P->r, sl, sl * lr, real_lane ? 0.0 : sl * li,
+                             real_lane, rr, ri))
+            return false;
+        *is_c = !real_lane;
+        return true;
+    }
+    if (real_lane && eval_series(S, sl * lr, 0.0, true, rr, ri)) {
+        *ri = 0.0; *is_c = false; return true;
+    }
+    if (!eval_series(S, sl * lr, sl * li, false, rr, ri)) return false;
+    *is_c = true;
+    if (real_lane) { *ri = 0.0; *is_c = false; }       /* real by construction */
+    return true;
+}
+
 bool sf_mg_eval_machine(const SfMgPlan* P, double zr, double zi,
                         double* rr, double* ri, bool* is_c) {
     if (!P->ok || !isfinite(zr) || !isfinite(zi)) return false;
@@ -803,26 +824,29 @@ bool sf_mg_eval_machine(const SfMgPlan* P, double zr, double zi,
         else if (lr > 0.0) { S = &P->ds; sl = -1.0; }
         else {
             /* |w| = 1 exactly: only the shapes whose term function continues
-             * analytically past the unit circle (1F0, 2F1). */
+             * analytically past the unit circle (1F0, 2F1).  With
+             * delta = m + n - p <= 0 the two expansions are different
+             * functions and G is defined on the circle only at w = 1 for
+             * delta = 0, as the mean of the two radial limits (see
+             * mg_eval_at in flint_num_bridge.c); elsewhere it declines. */
             if (P->p > 2) return false;
+            long delta = (long)P->m + (long)P->n - (long)P->p;
+            if (delta <= 0 && li != 0.0) return false;
+            if (delta == 0) {
+                double ar, ai, br, bi;
+                bool ca, cb;
+                if (!eval_expansion(P, &P->zs, 1.0, zr, zi, lr, li, &ar, &ai, &ca) ||
+                    !eval_expansion(P, &P->ds, -1.0, zr, zi, lr, li, &br, &bi, &cb))
+                    return false;
+                *rr = 0.5 * (ar + br);
+                *ri = 0.5 * ((ca ? ai : 0.0) + (cb ? bi : 0.0));
+                *is_c = ca || cb;
+                return isfinite(*rr) && isfinite(*ri);
+            }
             S = &P->zs;
         }
     }
-    bool real_lane = P->real_params && S->real && li == 0.0 && zi == 0.0 && zr > 0.0;
-    if (S->log_case) {
-        if (!eval_log_series(S, zr, zi, P->r, sl, sl * lr, real_lane ? 0.0 : sl * li,
-                             real_lane, rr, ri))
-            return false;
-        *is_c = !real_lane;
-        return true;
-    }
-    if (real_lane && eval_series(S, sl * lr, 0.0, true, rr, ri)) {
-        *ri = 0.0; *is_c = false; return true;
-    }
-    if (!eval_series(S, sl * lr, sl * li, false, rr, ri)) return false;
-    *is_c = true;
-    if (real_lane) { *ri = 0.0; *is_c = false; }       /* real by construction */
-    return true;
+    return eval_expansion(P, S, sl, zr, zi, lr, li, rr, ri, is_c);
 }
 
 bool sf_mg_eval(const SfMgPlan* P, double zr, double zi,

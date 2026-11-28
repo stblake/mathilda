@@ -333,6 +333,26 @@ static void assert_str(const char* input, const char* want) {
     free(s);
 }
 
+/* p == q, m + n == p at its singular point z = 1 with sum a - sum b = 1:
+ * G jumps there (G^{0,1}_{1,1}(z | 1; 0) is 0 inside the unit circle and 1
+ * outside), and the Mellin-Barnes integral -- a principal value at z = 1 --
+ * is the mean of the two radial limits.  The inner sum alone was returned
+ * numerically (0.), and the exact G stayed unevaluated.  Elsewhere on the
+ * circle the two expansions differ and G is not defined by its integral. */
+void test_mg_unit_circle_jump() {
+    assert_str("MeijerG[{{1},{}},{{},{0}},1]", "1/2");
+    assert_str("MeijerG[{{},{1}},{{0},{}},1]", "1/2");
+    assert_str("MeijerG[{{3},{}},{{},{0}},1]", "0");            /* continuous: both limits 0 */
+    assert_str("MeijerG[{{1/2},{}},{{},{0}},1]", "MeijerG[{{1/2}, {}}, {{}, {0}}, 1]");
+    assert_true("N[MeijerG[{{1},{}},{{},{0}},1]] == 0.5");
+    assert_true("N[MeijerG[{{1},{}},{{},{0}},1], 30] == 1/2");
+    assert_true("N[MeijerG[{{},{1}},{{0},{}},1]] == 0.5");
+    assert_true("Head[N[MeijerG[{{1/2},{}},{{},{0}},1]]] === MeijerG");
+    assert_true("Head[N[MeijerG[{{1},{}},{{},{0}},I]]] === MeijerG");
+    assert_true("N[MeijerG[{{1},{}},{{},{0}},1.001]] == 1.");
+    assert_true("N[MeijerG[{{1},{}},{{},{0}},0.999]] == 0.");
+}
+
 void test_mg_reductions() {
     assert_str("MeijerG[{{},{}},{{v},{-v}},z]", "BesselJ[2 v, 2 Sqrt[z]]");
     assert_str("MeijerG[{{1/2,1/2,1/2},{}},{{0},{-(3/2),-(3/2)}},-x]",
@@ -593,6 +613,7 @@ int main() {
     TEST(test_mg_surfaces);
     TEST(test_mg_unit_circle);
     TEST(test_mg_compile);
+    TEST(test_mg_unit_circle_jump);
     TEST(test_mg_reductions);
     TEST(test_mg_zero);
     TEST(test_mg_messages);

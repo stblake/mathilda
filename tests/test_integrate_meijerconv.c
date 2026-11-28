@@ -39,6 +39,20 @@ static void check_value(const char* integral, const char* ref) {
     check_eq(buf, "0");
 }
 
+/* Equal frequencies: the theorem's G sits at its singular point w = 1,
+ * where the Weber-Schafheitlin discontinuity is (Integrate[Sin[a x] Cos[b
+ * x]/x] is Pi/2, Pi/4, 0 for a >, =, < b).  The G was returned unreduced,
+ * and numericalised to the inner side's 0 (Mathar M7910). */
+static void test_equal_frequency_jump(void) {
+    check_eq("Integrate[Cos[x] Sin[x]/x, {x, 0, Infinity}, Method -> \"MeijerConvolution\"]",
+             "1/4 Pi");
+    check_eq("Integrate[Cos[x] Sin[x]/x, {x, 0, Infinity}]", "1/4 Pi");
+    check_eq("Integrate[Cos[3 x] Sin[3 x]/x, {x, 0, Infinity}]", "1/4 Pi");
+    check_eq("Integrate[Cos[x] Sin[x]^3/x, {x, 0, Infinity}]", "1/16 Pi");
+    check_value("Integrate[Cos[x] Sin[x]/x, {x, 0, Infinity}]",
+                "NIntegrate[Sin[2 x]/(2 x), {x, 0, Infinity}, WorkingPrecision -> 30]");
+}
+
 static void test_two_kernels(void) {
     check_value("Integrate[x^(3/5) E^(-13/10 x) BesselJ[7/10, 9/10 x], {x, 0, Infinity}]",
                 "0.2592479223723994");
@@ -150,6 +164,7 @@ int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_equal_frequency_jump);
     TEST(test_two_kernels);
     TEST(test_symbolic);
     TEST(test_declines);

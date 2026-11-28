@@ -927,6 +927,43 @@ static Expr* mg_expansion_or_null(const MgView* g, bool dual) {
     return out;
 }
 
+/* p == q, m + n == p, z exactly 1, sum a - sum b = 1: G jumps across the
+ * unit circle at its singular point z = 1 (G^{0,1}_{1,1}(z | 1; 0) is 0 for
+ * |z| < 1 and 1 for |z| > 1), and the Mellin-Barnes integral, convergent
+ * there as a principal value, is the MEAN of the two radial limits (the
+ * inverse Mellin transform at a jump; see mg_eval_at in flint_num_bridge.c,
+ * which evaluates the same point numerically).  Each limit is its Slater sum
+ * at z = 1, a pF(p-1) at x = 1 of parameter excess sum a - sum b - 1 = 0,
+ * finite only when the series terminates or the term is a power (1F0); a
+ * sum left infinite, indeterminate or unreduced declines.  Evaluated and
+ * owned, or NULL. */
+static Expr* mg_unit_jump(const MgView* g) {
+    if (g->p != g->q || g->r || !is_int_value(g->z, 1) || g->m + g->n != g->p) return NULL;
+    Expr* s = I_(0);
+    for (size_t j = 0; j < g->p; j++) s = add(s, cp(g->a[j]));
+    for (size_t j = 0; j < g->q; j++) s = sub(s, cp(g->b[j]));
+    s = ev(s);
+    bool jump = is_int_value(s, 1);
+    expr_free(s);
+    if (!jump) return NULL;
+    /* Summed at a symbolic point and then set to 1, so a term power
+     * (1 - t)^0 is 1 before t = 1 is substituted, not 0^0. */
+    MgView gs = *g;
+    Expr* t = expr_new_symbol("MeijerG`Private`t$");
+    gs.z = t;
+    Expr* in = mg_expansion_or_null(&gs, false);
+    Expr* outer = in ? mg_expansion_or_null(&gs, true) : NULL;
+    if (!in || !outer) { expr_free(in); expr_free(outer); expr_free(t); return NULL; }
+    Expr* r = ev(mk2(SYM_ReplaceAll, mul(half(), add(in, outer)),
+                     mk2(SYM_Rule, t, I_(1))));
+    if (contains_head_named(r, SYM_MeijerG) || contains_head_named(r, SYM_ComplexInfinity) ||
+        contains_head_named(r, SYM_Indeterminate) || contains_head_named(r, SYM_DirectedInfinity)) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
 /* G^{2,2}_{2,2}(w | a1, a2; b1, b2) in 1 - w (PBM vol. 3, 8.4.49.22 type):
  *   prod_{i,j} Gamma(1 - a_i + b_j) / Gamma(2 - a1 - a2 + b1 + b2)
  *     * w^b1 2F1(1 - a1 + b1, 1 - a2 + b1; 2 - a1 - a2 + b1 + b2; 1 - w).
@@ -972,7 +1009,10 @@ Expr* meijerg_function_expand(const Expr* call) {
          * diverge where G is finite -- G^{2,2}_{2,2}(1 | 1/3, 2/3; 0, 1/3)
          * gave ComplexInfinity for 5.5009. Sum them only when every term
          * converges there (mg_unit_ok), as the automatic reduction does. */
-        if (g.p == g.q && is_int_value(g.z, 1) && !mg_unit_ok(&g)) which = -2;
+        if (g.p == g.q && is_int_value(g.z, 1) && !mg_unit_ok(&g)) {
+            which = -2;
+            out = mg_unit_jump(&g);
+        }
         if (which >= 0) {
             out = mg_expansion_or_null(&g, which == 1);
         } else if (!is_number(g.z)) {
@@ -1051,7 +1091,7 @@ static Expr* mg_try_reduce(const MgView* g) {
      * expansion in z when m + n <= p (the inner limit), else the usual one.
      * MeijerG[{{1/2},{1}},{{0,1/2},{}},1] = Pi/2. */
     if (g->p == g->q && is_exact_number(g->z) && mg_abs_cmp_one(g->z) == 0) {
-        if (!mg_unit_ok(g)) return NULL;
+        if (!mg_unit_ok(g)) return mg_unit_jump(g);
         if (which < 0) which = 0;
     }
     if (which < 0) return NULL;

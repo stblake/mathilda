@@ -3859,37 +3859,19 @@ static void mg_slater(acb_t res, acb_srcptr A, size_t n, size_t p,
     _acb_vec_clear(l, (slong)(q ? q : 1));
 }
 
-/* One evaluation at working precision wp, with the log-case perturbation
- * eps = 2^-E (E ignored when there is no log case). *logc reports whether the
- * log case applies. Returns 0 when the inputs do not load or no expansion
- * applies (p == q >= 3 with |w| = 1). */
-static int mg_eval_at(const MgSrc* s, slong wp, slong E, acb_t res, int* logc) {
+/* One Slater expansion of G (dual = 0: the sum in w, 1: the sum in 1/w)
+ * at working precision wp, with the log-case perturbation eps = 2^-E; *logc
+ * is set when the perturbation applies.  A and B are the loaded parameters
+ * and logw = log w; none is modified. */
+static void mg_eval_expansion(const MgSrc* s, acb_srcptr A, acb_srcptr B,
+                              const acb_t logw_in, int dual, slong wp, slong E,
+                              acb_t res, int* logc) {
     size_t p = s->p, q = s->q, mx = (p > q ? p : q) + 1;
-    acb_ptr A = _acb_vec_init((slong)mx), B = _acb_vec_init((slong)mx);
     acb_ptr A2 = _acb_vec_init((slong)mx), B2 = _acb_vec_init((slong)mx);
     acb_t logw, t, eps;
     acb_init(logw); acb_init(t); acb_init(eps);
-    int ok = 0;
+    acb_set(logw, logw_in);
     *logc = 0;
-    if (!mg_load(s, A, B, logw, wp)) goto out;
-    /* p == q >= 3 near |w| = 1: neither Slater sum converges usefully (both are
-     * pF(p-1) series in w or 1/w, divergent past the circle and arbitrarily slow
-     * on it), so the G-equation is continued across it (mg_ode). p == q == 2
-     * keeps its 2F1 terms, which arb continues itself. */
-    if (p == q && p >= 3) {
-        double lr = arf_get_d(arb_midref(acb_realref(logw)), ARF_RND_NEAR);
-        if (lr > MG_ODE_LOG_INNER && lr < MG_ODE_LOG_OUTER) {
-            ok = mg_ode(s, A, B, logw, wp, res);
-            goto out;
-        }
-    }
-    /* Which expansion: by p vs q, and by |w| when p == q. */
-    int dual;
-    if (p < q) dual = 0;
-    else if (p > q) dual = 1;
-    else if (arb_is_negative(acb_realref(logw))) dual = 0;
-    else if (arb_is_positive(acb_realref(logw))) dual = 1;
-    else dual = 0;
     size_t n2, p2, m2, q2;
     if (!dual) {
         n2 = s->n; p2 = p; m2 = s->m; q2 = q;
@@ -3922,11 +3904,79 @@ static int mg_eval_at(const MgSrc* s, slong wp, slong E, acb_t res, int* logc) {
         }
     }
     mg_slater(res, A2, n2, p2, B2, m2, q2, logw, wpe);
+    acb_clear(logw); acb_clear(t); acb_clear(eps);
+    _acb_vec_clear(A2, (slong)mx); _acb_vec_clear(B2, (slong)mx);
+}
+
+/* One evaluation at working precision wp, with the log-case perturbation
+ * eps = 2^-E (E ignored when there is no log case). *logc reports whether the
+ * log case applies. Returns 0 when the inputs do not load or no expansion
+ * applies.
+ *
+ * p == q with delta = m + n - p <= 0 on the unit circle.  The inner Slater
+ * sum (in w) and the outer one (in 1/w) are then two different functions
+ * (G^{0,1}_{1,1}(w | 1; 0) is 0 inside and 1 outside), and the
+ * Mellin-Barnes integral that defines G converges on |w| = 1 only at w = 1
+ * and only for delta = 0: its integrand is then O(|t|^-Re(sum a - sum b)) on
+ * the vertical line, absolutely convergent for Re(sum a - sum b) > 1 (G is
+ * continuous at 1, the two radial limits agree) and, at sum a - sum b = 1,
+ * convergent as a principal value to the MEAN of the two radial limits --
+ * the inverse Mellin transform at a jump (int_0^Inf Sin[x] Cos[x]/x =
+ * (Pi/2) G^{0,1}_{1,1}(1 | 1; 0) = Pi/4).  So for delta = 0 at w = 1 the
+ * value is the mean of the two expansions (each summed at x = 1, which
+ * fails -- and declines -- where a radial limit is infinite), and anywhere
+ * else on the circle with delta <= 0 G is not defined by its integral and
+ * the evaluation declines; reading the inner sum there was a value of one
+ * side only.  (delta < 0 at w = 1 keeps the inner limit, the convention the
+ * symbolic reduction mg_unit_ok also uses.) */
+static int mg_eval_at(const MgSrc* s, slong wp, slong E, acb_t res, int* logc) {
+    size_t p = s->p, q = s->q, mx = (p > q ? p : q) + 1;
+    acb_ptr A = _acb_vec_init((slong)mx), B = _acb_vec_init((slong)mx);
+    acb_t logw;
+    acb_init(logw);
+    int ok = 0;
+    *logc = 0;
+    if (!mg_load(s, A, B, logw, wp)) goto out;
+    if (p == q && !arb_is_negative(acb_realref(logw)) && !arb_is_positive(acb_realref(logw))) {
+        long delta = (long)s->m + (long)s->n - (long)p;
+        int at_one = acb_is_zero(logw);
+        if (delta <= 0 && !at_one) goto out;             /* not defined there */
+        if (delta == 0) {
+            acb_t r2; acb_init(r2);
+            int l1 = 0, l2 = 0;
+            mg_eval_expansion(s, A, B, logw, 0, wp, E, res, &l1);
+            mg_eval_expansion(s, A, B, logw, 1, wp, E, r2, &l2);
+            *logc = l1 || l2;
+            acb_add(res, res, r2, wp);
+            acb_mul_2exp_si(res, res, -1);
+            acb_clear(r2);
+            ok = acb_is_finite(res);
+            goto out;
+        }
+    }
+    /* p == q >= 3 near |w| = 1: neither Slater sum converges usefully (both are
+     * pF(p-1) series in w or 1/w, divergent past the circle and arbitrarily slow
+     * on it), so the G-equation is continued across it (mg_ode). p == q == 2
+     * keeps its 2F1 terms, which arb continues itself. */
+    if (p == q && p >= 3) {
+        double lr = arf_get_d(arb_midref(acb_realref(logw)), ARF_RND_NEAR);
+        if (lr > MG_ODE_LOG_INNER && lr < MG_ODE_LOG_OUTER) {
+            ok = mg_ode(s, A, B, logw, wp, res);
+            goto out;
+        }
+    }
+    /* Which expansion: by p vs q, and by |w| when p == q. */
+    int dual;
+    if (p < q) dual = 0;
+    else if (p > q) dual = 1;
+    else if (arb_is_negative(acb_realref(logw))) dual = 0;
+    else if (arb_is_positive(acb_realref(logw))) dual = 1;
+    else dual = 0;
+    mg_eval_expansion(s, A, B, logw, dual, wp, E, res, logc);
     ok = 1;
 out:
-    acb_clear(logw); acb_clear(t); acb_clear(eps);
+    acb_clear(logw);
     _acb_vec_clear(A, (slong)mx); _acb_vec_clear(B, (slong)mx);
-    _acb_vec_clear(A2, (slong)mx); _acb_vec_clear(B2, (slong)mx);
     return ok;
 }
 
