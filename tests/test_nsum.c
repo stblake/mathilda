@@ -744,6 +744,64 @@ static void test_smooth_convergence(void) {
     free(s);
 }
 
+/* g(Prime[k]) with a Log[p]^-m factor (ns_pz_tail_invlog): the tail is an
+ * integral of the prime zeta tail, Int_s0^Infinity (t - s0)^(m-1) P_K(t) dt
+ * /(m-1)!.  NSum[1/(Prime[k] Log[Prime[k]])] was 1.519 "with error 0.013";
+ * the sum is 1.6366163233512608685696580... (it bounds Erdos's primitive-set
+ * sums).  Each value is cross-checked by moving the head: summed from k = 1
+ * (head primes <= 997) and as an exact head to k = 999 or 4999 plus the tail
+ * from there, whose prime zeta tails start at different primes. */
+static void test_prime_inverse_log(void) {
+    ASSERT_CLOSE("NSum[1/(Prime[k] Log[Prime[k]]), {k, 1, Infinity}]",
+                 "1.63661632335126086856965800392", 1e-14);
+    ASSERT_CLOSE("NSum[1/(Prime[k] Log[Prime[k]]), {k, 1, Infinity}, WorkingPrecision -> 30]",
+                 "1.63661632335126086856965800392", 1e-27);
+    char* s = eval_str("Check[NSum[1/(Prime[k] Log[Prime[k]]), {k, 1, Infinity}]; w22none, w22msg]");
+    ASSERT_STR_EQ(s, "w22none");
+    free(s);
+    ASSERT_CLOSE("NSum[1/(Prime[k] Log[Prime[k]]^2), {k, 1, Infinity}, WorkingPrecision -> 30]",
+                 "N[Sum[1/(Prime[k] Log[Prime[k]]^2), {k, 1, 4999}], 40] + "
+                 "NSum[1/(Prime[k] Log[Prime[k]]^2), {k, 5000, Infinity}, WorkingPrecision -> 30]",
+                 1e-26);
+    ASSERT_CLOSE("NSum[1/(Prime[k] Log[Prime[k]]^2), {k, 1, Infinity}]",
+                 "1.52097043993950086346142862862", 1e-14);
+    ASSERT_CLOSE("NSum[1/(Prime[k]^2 Log[Prime[k]]), {k, 1, Infinity}]",
+                 "N[Sum[1/(Prime[k]^2 Log[Prime[k]]), {k, 1, 999}], 30] + "
+                 "NSum[1/(Prime[k]^2 Log[Prime[k]]), {k, 1000, Infinity}]", 1e-14);
+    /* a mixture with a power term */
+    ASSERT_CLOSE("NSum[1/(Prime[k] Log[Prime[k]]) + 1/Prime[k]^2, {k, 1, Infinity}]",
+                 "1.63661632335126086856965800392 + 0.452247420041065498506543364832", 1e-14);
+}
+
+/* An arithmetic summand the closed forms cannot take is extrapolated, and the
+ * extrapolation's own error describes the transform, not the sum: on a tail
+ * like 1/Log[k]^2 both extrapolations are biased alike.  The error is now
+ * checked against an independent estimate, the head summed plus the tail of
+ * the prime number theorem's second-order model integrated, and is at least
+ * their difference when that exceeds the model's own uncertainty.  References:
+ * the sum to k = 10^6 plus the model's tail from there (its uncertainty
+ * ~1e-5): 1/(Prime[k] Log[k]^2) from 2 is 1.11336, 1/(k Log[Prime[k]]^2) is
+ * 3.05113.  At a goal of 10^-2.4 the old error (0.0029, 0.0103 for true errors
+ * of 0.011, 0.11) passed silently. */
+static void test_arith_tail_honest(void) {
+    const char* calls[][2] = {
+        { "NSum[1/(Prime[k] Log[k]^2), {k, 2, Infinity}, AccuracyGoal -> 2.4, "
+          "PrecisionGoal -> Infinity]", "1.11336" },
+        { "NSum[1/(k Log[Prime[k]]^2), {k, 1, Infinity}, AccuracyGoal -> 1.5, "
+          "PrecisionGoal -> Infinity]", "3.05113" },
+    };
+    const double tol[] = { 0.004, 0.03 };
+    for (size_t i = 0; i < 2; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Quiet[Check[If[Abs[%s - %s] < %g, w22ok, w22bad], w22warned]]",
+                 calls[i][0], calls[i][1], tol[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "w22bad") != 0, "%s: silently off by more than its goal",
+                   calls[i][0]);
+        free(s);
+    }
+}
+
 /* Step-function and digit-length summands (nsum_blocks.c).  A summand defined
  * through Round[n] has values off the integers but is a staircase there, so
  * Euler–Maclaurin saw the jumps: 1/Round[n]^2 came back 1.62533 (Pi^2/6 =
@@ -1018,6 +1076,8 @@ int main(void) {
     TEST(test_prime_zeta);
     TEST(test_arithmetic_convergence);
     TEST(test_smooth_convergence);
+    TEST(test_prime_inverse_log);
+    TEST(test_arith_tail_honest);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
     TEST(test_bessel_oscillatory);

@@ -927,6 +927,29 @@ extrapolation of a non-smooth summand is no evidence of convergence.
 `VerifyConvergence -> False` skips the test.  (`NSum[1/Prime[k], ...]` used to
 return `2.41` with only `NSum::accgl`.)
 
+**Inverse powers of `Log[p]`.**  A prime summand `c p^-s Log[p]^-m` (integer
+`1 <= m <= 4`, real `s >= 1`; `s = 1` converges for every `m >= 1`) is summed
+exactly by the prime-zeta route: the tail is an integral of the prime zeta
+tail, `Σ_{p > p_K} p^-s Log[p]^-m = 1/(m-1)! ∫_s^∞ (t - s)^(m-1) P_K(t) dt`, with
+`P_K` written through `log ζ` by Möbius inversion, the Euler factors of the head
+primes integrated in closed form and `log ζ` by Clenshaw–Curtis (the pole at
+`t = 1` subtracted analytically).  `NSum[1/(Prime[k] Log[Prime[k]]), {k, 1,
+Infinity}]` is `1.636616323351261` (`1.63661632335126086856965800392` at
+`WorkingPrecision -> 30`, 1 s); it was `1.519` with a stated error of `0.013`.
+
+**Honest error of an extrapolated arithmetic sum.**  A summand no closed form
+takes (`1/(Prime[k] Log[k]^2)`, `1/(k Log[Prime[k]]^2)`) is extrapolated, and
+the disagreement of two extrapolations describes the transform, not the sum:
+on a tail like `1/Log[k]^2` both are biased alike.  For a summand in
+`Prime[k]` / `PrimePi[k]` the error is checked against an independent
+estimate: the first 2000 terms summed plus the tail of the prime number
+theorem's second-order model (`Prime[k] ~ k (Log[k] + Log[Log[k]] - 1)`,
+`PrimePi[k] ~ k/(Log[k] - 1)`) integrated; the model's uncertainty is measured
+against the first-order forms.  When the two estimates differ by more than
+that, the difference is the error reported.  `NSum[1/(Prime[k] Log[k]^2), {k,
+2, Infinity}]` is `1.1024` with an error of `0.011` (the sum is `1.11336`; the
+error claimed was `0.0029`).
+
 ### Messages
 
 | Message | When |

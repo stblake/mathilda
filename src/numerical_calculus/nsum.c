@@ -2519,10 +2519,17 @@ static bool ns_intseq_term(void* ud, const mpz_t n, mpfr_t out) {
  * with the smaller honest error is returned, with NSum::accgl if it still
  * misses the goal.  Before this route, Sum 1/(n IntegerLength[n]^2) came back
  * as 3.32572 (true 4.32597) and 1/Round[n]^2 as 1.62533 (Pi^2/6 = 1.64493). */
+static bool ns_arith_tail_estimate(NsCtx* c, double _Complex* est, double* delta);
+static double ns_arith_tail_spread(Expr* value, double _Complex est, double delta);
+
 static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
     Expr* ob = NULL;
     double eb = INFINITY;
     int levels = 0;
+    /* an arithmetic summand's tail model checks every estimate below */
+    double _Complex t_est = 0;
+    double t_delta = 0.0;
+    bool t_model = ns_arith_tail_estimate(c, &t_est, &t_delta);
 #ifdef USE_MPFR
     double di;
     if (c->imin->type == EXPR_INTEGER && c->imin->data.integer >= 1
@@ -2551,6 +2558,7 @@ static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
              * (it decays like 1/k or slower that far out): the value stands,
              * claiming no digits. */
             eb = isfinite(e) ? e : ns_expr_mag(ob);
+            if (t_model) eb = fmax(eb, ns_arith_tail_spread(ob, t_est, t_delta));
         }
         mpfr_clears(v, zero, (mpfr_ptr)0);
         mpz_clear(n0);
@@ -2573,6 +2581,7 @@ static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
     if (ob) g_ns_quiet++;
     Expr* ow = ns_wynn_nonsmooth(c, o, &ew);
     if (ob) g_ns_quiet--;
+    if (ow && t_model) ew = fmax(ew, ns_arith_tail_spread(ow, t_est, t_delta));
     Expr* out;
     double err;
     if (ow && (!ob || ew < eb)) { out = ow; err = ew; expr_free(ob); }
@@ -3893,6 +3902,123 @@ static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* fo
 }
 
 /* ------------------------------------------------------------------ *
+ *  A tail model for the error of an extrapolated arithmetic sum       *
+ * ------------------------------------------------------------------ *
+ *
+ * The integer-only route's error is the disagreement of two extrapolations
+ * (or the block engine's own estimate), and both describe the transform, not
+ * the sum: on a tail decaying like a power of 1/Log[k] -- the slowest a
+ * convergent prime sum can -- every extrapolation is biased the same way, and
+ * 1/(Prime[k] Log[Prime[k]]) was 1.519 "with error 0.013" for 1.6366.  An
+ * independent estimate is S_n + M_n: the first n terms summed and the rest
+ * from a smooth model of the summand, integrated,
+ *     M_n = Int_(n + 1/2)^Infinity model(x) dx,
+ * with the prime number theorem's second-order forms Prime[k] ~ k (Log[k] +
+ * Log[Log[k]] - 1) (Cipolla) and PrimePi[k] ~ k/(Log[k] - 1).  The model is
+ * not exact, and the size of its uncertainty is measured by the first-order
+ * forms k Log[k] and k/Log[k]: delta = |M_n - M'_n| (the second-order error
+ * is smaller by about a factor Log[k]).  When the two estimates of the sum
+ * differ by more than delta, the difference is the honest error. */
+#define NS_TAIL_HEAD 2000
+
+/* e with Prime[var], PrimePi[var] -> their model in the symbol x and var ->
+ * x; NULL if any other arithmetic head of var occurs.  Unevaluated. */
+static Expr* ns_ar_tail_model(const Expr* e, const char* var, const char* x, bool crude) {
+    if (e->type == EXPR_SYMBOL) {
+        if (e->data.symbol.name == var) return expr_new_symbol(x);
+        return expr_copy((Expr*)e);
+    }
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (ns_ar_head(e) && ns_mentions_name(e, var)) {
+        Expr* m = NULL;
+        NsArKind kind = ns_ar_kind(e, var, &m);
+        expr_free(m);
+        if (kind != NS_AR_ASYM) return NULL;
+        Expr* lx = ns_mk1("Log", expr_new_symbol(x));
+        if (e->data.function.head->data.symbol.name == SYM_Prime)
+            return ns_mk2("Times", expr_new_symbol(x),
+                          crude ? lx : ns_mk2("Plus", lx, ns_mk2("Plus",
+                                       ns_mk1("Log", ns_mk1("Log", expr_new_symbol(x))),
+                                       expr_new_integer(-1))));
+        return ns_mk2("Times", expr_new_symbol(x),
+                      ns_mk2("Power", crude ? lx : ns_mk2("Plus", lx, expr_new_integer(-1)),
+                             expr_new_integer(-1)));
+    }
+    Expr* nh = ns_ar_tail_model(e->data.function.head, var, x, crude);
+    if (!nh) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        a[i] = ns_ar_tail_model(e->data.function.args[i], var, x, crude);
+        if (!a[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(a[j]);
+            free(a);
+            expr_free(nh);
+            return NULL;
+        }
+    }
+    Expr* out = expr_new_function(nh, a, n);
+    free(a);
+    return out;
+}
+
+/* Int_lo^Infinity of the model (quiet, CPU-bounded), or false. */
+static bool ns_ar_tail_integral(const Expr* body, const char* var, double lo, bool crude,
+                                double* out) {
+    const char* x = intern_symbol("NSum`Private`x$");
+    Expr* m = ns_ar_tail_model(body, var, x, crude);
+    if (!m) return false;
+    Expr* it[3] = { expr_new_symbol(x), expr_new_real(lo), expr_new_symbol(SYM_Infinity) };
+    Expr* ni = ns_mk2("NIntegrate", m, expr_new_function(expr_new_symbol(SYM_List), it, 3));
+    Expr* tc = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+        ni, expr_new_integer(2), expr_new_symbol(intern_symbol("$Failed")) }, 3);
+    double _Complex z;
+    bool ok = ns_const_machine(tc, &z) && isfinite(creal(z)) && fabs(cimag(z)) <= 1e-12 * fabs(creal(z));
+    if (ok) *out = creal(z);
+    return ok;
+}
+
+/* The independent estimate S_n + M_n of the sum, and the model's uncertainty
+ * delta; false when the summand has no such model. */
+static bool ns_arith_tail_estimate(NsCtx* c, double _Complex* est, double* delta) {
+    double di, lo;
+    if (!c->bind || !c->bind->name || !ns_ar_mentions(c->body, c->bind->name) ||
+        !ns_to_double_real(c->di, &di) || di != 1.0 || !ns_to_double_real(c->imin, &lo))
+        return false;
+    const char* var = c->bind->name;
+    long J = NS_TAIL_HEAD;
+    if (lo < 1000.0) J += (long)(1000.0 - lo);
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    NsCSum acc;
+    ns_csum_init(&acc);
+    bool ok = true;
+    for (long j = 0; ok && j < J; j++) {
+        double _Complex t;
+        ok = ns_term_machine(c, j, &t) && isfinite(creal(t)) && isfinite(cimag(t));
+        if (ok) ns_csum_add(&acc, t);
+    }
+    double M = 0.0, Mc = 0.0;
+    ok = ok && ns_ar_tail_integral(c->body, var, lo + (double)J - 0.5, false, &M) &&
+         ns_ar_tail_integral(c->body, var, lo + (double)J - 0.5, true, &Mc);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    if (!ok) return false;
+    *est = ns_csum_value(&acc) + M;
+    *delta = fabs(M - Mc);
+    return true;
+}
+
+/* The error a value of the sum must at least carry: its distance from the
+ * independent estimate when that exceeds the model's uncertainty, else 0. */
+static double ns_arith_tail_spread(Expr* value, double _Complex est, double delta) {
+    double _Complex v;
+    if (!value || !ns_to_complex(value, &v)) return 0.0;
+    double d = cabs(v - est);
+    return d > delta ? d : 0.0;
+}
+
+/* ------------------------------------------------------------------ *
  *  Convergence of a smooth summand, decided symbolically              *
  * ------------------------------------------------------------------ *
  *
@@ -4176,10 +4302,13 @@ static void ns_pz_tail(mpfr_t out, const mpfr_t s, const long* pr, long K, long 
  * its exponential, and the logarithm from the recurrence
  *     j b_j z_0 = j z_j - sum_(i=1)^(j-1) i b_i z_(j-i). */
 #define NS_PZ_MAX_LOGPOW 16
+static bool ns_pz_tail_invlog(mpfr_t out, const mpfr_t s0, int m, const long* pr, long K,
+                              long wp);
 static bool ns_pz_tail_log(mpfr_t out, const mpfr_t s, int m, const long* pr, long K,
                            long wp) {
     if (m == 0) { ns_pz_tail(out, s, pr, K, wp); return true; }
-    if (m < 0 || m > NS_PZ_MAX_LOGPOW) return false;
+    if (m < 0) return ns_pz_tail_invlog(out, s, -m, pr, K, wp);
+    if (m > NS_PZ_MAX_LOGPOW) return false;
     mpfr_prec_t P = (mpfr_prec_t)(wp + 8 * m);
     int len = m + 1;
     mpfr_t z[NS_PZ_MAX_LOGPOW + 1], b[NS_PZ_MAX_LOGPOW + 1], fc[NS_PZ_MAX_LOGPOW + 1],
@@ -4264,6 +4393,195 @@ static bool ns_pz_tail_log(mpfr_t out, const mpfr_t s, int m, const long* pr, lo
     return ok;
 }
 
+/* sum over the primes above pr[K-1] of p^-s0 Log[p]^-m, real s0 >= 1, integer
+ * m >= 1 (s0 = 1 included: sum 1/(p Log[p]) converges), into out (absolute
+ * error ~2^-(wp - 8)); false when it cannot be computed.
+ *
+ * The extrapolation of partial sums has no model for such a tail -- it decays
+ * like 1/Log[p_K]^m, the slowest a convergent prime sum can, and its partial
+ * sums are irregular -- so NSum[1/(Prime[k] Log[Prime[k]])] came back 1.519
+ * with a stated error of 0.013 (the sum is 1.63661632335126...).  The tail is
+ * an integral of the prime zeta tail instead: from
+ *     Int_s0^Infinity (t - s0)^(m-1) e^(-t L) dt = (m-1)! L^-m e^(-s0 L),
+ * L = Log[p], summed over p > p_K (Tonelli: every term is positive),
+ *     sum_(p > p_K) p^-s0 Log[p]^-m
+ *         = 1/(m-1)! Int_s0^Infinity (t - s0)^(m-1) P_K(t) dt,
+ * and with P_K(t) = sum_n mu(n)/n F(n t), F = log zeta_K, x = n t,
+ *     = 1/(m-1)! sum_n mu(n) n^(-1-m) J_n,
+ *     J_n = Int_(a_n)^Infinity (x - a_n)^(m-1) F(x) dx,   a_n = n s0.
+ * J_n ~ q^(-a_n) (q = pr[K], the first tail prime), so the n-sum stops where
+ * that clears the budget.  F = log zeta + sum_(p <= p_K) log(1 - p^-x), and
+ * the Euler factors integrate in closed form,
+ *     Int_a^Infinity (x - a)^(m-1) log(1 - p^-x) dx
+ *         = -(m-1)! sum_(j >= 1) p^(-j a) / (j (j Log[p])^m),
+ * a series in p^-a; so the only quadrature is of log zeta(x), one zeta value
+ * per node.  The parts are each O(1) while J_n is ~q^(-a_n): the cancellation
+ * is of absolute size only and costs nothing at an absolute budget.  One
+ * sweep of log zeta over the segments [j s0, (j + 1) s0] (j <= N) and then in
+ * chunks of NS_PZ_IL_CHUNK out to where log zeta(x) ~ 2^-x clears the budget
+ * gives every Z_n = Int_(a_n)^Infinity (x - a_n)^(m-1) log zeta, through the
+ * moments Int x^i log zeta of each piece ((x - a)^(m-1) expanded, with guard
+ * bits for the expansion's cancellation).  At x = 1 (s0 = 1) log zeta has
+ * the pole's -Log[x - 1], integrable: that segment integrates the analytic
+ * Log[(x - 1) zeta(x)] and adds Int_1^2 x^i (-Log[x - 1]) dx
+ * = sum_r Binomial[i, r]/(r + 1)^2 exactly.  Clenshaw-Curtis on each piece,
+ * tanh-sinh where it does not settle. */
+#define NS_PZ_MAX_INVLOG 4
+#define NS_PZ_IL_CHUNK   16
+
+typedef struct { int pw; bool reg; } NsPzZ;
+
+/* x^pw log zeta(x), or x^pw log((x - 1) zeta(x)) when reg (= 0 at x = 1). */
+static bool ns_pz_logzeta(void* vc, const mpfr_t x, mpfr_t out_re, mpfr_t out_im) {
+    const NsPzZ* c = (const NsPzZ*)vc;
+    mpfr_set_ui(out_im, 0, MPFR_RNDN);
+    int c1 = mpfr_cmp_ui(x, 1);
+    if (c1 < 0 || (c1 == 0 && !c->reg)) return false;
+    mpfr_prec_t P = mpfr_get_prec(out_re);
+    if (c1 == 0) {
+        mpfr_set_ui(out_re, 0, MPFR_RNDN);               /* (x - 1) zeta(x) -> 1 */
+        return true;
+    }
+    mpfr_t z, u;
+    mpfr_inits2(P, z, u, (mpfr_ptr)0);
+    if (!flint_zeta_jet_mpfr(&z, 1, x))        /* arb's zeta, several times MPFR's speed */
+        mpfr_zeta(z, x, MPFR_RNDN);
+    if (c->reg) {
+        mpfr_sub_ui(u, x, 1, MPFR_RNDN);
+        mpfr_mul(z, z, u, MPFR_RNDN);
+    }
+    mpfr_log(out_re, z, MPFR_RNDN);
+    for (int i = 0; i < c->pw; i++) mpfr_mul(out_re, out_re, x, MPFR_RNDN);
+    bool ok = mpfr_number_p(out_re);
+    mpfr_clears(z, u, (mpfr_ptr)0);
+    return ok;
+}
+
+/* Int_a^b x^i log zeta(x) (or its regularised form) into out, to an absolute
+ * tol. */
+static bool ns_pz_il_piece(mpfr_t out, const mpfr_t a, const mpfr_t b, int i, bool reg,
+                           long bits, mpfr_srcptr tol, CcCache* cache) {
+    NsPzZ ctx = { i, reg };
+    mpfr_t im;
+    mpfr_init2(im, (mpfr_prec_t)bits);
+    double err;
+    bool got = ccquad_mpfr(ns_pz_logzeta, &ctx, a, b, bits, 0.0, tol, cache, out, im, &err);
+    if (!got)
+        got = denint_tanhsinh_mpfr_abs(ns_pz_logzeta, &ctx, a, b, bits, 0.0, tol, 12,
+                                       out, im, &err);
+    mpfr_clear(im);
+    return got && mpfr_number_p(out);
+}
+
+static bool ns_pz_tail_invlog(mpfr_t out, const mpfr_t s0, int m, const long* pr, long K,
+                              long wp) {
+    if (m < 1 || m > NS_PZ_MAX_INVLOG || mpfr_cmp_ui(s0, 1) < 0) return false;
+    double sd = mpfr_get_d(s0, MPFR_RNDN);
+    double lq = log2((double)pr[K]);
+    long N = (long)ceil(((double)wp + 16.0) / (sd * lq));   /* J_n ~ q^(-n s0) */
+    if (N < 1) N = 1;
+    double X = (double)wp + 24.0;                            /* log zeta(X) ~ 2^-X */
+    if (X < (double)(N + 1) * sd) X = (double)(N + 1) * sd;
+    long nchunk = (long)ceil((X - (double)(N + 1) * sd) / NS_PZ_IL_CHUNK);
+    if (N > 4096 || nchunk > 4096) return false;
+    long npiece = N + nchunk;                                /* pieces 1 .. npiece */
+    long bits = wp + 16 + (long)((m - 1) * log2(X + 1.0)) + 8;
+    mpfr_prec_t P = (mpfr_prec_t)bits;
+    /* M[j][i] = Int over piece j of x^i log zeta(x) */
+    mpfr_t* M = malloc(sizeof(mpfr_t) * (size_t)(npiece + 1) * (size_t)m);
+    if (!M) return false;
+    for (long q = 0; q < (npiece + 1) * m; q++) mpfr_init2(M[q], P);
+    mpfr_t a, b, tol, acc, J, t, an, w, lp, pa, pj;
+    mpfr_inits2(P, a, b, tol, acc, J, t, an, w, lp, pa, pj, (mpfr_ptr)0);
+    mpfr_set_ui(tol, 1, MPFR_RNDN);
+    mpfr_div_2si(tol, tol, (long)wp + 12, MPFR_RNDN);
+    CcCache* cache = ccquad_cache_new(bits);
+    bool ok = cache != NULL;
+    for (long j = 1; ok && j <= npiece; j++) {
+        if (j <= N) {
+            mpfr_mul_ui(a, s0, (unsigned long)j, MPFR_RNDN);
+            mpfr_mul_ui(b, s0, (unsigned long)(j + 1), MPFR_RNDN);
+        } else {
+            mpfr_mul_ui(a, s0, (unsigned long)(N + 1), MPFR_RNDN);
+            mpfr_add_ui(a, a, (unsigned long)((j - N - 1) * NS_PZ_IL_CHUNK), MPFR_RNDN);
+            mpfr_add_ui(b, a, NS_PZ_IL_CHUNK, MPFR_RNDN);
+        }
+        bool singular = mpfr_cmp_ui(a, 1) == 0;
+        for (int i = 0; ok && i < m; i++) {
+            mpfr_ptr Mi = M[j * m + i];
+            ok = ns_pz_il_piece(Mi, a, b, i, singular, bits, tol, cache);
+            if (ok && singular) {
+                /* + Int_1^2 x^i (-Log[x - 1]) dx = sum_r Binomial[i, r]/(r + 1)^2 */
+                long binom = 1;
+                for (int r = 0; r <= i; r++) {
+                    if (r > 0) binom = binom * (i - r + 1) / r;
+                    mpfr_set_si(t, binom, MPFR_RNDN);
+                    mpfr_div_ui(t, t, (unsigned long)((r + 1) * (r + 1)), MPFR_RNDN);
+                    mpfr_add(Mi, Mi, t, MPFR_RNDN);
+                }
+            }
+        }
+    }
+    /* tail = 1/(m-1)! sum_n mu(n) n^(-1-m) (Z_n + E_n) */
+    mpfr_set_ui(acc, 0, MPFR_RNDN);
+    for (long n = 1; ok && n <= N; n++) {
+        int mu = ns_pz_moebius(n);
+        if (mu == 0) continue;
+        mpfr_mul_ui(an, s0, (unsigned long)n, MPFR_RNDN);          /* a_n */
+        /* Z_n = sum_i C(m-1, i) (-a_n)^(m-1-i) sum_(j >= n) M[j][i] */
+        mpfr_set_ui(J, 0, MPFR_RNDN);
+        for (int i = 0; i < m; i++) {
+            mpfr_set_ui(t, 1, MPFR_RNDN);
+            for (int r = 0; r < m - 1 - i; r++) mpfr_mul(t, t, an, MPFR_RNDN);
+            if ((m - 1 - i) & 1) mpfr_neg(t, t, MPFR_RNDN);
+            long binom = 1;
+            for (int r = 1; r <= i; r++) binom = binom * (m - 1 - i + r) / r;
+            mpfr_mul_si(t, t, binom, MPFR_RNDN);
+            mpfr_set_ui(w, 0, MPFR_RNDN);
+            for (long j = n; j <= npiece; j++) mpfr_add(w, w, M[j * m + i], MPFR_RNDN);
+            mpfr_mul(t, t, w, MPFR_RNDN);
+            mpfr_add(J, J, t, MPFR_RNDN);
+        }
+        /* E_n = -(m-1)! sum_(p <= p_K) sum_j p^(-j a_n) / (j (j Log[p])^m) */
+        mpfr_set_ui(w, 0, MPFR_RNDN);
+        for (long i = 0; i < K; i++) {
+            double l2p = log2((double)pr[i]);
+            if ((double)n * sd * l2p > (double)bits + 8.0) break;
+            mpfr_set_ui(lp, (unsigned long)pr[i], MPFR_RNDN);
+            mpfr_log(lp, lp, MPFR_RNDN);
+            mpfr_set_ui(pa, (unsigned long)pr[i], MPFR_RNDN);
+            mpfr_neg(t, an, MPFR_RNDN);
+            mpfr_pow(pa, pa, t, MPFR_RNDN);                         /* p^-a_n */
+            mpfr_set(pj, pa, MPFR_RNDN);
+            for (long jj = 1; (double)jj * (double)n * sd * l2p <= (double)bits + 8.0; jj++) {
+                mpfr_set(t, pj, MPFR_RNDN);
+                for (int r = 0; r < m; r++) {
+                    mpfr_div(t, t, lp, MPFR_RNDN);
+                    mpfr_div_ui(t, t, (unsigned long)jj, MPFR_RNDN);
+                }
+                mpfr_div_ui(t, t, (unsigned long)jj, MPFR_RNDN);
+                mpfr_add(w, w, t, MPFR_RNDN);
+                mpfr_mul(pj, pj, pa, MPFR_RNDN);
+            }
+        }
+        for (int r = 2; r < m; r++) mpfr_mul_ui(w, w, (unsigned long)r, MPFR_RNDN);
+        mpfr_sub(J, J, w, MPFR_RNDN);
+        for (int r = 0; r < m + 1; r++) mpfr_div_ui(J, J, (unsigned long)n, MPFR_RNDN);
+        if (mu < 0) mpfr_neg(J, J, MPFR_RNDN);
+        mpfr_add(acc, acc, J, MPFR_RNDN);
+    }
+    if (ok) {
+        for (int r = 2; r < m; r++) mpfr_div_ui(acc, acc, (unsigned long)r, MPFR_RNDN);
+        mpfr_set(out, acc, MPFR_RNDN);
+        ok = mpfr_number_p(out);
+    }
+    if (cache) ccquad_cache_free(cache);
+    mpfr_clears(a, b, tol, acc, J, t, an, w, lp, pa, pj, (mpfr_ptr)0);
+    for (long q = 0; q < (npiece + 1) * m; q++) mpfr_clear(M[q]);
+    free(M);
+    return ok;
+}
+
 /* A numeric Expr's parts at wp bits (numericalized first). */
 static bool ns_pz_value(const Expr* e, long wp, mpfr_t re, mpfr_t im) {
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = wp;
@@ -4279,15 +4597,16 @@ static void ns_pz_free_terms(Expr** c, mpfr_t* s, int n) {
     for (int k = 0; k < n; k++) { expr_free(c[k]); mpfr_clear(s[k]); }
 }
 
-/* Log[p]^m (m a positive machine integer; Log[p] itself is m = 1): m, else 0. */
+/* Log[p]^m (m a nonzero machine integer, -NS_PZ_MAX_INVLOG <= m <=
+ * NS_PZ_MAX_LOGPOW; Log[p] itself is m = 1): m, else 0. */
 static int ns_pz_logpow(const Expr* f, const char* p) {
     const Expr* base = f;
     int m = 1;
     if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
         f->data.function.head->data.symbol.name == SYM_Power && f->data.function.arg_count == 2) {
         const Expr* e = f->data.function.args[1];
-        if (e->type != EXPR_INTEGER || e->data.integer < 1 ||
-            e->data.integer > NS_PZ_MAX_LOGPOW)
+        if (e->type != EXPR_INTEGER || e->data.integer == 0 ||
+            e->data.integer < -NS_PZ_MAX_INVLOG || e->data.integer > NS_PZ_MAX_LOGPOW)
             return 0;
         m = (int)e->data.integer;
         base = f->data.function.args[0];
@@ -4328,7 +4647,7 @@ static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, int* 
         for (size_t j = 0; j < nf && ok; j++) {
             const Expr* f = fs[j];
             int ml = mlog == 0 ? ns_pz_logpow(f, p) : 0;
-            if (ml > 0) {
+            if (ml != 0) {
                 mlog = ml;
             } else if (!ex && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
                 f->data.function.head->data.symbol.name == SYM_Power &&
@@ -4348,7 +4667,8 @@ static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, int* 
              mpfr_zero_p(im);
         if (ok) {
             mpfr_neg(s[n], s[n], MPFR_RNDN);
-            ok = mpfr_cmp_ui(s[n], 1) > 0;             /* a convergent term only */
+            /* a convergent term only: s > 1, or s = 1 with a Log[p]^-m factor */
+            ok = mpfr_cmp_ui(s[n], 1) > 0 || (mlog < 0 && mpfr_cmp_ui(s[n], 1) == 0);
         }
         mpfr_clear(im);
         if (!ok) {
