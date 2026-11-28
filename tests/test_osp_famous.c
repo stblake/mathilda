@@ -209,11 +209,12 @@ void test_pfq_classical_sums() {
     /* Dixon */
     assert_num_eq("HypergeometricPFQ[{1/2, 1/2, 1/2}, {1, 1}, 1]",
                   "Gamma[5/4] Gamma[1]^2 Gamma[1/4]/(Gamma[3/2] Gamma[3/4]^2 Gamma[1/2])");
-    /* Dougall, symbolic; the divergent all-1/2 set stays unevaluated */
+    /* Dougall, symbolic; the all-1/2 set is divergent (terms ~ 4/(Pi^2 n), all positive), so
+       it is never given Dougall's finite value: since v0.6856 the z = 1 rule returns Infinity */
     assert_true("HypergeometricPFQ[{a, 1 + a/2, b, c, d}, {a/2, 1 + a - b, 1 + a - c, 1 + a - d}, 1] === "
                 "Gamma[1 + a - b] Gamma[1 + a - c] Gamma[1 + a - d] Gamma[1 + a - b - c - d]/"
                 "(Gamma[1 + a] Gamma[1 + a - c - d] Gamma[1 + a - b - d] Gamma[1 + a - b - c])");
-    assert_true("Head[HypergeometricPFQ[{1/2, 5/4, 1/2, 1/2, 1/2}, {1/4, 1, 1, 1}, 1]] === HypergeometricPFQ");
+    assert_true("HypergeometricPFQ[{1/2, 5/4, 1/2, 1/2, 1/2}, {1/4, 1, 1, 1}, 1] === Infinity");
     /* Ramanujan's quarter series (Dougall at z = -1 is not a theorem: the Sum route closes it) */
     assert_num_eq("Sum[(-1)^n (4 n + 1) Pochhammer[1/2, n]^3/n!^3, {n, 0, Infinity}]", "2/Pi");
 }
