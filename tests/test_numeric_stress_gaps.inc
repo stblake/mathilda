@@ -81,13 +81,6 @@
 { "Gamma@-10^25", "overflows; declines as unevaluated on one path and ComplexInfinity on the other" },
 { "Gamma@10^20/3", "overflows; declines as unevaluated on one path and ComplexInfinity on the other" },
 
-/* Beta — Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first */
-{ "Beta@2^53", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
-{ "Beta@10^20", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
-{ "Beta@2^53+1", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
-{ "Beta@pi-digits", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
-{ "Beta@10^25", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
-{ "Beta@10^40", "Beta[n, 2] = 1/(n(n+1)) via Pochhammer, which overflows first" },
 
 /* PolyLog — no large-|z| continuation implemented; stays unevaluated */
 
