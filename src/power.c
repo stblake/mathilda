@@ -36,11 +36,16 @@ void mth_csqrt_machine(double x, double y, double* re, double* im) {
     *im = cimag(r);
 }
 
+static bool is_real_number(Expr* e);
+
 /* Strict-positive constant predicate. Returns true for positive integer/
- * rational/real, Pi, E, and Power[B, integer] where B is one of those
- * (covers Sqrt[2], Pi^2, etc. as factors). Used by the rational-exponent
- * Times-base distribution to gate when the base may be cleanly split
- * into "imaginary part" and "positive part" pieces. */
+ * rational/real, Pi, E, and Power[B, r] where B is one of those and r is a
+ * real NUMBER (covers Sqrt[2], Pi^2, E^(1/3), etc. as factors). Used by the
+ * rational-exponent Times-base distribution to gate when the base may be
+ * cleanly split into "imaginary part" and "positive part" pieces.  A symbolic
+ * exponent is not real: E^a is positive only for real a, and for a = 3 I it
+ * lies in the second quadrant, so Sqrt[I E^a] is not (-1)^(1/4) Sqrt[E^a]
+ * (the two differ in sign there). */
 static bool is_known_positive_pwr(Expr* e) {
     if (e->type == EXPR_INTEGER) return e->data.integer > 0;
     if (e->type == EXPR_BIGINT)  return mpz_sgn(e->data.bigint) > 0;
@@ -56,7 +61,8 @@ static bool is_known_positive_pwr(Expr* e) {
         e->data.function.head->type == EXPR_SYMBOL &&
         e->data.function.head->data.symbol.name == SYM_Power &&
         e->data.function.arg_count == 2) {
-        return is_known_positive_pwr(e->data.function.args[0]);
+        return is_real_number(e->data.function.args[1]) &&
+               is_known_positive_pwr(e->data.function.args[0]);
     }
     return false;
 }

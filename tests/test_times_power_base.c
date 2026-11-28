@@ -85,6 +85,21 @@ static void test_compare_order_trig(void) {
     assert_eval_eq("Sin[ArcSin[z]] + Cos[ArcCos[z]] + Sinh[ArcSinh[z]]", "3 z", 0);
 }
 
+/* A factor of a Times base comes out of a rational power only when it is
+ * positive.  E^a with a symbolic exponent is positive only for real a: at
+ * a = 3 I, I E^a is in the third quadrant, Sqrt[I E^a] = 1.31 - 1.51 I and
+ * (-1)^(1/4) Sqrt[E^a] = -1.31 + 1.51 I.  Real-exponent powers of positive
+ * constants still split. */
+static void test_symbolic_exponent_power_is_not_positive(void) {
+    assert_eval_eq("Sqrt[I E^a]", "Sqrt[I E^a]", 0);
+    assert_eval_eq("Sqrt[-E^a]", "Sqrt[-E^a]", 0);
+    assert_eval_eq("(I E^a)^(1/3)", "(I E^a)^(1/3)", 0);
+    assert_eval_eq("Sqrt[(I/2) E^(-I x)]", "Sqrt[(1/2*I) E^(-I x)]", 0);
+    /* a real exponent keeps the split */
+    assert_eval_eq("Sqrt[-E^2]", "I E", 0);
+    assert_eval_eq("Sqrt[I Pi]", "(-1)^(1/4) Sqrt[Pi]", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -93,6 +108,7 @@ int main(void) {
     TEST(test_collected_product_is_recollected);
     TEST(test_exact_integer_powers);
     TEST(test_compare_order_trig);
+    TEST(test_symbolic_exponent_power_is_not_positive);
     printf("All Times power-base tests passed.\n");
     return 0;
 }
