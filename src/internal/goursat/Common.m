@@ -141,6 +141,16 @@ solveIdentity[expr_, unknowns_List, t_] := Module[{eqs, A, b, z, s},
   s = linSolve[A, b];
   Thread[unknowns -> s]];
 
+(* Adjugate of a square matrix (no division): closed forms up to 3 x 3, the   *)
+(* cofactor expansion beyond (the multiplication matrix of y^4 = R).          *)
+adjN[M_] := Switch[Length[M],
+  1, {{1}},
+  2, {{M[[2, 2]], -M[[1, 2]]}, {-M[[2, 1]], M[[1, 1]]}},
+  3, adj3[M],
+  _, Table[(-1)^(i + j) detN[Drop[M, {j}, {i}]], {i, Length[M]}, {j, Length[M]}]];
+detN[M_] := If[Length[M] == 1, M[[1, 1]],
+  Expand[Sum[(-1)^(1 + j) M[[1, j]] detN[Drop[M, {1}, {j}]], {j, Length[M]}]]];
+
 (* Adjugate of a 3 x 3 matrix (no division). *)
 adj3[{{a_, b_, c_}, {d_, e_, f_}, {g_, h_, i_}}] :=
   {{e i - f h, c h - b i, b f - c e},
@@ -207,7 +217,18 @@ normalizeCoeffs[E0_, R_, t_, y_, n_] := Module[{E1, num, den, red, nv, dv, M, c}
      {i, 0, n - 1}, {j, 0, n - 1}];
   If[den === 1 || FreeQ[den, y],
     gK /@ (nv/den),
-    gK /@ linSolve[Map[gK, M, {2}], nv]]];
+    (* den is invertible in the field Q(t)[y]/(y^n - R): Cramer's rule by the  *)
+    (* adjugate, in polynomial arithmetic, one canonicalisation per entry.     *)
+    (* LinearSolve's elimination over Q(t)(constants) canonicalised every       *)
+    (* intermediate: 30-47 s for a back-substituted second-level logarithm      *)
+    (* argument over Q(Sqrt[3], Sqrt[707], 22^(1/3)) (stress_2026                *)
+    (* cbrt-second-level #20), against 4 s this way (the whole case: 114 CPU s  *)
+    (* -> 16 s).                                                               *)
+    Module[{Mx = Map[Expand, M, {2}], ad, dt},
+      ad = Map[Expand, adjN[Mx], {2}];
+      dt = Expand[Mx[[1]].ad[[All, 1]]];
+      If[isZero[dt], ggInternal["normalize: denominator is a zero divisor"]];
+      gK /@ (Expand[ad.nv]/dt)]]];
 
 (* Heads that mark a transcendental (non-algebraic) term of an antiderivative. *)
 transcendentalQ[e_] := !FreeQ[e, _Log | _ArcTan | _ArcTanh | _ArcCot | _ArcCoth |

@@ -419,6 +419,25 @@ static void test_verifier_rootsum_denominator(void) {
              "{True, True, False}");
 }
 
+static void test_normalize_adjugate(void) {
+    /* y in a denominator is inverted in Q(t)[y]/(y^n - R) by the adjugate of
+     * the multiplication matrix (Cramer), n = 3 and the cofactor path n = 4 */
+    check_eq("With[{c = GeneralisedGoursat`GoursatNormalize[1/(1 + t y + y^3), t^4 + 3, t, y, 4]},"
+             " {FreeQ[Denominator[Together[c]], y],"
+             "  GeneralisedGoursat`GoursatNormalize[c (1 + t y + y^3), t^4 + 3, t, y, 4]}]",
+             "{True, 1}");
+    /* a back-substituted second-level logarithm argument over
+     * Q(Sqrt[3], Sqrt[707], 22^(1/3)) (stress_2026 cbrt-second-level #20):
+     * LinearSolve's elimination took 30-47 s on it */
+    check_eq("Module[{a, c}, a = (162 Sqrt[707] - 9 22^(1/3) Sqrt[707] - 22^(2/3) Sqrt[707]"
+             " + (707 (-108 + 54 t^3))/((2 + t^3) (9 - (18 t y)/(2 + t^3))))/"
+             "(Sqrt[707] (-9 Sqrt[3] 22^(1/3) + Sqrt[3] 22^(2/3)));"
+             " c = Internal`CPUTimeConstrained[GeneralisedGoursat`GoursatNormalize[a, t^3 + 2, t, y, 3], 20, $Failed];"
+             " {c =!= $Failed, FreeQ[Denominator[Together[c]], y],"
+             "  PossibleZeroQ[(c - a) /. y -> (t^3 + 2)^(1/3)]}]",
+             "{True, True, True}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -439,6 +458,7 @@ int main(void) {
     TEST(test_parametric);
     TEST(test_thirdkind_cbrt);
     TEST(test_verifier_rootsum_denominator);
+    TEST(test_normalize_adjugate);
 
     printf("All Integrate GeneralisedGoursat tests passed!\n");
     return 0;

@@ -136,7 +136,8 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
                              cbrtSecondLevel[Fres, R, t, y, k]];
     AppendTo[log, <|"secondLevel" -> sub["Status"], "PhiResidual" -> sub["Residual"]|>];
     If[sub["Status"] =!= "undecided",
-      anti = tidy[anti, R, t, y, n] + tidyArgs[sub["Antiderivative"] /. back, R, t, y, n];
+      anti = stage["tidy (second level)",
+        tidy[anti, R, t, y, n] + tidyArgs[sub["Antiderivative"] /. back, R, t, y, n]];
       If[sub["Status"] === "elementary",
         Return[mkResult["elementary", anti, 0, "zero", n, k, R, y, log], Module]];
       Return[mkResult["non-elementary", anti, gK[Fres], sub["Kind"], n, k, R, y, log], Module]]];

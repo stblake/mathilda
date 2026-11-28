@@ -62,7 +62,6 @@ invV[a_, R_, n_] := Module[{M = ConstantArray[0, {n, n}], dt, ad},
   Do[With[{k = i + j},
        M[[Mod[k, n] + 1, j + 1]] += a[[i + 1]] R^Quotient[k, n]],
      {i, 0, n - 1}, {j, 0, n - 1}];
-  If[n > 3, Return[gK /@ linSolve[Map[gK, M, {2}], constV[1, n]], Module]];
   dt = vK[Det[M]];
   ad = adjN[M];
   vK /@ (ad[[All, 1]]/dt)];
@@ -226,12 +225,6 @@ powerSums[p_, z_, K_] := Module[{d = Exponent[p, z], c, a, s},
 (* Companion matrix of the monic p (multiplication by z on 1, z, ..., z^(d-1)). *)
 companion[p_, z_] := Module[{d = Exponent[p, z], c = Reverse[allCoeffs[p, z]]},
   Table[Which[j == d, -c[[i]], i == j + 1, 1, True, 0], {i, d}, {j, d}]];
-
-(* Adjugate of a square matrix of size <= 3. *)
-adjN[M_] := Switch[Length[M],
-  1, {{1}},
-  2, {{M[[2, 2]], -M[[1, 2]]}, {-M[[2, 1]], M[[1, 1]]}},
-  3, adj3[M]];
 
 (* ---- the checks ------------------------------------------------------------- *)
 (* Is  D[anti] + rest  zero on y^n = R?  Terms whose derivative has no vector    *)
