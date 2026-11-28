@@ -854,6 +854,38 @@ static void test_block_unbounded_honest(void) {
     free(eval_str("ClearAll[f177]"));
 }
 
+/* Internal probes are silent and invisible to Check[]: the continuity and
+ * step-function tests, the term-noise derivative and the Euler-Maclaurin
+ * nodes sample the summand OFF the lattice imin + k di, where an
+ * integer-only head emits a message that is not about the user's sum
+ * (NSum[1/(n IntegerLength[n]^2)] printed IntegerLength::int for
+ * IntegerLength[1.5], and Check returned its failure branch for a correct
+ * value).  The value, 4.32597084672048487201066701504, is the block sum
+ * sum_d (PolyGamma[0, 10^d] - PolyGamma[0, 10^(d-1)])/d^2 (Log[10] Zeta-tail
+ * past d = 40), an independent computation.  A message at a lattice term (an
+ * index 1/2 + k) is the user's and still reaches Check. */
+static void test_probe_silence(void) {
+    char* s = eval_str("Check[If[Abs[NSum[1/(n IntegerLength[n]^2), {n, 1, Infinity}]"
+                       " - 4.32597084672048487201066701504] < 10^-13, ok, bad], warned]");
+    ASSERT_MSG(strcmp(s, "ok") == 0, "1/(n IntegerLength[n]^2) direct: %s", s);
+    free(s);
+    s = eval_str("Check[If[Abs[NSum[1/(n IntegerLength[n]^2), {n, 1, Infinity},"
+                 " WorkingPrecision -> 30] - (N[Sum[(PolyGamma[0, 10^d] - PolyGamma[0, 10^(d - 1)])/d^2,"
+                 " {d, 1, 40}], 40] + N[Log[10] (Zeta[2] - HarmonicNumber[40, 2]), 40])] < 10^-27, ok, bad],"
+                 " warned]");
+    ASSERT_MSG(strcmp(s, "ok") == 0, "1/(n IntegerLength[n]^2) vs block sum: %s", s);
+    free(s);
+    s = eval_str("Check[NumberQ[NProduct[1 + 1/(n IntegerLength[n])^2, {n, 1, Infinity}]], warned]");
+    ASSERT_MSG(strcmp(s, "True") == 0, "NProduct with IntegerLength: %s", s);
+    free(s);
+    s = eval_str("Check[NumberQ[NSum[1/(n^2 IntegerLength[n]), {n, 1, Infinity}]], warned]");
+    ASSERT_MSG(strcmp(s, "True") == 0, "1/(n^2 IntegerLength[n]): %s", s);
+    free(s);
+    s = eval_str("Quiet[Check[NSum[1/(n IntegerLength[n]^2), {n, 1/2, Infinity}], warned]]");
+    ASSERT_MSG(strcmp(s, "warned") == 0, "lattice-term message must reach Check: %s", s);
+    free(s);
+}
+
 /* Bessel summands: J_nu(c n), Y_nu(c n) oscillate like e^(+-i c n), a phase the
  * symbolic split finds only through the Hankel decomposition.  Closed forms
  * from Poisson summation: sum_{n>=1} J_0(n x) = -1/2 + (1/x)(1 + 2 sum_{m >= 1,
@@ -1132,6 +1164,7 @@ int main(void) {
     TEST(test_arith_tail_honest);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
+    TEST(test_probe_silence);
     TEST(test_bessel_oscillatory);
     TEST(test_alternating_log);
     TEST(test_slow_log_tails);

@@ -904,6 +904,16 @@ working precision.  `NSum[1/k^(1 + 10^-13), {k, 1, Infinity}]` is
 `NSum::accgl`, since a tail decaying like `k^(-10^-13)` is a constant to every
 sampled model.  `NSum[1/(2 k + 1)^3, {k, 0, Infinity}]` is `7 Zeta[3]/8`.
 
+**Internal probes are silent.** Every sample OFF the summation lattice
+`imin + k di` (the continuity and step-function tests at `imin + 1/2`, the
+term-noise derivative, the Euler–Maclaurin nodes) is a probe: its messages are
+neither printed nor seen by `Check[]`. `NSum[1/(n IntegerLength[n]^2), {n, 1,
+Infinity}]` printed `IntegerLength::int` for `IntegerLength[1.5]`, and `Check`
+returned its failure branch for the correct value `4.32597084672048487...`
+(= `Σ_d (ψ(10^d) - ψ(10^(d-1)))/d^2`, checked to 30 digits). A message at a
+lattice term is the user's and still reaches `Check`
+(`NSum[1/(n IntegerLength[n]^2), {n, 1/2, Infinity}]`).
+
 **Summands that vanish at the integers.** `Sin[Pi k]` is exactly `0` at every
 integer, but its machine value there is the rounding of `Pi k`, which grows like
 `k eps`.  When every sampled term is below `1e-10` of the summand's size at

@@ -50,6 +50,7 @@
 #include "eval.h"
 #include "nc_accuracy.h"  /* shared AccuracyGoal/PrecisionGoal handling */
 #include "numeric.h"
+#include "rationalize.h"  /* internal_contains_inexact: off-lattice probes */
 #include "seqaccel.h"
 #include "nsum_blocks.h"
 #include "dequad.h"
@@ -308,6 +309,21 @@ static bool ns_ac_args_expr(const NsCtx* c, const AutoCompiled* ac, Expr* value,
 /* Evaluate `e` with the index bound to `value` (consumed). Returns the
  * numericalised result (caller frees) or NULL. */
 static Expr* ns_eval_expr_at(NsCtx* c, Expr* e, Expr* value) {
+    /* A sample OFF the summation lattice {imin + k di} is an internal probe:
+     * the continuity and step-function tests, the term-noise derivative, the
+     * Euler–Maclaurin tail-integral and contour nodes, the log substitution.
+     * The summand is not the user's term there, so nothing it says may reach
+     * the user or an enclosing Check[]: NSum[1/(n IntegerLength[n]^2), ...]
+     * printed IntegerLength::int at every continuous sample.  A lattice term
+     * is built exactly (ns_index_value) whenever imin and di are exact, so an
+     * inexact index value there is off the lattice; with an inexact imin or
+     * di every term is inexact too and the samples cannot be told apart, so
+     * they keep the arithmetic mute only. */
+    bool probe = !internal_contains_inexact(c->imin)
+              && !internal_contains_inexact(c->di)
+              && internal_contains_inexact(value);
+    unsigned long fired = probe ? mth_msg_fired_count() : 0;
+    if (probe) mth_msg_suppress_push();
     ns_bind_set(c->bind, value);
     expr_free(value);
     eval_clock_bump();
@@ -322,7 +338,23 @@ static Expr* ns_eval_expr_at(NsCtx* c, Expr* e, Expr* value) {
     Expr* raw = eval_and_free(expr_copy(e));
     Expr* num = raw ? numericalize(raw, c->spec) : NULL;
     arith_warnings_mute_pop();
+    if (probe) {
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired);
+    }
     expr_free(raw);
+    return num;
+}
+
+/* The summand at a point the caller KNOWS is a probe (value consumed): silent
+ * and invisible to Check[] even when imin or di is inexact, where
+ * ns_eval_expr_at cannot tell a probe from a term by the value alone. */
+static Expr* ns_eval_probe_at(NsCtx* c, Expr* value) {
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* num = ns_eval_expr_at(c, c->body, value);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
     return num;
 }
 
@@ -2208,7 +2240,7 @@ typedef struct {
  * at one probe is not mistaken for integer-only. */
 static bool ns_summand_numeric_at(NsCtx* c, double x) {
     double _Complex v;
-    Expr* num = ns_eval_expr_at(c, c->body, expr_new_real(x));
+    Expr* num = ns_eval_probe_at(c, expr_new_real(x));
     if (!num) return false;
     bool ok = ns_to_complex(num, &v)
               && isfinite(creal(v)) && isfinite(cimag(v));
@@ -2224,7 +2256,7 @@ static bool ns_summand_is_continuous(NsCtx* c) {
 
 /* The summand at a real machine point through the interpreter, or false. */
 static bool ns_summand_real_at(NsCtx* c, double x, double* out) {
-    Expr* num = ns_eval_expr_at(c, c->body, expr_new_real(x));
+    Expr* num = ns_eval_probe_at(c, expr_new_real(x));
     if (!num) return false;
     bool ok = ns_to_double_real(num, out) && isfinite(*out);
     expr_free(num);
@@ -2285,12 +2317,8 @@ static bool ns_term_is_noise(NsCtx* c, long k, double mag) {
     if (!ns_to_double_real(c->imin, &lo) || !ns_to_double_real(c->di, &di)) return false;
     double x = lo + (double)k * di;
     double _Complex vp, vm;
-    unsigned long fired = mth_msg_fired_count();       /* an internal probe: silent */
-    mth_msg_suppress_push();
-    Expr* np = ns_eval_expr_at(c, c->body, expr_new_real(x + 0.25));
-    Expr* nm = ns_eval_expr_at(c, c->body, expr_new_real(x - 0.25));
-    mth_msg_suppress_pop();
-    mth_msg_fired_restore(fired);
+    Expr* np = ns_eval_probe_at(c, expr_new_real(x + 0.25));
+    Expr* nm = ns_eval_probe_at(c, expr_new_real(x - 0.25));
     bool ok = np && nm && ns_to_complex(np, &vp) && ns_to_complex(nm, &vm) &&
               isfinite(cabs(vp)) && isfinite(cabs(vm));
     expr_free(np); expr_free(nm);
