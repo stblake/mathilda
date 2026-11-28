@@ -23,6 +23,8 @@ import argparse, collections, os, subprocess, sys, tempfile, json
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MATH = os.path.join(ROOT, "Mathilda")
 HERE = os.path.dirname(os.path.abspath(__file__))
+# the families whose cases are not elementary by construction (gen.m)
+RANDOM = ("random", "prandom")
 
 def run(cmd, env, timeout):
     try:
@@ -68,6 +70,11 @@ def main():
             parts = c.split("\t")
             cid, fam, f = parts[1], parts[2], parts[3]
             r = got.get(cid, dict(id=cid, fam=fam, cls="CRASH", secs=0.0, detail=""))
+            # a "not elementary" certificate (CERT) is false on a family that is
+            # elementary by construction; on the random family (random/perturb
+            # cases) it is a claim for FriCAS to check
+            if r["cls"] == "CERT" and a.family not in RANDOM:
+                r["cls"] = "FALSE_CERT"
             r["f"] = f
             results.append(r)
         os.unlink(path)
@@ -82,12 +89,8 @@ def main():
     for w, n in why.most_common(): print(f"  {n:4d}  {w}")
     slow = sorted(results, key=lambda r: -r["secs"])[:8]
     print("\nslowest:"); [print(f"  {r['secs']:7.2f}  {r['cls']:9s} {r['fam']:8s} {r['f'][:110]}") for r in slow]
-    # on the random family (mostly NOT elementary) a certificate is a claim for
-    # FriCAS to check, not a failure; on the known-elementary families it is wrong
-    hard = ("WRONG", "CRASH") if a.family in ("random", "prandom") else ("FALSE_CERT", "WRONG", "CRASH")
-    bad = [r for r in results if r["cls"] in hard]
+    bad = [r for r in results if r["cls"] in ("FALSE_CERT", "WRONG", "CRASH")]
     for r in bad: print(f"\n*** {r['cls']} {r['id']} {r['fam']}: {r['f']}\n    {r['detail'][:300]}")
-    if a.json: json.dump(results, open(a.json, "w"), indent=1)
     fail = bool(bad)
     nopen = sum(cls[k] for k in ("DECLINE", "TIMEOUT", "UNEVAL"))
     if a.max_open is not None and nopen > a.max_open:
@@ -95,6 +98,7 @@ def main():
     if a.fricas:
         n = fricas_check.check(results)
         if n["DISAGREE"]: fail = True
+    if a.json: json.dump(results, open(a.json, "w"), indent=1)
     sys.exit(1 if fail else 0)
 
 if __name__ == "__main__":

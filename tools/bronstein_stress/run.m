@@ -3,7 +3,9 @@
    and print one RESULT line per case:
      RESULT<TAB>id<TAB>fam<TAB>class<TAB>seconds<TAB>detail
    class: OK | SLOWCHECK (verified numerically, PossibleZeroQ out of time) |
-          WRONG | FALSE_CERT | DECLINE | TIMEOUT | UNEVAL.            *)
+          WRONG | CERT ("not elementary") | DECLINE | TIMEOUT | UNEVAL.
+   stress.py reads CERT as FALSE_CERT on a family that is elementary by
+   construction; on the random family it is a claim FriCAS cross-checks.  *)
 LoadModule["bronstein/Bronstein.m"];
 method = Environment["METHOD"]; If[!StringQ[method], method = "Bronstein"];
 budget = ToExpression[Environment["BUDGET"]]; If[!NumberQ[budget], budget = 30];
@@ -14,7 +16,7 @@ Do[Module[{parts = StringSplit[ln, "\t"], id, fam, f, t0, res, cls, det = ""},
    res = TimeConstrained[Quiet[If[method === "Bronstein", BronsteinIntegrate[f, x], Integrate[f, x]]], budget, $Aborted];
    Which[
      res === $Aborted, cls = "TIMEOUT",
-     ListQ[res] && First[res] === "not elementary", cls = "FALSE_CERT"; det = res[[2]],
+     ListQ[res] && First[res] === "not elementary", cls = "CERT"; det = res[[2]],
      ListQ[res], cls = "DECLINE"; det = res[[2]],
      !FreeQ[res, Integrate], cls = "UNEVAL",
      (pz = Quiet[TimeConstrained[PossibleZeroQ[D[res, x] - f], 60, $Aborted]]) === True, cls = "OK",
