@@ -345,6 +345,15 @@ static void test_power_kernel_divisors(void) {
                    " - x/Sqrt[1 - x^4]]", "0", 0);
 }
 
+/* The substitution variables u$k, y$k were numbered for the whole session, so
+ * every kernel tried interned two new symbols and the symbol table grew on
+ * every Integrate call; the counter now restarts with each top-level descent. */
+static void test_fresh_symbols_reused(void) {
+    assert_eval_leak_free("Integrate[x E^x, x]");
+    assert_eval_leak_free("Integrate[x Cos[x], x]");
+    assert_eval_eq("Length[Names[\"Integrate`DerivativeDivides`u$*\"]] < 20", "True", 0);
+}
+
 void test_integrate_derivdivides(void) {
     symtab_init();
     core_init();
@@ -362,6 +371,7 @@ void test_integrate_derivdivides(void) {
     TEST(test_constant_multiple_invariance);
     TEST(test_time_constraint_reaches_stage);
     TEST(test_power_kernel_divisors);
+    TEST(test_fresh_symbols_reused);
 
     printf("All Integrate DerivativeDivides tests passed!\n");
 }

@@ -506,7 +506,12 @@ static bool dd_seen_contains(const Expr* key) {
     return false;
 }
 
-/* Per-call fresh-symbol counter so nested substitutions never collide. */
+/* Fresh-symbol counter so nested substitutions never collide.  The names are
+ * needed only for the length of one top-level descent (every answer is
+ * substituted back to x before it leaves), so the outermost frame resets the
+ * counter on exit and the next descent reuses u$0, y$0, ...  A counter that ran
+ * for the whole session interned two new symbols per kernel tried, and the
+ * symbol table grew without bound (~2 KB per Integrate[x E^x, x]). */
 static unsigned long dd_sym_counter = 0;
 
 static void fresh_uy(Expr** u, Expr** y) {
@@ -1011,7 +1016,7 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
 done:
     /* The outermost frame owns the memo for the whole descent; reset it so the
      * next independent top-level integral starts clean. */
-    if (outermost) vec_free(&dd_seen);
+    if (outermost) { vec_free(&dd_seen); dd_sym_counter = 0; }
     return result;
 }
 
