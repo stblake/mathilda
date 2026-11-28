@@ -105,11 +105,17 @@ dsFreeParams[resid_, iv_] := DeleteCases[
  * notion of an ODE solution -- symbolically, with no numeric acceptance.  A
  * residual that is not zero even then is a wrong answer (BAD). *)
 $dsPZQTimeout = 4;
+(* Every budget of the checker is CPU time (Internal`CPUTimeConstrained), not
+ * wall time: the corpus runs beside the rest of ctest -j, and a wall budget
+ * made the verdict follow the machine's load -- 2.2.35-3401 (DSolve 4.2 s CPU,
+ * single-threaded, CPU == wall on an idle machine) was PASS on an idle run and
+ * UNEVAL under a full parallel ctest.  The per-case wall alarm of the C runner
+ * (20 s) stays as the hang backstop. *)
 (* Every radicand factored (exactly), so PowerExpand can see a square that was
  * expanded inside the radical: Sqrt[C^2 + 2 C Log[x] + Log[x]^2]. *)
-dsFactorRadicands[e_] := Quiet@TimeConstrained[
+dsFactorRadicands[e_] := Quiet@Internal`CPUTimeConstrained[
   e /. Power[b_, p_Rational] /; !NumericQ[b] :> Power[Factor[b], p], $dsPZQTimeout, e];
-dsPZQ[e_] := Quiet@TimeConstrained[PossibleZeroQ[e], $dsPZQTimeout, $Aborted];
+dsPZQ[e_] := Quiet@Internal`CPUTimeConstrained[PossibleZeroQ[e], $dsPZQTimeout, $Aborted];
 dsResidVerdict[resid_, iv_] := Module[{z, zp},
   z = dsPZQ[resid];
   If[z === True, Return["OK"]];
@@ -155,7 +161,7 @@ dsMemberResid[eq_, br_, fn_, iv_] := Module[{fns = dsFnList[fn], r},
   r = Quiet[(eq /. Equal -> Subtract) /. br];   (* a probe: 1/0 at a removable point *)
   If[!FreeQ[eq, iv] || FreeQ[r, Indeterminate | ComplexInfinity | DirectedInfinity],
     Return[r]];
-  Quiet@TimeConstrained[
+  Quiet@Internal`CPUTimeConstrained[
     (eq /. Equal -> Subtract) /. {
       Derivative[k_][f_Symbol][x0_] /; MemberQ[fns, f] && FreeQ[x0, iv] :>
         Limit[D[f[iv] /. br, {iv, k}], iv -> x0],
@@ -196,7 +202,7 @@ dsolveCheckCode[label_, eqn_, fn_, iv_, classif_] := Module[
   {sol, verds},
   (* Systems (fn a List) are solved and verified exactly like scalars (M27): a
    * branch is a rule-list {x->Function[..], ...} back-substituted per equation. *)
-  sol = TimeConstrained[DSolve[eqn, fn, iv], $dsSolveTimeout, $Aborted];
+  sol = Internal`CPUTimeConstrained[DSolve[eqn, fn, iv], $dsSolveTimeout, $Aborted];
   If[sol === $Aborted, Return[2]];
   If[Head[sol] === DSolve, Return[2]];        (* bubbled back unevaluated *)
   If[!ListQ[sol] || sol === {}, Return[2]];   (* no closed form *)

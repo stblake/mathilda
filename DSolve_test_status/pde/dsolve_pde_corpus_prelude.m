@@ -44,6 +44,9 @@ LoadModule["distributions.m"];
 
 $pdSolveTimeout = 8;    (* seconds per DSolve call *)
 $pdPZQTimeout   = 4;    (* seconds per PossibleZeroQ / Integrate probe *)
+(* Both budgets are CPU time (Internal`CPUTimeConstrained), as in the ODE
+ * prelude: a wall budget made the verdict follow the load of a parallel ctest
+ * run.  The C runner's 20 s wall alarm stays as the hang backstop. *)
 
 (* first u-occurrence argument list in e, or $Failed.  (Cases with a count,
  * not FirstCase: the 4-argument FirstCase[e, p, default, levelspec] form is not
@@ -51,7 +54,7 @@ $pdPZQTimeout   = 4;    (* seconds per PossibleZeroQ / Integrate probe *)
 pdFirstArgs[e_, u_] := Replace[
   Cases[e, (u | Derivative[__][u])[a__] :> {a}, {0, Infinity}, 1], {{a_} :> a, _ -> $Failed}];
 
-pdTC[e_, d_] := Quiet@TimeConstrained[e, $pdPZQTimeout, d];
+pdTC[e_, d_] := Quiet@Internal`CPUTimeConstrained[e, $pdPZQTimeout, d];
 SetAttributes[pdTC, HoldFirst];
 
 (* --- one residual --------------------------------------------------------- *)
@@ -223,7 +226,7 @@ pdeCheckCode[label_, section_, eqns_, fn_, vars_, opts_] := Module[
   eqs = Flatten[{eqns}];
   u = pdUSym[fn];
   ivp = AnyTrue[eqs, pdIsCondition[#, u, vars] &];
-  sol = Quiet@TimeConstrained[DSolve[eqns, fn, vars, Sequence @@ opts],
+  sol = Quiet@Internal`CPUTimeConstrained[DSolve[eqns, fn, vars, Sequence @@ opts],
                               $pdSolveTimeout, $Aborted];
   If[sol === $Aborted || Head[sol] === DSolve || !ListQ[sol] || sol === {}, Return[2]];
   verds = Quiet[pdBranchVerdict[eqs, #, u, vars, ivp] & /@ sol];   (* probes *)

@@ -5799,10 +5799,11 @@ add_test(NAME dsolve_corpus_2_2_34_tests
 # invert (3482); and ExactODE generalised to a NONLINEAR total derivative by a jet
 # peel, plus the per-nesting-level first-integral constant that repairs an incomplete
 # general solution (3497; the aliasing also hit 3498, which PASSed with two constants
-# for a third-order ODE).  The residue 2 is honest: 3401 is a forced regular-singular
-# equation whose answer IS found but whose correctness gate costs ~15 s, over the 8 s
-# budget, and 3481 is the IVP whose explicit branches all degenerate at the initial
-# point (the deferred class shared with 2.2.30-2979 and 2.2.31-3049).
+# for a third-order ODE).  The residue 1 is honest: 3481 is the IVP whose explicit
+# branches all degenerate at the initial point (the deferred class shared with
+# 2.2.30-2979 and 2.2.31-3049).  3401, a forced regular-singular equation, PASSes in
+# ~4.2 s of CPU; it read UNEVAL under a loaded parallel run while the prelude's
+# budgets were wall time (they are CPU time now).
 add_test(NAME dsolve_corpus_2_2_35_tests
          COMMAND dsolve_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/DE_examples_2235.m
