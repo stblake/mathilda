@@ -366,6 +366,11 @@ bool ds_has_active_integrate(const Expr* e);
  * wherever a Plus carries such a pair (exact identities).  Consumes `e`. */
 Expr* ds_collapse_identities(Expr* e);
 
+/* mu = Exp[Integrate[r, x]] in an integrable form: E^(a + q Log[w]) -> E^a w^q
+ * (an identity), then PowerExpand (a locally constant change, so still an
+ * integrating factor).  Consumes mu. */
+Expr* ds_integrating_factor_form(Expr* mu);
+
 bool ds_has_inactive_integrate(const Expr* e);
 
 /* Correctness gate for a branch whose particular carries `Inactive[Integrate]`.

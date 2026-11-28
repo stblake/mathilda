@@ -299,7 +299,8 @@ static Expr* exact_mu_u_factor(const Expr* M, const Expr* N, const Expr* diff,
                 for (size_t t = 0; t < sizeof(transc) / sizeof(transc[0]) && algebraic; t++)
                     if (ds_has_head(I, intern_symbol(transc[t]))) algebraic = false;
                 if (algebraic) {
-                    Expr* mu = eval_and_free(ds_call1("Exp", ds_subst(I, expr_new_symbol(Un), expr_copy(u))));
+                    Expr* mu = ds_integrating_factor_form(eval_and_free(
+                                   ds_call1("Exp", ds_subst(I, expr_new_symbol(Un), expr_copy(u)))));
                     Expr* Mm = eval_and_free(ds_call2(SYM_Times, expr_copy(mu), expr_copy((Expr*)M)));
                     Expr* Nn = eval_and_free(ds_call2(SYM_Times, expr_copy(mu), expr_copy((Expr*)N)));
                     if (exact_pair_is_exact(Mm, Nn, xvar, Yn)) Mu = mu;
@@ -405,7 +406,8 @@ static Expr* exact_potential(DSolveProblem* P, const char* xvar, const char* Yn,
         if (ds_free_of(r1, Yn)) {
             r1 = exact_drop_var(r1, Yn);
             Expr* r1int = ds_integrate(expr_copy(r1), expr_new_symbol(xvar));
-            if (!ds_has_head(r1int, SYM_Integrate)) Mu = eval_and_free(ds_call1("Exp", r1int));
+            if (!ds_has_head(r1int, SYM_Integrate))
+                Mu = ds_integrating_factor_form(eval_and_free(ds_call1("Exp", r1int)));
             else expr_free(r1int);
         }
         expr_free(r1);
@@ -419,7 +421,8 @@ static Expr* exact_potential(DSolveProblem* P, const char* xvar, const char* Yn,
             if (ds_free_of(r2, xvar)) {
                 r2 = exact_drop_var(r2, xvar);
                 Expr* r2int = ds_integrate(expr_copy(r2), expr_new_symbol(Yn));
-                if (!ds_has_head(r2int, SYM_Integrate)) Mu = eval_and_free(ds_call1("Exp", r2int));
+                if (!ds_has_head(r2int, SYM_Integrate))
+                    Mu = ds_integrating_factor_form(eval_and_free(ds_call1("Exp", r2int)));
                 else expr_free(r2int);
             }
             expr_free(r2);

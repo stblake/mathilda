@@ -1423,6 +1423,168 @@ static Expr* ds_id_collapse_rw(const Expr* e) {
     return cur;
 }
 
+/* ---- exponential of a logarithm ----------------------------------------- */
+
+/* Kernel heads K[u] whose value is a rational function of E^u. */
+static bool ds_explog_kernel(const Expr* e, const Expr** u) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_SYMBOL
+        && e->data.function.args[0]->data.symbol.name == SYM_E) {
+        *u = e->data.function.args[1];
+        return true;
+    }
+    if (e->data.function.arg_count != 1) return false;
+    if (head_is(e, SYM_Sinh) || head_is(e, SYM_Cosh) || head_is(e, SYM_Tanh)
+        || head_is(e, SYM_Coth) || head_is(e, SYM_Sech) || head_is(e, SYM_Csch)) {
+        *u = e->data.function.args[0];
+        return true;
+    }
+    return false;
+}
+
+static bool ds_explog_rational(const Expr* c) {
+    return c->type == EXPR_INTEGER || c->type == EXPR_BIGINT || head_is(c, SYM_Rational);
+}
+
+/* l a logarithm: Log[w], or ArcSinh[r] of a rational r, which IS the logarithm
+ * Log[r + Sqrt[1 + r^2]] (the principal definition, valid on all of C).  An
+ * initial condition fits C[1] to such a constant (y[3] == 4 of
+ * y' == (y - Sqrt[x^2 + y^2])/x fits C[1] == -ArcSinh[4/3] - Log[3]), and only
+ * the logarithmic spelling lets E^C[1] become the algebraic number it is.
+ * Returns the logarithm's argument (owned), or NULL. */
+static Expr* ds_explog_log_arg(const Expr* l) {
+    if (l->type != EXPR_FUNCTION || l->data.function.arg_count != 1) return NULL;
+    const Expr* w = l->data.function.args[0];
+    if (head_is(l, SYM_Log)) return expr_copy((Expr*)w);
+    if (head_is(l, SYM_ArcSinh) && ds_explog_rational(w))
+        return eval_and_free(ds_call2(SYM_Plus, expr_copy((Expr*)w),
+                   ds_call1("Sqrt", ds_call2(SYM_Plus, expr_new_integer(1),
+                       ds_call2(SYM_Power, expr_copy((Expr*)w), expr_new_integer(2))))));
+    return NULL;
+}
+
+/* t = q L with L a logarithm (ds_explog_log_arg) and q a real rational (1 for a
+ * bare L)?  Returns E^t == w^q (owned, unevaluated), or NULL. */
+static Expr* ds_explog_log_term(const Expr* t) {
+    const Expr* q = NULL;
+    const Expr* l = t;
+    if (head_is(t, SYM_Times) && t->data.function.arg_count == 2
+        && ds_explog_rational(t->data.function.args[0])) {
+        q = t->data.function.args[0];
+        l = t->data.function.args[1];
+    }
+    Expr* w = ds_explog_log_arg(l);
+    if (!w) return NULL;
+    return q ? ds_call2(SYM_Power, w, expr_copy((Expr*)q)) : w;
+}
+
+/* K[u] rewritten through X = E^u, where u = a + Sum q_i Log[w_i] has at least one
+ * logarithmic term: X = E^a Prod w_i^q_i.  Owned, or NULL when u has no such term. */
+static Expr* ds_explog_node(const Expr* e, const Expr* u) {
+    size_t n = head_is(u, SYM_Plus) ? u->data.function.arg_count : 1;
+    const Expr* const* ts = head_is(u, SYM_Plus)
+        ? (const Expr* const*)u->data.function.args : &u;
+    Expr** fac = malloc((n + 1) * sizeof(Expr*));
+    Expr** rest = malloc((n ? n : 1) * sizeof(Expr*));
+    size_t nf = 0, nr = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* f = ds_explog_log_term(ts[i]);
+        if (f) fac[nf++] = f;
+        else   rest[nr++] = expr_copy((Expr*)ts[i]);
+    }
+    if (nf == 0) { free(fac); free(rest); return NULL; }
+    if (nr > 0)
+        fac[nf++] = ds_call2(SYM_Power, expr_new_symbol(SYM_E),
+                             nr == 1 ? rest[0]
+                                     : expr_new_function(expr_new_symbol(SYM_Plus), rest, nr));
+    free(rest);
+    Expr* X = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), fac, nf));
+    free(fac);
+    if (!head_is(e, SYM_Power) || e->data.function.args[0]->type != EXPR_SYMBOL) {
+        /* hyperbolic kernel: Sinh = (X - 1/X)/2, Cosh = (X + 1/X)/2, and the
+         * quotients of those two; Together collects the result over one
+         * denominator (x (E^c x - 1/(E^c x))/2 -> (E^(2 c) x^2 - 1)/(2 E^c)). */
+        Expr* Xi = ds_call2(SYM_Power, expr_copy(X), expr_new_integer(-1));
+        Expr* sh = ds_call2(SYM_Subtract, expr_copy(X), expr_copy(Xi));
+        Expr* ch = ds_call2(SYM_Plus, X, Xi);
+        Expr* two = expr_new_integer(2);
+        Expr* r;
+        if      (head_is(e, SYM_Sinh)) { r = ds_call2(SYM_Times, sh, ds_call2(SYM_Power, two, expr_new_integer(-1))); expr_free(ch); }
+        else if (head_is(e, SYM_Cosh)) { r = ds_call2(SYM_Times, ch, ds_call2(SYM_Power, two, expr_new_integer(-1))); expr_free(sh); }
+        else if (head_is(e, SYM_Tanh)) { r = ds_call2(SYM_Times, sh, ds_call2(SYM_Power, ch, expr_new_integer(-1))); expr_free(two); }
+        else if (head_is(e, SYM_Coth)) { r = ds_call2(SYM_Times, ch, ds_call2(SYM_Power, sh, expr_new_integer(-1))); expr_free(two); }
+        else if (head_is(e, SYM_Sech)) { r = ds_call2(SYM_Times, two, ds_call2(SYM_Power, ch, expr_new_integer(-1))); expr_free(sh); }
+        else                           { r = ds_call2(SYM_Times, two, ds_call2(SYM_Power, sh, expr_new_integer(-1))); expr_free(ch); }
+        X = eval_and_free(ds_call1(SYM_Together, r));
+    }
+    return X;
+}
+
+/* Owned bottom-up rewrite, or NULL when nothing changed. */
+static Expr* ds_explog_rw(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** args = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = ds_explog_rw(e->data.function.args[i]);
+        if (!r) continue;
+        if (!args) args = calloc(n, sizeof(Expr*));
+        args[i] = r;
+    }
+    Expr* cur = NULL;
+    if (args) {
+        for (size_t i = 0; i < n; i++)
+            if (!args[i]) args[i] = expr_copy(e->data.function.args[i]);
+        cur = eval_and_free(expr_new_function(expr_copy(e->data.function.head), args, n));
+        free(args);
+    }
+    const Expr* node = cur ? cur : e;
+    const Expr* u;
+    if (ds_explog_kernel(node, &u)
+        && (ds_has_head(u, SYM_Log) || ds_has_head(u, SYM_ArcSinh))) {
+        Expr* r = ds_explog_node(node, u);
+        if (r) { if (cur) expr_free(cur); cur = r; }
+    }
+    return cur;
+}
+
+/* An exponential or hyperbolic function of an argument with a logarithmic term,
+ * K[a + q Log[w]] (q a real rational), is an algebraic function of w:
+ * E^(q Log[w]) == w^q holds for every complex w, since that IS the principal
+ * power, so E^(a + q Log[w]) == E^a w^q and Sinh/Cosh/... are rational in it
+ * (a numeric ArcSinh is read as its logarithm, ds_explog_log_arg).
+ * Inverting a separable or homogeneous quadrature ArcSinh[v] == Log[x] + C[1]
+ * leaves y == x Sinh[C[1] + Log[x]], which is (E^(2 C[1]) x^2 - 1)/(2 E^C[1]):
+ * the transcendental spelling hides that y is a polynomial, and a residual
+ * Sqrt[x^2 + y^2] that is a perfect square in the algebraic form is not
+ * recognisably one in the hyperbolic form (§2.2.37-3640, §2.2.8-741).  The
+ * rewrite is an identity, so it needs no re-verification.  Consumes e. */
+static Expr* ds_collapse_exp_log(Expr* e) {
+    if (!e || !(ds_has_head(e, SYM_Log) || ds_has_head(e, SYM_ArcSinh))) return e;
+    Expr* r = ds_explog_rw(e);
+    if (!r) return e;
+    expr_free(e);
+    return r;
+}
+
+/* The working form of an integrating factor mu = Exp[Integrate[r, x]].  The
+ * integral of a rational or algebraic r is a sum of logarithms, and Exp of it,
+ * E^(1/2 Log[x^4] - 1/2 Log[1 + x^4]), is an algebraic function that Integrate
+ * meets as a transcendental tower: the exact potential of
+ * y^2 (x y' + y) Sqrt[x^4 + 1] == x spent 17 s on Integrate[mu M] and declined
+ * (section 2.2.8-753), where x^2/Sqrt[1 + x^4] closes in 0.1 s.  The exp-log
+ * identity gives the algebraic form exactly; PowerExpand then changes mu only by
+ * a locally constant factor (each (a b)^q -> a^q b^q is off by a root of unity
+ * that is constant between branch cuts), which leaves it an integrating factor --
+ * mu is only defined up to such a factor, and every answer built from it is
+ * back-substitution verified.  Consumes mu. */
+Expr* ds_integrating_factor_form(Expr* mu) {
+    if (!mu) return NULL;
+    mu = ds_collapse_exp_log(mu);
+    return eval_and_free(ds_call1("PowerExpand", mu));
+}
+
 /* Collapse the two unconditional identities a method can leave split across a
  * sum in its answer:
  *     c Cos[u]^2 + c Sin[u]^2  ->  c          (Pythagoras)
@@ -1437,6 +1599,7 @@ static Expr* ds_id_collapse_rw(const Expr* e) {
  * answer by the dispatcher.  Consumes `result`. */
 Expr* ds_collapse_identities(Expr* result) {
     if (!result) return NULL;
+    result = ds_collapse_exp_log(result);
     bool trig = ds_has_head(result, SYM_Cos) && ds_has_head(result, SYM_Sin);
     bool hyp  = ds_has_head(result, SYM_Cosh) && ds_has_head(result, SYM_Sinh);
     if (!trig && !hyp) return result;

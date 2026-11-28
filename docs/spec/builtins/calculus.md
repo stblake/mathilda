@@ -1102,7 +1102,16 @@ Answers are returned with two unconditional identities collapsed when a method
 leaves them split across a sum: `c Cos[u]^2 + c Sin[u]^2 → c` and
 `c Cosh[u] ± c Sinh[u] → c E^(±u)` (e.g. the system 2.2.42-4175's particular
 `−½ E^x Cos[x]^2 − ½ E^x Sin[x]^2` is `−½ E^x`; the implicit 2.2.45-4408 answer
-carries `E^(y^2)`, not `Cosh[y^2] + Sinh[y^2]`). An initial condition evaluated
+carries `E^(y^2)`, not `Cosh[y^2] + Sinh[y^2]`). An exponential or hyperbolic
+function of an argument with a logarithmic term is written as the algebraic
+function it is, by the identity `E^(a + q Log[w]) == E^a w^q` (the principal
+power, for every complex `w`; `q` a real rational, and a rational `ArcSinh[r]` read
+as `Log[r + Sqrt[1 + r^2]]`): the homogeneous `x y' == y + Sqrt[x^2 + y^2]` gives
+`(E^(2 C[1]) x^2 - 1)/(2 E^C[1])`, not `x Sinh[C[1] + Log[x]]`, and with `y[3] == 4`
+the answer is `(81 - x^2)/18`. The same identity puts an integrating factor
+`Exp[Integrate[r, x]]` in algebraic form (then `PowerExpand`, a locally constant
+change) before `DSolve`Exact` integrates with it: `y^2 (x y' + y) Sqrt[x^4 + 1] == x`
+took > 20 s and declined there, and is now solved in 0.3 s. An initial condition evaluated
 at a point off a step's breakpoint reads the step's derivative
 `Piecewise[{{Indeterminate, u == 0}}, 0]` as its generic value `0`, so the fitted
 constants carry no `Indeterminate` residue.

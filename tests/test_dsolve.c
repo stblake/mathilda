@@ -3894,6 +3894,39 @@ static void t_nasser_exact_inert_tidy(void) {
                "!FreeQ[s, E^Cos[x] x^2 (-3 + 2 Log[x])]]");
 }
 
+/* E^(a + q Log[w]) == E^a w^q (the principal power), so an exponential or
+ * hyperbolic of a logarithmic argument is algebraic.  The homogeneous quadrature
+ * ArcSinh[y/x] == Log[x] + C[1] left y == x Sinh[C[1] + Log[x]], whose residual
+ * x Cosh[u] - Sqrt[x^2 Cosh[u]^2] is not zero over C, and so failed the corpus
+ * verifier (PossibleZeroQ, then PossibleZeroQ of PowerExpand) although the
+ * solution is the polynomial (E^(2 C[1]) x^2 - 1)/(2 E^C[1]).  Section 2.2.8-741,
+ * 2.2.37-3640, 2.2.37-3652. */
+static void t_exp_log_answer_algebraic(void) {
+    /* the general solution is algebraic: no Sinh, no Log */
+    check_true("Module[{s = DSolve[x y'[x] == y[x] + Sqrt[x^2 + y[x]^2], y, x]}, "
+               "FreeQ[s, Sinh | Log] && "
+               "PossibleZeroQ[PowerExpand[Map[Factor, x D[y[x], x] - y[x] - Sqrt[x^2 + y[x]^2] "
+               "/. s[[1]], {0, Infinity}]]]]");
+    check_true("FreeQ[DSolve[x y'[x] - y[x] == Sqrt[9 x^2 + y[x]^2], y, x], Sinh | Log]");
+    /* the IVP: C[1] == -ArcSinh[4/3] - Log[3] is a logarithm, E^C[1] == 1/9 */
+    check_true("Module[{s = DSolve[{y'[x] == (y[x] - Sqrt[x^2 + y[x]^2])/x, y[3] == 4}, y, x]}, "
+               "Length[s] == 1 && FreeQ[s, Sinh | Log | ArcSinh] && "
+               "Expand[(y[x] /. s[[1]]) - (81 - x^2)/18] === 0]");
+}
+
+/* An integrating factor Exp[Integrate[r, x]] of a sum of logarithms is used in
+ * its algebraic form: the exact potential of y^2 (x y' + y) Sqrt[x^4 + 1] == x
+ * spent seconds on Integrate[E^(1/2 Log[x^4] - 1/2 Log[1 + x^4]) M, x] and
+ * declined; with x^2/Sqrt[1 + x^4] it closes.  Section 2.2.8-753. */
+static void t_integrating_factor_algebraic(void) {
+    check_true("Module[{s = TimeConstrained[DSolve[y[x]^2 (y'[x] x + y[x]) Sqrt[x^4 + 1] == x, "
+               "y, x], 30, $Aborted]}, ListQ[s] && Length[s] == 3 && "
+               "AllTrue[s, PossibleZeroQ[(y[x]^2 (y'[x] x + y[x]) Sqrt[x^4 + 1] - x) /. #] &]]");
+    check_true("Module[{s = TimeConstrained[DSolve[y[x] (y'[x] x + y[x]) Sqrt[x^2 + 1] == x, "
+               "y, x], 30, $Aborted]}, ListQ[s] && Length[s] == 2 && "
+               "AllTrue[s, PossibleZeroQ[(y[x] (y'[x] x + y[x]) Sqrt[x^2 + 1] - x) /. #] &]]");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4230,6 +4263,8 @@ int main(void) {
     TEST(t_nasser_symsquare_tidy);
     TEST(t_nasser_lower_reduce);
     TEST(t_nasser_exact_inert_tidy);
+    TEST(t_exp_log_answer_algebraic);
+    TEST(t_integrating_factor_algebraic);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;
