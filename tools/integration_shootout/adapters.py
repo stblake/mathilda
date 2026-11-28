@@ -34,7 +34,13 @@ import translate as T
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOL_EXP = 20
 VERIFY = 20          # seconds of in-system verification per point, on top of the timeout
-TRUNC = int(os.environ.get("SHOOTOUT_TRUNC", "4000"))  # 261 keeps full answers for its report
+# Answers are recorded WHOLE by default: the cross-check (crosscheck.py) judges
+# the recorded text, and a cut answer does not parse, so it read as UNVERIFIED --
+# a closed case lost to the recording limit (256 constk-1-3, 4200 characters).
+# SHOOTOUT_TRUNC caps the recorded length (the reports print a 300-character
+# prefix in any case).  LEGACY_TRUNC is the cap every run before 2026-11-28 used.
+TRUNC = int(os.environ.get("SHOOTOUT_TRUNC", str(10 ** 9)))
+LEGACY_TRUNC = 4000
 
 # SHOOTOUT_MATHILDA pins the binary (a long generation run can then survive a rebuild of the tree)
 MATHILDA = os.environ.get("SHOOTOUT_MATHILDA", os.path.join(REPO, "Mathilda"))

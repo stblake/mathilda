@@ -32,9 +32,14 @@ CROSS-RUN VERDICTS (Mathilda runs only):
   ONLY-<sys>  exactly one system closes the case (ELEM)          [reported]
 Another system's WRONG is listed as that system's bug, never as ours.
 
---check exits 1 on a hard failure, or when a closed count (ELEM + SPECIAL per
-Mathilda method and class) falls below baseline.json (a ratchet;
---update-baseline rewrites it from this run).
+--check exits 1 on a hard failure, or when a Mathilda run that baseline.json
+records as closed (ELEM or SPECIAL) no longer closes.  The ratchet is per case:
+baseline.json maps each case id to its integrand key and the Mathilda runs that
+closed it, and a run is compared only over the cases and methods it actually
+ran, so --quick, --limit, --families and the easy.tsv filter are all sound
+subsets (a count ratchet compared a 2-case quick run with a 125-case one).
+--update-baseline merges this run's cases into baseline.json; a case whose
+integrand changed (a different key) is not compared until it is re-recorded.
 
 CACHE.  Every finished run is appended to results/cache.jsonl keyed by system,
 method, case id and integrand (Mathilda runs also by the newest mtime of the
@@ -177,7 +182,13 @@ class Cache:
                     pass
 
     def get(self, k):
-        return self.d.get(k)
+        r = self.d.get(k)
+        # an answer recorded under the old 4000-character cap may be cut, and a
+        # cut answer cannot be verified: it is re-run, not judged
+        if r is not None and r.get("status") == "ANSWER" and len(r.get("text") or "") == A.LEGACY_TRUNC \
+                and A.TRUNC > A.LEGACY_TRUNC:
+            return None
+        return r
 
     def put(self, k, rec):
         rec = dict(rec, ckey=k)
@@ -212,6 +223,9 @@ def main():
     ap.add_argument("--retabulate", action="store_true",
                     help="rewrite REPORT.md from the latest results/<date>.json without running anything, "
                     "leaving out the easy cases (unless --include-easy)")
+    ap.add_argument("--baseline-from", nargs="+", default=None, metavar="RESULTS_JSON",
+                    help="merge the rows of these results/<date>.json files, in the order given (so the last "
+                    "wins), into baseline.json without running anything")
     a = ap.parse_args()
     global BENCH, CORPUS
     if a.bench:
@@ -219,6 +233,17 @@ def main():
         CORPUS = os.path.join(BENCH, "corpus.tsv")
     if a.retabulate:
         retabulate(a)
+        return
+    if a.baseline_from:
+        bpath = os.path.join(BENCH, "baseline.json")
+        base = load_baseline(bpath)
+        for fn in a.baseline_from:
+            base = merge_baseline(base, json.load(open(fn))["rows"])
+        # a record of an integrand no longer in the corpus can never be compared
+        live = {(c["id"], c["key"]) for c in load_corpus()}
+        base = {"cases": {k: v for k, v in base["cases"].items() if (k, v["key"]) in live}}
+        save_baseline(bpath, base)
+        print(f"{bpath}: {len(base['cases'])} cases")
         return
 
     if not A.available("mathilda"):
@@ -334,17 +359,16 @@ def main():
         print(f"*** {v}  [{cid}]")
     fail = bool(hard)
     bpath = os.path.join(BENCH, "baseline.json")
-    counts = mathilda_closed(rows)
+    base = load_baseline(bpath)
     if a.update_baseline:
-        base = json.load(open(bpath)) if os.path.exists(bpath) else {}
-        base[mode_key(a)] = counts
-        json.dump(base, open(bpath, "w"), indent=1, sort_keys=True)
-    elif a.check and os.path.exists(bpath):
-        base = json.load(open(bpath)).get(mode_key(a), {})
-        for k, v in base.items():
-            if counts.get(k, 0) < v:
-                print(f"*** RATCHET {k}: {counts.get(k, 0)} closed < baseline {v}")
-                fail = True
+        save_baseline(bpath, merge_baseline(base, rows))
+    elif a.check:
+        lost = ratchet_losses(base, rows)
+        for cid, lab in lost:
+            print(f"*** RATCHET {lab} [{cid}]: closed in baseline.json, not closed now")
+        fail = fail or bool(lost)
+        compared = sum(1 for r in rows if baseline_entry(base, r) is not None)
+        print(f"ratchet: {compared} of {len(rows)} cases have a baseline record; {len(lost)} runs lost")
     print(f"report: {report}  ({len(rows)} cases, {wall:.0f} s)")
     sys.exit(1 if (a.check and fail) else 0)
 
@@ -395,17 +419,59 @@ def crosscheck(cases, systems, methods, cache, ckey, mstamp, tmpdir, jobs):
     return out
 
 
-def mode_key(a):
-    return "quick" if a.quick else "full"
+def case_key(f):
+    """the integrand key of a case (as load_corpus computes it)"""
+    return hashlib.sha1(f.encode()).hexdigest()[:12]
 
 
-def mathilda_closed(rows):
-    c = collections.Counter()
+def load_baseline(path):
+    """baseline.json as {"cases": {id: {"key": k, "closed": [labels]}}}.  A file
+    in the old count format ({"quick": {label/class: n}}) has no per-case
+    record, so it gates nothing."""
+    if not os.path.exists(path):
+        return {"cases": {}}
+    return {"cases": json.load(open(path)).get("cases", {})}
+
+
+def save_baseline(path, base):
+    with open(path, "w") as fh:
+        json.dump(base, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+
+
+def baseline_entry(base, row):
+    """the baseline record of row's case, or None when there is none for this
+    integrand (an unrecorded case, or one whose integrand has changed)"""
+    b = base["cases"].get(row["id"])
+    return b if b is not None and b.get("key") == case_key(row["f"]) else None
+
+
+def ratchet_losses(base, rows):
+    """[(id, label)] for every Mathilda run in rows that the baseline records as
+    closed and that ran this time without closing.  A run not made this time (a
+    method left out by --methods, a system not installed) is not compared."""
+    lost = []
     for r in rows:
-        for lab, cls in r["runs"].items():
-            if lab.startswith("Mathilda:") and cls in CLOSED:
-                c[f"{lab}/{r['class']}"] += 1
-    return dict(c)
+        b = baseline_entry(base, r)
+        if b is None:
+            continue
+        for lab in b["closed"]:
+            if lab in r["runs"] and r["runs"][lab] not in CLOSED:
+                lost.append((r["id"], lab))
+    return lost
+
+
+def merge_baseline(base, rows):
+    """base with every case of rows re-recorded: the Mathilda runs made this
+    time replace their old entries; the runs not made keep theirs."""
+    cases = dict(base["cases"])
+    for r in rows:
+        b = baseline_entry(base, r)
+        old = set(b["closed"]) if b is not None else set()
+        ran = {lab for lab in r["runs"] if lab.startswith("Mathilda:")}
+        now = {lab for lab in ran if r["runs"][lab] in CLOSED}
+        cases[r["id"]] = {"key": case_key(r["f"]), "closed": sorted((old - ran) | now)}
+    return {"cases": cases}
 
 
 def closed_counts(rows, labels):

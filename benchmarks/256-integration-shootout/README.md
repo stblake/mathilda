@@ -78,9 +78,13 @@ Across runs, for Mathilda:
 
 Another system's WRONG is listed as that system's bug.
 
-`--check` fails on any hard failure. It also fails when a Mathilda method's closed
-count for a class falls below `baseline.json` (a ratchet; `--update-baseline`
-records the current counts). The nightly ctest `integration_shootout_stress` runs
+`--check` fails on any hard failure. It also fails when a Mathilda run that
+`baseline.json` records as closed no longer closes. The ratchet is per case:
+`baseline.json` maps each case id to its integrand key and the Mathilda runs that
+closed it, and a run is compared only over the cases and methods it made, so a
+`--quick`, `--limit` or `--families` run is a sound subset. `--update-baseline`
+merges the current run's cases into the file, and `--baseline-from
+results/<date>.json ...` rebuilds it from recorded full runs. The nightly ctest `integration_shootout_stress` runs
 `--quick --systems mathilda,fricas --check`.
 
 ## Output

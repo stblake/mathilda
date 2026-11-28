@@ -178,8 +178,30 @@ def test_verdicts():
     eq([x for x in v if x.split()[0] in S.HARD], [], "another system's WRONG is not ours")
 
 
+def test_ratchet():
+    """the per-case ratchet compares only the cases and runs a run made"""
+    def row(cid, f, runs):
+        return {"id": cid, "f": f, "runs": runs}
+    rows = [row("a", "x", {"Mathilda:Automatic": "ELEM", "Mathilda:Trager": "UNEVAL", "FriCAS": "ELEM"}),
+            row("b", "x^2", {"Mathilda:Automatic": "SPECIAL"})]
+    base = S.merge_baseline({"cases": {}}, rows)
+    eq(base["cases"]["a"]["closed"], ["Mathilda:Automatic"], "only Mathilda's closed runs are recorded")
+    eq(S.ratchet_losses(base, rows), [], "no loss against itself")
+    # a subset run (one case, one method) compares only what it ran
+    eq(S.ratchet_losses(base, [row("b", "x^2", {"Mathilda:Automatic": "SPECIAL"})]), [], "subset run")
+    eq(S.ratchet_losses(base, [row("a", "x", {"Mathilda:Trager": "UNEVAL"})]), [], "method not run is not compared")
+    eq(S.ratchet_losses(base, [row("a", "x", {"Mathilda:Automatic": "TIMEOUT"})]),
+       [("a", "Mathilda:Automatic")], "a lost closure is named")
+    eq(S.ratchet_losses(base, [row("a", "x + 1", {"Mathilda:Automatic": "UNEVAL"})]), [],
+       "a changed integrand is not compared")
+    # merging a partial run keeps the runs it did not make
+    b2 = S.merge_baseline(base, [row("a", "x", {"Mathilda:Trager": "ELEM"})])
+    eq(b2["cases"]["a"]["closed"], ["Mathilda:Automatic", "Mathilda:Trager"], "merge keeps runs not made")
+    eq(b2["cases"]["b"]["closed"], ["Mathilda:Automatic"], "merge keeps cases not run")
+
+
 def main():
-    for t in (test_translate, test_classify, test_verdicts, test_roundtrip_sympy, test_roundtrip_maxima):
+    for t in (test_translate, test_classify, test_verdicts, test_ratchet, test_roundtrip_sympy, test_roundtrip_maxima):
         t()
     for f in FAIL:
         print("FAIL", f)

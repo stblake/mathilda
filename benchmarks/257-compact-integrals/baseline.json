@@ -1,18 +1,5395 @@
 {
- "quick": {
-  "Mathilda:Automatic/A": 37,
-  "Mathilda:Automatic/B": 25,
-  "Mathilda:Automatic/M": 31,
-  "Mathilda:Automatic/R": 13,
-  "Mathilda:Automatic/T": 19,
-  "Mathilda:Bronstein/B": 25,
-  "Mathilda:Bronstein/M": 28,
-  "Mathilda:ParallelMixedTower/A": 37,
-  "Mathilda:ParallelMixedTower/B": 21,
-  "Mathilda:ParallelMixedTower/M": 30,
-  "Mathilda:ParallelMixedTower/T": 19,
-  "Mathilda:RischTranscendental/R": 13,
-  "Mathilda:RischTranscendental/T": 16,
-  "Mathilda:Trager/A": 37
+ "cases": {
+  "cA-1-105": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "37fde0be56b3"
+  },
+  "cA-1-113": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "bd1899580f6f"
+  },
+  "cA-1-117": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "caf0c0b6626b"
+  },
+  "cA-1-120": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "74e5d58fb1ae"
+  },
+  "cA-1-126": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "53afc1096247"
+  },
+  "cA-1-130": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d78f2fd4bb39"
+  },
+  "cA-1-132": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "28968c0c4cee"
+  },
+  "cA-1-136": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3e9c73732d3a"
+  },
+  "cA-1-144": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "06731db3efcd"
+  },
+  "cA-1-145": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "07a888d8471d"
+  },
+  "cA-1-148": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "890e4b34f096"
+  },
+  "cA-1-149": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4e6578dc7832"
+  },
+  "cA-1-15": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "95f25107dfbf"
+  },
+  "cA-1-154": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ba9769d4d07f"
+  },
+  "cA-1-16": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2e9f01fe8d88"
+  },
+  "cA-1-164": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fd5c362ce3c5"
+  },
+  "cA-1-165": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "91fad336a34b"
+  },
+  "cA-1-172": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4bdbb76112d6"
+  },
+  "cA-1-182": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8e5154593b4c"
+  },
+  "cA-1-183": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "557dd6133e22"
+  },
+  "cA-1-184": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "70743845f49e"
+  },
+  "cA-1-186": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d68790c0a10f"
+  },
+  "cA-1-2": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "eb1efa65b9ce"
+  },
+  "cA-1-203": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b7422c6ea6b6"
+  },
+  "cA-1-204": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "40d70afccd0e"
+  },
+  "cA-1-205": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ffa508dbaa4d"
+  },
+  "cA-1-206": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "de09d1976f2f"
+  },
+  "cA-1-216": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "75f7b2cba6ff"
+  },
+  "cA-1-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9515821fcfb8"
+  },
+  "cA-1-221": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9352afaff27a"
+  },
+  "cA-1-236": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8ba22dc0122d"
+  },
+  "cA-1-238": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9af5b1ff5bcb"
+  },
+  "cA-1-241": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "100b052a2250"
+  },
+  "cA-1-250": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "09ff1c724fb0"
+  },
+  "cA-1-253": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6925d19393aa"
+  },
+  "cA-1-257": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c0393aa99be7"
+  },
+  "cA-1-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c6a4388d8839"
+  },
+  "cA-1-263": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e1f1a4ba3a0f"
+  },
+  "cA-1-266": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3af32a01cc5f"
+  },
+  "cA-1-268": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "dc8120f787ff"
+  },
+  "cA-1-274": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "81dbd588552f"
+  },
+  "cA-1-275": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f87d7f6d1161"
+  },
+  "cA-1-278": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "97ee6bd49d5f"
+  },
+  "cA-1-280": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1e134bdb7f77"
+  },
+  "cA-1-282": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1d7952a77939"
+  },
+  "cA-1-285": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5e12cdeb4229"
+  },
+  "cA-1-288": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "72add897dfe2"
+  },
+  "cA-1-290": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c26158b67d4b"
+  },
+  "cA-1-291": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f68ab25acc5b"
+  },
+  "cA-1-292": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "60ed234a7e47"
+  },
+  "cA-1-297": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b468954f84ce"
+  },
+  "cA-1-298": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e1ad538f4200"
+  },
+  "cA-1-301": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "84bcbe7f3b16"
+  },
+  "cA-1-304": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9cd7ea908438"
+  },
+  "cA-1-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c2fd28e1b617"
+  },
+  "cA-1-41": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d78d530c432b"
+  },
+  "cA-1-47": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "eeac6e883b32"
+  },
+  "cA-1-5": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2140f51cfc83"
+  },
+  "cA-1-50": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4d7717676dcf"
+  },
+  "cA-1-57": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "070ad614ccd4"
+  },
+  "cA-1-6": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d68d2281402e"
+  },
+  "cA-1-65": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "611577cf8e40"
+  },
+  "cA-1-69": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6e355933ed9d"
+  },
+  "cA-1-73": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "eb01e7e56929"
+  },
+  "cA-1-81": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4c94f0876257"
+  },
+  "cA-1-82": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "556e5be9665e"
+  },
+  "cA-1-85": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "75c3092c5f74"
+  },
+  "cA-1-89": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "38d50aaa9c76"
+  },
+  "cA-1-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ded9f3672758"
+  },
+  "cA-1-99": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "95ec8109796d"
+  },
+  "cA-2-100": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b88a960e57fd"
+  },
+  "cA-2-106": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9d4ad99db201"
+  },
+  "cA-2-112": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b5f88afb881d"
+  },
+  "cA-2-113": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f4afbb7191c4"
+  },
+  "cA-2-114": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f81a1b7a262a"
+  },
+  "cA-2-115": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "dd6adb0a00cc"
+  },
+  "cA-2-118": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "72f43c7dd7a7"
+  },
+  "cA-2-119": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "28bae22cdf89"
+  },
+  "cA-2-124": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "a3de3bfef6d4"
+  },
+  "cA-2-126": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fd0a22d64174"
+  },
+  "cA-2-135": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7f3f8701a2d4"
+  },
+  "cA-2-137": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7b12d21b8870"
+  },
+  "cA-2-139": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "510049fdb38c"
+  },
+  "cA-2-140": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "58d1184b2760"
+  },
+  "cA-2-147": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "46211c8ed482"
+  },
+  "cA-2-155": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "27e1603d1b55"
+  },
+  "cA-2-156": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "71a150b33351"
+  },
+  "cA-2-16": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "25ad791b1730"
+  },
+  "cA-2-164": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c8672d5cf326"
+  },
+  "cA-2-174": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b3b64190e790"
+  },
+  "cA-2-185": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "987ca6269379"
+  },
+  "cA-2-196": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6b6b707633c3"
+  },
+  "cA-2-204": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "0bb27957708a"
+  },
+  "cA-2-207": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8a8e421b6357"
+  },
+  "cA-2-211": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d3510cffbc13"
+  },
+  "cA-2-217": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2aac9263fff6"
+  },
+  "cA-2-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "80daebca9548"
+  },
+  "cA-2-22": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6e41418a5879"
+  },
+  "cA-2-224": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d726edbbf214"
+  },
+  "cA-2-226": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5d889fe9847f"
+  },
+  "cA-2-227": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "a7a0bf83cea2"
+  },
+  "cA-2-228": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b154c5724745"
+  },
+  "cA-2-23": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b8f414665bad"
+  },
+  "cA-2-237": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "53f64be1ab22"
+  },
+  "cA-2-238": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "48ccb5b7b0f0"
+  },
+  "cA-2-239": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9c584d896443"
+  },
+  "cA-2-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "eac35047f16b"
+  },
+  "cA-2-244": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f28854deab3f"
+  },
+  "cA-2-25": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "a4eab15098f3"
+  },
+  "cA-2-253": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9e9b6183aba5"
+  },
+  "cA-2-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "cca9e1be3648"
+  },
+  "cA-2-27": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "dad4f4a263a2"
+  },
+  "cA-2-28": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "cb4cebc3d634"
+  },
+  "cA-2-29": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e4c3cf88fc44"
+  },
+  "cA-2-3": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "06b8149dcbea"
+  },
+  "cA-2-30": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8ae347874e60"
+  },
+  "cA-2-32": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "16340d87008a"
+  },
+  "cA-2-33": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5d5aa2b9cfa0"
+  },
+  "cA-2-37": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "51ecd6fe0c8a"
+  },
+  "cA-2-39": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c3967b5ead8f"
+  },
+  "cA-2-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f7ae616c9845"
+  },
+  "cA-2-48": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "41967a284a48"
+  },
+  "cA-2-55": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d36821806096"
+  },
+  "cA-2-57": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "45aa34c416e2"
+  },
+  "cA-2-6": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2dea42cb7b45"
+  },
+  "cA-2-61": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "136ba1177de3"
+  },
+  "cA-2-65": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3f1161a27af5"
+  },
+  "cA-2-72": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8d88253c7cca"
+  },
+  "cA-2-73": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4f3677989654"
+  },
+  "cA-2-74": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ee3b6a272d82"
+  },
+  "cA-2-77": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7b5ee521962f"
+  },
+  "cA-2-78": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5acb211b0f10"
+  },
+  "cA-2-8": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "da249bf6758b"
+  },
+  "cA-2-82": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "39ec6d83d61c"
+  },
+  "cA-2-83": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "264d843ced60"
+  },
+  "cA-2-87": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f3716ff0a174"
+  },
+  "cA-2-90": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "12326639b1c6"
+  },
+  "cA-2-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c377e6737dd5"
+  },
+  "cA-3-10": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1040cdde8b33"
+  },
+  "cA-3-104": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "52e6a82af705"
+  },
+  "cA-3-109": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9a0d7b763354"
+  },
+  "cA-3-116": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5e8cb761eb43"
+  },
+  "cA-3-120": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9a9069a3f107"
+  },
+  "cA-3-125": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6a3d91c39e3b"
+  },
+  "cA-3-127": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3e4f0fe198c5"
+  },
+  "cA-3-13": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3e480968b679"
+  },
+  "cA-3-130": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "df141b56bb56"
+  },
+  "cA-3-147": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b371b7682e7e"
+  },
+  "cA-3-148": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d1520e9379ab"
+  },
+  "cA-3-151": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d212686fdad3"
+  },
+  "cA-3-155": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ecd256deb576"
+  },
+  "cA-3-157": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "698fc781f840"
+  },
+  "cA-3-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e69f4171729d"
+  },
+  "cA-3-161": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "38faf979ab8d"
+  },
+  "cA-3-165": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c7561eee096a"
+  },
+  "cA-3-171": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "346b6cbe02e0"
+  },
+  "cA-3-177": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2808817f912d"
+  },
+  "cA-3-180": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6897496dab08"
+  },
+  "cA-3-194": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5ee809be0080"
+  },
+  "cA-3-209": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "bd51573cf169"
+  },
+  "cA-3-212": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "803378454d4e"
+  },
+  "cA-3-22": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "bdb7d2f6c0b4"
+  },
+  "cA-3-220": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5b3b297fceaa"
+  },
+  "cA-3-223": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "87c55eb910d0"
+  },
+  "cA-3-227": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "abca4e6e5779"
+  },
+  "cA-3-234": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "043c1263aac9"
+  },
+  "cA-3-237": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7d4918dbb0a9"
+  },
+  "cA-3-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "54b580b3238c"
+  },
+  "cA-3-241": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6b5a9cd3650d"
+  },
+  "cA-3-257": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3fc31a7b4e8a"
+  },
+  "cA-3-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5bb0578ecbac"
+  },
+  "cA-3-262": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "058ac2394e18"
+  },
+  "cA-3-273": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "923ed171880c"
+  },
+  "cA-3-284": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "a5cec992df26"
+  },
+  "cA-3-285": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7b48d62df340"
+  },
+  "cA-3-291": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e83f328662de"
+  },
+  "cA-3-292": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "22ac3da17756"
+  },
+  "cA-3-294": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2f93d87b473f"
+  },
+  "cA-3-311": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d7b93592c1cf"
+  },
+  "cA-3-315": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c964752c6329"
+  },
+  "cA-3-320": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c4014fb4a6a6"
+  },
+  "cA-3-330": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "33ae25c37d20"
+  },
+  "cA-3-331": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1b269e0690fd"
+  },
+  "cA-3-341": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "808dc0443be9"
+  },
+  "cA-3-348": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d66e8bd12b26"
+  },
+  "cA-3-41": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "0e4bd0c11961"
+  },
+  "cA-3-49": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d6b3130883c3"
+  },
+  "cA-3-52": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "dafc2fc037fb"
+  },
+  "cA-3-56": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "4810147a4a28"
+  },
+  "cA-3-58": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "90bf9fb4f617"
+  },
+  "cA-3-61": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "92b2ceec4141"
+  },
+  "cA-3-65": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5ea8516b0d1a"
+  },
+  "cA-3-68": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1b9c46bd9377"
+  },
+  "cA-3-77": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "26896ab60ce3"
+  },
+  "cA-3-83": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fa9c2055320e"
+  },
+  "cA-3-95": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "d548801705f4"
+  },
+  "cA-3-96": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c57da7199de8"
+  },
+  "cA-3-97": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "74ade9ff5a87"
+  },
+  "cA-4-105": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "cc2af88e348e"
+  },
+  "cA-4-109": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6c2c86e6c160"
+  },
+  "cA-4-126": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "0949bfbf031e"
+  },
+  "cA-4-127": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f4649a72ac4b"
+  },
+  "cA-4-136": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "497a38df63df"
+  },
+  "cA-4-137": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "453c2f6c6478"
+  },
+  "cA-4-161": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c694ad628ccd"
+  },
+  "cA-4-177": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9fc99258e07b"
+  },
+  "cA-4-179": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2d9d915d2f2e"
+  },
+  "cA-4-181": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ad61a93c464e"
+  },
+  "cA-4-183": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8eff225ea311"
+  },
+  "cA-4-203": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "b5c564d5e17f"
+  },
+  "cA-4-216": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fd668db5192b"
+  },
+  "cA-4-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e0b010a34b52"
+  },
+  "cA-4-223": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "321ac969ba6a"
+  },
+  "cA-4-236": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e6ad9b25652a"
+  },
+  "cA-4-244": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1d2383b31ce6"
+  },
+  "cA-4-250": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3a27a8799645"
+  },
+  "cA-4-253": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6646fbe7c998"
+  },
+  "cA-4-254": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "1e4dd63e6e87"
+  },
+  "cA-4-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "34622e1462aa"
+  },
+  "cA-4-271": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "316e1c5cb32a"
+  },
+  "cA-4-279": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c23bc568075f"
+  },
+  "cA-4-284": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "e28e1d1cdcd3"
+  },
+  "cA-4-290": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "480b7c182c38"
+  },
+  "cA-4-294": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "93ad7d74f3f2"
+  },
+  "cA-4-32": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "91edf38ba241"
+  },
+  "cA-4-42": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "0ecc5c55ca90"
+  },
+  "cA-4-51": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "520d326fe92b"
+  },
+  "cA-4-54": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "9655d8e90f69"
+  },
+  "cA-4-57": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "208863337d4e"
+  },
+  "cA-4-62": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "16758fe703f5"
+  },
+  "cA-4-7": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "391af0048443"
+  },
+  "cA-4-87": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "18d05af991aa"
+  },
+  "cA-4-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "cd55861bfa20"
+  },
+  "cA-4-94": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "714c20c21271"
+  },
+  "cA-4-95": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "ec527a3d1b85"
+  },
+  "cB-1-121": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "95d55524b9da"
+  },
+  "cB-1-1270": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "27d257916492"
+  },
+  "cB-1-1271": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0b9200726434"
+  },
+  "cB-1-1318": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "dbe8b0c466ea"
+  },
+  "cB-1-157": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9e5d51104162"
+  },
+  "cB-1-211": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ddc50f17f940"
+  },
+  "cB-1-283": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "0843f9e840c0"
+  },
+  "cB-1-355": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "425e4a3cf86d"
+  },
+  "cB-1-486": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "a7cda33da6ef"
+  },
+  "cB-1-504": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "08de1ed08d2d"
+  },
+  "cB-1-51": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9f28a7a99b46"
+  },
+  "cB-1-543": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6f1b854733c6"
+  },
+  "cB-1-6": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "cdefa7fa41b9"
+  },
+  "cB-1-601": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "188b287111d4"
+  },
+  "cB-1-614": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "2391416a9145"
+  },
+  "cB-1-629": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "aad1936ffa50"
+  },
+  "cB-1-681": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "6f79a3b38b07"
+  },
+  "cB-1-778": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "f446607635af"
+  },
+  "cB-1-798": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6441b109b218"
+  },
+  "cB-1-885": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "af8ede925a53"
+  },
+  "cB-1-920": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "3987ab7eb313"
+  },
+  "cB-10-100": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b5e5b2b1535f"
+  },
+  "cB-10-104": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "cbee91c96a41"
+  },
+  "cB-10-116": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "c89fd0bf68f3"
+  },
+  "cB-10-118": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "20488862679c"
+  },
+  "cB-10-149": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "cae7984d9c28"
+  },
+  "cB-10-151": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "fd42ad25106e"
+  },
+  "cB-10-158": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7df87bf540fc"
+  },
+  "cB-10-160": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "cc06fe02f0b7"
+  },
+  "cB-10-179": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "68db600754e9"
+  },
+  "cB-10-190": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3f879a2d6e2e"
+  },
+  "cB-10-2": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5c63734e698b"
+  },
+  "cB-10-224": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8a12c9e8208e"
+  },
+  "cB-10-228": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "53f5074d01ea"
+  },
+  "cB-10-234": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7a94e644bc77"
+  },
+  "cB-10-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c62a4674b95a"
+  },
+  "cB-10-30": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ca84f89ecddb"
+  },
+  "cB-10-34": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1b146fce67ed"
+  },
+  "cB-10-38": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "cb3916731669"
+  },
+  "cB-10-40": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0258cfd5a31d"
+  },
+  "cB-10-47": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "112e9fb3e317"
+  },
+  "cB-10-67": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "574a474236d5"
+  },
+  "cB-11-118": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "96da3f6b3214"
+  },
+  "cB-11-127": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "88efe6639c45"
+  },
+  "cB-11-132": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "dfaedfc4d802"
+  },
+  "cB-11-136": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8cdedda55e9f"
+  },
+  "cB-11-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0c3832e08663"
+  },
+  "cB-11-161": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8b23164de563"
+  },
+  "cB-11-170": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7783d790819c"
+  },
+  "cB-11-190": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "36c1177be883"
+  },
+  "cB-11-214": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "78fa46da13f8"
+  },
+  "cB-11-217": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d05a855fca07"
+  },
+  "cB-11-271": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5a3adadd0a04"
+  },
+  "cB-11-286": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "091cb78195b1"
+  },
+  "cB-11-299": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9dd12738232d"
+  },
+  "cB-11-317": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3e85465f3fe8"
+  },
+  "cB-11-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "153c6ab3669f"
+  },
+  "cB-11-54": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "12993e2302d3"
+  },
+  "cB-11-64": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0e0be734309a"
+  },
+  "cB-11-66": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b4937059755c"
+  },
+  "cB-11-7": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "255db98665f6"
+  },
+  "cB-11-9": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "598b55dd1ca1"
+  },
+  "cB-11-94": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1bd177fda80f"
+  },
+  "cB-2-1048": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "0a2af6cfd34c"
+  },
+  "cB-2-1049": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "df76de5dc995"
+  },
+  "cB-2-1081": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fd2af078553f"
+  },
+  "cB-2-1157": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "99f60d8ac659"
+  },
+  "cB-2-151": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "dc98c51a4885"
+  },
+  "cB-2-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "10273d1f3b73"
+  },
+  "cB-2-351": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f707973a63e9"
+  },
+  "cB-2-536": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "601090a10115"
+  },
+  "cB-2-544": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "7d6e5a8562a1"
+  },
+  "cB-2-718": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5d555d2b8f23"
+  },
+  "cB-2-781": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d26e26d2effc"
+  },
+  "cB-2-795": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "fb42c989e11b"
+  },
+  "cB-2-798": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f78aeaad1cfe"
+  },
+  "cB-2-841": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "64b2dcf571b4"
+  },
+  "cB-2-912": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "5ef549b04ac5"
+  },
+  "cB-2-919": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "06e8d1dc681e"
+  },
+  "cB-3-1040": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "7ca90063f7c8"
+  },
+  "cB-3-1092": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "503113d98f1e"
+  },
+  "cB-3-1246": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "85f499175ae7"
+  },
+  "cB-3-322": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4563df335077"
+  },
+  "cB-3-532": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7565a97bd3e5"
+  },
+  "cB-3-599": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c0e24c46597f"
+  },
+  "cB-3-6": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "07a87b2a7764"
+  },
+  "cB-3-61": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3d3ebf8ff1b7"
+  },
+  "cB-3-699": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "030e6dccaef6"
+  },
+  "cB-3-716": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "de501dece302"
+  },
+  "cB-3-957": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9bef5b435ab5"
+  },
+  "cB-3-962": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "354c873022a1"
+  },
+  "cB-4-1007": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0bbcf6d8c369"
+  },
+  "cB-4-1138": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5a98fc1f9e85"
+  },
+  "cB-4-1299": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "11fdadb5f2a9"
+  },
+  "cB-4-1322": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "d5da3d3911ad"
+  },
+  "cB-4-203": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "f036a4f7fcee"
+  },
+  "cB-4-225": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "8ab2a5e22be6"
+  },
+  "cB-4-282": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:Trager"
+   ],
+   "key": "c16200a08ed2"
+  },
+  "cB-4-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1eb5e6a50cc8"
+  },
+  "cB-4-443": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "986132071a30"
+  },
+  "cB-4-824": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9169ed3a468f"
+  },
+  "cB-5-1187": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "bf31c7ee96fe"
+  },
+  "cB-5-1271": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "db4782317b2b"
+  },
+  "cB-5-371": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e184496d4d7c"
+  },
+  "cB-5-690": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "b95697904652"
+  },
+  "cB-5-942": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a3de90962e92"
+  },
+  "cB-6-1139": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8b1b8447e8d7"
+  },
+  "cB-6-1264": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "66c61aa262d0"
+  },
+  "cB-6-202": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4debc8775948"
+  },
+  "cB-6-243": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c4ae37bf5bb5"
+  },
+  "cB-6-329": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7388a3711ef7"
+  },
+  "cB-6-401": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "97783ed6f294"
+  },
+  "cB-6-486": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c71abb3552cb"
+  },
+  "cB-6-499": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6a396620ce33"
+  },
+  "cB-6-507": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "9c27733e6437"
+  },
+  "cB-6-698": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "61d519201105"
+  },
+  "cB-6-795": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "f3e903e740ee"
+  },
+  "cB-6-814": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "37ea22538b73"
+  },
+  "cB-6-967": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "f8168cd57c12"
+  },
+  "cB-6-992": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "b87cc631b1cd"
+  },
+  "cB-7-101": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "3dc662ebf3b5"
+  },
+  "cB-7-14": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3116a2dfbf0d"
+  },
+  "cB-7-17": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "58404bba8bde"
+  },
+  "cB-7-171": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b011221a9a94"
+  },
+  "cB-7-176": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e409522ce4f0"
+  },
+  "cB-7-190": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "48c4bb594257"
+  },
+  "cB-7-194": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a1bd8a18249c"
+  },
+  "cB-7-201": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "65a3e07a0075"
+  },
+  "cB-7-204": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c33e6f52a19b"
+  },
+  "cB-7-205": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "44a28478467b"
+  },
+  "cB-7-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3a06bb40de70"
+  },
+  "cB-7-230": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a2f2929596e0"
+  },
+  "cB-7-234": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e04ae52bfe15"
+  },
+  "cB-7-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "de1af2b0883d"
+  },
+  "cB-7-26": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9af179df328a"
+  },
+  "cB-7-266": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1504a725ee56"
+  },
+  "cB-7-269": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "02636be9fab0"
+  },
+  "cB-7-60": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "bf80a900fe76"
+  },
+  "cB-7-72": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "becd31a94e9d"
+  },
+  "cB-7-81": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4496629d9678"
+  },
+  "cB-7-83": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6f59e8a7d2f4"
+  },
+  "cB-7-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "83a090fea950"
+  },
+  "cB-8-113": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5ea35fc2624b"
+  },
+  "cB-8-129": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "297ebc2572d2"
+  },
+  "cB-8-143": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4f95ad9f7f81"
+  },
+  "cB-8-145": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4abf4490d85f"
+  },
+  "cB-8-146": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5acdaaaaee93"
+  },
+  "cB-8-153": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "6158f344599f"
+  },
+  "cB-8-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b4df96e19382"
+  },
+  "cB-8-178": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "eb5daecd77cc"
+  },
+  "cB-8-207": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "15d199fbe8fc"
+  },
+  "cB-8-208": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "f4cce61dc089"
+  },
+  "cB-8-24": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8025c17129a6"
+  },
+  "cB-8-248": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b7ae651cf0b9"
+  },
+  "cB-8-258": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6c81cd79c539"
+  },
+  "cB-8-261": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4d2e9e45f040"
+  },
+  "cB-8-265": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b1483f8a5832"
+  },
+  "cB-8-33": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c3961f3d2b41"
+  },
+  "cB-8-35": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b8ef11ed6e77"
+  },
+  "cB-8-40": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "dc1ae133cf1d"
+  },
+  "cB-8-57": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5790ba0521ae"
+  },
+  "cB-8-58": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "e76f5e9b4a26"
+  },
+  "cB-8-65": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7b763f307c27"
+  },
+  "cB-8-68": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "23493949ceb2"
+  },
+  "cB-8-73": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "f756cdc1eeab"
+  },
+  "cB-9-102": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b4f3c6250092"
+  },
+  "cB-9-104": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a83f416c02f5"
+  },
+  "cB-9-125": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ce0abc607951"
+  },
+  "cB-9-147": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "36e4ec72fdcd"
+  },
+  "cB-9-154": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "24561f102b6d"
+  },
+  "cB-9-179": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "540923e1a675"
+  },
+  "cB-9-184": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "136676453fb7"
+  },
+  "cB-9-194": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ad58c665e5ec"
+  },
+  "cB-9-207": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "af676da10542"
+  },
+  "cB-9-215": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "58d9e24bb6da"
+  },
+  "cB-9-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9d4ab881a31b"
+  },
+  "cB-9-237": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "befdfc8363dc"
+  },
+  "cB-9-26": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "67bbd8b22937"
+  },
+  "cB-9-267": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0be4f73a1355"
+  },
+  "cB-9-273": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "870155b06dee"
+  },
+  "cB-9-28": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3c48057e05c1"
+  },
+  "cB-9-301": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e5533a649ceb"
+  },
+  "cB-9-304": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c4535068b150"
+  },
+  "cB-9-71": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b0a108ac621c"
+  },
+  "cB-9-90": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "01796f201635"
+  },
+  "cM-1-107": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "376ccda0e29b"
+  },
+  "cM-1-108": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b1b558ce734c"
+  },
+  "cM-1-111": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7b55b3b704d1"
+  },
+  "cM-1-114": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0bf67d2f4026"
+  },
+  "cM-1-129": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2640ec022c3b"
+  },
+  "cM-1-132": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "88dc9c2ee76e"
+  },
+  "cM-1-142": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "32e9396e7317"
+  },
+  "cM-1-143": {
+   "closed": [
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6301f58cdde8"
+  },
+  "cM-1-145": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a342e75250af"
+  },
+  "cM-1-146": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0b6d043f7ecd"
+  },
+  "cM-1-154": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9bf44af79737"
+  },
+  "cM-1-175": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "aec2edcbb566"
+  },
+  "cM-1-198": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "40d16e987e46"
+  },
+  "cM-1-207": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "cf64f954b495"
+  },
+  "cM-1-220": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "f61c4da5246d"
+  },
+  "cM-1-221": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "97eabc5c92d5"
+  },
+  "cM-1-230": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b70a875bf0ec"
+  },
+  "cM-1-245": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "510a070786b3"
+  },
+  "cM-1-267": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5fc5a29ce468"
+  },
+  "cM-1-268": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "66a659c63131"
+  },
+  "cM-1-275": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2c356cb7d335"
+  },
+  "cM-1-289": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "92d54239440f"
+  },
+  "cM-1-300": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d0c1c6d42568"
+  },
+  "cM-1-301": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "77187ed94083"
+  },
+  "cM-1-320": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "67995ccf0123"
+  },
+  "cM-1-330": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "354d465f6db2"
+  },
+  "cM-1-356": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "142ac098f138"
+  },
+  "cM-1-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "082cf325a3f9"
+  },
+  "cM-1-52": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "88bd2c262724"
+  },
+  "cM-1-68": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3c2b6e0f2558"
+  },
+  "cM-1-71": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "659c978e0879"
+  },
+  "cM-1-74": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "c2cd47cb8601"
+  },
+  "cM-1-75": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "fd02c0e7191a"
+  },
+  "cM-1-98": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0e510e3c0d91"
+  },
+  "cM-2-103": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "660f2dce6011"
+  },
+  "cM-2-122": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "07c8574bdd8f"
+  },
+  "cM-2-130": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ddd3561ba5c7"
+  },
+  "cM-2-136": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "fc185e93552e"
+  },
+  "cM-2-137": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "83a4e722703b"
+  },
+  "cM-2-142": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ffd76cf189a9"
+  },
+  "cM-2-154": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c9cd54004a1d"
+  },
+  "cM-2-155": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "666faea3a7d4"
+  },
+  "cM-2-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2b44aab9b09d"
+  },
+  "cM-2-16": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6f27b15d2e10"
+  },
+  "cM-2-162": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a3f6c5d9563c"
+  },
+  "cM-2-18": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e8bd11a40f0c"
+  },
+  "cM-2-2": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "f12e40bcb34b"
+  },
+  "cM-2-204": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7a17ff20308f"
+  },
+  "cM-2-222": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "571c2d991b83"
+  },
+  "cM-2-224": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "85542d6187f6"
+  },
+  "cM-2-228": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "bcdfcd1a6062"
+  },
+  "cM-2-234": {
+   "closed": [
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "33e5b11b8590"
+  },
+  "cM-2-249": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2b454d8221d2"
+  },
+  "cM-2-26": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6f934aeac0ff"
+  },
+  "cM-2-281": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ef99b806962c"
+  },
+  "cM-2-286": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "8dfc1aa9b646"
+  },
+  "cM-2-294": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c064210c43a1"
+  },
+  "cM-2-307": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c813191b1d2b"
+  },
+  "cM-2-31": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "b7c311348e34"
+  },
+  "cM-2-327": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "53c64f67792d"
+  },
+  "cM-2-332": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "4b6c51124c74"
+  },
+  "cM-2-343": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "feb03905a918"
+  },
+  "cM-2-352": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1c2a2a465b60"
+  },
+  "cM-2-37": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e50ead0a247d"
+  },
+  "cM-2-42": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "36499183cce1"
+  },
+  "cM-2-51": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d45b5b0c2b15"
+  },
+  "cM-2-55": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "62dec74d42b0"
+  },
+  "cM-2-64": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "df7f1734c825"
+  },
+  "cM-2-79": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2153e0541440"
+  },
+  "cM-2-87": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "80f9499a5dfe"
+  },
+  "cM-2-95": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "69c41cf1e7a9"
+  },
+  "cM-2-97": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "0c35444c6b33"
+  },
+  "cM-3-10": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3f9c5a0ac4aa"
+  },
+  "cM-3-105": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "792c870925a9"
+  },
+  "cM-3-144": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "bbca35c3ea47"
+  },
+  "cM-3-152": {
+   "closed": [],
+   "key": "07fa6ef5be04"
+  },
+  "cM-3-154": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2192b9b7ac42"
+  },
+  "cM-3-158": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5cd790dabb1d"
+  },
+  "cM-3-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c81459ead1df"
+  },
+  "cM-3-178": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "bb02c9d9c859"
+  },
+  "cM-3-182": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "c1b0d70fd2e7"
+  },
+  "cM-3-190": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "f7fec0d7ce55"
+  },
+  "cM-3-2": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "dee7acc70195"
+  },
+  "cM-3-205": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5129b4dd0fcf"
+  },
+  "cM-3-21": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "e5780f4f99b0"
+  },
+  "cM-3-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a56bbf793151"
+  },
+  "cM-3-256": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6fb7387376da"
+  },
+  "cM-3-259": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d2d9b840bbd1"
+  },
+  "cM-3-261": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2c08b448ccf6"
+  },
+  "cM-3-278": {
+   "closed": [
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "6688dd5957c1"
+  },
+  "cM-3-293": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "60b72ea67f32"
+  },
+  "cM-3-300": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "7b68a6862b2c"
+  },
+  "cM-3-322": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "789cb539a0c7"
+  },
+  "cM-3-333": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d7c5ae633bbc"
+  },
+  "cM-3-362": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "d48490a0b281"
+  },
+  "cM-3-364": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "471fc22805fb"
+  },
+  "cM-3-369": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1d80edc711fc"
+  },
+  "cM-3-55": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1309a667e79d"
+  },
+  "cM-3-64": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "9ce5cea424e1"
+  },
+  "cM-3-72": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5ec716298a42"
+  },
+  "cM-3-86": {
+   "closed": [
+    "Mathilda:Automatic"
+   ],
+   "key": "5a4322fdb9e6"
+  },
+  "cM-3-87": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "693506a9b912"
+  },
+  "cM-3-88": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "3657811e1487"
+  },
+  "cM-4-114": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "2e218707f476"
+  },
+  "cM-4-129": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "12600ea59c24"
+  },
+  "cM-4-159": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ac393429c934"
+  },
+  "cM-4-167": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "11136fc381d1"
+  },
+  "cM-4-181": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "14b1a088e45b"
+  },
+  "cM-4-190": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ddad0a570a68"
+  },
+  "cM-4-243": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "982cda665492"
+  },
+  "cM-4-245": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "60a3e65982db"
+  },
+  "cM-4-267": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "66dd8aafaac6"
+  },
+  "cM-4-274": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "95f86484d1aa"
+  },
+  "cM-4-295": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "be4af413e7cb"
+  },
+  "cM-4-3": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "74d0d3152a96"
+  },
+  "cM-4-324": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein"
+   ],
+   "key": "71e191bf24a1"
+  },
+  "cM-4-327": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "ecd8720f4419"
+  },
+  "cM-4-331": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "1e4eaae6e783"
+  },
+  "cM-4-332": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "69610553e519"
+  },
+  "cM-4-42": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "5b611dc5de14"
+  },
+  "cM-4-44": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:Bronstein",
+    "Mathilda:ParallelMixedTower"
+   ],
+   "key": "a3a7b66e8757"
+  },
+  "cR-1-1": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "894102dce2d8"
+  },
+  "cR-1-100": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a868e038c3c7"
+  },
+  "cR-1-102": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e988c8016ac4"
+  },
+  "cR-1-104": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ba153e87704d"
+  },
+  "cR-1-105": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d74d1da53289"
+  },
+  "cR-1-107": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8312def10e60"
+  },
+  "cR-1-108": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d09b503944ae"
+  },
+  "cR-1-109": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a4b6f9674c39"
+  },
+  "cR-1-11": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "1b2fd9017f20"
+  },
+  "cR-1-110": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a1ff431ba03b"
+  },
+  "cR-1-112": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "b66274a492f5"
+  },
+  "cR-1-113": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8ffc198d2429"
+  },
+  "cR-1-114": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6781229ecdd3"
+  },
+  "cR-1-115": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8a6e73d903b1"
+  },
+  "cR-1-116": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "03159a0dcd60"
+  },
+  "cR-1-118": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8e493512cb54"
+  },
+  "cR-1-119": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e86e849006ad"
+  },
+  "cR-1-12": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "968b4c4b4443"
+  },
+  "cR-1-120": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "7d8746223e9c"
+  },
+  "cR-1-123": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "826531ac9d90"
+  },
+  "cR-1-125": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "962771e0d9c9"
+  },
+  "cR-1-126": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ec9bcd531019"
+  },
+  "cR-1-128": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d9ed00393257"
+  },
+  "cR-1-131": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "010426e891ca"
+  },
+  "cR-1-132": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6f37745eb8de"
+  },
+  "cR-1-133": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6cce698b0c9f"
+  },
+  "cR-1-14": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "41e80be45efa"
+  },
+  "cR-1-17": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "37accd401da5"
+  },
+  "cR-1-18": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "4a0c2d58c58e"
+  },
+  "cR-1-19": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9ae84e62e130"
+  },
+  "cR-1-2": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "420172012f94"
+  },
+  "cR-1-20": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9b012db9da04"
+  },
+  "cR-1-21": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "5cfffae2cb70"
+  },
+  "cR-1-22": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "73ca2757f739"
+  },
+  "cR-1-23": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d14f5cf771cc"
+  },
+  "cR-1-24": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "7c5a8699a8f8"
+  },
+  "cR-1-25": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "09c24dea832f"
+  },
+  "cR-1-28": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3a94830064c8"
+  },
+  "cR-1-31": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "92df3395c660"
+  },
+  "cR-1-32": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e776738749d5"
+  },
+  "cR-1-34": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6502555e8d5f"
+  },
+  "cR-1-35": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ea9ba9dfb5be"
+  },
+  "cR-1-37": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "313a6b5bdfe4"
+  },
+  "cR-1-38": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "250d8bc5b133"
+  },
+  "cR-1-4": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "39ce758ca3d7"
+  },
+  "cR-1-40": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3e53ca7819d0"
+  },
+  "cR-1-43": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "652f05da31eb"
+  },
+  "cR-1-44": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "df712400b734"
+  },
+  "cR-1-45": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ee1a2d434616"
+  },
+  "cR-1-47": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a53777881a6b"
+  },
+  "cR-1-49": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e076e6d6347c"
+  },
+  "cR-1-5": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "5e24c86ea154"
+  },
+  "cR-1-50": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a79926441785"
+  },
+  "cR-1-54": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9877e77a9b3d"
+  },
+  "cR-1-55": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "0f13cfec941b"
+  },
+  "cR-1-56": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "83b356a7bb47"
+  },
+  "cR-1-58": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9a1b2cd957bc"
+  },
+  "cR-1-62": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ac074c9416fa"
+  },
+  "cR-1-63": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "cc3feb1ef9dd"
+  },
+  "cR-1-65": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "00639105c8dd"
+  },
+  "cR-1-66": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c4f436eef5e3"
+  },
+  "cR-1-67": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "50ab709291f1"
+  },
+  "cR-1-68": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c324c41c144f"
+  },
+  "cR-1-69": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "bf51688e18d8"
+  },
+  "cR-1-7": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e01bd7361baa"
+  },
+  "cR-1-71": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8edf8bfd4f4b"
+  },
+  "cR-1-72": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "40b22a046d1f"
+  },
+  "cR-1-74": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a6a89396f10f"
+  },
+  "cR-1-75": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "0e5c478bfa28"
+  },
+  "cR-1-79": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d9b4ef075c82"
+  },
+  "cR-1-8": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "4f5f7aef34ac"
+  },
+  "cR-1-80": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f57d0386f72d"
+  },
+  "cR-1-81": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a8f1a5024303"
+  },
+  "cR-1-82": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "508d71293d07"
+  },
+  "cR-1-84": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8fcc40dfc676"
+  },
+  "cR-1-85": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6ae9020aac3e"
+  },
+  "cR-1-87": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c3873fdff7f4"
+  },
+  "cR-1-88": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "367410c088ca"
+  },
+  "cR-1-89": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "50442f50d10d"
+  },
+  "cR-1-9": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ab0b6a70304f"
+  },
+  "cR-1-91": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f095d499e00c"
+  },
+  "cR-1-92": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ec5468234eab"
+  },
+  "cR-1-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a6f3541de8a6"
+  },
+  "cR-1-94": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9b35275f3357"
+  },
+  "cR-1-96": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "194487d1d2cc"
+  },
+  "cT-1-1": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "76b763c78eeb"
+  },
+  "cT-1-111": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "04f7e1aa55ac"
+  },
+  "cT-1-122": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ceaff19c8c75"
+  },
+  "cT-1-13": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "cf6e497364ce"
+  },
+  "cT-1-152": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "6a1b75b54387"
+  },
+  "cT-1-176": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "5865c5a04667"
+  },
+  "cT-1-179": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f8597f89e2f7"
+  },
+  "cT-1-18": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "0dd70cf14327"
+  },
+  "cT-1-197": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "336fd903d9e5"
+  },
+  "cT-1-198": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f809bcc33670"
+  },
+  "cT-1-204": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "cd1906216693"
+  },
+  "cT-1-256": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "2ef8d24fa8f8"
+  },
+  "cT-1-273": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e88d462dd852"
+  },
+  "cT-1-309": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c30050f0d796"
+  },
+  "cT-1-310": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "7ea00fbd8621"
+  },
+  "cT-1-322": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9a92b3af95f0"
+  },
+  "cT-1-372": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8d4970c95362"
+  },
+  "cT-1-38": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "82e945564864"
+  },
+  "cT-1-393": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "24657b773404"
+  },
+  "cT-1-40": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f8560af6d837"
+  },
+  "cT-1-408": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c3f9a1a19877"
+  },
+  "cT-1-445": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "bba7a10d8a88"
+  },
+  "cT-1-46": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "7ed37b4a425d"
+  },
+  "cT-1-462": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e3392e7c65b6"
+  },
+  "cT-1-472": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "22d33af5efa4"
+  },
+  "cT-1-74": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3a0dfa7a45e4"
+  },
+  "cT-1-76": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "ed0fe6438df6"
+  },
+  "cT-1-82": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "f40f2942b227"
+  },
+  "cT-1-93": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9a85c31697bb"
+  },
+  "cT-2-102": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3361a69d017a"
+  },
+  "cT-2-103": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "0ad7ca3dc8c9"
+  },
+  "cT-2-121": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "325f9029a637"
+  },
+  "cT-2-14": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "18a43af648ec"
+  },
+  "cT-2-166": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "8716df56263d"
+  },
+  "cT-2-168": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "34d86fa31f7c"
+  },
+  "cT-2-207": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "40c1edfbb1b6"
+  },
+  "cT-2-219": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9a78bc2be747"
+  },
+  "cT-2-23": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "048c0b32c4a3"
+  },
+  "cT-2-240": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9e3752fba817"
+  },
+  "cT-2-269": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "5abd136b786f"
+  },
+  "cT-2-297": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "d070167440ac"
+  },
+  "cT-2-314": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "b262de8ac9ef"
+  },
+  "cT-2-319": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "1a919bbd66ea"
+  },
+  "cT-2-344": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "9df84d26f3b4"
+  },
+  "cT-2-345": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "4040936df816"
+  },
+  "cT-2-347": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "09b5b111beb5"
+  },
+  "cT-2-349": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "eb38fcc32016"
+  },
+  "cT-2-36": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "959e29df2409"
+  },
+  "cT-2-362": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "592d8a1ac025"
+  },
+  "cT-2-404": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "789ed3922f78"
+  },
+  "cT-2-412": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "c8eb54e1e04c"
+  },
+  "cT-2-413": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "99130a373335"
+  },
+  "cT-2-418": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "907c95c3e5a1"
+  },
+  "cT-2-44": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "04d2c917cb69"
+  },
+  "cT-2-446": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "e5f8aa12e09a"
+  },
+  "cT-2-447": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "45fd8ee8e3d6"
+  },
+  "cT-2-497": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "46204a9eb935"
+  },
+  "cT-2-498": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3a0323ab4ede"
+  },
+  "cT-2-64": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "bfe787bd1283"
+  },
+  "cT-2-88": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "b1aec3a13344"
+  },
+  "cT-3-10": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "53ffc255e505"
+  },
+  "cT-3-43": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "3d8ab45e55cb"
+  },
+  "cT-3-44": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "5d29aff19b38"
+  },
+  "cT-3-73": {
+   "closed": [
+    "Mathilda:Automatic",
+    "Mathilda:ParallelMixedTower",
+    "Mathilda:RischTranscendental"
+   ],
+   "key": "a72150c2083a"
+  }
  }
 }
