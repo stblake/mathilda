@@ -3515,13 +3515,19 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
 
 1. Antidifferentiate `f` with the ordinary indefinite cascade to get `F`.  If
    no closed antiderivative exists, the definite integral is left unevaluated
-   — never assigned a wrong value.
+   — never assigned a wrong value.  An `F` that is not finite (it is, or holds,
+   `Indeterminate` / `ComplexInfinity` — an indefinite stage that divided by
+   zero) is likewise "no antiderivative": the stage declines silently and the
+   cascade continues; it is never read as divergence (no `Integrate::idiv`).
 2. Locate the real poles of the **integrand** `f` strictly inside
    `(xmin, xmax)` via `Integrate\`SingularPoints` (roots of
    `Denominator[Together[f]]`, **plus** the `Cos[u] == 0` / `Sin[u] == 0` zeros
    under any `Tan`/`Cot`/`Sec`/`Csc` head — these are invisible to
    `Denominator[Together[·]]` because the evaluator keeps the atomic trig head and
-   re-canonicalizes `Sin/Cos` back to it, so `Tan[x]` has denominator `1`). A
+   re-canonicalizes `Sin/Cos` back to it, so `Tan[x]` has denominator `1` —
+   **plus** the poles of every compound argument of a non-rational head, the `0`
+   of `E^(1/x)`, which `Together` leaves inside the head: `Integrate[E^(1/x) x,
+   {x, -1, 1}]` diverges and emits `Integrate::idiv`). A
    pole family that `Solve` returns periodically (`Pi/2 + C[1] Pi`) is enumerated
    to its concrete interior members. A continuous `f` has an antiderivative that
    is pole-free where `f` is, so only `f`'s own poles bound the segments.
@@ -5320,7 +5326,11 @@ factor the radicand as `S (1 - m Sin[phi]^2)`. `Sqrt[S]` comes out only when
 `S > 0` is provable; otherwise the antiderivative carries the locally constant
 ratio `Sqrt[base]/Sqrt[base/S]`, so it differentiates back on every interval
 where the radicand keeps its sign. `Cos[u] (A + B Cos[u])^(-1/2)` reduces to the
-two kernel forms.
+two kernel forms. A degenerate base with `S == 0` (`A + B == 0` for the cosine
+form, `A == 0` for `Sin^2`) has no elliptic kernel -- `Sqrt[1 - Cos[x]]` is
+`Sqrt[2] Abs[Sin[x/2]]` -- and the recogniser declines it (it had divided by
+`S` and returned `Indeterminate`, pre-empting the cascade):
+`Integrate[Sqrt[1 - Cos[x]], x] = -2 Sqrt[1 - Cos[x]] Cot[x/2]`.
 
 ```
 Integrate[Sqrt[-Cos[x]], x]       (* 2 Sqrt[-Cos[x]] EllipticE[x/2, 2]/Sqrt[Cos[x]] *)

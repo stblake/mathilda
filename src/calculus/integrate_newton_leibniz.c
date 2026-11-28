@@ -6,8 +6,10 @@
  * Pipeline for Integrate[f, {x, a, b}]:
  *
  *   1. F = Integrate[f, x]            -- reuse the indefinite cascade.
- *      If F still contains an unevaluated Integrate, bail (NULL): we never
- *      fabricate a value for an integrand we cannot antidifferentiate.
+ *      If F still contains an unevaluated Integrate, or is not finite (holds
+ *      Indeterminate / ComplexInfinity), bail (NULL) silently: we never
+ *      fabricate a value -- nor a divergence -- for an integrand we cannot
+ *      antidifferentiate.
  *
  *   2. Locate the real singular points of f and F strictly inside (a, b)
  *      (poles of the rational part -- denominator roots).  If any pole's
@@ -21,9 +23,9 @@
  *      infinite endpoints, a one-sided limit ("FromBelow"/"FromAbove") at
  *      interior poles, and direct substitution at ordinary finite endpoints
  *      (falling back to a one-sided limit when substitution is singular).
- *      This is where improper integrals acquire their correct finite value
- *      and genuinely divergent ones surface Infinity / ComplexInfinity /
- *      Indeterminate.
+ *      This is where improper integrals acquire their correct finite value;
+ *      a genuinely divergent one surfaces a divergence sentinel, which is
+ *      reported as Integrate::idiv (the integral stays unevaluated).
  *
  * Branch-form antiderivatives.  Many continuous integrands (e.g. 1/(2+Cos[x]))
  * antidifferentiate to an ALREADY-CONTINUOUS branch form: the Weierstrass
@@ -1624,6 +1626,14 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     Expr* F = eval_take(call);
     if (!F) return NULL;
     if (contains_head(F, "Integrate")) { expr_free(F); return NULL; }
+    /* An antiderivative is a function of x: one that is, or contains, a
+     * singular sentinel (Indeterminate, ComplexInfinity, +/-Infinity) is not
+     * an antiderivative at all -- an indefinite stage that failed by dividing
+     * by zero -- and says nothing about convergence.  Telescoping it would
+     * leave the sentinel in the total and report a false Integrate::idiv
+     * (Sqrt[1 - Cos[x]] on {0, 1} converges).  Treat it as "no antiderivative":
+     * decline silently, so the later stages still run. */
+    if (nl_contains_singular(F)) { expr_free(F); return NULL; }
 
     /* 2. Interior poles of the INTEGRAND f only.  A continuous f has an
      * antiderivative that is C^1 (hence pole-free) wherever f is, so the only
@@ -1923,9 +1933,11 @@ void integrate_newton_leibniz_init(void) {
         "of f over x from a to b by the fundamental theorem of calculus: it "
         "antidifferentiates f, then forms F(b)-F(a) via the Limit engine, "
         "splitting at interior poles and taking one-sided limits so improper "
-        "integrals converge and divergent ones return Infinity / "
-        "ComplexInfinity / Indeterminate.  Returns unevaluated when the "
-        "antiderivative is unknown or a pole position is undecidable.");
+        "integrals get their value.  A divergent integral (a non-integrable "
+        "pole, or a boundary limit that is infinite) emits Integrate::idiv and "
+        "stays unevaluated.  Returns unevaluated, with no message, when the "
+        "antiderivative is unknown or not finite, or a pole position is "
+        "undecidable.");
 
     symtab_add_builtin("Integrate`SingularPoints", builtin_integrate_singular_points);
     symtab_get_def("Integrate`SingularPoints")->attributes |=

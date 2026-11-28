@@ -11,15 +11,19 @@
  *          Sum_i ( F(p_{i+1}^-) - F(p_i^+) ),
  *      evaluating each boundary with the Limit engine (one-sided at
  *      singular / infinite points) so improper integrals get their correct
- *      value and genuinely divergent integrals report Infinity /
- *      ComplexInfinity / Indeterminate.
+ *      value; a genuinely divergent integral emits Integrate::idiv and is
+ *      left unevaluated.  An antiderivative that is unknown or not finite
+ *      (holds Indeterminate / ComplexInfinity) is "no antiderivative": the
+ *      stage declines silently and the cascade continues.
  *
  * The definite form is reachable three ways:
  *   Integrate[f, {x, a, b}]                       (automatic dispatch)
  *   Integrate[f, {x, a, b}, Method -> "NewtonLeibniz"]
  *   Integrate`NewtonLeibniz[f, {x, a, b}]         (explicit entry point)
  *
- * The pole detector is exposed for inspection / unit testing / reuse:
+ * The pole detector -- the roots of Denominator[Together[f]], the poles of
+ * Tan/Cot/Sec/Csc, and the poles of every compound argument of a non-rational
+ * head (the 0 of E^(1/x)) -- is exposed for inspection / unit testing / reuse:
  *   Integrate`SingularPoints[expr, {x, a, b}]     -> sorted List of the
  *                                                    interior real poles.
  */
@@ -36,8 +40,8 @@
  *   `method` is a NUL-terminated indefinite-method name to pass through to
  *   the inner Integrate[f, x, Method -> method] call, or NULL for the default
  *   Automatic cascade.
- * Returns a freshly-allocated Expr* (the definite value, possibly a
- * divergence symbol), or NULL to leave the definite integral unevaluated
+ * Returns a freshly-allocated Expr* (the definite value), or NULL to leave
+ * the definite integral unevaluated
  * (unknown antiderivative, undecidable pole position, or a boundary limit
  * the engine could not determine).
  */

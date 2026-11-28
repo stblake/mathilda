@@ -1938,6 +1938,35 @@ Expr* integrate_elliptic_trig_indefinite(Expr* f, Expr* x) {
                 S = AB;
                 scale = expr_new_integer(2);
             }
+            /* Degenerate base: it is S (1 - m Sin[amp]^2), and S == 0
+             * (A + B Cos[u] with A + B = 0, A + B Sin[u]^2 with A = 0) leaves no
+             * elliptic kernel -- the base is a constant times Sin[amp]^2, and
+             * Sqrt[1 - Cos[x]] is Sqrt[2] Abs[Sin[x/2]], elementary.  The
+             * formulas below divide by S (m = 2B/(A+B) is ComplexInfinity,
+             * Sqrt[base/S] is 0/0): Integrate[Sqrt[1 - Cos[x]], x] was
+             * Indeterminate (Power::infy, Infinity::indet), and that "answer"
+             * pre-empted every later stage.  Decline, so the elementary stages
+             * give the antiderivative.  (m == 1 is NOT degenerate: E[phi | 1]
+             * is the integral of Abs[Cos], a continuous antiderivative.) */
+            {
+                Expr* Sz = tq_eval(expr_new_function(expr_new_symbol(SYM_Together),
+                               (Expr*[]){ expr_copy(S) }, 1));
+                /* m = -B/A resp. 2B/(A+B) has S as its denominator, so S == 0
+                 * is the whole degeneracy (and m is not formed then: it would
+                 * raise Power::infy). */
+                bool degenerate = Sz && Sz->type == EXPR_INTEGER && Sz->data.integer == 0;
+                if (Sz) expr_free(Sz);
+                if (degenerate) {
+                    expr_free(amp); expr_free(m); expr_free(S); expr_free(scale);
+                    expr_free(Av); expr_free(Bv);
+                    if (k) expr_free(k);
+                    for (size_t i = 0; i < na; i++) expr_free(A[i]);
+                    for (size_t i = 0; i < nb; i++) expr_free(B[i]);
+                    free(A); free(B);
+                    expr_free(q);
+                    goto done;
+                }
+            }
             /* Sqrt[S (1 - m Sin[amp]^2)] = Sqrt[S] Sqrt[1 - m Sin[amp]^2] only
              * for S > 0.  Otherwise (Sqrt[-Cos[x]]: S = -1) the factor that
              * relates the integrand to the elliptic kernel is the LOCALLY
