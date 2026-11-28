@@ -5267,6 +5267,30 @@ if that limit diverges (a *genuine* singularity of the integrand) no correction
 is applied.  A `TrigExpand` pre-pass reduces multiple/sum-angle arguments
 (`Cos[2 x]`, `Cosh[x] Cosh[2 x]`, ...) to kernels of the bare variable.
 
+The limits are taken term by term from the leading behaviour of each `ArcTan`
+and `Log` argument (rational in `u`): `ArcTan[L |u|^d]` tends to
+`(Pi/2) sigma(L)` and `Log[L |u|^d]` is `Log[L] + d Log[|u|]`.  So (since
+2026-11-28) logarithms that diverge separately but whose `Log[|u|]`
+coefficients cancel give a finite limit -- `Integrate[Tan[x]/(1 + Tan[x]), x]`
+no longer keeps a jump of `-Pi` at `x = Pi` -- and symbolic coefficients give a
+symbolic correction: `sigma(L) = Sign[L]/Sqrt[Sign[L^2]]` is the sign of a real
+`L` and the sign of `Im[L]` for an imaginary one, so
+`Integrate[1/(a + b Cos[x]), x]` carries a `Floor` term and is continuous at the
+poles of `Tan[x/2]` for every real `a`, `b` (`a^2 > b^2` and `a^2 < b^2` alike).
+
+The correction is shared (`integrate_jeffrey_backsub_correction`): any
+back-substitution `u = Tan[a x + c]` or `u = Cot[a x + c]` wraps at the poles of
+its kernel the same way, and `DerivativeDivides` applies it to such a kernel
+(`Integrate[Sec[x]^2/(2 + Tan[x]^2), x, Method -> "DerivativeDivides"]` gains
+`Pi Floor[(x - Pi/2)/Pi]/Sqrt[2]`).  The cascade's post-pass that unwinds
+`ArcTan[Tan[w]] -> w` in a `DerivativeDivides` answer keeps a corrected answer
+continuous: when the answer carries `Floor` terms it uses the exact identity
+`ArcTan[Tan[w]] = w - Pi Floor[w/Pi + 1/2]` and merges that `Floor` with the
+correction's (arguments differing by an integer), so
+`Integrate[Sin[x]^2/(1 + Sin[x]^2), x]` reached through a `u = 2 x` substitution
+is `x - ArcTan[Sqrt[2] Tan[x]]/Sqrt[2] - Pi Floor[(2 x - Pi)/(2 Pi)]/Sqrt[2]`,
+not the form with an extra `Pi Floor[...]` that jumped by `Pi` at `x = Pi/2`.
+
 **Hyperbolic case needs no `Floor` correction**: `Tanh[x/2]` is a smooth,
 strictly monotone bijection `R -> (-1, 1)` with no poles, so the substitution
 introduces no spurious discontinuity — the back-substituted antiderivative is

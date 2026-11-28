@@ -67,6 +67,7 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "poly/eliminate.h"
+#include "integrate_jeffrey.h"   /* integrate_jeffrey_backsub_correction */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -717,6 +718,32 @@ MATHILDA_MAYBE_UNUSED static bool dd_decidable_class(const Expr* g, const Expr* 
     return dd_algebraic_rationalisable(g, u);
 }
 
+/* A substitution kernel u = Tan[l] / Cot[l] (l linear in x) wraps the real
+ * line round at every pole of the kernel, so the back-substituted G(u(x)) jumps
+ * there even where the integrand is smooth: Integrate[h(Tan[x]) Sec[x]^2, x]
+ * gave ArcTan[Sqrt[2] Tan[x]]/Sqrt[2]-type answers with a jump at every
+ * Pi/2 + k Pi.  The Jeffrey-Rich correction Weierstrass applies to its own
+ * Tan[x/2] (integrate_jeffrey_backsub_correction) repairs any such kernel.
+ * Returns the owned correction term, or NULL (no Tan/Cot kernel, no jump, or
+ * a jump that cannot be computed -- a genuine singularity). */
+static Expr* dd_backsub_correction(Expr* G, Expr* u, const Expr* w, const Expr* x) {
+    if (!head_is((Expr*)w, SYM_Tan) && !head_is((Expr*)w, SYM_Cot)) return NULL;
+    Expr* corr = integrate_jeffrey_backsub_correction(G, u, (Expr*)w, (Expr*)x);
+    if (corr && corr->type == EXPR_INTEGER && corr->data.integer == 0) {
+        expr_free(corr);
+        return NULL;
+    }
+    return corr;
+}
+
+/* r + corr (corr consumed; NULL means none).  The correction is added AFTER
+ * the differentiate-back check: Floor' vanishes almost everywhere, but its
+ * symbolic derivative is a Piecewise that only obscures the check. */
+static Expr* dd_add_correction(Expr* r, Expr* corr) {
+    if (!corr) return r;
+    return eval_take(mk_fn2("Plus", r, corr));
+}
+
 /* Try kernel `w` via  q = Cancel[Together[f / D[w, x]]]; q /. w -> u.
  * Returns a verified antiderivative or NULL.  Borrows everything. */
 static Expr* try_direct_kernel(const Expr* f, const Expr* x, const Expr* w) {
@@ -799,12 +826,15 @@ static Expr* try_direct_kernel(const Expr* f, const Expr* x, const Expr* w) {
     if (qu && expr_free_of(qu, x)) {
         Expr* G = integrate_in(qu, u);
         if (G) {
+            Expr* corr = dd_backsub_correction(G, u, w, x);
             Expr* r = replace_one(G, u, w);                 /* consumes G */
             if (r && differentiates_back(r, f, x)) {
-                result = r;
+                result = dd_add_correction(r, corr);
+                corr = NULL;
             } else if (r) {
                 expr_free(r);
             }
+            if (corr) expr_free(corr);
         }
     }
     if (qu) expr_free(qu);
@@ -906,9 +936,13 @@ static Expr* try_eliminate_kernel(const Expr* f, const Expr* x, const Expr* w) {
                     if (dd_expired()) break;
                     Expr* G = integrate_in(g, u);
                     if (!G) continue;
+                    Expr* corr = dd_backsub_correction(G, u, w, x);
                     Expr* r = replace_one(G, u, w);          /* consumes G */
-                    if (r && differentiates_back(r, f, x)) result = r;
-                    else if (r) expr_free(r);
+                    if (r && differentiates_back(r, f, x)) {
+                        result = dd_add_correction(r, corr);
+                        corr = NULL;
+                    } else if (r) expr_free(r);
+                    if (corr) expr_free(corr);
                 }
                 expr_free(gs);
             }

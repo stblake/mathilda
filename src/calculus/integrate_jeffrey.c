@@ -384,14 +384,84 @@ static Expr* limit_at(Expr* e, Expr* u, int sgn) {
     return eval_take(mk_fn2("Limit", expr_copy(e), rule));
 }
 
+static bool is_zero_expr(const Expr* e) {
+    return (e->type == EXPR_INTEGER && e->data.integer == 0) ||
+           (e->type == EXPR_REAL && e->data.real == 0.0);
+}
+
+/* Leading behaviour of a rational function `arg` of u at u -> sgn*infinity:
+ * arg ~ L u^d, with *Ls = L sgn^d -- the coefficient of |u|^d on that side --
+ * and *d the degree.  Computed from the leading coefficients of the reduced
+ * numerator and denominator, so it is exact and works with symbolic
+ * coefficients (where the core Limit engine cannot decide a sign).  Returns
+ * false when `arg` is not rational in u.  *Ls is owned on success. */
+static bool rat_asym(Expr* arg, Expr* u, int sgn, Expr** Ls, int64_t* d) {
+    *Ls = NULL;
+    if (expr_free_of(arg, u) || !wj_is_rational_in(arg, u)) return false;
+    Expr* t   = eval_take(mk_fn1("Together", expr_copy(arg)));
+    Expr* num = eval_take(mk_fn1("Numerator",   expr_copy(t)));
+    Expr* den = eval_take(mk_fn1("Denominator", t));
+    Expr* dn  = eval_take(mk_fn2("Exponent", expr_copy(num), expr_copy(u)));
+    Expr* dd  = eval_take(mk_fn2("Exponent", expr_copy(den), expr_copy(u)));
+    bool ok = dn && dd && dn->type == EXPR_INTEGER && dd->type == EXPR_INTEGER;
+    if (ok) {
+        int64_t n = dn->data.integer, m = dd->data.integer;
+        Expr* ln = eval_take(expr_new_function(expr_new_symbol("Coefficient"),
+                       (Expr*[]){ expr_copy(num), expr_copy(u), mk_int(n) }, 3));
+        Expr* lm = eval_take(expr_new_function(expr_new_symbol("Coefficient"),
+                       (Expr*[]){ expr_copy(den), expr_copy(u), mk_int(m) }, 3));
+        *d = n - m;
+        Expr* L = mk_div(ln, lm);
+        if (sgn < 0 && ((n - m) % 2 != 0)) L = mk_times2(mk_int(-1), L);
+        *Ls = eval_take(mk_fn1("Together", L));
+    }
+    if (num) expr_free(num);
+    if (den) expr_free(den);
+    if (dn) expr_free(dn);
+    if (dd) expr_free(dd);
+    return ok && *Ls;
+}
+
 /* Limit of a single core (no u-free factors) at sgn*infinity.  On success sets
- * *out to the owned finite limit and returns true; false means the term
- * diverges or could not be resolved. */
-static bool core_limit(Expr* core, Expr* u, int sgn, Expr** out) {
+ * *out to the owned finite part and *logdeg to the coefficient of Log[|u|] the
+ * core carries (non-zero only for a Log whose argument diverges or vanishes),
+ * and returns true; false means the term diverges otherwise or could not be
+ * resolved.  A Log that diverges on its own is reported, not refused, because
+ * a sum of them can converge: (1/2) Log[1 + u^2] - (1/2) Log[u^2 - 2 u - 1]
+ * tends to 0 (Integrate[Tan[x]/(1 + Tan[x]), x]); total_limit decides. */
+static bool core_limit(Expr* core, Expr* u, int sgn, Expr** out, int64_t* logdeg) {
     *out = NULL;
+    *logdeg = 0;
 
     /* ArcTan[arg]: arctan of the inner-argument limit. */
     if (head_is(core, SYM_ArcTan) && core->data.function.arg_count == 1) {
+        Expr* Ls = NULL; int64_t d = 0;
+        if (rat_asym(core->data.function.args[0], u, sgn, &Ls, &d)) {
+            /* ArcTan[L |u|^d]: (Pi/2) sigma(L) for d > 0, ArcTan[L] for d == 0,
+             * and 0 for d < 0.  sigma(L) is the side of the imaginary axis the
+             * ray L |u|^d runs out on: Sign[L] for a real L, Sign[Im[L]] for an
+             * imaginary one (ArcTan[I y] -> Pi/2 as y -> +Infinity, the cut
+             * being approached from the right).  With symbolic coefficients L
+             * is real or imaginary according to the parameters (1/(a + b Cos[x])
+             * gives L = (a - b)/Sqrt[a^2 - b^2]), and the one expression
+             * Sign[L]/Sqrt[Sign[L^2]] is sigma(L) on both lines. */
+            if (d > 0) {
+                Expr* sg = eval_take(mk_fn1("Sign", expr_copy(Ls)));
+                if (!(sg->type == EXPR_INTEGER)) {
+                    expr_free(sg);
+                    Expr* l2 = mk_pow(expr_copy(Ls), mk_int(2));
+                    sg = eval_take(mk_div(mk_fn1("Sign", expr_copy(Ls)),
+                                          mk_pow(mk_fn1("Sign", l2),
+                                                 mk_div(mk_int(1), mk_int(2)))));
+                }
+                expr_free(Ls);
+                *out = eval_take(mk_times2(mk_div(expr_new_symbol(SYM_Pi), mk_int(2)), sg));
+            }
+            else if (d == 0)
+                *out = eval_take(mk_fn1(SYM_ArcTan, Ls));
+            else { expr_free(Ls); *out = mk_int(0); }
+            return true;
+        }
         Expr* il = limit_at(core->data.function.args[0], u, sgn);
         Expr* fin = NULL;
         LimKind k = classify_inf(il, &fin);
@@ -411,8 +481,15 @@ static bool core_limit(Expr* core, Expr* u, int sgn, Expr** out) {
         return false;
     }
 
-    /* Log[arg]: log of the inner-argument limit, provided it is finite. */
+    /* Log[arg]: Log[L |u|^d] = Log[L] + d Log[|u|] for real u (the principal
+     * Log of a real argument, the factor |u|^d being positive). */
     if (head_is(core, SYM_Log) && core->data.function.arg_count == 1) {
+        Expr* Ls = NULL; int64_t d = 0;
+        if (rat_asym(core->data.function.args[0], u, sgn, &Ls, &d)) {
+            *out = eval_take(mk_fn1(SYM_Log, Ls));
+            *logdeg = d;
+            return true;
+        }
         Expr* il = limit_at(core->data.function.args[0], u, sgn);
         Expr* fin = NULL;
         LimKind k = classify_inf(il, &fin);
@@ -439,9 +516,11 @@ static bool core_limit(Expr* core, Expr* u, int sgn, Expr** out) {
 
 /* Limit of one additive term at sgn*infinity.  Splits off u-free factors as a
  * constant multiplier, then takes the limit of the u-core.  On success sets
- * *out (owned) and returns true. */
-static bool term_limit(Expr* term, Expr* u, int sgn, Expr** out) {
+ * *out (owned finite part) and *logc (owned coefficient of Log[|u|], or NULL
+ * for none) and returns true. */
+static bool term_limit(Expr* term, Expr* u, int sgn, Expr** out, Expr** logc) {
     *out = NULL;
+    *logc = NULL;
 
     if (expr_free_of(term, u)) {           /* constant additive term */
         *out = expr_copy(term);
@@ -461,29 +540,43 @@ static bool term_limit(Expr* term, Expr* u, int sgn, Expr** out) {
     if (!core) { expr_free(C); return false; }  /* shouldn't happen */
 
     Expr* cl = NULL;
-    bool ok = core_limit(core, u, sgn, &cl);
+    int64_t d = 0;
+    bool ok = core_limit(core, u, sgn, &cl, &d);
     expr_free(core);
     if (!ok) { expr_free(C); return false; }
 
+    if (d != 0) *logc = eval_take(mk_times2(expr_copy(C), mk_int(d)));
     *out = eval_take(mk_times2(C, cl));
     return true;
 }
 
 /* Total limit of g at sgn*infinity, summed over additive terms.  On success
- * sets *out (owned) and returns true; false if any term diverges. */
+ * sets *out (owned) and returns true; false if any term diverges, or if the
+ * Log[|u|] coefficients of the individually divergent logarithms do not
+ * cancel. */
 static bool total_limit(Expr* g, Expr* u, int sgn, Expr** out) {
     *out = NULL;
     Expr* acc = NULL;
+    Expr* logs = NULL;
     bool g_is_plus = head_is(g, SYM_Plus);
     size_t n = g_is_plus ? g->data.function.arg_count : 1;
     for (size_t i = 0; i < n; i++) {
         Expr* term = g_is_plus ? g->data.function.args[i] : g;
         Expr* c = NULL;
-        if (!term_limit(term, u, sgn, &c)) {
+        Expr* lc = NULL;
+        if (!term_limit(term, u, sgn, &c, &lc)) {
             if (acc) expr_free(acc);
+            if (logs) expr_free(logs);
             return false;
         }
         acc = acc ? eval_take(mk_plus2(acc, c)) : c;
+        if (lc) logs = logs ? eval_take(mk_plus2(logs, lc)) : lc;
+    }
+    if (logs) {
+        Expr* s = eval_take(mk_fn1("Simplify", logs));
+        bool zero = s && is_zero_expr(s);
+        if (s) expr_free(s);
+        if (!zero) { if (acc) expr_free(acc); return false; }   /* a genuine divergence */
     }
     *out = acc ? acc : mk_int(0);
     return true;
@@ -501,9 +594,55 @@ static Expr* wj_jump(Expr* g, Expr* u, int choice) {
     return eval_take(mk_fn1("Simplify", k));
 }
 
-static bool is_zero_expr(const Expr* e) {
-    return (e->type == EXPR_INTEGER && e->data.integer == 0) ||
-           (e->type == EXPR_REAL && e->data.real == 0.0);
+
+/* ---------------------------------------------------------------------- */
+/* Shared continuity correction for a u = Tan[l] / Cot[l] back-substitution */
+/* ---------------------------------------------------------------------- */
+
+/* G(u) is an antiderivative in u = kernel(x), kernel = Tan[l] or Cot[l] with
+ * l = a x + c linear (a a non-zero real number).  G(kernel(x)) is then an
+ * antiderivative of the x-integrand on every interval between the poles of the
+ * kernel, but jumps at each pole, where u runs off to one infinity and comes
+ * back from the other: by K = lim_{u->+inf} G - lim_{u->-inf} G.  The poles
+ * are x0 + k p, x0 = (Pi/2 - c)/a (Tan) or -c/a (Cot), p = Pi/|a|, and
+ *     G(kernel(x)) + s K Floor[(x - x0)/p],
+ * s = Sign[a] for Tan (u goes +inf -> -inf as l increases through a pole) and
+ * -Sign[a] for Cot (-inf -> +inf), is continuous there (Jeffrey and Rich,
+ * section 4: Weierstrass's u = Tan[x/2] is the case a = 1/2, c = 0).
+ *
+ * Returns the owned correction term (the Integer 0 when there is no jump), or
+ * NULL when K cannot be computed: G diverges at an infinity (a genuine
+ * singularity of the integrand, so there is nothing to repair), a limit is
+ * undecided, or the kernel is not of this form.  Borrows every argument. */
+Expr* integrate_jeffrey_backsub_correction(Expr* G, Expr* u, Expr* kernel, Expr* x) {
+    if (!kernel || kernel->type != EXPR_FUNCTION || kernel->data.function.arg_count != 1 ||
+        kernel->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* kh = kernel->data.function.head->data.symbol.name;
+    bool is_tan = (kh == SYM_Tan);
+    if (!is_tan && kh != SYM_Cot) return NULL;
+    Expr* l = kernel->data.function.args[0];
+    /* l = a x + c, a a non-zero number of known sign */
+    Expr* a = eval_take(mk_fn2(SYM_D, expr_copy(l), expr_copy(x)));
+    if (!a || !expr_free_of(a, x)) { if (a) expr_free(a); return NULL; }
+    int sa = const_sign(a);
+    if (sa != 1 && sa != -1) { expr_free(a); return NULL; }
+    Expr* c = replace_all_take(expr_copy(l), mk_fn2(SYM_Rule, expr_copy(x), mk_int(0)));
+    Expr* lin = eval_take(mk_fn2(SYM_D, expr_copy(a), expr_copy(x)));
+    bool linear = c && expr_free_of(c, x) && lin && is_zero_expr(lin);
+    if (lin) expr_free(lin);
+    if (!linear) { expr_free(a); if (c) expr_free(c); return NULL; }
+
+    Expr* K = wj_jump(G, u, WCHOICE_A);
+    if (!K) { expr_free(a); expr_free(c); return NULL; }
+    if (is_zero_expr(K)) { expr_free(a); expr_free(c); return K; }
+
+    /* x0 = (l_pole - c)/a, l_pole = Pi/2 (Tan) or 0 (Cot); p = Pi/|a| */
+    Expr* lpole = is_tan ? mk_div(expr_new_symbol(SYM_Pi), mk_int(2)) : mk_int(0);
+    Expr* x0 = mk_div(mk_plus2(lpole, mk_times2(mk_int(-1), c)), expr_copy(a));
+    Expr* p = mk_div(expr_new_symbol(SYM_Pi), mk_times2(mk_int(sa), a));
+    Expr* arg = mk_div(mk_plus2(expr_copy(x), mk_times2(mk_int(-1), x0)), p);
+    int s = is_tan ? sa : -sa;
+    return eval_take(mk_times2(mk_times2(mk_int(s), K), mk_fn1(SYM_Floor, arg)));
 }
 
 /* ---------------------------------------------------------------------- */
@@ -542,19 +681,19 @@ static Expr* wj_attempt(Expr* f, Expr* x, int mode, int choice) {
         goto done;
     }
 
-    /* 4. Continuity correction K * Floor[(x - b)/p]. */
-    Expr* K = wj_jump(G, u, choice);
-    expr_free(G);
-    if (!K || is_zero_expr(K)) {
-        if (K) expr_free(K);
-        result = ghat_x;                       /* already continuous */
-        goto done;
-    }
+    /* 4. Continuity correction K * Floor[(x - b)/p] (see
+     *    integrate_jeffrey_backsub_correction): Tan[x/2] wraps at x = Pi,
+     *    Cot[x/2] at x = 0, both with period 2 Pi. */
     {
-        Expr* b = (choice == WCHOICE_A) ? expr_new_symbol(SYM_Pi) : mk_int(0);
-        Expr* p = mk_times2(mk_int(2), expr_new_symbol(SYM_Pi));
-        Expr* arg = mk_div(mk_plus2(expr_copy(x), mk_times2(mk_int(-1), b)), p);
-        Expr* corr = mk_times2(K, mk_fn1(SYM_Floor, arg));
+        Expr* kern = mk_fn1(wj_half_head(mode, choice), mk_div(expr_copy(x), mk_int(2)));
+        Expr* corr = integrate_jeffrey_backsub_correction(G, u, kern, x);
+        expr_free(kern);
+        expr_free(G);
+        if (!corr || is_zero_expr(corr)) {
+            if (corr) expr_free(corr);
+            result = ghat_x;                   /* already continuous */
+            goto done;
+        }
         result = eval_take(mk_plus2(ghat_x, corr));
     }
 

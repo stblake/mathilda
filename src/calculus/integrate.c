@@ -374,12 +374,95 @@ static bool has_pseudoelliptic_radical(const Expr* e, const Expr* x);
  * descent on it: 13-16 s, unbounded by TimeConstraint, before the integral
  * reached the elliptic stage that closes it in 3 s. */
 static bool has_elliptic_sqrt_kernel(const Expr* f, const Expr* x);
+/* The additive terms c Floor[g] of a sum, merged when their arguments differ
+ * by an integer: c1 Floor[g + n] + c2 Floor[g] = (c1 + c2) Floor[g] + c1 n, the
+ * constant dropped (r is an antiderivative).  A term whose merged coefficient
+ * is zero disappears.  Consumes r; returns owned. */
+static Expr* merge_floor_terms(Expr* r) {
+    if (!head_is(r, SYM_Plus)) return r;
+    size_t n = r->data.function.arg_count;
+    Expr** coef = calloc(n, sizeof(Expr*));     /* coefficient, or NULL: not a Floor term */
+    Expr** farg = calloc(n, sizeof(Expr*));     /* Expand[g] */
+    Expr** fl   = calloc(n, sizeof(Expr*));     /* the Floor[g] factor (borrowed) */
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = r->data.function.args[i];
+        Expr* f1 = NULL; size_t nfl = 0;
+        if (head_is(t, SYM_Floor)) { f1 = t; nfl = 1; }
+        else if (head_is(t, SYM_Times)) {
+            for (size_t k = 0; k < t->data.function.arg_count; k++)
+                if (head_is(t->data.function.args[k], SYM_Floor)) { f1 = t->data.function.args[k]; nfl++; }
+        }
+        if (nfl != 1 || f1->data.function.arg_count != 1) continue;
+        fl[i] = f1;
+        coef[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                      expr_copy(t), expr_new_function(expr_new_symbol(SYM_Power),
+                          (Expr*[]){ expr_copy(f1), expr_new_integer(-1) }, 2) }, 2));
+        farg[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                      (Expr*[]){ expr_copy(f1->data.function.args[0]) }, 1));
+    }
+    bool changed = false;
+    for (size_t i = 0; i < n; i++) {
+        if (!coef[i]) continue;
+        for (size_t j = i + 1; j < n; j++) {
+            if (!coef[j]) continue;
+            Expr* d = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){
+                          expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                          expr_copy(farg[j]), expr_new_function(expr_new_symbol(SYM_Times),
+                              (Expr*[]){ expr_new_integer(-1), expr_copy(farg[i]) }, 2) }, 2) }, 1));
+            bool integer = d && (d->type == EXPR_INTEGER || d->type == EXPR_BIGINT);
+            if (d) expr_free(d);
+            if (!integer) continue;
+            /* Floor[g_j] = Floor[g_i] + integer: fold term j into term i */
+            coef[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                          (Expr*[]){ coef[i], coef[j] }, 2));
+            coef[j] = NULL;
+            expr_free(farg[j]); farg[j] = NULL;
+            changed = true;
+        }
+    }
+    Expr* out = r;
+    if (changed) {
+        Expr** terms = malloc(n * sizeof(Expr*));
+        size_t m = 0;
+        for (size_t i = 0; i < n; i++) {
+            Expr* t = r->data.function.args[i];
+            if (fl[i] && !coef[i]) continue;                       /* folded away */
+            if (fl[i]) {
+                if (!(coef[i]->type == EXPR_INTEGER && coef[i]->data.integer == 0))
+                    terms[m++] = expr_new_function(expr_new_symbol(SYM_Times),
+                                     (Expr*[]){ expr_copy(coef[i]), expr_copy(fl[i]) }, 2);
+            } else {
+                terms[m++] = expr_copy(t);
+            }
+        }
+        out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, m));
+        free(terms);
+        expr_free(r);
+    }
+    for (size_t i = 0; i < n; i++) { if (coef[i]) expr_free(coef[i]); if (farg[i]) expr_free(farg[i]); }
+    free(coef); free(farg); free(fl);
+    return out;
+}
+
 /* ArcTan[Tan[u]] -> u and its five relatives in a back-substituted answer
  * (u = Tanh[x]: Int Tanh[x]^2 = ArcTanh[u] - u came back as ArcTanh[Tanh[x]] -
  * Tanh[x]).  Each composition has derivative u' identically, so the rewrite
  * changes the antiderivative by a locally constant amount only; it removes the
  * sawtooth ArcTan[Tan[x]] (a jump at every Pi/2 + k Pi, wrong for Newton-Leibniz)
- * and lets a by-parts residual V g'/g stay in the ladder's class (Campaign D7). */
+ * and lets a by-parts residual V g'/g stay in the ladder's class (Campaign D7).
+ *
+ * The circular pair differ from the identity by a step: ArcTan[Tan[w]] =
+ * ArcCot[Cot[w]] = w - Pi Floor[w/Pi + 1/2] (up to the points of the jump).
+ * Dropping the step is right for an answer that carries the sawtooth as a
+ * spurious jump.  An answer carrying Floor terms has been made continuous
+ * already (a Jeffrey-Rich correction from Weierstrass or a Tan substitution,
+ * the sub-integral of a u = 2 x substitution: -ArcTan[Tan[x]] + ... +
+ * (-Pi + 3 Pi/(2 Sqrt[2])) Floor[(2 x - Pi)/(2 Pi)] for Cos[2 x]/(3 - Cos[2 x])),
+ * and there the step is part of a balance: dropping it put a jump of Pi back at
+ * every Pi/2 + k Pi.  So such an answer gets the exact rewrite, whose Floor then
+ * merges with the correction's (-x + 3 ArcTan[Sqrt[2] Tan[x]]/(2 Sqrt[2]) +
+ * 3 Pi/(2 Sqrt[2]) Floor[...]).  The hyperbolic pairs are exact on the real
+ * line either way. */
 static Expr* dd_unwind_inverse_compositions(Expr* r) {
     static const char* const pairs[][2] = {
         { "ArcTan", "Tan" }, { "ArcTanh", "Tanh" }, { "ArcCot", "Cot" },
@@ -388,16 +471,27 @@ static Expr* dd_unwind_inverse_compositions(Expr* r) {
     for (size_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]) && !any; k++)
         if (result_contains_head(r, pairs[k][0])) any = true;
     if (!any) return r;
+    bool rectified = result_contains_head(r, SYM_Floor);
     /* a private pattern name: a string-built rule's u_ would see a user's u */
-    Expr* rules = parse_expression(
-        "{ArcTan[Tan[Integrate`DDu_]] :> Integrate`DDu, ArcTanh[Tanh[Integrate`DDu_]] :> Integrate`DDu, "
-        "ArcCot[Cot[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Coth[Integrate`DDu_]] :> Integrate`DDu, "
-        "ArcTanh[Coth[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Tanh[Integrate`DDu_]] :> Integrate`DDu}");
+    Expr* rules = parse_expression(rectified
+        ? "{ArcTan[Tan[Integrate`DDu_]] :> Integrate`DDu - Pi Floor[Integrate`DDu/Pi + 1/2], "
+          "ArcCot[Cot[Integrate`DDu_]] :> Integrate`DDu - Pi Floor[Integrate`DDu/Pi + 1/2], "
+          "ArcTanh[Tanh[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Coth[Integrate`DDu_]] :> Integrate`DDu, "
+          "ArcTanh[Coth[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Tanh[Integrate`DDu_]] :> Integrate`DDu}"
+        : "{ArcTan[Tan[Integrate`DDu_]] :> Integrate`DDu, ArcTanh[Tanh[Integrate`DDu_]] :> Integrate`DDu, "
+          "ArcCot[Cot[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Coth[Integrate`DDu_]] :> Integrate`DDu, "
+          "ArcTanh[Coth[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Tanh[Integrate`DDu_]] :> Integrate`DDu}");
     if (!rules) return r;
     Expr* call = expr_new_function(expr_new_symbol("ReplaceAll"), (Expr*[]){ expr_copy(r), rules }, 2);
     Expr* out = evaluate(call);
     expr_free(call);
     if (!out) return r;
+    if (rectified && !expr_eq(out, r)) {
+        /* the step's Floor joins the correction's; distribute first, so a
+         * Floor inside c (a + Floor[..]) is a term of its own */
+        out = merge_floor_terms(eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                  (Expr*[]){ out }, 1)));
+    }
     expr_free(r);
     return out;
 }

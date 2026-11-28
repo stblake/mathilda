@@ -42,6 +42,16 @@ Expr* integrate_jeffrey_full(Expr* f, Expr* x);
  * integral does not close. */
 Expr* builtin_integrate_jeffrey(Expr* res);
 
+/* The Jeffrey-Rich continuity correction for ANY back-substitution u = Tan[l]
+ * or u = Cot[l], l = a x + c linear in x (a a non-zero real number): given the
+ * antiderivative G(u), returns the owned term s K Floor[(x - x0)/p] that makes
+ * G(kernel(x)) + term continuous across the poles of the kernel (the Integer 0
+ * when G has no jump there), or NULL when the jump cannot be computed (G
+ * diverges at an infinity -- a genuine singularity -- or a limit is undecided).
+ * Weierstrass uses it for u = Tan[x/2] / Cot[x/2]; DerivativeDivides for a
+ * Tan/Cot substitution kernel.  Borrows every argument. */
+Expr* integrate_jeffrey_backsub_correction(Expr* G, Expr* u, Expr* kernel, Expr* x);
+
 /* Registration: installs Integrate`Weierstrass with attributes + docstring. */
 void integrate_jeffrey_init(void);
 
