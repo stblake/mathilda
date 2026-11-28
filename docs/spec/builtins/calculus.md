@@ -2257,6 +2257,10 @@ monotonically down.
     Log[x - #1]/(1 + 3 #1^2) &]`); a real elementary form of the denominator's
     RootSum (the palindromic quartic) is asked for first and preferred to a
     RootSum, at the cost that fallback always had.
+    An invalid sub-option value (`"Hermite" -> "Bogus"`) emits
+    `Integrate::bdmtdopt`, naming the accepted values, and leaves the call
+    unevaluated, in the `Method` list and as a trailing option of
+    `Integrate\`BronsteinRational` alike.
     `Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, Method ->
     {"BronsteinRational", "LogPart" -> "Czichowski", "RealForm" -> None}]` is
     `-I/2 Log[2 I - 3 x - I x^2 + x^3] + I/2 Log[-2 I - 3 x + I x^2 + x^3]`

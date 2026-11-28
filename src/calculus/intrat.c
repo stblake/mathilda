@@ -40,6 +40,7 @@
 #include "root.h"
 #include "core.h"
 #include "flint_qqbar.h"
+#include "message.h"
 #ifdef USE_FLINT
 #include "flint_bridge_internal.h"
 #endif
@@ -48,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <time.h>
 
 /* ------------------------------------------------------------------ */
@@ -125,7 +127,59 @@ void intrat_method_options_restore(const IntratMethodOptions* saved) {
     g_ir_opts_stamp = eval_toplevel_id();
 }
 
+/* One sub-option key: its accepted string values (NULL-terminated, with the
+ * option code each maps to) and whether the symbol None is accepted. */
+typedef struct { const char* name; int code; } IrSubVal;
+
+/* Integrate::bdmtdopt for a recognised key with an invalid value.  Emitted
+ * once per top-level evaluation and rule (the evaluator may re-enter the
+ * same unevaluated call in one input), and again on a later input. */
+static void ir_bad_value(const char* key, const Expr* v, const IrSubVal* vals, bool none_ok) {
+    static uint64_t last_stamp = 0, last_hash = 0;
+    uint64_t h = expr_hash((Expr*)v) ^ (uint64_t)(uintptr_t)key;
+    if (last_stamp == eval_toplevel_id() && last_hash == h) return;
+    last_stamp = eval_toplevel_id();
+    last_hash = h;
+    char allowed[256];
+    size_t n = 0;
+    allowed[0] = 0;
+    for (size_t i = 0; vals[i].name; i++)
+        n += (size_t)snprintf(allowed + n, n < sizeof allowed ? sizeof allowed - n : 0,
+                              "\"%s\", ", vals[i].name);
+    if (n < sizeof allowed)
+        snprintf(allowed + n, sizeof allowed - n, "%sAutomatic", none_ok ? "None, " : "");
+    char* vs = expr_to_string_fullform((Expr*)v);
+    mth_message("Integrate", "bdmtdopt",
+        "Value %s of the BronsteinRational sub-option \"%s\" is not one of %s.",
+        vs ? vs : "?", key, allowed);
+    free(vs);
+}
+
+static int ir_subopt_value(const char* key, const Expr* v, const IrSubVal* vals,
+                           bool none_ok, int none_code, int* out) {
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) { *out = -1; return 1; }
+    if (none_ok && v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "None") == 0) {
+        *out = none_code;
+        return 1;
+    }
+    if (v->type == EXPR_STRING)
+        for (size_t i = 0; vals[i].name; i++)
+            if (strcmp(v->data.string, vals[i].name) == 0) { *out = vals[i].code; return 1; }
+    ir_bad_value(key, v, vals, none_ok);
+    return -1;
+}
+
 int intrat_method_suboption(const Expr* rule, IntratMethodOptions* o) {
+    static const IrSubVal HERMITE[] = {
+        { "Linear", INTRAT_HERMITE_LINEAR }, { "Mack", INTRAT_HERMITE_LINEAR },
+        { "Quadratic", INTRAT_HERMITE_QUADRATIC },
+        { "HorowitzOstrogradsky", INTRAT_HERMITE_HOROWITZ }, { NULL, 0 } };
+    static const IrSubVal LOGPART[] = {
+        { "LazardRiobooTrager", INTRAT_LOGPART_LRT }, { "RothsteinTrager", INTRAT_LOGPART_RT },
+        { "Czichowski", INTRAT_LOGPART_CZICHOWSKI }, { NULL, 0 } };
+    static const IrSubVal REALFORM[] = {
+        { "Rioboo", INTRAT_REALFORM_RIOBOO }, { "LogToReal", INTRAT_REALFORM_LOGTOREAL },
+        { NULL, 0 } };
     if (!rule || rule->type != EXPR_FUNCTION || rule->data.function.arg_count != 2
         || rule->data.function.head->type != EXPR_SYMBOL
         || (rule->data.function.head->data.symbol.name != SYM_Rule
@@ -133,33 +187,12 @@ int intrat_method_suboption(const Expr* rule, IntratMethodOptions* o) {
     const Expr* k = rule->data.function.args[0];
     const Expr* v = rule->data.function.args[1];
     if (k->type != EXPR_STRING) return 0;
-    const char* vs = v->type == EXPR_STRING ? v->data.string : NULL;
-    bool vauto = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic;
-    bool vnone = v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "None") == 0;
-    if (strcmp(k->data.string, "Hermite") == 0) {
-        if (vauto) { o->hermite = -1; return 1; }
-        if (!vs) return 0;
-        if (strcmp(vs, "Linear") == 0 || strcmp(vs, "Mack") == 0) { o->hermite = INTRAT_HERMITE_LINEAR; return 1; }
-        if (strcmp(vs, "Quadratic") == 0) { o->hermite = INTRAT_HERMITE_QUADRATIC; return 1; }
-        if (strcmp(vs, "HorowitzOstrogradsky") == 0) { o->hermite = INTRAT_HERMITE_HOROWITZ; return 1; }
-        return 0;
-    }
-    if (strcmp(k->data.string, "LogPart") == 0) {
-        if (vauto) { o->logpart = -1; return 1; }
-        if (!vs) return 0;
-        if (strcmp(vs, "LazardRiobooTrager") == 0) { o->logpart = INTRAT_LOGPART_LRT; return 1; }
-        if (strcmp(vs, "RothsteinTrager") == 0) { o->logpart = INTRAT_LOGPART_RT; return 1; }
-        if (strcmp(vs, "Czichowski") == 0) { o->logpart = INTRAT_LOGPART_CZICHOWSKI; return 1; }
-        return 0;
-    }
-    if (strcmp(k->data.string, "RealForm") == 0) {
-        if (vauto) { o->realform = -1; return 1; }
-        if (vnone) { o->realform = INTRAT_REALFORM_NONE; return 1; }
-        if (!vs) return 0;
-        if (strcmp(vs, "Rioboo") == 0) { o->realform = INTRAT_REALFORM_RIOBOO; return 1; }
-        if (strcmp(vs, "LogToReal") == 0) { o->realform = INTRAT_REALFORM_LOGTOREAL; return 1; }
-        return 0;
-    }
+    if (strcmp(k->data.string, "Hermite") == 0)
+        return ir_subopt_value("Hermite", v, HERMITE, false, 0, &o->hermite);
+    if (strcmp(k->data.string, "LogPart") == 0)
+        return ir_subopt_value("LogPart", v, LOGPART, false, 0, &o->logpart);
+    if (strcmp(k->data.string, "RealForm") == 0)
+        return ir_subopt_value("RealForm", v, REALFORM, true, INTRAT_REALFORM_NONE, &o->realform);
     return 0;
 }
 
@@ -5682,7 +5715,9 @@ Expr* builtin_intrat_integraterational(Expr* res) {
     intrat_method_options_default(&mo);
     bool have_mo = false;
     while (argc > 0 && is_intrat_option(res->data.function.args[argc - 1])) {
-        if (intrat_method_suboption(res->data.function.args[argc - 1], &mo)) have_mo = true;
+        int so = intrat_method_suboption(res->data.function.args[argc - 1], &mo);
+        if (so < 0) return NULL;   /* an invalid value: Integrate::bdmtdopt, unevaluated */
+        if (so > 0) have_mo = true;
         argc--;
     }
     if (argc != 2) return NULL;

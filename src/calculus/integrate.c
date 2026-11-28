@@ -2838,9 +2838,14 @@ static IntegrateMethod method_from_string(const char* s) {
 /* The rational integrator's sub-options of the last parsed
  * Method -> {"BronsteinRational", "Hermite" -> ..., ...} (see intrat.h). */
 static IntratMethodOptions g_rational_method_opts;
+/* Set by parse_method_option when the METHOD_INVALID it returns is a method
+ * sub-option whose own message (Integrate::bdmtdopt) has been emitted, so
+ * the caller does not add the generic Integrate::method. */
+static bool g_method_subopt_reported = false;
 
 static IntegrateMethod parse_method_option(Expr* opt, Expr** out_sub) {
     *out_sub = NULL;
+    g_method_subopt_reported = false;
     intrat_method_options_default(&g_rational_method_opts);
     if (opt->type != EXPR_FUNCTION) return METHOD_INVALID;
     if (opt->data.function.head->type != EXPR_SYMBOL) return METHOD_INVALID;
@@ -2874,9 +2879,17 @@ static IntegrateMethod parse_method_option(Expr* opt, Expr** out_sub) {
                 so->data.function.arg_count != 2) goto bad_subopt;
             Expr* skey = so->data.function.args[0];
             Expr* sval = so->data.function.args[1];
-            if (m == METHOD_RATIONAL &&
-                intrat_method_suboption(so, &g_rational_method_opts))
-                continue;
+            if (m == METHOD_RATIONAL) {
+                int sr = intrat_method_suboption(so, &g_rational_method_opts);
+                if (sr > 0) continue;
+                /* a sub-option of ours with an invalid value: the rational
+                 * integrator has already said which values it accepts */
+                if (sr < 0) {
+                    if (*out_sub) { expr_free(*out_sub); *out_sub = NULL; }
+                    g_method_subopt_reported = true;
+                    return METHOD_INVALID;
+                }
+            }
             if (skey->type == EXPR_STRING &&
                 strcmp(skey->data.string, "Substitution") == 0 &&
                 m == METHOD_DERIVATIVE_DIVIDES) {
@@ -3344,7 +3357,9 @@ static Expr* integrate_definite(Expr* res) {
             if (definite_parse_method(opt, &method, &mech)) continue;
         }
         static uint64_t last_warned_hash = 0;
-        uint64_t h = expr_hash(res);
+        /* once per input: keyed on the top-level evaluation too, so a repeated
+         * input is told again */
+        uint64_t h = expr_hash(res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
         if (h != last_warned_hash) {
             mth_message("Integrate", "method", "Method option value is not a recognised integration method name.");
             last_warned_hash = h;
@@ -4922,9 +4937,10 @@ static Expr* builtin_integrate_body(Expr* res) {
             continue;
         }
         method = parse_method_option(opt, &method_sub);
+        if (method == METHOD_INVALID && g_method_subopt_reported) return NULL;
         if (method == METHOD_INVALID) {
             static uint64_t last_warned_hash = 0;
-            uint64_t h = expr_hash(res);
+            uint64_t h = expr_hash(res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
             if (h != last_warned_hash) {
                 mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"NewtonLeibniz\", \"LineIntegral\".");
                 last_warned_hash = h;

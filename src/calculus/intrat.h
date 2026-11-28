@@ -116,7 +116,10 @@ typedef struct IntratMethodOptions {
 void intrat_method_options_default(IntratMethodOptions* o);
 
 /* Read one sub-option rule ("Hermite" -> "Quadratic", ...).  Returns 1 when
- * the rule is one of ours with a valid value (o updated), 0 otherwise. */
+ * the rule is one of ours with a valid value (o updated), 0 when the key is
+ * not one of ours, and -1 when the key is ours and the value is not one it
+ * accepts -- after emitting Integrate::bdmtdopt, which names the accepted
+ * values; the caller then leaves the call unevaluated. */
 int intrat_method_suboption(const Expr* rule, IntratMethodOptions* o);
 
 /* Install o for the current top-level evaluation; *saved receives the

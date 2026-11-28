@@ -1493,6 +1493,19 @@ static void test_root_coefficient_sqrt_of_square(void) {
            "Sqrt[_Root^_]]", "True");
 }
 
+/* An invalid sub-option value is reported and the call stays unevaluated. */
+static void test_invalid_suboption_message(void) {
+    run_eq("Check[Integrate[1/(x^2 + 1)^2, x, Method -> {\"BronsteinRational\", \"Hermite\" -> \"Bogus\"}], $Failed]",
+           "$Failed");
+    run_eq("Head[Quiet[Integrate[1/(x^2 + 1)^2, x, Method -> {\"BronsteinRational\", \"LogPart\" -> 3}]]]",
+           "Integrate");
+    run_eq("Check[Integrate`BronsteinRational[1/(x^3 + x + 1), x, \"RealForm\" -> \"Bogus\"], $Failed]",
+           "$Failed");
+    /* a valid value still integrates */
+    run_eq("Integrate[1/(x^2 + 1), x, Method -> {\"BronsteinRational\", \"Hermite\" -> \"Quadratic\"}]",
+           "ArcTan[x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1578,6 +1591,7 @@ int main(void) {
     TEST(test_number_field_long_chain_log_part);
     TEST(test_smallest_field_log_part);
     TEST(test_root_coefficient_sqrt_of_square);
+    TEST(test_invalid_suboption_message);
 
     printf("All Phase 1-7 (full BronsteinRational pipeline) tests passed!\n");
     return 0;
