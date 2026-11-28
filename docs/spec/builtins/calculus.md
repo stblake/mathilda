@@ -3823,8 +3823,12 @@ theorem gives the exact value, so there is *no* numeric quadrature crosscheck.
 The only post-hoc gate is a self-consistency check that the residue sum closed to
 a scalar (no surviving `x`/`Root`) and — for the real-valued families — that its
 imaginary part vanishes (a residual `Im` would betray a mis-classified pole); a
-failure returns unevaluated and the Newton-Leibniz path takes over.  Four
-recognizers:
+failure returns unevaluated and the Newton-Leibniz path takes over.  Under a
+pinned `Method -> "Residue"` nothing takes over: the method runs alone, and a
+family that declines leaves the integral unevaluated.  Not every family has a
+pole: `Integrate[Exp[-x^2], {x, 0, Infinity}, Method -> "Residue"]` is
+`Sqrt[Pi]/2` from the residue method itself, through the even half-line and the
+pole-free shifted-rectangle (Gaussian) contour below.  Four recognizers:
 
 - **Rational on `(-∞, ∞)`** — `f = P/Q` with `deg Q ≥ deg P + 2` and **no real
   pole**: value `= 2 π i · Σ Res` over the poles in the upper half-plane.

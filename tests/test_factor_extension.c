@@ -259,6 +259,18 @@ static void test_bigint_coefficients(void) {
 
 /* ---- the univariate forms (also the reference's) ---- */
 static void test_univariate(void) {
+    /* The sign convention over a number field (documented in flint_trager.c
+     * and Factor's docstring): the generators rank above the variables, so
+     * each factor's leading term is its generator term, made positive, and the
+     * unit goes to the front -- for every generator and in every number of
+     * variables.  I is a coefficient, not a generator. */
+    same("Factor[x^3 - 2, Extension -> 2^(1/3)]",
+         "-((2^(1/3) - x)*(2^(2/3) + 2^(1/3)*x + x^2))");
+    same("Factor[x^2 - 2 y^2, Extension -> Sqrt[2]]", "-((-x + Sqrt[2]*y)*(x + Sqrt[2]*y))");
+    same("Factor[x^2 y^2 - 2, Extension -> Sqrt[2]]", "-((Sqrt[2] - x*y)*(Sqrt[2] + x*y))");
+    same("Factor[x^4 - 5 x^2 + 6, Extension -> {Sqrt[2], Sqrt[3]}]",
+         "(Sqrt[2] - x)*(Sqrt[3] - x)*(Sqrt[2] + x)*(Sqrt[3] + x)");
+    same("Factor[x^2 + 1, Extension -> I]", "(-I + x)*(I + x)");
     same("Factor[x^2 - 2, Extension -> Sqrt[2]]", "-((Sqrt[2] - x)*(Sqrt[2] + x))");
     same("Factor[2 x^2 - 1, Extension -> Sqrt[2]]", "-1/2*((Sqrt[2] - 2*x)*(Sqrt[2] + 2*x))");
     same("Factor[x^4 + 1, Extension -> Sqrt[2]]",
