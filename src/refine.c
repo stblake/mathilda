@@ -376,6 +376,97 @@ static int reduce_entail_predicate(const Expr* A, const Expr* P,
 }
 
 /* ------------------------------------------------------------------------- */
+/* Real parts of complex quantities                                          */
+/* ------------------------------------------------------------------------- */
+
+/* A statement about a complex `a` that sees it only through Re[a], Im[a],
+ * Abs[a] or Arg[a] is a statement about real quantities.  Each such maximal
+ * part whose argument is not known real is replaced by a fresh real symbol
+ * (one per distinct part), bounded by the range of its head (Abs >= 0,
+ * -Pi < Arg <= Pi); the abstracted statement is then decided over the Reals.
+ * Sound in both directions: the fresh symbol ranges over a superset of the
+ * values the part takes, so an entailment (or a refutation) of the
+ * abstraction holds for every a.  Abs[a] >= 0 is True for any a; Im[a] < 1
+ * is not decided (Im[a] = 2 is possible). */
+#define RF_PARTS_MAX 16
+typedef struct { Expr* part[RF_PARTS_MAX]; Expr* sym[RF_PARTS_MAX]; size_t n;
+                 bool over; } RfParts;
+
+static Expr* rf_abstract_parts(const Expr* e, const AssumeCtx* ctx, RfParts* P) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const char* h = head_name(e);
+    if ((h == SYM_Re || h == SYM_Im || h == SYM_Abs || h == SYM_Arg) &&
+        e->data.function.arg_count == 1 &&
+        !assume_vars_real(ctx, e->data.function.args[0])) {
+        for (size_t i = 0; i < P->n; i++)
+            if (expr_eq(P->part[i], (Expr*)e)) return expr_copy(P->sym[i]);
+        if (P->n >= RF_PARTS_MAX) { P->over = true; return expr_copy((Expr*)e); }
+        char name[48];
+        snprintf(name, sizeof name, "Refine`Private`part$%zu", P->n + 1);
+        P->part[P->n] = expr_copy((Expr*)e);
+        P->sym[P->n]  = expr_new_symbol(name);
+        return expr_copy(P->sym[P->n++]);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = rf_abstract_parts(e->data.function.args[i], ctx, P);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+/* Decide the relational P over the Reals after abstracting its complex parts:
+ * 1 entailed, 0 refuted, -1 undecided (including "some quantity is not known
+ * real", when no decision over the Reals is sound). */
+static int refine_decide_over_reals(const Expr* P, const AssumeCtx* ctx,
+                                    const Expr* Aconj, RefineBudget* b) {
+    if (assume_vars_real(ctx, P)) return reduce_entail_predicate(Aconj, P, "Reals", b);
+    RfParts parts; parts.n = 0; parts.over = false;
+    Expr* Q = rf_abstract_parts(P, ctx, &parts);
+    int r = -1;
+    if (parts.n > 0 && !parts.over) {
+        /* The context with the fresh symbols declared real. */
+        size_t nf = ctx ? ctx->count : 0;
+        Expr** facts = malloc((nf + 1) * sizeof(Expr*));
+        for (size_t i = 0; i < nf; i++) facts[i] = expr_copy(ctx->facts[i]);
+        Expr** syms = malloc(parts.n * sizeof(Expr*));
+        for (size_t i = 0; i < parts.n; i++) syms[i] = expr_copy(parts.sym[i]);
+        facts[nf] = expr_new_function(expr_new_symbol(SYM_Element),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), syms, parts.n),
+                       expr_new_symbol(SYM_Reals) }, 2);
+        free(syms);
+        Expr* all = expr_new_function(expr_new_symbol(SYM_And), facts, nf + 1);
+        free(facts);
+        AssumeCtx* c2 = assume_ctx_from_expr(all);
+        expr_free(all);
+        if (c2 && assume_vars_real(c2, Q)) {
+            Expr* A2 = expr_copy((Expr*)Aconj);
+            for (size_t i = 0; i < parts.n; i++) {
+                const char* ph = head_name(parts.part[i]);
+                Expr* s = parts.sym[i];
+                if (ph == SYM_Abs)
+                    A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_GreaterEqual),
+                             (Expr*[]){ expr_copy(s), expr_new_integer(0) }, 2));
+                else if (ph == SYM_Arg)
+                    A2 = combine_and(A2, expr_new_function(expr_new_symbol(SYM_And),
+                             (Expr*[]){
+                                 expr_new_function(expr_new_symbol(SYM_Greater),
+                                     (Expr*[]){ expr_copy(s), expr_new_function(expr_new_symbol(SYM_Times),
+                                         (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Pi) }, 2) }, 2),
+                                 expr_new_function(expr_new_symbol(SYM_LessEqual),
+                                     (Expr*[]){ expr_copy(s), expr_new_symbol(SYM_Pi) }, 2) }, 2));
+            }
+            r = reduce_entail_predicate(A2, Q, "Reals", b);
+            expr_free(A2);
+        }
+        if (c2) assume_ctx_free(c2);
+    }
+    for (size_t i = 0; i < parts.n; i++) { expr_free(parts.part[i]); expr_free(parts.sym[i]); }
+    expr_free(Q);
+    return r;
+}
+
+/* ------------------------------------------------------------------------- */
 /* Predicate folding (the top-level expression is itself a statement)        */
 /* ------------------------------------------------------------------------- */
 
@@ -452,9 +543,13 @@ static Expr* refine_decide_predicate(const Expr* P, const AssumeCtx* ctx,
     }
 
     /* Inequalities and logical combinations: Reduce/CAD entailment over the
-     * reals (algebraic quantities in inequalities are assumed real). */
+     * reals, once every quantity of P is known real under the assumptions
+     * (assume_vars_real) or abstracted to a real part (Re/Im/Abs/Arg of a
+     * complex quantity, refine_decide_over_reals).  Reduce over the Reals reads every variable as
+     * real, so an unconstrained a would make a^2 >= 0 and Im[a] < 1 "True"
+     * under an unrelated p > 0. */
     if (is_relational_head(h)) {
-        int r = reduce_entail_predicate(Aconj, P, "Reals", b);
+        int r = refine_decide_over_reals(P, ctx, Aconj, b);
         if (r == 1) return bool_sym(1);
         if (r == 0) return bool_sym(0);
     }

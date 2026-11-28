@@ -2687,8 +2687,9 @@ Expr* builtin_simplify(Expr* res) {
      * decides it: Simplify[x > 0, x > 1] is True, Simplify[x > 0, x < 0]
      * False, Simplify[x^2 >= 0, x in Reals] True (audit Simplify#2,
      * FullSimplify#1).  Only a True/False verdict is taken; anything else
-     * goes through the ordinary pipeline. */
-    if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 2) {
+     * goes through the ordinary pipeline.  With no positional or option
+     * assumption the ambient $Assumptions decide it (one argument). */
+    if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         Expr* e0 = res->data.function.args[0];
         const char* h0 = (e0->type == EXPR_FUNCTION && e0->data.function.head->type == EXPR_SYMBOL)
                          ? e0->data.function.head->data.symbol.name : NULL;

@@ -1126,9 +1126,40 @@ static Expr* ar_conj(const AssumeCtx* ctx) {
     return out;
 }
 
+/* Are the free quantities of `e` real under the assumptions?  Every
+ * non-system symbol must be real (prov_re: a Reals / Integers / ... domain,
+ * or a symbol the inequality assumptions themselves constrain), and so must
+ * every application of a user function (f[x] may be complex for real x).
+ * System constants and Protected symbols (Pi, Infinity, True, ...) are not
+ * variables.  This is the precondition of any decision by Reduce over the
+ * Reals: that domain reads EVERY variable as real, so with an unconstrained
+ * complex `a` it "proves" a^2 >= 0 and Im[a] < 1 (Im[a] is 0 for a real a).
+ * Assuming p > 0 says nothing about a. */
+static bool assume_is_system_symbol(const char* name) {
+    if (is_real_constant_symbol(name)) return true;
+    SymbolDef* d = symtab_lookup(name);
+    return d && (d->attributes & (ATTR_PROTECTED | ATTR_CONSTANT));
+}
+
+bool assume_vars_real(const AssumeCtx* ctx, const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL)
+        return assume_is_system_symbol(e->data.symbol.name) || prov_re(ctx, e);
+    if (e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && !assume_is_system_symbol(h->data.symbol.name))
+        return prov_re(ctx, e);                    /* f[x]: an opaque quantity */
+    if (h->type != EXPR_SYMBOL && !assume_vars_real(ctx, h)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!assume_vars_real(ctx, e->data.function.args[i])) return false;
+    return true;
+}
+
 /* 1 = assumptions entail pred; 0 = entail its negation; -1 = undecided. */
 int assume_reduce_entails(const AssumeCtx* ctx, const Expr* pred) {
     if (!ctx || ctx->inconsistent) return -1;
+    /* Reduce runs over the Reals: only sound for real quantities. */
+    if (!assume_vars_real(ctx, pred)) return -1;
     Expr* A = ar_conj(ctx);
     Expr* notP = eval_and_free(expr_new_function(expr_new_symbol("Not"),
                      (Expr*[]){ expr_copy((Expr*)pred) }, 1));

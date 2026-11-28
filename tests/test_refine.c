@@ -275,10 +275,40 @@ static void test_refine_zero_power(void) {
     check("Refine[0^(1 + n), n > -2]", "0^(1 + n)");     /* undecided */
 }
 
+/* An assumption makes real only the symbols it constrains.  Deciding a
+ * statement by Reduce over the Reals reads every variable as real, so with any
+ * unrelated assumption (p > 0) a complex `a` made a^2 >= 0 and Im[a] < 1
+ * "True".  A statement that sees a complex quantity only through Re / Im /
+ * Abs / Arg is still decided, over those real parts. */
+static void test_refine_unconstrained_symbols_not_real(void) {
+    check("Refine[a^2 >= 0, p > 0]", "a^2 >= 0");
+    check("Refine[Im[a] < 1, p > 0]", "Im[a] < 1");
+    check("Simplify[a^2 >= 0, p > 0]", "a^2 >= 0");
+    check("Simplify[Im[a] < 1, p > 0]", "Im[a] < 1");
+    check("FullSimplify[Im[a] < 1, p > 0]", "Im[a] < 1");
+    check("Refine[a^2 + b^2 >= 0, Element[a, Reals] && p > 0]", "a^2 + b^2 >= 0");
+    check("Simplify[f[x] > 0, x > 0]", "f[x] > 0");
+    /* constrained symbols: decided as before */
+    check("Simplify[Im[a] < 1, a > 0]", "True");
+    check("Simplify[a^2 >= 0, Element[a, Reals]]", "True");
+    check("Refine[a^2 + b^2 >= 0, Element[a, Reals] && b > 0]", "True");
+    check("Simplify[x y > 0, x > 0 && y > 0]", "True");
+    /* real parts of a complex quantity */
+    check("Simplify[Abs[a] >= 0, p > 0]", "True");
+    check("Simplify[Re[a]^2 >= 0, p > 0]", "True");
+    check("Refine[Abs[a] < 0, p > 0]", "False");
+    check("Refine[Arg[a] <= Pi, p > 0]", "True");
+    check("Refine[Abs[a] + Im[a]^2 >= 0, p > 0]", "True");
+    /* the ambient $Assumptions decide a one-argument Simplify of a predicate */
+    check("Block[{$Assumptions = Element[a, Reals]}, Simplify[a^2 >= 0]]", "True");
+    check("Block[{$Assumptions = p > 0}, Simplify[a^2 >= 0]]", "a^2 >= 0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_refine_zero_power);
+    TEST(test_refine_unconstrained_symbols_not_real);
     TEST(test_refine_arg_complex);
     TEST(test_refine_sign_transitivity);
     test_power_sqrt();

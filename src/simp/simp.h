@@ -76,6 +76,13 @@ bool assume_known_real    (const AssumeCtx* ctx, const Expr* x);
 bool assume_known_integer (const AssumeCtx* ctx, const Expr* x);
 bool assume_known_even    (const AssumeCtx* ctx, const Expr* x);
 
+/* True iff every free quantity of `e` (each non-system symbol, each
+ * application of a user function) is real under the assumptions -- the
+ * precondition of deciding a statement about e by Reduce over the Reals.
+ * Only symbols the assumptions constrain (an inequality fact, an Element
+ * domain) are real; any other symbol may be complex. */
+bool assume_vars_real     (const AssumeCtx* ctx, const Expr* e);
+
 /* Threshold queries. `assume_known_gt/lt` decide entailment of expr vs a
  * numeric literal k (a > 1 so Log[a] > 0); `assume_known_gt_expr` decides a
  * strict ordering A > B of two expressions (n > m so x^n dominates x^m).
