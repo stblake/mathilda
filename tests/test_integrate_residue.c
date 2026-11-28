@@ -566,6 +566,48 @@ static void test_contour_param(void) {
 }
 
 /* -------------------------------------------------------------------------
+ * Singularity classification in the parametrized-contour family.  A residue
+ * sum is only the residue theorem when every singularity inside the circle is
+ * an isolated point whose Laurent u^-1 coefficient is computed exactly.
+ * Values checked against NIntegrate at WorkingPrecision -> 30.
+ * ---------------------------------------------------------------------- */
+static void test_contour_param_classify(void) {
+    /* Periodic but with a TRANSCENDENTAL denominator: under u = E^(I x),
+     * 1 + E^Sin[x] is 1 + E^((u - 1/u)/(2 I)), whose zeros accumulate at
+     * u = 0 (not an isolated singularity).  The family summed u = 0 alone and
+     * returned 0; it now declines, and King's reflection f(x) + f(-x) = Sin^4
+     * gives (1/2) Int Sin^4 = 3 Pi/8. */
+    check_eq("Integrate`ContourResidue[Sin[x]^4/(1 + E^Sin[x]), {x, -Pi, Pi}]",
+             "Integrate`ContourResidue[Sin[x]^4/(1 + E^Sin[x]), {x, -Pi, Pi}]");
+    check_eq("Integrate[Sin[x]^4/(1 + E^Sin[x]), {x, -Pi, Pi}]", "3/8 Pi");
+    check_eq("Integrate[Sin[x]^2/(1 + E^Sin[x]), {x, -Pi, Pi}]", "1/2 Pi");
+    /* x -> x + Pi flips Cos: f(x) + f(x + Pi) = Cos^2, so (1/2) Int Cos^2. */
+    check_eq("Integrate[Cos[x]^2/(1 + E^Cos[x]), {x, -Pi, Pi}]", "1/2 Pi");
+    check_eq("Integrate`ContourResidue[1/(2 + E^Cos[x]), {x, 0, 2 Pi}]",
+             "Integrate`ContourResidue[1/(2 + E^Cos[x]), {x, 0, 2 Pi}]");
+    /* Essential singularity at 0 with the Bessel residue of
+     * P(u) E^(u/2 + 1/(2u)): Int E^Cos[x] Cos[n x] = 2 Pi BesselI[n, 1]. */
+    check_eq("Integrate`ContourResidue[E^Cos[x], {x, 0, 2 Pi}]", "2 Pi BesselI[0, 1]");
+    check_eq("Integrate`ContourResidue[E^Cos[x] Cos[3 x], {x, 0, 2 Pi}]",
+             "2 Pi BesselI[3, 1]");
+    check_eq("Integrate[E^Cos[x] Cos[3 x], {x, 0, 2 Pi}]", "2 Pi BesselI[3, 1]");
+    check_eq("Integrate[E^Cos[x] Cos[x], {x, 0, 2 Pi}]", "2 Pi BesselI[1, 1]");
+    check_eq("Integrate[E^Cos[x] Cos[x]^2, {x, -Pi, Pi}]",
+             "2 Pi (BesselI[0, 1] - BesselI[1, 1])");
+    check_eq("Integrate[E^Sin[x] Cos[x]^2, {x, 0, 2 Pi}]", "2 Pi BesselI[1, 1]");
+    /* Essential singularity at 0 AND a pole.  The expansion at Infinity gives
+     * the sum of ALL finite residues; it was read as Res at 0 alone, so the
+     * pole at 1/2 was counted twice: 2 Pi i (1 + E^2) for 2 Pi i. */
+    check_eq("Integrate`ContourResidue[E^(E^(-I t))/(E^(I t) - 1/2) I E^(I t), "
+             "{t, 0, 2 Pi}] - 2 I Pi", "0");
+    /* pole outside the circle: Res_0 = 1 - Res_2 = 1 - Sqrt[E] */
+    check_eq("Expand[Integrate`ContourResidue[E^(E^(-I t))/(E^(I t) - 2) I E^(I t), "
+             "{t, 0, 2 Pi}] - 2 I (1 - Sqrt[E]) Pi]", "0");
+    check_eq("Integrate`ContourResidue[E^(E^(-I t))/(E^(I t) - 1/2)^2 I E^(I t), "
+             "{t, 0, 2 Pi}]", "0");
+}
+
+/* -------------------------------------------------------------------------
  * Mellin-Barnes / Bromwich vertical line: Integrate[F(s) x^-s, {s, c-iInf,
  * c+iInf}] = 2 Pi i Sum over F's left poles.  The limit c +/- I Infinity must
  * survive as a directed infinity (plus.c classify fix) for the line to be seen.
@@ -821,6 +863,7 @@ int main(void) {
     TEST(test_gaussian);
     TEST(test_honest_declines);
     TEST(test_contour_param);
+    TEST(test_contour_param_classify);
     TEST(test_mellin_barnes);
     TEST(test_sector);
     TEST(test_beta);

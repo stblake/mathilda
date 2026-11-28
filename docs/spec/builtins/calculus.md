@@ -3913,11 +3913,26 @@ pole-free shifted-rectangle (Gaussian) contour below.  Four recognizers:
   the same `t → −I Log[u]` substitution leaves `G(u) = integrand/(I u)`, whose
   period integral is the contour integral `∮_{|z|=c} g = 2 π i · Σ_{|u_k|<1}
   Res[G, u_k]`.  This is the non-rational sibling of the unit-circle family,
-  covering an **essential singularity** at `0`: when the ordinary residue engine
-  declines there, the residue is read as the `w^1` coefficient of `G(1/w)` (the
-  Laurent `u^{-1}` coefficient), so `∮_{|z|=1} Exp[1/z] Sin[1/z] = 2 π i`,
-  `∮_{|z|=2} z^5 Cos[1/z²] = 0`, and `∮_{|z|=1} Exp[2z]/(z⁴(z−½)) =
-  2 π i (16 e − 128/3)` (order-4 pole at `0` plus a simple pole at `½`).  The
+  covering an **essential singularity** at `0`.  Every singularity inside the
+  circle is **classified** before a residue is taken: after `TrigToExp` and
+  `Together`, the numerator must be analytic on `ℂ∖{0}` (built from `u`,
+  `1/u^k`, polynomials and `Exp`/`Sin`/`Cos`/`Sinh`/`Cosh`/`c^L` of such) and
+  the denominator a polynomial in `u` times nonvanishing `E^L` factors.  Then
+  the nonzero roots of that polynomial are poles (ordinary residues) and `0`
+  is a pole or, when an entire-function argument carries a `1/u^k`, a possible
+  essential singularity, whose residue is taken only as an exact Laurent
+  coefficient: the closed modified-Bessel form for `P(u) e^{c + a u + b/u}`
+  (`P` a Laurent polynomial), or else the `w^1` coefficient of `G(1/w)` —
+  which is the sum of the residues at **all** finite singularities — less the
+  residues of the other poles.  Anything else (a transcendental denominator,
+  `Tan`/`Sec` of a Laurent polynomial, a `Log` or non-integer power of `u`)
+  declines.  So `∮_{|z|=1} Exp[1/z] Sin[1/z] = 2 π i`,
+  `∮_{|z|=2} z^5 Cos[1/z²] = 0`, `∮_{|z|=1} Exp[2z]/(z⁴(z−½)) =
+  2 π i (16 e − 128/3)` (order-4 pole at `0` plus a simple pole at `½`),
+  `∮_{|z|=1} Exp[1/z]/(z−½) = 2 π i`, `∫_0^{2π} e^{Cos x} Cos[n x] =
+  2 π I_n(1)`; but `Sin[x]⁴/(1 + E^Sin[x])` on `(−π, π)` declines (the zeros of
+  `1 + E^{(u−1/u)/(2i)}` accumulate at `u = 0`, which is not an isolated
+  singularity; the cascade closes it by King's reflection, `3π/8`).  The
   value is genuinely complex, so only the finite-scalar (not the real) gate
   applies.  A pole on `|u| = 1` makes the period integral divergent.
 - **Removable axis singularity (Fourier)** — a **simple** real-axis pole of `R`

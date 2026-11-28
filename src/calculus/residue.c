@@ -566,7 +566,7 @@ static size_t residue_split_terms(Expr* e, Expr* w, Expr** coefs, int64_t* exps)
     return nt;
 }
 
-static Expr* residue_exp_essential(Expr* f, Expr* z, Expr* z0) {
+Expr* residue_exp_essential(Expr* f, Expr* z, Expr* z0) {
     Expr* w = expr_new_symbol("Residue`$w");
     Expr* shift = expr_new_function(expr_new_symbol(SYM_Plus),
                       (Expr*[]){ expr_copy(z0), expr_copy(w) }, 2);

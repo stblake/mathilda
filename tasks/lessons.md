@@ -4642,6 +4642,15 @@ generation-stagnation variant made Rastrigin-10D worse by interrupting a product
   an entire-in-u integrand (e^{2u}/u^4) use ordinary `Residue`/`residue_compute`
   (the 1/w substitution would turn e^{2u} into the essential e^{2/w}). Try the
   ordinary residue first, fall back to the 1/w-Laurent form.
+- CORRECTION (2026-11-28): the 1/w coefficient is the u^-1 coefficient of the
+  Laurent series at INFINITY, i.e. the SUM of the residues at every finite
+  singularity, not Res at 0. `E^(1/u)/(u - 1/2)` double-counted the pole at 1/2.
+  Res_0 = that coefficient minus the other poles' residues. And a residue sum is
+  only the residue theorem once EVERY singularity inside is classified:
+  `1/(1 + E^Sin[x])` becomes `1/(1 + E^((u-1/u)/(2I)))`, whose zeros accumulate
+  at 0; summing "u = 0 and the polynomial roots" silently dropped them (0 for
+  3 Pi/8). `res_classify_punctured` now requires an analytic-on-C\{0} numerator
+  and a polynomial (times E^L) denominator, and declines otherwise.
 
 ## Nasser v0.354 DSolve report — "an automatic answer is a solution" (2026-10-12)
 - **A test residual built with the APPLIED-form rule is vacuous.** `(y'[x] + … ) /.

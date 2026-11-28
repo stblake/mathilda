@@ -28,6 +28,17 @@ Expr* builtin_residue(Expr* res);
  */
 Expr* residue_compute(Expr* f, Expr* z, Expr* z0);
 
+/*
+ * residue_exp_essential(f, z, z0)
+ *   The residue of f = P(w) e^(c + a w + b/w), w = z - z0, P a Laurent
+ *   polynomial in w and b != 0 -- an ESSENTIAL singularity at z0 -- in closed
+ *   form: the w^-1 coefficient of the product of the two exponential series is
+ *   a modified-Bessel sum, e^c Sum_j p_j R_(j+1), R_nu = b^nu (a b)^(-nu/2)
+ *   I_nu(2 Sqrt[a b]).  Exact (no truncation).  Returns NULL when f is not of
+ *   that shape (including when z0 is not essential).  f, z, z0 borrowed.
+ */
+Expr* residue_exp_essential(Expr* f, Expr* z, Expr* z0);
+
 /* Register the Residue builtin and its attributes. Called from core_init(). */
 void residue_init(void);
 

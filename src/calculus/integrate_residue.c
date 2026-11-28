@@ -1305,14 +1305,159 @@ static Expr* residue_family_trig_core(Expr* f, Expr* x, Expr* a, Expr* b,
  * complex (e.g. 2 Pi i), so only the finite-scalar gate applies.
  * ---------------------------------------------------------------------- */
 
-/* Res[g, u = 0] when 0 is an essential singularity: the Laurent u^{-1}
- * coefficient equals the w^1 coefficient of g(1/w), an ordinary (Laurent-)
- * series in w.  Used only when residue_compute declines at 0 (g entire in 1/u
- * there -- Exp[1/u], Cos[1/u^2], ...).  If g(1/w) itself has an essential
- * singularity at w=0 (e.g. g = Exp[2 u]/u^4 -> Exp[2/w]), Series cannot expand
- * and a leftover w makes this decline -- correct, since then 0 is an ordinary
- * pole handled by residue_compute instead.  Borrows g, u; owned result or NULL. */
-static Expr* res_ess0(Expr* g, Expr* u) {
+/* --- Singularity classification on the punctured plane --------------------
+ *
+ * The residue theorem sums, over the ISOLATED singularities inside the
+ * contour, the u^-1 coefficient of the Laurent expansion there.  A pole-residue
+ * formula (a Laurent series with a finite principal part) holds only at a
+ * pole, so the family must know what kind of point each singularity is before
+ * it applies one -- and must know that it has found them all.
+ *
+ * Under u = Exp[I t] the integrand is G = N/D after Together.  The family
+ * accepts G only when
+ *   - N is ANALYTIC ON C \ {0}: built from u-free terms and u by Plus, Times,
+ *     a non-negative integer power, a negative integer power of u itself, and
+ *     an entire function (c^L with c free of u, Exp, Sin, Cos, Sinh, Cosh) of
+ *     such an expression L;
+ *   - D is a polynomial in u times nonvanishing exponential factors E^L (L as
+ *     above), which Together may leave in the denominator.
+ * Then the singularities are exactly: the roots of the polynomial part of D
+ * other than 0, each a POLE of finite order (N is analytic there), and u = 0,
+ * which is a pole when no entire-function argument carries a negative power of
+ * u and is treated as a possible ESSENTIAL singularity otherwise.  Anything
+ * else -- a transcendental denominator such as 1 + E^((u - 1/u)/(2 I)), whose
+ * zeros accumulate at u = 0 so that 0 is not even isolated; Tan or Sec of a
+ * Laurent polynomial (infinitely many poles); a Log or a non-integer power of
+ * u (a branch point) -- is unclassified, and the family declines.
+ * ---------------------------------------------------------------------- */
+
+/* True iff u occurs in e other than as the base of a NEGATIVE integer power,
+ * i.e. e may grow at u = Infinity (a positive power of u). */
+static bool res_has_pos_power(const Expr* e, const Expr* u) {
+    if (!e) return false;
+    if (expr_eq((Expr*)e, (Expr*)u)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_name_is((Expr*)e, "Power") && e->data.function.arg_count == 2 &&
+        expr_eq(e->data.function.args[0], (Expr*)u) &&
+        e->data.function.args[1]->type == EXPR_INTEGER &&
+        e->data.function.args[1]->data.integer < 0) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (res_has_pos_power(e->data.function.args[i], u)) return true;
+    return false;
+}
+
+/* True iff e contains a negative integer power of u (a 1/u^k term). */
+static bool res_has_neg_power(const Expr* e, const Expr* u) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_name_is((Expr*)e, "Power") && e->data.function.arg_count == 2 &&
+        expr_eq(e->data.function.args[0], (Expr*)u) &&
+        e->data.function.args[1]->type == EXPR_INTEGER &&
+        e->data.function.args[1]->data.integer < 0) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (res_has_neg_power(e->data.function.args[i], u)) return true;
+    return false;
+}
+
+/* The argument L of an entire-function atom: c^L (c free of u, E included),
+ * Exp / Sin / Cos / Sinh / Cosh [L].  Borrowed pointer, or NULL. */
+static Expr* res_entire_atom_arg(const Expr* e, const Expr* u) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    size_t ac = e->data.function.arg_count;
+    if (head_name_is((Expr*)e, "Power") && ac == 2 &&
+        !contains_symbol(e->data.function.args[0], (Expr*)u) &&
+        contains_symbol(e->data.function.args[1], (Expr*)u))
+        return e->data.function.args[1];
+    if (ac == 1 && (head_name_is((Expr*)e, "Exp") || head_name_is((Expr*)e, "Sin") ||
+                    head_name_is((Expr*)e, "Cos") || head_name_is((Expr*)e, "Sinh") ||
+                    head_name_is((Expr*)e, "Cosh")))
+        return e->data.function.args[0];
+    return NULL;
+}
+
+/* True iff e is analytic on C \ {0} (see above).  *ess0 is set when an entire-
+ * function atom has an argument with a negative power of u (0 may be an
+ * essential singularity), *ess_inf when one has an argument that grows at
+ * Infinity (G is then not meromorphic at Infinity). */
+static bool res_punctured_analytic(const Expr* e, const Expr* u, bool* ess0, bool* ess_inf) {
+    if (!e || e->type != EXPR_FUNCTION) return true;              /* atoms, u included */
+    if (!contains_symbol((Expr*)e, (Expr*)u)) return true;        /* a u-free constant */
+    size_t ac = e->data.function.arg_count;
+    if (head_name_is((Expr*)e, "Plus") || head_name_is((Expr*)e, "Times")) {
+        for (size_t i = 0; i < ac; i++)
+            if (!res_punctured_analytic(e->data.function.args[i], u, ess0, ess_inf))
+                return false;
+        return true;
+    }
+    Expr* L = res_entire_atom_arg(e, u);
+    if (L) {
+        if (!res_punctured_analytic(L, u, ess0, ess_inf)) return false;
+        if (res_has_neg_power(L, u)) *ess0 = true;
+        if (res_has_pos_power(L, u)) *ess_inf = true;
+        return true;
+    }
+    if (head_name_is((Expr*)e, "Power") && ac == 2 &&
+        e->data.function.args[1]->type == EXPR_INTEGER) {
+        const Expr* base = e->data.function.args[0];
+        if (e->data.function.args[1]->data.integer >= 0)
+            return res_punctured_analytic(base, u, ess0, ess_inf);
+        return expr_eq((Expr*)base, (Expr*)u);                    /* 1/u^k: pole at 0 only */
+    }
+    return false;                                                 /* Log, u^p, Tan, ... */
+}
+
+/* Classify G's singularities (see above).  On success *Dpoly (owned) is the
+ * polynomial part of G's denominator, whose nonzero roots are G's only
+ * singularities off u = 0, all poles; *ess0 / *ess_inf as for
+ * res_punctured_analytic.  False when any singularity is unclassified.
+ * Borrows G, u. */
+static bool res_classify_punctured(Expr* G, Expr* u, Expr** Dpoly, bool* ess0, bool* ess_inf) {
+    *Dpoly = NULL; *ess0 = *ess_inf = false;
+    Expr* num; Expr* den;
+    if (!res_num_den(G, &num, &den)) return false;
+    bool ok = res_punctured_analytic(num, u, ess0, ess_inf);
+    expr_free(num);
+    if (!ok) { expr_free(den); return false; }
+    /* Split off the nonvanishing exponential factors E^L of the denominator. */
+    Expr** fac; size_t nf; Expr* one[1];
+    if (head_name_is(den, "Times")) { fac = den->data.function.args; nf = den->data.function.arg_count; }
+    else { one[0] = den; fac = one; nf = 1; }
+    Expr* P = mk_int(1);
+    for (size_t i = 0; i < nf && ok; i++) {
+        Expr* fe = fac[i];
+        Expr* core = fe;                   /* (E^L)^k, k a positive integer, is E^(kL) */
+        if (head_name_is(fe, "Power") && fe->data.function.arg_count == 2 &&
+            fe->data.function.args[1]->type == EXPR_INTEGER &&
+            fe->data.function.args[1]->data.integer > 0)
+            core = fe->data.function.args[0];
+        bool expo = (head_name_is(core, "Power") && core->data.function.arg_count == 2 &&
+                     !contains_symbol(core->data.function.args[0], u) &&
+                     contains_symbol(core->data.function.args[1], u)) ||
+                    (head_name_is(core, "Exp") && core->data.function.arg_count == 1);
+        if (expo) {
+            ok = res_punctured_analytic(core, u, ess0, ess_inf);
+            continue;
+        }
+        P = eval_take(mk_fn2("Times", P, expr_copy(fe)));
+        if (!P) ok = false;
+    }
+    expr_free(den);
+    if (!ok || !P || !res_polyq(P, u)) { if (P) expr_free(P); return false; }
+    *Dpoly = P;
+    return true;
+}
+
+/* Res[g, u = 0] at a possible essential singularity, read from the expansion at
+ * Infinity.  When g is meromorphic at Infinity (g(1/w) has a Laurent series at
+ * w = 0) its w^1 coefficient c is the u^-1 coefficient of g's Laurent series on
+ * |u| > R, R beyond every finite singularity -- by the residue theorem on a
+ * large circle, the SUM of the residues at ALL finite singularities, not the
+ * residue at 0 alone.  The finite singularities other than 0 are the classified
+ * poles `others`, so Res_0 = c - Sum_p Res_p.  (Reading c alone as the residue
+ * at 0 double-counted every pole: Contour[E^(1/u)/(u - 1/2), |u| = 1] came out
+ * 2 Pi i (1 + E^2) instead of 2 Pi i.)  If g(1/w) has an essential singularity
+ * at w = 0 Series cannot expand and a leftover w makes this decline; the caller
+ * does not ask then (ess_inf).  Borrows g, u, others; owned result or NULL. */
+static Expr* res_ess0(Expr* g, Expr* u, ExprVec* others) {
     Expr* w = mk_sym(RES_W2);
     Expr* sub = eval_take(mk_fn2("ReplaceAll", expr_copy(g),
                     mk_fn2("Rule", expr_copy(u),
@@ -1327,6 +1472,11 @@ static Expr* res_ess0(Expr* g, Expr* u) {
     bool ok = coeff && !contains_symbol(coeff, w);     /* w left behind -> Series failed */
     expr_free(w);
     if (!ok) { if (coeff) expr_free(coeff); return NULL; }
+    for (size_t i = 0; i < others->n && coeff; i++) {
+        Expr* rp = residue_compute(g, u, others->v[i]);
+        if (!rp) { expr_free(coeff); return NULL; }
+        coeff = eval_take(mk_fn2("Plus", coeff, mk_fn2("Times", mk_int(-1), rp)));
+    }
     return coeff;
 }
 
@@ -1346,19 +1496,6 @@ static bool is_2pi_periodic_in(Expr* f, Expr* x) {
     return ok;
 }
 
-/* True iff every power of u in e has an integer exponent, so the substituted
- * integrand is single-valued around u = 0 (u^(-I), Sqrt[u] are not: they are
- * what a non-periodic E^x or x^p becomes under x -> -I Log[u]). */
-static bool res_integer_powers_of(const Expr* e, Expr* u) {
-    if (!e || e->type != EXPR_FUNCTION) return true;
-    if (head_name_is((Expr*)e, "Power") && e->data.function.arg_count == 2 &&
-        contains_symbol(e->data.function.args[0], u) &&
-        e->data.function.args[1]->type != EXPR_INTEGER) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!res_integer_powers_of(e->data.function.args[i], u)) return false;
-    return true;
-}
-
 static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
                                           bool* diverges) {
     if (!is_full_period(a, b)) return NULL;
@@ -1375,8 +1512,12 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
     if (!is_2pi_periodic_in(f, x)) return NULL;
 
     Expr* u = mk_sym(RES_W);
-    /* t -> -I Log[u]; Simplify collapses E^(k Log u + r) -> u^k E^r. */
-    Expr* raw = eval_take(mk_fn2("ReplaceAll", expr_copy(f),
+    /* t -> -I Log[u]; Simplify collapses E^(k Log u + r) -> u^k E^r.  TrigToExp
+     * first, so a trig factor of a multiple angle (Cos[3 t]) becomes the Laurent
+     * polynomial (u^3 + u^-3)/2 rather than a Cosh[3 Log[u]] that Simplify keeps. */
+    Expr* fexp = ev1("TrigToExp", expr_copy(f));
+    if (!fexp) { expr_free(u); return NULL; }
+    Expr* raw = eval_take(mk_fn2("ReplaceAll", fexp,
                     mk_fn2("Rule", expr_copy(x),
                         mk_fn2("Times", mk_fn2("Times", mk_int(-1), mk_sym(SYM_I)),
                                mk_fn1("Log", expr_copy(u))))));
@@ -1384,34 +1525,37 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
     Expr* G = ev1("Simplify", mk_fn2("Times", raw,
                     mk_fn2("Power", mk_fn2("Times", mk_sym(SYM_I), expr_copy(u)), mk_int(-1))));
     if (!G) { expr_free(u); return NULL; }
-    /* G must be a meromorphic function of u alone: x eliminated and no residual
-     * Log[u] (a bare x / Log[x] in the integrand would leave one -- not a contour
-     * integrand). */
-    if (contains_symbol(G, x) || contains_head(G, "Log") ||
-        !res_integer_powers_of(G, u)) {
+    if (contains_symbol(G, x)) { expr_free(u); expr_free(G); return NULL; }
+
+    /* Every singularity of G must be classified: the nonzero roots of Dpoly are
+     * poles, u = 0 a pole or an essential singularity.  Sin[x]^4/(1 + E^Sin[x])
+     * failed this (denominator 1 + E^((u - 1/u)/(2 I)), zeros accumulating at
+     * 0) and used to be summed over u = 0 alone, giving 0 for 3 Pi/8. */
+    Expr* Dpoly; bool ess0, ess_inf;
+    if (!res_classify_punctured(G, u, &Dpoly, &ess0, &ess_inf)) {
         expr_free(u); expr_free(G); return NULL;
     }
 
-    /* Candidate poles inside |u| < 1: the rational-denominator roots, plus u = 0
-     * (the 1/u kernels put a singularity there that is not a polynomial root).
-     * A pole on |u| = 1 is a real-axis singularity -> the period integral
-     * diverges. */
-    Expr* num; Expr* den;
-    if (!res_num_den(G, &num, &den)) { expr_free(u); expr_free(G); return NULL; }
-    expr_free(num);
-    ExprVec cand; ev_init(&cand);
-    ev_push(&cand, mk_int(0));                                 /* always test u = 0 */
+    /* The poles off 0: all of them (`others`, for res_ess0) and the ones inside
+     * |u| < 1.  A pole on |u| = 1 is a real-axis singularity -> the period
+     * integral diverges. */
+    ExprVec others, inside; ev_init(&others); ev_init(&inside);
     bool bad = false;
-    if (res_polyq(den, u) && contains_symbol(den, u)) {
+    if (contains_symbol(Dpoly, u)) {
         ExprVec roots;
-        if (solve_roots(den, u, &roots)) {
+        if (solve_roots(Dpoly, u, &roots)) {
             for (size_t i = 0; i < roots.n && !bad; i++) {
                 double re, im;
                 if (!res_reim(roots.v[i], &re, &im)) { bad = true; break; }  /* symbolic pole */
                 double mag = sqrt(re * re + im * im);
-                if (mag < RES_TOL) continue;                  /* u = 0 already a candidate */
+                if (mag < RES_TOL) continue;                  /* u = 0: handled below */
+                bool dup = false;
+                for (size_t j = 0; j < others.n && !dup; j++)
+                    if (expr_eq(others.v[j], roots.v[i])) dup = true;
+                if (dup) continue;
+                ev_push(&others, expr_copy(roots.v[i]));
                 if (mag < 1.0 - RES_TOL) {
-                    ev_push(&cand, expr_copy(roots.v[i]));
+                    ev_push(&inside, expr_copy(roots.v[i]));
                 } else if (mag <= 1.0 + RES_TOL) {            /* on the circle: divergent */
                     if (diverges) *diverges = true;
                     bad = true;
@@ -1420,24 +1564,30 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
             ev_free(&roots);
         } else bad = true;
     }
-    expr_free(den);
-    if (bad) { expr_free(u); expr_free(G); ev_free(&cand); return NULL; }
+    expr_free(Dpoly);
+    if (bad) { expr_free(u); expr_free(G); ev_free(&others); ev_free(&inside); return NULL; }
 
-    Expr* S = mk_int(0);
-    for (size_t i = 0; i < cand.n && !bad; i++) {
-        Expr* z0 = cand.v[i];
-        double zre, zim;
-        bool is_zero = res_reim(z0, &zre, &zim) &&
-                       fabs(zre) < RES_TOL && fabs(zim) < RES_TOL;
-        Expr* r = residue_compute(G, u, z0);
-        if (!r && is_zero) r = res_ess0(G, u);                 /* essential singularity */
-        if (!r) { bad = true; break; }
-        S = eval_take(mk_fn2("Plus", S, r));
-        if (!S) { bad = true; break; }
+    /* Res at u = 0.  A pole (or a regular point): the ordinary residue.  A
+     * possible essential singularity: only an exact Laurent coefficient -- the
+     * closed Bessel form for P(u) E^(c + a u + b/u), else the expansion at
+     * Infinity less the other poles' residues.  Neither available: decline. */
+    Expr* zero = mk_int(0);
+    Expr* S;
+    if (!ess0) {
+        S = residue_compute(G, u, zero);
+    } else {
+        S = residue_exp_essential(G, u, zero);
+        if (!S && !ess_inf) S = res_ess0(G, u, &others);
     }
-    ev_free(&cand);
+    expr_free(zero);
+    for (size_t i = 0; i < inside.n && S; i++) {
+        Expr* r = residue_compute(G, u, inside.v[i]);
+        if (!r) { expr_free(S); S = NULL; break; }
+        S = eval_take(mk_fn2("Plus", S, r));
+    }
+    ev_free(&others); ev_free(&inside);
     expr_free(G);
-    if (bad || !S) { expr_free(u); if (S) expr_free(S); return NULL; }
+    if (!S) { expr_free(u); return NULL; }
 
     /* value = 2 Pi i * S.  May be genuinely complex, so the finite-scalar gate. */
     Expr* value = ev1("Simplify", mk_fn2("Times",
