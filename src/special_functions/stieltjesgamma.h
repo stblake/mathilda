@@ -23,6 +23,12 @@ Expr* builtin_stieltjesgamma(Expr* res);
  * at `spec`, or NULL. Called from numericalize. */
 Expr* numeric_stieltjes_n(const Expr* call, NumericSpec spec);
 
+/* gamma_n(a), integer 0 <= n <= 24 and real a > 0, in machine precision
+ * (double-double Euler-Maclaurin); false to decline.  Shared by the scalar
+ * builtin, the packed / NDArray kernel and Compile[]. */
+#include <stdbool.h>
+bool sf_machine_stieltjes(double n, double a, double* out);
+
 void stieltjesgamma_init(void);
 
 #endif /* STIELTJESGAMMA_H */

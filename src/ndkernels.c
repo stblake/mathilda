@@ -63,6 +63,7 @@
 #include "special_functions/besseljzero.h"   /* BesselJZero binary kernel */
 #include "special_functions/mathieu_char.h"  /* MathieuCharacteristicA/B kernels */
 #include "special_functions/riemann_siegel.h" /* RiemannSiegelZ / Theta unary kernels */
+#include "special_functions/stieltjesgamma.h" /* sf_machine_stieltjes */
 #include "special_functions/sf_machine_nielsen.h" /* Nielsen PolyLog n-ary kernel */
 #include <complex.h>
 #include <math.h>
@@ -793,6 +794,18 @@ static const NDUnaryKernel NDKU_FresnelC       = { sf_fresnel_c_c, ndk_FresnelC_
 static const NDUnaryKernel NDKU_FresnelS       = { sf_fresnel_s_c, ndk_FresnelS_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_PolyGamma      = { ndk_PolyGamma_u, ndk_PolyGamma_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_HarmonicNumber = { NULL, ndk_HarmonicNumber_r, true, false, NULL, NULL, false, NULL };
+/* StieltjesGamma[n, a]: sf_machine_stieltjes, the scalar builtin's helper.
+ * Real a > 0 and an integer order only; anything else declines to the List
+ * path (StieltjesGamma::intnm, the poles, a complex value from arb). */
+static bool ndk_StieltjesGamma_c(double nre, double nim, double are, double aim,
+                                 double* rr, double* ri) {
+    if (nim != 0.0 || aim != 0.0) return false;
+    *ri = 0.0;
+    return sf_machine_stieltjes(nre, are, rr);
+}
+/* a0_exact_int: StieltjesGamma[1., a] is StieltjesGamma::intnm, so the index
+ * must arrive as an exact Integer (a broadcast scalar; Compile[]: _Integer). */
+static const NDBinaryKernel NDKB_StieltjesGamma = { ndk_StieltjesGamma_c, true, NULL, NULL, false, NULL, NULL, true };
 /* HarmonicNumber[n, r]: sf_machine_harmonic2, the scalar builtin's helper.
  * Real (n, r) only; a complex element or n <= -1 declines to the List path. */
 static bool ndk_HarmonicNumber2_c(double nre, double nim, double rre, double rim,
@@ -1552,6 +1565,7 @@ void ndkernels_init(void) {
     REG_U(FresnelC);      REG_U(FresnelS);
     REG_U(PolyGamma);     REG_U(HarmonicNumber);
     REG_B(HarmonicNumber, NDKB_HarmonicNumber);   /* HarmonicNumber[n, r] */
+    REG_B(StieltjesGamma, NDKB_StieltjesGamma);   /* StieltjesGamma[n, a] */
     REG_U(Zeta);          REG_U(Fibonacci);    REG_U(LucasL);
     REG_B(Fibonacci, NDKB_Fibonacci); REG_B(LucasL, NDKB_LucasL);   /* [n, x] polynomials */
     REG_U(RiemannSiegelZ); REG_U(RiemannSiegelTheta);

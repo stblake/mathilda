@@ -2133,6 +2133,15 @@ Out[2]= 0.00205383
 
 A wrong argument count prints StieltjesGamma::argt.
 
+**Machine helper.** `StieltjesGamma[n, a]` for an integer `0 <= n <= 24` and a
+machine `a > 0` is `sf_machine_stieltjes`: Euler-Maclaurin on
+`log(x + a)^n/(x + a)` from `M = 6 + n`, twelve correction terms, summed in
+double-double (the value is a small difference of terms of size `log(M + a)^n`).
+Correctly rounded against arb on `n <= 21`, at most 1.3 ulp to `n = 24`; ~4 us per
+value where `acb_dirichlet_stieltjes` took ~115 us. The same helper is the packed /
+`NDArray` binary kernel and the `Compile[]` lowering (a visible `NDArray` used to
+stay unevaluated). `n > 24`, `a <= 0` and an arbitrary-precision `a` take arb.
+
 ## BernoulliB
 
 - `BernoulliB[n]` — the Bernoulli number Bₙ.

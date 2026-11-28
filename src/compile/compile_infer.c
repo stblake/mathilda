@@ -111,6 +111,7 @@ const IntClosed* int_closed_head(const char* h, size_t na) {
  * must share a rank, and pick the element arm at their common type. */
 static bool kernel2_type(const NDBinaryKernel* k, CompileType ta, CompileType tb,
                          CompileType* out) {
+    if (k->a0_exact_int && ta != CT_INT) return false;   /* StieltjesGamma's index */
     CompileType t = num_common(ta, tb);
     if ((int)t < 0) return false;
     if (CT_IS_ARRAY(t)) {

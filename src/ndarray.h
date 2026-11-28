@@ -422,6 +422,15 @@ typedef struct {
      * for every positional initialiser that stops short of it) means "no such
      * arm". */
     bool (*whole_ii)(const int64_t* a, const int64_t* b, size_t sz, int64_t* out);
+
+    /* The FIRST operand must be an exact Integer: a head whose index slot the
+     * scalar builtin refuses as a Real (StieltjesGamma[1., a] is
+     * StieltjesGamma::intnm and unevaluated) cannot let a double kernel answer
+     * it.  The maps then run only with an exact Integer broadcast scalar in
+     * that slot (any buffer there declines to the List path), and Compile[]
+     * lowers only a CT_INT scalar there.  false (the default for every
+     * positional initialiser that stops short of it): no such constraint. */
+    bool a0_exact_int;
 } NDBinaryKernel;
 
 /* ---- Lane checks: the buffer twin of the evaluator's degenerate-result net --

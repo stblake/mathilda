@@ -2299,6 +2299,8 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
     else if (a1->data && !a0->data) { arr = a1; scal = a0->scalar; arr_first = false; }
     else return false;
     if (!scal) return false;
+    /* an exact-Integer first slot (see NDBinaryKernel.a0_exact_int) */
+    if (k->a0_exact_int && (arr_first || scal->type != EXPR_INTEGER)) return false;
 
     double sre, sim; bool s_cplx;
     if (!scalar_value(scal, &sre, &sim, &s_cplx)) return false;
@@ -2434,6 +2436,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
  * position, so this is the engine gap rather than fifteen head-level ones. */
 static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
                               const NDBinaryKernel* k, void** out_buf, NDType* out_dt) {
+    if (k && k->a0_exact_int) return false;   /* a buffer in the exact-Integer slot */
     if (!k) return false;              /* `cplx` is tested per branch, as above */
     if (a0->sz != a1->sz) return false;  /* the caller checked the shapes */
 

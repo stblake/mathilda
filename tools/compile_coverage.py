@@ -154,6 +154,13 @@ HEAD_SHAPES = {
     **{h: [(h[11:15].lower() + "_s", "scalar", "{{x, _Real}}", h + "[x, {1., 2.}]"),
            (h[11:15].lower() + "_v", "array", "{{v, _Real, 1}}", h + "[v, {1., 2.}]")]
        for h in ("WeierstrassP", "WeierstrassPPrime", "WeierstrassZeta", "WeierstrassSigma")},
+    # StieltjesGamma[n, a]: the index must be an exact Integer (a Real one is
+    # StieltjesGamma::intnm), so the generic _Real templates cannot spell it.
+    "StieltjesGamma": [
+        ("sg_s",  "scalar", "{{x, _Real}}",    "StieltjesGamma[2, x]"),
+        ("sg_sk", "scalar", "{{k, _Integer}, {x, _Real}}", "StieltjesGamma[k, x]"),
+        ("sg_v",  "array",  "{{v, _Real, 1}}", "StieltjesGamma[2, v]"),
+    ],
     # BetaRegularized[z, a, b] and [z0, z1, a, b]: ternary / quaternary.
     "BetaRegularized": [
         ("br_s",  "scalar", "{{x, _Real}}",    "BetaRegularized[x, 2.5, 3.5]"),

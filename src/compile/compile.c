@@ -1401,6 +1401,7 @@ bool try_kernel(Ctx* c, const char* h, Expr** A, size_t na, Val* out) {
 /* Lower binary kernel `k` over two already-emitted operands: an array op
  * (OP_V_KERN2) when either is an array, else the scalar KERN2_* call. */
 static bool kernel2_vals(Ctx* c, const NDBinaryKernel* k, Val a, Val b, Val* out) {
+    if (k->a0_exact_int && a.type != CT_INT) { c->ok = false; return false; }
     CompileType t = num_common(a.type, b.type); if ((int)t < 0) { c->ok = false; return false; }
     if (CT_IS_ARRAY(t)) {
         /* One array + one broadcast scalar (BesselJ[n,v], ArcTan[v,y], ...),
