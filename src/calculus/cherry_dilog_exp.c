@@ -34,7 +34,7 @@
 #include "cherry_dilog_exp.h"
 #include "risch_util.h"
 #include "risch_singleext.h"     /* rt_exp_kernelize */
-#include "integrate.h"           /* g_integrate_depth (top-level-only gating) */
+#include "integrate.h"           /* integrate_in_user_variable */
 #include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
 #include "risch_logkernel.h"     /* exact log kernels */
 #include "message.h"             /* quiet probes */
@@ -168,14 +168,16 @@ static Expr* norm_exp(Expr* e, Expr* ekrule, Expr* x, Expr* th, RtLogKer* K) {
 }
 
 Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
-    /* Fire only on the ORIGINAL top-level integrand (g_integrate_depth <= 1).  A
-     * DerivativeDivides substitution (u = Log[x], depth >= 2) can turn a genuine
-     * LOG-tower dilog such as Log[x]/(1-x) into the exp-tower shape -(u E^u)/(E^u
-     * -1); handling it here would pre-empt the direct log-tower engine
-     * rt_cherry_dilog, which gives the cleaner PolyLog[2, 1-x] form.  Declining in
-     * nested recursion lets that engine win, exactly as the nonelem message is
-     * gated to depth <= 1 (integrate_risch_transcendental.c). */
-    if (g_integrate_depth > 1) return NULL;
+    /* Fire only on the user's own integrand, in the user's variable.  A
+     * DerivativeDivides substitution (u = Log[x], a fresh variable) can turn a
+     * genuine LOG-tower dilog such as Log[x]/(1-x) into the exp-tower shape
+     * -(u E^u)/(E^u -1); handling it here would pre-empt the direct log-tower
+     * engine rt_cherry_dilog, which gives the cleaner PolyLog[2, 1-x] form.
+     * Declining under a change of variable lets that engine win.  A summand of
+     * the user's sum (Linearity recursion, still in x) is the user's integrand:
+     * the raw depth gate (depth <= 1) declined it, so
+     * Integrate[x E^x/(E^x - 1) + 1/x, x] stayed open though both terms close. */
+    if (!integrate_in_user_variable(x)) return NULL;
     /* 1. kernelize E^(c x) -> theta = rmT; derive the rate c from the primitive. */
     if (!rt_find_exp_of_x(f, x)) return NULL;
     Expr* u = NULL;

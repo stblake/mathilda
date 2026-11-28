@@ -30,6 +30,17 @@ Expr* builtin_integrate(Expr* res);
  * (depth <= 1), never for an internal recursion variable. */
 extern int g_integrate_depth;
 
+/* True when x is the variable of the user-facing integral: always at depth
+ * <= 1, and below it exactly when the sub-integral is still in the top-level
+ * variable -- a Linearity piece, a by-parts remainder -- rather than in a
+ * variable a substitution stage minted (every change of variable,
+ * DerivativeDivides' u = Log[x] included, integrates in a fresh symbol).  The
+ * stages that must answer only the user's own integrand, never an artefact of a
+ * change of variable (the exponential-tower polylogarithm engines, which would
+ * pre-empt the log-tower engines on a u = Log[x] image), gate on this instead
+ * of on the raw depth, so a summand of the user's sum is treated like the sum. */
+bool integrate_in_user_variable(const Expr* x);
+
 /* Suppression counter for the user-facing Integrate::nonelem diagnostic.  When
  * > 0, the diagnostic is not printed even at the outermost frame.  A caller that
  * integrates *speculatively* — where a non-elementary result means "this method

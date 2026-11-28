@@ -1761,6 +1761,12 @@ monotonically down.
   still be elementary. `D[-x E^(2 x + x^2)]` came back with four Erf/Erfi terms. The whole
   integrand then goes once to the Risch decision: `RischTranscendental`, or `Bronstein` when
   there is a radical. A verified answer with no special head replaces the special one.
+  The stages that answer only the user's own integrand (the exponential-tower
+  polylogarithm engines, `PolyLogLadder`'s exponential route) treat a `Linearity`
+  summand as the user's integrand: they gate on the user's variable
+  (`integrate_in_user_variable`), not on the nesting depth, so a sum of special and
+  elementary pieces closes term by term (`x E^x/(E^x-1) + 1/x`, `+ E^(-x^2)`,
+  `+ Sin[x]`, `E^x/x + x E^x/(E^x-1)`, `x^2/(E^x-1) + 1/x`).
 
   **`Log` times a trig/hyperbolic kernel (as of v0.343).** A `LogByParts` stage sits
   after the cheap elementary stages (`DerivativeDivides` / `RischTranscendental` /
@@ -2630,7 +2636,13 @@ monotonically down.
         ansatz has no such solution, levels adding each dilogarithm's own log
         `Log[1-g]` (as `x Log[1-g]`, `Log[1-g]`), the integrand's logs by parts,
         and their products are tried in turn; the answer is accepted only by the
-        analytic half of the cascade's verifier (`rt_answer_verified_analytic`). Covers both the rational-times-`x` forms and the
+        analytic half of the cascade's verifier (`rt_answer_verified_analytic`).
+        It fires on the user's integrand in the user's variable, including each
+        summand of a user's sum that `Linearity` splits off
+        (`Integrate[x E^x/(E^x-1) + 1/x, x] = x^2/2 + x Log[1-E^-x] + Log[x] -
+        PolyLog[2,E^-x]`, formerly unevaluated: the engine was gated to the
+        outermost Integrate frame), but not under a change of variable (a
+        substitution integrates in a fresh variable). Covers both the rational-times-`x` forms and the
         outer-log forms:
         `Integrate[x/(E^x-1),x] = x Log[1-E^-x] - PolyLog[2, E^-x]`,
         `Integrate[x/(1+E^x),x]`,
@@ -2659,7 +2671,8 @@ monotonically down.
         (rate `c=5`), and the **algebraic-root** family
         `Integrate[x/(E^(2x)+E^x-1),x]`, `Integrate[x^2/(E^(2x)+E^x-1),x]` over
         `Q(Sqrt[5])`. Correct by construction (telescoping IBP), diff-back
-        verified over C (`rt_answer_verified_analytic`). Scope: single commensurable kernel,
+        verified over C (`rt_answer_verified_analytic`); like the dilogarithm
+        engine it also fires on a `Linearity` summand in the user's variable. Scope: single commensurable kernel,
         `Q` a proper fraction in `θ` with simple nonzero roots; improper fractions,
         `θ=0` (Laurent) poles, and repeated roots decline. Reached automatically
         from `Integrate` (ahead of the weight-2 dilog form) and directly via

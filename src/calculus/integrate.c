@@ -1040,7 +1040,7 @@ static Expr* try_polylogladder(Expr* f, Expr* x) {
      * (1 + x)^2 + Log[x]/(1 + x)) with cancelling, uncombined PolyLogs (259
      * prim-elem-3) and gave Int Log[t]/(1 + t^2)^3 a PolyLog[2, I/t] form whose
      * limit at t = 0 failed (the definite integral stayed open). */
-    if (g_integrate_depth > 1 && pll_exponential_only(f)) return NULL;
+    if (!integrate_in_user_variable(x) && pll_exponential_only(f)) return NULL;
     if (mathilda_lazy_due(&pll_load)) {
         mth_msg_suppress_push();
         pll_load_succeeded = mathilda_lazy_load_module(&pll_load, "PolyLogLadder.m") != 0;
@@ -3739,6 +3739,16 @@ static Expr* integrate_definite(Expr* res) {
 /* Nesting depth of the method cascade (see integrate.h). */
 int g_integrate_depth = 0;
 
+/* The variable of the outermost Integrate frame, borrowed from its call for the
+ * length of that cascade (set on every depth-0 entry, so a frame a longjmp left
+ * never outlives the next top-level call).  See integrate_in_user_variable. */
+static const Expr* g_integrate_user_var = NULL;
+
+bool integrate_in_user_variable(const Expr* x) {
+    if (g_integrate_depth <= 1) return true;
+    return g_integrate_user_var && x && expr_eq(g_integrate_user_var, x);
+}
+
 /* The integrand the Integrate::nonelem diagnostic names while the top-level
  * cascade runs on a constant-split integrand (integrate_split_constant): the
  * user's c g, not the g the stages see.  NULL when nothing was split.  Borrowed
@@ -5038,6 +5048,8 @@ static Expr* builtin_integrate_body(Expr* res) {
         g_integrate_named_f = NULL;
     }
 
+    const Expr* user_var_saved = g_integrate_user_var;
+    if (g_integrate_depth == 0) g_integrate_user_var = x;
     g_integrate_depth++;
     /* Fresh top-level cascade: clear the Integrate::nonelem de-dup flag so the
      * first stage that proves non-elementarity (RischTranscendental or, after
@@ -5420,6 +5432,7 @@ static Expr* builtin_integrate_body(Expr* res) {
     rt_transcendental_set_debase(debase_saved);   /* no-op unless the inexact path disabled it */
 
     g_integrate_depth--;
+    g_integrate_user_var = user_var_saved;
 
     /* The cascade is over: a stage that proved non-elementarity gets to speak
      * only if no LATER stage produced a closed form.  ParallelMixedSpecial now

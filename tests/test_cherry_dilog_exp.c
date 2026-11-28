@@ -170,10 +170,49 @@ static void test_direct_surface(void) {
         "Integrate`Cherry`Li direct surface should fire");
 }
 
+/* A summand of the user's own sum is the user's integrand.  The exp-tower
+ * engines (this one, the polylog ladder, PolyLogLadder.m's exponential route)
+ * were gated to the outermost Integrate frame, so a Linearity piece -- one
+ * level deeper but still in the user's variable -- declined, Linearity gave up,
+ * and Integrate[x E^x/(E^x - 1) + 1/x, x] stayed unevaluated though both terms
+ * close.  The gate now asks for the user's variable (a change of variable
+ * mints a fresh one), so sums of special and elementary pieces close term by
+ * term; the answers are checked over C. */
+static void test_dilog_exp_linearity(void) {
+    ASSERT_MSG(eval_is("Integrate[x E^x/(-1 + E^x) + 1/x, x] === "
+                       "x^2/2 + x Log[1 - E^(-x)] + Log[x] - PolyLog[2, E^(-x)]", "True"),
+        "x E^x/(E^x-1) + 1/x closes term by term");
+    ASSERT_MSG(eval_is("Check[Integrate[x E^x/(-1 + E^x) + 1/x, x], $Failed] =!= $Failed", "True"),
+        "x E^x/(E^x-1) + 1/x: no message");
+    const char* fs[] = {
+        "x E^x/(-1 + E^x) + 1/x",
+        "x E^x/(-1 + E^x) + E^(-x^2)",       /* + Erf           */
+        "x E^x/(-1 + E^x) + Sin[x]",
+        "x/(1 + E^x) + x^2",
+        "x^2/(-1 + E^x) + 1/x",              /* ladder + Log    */
+        "E^x/x + x E^x/(-1 + E^x)",          /* + ExpIntegralEi */
+        "Log[1 + E^x] + 1/(1 + x)",
+        "Log[x^2]/(1 + x) + x",              /* log-tower dilog + rational */
+        "Log[x]/(1 + x) + 1/(1 + x^2)",
+    };
+    for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++) {
+        char buf[1400];
+        snprintf(buf, sizeof(buf),
+            "With[{r = Integrate[%s, x]}, FreeQ[r, Integrate] && PossibleZeroQ[D[r, x] - (%s)] &&"
+            " Max[Abs[N[(D[r, x] - (%s)) /. {{x -> 1/2 + 4 I}, {x -> -3/2 - 5 I}, {x -> 2 + 13/2 I}}]]]"
+            " < 1/10^6]", fs[i], fs[i], fs[i]);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: term-by-term answer, analytic", fs[i]);
+    }
+    /* a sum that is elementary only as a whole keeps its combined form */
+    ASSERT_MSG(eval_is("FreeQ[Integrate[1/(1 + x) - x Log[x]/(1 + x)^2 + Log[x]/(1 + x), x], PolyLog]",
+                       "True"), "elementary-as-a-whole sum stays elementary");
+}
+
 int main(void) {
     core_init();
     TEST(test_dilog_exp);
     TEST(test_dilog_exp_analytic);
+    TEST(test_dilog_exp_linearity);
     TEST(test_dilog_exp_declines);
     TEST(test_log_tower_unregressed);
     TEST(test_direct_surface);

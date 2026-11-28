@@ -27,7 +27,7 @@
 #include "cherry_dilog_exp.h"     /* shares the top-level depth-gate rationale */
 #include "risch_util.h"
 #include "risch_singleext.h"      /* rt_exp_kernelize */
-#include "integrate.h"            /* g_integrate_depth (top-level-only gating) */
+#include "integrate.h"            /* integrate_in_user_variable */
 #include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
 
 #include "expr.h"
@@ -72,11 +72,12 @@ static Expr* falling_factorial(long n, long k) {
 }
 
 Expr* rt_cherry_polylog_exp(Expr* f, Expr* x) {
-    /* Top-level only: a DerivativeDivides u=Log[x] substitution can turn a
-     * LOG-tower integrand into this exp-tower shape; handling it in nested
-     * recursion would pre-empt the direct log-tower engines.  Same gate as
+    /* The user's variable only: a DerivativeDivides u=Log[x] substitution can
+     * turn a LOG-tower integrand into this exp-tower shape; handling it there
+     * would pre-empt the direct log-tower engines.  A summand of the user's own
+     * sum (Linearity, still in x) is the user's integrand.  Same gate as
      * cherry_dilog_exp. */
-    if (g_integrate_depth > 1) return NULL;
+    if (!integrate_in_user_variable(x)) return NULL;
     if (!rt_find_exp_of_x(f, x)) return NULL;
 
     /* 1. kernelize E^(c x) -> theta = rmT; derive the rate c from the primitive. */
