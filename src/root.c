@@ -414,11 +414,44 @@ static Expr* rootsum_fn_body_slot(Expr* fn) {
 /* Try the Lagrange closed-form simplification.  Returns the
  * simplified Expr* on success, NULL otherwise.  Does not consume
  * its inputs. */
+/* Is `e` rational in the root: does Slot[1] occur only under Plus, Times and
+ * integer Powers?  The Lagrange identity needs N(#)/L(#) rational in #, and a
+ * log part's body (Log[u - #] c(#)) is not.  One linear pass, before any
+ * algebra: RootSum is HoldAll and re-evaluated whenever the expression around
+ * it is, and the Denominator below put a 1500-leaf log-part body over
+ * Q(Sqrt[6], Sqrt[25 - 120 I Sqrt[6]]) through Together on every
+ * re-evaluation (3.5 s each; a GeneralisedGoursat tidy that changed nothing
+ * paid it twice, 36 s of a 107 s case). */
+static bool rootsum_contains_slot(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Slot) return true;
+    if (rootsum_contains_slot(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rootsum_contains_slot(e->data.function.args[i])) return true;
+    return false;
+}
+
+static bool rootsum_slot_rational(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL) return !rootsum_contains_slot(e);
+    const char* hn = h->data.symbol.name;
+    if (hn == SYM_Slot) return true;
+    bool arith = hn == SYM_Plus || hn == SYM_Times ||
+                 (hn == SYM_Power && e->data.function.arg_count == 2 &&
+                  e->data.function.args[1]->type == EXPR_INTEGER);
+    if (!arith) return !rootsum_contains_slot(e);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!rootsum_slot_rational(e->data.function.args[i])) return false;
+    return true;
+}
+
 static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
     /* Normalize both Function arguments to Slot[1] form (owned copies). */
     Expr* poly = rootsum_fn_body_slot(poly_fn);
     Expr* body = rootsum_fn_body_slot(body_fn);
-    if (!poly || !body) {
+    if (!poly || !body || !rootsum_slot_rational(body)) {
         if (poly) expr_free(poly);
         if (body) expr_free(body);
         return NULL;

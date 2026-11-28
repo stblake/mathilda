@@ -287,6 +287,15 @@ static void test_rootsum_rational_body(void) {
                "Abs[N[(RootSum[p, b] - Sum[b[Root[p, k]], {k, 3}]) /. t -> 7/3, 30]] < 10^-25]");
     /* not rational in the root: left alone */
     check_eq("Head[RootSum[#1^3 - #1 - 1 &, Log[t - #1] &]]", "RootSum");
+    /* the Lagrange identity (a linear denominator in the root) still fires */
+    check_true("RootSum[#1^3 + #1 + 1 &, #1/(x - #1) &] === (-3 - 2*x)/(1 + x + x^3)");
+    check_true("RootSum[#1^3 + #1 + 1 &, (#1^2 + 2)/(x + 3 #1) &] === (18 + 9*x + 4*x^2)/(-27 + 9*x + x^3)");
+    /* ... and a log-part body is rejected before any algebra: its Denominator
+     * went through Together on every re-evaluation (0.5 s here, 3.5 s for a
+     * GeneralisedGoursat log part over Q(Sqrt[6], Sqrt[25 - 120 I Sqrt[6]])) */
+    check_true("Timing[ReleaseHold[Hold[RootSum[#1^3 + #1 + 1 &, Log[(x + Sqrt[25 - 120 I Sqrt[6]] x^2"
+               " + Sqrt[6] x^5)/(1 + Sqrt[6] x + (25 - 120 I Sqrt[6])^(3/2) x^7) - #1] (Sqrt[25 - 120 I Sqrt[6]] #1"
+               " + (x + Sqrt[6])/(x^3 - Sqrt[25 - 120 I Sqrt[6]]) #1^2 + 7) &]]];][[1]] < 0.1");
 }
 
 int main(void) {
