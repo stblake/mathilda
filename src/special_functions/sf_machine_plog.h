@@ -23,6 +23,14 @@
  * w e^w = z / W0-region verification. */
 bool sf_machine_productlog_c(double zr, double zi, double* wr, double* wi);
 
+/* W_k(z), ProductLog[k, z], for an integer-valued k and z = zr + i zi: k = 0
+ * is sf_machine_productlog_c; k = -1 with a real z in [-1/e, 0) is real (the
+ * branch-point iteration from -p near -1/e, else real Halley); otherwise Halley
+ * from the asymptotic seed on sheet k (or, for k = +-1 near -1/e, from the
+ * branch-point iteration), kept only if w + log w = log z + 2 pi i k.  Declines
+ * z = 0 with k != 0, |k| > 1e9, a non-finite value, and a failed check. */
+bool sf_machine_productlog_k(double k, double zr, double zi, double* wr, double* wi);
+
 /* LegendreP[n, x] for an integer-valued degree n (any sign: P_{-n-1} = P_n) and
  * x = xr + i xi.  xi == 0 answers through the real recurrence with *ri = 0. */
 bool sf_machine_legendre_p_c(double n, double xr, double xi, double* rr, double* ri);

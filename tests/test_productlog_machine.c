@@ -19,6 +19,7 @@
 #include "core.h"
 #include "arithmetic.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 #include "special_functions/sf_machine.h"
 #include "special_functions/sf_machine_plog.h"
 
@@ -193,6 +194,24 @@ void test_plog_surfaces_complex() {
     }
 }
 
+/* ProductLog[k, z]: sf_machine_productlog_k on every surface, and the branch
+ * the arbitrary-precision seed picked below the real axis. */
+static void test_plog_branch_k(void) {
+    nd_surfaces_install();
+    assert_nd_surfaces("ProductLog[-1, #] &", "{-0.3, -0.2, -0.01, -0.3678, -1.*^-10}");
+    assert_nd_surfaces("ProductLog[#, -0.2] &", "{0., -1.}");
+    assert_eval_eq("Normal[ProductLog[-1, NDArray[{-0.3, -0.2}]]] === {ProductLog[-1, -0.3], ProductLog[-1, -0.2]}",
+                   "True", 0);
+    /* W_{-1} below the axis near -1/e is far from -1 (it equalled W_1 there) */
+    assert_eval_eq("Abs[N[ProductLog[-1, -3/10 - I/1000], 20] - ProductLog[1, -3/10 - I/1000.]] > 1", "True", 0);
+    assert_eval_eq("Abs[ProductLog[-1, -0.377126 - 0.0702196 I] - N[ProductLog[-1, SetPrecision[-0.377126 - "
+                   "0.0702196 I, Infinity]], 30]] < 10^-14", "True", 0);
+    assert_eval_eq("Abs[ProductLog[2, 1.5 + 0.5 I] - N[ProductLog[2, 3/2 + I/2], 30]] < 10^-14", "True", 0);
+    assert_eval_eq("Abs[ProductLog[-1, -0.2] - N[ProductLog[-1, SetPrecision[-0.2, Infinity]], 30]] < 10^-15",
+                   "True", 0);
+    assert_eval_eq("Head[ProductLog[1, 0.5]]", "Complex", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -202,6 +221,7 @@ int main() {
     TEST(test_plog_exact_and_declines);
     TEST(test_plog_surfaces_real);
     TEST(test_plog_surfaces_complex);
+    TEST(test_plog_branch_k);
     printf("All productlog_machine tests passed!\n");
     return 0;
 }

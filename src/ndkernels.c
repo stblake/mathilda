@@ -760,6 +760,16 @@ static bool ndk_Fibonacci_r(double x, double* o)     { return sf_machine_fibonac
 static bool ndk_LucasL_r(double x, double* o)        { return sf_machine_lucasl(x, o); }
 static const NDUnaryKernel NDKU_Erfi           = { sf_erfi_c, ndk_Erfi_r,      true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_ProductLog     = { sf_machine_productlog_c, ndk_ProductLog_r, true, false, NULL, NULL, false, NULL };
+/* ProductLog[k, z]: sf_machine_productlog_k, the scalar builtin's helper.
+ * Real-closed: a real pair whose value is complex (z < -1/e, k != 0 off W_{-1}'s
+ * segment) declines and the List path answers it, complex, as the scalar does. */
+static bool ndk_ProductLog2_c(double kre, double kim, double zre, double zim,
+                              double* rr, double* ri) {
+    if (kim != 0.0) return false;
+    if (!sf_machine_productlog_k(kre, zre, zim, rr, ri)) return false;
+    return !(zim == 0.0 && *ri != 0.0);
+}
+static const NDBinaryKernel NDKB_ProductLog = { ndk_ProductLog2_c, true, NULL, NULL, false, NULL, NULL };
 static const NDUnaryKernel NDKU_FresnelC       = { sf_fresnel_c_c, ndk_FresnelC_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_FresnelS       = { sf_fresnel_s_c, ndk_FresnelS_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_PolyGamma      = { ndk_PolyGamma_u, ndk_PolyGamma_r, true, false, NULL, NULL, false, NULL };
@@ -1501,6 +1511,7 @@ void ndkernels_init(void) {
     REG_U(SinhIntegral);  REG_U(CoshIntegral);
     REG_U(Sinc);          REG_U(InverseErf);   REG_U(InverseErfc);
     REG_U(Erfi);          REG_U(ProductLog);
+    REG_B(ProductLog, NDKB_ProductLog);   /* ProductLog[k, z] */
     REG_U(FresnelC);      REG_U(FresnelS);
     REG_U(PolyGamma);     REG_U(HarmonicNumber);
     REG_B(HarmonicNumber, NDKB_HarmonicNumber);   /* HarmonicNumber[n, r] */

@@ -158,9 +158,16 @@ static void plog_g(double ur, double ui, double* gr, double* gi) {
 
 /* Halley in u = w + 1 on H(u) = g(u) - ed, ed = e (z + 1/e).  Seed: the
  * branch-point series in p = sqrt(2 ed) (principal root -> W0). */
+static bool plog_branch_s(double edr, double edi, int neg, double* wr, double* wi);
 static bool plog_branch(double edr, double edi, double* wr, double* wi) {
+    return plog_branch_s(edr, edi, 0, wr, wi);
+}
+/* `neg` seeds from -p, the other sheet meeting at the branch point: W_{-1}
+ * on the real segment, W_{+-1} off it (the caller checks which). */
+static bool plog_branch_s(double edr, double edi, int neg, double* wr, double* wi) {
     double pr, pi_;
     c_sqrt(2.0 * edr, 2.0 * edi, &pr, &pi_);
+    if (neg) { pr = -pr; pi_ = -pi_; }
     /* u0 = p - p^2/3 + 11/72 p^3 - 43/540 p^4 + 769/17280 p^5 (Horner) */
     double sr = 769.0 / 17280.0, si = 0.0, tr, ti;
     static const double cf[4] = { 1.0, -1.0 / 3.0, 11.0 / 72.0, -43.0 / 540.0 };
@@ -344,6 +351,119 @@ bool sf_machine_productlog_c(double zr, double zi, double* wr, double* wi) {
     double rr = w_r + lwr - lzr, ri = w_i + lwi - lzi;
     ri -= 2.0 * M_PI * nearbyint(ri / (2.0 * M_PI));
     if (c_abs(rr, ri) > 1e-10 * (c_abs(lzr, lzi) + 1.0)) return false;
+    *wr = w_r; *wi = w_i;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* ProductLog: any branch                                              */
+/* ------------------------------------------------------------------ */
+
+/* Does w lie on sheet k?  Corless et al. (4.4): W_k(z) + log W_k(z) =
+ * log z + 2 pi i k with principal logarithms, for every k and z except the
+ * real segment of W_{-1} (handled before this is asked).  The real part must
+ * vanish to rounding, the imaginary part must name k. */
+static bool plog_on_sheet(double k, double w_r, double w_i, double zr, double zi) {
+    double lwr, lwi, lzr, lzi;
+    c_log(w_r, w_i, &lwr, &lwi);
+    c_log(zr, zi, &lzr, &lzi);
+    double rr = w_r + lwr - lzr, ri = w_i + lwi - lzi;
+    double kk = nearbyint(ri / (2.0 * M_PI));
+    if (kk != k) return false;
+    ri -= 2.0 * M_PI * k;
+    return c_abs(rr, ri) <= 1e-10 * (c_abs(lzr, lzi) + 2.0 * M_PI * fabs(k) + 1.0);
+}
+
+/* Halley on f = w e^w - z from the seed (w_r, w_i); true when it converged. */
+static bool plog_halley(double zr, double zi, double* pwr, double* pwi) {
+    double w_r = *pwr, w_i = *pwi;
+    for (int it = 0; it < 60; it++) {
+        double er, ei, fr, fi;
+        c_exp(w_r, w_i, &er, &ei);
+        c_mul(w_r, w_i, er, ei, &fr, &fi);
+        fr -= zr; fi -= zi;
+        double ar, ai, qr, qi, sr, si;
+        c_mul(er, ei, w_r + 1.0, w_i, &ar, &ai);
+        c_mul(w_r + 2.0, w_i, fr, fi, &qr, &qi);
+        c_div(qr, qi, 2.0 * w_r + 2.0, 2.0 * w_i, &qr, &qi);
+        c_div(fr, fi, ar - qr, ai - qi, &sr, &si);
+        if (!isfinite(sr) || !isfinite(si)) return false;
+        w_r -= sr; w_i -= si;
+        if (c_abs(sr, si) <= 1e-15 * c_abs(w_r, w_i)) {
+            *pwr = w_r; *pwi = w_i;
+            return isfinite(w_r) && isfinite(w_i);
+        }
+    }
+    return false;
+}
+
+/* W_{-1}(x) on its real segment -1/e <= x < 0, where it is real and <= -1:
+ * the branch-point u-iteration from -p near -1/e, else Halley in real
+ * arithmetic from the asymptotic seed L1 - L2 + L2/L1, L1 = log(-x),
+ * L2 = log(-L1) (Corless et al. 4.19 on this sheet). */
+static bool plog_m1_real(double x, double* out) {
+    double d = (x + INVE_HI) + INVE_LO;
+    if (d < 0.0 || !(x < 0.0)) return false;
+    double ed = M_E * d;
+    double w;
+    if (ed < PLOG_BRANCH) {
+        double wr, wi;
+        if (!plog_branch_s(ed, 0.0, 1, &wr, &wi) || wi != 0.0) return false;
+        w = wr;
+    } else {
+        double l1 = log(-x), l2 = log(-l1);
+        w = l1 - l2 + l2 / l1;
+        for (int i = 0; i < 60; i++) {
+            double e = exp(w), f = w * e - x;
+            double denom = e * (w + 1.0) - (w + 2.0) * f / (2.0 * w + 2.0);
+            if (denom == 0.0) break;
+            double dw = f / denom;
+            w -= dw;
+            if (fabs(dw) <= PLOG_EPS * fabs(w)) break;
+        }
+        /* verify: w <= -1 and w + log(-w) = log(-x) */
+        if (!isfinite(w) || w > -1.0) return false;
+        if (fabs((w + log(-w)) - log(-x)) > 1e-9 * (fabs(log(-x)) + 1.0)) return false;
+    }
+    if (!(w <= -1.0)) return false;
+    *out = w;
+    return true;
+}
+
+bool sf_machine_productlog_k(double k, double zr, double zi, double* wr, double* wi) {
+    zi += 0.0;                                            /* -0 -> +0, as W0 */
+    if (!isfinite(k) || k != floor(k) || fabs(k) > 1e9) return false;
+    if (!isfinite(zr) || !isfinite(zi)) return false;
+    if (k == 0.0) return sf_machine_productlog_c(zr, zi, wr, wi);
+    if (zr == 0.0 && zi == 0.0) return false;             /* -Infinity: not a machine value */
+    if (k == -1.0 && zi == 0.0 && zr < 0.0) {
+        double v;
+        if (plog_m1_real(zr, &v)) { *wr = v; *wi = 0.0; return true; }
+        double d = (zr + INVE_HI) + INVE_LO;
+        if (d >= 0.0) return false;                       /* real segment, kernel declined */
+    }
+    /* Near the branch point -1/e the sheets 0, -1 and 1 meet: seed from the
+     * u-iteration's other root and keep it only if it is on sheet k. */
+    if (fabs(k) == 1.0) {
+        double dr = (zr + INVE_HI) + INVE_LO;
+        double edr = M_E * dr, edi = M_E * zi;
+        if (c_abs(edr, edi) < PLOG_BRANCH) {
+            double w_r, w_i;
+            if (plog_branch_s(edr, edi, 1, &w_r, &w_i) && plog_on_sheet(k, w_r, w_i, zr, zi)) {
+                *wr = w_r; *wi = w_i;
+                return true;
+            }
+        }
+    }
+    /* Asymptotic seed on sheet k: L1 = log z + 2 pi i k, w = L1 - L2 + L2/L1. */
+    double l1r, l1i, l2r, l2i, qr, qi;
+    c_log(zr, zi, &l1r, &l1i);
+    l1i += 2.0 * M_PI * k;
+    c_log(l1r, l1i, &l2r, &l2i);
+    c_div(l2r, l2i, l1r, l1i, &qr, &qi);
+    double w_r = l1r - l2r + qr, w_i = l1i - l2i + qi;
+    if (!plog_halley(zr, zi, &w_r, &w_i)) return false;
+    if (!plog_on_sheet(k, w_r, w_i, zr, zi)) return false;
     *wr = w_r; *wi = w_i;
     return true;
 }

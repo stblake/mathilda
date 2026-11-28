@@ -3352,6 +3352,18 @@ Out[5]= x - x^2 + 3/2 x^3 - 8/3 x^4 + O[x]^5
 
 A bignum branch index with an inexact argument is evaluated (ProductLog[10^20, 1.] ~ -47.89 + 6.283*^20 I); the working precision carries log2|k| extra bits (ProductLog[2^62, 1.] had the wrong sign of its imaginary part).
 
+**`ProductLog[k, z]` at machine precision.** Every branch has a machine helper,
+`sf_machine_productlog_k`, behind the scalar call, the packed / `NDArray` binary
+kernel and `Compile[]` (a visible `NDArray` used to stay unevaluated): `W_{-1}` on
+its real segment `[-1/e, 0)` in real arithmetic (the branch-point iteration from
+`-p` near `-1/e`), otherwise Halley from the asymptotic seed on sheet `k` (or,
+for `k = +-1` near `-1/e`, from the branch-point iteration), kept only when
+`w + log w = log z + 2 Pi i k`. Within 2 ulp of a 40-digit value over 684 points.
+The arbitrary-precision route seeded branch `-1` from `-p` for `Im z < 0` too,
+where that root is `W_1`: `ProductLog[-1, -0.3 - 0.001 I]` equalled
+`ProductLog[1, -0.3 - 0.001 I]`. The `-p` seed now serves `W_{-1}` on the closed
+upper half-plane and `W_1` below it (`W_{-1}(conj z) = conj W_1(z)`).
+
 ## ChebyshevT
 
 `ChebyshevT[n, x]` gives the Chebyshev polynomial of the first kind `T_n(x)`.

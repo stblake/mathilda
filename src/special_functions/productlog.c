@@ -199,13 +199,19 @@ static void pl_initial(ncpx* w, long k, mpz_srcptr kbig, const ncpx* z, mpfr_pre
 
     bool done = false;
 
-    /* Branch-point region (branches 0 and -1 only): p = sqrt(2(e z + 1)),
-     * w = -1 + p - p^2/3 + 11 p^3/72, with p negated for branch -1. */
-    if ((k == 0 || k == -1) && mpfr_cmp_d(mag_bp, 0.3) < 0) {
+    /* Branch-point region: p = sqrt(2(e z + 1)), w = -1 + p - p^2/3 +
+     * 11 p^3/72.  Three sheets meet at -1/e: W0 is the +p root, and the -p root
+     * is W_{-1} on the closed upper half-plane (its real segment included) but
+     * W_{+1} below the axis (Corless et al. 1996, sec. 4; W_{-1}(conj z) =
+     * conj W_1(z)).  Seeding branch -1 from -p for Im z < 0 converged to W_1
+     * (ProductLog[-1, -0.3 - 0.001 I] was ProductLog[1, -0.3 - 0.001 I]);
+     * there W_{-1} is far from -1 and the asymptotic seed below finds it. */
+    bool lower = mpfr_sgn(z->im) < 0;
+    if ((k == 0 || (k == -1 && !lower) || (k == 1 && lower)) && mpfr_cmp_d(mag_bp, 0.3) < 0) {
         ncpx_set_si(&tmp, 2);
         ncpx_mul(&tmp, &tmp, &ep1, wp);      /* 2(e z + 1) */
         ncpx_sqrt(&p, &tmp, wp);             /* p = sqrt(...) */
-        if (k == -1) ncpx_neg(&p, &p);
+        if (k != 0) ncpx_neg(&p, &p);
         /* w = -1 + p - p^2/3 + 11/72 p^3 */
         ncpx_set_si(w, -1);
         ncpx_add(w, w, &p);
@@ -532,9 +538,19 @@ static Expr* productlog_emit_argt(size_t argc) {
 static Expr* productlog_machine(Expr* res) {
     SFMachineArgs ma;
     if (!sf_machine_scalar_args(res, &ma)) return NULL;
-    if (ma.n == 2) {                                  /* ProductLog[k, z]: k = 0 only */
+    if (ma.n == 2) {
+        /* ProductLog[k, z]: an exact Integer index, or an integer-valued
+         * machine one with a machine z (the builtin's own rule below); the
+         * branch helper the binary kernel and Compile[] share. */
         const Expr* k = res->data.function.args[0];
-        if (k->type != EXPR_INTEGER || k->data.integer != 0) return NULL;
+        if (ma.is_complex[0]) return NULL;
+        if (k->type != EXPR_INTEGER &&
+            !(k->type == EXPR_REAL && !ma.is_exact[1] && k->data.real == floor(k->data.real)))
+            return NULL;
+        double wr, wi;
+        if (!sf_machine_productlog_k(ma.re[0], ma.re[1], ma.im[1], &wr, &wi)) return NULL;
+        if (!ma.is_complex[1] && wi == 0.0) return expr_new_real(wr);
+        return sf_machine_complex_result(wr, wi);
     }
     int j = ma.n - 1;
     double wr, wi;
