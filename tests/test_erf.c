@@ -256,6 +256,13 @@ void test_erf_two_arg_surfaces() {
     assert_eval_eq("Abs[Erf[4., 5.] / N[Erf[4, 5], 30] - 1] < 4*10^-16", "True", 0);
     assert_eval_eq("Abs[Erf[-6., -5.] / N[Erf[-6, -5], 30] - 1] < 4*10^-16", "True", 0);
     assert_eval_eq("Erf[0.5, 0.5]", "0.0", 0);
+    /* a value below the normal double range is a 53-bit MPFR number, not a
+     * flushed 0. (Erf[27., 28.] ~ 5.2e-319; Erf[30., 40.] ~ 2.6e-393) */
+    assert_eval_eq("{MachineNumberQ[Erf[27., 28.]], Erf[27., 28.] > 0, Erf[-28., -27.] == Erf[27., 28.]}",
+                   "{False, True, True}", 0);
+    assert_eval_eq("Abs[Erf[27., 28.] / N[Erfc[27] - Erfc[28], 30] - 1] < 10^-15", "True", 0);
+    assert_eval_eq("Abs[Erf[30., 40.] / N[Erfc[30] - Erfc[40], 30] - 1] < 10^-15", "True", 0);
+    assert_eval_eq("Erf[NDArray[{27., 0.5}], 28.][[1]] == Erf[27., 28.]", "True", 0);
     assert_eval_eq("Head[Erf[0.3 + 0.2 I, 1.5]]", "Complex", 0);
     assert_eval_eq("Abs[Erf[0.3 + 0.2 I, 1.5] - N[Erf[3/10 + I/5, 3/2], 30]] < 10^-15", "True", 0);
 }

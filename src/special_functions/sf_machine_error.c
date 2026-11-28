@@ -346,8 +346,9 @@ bool sf_erf_r(double x, double* out) {
  * whose values are small there -- erf(5.) - erf(4.) would subtract two numbers
  * within 2e-8 of 1 and keep 8 digits, erfc keeps them all.  Elsewhere the plain
  * difference has no cancellation beyond what the inputs' own rounding implies.
- * Declines a non-finite input and a subnormal or non-finite value (the scalar
- * builtin then takes its arbitrary-precision route). */
+ * Declines a non-finite input, a subnormal or non-finite value, and a 0. from
+ * two distinct points (an underflow); the scalar builtin then answers with a
+ * 53-bit MPFR number, as the numeric tower's policy requires. */
 static bool erf2_ok(double v) {
     return isfinite(v) && (v == 0.0 || fabs(v) >= DBL_MIN);
 }
@@ -365,7 +366,10 @@ bool sf_erf2_r(double x0, double x1, double* out) {
         v = a - b;
     }
     if (!erf2_ok(v)) return false;
-    *out = (v == 0.0) ? 0.0 : v;
+    /* a 0. from two different points is an underflow (both erfc values
+     * flushed: Erf[30., 40.] ~ 2.6e-393), not the value */
+    if (v == 0.0 && x0 != x1) return false;
+    *out = 0.0 + v;
     return true;
 }
 bool sf_erf2_c(double x0, double y0, double x1, double y1, double* re, double* im) {
@@ -381,6 +385,7 @@ bool sf_erf2_c(double x0, double y0, double x1, double y1, double* re, double* i
     if (!ok) return false;
     double vr = ar - br, vi = ai - bi;
     if (!erf2_ok(vr) || !erf2_ok(vi)) return false;
+    if (vr == 0.0 && vi == 0.0 && (x0 != x1 || y0 != y1)) return false;   /* underflow */
     *re = vr; *im = vi;
     return true;
 }

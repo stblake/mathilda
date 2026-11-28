@@ -32,6 +32,7 @@
 
 #include <complex.h>
 #include <math.h>
+#include <float.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -545,6 +546,41 @@ static Expr* erf_one_arg(Expr* arg) {
 /* Erf[z0, z1] = erf(z1) - erf(z0)                                    */
 /* ------------------------------------------------------------------ */
 
+#ifdef USE_MPFR
+/* A real machine Erf[x0, x1] whose value is outside the normal double range
+ * (sf_erf2_r declines it: Erf[27., 28.] ~ 5e-319): the numeric tower's policy
+ * (docs/design/numeric_tower_review.md) makes that a 53-bit MPFR number, not
+ * a flushed 0. -- and Erf[x1] - Erf[x0] at 53 bits would cancel to 0 just the
+ * same (both round to 1).  So the same erfc differences as the helper, in
+ * MPFR at 53 + 64 bits with MPFR's exponent range, rounded to 53 bits.  NULL
+ * for anything else (a normal value is the helper's, which did not decline). */
+static Expr* erf2_mpfr_real(double x0, double x1) {
+    if (!isfinite(x0) || !isfinite(x1)) return NULL;
+    mpfr_prec_t wp = 53 + 64;
+    mpfr_t a, b;
+    mpfr_inits2(wp, a, b, (mpfr_ptr)0);
+    if (x0 >= 0.5 && x1 >= 0.5) {
+        mpfr_set_d(a, x0, MPFR_RNDN); mpfr_erfc(a, a, MPFR_RNDN);
+        mpfr_set_d(b, x1, MPFR_RNDN); mpfr_erfc(b, b, MPFR_RNDN);
+    } else if (x0 <= -0.5 && x1 <= -0.5) {
+        mpfr_set_d(a, -x1, MPFR_RNDN); mpfr_erfc(a, a, MPFR_RNDN);
+        mpfr_set_d(b, -x0, MPFR_RNDN); mpfr_erfc(b, b, MPFR_RNDN);
+    } else {
+        mpfr_set_d(a, x1, MPFR_RNDN); mpfr_erf(a, a, MPFR_RNDN);
+        mpfr_set_d(b, x0, MPFR_RNDN); mpfr_erf(b, b, MPFR_RNDN);
+    }
+    mpfr_sub(a, a, b, MPFR_RNDN);
+    Expr* out = NULL;
+    double d = mpfr_get_d(a, MPFR_RNDN);
+    if (!mpfr_zero_p(a) && !(isfinite(d) && fabs(d) >= DBL_MIN)) {
+        out = expr_new_mpfr_bits(53);
+        mpfr_set(out->data.mpfr, a, MPFR_RNDN);
+    }
+    mpfr_clears(a, b, (mpfr_ptr)0);
+    return out;
+}
+#endif
+
 static Expr* erf_two_arg(Expr* z0, Expr* z1) {
     Expr* e1 = expr_new_function(expr_new_symbol(SYM_Erf), (Expr*[]){ expr_copy(z1) }, 1);
     Expr* e0 = expr_new_function(expr_new_symbol(SYM_Erf), (Expr*[]){ expr_copy(z0) }, 1);
@@ -607,7 +643,13 @@ Expr* builtin_erf(Expr* res) {
         SFMachineArgs ma;
         if (sf_machine_scalar_args(res, &ma)) {
             double vr, vi;
-            if (!ma.any_complex) { if (sf_erf2_r(ma.re[0], ma.re[1], &vr)) return expr_new_real(vr); }
+            if (!ma.any_complex) {
+                if (sf_erf2_r(ma.re[0], ma.re[1], &vr)) return expr_new_real(vr);
+#ifdef USE_MPFR
+                Expr* m = erf2_mpfr_real(ma.re[0], ma.re[1]);
+                if (m) return m;
+#endif
+            }
             else if (sf_erf2_c(ma.re[0], ma.im[0], ma.re[1], ma.im[1], &vr, &vi))
                 return sf_machine_complex_result(vr, vi);
         }
