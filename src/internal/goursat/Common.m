@@ -37,13 +37,21 @@ stage[label_String, e_] := If[TrueQ[GeneralisedGoursat`$GoursatDebug],
 (* linear algebra of the rational cases.                                       *)
 gK[e_Integer] := e;
 gK[e_Rational] := e;
-gK[e_] := With[{c = Cancel[Together[e], Extension -> Automatic]},
-  (* Together / Cancel keep a numeric algebraic denominator as written (the  *)
-  (* reference's form), so a chain of field operations grows its constants  *)
-  (* without bound; sympy's field elements are always reduced.  The core's  *)
-  (* canonical form over the number field reduces every constant.           *)
+(* A rational function over the number field of its constants goes straight  *)
+(* to that canonical form when the core can build it: the same output as the   *)
+(* Together / Cancel path (the form is canonical), without Together's opaque-   *)
+(* constant arithmetic first (14 s for one anti-invariant part over a cubic     *)
+(* field).  Together / Cancel keep a numeric algebraic denominator as written  *)
+(* (the reference's form), so a chain of field operations grows its constants  *)
+(* without bound; sympy's field elements are always reduced.  The core's       *)
+(* canonical form over the number field reduces every constant.                *)
+gK[e_] := Module[{r, c},
+  If[!FreeQ[e, Complex | Power[_?NumericQ, _Rational] | _Root],
+    r = Internal`NumberFieldCanonical[e];
+    If[r =!= $Failed, Return[r, Module]]];
+  c = Cancel[Together[e], Extension -> Automatic];
   If[FreeQ[c, Complex | Power[_?NumericQ, _Rational] | _Root], c,
-    With[{r = Internal`NumberFieldCanonical[c]}, If[r === $Failed, c, r]]]];
+    r = Internal`NumberFieldCanonical[c]; If[r === $Failed, c, r]]];
 
 (* is_zero.  A purely numeric (algebraic-number) residue that Together cannot  *)
 (* collapse to 0 is decided by PossibleZeroQ, which is exact on algebraic       *)

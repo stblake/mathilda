@@ -438,6 +438,21 @@ static void test_normalize_adjugate(void) {
              "{True, True, True}");
 }
 
+static void test_integral_cubic_generator(void) {
+    /* the cubic indexing the involutions is monic over Z: th -> th/d */
+    check_eq("Module[{th}, With[{r = GeneralisedGoursat`Private`involutionFamily[2 t^3 - 6 t^2 + 6 t - 1, t, th][[1]]},"
+             " {Coefficient[r, th, 3], AllTrue[CoefficientList[r, th], IntegerQ]}]]", "{1, True}");
+    /* so the field arithmetic over Q(Root[res, 1]) is the core's canonical form:
+     * the cubic-field piece of stress_2026 sqrt-order3 #21 took 25 s through
+     * Together over Root[-1/2 + 3 # - 3 #^2 + #^3 &, 1] and ran out of its 10 s
+     * budget, leaving an unevaluated integral (UNEVAL) */
+    run("gg$Fo = (-560 + 1876 t - 1947 t^2 - 487 t^3 + 3485 t^4 - 3957 t^5 + 2287 t^6 - 713 t^7 + 96 t^8)/"
+        "(1475 - 9135 t + 24778 t^2 - 38702 t^3 + 37935 t^4 - 23803 t^5 + 9296 t^6 - 2016 t^7 + 172 t^8)");
+    run("gg$ro = GeneralisedGoursat`GoursatReduce[gg$Fo, 2 t^3 - 6 t^2 + 6 t - 1, t, 1/2]");
+    check_eq("{gg$ro[\"Status\"], FreeQ[gg$ro[\"Antiderivative\"], GeneralisedGoursat`Private`ggIntegral],"
+             " GeneralisedGoursat`GoursatVerify[gg$ro, gg$Fo, t]}", "{\"elementary\", True, True}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -459,6 +474,7 @@ int main(void) {
     TEST(test_thirdkind_cbrt);
     TEST(test_verifier_rootsum_denominator);
     TEST(test_normalize_adjugate);
+    TEST(test_integral_cubic_generator);
 
     printf("All Integrate GeneralisedGoursat tests passed!\n");
     return 0;

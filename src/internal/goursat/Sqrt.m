@@ -12,7 +12,7 @@
 (* points of y^2 = R, as a family over the roots th of a cubic res(th): returns  *)
 (* {res, {L, N, M}} with entries in Q[th] (th is the caller's symbol).          *)
 involutionFamily[R_, t_, th_] := Module[
-  {c, a, s1, s2, s3, s4, res, t0, t1, t2, trip, g},
+  {c, a, s1, s2, s3, s4, res, t0, t1, t2, trip, g, d},
   c = allCoeffs[R, t];
   a = c[[1]];
   If[Length[c] == 5,
@@ -31,6 +31,17 @@ involutionFamily[R_, t_, th_] := Module[
     {s1, s2} = {-c[[2]]/a, c[[3]]/a};
     res = Expand[(R /. t -> th)/a];
     trip = {1, th, 2 th s1 - 2 th^2 - s2}];
+  (* The cubic is indexed by an algebraic INTEGER: th -> th/d, d the lcm of    *)
+  (* the coefficient denominators, makes res monic over Z.  The number-field   *)
+  (* canonical form (gK) works over Q(Root[res, k]) only for an integral       *)
+  (* generator; over Root[-1/2 + 3 # - 3 #^2 + #^3 &, 1] (R = 2 t^3 - 6 t^2 +   *)
+  (* 6 t - 1) every field operation fell back to Together, 14 s for one        *)
+  (* anti-invariant part, and the cubic-field reduction ran out of budget.     *)
+  d = With[{cs = CoefficientList[Expand[res], th]},
+    If[AllTrue[cs, ratQ], LCM @@ Denominator[cs], 1]];
+  If[d =!= 1,
+    res = Expand[d^3 (res /. th -> th/d)];
+    trip = Expand[trip /. th -> th/d]];
   {Expand[res], trip}];
 
 (* Explicit involutions {L, N, M}, one for each root of the cubic (used only when *)
