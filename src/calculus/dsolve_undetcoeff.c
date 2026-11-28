@@ -99,8 +99,9 @@ static Expr* uc_expand_hyperbolic(Expr* g) {
  * collapses it to a decidably-nonzero form so the term correctly declines to
  * constcoeff's variation of parameters.  A genuine UC residual is provably zero
  * either way, so real accepts are unchanged. */
-static bool uc_cand_solves(const Expr* cand, Expr** a, int n, const char* xvar,
-                           const Expr* T) {
+/* L[cand] - T, evaluated (owned).  cand, a[], T borrowed. */
+static Expr* uc_residual(const Expr* cand, Expr** a, int n, const char* xvar,
+                         const Expr* T) {
     Expr* Lc = expr_new_integer(0);
     for (int j = 0; j <= n; j++) {
         Expr* dj = expr_copy((Expr*)cand);
@@ -108,14 +109,43 @@ static bool uc_cand_solves(const Expr* cand, Expr** a, int n, const char* xvar,
         Lc = eval_and_free(ds_call2(SYM_Plus, Lc,
                  ds_call2(SYM_Times, expr_copy(a[j]), dj)));
     }
-    Expr* diff = eval_and_free(ds_call2(SYM_Subtract, Lc, expr_copy((Expr*)T)));
+    return eval_and_free(ds_call2(SYM_Subtract, Lc, expr_copy((Expr*)T)));
+}
+
+static bool uc_cand_solves(const Expr* cand, Expr** a, int n, const char* xvar,
+                           const Expr* T) {
+    Expr* diff = uc_residual(cand, a, n, xvar, T);
     /* A determined UC combination usually cancels exactly: a structural zero is
      * not the zero-test false positive the Simplify below guards against, and
-     * skips seconds of Simplify on a trig residual (section 2.2.10-916). */
+     * skips seconds of Simplify on a trig residual (section 2.2.10-916).  The
+     * cancellation is often only visible after distributing the derivative
+     * terms' numeric factors -- 2 (-5970/40001 Cos[10 t] + 600/40001 Sin[10 t])
+     * + ... -- so Expand (which keeps the Cos/Sin/Exp atoms) is tried too: a sum
+     * that expands to 0 is identically 0.  Simplify cost 1-4 s on such a residual
+     * (Simplify's trig stage expands the multiple angle 10 t), section 2.2.10-915. */
     if (ds_is_structural_zero(diff)) { expr_free(diff); return true; }
+    Expr* ex = eval_and_free(ds_call1("Expand", expr_copy(diff)));
+    bool zx = ex && ds_is_structural_zero(ex);
+    if (ex) expr_free(ex);
+    if (zx) { expr_free(diff); return true; }
     Expr* resid = eval_and_free(ds_call1("Simplify", diff));
     bool z = ds_is_zero(resid);
     expr_free(resid);
+    return z;
+}
+
+/* A rewrite cand_s of a candidate that uc_cand_solves already accepted is the
+ * same function, so its residual is known to vanish; the only question is
+ * whether the zero test can still SEE it vanish (an ArcTan-phase rewrite of
+ * A Cos[b x] + B Sin[b x] can defeat it, and dsolve_verify_body would then
+ * reject a correct answer).  So ask the zero test directly: the Simplify guard
+ * of uc_cand_solves is against a false "zero" for an unverified candidate,
+ * which cannot arise here, and on the phase form it cost 3.7 s. */
+static bool uc_rewrite_decidable(const Expr* cand_s, Expr** a, int n, const char* xvar,
+                                 const Expr* T) {
+    Expr* diff = uc_residual(cand_s, a, n, xvar, T);
+    bool z = ds_is_structural_zero(diff) || ds_is_zero(diff);
+    expr_free(diff);
     return z;
 }
 
@@ -284,7 +314,7 @@ static Expr* uc_particular(const Expr* T, Expr** a, int n, const char* xvar) {
                         /* tidier only if SMALLER: the ArcTan-phase rewrite of
                          * A Cos[b x] + B Sin[b x] is longer, not tidier */
                         if (leaf_count_internal(cand_s, true) < leaf_count_internal(cand, true)
-                            && uc_cand_solves(cand_s, a, n, xvar, T)) {
+                            && uc_rewrite_decidable(cand_s, a, n, xvar, T)) {
                             yp = cand_s; expr_free(cand);
                         } else {
                             expr_free(cand_s); yp = cand;

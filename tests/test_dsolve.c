@@ -3927,6 +3927,19 @@ static void t_integrating_factor_algebraic(void) {
                "AllTrue[s, PossibleZeroQ[(y[x] (y'[x] x + y[x]) Sqrt[x^2 + 1] - x) /. #] &]]");
 }
 
+/* An undetermined-coefficients particular A Cos[10 t] + B Sin[10 t] is accepted
+ * once its residual EXPANDS to 0, and a tidier rewrite is checked with the zero
+ * test, not Simplify: Simplify of the two residuals cost ~4 s, and the section
+ * 2.2.10-915 record timed out under load. */
+static void t_undetcoeff_residual_expand(void) {
+    check_true("Module[{s = TimeConstrained[DSolve[2 x''[t] + 2 x'[t] + x[t] == 3 Sin[10 t], "
+               "x, t], 3, $Aborted]}, ListQ[s] && "
+               "PossibleZeroQ[(2 x''[t] + 2 x'[t] + x[t] - 3 Sin[10 t]) /. s[[1]]]]");
+    check_true("Module[{s = TimeConstrained[DSolve[y''[t] + 3 y'[t] + 2 y[t] == t^2 Cos[12 t], "
+               "y, t], 5, $Aborted]}, ListQ[s] && "
+               "PossibleZeroQ[(y''[t] + 3 y'[t] + 2 y[t] - t^2 Cos[12 t]) /. s[[1]]]]");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4265,6 +4278,7 @@ int main(void) {
     TEST(t_nasser_exact_inert_tidy);
     TEST(t_exp_log_answer_algebraic);
     TEST(t_integrating_factor_algebraic);
+    TEST(t_undetcoeff_residual_expand);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;
