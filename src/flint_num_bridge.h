@@ -257,6 +257,23 @@ Expr* flint_num_hyp0f1(const Expr* b, const Expr* z);
 Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t q,
                     const Expr* z, long outb, long wp0);
 
+/* P F_{P-1}(a_1..a_P; b_1..b_{P-1}; z), P >= 2, on the whole principal sheet
+ * (cut [1, Infinity) taken from below): the series for |z| <= 3/4, the 1/z
+ * connection formula (Slater, log case by certified perturbation) for
+ * |z| >= 5/4, Taylor continuation of the hypergeometric ODE in between, and
+ * at z = 1 (Re(sum b - sum a) > 0) the series with its Hurwitz-zeta tail.
+ * The output precision is the minimum inexact precision of the arguments
+ * (floor 53). NULL for a lower-parameter pole, z = 1 with no value, or
+ * non-numeric input. */
+Expr* flint_num_pfq_continued(const Expr* const* a, size_t P, const Expr* const* b,
+                              const Expr* z);
+/* The same at machine precision for double (re, im) inputs (ai / bi may be
+ * NULL): the helper behind the scalar, buffer and Compile[] surfaces of
+ * HypergeometricPFQ for p = q + 1 where the machine series declines. */
+bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
+                           const double* br, const double* bi,
+                           double zr, double zi, double* rr, double* ri);
+
 /* MeijerG[{{a_1..a_n},{a_n+1..a_p}}, {{b_1..b_m},{b_m+1..b_q}}, z, r] via
  * Slater's theorem over arb's regularized pFq (the dual expansion in 1/w for
  * p > q or p == q, |w| > 1; w = z^(1/r)), with the log case (integer-differing

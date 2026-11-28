@@ -15,6 +15,7 @@
 #include "sym_names.h"
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "numeric.h"           /* arg_is_inexact, numeric_lower_mpfr_to_machine */
 
 #if defined(USE_FLINT) && defined(USE_MPFR)
@@ -24,6 +25,7 @@
 #include <gmp.h>
 #include <mpfr.h>
 #include <flint/fmpz.h>
+#include <flint/fmpz_vec.h>
 #include <flint/fmpq.h>
 #include <flint/arb.h>
 #include <flint/acb.h>
@@ -3812,14 +3814,28 @@ out:
  * {0.1,5}},3] = 1.25e-28 is a sum of terms ~1e-12). So two perturbations are
  * compared, eps and eps 2^-D: their difference estimates the error of the
  * second, and E grows by the measured shortfall until they agree to outb bits. */
+/* The certifying ladder, shared by every kernel whose log case is evaluated by
+ * perturbation (MeijerG's Slater sums, the p+1Fp connection formula): `eval`
+ * computes one value at working precision wp with perturbation eps = 2^-E and
+ * reports through *logc whether the perturbation applied. */
+typedef int (*nb_perturbed_fn)(const void* ctx, slong wp, slong E, acb_t res, int* logc);
+static int nb_perturbed_ladder(nb_perturbed_fn eval, const void* ctx, slong outb, acb_t res);
+
+static int mg_eval_cb(const void* ctx, slong wp, slong E, acb_t res, int* logc) {
+    return mg_eval_at((const MgSrc*)ctx, wp, E, res, logc);
+}
 static int mg_run(const MgSrc* s, slong outb, acb_t res) {
+    return nb_perturbed_ladder(mg_eval_cb, s, outb, res);
+}
+
+static int nb_perturbed_ladder(nb_perturbed_fn eval, const void* ctx, slong outb, acb_t res) {
     acb_t R2, d;
     acb_init(R2); acb_init(d);
     int ok = 0, logc = 0, blowups = 0;
     slong wp = outb + NB_GUARD;
     slong E = outb + MG_EPS_GUARD;
     for (int attempt = 0; attempt < MG_MAX_ATTEMPTS; attempt++) {
-        if (!mg_eval_at(s, wp, E, res, &logc)) break;
+        if (!eval(ctx, wp, E, res, &logc)) break;
         if (!acb_is_finite(res)) {
             /* A genuine pole stays one; a ball that merely blew up (Gamma near
              * a pole at low precision) is retried at higher precision. */
@@ -3840,7 +3856,7 @@ static int mg_run(const MgSrc* s, slong outb, acb_t res) {
         if (!logc) break;
         /* Then the perturbation (log case): compare eps and eps 2^-D. */
         slong D = outb / 2 + 32;
-        if (!mg_eval_at(s, wp, E + D, R2, &logc) || !acb_is_finite(R2)) break;
+        if (!eval(ctx, wp, E + D, R2, &logc) || !acb_is_finite(R2)) break;
         slong acc2 = acb_contains_zero(R2) ? -wp : acb_rel_accuracy_bits(R2);
         acb_sub(d, res, R2, wp);
         acb_swap(res, R2);
@@ -3935,6 +3951,601 @@ Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* 
     }
     acb_clear(A); acb_clear(B); acb_clear(C); acb_clear(Z); acb_clear(R);
     return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  p+1Fp analytic continuation                                        */
+/* ------------------------------------------------------------------ */
+/* F = P F_{P-1}(a_1..a_P; b_1..b_{P-1}; z), P >= 2, on the whole principal
+ * sheet C \ [1, Infinity), with the cut taken from below (the side 2F1 uses:
+ * a real z > 1 gives the limit from Im z < 0). arb's acb_hypgeom_pfq sums the
+ * defining series only, which diverges for |z| > 1 and converges arbitrarily
+ * slowly as |z| -> 1, so the plane is split three ways:
+ *
+ *   |z| <= 3/4        the series itself (acb_hypgeom_pfq, rigorous tail).
+ *
+ *   |z| >= 5/4        the connection formula in 1/z (DLMF 16.8.8), which is
+ *                     Slater's theorem for the dual Meijer G,
+ *                       F = prod Gamma(b) / prod Gamma(a)
+ *                           G^{P,1}_{P,P}(1, b; a | -1/z),
+ *                     so it is the MeijerG engine's own sum (mg_slater): P
+ *                     regularized P F_{P-1} series in 1/z, each rigorous. The
+ *                     log case (two a's an integer apart, where the pi/sin
+ *                     factors have cancelling poles) is the perturbation
+ *                     a_j += (j+1) 2^-E, certified by nb_perturbed_ladder's
+ *                     two-eps comparison -- the mechanism MeijerG already uses.
+ *
+ *   otherwise         Taylor continuation of the ODE F satisfies,
+ *                       [theta prod(theta + b_j - 1) - z prod(theta + a_i)] F = 0,
+ *                     (theta = z d/dz; singular only at 0, 1, Infinity): the
+ *                     state (F, F', .., F^(P-1)) is computed at |c0| <= 3/4 from
+ *                     the series and carried along a path in C \ [1, Infinity)
+ *                     in steps of at most half the distance to {0, 1}, so every
+ *                     local Taylor series converges at least like 2^-n. No
+ *                     parameter is special here -- integer differences, s =
+ *                     sum b - sum a an integer, complex parameters -- because
+ *                     the recurrence only ever divides by c^P (1 - c) != 0.
+ *                     Ball arithmetic carries the rounding; the truncated tail
+ *                     (geometric, ratio <= ~1/2 past the transient) is added to
+ *                     the ball as four times the last terms.
+ *
+ *   z = 1             Re s > 0: the series, summed to N terms, plus its tail
+ *                     from the asymptotic expansion of the term,
+ *                       c_n = K n^(-s-1) sum_k d_k n^-k,  K = prod G(b)/prod G(a),
+ *                     read off Stirling's series (Bernoulli polynomials) and
+ *                     summed exactly as sum_k d_k HurwitzZeta(s+1+k, N).
+ *                     Re s <= 0: no value (the caller reports the divergence).
+ *
+ * A terminating series (an a a non-positive integer) is a polynomial and is
+ * summed directly at any z. */
+
+#define PC_MAXP   16
+#define PC_INNER  0.75
+#define PC_OUTER  1.25
+
+typedef struct {
+    size_t P;                                   /* lower count is P - 1 */
+    const Expr* const* a; const Expr* const* b; const Expr* z;
+    const double *ar, *ai, *br, *bi; double zr, zi;
+} PcSrc;
+
+static int pc_load(const PcSrc* s, acb_ptr A, acb_ptr B, acb_t Z, slong wp) {
+    size_t Q = s->P - 1;
+    if (s->a) {
+        for (size_t j = 0; j < s->P; j++) if (!expr_to_acb(s->a[j], A + j, wp)) return 0;
+        for (size_t j = 0; j < Q; j++)    if (!expr_to_acb(s->b[j], B + j, wp)) return 0;
+        return expr_to_acb(s->z, Z, wp);
+    }
+    for (size_t j = 0; j < s->P; j++) acb_set_d_d(A + j, s->ar[j], s->ai ? s->ai[j] : 0.0);
+    for (size_t j = 0; j < Q; j++)    acb_set_d_d(B + j, s->br[j], s->bi ? s->bi[j] : 0.0);
+    acb_set_d_d(Z, s->zr, s->zi);               /* a -0. imaginary part is 0: below */
+    return 1;
+}
+
+static int pc_nonpos_int(const acb_t x) {
+    return acb_is_int(x) && arb_is_nonpositive(acb_realref(x));
+}
+
+static double pc_mid_d(const arb_t x) { return arf_get_d(arb_midref(x), ARF_RND_NEAR); }
+static double pc_abs_d(const acb_t x) {
+    return hypot(pc_mid_d(acb_realref(x)), pc_mid_d(acb_imagref(x)));
+}
+/* log2 of an upper bound for |x| (-Infinity for 0): magnitudes are compared
+ * in the log domain, since at a few thousand bits 2^-wp is below the double
+ * range. */
+static double pc_lmag(const acb_t x) {
+    mag_t m; mag_init(m);
+    acb_get_mag(m, x);
+    double d = mag_is_zero(m) ? -INFINITY : mag_is_inf(m) ? INFINITY
+                                          : mag_get_d_log2_approx(m);
+    mag_clear(m);
+    return d;
+}
+/* m += 2^l2 (rounded up). */
+static void pc_mag_add_2exp(mag_t m, double l2) {
+    if (!(l2 > -1e15)) return;
+    if (!isfinite(l2)) { mag_inf(m); return; }
+    double fl = floor(l2);
+    mag_t t; mag_init(t);
+    mag_set_d(t, exp2(l2 - fl) * 1.000001);
+    mag_mul_2exp_si(t, t, (slong)fl);
+    mag_add(m, m, t);
+    mag_clear(t);
+}
+
+/* |z| >= PC_OUTER: the connection formula through mg_slater (see above). */
+static void pc_inverse(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t Z,
+                       slong wp) {
+    acb_ptr U = _acb_vec_init(P), L = _acb_vec_init(P);
+    acb_t lw, t;
+    acb_init(lw); acb_init(t);
+    acb_one(U);
+    for (slong j = 0; j + 1 < P; j++) acb_set(U + 1 + j, B + j);
+    for (slong j = 0; j < P; j++) acb_set(L + j, A + j);
+    acb_neg(t, Z);
+    acb_log(lw, t, wp);                 /* arg(-z) = +pi for real z > 1: from below */
+    acb_neg(lw, lw);
+    mg_slater(R, U, 1, (size_t)P, L, (size_t)P, (size_t)P, lw, wp);
+    for (slong j = 0; j + 1 < P; j++) { acb_gamma(t, B + j, wp); acb_mul(R, R, t, wp); }
+    for (slong j = 0; j < P; j++)     { acb_rgamma(t, A + j, wp); acb_mul(R, R, t, wp); }
+    acb_clear(lw); acb_clear(t);
+    _acb_vec_clear(U, P); _acb_vec_clear(L, P);
+}
+
+/* The operator as sum_{j<=P} z^j (Aj[j] - z Bj[j]) D^j: the theta-polynomials
+ * theta prod(theta + b - 1) and prod(theta + a), rewritten through
+ * theta^m = sum_j S(m, j) z^j D^j (Stirling numbers of the second kind). */
+static void pc_ode_coeffs(acb_ptr Aj, acb_ptr Bj, acb_srcptr A, slong P, acb_srcptr B,
+                          slong wp) {
+    acb_ptr al = _acb_vec_init(P + 1), be = _acb_vec_init(P + 1);
+    acb_t c;
+    acb_init(c);
+    acb_one(al + 1);                                  /* theta */
+    for (slong j = 0; j + 1 < P; j++) {               /* * (theta + b_j - 1) */
+        acb_sub_ui(c, B + j, 1, wp);
+        for (slong k = j + 2; k >= 1; k--) {
+            acb_mul(al + k, al + k, c, wp);
+            acb_add(al + k, al + k, al + k - 1, wp);
+        }
+        acb_mul(al, al, c, wp);
+    }
+    acb_one(be);
+    for (slong i = 0; i < P; i++) {                   /* * (theta + a_i) */
+        for (slong k = i + 1; k >= 1; k--) {
+            acb_mul(be + k, be + k, A + i, wp);
+            acb_add(be + k, be + k, be + k - 1, wp);
+        }
+        acb_mul(be, be, A + i, wp);
+    }
+    ulong S[PC_MAXP + 1][PC_MAXP + 1];
+    memset(S, 0, sizeof S);
+    S[0][0] = 1;
+    for (slong m = 1; m <= P; m++)
+        for (slong j = 1; j <= m; j++) S[m][j] = (ulong)j * S[m - 1][j] + S[m - 1][j - 1];
+    for (slong j = 0; j <= P; j++) {
+        acb_zero(Aj + j); acb_zero(Bj + j);
+        for (slong m = j; m <= P; m++) {
+            acb_addmul_ui(Aj + j, al + m, S[m][j], wp);
+            acb_addmul_ui(Bj + j, be + m, S[m][j], wp);
+        }
+    }
+    acb_clear(c);
+    _acb_vec_clear(al, P + 1); _acb_vec_clear(be, P + 1);
+}
+
+/* One Taylor step from center c to c + h. y[k] = F^(k)(c)/k! on entry and
+ * F^(k)(c + h)/k! on exit. With u_n = y_n h^n the recurrence is
+ *   sum_{j,l} Qh[j][l] (n-l+1)_j u_{n-l+j} = 0,  Qh[j][l] = [h^l] q_j(c+h) h^(P-j+l),
+ * q_j(z) = z^j (Aj - z Bj), solved for u_{n+P} (the j = P, l = 0 term carries
+ * q_P(c) = c^P (1 - c)). It is order P + 1 in n but determined by u_0..u_{P-1}
+ * (the u_{-1} slot of the first equation is empty), so every solution is the
+ * Taylor series of an ODE solution and decays like (|h| / R)^n: the forward
+ * recurrence is stable.
+ *
+ * Ball arithmetic run through a long recurrence overestimates (each step adds
+ * the radii of all P + 1 predecessors), so the recurrence runs on midpoints and
+ * the step is assembled as its transition matrix: column i is the scaled state
+ * at c + h of the solution with u = e_i at c, each entry carrying its own
+ * truncation-and-rounding radius. The new state is then M * (y_i h^i) in ball
+ * arithmetic, which carries the input's radius through |M| exactly once.
+ * Returns 0 when a column does not settle. */
+static int pc_step(acb_ptr y, const acb_t c, const acb_t h, acb_srcptr Aj, acb_srcptr Bj,
+                   slong P, slong wp) {
+    slong W = P + 2;
+    acb_ptr Qh = _acb_vec_init((P + 1) * W);
+    acb_ptr cp = _acb_vec_init(P + 2), hp = _acb_vec_init(P + 2);
+    acb_ptr M = _acb_vec_init(P * P);                 /* M[k * P + i] */
+    acb_t t, r, v, lead;
+    acb_init(t); acb_init(r); acb_init(v); acb_init(lead);
+    acb_one(cp); acb_one(hp);
+    for (slong k = 1; k <= P + 1; k++) {
+        acb_mul(cp + k, cp + k - 1, c, wp);
+        acb_mul(hp + k, hp + k - 1, h, wp);
+    }
+    ulong C[PC_MAXP + 2][PC_MAXP + 2];
+    memset(C, 0, sizeof C);
+    for (slong n = 0; n <= P + 1; n++) {
+        C[n][0] = 1;
+        for (slong k = 1; k <= n; k++) C[n][k] = C[n - 1][k - 1] + (k <= n - 1 ? C[n - 1][k] : 0);
+    }
+    for (slong j = 0; j <= P; j++)
+        for (slong l = 0; l <= j + 1; l++) {
+            acb_ptr q = Qh + j * W + l;
+            acb_zero(q);
+            if (l <= j) { acb_mul_ui(t, cp + (j - l), C[j][l], wp); acb_addmul(q, Aj + j, t, wp); }
+            acb_mul_ui(t, cp + (j + 1 - l), C[j + 1][l], wp);
+            acb_submul(q, Bj + j, t, wp);
+            acb_mul(q, q, hp + (P - j + l), wp);
+            acb_get_mid(q, q);
+        }
+    acb_set(lead, Qh + P * W);
+    int ok = !acb_contains_zero(lead);
+    /* The recurrence per offset d = j - l (u_{m+d}, d = -1 .. P-1) as one
+     * polynomial in m: cd_d(m) = sum_{j-l=d} Qh[j][l] (m-l+1)_j, so a term
+     * costs P + 1 complex products and Horner steps by the integer m. A term
+     * with l > m is the empty term of the series' lower start: its Pochhammer
+     * holds the factor 0 whenever u_{m+d} exists, so the polynomials hold for
+     * every m (only d < -m, an index below 0, is skipped). */
+    slong D = P + 1, E1 = P + 1;                      /* offsets, coefficients */
+    acb_ptr cd = _acb_vec_init(D * E1);
+    {
+        acb_ptr pk = _acb_vec_init(E1);
+        for (slong j = 0; j <= P; j++)
+            for (slong l = 0; l <= j + 1; l++) {
+                if (j == P && l == 0) continue;
+                slong d = j - l;
+                /* pk = (m - l + 1)_j = prod_{i<j} (m + i - l + 1) */
+                for (slong e = 0; e < E1; e++) acb_zero(pk + e);
+                acb_one(pk);
+                for (slong i = 0; i < j; i++) {
+                    slong k = i - l + 1;
+                    for (slong e = i + 1; e >= 1; e--) {
+                        acb_mul_si(pk + e, pk + e, k, wp);
+                        acb_add(pk + e, pk + e, pk + e - 1, wp);
+                    }
+                    acb_mul_si(pk, pk, k, wp);
+                }
+                for (slong e = 0; e <= j; e++)
+                    acb_addmul(cd + (d + 1) * E1 + e, Qh + j * W + l, pk + e, wp);
+            }
+        _acb_vec_clear(pk, E1);
+    }
+    acb_t ilead;
+    acb_init(ilead);
+    acb_inv(ilead, lead, wp);
+    acb_neg(ilead, ilead);
+    acb_get_mid(ilead, ilead);
+
+    slong cap = 256, nmax = 40 * wp + 4000;
+    acb_ptr u = _acb_vec_init(cap);
+    acb_ptr s = _acb_vec_init(P);
+    fmpz* bin = _fmpz_vec_init(P);                    /* C(n, k), k < P */
+    for (slong col = 0; col < P && ok; col++) {
+        for (slong k = 0; k < cap; k++) acb_zero(u + k);
+        for (slong k = 0; k < P; k++) { acb_zero(s + k); fmpz_zero(bin + k); }
+        acb_one(u + col);
+        double norm = 0.0, lastmax = -INFINITY;      /* log2 */
+        int small_run = 0, settled = 0;
+        slong n;
+        for (n = 0; n < nmax; n++) {
+            if (n >= cap) {
+                slong nc = 2 * cap;
+                acb_ptr u2 = _acb_vec_init(nc);
+                for (slong i = 0; i < cap; i++) acb_swap(u2 + i, u + i);
+                _acb_vec_clear(u, cap);
+                u = u2; cap = nc;
+            }
+            if (n >= P) {                             /* u_n from the recurrence */
+                slong m = n - P;
+                acb_zero(t);
+                for (slong d = (m > 0 ? -1 : 0); d < P; d++) {
+                    acb_srcptr cf = cd + (d + 1) * E1;
+                    acb_set(v, cf + P);                /* Horner in m */
+                    for (slong e = P - 1; e >= 0; e--) {
+                        acb_mul_ui(v, v, (ulong)m, wp);
+                        acb_add(v, v, cf + e, wp);
+                    }
+                    acb_addmul(t, v, u + (m + d), wp);
+                }
+                acb_mul(t, t, ilead, wp);
+                for (slong j = 0; j < P; j++) acb_div_ui(t, t, (ulong)(m + 1 + j), wp);
+                acb_get_mid(u + n, t);
+            }
+            for (slong k = (n < P - 1 ? n : P - 1); k >= 1; k--) fmpz_add(bin + k, bin + k, bin + k - 1);
+            fmpz_one(bin);
+            double tmax = -INFINITY, um = pc_lmag(u + n);
+            if (um == INFINITY || um != um) break;
+            for (slong k = 0; k < P && k <= n; k++) {
+                acb_addmul_fmpz(s + k, u + n, bin + k, wp);
+                double w = um + log2(fmpz_get_d(bin + k));
+                if (w > tmax) tmax = w;
+            }
+            for (slong k = 0; k < P; k++) { double m2 = pc_lmag(s + k); if (m2 > norm) norm = m2; }
+            if (n >= P && tmax <= norm - (double)wp - 12.0) {
+                if (tmax > lastmax) lastmax = tmax;
+                if (++small_run >= P + 2) { settled = 1; break; }
+            } else {
+                small_run = 0; lastmax = -INFINITY;
+            }
+        }
+        if (!settled) { ok = 0; break; }
+        /* the tail (ratio <= ~1/2 past the transient: 4x the last terms) and
+         * the rounding of n midpoint operations at wp bits */
+        mag_t e; mag_init(e);
+        pc_mag_add_2exp(e, lastmax + 2.0);
+        pc_mag_add_2exp(e, norm - (double)wp + 2.0 + log2((double)(n + 1)));
+        for (slong k = 0; k < P; k++) {
+            acb_get_mid(M + k * P + col, s + k);
+            acb_add_error_mag(M + k * P + col, e);
+        }
+        mag_clear(e);
+    }
+    if (ok) {
+        acb_ptr in = _acb_vec_init(P);
+        for (slong i = 0; i < P; i++) acb_mul(in + i, y + i, hp + i, wp);
+        for (slong k = 0; k < P; k++) {
+            acb_zero(t);
+            for (slong i = 0; i < P; i++) acb_addmul(t, M + k * P + i, in + i, wp);
+            acb_div(y + k, t, hp + k, wp);            /* y_k = s_k / h^k */
+        }
+        _acb_vec_clear(in, P);
+    }
+    _acb_vec_clear(u, cap); _acb_vec_clear(s, P); _fmpz_vec_clear(bin, P);
+    acb_clear(t); acb_clear(r); acb_clear(v); acb_clear(lead);
+    _acb_vec_clear(Qh, (P + 1) * W); _acb_vec_clear(cp, P + 2); _acb_vec_clear(hp, P + 2);
+    _acb_vec_clear(M, P * P);
+    _acb_vec_clear(cd, D * E1);
+    acb_clear(ilead);
+    return ok;
+}
+
+/* PC_INNER < |z| < PC_OUTER, z != 1: the ODE carried from a start c0 inside
+ * the disc where the series converges (|c0| <= PC_INNER). The path stays in
+ * C minus [1, Infinity): radially when arg z is at least pi/4 away from the
+ * positive axis (distance >= sin(pi/4) from 1), else from c0 = 0.55 +- i/2
+ * along Im = +-1/2 (the sign of Im z; below for a real z, the cut convention)
+ * and then vertically onto z -- every point at distance >= 1/2 from {0, 1}
+ * until the last approach, where the steps shrink geometrically. */
+static int pc_ode(acb_t R, acb_srcptr A, slong P, acb_srcptr B, const acb_t Z, slong wp) {
+    double zr = pc_mid_d(acb_realref(Z)), zi = pc_mid_d(acb_imagref(Z));
+    double az = hypot(zr, zi);
+    if (!(az > 0.0) || !isfinite(az)) return 0;
+    double way[2][2]; int nw;
+    if (fabs(atan2(zi, zr)) >= 0.78539816339744830962 /* pi/4 */) {
+        way[0][0] = PC_INNER * zr / az; way[0][1] = PC_INNER * zi / az; nw = 1;
+    } else {
+        double sg = zi > 0.0 ? 0.5 : -0.5;
+        way[0][0] = 0.55; way[0][1] = sg;     /* |c0| = 0.743 <= PC_INNER */
+        way[1][0] = zr;   way[1][1] = sg;
+        nw = 2;
+    }
+    slong Q = P - 1;
+    acb_ptr y = _acb_vec_init(P), A2 = _acb_vec_init(P), B2 = _acb_vec_init(Q > 0 ? Q : 1);
+    acb_ptr Aj = _acb_vec_init(P + 1), Bj = _acb_vec_init(P + 1);
+    acb_t c, h, t;
+    acb_init(c); acb_init(h); acb_init(t);
+    int ok = 1;
+    /* Initial state: F^(k)(c0)/k! = (a)_k / ((b)_k k!) F(a + k; b + k; c0). */
+    acb_set_d_d(c, way[0][0], way[0][1]);
+    for (slong k = 0; k < P && ok; k++) {
+        acb_one(t);
+        for (slong i = 0; i < P; i++) {
+            acb_add_ui(A2 + i, A + i, (ulong)k, wp);
+            acb_t pr; acb_init(pr);
+            acb_rising_ui(pr, A + i, (ulong)k, wp); acb_mul(t, t, pr, wp);
+            acb_clear(pr);
+        }
+        for (slong j = 0; j < Q; j++) {
+            acb_add_ui(B2 + j, B + j, (ulong)k, wp);
+            acb_t pr; acb_init(pr);
+            acb_rising_ui(pr, B + j, (ulong)k, wp); acb_div(t, t, pr, wp);
+            acb_clear(pr);
+        }
+        for (slong i = 2; i <= k; i++) acb_div_ui(t, t, (ulong)i, wp);
+        acb_hypgeom_pfq(y + k, A2, P, B2, Q, c, 0, wp);
+        acb_mul(y + k, y + k, t, wp);
+        if (!acb_is_finite(y + k)) ok = 0;
+    }
+    pc_ode_coeffs(Aj, Bj, A, P, B, wp);
+    for (int w = 1; w <= nw && ok; w++) {
+        int last = (w == nw);
+        double tr = last ? zr : way[w][0], ti = last ? zi : way[w][1];
+        for (int it = 0; ok; it++) {
+            if (it > 4096) { ok = 0; break; }
+            double cr = pc_mid_d(acb_realref(c)), ci = pc_mid_d(acb_imagref(c));
+            double rc = hypot(cr, ci), r1 = hypot(cr - 1.0, ci);
+            if (r1 < rc) rc = r1;
+            double dr = tr - cr, di = ti - ci, dist = hypot(dr, di);
+            int arrive = dist <= 0.5 * rc;
+            if (arrive) {
+                if (last) acb_sub(h, Z, c, wp);
+                else { acb_set_d_d(t, tr, ti); acb_sub(h, t, c, wp); }
+            } else {
+                double sc = 0.5 * rc / dist;
+                acb_set_d_d(h, dr * sc, di * sc);
+            }
+            if (!acb_is_zero(h) && !pc_step(y, c, h, Aj, Bj, P, wp)) { ok = 0; break; }
+            acb_add(c, c, h, wp);
+            if (arrive) break;
+        }
+    }
+    if (ok) acb_set(R, y);
+    acb_clear(c); acb_clear(h); acb_clear(t);
+    _acb_vec_clear(y, P); _acb_vec_clear(A2, P); _acb_vec_clear(B2, Q > 0 ? Q : 1);
+    _acb_vec_clear(Aj, P + 1); _acb_vec_clear(Bj, P + 1);
+    return ok;
+}
+
+/* z = 1, Re s > 0 (s = sum b - sum a): N terms of the series plus the tail
+ *   K sum_k d_k zeta(s + 1 + k, N),
+ * where log(c_n / K) = (-s-1) log n + sum_k e_k n^-k by Stirling's series
+ *   e_k = (-1)^(k+1) / (k (k+1)) [sum_i B_{k+1}(a_i) - B_{k+1}(1) - sum_j B_{k+1}(b_j)]
+ * and d = exp(e) as a power series in 1/n. The asymptotic sum is cut at its
+ * smallest term, which bounds its error (~ e^(-2 pi N)); N is chosen so that
+ * term is below 2^-wp. */
+static int pc_unit(acb_t R, acb_srcptr A, slong P, acb_srcptr B, slong wp) {
+    slong Q = P - 1;
+    acb_t s, term, sum, t, K, tail, sk;
+    acb_init(s); acb_init(term); acb_init(sum); acb_init(t); acb_init(K);
+    acb_init(tail); acb_init(sk);
+    int ok = 0;
+    double mx = 0.0;
+    acb_zero(s);
+    for (slong j = 0; j < Q; j++) { acb_add(s, s, B + j, wp); double m = pc_abs_d(B + j); if (m > mx) mx = m; }
+    for (slong i = 0; i < P; i++) { acb_sub(s, s, A + i, wp); double m = pc_abs_d(A + i); if (m > mx) mx = m; }
+    if (!arb_is_positive(acb_realref(s)) || !(mx < 1e6)) goto out;
+    {
+        /* N large against wp: the k-th tail term is ~ k! / (2 pi N)^k, so
+         * with N ~ 2 wp it reaches 2^-wp by k ~ wp/5, where the exp series
+         * of e still has its digits (a small N needs k ~ 2 pi N terms whose
+         * d_k lose their precision to the convolution). */
+        slong ww = wp + 64;
+        slong N = 2 * wp + 4 * (slong)ceil(mx) + 24;
+        slong M = wp / 3 + 30;
+        /* sum_{n < N} c_n */
+        acb_one(term); acb_one(sum);
+        for (slong n = 0; n + 1 < N; n++) {
+            for (slong i = 0; i < P; i++) { acb_add_ui(t, A + i, (ulong)n, ww); acb_mul(term, term, t, ww); }
+            for (slong j = 0; j < Q; j++) { acb_add_ui(t, B + j, (ulong)n, ww); acb_div(term, term, t, ww); }
+            acb_div_ui(term, term, (ulong)(n + 1), ww);
+            acb_add(sum, sum, term, ww);
+        }
+        /* K = prod Gamma(b) / prod Gamma(a) */
+        acb_one(K);
+        for (slong j = 0; j < Q; j++) { acb_gamma(t, B + j, ww); acb_mul(K, K, t, ww); }
+        for (slong i = 0; i < P; i++) { acb_rgamma(t, A + i, ww); acb_mul(K, K, t, ww); }
+        /* e_k, k = 1..M, then d = exp(e) */
+        acb_ptr e = _acb_vec_init(M + 1), d = _acb_vec_init(M + 1);
+        acb_t one; acb_init(one); acb_one(one);
+        for (slong k = 1; k <= M; k++) {
+            acb_bernoulli_poly_ui(t, (ulong)(k + 1), one, ww);
+            acb_neg(e + k, t);
+            for (slong i = 0; i < P; i++) { acb_bernoulli_poly_ui(t, (ulong)(k + 1), A + i, ww); acb_add(e + k, e + k, t, ww); }
+            for (slong j = 0; j < Q; j++) { acb_bernoulli_poly_ui(t, (ulong)(k + 1), B + j, ww); acb_sub(e + k, e + k, t, ww); }
+            acb_div_ui(e + k, e + k, (ulong)k, ww);
+            acb_div_ui(e + k, e + k, (ulong)(k + 1), ww);
+            if (k % 2 == 0) acb_neg(e + k, e + k);
+        }
+        _acb_poly_exp_series(d, e, M + 1, M + 1, ww);
+        /* tail = sum_k d_k zeta(s + 1 + k, N), cut at the smallest term */
+        acb_t aN; acb_init(aN); acb_set_ui(aN, (ulong)N);
+        acb_zero(tail);
+        double prev = INFINITY, smallest = INFINITY;      /* log2 */
+        int settled = 0;
+        for (slong k = 0; k <= M; k++) {
+            acb_add_ui(sk, s, (ulong)(k + 1), ww);
+            acb_hurwitz_zeta(t, sk, aN, ww);
+            acb_mul(t, t, d + k, ww);
+            double tm = pc_lmag(t);
+            if (!isfinite(tm)) break;
+            if (k > 4 && tm > prev) break;              /* asymptotic: stop at the least term */
+            acb_add(tail, tail, t, ww);
+            prev = tm; smallest = tm;
+            if (tm <= pc_lmag(tail) - (double)ww) { settled = 1; break; }
+        }
+        (void)settled;
+        acb_mul(tail, tail, K, ww);
+        acb_add(R, sum, tail, wp);
+        {
+            mag_t m; mag_init(m);
+            acb_get_mag(m, K);
+            mag_mul_ui(m, m, 2);
+            mag_t m2; mag_init(m2); pc_mag_add_2exp(m2, smallest);
+            mag_mul(m, m, m2);
+            acb_add_error_mag(R, m);
+            mag_clear(m); mag_clear(m2);
+        }
+        ok = acb_is_finite(R) && isfinite(smallest);
+        acb_clear(aN); acb_clear(one);
+        _acb_vec_clear(e, M + 1); _acb_vec_clear(d, M + 1);
+    }
+out:
+    acb_clear(s); acb_clear(term); acb_clear(sum); acb_clear(t); acb_clear(K);
+    acb_clear(tail); acb_clear(sk);
+    return ok;
+}
+
+/* One evaluation for nb_perturbed_ladder. */
+static int pc_eval_cb(const void* ctx, slong wp, slong E, acb_t res, int* logc) {
+    const PcSrc* s = (const PcSrc*)ctx;
+    slong P = (slong)s->P, Q = P - 1;
+    acb_ptr A = _acb_vec_init(P), B = _acb_vec_init(Q > 0 ? Q : 1);
+    acb_t Z, t;
+    acb_init(Z); acb_init(t);
+    int ok = 0;
+    *logc = 0;
+    if (!pc_load(s, A, B, Z, wp)) goto out;
+    for (slong j = 0; j < Q; j++) if (pc_nonpos_int(B + j)) goto out;   /* pole */
+    for (slong i = 0; i < P; i++)
+        if (pc_nonpos_int(A + i)) {                                     /* polynomial */
+            acb_hypgeom_pfq(res, A, P, B, Q, Z, 0, wp);
+            ok = 1;
+            goto out;
+        }
+    if (acb_is_one(Z)) { ok = pc_unit(res, A, P, B, wp); goto out; }
+    double az = pc_abs_d(Z);
+    if (az <= PC_INNER) {
+        acb_hypgeom_pfq(res, A, P, B, Q, Z, 0, wp);
+        ok = 1;
+    } else if (az >= PC_OUTER) {
+        for (slong h = 0; h < P && !*logc; h++)
+            for (slong j = h + 1; j < P && !*logc; j++) {
+                acb_sub(t, A + j, A + h, wp);
+                if (acb_contains_int(t)) *logc = 1;
+            }
+        slong wpe = wp;
+        if (*logc) {
+            /* (P + 1) E absorbs the cancelling eps^-(P-1) poles of the pi/sin
+             * factors and the near-integer lower parameters (as in mg_eval_at);
+             * the inputs are reloaded there so a rounded Rational is exact to
+             * the perturbed precision. */
+            wpe = wp + (P + 1) * E;
+            if (!pc_load(s, A, B, Z, wpe)) goto out;
+            acb_one(t); acb_mul_2exp_si(t, t, -E);
+            for (slong j = 0; j < P; j++) {
+                acb_t v; acb_init(v);
+                acb_mul_si(v, t, j + 1, wpe);
+                acb_add(A + j, A + j, v, wpe);
+                acb_clear(v);
+            }
+        }
+        pc_inverse(res, A, P, B, Z, wpe);
+        ok = 1;
+    } else {
+        /* each step costs ~log2(n) bits of rounding and the state's growth
+         * near z = 1 a few more: a margin so the first rung usually suffices */
+        ok = pc_ode(res, A, P, B, Z, wp + 24);
+    }
+out:
+    acb_clear(Z); acb_clear(t);
+    _acb_vec_clear(A, P); _acb_vec_clear(B, Q > 0 ? Q : 1);
+    return ok;
+}
+
+Expr* flint_num_pfq_continued(const Expr* const* a, size_t P, const Expr* const* b,
+                              const Expr* z) {
+    if (P < 2 || P > PC_MAXP) return NULL;
+    long best = numeric_min_inexact_bits(z);
+    for (size_t j = 0; j < P; j++) {
+        long bj = numeric_min_inexact_bits(a[j]);
+        if (bj > 0 && (best == 0 || bj < best)) best = bj;
+    }
+    for (size_t j = 0; j + 1 < P; j++) {
+        long bj = numeric_min_inexact_bits(b[j]);
+        if (bj > 0 && (best == 0 || bj < best)) best = bj;
+    }
+    if (best < 53) best = 53;
+    PcSrc s; memset(&s, 0, sizeof s);
+    s.P = P; s.a = a; s.b = b; s.z = z;
+    acb_t R; acb_init(R);
+    Expr* out = NULL;
+    if (nb_perturbed_ladder(pc_eval_cb, &s, (slong)best, R)) {
+        slong bits = nb_emit_bits(R, (slong)best);
+        if (bits > 0) out = acb_to_expr(R, bits);
+    }
+    acb_clear(R);
+    return out;
+}
+
+bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
+                           const double* br, const double* bi,
+                           double zr, double zi, double* rr, double* ri) {
+    if (P < 2 || P > PC_MAXP) return false;
+    PcSrc s; memset(&s, 0, sizeof s);
+    s.P = P; s.ar = ar; s.ai = ai; s.br = br; s.bi = bi; s.zr = zr; s.zi = zi;
+    acb_t R; acb_init(R);
+    bool ok = false;
+    if (nb_perturbed_ladder(pc_eval_cb, &s, 53, R) && acb_is_finite(R) &&
+        nb_emit_bits(R, 53) > 0) {
+        *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+        /* an imaginary ball around zero beside a certified real part is a real
+         * value (acb_to_expr's rule) */
+        *ri = (arb_contains_zero(acb_imagref(R)) && !arb_contains_zero(acb_realref(R)))
+                  ? 0.0 : arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+        ok = isfinite(*rr) && isfinite(*ri);
+    }
+    acb_clear(R);
+    return ok;
 }
 
 Expr* flint_num_meijerg(const Expr* const* a, size_t n, size_t p,
@@ -4790,6 +5401,17 @@ Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t
 }
 Expr* flint_num_hyp0f1(const Expr* b, const Expr* z) {
     (void)b; (void)z; return NULL;
+}
+Expr* flint_num_pfq_continued(const Expr* const* a, size_t P, const Expr* const* b,
+                              const Expr* z) {
+    (void)a; (void)P; (void)b; (void)z;
+    return NULL;
+}
+bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
+                           const double* br, const double* bi,
+                           double zr, double zi, double* rr, double* ri) {
+    (void)ar; (void)ai; (void)P; (void)br; (void)bi; (void)zr; (void)zi; (void)rr; (void)ri;
+    return false;
 }
 Expr* flint_num_meijerg(const Expr* const* a, size_t n, size_t p,
                         const Expr* const* b, size_t m, size_t q,

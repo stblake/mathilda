@@ -2,7 +2,9 @@
  * 1F1/2F1 convenience heads, plus the z-derivative rule in deriv.c. */
 #include "test_utils.h"
 #include "core.h"
+#include "flint_num_bridge.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 /* ---- structural rules ------------------------------------------------ */
 
@@ -186,15 +188,150 @@ static void test_numeric_mpfr(void) {
 }
 
 static void test_convergence_gate(void) {
-    /* p == q+1 with |z| >= 1 : not summed directly (stays unevaluated)... */
-    assert_eval_eq("HypergeometricPFQ[{1,2,3},{4,5},2.]",
-                   "HypergeometricPFQ[{1, 2, 3}, {4, 5}, 2.0]", 0);
-    /* ...except 2F1, which is continued analytically to the whole plane; on
-     * the cut z > 1 it is the limit from below (mpmath:
-     * -1705.757331635544 - 356.7499860560238 I). */
+    /* p == q+1 with |z| >= 1 : continued analytically to the whole plane
+     * (test_pfq_continuation_*); 3F2(1, 2, 3; 4, 5; z) = 72 (Li2(z) + ...)/z^3
+     * is a number on the cut, the limit from below, as for 2F1; on the cut
+     * z > 1 2F1 is the limit from below (-1705.757331635544 - 356.7499860560238 I). */
+    assert_eval_eq("NumericQ[HypergeometricPFQ[{1,2,3},{4,5},2.]] && "
+                   "Im[HypergeometricPFQ[{1,2,3},{4,5},2.]] < 0", "True", 0);
     assert_eval_startswith("HypergeometricPFQ[{10,10},{50},2.]", "-1705.76 - 356.75");
     /* p == q+1 with |z| < 1 : converges. */
     assert_eval_startswith("HypergeometricPFQ[{1,2},{3},0.5]", "1.54518");
+}
+
+/* ---- p+1Fp analytic continuation (p >= 2) ---------------------------- */
+
+/* `value` (evaluated to 30 digits on its own) agrees with `ref` to 28 digits:
+ * the two sides are numericalized separately, so no difference of equal
+ * numbers is chased for precision. */
+static void close30(const char* ref, const char* value) {
+    char buf[2048];
+    snprintf(buf, sizeof buf, "Abs[N[%s, 30] - N[%s, 40]] < 10^-28 Max[1, Abs[N[%s, 40]]]",
+             value, ref, ref);
+    assert_eval_eq(buf, "True", 0);
+}
+
+/* Off the unit disc, near and on |z| = 1, and on the cut (from below): the
+ * Li_n family (n+1)F_n(1, .., 1; 2, .., 2; z) = Li_n(z)/z, whose parameters all
+ * coincide (the log case of the 1/z connection formula, and the ODE region),
+ * against the independent arb polylogarithm at 30 digits. */
+static void test_pfq_continuation_polylog(void) {
+    static const char* pts[] = { "2", "37/10", "-1", "-5/2", "6/5 + 7 I/10", "Exp[2 I]",
+                                 "99 I/100", "13/10 - I/10", "21/20", "10", "-11/10",
+                                 "1/2 + 9 I/10", "1 + 10^-8", "1000", "-10^6" };
+    char cl[256], se[256];
+    for (size_t i = 0; i < sizeof pts / sizeof pts[0]; i++) {
+        snprintf(cl, sizeof cl, "PolyLog[2, %s]/(%s)", pts[i], pts[i]);
+        snprintf(se, sizeof se, "HypergeometricPFQ[{1, 1, 1}, {2, 2}, %s]", pts[i]);
+        close30(cl, se);
+        snprintf(cl, sizeof cl, "PolyLog[5, %s]/(%s)", pts[i], pts[i]);
+        snprintf(se, sizeof se, "HypergeometricPFQ[{1, 1, 1, 1, 1, 1}, {2, 2, 2, 2, 2}, %s]", pts[i]);
+        if (i != 13) close30(cl, se);          /* PolyLog[5, 1000] has no N here */
+    }
+    /* machine precision: the same helper behind scalar, buffer and Compile */
+    assert_eval_startswith("HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, 2.]", "1.2337 - 1.08879*I");
+    assert_eval_eq("HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, -1.]", "0.822467", 0);
+    assert_eval_eq("HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, -2.]", "0.718373", 0);
+    assert_eval_eq("Abs[HypergeometricPFQ[{1., 1., 1., 1.}, {2., 2., 2.}, 10.] - "
+                   "N[PolyLog[3, 10]/10]] < 10^-14", "True", 0);
+}
+
+/* The cut: a real z > 1 is the limit from below, the side 2F1 takes. */
+static void test_pfq_continuation_branch(void) {
+    assert_eval_eq("Abs[HypergeometricPFQ[{1/3, 3/4, 2/5}, {7/4, 9/5}, 2.] - "
+                   "HypergeometricPFQ[{1/3, 3/4, 2/5}, {7/4, 9/5}, 2. - 10.^-12 I]] < 10^-10",
+                   "True", 0);
+    assert_eval_eq("Im[HypergeometricPFQ[{1/3, 3/4, 2/5}, {7/4, 9/5}, 2. + 10.^-12 I]] > 0 && "
+                   "Im[HypergeometricPFQ[{1/3, 3/4, 2/5}, {7/4, 9/5}, 2.]] < 0", "True", 0);
+    /* On the cut at 30 digits, against the Euler integral split at t = 1/z,
+     * whose 2F1(z t) for t > 1/z is 2F1's own from-below value. */
+    assert_eval_eq(
+        "Module[{z = 37/10, v, w}, v = N[HypergeometricPFQ[{1/3, 3/4, 2/5}, {7/4, 9/5}, z], 30];"
+        " w = Gamma[9/5]/(Gamma[2/5] Gamma[7/5]) NIntegrate[t^(-3/5) (1 - t)^(2/5) *"
+        "   Hypergeometric2F1[1/3, 3/4, 7/4, z t], {t, 0, 1/z, 1}, WorkingPrecision -> 40,"
+        "   PrecisionGoal -> 25];"
+        " Abs[v - w] < 10^-22 Abs[w]]", "True", 0);
+}
+
+/* Non-integer parameter differences, real and complex parameters, against
+ * the Euler integral 3F2 = G(b2)/(G(a3) G(b2-a3)) Int t^(a3-1) (1-t)^(b2-a3-1)
+ * 2F1(a1, a2; b1; z t) dt at WorkingPrecision 40 (off the cut, so the
+ * integrand is smooth on (0, 1)). */
+static void test_pfq_continuation_euler(void) {
+    static const char* cases[][3] = {
+        { "{1/3, 3/4, 2/5}", "{7/4, 9/5}", "-5/2" },
+        { "{1/3, 3/4, 2/5}", "{7/4, 9/5}", "6/5 + 7 I/10" },
+        { "{1/3, 3/4, 2/5}", "{7/4, 9/5}", "Exp[2 I]" },
+        { "{1/2 + I/3, 1/4, 2/3}", "{3/2, 2 + I/5}", "-1" },
+        { "{1/2 + I/3, 1/4, 2/3}", "{3/2, 2 + I/5}", "13/10 - I/10" },
+    };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        snprintf(buf, sizeof buf,
+                 "Module[{a = %s, b = %s, z = %s, v, w},"
+                 " v = N[HypergeometricPFQ[a, b, z], 30];"
+                 " w = Gamma[b[[2]]]/(Gamma[a[[3]]] Gamma[b[[2]] - a[[3]]]) *"
+                 "   NIntegrate[t^(a[[3]] - 1) (1 - t)^(b[[2]] - a[[3]] - 1) *"
+                 "     Hypergeometric2F1[a[[1]], a[[2]], b[[1]], z t], {t, 0, 1/2, 1},"
+                 "     WorkingPrecision -> 40, PrecisionGoal -> 25];"
+                 " Abs[v - w] < 10^-22 Abs[w]]",
+                 cases[i][0], cases[i][1], cases[i][2]);
+        assert_eval_eq(buf, "True", 0);
+    }
+}
+
+/* The kernel itself, below the exact rewrites (which cancel the equal
+ * parameters first): 3F2(a, b, d; c, d; z) = 2F1(a, b; c; z) for every d,
+ * in each of the three regions and on the cut. */
+static void test_pfq_continuation_2f1_reduction(void) {
+    static const char* zs[] = { "2", "-3", "6/5 + I/2", "9/10 + 3 I/10", "21/20", "-1", "1/2" };
+    static const char* ds[] = { "1", "2/7" };
+    char buf[512];
+    for (size_t k = 0; k < 2; k++)
+        for (size_t i = 0; i < sizeof zs / sizeof zs[0]; i++) {
+            snprintf(buf, sizeof buf, "{{1/3, 3/4, %s}, {5/4, %s}, N[%s, 30]}", ds[k], ds[k], zs[i]);
+            Expr* in = evaluate(parse_expression(buf));
+            Expr* const* L = in->data.function.args;
+            Expr* v = flint_num_pfq_continued((const Expr* const*)L[0]->data.function.args, 3,
+                                              (const Expr* const*)L[1]->data.function.args, L[2]);
+            ASSERT(v != NULL);
+            char* vs = expr_to_string_fullform(v);
+            snprintf(buf, sizeof buf,
+                     "Abs[(%s) - N[Hypergeometric2F1[1/3, 3/4, 5/4, %s], 40]] < "
+                     "10^-28 Abs[N[Hypergeometric2F1[1/3, 3/4, 5/4, %s], 40]]", vs, zs[i], zs[i]);
+            assert_eval_eq(buf, "True", 0);
+            free(vs);
+            expr_free(v);
+            expr_free(in);
+        }
+}
+
+/* z = 1: the series with its Hurwitz-zeta tail when Re(sum b - sum a) > 0
+ * (Dixon's theorem, real and complex parameters; zeta(3)); a divergent one
+ * is the signed Infinity for real parameters, ComplexInfinity otherwise. */
+static void test_pfq_continuation_unit(void) {
+    const char* dixon =
+        "Gamma[1 + a/2] Gamma[1 + a - b] Gamma[1 + a - c] Gamma[1 + a/2 - b - c]/"
+        "(Gamma[1 + a] Gamma[1 + a/2 - b] Gamma[1 + a/2 - c] Gamma[1 + a - b - c])";
+    char cl[512];
+    snprintf(cl, sizeof cl, "(%s) /. {a -> 3/10, b -> 1/5, c -> 1/10}", dixon);
+    close30(cl, "HypergeometricPFQ[{3/10, 1/5, 1/10}, {11/10, 6/5}, 1`40]");
+    snprintf(cl, sizeof cl, "(%s) /. {a -> 3/10 + I/7, b -> 1/5, c -> 1/10}", dixon);
+    close30(cl, "HypergeometricPFQ[{3/10 + I/7, 1/5, 1/10}, {11/10 + I/7, 6/5 + I/7}, 1`40]");
+    close30("Zeta[3]", "HypergeometricPFQ[{1, 1, 1, 1}, {2, 2, 2}, 1`40]");
+    assert_eval_eq("HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, 1.]", "1.64493", 0);
+    assert_eval_eq("HypergeometricPFQ[{1., 1.2, 1.3}, {2., 1.4}, 1.]", "Infinity", 0);
+    assert_eval_eq("HypergeometricPFQ[{1. + I, 1.2, 1.3}, {2., 1.4}, 1.]", "ComplexInfinity", 0);
+}
+
+/* The surfaces agree bit for bit: scalar, packed List, NDArray, Compile[]. */
+static void test_pfq_continuation_surfaces(void) {
+    assert_eval_eq(
+        "Module[{zs = {-3., -1., -0.9, 0.5, 1., 1.1, 2.5}, f, cf},"
+        " f = HypergeometricPFQ[{0.5, 1/3, 1.25}, {1.5, 2.25}, #] &;"
+        " cf = Compile[{{x, _Real}}, HypergeometricPFQ[{0.5, 1/3, 1.25}, {1.5, 2.25}, x]];"
+        " Max[Abs[(f /@ zs) - f[zs]]] == 0 && Max[Abs[(f /@ zs) - Normal[f[NDArray[zs]]]]] == 0 &&"
+        " Max[Abs[(f /@ zs) - (cf /@ zs)]] == 0]", "True", 0);
 }
 
 /* ---- derivative ----------------------------------------------------- */
@@ -222,6 +359,12 @@ int main(void) {
     TEST(test_numeric_complex);
     TEST(test_numeric_mpfr);
     TEST(test_convergence_gate);
+    TEST(test_pfq_continuation_polylog);
+    TEST(test_pfq_continuation_branch);
+    TEST(test_pfq_continuation_euler);
+    TEST(test_pfq_continuation_2f1_reduction);
+    TEST(test_pfq_continuation_unit);
+    TEST(test_pfq_continuation_surfaces);
     TEST(test_derivative);
     printf("All HypergeometricPFQ tests passed.\n");
     return 0;

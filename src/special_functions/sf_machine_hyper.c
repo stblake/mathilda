@@ -33,6 +33,7 @@
  */
 #include "sf_machine_hyper.h"
 #include "sf_machine.h"
+#include "flint_num_bridge.h"   /* flint_pfq_continued_d: p+1Fp continuation */
 
 #include <float.h>
 #include <limits.h>
@@ -1709,6 +1710,16 @@ bool sf_machine_pfq(const double* a, size_t p, const double* b, size_t q,
         return isfinite(*out);
     }
     HySer s = { a, NULL, NULL, p, b, NULL, NULL, q };
+    /* p+1Fp, p >= 2: the series inside the unit disc, else (or where it
+     * declines) the analytic continuation behind every surface of the head
+     * (flint_pfq_continued_d). A real z > 1 lies on the cut, where the value
+     * is complex: declined here, answered by sf_machine_pfq_c from below. */
+    if (p == q + 1 && q >= 2) {
+        if (z > 1.0) return false;
+        if (fabs(z) < 1.0 && hy_series_r(&s, z, out)) return true;
+        double im;
+        return flint_pfq_continued_d(a, NULL, p, b, NULL, z, 0.0, out, &im) && im == 0.0;
+    }
     return hy_series_r(&s, z, out);
 }
 
@@ -1726,6 +1737,10 @@ bool sf_machine_pfq_c(const double* ar, const double* ai, size_t p,
                                      zr, zi, rr, ri);
     if (zr == 0.0 && zi == 0.0) { *rr = 1.0; *ri = 0.0; return true; }
     HySer s = { ar, NULL, ai, p, br, NULL, bi, q };
+    if (p == q + 1 && q >= 2) {                 /* as in sf_machine_pfq */
+        if (c_abs(zr, zi) < 1.0 && hy_series_c(&s, zr, zi, rr, ri)) return true;
+        return flint_pfq_continued_d(ar, ai, p, br, bi, zr, zi, rr, ri);
+    }
     return hy_series_c(&s, zr, zi, rr, ri);
 }
 

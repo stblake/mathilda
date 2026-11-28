@@ -1244,6 +1244,30 @@ static Expr* hgpfq_demote_to_machine(Expr* e) {
 /*  Numeric dispatch                                                   */
 /* ------------------------------------------------------------------ */
 
+/* The value at z = 1 of a p+1Fp whose series diverges there (Re s <= 0,
+ * s = sum b - sum a): the terms behave like K n^(-s-1), K = prod Gamma(b) /
+ * prod Gamma(a), so for real parameters the sum runs to sign(K) Infinity;
+ * otherwise ComplexInfinity. NULL when Re s > 0 (the series converges; its
+ * value was not obtained) or K = 0 (a terminating series). */
+static Expr* hg_unit_divergence(const double complex* ac, size_t p,
+                                const double complex* bc, size_t q, bool all_real) {
+    double complex s = 0.0;
+    for (size_t j = 0; j < q; j++) s += bc[j];
+    for (size_t i = 0; i < p; i++) s -= ac[i];
+    if (creal(s) > 0.0) return NULL;
+    if (!all_real) return expr_new_symbol(SYM_ComplexInfinity);
+    int sign = 1;
+    for (size_t j = 0; j < q; j++) if (tgamma(creal(bc[j])) < 0.0) sign = -sign;
+    for (size_t i = 0; i < p; i++) {
+        double g = tgamma(creal(ac[i]));
+        if (!isfinite(g)) return NULL;            /* a pole of Gamma(a): K = 0 */
+        if (g < 0.0) sign = -sign;
+    }
+    if (sign > 0) return expr_new_symbol(SYM_Infinity);
+    return expr_new_function(expr_new_symbol(SYM_Times),
+                             (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2);
+}
+
 static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
     size_t p = a->data.function.arg_count;
     size_t q = b->data.function.arg_count;
@@ -1336,6 +1360,37 @@ static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
                 return numeric_sanitize_nonfinite(inf);
             }
         }
+    }
+#endif
+
+    /* p+1Fp, p >= 2, on or outside the unit circle: the analytic continuation
+     * (flint_num_pfq_continued -- the 1/z connection formula, Taylor
+     * continuation of the ODE near |z| = 1, the Hurwitz-zeta tail at z = 1),
+     * principal branch with the cut from below as for 2F1 above. A machine
+     * call that reached here (the machine kernel declined: e.g. an MPFR
+     * parameter beside a machine z) answers a machine number. At z = 1 with
+     * Re(sum b - sum a) <= 0 the series diverges: the signed Infinity for real
+     * parameters (the sign of prod Gamma(b)/prod Gamma(a), the coefficient of
+     * the divergent n^(-s-1) tail), ComplexInfinity otherwise. */
+#ifdef USE_MPFR
+    if (p == q + 1 && q >= 2 && cabs(zc) >= 1.0 - 1e-12) {
+        long gov = numeric_min_inexact_bits(z);
+        for (size_t i = 0; i < p; i++) {
+            long bi = numeric_min_inexact_bits(a->data.function.args[i]);
+            if (bi > 0 && (gov == 0 || bi < gov)) gov = bi;
+        }
+        for (size_t j = 0; j < q; j++) {
+            long bj = numeric_min_inexact_bits(b->data.function.args[j]);
+            if (bj > 0 && (gov == 0 || bj < gov)) gov = bj;
+        }
+        Expr* v = flint_num_pfq_continued((const Expr* const*)a->data.function.args, p,
+                                          (const Expr* const*)b->data.function.args, z);
+        if (v && gov <= 53) {
+            Expr* dn = hgpfq_demote_to_machine(v);
+            if (dn) { expr_free(v); v = dn; }
+        }
+        if (!v && zc == 1.0) v = hg_unit_divergence(ac, p, bc, q, all_real);
+        if (v) { free(ac); free(bc); return v; }
     }
 #endif
 
@@ -1443,17 +1498,17 @@ static bool hg_params(const Expr* a, const Expr* b, HgParams* hp) {
 }
 
 /* Evaluate one point. Real parameters and a real z use the real kernel; for
- * 2F1 on its cut (real z > 1) the value is complex and comes from the complex
- * kernel as the limit from below (zi = -0), the Mathematica / mpmath branch.
+ * any p+1Fp on its cut (real z > 1) the value is complex and comes from the
+ * complex kernel as the limit from below (zi = -0).
  * *is_c reports whether the result is complex. */
 static bool hg_point(const HgParams* hp, double zr, double zi, bool zc,
                      double* rr, double* ri, bool* is_c) {
     if (!hp->cplx && !zc) {
         *is_c = false; *ri = 0.0;
         if (sf_machine_pfq(hp->ar, hp->p, hp->br, hp->q, zr, rr)) return true;
-        if (hp->p == 2 && hp->q == 1 && zr > 1.0) {
+        if (hp->p == hp->q + 1 && hp->q >= 1 && zr > 1.0) {
             *is_c = true;
-            return sf_machine_pfq_c(hp->ar, hp->ai, 2, hp->br, hp->bi, 1, zr, -0.0, rr, ri);
+            return sf_machine_pfq_c(hp->ar, hp->ai, hp->p, hp->br, hp->bi, hp->q, zr, -0.0, rr, ri);
         }
         return false;
     }
