@@ -4787,9 +4787,9 @@ own single-G entry. `E^(a + b x)` splits into `E^a` times the G of `E^(b x)`.
 The table is the one `Integrate[..., Method -> "Roach"]` decomposes integrands
 with (`Roach`GForm1` in `src/internal/RoachIntegrate.m`, PBM vol. 3 sec. 8.4), so
 the two cannot drift apart: `Exp`, `Sin`/`Cos`, `Sinh`/`Cosh`, `Log[1 + c x^q]`,
-`ArcTan`/`ArcCot`, `(b + c x^q)^(-a)`, `Erf`/`Erfc`, `ExpIntegralEi[-c x^q]`,
-`ExpIntegralE`, `SinIntegral`/`CosIntegral`, `FresnelS`/`FresnelC`,
-`Gamma[a, t]`, `BesselJ`/`BesselY`/`BesselI`/`BesselK`, `StruveH`,
+`ArcTan`/`ArcCot`, `(b + c x^q)^(-a)`, `Erf`/`Erfc`/`Erfi`, `ExpIntegralEi[-c x^q]`,
+`ExpIntegralE`, `SinIntegral`/`CosIntegral`/`SinhIntegral`, `FresnelS`/`FresnelC`,
+`Gamma[a, t]`, `BesselJ`/`BesselY`/`BesselI`/`BesselK`, `StruveH`/`StruveL`,
 `EllipticK`/`EllipticE`, `BesselJ[ν, t]^2`. A factor with no G form is kept as it
 is; when no factor of `expr` has one (`MeijerGReduce[foo[x], x]`, `Log[x]` with
 no indicator) the call stays unevaluated. A constant or a bare power of `x` is

@@ -100,6 +100,14 @@ Roach`GForm1[SinIntegral[t_], x_] := Roach`mk[Sqrt[Pi]/2, {1}, {}, {1/2}, {0, 0}
 Roach`GForm1[CosIntegral[t_], x_] := Roach`mk[-Sqrt[Pi]/2, {}, {1}, {0, 0}, {1/2}, t^2/4, x]
 Roach`GForm1[Erf[t_], x_] := Roach`mk[1/Sqrt[Pi], {1}, {}, {1/2}, {0}, t^2, x]
 Roach`GForm1[Erfc[t_], x_] := Roach`mk[1/Sqrt[Pi], {}, {1}, {0, 1/2}, {}, t^2, x]
+(* the rotations of an entry: Erfi(t) = -I Erf(I t), Shi(t) = -I Si(I t),
+   L_a(t) = -I E^(-I a Pi/2) H_a(I t) (DLMF 7.2.3, 6.2.15, 11.2.2). Each G is
+   the entry's at (I t)^2 = -t^2, on the branch u = I t (Roach`kernelRoot takes
+   the principal square root of the negative coefficient: I, I/2) *)
+Roach`GForm1[Erfi[t_], x_] := Roach`mk[-I/Sqrt[Pi], {1}, {}, {1/2}, {0}, -t^2, x]
+Roach`GForm1[SinhIntegral[t_], x_] := Roach`mk[-I Sqrt[Pi]/2, {1}, {}, {1/2}, {0, 0}, -t^2/4, x]
+Roach`GForm1[StruveL[a_, t_], x_] /; FreeQ[a, x] :=
+  Roach`mk[-I Exp[-I a Pi/2], {(a + 1)/2}, {}, {(a + 1)/2}, {-a/2, a/2}, -t^2/4, x]
 Roach`GForm1[Gamma[a_, t_], x_] /; FreeQ[a, x] := Roach`mk[1, {}, {1}, {a, 0}, {}, t, x]
 Roach`GForm1[FresnelS[t_], x_] := Roach`mk[1/2, {1}, {}, {3/4}, {0, 1/4}, Pi^2 t^4/16, x]
 Roach`GForm1[FresnelC[t_], x_] := Roach`mk[1/2, {1}, {}, {1/4}, {0, 3/4}, Pi^2 t^4/16, x]
@@ -952,11 +960,12 @@ Roach`verifyPV[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, vv, fa, aa, bb
    b_j are then an integer apart in the wrong order, a Gamma pole of the
    Mellin-Barnes integrand on both sides of the contour (int dx/x is the
    simplest case). Those decline. *)
-Roach`upper[K_, s_, g0_Roach`g, y_, indef_] := Module[
-  {g = g0, sq, al, m, n, p, q, an, ap, bm, bq, c, qq, ok},
+Roach`upper[K_, s_, g0_Roach`g, y_, indef_, rt0_ : $Failed] := Module[
+  {g = g0, sq, al, m, n, p, q, an, ap, bm, bq, c, qq, ok, rt = rt0},
   sq = Roach`sgn[g[[5]]];
   If[sq == 0, Return[$Failed]];
-  If[sq < 0, g = Roach`flip[g]];
+  (* G(1/z): the root of the flipped argument is 1/u *)
+  If[sq < 0, g = Roach`flip[g]; If[rt =!= $Failed, rt = {1/rt[[1]], rt[[2]]}]];
   {m, n, p, q} = Roach`mnpq[g];
   {an, ap} = g[[2]]; {bm, bq} = g[[3]]; c = g[[4]]; qq = g[[5]];
   al = Together[(s + 1)/qq];
@@ -966,7 +975,9 @@ Roach`upper[K_, s_, g0_Roach`g, y_, indef_] := Module[
              p == q && TrueQ[Roach`delta[g] > 0], Abs[Arg[c]] < Roach`delta[g] Pi,
              True, False];
   If[ok === False, Return[$Failed]];
-  {K g[[1]]/qq y^(s + 1) Roach`argG[{Join[{1 - al}, an], ap}, {bm, Join[{-al}, bq]}, c, qq, y],
+  {K g[[1]]/qq y^(s + 1) If[rt === $Failed,
+     Roach`argG[{Join[{1 - al}, an], ap}, {bm, Join[{-al}, bq]}, c, qq, y],
+     Roach`rootG[{Join[{1 - al}, an], ap}, {bm, Join[{-al}, bq]}, rt, y]],
    If[indef, True, And[ok, And @@ ((Re[al + #] > 0) & /@ bm)]]}]
 
 (* G(c y^q) for an integer q > 1 with c = w^q exactly: the four-argument
@@ -980,6 +991,43 @@ Roach`argG[A_, B_, c_, q_, y_] := Module[{w},
     If[Together[w^q - c] === 0, Return[MeijerG[A, B, w y, 1/q]]]];
   MeijerG[A, B, c y^q]]
 
+(* THE BRANCH OF THE ANTIDERIVATIVE. A table entry F(t) = C G(c0 t^k) is
+   derived for t > 0. With k > 1 the right side is even in t (k = 2) or worse,
+   while F(t) is not: Erf(t) = G(t^2)/Sqrt[Pi] = t E(t^2) only when
+   (t^2)^(1/2) = t, i.e. Re t > 0, and J_(1/3)(2 x^2) = (x^2)^(1/3) E(x^4)
+   is not G(x^4) = (x^4)^(1/6) E(x^4) once Re x < 0. An antiderivative must
+   hold on the whole cut plane of the integrand, so the G of eq. 26 is written
+   in the four-argument form G(u, 1/k) with u = c0^(1/k) t: the same
+   Mellin-Barnes integral with (c0 t^k)^(-s) read as u^(-k s), so its residue
+   series are powers of u, a constant multiple of the kernel's own argument t,
+   and every x^a factor keeps the branch of t (for t > 0 the two forms agree,
+   since arg u = Arg[c0]/k; both sides are then analytic in t).
+   Roach`kernelRoot[F, g, x] -> {u, k} for the factor F whose G form is g, or
+   $Failed (then Roach`argG's form is kept): t is an x-monomial argument of F
+   with c x^q == c0 t^k, k a positive integer and c0 free of x. For k = 1 the
+   G stays three-argument at u = c0 t = c x^q: ExpIntegralE[a, x^2] is a G of
+   x^2 itself, and Roach`argG's G(x, 1/2) would read (x^2)^(a-1) as x^(2a-2). *)
+Roach`kernelRoot[F_, g_Roach`g, x_] := Module[{c = g[[4]], q = g[[5]], ts, cq, k, c0, r = $Failed},
+  (* candidates: the x-monomial arguments of the function heads (and of a sum,
+     for (b + t)^a and Log[1 + t]), and an exponent of E; never a factor or
+     the base of a power, which is part of t rather than t (x inside x^2) *)
+  ts = Join[
+    Cases[{F}, (h_ /; !MatchQ[h, Times | Power | List])[a___] :> {a}, {0, Infinity}],
+    Cases[{F}, Power[E, a_] :> {a}, {0, Infinity}]];
+  ts = Select[DeleteDuplicates[Flatten[ts, 1]], !FreeQ[#, x] && Roach`CQ[#, x] =!= $Failed &];
+  Do[cq = Roach`CQ[t, x];
+     k = Together[q/cq[[2]]];
+     If[IntegerQ[k] && k >= 1,
+       c0 = Together[c/cq[[1]]^k];
+       If[FreeQ[c0, x] && c0 =!= 0,
+         r = {If[TrueQ[c0 > 0], PowerExpand[c0^(1/k)], c0^(1/k)] t, k}; Break[]]],
+     {t, ts}];
+  r]
+
+(* the G of an antiderivative on the branch of the root {u, k} (see above) *)
+Roach`rootG[A_, B_, {u_, k_}, y_] := With[{v = u /. Roach`$x -> y},
+  If[k === 1, MeijerG[A, B, v], MeijerG[A, B, v, 1/k]]]
+
 (* one term C x^s F(c x^q) (or C x^s) -> {F(y) = int_0^y, condition} or $Failed *)
 Roach`upperTerm[f_, x_, y_, assum_, indef_] := Module[{C, s, rest, gs},
   Roach`$assum = assum;
@@ -992,7 +1040,9 @@ Roach`upperTerm[f_, x_, y_, assum_, indef_] := Module[{C, s, rest, gs},
             True, $Failed],
     Length[rest] == 1,
       gs = Roach`GForm[rest[[1]], x];
-      If[!ListQ[gs] || Length[gs] != 1, $Failed, Roach`upper[C, s, gs[[1]], y, indef]],
+      If[!ListQ[gs] || Length[gs] != 1, $Failed,
+        Block[{Roach`$x = x},
+          Roach`upper[C, s, gs[[1]], y, indef, Roach`kernelRoot[rest[[1]], gs[[1]], x]]]],
     True, $Failed]]
 
 (* int_a^b f for a finite interval with a symbolic endpoint, 0 <= a:
@@ -1012,11 +1062,21 @@ Roach`upperDef[f_, x_, a_, b_, assum_] := Module[{ts, rs, F, y = Unique["Roach`y
 (* an antiderivative is checked by differentiating it: PossibleZeroQ, or the
    residual at two generic points (in x > 0 and the parameters' assumptions)
    relative to the integrand. A residual that is not a number rejects. *)
-Roach`verifyD[f_, x_, F_, assum_] := Module[{d, vars, pt, pts, ok = True},
+Roach`verifyD[f_, x_, F_, assum_] := Module[{d, vars, pt, pts, ok = True, pz},
   d = D[F, x] - f;
-  If[TrueQ[Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[d], 5, False]]], Return[True]];
   vars = Complement[Cases[{f, F}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity], {x}];
+  pz = Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[d], 5, $Failed]];
+  (* PossibleZeroQ's False is a sampled non-zero residual: reject. (It used
+     to fall through to the numeric check below, which never looks at x < 0
+     when the integrand is complex there, so an answer valid on one half plane
+     only passed: Sqrt[x] BesselJ[1/3, 2 x^2] -> x^(13/6) pFq(-x^4).) *)
+  If[pz === False, Return[False]];
   pt = Roach`genericPt[Join[{x}, vars], And[assum, x > 0]];
+  (* PossibleZeroQ samples a symbol on the real line, and the off-axis points
+     are where a G form of the wrong branch fails: every answer, decided or
+     not, is also checked in the four quadrants *)
+  If[pt =!= $Failed && !Roach`offAxisOK[d, f, x, pt], Return[False]];
+  If[pz === True, Return[True]];
   If[pt === $Failed, Return[False]];
   pts = {pt, pt /. (x -> v_) :> (x -> v/3)};
   Do[With[{r = Quiet[N[d /. p0, 30]], s0 = Quiet[N[f /. p0, 30]]},
@@ -1049,6 +1109,19 @@ Roach`verifyD[f_, x_, F_, assum_] := Module[{d, vars, pt, pts, ok = True},
       {pp, pps}]]];
   ok]
 
+(* d = D[F, x] - f at x = r E^(I theta), theta = +-Pi/3, +-2 Pi/3 (r the
+   generic x of pt, parameters as in pt): False on a clear non-zero residual
+   relative to the integrand; a point where either has no value, or that does
+   not evaluate in a second, is inconclusive *)
+Roach`offAxisOK[d_, f_, x_, pt_] := Module[{r = x /. pt, rest = DeleteCases[pt, x -> _], ok = True},
+  Do[With[{p0 = Append[rest, x -> r Exp[I th]]},
+       With[{rv = Quiet[Internal`CPUTimeConstrained[N[d /. p0, 30], 2, $Failed]],
+             s0 = Quiet[Internal`CPUTimeConstrained[N[f /. p0, 30], 2, $Failed]]},
+         If[NumericQ[rv] && NumericQ[s0] && !(Abs[rv] < 10^-12 (1 + Abs[s0])),
+           ok = False; Break[]]]],
+     {th, {Pi/3, 2 Pi/3, -2 Pi/3, -Pi/3}}];
+  ok]
+
 (* the parameter assignments among genericPt's candidates (positive generic,
    negative, in (0, 1)) that satisfy assum; x is already substituted *)
 Roach`paramPts[vars_, assum_] := Module[{gen, cands},
@@ -1064,15 +1137,28 @@ Roach`paramPts[vars_, assum_] := Module[{gen, cands},
    term over the expanded integrand, each term a power of x times at most one
    factor with a G form. The result goes through FunctionExpand; one that is
    still a MeijerG declines, as does one that fails Roach`verifyD. *)
-Roach`RunIndefinite[f_, x_, assum0_] := Module[{assum = And[assum0, x > 0], ts, rs, F},
+Roach`RunIndefinite[f_, x_, assum0_, namedOnly_ : False] := Module[{assum = And[assum0, x > 0], ts, rs, F0, F},
   ts = Expand[f];
   ts = If[Head[ts] === Plus, List @@ ts, {ts}];
   rs = Roach`upperTerm[#, x, x, assum, True] & /@ ts;
   If[MemberQ[rs, $Failed], Return[$Failed]];
-  F = Roach`finish[Total[rs[[All, 1]]], assum];
-  If[!FreeQ[F, MeijerG], Return[$Failed]];
-  If[!Roach`verifyD[f, x, F, assum0], Return[$Failed]];
-  F]
+  (* the G of eq. 26 is on the kernel's branch (Roach`kernelRoot), so F0 holds
+     on the cut plane. Its finished form under x > 0 is the simplest, but x > 0
+     licenses Sqrt[x^2] -> x, and FunctionExpand's named forms need not hold
+     off x > 0 (Erfi[Sqrt[-I x]]/(-I x)^(3/2) for x^(3/2) 1F2(3/4; 7/4, 3/2;
+     -x^2/4)); each candidate is checked on the cut plane by Roach`verifyD,
+     in the order: finished under x > 0, finished without it, F0 itself. *)
+  F0 = Total[rs[[All, 1]]];
+  (* a caller that rejects hypergeometric answers (see integrate.c) *)
+  If[TrueQ[namedOnly] && FreeQ[F0, MeijerG] &&
+     !FreeQ[F0, HypergeometricPFQ | Hypergeometric0F1 | Hypergeometric1F1 | Hypergeometric2F1],
+    Return[$Failed]];
+  F = Roach`finish[F0, assum];
+  If[FreeQ[F, MeijerG] && Roach`verifyD[f, x, F, assum0], Return[F]];
+  With[{F2 = Roach`finish[F0, assum0]},
+    If[F2 =!= F && FreeQ[F2, MeijerG] && Roach`verifyD[f, x, F2, assum0], Return[F2]]];
+  If[F =!= F0 && FreeQ[F0, MeijerG] && Roach`verifyD[f, x, F0, assum0], Return[F0]];
+  $Failed]
 
 Roach`Run[f_, x_, a_, b_, assum_] := Module[{r, v, c},
   r = Roach`definite[f, x, a, b, assum];
@@ -1093,8 +1179,8 @@ Roach`Run[f_, x_, a_, b_, assum_] := Module[{r, v, c},
    each with a single-G form, and at least one factor is a higher
    transcendental function (an elementary integrand keeps the elementary
    route and its form). *)
-Roach`$special = BesselJ | BesselY | BesselI | BesselK | StruveH | Erf | Erfc |
-  ExpIntegralEi | ExpIntegralE | SinIntegral | CosIntegral | Gamma | FresnelS |
+Roach`$special = BesselJ | BesselY | BesselI | BesselK | StruveH | StruveL | Erf | Erfc | Erfi |
+  ExpIntegralEi | ExpIntegralE | SinIntegral | CosIntegral | SinhIntegral | Gamma | FresnelS |
   FresnelC | EllipticK | EllipticE | HypergeometricPFQ | Hypergeometric0F1 |
   Hypergeometric1F1 | Hypergeometric2F1 | HypergeometricU | MeijerG;
 Roach`coveredQ[f_, x_] := Module[{ts = Expand[f], ok = True, special = False},

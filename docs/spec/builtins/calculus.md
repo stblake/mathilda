@@ -2738,6 +2738,9 @@ monotonically down.
       - Exp, Sin/Cos/Sinh/Cosh, `(b + t)^-a`, `(1 − t)^(a−1) θ(1 − t)`,
         `Log[t]^n θ(1 − t)`, `Log[1 + t]`;
       - ArcTan, ArcCot, Ei, E_a, Si, Ci, Erf, Erfc, Γ(a, t), FresnelS/C;
+      - Erfi, SinhIntegral and Struve L, as rotations of Erf, Si and Struve H:
+        `Erfi(t) = −i Erf(i t)`, `Shi(t) = −i Si(i t)`,
+        `L_a(t) = −i e^(−i a π/2) H_a(i t)`, each the entry's G at `−t²`;
       - J, Y, I, K, Struve H, J², EllipticK/E.
 
       A base `k0 + k1 x^q` is normalised to `k0 (1 + (k1/k0) x^q)` when
@@ -2883,7 +2886,31 @@ monotonically down.
           −f for a < 1 once `2 x^4 > 1 − a`. Indefinite `Integrate` does not
           yet pass its `Assumptions` to this stage, so such an answer is
           rejected even under `Assumptions -> a > 1`.
-          - Examples: `x^a BesselJ[v, x]` gives
+        - The answer must hold on the whole cut plane of the integrand, not
+          only on x > 0, where the table is derived. An entry `F(t) = C G(c0 t^k)`
+          is even in t (k = 2) or worse, while F need not be: `Erf(t) =
+          G(t²)/√π` only for `Re t > 0`, and `BesselJ[1/3, 2 x^2]` is
+          `(x²)^(1/3) E(x⁴)`, not the `(x⁴)^(1/6) E(x⁴)` of `G(x⁴)`. So the G of
+          (26) is the four-argument `MeijerG[.., u, 1/k]` with `u = c0^(1/k) t`
+          (`Roach\`kernelRoot`), whose residue series are powers of the
+          kernel's own argument (k = 1 keeps the three-argument G of `c0 t`).
+          `Sqrt[x] BesselJ[1/3, 2 x^2]` gave `x^(13/6) 2F2(.., −x⁴)` (wrong for
+          `Re x < 0`), `Sin[x]/Sqrt[x]` an Erfi form wrong off `x > 0`, and
+          `Sqrt[x] Gamma[1/3, x^2]` an `x^(13/6)` answer; all three now hold
+          everywhere.
+        - The result is finished under `x > 0`, then without it, then left as
+          the unexpanded pFq, and the first that passes the check is returned:
+          `Refine` under `x > 0` may write `Sqrt[x^2]` as `x`. The check
+          rejects on a `False` from PossibleZeroQ (it used to fall back to the
+          numeric residual, which skips `x < 0` when the integrand is complex
+          there), and also takes the residual at `x = r e^(±iπ/3), r e^(±2iπ/3)`:
+          PossibleZeroQ samples a lone symbol on the real line, and the
+          off-axis points are where a wrong branch shows.
+        - Under a Formula-algorithm integration probe
+          (`g_integrate_no_hypergeometric`) a pFq answer declines before
+          FunctionExpand: expanding it is the probe's own question
+          (`Erfi[Sqrt[t]]/t` integrates to the 2F2 whose FunctionExpand asked).
+
             `x^(1+a+v) 1F2(...)/(2^(1+v) ((1+a+v)/2) Γ(1+v))`.
             `ArcTan[x]/x` gives `I/2 (PolyLog[2, −I x] − PolyLog[2, I x])`.
           - It is the last stage of the indefinite cascade, after

@@ -289,6 +289,58 @@ static void test_adamchik_marichev(void) {
                 "{x, 0, Infinity}", "True", "{}");
 }
 
+/* An antiderivative holds on the whole cut plane of its integrand, not only
+ * on x > 0, where the table's G forms are derived.  `meth` is a Method
+ * option ("" for the automatic cascade); the residual is taken at x = 7/4 and
+ * at five points off the positive axis. */
+static void check_cut_plane(const char* f, const char* meth) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+        "With[{F = Integrate[%s, x%s]}, FreeQ[F, Integrate | MeijerG] &&"
+        " Max[Table[Abs[N[(D[F, x] - (%s)) /. x -> x0, 30]],"
+        " {x0, {7/4, -7/4 + I/10^3, -2 + I/2, -13/10 - 2 I/5, 1/2 + 3 I, 3/10 - 17/10 I}}]] < 10^-15]",
+        f, meth, f);
+    assert_eval_eq(buf, "True", 0);
+}
+/* the same, where an answer is not required (a budgeted cascade may decline)
+ * but one that comes back must hold on the cut plane */
+static void check_cut_plane_or_open(const char* f) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+        "With[{F = Integrate[%s, x]}, !FreeQ[F, Integrate] ||"
+        " Max[Table[Abs[N[(D[F, x] - (%s)) /. x -> x0, 30]],"
+        " {x0, {7/4, -7/4 + I/10^3, -2 + I/2, -13/10 - 2 I/5, 1/2 + 3 I, 3/10 - 17/10 I}}]] < 10^-15]",
+        f, f);
+    assert_eval_eq(buf, "True", 0);
+}
+static void test_cut_plane(void) {
+    const char* R = ", Method -> \"Roach\"";
+    /* the G of eq. 26 on the kernel's own branch: J_(1/3)(2 x^2) is
+       (x^2)^(1/3) E(x^4), and the answer was x^(13/6) 2F2(.., -x^4), wrong for
+       Re x < 0 (Roach`kernelRoot, the four-argument G) */
+    check_cut_plane("Sqrt[x] BesselJ[1/3, 2 x^2]", R);
+    check_cut_plane("x BesselK[1/3, 2 x^2]", R);
+    check_cut_plane("Sqrt[x] Gamma[1/3, x^2]", R);
+    check_cut_plane_or_open("Sqrt[x] Gamma[1/3, x^2]");
+    check_cut_plane("Erfi[Sqrt[x]]/x", R);
+    check_cut_plane("Sin[x]/Sqrt[x]", R);
+    check_cut_plane("x Erfi[x]", R);
+    /* the rotated entries: Erfi, SinhIntegral, StruveL as G functions of -t^2,
+       in the automatic cascade (Erfi[x]/x was unevaluated) */
+    assert_eval_eq("Integrate[Erfi[x]/x, x]",
+                   "(2 x HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, x^2])/Sqrt[Pi]", 0);
+    check_cut_plane("Erfi[x]/x", "");
+    check_cut_plane("SinhIntegral[x]/x", "");
+    check_cut_plane("StruveL[0, x]/x", "");
+    check_cut_plane("Erfi[2 x]/x", "");
+    check_cut_plane("Sqrt[x] Erfi[2 x]", R);
+    check_cut_plane("x^2 SinhIntegral[x]", R);
+    /* FunctionExpand's integration probe declines the 2F2 it is asking about
+       instead of re-entering itself (12 s once Erfi had a G form) */
+    assert_eval_eq("TimeConstrained[FunctionExpand[HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, x]], 5, $Aborted]",
+                   "HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, x]", 0);
+}
+
 /* the stage declines (stays unevaluated) rather than guessing */
 static void test_declines(void) {
     assert_eval_eq("Head[Integrate[Sin[x^x], {x, 0, 1}, Method -> \"Roach\"]]", "Integrate", 0);
@@ -320,6 +372,7 @@ int main(void) {
     TEST(test_hygiene);
     TEST(test_principal_value);
     TEST(test_adamchik_marichev);
+    TEST(test_cut_plane);
     printf("All Integrate Roach tests passed!\n");
     return 0;
 }

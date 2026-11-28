@@ -3274,8 +3274,13 @@ static Expr* try_roach_indefinite(Expr* f, Expr* x, int budget) {
                 "cannot locate src/internal/RoachIntegrate.m on disk.");
     }
     if (!roach_load_succeeded) return NULL;
+    /* Under g_integrate_no_hypergeometric (a Formula-algorithm probe) the .m
+     * side declines a pFq answer before finishing it: FunctionExpand of that
+     * pFq is the probe's own question (Erfi[Sqrt[t]]/t integrates to the
+     * 2F2 whose FunctionExpand asked for it), a 12 s circle per call. */
     Expr* call = expr_new_function(expr_new_symbol("Roach`RunIndefinite"),
-        (Expr*[]){ expr_copy(f), expr_copy(x), expr_new_symbol("True") }, 3);
+        (Expr*[]){ expr_copy(f), expr_copy(x), expr_new_symbol("True"),
+                   expr_new_symbol(g_integrate_no_hypergeometric ? "True" : "False") }, 4);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_integer(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
