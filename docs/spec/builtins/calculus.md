@@ -3100,9 +3100,16 @@ monotonically down.
     `1/(1+Tan[x]^s)` family for any real `s` — which has no elementary
     antiderivative. The constant is read at the midpoint, screened numerically, and
     cross-checked against `NIntegrate` (a mis-detected constancy fails the check and
-    declines, so no wrong answer). It is numeric-only: a parametric integrand is out
-    of scope. Complements the `x·g(x)`, `g`-invariant reflection already in the
-    `"Beta"` file. Under Automatic it runs before Newton-Leibniz.
+    declines, so no wrong answer). When the reflected sum is not constant but
+    **simpler** — `Simplify[h]` has strictly fewer transcendental kernels, all of
+    them `f`'s — the value is half the integral of `h`:
+    `Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}] = 1` (`h = Cos[x]`), likewise
+    cross-checked. The `x·g(x)`, `g`-invariant reflection (in the `"Beta"` file)
+    belongs to the method and runs under `Method -> "King"` too. A pole the
+    detector places inside `(a, b)` (including one inside an atomic head, `Tan[x]`)
+    requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`
+    (reflected sum 0) is not reported as `0`. It is numeric-only: a parametric
+    integrand is out of scope. Under Automatic it runs before Newton-Leibniz.
   - `"FeynmanParameter"` — the parameter / Frullani-logarithm family on `[0,1]`
     (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), i.e. differentiation under the
     integral sign w.r.t. the exponent:

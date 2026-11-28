@@ -100,6 +100,30 @@ Expr* builtin_integrate_newton_leibniz(Expr* res);
  * malformed input. */
 Expr* builtin_integrate_singular_points(Expr* res);
 
+/* The real poles of f strictly inside (a, b) -- the detector behind
+ * Integrate`SingularPoints (denominator roots of Together[f] and the poles of
+ * Tan/Cot/Sec/Csc) -- as an owned List in *out.  Returns false (and *out
+ * NULL) when some pole's position cannot be decided, so a caller proving
+ * integrability never mistakes an undecided pole set for an empty one.
+ * f, x, a, b, as are borrowed; as may be NULL. */
+bool integrate_nl_interior_poles(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,
+                                 Expr** out);
+
+/* Proof that Integrate[Abs[f], {x, a, b}] is finite (a < b numeric, either end
+ * possibly -Infinity / Infinity) -- the convergence certificate a reduction
+ * that never forms an antiderivative (the odd-parity 0, the King averaging)
+ * needs before it may claim a value.  The singular points of f in (a, b) are
+ * the poles of f and of every inner argument (integrate_nl_interior_poles),
+ * all of them decided; every head of f is one whose real singularities that
+ * detector sees, so f is continuous between them.  At each singular point, and
+ * at a finite end where f is not finite, |x - p|^(9/10) f must stay bounded
+ * (a local exponent < 1); at an infinite end, |x|^(11/10) f must stay bounded
+ * (decay faster than 1/x).  A bounded limit is a number or a finite Interval.
+ * Any undecided step returns false: the certificate proves only what it has
+ * checked, and conditional convergence (Sin[x]/x on the half-line) is outside
+ * it.  Borrowed arguments; as may be NULL. */
+bool integrate_absolutely_integrable(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as);
+
 /* Register the package builtins + attributes + docstrings. */
 void integrate_newton_leibniz_init(void);
 

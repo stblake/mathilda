@@ -313,10 +313,90 @@ static void test_nl_elliptic_antiderivative_crosschecked(void) {
              "0.1279340024731467]] < 10^-10", "True");
 }
 
+/* Evaluate Check[input, "msg"] and assert it prints `expected`: the value is
+ * right AND no user-visible message (one an enclosing Check would see) fired.
+ * Internal probes that run under Quiet may still bump mth_msg_fired_count, so
+ * this is the user-facing criterion check_quiet is too strict for. */
+static void check_nomsg(const char* input, const char* expected) {
+    char buf[4096];
+    snprintf(buf, sizeof(buf), "Check[%s, \"msg\"]", input);
+    check_eq(buf, expected);
+}
+
+/* Sqrt[1 - Cos[k x]]: the elliptic recogniser read the base S (1 - m Sin^2)
+ * with S = A + B = 0 and divided by it, so the indefinite integral was
+ * Indeterminate (Power::infy, Infinity::indet) and pre-empted the cascade;
+ * Newton-Leibniz then telescoped that "antiderivative" and reported the
+ * convergent integral over {0, 1} as divergent (Integrate::idiv).  A non-finite
+ * antiderivative is now "no antiderivative" (silent decline), and the
+ * degenerate base is declined.  Reference values derived from
+ * Sqrt[1 - Cos[x]] = Sqrt[2] Abs[Sin[x/2]]. */
+static void test_nl_degenerate_trig_radical(void) {
+    check_nomsg("Integrate[Sqrt[1 - Cos[x]], x]", "-2 Sqrt[1 - Cos[x]] Cot[1/2 x]");
+    check_nomsg("Integrate[Sqrt[1 - Cos[2 x]], x]", "-Sqrt[1 - Cos[2 x]] Cot[x]");
+    check_nomsg("Integrate[Sqrt[1 - Cos[2 x]], {x, 0, 2 Pi}]", "4 Sqrt[2]");
+    check_nomsg("Abs[N[Integrate[Sqrt[1 - Cos[x]], {x, 0, 1}] - 2 Sqrt[2] (1 - Cos[1/2])]] < 10^-12",
+                "True");
+    /* across the kink at 2 Pi: 2 Sqrt[2] (2 + 2 - 2 Cos[5])... checked numerically */
+    num_match("Sqrt[1 - Cos[x]]", "0", "10");
+    num_match("Sqrt[1 - Cos[3 x]]", "0", "5");
+    num_match("1/Sqrt[1 - Cos[x]]", "1", "3");
+}
+
+/* An endpoint at a pole of Tan[x/2] in the continuous Weierstrass form
+ * (2/Sqrt[3]) ArcTan[Tan[x/2]/Sqrt[3]] + (2 Pi/Sqrt[3]) Floor[(x - Pi)/(2 Pi)]:
+ * substitution is singular there, and the one-sided Limit could not pass the
+ * Floor inside the sum, so the integrals stayed unevaluated.  Values: the
+ * period integral 2 Pi/Sqrt[A^2 - B^2] times the number of periods. */
+static void test_nl_weierstrass_pole_endpoint(void) {
+    check_nomsg("Integrate[1/(2 + Cos[x]), {x, 0, 3 Pi}]", "Sqrt[3] Pi");
+    check_nomsg("Integrate[1/(1 + Sin[x]^2), {x, 0, 3 Pi}]", "(3 Pi)/Sqrt[2]");
+    check_nomsg("Integrate[1/(2 + Cos[x]), {x, -Pi, 5 Pi}]", "2 Sqrt[3] Pi");
+    check_nomsg("Integrate[1/(5 - 4 Cos[x]), {x, 0, 7 Pi}]", "7/3 Pi");
+    num_match("1/(3 + Sin[x])", "Pi", "4 Pi");
+}
+
+/* x^n on [0, 1]: the boundary value 0^(1 + n) needs Refine / Limit to read
+ * the sign of the exponent from the assumptions. */
+static void test_nl_symbolic_power_at_zero(void) {
+    check_nomsg("Integrate[x^n, {x, 0, 1}, Method -> \"NewtonLeibniz\", Assumptions -> n > -1]",
+                "1/(1 + n)");
+    check_nomsg("Integrate[x^(2 a - 1), {x, 0, 1}, Method -> \"NewtonLeibniz\", Assumptions -> a > 0]",
+                "1/(2 a)");
+}
+
+/* A pole inside a head's argument (the 0 of E^(1/x)) is a singular point
+ * Together[f] does not expose: Newton-Leibniz telescoped across it and
+ * returned a finite value for a divergent integral, and King's reflected sum
+ * of Tan[x] (0) made Integrate[Tan[x], {x, -2, 2}] "0". */
+static void test_nl_hidden_poles(void) {
+    check_eq("Integrate`SingularPoints[E^(1/x) x, {x, -1, 1}]", "{0}");
+    check_eq("Integrate`SingularPoints[Sin[1/(x - 1/2)], {x, 0, 1}]", "{1/2}");
+    check_eq("Head[Quiet[Integrate[E^(1/x) x, {x, -1, 1}]]]", "Integrate");
+    check_eq("Head[Quiet[Integrate[Tan[x], {x, -2, 2}]]]", "Integrate");
+    check_eq("Head[Quiet[Integrate[Tan[x], {x, -2, 2}, Method -> \"King\"]]]", "Integrate");
+    /* convergent neighbours unaffected */
+    check_nomsg("Integrate[Tan[x]^3, {x, -1, 1}]", "0");
+}
+
+/* A principal value with no Assumptions came back as Re[-ArcTanh[2]]: Re
+ * could not evaluate ArcTanh on its cut, nor see the exact zero in
+ * Log[-1/2] + Log[2]. */
+static void test_nl_principal_value_real_form(void) {
+    check_nomsg("Integrate[1/(1 - x^2), {x, 0, 2}, PrincipalValue -> True]", "1/2 Log[3]");
+    check_nomsg("Integrate[1/(1 - x^2), {x, 0, 3}, PrincipalValue -> True]", "1/2 Log[2]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     test_load_init_m();   /* production environment: init.m loaded */
+
+    TEST(test_nl_degenerate_trig_radical);
+    TEST(test_nl_weierstrass_pole_endpoint);
+    TEST(test_nl_symbolic_power_at_zero);
+    TEST(test_nl_hidden_poles);
+    TEST(test_nl_principal_value_real_form);
 
     TEST(test_nl_elliptic_antiderivative_crosschecked);
 

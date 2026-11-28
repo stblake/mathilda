@@ -594,6 +594,27 @@ static void nl_collect_trig_poles(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s
  * the real roots of Denominator[Together[expr]] plus the Cos/Sin zeros under any
  * Tan/Cot/Sec/Csc head, all lying strictly in (a, b).  Sets s->undecidable if a
  * pole exists whose classification cannot be decided. */
+/* The x-dependent compound arguments of the non-rational nodes of e (the 1/x
+ * of Exp[1/x], the (x+1)/(x-2) of Sin[(x+1)/(x-2)]), innermost too.  A pole of
+ * such an argument is a singular point of e that Together[e] keeps inside the
+ * head and so never exposes: E^(1/x) x has no denominator, yet it is not
+ * integrable at 0+. */
+static void nl_inner_pole_args(Expr* e, Expr* x, Expr*** v, size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return;
+    bool rational = head_name_is(e, "Plus") || head_name_is(e, "Times") ||
+                    (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+                     e->data.function.args[1]->type == EXPR_INTEGER);
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        Expr* ai = e->data.function.args[i];
+        if (!rational && ai->type == EXPR_FUNCTION && contains_symbol(ai, x)) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8;
+                              *v = realloc(*v, *cap * sizeof(Expr*)); }
+            (*v)[(*n)++] = ai;                     /* borrowed */
+        }
+        nl_inner_pole_args(ai, x, v, n, cap);
+    }
+}
+
 static void nl_collect_poles(Expr* expr, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr* as) {
     Expr* tog = eval_take(mk_fn1("Together", expr_copy(expr)));
     if (tog) {
@@ -601,6 +622,15 @@ static void nl_collect_poles(Expr* expr, Expr* x, Expr* a, Expr* b, PoleSet* s, 
         if (den) { nl_add_zero_roots(den, x, a, b, s, as); expr_free(den); }
     }
     nl_collect_trig_poles(expr, x, a, b, s, as);
+    /* poles hidden inside a head's argument */
+    Expr** v = NULL; size_t n = 0, cap = 0;
+    nl_inner_pole_args(expr, x, &v, &n, &cap);
+    for (size_t i = 0; i < n; i++) {
+        Expr* tg = eval_take(mk_fn1("Together", expr_copy(v[i])));
+        Expr* den = tg ? eval_take(mk_fn1("Denominator", tg)) : NULL;   /* tg consumed */
+        if (den) { nl_add_zero_roots(den, x, a, b, s, as); expr_free(den); }
+    }
+    free(v);
 }
 
 /* Branch-cut crossings of the ANTIDERIVATIVE inside (a, b).  A smooth f can
@@ -1902,6 +1932,132 @@ Expr* builtin_integrate_newton_leibniz(Expr* res) {
     Expr* x; Expr* a; Expr* b;
     if (!nl_parse_spec(res->data.function.args[1], &x, &a, &b)) return NULL;
     return integrate_newton_leibniz_try(f, x, a, b, NULL);
+}
+
+/* ---- absolute-integrability certificate ---------------------------------- */
+
+/* Heads whose real singularities the pole detector sees: the field operations
+ * (a pole of Together), the trig ratios (Tan/Cot/Sec/Csc poles), and functions
+ * continuous on the reals wherever their argument is finite (an argument's
+ * own poles are collected too); plus Log, whose real singularity at a zero of
+ * its argument is integrable unless a pole meets it -- and a pole is a
+ * candidate point, checked locally. */
+static bool nl_cert_known_head(const char* h) {
+    static const char* const ok[] = {
+        "Plus", "Times", "Power", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+        "Sinh", "Cosh", "Tanh", "Sech", "ArcTan", "ArcSinh", "Log", "Abs",
+        "Sign", "Erf", "Erfc", "Sqrt", "Exp", NULL };
+    for (int i = 0; ok[i]; i++) if (strcmp(h, ok[i]) == 0) return true;
+    return false;
+}
+
+static bool nl_cert_heads_ok(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, (Expr*)x)) return true;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL || !nl_cert_known_head(h->data.symbol.name)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!nl_cert_heads_ok(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+/* A limit value that bounds a function: a finite number, or a finite Interval
+ * (the range of a bounded oscillating factor). */
+static bool nl_cert_bounded(const Expr* v, const Expr* x) {
+    if (!v || contains_symbol(v, (Expr*)x) || nl_contains_singular(v)) return false;
+    if (contains_head(v, "Limit")) return false;
+    Expr* q = eval_take(mk_fn1("NumericQ", expr_copy((Expr*)v)));
+    bool num = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
+    if (q) expr_free(q);
+    if (num) return true;
+    if (!head_name_is(v, "Interval")) return false;
+    for (size_t i = 0; i < v->data.function.arg_count; i++) {
+        const Expr* iv = v->data.function.args[i];
+        if (!head_name_is(iv, "List")) return false;
+        for (size_t j = 0; j < iv->data.function.arg_count; j++) {
+            Expr* r = eval_take(mk_fn1("NumericQ", expr_copy(iv->data.function.args[j])));
+            bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+            if (r) expr_free(r);
+            if (!ok) return false;
+        }
+    }
+    return true;
+}
+
+/* dist^q f bounded as x -> target (dir), dist >= 0 the distance to the
+ * target ((x - p), (p - x), x, or -x for the infinite ends). */
+static bool nl_cert_limit_bounded(Expr* f, Expr* x, Expr* dist, int64_t qn, int64_t qd,
+                                  Expr* target, NLDir dir, Expr* as) {
+    Expr* g = mk_fn2("Times", mk_fn2("Power", dist,
+                         mk_fn2("Rational", expr_new_integer(qn), expr_new_integer(qd))),
+                     expr_copy(f));
+    Expr* lim = nl_limit(g, x, target, dir, as);
+    expr_free(g);
+    bool ok = nl_cert_bounded(lim, x);
+    if (lim) expr_free(lim);
+    return ok;
+}
+
+/* |x - p|^(9/10) f bounded on the side dir of p: |f| <= C |x - p|^(-9/10). */
+static bool nl_cert_local(Expr* f, Expr* x, Expr* p, NLDir dir, Expr* as) {
+    Expr* dist = dir == NL_DIR_ABOVE
+        ? mk_fn2("Plus", expr_copy(x), mk_fn2("Times", expr_new_integer(-1), expr_copy(p)))
+        : mk_fn2("Plus", expr_copy(p), mk_fn2("Times", expr_new_integer(-1), expr_copy(x)));
+    return nl_cert_limit_bounded(f, x, dist, 9, 10, p, dir, as);
+}
+
+static bool nl_cert_finite_at(Expr* f, Expr* x, Expr* p) {
+    Expr* v = eval_take(mk_fn1("Quiet", mk_fn1("N",
+                  mk_fn2("ReplaceAll", expr_copy(f), mk_fn2("Rule", expr_copy(x), expr_copy(p))))));
+    double d;
+    bool ok = v && ((nl_numeric(v, &d) == 1 && isfinite(d)) ||
+                    (head_name_is(v, "Complex") && !nl_contains_singular(v)));
+    if (v) expr_free(v);
+    return ok;
+}
+
+bool integrate_absolutely_integrable(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as) {
+    if (!f || !x || x->type != EXPR_SYMBOL) return false;
+    bool ainf = nl_is_infinite(a), binf = nl_is_infinite(b);
+    double av = 0.0, bv = 0.0;
+    if (!ainf && nl_numeric(a, &av) != 1) return false;
+    if (!binf && nl_numeric(b, &bv) != 1) return false;
+    if (!ainf && !binf && !(av < bv)) return false;
+    if (ainf && !is_neg_infinity_form(a)) return false;
+    if (binf && !is_infinity_sym(b)) return false;
+    if (!nl_cert_heads_ok(f, x)) return false;
+    arith_warnings_mute_push();
+    Expr* pl = NULL;
+    bool ok = integrate_nl_interior_poles(f, x, a, b, as, &pl);
+    for (size_t i = 0; ok && i < pl->data.function.arg_count; i++) {
+        Expr* p = pl->data.function.args[i];
+        ok = nl_cert_local(f, x, p, NL_DIR_BELOW, as) &&
+             nl_cert_local(f, x, p, NL_DIR_ABOVE, as);
+    }
+    if (pl) expr_free(pl);
+    if (ok && !ainf && !nl_cert_finite_at(f, x, a)) ok = nl_cert_local(f, x, a, NL_DIR_ABOVE, as);
+    if (ok && !binf && !nl_cert_finite_at(f, x, b)) ok = nl_cert_local(f, x, b, NL_DIR_BELOW, as);
+    if (ok && binf)
+        ok = nl_cert_limit_bounded(f, x, expr_copy(x), 11, 10, b, NL_DIR_NONE, as);
+    if (ok && ainf)
+        ok = nl_cert_limit_bounded(f, x, mk_fn2("Times", expr_new_integer(-1), expr_copy(x)),
+                                   11, 10, a, NL_DIR_NONE, as);
+    arith_warnings_mute_pop();
+    return ok;
+}
+
+bool integrate_nl_interior_poles(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,
+                                 Expr** out) {
+    *out = NULL;
+    if (!f || !x || x->type != EXPR_SYMBOL) return false;
+    PoleSet poles; poleset_init(&poles);
+    nl_collect_poles(f, x, a, b, &poles, as);
+    if (poles.undecidable) { poleset_free(&poles); return false; }
+    Expr** args = poles.n ? malloc(poles.n * sizeof(*args)) : NULL;
+    for (size_t i = 0; i < poles.n; i++) args[i] = expr_copy(poles.pts[i]);
+    *out = expr_new_function(mk_sym("List"), args, poles.n);
+    free(args);
+    poleset_free(&poles);
+    return true;
 }
 
 Expr* builtin_integrate_singular_points(Expr* res) {

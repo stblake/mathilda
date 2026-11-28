@@ -18,8 +18,17 @@
  * c (b-a)/2 fails the NIntegrate check and the stage declines -- so a mis-detected
  * constancy can never produce a wrong answer.
  *
- * This complements integrate_kingreflect_try (integrate_beta.c), which handles
- * the distinct f = x g(x), g invariant, shape where h is NOT constant.
+ * When h is not constant but SIMPLER than f -- its transcendental kernels a
+ * proper subset of f's, as for Cos[x]/(1 + E^x) on [-Pi/2, Pi/2], h = Cos[x] --
+ * the identity still pays: the value is half the ordinary definite integral of
+ * Simplify[h] (king_average), cross-checked the same way.  The identity needs
+ * f integrable: a pole the detector places inside (a, b) requires the
+ * convergence certificate integrate_absolutely_integrable (Tan[x] on [-2, 2]
+ * has h = 0 and a divergent integral).
+ *
+ * The distinct f = x g(x), g invariant, shape (integrate_kingreflect_try,
+ * integrate_beta.c) belongs to the method too: Method -> "King" and
+ * Integrate`King run it after this stage.
  *
  * Reachable via Method -> "King" / "Reflection" and the explicit entry point
  *   Integrate`King[f, {x, a, b}].

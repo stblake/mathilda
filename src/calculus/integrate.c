@@ -3297,8 +3297,10 @@ static Expr* integrate_definite(Expr* res) {
              * closed by the improper/parametric methods; under Automatic they
              * are skipped for it (they churn for seconds before declining),
              * leaving the integral in its correct unevaluated form.  Pinned
-             * methods are honoured regardless. */
-            bool has_undef = def_has_undefined_function(cur, x);
+             * methods are honoured regardless: the guard is an Automatic-only
+             * cost cut, so it is false under any explicit Method (a pinned
+             * Symmetry or King on f[x] - f[-x] must still run). */
+            bool has_undef = mech == METHOD_AUTOMATIC && def_has_undefined_function(cur, x);
             bool nl_idiv_held = false;   /* see integrate_idiv_defer_begin */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RESIDUE))
                 r = integrate_residue_try(cur, x, a, b, assumptions, &diverges,
@@ -3399,7 +3401,7 @@ static Expr* integrate_definite(Expr* res) {
                 r = integrate_poissonlog_try(cur, x, a, b, assumptions);
             /* King's-property reflection: Integrate[x g(x), {x,0,c}] with g
              * invariant under x -> c-x (e.g. x Sin[x]/(1+Cos[x]^2) on [0,Pi]). */
-            if (!r && !has_undef && mech == METHOD_AUTOMATIC)
+            if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_KING))
                 r = integrate_kingreflect_try(cur, x, a, b, assumptions);
             /* General King reflection x -> a+b-x: when f(x)+f(a+b-x) collapses
              * to a constant c (e.g. 1/(1+Tan[x]^Sqrt[2]) on [0,Pi/2], c=1) the

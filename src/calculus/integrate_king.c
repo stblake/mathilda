@@ -1,11 +1,12 @@
 /* integrate_king.c
  *
  * Definite integration by the general King reflection.  See integrate_king.h.
- * Case handled in v1: the reflected sum f(x)+f(a+b-x) collapses to a constant
- * (the Integrate[1/(1+Tan^s),{x,0,Pi/2}] = Pi/4 family).  The constant is read
- * at the midpoint, screened for constancy numerically across the interval, and
- * the result is cross-checked against NIntegrate -- a mis-detected constancy
- * cannot survive the check, so the stage never returns a wrong answer.
+ * Two cases: the reflected sum h = f(x)+f(a+b-x) collapses to a constant (the
+ * Integrate[1/(1+Tan^s),{x,0,Pi/2}] = Pi/4 family; the constant is read at the
+ * midpoint and screened for constancy numerically across the interval), or h
+ * is merely SIMPLER than f and its integral closes (king_average).  Every
+ * result is cross-checked against NIntegrate, so a mis-detection cannot
+ * survive the check and the stage never returns a wrong answer.
  */
 
 #include "integrate_king.h"
@@ -15,6 +16,9 @@
 #include "attr.h"
 #include "sym_names.h"
 #include "arithmetic.h"      /* arith_warnings_mute_push/pop */
+#include "core.h"            /* tc_register_unwind_counter */
+#include "integrate_beta.h"  /* integrate_kingreflect_try */
+#include "integrate_newton_leibniz.h"  /* integrate_nl_interior_poles, _absolutely_integrable */
 
 #include <string.h>
 #include <stdbool.h>
@@ -117,6 +121,113 @@ static bool king_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
     return fabs(vd - nd) <= 1e-3 * (1.0 + fabs(vd));
 }
 
+/* ---- the general averaging step ---------------------------------------- */
+
+/* The transcendental kernels of e in x: every x-dependent subterm that is not
+ * built by the field operations -- not a Plus, a Times, or a Power with an
+ * x-free exponent and a base other than E (so Cos[x], E^x, Log[1 + x],
+ * 2^x are kernels; x, 1 + x^2, Sqrt[x] are not).  Collected without
+ * duplicates into kv (owned copies; at most cap). Returns false on overflow. */
+static bool collect_kernels(const Expr* e, const Expr* x, Expr** kv, size_t* nk,
+                            size_t cap) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return true;
+    bool field = head_name_is(e, "Plus") || head_name_is(e, "Times") ||
+                 (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+                  !contains_symbol(e->data.function.args[1], x) &&
+                  !sym_is(e->data.function.args[0], "E"));
+    if (!field) {
+        bool seen = false;
+        for (size_t i = 0; i < *nk && !seen; i++) seen = expr_eq(kv[i], (Expr*)e);
+        if (!seen) {
+            if (*nk >= cap) return false;
+            kv[(*nk)++] = cp(e);
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!collect_kernels(e->data.function.args[i], x, kv, nk, cap)) return false;
+    return true;
+}
+
+/* h is simpler than f: its transcendental kernels are a PROPER subset of f's
+ * -- the reflection cancelled a whole kernel (E^x in Cos[x]/(1 + E^x), whose
+ * reflected sum is Cos[x]).  A structural, Simplify-independent measure: a
+ * rearrangement of the same kernels (1/(5 - 4 Cos[x]) + 1/(5 + 4 Cos[x]) =
+ * 10/(17 - 8 Cos[2 x])) does not count, so the averaging step never takes over
+ * an integral the ordinary cascade closes directly, and the measure strictly
+ * decreases along a recursion. */
+static bool kernels_shrink(const Expr* h, const Expr* f, const Expr* x) {
+    enum { KCAP = 64 };
+    Expr* kf[KCAP]; Expr* kh[KCAP];
+    size_t nf = 0, nh = 0;
+    bool ok = collect_kernels(f, x, kf, &nf, KCAP) &&
+              collect_kernels(h, x, kh, &nh, KCAP);
+    bool subset = ok && nh < nf;
+    for (size_t i = 0; i < nh && subset; i++) {
+        bool in = false;
+        for (size_t j = 0; j < nf && !in; j++) in = expr_eq(kh[i], kf[j]);
+        subset = in;
+    }
+    for (size_t i = 0; i < nf; i++) expr_free(kf[i]);
+    for (size_t i = 0; i < nh; i++) expr_free(kh[i]);
+    return subset;
+}
+
+/* Nesting depth of king_average: the averaged integrand is integrated by the
+ * full definite cascade, which reaches King again; one level is enough (the
+ * reflected sum of an already-averaged h is 2 h, never simpler), and the cap
+ * keeps a pathological Simplify from recursing. */
+static int g_king_depth = 0;
+
+/* The general King step.  The reflection x -> a+b-x maps [a, b] onto itself,
+ * so for every integrable f
+ *     Integrate[f, {x, a, b}] = (1/2) Integrate[h, {x, a, b}],
+ *     h(x) = f(x) + f(a+b-x),
+ * with no condition on h.  The constant-h case is the classical trick; in
+ * general the identity pays whenever the reflected sum is SIMPLER than f, as
+ * when f's non-elementary part cancels against its reflection:
+ * Cos[x]/(1 + E^x) on [-Pi/2, Pi/2] has h = Cos[x], so the integral is 1
+ * though Cos[x]/(1 + E^x) has no elementary antiderivative.  "Simpler" is
+ * kernels_shrink: Simplify[h] has strictly fewer transcendental kernels, all
+ * of them f's -- the measure that guarantees the recursion terminates.  (The
+ * x g(x) shape, where the reflection lowers a polynomial degree instead, is
+ * integrate_kingreflect_try's.)  The half integral of h is taken by the
+ * ordinary definite cascade; its value is cross-checked against NIntegrate.
+ * Consumes h; f, x, a, b, assumptions are borrowed. */
+static Expr* king_average(Expr* f, Expr* h, Expr* x, Expr* a, Expr* b,
+                          Expr* assumptions) {
+    if (g_king_depth > 0) { expr_free(h); return NULL; }
+    /* an internal probe: a transient 1/0 inside Simplify must not surface */
+    arith_warnings_mute_push();
+    Expr* hs = assumptions ? simp2(h, assumptions) : simp(h);   /* consumes h */
+    arith_warnings_mute_pop();
+    if (!hs) return NULL;
+    if (!contains_symbol(hs, x) || mentions_nonfinite(hs) ||
+        !kernels_shrink(hs, f, x)) {
+        expr_free(hs);
+        return NULL;
+    }
+    Expr* spec = mk_fn3b("List", cp(x), cp(a), cp(b));
+    Expr* call = assumptions
+        ? mk_fn3b("Integrate", hs, spec, mk_fn2("Rule", expr_new_symbol("Assumptions"),
+                                                 cp(assumptions)))
+        : mk_fn2("Integrate", hs, spec);
+    g_king_depth++;
+    Expr* V = eval_take(call);
+    g_king_depth--;
+    if (!V || contains_symbol(V, x) || mentions_nonfinite(V)) {
+        if (V) expr_free(V);
+        return NULL;
+    }
+    Expr* val = Times_(V, Rat_(1, 2));
+    val = assumptions ? simp2(val, assumptions) : simp(val);
+    if (!val || contains_symbol(val, x) || mentions_nonfinite(val)) {
+        if (val) expr_free(val);
+        return NULL;
+    }
+    if (!king_crosscheck_ok(f, x, a, b, val)) { expr_free(val); return NULL; }
+    return val;
+}
+
 /* ---- the method --------------------------------------------------------- */
 
 /* A pole of the integrand strictly inside the finite interval (a,b): King's
@@ -162,6 +273,18 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
 
     /* Decline a non-integrable interior pole (the ordinary integral diverges). */
     if (king_interior_pole(f, x, a, b)) return NULL;
+    /* ...and one the denominator scan cannot see: a pole inside an atomic head
+     * (Tan[x] -- whose reflected sum on [-2, 2] is 0, which made the divergent
+     * Integrate[Tan[x], {x, -2, 2}] "0", the symmetric NIntegrate agreeing) or
+     * inside an argument (E^(1/x)).  When the pole detector places any pole in
+     * (a, b), the integral must be certified absolutely convergent. */
+    {
+        Expr* pl = NULL;
+        bool decided = integrate_nl_interior_poles(f, x, a, b, assumptions, &pl);
+        bool poles = decided && pl->data.function.arg_count > 0;
+        if (pl) expr_free(pl);
+        if (poles && !integrate_absolutely_integrable(f, x, a, b, assumptions)) return NULL;
+    }
 
     /* Numeric-domain precondition.  King is an inherently NUMERIC method (it
      * screens constancy and cross-checks against NIntegrate), so it can only
@@ -195,7 +318,8 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
     Expr* c_at_mid = eval_take(mk_fn2("ReplaceAll", cp(h), mk_fn2("Rule", cp(x), mid)));
     Expr* c = assumptions ? simp2(c_at_mid, assumptions) : simp(c_at_mid);
     if (!c || contains_symbol(c, x) || mentions_nonfinite(c)) {
-        expr_free(h); if (c) expr_free(c); return NULL;
+        if (c) expr_free(c);
+        return king_average(f, h, x, a, b, assumptions);   /* consumes h */
     }
 
     /* Numeric constancy screen: h must agree with c across several interior
@@ -219,8 +343,12 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
         if (fabs(hv - cd) > 1e-6 * (1.0 + fabs(cd))) mismatch = true;
         else agree++;
     }
+    if (mismatch || agree < 3) {
+        expr_free(c);
+        /* Not constant: the general averaging step may still close it. */
+        return mismatch ? king_average(f, h, x, a, b, assumptions) : (expr_free(h), (Expr*)NULL);
+    }
     expr_free(h);
-    if (mismatch || agree < 3) { expr_free(c); return NULL; }
 
     /* I = c (b-a)/2. */
     Expr* half_len = Times_(Plus_(cp(b), Times_(mk_int(-1), cp(a))), Rat_(1, 2));
@@ -259,19 +387,27 @@ Expr* builtin_integrate_king(Expr* res) {
         }
         return NULL;
     }
-    return integrate_king_try(f, x, a, b, as);
+    Expr* r = integrate_king_try(f, x, a, b, as);
+    /* the x g(x) reflection form belongs to the same method */
+    if (!r) r = integrate_kingreflect_try(f, x, a, b, as);
+    return r;
 }
 
 void integrate_king_init(void) {
+    /* a TimeConstrained unwind out of the averaged sub-integral must not leave
+     * the method disabled for the session */
+    tc_register_unwind_counter(&g_king_depth);
     symtab_add_builtin("Integrate`King", builtin_integrate_king);
     symtab_get_def("Integrate`King")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`King",
         "Integrate`King[f, {x, a, b}] evaluates a definite integral by the King "
         "reflection x -> a+b-x: Integrate[f,{x,a,b}] = "
         "(1/2) Integrate[f(x)+f(a+b-x),{x,a,b}].  When the reflected sum "
-        "f(x)+f(a+b-x) is constant c (e.g. 1/(1+Tan[x]^s) over [0,Pi/2], c=1) the "
-        "value is c (b-a)/2.  Constancy is read at the midpoint and screened "
-        "numerically; the result is cross-checked against NIntegrate.  Returns "
-        "unevaluated when the reflected sum is not constant, the interval is not "
-        "finite/numeric, or the check fails.");
+        "h = f(x)+f(a+b-x) is constant c (e.g. 1/(1+Tan[x]^s) over [0,Pi/2], c=1) the "
+        "value is c (b-a)/2; otherwise, when Simplify[h] is simpler than f (it has "
+        "fewer transcendental kernels, all of them f's: Cos[x]/(1+E^x) over "
+        "[-Pi/2,Pi/2] has h = Cos[x]), the value is half the integral of h.  The x g(x) form with g invariant under the "
+        "reflection is included.  Results are cross-checked against NIntegrate.  "
+        "Returns unevaluated when the reflected sum is neither constant nor simpler, "
+        "the interval is not finite/numeric, or the check fails.");
 }
