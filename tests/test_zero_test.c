@@ -1596,6 +1596,24 @@ static void test_branch_cut_straddle_constants(void) {
  * numerically wherever x is in (-1, 3)), abstracted it takes well under one.
  * Identities that need the atoms' values still fall through to the ordinary
  * test, and a non-zero is still FALSE. */
+/* A List is a container, never an opaque atom.  The clause list of a
+ * Piecewise -- D[Floor[g], x] is a Piecewise[{{0, g > Floor[g]}}, ...] -- was
+ * abstracted to one sampled scalar, so every probe printed Piecewise::pairs
+ * (and tripped an enclosing Check) from inside a PossibleZeroQ. */
+static void test_list_is_not_an_atom(void) {
+    assert_eval_eq("Check[PossibleZeroQ[D[Floor[(3 x - Pi)/(2 Pi)], x]], fired]", "True", 0);
+    assert_eval_eq("Check[PossibleZeroQ[Sin[x] Piecewise[{{0, x > Floor[x]}}, Indeterminate]], fired]",
+                   "True", 0);
+    assert_eval_eq("Check[Integrate[Cos[2 x]/(3 - Cos[2 x]), x, Method -> \"DerivativeDivides\"]; ok, fired]",
+                   "ok", 0);
+    assert_eval_eq("Check[Integrate[1/(2 + Sin[3 x]), x, Method -> \"DerivativeDivides\"]; ok, fired]",
+                   "ok", 0);
+    /* the elements are still abstracted one by one */
+    assert_eval_eq("PossibleZeroQ[h[{a, b}] - h[{a, b}]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[h[{a, b}] - h[{a, c}]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[{f[1], 2}[[1]] - f[1]]", "True", 0);
+}
+
 static void test_elliptic_atoms_pretest(void) {
     const char* r =
         "(Sqrt[1 + x^3] EllipticF[ArcSin[Sqrt[(1 + (-1)^(1/3))/(1 + x)]], (1 - I Sqrt[3])/2])/"
@@ -1837,6 +1855,7 @@ int main(void) {
     TEST(test_deep_cancellation_point_is_not_evidence);
     TEST(test_radical_constant_skips_together);
     TEST(test_elliptic_atoms_pretest);
+    TEST(test_list_is_not_an_atom);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
 #endif

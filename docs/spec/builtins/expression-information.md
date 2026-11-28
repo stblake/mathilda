@@ -271,7 +271,12 @@ share one symbol when they have the same head, the same arity, and arguments
 that are *equal as values*, proved by the same procedure. Spelling is not the
 key, so `PossibleZeroQ[f[2 (x + 1)] - f[2 x + 2]]` is `True`, while
 `f[x] - f[y]` and `f[a] - g[a]` stay `False` (v0.6499). The
-internal `zero_test_decide` used by the solvers is unchanged.
+internal `zero_test_decide` used by the solvers is unchanged. A `List` is a
+container, not such a call: its elements are abstracted one by one. (Read as
+opaque, the clause list of a `Piecewise` -- `D[Floor[g], x]` is
+`Piecewise[{{0, g > Floor[g]}}, Indeterminate]` -- became one sampled scalar,
+and every sample printed `Piecewise::pairs` from inside a `PossibleZeroQ`,
+tripping an enclosing `Check`; fixed 2026-11-28.)
 
 **The exact rational stage runs only on rational functions (v0.6758).** The
 `Together` ∘ `Cancel` normalisation decides an expression only when it is a

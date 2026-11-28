@@ -3613,6 +3613,12 @@ static bool pzq_opaque_call(const Expr* e) {
     if (h->type != EXPR_SYMBOL) return true;
     const char* nm = h->data.symbol.name;
     if (nm == SYM_Complex || nm == SYM_Rational) return false;
+    /* A List is a container, not a quantity: its elements are abstracted (or
+     * sampled) one by one.  Read as opaque, the clause list of a Piecewise --
+     * D[Floor[g]] is Piecewise[{{0, g > Floor[g]}}, Indeterminate] -- became one
+     * scalar atom, so every sample built Piecewise[0.838] and printed
+     * Piecewise::pairs out of a PossibleZeroQ the user never called. */
+    if (nm == SYM_List) return false;
     SymbolDef* d = symtab_lookup(nm);
     if (!d) return true;
     return d->builtin_func == NULL && !(d->attributes & ATTR_NUMERICFUNCTION);
