@@ -271,6 +271,14 @@ static void test_hn_machine_surfaces(void) {
     assert_eval_eq("Abs[HarmonicNumber[10, 2.5] - N[HarmonicNumber[10, 5/2], 30]] < 10^-15", "True", 0);
     assert_eval_eq("Normal[HarmonicNumber[NDArray[{0.3, 0.7}], 2.5]] === "
                    "{HarmonicNumber[0.3, 2.5], HarmonicNumber[0.7, 2.5]}", "True", 0);
+    /* a negative integer n is a pole for Re r > 0, machine or N (the exact
+     * call stays unevaluated, as HarmonicNumber[-2] does); for r <= 0 the
+     * value is finite */
+    assert_eval_eq("{HarmonicNumber[-2., 2.5], N[HarmonicNumber[-2, 5/2]], HarmonicNumber[-2, 2.5], "
+                   "HarmonicNumber[-3., 2], HarmonicNumber[-2.], HarmonicNumber[-2, 5/2]}",
+                   "{ComplexInfinity, ComplexInfinity, ComplexInfinity, ComplexInfinity, ComplexInfinity, "
+                   "HarmonicNumber[-2, 5/2]}", 0);
+    assert_eval_eq("NumberQ[HarmonicNumber[-3., -1.5]] && HarmonicNumber[-2, -1] == 1", "True", 0);
     /* r <= 0 keeps the analytic route */
     assert_eval_eq("Abs[HarmonicNumber[2.5, -1.5] - N[HarmonicNumber[5/2, -3/2], 30]] < 10^-13", "True", 0);
 }

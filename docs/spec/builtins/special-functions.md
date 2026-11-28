@@ -1329,6 +1329,13 @@ Behaviour:
 
 HarmonicNumber[0., r] is 0. for every order (the empty sum). FunctionExpand[HarmonicNumber[n]] = EulerGamma + PolyGamma[0, 1 + n].
 
+**Poles.** A negative integer `n` is a pole of `H_n^(r)` for `Re r > 0` (the
+term `(k + n)^-r` at `k = -n`): an inexact call is `ComplexInfinity`
+(`HarmonicNumber[-2., 2.5]`, `N[HarmonicNumber[-2, 5/2]]`, as `HarmonicNumber[-2.]`
+already was), the exact call stays unevaluated (as `HarmonicNumber[-2]` does). The
+`Zeta[r] - Zeta[r, n + 1]` reduction gave `-1.` there, because `Zeta[r, a]` at a
+non-positive integer `a` skips that term. For `Re r <= 0` the value is finite.
+
 **Machine surfaces of `HarmonicNumber[n, r]`.** A machine-real call (real `n > -1`,
 real order `0 < r <= 1000`) goes to one helper, `sf_machine_harmonic2`, shared by
 the scalar call, the packed / `NDArray` binary kernel and `Compile[]` (scalar and

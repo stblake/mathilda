@@ -292,7 +292,32 @@ static Expr* hn_faulhaber(const Expr* n, int64_t m) {
  *   else   : N[ Zeta[r] - Zeta[r, n+1] ]
  * Precision is taken from the inexact inputs (machine unless an MPFR argument
  * raises it).  `n`, `r` are borrowed. */
+static bool hn_true(Expr* call);
+
+/* n a negative integer VALUE (exact, machine or arbitrary precision). */
+static bool hn_negative_integer(const Expr* n) {
+    if (n->type == EXPR_INTEGER) return n->data.integer < 0;
+    if (n->type == EXPR_BIGINT)  return mpz_sgn(n->data.bigint) < 0;
+    if (n->type == EXPR_REAL)    return n->data.real < 0.0 && n->data.real == floor(n->data.real);
+#ifdef USE_MPFR
+    if (n->type == EXPR_MPFR)    return mpfr_sgn(n->data.mpfr) < 0 && mpfr_integer_p(n->data.mpfr);
+#endif
+    return false;
+}
+
 static Expr* hn_numeric(const Expr* n, const Expr* r) {
+    /* A negative integer n is a pole of H_n^(r) = Zeta[r] - Zeta[r, n + 1] for
+     * Re r > 0: the term (k + n)^-r of k = -n is 0^-r.  The reduction cannot be
+     * used there, because Zeta[r, a] at a non-positive integer a skips that
+     * term (HarmonicNumber[-2., 2.5] came out -1.); the order-1 digamma form
+     * already gives ComplexInfinity (HarmonicNumber[-2.]).  For Re r <= 0 the
+     * term is 0^|r|, finite, and the reduction stands. */
+    if (hn_negative_integer(n) &&
+        hn_true(expr_new_function(expr_new_symbol(SYM_Greater),
+                    (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Re),
+                                   (Expr*[]){ expr_copy((Expr*)r) }, 1),
+                               expr_new_integer(0) }, 2)))
+        return expr_new_symbol(SYM_ComplexInfinity);
     /* H_0^(r) is the empty sum for every order: an inexact zero n gives
      * that zero, not the rounding residue of Zeta[r] - Zeta[r, 1]
      * (HarmonicNumber[0., 2] was -2.2*^-16, HarmonicNumber#2). */
