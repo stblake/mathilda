@@ -628,6 +628,14 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   - **further special-function asymptotics** — Erfc, the incomplete `Gamma[s, z]`,
     small-argument `BesselY`, and the full Stirling `Gamma[z]` (rewritten to an
     explicit power/exp form, never routed through `Series`).
+    `Gamma[s, z]` is expanded both as `z -> Infinity` in any direction off the
+    negative real axis (`Gamma[-1, I x]` at `x -> Infinity` is `0`) and as
+    `z -> 0` for exact rational `s` — through its singular and constant terms,
+    `Gamma[s] - Sum (-1)^k z^(s+k)/(k! (s+k))`, or for `s = -n` the logarithmic
+    `(-1)^n/n! (PolyGamma[0, n + 1] - Log[z]) - Sum_(k != n) ...` (DLMF 8.7.3,
+    8.4.15). That is the lower endpoint of the tables' antiderivatives of
+    `Cos[x]/x^(n+1)`: `Integrate[(1 - Cos[x])/x^2, {x, 0, Infinity}] = Pi/2`,
+    `Integrate[(1 - Cos[x^2])/x^3, {x, 0, Infinity}] = Pi/4`.
   - domain facts imply signs (`Element[n, PositiveIntegers]` gives `n > 0`), and
     the pre-existing `Assumptions -> Abs[B] R c` power dispatch (`|B| < 1 -> 0`,
     `|B| > 1 -> ComplexInfinity`, `|B| == 1 -> Indeterminate`) is unchanged.

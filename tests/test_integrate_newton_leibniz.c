@@ -93,6 +93,31 @@ static void test_proper(void) {
 /* ------------------------------------------------------------------ */
 /* 3. Improper integrals: one-sided limits, infinite bounds.            */
 /* ------------------------------------------------------------------ */
+/* Antiderivatives in incomplete Gamma[-n, c x] (the tables' form for
+ * Cos[x]/x^(n+1)): Newton-Leibniz needs their limits at 0, where the poles of
+ * the Gamma terms cancel the integrand's own and their logarithms leave the
+ * constant, and at Infinity along I x.  Integrate[(1 - Cos[x^2])/x^3, {x, 0,
+ * Infinity}] was Pi/4 until DerivativeDivides closed its Cos[x^2]/x^3 piece
+ * over u = x^2 (v0.6796), which handed the Gamma form to Limit, which had no
+ * series for Gamma[s, z] at z = 0. */
+static void test_nl_incomplete_gamma_endpoints(void) {
+    check_eq("Integrate[(1 - Cos[x^2])/x^3, {x, 0, Infinity}]", "1/4 Pi");
+    check_eq("Integrate[(1 - Cos[x])/x^2, {x, 0, Infinity}]",   "1/2 Pi");
+    check_eq("Integrate[(1 - Cos[2 x^2])/x^3, {x, 0, Infinity}]", "1/2 Pi");
+    /* = Cos[1] + SinIntegral[1] - 1 = 0.4863853762... (NIntegrate agrees);
+     * not num_match: N does not yet evaluate Gamma[-1., I] */
+    check_eq("Integrate[(1 - Cos[x])/x^2, {x, 0, 1}]",
+             "-1 + 1/2 Pi + 1/2 (-I Gamma[-1, -I] + I Gamma[-1, I])");
+    /* the endpoint limits themselves */
+    check_eq("Limit[1/2 (I Gamma[-1, -I x] - I Gamma[-1, I x]) + 1/x, x -> 0, "
+             "Direction -> \"FromAbove\"]", "1/2 Pi");
+    check_eq("Limit[1/2 (I Gamma[-1, -I x] - I Gamma[-1, I x]), x -> Infinity]", "0");
+    check_eq("Limit[Gamma[0, x] + Log[x], x -> 0]", "-EulerGamma");
+    check_eq("Limit[Gamma[-2, x] - 1/(2 x^2) + 1/x + Log[x]/2, x -> 0]",
+             "1/4 (3 - 2 EulerGamma)");
+    check_eq("Limit[Gamma[1/2, x], x -> 0]", "Sqrt[Pi]");
+}
+
 static void test_improper(void) {
     /* Integrable endpoint singularity of the integrand. */
     check_eq("Integrate[1/Sqrt[x], {x, 0, 1}]",         "2");
@@ -406,6 +431,7 @@ int main(void) {
     TEST(test_detector);
     TEST(test_proper);
     TEST(test_improper);
+    TEST(test_nl_incomplete_gamma_endpoints);
     TEST(test_divergent);
     TEST(test_reversed_limits);
     TEST(test_continuous_periodic);

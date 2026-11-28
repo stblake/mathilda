@@ -3613,7 +3613,101 @@ static Expr* sfa_erfc(Expr* f, LimitCtx* ctx) {
     return sfa_series_rewrite(f, ctx, e, z);
 }
 
-/* #40: incomplete Gamma[s, z] ~ z^(s-1) Exp[-z] as z -> +Infinity. */
+/* True when the limit `lz` of an argument z is an infinity off the negative
+ * real axis: +Infinity, or DirectedInfinity[d] with d not a negative real.
+ * The incomplete Gamma's asymptotic series holds for |Arg z| < 3 Pi/2, so
+ * z = I x (Gamma[-1, I x], the antiderivative of Cos[x]/x^2) qualifies. */
+static bool sfa_infinity_off_negative_axis(Expr* lz) {
+    if (!lz) return false;
+    if (is_infinity_sym(lz)) return true;
+    if (!is_directed_infinity(lz) || lz->data.function.arg_count != 1) return false;
+    Expr* d = lz->data.function.args[0];
+    /* d numeric and not (Im d == 0 && Re d < 0) */
+    Expr* q = simp(mk_fn2("And", mk_fn1("NumericQ", expr_copy(d)),
+        mk_fn1("Not", mk_fn2("And",
+            mk_fn2("Equal", mk_fn1("Im", expr_copy(d)), mk_int(0)),
+            mk_fn2("Less", mk_fn1("Re", expr_copy(d)), mk_int(0))))));
+    bool ok = q && is_sym(q, "True");
+    if (q) expr_free(q);
+    return ok;
+}
+
+/* #40b: incomplete Gamma[s, z] as z -> 0, s an exact rational (DLMF 8.7.3 and,
+ * for s = -n, 8.4.15 with 8.7.3's n-th term replaced by its logarithm):
+ *
+ *   s not in {0, -1, -2, ...}:  Gamma[s, z] = Gamma[s] - Sum_k (-1)^k z^(s+k)/(k! (s+k))
+ *   s = -n:                     Gamma[-n, z] = (-1)^n/n! (PolyGamma[0, n + 1] - Log[z])
+ *                                              - Sum_{k != n} (-1)^k z^(k-n)/(k! (k-n))
+ *
+ * kept through the singular and constant terms, with the remainder of the
+ * first dropped one.  Gamma[-n, c x] is what the integral tables give for
+ * Cos[x]/x^(n+1) and Sin[x]/x^(n+1) (1/2 (I Gamma[-1, -I x] - I Gamma[-1, I x])
+ * for Cos[x]/x^2), so without this Newton-Leibniz could not take the lower
+ * endpoint of Integrate[(1 - Cos[x])/x^2, {x, 0, Infinity}]: the poles of the
+ * two Gamma terms cancel the 1/x, their logarithms leave -Pi/2. */
+static Expr* sfa_incomplete_gamma_zero(Expr* f, LimitCtx* ctx) {
+    if (is_divergent(ctx->point)) return NULL;
+    Expr* e = find_fn_subterm(f, "Gamma", 2, ctx->x);
+    if (!e) return NULL;
+    Expr* s = e->data.function.args[0];
+    Expr* z = e->data.function.args[1];
+    if (free_of(z, ctx->x)) return NULL;
+    int64_t sn, sd;
+    if (s->type == EXPR_INTEGER) { sn = s->data.integer; sd = 1; }
+    else if (head_is(s, SYM_Rational) && s->data.function.args[0]->type == EXPR_INTEGER
+             && s->data.function.args[1]->type == EXPR_INTEGER) {
+        sn = s->data.function.args[0]->data.integer;
+        sd = s->data.function.args[1]->data.integer;
+    } else return NULL;
+    if (sd <= 0 || sn < -64 || sn > 64 * sd) return NULL;   /* a term count, not a bignum */
+    LimitCtx sl = *ctx; sl.depth += 1;
+    Expr* zc = expr_copy(z);
+    Expr* lz = compute_limit(zc, &sl); expr_free(zc);
+    bool zzero = lz && is_lit_zero(lz);
+    if (lz) expr_free(lz);
+    if (!zzero) return NULL;
+    Expr* approx;
+    int64_t kmax;                        /* last kept power index */
+    if (sd == 1 && sn <= 0) {
+        int64_t n = -sn;
+        Expr* nfact = simp(mk_fn1("Factorial", mk_int(n)));
+        approx = mk_times(simp(mk_fn2("Times", mk_int(n % 2 ? -1 : 1),
+                                      mk_fn2("Power", nfact, mk_int(-1)))),
+                          mk_fn2("Plus", mk_fn2("PolyGamma", mk_int(0), mk_int(n + 1)),
+                                 mk_neg(mk_fn1("Log", expr_copy(z)))));
+        for (int64_t k = 0; k < n; k++) {
+            /* - (-1)^k z^(k-n) / (k! (k-n)) */
+            Expr* kf = simp(mk_fn1("Factorial", mk_int(k)));
+            Expr* coef = simp(mk_fn2("Times", mk_int(k % 2 ? 1 : -1),
+                mk_fn2("Power", mk_fn2("Times", kf, mk_int(k - n)), mk_int(-1))));
+            approx = mk_fn2("Plus", approx,
+                            mk_times(coef, mk_fn2("Power", expr_copy(z), mk_int(k - n))));
+        }
+        kmax = n;
+    } else {
+        /* keep every k with s + k <= 0, and k = 0 always */
+        kmax = 0;
+        while ((sn + kmax * sd) < 0) kmax++;
+        if (kmax > 64) return NULL;
+        approx = mk_fn1("Gamma", expr_copy(s));
+        for (int64_t k = 0; k <= kmax; k++) {
+            Expr* sk = simp(mk_fn2("Plus", expr_copy(s), mk_int(k)));
+            Expr* kf = simp(mk_fn1("Factorial", mk_int(k)));
+            Expr* coef = simp(mk_fn2("Times", mk_int(k % 2 ? 1 : -1),
+                mk_fn2("Power", mk_fn2("Times", kf, expr_copy(sk)), mk_int(-1))));
+            approx = mk_fn2("Plus", approx,
+                            mk_times(coef, mk_fn2("Power", expr_copy(z), sk)));
+        }
+    }
+    approx = simp(approx);
+    /* the first dropped term is of order z^(s + kmax + 1) */
+    Expr* rem = simp(mk_fn2("Power", expr_copy(z),
+                            mk_fn2("Plus", expr_copy(s), mk_int(kmax + 1))));
+    return sfa_finish(f, ctx, e, approx, rem);
+}
+
+/* #40: incomplete Gamma[s, z] ~ z^(s-1) Exp[-z] as z -> Infinity, in any
+ * direction off the negative real axis (DLMF 8.11.2, |Arg z| < 3 Pi/2). */
 static Expr* sfa_incomplete_gamma(Expr* f, LimitCtx* ctx) {
     if (!is_infinity_sym(ctx->point)) return NULL;
     Expr* e = find_fn_subterm(f, "Gamma", 2, ctx->x);
@@ -3624,7 +3718,7 @@ static Expr* sfa_incomplete_gamma(Expr* f, LimitCtx* ctx) {
     LimitCtx sl = *ctx; sl.depth += 1;
     Expr* zc = expr_copy(z);
     Expr* lz = compute_limit(zc, &sl); expr_free(zc);
-    bool zpos = lz && is_infinity_sym(lz);
+    bool zpos = sfa_infinity_off_negative_axis(lz);
     if (lz) expr_free(lz);
     if (!zpos) return NULL;
     /* z^(s-1) Exp[-z] (1 + (s-1)/z): the leading factor z^(s-1) Exp[-z] is kept
@@ -3746,6 +3840,7 @@ static Expr* layer_special_fn_asymptotic(Expr* f, LimitCtx* ctx) {
     if ((r = sfa_bessel(f, ctx)))            return r;
     if ((r = sfa_erfc(f, ctx)))              return r;
     if ((r = sfa_incomplete_gamma(f, ctx)))  return r;
+    if ((r = sfa_incomplete_gamma_zero(f, ctx))) return r;
     if ((r = sfa_bessely(f, ctx)))           return r;
     return NULL;
 }
