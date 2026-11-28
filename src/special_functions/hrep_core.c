@@ -893,7 +893,9 @@ static bool verify_cert(const Expr* f0, Expr* const* a0, int p, Expr* const* b0,
     bool ok = true;
     const int64_t wn[2] = { 1, -1 }, wd[2] = { 7, 5 };
     for (int k = 0; k < 2 && ok; k++) {
-        Expr* at = hr_subst(diff, HR_W, make_rational(wn[k], wd[k]));
+        Expr* wk = make_rational(wn[k], wd[k]);
+        Expr* at = hr_subst(diff, HR_W, wk);   /* hr_subst borrows its value */
+        expr_free(wk);
         /* |diff| < 10^-20, as an exact comparison of the 30-digit value */
         Expr* test = ev(mk2(SYM_Less,
             mk1(SYM_Abs, mk2(SYM_N, at, expr_new_integer(30))),
