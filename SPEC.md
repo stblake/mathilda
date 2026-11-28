@@ -544,7 +544,12 @@ fails on a head that has newly fallen out, and reports one that has been fixed
 so the line can be deleted. A gate that fails on its whole standing backlog
 from the day it lands stops being read within a week.
 
-The makefile auto-discovers `src/*.c`. GMP-ECM is linked by default when the
+The makefile auto-discovers `src/*.c`. Headers are tracked by the `.d` files and
+the build configuration by `.build-flags` (the effective `CC`/`CFLAGS`/`LDFLAGS`,
+rewritten only when it changes): every object depends on it, so a changed
+`USE_*`/`-D` setting, or a feature probe that fails on one run, rebuilds the whole
+tree instead of linking objects of two configurations. `make UP_VALUES=0` followed
+by a bare `make` is therefore safe. GMP-ECM is linked by default when the
 system library is present (`USE_ECM=1`, autodetected); install it with
 `brew install gmp-ecm` (macOS) or `sudo apt install libecm-dev` (Debian/Ubuntu),
 or build without it via `make USE_ECM=0`.

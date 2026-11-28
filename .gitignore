@@ -103,3 +103,5 @@ benchmarks/261-compact-integrals-x4/candidates.tsv
 benchmarks/261-compact-integrals-x4/report/*
 !benchmarks/261-compact-integrals-x4/report/report.pdf
 benchmarks/257-compact-integrals/REPORT-partial.md
+/.build-flags
+/.build-flags.tmp

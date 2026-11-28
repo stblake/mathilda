@@ -181,6 +181,42 @@ static void test_methods(void) {
     check("FactorInteger[2^64 + 1, Method -> Automatic]", "{{274177, 1}, {67280421310721, 1}}");
 }
 
+/* ---- Backend coherence: GMP-ECM's ECM and p+1 actually run ----
+ * fi_ecm.c picks its backend at compile time (GMP-ECM, else FLINT, else
+ * native).  An incremental build once kept an fi_ecm.o compiled under
+ * -DNO_ECM behind objects and a link line that had GMP-ECM, so the binary
+ * reported ECM 7.0.7 while FactorInteger ran FLINT's ECM, which ignores
+ * "Sigma": both reproducers below came back unsplit with FactorInteger::nofac.
+ * The makefile now records its flags in .build-flags, which every object
+ * depends on; this pins the visible symptom.  The first check asserts that
+ * fi_ecm.o was built with the configuration this file was built with. */
+static void test_ecm_backend(void) {
+#ifndef NO_ECM
+    if (!fi_have_gmp_ecm()) {
+        printf("FAIL: fi_ecm.o was compiled without GMP-ECM in a GMP-ECM build\n");
+        failures++;
+    }
+    /* Suyama sigma 18 at B1 = 11000 finds the 20-digit factor in one curve
+     * (Method -> spec and the FactorInteger`ECM entry point alike). */
+    check("p20 = NextPrime[4 10^19 + 1]; c80 = NextPrime[10^80 + 12345]; "
+          "Length[FactorInteger[p20 c80, Method -> {\"ECM\", \"B1\" -> 11000, "
+          "\"Curves\" -> 1, \"Sigma\" -> 18}]]", "2");
+    check("Length[FactorInteger`ECM[p20 c80, \"B1\" -> 11000, \"Curves\" -> 1, \"Sigma\" -> 18]]",
+          "2");
+    /* Williams p+1 on a factor whose p+1 is 59-smooth (p-1 is not). */
+    check("L = LCM @@ Range[60]; q = NextPrime[10^40]; pp = 5 L - 1; "
+          "FactorInteger[pp q, Method -> {\"WilliamsPPlus1\", \"B1\" -> 100}]",
+          "{{48453560823886158504563999, 1}, {10000000000000000000000000000000000000121, 1}}");
+    check("FactorInteger`WilliamsPPlus1[pp q, \"B1\" -> 100] == "
+          "{{48453560823886158504563999, 1}, {10000000000000000000000000000000000000121, 1}}",
+          "True");
+    /* ... and through p-1 when every seed's discriminant is a residue. */
+    check("FactorInteger[(2 L + 1) q, Method -> {\"WilliamsPPlus1\", \"B1\" -> 100}]",
+          "{{19381424329554463401825601, 1}, {10000000000000000000000000000000000000121, 1}}");
+    check("ClearAll[p20, c80, L, q, pp]", "Null");
+#endif
+}
+
 /* ---- Contract over shapes and sizes, per method ---- */
 static void test_contract(void) {
     static const char* ns[] = {
@@ -736,6 +772,7 @@ int main(void) {
     test_partial();
     test_gaussian();
     test_methods();
+    test_ecm_backend();
     test_contract();
     test_serial_stream();
     test_messages();

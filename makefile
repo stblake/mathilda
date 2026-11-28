@@ -687,6 +687,27 @@ ifeq ($(USE_FFTW), 1)
   endif
 endif
 
+# --- Build-configuration stamp ------------------------------------------------
+# The .d files track headers, not flags: an object is "up to date" whenever it is
+# newer than its source and headers, whatever -D flags it was compiled with. The
+# feature probes above (GMP-ECM, FLINT, MPFR, LAPACK, ...) choose those flags
+# afresh on every `make`, and a probe can fail transiently (a full /tmp, a
+# compiler killed under load), so one build can compile the files it happens to
+# touch with -DNO_ECM while the rest of the tree, and the link line, keep ECM.
+# The result is a binary of two configurations. That shipped: fi_ecm.o compiled
+# once under -DNO_ECM (its FLINT fallback ignores "Sigma" and never split the
+# FactorInteger ECM / WilliamsPPlus1 tutorial inputs) and sat behind every later
+# incremental build, which bisected to an unrelated commit. The same trap caught
+# a manual `make UP_VALUES=0` followed by a bare `make`.
+#
+# So the effective toolchain and flags are recorded in BUILD_FLAGS_FILE, which
+# every object and link target depends on. The FORCE rule rewrites it only when
+# its content changes (cmp, then mv), so an unchanged configuration leaves the
+# timestamp alone and rebuilds nothing, and a changed one rebuilds everything.
+# (The rule itself is below the %.o rule, so it is not the default goal.)
+BUILD_FLAGS_FILE = .build-flags
+BUILD_FLAGS = CC=$(CC) CFLAGS=$(CFLAGS) LDFLAGS=$(LDFLAGS) EXTRA_LIBS=$(EXTRA_LIBS)
+
 SRC_DIR = src
 SRC = $(wildcard $(SRC_DIR)/*.c) $(wildcard $(SRC_DIR)/solve/*.c) $(wildcard $(SRC_DIR)/list/*.c) $(wildcard $(SRC_DIR)/ml/*.c) $(wildcard $(SRC_DIR)/linalg/*.c) $(wildcard $(SRC_DIR)/numbertheory/*.c) $(wildcard $(SRC_DIR)/numbertheory/factorinteger/*.c) $(wildcard $(SRC_DIR)/poly/*.c) $(wildcard $(SRC_DIR)/poly/ffield/*.c) $(wildcard $(SRC_DIR)/simp/*.c) $(wildcard $(SRC_DIR)/stats/*.c) $(wildcard $(SRC_DIR)/calculus/*.c) $(wildcard $(SRC_DIR)/sum/*.c) $(wildcard $(SRC_DIR)/product/*.c) $(wildcard $(SRC_DIR)/special_functions/*.c) $(wildcard $(SRC_DIR)/compile/*.c) $(wildcard $(SRC_DIR)/numerical_calculus/*.c) $(wildcard $(SRC_DIR)/numerical_roots/*.c) $(wildcard $(SRC_DIR)/graphics/*.c) $(wildcard $(SRC_DIR)/graph/*.c) $(wildcard $(SRC_DIR)/strings/*.c) $(wildcard $(SRC_DIR)/strings/regex/*.c) $(wildcard $(SRC_DIR)/io/*.c) $(wildcard $(SRC_DIR)/bitwise/*.c) $(wildcard $(SRC_DIR)/sparse/*.c) $(wildcard $(SRC_DIR)/experimental/feyncalc/*.c) $(wildcard $(SRC_DIR)/term/*.c)
 ifneq ($(USE_GRAPHICS), 1)
@@ -733,8 +754,8 @@ ld_uniq_first = $(if $(1),$(firstword $(1)) $(call ld_uniq_first,$(filter-out $(
 ld_uniq_last  = $(call ld_reverse,$(call ld_uniq_first,$(call ld_reverse,$(1))))
 LDFLAGS_DEDUP  = $(filter-out -l%,$(LDFLAGS)) $(call ld_uniq_last,$(filter -l%,$(LDFLAGS)))
 
-$(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
+$(TARGET): $(OBJ) $(BUILD_FLAGS_FILE)
+	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
 
 # ---------------------------------------------------------------------------
 # Static library for embedding the kernel in-process (mobile hosts, FFI tests).
@@ -800,7 +821,7 @@ else
   SHLIB_LDFLAGS  = -shared -Wl,-soname,$(SHLIB) -Wl,--no-undefined
 endif
 
-$(SHLIB): $(LIB_OBJ)
+$(SHLIB): $(LIB_OBJ) $(BUILD_FLAGS_FILE)
 	$(CC) $(CFLAGS) $(SHLIB_LDFLAGS) -o $@ $(LIB_OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
 ifdef SHLIB_DEVLINK
 	ln -sf $(SHLIB) $(SHLIB_DEVLINK)
@@ -812,11 +833,19 @@ lib: libmathilda.a $(SHLIB)
 # includes; -MP adds a phony target for each header so deleting a header does
 # not break the build with a "no rule to make target" error. The .d files are
 # consumed by the `-include $(DEP)` line below.
-$(SRC_DIR)/%.o: $(SRC_DIR)/%.c
+$(SRC_DIR)/%.o: $(SRC_DIR)/%.c $(BUILD_FLAGS_FILE)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
+$(BUILD_FLAGS_FILE): FORCE
+	@printf '%s\n' '$(subst ','\'',$(BUILD_FLAGS))' > $@.tmp; \
+	 if cmp -s $@.tmp $@; then rm -f $@.tmp; \
+	 else if [ -f $@ ]; then echo "build configuration changed; rebuilding every object"; fi; \
+	      mv -f $@.tmp $@; fi
+FORCE:
+.PHONY: FORCE
+
 clean:
-	rm -f $(OBJ) $(DEP) $(TARGET)
+	rm -f $(OBJ) $(DEP) $(TARGET) $(BUILD_FLAGS_FILE)
 	rm -f libmathilda.a $(SHLIB) $(SHLIB_DEVLINK) $(SHLIB_IMPLIB)
 	rm -rf *.dSYM
 	# Sweep the whole src tree, not just the current source list, so objects and
