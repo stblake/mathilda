@@ -860,7 +860,8 @@ over a span past the direct budget is best split at the spike.
 For infinite sums `VerifyConvergence -> True` runs a tail ratio test; a clearly
 divergent sum (`|a_{k+1}/a_k| > 1`) yields `NSum::div` and `ComplexInfinity`.
 The test is deliberately blind to ratios → 1, so (like the reference) it does not
-detect the divergence of `Σ 1/k` or `Σ 1/Prime[n]`.  This is a genuine
+detect the divergence of `Σ 1/k` (an arithmetic summand such as `Σ 1/Prime[n]`
+is decided symbolically instead, see *Arithmetic summands* below).  This is a genuine
 limitation, not an oversight: at the convergence *boundary* (terms → 0 with
 `a_{k+1}/a_k → 1`) convergence is undecidable from finitely many samples — the
 Cauchy-condensation terms of the divergent `Σ 1/(n ln n)` (ratio → 0.941 per
@@ -873,11 +874,42 @@ value; when the extrapolation has not stabilised the `NSum::accgl` /
 accelerated value (e.g. `NSum[2^i, {i,0,Infinity}]` gives the Shanks value
 `-1`).
 
+### Arithmetic summands
+
+A summand built from `Prime[k]`, `PrimePi[k]`, `EulerPhi[k]`, `DivisorSigma[a, k]`
+(real `a`), `MangoldtLambda[k]`, `PrimeOmega[k]`, `PrimeNu[k]`, `MoebiusMu[k]` or
+`LiouvilleLambda[k]` that no closed form above takes (the Dirichlet series, the
+prime-zeta route) has its convergence **decided before anything is extrapolated**,
+by comparison with a smooth series whose verdict comes from `Sum`'s growth test
+(absolute convergence, the term test, or the divergence of a one-signed series):
+
+- `Prime[k] ~ k Log[k]` and `PrimePi[k] ~ k/Log[k]` are substituted (limit
+  comparison): `1/Prime[k]` (`Σ 1/p`) diverges, `1/(Prime[k] Log[Prime[k]])`
+  (`~ 1/(k Log[k]^2)`) and `1/(Prime[k] Log[Prime[k]]^2)` converge;
+- a nonnegative `A(k)` with a known summatory asymptotic, as one factor `A(k) h(k)`
+  of a power-log weight `h`, is replaced by its mean value (partial summation):
+  `EulerPhi -> k`, `DivisorSigma[a, .] -> k^a` (`a > 0`), `Log[k]` (`a = 0`), `1`
+  (`a < 0`), `MangoldtLambda -> 1`, so `EulerPhi[k]/k^2` and `DivisorSigma[0, k]/k`
+  diverge and `DivisorSigma[0, k]/(k Log[k]^3)` converges;
+- `PrimeOmega` and `PrimeNu` are bounded by `1 <= A <= Log[k]/Log[2]`;
+- `MoebiusMu` / `LiouvilleLambda` times `h ~ k^a Log[k]^b`: convergent for
+  `a <= -1` (for `a = -1` by the prime number theorem with its error term),
+  divergent for `a > -1/2` and for `a = -1/2, b >= 0`; `-1 < a < -1/2` is the
+  Riemann hypothesis and stays undecided.
+
+A proven divergence gives `NSum::div` and `ComplexInfinity`.  An undecided one
+(`MoebiusMu[k]/k^(3/4)`, an arithmetic head with another argument, two in one
+term) gives `NSum::conv` and the call stays unevaluated: a partial-sum
+extrapolation of a non-smooth summand is no evidence of convergence.
+`VerifyConvergence -> False` skips the test.  (`NSum[1/Prime[k], ...]` used to
+return `2.41` with only `NSum::accgl`.)
+
 ### Messages
 
 | Message | When |
 |---------|------|
 | `NSum::div`  | The sum does not appear to converge (returns `ComplexInfinity`). |
+| `NSum::conv` | The convergence of an arithmetic summand could not be established; unevaluated. |
 | `NSum::ncvg` | The extrapolation did not converge (try more `NSumExtraTerms` or higher `WorkingPrecision`). |
 | `NSum::nnum` | The summand did not evaluate to a number at a term. |
 | `NSum::badopt` | Invalid option value. |

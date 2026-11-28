@@ -409,6 +409,7 @@ extern const char* SYM_LiouvilleLambda;
 extern const char* SYM_MangoldtLambda;
 extern const char* SYM_PrimeOmega;
 extern const char* SYM_PrimeNu;
+extern const char* SYM_PrimePi;
 extern const char* SYM_PrimePowerQ;
 extern const char* SYM_List;
 extern const char* SYM_Listable;

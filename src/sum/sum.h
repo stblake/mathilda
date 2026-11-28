@@ -39,6 +39,34 @@ typedef enum {
 SumConvergence sum_series_convergence(Expr* f, Expr* k);
 ProductConvergence product_convergence(Expr* f, Expr* k);
 
+/*
+ * The asymptotic growth |t_k| ~ C geo^k k^ad Log[k]^lg of an evaluated term,
+ * as the growth test reads it (products and real powers of polynomials, of
+ * logarithms of such factors, c^(a k + b), a bounded Sin / Cos of a linear
+ * argument, and sums with one strictly dominant term).  False when the term
+ * has another shape.
+ */
+typedef struct {
+    double ad, lg;      /* algebraic and logarithmic orders        */
+    double geo;         /* |c| of a geometric factor c^k (1: none) */
+    bool alt;           /* a (-1)^k factor                          */
+    bool osc;           /* a bounded non-decaying oscillation       */
+} SumGrowth;
+
+bool sum_term_growth(Expr* f, Expr* k, SumGrowth* g);
+
+/*
+ * Convergence of Sum[f, {k, ., Infinity}] decided from the growth alone, in
+ * the form a COMPARISON argument may use: YES only for absolute convergence,
+ * NO when the terms do not tend to 0 or f is eventually of one sign and its
+ * series diverges.  A Plus is decided term by term (all YES -> YES, one NO
+ * among YES -> NO).  For a caller that compares a summand it cannot read
+ * directly (f(Prime[k]), an arithmetic function times a smooth weight) with
+ * this smooth model: conditional convergence (Leibniz, Dirichlet) needs a
+ * monotonicity that does not transfer through the comparison.
+ */
+SumConvergence sum_comparison_convergence(Expr* f, Expr* k);
+
 void sum_init(void);
 
 #endif

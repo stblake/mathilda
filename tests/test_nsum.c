@@ -575,6 +575,97 @@ static void test_prime_zeta(void) {
     free(s);
 }
 
+/* Convergence of an arithmetic summand, decided by comparison before anything
+ * is extrapolated (ns_arith_convergence).  sum 1/p diverges like log log x and
+ * came back as 2.41 with only NSum::accgl.  Prime[k] ~ k Log[k] makes
+ * f(Prime[k]) limit-comparable with f(k Log[k]); an arithmetic factor with a
+ * known summatory asymptotic is replaced by its mean value (partial
+ * summation); MoebiusMu by the prime number theorem and M(x) != o(Sqrt[x]). */
+static bool nsum_check_is(const char* call, const char* msg, const char* want) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Quiet[Check[%s, w18msg, %s]]", call, msg);
+    char* s = eval_str(buf);
+    bool ok = strcmp(s, want) == 0;
+    if (!ok) fprintf(stderr, "  %s -> %s (want %s)\n", call, s, want);
+    free(s);
+    return ok;
+}
+
+static void test_arithmetic_convergence(void) {
+    /* proven divergent: NSum::div, never a number */
+    const char* divergent[] = {
+        "NSum[1/Prime[k], {k, 1, Infinity}]",
+        "NSum[1/Prime[k] + 1/k^2, {k, 1, Infinity}]",
+        "NSum[1/(Prime[k] - Log[Prime[k]]), {k, 1, Infinity}]",
+        "NSum[1/PrimePi[k], {k, 2, Infinity}]",
+        "NSum[EulerPhi[k]/k^2, {k, 1, Infinity}]",
+        "NSum[DivisorSigma[0, k]/k, {k, 1, Infinity}]",
+        "NSum[DivisorSigma[1, k]/k^2, {k, 1, Infinity}]",
+        "NSum[MangoldtLambda[k]/k, {k, 1, Infinity}]",
+        "NSum[PrimeNu[k]/k, {k, 2, Infinity}]",
+        "NSum[MoebiusMu[k], {k, 1, Infinity}]",
+        "NSum[MoebiusMu[k]/Sqrt[k], {k, 1, Infinity}]",
+        "NSum[LiouvilleLambda[k]/k^(1/3), {k, 1, Infinity}]",
+        "NSum[1/Prime[k], {k, 1, Infinity}, WorkingPrecision -> 30]",
+    };
+    for (size_t i = 0; i < sizeof divergent / sizeof *divergent; i++) {
+        ASSERT_MSG(nsum_check_is(divergent[i], "NSum::div", "w18msg"), "%s: no NSum::div",
+                   divergent[i]);
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Quiet[%s]", divergent[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "ComplexInfinity") == 0, "%s -> %s", divergent[i], s);
+        free(s);
+    }
+    /* proven convergent: summed (the slow ones with an honest NSum::accgl) */
+    const char* convergent[] = {
+        "NSum[1/(Prime[k] Log[Prime[k]]), {k, 1, Infinity}]",
+        "NSum[1/(Prime[k] Log[Prime[k]]^2), {k, 1, Infinity}]",
+        "NSum[1/PrimePi[k]^2, {k, 2, Infinity}]",
+        "NSum[k/Prime[k]^3, {k, 1, Infinity}]",
+        "NSum[DivisorSigma[0, k]/(k Log[k]^3), {k, 2, Infinity}]",
+        "NSum[PrimeOmega[k]/k^3, {k, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof convergent / sizeof *convergent; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Head[Quiet[%s]]", convergent[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "Real") == 0, "%s -> head %s", convergent[i], s);
+        free(s);
+        snprintf(buf, sizeof buf, "Quiet[Check[%s; w18none, w18msg, NSum::div]]", convergent[i]);
+        s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "w18none") == 0, "%s: NSum::div on a convergent sum", convergent[i]);
+        free(s);
+    }
+    /* undecided: the strip -1 < a < -1/2 of MoebiusMu is the Riemann
+     * hypothesis; an arithmetic head of another argument is not read.
+     * Declined with NSum::conv, not extrapolated. */
+    const char* undecided[] = {
+        "NSum[MoebiusMu[k]/k^(3/4), {k, 1, Infinity}]",
+        "NSum[1/Prime[2 k]^(1/2) - 1/Prime[k], {k, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof undecided / sizeof *undecided; i++) {
+        ASSERT_MSG(nsum_check_is(undecided[i], "NSum::conv", "w18msg"), "%s: no NSum::conv",
+                   undecided[i]);
+        char buf[1024];
+        snprintf(buf, sizeof buf, "Head[Quiet[%s]]", undecided[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "NSum") == 0, "%s -> head %s", undecided[i], s);
+        free(s);
+    }
+    /* VerifyConvergence -> False skips the test (the old extrapolation) */
+    char* s = eval_str("Head[Quiet[NSum[1/Prime[k], {k, 1, Infinity}, VerifyConvergence -> False]]]");
+    ASSERT_STR_EQ(s, "Real");
+    free(s);
+    /* a closed form still wins where it applies: sum mu(n)/n = 0 (PNT) */
+    ASSERT_CLOSE("NSum[MoebiusMu[k]/k, {k, 1, Infinity}]", "0", 1e-12);
+    /* the growth test behind it, through Sum: a sum with one dominant term
+     * is now read */
+    s = eval_str("Quiet[Check[Sum[1/(k + Log[k]), {k, 1, Infinity}], w18msg, Sum::div]]");
+    ASSERT_STR_EQ(s, "w18msg");
+    free(s);
+}
+
 /* Step-function and digit-length summands (nsum_blocks.c).  A summand defined
  * through Round[n] has values off the integers but is a staircase there, so
  * Euler–Maclaurin saw the jumps: 1/Round[n]^2 came back 1.62533 (Pi^2/6 =
@@ -847,6 +938,7 @@ int main(void) {
     TEST(test_dirichlet_series);
     TEST(test_nonsmooth_honest);
     TEST(test_prime_zeta);
+    TEST(test_arithmetic_convergence);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
     TEST(test_bessel_oscillatory);

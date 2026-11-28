@@ -28,9 +28,15 @@
  *      diverges; L = 1 converges iff a > 1; another unimodular L iff a > 0
  *      (|t_k| ~ k^-a decays monotonically, Dirichlet / Leibniz).
  *   4. Algebraic-log terms (k^alpha, Log[P(k)]^m, (-1)^k, c^k, bounded
- *      Sin / Cos of a linear argument): the p-test / Bertrand's test on the
+ *      Sin / Cos of a linear argument, Log of any power-log factor
+ *      (Log[k Log[k]]), H(u) ~ u for a one-signed u -> 0 (Log[1 + u],
+ *      Sin / Tan / ArcTan / ArcTanh / ... of u), a sum with one
+ *      strictly dominant term): the p-test / Bertrand's test on the
  *      growth k^ad Log[k]^lg; with an alternating or oscillating factor only
- *      the term test (terms not tending to 0 diverge) is decisive.
+ *      the term test (terms not tending to 0 diverge) and absolute
+ *      convergence are decisive, plus Leibniz for a monotone (-1)^k term.
+ *      sum_comparison_convergence exports the absolute form of the verdict
+ *      for NSum's comparison of arithmetic summands with this model.
  *
  * Product tests: Prod f converges to a nonzero limit iff f -> 1 and Sum (f-1)
  * converges (with Sum (f-1)^2 when f - 1 alternates).  The verdicts follow
@@ -290,12 +296,7 @@ done:
 /*  Algebraic-log growth: |t_k| ~ C g^k k^ad Log[k]^lg                 */
 /* ------------------------------------------------------------------ */
 
-typedef struct {
-    double ad, lg;      /* algebraic and logarithmic orders     */
-    double geo;         /* |c| of a geometric factor c^k (1: none) */
-    bool alt;           /* a (-1)^k factor                       */
-    bool osc;           /* a bounded non-decaying oscillation    */
-} ScGrowth;
+typedef SumGrowth ScGrowth;      /* declared in sum.h */
 
 static bool sc_growth(Expr* e, Expr* k, ScGrowth* g);
 
@@ -324,6 +325,21 @@ static bool sc_growth_power(Expr* base, Expr* ex, Expr* k, ScGrowth* g) {
     return true;
 }
 
+/* u -> 0, eventually of one sign (no (-1)^k, no oscillation): a function
+ * H(u) ~ c u (Log[1 + u], ArcTanh[u], Sin[u], ...) grows like u. */
+static bool sc_growth_small(Expr* u, Expr* k, ScGrowth* g) {
+    ScGrowth gu = { 0, 0, 1, false, false };
+    bool ok = sc_growth(u, k, &gu) && !gu.alt && !gu.osc &&
+              (gu.geo < 1.0 - 1e-12 ||
+               (fabs(gu.geo - 1.0) <= 1e-12 &&
+                (gu.ad < -1e-12 || (fabs(gu.ad) <= 1e-12 && gu.lg < -1e-12))));
+    if (!ok) return false;
+    g->ad += gu.ad;
+    g->lg += gu.lg;
+    g->geo *= gu.geo;
+    return true;
+}
+
 static bool sc_growth(Expr* e, Expr* k, ScGrowth* g) {
     if (sum_free_of(e, k)) return true;
     if (sc_polyq(e, k)) {
@@ -341,10 +357,68 @@ static bool sc_growth(Expr* e, Expr* k, ScGrowth* g) {
         return sc_growth_power(e->data.function.args[0], e->data.function.args[1], k, g);
     if (sc_head(e, SYM_Log) && e->data.function.arg_count == 1) {
         Expr* x = e->data.function.args[0];
-        if (!sc_polyq(x, k) || sc_degree(x, k) < 1) return false;
+        if (sc_polyq(x, k)) {
+            if (sc_degree(x, k) < 1) return false;
+            g->lg += 1.0;
+            return true;
+        }
+        /* Log[x] with x ~ C k^a Log[k]^b, a != 0: |Log x| ~ |a| Log[k]
+         * (Log[k Log[k]], the logarithm of the comparison model of a prime). */
+        ScGrowth gx = { 0, 0, 1, false, false };
+        if (sc_head(x, SYM_Plus) && x->data.function.arg_count >= 2 &&
+            sc_is_int(x->data.function.args[0], 1)) {
+            /* Log[1 + u] with u -> 0 of one sign: ~ u (an Euler-product
+             * factor Log[1 - 1/Prime[k]^2], NProduct's logarithm).  The
+             * canonical order puts the integer 1 first. */
+            size_t m = x->data.function.arg_count - 1;
+            Expr* u;
+            if (m == 1) {
+                u = expr_copy(x->data.function.args[1]);
+            } else {
+                Expr** a = malloc(sizeof(Expr*) * m);
+                for (size_t i = 0; i < m; i++) a[i] = expr_copy(x->data.function.args[i + 1]);
+                u = expr_new_function(expr_new_symbol(SYM_Plus), a, m);
+                free(a);
+            }
+            bool ok = sc_growth_small(u, k, g);
+            expr_free(u);
+            return ok;
+        }
+        if (!sc_growth(x, k, &gx) || gx.alt || gx.osc || fabs(gx.geo - 1.0) > 1e-12 ||
+            fabs(gx.ad) <= 1e-12)
+            return false;
         g->lg += 1.0;
         return true;
     }
+    if (sc_head(e, SYM_Plus)) {
+        /* A sum with one strictly dominant term grows like that term (the
+         * rest are o(it), so nothing can cancel it).  Every term must be
+         * free of oscillation: a dominant k^-2 beside Sin[k] k^-3 is still
+         * dominant, but the growth test reads no sign through a sum. */
+        ScGrowth best = { 0, 0, 1, false, false };
+        bool have = false, tie = false;
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            ScGrowth gt = { 0, 0, 1, false, false };
+            if (!sc_growth(e->data.function.args[i], k, &gt) || gt.alt || gt.osc) return false;
+            if (!have) { best = gt; have = true; continue; }
+            int c = fabs(gt.geo - best.geo) > 1e-12 ? (gt.geo > best.geo ? 1 : -1)
+                  : fabs(gt.ad - best.ad) > 1e-12 ? (gt.ad > best.ad ? 1 : -1)
+                  : fabs(gt.lg - best.lg) > 1e-12 ? (gt.lg > best.lg ? 1 : -1) : 0;
+            if (c > 0) { best = gt; tie = false; }
+            else if (c == 0) tie = true;
+        }
+        if (!have || tie) return false;
+        g->ad += best.ad;
+        g->lg += best.lg;
+        g->geo *= best.geo;
+        return true;
+    }
+    if ((sc_head(e, SYM_Sin) || sc_head(e, SYM_Tan) || sc_head(e, SYM_Sinh) ||
+         sc_head(e, SYM_Tanh) || sc_head(e, SYM_ArcSin) || sc_head(e, SYM_ArcTan) ||
+         sc_head(e, SYM_ArcSinh) || sc_head(e, SYM_ArcTanh)) &&
+        e->data.function.arg_count == 1 && !sc_polyq(e->data.function.args[0], k) &&
+        sc_growth_small(e->data.function.args[0], k, g))
+        return true;              /* H(u) ~ u at u = 0 (NProduct's 2 ArcTanh[g/(2 + g)]) */
     if ((sc_head(e, SYM_Sin) || sc_head(e, SYM_Cos)) && e->data.function.arg_count == 1) {
         Expr *a = NULL, *b = NULL;
         if (!sc_linear(e->data.function.args[0], k, &a, &b)) return false;
@@ -358,17 +432,48 @@ static bool sc_growth(Expr* e, Expr* k, ScGrowth* g) {
     return false;
 }
 
+/* The verdict of the growth.  `absolute`: accept only absolute convergence
+ * (no Leibniz / Dirichlet step, whose monotonicity a comparison argument
+ * cannot carry over). */
+static SumConvergence sc_growth_verdict(const ScGrowth* g, bool absolute) {
+    if (g->geo < 1.0 - 1e-12) return SUM_CONV_YES;     /* geometric decay dominates */
+    if (g->geo > 1.0 + 1e-12) return SUM_CONV_NO;
+    bool no_decay = g->ad > 1e-12 || (fabs(g->ad) <= 1e-12 && g->lg >= -1e-12);
+    if (no_decay) return SUM_CONV_NO;                  /* term test */
+    /* p-test / Bertrand on |t_k| */
+    bool abs_conv = g->ad < -1.0 - 1e-12 ||
+                    (fabs(g->ad + 1.0) <= 1e-12 && g->lg < -1.0 - 1e-12);
+    if (abs_conv) return SUM_CONV_YES;
+    if (g->osc) return SUM_CONV_UNKNOWN;
+    if (g->alt) return absolute ? SUM_CONV_UNKNOWN : SUM_CONV_YES;
+    return SUM_CONV_NO;                                /* one sign, diverges */
+}
+
 static SumConvergence sc_growth_test(Expr* f, Expr* k) {
     ScGrowth g = { 0, 0, 1, false, false };
     if (!sc_growth(f, k, &g)) return SUM_CONV_UNKNOWN;
-    if (g.geo < 1.0 - 1e-12) return SUM_CONV_YES;     /* geometric decay dominates */
-    if (g.geo > 1.0 + 1e-12) return SUM_CONV_NO;
-    bool no_decay = g.ad > 1e-12 || (fabs(g.ad) <= 1e-12 && g.lg >= -1e-12);
-    if (g.osc) return no_decay ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
-    if (g.alt) return no_decay ? SUM_CONV_NO : SUM_CONV_YES;
-    if (g.ad < -1.0 - 1e-12) return SUM_CONV_YES;      /* p-test   */
-    if (g.ad > -1.0 + 1e-12) return SUM_CONV_NO;
-    return g.lg < -1.0 - 1e-12 ? SUM_CONV_YES : SUM_CONV_NO;   /* Bertrand */
+    return sc_growth_verdict(&g, false);
+}
+
+bool sum_term_growth(Expr* f, Expr* k, SumGrowth* g) {
+    g->ad = 0; g->lg = 0; g->geo = 1; g->alt = false; g->osc = false;
+    return f && k && k->type == EXPR_SYMBOL && sc_growth(f, k, g);
+}
+
+SumConvergence sum_comparison_convergence(Expr* f, Expr* k) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return SUM_CONV_UNKNOWN;
+    ScGrowth g = { 0, 0, 1, false, false };
+    if (sc_growth(f, k, &g)) return sc_growth_verdict(&g, true);
+    if (!sc_head(f, SYM_Plus)) return SUM_CONV_UNKNOWN;
+    size_t ndiv = 0;
+    for (size_t i = 0; i < f->data.function.arg_count; i++) {
+        ScGrowth gt = { 0, 0, 1, false, false };
+        if (!sc_growth(f->data.function.args[i], k, &gt)) return SUM_CONV_UNKNOWN;
+        SumConvergence v = sc_growth_verdict(&gt, true);
+        if (v == SUM_CONV_UNKNOWN) return SUM_CONV_UNKNOWN;
+        if (v == SUM_CONV_NO) ndiv++;
+    }
+    return ndiv == 0 ? SUM_CONV_YES : ndiv == 1 ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
 }
 
 /* ------------------------------------------------------------------ */

@@ -411,6 +411,7 @@ const char* SYM_LiouvilleLambda = NULL;
 const char* SYM_MangoldtLambda = NULL;
 const char* SYM_PrimeOmega = NULL;
 const char* SYM_PrimeNu = NULL;
+const char* SYM_PrimePi = NULL;
 const char* SYM_PrimePowerQ = NULL;
 const char* SYM_List = NULL;
 const char* SYM_NDArray = NULL;
@@ -1635,6 +1636,7 @@ void sym_names_init(void) {
     SYM_MangoldtLambda             = intern_symbol("MangoldtLambda");
     SYM_PrimeOmega                 = intern_symbol("PrimeOmega");
     SYM_PrimeNu                    = intern_symbol("PrimeNu");
+    SYM_PrimePi                    = intern_symbol("PrimePi");
     SYM_PrimePowerQ                = intern_symbol("PrimePowerQ");
     SYM_List                       = intern_symbol("List");
     SYM_NDArray                     = intern_symbol("NDArray");

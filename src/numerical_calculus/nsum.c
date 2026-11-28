@@ -58,6 +58,7 @@
 #include "nc_phase.h"    /* phase splitting, Bessel -> Hankel */
 #include "sym_names.h"
 #include "symtab.h"
+#include "sum/sum.h"      /* sum_comparison_convergence, sum_term_growth */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -3583,6 +3584,260 @@ static Expr* ns_dirichlet(Expr* body, const char* var, Expr* imin, Expr* di,
 }
 
 /* ------------------------------------------------------------------ *
+ *  Convergence of an arithmetic summand, by comparison                *
+ * ------------------------------------------------------------------ *
+ *
+ * A summand built from Prime[k], PrimePi[k], EulerPhi[k], DivisorSigma[a, k],
+ * MoebiusMu[k], ... has no smooth extension in k, so the numeric profile that
+ * guards a smooth series (ns_diverges: terms still growing far out) cannot see
+ * a slow divergence, and the integer-only route extrapolates whatever partial
+ * sums it is given: NSum[1/Prime[k]] (the sum of 1/p, which diverges like
+ * log log x) came back as 2.41 with only NSum::accgl.  Convergence is decided
+ * here instead, symbolically, by comparison with a smooth model whose series
+ * the growth test of sum_converge.c decides (sum_comparison_convergence:
+ * absolute convergence, the term test, or the divergence of an eventually
+ * one-signed series):
+ *
+ *   - Prime[k] ~ k Log[k] and PrimePi[k] ~ k/Log[k] (the prime number
+ *     theorem) are pointwise asymptotic, so f(Prime[k]) and f(k Log[k]) are
+ *     limit-comparable for every f the growth test reads (a power-log
+ *     C p^a Log[p]^b):  1/Prime[k] ~ 1/(k Log[k]) diverges,
+ *     1/(Prime[k] Log[Prime[k]]) ~ 1/(k Log[k]^2) converges.
+ *   - A nonnegative A(k) whose summatory function is ~ c x^alpha Log[x]^beta
+ *     enters as ONE factor A(k) h(k), h smooth and power-log, and is
+ *     replaced by its mean value x^(alpha-1) Log[x]^beta: by partial
+ *     summation sum A h converges iff sum mean h does.  EulerPhi -> k,
+ *     DivisorSigma[a, .] -> k^a (a > 0), Log[k] (a = 0), 1 (a < 0),
+ *     MangoldtLambda -> 1.  Each has limsup A/mean > 0, so the term test
+ *     transfers too.
+ *   - PrimeOmega and PrimeNu lie between 1 and Log[k]/Log[2] (k >= 2): the
+ *     upper bound proves convergence, the lower one divergence.
+ *   - MoebiusMu and LiouvilleLambda, times a one-signed power-log h ~
+ *     k^a Log[k]^b: absolutely convergent for a < -1; convergent for a = -1
+ *     (M(x), L(x) = O(x exp(-c Sqrt[Log[x]])), the prime number theorem with
+ *     its error term, by partial summation); divergent when the terms do not
+ *     tend to 0 (|mu(p)| = 1), for a > -1/2, and for a = -1/2 with b >= 0
+ *     (M(x) and L(x) are not o(Sqrt[x]), which a convergent sum would force,
+ *     by Kronecker's lemma).  For -1 < a < -1/2 the question is the Riemann
+ *     hypothesis: undecided.
+ * A Plus is decided term by term.  Anything else -- an arithmetic head with
+ * another argument, two of them in one term, a weight the growth test cannot
+ * read -- is undecided, and NSum declines it rather than extrapolate. */
+
+typedef enum {
+    NS_AR_ASYM,      /* pointwise asymptotic model, substituted            */
+    NS_AR_MEAN,      /* nonnegative, replaced by its mean value             */
+    NS_AR_BOUND,     /* 1 <= A <= C Log[k]                                  */
+    NS_AR_SIGNED,    /* MoebiusMu / LiouvilleLambda                         */
+    NS_AR_OTHER      /* an arithmetic head this comparison cannot read      */
+} NsArKind;
+
+static bool ns_ar_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Prime || h == SYM_PrimePi || h == SYM_EulerPhi || h == SYM_DivisorSigma
+        || h == SYM_MoebiusMu || h == SYM_LiouvilleLambda || h == SYM_MangoldtLambda
+        || h == SYM_PrimeOmega || h == SYM_PrimeNu;
+}
+
+/* Does e contain an arithmetic head applied to something mentioning var? */
+static bool ns_ar_mentions(const Expr* e, const char* var) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (ns_ar_head(e) && ns_mentions_name(e, var)) return true;
+    if (ns_ar_mentions(e->data.function.head, var)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ns_ar_mentions(e->data.function.args[i], var)) return true;
+    return false;
+}
+
+/* The kind of an arithmetic atom A[..., var] and, for ASYM / MEAN / BOUND,
+ * its comparison model in var (owned by the caller). */
+static NsArKind ns_ar_kind(const Expr* e, const char* var, Expr** model) {
+    *model = NULL;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    const Expr* last = n ? e->data.function.args[n - 1] : NULL;
+    if (!last || last->type != EXPR_SYMBOL || last->data.symbol.name != var)
+        return NS_AR_OTHER;
+    if (h == SYM_DivisorSigma) {
+        double a;
+        if (n != 2 || ns_mentions_name(e->data.function.args[0], var) ||
+            !ns_to_double_real(e->data.function.args[0], &a))
+            return NS_AR_OTHER;
+        if (a > 0) *model = ns_mk2("Power", expr_new_symbol(var),
+                                   expr_copy(e->data.function.args[0]));
+        else if (a == 0) *model = ns_mk1("Log", expr_new_symbol(var));
+        else *model = expr_new_integer(1);
+        return NS_AR_MEAN;
+    }
+    if (n != 1) return NS_AR_OTHER;
+    if (h == SYM_Prime) {
+        *model = ns_mk2("Times", expr_new_symbol(var), ns_mk1("Log", expr_new_symbol(var)));
+        return NS_AR_ASYM;
+    }
+    if (h == SYM_PrimePi) {
+        *model = ns_mk2("Times", expr_new_symbol(var),
+                        ns_mk2("Power", ns_mk1("Log", expr_new_symbol(var)),
+                               expr_new_integer(-1)));
+        return NS_AR_ASYM;
+    }
+    if (h == SYM_EulerPhi) { *model = expr_new_symbol(var); return NS_AR_MEAN; }
+    if (h == SYM_MangoldtLambda) { *model = expr_new_integer(1); return NS_AR_MEAN; }
+    if (h == SYM_PrimeOmega || h == SYM_PrimeNu) {
+        *model = ns_mk1("Log", expr_new_symbol(var));
+        return NS_AR_BOUND;
+    }
+    return NS_AR_SIGNED;                          /* MoebiusMu, LiouvilleLambda */
+}
+
+/* Copy of e (evaluated) with every ASYM atom replaced by its model; NULL if e
+ * holds any other arithmetic atom of var. */
+static Expr* ns_ar_subst_asym(const Expr* e, const char* var) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (ns_ar_head(e) && ns_mentions_name(e, var)) {
+        Expr* model = NULL;
+        NsArKind kind = ns_ar_kind(e, var, &model);
+        if (kind == NS_AR_ASYM) return model;
+        expr_free(model);
+        return NULL;
+    }
+    Expr* nh = ns_ar_subst_asym(e->data.function.head, var);
+    if (!nh) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        a[i] = ns_ar_subst_asym(e->data.function.args[i], var);
+        if (!a[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(a[j]);
+            free(a);
+            expr_free(nh);
+            return NULL;
+        }
+    }
+    Expr* out = expr_new_function(nh, a, n);
+    free(a);
+    return eval_and_free(out);
+}
+
+/* MoebiusMu / LiouvilleLambda times the smooth weight h (see above). */
+static SumConvergence ns_ar_signed(Expr* h, Expr* k) {
+    SumGrowth g;
+    if (!sum_term_growth(h, k, &g)) return SUM_CONV_UNKNOWN;
+    const double eps = 1e-12;
+    if (g.geo < 1.0 - eps) return SUM_CONV_YES;
+    if (g.geo > 1.0 + eps) return SUM_CONV_NO;          /* |mu(p) h(p)| = |h(p)| */
+    if (g.ad > eps || (fabs(g.ad) <= eps && g.lg >= -eps)) return SUM_CONV_NO;
+    if (g.ad < -1.0 - eps) return SUM_CONV_YES;         /* absolutely */
+    if (g.alt || g.osc) return SUM_CONV_UNKNOWN;
+    if (fabs(g.ad + 1.0) <= eps) return SUM_CONV_YES;   /* PNT, any Log power */
+    if (g.ad > -0.5 + eps || (fabs(g.ad + 0.5) <= eps && g.lg >= -eps)) return SUM_CONV_NO;
+    return SUM_CONV_UNKNOWN;                            /* the Riemann-hypothesis strip */
+}
+
+/* One term of the (expanded) summand. */
+static SumConvergence ns_ar_term(Expr* t, const char* var, Expr* k) {
+    /* the single linear arithmetic factor, if any */
+    Expr* const* fs = &t;
+    size_t nf = 1;
+    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+        t->data.function.head->data.symbol.name == SYM_Times) {
+        fs = t->data.function.args;
+        nf = t->data.function.arg_count;
+    }
+    long lin = -1;
+    for (size_t i = 0; i < nf; i++) {
+        if (!ns_ar_head(fs[i]) || !ns_mentions_name(fs[i], var)) continue;
+        Expr* m = NULL;
+        NsArKind kind = ns_ar_kind(fs[i], var, &m);
+        expr_free(m);
+        if (kind == NS_AR_ASYM) continue;
+        if (kind == NS_AR_OTHER || lin >= 0) return SUM_CONV_UNKNOWN;
+        lin = (long)i;
+    }
+    if (lin < 0) {                            /* only Prime / PrimePi */
+        Expr* c = ns_ar_subst_asym(t, var);
+        SumConvergence v = c ? sum_comparison_convergence(c, k) : SUM_CONV_UNKNOWN;
+        expr_free(c);
+        return v;
+    }
+    /* h: the other factors, which must be smooth (no arithmetic head) */
+    Expr* h = expr_new_integer(1);
+    for (size_t i = 0; i < nf; i++)
+        if ((long)i != lin) h = ns_mk2("Times", h, expr_copy(fs[i]));
+    h = eval_and_free(h);
+    SumConvergence v = SUM_CONV_UNKNOWN;
+    Expr* model = NULL;
+    NsArKind kind = ns_ar_kind(fs[lin], var, &model);
+    if (h && !ns_ar_mentions(h, var)) {
+        if (kind == NS_AR_SIGNED) {
+            v = ns_ar_signed(h, k);
+        } else if (kind == NS_AR_MEAN) {
+            Expr* c = eval_and_free(ns_mk2("Times", expr_copy(model), expr_copy(h)));
+            v = sum_comparison_convergence(c, k);
+            expr_free(c);
+        } else if (kind == NS_AR_BOUND) {
+            Expr* c = eval_and_free(ns_mk2("Times", expr_copy(model), expr_copy(h)));
+            SumConvergence up = sum_comparison_convergence(c, k);
+            expr_free(c);
+            SumConvergence lo = sum_comparison_convergence(h, k);
+            v = up == SUM_CONV_YES ? SUM_CONV_YES
+              : lo == SUM_CONV_NO  ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
+        }
+    }
+    expr_free(model);
+    expr_free(h);
+    return v;
+}
+
+/* The verdict on sum_k body(k), k -> Infinity.  *found: the summand has an
+ * arithmetic head of var (otherwise the verdict is UNKNOWN and irrelevant). */
+static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* found) {
+    *found = ns_ar_mentions(body, var);
+    if (!*found) return SUM_CONV_UNKNOWN;
+    NsBind bind; ns_bind_snapshot(&bind, var);
+    /* A summand that is not numeric at an index (a symbolic coefficient a,
+     * which might be 0) is not this test's to judge: NSum reports it later. */
+    double _Complex z0;
+    ns_bind_set(&bind, expr_new_integer(7));
+    bool numeric = ns_const_machine(expr_copy(body), &z0);
+    ns_bind_clear_temp(symtab_get_def(var));             /* the index symbolic again */
+    eval_clock_bump();
+    if (!numeric) {
+        *found = false;
+        ns_bind_restore(&bind);
+        return SUM_CONV_UNKNOWN;
+    }
+    Expr* k = expr_new_symbol(var);
+    Expr* f = eval_and_free(ns_mk1("Expand", expr_copy(body)));
+    SumConvergence v = SUM_CONV_UNKNOWN;
+    if (f && ns_ar_mentions(f, var)) {
+        Expr* const* ts = &f;
+        size_t nt = 1;
+        if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+            f->data.function.head->data.symbol.name == SYM_Plus) {
+            ts = f->data.function.args;
+            nt = f->data.function.arg_count;
+        }
+        size_t ndiv = 0;
+        bool unknown = false;
+        for (size_t i = 0; i < nt && !unknown; i++) {
+            SumConvergence vt = ns_ar_term(ts[i], var, k);
+            if (vt == SUM_CONV_UNKNOWN) unknown = true;
+            else if (vt == SUM_CONV_NO) ndiv++;
+        }
+        v = unknown ? SUM_CONV_UNKNOWN : ndiv == 0 ? SUM_CONV_YES
+          : ndiv == 1 ? SUM_CONV_NO : SUM_CONV_UNKNOWN;
+    } else {
+        *found = false;                     /* the arithmetic head evaluated away */
+    }
+    expr_free(f);
+    expr_free(k);
+    ns_bind_restore(&bind);
+    return v;
+}
+
+/* ------------------------------------------------------------------ *
  *  Prime-indexed summands: the prime zeta function                    *
  * ------------------------------------------------------------------ *
  *
@@ -4470,11 +4725,32 @@ static Expr* ns_builtin(Expr* res) {
      * acceleration and no phase split (see ns_fast_decay). */
     if (!out && !bad && infinite && o.method == SYM_Automatic)
         out = ns_fast_decay(eff_body, var, imin, di, &o);
+    /* An arithmetic summand (Prime[k], EulerPhi[k], MoebiusMu[k], ...) that no
+     * closed form took: its convergence is decided by comparison before any
+     * extrapolation (see ns_arith_convergence).  Divergent: NSum::div, as for a
+     * growing summand.  Undecided: declined with NSum::conv -- the integer-only
+     * route would extrapolate partial sums it has no model for, and a value
+     * from a divergent series is a wrong answer, not an inaccurate one.
+     * VerifyConvergence -> False skips the test. */
+    bool declined = false;
+    if (!out && !bad && infinite && nspecs == 1 && o.verify) {
+        bool found = false;
+        SumConvergence cv = ns_arith_convergence(eff_body, var, &found);
+        if (found && cv == SUM_CONV_NO) {
+            ns_warn("div", "the sum does not appear to converge");
+            out = expr_new_symbol(SYM_ComplexInfinity);
+        } else if (found && cv == SUM_CONV_UNKNOWN) {
+            ns_warn("conv", "the convergence of a sum of an arithmetic function could not be "
+                    "established, so it is not extrapolated; VerifyConvergence -> False "
+                    "sums it anyway");
+            declined = true;
+        }
+    }
     /* Linear-phase summands (Sin[n]/n, (-1)^n Log[n]/n) are split by frequency
      * before the ordinary dispatch, which cannot sum them (see ns_phase_split). */
-    if (!out && !bad && infinite && o.method == SYM_Automatic && nspecs == 1)
+    if (!out && !bad && !declined && infinite && o.method == SYM_Automatic && nspecs == 1)
         out = ns_phase_split(eff_body, var, imin, di, &o);
-    if (!bad && !out)
+    if (!bad && !out && !declined)
         out = ns_run_single(eff_body, var, imin, di, infinite, count, &o);
 
     /* Round the guarded internal result back to the requested precision. */
