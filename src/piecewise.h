@@ -2,6 +2,8 @@
 #define PIECEWISE_H
 
 #include "expr.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 Expr* builtin_floor(Expr* res);
 Expr* builtin_ceiling(Expr* res);
@@ -43,6 +45,16 @@ bool unitize_machine_tol_i(int64_t x, int64_t dx, int64_t* out);
 bool unittriangle_machine_r(double x, double* out);
 bool heavisidepi_machine_r(double x, int64_t* out);
 bool heavisidepi_machine_i(int64_t x, int64_t* out);
+/* Two-argument forms H[x, y] = H[x] H[y] (the binary kernels), and
+ * HeavisideTheta (x > 0 -> 1, otherwise 0: the H(0) = 0 convention of
+ * src/internal/distributions.m).  NaN declines. */
+bool unittriangle2_machine_r(double x, double y, double* out);
+bool heavisidepi2_machine_r(double x, double y, int64_t* out);
+bool heavisidepi2_machine_i(int64_t x, int64_t y, int64_t* out);
+bool heavisidetheta_machine_r(double x, int64_t* out);
+bool heavisidetheta_machine_i(int64_t x, int64_t* out);
+bool heavisidetheta2_machine_r(double x, double y, int64_t* out);
+bool heavisidetheta2_machine_i(int64_t x, int64_t y, int64_t* out);
 
 void piecewise_init(void);
 

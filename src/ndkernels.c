@@ -406,6 +406,27 @@ static const NDUnaryKernel NDKU_UnitTriangle =
  * path leaves that element unevaluated, as the scalar does. */
 static const NDUnaryKernel NDKU_HeavisidePi =
     { NULL, NULL, false, false, heavisidepi_machine_r, heavisidepi_machine_i, true, NULL };
+/* HeavisideTheta: narrowing like UnitStep (an exact Integer 0/1), with the
+ * H(0) = 0 convention of src/internal/distributions.m -- the same piecewise.c
+ * helpers the scalar answers agree with. */
+static const NDUnaryKernel NDKU_HeavisideTheta =
+    { NULL, NULL, false, false, heavisidetheta_machine_r, heavisidetheta_machine_i, true, NULL };
+/* The two-argument products H[x, y] = H[x] H[y] (piecewise.c helpers; the
+ * scalar builtins fold the one-argument helpers the same way).  UnitTriangle /
+ * HeavisideLambda are real-closed and have no complex arm (a complex argument
+ * is unevaluated); HeavisidePi / HeavisideTheta narrow to an exact Integer. */
+static bool ndk_UnitTriangle2_c(double are, double aim, double bre, double bim,
+                                double* rr, double* ri) {
+    if (aim != 0.0 || bim != 0.0) return false;
+    *ri = 0.0;
+    return unittriangle2_machine_r(are, bre, rr);
+}
+static const NDBinaryKernel NDKB_UnitTriangle =
+    { ndk_UnitTriangle2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_HeavisidePi =
+    { NULL, false, heavisidepi2_machine_r, heavisidepi2_machine_i, true, NULL, NULL };
+static const NDBinaryKernel NDKB_HeavisideTheta =
+    { NULL, false, heavisidetheta2_machine_r, heavisidetheta2_machine_i, true, NULL, NULL };
 
 /* ---- binary (scalar-index) ---------------------------------------------- */
 
@@ -1375,7 +1396,7 @@ static const NDUnaryKernel* const ND_LANE_NONE_U[] = {
     &NDKU_ArcSin, &NDKU_ArcCos, &NDKU_ArcTan, &NDKU_ArcSec, &NDKU_ArcSinh, &NDKU_ArcCosh,
     &NDKU_AbsInt, &NDKU_Re, &NDKU_ImInt, &NDKU_Arg, &NDKU_Conjugate,
     &NDKU_Sign, &NDKU_UnitStep, &NDKU_UnitBox, &NDKU_Ramp, &NDKU_Unitize,
-    &NDKU_UnitTriangle, &NDKU_HeavisidePi,
+    &NDKU_UnitTriangle, &NDKU_HeavisidePi, &NDKU_HeavisideTheta,
     &NDKU_Floor, &NDKU_Ceiling, &NDKU_Round, &NDKU_IntegerPart, &NDKU_FractionalPart,
     &NDKU_CubeRoot,
 };
@@ -1385,6 +1406,7 @@ static const NDUnaryKernel* const ND_LANE_RANGE_U[] = {
 static const NDBinaryKernel* const ND_LANE_RANGE_B[] = {
     &NDKB_Mod, &NDKB_Quotient, &NDKB_Unitize, &NDKB_Log, &NDKB_Binomial,
     &NDKB_Pochhammer, &NDKB_QPochhammer, &NDKB_Erf,
+    &NDKB_UnitTriangle,   /* UnitTriangle[0.3, 2.] is a genuine 0. */
 };
 #define ND_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -1421,6 +1443,11 @@ void ndkernels_init(void) {
     REG_U(UnitStep); REG_U(UnitBox); REG_U(Ramp);
     REG_U(UnitTriangle); REG_U(HeavisidePi);
     symtab_set_ndarray_unary_kernel("HeavisideLambda", &NDKU_UnitTriangle);
+    REG_U(HeavisideTheta);
+    REG_B(UnitTriangle, NDKB_UnitTriangle);   /* H[x, y] = H[x] H[y] */
+    symtab_set_ndarray_binary_kernel("HeavisideLambda", &NDKB_UnitTriangle);
+    REG_B(HeavisidePi, NDKB_HeavisidePi);
+    REG_B(HeavisideTheta, NDKB_HeavisideTheta);
     REG_U(Unitize); REG_B(Unitize, NDKB_Unitize);
     REG_U(Floor); REG_U(Ceiling); REG_U(Round);
     REG_U(IntegerPart); REG_U(FractionalPart);

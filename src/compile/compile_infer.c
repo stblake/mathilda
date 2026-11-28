@@ -124,7 +124,13 @@ static bool kernel2_type(const NDBinaryKernel* k, CompileType ta, CompileType tb
         *out = CT_ARRAY(er, CT_RANK(t));
         return true;
     }
-    if (!k->cplx) return false;    /* scalar: no arm to call */
+    if (!k->cplx) {
+        /* scalar narrowing kernel: KERN2_II / KERN2_RI (compile.c) */
+        if (!k->to_int || t == CT_BOOL || t == CT_COMPLEX) return false;
+        if (!(t == CT_INT && k->to_int_i) && !k->to_int_r) return false;
+        *out = CT_INT;
+        return true;
+    }
     *out = (t <= CT_REAL && k->real_closed) ? CT_REAL : CT_COMPLEX;
     return true;
 }
@@ -650,6 +656,17 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
     /* Order[a,b] is the canonical comparison {1,0,-1}: always the INTEGER, like
      * Sign.  Only ordered scalars (Integer/Real, unified) compile; complex,
      * boolean and array args fall back to the interpreter. */
+    /* KroneckerDelta[x1, ..., xn] of numbers: the exact Integer 1 when every
+     * pair is Equal (KroneckerDelta[x] compares with 0), else 0 -- the
+     * builtin's answer.  It is NOT Listable, so an array argument is a whole-
+     * value comparison, not an element-wise one: arrays and Booleans bail. */
+    if (na >= 1 && na <= 8 && h == SYM_KroneckerDelta) {
+        for (size_t i = 0; i < na; i++) {
+            CompileType t;
+            if (!infer_type(c, A[i], &t) || t == CT_BOOL || CT_IS_ARRAY(t)) return false;
+        }
+        *out = CT_INT; return true;
+    }
     if (na == 2 && h == SYM_Order) { IT(0, ta); IT(1, tb); ta = num_common(ta, tb); if ((int)ta < 0 || ta == CT_COMPLEX || CT_IS_ARRAY(ta)) return false; *out = CT_INT; return true; }
     if (h == SYM_And || h == SYM_Or || h == SYM_Xor || h == SYM_Not) { *out = CT_BOOL; return true; }
     if (h == SYM_MemoryConstrained && (na == 2 || na == 3)) return compile_mc_type(c, A, na, out);

@@ -1432,7 +1432,21 @@ static bool kernel2_vals(Ctx* c, const NDBinaryKernel* k, Val a, Val b, Val* out
         *out = arr_op(c, OP_V_KERN2, a, b, CT_ARRAY(er, CT_RANK(t)), z);
         return c->ok;
     }
-    if (!k->cplx) return false;   /* scalar body, sentinel kernel -> bail */
+    if (!k->cplx) {
+        /* A narrowing-only kernel (HeavisidePi[x, y], HeavisideTheta[x, y]):
+         * its int64 arm for two Integers, else its real arm, each an exact
+         * Integer or a decline (KERN2_II / KERN2_RI fall back to the
+         * interpreter there).  Anything else is a sentinel -> bail. */
+        if (!k->to_int || t == CT_BOOL || t == CT_COMPLEX) return false;
+        if (t == CT_INT && k->to_int_i) {
+            *out = kern_binop(c, OP_KERN2_II, a, b, CT_INT, (const void*)k->to_int_i);
+            return c->ok;
+        }
+        if (!k->to_int_r) return false;
+        coerce(c, &a, CT_REAL); coerce(c, &b, CT_REAL);
+        *out = kern_binop(c, OP_KERN2_RI, a, b, CT_INT, (const void*)k->to_int_r);
+        return c->ok;
+    }
     if (t <= CT_REAL && k->real_closed) { coerce(c, &a, CT_REAL); coerce(c, &b, CT_REAL); *out = kern_binop(c, OP_KERN2_RR, a, b, CT_REAL, (const void*)k->cplx); }
     else if (t <= CT_REAL)              { coerce(c, &a, CT_REAL); coerce(c, &b, CT_REAL); *out = kern_binop(c, OP_KERN2_RC, a, b, CT_COMPLEX, (const void*)k->cplx); }
     else                                { coerce(c, &a, CT_COMPLEX); coerce(c, &b, CT_COMPLEX); *out = kern_binop(c, OP_KERN2_CC, a, b, CT_COMPLEX, (const void*)k->cplx); }

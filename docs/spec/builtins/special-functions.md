@@ -5855,6 +5855,11 @@ are unequal (v0.477; new). `KroneckerDelta[]` is 1 and `KroneckerDelta[n]` is
   (`KroneckerDelta[x, 1, 2] = 0`). A symbolic pair that is not identical is
   never guessed (`KroneckerDelta[x, y]` stays).
 
+**`Compile[]`.** `KroneckerDelta[x1, ..., xn]` of scalar numbers lowers to the
+pairwise `Equal` test (`x == 0` for one argument), with the interpreter's
+tolerance, answering the exact Integer 0 or 1. It is not `Listable`, so an array
+argument is a whole-value comparison and does not lower.
+
 ## BesselJZero
 
 `BesselJZero[n, k]` is the k-th positive zero of `BesselJ[n, x]`;
@@ -5936,6 +5941,14 @@ inexact arguments (`HeavisideTheta[1., Sqrt[2]]`) decide by sign like any other.
   `FCFeynmanParameterJoin` writes its delta function in this form.
 
 HeavisideTheta has the NumericFunction attribute and a usage string. Every derivative of DiracDelta is 0 at a nonzero real number (Derivative[1][DiracDelta][1] = 0), so Series[HeavisideTheta[x], {x, 1, 2}] is 1 + O[x - 1]^3. Integrate no longer takes list or relation subexpressions (a Piecewise clause) as derivative-divides kernels, which leaked Piecewise::pairs / Power::infy.
+
+**Machine surfaces.** `HeavisideTheta[x]` and `HeavisideTheta[x, y]` have
+narrowing kernels (piecewise.c helpers: `x > 0 -> 1`, otherwise 0, the `H(0) = 0`
+convention of this file, now also for a machine zero, `HeavisideTheta[0.] = 0`),
+so packed and visible arrays and `Compile[]` (scalar, through the new
+`KERN2_RI` / `KERN2_II` opcodes, and rank-1) answer the exact Integer per
+element. The multivariate rules no longer fire on an unthreaded array argument:
+`HeavisideTheta[NDArray[{0.3, 0.5}], -0.2]` was the scalar 0.
 
 ## Special values at poles and infinities (audit Wave 3, S11)
 

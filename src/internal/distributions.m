@@ -17,6 +17,9 @@
  * -------------------------------------------------------------------- *)
 
 HeavisideTheta[0] = 0;
+(* A machine or arbitrary-precision zero takes the same convention, as the
+ * packed / NDArray / Compile kernels (piecewise.c) do. *)
+HeavisideTheta[x_Real] /; x == 0 := 0;
 HeavisideTheta[x_?Positive] := 1;
 HeavisideTheta[x_?Negative] := 0;
 
@@ -26,7 +29,13 @@ DiracDelta[x_?Negative] := 0;
 (* The multivariate forms are products: HeavisideTheta[x1, x2, ...] is 1 when
  * every xi is positive and 0 when any is negative (or 0, by the convention
  * above); DiracDelta[x1, x2, ...] is 0 as soon as one xi is nonzero. *)
-HeavisideTheta[x_, y__] /; AnyTrue[{x, y}, TrueQ[Negative[#]] || TrueQ[# == 0] &] := 0;
+(* None of these may fire while an argument is still an array (a packed List
+ * or a visible NDArray reaches the rules unthreaded, since the head has a
+ * buffer kernel): HeavisideTheta[v, -0.2] is a zero per element, not the
+ * scalar 0. *)
+HeavisideTheta`Private`scalarsQ[e_List] := NoneTrue[e, ListQ[#] || NDArrayQ[#] &];
+HeavisideTheta[x_, y__] /; HeavisideTheta`Private`scalarsQ[{x, y}] &&
+    AnyTrue[{x, y}, TrueQ[Negative[#]] || TrueQ[# == 0] &] := 0;
 HeavisideTheta[x_, y__] /; AllTrue[{x, y}, TrueQ[Positive[#]] &] := 1;
 HeavisideTheta[a___, p_?Positive, b___] /; Length[{a, b}] > 0 := HeavisideTheta[a, b];
 DiracDelta[x_, y__] /; AnyTrue[{x, y}, TrueQ[Positive[#]] || TrueQ[Negative[#]] &] := 0;

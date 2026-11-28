@@ -24,6 +24,7 @@
 #include "message.h"
 #include "print.h"
 #include "common.h"
+#include "sf_scalar.h"   /* sf_machine_scalar_args: the machine-call gate */
 
 void piecewise_init(void) {
     symtab_add_builtin("Floor", builtin_floor);
@@ -740,6 +741,74 @@ bool heavisidepi_machine_i(int64_t x, int64_t* out) {
     return true;
 }
 
+/* The two-argument forms H[x, y] = H[x] H[y], for the packed / NDArray binary
+ * kernels (src/ndkernels.c) and Compile[]; the scalar builtins fold the same
+ * one-argument helpers over a machine call (machine_product below), so every
+ * surface agrees bit for bit. */
+bool unittriangle2_machine_r(double x, double y, double* out) {
+    double a, b;
+    if (!unittriangle_machine_r(x, &a) || !unittriangle_machine_r(y, &b)) return false;
+    *out = a * b;
+    return true;
+}
+/* A factor at a jump point has no value, but a zero factor still decides the
+ * product: HeavisidePi[0.5, 2.] is 0. */
+bool heavisidepi2_machine_r(double x, double y, int64_t* out) {
+    int64_t a, b;
+    bool oa = heavisidepi_machine_r(x, &a), ob = heavisidepi_machine_r(y, &b);
+    if (oa && ob) { *out = a * b; return true; }
+    if ((oa && a == 0) || (ob && b == 0)) { *out = 0; return true; }
+    return false;
+}
+bool heavisidepi2_machine_i(int64_t x, int64_t y, int64_t* out) {
+    *out = (x == 0 && y == 0) ? 1 : 0;
+    return true;
+}
+/* HeavisideTheta (src/internal/distributions.m holds its symbolic rules): the
+ * left-continuous convention H(0) = 0 of that file, so a machine x gives 1 for
+ * x > 0 and 0 otherwise -- -0. and 0. included, as the exact 0.  NaN declines.
+ * The multivariate H[x, y] is 1 only when both are positive. */
+bool heavisidetheta_machine_r(double x, int64_t* out) {
+    if (isnan(x)) return false;
+    *out = x > 0.0 ? 1 : 0;
+    return true;
+}
+bool heavisidetheta_machine_i(int64_t x, int64_t* out) { *out = x > 0 ? 1 : 0; return true; }
+bool heavisidetheta2_machine_r(double x, double y, int64_t* out) {
+    if (isnan(x) || isnan(y)) return false;
+    *out = (x > 0.0 && y > 0.0) ? 1 : 0;
+    return true;
+}
+bool heavisidetheta2_machine_i(int64_t x, int64_t y, int64_t* out) {
+    *out = (x > 0 && y > 0) ? 1 : 0;
+    return true;
+}
+
+/* A machine-real call (every argument a machine Real or an exact number, at
+ * least one Real; none complex) folds the one-argument helper over the
+ * arguments in double, which is exactly what the binary kernels compute.  NULL
+ * when the call is not machine-real, or (HeavisidePi) a factor sits on a jump
+ * and no other factor is zero. */
+static Expr* machine_product(Expr* res, bool narrowing) {
+    SFMachineArgs ma;
+    if (!sf_machine_scalar_args(res, &ma) || ma.any_complex) return NULL;
+    if (!narrowing) {
+        double acc = 1.0, v;
+        for (int i = 0; i < ma.n; i++) {
+            if (!unittriangle_machine_r(ma.re[i], &v)) return NULL;
+            acc = i == 0 ? v : acc * v;
+        }
+        return expr_new_real(acc);
+    }
+    int64_t v;
+    bool undecided = false;
+    for (int i = 0; i < ma.n; i++) {
+        if (!heavisidepi_machine_r(ma.re[i], &v)) { undecided = true; continue; }
+        if (v == 0) return expr_new_integer(0);
+    }
+    return undecided ? NULL : expr_new_integer(1);
+}
+
 /* One factor of UnitTriangle: Ramp[1 - Abs[x]] for a real x whose sign
  * ustep_class can decide (a complex or undecidable x is left alone).  Owned
  * value, or NULL. */
@@ -846,8 +915,11 @@ static Expr* product_of_factors(Expr* res, Expr* (*factor)(Expr*)) {
  * undecidable argument is left unevaluated.  The multi-argument forms are the
  * products of the one-argument ones.
  */
-Expr* builtin_unittriangle(Expr* res) { return product_of_factors(res, unittriangle_factor); }
-Expr* builtin_heavisidelambda(Expr* res) { return product_of_factors(res, unittriangle_factor); }
+Expr* builtin_unittriangle(Expr* res) {
+    Expr* m = machine_product(res, false);
+    return m ? m : product_of_factors(res, unittriangle_factor);
+}
+Expr* builtin_heavisidelambda(Expr* res) { return builtin_unittriangle(res); }
 
 /*
  * HeavisidePi[x] -- the open rectangular pulse: 1 for |x| < 1/2, 0 for
@@ -855,7 +927,13 @@ Expr* builtin_heavisidelambda(Expr* res) { return product_of_factors(res, unittr
  * an exact 1/2 and a machine 0.5 alike; UnitBox is the closed box that is 1
  * there).  Always the exact Integer 0 or 1; multi-argument forms are products.
  */
-Expr* builtin_heavisidepi(Expr* res) { return product_of_factors(res, heavisidepi_factor); }
+Expr* builtin_heavisidepi(Expr* res) {
+    if (res->type == EXPR_FUNCTION && res->data.function.arg_count > 0) {
+        Expr* m = machine_product(res, true);
+        if (m) return m;
+    }
+    return product_of_factors(res, heavisidepi_factor);
+}
 
 /* Floor / Ceiling thread through intervals (monotone non-decreasing). */
 static Expr* piecewise_interval(Expr* res, const char* name) {

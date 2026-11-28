@@ -51,6 +51,35 @@ int emit_logic(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* o
         *out = binop(c, a.type == CT_INT ? oi : orr, a, zv, CT_BOOL);
         return c->ok ? 1 : -1;
     }
+    /* KroneckerDelta[x1, ..., xn] -> Boole[And over i < j of xi == xj] (n = 1:
+     * x1 == 0), the interpreter's pairwise Equal test (same tolerance: EQ_*
+     * read equal_tol.h).  A truth value already lives in the integer slot as
+     * 0/1, so the conjunction is retyped to CT_INT, as Boole does.  Scalars
+     * only -- see compile_infer.c. */
+    if (strcmp(h, "KroneckerDelta") == 0 && na >= 1 && na <= 8) {
+        Val acc; memset(&acc, 0, sizeof acc); bool have = false;
+        size_t m = na == 1 ? 2 : na;
+        for (size_t i = 0; i < m; i++) {
+            for (size_t j = i + 1; j < m; j++) {
+                Val a, b;
+                if (!emit(c, A[i], &a)) return -1;
+                if (na == 1) { Slot z; memset(&z, 0, sizeof z); b = emit_const(c, z, CT_INT); }
+                else if (!emit(c, A[j], &b)) return -1;
+                if (CT_IS_ARRAY(a.type) || CT_IS_ARRAY(b.type)
+                    || a.type == CT_BOOL || b.type == CT_BOOL) { c->ok = false; return -1; }
+                CompileType t = num_common(a.type, b.type);
+                if ((int)t < 0) { c->ok = false; return -1; }
+                coerce(c, &a, t); coerce(c, &b, t);
+                uint16_t op = t == CT_COMPLEX ? OP_EQ_C : t == CT_INT ? OP_EQ_I : OP_EQ_R;
+                Val eq = binop(c, op, a, b, CT_BOOL);
+                acc = have ? binop(c, OP_AND, acc, eq, CT_BOOL) : eq;
+                have = true;
+            }
+        }
+        if (!c->ok) return -1;
+        *out = unop(c, OP_MOVE, acc, CT_INT);
+        return c->ok ? 1 : -1;
+    }
     /* Order[a,b] -> Sign[b - a]: +1 when a sorts before b (a < b), -1 when after,
      * 0 when equal.  Built from the existing SUB + SIGN opcodes; SIGN_* writes
      * the integer slot, so the result is the Integer {-1,0,1} that the

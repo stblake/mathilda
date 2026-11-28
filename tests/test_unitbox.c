@@ -21,6 +21,7 @@
 #include "print.h"
 #include "symtab.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <gmp.h>
 #include <stdbool.h>
@@ -267,6 +268,58 @@ static void test_triangle_and_open_box(void) {
                    "\"Compiled\" -> True", 0);
 }
 
+/* ---- the two-argument products and HeavisideTheta on every surface ---- */
+/* H[x, y] = H[x] H[y] through one helper per head (piecewise.c): the binary
+ * kernels, the scalar fold and Compile[] (KERN2_RI / KERN2_II for the
+ * narrowing heads).  HeavisideTheta keeps H(0) = 0 for a machine zero too. */
+static void test_two_arg_surfaces(void) {
+    test_load_init_m();          /* HeavisideTheta's rules: src/internal/distributions.m */
+    nd_surfaces_install();
+    const char* xs = "{0.3, -1.7, 0.25, -0.75, 0., 2.5, -0.1, -0.}";
+    assert_nd_surfaces("HeavisideTheta[#] &", xs);
+    assert_nd_surfaces("HeavisideTheta[#, 0.2] &", xs);
+    assert_nd_surfaces("HeavisideTheta[#, -0.2] &", xs);
+    assert_nd_surfaces("HeavisideTheta[#, #] &", xs);
+    assert_nd_surfaces("UnitTriangle[#, 0.3] &", xs);
+    assert_nd_surfaces("UnitTriangle[#, 2.] &", xs);
+    assert_nd_surfaces("HeavisideLambda[#, 0.3] &", xs);
+    assert_nd_surfaces("HeavisidePi[#, 0.3] &", xs);
+    assert_nd_surfaces("HeavisidePi[#, #] &", xs);
+    assert_nd_surfaces("HeavisidePi[#, 0.5] &", "{0.3, 0.7, 2.}");
+    assert_eval_eq("{HeavisideTheta[0.], HeavisideTheta[-0.], HeavisideTheta[0]}", "{0, 0, 0}", 0);
+    /* a packed List / visible NDArray reaches the .m rules unthreaded; they
+     * no longer answer it with the scalar 0 */
+    assert_eval_eq("HeavisideTheta[ToPackedArray[{0.3, 0.5}], -0.2]", "{0, 0}", 0);
+    assert_eval_eq("HeavisideTheta[NDArray[{0.3, -0.5}], 0.2]", "NDArray[{1, 0}]", 0);
+    assert_eval_eq("HeavisideTheta[x, -0.3]", "0", 0);
+    /* a machine call is a product of machine values: UnitTriangle[0.3, 1]
+     * is 0.7 * 0. (it was the exact 0 of the zero factor, which no buffer
+     * could reproduce) */
+    assert_eval_eq("UnitTriangle[0.3, 1]", "0.0", 0);
+    assert_eval_eq("UnitTriangle[ToPackedArray[{0.3, 2.}], 1/3] === {UnitTriangle[0.3, 1/3], UnitTriangle[2., 1/3]}",
+                   "True", 0);
+    assert_eval_eq("{HeavisidePi[0.5, 2.], HeavisidePi[0.5, 0.2]}", "{0, HeavisidePi[0.2, 0.5]}", 0);
+    assert_eval_eq("UnitTriangle[1/2, 1/3]", "1/3", 0);
+    assert_eval_eq("UnitTriangle[x, 2]", "0", 0);
+    assert_eval_eq("Compile[{{x, _Integer}, {y, _Integer}}, HeavisideTheta[x, y]][3, 0]", "0", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, HeavisidePi[x, 0.5]][0.2]", "HeavisidePi[0.2, 0.5]", 0);
+}
+
+/* KroneckerDelta lowers at scalar shapes (pairwise Equal, same tolerance as the
+ * interpreter); it is not Listable, so an array argument does not lower. */
+static void test_kroneckerdelta_compile(void) {
+    assert_eval_eq("Lookup[CompileDiagnostics[{{x, _Real}, {y, _Real}}, KroneckerDelta[x, y]], \"Compiled\"]", "True", 0);
+    assert_eval_eq("Lookup[CompileDiagnostics[{{v, _Real, 1}}, KroneckerDelta[v, 0.]], \"Compiled\"]", "False", 0);
+    assert_eval_eq("Module[{xs = {0.3, 0., -0., 1., 1.0000000000000002, 2.5}, c2, c1, c3},"
+                   " c1 = Compile[{{x, _Real}}, KroneckerDelta[x]];"
+                   " c2 = Compile[{{x, _Real}, {y, _Real}}, KroneckerDelta[x, y]];"
+                   " c3 = Compile[{{x, _Real}, {k, _Integer}}, KroneckerDelta[x, k, 1]];"
+                   " {Table[c1[x], {x, xs}] === Table[KroneckerDelta[x], {x, xs}],"
+                   "  Table[c2[x, y], {x, xs}, {y, xs}] === Table[KroneckerDelta[x, y], {x, xs}, {y, xs}],"
+                   "  Table[c3[x, k], {x, xs}, {k, 0, 2}] === Table[KroneckerDelta[x, k, 1], {x, xs}, {k, 0, 2}]}]",
+                   "{True, True, True}", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -300,5 +353,8 @@ int main(void) {
     TEST(test_unitbox_memory_loop);
 
     printf("All UnitBox tests passed.\n");
+    /* last: they load src/internal/init.m */
+    TEST(test_two_arg_surfaces);
+    TEST(test_kroneckerdelta_compile);
     return 0;
 }

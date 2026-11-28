@@ -42,6 +42,9 @@ typedef bool (*kfn_c)(double, double, double*, double*);
  * out; false declines (the program falls back to the interpreter). */
 typedef bool (*kfn_ri)(double, int64_t*);
 typedef bool (*kfn_c2)(double, double, double, double, double*, double*);
+/* A binary narrowing kernel's arms (NDBinaryKernel.to_int_r / .to_int_i). */
+typedef bool (*kfn_ri2)(double, double, int64_t*);
+typedef bool (*kfn_ii2)(int64_t, int64_t, int64_t*);
 typedef bool (*kfn_cn)(const double*, const double*, size_t, double*, double*);
 
 typedef struct { uint16_t op, flags; uint32_t dst, a, b; Slot imm; } Instr;
@@ -261,6 +264,7 @@ enum {
     X(KERN_RR, K_KERN1) X(KERN_R2R, K_KERN1) X(KERN_RC, K_KERN1)           \
     X(KERN_CC, K_KERN1) X(KERN_CR, K_KERN1) X(KERN_RI, K_KERN1)            \
     X(KERN2_RR, K_KERN2) X(KERN2_RC, K_KERN2) X(KERN2_CC, K_KERN2)         \
+    X(KERN2_RI, K_KERN2) X(KERN2_II, K_KERN2)                              \
     X(LT_I, K_BIN)    X(LT_R, K_BIN)   X(LE_I, K_BIN)   X(LE_R, K_BIN)     \
     X(GT_I, K_BIN)    X(GT_R, K_BIN)   X(GE_I, K_BIN)   X(GE_R, K_BIN)     \
     X(EQ_I, K_BIN)    X(EQ_R, K_BIN)   X(EQ_C, K_BIN)                      \

@@ -46,7 +46,8 @@ static int failures = 0;
  *      `Binomial[5.5, 2.]` DOES evaluate to 12.375, which is why Binomial is
  *      covered and these are not.)
  *
- *  (b) NOT A SCALAR MACHINE FUNCTION.  Exact integer semantics a double cannot
+ *  (b) NOT A SCALAR MACHINE FUNCTION.  (KroneckerDelta was here; its scalar
+ *      form now lowers to the pairwise Equal test.)  Exact integer semantics a double cannot
  *      represent faithfully (GCD, LCM, DigitSum), or a result that is not one
  *      number (ReIm, QuotientRemainder return lists).
  *
@@ -67,7 +68,6 @@ static const Gap KNOWN_GAPS[] = {
     { "AiryBiZero",           "exact index only; a Real index stays unevaluated" },
     { "AiryBiPrimeZero",      "exact index only; a Real index stays unevaluated" },
     /* (b) deliberately not machine-scalar functions. */
-    { "KroneckerDelta",       "a comparison by Equal, not a numeric kernel" },
     { "GCD",                  "exact integer semantics; not a double kernel" },
     { "LCM",                  "exact integer semantics; not a double kernel" },
     { "DigitSum",             "exact integer semantics; not a double kernel" },

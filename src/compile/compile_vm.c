@@ -1409,6 +1409,13 @@ vm_loop:
             OP(KERN_RC): { double orr, oi; if (((kfn_c)c->imm.p)(RA.r, 0.0, &orr, &oi)) { vm_lane1_z(c->flags, RA.r, 0.0, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();
             OP(KERN_CC): { double orr, oi, xr = creal(RA.z), xi = cimag(RA.z); if (((kfn_c)c->imm.p)(xr, xi, &orr, &oi)) { vm_lane1_z(c->flags, xr, xi, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();
             OP(KERN_CR): { double orr, oi, xr = creal(RA.z), xi = cimag(RA.z); RD.r = ((kfn_c)c->imm.p)(xr, xi, &orr, &oi) ? (vm_lane1_z(c->flags, xr, xi, orr, 0.0), orr) : NAN; } NEXT();
+            /* A binary narrowing kernel (HeavisidePi[x, y], HeavisideTheta[x,
+             * y]): its real or int64 arm, an exact integer or a decline that
+             * hands the call back to the interpreter, as KERN_RI does. */
+            OP(KERN2_RI): { int64_t o_; if (!((kfn_ri2)c->imm.p)(RA.r, RB.r, &o_)) goto vm_fail;
+                            RD.i = (long long)o_; } NEXT();
+            OP(KERN2_II): { int64_t o_; if (!((kfn_ii2)c->imm.p)((int64_t)RA.i, (int64_t)RB.i, &o_)) goto vm_fail;
+                            RD.i = (long long)o_; } NEXT();
             OP(KERN2_RR): { double orr, oi; RD.r = ((kfn_c2)c->imm.p)(RA.r, 0.0, RB.r, 0.0, &orr, &oi) ? vm_lane2_r(c->flags, RA.r, RB.r, orr) : NAN; } NEXT();
             OP(KERN2_RC): { double orr, oi; if (((kfn_c2)c->imm.p)(RA.r, 0.0, RB.r, 0.0, &orr, &oi)) { vm_lane2_z(c->flags, RA.r, 0.0, RB.r, 0.0, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();
             OP(KERN2_CC): { double orr, oi, ar = creal(RA.z), ai = cimag(RA.z), br = creal(RB.z), bi = cimag(RB.z); if (((kfn_c2)c->imm.p)(ar, ai, br, bi, &orr, &oi)) { vm_lane2_z(c->flags, ar, ai, br, bi, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();

@@ -982,6 +982,15 @@ In[1]:= NIntegrate[UnitTriangle[x] Cos[x], {x, -2, 2}]
 Out[1]= 0.919395
 ```
 
+**Two-argument forms on every surface.** `UnitTriangle[x, y]`,
+`HeavisideLambda[x, y]` and `HeavisidePi[x, y]` (the products of the
+one-argument values) have binary kernels and `Compile[]` lowerings (HeavisidePi
+through the narrowing `KERN2_RI` / `KERN2_II` opcodes). A machine-real call is
+the product of the machine values, as the kernels compute it: `UnitTriangle[0.3,
+1]` is `0.` (it was the exact 0 of the zero factor, which no buffer can carry);
+`HeavisidePi[0.5, 2.]` is still 0 (a zero factor decides the product even when
+another sits on a jump).
+
 ## UnitBox
 
 `UnitBox[x]` is the rectangular pulse (box) function: `1` for
