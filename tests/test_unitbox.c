@@ -217,6 +217,15 @@ static void test_unitbox_memory_loop(void) {
             expr_free(v);
         }
     }
+    /* ... and now checked: the evaluator's allocation ledger is flat across
+     * repeated evaluations (UnitBox / HeavisidePi each evaluated fresh Plus /
+     * Times nodes with evaluate(), which does not free its argument). */
+    for (int i = 0; cases[i]; i++) assert_eval_leak_free(cases[i]);
+    const char* more[] = {
+        "HeavisidePi[1/4]", "HeavisidePi[3/4]", "HeavisidePi[x]", "HeavisidePi[1/4, 1/3]",
+        "UnitTriangle[1/3]", "UnitTriangle[Pi]", "HeavisideLambda[2/5]", NULL
+    };
+    for (int i = 0; more[i]; i++) assert_eval_leak_free(more[i]);
 }
 
 /* ------------------------------------------------------------------------

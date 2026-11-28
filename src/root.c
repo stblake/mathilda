@@ -881,7 +881,7 @@ static Expr* subst_symbol(Expr* e, const char* name, Expr* repl) {
 static bool rootsum_poly_squarefree(Expr* poly_var, Expr* var) {
     Expr* q = expr_new_function(expr_new_symbol("SquareFreeQ"),
         (Expr*[]){ expr_copy(poly_var), expr_copy(var) }, 2);
-    Expr* r = evaluate(q);
+    Expr* r = eval_and_free(q);
     bool sf = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
     if (r) expr_free(r);
     return sf;

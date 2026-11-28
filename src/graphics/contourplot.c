@@ -54,7 +54,7 @@ static Expr* contour_color(Expr* cfn, double t, double x, double y) {
             else { fargs[0] = expr_new_real(x); fargs[1] = expr_new_real(y); fargs[2] = expr_new_real(vals3[2]); }
             Expr* fcall = expr_new_function(expr_copy(cfn), fargs, (size_t)ar);
             free(fargs);
-            Expr* result = evaluate(fcall);
+            Expr* result = eval_and_free(fcall);
             bool is_color = (result->type == EXPR_FUNCTION
                              && result->data.function.head
                              && result->data.function.head->type == EXPR_SYMBOL

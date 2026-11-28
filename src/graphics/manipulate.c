@@ -98,7 +98,7 @@ static bool numericize(const Expr* e, double* out) {
     if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
     Expr* a[1] = { expr_copy((Expr*)e) };
     Expr* nc   = expr_new_function(expr_new_symbol("N"), a, 1);
-    Expr* r    = evaluate(nc);
+    Expr* r    = eval_and_free(nc);
     bool ok = false;
     if (r->type == EXPR_REAL)    { *out = r->data.real;            ok = true; }
     if (r->type == EXPR_INTEGER) { *out = (double)r->data.integer; ok = true; }

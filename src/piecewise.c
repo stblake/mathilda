@@ -693,16 +693,16 @@ Expr* builtin_unitbox(Expr* res) {
     Expr* half = expr_new_function(expr_new_symbol(SYM_Rational), half_args, 2);
 
     Expr* lower_args[2] = { expr_copy(x), expr_copy(half) };
-    Expr* lower = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), lower_args, 2));
+    Expr* lower = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), lower_args, 2));
     int lower_cls = ustep_class(lower);
     expr_free(lower);
 
     if (lower_cls == USTEP_NEG) { expr_free(half); return expr_new_integer(0); }
 
     Expr* neg_x_args[2] = { expr_new_integer(-1), expr_copy(x) };
-    Expr* neg_x = evaluate(expr_new_function(expr_new_symbol(SYM_Times), neg_x_args, 2));
+    Expr* neg_x = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), neg_x_args, 2));
     Expr* upper_args[2] = { neg_x, half };
-    Expr* upper = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), upper_args, 2));
+    Expr* upper = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), upper_args, 2));
     int upper_cls = ustep_class(upper);
     expr_free(upper);
 
@@ -777,10 +777,10 @@ static Expr* heavisidepi_factor(Expr* x) {
     Expr* half = expr_new_function(expr_new_symbol(SYM_Rational), half_args, 2);
     /* lower = x + 1/2, upper = 1/2 - x; and their negatives for strictness */
     Expr* la[2] = { expr_copy(x), expr_copy(half) };
-    Expr* lower = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), la, 2));
+    Expr* lower = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), la, 2));
     Expr* nx[2] = { expr_new_integer(-1), expr_copy(x) };
     Expr* ua[2] = { expr_new_function(expr_new_symbol(SYM_Times), nx, 2), half };
-    Expr* upper = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), ua, 2));
+    Expr* upper = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), ua, 2));
     Expr* out = NULL;
     int lc = lower ? ustep_class(lower) : USTEP_UNKNOWN;
     int uc = upper ? ustep_class(upper) : USTEP_UNKNOWN;
@@ -790,8 +790,8 @@ static Expr* heavisidepi_factor(Expr* x) {
         /* both >= 0: inside iff neither is 0, i.e. both negatives are < 0 */
         Expr* nl[2] = { expr_new_integer(-1), expr_copy(lower) };
         Expr* nu[2] = { expr_new_integer(-1), expr_copy(upper) };
-        Expr* ml = evaluate(expr_new_function(expr_new_symbol(SYM_Times), nl, 2));
-        Expr* mu = evaluate(expr_new_function(expr_new_symbol(SYM_Times), nu, 2));
+        Expr* ml = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), nl, 2));
+        Expr* mu = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), nu, 2));
         if (ml && mu && ustep_class(ml) == USTEP_NEG && ustep_class(mu) == USTEP_NEG)
             out = expr_new_integer(1);
         if (ml) expr_free(ml);

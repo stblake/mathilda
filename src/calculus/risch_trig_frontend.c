@@ -317,7 +317,7 @@ static Expr* rt_realify(Expr* G, Expr* x, Expr* f) {
      * answer.  A timeout keeps the verified exponential form. */
     double budget = RT_REALIFY_SECONDS;
     {
-        Expr* bv = evaluate(expr_new_symbol("Integrate`$RealifyBudget"));
+        Expr* bv = eval_and_free(expr_new_symbol("Integrate`$RealifyBudget"));
         if (bv) {
             if (bv->type == EXPR_INTEGER) budget = (double)bv->data.integer;
             else if (bv->type == EXPR_REAL) budget = bv->data.real;

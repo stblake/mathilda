@@ -2207,7 +2207,7 @@ static bool g_cg_params = false;
 /* True for the stage when Integrate`$CascadeParameters is True, or a List
  * holding the stage's name ("Trager" / "Bronstein"). */
 static void cg_params_begin(const char* stage) {
-    Expr* v = evaluate(expr_new_symbol("Integrate`$CascadeParameters"));
+    Expr* v = eval_and_free(expr_new_symbol("Integrate`$CascadeParameters"));
     g_cg_params = false;
     if (v && v->type == EXPR_SYMBOL) {
         g_cg_params = v->data.symbol.name == intern_symbol("True");
@@ -2358,7 +2358,7 @@ static Expr* builtin_integrate_cascadegateq(Expr* res) {
 /* The cascade budget held by the symbol `name` (seconds), or `dflt` when it is
  * unset or not a positive number; 0 means Infinity (no TimeConstrained). */
 static double cascade_budget(const char* name, double dflt) {
-    Expr* v = evaluate(expr_new_symbol(name));
+    Expr* v = eval_and_free(expr_new_symbol(name));
     double b = dflt;
     if (v) {
         if (v->type == EXPR_INTEGER && v->data.integer > 0) b = (double)v->data.integer;

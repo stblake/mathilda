@@ -2160,7 +2160,7 @@ void draw_color_bar(float bar_x, float bar_y, float bar_w, float bar_h,
             /* Evaluate cfn[t] and resolve the resulting color expression. */
             Expr* targ[1] = { expr_new_real(t) };
             Expr* call = expr_new_function(expr_copy((Expr*)cfn), targ, 1);
-            Expr* result = evaluate(call);
+            Expr* result = eval_and_free(call);
             RGBA8 col;
             if (result && resolve_color(result, &col)) {
                 rv = col.r / 255.0;

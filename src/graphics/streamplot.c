@@ -122,7 +122,7 @@ static Expr* eval_stream_color(Expr* cfn,
         for (int j = 0; j < arity; j++) fargs[j] = expr_new_real(vals[j]);
         Expr* fcall = expr_new_function(expr_copy(cfn), fargs, (size_t)arity);
         free(fargs);
-        Expr* result = evaluate(fcall);
+        Expr* result = eval_and_free(fcall);
         bool is_color = (result->type == EXPR_FUNCTION
                          && result->data.function.head
                          && result->data.function.head->type == EXPR_SYMBOL
