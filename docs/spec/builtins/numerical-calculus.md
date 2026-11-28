@@ -856,6 +856,26 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
   `10^16`); one on which it is not seen to decay declines the sum with
   `NSum::conv`.
 
+  **Periodic coefficients, by residue class.**  A summand whose index enters
+  through periodic atoms -- `Mod[P(n), q]`, `JacobiSymbol[P(n), q]`,
+  `DirichletCharacter[q, j, P(n)]`, or a root-of-unity power / trigonometric
+  function of rational frequency inside another function -- is summed by
+  residue class modulo the least common period `m` of its atoms (proved, then
+  checked on three periods): with every atom fixed at its value on the class,
+  `H(j) = Σ_r f(n0 + (m j + r) d)` is an ordinary smooth summand.  When every
+  class is a power `c (a j + b)^-s` of a linear form, the value is the
+  `Sum`Periodic` Hurwitz closed form (`Re s > 1`, or `Re s > 0` when the
+  leading coefficients cancel; the regularised digamma sum at `s = 1`), at the
+  requested precision; otherwise `H` is summed by the smooth machinery (as one
+  fraction when rational).  Grouping is built only after each class's terms
+  are shown to tend to 0, and the convergence test reads the same
+  decomposition.  `(-1)^n Mod[n, 3]/n` is `(Sqrt[3] Pi - 9 Log[2])/9 =
+  -0.0885473924818727` (it was -0.0889026 with `NSum::accgl`),
+  `(Mod[n, 3] - 1)/n` is 0.2470062503 (it was 0.2294945, no warning),
+  `KroneckerDelta[Mod[n, 3], 1]/n^2` is `PolyGamma[1, 1/3]/9` (it was 1.109
+  with `NSum::accgl`), `JacobiSymbol[n, 7]/n` is `Pi/Sqrt[7]`; `Mod[n, 3]/n`
+  (it was 3.72) and `Mod[n, 3]/Sqrt[n]` are `NSum::div`.
+
   Σ `1/(n IntegerLength[n]^2)`, `1/(n BitLength[n]^2)`, `1/(n IntegerLength[n]!)`,
   `(-1)^BitLength[n]/(n BitLength[n])` are exact to the target at machine
   precision and `WorkingPrecision -> 60`, and so are the alternating

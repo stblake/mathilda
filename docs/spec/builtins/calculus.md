@@ -6779,6 +6779,51 @@ In[3]:= Sum[Sin[k]/k^2, {k, 1, Infinity}]
 Out[3]= Im[PolyLog[2, E^I]]
 ```
 
+### Sum`Periodic
+
+Infinite sums `Sum[f, {n, imin, Infinity}]` with a **periodic coefficient**:
+the index enters through periodic atoms -- `Mod[P(n), q (, d)]` (`P` a
+polynomial with rational coefficients), `JacobiSymbol[P(n), q]` (`q` odd),
+`DirichletCharacter[q, j, P(n)]`, and `c^E(n)` or `Sin`/`Cos`/`Tan`/...`[E(n)]`
+whose phase in turns (`Log[c] E/(2 Pi I)`, `E/(2 Pi)`) is a rational polynomial
+-- when the phase is nonlinear (`(-1)^(n (n + 1)/2)`) or the atom sits inside
+another function -- and a smooth remainder.  With `m` the least common period
+of the atoms (each atom's period proved -- `q D^deg P` for a polynomial `P`
+taken modulo `q`, `q = 1` for a phase -- reduced to the least one by exact values
+over a period, and checked on three periods), the series is split by residue
+class `n = imin + m j + r`, every atom fixed at its value on the class:
+
+- **Hurwitz form.** When every term of every class is `c (a j + b)^-s`, terms of
+  one order are summed together as `Σ c a^-s Zeta[s, b/a]`, valid for
+  `Re s > 1` and, when the leading coefficient `Σ c a^-s` vanishes, for
+  `Re s > 0` (the combination is entire and the convergent series continues
+  it).  At `s = 1` the poles cancel and the value is the regularised
+  `Σ c a^-1 (-PolyGamma[0, b/a] - Log[a])`, made elementary by `FunctionExpand`
+  (Gauss's digamma theorem).  A symbolic `s` gives a `ConditionalExpression`.
+- **Otherwise** the atom-free total `H(j) = Σ_r f_r(j)` is handed to `Sum`
+  (rational: as one fraction, so complex poles go through `Sum`Rational`).
+
+Convergence is decided by the same decomposition (in `sum_series_convergence`,
+so `Sum::div` and `NSum::div` both see it): a class whose terms do not tend to
+0 diverges; otherwise order by order (above), or the verdict on `H`.  Applied
+when an atom is opaque to the growth tests (`Mod`, `JacobiSymbol`,
+`DirichletCharacter`) or nested; a bare sign or trigonometric factor is left to
+`Sum`Alternating` / `Sum`Trigonometric`, after which it is dispatched.
+
+```mathematica
+In[1]:= Sum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]
+Out[1]= (Sqrt[3] Pi - 9 Log[2])/9
+In[2]:= Sum[JacobiSymbol[n, 5]/n, {n, 1, Infinity}]
+Out[2]= (2 (-Log[2] + Log[1 + Sqrt[5]]))/Sqrt[5]
+In[3]:= Sum[Mod[n, 3]/(n (n + 1)), {n, 1, Infinity}]
+Out[3]= Log[3]
+In[4]:= Sum[(Mod[n, 3] - 1)/n^s, {n, 1, Infinity}]
+Out[4]= ConditionalExpression[(-Zeta[s] + Zeta[s, 2/3])/3^s, Re[s] > 0]
+In[5]:= Sum[Mod[n, 3]/n, {n, 1, Infinity}]
+Sum::div: Sum does not converge.
+Out[5]= Sum[Mod[n, 3]/n, {n, 1, Infinity}]
+```
+
 ### Sum`LogZeta
 
 Log-weighted zeta series `Sum[c Log[k]/k^s, {k, 1, Infinity}] = -c Zeta'[s]`.

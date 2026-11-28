@@ -1250,12 +1250,70 @@ static void test_term_test_subsequences(void) {
     free(s);
 }
 
+/* A periodic coefficient, summed by residue class.  (-1)^n Mod[n, 3]/n has
+ * period 6; the accelerators model the terms as one smooth or alternating
+ * sequence and returned -0.0889026 with NSum::accgl.  The value is
+ * -(1/6) Sum_r c_r PolyGamma[0, r/6] = (Sqrt[3] Pi - 9 Log[2])/9, checked
+ * against a direct sum to 6 10^6 terms within its Dirichlet tail bound.  The
+ * same decomposition decides convergence (Mod[n, 3]/n diverges: the
+ * coefficients do not sum to 0 over a period). */
+static void test_periodic_coefficients(void) {
+    static const char* clean[] = {
+        "NSum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]",
+        "NSum[(Mod[n, 3] - 1)/n, {n, 1, Infinity}]",
+        "NSum[KroneckerDelta[Mod[n, 3], 1]/n^2, {n, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof clean / sizeof clean[0]; i++) {
+        char buf[320];
+        snprintf(buf, sizeof buf, "Quiet[Check[r$w31 = %s; ok, msg]] === ok", clean[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "%s: a message: %s", clean[i], s);
+        free(s);
+    }
+    ASSERT_CLOSE("NSum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]",
+                 "(Sqrt[3] Pi - 9 Log[2])/9", 1e-14);
+    ASSERT_CLOSE("NSum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]",
+                 "-(1/6) Sum[(-1)^r Mod[r, 3] PolyGamma[0, r/6], {r, 1, 6}]", 1e-14);
+    ASSERT_CLOSE("NSum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "N[(Sqrt[3] Pi - 9 Log[2])/9, 40]", 1e-28);
+    ASSERT_CLOSE("NSum[(Mod[n, 3] - 1)/n, {n, 1, Infinity}]",
+                 "Log[3]/2 - Pi/(6 Sqrt[3])", 1e-14);
+    ASSERT_CLOSE("NSum[KroneckerDelta[Mod[n, 3], 1]/n^2, {n, 1, Infinity}]",
+                 "PolyGamma[1, 1/3]/9", 1e-14);
+    /* the real character mod 7: L(1, chi) = Pi/Sqrt[7] (class number 1) */
+    ASSERT_CLOSE("NSum[JacobiSymbol[n, 7]/n, {n, 1, Infinity}]", "Pi/Sqrt[7]", 1e-14);
+    /* a sign of polynomial phase, period 4 */
+    ASSERT_CLOSE("NSum[(-1)^(n (n + 1)/2)/n, {n, 1, Infinity}]", "-(Pi + 2 Log[2])/4", 1e-14);
+    /* a step: the odd n only */
+    ASSERT_CLOSE("NSum[Mod[n, 3]/n^2, {n, 1, Infinity, 2}]",
+                 "(Zeta[2, 1/6] + 2 Zeta[2, 5/6])/36", 1e-14);
+    /* a non-integer order with the leading terms cancelled (Re s > 0) */
+    ASSERT_CLOSE("NSum[(-1)^n Mod[n, 3]/n^(1/3), {n, 1, Infinity}]", "0.29871381815622", 1e-12);
+    /* a smooth part with complex poles: the grouped series */
+    ASSERT_CLOSE("NSum[KroneckerDelta[Mod[n, 4], 1]/(n^2 + 1), {n, 1, Infinity}]",
+                 "NSum[1/((4 j + 1)^2 + 1), {j, 0, Infinity}]", 1e-12);
+    /* divergent: the coefficients do not cancel over a period */
+    static const char* divergent[] = {
+        "NSum[Mod[n, 3]/n, {n, 1, Infinity}]",
+        "NSum[Mod[n, 3]/Sqrt[n], {n, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof divergent / sizeof divergent[0]; i++) {
+        char buf[320];
+        snprintf(buf, sizeof buf, "Quiet[Check[r$w31d = %s; ok, div, NSum::div]] === div",
+                 divergent[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "%s: not NSum::div: %s", divergent[i], s);
+        free(s);
+    }
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_staircase_summands);
     TEST(test_term_test_subsequences);
+    TEST(test_periodic_coefficients);
 
     TEST(test_hurwitz_closed_form);
     TEST(test_integer_vanishing_summand);

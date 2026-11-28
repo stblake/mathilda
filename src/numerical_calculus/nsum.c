@@ -4258,6 +4258,32 @@ static bool ns_vanishes_on_integers(Expr* body, const char* var, Expr* imin, Exp
     return zero;
 }
 
+/* The numeric value of an exact closed form cf (consumed) at the requested
+ * precision: evaluated with `extra` + 32 guard bits (a cancelling combination
+ * of zeta values loses digits), then rounded.  NULL unless a finite number. */
+static Expr* ns_closed_value(Expr* cf, const NsOpts* o, double extra) {
+    Expr* out = NULL;
+    cf = eval_and_free(cf);
+    long bits = (o->prec_mpfr ? o->bits : 53) + 32 + (long)ceil(extra);
+    NumericSpec hi = numeric_machine_spec();
+#ifdef USE_MPFR
+    hi.mode = NUMERIC_MODE_MPFR; hi.bits = bits;
+#else
+    (void)bits;
+#endif
+    Expr* v = cf ? numericalize(cf, hi) : NULL;
+    NumericSpec spec = numeric_machine_spec();
+#ifdef USE_MPFR
+    if (o->prec_mpfr) { spec.mode = NUMERIC_MODE_MPFR; spec.bits = o->bits; }
+#endif
+    Expr* r = v ? numericalize(v, spec) : NULL;
+    if (r && expr_is_numeric_quantity(r) && ns_expr_mag(r) < INFINITY) out = r;
+    else expr_free(r);
+    expr_free(v);
+    expr_free(cf);
+    return out;
+}
+
 static Expr* ns_hurwitz(Expr* body, const char* var, Expr* imin, Expr* di, const NsOpts* o) {
     if (ns_has_arith_head(body) || ns_body_is_blackbox(body)) return NULL;
     NsBind bind; ns_bind_snapshot(&bind, var);        /* the index stays symbolic */
@@ -4281,26 +4307,7 @@ static Expr* ns_hurwitz(Expr* body, const char* var, Expr* imin, Expr* di, const
             if (ex_i > extra) extra = ex_i;
             cf = ns_mk2("Plus", cf, ti);
         }
-        if (cf) {
-            cf = eval_and_free(cf);
-            long bits = (o->prec_mpfr ? o->bits : 53) + 32 + (long)ceil(extra);
-            NumericSpec hi = numeric_machine_spec();
-#ifdef USE_MPFR
-            hi.mode = NUMERIC_MODE_MPFR; hi.bits = bits;
-#else
-            (void)bits;
-#endif
-            Expr* v = cf ? numericalize(cf, hi) : NULL;
-            NumericSpec spec = numeric_machine_spec();
-#ifdef USE_MPFR
-            if (o->prec_mpfr) { spec.mode = NUMERIC_MODE_MPFR; spec.bits = o->bits; }
-#endif
-            Expr* r = v ? numericalize(v, spec) : NULL;
-            if (r && expr_is_numeric_quantity(r) && ns_expr_mag(r) < INFINITY) out = r;
-            else expr_free(r);
-            expr_free(v);
-            expr_free(cf);
-        }
+        if (cf) out = ns_closed_value(cf, o, extra);
     }
     expr_free(ex);
     expr_free(k);
@@ -6465,6 +6472,49 @@ static Expr* ns_builtin(Expr* res) {
             out = ns_builtin(call);
             expr_free(call);
         }
+    }
+    /* A periodic coefficient (Mod[k, 3], JacobiSymbol[k, 5], a sign inside
+     * another function): summed by residue class modulo its least period m,
+     * as the smooth series of H(j) = Sum_r f(k0 + (m j + r) d) with every
+     * periodic atom fixed at its value on the class (sum_periodic_group).
+     * The accelerators model the terms as one smooth (or alternating)
+     * sequence, which a period-6 staircase is not: (-1)^k Mod[k, 3]/k was
+     * -0.0889 with NSum::accgl for -0.0885474.  Grouping is exact when the
+     * terms tend to 0, which the group is only built after proving class by
+     * class; the series is not divergent (the convergence test above reads
+     * the same decomposition). */
+    if (!out && !bad && !declined && !o.div_known && infinite && o.method == SYM_Automatic &&
+        nspecs == 1 && !g_ns_as_nprod && imin->type == EXPR_INTEGER &&
+        di->type == EXPR_INTEGER && di->data.integer > 0) {
+        NsBind bind; ns_bind_snapshot(&bind, var);
+        Expr* fs = eval_and_free(expr_copy(eff_body));
+        Expr* k = expr_new_symbol(var);
+        Expr* j = expr_new_symbol(intern_symbol("NSum`Private`period$"));
+        int64_t m = 0;
+        /* The Hurwitz closed form when the classes are powers of linear
+         * forms (exact for Re s > 0 with the leading terms cancelled, where
+         * the grouped terms themselves cancel to a few digits); else the
+         * grouped smooth series. */
+        Expr* closed = fs ? sum_periodic_hurwitz(fs, k, imin, di) : NULL;
+        if (closed) out = ns_closed_value(closed, &o, 0.0);
+        Expr* grouped = (fs && !out) ? sum_periodic_group(fs, k, imin, di, j, &m) : NULL;
+        ns_bind_restore(&bind);
+        expr_free(k);
+        if (fs) expr_free(fs);
+        if (grouped && ns_mentions_name(grouped, var)) { expr_free(grouped); grouped = NULL; }
+        if (grouped) {
+            Expr** v = malloc(sizeof(Expr*) * (argc - pos_end + 2));
+            size_t w = 0;
+            v[w++] = grouped;
+            Expr* it[3] = { expr_copy(j), expr_new_integer(0), expr_new_symbol(SYM_Infinity) };
+            v[w++] = expr_new_function(expr_new_symbol(SYM_List), it, 3);
+            for (size_t i = pos_end; i < argc; i++) v[w++] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_new_symbol(SYM_NSum), v, w);
+            free(v);
+            out = ns_builtin(call);
+            expr_free(call);
+        }
+        expr_free(j);
     }
     /* Linear-phase summands (Sin[n]/n, (-1)^n Log[n]/n) are split by frequency
      * before the ordinary dispatch, which cannot sum them (see ns_phase_split). */

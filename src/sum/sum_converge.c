@@ -536,6 +536,12 @@ SumConvergence sum_series_convergence(Expr* f, Expr* k) {
         if (sc_num(f, &re, &im) && (re != 0.0 || im != 0.0)) return SUM_CONV_NO;
         return SUM_CONV_UNKNOWN;
     }
+    /* A periodic coefficient the tests below cannot read (Mod[k, 3]/k): by
+     * residue class (sum_periodic.c). */
+    {
+        SumConvergence pv = sum_periodic_convergence(f, k);
+        if (pv != SUM_CONV_UNKNOWN) return pv;
+    }
     Expr* ratio = sc_ratio(f, k);
     if (ratio) {
         SumConvergence v = sc_ratio_test(ratio, k);

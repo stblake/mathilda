@@ -197,6 +197,7 @@ static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
             if (!r) r = try_def("Sum`Gosper", f, var, imin, imax);
             if (!r) r = try_def("Sum`Alternating", f, var, imin, imax);
             if (!r) r = try_def("Sum`Trigonometric", f, var, imin, imax);
+            if (!r) r = try_def("Sum`Periodic", f, var, imin, imax);
             if (!r) r = try_def("Sum`Dirichlet", f, var, imin, imax);
             if (!r) r = try_def("Sum`ZetaSeries", f, var, imin, imax);
             if (!r) r = try_def("Sum`Rational", f, var, imin, imax);
@@ -1136,6 +1137,8 @@ void sum_init(void) {
     sum_alternating_init();
     void sum_trigonometric_init(void);
     sum_trigonometric_init();
+    void sum_periodic_init(void);
+    sum_periodic_init();
     void sum_dirichlet_init(void);
     sum_dirichlet_init();
     void sum_zetaseries_init(void);

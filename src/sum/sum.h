@@ -1,6 +1,7 @@
 #ifndef SUM_H
 #define SUM_H
 
+#include <stdint.h>
 #include "expr.h"
 
 /*
@@ -107,6 +108,39 @@ SumConvergence sum_comparison_convergence(Expr* f, Expr* k);
  * only reads its sign.
  */
 int sum_divergence_direction(Expr* f, Expr* k);
+
+/*
+ * Periodic coefficients (sum_periodic.c).  A term whose index k enters
+ * through periodic atoms -- Mod[P(k), q], JacobiSymbol[P(k), q],
+ * DirichletCharacter[q, j, P(k)], and c^(a k + b), Sin/Cos/Tan/...[a k + b]
+ * of rational frequency -- is decomposed by residue class modulo the least
+ * common period m of its atoms (proved, then checked on three periods).  The
+ * decomposition is applied when an atom is opaque to the growth tests (Mod,
+ * JacobiSymbol, DirichletCharacter) or sits inside a head other than Times /
+ * Plus; a plain sign or trigonometric factor is left to the routes that read
+ * it.
+ *
+ * sum_periodic_residues: the m terms f_r(j) = f at k = n0 + d (m j + r) with
+ * every atom replaced by its value at k = n0 + d r (owned array of owned
+ * Exprs, *m_out = m), or NULL when f has no such atom or m > 256.
+ * sum_periodic_term_test: +1 when f_r(j) -> 0 as j -> Infinity is proved, -1
+ * when disproved, 0 undecided.
+ * sum_periodic_convergence: NO when a class does not tend to 0, else the
+ * verdict on the atom-free total H(j) = Sum_r f_r(j); called by
+ * sum_series_convergence.
+ * sum_periodic_group: H(j) when every class provably tends to 0 (so that
+ * Sum_i f(n0 + d i) = Sum_{j >= 0} H(j) whenever either converges), NULL
+ * otherwise.
+ */
+Expr** sum_periodic_residues(Expr* f, Expr* k, Expr* n0, Expr* d, Expr* j, int64_t* m_out);
+int    sum_periodic_term_test(Expr* fr, Expr* j);
+SumConvergence sum_periodic_convergence(Expr* f, Expr* k);
+Expr*  sum_periodic_group(Expr* f, Expr* k, Expr* n0, Expr* d, Expr* j, int64_t* m_out);
+/* The Hurwitz closed form of Sum_{i >= 0} f(n0 + d i) when every term of every
+ * class is a power c (a j + b)^(-s) of a linear form, unsimplified, with its
+ * conditions proved (NULL otherwise): Sum c a^(-s) Zeta[s, b/a] per order,
+ * the regularised digamma sum at s = 1. */
+Expr*  sum_periodic_hurwitz(Expr* f, Expr* k, Expr* n0, Expr* d);
 
 void sum_init(void);
 

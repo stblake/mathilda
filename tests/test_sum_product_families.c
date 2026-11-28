@@ -55,6 +55,20 @@ static void same(const char* a, const char* b) {
     free(s); free(buf);
 }
 
+/* |a - b| < 1e-13 at 30 digits: for closed forms Simplify cannot equate. */
+static void near(const char* a, const char* b) {
+    checks++;
+    size_t n = 2 * strlen(a) + 2 * strlen(b) + 64;
+    char* buf = malloc(n);
+    snprintf(buf, n, "Abs[N[%s, 30] - N[%s, 30]] < 10^-13", a, b);
+    char* s = eval_str(buf);
+    if (strcmp(s, "True") != 0) {
+        fprintf(stderr, "FAIL (numeric): %s  vs  %s\n  => %s\n", a, b, s);
+        failures++;
+    }
+    free(s); free(buf);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -109,6 +123,42 @@ int main(void) {
     check("Product[1 - x^2/BesselJZero[0, k]^2, {k, 1, Infinity}]", "BesselJ[0, x]");
     same("Product[1 - x^2/BesselJZero[1, k]^2, {k, 1, Infinity}]", "2 BesselJ[1, x]/x");
     check("BesselJZero[0, 3]", "BesselJZero[0, 3]");
+
+    /* ---- Sum`Periodic: a periodic coefficient, by residue class ----
+     * Sum c(n) f(n) with c of period m = Sum_r Sum_j f(m j + r) c_r; a power
+     * of a linear form per class is a Hurwitz zeta, the order-1 classes the
+     * regularised digamma sum -(1/m) Sum_r c_r PolyGamma[0, r/m] when the
+     * c_r sum to 0.  Values checked against direct sums to 6 10^6 terms
+     * within their Dirichlet / absolute tail bounds. */
+    same("Sum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]", "(Sqrt[3] Pi - 9 Log[2])/9");
+    near("Sum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]",
+         "-(1/6) Sum[(-1)^r Mod[r, 3] PolyGamma[0, r/6], {r, 1, 6}]");
+    same("Sum[(Mod[n, 3] - 1)/n, {n, 1, Infinity}]", "Log[3]/2 - Pi/(6 Sqrt[3])");
+    same("Sum[JacobiSymbol[n, 5]/n, {n, 1, Infinity}]", "2 (Log[1 + Sqrt[5]] - Log[2])/Sqrt[5]");
+    near("Sum[JacobiSymbol[n, 7]/n, {n, 1, Infinity}]", "Pi/Sqrt[7]");
+    near("Sum[KroneckerDelta[Mod[n, 3], 1]/n^2, {n, 1, Infinity}]", "PolyGamma[1, 1/3]/9");
+    near("Sum[Mod[n^2, 5]/n^2, {n, 1, Infinity}]",
+         "(Zeta[2, 1/5] + 4 Zeta[2, 2/5] + 4 Zeta[2, 3/5] + Zeta[2, 4/5])/25");
+    near("Sum[DirichletCharacter[5, 2, n]/n, {n, 1, Infinity}]",
+         "-(1/5) Sum[DirichletCharacter[5, 2, r] PolyGamma[0, r/5], {r, 1, 5}]");
+    check("Sum[Mod[n, 3]/(n (n + 1)), {n, 1, Infinity}]", "Log[3]");
+    same("Sum[Cos[Pi n/2]^2/n^2, {n, 1, Infinity}]", "Pi^2/24");
+    check("Sum[Mod[3 n, 3]/n, {n, 1, Infinity}]", "0");
+    /* a sign of polynomial phase: (-1)^(n (n + 1)/2) has period 4 */
+    same("Sum[(-1)^(n (n + 1)/2)/n, {n, 1, Infinity}]", "-(Pi + 2 Log[2])/4");
+    near("Sum[KroneckerDelta[Mod[n, 4], 1]/(n^2 + 1), {n, 1, Infinity}]",
+         "(-I/8) (PolyGamma[0, 1/4 + I/4] - PolyGamma[0, 1/4 - I/4])");
+    /* a symbolic order: the convergence half-plane is Re s > 1, or Re s > 0
+     * when the coefficients sum to 0 over a period */
+    check("Sum[Mod[n, 3]/n^s, {n, 1, Infinity}]",
+          "ConditionalExpression[(Zeta[s, 1/3] + 2 Zeta[s, 2/3])/3^s, Re[s] > 1]");
+    check("Sum[(Mod[n, 3] - 1)/n^s, {n, 1, Infinity}]",
+          "ConditionalExpression[(-Zeta[s] + Zeta[s, 2/3])/3^s, Re[s] > 0]");
+    /* divergent: held (Sum::div), never the regularised value */
+    check("Quiet[Sum[Mod[n, 3]/n, {n, 1, Infinity}]]", "Sum[Mod[n, 3]/n, {n, 1, Infinity}]");
+    check("Quiet[Check[Sum[Mod[n, 3]/n, {n, 1, Infinity}], div, Sum::div]]", "div");
+    check("Quiet[Check[Sum[Mod[n, 3]/Sqrt[n], {n, 1, Infinity}], div, Sum::div]]", "div");
+    check("Quiet[Check[Sum[(-1)^n Mod[n, 3], {n, 1, Infinity}], div, Sum::div]]", "div");
 
     if (failures) {
         fprintf(stderr, "\n%d/%d checks FAILED\n", failures, checks);
