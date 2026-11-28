@@ -405,31 +405,35 @@ bool rt_is_poly(Expr* e, Expr* x) {
     if (r) expr_free(r);
     return t;
 }
-/* CoefficientList[e, vars] when e is a polynomial in vars (a symbol or a List
- * of them), NULL otherwise; adopts e and vars.
+/* CoefficientList[e, vars] as a probe: the List, or NULL when CoefficientList
+ * does not reduce (e is not a polynomial in vars); adopts e and vars.
  *
- * The polynomial test comes FIRST, and is the point: CoefficientList of a
- * non-polynomial emits CoefficientList::poly, a user-visible message that also
- * fires an enclosing Check[] -- and the Cherry ansatz builders reach it on
- * every integrand their kernel substitution leaves non-polynomial (a radical
- * of the kernel: Sqrt[x + Log[x]] is Sqrt[t + x], Sqrt[Log[x]] is Sqrt[t]), as
- * a probe whose only correct outcome is "this ansatz does not apply".  The
- * Risch / Cherry probes all go through here (rde_alg_poly alone calls
- * CoefficientList directly: its input is a polynomial by construction). */
+ * The Cherry ansatz builders reach a non-polynomial on every integrand their
+ * kernel substitution leaves with a radical of the kernel (Sqrt[x + Log[x]] is
+ * Sqrt[t + x], Sqrt[Log[x]] is Sqrt[t]), and the only correct outcome there is
+ * "this ansatz does not apply".  CoefficientList then emits
+ * CoefficientList::poly -- a user-visible message that also fired an
+ * enclosing Check[] -- so the call runs in a suppressed region with the
+ * fired-count rolled back, as rt_solve_always_quiet does for SolveAlways.
+ * (A PolynomialQ gate instead was tried and is too strict: CoefficientList
+ * reads coefficients these probes rely on that PolynomialQ rejects, and
+ * Integrate[Log[1 + E^-x], x] lost its PolyLog answer.)  The Risch / Cherry
+ * probes all go through here; rde_alg_poly alone calls CoefficientList
+ * directly, its input being a polynomial by construction. */
 Expr* rt_coefficient_list(Expr* e, Expr* vars) {
     if (!e || !vars) { if (e) expr_free(e); if (vars) expr_free(vars); return NULL; }
-    Expr* pq = rt_eval2("PolynomialQ", expr_copy(e), expr_copy(vars));
-    bool poly = rt_is_true(pq);
-    if (pq) expr_free(pq);
-    if (!poly) { expr_free(e); expr_free(vars); return NULL; }
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
     Expr* cl = rt_eval2("CoefficientList", e, vars);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
     if (cl && !rt_head_is(cl, "List")) { expr_free(cl); return NULL; }
     return cl;
 }
 
 /* Degree of a polynomial in x via Length[CoefficientList[e, x]] - 1
  * (Mathilda has no Exponent builtin).  Returns -1 when e is not a polynomial
- * in x (checked here, so a caller need not test PolynomialQ first). */
+ * in x (CoefficientList does not reduce; quietly, see rt_coefficient_list). */
 long rt_degree(Expr* e, Expr* x) {
     Expr* cl = rt_coefficient_list(expr_copy(e), expr_copy(x));
     long d = -1;

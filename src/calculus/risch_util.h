@@ -57,7 +57,7 @@ bool  rt_has_transcendental_constant(Expr* e, Expr* x); /* Log[2], E^2, Pi, ... 
 
 /* Polynomial accessors. */
 long  rt_degree(Expr* e, Expr* x);                   /* deg_x, or -1 if not a polynomial in x */
-Expr* rt_coefficient_list(Expr* e, Expr* vars);      /* CoefficientList, or NULL if not a polynomial; adopts both */
+Expr* rt_coefficient_list(Expr* e, Expr* vars);      /* quiet CoefficientList, or NULL if it does not reduce; adopts both */
 Expr* rt_coeff(Expr* e, Expr* x, long k);            /* Coefficient[e, x, k] */
 
 /* Commensurability-class primitive exponent (see risch_util.c). */
