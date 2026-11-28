@@ -1158,6 +1158,22 @@ Expr* flint_num_expint(const Expr* s, const Expr* z) {
     return nb_eval2(s, z, acb_hypgeom_expint);    /* (res, s, z, prec) */
 }
 
+/* The upper incomplete gamma Gamma(a, z), principal branch (cut on z < 0, the
+ * value there the limit from above).  arb picks the route itself -- the
+ * asymptotic series for large |z|, the 1F1 representations otherwise, and for
+ * an a that is an exact nonpositive integer (a ball of radius 0) the
+ * Gamma(-n, z) = z^-n E_(n+1)(z) form, where Gamma(a) has a pole and the
+ * lower-series route Gamma(a) - gamma(a, z) has no meaning.  Near such an a
+ * the 1F1 route cancels; the ladder (nb_eval_ex) climbs until the ball has the
+ * bits.  A pole (z = 0 with Re a <= 0) is a non-finite ball: NULL. */
+static void nb_gamma_upper(acb_t res, const acb_t a, const acb_t z, slong prec) {
+    acb_hypgeom_gamma_upper(res, a, z, 0, prec);
+}
+
+Expr* flint_num_gamma_upper(const Expr* a, const Expr* z) {
+    return nb_eval2(a, z, nb_gamma_upper);
+}
+
 static void nb_legp0(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_p(r, n, m, z, 0, p); }
 static void nb_legp1(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_p(r, n, m, z, 1, p); }
 static void nb_legq0(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_q(r, n, m, z, 0, p); }
@@ -4604,6 +4620,7 @@ Expr* flint_num_airy_bi_prime(const Expr* z) { (void)z; return NULL; }
 Expr* flint_num_lerchphi(const Expr* z, const Expr* s, const Expr* a) { (void)z; (void)s; (void)a; return NULL; }
 Expr* flint_num_stieltjes(const Expr* n, const Expr* a) { (void)n; (void)a; return NULL; }
 Expr* flint_num_expint(const Expr* s, const Expr* z) { (void)s; (void)z; return NULL; }
+Expr* flint_num_gamma_upper(const Expr* a, const Expr* z) { (void)a; (void)z; return NULL; }
 Expr* flint_num_nielsen_polylog(const Expr* n, const Expr* p, const Expr* z) { (void)n; (void)p; (void)z; return NULL; }
 Expr* flint_num_bessel_j_zero(const Expr* nu, double seed, long bits) { (void)nu; (void)seed; (void)bits; return NULL; }
 Expr* flint_num_zeta_zero(const Expr* n, long bits) { (void)n; (void)bits; return NULL; }

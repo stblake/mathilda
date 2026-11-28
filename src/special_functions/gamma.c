@@ -42,6 +42,7 @@
 #include "symtab.h"
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "sf_machine_gamma.h" /* sfg_gamma_c: the shared machine-complex kernel */
+#include "flint_num_bridge.h" /* flint_num_gamma_upper: arb's Gamma(a, z) */
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -1024,7 +1025,18 @@ static Expr* gamma_two_arg(Expr* a, Expr* z) {
                              mpfr_sgn(at) > 0;
                 mpfr_clear(at);
             }
-            Expr* out = gamma_mpfr_inc_complex(are, aim, zre, zim, p);
+            /* arb's acb_hypgeom_gamma_upper, through the bridge's precision
+             * ladder, at every precision (machine and arbitrary: one helper).
+             * It covers the whole principal sheet -- in particular an a that
+             * is a nonpositive integer with Re z <= 0 (N[Gamma[-1, I]]), where
+             * the series route below needs Gamma(a), a pole, and the
+             * continued fraction is invalid, and an a NEAR one, where
+             * Gamma(a) - gamma(a, z) cancels to no correct digit -- and the
+             * ball certifies the digits it renders.  The MPFR routes below
+             * remain for a build without FLINT. */
+            Expr* out = flint_num_gamma_upper(a, z);
+            if (out && p <= 53) out = numeric_lower_mpfr_to_machine(out);
+            if (!out) out = gamma_mpfr_inc_complex(are, aim, zre, zim, p);
             if (out && real_value && out->type == EXPR_FUNCTION &&
                 out->data.function.arg_count == 2) {
                 Expr* re = expr_copy(out->data.function.args[0]);

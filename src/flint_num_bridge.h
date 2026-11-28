@@ -42,6 +42,7 @@ Expr* flint_num_airy_bi_prime(const Expr* z);              /* AiryBiPrime[z]    
 Expr* flint_num_lerchphi(const Expr* z, const Expr* s, const Expr* a); /* LerchPhi[z,s,a] */
 Expr* flint_num_stieltjes(const Expr* n, const Expr* a);   /* StieltjesGamma[n,a]*/
 Expr* flint_num_expint(const Expr* s, const Expr* z);      /* ExpIntegralE[s, z] */
+Expr* flint_num_gamma_upper(const Expr* a, const Expr* z);  /* Gamma[a, z] (upper incomplete) */
 /* PolyLog[n, p, z], Nielsen's S_{n,p}(z), numerically: the Stirling-number
  * series (positive integer p, small |z|), the generalized-power series
  * (any p, |z| < 1) or tanh-sinh quadrature of

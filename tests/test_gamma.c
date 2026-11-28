@@ -280,6 +280,37 @@ static void test_gamma_incomplete_left_half_plane(void) {
                    " {a, as}, {z, zs}]]] < 10^-30]", "True", 0);
 }
 
+/* Nonpositive integer a with Re z <= 0 -- N[Gamma[-1, I]] stayed unevaluated:
+ * the lower series needs Gamma(a), a pole there, and the continued fraction is
+ * invalid for Re z <= 0.  arb's acb_hypgeom_gamma_upper covers the whole sheet.
+ * Checked at 30 digits against an independent route (DLMF 8.4.15 from
+ * E1(z) = -EulerGamma - Log z - Sum (-z)^k/(k k!), at 120 digits), plus an a
+ * NEAR a pole (where Gamma(a) - gamma(a, z) cancels ten digits) against the
+ * lower series at 120 digits, and machine precision against the same values. */
+#define GINC_DEFS \
+    "e1t[z0_] := With[{z = N[z0, 120]}, -N[EulerGamma, 120] - Log[z] - " \
+    "Sum[(-z)^k/(k k!), {k, 1, 400}]]; " \
+    "gint[n_, z0_] := With[{z = N[z0, 120]}, ((-1)^n/n!) (e1t[z0] - " \
+    "Exp[-z] Sum[(-1)^k k!/z^(k + 1), {k, 0, n - 1}])]; " \
+    "gser[a0_, z0_] := With[{a = N[a0, 120], z = N[z0, 120]}, " \
+    "Gamma[a] - z^a Sum[(-z)^k/(k! (a + k)), {k, 0, 400}]]; "
+static void test_gamma_incomplete_nonpositive_order(void) {
+    assert_eval_eq("NumberQ[N[Gamma[-1, I]]]", "True", 0);
+    assert_eval_eq("Abs[N[Gamma[-1, I]] - (-0.5040670619069284 + 0.08441095055957389 I)] < 10^-15",
+                   "True", 0);
+    assert_eval_eq(GINC_DEFS "Max[Flatten[Table[Abs[N[Gamma[-n, z], 30]/gint[n, z] - 1],"
+                   " {n, {0, 1, 2, 3, 5}}, {z, {I, 1/2 - I, -2 + I/3, -3, 3/2 + 2 I, 10 I, -7 - I,"
+                   " -1/10 + I/100}}]]] < 10^-29", "True", 0);
+    assert_eval_eq(GINC_DEFS "Max[Flatten[Table[Abs[N[Gamma[a, z], 30]/gser[a, z] - 1],"
+                   " {a, {-1 + 10^-10, -5/2, -3 + I/2}}, {z, {I, -2 + I/3, -3, 5 I}}]]] < 10^-29",
+                   "True", 0);
+    assert_eval_eq(GINC_DEFS "Max[Flatten[Table[Abs[Gamma[-n + 0., N[z]]/gint[n, z] - 1],"
+                   " {n, {0, 1, 2, 5}}, {z, {I, -2 + I/3, -3, 10 I}}]]] < 10^-14", "True", 0);
+    /* the pole stays a pole; positive integer a on the cut stays real */
+    assert_eval_eq("Gamma[-1., 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("Head[Gamma[3., -2.]]", "Real", 0);
+}
+
 /* Large |z|: the asymptotic series.  Gamma[1/3, 27000.] (mpfr_gamma_inc) and
  * Gamma[1/3, -216000.] (the lower series at ~3*10^5 guard bits) each ran for
  * minutes; PossibleZeroQ over the complex plane met both while sampling the
@@ -320,6 +351,7 @@ int main() {
     TEST(test_gamma_incomplete_negative_real);
     TEST(test_gamma_incomplete_left_half_plane);
     TEST(test_gamma_incomplete_large_argument);
+    TEST(test_gamma_incomplete_nonpositive_order);
     TEST(test_gamma_generalized);
     TEST(test_gamma_listable);
     TEST(test_gamma_attributes);

@@ -81,8 +81,15 @@ one.
     `N[Gamma[I], 50] = -0.15494982830181068512… − 0.49801566811835604271… I`.
   - Incomplete real (machine or MPFR) → `mpfr_gamma_inc`, e.g.
     `Gamma[1.5, 7.5] = 0.00160996`, `Gamma[1, 1.1, 2.2] = 0.222068`.
-  - **Incomplete complex** `Gamma[a, z]` (machine or arbitrary precision) →
-    a Lentz continued fraction where it is valid and fast (`Re(z) > 0` and
+  - **Incomplete complex** `Gamma[a, z]` (machine or arbitrary precision; also
+    a real `z < 0`, whose value is complex) → arb's `acb_hypgeom_gamma_upper`
+    (FLINT builds), one helper at every precision, through the bridge's
+    precision ladder so the rendered digits are certified by the ball. It covers
+    the whole principal sheet, in particular a nonpositive integer `a` with
+    `Re(z) <= 0` (`N[Gamma[-1, I]] = -0.504067 + 0.084411 I`, which stayed
+    unevaluated: Γ(a) is a pole there and the continued fraction is invalid)
+    and an `a` near one (`Gamma[-1 + 10^-10, I]`, where Γ(a) − γ(a, z) cancels).
+    Without FLINT: a Lentz continued fraction where it is valid and fast (`Re(z) > 0` and
     `Re(z) >= Re(a)+1`), and the lower-incomplete series everywhere else, with
     `~1.44|z|` guard bits for its cancellation when `Re(z) < 0` (v0.6582: a
     negative `a` with a small negative `z`, such as `Gamma[-1.7, -0.5]`, used to
