@@ -1517,6 +1517,47 @@ static void test_derivative_recognition_decline_leak_free(void) {
     assert_eval_leak_free("Integrate[2 x/(1 + x^2), x]");
 }
 
+/* The explicit real form against the RootSum (ir_explicit_affordable).  A D4
+ * residue factor 1 - 539136 z^2 + 74386833408 z^4 with a log argument cubic
+ * in m (a GeneralisedGoursat uniformiser integrand, stress_7 sqrt-klein #17):
+ * the shape dispatch wrote it out in nested radicals at 142 733 characters,
+ * 450x the RootSum, and the algebraic-constant pass spent 65 s in RootReduce to
+ * bring it to 757 leaves.  A form past 2 d (d - 1) times the RootSum's
+ * spelling (d = deg Q, the degree bound of the field the real form lives in)
+ * is radical swell, so the pair keeps its RootSum: exact, and verified here.
+ * The neighbours are the same class (biquadratic residue factor, cubic S);
+ * the explicit forms the dispatch is meant for are pinned elsewhere in this
+ * file (test_closed_biquadratic_neg_disc, the nth-root and issue #133 tests)
+ * and stay explicit. */
+static void test_explicit_form_field_degree_bound(void) {
+    const char* fs[] = {
+        "(12 (8499276864 + 338967504 x^2 - 3032838288 x^4 + 406322244 x^6 - 18977013 x^8 + 303442 x^10))/"
+        "(4071807408384 - 4817128610304 x^2 + 1816232606208 x^4 - 240905386656 x^6 + 14915215584 x^8"
+        " - 444086928 x^10 + 5177717 x^12)",
+        "(2 (43750 + 90100 x^2 - 153020 x^4 - 58546 x^6 - 20565 x^8 + 2700 x^10))/"
+        "(5 (187500 - 347500 x^2 - 19190 x^4 + 90890 x^6 + 119467 x^8 + 33900 x^10 + 9000 x^12))",
+        "(726726 + 16745091 x^2 - 14865396 x^4 - 327701305 x^6 + 18253200 x^8 + 261000 x^10)/"
+        "(5 (175692 + 594594 x^2 - 2747505 x^4 + 29708378 x^6 + 208336115 x^8 + 2371250 x^10 + 8000 x^12))",
+    };
+    for (size_t i = 0; i < sizeof(fs) / sizeof(fs[0]); i++) {
+        char buf[2048];
+        snprintf(buf, sizeof(buf),
+            "TimeConstrained[Module[{r = Integrate`BronsteinRational[%s, x]}, "
+            "{FreeQ[r, Integrate], LeafCount[r] < 120, PossibleZeroQ[D[r, x] - (%s)]}], 30, $Aborted]",
+            fs[i], fs[i]);
+        Expr* e = parse_expression(buf);
+        Expr* res = evaluate(e);
+        char* got = expr_to_string(res);
+        if (strcmp(got, "{True, True, True}") != 0) printf("FAIL: field-degree bound %s -> %s\n", fs[i], got);
+        ASSERT_STR_EQ(got, "{True, True, True}");
+        free(got); expr_free(e); expr_free(res);
+    }
+    /* RealForm -> "Rioboo" asks for the shape dispatch's form: still written out */
+    run_eq("TimeConstrained[FreeQ[Integrate`BronsteinRational[1/(x^4 + 2 x^2 + 3), x, \"RealForm\" -> \"Rioboo\"],"
+           " RootSum], 30, $Aborted]", "True");
+    run_eq("FreeQ[Integrate`BronsteinRational[1/(3 x^4 + 7 x^2 + 11), x], RootSum]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1604,6 +1645,7 @@ int main(void) {
     TEST(test_root_coefficient_sqrt_of_square);
     TEST(test_invalid_suboption_message);
     TEST(test_derivative_recognition_decline_leak_free);
+    TEST(test_explicit_form_field_degree_bound);
 
     printf("All Phase 1-7 (full BronsteinRational pipeline) tests passed!\n");
     return 0;

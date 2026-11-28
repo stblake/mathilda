@@ -5190,6 +5190,90 @@ static size_t ir_spelling_size(Expr* e) {
     return n;
 }
 
+/* ---- the explicit real form against the RootSum: a field-degree bound ----
+ *
+ * The Rothstein-Trager pair (Q, S) has the RootSum Sum_{Q(a)=0} a Log[S(a, x)]
+ * as its exact answer, written over the residue field K(a), [K(a) : K] = d =
+ * deg Q.  The explicit real form writes the same sum with every root named:
+ * its coefficients are the real and imaginary parts of S(a, x)'s coefficients
+ * and of a, elements of K(a, conj a, I) intersected with R, a field of degree
+ * at most N = 2 d (d - 1) over K ([K(a) : K] = d, conj a is a root of
+ * Q/(t - a), and I adds at most 2).  An element of a field of degree N has N
+ * coordinates of the size of the data it came from, so an explicit form in
+ * reduced radicals is at most about N times the RootSum's spelling; the
+ * measured ratio on the explicit forms the shape dispatch is meant for
+ * (biquadratic, palindromic and binomial quartics, 1/(x^8 + 1), ...) is 3-9,
+ * under N = 24 for a quartic and 112 for an octic.
+ *
+ * An explicit form past N times the RootSum is not the answer written in its
+ * field: it is the swell of nested-radical arithmetic (Re and Im of S at
+ * Sqrt[b +- Sqrt[c]]-type roots, expanded without reduction in the field).  The
+ * algebraic-constant pass then reduces every coefficient by RootReduce in the
+ * full splitting field, which is where Integrate[rho, m] with the D4 residue
+ * factor 1 - 539136 z^2 + 74386833408 z^4 and a cubic S spent 65 of its 67 s,
+ * to give 757 leaves against the RootSum's 60 (a 142 733-character form, 450x
+ * the RootSum, before the pass).  So under RealForm -> Automatic such a pair
+ * keeps its RootSum -- exact, verifiable (D[RootSum] is native), and in the
+ * smallest field the log part needs; an explicit RealForm still writes it out.
+ * The bound depends only on the residue degree and on the two spellings, never
+ * on the integrand's shape. */
+/* N times the spelling of the pair's RootSum: the largest explicit form the
+ * pair's field accounts for.  SIZE_MAX (no bound) for a rational residue
+ * (d = 1) or a malformed pair. */
+static size_t ir_explicit_bound(Expr* pair, Expr* t) {
+    if (!pair || pair->type != EXPR_FUNCTION || pair->data.function.arg_count != 2) return SIZE_MAX;
+    int d = get_degree_poly(pair->data.function.args[0], t);
+    if (d < 2) return SIZE_MAX;
+    Expr* single = expr_new_function(expr_new_symbol(SYM_List),
+                                     (Expr*[]){ expr_copy(pair) }, 1);
+    Expr* rs = intrat_root_sum_pairs(single, t);
+    expr_free(single);
+    if (!rs) return SIZE_MAX;
+    Expr* rs_slot = intrat_slot_functions(rs, t);
+    expr_free(rs);
+    size_t rs_size = ir_spelling_size(rs_slot);
+    expr_free(rs_slot);
+    return (size_t)2 * (size_t)d * (size_t)(d - 1) * rs_size;
+}
+
+/* explicit_form is within the field-degree bound of the pairs it writes out:
+ * `pairs` a List of pairs, or (one_pair) a single pair.  Borrowed. */
+static bool ir_explicit_affordable(Expr* explicit_form, Expr* pairs, Expr* t, bool one_pair) {
+    if (!explicit_form || !pairs) return true;
+    size_t bound = 0;
+    if (one_pair) bound = ir_explicit_bound(pairs, t);
+    else
+        for (size_t k = 0; k < pairs->data.function.arg_count && bound != SIZE_MAX; k++) {
+            size_t b = ir_explicit_bound(pairs->data.function.args[k], t);
+            bound = b == SIZE_MAX || bound > SIZE_MAX - b ? SIZE_MAX : bound + b;
+        }
+    return bound == SIZE_MAX || ir_spelling_size(explicit_form) <= bound;
+}
+
+/* The shape dispatch (intrat_log_to_real) of every pair of `pairs`, once:
+ * terms[i] is pair i's explicit real form, or NULL when the dispatch has no
+ * shape for it or (cost_bound) its form exceeds ir_explicit_affordable.
+ * Returns the number of pairs that closed.  `pairs`, `x`, `t` borrowed; the
+ * caller frees terms[i]. */
+static size_t ir_dispatch_pairs(Expr* pairs, Expr* x, Expr* t, bool cost_bound, Expr** terms) {
+    size_t np = pairs->data.function.arg_count, closed = 0;
+    for (size_t i = 0; i < np; i++) {
+        terms[i] = NULL;
+        Expr* pr = pairs->data.function.args[i];
+        if (pr->type != EXPR_FUNCTION || pr->data.function.arg_count != 2) continue;
+        Expr* single = expr_new_function(expr_new_symbol(SYM_List),
+                                         (Expr*[]){ expr_copy(pr) }, 1);
+        Expr* term = intrat_log_to_real_pairs(single, x, t);
+        expr_free(single);
+        if (term && cost_bound && !ir_explicit_affordable(term, pr, t, true)) {
+            expr_free(term);
+            term = NULL;
+        }
+        if (term) { terms[i] = term; closed++; }
+    }
+    return closed;
+}
+
 /* The log part of one piece, pair by pair, in the smallest field (Bronstein
  * §2.5 and §2.8; review F18).
  *
@@ -5216,7 +5300,7 @@ static size_t ir_spelling_size(Expr* e) {
  * the residue field and Q(alpha), alpha a root of the denominator, can
  * coincide).  `pairs`, `x`, `t` are borrowed. */
 static Expr* intrat_close_pairs(Expr* pairs, Expr* x, Expr* t, int rf,
-                                size_t* n_rootsum, int* rs_degree) {
+                                Expr** dispatched, size_t* n_rootsum, int* rs_degree) {
     *n_rootsum = 0;
     *rs_degree = -1;
     if (!pairs || pairs->type != EXPR_FUNCTION
@@ -5232,9 +5316,13 @@ static Expr* intrat_close_pairs(Expr* pairs, Expr* x, Expr* t, int rf,
         Expr* single = expr_new_function(expr_new_symbol(SYM_List),
                                          (Expr*[]){ expr_copy(pr) }, 1);
         Expr* term = NULL;
-        if (rf != INTRAT_REALFORM_LOGTOREAL) term = intrat_log_to_real_pairs(single, x, t);
+        if (dispatched) { term = dispatched[i]; dispatched[i] = NULL; }
+        else if (rf != INTRAT_REALFORM_LOGTOREAL) term = intrat_log_to_real_pairs(single, x, t);
         if (!term) term = intrat_linear_q_closer(single, x, t);
-        if (!term) term = intrat_alg_log_to_real(single, x, t, rf == INTRAT_REALFORM_LOGTOREAL);
+        if (!term) {
+            term = intrat_alg_log_to_real(single, x, t, rf == INTRAT_REALFORM_LOGTOREAL);
+            if (term && rf < 0 && !ir_explicit_affordable(term, pr, t, true)) { expr_free(term); term = NULL; }
+        }
         if (term && intrat_contains_rootsum(term)) { expr_free(term); term = NULL; }
         if (!term) {
             Expr* rs = intrat_root_sum_pairs(single, t);
@@ -5351,8 +5439,22 @@ static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
          * list, then the linear closer.  The general LogToReal on the whole
          * list is not tried: on benchmark 266 it was never smaller than the
          * dispatch's answer and only cost time. */
-        if (!result && real_field && rf != INTRAT_REALFORM_NONE)
-            result = intrat_log_to_real_pairs(pairs, x, t_sym);
+        /* Each pair is dispatched once (dispatched[] is handed on to
+         * intrat_close_pairs below); under RealForm -> Automatic an explicit
+         * form past the field-degree bound counts as no form
+         * (ir_explicit_affordable). */
+        Expr** dispatched = NULL;
+        size_t np_d = pairs->type == EXPR_FUNCTION ? pairs->data.function.arg_count : 0;
+        if (!result && real_field && rf != INTRAT_REALFORM_NONE && np_d > 0
+            && head_is(pairs, SYM_List)) {
+            dispatched = (Expr**)calloc(np_d, sizeof(Expr*));
+            if (ir_dispatch_pairs(pairs, x, t_sym, rf < 0, dispatched) == np_d) {
+                Expr** tm = (Expr**)malloc(sizeof(Expr*) * np_d);
+                for (size_t k = 0; k < np_d; k++) tm[k] = expr_copy(dispatched[k]);
+                result = np_d == 1 ? tm[0] : eval_and_free(internal_plus(tm, np_d));
+                free(tm);
+            }
+        }
         /* LRT consumer 2: linear-Q closer (factor each Q_i over Q); a
          * non-real field has tried it above. */
         if (!result && real_field && rf != INTRAT_REALFORM_NONE)
@@ -5374,13 +5476,20 @@ static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
         if (!result && real_field && rf != INTRAT_REALFORM_NONE) {
             Expr* nv = intrat_naive_log_part(h_eval, x);
             bool nv_rootsum = nv && intrat_contains_rootsum(nv);
-            if (nv && !nv_rootsum && !intrat_contains_complex(nv)) {
+            /* the denominator-root form has the residues' field (or a larger
+             * one): under Automatic it meets the same bound, against the
+             * pairs' bounds summed */
+            bool nv_affordable = !nv || nv_rootsum || rf >= 0
+                || ir_explicit_affordable(nv, pairs, t_sym, false);
+            if (nv && !nv_rootsum && nv_affordable && !intrat_contains_complex(nv)) {
                 result = nv;
                 nv = NULL;
             } else {
                 size_t n_rs = 0;
                 int rs_deg = -1;
-                Expr* pp = intrat_close_pairs(pairs, x, t_sym, rf, &n_rs, &rs_deg);
+                /* LogToReal's per-pair closing skips the shape dispatch */
+                Expr* pp = intrat_close_pairs(pairs, x, t_sym, rf,
+                    rf == INTRAT_REALFORM_LOGTOREAL ? NULL : dispatched, &n_rs, &rs_deg);
                 bool same_field = n_rs == 1 && rs_deg > 0 && rs_deg == get_degree_poly(den, x);
                 if (pp && nv && nv_rootsum && same_field &&
                     ir_spelling_size(nv) <= ir_spelling_size(pp)) {
@@ -5391,6 +5500,10 @@ static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
                 result = pp;
             }
             if (nv) expr_free(nv);
+        }
+        if (dispatched) {
+            for (size_t k = 0; k < np_d; k++) if (dispatched[k]) expr_free(dispatched[k]);
+            free(dispatched);
         }
         expr_free(pairs);
     }

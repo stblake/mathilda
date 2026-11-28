@@ -2349,6 +2349,20 @@ monotonically down.
     Log[x - #1]/(1 + 3 #1^2) &]`); a real elementary form of the denominator's
     RootSum (the palindromic quartic) is asked for first and preferred to a
     RootSum, at the cost that fallback always had.
+    **Field-degree bound (Automatic).** The real form of a pair `(Q, S)`,
+    `d = deg Q`, has its coefficients in `K(a, conj a, I)` (a real subfield),
+    of degree at most `N = 2 d (d - 1)` over the coefficient field `K`, so in
+    reduced radicals it is at most about `N` times the spelling of the pair's
+    RootSum (measured: 3-9x on the explicit forms the dispatch is meant for,
+    under `N = 24` for a quartic).  Under `"RealForm" -> Automatic` an explicit
+    form of a pair (shape dispatch, LogToReal in radicals, or the
+    denominator-root form for the whole piece) past that bound is nested-radical
+    swell, not the answer in its field, and the pair keeps its RootSum: the D4
+    residue factor `1 - 539136 z^2 + 74386833408 z^4` with a log argument cubic
+    in the variable was written out at 142 733 characters (450x the RootSum)
+    and then reduced by RootReduce in the splitting field for 65 s, to 757
+    leaves; it is now its 54-leaf RootSum in 1.7 s.  Each pair is dispatched
+    once.  An explicit `"RealForm" -> "Rioboo"` still writes the form out.
     An invalid sub-option value (`"Hermite" -> "Bogus"`) emits
     `Integrate::bdmtdopt`, naming the accepted values, and leaves the call
     unevaluated, in the `Method` list and as a trailing option of
