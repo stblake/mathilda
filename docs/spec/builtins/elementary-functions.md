@@ -631,6 +631,14 @@ functions.
 - `Tan`, `Cot`, `Sec`, `Csc` (and `Tanh`, `Coth`, `Sech`, `Csch`) with sum or
   integer-multiple arguments are rewritten as ratios of `Sin`/`Cos`
   (resp. `Sinh`/`Cosh`) and then expanded.
+- Expands everywhere in the expression, denominators and other negative
+  powers included: `TrigExpand[1/(2 + Cos[2 x])]` is
+  `1/(2 + Cos[x]^2 - Sin[x]^2)`.  (Until 2026-11-28 it stopped at the first
+  reciprocal: the rule list carried trig-of-inverse-trig rules such as
+  `Csc[ArcSin[x_]] -> 1/x`, whose left-hand sides the evaluator rewrote to
+  `1/x_` -- a rule matching every reciprocal.  Those compositions are reduced
+  by the evaluator itself, and the rules now keep their left-hand sides
+  unevaluated.)
 - Distributes products over sums via `Expand` so the result is a flat sum of
   monomials.
 - Applies the Pythagorean identities `Sin[x]^2 + Cos[x]^2 -> 1` and

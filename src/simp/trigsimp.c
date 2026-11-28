@@ -1221,6 +1221,34 @@ static Expr* builtin_trigreduce_impl(Expr* res) {
 /* Public entry points: route through trig_memo_call so the FactorMemo
  * (when active inside a Simplify call) caches results, then delegate
  * to the implementation on a cache miss. */
+/* Wrap the left-hand side of every rule in a parsed rule list in HoldPattern
+ * (inside a top-level Condition, so `lhs /; test` keeps its test).
+ * ReplaceRepeated evaluates its rule list, and an evaluated left-hand side is
+ * whatever the evaluator rewrites it to: a pattern the evaluator simplifies
+ * (Csc[ArcSin[x_]] -> 1/x_) silently becomes a different, broader pattern.
+ * Holding it makes each rule match exactly the shape written.  Consumes and
+ * returns `list`. */
+static Expr* trig_rules_hold_lhs(Expr* list) {
+    if (!list || list->type != EXPR_FUNCTION) return list;
+    for (size_t i = 0; i < list->data.function.arg_count; i++) {
+        Expr* r = list->data.function.args[i];
+        if (r->type != EXPR_FUNCTION || r->data.function.arg_count != 2 ||
+            r->data.function.head->type != EXPR_SYMBOL) continue;
+        const char* h = r->data.function.head->data.symbol.name;
+        if (h != SYM_Rule && h != SYM_RuleDelayed) continue;
+        Expr** slot = &r->data.function.args[0];
+        Expr* lhs = *slot;
+        if (lhs->type == EXPR_FUNCTION && lhs->data.function.arg_count == 2 &&
+            lhs->data.function.head->type == EXPR_SYMBOL &&
+            lhs->data.function.head->data.symbol.name == SYM_Condition) {
+            slot = &lhs->data.function.args[0];
+        }
+        Expr* held[1] = { *slot };
+        *slot = expr_new_function(expr_new_symbol(SYM_HoldPattern), held, 1);
+    }
+    return list;
+}
+
 Expr* builtin_trigexpand(Expr* res) {
     return trig_memo_call(res, "TrigExpand", builtin_trigexpand_impl);
 }
@@ -1324,6 +1352,17 @@ void trigsimp_init(void) {
      * 3. Tan/Cot/Sec/Csc (and their hyperbolic analogs) with a sum argument
      *    or an integer-multiple argument are rewritten in terms of Sin/Cos
      *    (resp. Sinh/Cosh) so the base rules can expand them.
+     *
+     * There are no rules for trig-of-inverse-trig compositions
+     * (Cos[ArcSin[t]] -> Sqrt[1 - t^2], ...): the evaluator applies those
+     * itself whenever an expanded right-hand side is evaluated, so
+     * Sin[ArcSin[t] + ArcSin[v]] still comes out polynomial in t, v.  Written
+     * as rules they were worse than redundant: ReplaceRepeated evaluates its
+     * rule list, which turned the left-hand side Csc[ArcSin[x_]] into 1/x_,
+     * a rule matching EVERY reciprocal and replacing it by itself -- so the
+     * traversal stopped at the first denominator and TrigExpand[1/(2 + Cos[2 x])]
+     * came back unexpanded.  trig_rules_hold_lhs keeps every remaining
+     * left-hand side exactly as written.
      */
     const char* expand_rules_str = "{ "
         "Sin[x_ + y__] :> Sin[x] Cos[Plus[y]] + Cos[x] Sin[Plus[y]], "
@@ -1349,61 +1388,10 @@ void trigsimp_init(void) {
         "Tanh[n_Integer x_] /; n > 1 :> Sinh[n x] / TrigExpand[Cosh[n x]], "
         "Coth[n_Integer x_] /; n > 1 :> Cosh[n x] / TrigExpand[Sinh[n x]], "
         "Sech[n_Integer x_] /; n > 1 :> 1 / TrigExpand[Cosh[n x]], "
-        "Csch[n_Integer x_] /; n > 1 :> 1 / TrigExpand[Sinh[n x]], "
-        /* Inverse-trig compositions. After angle-addition expansion of
-         * something like Sin[ArcSin[t] + ArcSin[v]], the residual cross-terms
-         * Cos[ArcSin[v]] should reduce to Sqrt[1 - v^2] (and so on) so the
-         * result is a polynomial expression in t, v rather than a mixed
-         * inverse-trig form. */
-        "Cos[ArcSin[x_]] :> Sqrt[1 - x^2], "
-        "Sin[ArcCos[x_]] :> Sqrt[1 - x^2], "
-        "Tan[ArcSin[x_]] :> x / Sqrt[1 - x^2], "
-        "Cot[ArcSin[x_]] :> Sqrt[1 - x^2] / x, "
-        "Sec[ArcSin[x_]] :> 1 / Sqrt[1 - x^2], "
-        "Csc[ArcSin[x_]] :> 1 / x, "
-        "Tan[ArcCos[x_]] :> Sqrt[1 - x^2] / x, "
-        "Cot[ArcCos[x_]] :> x / Sqrt[1 - x^2], "
-        "Sec[ArcCos[x_]] :> 1 / x, "
-        "Csc[ArcCos[x_]] :> 1 / Sqrt[1 - x^2], "
-        "Sin[ArcTan[x_]] :> x / Sqrt[1 + x^2], "
-        "Cos[ArcTan[x_]] :> 1 / Sqrt[1 + x^2], "
-        "Cot[ArcTan[x_]] :> 1 / x, "
-        "Sec[ArcTan[x_]] :> Sqrt[1 + x^2], "
-        "Csc[ArcTan[x_]] :> Sqrt[1 + x^2] / x, "
-        "Sin[ArcCot[x_]] :> 1 / Sqrt[1 + x^2], "
-        "Cos[ArcCot[x_]] :> x / Sqrt[1 + x^2], "
-        "Tan[ArcCot[x_]] :> 1 / x, "
-        "Sec[ArcCot[x_]] :> Sqrt[1 + x^2] / x, "
-        "Csc[ArcCot[x_]] :> Sqrt[1 + x^2], "
-        "Sin[ArcSec[x_]] :> Sqrt[1 - 1/x^2], "
-        "Cos[ArcSec[x_]] :> 1 / x, "
-        "Tan[ArcSec[x_]] :> Sqrt[x^2 - 1], "
-        "Cot[ArcSec[x_]] :> 1 / Sqrt[x^2 - 1], "
-        "Csc[ArcSec[x_]] :> 1 / Sqrt[1 - 1/x^2], "
-        "Sin[ArcCsc[x_]] :> 1 / x, "
-        "Cos[ArcCsc[x_]] :> Sqrt[1 - 1/x^2], "
-        "Tan[ArcCsc[x_]] :> 1 / Sqrt[x^2 - 1], "
-        "Cot[ArcCsc[x_]] :> Sqrt[x^2 - 1], "
-        "Sec[ArcCsc[x_]] :> 1 / Sqrt[1 - 1/x^2], "
-        /* Hyperbolic-of-inverse-hyperbolic compositions (real branch). */
-        "Cosh[ArcSinh[x_]] :> Sqrt[1 + x^2], "
-        "Sinh[ArcCosh[x_]] :> Sqrt[-1 + x^2], "
-        "Tanh[ArcSinh[x_]] :> x / Sqrt[1 + x^2], "
-        "Coth[ArcSinh[x_]] :> Sqrt[1 + x^2] / x, "
-        "Sech[ArcSinh[x_]] :> 1 / Sqrt[1 + x^2], "
-        "Csch[ArcSinh[x_]] :> 1 / x, "
-        "Tanh[ArcCosh[x_]] :> Sqrt[-1 + x^2] / x, "
-        "Coth[ArcCosh[x_]] :> x / Sqrt[-1 + x^2], "
-        "Sech[ArcCosh[x_]] :> 1 / x, "
-        "Csch[ArcCosh[x_]] :> 1 / Sqrt[-1 + x^2], "
-        "Sinh[ArcTanh[x_]] :> x / Sqrt[1 - x^2], "
-        "Cosh[ArcTanh[x_]] :> 1 / Sqrt[1 - x^2], "
-        "Coth[ArcTanh[x_]] :> 1 / x, "
-        "Sech[ArcTanh[x_]] :> Sqrt[1 - x^2], "
-        "Csch[ArcTanh[x_]] :> Sqrt[1 - x^2] / x "
+        "Csch[n_Integer x_] /; n > 1 :> 1 / TrigExpand[Sinh[n x]] "
     "}";
 
-    trig_expand_rules = parse_expression(expand_rules_str);
+    trig_expand_rules = trig_rules_hold_lhs(parse_expression(expand_rules_str));
 
     /*
      * Pythagorean identities applied after Factor.

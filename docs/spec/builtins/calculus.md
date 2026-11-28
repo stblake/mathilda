@@ -2272,7 +2272,11 @@ monotonically down.
       substitutes `Tan[x/2]`, a scaled argument would otherwise be multiple-angle
       expanded into a high-degree `Tan[x/2]` rational; this keeps `Integrate[Sec[3x]^2,
       x] = Tan[3x]/3` clean. Declines on bare arguments and on polynomial trig (no
-      denominator kernel), so other integrands are untouched.
+      denominator kernel), so other integrands are untouched.  "A kernel in a
+      denominator" is the Weierstrass gate: a negative power of any base that
+      depends on `x`, a bare kernel or a sum of kernels (`1/(5 - 3 Cos[2 x + 1])`,
+      which before 2026-11-28 fell through to Weierstrass's `TrigExpand` retry
+      and its `Cos[1]`, `Sin[1]` coefficients).
   - `"RischTranscendental"` — `Integrate\`RischTranscendental[f, x]`, the recursive
     transcendental Risch algorithm (`src/calculus/integrate_risch_transcendental.c`).
     A decision procedure over a differential transcendental tower.  (The parallel-Risch

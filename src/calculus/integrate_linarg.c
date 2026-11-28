@@ -93,9 +93,15 @@ static bool is_xkernel(const Expr* e, const Expr* x) {
 }
 
 /* Does `e` carry a trig/hyp kernel of x in a denominator?  Either a reciprocal
- * kernel (Sec/Csc/Tan/Cot[...x...]) anywhere, or a negative integer power of any
- * kernel of x.  This restricts the stage to the genuine rational-trig domain and
- * leaves polynomial trig (Sin[2x]^3) to the cleaner table/linearity stages. */
+ * kernel (Sec/Csc/Tan/Cot[...x...]) anywhere, or a negative integer power of a
+ * base depending on x -- a kernel itself (Cos[2 x]^-2) or a polynomial in the
+ * kernels (1/(5 - 3 Cos[2 x + 1])), the same test as the Weierstrass gate.
+ * This restricts the stage to the genuine rational-trig domain and leaves
+ * polynomial trig (Sin[2x]^3) to the cleaner table/linearity stages.  Matching
+ * only a bare kernel in the denominator sent 1/(a + b Cos[2 x + 1]) past this
+ * stage to Weierstrass, whose TrigExpand retry rewrites Cos[2 x + 1] with the
+ * transcendental coefficients Cos[1], Sin[1] and then grinds on the rational
+ * integral. */
 static bool has_denominator_trig(const Expr* e, const Expr* x) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     const Expr* h = e->data.function.head;
@@ -107,8 +113,8 @@ static bool has_denominator_trig(const Expr* e, const Expr* x) {
         if (n == SYM_Power && e->data.function.arg_count == 2) {
             const Expr* base = e->data.function.args[0];
             const Expr* ex   = e->data.function.args[1];
-            if (is_xkernel(base, x) && ex->type == EXPR_INTEGER &&
-                ex->data.integer < 0)
+            if (ex->type == EXPR_INTEGER && ex->data.integer < 0 &&
+                !expr_free_of(base, x))
                 return true;
         }
     }

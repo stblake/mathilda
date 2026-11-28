@@ -168,6 +168,25 @@ void test_trigexpand_numeric(void) {
     assert_eval_eq("TrigExpand[Cos[0]]", "1", 0);
 }
 
+/* Multiple angles are expanded everywhere, denominators included.  The rule
+ * list once held trig-of-inverse-trig compositions whose left-hand sides the
+ * evaluator rewrote when ReplaceRepeated evaluated the list (Csc[ArcSin[x_]]
+ * became 1/x_), giving a rule that matched every reciprocal and replaced it by
+ * itself, so the traversal never entered a denominator. */
+void test_trigexpand_in_denominator(void) {
+    assert_eval_eq("TrigExpand[1/(2 + Cos[2 x])]", "1/(2 + Cos[x]^2 - Sin[x]^2)", 0);
+    assert_eval_eq("TrigExpand[1/(2 + Cosh[2 x])]", "1/(2 + Cosh[x]^2 + Sinh[x]^2)", 0);
+    assert_eval_eq("TrigExpand[Sin[2 x]/(2 + Cos[2 x])]",
+                   "(2 Cos[x] Sin[x])/(2 + Cos[x]^2 - Sin[x]^2)", 0);
+    assert_eval_eq("TrigExpand[y/Sin[x + y]]", "y/(Cos[y] Sin[x] + Cos[x] Sin[y])", 0);
+    assert_eval_eq("TrigExpand[1/x]", "1/x", 0);
+    /* the compositions still reduce: the evaluator applies them itself */
+    assert_eval_eq("TrigExpand[Sin[ArcSin[t] + ArcSin[v]]]",
+                   "Sqrt[1 - t^2] v + t Sqrt[1 - v^2]", 0);
+    assert_eval_eq("TrigExpand[1/Cos[ArcSin[t] + y]]",
+                   "1/(Sqrt[1 - t^2] Cos[y] - t Sin[y])", 0);
+}
+
 void test_trigtoexp_sanity(void) {
     /* Ensure TrigToExp / ExpToTrig still work after the module move. */
     assert_eval_eq("TrigToExp[Cos[x]]", "1/2 E^(-I x) + 1/2 E^(I x)", 0);
@@ -196,6 +215,7 @@ int main(void) {
     TEST(test_trigexpand_threads_over_logic);
     TEST(test_trigexpand_nested);
     TEST(test_trigexpand_numeric);
+    TEST(test_trigexpand_in_denominator);
     TEST(test_trigtoexp_sanity);
 
     printf("All TrigExpand tests passed!\n");
