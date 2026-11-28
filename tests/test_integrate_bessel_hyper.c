@@ -43,14 +43,18 @@ static void check_eq(const char* input, const char* expected) {
 }
 
 /* Integrate[f, x] closes (pinned to the stage) and differentiates back to f
- * at x = 37/100, 13/10, 27/10 with nu = 7/4, mu = 5/6, n = 3. */
+ * at x = 37/100, 13/10, 27/10 with nu = 7/4, mu = 5/6, n = 3, and at three
+ * points of the left and upper half planes: an indefinite integral must hold
+ * on the whole cut plane of the integrand, not just on x > 0 (the
+ * Mellin-Barnes G(kap w^2) forms were even in w, so every Y / K answer was
+ * wrong for Re x < 0 until the four-argument G(Sqrt[kap] w, 1/2)). */
 static void check_antideriv(const char* f) {
     char buf[1024];
     snprintf(buf, sizeof buf,
              "Module[{F = Integrate[%s, x, Method -> \"BesselHypergeometric\"]}, "
              "If[!FreeQ[F, Integrate], \"open\", "
              "Chop[Max[Table[Abs[N[(D[F, x] - (%s)) /. {x -> x0, nu -> 7/4, mu -> 5/6, n -> 3}, 30]], "
-             "{x0, {37/100, 13/10, 27/10}}]], 10^-20]]]",
+             "{x0, {37/100, 13/10, 27/10, -2 + I/2, -13/10 - 2 I/5, 1/2 + 3 I}}]], 10^-20]]]",
              f, f);
     check_eq(buf, "0");
 }
@@ -95,6 +99,23 @@ static void test_meijer_route(void) {
     check_antideriv("BesselY[1, x]^2");
     check_antideriv("BesselY[nu, x]^2");
     check_antideriv("BesselK[nu, x] BesselK[mu, x]");
+    /* Y_mu Y_nu, J_mu Y_nu, I_mu K_nu with a non-integer order difference,
+       and a Mellin-Barnes G of w = b x^p with p != 1 and p fractional */
+    check_antideriv("BesselJ[mu, x] BesselY[nu, x]");
+    check_antideriv("BesselI[mu, x] BesselK[nu, x]");
+    check_antideriv("BesselK[0, 2 x^2]");
+    check_antideriv("Sqrt[x] BesselK[1, x]");
+    check_antideriv("BesselK[nu, Sqrt[x]]");
+}
+
+/* The known wrong answer: G1 = Integrate[BesselY[nu, x]^2, x] held only on
+ * Re x > 0; at nu = 1/3, x = -2 + I/2 the residual was 0.534 + 0.051 I. */
+static void test_left_half_plane(void) {
+    check_eq("Chop[N[(D[Integrate[BesselY[nu, x]^2, x, Method -> \"BesselHypergeometric\"], x] - "
+             "BesselY[nu, x]^2) /. {nu -> 1/3, x -> -2 + I/2}, 30], 10^-20]", "0");
+    check_eq("PossibleZeroQ[D[Integrate[BesselY[nu, x]^2, x, Method -> \"BesselHypergeometric\"], x] - "
+             "BesselY[nu, x]^2]", "True");
+    check_eq("Chop[N[(D[Integrate[BesselK[0, x], x], x] - BesselK[0, x]) /. x -> -22/10 - I/3, 30], 10^-20]", "0");
 }
 
 static void test_integer_difference(void) {
@@ -136,6 +157,7 @@ int main(void) {
     TEST(test_log_case);
     TEST(test_noninteger_y_k);
     TEST(test_meijer_route);
+    TEST(test_left_half_plane);
     TEST(test_integer_difference);
     TEST(test_declines);
     TEST(test_cascade);

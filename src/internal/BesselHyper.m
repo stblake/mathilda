@@ -109,7 +109,13 @@ BesselHyper`IntMeijer[c_, m_, {an0_List, ap0_List}, {bm0_List, bq0_List}, kap_, 
   If[BesselHyper`Degenerate[an, bm], Throw[$Failed, BesselHyper`fail]];
   an2 = Prepend[an, 1 - beta]; bq2 = Append[bq, -beta];
   If[BesselHyper`Degenerate[an2, bm], Throw[$Failed, BesselHyper`fail]];
-  c x^(m + 1)/(2 p) MeijerG[{an2, ap}, {bm, bq2}, kap w^2]];
+  (* the four-argument G with argument Sqrt[kap] w and r = 1/2 is the same
+     Mellin-Barnes integral with (kap w^2)^(-s) read as (Sqrt[kap] w)^(-2 s), so
+     its residue series are powers of w itself: it continues Z(w) to the whole
+     cut plane of w.  The three-argument G(kap w^2) is even in w and equals the
+     integral only on Re w > 0 (D[G, x] - BesselY[nu, x]^2 was 0.53 + 0.05 I at
+     nu = 1/3, x = -2 + I/2). kap is 1/4 or 1, so Sqrt[kap] is rational. *)
+  c x^(m + 1)/(2 p) MeijerG[{an2, ap}, {bm, bq2}, Sqrt[kap] w, 1/2]];
 
 (* ---------- D3: replace a Y / K factor of non-integer order ---------- *)
 BesselHyper`Split[{BesselY, nu_}] :=
