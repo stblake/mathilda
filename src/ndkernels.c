@@ -598,6 +598,14 @@ static bool ndk_Erfc_r(double x, double* o) { return sf_erfc_r(x, o); }
  * helpers, so every surface agrees bit for bit). */
 static const NDUnaryKernel NDKU_Erf  = { sf_erf_c,  ndk_Erf_r,  true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_Erfc = { sf_erfc_c, ndk_Erfc_r, true, false, NULL, NULL, false, NULL };
+/* Erf[z0, z1] = erf(z1) - erf(z0): sf_erf2_r / sf_erf2_c, the scalar builtin's
+ * helpers.  Erf[x, x] is a genuine exact zero, so the lane check is RANGE. */
+static bool ndk_Erf2_c(double are, double aim, double bre, double bim,
+                       double* rr, double* ri) {
+    if (aim == 0.0 && bim == 0.0) { *ri = 0.0; return sf_erf2_r(are, bre, rr); }
+    return sf_erf2_c(are, aim, bre, bim, rr, ri);
+}
+static const NDBinaryKernel NDKB_Erf = { ndk_Erf2_c, true, NULL, NULL, false, NULL, NULL };
 
 /* Bessel J/Y/I/K over real AND complex arrays (real order): the shared
  * dispatch in special_functions/sf_machine_bessel.c, which the scalar builtins
@@ -1376,7 +1384,7 @@ static const NDUnaryKernel* const ND_LANE_RANGE_U[] = {
 };
 static const NDBinaryKernel* const ND_LANE_RANGE_B[] = {
     &NDKB_Mod, &NDKB_Quotient, &NDKB_Unitize, &NDKB_Log, &NDKB_Binomial,
-    &NDKB_Pochhammer, &NDKB_QPochhammer,
+    &NDKB_Pochhammer, &NDKB_QPochhammer, &NDKB_Erf,
 };
 #define ND_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -1424,6 +1432,7 @@ void ndkernels_init(void) {
 
     /* Special functions: real C-loop where libc provides it. */
     REG_U(Gamma); REG_U(LogGamma); REG_U(Erf); REG_U(Erfc);
+    REG_B(Erf, NDKB_Erf);                    /* Erf[z0, z1] */
     REG_U(Factorial);
     REG_B(BesselJ, NDKB_BesselJ);
     REG_U(EllipticK); REG_U(EllipticE);      /* complete: one argument  */

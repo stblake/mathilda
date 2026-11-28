@@ -18,6 +18,7 @@
 #include "sf_machine_error.h"
 
 #include <math.h>
+#include <float.h>
 #include <stdbool.h>
 
 #ifndef M_PI
@@ -334,6 +335,53 @@ bool sf_erf_r(double x, double* out) {
     if (isnan(x)) return false;
     v = (X < 0.5) ? erf_small(X) : 1.0 - erfc_tail(X, -1.0);
     *out = (x < 0.0) ? -v : v;
+    return true;
+}
+
+/* The generalized error function Erf[x0, x1] = erf(x1) - erf(x0), real and
+ * complex: the helper the scalar builtin, the packed / NDArray binary kernel
+ * and Compile[] share.  Where both points lie on one side of the origin and
+ * away from it (Re >= 1/2, or both <= -1/2) the difference is taken between the
+ * complementary functions, erfc(x0) - erfc(x1) (or erfc(-x1) - erfc(-x0)),
+ * whose values are small there -- erf(5.) - erf(4.) would subtract two numbers
+ * within 2e-8 of 1 and keep 8 digits, erfc keeps them all.  Elsewhere the plain
+ * difference has no cancellation beyond what the inputs' own rounding implies.
+ * Declines a non-finite input and a subnormal or non-finite value (the scalar
+ * builtin then takes its arbitrary-precision route). */
+static bool erf2_ok(double v) {
+    return isfinite(v) && (v == 0.0 || fabs(v) >= DBL_MIN);
+}
+bool sf_erf2_r(double x0, double x1, double* out) {
+    double a, b, v;
+    if (!isfinite(x0) || !isfinite(x1)) return false;
+    if (x0 >= 0.5 && x1 >= 0.5) {
+        if (!sf_erfc_r(x0, &a) || !sf_erfc_r(x1, &b)) return false;
+        v = a - b;
+    } else if (x0 <= -0.5 && x1 <= -0.5) {
+        if (!sf_erfc_r(-x1, &a) || !sf_erfc_r(-x0, &b)) return false;
+        v = a - b;
+    } else {
+        if (!sf_erf_r(x1, &a) || !sf_erf_r(x0, &b)) return false;
+        v = a - b;
+    }
+    if (!erf2_ok(v)) return false;
+    *out = (v == 0.0) ? 0.0 : v;
+    return true;
+}
+bool sf_erf2_c(double x0, double y0, double x1, double y1, double* re, double* im) {
+    double ar, ai, br, bi;
+    if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1)) return false;
+    bool ok;
+    if (x0 >= 0.5 && x1 >= 0.5)
+        ok = sf_erfc_c(x0, y0, &ar, &ai) && sf_erfc_c(x1, y1, &br, &bi);
+    else if (x0 <= -0.5 && x1 <= -0.5)
+        ok = sf_erfc_c(-x1, -y1, &ar, &ai) && sf_erfc_c(-x0, -y0, &br, &bi);
+    else
+        ok = sf_erf_c(x1, y1, &ar, &ai) && sf_erf_c(x0, y0, &br, &bi);
+    if (!ok) return false;
+    double vr = ar - br, vi = ai - bi;
+    if (!erf2_ok(vr) || !erf2_ok(vi)) return false;
+    *re = vr; *im = vi;
     return true;
 }
 

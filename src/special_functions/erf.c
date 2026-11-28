@@ -600,7 +600,19 @@ Expr* builtin_erf(Expr* res) {
      * at machine precision (extended exponent) instead of letting the
      * evaluator's net turn the Inf into Overflow[] -- as Erfc / Erfi do. */
     if (argc == 1) return numeric_promote_result_if_degenerate(erf_one_arg(args[0]), res);
-    if (argc == 2) return erf_two_arg(args[0], args[1]);
+    if (argc == 2) {
+        /* Machine Erf[z0, z1]: the helper the packed / NDArray binary kernel and
+         * Compile[] run (erfc differences away from 0), so the surfaces agree
+         * bit for bit; a decline (subnormal / overflow) takes the reduction. */
+        SFMachineArgs ma;
+        if (sf_machine_scalar_args(res, &ma)) {
+            double vr, vi;
+            if (!ma.any_complex) { if (sf_erf2_r(ma.re[0], ma.re[1], &vr)) return expr_new_real(vr); }
+            else if (sf_erf2_c(ma.re[0], ma.im[0], ma.re[1], ma.im[1], &vr, &vi))
+                return sf_machine_complex_result(vr, vi);
+        }
+        return erf_two_arg(args[0], args[1]);
+    }
     return erf_emit_argt(argc);
 }
 

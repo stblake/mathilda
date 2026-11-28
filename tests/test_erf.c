@@ -14,6 +14,7 @@
 #include "core.h"
 #include "print.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -240,6 +241,25 @@ void test_erf_machine_surfaces() {
         "{0.0, 0.0, 0.0, 0.0, 0.0}", 0);
 }
 
+/* ---- Erf[z0, z1] on the five machine surfaces ----------------------- */
+/* sf_erf2_r / sf_erf2_c behind every surface; differences of erfc where both
+ * points sit on one side away from 0 (Erf[4., 5.] kept 8 digits as a
+ * difference of two erf values within 2e-8 of 1). */
+void test_erf_two_arg_surfaces() {
+    nd_surfaces_install();
+    const char* xs = "{0.3, -1.7, 2.5, 4.25, -3.5, 0., 0.5, 6.}";
+    assert_nd_surfaces("Erf[#, 0.5] &", xs);
+    assert_nd_surfaces("Erf[0.5, #] &", xs);
+    assert_nd_surfaces("Erf[#, 4.] &", xs);
+    assert_nd_surfaces("Erf[-3., #] &", xs);
+    assert_nd_surfaces("Erf[#, #] &", xs);
+    assert_eval_eq("Abs[Erf[4., 5.] / N[Erf[4, 5], 30] - 1] < 4*10^-16", "True", 0);
+    assert_eval_eq("Abs[Erf[-6., -5.] / N[Erf[-6, -5], 30] - 1] < 4*10^-16", "True", 0);
+    assert_eval_eq("Erf[0.5, 0.5]", "0.0", 0);
+    assert_eval_eq("Head[Erf[0.3 + 0.2 I, 1.5]]", "Complex", 0);
+    assert_eval_eq("Abs[Erf[0.3 + 0.2 I, 1.5] - N[Erf[3/10 + I/5, 3/2], 30]] < 10^-15", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -252,6 +272,7 @@ int main() {
     TEST(test_erf_arbitrary_complex);
     TEST(test_erf_large_complex);
     TEST(test_erf_two_arg);
+    TEST(test_erf_two_arg_surfaces);
     TEST(test_erf_derivatives);
     TEST(test_erf_listable);
     TEST(test_erf_attributes);

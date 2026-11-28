@@ -23,6 +23,11 @@
 bool sf_erf_r (double x, double* out);
 bool sf_erfc_r(double x, double* out);
 
+/* Generalized Erf[z0, z1] = erf(z1) - erf(z0), real and complex (differences
+ * of erfc where both points sit on one side, away from 0). */
+bool sf_erf2_r(double x0, double x1, double* out);
+bool sf_erf2_c(double x0, double y0, double x1, double y1, double* re, double* im);
+
 /* Complex error functions of z = x + i y. */
 bool sf_erf_c (double x, double y, double* re, double* im);
 bool sf_erfc_c(double x, double y, double* re, double* im);

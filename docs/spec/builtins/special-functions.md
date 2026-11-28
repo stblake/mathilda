@@ -298,6 +298,12 @@ Out[3]= 0.0292171
 
 Erf[InverseErf[x]] is x (the principal inverse makes the composition the identity).
 
+**`Erf[z0, z1]` at machine precision.** One helper, `sf_erf2_r` / `sf_erf2_c`,
+for the scalar call, the binary kernel and `Compile[]` (either argument an
+array); where both points lie on one side away from 0 it subtracts the
+complementary functions, so `Erf[4., 5.] = 1.5415720440485588*^-8` keeps every
+digit (the difference of two erf values near 1 kept eight).
+
 ## Erfc
 
 - `Erfc[z]` — the complementary error function erfc(z) = 1 − erf(z).
