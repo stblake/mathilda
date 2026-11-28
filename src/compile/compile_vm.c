@@ -1399,6 +1399,11 @@ vm_loop:
             OP(ERF_R): (void)sf_erf_r(RA.r, &RD.r); NEXT();     /* the shared kernel, */
             OP(ERFC_R): RD.r = vm_erfc_r(RA.r); NEXT();   /* not libm erf/erfc; lane-checked */
             /* c->flags is the kernel's lane mode (kern_stamp_lane), 0 = none. */
+            /* A narrowing kernel's real arm (HeavisidePi): an exact integer,
+             * or a decline -- the point where the interpreter leaves the call
+             * unevaluated (|x| == 1/2) -- which hands the call back to it. */
+            OP(KERN_RI): { int64_t o_; if (!((kfn_ri)c->imm.p)(RA.r, &o_)) goto vm_fail;
+                           RD.i = (long long)o_; } NEXT();
             OP(KERN_RR): { double o; RD.r = ((kfn_r)c->imm.p)(RA.r, &o) ? vm_lane1_r(c->flags, RA.r, o) : NAN; } NEXT();
             OP(KERN_R2R): { double orr, oi; RD.r = ((kfn_c)c->imm.p)(RA.r, 0.0, &orr, &oi) ? vm_lane1_r(c->flags, RA.r, orr) : NAN; } NEXT();
             OP(KERN_RC): { double orr, oi; if (((kfn_c)c->imm.p)(RA.r, 0.0, &orr, &oi)) { vm_lane1_z(c->flags, RA.r, 0.0, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();

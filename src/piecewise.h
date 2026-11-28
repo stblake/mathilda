@@ -12,6 +12,9 @@ Expr* builtin_unitstep(Expr* res);
 Expr* builtin_ramp(Expr* res);
 Expr* builtin_unitbox(Expr* res);
 Expr* builtin_unitize(Expr* res);
+Expr* builtin_unittriangle(Expr* res);
+Expr* builtin_heavisidelambda(Expr* res);
+Expr* builtin_heavisidepi(Expr* res);
 
 /* Unitize's machine helpers -- the ONE implementation of the machine-number
  * arithmetic behind Unitize, shared by the scalar builtin (machine Integer /
@@ -32,6 +35,14 @@ bool unitize_machine_r(double x, int64_t* out);
 bool unitize_machine_i(int64_t x, int64_t* out);
 bool unitize_machine_tol_r(double x, double dx, int64_t* out);
 bool unitize_machine_tol_i(int64_t x, int64_t dx, int64_t* out);
+
+/* The machine helpers of UnitTriangle / HeavisideLambda (real-closed:
+ * Max[0, 1 - |x|]) and HeavisidePi (narrowing: 1 for |x| < 1/2, 0 for
+ * |x| > 1/2, declining at the jump points |x| == 1/2), shared by the scalar
+ * builtins and the packed / NDArray kernels in src/ndkernels.c.  NaN declines. */
+bool unittriangle_machine_r(double x, double* out);
+bool heavisidepi_machine_r(double x, int64_t* out);
+bool heavisidepi_machine_i(int64_t x, int64_t* out);
 
 void piecewise_init(void);
 

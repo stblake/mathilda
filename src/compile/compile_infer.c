@@ -973,7 +973,9 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         /* Narrowing-only kernel over an array: NDT_INT64 out.  Mirrors the
          * branch in emit_arr_unary, and must agree with it or a body that
          * infers here and emits there disagrees about the element type. */
-        if (k->to_int_r) { IT(0, ta); if (CT_IS_ARRAY(ta) && CT_ELEM(ta) != CT_COMPLEX) { *out = CT_ARRAY(CT_INT, CT_RANK(ta)); return true; } } } }
+        if (k->to_int_r) { IT(0, ta); if (CT_IS_ARRAY(ta) && CT_ELEM(ta) != CT_COMPLEX) { *out = CT_ARRAY(CT_INT, CT_RANK(ta)); return true; }
+            /* the scalar twin: try_kernel's OP_KERN_RI */
+            if (!k->cplx && !k->real && (ta == CT_REAL || ta == CT_INT)) { *out = CT_INT; return true; } } } }
     if (na >= 3 && na <= 8) {
         SymbolDef* d = symtab_lookup(h);
         if (d && d->ndarray_nary_kernel) {

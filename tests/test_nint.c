@@ -1300,6 +1300,27 @@ static void test_bessel_products_halfline(void) {
                  "1/6", 1e-17);
 }
 
+/* The kinks and jumps of the piecewise heads are breakpoints of the
+ * subdivision at machine precision as well as at WorkingPrecision: the
+ * adaptive rule only bisects towards each one (HeavisideTheta[x - 1/3] Cos[x]
+ * was off by 8.5e-11), and UnitTriangle had no numeric value at all
+ * (NIntegrate::inumr). */
+static void test_piecewise_head_breakpoints(void) {
+    ASSERT(close_to("NIntegrate[UnitTriangle[x] Cos[x], {x, -2, 2}]", "2 - 2 Cos[1]", 1e-14));
+    ASSERT(close_to("NIntegrate[UnitStep[x - 1/3] Cos[x], {x, -2, 2}]", "Sin[2] - Sin[1/3]", 1e-14));
+    ASSERT(close_to("NIntegrate[UnitBox[x] Cos[x], {x, -2, 2}]", "2 Sin[1/2]", 1e-14));
+    ASSERT(close_to("NIntegrate[HeavisidePi[x] Exp[x], {x, -2, 2}]", "Exp[1/2] - Exp[-1/2]", 1e-14));
+    ASSERT(close_to("NIntegrate[HeavisideLambda[x/2] x^2, {x, -3, 3}]", "4/3", 1e-14));
+    ASSERT(close_to("NIntegrate[Clip[3 x] Exp[x], {x, -1, 1}]",
+                    "Integrate[Clip[3 x] Exp[x], {x, -1, 1}]", 1e-14));
+    ASSERT(close_to("NIntegrate[Ramp[x - 1/5] Sin[x], {x, -1, 1}]",
+                    "Integrate[Ramp[x - 1/5] Sin[x], {x, -1, 1}]", 1e-14));
+    ASSERT(close_to("NIntegrate[Max[x, 1 - x], {x, 0, 1}]", "3/4", 1e-14));
+    ASSERT(close_to("NIntegrate[Boole[x^2 < 1/2] Cos[x], {x, -1, 1}]", "2 Sin[1/Sqrt[2]]", 1e-14));
+    ASSERT(close_to("NIntegrate[UnitTriangle[x] Cos[x], {x, -2, 2}, WorkingPrecision -> 30]",
+                    "2 - 2 Cos[1]", 1e-25));
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1358,6 +1379,7 @@ int main(void) {
     TEST(test_phase_coordinate_endpoint);
     TEST(test_accgl_states_goal);
     TEST(test_piecewise_linear_interpolant_breakpoints);
+    TEST(test_piecewise_head_breakpoints);
     TEST(test_iterated_wp_machine_twin);
     TEST(test_bessel_products_halfline);
 

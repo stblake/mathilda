@@ -953,6 +953,35 @@ Out[7]= -20800838 + 10000000 3^(2/3)
   and imaginary parts, split exactly by `Re` / `Im`: `IntegerPart[Sqrt[2] + I Pi]` is
   `1 + 3 I`, as for a `Complex` literal. Floor, Ceiling, Round and FractionalPart alike.
 
+## UnitTriangle, HeavisideLambda, HeavisidePi
+
+`UnitTriangle[x]` (and the same function `HeavisideLambda[x]`) is the triangle
+pulse `Max[0, 1 - Abs[x]]`; `HeavisidePi[x]` is the open box, `1` for
+`Abs[x] < 1/2` and `0` for `Abs[x] > 1/2`, with no value at the jump points
+`x = -1/2, 1/2` (left unevaluated for an exact `1/2` and a machine `0.5`
+alike; `UnitBox` is the closed box).  The multi-argument forms are products.
+
+**Features**:
+- `Listable`, `NumericFunction`, `Orderless`, `Protected`: numeric at numeric
+  arguments, so `NumericQ`, `N` and `NIntegrate` treat them as functions.
+- `UnitTriangle` carries the argument's exactness (`UnitTriangle[1/2]` is
+  `1/2`, `UnitTriangle[0.25]` is `0.75`); `HeavisidePi` is the exact Integer
+  `0` or `1`.  Non-real and undecidable arguments are left unevaluated.
+- **Fast paths.** One machine helper per function (`src/piecewise.c`) is the
+  scalar path, the NDArray / packed kernel (`UnitTriangle` real-closed like
+  `Ramp`; `HeavisidePi` narrowing like `UnitBox`, with an int64 arm) and the
+  `Compile[]` lowering (scalar and rank-1).  `HeavisidePi`'s helper declines
+  at `|x| == 1/2`: the packed array then answers on the List path, and a
+  compiled call falls back to the interpreter (the generic narrowing opcode
+  `OP_KERN_RI`), so every surface leaves that element unevaluated.
+- `Integrate` rewrites them into `UnitStep` / `Ramp` / `Abs` (Piecewise
+  method); `NIntegrate` splits at their kinks and jumps.
+
+```mathematica
+In[1]:= NIntegrate[UnitTriangle[x] Cos[x], {x, -2, 2}]
+Out[1]= 0.919395
+```
+
 ## UnitBox
 
 `UnitBox[x]` is the rectangular pulse (box) function: `1` for

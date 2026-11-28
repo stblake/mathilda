@@ -3699,6 +3699,31 @@ void info_init(void) {
         "The result is always exact. Exact symbolic real arguments are resolved\n"
         "by the same numerical certification UnitStep and Ramp use; non-real or\n"
         "unresolved arguments are left unevaluated. UnitBox is Listable.");
+    symtab_set_docstring("UnitTriangle",
+        "UnitTriangle[x]\n"
+        "\tgives the triangle pulse Max[0, 1 - Abs[x]]: 1 at 0, falling linearly\n"
+        "\tto 0 at x = -1 and x = 1, and 0 outside.\n"
+        "UnitTriangle[x1, x2, ...]\n"
+        "\tgives the product of UnitTriangle[xi].\n"
+        "The value carries the argument's exactness (UnitTriangle[1/2] is 1/2,\n"
+        "UnitTriangle[0.25] is 0.75). Non-real or undecidable arguments are left\n"
+        "unevaluated. Listable, NumericFunction, Orderless.");
+    symtab_set_docstring("HeavisideLambda",
+        "HeavisideLambda[x]\n"
+        "\tgives the triangle distribution Max[0, 1 - Abs[x]], the same function\n"
+        "\tas UnitTriangle (continuous, so it has a value everywhere).\n"
+        "HeavisideLambda[x1, x2, ...]\n"
+        "\tgives the product of HeavisideLambda[xi].\n"
+        "Listable, NumericFunction, Orderless.");
+    symtab_set_docstring("HeavisidePi",
+        "HeavisidePi[x]\n"
+        "\tgives the box distribution: 1 for Abs[x] < 1/2 and 0 for Abs[x] > 1/2.\n"
+        "\tAt the jump points x = -1/2 and x = 1/2 it has no value and is left\n"
+        "\tunevaluated (UnitBox is the closed box that is 1 there).\n"
+        "HeavisidePi[x1, x2, ...]\n"
+        "\tgives the product of HeavisidePi[xi].\n"
+        "The result is the exact Integer 0 or 1. Listable, NumericFunction,\n"
+        "Orderless.");
     symtab_set_docstring("Unitize",
         "Unitize[x]\n"
         "\tgives 0 when x is zero and 1 when x is any other number.\n"

@@ -34,6 +34,9 @@ void piecewise_init(void) {
     symtab_add_builtin("UnitStep", builtin_unitstep);
     symtab_add_builtin("Ramp", builtin_ramp);
     symtab_add_builtin("UnitBox", builtin_unitbox);
+    symtab_add_builtin("UnitTriangle", builtin_unittriangle);
+    symtab_add_builtin("HeavisideLambda", builtin_heavisidelambda);
+    symtab_add_builtin("HeavisidePi", builtin_heavisidepi);
     symtab_add_builtin("Unitize", builtin_unitize);
 
     const char* funcs[] = {"Floor", "Ceiling", "Round", "IntegerPart", "FractionalPart", NULL};
@@ -59,6 +62,15 @@ void piecewise_init(void) {
      * comment); no pack.c AWARE entry yet (unmeasured, deferred). */
     symtab_get_def("UnitBox")->attributes |=
         (ATTR_PROTECTED | ATTR_NUMERICFUNCTION | ATTR_LISTABLE | ATTR_ORDERLESS);
+
+    /* The triangle and the open box: Listable, NumericFunction (numeric at
+     * numeric arguments, so NumericQ / N / NIntegrate see them as functions),
+     * Orderless (the multi-argument forms are products of the one-argument
+     * ones, symmetric in their arguments), Protected. */
+    const char* tri[] = { "UnitTriangle", "HeavisideLambda", "HeavisidePi", NULL };
+    for (int i = 0; tri[i] != NULL; i++)
+        symtab_get_def(tri[i])->attributes |=
+            (ATTR_PROTECTED | ATTR_NUMERICFUNCTION | ATTR_LISTABLE | ATTR_ORDERLESS);
 
     /* Unitize: Listable and Protected only. Not NumericFunction -- its value
      * is a 0/1 indicator decided exactly (Unitize[Pi] is the exact Integer 1),
@@ -698,6 +710,152 @@ Expr* builtin_unitbox(Expr* res) {
     if (lower_cls == USTEP_NONNEG && upper_cls == USTEP_NONNEG) return expr_new_integer(1);
     return NULL;
 }
+
+/* ====================================================================== */
+/* UnitTriangle / HeavisideLambda / HeavisidePi                           */
+/* ====================================================================== */
+
+/* The machine helpers (declared in piecewise.h): the kernels the packed /
+ * NDArray surfaces run (src/ndkernels.c) and what the scalar builtins call for
+ * a machine Real, so a scalar, a List, a packed List and an NDArray agree bit
+ * for bit.  NaN declines. */
+bool unittriangle_machine_r(double x, double* out) {
+    if (isnan(x)) return false;
+    double v = 1.0 - fabs(x);
+    *out = v > 0.0 ? v : 0.0;
+    return true;
+}
+/* The open box: 1 inside |x| < 1/2, 0 outside; the two jump points are where
+ * the distribution has no value, so |x| == 1/2 declines (the call is left
+ * unevaluated, as for the exact 1/2). */
+bool heavisidepi_machine_r(double x, int64_t* out) {
+    if (isnan(x)) return false;
+    double ax = fabs(x);
+    if (ax == 0.5) return false;
+    *out = ax < 0.5 ? 1 : 0;
+    return true;
+}
+bool heavisidepi_machine_i(int64_t x, int64_t* out) {
+    *out = (x == 0) ? 1 : 0;
+    return true;
+}
+
+/* One factor of UnitTriangle: Ramp[1 - Abs[x]] for a real x whose sign
+ * ustep_class can decide (a complex or undecidable x is left alone).  Owned
+ * value, or NULL. */
+static Expr* unittriangle_factor(Expr* x) {
+    if (x->type == EXPR_REAL) {
+        double v;
+        return unittriangle_machine_r(x->data.real, &v) ? expr_new_real(v) : NULL;
+    }
+    if (ustep_class(x) == USTEP_UNKNOWN) return NULL;          /* not a decided real */
+    Expr* abs_args[1] = { expr_copy(x) };
+    Expr* neg_args[2] = { expr_new_integer(-1),
+                          expr_new_function(expr_new_symbol(SYM_Abs), abs_args, 1) };
+    Expr* d_args[2] = { expr_new_integer(1),
+                        expr_new_function(expr_new_symbol(SYM_Times), neg_args, 2) };
+    Expr* r_args[1] = { expr_new_function(expr_new_symbol(SYM_Plus), d_args, 2) };
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Ramp), r_args, 1);
+    Expr* v = evaluate(call);
+    expr_free(call);
+    if (v && v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL &&
+        v->data.function.head->data.symbol.name == SYM_Ramp) {
+        expr_free(v);
+        return NULL;
+    }
+    return v;
+}
+
+/* One factor of HeavisidePi: 1 when |x| < 1/2, 0 when |x| > 1/2, NULL at the
+ * jump points or when the sign of x +- 1/2 cannot be decided. */
+static Expr* heavisidepi_factor(Expr* x) {
+    if (x->type == EXPR_REAL) {
+        int64_t v;
+        return heavisidepi_machine_r(x->data.real, &v) ? expr_new_integer(v) : NULL;
+    }
+    Expr* half_args[2] = { expr_new_integer(1), expr_new_integer(2) };
+    Expr* half = expr_new_function(expr_new_symbol(SYM_Rational), half_args, 2);
+    /* lower = x + 1/2, upper = 1/2 - x; and their negatives for strictness */
+    Expr* la[2] = { expr_copy(x), expr_copy(half) };
+    Expr* lower = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), la, 2));
+    Expr* nx[2] = { expr_new_integer(-1), expr_copy(x) };
+    Expr* ua[2] = { expr_new_function(expr_new_symbol(SYM_Times), nx, 2), half };
+    Expr* upper = evaluate(expr_new_function(expr_new_symbol(SYM_Plus), ua, 2));
+    Expr* out = NULL;
+    int lc = lower ? ustep_class(lower) : USTEP_UNKNOWN;
+    int uc = upper ? ustep_class(upper) : USTEP_UNKNOWN;
+    if (lc == USTEP_NEG || uc == USTEP_NEG) {
+        out = expr_new_integer(0);
+    } else if (lc == USTEP_NONNEG && uc == USTEP_NONNEG) {
+        /* both >= 0: inside iff neither is 0, i.e. both negatives are < 0 */
+        Expr* nl[2] = { expr_new_integer(-1), expr_copy(lower) };
+        Expr* nu[2] = { expr_new_integer(-1), expr_copy(upper) };
+        Expr* ml = evaluate(expr_new_function(expr_new_symbol(SYM_Times), nl, 2));
+        Expr* mu = evaluate(expr_new_function(expr_new_symbol(SYM_Times), nu, 2));
+        if (ml && mu && ustep_class(ml) == USTEP_NEG && ustep_class(mu) == USTEP_NEG)
+            out = expr_new_integer(1);
+        if (ml) expr_free(ml);
+        if (mu) expr_free(mu);
+    }
+    if (lower) expr_free(lower);
+    if (upper) expr_free(upper);
+    return out;
+}
+
+static bool is_zero_number(const Expr* e) {
+    return (e->type == EXPR_INTEGER && e->data.integer == 0) ||
+           (e->type == EXPR_REAL && e->data.real == 0.0);
+}
+
+/* H[x1, ..., xn] = H[x1] ... H[xn]: a zero factor decides the product (0 at
+ * the zero's own exactness); otherwise every factor must be known. */
+static Expr* product_of_factors(Expr* res, Expr* (*factor)(Expr*)) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t n = res->data.function.arg_count;
+    if (n == 0) return NULL;
+    Expr** v = calloc(n, sizeof(Expr*));
+    bool all = true;
+    Expr* zero = NULL;
+    for (size_t i = 0; i < n && !zero; i++) {
+        v[i] = factor(res->data.function.args[i]);
+        if (!v[i]) all = false;
+        else if (is_zero_number(v[i])) { zero = v[i]; v[i] = NULL; }
+    }
+    Expr* out = NULL;
+    if (zero) out = zero;
+    else if (all) {
+        if (n == 1) { out = v[0]; v[0] = NULL; }
+        else {
+            Expr* prod = expr_new_function(expr_new_symbol(SYM_Times), v, n);
+            for (size_t i = 0; i < n; i++) v[i] = NULL;   /* adopted */
+            out = evaluate(prod);
+            expr_free(prod);
+        }
+    }
+    for (size_t i = 0; i < n; i++) if (v[i]) expr_free(v[i]);
+    free(v);
+    return out;
+}
+
+/*
+ * UnitTriangle[x] -- the triangle pulse Max[0, 1 - Abs[x]]: 1 at 0, falling
+ * linearly to 0 at x = +-1 and 0 outside.  HeavisideLambda[x] is the same
+ * function (the distribution is continuous, so it has a value everywhere).
+ * The value carries the argument's exactness (UnitTriangle[1/2] is 1/2,
+ * UnitTriangle[0.25] is 0.75, UnitTriangle[2.] is 0.); a non-real or
+ * undecidable argument is left unevaluated.  The multi-argument forms are the
+ * products of the one-argument ones.
+ */
+Expr* builtin_unittriangle(Expr* res) { return product_of_factors(res, unittriangle_factor); }
+Expr* builtin_heavisidelambda(Expr* res) { return product_of_factors(res, unittriangle_factor); }
+
+/*
+ * HeavisidePi[x] -- the open rectangular pulse: 1 for |x| < 1/2, 0 for
+ * |x| > 1/2, and no value at the jump points x = +-1/2 (left unevaluated, for
+ * an exact 1/2 and a machine 0.5 alike; UnitBox is the closed box that is 1
+ * there).  Always the exact Integer 0 or 1; multi-argument forms are products.
+ */
+Expr* builtin_heavisidepi(Expr* res) { return product_of_factors(res, heavisidepi_factor); }
 
 /* Floor / Ceiling thread through intervals (monotone non-decreasing). */
 static Expr* piecewise_interval(Expr* res, const char* name) {

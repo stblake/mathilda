@@ -223,11 +223,47 @@ static void test_unitbox_memory_loop(void) {
  *  Main
  * ---------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------
+ *  The triangle and the open box: UnitTriangle / HeavisideLambda /
+ *  HeavisidePi are numeric functions, on every surface.
+ * ---------------------------------------------------------------------- */
+
+static void test_triangle_and_open_box(void) {
+    assert_eval_eq("{UnitTriangle[0], UnitTriangle[1/2], UnitTriangle[0.25], UnitTriangle[2.], UnitTriangle[-3]}",
+                   "{1, 1/2, 0.75, 0.0, 0}", 0);
+    assert_eval_eq("UnitTriangle[Pi/4]", "1 - 1/4 Pi", 0);
+    assert_eval_eq("UnitTriangle[1/2, 1/3]", "1/3", 0);
+    assert_eval_eq("UnitTriangle[x]", "UnitTriangle[x]", 0);
+    assert_eval_eq("UnitTriangle[1 + I]", "UnitTriangle[1 + I]", 0);
+    assert_eval_eq("HeavisideLambda[1/3]", "2/3", 0);
+    assert_eval_eq("{HeavisidePi[0], HeavisidePi[0.3], HeavisidePi[-0.7], HeavisidePi[Pi/7], HeavisidePi[1/4, 2]}",
+                   "{1, 1, 0, 1, 0}", 0);
+    /* the jump points have no value */
+    assert_eval_eq("{HeavisidePi[1/2], HeavisidePi[0.5]}", "{HeavisidePi[1/2], HeavisidePi[0.5]}", 0);
+    assert_eval_eq("{NumericQ[UnitTriangle[Pi]], NumericQ[HeavisidePi[E]], N[UnitTriangle[1/E]]}",
+                   "{True, True, 0.632121}", 0);
+    assert_eval_eq("Attributes[HeavisidePi]", "{Listable, NumericFunction, Orderless, Protected}", 0);
+    /* List == packed == NDArray == Compile */
+    assert_eval_eq("UnitTriangle[{-1.5, -0.5, 0., 0.5}]", "{0.0, 0.5, 1.0, 0.5}", 0);
+    assert_eval_eq("UnitTriangle[Range[-2., 2., 0.5]] === UnitTriangle[{-2., -1.5, -1., -0.5, 0., 0.5, 1., 1.5, 2.}]",
+                   "True", 0);
+    assert_eval_eq("UnitTriangle[NDArray[{-1.5, 0.25}]]", "NDArray[{0.0, 0.75}]", 0);
+    assert_eval_eq("HeavisidePi[NDArray[{-0.7, 0.2}]]", "NDArray[{0, 1}]", 0);
+    assert_eval_eq("HeavisidePi[{-0.7, 0.2, 0.5}]", "{0, 1, HeavisidePi[0.5]}", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, UnitTriangle[x]][0.25]", "0.75", 0);
+    assert_eval_eq("Compile[{{v, _Real, 1}}, UnitTriangle[v]][{-1.5, 0.25}]", "{0.0, 0.75}", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, HeavisidePi[x]][0.25]", "1", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, HeavisidePi[x]][0.5]", "HeavisidePi[0.5]", 0);
+    assert_eval_eq("First[CompileDiagnostics[{{x, _Real}}, HeavisidePi[x] + UnitTriangle[x]]]",
+                   "\"Compiled\" -> True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_unitbox_interior);
+    TEST(test_triangle_and_open_box);
 
     TEST(test_unitbox_boundary_rational);
     TEST(test_unitbox_boundary_real);

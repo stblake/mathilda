@@ -394,6 +394,19 @@ static bool ndk_Ramp_r(double x, double* o) {
 }
 static const NDUnaryKernel NDKU_Ramp = { NULL, ndk_Ramp_r, true, false, NULL, NULL, false, NULL };
 
+/* UnitTriangle / HeavisideLambda: Max[0, 1 - |x|], real-closed like Ramp (the
+ * value carries the argument's exactness), so a Real buffer maps to a Real
+ * buffer.  The arm IS the scalar builtin's machine helper (piecewise.c).  No
+ * int64 arm (an exact integer answers exactly on the List path) and no complex
+ * arm (a complex argument is unevaluated). */
+static const NDUnaryKernel NDKU_UnitTriangle =
+    { NULL, unittriangle_machine_r, true, false, NULL, NULL, false, NULL };
+/* HeavisidePi: narrowing like UnitBox (an exact Integer 0/1), open at the jump
+ * points: the helper declines |x| == 1/2, which abandons the array so the List
+ * path leaves that element unevaluated, as the scalar does. */
+static const NDUnaryKernel NDKU_HeavisidePi =
+    { NULL, NULL, false, false, heavisidepi_machine_r, heavisidepi_machine_i, true, NULL };
+
 /* ---- binary (scalar-index) ---------------------------------------------- */
 
 /* Log[b, z] = Log(z)/Log(b) through mth_log_machine_z, so a positive real
@@ -1326,6 +1339,7 @@ static const NDUnaryKernel* const ND_LANE_NONE_U[] = {
     &NDKU_ArcSin, &NDKU_ArcCos, &NDKU_ArcTan, &NDKU_ArcSec, &NDKU_ArcSinh, &NDKU_ArcCosh,
     &NDKU_AbsInt, &NDKU_Re, &NDKU_ImInt, &NDKU_Arg, &NDKU_Conjugate,
     &NDKU_Sign, &NDKU_UnitStep, &NDKU_UnitBox, &NDKU_Ramp, &NDKU_Unitize,
+    &NDKU_UnitTriangle, &NDKU_HeavisidePi,
     &NDKU_Floor, &NDKU_Ceiling, &NDKU_Round, &NDKU_IntegerPart, &NDKU_FractionalPart,
     &NDKU_CubeRoot,
 };
@@ -1369,6 +1383,8 @@ void ndkernels_init(void) {
     REG_U(Re); symtab_set_ndarray_unary_kernel("Im", &NDKU_ImInt); REG_U(Arg);
     REG_U(Conjugate); REG_U(Sign);
     REG_U(UnitStep); REG_U(UnitBox); REG_U(Ramp);
+    REG_U(UnitTriangle); REG_U(HeavisidePi);
+    symtab_set_ndarray_unary_kernel("HeavisideLambda", &NDKU_UnitTriangle);
     REG_U(Unitize); REG_B(Unitize, NDKB_Unitize);
     REG_U(Floor); REG_U(Ceiling); REG_U(Round);
     REG_U(IntegerPart); REG_U(FractionalPart);

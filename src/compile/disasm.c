@@ -282,7 +282,8 @@ static void kern_visit(const char* name, SymbolDef* d, void* user) {
     const NDUnaryKernel* u = (const NDUnaryKernel*)d->ndarray_unary_kernel;
     if (u && ((const void*)u == s->target
               || (const void*)u->cplx == s->target
-              || (const void*)u->real == s->target)) { kern_take(s, name); return; }
+              || (const void*)u->real == s->target
+              || (const void*)u->to_int_r == s->target)) { kern_take(s, name); return; }
     const NDBinaryKernel* b = (const NDBinaryKernel*)d->ndarray_binary_kernel;
     if (b && ((const void*)b == s->target
               || (const void*)b->cplx == s->target)) { kern_take(s, name); return; }

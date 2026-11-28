@@ -1263,7 +1263,16 @@ bool try_kernel(Ctx* c, const char* h, Expr** A, size_t na, Val* out) {
         if (!k->cplx && !k->real && !narrowing_only) return false;
         Val a; if (!emit(c, A[0], &a)) return false;
         if (CT_IS_ARRAY(a.type)) return emit_arr_unary(c, h, a, out);
-        if (narrowing_only) return false;   /* scalar: leave it to a dedicated opcode */
+        if (narrowing_only) {
+            /* Scalar: a head with a dedicated opcode never gets here; any
+             * other narrowing kernel with a real arm runs that arm itself
+             * (OP_KERN_RI), which declines where the interpreter would leave
+             * the call unevaluated. */
+            if (!k->to_int_r || a.type == CT_COMPLEX || a.type == CT_BOOL) return false;
+            coerce(c, &a, CT_REAL);
+            *out = kern_unop(c, OP_KERN_RI, a, CT_INT, (const void*)k->to_int_r);
+            return c->ok;
+        }
         if (a.type == CT_COMPLEX) {
             if (!k->cplx) return false;           /* real-only kernel: can't do complex */
             *out = k->to_real ? kern_unop(c, OP_KERN_CR, a, CT_REAL, (const void*)k->cplx)

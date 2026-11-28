@@ -38,6 +38,9 @@ typedef union { long long i; double r; double _Complex z; const void* p; Expr* a
 /* scalar kernel signatures exposed by the shared machine-kernel layer */
 typedef bool (*kfn_r)(double, double*);
 typedef bool (*kfn_c)(double, double, double*, double*);
+/* A narrowing kernel arm (NDUnaryKernel.to_int_r): real in, exact integer
+ * out; false declines (the program falls back to the interpreter). */
+typedef bool (*kfn_ri)(double, int64_t*);
 typedef bool (*kfn_c2)(double, double, double, double, double*, double*);
 typedef bool (*kfn_cn)(const double*, const double*, size_t, double*, double*);
 
@@ -256,7 +259,7 @@ enum {
     X(MIN_I, K_BIN)   X(MIN_R, K_BIN)                                      \
     X(ERF_R, K_UN)    X(ERFC_R, K_UN)                                      \
     X(KERN_RR, K_KERN1) X(KERN_R2R, K_KERN1) X(KERN_RC, K_KERN1)           \
-    X(KERN_CC, K_KERN1) X(KERN_CR, K_KERN1)                                \
+    X(KERN_CC, K_KERN1) X(KERN_CR, K_KERN1) X(KERN_RI, K_KERN1)            \
     X(KERN2_RR, K_KERN2) X(KERN2_RC, K_KERN2) X(KERN2_CC, K_KERN2)         \
     X(LT_I, K_BIN)    X(LT_R, K_BIN)   X(LE_I, K_BIN)   X(LE_R, K_BIN)     \
     X(GT_I, K_BIN)    X(GT_R, K_BIN)   X(GE_I, K_BIN)   X(GE_R, K_BIN)     \

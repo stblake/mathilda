@@ -5697,29 +5697,132 @@ static bool ni_check_numeric(Expr* body, const char* var, double a, double b) {
 #ifdef USE_MPFR
 
 
-static void ni_sing_collect(const Expr* e, const char* var, Expr** us, int* nu) {
+/* What ni_sing_collect looks for. */
+#define NI_SING_ANALYTIC  1   /* Log[u], u^p: singular where u = 0              */
+#define NI_SING_PIECEWISE 2   /* kinks and jumps of the piecewise heads         */
+
+static void ni_sing_add(const Expr* u, const char* var, Expr** us, int* nu) {
+    if (!u || ni_free_of_var(u, var) || *nu >= NI_SING_MAX) return;
+    for (int i = 0; i < *nu; i++) if (expr_eq(us[i], (Expr*)u)) return;
+    us[(*nu)++] = expr_copy((Expr*)u);
+}
+
+/* u + c (c a small rational p/q), evaluated, added as a breakpoint argument. */
+static void ni_sing_add_shift(const Expr* u, long p, long q, const char* var,
+                              Expr** us, int* nu) {
+    Expr* c = (q == 1) ? expr_new_integer(p)
+                       : expr_new_function(expr_new_symbol(SYM_Rational),
+                             (Expr*[]){ expr_new_integer(p), expr_new_integer(q) }, 2);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus),
+                                  (Expr*[]){ expr_copy((Expr*)u), c }, 2);
+    Expr* ev = evaluate(sum);
+    expr_free(sum);
+    ni_sing_add(ev, var, us, nu);
+    if (ev) expr_free(ev);
+}
+
+/* l - r of an ordering relation (a jump of Boole / a Piecewise condition). */
+static void ni_sing_add_diff(const Expr* l, const Expr* r, const char* var,
+                             Expr** us, int* nu) {
+    Expr* d = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ expr_copy((Expr*)l),
+                   expr_new_function(expr_new_symbol(SYM_Times),
+                       (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)r) }, 2) }, 2);
+    Expr* ev = evaluate(d);
+    expr_free(d);
+    ni_sing_add(ev, var, us, nu);
+    if (ev) expr_free(ev);
+}
+
+/* The boundary arguments of the relations inside a condition. */
+static void ni_sing_cond(const Expr* c, const char* var, Expr** us, int* nu) {
+    if (!c || c->type != EXPR_FUNCTION || c->data.function.head->type != EXPR_SYMBOL) return;
+    const char* h = c->data.function.head->data.symbol.name;
+    size_t n = c->data.function.arg_count;
+    if ((h == SYM_Less || h == SYM_LessEqual || h == SYM_Greater ||
+         h == SYM_GreaterEqual) && n >= 2) {
+        for (size_t i = 0; i + 1 < n; i++)
+            ni_sing_add_diff(c->data.function.args[i], c->data.function.args[i + 1], var, us, nu);
+        return;
+    }
+    if (h == SYM_Inequality && n >= 3 && n % 2 == 1) {
+        for (size_t i = 0; i + 2 < n; i += 2)
+            ni_sing_add_diff(c->data.function.args[i], c->data.function.args[i + 2], var, us, nu);
+        return;
+    }
+    if (h == SYM_And || h == SYM_Or || h == SYM_Not)
+        for (size_t i = 0; i < n; i++) ni_sing_cond(c->data.function.args[i], var, us, nu);
+}
+
+/* The arguments u whose real zeros are the integrand's points of
+ * non-analyticity.  NI_SING_ANALYTIC: Log[u], Abs[u] and u^p (p not a
+ * non-negative integer).  NI_SING_PIECEWISE: the kinks and jumps of the
+ * piecewise heads -- Abs, Sign, Ramp, UnitStep and HeavisideTheta at u = 0,
+ * UnitBox / HeavisidePi at u = -+1/2, UnitTriangle / HeavisideLambda at
+ * u = 0, -+1, Clip at its bounds, Max / Min where two arguments cross, and the
+ * relations of a Boole or Piecewise condition.  An adaptive rule only finds
+ * such a point by bisecting towards it, and its error estimate (scaled for an
+ * analytic integrand) under-reports across it; split exactly there instead,
+ * and every piece is analytic. */
+static void ni_sing_collect(const Expr* e, const char* var, Expr** us, int* nu, int mode) {
     if (!e || e->type != EXPR_FUNCTION || *nu >= NI_SING_MAX) return;
     const Expr* hd = e->data.function.head;
     size_t n = e->data.function.arg_count;
-    const Expr* u = NULL;
+    Expr** A = e->data.function.args;
     if (hd->type == EXPR_SYMBOL) {
         const char* h = hd->data.symbol.name;
-        if ((h == SYM_Log || h == SYM_Abs) && n == 1) u = e->data.function.args[0];
-        else if (h == SYM_Power && n == 2) {
-            const Expr* p = e->data.function.args[1];
+        if ((mode & NI_SING_ANALYTIC) && (h == SYM_Log || h == SYM_Abs) && n == 1)
+            ni_sing_add(A[0], var, us, nu);
+        else if ((mode & NI_SING_ANALYTIC) && h == SYM_Power && n == 2) {
+            const Expr* p = A[1];
             bool nonneg_int = (p->type == EXPR_INTEGER && p->data.integer >= 0);
             double pd;
             if (!nonneg_int && ni_free_of_var(p, var) && ni_to_double_real((Expr*)p, &pd))
-                u = e->data.function.args[0];
+                ni_sing_add(A[0], var, us, nu);
+        }
+        if (mode & NI_SING_PIECEWISE) {
+            if ((h == SYM_Abs || h == SYM_Sign || h == SYM_Ramp) && n == 1)
+                ni_sing_add(A[0], var, us, nu);
+            else if (h == SYM_UnitStep || h == SYM_HeavisideTheta)
+                for (size_t i = 0; i < n; i++) ni_sing_add(A[i], var, us, nu);
+            else if (h == SYM_UnitBox || h == SYM_HeavisidePi)
+                for (size_t i = 0; i < n; i++) {
+                    ni_sing_add_shift(A[i], 1, 2, var, us, nu);
+                    ni_sing_add_shift(A[i], -1, 2, var, us, nu);
+                }
+            else if (h == SYM_UnitTriangle || h == SYM_HeavisideLambda)
+                for (size_t i = 0; i < n; i++) {
+                    ni_sing_add(A[i], var, us, nu);
+                    ni_sing_add_shift(A[i], 1, 1, var, us, nu);
+                    ni_sing_add_shift(A[i], -1, 1, var, us, nu);
+                }
+            else if (h == SYM_Clip && n == 1) {
+                ni_sing_add_shift(A[0], 1, 1, var, us, nu);
+                ni_sing_add_shift(A[0], -1, 1, var, us, nu);
+            } else if (h == SYM_Clip && n >= 2 && A[1]->type == EXPR_FUNCTION &&
+                       A[1]->data.function.head->type == EXPR_SYMBOL &&
+                       A[1]->data.function.head->data.symbol.name == SYM_List &&
+                       A[1]->data.function.arg_count == 2) {
+                ni_sing_add_diff(A[0], A[1]->data.function.args[0], var, us, nu);
+                ni_sing_add_diff(A[0], A[1]->data.function.args[1], var, us, nu);
+            } else if ((h == SYM_Max || h == SYM_Min) && n >= 2 && n <= 4) {
+                for (size_t i = 0; i < n; i++)
+                    for (size_t j = i + 1; j < n; j++)
+                        ni_sing_add_diff(A[i], A[j], var, us, nu);
+            } else if (h == SYM_Boole && n == 1) {
+                ni_sing_cond(A[0], var, us, nu);
+            } else if (h == SYM_Piecewise && n >= 1 && A[0]->type == EXPR_FUNCTION) {
+                const Expr* L = A[0];
+                for (size_t i = 0; i < L->data.function.arg_count; i++) {
+                    const Expr* pr = L->data.function.args[i];
+                    if (pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2)
+                        ni_sing_cond(pr->data.function.args[1], var, us, nu);
+                }
+            }
         }
     }
-    if (u && !ni_free_of_var(u, var)) {
-        bool dup = false;
-        for (int i = 0; i < *nu && !dup; i++) dup = expr_eq(us[i], (Expr*)u);
-        if (!dup) us[(*nu)++] = expr_copy((Expr*)u);
-    }
-    ni_sing_collect(hd, var, us, nu);
-    for (size_t i = 0; i < n; i++) ni_sing_collect(e->data.function.args[i], var, us, nu);
+    ni_sing_collect(hd, var, us, nu, mode);
+    for (size_t i = 0; i < n; i++) ni_sing_collect(A[i], var, us, nu, mode);
 }
 
 /* Screen before the exact Solve: false only when the linear or quadratic u
@@ -5761,10 +5864,10 @@ static bool ni_poly_may_vanish_on(Expr* u, const char* var, int deg, double a, d
 /* Exact real roots in (a, b) of the polynomial factors of the integrand's
  * singular arguments, sorted, appended to roots[] (owned) with their doubles. */
 static int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
-                                       Expr** roots, double* vals, int maxn) {
+                                       Expr** roots, double* vals, int maxn, int mode) {
     Expr* us[NI_SING_MAX];
     int nu = 0, nr = 0;
-    ni_sing_collect(body, var, us, &nu);
+    ni_sing_collect(body, var, us, &nu, mode);
     for (int i = 0; i < nu; i++) {
         Expr* u = us[i];
         /* numeric coefficients only: the roots must be numbers */
@@ -6308,7 +6411,8 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
             double vals[NI_SING_MAX];
             double lo = a < b ? a : b, hi = a < b ? b : a;
             int nr = ni_interior_singular_points(eff_body, var, lo, hi, roots, vals,
-                                                 NI_SING_MAX);
+                                                 NI_SING_MAX,
+                                                 NI_SING_ANALYTIC | NI_SING_PIECEWISE);
             if (nr > 0) {
                 double _Complex nodes[NI_SING_MAX + 2];
                 Expr* enodes[NI_SING_MAX + 2];
@@ -6325,6 +6429,34 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
                 os.spec_nnodes = (size_t)nn;
                 out = ni_run_contour(eff_body, var, nodes, nn, &os);
                 for (int i = 0; i < nr; i++) expr_free(roots[i]);
+                expr_free(amin);
+                expr_free(amax);
+                expr_free(inner);
+                return out;
+            }
+        }
+#endif
+#ifdef USE_MPFR
+        /* kinks and jumps of the piecewise heads (UnitStep, HeavisideTheta,
+         * UnitBox, UnitTriangle, Clip, Ramp, Abs, Max, Boole, Piecewise, ...),
+         * split exactly at machine precision too: the adaptive rule would
+         * only bisect towards each one. */
+        if (real_finite && !o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
+            && !o.exclusions && a != b) {
+            Expr* roots[NI_SING_MAX];
+            double vals[NI_SING_MAX];
+            double lo = a < b ? a : b, hi = a < b ? b : a;
+            int nr = ni_interior_singular_points(eff_body, var, lo, hi, roots, vals,
+                                                 NI_SING_MAX, NI_SING_PIECEWISE);
+            if (nr > 0) {
+                double _Complex nodes[NI_SING_MAX + 2];
+                int nn = 0;
+                bool rev = a > b;
+                nodes[nn++] = a;
+                for (int i = 0; i < nr; i++) nodes[nn++] = vals[rev ? nr - 1 - i : i];
+                nodes[nn++] = b;
+                for (int i = 0; i < nr; i++) expr_free(roots[i]);
+                out = ni_run_contour(eff_body, var, nodes, nn, &o);
                 expr_free(amin);
                 expr_free(amax);
                 expr_free(inner);
