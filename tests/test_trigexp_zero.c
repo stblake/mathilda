@@ -192,6 +192,23 @@ static void test_tez_pole_points_are_silent(void) {
     assert_eval_eq("Check[Integrate[-10/(-17 + 8 Cos[2 x]), x]; ok, fired]", "ok", 0);
 }
 
+/* A grid point on a pole of the input (t0 = 2 is a zero of 5 - 4 Cos[x],
+ * t0 = 3 of 5 - 3 Sin[x]...) is retried on a shifted grid; the 1/0 there is
+ * sampling noise and must neither print nor reach an enclosing Check[]
+ * (Power::infy leaked from Simplify[1/(5 - 4 Cos[x]) + 1/(5 + 4 Cos[x])]).
+ * A genuine user 1/0 still warns. */
+static void test_tez_simplify_pole_point_is_silent(void) {
+    assert_eval_eq("Check[Simplify[1/(5 - 4 Cos[x]) + 1/(5 + 4 Cos[x])], \"msg\"]",
+                   "-10/(-17 + 8 Cos[2 x])", 0);
+    assert_eval_eq("Check[Simplify[1/(5 - 4 Cos[x]) - 1/(5 - 4 Cos[x]) + Sin[x]^2 + Cos[x]^2], \"msg\"]",
+                   "1", 0);
+    assert_eval_eq("Check[Simplify[1/(5 - 4 Cosh[x]) + 1/(5 + 4 Cosh[x])], \"msg\"]",
+                   "-10/(-9 + 16 Sinh[x]^2)", 0);
+    ASSERT(tez("1/(5 - 4 Cos[x]) - 1/(5 - 4 Cos[x]) + Cos[2 x] - 2 Cos[x]^2 + 1")
+           == TRIGEXP_ZERO_TRUE);
+    assert_eval_eq("Quiet[Check[1/0, \"msg\"]]", "\"msg\"", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -209,6 +226,7 @@ int main(void) {
     TEST(test_tez_hyperbolic_phase);
     TEST(test_tez_hyperbolic_structural);
     TEST(test_tez_pole_points_are_silent);
+    TEST(test_tez_simplify_pole_point_is_silent);
 
     printf("All trigexp_zero tests passed!\n");
     return 0;
