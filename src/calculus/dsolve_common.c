@@ -1468,11 +1468,32 @@ static bool ds_is_generic_step_derivative(const Expr* e) {
            !ds_contains(e->data.function.args[1], SYM_Indeterminate);
 }
 
+/* HeavisideTheta has no value at 0 (HeavisideTheta[0] stays unevaluated), but
+ * an initial condition is a PRE-impulse value: y(x0) means the limit from the
+ * left, so at the IC point a step left unevaluated on its jump -- every argument
+ * a number, one of them 0 (a negative one would have evaluated it to 0) -- is
+ * its left limit 0.  That is what makes the causal impulse response of
+ * x'' + 4 x == DiracDelta[t], x(0) = x'(0) = 0 come out as
+ * HeavisideTheta[t] Sin[2 t]/2. */
+static bool ds_is_step_on_jump(const Expr* e) {
+    if (!head_is(e, SYM_HeavisideTheta) || e->data.function.arg_count == 0) return false;
+    bool zero = false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* a = e->data.function.args[i];
+        if (!expr_is_numeric_like(a)) return false;
+        if ((a->type == EXPR_INTEGER && a->data.integer == 0) ||
+            (a->type == EXPR_REAL && a->data.real == 0.0)) zero = true;
+    }
+    return zero;
+}
+
 /* Owned rewrite of `e` with every generic step-derivative node replaced by its
- * default, or NULL when `e` has none. `e` is borrowed. */
+ * default (and every step on its jump by its left limit 0), or NULL when `e`
+ * has none. `e` is borrowed. */
 static Expr* ds_generic_step_derivative_rw(const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return NULL;
     if (ds_is_generic_step_derivative(e)) return expr_copy(e->data.function.args[1]);
+    if (ds_is_step_on_jump(e)) return expr_new_integer(0);
     size_t n = e->data.function.arg_count;
     Expr** args = NULL;
     for (size_t i = 0; i < n; i++) {
@@ -1494,7 +1515,7 @@ static Expr* ds_generic_step_derivative_rw(const Expr* e) {
 
 /* Consumes e; returns the (re-evaluated) rewritten tree. */
 static Expr* ds_generic_step_derivative(Expr* e) {
-    if (!ds_has_head(e, SYM_Piecewise)) return e;
+    if (!ds_has_head(e, SYM_Piecewise) && !ds_has_head(e, SYM_HeavisideTheta)) return e;
     Expr* r = ds_generic_step_derivative_rw(e);
     if (!r) return e;
     expr_free(e);

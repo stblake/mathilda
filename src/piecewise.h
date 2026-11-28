@@ -46,8 +46,8 @@ bool unittriangle_machine_r(double x, double* out);
 bool heavisidepi_machine_r(double x, int64_t* out);
 bool heavisidepi_machine_i(int64_t x, int64_t* out);
 /* Two-argument forms H[x, y] = H[x] H[y] (the binary kernels), and
- * HeavisideTheta (x > 0 -> 1, otherwise 0: the H(0) = 0 convention of
- * src/internal/distributions.m).  NaN declines. */
+ * HeavisideTheta (x > 0 -> 1, x < 0 -> 0, declining at 0, where the
+ * distribution has no value).  NaN declines. */
 bool unittriangle2_machine_r(double x, double y, double* out);
 bool heavisidepi2_machine_r(double x, double y, int64_t* out);
 bool heavisidepi2_machine_i(int64_t x, int64_t y, int64_t* out);

@@ -764,23 +764,35 @@ bool heavisidepi2_machine_i(int64_t x, int64_t y, int64_t* out) {
     *out = (x == 0 && y == 0) ? 1 : 0;
     return true;
 }
-/* HeavisideTheta (src/internal/distributions.m holds its symbolic rules): the
- * left-continuous convention H(0) = 0 of that file, so a machine x gives 1 for
- * x > 0 and 0 otherwise -- -0. and 0. included, as the exact 0.  NaN declines.
- * The multivariate H[x, y] is 1 only when both are positive. */
+/* HeavisideTheta (src/internal/distributions.m holds its symbolic rules): 1 for
+ * x > 0, 0 for x < 0, and NO value at 0 (0., -0. and the exact 0 alike): the
+ * helper declines there, as heavisidepi_machine_r does at +-1/2, so the buffer
+ * goes to the List path and Compile[] (KERN_RI / KERN2_RI / KERN2_II) back to
+ * the interpreter, which leaves that call unevaluated.  NaN declines.  The
+ * multivariate H[x, y]: 0 when either is negative (a zero factor decides the
+ * product even when the other sits on the jump), 1 when both are positive,
+ * no value otherwise. */
 bool heavisidetheta_machine_r(double x, int64_t* out) {
-    if (isnan(x)) return false;
+    if (isnan(x) || x == 0.0) return false;
     *out = x > 0.0 ? 1 : 0;
     return true;
 }
-bool heavisidetheta_machine_i(int64_t x, int64_t* out) { *out = x > 0 ? 1 : 0; return true; }
+bool heavisidetheta_machine_i(int64_t x, int64_t* out) {
+    if (x == 0) return false;
+    *out = x > 0 ? 1 : 0;
+    return true;
+}
 bool heavisidetheta2_machine_r(double x, double y, int64_t* out) {
     if (isnan(x) || isnan(y)) return false;
-    *out = (x > 0.0 && y > 0.0) ? 1 : 0;
+    if (x < 0.0 || y < 0.0) { *out = 0; return true; }
+    if (x == 0.0 || y == 0.0) return false;
+    *out = 1;
     return true;
 }
 bool heavisidetheta2_machine_i(int64_t x, int64_t y, int64_t* out) {
-    *out = (x > 0 && y > 0) ? 1 : 0;
+    if (x < 0 || y < 0) { *out = 0; return true; }
+    if (x == 0 || y == 0) return false;
+    *out = 1;
     return true;
 }
 

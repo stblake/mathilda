@@ -6063,12 +6063,12 @@ locally constant at the point; `Integrate` sifts a derivative of the impulse,
 for `x0` strictly inside.
 
 Defined by rules in `src/internal/distributions.m`. `HeavisideTheta[x]` is 1 for
-positive and 0 for negative numeric `x`, and `HeavisideTheta[0] = 0` (the causal,
-left-continuous convention DSolve's impulse responses rely on; the reference
-leaves it unevaluated). `DiracDelta[x]` is 0 for a nonzero real numeric `x`.
+positive and 0 for negative numeric `x`; it has no value at 0, so
+`HeavisideTheta[0]` and `HeavisideTheta[0.]` stay unevaluated. `DiracDelta[x]` is 0 for a nonzero real numeric `x`.
 
 The multivariate forms are products (v0.477): `HeavisideTheta[x1, x2, ...]` is 0
-when any `xi` is negative (or 0) and 1 when all are positive, and drops its
+when any `xi` is negative and 1 when all are positive (a zero argument with no
+negative one leaves it unevaluated), and drops its
 positive arguments otherwise (`HeavisideTheta[1, x] = HeavisideTheta[x]`);
 `DiracDelta[x1, x2, ...]` is 0 as soon as one `xi` is nonzero. Mixed exact and
 inexact arguments (`HeavisideTheta[1., Sqrt[2]]`) decide by sign like any other.
@@ -6089,11 +6089,11 @@ inexact arguments (`HeavisideTheta[1., Sqrt[2]]`) decide by sign like any other.
 HeavisideTheta has the NumericFunction attribute and a usage string. Every derivative of DiracDelta is 0 at a nonzero real number (Derivative[1][DiracDelta][1] = 0), so Series[HeavisideTheta[x], {x, 1, 2}] is 1 + O[x - 1]^3. Integrate no longer takes list or relation subexpressions (a Piecewise clause) as derivative-divides kernels, which leaked Piecewise::pairs / Power::infy.
 
 **Machine surfaces.** `HeavisideTheta[x]` and `HeavisideTheta[x, y]` have
-narrowing kernels (piecewise.c helpers: `x > 0 -> 1`, otherwise 0, the `H(0) = 0`
-convention of this file, now also for a machine zero, `HeavisideTheta[0.] = 0`),
-so packed and visible arrays and `Compile[]` (scalar, through the new
-`KERN2_RI` / `KERN2_II` opcodes, and rank-1) answer the exact Integer per
-element. The multivariate rules no longer fire on an unthreaded array argument:
+narrowing kernels (piecewise.c helpers: `x > 0 -> 1`, `x < 0 -> 0`, declining at 0,
+where the distribution has no value, as HeavisidePi's do at +-1/2), so packed and
+visible arrays and `Compile[]` (scalar, through the `KERN2_RI` / `KERN2_II`
+opcodes, and rank-1) answer the exact Integer per element, and an element at 0
+stays unevaluated on every surface. The multivariate rules no longer fire on an unthreaded array argument:
 `HeavisideTheta[NDArray[{0.3, 0.5}], -0.2]` was the scalar 0.
 
 ## Special values at poles and infinities (audit Wave 3, S11)

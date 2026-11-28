@@ -1368,7 +1368,8 @@ static void pack_mark_aware_heads(void) {
         /* HeavisidePi's int64 arm is x == 0 (the open box holds no other
          * integer), exact like UnitBox's. */
         "HeavisidePi",
-        /* HeavisideTheta's int64 arm is x > 0 (H(0) = 0), exact like UnitStep's. */
+        /* HeavisideTheta's int64 arm is the sign of x (declining at 0, which
+         * has no value), exact like UnitStep's. */
         "HeavisideTheta",
         /* Unitize is a trivial comparison too (x != 0, or x >= dx || x <= -dx
          * with an exact Integer threshold); an int64 buffer with a Real

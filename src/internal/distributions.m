@@ -10,16 +10,14 @@
  * base point resolves a shifted HeavisideTheta[t - a] / DiracDelta[t - a].
  * A symbolic argument is left inert.
  *
- * HeavisideTheta is taken left-continuous, H(0) = 0, so that a causal impulse
- * response x(t) = G(t, a) HeavisideTheta[t - a] satisfies its pre-impulse
- * initial conditions x(0) = x'(0) = 0 (matching the DSolve output for e.g.
- * x'' + 4 x == DiracDelta[t]).
+ * HeavisideTheta is a distribution with no value at 0: HeavisideTheta[0] and
+ * HeavisideTheta[0.] stay unevaluated, as a multivariate form with a zero
+ * argument does (unless another argument is negative, which makes the product
+ * 0), exactly as HeavisidePi has no value at +-1/2.  The packed / NDArray /
+ * Compile kernels (piecewise.c) decline at those points, so every surface
+ * leaves the same element unevaluated.
  * -------------------------------------------------------------------- *)
 
-HeavisideTheta[0] = 0;
-(* A machine or arbitrary-precision zero takes the same convention, as the
- * packed / NDArray / Compile kernels (piecewise.c) do. *)
-HeavisideTheta[x_Real] /; x == 0 := 0;
 HeavisideTheta[x_?Positive] := 1;
 HeavisideTheta[x_?Negative] := 0;
 
@@ -27,15 +25,16 @@ DiracDelta[x_?Positive] := 0;
 DiracDelta[x_?Negative] := 0;
 
 (* The multivariate forms are products: HeavisideTheta[x1, x2, ...] is 1 when
- * every xi is positive and 0 when any is negative (or 0, by the convention
- * above); DiracDelta[x1, x2, ...] is 0 as soon as one xi is nonzero. *)
+ * every xi is positive and 0 when any is negative; a zero argument with no
+ * negative one leaves it unevaluated.  DiracDelta[x1, x2, ...] is 0 as soon as
+ * one xi is nonzero. *)
 (* None of these may fire while an argument is still an array (a packed List
  * or a visible NDArray reaches the rules unthreaded, since the head has a
  * buffer kernel): HeavisideTheta[v, -0.2] is a zero per element, not the
  * scalar 0. *)
 HeavisideTheta`Private`scalarsQ[e_List] := NoneTrue[e, ListQ[#] || NDArrayQ[#] &];
 HeavisideTheta[x_, y__] /; HeavisideTheta`Private`scalarsQ[{x, y}] &&
-    AnyTrue[{x, y}, TrueQ[Negative[#]] || TrueQ[# == 0] &] := 0;
+    AnyTrue[{x, y}, TrueQ[Negative[#]] &] := 0;
 HeavisideTheta[x_, y__] /; AllTrue[{x, y}, TrueQ[Positive[#]] &] := 1;
 HeavisideTheta[a___, p_?Positive, b___] /; Length[{a, b}] > 0 := HeavisideTheta[a, b];
 DiracDelta[x_, y__] /; AnyTrue[{x, y}, TrueQ[Positive[#]] || TrueQ[Negative[#]] &] := 0;
@@ -83,7 +82,7 @@ DiracDelta[a___, x_, b___] /; DiracDelta`Private`scale[x] =!= 1 :=
 Derivative[n_Integer?Positive][DiracDelta][x_?NumericQ] /;
     TrueQ[Positive[x]] || TrueQ[Negative[x]] := 0;
 
-HeavisideTheta::usage = "HeavisideTheta[x] represents the Heaviside theta function, 0 for x < 0 and 1 for x > 0 (HeavisideTheta[0] = 0 here, the left-continuous convention). HeavisideTheta[x1, x2, ...] is the multidimensional theta function, 1 only when every xi is positive. D[HeavisideTheta[x], x] = DiracDelta[x].";
+HeavisideTheta::usage = "HeavisideTheta[x] represents the Heaviside theta function, 0 for x < 0 and 1 for x > 0; HeavisideTheta[0] has no value and stays unevaluated. HeavisideTheta[x1, x2, ...] is the multidimensional theta function, 1 only when every xi is positive. D[HeavisideTheta[x], x] = DiracDelta[x].";
 SetAttributes[{HeavisideTheta, DiracDelta}, {Listable, Orderless, Protected}];
 SetAttributes[HeavisideTheta, NumericFunction];
 

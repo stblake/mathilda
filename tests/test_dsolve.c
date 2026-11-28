@@ -838,8 +838,8 @@ static void t_m25_transcendental_frobenius(void) {
 
 /* ---- M26: distribution value rules + DiracDelta sifting + Leibniz FTC ---- */
 static void t_m26_distributions(void) {
-    /* HeavisideTheta is left-continuous on definite-sign numeric arguments */
-    check_form("HeavisideTheta[0]", "0");
+    /* HeavisideTheta has a value on definite-sign numeric arguments only */
+    check_form("HeavisideTheta[0]", "HeavisideTheta[0]");
     check_form("HeavisideTheta[3]", "1");
     check_form("HeavisideTheta[-2]", "0");
     check_form("HeavisideTheta[3 Pi]", "1");

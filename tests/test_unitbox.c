@@ -271,7 +271,7 @@ static void test_triangle_and_open_box(void) {
 /* ---- the two-argument products and HeavisideTheta on every surface ---- */
 /* H[x, y] = H[x] H[y] through one helper per head (piecewise.c): the binary
  * kernels, the scalar fold and Compile[] (KERN2_RI / KERN2_II for the
- * narrowing heads).  HeavisideTheta keeps H(0) = 0 for a machine zero too. */
+ * narrowing heads).  HeavisideTheta has no value at 0 on any surface. */
 static void test_two_arg_surfaces(void) {
     test_load_init_m();          /* HeavisideTheta's rules: src/internal/distributions.m */
     nd_surfaces_install();
@@ -286,7 +286,16 @@ static void test_two_arg_surfaces(void) {
     assert_nd_surfaces("HeavisidePi[#, 0.3] &", xs);
     assert_nd_surfaces("HeavisidePi[#, #] &", xs);
     assert_nd_surfaces("HeavisidePi[#, 0.5] &", "{0.3, 0.7, 2.}");
-    assert_eval_eq("{HeavisideTheta[0.], HeavisideTheta[-0.], HeavisideTheta[0]}", "{0, 0, 0}", 0);
+    assert_eval_eq("{HeavisideTheta[0.], HeavisideTheta[-0.], HeavisideTheta[0]}",
+                   "{HeavisideTheta[0.0], HeavisideTheta[0.0], HeavisideTheta[0]}", 0);
+    assert_eval_eq("{HeavisideTheta[0., -0.3], HeavisideTheta[0., 0.3], HeavisideTheta[0, 0]}",
+                   "{0, HeavisideTheta[0.0], HeavisideTheta[0, 0]}", 0);
+    assert_eval_eq("HeavisideTheta[ToPackedArray[{0.3, 0., -0.5}]]", "{1, HeavisideTheta[0.0], 0}", 0);
+    assert_eval_eq("HeavisideTheta[NDArray[{1, 0, -2}, DataType -> \"int64\"]]", "{1, HeavisideTheta[0], 0}", 0);
+    assert_eval_eq("Compile[{{v, _Real, 1}}, HeavisideTheta[v]][{0.3, 0., -1.}]", "{1, HeavisideTheta[0.0], 0}", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, HeavisideTheta[x]][0.]", "HeavisideTheta[0.0]", 0);
+    assert_eval_eq("Compile[{{x, _Real}, {y, _Real}}, HeavisideTheta[x, y]][0., 0.5]", "HeavisideTheta[0.0]", 0);
+    assert_eval_eq("Compile[{{x, _Real}, {y, _Real}}, HeavisideTheta[x, y]][0., -0.5]", "0", 0);
     /* a packed List / visible NDArray reaches the .m rules unthreaded; they
      * no longer answer it with the scalar 0 */
     assert_eval_eq("HeavisideTheta[ToPackedArray[{0.3, 0.5}], -0.2]", "{0, 0}", 0);
@@ -301,7 +310,8 @@ static void test_two_arg_surfaces(void) {
     assert_eval_eq("{HeavisidePi[0.5, 2.], HeavisidePi[0.5, 0.2]}", "{0, HeavisidePi[0.2, 0.5]}", 0);
     assert_eval_eq("UnitTriangle[1/2, 1/3]", "1/3", 0);
     assert_eval_eq("UnitTriangle[x, 2]", "0", 0);
-    assert_eval_eq("Compile[{{x, _Integer}, {y, _Integer}}, HeavisideTheta[x, y]][3, 0]", "0", 0);
+    assert_eval_eq("Compile[{{x, _Integer}, {y, _Integer}}, HeavisideTheta[x, y]][3, -2]", "0", 0);
+    assert_eval_eq("Compile[{{x, _Integer}, {y, _Integer}}, HeavisideTheta[x, y]][3, 0]", "HeavisideTheta[0]", 0);
     assert_eval_eq("Compile[{{x, _Real}}, HeavisidePi[x, 0.5]][0.2]", "HeavisidePi[0.2, 0.5]", 0);
 }
 

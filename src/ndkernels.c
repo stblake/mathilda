@@ -410,9 +410,9 @@ static const NDUnaryKernel NDKU_UnitTriangle =
  * path leaves that element unevaluated, as the scalar does. */
 static const NDUnaryKernel NDKU_HeavisidePi =
     { NULL, NULL, false, false, heavisidepi_machine_r, heavisidepi_machine_i, true, NULL };
-/* HeavisideTheta: narrowing like UnitStep (an exact Integer 0/1), with the
- * H(0) = 0 convention of src/internal/distributions.m -- the same piecewise.c
- * helpers the scalar answers agree with. */
+/* HeavisideTheta: narrowing like UnitStep (an exact Integer 0/1); the
+ * piecewise.c helpers decline at 0, where it has no value, so the List path
+ * leaves that element unevaluated as the scalar does. */
 static const NDUnaryKernel NDKU_HeavisideTheta =
     { NULL, NULL, false, false, heavisidetheta_machine_r, heavisidetheta_machine_i, true, NULL };
 /* The two-argument products H[x, y] = H[x] H[y] (piecewise.c helpers; the
