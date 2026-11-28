@@ -3,6 +3,7 @@
  * (see ff_modular.h).
  */
 #include "ff_modular.h"
+#include "core.h"                  /* tc_deadline_passed */
 
 #ifdef USE_FLINT
 #include <stdlib.h>
@@ -240,6 +241,11 @@ int ff_mm_solve(const ff_mm_problem* P, ff_mm_stats* stats) {
         if (want > max_primes) max_primes = want;
     }
     for (slong tried = 0; tried < 2 * max_primes + 50 && !done && nused < max_primes; tried++) {
+        /* One prime is cheap; thousands are not.  Past a TimeConstrained
+         * deadline, stop and decline (done = 0) through the cleanup below,
+         * rather than run on until the backstop unwinds the loop by
+         * siglongjmp and leaks every buffer and FLINT object it holds. */
+        if (tc_deadline_passed()) break;
         p = n_nextprime(p, 1);
         if (stats) stats->primes_tried++;
         if (fmpz_fdiv_ui(L, p) == 0) continue;

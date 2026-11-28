@@ -12,6 +12,7 @@
 
 #include "sym_names.h"
 #include "eval.h"
+#include "core.h"                  /* tc_deadline_passed */
 
 #include <stdlib.h>
 #include <string.h>
@@ -867,8 +868,10 @@ static int qqbar_express_in_field_esc(fmpq_poly_t res, const qqbar_t alpha,
     if (qqbar_express_in_field(res, alpha, x, 100000, 0, 64)) return 1;
     if (qqbar_degree(alpha) <= 6) return 0;   /* common path: no escalation */
     static const slong precs[3] = { 256, 1024, 4096 };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3; i++) {
+        if (tc_deadline_passed()) return 0;   /* see qqbar_express_in_field_esc_all */
         if (qqbar_express_in_field(res, alpha, x, 100000, 0, precs[i])) return 1;
+    }
     return 0;
 }
 
@@ -882,8 +885,17 @@ static int qqbar_express_in_field_esc(fmpq_poly_t res, const qqbar_t alpha,
 static int qqbar_express_in_field_esc_all(fmpq_poly_t res, const qqbar_t alpha,
                                           const qqbar_t x) {
     static const slong precs[4] = { 64, 256, 1024, 4096 };
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
+        /* Each escalation is one uninterruptible FLINT call that can run for
+         * seconds at 1024+ bits; past a deadline, stop between them and let
+         * the caller decline through its own cleanup.  Running on meant the
+         * TimeConstrained backstop unwound the call by siglongjmp, leaking the
+         * FLINT state and every in-flight value of the frames above (~0.5 MB
+         * per timed-out Integrate[(1 + x^2)^(1/3)/(x^2 - 1), x]).  The 0 is
+         * never used as an answer: the evaluator aborts at its next poll. */
+        if (i > 0 && tc_deadline_passed()) return 0;
         if (qqbar_express_in_field(res, alpha, x, 100000, 0, precs[i])) return 1;
+    }
     return 0;
 }
 
@@ -3046,12 +3058,14 @@ static int algf_build(AlgF* F) {
         if (qqbar_is_rational(av + i)) continue;
         slong bestdeg = 0, bestc = 0;
         for (slong c = 1; c <= 16; c++) {
+            /* each qqbar_add factors a resultant: poll between them */
+            if (tc_deadline_passed()) { ok = 0; break; }   /* decline, see esc_all */
             qqbar_mul_si(ca, av + i, c);
             qqbar_add(cand, theta, ca);
             slong d = qqbar_degree(cand);
             if (d > bestdeg && d <= ALGF_MAX_DEGREE) { bestdeg = d; bestc = c; }
         }
-        if (bestc == 0) { ok = 0; break; }
+        if (!ok || bestc == 0) { ok = 0; break; }
         qqbar_mul_si(ca, av + i, bestc);
         qqbar_add(theta, theta, ca);
     }
@@ -3075,6 +3089,7 @@ static int algf_build(AlgF* F) {
         for (int i = 0; i < na; i++) nf_elem_init(F->aval + i, F->nf);
         fmpq_poly_t f; fmpq_poly_init(f);
         for (int i = 0; i < na && ok; i++) {
+            if (tc_deadline_passed()) { ok = 0; break; }
             if (qqbar_express_in_field_esc_all(f, phi, av + i))
                 nf_elem_set_fmpq_poly(F->aval + i, f, F->nf);
             else ok = 0;
