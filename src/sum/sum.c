@@ -43,6 +43,7 @@
 #include "message.h"   /* mth_message: Sum::div through the Quiet/Check funnel */
 #include "compile/autocompile.h"   /* machine fast path for finite numeric sums */
 #include "rationalize.h"   /* internal_contains_inexact */
+#include "polygamma.h"   /* polygamma_reduce_rational_digamma */
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -182,8 +183,8 @@ static Expr* try_indef(const char* head, Expr* f, Expr* var) {
 }
 
 /* Run the Automatic cascade (or a single strict stage) for a definite sum. */
-static Expr* dispatch_def(SumMethod method, Expr* f, Expr* var,
-                          Expr* imin, Expr* imax) {
+static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
+                                 Expr* imin, Expr* imax) {
     switch (method) {
         case SUM_METHOD_AUTOMATIC: {
             Expr* r = try_def("Sum`Polynomial", f, var, imin, imax);
@@ -211,6 +212,18 @@ static Expr* dispatch_def(SumMethod method, Expr* f, Expr* var,
         case SUM_METHOD_TRIGONOMETRIC: return try_def("Sum`Trigonometric", f, var, imin, imax);
         default:                    return NULL;
     }
+}
+
+/* The definite closed form, with every digamma at a rational point reduced.
+ * The partial-fraction stages sum c/(i - rho) to -c (PolyGamma[0, imin - rho]
+ * + EulerGamma), so a rational shift rho leaves digamma at rationals p/q
+ * (Sum[1/(k (2 k + 1)), {k, 1, Infinity}] was EulerGamma + PolyGamma[0, 3/2]).
+ * PolyGamma itself keeps rational digamma symbolic (a3f093211), so the sum
+ * applies Gauss's digamma theorem to its own answer: 2 - 2 Log[2] there. */
+static Expr* dispatch_def(SumMethod method, Expr* f, Expr* var,
+                          Expr* imin, Expr* imax) {
+    return polygamma_reduce_rational_digamma(
+        dispatch_def_stages(method, f, var, imin, imax));
 }
 
 /* Run the Automatic cascade (or a single strict stage) for an indefinite sum. */

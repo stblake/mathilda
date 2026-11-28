@@ -97,6 +97,28 @@ int main(void) {
     nclose("Sum[1/((i^2 + 3 i + 1) (i^2 + 1)), {i, 1, Infinity}]",
            "Sum[1/((i^2 + 3 i + 1) (i^2 + 1)), {i, 1, 3000}]", 4);
 
+    /* ---- Rational shifts: digamma at rationals reduced (Gauss) ----
+     * A pole at a rational rho leaves PolyGamma[0, imin - rho]; PolyGamma keeps
+     * a rational digamma symbolic, so the sum closes it by Gauss's digamma
+     * theorem where the theorem's trig values are radicals (Sum[1/(k (2 k +
+     * 1))] was EulerGamma + PolyGamma[0, 3/2]).  A denominator whose values
+     * are not radicals (7) keeps the digamma. */
+    check("Sum[1/(k (2 k + 1)), {k, 1, Infinity}]", "2 - Log[4]");
+    check("Sum[1/(k (3 k + 1)), {k, 1, Infinity}]", "3 - Pi/(2 Sqrt[3]) - 3/2 Log[3]");
+    check("Sum[1/(k (4 k + 1)), {k, 1, Infinity}]", "4 - 1/2 Pi - Log[8]");
+    check("Sum[1/(k (6 k + 1)), {k, 1, Infinity}]",
+          "6 - 1/2 Sqrt[3] Pi - 2 Log[2] - 3/2 Log[3]");
+    check("Sum[1/(k (7 k + 1)), {k, 1, Infinity}]", "EulerGamma + PolyGamma[0, 8/7]");
+    nclose("Sum[1/(k (5 k + 1)), {k, 1, Infinity}]",
+           "NSum[1/(k (5 k + 1)), {k, 1, Infinity}, WorkingPrecision -> 30]", 20);
+    check("FreeQ[Sum[1/(k (5 k + 1)), {k, 1, Infinity}], PolyGamma]", "True");
+    /* a negative rational point: PolyGamma[0, -7/2] from 1/(2 k - 7) */
+    check("FreeQ[Sum[1/((2 k - 7) (3 k + 1)), {k, 0, Infinity}], PolyGamma]", "True");
+    nclose("Sum[1/((2 k - 7) (3 k + 1)), {k, 0, Infinity}]",
+           "NSum[1/((2 k - 7) (3 k + 1)), {k, 0, Infinity}, WorkingPrecision -> 30]", 20);
+    /* a symbolic upper end keeps its digamma; the rational lower end closes */
+    check("Sum[1/(2 k + 1), {k, 0, n}]", "1/2 (EulerGamma + Log[4] + PolyGamma[0, 3/2 + n])");
+
     /* ---- Phase C: conjugate quadratic -> Coth ---- */
     check("Sum[1/(i^2 (i^2 + 1)), {i, 1, Infinity}]",
           "1/6 (3 + Pi^2 - 3 Pi Coth[Pi])");
@@ -124,8 +146,9 @@ int main(void) {
     check("Sum[1/k^2, {k, 1, 10^8}]", "1/6 Pi^2 - PolyGamma[1, 100000001]");
     check("Sum[1/k^3, {k, 1, 10^7}]",
           "1/2 (-PolyGamma[2, 1] + PolyGamma[2, 10000001])");
+    /* the digamma at the lower end, 1/2, closes by Gauss's theorem */
     check("Sum[1/(2 k + 1), {k, 0, 10^7}]",
-          "1/2 (-PolyGamma[0, 1/2] + PolyGamma[0, 20000003/2])");
+          "1/2 (EulerGamma + Log[4] + PolyGamma[0, 20000003/2])");
     check("Sum[1/(k + a), {k, 1, 2*10^6}]",
           "-PolyGamma[0, 1 + a] + PolyGamma[0, 2000001 + a]");
     /* telescoping bodies still go to Gosper first */
@@ -168,7 +191,7 @@ int main(void) {
     check("Sum[1/(k + 3/7), {k, 12, 3000000, 3/2}]",
           "2/3 (-PolyGamma[0, 58/7] + PolyGamma[0, 14000009/7])");
     check("Sum[1/k, {k, 1, 10^7, 3}]",
-          "1/3 (-PolyGamma[0, 1/3] + PolyGamma[0, 10000003/3])");
+          "1/3 (EulerGamma + Pi/(2 Sqrt[3]) + 3/2 Log[3] + PolyGamma[0, 10000003/3])");
     check("Sum[k^2, {k, 1, 10^9, 7}]", "47619047404761904500000000");
     check("Sum[k^2, {k, 10^9, 1, -7}] == Sum[k^2, {k, 6, 10^9, 7}]", "True");
 

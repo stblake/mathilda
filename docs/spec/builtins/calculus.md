@@ -6438,7 +6438,15 @@ real partial-fraction form: its constant-numerator (symmetric) part collapses to
 `Coth`, while its linear-numerator (antisymmetric) part is the conjugate digamma
 sum. A factor with **real radical** roots (`disc >= 0`) is split over the
 auto-detected field extension (`Apart[f, i, Extension -> {I, Sqrt[...], ...}]`),
-giving `PolyGamma` at radical/complex arguments. Symbolic-coefficient
+giving `PolyGamma` at radical/complex arguments. A pole at a **rational**
+`rho` leaves digamma at a rational point; the sum's answer closes it by Gauss's
+digamma theorem wherever the theorem's trig values are radicals (denominators 2,
+3, 4, 5, 6, 10, 12, ...): `Sum[1/(k (2 k + 1)), {k, 1, Infinity}]` is
+`2 - Log[4]`, `Sum[1/(k (3 k + 1)), ...]` is `3 - Pi/(2 Sqrt[3]) - 3/2 Log[3]`;
+`Sum[1/(k (7 k + 1)), ...]` keeps `EulerGamma + PolyGamma[0, 8/7]`. The same
+reduction applies to every definite closed form (finite and symbolic ranges:
+`Sum[1/(2 k + 1), {k, 0, n}]` is `1/2 (EulerGamma + Log[4] + PolyGamma[0, 3/2 + n])`).
+Symbolic-coefficient
 denominators and indefinite rational sums are out of scope (left
 unevaluated). Dispatched in the `Automatic` cascade ahead of
 `Sum`Hypergeometric`; `Method -> "Rational"` forces it.

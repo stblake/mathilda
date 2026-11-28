@@ -206,11 +206,11 @@ static Expr* fe_polygamma_closed(const Expr* e) {
     if (me->type != EXPR_INTEGER || me->data.integer < 0 || me->data.integer > 200) return NULL;
     int64_t xn, xd;
     if (!fe_rational(e->data.function.args[1], &xn, &xd)) return NULL;
-    /* Digamma at a positive non-integer rational: Gauss's theorem (the
+    /* Digamma at a non-integer rational: Gauss's theorem (the
      * reference: FunctionExpand[PolyGamma[0, 1/3]] =
      * -EulerGamma - Pi/(2 Sqrt[3]) - 3 Log[3]/2). */
     if (me->data.integer == 0)
-        return (xn > 0 && xd > 1) ? polygamma_gauss_digamma(xn, xd) : NULL;
+        return xd > 1 ? polygamma_gauss_digamma(xn, xd) : NULL;
     int64_t n = me->data.integer + 1;
     Expr* M = expr_new_integer(me->data.integer);
     Expr* out = NULL;

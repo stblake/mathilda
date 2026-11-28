@@ -55,6 +55,15 @@ static void test_polygamma_functionexpand(void) {
     assert_eval_eq("FunctionExpand[PolyGamma[0, 3/4]]", "-EulerGamma + 1/2 Pi - Log[8]", 0);
     assert_eval_eq("FunctionExpand[PolyGamma[0, 1/3]]",
                    "-EulerGamma - Pi/(2 Sqrt[3]) - 3/2 Log[3]", 0);
+    /* several primes in the merged log (12 Sqrt[3] at 1/6): prime logs */
+    assert_eval_eq("FunctionExpand[PolyGamma[0, 1/6]]",
+                   "-EulerGamma - 1/2 Sqrt[3] Pi - 2 Log[2] - 3/2 Log[3]", 0);
+    /* negative rationals: the recurrence downward from the fractional part */
+    assert_eval_eq("FunctionExpand[PolyGamma[0, -1/2]]", "2 - EulerGamma - Log[4]", 0);
+    assert_eval_eq("FunctionExpand[PolyGamma[0, -5/3]]",
+                   "21/10 - EulerGamma - Pi/(2 Sqrt[3]) - 3/2 Log[3]", 0);
+    assert_eval_eq("Abs[N[FunctionExpand[PolyGamma[0, -11/4]] - PolyGamma[0, -11/4], 30]] < 10^-25",
+                   "True", 0);
 }
 
 int main(void) {

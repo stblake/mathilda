@@ -630,15 +630,16 @@ static Expr* pg_call(const char* sym, Expr** a, size_t n) {
 }
 static Expr* pg_int(int64_t v) { return expr_new_integer(v); }
 
-/* Gauss digamma theorem for a positive, non-integer rational z = num/den:
+/* Gauss digamma theorem for a non-integer rational z = num/den:
  *   psi(a/q) = -gamma - ln(2q) - (pi/2) cot(pi a/q)
  *              + 2 Sum_{n=1}^{floor((q-1)/2)} cos(2 pi n a/q) ln(sin(n pi/q)),
- * where a/q in (0,1) is the fractional part; the integer part M is added back
- * with psi(x+1) = psi(x) + 1/x, i.e. + Sum_{j=0}^{M-1} q/(a + j q).
+ * where a/q in (0,1) is the fractional part; the integer part M = floor(z)
+ * is added back with psi(x+1) = psi(x) + 1/x, i.e. + Sum_{j=0}^{M-1} q/(a + j q)
+ * for M > 0 and - Sum_{j=M}^{-1} q/(a + j q) for M < 0.
  *
  * Every trig factor has a rational multiple of pi as argument and reduces to an
  * algebraic/elementary value on evaluation, so the result is elementary.
- * Returns NULL for non-positive or large-denominator arguments (stay symbolic).*/
+ * Returns NULL for integer or large arguments (they stay symbolic). */
 /* The Gauss form carries several logs of algebraic constants (-Log[6] -
  * Log[Sqrt[3]/2] at 1/3); the reference writes their sum as one log: Log[N]
  * for a rational N (-Log[8] at 3/4), e Log[b] for N = b^e with a fractional e
@@ -674,6 +675,25 @@ static Expr* pg_log_of_prime_power(const Expr* N) {
     Expr* ex = eval_and_free(pg_call(SYM_Plus, (Expr*[]){ pg_int(k), make_rational(en, ed) }, 2));
     return pg_call(SYM_Times, (Expr*[]){ ex,
                pg_call(SYM_Log, (Expr*[]){ pg_int(b) }, 1) }, 2);
+}
+
+/* N a product of positive rationals and rational powers of integers > 1. */
+static bool pg_is_radical_monomial(const Expr* N) {
+    if (N->type == EXPR_INTEGER) return N->data.integer > 0;
+    if (N->type == EXPR_BIGINT) return mpz_sgn(N->data.bigint) > 0;
+    int64_t rn, rd;
+    if (is_rational((Expr*)N, &rn, &rd)) return rn > 0;
+    if (N->type != EXPR_FUNCTION || N->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = N->data.function.head->data.symbol.name;
+    if (h == SYM_Power)
+        return N->data.function.arg_count == 2
+            && N->data.function.args[0]->type == EXPR_INTEGER
+            && N->data.function.args[0]->data.integer > 1
+            && pg_is_rational_atom(N->data.function.args[1]);
+    if (h != SYM_Times) return false;
+    for (size_t i = 0; i < N->data.function.arg_count; i++)
+        if (!pg_is_radical_monomial(N->data.function.args[i])) return false;
+    return true;
 }
 
 static Expr* pg_merge_logs(Expr* sum) {
@@ -724,6 +744,13 @@ static Expr* pg_merge_logs(Expr* sum) {
                    && pg_is_rational_atom(N->data.function.args[1])) {
             merged = pg_call(SYM_Times, (Expr*[]){ expr_copy(N->data.function.args[1]),
                          pg_call(SYM_Log, (Expr*[]){ expr_copy(N->data.function.args[0]) }, 1) }, 2);
+        } else if (pg_is_radical_monomial(N)) {
+            /* A product of rational powers of integers over several primes
+             * (12 Sqrt[3] at 1/6): its prime logs, 2 Log[2] + 3/2 Log[3].
+             * Every factor is positive (the logs are of 2q and of sines on
+             * (0, Pi)), so splitting the log crosses no branch. */
+            merged = eval_and_free(pg_call(SYM_PowerExpand, (Expr*[]){
+                         pg_call(SYM_Log, (Expr*[]){ expr_copy(N) }, 1) }, 1));
         }
         expr_free(N);
     }
@@ -749,11 +776,15 @@ Expr* polygamma_gauss_digamma(int64_t num, int64_t den) {
      * -ln(2q), (pi/2)cot, cos*ln sin, ...) that cancel to the small digamma
      * value, so numericalising it loses digits to cancellation, while the
      * symbolic PolyGamma goes through the correctly-rounded mpfr_digamma. */
-    if (num <= 0 || den < 2 || den > POLYGAMMA_EXACT_ARG_CAP) return NULL;
-    int64_t M = num / den;          /* integer part >= 0 */
-    int64_t a = num - M * den;      /* fractional numerator, 0 < a < den */
+    if (den < 2 || den > POLYGAMMA_EXACT_ARG_CAP || num % den == 0) return NULL;
+    /* z = M + a/den with M = floor(z) (negative for z < 0) and 0 < a < den. */
+    int64_t M = num / den;
+    int64_t a = num - M * den;
+    if (a < 0) { a += den; M -= 1; }
+    if (M > POLYGAMMA_EXACT_ARG_CAP || M < -POLYGAMMA_EXACT_ARG_CAP) return NULL;
+    int64_t absM = M < 0 ? -M : M;
 
-    size_t cap = 3 + (size_t)(den / 2) + (size_t)M;
+    size_t cap = 3 + (size_t)(den / 2) + (size_t)absM;
     Expr** terms = malloc(sizeof(Expr*) * cap);
     size_t nt = 0;
 
@@ -780,13 +811,93 @@ Expr* polygamma_gauss_digamma(int64_t num, int64_t den) {
                          pg_call(SYM_Log, (Expr*[]){
                              pg_call(SYM_Sin, (Expr*[]){ sinarg }, 1) }, 1) }, 3);
     }
-    /* + Sum_{j=0}^{M-1} q/(a + j q) */
+    /* + Sum_{j=0}^{M-1} q/(a + j q) for M > 0 (psi(x+1) = psi(x) + 1/x),
+     * - Sum_{j=M}^{-1} q/(a + j q) for M < 0 (the same recurrence downward;
+     * each a + j q is nonzero because 0 < a < q). */
     for (int64_t j = 0; j < M; j++)
         terms[nt++] = make_rational(den, a + j * den);
+    for (int64_t j = M; j < 0; j++)
+        terms[nt++] = make_rational(-den, a + j * den);
 
     Expr* sum = eval_and_free(pg_call(SYM_Plus, terms, nt));
     free(terms);
     return pg_merge_logs(sum);
+}
+
+/* ------------------------------------------------------------------ */
+/* Reducing digamma at rational arguments inside a result               */
+/* ------------------------------------------------------------------ */
+
+/* True iff e contains a circular-trig head: a Gauss form whose cosines and
+ * sines did not all close to radicals (q = 7: Cos[2 Pi/7] Log[Sin[Pi/7]]). */
+static bool pg_has_trig(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Sin || n == SYM_Cos || n == SYM_Tan || n == SYM_Cot ||
+            n == SYM_Sec || n == SYM_Csc) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pg_has_trig(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* The closed digamma value for the node e = PolyGamma[0, r] (or PolyGamma[r])
+ * with r a non-integer rational, when Gauss's form closes in radicals and
+ * logarithms; else NULL. */
+static Expr* pg_closed_rational_digamma(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_PolyGamma) return NULL;
+    const Expr* z;
+    if (e->data.function.arg_count == 2) {
+        const Expr* o = e->data.function.args[0];
+        if (o->type != EXPR_INTEGER || o->data.integer != 0) return NULL;
+        z = e->data.function.args[1];
+    } else if (e->data.function.arg_count == 1) {
+        z = e->data.function.args[0];
+    } else {
+        return NULL;
+    }
+    int64_t num, den;
+    if (!is_rational((Expr*)z, &num, &den) || den < 2) return NULL;
+    Expr* g = polygamma_gauss_digamma(num, den);
+    if (g && pg_has_trig(g)) { expr_free(g); g = NULL; }
+    return g;
+}
+
+/* Rebuild e with every closable rational digamma replaced; *changed set when
+ * anything was.  Borrowed in, owned out. */
+static Expr* pg_reduce_walk(const Expr* e, bool* changed) {
+    Expr* g = pg_closed_rational_digamma(e);
+    if (g) { *changed = true; return g; }
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    bool any = false;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        bool c = false;
+        a[i] = pg_reduce_walk(e->data.function.args[i], &c);
+        any = any || c;
+    }
+    if (!any) {
+        for (size_t i = 0; i < n; i++) expr_free(a[i]);
+        free(a);
+        return expr_copy((Expr*)e);
+    }
+    *changed = true;
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+Expr* polygamma_reduce_rational_digamma(Expr* e) {
+    if (!e) return NULL;
+    bool changed = false;
+    Expr* r = pg_reduce_walk(e, &changed);
+    if (!changed) { expr_free(r); return e; }
+    expr_free(e);
+    return eval_and_free(r);
 }
 
 /* PolyGamma[n, k + 1/2] for odd n >= 1 (num = 2k + 1):

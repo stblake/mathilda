@@ -659,6 +659,16 @@ heads, and feeds them to `Simplify` via `TransformationFunctions ->
 lower complexity, **`FullSimplify` always yields at least as simple a form as
 `Simplify`** but may take longer.
 
+When a transformation function improves the form, `Simplify` runs its built-in
+pipeline once more on the transformed form (the same call without
+`TransformationFunctions`) and keeps that when strictly simpler, so what a
+transformation exposes is simplified too. The gamma library includes the
+`FunctionExpand` value of a polygamma at a rational point (Gauss's digamma
+theorem, the zeta forms of higher orders), so
+`FullSimplify[EulerGamma + PolyGamma[0, 3/2] - (2 - 2 Log[2])]` is `0` (the
+transform leaves `2 Log[2] - Log[4]`, which the rerun zeroes), while a lone
+`PolyGamma[0, 3/2]` stays, being the simpler form.
+
 Identities are organised into per-function-family libraries that are loaded
 **only when a matching head appears** in the input, so a request involving no
 special functions costs no more than `Simplify`, and the collection scales to

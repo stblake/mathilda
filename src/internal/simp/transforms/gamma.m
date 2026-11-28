@@ -68,7 +68,15 @@ RegisterTransforms[PolyGamma, {
         PolyGamma[n_, z_ + 1] :> PolyGamma[n, z] + (-1)^n n! / z^(n + 1)]],
     (* PolyGamma[0, z+1] == PolyGamma[0, z] + 1/z. *)
     Function[e, Replace[e,
-        PolyGamma[0, z_ + 1] :> PolyGamma[0, z] + 1/z]]
+        PolyGamma[0, z_ + 1] :> PolyGamma[0, z] + 1/z]],
+    (* A polygamma at a rational point has a closed value where FunctionExpand *)
+    (* gives one: Gauss's digamma theorem (PolyGamma[0, 3/2] ==               *)
+    (* 2 - EulerGamma - 2 Log[2]) and the zeta forms of the higher orders.    *)
+    (* PolyGamma keeps these symbolic; the search keeps the expansion only    *)
+    (* when it is simpler, as when it cancels against the rest of the sum.    *)
+    Function[e, Replace[e,
+        p : PolyGamma[_Integer?NonNegative, _Rational] :>
+            With[{v = FunctionExpand[p]}, v /; FreeQ[v, PolyGamma]]]]
 }];
 
 (* Pochhammer[a, n] == Gamma[a+n]/Gamma[a]. *)

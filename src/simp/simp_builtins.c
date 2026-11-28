@@ -3562,6 +3562,31 @@ static Expr* builtin_simplify_core(Expr* res) {
     if (n_user_funcs > 0) {
         Expr* t = simp_apply_transformations(best, user_funcs, n_user_funcs,
                                              opt_complexity);
+        /* A transformation's output is itself simplified: the built-in
+         * pipeline ran on the form BEFORE the transformation, so whatever the
+         * new form exposes is otherwise left in place.  (FullSimplify's
+         * Gauss-digamma transform turns EulerGamma + PolyGamma[0, 3/2] -
+         * (2 - 2 Log[2]) into 2 Log[2] - Log[4], which the pipeline zeroes.)
+         * The rerun is the same call without TransformationFunctions, so it
+         * does not recurse; it is kept only when strictly simpler. */
+        if (use_builtin && !expr_eq(t, best)) {
+            Expr** na = malloc(sizeof(Expr*) * argc);
+            size_t nn = 0;
+            na[nn++] = expr_copy(t);
+            for (size_t i = 1; i < argc; i++) {
+                Expr* a = res->data.function.args[i];
+                if (is_rule_with_lhs(a, "TransformationFunctions")) continue;
+                na[nn++] = expr_copy(a);
+            }
+            Expr* again = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify), na, nn));
+            free(na);
+            if (again && score_with_func(again, opt_complexity) < score_with_func(t, opt_complexity)) {
+                expr_free(t);
+                t = again;
+            } else if (again) {
+                expr_free(again);
+            }
+        }
         expr_free(best);
         best = t;
     }

@@ -83,6 +83,15 @@ int main(void) {
     chk("FullSimplify[Gamma[x+1] - x Gamma[x]]", "0");
     chk("FullSimplify[LogGamma[x+1] - LogGamma[x]]", "Log[x]");
     chk("FullSimplify[PolyGamma[0, x+1] - PolyGamma[0, x]]", "1/x");
+    /* A polygamma at a rational point closes where FunctionExpand gives a
+     * value (Gauss's digamma theorem), and the transformed form is simplified
+     * in turn, so the difference with the elementary value reaches 0. */
+    chk("FullSimplify[EulerGamma + PolyGamma[0, 3/2] - (2 - 2 Log[2])]", "0");
+    chk("FullSimplify[PolyGamma[0, 1/3] + EulerGamma + Pi/(2 Sqrt[3]) + 3/2 Log[3]]", "0");
+    chk("FullSimplify[PolyGamma[0, -1/2] - 2 + EulerGamma + 2 Log[2]]", "0");
+    chk("FullSimplify[PolyGamma[1, 1/4] - Pi^2 - 8 Catalan]", "0");
+    /* alone, the symbolic digamma is the simpler form and stays */
+    chk("FullSimplify[PolyGamma[0, 3/2]]", "PolyGamma[0, 3/2]");
     chk("FullSimplify[Erf[x] + Erfc[x]]", "1");
     chk("FullSimplify[PolyLog[2, z] + PolyLog[2, -z]]", "1/2 PolyLog[2, z^2]");
     chk("FullSimplify[Surd[x, 3]^3]", "x");

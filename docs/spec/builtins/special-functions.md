@@ -1315,6 +1315,15 @@ Behaviour:
   (`FunctionExpand[PolyGamma[2, 5/2]] = 448/27 - 14 Zeta[3]`). Until v0.6130
   digamma at half-integers evaluated on its own, so a rule written for the
   unevaluated `PolyGamma[0, 3/2]` (FeynCalc's `SimplifyPolyLog`) never fired.
+  The Gauss form covers negative rationals too, through the recurrence below
+  the fractional part (`FunctionExpand[PolyGamma[0, -1/2]] = 2 - EulerGamma -
+  Log[4]`), and a merged log over several primes is split into prime logs
+  (`FunctionExpand[PolyGamma[0, 1/6]] = -EulerGamma - Sqrt[3] Pi/2 - 2 Log[2] -
+  3/2 Log[3]`). A producer whose answer is a digamma difference at rational
+  points closes it itself (`polygamma_reduce_rational_digamma`: `Sum` does),
+  wherever the Gauss form's trig values are radicals; `FullSimplify` tries the
+  `FunctionExpand` form and keeps it when simpler, so
+  `FullSimplify[EulerGamma + PolyGamma[0, 3/2] - (2 - 2 Log[2])]` is `0`.
 - **Negative order.** `PolyGamma[-1, z] = LogGamma[z]` (the log-gamma function;
   see below). Orders ≤ −2 stay unevaluated.
 - **Machine precision** (integer order `0 ≤ n ≤ 40`, real or complex `z`) →
