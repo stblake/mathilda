@@ -42,6 +42,7 @@
 #include "sym_names.h"
 #include "print.h"
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "integrate_sample.h"   /* integrate_nintegrate_probe */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -586,15 +587,11 @@ static bool line_numeric_value(Expr* f, Expr* x, Expr* a, Expr* b,
 
     bool ok = false;
     if (integrand) {
-        arith_warnings_mute_push();
-        Expr* spec = mk_fn3("List", expr_copy(t), expr_new_integer(0),
-                            expr_new_integer(1));
-        Expr* ni = eval_take(mk_fn2("NIntegrate", integrand, spec)); /* consumed */
-        arith_warnings_mute_pop();
-        if (ni) {
-            ok = line_numeric_complex(ni, re, im);
-            expr_free(ni);
-        }
+        /* the shared silent probe (integrate_sample.c) */
+        Expr* zero = expr_new_integer(0);
+        Expr* one  = expr_new_integer(1);
+        ok = integrate_nintegrate_probe(integrand, t, zero, one, re, im);
+        expr_free(zero); expr_free(one); expr_free(integrand);
     }
 
     expr_free(gamma);

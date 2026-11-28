@@ -6,7 +6,9 @@
 #include "eval.h"
 #include "sym_names.h"
 #include "message.h"
-#include "arithmetic.h"      /* arith_warnings_mute_push/pop */
+#include "arithmetic.h"      /* arith_warnings_mute_push/pop, is_complex */
+#include "numeric.h"         /* numeric_machine_value */
+#include "symtab.h"          /* symtab_lookup */
 
 #include <math.h>
 #include <stdbool.h>
@@ -211,20 +213,81 @@ bool integrate_sample_numeric_agrees(const Expr* f, const Expr* x, const Expr* a
         if (vn) expr_free(vn);
         if (!vok || !fn) { if (fn) expr_free(fn); continue; }
         /* an internal probe: silent, and invisible to an enclosing Check[] */
-        unsigned long fired = mth_msg_fired_count();
-        mth_msg_suppress_push();
-        arith_warnings_mute_push();
-        Expr* spec = expr_new_function(expr_new_symbol("List"),
-            (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
-        Expr* ni = eval_take(mk_fn2("NIntegrate", fn, spec));
-        arith_warnings_mute_pop();
-        mth_msg_suppress_pop();
-        mth_msg_fired_restore(fired);
-        int nok = ni ? to_double(ni, &nd) : 0;
-        if (ni) expr_free(ni);
+        double nim = 0.0;
+        int nok = integrate_nintegrate_probe(fn, x, a, b, &nd, &nim) && nim == 0.0;
+        expr_free(fn);
         if (!nok || !isfinite(nd) || !isfinite(vd)) continue;
         if (fabs(vd - nd) > rtol * (1.0 + fabs(vd))) return false;   /* disagreement */
         agreed++;
     }
     return agreed > 0;
+}
+
+/* ---- the shared numeric probe ------------------------------------------ */
+
+static bool sample_depends_on(const Expr* e, const Expr* x) {
+    if (expr_eq((Expr*)e, (Expr*)x)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (sample_depends_on(e->data.function.head, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sample_depends_on(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+bool integrate_has_undefined_function(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    /* An x-free subtree is a constant w.r.t. the integration: every definite
+     * method folds it into an opaque coefficient, so an undefined head buried
+     * in it (a parameter List {a, b}, an opaque constant g[a]) obstructs
+     * nothing.  Only an x-DEPENDENT arbitrary function counts. */
+    if (!sample_depends_on(e, x)) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        if (h->data.symbol.name == SYM_Derivative) return true;
+        SymbolDef* d = symtab_lookup(h->data.symbol.name);
+        if (!d || (!d->builtin_func && !d->down_values)) return true;
+    } else if (integrate_has_undefined_function(h, x)) {
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (integrate_has_undefined_function(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* A numeric leaf as a double, without evaluation. */
+static bool probe_leaf_double(const Expr* e, double* out) {
+#ifdef USE_MPFR
+    if (e && e->type == EXPR_MPFR) {
+        *out = mpfr_get_d(e->data.mpfr, MPFR_RNDN);
+        return true;
+    }
+#endif
+    return numeric_machine_value(e, out);
+}
+
+bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
+                                const Expr* b, double* re, double* im) {
+    if (!f || !x || !a || !b) return false;
+    if (integrate_has_undefined_function(f, x)) return false;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    Expr* spec = expr_new_function(expr_new_symbol("List"),
+        (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
+    Expr* ni = eval_take(mk_fn2("NIntegrate", expr_copy((Expr*)f), spec));
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    if (!ni) return false;
+    double r = 0.0, i = 0.0;
+    Expr* rp = NULL; Expr* ip = NULL;
+    bool ok;
+    if (is_complex(ni, &rp, &ip))
+        ok = probe_leaf_double(rp, &r) && probe_leaf_double(ip, &i);
+    else
+        ok = probe_leaf_double(ni, &r);
+    expr_free(ni);
+    if (!ok || !isfinite(r) || !isfinite(i)) return false;
+    *re = r; *im = i;
+    return true;
 }

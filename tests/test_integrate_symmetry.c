@@ -214,6 +214,31 @@ static void test_king_average_lattice(void) {
     check_eq("Integrate[1/(5 - 4 Cos[x]), {x, 0, Pi}]", "1/3 Pi");
 }
 
+/* A pinned method that declines is silent, and an enclosing Check[] does not
+ * take its failure branch.  King's numeric cross-check used to mute its
+ * NIntegrate probe and then read the (unevaluated) result through N[] after
+ * the mute was lifted -- re-running the quadrature unmuted, so a declined
+ * Integrate[f[x] - f[1 - x], {x, 0, 1}, Method -> "King"] printed
+ * NIntegrate::inumr.  The shared probe (integrate_nintegrate_probe) reads the
+ * result without evaluation and never probes an undefined function of x.
+ * The last case: the probe still certifies a genuine King value. */
+static void test_pinned_method_silent(void) {
+    check_eq("Check[Integrate[f[x] - f[1 - x], {x, 0, 1}, Method -> \"King\"], \"msg\"]",
+             "Integrate[-f[1 - x] + f[x], {x, 0, 1}, Method -> \"King\"]");
+    check_eq("Check[Integrate`King[f[x] - f[1 - x], {x, 0, 1}], \"msg\"]",
+             "Integrate`King[-f[1 - x] + f[x], {x, 0, 1}]");
+    check_eq("Check[Integrate[f[x] - f[-x], {x, -1, 1}, Method -> \"King\"], \"msg\"]",
+             "Integrate[-f[-x] + f[x], {x, -1, 1}, Method -> \"King\"]");
+    check_eq("Check[Integrate[f[x] + f[1 - x], {x, 0, 1}, Method -> \"King\"], \"msg\"]",
+             "Integrate[f[1 - x] + f[x], {x, 0, 1}, Method -> \"King\"]");
+    check_eq("Check[Integrate[Sin[x] f[x], {x, 0, 1}, Method -> \"NewtonLeibniz\"], \"msg\"]",
+             "Integrate[f[x] Sin[x], {x, 0, 1}, Method -> \"NewtonLeibniz\"]");
+    check_eq("Check[Integrate[f[x] g[x], {x, 0, Infinity}, Method -> \"DiffUnderInt\"], \"msg\"]",
+             "Integrate[f[x] g[x], {x, 0, Infinity}, Method -> \"DiffUnderInt\"]");
+    check_eq("Check[Integrate[1/(1 + Tan[x]^Sqrt[2]), {x, 0, Pi/2}, Method -> \"King\"], \"msg\"]",
+             "1/4 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -221,6 +246,7 @@ int main(void) {
     TEST(test_periodic_shift);
     TEST(test_king_averaging);
     TEST(test_king_average_lattice);
+    TEST(test_pinned_method_silent);
     TEST(test_piecewise_nested_and_family);
 
     TEST(test_unit_odd);

@@ -56,4 +56,28 @@ bool integrate_sample_numeric_agrees(const Expr* f, const Expr* x, const Expr* a
                                      const Expr* b, const Expr* val,
                                      const Expr* assumptions, double rtol);
 
+/* True if `e` carries an arbitrary (undefined) function of `x`: an
+ * x-dependent call whose head symbol has no builtin and no DownValues (the
+ * f in f[x] - f[1 - x], a Green's-function forcing f[s]), or an inert
+ * Derivative.  An x-free subtree is a constant of the integration and never
+ * counts.  No quadrature can evaluate such an integrand, and no closed-form
+ * method can close it.  Borrowed arguments. */
+bool integrate_has_undefined_function(const Expr* e, const Expr* x);
+
+/* The numeric probe shared by the definite-integration methods'
+ * cross-checks: NIntegrate[f, {x, a, b}] as a silent internal probe, read as
+ * a complex double (*re, *im).  True only when the quadrature returned a
+ * finite number.
+ *
+ * The probe is invisible: it runs under the message suppression, the
+ * arithmetic-warning mute and a restored fired count, so neither a print nor
+ * an enclosing Check[] sees it.  Its result is read WITHOUT evaluation: a
+ * quadrature that failed returns NIntegrate[...] unevaluated, and reading that
+ * through N[] after the mute is lifted runs the quadrature again, unmuted --
+ * which is how a pinned method that declined used to print NIntegrate::inumr.
+ * An integrand with an undefined function of x (above) is not probed at all.
+ * Borrowed arguments. */
+bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
+                                const Expr* b, double* re, double* im);
+
 #endif /* MATHILDA_INTEGRATE_SAMPLE_H */

@@ -57,6 +57,7 @@
 #include "integrate_converge.h"
 #include "integrate_series.h"
 #include "integrate_king.h"
+#include "integrate_sample.h"    /* integrate_has_undefined_function */
 #include "integrate_feynparam.h"
 #include "intrat.h"
 #include "integrate_risch_transcendental.h"
@@ -3019,34 +3020,6 @@ static bool option_lhs_is(Expr* opt, const char* sym) {
     return lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == sym;
 }
 
-/* True if e carries an arbitrary/undefined function -- a head symbol with no
- * builtin and no DownValues (e.g. the forcing f in a Green's-function
- * convolution Integrate[K(t,s) f(s), {s,0,t}]), or an inert Derivative.  The
- * improper/parametric definite methods (residue, Ramanujan, differentiation
- * under the integral, ...) cannot close such an integrand and spend seconds
- * churning before declining, so the definite driver skips them for it. */
-static bool def_has_undefined_function(const Expr* e, const Expr* x) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
-    /* An x-free subtree is a constant w.r.t. the integration: every definite
-     * method folds it into an opaque coefficient, so an undefined head buried in
-     * it (a parameter List like {a,b}, an opaque constant g[a]) cannot obstruct
-     * the method or trigger the churn this guard exists to avoid.  Only an
-     * x-DEPENDENT arbitrary function (the forcing f[x] in a Green's-function
-     * convolution) must still be flagged -- so test depends-on-x first. */
-    if (!depends_on_var(e, x)) return false;
-    const Expr* h = e->data.function.head;
-    if (h->type == EXPR_SYMBOL) {
-        if (h->data.symbol.name == SYM_Derivative) return true;
-        SymbolDef* d = symtab_lookup(h->data.symbol.name);
-        if (!d || (!d->builtin_func && !d->down_values)) return true;
-    } else if (def_has_undefined_function(h, x)) {
-        return true;
-    }
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (def_has_undefined_function(e->data.function.args[i], x)) return true;
-    return false;
-}
-
 /* Definite / iterated integration Integrate[f, {x,a,b}, {y,c,d}, ..., opts].
  * Reduces innermost-first (the last spec is the inner integral) so an inner
  * bound may depend on an outer variable.  Returns NULL (unevaluated) if any
@@ -3434,7 +3407,8 @@ static Expr* integrate_definite(Expr* res) {
              * methods are honoured regardless: the guard is an Automatic-only
              * cost cut, so it is false under any explicit Method (a pinned
              * Symmetry or King on f[x] - f[-x] must still run). */
-            bool has_undef = mech == METHOD_AUTOMATIC && def_has_undefined_function(cur, x);
+            bool has_undef = mech == METHOD_AUTOMATIC &&
+                             integrate_has_undefined_function(cur, x);
             bool nl_idiv_held = false;   /* see integrate_idiv_defer_begin */
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RESIDUE))
                 r = integrate_residue_try(cur, x, a, b, assumptions, &diverges,

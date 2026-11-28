@@ -26,6 +26,8 @@
 #include "arithmetic.h"   /* arith_warnings_mute_push/pop */
 #include "sym_names.h"
 #include "core.h"     /* tc_register_unwind_counter */
+#include "numeric.h"  /* numeric_machine_value */
+#include "integrate_sample.h"  /* integrate_nintegrate_probe */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -2709,21 +2711,24 @@ static bool numeric_agrees(const Expr* I, const Expr* f, const Expr* x, const Ex
     }
     if (!holds) { expr_free(inst); return false; }
     Expr* vi = eval_take(mk_fn1("N", mk_fn2("ReplaceAll", expr_copy((Expr*)I), expr_copy(inst))));
-    Expr* vq = eval_take(mk_fn1("Quiet", mk_fn2("NIntegrate",
-                   mk_fn2("ReplaceAll", expr_copy((Expr*)f), expr_copy(inst)),
-                   mk_fn3("List", expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b)))));
+    Expr* fi = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)f), expr_copy(inst)));
     expr_free(inst);
-    bool ok = false;
-    if (vi && vq) {
-        Expr* d = eval_take(mk_fn1("N", mk_fn1("Abs", mk_fn2("Plus", expr_copy(vi), t_neg(expr_copy(vq))))));
-        Expr* m = eval_take(mk_fn1("N", mk_fn2("Max", mk_int(1), mk_fn1("Abs", expr_copy(vq)))));
-        double dv, mv;
-        ok = d && m && numeric_double(d, &dv) && numeric_double(m, &mv) && dv <= 1e-6 * mv;
-        if (d) expr_free(d);
-        if (m) expr_free(m);
+    /* N[I] as a complex double; the quadrature through the shared silent probe
+     * (integrate_sample.c), whose result is read without re-evaluation. */
+    double vr = 0.0, vim = 0.0, qr, qi;
+    bool vok = false;
+    if (vi) {
+        Expr *rp = NULL, *ip = NULL;
+        if (is_complex(vi, &rp, &ip))
+            vok = numeric_machine_value(rp, &vr) && numeric_machine_value(ip, &vim);
+        else
+            vok = numeric_machine_value(vi, &vr);
+        expr_free(vi);
     }
-    if (vi) expr_free(vi);
-    if (vq) expr_free(vq);
+    bool ok = vok && isfinite(vr) && isfinite(vim) && fi &&
+              integrate_nintegrate_probe(fi, x, a, b, &qr, &qi) &&
+              hypot(vr - qr, vim - qi) <= 1e-6 * fmax(1.0, hypot(qr, qi));
+    if (fi) expr_free(fi);
     return ok;
 }
 

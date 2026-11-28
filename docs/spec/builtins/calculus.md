@@ -3377,7 +3377,16 @@ monotonically down.
     detector places inside `(a, b)` (including one inside an atomic head, `Tan[x]`)
     requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`
     (reflected sum 0) is not reported as `0`. It is numeric-only: a parametric
-    integrand is out of scope. Under Automatic it runs before Newton-Leibniz.
+    integrand is out of scope, and so is an integrand with an undefined function
+    of `x` (`f[x] - f[1 - x]`), which declines silently: its numeric screen
+    avoids the reflection's fixed point `(a+b)/2`, where such an integrand
+    cancels to a number. Under Automatic it runs before Newton-Leibniz.
+    The `NIntegrate` cross-checks of King, Newton-Leibniz, `"LineIntegral"`,
+    `"DiffUnderInt"` and the assumption-region sampler share one silent probe
+    (`integrate_nintegrate_probe`, `src/calculus/integrate_sample.c`): it runs
+    muted and invisible to `Check[]`, reads the quadrature's result without
+    re-evaluating it, and does not probe an undefined function of `x`. A pinned
+    method that declines prints nothing.
   - `"FeynmanParameter"` — the Frullani-logarithm family on `[0,1]`
     (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), by differentiation under the
     integral sign w.r.t. the exponent (the integrand's parameter, hence the name;

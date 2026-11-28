@@ -20,6 +20,7 @@
 #include "integrate_beta.h"  /* integrate_kingreflect_try */
 #include "integrate_newton_leibniz.h"  /* integrate_nl_interior_poles */
 #include "integrate_converge.h"         /* the shared convergence certificate */
+#include "integrate_sample.h"   /* integrate_nintegrate_probe */
 
 #include <string.h>
 #include <stdbool.h>
@@ -109,16 +110,9 @@ static int real_double_at(Expr* e, Expr* x, Expr* pt, double* out) {
 /* Numeric backstop: the candidate value V must agree with NIntegrate[f] over
  * [a,b] to a loose relative tolerance (see integrate_series.c). */
 static bool king_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
-    double vd;
+    double vd, nd, ni;
     if (!real_double(V, &vd)) return false;
-    arith_warnings_mute_push();
-    Expr* spec = mk_fn3b("List", cp(x), cp(a), cp(b));
-    Expr* ni   = eval_take(mk_fn2("NIntegrate", cp(f), spec));   /* spec consumed */
-    arith_warnings_mute_pop();
-    double nd;
-    int k = ni ? real_double(ni, &nd) : 0;
-    if (ni) expr_free(ni);
-    if (k != 1) return false;
+    if (!integrate_nintegrate_probe(f, x, a, b, &nd, &ni) || ni != 0.0) return false;
     return fabs(vd - nd) <= 1e-3 * (1.0 + fabs(vd));
 }
 
@@ -377,10 +371,18 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
      * out of scope: it is screened out here CHEAPLY, before any reflection /
      * Simplify work, so King does no heavy re-entrant evaluation on an integrand
      * it cannot handle.  Require a finite real at one of a few interior samples;
-     * none finite -> decline. */
+     * none finite -> decline.
+     *
+     * The samples avoid the reflection's fixed point (a+b)/2: there f(x) and
+     * f(a+b-x) coincide, so an integrand built from the reflection cancels to
+     * a number whatever it contains (f[x] - f[1-x] is f[1/2] - f[1/2] = 0 at
+     * x = 1/2), and the screen would pass a non-numeric integrand.  An
+     * arbitrary function of x is not numeric at any point, so it is declined
+     * structurally, before any sample. */
+    if (integrate_has_undefined_function(f, x)) return NULL;
     {
         bool numeric = false;
-        const long gn[3] = {1, 1, 2}, gd[3] = {2, 3, 3};
+        const long gn[3] = {1, 2, 2}, gd[3] = {3, 3, 5};
         for (int i = 0; i < 3 && !numeric; i++) {
             Expr* pt = Plus_(cp(a), Times_(Plus_(cp(b), Times_(mk_int(-1), cp(a))),
                                            Rat_(gn[i], gd[i])));

@@ -53,7 +53,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "limit.h"     /* limit_head_has_finite_cut_at_infinity */
 #include "numeric.h"
-#include "integrate_sample.h"   /* integrate_sample_region_point */
+#include "integrate_sample.h"   /* integrate_sample_region_point, the numeric probe */
 #include "integrate_converge.h"  /* integrate_conv_point: the shared certificate */
 
 #include <stdbool.h>
@@ -917,15 +917,10 @@ static bool nl_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
         vd = rv;
     }
 
-    arith_warnings_mute_push();
-    Expr* spec = mk_fn3("List", expr_copy(x), expr_copy(a), expr_copy(b));
-    Expr* ni   = eval_take(mk_fn2("NIntegrate", expr_copy(f), spec)); /* spec consumed */
-    arith_warnings_mute_pop();
-
-    double nd;
-    int k = ni ? nl_numeric(ni, &nd) : 0;
-    if (ni) expr_free(ni);
-    if (k != 1) return false;                     /* cannot validate -> reject */
+    /* the shared silent probe (integrate_sample.c) */
+    double nd, nim;
+    if (!integrate_nintegrate_probe(f, x, a, b, &nd, &nim) || nim != 0.0)
+        return false;                             /* cannot validate -> reject */
     return fabs(vd - nd) <= 1e-3 * (1.0 + fabs(vd));
 }
 
@@ -974,13 +969,7 @@ static bool nl_complex_valued_inside(Expr* f, Expr* x, Expr* a, Expr* b) {
 static bool nl_crosscheck_complex_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
     double vr, vi, nr, ni_;
     if (!nl_complex_double(V, &vr, &vi)) return false;
-    arith_warnings_mute_push();
-    Expr* spec = mk_fn3("List", expr_copy(x), expr_copy(a), expr_copy(b));
-    Expr* ni = eval_take(mk_fn1("Quiet", mk_fn2("NIntegrate", expr_copy(f), spec)));
-    arith_warnings_mute_pop();
-    bool ok = ni && nl_complex_double(ni, &nr, &ni_);
-    if (ni) expr_free(ni);
-    if (!ok) return false;
+    if (!integrate_nintegrate_probe(f, x, a, b, &nr, &ni_)) return false;
     double mag = sqrt(vr * vr + vi * vi);
     /* the real check's tolerance: a branch jump is O(Pi), quadrature noise far less */
     return hypot(vr - nr, vi - ni_) <= 1e-3 * (1.0 + mag);
