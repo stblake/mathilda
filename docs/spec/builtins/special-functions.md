@@ -2312,7 +2312,16 @@ Implemented in `src/special_functions/polylog.c`, modelled on `Gamma` / `Zeta`.
   z, or real z ≤ −1): the cut is [1, ∞) only, so the principal value is unique
   there and arb's agrees; `N[PolyLog[2, (1 + I)/2], 40]` takes ~1 ms where the
   MPFR zeta expansion (one `mpfr_zeta` per term) took 0.3–0.6 s. Machine
-  precision and the real cut [1, ∞) keep the branch-cut-careful MPFR paths. The required ζ values for a complex order use
+  precision and the real cut [1, ∞) keep the branch-cut-careful MPFR paths;
+  where those cannot reach (`|ln z| >= 2π` for an order other than 2:
+  `N[PolyLog[3, 1000], 40]`, `N[PolyLog[5/2, 10^5], 30]`, complex orders, complex
+  `z` far out) arb's `acb_polylog` answers, on the cut at the exact real `x`,
+  where it takes `log(−z) = log x + iπ` — the value from below. For a real order
+  that side is checked against the jump, `Im Li_s(x − 0i) = −π (ln x)^(s−1)/Γ(s)`,
+  and conjugated if arb ever answers the other side. Verified at 30 digits
+  against the contour integral `z/Γ(s) ∫ t^(s−1)/(e^t − z) dt` (NIntegrate,
+  `WorkingPrecision -> 40`) for s = 3, 5/2, 7 at x = 600, 1000, 10⁵, and the
+  inversion formula with `B_3` at x = 10³, 10⁶, 10³⁰. The required ζ values for a complex order use
   the ζ functional equation in the left half-plane to stay well-conditioned. For the
   common **integer order** on the real machine/packed path, the Jonquière series'
   ζ(s−k) are constants, read from `static const` tables (ζ at integers ≥2, and the

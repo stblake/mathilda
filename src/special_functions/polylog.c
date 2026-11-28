@@ -947,6 +947,25 @@ static bool pl_li2_inversion(pcx* out, const pcx* s, const pcx* Z, long intord,
     return got;
 }
 
+/* The arb fallback of polylog_numeric (see there): acb_polylog at the given
+ * s and z, with the side of the cut verified for a real order. nre / zre are
+ * the real parts of n and z. NULL when arb declines. */
+static Expr* pl_arb_fallback(Expr* n, Expr* z, bool n_real, bool z_on_cut,
+                             const Expr* nre, const Expr* zre) {
+    Expr* v = flint_num_polylog(n, z);
+    if (!v || !z_on_cut || !n_real) return v;
+    double sv, xv;
+    if (!pl_to_double(nre, &sv) || !pl_to_double(zre, &xv) || !(xv > 1.0)) return v;
+    Expr *re, *im;
+    double iv;
+    if (!is_complex(v, &re, &im) || !pl_to_double(im, &iv) || iv == 0.0) return v;
+    /* sign Gamma(s): + for s > 0, (-1)^(floor(-s) + 1) on (-k-1, -k) */
+    int gs = sv > 0.0 ? 1 : (((long long)floor(-sv) % 2 == 0) ? -1 : 1);
+    if ((iv < 0.0) == (gs > 0)) return v;          /* below the cut, as required */
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Conjugate),
+                                           (Expr*[]){ v }, 1));
+}
+
 static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
     Expr* zero = expr_new_integer(0);
     Expr *nre, *nim, *zre, *zim;
@@ -1055,6 +1074,16 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
         mpfr_clears(mag, lnmag, (mpfr_ptr)0);
     }
     pcx_clear(&s); pcx_clear(&Z); pcx_clear(&res);
+    /* |z| beyond the MPFR kernels' reach (the zeta expansion needs |ln z| <
+     * 2 Pi, the inversion formula above is Li_2 only): N[PolyLog[3, 1000], 40]
+     * stayed unevaluated. arb's acb_polylog covers every s and z (Jonquiere's
+     * relation through the Hurwitz zeta function). On the cut it is evaluated
+     * at the exact real z, where it takes log(-z) = log x + i Pi -- the value
+     * from below, the convention above -- and for a real order that side is
+     * checked against the jump, Im Li_s(x - 0 I) = -Pi (log x)^(s-1) /
+     * Gamma(s), whose sign is -sign Gamma(s): a mismatch is the other side
+     * and is conjugated. */
+    if (!out && set) out = pl_arb_fallback(n, z, n_real, z_on_cut, nre, zre);
     expr_free(zero);
     return out;
 }

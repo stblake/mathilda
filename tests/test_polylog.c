@@ -272,6 +272,46 @@ void test_polylog_roots_of_unity() {
     }
 }
 
+/* ---- |z| > 1 at arbitrary precision ----------------------------------- *
+ * Beyond the MPFR kernels' reach (|Log z| >= 2 Pi, any order): arb's
+ * polylogarithm, on the cut taken from below. References: the integral
+ * z/Gamma(s) Int t^(s-1)/(e^t - z) dt on a contour above the pole (NIntegrate,
+ * WorkingPrecision 40) for s = 3, 5/2, 7 at x = 600, 1000, 10^5, and the
+ * inversion formula Li_3(z) = Li_3(1/z) - (2 Pi I)^3/3! B_3(1 + Log x/(2 Pi I)). */
+static void check_lit28(const char* lit, const char* e) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "Abs[N[%s, 40] - (%s)] < 10^-28 Abs[%s]", e, lit, lit);
+    assert_eval_eq(buf, "True", 0);
+}
+
+void test_polylog_large_z() {
+    check_lit28("-32.2097178991900212709572328268 - 74.9538186928224352279576726553 I",
+               "PolyLog[3, 1000]");
+    check_lit28("-28.0173149697657277571149855510 - 42.9061046888912393121194830858 I",
+               "PolyLog[5/2, 1000]");
+    check_lit28("415.265574417683248905395092476 - 474.066248802865922528046825516 I",
+               "PolyLog[7, 1000]");
+    check_lit28("-122.748412111232493815169340568 - 92.3192382837265175838247494030 I",
+               "PolyLog[5/2, 10^5]");
+    const char* xs[] = { "1000", "10^6", "10^30" };
+    for (size_t k = 0; k < sizeof xs / sizeof xs[0]; k++) {
+        char a[256], b[512];
+        snprintf(a, sizeof a, "PolyLog[3, %s]", xs[k]);
+        snprintf(b, sizeof b, "PolyLog[3, 1/(%s)] - (2 Pi I)^3/6 BernoulliB[3, 1 + Log[%s]/(2 Pi I)]",
+                 xs[k], xs[k]);
+        check30_eq(a, b);
+    }
+    /* off the cut: inversion with Log[-z] principal */
+    check30_eq("PolyLog[3, 1000 I]",
+               "PolyLog[3, 1/(1000 I)] - (2 Pi I)^3/6 BernoulliB[3, 1/2 + Log[-1000 I]/(2 Pi I)]");
+    assert_eval_eq("Head[N[PolyLog[3, 1000], 40]] === Complex && Precision[N[PolyLog[3, 1000], 40]] > 39",
+                   "True", 0);
+    /* the machine values agree with it, on every surface */
+    assert_eval_eq("Abs[PolyLog[3, 1000.] - N[PolyLog[3, 1000], 30]] < 10^-13", "True", 0);
+    assert_eval_eq("With[{v = {1000., 2000., 1.*^10}}, (PolyLog[3, #] & /@ v) === PolyLog[3, v] === "
+                   "Normal[PolyLog[3, NDArray[v]]]]", "True", 0);
+}
+
 void test_polylog_attributes() {
     SymbolDef* d = symtab_get_def("PolyLog");
     ASSERT(d != NULL);
@@ -350,6 +390,7 @@ int main() {
     TEST(test_polylog_nielsen_real_value);
     TEST(test_polylog_argcount);
     TEST(test_polylog_attributes);
+    TEST(test_polylog_large_z);
     TEST(test_polylog_roots_of_unity);
     TEST(test_polylog_real_kernel_routes);
 
