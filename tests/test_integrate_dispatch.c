@@ -127,6 +127,22 @@ static void test_exp_log_recombination(void) {
     assert_eval_eq("Integrate[x^(2 k - 1) Exp[x^(2 k)], x]", "E^x^(2 k)/(2 k)", 0);
 }
 
+/* Summands sharing one transcendental kernel are merged over their symbolic
+ * coefficients, so a combination that cancels is gone: the integrand below used
+ * to give -((2 r - 2 c r)/2) ArcTan[g] - (-r + c r) ArcTan[g] - Sqrt[...], whose
+ * ArcTan terms are identically 0 (DSolve shipped them inside the circle answer of
+ * r y'' == (1 + y'^2)^(3/2)). */
+static void test_like_kernels_merged(void) {
+    assert_eval_eq("Integrate[(x + r c - r)/Sqrt[-((x + r c) (x + r c - 2 r))], x] === "
+                   "-Sqrt[-((c r + x) (-2 r + c r + x))]", "True", 0);
+    assert_eval_eq("FreeQ[Integrate[(x + a b - b)/Sqrt[-((x + a b) (x + a b - 2 b))], x], ArcTan]",
+                   "True", 0);
+    /* A neighbour whose kernel does NOT cancel keeps its (now merged) ArcSin term,
+     * and the antiderivative still differentiates back. */
+    assert_eval_eq("Module[{f = (x + r c)/Sqrt[-((x + r c) (x + r c - 2 r))]}, "
+                   "PossibleZeroQ[D[Integrate[f, x], x] - f]]", "True", 0);
+}
+
 static void test_crctable_termination(void) {
     /* These integrands match the LHS of the 1/(a + b x^2)^m reduction
      * (Formula 67; the c^2-squared Formula 49 that first diverged here was
@@ -614,6 +630,7 @@ void test_integrate_dispatch(void) {
     TEST(test_step_and_impulse_indefinite);
     TEST(test_definite_only_methods_on_indefinite);
     TEST(test_exp_log_recombination);
+    TEST(test_like_kernels_merged);
     TEST(test_constant_factor_split);
     TEST(test_crctable_formula493_m_minus_one);
 

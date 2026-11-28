@@ -300,18 +300,39 @@ static void t_m63_repaired_record_shapes(void) {
 
     /* §2.2.2-170, the constant-radius-of-curvature equation; the assertion is that
      * the answer is not a WRONG one.  No closed form solves it for every r: the
-     * circles y = C[2] -+ Sqrt[r^2 - (x + c)^2] (the reference's answer) each hold
-     * for ONE sign of r, since (r^2)^(3/2) == r^3 only for r > 0, so the residual is
-     * judged at r = 2 and at r = -2 and every branch must vanish identically in x
-     * and the constants at one of them.  That still rejects what this used to ship:
-     * C[2] + Inactive[Integrate][Sqrt[(x + c)^2 (r^2 - (x + c)^2)]/((x + c)^2 - r^2),
-     * x] (up to the shift of c), a body with Sqrt[s^2] for s, so a solution only on
-     * the part of the line where Sqrt[s^2] == s -- for EITHER sign of r. */
-    ASSERT_TRUE("Module[{s = DSolve[r y''[x] == (1 + y'[x]^2)^(3/2), y, x], res}, "
-                "s === {} || Head[s] === DSolve || "
-                "(res = (r y''[x] - (1 + y'[x]^2)^(3/2)) /. s; FreeQ[s, Inactive] && "
-                " And @@ MapThread[TrueQ[PossibleZeroQ[#1]] || TrueQ[PossibleZeroQ[#2]] &, "
-                "                  {res /. r -> 2, res /. r -> -2}])]");
+     * circles y = C[2] -+ Sqrt[r^2 - (x + c)^2] each hold for ONE sign of r, since
+     * (r^2)^(3/2) == r^3 only for r > 0, so the residual is judged at r = 2 and at
+     * r = -2 and every branch must vanish at one of them.  That still rejects what
+     * this used to ship: C[2] + Inactive[Integrate][Sqrt[(x + c)^2 (r^2 - (x + c)^2)]
+     * /((x + c)^2 - r^2), x] (up to the shift of c), a body with Sqrt[s^2] for s, so a
+     * solution only on the part of the line where Sqrt[s^2] == s -- for EITHER sign
+     * of r.
+     *
+     * "Vanish" is the documented branch-ODE verifier (dsResidVerdict in
+     * DSolve_test_status/dsolve_corpus_prelude.m): PossibleZeroQ, then PossibleZeroQ
+     * of the PowerExpand, then of the PowerExpand with factored radicands.  Plain
+     * PossibleZeroQ cannot accept ANY explicit answer here: the circle's residual
+     * 8/(4 - s^2)^(3/2) - (4/(4 - s^2))^(3/2) is non-zero on the cut |s| > 2, and the
+     * zero test counts cut points.  This used to read the first check only, so a
+     * correct circle could never pass and the record could only pass by declining. */
+    const char* verify =
+        "vz = Function[e, TrueQ[PossibleZeroQ[e]] || TrueQ[PossibleZeroQ[PowerExpand[e]]] || "
+        "  TrueQ[PossibleZeroQ[PowerExpand[e /. Power[b_, p_Rational] /; !NumericQ[b] :> "
+        "                                        Power[Factor[b], p]]]]]; ";
+    char q[1600];
+    snprintf(q, sizeof q,
+             "Module[{s = DSolve[r y''[x] == (1 + y'[x]^2)^(3/2), y, x], res, vz}, %s"
+             "s === {} || Head[s] === DSolve || "
+             "(res = (r y''[x] - (1 + y'[x]^2)^(3/2)) /. s; FreeQ[s, Inactive] && "
+             " And @@ MapThread[vz[#1] || vz[#2] &, {res /. r -> 2, res /. r -> -2}])]",
+             verify);
+    ASSERT_TRUE(q);
+    /* ... and it now answers: the circle, explicit and free of any integral (the
+     * Integrate answer it is built from carried two ArcTan terms whose coefficients
+     * cancel, and the circle's residual was a mixture of Sqrt[2 - x] and
+     * Sqrt[-2 + x] under PowerExpand; both are fixed). */
+    ASSERT_TRUE("Module[{s = DSolve[r y''[x] == (1 + y'[x]^2)^(3/2), y, x]}, "
+                "Head[s] === List && s =!= {} && FreeQ[s, Integrate | Inactive | ArcTan]]");
 }
 
 int main(void) {

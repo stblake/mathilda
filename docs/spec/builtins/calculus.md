@@ -1649,7 +1649,12 @@ remaining child crashes from earlier runs are eliminated, while
   integer-power compounds collapse in x
   (`6 a^4 - 12 a^3 (a+b x) + 6 a^2 (a+b x)^2 -> 6 a^2 b^2 x^2`, gated to
   fire only when it strictly shrinks); and inverse-trig arguments are
-  distributed and sign-normalised. This is why
+  distributed and sign-normalised, and summands sharing one x-dependent
+  kernel are merged over their symbolic coefficients (`Cancel[Together[...]]`,
+  kept only when no larger), so a combination that cancels is removed:
+  `Integrate[(x + r c - r)/Sqrt[-((x + r c) (x + r c - 2 r))], x]` is
+  `-Sqrt[-((c r + x) (-2 r + c r + x))]`, where it carried
+  `-((2 r - 2 c r)/2) ArcTan[g] - (-r + c r) ArcTan[g]`. This is why
   `Integrate[1/(x^3 (a+b x)^(1/3)), x]` returns the compact
   `(4 (a+b x)^(5/3) - 7 a (a+b x)^(2/3))/(6 a^2 x^2) + ...` form.
   Before that, for every closed result (radical or not), an exponential

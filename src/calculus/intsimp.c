@@ -1836,6 +1836,81 @@ static Expr* it_exp_log_recombine(Expr* e, const Expr* x, bool* changed) {
     return out;
 }
 
+/* Split a summand into its x-free coefficient and its x-dependent kernel (both
+ * built, unevaluated; the coefficient is 1 when there is none). */
+static void it_coef_kernel(const Expr* t, const Expr* x, Expr** coef, Expr** kern) {
+    if (!head_is(t, SYM_Times)) { *coef = expr_new_integer(1); *kern = expr_copy((Expr*)t); return; }
+    size_t n = t->data.function.arg_count;
+    Expr** c = (Expr**)malloc(sizeof(Expr*) * n); size_t nc = 0;
+    Expr** k = (Expr**)malloc(sizeof(Expr*) * n); size_t nk = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* f = t->data.function.args[i];
+        if (it_mentions(f, x)) k[nk++] = expr_copy(f); else c[nc++] = expr_copy(f);
+    }
+    *coef = nc == 0 ? expr_new_integer(1) : nc == 1 ? c[0]
+          : expr_new_function(expr_new_symbol(SYM_Times), c, nc);
+    *kern = nk == 0 ? expr_new_integer(1) : nk == 1 ? k[0]
+          : expr_new_function(expr_new_symbol(SYM_Times), k, nk);
+    if (nc <= 1) free(c);
+    if (nk <= 1) free(k);
+}
+
+/* Merge the summands of a transcendental sum that share one x-dependent kernel:
+ * sum_i c_i K -> (Cancel[Together[sum_i c_i]]) K.  The evaluator merges like terms
+ * only when their coefficients are numbers, so symbolic coefficients that cancel
+ * survive: Integrate[(x + r c - r)/Sqrt[-((x + r c) (x + r c - 2 r))], x] returned
+ * -((2 r - 2 c r)/2) ArcTan[g] - (-r + c r) ArcTan[g] - Sqrt[...], whose ArcTan
+ * terms are identically zero, and DSolve shipped them inside the circle answer of
+ * r y'' == (1 + y'^2)^(3/2).  An identity on every value; a group is merged only
+ * when the merged term is no larger than the terms it replaces, so a sum that is
+ * already tidy is left exactly as it was.  Consumes `s`. */
+static Expr* it_merge_like_kernels(Expr* s, const Expr* x) {
+    if (!head_is(s, SYM_Plus)) return s;
+    size_t n = s->data.function.arg_count;
+    Expr** coef = (Expr**)malloc(sizeof(Expr*) * n);
+    Expr** kern = (Expr**)malloc(sizeof(Expr*) * n);
+    size_t* grp = (size_t*)malloc(sizeof(size_t) * n);
+    bool any = false;
+    for (size_t i = 0; i < n; i++) {
+        it_coef_kernel(s->data.function.args[i], x, &coef[i], &kern[i]);
+        grp[i] = i;
+        if (!it_mentions(kern[i], x)) continue;            /* constants: not a kernel */
+        for (size_t j = 0; j < i; j++)
+            if (grp[j] == j && expr_eq(kern[j], kern[i])) { grp[i] = j; any = true; break; }
+    }
+    Expr* out = s;
+    if (any) {
+        Expr** terms = (Expr**)malloc(sizeof(Expr*) * n); size_t nt = 0;
+        for (size_t i = 0; i < n; i++) {
+            if (grp[i] != i) continue;                     /* folded into its leader */
+            size_t m = 0; int64_t lc_old = 0;
+            for (size_t j = i; j < n; j++) if (grp[j] == i) {
+                m++; lc_old += leaf_count_internal(s->data.function.args[j], true);
+            }
+            if (m == 1) { terms[nt++] = expr_copy(s->data.function.args[i]); continue; }
+            Expr** cs = (Expr**)malloc(sizeof(Expr*) * m); size_t k = 0;
+            for (size_t j = i; j < n; j++) if (grp[j] == i) cs[k++] = expr_copy(coef[j]);
+            Expr* csum = it_cancel_together(eval_and_free(internal_plus(cs, m)));
+            free(cs);
+            Expr* merged = csum ? eval_and_free(internal_times(
+                                      (Expr*[]){ csum, expr_copy(kern[i]) }, 2)) : NULL;
+            if (merged && leaf_count_internal(merged, true) <= lc_old) {
+                terms[nt++] = merged;
+            } else {
+                if (merged) expr_free(merged);
+                for (size_t j = i; j < n; j++)
+                    if (grp[j] == i) terms[nt++] = expr_copy(s->data.function.args[j]);
+            }
+        }
+        out = nt == 0 ? expr_new_integer(0) : eval_and_free(internal_plus(terms, nt));
+        free(terms);
+        expr_free(s);
+    }
+    for (size_t i = 0; i < n; i++) { expr_free(coef[i]); expr_free(kern[i]); }
+    free(coef); free(kern); free(grp);
+    return out;
+}
+
 Expr* intsimp_finalize(Expr* r, Expr* x) {
     if (!r) return NULL;
 
@@ -1937,7 +2012,7 @@ Expr* intsimp_finalize(Expr* r, Expr* x) {
         trn_sum = rb;
         Expr* t2 = it_tidy_invtrig_args(trn_sum);
         expr_free(trn_sum);
-        trn_sum = t2;
+        trn_sum = it_merge_like_kernels(eval_and_free(t2), x);
     }
 
     expr_free(p);
