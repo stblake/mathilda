@@ -30,6 +30,27 @@ static bool eval_is(const char* s, const char* expected) {
     return ok;
 }
 
+/* The antiderivative is one over C, not only on the real line: PossibleZeroQ
+ * (complex sampling) of D[F] - f, and a numeric diff-back off the strip
+ * |Im x| < Pi, where a branch-identified form (x Log[E^x - 1] for
+ * x (Log[1 - E^-x] + x)) is off by 2 Pi I.  Both the cascade's answer and
+ * the engine's own (direct surface). */
+static void assert_analytic(const char* f) {
+    char buf[1400];
+    const char* heads[2] = { "Integrate", "Integrate`Cherry`DilogExp" };
+    for (int h = 0; h < 2; h++) {
+        snprintf(buf, sizeof(buf),
+            "With[{r = %s[%s, x]}, Head[r] =!= %s && PossibleZeroQ[D[r, x] - (%s)]]",
+            heads[h], f, heads[h], f);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: %s answer not analytic (PossibleZeroQ)", f, heads[h]);
+        snprintf(buf, sizeof(buf),
+            "With[{r = %s[%s, x]}, Max[Abs[N[(D[r, x] - (%s)) /. "
+            "{{x -> 1/2 + 4 I}, {x -> -3/2 - 5 I}, {x -> 2 + 13/2 I}}]]] < 1/10^6]",
+            heads[h], f, f);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: %s diff-back nonzero off the real strip", f, heads[h]);
+    }
+}
+
 /* Integrate[f] closes to a PolyLog form; PowerExpand + numeric diff-back verified.
  * The Together inside the Log split is what turns E^-x = 1/theta so
  * Log[1-E^-x] = Log[(E^x-1)/E^x] reduces — a plain Log[Factor[a]] cannot. */
@@ -45,6 +66,7 @@ static void assert_dilog_exp(const char* f) {
     snprintf(buf, sizeof(buf),
         "Abs[N[(D[Integrate[%s, x], x] - (%s)) /. x -> 13/10]] < 1/10^6", f, f);
     ASSERT_MSG(eval_is(buf, "True"), "%s: numeric diff-back nonzero", f);
+    assert_analytic(f);
 }
 
 static void test_dilog_exp(void) {
@@ -67,6 +89,37 @@ static void test_dilog_exp(void) {
     ASSERT_MSG(eval_is(
         "Simplify[Integrate[Log[1 + E^x], x] - (-PolyLog[2, -E^x])]", "0"),
         "Log[1+E^x] exact form");
+}
+
+/* The regression of v0.6840: x E^x/(E^x - 1) was answered -x^2/2 +
+ * x Log[-1 + E^x] - PolyLog[2, E^-x], whose derivative is f only for
+ * |Im x| < Pi (the ansatz identified Log[1 - E^-x] with Log[E^x - 1] - x); once
+ * PossibleZeroQ sampled x over C the cascade rejected it and the integral came
+ * back unevaluated.  Its logs are now exact kernels, so the answer is right
+ * over C; the same class (an x Log term next to a PolyLog[2, rho E^(-c x)]) is
+ * pinned at other rates and roots, with a mixture, and with the logs this
+ * engine now closes that the branch identification used to mishandle. */
+static void test_dilog_exp_analytic(void) {
+    ASSERT_MSG(eval_is("Integrate[x E^x/(-1 + E^x), x] === "
+                       "x^2/2 + x Log[1 - E^(-x)] - PolyLog[2, E^(-x)]", "True"),
+        "x E^x/(E^x-1): the analytic PolyLog form");
+    ASSERT_MSG(eval_is("Check[Integrate[x E^x/(-1 + E^x), x], $Failed] =!= $Failed", "True"),
+        "x E^x/(E^x-1): no message (it closes)");
+    assert_analytic("x E^x/(-1 + E^x)");
+    assert_analytic("x E^(2 x)/(-1 + E^(2 x))");
+    assert_analytic("x E^x/(1 + E^x)");
+    assert_analytic("x/((-1 + E^x) (-2 + E^x))");
+    /* Log[1 - E^x]: the reversed-pair log the old normalisation turned into
+     * I Pi and dropped; Log[E^x + E^(2 x)]: the old one split it into
+     * x + Log[1 + E^x] and answered x^2/2 - PolyLog[2, -E^x], wrong off R. */
+    ASSERT_MSG(eval_is("Integrate`Cherry`DilogExp[Log[1 - E^x], x] === -PolyLog[2, E^x]", "True"),
+        "Log[1-E^x] -> -PolyLog[2, E^x]");
+    assert_analytic("Log[1 - E^x]");
+    assert_analytic("Log[E^x + E^(2 x)]");
+    /* the engine's probes are quiet: no Solve::svars from a free unknown */
+    ASSERT_MSG(eval_is("Check[Integrate`Cherry`DilogExp[2 x/(-1 + E^x) + 3 Log[1 + E^x], x]; "
+                       "\"ok\", \"msg\"]", "\"ok\""),
+        "DilogExp direct surface is quiet");
 }
 
 /* Decline-safety.  Weight-2 integrands (-> PolyLog[3]) and elementary exp
@@ -120,6 +173,7 @@ static void test_direct_surface(void) {
 int main(void) {
     core_init();
     TEST(test_dilog_exp);
+    TEST(test_dilog_exp_analytic);
     TEST(test_dilog_exp_declines);
     TEST(test_log_tower_unregressed);
     TEST(test_direct_surface);

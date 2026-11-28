@@ -2605,10 +2605,23 @@ monotonically down.
         exp]`. With `θ=E^(cx)` and `x=Log[θ]/c` the "root at 0" tower-log, the
         answer is matched natively in the tower (an ansatz of `PolyLog[2, Möbius(θ)]`,
         `x Log[θ-ρ_k]`, `Log-Log`, and `x^2` terms; coefficients from a linear solve
-        over `{θ, x, Log[θ-ρ_k]}`; PowerExpand diff-back verified). Covers both the
-        rational-times-`x` forms and the outer-log forms:
+        over `{θ, x, kernels}`). Every distinct logarithm is its own kernel, keyed
+        by its canonical argument `Factor[Together[z]]` with only a positive
+        rational content split off: no branch identity (`Log[θ] = c x`, the
+        PowerExpand split of a quotient) is used, so the answer is an
+        antiderivative over C, not only on the real line. When the classical
+        ansatz has no such solution, levels adding each dilogarithm's own log
+        `Log[1-g]` (as `x Log[1-g]`, `Log[1-g]`), the integrand's logs by parts,
+        and their products are tried in turn; the answer is accepted only by the
+        cascade's verifier. Covers both the rational-times-`x` forms and the
+        outer-log forms:
         `Integrate[x/(E^x-1),x] = x Log[1-E^-x] - PolyLog[2, E^-x]`,
-        `Integrate[x/(1+E^x),x]`, `Integrate[x E^x/(E^x-1),x]`,
+        `Integrate[x/(1+E^x),x]`,
+        `Integrate[x E^x/(E^x-1),x] = x^2/2 + x Log[1-E^-x] - PolyLog[2,E^-x]`
+        (formerly `-x^2/2 + x Log[E^x-1] - PolyLog[2,E^-x]`, whose derivative is
+        off by `2 Pi I` for `|Im x| > Pi`; the complex-sampling verifier of v0.6840
+        rejected it and the integral came back unevaluated), `Integrate[Log[1-E^x],x] =
+        -PolyLog[2,E^x]`, `Integrate[Log[E^x+E^(2x)],x]`,
         `Integrate[x/(E^(2x)-1),x]` (rate `c=2`), `Integrate[Log[1+E^x],x] =
         -PolyLog[2,-E^x]`, `Integrate[Log[1+E^-x],x]`, and mixtures. Weight-`≥2`
         integrands (`x Log[1+E^x]`, `x^2/(E^x-1)` → `PolyLog[3]`), incommensurate
