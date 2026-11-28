@@ -95,9 +95,9 @@ static void test_memo_store_gate(void) {
 
     ASSERT(!eval_abort_raised());
     double now = mth_mono_seconds();
-    int me = cf_time_push(now - 1.0);        /* a deadline already past */
+    int me = cf_time_push(now - 1.0, false); /* a wall deadline already past */
     ASSERT(me >= 0);
-    cf_time_note(now);                       /* ...and recorded: tripped */
+    cf_time_note(now, -HUGE_VAL);            /* ...and recorded: tripped */
     ASSERT(eval_abort_raised());
     factor_memo_store(m, key, val);
     ASSERT(factor_memo_lookup(m, key) == NULL);
