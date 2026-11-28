@@ -645,12 +645,18 @@ ones.** After a `{"not elementary", ...}` verdict the cascade skips
 `ParallelMixedTower` (16) and `GeneralisedGoursat` (17), which can only answer
 elementarily. `ParallelMixedSpecial` (18) still runs, because an elliptic answer
 may exist. The `Integrate::nonelem` message is held, and printed only if no later
-stage answers:
+stage answers. Stage order matters here: `1/Sqrt[x^3 + 1]` is a binomial
+differential, so `ChebychevAlgebraic` (stage 06) has already answered it with its
+branch-safe hypergeometric form before Trager runs:
 
 ```mathematica
 In[39]:= Integrate[1/Sqrt[x^3 + 1], x]
-Out[39]= -(2 Sqrt[1 + x^3] EllipticF[ArcSin[Sqrt[(1 + (-1)^(1/3))/(1 + x)]], 1/2 (1 - I Sqrt[3])])/(Sqrt[(1 + (-1)^(1/3))/(1 + x)] (1 + x)^2 Sqrt[1 - (1 + (-1)^(1/3))/(1 + x)] Sqrt[1 - ((1 + (-1)^(1/3)) (1 - I Sqrt[3]))/(2 (1 + x))])
+Out[39]= x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]
 ```
+
+A general cubic such as `1/Sqrt[x^3 + x + 1]` is not a binomial. It reaches
+Trager, which certifies it, and no later stage finds a closed form, so the
+held `Integrate::nonelem` is printed and the integral stays unevaluated.
 
 **Goursat goes first when Trager runs long.** `GeneralisedGoursat` closes some
 pseudo-elliptic integrands in about a second that Trager needs minutes for, which
