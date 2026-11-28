@@ -1047,11 +1047,14 @@ static void walk_gather(Expr* e, Expr* B, Expr* A,
                         int64_t* m_out, size_t* count_out,
                         bool* nontrivial_out,
                         bool* seen_out, int64_t* first_cn, int64_t* first_cd,
-                        bool* varied_out) {
+                        bool* varied_out, double* max_c_out) {
     if (!e) return;
     int64_t cn, cd;
     if (is_target_power(e, B, A, &cn, &cd)) {
         int64_t qa = cd < 0 ? -cd : cd;
+        double c = (double)cn / (double)qa;
+        if (c < 0) c = -c;
+        if (c > *max_c_out) *max_c_out = c;
         *m_out = lcm(*m_out, qa);
         (*count_out)++;
         if (!(cn == 1 && cd == 1)) *nontrivial_out = true;
@@ -1071,10 +1074,11 @@ static void walk_gather(Expr* e, Expr* B, Expr* A,
      * genuine and must be counted, so only skip kernels other than B. */
     if (poly_is_opaque_kernel_head(e) && !expr_eq(e, B)) return;
     walk_gather(e->data.function.head, B, A, m_out, count_out, nontrivial_out,
-                seen_out, first_cn, first_cd, varied_out);
+                seen_out, first_cn, first_cd, varied_out, max_c_out);
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
         walk_gather(e->data.function.args[i], B, A, m_out, count_out,
-                    nontrivial_out, seen_out, first_cn, first_cd, varied_out);
+                    nontrivial_out, seen_out, first_cn, first_cd, varied_out,
+                    max_c_out);
     }
 }
 
@@ -1112,9 +1116,24 @@ bool poly_find_radical_gen(Expr* e, Expr** base_out, Expr** atom_out, int64_t* m
     bool seen = false;
     int64_t first_cn = 0, first_cd = 0;
     bool varied = false;
+    double max_c = 0.0;
     walk_gather(e, base, atom, &m, &count, &nontrivial_c,
-                &seen, &first_cn, &first_cd, &varied);
+                &seen, &first_cn, &first_cd, &varied, &max_c);
     bool A_one = atom_is_one(atom);
+
+    /* The substitution B^(p/q) -> g^(p m/q) turns the exponent's denominator
+     * into polynomial DEGREE: k^(1 + 10^-13) becomes g^(10^13 + 1), which no
+     * polynomial kernel can hold (Factor::lrgexp, then every caller -- Factor,
+     * Together, Apart, Sum's pole scan -- recursing on the refusal).  When the
+     * largest degree the substitution would create reaches the polynomial
+     * degree bound, the power is not a usable generator: decline, and the
+     * caller keeps B^(p/q) as an opaque atom, which is still exact (it only
+     * forgoes combining it with B's other powers).  lcm saturates at
+     * INT64_MAX, so an overflowing m declines too. */
+    if ((double)m * (max_c > 1.0 ? max_c : 1.0) >= (double)POLY_RADICAL_GEN_MAX_DEGREE) {
+        expr_free(base); expr_free(atom);
+        return false;
+    }
 
     /* Detect whether the substitution would create a *bivariate* (or
      * higher) polynomial problem.  If `e` already has polynomial

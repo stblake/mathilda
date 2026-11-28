@@ -35,6 +35,7 @@
  * re-entered Times' radical canonicaliser on every intermediate product. */
 
 #include "nfrat.h"
+#include "poly.h"          /* POLY_RADICAL_GEN_MAX_DEGREE */
 
 #include "sym_names.h"
 #include "eval.h"
@@ -189,6 +190,8 @@ static bool nr_symrad(const Expr* e, const Expr** base, int64_t* p, int64_t* q) 
     const Expr* xp = x->data.function.args[0];
     const Expr* xq = x->data.function.args[1];
     if (xp->type != EXPR_INTEGER || xq->type != EXPR_INTEGER) return false;
+    /* a huge index is no generator (poly.h, POLY_RADICAL_GEN_MAX_DEGREE) */
+    if (!poly_radical_exponent_bounded(xp->data.integer, xq->data.integer)) return false;
     if (!nr_has_symbol(e->data.function.args[0])) return false;
     if (base) *base = e->data.function.args[0];
     if (p) *p = xp->data.integer;
@@ -238,7 +241,11 @@ static void nk_collect(const Expr* e, NkTab* T) {
     if (nr_symrad(e, &b, &p, &q)) {
         if (q < 2) { T->bad = 1; return; }
         for (int i = 0; i < T->n; i++)
-            if (expr_eq(T->g[i].base, (Expr*)b)) { T->g[i].Q = lcm(T->g[i].Q, q); return; }
+            if (expr_eq(T->g[i].base, (Expr*)b)) {
+                T->g[i].Q = lcm(T->g[i].Q, q);
+                if (!poly_radical_index_bounded(T->g[i].Q)) T->bad = 1;
+                return;
+            }
         if (T->n == NK_MAX) { T->bad = 1; return; }
         NkGen* g = &T->g[T->n];
         g->base = expr_copy((Expr*)b);
@@ -2145,6 +2152,7 @@ static int rn_register(RnTab* T, const Expr* b, int64_t p, int64_t q) {
         if (expr_eq((Expr*)T->s[i].spell, (Expr*)b)) {
             RnGen* g = &T->g[T->s[i].gi];
             g->Q = lcm(g->Q, q);
+            if (!poly_radical_index_bounded(g->Q)) return 0;
             if (T->s[i].ratio) rn_push_extra(T, rn_ratio_power(T->s[i].ratio, p, q));
             return 1;
         }
@@ -2156,6 +2164,7 @@ static int rn_register(RnTab* T, const Expr* b, int64_t p, int64_t q) {
             expr_free(key);
             T->s[T->ns++] = (RnSpell){ b, i, NULL };
             T->g[i].Q = lcm(T->g[i].Q, q);
+            if (!poly_radical_index_bounded(T->g[i].Q)) return 0;
             return 1;
         }
     /* the same radicand up to a positive rational factor shares the class */
@@ -2168,6 +2177,7 @@ static int rn_register(RnTab* T, const Expr* b, int64_t p, int64_t q) {
             expr_free(key);
             T->s[T->ns++] = (RnSpell){ b, i, r };
             T->g[i].Q = lcm(T->g[i].Q, q);
+            if (!poly_radical_index_bounded(T->g[i].Q)) return 0;
             rn_push_extra(T, rn_ratio_power(r, p, q));
             return 1;
         }
@@ -2214,6 +2224,7 @@ static int rn_collect(const Expr* e, RnTab* T, int inside) {
         const Expr* p = x->data.function.args[0];
         const Expr* q = x->data.function.args[1];
         if (p->type != EXPR_INTEGER || q->type != EXPR_INTEGER) return 0;
+        if (!poly_radical_exponent_bounded(p->data.integer, q->data.integer)) return 0;
         if (!rn_collect(b, T, 1)) return 0;
         return rn_register(T, b, p->data.integer, q->data.integer);
     }

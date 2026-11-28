@@ -107,6 +107,30 @@ bool  contains_any_symbol_from(Expr* expr, Expr* var);
 /* across occurrences is checked via expr_eq.                         */
 /* ------------------------------------------------------------------ */
 
+/* Every radical-generator engine (this substitution, Simplify's radical
+ * rationaliser radrat.c, the nfrat.c kernel and function-field tables) maps
+ * B^(p/q) to g^(p Q/q) with Q the lcm of B's indices: the exponent's
+ * DENOMINATOR becomes polynomial DEGREE.  k^(1 + 10^-13) is g^(10^13 + 1),
+ * which no polynomial kernel can hold -- Factor::lrgexp and a recursion on the
+ * refusal, or a PolynomialRemainder by g^Q - B that runs for minutes.  A
+ * radical whose generator degree would reach this bound (Factor's exponent
+ * bound, FACTOR_MAX_EXPONENT) is not a generator: it stays an opaque atom,
+ * which is still exact (it only forgoes combining it with B's other powers). */
+#define POLY_RADICAL_GEN_MAX_DEGREE ((int64_t)1 << 20)
+
+/* Is the index Q (an lcm of exponent denominators; lcm() saturates at
+ * INT64_MAX on overflow) small enough to be a generator degree? */
+static inline bool poly_radical_index_bounded(int64_t Q) {
+    return Q > 0 && Q < POLY_RADICAL_GEN_MAX_DEGREE;
+}
+
+/* Is the radical exponent p/q one a generator can carry: |p| and |q| below
+ * the bound (the generator power p Q/q is then at most |p| Q)? */
+static inline bool poly_radical_exponent_bounded(int64_t p, int64_t q) {
+    return p > -POLY_RADICAL_GEN_MAX_DEGREE && p < POLY_RADICAL_GEN_MAX_DEGREE
+        && q > -POLY_RADICAL_GEN_MAX_DEGREE && q < POLY_RADICAL_GEN_MAX_DEGREE && q != 0;
+}
+
 bool  poly_find_radical_gen(Expr* e, Expr** base_out, Expr** atom_out, int64_t* m_out);
 Expr* poly_subst_radical_to_gen(Expr* e, Expr* base, Expr* atom, int64_t m, const char* gen);
 Expr* poly_subst_radical_from_gen(Expr* e, Expr* base, Expr* atom, int64_t m, const char* gen);

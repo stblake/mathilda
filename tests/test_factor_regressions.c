@@ -170,6 +170,28 @@ static void test_gaussian_cancel(void) {
           "Times[Plus[-1, x], Power[Plus[2, y], -1]]");
 }
 
+/* A radical whose index would be a huge generator degree is an opaque atom,
+ * not a generator: k^(1 + 2^-21) became g^(2^21 + 1) in Factor's radical pass
+ * (Factor::lrgexp, then a recursion on the refusal), and Simplify's radical
+ * rationaliser divided by g^Q - B for minutes.  Each answer is the input
+ * (exact), with no message (Check sees none), and fast. */
+static void test_huge_radical_index(void) {
+    check_true("Check[Factor[k^(1 + 2^-21)] === k^(1 + 2^-21), msg]");
+    check_true("Check[Factor[k^(1 + 10^-13)] === k^(1 + 10^-13), msg]");
+    check_true("Check[Factor[k^(1 + 10^-13) + 1] === 1 + k^(1 + 10^-13), msg]");
+    check_true("Check[Factor[(1 + k)^(1 + 10^-13)] === (1 + k)^(1 + 10^-13), msg]");
+    check_true("Check[Together[1/k^(1 + 2^-21) + 1/k] === "
+               "(k + k^(1 + 2^-21))/k^(2 + 2^-21), msg]");
+    check_true("Check[Simplify[k^(1 + 10^-13)/(1 + k)^(1 + 10^-13)] === "
+               "k^(1 + 10^-13)/(1 + k)^(1 + 10^-13), msg]");
+    check_true("First[AbsoluteTiming[Simplify[k^(1 + 2^-21)/(1 + k)^(1 + 2^-21)]]] < 2");
+    /* a small index still is a generator: the radicals combine */
+    check("Factor[k^(3/2) + k^(1/2)]", "Times[Power[k, Rational[1, 2]], Plus[1, k]]");
+    /* the rationaliser's remainder by g^q - B is exponent arithmetic, linear in
+     * q: Simplify at index 3000 took 15 s through the generic division */
+    check_true("First[AbsoluteTiming[Simplify[k^(1 + 1/3000)/(1 + k)^(1 + 1/3000)]]] < 10");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -183,6 +205,7 @@ int main(void) {
     test_sign_convention();
     test_kernel_generators();
     test_gaussian_cancel();
+    test_huge_radical_index();
 
     if (failures) {
         printf("%d factor regression test(s) FAILED\n", failures);

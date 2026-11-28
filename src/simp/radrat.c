@@ -55,10 +55,10 @@ static int64_t rr_gcd(int64_t a, int64_t b) {
     while (b) { int64_t r = a % b; a = b; b = r; }
     return a;
 }
+/* Saturating (lcm() returns INT64_MAX on overflow), so an index past
+ * POLY_RADICAL_GEN_MAX_DEGREE is detected rather than wrapped. */
 static int64_t rr_lcm(int64_t a, int64_t b) {
-    if (a == 0 || b == 0) return 0;
-    int64_t g = rr_gcd(a, b);
-    return (a / g) * b;
+    return lcm(a, b);
 }
 
 /* ---- positive-base convention (branch safety) --------------------- */
@@ -112,6 +112,8 @@ static bool rr_parse_radical(const Expr* e, const Expr** base, int64_t* q) {
     int64_t g = rr_gcd(p, qq);
     if (g > 1) { p /= g; qq /= g; }
     if (qq <= 1) return false;
+    /* An index that would be a huge generator degree is an opaque atom. */
+    if (!poly_radical_exponent_bounded(p, qq)) return false;
     *base = e->data.function.args[0];
     *q = qq;
     return true;
@@ -159,6 +161,9 @@ static void rr_collect(const Expr* e, RRGen* gens, int* n, bool* overflow) {
             if (expr_eq(gens[i].base, (Expr*)base)) { found = i; break; }
         if (found >= 0) {
             gens[found].q = rr_lcm(gens[found].q, q);
+            /* the combined index is the generator's degree: past the bound,
+             * the relation g^q - B cannot be reduced by -- decline. */
+            if (!poly_radical_index_bounded(gens[found].q)) { *overflow = true; return; }
         } else {
             if (*n >= RR_MAX_GENS) { *overflow = true; return; }
             gens[*n].base = expr_copy((Expr*)base);
@@ -291,10 +296,51 @@ static Expr* rr_call3(const char* head, Expr* a0, Expr* a1, Expr* a2) {
     return r;
 }
 
-/* PolynomialRemainder[poly, rel, gen] (poly consumed). */
-static Expr* rr_polyrem(Expr* poly, const Expr* rel, const char* gen) {
-    return rr_call3("PolynomialRemainder", poly,
-                    expr_copy((Expr*)rel), expr_new_symbol(gen));
+/* Rewrite every g^n with n >= q as V^(n div q) g^(n mod q) in `e` (not
+ * consumed); *changed is set when anything was rewritten. */
+static Expr* rr_binomial_map(const Expr* e, const char* gen, int64_t q,
+                             const Expr* V, bool* changed) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
+        && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_SYMBOL
+        && strcmp(e->data.function.args[0]->data.symbol.name, gen) == 0
+        && e->data.function.args[1]->type == EXPR_INTEGER
+        && e->data.function.args[1]->data.integer >= q) {
+        int64_t n = e->data.function.args[1]->data.integer;
+        *changed = true;
+        Expr* vp = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_copy((Expr*)V), expr_new_integer(n / q) }, 2);
+        Expr* gp = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(gen), expr_new_integer(n % q) }, 2);
+        return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ vp, gp }, 2);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++)
+        a[i] = rr_binomial_map(e->data.function.args[i], gen, q, V, changed);
+    Expr* r = expr_new_function(expr_copy((Expr*)h), a, n);
+    free(a);
+    return r;
+}
+
+/* PolynomialRemainder[poly, g^q - V, g] (poly consumed), V free of g.  The
+ * relation is a monic binomial, so the remainder is exponent arithmetic:
+ * g^n -> V^(n div q) g^(n mod q) on the expanded polynomial, repeated until
+ * no power of g reaches q.  That is O(size of poly); the generic division
+ * extracts all q coefficients and cost Theta(q^2) -- Simplify on
+ * k^(1 + 1/3000)/(1 + k)^(1 + 1/3000) spent 15 s there. */
+static Expr* rr_polyrem(Expr* poly, const char* gen, int64_t q, const Expr* V) {
+    if (!poly) return NULL;
+    Expr* cur = rr_call1("Expand", poly);
+    if (!cur) return NULL;
+    bool changed = false;
+    Expr* m = rr_binomial_map(cur, gen, q, V, &changed);
+    if (!changed) { expr_free(m); return cur; }
+    expr_free(cur);
+    /* V is free of g, so one expansion leaves every power of g below q. */
+    return rr_call1("Expand", m);
 }
 
 /* Finalise a reduced (num, den) generator-polynomial pair into a candidate
@@ -426,6 +472,8 @@ Expr* simp_radical_rational(const Expr* input,
     /* Step 3: build usable relations  g_k^{q_k} - V_k. */
     Expr* rels[RR_MAX_GENS];
     char* rel_gen[RR_MAX_GENS];
+    int64_t rel_q[RR_MAX_GENS];     /* rels[i] = rel_gen[i]^rel_q[i] - rel_V[i] */
+    Expr* rel_V[RR_MAX_GENS];
     int nrel = 0;
     bool laurent = false;
     for (int k = 0; k < n && !laurent; k++) {
@@ -454,6 +502,7 @@ Expr* simp_radical_rational(const Expr* input,
         Expr* gpow = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){expr_new_symbol(gens[k].gen),
                       expr_new_integer(gens[k].q)}, 2);
+        Expr* Vcopy = expr_copy(V);
         Expr* negV = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){expr_new_integer(-1), V}, 2);
         Expr* relcall = expr_new_function(expr_new_symbol(SYM_Plus),
@@ -462,6 +511,8 @@ Expr* simp_radical_rational(const Expr* input,
         expr_free(relcall);
         rels[nrel] = rel;
         rel_gen[nrel] = gens[k].gen;
+        rel_q[nrel] = gens[k].q;
+        rel_V[nrel] = Vcopy;
         nrel++;
     }
     free(ringset);
@@ -469,7 +520,7 @@ Expr* simp_radical_rational(const Expr* input,
     if (laurent || nrel == 0) {
         /* Laurent relation (out of model) or nothing to reduce against -> defer. */
         expr_free(sub); expr_free(ONE);
-        for (int i = 0; i < nrel; i++) expr_free(rels[i]);
+        for (int i = 0; i < nrel; i++) { expr_free(rels[i]); expr_free(rel_V[i]); }
         for (int i = 0; i < n; i++) { expr_free(gens[i].base); free(gens[i].gen); }
         return NULL;
     }
@@ -478,7 +529,7 @@ Expr* simp_radical_rational(const Expr* input,
     Expr* tog = rr_call1("Together", sub);   /* consumes sub */
     if (!tog) {
         expr_free(ONE);
-        for (int i = 0; i < nrel; i++) expr_free(rels[i]);
+        for (int i = 0; i < nrel; i++) { expr_free(rels[i]); expr_free(rel_V[i]); }
         for (int i = 0; i < n; i++) { expr_free(gens[i].base); free(gens[i].gen); }
         return NULL;
     }
@@ -486,8 +537,8 @@ Expr* simp_radical_rational(const Expr* input,
     Expr* den = rr_call1("Denominator", tog);  /* consumes tog */
 
     for (int i = 0; i < nrel && num && den; i++) {
-        num = rr_polyrem(num, rels[i], rel_gen[i]);
-        den = rr_polyrem(den, rels[i], rel_gen[i]);
+        num = rr_polyrem(num, rel_gen[i], rel_q[i], rel_V[i]);
+        den = rr_polyrem(den, rel_gen[i], rel_q[i], rel_V[i]);
     }
 
     /* Step 4b: rationalise the denominator against each relation. */
@@ -520,7 +571,7 @@ Expr* simp_radical_rational(const Expr* input,
         Expr* comb = rr_call1("Together", prod);
         Expr* pnum = rr_call1("Numerator", expr_copy(comb));
         Expr* pden = rr_call1("Denominator", comb);
-        pnum = rr_polyrem(pnum, rels[i], rel_gen[i]);
+        pnum = rr_polyrem(pnum, rel_gen[i], rel_q[i], rel_V[i]);
         Expr* nden = rr_eval_free(expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){expr_copy(gcd_e), pden}, 2));
         expr_free(eg);
@@ -534,8 +585,8 @@ Expr* simp_radical_rational(const Expr* input,
                 num = pnum; den = nden;
                 /* re-reduce against all relations */
                 for (int j = 0; j < nrel && num && den; j++) {
-                    num = rr_polyrem(num, rels[j], rel_gen[j]);
-                    den = rr_polyrem(den, rels[j], rel_gen[j]);
+                    num = rr_polyrem(num, rel_gen[j], rel_q[j], rel_V[j]);
+                    den = rr_polyrem(den, rel_gen[j], rel_q[j], rel_V[j]);
                 }
             } else { expr_free(pnum); expr_free(nden); }
         } else {
@@ -547,7 +598,7 @@ Expr* simp_radical_rational(const Expr* input,
     if (!num || !den) {
         if (num) expr_free(num);
         if (den) expr_free(den);
-        for (int i = 0; i < nrel; i++) expr_free(rels[i]);
+        for (int i = 0; i < nrel; i++) { expr_free(rels[i]); expr_free(rel_V[i]); }
         expr_free(ONE);
         for (int i = 0; i < n; i++) { expr_free(gens[i].base); free(gens[i].gen); }
         return NULL;
@@ -583,7 +634,7 @@ Expr* simp_radical_rational(const Expr* input,
                               (Expr*[]){expr_new_symbol(gens[i].gen),
                                         expr_new_integer(k)}, 2)}, 2));
             for (int j = 0; j < nrel && vnum; j++)
-                vnum = rr_polyrem(vnum, rels[j], rel_gen[j]);
+                vnum = rr_polyrem(vnum, rel_gen[j], rel_q[j], rel_V[j]);
             if (!vnum) continue;
             Expr* vden = rr_eval_free(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){expr_copy(den),
@@ -602,7 +653,7 @@ Expr* simp_radical_rational(const Expr* input,
         }
     }
 
-    for (int i = 0; i < nrel; i++) expr_free(rels[i]);
+    for (int i = 0; i < nrel; i++) { expr_free(rels[i]); expr_free(rel_V[i]); }
     expr_free(num); expr_free(den);
     expr_free(ONE);
     for (int i = 0; i < n; i++) { expr_free(gens[i].base); free(gens[i].gen); }
