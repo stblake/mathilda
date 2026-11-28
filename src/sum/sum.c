@@ -810,6 +810,50 @@ static bool sum_series_diverges(Expr* f, Expr* var) {
     return true;
 }
 
+/* An infinite end of the range: +Infinity above, -Infinity below. */
+static bool sum_bound_infinite(Expr* e) {
+    return is_infinity_sym(e) || is_neg_infinity_form(e);
+}
+
+typedef enum {
+    SUM_FREE_NO,        /* the term depends on the index: the stages decide   */
+    SUM_FREE_VALUE,     /* the term is a zero: the sum is that zero          */
+    SUM_FREE_DIVERGES   /* a constant other than zero on an infinite range   */
+} SumFreeVerdict;
+
+/* A term free of the index, over a range the enumeration did not take.  Every
+ * term is the same constant c, so the sum is c times the number of terms: an
+ * exact or inexact zero is that zero whatever the range is (finite, symbolic,
+ * stepped, infinite at either end); any other c over an infinite range is
+ * c Infinity, which Sum reports as Sum::div and holds, as it does for every
+ * divergent series -- a symbolic c included: Sum[c, {j, 0, Infinity}] is
+ * held with Sum::div (c is not known to be 0).  A finite range with c != 0
+ * is left to the stages (Sum[c, {j, 1, n}] is c n).  No stage closed a zero
+ * term on an infinite range: Sum[0, {j, 0, Infinity}] stayed held, and over
+ * {j, -Infinity, Infinity} it was Indeterminate.  The term is examined at a
+ * shadowed index, so 0 j and j - j are zero too. */
+static SumFreeVerdict sum_index_free_verdict(Expr* f, IterSpec* s, Expr** value) {
+    *value = NULL;
+    if (s->var->type != EXPR_SYMBOL) return SUM_FREE_NO;
+    IterShadow saved = iter_spec_shadow(s->var);
+    Expr* fe = evaluate(f);
+    iter_spec_restore(s->var, saved);
+    SumFreeVerdict v = SUM_FREE_NO;
+    if (sum_free_of(fe, s->var)) {
+        if (expr_is_numeric_zero(fe)) {
+            *value = fe;
+            return SUM_FREE_VALUE;
+        }
+        if (g_sum_verify_convergence
+            && (sum_bound_infinite(s->imax) || sum_bound_infinite(s->imin))) {
+            mth_message("Sum", "div", "Sum does not converge.");
+            v = SUM_FREE_DIVERGES;
+        }
+    }
+    expr_free(fe);
+    return v;
+}
+
 static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
     /* Indefinite form Sum[f, i]: spec is a bare symbol. */
     if (spec->type == EXPR_SYMBOL) {
@@ -957,6 +1001,13 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
          * so leave the Sum unevaluated rather than telescope a collapsed summand. */
         if (index_pred_body) { iter_spec_free(&s); return NULL; }
         /* span too large: fall through to closed form */
+    }
+
+    /* A term free of the index: a zero, or Sum::div on an infinite range. */
+    {
+        Expr* zv = NULL;
+        SumFreeVerdict fv = sum_index_free_verdict(f, &s, &zv);
+        if (fv != SUM_FREE_NO) { iter_spec_free(&s); return zv; }
     }
 
     /* Symbolic / Infinity / over-wide ranges: only the closed-form stages

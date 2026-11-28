@@ -322,6 +322,29 @@ int main(void) {
     /* integer orders stay with Sum`Rational's reduced forms */
     check("Sum[1/(2 k + 1)^2, {k, 0, Infinity}] === Pi^2/8", "True");
 
+    /* A summand free of the index is the same constant c in every term: a
+     * zero is that zero over any range (infinite at either end, stepped,
+     * symbolic), any other c over an infinite range is Sum::div and held.
+     * Sum[0, {j, 0, Infinity}] stayed unevaluated and over {j, -Infinity,
+     * Infinity} it was Indeterminate. */
+    check("Sum[0, {j, 0, Infinity}]", "0");
+    check("Sum[0 j, {j, 0, Infinity}]", "0");
+    check("Sum[j - j, {j, 1, Infinity}]", "0");
+    check("Sum[0, {j, 0, Infinity}, {k, 0, Infinity}]", "0");
+    check("Sum[0, {j, -Infinity, Infinity}]", "0");
+    check("Sum[0, {j, -Infinity, 5}]", "0");
+    check("Sum[0, {j, 0, Infinity, 2}]", "0");
+    check("Sum[0, {j, a, Infinity}]", "0");
+    check("Sum[0, {j, 1, n}]", "0");
+    check("Sum[0., {j, 0, Infinity}] === 0.", "True");
+    check("Product[1, {j, 1, Infinity}]", "1");
+    check("Product[1, {j, -Infinity, Infinity}]", "1");
+    check("Quiet[Sum[c, {j, 0, Infinity}]]", "Sum[c, {j, 0, Infinity}]");
+    check("Check[Sum[c, {j, 0, Infinity}], \"div\"]", "\"div\"");
+    check("Check[Sum[2, {j, 1, Infinity}], \"div\"]", "\"div\"");
+    check("Check[Sum[c, {j, -Infinity, Infinity}], \"div\"]", "\"div\"");
+    check("Sum[c, {j, 1, n}]", "c n");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

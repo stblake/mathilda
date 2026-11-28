@@ -6398,6 +6398,14 @@ each algorithm also exposed as a context-qualified builtin
     body is inexact at the first index, and the compiled machine loop sums the
     terms: `Sum[N[1/k], {k, 1, 10^7}]` is `16.695311365857272`, as in the
     reference. An inexact closed form (`Sum[1.0 k^2, {k, 1, 10^9}]`) is kept.
+- **A summand free of the index** is the same constant `c` in every term.
+  Over a range that is not enumerated (symbolic, stepped or infinite at either
+  end), a zero `c` gives that zero: `Sum[0, {j, 0, Infinity}]`,
+  `Sum[0 j, {j, 0, Infinity}]` and `Sum[0, {j, -Infinity, Infinity}]` are `0`
+  (`Sum[0., ...]` is `0.`). Any other `c` over an infinite range is
+  `c Infinity`, so the sum is reported with `Sum::div` and held, a symbolic `c`
+  included: `Sum[c, {j, 0, Infinity}]` stays unevaluated. A finite symbolic
+  range is closed by the stages (`Sum[c, {j, 1, n}]` is `c n`).
 - **Exact enumeration is not quadratic.** A `Plus` of 64 or more exact
   rationals sums them as a balanced tree (see `Plus`), so enumerating `n`
   rationals with distinct denominators costs `O(M(S) log n)` instead of
