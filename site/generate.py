@@ -608,11 +608,15 @@ def mine_example_inputs(body, limit=EXAMPLE_LIMIT):
             if m and m.group(1).strip():
                 cur.append(m.group(1).strip())
             elif (cur and line.strip() and not OUTLINE_RE.match(line)
-                  and not line.startswith("(*")):
+                  and not line.startswith("(*")
+                  and not line.lstrip().startswith(">>")):
                 # A continuation of the previous input. Without this an example
                 # wrapped across two lines was truncated at the break and then
                 # fed to the binary as a syntax error, so it silently vanished
-                # from the page.
+                # from the page. A ">> ..." line is the transcript of an Echo /
+                # Print, not input: joined on, it read as Put (`expr >> file`),
+                # wrote stray files into the working directory, and showed the
+                # echo inside the In[] line.
                 cur[-1] = cur[-1] + " " + line.strip()
     # Trim to `limit` inputs total, keeping whole blocks where possible.
     trimmed, count = [], 0

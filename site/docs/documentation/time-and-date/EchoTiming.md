@@ -20,8 +20,8 @@ Every input below was run against the current Mathilda build and its output reco
 ### Basic examples (1)
 
 ```mathematica
-In[1]:= EchoTiming[Pause[0.1]; 7, "slept:"] >> slept: 0.100147
-Out[1]= 0.100147 Null
+In[1]:= EchoTiming[Pause[0.1]; 7, "slept:"]
+Out[1]= 7
 ```
 
 ### Applications (4)

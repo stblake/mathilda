@@ -24,8 +24,8 @@ Every input below was run against the current Mathilda build and its output reco
 ### Basic examples (1)
 
 ```mathematica
-In[1]:= Echo[{1, 2}, "sq:", #^2 &] >> sq: {1, 4}
-Out[1]= {Null, 4 Null}
+In[1]:= Echo[{1, 2}, "sq:", #^2 &]
+Out[1]= {1, 2}
 ```
 
 ### Applications (6)

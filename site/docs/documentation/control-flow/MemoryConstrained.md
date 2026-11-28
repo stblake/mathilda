@@ -37,8 +37,8 @@ Out[1]= $Aborted
 In[2]:= MemoryConstrained[Range[10], 10, "too much memory"]
 Out[2]= "too much memory"
 
-In[3]:= AbortProtect[MemoryConstrained[RandomReal[1, 10^5]; Echo["eval"], 10^4, Echo["constraint"]]; Echo["past MemoryConstrained"]] >> constraint >> past MemoryConstrained
-Out[3]= MemoryConstrained Null
+In[3]:= AbortProtect[MemoryConstrained[RandomReal[1, 10^5]; Echo["eval"], 10^4, Echo["constraint"]]; Echo["past MemoryConstrained"]]
+Out[3]= "past MemoryConstrained"
 
 In[4]:= f = Compile[{{n, _Integer}}, MemoryConstrained[Total[Range[n]], 10^4, -1]]; {f[10], f[10^6]}
 Out[4]= {55, -1}
@@ -47,8 +47,8 @@ Out[4]= {55, -1}
 ### Options (1)
 
 ```mathematica
-In[5]:= MemoryConstrained[CheckAbort[Range[10^6]; Echo["first"], Echo["second"], PropagateAborts -> False]; Echo["finished CheckAbort"], 10^4] >> second >> finished CheckAbort
-Out[5]= CheckAbort Null
+In[5]:= MemoryConstrained[CheckAbort[Range[10^6]; Echo["first"], Echo["second"], PropagateAborts -> False]; Echo["finished CheckAbort"], 10^4]
+Out[5]= "finished CheckAbort"
 ```
 
 ### Applications (8)
