@@ -236,14 +236,42 @@
   {"dec-bad-domain",     x^2 == 4,                         x,       Booleans,  "decline"},
   {"dec-nl-eq-complex",  x^2 + y^2 == 1,                   {x, y},  Automatic, "decline"},
   (* A univariate inequation over the Complexes is decided: the solution set
-   * of p(x) != 0 is C minus the finitely many roots r_i of p, which Reduce
-   * spells x != r_1 && x != r_2 && ... (so x != 0 is itself the reduced
-   * answer, and (x - 1) (x + 2) != 0 is x != -2 && x != 1).  This case was
-   * once "decline", pinning an engine that could not yet decide an
-   * inequation; Reduce now complements the equation's solution set, and the
-   * answer is verified here like any other. *)
+   * of p(x) != 0 is C minus the finitely many roots of p, which Reduce spells
+   * with the squarefree polynomial, b(x) != 0 (so x != 0 is itself the
+   * reduced answer).  This case was once "decline", pinning an engine that
+   * could not yet decide an inequation; the answer is verified here like any
+   * other. *)
   {"cx-neq",             x != 0,                           x,       Automatic, "solved"},
   {"cx-neq-poly",        (x - 1) (x + 2) != 0,             x,       Automatic, "solved"},
+
+  (* ---- Boolean combinations of univariate polynomial (in)equations over the
+   *      Complexes (reduce_cxbool.c): a gcd-free basis of the atoms'
+   *      squarefree parts, the formula evaluated on each element and at a
+   *      generic point; the answer is a disjunction of x == r or the generic
+   *      set minus finitely many roots, b_1 b_2 ... != 0 ---- *)
+  {"cxb-ne-ne",          x != 0 && x != 1,                 x,       Automatic, "solved"},
+  {"cxb-taut",           x != 0 || x == 0,                 x,       Automatic, True},
+  {"cxb-contra",         x != 0 && x == 0,                 x,       Automatic, False},
+  {"cxb-ne-three",       x != 1 && x != 0 && x != 2,       x,       Automatic, "solved"},
+  {"cxb-eq-and-ne",      x^2 == 1 && x != 1,               x,       Automatic, "solved"},
+  {"cxb-not-or",         !(x == 0 || x^2 == 4),            x,       Automatic, "solved"},
+  {"cxb-implies",        Implies[x == 0, x == 1],          x,       Automatic, "solved"},
+  {"cxb-xor",            Xor[x == 1, x^2 == 1],            x,       Automatic, "solved"},
+  {"cxb-xor-false",      Xor[x == 0, x^2 == 0],            x,       Automatic, False},
+  {"cxb-equivalent",     Equivalent[x == 0, x == 1],       x,       Automatic, "solved"},
+  {"cxb-shared-root",    x^2 - 1 != 0 && x^3 - 1 != 0,     x,       Automatic, "solved"},
+  {"cxb-gaussian",       x^2 + 1 != 0 && x != I,           x,       Automatic, "solved"},
+  {"cxb-surd",           x^2 - 2 == 0 && x != Sqrt[2],     x,       Automatic, "solved"},
+  {"cxb-cube-roots",     x^3 == 1 && x != 1,               x,       Automatic, "solved"},
+  {"cxb-eq-union",       x == 2 || x == I || x == -1 || x^2 == -2, x, Automatic, "solved"},
+  {"cxb-double-root",    x^2 - 2 x + 1 != 0 && x != 3,     x,       Automatic, "solved"},
+  {"cxb-transc-coeff",   x != 0 && x != 1 && x != E,       x,       Automatic, "solved"},
+  {"cxb-nested",         x != 2 && (x == 3 || x != 5),     x,       Automatic, "solved"},
+  {"cxb-explicit-dom",   x != 0 && x != 1,                 x,       Complexes, "solved"},
+  {"cxb-list",           {x != 0, x != 1},                 x,       Automatic, "solved"},
+  (* a parameter conjunct is carried through as a condition *)
+  {"cxb-param-and",      x != 0 && x != 1 && y == 2,       x,       Automatic, "solved"},
+  {"cxb-param-or",       x != 0 || y == 2,                 x,       Automatic, "solved"},
   (* a parameter equation inside a zero-dimensional conjunct (reduce_zerodim)
    * is a condition, not an unsolvable equation (was False) *)
   {"zdim-param-cond",    x^2 == 1 && z^2 == 4 && y == 2,  {x, z},  Automatic, "solved"},

@@ -27,6 +27,7 @@
 #include "reduce_zerodim.h"
 #include "reduce_companions.h"
 #include "reduce_trigregion.h"
+#include "reduce_cxbool.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1217,7 +1218,16 @@ Expr* builtin_reduce(Expr* res) {
         }
     }
     mth_msg_ifun_suppress_push();
-    Expr* out = reduce_impl(res);
+    Expr* out = NULL;
+    /* A Boolean combination of univariate polynomial (in)equations over the
+     * Complexes: the gcd-free-basis decision procedure (reduce_cxbool.h). */
+    if (res && res->type == EXPR_FUNCTION
+        && (res->data.function.arg_count == 2
+            || (res->data.function.arg_count == 3
+                && is_sym(res->data.function.args[2], SYM_Complexes)))
+        && !reduce_is_domain_symbol(res->data.function.args[1]))
+        out = reduce_cx_boolean(res->data.function.args[0], res->data.function.args[1]);
+    if (!out) out = reduce_impl(res);
     if (!out) out = reduce_fallbacks(res);
     mth_msg_ifun_suppress_pop();
     return out;
@@ -1293,6 +1303,10 @@ static Expr* reduce_impl(Expr* res) {
      * reachable from here; expr_copy is a refcount bump, so freeing it only
      * drops this reference.  Mirrors reduce_int.c's (n==1 ? parts[0] : And) idiom. */
     Expr* owned_list = NULL;
+    if (is_head(expr, SYM_List) && expr->data.function.arg_count == 0) {
+        expr_free(owned_vars);           /* the empty conjunction */
+        return expr_new_symbol(SYM_True);
+    }
     if (is_head(expr, SYM_List) && expr->data.function.arg_count >= 1) {
         size_t nl = expr->data.function.arg_count;
         Expr** parts = malloc(nl * sizeof(Expr*));

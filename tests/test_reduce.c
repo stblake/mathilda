@@ -190,6 +190,38 @@ static void test_equations(void) {
              "And[Equal[a, 0], Equal[b, 0], Equal[c, 0]]]");
 }
 
+/* A Boolean combination of univariate polynomial (in)equations over the
+ * Complexes (reduce_cxbool.c): the gcd-free basis of the atoms' squarefree
+ * parts, the formula evaluated on each basis element and at a generic point.
+ * A generically false formula is a disjunction of x == r in canonical order;
+ * a generically true one is the generic set minus the exceptional roots,
+ * b_1 b_2 ... != 0.  These declined before. */
+static void test_complex_boolean(void) {
+    run_test("Reduce[x != 0 && x != 1, x]", "Unequal[Times[Plus[-1, x], x], 0]");
+    run_test("Reduce[x != 0 || x == 0, x]", "True");
+    run_test("Reduce[x != 0 && x == 0, x]", "False");
+    run_test("Reduce[x^2 == 1 && x != 1, x]", "Equal[x, -1]");
+    run_test("Reduce[!(x == 0 || x^2 == 4), x]", "Unequal[Times[x, Plus[-4, Power[x, 2]]], 0]");
+    run_test("Reduce[Implies[x == 0, x == 1], x]", "Unequal[x, 0]");
+    run_test("Reduce[Xor[x == 1, x^2 == 1], x]", "Equal[x, -1]");
+    /* a root shared by two atoms splits the basis: x^2 - 1, x^3 - 1 */
+    run_test("Reduce[x^2 - 1 != 0 && x^3 - 1 != 0, x]", "Unequal[Times[Plus[-1, x], Plus[1, x], Plus[1, x, Power[x, 2]]], 0]");
+    /* the gcd runs over the coefficient field: x^2 + 1 and x - I */
+    run_test("Reduce[x^2 + 1 != 0 && x != I, x]", "Unequal[Times[Plus[Complex[0, -1], x], Plus[Complex[0, 1], x]], 0]");
+    run_test("Reduce[x^3 != x, x]", "Unequal[Times[x, Plus[-1, Power[x, 2]]], 0]");
+    run_test("Reduce[x != 1/2 && x != -3, x]", "Unequal[Times[Plus[3, x], Plus[-1, Times[2, x]]], 0]");
+    run_test("Reduce[x == 2 || x == I || x == -1 || x == 1/2, x]", "Or[Equal[x, -1], Equal[x, Complex[0, 1]], Equal[x, Rational[1, 2]], Equal[x, 2]]");
+    run_test("Reduce[x^3 == 1 && x != 1, x]", "Or[Equal[x, Times[-1, Power[-1, Rational[1, 3]]]], Equal[x, Power[-1, Rational[2, 3]]]]");
+    /* a transcendental coefficient: coprimality certified by a resultant */
+    run_test("Reduce[x != 0 && x != E, x]", "Unequal[Times[x, Plus[Times[-1, E], x]], 0]");
+    run_test("Reduce[{x != 0, x != 1}, x]", "Unequal[Times[Plus[-1, x], x], 0]");
+    /* x-free conjuncts / disjuncts are a parameter condition (x != 0 &&
+     * y == 2 was False) */
+    run_test("Reduce[x != 0 && x != 1 && y == 2, x]", "And[Equal[y, 2], Unequal[Times[Plus[-1, x], x], 0]]");
+    run_test("Reduce[x != 0 || y == 2, x]", "Or[Equal[y, 2], Unequal[x, 0]]");
+    run_test("Reduce[{}]", "True");
+}
+
 /* A parameter atom (free of the variables) in a zero-dimensional conjunct is
  * a condition on the branch, not an equation to solve: handed to Solve it made
  * the system inconsistent, and Reduce answered False. */
@@ -207,7 +239,7 @@ static void test_equations_decline(void) {
     /* !=  in one variable over Complexes: the complement of the finitely many
      * points of the equation (audit Reduce#1). */
     run_test("Reduce[x != 0, x]", "Unequal[x, 0]");
-    run_test("Reduce[x^2 != 4, x]", "And[Unequal[x, -2], Unequal[x, 2]]");
+    run_test("Reduce[x^2 != 4, x]", "Unequal[Plus[-4, Power[x, 2]], 0]");
     /* A nonlinear conjunction / disjunction of equations is a zero-dimensional
      * system: the linear engine declines and reduce_zerodim solves it exactly.
      * (x^2==4 && x^3==8 has the single common root 2; the Or unions its cases.) */
@@ -573,7 +605,7 @@ static void test_inequality_defaults_reals(void) {
     run_test("Reduce[x^2 == 4, x]", "Or[Equal[x, -2], Equal[x, 2]]");
     /* Unequal (!=) is meaningful over Complexes, so it does NOT force Reals:
      * this stays on the Complexes path (the complement of x == 1). */
-    run_test("Reduce[x != 1, x]", "Unequal[x, 1]");
+    run_test("Reduce[x != 1, x]", "Unequal[Plus[-1, x], 0]");
 }
 
 /* ------------------------------------------------------------------ *
@@ -1904,6 +1936,7 @@ int main(void) {
     TEST(test_decides_false);
     TEST(test_equations);
     TEST(test_equations_decline);
+    TEST(test_complex_boolean);
     TEST(test_zerodim_parameter_atoms);
     TEST(test_domain_and_inferred_vars);
     TEST(test_timeconstrained_preempt);
