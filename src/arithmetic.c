@@ -576,6 +576,24 @@ bool is_indeterminate_sym(Expr* e) {
     return e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Indeterminate;
 }
 
+bool expr_is_numeric_zero(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER) return e->data.integer == 0;
+    if (e->type == EXPR_REAL) return e->data.real == 0.0;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return mpfr_zero_p(e->data.mpfr) != 0;
+#endif
+    return false;
+}
+
+bool expr_is_zero_base_power(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_Power
+        && e->data.function.arg_count == 2
+        && expr_is_numeric_zero(e->data.function.args[0])
+        && !expr_is_numeric_like(e->data.function.args[1]);
+}
+
 int expr_numeric_sign(Expr* e) {
     if (!e) return 0;
     if (e->type == EXPR_INTEGER) {

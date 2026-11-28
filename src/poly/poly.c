@@ -140,7 +140,11 @@ static void decompose_to_bp(Expr* e, BPList* l) {
             for (size_t i = 0; i < e->data.function.arg_count; i++) decompose_to_bp(e->data.function.args[i], l);
             return;
         }
-        if (head == SYM_Power && e->data.function.arg_count == 2) {
+        /* b^(n + t) splits into b^n b^t only for b != 0: 0^(1 - a) is
+         * not 0 0^(-a) (arithmetic.h), so it is one opaque factor;
+         * Collect[0^(1 - a) + c, c] dropped it and gave c. */
+        if (head == SYM_Power && e->data.function.arg_count == 2 &&
+            !expr_is_zero_base_power(e)) {
             Expr* base = e->data.function.args[0];
             Expr* exp = e->data.function.args[1];
             if (exp->type == EXPR_INTEGER || is_rational(exp, NULL, NULL)) {

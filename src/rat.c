@@ -115,6 +115,14 @@ void extract_num_den(Expr* expr, Expr** num_out, Expr** den_out) {
         return;
     }
 
+    /* A zero-based power with a symbolic exponent is one atom of the
+     * numerator: 0^(1 - a) is not 0^1 / 0^a (arithmetic.h). */
+    if (expr_is_zero_base_power(expr)) {
+        *num_out = expr_copy(expr);
+        *den_out = expr_new_integer(1);
+        return;
+    }
+
     if (expr->type == EXPR_FUNCTION && expr->data.function.head->type == EXPR_SYMBOL && (expr->data.function.head->data.symbol.name == SYM_Power || expr->data.function.head->data.symbol.name == SYM_Exp)) {
         bool is_exp = expr->data.function.head->data.symbol.name == SYM_Exp;
         Expr* base = is_exp ? expr_new_symbol(SYM_E) : expr->data.function.args[0];

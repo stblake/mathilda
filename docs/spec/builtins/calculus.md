@@ -35,6 +35,11 @@ Partial derivative.
   `x` and every limit is free of `x`; with an `x`-dependent limit the `D` stays
   unevaluated (the bound index is never leaked into the result).
 - `D[f, {x, n}, {y, m}, ...]` -- mixed multiple partial derivative.
+- **A power with a constant base** is `a^b Log[a] D[b, x]`, never
+  `a^(b - 1) (a Log[a] D[b, x])`: the factorisation `a a^(b - 1) = a^b` fails for
+  `a = 0`, where `D[0^p, p]` was `Indeterminate` (it is `-(0^p Infinity)`), and
+  leaves an unmerged `(-1)^(-1 + x)` for a negative or complex base
+  (`D[(-1)^x, x]` is `I (-1)^x Pi`).
 - **Products that are not `Times`** (v0.6134). `Dot`, `NonCommutativeMultiply` and `Cross`
   are differentiated by the product rule with the factor order kept, as in the reference:
   `D[a[x] . b[x], x]` is `a[x] . b'[x] + a'[x] . b[x]`, and a factor free of `x`

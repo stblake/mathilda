@@ -424,6 +424,15 @@ void test_number_content_leak_free() {
     assert_eval_leak_free("NRoots[x^3/3 - x/7 + 1/5 == 0, x]");
 }
 
+/* A power of zero with a symbolic exponent is one factor, never split over
+ * its exponent (0^(1 - a) is not 0 0^(-a)): Collect[0^(1 - a) + c, c] was c. */
+static void test_collect_zero_base_power(void) {
+    assert_eval_eq("Collect[0^(1 - a) + c, c] === 0^(1 - a) + c", "True", 0);
+    assert_eval_eq("Collect[0^(1 - a) x + c x + 0^(1 - a), x] === 0^(1 - a) + (0^(1 - a) + c) x", "True", 0);
+    assert_eval_eq("Coefficient[0^(1 - a) + c, c, 0] === 0^(1 - a)", "True", 0);
+    assert_eval_eq("Collect[0^(1 + p) x + x, x] === (1 + 0^(1 + p)) x", "True", 0);
+}
+
 int main() {
     setbuf(stdout, NULL);
     printf("Starting poly_tests\n");
@@ -445,6 +454,7 @@ int main() {
     TEST(test_polynomial_div_rem);
     TEST(test_polynomial_div_rem_algebraic);
     TEST(test_collect);
+    TEST(test_collect_zero_base_power);
     TEST(test_coefficientlist);
     TEST(test_decompose);
     TEST(test_hornerform);

@@ -3564,7 +3564,74 @@ static bool zt_elliptic_pretest(const Expr* e, const struct AssumeCtx* ctx) {
  * normalisation is value-preserving, so the verdict is unchanged; it only spares
  * the numeric ladder the tiny*huge cancellation of a same-base exponential
  * product split across summands. */
+/* ------------------------------------------------------------------ *
+ *  Zero-based powers as independent quantities.                       *
+ *                                                                     *
+ *  0^p with a non-numeric exponent is 0, ComplexInfinity or            *
+ *  Indeterminate as Re p is positive, negative or zero: constant on    *
+ *  each half-plane, so it is not analytic in the symbols of p, and     *
+ *  sampling them proves nothing.  The sampler drew points with         *
+ *  Re(1 - a) > 0, read 0^(1 - a) as 0 at every one, and                *
+ *  PossibleZeroQ[0^(1 - a)] was True -- so Simplify[0^(1 - a)/(a - 1)] *
+ *  dropped the term and gave 0.  Each distinct zero-based power is     *
+ *  therefore replaced by a fresh symbol before deciding, the reading   *
+ *  the rational-function engines give it (arithmetic.h,                *
+ *  expr_is_zero_base_power): 0^(1 - a) - 0^(1 - a) is still zero, and  *
+ *  0^(1 - a) alone is not.                                             *
+ * ------------------------------------------------------------------ */
+
+typedef struct { Expr** from; Expr** to; size_t n, cap; } ZtZeroPowers;
+
+/* Owned copy of `e` with every zero-based power replaced; NULL if none. */
+static Expr* zt_abstract_zero_powers_rec(const Expr* e, ZtZeroPowers* t) {
+    if (e->type != EXPR_FUNCTION) return NULL;
+    if (expr_is_zero_base_power(e)) {
+        for (size_t i = 0; i < t->n; i++)
+            if (expr_eq(t->from[i], (Expr*)e)) return expr_copy(t->to[i]);
+        if (t->n == t->cap) {
+            t->cap = t->cap ? 2 * t->cap : 4;
+            t->from = (Expr**)realloc(t->from, t->cap * sizeof(Expr*));
+            t->to = (Expr**)realloc(t->to, t->cap * sizeof(Expr*));
+        }
+        char name[64];
+        snprintf(name, sizeof name, "ZeroTest`Private`zeropower%zu", t->n + 1);
+        t->from[t->n] = expr_copy((Expr*)e);
+        t->to[t->n] = expr_new_symbol(intern_symbol(name));
+        t->n++;
+        return expr_copy(t->to[t->n - 1]);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** args = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = zt_abstract_zero_powers_rec(e->data.function.args[i], t);
+        if (r && !args) {
+            args = (Expr**)malloc(sizeof(Expr*) * n);
+            for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
+        }
+        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+    }
+    if (!args) return NULL;
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
+    free(args);
+    return out;
+}
+
+static Expr* zt_abstract_zero_powers(const Expr* e) {
+    ZtZeroPowers t = { NULL, NULL, 0, 0 };
+    Expr* r = zt_abstract_zero_powers_rec(e, &t);
+    for (size_t i = 0; i < t.n; i++) { expr_free(t.from[i]); expr_free(t.to[i]); }
+    free(t.from);
+    free(t.to);
+    return r ? eval_and_free(r) : NULL;
+}
+
 ZeroTestResult zero_test_decide(const Expr* e) {
+    Expr* zp = zt_abstract_zero_powers(e);
+    if (zp) {
+        ZeroTestResult rz = zero_test_decide(zp);
+        expr_free(zp);
+        return rz;
+    }
     if (zt_elliptic_pretest(e, NULL)) return ZERO_TEST_TRUE;
     Expr* norm = zt_normalize_exp_kernels(e);
     ZeroTestResult r = zt_decide_core(norm ? norm : e);
@@ -3616,6 +3683,14 @@ static ZeroTestResult zt_decide_assuming_core(const Expr* e, const struct Assume
 ZeroTestResult zero_test_decide_assuming(const Expr* e, const struct AssumeCtx* ctx) {
     /* No usable assumptions → the legacy path, byte-for-byte. */
     if (!ctx || ctx->count == 0) return zero_test_decide(e);
+    {
+        Expr* zp = zt_abstract_zero_powers(e);
+        if (zp) {
+            ZeroTestResult rz = zero_test_decide_assuming(zp, ctx);
+            expr_free(zp);
+            return rz;
+        }
+    }
     if (zt_elliptic_pretest(e, ctx)) return ZERO_TEST_TRUE;
     Expr* norm = zt_normalize_exp_kernels(e);
     ZeroTestResult r = zt_decide_assuming_core(norm ? norm : e, ctx);

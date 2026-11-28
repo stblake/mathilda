@@ -74,10 +74,14 @@ static void term_coeff(const Expr* term, Expr** c, Expr** m) {
     *m = expr_copy((Expr*)term);
 }
 
+/* b^(n + k t) = b^n (b^t)^k is an identity only for b != 0: splitting
+ * 0^(1 - a) gave 0 0^(-a) = 0, so Together[0^(1 - a)/(a - 1) + c] was c.  A
+ * zero-based power stays whole (expr_is_zero_base_power, arithmetic.h). */
 /* b^p rewritten over generators, or NULL when p has nothing to split.  With
  * `all`, a power that is already a generator (x^e) maps to its symbol too, so
  * it meets the split ones: x^(2 + e) - x^e is x^2 K - K. */
 static Expr* split_power(const Expr* b, const Expr* p, ExpSplitTab* t, bool all) {
+    if (expr_is_numeric_zero(b)) return NULL;
     size_t nt = is_head(p, SYM_Plus) ? p->data.function.arg_count : 1;
     Expr* const* terms = is_head(p, SYM_Plus) ? p->data.function.args : (Expr* const*)&p;
     size_t nsym = 0;

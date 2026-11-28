@@ -953,6 +953,19 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
                 return mk_fnN_adopt("Times", factors, 3);
             }
 
+            /* A constant base: a^b Log[a] b', with no a^(b - 1) a.  That
+             * factorisation is a^b only for a != 0 (arithmetic.h,
+             * expr_is_zero_base_power), and D[0^p, p] came out 0^(-1 + p)
+             * (0 Log[0]) = Indeterminate; it is 0^p Log[0] = -0^p Infinity. */
+            if (is_lit_zero(da)) {
+                expr_free(da);
+                Expr** factors = malloc(sizeof(Expr*) * 3);
+                factors[0] = mk_fn2("Power", expr_copy(a), expr_copy(b));
+                factors[1] = mk_fn1("Log", expr_copy(a));
+                factors[2] = db;
+                return mk_fnN_adopt("Times", factors, 3);
+            }
+
             Expr* bm1 = mk_fn2("Plus", expr_copy(b), mk_int(-1));
             Expr* f_pow = mk_fn2("Power", expr_copy(a), bm1);
             Expr* t1 = mk_fn2("Times", expr_copy(b), da);

@@ -1745,6 +1745,20 @@ static void test_elliptic_atoms_pretest(void) {
     assert_pzq("PossibleZeroQ[EllipticE[ArcSin[x], m] (Sqrt[x]^2 - x)]", "True");
 }
 
+/* 0^p is constant on each half-plane of p (0, ComplexInfinity, Indeterminate),
+ * so sampling p proves nothing: the sampler drew Re(1 - a) > 0 and read
+ * 0^(1 - a) as 0.  Each zero-based power is an independent quantity. */
+static void test_zero_base_power_is_independent(void) {
+    assert_pzq("PossibleZeroQ[0^(1 - a)]", "False");
+    assert_pzq("PossibleZeroQ[0^p]", "False");
+    assert_pzq("PossibleZeroQ[0^(1 - a)/(a - 1)]", "False");
+    assert_pzq("PossibleZeroQ[0^(1 - a) - 0^(1 - a)]", "True");
+    assert_pzq("PossibleZeroQ[0^p (1 + x) - 0^p x - 0^p]", "True");
+    assert_pzq("Simplify[0^(1 - a)/(a - 1) + c] === 0^(1 - a)/(-1 + a) + c", "True");
+    assert_pzq("Simplify[0^(1 - a) + c] === 0^(1 - a) + c", "True");
+    assert_pzq("Simplify[0^(-1 + a) + x] === 0^(-1 + a) + x", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1967,6 +1981,7 @@ int main(void) {
     TEST(test_elliptic_atoms_pretest);
     TEST(test_list_is_not_an_atom);
     TEST(test_parameter_lists_are_sampled);
+    TEST(test_zero_base_power_is_independent);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
 #endif

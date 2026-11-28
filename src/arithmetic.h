@@ -51,6 +51,17 @@ bool is_neg_infinity_form(Expr* e);
 // Returns +1, -1, 0 for known signs; 0 for non-numeric or ambiguous.
 int  expr_numeric_sign(Expr* e);
 
+/* A numeric zero: Integer 0, Real 0., or an MPFR zero. */
+bool expr_is_numeric_zero(const Expr* e);
+
+/* Power[z, p] with z a numeric zero and p non-numeric (0^(1 - a), 0^p).  Its
+ * value is 0, ComplexInfinity or Indeterminate as Re p is positive, negative
+ * or zero, so none of the power laws that hold for a nonzero base apply:
+ * 0^(n + t) is not 0^n 0^t (which collapses to 0 or ComplexInfinity), nor
+ * 0^n / 0^(-t).  The rational-function engines take such a power as one
+ * opaque atom: whole in the numerator, never split over its exponent. */
+bool expr_is_zero_base_power(const Expr* e);
+
 /* expr_is_superficially_negative:
  * True if `e` can be cheaply rewritten with its sign flipped. Handles:
  *   - negative Integer/Real/Rational[-n, d]

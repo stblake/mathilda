@@ -411,6 +411,16 @@ static void test_builtin_symbol_derivative(void) {
     check("GaussianQuadratureError[5, Exp, 0, 1]", "Times[Rational[1, 2534876467200], Exp]");
 }
 
+/* A constant base differentiates as a^b Log[a] b', without the a^(b - 1) a
+ * factorisation that is a^b only for a != 0: D[0^p, p] was Indeterminate. */
+static void test_constant_base_power(void) {
+    check("D[0^p, p] === -(0^p Infinity)", "True");
+    check("D[0^(1 - a), a] === 0^(1 - a) Infinity", "True");
+    check("D[c^(1 - x), x] === -(c^(1 - x) Log[c])", "True");
+    check("D[2^x, x] === 2^x Log[2]", "True");
+    check("D[x^x, x] === x^(-1 + x) (x + x Log[x])", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -432,6 +442,7 @@ int main(void) {
     TEST(test_undifferentiable_subexpression);
     TEST(test_d_through_sum);
     TEST(test_builtin_applied_derivative);
+    TEST(test_constant_base_power);
 
     printf("All derivative tests passed.\n");
     return 0;

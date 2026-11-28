@@ -14,6 +14,7 @@ Gives the numerator of an expression.
 - `Protected`, `Listable`.
 - Picks out terms which do not have superficially negative exponents.
 - Can be used on rational and complex numbers.
+- A power of zero with a symbolic exponent is one atom of the numerator, never split over its exponent: `Numerator[0^(1 - a)]` is `0^(1 - a)` and `Denominator[0^(1 - a)]` is `1` (`0^(1 - a)` is not `0/0^a`). `Together`, `Cancel`, `Factor` and the other rational-function heads read it the same way: `Together[0^(1 - a)/(a - 1) + c]` is `(0^(1 - a) - c + a c)/(-1 + a)`.
 
 ```mathematica
 In[1]:= Numerator[(x-1)(x-2)/(x-3)^2]
@@ -35,6 +36,7 @@ Gives the denominator of an expression.
 - `Protected`, `Listable`.
 - Picks out terms which have superficially negative exponents.
 - Can be used on rational and complex numbers.
+- A power of zero with a symbolic exponent stays whole in the numerator (see `Numerator`).
 
 ```mathematica
 In[1]:= Denominator[(x-1)(x-2)/(x-3)^2]

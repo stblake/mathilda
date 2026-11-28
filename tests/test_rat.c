@@ -273,6 +273,27 @@ void test_cancel_rational_exponent_generator() {
              "Plus[Power[y, Power[Plus[-1, a], -1]], Times[a, Power[y, Power[Plus[-1, a], -1]]]]");
 }
 
+/* 0^p with a symbolic exponent is 0, ComplexInfinity or Indeterminate as
+ * Re p is positive, negative or zero, so b^(n + t) = b^n b^t (and
+ * b^(n - t) = b^n / b^t) does not hold for b = 0: it is one opaque atom of the
+ * numerator.  Splitting 0^(1 - a) as 0/0^a or 0 0^(-a) made it 0, and
+ * Together[0^(1 - a)/(a - 1) + c] was c. */
+static void test_zero_base_power_atom(void) {
+    assert_eval_eq("Together[0^(1 - a)/(a - 1) + c] === (0^(1 - a) - c + a c)/(-1 + a)", "True", 0);
+    assert_eval_eq("Together[0^(1 - a) + 0^(2 - a)] === 0^(1 - a) + 0^(2 - a)", "True", 0);
+    assert_eval_eq("Together[0^(1 - a) y] === 0^(1 - a) y", "True", 0);
+    assert_eval_eq("Cancel[0^(1 - a) x/x] === 0^(1 - a)", "True", 0);
+    assert_eval_eq("Cancel[0^(1 - a)] === 0^(1 - a)", "True", 0);
+    assert_eval_eq("Cancel[(0^(1 - a) x - 0^(1 - a))/(x - 1)] === 0^(1 - a)", "True", 0);
+    assert_eval_eq("{Numerator[0^(1 - a)], Denominator[0^(1 - a)]} === {0^(1 - a), 1}", "True", 0);
+    assert_eval_eq("{Numerator[0^(-a)], Denominator[0^(-a)]} === {0^(-a), 1}", "True", 0);
+    assert_eval_eq("Factor[0^(1 - a) x + 0^(1 - a)] === 0^(1 - a) (1 + x)", "True", 0);
+    assert_eval_eq("Apart[0^(1 - a)/(x^2 - 1), x] === 0^(1 - a)/(2 (-1 + x)) - 0^(1 - a)/(2 (1 + x))", "True", 0);
+    /* a nonzero base still splits */
+    assert_eval_eq("{Numerator[x^(1 - a)], Denominator[x^(1 - a)]} === {x, x^a}", "True", 0);
+    assert_eval_eq("Together[2 x^(-2 e) - 2 x x^(-1 - 2 e)]", "0", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -291,6 +312,7 @@ int main() {
     TEST(test_together_no_denominator_kernels);
     TEST(test_cancel_flattened_radicand);
     TEST(test_cancel_rational_exponent_generator);
+    TEST(test_zero_base_power_atom);
     printf("All rat tests passed!\n");
 
     return 0;
