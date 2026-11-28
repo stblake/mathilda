@@ -1447,6 +1447,40 @@ static void test_number_field_long_chain_log_part(void) {
            " FreeQ[P, Integrate] && PossibleZeroQ[D[P, u] - h]], 5, False]", "True");
 }
 
+/* Review F18: a piece whose residue factor the shape dispatch cannot close
+ * keeps its other pairs' real forms and takes the RootSum over its own
+ * residue factor -- the smallest field -- not the RootSum over the roots of
+ * the piece's denominator (or a complex-radical expansion of it). */
+static void test_smallest_field_log_part(void) {
+    /* x^7 + 1: the sextic piece's residues -a/7 lie in Q(zeta_14); its
+     * RootSum is over their own sextic, with Log[x + #1] arguments */
+    run_eq("Integrate[1/(x^7 + 1), x]",
+           "1/7 Log[1 + x] + 1/7 RootSum[1 + #1 + #1^2 + #1^3 + #1^4 + #1^5 + #1^6 &, Log[x + #1] #1 &]");
+    assert_integral_correct("1/(x^7 + 1)");
+    assert_integral_correct("x/(x^7 + 1)");
+    /* a quartic residue factor beside a closed ArcTan pair: 1065 leaves of
+     * complex radicals before */
+    run_eq("Integrate[(x^3 + 2)/(x^6 - 3 x^4 + 3 x^2 + 7), x]",
+           "1/6 ArcTan[x] - 1/24 Log[1 + x^2] + 1/12 RootSum[439 - 404 #1 + 404 #1^2 - 112 #1^3 + 112 #1^4 &, "
+           "Log[13435 + 8178 x - 9804 #1 + 6160 #1^2 - 5656 #1^3] #1 &]");
+    assert_integral_correct("(x^3 + 2)/(x^6 - 3 x^4 + 3 x^2 + 7)");
+    /* a single residue factor of the denominator's own degree: the field is
+     * the same, and the denominator's RootSum is the shorter spelling */
+    run_eq("Integrate[1/(x^3 + x + 1), x]", "RootSum[1 + #1 + #1^3 &, Log[x - #1]/(1 + 3 #1^2) &]");
+    /* roots with quadratic-surd real and imaginary parts that no dispatch
+     * shape covers (a quartic split over Q(Sqrt[5])): the real ArcTan/Log
+     * form of Bronstein's LogToReal */
+    run_eq("FreeQ[Integrate[(4 - 4 x + 4 x^2 - 4 x^3)/(x^4 - 2 x^3 + 6 x^2 + 10 x + 5), x], RootSum]",
+           "True");
+    run_eq("PossibleZeroQ[D[Integrate[(4 - 4 x + 4 x^2 - 4 x^3)/(x^4 - 2 x^3 + 6 x^2 + 10 x + 5), x], x]"
+           " - (4 - 4 x + 4 x^2 - 4 x^3)/(x^4 - 2 x^3 + 6 x^2 + 10 x + 5)]", "True");
+    /* the real form of the Phi_5 piece is kept */
+    run_eq("FreeQ[Integrate[(1 - x^2)/((x + 3) (x^4 + x^3 + x^2 + x + 1)), x], RootSum]", "True");
+    /* nested quadratic surds: Cancel cannot see the zero, PossibleZeroQ can */
+    run_eq("PossibleZeroQ[D[Integrate[(1 - x^2)/((x + 3) (x^4 + x^3 + x^2 + x + 1)), x], x]"
+           " - (1 - x^2)/((x + 3) (x^4 + x^3 + x^2 + x + 1))]", "True");
+}
+
 /* Sqrt of a squared real algebraic coefficient: (r^2)^(1/2) = |r| for a real
  * r of certified sign, so the ArcTan coefficient of 1/(x^2 + r^2) is 1/r and
  * not Sqrt[Root[...]^-2]. */
@@ -1542,6 +1576,7 @@ int main(void) {
     TEST(test_bronstein_log_to_real);
     TEST(test_realform_complex_field_branch_safe);
     TEST(test_number_field_long_chain_log_part);
+    TEST(test_smallest_field_log_part);
     TEST(test_root_coefficient_sqrt_of_square);
 
     printf("All Phase 1-7 (full BronsteinRational pipeline) tests passed!\n");

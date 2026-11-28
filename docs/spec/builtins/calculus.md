@@ -2236,6 +2236,27 @@ monotonically down.
     declines (to `"Rioboo"`) for a residue factor of degree above 6 or with
     coefficients past 256 bits, where exact root arithmetic cannot be
     interrupted; Automatic's radical form is tried only up to degree 4.
+    **Smallest field.** Under `"Rioboo"` / Automatic the residue pairs
+    `(Q_i, S_i)` of a piece are closed one at a time: the shape dispatch, the
+    linear closer, then Bronstein's LogToReal when every coefficient of the
+    real form is rational or a quadratic surd (the roots of Q_i in radicals of
+    degree at most 2: `(4 - 4 x + 4 x^2 - 4 x^3)/(x^4 - 2 x^3 + 6 x^2 + 10 x +
+    5)`, a quartic split over Q(Sqrt[5]) with no dispatch shape, comes out in
+    `Sqrt[5]` ArcTans and Logs), and otherwise the
+    pair's own `RootSum[Q_i, # Log[S_i] &]`.  Cubic and quartic formulas
+    (Cardano, Ferrari) and the trigonometric forms of cyclotomic roots are
+    not used: `1/(x^3 + x + 1)` in Cardano radicals is 320 leaves against the
+    RootSum's 29.  One pair left as a RootSum no longer sends
+    the whole piece to the RootSum over the roots of its denominator:
+    `Integrate[1/(x^7 + 1), x]` is `1/7 Log[1 + x] + 1/7 RootSum[1 + #1 + ... +
+    #1^6 &, Log[x + #1] #1 &]`, and `(x^3 + 2)/(x^6 - 3 x^4 + 3 x^2 + 7)` keeps
+    its `ArcTan[x]` beside a RootSum over its quartic residue factor (73
+    leaves; 1065 of complex radicals before).  When the piece is one residue
+    factor of the denominator's own degree the two fields coincide, and the
+    shorter spelling is kept (`1/(x^3 + x + 1)` stays `RootSum[1 + #1 + #1^3 &,
+    Log[x - #1]/(1 + 3 #1^2) &]`); a real elementary form of the denominator's
+    RootSum (the palindromic quartic) is asked for first and preferred to a
+    RootSum, at the cost that fallback always had.
     `Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, Method ->
     {"BronsteinRational", "LogPart" -> "Czichowski", "RealForm" -> None}]` is
     `-I/2 Log[2 I - 3 x - I x^2 + x^3] + I/2 Log[-2 I - 3 x + I x^2 + x^3]`
