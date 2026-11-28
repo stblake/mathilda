@@ -330,11 +330,51 @@ static void test_message_head(void) {
     free(s);
 }
 
+/* Alternating factors are multiplied in consecutive pairs, whose signs are
+ * fixed: NProduct[1 + (-1)^k/k, {k, 2, Infinity}] was 1.0249, and the pairs
+ * (1 + 1/(2m))(1 - 1/(2m + 1)) are exactly 1.  The reference values are
+ * derived by pairing: prod (1 + 1/(4m^2)) = Sinh[Pi/2]/(Pi/2) and
+ * prod_(n odd >= 3) (1 - 1/n^2) = Pi/4; prod (4m - 1)^2/((4m - 2) 4m) =
+ * Gamma[1/2] Gamma[1]/Gamma[3/4]^2. */
+static void test_alternating_pairs(void) {
+    ASSERT_CLOSE("Check[NProduct[1 + (-1)^k/k, {k, 2, Infinity}], \"msg\"]", "1", 1e-14);
+    ASSERT_CLOSE("Check[NProduct[1 + (-1)^k/k^2, {k, 2, Infinity}], \"msg\"]",
+                 "Sinh[Pi/2]/2", 1e-14);
+    ASSERT_CLOSE("Check[NProduct[1 + (-1)^(k + 1)/(2 k), {k, 1, Infinity}], \"msg\"]",
+                 "Sqrt[Pi]/Gamma[3/4]^2", 1e-13);
+    ASSERT_CLOSE("Check[NProduct[1 + (-1)^k/k^2, {k, 2, Infinity}, WorkingPrecision -> 30], \"msg\"]",
+                 "N[Sinh[Pi/2]/2, 40]", 1e-25);
+    /* still 0 when Sum g^2 diverges */
+    ASSERT_CLOSE("Check[NProduct[1 + (-1)^k/Sqrt[k], {k, 2, Infinity}], \"msg\"]", "0", 1e-14);
+}
+
+/* The term test: a factor that does not tend to 1 makes the product diverge
+ * (NProduct[(-1)^k 2] was a meaningless number with only NProduct::accgl). */
+static void test_term_test(void) {
+    char* s = eval_str("Quiet[Check[NProduct[(-1)^k 2, {k, 1, Infinity}], \"msg\", NProduct::div]]");
+    ASSERT_STR_EQ(s, "\"msg\"");
+    free(s);
+    s = eval_str("Quiet[NProduct[(-1)^k 2, {k, 1, Infinity}]]");
+    ASSERT_STR_EQ(s, "ComplexInfinity");
+    free(s);
+    /* factors -> +-1 alternately: no limit, unevaluated with NProduct::div */
+    s = eval_str("Quiet[Check[NProduct[(-1)^k (1 + 1/k^2), {k, 1, Infinity}], \"msg\", NProduct::div]]");
+    ASSERT_STR_EQ(s, "\"msg\"");
+    free(s);
+    s = eval_str("Quiet[Head[NProduct[(-1)^k, {k, 1, Infinity}]]]");
+    ASSERT_STR_EQ(s, "NProduct");
+    free(s);
+    /* |f| -> 1/2: the product is 0 */
+    ASSERT_CLOSE("Check[NProduct[(-1)^k/2, {k, 1, Infinity}], \"msg\"]", "0", 1e-15);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_far_tail);
+    TEST(test_alternating_pairs);
+    TEST(test_term_test);
     TEST(test_message_head);
 
     TEST(test_infinite_euler_maclaurin);

@@ -2274,6 +2274,33 @@ static NsProbe ns_probe(NsCtx* c, long count) {
     return pr;
 }
 
+/* Is a term of magnitude `mag` at the k-th index x indistinguishable from 0?
+ * Rounding the index alone perturbs a machine summand by about
+ * eps |x| |f'(x)|, so a term below a small multiple of that is noise however
+ * fast that bound grows (Sin[Pi k] ~ k eps, a summand that is exactly 0 at the
+ * integers).  f' is the central difference over x +- 1/4, which needs the
+ * summand off the integers; when it has no value there nothing is noise. */
+static bool ns_term_is_noise(NsCtx* c, long k, double mag) {
+    double lo, di;
+    if (!ns_to_double_real(c->imin, &lo) || !ns_to_double_real(c->di, &di)) return false;
+    double x = lo + (double)k * di;
+    double _Complex vp, vm;
+    unsigned long fired = mth_msg_fired_count();       /* an internal probe: silent */
+    mth_msg_suppress_push();
+    Expr* np = ns_eval_expr_at(c, c->body, expr_new_real(x + 0.25));
+    Expr* nm = ns_eval_expr_at(c, c->body, expr_new_real(x - 0.25));
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    bool ok = np && nm && ns_to_complex(np, &vp) && ns_to_complex(nm, &vm) &&
+              isfinite(cabs(vp)) && isfinite(cabs(vm));
+    expr_free(np); expr_free(nm);
+    if (!ok) return false;
+    double deriv = 2.0 * cabs(vp - vm);              /* |f(x+h) - f(x-h)| / (2h) */
+    double scale = fmax(cabs(vp), cabs(vm));
+    double noise = 64.0 * DBL_EPSILON * (fabs(x) * deriv + scale);
+    return mag <= noise;
+}
+
 /* Build the head probe + far-tail magnitude ladder and derive the divergence
  * and decay-onset signals.  The ladder costs ~20 term evaluations and runs only
  * when verifying convergence or selecting the method automatically. */
@@ -2356,6 +2383,8 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
     if (p->nl >= 3) {
         double a = p->lmag[p->nl - 3], b = p->lmag[p->nl - 2], cc = p->lmag[p->nl - 1];
         p->rising_far = (cc > 1.1 * b) && (b >= a);   /* sustained far-tail growth */
+        if (p->rising_far && ns_term_is_noise(c, p->lidx[p->nl - 1], cc))
+            p->rising_far = false;                    /* rounding, not growth */
         int peak = 0;
         for (int j = 1; j < p->nl; j++) if (p->lmag[j] > p->lmag[peak]) peak = j;
         if (peak < p->nl - 1) p->settle = p->lidx[peak + 1];   /* turned over -> known */
@@ -3632,6 +3661,245 @@ static Expr* ns_dirichlet(Expr* body, const char* var, Expr* imin, Expr* di,
         }
     }
     expr_free(num);
+    ns_bind_restore(&bind);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Generalised p-series: the Hurwitz zeta function                    *
+ * ------------------------------------------------------------------ *
+ *
+ * A summand that is a finite sum of terms c (a k + b)^-s -- c free of k, a, b
+ * real numbers, Re s > 1 -- is a combination of Hurwitz zeta values:
+ *
+ *     sum_(m >= 0) c (a (k0 + m d) + b)^-s = c (a d)^-s HurwitzZeta[s, q],
+ *     q = (a k0 + b)/(a d),
+ *
+ * valid when a d > 0 and q > 0 (every base positive, so the principal powers
+ * split).  Nothing models such a tail better than its closed form, and the
+ * models that do run can be arbitrarily wrong near s = 1: NSum[1/k^(1 +
+ * 10^-13)] extrapolated 4.8 for Zeta[1 + 10^-13] = 10^13 + 0.577..., whose
+ * tail decays like k^(-10^-13) -- indistinguishable from a constant over any
+ * range a sum can sample.  The closed form is evaluated with log2(1/|s - 1|)
+ * extra bits, the digits the pole 1/(s - 1) cancels, then rounded to the
+ * working precision.  Declines (NULL) on any other shape. */
+static bool ns_is_true(Expr* e) {            /* consumes e */
+    Expr* r = eval_and_free(e);
+    bool t = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    expr_free(r);
+    return t;
+}
+
+/* One term c L^e (L linear in k): the closed form of its sum and the extra
+ * bits its exponent needs, or NULL. */
+static Expr* ns_hurwitz_term(Expr* t, Expr* k, Expr* imin, Expr* di, double* extra) {
+    const char* var = k->data.symbol.name;
+    Expr* const* fa = &t;
+    size_t nf = 1;
+    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+        t->data.function.head->data.symbol.name == SYM_Times) {
+        fa = t->data.function.args; nf = t->data.function.arg_count;
+    }
+    Expr* pw = NULL;
+    for (size_t i = 0; i < nf; i++) {
+        if (!ns_mentions_name(fa[i], var)) continue;
+        if (pw) return NULL;                         /* two factors in k */
+        pw = fa[i];
+    }
+    if (!pw || pw->type != EXPR_FUNCTION || pw->data.function.head->type != EXPR_SYMBOL ||
+        pw->data.function.head->data.symbol.name != SYM_Power || pw->data.function.arg_count != 2 ||
+        ns_mentions_name(pw->data.function.args[1], var))
+        return NULL;
+    Expr* L = pw->data.function.args[0];
+    Expr* s = eval_and_free(ns_mk2("Times", expr_new_integer(-1), expr_copy(pw->data.function.args[1])));
+    Expr* a = eval_and_free(ns_mk2("D", expr_copy(L), expr_copy(k)));
+    Expr* out = NULL;
+    if (a && !ns_mentions_name(a, var)) {
+        Expr* zero = expr_new_integer(0);
+        Expr* b = eval_and_free(ns_mk2("ReplaceAll", expr_copy(L), ns_mk2("Rule", expr_copy(k), zero)));
+        /* L == a k + b exactly, a d > 0, q > 0, Re s > 1 */
+        Expr* resid = ns_mk2("Plus", expr_copy(L),
+                             ns_mk2("Times", expr_new_integer(-1),
+                                    ns_mk2("Plus", ns_mk2("Times", expr_copy(a), expr_copy(k)),
+                                           expr_copy(b))));
+        Expr* rz = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){ resid }, 1));
+        bool linear = rz && rz->type == EXPR_INTEGER && rz->data.integer == 0;
+        expr_free(rz);
+        Expr* ad = eval_and_free(ns_mk2("Times", expr_copy(a), expr_copy(di)));
+        Expr* q = eval_and_free(ns_mk2("Times",
+                      ns_mk2("Plus", ns_mk2("Times", expr_copy(a), expr_copy(imin)), expr_copy(b)),
+                      ns_mk2("Power", expr_copy(ad), expr_new_integer(-1))));
+        if (linear && ns_is_true(ns_mk2("Greater", expr_copy(ad), expr_new_integer(0))) &&
+            ns_is_true(ns_mk2("Greater", expr_copy(q), expr_new_integer(0))) &&
+            ns_is_true(ns_mk2("Greater", expr_new_function(expr_new_symbol(SYM_Re),
+                                             (Expr*[]){ expr_copy(s) }, 1), expr_new_integer(1)))) {
+            double _Complex sm1;
+            if (ns_const_machine(ns_mk2("Plus", expr_copy(s), expr_new_integer(-1)), &sm1) &&
+                cabs(sm1) > 0.0)
+                *extra = fmax(0.0, -log2(cabs(sm1)));
+            Expr* c = expr_new_integer(1);
+            for (size_t i = 0; i < nf; i++)
+                if (fa[i] != pw) c = ns_mk2("Times", c, expr_copy(fa[i]));
+            out = eval_and_free(ns_mk2("Times", ns_mk2("Times", c,
+                                    ns_mk2("Power", expr_copy(ad), ns_mk2("Times", expr_new_integer(-1), expr_copy(s)))),
+                                ns_mk2("HurwitzZeta", expr_copy(s), expr_copy(q))));
+        }
+        expr_free(b); expr_free(ad); expr_free(q);
+    }
+    expr_free(a); expr_free(s);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Pairing a sign of period 2                                         *
+ * ------------------------------------------------------------------ *
+ *
+ * A (-1)^k inside a nonlinear function of the term -- Log[1 + (-1)^k/k], the
+ * logarithm of NProduct's 1 + (-1)^k/k -- makes the terms alternate without
+ * being (-1)^k times a smooth magnitude: here |t_2m| = |t_(2m+1)| exactly, a
+ * staircase, and the alternating-series accelerator (which models the
+ * magnitudes as a smooth, totally monotone sequence) returned 0.0246 for a sum
+ * that is exactly 0.  Grouping the terms in consecutive pairs leaves the value
+ * of a convergent series unchanged (its partial sums are a subsequence), and
+ * the pair, with k = k0 + (2 m + j) d, has every sign c^(a k + b) fixed:
+ * c^(2 a m) = 1, so it is a smooth function of m (sum_drop_unit_geometric).
+ * The pair is combine[t(k0 + 2 m d), t(k0 + (2 m + 1) d)], evaluated, in the
+ * symbol m; NULL when a period-2 sign survives. */
+Expr* nsum_pair_terms(Expr* body, const char* var, Expr* imin, Expr* di, const char* m,
+                      const char* combine) {
+    Expr* ms = expr_new_symbol(m);
+    NsBind bind; ns_bind_snapshot(&bind, var);
+    Expr* part[2];
+    for (int j = 0; j < 2; j++) {
+        /* k0 + (2 m + j) d */
+        Expr* idx = eval_and_free(ns_mk2("Plus", expr_copy(imin),
+                        ns_mk2("Times", expr_copy(di),
+                               ns_mk2("Plus", ns_mk2("Times", expr_new_integer(2), expr_copy(ms)),
+                                      expr_new_integer(j)))));
+        ns_bind_set(&bind, idx);
+        expr_free(idx);
+        eval_clock_bump();
+        part[j] = eval_and_free(expr_copy(body));
+    }
+    ns_bind_restore(&bind);
+    Expr* out = NULL;
+    if (part[0] && part[1]) {
+        Expr* pr = eval_and_free(ns_mk2(combine, part[0], part[1]));
+        out = sum_drop_unit_geometric(pr, ms);
+        expr_free(pr);
+        if (out && (sum_has_period2_sign(out, ms, false) || ns_mentions_name(out, var))) {
+            expr_free(out);
+            out = NULL;
+        }
+    } else {
+        expr_free(part[0]); expr_free(part[1]);
+    }
+    expr_free(ms);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Summands that vanish at every integer                              *
+ * ------------------------------------------------------------------ *
+ *
+ * Sin[Pi k] is exactly 0 at every integer k, but its machine value there is
+ * the rounding of Pi k, |Sin[Pi k]| ~ k eps: the terms GROW, and the profile's
+ * growth test called NSum[Sin[Pi k], {k, 1, Infinity}] divergent
+ * (ComplexInfinity).  A summand whose sampled terms all sit at that noise
+ * level -- |f(k)| below 1e-10 of the summand's size off the integers,
+ * |f(k + 1/2)| -- is asked symbolically whether it is identically 0 on the
+ * integers: Simplify[f, k in Integers] (CPU-time bounded, silent).  A proof is
+ * the exact answer 0; anything else falls through to the numeric routes, whose
+ * growth test also discounts rounding noise (ns_term_is_noise).  The gate
+ * keeps the symbolic question off every ordinary sum, whose terms are not
+ * noise. */
+#define NS_ZERO_SIMPLIFY_SECONDS 2
+static bool ns_vanishes_on_integers(Expr* body, const char* var, Expr* imin, Expr* di) {
+    if (imin->type != EXPR_INTEGER || di->type != EXPR_INTEGER || ns_body_is_blackbox(body))
+        return false;
+    static const int ks[5] = { 0, 1, 2, 5, 11 };
+    NsBind bind; ns_bind_snapshot(&bind, var);
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    bool noise = true;
+    for (int i = 0; i < 5 && noise; i++) {
+        int64_t kk = imin->data.integer + ks[i] * di->data.integer;
+        double _Complex v, h;
+        Expr* iv = expr_new_integer(kk);
+        ns_bind_set(&bind, iv);
+        expr_free(iv);
+        bool okv = ns_const_machine(expr_copy(body), &v);
+        Expr* hv = expr_new_real((double)kk + 0.5);
+        ns_bind_set(&bind, hv);
+        expr_free(hv);
+        bool okh = ns_const_machine(expr_copy(body), &h);
+        noise = okv && okh && isfinite(cabs(v)) && isfinite(cabs(h)) &&
+                cabs(h) > 0.0 && cabs(v) <= 1e-10 * cabs(h);
+    }
+    ns_bind_clear_temp(symtab_get_def(var));             /* the index symbolic again */
+    eval_clock_bump();
+    bool zero = false;
+    if (noise) {
+        const char* failed = intern_symbol("$Failed");
+        Expr* dom = ns_mk2("Element", expr_new_symbol(var), expr_new_symbol(SYM_Integers));
+        Expr* simp = ns_mk2("Simplify", expr_copy(body), dom);
+        Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+            simp, expr_new_integer(NS_ZERO_SIMPLIFY_SECONDS), expr_new_symbol(failed) }, 3));
+        zero = r && r->type == EXPR_INTEGER && r->data.integer == 0;
+        expr_free(r);
+    }
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    ns_bind_restore(&bind);
+    return zero;
+}
+
+static Expr* ns_hurwitz(Expr* body, const char* var, Expr* imin, Expr* di, const NsOpts* o) {
+    if (ns_has_arith_head(body) || ns_body_is_blackbox(body)) return NULL;
+    NsBind bind; ns_bind_snapshot(&bind, var);        /* the index stays symbolic */
+    Expr* k = expr_new_symbol(var);
+    Expr* ex = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+                                               (Expr*[]){ expr_copy(body) }, 1));
+    Expr* out = NULL;
+    if (ex && ns_mentions_name(ex, var)) {
+        Expr* const* ta = &ex;
+        size_t nt = 1;
+        if (ex->type == EXPR_FUNCTION && ex->data.function.head->type == EXPR_SYMBOL &&
+            ex->data.function.head->data.symbol.name == SYM_Plus) {
+            ta = ex->data.function.args; nt = ex->data.function.arg_count;
+        }
+        Expr* cf = expr_new_integer(0);
+        double extra = 0.0;
+        for (size_t i = 0; i < nt && cf; i++) {
+            double ex_i = 0.0;
+            Expr* ti = ns_hurwitz_term(ta[i], k, imin, di, &ex_i);
+            if (!ti) { expr_free(cf); cf = NULL; break; }
+            if (ex_i > extra) extra = ex_i;
+            cf = ns_mk2("Plus", cf, ti);
+        }
+        if (cf) {
+            cf = eval_and_free(cf);
+            long bits = (o->prec_mpfr ? o->bits : 53) + 32 + (long)ceil(extra);
+            NumericSpec hi = numeric_machine_spec();
+#ifdef USE_MPFR
+            hi.mode = NUMERIC_MODE_MPFR; hi.bits = bits;
+#else
+            (void)bits;
+#endif
+            Expr* v = cf ? numericalize(cf, hi) : NULL;
+            NumericSpec spec = numeric_machine_spec();
+#ifdef USE_MPFR
+            if (o->prec_mpfr) { spec.mode = NUMERIC_MODE_MPFR; spec.bits = o->bits; }
+#endif
+            Expr* r = v ? numericalize(v, spec) : NULL;
+            if (r && expr_is_numeric_quantity(r) && ns_expr_mag(r) < INFINITY) out = r;
+            else expr_free(r);
+            expr_free(v);
+            expr_free(cf);
+        }
+    }
+    expr_free(ex);
+    expr_free(k);
     ns_bind_restore(&bind);
     return out;
 }
@@ -5359,6 +5627,60 @@ static Expr* ns_builtin(Expr* res) {
      * no smooth tail model (see ns_dirichlet). */
     if (!bad && infinite && o.method == SYM_Automatic && nspecs == 1)
         out = ns_dirichlet(eff_body, var, imin, di, &o);
+    /* A sum of terms some of which vanish at every integer: those are dropped
+     * before anything samples the summand off the integers (Euler-Maclaurin
+     * integrates its continuous extension, where Sin[Pi k] is no zero:
+     * NSum[Sin[Pi k] + 1/k^2] was 1.6253 for Pi^2/6). */
+    if (!out && !bad && infinite && nspecs == 1 && imin->type == EXPR_INTEGER && di->type == EXPR_INTEGER) {
+        NsBind bind; ns_bind_snapshot(&bind, var);
+        Expr* fs = eval_and_free(expr_copy(eff_body));
+        ns_bind_restore(&bind);
+        if (fs && fs->type == EXPR_FUNCTION && fs->data.function.head->type == EXPR_SYMBOL &&
+            fs->data.function.head->data.symbol.name == SYM_Plus) {
+            size_t n = fs->data.function.arg_count, kept = 0;
+            Expr** keep = malloc(sizeof(Expr*) * n);
+            for (size_t i = 0; i < n; i++) {
+                Expr* ti = fs->data.function.args[i];
+                if (ns_mentions_name(ti, var) && ns_vanishes_on_integers(ti, var, imin, di)) continue;
+                keep[kept++] = expr_copy(ti);
+            }
+            if (kept < n && kept > 0) {
+                Expr* nb = kept == 1 ? keep[0]
+                         : expr_new_function(expr_new_symbol(SYM_Plus), keep, kept);
+                Expr** v = malloc(sizeof(Expr*) * argc);
+                v[0] = nb;
+                for (size_t i = 1; i < argc; i++) v[i] = expr_copy(res->data.function.args[i]);
+                Expr* call = expr_new_function(expr_new_symbol(SYM_NSum), v, argc);
+                free(v);
+                free(keep);
+                expr_free(fs);
+                Expr* r = ns_builtin(call);
+                expr_free(call);
+                expr_free(imin); expr_free(di); expr_free(imax_e); expr_free(inner_body);
+                return r;
+            }
+            for (size_t i = 0; i < kept; i++) expr_free(keep[i]);
+            free(keep);
+        }
+        expr_free(fs);
+    }
+    /* A summand identically 0 at the integers sums to 0. */
+    if (!out && !bad && infinite && nspecs == 1 && ns_vanishes_on_integers(eff_body, var, imin, di)) {
+#ifdef USE_MPFR
+        if (o.prec_mpfr) {
+            NumericSpec zs; zs.mode = NUMERIC_MODE_MPFR; zs.bits = o.target_bits > 0 ? o.target_bits : o.bits;
+            Expr* z0 = expr_new_integer(0);
+            out = numericalize(z0, zs);
+            expr_free(z0);
+        }
+#endif
+        if (!out) out = expr_new_real(0.0);
+        expr_free(imin); expr_free(di); expr_free(imax_e); expr_free(inner_body);
+        return out;
+    }
+    /* Sums of c (a k + b)^-s, Re s > 1: Hurwitz zeta values (see ns_hurwitz). */
+    if (!out && !bad && infinite && o.method == SYM_Automatic && nspecs == 1)
+        out = ns_hurwitz(eff_body, var, imin, di, &o);
     /* Prime-indexed summands g(Prime[k]): the head summed, the tail through the
      * prime zeta function (see ns_prime_zeta). */
 #ifdef USE_MPFR
@@ -5396,6 +5718,35 @@ static Expr* ns_builtin(Expr* res) {
                     "established, so it is not extrapolated; VerifyConvergence -> False "
                     "sums it anyway");
             declined = true;
+        }
+    }
+    /* A sign of period 2 inside a nonlinear function of the term: summed over
+     * consecutive pairs (see nsum_pair_terms).  Only once the series is known
+     * not to diverge: grouping cannot change a convergent sum, but it can
+     * hide a divergent one's oscillation. */
+    if (!out && !bad && !declined && !o.div_known && infinite && o.method == SYM_Automatic &&
+        nspecs == 1 && !g_ns_as_nprod && imin->type == EXPR_INTEGER &&
+        di->type == EXPR_INTEGER && di->data.integer > 0) {
+        NsBind bind; ns_bind_snapshot(&bind, var);
+        Expr* fs = eval_and_free(expr_copy(eff_body));
+        ns_bind_restore(&bind);
+        Expr* k = expr_new_symbol(var);
+        bool sign = fs && sum_has_period2_sign(fs, k, true);
+        expr_free(k);
+        expr_free(fs);
+        const char* m = intern_symbol("NSum`Private`pair$");
+        Expr* paired = sign ? nsum_pair_terms(eff_body, var, imin, di, m, "Plus") : NULL;
+        if (paired) {
+            Expr** v = malloc(sizeof(Expr*) * (argc - pos_end + 2));
+            size_t w = 0;
+            v[w++] = paired;
+            Expr* it[3] = { expr_new_symbol(m), expr_new_integer(0), expr_new_symbol(SYM_Infinity) };
+            v[w++] = expr_new_function(expr_new_symbol(SYM_List), it, 3);
+            for (size_t i = pos_end; i < argc; i++) v[w++] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_new_symbol(SYM_NSum), v, w);
+            free(v);
+            out = ns_builtin(call);
+            expr_free(call);
         }
     }
     /* Linear-phase summands (Sin[n]/n, (-1)^n Log[n]/n) are split by frequency

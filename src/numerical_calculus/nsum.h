@@ -33,4 +33,13 @@ void  nsum_init(void);
  * summand's own.  Returns the evaluated result. */
 Expr* nsum_eval_for_nproduct(Expr* nsum_call, Expr* deriv_body);
 
+/* The terms of a series grouped in consecutive pairs, for a term with a sign
+ * of period 2 ((-1)^k) inside a nonlinear function of it:
+ * combine[t(imin + 2 m di), t(imin + (2 m + 1) di)] ("Plus" for NSum, "Times"
+ * for NProduct), evaluated in the symbol m with every period-2 sign fixed at
+ * the integers.  `body` is the held term in `var` (interned names); NULL when
+ * a sign survives.  Fresh result. */
+Expr* nsum_pair_terms(Expr* body, const char* var, Expr* imin, Expr* di, const char* m,
+                      const char* combine);
+
 #endif /* MATHILDA_NSUM_H */

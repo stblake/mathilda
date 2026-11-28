@@ -56,6 +56,29 @@ typedef struct {
 bool sum_term_growth(Expr* f, Expr* k, SumGrowth* g);
 
 /*
+ * Signs of period 2 in a term.  sum_has_period2_sign: f contains c^(a k + b)
+ * with c^a == -1 ((-1)^k, (-1)^(k + 1), I^(2 k)) -- when `nonfactor_only`,
+ * only an occurrence under a head other than Times / Plus counts (inside a
+ * Log, a power, ...: not a sign the term is merely multiplied by).
+ * sum_drop_unit_geometric: a fresh copy of e with every c^(a k + b) whose c^a
+ * is exactly 1 replaced by c^b, its value at the integers ((-1)^(2 m + 1) ->
+ * -1), evaluated.
+ */
+bool  sum_has_period2_sign(Expr* f, Expr* k, bool nonfactor_only);
+Expr* sum_drop_unit_geometric(Expr* e, Expr* k);
+
+/*
+ * The term test of an infinite product, from the factor's growth alone:
+ * PROD_CONV_DIV when |f| does not tend to 1 -- *grows = true when |f| tends
+ * to a limit above 1 or to Infinity (the partial products blow up), false
+ * when |f| -> 1 but f itself keeps alternating in sign (no limit) --,
+ * PROD_CONV_ZERO when |f| tends to a limit below 1, PROD_CONV_UNKNOWN when f
+ * may tend to 1 or the growth is not readable.  product_convergence applies
+ * it too.
+ */
+ProductConvergence product_term_test(Expr* f, Expr* k, bool* grows);
+
+/*
  * Convergence of Sum[f, {k, ., Infinity}] decided from the growth alone, in
  * the form a COMPARISON argument may use: YES only for absolute convergence,
  * NO when the terms do not tend to 0 or f is eventually of one sign and its

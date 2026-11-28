@@ -48,7 +48,8 @@
 #include "arithmetic.h" /* is_rational, is_complex */
 #include "nsum.h"       /* nsum_eval_for_nproduct */
 #include "pack.h"       /* pack_eval_plain */
-#include "sum/sum.h"    /* product_convergence */
+#include "sum/sum.h"    /* product_convergence, product_term_test */
+#include "sym_intern.h" /* intern_symbol */
 
 /* Extra digits carried on the MPFR path before the final Exp/round. */
 #define NP_GUARD_DIGITS 10.0
@@ -378,7 +379,13 @@ static Expr* np_head_product(Expr* f, Expr* spec, long peel, double digits) {
  * (the summand has no growth model).  Silent and invisible to Check[]; a
  * factor that is not numeric at an index (a symbolic coefficient) is not
  * judged. */
-static bool np_tends_to_zero(Expr* body, Expr* spec) {
+/* The verdict before any log-sum: the term test first (product_term_test --
+ * a factor must tend to 1: NProduct[(-1)^k 2] returned a meaningless number
+ * with only NProduct::accgl), then whether the product tends to 0.  Returns
+ * PROD_CONV_DIV (with *grows when |partial products| -> Infinity),
+ * PROD_CONV_ZERO, or PROD_CONV_UNKNOWN for "sum the logarithm". */
+static ProductConvergence np_classify(Expr* body, Expr* spec, bool* grows) {
+    *grows = false;
     Expr* tq = np_apply1("Quiet", np_table(np_apply1("N", expr_copy(body)), spec, 7, 7));
     Expr* first = pack_eval_plain(tq);
     expr_free(tq);
@@ -386,15 +393,21 @@ static bool np_tends_to_zero(Expr* body, Expr* spec) {
     bool numeric = first && first->type == EXPR_FUNCTION && first->data.function.arg_count == 1
                 && np_to_complex(first->data.function.args[0], &re, &im);
     expr_free(first);
-    if (!numeric) return false;
+    if (!numeric) return PROD_CONV_UNKNOWN;
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();
     Expr* f = np_block_eval(expr_copy(body), spec);
-    bool zero = f && product_convergence(f, spec->data.function.args[0]) == PROD_CONV_ZERO;
+    ProductConvergence v = PROD_CONV_UNKNOWN;
+    if (f) {
+        v = product_term_test(f, spec->data.function.args[0], grows);
+        if (v == PROD_CONV_UNKNOWN &&
+            product_convergence(f, spec->data.function.args[0]) == PROD_CONV_ZERO)
+            v = PROD_CONV_ZERO;
+    }
     expr_free(f);
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);
-    return zero;
+    return v;
 }
 
 /* ------------------------------------------------------------------ *
@@ -606,9 +619,56 @@ Expr* builtin_nprod(Expr* res) {
     }
     /* A product that tends to 0 IS 0 (its log-sum diverges to -Infinity). */
     bool verify = !(o.verify && o.verify->type == EXPR_SYMBOL && o.verify->data.symbol.name == SYM_False);
-    if (infinite && verify && np_tends_to_zero(eff_body, spec0)) {
-        expr_free(eff_body);
-        return expr_new_real(0.0);
+    if (infinite && verify) {
+        bool grows = false;
+        ProductConvergence v = np_classify(eff_body, spec0, &grows);
+        if (v == PROD_CONV_ZERO) {
+            expr_free(eff_body);
+            return expr_new_real(0.0);
+        }
+        if (v == PROD_CONV_DIV) {
+            /* the factors do not tend to 1: no limit (or an infinite one) */
+            np_warn("div", "the product does not converge");
+            expr_free(eff_body);
+            return grows ? expr_new_symbol(SYM_ComplexInfinity) : NULL;
+        }
+    }
+    /* A sign of period 2 in the factor ((-1)^k): the product over consecutive
+     * pairs f(k0 + 2 m d) f(k0 + (2 m + 1) d), whose signs are fixed, has the
+     * same limit once the factors tend to 1 (checked above), and is smooth in
+     * m: the log-sum of the alternating factors themselves is a staircase no
+     * accelerator models (NProduct[1 + (-1)^k/k, {k, 2, Infinity}] was 1.0249;
+     * the pairs (1 + 1/(2m))(1 - 1/(2m + 1)) are exactly 1).  See
+     * nsum_pair_terms. */
+    if (infinite && nspecs == 1 && spec0->data.function.args[0]->type == EXPR_SYMBOL) {
+        Expr* var = spec0->data.function.args[0];
+        Expr* fb = np_block_eval(expr_copy(eff_body), spec0);
+        bool sign = fb && sum_has_period2_sign(fb, var, false);
+        expr_free(fb);
+        if (sign) {
+            Expr *pv, *pmin, *pdi;
+            np_spec_parts(spec0, &pv, &pmin, &pdi);
+            Expr* lo = pmin ? eval_and_free(expr_copy(pmin)) : expr_new_integer(1);
+            Expr* st = pdi ? eval_and_free(expr_copy(pdi)) : expr_new_integer(1);
+            const char* m = intern_symbol("NProduct`Private`pair$");
+            Expr* paired = (lo->type == EXPR_INTEGER && st->type == EXPR_INTEGER)
+                ? nsum_pair_terms(eff_body, var->data.symbol.name, lo, st, m, "Times") : NULL;
+            expr_free(lo); expr_free(st);
+            if (paired) {
+                Expr** v = malloc(sizeof(Expr*) * argc);
+                size_t w = 0;
+                v[w++] = paired;
+                Expr* it[3] = { expr_new_symbol(m), expr_new_integer(0), expr_new_symbol(SYM_Infinity) };
+                v[w++] = expr_new_function(expr_new_symbol(SYM_List), it, 3);
+                for (size_t i = pos_end; i < argc; i++) v[w++] = expr_copy(args[i]);
+                Expr* call = expr_new_function(expr_new_symbol(SYM_NProduct), v, w);
+                free(v);
+                Expr* r = builtin_nprod(call);
+                expr_free(call);
+                expr_free(eff_body);
+                return r;
+            }
+        }
     }
     NpLogSum ls = { NULL, NULL, 0 };
     Expr* tail_spec;

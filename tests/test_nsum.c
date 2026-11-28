@@ -1038,9 +1038,61 @@ static void test_far_start_tails(void) {
                  "N[1/(Exp[1/10^5] - 1), 40]", 1e-24);
 }
 
+/* Sums of c (a k + b)^-s with Re s > 1 are Hurwitz zeta values.  Near s = 1
+ * the tail decays like k^(1 - s), which no sampled model sees: NSum[1/k^(1 +
+ * 10^-13)] was 4.816 with NSum::accgl for Zeta[1 + 10^-13] ~ 10^13. */
+static void test_hurwitz_closed_form(void) {
+    ASSERT_CLOSE("NSum[1/k^(1 + 10^-13), {k, 1, Infinity}]/(10^13 + EulerGamma) - 1", "0", 1e-14);
+    ASSERT_CLOSE("NSum[1/k^(1 + 10^-13), {k, 1, Infinity}, WorkingPrecision -> 30]",
+                 "N[Zeta[1 + 10^-13], 40]", 1e-12);
+    /* a machine exponent is summed as given: s - 1 = 1.0000000000001 - 1 */
+    ASSERT_CLOSE("NSum[1/k^1.0000000000001, {k, 1, Infinity}]/(1/(1.0000000000001 - 1)) - 1",
+                 "0", 1e-12);
+    ASSERT_CLOSE("NSum[1/(2 k + 1)^3, {k, 0, Infinity}]", "7 Zeta[3]/8", 1e-14);
+    ASSERT_CLOSE("NSum[3/(k + 1/2)^(3/2) - 1/k^4, {k, 2, Infinity}]",
+                 "3 HurwitzZeta[3/2, 5/2] - (Zeta[4] - 1)", 1e-13);
+    ASSERT_CLOSE("NSum[1/k^2, {k, 1, Infinity, 2}]", "Pi^2/8", 1e-14);
+    ASSERT_CLOSE("NSum[1/k^(1 + I/10 + 1/1000), {k, 1, Infinity}]",
+                 "N[Zeta[1 + I/10 + 1/1000], 30]", 1e-12);
+    /* s <= 1 is not taken: still divergent */
+    char* s = eval_str("Quiet[NSum[1/k, {k, 1, Infinity}]]");
+    ASSERT_STR_EQ(s, "ComplexInfinity");
+    free(s);
+}
+
+/* A summand that is exactly 0 at every integer: its machine values are the
+ * rounding of Pi k (~ k eps), which the growth test read as divergence
+ * (NSum[Sin[Pi k]] was ComplexInfinity). */
+static void test_integer_vanishing_summand(void) {
+    char* s = eval_str("Check[NSum[Sin[Pi k], {k, 1, Infinity}], \"msg\"]");
+    ASSERT_STR_EQ(s, "0.0");
+    free(s);
+    s = eval_str("Check[NSum[k^2 Sin[2 Pi k], {k, 1, Infinity}], \"msg\"]");
+    ASSERT_STR_EQ(s, "0.0");
+    free(s);
+    /* a vanishing term is dropped before the continuous extension is sampled */
+    ASSERT_CLOSE("NSum[Sin[Pi k] + 1/k^2, {k, 1, Infinity}]", "Pi^2/6", 1e-13);
+    ASSERT_CLOSE("NSum[Sin[k]/k, {k, 1, Infinity}]", "(Pi - 1)/2", 1e-10);
+}
+
+/* A (-1)^k inside a nonlinear function of the term: summed in pairs.
+ * Log[1 + (-1)^k/k] pairs to Log[(2m+3)/(2m+2)] + Log[(2m+2)/(2m+3)] = 0
+ * (the alternating accelerator returned 0.0246). */
+static void test_alternating_inside_function(void) {
+    ASSERT_CLOSE("NSum[Log[1 + (-1)^k/k], {k, 2, Infinity}]", "0", 1e-12);
+    /* pairs (1 + 1/(2m)^2)(1 - 1/(2m+1)^2): Sinh[Pi/2]/(Pi/2) times Pi/4 */
+    ASSERT_CLOSE("NSum[Log[1 + (-1)^k/k^2], {k, 2, Infinity}, WorkingPrecision -> 30]",
+                 "N[Log[Sinh[Pi/2]/2], 40]", 1e-25);
+    ASSERT_CLOSE("NSum[(-1)^k/k, {k, 1, Infinity}]", "-Log[2]", 1e-14);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_hurwitz_closed_form);
+    TEST(test_integer_vanishing_summand);
+    TEST(test_alternating_inside_function);
 
     TEST(test_far_start_tails);
 

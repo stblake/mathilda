@@ -618,6 +618,44 @@ static ProductConvergence sc_product_tail(Expr* f, Expr* k) {
     return v;
 }
 
+/* The term test (a factor tending to 1 is necessary), read off the growth
+ * |f| ~ C geo^k k^ad Log[k]^lg: any order away from 0 decides |f| -> 0 or
+ * Infinity; a bounded alternating f = (-1)^k g needs |C|, the limit of
+ * f^2 with the unit sign dropped -- |C| > 1 grows, |C| < 1 tends to 0, and
+ * |C| = 1 has the factors -> +-1 alternately, so the partial products keep
+ * flipping sign: no limit (NProduct[(-1)^k 2] used to return a number).
+ * A non-alternating bounded f is left to the Limit test of
+ * product_convergence, which reads its value. */
+static Expr* sc_drop_unit_geometric(Expr* e, Expr* k);
+ProductConvergence product_term_test(Expr* f, Expr* k, bool* grows) {
+    *grows = false;
+    if (!f || !k || k->type != EXPR_SYMBOL || sum_free_of(f, k)) return PROD_CONV_UNKNOWN;
+    ScGrowth g = { 0, 0, 1, false, false };
+    if (!sc_growth(f, k, &g) || g.osc) return PROD_CONV_UNKNOWN;
+    const double eps = 1e-12;
+    int ord = g.geo > 1.0 + eps ? 1 : g.geo < 1.0 - eps ? -1
+            : g.ad > eps ? 1 : g.ad < -eps ? -1
+            : g.lg > eps ? 1 : g.lg < -eps ? -1 : 0;
+    if (ord > 0) { *grows = true; return PROD_CONV_DIV; }
+    if (ord < 0) return PROD_CONV_ZERO;
+    if (!g.alt) return PROD_CONV_UNKNOWN;
+    Expr* f2 = sum_eval("Expand", (Expr*[]){
+        sum_eval("Power", (Expr*[]){ expr_copy(f), sum_int(2) }, 2) }, 1);
+    Expr* f2u = sc_drop_unit_geometric(f2, k);
+    expr_free(f2);
+    ProductConvergence v = PROD_CONV_UNKNOWN;
+    Expr* L = sc_limit_safe(f2u) ? sc_limit(f2u, k) : NULL;
+    expr_free(f2u);
+    double re, im;
+    if (L && sc_num(L, &re, &im) && fabs(im) < eps) {
+        if (re > 1.0 + eps) { *grows = true; v = PROD_CONV_DIV; }
+        else if (re < 1.0 - eps) v = PROD_CONV_ZERO;
+        else if (fabs(re - 1.0) <= eps) v = PROD_CONV_DIV;      /* +-1 alternately */
+    }
+    if (L) expr_free(L);
+    return v;
+}
+
 ProductConvergence product_convergence(Expr* f, Expr* k) {
     if (!f || k->type != EXPR_SYMBOL) return PROD_CONV_UNKNOWN;
     if (sum_free_of(f, k)) {
@@ -660,6 +698,11 @@ ProductConvergence product_convergence(Expr* f, Expr* k) {
                      (gg.ad < -eps || (fabs(gg.ad) <= eps && gg.lg < -eps))));
         expr_free(g);
         if (to1) return sc_product_tail(f, k);
+    }
+    {
+        bool grows;
+        ProductConvergence tt = product_term_test(f, k, &grows);
+        if (tt != PROD_CONV_UNKNOWN) return tt;
     }
     if (!sc_limit_safe(f)) return PROD_CONV_UNKNOWN;
     Expr* L = sc_limit(f, k);
@@ -714,6 +757,40 @@ static Expr* sc_drop_unit_geometric(Expr* e, Expr* k) {
     Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
     free(a);
     return eval_and_free(r);
+}
+
+Expr* sum_drop_unit_geometric(Expr* e, Expr* k) {
+    if (!e || !k || k->type != EXPR_SYMBOL) return e ? expr_copy(e) : NULL;
+    return sc_drop_unit_geometric(e, k);
+}
+
+/* Is c^(a k + b) a sign of period 2 (c^a == -1)? */
+static bool sc_is_period2_sign(Expr* e, Expr* k) {
+    if (!sc_head(e, SYM_Power) || e->data.function.arg_count != 2 ||
+        !sum_free_of(e->data.function.args[0], k) || sum_free_of(e->data.function.args[1], k))
+        return false;
+    Expr *a = NULL, *b = NULL;
+    if (!sc_linear(e->data.function.args[1], k, &a, &b)) return false;
+    expr_free(b);
+    Expr* ca = sum_eval("Power", (Expr*[]){ expr_copy(e->data.function.args[0]), a }, 2);
+    bool neg = sc_is_int(ca, -1);
+    expr_free(ca);
+    return neg;
+}
+
+static bool sc_has_sign(Expr* e, Expr* k, bool nonfactor_only, bool inside) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (sc_is_period2_sign(e, k)) return !nonfactor_only || inside;
+    bool arith = sc_head(e, SYM_Times) || sc_head(e, SYM_Plus);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sc_has_sign(e->data.function.args[i], k, nonfactor_only, inside || !arith))
+            return true;
+    return false;
+}
+
+bool sum_has_period2_sign(Expr* f, Expr* k, bool nonfactor_only) {
+    if (!f || !k || k->type != EXPR_SYMBOL) return false;
+    return sc_has_sign(f, k, nonfactor_only, false);
 }
 
 /* k^ad Log[k]^lg with the orders made exact (Rationalize). */

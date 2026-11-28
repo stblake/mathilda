@@ -887,11 +887,42 @@ convergence boundary convergence is undecidable from finitely many samples
 (the Cauchy-condensation terms of the divergent `Σ 1/(n ln n)` are numerically
 indistinguishable from those of the convergent `Σ 1/n^1.1`).  So a summand the
 symbolic tests cannot read either (an unknown head, an oscillation in the
-boundary band, an exponent within rounding of `1` such as `1/k^(1 + 10^-13)`)
+boundary band, an exponent within rounding of `1` such as `Log[k]/k^(1 + 10^-13)`;
+a pure p-series `1/k^(1 + 10^-13)` takes the Hurwitz closed form below)
 returns its extrapolated value, with `NSum::accgl` / `NSum::ncvg` when the
 extrapolation has not stabilised.  The symbolic stage never gives a false
 divergence: an order within rounding of a threshold is undecided, not the
 threshold.
+
+**Generalised p-series** are not extrapolated at all.  A summand that is a
+finite sum of terms `c (a k + b)^-s` (`c` free of `k`, `a`, `b` real, `Re s >
+1`, every base positive on the range) is the closed form
+`Σ c (a d)^-s HurwitzZeta[s, (a imin + b)/(a d)]`, evaluated with
+`log2(1/|s - 1|)` extra bits (the digits the pole cancels) and rounded to the
+working precision.  `NSum[1/k^(1 + 10^-13), {k, 1, Infinity}]` is
+`1.0000000000000578*^13` (`Zeta[1 + 10^-13]`); it was `4.81596` with
+`NSum::accgl`, since a tail decaying like `k^(-10^-13)` is a constant to every
+sampled model.  `NSum[1/(2 k + 1)^3, {k, 0, Infinity}]` is `7 Zeta[3]/8`.
+
+**Summands that vanish at the integers.** `Sin[Pi k]` is exactly `0` at every
+integer, but its machine value there is the rounding of `Pi k`, which grows like
+`k eps`.  When every sampled term is below `1e-10` of the summand's size at
+`k + 1/2`, `Simplify[f, k ∈ Integers]` (2 s CPU budget, silent) is asked, and a
+proof of `0` gives the sum `0.`: `NSum[Sin[Pi k], {k, 1, Infinity}]` is `0.` (it
+was `NSum::div` and `ComplexInfinity`).  Each term of a `Plus` summand is asked
+separately and the vanishing ones are dropped before anything samples the
+continuous extension (`NSum[Sin[Pi k] + 1/k^2, ...]` is `Pi^2/6`; it was
+`1.6253`).  The numerical growth test also discounts rounding noise: a far term
+below `64 eps (|x| |f'(x)| + |f(x)|)` is not growth.
+
+**A `(-1)^k` inside a nonlinear function of the term** (`Log[1 + (-1)^k/k]`) is
+summed over consecutive pairs `f(k0 + 2 m d) + f(k0 + (2 m + 1) d)`, in which
+every sign `c^(a k + b)` with `c^a = -1` is fixed, so the pair is smooth in `m`.
+Grouping leaves a convergent sum unchanged; it runs only after the divergence
+tests.  The alternating accelerator models the magnitudes as a smooth sequence,
+which these are not (`|t_2m| = |t_(2m+1)|`): `NSum[Log[1 + (-1)^k/k], {k, 2,
+Infinity}]` is `0` (it was `0.0246`).  A sign that only multiplies the term
+(`(-1)^k/k`) keeps the alternating-series methods.
 
 `VerifyConvergence -> False` skips both stages and returns the formal
 accelerated value (e.g. `NSum[2^i, {i,0,Infinity}]` gives the Shanks value
@@ -1073,6 +1104,25 @@ include one, they are multiplied out directly and the sum starts after them.
 (`1 + 9.9999999999967e-7`). It was `1 + 8e-11` with `NSum::ncvg` through
 v0.6513. Messages from the internal sum carry the `NProduct` head, and
 `ncvg` names `NProductExtraFactors`.
+
+**The term test comes first.** A factor must tend to `1`.  From the factor's
+growth (`product_term_test`, `src/sum/sum_converge.c`): `|f|` tending to
+`Infinity` or to a limit above `1` gives `NProduct::div` and `ComplexInfinity`;
+a limit below `1` gives `0.`; an alternating factor with `|f| -> 1`
+(`(-1)^k (1 + 1/k^2)`, factors `-> ±1` in turn, so the partial products keep
+flipping sign) gives `NProduct::div` and stays unevaluated.
+`NProduct[(-1)^k 2, {k, 1, Infinity}]` is `ComplexInfinity` with
+`NProduct::div` (it was a meaningless complex number with only
+`NProduct::accgl`).  `Product`'s own convergence gate uses the same test.
+
+**Alternating factors are paired.** A factor with a sign of period 2
+(`(-1)^k`) is multiplied over consecutive pairs `f(k0 + 2 m d) f(k0 + (2 m + 1)
+d)`, signs fixed (see NSum).  Once the factors tend to `1` the paired product
+has the same limit, and it is smooth in `m`.  `NProduct[1 + (-1)^k/k, {k, 2,
+Infinity}]` is `1.` (it was `1.02488`; each pair `(1 + 1/(2m))(1 - 1/(2m+1))` is
+exactly `1`), `NProduct[1 + (-1)^k/k^2, {k, 2, Infinity}]` is `Sinh[Pi/2]/2`,
+and `NProduct[1 + (-1)^(k + 1)/(2 k), {k, 1, Infinity}]` is
+`Sqrt[Pi]/Gamma[3/4]^2`.
 
 **Divergence is read by its sign.**  The log-sum's convergence is decided by
 NSum's tests (above, symbolic and arithmetic), and a divergent one by the
