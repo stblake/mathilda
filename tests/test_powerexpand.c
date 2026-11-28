@@ -51,6 +51,24 @@ static void test_automatic(void) {
     /* No Plus factor to absorb the sign -> genuinely imaginary, left as is. */
     run_test("PowerExpand[Sqrt[-4 Dt[u]^2]]",
              "Times[Complex[0, 2], Dt[u]]");
+    /* The fold reaches a Plus under an odd power, so a radicand and its
+     * reciprocal expand to the SAME root: -(p q), -1/(p q) and -4/(p q) all take
+     * (2 - x), where -1/(p q) used to give -I (-2 + x)^(-3/2) (2 + x)^(-3/2) beside
+     * (2 - x)^(3/2) (2 + x)^(3/2) for -(p q) -- a mixture no zero test identifies. */
+    run_test("PowerExpand[(-((-2 + x) (2 + x)))^(3/2)]",
+             "Times[Power[Plus[2, Times[-1, x]], Rational[3, 2]], "
+             "Power[Plus[2, x], Rational[3, 2]]]");
+    run_test("PowerExpand[(-1/((-2 + x) (2 + x)))^(3/2)]",
+             "Times[Power[Plus[2, Times[-1, x]], Rational[-3, 2]], "
+             "Power[Plus[2, x], Rational[-3, 2]]]");
+    run_test("PowerExpand[(-4/((-2 + x) (2 + x)))^(3/2)]",
+             "Times[8, Power[Plus[2, Times[-1, x]], Rational[-3, 2]], "
+             "Power[Plus[2, x], Rational[-3, 2]]]");
+    run_test("PowerExpand[Sqrt[-4/(-1 + v)]]",
+             "Times[2, Power[Plus[1, Times[-1, v]], Rational[-1, 2]]]");
+    /* An EVEN power cannot take the sign: -1/p^2 is not 1/(-p)^2. */
+    run_test("PowerExpand[Sqrt[-4/(-1 + v)^2]]",
+             "Times[Complex[0, 2], Power[Plus[-1, v], -1]]");
     /* Integer exponent: no folding (the sign cannot turn imaginary). */
     run_test("PowerExpand[(-2 (1 + x))^2]",
              "Times[4, Power[Plus[1, x], 2]]");

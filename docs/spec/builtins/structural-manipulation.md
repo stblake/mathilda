@@ -1384,6 +1384,14 @@ products and powers.
   that factor so the root stays real, e.g.
   `Sqrt[-4 Dt[u]^2 (-1 + u)] -> 2 Dt[u] Sqrt[1 - u]` rather than
   `2 I Dt[u] Sqrt[-1 + u]`. This is value-preserving since `(-1)^c p^c = (-p)^c`.
+  The `Plus` may sit under an odd integer power (a reciprocal included), and the
+  sign goes to the first such factor in canonical order, so a radicand and its
+  reciprocal expand to the same root: `(-((-2 + x) (2 + x)))^(3/2)`,
+  `(-1/((-2 + x) (2 + x)))^(3/2)` and `(-4/((-2 + x) (2 + x)))^(3/2)` all take
+  `(2 - x)` (the last is `8 (2 - x)^(-3/2) (2 + x)^(-3/2)`; it was
+  `-8 I (-2 + x)^(-3/2) (2 + x)^(-3/2)`, beside `(2 - x)^(3/2) (2 + x)^(3/2)` for
+  the first). An even power cannot take the sign: `Sqrt[-4/(-1 + v)^2]` is
+  `2 I/(-1 + v)`.
 - `f^-1[f[x]] -> x` for the inverse-trig / inverse-hyperbolic pairs
   (`ArcTan[Tan[x]] -> x`, `ArcSin[Sin[x]] -> x`, …).
 - The default `Assumptions -> Automatic` makes the textbook transforms, which

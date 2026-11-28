@@ -260,6 +260,44 @@ static Expr* pe_negate(const Expr* z) {
     return eval_and_free(fn2("Times", pe_int(-1), expr_copy((Expr*)z)));
 }
 
+/* Can -z be written by negating a Plus inside z, leaving every other factor
+ * alone?  True for a Plus, for an odd integer power of such a factor (the
+ * reciprocal 1/(-1 + u) among them, since -(p^n) == (-p)^n for odd n), and for
+ * a product with such a factor. */
+static bool pe_sign_foldable(const Expr* z) {
+    if (is_head(z, "Plus")) return true;
+    if (is_head(z, "Power") && z->data.function.arg_count == 2) {
+        const Expr* n = z->data.function.args[1];
+        return n->type == EXPR_INTEGER && (n->data.integer % 2 != 0)
+            && pe_sign_foldable(z->data.function.args[0]);
+    }
+    if (is_head(z, "Times"))
+        for (size_t i = 0; i < z->data.function.arg_count; i++)
+            if (pe_sign_foldable(z->data.function.args[i])) return true;
+    return false;
+}
+
+/* -z for a pe_sign_foldable z.  The sign goes to the FIRST foldable factor in
+ * canonical order, the same Plus whichever spelling it sits in, so -(p q) and
+ * -1/(p q) negate the same p. */
+static Expr* pe_negate_foldable(const Expr* z) {
+    if (is_head(z, "Plus")) return pe_negate(z);
+    if (is_head(z, "Power"))
+        return eval_and_free(fn2("Power", pe_negate_foldable(z->data.function.args[0]),
+                                 expr_copy(z->data.function.args[1])));
+    size_t k = z->data.function.arg_count;            /* Times */
+    Expr** t = malloc(sizeof(Expr*) * k);
+    bool done = false;
+    for (size_t i = 0; i < k; i++) {
+        const Expr* f = z->data.function.args[i];
+        if (!done && pe_sign_foldable(f)) { t[i] = pe_negate_foldable(f); done = true; }
+        else t[i] = expr_copy((Expr*)f);
+    }
+    Expr* prod = fnN("Times", t, k);
+    free(t);
+    return eval_and_free(prod);
+}
+
 /* Build Times[powers...] (* corr if non-NULL) for (z1..zn)^c.
  *
  * When c is a non-integer numeric exponent (a root) and the product carries a
@@ -268,7 +306,16 @@ static Expr* pe_negate(const Expr* z) {
  * This keeps the root real where possible, turning e.g.
  *   Sqrt[-4 Dt[u]^2 (-1 + u)]  ->  2 Dt[u] Sqrt[1 - u]
  * instead of 2 I Dt[u] Sqrt[-1 + u].  The rewrite is value-preserving under
- * PowerExpand's branch-cut-ignoring semantics, since (-1)^c (p)^c = (-p)^c. */
+ * PowerExpand's branch-cut-ignoring semantics, since (-1)^c (p)^c = (-p)^c.
+ *
+ * The Plus may sit under an odd power (pe_sign_foldable): -k/(p q) folds to
+ * k/((-p) q) exactly as -k p q folds to k (-p) q.  Folding only a bare Plus
+ * made PowerExpand inconsistent with ITSELF -- (-(p q))^(3/2) became
+ * (-p)^(3/2) q^(3/2) while (-4/(p q))^(3/2) became -8 I p^(-3/2) q^(-3/2) -- so
+ * an expression holding both (the residual of y == Sqrt[r^2 - (x + c)^2] in
+ * r y'' == (1 + y'^2)^(3/2): y'' carries the radicand, 1 + y'^2 its
+ * reciprocal) expanded to a mixture of Sqrt[2 - x] and Sqrt[-2 + x] that no
+ * zero test can identify, and the branch verifier rejected a correct answer. */
 static Expr* split_power_product(Expr** zs, size_t n, Expr* c, Expr* corr) {
     size_t neg_i = 0, plus_i = 0;
     bool has_neg = false, has_plus = false;
@@ -276,7 +323,7 @@ static Expr* split_power_product(Expr** zs, size_t n, Expr* c, Expr* corr) {
         for (size_t i = 0; i < n; i++) {
             double d;
             if (!has_neg && pe_to_double(zs[i], &d) && d < 0) { neg_i = i; has_neg = true; }
-            if (!has_plus && is_head(zs[i], "Plus"))          { plus_i = i; has_plus = true; }
+            if (!has_plus && pe_sign_foldable(zs[i]))        { plus_i = i; has_plus = true; }
         }
     }
     bool fold = has_neg && has_plus;
@@ -284,9 +331,9 @@ static Expr* split_power_product(Expr** zs, size_t n, Expr* c, Expr* corr) {
     size_t m = n + (corr ? 1 : 0);
     Expr** factors = malloc(sizeof(Expr*) * m);
     for (size_t i = 0; i < n; i++) {
-        Expr* z = (fold && (i == neg_i || i == plus_i))
-                      ? pe_negate(zs[i])            /* -k -> k, p -> -p */
-                      : expr_copy(zs[i]);
+        Expr* z = (fold && i == neg_i)  ? pe_negate(zs[i])              /* -k -> k */
+                : (fold && i == plus_i) ? pe_negate_foldable(zs[i])     /* p -> -p */
+                : expr_copy(zs[i]);
         factors[i] = fn2("Power", z, expr_copy(c));
     }
     if (corr) factors[n] = corr;
