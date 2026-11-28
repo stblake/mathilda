@@ -60,7 +60,7 @@ In[8]:= Det[ToeplitzMatrix[{2, -1, 0, 0, 0}, {2, -1, 0, 0, 0}]]
 Out[8]= 6
 
 In[9]:= Eigenvalues[ToeplitzMatrix[{2, -1, 0}, {2, -1, 0}]]
-Out[9]= {1/2 (4 + 2 Sqrt[2]), 2, 1/2 (4 - 2 Sqrt[2])}
+Out[9]= {2 + Sqrt[2], 2, 2 - Sqrt[2]}
 ```
 
 ## Options & behaviour

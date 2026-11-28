@@ -44,7 +44,7 @@ In[4]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
 Out[4]= {"inner", 7}
 
 In[5]:= AbsoluteTiming[TimeConstrained[Pause[3], 0.3]]
-Out[5]= {0.302905, $Aborted}
+Out[5]= {0.30842, $Aborted}
 ```
 
 ### Applications (10)
@@ -215,6 +215,22 @@ allocations made during a deferred jump leak the same way.
 - Before v0.463 the CPU timer *was* the budget. Threaded ECM/QS runs therefore aborted 10–16× early in elapsed time: `TimeConstrained[FactorInteger`ECM[NextPrime[3 10^29] NextPrime[7 10^29]], 3]` gave `$Aborted` after 0.3 s. Time spent idle was not charged either: `TimeConstrained[Pause[5], 1]` slept the full 5 s and returned `Null`. Both now stop at the budget.
 - **The timeout is taken at a safe point** (v0.592). At the deadline the `SIGPROF` handler only records the timeout and gives the computation 50 ms of CPU to reach the evaluator's next rewrite-step check or a guarded GMP allocation, and the jump happens there. When that grace runs out (a long C loop), the handler reads the interrupted PC and frame-pointer chain and unwinds only once no frame lies in the allocator, the C library or pthread, retrying every millisecond until then (`src/tc_unwind_safe.c`; macOS and Linux on x86-64 and arm64). An asynchronous jump out of `malloc` leaves the allocator's lock held, and the next allocation then traps the process.
 - On hosts whose `ITIMER_PROF` is unreliable (notably WSL 1, which under-counts CPU time and delivers `SIGPROF` late), and always on native Windows, which has no `SIGPROF`, the cooperative layer alone enforces the deadline between rewrite steps. A single long-running C builtin that neither returns nor polls is the one case it cannot interrupt.
+- **Internal budgets use CPU time** (`Internal`CPUTimeConstrained[expr, t, failexpr]`). The kernel's
+  own bounds on its sub-steps -- every budget of the `Integrate` cascade (`TimeConstraint`, the per-stage
+  `$TragerCascadeBudget` / `$BronsteinCascadeBudget` / `$GeneralisedGoursatCascadeBudget` /
+  `Integrate`$RischEarlyBudget` / `Integrate`$ExpRewriteBudget`, DerivativeDivides' per-candidate and
+  per-stage budgets, the ParallelMixed / ParallelMixedSpecial / Roach / Trager / Bronstein / GeneralisedGoursat /
+  GRTable package budgets), FunctionExpand's naming probes, and `Simplify`'s `TimeConstraint` -- decide
+  which answer comes back, so they are measured in process CPU seconds (`mth_cpu_seconds`, `src/mtime.c`):
+  `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)` on POSIX, `GetProcessTimes` on Windows. Measured in elapsed time
+  they made answers depend on machine load: `Integrate[1/Sqrt[x^3 + 1], x]` gave
+  `x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]` or a 120-leaf `EllipticF` form depending on how many other
+  processes were running. Process CPU, not thread CPU: the parallel kernels are fork-join, so the work of
+  the workers is the budgeted computation's work. `Internal`CPUTimeConstrained` is `TimeConstrained` in
+  every other respect -- one constraint-frame stack, nesting that clamps (an inner CPU budget cannot outlast
+  an enclosing elapsed one, nor the reverse; the first budget to run out answers), `AbortProtect`,
+  `CheckAbort`, the `SIGPROF` backstop (`ITIMER_PROF` counts exactly process CPU). A sleep costs no CPU,
+  so `Internal`CPUTimeConstrained[Pause[5], 1]` completes. User-facing `TimeConstrained` stays elapsed time.
 - May give different results on different occasions within a single session, for example as a result of different conditions of internal system caches.
 - Nested `TimeConstrained` calls compose: each call saves and restores the previous `SIGPROF` handler, the timer, and the deadline state, so an inner abort does not disturb an outer time budget.
 - A timeout restores the **context state**: the `Begin`/`BeginPackage` stack and the values of `$Context` and `$ContextPath` go back to what they were when the body started (v0.6501).
@@ -222,7 +238,7 @@ allocations made during a deferred jump leak the same way.
   - A body that *completes* keeps its context changes, so `TimeConstrained[Begin["X`"], 1]` leaves `X`` current.
 - A timeout also restores every C nesting counter a subsystem has registered with `tc_register_unwind_counter` (v0.451) — the unwind skips their decrements, and a counter left raised changes behaviour for the rest of the session (one aborted nested `DSolve` used to leave `DSolve`'s recursion depth at 2, disabling its top-level-only methods and its failure memo).
 - **Nesting CLAMPS, it does not refund** (v0.253). An inner budget can only ever *shorten* the enclosing one: the inner deadline is `min(now + inner, outer deadline)`, and since the outer's deadline is an absolute instant, the time the inner call spent is charged to it automatically (the outer timer is re-armed for `outer deadline − now` on exit). So `TimeConstrained[expr, t]` is an upper bound on the whole call, however many nested budgets `expr` enters. A shorter inner budget still wins, and a computation that fits inside its budget is unaffected. Before this, both layers lifted the caller's deadline merely by entering an inner scope — the `ITIMER_PROF` layer reinstalled the outer timer at the value it held when the inner call *started*, and the cooperative layer set an inner absolute deadline that could be later than the outer's — so `TimeConstrained[TimeConstrained[<long loop>, 30], 3]` ran the loop to completion in 24.5 s. Since `Integrate`, `Simplify`, `NIntegrate` and `DSolve` all bound their own sub-steps this way, no budget was an upper bound in practice.
-- The abort is implemented by `siglongjmp`-ing out of the in-flight evaluator. Expression nodes allocated by the aborted computation are not reclaimed; this is the documented behaviour.
+- A timeout is normally a cooperative `Abort[]`: the evaluator's poll raises it and every frame unwinds through its own cleanup, so nothing is leaked. The `siglongjmp` backstop is taken only when the computation reaches no poll for 50 ms of CPU past the deadline; it skips every C frame in between, and the values those frames held (FLINT temporaries, kernel buffers, in-flight expressions; ~0.2–1 MB for a timed-out `Integrate`) are not reclaimed. C kernels that loop over library calls therefore poll `tc_deadline_passed()` between calls and decline through their cleanup instead: the number-field builder behind `PolynomialRemainder`/`Together` over algebraic constants (`flint_qqbar_alg_field_new`, and its precision escalation) and the multi-modular solver of the `ffield` library (`ff_mm_solve`) do -- a sweep of `Internal`CPUTimeConstrained[Integrate[(1 + x^2)^(1/3)/(x^2 - 1), x], t]` over t = 3 … 11 s leaked 0.4–1 MB at every t before and nothing after. A single library call that runs for seconds (a large `fmpz_poly_factor`, an LLL reduction) cannot poll, and is still unwound by the backstop.
 
 **Attributes:** `HoldAll`, `Protected`.
 

@@ -111,8 +111,11 @@ non-real or undecidable argument is left unevaluated.
 
 - `Listable`, `NumericFunction`, `Orderless`, `Protected`, matching
   the reference. `Orderless` reflects the variadic multidimensional box
-  (`UnitBox[x, y, ...]`, like `UnitStep`); this implementation evaluates the
-  single-argument pulse.
+  (`UnitBox[x, y, ...]`, like `UnitStep`). The multi-argument form is the
+  product of the one-argument boxes (`UnitBox[0.2, -0.5] = 1`,
+  `UnitBox[x, 2] = 0`, `UnitBox[x, y]` stays); a machine-real call folds the
+  machine box, which is what its binary narrowing kernel (packed / `NDArray`) and
+  `Compile[]` (`KERN2_RI` / `KERN2_II`) compute.
 - The result is **always exact** -- an integer `0` or `1` -- for real numeric
   input, including `Real`/`MPFR` arguments.
 - Implemented by reusing `UnitStep`'s sign classifier twice, on `x + 1/2` and
@@ -139,11 +142,13 @@ non-real or undecidable argument is left unevaluated.
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [UnitStep](../../elementary-functions/UnitStep/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Ramp](../../elementary-functions/Ramp/), [Complex](../../arithmetic/Complex/), [Sign](../../arithmetic/Sign/), [Floor](../../arithmetic/Floor/)
+**See also:** [Orderless](../../expression-information/Orderless/), [UnitStep](../../elementary-functions/UnitStep/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Ramp](../../elementary-functions/Ramp/), [Complex](../../arithmetic/Complex/), [Sign](../../arithmetic/Sign/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_integrate_symmetry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_symmetry.c)
+- Tests: [`tests/test_nint.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nint.c)
 - Tests: [`tests/test_unitbox.c`](https://github.com/stblake/mathilda/blob/main/tests/test_unitbox.c)
 
 ## Notes & additional examples

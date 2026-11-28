@@ -27,7 +27,7 @@ In[4]:= Solve[x^4 - 2 == 0, x]
 Out[4]= {{x -> -I 2^(1/4)}, {x -> I 2^(1/4)}, {x -> -2^(1/4)}, {x -> 2^(1/4)}}
 
 In[5]:= Solve[x^4 - 10 x^2 + 1 == 0, x]
-Out[5]= {{x -> -Sqrt[1/2 (10 - 4 Sqrt[6])]}, {x -> Sqrt[1/2 (10 - 4 Sqrt[6])]}, {x -> -Sqrt[1/2 (10 + 4 Sqrt[6])]}, {x -> Sqrt[1/2 (10 + 4 Sqrt[6])]}}
+Out[5]= {{x -> -Sqrt[5 - 2 Sqrt[6]]}, {x -> Sqrt[5 - 2 Sqrt[6]]}, {x -> -Sqrt[5 + 2 Sqrt[6]]}, {x -> Sqrt[5 + 2 Sqrt[6]]}}
 ```
 
 ## Implementation notes

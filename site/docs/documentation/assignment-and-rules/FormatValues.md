@@ -96,7 +96,11 @@ Out[10]= {HoldPattern[MakeBoxes[h[x_], StandardForm]] :> RowBox[{"h", x}]}
   `Format[k[x_], OutputForm] := ...` stores only the plain rule, and other
   forms store only the `MakeBoxes` rule.
 - `ToString` (OutputForm) and the REPL's `Out[]` apply the plain rules, inside
-  `Hold`, `HoldForm` and `HoldPattern` too. A result is formatted again
+  `Hold` and `HoldForm` too, but never inside `HoldPattern`: a held pattern is
+  syntax, not a value, so it is shown as written. After
+  `Format[ang[t_]] := ToString[t] <> " deg"`, `FormatValues[ang]` lists
+  `HoldPattern[ang[t_]] :> ...` (it showed `HoldPattern["t_ deg"]`, the rule
+  applied to its own left-hand side), while `ang[30]` still shows `30 deg`. A result is formatted again
   (`Format[a[x_]] := b[x]; Format[b[x_]] := 9` shows `a[1]` as `9`). A rule
   that keeps producing a match stops with `Format::forml`.
 - `Format[lhs, InputForm] := rhs` rules apply in InputForm display --

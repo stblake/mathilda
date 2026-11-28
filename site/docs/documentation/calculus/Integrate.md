@@ -23,7 +23,7 @@ dispatches directly to a single
 
 **`Integrate[f, x, TimeConstraint -> t]`**
 
-gives the cascade a wall-clock budget
+gives the cascade a budget of t
 
 <details>
 <summary>Notes</summary>
@@ -90,7 +90,7 @@ fundamental theorem of calculus (Method -\> "NewtonLeibniz"). multiple integral 
                       it covers, a last definite fallback, and the last indefinite stage
 ```
 
-Method -\> {"DerivativeDivides", "Substitution" -\> u} pins the kernel u(x), trialing only that substitution. Named methods are strict: failure returns unevaluated, with no fallback. of t seconds (default 3; Infinity for no budget).  It is checked BETWEEN stages, at every recursion depth, and inside the substitution stage's kernel and branch loops and its Eliminate/Solve calls -- so it stops the cascade progressing once spent, but it is not yet a hard bound: a single long-running evaluation inside one stage can overrun it.  It matters only for integrands Integrate cannot close; measured from inside the cascade (MATHILDA\_INTEGRATE\_PROFILE=1), two stages account for 90.8% of that cost -- the linearity split (43.5%) and the substitution search (47.3%) -- while the eight cheap exact stages ahead of them are together under 0.1%.  An explicit Method -\> name is a deliberate request for the full search and carries no budget unless you pass TimeConstraint yourself. The CRCTable rules are loaded from disk on first use only. An applied 1-D InterpolatingFunction integrates to its antiderivative InterpolatingFunction (mirroring D).
+Method -\> {"DerivativeDivides", "Substitution" -\> u} pins the kernel u(x), trialing only that substitution. Named methods are strict: failure returns unevaluated, with no fallback. seconds of CPU time (default 3; Infinity for no budget) -- CPU, not elapsed, time, so the answer does not depend on machine load.  It is checked BETWEEN stages, at every recursion depth, and inside the substitution stage's kernel and branch loops and its Eliminate/Solve calls -- so it stops the cascade progressing once spent, but it is not yet a hard bound: a single long-running evaluation inside one stage can overrun it.  It matters only for integrands Integrate cannot close; measured from inside the cascade (MATHILDA\_INTEGRATE\_PROFILE=1), two stages account for 90.8% of that cost -- the linearity split (43.5%) and the substitution search (47.3%) -- while the eight cheap exact stages ahead of them are together under 0.1%.  An explicit Method -\> name is a deliberate request for the full search and carries no budget unless you pass TimeConstraint yourself. The CRCTable rules are loaded from disk on first use only. An applied 1-D InterpolatingFunction integrates to its antiderivative InterpolatingFunction (mirroring D).
 
 </details>
 
@@ -272,23 +272,13 @@ Out[33]= Log[Log[x]]
 
 In[34]:= Integrate`DerivativeDivides[2 x Exp[x^2], x]
 Out[34]= E^x^2
-```
 
-U = Sqrt[Tan[x]]
-
-```mathematica
-In[35]:= Integrate[Sqrt[Tan[x]], x] - Log[1 + Tan[x] + Sqrt[2] Sqrt[Tan[x]]]/(2 Sqrt[2]) + Log[1 + Tan[x] - Sqrt[2] Sqrt[Tan[x]]]/(2 Sqrt[2])
+In[35]:= Integrate[Sqrt[Tan[x]], x]                  (* u = Sqrt[Tan[x]] *) - Log[1 + Tan[x] + Sqrt[2] Sqrt[Tan[x]]]/(2 Sqrt[2]) + Log[1 + Tan[x] - Sqrt[2] Sqrt[Tan[x]]]/(2 Sqrt[2])
 Out[35]= ArcTan[-1 + Sqrt[2] Sqrt[Tan[x]]]/Sqrt[2] + ArcTan[1 + Sqrt[2] Sqrt[Tan[x]]]/Sqrt[2] + Log[1 - Sqrt[2] Sqrt[Tan[x]] + Tan[x]]/Sqrt[2] - Log[1 + Sqrt[2] Sqrt[Tan[x]] + Tan[x]]/Sqrt[2]
-```
 
-U = Sqrt[Cot[x]]
-
-```mathematica
-In[36]:= Integrate[Sqrt[Cot[x]], x] - Log[1 + Cot[x] - Sqrt[2] Sqrt[Cot[x]]]/(2 Sqrt[2]) + Log[1 + Cot[x] + Sqrt[2] Sqrt[Cot[x]]]/(2 Sqrt[2])
+In[36]:= Integrate[Sqrt[Cot[x]], x]                  (* u = Sqrt[Cot[x]] *) - Log[1 + Cot[x] - Sqrt[2] Sqrt[Cot[x]]]/(2 Sqrt[2]) + Log[1 + Cot[x] + Sqrt[2] Sqrt[Cot[x]]]/(2 Sqrt[2])
 Out[36]= -ArcTan[-1 + Sqrt[2] Sqrt[Cot[x]]]/Sqrt[2] - ArcTan[1 + Sqrt[2] Sqrt[Cot[x]]]/Sqrt[2] - Log[1 - Sqrt[2] Sqrt[Cot[x]] + Cot[x]]/Sqrt[2] + Log[1 + Sqrt[2] Sqrt[Cot[x]] + Cot[x]]/Sqrt[2]
-```
 
-```mathematica
 In[37]:= Integrate[1/Sqrt[x + 1], x]
 Out[37]= 2 Sqrt[1 + x]
 
@@ -387,26 +377,26 @@ Out[57]= E^(-x^2)
 In[58]:= Exp[-x^3]
 Out[58]= E^(-x^3)
 
-In[59]:= Integrate[Log[x] Log[1-x]/x, {x,0,1}]
-Out[59]= Zeta[3]
+In[59]:= Integrate[x f'[x], x]
+Out[59]= x f[x] - Integrate[f[x], x]
 
-In[60]:= Integrate[Log[1-x]/x, {x,0,1}]
-Out[60]= -1/6 Pi^2
+In[60]:= Integrate[Log[x] Log[1-x]/x, {x,0,1}]
+Out[60]= Zeta[3]
 
-In[61]:= Integrate[Cos[x]^(-2a-2) Cos[2x]^a, {x, 0, Pi/4}, Assumptions -> a > 0]
-Out[61]= (Sqrt[Pi] Gamma[1 + a])/(2 Gamma[3/2 + a])
+In[61]:= Integrate[Log[1-x]/x, {x,0,1}]
+Out[61]= -1/6 Pi^2
 
-In[62]:= Integrate[ArcSin[x] x^(2n-1), {x, 0, 1}, Assumptions -> n > 0]
-Out[62]= (Pi - (Sqrt[Pi] Gamma[1/2 + n])/Gamma[1 + n])/(4 n)
+In[62]:= Integrate[Cos[x]^(-2a-2) Cos[2x]^a, {x, 0, Pi/4}, Assumptions -> a > 0]
+Out[62]= (Sqrt[Pi] Gamma[1 + a])/(2 Gamma[3/2 + a])
 
-In[63]:= Cos[p x^3 + q x]
-Out[63]= Cos[q x + p x^3]
+In[63]:= Integrate[ArcSin[x] x^(2n-1), {x, 0, 1}, Assumptions -> n > 0]
+Out[63]= (Pi - (Sqrt[Pi] Gamma[1/2 + n])/Gamma[1 + n])/(4 n)
 
-In[64]:= Integrate[(x^a-1)/Log[x], {x,0,1}]
-Out[64]= ConditionalExpression[Log[1 + a], Re[a] > -1]
+In[64]:= Cos[p x^3 + q x]
+Out[64]= Cos[q x + p x^3]
 
-In[65]:= Integrate[Exp[-a x] Sin[b x]/x, {x,0,Infinity}, Assumptions->a>0]
-Out[65]= ArcTan[Sqrt[b^2]/a]
+In[65]:= Integrate[(x^a-1)/Log[x], {x,0,1}]
+Out[65]= ConditionalExpression[Log[1 + a], Re[a] > -1]
 ```
 
 ### Applications (21)
@@ -914,13 +904,19 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
 
 1. Antidifferentiate `f` with the ordinary indefinite cascade to get `F`.  If
    no closed antiderivative exists, the definite integral is left unevaluated
-   — never assigned a wrong value.
+   — never assigned a wrong value.  An `F` that is not finite (it is, or holds,
+   `Indeterminate` / `ComplexInfinity` — an indefinite stage that divided by
+   zero) is likewise "no antiderivative": the stage declines silently and the
+   cascade continues; it is never read as divergence (no `Integrate::idiv`).
 2. Locate the real poles of the **integrand** `f` strictly inside
    `(xmin, xmax)` via `Integrate\`SingularPoints` (roots of
    `Denominator[Together[f]]`, **plus** the `Cos[u] == 0` / `Sin[u] == 0` zeros
    under any `Tan`/`Cot`/`Sec`/`Csc` head — these are invisible to
    `Denominator[Together[·]]` because the evaluator keeps the atomic trig head and
-   re-canonicalizes `Sin/Cos` back to it, so `Tan[x]` has denominator `1`). A
+   re-canonicalizes `Sin/Cos` back to it, so `Tan[x]` has denominator `1` —
+   **plus** the poles of every compound argument of a non-rational head, the `0`
+   of `E^(1/x)`, which `Together` leaves inside the head: `Integrate[E^(1/x) x,
+   {x, -1, 1}]` diverges and emits `Integrate::idiv`). A
    pole family that `Solve` returns periodically (`Pi/2 + C[1] Pi`) is enumerated
    to its concrete interior members. A continuous `f` has an antiderivative that
    is pole-free where `f` is, so only `f`'s own poles bound the segments.
@@ -930,7 +926,17 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
    (`Direction -> "FromBelow"/"FromAbove"`) at interior poles, and direct
    substitution at ordinary finite endpoints.  Improper integrals thereby
    acquire their correct finite value; a genuinely divergent integral emits
-   `Integrate::idiv` and is left unevaluated (matching Mathematica).
+   `Integrate::idiv` and is left unevaluated.  An endpoint where substitution
+   is singular takes the one-sided limit; the `Limit` engine resolves an
+   integer-step head (`Floor`, `Ceiling`, `Round`, `IntegerPart`) wherever it
+   sits in the expression — locally constant off its jumps, and on one side of
+   a jump — so the continuous Weierstrass form
+   `2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3]`
+   is taken at a `Tan[x/2]` pole: `Integrate[1/(2 + Cos[x]), {x, 0, 3 Pi}] =
+   Sqrt[3] Pi`, `Integrate[1/(1 + Sin[x]^2), {x, 0, 3 Pi}] = 3 Pi/Sqrt[2]`.
+   A symbolic-exponent boundary value `0^e` is settled by `Refine` under the
+   assumptions (`Integrate[x^n, {x, 0, 1}, Method -> "NewtonLeibniz",
+   Assumptions -> n > -1] = 1/(1 + n)`).
 
 `Integrate[f, {x, a, b}, {y, c, d}, …]` gives the iterated multiple integral,
 reduced innermost-first (the last spec is the inner integral), so an inner
@@ -1081,8 +1087,12 @@ theorem gives the exact value, so there is *no* numeric quadrature crosscheck.
 The only post-hoc gate is a self-consistency check that the residue sum closed to
 a scalar (no surviving `x`/`Root`) and — for the real-valued families — that its
 imaginary part vanishes (a residual `Im` would betray a mis-classified pole); a
-failure returns unevaluated and the Newton-Leibniz path takes over.  Four
-recognizers:
+failure returns unevaluated and the Newton-Leibniz path takes over.  Under a
+pinned `Method -> "Residue"` nothing takes over: the method runs alone, and a
+family that declines leaves the integral unevaluated.  Not every family has a
+pole: `Integrate[Exp[-x^2], {x, 0, Infinity}, Method -> "Residue"]` is
+`Sqrt[Pi]/2` from the residue method itself, through the even half-line and the
+pole-free shifted-rectangle (Gaussian) contour below.  Four recognizers:
 
 - **Rational on `(-∞, ∞)`** — `f = P/Q` with `deg Q ≥ deg P + 2` and **no real
   pole**: value `= 2 π i · Σ Res` over the poles in the upper half-plane.
@@ -1118,11 +1128,26 @@ recognizers:
   the same `t → −I Log[u]` substitution leaves `G(u) = integrand/(I u)`, whose
   period integral is the contour integral `∮_{|z|=c} g = 2 π i · Σ_{|u_k|<1}
   Res[G, u_k]`.  This is the non-rational sibling of the unit-circle family,
-  covering an **essential singularity** at `0`: when the ordinary residue engine
-  declines there, the residue is read as the `w^1` coefficient of `G(1/w)` (the
-  Laurent `u^{-1}` coefficient), so `∮_{|z|=1} Exp[1/z] Sin[1/z] = 2 π i`,
-  `∮_{|z|=2} z^5 Cos[1/z²] = 0`, and `∮_{|z|=1} Exp[2z]/(z⁴(z−½)) =
-  2 π i (16 e − 128/3)` (order-4 pole at `0` plus a simple pole at `½`).  The
+  covering an **essential singularity** at `0`.  Every singularity inside the
+  circle is **classified** before a residue is taken: after `TrigToExp` and
+  `Together`, the numerator must be analytic on `ℂ∖{0}` (built from `u`,
+  `1/u^k`, polynomials and `Exp`/`Sin`/`Cos`/`Sinh`/`Cosh`/`c^L` of such) and
+  the denominator a polynomial in `u` times nonvanishing `E^L` factors.  Then
+  the nonzero roots of that polynomial are poles (ordinary residues) and `0`
+  is a pole or, when an entire-function argument carries a `1/u^k`, a possible
+  essential singularity, whose residue is taken only as an exact Laurent
+  coefficient: the closed modified-Bessel form for `P(u) e^{c + a u + b/u}`
+  (`P` a Laurent polynomial), or else the `w^1` coefficient of `G(1/w)` —
+  which is the sum of the residues at **all** finite singularities — less the
+  residues of the other poles.  Anything else (a transcendental denominator,
+  `Tan`/`Sec` of a Laurent polynomial, a `Log` or non-integer power of `u`)
+  declines.  So `∮_{|z|=1} Exp[1/z] Sin[1/z] = 2 π i`,
+  `∮_{|z|=2} z^5 Cos[1/z²] = 0`, `∮_{|z|=1} Exp[2z]/(z⁴(z−½)) =
+  2 π i (16 e − 128/3)` (order-4 pole at `0` plus a simple pole at `½`),
+  `∮_{|z|=1} Exp[1/z]/(z−½) = 2 π i`, `∫_0^{2π} e^{Cos x} Cos[n x] =
+  2 π I_n(1)`; but `Sin[x]⁴/(1 + E^Sin[x])` on `(−π, π)` declines (the zeros of
+  `1 + E^{(u−1/u)/(2i)}` accumulate at `u = 0`, which is not an isolated
+  singularity; the cascade closes it by King's reflection, `3π/8`).  The
   value is genuinely complex, so only the finite-scalar (not the real) gate
   applies.  A pole on `|u| = 1` makes the period integral divergent.
 - **Removable axis singularity (Fourier)** — a **simple** real-axis pole of `R`
@@ -1990,7 +2015,7 @@ the general search stages (the early Risch probe, `Linearity`, `Weierstrass`,
   `E^(x Sqrt[x^3 + 1])/x`).
 
 **Budgets.** `$TragerCascadeBudget` and `$BronsteinCascadeBudget` hold the
-wall-clock budget in seconds (default 10 each; `Infinity` removes it). The budget
+CPU-time budget in seconds (default 10 each; `Infinity` removes it). The budget
 only schedules the method; it never abandons it:
 - When a budget expires, the cascade moves on to its later stages. GeneralisedGoursat,
   for one, closes in about a second pseudo-elliptic integrands that Trager needs
@@ -2089,9 +2114,26 @@ general algorithm.
   `Log[Abs[u]]` is stored as `Log[u]`, integrand and value alike
   (`tools/gr/logconv.py`).
 - **Self-check**: a definite answer with no free symbols is compared with
-  `NIntegrate` (3 s budget); an antiderivative is differentiated and compared
-  with the integrand at generic parameter values.  A failed check is a
-  decline.
+  `NIntegrate` (3 s budget).  An antiderivative is differentiated and compared
+  with the integrand, at generic parameter values, at sample points on every
+  real component of the integrand's real domain: both signs of `x` and several
+  periods (`|x|` from 0.31 to 27.1), a point where the integrand is not real
+  being outside that domain (`IntegralTableCheck`RealLineQ`,
+  `src/internal/IntegralTableCheck.m`, shared with the CRC table and the
+  verification tools).  A failed check is a decline.  Sampling `0 < x < 1.5`
+  alone had admitted G&R 2.621.1, `Int dx/Sqrt[Sin[2 x]]`, right on
+  `(0, Pi/2)` and wrong on `(Pi, 3 Pi/2)`.
+- **Real-line audit** (`tools/gr/branchaudit.py`, 2026-11-28): every
+  indefinite record, and every definite record with a parameter end (an
+  antiderivative in that end, checked inside the record's own conditions),
+  passes that check.  It found 102 indefinite records whose elliptic amplitude
+  the book writes as `ArcSin[g]` of a radical whose sign was dropped (2.464,
+  2.571–2.621, 5.132–5.133; right on one half-period only), 2.284 (`Sqrt[c^2 ..]`
+  for `c Sqrt[..]`), 2.841.2 (`Log[x + Sqrt[x^2 - a^2]]`, right for `x > a`
+  only), 3.166.10 (even in `u` where the integral is odd) and 3.165.7 (needs
+  `a > 0`).  Each was corrected from first principles, with the derivation in
+  `tools/gr/value_fixes.tsv` / `cond_fixes.tsv`; for example 2.621.1 is now
+  `EllipticF[2 ArcTan[Sqrt[Tan[a x]]], 1/2]/(Sqrt[2] a)`.
 - `GRTable`Count[]` is the number of records loaded so far.
 
 The corpus, triage and the book errors found are in
@@ -2110,11 +2152,28 @@ pay nothing for the table.
 Every recursive rule in the table carries an `IntegerQ[index] && index
 > base` (or `< base`) guard sufficient to guarantee termination via
 first-principles analysis of the reduction direction.  Without these
-guards rules such as Formula 49 (the `1/(x^2 - c^2)^n` reduction)
-would diverge on negative or non-integer `n`.  As defence-in-depth,
-the C dispatcher caps CRC-rule recursion depth at 256 levels and
-emits `Integrate`CRCTable::depth` rather than locking up on any rule
-that escapes the audit.
+guards rules such as Formula 67 (the `1/(a + b x^2)^m` reduction, guarded
+`IntegerQ[m] && m > 1`) would diverge on negative or non-integer `m`.  As
+defence in depth, every recursive call a rule makes goes through
+`Integrate`CRCRec`, which counts the nesting depth of `IntegrateTable`
+itself (a `Block`, so the count unwinds with the evaluation) and, past 256
+levels, emits `Integrate`CRCTable::depth` and abandons the lookup (a
+decline) rather than running into `$RecursionLimit`.  (Until 2026-11-28 the
+cap counted re-entries into the C stage only, which the table's own
+recursion never makes, so it bounded nothing.)
+
+Every answer is checked before it is returned: its derivative must equal the
+integrand at sample points on every real component of the integrand's real
+domain, both signs of `x` and several periods (`IntegralTableCheck`, the
+check the G&R table runs too).  A disagreement is a decline.  The audit that
+introduced the check (`tools/gr/branchaudit.py crc`, every case of
+`tests/CRCIntegralsCorpus.m`) corrected, from first principles, the rules
+right for `x > 0` only: `ArcSec[x/c]` for the `x^2 - c^2` forms (Formulas
+171, 172, 178, 181, ...; now `ArcTan[Sqrt[x^2 - c^2]/c]`), the `ArcSec`/`ArcCsc`
+integrals (now in `w = Sqrt[1 - 1/(a^2 x^2)]`, with a reduction rule for
+`x^k/w`), Formula 141 (`2 Sqrt[u v]/(k u)`), `1/(x Sqrt[a + b x + c x^2])`
+for `a < 0` (an `ArcTan`), and Formula 422 (`1/Sqrt[a + b Tan[c x]^2]`, wrong
+on every other period).
 
 The table covers the inverse-trig and inverse-hyperbolic families
 (Formulas 427–464 and their `427h`–`464h` analogs) among many others.
@@ -2204,10 +2263,12 @@ over the sampler):
 
 The reduced integral re-enters the full `Integrate`, so substitutions compose.
 `Integrate` takes a **`TimeConstraint`** option (default **3**, `Infinity` for no
-budget; `Options[Integrate]`). It gives the cascade a wall-clock budget, honoured
-between stages at every recursion depth and inside this stage's kernel and branch
-loops and its `Eliminate`/`Solve` calls. It is **not yet a hard bound** — a single
-long-running evaluation inside one stage can overrun it — and it is deliberately
+budget; `Options[Integrate]`). It gives this stage a CPU-time deadline, armed
+once per top-level evaluation (`integrate_arm_budget` hands it to the stage) and
+shared by every nested descent, which bounds the kernel and branch loops and the
+`Eliminate`/`Solve` calls; the cascade itself also keeps its own per-candidate
+(0.5 s) and per-stage (3 s) CPU budgets. It is **not yet a hard bound** — a single
+long-running evaluation inside another stage can overrun it — and it is deliberately
 **not** allowed to abandon the rest of the cascade: doing so was measured to cost
 eight closes in 125, because the stages after the expensive one are cheap
 (ParallelMixedTower 0.27 s, ParallelMixedSpecial 0.34 s mean) and are often the
@@ -2378,6 +2439,30 @@ if that limit diverges (a *genuine* singularity of the integrand) no correction
 is applied.  A `TrigExpand` pre-pass reduces multiple/sum-angle arguments
 (`Cos[2 x]`, `Cosh[x] Cosh[2 x]`, ...) to kernels of the bare variable.
 
+The limits are taken term by term from the leading behaviour of each `ArcTan`
+and `Log` argument (rational in `u`): `ArcTan[L |u|^d]` tends to
+`(Pi/2) sigma(L)` and `Log[L |u|^d]` is `Log[L] + d Log[|u|]`.  So (since
+2026-11-28) logarithms that diverge separately but whose `Log[|u|]`
+coefficients cancel give a finite limit -- `Integrate[Tan[x]/(1 + Tan[x]), x]`
+no longer keeps a jump of `-Pi` at `x = Pi` -- and symbolic coefficients give a
+symbolic correction: `sigma(L) = Sign[L]/Sqrt[Sign[L^2]]` is the sign of a real
+`L` and the sign of `Im[L]` for an imaginary one, so
+`Integrate[1/(a + b Cos[x]), x]` carries a `Floor` term and is continuous at the
+poles of `Tan[x/2]` for every real `a`, `b` (`a^2 > b^2` and `a^2 < b^2` alike).
+
+The correction is shared (`integrate_jeffrey_backsub_correction`): any
+back-substitution `u = Tan[a x + c]` or `u = Cot[a x + c]` wraps at the poles of
+its kernel the same way, and `DerivativeDivides` applies it to such a kernel
+(`Integrate[Sec[x]^2/(2 + Tan[x]^2), x, Method -> "DerivativeDivides"]` gains
+`Pi Floor[(x - Pi/2)/Pi]/Sqrt[2]`).  The cascade's post-pass that unwinds
+`ArcTan[Tan[w]] -> w` in a `DerivativeDivides` answer keeps a corrected answer
+continuous: when the answer carries `Floor` terms it uses the exact identity
+`ArcTan[Tan[w]] = w - Pi Floor[w/Pi + 1/2]` and merges that `Floor` with the
+correction's (arguments differing by an integer), so
+`Integrate[Sin[x]^2/(1 + Sin[x]^2), x]` reached through a `u = 2 x` substitution
+is `x - ArcTan[Sqrt[2] Tan[x]]/Sqrt[2] - Pi Floor[(2 x - Pi)/(2 Pi)]/Sqrt[2]`,
+not the form with an extra `Pi Floor[...]` that jumped by `Pi` at `x = Pi/2`.
+
 ### Hyperbolic case needs no `Floor` correction
 
 `Tanh[x/2]` is a smooth,
@@ -2459,7 +2544,11 @@ factor the radicand as `S (1 - m Sin[phi]^2)`. `Sqrt[S]` comes out only when
 `S > 0` is provable; otherwise the antiderivative carries the locally constant
 ratio `Sqrt[base]/Sqrt[base/S]`, so it differentiates back on every interval
 where the radicand keeps its sign. `Cos[u] (A + B Cos[u])^(-1/2)` reduces to the
-two kernel forms.
+two kernel forms. A degenerate base with `S == 0` (`A + B == 0` for the cosine
+form, `A == 0` for `Sin^2`) has no elliptic kernel -- `Sqrt[1 - Cos[x]]` is
+`Sqrt[2] Abs[Sin[x/2]]` -- and the recogniser declines it (it had divided by
+`S` and returned `Indeterminate`, pre-empting the cascade):
+`Integrate[Sqrt[1 - Cos[x]], x] = -2 Sqrt[1 - Cos[x]] Cot[x/2]`.
 
 The special-function stage (ParallelMixedSpecial) verifies an answer at its
 samples and also at spread points where the integrand is defined. When the
@@ -2775,6 +2864,12 @@ PolyLogLadder, ParallelMixed*) load on first use.
   still be elementary. `D[-x E^(2 x + x^2)]` came back with four Erf/Erfi terms. The whole
   integrand then goes once to the Risch decision: `RischTranscendental`, or `Bronstein` when
   there is a radical. A verified answer with no special head replaces the special one.
+  The stages that answer only the user's own integrand (the exponential-tower
+  polylogarithm engines, `PolyLogLadder`'s exponential route) treat a `Linearity`
+  summand as the user's integrand: they gate on the user's variable
+  (`integrate_in_user_variable`), not on the nesting depth, so a sum of special and
+  elementary pieces closes term by term (`x E^x/(E^x-1) + 1/x`, `+ E^(-x^2)`,
+  `+ Sin[x]`, `E^x/x + x E^x/(E^x-1)`, `x^2/(E^x-1) + 1/x`).
 
   **`Log` times a trig/hyperbolic kernel (as of v0.343).** A `LogByParts` stage sits
   after the cheap elementary stages (`DerivativeDivides` / `RischTranscendental` /
@@ -2904,6 +2999,18 @@ PolyLogLadder, ParallelMixed*) load on first use.
           `goursat.py`, and Integrate declines. (The rational integrator's
           closed forms over `Q(Root[f, k])` are not used: they can hold for one
           embedding of the root only, which `PossibleZeroQ` does not detect.)
+          Every rational integrand `rho(m)` of a reduction (`ratInt`) has two
+          verified routes, the rational integrator (explicit residues) and the
+          RootSum over the rational norm of the denominator (residues kept
+          over the coefficient field `K`).  The order is decided by the field,
+          not by which finishes inside the 4 s budget: the integrator first
+          only when every irreducible factor of the denominator over `K` has
+          degree at most 2 (explicit logarithms in `K(Sqrt[delta])`) and no
+          `Root` generator is present; otherwise the RootSum first, since a
+          degree-`d` factor's explicit residues need its splitting field, in
+          which the back-substitution, the normal forms of the log arguments
+          and the verifier then all compute (stress_11 cbrt-second-level #14:
+          120 s TIMEOUT or 10 s depending on machine load, now 1 s).
         - `p = 1/3, 2/3`: the decomposition over `Q(x0)`, `x0 = G/R`, through the
           Hessian `H` and Jacobian `G`: the two components along the roots of
           `H` (in `Q(Sqrt[-3 disc])`) through `u = y/(t - gamma)`, the odd part
@@ -3172,7 +3279,7 @@ PolyLogLadder, ParallelMixed*) load on first use.
      (v0.6087): in the Automatic cascade three wall-clock backstops apply --
      `ParallelMixed`$ParallelMixedTimeBudget` (45 s, the solve; past it
      `{"failed", "time budget exceeded"}`), `$ParallelMixedVerifyBudget` (15 s,
-     the numeric verification) and `$RewriteBudget` (30 s, the real-form rewrite
+     the `PossibleZeroQ` verification; past it the answer is declined) and `$RewriteBudget` (30 s, the real-form rewrite
      of the logarithms) -- so the stage can never hang an interactive
      `Integrate`.  An explicit `Method -> "ParallelMixedTower"` (or
      `Integrate\`ParallelMixedTower[f, x]`) Blocks all three to `Infinity`: the
@@ -3185,7 +3292,9 @@ PolyLogLadder, ParallelMixed*) load on first use.
      `Sqrt[q] = I Sqrt[-q]`); a surface whose sign flips between regions is
      declined (it used to be accepted, after numeric sampling, as "the
      principal-branch answer, valid on each real component"), and so is a
-     verification that exhausts its budget.  Acceptance is on positive evidence only
+     verification that exhausts its budget.  There is no option to skip or weaken
+     the check (`ParallelIntegrateMixed` no longer declares the never-read
+     `"Verify"` option).  Acceptance is on positive evidence only
      (v0.6089): a verified unit factor, dependence on x, no `Hold`, and no escaped
      Module local (a `Temporary` symbol other than a `Function`'s bound variable or
      the integration variable, which the u = x^k pre-pass names with `Unique`; v0.6098).
@@ -3256,6 +3365,45 @@ PolyLogLadder, ParallelMixed*) load on first use.
     declines (to `"Rioboo"`) for a residue factor of degree above 6 or with
     coefficients past 256 bits, where exact root arithmetic cannot be
     interrupted; Automatic's radical form is tried only up to degree 4.
+    **Smallest field.** Under `"Rioboo"` / Automatic the residue pairs
+    `(Q_i, S_i)` of a piece are closed one at a time: the shape dispatch, the
+    linear closer, then Bronstein's LogToReal when every coefficient of the
+    real form is rational or a quadratic surd (the roots of Q_i in radicals of
+    degree at most 2: `(4 - 4 x + 4 x^2 - 4 x^3)/(x^4 - 2 x^3 + 6 x^2 + 10 x +
+    5)`, a quartic split over Q(Sqrt[5]) with no dispatch shape, comes out in
+    `Sqrt[5]` ArcTans and Logs), and otherwise the
+    pair's own `RootSum[Q_i, # Log[S_i] &]`.  Cubic and quartic formulas
+    (Cardano, Ferrari) and the trigonometric forms of cyclotomic roots are
+    not used: `1/(x^3 + x + 1)` in Cardano radicals is 320 leaves against the
+    RootSum's 29.  One pair left as a RootSum no longer sends
+    the whole piece to the RootSum over the roots of its denominator:
+    `Integrate[1/(x^7 + 1), x]` is `1/7 Log[1 + x] + 1/7 RootSum[1 + #1 + ... +
+    #1^6 &, Log[x + #1] #1 &]`, and `(x^3 + 2)/(x^6 - 3 x^4 + 3 x^2 + 7)` keeps
+    its `ArcTan[x]` beside a RootSum over its quartic residue factor (73
+    leaves; 1065 of complex radicals before).  When the piece is one residue
+    factor of the denominator's own degree the two fields coincide, and the
+    shorter spelling is kept (`1/(x^3 + x + 1)` stays `RootSum[1 + #1 + #1^3 &,
+    Log[x - #1]/(1 + 3 #1^2) &]`); a real elementary form of the denominator's
+    RootSum (the palindromic quartic) is asked for first and preferred to a
+    RootSum, at the cost that fallback always had.
+    **Field-degree bound (Automatic).** The real form of a pair `(Q, S)`,
+    `d = deg Q`, has its coefficients in `K(a, conj a, I)` (a real subfield),
+    of degree at most `N = 2 d (d - 1)` over the coefficient field `K`, so in
+    reduced radicals it is at most about `N` times the spelling of the pair's
+    RootSum (measured: 3-9x on the explicit forms the dispatch is meant for,
+    under `N = 24` for a quartic).  Under `"RealForm" -> Automatic` an explicit
+    form of a pair (shape dispatch, LogToReal in radicals, or the
+    denominator-root form for the whole piece) past that bound is nested-radical
+    swell, not the answer in its field, and the pair keeps its RootSum: the D4
+    residue factor `1 - 539136 z^2 + 74386833408 z^4` with a log argument cubic
+    in the variable was written out at 142 733 characters (450x the RootSum)
+    and then reduced by RootReduce in the splitting field for 65 s, to 757
+    leaves; it is now its 54-leaf RootSum in 1.7 s.  Each pair is dispatched
+    once.  An explicit `"RealForm" -> "Rioboo"` still writes the form out.
+    An invalid sub-option value (`"Hermite" -> "Bogus"`) emits
+    `Integrate::bdmtdopt`, naming the accepted values, and leaves the call
+    unevaluated, in the `Method` list and as a trailing option of
+    `Integrate\`BronsteinRational` alike.
     `Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, Method ->
     {"BronsteinRational", "LogPart" -> "Czichowski", "RealForm" -> None}]` is
     `-I/2 Log[2 I - 3 x - I x^2 + x^3] + I/2 Log[-2 I - 3 x + I x^2 + x^3]`
@@ -3280,6 +3428,13 @@ PolyLogLadder, ParallelMixed*) load on first use.
     over).  `x -> Log[u]` alone applies to every exponential integrand and
     simplifies none of them; `(1 + 5 x^2 + E^x (1 + 4 x + x^2))/(2 Sqrt[E^x + x])`
     stays unevaluated under the method.
+    A power kernel `x^n` also offers its root kernels `x^d` (`d | n`), under
+    which `x^n` is read exactly as `u^(n/d)`: `x/Sqrt[1 - x^4]` is the `u = x^2`
+    substitution, `ArcSin[x^2]/2` (over `u = x^4` it came back as
+    `ArcSin[Sqrt[x^4]]/2`, right only where `Re[x^2] >= 0`), and
+    `x^3/(1 + x^8)` gives `ArcTan[x^4]/4`. A kernel that is not a subexpression
+    is not searched: `Sin[x]^3` over `u = Cos[x]` needs the pinned
+    `"Substitution" -> Cos[x]`.
   - `"LinearRadicals"` — `Integrate\`LinearRadicals[f, x]`.
   - `"QuadraticRadicals"` — `Integrate\`QuadraticRadicals[f, x]`.
   - `"LinearRatioRadicals"` — `Integrate\`LinearRatioRadicals[f, x]`.
@@ -3301,7 +3456,11 @@ PolyLogLadder, ParallelMixed*) load on first use.
       substitutes `Tan[x/2]`, a scaled argument would otherwise be multiple-angle
       expanded into a high-degree `Tan[x/2]` rational; this keeps `Integrate[Sec[3x]^2,
       x] = Tan[3x]/3` clean. Declines on bare arguments and on polynomial trig (no
-      denominator kernel), so other integrands are untouched.
+      denominator kernel), so other integrands are untouched.  "A kernel in a
+      denominator" is the Weierstrass gate: a negative power of any base that
+      depends on `x`, a bare kernel or a sum of kernels (`1/(5 - 3 Cos[2 x + 1])`,
+      which before 2026-11-28 fell through to Weierstrass's `TrigExpand` retry
+      and its `Cos[1]`, `Sin[1]` coefficients).
   - `"RischTranscendental"` — `Integrate\`RischTranscendental[f, x]`, the recursive
     transcendental Risch algorithm (`src/calculus/integrate_risch_transcendental.c`).
     A decision procedure over a differential transcendental tower.  (The parallel-Risch
@@ -3573,18 +3732,54 @@ PolyLogLadder, ParallelMixed*) load on first use.
         now closes too — a dilog whose derivative leaves a `Log` of a positive
         constant contributes a real `Log-Log` term:
         `Integrate[Log[2+x]/x,x] = Log[2] Log[x] - PolyLog[2,-x/2]`,
-        `Log[2x+3]/(x-1)`. Non-monic linear kernels (`Log[3+2x]/x`) and products
-        of logs still decline;
+        `Log[2x+3]/(x-1)`. **Exact log kernels.** The match uses no branch
+        identity: every distinct logarithm is its own kernel, keyed by
+        `Factor[Together[z]]` with only a positive rational content split off
+        (the helper `risch_logkernel.c`, shared with the exp-tower engine
+        below), so the answer is an antiderivative over C. The PowerExpand
+        normalisation this replaced (`Log[x^2] -> 2 Log[x]`) matched
+        `Log[x^2]/(1+x)` to an answer wrong for `x < 0`, which the verifier then
+        declined, leaving the integral unevaluated; when the classical ansatz
+        has no analytic solution, a by-parts level (`Log[w] Log[x-r_k]`,
+        `Log[w]`), then the products `Log[w_i] Log[w_j]`, then candidates
+        needing a new kernel, are tried in turn:
+        `Integrate[Log[x^2]/(1+x),x] = Log[x^2] Log[1+x] + 2 PolyLog[2,-x]`,
+        `Integrate[Log[1/x]/(1+x),x] = Log[1/x] Log[1+x] - PolyLog[2,-x]`,
+        `Integrate[Log[(1+x)/x]/(1+x),x] = -Log[1+x]^2/2 + Log[1+x] Log[(1+x)/x]
+        - PolyLog[2,-x]`, `Log[x^3]/(1-x)`, `Log[x^2]/(x^2-1)`,
+        `Log[-x]/(1+x) -> -PolyLog[2,1+x]`. The roots come from the numerator and
+        denominator of each log argument. The answer is accepted only by
+        `rt_answer_verified_analytic` (the cascade's verifier without its
+        principal-branch PowerExpand pass). Products of logs still decline;
       - **exponential-tower dilogarithm** (Cherry, the exp-tower mirror of the
         `R(x) Log[w]` case above): an integrand that is a rational-in-`E^(c x)`
         combination of the weight-1 logs `{x} ∪ {Log[E^(cx)-ρ_k]}` → `PolyLog[2,
         exp]`. With `θ=E^(cx)` and `x=Log[θ]/c` the "root at 0" tower-log, the
         answer is matched natively in the tower (an ansatz of `PolyLog[2, Möbius(θ)]`,
         `x Log[θ-ρ_k]`, `Log-Log`, and `x^2` terms; coefficients from a linear solve
-        over `{θ, x, Log[θ-ρ_k]}`; PowerExpand diff-back verified). Covers both the
-        rational-times-`x` forms and the outer-log forms:
+        over `{θ, x, kernels}`). Every distinct logarithm is its own kernel, keyed
+        by its canonical argument `Factor[Together[z]]` with only a positive
+        rational content split off: no branch identity (`Log[θ] = c x`, the
+        PowerExpand split of a quotient) is used, so the answer is an
+        antiderivative over C, not only on the real line. When the classical
+        ansatz has no such solution, levels adding each dilogarithm's own log
+        `Log[1-g]` (as `x Log[1-g]`, `Log[1-g]`), the integrand's logs by parts,
+        and their products are tried in turn; the answer is accepted only by the
+        analytic half of the cascade's verifier (`rt_answer_verified_analytic`).
+        It fires on the user's integrand in the user's variable, including each
+        summand of a user's sum that `Linearity` splits off
+        (`Integrate[x E^x/(E^x-1) + 1/x, x] = x^2/2 + x Log[1-E^-x] + Log[x] -
+        PolyLog[2,E^-x]`, formerly unevaluated: the engine was gated to the
+        outermost Integrate frame), but not under a change of variable (a
+        substitution integrates in a fresh variable). Covers both the rational-times-`x` forms and the
+        outer-log forms:
         `Integrate[x/(E^x-1),x] = x Log[1-E^-x] - PolyLog[2, E^-x]`,
-        `Integrate[x/(1+E^x),x]`, `Integrate[x E^x/(E^x-1),x]`,
+        `Integrate[x/(1+E^x),x]`,
+        `Integrate[x E^x/(E^x-1),x] = x^2/2 + x Log[1-E^-x] - PolyLog[2,E^-x]`
+        (formerly `-x^2/2 + x Log[E^x-1] - PolyLog[2,E^-x]`, whose derivative is
+        off by `2 Pi I` for `|Im x| > Pi`; the complex-sampling verifier of v0.6840
+        rejected it and the integral came back unevaluated), `Integrate[Log[1-E^x],x] =
+        -PolyLog[2,E^x]`, `Integrate[Log[E^x+E^(2x)],x]`,
         `Integrate[x/(E^(2x)-1),x]` (rate `c=2`), `Integrate[Log[1+E^x],x] =
         -PolyLog[2,-E^x]`, `Integrate[Log[1+E^-x],x]`, and mixtures. Weight-`≥2`
         integrands (`x Log[1+E^x]`, `x^2/(E^x-1)` → `PolyLog[3]`), incommensurate
@@ -3604,8 +3799,9 @@ PolyLogLadder, ParallelMixed*) load on first use.
         `Integrate[x^4/(E^(5x)-1),x] = ... - (24/3125) PolyLog[5, E^-5x]`
         (rate `c=5`), and the **algebraic-root** family
         `Integrate[x/(E^(2x)+E^x-1),x]`, `Integrate[x^2/(E^(2x)+E^x-1),x]` over
-        `Q(Sqrt[5])`. Correct by construction (telescoping IBP), PowerExpand-diff-
-        back verified over the constant field. Scope: single commensurable kernel,
+        `Q(Sqrt[5])`. Correct by construction (telescoping IBP), diff-back
+        verified over C (`rt_answer_verified_analytic`); like the dilogarithm
+        engine it also fires on a `Linearity` summand in the user's variable. Scope: single commensurable kernel,
         `Q` a proper fraction in `θ` with simple nonzero roots; improper fractions,
         `θ=0` (Laurent) poles, and repeated roots decline. Reached automatically
         from `Integrate` (ahead of the weight-2 dilog form) and directly via
@@ -3686,7 +3882,10 @@ PolyLogLadder, ParallelMixed*) load on first use.
   - `"MeijerConvolution"` (definite, (0, Infinity); v0.460): `C x^alpha K1(x) K2(x)` with two kernels from `BesselJ`, `BesselY`, `BesselK`, `E^(-p x)`, `E^(-p x^2)`, `Cos`, `Sin` and `(a^2 + x^2)^-r` at arbitrary scales (`src/internal/MeijerConvolution.m`).
     - Each kernel is written as a Meijer G-function of x^2; exp, cos and sin of x get there through the duplication formula.
     - The x^alpha weight is absorbed into the first G, and the convolution theorem (Prudnikov-Brychkov-Marichev 2.24.1.1) gives a single MeijerG, which Mathilda's MeijerG evaluator reduces where it can (pFq, Bessel, Gamma).
-    - Convergence at 0 and Infinity is checked from the kernels' asymptotics (with an equal-frequency rule for oscillatory products). An unproved condition is returned as a `ConditionalExpression`; a refuted one declines. No numeric quadrature is used.
+    - A G-function of `b^2 x^2/4` is even in the scale `b`, so an odd kernel carries its phase: `BesselJ[nu, b x]` is `(b/Sqrt[b^2])^nu G`, `Sin[b x]` is `(b/Sqrt[b^2]) Sqrt[Pi] G`, valid for every `b != 0` (`J_{1/2}(-x) = I J_{1/2}(x)`, so the Laplace transform at `a = -1` is `0.45509 I`). `BesselY`, `BesselK` and `E^(-p x)` have no such continuation and carry the side condition `Re[b] > 0` (`Re[p] > 0`).
+    - `BesselJ[nu, b x]^2` is one kernel, `Pi^(-1/2) G^{1,1}_{1,3}(b^2 x^2 | 1/2; nu, -nu, 0)`, and any other power of a kernel is that many kernels (`BesselK[0, x]^2`), so `Integrate[BesselK[0, x]^2, {x, 0, Infinity}]` (`Pi^2/4`), `x^3 BesselK[0, x]^2` (`1/3`) and `BesselJ[0, x]^2 E^-x` close.
+    - Convergence is the shared certificate [Integrate`ConvergenceCertificate](#integrateconvergencecertificate), run on the whole integrand under the kernels' side conditions; a complex scale makes a Bessel or trig kernel grow like `E^(|Im b| x)` and appears in the condition (`Im[a] < Re[p] && ...`). An unproved condition is returned as a `ConditionalExpression`; a refuted one declines. No numeric quadrature is used.
+    - The two arms of a Weber-Schafheitlin `Piecewise` are each reduced (FunctionExpand, Refine) under their own side `q < 1` / `q > 1`: `Integrate[BesselJ[0, a x] Sin[b x]/x, {x, 0, Infinity}, Assumptions -> a > 0 && b > 0]` is `Piecewise[{{ArcSin[b/a], b^2/a^2 < 1}, {Pi/2, b^2/a^2 > 1}}, Pi/2]`.
     - Example: `Integrate[BesselJ[nu, a x] E^(-p x), {x, 0, Infinity}, Assumptions -> a > 0 && p > 0 && nu > 0]` closes.
   - Kummer's Fourier series (definite, `{x, 0, 1}`, Automatic only): `LogGamma[x]`
     (or `Log[Gamma[x]]`, or the reflected `LogGamma[1 - x]`) times a trigonometric
@@ -3711,6 +3910,9 @@ PolyLogLadder, ParallelMixed*) load on first use.
       - Exp, Sin/Cos/Sinh/Cosh, `(b + t)^-a`, `(1 − t)^(a−1) θ(1 − t)`,
         `Log[t]^n θ(1 − t)`, `Log[1 + t]`;
       - ArcTan, ArcCot, Ei, E_a, Si, Ci, Erf, Erfc, Γ(a, t), FresnelS/C;
+      - Erfi, SinhIntegral and Struve L, as rotations of Erf, Si and Struve H:
+        `Erfi(t) = −i Erf(i t)`, `Shi(t) = −i Si(i t)`,
+        `L_a(t) = −i e^(−i a π/2) H_a(i t)`, each the entry's G at `−t²`;
       - J, Y, I, K, Struve H, J², EllipticK/E.
 
       A base `k0 + k1 x^q` is normalised to `k0 (1 + (k1/k0) x^q)` when
@@ -3856,7 +4058,31 @@ PolyLogLadder, ParallelMixed*) load on first use.
           −f for a < 1 once `2 x^4 > 1 − a`. Indefinite `Integrate` does not
           yet pass its `Assumptions` to this stage, so such an answer is
           rejected even under `Assumptions -> a > 1`.
-          - Examples: `x^a BesselJ[v, x]` gives
+        - The answer must hold on the whole cut plane of the integrand, not
+          only on x > 0, where the table is derived. An entry `F(t) = C G(c0 t^k)`
+          is even in t (k = 2) or worse, while F need not be: `Erf(t) =
+          G(t²)/√π` only for `Re t > 0`, and `BesselJ[1/3, 2 x^2]` is
+          `(x²)^(1/3) E(x⁴)`, not the `(x⁴)^(1/6) E(x⁴)` of `G(x⁴)`. So the G of
+          (26) is the four-argument `MeijerG[.., u, 1/k]` with `u = c0^(1/k) t`
+          (`Roach\`kernelRoot`), whose residue series are powers of the
+          kernel's own argument (k = 1 keeps the three-argument G of `c0 t`).
+          `Sqrt[x] BesselJ[1/3, 2 x^2]` gave `x^(13/6) 2F2(.., −x⁴)` (wrong for
+          `Re x < 0`), `Sin[x]/Sqrt[x]` an Erfi form wrong off `x > 0`, and
+          `Sqrt[x] Gamma[1/3, x^2]` an `x^(13/6)` answer; all three now hold
+          everywhere.
+        - The result is finished under `x > 0`, then without it, then left as
+          the unexpanded pFq, and the first that passes the check is returned:
+          `Refine` under `x > 0` may write `Sqrt[x^2]` as `x`. The check
+          rejects on a `False` from PossibleZeroQ (it used to fall back to the
+          numeric residual, which skips `x < 0` when the integrand is complex
+          there), and also takes the residual at `x = r e^(±iπ/3), r e^(±2iπ/3)`:
+          PossibleZeroQ samples a lone symbol on the real line, and the
+          off-axis points are where a wrong branch shows.
+        - Under a Formula-algorithm integration probe
+          (`g_integrate_no_hypergeometric`) a pFq answer declines before
+          FunctionExpand: expanding it is the probe's own question
+          (`Erfi[Sqrt[t]]/t` integrates to the 2F2 whose FunctionExpand asked).
+
             `x^(1+a+v) 1F2(...)/(2^(1+v) ((1+a+v)/2) Γ(1+v))`.
             `ArcTan[x]/x` gives `I/2 (PolyLog[2, −I x] − PolyLog[2, I x])`.
           - It is the last stage of the indefinite cascade, after
@@ -3906,15 +4132,15 @@ PolyLogLadder, ParallelMixed*) load on first use.
     - Examples: `Integrate[Log[x]/(1 + x^2), x]` and `Integrate[x^2 Csc[x], x]` close. `Integrate[Log[x]/(1 + x^2), {x, 0, 1}]` is `-Catalan` and `Integrate[x Csc[x], {x, 0, Pi/2}]` is `2 Catalan`.
     - In the automatic cascade it runs after `CRCTable`, before `LogByParts`.
   - `"Holonomic"` (indefinite; v0.461): integrands built from Bessel `J`/`Y`/`I`/`K`, Airy and `Sin`/`Cos` kernels of linear argument (`src/internal/Holonomic.m`). There are two routes, both exact:
-    - **Module ansatz.** Each kernel family spans a 2-dimensional space that d/dx maps into itself with Laurent-polynomial coefficients, using the basis {Z_nu, Z_(nu+1)}. Orders nu0 + k are rewritten by the three-term recurrence. So `x^alpha L(x)` times a monomial in the kernels lives in a finite-dimensional differential module. The stage seeks `F = x^alpha Sum c_(M,k) x^k M` and solves one linear system for the c's. The window at 0 comes from the exact indicial exponents; at Infinity it is a heuristic, and every answer is re-checked symbolically. Examples: `Integrate[BesselJ[1, x]^4/x, x]` and `Integrate[x^2 BesselJ[1/3, x]^3, x]` close (Mathematica leaves both open), as do `Integrate[BesselJ[nu, x]^2/x^4, x]`, `Integrate[x^(1 + mu + nu) BesselJ[mu, x] BesselY[nu, x], x]`, `Integrate[BesselJ[nu, x] Sin[x]/x^(3/2), x]` and `Integrate[x AiryAi[x]^2, x]`.
+    - **Module ansatz.** Each kernel family spans a 2-dimensional space that d/dx maps into itself with Laurent-polynomial coefficients, using the basis {Z_nu, Z_(nu+1)}. Orders nu0 + k are rewritten by the three-term recurrence. So `x^alpha L(x)` times a monomial in the kernels lives in a finite-dimensional differential module. The stage seeks `F = x^alpha Sum c_(M,k) x^k M` and solves one linear system for the c's. The window at 0 comes from the exact indicial exponents; at Infinity it is a heuristic (deg f + 1, or D - alpha for an integer alpha, plus the module dimension): Infinity is an irregular singular point, where the indicial exponents bound each exponential sector but not how deeply a polynomial combination of kernel monomials can cancel, and that depth needs Barkatou's super-reduction, which is not implemented. The window limits what is found, never correctness: every answer is re-checked symbolically. The answer is then moved, one order at a time by the three-term recurrence, to the order window where it is smallest, so `Integrate[BesselJ[1, x], x]` is `-BesselJ[0, x]` (not `-(2 BesselJ[1, x])/x + BesselJ[2, x]` in the {J_1, J_2} basis of the integrand), `Integrate[BesselK[1, x], x]` is `-BesselK[0, x]` and `Integrate[x^2 BesselJ[1, x], x]` is `x^2 BesselJ[2, x]`. Examples: `Integrate[BesselJ[1, x]^4/x, x]` and `Integrate[x^2 BesselJ[1/3, x]^3, x]` close (Mathematica leaves both open), as do `Integrate[BesselJ[nu, x]^2/x^4, x]`, `Integrate[x^(1 + mu + nu) BesselJ[mu, x] BesselY[nu, x], x]`, `Integrate[BesselJ[nu, x] Sin[x]/x^(3/2), x]` and `Integrate[x AiryAi[x]^2, x]`.
     - **Wronskian route.** For two solutions y1, y2 with Wronskian W, `INT W g(y1, y2) dx = INT g(1, t) dt` with t = y2/y1, for any g homogeneous of degree -2. The pairs are AiryAi/AiryBi (W = b/Pi), BesselJ/BesselY (2/(Pi x)) and BesselI/BesselK (-1/x). Examples: `Integrate[1/AiryAi[x]^2, x] = Pi AiryBi[x]/AiryAi[x]`, `Integrate[1/(x BesselJ[nu, x]^2), x] = Pi BesselY[nu, x]/(2 BesselJ[nu, x])`, and `Integrate[AiryAi[x]^(-2 - n) AiryBi[x]^n, x]`.
     - Out of reach: `x BesselJ[1, x]`, which needs Struve H, and kernels with poles away from 0. Both decline.
     - In the automatic cascade it runs after `PolyLogLadder`, gated on a Bessel or Airy head.
   - `"BesselHypergeometric"` (indefinite; v0.544): `c x^m Z1(b x^p) [Z2(b x^p)]` with `Z` in `BesselJ`/`BesselY`/`BesselI`/`BesselK`, any orders (numeric or symbolic), `m`, `b`, `p` free of x (`src/internal/BesselHyper.m`). It covers the integrals with no antiderivative in Bessel functions, which `Holonomic` (run first) cannot close. Every identity is derived, not tabled, and was checked numerically before it was coded:
     - **Series route.** One factor is `(w/2)^nu/Gamma(nu+1) 0F1(; nu+1; -w^2/4)`. For two factors, the Cauchy product's inner sum is `(mu+nu+k+1)_k` by Chu-Vandermonde, so `J_mu J_nu = (w/2)^(mu+nu)/(Gamma(mu+1) Gamma(nu+1)) 2F3((mu+nu+1)/2, (mu+nu+2)/2; mu+1, nu+1, mu+nu+1; -w^2)`. `I` is the same with `+w^2`. Term-by-term integration adds the parameter pair `alpha; alpha+1` with `alpha = (m+1+p lam)/(2p)`. If `alpha` is a non-positive integer, the zero-exponent term becomes a `Log[x]` and the tail is re-indexed into a shifted pFq. `Y`/`K` of non-integer order go through `Y = (J Cos - J_-nu)/Sin` and `K = Pi (I_-nu - I_nu)/(2 Sin)`.
-    - **MeijerG route.** Integer or symbolic orders of `Y`/`K`, where the series route divides by `Sin[nu Pi]`, use Mellin-Barnes forms: single `Y`/`K`; `K_mu K_nu`; `I_mu K_nu`; `J_nu Y_nu`; `J_mu Y_nu` (one G minus a `J_mu J_nu` term); and `J_nu^2 + Y_nu^2 = 2 Cos[nu Pi]/Pi^(5/2) G^{3,1}_{1,3}`. The Gamma factors are chosen so the residue sum reproduces the power series. These are integrated under the contour: `INT t^(beta-1) G dt = t^beta G^{m,n+1}_{p+1,q+1}(t | 1-beta, a; b, -beta)`.
+    - **MeijerG route.** Integer or symbolic orders of `Y`/`K`, where the series route divides by `Sin[nu Pi]`, use Mellin-Barnes forms: single `Y`/`K`; `K_mu K_nu`; `I_mu K_nu`; `J_nu Y_nu`; `J_mu Y_nu` (one G minus a `J_mu J_nu` term); and `J_nu^2 + Y_nu^2 = 2 Cos[nu Pi]/Pi^(5/2) G^{3,1}_{1,3}`. The Gamma factors are chosen so the residue sum reproduces the power series. These are integrated under the contour: `INT t^(beta-1) G dt = t^beta G^{m,n+1}_{p+1,q+1}(t | 1-beta, a; b, -beta)`. The answer's G is the four-argument `MeijerG[.., Sqrt[kap] w, 1/2]` (`t = kap w^2`, `kap` = 1/4 or 1): the same integral with `t^(-s)` read as `(Sqrt[kap] w)^(-2 s)`, so its residue series are powers of `w` and the antiderivative holds on the whole cut plane of the integrand. The three-argument `G(kap w^2)` used before is even in `w` and held only for `Re w > 0` (`D[G1, x] - BesselY[nu, x]^2` was `0.534 + 0.051 I` at `nu = 1/3`, `x = -2 + I/2`, and `BesselK[0, 2 x^2]`'s `G(x^4)` failed off the sectors `|arg x| < Pi/4`).
     - **Integer order differences.** Here the Mellin strip can be empty (`J_0 Y_1`, `I_0 K_1`). The recurrences and the Wronskian rewrite the product in the diagonal products `D_nu`, `D_(nu+1)` and `D_nu'`, and the derivative terms are integrated by parts. `INT D_n dx/x` (integer `n >= 1`) telescopes by `(D_nu + s D_(nu+1))' = 2 nu/w D_nu - 2 s (nu+1)/w D_(nu+1)`.
-    - Examples: `Integrate[BesselJ[1/3, x]^2, x] = 3 x^(5/3) HypergeometricPFQ[{5/6, 5/6}, {4/3, 5/3, 11/6}, -x^2]/(5 2^(2/3) Gamma[4/3]^2)`, `Integrate[BesselJ[0, x]^2, x] = x HypergeometricPFQ[{1/2, 1/2}, {1, 1, 3/2}, -x^2]`, `Integrate[BesselK[0, x], x] = x/4 MeijerG[{{1/2}, {}}, {{0, 0}, {-1/2}}, x^2/4]`, `Integrate[BesselJ[1, x] BesselY[2, x], x]` (closes in Bessel products and `Log[x]`).
+    - Examples: `Integrate[BesselJ[1/3, x]^2, x] = 3 x^(5/3) HypergeometricPFQ[{5/6, 5/6}, {4/3, 5/3, 11/6}, -x^2]/(5 2^(2/3) Gamma[4/3]^2)`, `Integrate[BesselJ[0, x]^2, x] = x HypergeometricPFQ[{1/2, 1/2}, {1, 1, 3/2}, -x^2]`, `Integrate[BesselK[0, x], x] = x/4 MeijerG[{{1/2}, {}}, {{0, 0}, {-1/2}}, x/2, 1/2]`, `Integrate[BesselJ[1, x] BesselY[2, x], x]` (closes in Bessel products and `Log[x]`).
     - Declines: three or more factors; different arguments `J(a x) J(b x)` (an Appell F4 double series); mixed ordinary/modified families (`J I`, `J K`); and log-degenerate Mellin-Barnes cases that have nothing to telescope (`K_0^2/x`, symbolic `J_n Y_(n+1)`). Struve/Lommel rewriting of the pFq output is not attempted (`x BesselJ[1, x]` gives a `1F2`).
     - In the automatic cascade it runs right after `Holonomic`, gated on a Bessel head.
   - `"ParallelMixedTower"` — `Integrate\`ParallelMixedTower[f, x]` (parallel
@@ -3956,13 +4182,31 @@ PolyLogLadder, ParallelMixed*) load on first use.
     50 of the 58 differing cases and it predates this stage. On the 247 cases it does
     close, Mathilda is the fastest of the four ports (0.070 s median against
     Mathematica's 0.110 s).
-  - `"Undefined"` — `Integrate\`Undefined[f, x]`.
-  - `"Symmetry"` — origin-symmetry reduction for an interval `[-c, c]`
-    (`Integrate\`Symmetry[f, {x, -c, c}]`): an odd integrand integrates to `0`,
-    an even one to `2 Integrate[f, {x, 0, c}]`. The parity is proved by
-    `Simplify`, and a value is claimed only when the half integral converges, so
-    a divergent principal value is never reported as `0`. Under Automatic it runs
-    after residue and before Newton-Leibniz.
+  - `"Undefined"` — `Integrate\`Undefined[f, x]`. A by-parts residual it
+    cannot close stays in the answer as a partial result
+    (`Integrate[x f'[x], x]` -> `x f[x] - Integrate[f[x], x]`; the residual is
+    lower in the derivative tower and has already been through the cascade),
+    and that ends the cascade like a closed answer. An answer containing a
+    constant multiple of its own input integral is a decline: the cascade
+    continues, and the pinned method stays unevaluated
+    (`Integrate[f'[x] g'[x], x, Method -> "Undefined"]`).
+  - `"Symmetry"` — origin-symmetry reduction for an interval `[-c, c]`, `c`
+    finite or `Infinity` (`Integrate\`Symmetry[f, {x, -c, c}]`): an odd integrand
+    integrates to `0`, an even one to `2 Integrate[f, {x, 0, c}]`. The parity is
+    proved by `Simplify`. The odd value is claimed only for a convergent
+    integral: the convergence certificate `integrate_absolutely_integrable`
+    (shared with King; every singular point of `f` — the poles of `f`, of the
+    `Tan`/`Cot`/`Sec`/`Csc` heads and of every inner argument, all decided —
+    must have a local exponent `< 1`, `|x - p|^(9/10) f` bounded, and an infinite
+    end must decay faster than `1/x`) proves it without any antiderivative, so
+    `Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}] = 0` although the half has no
+    closed form; failing the certificate, the half integral must close to a
+    finite value. A divergent principal value is never reported as `0`. An
+    interval that is one period of a trigonometric `f` (`f(x + b - a) == f(x)`
+    proved, `b - a` a rational multiple of `Pi`) is first moved to the centred
+    period `[-(b-a)/2, (b-a)/2]`: `Integrate[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}] = 0`.
+    Under Automatic it runs after Piecewise and Residue and before
+    Newton-Leibniz.
   - `"Beta"` — Euler-Beta reduction on `[0,1]`
     (`Integrate\`Beta[f, {x, 0, 1}]`): `x^(k-1) (1-x)^(l-1) → Beta[k, l]`, with
     `Log[x]^i Log[1-x]^j` weights giving the mixed parameter derivative of
@@ -3976,7 +4220,11 @@ PolyLogLadder, ParallelMixed*) load on first use.
   - `"TrigPower"` — `Sin[x]^m Cos[x]^n` over a canonical trig interval
     (`Integrate\`TrigPower[f, {x, 0, c}]`): over `[0, Pi/2]` it is
     `Beta[(m+1)/2, (n+1)/2]/2`; over `[0, Pi]`/`[0, 2Pi]` the standard parity
-    multipliers apply (an odd power integrates to `0`).
+    multipliers apply (an odd power integrates to `0`).  The parity rules hold
+    only when every quarter-period piece converges, so the stage first runs
+    the convergence certificate: `Integrate[Sin[x]^(-3/2) Cos[x], {x, 0, Pi}]`
+    diverges (idiv, unevaluated), and `Integrate[Sin[x]^a Cos[x], {x, 0, Pi}]`
+    is `ConditionalExpression[0, Re[a] > -1]`.
     Under Automatic, `Beta`, `TrigPower` and the Mellin/Ramanujan method
     (below) — all deterministic and correct-by-construction, gated by a cheap
     interval/shape test — run **before** Newton-Leibniz (confidence-first
@@ -4020,11 +4268,24 @@ PolyLogLadder, ParallelMixed*) load on first use.
     (after residue and Newton-Leibniz). See **Differentiation under the integral
     sign** below.
   - `"SinPowerMonomial"` — `Sin[r x]^k / x^m` on `[0, Infinity)` (the ssp
-    family); `Integrate\`SinPowerMonomial[f, {x, 0, Infinity}]`.
+    family); `Integrate\`SinPowerMonomial[f, {x, 0, Infinity}]`.  The
+    TrigReduce/Mellin sum is an analytic continuation in `s = 1 - m`, so the
+    stage first proves convergence (at 0: `m < k + 1`; at Infinity: `m > 1`,
+    or `m = 1` with odd `k`): `Sin[x]/x^3`, `Sin[x]^2/x^4`, `Sin[x]^3/x^5` and
+    `Sin[x]^2/x` diverge (idiv, unevaluated).
   - `"OscillatoryPower"` — Fresnel-type `Cos[b x^n]` / `Sin[b x^n]` on
-    `[0, Infinity)`; `Integrate\`OscillatoryPower[f, {x, 0, Infinity}]`.
+    `[0, Infinity)`; `Integrate\`OscillatoryPower[f, {x, 0, Infinity}]`.  An
+    exponential kernel `E^(c x^n)` has its strip decided from `Re c` and
+    `Im c`: decay (`Re c < 0`) needs `Re s > 0`, a pure oscillation
+    (`Re c = 0`, `c != 0`) needs `0 < Re s < n`; a symbolic `c = I r` gives the
+    condition `Element[r, Reals] && r != 0`.  `Integrate[Exp[I x^2], {x, 0,
+    Infinity}]` is `(1/2 + I/2) Sqrt[Pi]/Sqrt[2]` with no condition (it was
+    conditioned on `-I > 0`, with `Greater::nord`).
   - `"RationalLog"` — `R(x) Log[x]^n` on `[0, Infinity)` for a proper rational
-    `R` with negative-real-axis poles; `Integrate\`RationalLog[f, {x, 0, Infinity}]`.
+    `R` whose poles lie on the negative real axis, each linear factor of any
+    slope (`(alpha x + beta)^-p = alpha^-p (x + beta/alpha)^-p`, `beta/alpha >
+    0`); `Integrate\`RationalLog[f, {x, 0, Infinity}]`.  Convergence is proved
+    first: `R` must decay like `x^-2` (`Log[x]/(x + 1)` diverges).
   - `"RamanujanMasterTheorem"` (alias `"Mellin"`) — half-line `∫₀^∞ x^{s-1} f(x) dx`
     by the Mellin-transform / Ramanujan Master Theorem method;
     `Integrate\`RamanujanMasterTheorem[f, {x, 0, Infinity}]`. Under Automatic it
@@ -4049,13 +4310,29 @@ PolyLogLadder, ParallelMixed*) load on first use.
     `a,c>0` gated separately so the scaled `a/c>0` discharges, `Re s>1` when `z=1`
     else `Re s>0`) — e.g. `E^(-a x) x^(s-1)/(1-E^(-x))` → `Gamma[s] HurwitzZeta[s, a]`.
     Each gate is proved from Assumptions; correct-by-construction, no NIntegrate.
+    Every family's value is also passed through the shared convergence
+    certificate (the Laplace-Bessel identity holds only for `Re nu > -1`:
+    `E^(-x) BesselJ[-7/5, x]` diverges at 0 and is left unevaluated; a symbolic
+    `nu` gives `ConditionalExpression[..., Re[nu] > -1]`; a negative integer
+    order is reflected, `J_{-n} = (-1)^n J_n`).  The three families the
+    certificate cannot read (`E^(-A Cosh[x])`, the essential `E^(-B/x)` at 0,
+    the Lerch denominator) rely on their own complete gates.
     Under Automatic it runs after Ramanujan, before Newton-Leibniz.  (The Euler
     finite-interval generalization `x^(a-1)(1-x)^(b-1)(alpha+beta x)^e` on `[0,1]`
     → `alpha^e Beta[a,b] Hypergeometric2F1[-e, a, a+b, -beta/alpha]` runs under the
     `"Beta"` mechanism — e.g. `x^(a-1)(1-x)^(b-1)/(x+c)^(a+b)` on `[0,1]`.)
   - `"Piecewise"` — a piecewise integrand built from `Abs`, `Sign`,
-    `HeavisideTheta`, `UnitStep`, `Min`, `Max`, or `Piecewise` whose arguments
-    depend on `x` (`Integrate\`Piecewise[f, {x, a, b}]`). It collects the
+    `HeavisideTheta`, `UnitStep`, `Ramp`, `Min`, `Max`, or `Piecewise` whose arguments
+    depend on `x` (`Integrate\`Piecewise[f, {x, a, b}]`); `UnitBox`/`HeavisidePi`,
+    `UnitTriangle`/`HeavisideLambda` and `Clip` are first rewritten into those
+    heads (`UnitStep[u + 1/2] - UnitStep[u - 1/2]`, `Ramp[1 - Abs[u]]`,
+    `Max[lo, Min[u, hi]]`; equal except on a finite set), so
+    `Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] = 2 - 2 Cos[1]`. A branch
+    argument that itself holds branch heads (`Abs[Abs[x] - 1]`,
+    `Sign[Abs[x - 1] - 1]`) is solved piece by piece: its own breakpoints split
+    the interval, each piece resolves the inner heads to one branch, and only
+    the roots of that branch inside its piece are kept, to any depth
+    (`Integrate[Abs[Abs[x] - 1], {x, -2, 2}] = 2`). It collects the
     breakpoints where a branch switches (root of the `Abs`/`Sign`/step argument,
     `u == v` for `Min`/`Max`, a `Piecewise` condition boundary), keeps the ones
     strictly interior to `(a, b)` — decided assumption-aware with `Refine` — and
@@ -4091,7 +4368,13 @@ PolyLogLadder, ParallelMixed*) load on first use.
     the `1 - x^m` HurwitzZeta case and runs first); this closes the `1 + x^d`
     alternating case. E.g. `Integrate[Log[x]/(1+x^2), {x,0,1}] = -Catalan`,
     `Integrate[Log[x]^2/(1+x^2), {x,0,1}] = Pi^3/16`,
-    `Integrate[Log[x]^2/(1+x), {x,0,1}] = (3/2) Zeta[3]`. Under Automatic it runs in
+    `Integrate[Log[x]^2/(1+x), {x,0,1}] = (3/2) Zeta[3]`. Constant factors and the
+    content of the denominator are factored out first, so symbolic parameters may
+    stand there and in the numerator's coefficients:
+    `Integrate[c Log[x]/(1+x^2), {x,0,1}] = -c Catalan`,
+    `Integrate[Log[x]/(c + c x^2), {x,0,1}] = -Catalan/c`; the `NIntegrate` check
+    then gives the parameters values drawn from the Assumptions region (see
+    `"FeynmanParameter"`). Under Automatic it runs in
     the pre-FTC `[0,1]` block (these integrands have non-elementary PolyLog
     antiderivatives).
   - `"King"` (alias `"Reflection"`) — the general King reflection `x -> a+b-x` on a
@@ -4102,24 +4385,56 @@ PolyLogLadder, ParallelMixed*) load on first use.
     `1/(1+Tan[x]^s)` family for any real `s` — which has no elementary
     antiderivative. The constant is read at the midpoint, screened numerically, and
     cross-checked against `NIntegrate` (a mis-detected constancy fails the check and
-    declines, so no wrong answer). It is numeric-only: a parametric integrand is out
-    of scope. Complements the `x·g(x)`, `g`-invariant reflection already in the
-    `"Beta"` file. Under Automatic it runs before Newton-Leibniz.
-  - `"FeynmanParameter"` — the parameter / Frullani-logarithm family on `[0,1]`
-    (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), i.e. differentiation under the
-    integral sign w.r.t. the exponent:
+    declines, so no wrong answer). When the reflected sum is not constant but
+    **simpler** — measured over the exponential field, so it does not depend on
+    how `Simplify` writes `h`: after `TrigToExp`, each `E^(c x + d)` with exact
+    complex-rational `c` is a point of a Q-lattice and every other kernel is
+    opaque; `h` is simpler when its opaque kernels are `f`'s, its lattice lies in
+    the span of `f`'s, and opaque count + lattice rank strictly drops — the value
+    is half the integral of `h`:
+    `Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}] = 1` (`h = Cos[x]`),
+    `Integrate[Cos[x]^4/(1 + E^(3 x)), {x, -Pi/2, Pi/2}] = 3 Pi/16` (`h =
+    Cos[x]^4`, which `Simplify` writes with `Cos[2 x]` and `Cos[4 x]`: rank 1
+    against `f`'s rank 2), `Integrate[x^2/(1 + 2^x), {x, -1, 1}] = 1/3`, likewise
+    cross-checked. A rearrangement of the same kernels (`1/(5 - 4 Cos[x]) +
+    1/(5 + 4 Cos[x])`, rank 1 both) is not simpler. The `x·g(x)`, `g`-invariant reflection (in the `"Beta"` file)
+    belongs to the method and runs under `Method -> "King"` too. A pole the
+    detector places inside `(a, b)` (including one inside an atomic head, `Tan[x]`)
+    requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`
+    (reflected sum 0) is not reported as `0`. It is numeric-only: a parametric
+    integrand is out of scope. Under Automatic it runs before Newton-Leibniz.
+  - `"FeynmanParameter"` — the Frullani-logarithm family on `[0,1]`
+    (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), by differentiation under the
+    integral sign w.r.t. the exponent (the integrand's parameter, hence the name;
+    it does **not** apply the Feynman parametrisation
+    `1/(A B) = Integrate[1/(u A + (1-u) B)^2, {u,0,1}]`, whose integrals the
+    Newton-Leibniz and Beta stages close):
     `Integrate[(Σ cᵢ x^{eᵢ})/Log[x], {x,0,1}] = Σ cᵢ Log[eᵢ+1]`, valid when
     `Σ cᵢ = 0` (so the `1/Log[x]` singularity at `x=1` is integrable) and each
-    `eᵢ+1 > 0` (proved from Assumptions). The inner `x`-power integral is taken
-    directly as `1/(e+1)`. E.g. `(x^a-1)/Log[x] → Log[a+1]` (`a>-1`),
-    `(x^a-x^b)/Log[x] → Log[(a+1)/(b+1)]`. Numerically cross-checked against
-    `NIntegrate`; `1/Log[x]` (coefficient sum `≠ 0`, divergent) declines. Under
-    Automatic it runs in the pre-FTC `[0,1]` block.
+    `eᵢ+1 > 0` (proved from Assumptions). The numerator is expanded into its
+    monomial basis first, so a factored form is in scope, with symbolic exponents
+    and coefficients: `(1-x)^2/Log[x] → Log[3/4]`, `c (x-1)/Log[x] → c Log[2]`,
+    `(x^a-1)(x^b-1)/Log[x] → Log[1+a+b] - Log[1+a+b+a b]`. The inner `x`-power
+    integral is taken directly as `1/(e+1)`. E.g. `(x^a-1)/Log[x] → Log[a+1]`
+    (`a>-1`), `(x^a-x^b)/Log[x] → Log[(a+1)/(b+1)]`. The value is checked against
+    `NIntegrate` at up to two points of the parameters drawn from the Assumptions
+    region (a table of generic rationals at several scales and signs, kept where
+    the Assumptions hold, else `FindInstance`; `src/calculus/integrate_sample.c`),
+    so `-1 < a < 1` and `a > 30` verify; any disagreement declines. `1/Log[x]`
+    (coefficient sum `≠ 0`, divergent) declines. Under Automatic it runs in the
+    pre-FTC `[0,1]` block.
   The definite mechanisms name themselves only: the actual mechanism is
   chosen from the spec type, so on a definite integral any *other* method name
   is passed through to the inner indefinite integration that produces the
-  antiderivative, and either definite-mechanism name on the indefinite
-  `Integrate[f, x, …]` form is a no-op (stays unevaluated).
+  antiderivative, and every definite-only method name (`NewtonLeibniz`,
+  `LineIntegral`, `Residue`, `DiffUnderInt`, `RamanujanMasterTheorem`,
+  `Symmetry`, `Beta`, `TrigPower`, `SinPowerMonomial`, `OscillatoryPower`,
+  `RationalLog`, `IntegralRepresentation`, `MeijerConvolution`, `Piecewise`,
+  `SeriesExpansion`, `King`, `FeynmanParameter`) on the indefinite
+  `Integrate[f, x, …]` form is a no-op: it stays unevaluated, at once and with
+  no message (a recognised method that does not apply declines silently).
+  `Roach` is not definite-only: its indefinite form (Adamchik-Marichev eq. 26)
+  answers.
   Unknown method names emit `Integrate::method` and bubble back.
 - Universal correctness predicate: `Cancel[Together[D[Integrate[f,x],x] - f]] === 0`.
 

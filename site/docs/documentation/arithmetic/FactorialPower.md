@@ -59,6 +59,13 @@ Out[7]= True
 A numeric `n` with an integer `k > 32` evaluates as the product (an exact rational for
 `FactorialPower[1/2, 33]`, a machine real for `FactorialPower[2.5, 33]`).
 
+**Machine surfaces.** A machine-real `FactorialPower[x, n]` or
+`FactorialPower[x, n, h]` goes to one helper, `factorialpower_machine`, shared by
+the scalar call, the binary (two-argument) and n-ary (three-argument) kernels and
+`Compile[]`: the left-to-right product for an integer `n`, its reciprocal for a
+negative one, `h^n Pochhammer[x/h - n + 1, n]` otherwise. `n = 0` keeps the exact
+`1` (the kernels decline it to the List path).
+
 ## Implementation notes
 
 `builtin_factorialpower` computes the falling factorial `n^(k) = n(n-1)...(n-k+1)`. It requires `k` to be a concrete non-negative integer (`k == 0` gives `1`; negative or symbolic `k` returns `NULL`). For integer/bignum `n` it accumulates the exact product in GMP (`mpz_mul` of `n-i`), normalising via `expr_bigint_normalize`. For symbolic `n` with small `k` (`<= 32`) it expands the literal product `Times[n, n-1, ..., n-k+1]` through `eval_and_free` so `Expand`/`D` can act on it. The 1-argument step-form is not handled here.

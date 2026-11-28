@@ -115,6 +115,16 @@ Out[13]= Erf[2]
 
 Erf[InverseErf[x]] is x (the principal inverse makes the composition the identity).
 
+**`Erf[z0, z1]` at machine precision.** One helper, `sf_erf2_r` / `sf_erf2_c`,
+for the scalar call, the binary kernel and `Compile[]` (either argument an
+array); where both points lie on one side away from 0 it subtracts the
+complementary functions, so `Erf[4., 5.] = 1.5415720440485588*^-8` keeps every
+digit (the difference of two erf values near 1 kept eight). A value below the
+normal double range is a 53-bit arbitrary-precision number, per the numeric
+tower's policy, computed from the same `erfc` differences in MPFR:
+`Erf[27., 28.] = 5.237048923789256*^-319`, `Erf[30., 40.] = 2.56466*^-393`
+(both were a flushed `0.`).
+
 ## Algorithm
 
 Mathilda -- the error function.

@@ -82,7 +82,7 @@ here — only the coefficients, under a name a reader of regression code will lo
 
 ## References
 
-**See also:** [LeastSquares](../../linear-algebra/LeastSquares/), [PredictorFunction](../../other-advanced/PredictorFunction/), [Predict](../../machine-learning/Predict/), [FittedModel](../../machine-learning/FittedModel/)
+**See also:** [LeastSquares](../../linear-algebra/LeastSquares/), [PredictorFunction](../../other-advanced/PredictorFunction/), [Predict](../../machine-learning/Predict/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [FittedModel](../../machine-learning/FittedModel/)
 
 - T. Hastie, R. Tibshirani and J. Friedman, *The Elements of Statistical Learning*, 2nd ed. (Springer, 2009), §3.2 (least squares).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)

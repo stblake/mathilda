@@ -184,8 +184,8 @@ part-way through a module still counts as a successful load. Attributes:
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
+- Tests: [`tests/test_mathar_corpus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathar_corpus.c)
 - Tests: [`tests/test_names.c`](https://github.com/stblake/mathilda/blob/main/tests/test_names.c)
-- Tests: [`tests/test_tc_binding_unwind.c`](https://github.com/stblake/mathilda/blob/main/tests/test_tc_binding_unwind.c)
 
 ## Notes & additional examples
 

@@ -72,7 +72,7 @@
 - [`Orderless`](Orderless.md) — Orderless is an attribute that can be assigned to a symbol f to indicate that the elements e_i in expressions of the form f[e_1, e_2, ...] should automatically be sorted into canonical order. This property is accounted for in pattern matching.  _(Partial)_
 - [`Out`](Out.md) — Out[n] or %n is the value produced on the nth output line. Out[] or % gives the last output, and Out[-k] or %%...% (k times) the output k lines back.  _(Stable)_
 - [`Positive`](Positive.md) — Positive[x]  _(Stable)_
-- [`PossibleZeroQ`](PossibleZeroQ.md) — PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise.  _(Stable)_
+- [`PossibleZeroQ`](PossibleZeroQ.md) — PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise. A symbol with no assumption is a generic complex number: expr must vanish as a function over the complex plane, not only on the real line.  _(Stable)_
 - [`Print`](Print.md) — Print[expr1, expr2, ...]  _(Stable)_
 - [`PrintTemporary`](PrintTemporary.md) — PrintTemporary[expr1, expr2, ...]  _(Stable)_
 - [`ReleaseHold`](ReleaseHold.md) — ReleaseHold[expr]  _(Stable)_

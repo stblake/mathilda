@@ -130,6 +130,7 @@ Packed / NDArray surface: an int64 buffer of n with scalar k, j is answered stra
 - Source: [`src/special_functions/dirichlet_character.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/dirichlet_character.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
+- Tests: [`tests/test_sum_product_families.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum_product_families.c)
 
 ## Notes & additional examples
 

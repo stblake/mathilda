@@ -437,7 +437,7 @@ guessed one corrupts every caller silently.
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
-- Tests: [`tests/test_zero_test.c`](https://github.com/stblake/mathilda/blob/main/tests/test_zero_test.c)
+- Tests: [`tests/test_series.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series.c)
 
 ## Notes & additional examples
 

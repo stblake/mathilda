@@ -119,7 +119,7 @@ divergent product gives `ComplexInfinity`), `AccuracyGoal`, `PrecisionGoal`.
 
 ## References
 
-**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [Exp](../../elementary-functions/Exp/)
+**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [Exp](../../elementary-functions/Exp/), [Product](../../calculus/Product/), [Limit](../../calculus/Limit/)
 
 - J. B. Keiper, *Numerical computation of infinite products*, Wolfram Research tech. report (1992) — the Exp[NSum[Log]] reduction.
 - Source: [`src/numerical_calculus/nprod.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nprod.c)
@@ -127,6 +127,7 @@ divergent product gives `ComplexInfinity`), `AccuracyGoal`, `PrecisionGoal`.
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_nprod.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nprod.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 
 ## Notes & additional examples
 

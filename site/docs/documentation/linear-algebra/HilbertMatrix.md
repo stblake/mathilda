@@ -63,7 +63,7 @@ In[9]:= Det[HilbertMatrix[5]]
 Out[9]= 1/266716800000
 
 In[10]:= Eigenvalues[HilbertMatrix[2]]
-Out[10]= {1/24 (16 + 4 Sqrt[13]), 1/24 (16 - 4 Sqrt[13])}
+Out[10]= {1/6 (4 + Sqrt[13]), 1/6 (4 - Sqrt[13])}
 ```
 
 ## Options & behaviour

@@ -111,6 +111,7 @@ Attributes: NumericFunction, Orderless, Protected. Not Listable: a List argument
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_deriv_symbolic_order.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv_symbolic_order.c)
 - Tests: [`tests/test_mixed_numericalize.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mixed_numericalize.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 
 ## Notes & additional examples
 

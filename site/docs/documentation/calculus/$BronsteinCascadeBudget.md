@@ -5,7 +5,7 @@
 
 ## Description
 
-$BronsteinCascadeBudget is the wall-clock budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -\> "Bronstein" is unbudgeted.
+$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -\> "Bronstein" is unbudgeted.
 
 ## Examples (9)
 

@@ -52,10 +52,13 @@ Out[8]= 2 x
 - `Protected`, `Listable`.
 - Picks out terms which do not have superficially negative exponents.
 - Can be used on rational and complex numbers.
+- A power of zero with a symbolic exponent is one atom of the numerator, never split over its exponent: `Numerator[0^(1 - a)]` is `0^(1 - a)` and `Denominator[0^(1 - a)]` is `1` (`0^(1 - a)` is not `0/0^a`). `Together`, `Cancel`, `Factor` and the other rational-function heads read it the same way: `Together[0^(1 - a)/(a - 1) + c]` is `(0^(1 - a) - c + a c)/(-1 + a)`.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
+
+**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Factor](../../algebra/Factor/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational normal forms.
 - Source: [`src/rat.c`](https://github.com/stblake/mathilda/blob/main/src/rat.c)

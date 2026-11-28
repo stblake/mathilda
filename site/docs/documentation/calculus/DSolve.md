@@ -444,7 +444,7 @@ slots. Options default to `GeneratedParameters -> C`, `Assumptions -> True`,
 
 ## References
 
-**See also:** [UnitStep](../../elementary-functions/UnitStep/), [Integrate](../../calculus/Integrate/), [HoldAll](../../expression-information/HoldAll/), [SeriesData](../../power-series/SeriesData/), [PolynomialQ](../../algebra/PolynomialQ/), [Solve](../../solutions-of-equations/Solve/), [TimeConstrained](../../time-and-date/TimeConstrained/), [FactorSquareFreeList](../../structural-manipulation/FactorSquareFreeList/)
+**See also:** [UnitStep](../../elementary-functions/UnitStep/), [Integrate](../../calculus/Integrate/), [HoldAll](../../expression-information/HoldAll/), [SeriesData](../../power-series/SeriesData/), [Solve](../../solutions-of-equations/Solve/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [PowerExpand](../../algebra/PowerExpand/), [PolynomialQ](../../algebra/PolynomialQ/)
 
 - E. S. Cheb-Terrab and A. D. Roche, *Integrating factors for second-order ODEs* (1999) — the ReducibleIntegratingFactor / ReducibleFirstIntegral classes, cited in the dispatcher.
 - J. J. Kovacic, "An algorithm for solving second order linear homogeneous differential equations", J. Symbolic Computation 2 (1986).

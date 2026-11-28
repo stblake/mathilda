@@ -36,7 +36,7 @@
     "category": "Calculus",
     "slug": "calculus",
     "status": "Stable",
-    "summary": "$BronsteinCascadeBudget is the wall-clock budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Bronstein\" is unbudgeted.",
+    "summary": "$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Bronstein\" is unbudgeted.",
     "url": "documentation/calculus/$BronsteinCascadeBudget/"
   },
   {
@@ -396,7 +396,7 @@
     "category": "Calculus",
     "slug": "calculus",
     "status": "Stable",
-    "summary": "$TragerCascadeBudget is the wall-clock budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Trager\" is unbudgeted.",
+    "summary": "$TragerCascadeBudget is the CPU-time budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> \"Trager\" is unbudgeted.",
     "url": "documentation/calculus/$TragerCascadeBudget/"
   },
   {
@@ -1422,6 +1422,14 @@
     "status": "Stable",
     "summary": "Capitalize[\"string\"]",
     "url": "documentation/string-operations/Capitalize/"
+  },
+  {
+    "name": "CarlsonRF",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "CarlsonRF[x, y, z]",
+    "url": "documentation/special-functions/CarlsonRF/"
   },
   {
     "name": "Cases",
@@ -4552,6 +4560,22 @@
     "url": "documentation/structural-manipulation/Head/"
   },
   {
+    "name": "HeavisideLambda",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "HeavisideLambda[x]",
+    "url": "documentation/elementary-functions/HeavisideLambda/"
+  },
+  {
+    "name": "HeavisidePi",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "HeavisidePi[x]",
+    "url": "documentation/elementary-functions/HeavisidePi/"
+  },
+  {
     "name": "HermiteDecomposition",
     "category": "Linear Algebra",
     "slug": "linear-algebra",
@@ -5462,6 +5486,14 @@
     "status": "Stable",
     "summary": "JacobiSymbol[n, m] gives the Jacobi symbol (n/m); for prime m it is the Legendre symbol, +-1 according to whether n is a quadratic residue modulo m (Euler's criterion) and 0 when m divides n, and it satisfies the law of quadratic reciprocity.",
     "url": "documentation/number-theory/JacobiSymbol/"
+  },
+  {
+    "name": "JacobiZeta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiZeta[phi, m]",
+    "url": "documentation/special-functions/JacobiZeta/"
   },
   {
     "name": "Join",
@@ -7836,7 +7868,7 @@
     "category": "Expression Information",
     "slug": "expression-information",
     "status": "Stable",
-    "summary": "PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise.",
+    "summary": "PossibleZeroQ[expr] gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise. A symbol with no assumption is a generic complex number: expr must vanish as a function over the complex plane, not only on the real line.",
     "url": "documentation/expression-information/PossibleZeroQ/"
   },
   {
@@ -10270,6 +10302,14 @@
     "status": "Stable",
     "summary": "UnitStep[x]",
     "url": "documentation/elementary-functions/UnitStep/"
+  },
+  {
+    "name": "UnitTriangle",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "UnitTriangle[x]",
+    "url": "documentation/elementary-functions/UnitTriangle/"
   },
   {
     "name": "UnitVector",

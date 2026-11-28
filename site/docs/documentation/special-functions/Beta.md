@@ -164,7 +164,7 @@ The incomplete form uses `Beta[z, a, b] = z^a/a · 2F1(a, 1-b; a+1; z)` through 
 
 ## References
 
-**See also:** [Gamma](../../special-functions/Gamma/), [Pi](../../mathematical-constants/Pi/), [NDArray](../../linear-algebra/NDArray/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [PolyGamma](../../special-functions/PolyGamma/)
+**See also:** [Gamma](../../special-functions/Gamma/), [Pi](../../mathematical-constants/Pi/), [NDArray](../../linear-algebra/NDArray/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [PolyGamma](../../special-functions/PolyGamma/), [BetaRegularized](../../special-functions/BetaRegularized/)
 
 - DLMF §5.12 — the Euler beta function B(a,b) = Gamma(a) Gamma(b)/Gamma(a+b).
 - DLMF §5.15 — the digamma function psi, used for the first-order rounding correction of a+b.

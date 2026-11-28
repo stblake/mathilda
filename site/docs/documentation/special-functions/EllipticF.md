@@ -407,7 +407,7 @@ derivatives, which stay inert.
 - Tests: [`tests/test_bronstein_phase3.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase3.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)
-- Tests: [`tests/test_integrate_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_elliptic.c)
+- Tests: [`tests/test_grtable.c`](https://github.com/stblake/mathilda/blob/main/tests/test_grtable.c)
 
 ## Notes & additional examples
 

@@ -157,8 +157,8 @@ Attributes: Listable, NumericFunction, Protected.
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
+- Tests: [`tests/test_integrate_roach.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_roach.c)
 - Tests: [`tests/test_struveh.c`](https://github.com/stblake/mathilda/blob/main/tests/test_struveh.c)
-- Tests: [`tests/test_struvel_anger_kelvin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_struvel_anger_kelvin.c)
 
 ## Notes & additional examples
 

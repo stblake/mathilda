@@ -2,8 +2,8 @@
 
 21 built-in function(s) in this category.
 
-- [`$BronsteinCascadeBudget`]($BronsteinCascadeBudget.md) — $BronsteinCascadeBudget is the wall-clock budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Bronstein" is unbudgeted.  _(Stable)_
-- [`$TragerCascadeBudget`]($TragerCascadeBudget.md) — $TragerCascadeBudget is the wall-clock budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Trager" is unbudgeted.  _(Stable)_
+- [`$BronsteinCascadeBudget`]($BronsteinCascadeBudget.md) — $BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Bronstein" is unbudgeted.  _(Stable)_
+- [`$TragerCascadeBudget`]($TragerCascadeBudget.md) — $TragerCascadeBudget is the CPU-time budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Trager" is unbudgeted.  _(Stable)_
 - [`Curl`](Curl.md) — Curl[{f1, f2}, {x1, x2}]  _(Stable)_
 - [`D`](D.md) — D[f, x] gives the partial derivative of f with respect to x.  _(Stable)_
 - [`DSolve`](DSolve.md) — DSolve[eqn, y, x] solves a differential equation for the function y with  _(Stable)_

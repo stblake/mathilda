@@ -19,7 +19,7 @@ The inverse is kept symbolic
 
 ```mathematica
 In[1]:= InverseFunction[Sin]
-Out[1]= InverseFunction[Sin]
+Out[1]= ArcSin
 ```
 
 Applying it also stays symbolic
@@ -76,11 +76,13 @@ Out[7]= InverseFunction[f][2.0]
 
 ## References
 
-**See also:** [Identity](../../expression-information/Identity/)
+**See also:** [Identity](../../expression-information/Identity/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [ArcSin](../../elementary-functions/ArcSin/), [Cosh](../../elementary-functions/Cosh/), [Erf](../../special-functions/Erf/), [InverseErf](../../special-functions/InverseErf/), [Erfc](../../special-functions/Erfc/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
+- Tests: [`tests/test_solve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_solve.c)
 
 ## Notes & additional examples
 

@@ -96,7 +96,7 @@ emits `JacobiSymbol::argrx`.
 - Tests: [`tests/test_dirichletcharacter.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dirichletcharacter.c)
 - Tests: [`tests/test_divisibility_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_divisibility_review.c)
 - Tests: [`tests/test_jacobisymbol.c`](https://github.com/stblake/mathilda/blob/main/tests/test_jacobisymbol.c)
-- Tests: [`tests/test_trager_normalize_ideal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_normalize_ideal.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 
 ## Notes & additional examples
 

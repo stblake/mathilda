@@ -56,6 +56,7 @@ Out[8]= x^2 z
 - `Protected`, `Listable`.
 - Picks out terms which have superficially negative exponents.
 - Can be used on rational and complex numbers.
+- A power of zero with a symbolic exponent stays whole in the numerator (see `Numerator`).
 
 **Attributes:** `Listable`, `Protected`.
 

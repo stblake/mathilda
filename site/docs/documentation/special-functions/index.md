@@ -1,6 +1,6 @@
 # Special Functions
 
-99 built-in function(s) in this category.
+101 built-in function(s) in this category.
 
 - [`AiryAi`](AiryAi.md) — AiryAi[z]  _(Stable)_
 - [`AiryBi`](AiryBi.md) — AiryBi[z]  _(Stable)_
@@ -19,6 +19,7 @@
 - [`BesselYZero`](BesselYZero.md) — BesselYZero[n, k]  _(Stable)_
 - [`Beta`](Beta.md) — Beta[a, b]  _(Stable)_
 - [`BetaRegularized`](BetaRegularized.md) — BetaRegularized[z, a, b]  _(Stable)_
+- [`CarlsonRF`](CarlsonRF.md) — CarlsonRF[x, y, z]  _(Stable)_
 - [`ChebyshevT`](ChebyshevT.md) — ChebyshevT[n, x]  _(Stable)_
 - [`ChebyshevU`](ChebyshevU.md) — ChebyshevU[n, x]  _(Stable)_
 - [`CosIntegral`](CosIntegral.md) — CosIntegral[z]  _(Stable)_
@@ -56,6 +57,7 @@
 - [`InverseErf`](InverseErf.md) — InverseErf[s]  _(Stable)_
 - [`InverseErfc`](InverseErfc.md) — InverseErfc[s]  _(Stable)_
 - [`JacobiP`](JacobiP.md) — JacobiP[n, a, b, x]  _(Stable)_
+- [`JacobiZeta`](JacobiZeta.md) — JacobiZeta[phi, m]  _(Stable)_
 - [`KroneckerDelta`](KroneckerDelta.md) — KroneckerDelta[n1, n2, ...]  _(Stable)_
 - [`LaguerreL`](LaguerreL.md) — LaguerreL[n, x]  _(Stable)_
 - [`LegendreP`](LegendreP.md) — LegendreP[n, x]  _(Stable)_

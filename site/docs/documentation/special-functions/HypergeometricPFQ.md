@@ -100,7 +100,7 @@ Out[14]= (a HypergeometricPFQ[{1 + a}, {1 + b}, x])/b
 
 ```mathematica
 In[15]:= HypergeometricPFQ[{1, 1, 1}, {2, 2}, 1.5]
-Out[15]= HypergeometricPFQ[{1, 1, 1}, {2, 2}, 1.5]
+Out[15]= 1.58293 - 0.849204*I
 ```
 
 ## Options & behaviour
@@ -220,12 +220,53 @@ the kernel at the REPL.
   open problem, so this is a recognizer for the known class, not universal).
 - Numeric evaluation at machine, arbitrary (MPFR), and complex precision, with
   output precision tracking the input. The general series is summed where it
-  converges — `p <= q` (entire) and `p == q+1` with `|z| < 1`; for `p > q+1`,
-  and `p == q+1` with `|z| >= 1` other than `2F1`, the call stays unevaluated.
+  converges — `p <= q` (entire) and `p == q+1` with `|z| < 1`; for `p > q+1`
+  the call stays unevaluated.
   `2F1` (`{a, b}, {c}`) is analytically continued to the whole plane (see
   `Hypergeometric2F1`) — at arbitrary precision too (arb's `acb_hypgeom_2f1`)
   everywhere off the cut `[1, ∞)`: `N[HypergeometricPFQ[{2/3,11/12},{5/3},-1], 20]`
   is a number.
+- **`p == q+1 >= 3` (3F2, 4F3, …) on the whole principal sheet**, machine and
+  arbitrary precision (`flint_num_pfq_continued` / `flint_pfq_continued_d` in
+  `src/flint_num_bridge.c`): the series for `|z| <= 3/4`; for `|z| >= 5/4` the
+  `1/z` connection formula (Slater's sum of the dual Meijer G, the same
+  `mg_slater` MeijerG uses), with integer-differing upper parameters taken as
+  the limit by a certified perturbation (two perturbations must agree); in the
+  annulus between, Taylor continuation of the hypergeometric ODE
+  `[θ ∏(θ+b−1) − z ∏(θ+a)] F = 0` from `|c0| <= 3/4` in steps of half the
+  distance to `{0, 1}`, each step a transition matrix with arb error balls;
+  at `z = 1` with `Re(Σb − Σa) > 0` the series plus its tail from Stirling's
+  expansion of the term summed with `HurwitzZeta` (`3F2(a,b,c; 1+a−b, 1+a−c; 1)`
+  matches Dixon to 30 digits); `Re(Σb − Σa) <= 0` is the divergence rule below.
+  The cut `(1, ∞)` is taken
+  from below, as for `2F1`: `HypergeometricPFQ[{1., 1., 1.}, {2., 2.}, 2.]` is
+  `PolyLog[2, 2 - 0 I]/2 = 1.2337 - 1.08879 I`. The scalar, packed, NDArray and
+  `Compile[]` surfaces reach the same helper (bit-identical). Verified against
+  `Li_n(z)/z`, the Euler integral at `WorkingPrecision -> 40` (on the cut too,
+  split at `t = 1/z`), and `3F2(a, b, d; c, d; z) = 2F1(a, b; c; z)`.
+- **Poles and the point `z = 1`, ahead of every closed form** (`hg_lower_pole`,
+  `hg_unit_point` in `hypergeopfq.c`), one rule for exact and inexact
+  parameters and every `p`, `q` (so `0F1`/`1F1`/`2F1` too):
+  - a lower parameter whose *value* is a non-positive integer `−n` — `-1`, `-1.`,
+    ``-1.`30``, `-1. + 0. I` — is a pole: `ComplexInfinity`, unless an upper
+    parameter `−m` with `m <= n` terminates the series first (then the
+    polynomial): `HypergeometricPFQ[{1, 2, 3}, {-1., 4}, 0.5]` is
+    `ComplexInfinity`, `HypergeometricPFQ[{-1., 2, 3}, {-1., 4}, 0.5]` is `1.75`.
+    The test is equality, not nearness (`-2.0000001` is an ordinary parameter).
+    `z = 0` is still `1`.
+  - `p == q+1` at `z = 1` (exact `1`, `1.` or an MPFR 1) with `s = Σb − Σa`,
+    `Re s <= 0`, not terminating: the terms are `c_n ~ K n^(−s−1)`,
+    `K = ∏Γ(b)/∏Γ(a)`. `Re s < 0` or `s = 0` (the logarithmic case) diverge:
+    `sign(K) Infinity` when every term is real (each non-real parameter has its
+    conjugate on the same side: `Hypergeometric2F1[1 + I, 1 - I, 1/2, 1.]` is
+    `Infinity`, `Hypergeometric2F1[-1/2, 1, -19/14, 1.]` is `-Infinity`), else
+    `ComplexInfinity` (`Hypergeometric2F1[1/2 + I, 1, 1/2, 1.]`). `Re s = 0`,
+    `s != 0` is a bounded oscillation — partial sums and `F(z)` as `z → 1` move
+    like `n^(−i Im s)` with no limit — so `Indeterminate`
+    (`Hypergeometric2F1[1, 2, 3. + I, 1.]`). `s` is decided exactly for exact
+    parameters. No message: `Hypergeometric2F1[1/2, 1, 1/2, 1]` used to cancel to
+    `(1 − z)^−1` and emit `Power::infy`; the complex-parameter 2F1 at `1.`
+    returned `Indeterminate` with `Power::infy`, later stayed unevaluated.
 - **Machine precision: one raw-`double` kernel** (`sf_machine_hyper.c`), real and
   complex (raw re/im), answering every machine-precision call — exact
   (Integer / Rational) parameters included — *before* the exact rewrites, so the
@@ -254,7 +295,7 @@ the kernel at the REPL.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Erfi](../../special-functions/Erfi/), [ArcSinh](../../elementary-functions/ArcSinh/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [Hypergeometric0F1](../../special-functions/Hypergeometric0F1/), [Compile](../../control-flow/Compile/), [Plot](../../graphics/Plot/), [NIntegrate](../../numerical-calculus/NIntegrate/)
+**See also:** [List](../../other-advanced/List/), [Erfi](../../special-functions/Erfi/), [ArcSinh](../../elementary-functions/ArcSinh/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [Hypergeometric0F1](../../special-functions/Hypergeometric0F1/), [Compile](../../control-flow/Compile/), [Plot](../../graphics/Plot/)
 
 - DLMF §16 — generalized hypergeometric functions pFq.
 - T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18 (1971) 224-242 — the double-double re-sum.

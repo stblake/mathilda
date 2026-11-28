@@ -112,7 +112,7 @@ A non-integer order far from the origin is outside every regime, so it stays une
 
 ```mathematica
 In[13]:= PolyLog[2.5, 1000.0]
-Out[13]= PolyLog[2.5, 1000.0]
+Out[13]= -28.0173 - 42.9061*I
 ```
 
 ## Algorithm

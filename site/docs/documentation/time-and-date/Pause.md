@@ -92,7 +92,7 @@ numeric kernel — no packed/`Compile[]` surface.
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_audit_time_and_date.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_time_and_date.c)
 - Tests: [`tests/test_datetime.c`](https://github.com/stblake/mathilda/blob/main/tests/test_datetime.c)
-- Tests: [`tests/test_interrupt.c`](https://github.com/stblake/mathilda/blob/main/tests/test_interrupt.c)
+- Tests: [`tests/test_integrate_derivdivides.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_derivdivides.c)
 
 ## Notes & additional examples
 

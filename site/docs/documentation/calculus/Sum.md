@@ -9,7 +9,7 @@
 
 gives the sum of f for i from 1 to imax. Sum\[f, {i, imin, imax}\], Sum\[f, {i, imin, imax, di}\] and Sum\[f, {i, {i1, i2, ...}}\] use the standard iterator forms; multiple iterators give nested sums. Sum\[f, i\] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -\> "Polynomial" | "Geometric" | "Gosper".
 
-## Examples (39)
+## Examples (43)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -26,7 +26,7 @@ In[3]:= Sum[f[i, j], {i, 1, 3}, {j, 1, i}]
 Out[3]= f[1, 1] + f[2, 1] + f[2, 2] + f[3, 1] + f[3, 2] + f[3, 3]
 ```
 
-### Scope (29)
+### Scope (33)
 
 ```mathematica
 In[4]:= Sum[i^3, {i, 1, n}]
@@ -115,31 +115,43 @@ Out[31]= -Log[2] - Log[Sin[1/2]]
 
 In[32]:= Sum[Sin[k]/k^2, {k, 1, Infinity}]
 Out[32]= Im[PolyLog[2, E^I]]
+
+In[33]:= Sum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}]
+Out[33]= 1/9 (Sqrt[3] Pi - 9 Log[2])
+
+In[34]:= Sum[JacobiSymbol[n, 5]/n, {n, 1, Infinity}]
+Out[34]= (2 (-Log[2] + Log[1 + Sqrt[5]]))/Sqrt[5]
+
+In[35]:= Sum[Mod[n, 3]/(n (n + 1)), {n, 1, Infinity}]
+Out[35]= Log[3]
+
+In[36]:= Sum[(Mod[n, 3] - 1)/n^s, {n, 1, Infinity}]
+Out[36]= ConditionalExpression[(-Zeta[s] + Zeta[s, 2/3])/3^s, Re[s] > 0]
 ```
 
 ### Applications (7)
 
 ```mathematica
-In[33]:= Sum[k, {k, 1, 10}]
-Out[33]= 55
+In[37]:= Sum[k, {k, 1, 10}]
+Out[37]= 55
 
-In[34]:= Sum[k^2, {k, 1, n}]
-Out[34]= 1/6 n (1 + n) (1 + 2 n)
+In[38]:= Sum[k^2, {k, 1, n}]
+Out[38]= 1/6 n (1 + n) (1 + 2 n)
 
-In[35]:= Sum[k^5, {k, 1, n}]
-Out[35]= 1/12 n^2 (1 + n)^2 (-1 + 2 n + 2 n^2)
+In[39]:= Sum[k^5, {k, 1, n}]
+Out[39]= 1/12 n^2 (1 + n)^2 (-1 + 2 n + 2 n^2)
 
-In[36]:= Sum[r^k, {k, 0, n}]
-Out[36]= -1/(-1 + r) + r^(1 + n)/(-1 + r)
+In[40]:= Sum[r^k, {k, 0, n}]
+Out[40]= -1/(-1 + r) + r^(1 + n)/(-1 + r)
 
-In[37]:= Sum[k x^k, {k, 1, n}]
-Out[37]= x/(1 - 2 x + x^2) + (x^(1 + n) (-1 - n - x + (1 + n) x))/(1 - 2 x + x^2)
+In[41]:= Sum[k x^k, {k, 1, n}]
+Out[41]= x/(1 - 2 x + x^2) + (x^(1 + n) (-1 - n - x + (1 + n) x))/(1 - 2 x + x^2)
 
-In[38]:= Sum[1/2^k, {k, 0, Infinity}]
-Out[38]= 2
+In[42]:= Sum[1/2^k, {k, 0, Infinity}]
+Out[42]= 2
 
-In[39]:= Sum[x^k/k!, {k, 0, Infinity}]
-Out[39]= E^x
+In[43]:= Sum[x^k/k!, {k, 0, Infinity}]
+Out[43]= E^x
 ```
 
 ## Algorithm

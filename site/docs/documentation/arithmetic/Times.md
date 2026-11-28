@@ -78,6 +78,19 @@ It accumulates the rational/numeric coefficient into a running `num_prod` (with 
 
 - `Flat`, `Orderless`, `Listable`.
 - Combines numeric constants and groups identical bases into `Power` expressions.
+- **An exact 0 is the power `0^1`.** It first joins a factor of base 0:
+  `0 0^(1 - a)` is `0^(2 - a)`, `0 0^p` is `0^(1 + p)`, `0/0^p` is `0^(1 - p)`,
+  `0 0^p f[x]` is `0^(1 + p) f[x]`. (Until 2026-11-28 the 0 absorbed the power
+  and gave `0`, which is wrong wherever `Re[p] < 0`, where `0^p` is
+  `ComplexInfinity`.) Otherwise 0 absorbs every factor that is finite wherever
+  it is defined (`0 x`, `0 x^p`, `0 f[0^p]`, `0 Sin[x]`), but not one that may
+  be infinite: a numeric function (one with the `NumericFunction` attribute) of
+  a power of 0 with an undecided exponent or of an infinity. `0 Sin[0^p]`,
+  `0 (x + 0^p)`, `0 x^0^p` and `0 E^(x Infinity)` stay as they are; a
+  non-numeric head is opaque (`0 f[0^p]` is `0`). `0 DirectedInfinity[z]` is
+  `Indeterminate` with `Infinity::indet`, as `0 Infinity` is. An inexact `0.`
+  absorbs every finite factor (`0. 0^p` is `0.`). The test runs only when the
+  coefficient is an exact 0, so other products pay nothing for it.
 - **Exact rational radicals have one canonical form (v0.6697; `src/radcanon.c`).**
   The exact numbers of a product and its powers `r^e` of rationals with
   non-integer rational exponents are rewritten together. They are written over

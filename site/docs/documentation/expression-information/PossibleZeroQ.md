@@ -7,7 +7,7 @@
 
 **`PossibleZeroQ[expr]`**
 
-gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise.
+gives True if symbolic and numerical methods suggest that expr has value zero, and False otherwise. A symbol with no assumption is a generic complex number: expr must vanish as a function over the complex plane, not only on the real line.
 
 **`PossibleZeroQ[expr, Assumptions -> assum]`**
 
@@ -182,16 +182,22 @@ Pipeline (early exit at any stage that yields a definite verdict):
             10^500 Pi -- are measured, not rounded to 0 or Inf.
 
   Stage 3 — Schwartz–Zippel. For inputs with free symbols, substitute
-            each free symbol with a random REAL rational of moderate
-            magnitude, recurse into Stage 2, and require independent
-            confirmations. Sampling is real-line only: an analytic identity
-            holding on a real interval holds on a complex neighbourhood
-            (identity theorem), so real points confirm it, while complex
-            samples needlessly cross branch cuts (Log/ArcTan/Sqrt) and blow
-            up special functions (Gamma), manufacturing false negatives.
-            The draw stream is seeded deterministically from the input's
-            structural hash, so the verdict is a pure function of the input
-            (no run-to-run flakiness) and the user's RNG stream is untouched.
+            each free symbol with a random value, recurse into Stage 2, and
+            require independent confirmations.  A symbol no assumption
+            mentions is a generic COMPLEX number: half of the screen draws
+            it on the real line, half at points of every quadrant.  Real
+            points alone cannot certify an identity of a principal-branch
+            expression, which is only piecewise analytic --
+            (x^4)^(1/4) - Sqrt[x^2] vanishes on R and not at x = 1/2 + I,
+            Log[E^x] - x not at x = 4 I -- and points of one sheet alone
+            cannot either
+            (Sqrt[x^2] - x vanishes for Re x > 0 only).  An assumption
+            (Element[x, Reals], x > 0, Element[n, Integers], Re[z] > 0)
+            confines the draw to its region; zero_test_decide_real is the
+            real-line question.  The draw stream is seeded deterministically
+            from the input's structural hash, so the verdict is a pure
+            function of the input (no run-to-run flakiness) and the user's
+            RNG stream is untouched.
 ```
 
 ## Implementation notes
@@ -265,7 +271,7 @@ expand with `ComplexExpand`, before relying on that verdict.
 
 ## References
 
-**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [I](../../mathematical-constants/I/), [Expand](../../algebra/Expand/), [ExpandAll](../../structural-manipulation/ExpandAll/), [Times](../../arithmetic/Times/), [Erf](../../special-functions/Erf/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Conjugate](../../arithmetic/Conjugate/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Abs](../../arithmetic/Abs/), [Arg](../../arithmetic/Arg/), [Sign](../../arithmetic/Sign/), [List](../../other-advanced/List/), [Piecewise](../../control-flow/Piecewise/)
 
 - J. T. Schwartz, "Fast probabilistic algorithms for verification of polynomial identities", JACM 27 (1980).
 - R. Zippel, "Probabilistic algorithms for sparse polynomials", EUROSAM 1979.

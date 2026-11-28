@@ -219,6 +219,7 @@ A factor of `x^alpha` with `alpha` symbolic (non-integer, non-rational) is pulle
 - **Monomial binomial** `(a + b x^m)^alpha` with `alpha` non-integer. The generic path factors out `a`, forms `u = (b/a) x^m`, and feeds `(1+u)^alpha` through Horner composition. When `u` is a single-term series (exactly one non-zero coefficient in `SeriesObj` terms) we skip the `O(N^2)` convolution and emit `binomial(alpha, k) * (b/a)^k` directly at exponent `k*m`. This covers `Sqrt[1+x]`, `(1 - x^2)^(1/2)`, `(1+x)^(-1/2)`, `(2 + 3x)^(1/3)`, `(1+x)^n` with symbolic `n`, and Puiseux bases like `(1+x^(1/2))^(1/2)`.
 - **split-two-term probe** (`series_split_two_term` in `series.h`). Structural decomposition of `e` into `a + b*x^(p/q)` without running the full series-expansion pipeline. Feeds the Log fast path and the Apart gate; exposed for unit testing.
 - **Log fast path**: when `arg` matches `a + b x^(p/q)` with `a, b` both free of `x` and `a != 1`, rewrite `Log[a + b x^c]` as `Log[a] + Log[1 + (b/a) x^c]` and let the `Log1p` kernel compose with a pure monomial. Maxima's `sp2log` uses the same identity.
+- **Large Puiseux denominators.** The internal series is dense over its common exponent denominator: one slot per `1/q` step. A grid of more than 65536 slots is never allocated (`Series[1/k^(1 + 10^-13), {k, Infinity, 4}]` asked for ~10^13 and segfaulted). Instead the factors `t^(p/q)` of the expansion monomial (`x`, `x - x0`, or `1/x` at `Infinity`) are peeled off a product, the cofactor is expanded on its own grid, and its `SeriesData` is re-indexed onto the common denominator. A monomial is then one coefficient whatever `q` is: `Series[1/k^(1 + 10^-13), {k, Infinity, 4}]` is `SeriesData[1/k, 0, {1}, 10000000000001, 40000000000001, 10000000000000]`, and `Series[x^(1/1000000), {x, 0, 4}]` is `SeriesData[x, 0, {1}, 1, 4000001, 1000000]`. The O-term follows the ordinary convention (terms below `n + 1/D`). When even the re-indexed list would exceed the budget, the peeled power stays a prefactor, as for a symbolic exponent: `Series[x^(1/1000000) Sin[x], {x, 0, 4}]` is `x^(1/1000000) (x - x^3/6 + O[x]^5)`. A grid that is intrinsically fine, such as `x^(1/1000000) + x` or `(x + x^2)^(1/1000000)`, is declined with `Series::pgrid` and stays unevaluated. A grid known up front to exceed the budget skips the dense pass, and with it the preprocessing (Apart treated `k^(1/100003)` as a generator of degree 100003 and did not finish). `SeriesData` arithmetic whose common grid cannot be held densely stays unevaluated.
 - **Apart preprocessing**: if the input contains `Power[p(x), -n]` for `p` a polynomial in `x`, run `Apart[f, x]` to decompose into partial fractions before expanding. Composite denominators like `1/((1-x)(1-2x)(1-3x))` then break up into geometric-series pieces that hit the monomial fast path. Gated by a polynomial check so non-rational denominators (e.g. `1/(Exp[x] - 1 - x)`) bypass Apart and fall through to the generic `so_inv` path. Also skipped when the input carries an **irrational algebraic number** (a radical of a literal number such as `Sqrt[3]` or `(-1)^(1/3)`, a `Root`, an `AlgebraicNumber`): Apart treats such a constant as an independent transcendental, never applies `Sqrt[3]^2 = 3` in its partial-fraction linear solve, and its cost grows steeply with the denominator's degree. The double pole of `1/(1 + x^2 + x^4)^2` at `1/2 + I Sqrt[3]/2`, shifted to `w^2 (6 - 6 I Sqrt[3] + ...)` of degree 8, spent over 120 s in Apart; the direct `so_inv` inversion takes milliseconds.
 
 **Branch-point expansion for inverse trig / hyperbolic heads** (reference-faithful). All eight `Arc*` heads expand at their branch points. Two mathematical families:
@@ -412,6 +413,22 @@ explicit handler exists. This is a symbolic routine with no packed, NDArray or
   exponent. A small integer power whose high-order coefficients cancel in that
   recurrence is recomputed by convolution.
 - Threaded over lists: `Series[{f1, f2, ...}, spec]` becomes `{Series[f1, spec], Series[f2, spec], ...}`.
+- **A function of a Puiseux argument.** `f[..., g(x), ...]` with `g` the only
+  argument that depends on `x`, `g = g0 + u` a Taylor or Puiseux series
+  (`u -> 0`), and `f` analytic in that slot at `g0` expands as
+  `Sum_k f^(k)(g0)/k! u^k`, the derivatives taken in the slot. The
+  Taylor-via-`D` fallback cannot do this, because the composite's
+  `x`-derivatives are already infinite at `x0`. So every head without its own
+  kernel was left unexpanded: `Series[Erf[Sqrt[x]], {x, 0, 2}]` is now
+  `(2 Sqrt[x])/Sqrt[Pi] - (2 x^(3/2))/(3 Sqrt[Pi]) + O[x]^(5/2)`,
+  `EllipticF[Sqrt[x], m]` is `Sqrt[x] + 1/6 m x^(3/2) + O[x]^(5/2)`, and
+  `Gamma[1 + Sqrt[x]]`, `EllipticPi[n, Sqrt[x], m]`,
+  `ExpIntegralEi[1 + Sqrt[x]]` and `EllipticF[ArcSin[Sqrt[2/(z - 1)]], m]` at
+  `z = Infinity` all expand. Analyticity is read off the derivatives: every
+  `f^(k)(g0)` must be finite and closed. An unevaluated `Derivative` (`Abs`,
+  `Sign`, `Re`, `Clip`, an undefined `g`, `Zeta` in its argument), a
+  `Piecewise` (`Floor`, `Round`, `UnitStep`) or a `DiracDelta`
+  (`HeavisideTheta`) declines, and so does a pole or branch point at `g0`.
 - Handles Taylor expansions for smooth functions, Laurent expansions where the function has a pole at `x0`, Puiseux expansions for fractional-power cases such as `Sqrt[Sin[x]]`, and logarithmic expansions for cases like `x^x` where `Log[x]` survives as a symbolic coefficient.
 - `Gamma`, `PolyGamma` and `Beta` expand at their **poles** (an argument whose
   value at `x0` is a non-positive integer `−n`). The argument is shifted off the

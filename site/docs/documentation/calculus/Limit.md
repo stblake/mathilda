@@ -278,6 +278,33 @@ continuous at the point, so the limit is taken of that form. A two-sided limit
 takes both sides and is `Indeterminate` when they differ. A real `g`
 (`Log[x - 2]` at `x = 1`) stays on its cut and keeps the principal value.
 
+The logarithmic special functions carry the same cut and the same `2 I Pi`
+jump, each being a `Log` plus an entire function: on side `s`,
+`ExpIntegralEi[g] = -ExpIntegralE[1, -g] + s I Pi` (written back as
+`ExpIntegralEi[-c] + s I Pi` at the point), `CosIntegral[g] = CosIntegral[-g]
++ s I Pi` and `CoshIntegral[g] = CoshIntegral[-g] + s I Pi`. `Ei`'s value ON
+the cut is the real mean of the two sides, so substitution was wrong from
+either side. Newton–Leibniz uses the one-sided limit, not substitution, at an
+endpoint where the antiderivative has such a node
+(`limit_point_on_branch_cut`): `Integrate[Cos[x]^2/(1/25 + x^2), {x, 0,
+Infinity}]` was `5/4 Pi + 5 Pi/(4 E^(2/5)) - 5/4 E^(2/5) Pi`, now
+`5/4 Pi + 5 Pi/(4 E^(2/5))`.
+
+### Parametric powers and the incomplete Gamma at a zero of the base
+
+Substituting the point into `x^p` with a symbolic exponent leaves the husk
+`0^p`, which the evaluator does not decide and `Together` treats as an
+ordinary factor (`Limit[x^(1 - a)/(a - 1) + c, x -> 0, Direction ->
+"FromAbove", Assumptions -> 1 < a < 3]` was `c`). Substitution no longer runs
+when such a power's `Re p > 0` is not proved, and any layer's answer that
+still holds a `0^p` is refined under the assumptions or discarded (now
+`Infinity`). `Gamma[s, g]` at a zero of `g` is expanded as `Gamma[s] -
+Sum (-1)^k g^(s+k)/(k! (s+k))` through the first `k` with `Re(s + k) > 0`
+proved, since `Gamma[s, 0] = Gamma[s]` holds only for `Re s > 0`. Together
+these give `Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}, Assumptions ->
+1 < a < 3 && a != 2]` = `Gamma[-a] Sin[Pi a/2]` (written with `I^a`), which
+was `0`.
+
 ### ExpIntegralEi at an infinite argument off the real axis (v0.6539)
 
 `Ei(z) = -E1(-z) + I Pi Sign[Im z]` off the real axis, so as `Re z -> -Infinity`
@@ -442,6 +469,15 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   `Method -> Automatic`.
 - **Direction** selects the approach: `Reals`/`"TwoSided"` (default),
   `"FromAbove"` (or `-1`), `"FromBelow"` (or `+1`), or `Complexes`.
+- **A numeric constant factor is taken out first.** For a finite nonzero
+  number `c`, `Limit[c g, x -> a]` is `c Limit[g, x -> a]`, and the cascade
+  runs once, on `g` alone. So a single-head layer sees the bare call:
+  `Limit[-ArcTan[z^2/Sqrt[z^3 + 1]]/(90 Sqrt[6]), z -> Infinity]` folds through
+  `ArcTan[Infinity]` in milliseconds. It had cost 7 s in the Series layers, as
+  a Newton-Leibniz boundary value of an elliptic antiderivative. A proven
+  nonexistence keeps its form (`Limit[3 Sin[z], z -> Infinity]` is
+  `Indeterminate`). A symbolic factor may vanish, so it is still left to the
+  late linearity layer, and a pinned `Method` is not affected.
 - **Branch phases at a finite point** (v0.6162). When the Series layer's
   expansion has coefficients that still depend on `x` — typically the branch
   phase of a fractional power or Log of a vanishing base (`Sqrt[x^2]` expands
@@ -598,9 +634,12 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   the facts *entail* it; an unknown sign leaves `Limit` on its ordinary path.
   Decided shapes:
   - **exponent sign** — `Limit[x^n, x -> Infinity, Assumptions -> n > 0] =
-    Infinity`, `n < 0 -> 0`; at `x -> 0` from above the two invert;
+    Infinity`, `n < 0 -> 0`; at `x -> 0` from above the two invert, and a
+    positive real exponent gives `0` from any direction (`|x^e| = |x|^e`);
     `x -> -Infinity` resolves only for a known *even* exponent
-    (`Element[n, Evens] && n > 0 -> Infinity`).
+    (`Element[n, Evens] && n > 0 -> Infinity`). The exponent may be any
+    expression whose sign `Refine` decides from the assumptions:
+    `Limit[x^(1 + n), x -> 0, Assumptions -> n > -1] = 0`.
   - **real base magnitude** — `Limit[a^x, x -> Infinity, Assumptions -> a > 1]
     = Infinity`, `0 < a < 1 -> 0`, inverted at `x -> -Infinity`. A *real* base
     `> 1` gives a real `Infinity`, distinct from the
@@ -647,8 +686,12 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
     a symbolic `a` with `Element[a, Integers]`): `Limit[Floor[x], x -> a,
     Direction -> "FromBelow", Assumptions -> Element[a, Integers]] = a - 1`
     (`FromAbove -> a`), `Limit[FractionalPart[x], x -> a, Direction ->
-    "FromBelow", ...] = 1` (`FromAbove -> 0`). Two-sided or non-integer points
-    stay unevaluated.
+    "FromBelow", ...] = 1` (`FromAbove -> 0`). A non-integer point is a point
+    of continuity (`Limit[Floor[x], x -> 5/2] = 2`); a two-sided limit at an
+    integer stays unevaluated. `Floor`/`Ceiling`/`Round`/`IntegerPart` are
+    resolved where they sit inside a larger expression too (a sum, a product),
+    so `Limit[2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3],
+    x -> 3 Pi, Direction -> "FromBelow"] = Pi/Sqrt[3]`.
   - **special-function leading asymptotics** — a Gamma ratio
     (`Limit[Gamma[x + a]/(x^a Gamma[x]), x -> Infinity] = 1`, rewritten to a
     pure power so no Gamma tower reaches `Series`), the Hurwitz zeta
@@ -677,6 +720,14 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   - **further special-function asymptotics** — Erfc, the incomplete `Gamma[s, z]`,
     small-argument `BesselY`, and the full Stirling `Gamma[z]` (rewritten to an
     explicit power/exp form, never routed through `Series`).
+    `Gamma[s, z]` is expanded both as `z -> Infinity` in any direction off the
+    negative real axis (`Gamma[-1, I x]` at `x -> Infinity` is `0`) and as
+    `z -> 0` for exact rational `s` — through its singular and constant terms,
+    `Gamma[s] - Sum (-1)^k z^(s+k)/(k! (s+k))`, or for `s = -n` the logarithmic
+    `(-1)^n/n! (PolyGamma[0, n + 1] - Log[z]) - Sum_(k != n) ...` (DLMF 8.7.3,
+    8.4.15). That is the lower endpoint of the tables' antiderivatives of
+    `Cos[x]/x^(n+1)`: `Integrate[(1 - Cos[x])/x^2, {x, 0, Infinity}] = Pi/2`,
+    `Integrate[(1 - Cos[x^2])/x^3, {x, 0, Infinity}] = Pi/4`.
   - domain facts imply signs (`Element[n, PositiveIntegers]` gives `n > 0`), and
     the pre-existing `Assumptions -> Abs[B] R c` power dispatch (`|B| < 1 -> 0`,
     `|B| > 1 -> ComplexInfinity`, `|B| == 1 -> Indeterminate`) is unchanged.

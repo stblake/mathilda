@@ -53,7 +53,7 @@ In[7]:= NSum[(-5)^i/i!, {i, 0, Infinity}, NSumTerms -> 25] - Exp[-5]
 Out[7]= 1.43809*^-15
 
 In[8]:= NSum[1/n^(11/10), {n, 1, Infinity}, WorkingPrecision -> 40] - Zeta[11/10]
-Out[8]= -2.810018205316698373055071238452935658392*^-39
+Out[8]= 0.*^-38
 
 In[9]:= NSum[(-1)^x/(1 + (x - 12)^2), {x, 0, Infinity}, Method -> "AlternatingSigns", WorkingPrecision -> 30]
 Out[9]= 0.275193859413953039568971561590
@@ -75,7 +75,7 @@ In[13]:= NSum[1/n^2, {n, 1, Infinity}, WorkingPrecision -> 30]
 Out[13]= 1.64493406684822643647241516665
 
 In[14]:= NSum[1/n^4, {n, 1, Infinity}, WorkingPrecision -> 30]
-Out[14]= 1.08232323371113819151600369655
+Out[14]= 1.08232323371113819151600369654
 
 In[15]:= NSum[1/n^2, {n, 1, Infinity}, Method -> "Levin"]
 Out[15]= 1.64493

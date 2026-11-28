@@ -144,6 +144,7 @@ count. `n == 0` is left unevaluated, and a wrong argument count emits `PrimeNu::
 - Source: [`src/numbertheory/primenu.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/primenu.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_moebiusmu.c)
+- Tests: [`tests/test_nsum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsum.c)
 - Tests: [`tests/test_primenu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primenu.c)
 - Tests: [`tests/test_primes_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_primes_review.c)
 

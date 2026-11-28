@@ -84,10 +84,10 @@ In[9]:= NDSolve[{y'[x] == y[x], y[0] == 1}, y, {x, 0, 1}, WorkingPrecision -> 30
 Out[9]= {{y -> InterpolatingFunction[{{0.*^-30, 1.00000000000000000000000000000}}, <>]}}
 ```
 
-Heat equation u_t = u_xx, Dirichlet, method of lines
+~ E^(-Pi^2 0.05) Sin[Pi/2]
 
 ```mathematica
-In[10]:= sol = NDSolve[{D[u[t, x], t] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.05}, {x, 0, 1}, Method -> "BDF"]; u[0.05, 0.5] /. sol
+In[10]:= (* heat equation u_t = u_xx, Dirichlet, method of lines *) sol = NDSolve[{D[u[t, x], t] == D[u[t, x], {x, 2}], u[0, x] == Sin[Pi x], u[t, 0] == 0, u[t, 1] == 0}, u, {t, 0, 0.05}, {x, 0, 1}, Method -> "BDF"]; u[0.05, 0.5] /. sol
 Out[10]= {0.610498}
 ```
 

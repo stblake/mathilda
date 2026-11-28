@@ -99,7 +99,7 @@ numerically; they stay symbolic.
 
 ## References
 
-**See also:** [Zeta](../../special-functions/Zeta/), [Series](../../power-series/Series/), [N](../../arithmetic/N/)
+**See also:** [Zeta](../../special-functions/Zeta/), [Series](../../power-series/Series/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
 
 - DLMF §25.2.4 — the Stieltjes constants in the Laurent expansion of zeta about s = 1.
 - Source: [`src/special_functions/stieltjesgamma.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/stieltjesgamma.c)

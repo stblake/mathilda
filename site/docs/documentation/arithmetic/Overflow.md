@@ -7,7 +7,7 @@
 
 **`Overflow[]`**
 
-represents a number too large to represent: past the exponent range of arbitrary-precision numbers (a machine result that only overflows a double is kept at machine precision with a wider exponent instead). Emitted with General::ovfl; -Overflow\[\] for a negative one.
+represents a number too large to represent: past the exponent range of arbitrary-precision numbers (a machine result that only overflows a double is kept at machine precision with a wider exponent instead). Emitted with General::ovfl. It has no sign: -Overflow\[\] is Overflow\[\], a numeric factor or term is absorbed, and Sign\[Overflow\[\]\] stays unevaluated.
 
 ## Examples (14)
 

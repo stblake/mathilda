@@ -105,11 +105,24 @@ calls. The pipeline (with the trig canonicalizer suppressed throughout):
 - Applies angle-addition formulas to `Sin[a + b + …]`, `Cos[a + b + …]`,
   `Sinh[a + b + …]`, `Cosh[a + b + …]` to a fixed point.
 - Applies multiple-angle reductions to `Sin[n x]`, `Cos[n x]`, `Sinh[n x]`,
-  `Cosh[n x]` for integer `n`, recursively reducing to `Sin[x]` / `Cos[x]` /
-  `Sinh[x]` / `Cosh[x]`.
+  `Cosh[n x]` for integer `n` in closed form, the imaginary and real parts of
+  `(Cos[x] + I Sin[x])^n` (de Moivre; `n/2 + 1` terms):
+  `Sin[n x] = Sum[(-1)^k Binomial[n, 2k+1] Cos[x]^(n-2k-1) Sin[x]^(2k+1), {k, 0, ...}]`,
+  and the hyperbolic pair without the signs.  (Until 2026-11-28 a one-step
+  recursion rewrote both `Sin[(n-1) x]` and `Cos[(n-1) x]`, a `2^n`-node tree:
+  `TrigExpand[Sin[14 t]]` took 1.3 s, `Sin[30 t]` did not finish, and neither did
+  `Simplify[3 Cos[30 t] + 5 Sin[30 t]]`, which tries `TrigExpand`.)
 - `Tan`, `Cot`, `Sec`, `Csc` (and `Tanh`, `Coth`, `Sech`, `Csch`) with sum or
   integer-multiple arguments are rewritten as ratios of `Sin`/`Cos`
   (resp. `Sinh`/`Cosh`) and then expanded.
+- Expands everywhere in the expression, denominators and other negative
+  powers included: `TrigExpand[1/(2 + Cos[2 x])]` is
+  `1/(2 + Cos[x]^2 - Sin[x]^2)`.  (Until 2026-11-28 it stopped at the first
+  reciprocal: the rule list carried trig-of-inverse-trig rules such as
+  `Csc[ArcSin[x_]] -> 1/x`, whose left-hand sides the evaluator rewrote to
+  `1/x_` -- a rule matching every reciprocal.  Those compositions are reduced
+  by the evaluator itself, and the rules now keep their left-hand sides
+  unevaluated.)
 - Distributes products over sums via `Expand` so the result is a flat sum of
   monomials.
 - Applies the Pythagorean identities `Sin[x]^2 + Cos[x]^2 -> 1` and
@@ -150,5 +163,6 @@ calls. The pipeline (with the trig canonicalizer suppressed throughout):
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_dsolve_m63_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve_m63_stress.c)
 - Tests: [`tests/test_trigexpand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigexpand.c)
 - Tests: [`tests/test_trigfactor.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trigfactor.c)

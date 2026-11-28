@@ -78,12 +78,29 @@ suffix-sharing symbol per element.
 - An argument that is neither a symbol nor a string emits `Unique::usym` and is
   left unevaluated.
 - Created symbols have the `Temporary` attribute.
+- **They are removed once nothing refers to them**, exactly like `Module`
+  locals (same mechanism, same timing). Before, every `Unique` symbol stayed for
+  the session, and so did every alpha-renamed local of capture avoidance
+  (`Function[x, Function[y, x + y]][y]` minted a permanent `y$n`); internal
+  `.m` methods that make a scratch symbol per call with `Unique` (Trager,
+  ParallelMixedTower) grew the symbol table on every `Integrate`. A symbol that
+  is still referenced -- stored in a variable, held in a result or a
+  definition -- stays, with its values: `s = Unique["k"]; Evaluate[s] = 5` keeps
+  `k1`.
+- C code takes its scratch symbols from the same source
+  (`mth_scratch_symbol(prefix)`, `src/modular.h`): the substitution variables
+  of `Integrate`'s LinearRadicals, QuadraticRadicals, ChebychevAlgebraic,
+  linear-argument and unknown-function methods, `Solve`'s compound-variable
+  stand-ins and `Minimize`'s multipliers. They were interned from session-long
+  counters (`Integrate`LinearRadicals`u$N`, `Solve$var$N`, ...) and never removed.
+- The reclamation sweep runs to a fixed point, so a `Module` local whose value is
+  a `Unique` symbol (`Module[{s = Unique["s"]}, ...]`) frees both in one sweep.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Module](../../scoping-constructs/Module/)
+**See also:** [Module](../../scoping-constructs/Module/), [Integrate](../../calculus/Integrate/), [Solve](../../solutions-of-equations/Solve/), [Minimize](../../calculus/Minimize/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
