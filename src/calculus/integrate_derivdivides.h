@@ -94,16 +94,18 @@ Expr* builtin_integrate_derivdivides(Expr* res);
 void integrate_derivdivides_init(void);
 
 
-/* Set the wall-clock budget, in seconds, for the kernel search of the NEXT
- * top-level cascade descent; <= 0 or HUGE_VAL means unbounded.
+/* Set the wall-clock budget, in seconds, for the kernel search of the current
+ * integral's cascade descent; <= 0 or HUGE_VAL means unbounded.  Called by
+ * integrate_arm_budget once per user-level integral (it dedupes the
+ * evaluator's fixed-point re-entries).
  *
  * The Automatic cascade sets this from `Integrate`'s TimeConstraint option
  * (default 3 s) because this stage is, measured from inside the cascade, very
- * nearly its entire cost on an integrand Integrate cannot close -- not through
- * the Eliminate/Solve search (which the cascade does not run) but through the
- * per-kernel recursion back into Integrate. The explicit
- * `Method -> "DerivativeDivides"` surface deliberately leaves it unbounded: it
- * is a direct request for the full search. */
+ * nearly its entire cost on an integrand Integrate cannot close -- through the
+ * Eliminate/Solve search and through the per-kernel recursion back into
+ * Integrate. The explicit `Method -> "DerivativeDivides"` surface is a direct
+ * request for the full search and is unbounded unless the caller passes
+ * TimeConstraint. */
 void integrate_derivdivides_set_budget(double seconds);
 
 #endif /* INTEGRATE_DERIVDIVIDES_H */

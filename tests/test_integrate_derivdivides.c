@@ -322,6 +322,11 @@ static void test_time_constraint_reaches_stage(void) {
     assert_eval_eq("Integrate[x Cos[x^2], x]", "1/2 Sin[x^2]", 0);
     assert_eval_eq("Pause[3.2]; Integrate[x Exp[x^2], x, Method -> \"DerivativeDivides\"]",
                    "1/2 E^x^2", 0);
+    /* the budget is per integral: a second integral in the SAME top-level
+     * evaluation gets its own, not the first one's spent deadline */
+    assert_eval_eq("{Integrate[Sin[x], x, TimeConstraint -> 1], Pause[1.5], "
+                   "Integrate[x Exp[x^2], x, Method -> \"DerivativeDivides\", TimeConstraint -> 30]}",
+                   "{-Cos[x], Null, 1/2 E^x^2}", 0);
 }
 
 /* A power kernel x^n also offers its root kernels x^d, d | n, read exactly

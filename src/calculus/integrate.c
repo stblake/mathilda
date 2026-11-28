@@ -305,7 +305,7 @@ static Expr* call_stage(const char* head_name, Expr* f, Expr* x) {
     return result;
 }
 
-static void   integrate_arm_budget(double seconds);
+static void   integrate_arm_budget(double seconds, const Expr* f, const Expr* x);
 static double cascade_budget(const char* name, double dflt);
 
 /* NOTE -- a stage-boundary `TimeConstrained[Integrate`DerivativeDivides[f,x], t]`
@@ -3318,8 +3318,14 @@ static Expr* integrate_definite(Expr* res) {
          * definite path integrates indefinitely first, so the budget reaches the
          * kernel search through that call. */
         if (integrate_option_is(opt, "TimeConstraint")) {
-            integrate_arm_budget(
-                integrate_parse_time_constraint(opt->data.function.args[1]));
+            /* keyed on f and the spec's variable, as the inner indefinite
+             * Integrate[f, x] is; only for the user's integral, not a stage's */
+            const Expr* sp0 = res->data.function.args[1];
+            const Expr* xv = (sp0->type == EXPR_FUNCTION && sp0->data.function.arg_count >= 1)
+                           ? sp0->data.function.args[0] : sp0;
+            if (g_integrate_depth == 0)
+                integrate_arm_budget(
+                    integrate_parse_time_constraint(opt->data.function.args[1]), f, xv);
             continue;
         }
         /* PrincipalValue -> True / False (not an interned system symbol; match
@@ -3721,28 +3727,37 @@ static Expr* g_integrate_named_f = NULL;
  * descent began. Checked between stages at every depth, every unit of work is
  * bounded by construction.
  *
- * Armed once per top-level evaluation (eval_toplevel_id()), not per
- * builtin_integrate entry: the evaluator's fixed point re-enters several times
- * for one user-level Integrate, and re-arming would multiply the budget by the
- * number of passes.
+ * Armed once per user-level integral: keyed on the top-level evaluation
+ * (eval_toplevel_id()) AND the integral (a hash of the integrand and its
+ * variable), not per builtin_integrate entry.  The evaluator's fixed point
+ * re-enters several times for one user-level Integrate, and re-arming would
+ * multiply the budget by the number of passes; the definite path's inner
+ * indefinite Integrate[f, x] has the same key, so a TimeConstraint given on
+ * the definite integral is the one that applies.  A DIFFERENT integral in the
+ * same top-level evaluation (DSolve's quadratures, a Table of integrals) gets
+ * its own budget -- keyed on the epoch alone, every integral after the first
+ * 3 s of such an evaluation would start with its budget already spent.
  * ---------------------------------------------------------------------- */
 static double   g_intg_deadline   = HUGE_VAL;
 static uint64_t g_intg_budget_ep  = 0;
+static uint64_t g_intg_budget_key = 0;
 static bool     g_intg_budget_set = false;
 
 static double intg_mono_seconds(void);     /* defined with the profiler below */
 
-static void integrate_arm_budget(double seconds) {
+static void integrate_arm_budget(double seconds, const Expr* f, const Expr* x) {
     uint64_t ep = eval_toplevel_id();
-    if (g_intg_budget_set && ep == g_intg_budget_ep) return;
+    uint64_t key = expr_hash(f) * UINT64_C(1000003) ^ expr_hash(x);
+    if (g_intg_budget_set && ep == g_intg_budget_ep && key == g_intg_budget_key) return;
     g_intg_budget_ep = ep;
+    g_intg_budget_key = key;
     g_intg_budget_set = true;
     g_intg_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
                           ? intg_mono_seconds() + seconds : HUGE_VAL;
     /* The same deadline bounds DerivativeDivides' kernel search, the stage that
      * is nearly the whole cost of a cascade that fails to close (see
-     * integrate_derivdivides.h).  Armed on the same epoch, so every nested
-     * descent of this top-level evaluation shares the one cutoff. */
+     * integrate_derivdivides.h).  Every nested descent of this integral shares
+     * the one cutoff. */
     integrate_derivdivides_set_budget(seconds);
 }
 
@@ -4971,7 +4986,8 @@ static Expr* builtin_integrate_body(Expr* res) {
      * the full search and is left unbounded unless the caller passed
      * TimeConstraint themselves. */
     if (g_integrate_depth == 0 && (method == METHOD_AUTOMATIC || time_constraint_given))
-        integrate_arm_budget(time_constraint);
+        integrate_arm_budget(time_constraint, res->data.function.args[0],
+                             res->data.function.args[1]);
 
     /* Integrate[c g, x] = c Integrate[g, x]: the cascade runs on g alone (see
      * integrate_split_constant).  The Integrate::nonelem diagnostic still names

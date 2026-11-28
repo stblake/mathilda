@@ -474,19 +474,17 @@ static double dd_mono_seconds(void) {
     return mth_mono_seconds();   /* portable monotonic clock; see src/mtime.c */
 }
 
-/* Armed ONCE per top-level evaluation, keyed on eval_toplevel_id().
- *
- * Not per call: the evaluator's fixed point re-enters builtin_integrate several
- * times for one user-level Integrate, so re-arming on entry multiplies the
- * budget by the number of passes -- measured, `TimeConstraint -> 3` let a case
- * run 30 s (ten passes) while `-> 1` stopped at 1.94 s (two). The epoch key is
- * the same one the fail-memo and DSolve`Separable's budget use. */
+/* Armed by integrate_arm_budget (integrate.c) once per user-level integral --
+ * it dedupes the evaluator's fixed-point re-entries, which would otherwise
+ * multiply the budget by the number of passes (measured, `TimeConstraint -> 3`
+ * let a case run 30 s over ten passes).  The epoch of the arming top-level
+ * evaluation is recorded so a deadline from an earlier evaluation is dropped
+ * (dd_drop_stale_deadline). */
 static uint64_t dd_budget_epoch = 0;
 static bool     dd_budget_epoch_set = false;
 
 void integrate_derivdivides_set_budget(double seconds) {
     uint64_t ep = eval_toplevel_id();
-    if (dd_budget_epoch_set && ep == dd_budget_epoch) return;   /* same integral */
     dd_budget_epoch = ep;
     dd_budget_epoch_set = true;
     dd_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
