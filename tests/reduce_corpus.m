@@ -235,7 +235,15 @@
   {"dec-rf-freeparam",   Sqrt[x] == a,                     x,       Reals,     "decline"},
   {"dec-bad-domain",     x^2 == 4,                         x,       Booleans,  "decline"},
   {"dec-nl-eq-complex",  x^2 + y^2 == 1,                   {x, y},  Automatic, "decline"},
-  {"dec-complexes-neq",  x != 0,                           x,       Automatic, "decline"},
+  (* A univariate inequation over the Complexes is decided: the solution set
+   * of p(x) != 0 is C minus the finitely many roots r_i of p, which Reduce
+   * spells x != r_1 && x != r_2 && ... (so x != 0 is itself the reduced
+   * answer, and (x - 1) (x + 2) != 0 is x != -2 && x != 1).  This case was
+   * once "decline", pinning an engine that could not yet decide an
+   * inequation; Reduce now complements the equation's solution set, and the
+   * answer is verified here like any other. *)
+  {"cx-neq",             x != 0,                           x,       Automatic, "solved"},
+  {"cx-neq-poly",        (x - 1) (x + 2) != 0,             x,       Automatic, "solved"},
 
   (* ---- zero-dimensional nonlinear equation systems over Complexes: the
    *      equations pin the variety to finitely many points, solved exactly by
