@@ -215,6 +215,17 @@ In[3]:= Beta[2.5 + I, 1 - I]
 Out[3]= 0.0831078 + 0.142164*I
 ```
 
+**`Beta[z, a, b]` and `Beta[z0, z1, a, b]` at machine precision.**
+`sf_machine_beta_inc` (in `betaregularized.c`) is the helper behind the scalar
+call, the n-ary packed / `NDArray` kernel and `Compile[]` (a visible `NDArray`
+used to stay unevaluated): for `0 <= z <= 1`, `a, b > 0`, BetaRegularized's
+continued fraction with the unregularized prefactor `z^a (1-z)^b / a` (or
+`B(a, b)` minus the complement while that keeps 1/8 of it), otherwise arb's
+`acb_hypgeom_beta_lower` at 53 bits. The four-argument form is the difference of
+two. That continued fraction (shared with `BetaRegularized`) is now evaluated
+backward from the depth forward Lentz finds, so its rounding no longer compounds
+per level (107 ulp at `a, b ~ 11` before, under 8 now).
+
 ## Erf
 
 - `Erf[z]` — the error function erf(z) = (2/√π) ∫₀^z e^(−t²) dt.

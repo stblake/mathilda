@@ -69,6 +69,16 @@
  * than BR_CF_MAX_LEVELS levels declines, and the call takes arb (20-30 ms at
  * these parameters, every digit certified). */
 #define BR_CF_MAX_LEVELS 64
+/* Partial numerator j >= 1 of the fraction 1/(1 + d1/(1 + d2/(1 + ...))):
+ * d_{2m+1} = -(a+m)(a+b+m)x / ((a+2m)(a+2m+1)), d_{2m} = m(b-m)x / ((a+2m-1)(a+2m)). */
+static double br_cf_d(int j, double a, double b, double x) {
+    if (j & 1) {
+        double m = (double)(j / 2);
+        return -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0));
+    }
+    double m = (double)(j / 2);
+    return m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m));
+}
 static bool br_cf(double a, double b, double x, double* h_out) {
     const double TINY = 1e-300;
     double qab = a + b, qap = a + 1.0, qam = a - 1.0;
@@ -89,7 +99,17 @@ static bool br_cf(double a, double b, double x, double* h_out) {
         d = 1.0 / d;
         double del = d * c;
         h *= del;
-        if (fabs(del - 1.0) < 3e-16) { *h_out = h; return m <= BR_CF_MAX_LEVELS; }
+        if (fabs(del - 1.0) < 3e-16) {
+            if (m > BR_CF_MAX_LEVELS) return false;
+            /* Forward Lentz located the depth; its value multiplies one rounding
+             * per level into the result (17 ulp at BetaRegularized[0.399,
+             * 9.86, 16.7]).  Evaluate the fraction BACKWARD from a few levels
+             * deeper, where each level's rounding is damped, not compounded. */
+            double t = 1.0;
+            for (int j = 2 * (m + 4) + 1; j >= 1; j--) t = 1.0 + br_cf_d(j, a, b, x) / t;
+            *h_out = isfinite(t) && t != 0.0 ? 1.0 / t : h;
+            return true;
+        }
     }
     return false;
 }
@@ -254,6 +274,64 @@ bool sf_machine_betareg(double zr, double zi, double ar, double ai, double br, d
     if (real && br_real(zr, ar, br, &v)) return br_out(v, 0.0, rr, ri);
     double vr, vi;
     if (!flint_betareg_d(zr, zi, ar, ai, br, bi, &vr, &vi)) return false;
+    if (real && zr >= 0.0 && zr <= 1.0) vi = 0.0;
+    return br_out(vr, vi, rr, ri);
+}
+
+/* s^a t^b with s + t = 1 double-double (exact): pow on the high parts, the
+ * low parts to first order (they are below an ulp). */
+static double br_powpair(sdd s, double a, sdd t, double b) {
+    double ps = pow(s.hi, a), pt = pow(t.hi, b);
+    if (s.lo != 0.0) ps *= 1.0 + a * (s.lo / s.hi);
+    if (t.lo != 0.0) pt *= 1.0 + b * (t.lo / t.hi);
+    return ps * pt;
+}
+
+/* B_x(a, b) for 0 <= x <= 1, a, b > 0 in double: the continued fraction of
+ * br_real with the UNregularized prefactor x^a (1-x)^b / a -- two pows, no
+ * Beta function and no Stirling exponent (whose rounding BetaRegularized
+ * allows up to ~64 ulp for a, b >= 10) -- or, on the complement side,
+ * B(a, b) - (1-x)^b x^a / b CF(b, a, 1 - x) while that keeps 1/8 of B(a, b). */
+static bool br_inc_real(double x, double a, double b, double* out) {
+    if (!(a > 0.0) || !(b > 0.0) || !(x >= 0.0) || !(x <= 1.0)) return false;
+    if (a < 1e-150 || b < 1e-150 || !(a + b < 1e7)) return false;
+    if (x == 0.0) { *out = 0.0; return true; }
+    if (x == 1.0) return sfg_beta(a, b, out);
+    sdd X = sdd_from(x), Y = sdd_two_sum(1.0, -x);
+    double h, p;
+    if (x < (a + 1.0) / (a + b + 2.0)) {
+        if (!br_cf(a, b, x, &h)) return false;
+        p = br_powpair(X, a, Y, b) / a;
+        if (!isfinite(p) || p < DBL_MIN) return false;
+        *out = p * h;
+        return isfinite(*out);
+    }
+    double B;
+    if (!sfg_beta(a, b, &B) || !(B > 0.0) || !isfinite(B)) return false;
+    if (!br_cf(b, a, Y.hi + Y.lo, &h)) return false;
+    p = br_powpair(Y, b, X, a) / b;
+    if (!isfinite(p)) return false;
+    double r = B - p * h;
+    if (!(r >= 0.125 * B)) return false;                     /* the complement cancels */
+    *out = r;
+    return true;
+}
+
+/* Beta[z, a, b] = B_z(a, b), the unregularized lower incomplete beta: the
+ * helper the Beta builtin, the packed / NDArray n-ary kernel and Compile[]
+ * share.  For 0 <= z <= 1 and a, b > 0, br_inc_real; everything else -- a
+ * complex or out-of-range argument, a parameter <= 0, a declined fraction --
+ * is arb's acb_hypgeom_beta_lower (unregularized) at 53 bits.  Real arguments
+ * with z in [0, 1] give a real value. */
+bool sf_machine_beta_inc(double zr, double zi, double ar, double ai, double br, double bi,
+                         double* rr, double* ri) {
+    if (!isfinite(zr) || !isfinite(zi) || !isfinite(ar) || !isfinite(ai) ||
+        !isfinite(br) || !isfinite(bi)) return false;
+    bool real = zi == 0.0 && ai == 0.0 && bi == 0.0;
+    double v;
+    if (real && br_inc_real(zr, ar, br, &v)) return br_out(v, 0.0, rr, ri);
+    double vr, vi;
+    if (!flint_betainc_d(zr, zi, ar, ai, br, bi, &vr, &vi)) return false;
     if (real && zr >= 0.0 && zr <= 1.0) vi = 0.0;
     return br_out(vr, vi, rr, ri);
 }

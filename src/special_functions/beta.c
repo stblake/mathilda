@@ -46,6 +46,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "sf_scalar.h"        /* sf_machine_scalar_args: the machine-scalar gate */
 #include "sf_machine_gamma.h" /* sfg_beta(_c): the shared double kernels */
+#include "betaregularized.h"   /* sf_machine_beta_inc: Beta[z, a, b] */
 
 /* ------------------------------------------------------------------ */
 /* Small symbolic builders                                            */
@@ -348,6 +349,27 @@ Expr* builtin_beta(Expr* res) {
                 double vr, vi;
                 if (sfg_beta_c(ma.re[0], ma.im[0], ma.re[1], ma.im[1], &vr, &vi))
                     return sf_machine_complex_result(vr, vi);
+            }
+        }
+    }
+
+    /* Beta[z, a, b] and Beta[z0, z1, a, b] at machine precision: the incomplete
+     * beta's helper, the one the packed / NDArray n-ary kernel and Compile[]
+     * run (the four-argument form is the difference of two, as below). */
+    if (argc == 3 || argc == 4) {
+        SFMachineArgs ma;
+        if (sf_machine_scalar_args(res, &ma)) {
+            double vr, vi, wr = 0.0, wi = 0.0;
+            int a0 = (int)argc - 3;
+            bool ok = sf_machine_beta_inc(ma.re[a0], ma.im[a0], ma.re[a0 + 1], ma.im[a0 + 1],
+                                          ma.re[a0 + 2], ma.im[a0 + 2], &vr, &vi);
+            if (ok && argc == 4)
+                ok = sf_machine_beta_inc(ma.re[0], ma.im[0], ma.re[2], ma.im[2],
+                                         ma.re[3], ma.im[3], &wr, &wi);
+            if (ok) {
+                vr -= wr; vi -= wi;
+                if (!ma.any_complex && vi == 0.0) return expr_new_real(vr);
+                return sf_machine_complex_result(vr, vi);
             }
         }
     }

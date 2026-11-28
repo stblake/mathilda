@@ -2425,6 +2425,28 @@ static void nb_betareg(acb_t res, const acb_t z, const acb_t a, const acb_t b, s
         arb_zero(acb_imagref(res));
 }
 
+/* The UNregularized lower incomplete beta B_z(a, b) (Beta[z, a, b]). */
+static void nb_betainc(acb_t res, const acb_t z, const acb_t a, const acb_t b, slong prec) {
+    acb_hypgeom_beta_lower(res, a, b, z, 0, prec);
+    if (acb_is_real(z) && acb_is_real(a) && acb_is_real(b) && acb_is_finite(res) &&
+        arb_contains_zero(acb_imagref(res)))
+        arb_zero(acb_imagref(res));
+}
+
+bool flint_betainc_d(double zr, double zi, double ar, double ai, double br, double bi,
+                     double* rr, double* ri) {
+    nb_d6 ctx = { { zr, zi, ar, ai, br, bi } };
+    acb_t R; acb_init(R);
+    bool ok = false;
+    if (nb_ladder3(R, nb_betainc, nb_load3_d, &ctx, 53) > 0) {
+        *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+        *ri = arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+        ok = isfinite(*rr) && isfinite(*ri);
+    }
+    acb_clear(R);
+    return ok;
+}
+
 Expr* flint_num_betareg(const Expr* z, const Expr* a, const Expr* b) {
     const Expr* args[3] = { z, a, b };
     nb_ex3 ctx = { z, a, b };
@@ -5369,6 +5391,10 @@ bool flint_betareg_d(double zr, double zi, double ar, double ai, double br, doub
 }
 Expr* flint_num_betareg4(const Expr* z0, const Expr* z1, const Expr* a, const Expr* b) {
     (void)z0; (void)z1; (void)a; (void)b; return NULL;
+}
+bool flint_betainc_d(double zr, double zi, double ar, double ai, double br, double bi,
+                     double* rr, double* ri) {
+    (void)zr; (void)zi; (void)ar; (void)ai; (void)br; (void)bi; (void)rr; (void)ri; return false;
 }
 bool flint_betareg4_d(double z0r, double z0i, double z1r, double z1i, double ar, double ai,
                       double br, double bi, double* rr, double* ri) {

@@ -1352,6 +1352,23 @@ static bool ndk_BetaRegularized_n(const double* re, const double* im, size_t n,
     return false;
 }
 static const NDNaryKernel NDKN_BetaRegularized    = { ndk_BetaRegularized_n, 3, false, 4 };
+/* Beta[z, a, b] and Beta[z0, z1, a, b]: sf_machine_beta_inc, the Beta builtin's
+ * helper (the four-argument form the difference of two, as the builtin forms
+ * it).  Complex for z outside [0, 1], so not real-closed. */
+static bool ndk_BetaInc_n(const double* re, const double* im, size_t n,
+                          double* rr, double* ri) {
+    if (n != 3 && n != 4) return false;
+    size_t a0 = n - 3;
+    if (!sf_machine_beta_inc(re[a0], im[a0], re[a0 + 1], im[a0 + 1], re[a0 + 2], im[a0 + 2], rr, ri))
+        return false;
+    if (n == 4) {
+        double wr, wi;
+        if (!sf_machine_beta_inc(re[0], im[0], re[2], im[2], re[3], im[3], &wr, &wi)) return false;
+        *rr -= wr; *ri -= wi;
+    }
+    return true;
+}
+static const NDNaryKernel NDKN_Beta = { ndk_BetaInc_n, 3, false, 4 };
 /* AppellF1..F4 [params..., x, y] through sf_machine_appell -- the scalar
  * builtins' helper. Complex for real arguments beyond the cuts, so not
  * real-closed. */
@@ -1567,6 +1584,7 @@ void ndkernels_init(void) {
     REG_N(EllipticTheta); REG_N(EllipticThetaPrime);   /* [a, u, q], a = 1..4 */
     REG_N(BetaRegularized);                            /* [z, a, b] and [z0, z1, a, b] */
     REG_N(FactorialPower);                             /* FactorialPower[x, n, h] */
+    REG_N(Beta);                                       /* Beta[z, a, b], Beta[z0, z1, a, b] */
     REG_N(AppellF1); REG_N(AppellF2); REG_N(AppellF3); REG_N(AppellF4);
     REG_N(WeierstrassP); REG_N(WeierstrassPPrime);     /* [g2, g3, u] for Compile[]; the */
     REG_N(WeierstrassZeta); REG_N(WeierstrassSigma);   /* builtins thread buffers u     */

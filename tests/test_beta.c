@@ -20,6 +20,7 @@
 #include "core.h"
 #include "print.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -221,6 +222,24 @@ void test_beta_arity() {
     assert_eval_eq("Beta[1, 2, 3, 4, 5]", "Beta[1, 2, 3, 4, 5]", 0);
 }
 
+/* Beta[z, a, b] / Beta[z0, z1, a, b] on the five machine surfaces
+ * (sf_machine_beta_inc): a visible NDArray stayed unevaluated. */
+static void test_beta_incomplete_surfaces(void) {
+    nd_surfaces_install();
+    const char* xs = "{0.3, 0.7, 0.05, 0.999, 0., 1.}";
+    assert_nd_surfaces("Beta[#, 2., 3.] &", xs);
+    assert_nd_surfaces("Beta[#, 0.5, 2.5] &", xs);
+    assert_nd_surfaces("Beta[0.3, #, 2.5] &", "{0.3, 2.5, 10., 0.01}");
+    assert_nd_surfaces("Beta[#, -0.5, 2.] &", "{0.3, 0.7}");
+    assert_nd_surfaces("Beta[0.1, #, 2., 3.] &", xs);
+    /* against 30 digits, both sides of the continued fraction's transition */
+    assert_eval_eq("Abs[Beta[0.0290101, 11.1426, 10.7894] / N[Beta @@ SetPrecision[{0.0290101, 11.1426, 10.7894}, "
+                   "Infinity], 30] - 1] < 2*10^-15", "True", 0);
+    assert_eval_eq("Abs[Beta[0.520387, 9.59485, 9.40488] / N[Beta @@ SetPrecision[{0.520387, 9.59485, 9.40488}, "
+                   "Infinity], 30] - 1] < 2*10^-15", "True", 0);
+    assert_eval_eq("Head[Beta[1.5, 2., 3.5]]", "Complex", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -243,6 +262,7 @@ int main() {
     TEST(test_beta_derivatives_incomplete);
     TEST(test_beta_attributes);
     TEST(test_beta_arity);
+    TEST(test_beta_incomplete_surfaces);
 
     printf("All Beta tests passed.\n");
     return 0;

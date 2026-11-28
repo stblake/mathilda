@@ -207,6 +207,9 @@ Expr* flint_num_wp_invariants(const Expr* w1, const Expr* w3);
 Expr* flint_num_betareg(const Expr* z, const Expr* a, const Expr* b);
 bool flint_betareg_d(double zr, double zi, double ar, double ai, double br, double bi,
                      double* rr, double* ri);
+/* Beta[z, a, b], the unregularized lower incomplete beta, at 53 bits. */
+bool flint_betainc_d(double zr, double zi, double ar, double ai, double br, double bi,
+                     double* rr, double* ri);
 Expr* flint_num_betareg4(const Expr* z0, const Expr* z1, const Expr* a, const Expr* b);
 bool flint_betareg4_d(double z0r, double z0i, double z1r, double z1i, double ar, double ai,
                       double br, double bi, double* rr, double* ri);
