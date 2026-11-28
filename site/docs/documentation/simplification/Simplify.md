@@ -553,6 +553,17 @@ canonical forms that the generic pipeline alone does not:
   in 15 families, 3 seeds and the Bronstein and Automatic methods. 285 are
   decided, all recovered: 279 as the integrand itself, and 6 with the numeric
   content of a radicand pulled out (`Sqrt[4 + y]/Sqrt[2]` for `Sqrt[2 + y/2]`).
+- **Square-root generator reduction** (`simp_algebraic`): up to four distinct
+  `Sqrt` bases become generators `g_i` with `g_i^2 = u_i`, the expression is
+  reduced over `Q(vars)[g_1, ..., g_n]` and its denominator rationalised by
+  conjugation. The pass engages only when every surd sits in a polynomial
+  position -- reached through `Plus`, `Times` and the base of an integer or
+  half-integer power. A surd inside an exponent, a function argument or the base
+  of a symbolic power (`x^((1 + Sqrt[5])/2)`, `Log[Sqrt[x]]`,
+  `(1 + Sqrt[x])^a`) is outside its ring, and the input is left to the other
+  transforms (before, `Simplify[(Sqrt[x] + 1)^a/(Sqrt[x] - 1)]` printed
+  `CoefficientList::poly` naming the internal generator, and `Check[]` took its
+  failure branch).
 - **Multi-generator radical rational normal form** — a rational function of two
   or more distinct radical bases (e.g. `a^(1/3)` and `(a+b x)^(1/3)`) is reduced
   in the quotient ring `K[g_1, ..., g_n] / <g_k^{q_k} - base_k>`: each base is

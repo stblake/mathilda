@@ -2945,7 +2945,7 @@ PolyLogLadder, ParallelMixed*) load on first use.
      and off the real line too).  In the Automatic cascade this generalised
      recognition runs in a second slot after `DerivativeDivides`.  Non-elementary binomials
      return `NULL` from this method.  In the Automatic cascade (v0.6763) they skip
-     `DerivativeDivides`, and `ParallelMixedSpecial` gets 1 s on them instead of 10 s:
+     `DerivativeDivides`, and `ParallelMixedSpecial` gets 0.3 s on them instead of 10 s:
      neither closes a pure binomial, and the elliptic pencils the special stage does
      close take under 0.2 s.  In the Roach stage's slot they get their antiderivative
      directly,
@@ -2956,6 +2956,14 @@ PolyLogLadder, ParallelMixed*) load on first use.
      It supplies a named form when one exists (`EllipticF` for `1/Sqrt[1 + x^4]`).
      `Integrate[x^3/Sqrt[2 + x^6], x]` is
      `x^4 Hypergeometric2F1[1/2, 2/3, 5/3, -x^6/2]/(4 Sqrt[2])` in 0.1 s.
+     Both candidates are computed in the special-function slot, and the
+     smaller (`LeafCount`; the 2F1 on a tie) is the answer, so the choice does
+     not depend on whether `ParallelMixedSpecial` finishes inside its 0.3 s
+     budget: `1/Sqrt[1 - x^4]` gives `EllipticF[ArcSin[x], -1]`, and
+     `1/Sqrt[1 + x^3]` gives `x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]` rather
+     than the 120-leaf `EllipticF` form with `(-1)^(1/3)` moduli.  Before, the
+     first candidate to arrive won, and the cubic pencils took 0.26-0.45 CPU s
+     against that budget, so the answer changed with machine load.
   7. Pseudo-elliptic `F(x) R(x)^q` (`q` of reduced denominator 2, 3 or 4): from
      2026-06-29 to 2026-11-28 the C `Integrate\`GoursatAlgebraic`
      (`src/calculus/integrate_goursat.c`, Mobius eigendescent over the roots of
@@ -3444,6 +3452,11 @@ PolyLogLadder, ParallelMixed*) load on first use.
     `.m` rewrite: Hermite reduction, covariant symmetry reductions, second level,
     exact verification, and a certified non-elementary partial answer with an
     inactive remainder; item 7b). It replaced `"GoursatAlgebraic"` on 2026-11-28.
+    Its domain is `Q(x, R^(1/n))`: an integrand with any other function of `x`
+    (`f[x]/(1 + x^2)`, `Sin[x]/Sqrt[x^3 + 1]`, `x^a/Sqrt[x^3 + 1]`) declines, as
+    the structural `ratFunQ` gate in `goursat/Common.m` requires. Before the
+    gate, `f[x]/(1 + x^2)` was integrated with `f` treated as a constant. An
+    `x`-free call (`g[a]`) is a constant of the field.
   - `"Weierstrass"` — `Integrate\`Weierstrass[f, x]` (no denominator gate: applies
     to any rational function of the trig/hyperbolic kernels of `x`, including
     polynomial trig).
@@ -4402,7 +4415,16 @@ PolyLogLadder, ParallelMixed*) load on first use.
     detector places inside `(a, b)` (including one inside an atomic head, `Tan[x]`)
     requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`
     (reflected sum 0) is not reported as `0`. It is numeric-only: a parametric
-    integrand is out of scope. Under Automatic it runs before Newton-Leibniz.
+    integrand is out of scope, and so is an integrand with an undefined function
+    of `x` (`f[x] - f[1 - x]`), which declines silently: its numeric screen
+    avoids the reflection's fixed point `(a+b)/2`, where such an integrand
+    cancels to a number. Under Automatic it runs before Newton-Leibniz.
+    The `NIntegrate` cross-checks of King, Newton-Leibniz, `"LineIntegral"`,
+    `"DiffUnderInt"` and the assumption-region sampler share one silent probe
+    (`integrate_nintegrate_probe`, `src/calculus/integrate_sample.c`): it runs
+    muted and invisible to `Check[]`, reads the quadrature's result without
+    re-evaluating it, and does not probe an undefined function of `x`. A pinned
+    method that declines prints nothing.
   - `"FeynmanParameter"` — the Frullani-logarithm family on `[0,1]`
     (`Integrate\`FeynmanParameter[f, {x, 0, 1}]`), by differentiation under the
     integral sign w.r.t. the exponent (the integrand's parameter, hence the name;

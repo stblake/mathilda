@@ -44,7 +44,7 @@ In[4]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
 Out[4]= {"inner", 7}
 
 In[5]:= AbsoluteTiming[TimeConstrained[Pause[3], 0.3]]
-Out[5]= {0.30842, $Aborted}
+Out[5]= {0.309062, $Aborted}
 ```
 
 ### Applications (10)
