@@ -2350,6 +2350,14 @@ Out[3]= 2.32018 - 3.45139*I
 
 A negative integer order with |z| > 1 uses Li_{-n}(1/z) = (-1)^(n+1) Li_{-n}(z), so a real z > 1 gives a real result (PolyLog[-3, 2.] = 26.).
 
+**Machine real `PolyLog[s, x]`.** The real kernel (`sf_polylog_r`, shared by the
+scalar call, the kernels and `Compile[]`) now sums the defining series to
+`|x| <= 3/4` (Jonquiere's expansion cancels past its guard at `0.5 < x < 0.66`),
+takes Jonquiere's expansion in `log x = log|x| + i Pi` for `-e^4.5 < x < -1`, and
+where those decline uses arb's `acb_polylog` at 53 bits rather than the MPFR
+kernel: `PolyLog[2.5, x]` over `[-1, 1]` averages ~4 us per value (was ~240 us,
+1.3 ms at `x ~ 0.55`), `x < -1` ~0.4 ms (was 20-40 ms).
+
 ## LerchPhi
 
 - `LerchPhi[z, s, a]` — the Lerch transcendent Φ(z, s, a) = Σ_{k≥0} zᵏ/(k+a)ˢ

@@ -1101,6 +1101,33 @@ Expr* flint_num_polylog(const Expr* s, const Expr* z) {
     return nb_eval2(s, z, acb_polylog);   /* acb_polylog(w, s, z, prec) */
 }
 
+/* The machine twin: Li_s(z) at 53 bits for machine s and z, on the precision
+ * ladder.  A real order with a real z < 1 is real (no cut there): an imaginary
+ * ball containing 0 is read as 0. */
+bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, double* ri) {
+    if (!isfinite(sr) || !isfinite(si) || !isfinite(zr) || !isfinite(zi)) return false;
+    acb_t S, Z, R;
+    acb_init(S); acb_init(Z); acb_init(R);
+    arb_set_d(acb_realref(S), sr); arb_set_d(acb_imagref(S), si);
+    arb_set_d(acb_realref(Z), zr); arb_set_d(acb_imagref(Z), zi);
+    bool real = si == 0.0 && zi == 0.0 && zr < 1.0;
+    bool ok = false;
+    slong wp = 53 + NB_GUARD;
+    for (int attempt = 0; ; attempt++) {
+        acb_polylog(R, S, Z, wp);
+        if (real && acb_is_finite(R) && arb_contains_zero(acb_imagref(R))) arb_zero(acb_imagref(R));
+        if (nb_should_retry(R, 53, attempt)) { wp = nb_next_wp(R, wp, 53); continue; }
+        if (nb_emit_bits(R, 53) > 0) {
+            *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+            *ri = arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+            ok = isfinite(*rr) && isfinite(*ri);
+        }
+        break;
+    }
+    acb_clear(S); acb_clear(Z); acb_clear(R);
+    return ok;
+}
+
 /* Airy Ai/Bi and their derivatives. acb_hypgeom_airy computes all four at once;
  * these adapters pin one output (NULL = skip) so each fits the nb_fn1 shape. The
  * Airy functions are entire -- no branch cuts -- so arb's values match directly. */
@@ -5301,6 +5328,7 @@ bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x) {
 Expr* flint_num_polygamma(const Expr* n, const Expr* z) { (void)n; (void)z; return NULL; }
 Expr* flint_num_polygamma_frac(const Expr* nu, const Expr* z) { (void)nu; (void)z; return NULL; }
 Expr* flint_num_polylog(const Expr* s, const Expr* z) { (void)s; (void)z; return NULL; }
+bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, double* ri) { (void)sr; (void)si; (void)zr; (void)zi; (void)rr; (void)ri; return false; }
 Expr* flint_num_airy_ai(const Expr* z) { (void)z; return NULL; }
 Expr* flint_num_erf(const Expr* z)  { (void)z; return NULL; }
 Expr* flint_num_erfc(const Expr* z) { (void)z; return NULL; }

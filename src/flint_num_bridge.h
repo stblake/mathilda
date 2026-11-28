@@ -39,6 +39,9 @@ bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x);
 Expr* flint_num_polygamma(const Expr* n, const Expr* z);   /* PolyGamma[n, z]    */
 Expr* flint_num_polygamma_frac(const Expr* nu, const Expr* z); /* non-integer order */
 Expr* flint_num_polylog(const Expr* s, const Expr* z);     /* PolyLog[s, z]      */
+/* PolyLog[s, z] at 53 bits for machine arguments (the machine kernels' last
+ * resort; sf_machine_zeta.c). */
+bool flint_polylog_d(double sr, double si, double zr, double zi, double* rr, double* ri);
 Expr* flint_num_airy_ai(const Expr* z);                    /* AiryAi[z]          */
 Expr* flint_num_erf(const Expr* z);                        /* Erf[z]  (entire)   */
 Expr* flint_num_erfc(const Expr* z);                       /* Erfc[z] (entire)   */

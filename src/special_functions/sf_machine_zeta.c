@@ -38,6 +38,7 @@
 #include "sf_machine_zeta.h"
 #include "sf_machine.h"   /* sf_machine_lerchphi, sf_machine_polylog */
 
+#include "flint_num_bridge.h"   /* flint_polylog_d: the last resort */
 #include <math.h>
 #include <float.h>
 
@@ -908,8 +909,15 @@ static bool zm_zeta_int(int n, double* out) {
     return sf_zeta_r((double)n, out);
 }
 
-/* Jonquiere expansion in mu = log z (|mu| < 2 pi). */
+/* Jonquiere expansion in mu = log z (|mu| < 2 pi).  `cancel`: the largest
+ * Sum |term| / |value| accepted (0: the defaults ZM_CANCEL_MAX / _PL). */
+static bool zm_polylog_jonq_g(double s, double mr, double mi, double cancel,
+                              double* vr, double* vi);
 static bool zm_polylog_jonq_c(double s, double mr, double mi, double* vr, double* vi) {
+    return zm_polylog_jonq_g(s, mr, mi, 0.0, vr, vi);
+}
+static bool zm_polylog_jonq_g(double s, double mr, double mi, double cancel,
+                              double* vr, double* vi) {
     bool s_int = (s == floor(s) && s >= 1.0 && s <= 60.0);
     int n = s_int ? (int)s : 0;
     double Hr = 0.0, Hi = 0.0;                         /* the head term */
@@ -949,7 +957,8 @@ static bool zm_polylog_jonq_c(double s, double mr, double mi, double* vr, double
                     if (!isfinite(*vr) || !isfinite(*vi)) return false;
                     /* Near an integer order Gamma(1-s) and zeta(s-k) have
                      * cancelling poles: decline what the doubles cannot hold. */
-                    return A <= (s_int ? ZM_CANCEL_MAX : ZM_CANCEL_PL) * hypot(*vr, *vi);
+                    double cmax = cancel > 0.0 ? cancel : s_int ? ZM_CANCEL_MAX : ZM_CANCEL_PL;
+                    return A <= cmax * hypot(*vr, *vi);
                 }
             } else {
                 small = 0;
@@ -1021,7 +1030,21 @@ static bool zm_polylog_negint_outside(double s, double zr, double zi, double* vr
     return isfinite(*vr) && isfinite(*vi);
 }
 
+static bool sf_polylog_r_core(double s, double x, double* out);
+/* Li_s(x), real s and real x < 1 (or x = 1, s > 1): the double routes above,
+ * and where they decline -- the series' or Jonquiere's cancellation guard,
+ * x < -e^4.5 -- arb's acb_polylog at 53 bits (~0.1-0.5 ms, correctly rounded),
+ * not the MPFR kernel the scalar call used to fall back to (1-40 ms:
+ * PolyLog[2.5, -5.] took 30 ms, PolyLog[2.5, 0.55] 1.3 ms). */
 bool sf_polylog_r(double s, double x, double* out) {
+    if (sf_polylog_r_core(s, x, out)) return true;
+    if (!isfinite(s) || !isfinite(x) || !(x < 1.0)) return false;
+    double vr, vi;
+    if (!flint_polylog_d(s, 0.0, x, 0.0, &vr, &vi) || vi != 0.0) return false;
+    *out = vr;
+    return true;
+}
+static bool sf_polylog_r_core(double s, double x, double* out) {
     if (!isfinite(s) || !isfinite(x)) return false;
     if (s == 2.0) return sf_dilog_r(x, out);
     if (fabs(x) > 1.0) {
@@ -1029,7 +1052,22 @@ bool sf_polylog_r(double s, double x, double* out) {
             double vi;
             return zm_polylog_negint_outside(s, x, 0.0, out, &vi);
         }
-        return false;                                  /* complex, or the inversion */
+        /* x < -1: Li_s is real there (the cut is [1, Inf)), and Jonquiere's
+         * expansion in mu = log x = log|x| + i pi still converges while
+         * |mu| < 2 pi; to |log|x|| <= 4.5 (|mu| <= 5.5, ratio <= 0.88) it does
+         * so in well under its 300 terms.  This was arbitrary precision before,
+         * 30 ms per value (PolyLog[2.5, -5.]).  The imaginary parts cancel; a
+         * residue above rounding means the doubles could not hold it. */
+        if (x < -1.0) {
+            double vr, vi;
+            if (log(-x) <= 4.5 && zm_polylog_jonq_c(s, log(-x), M_PI, &vr, &vi) &&
+                isfinite(vr) && fabs(vi) <= 1e-12 * fabs(vr)) {
+                *out = vr;
+                return true;
+            }
+            return false;                              /* -> arb, in sf_polylog_r */
+        }
+        return false;                                  /* complex (x > 1) */
     }
     if (s == 1.0) {                                    /* -log(1 - x) */
         if (x == 1.0) return false;
@@ -1050,8 +1088,20 @@ bool sf_polylog_r(double s, double x, double* out) {
         return isfinite(*out);
     }
     double vr, vi;
+    /* The defining series to |x| <= 3/4 (~130 terms, Neumaier-summed with a
+     * double-double running power): Jonquiere's head Gamma(1-s) (-mu)^(s-1)
+     * and sum cancel past its guard for |log x| > ~0.4, so 0.5 < x < 0.66
+     * declined to arbitrary precision (1.3 ms per value at s = 2.5).  A series
+     * that declines there falls through to Jonquiere as before. */
+    bool done = false;
     if (fabs(x) <= 0.5) {
         if (!zm_polylog_series_c(s, x, 0.0, &vr, &vi)) return false;
+        done = true;
+    } else if (fabs(x) <= 0.75) {
+        done = zm_polylog_series_c(s, x, 0.0, &vr, &vi);
+    }
+    if (done) {
+        /* the series answered */
     } else {
         if (x < 0.0 && s >= 1.0) {
             /* Duplication: Li_s(-y) = 2^(1-s) Li_s(y^2) - Li_s(y). Benign for

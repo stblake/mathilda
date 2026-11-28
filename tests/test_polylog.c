@@ -16,6 +16,7 @@
 #include "core.h"
 #include "print.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -316,6 +317,18 @@ void test_polylog_near_one_real() {
     check60_zero("With[{z = N[3/4, 80]}, PolyLog[5, z] - Sum[z^k/k^5, {k, 1, 700}]]");
 }
 
+/* Real PolyLog[s, x] at machine precision: the series to |x| <= 3/4,
+ * Jonquiere for -e^4.5 < x < -1, arb where those decline (the MPFR kernel cost
+ * 1.3 ms at x ~ 0.55 and 30 ms at x = -5). */
+static void test_polylog_real_kernel_routes(void) {
+    nd_surfaces_install();
+    assert_nd_surfaces("PolyLog[2.5, #] &", "{0.3, 0.55, 0.6, 0.7, 0.9, -0.6, -0.9, -2., -5., -200.}");
+    assert_nd_surfaces("PolyLog[-0.5, #] &", "{0.3, 0.55, -0.7, -27.}");
+    assert_eval_eq("Max[Table[Abs[PolyLog[2.5, x] / N[PolyLog[5/2, SetPrecision[x, Infinity]], 30] - 1], "
+                   "{x, {0.55, 0.62, -0.6, -2., -5., -89.}}]] < 10^-15", "True", 0);
+    assert_eval_eq("Head[PolyLog[2.5, 3.]]", "Complex", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -338,6 +351,7 @@ int main() {
     TEST(test_polylog_argcount);
     TEST(test_polylog_attributes);
     TEST(test_polylog_roots_of_unity);
+    TEST(test_polylog_real_kernel_routes);
 
     printf("All PolyLog tests passed.\n");
     return 0;
