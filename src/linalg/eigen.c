@@ -379,8 +379,16 @@ static Expr* eigen_normalize_vector(Expr* v) {
  *     function c(r) of r = val; with q the minimal polynomial of r, it is
  *     reduced to the polynomial N(x) D(x)^-1 mod q of degree < deg q (the
  *     inverse by the extended Euclidean algorithm; q irreducible, so it
- *     exists for every nonzero D), then x -> r: one canonical representative
- *     a0 + a1 r + ... per field element;
+ *     exists for every nonzero D), then x -> r, and that field element is
+ *     written as its own Root object (RootReduce of the reduced polynomial:
+ *     its minimal polynomial and root index), the canonical form of an
+ *     algebraic number.  NOT left as the polynomial a0 + a1 r + ... : the
+ *     power basis is exact but ill-conditioned in a large root -- {{1,2,3},
+ *     {4,5,6},{7,8,10}}^T . same has r = 303.2, a component ~0.67 is a sum of
+ *     terms ~900, and its square (SingularValueDecomposition's norm, a
+ *     degree-4 polynomial in r) cancels terms ~2e14 to ~3e8, so N of the
+ *     exact SVD lost ten digits.  A Root numericalises by root isolation, to
+ *     full precision, and a sum of squares of Roots does not cancel;
  *   - val a radical: RootReduce gives the canonical radical form of a
  *     quadratic-field element, a + b Sqrt[d] over the least denominator
  *     ((-3 + Sqrt[33])/6); a component it can only express as a Root (a
@@ -400,8 +408,8 @@ static Expr* eigen_vector_field_normal_form(Expr* v, Expr* val) {
             "         !FreeQ[t, _Root], ok = False; Eigen`c,"
             "        g = PolynomialExtendedGCD[Denominator[t], q, x];"
             "        If[!FreeQ[g[[1]], x], ok = False; Eigen`c,"
-            "          Expand[PolynomialRemainder[Expand[Numerator[t] g[[2, 1]]/g[[1]]], q, x]]"
-            "            /. x -> Eigen`r]]]], Eigen`v];"
+            "          RootReduce[Expand[PolynomialRemainder[Expand[Numerator[t] g[[2, 1]]/g[[1]]], q, x]]"
+            "            /. x -> Eigen`r]]]]], Eigen`v];"
             "  If[ok && PolynomialQ[q, x] && Exponent[q, x] >= 2, out, Eigen`v]]]")
         : parse_expression(
             "Function[{Eigen`v}, Map[Function[{Eigen`c},"

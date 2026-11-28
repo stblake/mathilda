@@ -44,14 +44,18 @@ static void test_exact(void) {
     /* exact algebraic eigenpairs come back normalised: the eigenvalue with its
      * content cancelled (3 + Sqrt[2], not (6 + 2 Sqrt[2])/2), each vector
      * component the canonical element of Q(lambda) (no nested fractions, a
-     * rationalised denominator; a polynomial in a Root eigenvalue) */
+     * rationalised denominator; for a Root eigenvalue, each component its own Root) */
     chk_if("Eigensystem[{{1,2},{3,4}}]",
            "{{(5 + Sqrt[33])/2, (5 - Sqrt[33])/2}, {{(-3 + Sqrt[33])/6, 1}, {(-3 - Sqrt[33])/6, 1}}}");
     chk_if("Eigensystem[{{2,1},{1,4}}]", "{{3 + Sqrt[2], 3 - Sqrt[2]}, {{-1 + Sqrt[2], 1}, {-1 - Sqrt[2], 1}}}");
     chk_if("Eigenvalues[{{3,1},{2,3}}]", "{3 + Sqrt[2], 3 - Sqrt[2]}");
     chk_if("Eigenvectors[{{1,2,0},{2,1,1},{0,1,3}}][[1]]",
-           "{1 - 2*Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3] + Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3]^2/2, "
-           "-3 + Root[10 + 2*#1 - 5*#1^2 + #1^3 &, 3], 1}");
+           "{Root[4 - 4*#1 - 7*#1^2 + 2*#1^3 &, 2], Root[-2 - #1 + 4*#1^2 + #1^3 &, 3], 1}");
+    /* each component of a Root eigenvalue's vector is its own Root, so N of
+     * the exact answer -- and of what is built from it -- keeps full accuracy:
+     * as a polynomial in r = 303.2 the SVD norm of this matrix lost 10 digits */
+    chk_true("Module[{v = Eigenvectors[Transpose[{{1,2,3},{4,5,6},{7,8,10}}] . {{1,2,3},{4,5,6},{7,8,10}}]}, "
+             "Max[Abs[N[v . v] - N[v . v, 40]]] < 10^-12]");
     chk_pairs("{{1,2,0},{2,1,1},{0,1,3}}", "10^-12");
     chk_pairs("{{2,1},{1,4}}", "10^-12");
     chk_true("Module[{es = Eigensystem[{{1,2,0},{2,1,1},{0,1,3}}]}, "
