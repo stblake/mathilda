@@ -5,7 +5,7 @@
  * test_goursat.py checks and Chebyshev sweep, run_examples.py, the literature
  * list, the 30 welz_cases.py benchmarks, stress_goursat.py's nine constructed
  * families at three seeds, and the two pseudo-elliptic example lists -- through
- * tests/data/generalised_goursat/check_corpus.m, with a 120 s per-case budget
+ * tests/data/generalised_goursat/check_corpus.m, with a 120 CPU-second per-case budget
  * (as stress_goursat.py).  Every answer is checked by the package's exact
  * verifier; a verdict is judged against the constructed ground truth.
  *
