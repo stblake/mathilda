@@ -2452,6 +2452,46 @@ static void nb_betareg(acb_t res, const acb_t z, const acb_t a, const acb_t b, s
         arb_zero(acb_imagref(res));
 }
 
+/* Carlson's R_F(x, y, z) (CarlsonRF) and Jacobi's zeta function
+ * Z(phi | m) = E(phi | m) - E(m) F(phi | m) / K(m) (JacobiZeta), parameter
+ * convention as the Legendre forms.  The ladder's ball arithmetic absorbs
+ * JacobiZeta's cancellation (Z is small near phi = 0, Pi/2 for a small m). */
+static void nb_carlson_rf(acb_t r, const acb_t x, const acb_t y, const acb_t z, slong prec) {
+    acb_elliptic_rf(r, x, y, z, 0, prec);
+}
+static void nb_jacobi_zeta(acb_t r, const acb_t phi, const acb_t m, slong prec) {
+    if (acb_is_zero(phi) || acb_is_zero(m)) { acb_zero(r); return; }   /* exactly 0 */
+    acb_t e, k, f, ei;
+    acb_init(e); acb_init(k); acb_init(f); acb_init(ei);
+    acb_elliptic_e(e, m, prec);
+    acb_elliptic_k(k, m, prec);
+    acb_elliptic_f(f, phi, m, 0, prec);
+    acb_elliptic_e_inc(ei, phi, m, 0, prec);
+    acb_mul(f, f, e, prec);
+    acb_div(f, f, k, prec);
+    acb_sub(r, ei, f, prec);
+    acb_clear(e); acb_clear(k); acb_clear(f); acb_clear(ei);
+}
+Expr* flint_num_carlson_rf(const Expr* x, const Expr* y, const Expr* z) {
+    return nb_eval3(x, y, z, nb_carlson_rf);
+}
+Expr* flint_num_jacobi_zeta(const Expr* phi, const Expr* m) {
+    return nb_eval2(phi, m, nb_jacobi_zeta);
+}
+bool flint_carlson_rf_d(double xr, double xi, double yr, double yi, double zr, double zi,
+                        double* rr, double* ri) {
+    nb_d6 ctx = { { xr, xi, yr, yi, zr, zi } };
+    acb_t R; acb_init(R);
+    bool ok = false;
+    if (nb_ladder3(R, nb_carlson_rf, nb_load3_d, &ctx, 53) > 0) {
+        *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+        *ri = arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+        ok = isfinite(*rr) && isfinite(*ri);
+    }
+    acb_clear(R);
+    return ok;
+}
+
 /* The UNregularized lower incomplete beta B_z(a, b) (Beta[z, a, b]). */
 static void nb_betainc(acb_t res, const acb_t z, const acb_t a, const acb_t b, slong prec) {
     acb_hypgeom_beta_lower(res, a, b, z, 0, prec);
@@ -5419,6 +5459,12 @@ bool flint_betareg_d(double zr, double zi, double ar, double ai, double br, doub
 }
 Expr* flint_num_betareg4(const Expr* z0, const Expr* z1, const Expr* a, const Expr* b) {
     (void)z0; (void)z1; (void)a; (void)b; return NULL;
+}
+Expr* flint_num_carlson_rf(const Expr* x, const Expr* y, const Expr* z) { (void)x; (void)y; (void)z; return NULL; }
+Expr* flint_num_jacobi_zeta(const Expr* phi, const Expr* m) { (void)phi; (void)m; return NULL; }
+bool flint_carlson_rf_d(double xr, double xi, double yr, double yi, double zr, double zi,
+                        double* rr, double* ri) {
+    (void)xr; (void)xi; (void)yr; (void)yi; (void)zr; (void)zi; (void)rr; (void)ri; return false;
 }
 bool flint_betainc_d(double zr, double zi, double ar, double ai, double br, double bi,
                      double* rr, double* ri) {

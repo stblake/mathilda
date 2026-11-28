@@ -64,6 +64,8 @@
 #include "special_functions/mathieu_char.h"  /* MathieuCharacteristicA/B kernels */
 #include "special_functions/riemann_siegel.h" /* RiemannSiegelZ / Theta unary kernels */
 #include "special_functions/stieltjesgamma.h" /* sf_machine_stieltjes */
+#include "special_functions/carlsonrf.h"      /* sf_machine_carlson_rf */
+#include "special_functions/jacobizeta.h"     /* sf_machine_jacobi_zeta */
 #include "special_functions/sf_machine_nielsen.h" /* Nielsen PolyLog n-ary kernel */
 #include <complex.h>
 #include <math.h>
@@ -794,6 +796,23 @@ static const NDUnaryKernel NDKU_FresnelC       = { sf_fresnel_c_c, ndk_FresnelC_
 static const NDUnaryKernel NDKU_FresnelS       = { sf_fresnel_s_c, ndk_FresnelS_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_PolyGamma      = { ndk_PolyGamma_u, ndk_PolyGamma_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_HarmonicNumber = { NULL, ndk_HarmonicNumber_r, true, false, NULL, NULL, false, NULL };
+/* JacobiZeta[phi, m] (real) and CarlsonRF[x, y, z] (real and complex): the
+ * scalar builtins' helpers.  R_F of a negative or complex argument is complex,
+ * so CarlsonRF is not real-closed. */
+static bool ndk_JacobiZeta_c(double pre, double pim, double mre, double mim,
+                             double* rr, double* ri) {
+    if (pim != 0.0 || mim != 0.0) return false;
+    *ri = 0.0;
+    return sf_machine_jacobi_zeta(pre, mre, rr);
+}
+static const NDBinaryKernel NDKB_JacobiZeta = { ndk_JacobiZeta_c, true, NULL, NULL, false, NULL, NULL };
+static bool ndk_CarlsonRF_n(const double* re, const double* im, size_t n,
+                            double* rr, double* ri) {
+    if (n != 3) return false;
+    return sf_machine_carlson_rf(re[0], im[0], re[1], im[1], re[2], im[2], rr, ri);
+}
+static const NDNaryKernel NDKN_CarlsonRF = { ndk_CarlsonRF_n, 3, false, 0 };
+
 /* StieltjesGamma[n, a]: sf_machine_stieltjes, the scalar builtin's helper.
  * Real a > 0 and an integer order only; anything else declines to the List
  * path (StieltjesGamma::intnm, the poles, a complex value from arb). */
@@ -1571,6 +1590,8 @@ void ndkernels_init(void) {
     REG_U(PolyGamma);     REG_U(HarmonicNumber);
     REG_B(HarmonicNumber, NDKB_HarmonicNumber);   /* HarmonicNumber[n, r] */
     REG_B(StieltjesGamma, NDKB_StieltjesGamma);   /* StieltjesGamma[n, a] */
+    REG_B(JacobiZeta, NDKB_JacobiZeta);           /* JacobiZeta[phi, m] */
+    REG_N(CarlsonRF);                             /* CarlsonRF[x, y, z] */
     REG_U(Zeta);          REG_U(Fibonacci);    REG_U(LucasL);
     REG_B(Fibonacci, NDKB_Fibonacci); REG_B(LucasL, NDKB_LucasL);   /* [n, x] polynomials */
     REG_U(RiemannSiegelZ); REG_U(RiemannSiegelTheta);

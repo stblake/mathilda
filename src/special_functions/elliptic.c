@@ -136,6 +136,13 @@ static bool carlson_rf(double x, double y, double z, double* out) {
     return true;
 }
 
+/* CarlsonRF's machine helper on the reals (carlson_rf: x, y, z >= 0, at most
+ * one of them 0). */
+bool elliptic_machine_carlson_rf(double x, double y, double z, double* out) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z)) return false;
+    return carlson_rf(x, y, z, out);
+}
+
 /* R_F and R_D together, in ONE duplication loop.
  *
  * Every caller that wants R_D wants R_F at the same arguments -- E(m) is

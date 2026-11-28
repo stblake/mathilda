@@ -586,6 +586,8 @@ set(COMMON_SRC
     ../src/special_functions/zeta.c
     ../src/special_functions/hurwitzzeta.c
     ../src/special_functions/stieltjesgamma.c
+    ../src/special_functions/carlsonrf.c
+    ../src/special_functions/jacobizeta.c
     ../src/special_functions/bernoullib.c
     ../src/special_functions/eulere.c
     ../src/special_functions/polylog.c
@@ -4439,6 +4441,10 @@ target_include_directories(beta_tests PRIVATE ../src)
 add_executable(factorialpower_tests test_factorialpower.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(factorialpower_tests PRIVATE ../src ../src/special_functions)
 add_test(NAME factorialpower_tests COMMAND factorialpower_tests)
+# JacobiZeta and CarlsonRF: values, attributes, the machine surfaces.
+add_executable(jacobizeta_carlsonrf_tests test_jacobizeta_carlsonrf.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(jacobizeta_carlsonrf_tests PRIVATE ../src ../src/special_functions)
+add_test(NAME jacobizeta_carlsonrf_tests COMMAND jacobizeta_carlsonrf_tests)
 add_executable(gamma_machine_tests test_gamma_machine.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(gamma_machine_tests PRIVATE ../src ../src/special_functions)
 add_test(NAME gamma_machine_tests COMMAND gamma_machine_tests)

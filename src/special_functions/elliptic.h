@@ -36,6 +36,8 @@ bool elliptic_machine_e_inc(double phi, double m, double* out);
  * p = 1 - n Sin[phi]^2 (incomplete) is <= 0: there the value is genuinely
  * complex (Pi[3/2 | 1/2] = -0.4567 - 2.7207 I), not a real principal value, so
  * a double out parameter cannot carry it and Arb must place the branch. */
+/* Carlson's R_F(x, y, z) for real x, y, z >= 0 (at most one zero). */
+bool elliptic_machine_carlson_rf(double x, double y, double z, double* out);
 bool elliptic_machine_pi(double n, double m, double* out);
 bool elliptic_machine_pi_inc(double n, double phi, double m, double* out);
 

@@ -64,6 +64,8 @@
 #include "zeta.h"
 #include "hurwitzzeta.h"
 #include "stieltjesgamma.h"
+#include "carlsonrf.h"
+#include "jacobizeta.h"
 #include "bernoullib.h"
 #include "eulere.h"
 #include "polylog.h"
@@ -1078,6 +1080,8 @@ void core_init(void) {
     coshintegral_init();
     fresnel_init();
     elliptic_init();
+    carlsonrf_init();      /* CarlsonRF[x, y, z] */
+    jacobizeta_init();     /* JacobiZeta[phi, m] */
     sinc_init();
     surd_init();
     riemannr_init();

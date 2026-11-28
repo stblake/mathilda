@@ -5820,6 +5820,37 @@ exactly `-1`, on the branch cut of the integrand:
   `2.3118298015... - 0.2402478141... I` in 0.07 s. The likely cause is that N raises
   the precision repeatedly against an indeterminate Arb ball.
 
+
+## JacobiZeta
+
+**Attributes:** `Listable`, `NumericFunction`, `Protected`.
+
+`JacobiZeta[phi, m]` is Jacobi's zeta function
+`Z(phi | m) = EllipticE[phi, m] - EllipticE[m] EllipticF[phi, m] / EllipticK[m]`,
+parameter convention `m = k^2`. `JacobiZeta[0, m] = JacobiZeta[phi, 0] = 0`;
+other exact calls stay symbolic. Numerically, `sf_machine_jacobi_zeta` serves the
+scalar call, the binary kernel and `Compile[]`: Jacobi's nome series
+`(2 Pi/K) Sum q^n/(1 - q^(2n)) Sin(2 n v)` for `0 < m <= 1/2` (the defining
+difference loses `log2(2/m)` bits there), the difference itself for `1/2 < m < 1`
+and `m < 0` (declining past a 4x cancellation), `Sin[phi]` at `m = 1`,
+`|phi| <= Pi/2`. Anything else (complex, `m > 1`, a decline, arbitrary
+precision) is arb's `E`, `K`, `F` and `E(phi|m)` on the precision ladder.
+`JacobiZeta[0.3, 0.5] = 0.07759091896061053`.
+
+## CarlsonRF
+
+**Attributes:** `Listable`, `NumericFunction`, `Orderless`, `Protected`.
+
+`CarlsonRF[x, y, z]` is Carlson's symmetric elliptic integral of the first kind
+`R_F(x, y, z) = 1/2 Integrate[1/Sqrt[(t + x)(t + y)(t + z)], {t, 0, Infinity}]`;
+`CarlsonRF[0, 1 - m, 1] = EllipticK[m]` and `CarlsonRF[x, x, x] = 1/Sqrt[x]`.
+`sf_machine_carlson_rf` serves the scalar call, the n-ary kernel and `Compile[]`:
+the duplication algorithm the Legendre forms use for real `x, y, z >= 0`, arb's
+`acb_elliptic_rf` at 53 bits for a negative or complex argument (complex value).
+The arguments are put in one canonical order first, so the `Orderless` scalar
+call and an unsorted buffer compute the same thing.
+`CarlsonRF[1., 2., 3.] = 0.7269459354689082`.
+
 ## Surd
 
 `Surd[x, n]` is the real-valued n-th root of a real `x` (v0.477; new): `Sign[x]
