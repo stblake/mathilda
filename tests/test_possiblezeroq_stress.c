@@ -99,7 +99,14 @@ static void test_pzq_stress_04(void) {
     assert_eval_eq("PossibleZeroQ[Re[Sqrt[x]] - Sqrt[x], Assumptions -> x >= 0]", "True", 0);
     assert_eval_eq("PossibleZeroQ[Im[Sqrt[x]], Assumptions -> x >= 0]", "True", 0);
     assert_eval_eq("PossibleZeroQ[Re[Cos[I y]] - Cosh[y], Assumptions -> Im[y] == 0]", "True", 0);
-    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0]", "True", 0);
+    /* (x^a)^b == x^(a b) for x > 0 needs a real a (then x^a > 0 and
+     * Log[x^a] = a Log[x] for every complex b).  With a and b unrestricted it
+     * is false: at x = 2, a = 5 I, b = 1/2, Im[a Log[x]] = 5 Log[2] > Pi, so
+     * (2^(5 I))^(1/2) = -2^(5 I/2) and the difference has modulus 2. */
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0 && Element[a | b, Reals]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0 && Element[a, Reals]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Im[x] == 0 && Re[x] > 0]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b) /. {x -> 2, a -> 5 I, b -> 1/2}]", "False", 0);
     assert_eval_eq("PossibleZeroQ[Sqrt[x]^2 - x, Assumptions -> Element[x, Complexes]]", "True", 0);
     assert_eval_eq("PossibleZeroQ[(x^2)^(1/2) - Abs[x], Assumptions -> Im[x] == 0]", "True", 0);
     assert_eval_eq("PossibleZeroQ[(x^a)^b - x^(a b), Assumptions -> Element[x, Complexes]]", "False", 0);
