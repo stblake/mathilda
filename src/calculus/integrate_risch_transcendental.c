@@ -696,7 +696,8 @@ static RtDecision rt_decide_field(Expr* f, Expr* x) {
  * real line) fails both.  An antiderivative valid on an open set still proves
  * elementarity.  rt_logcombine_verified stays strict: it guards a retry that
  * is valid off the positive axis only. */
-bool rt_answer_verified(Expr* r, Expr* f, Expr* x) {
+/* Steps 1-3 of rt_answer_verified below, which hold over C. */
+bool rt_answer_verified_analytic(Expr* r, Expr* f, Expr* x) {
     Expr* d = rt_eval2("D", expr_copy(r), expr_copy(x));
     if (!d) return false;
     Expr* diff = expr_new_function(expr_new_symbol("Plus"),
@@ -734,6 +735,18 @@ bool rt_answer_verified(Expr* r, Expr* f, Expr* x) {
         if (z0) expr_free(z0);
         if (ok0) { expr_free(diff); return true; }
     }
+    expr_free(diff);
+    return false;
+}
+
+bool rt_answer_verified(Expr* r, Expr* f, Expr* x) {
+    if (rt_answer_verified_analytic(r, f, x)) return true;
+    /* 4. the principal-branch convention */
+    Expr* d = rt_eval2("D", expr_copy(r), expr_copy(x));
+    if (!d) return false;
+    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+            (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     Expr* z = rt_eval1("PossibleZeroQ", rt_eval1("PowerExpand", diff));
     bool ok = z && rt_is_true(z);
     if (z) expr_free(z);

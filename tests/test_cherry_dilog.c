@@ -45,6 +45,27 @@ static void assert_dilog(const char* f) {
     ASSERT_MSG(eval_is(buf, "True"), "%s: numeric diff-back nonzero", f);
 }
 
+/* The antiderivative is one over C, not only on the positive axis:
+ * PossibleZeroQ (complex sampling) of D[F] - f, and a numeric diff-back off the
+ * real line and just above the negative axis, where Log[x^2] != 2 Log[x] and
+ * Log[1/x] != -Log[x].  Both the cascade's answer and the engine's own (direct
+ * surface Integrate`Cherry`Dilog, which must close). */
+static void assert_analytic(const char* f) {
+    char buf[1400];
+    const char* heads[2] = { "Integrate", "Integrate`Cherry`Dilog" };
+    for (int h = 0; h < 2; h++) {
+        snprintf(buf, sizeof(buf),
+            "With[{r = %s[%s, x]}, Head[r] =!= %s && PossibleZeroQ[D[r, x] - (%s)]]",
+            heads[h], f, heads[h], f);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: %s answer not analytic (PossibleZeroQ)", f, heads[h]);
+        snprintf(buf, sizeof(buf),
+            "With[{r = %s[%s, x]}, Max[Abs[N[(D[r, x] - (%s)) /. "
+            "{{x -> -3/2 + 4 I}, {x -> -2 - 7 I}, {x -> -5/2 + I/10}, {x -> 1/3 - 2 I}}]]] < 1/10^6]",
+            heads[h], f, f);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: %s diff-back nonzero off the real line", f, heads[h]);
+    }
+}
+
 static void test_dilog(void) {
     /* generalisation of rt_try_dilog to the Log-Log + PolyLog[2] form. */
     assert_dilog("Log[x]/(1+x)");     /* = Log[x]Log[1+x] + PolyLog[2,-x] */
@@ -86,9 +107,43 @@ static void test_dilog_degree_test_frees(void) {
     assert_eval_leak_free("Integrate[Log[x]/(1 + x Log[x]), x]");
 }
 
+/* Exact log kernels (risch_logkernel.h).  The engine used to match after
+ * PowerExpand (Log[x^2] -> 2 Log[x]), found 2 Log[x] Log[1 + x] +
+ * 2 PolyLog[2, -x] for Log[x^2]/(1 + x) -- wrong for x < 0 -- and its
+ * PossibleZeroQ gate declined it, so the integral stayed unevaluated with an
+ * Integrate::nonelem message.  Every distinct log is now its own kernel and the
+ * by-parts level supplies Log[w] Log[x - r]. */
+static void test_dilog_analytic(void) {
+    ASSERT_MSG(eval_is("Integrate[Log[x^2]/(1 + x), x] === "
+                       "Log[x^2] Log[1 + x] + 2 PolyLog[2, -x]", "True"),
+        "Log[x^2]/(1+x): the analytic form");
+    ASSERT_MSG(eval_is("Check[Integrate[Log[x^2]/(1 + x), x], $Failed] =!= $Failed", "True"),
+        "Log[x^2]/(1+x): no message (it closes)");
+    assert_analytic("Log[x^2]/(1 + x)");
+    assert_analytic("Log[x^3]/(1 - x)");
+    assert_analytic("Log[x^2]/(-1 + x^2)");
+    assert_analytic("Log[1/x]/(1 + x)");
+    assert_analytic("Log[(1 + x)/x]/(1 + x)");
+    assert_analytic("Log[-x]/(1 + x)");
+    /* the classical forms keep their shape and are analytic too */
+    assert_analytic("Log[x]/(1 + x)");
+    assert_analytic("Log[x]/(1 - x)");
+    assert_analytic("Log[2 + x]/x");
+    assert_analytic("Log[1 + 2 x]/(1 + x)");
+    ASSERT_MSG(eval_is("Integrate`Cherry`Dilog[Log[x]/(1 - x), x] === PolyLog[2, 1 - x]", "True"),
+        "Log[x]/(1-x) direct form unchanged");
+    ASSERT_MSG(eval_is("Integrate`Cherry`Dilog[Log[x]/(1 + x), x] === "
+                       "Log[x] Log[1 + x] + PolyLog[2, -x]", "True"),
+        "Log[x]/(1+x) direct form unchanged");
+    /* the engine's probes are quiet */
+    ASSERT_MSG(eval_is("Check[Integrate`Cherry`Dilog[Log[x^2]/(-1 + x^2), x]; \"ok\", \"msg\"]",
+                       "\"ok\""), "Dilog direct surface is quiet");
+}
+
 int main(void) {
     core_init();
     TEST(test_dilog);
+    TEST(test_dilog_analytic);
     TEST(test_dilog_declines);
     TEST(test_dilog_degree_test_frees);
     printf("All Cherry dilogarithm tests passed.\n");

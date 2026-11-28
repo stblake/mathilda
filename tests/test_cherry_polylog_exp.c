@@ -89,9 +89,28 @@ static void test_log_tower_unregressed(void) {
         "Log[x]/(1-x) must stay PolyLog[2,1-x]");
 }
 
+/* The ladder is accepted through the analytic verifier
+ * (rt_answer_verified_analytic), not Simplify[PowerExpand[.]]: its answers have
+ * the right derivative off the strip |Im x| < Pi as well, on the cascade and
+ * the direct surface. */
+static void test_polylog_analytic(void) {
+    const char* fs[] = { "x^2/(-1 + E^x)", "x^3/(1 + E^(2 x))", "x/(-1 + E^x + E^(2 x))" };
+    const char* heads[2] = { "Integrate", "Integrate`Cherry`PolyLogExp" };
+    for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++)
+        for (int h = 0; h < 2; h++) {
+            char buf[1400];
+            snprintf(buf, sizeof(buf),
+                "With[{r = %s[%s, x]}, Head[r] =!= %s && PossibleZeroQ[D[r, x] - (%s)] &&"
+                " Max[Abs[N[(D[r, x] - (%s)) /. {{x -> 1/2 + 4 I}, {x -> -3/2 - 5 I}, {x -> 2 + 13/2 I}}]]]"
+                " < 1/10^6]", heads[h], fs[i], heads[h], fs[i], fs[i]);
+            ASSERT_MSG(eval_is(buf, "True"), "%s: %s answer analytic off the strip", fs[i], heads[h]);
+        }
+}
+
 int main(void) {
     core_init();
     TEST(test_polylog_ladder);
+    TEST(test_polylog_analytic);
     TEST(test_polylog_declines);
     TEST(test_log_tower_unregressed);
     printf("All Cherry exponential-tower polylogarithm tests passed.\n");

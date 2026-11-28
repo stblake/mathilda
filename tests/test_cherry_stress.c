@@ -240,12 +240,12 @@ static void test_decline_safety(void) {
     /* mixed polynomial+rational exponent (genuinely hard / non-elementary shape) */
     declines("E^((x^2 + 1)/x)");
     declines("E^(2/x^2 + 1/x)");
-    /* C-i: non-monic dilog kernel — cherry_dilog (Risch path) declines a non-monic
-     * Log[a x + b] kernel (and a rational-root kernel generally); the FULL Integrate
-     * cascade DOES close Log[2x+1]/(x+1), so users are unaffected.  This asserts the
-     * cherry_dilog-internal decline only; update to closes() if that engine grows
-     * rational-root interpolants. */
-    declines("Log[2 x + 1]/(x + 1)");
+    /* C-i: non-monic dilog kernel.  cherry_dilog (Risch path) used to decline a
+     * non-monic Log[a x + b] kernel; with exact log kernels (risch_logkernel.h)
+     * Log[x + 1/2] = Log[1/2] + Log[1 + 2 x] is a content split of the same
+     * kernel, so the engine closes it (Log[2] Log[1 + 2 x] + Log[1 + x]
+     * Log[1 + 2 x] + PolyLog[2, -1 - 2 x], analytic over C). */
+    closes("Log[2 x + 1]/(x + 1)");
 }
 
 /* ---------------- universal soundness on adversarial inputs ---------------- */

@@ -13,9 +13,9 @@
  *   D_tower[v] + Sum_k d_k w^(k-1) w'/theta,   D_tower = d/dx + (w'/w) d/dtheta.
  * Setting this equal to gamma and clearing denominators gives a linear system
  * over { coeffs(b_i), d_k } solved by SolveAlways over {theta, x}.  The exact
- * tower identity IS the certificate — a plain Simplify diff-back cannot reduce
- * Log[w^k] = k Log[w] (branch-cut safety), so the emitted answer is additionally
- * PowerExpand-verified.  Generalises the single-term rt_try_li recognizer to
+ * tower identity IS the certificate; the emitted answer (ExpIntegralEi of
+ * k Log[w], analytic everywhere) is additionally checked over C by
+ * rt_answer_verified_analytic.  Generalises the single-term rt_try_li recognizer to
  * MULTI-li (Cherry d3: INT x^2/Log[x+1] = li((x+1)^3) - 2 li((x+1)^2) + li(x+1)).
  *
  * Also handled: the transcendental-constant RESCALING (Cherry d2/d4) — a constant
@@ -27,13 +27,14 @@
  * Multi-log towers with UNEQUAL factor exponents (a reducible w needing a genuine
  * product Sigma-decomposition Prod f_j^alpha_j, e.g. Log[x^3-x]) and the
  * Sigma-decomposition NON-existence decision (Ex 5.2) are later increments.
- * Correct by construction (tower solve + PowerExpand diff-back), so a
+ * Correct by construction (tower solve + analytic diff-back), so a
  * mis-generation can only decline.
  */
 
 #include "cherry_li.h"
 #include "risch_util.h"
 #include "cherry_sigma_decomp.h"
+#include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
 
 #include "expr.h"
 #include "eval.h"
@@ -246,7 +247,7 @@ Expr* rt_cherry_li(Expr* f, Expr* x) {
         sol = rt_solve_always_quiet(eqn, vl);
     }
 
-    /* 5. Assemble and PowerExpand-verify. */
+    /* 5. Assemble and verify. */
     Expr* result = NULL;
     bool solved = sol && sol->type == EXPR_FUNCTION && rt_head_is(sol, "List")
         && sol->data.function.arg_count >= 1
@@ -308,16 +309,14 @@ Expr* rt_cherry_li(Expr* f, Expr* x) {
             Q = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"),
                 (Expr*[]){ Q, tr }, 2));
         }
-        /* PowerExpand diff-back (Log[w^k] = k Log[w], the li convention). */
+        /* Diff-back over C.  Every emitted term is analytic in the tower
+         * (ExpIntegralEi[k Log[w]] for li(w^k), ExpIntegralEi[Log[w] - rho] for
+         * a shifted li, since v0.6601), so the analytic half of the cascade's
+         * verifier is the gate; the Simplify[PowerExpand[.]] check it replaces
+         * forgave Log[w^k] = k Log[w], true on the positive axis only. */
         if (Q && rt_free_of_head(Q, "Integrate")) {
-            Expr* diff = mk_plus2(rt_eval2("D", expr_copy(Q), expr_copy(x)),
-                                  mk_neg(expr_copy(f)));
-            Expr* chk = rt_eval1("Simplify", rt_eval1("PowerExpand", diff));
-            if (chk && chk->type == EXPR_INTEGER && chk->data.integer == 0)
-                result = Q;
-            else
-                expr_free(Q);
-            if (chk) expr_free(chk);
+            if (rt_answer_verified_analytic(Q, f, x)) result = Q;
+            else expr_free(Q);
         } else if (Q) {
             expr_free(Q);
         }

@@ -8,8 +8,10 @@
  * candidates g_ij = (x - r_i)/(r_j - r_i) between the RATIONAL ROOTS r_k of the
  * linear factors of {w, den(R)} (g(r_i)=0, g(r_j)=1), so 1-g is again a linear
  * factor.  Setting D[ansatz] == R Log[w] as a polynomial identity in {kernels, x}
- * gives a linear system over the constants, closed by SolveAlways; the exact tower
- * identity is the certificate, re-checked by a PowerExpand diff-back.
+ * gives a linear system over the constants, closed by Solve.  The kernels are
+ * exact (risch_logkernel.h: one independent symbol per distinct canonical log
+ * argument, no PowerExpand), so the matched identity holds over C; the answer is
+ * accepted only through rt_answer_verified_analytic.
  *
  * Generalises the single-term rt_try_dilog recognizer (K Log[1+p x]/x ->
  * -K PolyLog[2,-p x]) to the Log-Log + PolyLog[2] answer form:
@@ -31,6 +33,7 @@
 
 #include "cherry_dilog.h"
 #include "risch_util.h"
+#include "risch_logkernel.h"       /* exact log kernels, leveled solve */
 
 #include "expr.h"
 #include "eval.h"
@@ -72,22 +75,20 @@ static bool is_pos_rational(Expr* c) {
     return false;
 }
 
-/* True if the normalized candidate derivative e carries a Log that DISQUALIFIES
- * the candidate.  Two disqualifiers, both meaning "does not rationalise as a real
- * tower element":
- *   (a) Log of an x-DEPENDENT argument — the derivative did not reduce to the
- *       kernel factors (a genuinely unmatched log), or
- *   (b) Log of a non-positive constant — the tell-tale of a REVERSED root pair,
- *       whose D leaves Log[-c] = i pi + Log[c] (e.g. D[PolyLog[2,(x+2)/2]] leaves
- *       Log[-1/2]); its dilog is the reflection of the forward pair and pollutes
- *       the real answer with an i pi shift.
- * A Log of a POSITIVE constant (Log[2], Log[1/2] from a FORWARD pair with root
- * spacing != 1) is kept — it becomes the real Log-Log answer term Log[2] Log[x],
- * closing the transcendental-root-spacing case.  Final diff-back certifies. */
+/* True if the kernel-normalised candidate derivative e carries a Log that
+ * disqualifies the candidate:
+ *   (a) Log of an x-DEPENDENT argument -- one the kernel table could not take
+ *       (a genuinely unmatched log), or
+ *   (b) a constant Log that is not of a positive rational, or I / Pi.  With
+ *       exact kernels these are no longer a soundness matter (a constant is a
+ *       constant), only of form: they keep complex constants out of the
+ *       coefficient solve, as before.
+ * A Log of a POSITIVE constant (Log[2], Log[1/2] from a forward pair with root
+ * spacing != 1, or the content split of a kernel) is kept -- it becomes the
+ * Log-Log answer term Log[2] Log[x], closing the transcendental-root-spacing
+ * case. */
 static bool has_bad_log(Expr* e, Expr* x) {
     if (!e) return false;
-    /* Pi (symbol) is the tell-tale of a reversed pair whose Log[-1] PowerExpands to
-     * I Pi, DELETING the Log node before the check below can see it — reject it. */
     if (e->type == EXPR_SYMBOL) return e->data.symbol.name == intern_symbol("Pi");
     if (e->type != EXPR_FUNCTION) return false;
     if (e->data.function.head->type == EXPR_SYMBOL) {
@@ -102,6 +103,20 @@ static bool has_bad_log(Expr* e, Expr* x) {
     if (has_bad_log(e->data.function.head, x)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (has_bad_log(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* True if e carries a Log of an x-dependent argument (one the kernel table
+ * could not take): the integrand is then not rational in the kernels. */
+static bool has_x_log(Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == intern_symbol("Log")
+        && e->data.function.arg_count == 1
+        && !rt_free_of_x(e->data.function.args[0], x)) return true;
+    if (has_x_log(e->data.function.head, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_x_log(e->data.function.args[i], x)) return true;
     return false;
 }
 
@@ -150,25 +165,6 @@ static void collect_rational_roots(Expr* p, Expr* x, Expr** rs, size_t* n, size_
     if (sols) expr_free(sols);
 }
 
-/* Normalize the logs of a candidate derivative so a SCALED kernel factor splits
- * into a kernel factor plus a constant log: Log[g] -> PowerExpand[Log[Factor[g]]]
- * rewrites Log[1+x/2] = Log[(1/2)(2+x)] into Log[1/2] + Log[2+x], exposing the
- * monic factor Log[2+x] (substituted to a kernel var u_k downstream) and the
- * transcendental constant Log[1/2].  Without this, D[PolyLog[2,-x/2]] leaves
- * Log[1+x/2] — neither a bare kernel factor nor a constant — and the candidate is
- * wrongly dropped.  Adopts e; returns an owned expr. */
-static Expr* normalize_logs(Expr* e) {
-    Expr* a = mk_sym("chdl$la");
-    Expr* pat = mk_log(expr_new_function(mk_sym("Pattern"),
-        (Expr*[]){ expr_copy(a),
-                   expr_new_function(mk_sym("Blank"), NULL, 0) }, 2));
-    Expr* rhs = mk_log(expr_new_function(mk_sym("Factor"), (Expr*[]){ a }, 1));
-    Expr* rule = expr_new_function(mk_sym("RuleDelayed"), (Expr*[]){ pat, rhs }, 2);
-    Expr* rep = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"),
-        (Expr*[]){ e, rule }, 2));                   /* adopts e */
-    return rt_eval1("PowerExpand", rep);
-}
-
 Expr* rt_cherry_dilog(Expr* f, Expr* x) {
     /* 1. log kernels present, and F = f with each Log[w_i] -> t_i. */
     Expr* ws[8]; size_t nw = 0;
@@ -199,58 +195,100 @@ Expr* rt_cherry_dilog(Expr* f, Expr* x) {
     if (!ok) { for (size_t i = 0; i < nw; i++) { expr_free(ws[i]); expr_free(ts[i]); }
                free(ts); return NULL; }
 
-    /* 2. rational roots of {w_i, denominator of f}. */
+    /* 2. rational roots of {numerator and denominator of each w_i, denominator
+     * of f} (a rational w such as (1 + x)/x carries the factors of both). */
     Expr* rs[16]; size_t nr = 0;
-    for (size_t i = 0; i < nw; i++)
-        if (rt_is_poly(ws[i], x)) collect_rational_roots(ws[i], x, rs, &nr, 16);
+    for (size_t i = 0; i < nw; i++) {
+        Expr* tw = rt_eval1("Together", expr_copy(ws[i]));
+        if (!tw) continue;
+        for (int part = 0; part < 2; part++) {
+            Expr* p = rt_eval1(part ? "Denominator" : "Numerator", expr_copy(tw));
+            if (p && rt_is_poly(p, x)) collect_rational_roots(p, x, rs, &nr, 16);
+            if (p) expr_free(p);
+        }
+        expr_free(tw);
+    }
     Expr* den = rt_eval1("Denominator", rt_eval1("Together", expr_copy(f)));
     if (den) { collect_rational_roots(den, x, rs, &nr, 16); expr_free(den); }
     if (nr < 2) { for (size_t i = 0; i < nw; i++) { expr_free(ws[i]); expr_free(ts[i]); }
                   free(ts); for (size_t i = 0; i < nr; i++) expr_free(rs[i]); return NULL; }
 
-    /* 3. kernels: Log[x - r_k] -> u_k  (superset of the ws logs, deduped by value). */
+    /* 3. the linear factors x - r_k, and the exact log kernels
+     * (risch_logkernel.h).  Every distinct logarithm is its own symbol, keyed
+     * by Factor[Together[z]] with only a positive rational content split off,
+     * so the identity matched in step 5 holds over C.  The PowerExpand
+     * normalisation this replaced (Log[x^2] -> 2 Log[x]) holds on the positive
+     * axis only: it matched Log[x^2]/(1 + x) to 2 Log[x] Log[1 + x] +
+     * 2 PolyLog[2, -x], wrong for x < 0, and the final check then declined.
+     * The kernels of the factors and of the integrand's own logs are
+     * registered first; a candidate whose derivative needs any other kernel
+     * (a reversed root pair, D[PolyLog[2, 1 + x]] = -Log[-x]/(1 + x)) goes to
+     * the last level. */
     Expr** facs = malloc(nr * sizeof(Expr*));   /* x - r_k */
-    Expr** us   = malloc(nr * sizeof(Expr*));   /* kernel vars */
-    for (size_t k = 0; k < nr; k++) {
+    for (size_t k = 0; k < nr; k++)
         facs[k] = rt_eval_own(mk_plus2(expr_copy(x), mk_neg(expr_copy(rs[k]))));  /* x - r_k */
-        char nm[24]; snprintf(nm, sizeof(nm), "chdl$u%zu", k);
-        us[k] = mk_sym(nm);
+    RtLogKer K;
+    rt_logker_init(&K, "chdl$");
+    for (size_t k = 0; k < nr; k++) expr_free(rt_logker_log(facs[k], x, NULL, &K));
+    for (size_t i = 0; i < nw; i++) expr_free(rt_logker_log(ws[i], x, NULL, &K));
+    size_t nbase = K.n;
+    /* The log of each factor as the answer spells it: the integrand's own
+     * Log[w] when it is the same kernel up to a positive content (Log[1 + 2 x]
+     * for the factor x + 1/2), so the answer carries no Log[2] bookkeeping
+     * terms; else Log[x - r_k]. */
+    Expr** flog = malloc(nr * sizeof(Expr*));
+    for (size_t k = 0; k < nr; k++) {
+        Expr* kf = rt_logker_log(facs[k], x, NULL, &K);
+        Expr* sym = NULL;              /* the kernel symbol of the factor */
+        for (size_t q = 0; q < K.n && !sym; q++)
+            if (!rt_free_of_x(kf, K.s[q])) sym = K.s[q];
+        flog[k] = NULL;
+        for (size_t i = 0; sym && i < nw && !flog[k]; i++) {
+            Expr* kw = rt_logker_log(ws[i], x, NULL, &K);
+            bool same = !rt_free_of_x(kw, sym)
+                && (kw->type == EXPR_SYMBOL
+                    || (rt_head_is(kw, "Plus") && kw->data.function.arg_count == 2));
+            if (same) flog[k] = mk_log(expr_copy(ws[i]));
+            expr_free(kw);
+        }
+        if (!flog[k]) flog[k] = mk_log(expr_copy(facs[k]));
+        expr_free(kf);
     }
 
-    /* 4. candidates + unknown coefficients:
-     *    - Log-Log products u_i u_j  (i <= j),
-     *    - dilogs PolyLog[2, (x-r_i)/(r_j-r_i)]  (ordered pairs i != j),
-     *    - single logs u_k. */
+    /* 4. candidates + unknown coefficients, by level:
+     *    0  the classical ansatz: Log-Log products of the factors, dilogs
+     *       PolyLog[2, (x-r_i)/(r_j-r_i)] (ordered pairs i != j), single logs;
+     *    1  the by-parts terms of the integrand's own logs Log[w]: Log[w] times
+     *       each factor log, and Log[w] itself -- the kernel an answer needs
+     *       when Log[w] is not a factor log (Log[x^2] Log[1 + x] +
+     *       2 PolyLog[2, -x] for Log[x^2]/(1 + x));
+     *    2  the products Log[w_i] Log[w_j] of the integrand's logs;
+     *    3  every candidate whose derivative carries a kernel outside the base.
+     *    Each level is tried only when the ones below it have no verified
+     *    solution, so the classical form is kept wherever it is right. */
     size_t nll = nr * (nr + 1) / 2, ndl = nr * (nr - 1), nsl = nr;
-    size_t nc = nll + ndl + nsl;
-    Expr** basis  = malloc(nc * sizeof(Expr*));   /* the answer term (in u_k / PolyLog) */
-    Expr** dbasis = malloc(nc * sizeof(Expr*));   /* its derivative, logs -> u_k */
-    Expr** syms   = malloc(nc * sizeof(Expr*));
+    size_t cap = nll + ndl + nsl + nw * nr + nw * (nw + 1) / 2 + nw;
+    Expr** basis  = malloc(cap * sizeof(Expr*));   /* the answer term          */
+    Expr** dbasis = malloc(cap * sizeof(Expr*));   /* its derivative, kernels  */
+    Expr** syms   = malloc(cap * sizeof(Expr*));
+    int*   lev    = malloc(cap * sizeof(int));
     size_t ci = 0;
 
-    /* the Log[x-r_k] -> u_k substitution used to rationalise derivatives */
-    Expr** krules = malloc(nr * sizeof(Expr*));
-    for (size_t k = 0; k < nr; k++)
-        krules[k] = expr_new_function(mk_sym("Rule"),
-            (Expr*[]){ mk_log(expr_copy(facs[k])), expr_copy(us[k]) }, 2);
-    Expr* klist = expr_new_function(mk_sym("List"), krules, nr);
-    free(krules);                       /* List copied the element pointers */
-
-    /* A candidate is admissible only if its NORMALIZED derivative rationalises in
-     * the tower — after Log[x-r_k] -> u_k the only surviving logs are of POSITIVE
-     * constants (real transcendental coefficients, kept).  has_bad_log drops a
-     * reversed root pair (D[PolyLog[2,1+x]] = -Log[-x]/(1+x) -> Log[-1]/i pi shift)
-     * and any genuinely unmatched x-dependent log. */
-    #define ADD_TERM(answer_term)                                                   \
+    /* A candidate is admissible only if its kernel-normalised derivative is
+     * rational in {x, kernels} with constant logs of POSITIVE rationals only
+     * (has_bad_log); its level is raised to 2 when it needs a new kernel. */
+    #define ADD_TERM(answer_term, level)                                            \
         do {                                                                        \
             char sn[24]; snprintf(sn, sizeof(sn), "chdl$c%zu", ci);                 \
             Expr* s = mk_sym(sn);                                                   \
             Expr* term = mk_times2(expr_copy(s), (answer_term));                    \
-            Expr* d = normalize_logs(rt_eval2("D", expr_copy(term), expr_copy(x))); \
-            Expr* dr = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"),          \
-                (Expr*[]){ d, expr_copy(klist) }, 2));                              \
-            if (dr && !has_bad_log(dr, x)) {                                        \
-                syms[ci] = s; basis[ci] = term; dbasis[ci] = dr; ci++;              \
+            Expr* dr = rt_logker_normalize(                                         \
+                rt_eval2("D", expr_copy(term), expr_copy(x)), x, NULL, &K);         \
+            if (dr && ci < cap && !has_bad_log(dr, x)) {                            \
+                int lv = (level);                                                   \
+                for (size_t q = nbase; q < K.n; q++)                                \
+                    if (!rt_free_of_x(dr, K.s[q])) { lv = 3; break; }               \
+                syms[ci] = s; basis[ci] = term; dbasis[ci] = dr; lev[ci] = lv; ci++; \
             } else {                                                                \
                 expr_free(s); expr_free(term); if (dr) expr_free(dr);               \
             }                                                                       \
@@ -258,7 +296,7 @@ Expr* rt_cherry_dilog(Expr* f, Expr* x) {
 
     for (size_t i = 0; i < nr; i++)
         for (size_t j = i; j < nr; j++)
-            ADD_TERM(mk_times2(mk_log(expr_copy(facs[i])), mk_log(expr_copy(facs[j]))));
+            ADD_TERM(mk_times2(expr_copy(flog[i]), expr_copy(flog[j])), 0);
     for (size_t i = 0; i < nr; i++)
         for (size_t j = 0; j < nr; j++) {
             if (i == j) continue;
@@ -266,114 +304,43 @@ Expr* rt_cherry_dilog(Expr* f, Expr* x) {
                 mk_plus2(expr_copy(x), mk_neg(expr_copy(rs[i]))),
                 mk_pow(mk_plus2(expr_copy(rs[j]), mk_neg(expr_copy(rs[i]))), mk_int(-1))));
             ADD_TERM(expr_new_function(mk_sym("PolyLog"),
-                (Expr*[]){ mk_int(2), g }, 2));
+                (Expr*[]){ mk_int(2), g }, 2), 0);
         }
     for (size_t k = 0; k < nr; k++)
-        ADD_TERM(mk_log(expr_copy(facs[k])));
+        ADD_TERM(expr_copy(flog[k]), 0);
+    for (size_t i = 0; i < nw; i++) {
+        for (size_t k = 0; k < nr; k++)
+            ADD_TERM(mk_times2(mk_log(expr_copy(ws[i])), expr_copy(flog[k])), 1);
+        for (size_t j = i; j < nw; j++)
+            ADD_TERM(mk_times2(mk_log(expr_copy(ws[i])), mk_log(expr_copy(ws[j]))), 2);
+        ADD_TERM(mk_log(expr_copy(ws[i])), 1);
+    }
     #undef ADD_TERM
-    expr_free(klist);
-    nc = ci;                          /* actual number of admissible candidates */
+    size_t nc = ci;                   /* actual number of admissible candidates */
 
-    /* 5. match: F (logs -> u_k) == sum dbasis, as a polynomial identity in {u_k, x}.
-     * Build f with Log[x-r_k] -> u_k for every kernel factor (PowerExpand first so
-     * a Log of a product/quotient splits into the linear-factor logs). */
-    Expr* frules[16];
-    for (size_t k = 0; k < nr; k++)
-        frules[k] = expr_new_function(mk_sym("Rule"),
-            (Expr*[]){ mk_log(expr_copy(facs[k])), expr_copy(us[k]) }, 2);
-    Expr* flist = expr_new_function(mk_sym("List"), frules, nr);
-    Expr* Fk = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"),
-        (Expr*[]){ rt_eval1("PowerExpand", expr_copy(f)), flist }, 2));
-
-    Expr** rhs = malloc(nc * sizeof(Expr*));
-    for (size_t i = 0; i < nc; i++) rhs[i] = expr_copy(dbasis[i]);
-    Expr* rhs_sum = expr_new_function(mk_sym("Plus"), rhs, nc);
-    free(rhs);
-    Expr* resid = Fk ? mk_plus2(Fk, mk_neg(rhs_sum)) : NULL;
-    Expr* rnum = resid ? rt_eval1("Numerator", rt_eval1("Together", resid)) : NULL;
-
-    /* Every coefficient of a {u_k, x}-monomial in rnum must vanish.  Solve for OUR
-     * coefficient unknowns EXPLICITLY (the chdl$c syms) rather than via SolveAlways:
-     * a root-spacing-!=1 dilog leaves a transcendental constant Log[c] (e.g. Log[2])
-     * in the coefficients, and SolveAlways would (nonlinearly) try to solve for it
-     * too, corrupting the system.  CoefficientList over {u_0,...,x} + Thread[==0] +
-     * Solve for {chdl$c} keeps Log[c] a constant. */
-    Expr* sol = NULL;
-    if (rnum) {
-        Expr** vl = malloc((nr + 1) * sizeof(Expr*));
-        for (size_t k = 0; k < nr; k++) vl[k] = expr_copy(us[k]);
-        vl[nr] = expr_copy(x);
-        Expr* varlist = expr_new_function(mk_sym("List"), vl, nr + 1);
-        free(vl);                       /* List copied the element pointers */
-        /* NULL when rnum is not polynomial in {u_k, x} (a radical of a kernel
-         * survives the substitution): the ansatz does not apply */
-        Expr* clist = rt_coefficient_list(rnum, varlist);              /* adopts both */
-        if (clist) {
-            Expr* threaded = rt_eval1("Thread", expr_new_function(mk_sym("Equal"),
-                (Expr*[]){ rt_eval1("Flatten", clist), mk_int(0) }, 2));
-            /* drop the trivially-true equations (a vanishing coefficient Threads to
-             * `True`); Solve returns unevaluated if any `True` is left in the list. */
-            Expr* eqs = rt_eval2("DeleteCases", threaded, expr_new_symbol("True"));
-            Expr** ul = malloc((nc ? nc : 1) * sizeof(Expr*));
-            for (size_t i = 0; i < nc; i++) ul[i] = expr_copy(syms[i]);
-            Expr* unklist = expr_new_function(mk_sym("List"), ul, nc);
-            free(ul);
-            sol = rt_eval2("Solve", eqs, unklist);
-        }
-    }
-
-    /* 6. assemble and PowerExpand diff-back verify. */
+    /* 5-6. match f (kernel form) == Sum dbasis level by level, as a polynomial
+     * identity in {x, kernels}; coefficients by an explicit Solve for OUR
+     * unknowns (a root-spacing-!=1 dilog leaves a transcendental constant Log[c]
+     * that SolveAlways would try to solve for too).  The answer is accepted
+     * only through rt_answer_verified_analytic: D[Q] - f vanishes over C. */
+    Expr* Fk = rt_logker_normalize(expr_copy(f), x, NULL, &K);
     Expr* result = NULL;
-    bool solved = sol && sol->type == EXPR_FUNCTION && rt_head_is(sol, "List")
-        && sol->data.function.arg_count >= 1
-        && sol->data.function.args[0]->type == EXPR_FUNCTION
-        && rt_head_is(sol->data.function.args[0], "List");
-    if (solved) {
-        Expr* rulesol = sol->data.function.args[0];
-        Expr** ans = malloc(nc * sizeof(Expr*));
-        for (size_t i = 0; i < nc; i++) ans[i] = expr_copy(basis[i]);
-        Expr* Q = expr_new_function(mk_sym("Plus"), ans, nc);
-        free(ans);
-        Q = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"),
-            (Expr*[]){ Q, expr_copy(rulesol) }, 2));
-        if (Q) {
-            Expr** zero = malloc(nc * sizeof(Expr*));
-            for (size_t i = 0; i < nc; i++)
-                zero[i] = expr_new_function(mk_sym("Rule"),
-                    (Expr*[]){ expr_copy(syms[i]), mk_int(0) }, 2);
-            Expr* zl = expr_new_function(mk_sym("List"), zero, nc);
-            free(zero);
-            Q = rt_eval_own(expr_new_function(mk_sym("ReplaceAll"), (Expr*[]){ Q, zl }, 2));
+    if (Fk && !has_x_log(Fk, x) && nc > 0) {
+        for (int L = 0; L <= 3 && !result; L++) {
+            bool any = false;          /* a level with no new candidate adds nothing */
+            for (size_t i = 0; i < nc; i++) if (lev[i] == L) { any = true; break; }
+            if (any)
+                result = rt_logker_solve_level(f, x, Fk, basis, dbasis, syms, lev, nc, L,
+                                               &K, (Expr*[]){ x }, 1);
         }
-        if (Q && rt_free_of_head(Q, "Integrate")) {
-            Expr* diff = mk_plus2(rt_eval2("D", expr_copy(Q), expr_copy(x)), mk_neg(expr_copy(f)));
-            /* normalize_logs (Log[a] -> PowerExpand[Log[Factor[a]]]) splits a scaled
-             * linear log Log[1+x/2] into Log[1/2] + Log[2+x], so the transcendental
-             * constant Log[1/2] carried by the answer cancels — a plain
-             * Simplify[PowerExpand[.]] cannot bridge Log[1+x/2] = Log[1/2]+Log[2+x]. */
-            Expr* chk = rt_eval1("Simplify", normalize_logs(diff));
-            /* PowerExpand is not an identity off the positive axis (Log[x^2] -> 2 Log[x]):
-             * Int Log[x^2]/(1 + x) came back as 2 Log[x] Log[1 + x] + 2 PolyLog[2, -x],
-             * wrong for x < 0 (adversarial review of batch D).  The project's verifier,
-             * PossibleZeroQ against the ORIGINAL integrand, must also accept it. */
-            bool pzq = false;
-            if (chk && chk->type == EXPR_INTEGER && chk->data.integer == 0) {
-                Expr* z = rt_eval1("PossibleZeroQ", mk_plus2(rt_eval2("D", expr_copy(Q), expr_copy(x)),
-                                                            mk_neg(expr_copy(f))));
-                pzq = z && z->type == EXPR_SYMBOL && z->data.symbol.name == intern_symbol("True");
-                if (z) expr_free(z);
-            }
-            if (pzq) result = Q;
-            else expr_free(Q);
-            if (chk) expr_free(chk);
-        } else if (Q) expr_free(Q);
     }
-    if (sol) expr_free(sol);
+    if (Fk) expr_free(Fk);
 
     for (size_t i = 0; i < nc; i++) { expr_free(basis[i]); expr_free(dbasis[i]); expr_free(syms[i]); }
-    free(basis); free(dbasis); free(syms);
-    for (size_t k = 0; k < nr; k++) { expr_free(facs[k]); expr_free(us[k]); expr_free(rs[k]); }
-    free(facs); free(us);
+    free(basis); free(dbasis); free(syms); free(lev);
+    rt_logker_free(&K);
+    for (size_t k = 0; k < nr; k++) { expr_free(facs[k]); expr_free(flog[k]); expr_free(rs[k]); }
+    free(facs); free(flog);
     for (size_t i = 0; i < nw; i++) { expr_free(ws[i]); expr_free(ts[i]); }
     free(ts);
     return result;

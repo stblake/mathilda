@@ -12,8 +12,8 @@
  *
  * with PolyLog[1, z] = -Log[1-z].  Weight rises to n+1, so this is the ladder
  * above the weight-2 dilogarithm.  The construction is exact (a telescoping
- * integration by parts), re-checked by a PowerExpand diff-back over the (possibly
- * algebraic) constant field; a mis-generation declines (NULL), never a wrong form.
+ * integration by parts), re-checked by an analytic diff-back over the (possibly
+ * algebraic) constant field (rt_answer_verified_analytic); a mis-generation declines (NULL), never a wrong form.
  *
  * Scope of THIS increment: a single commensurable exponential kernel; Q a proper
  * fraction in theta with SIMPLE nonzero roots (rational or algebraic).  Declines
@@ -28,6 +28,7 @@
 #include "risch_util.h"
 #include "risch_singleext.h"      /* rt_exp_kernelize */
 #include "integrate.h"            /* g_integrate_depth (top-level-only gating) */
+#include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
 
 #include "expr.h"
 #include "eval.h"
@@ -214,24 +215,14 @@ Expr* rt_cherry_polylog_exp(Expr* f, Expr* x) {
             expr_free(zz);
             Q = rt_eval_own(mk_fn2("ReplaceAll", Q, p1rule));
         }
-        /* 6. PowerExpand diff-back verify (exact over the algebraic field). */
+        /* 6. diff-back verify over C.  The ladder is an identity of analytic
+         * functions (d/dx PolyLog[k, rho E^(-c x)] = -c PolyLog[k-1, ...] and
+         * PolyLog[1, z] = -Log[1 - z] hold everywhere), so the analytic half
+         * of the cascade's verifier is the gate; the Simplify[PowerExpand[.]]
+         * check it replaces holds on the real line only. */
         if (Q && rt_free_of_head(Q, "Integrate")) {
-            Expr* diff = mk_plus2(rt_eval2("D", expr_copy(Q), expr_copy(x)),
-                                  mk_neg(expr_copy(f)));
-            Expr* aa = mk_sym("chpl$a");
-            Expr* lfr = expr_new_function(mk_sym("RuleDelayed"),
-                (Expr*[]){ mk_log(expr_new_function(mk_sym("Pattern"),
-                              (Expr*[]){ expr_copy(aa),
-                                         expr_new_function(mk_sym("Blank"), NULL, 0) }, 2)),
-                           mk_log(expr_new_function(mk_sym("Factor"),
-                              (Expr*[]){ expr_new_function(mk_sym("Together"),
-                                           (Expr*[]){ expr_copy(aa) }, 1) }, 1)) }, 2);
-            expr_free(aa);
-            Expr* diff2 = rt_eval_own(mk_fn2("ReplaceAll", diff, lfr));
-            Expr* chk = diff2 ? rt_eval1("Simplify", rt_eval1("PowerExpand", diff2)) : NULL;
-            if (chk && chk->type == EXPR_INTEGER && chk->data.integer == 0) result = Q;
+            if (rt_answer_verified_analytic(Q, f, x)) result = Q;
             else expr_free(Q);
-            if (chk) expr_free(chk);
         } else if (Q) expr_free(Q);
     }
 

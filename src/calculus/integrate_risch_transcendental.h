@@ -73,6 +73,15 @@ void integrate_risch_transcendental_init(void);
  * PowerExpand (principal-branch convention only).  Borrows r, f, x. */
 bool rt_answer_verified(Expr* r, Expr* f, Expr* x);
 
+/* The analytic half of rt_answer_verified: D[r, x] - f is zero as a function
+ * over C (the exact exponential normal form, or PossibleZeroQ, which samples x
+ * off the real line), with no PowerExpand pass.  The ansatz engines that match
+ * in exact log kernels (Cherry's dilogarithm, polylogarithm and li engines,
+ * risch_logkernel.h) accept an answer only through this, so an answer they
+ * return is an antiderivative everywhere, not only on the positive axis.
+ * Borrows r, f, x. */
+bool rt_answer_verified_analytic(Expr* r, Expr* f, Expr* x);
+
 /* True while Risch`ElementaryIntegralQ's rt_decide is running the integrator:
  * only the existence of a verified elementary antiderivative matters there,
  * not its printed form, so cosmetic post-passes (the trig front end's real

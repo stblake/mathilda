@@ -205,6 +205,29 @@ static void test_cherry_li_kernel(void) {
     assert_li("(x E^x (2 + x))/(x + 2 Log[x])");  /* li(x^2 E^x) */
 }
 
+/* The li engine and the mixed-kernel li recogniser accept an answer only
+ * through the analytic verifier (rt_answer_verified_analytic), not
+ * Simplify[PowerExpand[.]]: the answers hold off the positive axis too. */
+static void test_cherry_li_analytic(void) {
+    const char* fs[] = { "x^2/Log[x]", "x/Log[1 + x]^2", "1/(Log[x] + 3)", "x^3/Log[x^2]",
+                         "(E^x (1 + x))/(x + Log[x])", "(x E^x (2 + x))/(x + 2 Log[x])" };
+    for (size_t i = 0; i < sizeof fs / sizeof fs[0]; i++) {
+        char buf[1400];
+        snprintf(buf, sizeof(buf),
+            "With[{r = Integrate[%s, x]}, FreeQ[r, Integrate] && PossibleZeroQ[D[r, x] - (%s)] &&"
+            " Max[Abs[N[(D[r, x] - (%s)) /. {{x -> -3/2 + 4 I}, {x -> -2 - 7 I}, {x -> -5/2 + I/10}}]]]"
+            " < 1/10^6]", fs[i], fs[i], fs[i]);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: answer analytic off the positive axis", fs[i]);
+    }
+    for (size_t i = 0; i < 3; i++) {
+        char buf[1400];
+        snprintf(buf, sizeof(buf),
+            "With[{r = Integrate`Cherry`Li[%s, x]}, Head[r] =!= Integrate`Cherry`Li &&"
+            " PossibleZeroQ[D[r, x] - (%s)]]", fs[i], fs[i]);
+        ASSERT_MSG(eval_is(buf, "True"), "%s: direct li engine closes, analytic", fs[i]);
+    }
+}
+
 int main(void) {
     core_init();
     TEST(test_cherry_1986_li);
@@ -214,6 +237,7 @@ int main(void) {
     TEST(test_cherry_li_laurent);
     TEST(test_cherry_li_declines);
     TEST(test_cherry_li_kernel);
+    TEST(test_cherry_li_analytic);
     TEST(test_cherry_no_coefficientlist_leak);
     printf("All Cherry LogIntegral tests passed.\n");
     return 0;

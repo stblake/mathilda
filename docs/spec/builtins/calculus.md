@@ -2597,8 +2597,25 @@ monotonically down.
         now closes too — a dilog whose derivative leaves a `Log` of a positive
         constant contributes a real `Log-Log` term:
         `Integrate[Log[2+x]/x,x] = Log[2] Log[x] - PolyLog[2,-x/2]`,
-        `Log[2x+3]/(x-1)`. Non-monic linear kernels (`Log[3+2x]/x`) and products
-        of logs still decline;
+        `Log[2x+3]/(x-1)`. **Exact log kernels.** The match uses no branch
+        identity: every distinct logarithm is its own kernel, keyed by
+        `Factor[Together[z]]` with only a positive rational content split off
+        (the helper `risch_logkernel.c`, shared with the exp-tower engine
+        below), so the answer is an antiderivative over C. The PowerExpand
+        normalisation this replaced (`Log[x^2] -> 2 Log[x]`) matched
+        `Log[x^2]/(1+x)` to an answer wrong for `x < 0`, which the verifier then
+        declined, leaving the integral unevaluated; when the classical ansatz
+        has no analytic solution, a by-parts level (`Log[w] Log[x-r_k]`,
+        `Log[w]`), then the products `Log[w_i] Log[w_j]`, then candidates
+        needing a new kernel, are tried in turn:
+        `Integrate[Log[x^2]/(1+x),x] = Log[x^2] Log[1+x] + 2 PolyLog[2,-x]`,
+        `Integrate[Log[1/x]/(1+x),x] = Log[1/x] Log[1+x] - PolyLog[2,-x]`,
+        `Integrate[Log[(1+x)/x]/(1+x),x] = -Log[1+x]^2/2 + Log[1+x] Log[(1+x)/x]
+        - PolyLog[2,-x]`, `Log[x^3]/(1-x)`, `Log[x^2]/(x^2-1)`,
+        `Log[-x]/(1+x) -> -PolyLog[2,1+x]`. The roots come from the numerator and
+        denominator of each log argument. The answer is accepted only by
+        `rt_answer_verified_analytic` (the cascade's verifier without its
+        principal-branch PowerExpand pass). Products of logs still decline;
       - **exponential-tower dilogarithm** (Cherry, the exp-tower mirror of the
         `R(x) Log[w]` case above): an integrand that is a rational-in-`E^(c x)`
         combination of the weight-1 logs `{x} ∪ {Log[E^(cx)-ρ_k]}` → `PolyLog[2,
@@ -2613,7 +2630,7 @@ monotonically down.
         ansatz has no such solution, levels adding each dilogarithm's own log
         `Log[1-g]` (as `x Log[1-g]`, `Log[1-g]`), the integrand's logs by parts,
         and their products are tried in turn; the answer is accepted only by the
-        cascade's verifier. Covers both the rational-times-`x` forms and the
+        analytic half of the cascade's verifier (`rt_answer_verified_analytic`). Covers both the rational-times-`x` forms and the
         outer-log forms:
         `Integrate[x/(E^x-1),x] = x Log[1-E^-x] - PolyLog[2, E^-x]`,
         `Integrate[x/(1+E^x),x]`,
@@ -2641,8 +2658,8 @@ monotonically down.
         `Integrate[x^4/(E^(5x)-1),x] = ... - (24/3125) PolyLog[5, E^-5x]`
         (rate `c=5`), and the **algebraic-root** family
         `Integrate[x/(E^(2x)+E^x-1),x]`, `Integrate[x^2/(E^(2x)+E^x-1),x]` over
-        `Q(Sqrt[5])`. Correct by construction (telescoping IBP), PowerExpand-diff-
-        back verified over the constant field. Scope: single commensurable kernel,
+        `Q(Sqrt[5])`. Correct by construction (telescoping IBP), diff-back
+        verified over C (`rt_answer_verified_analytic`). Scope: single commensurable kernel,
         `Q` a proper fraction in `θ` with simple nonzero roots; improper fractions,
         `θ=0` (Laurent) poles, and repeated roots decline. Reached automatically
         from `Integrate` (ahead of the weight-2 dilog form) and directly via

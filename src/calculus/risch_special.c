@@ -14,6 +14,7 @@
 #include "cherry_dilog_exp.h"
 #include "cherry_polylog_exp.h"
 #include "knowles_erf.h"
+#include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
 
 #include "expr.h"
 #include "eval.h"
@@ -297,9 +298,9 @@ static Expr* rt_exp_of_sum(Expr* D) {
  * writing f = N/D (Together), the only elementary g with f proportional to
  * g'/Log[g] has Log[g] = D, i.e. g = Exp[D].  The certificate
  * cand = Together[f D / g'] must be a nonzero constant free of x, proving
- * f = cand d/dx LogIntegral[g] exactly (Log[g] = D on the principal branch,
- * the convention LogIntegral answers are stated under); a final PowerExpand
- * diff-back re-confirms the branch identity.  Correct by construction: any
+ * f = cand d/dx LogIntegral[g] exactly when D is literally Log[g], and
+ * f = cand d/dx ExpIntegralEi[D] otherwise; a final diff-back over C
+ * (rt_answer_verified_analytic) re-confirms it.  Correct by construction: any
  * mismatch declines (NULL), never a wrong closed form. */
 static Expr* rt_try_li_kernel(Expr* f, Expr* x) {
     Expr* ff = rt_eval1("Together", expr_copy(f));
@@ -339,18 +340,15 @@ static Expr* rt_try_li_kernel(Expr* f, Expr* x) {
                 : expr_new_function(expr_new_symbol("ExpIntegralEi"), (Expr*[]){ expr_copy(D) }, 1);
             Expr* Q = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
                 (Expr*[]){ expr_copy(cand), li }, 2));
-            /* PowerExpand diff-back: Log[g] = D convention (branch-cut safety). */
+            /* Diff-back over C: both forms are analytic (D[LogIntegral[g]] =
+             * g'/Log[g], D[ExpIntegralEi[D]] = E^D D'/D with g = E^D, which
+             * the evaluator's Exp[Log[u]] -> u collapse keeps exact), so the
+             * analytic half of the cascade's verifier is the gate; the
+             * Simplify[PowerExpand[.]] check it replaces forgave the
+             * Log[g] = D convention, true on the positive axis only. */
             if (Q && rt_free_of_head(Q, "Integrate")) {
-                Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-                    (Expr*[]){ rt_eval2("D", expr_copy(Q), expr_copy(x)),
-                        expr_new_function(expr_new_symbol("Times"),
-                            (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
-                Expr* chk = rt_eval1("Simplify", rt_eval1("PowerExpand", diff));
-                if (chk && chk->type == EXPR_INTEGER && chk->data.integer == 0)
-                    result = Q;
-                else
-                    expr_free(Q);
-                if (chk) expr_free(chk);
+                if (rt_answer_verified_analytic(Q, f, x)) result = Q;
+                else expr_free(Q);
             } else if (Q) {
                 expr_free(Q);
             }

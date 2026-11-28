@@ -35,7 +35,8 @@
 #include "risch_util.h"
 #include "risch_singleext.h"     /* rt_exp_kernelize */
 #include "integrate.h"           /* g_integrate_depth (top-level-only gating) */
-#include "integrate_risch_transcendental.h"  /* rt_answer_verified */
+#include "integrate_risch_transcendental.h"  /* rt_answer_verified_analytic */
+#include "risch_logkernel.h"     /* exact log kernels */
 #include "message.h"             /* quiet probes */
 
 #include "expr.h"
@@ -157,204 +158,13 @@ static bool has_bad_log_exp(Expr* e, Expr* x, Expr* th) {
 /* the higher candidate levels (step 4) supply.                             */
 /* ------------------------------------------------------------------------ */
 
-#define CHDE_MAXK 64
-
-typedef struct {
-    Expr*  g[CHDE_MAXK];   /* canonical log argument in theta (owned) */
-    Expr*  s[CHDE_MAXK];   /* its kernel symbol chde$k<i>         (owned) */
-    size_t n;
-} ChdeKer;
-
-static void chde_ker_free(ChdeKer* K) {
-    for (size_t i = 0; i < K->n; i++) { expr_free(K->g[i]); expr_free(K->s[i]); }
-    K->n = 0;
-}
-
-/* e is an exact positive rational number. */
-static bool chde_pos_rational(Expr* e) {
-    if (!(e->type == EXPR_INTEGER || e->type == EXPR_BIGINT
-          || (e->type == EXPR_FUNCTION && rt_head_is(e, "Rational"))))
-        return false;
-    Expr* p = rt_eval1("Positive", expr_copy(e));
-    bool ok = p && rt_is_true(p);
-    if (p) expr_free(p);
-    return ok;
-}
-
-/* The kernel symbol of the canonical argument g (borrowed), created on first
- * sight; NULL when the table is full. */
-static Expr* chde_kernel_sym(ChdeKer* K, Expr* g) {
-    for (size_t i = 0; i < K->n; i++)
-        if (expr_eq(K->g[i], g)) return expr_copy(K->s[i]);
-    if (K->n >= CHDE_MAXK) return NULL;
-    char nm[32];
-    snprintf(nm, sizeof(nm), "chde$k%zu", K->n);
-    K->g[K->n] = expr_copy(g);
-    K->s[K->n] = mk_sym(nm);
-    K->n++;
-    return expr_copy(K->s[K->n - 1]);
-}
-
-/* Log of the canonical argument g (borrowed) in kernel form: Log[k] + kernel
- * for a theta-dependent g with positive rational content k; a constant Log for
- * a theta- and x-free g; Log[g] itself for an x-dependent g (left for
- * has_bad_log_exp to reject, as is a theta Log when the table is full). */
-static Expr* chde_log_of(Expr* g, Expr* x, Expr* th, ChdeKer* K) {
-    if (chde_pos_rational(g)) return mk_log(expr_copy(g));
-    Expr* k = NULL;
-    Expr* rest = NULL;
-    if (g->type == EXPR_FUNCTION && rt_head_is(g, "Times")
-        && g->data.function.arg_count >= 2
-        && chde_pos_rational(g->data.function.args[0])) {
-        k = expr_copy(g->data.function.args[0]);
-        size_t m = g->data.function.arg_count - 1;
-        Expr** a = malloc(m * sizeof(Expr*));
-        for (size_t i = 0; i < m; i++) a[i] = expr_copy(g->data.function.args[i + 1]);
-        rest = rt_eval_own(expr_new_function(mk_sym("Times"), a, m));
-        free(a);
-    }
-    if (!rest) rest = expr_copy(g);
-    Expr* lr = NULL;
-    if (rt_free_of_x(rest, x) && !rt_free_of_x(rest, th)) {
-        lr = chde_kernel_sym(K, rest);
-        if (lr) expr_free(rest);
-    }
-    if (!lr) lr = mk_log(rest);
-    return k ? mk_plus2(mk_log(k), lr) : lr;
-}
-
-/* Replace every chde$L[g] in e (borrowed) by its kernel form; returns owned. */
-static Expr* chde_kernelize(Expr* e, Expr* x, Expr* th, ChdeKer* K) {
-    if (e->type != EXPR_FUNCTION) return expr_copy(e);
-    if (e->data.function.head->type == EXPR_SYMBOL
-        && e->data.function.head->data.symbol.name == intern_symbol("chde$L")
-        && e->data.function.arg_count == 1)
-        return chde_log_of(e->data.function.args[0], x, th, K);
-    size_t n = e->data.function.arg_count;
-    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
-    for (size_t i = 0; i < n; i++) a[i] = chde_kernelize(e->data.function.args[i], x, th, K);
-    Expr* r = expr_new_function(chde_kernelize(e->data.function.head, x, th, K), a, n);
-    free(a);
-    return r;
-}
-
-/* norm[e]: E^(k x) -> theta^(k/c), then Log[z] -> chde$L[Factor[Together[z]]],
- * then every chde$L to its exact kernel (above).  Adopts e; copies the rule
- * exprs; returns an owned expr or NULL. */
-static Expr* norm_exp(Expr* e, Expr* ekrule, Expr* logrule,
-                      Expr* x, Expr* th, ChdeKer* K) {
+/* norm[e]: E^(k x) -> theta^(k/c), then every theta-dependent Log to its exact
+ * kernel (risch_logkernel.h; x stays outside the kernels, and a Log that
+ * still carries x is left for has_bad_log_exp to reject).  Adopts e; copies
+ * the rule; returns an owned expr or NULL. */
+static Expr* norm_exp(Expr* e, Expr* ekrule, Expr* x, Expr* th, RtLogKer* K) {
     Expr* a = rt_eval_own(mk_fn2("ReplaceAll", e, expr_copy(ekrule)));
-    Expr* b = a ? rt_eval_own(mk_fn2("ReplaceAll", a, expr_copy(logrule))) : NULL;
-    if (!b) return NULL;
-    Expr* c = rt_eval_own(chde_kernelize(b, x, th, K));
-    expr_free(b);
-    return c;
-}
-
-/* The coefficients of the polynomial p (adopted) in vars (adopted), as a List,
- * or NULL when p is not a polynomial in vars.  Sparse (CoefficientRules), so a
- * residual in many kernel symbols costs its number of monomials, not the dense
- * CoefficientList tensor.  Quiet, with the fired count restored. */
-static Expr* chde_coefficients(Expr* p, Expr* vars) {
-    unsigned long fired = mth_msg_fired_count();
-    mth_msg_suppress_push();
-    Expr* cr = rt_eval2("CoefficientRules", p, vars);
-    mth_msg_suppress_pop();
-    mth_msg_fired_restore(fired);
-    if (!cr || !rt_head_is(cr, "List")) { if (cr) expr_free(cr); return NULL; }
-    size_t n = cr->data.function.arg_count;
-    Expr** v = malloc((n ? n : 1) * sizeof(Expr*));
-    for (size_t i = 0; i < n; i++) {
-        Expr* r = cr->data.function.args[i];
-        if (r->type != EXPR_FUNCTION || !rt_head_is(r, "Rule")
-            || r->data.function.arg_count != 2) {
-            for (size_t j = 0; j < i; j++) expr_free(v[j]);
-            free(v); expr_free(cr); return NULL;
-        }
-        v[i] = expr_copy(r->data.function.args[1]);
-    }
-    expr_free(cr);
-    Expr* out = expr_new_function(mk_sym("List"), v, n);
-    free(v);
-    return out;
-}
-
-/* One ansatz level: the candidates i with lev[i] <= maxlev.  Solve
- * norm[F] == Sum c_i norm[D[term_i]] as an identity in {theta, x, kernels},
- * assemble the answer (free unknowns -> 0) and accept it only if the cascade's
- * own verifier does (rt_answer_verified: D[Q] - f is zero as a function over
- * C, not only on the real line).  Borrows everything; returns owned or NULL. */
-static Expr* chde_solve_level(Expr* f, Expr* x, Expr* th, Expr* Fk,
-                              Expr** basis, Expr** dbasis, Expr** syms,
-                              const int* lev, size_t nc, int maxlev,
-                              const ChdeKer* K) {
-    size_t na = 0;
-    for (size_t i = 0; i < nc; i++) if (lev[i] <= maxlev) na++;
-    if (na == 0) return NULL;
-    Expr** rhsarr = malloc(na * sizeof(Expr*));
-    Expr** ul     = malloc(na * sizeof(Expr*));
-    size_t j = 0;
-    for (size_t i = 0; i < nc; i++) if (lev[i] <= maxlev) {
-        rhsarr[j] = expr_copy(dbasis[i]); ul[j] = expr_copy(syms[i]); j++;
-    }
-    Expr* rhs_sum = expr_new_function(mk_sym("Plus"), rhsarr, na);
-    free(rhsarr);
-    Expr* unklist = expr_new_function(mk_sym("List"), ul, na);
-    free(ul);
-    Expr* resid = mk_plus2(expr_copy(Fk), mk_neg(rhs_sum));
-    Expr* rnum = rt_eval1("Numerator", rt_eval1("Together", resid));
-    Expr* sol = NULL;
-    if (rnum) {
-        /* variables: theta, x and the kernels that actually occur */
-        Expr** vl = malloc((K->n + 2) * sizeof(Expr*));
-        size_t nv = 0;
-        vl[nv++] = expr_copy(th);
-        vl[nv++] = expr_copy(x);
-        for (size_t k = 0; k < K->n; k++)
-            if (!rt_free_of_x(rnum, K->s[k])) vl[nv++] = expr_copy(K->s[k]);
-        Expr* varlist = expr_new_function(mk_sym("List"), vl, nv);
-        free(vl);
-        Expr* clist = chde_coefficients(rnum, varlist);        /* adopts both */
-        if (clist) {
-            Expr* threaded = rt_eval1("Thread", mk_fn2("Equal", clist, mk_int(0)));
-            Expr* eqs = rt_eval2("DeleteCases", threaded, mk_sym("True"));
-            unsigned long fired = mth_msg_fired_count();
-            mth_msg_suppress_push();                /* Solve::svars on a free unknown */
-            sol = rt_eval2("Solve", eqs, expr_copy(unklist));
-            mth_msg_suppress_pop();
-            mth_msg_fired_restore(fired);
-        }
-    }
-    Expr* result = NULL;
-    bool solved = sol && sol->type == EXPR_FUNCTION && rt_head_is(sol, "List")
-        && sol->data.function.arg_count >= 1
-        && sol->data.function.args[0]->type == EXPR_FUNCTION
-        && rt_head_is(sol->data.function.args[0], "List");
-    if (solved) {
-        Expr* rulesol = sol->data.function.args[0];
-        Expr** ans  = malloc(na * sizeof(Expr*));
-        Expr** zero = malloc(na * sizeof(Expr*));
-        j = 0;
-        for (size_t i = 0; i < nc; i++) if (lev[i] <= maxlev) {
-            ans[j]  = expr_copy(basis[i]);
-            zero[j] = mk_fn2("Rule", expr_copy(syms[i]), mk_int(0));
-            j++;
-        }
-        Expr* Q = expr_new_function(mk_sym("Plus"), ans, na);
-        free(ans);
-        Expr* zl = expr_new_function(mk_sym("List"), zero, na);
-        free(zero);
-        Q = rt_eval_own(mk_fn2("ReplaceAll", Q, expr_copy(rulesol)));
-        if (Q) Q = rt_eval_own(mk_fn2("ReplaceAll", Q, zl));
-        else expr_free(zl);
-        if (Q && rt_free_of_head(Q, "Integrate") && !rt_is_zero(Q)
-            && rt_answer_verified(Q, f, x))
-            result = Q;
-        else if (Q) expr_free(Q);
-    }
-    if (sol) expr_free(sol);
-    expr_free(unklist);
-    return result;
+    return a ? rt_logker_normalize(a, th, x, K) : NULL;
 }
 
 Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
@@ -426,20 +236,8 @@ Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
                                   (Expr*[]){ expr_copy(ee), expr_copy(x), mk_int(1) }, 3),
                                mk_pow(expr_copy(c), mk_int(-1)))) }, 2);
     expr_free(ee);
-    /* logrule = Log[zz_] :> chde$L[Factor[Together[zz]]] (RHS held by :>) */
-    Expr* zz = mk_sym("chde$zz");
-    Expr* logrule = expr_new_function(mk_sym("RuleDelayed"),
-        (Expr*[]){ mk_log(expr_new_function(mk_sym("Pattern"),
-                        (Expr*[]){ expr_copy(zz),
-                                   expr_new_function(mk_sym("Blank"), NULL, 0) }, 2)),
-                   expr_new_function(mk_sym("chde$L"),
-                        (Expr*[]){ expr_new_function(mk_sym("Factor"),
-                            (Expr*[]){ expr_new_function(mk_sym("Together"),
-                                (Expr*[]){ expr_copy(zz) }, 1) }, 1) }, 1) }, 2);
-    expr_free(zz);
-
-    ChdeKer K;
-    K.n = 0;
+    RtLogKer K;
+    rt_logker_init(&K, "chde$");
 
     /* 4. candidate answer terms + admissibility filter.  Level 0 is the
      * classical ansatz (cross and product terms in the factors theta - rho_k).
@@ -484,7 +282,7 @@ Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
                 Expr* s = mk_sym(sn);                                               \
                 Expr* term = mk_times2(expr_copy(s), real);                         \
                 Expr* d = norm_exp(rt_eval2("D", expr_copy(term), expr_copy(x)),    \
-                                   ekrule, logrule, x, th, &K);                     \
+                                   ekrule, x, th, &K);                              \
                 if (d && !has_bad_log_exp(d, x, th)) {                              \
                     syms[nc] = s; basis[nc] = term; dbasis[nc] = d;                 \
                     lev[nc] = (level); nc++;                                        \
@@ -565,14 +363,15 @@ Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
     expr_free(th2exp);
 
     /* 5-6. match norm[F] == Sum dbasis level by level; verified answer or NULL. */
-    Expr* Fk = norm_exp(expr_copy(F), ekrule, logrule, x, th, &K);
+    Expr* Fk = norm_exp(expr_copy(F), ekrule, x, th, &K);
     Expr* result = NULL;
     if (Fk && !has_bad_log_exp(Fk, x, th) && nc > 0) {
         for (int L = 0; L <= 5 && !result; L++) {
             bool any = false;          /* a level with no new candidate adds nothing */
             for (size_t i = 0; i < nc; i++) if (lev[i] == L) { any = true; break; }
             if (any)
-                result = chde_solve_level(f, x, th, Fk, basis, dbasis, syms, lev, nc, L, &K);
+                result = rt_logker_solve_level(f, x, Fk, basis, dbasis, syms, lev, nc, L, &K,
+                                               (Expr*[]){ th, x }, 2);
         }
     }
     if (Fk) expr_free(Fk);
@@ -582,12 +381,12 @@ Expr* rt_cherry_dilog_exp(Expr* f, Expr* x) {
     free(basis); free(dbasis); free(syms); free(lev);
     for (size_t i = 0; i < nog; i++) expr_free(onemg[i]);
     free(onemg); free(oglev);
-    chde_ker_free(&K);
+    rt_logker_free(&K);
     for (size_t k = 0; k < nr; k++) expr_free(facs[k]);
     free(facs);
     for (size_t i = 0; i < nr; i++) expr_free(rs[i]);
     for (size_t i = 0; i < nw; i++) expr_free(ws[i]);
-    expr_free(ekrule); expr_free(logrule);
+    expr_free(ekrule);
     expr_free(F); expr_free(th); expr_free(c);
     return result;
 }
