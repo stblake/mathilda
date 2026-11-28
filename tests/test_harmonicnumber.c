@@ -15,6 +15,7 @@
 #include "core.h"
 #include "print.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -253,6 +254,27 @@ void test_hn_attributes() {
                "HarmonicNumber must be Protected");
 }
 
+/* HarmonicNumber[n, r] on the five machine surfaces (sf_machine_harmonic2):
+ * a visible NDArray stayed unevaluated, and the Zeta[r] - Zeta[r, n + 1]
+ * reduction cancelled near r = 1 and n = 0. */
+static void test_hn_machine_surfaces(void) {
+    nd_surfaces_install();
+    const char* xs = "{0.3, -0.7, 2.5, 40.25, 0., 1000.5, 1.*^-9}";
+    assert_nd_surfaces("HarmonicNumber[#, 2.5] &", xs);
+    assert_nd_surfaces("HarmonicNumber[#, 0.5] &", xs);
+    assert_nd_surfaces("HarmonicNumber[#, 2] &", xs);
+    assert_nd_surfaces("HarmonicNumber[2.5, #] &", "{0.3, 2.5, 40.25, 1.5, 0.01}");
+    assert_eval_eq("Abs[HarmonicNumber[0.5, 1.01] / N[HarmonicNumber[1/2, 101/100], 30] - 1] < 4*10^-16",
+                   "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[1.*^-8, 2.] / N[HarmonicNumber[SetPrecision[1.*^-8, Infinity], 2], 30] - 1]"
+                   " < 4*10^-16", "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[10, 2.5] - N[HarmonicNumber[10, 5/2], 30]] < 10^-15", "True", 0);
+    assert_eval_eq("Normal[HarmonicNumber[NDArray[{0.3, 0.7}], 2.5]] === "
+                   "{HarmonicNumber[0.3, 2.5], HarmonicNumber[0.7, 2.5]}", "True", 0);
+    /* r <= 0 keeps the analytic route */
+    assert_eval_eq("Abs[HarmonicNumber[2.5, -1.5] - N[HarmonicNumber[5/2, -3/2], 30]] < 10^-13", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -270,6 +292,7 @@ int main() {
     TEST(test_hn_listable);
     TEST(test_hn_argt);
     TEST(test_hn_attributes);
+    TEST(test_hn_machine_surfaces);
 
     printf("All HarmonicNumber tests passed.\n");
     return 0;

@@ -41,7 +41,8 @@
 #include "arithmetic.h"    /* is_infinity_sym */
 #include "numeric.h"       /* numeric_min_inexact_bits, numeric_bits_to_digits */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
-#include "sf_machine.h"    /* sf_machine_harmonic: the ND kernel's helper */
+#include "sf_machine.h"    /* sf_machine_harmonic(2): the ND kernels' helpers */
+#include "sf_scalar.h"     /* sf_machine_scalar_args */
 
 #include <stdbool.h>
 #include <string.h>
@@ -362,6 +363,21 @@ Expr* builtin_harmonicnumber(Expr* res) {
 
     Expr* result = NULL;
     int64_t ni, ri;
+
+    /* Machine-real HarmonicNumber[n, r] (an exact order with a machine n, a
+     * machine order with any numeric n): the helper the packed / NDArray binary
+     * kernel and Compile[] run, so every surface agrees bit for bit.  It
+     * declines n <= -1, r <= 0 (a regularized, cancelling sum), r > 1000, a
+     * complex argument and an overflow, which take the routes below. */
+    if (argc == 2) {
+        SFMachineArgs ma;
+        double v;
+        if (sf_machine_scalar_args(res, &ma) && !ma.any_complex &&
+            sf_machine_harmonic2(ma.re[0], ma.re[1], &v)) {
+            expr_free(r);
+            return expr_new_real(v);
+        }
+    }
 
     if (is_infinity_sym(n)) {
         /* HarmonicNumber[Infinity, r] = Sum_{i>=1} i^-r: Zeta[r] only where the

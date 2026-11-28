@@ -167,6 +167,67 @@ bool sf_machine_harmonic(double x, double* out) {
     return isfinite(*out);
 }
 
+/* HarmonicNumber[n, r] = Sum_{k>=1} (k^-r - (k + n)^-r), real n > -1 and real
+ * r (r == 1 is the digamma form above): the helper the scalar builtin, the
+ * packed / NDArray binary kernel and Compile[] share.
+ *
+ * The reduction the builtin used to numericalize, Zeta[r] - Zeta[r, n + 1],
+ * subtracts two values with a common pole at r = 1 and a common limit as
+ * n -> 0: HarmonicNumber[0.5, 1.01] = 0.61 is the difference of two numbers
+ * near 100.6, and HarmonicNumber[10^-8, 2.] the difference of two near 1.64.
+ * Instead every term is formed as one difference that does not cancel,
+ *     k^-r - (k + n)^-r = -k^-r expm1(-r log1p(n/k)),
+ * the first M - 1 summed directly and the rest by Euler-Maclaurin on
+ * f(t) = t^-r - (t + n)^-r, whose integral and odd derivatives at M are such
+ * differences too:
+ *     Int_M^Inf f = M^(1-r) (-expm1((1-r) log1p(n/M))) / (r - 1)
+ *     f^(m)(M)    = (-1)^m (r)_m M^(-r-m) (-expm1(-(r+m) log1p(n/M))).
+ * For r > 0, f(t) ~ r n t^(-r-1), so the series converges outright and every
+ * term (and the integral) has the sign of n: the sum keeps full precision, 0 <
+ * r < 1 included.  For r <= 0 the series diverges and H_n^(r) is the
+ * regularized Zeta[r] - Zeta[r, n+1], a small value left by huge terms
+ * (r = -38: terms ~ 1e65 for a value ~ 1e15), so r <= 0 declines to the
+ * builtin's arbitrary-precision route.  M = 16 + r makes the eighth
+ * Euler-Maclaurin term ~ (2 pi)^-16 of the first.  Declines n <= -1 (a pole or
+ * a complex value), a non-finite input, r <= 0, r > 1000, and a non-finite or
+ * subnormal value. */
+static double hn_diff(double k, double n, double s) {    /* k^-s - (k+n)^-s */
+    double q = n / k;
+    /* Far from k the two powers differ by more than a factor 2^-s and do not
+     * cancel; there (k + n is then exact for -1 < n < -k/2) the direct
+     * difference avoids the exp of a rounded s log1p(q). */
+    if (q <= -0.5 || q >= 1.0) return pow(k, -s) - pow(k + n, -s);
+    return -pow(k, -s) * expm1(-s * log1p(q));
+}
+bool sf_machine_harmonic2(double n, double r, double* out) {
+    if (!isfinite(n) || !isfinite(r) || n <= -1.0 || !(r > 0.0) || r > 1000.0) return false;
+    if (r == 1.0) return sf_machine_harmonic(n, out);
+    if (n == 0.0) { *out = 0.0; return true; }
+    static const double B2J[] = {            /* B_{2j} / (2j)! */
+        1.0 / 12.0, -1.0 / 720.0, 1.0 / 30240.0, -1.0 / 1209600.0,
+        1.0 / 47900160.0, -691.0 / 1307674368000.0, 1.0 / 74724249600.0,
+        -3617.0 / 10670622842880000.0,
+    };
+    double M = 16.0 + ceil(r);
+    double sum = 0.0;
+    for (double k = M - 1.0; k >= 1.0; k -= 1.0) sum += hn_diff(k, n, r);  /* small first */
+    double L = log1p(n / M);
+    double tail = pow(M, 1.0 - r) * -expm1((1.0 - r) * L) / (r - 1.0)
+                + 0.5 * hn_diff(M, n, r);
+    /* - sum_j B_{2j}/(2j)! f^(2j-1)(M);  f^(m)(M) = (-1)^m (r)_m [M^-(r+m) - (M+n)^-(r+m)] */
+    double rise = r;                         /* (r)_1 */
+    for (int j = 1; j <= 8; j++) {
+        int m = 2 * j - 1;
+        double d = -rise * hn_diff(M, n, r + m);  /* (-1)^m with m odd */
+        tail -= B2J[j - 1] * d;
+        rise *= (r + m) * (r + m + 1.0);         /* (r)_{m+2} */
+    }
+    double v = sum + tail;
+    if (!isfinite(v) || (v != 0.0 && fabs(v) < DBL_MIN)) return false;
+    *out = v;
+    return true;
+}
+
 /* Riemann zeta on the reals: the zeta-family kernel (sf_machine_zeta.c) --
  * tabulated integers, Euler-Maclaurin, the functional equation below 1/2. */
 bool sf_machine_zeta(double s, double* out) {

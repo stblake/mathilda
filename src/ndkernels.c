@@ -764,6 +764,15 @@ static const NDUnaryKernel NDKU_FresnelC       = { sf_fresnel_c_c, ndk_FresnelC_
 static const NDUnaryKernel NDKU_FresnelS       = { sf_fresnel_s_c, ndk_FresnelS_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_PolyGamma      = { ndk_PolyGamma_u, ndk_PolyGamma_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_HarmonicNumber = { NULL, ndk_HarmonicNumber_r, true, false, NULL, NULL, false, NULL };
+/* HarmonicNumber[n, r]: sf_machine_harmonic2, the scalar builtin's helper.
+ * Real (n, r) only; a complex element or n <= -1 declines to the List path. */
+static bool ndk_HarmonicNumber2_c(double nre, double nim, double rre, double rim,
+                                  double* rr, double* ri) {
+    if (nim != 0.0 || rim != 0.0) return false;
+    *ri = 0.0;
+    return sf_machine_harmonic2(nre, rre, rr);
+}
+static const NDBinaryKernel NDKB_HarmonicNumber = { ndk_HarmonicNumber2_c, true, NULL, NULL, false, NULL, NULL };
 /* Zeta's complex arm: the same sf_zeta_c the scalar builtin calls. */
 static bool ndk_Zeta_c(double sr, double si, double* rr, double* ri) { return sf_zeta_c(sr, si, rr, ri); }
 static const NDUnaryKernel NDKU_Zeta           = { ndk_Zeta_c, ndk_Zeta_r,     true, false, NULL, NULL, false, NULL };
@@ -1494,6 +1503,7 @@ void ndkernels_init(void) {
     REG_U(Erfi);          REG_U(ProductLog);
     REG_U(FresnelC);      REG_U(FresnelS);
     REG_U(PolyGamma);     REG_U(HarmonicNumber);
+    REG_B(HarmonicNumber, NDKB_HarmonicNumber);   /* HarmonicNumber[n, r] */
     REG_U(Zeta);          REG_U(Fibonacci);    REG_U(LucasL);
     REG_B(Fibonacci, NDKB_Fibonacci); REG_B(LucasL, NDKB_LucasL);   /* [n, x] polynomials */
     REG_U(RiemannSiegelZ); REG_U(RiemannSiegelTheta);

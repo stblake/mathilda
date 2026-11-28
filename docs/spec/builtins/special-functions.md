@@ -1318,6 +1318,18 @@ Behaviour:
 
 HarmonicNumber[0., r] is 0. for every order (the empty sum). FunctionExpand[HarmonicNumber[n]] = EulerGamma + PolyGamma[0, 1 + n].
 
+**Machine surfaces of `HarmonicNumber[n, r]`.** A machine-real call (real `n > -1`,
+real order `0 < r <= 1000`) goes to one helper, `sf_machine_harmonic2`, shared by
+the scalar call, the packed / `NDArray` binary kernel and `Compile[]` (scalar and
+rank-1, either argument an array), so the five surfaces agree bit for bit (a
+visible `NDArray` used to stay unevaluated). Each term is formed as the
+non-cancelling difference `k^-r - (k + n)^-r = -k^-r expm1(-r log1p(n/k))`, the
+first `16 + r` summed directly and the rest by Euler-Maclaurin, so neither the
+pole at `r = 1` nor `n -> 0` cancels (`HarmonicNumber[0.5, 1.01]` was the
+difference of two values near 100.6). Within 3 ulp of a 40-digit value on
+ordinary arguments, ~2 us per value. `r <= 0` (a regularized, cancelling sum),
+`n <= -1` and complex arguments take the analytic route as before.
+
 ## PolyGamma
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.

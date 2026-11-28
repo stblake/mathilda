@@ -35,6 +35,8 @@ bool sf_machine_fresnel_c(double x, double* out);   /* FresnelC */
 bool sf_machine_fresnel_s(double x, double* out);   /* FresnelS */
 bool sf_machine_digamma(double x, double* out);     /* PolyGamma[x] */
 bool sf_machine_harmonic(double x, double* out);    /* HarmonicNumber */
+/* HarmonicNumber[n, r], real n > -1 and real r (sf_machine.c). */
+bool sf_machine_harmonic2(double n, double r, double* out);
 bool sf_machine_zeta(double s, double* out);        /* Zeta, s != 1 */
 bool sf_machine_fibonacci(double x, double* out);   /* Fibonacci */
 bool sf_machine_lucasl(double x, double* out);      /* LucasL */
