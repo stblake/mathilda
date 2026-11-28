@@ -279,12 +279,19 @@ static void factor_out_kth_power(int64_t n, int64_t k, int64_t* out_m, int64_t* 
  *   r=6,  b_rem=1, q=3 -> NULL                  (all effs equal)
  *   r=30, b_rem=1, q=3 -> NULL                  (all effs equal)
  *
- * Restricted to b_rem > 0; the negative-numerator case stays in the
- * existing Power[res_base, b_rem/q] form (see the integer-rat block
- * below) to avoid having to reason about (-1)^(int_i) sign aggregation
- * for negative base contexts. */
+ * A negative b_rem is the reciprocal of the split for |b_rem| (r > 0, so
+ * r^(-s) = prod p_i^(-e_i s) with every factor real and positive):
+ * trunc and the fractional part both change sign, so the coefficient
+ * inverts and every group exponent negates, the form 1/r^(|b_rem|/q)
+ * already takes:
+ *   r=12, b_rem=-1, q=3 -> 2^(-2/3) * 3^(-1/3)
+ *   r=72, b_rem=-3, q=4 -> 1/12 * 2^(-1/4) * 3^(-1/2)
+ * The caller passes a positive base only; a negative one keeps its
+ * Power[-r, b_rem/q] residue. */
 static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
-    if (r <= 1 || b_rem <= 0 || q <= 1) return NULL;
+    if (r <= 1 || b_rem == 0 || b_rem == INT64_MIN || q <= 1) return NULL;
+    bool recip = b_rem < 0;
+    if (recip) b_rem = -b_rem;
     enum { MAX_P = 20 };
     int64_t primes[MAX_P], exps[MAX_P];
     int npr = 0;
@@ -330,7 +337,13 @@ static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
     Expr** out = malloc(sizeof(Expr*) * (npr + 1));
     int out_count = 0;
     if (mpz_cmp_ui(coeff_z, 1) != 0) {
-        out[out_count++] = expr_bigint_normalize(expr_new_bigint_from_mpz(coeff_z));
+        if (recip) {
+            mpz_t one; mpz_init_set_ui(one, 1);
+            out[out_count++] = make_rational_mpz(one, coeff_z);
+            mpz_clear(one);
+        } else {
+            out[out_count++] = expr_bigint_normalize(expr_new_bigint_from_mpz(coeff_z));
+        }
     }
     mpz_clear(coeff_z);
 
@@ -349,7 +362,7 @@ static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
         }
         Expr* base_e = expr_bigint_normalize(expr_new_bigint_from_mpz(base_z));
         mpz_clear(base_z);
-        Expr* exp_e = make_rational(eff_num[i], eff_den[i]);
+        Expr* exp_e = make_rational(recip ? -eff_num[i] : eff_num[i], eff_den[i]);
         out[out_count++] = expr_new_function(expr_new_symbol(SYM_Power),
                                              (Expr*[]){base_e, exp_e}, 2);
     }
@@ -359,6 +372,27 @@ static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
     Expr* result = expr_new_function(expr_new_symbol(SYM_Times), out, out_count);
     free(out);
     return result;
+}
+
+/* (-r)^(p/q) for an exact r = m/d > 0 and a NEGATIVE exponent p/q (q > 1):
+ * the principal branch has arg(-r) = Pi = arg(-1), so
+ *     (-r)^s = e^(s (Log r + I Pi)) = (-1)^s r^s     for every real s,
+ * and the two factors evaluate to their own canonical forms: (-1)^s takes its
+ * integer part out ((-1)^(-2/3) = -(-1)^(1/3)) and r^s extracts its perfect
+ * powers; Times then merges the sign onto the radical group with the same
+ * exponent, as it does for a positive exponent.
+ *   (-4/9)^(-2/3) -> -(-1)^(1/3) 3/2 (3/2)^(1/3) = -3/2 (-3/2)^(1/3)
+ *   (-16)^(-1/4)  -> -(-1)^(3/4)/2
+ * A positive exponent keeps radcanon's direct construction (its integer part
+ * is (n/d)^k, sign included); this is the negative-exponent half of the same
+ * identity.  Returns the evaluated product. */
+static Expr* power_negbase_negexp(int64_t m, int64_t d, int64_t p, int64_t q) {
+    Expr* sgn = expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ expr_new_integer(-1), make_rational(p, q) }, 2);
+    Expr* mag = expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ make_rational(m, d), make_rational(p, q) }, 2);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ sgn, mag }, 2));
 }
 
 /* Power[n/d, p/q] (int64 n, d with d >= 1 and gcd 1; q > 1) in the
@@ -375,7 +409,8 @@ static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
  * ((-2/3)^(5/3) = -2/3 (-2/3)^(2/3), since (-b)^(k + f) = (-b)^k (-b)^f
  * for an integer k) and the rest carries the sign, for even roots too
  * ((-12)^(1/4) = (-3)^(1/4) Sqrt[2], (-16)^(1/4) = 2 (-1)^(1/4)); a square
- * root is I^p (n/d)^(p/2).  Returns the evaluated
+ * root is I^p (n/d)^(p/2), and a negative exponent is (-1)^(p/q) |n/d|^(p/q)
+ * (power_negbase_negexp).  Returns the evaluated
  * result; NULL with *stays when Power[n/d, p/q] is already canonical, NULL
  * alone when this does not apply. */
 static Expr* power_radcanon(int64_t n, int64_t d, int64_t p, int64_t q, bool* stays) {
@@ -392,8 +427,8 @@ static Expr* power_radcanon(int64_t n, int64_t d, int64_t p, int64_t q, bool* st
         return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ ip, mag }, 2));
     }
-    if (n < 0 && p <= 0) return NULL;
     if (n == -1 && d == 1) return NULL;
+    if (n < 0 && p < 0) return power_negbase_negexp(-n, d, p, q);
     if (n == 1 && d == 1) return NULL;
     enum { RC_MAX_P = 64 };
     int64_t pr[RC_MAX_P], ex[RC_MAX_P];
@@ -2112,41 +2147,24 @@ Expr* builtin_power(Expr* res) {
 
     /* Rational-base, rational-exponent canonicalisation.
      *
-     *   Power[Rational[n, d], p/q]   (q > 1, d > 1, gcd(p, q) = 1)
-     *      ->   Power[n, p/q] * Power[d, -p/q]
+     * The rule (power_radcanon, radcanon.c) for Power[n/d, p/q], q > 1:
+     * factor n and d; each prime contributes prime^(t) with t = +-e p/q;
+     * trunc(t) goes into the rational coefficient and the fraction
+     * f = t - trunc(t) (|f| < 1, the sign of t) stays a radical; radicals
+     * with the same |f| merge into one (P/N)^|f|, P from the primes with
+     * f > 0 and N from those with f < 0.  So
+     *   (4/9)^(2/3)  = 2^(4/3) 3^(-4/3)        -> 2/3 (2/3)^(1/3)
+     *   (2/9)^(2/3)  = 2^(2/3) 3^(-4/3)        -> 2^(2/3)/(3 3^(1/3))
+     *   (16/81)^(3/8) = 2^(3/2) 3^(-3/2)       -> 2/3 Sqrt[2/3]
+     *   (4/9)^(1/3), Sqrt[2/3], (3/4)^(2/3)    -> stay as built.
+     * A negative base: see power_radcanon / power_negbase_negexp.
      *
-     * The split routes each integer piece through the existing
-     * integer-base + rational-exponent path below, which extracts the
-     * q-th-power coefficient and leaves a residue Power[r, b/q] with
-     * r free of q-th-power factors. Triggering is gated on at least
-     * one piece simplifying:
-     *
-     *   (a) |n| == 1   -- numerator collapses, and the result is a
-     *       pure d^(-p/q) which routes cleanly through the integer
-     *       path (find_min_perfect_base can further reduce d there);
-     *   (b) m_n > 1    -- numerator has a perfect q-th-power factor;
-     *   (c) m_d > 1    -- denominator has a perfect q-th-power factor.
-     *
-     * Without any of these triggers we leave Power[Rational[n,d], p/q]
-     * alone, matching Mathematica's conservative behaviour for cases
-     * like Sqrt[2/3] and (4/9)^(2/3) where no rational coefficient can
-     * be extracted on either side.
-     *
-     * Soundness for negative numerator: (n/d)^(p/q) =
-     * Power[n, p/q] * Power[d, -p/q] holds on the principal branch
-     * because d is strictly positive (make_rational keeps d > 0). A
-     * negative n routes through the integer-base negative-base
-     * handling: q == 2 pulls out an I, odd q absorbs the sign, even
-     * q >= 4 leaves Power[n, p/q] unevaluated (still progress -- the
-     * Rational has been split into its integer components).
-     *
-     * Examples:
-     *   (1/54)^(2/3)  -> 1 * 54^(-2/3) -> 1/9 * 2^(-2/3)
-     *   (8/27)^(2/3)  -> 8^(2/3) * 27^(-2/3) -> 4 * 1/9 -> 4/9
-     *   Sqrt[4/9]     -> Sqrt[4] * 9^(-1/2) -> 2 * 1/3 -> 2/3
-     *   Sqrt[1/4]     -> 1 * 4^(-1/2) -> 1/2
-     *   (-1/8)^(1/3)  -> (-1)^(1/3) * 8^(-1/3) -> (-1)^(1/3) / 2
-     *   (1/4)^(2/3)   -> 4^(-2/3) -> 1/2 * 2^(-1/3) (via perfect-power)
+     * int64 parts take that route (the second block below).  A bigint part
+     * goes to the first block, which, when there is no exact root, splits
+     * (n/d)^(p/q) = n^(p/q) d^(-p/q) (d > 0, so this holds on the principal
+     * branch) and lets the integer path extract each side: the same rule,
+     * since a numerator and denominator share no prime.  The trailing trigger split is the int64 fallback for the
+     * inputs power_radcanon does not take (it returns NULL without *stays).
      */
     /* A positive Rational base with a bigint part and an exact q-th root:
      * (1/10^30)^(1/3) = 1/10^10, (1/2^300)^(1/3) = 1/2^100 (CubeRoot#1 of
@@ -2876,10 +2894,12 @@ rat_imag_fallthrough: ;
             }
             /* Even q >= 4: for base == -1 we can still do integer-part
              * extraction -- (-1)^(p/q) = (-1)^a_int * (-1)^(b_rem/q) with
-             * |b_rem| < q -- so e.g. (-1)^(5/4) -> -(-1)^(1/4). For other
-             * negative bases the principal-branch form has no clean
-             * canonical representation here yet; leave it unevaluated. */
-            if (q % 2 == 0 && n != -1) return NULL;
+             * |b_rem| < q -- so e.g. (-1)^(5/4) -> -(-1)^(1/4). Another
+             * negative base under a positive exponent went to the canonical
+             * radical form above; under a negative exponent it is
+             * (-1)^(p/q) |n|^(p/q) ((-16)^(-1/4) = -(-1)^(3/4)/2). */
+            if (q % 2 == 0 && n != -1)
+                return p < 0 ? power_negbase_negexp(-n, 1, p, q) : NULL;
             /* Odd q (any negative base), or base == -1 with even q: fall
              * through.  The transformation is
              *   (-n)^(p/q) = (-n)^a * (-n)^(b/q)        [where p = a*q + b]
@@ -3027,13 +3047,14 @@ rat_imag_fallthrough: ;
          * residues like 6^(1/3) and 30^(1/3), power_split_residue
          * returns NULL and the input form survives.
          *
-         * Restricted to positive base and positive b_rem; mixed-sign
-         * cases keep the existing residue shape. The b_rem > 0
+         * Restricted to a positive base (a negative b_rem splits as the
+         * reciprocal: 12^(-1/3) = 2^(-2/3) 3^(-1/3), the form 1/12^(1/3)
+         * takes); a negative base keeps its residue shape. The
          * variants of integer-extracted residues (e.g. inside the
          * 18^(5/3) = 18 * 18^(2/3) construction above) are picked up
          * on the recursive evaluator pass: Power[18, 2/3] re-enters
          * builtin_power and hits this same path. */
-        if (!n_negative && b_rem > 0 && r > 1) {
+        if (!n_negative && b_rem != 0 && r > 1) {
             Expr* split = power_split_residue(r, b_rem, q);
             if (split) return split;
         }

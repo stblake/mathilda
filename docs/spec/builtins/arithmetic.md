@@ -1180,6 +1180,19 @@ Exponentiation.
   (int64 parts: trial division, then FactorInteger). Examples:
   `(2/3)^(5/3) = 2/3 (2/3)^(2/3)`, `(3/2)^(-1/2) = Sqrt[2/3]`,
   `(4/9)^(1/3) = (2/3)^(2/3)`, `(12/5)^(4/3) = 12/5 (3/5)^(1/3) 2^(2/3)`.
+  The rule: each prime of `n` and `d` contributes `prime^t`, `t = +-e p/q`;
+  `trunc(t)` goes to the rational coefficient and the fraction `f` (`|f| < 1`,
+  the sign of `t`) stays a radical; radicals with the same `|f|` merge into
+  `(P/N)^|f|`. So an integer part comes out even when neither `n` nor `d` is a
+  perfect `q`-th power: `(4/9)^(2/3) = 2^(4/3) 3^(-4/3) = 2/3 (2/3)^(1/3)`,
+  `(2/9)^(2/3) = 2^(2/3)/(3 3^(1/3))`, `(16/81)^(3/8) = 2/3 Sqrt[2/3]`. A
+  positive integer under a negative exponent splits as the reciprocal of the
+  positive one: `12^(-1/3) = 2^(-2/3) 3^(-1/3)` (the form `1/12^(1/3)`
+  takes), `72^(-3/4) = 2^(-1/4)/(12 Sqrt[3])`; `6^(-1/3)` stays.
+  A negative base under a negative exponent is `(-1)^(p/q) |n/d|^(p/q)` (on
+  the principal branch `arg(-r) = arg(-1) = Pi`), each factor in its own
+  canonical form: `(-4/9)^(-2/3) = -3/2 (-3/2)^(1/3)`,
+  `(-16)^(-1/4) = -(-1)^(3/4)/2` (both stayed unevaluated before 2026-11-28).
   A negative base keeps its sign on the group that has its own exponent:
   `(-12)^(1/3) = (-3)^(1/3) 2^(2/3)`, `(-4)^(1/3) = (-1)^(1/3) 2^(2/3)`,
   `(-12)^(1/4) = (-3)^(1/4) Sqrt[2]`, `(-1/6)^(1/3)` stays, and

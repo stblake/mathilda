@@ -117,11 +117,13 @@ static void test_bug5_zero_to_zero(void) {
     assert_eval_eq("Power[0, -1]", "ComplexInfinity", 0);
 }
 
-/* Rational-base + rational-exponent canonicalisation (2026-05-12).
- * Powers of Rational[n, d] with non-integer exponent now distribute
- * to Power[n, p/q] * Power[d, -p/q] when at least one piece has a
- * perfect q-th-power extraction (or |n| == 1). Cases without any
- * extraction (Sqrt[2/3], (4/9)^(2/3)) stay unevaluated. */
+/* Rational-base + rational-exponent canonicalisation.
+ * Every prime of n and d contributes prime^t, t = +-e p/q; trunc(t) goes to
+ * the rational coefficient and the fraction f (|f| < 1, the sign of t) stays
+ * a radical; radicals with the same |f| merge into (P/N)^|f|.  So
+ * (4/9)^(2/3) = 2^(4/3) 3^(-4/3) = 2/3 (2/3)^(1/3): an integer part comes out
+ * even though neither 4 nor 9 is a perfect cube.  Only a base whose every
+ * |t| < 1 with one shared |f| (Sqrt[2/3], (4/9)^(1/3)) is left as built. */
 static void test_rational_base_rational_exp(void) {
     /* Numerator-only trigger (|n| == 1). */
     assert_eval_eq("Power[1/54, 2/3]", "1/(9 2^(2/3))", 0);
@@ -137,7 +139,45 @@ static void test_rational_base_rational_exp(void) {
 
     /* No extraction possible -- left unevaluated. */
     assert_eval_eq("Power[2/3, 1/2]",  "Sqrt[2/3]", 0);
-    assert_eval_eq("Power[4/9, 2/3]",  "(4/9)^(2/3)", 0);
+    assert_eval_eq("Power[4/9, 1/3]",
+                   "Power[Rational[2, 3], Rational[2, 3]]", 1);
+
+    /* An integer part from exponents above 1 per prime, with the shared
+     * fractional part merged (or not, when the |f| differ). */
+    assert_eval_eq("Power[4/9, 2/3]",
+                   "Times[Rational[2, 3], Power[Rational[2, 3], Rational[1, 3]]]", 1);
+    assert_eval_eq("Power[12/27, 2/3]",
+                   "Times[Rational[2, 3], Power[Rational[2, 3], Rational[1, 3]]]", 1);
+    assert_eval_eq("Power[4/9, 4/3]",
+                   "Times[Rational[4, 9], Power[Rational[2, 3], Rational[2, 3]]]", 1);
+    assert_eval_eq("Power[4/9, -2/3]",
+                   "Times[Rational[3, 2], Power[Rational[3, 2], Rational[1, 3]]]", 1);
+    assert_eval_eq("Power[16/81, 3/8]",
+                   "Times[Rational[2, 3], Power[Rational[2, 3], Rational[1, 2]]]", 1);
+    assert_eval_eq("Power[2/9, 2/3]",
+                   "Times[Rational[1, 3], Power[2, Rational[2, 3]], Power[3, Rational[-1, 3]]]", 1);
+    assert_eval_eq("Power[3/4, 2/3]",
+                   "Times[Rational[1, 2], Power[2, Rational[-1, 3]], Power[3, Rational[2, 3]]]", 1);
+    assert_eval_eq("Power[4, 2/3]", "Times[2, Power[2, Rational[1, 3]]]", 1);
+
+    /* A positive integer under a negative exponent splits as the reciprocal
+     * of the positive one, the form 1/12^(1/3) already took. */
+    assert_eval_eq("Power[12, -1/3]",
+                   "Times[Power[2, Rational[-2, 3]], Power[3, Rational[-1, 3]]]", 1);
+    assert_eval_eq("Power[72, -3/4]",
+                   "Times[Rational[1, 12], Power[2, Rational[-1, 4]], Power[3, Rational[-1, 2]]]", 1);
+    assert_eval_eq("Power[6, -1/3]", "Power[6, Rational[-1, 3]]", 1);
+
+    /* A negative base under a negative exponent: (-r)^s = (-1)^s r^s on the
+     * principal branch (it was left unevaluated). */
+    assert_eval_eq("Power[-4/9, -2/3]",
+                   "Times[Rational[-3, 2], Power[Rational[-3, 2], Rational[1, 3]]]", 1);
+    assert_eval_eq("Power[-2/3, -4/3]",
+                   "Times[Rational[3, 2], Power[-1, Rational[2, 3]], Power[Rational[3, 2], Rational[1, 3]]]", 1);
+    assert_eval_eq("Power[-16, -1/4]",
+                   "Times[Rational[-1, 2], Power[-1, Rational[3, 4]]]", 1);
+    assert_eval_eq("Power[-2, -1/4]",
+                   "Times[-1, Power[-1, Rational[3, 4]], Power[2, Rational[-1, 4]]]", 1);
 
     /* Negative numerator routes through the integer negative-base path. */
     assert_eval_eq("Power[-1/8, 1/3]", "1/2 (-1)^(1/3)", 0);
