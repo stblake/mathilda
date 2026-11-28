@@ -542,9 +542,12 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   the facts *entail* it; an unknown sign leaves `Limit` on its ordinary path.
   Decided shapes:
   - **exponent sign** — `Limit[x^n, x -> Infinity, Assumptions -> n > 0] =
-    Infinity`, `n < 0 -> 0`; at `x -> 0` from above the two invert;
+    Infinity`, `n < 0 -> 0`; at `x -> 0` from above the two invert, and a
+    positive real exponent gives `0` from any direction (`|x^e| = |x|^e`);
     `x -> -Infinity` resolves only for a known *even* exponent
-    (`Element[n, Evens] && n > 0 -> Infinity`).
+    (`Element[n, Evens] && n > 0 -> Infinity`). The exponent may be any
+    expression whose sign `Refine` decides from the assumptions:
+    `Limit[x^(1 + n), x -> 0, Assumptions -> n > -1] = 0`.
   - **real base magnitude** — `Limit[a^x, x -> Infinity, Assumptions -> a > 1]
     = Infinity`, `0 < a < 1 -> 0`, inverted at `x -> -Infinity`. A *real* base
     `> 1` gives a real `Infinity`, distinct from the
@@ -591,8 +594,12 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
     a symbolic `a` with `Element[a, Integers]`): `Limit[Floor[x], x -> a,
     Direction -> "FromBelow", Assumptions -> Element[a, Integers]] = a - 1`
     (`FromAbove -> a`), `Limit[FractionalPart[x], x -> a, Direction ->
-    "FromBelow", ...] = 1` (`FromAbove -> 0`). Two-sided or non-integer points
-    stay unevaluated.
+    "FromBelow", ...] = 1` (`FromAbove -> 0`). A non-integer point is a point
+    of continuity (`Limit[Floor[x], x -> 5/2] = 2`); a two-sided limit at an
+    integer stays unevaluated. `Floor`/`Ceiling`/`Round`/`IntegerPart` are
+    resolved where they sit inside a larger expression too (a sum, a product),
+    so `Limit[2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3],
+    x -> 3 Pi, Direction -> "FromBelow"] = Pi/Sqrt[3]`.
   - **special-function leading asymptotics** — a Gamma ratio
     (`Limit[Gamma[x + a]/(x^a Gamma[x]), x -> Infinity] = 1`, rewritten to a
     pure power so no Gamma tower reaches `Series`), the Hurwitz zeta
@@ -3537,7 +3544,17 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
    (`Direction -> "FromBelow"/"FromAbove"`) at interior poles, and direct
    substitution at ordinary finite endpoints.  Improper integrals thereby
    acquire their correct finite value; a genuinely divergent integral emits
-   `Integrate::idiv` and is left unevaluated (matching Mathematica).
+   `Integrate::idiv` and is left unevaluated.  An endpoint where substitution
+   is singular takes the one-sided limit; the `Limit` engine resolves an
+   integer-step head (`Floor`, `Ceiling`, `Round`, `IntegerPart`) wherever it
+   sits in the expression — locally constant off its jumps, and on one side of
+   a jump — so the continuous Weierstrass form
+   `2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3]`
+   is taken at a `Tan[x/2]` pole: `Integrate[1/(2 + Cos[x]), {x, 0, 3 Pi}] =
+   Sqrt[3] Pi`, `Integrate[1/(1 + Sin[x]^2), {x, 0, 3 Pi}] = 3 Pi/Sqrt[2]`.
+   A symbolic-exponent boundary value `0^e` is settled by `Refine` under the
+   assumptions (`Integrate[x^n, {x, 0, 1}, Method -> "NewtonLeibniz",
+   Assumptions -> n > -1] = 1/(1 + n)`).
 
 `Integrate[f, {x, a, b}, {y, c, d}, …]` gives the iterated multiple integral,
 reduced innermost-first (the last spec is the inner integral), so an inner

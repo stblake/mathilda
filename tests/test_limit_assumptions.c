@@ -257,9 +257,10 @@ static void test_assumed_limit_guards(void) {
     assert_eval_eq("Head[Limit[x^a Log[x], x -> 0, Direction -> \"FromAbove\"]]", "Limit", 0);
     /* Exp-decay layer needs a complex-part fact: none -> unevaluated. */
     assert_eval_eq("Head[Limit[Exp[-w t], t -> Infinity]]", "Limit", 0);
-    /* Step function: two-sided and non-integer points stay unevaluated. */
+    /* Step function: a two-sided limit at a jump stays unevaluated; a
+     * non-integer point is a point of continuity (Floor is locally 2). */
     assert_eval_eq("Head[Limit[Floor[x], x -> 3]]", "Limit", 0);
-    assert_eval_eq("Head[Limit[Floor[x], x -> 5/2, Direction -> \"FromAbove\"]]", "Limit", 0);
+    assert_eval_eq("Limit[Floor[x], x -> 5/2, Direction -> \"FromAbove\"]", "2", 0);
     /* Gamma firewall: bare Gamma[x] does not hang (and is correct). */
     assert_eval_eq("Limit[Gamma[x], x -> Infinity]", "Infinity", 0);
     /* As-written #37 (x^(1-a) Zeta) tends to 0, not 1/(a-1). */
@@ -297,9 +298,28 @@ static void test_scoped_option_no_rescope_loop(void) {
                    "True", 0);
 }
 
+/* x^e at 0 with the sign of a compound exponent from the assumptions, and
+ * integer-step heads inside a sum at a one-sided limit. */
+static void test_power_and_steps(void) {
+    struct { const char* in; const char* out; } cs[] = {
+        { "Limit[x^(1 + n), x -> 0, Assumptions -> n > -1]", "0" },
+        { "Limit[x^(2 a - 1), x -> 0, Direction -> \"FromAbove\", Assumptions -> a > 1/2]", "0" },
+        { "Limit[Floor[x], x -> 5/2]", "2" },
+        { "Limit[Floor[-x], x -> 2, Direction -> \"FromBelow\"]", "-2" },
+        { "Limit[x + Round[x], x -> 1/3]", "1/3" },
+        { "Limit[2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3], "
+          "x -> 3 Pi, Direction -> \"FromBelow\"]", "Pi/Sqrt[3]" },
+        { "Limit[2 ArcTan[Tan[x/2]/Sqrt[3]]/Sqrt[3] + 2 Pi Floor[(x - Pi)/(2 Pi)]/Sqrt[3], "
+          "x -> 3 Pi, Direction -> \"FromAbove\"]", "Pi/Sqrt[3]" },
+    };
+    for (size_t i = 0; i < sizeof cs / sizeof cs[0]; i++)
+        assert_eval_eq(cs[i].in, cs[i].out, 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_power_and_steps);
 
     TEST(test_bug6_abs_lt_one);
     TEST(test_bug7_abs_gt_one);

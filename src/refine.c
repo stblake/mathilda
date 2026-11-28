@@ -668,6 +668,42 @@ static Expr* deep_positivity_walk(const Expr* e, const AssumeCtx* ctx,
         }
     }
 
+    /* 0^e -> 0 when Re[e] > 0, ComplexInfinity when e < 0 (real).  The
+     * evaluator leaves 0^e unevaluated for a symbolic exponent because its
+     * value depends on the sign of Re[e]; that is exactly what the facts may
+     * decide (Refine[0^(1 + n), n > -1] -> 0, the boundary value Newton-Leibniz
+     * needs for x^n on [0, 1]).  For a real exponent the sign of e itself is
+     * proved; otherwise the sign of Re[e] as the evaluator writes it (when it
+     * splits off from Re).  Re[e] == 0 (0^I) is left alone: it is
+     * Indeterminate, not a value. */
+    if (h == SYM_Power && rebuilt->data.function.arg_count == 2) {
+        const Expr* base = rebuilt->data.function.args[0];
+        const Expr* ex = rebuilt->data.function.args[1];
+        if (base->type == EXPR_INTEGER && base->data.integer == 0 &&
+            ex->type != EXPR_INTEGER && ex->type != EXPR_REAL &&
+            ex->type != EXPR_BIGINT && !head_is(ex, "Rational") &&
+            !head_is(ex, "Complex")) {
+            int s = 0;
+            bool real = prov_re(ctx, ex);
+            if (real) {
+                s = deep_sign(ex, ctx, Aconj, b);
+            } else {
+                Expr* re = eval_and_free(expr_new_function(expr_new_symbol(SYM_Re),
+                               (Expr*[]){ expr_copy((Expr*)ex) }, 1));
+                if (re && !head_is(re, "Re") && prov_re(ctx, re)) {
+                    s = deep_sign(re, ctx, Aconj, b);
+                    if (s < 0) s = 0;          /* Re[e] < 0 alone: direction unknown */
+                }
+                if (re) expr_free(re);
+            }
+            if (s != 0) {
+                *changed = 1;
+                expr_free(rebuilt);
+                return s > 0 ? expr_new_integer(0) : expr_new_symbol(SYM_ComplexInfinity);
+            }
+        }
+    }
+
     /* Sqrt[p^2] -> +/-p when the sign of p is known. */
     const Expr* rad = sqrt_radicand(rebuilt);
     if (rad) {

@@ -919,6 +919,9 @@ Gives the form an expression would take if its symbols satisfied the assumptions
   `apply_assumption_rules`): every rewrite `Refine` applies is one `Simplify`
   also applies. `Refine` is the rewrite-and-decide pass *without* `Simplify`'s
   complexity-minimising search, so it does not, e.g., factor.
+- `0^e -> 0` when the assumptions prove `Re[e] > 0`, and `-> ComplexInfinity`
+  when they prove a real `e < 0`: `Refine[0^(1 + n), n > -1]` is `0` (the
+  evaluator leaves `0^e` alone for a symbolic `e`).
 - Assumption-driven rewrites: `Sqrt[x^2] -> x / -x / Abs[x]` (for `x > 0` /
   `x < 0` or `x <= 0` / real), `Abs[x] -> -x` for `x <= 0`,
   `(x^m)^r -> x^(m r)` (for `x >= 0`), `(a^b)^c -> a^(b c)` (for `-1 < b < 1`),

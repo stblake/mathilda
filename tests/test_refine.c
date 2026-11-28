@@ -266,9 +266,19 @@ static void test_refine_sign_transitivity(void) {
     check("Simplify[Sqrt[a^2], a > b > 0]", "a");
 }
 
+/* 0^e is decided by the sign of Re[e] under the facts. */
+static void test_refine_zero_power(void) {
+    check("Refine[0^(1 + n), n > -1]", "0");
+    check("Refine[0^(a + b), a > 0 && b > 0]", "0");
+    check("Refine[0^n, n > 0]", "0");
+    check("Refine[0^(n - 2), n < 2]", "ComplexInfinity");
+    check("Refine[0^(1 + n), n > -2]", "0^(1 + n)");     /* undecided */
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_refine_zero_power);
     TEST(test_refine_arg_complex);
     TEST(test_refine_sign_transitivity);
     test_power_sqrt();

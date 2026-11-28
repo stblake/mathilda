@@ -64,6 +64,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 /* ---------------------------------------------------------------------- */
@@ -958,7 +959,27 @@ static int exponent_sign_ctx(Expr* e, const AssumeCtx* ctx) {
             if (assume_known_gt_expr(ctx, mag0, a1)) return -1;
         }
     }
-    return 0;
+    /* Any other real exponent (1 + n under n > -1, 2 a - 1 under a > 1/2):
+     * ask Refine with the facts in scope.  The fast checks above only see a
+     * bare symbol or a two-term difference. */
+    if (ctx->count > 0 && !ctx->inconsistent && e->type == EXPR_FUNCTION) {
+        Expr** fa = malloc(sizeof(Expr*) * ctx->count);
+        for (size_t i = 0; i < ctx->count; i++) fa[i] = expr_copy(ctx->facts[i]);
+        Expr* assum = expr_new_function(mk_sym("And"), fa, ctx->count);
+        free(fa);
+        Expr* pos = simp(mk_fn2("Refine", mk_fn2("Greater", expr_copy(e), mk_int(0)),
+                                expr_copy(assum)));
+        if (pos && is_sym(pos, "True")) s = +1;
+        if (pos) expr_free(pos);
+        if (s == 0) {
+            Expr* neg = simp(mk_fn2("Refine", mk_fn2("Less", expr_copy(e), mk_int(0)),
+                                    expr_copy(assum)));
+            if (neg && is_sym(neg, "True")) s = -1;
+            if (neg) expr_free(neg);
+        }
+        expr_free(assum);
+    }
+    return s;
 }
 
 /* Produce +Infinity or -Infinity from a sign. */
@@ -4364,6 +4385,48 @@ static Expr* replace_locally_constant_steps(Expr* e, LimitCtx* ctx, bool* change
         }
         return expr_copy(e);
     }
+    /* Integer-step heads Floor / Ceiling / Round / IntegerPart are locally
+     * constant too: at a point where the inner limit m is a real number off
+     * the jump set (an integer; a half-integer for Round), on both sides, with
+     * the value H[m]; at a jump, on the one side of a directed limit, with the
+     * value try_step_function_onesided reads off the jump table.  Replacing
+     * them where they sit (not only as the whole expression) is what lets a
+     * SUM through a step close: the continuous Weierstrass antiderivative
+     * (2/Sqrt[3]) ArcTan[Tan[x/2]/Sqrt[3]] + (2 Pi/Sqrt[3]) Floor[(x - Pi)/(2 Pi)]
+     * at x -> 3 Pi from below, the endpoint Newton-Leibniz needs for
+     * 1/(2 + Cos[x]) on [0, 3 Pi].  (FractionalPart is not locally constant.) */
+    if (n == 1 && hn && (hn == SYM_Floor || hn == SYM_Ceiling || hn == SYM_Round ||
+                         hn == SYM_IntegerPart)
+        && expr_contains(e->data.function.args[0], ctx->x)) {
+        Expr* v = NULL;
+        LimitCtx sub = *ctx; sub.depth += 1;
+        Expr* gc = expr_copy(e->data.function.args[0]);
+        Expr* m = compute_limit(gc, &sub);
+        expr_free(gc);
+        if (m && !expr_contains(m, ctx->x) && !is_divergent(m)) {
+            /* m off the jump set: a real number whose distance to the
+             * nearest jump is not a rounding residue */
+            Expr* nm = simp(mk_fn1("N", expr_copy(m)));
+            double dv = 0.0;
+            bool num = nm && (nm->type == EXPR_REAL || nm->type == EXPR_INTEGER);
+            if (num) dv = nm->type == EXPR_REAL ? nm->data.real : (double)nm->data.integer;
+            if (nm) expr_free(nm);
+            double off = (hn == SYM_Round) ? dv - 0.5 : dv;
+            if (num && isfinite(dv) && fabs(off - floor(off + 0.5)) > 1e-9) {
+                Expr* hv = simp(mk_fn1(hn, expr_copy(m)));
+                if (hv && (hv->type == EXPR_INTEGER || hv->type == EXPR_BIGINT)) v = hv;
+                else if (hv) expr_free(hv);
+            }
+        }
+        if (m) expr_free(m);
+        if (!v) v = try_step_function_onesided(e, ctx);
+        if (v && (v->type == EXPR_INTEGER || v->type == EXPR_BIGINT)) {
+            *changed = true;
+            return v;
+        }
+        if (v) expr_free(v);
+        return expr_copy(e);
+    }
     Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
     bool any = false;
     for (size_t i = 0; i < n; i++) {
@@ -5118,6 +5181,9 @@ static Expr* limit_var_power(Expr* f, Expr* lim_var, Expr* point, int dir,
     if (is_lit_zero(point) && dir == LIMIT_DIR_FROMABOVE) {
         return (es > 0) ? mk_int(0) : mk_sym("Infinity");
     }
+    /* From any other direction a positive real exponent still sends the
+     * power to 0: |x^e| = |x|^e for real e, whatever the phase of x. */
+    if (is_lit_zero(point) && es > 0) return mk_int(0);
     if (is_neg_infinity(point)) {
         if (es > 0 && assume_known_even(actx, exp)) return mk_sym("Infinity");
         return NULL;
