@@ -698,7 +698,11 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
   `P_K(s) = Σ_n μ(n)/n log(ζ(n s) Π_{p <= p_K}(1 - p^-ns))`, whose `n`-th term is
   `~p_(K+1)^(-n s)` (~10 s bits per term).  `g` is read either as `Σ c_j p^(-s_j)`
   (after `Expand`; numeric `c_j`, any real `s_j > 1`: `Prime[k]^-1.5`,
-  `3/Prime[k]^2 + I/Prime[k]^4`), or, failing that, through its `Series` in
+  `3/Prime[k]^2 + I/Prime[k]^4`; a factor `Log[p]^m`, integer `m >= 1`, takes the
+  `m`-th derivative, `Σ_{p > p_K} Log[p]^m p^-s = (-1)^m P_K^(m)(s)`, from the same
+  Möbius series differentiated term by term with arb's Taylor jet of `ζ`:
+  `NSum[Log[Prime[k]]/Prime[k]^2, ...] = -P'(2) = 0.4930911093687644...`), or,
+  failing that, through its `Series` in
   `t = 1/p` (every exponent `> 1`: `1/(Prime[k]^2 - 1)`, `-Log[1 - 1/Prime[k]^2] =
   Log[ζ(2)]`), whose truncation is measured against `g(p_(K+1))` -- the largest
   `t` of the tail -- to the target precision, declining otherwise.  A divergent

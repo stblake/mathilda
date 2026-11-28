@@ -58,7 +58,8 @@
 #include "nc_phase.h"    /* phase splitting, Bessel -> Hankel */
 #include "sym_names.h"
 #include "symtab.h"
-#include "sum/sum.h"      /* sum_comparison_convergence, sum_term_growth */
+#include "sum/sum.h"
+#include "flint_num_bridge.h"   /* flint_zeta_jet_mpfr */      /* sum_comparison_convergence, sum_term_growth */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -3860,7 +3861,11 @@ static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* fo
  *
  * the head summed exactly, and the tail written through P_K:
  *   - g(p) = sum_j c_j p^(-s_j) (after Expand, numeric c_j, real s_j > 1): the
- *     tail is sum_j c_j P_K(s_j) -- exact, for any real exponents;
+ *     tail is sum_j c_j P_K(s_j) -- exact, for any real exponents; a factor
+ *     Log[p]^m (integer m >= 1) takes the m-th derivative,
+ *     sum_(p > p_K) Log[p]^m p^-s = (-1)^m P_K^(m)(s), from the same Moebius
+ *     series differentiated term by term (see ns_pz_tail_log):
+ *     Log[Prime[k]]/Prime[k]^2 sums to -P'(2);
  *   - otherwise g analytic in t = 1/p at t = 0: Series[g(1/t), {t, 0, M}] =
  *     sum_i c_i t^(e_i) with every e_i > 1, so the tail is sum_i c_i P_K(e_i)
  *     (1/(p^2 - 1), Log[1 - 1/p^2], ...).  The truncation is MEASURED, not
@@ -3971,6 +3976,107 @@ static void ns_pz_tail(mpfr_t out, const mpfr_t s, const long* pr, long K, long 
     mpfr_clears(ns, z, f, L, (mpfr_ptr)0);
 }
 
+/* sum over the primes above pr[K-1] of Log[p]^m p^-s, real s > 1, m >= 0,
+ * into out (absolute error ~2^-(wp - 8)); false when it cannot be computed.
+ *
+ * It is (-1)^m times the m-th derivative of P_K(s) = sum_n mu(n)/n F(n s),
+ * F = log zeta_K, so
+ *     sum_(p > p_K) Log[p]^m p^-s = (-1)^m sum_n mu(n) n^(m-1) F^(m)(n s),
+ * with the n-th term ~ n^(m-1) Log[q]^m q^(-n s) for the first tail prime q.
+ * F^(m)(x) is m! times the t^m coefficient of log Z(x + t), Z the Taylor
+ * series of zeta_K(x + t) = zeta(x + t) prod_(p <= p_K) (1 - p^-x e^(-t Log p)):
+ * zeta's jet comes from arb (flint_zeta_jet_mpfr), each Euler factor's from
+ * its exponential, and the logarithm from the recurrence
+ *     j b_j z_0 = j z_j - sum_(i=1)^(j-1) i b_i z_(j-i). */
+#define NS_PZ_MAX_LOGPOW 16
+static bool ns_pz_tail_log(mpfr_t out, const mpfr_t s, int m, const long* pr, long K,
+                           long wp) {
+    if (m == 0) { ns_pz_tail(out, s, pr, K, wp); return true; }
+    if (m < 0 || m > NS_PZ_MAX_LOGPOW) return false;
+    mpfr_prec_t P = (mpfr_prec_t)(wp + 8 * m);
+    int len = m + 1;
+    mpfr_t z[NS_PZ_MAX_LOGPOW + 1], b[NS_PZ_MAX_LOGPOW + 1], fc[NS_PZ_MAX_LOGPOW + 1],
+           w[NS_PZ_MAX_LOGPOW + 1];
+    for (int j = 0; j < len; j++) {
+        mpfr_init2(z[j], P); mpfr_init2(b[j], P); mpfr_init2(fc[j], P); mpfr_init2(w[j], P);
+    }
+    mpfr_t x, q, lp, tmp, acc;
+    mpfr_inits2(P, x, q, lp, tmp, acc, (mpfr_ptr)0);
+    mpfr_set_ui(acc, 0, MPFR_RNDN);
+    double lq = log2((double)pr[K]);
+    double lnq = log((double)pr[K]);
+    double sd = mpfr_get_d(s, MPFR_RNDN);
+    bool ok = true;
+    for (long n = 1; n < 4096 && ok; n++) {
+        /* |term| ~ n^(m-1) Log[q]^m q^(-n s) against 2^-(wp - 8) */
+        if (n > 1 && (double)n * sd * lq - (double)(m - 1) * log2((double)n)
+                         - (double)m * log2(lnq) > (double)wp + 8.0)
+            break;
+        int mu = ns_pz_moebius(n);
+        if (mu == 0) continue;
+        mpfr_mul_ui(x, s, (unsigned long)n, MPFR_RNDN);
+        if (!flint_zeta_jet_mpfr(z, len, x)) { ok = false; break; }
+        for (long i = 0; i < K; i++) {
+            /* the factor's t-terms are ~ p^-x Log[p]^j: once below the budget
+             * they are for every larger prime too */
+            double lpd = log((double)pr[i]);
+            if ((double)n * sd * log2((double)pr[i]) - (double)m * log2(lpd + 1.0)
+                    > (double)wp + 24.0)
+                break;
+            /* fc_j = [t^j] (1 - q e^(-t lp)): 1 - q, then -q (-lp)^j / j! */
+            mpfr_set_ui(lp, (unsigned long)pr[i], MPFR_RNDN);
+            mpfr_log(lp, lp, MPFR_RNDN);
+            mpfr_set_ui(q, (unsigned long)pr[i], MPFR_RNDN);
+            mpfr_neg(tmp, x, MPFR_RNDN);
+            mpfr_pow(q, q, tmp, MPFR_RNDN);              /* p^-x */
+            mpfr_ui_sub(fc[0], 1, q, MPFR_RNDN);
+            mpfr_neg(tmp, q, MPFR_RNDN);
+            for (int j = 1; j < len; j++) {
+                mpfr_mul(tmp, tmp, lp, MPFR_RNDN);
+                mpfr_neg(tmp, tmp, MPFR_RNDN);
+                mpfr_div_ui(tmp, tmp, (unsigned long)j, MPFR_RNDN);
+                mpfr_set(fc[j], tmp, MPFR_RNDN);
+            }
+            /* z <- z fc, truncated after t^m */
+            for (int j = 0; j < len; j++) {
+                mpfr_set_ui(w[j], 0, MPFR_RNDN);
+                for (int a = 0; a <= j; a++) {
+                    mpfr_mul(tmp, z[a], fc[j - a], MPFR_RNDN);
+                    mpfr_add(w[j], w[j], tmp, MPFR_RNDN);
+                }
+            }
+            for (int j = 0; j < len; j++) mpfr_set(z[j], w[j], MPFR_RNDN);
+        }
+        /* b = log z: the recurrence fills b_1 .. b_m */
+        for (int j = 1; j < len; j++) {
+            mpfr_mul_ui(b[j], z[j], (unsigned long)j, MPFR_RNDN);
+            for (int i = 1; i < j; i++) {
+                mpfr_mul(tmp, b[i], z[j - i], MPFR_RNDN);
+                mpfr_mul_ui(tmp, tmp, (unsigned long)i, MPFR_RNDN);
+                mpfr_sub(b[j], b[j], tmp, MPFR_RNDN);
+            }
+            mpfr_div(b[j], b[j], z[0], MPFR_RNDN);
+            mpfr_div_ui(b[j], b[j], (unsigned long)j, MPFR_RNDN);
+        }
+        /* mu(n) n^(m-1) F^(m)(n s) = mu(n) n^(m-1) m! b_m */
+        mpfr_set(tmp, b[m], MPFR_RNDN);
+        for (int j = 2; j <= m; j++) mpfr_mul_ui(tmp, tmp, (unsigned long)j, MPFR_RNDN);
+        for (int j = 1; j < m; j++) mpfr_mul_ui(tmp, tmp, (unsigned long)n, MPFR_RNDN);
+        if (mu < 0) mpfr_neg(tmp, tmp, MPFR_RNDN);
+        mpfr_add(acc, acc, tmp, MPFR_RNDN);
+    }
+    if (ok) {
+        if (m & 1) mpfr_neg(acc, acc, MPFR_RNDN);
+        mpfr_set(out, acc, MPFR_RNDN);
+        ok = mpfr_number_p(out);
+    }
+    for (int j = 0; j < len; j++) {
+        mpfr_clear(z[j]); mpfr_clear(b[j]); mpfr_clear(fc[j]); mpfr_clear(w[j]);
+    }
+    mpfr_clears(x, q, lp, tmp, acc, (mpfr_ptr)0);
+    return ok;
+}
+
 /* A numeric Expr's parts at wp bits (numericalized first). */
 static bool ns_pz_value(const Expr* e, long wp, mpfr_t re, mpfr_t im) {
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = wp;
@@ -3986,9 +4092,30 @@ static void ns_pz_free_terms(Expr** c, mpfr_t* s, int n) {
     for (int k = 0; k < n; k++) { expr_free(c[k]); mpfr_clear(s[k]); }
 }
 
-/* g as sum_j c_j p^(-s_j), real s_j > 1: fills c (Exprs) and s and returns the
- * count, or -1. */
-static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, long wp) {
+/* Log[p]^m (m a positive machine integer; Log[p] itself is m = 1): m, else 0. */
+static int ns_pz_logpow(const Expr* f, const char* p) {
+    const Expr* base = f;
+    int m = 1;
+    if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+        f->data.function.head->data.symbol.name == SYM_Power && f->data.function.arg_count == 2) {
+        const Expr* e = f->data.function.args[1];
+        if (e->type != EXPR_INTEGER || e->data.integer < 1 ||
+            e->data.integer > NS_PZ_MAX_LOGPOW)
+            return 0;
+        m = (int)e->data.integer;
+        base = f->data.function.args[0];
+    }
+    if (base->type == EXPR_FUNCTION && base->data.function.head->type == EXPR_SYMBOL &&
+        base->data.function.head->data.symbol.name == SYM_Log &&
+        base->data.function.arg_count == 1 && base->data.function.args[0]->type == EXPR_SYMBOL &&
+        base->data.function.args[0]->data.symbol.name == p)
+        return m;
+    return 0;
+}
+
+/* g as sum_j c_j Log[p]^(m_j) p^(-s_j), real s_j > 1, integer m_j >= 0: fills
+ * c (Exprs), s and lm and returns the count, or -1. */
+static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, int* lm, long wp) {
     const Expr* const* terms = (const Expr* const*)&g;
     size_t nt = 1;
     if (g->type == EXPR_FUNCTION && g->data.function.head->type == EXPR_SYMBOL &&
@@ -4010,9 +4137,13 @@ static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, long 
         const Expr* ex = NULL;
         Expr* coef = expr_new_integer(1);
         bool ok = true;
+        int mlog = 0;
         for (size_t j = 0; j < nf && ok; j++) {
             const Expr* f = fs[j];
-            if (!ex && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+            int ml = mlog == 0 ? ns_pz_logpow(f, p) : 0;
+            if (ml > 0) {
+                mlog = ml;
+            } else if (!ex && f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
                 f->data.function.head->data.symbol.name == SYM_Power &&
                 f->data.function.arg_count == 2 && f->data.function.args[0]->type == EXPR_SYMBOL &&
                 f->data.function.args[0]->data.symbol.name == p) {
@@ -4039,6 +4170,7 @@ static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, long 
             ns_pz_free_terms(c, s, n);
             return -1;
         }
+        lm[n] = mlog;
         c[n++] = coef;
     }
     return n;
@@ -4046,7 +4178,8 @@ static int ns_pz_powers(const Expr* g, const char* p, Expr** c, mpfr_t* s, long 
 
 /* g analytic in t = 1/p at 0: its Series to t^order, as sum_i c_i p^(-e_i)
  * with every e_i > 1; the count, or -1. */
-static int ns_pz_series(const Expr* g, const char* p, int order, Expr** c, mpfr_t* s, long wp) {
+static int ns_pz_series(const Expr* g, const char* p, int order, Expr** c, mpfr_t* s, int* lm,
+                        long wp) {
     const char* t = intern_symbol("NSum`Private`t$");
     Expr* sub = ns_mk2("ReplaceAll", expr_copy((Expr*)g),
                        ns_mk2("Rule", expr_new_symbol(p),
@@ -4079,6 +4212,7 @@ static int ns_pz_series(const Expr* g, const char* p, int order, Expr** c, mpfr_
             mpfr_init2(s[n], (mpfr_prec_t)wp);
             mpfr_set_si(s[n], (long)(nmin + (int64_t)i), MPFR_RNDN);
             mpfr_div_si(s[n], s[n], (long)den, MPFR_RNDN);
+            lm[n] = 0;
             n++;
         }
         if (!ok || n == 0) {
@@ -4150,8 +4284,9 @@ static Expr* ns_prime_zeta(Expr* body, const char* var, Expr* imin, Expr* di, co
     Expr* out = NULL;
     Expr* c[NS_PZ_MAX_TERMS];
     mpfr_t s[NS_PZ_MAX_TERMS];
+    int lm[NS_PZ_MAX_TERMS];                       /* Log[p] powers */
 
-    int nterm = g ? ns_pz_powers(g, p, c, s, wp) : -1;
+    int nterm = g ? ns_pz_powers(g, p, c, s, lm, wp) : -1;
     /* the series in t = 1/p, to the order at which q^-order clears the target
      * (every tail prime is >= q = pr[K] > 997).  A g whose singularities in p
      * lie near the head (1/(p^2 - 1000^2)) converges too slowly at q = 1009;
@@ -4170,7 +4305,7 @@ static Expr* ns_prime_zeta(Expr* body, const char* var, Expr* imin, Expr* di, co
         bool no_series = false;
         for (int order = (int)ceil((double)(target + 16) / log2((double)pr[K])) + 4;
              nterm < 0 && order < NS_PZ_MAX_TERMS; order *= 2) {
-            nterm = ns_pz_series(g, p, order, c, s, wp);
+            nterm = ns_pz_series(g, p, order, c, s, lm, wp);
             if (nterm < 0) { no_series = true; break; }   /* no series in 1/p */
             if (!ns_pz_series_holds(&bind, body, pr, K, c, s, nterm, wp, target)) {
                 ns_pz_free_terms(c, s, nterm);
@@ -4205,7 +4340,8 @@ static Expr* ns_prime_zeta(Expr* body, const char* var, Expr* imin, Expr* di, co
             long cb = 0;
             if (!mpfr_zero_p(tr) && mpfr_get_exp(tr) > cb) cb = (long)mpfr_get_exp(tr);
             if (!mpfr_zero_p(ti) && mpfr_get_exp(ti) > cb) cb = (long)mpfr_get_exp(ti);
-            ns_pz_tail(T, s[i], pr, K, wp + cb + scale_bits + 8);
+            ok = ns_pz_tail_log(T, s[i], lm[i], pr, K, wp + cb + scale_bits + 8);
+            if (!ok) break;
             mpfr_mul(tr, tr, T, MPFR_RNDN);
             mpfr_mul(ti, ti, T, MPFR_RNDN);
             mpfr_add(accr, accr, tr, MPFR_RNDN);

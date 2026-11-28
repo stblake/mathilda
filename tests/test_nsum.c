@@ -568,11 +568,31 @@ static void test_prime_zeta(void) {
      * Prime[10^5] summed directly, the rest as sum_m 10^(6 (m-1)) (P(2 m) - head). */
     ASSERT_CLOSE("NSum[1/(Prime[k]^2 - 1000^2), {k, 200, Infinity}]",
                  "0.00014673452938383891188", 1e-18);
-    /* not analytic in 1/p (a Log[p]): left to the integer-only route, which
-     * says it misses the goal rather than claim the digits */
-    s = eval_str("Check[NSum[Log[Prime[k]]/Prime[k]^2, {k, 1, Infinity}]; ok, warned, NSum::accgl]");
-    ASSERT_STR_EQ(s, "warned");
+    /* a Log[p] factor, not analytic in 1/p (it was left to the integer-only
+     * route, 0.492839 with NSum::accgl): the derivative of the prime zeta
+     * function, sum_p Log[p]^m p^-s = (-1)^m P^(m)(s), from the Moebius series
+     * differentiated term by term.  The references are the K = 0 textbook
+     * series (-1)^m sum_n mu(n)/n D[Log[Zeta[n s]], {s, m}] to n = 200 at 50
+     * digits, an independent route (no head, no Euler factors, no jet
+     * recurrence): -P'(2), P''(3), -P^(3)(3/2) */
+    s = eval_str("Check[Abs[NSum[Log[Prime[k]]/Prime[k]^2, {k, 1, Infinity}]"
+                 " - 0.493091109368764462197826205056491258055588126346468290726] < 10^-15, warned]");
+    ASSERT_STR_EQ(s, "True");
     free(s);
+    s = eval_str("Abs[NSum[Log[Prime[k]]/Prime[k]^2, {k, 1, Infinity}, WorkingPrecision -> 40]"
+                 " - 0.493091109368764462197826205056491258055588126346468290726`50] < 10^-38");
+    ASSERT_STR_EQ(s, "True");
+    free(s);
+    s = eval_str("Abs[NSum[Log[Prime[k]]^2/Prime[k]^3, {k, 1, Infinity}, WorkingPrecision -> 40]"
+                 " - 0.149980584342086854561326491583983725113028368994834823103`50] < 10^-38");
+    ASSERT_STR_EQ(s, "True");
+    free(s);
+    ASSERT_CLOSE("NSum[Log[Prime[k]]^3/Prime[k]^(3/2), {k, 1, Infinity}]", "14.7135943310189281573773308073217868", 1e-10);
+    /* mixed with plain powers, and from a later lower bound (the head grows) */
+    ASSERT_CLOSE("NSum[Log[Prime[k]]/Prime[k]^2 + 3/Prime[k]^3, {k, 1, Infinity}]",
+                 "0.493091109368764462197826205056491258055588126346468290726 + 3*0.17476263929944353642", 1e-14);
+    ASSERT_CLOSE("NSum[Log[Prime[k]]/Prime[k]^2, {k, 1000, Infinity}]",
+                 "0.0001257997303546596229130870504266010981914620896", 1e-18);
 }
 
 /* Convergence of an arithmetic summand, decided by comparison before anything

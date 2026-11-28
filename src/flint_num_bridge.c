@@ -375,6 +375,34 @@ Expr* flint_num_polygamma(const Expr* n, const Expr* z) {
     return nb_eval2(n, z, acb_polygamma);
 }
 
+bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x) {
+    if (len < 1 || len > 64 || !mpfr_number_p(x) || mpfr_cmp_ui(x, 1) == 0) return false;
+    slong need = 0;
+    for (long j = 0; j < len; j++)
+        if ((slong)mpfr_get_prec(out[j]) > need) need = (slong)mpfr_get_prec(out[j]);
+    acb_t S; acb_init(S);
+    acb_ptr J = _acb_vec_init(len);
+    bool ok = false;
+    for (slong wp = need + NB_GUARD; wp <= 8 * (need + NB_GUARD); wp *= 2) {
+        arf_set_mpfr(arb_midref(acb_realref(S)), x);
+        mag_zero(arb_radref(acb_realref(S)));
+        arb_zero(acb_imagref(S));
+        acb_dirichlet_zeta_jet(J, S, 0, len, wp);
+        ok = true;
+        for (long j = 0; j < len && ok; j++)
+            ok = arb_is_finite(acb_realref(J + j)) &&
+                 (arb_is_zero(acb_realref(J + j)) ||
+                  arb_rel_accuracy_bits(acb_realref(J + j)) >= (slong)mpfr_get_prec(out[j]));
+        if (ok) break;
+    }
+    if (ok)
+        for (long j = 0; j < len; j++) nb_arf_get_mpfr(out[j], arb_midref(acb_realref(J + j)));
+    _acb_vec_clear(J, len);
+    acb_clear(S);
+    return ok;
+}
+
+
 /* PolyGamma[nu, z] for a NON-INTEGER order, in the reference's convention:
  * the Riemann-Liouville derivative of order nu, from 0, of psi(z) + 1/z (which
  * is regular there), with the pole term 1/z continued analytically in nu:
@@ -4632,6 +4660,11 @@ bool flint_cert_parts_sign(const Expr* e, int* re_sgn, int* im_sgn) {
 Expr* flint_num_zeta(const Expr* s) { (void)s; return NULL; }
 Expr* flint_num_hurwitz_zeta(const Expr* s, const Expr* a) { (void)s; (void)a; return NULL; }
 Expr* flint_num_zeta_deriv(long n, const Expr* s) { (void)n; (void)s; return NULL; }
+#ifdef USE_MPFR
+bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x) {
+    (void)out; (void)len; (void)x; return false;
+}
+#endif
 Expr* flint_num_polygamma(const Expr* n, const Expr* z) { (void)n; (void)z; return NULL; }
 Expr* flint_num_polygamma_frac(const Expr* nu, const Expr* z) { (void)nu; (void)z; return NULL; }
 Expr* flint_num_polylog(const Expr* s, const Expr* z) { (void)s; (void)z; return NULL; }

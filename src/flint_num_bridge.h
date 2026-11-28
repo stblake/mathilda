@@ -28,6 +28,14 @@ extern "C" {
 Expr* flint_num_zeta(const Expr* s);                       /* Zeta[s]            */
 Expr* flint_num_hurwitz_zeta(const Expr* s, const Expr* a);/* HurwitzZeta[s, a]  */
 Expr* flint_num_zeta_deriv(long n, const Expr* s);         /* Derivative[n][Zeta][s] */
+#ifdef USE_MPFR
+#include <mpfr.h>
+/* The Taylor jet of zeta at a real x != 1: out[j] = zeta^(j)(x)/j!, j < len
+ * (1 <= len <= 64), each to the precision of out[j] (arb's rigorous ball, the
+ * working precision raised until it is that tight).  False without FLINT, at
+ * the pole, or when the ball does not tighten. */
+bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x);
+#endif
 Expr* flint_num_polygamma(const Expr* n, const Expr* z);   /* PolyGamma[n, z]    */
 Expr* flint_num_polygamma_frac(const Expr* nu, const Expr* z); /* non-integer order */
 Expr* flint_num_polylog(const Expr* s, const Expr* z);     /* PolyLog[s, z]      */
