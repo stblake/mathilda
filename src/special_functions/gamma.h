@@ -27,6 +27,14 @@ Expr* builtin_gamma(Expr* res);
  * a second copy is how one gets a branch-cut fix and the other does not. */
 bool gamma_machine_complex(double are, double aim, double* ore, double* oim);
 
+/* Upper incomplete Gamma(a, z) at machine a = ar + i ai, z = zr + i zi: the ONE
+ * helper behind the scalar builtin, the NDArray / packed binary kernel and the
+ * Compile[] VM.  Real a with x > 0: Legendre's continued fraction or the lower
+ * series in double (prefactor x^a e^-x in double-double); everything else, and
+ * what those decline, arb at 53 bits (flint_gamma_upper_d).  False at a pole,
+ * on overflow, and below DBL_MIN (the caller's MPFR route keeps the exponent). */
+bool gamma_upper_machine(double ar, double ai, double zr, double zi, double* rr, double* ri);
+
 void gamma_init(void);
 
 #endif /* GAMMA_H */

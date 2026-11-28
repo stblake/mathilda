@@ -1174,6 +1174,32 @@ Expr* flint_num_gamma_upper(const Expr* a, const Expr* z) {
     return nb_eval2(a, z, nb_gamma_upper);
 }
 
+/* Its machine twin, the last resort of gamma_upper_machine (gamma.c): the same
+ * arb kernel on exact double inputs, on the shared ladder (nb_should_retry /
+ * nb_next_wp), rounded to the nearest double from a certified ball.  A
+ * non-finite ball is a pole (z = 0, Re a <= 0): false. */
+bool flint_gamma_upper_d(double ar, double ai, double zr, double zi, double* rr, double* ri) {
+    if (!isfinite(ar) || !isfinite(ai) || !isfinite(zr) || !isfinite(zi)) return false;
+    acb_t A, Z, R;
+    acb_init(A); acb_init(Z); acb_init(R);
+    arb_set_d(acb_realref(A), ar); arb_set_d(acb_imagref(A), ai);
+    arb_set_d(acb_realref(Z), zr); arb_set_d(acb_imagref(Z), zi);
+    bool ok = false;
+    slong wp = 53 + NB_GUARD;
+    for (int attempt = 0; ; attempt++) {
+        nb_gamma_upper(R, A, Z, wp);
+        if (nb_should_retry(R, 53, attempt)) { wp = nb_next_wp(R, wp, 53); continue; }
+        if (nb_emit_bits(R, 53) > 0) {
+            *rr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+            *ri = arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+            ok = isfinite(*rr) && isfinite(*ri);
+        }
+        break;
+    }
+    acb_clear(A); acb_clear(Z); acb_clear(R);
+    return ok;
+}
+
 static void nb_legp0(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_p(r, n, m, z, 0, p); }
 static void nb_legp1(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_p(r, n, m, z, 1, p); }
 static void nb_legq0(acb_t r, const acb_t n, const acb_t m, const acb_t z, slong p) { acb_hypgeom_legendre_q(r, n, m, z, 0, p); }
@@ -4621,6 +4647,7 @@ Expr* flint_num_lerchphi(const Expr* z, const Expr* s, const Expr* a) { (void)z;
 Expr* flint_num_stieltjes(const Expr* n, const Expr* a) { (void)n; (void)a; return NULL; }
 Expr* flint_num_expint(const Expr* s, const Expr* z) { (void)s; (void)z; return NULL; }
 Expr* flint_num_gamma_upper(const Expr* a, const Expr* z) { (void)a; (void)z; return NULL; }
+bool flint_gamma_upper_d(double ar, double ai, double zr, double zi, double* rr, double* ri) { (void)ar; (void)ai; (void)zr; (void)zi; (void)rr; (void)ri; return false; }
 Expr* flint_num_nielsen_polylog(const Expr* n, const Expr* p, const Expr* z) { (void)n; (void)p; (void)z; return NULL; }
 Expr* flint_num_bessel_j_zero(const Expr* nu, double seed, long bits) { (void)nu; (void)seed; (void)bits; return NULL; }
 Expr* flint_num_zeta_zero(const Expr* n, long bits) { (void)n; (void)bits; return NULL; }

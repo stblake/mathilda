@@ -43,6 +43,11 @@ Expr* flint_num_lerchphi(const Expr* z, const Expr* s, const Expr* a); /* LerchP
 Expr* flint_num_stieltjes(const Expr* n, const Expr* a);   /* StieltjesGamma[n,a]*/
 Expr* flint_num_expint(const Expr* s, const Expr* z);      /* ExpIntegralE[s, z] */
 Expr* flint_num_gamma_upper(const Expr* a, const Expr* z);  /* Gamma[a, z] (upper incomplete) */
+/* Its machine twin at a = ar + i ai, z = zr + i zi, rounded from a certified
+ * 53-bit ball: the last resort of gamma_upper_machine, so the scalar, packed,
+ * NDArray and Compile surfaces agree where the double routes decline. False
+ * without FLINT, at a pole, or when the value is not a finite double. */
+bool flint_gamma_upper_d(double ar, double ai, double zr, double zi, double* rr, double* ri);
 /* PolyLog[n, p, z], Nielsen's S_{n,p}(z), numerically: the Stirling-number
  * series (positive integer p, small |z|), the generalized-power series
  * (any p, |z| < 1) or tanh-sinh quadrature of

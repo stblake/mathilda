@@ -12,6 +12,8 @@
  *   machine real        ->  libm   tgamma
  *   machine complex     ->  sfg_gamma_c (sf_machine_gamma.c), shared with the
  *                           NDArray kernel and Compile[]
+ *   machine Gamma[a, z] ->  gamma_upper_machine, shared with the NDArray /
+ *                           packed binary kernel and Compile[]
  *   arbitrary real      ->  MPFR   mpfr_gamma / mpfr_gamma_inc
  *   everything else     ->  stays symbolic (return NULL)
  *
@@ -43,6 +45,9 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "sf_machine_gamma.h" /* sfg_gamma_c: the shared machine-complex kernel */
 #include "flint_num_bridge.h" /* flint_num_gamma_upper: arb's Gamma(a, z) */
+#include "sf_scalar.h"       /* sf_machine_leaf, sf_machine_complex_result */
+#include "sf_dd.h"           /* double-double log/exp for x^a e^-x */
+#include <float.h>
 
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -900,6 +905,178 @@ static bool gamma_pred_of(const char* pred, const char* f, const Expr* a) {
     return t;
 }
 
+/* ------------------------------------------------------------------ */
+/* Machine Gamma[a, z]: the helper behind the scalar, NDArray / packed  */
+/* and Compile[] surfaces                                              */
+/* ------------------------------------------------------------------ */
+
+/* x^a e^-x for x > 0, real a.  pow and exp are each within an ulp whatever
+ * the size of their result, so their product is the fast route while both
+ * factors are normal doubles; when one is not (Gamma[3.5, 800.]: e^-800
+ * underflows, the product does not) the exponent a log x - x is carried as a
+ * double-double, so it loses no digits to the exponential's argument either.
+ * False outside the normal double range. */
+static bool gu_pref(double a, double x, double* out) {
+    double xa = pow(x, a), ex = exp(-x);
+    if (isfinite(xa) && xa >= DBL_MIN && ex >= DBL_MIN) {
+        *out = xa * ex;
+        return isfinite(*out) && *out >= DBL_MIN;
+    }
+    sdd y = sdd_sub(sdd_mul_d(sdd_log(sdd_from(x)), a), sdd_from(x));
+    if (!(y.hi < 709.0) || !(y.hi > -708.0)) return false;
+    sdd e = sdd_exp(y);
+    *out = e.hi + e.lo;
+    return isfinite(*out) && *out >= DBL_MIN;
+}
+
+/* Legendre's continued fraction (DLMF 8.9.2) for Gamma(a, x) / (x^a e^-x),
+ *     1/(b_0 + a_1/(b_1 + a_2/(b_2 + ...))),  b_i = x + 2i + 1 - a,
+ *                                             a_i = -i (i - a),
+ * fast for x >= a + 1.  Forward Lentz locates the depth at which it has
+ * converged; the value is then evaluated BACKWARD from a few levels deeper,
+ * which damps the roundings instead of multiplying one into the result per
+ * level (forward Lentz lost 17 ulps at Gamma[0.56, 1.68]).  A fraction that
+ * has not converged in GU_CF_MAX levels declines (to arb).  A positive integer
+ * a terminates the fraction (a_a = 0). */
+#define GU_CF_MAX 200
+static bool gu_cf(double a, double x, double* h_out) {
+    const double TINY = 1e-300;
+    double b = x + 1.0 - a, c = 1.0 / TINY, d = 1.0 / b;
+    if (!isfinite(d)) return false;
+    int depth = -1;
+    for (int i = 1; i <= GU_CF_MAX; i++) {
+        double an = -(double)i * ((double)i - a);
+        b += 2.0;
+        d = an * d + b; if (fabs(d) < TINY) d = TINY;
+        c = b + an / c; if (fabs(c) < TINY) c = TINY;
+        d = 1.0 / d;
+        if (fabs(d * c - 1.0) < 1e-15) { depth = i; break; }
+    }
+    if (depth < 0) return false;
+    int N = depth + depth / 4 + 8;
+    double t = 0.0;
+    for (int i = N; i >= 1; i--) {
+        double an = -(double)i * ((double)i - a);
+        double bi = x + 2.0 * i + 1.0 - a;
+        double den = bi + t;
+        if (den == 0.0) return false;
+        t = an / den;
+    }
+    double h = 1.0 / (x + 1.0 - a + t);
+    if (!isfinite(h) || !(h > 0.0)) return false;
+    *h_out = h;
+    return true;
+}
+
+/* The lower series gamma(a, x) / (x^a e^-x) = sum_n x^n / (a (a+1) ... (a+n))
+ * (DLMF 8.7.1), a > 0: every term positive, so it is accurate; false when it
+ * has not converged in 2000 terms (x close to a huge a). */
+static bool gu_series(double a, double x, double* out) {
+    double ap = a, del = 1.0 / a, sum = del;
+    for (int n = 1; n <= 2000; n++) {
+        ap += 1.0;
+        del *= x / ap;
+        sum += del;
+        if (fabs(del) < fabs(sum) * 1e-17) { *out = sum; return true; }
+    }
+    return false;
+}
+
+/* gamma*(a, x)-form series: Gamma(a, x) = Gamma(a) - x^a sum_n (-x)^n / (n! (a + n))
+ * (DLMF 8.7.1 with 8.2.6), any non-integer a, for small x where the alternating
+ * terms fall at once.  *mag gets the larger operand of the subtraction. */
+static bool gu_series_alt(double a, double x, double* out, double* mag) {
+    double g = tgamma(a), t = pow(x, a);
+    if (!isfinite(g) || !isfinite(t) || g == 0.0) return false;
+    double term = 1.0, sum = 1.0 / a;
+    for (int n = 1; n <= 200; n++) {
+        term *= -x / n;
+        double d = term / (a + n);
+        sum += d;
+        if (fabs(d) < fabs(sum) * 1e-17) {
+            *out = g - t * sum;
+            *mag = fmax(fabs(g), fabs(t * sum));
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Gamma(a, x), real a and x > 0 (the value is then positive).  Each route is
+ * taken only where it is accurate to a few ulps: the fraction where it
+ * converges in few levels, a series only where its subtraction from Gamma(a)
+ * amplifies the rounding at most 4x.  Anything else declines, and the caller
+ * asks arb. */
+static bool gu_real(double a, double x, double* out) {
+    double p, h, v, mag;
+    if (!gu_pref(a, x, &p)) return false;
+    bool done = false;
+    if (x >= a + 1.0) {
+        done = gu_cf(a, x, &h);
+        if (done) *out = p * h;
+    }
+    if (!done && a > 0.0 && x < a + 1.0 && gu_series(a, x, &h)) {
+        double g = tgamma(a), r = g - p * h;
+        if (isfinite(g) && 4.0 * r >= g + p * h) { *out = r; done = true; }
+    }
+    if (!done && x <= 2.0 && a != floor(a) && gu_series_alt(a, x, &v, &mag) &&
+        4.0 * fabs(v) >= mag) {
+        *out = v;
+        done = true;
+    }
+    /* the fraction converges for every x > 0, more slowly below a + 1 */
+    if (!done && x < a + 1.0 && gu_cf(a, x, &h)) { *out = p * h; done = true; }
+    return done && isfinite(*out) && *out >= DBL_MIN;
+}
+
+bool gamma_upper_machine(double ar, double ai, double zr, double zi, double* rr, double* ri) {
+    if (!isfinite(ar) || !isfinite(ai) || !isfinite(zr) || !isfinite(zi)) return false;
+    bool real = ai == 0.0 && zi == 0.0;
+    if (real && zr > 0.0) {
+        double v;
+        if (gu_real(ar, zr, &v)) { *rr = v; *ri = 0.0; return true; }
+    } else if (real && zr == 0.0) {
+        /* Gamma(a, 0) = Gamma(a) for a > 0; Re a <= 0 is a pole (declined) */
+        if (!(ar > 0.0)) return false;
+        double g = tgamma(ar);
+        if (!isfinite(g) || g < DBL_MIN) return false;
+        *rr = g; *ri = 0.0;
+        return true;
+    }
+    /* complex arguments, z < 0, and whatever the double routes declined:
+     * arb, from a certified ball */
+    double vr, vi;
+    if (!flint_gamma_upper_d(ar, ai, zr, zi, &vr, &vi)) return false;
+    /* real (a, x > 0), and a positive integer a with x < 0 ((n-1)! e^-x times
+     * a polynomial): the value is real, drop the ball's imaginary residue */
+    if (real && (zr > 0.0 || (ar >= 1.0 && ar == floor(ar)))) vi = 0.0;
+    double big = fmax(fabs(vr), fabs(vi));
+    if (big != 0.0 && big < DBL_MIN) return false;    /* extended exponent: MPFR */
+    if (fabs(vr) < DBL_MIN) vr = 0.0;
+    if (fabs(vi) < DBL_MIN) vi = 0.0;
+    *rr = vr; *ri = vi;
+    return true;
+}
+
+/* A machine-number leaf or a Complex of two (re, im in v), with whether any
+ * part is inexact and whether it was a Complex.  An MPFR part is not machine. */
+static bool gamma_machine_parts(const Expr* e, double v[2], bool* inexact, bool* cplx) {
+    *cplx = false;
+    v[1] = 0.0;
+    if (sf_machine_leaf(e, &v[0], inexact)) return true;
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Complex &&
+        e->data.function.arg_count == 2) {
+        bool a, b;
+        if (!sf_machine_leaf(e->data.function.args[0], &v[0], &a) ||
+            !sf_machine_leaf(e->data.function.args[1], &v[1], &b)) return false;
+        *inexact = a || b;
+        *cplx = true;
+        return true;
+    }
+    return false;
+}
+
 static Expr* gamma_two_arg(Expr* a, Expr* z) {
     /* 1. Exact rewrites that hold for any z / a. */
     if (z->type == EXPR_INTEGER && z->data.integer == 0) {
@@ -938,6 +1115,22 @@ static Expr* gamma_two_arg(Expr* a, Expr* z) {
     if (a->type == EXPR_INTEGER && a->data.integer >= 1 && !gamma_is_inexact(z)) {
         Expr* closed = gamma_incomplete_int(a->data.integer, z);
         if (closed) return closed;
+    }
+
+    /* 2a. Machine arguments: the shared helper (gamma_upper_machine), so the
+     *     scalar answer is bit-for-bit the packed / NDArray / Compile one.  A
+     *     decline (overflow, a value below DBL_MIN, a pole) falls through to
+     *     the MPFR routes below, which keep an extended exponent. */
+    {
+        double av[2] = { 0.0, 0.0 }, zv[2] = { 0.0, 0.0 };
+        bool ia = false, iz = false, ca = false, cz = false;
+        if (gamma_machine_parts(a, av, &ia, &ca) && gamma_machine_parts(z, zv, &iz, &cz) &&
+            (ia || iz)) {
+            double rr, ri;
+            if (gamma_upper_machine(av[0], av[1], zv[0], zv[1], &rr, &ri))
+                return (!ca && !cz && ri == 0.0) ? expr_new_real(rr)
+                                                  : sf_machine_complex_result(rr, ri);
+        }
     }
 
 #ifdef USE_MPFR

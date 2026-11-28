@@ -1299,6 +1299,16 @@ static const NDNaryKernel NDKN_MathieuSPrime       = { ndk_MathieuSPrime_n, 3, t
 static const NDBinaryKernel NDKB_PolyGamma   = { ndk_PolyGamma_c,   true, NULL, NULL, false, NULL, NULL };
 static const NDBinaryKernel NDKB_HurwitzZeta = { ndk_HurwitzZeta_c, true, NULL, NULL, false, NULL, NULL };
 static const NDBinaryKernel NDKB_Zeta        = { ndk_Zeta2_c, true, NULL, NULL, false, NULL, NULL };
+/* Gamma[a, z], the upper incomplete gamma: gamma_upper_machine, the helper the
+ * scalar builtin calls.  Registered real_closed, so a REAL pair whose value
+ * leaves the real axis (z < 0 with a non-integer a) declines here and the List
+ * path answers it, complex, exactly as the scalar does. */
+static bool ndk_GammaUpper_c(double are, double aim, double zre, double zim,
+                             double* rr, double* ri) {
+    if (!gamma_upper_machine(are, aim, zre, zim, rr, ri)) return false;
+    return !(aim == 0.0 && zim == 0.0 && *ri != 0.0);
+}
+static const NDBinaryKernel NDKB_Gamma       = { ndk_GammaUpper_c, true, NULL, NULL, false, NULL, NULL };
 
 /* ---- registration ------------------------------------------------------- */
 
@@ -1435,6 +1445,7 @@ void ndkernels_init(void) {
     REG_B(PolyGamma,   NDKB_PolyGamma);
     REG_B(HurwitzZeta, NDKB_HurwitzZeta);
     REG_B(Zeta,        NDKB_Zeta);        /* Zeta[s, a] (array s or a) */
+    REG_B(Gamma,       NDKB_Gamma);       /* Gamma[a, z] (array a or z) */
     REG_B(Pochhammer,  NDKB_Pochhammer);
     REG_B(Binomial,    NDKB_Binomial);
     REG_B(LegendreP,   NDKB_LegendreP);

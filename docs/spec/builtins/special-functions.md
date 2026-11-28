@@ -79,8 +79,32 @@ one.
     whose coefficients are computed at runtime to the requested precision
     (reflection for `Re(z) < 1/2`), e.g.
     `N[Gamma[I], 50] = -0.15494982830181068512… − 0.49801566811835604271… I`.
-  - Incomplete real (machine or MPFR) → `mpfr_gamma_inc`, e.g.
-    `Gamma[1.5, 7.5] = 0.00160996`, `Gamma[1, 1.1, 2.2] = 0.222068`.
+  - **Incomplete, machine arguments** → `gamma_upper_machine`
+    (`src/special_functions/gamma.c`), the one helper behind the scalar call,
+    the packed / `NDArray` binary kernel (`Gamma[a, arr]`, `Gamma[arr, z]`,
+    `Gamma[arr, arr]`) and `Compile[]` (scalar and rank-1:
+    `CompileDiagnostics[{{v, _Real, 1}}, Gamma[2., v]]` is `Compiled -> True`),
+    so all five surfaces agree bit for bit.  Real `a`, `x > 0`: Legendre's
+    continued fraction (DLMF 8.9.2) for `x >= a + 1` -- its depth located by
+    forward Lentz, its value evaluated backward from a deeper level (forward
+    Lentz multiplied one rounding per level into the result, 17 ulp at
+    `Gamma[0.56, 1.68]`) -- and below that the lower series `Γ(a) − γ(a, x)`
+    (`a > 0`) or the `γ*` series `Γ(a) − x^a Σ (−x)^n/(n!(a+n))` (`x <= 2`),
+    each only where its subtraction amplifies the rounding at most 4x, then the
+    fraction at any `x`; prefactor `x^a e^-x` from `pow`·`exp`, or with the
+    exponent in double-double when a factor leaves the double range
+    (`Gamma[3.5, 720.]`).  Max 4 ulp (mean 0.4) over 1100 random points of
+    `a ∈ [-10, 160]`, `x ∈ [10^-3, 700]`.  Complex arguments, `z < 0`, and what
+    the double routes decline go to arb's `acb_hypgeom_gamma_upper` at 53 bits
+    on the precision ladder (`flint_gamma_upper_d`).  The helper declines a
+    pole, an overflow and a value below `DBL_MIN`, and the call then takes the
+    MPFR route below, which keeps the extended exponent (`Gamma[900., 1.] =
+    7.50298*^2266`).  A real buffer whose value leaves the real axis (`z < 0`)
+    declines the kernel and the List path answers.  Packed `Gamma[2.5, v]` over
+    `10^5` reals: 6.0 s before (unpacked, one MPFR call per element), 0.01-0.05 s.
+  - Incomplete real, arbitrary precision → `mpfr_gamma_inc`, e.g.
+    `Gamma[1.5`30, 7.5]`; `Gamma[1.5, 7.5] = 0.00160996`,
+    `Gamma[1, 1.1, 2.2] = 0.222068`.
   - **Incomplete complex** `Gamma[a, z]` (machine or arbitrary precision; also
     a real `z < 0`, whose value is complex) → arb's `acb_hypgeom_gamma_upper`
     (FLINT builds), one helper at every precision, through the bridge's

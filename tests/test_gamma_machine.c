@@ -29,6 +29,7 @@
 #include "print.h"
 #include "test_utils.h"
 #include "sf_machine_gamma.h"
+#include "gamma.h"   /* gamma_upper_machine */
 
 #include <math.h>
 #include <stdio.h>
@@ -405,6 +406,76 @@ void test_surfaces_bitmatch(void) {
     assert_true("(\"Compiled\" /. CompileDiagnostics[{{v, _Complex, 1}}, LogGamma[v]]) === True");
 }
 
+/* Gamma[a, z], the upper incomplete gamma (gamma_upper_machine): spot values
+ * against arb at 60 digits, every double route (the backward-evaluated
+ * continued fraction, the lower series, the gamma* series, the double-double
+ * prefactor past e^-708) within 4 ulps; then the surfaces. */
+static const double GUP_R[][4] = {
+    { 2.5, 1.3, 1.0121136007032034115, 4 },
+    { 2.5, 13., 0.00011862499673934045787, 4 },
+    { 0.3, 0.9, 0.29241794678302410836, 4 },
+    { 0.5629, 1.684, 0.12460227330778545823, 4 },
+    { 0.01, 0.5, 0.55948291420134991065, 4 },
+    { -2.3, 0.2, 12.712149212579349067, 4 },
+    { -2.3, 3., 0.00068024989205091112507, 4 },
+    { -0.5816, 0.451, 0.69768033019117267507, 4 },
+    { 10.2265, 9.7, 318097.84106311132767, 4 },
+    { 30., 25., 7.2316425105390712973e30, 4 },
+    { 150., 140., 3.0107871849158407607e260, 4 },
+    { 3.5, 600., 2.3469254459953391285e-254, 4 },
+    { 3.5, 720., 2.8366957540099900009e-306, 4 },
+    { 0., 0.5, 0.55977359477616081175, 4 },
+    { 1., 2., 0.13533528323661269189, 4 },
+    { -5., 100., 3.5113481425226959597e-56, 4 },
+    { 7., 0.001, 720., 4 },
+};
+
+void test_incomplete_gamma(void) {
+    for (size_t i = 0; i < N_OF(GUP_R); i++) {
+        double r, im;
+        char what[64];
+        snprintf(what, sizeof what, "Gamma[%g, %g]", GUP_R[i][0], GUP_R[i][1]);
+        ASSERT_MSG(gamma_upper_machine(GUP_R[i][0], 0.0, GUP_R[i][1], 0.0, &r, &im), "%s declined", what);
+        ASSERT(im == 0.0);
+        check_rel_r(what, r, GUP_R[i][2], GUP_R[i][3]);
+    }
+    /* the scalar builtin returns the helper's bits */
+    {
+        Expr* e = eval_str("Gamma[0.3, 0.9]");
+        double r, im; ASSERT(gamma_upper_machine(0.3, 0.0, 0.9, 0.0, &r, &im));
+        ASSERT(e->type == EXPR_REAL && e->data.real == r);
+        expr_free(e);
+    }
+    assert_true("Head[Gamma[2.5, -1.3]] === Complex");       /* z < 0: off the real axis */
+    assert_true("Abs[Gamma[3., -1.] - E] < 10^-15 && Head[Gamma[3., -1.]] === Real");
+    assert_true("Head[Gamma[2. + I, 1.5]] === Complex");
+    /* what the helper declines keeps the MPFR route's extended exponent */
+    assert_true("Gamma[900., 1.] > 10^2266 && Gamma[2., 800.] < 10^-344");
+    assert_true("Gamma[-1., 0.] === ComplexInfinity");
+    /* the audit case: a visible NDArray evaluates (it stayed unevaluated) */
+    assert_true("Normal[Gamma[{-1., -2.}, NDArray[{1., 2.}]]] === {Gamma[-1., 1.], Gamma[-2., 2.]}");
+    /* scalar == List == packed List == NDArray == Compile, bit for bit, with
+     * the array in either slot and in both */
+    eval_str_free("guXs = {0.001, 0.2, 0.9, 1.3, 1.684, 3., 9.7, 13., 25., 100., 600.}");
+    eval_str_free("guAs = {-5.5, -2.3, -0.58, 0., 0.01, 0.3, 1., 2.5, 7., 10.2, 30.}");
+    eval_str_free("gmChk[f_, a_, t_] := Module[{s = f /@ a}, "
+                  "s === f[a] && s === f[ToPackedArray[a]] && s === Normal[f[NDArray[a]]] && "
+                  "s === Compile[{{v, t, 1}}, f[v]][a]]");
+    assert_true("gmChk[Gamma[2.5, #]&, guXs, _Real]");
+    assert_true("gmChk[Gamma[-2.3, #]&, guXs, _Real]");
+    assert_true("gmChk[Gamma[#, 1.7]&, guAs, _Real]");
+    assert_true("Module[{s = MapThread[Gamma, {guAs, guXs}]}, "
+                "s === Gamma[ToPackedArray[guAs], ToPackedArray[guXs]] && "
+                "s === Normal[Gamma[NDArray[guAs], NDArray[guXs]]] && "
+                "s === Compile[{{u, _Real, 1}, {v, _Real, 1}}, Gamma[u, v]][guAs, guXs]]");
+    /* and the compiled scalar form */
+    assert_true("Module[{c = Compile[{{x, _Real}}, Gamma[2.5, x]]}, (c /@ guXs) === Gamma[2.5, guXs]]");
+    /* a real z < 0 leaves the real axis: the List path answers, as the scalar */
+    assert_true("Gamma[2.5, ToPackedArray[{-1., 1.}]] === {Gamma[2.5, -1.], Gamma[2.5, 1.]}");
+    assert_true("(\"Compiled\" /. CompileDiagnostics[{{v, _Real, 1}}, Gamma[2., v]]) === True");
+    assert_true("(\"Compiled\" /. CompileDiagnostics[{{x, _Real}}, Gamma[2., x]]) === True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -414,6 +485,7 @@ int main(void) {
     TEST(test_builtin_results);
     TEST(test_loggamma_branch);
     TEST(test_surfaces_bitmatch);
+    TEST(test_incomplete_gamma);
     printf("All Gamma-family machine-kernel tests passed.\n");
     return 0;
 }
