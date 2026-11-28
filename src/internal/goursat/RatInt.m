@@ -135,7 +135,16 @@ hermiteRat[r_, den_, m_] := Module[{D1, D2, dP, dQ, cp, cq, P, Q, sol},
 (* the generators (I, radicals b^(p/q), Root objects) are eliminated one at a  *)
 (* time by resultants.  An unneeded conjugate factor only adds roots at which  *)
 (* the residue below vanishes, so a multiple of the true norm is harmless.     *)
-algNorm[B0_, m_] := Module[{B = Expand[B0], z, gens, g, base, L, mu, guard = 0},
+algNorm[B0_, m_] := Module[{B = Expand[B0], z, gens, g, base, L, mu, guard = 0, nf},
+  (* 0. one resultant over a primitive element of the whole constant field:    *)
+  (*    the atoms' coordinates in Q(theta) (ToNumberField), then               *)
+  (*    Res_z(minpoly(theta)(z), B(z)).  Eliminating the generators one at a    *)
+  (*    time below treats Sqrt[6] as independent of Sqrt[2] and Sqrt[3], so a   *)
+  (*    degree-8 B over Q(Sqrt[2], Sqrt[3]) became a degree-64 multiple of its   *)
+  (*    degree-32 norm, built from resultants with algebraic coefficients: past *)
+  (*    300 s (stress_11 sqrt-nonelementary #22).                               *)
+  nf = algNormPrimitive[B, m];
+  If[nf =!= $Failed, Return[nf, Module]];
   While[guard++ < 50,
     (* 1. a radical of any numeric base, the outermost first: its base may hold  *)
     (*    I and further radicals (the conic step's                              *)
@@ -165,6 +174,30 @@ algNorm[B0_, m_] := Module[{B = Expand[B0], z, gens, g, base, L, mu, guard = 0},
   If[!FreeQ[B, ggI | z | Complex | Power[_?NumericQ, _Rational]], ggDecline["algNorm"]];
   B = Together[B];
   Expand[Numerator[B]]];
+
+(* The norm over Q of B in K[m] by a primitive element of K; $Failed when the  *)
+(* constants have no common number field the core can build.                   *)
+algNormPrimitive[B0_, m_] := Module[{B, atoms, imgs, th, mp, z, polys, Bz, nrm},
+  B = Expand[B0 /. Complex[a_, b_] :> a + b ggI];
+  atoms = Union[Cases[B, Power[_?NumericQ, _Rational] | _Root, {0, Infinity}]];
+  If[!FreeQ[B, ggI], AppendTo[atoms, I]];
+  If[atoms === {}, Return[$Failed, Module]];
+  imgs = Quiet[ToNumberField[atoms]];
+  If[!ListQ[imgs] || Length[imgs] != Length[atoms] ||
+     !MatchQ[imgs, {(AlgebraicNumber[_, _List] | _Integer | _Rational) ..}],
+    Return[$Failed, Module]];
+  th = FirstCase[imgs, AlgebraicNumber[a_, _] :> a];
+  If[MissingQ[th] || !AllTrue[imgs, FreeQ[#, AlgebraicNumber] || #[[1]] === th &],
+    Return[$Failed, Module]];
+  mp = MinimalPolynomial[th, z];
+  If[!PolynomialQ[mp, z] || Exponent[mp, z] < 1, Return[$Failed, Module]];
+  polys = Replace[imgs, AlgebraicNumber[_, cs_] :> cs.z^Range[0, Length[cs] - 1], {1}];
+  Bz = Expand[B /. Dispatch[Thread[(atoms /. I -> ggI) -> polys]]];
+  If[!FreeQ[Bz, Power[_?NumericQ, _Rational] | _Root | ggI | Complex], Return[$Failed, Module]];
+  nrm = Expand[Resultant[mp, Bz, z]];
+  If[!PolynomialQ[nrm, m] || Exponent[nrm, m] < Exponent[B, m], Return[$Failed, Module]];
+  nrm = Together[nrm];
+  Expand[Numerator[nrm]]];
 
 ratIntAlg[rho_, m_] := Module[{num, den, q, r, out, C, rest, A, B, nrm, nsf, cof, inv, c},
   {num, den} = numDen[rho];

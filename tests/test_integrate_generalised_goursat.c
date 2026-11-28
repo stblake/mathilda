@@ -453,6 +453,26 @@ static void test_integral_cubic_generator(void) {
              " GeneralisedGoursat`GoursatVerify[gg$ro, gg$Fo, t]}", "{\"elementary\", True, True}");
 }
 
+static void test_algnorm_primitive(void) {
+    /* the norm over Q of a polynomial over Q(Sqrt[2], Sqrt[3]) by one resultant
+     * over a primitive element: degree 8 * 4 = 32, divisible by B.  Eliminating
+     * Sqrt[2], Sqrt[3], Sqrt[6] one at a time ran past 300 s (stress_11
+     * sqrt-nonelementary #22) */
+    check_eq("Module[{B = 65841313 + 27392960 Sqrt[3] - 30148200 Sqrt[2] m - 30553664 Sqrt[6] m"
+             " + 42155728 m^2 + 11291580 Sqrt[3] m^2 - 3620160 Sqrt[2] m^3 - 5473608 Sqrt[6] m^3"
+             " + 2707986 m^4 + 504480 Sqrt[3] m^4 - 60840 Sqrt[2] m^5 - 156672 Sqrt[6] m^5 + 45040 m^6"
+             " + 3380 Sqrt[3] m^6 - 1352 Sqrt[6] m^7 + 169 m^8},"
+             " Internal`CPUTimeConstrained[Module[{n = GeneralisedGoursat`Private`algNorm[B, m]},"
+             " {Exponent[n, m], FreeQ[n, Power[_?NumericQ, _Rational]],"
+             "  Exponent[PolynomialGCD[n, B, Extension -> Automatic], m]}], 10, $Failed]]",
+             "{32, True, 8}");
+    /* ... with I among the generators */
+    check_eq("Module[{B = m^2 + I 2^(1/3) m + 3}, Module[{n = GeneralisedGoursat`Private`algNorm[B, m]},"
+             " {Exponent[n, m], FreeQ[n, Complex | Power[_?NumericQ, _Rational]],"
+             "  Exponent[PolynomialGCD[n, B, Extension -> Automatic], m]}]]",
+             "{12, True, 2}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -475,6 +495,7 @@ int main(void) {
     TEST(test_verifier_rootsum_denominator);
     TEST(test_normalize_adjugate);
     TEST(test_integral_cubic_generator);
+    TEST(test_algnorm_primitive);
 
     printf("All Integrate GeneralisedGoursat tests passed!\n");
     return 0;
