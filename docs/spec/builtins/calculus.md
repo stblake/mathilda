@@ -3052,8 +3052,17 @@ monotonically down.
     → `alpha^e Beta[a,b] Hypergeometric2F1[-e, a, a+b, -beta/alpha]` runs under the
     `"Beta"` mechanism — e.g. `x^(a-1)(1-x)^(b-1)/(x+c)^(a+b)` on `[0,1]`.)
   - `"Piecewise"` — a piecewise integrand built from `Abs`, `Sign`,
-    `HeavisideTheta`, `UnitStep`, `Min`, `Max`, or `Piecewise` whose arguments
-    depend on `x` (`Integrate\`Piecewise[f, {x, a, b}]`). It collects the
+    `HeavisideTheta`, `UnitStep`, `Ramp`, `Min`, `Max`, or `Piecewise` whose arguments
+    depend on `x` (`Integrate\`Piecewise[f, {x, a, b}]`); `UnitBox`/`HeavisidePi`,
+    `UnitTriangle`/`HeavisideLambda` and `Clip` are first rewritten into those
+    heads (`UnitStep[u + 1/2] - UnitStep[u - 1/2]`, `Ramp[1 - Abs[u]]`,
+    `Max[lo, Min[u, hi]]`; equal except on a finite set), so
+    `Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] = 2 - 2 Cos[1]`. A branch
+    argument that itself holds branch heads (`Abs[Abs[x] - 1]`,
+    `Sign[Abs[x - 1] - 1]`) is solved piece by piece: its own breakpoints split
+    the interval, each piece resolves the inner heads to one branch, and only
+    the roots of that branch inside its piece are kept, to any depth
+    (`Integrate[Abs[Abs[x] - 1], {x, -2, 2}] = 2`). It collects the
     breakpoints where a branch switches (root of the `Abs`/`Sign`/step argument,
     `u == v` for `Min`/`Max`, a `Piecewise` condition boundary), keeps the ones
     strictly interior to `(a, b)` — decided assumption-aware with `Refine` — and

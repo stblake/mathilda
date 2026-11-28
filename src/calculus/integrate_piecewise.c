@@ -299,11 +299,22 @@ static void enum_periodic_root(const Expr* body, const Expr* param,
     }
 }
 
+static void collect_breakpoints(const Expr* e, const Expr* x, const Expr* a,
+                                const Expr* b, BPSet* s);
+static bool has_branch_head(const Expr* e, const Expr* x);
+static Expr* resolve_at(const Expr* e, const Expr* x, const Expr* m,
+                        const Expr* as, bool* ok);
+static void solve_roots_piecewise(const Expr* g, const Expr* x, const Expr* a,
+                                  const Expr* b, BPSet* s);
+
 /* Real roots of g == 0 in x, appended to s.  Complex roots and roots that still
  * mention x are skipped; a periodic ConditionalExpression family is expanded to
- * its concrete members inside (a, b) via enum_periodic_root. */
+ * its concrete members inside (a, b) via enum_periodic_root.  A g that itself
+ * holds a branch head (the Abs[x] - 1 of Abs[Abs[x] - 1]) is solved piece by
+ * piece (solve_roots_piecewise): Solve has no rule for an equation in Abs. */
 static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
                         const Expr* b, BPSet* s) {
+    if (has_branch_head(g, x)) { solve_roots_piecewise(g, x, a, b, s); return; }
     Expr* eq  = mk_fn2("Equal", cp(g), expr_new_integer(0));
     /* Quiet: Solve is an internal probe here; its Solve::ifun note on a
      * transcendental breakpoint argument must not surface from Integrate. */
@@ -338,6 +349,74 @@ static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
         s->incomplete = true;                       /* Solve did not answer */
     }
     if (sol) expr_free(sol);
+}
+
+/* The roots of g == 0 for a g that holds branch heads itself, inside (a, b).
+ * g's own breakpoints split (a, b) into pieces on which every branch head of g
+ * is resolved to one smooth branch (resolve_at at an interior test point, as
+ * the integrator does with the integrand); each branch is solved by Solve and
+ * only its roots strictly inside its own piece are kept -- a root of the
+ * x - 1 branch of Abs[x] - 1 that lies at x = -1 belongs to the other piece,
+ * whose branch is -x - 1.  g's breakpoints themselves are collected by the
+ * caller's recursion into g.  Nested heads recurse (resolve_at resolves every
+ * level), so Abs[Abs[Abs[x] - 1] - 1/2] solves the same way.  Any undecided
+ * order, branch or root marks s incomplete. */
+static void solve_roots_piecewise(const Expr* g, const Expr* x, const Expr* a,
+                                  const Expr* b, BPSet* s) {
+    BPSet inner; bp_init(&inner);
+    collect_breakpoints(g, x, a, b, &inner);
+    if (inner.incomplete) { bp_free(&inner); s->incomplete = true; return; }
+    /* interior breakpoints of g, in proved increasing order */
+    int n = 0;
+    Expr** pts = malloc(sizeof(Expr*) * (size_t)(inner.n + 2));
+    pts[n++] = cp(a);
+    for (int i = 0; i < inner.n; i++) {
+        Expr* c = inner.pts[i];
+        if (!(lt_bound(a, c, NULL) && lt_bound(c, b, NULL))) continue;
+        int j = n;
+        bool ok = true;
+        while (j > 1) {
+            if (lt_bound(c, pts[j - 1], NULL)) j--;
+            else if (lt_bound(pts[j - 1], c, NULL)) break;
+            else { ok = false; break; }          /* equal or undecided */
+        }
+        if (!ok) {
+            if (!refine_true(mk_fn2("Equal", cp(c), cp(pts[j - 1])), NULL))
+                s->incomplete = true;
+            continue;
+        }
+        for (int k = n; k > j; k--) pts[k] = pts[k - 1];
+        pts[j] = cp(c);
+        n++;
+    }
+    pts[n++] = cp(b);
+    bp_free(&inner);
+    for (int i = 0; i + 1 < n && !s->incomplete; i++) {
+        Expr* p = pts[i];
+        Expr* q = pts[i + 1];
+        bool pinf = is_pos_infinity(p) || is_neg_infinity(p);
+        bool qinf = is_pos_infinity(q) || is_neg_infinity(q);
+        Expr* m = (!pinf && !qinf)
+            ? eval_take(mk_fn2("Divide", mk_fn2("Plus", cp(p), cp(q)), expr_new_integer(2)))
+            : (!pinf) ? eval_take(mk_fn2("Plus", cp(p), expr_new_integer(1)))
+            : (!qinf) ? eval_take(mk_fn2("Plus", cp(q), expr_new_integer(-1)))
+            : expr_new_integer(0);
+        bool ok = true;
+        Expr* gi = resolve_at(g, x, m, NULL, &ok);
+        expr_free(m);
+        if (!ok || !gi) { if (gi) expr_free(gi); s->incomplete = true; break; }
+        Expr* gs = eval_take(gi);
+        BPSet r; bp_init(&r);
+        if (contains_symbol(gs, x)) solve_roots(gs, x, p, q, &r);
+        expr_free(gs);
+        if (r.incomplete) s->incomplete = true;
+        for (int k = 0; k < r.n; k++)
+            if (lt_bound(p, r.pts[k], NULL) && lt_bound(r.pts[k], q, NULL))
+                bp_add(s, cp(r.pts[k]));
+        bp_free(&r);
+    }
+    for (int i = 0; i < n; i++) expr_free(pts[i]);
+    free(pts);
 }
 
 /* Breakpoints contributed by a condition `cond` (relational boundaries). */
@@ -850,9 +929,59 @@ static Expr* boole_to_piecewise(const Expr* e) {
     return out;
 }
 
+/* Does `e` hold a head of the box / triangle / clip family (pw_family_rules)
+ * with an x-dependent argument? */
+static bool has_family_head(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if ((head_name_is(e, "UnitBox") || head_name_is(e, "HeavisidePi") ||
+         head_name_is(e, "UnitTriangle") || head_name_is(e, "HeavisideLambda") ||
+         head_name_is(e, "Clip")) && contains_symbol(e, x))
+        return true;
+    if (has_family_head(e->data.function.head, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_family_head(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* The box / triangle / clip family in the branch heads this method reads,
+ * each equal to the original except on a finite set (which no integral sees):
+ *   UnitBox[u], HeavisidePi[u]           -> UnitStep[u + 1/2] - UnitStep[u - 1/2]
+ *   UnitTriangle[u], HeavisideLambda[u]  -> Ramp[1 - Abs[u]]
+ *   Clip[u], Clip[u, {lo, hi}]           -> Max[-1, Min[u, 1]], Max[lo, Min[u, hi]]
+ * and the multi-argument UnitBox / UnitTriangle / HeavisidePi /
+ * HeavisideLambda as the product over their arguments.  The nested Abs of the
+ * triangle is what solve_roots_piecewise solves. */
+static Expr* pw_family_rules(void) {
+    static Expr* rules = NULL;
+    if (!rules)
+        rules = parse_expression(
+            "{(UnitBox | HeavisidePi)[Integrate`PW`u_] :> "
+            "   UnitStep[Integrate`PW`u + 1/2] - UnitStep[Integrate`PW`u - 1/2], "
+            " (UnitTriangle | HeavisideLambda)[Integrate`PW`u_] :> Ramp[1 - Abs[Integrate`PW`u]], "
+            " (Integrate`PW`h : UnitBox | HeavisidePi | UnitTriangle | HeavisideLambda)"
+            "   [Integrate`PW`u_, Integrate`PW`v__] :> "
+            "   Integrate`PW`h[Integrate`PW`u] Integrate`PW`h[Integrate`PW`v], "
+            " Clip[Integrate`PW`u_] :> Max[-1, Min[Integrate`PW`u, 1]], "
+            " Clip[Integrate`PW`u_, {Integrate`PW`lo_, Integrate`PW`hi_}] :> "
+            "   Max[Integrate`PW`lo, Min[Integrate`PW`u, Integrate`PW`hi]]}");
+    return rules;
+}
+
 Expr* integrate_piecewise_try(Expr* f, Expr* x, Expr* a, Expr* b,
                               Expr* assumptions) {
     if (!f || !x || !a || !b || x->type != EXPR_SYMBOL) return NULL;
+
+    /* The box / triangle / clip family: integrate the equivalent expression in
+     * UnitStep / Ramp / Abs / Min / Max (pw_family_rules). */
+    if (has_family_head(f, x)) {
+        Expr* rules = pw_family_rules();
+        if (!rules) return NULL;
+        Expr* g = eval_take(mk_fn2("ReplaceRepeated", cp(f), cp(rules)));
+        Expr* r = g && !has_family_head(g, x)
+                ? integrate_piecewise_try(g, x, a, b, assumptions) : NULL;
+        if (g) expr_free(g);
+        return r;
+    }
 
     /* Boole of an x-dependent condition is a two-valued step: integrate the
      * equivalent Piecewise. */
