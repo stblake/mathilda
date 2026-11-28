@@ -2906,6 +2906,14 @@ successor to the file-local `acx`/`ecx`/`gcx` toolkits, so future
     Integer-order Y with a real argument and n > 32 uses the upward recurrence
     from `mpfr_y0`/`mpfr_y1` instead of `mpfr_yn` (`BesselY[1500., 5000.]` took
     27 s). The same routing applies to `BesselY`, `BesselI` and `BesselK`.
+  - what neither expansion covers with `r > 32`, and every **non-real order**,
+    goes to arb (`acb_hypgeom_bessel_j/y/i/k` with rigorous error bounds, the
+    working precision raised until the ball is accurate to the output
+    precision) before the convergent series: `BesselJ[1000.3 + 400 I, 5000. +
+    3000. I]` took 40 s through the power series (~2r/ln 2 guard bits, ~r
+    terms) and takes 5 ms; a complex order at small `r`, whose series seeds
+    `Gamma[nu + k + 1]` at a complex point, 1.7 ms → 0.1 ms. A real order below
+    `r = 32` keeps the series, so those results are unchanged.
     Through v0.460 the Hankel series was chosen on `r` alone: `N[BesselJ[51/2,
     100], 20]` gave −0.2001 (true 0.0745832058174051566889) and
     `BesselJ[500.5, 1000.]`, which the machine kernel hands to this path, gave

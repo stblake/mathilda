@@ -404,6 +404,30 @@ static void bj_asymp(ncpx* J, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
 static bool bessel_recur(char kind, const ncpx* nu, const ncpx* z, double rd,
                          ncpx* out, mpfr_prec_t P);
 
+/* Past this |z| the convergent series (power, logarithmic, connection) pays
+ * ~2|z|/ln 2 guard bits and ~|z| terms, and the four cores hand the value to
+ * arb (flint_bessel_mpfr) instead.  The asymptotic and order-recurrence paths
+ * cover most of that region; what reaches the series there is a large order,
+ * where neither applies: BesselJ[1000.3 + 400 I, 5000. + 3000. I] took 40 s at
+ * machine precision, a point the zero test's complex sampler draws when a
+ * Bessel order depends on a sampled symbol.  A NON-REAL order goes to arb at
+ * every |z|: each series term needs the complex Gamma(nu + k + 1) seed through
+ * the evaluator, 1.7 ms a call at machine precision (BesselY, by the
+ * connection formula, pays it twice) against arb's 0.1 ms -- and that is the
+ * order the complex sampler gives BesselJ[1/(2 + n), ...].  A real order below
+ * this |z| keeps the series, so every real-order result is unchanged. */
+#define BESSEL_ARB_MIN_ABSZ 32.0
+
+/* `kind` at (nu, z) through arb when |z| (rd) is past BESSEL_ARB_MIN_ABSZ or
+ * the order is not real.  True and out set (at P bits) on success; false
+ * leaves out untouched. */
+static bool bessel_arb_large(char kind, const ncpx* nu, const ncpx* z, double rd,
+                             ncpx* out, mpfr_prec_t P) {
+    if (!(rd > BESSEL_ARB_MIN_ABSZ) && mpfr_zero_p(nu->im)) return false;
+    return flint_bessel_mpfr(kind, nu->re, nu->im, z->re, z->im,
+                             out->re, out->im, (long)P);
+}
+
 /* ------------------------------------------------------------------ */
 /* Unified core: J_nu(z) at output precision P bits.                  */
 /* Picks the asymptotic series (large |z|, small order, away from the  */
@@ -450,6 +474,8 @@ static void bj_core(const ncpx* nu, const ncpx* z, ncpx* J, mpfr_prec_t P) {
     } else if (rd > 1.3 * rmin && fabs(arg) < 0.9 * M_PI &&
                bessel_recur('J', nu, z, rd, J, P)) {
         /* done: Miller's backward recurrence, normalised by Hankel values */
+    } else if (bessel_arb_large('J', nu, z, rd, J, P)) {
+        /* done: arb, for a large |z| neither expansion above covers */
     } else {
         /* Power series. Guard absorbs the ~e^{|z|} (up to e^{2|z/2|})
          * partial-sum cancellation; capped against pathological arguments. */
@@ -919,6 +945,7 @@ static void bk_core(const ncpx* nu, const ncpx* z, ncpx* K, mpfr_prec_t P,
     }
     /* Large order at large |z|: upward recurrence from K_mu, K_{mu+1}. */
     if (rd > 1.3 * rmin && bessel_recur('K', nu, z, rd, K, P)) return;
+    if (bessel_arb_large('K', nu, z, rd, K, P)) return;
 
     if (int_order) {
         /* Logarithmic series. Guard absorbs the ~e^{|z|} I_n cancellation. */
@@ -1128,6 +1155,8 @@ static void bi_core(const ncpx* nu, const ncpx* z, ncpx* I, mpfr_prec_t P) {
         ncpx_clear(&i);
     } else if (rd > 1.3 * rmin && bessel_recur('I', nu, z, rd, I, P)) {
         /* done: Miller's backward recurrence, normalised by Hankel values */
+    } else if (bessel_arb_large('I', nu, z, rd, I, P)) {
+        /* done: arb, for a large |z| neither expansion above covers */
     } else {
         /* Power series. Guard absorbs the ~e^{|z|} partial-sum cancellation
          * that can arise for complex z (real positive z does not cancel). */
@@ -1503,6 +1532,7 @@ static void by_core(const ncpx* nu, const ncpx* z, ncpx* Y, mpfr_prec_t P,
     if (rd > 1.3 * rmin && fabs(arg) < 0.9 * M_PI &&
         bessel_recur('Y', nu, z, rd, Y, P))
         return;
+    if (bessel_arb_large('Y', nu, z, rd, Y, P)) return;
 
     if (int_order) {
         /* Logarithmic series. Guard absorbs the ~e^{|z|} J_n cancellation. */

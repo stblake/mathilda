@@ -377,6 +377,44 @@ Expr* flint_num_polygamma(const Expr* n, const Expr* z) {
     return nb_eval2(n, z, acb_polygamma);
 }
 
+/* See flint_num_bridge.h.  The ladder starts at bits + 64 and doubles at most
+ * four times: arb picks the asymptotic expansion or the hypergeometric series
+ * itself and carries rigorous error bounds, so a large order AND a large
+ * argument -- BesselJ[1000.3 + 400 I, 5000. + 3000. I], 40 s through the
+ * MPFR power series with its ~2|z|/ln 2 guard bits -- costs milliseconds. */
+bool flint_bessel_mpfr(char kind, const mpfr_t nu_re, const mpfr_t nu_im,
+                       const mpfr_t z_re, const mpfr_t z_im,
+                       mpfr_t out_re, mpfr_t out_im, long bits) {
+    if (!mpfr_number_p(nu_re) || !mpfr_number_p(nu_im) ||
+        !mpfr_number_p(z_re) || !mpfr_number_p(z_im) || bits < 2) return false;
+    acb_t NU, Z, R;
+    acb_init(NU); acb_init(Z); acb_init(R);
+    arf_set_mpfr(arb_midref(acb_realref(NU)), nu_re);
+    arf_set_mpfr(arb_midref(acb_imagref(NU)), nu_im);
+    arf_set_mpfr(arb_midref(acb_realref(Z)), z_re);
+    arf_set_mpfr(arb_midref(acb_imagref(Z)), z_im);
+    bool ok = false;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        slong wp = ((slong)bits + 64) << attempt;
+        switch (kind) {
+            case 'J': acb_hypgeom_bessel_j(R, NU, Z, wp); break;
+            case 'Y': acb_hypgeom_bessel_y(R, NU, Z, wp); break;
+            case 'I': acb_hypgeom_bessel_i(R, NU, Z, wp); break;
+            case 'K': acb_hypgeom_bessel_k(R, NU, Z, wp); break;
+            default:  attempt = 5; continue;
+        }
+        if (!acb_is_finite(R)) break;
+        if (acb_is_exact(R) || acb_rel_accuracy_bits(R) >= (slong)bits + 2) {
+            nb_arf_get_mpfr(out_re, arb_midref(acb_realref(R)));
+            nb_arf_get_mpfr(out_im, arb_midref(acb_imagref(R)));
+            ok = mpfr_number_p(out_re) && mpfr_number_p(out_im);
+            break;
+        }
+    }
+    acb_clear(NU); acb_clear(Z); acb_clear(R);
+    return ok;
+}
+
 bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x) {
     if (len < 1 || len > 64 || !mpfr_number_p(x) || mpfr_cmp_ui(x, 1) == 0) return false;
     slong need = 0;
@@ -5633,6 +5671,12 @@ Expr* flint_num_zeta_deriv(long n, const Expr* s) { (void)n; (void)s; return NUL
 #ifdef USE_MPFR
 bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x) {
     (void)out; (void)len; (void)x; return false;
+}
+bool flint_bessel_mpfr(char kind, const mpfr_t nu_re, const mpfr_t nu_im,
+                       const mpfr_t z_re, const mpfr_t z_im,
+                       mpfr_t out_re, mpfr_t out_im, long bits) {
+    (void)kind; (void)nu_re; (void)nu_im; (void)z_re; (void)z_im;
+    (void)out_re; (void)out_im; (void)bits; return false;
 }
 #endif
 Expr* flint_num_polygamma(const Expr* n, const Expr* z) { (void)n; (void)z; return NULL; }

@@ -209,6 +209,27 @@ void test_besselj_complex() {
     assert_close("Re[BesselJ[0, 3.0 + 0.0 I]]", eval_real("BesselJ[0, 3.0]"), 1e-12);
 }
 
+/* A large complex order with a large argument: neither the Hankel expansion
+ * nor the order recurrence applies, and the MPFR power series cost 40 s at
+ * machine precision; arb (flint_bessel_mpfr) answers in milliseconds.  Checked
+ * by the three-term recurrence J_{nu-1} + J_{nu+1} == (2 nu/z) J_nu (DLMF
+ * 10.6.1), and a small-|z| complex order against its 30-digit value. */
+void test_besselj_large_complex_order() {
+    assert_close("Module[{nu = 1000.3 + 400 I, z = 5000. + 3000. I, j}, "
+                 "j = TimeConstrained[BesselJ[nu, z], 5, $Aborted]; "
+                 "If[j === $Aborted, 1, Abs[(BesselJ[nu - 1, z] + BesselJ[nu + 1, z])/"
+                 "((2 nu/z) j) - 1]]]", 0.0, 1e-12);
+    assert_close("Module[{nu = 100.3 + 40 I, z = 500. + 300. I}, "
+                 "Abs[(BesselY[nu - 1, z] + BesselY[nu + 1, z])/((2 nu/z) BesselY[nu, z]) - 1]]",
+                 0.0, 1e-12);
+    assert_close("Re[BesselJ[0.3 + 0.4 I, 1.7 - 0.6 I]]", 0.917371475701319, 1e-13);
+    assert_close("Im[BesselJ[0.3 + 0.4 I, 1.7 - 0.6 I]]", 0.460246577878787, 1e-13);
+    /* the Wronskian of I and K (DLMF 10.28.2), complex order */
+    assert_close("Module[{nu = 0.3 + 0.4 I, z = 1.7 - 0.6 I}, "
+                 "Abs[BesselI[nu, z] BesselK[nu + 1, z] + BesselI[nu + 1, z] BesselK[nu, z] - 1/z]]",
+                 0.0, 1e-13);
+}
+
 /* ---- list threading (Listable) -------------------------------------- */
 
 void test_besselj_listable() {
@@ -382,6 +403,7 @@ int main() {
     TEST(test_besselj_seriescoefficient);
     TEST(test_besselj_stress);
     TEST(test_besselj_large_order);
+    TEST(test_besselj_large_complex_order);
     TEST(test_besselj_argcount);
     TEST(test_besselj_attributes);
 

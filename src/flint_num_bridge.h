@@ -35,6 +35,15 @@ Expr* flint_num_zeta_deriv(long n, const Expr* s);         /* Derivative[n][Zeta
  * working precision raised until it is that tight).  False without FLINT, at
  * the pole, or when the ball does not tighten. */
 bool flint_zeta_jet_mpfr(mpfr_t* out, long len, const mpfr_t x);
+/* BesselJ/Y/I/K (kind 'J', 'Y', 'I', 'K') of a complex order nu and argument z,
+ * each given as an (re, im) MPFR pair, by arb's acb_hypgeom_bessel_*: the
+ * working precision is raised until the ball's relative accuracy reaches
+ * `bits`, then the midpoint is written to (out_re, out_im) (initialised by the
+ * caller).  False without FLINT, for a non-finite value, or when `bits` is not
+ * reached within a bounded ladder. */
+bool flint_bessel_mpfr(char kind, const mpfr_t nu_re, const mpfr_t nu_im,
+                       const mpfr_t z_re, const mpfr_t z_im,
+                       mpfr_t out_re, mpfr_t out_im, long bits);
 #endif
 Expr* flint_num_polygamma(const Expr* n, const Expr* z);   /* PolyGamma[n, z]    */
 Expr* flint_num_polygamma_frac(const Expr* nu, const Expr* z); /* non-integer order */
