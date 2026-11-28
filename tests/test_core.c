@@ -666,7 +666,10 @@ void test_exact_constant_complex_heads(void) {
     expect_true("MatchQ[Arg[Sqrt[2] + Sqrt[3] - Sqrt[5 + 2 Sqrt[6]]], _Arg]");
     /* symbolic / off-language arguments are untouched */
     expect_true("SameQ[{Abs[x], Sign[a b], Abs[1 + I x], Re[Pi + x]}, {Abs[x], Sign[a b], Abs[1 + I x], Re[Pi + x]}]");
-    expect_true("MatchQ[Abs[ArcSin[2]], _Abs]");
+    expect_true("MatchQ[Abs[f[2]], _Abs]");
+    /* an inverse function on its real-axis cut is a certified constant (v0.6783):
+       |ArcSin[2]| = Sqrt[Pi^2/4 + ArcCosh[2]^2], ArcCosh[2] = Log[7 + 4 Sqrt[3]]/2 */
+    expect_true("SameQ[Abs[ArcSin[2]], Sqrt[Pi^2/4 + Log[7 + 4 Sqrt[3]]^2/4]]");
     /* a product's numeric factors come out of Abs and Conjugate (the symbolic
      * factors stay together); Abs is idempotent */
     expect_true("SameQ[{Abs[2 x], Abs[-x], Abs[-x y], Abs[(1 + I) x], Abs[Pi x], Abs[x Log[2]], "
