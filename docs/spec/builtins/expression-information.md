@@ -529,10 +529,16 @@ Pipeline (each stage exits early on a definite verdict):
      real (or, for `ArcTan`, `ArcCot`, `ArcSinh`, `ArcCsch`, purely imaginary) by
      value but computed through complex arithmetic, so that the component normal
      to the cut is rounding noise or a signed zero. The test reads that argument
-     on the exact point at 200 and 400 bits. Noise falls with the precision, and
-     the argument is then projected onto the cut line (`b -> Re[b]`, or
-     `b -> I Im[b]`) and the point is read at its principal value. A component
-     that does not fall is genuine; a `False` there is re-drawn. Every cut
+     on the exact point at 200, 400 and 800 bits. Noise falls with the
+     precision, by at least half the bits added at each step, and the argument
+     is then projected onto the cut line (`b -> Re[b]`, or `b -> I Im[b]`) and
+     the point is read at its principal value. A component that reads the same at
+     two successive precisions is genuine, however small, and the computed value
+     is kept: at `x = -1/3 + 178/10 I`, `-2 + E^x^2` has an imaginary part of
+     `6.3*10^-139` (2^-458 of its size), and projecting it put the point on a
+     removable singularity of the residual, so a correct antiderivative of
+     `x (-2 + E^x^2)^(1/3) + ...` was `False`. A component that neither falls
+     nor holds is ambiguous; a `False` there is re-drawn. Every cut
      function is projected, not only the radicals: a noisy `Sqrt[x]` moves
      `ArcTan[Sqrt[x]]` and `Log[1 + I Sqrt[x]]` across their cuts together, and
      projecting one of them alone read `D[F] - ArcTan[Sqrt[x]]` as `Pi` at every

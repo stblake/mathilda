@@ -2660,11 +2660,23 @@ static ZeroTestResult zt_point_verdict_raw(const Expr* sub, bool screen, bool* o
  * principal value there; the noise only hides it.
  *
  * zt_cut_class reads b at the exact point.  At 200 bits: Re b < 0 and |Im b| <
- * 2^-150 |Re b| (a signed zero included) make it a candidate.  At 400 bits
- * rounding noise falls with the precision (below 2^-340 |Re b|) and a genuine
- * tiny imaginary part does not: the first is ZT_CUT_REAL -- b is replaced by
- * Re[b], whose principal value is the expression's -- the second is
+ * 2^-150 |Re b| (a signed zero included) make it a candidate.  It is then read
+ * again at 400 and 800 bits, and the relative size of the imaginary part
+ * decides.  Rounding noise falls with the precision -- by at least half the
+ * bits added at each step, to below 2^-740 |Re b| at 800 bits -- and is
+ * ZT_CUT_REAL: b is replaced by Re[b], whose principal value is the
+ * expression's.  A genuine tiny imaginary part reads the same at two
+ * successive precisions and is ZT_CUT_NONE: the computed value is already the
+ * principal one, on its own side of the cut, and is kept.  Anything else is
  * ZT_CUT_AMBIGUOUS, a point no precision resolves, re-drawn on a FALSE.
+ *
+ * The stability test, not a size threshold, is what separates the two: a
+ * genuine part can be arbitrarily small.  At x = -0.333 + 17.83 I the radicand
+ * -2 + E^x^2 has Im = 6.3*10^-139 (2^-458 relative), below any fixed gap; read
+ * as noise and snapped onto the cut, it moved the point onto a removable
+ * singularity of the residual (a Log argument 72 + 6 Y r^2 + Y r^5 that
+ * vanishes with E^x^2 there), and the correct antiderivative of
+ * x (-2 + E^x^2)^(1/3) + ... was rejected by PossibleZeroQ.
  *
  * Replacing rather than re-drawing matters: on a whole real interval (Cot < 0
  * above) every point is such a point, and a residual wrong only there --
@@ -2673,6 +2685,8 @@ static ZeroTestResult zt_point_verdict_raw(const Expr* sub, bool screen, bool* o
  * interval.  A b computed as a REAL (no Complex head, as for (1 - x)/(1 + x))
  * never qualifies: its principal value is already the computed one. */
 enum { ZT_CUT_NONE, ZT_CUT_REAL, ZT_CUT_AMBIGUOUS };
+/* two reads of a genuine normal component agree to this many bits */
+#define ZT_CUT_STABLE_BITS 8.0
 
 /* Which line a function's cuts lie on.  ZT_AXIS_REAL: Log, the radicals and
  * ArcSin / ArcCos / ArcTanh / ArcCoth / ArcCosh / ArcSec / ArcCsc / ArcSech
@@ -2685,21 +2699,31 @@ enum { ZT_CUT_NONE, ZT_CUT_REAL, ZT_CUT_AMBIGUOUS };
  * F = Integrate[ArcTan[Sqrt[x]], x] as Pi at every x < -1. */
 enum { ZT_AXIS_REAL, ZT_AXIS_IMAG };
 
-/* Is b, read at `bits`, within 2^-gap (relative) of the cut line?  For a
- * Log / radical base (`neg`) only the negative real half-line counts. */
-static bool zt_near_cut_line(const Expr* b, long bits, double gap, int axis, bool neg) {
+/* b read at `bits` against its cut line: ZT_READ_CPLX with *rel = log2 of
+ * |component normal to the line| / |component along it| (-INFINITY for a zero
+ * normal component) when the value is complex and, for a Log / radical base
+ * (`neg`), on the negative real side; ZT_READ_ON when the value is real (no
+ * Complex head) and on the cut line itself; ZT_READ_OFF otherwise (the
+ * positive half-line of a `neg` base, an unreadable value). */
+enum { ZT_READ_OFF, ZT_READ_CPLX, ZT_READ_ON };
+static int zt_cut_read(const Expr* b, long bits, int axis, bool neg, double* rel) {
     Expr* v = numericalize_at(b, bits);
     Expr* re = NULL; Expr* im = NULL;
     double r = 0.0, l2t = 0.0, l2n = 0.0;
-    bool near = false;
+    int st = ZT_READ_OFF;
     if (v && is_complex(v, &re, &im)) {
         Expr* tang = axis == ZT_AXIS_REAL ? re : im;
         Expr* norm = axis == ZT_AXIS_REAL ? im : re;
-        near = expr_log2_abs(tang, &l2t) && expr_log2_abs(norm, &l2n) && l2n < l2t - gap &&
-               (!neg || (expr_signed_double(re, &r) && r < 0.0));
+        if (expr_log2_abs(tang, &l2t) && isfinite(l2t) && expr_log2_abs(norm, &l2n) &&
+            (!neg || (expr_signed_double(re, &r) && r < 0.0))) {
+            *rel = l2n - l2t;
+            st = ZT_READ_CPLX;
+        }
+    } else if (v && expr_signed_double(v, &r) && axis == ZT_AXIS_REAL && (!neg || r < 0.0)) {
+        st = ZT_READ_ON;
     }
     if (v) expr_free(v);
-    return near;
+    return st;
 }
 
 /* The machine pre-read: is b plainly off its cut line (or real-computed on
@@ -2734,17 +2758,27 @@ static bool zt_plainly_off_cut(const Expr* b, int axis, bool neg) {
 static int zt_cut_class(const Expr* b, int axis, bool neg) {
     if (!b || b->type != EXPR_FUNCTION) return ZT_CUT_NONE;
     if (zt_plainly_off_cut(b, axis, neg)) return ZT_CUT_NONE;
-    if (!zt_near_cut_line(b, 200, 150.0, axis, neg)) return ZT_CUT_NONE;
-    /* rounding noise falls with the precision; a genuine tiny component does not */
-    if (zt_near_cut_line(b, 400, 340.0, axis, neg)) return ZT_CUT_REAL;
-    /* the 400-bit read may come back with no Complex head at all: exact on the line */
-    Expr* v = numericalize_at(b, 400);
-    Expr* re = NULL; Expr* im = NULL;
-    double r = 0.0;
-    bool on = v && !is_complex(v, &re, &im) && expr_signed_double(v, &r) &&
-              axis == ZT_AXIS_REAL && (!neg || r < 0.0);
-    if (v) expr_free(v);
-    return on ? ZT_CUT_REAL : ZT_CUT_AMBIGUOUS;
+    double prev = 0.0;
+    if (zt_cut_read(b, 200, axis, neg, &prev) != ZT_READ_CPLX || prev >= -150.0)
+        return ZT_CUT_NONE;
+    /* Rounding noise falls with the precision, by at least half the bits
+     * added; a genuine component, however small, reads the same twice. */
+    long bits = 200;
+    for (long nb = 400; nb <= 800; nb *= 2) {
+        double rel = 0.0;
+        int st = zt_cut_read(b, nb, axis, neg, &rel);
+        /* exact on the line (no Complex head, or a zero normal component) */
+        if (st == ZT_READ_ON || (st == ZT_READ_CPLX && rel == -INFINITY)) return ZT_CUT_REAL;
+        if (st != ZT_READ_CPLX) return ZT_CUT_AMBIGUOUS;
+        if (isfinite(prev) && fabs(rel - prev) <= ZT_CUT_STABLE_BITS) return ZT_CUT_NONE;
+        /* a fall short of the noise rate is neither noise nor a settled value
+         * (an exact zero at the rung below is no baseline: compare onward) */
+        if (isfinite(prev) && rel > prev - (double)((nb - bits) / 2)) return ZT_CUT_AMBIGUOUS;
+        prev = rel;
+        bits = nb;
+    }
+    /* fell at the noise rate twice, to the noise floor of the top read */
+    return prev < -(double)(bits - 60) ? ZT_CUT_REAL : ZT_CUT_AMBIGUOUS;
 }
 
 /* The argument of a function with a branch cut (a Log or a non-integer Power

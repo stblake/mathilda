@@ -1408,6 +1408,31 @@ static void test_signed_zero_cut_redraw(void) {
     assert_pzq("PossibleZeroQ[D[Integrate[ArcTan[Sqrt[x]], x, Method -> \"Bronstein\"], x] - ArcTan[Sqrt[x]] + 1/10^6]", "False");
 }
 
+/* A radicand whose genuine imaginary part is far below any fixed noise gap is
+ * NOT snapped onto its cut.  -3 + E^(30 x) at Re x << 0 is -3 plus a complex
+ * number of size e^(30 Re x): its imaginary part is exact at every precision,
+ * so it reads the same at 400 and 800 bits.  Snapping it to Re[b] moved
+ * Sqrt[b] onto I Sqrt[3] exactly, where E^(30 x)/(Sqrt[b] - I Sqrt[3]) has a
+ * removable singularity, and the identity read as non-zero.  The stress case
+ * (bronstein_fricas_stress, perturb seed 4, a correct Bronstein antiderivative
+ * of x (-2 + E^x^2)^(1/3) + ...) was rejected that way at x = -0.33 + 17.8 I. */
+static void test_genuine_tiny_imaginary_not_snapped(void) {
+    assert_pzq("ztY = Sqrt[-3 + E^(30 x)]; ztc = I Sqrt[3]; Null", "Null");
+    assert_pzq("PossibleZeroQ[E^(30 x)/(ztY - ztc) - (ztY + ztc)]", "True");
+    assert_pzq("PossibleZeroQ[E^(30 x)/(ztY - ztc) - (ztY + ztc) + 1/10^6]", "False");
+    assert_pzq("ztY3 = (-2 + E^(40 x^2))^(1/3); ztc3 = 2^(1/3) (-1)^(1/3); Null", "Null");
+    assert_pzq("PossibleZeroQ[x E^(40 x^2)/(ztY3 - ztc3) - x (ztY3^2 + ztc3 ztY3 + ztc3^2)]", "True");
+    assert_pzq("ztf = (-2 + E^x^2)^(1/3)*x - (2*E^x^2*(-2 + E^x^2)^(1/3)*x)/(1 + 2*E^x^2 + E^(2*x^2)) + "
+               "(2*E^x^2*x)/(3*(-2 + E^x^2)^(2/3) + 3*E^x^2*(-2 + E^x^2)^(2/3)); "
+               "ztr = Root[108 + #1^6 &, 6]; "
+               "ztF = (5*(-2 + E^x^2)^(1/3) + 3*E^x^2*(-2 + E^x^2)^(1/3))/(2 + 2*E^x^2) + "
+               "(Log[72 + 6*(-2 + E^x^2)^(1/3)*ztr^2 + (-2 + E^x^2)^(1/3)*ztr^5]*ztr)/2 + "
+               "(Log[6 - (-2 + E^x^2)^(1/3)*ztr^2]*(6*ztr - ztr^4))/24 + (Log[E^x^2]*(-18*ztr + ztr^4))/72; Null",
+               "Null");
+    assert_pzq("PossibleZeroQ[D[ztF, x] - ztf]", "True");
+    assert_pzq("PossibleZeroQ[D[ztF, x] - ztf + 1/10^6]", "False");
+}
+
 static void test_huge_cancel_machine_point_exact_climb(void) {
     assert_pzq("ztF[x_] := -(2 Tanh[x/2])/(-1 + Tanh[x/2]^2) - "
                "(16 Tanh[x/2])/(3 - 6 Tanh[x/2]^2 + 3 Tanh[x/2]^4) - "
@@ -1919,6 +1944,7 @@ int main(void) {
     TEST(test_huge_cancel_beyond_ladder);
     TEST(test_unresolved_rungs_climb);
     TEST(test_signed_zero_cut_redraw);
+    TEST(test_genuine_tiny_imaginary_not_snapped);
     /* Group 22 — magnitudes outside the double range */
     TEST(test_range_tiny_and_huge_constants_nonzero);
     TEST(test_range_differences);
