@@ -245,6 +245,22 @@ static void test_isolation_shared_parameter(void) {
              "PossibleZeroQ[r])]");
 }
 
+/* A cleared denominator's zero is not a solution: the equation has no value
+ * there.  w == (1 + Sqrt[1 + b t^2])/t squares to t (b t - w^2 t + 2 w) == 0,
+ * and t -> 0 -- where the right-hand side is ComplexInfinity -- was returned
+ * beside the genuine root, with a Power::infy message from the check. */
+static void test_pole_candidate_rejected(void) {
+    run_test("Solve[2 == (1 + Sqrt[1 + 3 t^2])/t, t]", "List[List[Rule[t, 4]]]");
+    run_true("Check[Solve[2 == (1 + Sqrt[1 + 3 t^2])/t, t], $Failed] =!= $Failed");
+    run_true("Module[{s = Quiet[Solve[w == (1 + Sqrt[1 + b t^2])/t, t]]}, "
+             "Length[s] == 1 && PossibleZeroQ[(t /. s[[1]]) - 2 w/(w^2 - b)]]");
+    run_true("Module[{s = Quiet[Solve[w == 1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u), u]]}, "
+             "Length[s] == 1 && PossibleZeroQ[(u /. s[[1]]) - w/(a w^2 - b)]]");
+    run_true("Solve[(x - 1)/(Sqrt[x] - 1) == 2, x] === {}");
+    /* after the calls above have filled the solver's caches */
+    assert_eval_leak_free("Quiet[Solve[w == 1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u), u]]");
+}
+
 /* The qualified builtin is directly callable: a quick smoke test
  * verifies the dispatch wiring registered the right entry. */
 static void test_qualified_builtin(void) {
@@ -273,6 +289,7 @@ int main(void) {
     TEST(test_generic_branch_selection);
     TEST(test_isolated_parameters);
     TEST(test_isolation_shared_parameter);
+    TEST(test_pole_candidate_rejected);
 
     printf("All solveradicals tests passed!\n");
     return 0;

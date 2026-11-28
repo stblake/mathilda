@@ -307,6 +307,21 @@ static bool has_free_parameter(const Expr* e) {
  * WITHOUT ever calling Simplify.  Simplify is reserved for the parameter-free
  * removable-singularity case, where it terminates and can genuinely accept or
  * reject. */
+/* True when e contains ComplexInfinity, Indeterminate or a DirectedInfinity:
+ * the equation evaluated at the candidate is singular there. */
+static bool has_singular_value(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_ComplexInfinity
+            || e->data.symbol.name == SYM_Indeterminate;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_eq(e, SYM_DirectedInfinity)) return true;
+    if (has_singular_value(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_singular_value(e->data.function.args[i])) return true;
+    return false;
+}
+
 static VerifyResult verify_candidate(Expr* e_orig, Expr* var, Expr* cand) {
     /* Root[] candidates are NOT exempt from verification.  They are roots
      * of the *cleared resultant polynomial in x* (the substitution
@@ -325,13 +340,28 @@ static VerifyResult verify_candidate(Expr* e_orig, Expr* var, Expr* cand) {
     /* Substitute var -> cand without Simplify; the bare evaluator
      * collapses anything obvious already, and N[] handles structural
      * cancellations (Sqrt[(Sqrt[3]-1)^2] etc.) numerically. */
+    /* Under the arithmetic-warning mute: a candidate on a pole of the
+     * equation is a probe result, not a user-facing 1/0. */
     Expr* rule = mk_rule(expr_copy(var), expr_copy(cand));
+    arith_warnings_mute_push();
     Expr* sub  = eval_and_free(internal_replace_all(
         (Expr*[]){ expr_copy(e_orig), rule }, 2));
+    arith_warnings_mute_pop();
 
     if (is_definite_zero(sub)) {
         expr_free(sub);
         return VERIFY_ACCEPT;
+    }
+    /* The equation is singular AT the candidate (it evaluates to
+     * ComplexInfinity or Indeterminate there): the candidate is a zero of a
+     * denominator the polynomial reduction cleared, not a solution -- an
+     * equation that has no value at a point does not hold there.  This holds
+     * for every parameter value at which the expression above is evaluated,
+     * so it is a rejection even when parameters survive:
+     * w == (1 + Sqrt[1 + b t^2])/t has t -> 0 among its cleared roots. */
+    if (has_singular_value(sub)) {
+        expr_free(sub);
+        return VERIFY_REJECT;
     }
 
     /* Numerical check.  N[sub] yields a concrete numeric leaf when
@@ -359,9 +389,8 @@ static VerifyResult verify_candidate(Expr* e_orig, Expr* var, Expr* cand) {
     }
     expr_free(nval);
 
-    /* Parameter-free but N[] indeterminate (a removable singularity, e.g. the
-     * candidate lands on a denominator zero of the original form): a symbolic
-     * Simplify catches structural cancellations like Sqrt[(Sqrt[3]-1)^2] ->
+    /* Parameter-free but N[] cannot read it (the residual itself is finite:
+     * a singular one was rejected above): a symbolic Simplify catches structural cancellations like Sqrt[(Sqrt[3]-1)^2] ->
      * Sqrt[3]-1, then a final N[] retry handles residuals that only Simplify
      * could unwrap.  Without free parameters this terminates. */
     Expr* simp = eval_and_free(mk_fn1("Simplify", sub));

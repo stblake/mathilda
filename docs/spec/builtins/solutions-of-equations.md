@@ -2439,8 +2439,8 @@ context-qualified name when the caller has already classified its input.
   5. Verify every candidate by back-substitution into the *original*
      equation.  The residual is first evaluated numerically with `N[]`
      and rejected when its magnitude exceeds `1e-9`; only when the
-     numerical pass cannot decide -- free parameters, removable-
-     singularity `Indeterminate`, etc. -- does the verifier fall back
+     numerical pass cannot decide -- free parameters, a radical residual
+     `N[]` cannot read -- does the verifier fall back
      to a symbolic `Simplify` pass to catch structural zeros.  This
      ordering matters for candidates with algebraic coefficients
      (e.g. `Sqrt[2]` in the elimination): `Simplify` on the back-
@@ -2476,7 +2476,14 @@ context-qualified name when the caller has already classified its input.
      shared parameter (`y == 1/(2 a u) + Sqrt[1 + 4 a b u^2]/(2 a u)`,
      cleared of `u`, has `t = -1/(2 a)`) the equation is solved directly,
      giving `u -> y/(a y^2 - b)` rather than the branch-mixed pair
-     `(4 a y +- 4 Sqrt[a^2 y^2])/(8 a (a y^2 - b))`.  **`Root[]` candidates are
+     `(4 a y +- 4 Sqrt[a^2 y^2])/(8 a (a y^2 - b))`.  **A candidate at
+     which the equation is singular is rejected:** when the back-
+     substituted residual evaluates to `ComplexInfinity` or
+     `Indeterminate`, the candidate is a zero of a cleared denominator,
+     not a solution (`Solve[2 == (1 + Sqrt[1 + 3 t^2])/t, t]` is
+     `{{t -> 4}}`, with no `t -> 0`; `Solve[(x - 1)/(Sqrt[x] - 1) == 2, x]`
+     is `{}`).  The substitution runs under the arithmetic-warning mute,
+     so the check prints no `Power::infy`.  **`Root[]` candidates are
      verified the same way, not exempted:** the elimination hands every
      branch of the substituted `u = base^(1/L)` to the polynomial solver,
      but only the branch matching the principal `Sqrt` / `x^(p/q)`
