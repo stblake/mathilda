@@ -4435,6 +4435,10 @@ target_include_directories(beta_tests PRIVATE ../src)
 # The Gamma-family machine kernels (sf_machine_gamma.c): spot values vs mpmath,
 # regime boundaries, declines, and the scalar == List == packed == NDArray ==
 # Compile bit-match for Gamma / LogGamma / PolyGamma / Beta / Pochhammer.
+# FactorialPower's machine helper on every numeric surface.
+add_executable(factorialpower_tests test_factorialpower.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(factorialpower_tests PRIVATE ../src ../src/special_functions)
+add_test(NAME factorialpower_tests COMMAND factorialpower_tests)
 add_executable(gamma_machine_tests test_gamma_machine.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(gamma_machine_tests PRIVATE ../src ../src/special_functions)
 add_test(NAME gamma_machine_tests COMMAND gamma_machine_tests)

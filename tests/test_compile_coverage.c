@@ -83,7 +83,6 @@ static const Gap KNOWN_GAPS[] = {
     { "BarnesG",              "evaluates on reals; no machine kernel yet" },
     { "Hyperfactorial",       "evaluates on reals; no machine kernel yet" },
     { "Factorial2",           "evaluates on reals; no machine kernel yet" },
-    { "FactorialPower",       "evaluates on reals; no machine kernel yet" },
 };
 static const size_t NGAPS = sizeof KNOWN_GAPS / sizeof KNOWN_GAPS[0];
 

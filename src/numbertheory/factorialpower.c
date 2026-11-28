@@ -18,6 +18,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <gmp.h>
+#include <math.h>
+#include <float.h>
+#include "sf_scalar.h"          /* sf_machine_scalar_args */
+#include "sf_machine_gamma.h"   /* sfg_pochhammer */
 
 /* FactorialPower[n, k] -- the falling factorial (Pochhammer-style).
  *
@@ -140,8 +144,53 @@ static Expr* fp_three_arg(Expr* x, Expr* n, Expr* h) {
     return NULL;
 }
 
+/* The machine helper behind every numeric surface of FactorialPower[x, n] and
+ * FactorialPower[x, n, h] (h = 1 for the two-argument form): the scalar
+ * builtin (a machine-real call), the packed / NDArray kernels and Compile[]
+ * (src/ndkernels.c), so they agree bit for bit.
+ *   integer n > 0     x (x - h) ... (x - (n - 1) h), multiplied left to right
+ *   integer n < 0     1 / ((x + h) (x + 2 h) ... (x + |n| h))
+ *   any other n       h^n Pochhammer[x/h - n + 1, n] (= h^n Gamma[x/h + 1] /
+ *                     Gamma[x/h - n + 1]), through the Gamma family's kernel
+ * |n| <= FP_MACHINE_MAXN for the products.  Declines n == 0 (the builtin's
+ * exact 1, which no buffer element can carry), h <= 0 with a non-integer n
+ * (h^n is complex), a non-finite input, and a non-finite or subnormal value. */
+#define FP_MACHINE_MAXN 100000.0
+bool factorialpower_machine(double x, double n, double h, double* out) {
+    if (!isfinite(x) || !isfinite(n) || !isfinite(h) || n == 0.0) return false;
+    double v;
+    if (n == floor(n) && fabs(n) <= FP_MACHINE_MAXN) {
+        double p = 1.0;
+        if (n > 0.0) {
+            for (double i = 0.0; i < n; i += 1.0) p *= x - i * h;
+            v = p;
+        } else {
+            for (double i = 1.0; i <= -n; i += 1.0) p *= x + i * h;
+            v = 1.0 / p;
+        }
+    } else {
+        if (!(h > 0.0)) return false;
+        double xh = x / h, q;
+        if (!sfg_pochhammer(xh - n + 1.0, n, &q)) return false;
+        v = (h == 1.0) ? q : pow(h, n) * q;
+    }
+    if (!isfinite(v) || (v != 0.0 && fabs(v) < DBL_MIN)) return false;
+    *out = v;
+    return true;
+}
+
 Expr* builtin_factorialpower(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    {
+        /* A machine-real call: the shared helper (a decline -- n = 0, an
+         * overflow, a complex value -- takes the routes below). */
+        size_t na = res->data.function.arg_count;
+        SFMachineArgs ma;
+        double v;
+        if ((na == 2 || na == 3) && sf_machine_scalar_args(res, &ma) && !ma.any_complex &&
+            factorialpower_machine(ma.re[0], ma.re[1], na == 3 ? ma.re[2] : 1.0, &v))
+            return expr_new_real(v);
+    }
     if (res->data.function.arg_count == 3)
         return fp_three_arg(res->data.function.args[0], res->data.function.args[1],
                             res->data.function.args[2]);

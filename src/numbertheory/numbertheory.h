@@ -43,6 +43,10 @@ Expr* builtin_jacobisymbol(Expr* res);
 Expr* builtin_factorial(Expr* res);
 Expr* builtin_factorial2(Expr* res);
 Expr* builtin_factorialpower(Expr* res);
+/* FactorialPower's machine helper (factorialpower.c): x^(n, h) for real x, n,
+ * h (h = 1 for FactorialPower[x, n]); false to decline.  Shared by the scalar
+ * builtin, the packed / NDArray kernels and Compile[]. */
+bool factorialpower_machine(double x, double n, double h, double* out);
 Expr* builtin_binomial(Expr* res);
 Expr* builtin_multinomial(Expr* res);
 Expr* builtin_divisible(Expr* res);

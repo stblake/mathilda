@@ -1961,6 +1961,13 @@ Out[4]= x^(-k + n) FactorialPower[n, k]
 A numeric `n` with an integer `k > 32` evaluates as the product (an exact rational for
 `FactorialPower[1/2, 33]`, a machine real for `FactorialPower[2.5, 33]`).
 
+**Machine surfaces.** A machine-real `FactorialPower[x, n]` or
+`FactorialPower[x, n, h]` goes to one helper, `factorialpower_machine`, shared by
+the scalar call, the binary (two-argument) and n-ary (three-argument) kernels and
+`Compile[]`: the left-to-right product for an integer `n`, its reciprocal for a
+negative one, `h^n Pochhammer[x/h - n + 1, n]` otherwise. `n = 0` keeps the exact
+`1` (the kernels decline it to the List path).
+
 ## Binomial
 
 Gives the binomial coefficient $\binom{n}{m}$, generalised via

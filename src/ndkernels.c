@@ -37,6 +37,7 @@
 #include "mth_machine_mod.h"                /* the one machine Mod (scalar/ND/VM) */
 #include "mth_machine_elem.h"               /* the one machine elementary function (scalar/ND/VM) */
 #include "piecewise.h"                         /* Unitize machine helpers */
+#include "numbertheory/numbertheory.h"          /* factorialpower_machine */
 #include "special_functions/sf_machine.h"
 #include "special_functions/sf_machine_gamma.h"
 #include "special_functions/sf_machine_expint.h"
@@ -644,6 +645,24 @@ static const NDBinaryKernel NDKB_BesselJ = { ndk_BesselJ_c, true, NULL, NULL, fa
 static const NDBinaryKernel NDKB_BesselY = { ndk_BesselY_c, true, NULL, NULL, false, NULL, NULL };
 static const NDBinaryKernel NDKB_BesselI = { ndk_BesselI_c, true, NULL, NULL, false, NULL, NULL };
 static const NDBinaryKernel NDKB_BesselK = { ndk_BesselK_c, true, NULL, NULL, false, NULL, NULL };
+
+/* FactorialPower[x, n] and FactorialPower[x, n, h]: factorialpower_machine,
+ * the scalar builtin's helper.  Real arguments only (a complex element, n = 0
+ * and an overflow decline to the List path). */
+static bool ndk_FactorialPower_c(double xre, double xim, double nre, double nim,
+                                 double* rr, double* ri) {
+    if (xim != 0.0 || nim != 0.0) return false;
+    *ri = 0.0;
+    return factorialpower_machine(xre, nre, 1.0, rr);
+}
+static const NDBinaryKernel NDKB_FactorialPower = { ndk_FactorialPower_c, true, NULL, NULL, false, NULL, NULL };
+static bool ndk_FactorialPower_n(const double* re, const double* im, size_t n,
+                                 double* rr, double* ri) {
+    if (n != 3 || im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0) return false;
+    *ri = 0.0;
+    return factorialpower_machine(re[0], re[1], re[2], rr);
+}
+static const NDNaryKernel NDKN_FactorialPower = { ndk_FactorialPower_n, 3, true, 0 };
 
 /* Beta[a, b], real and complex: the Gamma family's kernel (sf_machine_gamma.c),
  * shared with the scalar builtin so the surfaces agree bit for bit. */
@@ -1488,6 +1507,7 @@ void ndkernels_init(void) {
     REG_N(EllipticPi);
     REG_B(BesselY, NDKB_BesselY);
     REG_B(Beta,    NDKB_Beta);
+    REG_B(FactorialPower, NDKB_FactorialPower);   /* FactorialPower[x, n] */
     REG_B(StruveH, NDKB_StruveH);   /* real z via sf_machine_struve_h; Compile[] too */
     REG_B(StruveL, NDKB_StruveL);   /* real z via sf_machine_struve_l; Compile[] too */
     REG_B(AngerJ,  NDKB_AngerJ);    /* sf_machine_anger_weber */
@@ -1546,6 +1566,7 @@ void ndkernels_init(void) {
     REG_B(SphericalHankelH1, NDKB_SphericalHankelH1); REG_B(SphericalHankelH2, NDKB_SphericalHankelH2);
     REG_N(EllipticTheta); REG_N(EllipticThetaPrime);   /* [a, u, q], a = 1..4 */
     REG_N(BetaRegularized);                            /* [z, a, b] and [z0, z1, a, b] */
+    REG_N(FactorialPower);                             /* FactorialPower[x, n, h] */
     REG_N(AppellF1); REG_N(AppellF2); REG_N(AppellF3); REG_N(AppellF4);
     REG_N(WeierstrassP); REG_N(WeierstrassPPrime);     /* [g2, g3, u] for Compile[]; the */
     REG_N(WeierstrassZeta); REG_N(WeierstrassSigma);   /* builtins thread buffers u     */
