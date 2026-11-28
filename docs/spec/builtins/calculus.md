@@ -3179,10 +3179,18 @@ monotonically down.
     antiderivative. The constant is read at the midpoint, screened numerically, and
     cross-checked against `NIntegrate` (a mis-detected constancy fails the check and
     declines, so no wrong answer). When the reflected sum is not constant but
-    **simpler** — `Simplify[h]` has strictly fewer transcendental kernels, all of
-    them `f`'s — the value is half the integral of `h`:
-    `Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}] = 1` (`h = Cos[x]`), likewise
-    cross-checked. The `x·g(x)`, `g`-invariant reflection (in the `"Beta"` file)
+    **simpler** — measured over the exponential field, so it does not depend on
+    how `Simplify` writes `h`: after `TrigToExp`, each `E^(c x + d)` with exact
+    complex-rational `c` is a point of a Q-lattice and every other kernel is
+    opaque; `h` is simpler when its opaque kernels are `f`'s, its lattice lies in
+    the span of `f`'s, and opaque count + lattice rank strictly drops — the value
+    is half the integral of `h`:
+    `Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}] = 1` (`h = Cos[x]`),
+    `Integrate[Cos[x]^4/(1 + E^(3 x)), {x, -Pi/2, Pi/2}] = 3 Pi/16` (`h =
+    Cos[x]^4`, which `Simplify` writes with `Cos[2 x]` and `Cos[4 x]`: rank 1
+    against `f`'s rank 2), `Integrate[x^2/(1 + 2^x), {x, -1, 1}] = 1/3`, likewise
+    cross-checked. A rearrangement of the same kernels (`1/(5 - 4 Cos[x]) +
+    1/(5 + 4 Cos[x])`, rank 1 both) is not simpler. The `x·g(x)`, `g`-invariant reflection (in the `"Beta"` file)
     belongs to the method and runs under `Method -> "King"` too. A pole the
     detector places inside `(a, b)` (including one inside an atomic head, `Tan[x]`)
     requires the convergence certificate, so `Integrate[Tan[x], {x, -2, 2}]`

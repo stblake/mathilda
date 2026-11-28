@@ -124,53 +124,131 @@ static bool king_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
 
 /* ---- the general averaging step ---------------------------------------- */
 
-/* The transcendental kernels of e in x: every x-dependent subterm that is not
- * built by the field operations -- not a Plus, a Times, or a Power with an
- * x-free exponent and a base other than E (so Cos[x], E^x, Log[1 + x],
- * 2^x are kernels; x, 1 + x^2, Sqrt[x] are not).  Collected without
- * duplicates into kv (owned copies; at most cap). Returns false on overflow. */
-static bool collect_kernels(const Expr* e, const Expr* x, Expr** kv, size_t* nk,
-                            size_t cap) {
-    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return true;
+/* ---- the simplicity measure -------------------------------------------- *
+ *
+ * "h is simpler than f" must not depend on how Simplify happens to write h.
+ * Cos[x]^4/(1 + E^(3 x)) on [-Pi/2, Pi/2] has h = Cos[x]^4, which Simplify
+ * writes (3 + 4 Cos[2 x] + Cos[4 x])/8: the kernels Cos[2 x], Cos[4 x] are not
+ * f's, so a comparison of kernel EXPRESSIONS reads h as no simpler, though
+ * the reflection cancelled the whole E^(3 x) dependence.  The measure is
+ * therefore taken over the exponential field, where multiple angles are
+ * powers of one generator:
+ *   - TrigToExp writes every trig / hyperbolic kernel as exponentials;
+ *   - an exponential E^(c x + d) with an exact complex-rational c is a
+ *     point (Re c, Im c) of a Q-lattice, and the exponential kernels of e
+ *     generate a field of transcendence degree rank(lattice) (E^(I x),
+ *     E^(2 I x), E^(-I x) span rank 1; E^(I x), E^(3 x) rank 2);
+ *   - every other x-dependent non-field node (Log[1 + x], 2^x, an exponent
+ *     that is not linear) is an opaque kernel, compared by equality.
+ * h is simpler iff its opaque kernels are f's, its lattice lies in f's span
+ * (rank of the union = rank of f's), and opaque count + rank strictly drops.
+ * A rearrangement of the same kernels (1/(5 - 4 Cos[x]) + 1/(5 + 4 Cos[x])
+ * = 10/(17 - 8 Cos[2 x]), rank 1 both) does not count, so the averaging step
+ * never takes over an integral the ordinary cascade closes directly, and the
+ * measure strictly decreases along a recursion. */
+
+#define KCAP 64
+typedef struct {
+    Expr*  opq[KCAP]; size_t no;    /* opaque kernels (owned)            */
+    Expr*  vec[KCAP]; size_t nv;    /* {Re c, Im c} lattice points (owned) */
+    bool   ok;
+} KMeasure;
+
+static void km_free(KMeasure* m) {
+    for (size_t i = 0; i < m->no; i++) expr_free(m->opq[i]);
+    for (size_t i = 0; i < m->nv; i++) expr_free(m->vec[i]);
+    m->no = m->nv = 0;
+}
+
+static bool is_rational_number(const Expr* e) {
+    return e && (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT ||
+                 (head_name_is(e, "Rational") && e->data.function.arg_count == 2));
+}
+
+/* E^u with u = c x + d, c an exact complex rational: the lattice point of c
+ * (owned List {Re c, Im c}), or NULL. */
+static Expr* exp_lattice_point(const Expr* u, const Expr* x) {
+    Expr* c = eval_take(mk_fn2("D", cp(u), cp(x)));
+    if (!c || contains_symbol(c, x)) { if (c) expr_free(c); return NULL; }
+    Expr* re = ev1("Re", cp(c));
+    Expr* im = ev1("Im", c);
+    if (!is_rational_number(re) || !is_rational_number(im) ||
+        (re->type == EXPR_INTEGER && re->data.integer == 0 &&
+         im->type == EXPR_INTEGER && im->data.integer == 0)) {
+        if (re) expr_free(re);
+        if (im) expr_free(im);
+        return NULL;
+    }
+    return mk_fn2("List", re, im);
+}
+
+static void km_walk(const Expr* e, const Expr* x, KMeasure* m) {
+    if (!m->ok || !e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return;
+    bool pow = head_name_is(e, "Power") && e->data.function.arg_count == 2;
+    if (pow && sym_is(e->data.function.args[0], "E")) {
+        Expr* v = exp_lattice_point(e->data.function.args[1], x);
+        if (v) {
+            if (m->nv >= KCAP) { expr_free(v); m->ok = false; return; }
+            m->vec[m->nv++] = v;
+            return;                            /* c x + d holds no kernel */
+        }
+    }
     bool field = head_name_is(e, "Plus") || head_name_is(e, "Times") ||
-                 (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
-                  !contains_symbol(e->data.function.args[1], x) &&
+                 (pow && !contains_symbol(e->data.function.args[1], x) &&
                   !sym_is(e->data.function.args[0], "E"));
     if (!field) {
         bool seen = false;
-        for (size_t i = 0; i < *nk && !seen; i++) seen = expr_eq(kv[i], (Expr*)e);
+        for (size_t i = 0; i < m->no && !seen; i++) seen = expr_eq(m->opq[i], (Expr*)e);
         if (!seen) {
-            if (*nk >= cap) return false;
-            kv[(*nk)++] = cp(e);
+            if (m->no >= KCAP) { m->ok = false; return; }
+            m->opq[m->no++] = cp(e);
         }
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!collect_kernels(e->data.function.args[i], x, kv, nk, cap)) return false;
-    return true;
+        km_walk(e->data.function.args[i], x, m);
 }
 
-/* h is simpler than f: its transcendental kernels are a PROPER subset of f's
- * -- the reflection cancelled a whole kernel (E^x in Cos[x]/(1 + E^x), whose
- * reflected sum is Cos[x]).  A structural, Simplify-independent measure: a
- * rearrangement of the same kernels (1/(5 - 4 Cos[x]) + 1/(5 + 4 Cos[x]) =
- * 10/(17 - 8 Cos[2 x])) does not count, so the averaging step never takes over
- * an integral the ordinary cascade closes directly, and the measure strictly
- * decreases along a recursion. */
+static void km_of(const Expr* e, const Expr* x, KMeasure* m) {
+    m->no = m->nv = 0; m->ok = true;
+    Expr* t = ev1("TrigToExp", cp(e));
+    if (!t) { m->ok = false; return; }
+    km_walk(t, x, m);
+    expr_free(t);
+}
+
+/* Rank over Q of the lattice points vec[0..n) (with `extra`, when given). */
+static long lattice_rank(Expr* const* vec, size_t n, Expr* const* extra, size_t ne) {
+    if (n + ne == 0) return 0;
+    Expr** rows = malloc((n + ne) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) rows[i] = cp(vec[i]);
+    for (size_t i = 0; i < ne; i++) rows[n + i] = cp(extra[i]);
+    Expr* M = expr_new_function(expr_new_symbol("List"), rows, n + ne);
+    free(rows);
+    Expr* r = ev1("MatrixRank", M);
+    long k = (r && r->type == EXPR_INTEGER) ? (long)r->data.integer : -1;
+    if (r) expr_free(r);
+    return k;
+}
+
 static bool kernels_shrink(const Expr* h, const Expr* f, const Expr* x) {
-    enum { KCAP = 64 };
-    Expr* kf[KCAP]; Expr* kh[KCAP];
-    size_t nf = 0, nh = 0;
-    bool ok = collect_kernels(f, x, kf, &nf, KCAP) &&
-              collect_kernels(h, x, kh, &nh, KCAP);
-    bool subset = ok && nh < nf;
-    for (size_t i = 0; i < nh && subset; i++) {
+    KMeasure mf, mh;
+    km_of(f, x, &mf);
+    km_of(h, x, &mh);
+    bool shrink = mf.ok && mh.ok;
+    for (size_t i = 0; i < mh.no && shrink; i++) {
         bool in = false;
-        for (size_t j = 0; j < nf && !in; j++) in = expr_eq(kh[i], kf[j]);
-        subset = in;
+        for (size_t j = 0; j < mf.no && !in; j++) in = expr_eq(mh.opq[i], mf.opq[j]);
+        shrink = in;
     }
-    for (size_t i = 0; i < nf; i++) expr_free(kf[i]);
-    for (size_t i = 0; i < nh; i++) expr_free(kh[i]);
-    return subset;
+    if (shrink) {
+        long rf = lattice_rank(mf.vec, mf.nv, NULL, 0);
+        long rh = lattice_rank(mh.vec, mh.nv, NULL, 0);
+        long ru = lattice_rank(mf.vec, mf.nv, mh.vec, mh.nv);
+        shrink = rf >= 0 && rh >= 0 && ru == rf &&
+                 (long)mh.no + rh < (long)mf.no + rf;
+    }
+    km_free(&mf); km_free(&mh);
+    return shrink;
 }
 
 /* Nesting depth of king_average: the averaged integrand is integrated by the
@@ -188,8 +266,10 @@ static int g_king_depth = 0;
  * when f's non-elementary part cancels against its reflection:
  * Cos[x]/(1 + E^x) on [-Pi/2, Pi/2] has h = Cos[x], so the integral is 1
  * though Cos[x]/(1 + E^x) has no elementary antiderivative.  "Simpler" is
- * kernels_shrink: Simplify[h] has strictly fewer transcendental kernels, all
- * of them f's -- the measure that guarantees the recursion terminates.  (The
+ * kernels_shrink: over the exponential field, h's kernels lie in the span of
+ * f's and are strictly fewer (opaque kernels + lattice rank), whatever form
+ * Simplify writes h in -- the measure that guarantees the recursion
+ * terminates.  (The
  * x g(x) shape, where the reflection lowers a polynomial degree instead, is
  * integrate_kingreflect_try's.)  The half integral of h is taken by the
  * ordinary definite cascade; its value is cross-checked against NIntegrate.

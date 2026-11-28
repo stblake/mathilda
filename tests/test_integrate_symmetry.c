@@ -197,12 +197,26 @@ static void test_piecewise_nested_and_family(void) {
     check_eq("Integrate[Clip[x, {0, 1}], {x, -1, 2}]", "3/2");
 }
 
+/* King's averaging over the exponential field: h = f(x) + f(a+b-x) is
+ * simpler when its kernels span less of the exponential lattice, however
+ * Simplify writes it (Cos[x]^4 comes back with Cos[2 x] and Cos[4 x]). */
+static void test_king_average_lattice(void) {
+    check_eq("Integrate[Cos[x]^4/(1 + E^(3 x)), {x, -Pi/2, Pi/2}]", "3/16 Pi");
+    check_eq("Integrate[Cos[x]^4/(1 + E^(3 x)), {x, -Pi/2, Pi/2}, Method -> \"King\"]", "3/16 Pi");
+    check_eq("Integrate[Sin[x]^2/(1 + E^x), {x, -Pi, Pi}]", "1/2 Pi");
+    check_eq("Integrate[x^2/(1 + 2^x), {x, -1, 1}]", "1/3");
+    check_eq("Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}]", "1");
+    /* a rearrangement of the same kernels is not simpler: the cascade owns it */
+    check_eq("Integrate[1/(5 - 4 Cos[x]), {x, 0, Pi}]", "1/3 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_convergence_certificate);
     TEST(test_periodic_shift);
     TEST(test_king_averaging);
+    TEST(test_king_average_lattice);
     TEST(test_piecewise_nested_and_family);
 
     TEST(test_unit_odd);

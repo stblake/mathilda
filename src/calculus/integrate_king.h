@@ -18,8 +18,10 @@
  * c (b-a)/2 fails the NIntegrate check and the stage declines -- so a mis-detected
  * constancy can never produce a wrong answer.
  *
- * When h is not constant but SIMPLER than f -- its transcendental kernels a
- * proper subset of f's, as for Cos[x]/(1 + E^x) on [-Pi/2, Pi/2], h = Cos[x] --
+ * When h is not constant but SIMPLER than f -- over the exponential field its
+ * kernels span a strictly smaller part of f's, as for Cos[x]/(1 + E^x) on
+ * [-Pi/2, Pi/2] (h = Cos[x]) and Cos[x]^4/(1 + E^(3 x)) (h = Cos[x]^4, which
+ * Simplify writes with Cos[2 x] and Cos[4 x]) --
  * the identity still pays: the value is half the ordinary definite integral of
  * Simplify[h] (king_average), cross-checked the same way.  The identity needs
  * f integrable: a pole the detector places inside (a, b) requires the
