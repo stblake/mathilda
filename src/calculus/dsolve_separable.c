@@ -101,6 +101,65 @@ static bool sep_chk_maybe_zero(const Expr* chk, const char* xvar, const char* Yn
     return true;                                                  /* small / non-numeric */
 }
 
+/* STRUCTURAL split: when F is literally a product whose every factor is free of
+ * x or free of Y, g = the Y-free factors and h = the x-free ones, with no
+ * sampling.  The sampled split in sep_find_split reconstructs g = F(x, Y0) and
+ * h = F(X0, Y)/F(X0, Y0), which leaves the sample's trig values as unreduced
+ * constants -- y' + Sin[2x] Csc[2y] == 0 (section 2.2.48-4725) splits into
+ * -Sin[2x] Csc[4] and Sin[4] Csc[2Y], the Csc[4] Sin[4] never cancels, and the
+ * explicit Solve inversion of the resulting relation fails.  The structural
+ * split gives the clean -Sin[2x] and Csc[2Y].  An empty side is the constant 1:
+ * an autonomous F(Y) is g = 1, h = F, not a sampled g = F(x, 2) (y' == Log[1 + y^2]
+ * split as g = Log[5] and carried a spurious Log[5] content through both
+ * integrals).  Returns true and fills *g / *h (owned) on success; a factor
+ * depending on both variables returns false with nothing allocated. */
+static bool sep_structural_split(const Expr* FY, const char* xvar, const char* Yname,
+                                 Expr** g_out, Expr** h_out) {
+    bool prod = head_is(FY, SYM_Times);
+    size_t nf = prod ? FY->data.function.arg_count : 1;
+    Expr** gx = malloc(nf * sizeof(Expr*)); size_t ngx = 0;
+    Expr** hy = malloc(nf * sizeof(Expr*)); size_t nhy = 0;
+    bool ok = true;
+    for (size_t i = 0; i < nf && ok; i++) {
+        const Expr* fi = prod ? FY->data.function.args[i] : FY;
+        if (!ds_contains(fi, Yname)) gx[ngx++] = expr_copy((Expr*)fi);
+        else if (!ds_contains(fi, xvar)) hy[nhy++] = expr_copy((Expr*)fi);
+        else ok = false;
+    }
+    ok = ok && (ngx > 0 || nhy > 0);
+    if (ok) {
+        *g_out = ngx ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), gx, ngx))
+                     : expr_new_integer(1);
+        *h_out = nhy ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), hy, nhy))
+                     : expr_new_integer(1);
+    } else {
+        for (size_t i = 0; i < ngx; i++) expr_free(gx[i]);
+        for (size_t i = 0; i < nhy; i++) expr_free(hy[i]);
+    }
+    free(gx); free(hy);
+    return ok;
+}
+
+/* Does e apply a circular or hyperbolic function to an argument depending on
+ * both x and Y -- the shape an addition theorem can split? */
+static bool sep_has_mixed_angle(const Expr* e, const char* xvar, const char* Yname) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
+        const char* n = h->data.symbol.name;
+        static const char* const* const T[] = {
+            &SYM_Sin, &SYM_Cos, &SYM_Tan, &SYM_Cot, &SYM_Sec, &SYM_Csc,
+            &SYM_Sinh, &SYM_Cosh, &SYM_Tanh, &SYM_Coth, &SYM_Sech, &SYM_Csch };
+        const Expr* a = e->data.function.args[0];
+        for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
+            if (n == *T[i] && ds_contains(a, xvar) && ds_contains(a, Yname)) return true;
+    }
+    if (sep_has_mixed_angle(h, xvar, Yname)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sep_has_mixed_angle(e->data.function.args[i], xvar, Yname)) return true;
+    return false;
+}
+
 /* Find a separation F(x,Y) = g(x) h(Y).  On success returns true and fills *g_out
  * / *h_out (owned by the caller) and *Yname_out (the interned dummy for y[x]).
  * The RHS F is solved for from P and copied out via *FY_out (also owned) so the
@@ -122,39 +181,25 @@ static bool sep_find_split(DSolveProblem* P, Expr** g_out, Expr** h_out,
 
     Expr* g = NULL; Expr* h = NULL;
 
-    /* STRUCTURAL split first: when F is literally a product whose every factor is
-     * free of x or free of Y, g = the Y-free factors and h = the x-free ones, with
-     * no sampling.  The sampled split below reconstructs g = F(x, Y0) and
-     * h = F(X0, Y)/F(X0, Y0), which leaves the sample's trig values as unreduced
-     * constants -- y' + Sin[2x] Csc[2y] == 0 (§2.2.48-4725) splits into
-     * -Sin[2x] Csc[4] and Sin[4] Csc[2Y], the Csc[4] Sin[4] never cancels, and the
-     * explicit Solve inversion of the resulting relation fails.  The structural
-     * split gives the clean -Sin[2x] and Csc[2Y].  (A factor depending on both
-     * variables leaves it to the sampling search, unchanged.) */
-    {
-        size_t nf = head_is(FY, SYM_Times) ? FY->data.function.arg_count : 1;
-        Expr** gx = malloc(nf * sizeof(Expr*)); size_t ngx = 0;
-        Expr** hy = malloc(nf * sizeof(Expr*)); size_t nhy = 0;
-        bool ok = true;
-        for (size_t i = 0; i < nf && ok; i++) {
-            Expr* fi = head_is(FY, SYM_Times) ? FY->data.function.args[i] : FY;
-            if (!ds_contains(fi, Yname)) gx[ngx++] = expr_copy(fi);
-            else if (!ds_contains(fi, xvar)) hy[nhy++] = expr_copy(fi);
-            else ok = false;
-        }
-        /* An empty side is the constant 1: an autonomous F(Y) is g = 1, h = F, not a
-         * sampled g = F(x, 2) (y' == Log[1 + y^2] split as g = Log[5] and carried a
-         * spurious Log[5] content through both integrals). */
-        if (ok && (ngx > 0 || nhy > 0)) {
-            g = ngx ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), gx, ngx))
-                    : expr_new_integer(1);
-            h = nhy ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), hy, nhy))
-                    : expr_new_integer(1);
-        } else {
-            for (size_t i = 0; i < ngx; i++) expr_free(gx[i]);
-            for (size_t i = 0; i < nhy; i++) expr_free(hy[i]);
-        }
-        free(gx); free(hy);
+    /* STRUCTURAL split first (see sep_structural_split).  When F is not literally
+     * a product but carries a circular or hyperbolic function of an argument that
+     * mixes x and Y, the product can be hidden behind an addition theorem:
+     * Cos[x - y]/(Sin[x] Sin[y]) - 1 is Cot[x] Cot[y], Sin[x - y]/(Cos[x] Sin[y]) + 1
+     * is Tan[x] Cot[y].  The addition theorems are identities, so the split of the
+     * normal form Factor[Together[TrigExpand[F]]] is a split of F itself, with no
+     * sampling.  Without it the sampled split below finds g = F(x, 2) and
+     * h = F(2, Y)/F(2, 2), whose integrals carry Cot[2], Csc[2] Sec[2], ... that
+     * never cancel; once Integrate could close the sampled 1/h (the TrigExpand
+     * denominator fix let Weierstrass's retry through) the explicit inversion of
+     * that relation failed and the implicit twin answered with the sampling
+     * artefacts, where the clean split gives -Log[Cos[y]] == Log[Sin[x]] + C[1] and
+     * the explicit ArcCos[C[1] Csc[x]]. */
+    sep_structural_split(FY, xvar, Yname, &g, &h);
+    if (!g && sep_has_mixed_angle(FY, xvar, Yname)) {
+        Expr* FE = eval_and_free(ds_call1(SYM_Factor, ds_call1(SYM_Together,
+                                  ds_call1(SYM_TrigExpand, expr_copy(FY)))));
+        sep_structural_split(FE, xvar, Yname, &g, &h);
+        expr_free(FE);
     }
 
     static const int samples[] = { 2, 3, 5, 7, -2, -3 };
@@ -223,7 +268,11 @@ static bool sep_find_split(DSolveProblem* P, Expr** g_out, Expr** h_out,
  * rewrite (TrigExpand before sampling) was built, measured against this, and
  * DISCARDED — it was faster on these three (0.08 s) but claimed them for Separable's
  * implicit twin, whose answer carries the sampling artefact `Cot[2]` and is an
- * implicit relation where Mathematica and Linearizable give the explicit ArcCos.
+ * implicit relation where Linearizable gives the explicit ArcCos.  (Those three
+ * records no longer reach the sampled split at all: the addition-theorem
+ * structural split in sep_find_split reads Cot[x] Cot[y] off TrigExpand[F] with
+ * no sample constants, and the explicit ArcCos follows in ~0.03 s.  The budget
+ * stays, for every integrand that no exact split reaches.)
  *
  * It is ONE DEADLINE PER TOP-LEVEL SOLVE, shared by the explicit entry and the
  * implicit twin, and not a budget per integral — which is the difference between a

@@ -33,9 +33,14 @@
  *   F4  the answers are the GOOD ones.  The whole reason the rewrite was discarded is
  *       that it claimed these records for Separable's implicit twin, whose relation
  *       carries the sampling artefact `Cot[2]`, where the cascade left to itself
- *       returns the explicit `ArcCos[C[1] Csc[x]]` that Mathematica gives.  So this
- *       family asserts the answer is explicit, and verifies it numerically against
- *       the ORIGINAL equation.
+ *       returns the explicit `ArcCos[C[1] Csc[x]]`.  So this family asserts the
+ *       answer is explicit, and verifies it numerically against the ORIGINAL
+ *       equation.  It caught exactly that regression at v0.6788: once TrigExpand
+ *       expanded denominators, Integrate closed the SAMPLED 1/h, the explicit
+ *       inversion failed, and the implicit twin answered with Cot[2], Csc[2] Sec[2]
+ *       coefficients.  The fix is that Separable no longer samples these: its
+ *       structural split is retried on Factor[Together[TrigExpand[F]]], where the
+ *       addition theorems show F = Cot[x] Cot[y] exactly (F6 below).
  *
  *   F5  the shapes the converter repair produced — ordinary constant-coefficient and
  *       autonomous-quadrature equations.  Before the repair the corpus asked for
@@ -156,8 +161,42 @@ static void t_m63_budget_is_general(void) {
     ASSERT_MSG(t < 16.0, "Separable did not decide the multiple-angle sibling: %.2f s", t);
 
     /* The reduced form is solvable, which is what makes the above a budget problem
-     * and not a capability problem. */
+     * and not a capability problem.  (Since the addition-theorem split, F6, the
+     * compound form is solved too: TrigExpand shows it is Cot[x] Cot[2 y].) */
     ASSERT_TRUE("Head[DSolve[y'[x] == Cot[x] Cot[2 y[x]], y, x]] === List");
+}
+
+/* ---------------------------------------------------------------------------
+ * F6 — the addition-theorem split: a product hidden behind a compound argument.
+ *
+ * DSolve`Separable retries its structural split on Factor[Together[TrigExpand[F]]]
+ * when F has a circular or hyperbolic function of an argument mixing x and y.  The
+ * addition theorems are identities, so the split is exact and carries none of the
+ * sample constants (Cot[2], Csc[2] Sec[2], Tan[2]) that the sampled split leaves in
+ * both integrals -- which is the regression's signature, so it is asserted absent.
+ * Neighbours beyond the four shapes: a hyperbolic one, a sum-to-product one, and
+ * the multiple-angle sibling of F2.
+ * ------------------------------------------------------------------------- */
+static void t_m63_addition_theorem_split(void) {
+    char q[900];
+    for (size_t i = 0; i < N_MIXED; i++) {
+        snprintf(q, sizeof q,
+                 "Module[{s = DSolve`Separable[y'[x] == %s, y, x]}, Head[s] === List && "
+                 "FreeQ[s, Cot[2] | Csc[2] | Sec[2] | Tan[2] | Sin[2] | Cos[2]]]",
+                 MIXED_ANGLE[i]);
+        ASSERT_TRUE(q);
+    }
+    /* Sinh[x + y]/(Cosh[x] Sinh[y]) - 1 == Tanh[x] Coth[y]: explicit, and it verifies. */
+    ASSERT_TRUE("Module[{f = Sinh[x + y[x]]/(Cosh[x] Sinh[y[x]]) - 1, s}, "
+                "s = DSolve`Separable[y'[x] == f, y, x]; "
+                "Head[s] === List && AllTrue[s, Head[#[[1, 2]]] === Function &] && "
+                "Abs[N[((y'[x] - f) /. s[[1]]) /. C[1] -> 13/10 /. x -> 11/10]] < 10^-7]");
+    /* Sin[x + y] + Sin[x - y] == 2 Sin[x] Cos[y]: closes, no unevaluated integral. */
+    ASSERT_TRUE("Module[{s = DSolve`Separable[y'[x] == Sin[x + y[x]] + Sin[x - y[x]], y, x]}, "
+                "Head[s] === List && FreeQ[s, Integrate]]");
+    /* The F2 control, Cot[x] Cot[2 y] in disguise, now closes with no sample constant. */
+    ASSERT_TRUE("Module[{s = DSolve[y'[x] == Cos[x - 2 y[x]]/(Sin[x] Sin[2 y[x]]) - 1, y, x]}, "
+                "Head[s] === List && FreeQ[s, Integrate | Cot[2] | Csc[2] | Tan[2]]]");
 }
 
 /* ---------------------------------------------------------------------------
@@ -192,7 +231,7 @@ static void t_m63_separable_controls(void) {
  * This family is the discarded rewrite's epitaph.  Letting Separable claim these
  * records (which a TrigExpand-before-sampling rewrite does, in 0.08 s) produces an
  * implicit relation carrying the sampling artefact `Cot[2]`; letting the cascade
- * reach `DSolve`Linearizable` produces the ArcCos form Mathematica gives.  Faster was
+ * reach `DSolve`Linearizable` produces the explicit ArcCos form.  Faster was
  * not better, so the shape of the answer is asserted, not just its existence.
  * ------------------------------------------------------------------------- */
 static void t_m63_answers_are_explicit(void) {
@@ -288,6 +327,7 @@ int main(void) {
     TEST(t_m63_budget_is_general);
     TEST(t_m63_separable_controls);
     TEST(t_m63_answers_are_explicit);
+    TEST(t_m63_addition_theorem_split);
     TEST(t_m63_repaired_record_shapes);
 
     printf("All DSolve M63 stress tests passed.\n");
