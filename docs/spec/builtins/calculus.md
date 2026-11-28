@@ -1096,7 +1096,10 @@ form found stays unevaluated, as in Mathematica. A backstop in the dispatcher tu
 any such answer from an automatic call into "unevaluated" (it never substitutes a
 different answer). A nested `DSolve` -- a method's speculative sub-solve -- runs as
 a muted probe region: its diagnostics (`Solve::nongen`, `Integrate::nonelem`) are
-neither printed nor seen by an enclosing `Check[]`.
+neither printed nor seen by an enclosing `Check[]`. So is the `Solve` that fits the
+generated constants to the conditions: inverting `ArcCos[C[1] ...] == Pi/4` for
+`C[1]` raises `Solve::ifun` inside it, and `Check[DSolve[{y'[x] == 1 - Sin[x + y[x]]/
+(Sin[y[x]] Cos[x]), y[Pi/4] == Pi/4}, y, x], $Failed]` returns the solution.
 
 Answers are returned with two unconditional identities collapsed when a method
 leaves them split across a sum: `c Cos[u]^2 + c Sin[u]^2 → c` and

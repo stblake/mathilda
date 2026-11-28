@@ -268,9 +268,12 @@ static void t_m63_answers_are_explicit(void) {
     }
 
     /* The IVP member (§2.2.36-3527's shape): the constant is fitted, so no C[k]
-     * survives, and the condition holds. */
-    ASSERT_TRUE("Module[{s = DSolve[{y'[x] == 1 - Sin[x + y[x]]/(Sin[y[x]] Cos[x]), "
-                "y[Pi/4] == Pi/4}, y, x]}, "
+     * survives, and the condition holds.  Under Check: the Solve that fits the
+     * constant inverts ArcCos, and its Solve::ifun is DSolve's own bookkeeping --
+     * the general solution, found by the same inversion, is silent -- so it must
+     * neither print nor fail an enclosing Check[]. */
+    ASSERT_TRUE("Module[{s = Check[DSolve[{y'[x] == 1 - Sin[x + y[x]]/(Sin[y[x]] Cos[x]), "
+                "y[Pi/4] == Pi/4}, y, x], $Failed]}, "
                 "Head[s] === List && Cases[s, C[_], Infinity] === {} && "
                 "Abs[N[(y[Pi/4] /. s[[1]]) - Pi/4]] < 10^-7]");
 }

@@ -417,6 +417,13 @@ bool ds_is_rational_in(const Expr* e, const char* xvar);
 Expr* ds_d(Expr* e, Expr* v);
 Expr* ds_integrate(Expr* e, Expr* v);
 Expr* ds_solve(Expr* eq, Expr* v);
+/* ds_solve as an internal probe: the Solve that fits the generated constants to
+ * the conditions (Solve[ArcCos[C[1] Sqrt[2]] == Pi/4, C[1]]) is DSolve's own
+ * bookkeeping, so its advisories -- Solve::ifun on that inversion, ::nongen on
+ * a parametric one -- are neither printed nor seen by an enclosing Check[]; the
+ * user's DSolve reports its own outcome (a missing branch, an unfitted
+ * constant) itself.  Args consumed, result owned. */
+Expr* ds_solve_quiet(Expr* eq, Expr* v);
 
 /* ReplaceAll[body, from -> to], evaluated; body/from/to consumed. */
 Expr* ds_subst(Expr* body, Expr* from, Expr* to);

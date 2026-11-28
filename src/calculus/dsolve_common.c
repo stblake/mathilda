@@ -49,6 +49,14 @@ Expr* ds_integrate(Expr* e, Expr* v) {
     return ds_sym_consts(eval_and_free(ds_call2(SYM_Integrate, e, v)), false);
 }
 Expr* ds_solve(Expr* eq, Expr* v)    { return eval_and_free(ds_call2(SYM_Solve, eq, v)); }
+Expr* ds_solve_quiet(Expr* eq, Expr* v) {
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* r = ds_solve(eq, v);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return r;
+}
 
 Expr* ds_subst(Expr* body, Expr* from, Expr* to) {
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ from, to }, 2);
@@ -1872,7 +1880,7 @@ static Expr* ds_fit_sequential(const DSolveProblem* P, const Expr* body,
 
         size_t before = npar;
         for (size_t k = 0; k < npar; k++) {
-            Expr* sol = ds_solve(expr_copy(eq), expr_copy(params[k]));
+            Expr* sol = ds_solve_quiet(expr_copy(eq), expr_copy(params[k]));
             bool took = false;
             if (sol && head_is(sol, SYM_List) && sol->data.function.arg_count > 0
                 && head_is(sol->data.function.args[0], SYM_List)) {
@@ -2372,14 +2380,14 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
     bool scalar_fit = (neq == 1 && npar == 1);
     Expr* solres;
     if (scalar_fit) {
-        solres = ds_solve(eqs[0], params[0]);
+        solres = ds_solve_quiet(eqs[0], params[0]);
         free(eqs); free(params);
     } else {
         Expr* eqlist = expr_new_function(expr_new_symbol(SYM_List), eqs, neq);
         free(eqs);
         Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), params, npar);
         free(params);
-        solres = ds_solve(eqlist, varlist);
+        solres = ds_solve_quiet(eqlist, varlist);
     }
     Expr* fitted = NULL;
     bool inconsistent = false;
@@ -4089,7 +4097,7 @@ void dsolve_fit_system(const DSolveProblem* P, Expr** bodies, bool* no_solution)
     }
     Expr* eqlist = expr_new_function(expr_new_symbol(SYM_List), eqs, neq); free(eqs);
     Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), params, npar); free(params);
-    Expr* solres = ds_solve(eqlist, varlist);
+    Expr* solres = ds_solve_quiet(eqlist, varlist);
     if (solres && head_is(solres, SYM_List)) {
         if (solres->data.function.arg_count == 0) {
             if (no_solution) *no_solution = true;   /* over-determined: no solution */
