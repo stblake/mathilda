@@ -80,7 +80,7 @@ half-integer series that needs the digamma function to telescope:
 
 ```mathematica
 In[1]:= Sum[1/(k*(2*k + 1)), {k, 1, Infinity}]
-Out[1]= 2 - 2 Log[2]
+Out[1]= 2 - Log[4]
 ```
 
 A higher-order telescoping example combines partial fractions with the Basel

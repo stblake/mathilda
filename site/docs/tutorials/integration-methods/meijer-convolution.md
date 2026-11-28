@@ -12,7 +12,7 @@ of a power of \(x\) times **two** kernels. Each kernel is one of
 
 ```mathematica
 In[1]:= Integrate[x^2 BesselK[0, x] BesselK[1, 2 x], {x, 0, Infinity}, Method -> "MeijerConvolution"]
-Out[1]= 1/18 (-3 + 8 Log[2])
+Out[1]= -1/6 + 4/9 Log[2]
 
 In[2]:= Integrate[BesselJ[1, x] BesselY[1, 3 x], {x, 0, Infinity}, Method -> "MeijerConvolution"]
 Out[2]= 0
@@ -202,7 +202,7 @@ There are three outcomes:
 
 ```mathematica
 In[11]:= Integrate[x^(s - 1) Exp[-x] Cos[x], {x, 0, Infinity}, Method -> "MeijerConvolution"]
-Out[11]= ConditionalExpression[2^(-1 + s) MeijerG[{{1/2 - 1/2 s, 1 - 1/2 s}, {}}, {{0}, {1/2}}, 1], s > 0]
+Out[11]= ConditionalExpression[2^(-1 + s) MeijerG[{{1/2 - 1/2 s, 1 - 1/2 s}, {}}, {{0}, {1/2}}, 1], Re[s] > 0]
 
 In[12]:= Integrate[x^(s - 1) Exp[-x] Cos[x], {x, 0, Infinity}, Assumptions -> s > 0, Method -> "MeijerConvolution"]
 Out[12]= 2^(-1 + s) MeijerG[{{1/2 - 1/2 s, 1 - 1/2 s}, {}}, {{0}, {1/2}}, 1]
@@ -217,12 +217,15 @@ reach that form for a symbolic \(s\).
 No numeric quadrature is used at any point. Convergence is proved from the
 asymptotics or not claimed at all.
 
-!!! note "Supply the signs of the scales"
-    The convergence test uses the kernels' rates and frequencies. It does not
-    check the sign of a Bessel scale \(b\) in \(J_\nu(bx)\). For non-integer
-    \(\nu\), \(J_\nu(-x)\neq\pm J_\nu(x)\), and the \(G\) form assumes \(b>0\).
-    So give `Assumptions -> b > 0` (or a positive numeric scale) whenever a
-    Bessel order is not an integer.
+!!! note "Signs and phases of the scales"
+    For non-integer \(\nu\), \(J_\nu(-x)\neq\pm J_\nu(x)\), and the \(G\) form
+    holds for \(b>0\). A kernel with a negative or complex scale is
+    phase-corrected first (\(J_\nu(bx)=(b/|b|)^\nu J_\nu(|b|x)\) for a real
+    \(b\)), and a complex scale's growth enters the shared convergence
+    certificate. So `Integrate[BesselJ[1/3, -x] Exp[-x], {x, 0, Infinity}]`
+    has the complex value \(0.26355 + 0.456482\,i\), which `NIntegrate`
+    confirms. A symbolic scale of unknown sign still needs
+    `Assumptions -> b > 0`.
 
 ---
 
@@ -291,7 +294,7 @@ In[19]:= Integrate[Sin[x] Cos[2 x]/x, {x, 0, Infinity}, Method -> "MeijerConvolu
 Out[19]= 0
 
 In[20]:= r1 = Integrate[BesselJ[0, a x] Sin[b x]/x, {x, 0, Infinity}, Assumptions -> a > 0 && b > 0, Method -> "MeijerConvolution"]
-Out[20]= Piecewise[{{1/2 Sqrt[Pi] MeijerG[{{1}, {1}}, {{1/2}, {0}}, b^2/a^2], b^2/a^2 < 1}, {1/2 Sqrt[Pi] MeijerG[{{1/2}, {1}}, {{0}, {0}}, a^2/b^2], b^2/a^2 > 1}}, 1/2 Pi]
+Out[20]= Piecewise[{{ArcSin[b/a], b^2/a^2 < 1}, {1/2 Pi, b^2/a^2 > 1}}, 1/2 Pi]
 
 In[21]:= N[r1 /. {a -> 2, b -> 1}] - N[ArcSin[1/2]]
 Out[21]= 0.0
@@ -300,8 +303,9 @@ In[22]:= Integrate[Sin[a x] Sin[b x]/x^2, {x, 0, Infinity}, Assumptions -> 0 < a
 Out[22]= Piecewise[{{1/2 a Pi, b^2/a^2 > 1}}, 1/2 b Pi]
 ```
 
-In `In[20]` the two arms are \(\arcsin(b/a)\) and \(\pi/2\). The first stays
-as an unreduced \(G\), as `In[21]` confirms numerically. The default
+In `In[20]` the two arms are \(\arcsin(b/a)\) and \(\pi/2\). The evaluator
+reduces the first arm's \(G\) to \(\arcsin(b/a)\), and `In[21]` confirms it
+numerically. The default
 \(\pi/2\) is the separately integrated value at \(a=b\). In `In[22]` the
 assumption \(a\le b\) already rules out \(q<1\), so only one arm survives. The
 default \(\tfrac{b\pi}{2}\) is the boundary value, which equals
@@ -347,7 +351,7 @@ In[28]:= Integrate[Sin[a x]/(x^2 - b^2), {x, 0, Infinity}, Assumptions -> a > 0 
 Out[28]= Integrate[Sin[a x]/(-b^2 + x^2), {x, 0, Infinity}, Assumptions -> a > 0 && b > 0, Method -> "MeijerConvolution"]
 
 In[29]:= Integrate[BesselK[0, x]^2, {x, 0, Infinity}, Method -> "MeijerConvolution"]
-Out[29]= Integrate[BesselK[0, x]^2, {x, 0, Infinity}, Method -> "MeijerConvolution"]
+Out[29]= 1/4 Pi^2
 
 In[30]:= Integrate[BesselJ[0, x]^3, {x, 0, Infinity}, Method -> "MeijerConvolution"]
 Out[30]= Integrate[BesselJ[0, x]^3, {x, 0, Infinity}, Method -> "MeijerConvolution"]
@@ -365,23 +369,22 @@ The first two declines are **proofs of divergence**:
 - \(J_0(x)\sin x\) at equal frequency has an \(x^{-1/2}\) non-oscillating
   part.
 
-In both, the convergence condition reduces to `False`. The others are outside
-the stage's scope:
+In both, the convergence condition reduces to `False`. `In[29]` closes: a
+power of a kernel is split into equal factors, \(K_0(x)^2 = K_0(x)\,K_0(x)\),
+the \(b_1=b_2\) case of `In[17]`, and the value is \(\pi^2/4\). The others are
+outside the stage's scope:
 
 - **Real poles.** For \((x^2-b^2)^{-1}\), the side condition
   \(\operatorname{Re}(-b^2)>0\) is refuted.
-- **A squared kernel.** `Split` keeps `BesselK[0, x]^2` as one factor, which
-  `Kernel2` does not recognise. \(K_0(x)K_0(2x)\) (`In[17]`) closes, but
-  \(K_0(x)^2\) does not.
-- **Three kernels**, or **one kernel**.
+- **Three kernels**, or **one kernel**. \(J_0(x)^3\) is three kernels.
 - **A finite range.**
 
-!!! note "Squares are a real gap"
+!!! note "Squares of a kernel"
     \(\int_0^\infty K_0^2 = \pi^2/4\) and \(\int_0^\infty x^3K_0^2=\tfrac13\)
     are both within the theorem: they are the \(b_1=b_2\) case of `In[17]`.
-    The automatic cascade still gets the first from an earlier stage (§8). The
-    limit is in `Split`, which does not expand `K^2` into `K·K`. The
-    mathematics allows it.
+    `Split` expands a kernel squared into two equal factors, so both close
+    under the pinned method. A higher power is more than two kernels and
+    declines.
 
 ---
 
@@ -454,16 +457,14 @@ Newton–Leibniz would need limits at infinity of \(G\)-functions.
   divergence declines.
 - **Declines.**
     - other ranges;
-    - not exactly two kernels;
-    - a power of a kernel;
+    - not exactly two kernels (a kernel squared counts as two);
     - shifted arguments \(b x + c\);
     - a refuted convergence or side condition;
     - a \(G\) that evaluates to `Indeterminate` or `ComplexInfinity`.
 - **Known limits.**
-    - squared kernels, as above;
     - no \(I_\nu\) kernel and no Airy kernel;
-    - some reduced forms stay as `MeijerG` (`In[20]`, `In[11]`);
-    - the sign of a Bessel scale is not checked (see the note in §4).
+    - some reduced forms stay as `MeijerG` (`In[11]`);
+    - a symbolic Bessel scale of unknown sign (see the note in §4).
 
 ---
 

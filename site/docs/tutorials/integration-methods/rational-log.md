@@ -208,9 +208,10 @@ Out[9]= 1/(1 + x)^2 - 1/(1 + x) + 1/(2 + x)
 `ratlog_term` accepts a term only if it is \(c\cdot(\mathrm{base})^{-p}\), where:
 
 - \(c\) is free of \(x\) and \(p \ge 1\) is a literal integer;
-- `D[base, x]` simplifies to exactly `1`, so the base is \(x + a\) with **unit
-  slope**;
-- \(a = \mathrm{base} - x\) is free of \(x\) and is *proved* positive by
+- `D[base, x]` simplifies to a nonzero \(\alpha\) free of \(x\), so the base is
+  linear, \(\alpha x + \beta\). It is normalised to
+  \(\alpha^{-p}(x + a)^{-p}\) with **unit slope**, \(a = \beta/\alpha\);
+- \(a\) is free of \(x\) and is *proved* positive by
   `prove_pos`. This tries `Simplify[a > 0, assumptions]` first, then the
   module's interval-arithmetic prover over the `Assumptions`.
 
@@ -378,17 +379,18 @@ Out[33]= Integrate[Log[x]/((a + x) (b + x)), {x, 0, Infinity}, Method -> "Ration
 The reasons, in order:
 
 - `In[30]` has complex poles. `Apart` over \(\mathbb{Q}\) leaves the quadratic,
-  which fails the unit-slope test.
+  which fails the linearity test.
 - `In[31]` has a pole at \(x = 1\) on the path of integration. Such an integral
   only exists as a principal value.
 - `In[32]` has a pole at the origin (\(a = 0\)), where the integral diverges.
 - `In[33]` has unknown signs for \(a, b\), so the method cannot prove \(a > 0\).
 
-Shape tests also decline integrals that are in principle in range:
+Shape tests decline some integrals that are in principle in range. A linear
+factor with a slope other than 1 is not one of them any more:
 
 ```mathematica
 In[34]:= Integrate[Log[x]/((2 x + 1) (x + 2)), {x, 0, Infinity}, Method -> "RationalLog"]
-Out[34]= Integrate[Log[x]/((2 + x) (1 + 2 x)), {x, 0, Infinity}, Method -> "RationalLog"]
+Out[34]= 0
 
 In[35]:= Integrate[Log[2 x]/((x + 1) (x + 2)), {x, 0, Infinity}, Method -> "RationalLog"]
 Out[35]= Integrate[Log[2 x]/((1 + x) (2 + x)), {x, 0, Infinity}, Method -> "RationalLog"]
@@ -397,10 +399,11 @@ In[36]:= Integrate[Log[x]/(x + 1)^2, {x, 1, Infinity}, Method -> "RationalLog"]
 Out[36]= Integrate[Log[x]/(1 + x)^2, {x, 1, Infinity}, Method -> "RationalLog"]
 ```
 
-- `In[34]`: the term \(\tfrac{4}{3}(2x+1)^{-1}\) has slope 2, and `ratlog_term`
-  does not normalise it to \(\tfrac{2}{3}(x+\tfrac12)^{-1}\). The same happens
-  to \((x + \tfrac12)(x+2)\), because `Together` rewrites it with the factor
-  \(1 + 2x\).
+- `In[34]` closes: the term \(\tfrac{4}{3}(2x+1)^{-1}\) has slope 2, and
+  `ratlog_term` normalises \((\alpha x+\beta)^{-p}\) to
+  \(\alpha^{-p}(x+\beta/\alpha)^{-p}\), here \(\tfrac{2}{3}(x+\tfrac12)^{-1}\). The
+  value is \(0\), as the substitution \(x\mapsto1/x\) shows: it maps the
+  integrand to its negative.
 - `In[35]`: the log is not of the bare variable. Expanding
   \(\log 2x = \log 2 + \log x\) by hand brings it into range.
 - `In[36]`: the interval is not \([0,\infty)\).
@@ -487,9 +490,8 @@ In[46]:= Integrate[Log[x]/(1 + x), {x, 0, 1}, Method -> "SeriesExpansion"]
 Out[46]= -1/12 Pi^2
 ```
 
-- `In[42]` is the slope-2 case that `RationalLog` declines. The cascade closes
-  it, and the answer \(0\) is the inversion symmetry of §4.1 again, since
-  \(ab = 1\).
+- `In[42]` is the slope-2 case of `In[34]`. The answer \(0\) is the inversion
+  symmetry of §4.1 again, since \(ab = 1\).
 - `In[43]` and `In[44]` have complex poles. Under `Automatic` they are closed
   ahead of this method, by the residue stage or by `integrate_mellin_logpow_try`,
   the \(x^{c-1}\log^k x/(1 \pm x^d)\) stage. The latter differentiates the closed forms
@@ -519,25 +521,23 @@ resume. The cost is one `Together`, one `Apart`, a series coefficient of a
 closed-form \(M(s)\), and a `FullSimplify`. The only gates are the structural
 ones of §3: the interval must be exactly \([0, \infty)\), there must be a single
 `Log[x]^n` weight with literal \(n \ge 1\), every partial fraction must be
-\(c(x+a)^{-p}\) with unit slope, and each \(a\) must be proved positive.
+\(c(\alpha x+\beta)^{-p}\), and each \(a=\beta/\alpha\) must be proved positive.
 
 **What it declines.** Complex or positive-real poles, a pole at the origin,
-unproved signs of the pole positions, non-unit-slope linear factors, any second
+unproved signs of the pole positions, a divergent integral (with
+`Integrate::idiv`), any second
 logarithm or non-rational factor, a symbolic log power, any other interval, and
 every indefinite integral.
 
 **Known limits.**
 
-- The method **does not check decay at infinity**. The theorem of §1 needs
-  \(R = O(x^{-2})\), so \(\deg(\text{denominator}) \ge \deg(\text{numerator}) + 2\).
-  `ratlog_term` rejects a polynomial part, but it does not reject a proper \(R\)
-  that decays only like \(1/x\) (for example \(1/(x+1)\), or
-  \(x/((x+1)(x+2))\)). For such an \(R\), the integral \(\int_0^\infty R\log^n x\)
-  diverges, and the series coefficient returns the value of the analytic
-  continuation, which is a finite number that is *not* the integral. Check the
-  degree condition yourself before you trust a pinned answer.
-- Only the unit-slope form \(x + a\) is recognised. Write \((2x+1)\) as
-  \(2(x + \tfrac12)\) to bring it into range.
+- The theorem of §1 needs \(R = O(x^{-2})\). For a proper \(R\) that decays only
+  like \(1/x\) (for example \(1/(x+1)\), or \(x/((x+1)(x+2))\)), the series
+  coefficient would return the value of the analytic continuation, a finite
+  number that is *not* the integral. The method therefore proves convergence
+  first with the shared convergence certificate
+  (``Integrate`ConvergenceCertificate``), and on a proved divergence emits
+  `Integrate::idiv` and declines.
 - Answers are generic in the parameters: coincident poles (\(a = b\)) need a
   limit.
 - There is no `ConditionalExpression` output. Supply `Assumptions` that make

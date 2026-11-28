@@ -127,10 +127,10 @@ In[4]:= Integrate`IntegralRepresentation[Exp[-p x] BesselJ[0, q x], {x, 0, Infin
 Out[4]= Integrate`IntegralRepresentation[BesselJ[0, q x]/E^(p x), {x, 0, Infinity}]
 
 In[5]:= Integrate`IntegralRepresentation[Exp[-p x] BesselJ[0, q x], {x, 0, Infinity}, Assumptions -> p > 0]
-Out[5]= 1/Sqrt[p^2 + q^2]
+Out[5]= ConditionalExpression[1/Sqrt[p^2 + q^2], p > Im[q] && p + Im[q] > 0]
 
 In[6]:= Integrate[Exp[-p x] BesselJ[nu, q x], {x, 0, Infinity}, Method -> "IntegralRepresentation", Assumptions -> p > 0 && q > 0]
-Out[6]= (-p + Sqrt[p^2 + q^2])^nu/(q^nu Sqrt[p^2 + q^2])
+Out[6]= ConditionalExpression[(-p + Sqrt[p^2 + q^2])^nu/(q^nu Sqrt[p^2 + q^2]), Re[nu] > -1]
 
 In[7]:= Integrate[Exp[-2 x] BesselJ[0, 3 x], {x, 0, Infinity}, Method -> "IntegralRepresentation"]
 Out[7]= 1/Sqrt[13]
@@ -139,7 +139,12 @@ In[8]:= Integrate[Exp[-x] BesselJ[2, x], {x, 0, Infinity}, Method -> "IntegralRe
 Out[8]= -2 + 3/Sqrt[2]
 ```
 
-`In[4]` declines: without assumptions \(p > 0\) is undecided. `Out[8]` is
+`In[4]` declines: without assumptions \(p > 0\) is undecided. Convergence is
+proved by the shared convergence certificate, and what it cannot discharge from
+the assumptions is returned as a `ConditionalExpression`. In `In[5]` \(q\) may
+be complex, and the growth of \(J_0(qx)\sim e^{|\operatorname{Im}q|\,x}\) gives
+\(p > |\operatorname{Im} q|\). In `In[6]` the condition at \(x=0\),
+\(J_\nu(qx)\sim x^\nu\), gives \(\operatorname{Re}\nu > -1\). `Out[8]` is
 \((\sqrt2 - 1)^2/\sqrt2\).
 
 ### Weber–Schafheitlin
@@ -318,8 +323,9 @@ stage, the complete-elliptic trigonometric recogniser), the pinned method runs t
 recogniser alone. Newton–Leibniz is explicitly excluded for it.
 
 **Stage.** This is a definite-only mechanism, so it has no indefinite cascade label.
-In the definite cascade it is the slot just before `MeijerConvolution`. It is skipped
-when the integrand contains an undefined function (`has_undef`).
+In the definite cascade it is the slot just before `MeijerConvolution`. Under
+`Automatic` it is skipped when the integrand contains an undefined function
+(`has_undef`); a pinned method still runs.
 
 !!! note "On an indefinite integral"
     `Integrate[f, x, Method -> "IntegralRepresentation"]` is not left unevaluated.
@@ -338,13 +344,11 @@ the Weber–Schafheitlin pair at an undecided or equal \(a, b\); Bessel orders o
 
 **Known limits.**
 
-- The Laplace–Bessel recogniser does **not** check the convergence condition
-  \(\operatorname{Re}\nu > -1\) at \(x = 0\). With a symbolic \(\nu\) and no
-  assumption on it, `In[6]` returns the formula without that condition. With an
-  explicit \(\nu < -1\) that is not an integer, the integral diverges, but a finite
-  value is returned. Integer orders are safe, because `BesselJ[-n, x]` evaluates to
-  \((-1)^n J_n(x)\) first. Half-integer orders are safe too, because they evaluate to
-  elementary functions that the recogniser does not match.
+- The Laplace–Bessel identity needs \(\operatorname{Re}\nu > -1\) at \(x = 0\).
+  With a symbolic \(\nu\) the condition is returned (`In[6]`). With an explicit
+  \(\nu < -1\) that is not an integer the integral diverges, and the method
+  emits `Integrate::idiv` and declines
+  (`Integrate[Exp[-x] BesselJ[-7/5, x], {x, 0, Infinity}]`).
 - The Lerch branch decides \(z = 1\) syntactically. A symbolic \(z\) equal to 1 goes
   to the \(z < 1\) gate and declines.
 - Six fixed shapes. There is no general "replace and swap" engine. Integrands that

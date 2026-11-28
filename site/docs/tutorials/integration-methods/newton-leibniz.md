@@ -548,40 +548,43 @@ NIntegrate cross-checks are numeric gates, not budgets.
 - a complex value of a real integrand (emits `Integrate::idiv`);
 - a fingerprinted value that fails, or cannot run, its NIntegrate cross-check.
 
-**Known limits.**
+**Endpoints that need a one-sided limit.**
 
 An **endpoint exactly at a Weierstrass pole** of a `Floor`-corrected
-antiderivative declines, because `Limit` cannot take a one-sided limit through
-`Floor`. The value here is \(\sqrt3\,\pi\):
+antiderivative is read by a one-sided limit. `Limit` resolves a `Floor`,
+`Ceiling`, `Round` or `IntegerPart` wherever it sits in the antiderivative:
+off its jump set the head is locally constant, and at a jump the side of the
+directed limit picks the value. At \(x=3\pi\) both one-sided limits of the
+antiderivative are \(\pi/\sqrt3\), so the value is \(\sqrt3\,\pi\):
 
 ```mathematica
 In[41]:= Integrate[1/(2 + Cos[x]), {x, 0, 3 Pi}, Method -> "NewtonLeibniz"]
-Out[41]= Integrate[1/(2 + Cos[x]), {x, 0, 3 Pi}, Method -> "NewtonLeibniz"]
+Out[41]= Sqrt[3] Pi
 ```
 
-A **symbolic-exponent boundary** such as `0^(1 + n)` is left undecided, because
-`Refine` and `Limit` do not reduce it under `n > -1`. The Beta stage owns that
-family under `Automatic`:
+A **symbolic-exponent boundary** such as `0^(1 + n)` is decided from the sign
+of the exponent: `Refine[0^(1 + n), n > -1]` is `0`, and `Limit` at
+\(x\to0\) reads a positive real exponent the same way. The pinned method and
+the Beta stage, which owns this family under `Automatic`, agree:
 
 ```mathematica
 In[42]:= Integrate[x^n, {x, 0, 1}, Assumptions -> n > -1, Method -> "NewtonLeibniz"]
-Out[42]= Integrate[x^n, {x, 0, 1}, Assumptions -> n > -1, Method -> "NewtonLeibniz"]
+Out[42]= 1/(1 + n)
 
 In[43]:= Integrate[x^n, {x, 0, 1}, Assumptions -> n > -1]
 Out[43]= 1/(1 + n)
 ```
 
-Two more limits:
+**Known limits.**
 
 - Principal values **without** `Assumptions` can come back with an unevaluated
   `Re[...]` around an equal-but-unsimplified value, because `nl_split_logs`
   only runs under assumptions.
-- An antiderivative that the indefinite cascade wrongly returns as
-  `Indeterminate` is read as divergence. For example, `Sqrt[1 - Cos[x]]` on
-  `{x, 0, 1}` emits a spurious `Integrate::idiv`, because
-  `Integrate[Sqrt[1 - Cos[x]], x]` evaluates to `Indeterminate`. The step-1
-  test looks only for a surviving `Integrate` head, so the `Indeterminate`
-  passes through and the telescoped total then reads as divergent.
+
+An antiderivative that is, or contains, a singular sentinel (`Indeterminate`,
+`ComplexInfinity`) counts as no antiderivative: the stage declines silently and
+the cascade continues, rather than telescoping the sentinel into a spurious
+`Integrate::idiv`.
 
 !!! note "Decline rather than guess"
     Each heuristic step (the numeric pole scan, the jump fingerprints, the

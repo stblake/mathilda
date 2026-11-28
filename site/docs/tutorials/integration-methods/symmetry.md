@@ -151,8 +151,11 @@ Out[10]= -4
 
 ## 3. Convergence of the half
 
-The odd rule needs a convergent half. The method's test is stronger than that:
-it needs the half **in closed form**. Three cases show where this matters.
+The odd rule needs a convergent half. The method asks the shared convergence
+certificate first: every singular point of the half and an infinite end are
+checked by their local exponents, without integrating. Only when the
+certificate cannot decide does it fall back to evaluating the half in closed
+form. Three cases show where this matters.
 
 The half of \(x/(1+x^2)\) is \(\tfrac12\log(1+x^2)\big|_0^\infty=\infty\), so the
 integral diverges and the method declines instead of answering \(0\). A
@@ -173,25 +176,20 @@ Out[13]= 0
 The half of In[13] is non-elementary (a combination of the hyperbolic sine and
 cosine integrals), but the definite cascade closes it, which is enough.
 
-**A finite half that the cascade cannot close.** When the half has no closed
-form, the method declines, even when convergence is obvious (a bounded
-integrand on a finite interval). Here the cascade has no closed form for
-\(\int_0^1 x^3\cos x/(1+x^4)\,dx\), so Symmetry declines on an integral that is
-\(0\) by parity:
+**A finite half that the cascade cannot close.** The cascade has no closed
+form for \(\int_0^1 x^3\cos x/(1+x^4)\,dx\), but the integrand is bounded on a
+finite interval, so the certificate proves the half convergent and the odd rule
+returns \(0\) without it:
 
 ```mathematica
 In[14]:= Integrate[x^3 Cos[x]/(1 + x^4), {x, -1, 1}, Method -> "Symmetry"]
-Out[14]= Integrate[(x^3 Cos[x])/(1 + x^4), {x, -1, 1}, Method -> "Symmetry"]
+Out[14]= 0
 ```
 
-Under `Automatic`, Newton–Leibniz then closes it to `0` from a complex
-antiderivative of the whole interval ([Newton–Leibniz](newton-leibniz.md),
-§10).
-
-!!! note "A possible extension"
-    For a finite \(c\) and an \(f\) shown bounded on \([0,c]\), the odd rule
-    could return \(0\) without the half in closed form, since the half then
-    converges. The current code does not do this.
+The same certificate closes \(\sin x\,e^{x^2}\) on a symmetric interval,
+\(\sin x/\sqrt{|x|}\) (an integrable centre), and \(x e^{-x^2}\cos x^3\) on the
+whole line. It never certifies \(\tan x\) on \([-2,2]\) or \(\sin x/x^2\) on
+\([-1,1]\).
 
 ---
 
@@ -266,12 +264,12 @@ The placement was chosen for these reasons:
 - **Mellin/Ramanujan after.** The even reduction exists to feed them, as in
   In[1] and In[15]–In[17].
 - **Newton–Leibniz after.** On a decline, Newton–Leibniz still sees the whole
-  interval. It does its own divergence test (idiv on In[8] and In[11]) and can
-  close odd integrals whose half has no closed form (In[14]).
-- **Undefined functions.** An integrand containing an undefined `f[x]` skips
-  the stage (`def_has_undefined_function`), and the guard applies even when the
-  method is pinned. Called directly, `Integrate`Symmetry[f[x] - f[-x], {x, -1, 1}]`
-  also declines, because its half cannot close.
+  interval. It does its own divergence test (idiv on In[8] and In[11]).
+- **Undefined functions.** Under `Automatic` an integrand containing an
+  undefined `f[x]` skips the stage (`def_has_undefined_function`). A pinned
+  method still runs. `Integrate[f[x] - f[-x], {x, -1, 1}, Method -> "Symmetry"]`
+  and `Integrate`Symmetry[f[x] - f[-x], {x, -1, 1}]` decline all the same,
+  because nothing proves an unknown \(f\) integrable.
 
 Because residue runs first, an even rational integral keeps residue's answer.
 Pinned, Symmetry still handles a step head such as `Abs`, because the half's
@@ -302,24 +300,30 @@ ParallelMixedSpecial`, …), which covers only antiderivative searches.
 **Budgets.** None of its own. The cost is two `Simplify` proofs, one `Limit`,
 and the half integral. The half's antiderivative search runs under the
 cascade's `TimeConstraint` (3 s default, `TimeConstraint -> t` on the call).
-That is why a decline can take seconds: In[14] spends them on the half.
+That is why a decline can take seconds: when the certificate cannot decide,
+the time goes on the half.
 
 **What it declines.**
 
-- an interval not symmetric about \(0\), including half-lines;
+- an interval not symmetric about \(0\), including half-lines (unless it is a
+  full period of a trigonometric integrand, which is moved to the centred one);
 - a pole of order \(\ge1\) at \(x=0\);
 - no provable parity;
-- a half that is divergent, or not closed.
+- a half that is divergent, or that neither the certificate nor a closed form
+  shows convergent.
 
 **Known limits.**
 
 - Parity is about the origin only. Symmetry about another centre
   (\(f(a+b-x)=\pm f(x)\)) is the job of [King's rule](king.md).
-- Periodicity is not used. A full-period trigonometric integral over
-  \([0,2\pi]\) is not reduced to a shorter period here. Over \([-\pi,\pi]\)
-  parity applies; otherwise the residue method's unit-circle family and the
-  trig-power stage own such integrals.
-- The odd rule requires a closed-form half (§3).
+- Periodicity is used only to move an interval. For a trigonometric \(f\) with
+  \(f(x+T)=f(x)\) proved by `Simplify`, and \(T=b-a\) a rational multiple of
+  \(\pi\), the integral over \([a,b]\) is the integral over the centred period
+  \([-T/2,T/2]\), where the parity rules apply: \(\sin^5x\) on
+  \([\pi/3,\pi/3+2\pi]\) is \(0\), and \(\cos^4x\) on \([1,1+\pi]\) is \(3\pi/8\).
+  A full period is not reduced to a shorter one.
+- The odd rule needs a convergence proof: the certificate, or a closed-form
+  half (§3).
 
 ---
 

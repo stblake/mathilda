@@ -16,7 +16,7 @@ In[1]:= Integrate[Sqrt[Sin[x]] Sqrt[Cos[x]], {x, 0, Pi/2}, Method -> "TrigPower"
 Out[1]= Gamma[3/4]^2/Sqrt[Pi]
 
 In[2]:= Integrate[Sin[x]^a Cos[x]^b, {x, 0, Pi/2}, Method -> "TrigPower"]
-Out[2]= ConditionalExpression[1/2 Beta[1/2 (1 + a), 1/2 (1 + b)], 1/2 (1 + Re[a]) > 0 && 1/2 (1 + Re[b]) > 0]
+Out[2]= ConditionalExpression[1/2 Beta[1/2 (1 + a), 1/2 (1 + b)], Re[a] > -1 && Re[b] > -1]
 ```
 
 The first integrand has no elementary antiderivative, so the Newton–Leibniz
@@ -141,7 +141,7 @@ three outcomes are:
 |---|---|
 | proved | the bare value \(C \cdot \text{mult} \cdot Q\) |
 | refuted | decline (unevaluated) |
-| undecided | `ConditionalExpression[value, Re[...] > 0 && Re[...] > 0]` |
+| undecided | `ConditionalExpression[value, Re[m] > -1 && Re[n] > -1]` |
 
 A value that comes out non-finite (`mentions_nonfinite`) also declines. There
 is no numerical cross-check: the identity is exact once the strip holds.
@@ -208,10 +208,10 @@ Out[12]= 0.847213
 
 ```mathematica
 In[13]:= Integrate[Sin[x]^a, {x, 0, Pi}, Method -> "TrigPower"]
-Out[13]= ConditionalExpression[Beta[1/2 (1 + a), 1/2], 1/2 (1 + Re[a]) > 0]
+Out[13]= ConditionalExpression[Beta[1/2 (1 + a), 1/2], Re[a] > -1]
 
 In[14]:= Integrate[Sin[x]^a Cos[x]^2, {x, 0, Pi}, Method -> "TrigPower"]
-Out[14]= ConditionalExpression[Beta[1/2 (1 + a), 3/2], 1/2 (1 + Re[a]) > 0]
+Out[14]= ConditionalExpression[Beta[1/2 (1 + a), 3/2], Re[a] > -1]
 
 In[15]:= Integrate[Sin[x]^4 Cos[x]^6, {x, 0, 2 Pi}, Method -> "TrigPower"]
 Out[15]= 3/128 Pi
@@ -231,7 +231,7 @@ carried. The method never drops an undischarged convergence condition:
 
 ```mathematica
 In[17]:= Integrate[Sin[x]^a Cos[x]^b, {x, 0, Pi/2}, Method -> "TrigPower", Assumptions -> a > 0]
-Out[17]= ConditionalExpression[1/2 Beta[1/2 (1 + a), 1/2 (1 + b)], 1/2 (1 + Re[b]) > 0]
+Out[17]= ConditionalExpression[1/2 Beta[1/2 (1 + a), 1/2 (1 + b)], Re[b] > -1]
 
 In[18]:= Integrate[Sin[x]^a Cos[x]^b, {x, 0, Pi/2}, Method -> "TrigPower", Assumptions -> a < -1]
 Out[18]= Integrate[Cos[x]^b Sin[x]^a, {x, 0, 1/2 Pi}, Method -> "TrigPower", Assumptions -> a < -1]
@@ -339,8 +339,9 @@ Out[29]= Pi/(4 Sqrt[3]) + 1/4 Sqrt[3] Pi
   is: Piecewise, Residue, Symmetry, the `[0,1]` log/series/Feynman stages,
   the Beta family (Beta, Euler 2F1, Half-Beta, tan-Beta, inverse-trig Beta),
   then **TrigPower**, then log-sine, Poisson-log, King, Raabe, Mellin, …, and
-  Newton–Leibniz last. Like every pre-FTC stage it is skipped for an integrand
-  that contains an undefined function (`has_undef`).
+  Newton–Leibniz last. Like every pre-FTC stage it is skipped under `Automatic`
+  for an integrand that contains an undefined function (`has_undef`); a pinned
+  method still runs.
 - **Budgets.** It has none of its own and needs none: the recognizer is a
   single factor walk plus one `Simplify` per Beta argument, typically well
   under a millisecond. The definite path's `TimeConstraint` option arms the
@@ -350,14 +351,12 @@ Out[29]= Pi/(4 Sqrt[3]) + 1/4 Sqrt[3] Pi
   other than a constant or a `Sin[x]`/`Cos[x]` power, a symbolic `Cos` exponent
   on \([0,\pi]\), a non-integer exponent on \([0,2\pi]\), and a refuted strip.
 
-!!! note "Known limit: the vanishing branch is not gated"
-    On \([0,\pi]\) with \(n\) odd, the method returns `0` without checking the
-    \(\sin\) exponent's convergence condition \(\operatorname{Re} m > -1\).
-    The symmetry argument is valid only when the integral converges, so for
-    \(m \le -1\) (for example `Sin[x]^(-3/2) Cos[x]`, which diverges at both
-    ends) the `0` is wrong, and a symbolic \(m\) should give a
-    `ConditionalExpression`. Supply a convergent exponent, or check \(m > -1\)
-    yourself.
+!!! note "The vanishing branch is gated too"
+    On \([0,\pi]\) with \(n\) odd, the value is `0` by symmetry, which holds
+    only when each half converges. The method proves the \(\sin\) exponent's
+    condition \(\operatorname{Re} m > -1\) first: `Sin[x]^(-3/2) Cos[x]`, which
+    diverges at both ends, emits `Integrate::idiv` and declines, and a symbolic
+    \(m\) gives `ConditionalExpression[0, Re[m] > -1]`.
 
 !!! note "Pinning on an indefinite integral"
     TrigPower is definite-only. In the indefinite dispatch switch,

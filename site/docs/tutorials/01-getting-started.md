@@ -185,7 +185,11 @@ Out[1]= Factor[poly]
 Factor[poly, opts]
 	  Extension -> None | Automatic | alpha | {a1, ...}
 		factor over Q(alpha) (alpha algebraic, e.g. Sqrt[2], 2^(1/3), I);
-		Automatic uses the algebraic numbers in poly
+		Automatic uses the algebraic numbers in poly.  The generators rank
+		above the variables in the leading term, so the term in alpha
+		leads and is positive: x^2 - 2 over Q(Sqrt[2]) is
+		-((Sqrt[2] - x) (Sqrt[2] + x)).  I is a coefficient, not a
+		generator: x^2 + 1 over Q(I) is (-I + x) (I + x)
 	  GaussianIntegers -> True   factor over the Gaussian rationals Q(I)
 	  Modulus -> 0 | p           factor over GF(p) for a prime p of any size
 		(monic factors, coefficients in [0, p))

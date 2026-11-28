@@ -162,24 +162,28 @@ three-term recurrence to rewrite every order \(\nu_0+k\) in the basis
 \(\{Z_{\nu_0}, Z_{\nu_0+1}\}\). Because of this, \(J_\nu J_{\nu+1}\) is one
 monomial of a single family, not two unrelated kernels.
 
-The lowest order present sets the basis, and so it sets the form of the
-answer:
+The lowest order present sets the basis the linear system is solved in. The
+answer is not left there: `Holonomic`MinimalOrder` then moves each family's
+basis window one order at a time, down or up, by the same exact three-term
+recurrence, for as long as the answer's `LeafCount` strictly falls, and keeps
+the smallest form. Every step is an identity, so the answer stays exact:
 
 ```mathematica
 In[3]:= Integrate[x^nu BesselJ[nu - 1, x], x, Method -> "Holonomic"]
 Out[3]= x^nu BesselJ[nu, x]
 
 In[4]:= Integrate[BesselJ[1, x], x, Method -> "Holonomic"]
-Out[4]= -(2 BesselJ[1, x])/x + BesselJ[2, x]
+Out[4]= -BesselJ[0, x]
 
 In[5]:= Integrate[BesselJ[1, x], x]
 Out[5]= -BesselJ[0, x]
 ```
 
-`In[4]` is correct, since \(J_2 - 2J_1/x = -J_0\). But the only basis on offer
-is \(\{J_1, J_2\}\), and the stage cannot produce \(J_0\), which is a lower
-order than any in the integrand. The automatic cascade answers this integral
-earlier, at the CRC table (stage 14), so it returns \(-J_0\).
+In the integrand's basis \(\{J_1, J_2\}\) the system's solution is
+\(J_2 - 2J_1/x\). One step down to \(\{J_0, J_1\}\) rewrites it as \(-J_0\),
+an order lower than any in the integrand, so the pinned stage and the
+automatic cascade (which answers this integral earlier, at the CRC table,
+stage 14) give the same form.
 
 ---
 
@@ -218,10 +222,10 @@ One family of degree 1 gives the classical reduction formulas:
 
 ```mathematica
 In[6]:= Integrate[x^3 BesselJ[0, x], x, Method -> "Holonomic"]
-Out[6]= 2 x^2 BesselJ[0, x] + (-4 x + x^3) BesselJ[1, x]
+Out[6]= x^3 BesselJ[1, x] - 2 x^2 BesselJ[2, x]
 
 In[7]:= Integrate[x^3 BesselI[0, 2 x], x, Method -> "Holonomic"]
-Out[7]= -1/2 x^2 BesselI[0, 2 x] + 1/2 (x + x^3) BesselI[1, 2 x]
+Out[7]= 1/2 x^3 BesselI[1, 2 x] - 1/2 x^2 BesselI[2, 2 x]
 ```
 
 Degree 2 in the Airy family is a 3-dimensional module,
@@ -248,7 +252,7 @@ In[11]:= Integrate[x BesselJ[0, x] BesselJ[0, 2 x], x, Method -> "Holonomic"]
 Out[11]= -1/3 x BesselJ[0, 2 x] BesselJ[1, x] + 2/3 x BesselJ[0, x] BesselJ[1, 2 x]
 
 In[12]:= Integrate[x BesselJ[0, x] Cos[x], x, Method -> "Holonomic"]
-Out[12]= 1/3 x^2 BesselJ[0, x] Cos[x] + BesselJ[1, x] (1/3 x Cos[x] + 1/3 x^2 Sin[x])
+Out[12]= -1/3 x^2 BesselJ[2, x] Cos[x] + BesselJ[1, x] (x Cos[x] + 1/3 x^2 Sin[x])
 ```
 
 `In[11]` is Lommel's \(\int xJ_0(ax)J_0(bx)\,dx\) at \(a=1\), \(b=2\).
@@ -299,13 +303,13 @@ The module for \(J_{1/3}^3\) is 4-dimensional, and the one for \(J_1^4\) is
 
 ```mathematica
 In[15]:= F2 = Integrate[x^2 BesselJ[1/3, x]^3, x, Method -> "Holonomic"]
-Out[15]= ((-16 - 36 x^2) BesselJ[1/3, x]^3)/(81 x) + 1/9 (8 + 9 x^2) BesselJ[1/3, x]^2 BesselJ[4/3, x] - 4/3 x BesselJ[1/3, x] BesselJ[4/3, x]^2 + 2/3 x^2 BesselJ[4/3, x]^3
+Out[15]= -2/3 x^2 BesselJ[-2/3, x]^3 - x^2 BesselJ[-2/3, x] BesselJ[1/3, x]^2 + 2/9 x BesselJ[1/3, x]^3
 
 In[16]:= PossibleZeroQ[D[F2, x] - x^2 BesselJ[1/3, x]^3]
 Out[16]= True
 
 In[17]:= F3 = Integrate[BesselJ[1, x]^4/x, x, Method -> "Holonomic"]
-Out[17]= 1/4 (3 + x^2) BesselJ[1, x]^4 + ((-4 - 3 x^2) BesselJ[1, x]^3 BesselJ[2, x])/(2 x) + 1/2 (6 + x^2) BesselJ[1, x]^2 BesselJ[2, x]^2 - 3/2 x BesselJ[1, x] BesselJ[2, x]^3 + 1/4 x^2 BesselJ[2, x]^4
+Out[17]= 1/4 x^2 BesselJ[0, x]^4 - 1/2 x BesselJ[0, x]^3 BesselJ[1, x] + 1/2 x^2 BesselJ[0, x]^2 BesselJ[1, x]^2 - 1/2 x BesselJ[0, x] BesselJ[1, x]^3 + 1/4 (-1 + x^2) BesselJ[1, x]^4
 
 In[18]:= Simplify[D[F3, x] - BesselJ[1, x]^4/x]
 Out[18]= 0
@@ -321,7 +325,7 @@ In[19]:= Integrate[x^(1 + mu + nu) BesselJ[mu, x] BesselY[nu, x], x, Method -> "
 Out[19]= (x^(2 + mu + nu) BesselJ[mu, x] BesselY[nu, x])/(2 + 2 mu + 2 nu) + (x^(2 + mu + nu) BesselJ[1 + mu, x] BesselY[1 + nu, x])/(2 + 2 mu + 2 nu)
 
 In[20]:= Integrate[BesselJ[nu, x] Sin[x]/x^(3/2), x, Method -> "Holonomic"]
-Out[20]= (-4 x BesselJ[nu, x] Cos[x] + 2 BesselJ[nu, x] Sin[x] + 4 nu BesselJ[nu, x] Sin[x] - 4 x BesselJ[1 + nu, x] Sin[x])/(-Sqrt[x] + 4 nu^2 Sqrt[x])
+Out[20]= (-4 x BesselJ[nu, x] Cos[x] + 4 x BesselJ[-1 + nu, x] Sin[x] + 2 BesselJ[nu, x] Sin[x] - 4 nu BesselJ[nu, x] Sin[x])/(-Sqrt[x] + 4 nu^2 Sqrt[x])
 ```
 
 In `In[19]`, \(\alpha = 1+\mu+\nu\) is a symbolic exponent. The window is then

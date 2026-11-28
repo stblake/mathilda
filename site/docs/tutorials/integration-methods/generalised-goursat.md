@@ -438,7 +438,7 @@ Welz, and the logarithmic part comes out as a `RootSum`:
 
 ```mathematica
 In[40]:= s3 = Integrate[(t^3 + 3)^(1/3)/(t^5 (t^6 + 2)), t, Method -> "GeneralisedGoursat"]
-Out[40]= -(3 + t^3)^(4/3)/(24 t^4) + 3/2 RootSum[11 - 4 #1^3 + 2 #1^6 &, (Log[(3 + t^3)^(1/3)/t - #1] #1^3)/(-12 #1^2 + 12 #1^5) &]
+Out[40]= -(3 + t^3)^(4/3)/(24 t^4) + RootSum[11/2 - 2 #1^3 + #1^6 &, Log[(3 + t^3)^(1/3)/t - #1] (1/36 #1 - 1/36 #1^4) &]
 In[41]:= PossibleZeroQ[D[s3, t] - (t^3 + 3)^(1/3)/(t^5 (t^6 + 2))]
 Out[41]= True
 In[42]:= s4 = Integrate[1/(t (t^2 - 1)^(1/3)), t, Method -> "GeneralisedGoursat"]
@@ -486,8 +486,8 @@ Out[49]= Sqrt[-1 + x^3]/(2 x^2) + Inactive[Integrate][1/(4 Sqrt[-1 + x^3]), x]
 ```
 
 `Inactive`, not `Integrate`: a pinned method runs alone. An active
-`Integrate[residual, x]` would send the remainder to the `Automatic` cascade, and an
-`EllipticF` term would come back.
+`Integrate[residual, x]` would send the remainder to the `Automatic` cascade, and a
+special-function term (here a `Hypergeometric2F1` of \(x^3\)) would come back.
 
 ---
 
@@ -559,10 +559,14 @@ and supplies the special-function form:
 
 ```mathematica
 In[56]:= Integrate[1/(x^3 Sqrt[x^3 - 1]), x]
-Out[56]= Sqrt[-1 + x^3]/(2 x^2) - (Sqrt[-1 + x^3] EllipticF[ArcSin[Sqrt[(-1 - (-1)^(1/3))/(-1 + x)]], 1/2 (1 - I Sqrt[3])])/(2 Sqrt[1 - (-1 - (-1)^(1/3))/(-1 + x)] Sqrt[1 - ((-1 - (-1)^(1/3)) (1 - I Sqrt[3]))/(2 (-1 + x))] Sqrt[(-1 - (-1)^(1/3))/(-1 + x)] (-1 + x)^2)
+Out[56]= -(Sqrt[1 - x^3] Hypergeometric2F1[1/2, -2/3, 1/3, x^3])/(2 x^2 Sqrt[-1 + x^3])
 ```
 
-Compare this with the pinned partial answer in `In[49]`: the elementary parts agree.
+The special-function form is a single \({}_2F_1\) of \(x^3\), the closed form of a
+Chebyshev binomial \(x^m(a+bx^n)^p\). It differs from the pinned partial answer
+in `In[49]` by a constant on each real interval: the \({}_2F_1\) absorbs both the
+elementary part and the remaining \(\int dx/(4\sqrt{x^3-1})\). The factor
+\(\sqrt{1-x^3}/\sqrt{x^3-1}\) is \(\pm i\), constant on each side of \(x=1\).
 
 !!! note "Why the search stages stay out of its way"
     For an integrand with a radical of a polynomial of degree \(\ge 3\)

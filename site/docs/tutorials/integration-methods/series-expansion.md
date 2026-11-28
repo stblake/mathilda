@@ -31,12 +31,12 @@ justified.
 
 !!! note "Scope in one line"
     This is not a general "integrate any power series" engine. The code
-    (`src/calculus/integrate_series.c`, 337 lines) handles one family: the
+    (`src/calculus/integrate_series.c`, 335 lines) handles one family: the
     interval is exactly `{x, 0, 1}`, the integrand is a \(\log^k x\) weight
     (\(1\le k\le 20\)) times a rational function with no pole at \(0\), and
-    the denominator divides \(1\pm x^d\) for some \(d\le 24\). It also has a
-    numeric cross-check that, in practice, rules out symbolic parameters
-    (§5).
+    the denominator divides \(1\pm x^d\) for some \(d\le 24\). Symbolic
+    parameters are allowed in a constant factor, and the numeric cross-check
+    samples them from the assumption region (§2, stage 5).
 
 ---
 
@@ -130,7 +130,10 @@ Out[4]= -1/12 Pi^2
 
 The rest goes through `Together`, `Numerator` and `Denominator`. Both parts must
 satisfy `PolynomialQ` in \(x\), the denominator \(Q\) must actually depend on
-\(x\), and \(Q(0)\ne0\).
+\(x\), and \(Q(0)\ne0\). The constant multiplier is factored out first: the
+\(x\)-free factors of the integrand, and the content \(Q(0)\) of the
+denominator, so `c Log[x]/(1 + x^2)` and `Log[x]/(c + c x^2)` reach the
+cyclotomic test as \(\log x/(1+x^2)\) times \(c\) and \(1/c\).
 
 ### Stage 3: the cyclotomic divisor
 
@@ -211,12 +214,15 @@ left as Hurwitz zeta values, as in `In[11]` and `In[12]`.
 
 ### Stage 5: the numeric backstop
 
-`series_crosscheck_ok` evaluates `N` of the closed form and compares it with
-`NIntegrate` of the original integrand over \([0,1]\), with warnings muted. The
-two must agree to a relative tolerance of \(10^{-3}\). If either side is not a
-finite machine real, the check fails and the stage declines. This keeps the
-method's no-wrong-answer property. It also means that **any symbolic parameter
-in the integrand makes the stage decline**, even a constant multiplier (§5).
+The shared helper `integrate_sample_numeric_agrees`
+(`src/calculus/integrate_sample.c`, also used by
+[`FeynmanParameter`](feynman-parameter.md)) evaluates `N` of the closed form and
+compares it with `NIntegrate` of the original integrand over \([0,1]\), with
+warnings muted. Free parameters are given values drawn from the assumption
+region (a table of generic rationals, then `FindInstance`), at up to two
+points. The two sides must agree to a relative tolerance of \(10^{-3}\), at
+least once and never disagree, or the stage declines. This keeps the method's
+no-wrong-answer property, and a constant parameter no longer defeats it (§5).
 
 ---
 
@@ -286,12 +292,11 @@ this stage in the **pre-Newton–Leibniz** block. It comes after
 code comment gives the reason: the antiderivatives are polylogarithmic, so
 Newton–Leibniz has to work harder for the same number. In the current build,
 Newton–Leibniz *does* close many of these integrals through a `PolyLog`
-antiderivative, and it is the fallback that rescues the parametric case the
-series stage refuses:
+antiderivative, so the parametric case has two routes:
 
 ```mathematica
 In[21]:= Integrate[c Log[x]/(1 + x^2), {x, 0, 1}, Method -> "SeriesExpansion"]
-Out[21]= Integrate[(c Log[x])/(1 + x^2), {x, 0, 1}, Method -> "SeriesExpansion"]
+Out[21]= -c Catalan
 
 In[22]:= Integrate[c Log[x]/(1 + x^2), {x, 0, 1}]
 Out[22]= -c Catalan
@@ -300,10 +305,9 @@ In[23]:= Integrate[Log[x]/(1 + x^2), {x, 0, 1}, Method -> "NewtonLeibniz"]
 Out[23]= -Catalan
 ```
 
-`In[21]` is the backstop at work. `N[-c Catalan]` is not a number, so the
-cross-check cannot pass. The structural recognition succeeded, but the stage
-declines anyway. The `Automatic` cascade still answers `In[22]`, through a
-later stage.
+In `In[21]` the stage factors out \(c\), resums \(-\text{Catalan}\), and
+checks \(-c\,\text{Catalan}\) against `NIntegrate` at sample values of \(c\).
+`In[22]` reaches the same value under `Automatic`.
 
 - **\(1-x^m\) denominators** → Beta stage 1 (`integrate_ratlog01_try`) under
   `Automatic`, with a `HurwitzZeta` answer.
@@ -331,9 +335,10 @@ later stage.
   and a \(10^{-3}\) relative tolerance in the `NIntegrate` cross-check. The
   costliest steps are the up to \(2\times 24\) exact `PolynomialRemainder`
   probes, and the `Sum` and `NIntegrate` calls once a match is found.
-- **Skipped when** the integrand contains an undefined function of \(x\).
-- **Known limits.** No symbolic parameters, not even a constant factor (the
-  cross-check needs a number). No repeated cyclotomic factors. No other
+- **Skipped under `Automatic` when** the integrand contains an undefined
+  function of \(x\). A pinned method still runs.
+- **Known limits.** Symbolic parameters only in a constant factor or in the
+  content of the denominator. No repeated cyclotomic factors. No other
   interval. Only \(\log x\) weights, so \(\log(1-x)\) and \(\log(1+x)\) are
   not handled here. Whether the answer uses a named constant depends on what
   `Sum[]` returns.

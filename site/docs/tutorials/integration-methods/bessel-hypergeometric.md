@@ -16,7 +16,7 @@ In[1]:= Integrate[BesselJ[1/3, x]^2, x, Method -> "BesselHypergeometric"]
 Out[1]= (3 x^(5/3) HypergeometricPFQ[{5/6, 5/6}, {4/3, 5/3, 11/6}, -x^2])/(5 2^(2/3) Gamma[4/3]^2)
 
 In[2]:= Integrate[BesselK[0, x], x, Method -> "BesselHypergeometric"]
-Out[2]= 1/4 x MeijerG[{{1/2}, {}}, {{0, 0}, {-1/2}}, 1/4 x^2]
+Out[2]= 1/4 x MeijerG[{{1/2}, {}}, {{0, 0}, {-1/2}}, 1/2 x, 1/2]
 ```
 
 The [Holonomic](holonomic.md) stage looks for an antiderivative in the module
@@ -96,6 +96,18 @@ To integrate a \(G\)-function, integrate under the contour:
 \int t^{\beta-1}\,G^{m,n}_{p,q}\!\left(t\,\middle|\,{\mathbf a\atop\mathbf b}\right)dt
 = t^{\beta}\,G^{m,n+1}_{p+1,q+1}\!\left(t\,\middle|\,{1-\beta,\ \mathbf a\atop \mathbf b,\ -\beta}\right).
 \]
+
+The answer is not written as \(G(\kappa w^2)\), though. \(G(\kappa w^2)\) is even
+in \(w\), while \(Y_\nu(w)\) and \(K_\nu(w)\) are not, so that form would equal
+the Bessel antiderivative only for \(\operatorname{Re} w > 0\). The same
+Mellin–Barnes integral with \((\kappa w^2)^{-s}\) read as
+\((\sqrt\kappa\,w)^{-2s}\) is the four-argument
+`MeijerG[{a, b}, Sqrt[kappa] w, 1/2]`, the generalized \(G\) whose argument
+enters as \(z^{1/r}\) with \(r=\tfrac12\). Its residue series are powers of
+\(w\) itself, so the answer continues the integrand's antiderivative to the
+whole cut plane. Since \(\kappa\) is \(\tfrac14\) or \(1\), \(\sqrt\kappa\) is
+rational: `Out[2]` reads `MeijerG[..., x/2, 1/2]`, which is
+\(G(x^2/4)\) for \(\operatorname{Re} x > 0\).
 
 ### Integer order differences: recurrence and Wronskian
 
@@ -264,16 +276,16 @@ contour, and the stage declines.
 
 ```mathematica
 In[14]:= Integrate[BesselY[0, x], x, Method -> "BesselHypergeometric"]
-Out[14]= 1/2 x MeijerG[{{1/2}, {-1/2}}, {{0, 0}, {-1/2, -1/2}}, 1/4 x^2]
+Out[14]= 1/2 x MeijerG[{{1/2}, {-1/2}}, {{0, 0}, {-1/2, -1/2}}, 1/2 x, 1/2]
 
 In[15]:= Integrate[BesselJ[0, x] BesselY[0, x], x, Method -> "BesselHypergeometric"]
-Out[15]= -(x MeijerG[{{1/2}, {1/2}}, {{0, 0}, {-1/2, 0}}, x^2])/(2 Sqrt[Pi])
+Out[15]= -(x MeijerG[{{1/2}, {1/2}}, {{0, 0}, {-1/2, 0}}, x, 1/2])/(2 Sqrt[Pi])
 
 In[16]:= Integrate[BesselK[0, x]^2, x, Method -> "BesselHypergeometric"]
-Out[16]= 1/4 Sqrt[Pi] x MeijerG[{{1/2}, {1/2}}, {{0, 0, 0}, {-1/2}}, x^2]
+Out[16]= 1/4 Sqrt[Pi] x MeijerG[{{1/2}, {1/2}}, {{0, 0, 0}, {-1/2}}, x, 1/2]
 
 In[17]:= Integrate[x^2 BesselI[1/3, x] BesselK[0, x], x, Method -> "BesselHypergeometric"]
-Out[17]= (x^3 MeijerG[{{-1/2, 0, 1/2}, {}}, {{1/6, 1/6}, {-3/2, -1/6, -1/6}}, x^2])/(4 Sqrt[Pi])
+Out[17]= (x^3 MeijerG[{{-1/2, 0, 1/2}, {}}, {{1/6, 1/6}, {-3/2, -1/6, -1/6}}, x, 1/2])/(4 Sqrt[Pi])
 ```
 
 A symbolic order of \(Y\) uses the \(J^2+Y^2\) representation, so the answer
@@ -281,7 +293,7 @@ has a \(\cos\nu\pi\) prefactor:
 
 ```mathematica
 In[18]:= G1 = Integrate[BesselY[nu, x]^2, x, Method -> "BesselHypergeometric"]
-Out[18]= -(2^(-1 - 2 nu) x^(1 + 2 nu) HypergeometricPFQ[{1/2 + nu, 1/2 + nu}, {1 + nu, 1 + 2 nu, 3/2 + nu}, -x^2])/((1/2 + nu) Gamma[1 + nu]^2) + (x Cos[nu Pi] MeijerG[{{1/2, 1/2}, {}}, {{0, -nu, nu}, {-1/2}}, x^2])/Pi^(5/2)
+Out[18]= -(2^(-1 - 2 nu) x^(1 + 2 nu) HypergeometricPFQ[{1/2 + nu, 1/2 + nu}, {1 + nu, 1 + 2 nu, 3/2 + nu}, -x^2])/((1/2 + nu) Gamma[1 + nu]^2) + (x Cos[nu Pi] MeijerG[{{1/2, 1/2}, {}}, {{0, -nu, nu}, {-1/2}}, x, 1/2])/Pi^(5/2)
 
 In[19]:= PossibleZeroQ[D[G1, x] - BesselY[nu, x]^2]
 Out[19]= True

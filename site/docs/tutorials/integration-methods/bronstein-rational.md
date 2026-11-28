@@ -528,12 +528,16 @@ In[46]:= Integrate[1/(x^5 + x + 1), x, Method -> "BronsteinRational"]
 Out[46]= (5 ArcTan[(1 + 2 x)/Sqrt[3]])/(7 Sqrt[3]) - 1/14 Log[1 + x + x^2] + 1/7 RootSum[1 - #1^2 + #1^3 &, (Log[x - #1] (5 - 4 #1 + #1^2))/(-2 #1 + 3 #1^2) &]
 
 In[47]:= Integrate[1/(x^7 + 1), x, Method -> "BronsteinRational"]
-Out[47]= 1/7 Log[1 + x] + 1/7 RootSum[1 - #1 + #1^2 - #1^3 + #1^4 - #1^5 + #1^6 &, (Log[x - #1] (6 - 5 #1 + 4 #1^2 - 3 #1^3 + 2 #1^4 - #1^5))/(-1 + 2 #1 - 3 #1^2 + 4 #1^3 - 5 #1^4 + 6 #1^5) &]
+Out[47]= 1/7 Log[1 + x] + 1/7 RootSum[1 + #1 + #1^2 + #1^3 + #1^4 + #1^5 + #1^6 &, Log[x + #1] #1 &]
 ```
 
 Out[47] shows a limit of the shape dispatch. After `Apart`, the sextic cyclotomic
 piece of \(x^7 + 1\) is not sparse, so the \(\cos(k\pi/n)\) handler (which closes
 \(1/(x^5+1)\) and \(1/(x^{16}+1)\)) does not fire, and the piece keeps its `RootSum`.
+The `RootSum` is written over the roots \(r\) of
+\(\Phi_7(x) = 1 + x + \dots + x^6\), the poles being \(-r\). At a pole \(a\) of
+\(1/(x^7+1)\) the residue is \(1/(7a^6) = -a/7\), since \(a^7=-1\), so each term
+is \(\tfrac17\,r\log(x+r)\).
 
 ---
 

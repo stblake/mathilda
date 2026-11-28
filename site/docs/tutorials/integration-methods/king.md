@@ -19,9 +19,10 @@ antiderivative is non-elementary for irrational \(s\), and the Risch machinery
 proves it (§5). For In[2], \(\log(1+\tan x)+\log\!\big(1+\tan(\tfrac\pi4-x)\big)
 =\log 2\).
 
-The method covers one case of the technique, a **constant reflected sum**. It
-is a narrow, numeric-gated stage, and this page states its exact recognition
-conditions.
+The method covers two cases of the technique: a **constant reflected sum**,
+and a reflected sum that is merely **simpler** than \(f\), whose integral
+the cascade then closes. It is a narrow, numeric-gated stage, and this page
+states its exact recognition conditions.
 
 ---
 
@@ -51,6 +52,12 @@ The typical source is a "complementary" pair \(g\), \(\tilde g\) with
 This is why the method closes \(\sqrt{\sin x}/(\sqrt{\sin x}+\sqrt{\cos x})\),
 \(x^5/(x^5+(1-x)^5)\) and \(\sqrt{\log(9-x)}/(\sqrt{\log(9-x)}+\sqrt{\log(x+3)})\)
 with the same identity.
+
+**Averaging (simpler sum).** King's property holds for every integrable
+\(f\), with no condition on the sum. It pays whenever
+\(f+\tilde f\) is simpler than \(f\), as when a non-elementary part of \(f\)
+cancels against its reflection: \(\cos x/(1+e^x)\) on \([-\pi/2,\pi/2]\) has
+\(f+\tilde f=\cos x\).
 
 **Corollary (antisymmetric about the midpoint).** If \(f(a+b-x)=-f(x)\), the
 integral is \(0\). This is the case \(c=0\), and it is the analogue for an
@@ -89,7 +96,11 @@ below is in the code. Nothing else is required.
    pole, and the method declines. A constant reflected sum does not prove
    convergence. \(1/x\) on \([-1,1]\) has \(f+\tilde f=0\), and a symmetric
    quadrature also averages to about \(0\), so neither later check would
-   catch it.
+   catch it. A pole the denominator scan cannot see, inside an atomic head
+   (`Tan[x]`) or inside an argument (`E^(1/x)`), is found by the shared pole
+   detector (`integrate_nl_interior_poles`). When it places a pole in
+   \((a,b)\), the integral must be proved convergent by the shared
+   convergence certificate, or the method declines.
 4. **Numeric integrand.** \(f\) must evaluate to a finite machine real at one
    of \(a+\tfrac12(b-a)\), \(a+\tfrac13(b-a)\), \(a+\tfrac23(b-a)\). This cheaply
    rejects any **parametric** integrand before any `Simplify` work.
@@ -97,16 +108,27 @@ below is in the code. Nothing else is required.
 6. **Candidate constant.** \(c = \) `Simplify[h /. x -> (a+b)/2]`, under the
    `Assumptions` if any are given. It must be free of \(x\) and of
    `Infinity`/`ComplexInfinity`/`Indeterminate`/`Undefined`/`Integrate`, and
-   must evaluate to a real number.
+   must evaluate to a real number. Otherwise the method tries the averaging
+   step (below).
 7. **Numeric constancy screen.** Evaluate \(h\) at the six points
    \(a+(b-a)\,t\) for \(t\in\{\tfrac15,\tfrac13,\tfrac25,\tfrac35,\tfrac34,\tfrac45\}\).
    Any finite sample that differs from \(c\) by more than
-   \(10^{-6}(1+|c|)\) means decline. Non-finite samples are skipped. At least
-   three agreeing points, counting the midpoint, are required.
+   \(10^{-6}(1+|c|)\) means \(h\) is not constant, and the method tries the
+   averaging step. Non-finite samples are skipped. At least three agreeing
+   points, counting the midpoint, are required.
 8. **Value.** \(V = \) `Simplify[c (b - a)/2]`, again checked to be free of
    \(x\) and of divergence symbols.
 9. **NIntegrate backstop.** `NIntegrate[f, {x, a, b}]` must be a real that
    agrees with \(V\) to \(10^{-3}(1+|V|)\) (`king_crosscheck_ok`).
+
+**Averaging step** (`king_average`), for a non-constant \(h\):
+`Simplify[h]` must still depend on \(x\), and be *simpler* than \(f\)
+(`kernels_shrink`): over the exponential field its transcendental kernels lie
+in the span of \(f\)'s and are strictly fewer. A rearrangement of the same
+kernels does not count, so the step never takes over an integral the cascade
+closes directly. The value is \(\tfrac12\)`Integrate[h, {x, a, b}]` by the
+ordinary definite cascade, at most one level deep, and it passes the same
+`NIntegrate` backstop.
 
 !!! note "Why constancy is screened numerically"
     The obvious test, `Simplify[h] === c`, fails on exactly the integrals the
@@ -176,12 +198,13 @@ Out[11]= 0
 
 **The constant is returned as read.** \(\arctan x+\arctan(1/x)=\pi/2\) for
 \(x>0\), so the integral over \([1,3]\) is \(\pi\). Step 6 reads \(c\) at the
-midpoint \(x=2\) as `ArcTan[2] + ArcTan[1/2]`. `Simplify` does not reduce that,
-so the answer is correct but unreduced:
+midpoint \(x=2\) as `ArcTan[2] + ArcTan[1/2]`. The evaluator leaves that sum
+as it is, and the method's `Simplify` reduces it to \(\pi/2\), so the answer is
+\(\pi\):
 
 ```mathematica
 In[12]:= K1 = Integrate[ArcTan[x] + ArcTan[1/x], {x, 1, 3}, Method -> "King"]
-Out[12]= 2 (ArcTan[1/2] + ArcTan[2])
+Out[12]= Pi
 
 In[13]:= FullSimplify[ArcTan[1/2] + ArcTan[2]]
 Out[13]= 1/2 Pi
@@ -221,32 +244,35 @@ Out[19]= Integrate[Sin[x]^2, {x, 0, Pi}, Method -> "King"]
 - In[17] fails step 2: infinite interval. The value \(0\) comes from the
   reflection \(x\mapsto1/x\), which this method does not try.
 - In[18] fails step 3: interior pole.
-- In[19] fails step 7: \(h=2\sin^2x\) is not constant.
+- In[19] fails step 7: \(h=2\sin^2x\) is not constant. Nor is it simpler
+  than \(f\), since it has the same kernel, so the averaging step declines too.
 
-**The averaging trick with a non-constant sum is not implemented.** For
-\(\cos x/(1+e^x)\) on \([-\pi/2,\pi/2]\), \(f+\tilde f = \cos x\), so the integral
-is \(\tfrac12\int\cos x = 1\). Since \(h\) is not constant, King declines, and no
-other stage of the `Automatic` cascade closes it either:
+**Averaging to a simpler reflected sum.** For \(\cos x/(1+e^x)\) on
+\([-\pi/2,\pi/2]\), \(f+\tilde f = \cos x\), so the integral is
+\(\tfrac12\int\cos x = 1\). The sum \(h\) is not constant, but it is
+*simpler* than \(f\): its transcendental kernels are a proper subset of
+\(f\)'s (the reflection cancelled \(e^x\)). King then integrates
+\(\tfrac12 h\) instead, and cross-checks the value against `NIntegrate` as in
+the constant case:
 
 ```mathematica
 In[20]:= Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}, Method -> "King"]
-Out[20]= Integrate[Cos[x]/(1 + E^x), {x, -1/2 Pi, 1/2 Pi}, Method -> "King"]
+Out[20]= 1
 
 In[21]:= Integrate[Cos[x]/(1 + E^x), {x, -Pi/2, Pi/2}]
-Out[21]= Integrate[Cos[x]/(1 + E^x), {x, -1/2 Pi, 1/2 Pi}]
+Out[21]= 1
 ```
 
-The natural extension is to integrate \(\tfrac12 h\) whenever \(h\) simplifies
-to something the cascade closes. The general averaging identity of §1 is exact,
-so only the "is \(h\) simpler?" decision is heuristic.
+The averaging identity of §1 is exact, so only the "is \(h\) simpler?"
+decision is a choice, and the backstop guards the value.
 
 ---
 
 ## 4. The moment form: `integrate_kingreflect_try`
 
 The \(x\,g(x)\) identity lives in `src/calculus/integrate_beta.c`
-(`integrate_kingreflect_try`), and it runs **only under `Automatic`**. Pinning
-`"King"` does not reach it. The recognition conditions:
+(`integrate_kingreflect_try`). It runs under `Automatic`, under
+`Method -> "King"`, and from `Integrate`King`. The recognition conditions:
 
 - \(a\) is the integer \(0\);
 - \(b\) is finite (no infinity symbol);
@@ -261,7 +287,7 @@ In[22]:= Integrate[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}]
 Out[22]= 1/4 Pi^2
 
 In[23]:= Integrate[x Sin[x]/(1 + Cos[x]^2), {x, 0, Pi}, Method -> "King"]
-Out[23]= Integrate[(x Sin[x])/(1 + Cos[x]^2), {x, 0, Pi}, Method -> "King"]
+Out[23]= 1/4 Pi^2
 
 In[24]:= Integrate[x/(1 + Sin[x]), {x, 0, Pi}]
 Out[24]= Pi
@@ -309,9 +335,10 @@ takes odd and even integrands. King's \(c=0\) case is the generalisation to any
 centre, and its constant case covers integrands with no parity at all, such as
 In[6].
 
-**Undefined functions.** An integrand with an undefined `f[x]` skips King even
-when the method is pinned (`!has_undef` guards the call in
-`integrate_definite`).
+**Undefined functions.** Under `Automatic` an integrand with an undefined `f[x]`
+skips King (`!has_undef` guards the call in `integrate_definite`). A pinned
+method still runs, and declines, because such an integrand is not numeric
+(step 4).
 
 ---
 
@@ -320,7 +347,8 @@ when the method is pinned (`!has_undef` guards the call in
 **Pinning.** Use `Method -> "King"`, `Method -> "Reflection"` (both map to
 `METHOD_KING` in `method_from_string`), or `Integrate`King[f, {x, a, b}]`,
 which accepts `Assumptions`. The pin is strict: Newton–Leibniz and the other
-definite stages are skipped. On the indefinite form,
+definite stages are skipped for \(f\) itself. Only the averaging step's half
+integral of the simpler \(h\) goes through the full definite cascade. On the indefinite form,
 `Integrate[f, x, Method -> "King"]` is left unevaluated, because the method is
 definite-only.
 
@@ -345,22 +373,24 @@ constants: \(10^{-12}\) interval width, \(10^{-6}\) constancy, \(10^{-3}\) backs
 - infinite or symbolic bounds;
 - an interior pole of `Denominator[Together[f]]`;
 - a parametric integrand;
-- a non-constant reflected sum;
+- a non-constant reflected sum that is not simpler than \(f\), or whose
+  half integral does not close;
 - a backstop mismatch;
 - `NIntegrate` failure.
 
 **Known limits.**
 
-- Only the constant-sum case is implemented. The moment form exists separately
-  and only for \([0,b]\) under `Automatic`. The general averaging trick is not
-  implemented (In[20]–In[21]).
+- The averaging step needs the reflected sum to lose a kernel. A sum that only
+  rearranges the kernels of \(f\) (In[19]) declines. The moment form handles
+  only \([0,b]\).
 - It is numeric-only. A family identity such as \(1/(1+\tan^a x)\) for symbolic
   \(a\) is out of scope, though the identity itself is exact.
 - The pole scan only sees zeros of `Denominator[Together[f]]` that change sign
   or hit a sample exactly. An even-order pole lying strictly between two
   samples would be missed by that scan. The \(10^{-3}\) quadrature backstop is
   then the remaining guard.
-- The constant is returned as `Simplify` leaves it (In[12]).
+- The constant is returned as `Simplify` leaves it (In[12] reduces to
+  \(\pi\)); a constant `Simplify` cannot reduce stays unreduced.
 
 ---
 

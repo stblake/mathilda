@@ -248,7 +248,7 @@ four logarithms.
 
 ```mathematica
 In[19]:= F3 = Integrate[Sqrt[(a x + b)/(c x + d)], x, Method -> "LinearRatioRadicals"]
-Out[19]= -(b c Sqrt[(b + a x)/(d + c x)] - a d Sqrt[(b + a x)/(d + c x)])/(c (a - (c (b + a x))/(d + c x))) + (b ArcTanh[(Sqrt[c] Sqrt[(b + a x)/(d + c x)])/Sqrt[a]])/(Sqrt[a] Sqrt[c]) - (Sqrt[a] d ArcTanh[(Sqrt[c] Sqrt[(b + a x)/(d + c x)])/Sqrt[a]])/c^(3/2)
+Out[19]= -(b c Sqrt[(b + a x)/(d + c x)] - a d Sqrt[(b + a x)/(d + c x)])/(c (a - (c (b + a x))/(d + c x))) + ((b c - a d) ArcTanh[(Sqrt[c] Sqrt[(b + a x)/(d + c x)])/Sqrt[a]])/(Sqrt[a] c^(3/2))
 
 In[20]:= Simplify[D[F3, x] - Sqrt[(a x + b)/(c x + d)]]
 Out[20]= 0

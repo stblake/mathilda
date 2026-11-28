@@ -310,13 +310,13 @@ In[27]:= Integrate[Sin[x]^2/x^2, {x, -Infinity, Infinity}, Method -> "SinPowerMo
 Out[27]= Integrate[Sin[x]^2/x^2, {x, -Infinity, Infinity}, Method -> "SinPowerMonomial"]
 ```
 
-**Newton–Leibniz** cannot close the family. The antiderivative is a
-combination of incomplete Gamma functions, which Mathilda finds, but its
-endpoint limits do not resolve:
+**Newton–Leibniz** reaches the same value by a longer road. The antiderivative
+is a combination of incomplete Gamma functions, and its endpoint limits at
+\(0\) and \(\infty\) resolve:
 
 ```mathematica
 In[28]:= Integrate[Sin[x]^3/x^3, {x, 0, Infinity}, Method -> "NewtonLeibniz"]
-Out[28]= Integrate[Sin[x]^3/x^3, {x, 0, Infinity}, Method -> "NewtonLeibniz"]
+Out[28]= 3/8 Pi
 ```
 
 ---

@@ -453,7 +453,7 @@ In[40]:= Integrate[Sin[x]^p Cos[x]^q, {x, 0, Pi/2}, Method -> "Beta"]
 Out[40]= Integrate[Cos[x]^q Sin[x]^p, {x, 0, 1/2 Pi}, Method -> "Beta"]
 
 In[41]:= Integrate[Sin[x]^p Cos[x]^q, {x, 0, Pi/2}, Method -> "TrigPower"]
-Out[41]= ConditionalExpression[1/2 Beta[1/2 (1 + p), 1/2 (1 + q)], 1/2 (1 + Re[p]) > 0 && 1/2 (1 + Re[q]) > 0]
+Out[41]= ConditionalExpression[1/2 Beta[1/2 (1 + p), 1/2 (1 + q)], Re[p] > -1 && Re[q] > -1]
 ```
 
 - **\(1/(1\pm x^d)\) with a log weight.** Stage 1 owns \(1-x^m\). The
@@ -480,8 +480,9 @@ Out[41]= ConditionalExpression[1/2 Beta[1/2 (1 + p), 1/2 (1 + q)], 1/2 (1 + Re[p
   \(n,k\le 64\)) are the costliest steps. A `TimeConstraint -> t` given on the
   definite form arms the shared integrate budget; these stages do not
   check it themselves.
-- **Skipped when** the integrand contains an undefined function of \(x\)
-  (`def_has_undefined_function`): `Automatic` and pinned runs both skip it.
+- **Skipped under `Automatic` when** the integrand contains an undefined
+  function of \(x\) (`def_has_undefined_function`). A pinned run still tries
+  the stages.
 - **Declines:** any other interval; any factor outside the recognised
   vocabulary (including \(2-2x\) in place of \(1-x\)); a refuted strip; in
   stage 3, an undecided gate or a base that is not linear; in stage 5, an upper

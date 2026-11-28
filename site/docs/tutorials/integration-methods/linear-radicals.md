@@ -294,7 +294,7 @@ splits over \(\mathbb{Q}(2^{1/4})\) into an `ArcTan` pair and an `ArcTanh` pair.
 
 ```mathematica
 In[17]:= F3 = Integrate[Sqrt[a x + b]/(x + c), x, Method -> "LinearRadicals"]
-Out[17]= 2 Sqrt[b + a x] + (2 b Sqrt[-16 b + 16 a c] ArcTan[(4 Sqrt[b + a x])/Sqrt[-16 b + 16 a c]])/(-4 b + 4 a c) - (2 a c Sqrt[-16 b + 16 a c] ArcTan[(4 Sqrt[b + a x])/Sqrt[-16 b + 16 a c]])/(-4 b + 4 a c)
+Out[17]= 2 Sqrt[b + a x] - 1/2 Sqrt[-16 b + 16 a c] ArcTan[(4 Sqrt[b + a x])/Sqrt[-16 b + 16 a c]]
 
 In[18]:= Simplify[D[F3, x] - Sqrt[a x + b]/(x + c)]
 Out[18]= 0
@@ -303,9 +303,9 @@ Out[18]= 0
 The coefficients \(a, b\) are read symbolically, and the rational integrator works
 over \(\mathbb{Q}(a, b, c)\). The answer is correct as a formal antiderivative for
 generic parameters. As usual for a generic answer, it does not single out the
-exceptional value \(b = a c\), where the log part collapses. The form is not
-simplified. The prefactor \(\sqrt{16(ac - b)}/(4(ac-b))\) is
-\(1/\sqrt{ac-b}\) in disguise.
+exceptional value \(b = a c\), where the log part collapses. The two `ArcTan`
+terms of the log part are combined over their common argument, and the
+coefficient \(-\tfrac12\sqrt{16(ac-b)}\) is \(-2\sqrt{ac-b}\) in disguise.
 
 ### 5.5 A RootSum log part
 

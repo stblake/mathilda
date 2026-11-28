@@ -298,7 +298,7 @@ In[24]:= Integrate[x/(2 + Cos[x]), x, Method -> "Weierstrass"]
 Out[24]= Integrate[x/(2 + Cos[x]), x, Method -> "Weierstrass"]
 
 In[25]:= Integrate[x/(2 + Cos[x]), x]
-Out[25]= (1 + 2/Sqrt[3]) (-((2*I) x Log[1 - 1/2 (-4 - 2 Sqrt[3]) E^(-I x)])/(-4 - 2 Sqrt[3]) + (2 PolyLog[2, 1/2 (-4 - 2 Sqrt[3]) E^(-I x)])/(-4 - 2 Sqrt[3])) + (1 - 2/Sqrt[3]) (-((2*I) x Log[1 - 1/2 (-4 + 2 Sqrt[3]) E^(-I x)])/(-4 + 2 Sqrt[3]) + (2 PolyLog[2, 1/2 (-4 + 2 Sqrt[3]) E^(-I x)])/(-4 + 2 Sqrt[3]))
+Out[25]= (1 + 2/Sqrt[3]) (-(I x Log[1 - (-2 - Sqrt[3]) E^(-I x)])/(-2 - Sqrt[3]) + PolyLog[2, (-2 - Sqrt[3]) E^(-I x)]/(-2 - Sqrt[3])) + (1 - 2/Sqrt[3]) (-(I x Log[1 - (-2 + Sqrt[3]) E^(-I x)])/(-2 + Sqrt[3]) + PolyLog[2, (-2 + Sqrt[3]) E^(-I x)]/(-2 + Sqrt[3]))
 ```
 
 ---

@@ -78,7 +78,7 @@ In[1]:= Factor[x^2 - 2]
 Out[1]= -2 + x^2
 
 In[2]:= Factor[x^2 - 2, Extension -> Sqrt[2]]
-Out[2]= (Sqrt[2] + x) (-Sqrt[2] + x)
+Out[2]= -(Sqrt[2] - x) (Sqrt[2] + x)
 ```
 
 `x^2 - 2` has no rational roots, so `In[1]` leaves it alone; adjoining `Sqrt[2]`

@@ -2,8 +2,10 @@
 
 `Method -> "Piecewise"` evaluates definite integrals whose integrand **switches
 formula** inside the interval: `Abs`, `Sign`, `Ramp`, `HeavisideTheta`,
-`UnitStep`, `Min`, `Max`, `Piecewise`, `Boole`, and the integer-step heads
-`Floor`, `Ceiling`, `IntegerPart`, `FractionalPart` and `Round`. It splits the
+`UnitStep`, `Min`, `Max`, `Piecewise`, `Boole`, the integer-step heads
+`Floor`, `Ceiling`, `IntegerPart`, `FractionalPart` and `Round`, and the
+box family `UnitBox`, `HeavisidePi`, `UnitTriangle`, `HeavisideLambda` and
+`Clip` (rewritten first into steps, `Ramp`, `Abs`, `Min` and `Max`). It splits the
 interval at the points where a branch changes, works out which branch is active
 on each piece, integrates each smooth piece with the ordinary cascade, and adds
 the results.
@@ -341,33 +343,37 @@ Out[31]= 200
 
 ---
 
-## 7. Declines, graded
+## 7. Edge cases, graded
 
-Each of these is left unevaluated deliberately. The cause is named, and none of
-them is a wrong answer.
+Two of these close and two are left unevaluated deliberately. Each cause is
+named, and none of the declines is a wrong answer.
 
 ```mathematica
 In[32]:= Integrate[Abs[Abs[x] - 1], {x, -2, 2}, Method -> "Piecewise"]
-Out[32]= Integrate[Abs[-1 + Abs[x]], {x, -2, 2}, Method -> "Piecewise"]
+Out[32]= 2
 
 In[33]:= Integrate[Floor[x^2], {x, 0, 2}, Method -> "Piecewise"]
 Out[33]= Integrate[Floor[x^2], {x, 0, 2}, Method -> "Piecewise"]
 
 In[34]:= Integrate[Abs[x] Exp[x^3], {x, -1, 1}, Method -> "Piecewise"]
-Out[34]= Integrate[E^x^3 Abs[x], {x, -1, 1}, Method -> "Piecewise"]
+Out[34]= 1/3 ((1 - (-1)^(1/3)) Gamma[2/3] + (-1)^(1/3) Gamma[2/3, -1] - Gamma[2/3, 1])
 
 In[35]:= Integrate[1/Abs[x], {x, -1, 1}, Method -> "Piecewise"]
 Out[35]= Integrate[1/Abs[x], {x, -1, 1}, Method -> "Piecewise"]
 ```
 
-- **`In[32]`**: the breakpoints of the outer `Abs` are the roots of
-  \(\lvert x\rvert - 1 = 0\), and `Solve` does not solve equations involving
-  `Abs`. The set is marked incomplete. Nested branch heads are therefore out of
-  scope, and the Automatic cascade leaves this integral unevaluated as well.
+- **`In[32]`** closes: the breakpoints of the outer `Abs` are the roots of
+  \(\lvert x\rvert - 1 = 0\). `Solve` has no rule for an equation in `Abs`, so
+  an argument that holds branch heads is solved piece by piece instead: its own
+  breakpoints (here \(x=0\)) split the interval, on each piece every inner
+  branch head is resolved to one smooth branch, that branch is solved, and only
+  the roots inside its own piece are kept (\(x=\pm1\)). This recurses to any
+  depth.
 - **`In[33]`**: `Floor` of a non-linear argument. Its jumps are at
   \(\sqrt{k}\), but `step_breakpoints` handles linear arguments only.
-- **`In[34]`**: the breakpoints are fine, but the piece \(\int_0^1 x e^{x^3}dx\)
-  does not close in the cascade.
+- **`In[34]`** closes: the breakpoint is \(x=0\), and both pieces
+  \(\int_0^1 x e^{x^3}dx\) and \(\int_{-1}^0 (-x) e^{x^3}dx\) close in incomplete
+  gamma functions.
 - **`In[35]`**: the pieces \(\int_0^1 dx/x\) diverge, so `integrate_piece`
   gets no finite value.
 
@@ -395,16 +401,17 @@ Out[37]= Integrate[Abs[-1 + x], x]
   `integrate_step_indefinite_try`, stage **01b UnitStep** of the indefinite
   cascade. For \(g(x)\,\theta(cx - d)\) with a linear argument, it returns the
   *continuous* antiderivative \((G(x) - G(x_0))\,\theta(\dots)\), and it sifts
-  `DiracDelta`. It also rewrites `UnitBox` as a difference of steps. That is why
-  `UnitBox`, which is not one of this method's heads, still integrates under
-  Automatic, through Newton–Leibniz on that continuous antiderivative:
+  `DiracDelta`. It also rewrites `UnitBox` as a difference of steps, so `UnitBox`
+  integrates under Automatic through Newton–Leibniz on that continuous
+  antiderivative, and the pinned method reaches the same value through its own
+  box-family rewrite:
 
 ```mathematica
 In[38]:= Integrate[x UnitStep[x - 2], x]
 Out[38]= (-2 + 1/2 x^2) UnitStep[-2 + x]
 
 In[39]:= Integrate[UnitBox[x], {x, -1, 1}, Method -> "Piecewise"]
-Out[39]= Integrate[UnitBox[x], {x, -1, 1}, Method -> "Piecewise"]
+Out[39]= 1
 
 In[40]:= Integrate[UnitBox[x], {x, -1, 1}]
 Out[40]= 1
@@ -460,10 +467,9 @@ pieces are only as correct as the definite cascade that integrates them.
 
 **Known limits.**
 
-- Breakpoints must come out of `Solve`, so a branch head nested inside another
-  one's argument declines (`In[32]`).
+- Breakpoints must come out of `Solve`, piece by piece for a nested branch head
+  (`In[32]`), so an argument `Solve` cannot invert declines.
 - Step heads need a linear argument.
-- `UnitBox` is not recognised here; the indefinite step stage handles it.
 - Symbolic breakpoints need assumptions strong enough to place and order them.
 - An infinite periodic family is handled only when it is damped by an
   exponential.

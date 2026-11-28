@@ -332,19 +332,22 @@ In[24]:= Integrate[Tanh[x]^2, x]
 Out[24]= x - Tanh[x]
 ```
 
-**A non-elementary integrand: decline, then a certificate elsewhere.** This
-method never proves anything. On \(e^{x^2}/x\) it simply declines, even with the
-"right" kernel \(x^2\) pinned. The direct quotient is \(e^{x^2}/(2x^2)\), whose
-factor `x^-2` is not the literal kernel `x^2`, and no Eliminate branch comes out
-free of \(x\). The proof that the integral is not elementary comes from the Risch
-decision procedure. The Automatic cascade then returns its special-function form:
+**A non-elementary integrand: a reduction, and a certificate elsewhere.** This
+method never proves anything about elementarity. On \(e^{x^2}/x\) with the
+kernel \(u = x^2\), the direct quotient is \(e^{x^2}/(2x^2)\). Over a power
+kernel \(u = x^d\) every \(x^m\) with \(d \mid m\) is read exactly as
+\(u^{m/d}\), so `x^-2` is \(u^{-1}\) and the quotient is \(e^u/(2u)\), free of
+\(x\). The reduced integral goes back to the cascade, which returns
+\(\tfrac12\operatorname{Ei}(u)\). So the pinned method, with or without the
+kernel named, gives the same special-function form as Automatic. The proof that
+the integral is not elementary comes from the Risch decision procedure:
 
 ```mathematica
 In[25]:= Integrate[Exp[x^2]/x, x, Method -> "DerivativeDivides"]
-Out[25]= Integrate[E^x^2/x, x, Method -> "DerivativeDivides"]
+Out[25]= 1/2 ExpIntegralEi[x^2]
 
 In[26]:= Integrate[Exp[x^2]/x, x, Method -> {"DerivativeDivides", "Substitution" -> x^2}]
-Out[26]= Integrate[E^x^2/x, x, Method -> {"DerivativeDivides", "Substitution" -> x^2}]
+Out[26]= 1/2 ExpIntegralEi[x^2]
 
 In[27]:= Risch`ElementaryIntegralQ[Exp[x^2]/x, x]
 Out[27]= False

@@ -280,14 +280,15 @@ Out[23]= Integrate[Derivative[1][f][x]^2, x, Method -> "Undefined"]
 **The cycle guard.** \(\int f'g'\,dx\) is also non-elementary, but it is linear
 in \(f'\). The step \(f g' - \int f g''\) leads to \(f g' - (f g' - \int f' g')\),
 which is the original integral again. `iu_integrate` keeps a stack (`iu_stack`,
-depth up to 64) of the canonicalised integrands in flight and refuses a repeat.
-The two steps then cancel, and the method "returns" the plain unevaluated
-integral. The `Method` option is gone from the output because the value is the
-inner `Integrate[...]` that the residual produced:
+depth up to 64) of the canonicalised integrands in flight and refuses a repeat,
+comparing integrands modulo constant factors. The two steps then cancel, and an
+answer that contains a constant multiple of its own input integral is a
+decline, not a close. So the input comes back unevaluated, with its `Method`
+option:
 
 ```mathematica
 In[24]:= Integrate[f'[x] g'[x], x, Method -> "Undefined"]
-Out[24]= Integrate[Derivative[1][f][x] Derivative[1][g][x], x]
+Out[24]= Integrate[Derivative[1][f][x] Derivative[1][g][x], x, Method -> "Undefined"]
 ```
 
 **Declines.** The method declines when there is no derivative atom, when the
