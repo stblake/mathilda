@@ -3250,7 +3250,12 @@ static bool dsolve_verify_implicit(const DSolveProblem* P, const Expr* G) {
     const char* yname = P->fun_names[0];
     const char* xvar  = P->ind_names[0];
     const char* Yn = intern_symbol("DSolve`impY");
-    /* partials via G(x, Y):  y' = -D[G,x] / D[G,Y] */
+    /* partials via G(x, Y):  y' = -D[G,x] / D[G,Y].  A relation that keeps an
+     * unevaluated Integrate[f(y[x]), y[x]] (the decided non-elementary y-side of
+     * y' == -2 ArcTan[y]/(1 + y^2)) is re-integrated in the dummy by the
+     * substitution, so the probe runs quiet: Integrate::nonelem naming
+     * DSolve`impY reached the user, and fired Check[]. */
+    g_integrate_quiet++;
     Expr* GY = ds_subst(expr_copy((Expr*)G), ds_make_funcapp(yname, 0, xvar), expr_new_symbol(Yn));
     Expr* Gx = ds_d(expr_copy(GY), expr_new_symbol(xvar));
     Expr* Gy = ds_d(GY, expr_new_symbol(Yn));                  /* consumes GY */
@@ -3259,6 +3264,7 @@ static bool dsolve_verify_implicit(const DSolveProblem* P, const Expr* G) {
                        expr_new_function(expr_new_symbol(SYM_Power),
                            (Expr*[]){ Gy, expr_new_integer(-1) }, 2))));
     yp = ds_subst(yp, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xvar));
+    g_integrate_quiet--;
     bool ok = true;
     for (size_t e = 0; e < P->neq && ok; e++) {
         Expr* sub = ds_subst(expr_copy(P->eq_residuals[e]),

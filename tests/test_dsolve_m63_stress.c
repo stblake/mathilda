@@ -222,6 +222,11 @@ static void t_m63_separable_controls(void) {
      * a decided non-elementary integral must not be confused — this is the assertion
      * that notices if they are. */
     ASSERT_TRUE("Head[DSolve[y'[x] == -2 ArcTan[y[x]]/(1 + y[x]^2), y, x]] === List");
+    /* ... silently: verifying that relation re-integrates its y-side in an internal
+     * dummy, and Integrate::nonelem naming DSolve`impY used to reach the user and
+     * fire Check[].  A neighbour with a different non-elementary y-side too. */
+    ASSERT_TRUE("Check[Head[DSolve[y'[x] == -2 ArcTan[y[x]]/(1 + y[x]^2), y, x]] === List, False]");
+    ASSERT_TRUE("Check[Head[DSolve[y'[x] == x ArcTan[y[x]], y, x]] === List, False]");
     ASSERT_TRUE("!FreeQ[DSolve[y'[x] == -2 ArcTan[y[x]]/(1 + y[x]^2), y, x], Integrate]");
 }
 
