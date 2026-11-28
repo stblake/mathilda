@@ -38,6 +38,10 @@ bool sf_machine_harmonic(double x, double* out);    /* HarmonicNumber */
 bool sf_machine_zeta(double s, double* out);        /* Zeta, s != 1 */
 bool sf_machine_fibonacci(double x, double* out);   /* Fibonacci */
 bool sf_machine_lucasl(double x, double* out);      /* LucasL */
+/* Fibonacci[n, x] / LucasL[n, x], real n and x: the recurrence at an integer
+ * order |n| <= 2^20, the generalized closed form otherwise (sf_machine.c). */
+bool sf_machine_fibonacci_poly(double n, double x, double* out);
+bool sf_machine_lucas_poly(double n, double x, double* out);
 bool sf_machine_hurwitz_zeta(double s, double a, double* out);  /* s > 1, a > 0 */
 bool sf_machine_polygamma(double n, double x, double* out);     /* PolyGamma[n, x] */
 bool sf_machine_pochhammer(double a, double n, double* out);    /* Pochhammer */

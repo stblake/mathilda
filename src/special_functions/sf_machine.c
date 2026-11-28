@@ -11,6 +11,7 @@
 #include "sf_machine_zeta.h"  /* zeta-family kernels */
 #include "sf_machine_hyper.h"   /* sf_machine_hyperu_quad */
 #include "sf_machine_bessel.h"  /* sf_bessel_i_r (StruveL asymptotic) */
+#include "../mth_machine_pow.h"   /* mth_sincospi */
 
 #include <math.h>
 #include <complex.h>
@@ -186,6 +187,57 @@ bool sf_machine_lucasl(double x, double* out) {
     *out = v;
     return isfinite(v);
 }
+
+/* Fibonacci / Lucas POLYNOMIALS F_n(x), L_n(x) at a real order n and real x:
+ * the helper the scalar builtins (fibonacci.c, lucas.c), the packed / NDArray
+ * binary kernels and Compile[] share.
+ *
+ * An integer-valued order |n| <= FL_RECUR_MAX runs the three-term recurrence
+ * P_k = x P_{k-1} + P_{k-2} (F_0 = 0, F_1 = 1; L_0 = 2, L_1 = x), one multiply
+ * and one add per step, rounded exactly where the exact-order builtin's
+ * Expand-per-step recurrence rounds -- so Fibonacci[3, 0.3] and
+ * Fibonacci[3., 0.3] are the same 1.09 and the closed form's cancellation
+ * (beta^n - beta^-n with beta ~ 1 near x = 0) never arises at an integer
+ * order.  Negative orders reflect: F_{-m} = (-1)^(m+1) F_m, L_{-m} = (-1)^m L_m.
+ *
+ * Any other order takes the generalized closed form with
+ * beta = (x + Sqrt[x^2 + 4]) / 2, formed as 2 / (Sqrt[x^2 + 4] - x) for x < 0
+ * so it never cancels; beta > 0, so the value is real for every real (n, x):
+ *     F_n(x) = (beta^n - cos(pi n) beta^-n) / Sqrt[x^2 + 4]
+ *     L_n(x) =  beta^n + cos(pi n) beta^-n
+ * cos(pi n) is reduced exactly (mth_sincospi).  Declines a non-finite input or
+ * an overflowing value (the scalar builtin then takes its MPFR route). */
+#define FL_RECUR_MAX 1048576.0
+static bool fl_poly(int lucas, double n, double x, double* out) {
+    if (!isfinite(n) || !isfinite(x)) return false;
+    double v;
+    if (n == floor(n) && fabs(n) <= FL_RECUR_MAX) {
+        long m = (long)fabs(n);
+        double p0 = lucas ? 2.0 : 0.0, p1 = lucas ? x : 1.0;
+        if (m == 0) v = p0;
+        else {
+            for (long k = 2; k <= m; k++) {
+                double pk = x * p1 + p0;
+                p0 = p1; p1 = pk;
+            }
+            v = p1;
+        }
+        /* Reflection: F_{-m} = -F_m for even m; L_{-m} = -L_m for odd m. */
+        if (n < 0.0 && ((m % 2 == 0) != (lucas != 0))) v = -v;
+    } else {
+        double s = hypot(x, 2.0);
+        double beta = x >= 0.0 ? 0.5 * (x + s) : 2.0 / (s - x);
+        double sp, cp;
+        mth_sincospi(n, &sp, &cp);
+        double bp = pow(beta, n), bm = pow(beta, -n);
+        v = lucas ? bp + cp * bm : (bp - cp * bm) / s;
+    }
+    if (!isfinite(v)) return false;
+    *out = (v == 0.0) ? 0.0 : v;
+    return true;
+}
+bool sf_machine_fibonacci_poly(double n, double x, double* out) { return fl_poly(0, n, x, out); }
+bool sf_machine_lucas_poly(double n, double x, double* out)     { return fl_poly(1, n, x, out); }
 
 /* Hurwitz zeta on the reals, s >= 1/2 (s != 1), a > 0: the zeta-family kernel
  * (sf_machine_zeta.c), Euler-Maclaurin with an s-dependent shift. */

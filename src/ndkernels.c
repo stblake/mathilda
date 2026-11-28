@@ -746,6 +746,24 @@ static const NDUnaryKernel NDKU_RiemannSiegelZ     = { ndk_RSZ_c, sf_machine_rie
 static const NDUnaryKernel NDKU_RiemannSiegelTheta = { ndk_RST_c, sf_machine_riemann_siegel_theta, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_Fibonacci      = { NULL, ndk_Fibonacci_r,      true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_LucasL         = { NULL, ndk_LucasL_r,         true, false, NULL, NULL, false, NULL };
+/* Fibonacci[n, x] / LucasL[n, x]: the polynomials, through the helpers the
+ * scalar builtins call (sf_machine_fibonacci_poly / sf_machine_lucas_poly), so
+ * the surfaces agree bit for bit.  Real (n, x) only: a complex element
+ * declines and the List path answers it, as the scalar does. */
+static bool ndk_FibonacciPoly_c(double nre, double nim, double xre, double xim,
+                                double* rr, double* ri) {
+    if (nim != 0.0 || xim != 0.0) return false;
+    *ri = 0.0;
+    return sf_machine_fibonacci_poly(nre, xre, rr);
+}
+static bool ndk_LucasPoly_c(double nre, double nim, double xre, double xim,
+                            double* rr, double* ri) {
+    if (nim != 0.0 || xim != 0.0) return false;
+    *ri = 0.0;
+    return sf_machine_lucas_poly(nre, xre, rr);
+}
+static const NDBinaryKernel NDKB_Fibonacci = { ndk_FibonacciPoly_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_LucasL    = { ndk_LucasPoly_c,     true, NULL, NULL, false, NULL, NULL };
 /* Airy: real and complex arms of the shared kernels (sf_machine_bessel.c). */
 static bool ndk_AiryAi_c(double a, double b, double* r, double* i)      { return sf_airy_nd(SF_AIRY_AI, a, b, r, i); }
 static bool ndk_AiryBi_c(double a, double b, double* r, double* i)      { return sf_airy_nd(SF_AIRY_BI, a, b, r, i); }
@@ -1441,6 +1459,7 @@ void ndkernels_init(void) {
     REG_U(FresnelC);      REG_U(FresnelS);
     REG_U(PolyGamma);     REG_U(HarmonicNumber);
     REG_U(Zeta);          REG_U(Fibonacci);    REG_U(LucasL);
+    REG_B(Fibonacci, NDKB_Fibonacci); REG_B(LucasL, NDKB_LucasL);   /* [n, x] polynomials */
     REG_U(RiemannSiegelZ); REG_U(RiemannSiegelTheta);
     REG_B(PolyGamma,   NDKB_PolyGamma);
     REG_B(HurwitzZeta, NDKB_HurwitzZeta);

@@ -11,6 +11,7 @@
 #include "print.h"
 #include "symtab.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +117,32 @@ static void test_derivatives(void) {
         "(GoldenRatio^(2 n) Log[GoldenRatio] + Cos[n Pi] Log[GoldenRatio] + Pi Sin[n Pi])/(Sqrt[5] GoldenRatio^n)", 0);
 }
 
+/* ---- Fibonacci[n, x] on the five machine surfaces -------------------- */
+/* sf_machine_fibonacci_poly is the one helper behind the scalar call, the
+ * packed / NDArray binary kernel and Compile[]: a visible NDArray in the ORDER
+ * slot stayed unevaluated, and an integer-valued machine order took the
+ * closed form (Fibonacci[3., 0.3] was 1.0899999999999999, not the
+ * recurrence's 1.09). */
+static void test_machine_surfaces(void) {
+    nd_surfaces_install();
+    const char* xs = "{0.3, -1.7, 2.5, 4.25, -3.5, 0., 7.}";
+    assert_nd_surfaces("Fibonacci[3, #] &", xs);
+    assert_nd_surfaces("Fibonacci[-4, #] &", xs);
+    assert_nd_surfaces("Fibonacci[#, 0.5] &", xs);
+    assert_nd_surfaces("Fibonacci[#, -2.3] &", xs);
+    assert_nd_surfaces("Fibonacci[#, #] &", xs);
+    assert_eval_eq("Fibonacci[3., 0.3] === Fibonacci[3, 0.3] === 1.09", "True", 0);
+    assert_eval_eq("Normal[Fibonacci[NDArray[{0.3, 2.5}], 0.5]] === {Fibonacci[0.3, 0.5], Fibonacci[2.5, 0.5]}",
+                   "True", 0);
+    /* integer-order recurrence and the closed form, against 30 digits */
+    assert_eval_eq("Abs[Fibonacci[19., -5.57879] / N[Fibonacci[19, SetPrecision[-5.57879, Infinity]], 30] - 1]"
+                   " < 10^-15", "True", 0);
+    assert_eval_eq("Abs[Fibonacci[2.5, -3.7] / N[Fibonacci[5/2, SetPrecision[-3.7, Infinity]], 30] - 1] < 10^-14",
+                   "True", 0);
+    /* a complex argument keeps the List path's answer */
+    assert_eval_eq("Head[Fibonacci[2.5, 0.3 + I]]", "Complex", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -132,6 +159,7 @@ int main(void) {
     TEST(test_numeric_mpfr);
 #endif
     TEST(test_derivatives);
+    TEST(test_machine_surfaces);
 
     printf("All Fibonacci tests passed.\n");
     return 0;

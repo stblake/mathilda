@@ -11,6 +11,7 @@
 #include "print.h"
 #include "symtab.h"
 #include "test_utils.h"
+#include "test_nd_surfaces.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +129,24 @@ static void test_derivatives(void) {
     assert_eval_eq("D[LucasL[5, x], x] /. x -> 1", "25", 0);
 }
 
+/* ---- LucasL[n, x] on the five machine surfaces ---------------------- */
+static void test_machine_surfaces(void) {
+    nd_surfaces_install();
+    const char* xs = "{0.3, -1.7, 2.5, 4.25, -3.5, 0., 7.}";
+    assert_nd_surfaces("LucasL[3, #] &", xs);
+    assert_nd_surfaces("LucasL[-5, #] &", xs);
+    assert_nd_surfaces("LucasL[#, 0.5] &", xs);
+    assert_nd_surfaces("LucasL[#, -2.3] &", xs);
+    /* an exact rational order with a machine x is a machine call (it was left
+     * unevaluated, while Fibonacci[1/2, 0.3] evaluated) */
+    assert_eval_eq("LucasL[1/2, 0.3] === LucasL[0.5, 0.3]", "True", 0);
+    /* against 30 digits at the machine arguments' exact values */
+    assert_eval_eq("Abs[LucasL[26., 4.86439] / N[LucasL[26, SetPrecision[4.86439, Infinity]], 30] - 1] < 10^-15",
+                   "True", 0);
+    assert_eval_eq("Abs[LucasL[3.48122, -0.873482] / N[LucasL[SetPrecision[3.48122, Infinity], "
+                   "SetPrecision[-0.873482, Infinity]], 30] - 1] < 10^-14", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -144,6 +163,7 @@ int main(void) {
     TEST(test_numeric_mpfr);
 #endif
     TEST(test_derivatives);
+    TEST(test_machine_surfaces);
 
     printf("All LucasL tests passed.\n");
     return 0;

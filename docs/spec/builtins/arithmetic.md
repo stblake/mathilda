@@ -2170,6 +2170,14 @@ In[6]:= Fibonacci[1/2, 3.2]
 Out[6]= 0.494833
 ```
 
+**`Fibonacci[n, x]` at machine precision.** `sf_machine_fibonacci_poly` serves
+the scalar call, the binary kernel and `Compile[]`: the three-term recurrence for
+an integer-valued order `|n| <= 2^20` (so `Fibonacci[3., 0.3]` and
+`Fibonacci[3, 0.3]` are the same `1.09`; the closed form gave
+`1.0899999999999999`), the generalized closed form with a non-cancelling
+`beta = 2/(Sqrt[x^2 + 4] - x)` for `x < 0` otherwise. A visible `NDArray` of
+orders used to stay unevaluated.
+
 ## LucasL
 
 - `LucasL[n]`: the `n`th Lucas number `L_n`.
@@ -2204,6 +2212,11 @@ Out[3]= -199.
 In[4]:= N[LucasL[11/3], 50]
 Out[4]= 5.9239626529619554101356978621940126287519855422362
 ```
+
+**`LucasL[n, x]` at machine precision.** `sf_machine_lucas_poly`, the twin of
+`Fibonacci`'s helper, serves the scalar call, the binary kernel and `Compile[]`.
+An exact rational order with a machine `x` is now a machine call
+(`LucasL[1/2, 0.3]` was left unevaluated while `Fibonacci[1/2, 0.3]` evaluated).
 
 ## Rational
 

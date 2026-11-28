@@ -48,6 +48,8 @@
 #include "symtab.h"
 #include "numeric.h"
 #include "../sym_names.h"
+#include "sf_machine.h"   /* sf_machine_lucas_poly: the ND kernel / Compile helper */
+#include "sf_scalar.h"    /* sf_machine_scalar_args */
 
 #include <gmp.h>
 #include <stdbool.h>
@@ -279,6 +281,15 @@ Expr* builtin_lucasl(Expr* res) {
     if (argc == 2) {
         Expr* n = res->data.function.args[0];
         Expr* x = res->data.function.args[1];
+        /* Machine-real call (an exact order with a machine x, or a machine
+         * order): the helper the packed / NDArray kernel and Compile[] run, so
+         * every surface agrees bit for bit.  It declines a complex argument
+         * and an overflow, which fall through to the routes below. */
+        SFMachineArgs ma;
+        if (sf_machine_scalar_args(res, &ma) && !ma.any_complex) {
+            double v;
+            if (sf_machine_lucas_poly(ma.re[0], ma.re[1], &v)) return expr_new_real(v);
+        }
         if (expr_is_integer_like(n))  return lucas_polynomial(n, x);
         if (contains_inexact(n) && expr_is_numeric_like(x))
             return lucas_polynomial_numeric(n, x);
