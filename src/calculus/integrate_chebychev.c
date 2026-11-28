@@ -712,7 +712,7 @@ Expr* integrate_chebychev_hypergeometric(Expr* f, Expr* x) {
      * Bounded: its integration probes are binomials of this same class. */
     if (ch_named_depth == 0) {
         ch_named_depth++;
-        Expr* named = eval_take(mk_fn3("TimeConstrained",
+        Expr* named = eval_take(mk_fn3(SYM_CPUTimeConstrained,
             mk_fn1("Quiet", mk_fn1("FunctionExpand", expr_copy(F21))),
             mk_int(CH_NAMED_FORM_SECONDS), expr_copy(F21)));
         ch_named_depth--;

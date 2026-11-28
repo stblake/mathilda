@@ -215,7 +215,7 @@ conjuncts[a_] := If[Head[a] === And, List @@ a, {a}];
 implied[r_, assum_] := Module[{q},
   If[MemberQ[conjuncts[assum], r] || And @@ (MemberQ[conjuncts[assum], #] & /@ conjuncts[r]), Return[True]];
   If[assum === True, Return[r]];
-  q = Quiet[TimeConstrained[Simplify[r, assum], 1, r]];
+  q = Quiet[Internal`CPUTimeConstrained[Simplify[r, assum], 1, r]];
   If[q === True || q === False, q, r]];
 
 (* ------------------------------------------------------------ self-check *)
@@ -227,7 +227,7 @@ defCheck[fq_, x_, lo_, hi_, v_] := Module[{nv, ni},
   If[!FreeQ[{fq, lo, hi, v} /. x -> 0, s_Symbol /; Context[s] =!= "System`"], Return[True]];
   nv = numVal[v];
   If[!finiteQ[nv], Return[False]];
-  ni = Quiet[TimeConstrained[Check[NIntegrate[fq, {x, lo, hi}], $Failed], 3, $Failed]];
+  ni = Quiet[Internal`CPUTimeConstrained[Check[NIntegrate[fq, {x, lo, hi}], $Failed], 3, $Failed]];
   If[!finiteQ[ni], Return[True]];
   Abs[ni - nv] <= 10^-5 Max[1, Abs[nv]]];
 

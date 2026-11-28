@@ -273,7 +273,7 @@ static bool rt_realify_verify(Expr* cand, Expr* f, Expr* x) {
     if (!d) return false;
     Expr* diff = expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ d,
         expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
-    Expr* pz = rt_eval3("TimeConstrained",
+    Expr* pz = rt_eval3(SYM_CPUTimeConstrained,
         expr_new_function(expr_new_symbol("PossibleZeroQ"),
             (Expr*[]){ expr_new_function(expr_new_symbol("TrigToExp"), (Expr*[]){ diff }, 1) }, 1),
         expr_new_real(RT_REALIFY_SECONDS), expr_new_symbol("False"));
@@ -326,7 +326,7 @@ static Expr* rt_realify(Expr* G, Expr* x, Expr* f) {
     }
     Expr* call = expr_new_function(expr_new_symbol("Simplify"), (Expr*[]){ re }, 1);   /* adopts re */
     Expr* reS = budget > 0
-        ? rt_eval3("TimeConstrained", call, expr_new_real(budget), expr_new_symbol("$Failed"))
+        ? rt_eval3(SYM_CPUTimeConstrained, call, expr_new_real(budget), expr_new_symbol("$Failed"))
         : rt_eval_call("Identity", (Expr*[]){ call }, 1);
     if (rt_profile_on()) fprintf(stderr, "[rt-stage] realify simplify %.3f s\n", mth_mono_seconds() - t0);
     if (reS && reS->type == EXPR_SYMBOL && reS->data.symbol.name == intern_symbol("$Failed")) { expr_free(reS); return NULL; }

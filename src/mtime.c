@@ -18,7 +18,8 @@
 #include <time.h>          /* clock_gettime, nanosleep, clock, CLOCKS_PER_SEC */
 
 #ifdef _WIN32
-#  include <windows.h>     /* QueryPerformance*, GetSystemTimePreciseAsFileTime, Sleep */
+#  include <windows.h>     /* QueryPerformance*, GetSystemTimePreciseAsFileTime,
+                              GetProcessTimes, Sleep */
 #else
 #  include <errno.h>       /* EINTR for the nanosleep retry */
 #endif
@@ -38,6 +39,34 @@ double mth_mono_seconds(void) {
      * back to CPU time" rather than propagate an error callers cannot use. */
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
         return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+    return (double)clock() / (double)CLOCKS_PER_SEC;
+#endif
+}
+
+double mth_cpu_seconds(void) {
+#ifdef _WIN32
+    /* clock() on the Windows CRT is ELAPSED time since process start, not CPU
+     * time, so it cannot stand in here: GetProcessTimes gives kernel + user
+     * time in 100-ns ticks, summed over the process's threads. */
+    FILETIME created, exited, kernel, user;
+    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        unsigned long long k = ((unsigned long long)kernel.dwHighDateTime << 32)
+                             |  (unsigned long long)kernel.dwLowDateTime;
+        unsigned long long u = ((unsigned long long)user.dwHighDateTime << 32)
+                             |  (unsigned long long)user.dwLowDateTime;
+        return (double)(k + u) * 1e-7;
+    }
+    return mth_mono_seconds();   /* no CPU accounting: elapsed time bounds it */
+#else
+    /* CLOCK_PROCESS_CPUTIME_ID is POSIX (_POSIX_CPUTIME), present on
+     * Linux/glibc and macOS 10.12+; clock() is the same quantity at a coarser
+     * resolution.  clock_gettime is async-signal-safe, so the TimeConstrained
+     * SIGPROF handler may call this. */
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+    struct timespec ts;
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) == 0)
+        return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#endif
     return (double)clock() / (double)CLOCKS_PER_SEC;
 #endif
 }

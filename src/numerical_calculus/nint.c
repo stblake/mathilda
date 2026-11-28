@@ -50,7 +50,7 @@
 #include "common.h"   /* common_scan_inexact */
 #include "rationalize.h"  /* internal_contains_inexact: exact range endpoints */
 #include "message.h"  /* mth_msg_suppress_push, mth_msg_fired_count */
-#include "mtime.h"    /* mth_mono_seconds: the oscillatory-endpoint probe budget */
+#include "mtime.h"    /* mth_cpu_seconds: the oscillatory-endpoint probe cost (CPU, so load cannot fake a cost spike) */
 #include "eval.h"
 #include "nc_accuracy.h"  /* shared AccuracyGoal/PrecisionGoal handling */
 #include "numeric.h"
@@ -1917,7 +1917,8 @@ typedef int (*NiOseSign)(void* ctx, double d, int* sr, int* si);
  * -- a sample over NI_OSE_COST_MIN seconds costing NI_OSE_COST_RATIO times
  * the one NI_OSE_COST_LAG samples further out -- not the level: an
  * MPFR-valued parameter (a 60-digit a in x^a Sin[a/(2 - x)]) makes every
- * sample cost milliseconds, flatly, and must still be probed. */
+ * sample cost milliseconds, flatly, and must still be probed.  Cost is CPU
+ * time: a sample preempted by another process is not a costlier sample. */
 #define NI_OSE_COST_RATIO 6.0
 #define NI_OSE_COST_MIN   2e-3
 #define NI_OSE_COST_LAG   8
@@ -1944,9 +1945,9 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
         if (*best + left < need) return 0;
         double e = hi - (hi - lo) * ((double)i + 0.5) / (double)npts;
         int sr, si;
-        double t0 = mth_mono_seconds();
+        double t0 = mth_cpu_seconds();
         int st = probe(pc, pow(10.0, e), &sr, &si);
-        double dt = mth_mono_seconds() - t0;
+        double dt = mth_cpu_seconds() - t0;
         cost[i] = dt;
         if (i == 0) c0 = dt;
         if (i >= lag && dt > NI_OSE_COST_MIN

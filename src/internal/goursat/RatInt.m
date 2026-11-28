@@ -92,7 +92,7 @@ ratInt[rho0_, m_] := Module[{rho, P},
   If[rho === 0, Return[0, Module]];
   (* 1. the system rational integrator (sympy: ratint), over Q and over       *)
   (*    Q(algebraics) alike: its log part works natively in the number field.  *)
-  P = stage["ratInt: Integrate", Quiet[TimeConstrained[
+  P = stage["ratInt: Integrate", Quiet[Internal`CPUTimeConstrained[
         Integrate[rho, m, Method -> "BronsteinRational"], ratIntBudget[], $Failed]]];
   If[P =!= $Failed && FreeQ[P, Integrate] && stage["ratInt: check", ratOK[P, rho, m]],
     Return[P, Module]];

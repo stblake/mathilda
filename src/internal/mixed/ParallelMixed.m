@@ -96,7 +96,7 @@ BuildTower::radical3 = "The derivative of `1` needs Sqrt[`2`], but the tower has
 BuildTower::radicand = "The radicand `1` is not a squarefree polynomial in the generators.";
 BuildTower::residual = "Could not reduce the integrand to a rational function of the generators and y: `1`.";
 
-(* The wall-clock budgets are exported (public, ParallelMixed`) so a caller can
+(* The CPU-time budgets are exported (public, ParallelMixed`) so a caller can
    raise them by their short names -- the stress harnesses do, and
    src/calculus/integrate.c Blocks them: $SpecialTimeBudget down for the Automatic
    cascade, and the three ParallelMixedTower budgets to Infinity for an explicit
@@ -106,15 +106,15 @@ BuildTower::residual = "Could not reduce the integrand to a rational function of
    $SpecialTimeBudget belongs to ParallelMixedSpecial.m and $RewriteBudget to
    logrewrite.m, both loaded into ParallelMixed`Private`; declaring them here makes
    their short names resolve to the public symbols. *)
-$ParallelMixedTimeBudget::usage = "$ParallelMixedTimeBudget is the wall-clock budget in seconds (default 45) for one ParallelIntegrateMixed solve; past it the solve declines with {\"failed\", \"time budget exceeded\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
-$ParallelMixedVerifyBudget::usage = "$ParallelMixedVerifyBudget is the wall-clock budget in seconds (default 15) for the PossibleZeroQ verification of one ParallelIntegrateMixed antiderivative; past it the antiderivative is declined, with {\"failed\", \"verification failed\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
-$RewriteBudget::usage = "$RewriteBudget is the wall-clock budget in seconds (default 30) for rewriting the logarithmic part of a ParallelIntegrateMixed antiderivative in real form; past it the complex logarithms are kept. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
-$SpecialTimeBudget::usage = "$SpecialTimeBudget is the wall-clock budget in seconds (default 45) for one special-function-stage solve (IntegrateSurfaceSpecial); the Automatic Integrate cascade scopes it down to 10 s.";
+$ParallelMixedTimeBudget::usage = "$ParallelMixedTimeBudget is the CPU-time budget in seconds (default 45) for one ParallelIntegrateMixed solve; past it the solve declines with {\"failed\", \"time budget exceeded\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
+$ParallelMixedVerifyBudget::usage = "$ParallelMixedVerifyBudget is the CPU-time budget in seconds (default 15) for the PossibleZeroQ verification of one ParallelIntegrateMixed antiderivative; past it the antiderivative is declined, with {\"failed\", \"verification failed\"}. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
+$RewriteBudget::usage = "$RewriteBudget is the CPU-time budget in seconds (default 30) for rewriting the logarithmic part of a ParallelIntegrateMixed antiderivative in real form; past it the complex logarithms are kept. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
+$SpecialTimeBudget::usage = "$SpecialTimeBudget is the CPU-time budget in seconds (default 45) for one special-function-stage solve (IntegrateSurfaceSpecial); the Automatic Integrate cascade scopes it down to 10 s.";
 Undecided;
 
 Begin["`Private`"];
 
-(* BudgetOf[v, d]: the wall-clock budget a budget symbol holds, or its default d
+(* BudgetOf[v, d]: the (CPU-time) budget a budget symbol holds, or its default d
    when the symbol has no usable value (a positive number or Infinity).
 
    The four public budgets ($ParallelMixedTimeBudget, $ParallelMixedVerifyBudget,
@@ -3204,7 +3204,7 @@ pmtParamFirstBudget = 3;
 
 pmtParamLogCombine::usage = "pmtParamLogCombine[F, x] is, for an answer F with symbolic parameters, F with its logarithms and arctangents gathered by argument (Trager's tragerLogCombine) when that is smaller, else F. Presentation only; the caller verifies.";
 pmtParamLogCombine[F_, x_Symbol] := If[!TrueQ[LoadModule["trager/Trager.m"]] || Trager`Private`tragerParamsOf[F, x] === {}, F,
-  With[{c = Quiet[TimeConstrained[Trager`Private`tragerLogCombine[F, x], 5, F]]}, If[LeafCount[c] < LeafCount[F], c, F]]];
+  With[{c = Quiet[Internal`CPUTimeConstrained[Trager`Private`tragerLogCombine[F, x], 5, F]]}, If[LeafCount[c] < LeafCount[F], c, F]]];
 
 kummerIntegrators[x_, opts___] := {
   Function[h, If[TrueQ[LoadModule["trager/Trager.m"]],
@@ -3215,7 +3215,7 @@ kummerIntegrators[x_, opts___] := {
     If[params &&
        !With[{cp = Integrate`$CascadeParameters}, TrueQ[cp] || (ListQ[cp] && MemberQ[cp, "Trager"])],
       {"failed", "Trager: symbolic parameters not admitted (Integrate`$CascadeParameters)"},
-    With[{quick = If[params, TimeConstrained[ParallelIntegrateMixed[h, x, opts], pmtParamFirstBudget, $Aborted], $Aborted]},
+    With[{quick = If[params, Internal`CPUTimeConstrained[ParallelIntegrateMixed[h, x, opts], pmtParamFirstBudget, $Aborted], $Aborted]},
     If[quick =!= $Aborted && ! MatchQ[quick, {"failed", ___}] && FreeQ[quick, ParallelIntegrateMixed], quick,
     (* Trager's "implementation incomplete" proves nothing: inside this method's
        protocol it is a plain {"failed", ...} (callers test for "failed") *)
@@ -3271,7 +3271,7 @@ ParallelIntegrateMixed[integrand0_, x_Symbol, opts : OptionsPattern[]] :=
   pmtConfirmCertificate[integrand0, x, pmtSurfaceBody[integrand0, x, opts]];
 
 pmtSurfaceBody::usage = "pmtSurfaceBody[integrand, x, opts] is the body of the surface entry ParallelIntegrateMixed[integrand, x, opts] before its certificate confirmation (pmtConfirmCertificate).";
-pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstrained[Check[Module[{bt, T, fpair, back, Y, res, surf, ok, sgn, den, branchUnit, surfC, fac, red, ownR, ks, integrand = integrand0},
+pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Check[Module[{bt, T, fpair, back, Y, res, surf, ok, sgn, den, branchUnit, surfC, fac, red, ownR, ks, integrand = integrand0},
   (* u = x^k first: the reduced integrand, if solved and verified for all
      complex x, is the answer; otherwise the normal path runs *)
   red = XPowerReduce[integrand0, x];
@@ -3358,7 +3358,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstraine
      principal-branch answer, valid on each component": 79 such answers on the
      DDI corpus were wrong somewhere on the real line or in C).  A verification
      that runs out of budget declines too (it used to accept unverified). *)
-  branchUnit[surf0_] := TimeConstrained[
+  branchUnit[surf0_] := Internal`CPUTimeConstrained[
     Quiet[Module[{dsurf = D[surf0, x]},
       If[TrueQ[$PMDebug], Print["  gate: PossibleZeroQ[D[surf] - u f, x in Complexes], u in {1, -1, I, -I}"]];
       Catch[
@@ -3445,7 +3445,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := TimeConstraine
 
 (* Robustness backstop: a few integrands drive an internal stage (split-specials
    over Fbar + a number-field compositum, a two-generator ansatz blow-up, or a
-   nested-radical BuildTower) into a very long run.  This coarse wall-clock
+   nested-radical BuildTower) into a very long run.  This coarse CPU-time
    budget converts such a run into a clean decline instead of an unbounded hang
    (interactive Integrate has no timeout of its own).  Set above the slowest
    legitimate solve observed on the stress corpus (~34 s) with headroom; it is a

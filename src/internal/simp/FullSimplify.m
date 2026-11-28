@@ -131,7 +131,7 @@ WrapLocal[fns_, Infinity] := fns;
 WrapLocal[fns_, tLoc_] :=
     Map[Function[f,
         With[{ff = f, tt = tLoc},
-            Function[e, TimeConstrained[ff[e], tt, e]]]], fns];
+            Function[e, Internal`CPUTimeConstrained[ff[e], tt, e]]]], fns];
 
 (* ---------------------------------------------------------------------- *)
 (* Separable stage. A multivariate polynomial rewritten as a minimal sum of   *)
@@ -275,7 +275,7 @@ Core[expr_, allOpts_List] := Module[
            contract. *)
         simp = If[tTot === Infinity,
             Apply[Simplify, simpArgs],
-            TimeConstrained[
+            Internal`CPUTimeConstrained[
                 Apply[Simplify, simpArgs],
                 tTot,
                 Apply[Simplify, {expr, ComplexityFunction -> cf}]]];

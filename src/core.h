@@ -99,6 +99,9 @@ Expr* builtin_subtractfrom(Expr* res);
 Expr* builtin_timesby(Expr* res);
 Expr* builtin_divideby(Expr* res);
 Expr* builtin_time_constrained(Expr* res);
+/* Internal`CPUTimeConstrained: TimeConstrained on the process-CPU clock
+ * (mth_cpu_seconds), for internal budgets whose expiry decides an answer. */
+Expr* builtin_cpu_time_constrained(Expr* res);
 
 /* Cooperative wall-clock deadline check used by TimeConstrained.
  *

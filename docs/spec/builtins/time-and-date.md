@@ -119,6 +119,22 @@ Evaluates `expr`, generating an interrupt to abort the evaluation if it has not 
 - Before v0.463 the CPU timer *was* the budget. Threaded ECM/QS runs therefore aborted 10–16× early in elapsed time: `TimeConstrained[FactorInteger`ECM[NextPrime[3 10^29] NextPrime[7 10^29]], 3]` gave `$Aborted` after 0.3 s. Time spent idle was not charged either: `TimeConstrained[Pause[5], 1]` slept the full 5 s and returned `Null`. Both now stop at the budget.
 - **The timeout is taken at a safe point** (v0.592). At the deadline the `SIGPROF` handler only records the timeout and gives the computation 50 ms of CPU to reach the evaluator's next rewrite-step check or a guarded GMP allocation, and the jump happens there. When that grace runs out (a long C loop), the handler reads the interrupted PC and frame-pointer chain and unwinds only once no frame lies in the allocator, the C library or pthread, retrying every millisecond until then (`src/tc_unwind_safe.c`; macOS and Linux on x86-64 and arm64). An asynchronous jump out of `malloc` leaves the allocator's lock held, and the next allocation then traps the process.
 - On hosts whose `ITIMER_PROF` is unreliable (notably WSL 1, which under-counts CPU time and delivers `SIGPROF` late), and always on native Windows, which has no `SIGPROF`, the cooperative layer alone enforces the deadline between rewrite steps. A single long-running C builtin that neither returns nor polls is the one case it cannot interrupt.
+- **Internal budgets use CPU time** (`Internal`CPUTimeConstrained[expr, t, failexpr]`). The kernel's
+  own bounds on its sub-steps -- every budget of the `Integrate` cascade (`TimeConstraint`, the per-stage
+  `$TragerCascadeBudget` / `$BronsteinCascadeBudget` / `$GeneralisedGoursatCascadeBudget` /
+  `Integrate`$RischEarlyBudget` / `Integrate`$ExpRewriteBudget`, DerivativeDivides' per-candidate and
+  per-stage budgets, the ParallelMixed / ParallelMixedSpecial / Roach / Trager / Bronstein / GeneralisedGoursat /
+  GRTable package budgets), FunctionExpand's naming probes, and `Simplify`'s `TimeConstraint` -- decide
+  which answer comes back, so they are measured in process CPU seconds (`mth_cpu_seconds`, `src/mtime.c`):
+  `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)` on POSIX, `GetProcessTimes` on Windows. Measured in elapsed time
+  they made answers depend on machine load: `Integrate[1/Sqrt[x^3 + 1], x]` gave
+  `x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]` or a 120-leaf `EllipticF` form depending on how many other
+  processes were running. Process CPU, not thread CPU: the parallel kernels are fork-join, so the work of
+  the workers is the budgeted computation's work. `Internal`CPUTimeConstrained` is `TimeConstrained` in
+  every other respect -- one constraint-frame stack, nesting that clamps (an inner CPU budget cannot outlast
+  an enclosing elapsed one, nor the reverse; the first budget to run out answers), `AbortProtect`,
+  `CheckAbort`, the `SIGPROF` backstop (`ITIMER_PROF` counts exactly process CPU). A sleep costs no CPU,
+  so `Internal`CPUTimeConstrained[Pause[5], 1]` completes. User-facing `TimeConstrained` stays elapsed time.
 - May give different results on different occasions within a single session, for example as a result of different conditions of internal system caches.
 - Nested `TimeConstrained` calls compose: each call saves and restores the previous `SIGPROF` handler, the timer, and the deadline state, so an inner abort does not disturb an outer time budget.
 - A timeout restores the **context state**: the `Begin`/`BeginPackage` stack and the values of `$Context` and `$ContextPath` go back to what they were when the body started (v0.6501).

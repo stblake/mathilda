@@ -173,7 +173,7 @@ sqrtReduce[F_, R_, t_, y_] := Module[
   If[AnyTrue[FactorList[res], Exponent[#[[1]], th] == 3 &],
     (* bounded: past cubicFieldBudget[] seconds the elementary part stays an    *)
     (* unevaluated integral, as in goursat.py                                     *)
-    Return[TimeConstrained[cubicFieldReduce[F, R, t, y, th, res, trip], cubicFieldBudget[],
+    Return[Internal`CPUTimeConstrained[cubicFieldReduce[F, R, t, y, th, res, trip], cubicFieldBudget[],
       With[{F0 = goursatF0[F, R, t]},
         {ggIntegral[gK[F - F0]/y, t], F0, {<|"note" -> "cubic-field reduction: budget exhausted"|>}}]],
       Module]];

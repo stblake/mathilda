@@ -339,7 +339,7 @@ tragerParamPresent[f_, Fx_, x_Symbol] := Module[{tidy},
   (* over Q(a) the verified answer carries its constants uncollected; the
      tidied form is presentation only and must verify again (Phase 4.4 step 6) *)
   If[tragerParams === {} || LeafCount[Fx] > tragerOption["RealFormMaxLeaves"], Return[Fx]];
-  tidy = TimeConstrained[Quiet[tragerParamTidy[Fx, x]], tragerOption["RealFormTime"], Fx];
+  tidy = Internal`CPUTimeConstrained[Quiet[tragerParamTidy[Fx, x]], tragerOption["RealFormTime"], Fx];
   (* measured against what the user would see: a quadratic RootSum
      evaluates to its two roots with the raw discriminant *)
   If[tidy =!= Fx && LeafCount[tidy] < LeafCount[Fx /. RootSum[q_, Function[b_]] /; tragerQuadraticQ[q] :> tragerRootSum2[q, b, False]] &&
@@ -359,7 +359,7 @@ presentReal[f_, Fx_, x_Symbol] := Module[{real},
   If[FreeQ[Fx, Complex] && FreeQ[Fx, RootSum],
     Return[With[{rf = Quiet[realForm[Fx, x]]}, If[rf === Fx || antiderivativeQ[f, rf, x], rf, Fx]]]];
   If[LeafCount[Fx] > tragerOption["RealFormMaxLeaves"], Return[Fx]];
-  real = TimeConstrained[Quiet[realForm[Fx, x]], tragerOption["RealFormTime"], Fx];
+  real = Internal`CPUTimeConstrained[Quiet[realForm[Fx, x]], tragerOption["RealFormTime"], Fx];
   If[real =!= Fx && antiderivativeQ[f, real, x], real, Fx]];
 
 tragerParamTidy::usage = "tragerParamTidy[F, x] is the answer F over Q(params) with its constants collected: every parameter radical b^(m/n) (b free of x) has the n-th-power factors of b over Q[params] taken out -- a change of generator of the residue field, the root of t^n = b being any root -- and every logand and the remaining terms are collected in x and its radicals with factored coefficients. Presentation only: presentable keeps it when it verifies and is smaller.";

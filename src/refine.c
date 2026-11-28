@@ -29,7 +29,7 @@
  *      sign prover cannot settle, using the same Reduce entailment.
  *
  * TimeConstraint (default 30s) is enforced with Simplify's cooperative
- * wall-clock budget (simp_set_time_budget / simp_mono_seconds): Reduce/CAD has
+ * CPU-time budget (simp_set_time_budget / simp_budget_seconds): Reduce/CAD has
  * no interior abort hook, so the deadline is checked BEFORE each entailment
  * call and a running Reduce is never preempted (best-effort, and never the
  * malloc-lock-prone async TimeConstrained[]).
@@ -147,7 +147,7 @@ static Expr* combine_and(Expr* a, Expr* b) {
     return out;
 }
 
-/* Parse a TimeConstraint value into a wall-clock budget in seconds. Infinity /
+/* Parse a TimeConstraint value into a CPU-time budget in seconds. Infinity /
  * DirectedInfinity[1] / non-positive / unparsable -> HUGE_VAL ("no limit"). A
  * NULL option means "use the Refine default" (30s). */
 static double parse_time_budget(const Expr* e) {
@@ -181,16 +181,16 @@ static double parse_time_budget(const Expr* e) {
 /* Reduce/CAD entailment                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* State threaded through the entailment machinery: the wall-clock deadline
+/* State threaded through the entailment machinery: the CPU-time deadline
  * (HUGE_VAL for none) and a decrementing call budget. */
 typedef struct {
-    double deadline;   /* simp_mono_seconds() cutoff; HUGE_VAL means unlimited */
+    double deadline;   /* simp_budget_seconds() cutoff; HUGE_VAL means unlimited */
     int    calls_left; /* remaining Reduce invocations */
 } RefineBudget;
 
 static int budget_ok(RefineBudget* b) {
     if (b->calls_left <= 0) return 0;
-    if (b->deadline < HUGE_VAL && simp_mono_seconds() > b->deadline) return 0;
+    if (b->deadline < HUGE_VAL && simp_budget_seconds() > b->deadline) return 0;
     return 1;
 }
 
@@ -1137,7 +1137,7 @@ Expr* builtin_refine(Expr* res) {
 
     double budget = parse_time_budget(opt_timeconstraint);
     RefineBudget bud;
-    bud.deadline   = (budget < HUGE_VAL) ? simp_mono_seconds() + budget : HUGE_VAL;
+    bud.deadline   = (budget < HUGE_VAL) ? simp_budget_seconds() + budget : HUGE_VAL;
     bud.calls_left = REFINE_MAX_ENTAILMENT_CALLS;
 
     /* Bound any Simplify nested inside Reduce/CAD by the same budget. */

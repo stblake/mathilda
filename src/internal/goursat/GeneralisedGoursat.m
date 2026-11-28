@@ -169,7 +169,7 @@ specialisedUndecidedQ[Fres_, R_, t_, y_, n_, k_, depth_] := Module[{ps, verdicts
         r = If[!PolynomialQ[Rs, t] || Exponent[Rs, t] != Exponent[R, t] ||
                Exponent[PolynomialGCD[Rs, D[Rs, t]], t] != 0 || Fs === 0,
           "degenerate",
-          Quiet[TimeConstrained[Catch[
+          Quiet[Internal`CPUTimeConstrained[Catch[
             (If[n == 2, sqrtSecondLevel[Fs, Rs, t, y, depth], cbrtSecondLevel[Fs, Rs, t, y, k]][[1]])["Status"],
             "GoursatFail"], 10, "timeout"]]];
         r]],

@@ -29,7 +29,7 @@
 
 #include "integrate.h"
 #include "linkedlist.h"
-#include "mtime.h"   /* mth_mono_seconds */
+#include "mtime.h"   /* mth_mono_seconds (the profiler), mth_cpu_seconds (budgets) */
 #include "core.h"    /* tc_register_unwind_counter */
 #include "integrate_interp.h"
 #include "integrate_unknown.h"
@@ -1247,7 +1247,7 @@ static Expr* try_rischtranscendental_early(Expr* f, Expr* x, bool* completed) {
     Expr* call = expr_new_function(expr_new_symbol("Integrate`RischTranscendental"),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_real(budget), expr_new_symbol(SYM_DollarAborted) }, 3);
     Expr* r = evaluate(call);
     expr_free(call);
@@ -1301,7 +1301,7 @@ static Expr* exp_rewrite_integrate(Expr* g, Expr* x) {
     double budget = cascade_budget("Integrate`$ExpRewriteBudget", EXP_REWRITE_BUDGET_DEFAULT);
     Expr* call = expr_new_function(expr_new_symbol("Integrate"), (Expr*[]){ expr_copy(g), expr_copy(x) }, 2);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
     Expr* r = evaluate(call);
     expr_free(call);
@@ -1612,7 +1612,7 @@ static bool pmt_is_nonelementary_certificate(const Expr* r) {
  * count and the message-suppression depth are save/restored by tc_run_guarded,
  * so a timeout unwinding through here leaves neither stuck.
  *
- * Time budgets.  The package carries three wall-clock backstops
+ * Time budgets.  The package carries three CPU-time backstops
  * ($ParallelMixedTimeBudget 45 s for the solve, $ParallelMixedVerifyBudget 15 s
  * for the numeric verification, $RewriteBudget 30 s for the real-form rewrite of
  * the logarithms).  They exist for the Automatic cascade, which runs this stage
@@ -1992,7 +1992,7 @@ static bool gg_lazy_load(void) {
     return gg_load_succeeded;
 }
 
-/* Integrate`GeneralisedGoursat[f, x]: the package's answer under a wall-clock
+/* Integrate`GeneralisedGoursat[f, x]: the package's answer under a CPU-time
  * budget ($GeneralisedGoursatBudget seconds, default 30; Infinity for none),
  * $Failed on decline or exhaustion. */
 /* GeneralisedGoursat`GoursatIntegrate[f, x] under `budget` seconds (0: none),
@@ -2002,7 +2002,7 @@ static Expr* gg_run(Expr* f, Expr* x, double budget) {
     Expr* call = expr_new_function(expr_new_symbol("GeneralisedGoursat`GoursatIntegrate"),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"),
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
             (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
     mth_msg_suppress_push();
     Expr* r = evaluate(call);
@@ -2176,7 +2176,7 @@ static Expr* try_bronstein(Expr* f, Expr* x) {
  * ------------------------------------------------------------------------- *
  * Both are complete decision procedures in their scope, so they run in the
  * Automatic cascade (after LogByParts, before ParallelMixedTower), each behind a
- * cheap STRUCTURAL gate and a wall-clock budget:
+ * cheap STRUCTURAL gate and a CPU-time budget:
  *   - Trager:    an x-dependent radical, and nothing but rational operations and
  *                rational powers (no transcendental head of x, no algebraic
  *                constant);
@@ -2381,7 +2381,7 @@ static Expr* run_cascade_decider(const char* head, double budget, Expr* f, Expr*
     Expr* call = expr_new_function(expr_new_symbol(head),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_real(budget), expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
     Expr* r = evaluate(call);
     expr_free(call);
@@ -2476,7 +2476,7 @@ static Expr* lin_whole_decision(Expr* f, Expr* x, const Expr* special_answer) {
         Expr* call = expr_new_function(expr_new_symbol("Integrate`RischTranscendental"),
             (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
         if (budget > 0)
-            call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+            call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
                 call, expr_new_real(budget), expr_new_symbol(SYM_DollarAborted) }, 3);
         r = evaluate(call);
         expr_free(call);
@@ -2559,7 +2559,7 @@ static Expr* pms_verified_answer(Expr* r) {
     return ans;
 }
 
-/* Wall-clock budget, in seconds, that the AUTOMATIC CASCADE allows the special
+/* CPU-time budget, in seconds, that the AUTOMATIC CASCADE allows the special
  * stage -- scoping down the package's own $SpecialTimeBudget (45 s, the parity
  * value with Part II) for the duration of one cascade call.
  *
@@ -2590,13 +2590,25 @@ static Expr* pms_verified_answer(Expr* r) {
  * IntegrateSurfaceSpecial directly and pins both budgets to the 120 s cap. */
 #define PMS_CASCADE_BUDGET_SECONDS 10
 /* The same stage on a binomial Chebychev proves non-elementary
- * (integrate_chebychev_nonelementary).  The only forms it closes there are
- * elliptic pencils, measured at 0.07-0.18 s; on every other such binomial it
- * ran its whole 10 s and closed nothing.  1 s keeps a 5x margin over the
- * slowest close.  Those binomials are exactly the Formula algorithm's
- * integration probes inside FunctionExpand, which each paid the 10 s (cut to
- * the probe's 3 s), so FunctionExpand of a 2F1 with no named form took ~6 s. */
-#define PMS_BINOMIAL_BUDGET_SECONDS 1
+ * (integrate_chebychev_nonelementary).  On every such binomial without an
+ * elliptic pencil it ran its whole 10 s and closed nothing.  Those binomials
+ * are exactly the Formula algorithm's integration probes inside FunctionExpand,
+ * which each paid the 10 s (cut to the probe's 3 s), so FunctionExpand of a 2F1
+ * with no named form took ~6 s.
+ *
+ * The pencils it does close fall in two well-separated groups (CPU seconds,
+ * v0.6815, x86-64): the quartic ones in 0.06-0.10 s (1/Sqrt[1 - x^4] ->
+ * EllipticF[ArcSin[x], -1]), the cubic ones in 0.85-2.0 s (1/Sqrt[1 + x^3]:
+ * 0.85 s for a 120-leaf EllipticF form with (-1)^(1/3) moduli; x/Sqrt[1 + x^3]:
+ * 2.0 s, 269 leaves; (1 + x^3)^(-1/3): 1.5 s).  A cubic binomial falls through
+ * to the Chebychev 2F1 two stages on (integrate_chebychev_hypergeometric:
+ * exact, branch-safe, x Hypergeometric2F1[1/2, 1/3, 4/3, -x^3]), the better
+ * answer.  The budget sits between the groups, ~3x from each: the former 1 s
+ * sat ON the cubic group, so whether 1/Sqrt[1 + x^3] closed here depended on a
+ * few percent of CPU time (and, while it was a wall-clock budget, on how busy
+ * the machine was).  A budget must be far from the work on both sides, so
+ * that neither a faster nor a slower machine moves a case across it. */
+#define PMS_BINOMIAL_BUDGET_SECONDS 0.3
 
 /* Armed by try_parallelmixedspecial when it is running the stage as part of the
  * Automatic cascade rather than on an explicit Method -> / qualified-symbol
@@ -2608,7 +2620,7 @@ static Expr* pms_verified_answer(Expr* r) {
  * flag armed and silently give the cascade's tight budget to the next EXPLICIT
  * Method -> call in the session.  Clearing it at the point of use makes that
  * unwind harmless without a save/restore dance. */
-static int pms_in_cascade = 0;   /* the cascade budget in seconds; 0 = explicit call */
+static double pms_in_cascade = 0;   /* the cascade budget in CPU seconds; 0 = explicit call */
 
 static Expr* builtin_integrate_pms(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
@@ -2616,7 +2628,7 @@ static Expr* builtin_integrate_pms(Expr* res) {
     pms_lazy_load();
     if (!pms_load_succeeded) return NULL;
 
-    int cascade = pms_in_cascade;
+    double cascade = pms_in_cascade;
     pms_in_cascade = 0;            /* consume; see the flag's own comment */
 
     tc_async_defer_push();
@@ -2641,7 +2653,7 @@ static Expr* builtin_integrate_pms(Expr* res) {
         Expr* bind = expr_new_function(
             expr_new_symbol(SYM_Set),
             (Expr*[]){ expr_new_symbol("ParallelMixed`$SpecialTimeBudget"),
-                       expr_new_integer(cascade) }, 2);
+                       expr_new_real(cascade) }, 2);
         Expr* locals = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ bind }, 1);
         Expr* blk = expr_new_function(expr_new_symbol(SYM_Block),
                                       (Expr*[]){ locals, call }, 2);
@@ -2696,7 +2708,7 @@ static bool contains_inactive_integrate(const Expr* e) {
 
 /* budget: the cascade's seconds (PMS_*_BUDGET_SECONDS), or 0 for an explicit
  * Method -> request, which keeps the package's own default. */
-static Expr* try_parallelmixedspecial(Expr* f, Expr* x, int budget) {
+static Expr* try_parallelmixedspecial(Expr* f, Expr* x, double budget) {
     if (pmt_is_rational_structure(f)) return NULL;
     bool cascade = budget > 0;
     pms_in_cascade = budget;            /* budget scope; see PMS_CASCADE_BUDGET_SECONDS */
@@ -3160,7 +3172,7 @@ static Expr* try_roach(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions, in
         (Expr*[]){ expr_copy(f), expr_copy(x), expr_copy(a), expr_copy(b),
                    assumptions ? expr_copy(assumptions) : expr_new_symbol("True") }, 5);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_integer(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
     unsigned long fired0 = mth_msg_fired_count();
     mth_msg_suppress_push();
@@ -3265,7 +3277,7 @@ static Expr* try_roach_indefinite(Expr* f, Expr* x, int budget) {
     Expr* call = expr_new_function(expr_new_symbol("Roach`RunIndefinite"),
         (Expr*[]){ expr_copy(f), expr_copy(x), expr_new_symbol("True") }, 3);
     if (budget > 0)
-        call = expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_integer(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
     unsigned long fired0 = mth_msg_fired_count();
     mth_msg_suppress_push();
@@ -3730,7 +3742,10 @@ int g_integrate_depth = 0;
 static Expr* g_integrate_named_f = NULL;
 
 /* ------------------------------------------------------------------------
- * TimeConstraint: the cascade's wall-clock budget.
+ * TimeConstraint: the cascade's budget, in CPU seconds of this process
+ * (mth_cpu_seconds).  CPU, not elapsed, time: the budget decides which stages
+ * run and so which answer comes back, and an elapsed-time budget ran out at a
+ * different stage on a busy machine -- the same integral, a different answer.
  *
  * Owned HERE, not by any one stage, and checked between stages at EVERY depth.
  * That placement is forced. Bounding a single stage's own loops cannot bound it,
@@ -3760,8 +3775,6 @@ static uint64_t g_intg_budget_ep  = 0;
 static uint64_t g_intg_budget_key = 0;
 static bool     g_intg_budget_set = false;
 
-static double intg_mono_seconds(void);     /* defined with the profiler below */
-
 static void integrate_arm_budget(double seconds, const Expr* f, const Expr* x) {
     uint64_t ep = eval_toplevel_id();
     uint64_t key = expr_hash(f) * UINT64_C(1000003) ^ expr_hash(x);
@@ -3770,7 +3783,7 @@ static void integrate_arm_budget(double seconds, const Expr* f, const Expr* x) {
     g_intg_budget_key = key;
     g_intg_budget_set = true;
     g_intg_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
-                          ? intg_mono_seconds() + seconds : HUGE_VAL;
+                          ? mth_cpu_seconds() + seconds : HUGE_VAL;
     /* The same deadline bounds DerivativeDivides' kernel search, the stage that
      * is nearly the whole cost of a cascade that fails to close (see
      * integrate_derivdivides.h).  Every nested descent of this integral shares
@@ -3781,7 +3794,7 @@ static void integrate_arm_budget(double seconds, const Expr* f, const Expr* x) {
 /* Kept for the in-stage bounds to consult via integrate.h; the cascade itself
  * deliberately does NOT short-circuit on it -- see the note on IP_STAGE. */
 MATHILDA_MAYBE_UNUSED static bool integrate_budget_spent(void) {
-    return g_intg_deadline < HUGE_VAL && intg_mono_seconds() >= g_intg_deadline;
+    return g_intg_deadline < HUGE_VAL && mth_cpu_seconds() >= g_intg_deadline;
 }
 
 
@@ -3834,11 +3847,10 @@ static long   g_ip_aborted[IP_NSTAGES];
 static int    g_ip_on = -1;              /* -1 = env not yet read */
 
 /* Monotonic seconds. CLOCK_MONOTONIC is immune to NTP steps; falls back to the
- * CPU clock when the syscall is unavailable. Mirrors simp_mono_seconds() in
- * src/simp/simp_util.c and dt_wall_seconds() in datetime.c -- kept local rather
+ * CPU clock when the syscall is unavailable.  Wall time: the profiler reports
+ * elapsed cost.  (The cascade BUDGETS read mth_cpu_seconds instead.)  Kept local rather
  * than reaching into a simp-internal header. */
 static double ip_mono_seconds(void);
-static double intg_mono_seconds(void) { return ip_mono_seconds(); }
 
 static double ip_mono_seconds(void) {
     return mth_mono_seconds();   /* portable monotonic clock; see src/mtime.c */
@@ -5563,13 +5575,13 @@ void integrate_init(void) {
         "Zariski-closed set, a non-elementary verdict outside a countable set. "
         "Method -> \"Trager\" | \"Bronstein\" answers parametric integrands regardless.");
     symtab_set_docstring("$TragerCascadeBudget",
-        "$TragerCascadeBudget is the wall-clock budget in seconds (default 10) of the Trager "
+        "$TragerCascadeBudget is the CPU-time budget in seconds (default 10) of the Trager "
         "stage of the Automatic Integrate cascade. Past it the cascade moves on to its later "
         "stages, and if none of them closes the integral, Trager is resumed with no budget before "
         "the special-function stages. Infinity removes the budget. An explicit Method -> \"Trager\" "
         "is unbudgeted.");
     symtab_set_docstring("$BronsteinCascadeBudget",
-        "$BronsteinCascadeBudget is the wall-clock budget in seconds (default 10) of the Bronstein "
+        "$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein "
         "stage of the Automatic Integrate cascade. Past it the cascade moves on to its later "
         "stages, and if none of them closes the integral, Bronstein is resumed with no budget before "
         "the special-function stages. Infinity removes the budget. An explicit Method -> \"Bronstein\" "
@@ -5656,8 +5668,9 @@ void integrate_init(void) {
         "Method -> {\"DerivativeDivides\", \"Substitution\" -> u} pins the kernel u(x),\n"
         "trialing only that substitution.\n"
         "Named methods are strict: failure returns unevaluated, with no fallback.\n"
-        "Integrate[f, x, TimeConstraint -> t] gives the cascade a wall-clock budget\n"
-        "of t seconds (default 3; Infinity for no budget).  It is checked BETWEEN\n"
+        "Integrate[f, x, TimeConstraint -> t] gives the cascade a budget of t\n"
+        "seconds of CPU time (default 3; Infinity for no budget) -- CPU, not elapsed,\n"
+        "time, so the answer does not depend on machine load.  It is checked BETWEEN\n"
         "stages, at every recursion depth, and inside the substitution stage's\n"
         "kernel and branch loops and its Eliminate/Solve calls -- so it stops the\n"
         "cascade progressing once spent, but it is not yet a hard bound: a single\n"

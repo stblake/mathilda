@@ -1,4 +1,4 @@
-/* clock_gettime / CLOCK_MONOTONIC (used by simp_mono_seconds, the Simplify
+/* clock_gettime (via mtime.c; formerly used directly by the Simplify
  * TimeConstraint clock) are POSIX, not C99. glibc hides them under -std=c99
  * unless a feature-test macro is defined BEFORE the first include; placed
  * below the first #include it has no effect (see SPEC.md §10). */
@@ -32,7 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "mtime.h"   /* mth_mono_seconds */
+#include "mtime.h"   /* mth_cpu_seconds */
 #include <gmp.h>
 #ifdef USE_MPFR
 #include <mpfr.h>
@@ -79,12 +79,14 @@ double simp_debug_elapsed_ms(clock_t t0) {
     return (double)(clock() - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
 }
 
-/* Monotonic wall-clock seconds, for the Simplify TimeConstraint deadline.
- * CLOCK_MONOTONIC is immune to NTP steps (unlike CLOCK_REALTIME); falls back
- * to CPU clock() if the syscall is unavailable. Modelled on
- * dt_wall_seconds() in datetime.c. */
-double simp_mono_seconds(void) {
-    return mth_mono_seconds();   /* portable monotonic clock; see src/mtime.c */
+/* The clock of Simplify's TimeConstraint deadlines (Simplify, FullSimplify,
+ * Refine's entailment budget): process CPU seconds.  A TimeConstraint bounds
+ * how much of the transformation search is tried, so it decides which form
+ * comes back -- and Integrate, DSolve and the special-function engine call
+ * Simplify with one internally.  Measured in elapsed time, a busy machine
+ * stopped the search earlier and the same input simplified differently. */
+double simp_budget_seconds(void) {
+    return mth_cpu_seconds();   /* see src/mtime.c */
 }
 
 void simp_debug_log(const char* xform, const Expr* in,

@@ -4843,7 +4843,7 @@ the general search stages (the early Risch probe, `Linearity`, `Weierstrass`,
   `E^(x Sqrt[x^3 + 1])/x`).
 
 **Budgets.** `$TragerCascadeBudget` and `$BronsteinCascadeBudget` hold the
-wall-clock budget in seconds (default 10 each; `Infinity` removes it). The budget
+CPU-time budget in seconds (default 10 each; `Infinity` removes it). The budget
 only schedules the method; it never abandons it:
 - When a budget expires, the cascade moves on to its later stages. GeneralisedGoursat,
   for one, closes in about a second pseudo-elliptic integrands that Trager needs
@@ -5121,7 +5121,7 @@ over the sampler):
 
 The reduced integral re-enters the full `Integrate`, so substitutions compose.
 `Integrate` takes a **`TimeConstraint`** option (default **3**, `Infinity` for no
-budget; `Options[Integrate]`). It gives this stage a wall-clock deadline, armed
+budget; `Options[Integrate]`). It gives this stage a CPU-time deadline, armed
 once per top-level evaluation (`integrate_arm_budget` hands it to the stage) and
 shared by every nested descent, which bounds the kernel and branch loops and the
 `Eliminate`/`Solve` calls; the cascade itself also keeps its own per-candidate
@@ -7408,7 +7408,7 @@ Out[10]= {1, {x -> -1, y -> -3}}
 
 ## $TragerCascadeBudget, $BronsteinCascadeBudget
 
-`$TragerCascadeBudget` and `$BronsteinCascadeBudget` are the wall-clock budgets,
+`$TragerCascadeBudget` and `$BronsteinCascadeBudget` are the CPU-time budgets,
 in seconds, of the Trager and Bronstein stages of the `Automatic` `Integrate`
 cascade (`src/calculus/integrate.c`). Both default to `10`. They are ordinary
 unprotected symbols, so `Block` or a plain assignment changes them. A positive

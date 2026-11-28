@@ -100,12 +100,18 @@ void cf_restore_trip(int frame);
  * The push functions return the new frame's index (its depth before the push),
  * or -1 when the stack is full (the caller then runs unconstrained). */
 int  mc_frame_push(int64_t budget);
-/* A TimeConstrained frame expiring at `deadline` (mth_mono_seconds). */
-int  cf_time_push(double deadline);
-/* Trip the outermost unspent TIME frame whose deadline is <= now. */
-void cf_time_note(double now);
-/* Earliest deadline of the unspent TIME frames; false when there is none. */
-bool cf_time_deadline(double* out);
+/* A TIME frame expiring at `deadline`: an mth_mono_seconds instant
+ * (TimeConstrained, cpu false) or an mth_cpu_seconds one
+ * (Internal`CPUTimeConstrained, cpu true). */
+int  cf_time_push(double deadline, bool cpu);
+/* Trip the outermost unspent TIME frame whose deadline has passed: `now` is
+ * the mth_mono_seconds reading, `cpu_now` the mth_cpu_seconds one (pass
+ * -HUGE_VAL when no CPU frame is open and the clock was not read). */
+void cf_time_note(double now, double cpu_now);
+/* Earliest deadline of the unspent elapsed-time frames (*out) and of the
+ * unspent CPU-time frames (*cpu_out), HUGE_VAL where there is none of that
+ * kind; false when there is no unspent TIME frame at all. */
+bool cf_time_deadline(double* out, double* cpu_out);
 /* AbortProtect depth at entry of the outermost unspent TIME frame (-1: none):
  * the asynchronous backstop never unwinds code protected inside any of them. */
 int  cf_time_protect_base(void);

@@ -38,8 +38,8 @@
  *     (integrate_derivdivides_full_cascade), except on a pseudo-elliptic or
  *     elliptic-curve integrand, which gets the direct quotient only
  *     (integrate_derivdivides_try_cascade).  Every candidate kernel is bounded
- *     by 0.5 s of CPU time (DD_CASCADE_CANDIDATE_SECONDS, with a load-scaled
- *     wall-clock backstop), the stage as a whole by 3 s of CPU time
+ *     by 0.5 s of CPU time (DD_CASCADE_CANDIDATE_SECONDS), the stage as a whole
+ *     by 3 s of CPU time
  *     (DD_CASCADE_TOTAL_SECONDS), and both by Integrate's TimeConstraint
  *     (integrate_derivdivides_set_budget).
  *   - Explicit Method -> "DerivativeDivides" and Integrate`DerivativeDivides:
@@ -94,7 +94,7 @@ Expr* builtin_integrate_derivdivides(Expr* res);
 void integrate_derivdivides_init(void);
 
 
-/* Set the wall-clock budget, in seconds, for the kernel search of the current
+/* Set the CPU-time budget, in seconds, for the kernel search of the current
  * integral's cascade descent; <= 0 or HUGE_VAL means unbounded.  Called by
  * integrate_arm_budget once per user-level integral (it dedupes the
  * evaluator's fixed-point re-entries).

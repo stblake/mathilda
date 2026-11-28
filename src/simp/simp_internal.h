@@ -72,8 +72,8 @@ size_t score_with_func(const Expr* e, const Expr* complexity_func);
 bool is_rule_with_lhs(const Expr* e, const char* lhs_symbol);
 bool head_threads_over(const char* h);
 
-/* Monotonic wall-clock seconds, for the Simplify TimeConstraint deadline. */
-double simp_mono_seconds(void);
+/* The Simplify TimeConstraint clock: process CPU seconds (mth_cpu_seconds). */
+double simp_budget_seconds(void);
 
 /* Per-Simplify-call time budget in seconds (HUGE_VAL = no limit): the
  * per-subexpression TimeConstraint. Managed by save/set/restore in

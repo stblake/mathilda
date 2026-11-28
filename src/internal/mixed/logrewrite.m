@@ -430,7 +430,7 @@ defaultRewriteBudget = 30;   (* seconds the rewrite may take before the sum is l
 If[! ValueQ[$RewriteBudget], $RewriteBudget = defaultRewriteBudget];   (* only when unset: see BudgetOf *)
 LogToReal[terms_, rat_, f_, T_, Y_, verbose_] := Module[{real, r, rat2 = rat},
   real = FreeQ[{f, T["derivs"], T["q"]}, _Complex];
-  r = TimeConstrained[RewriteLogs[terms, T, Y, real, verbose], BudgetOf[$RewriteBudget, defaultRewriteBudget], $Aborted];
+  r = Internal`CPUTimeConstrained[RewriteLogs[terms, T, Y, real, verbose], BudgetOf[$RewriteBudget, defaultRewriteBudget], $Aborted];
   If[r === $Aborted,
     If[verbose, Print["  real form: not attempted within ", BudgetOf[$RewriteBudget, defaultRewriteBudget], " s, the logarithms are kept"]];
     Return[{Total[#[[1]] Log[#[[2]]] & /@ terms], rat}]];

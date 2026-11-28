@@ -949,7 +949,7 @@ static bool integration_candidate(Expr* const* a, int p, Expr* const* b, int q,
         /* A pFq answer fails closed_finite below, so the integrator is told
          * not to produce one (see g_integrate_no_hypergeometric). */
         g_integrate_no_hypergeometric++;
-        F = ev(expr_new_function(expr_new_symbol("TimeConstrained"), (Expr*[]){
+        F = ev(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
                 mk2("Integrate", integrand, expr_copy(tsym)),
                 expr_new_integer(HR_PROBE_SECONDS), expr_new_symbol("$Failed") }, 3));
         g_integrate_no_hypergeometric--;

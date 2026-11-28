@@ -307,13 +307,13 @@ Roach`cond2[g1 : Roach`g[_, {c1n_, c1p_}, {d1m_, d1q_}, sigma_, 1],
    Each relational atom is refined on its own, which is fast and catches what
    the assumptions imply (b > 0 && b < c from c > b > 0). The And/Or/Not
    structure then folds by evaluation. *)
-Roach`atom[r_, assum_] := Module[{v = TimeConstrained[Refine[r, assum], 1, r]},
+Roach`atom[r_, assum_] := Module[{v = Internal`CPUTimeConstrained[Refine[r, assum], 1, r]},
   If[v === True || v === False, v,
-    With[{w = TimeConstrained[Simplify[r, assum], 1, v]}, If[w === True || w === False, w, v]]]]
+    With[{w = Internal`CPUTimeConstrained[Simplify[r, assum], 1, v]}, If[w === True || w === False, w, v]]]]
 Roach`decide[c_, assum_] := Module[{r},
   r = c /. rel : (_Less | _Greater | _LessEqual | _GreaterEqual | _Equal | _Unequal) :>
             Roach`atom[rel, assum];
-  If[r === True || r === False, r, TimeConstrained[Simplify[r, assum], 2, r]]]
+  If[r === True || r === False, r, Internal`CPUTimeConstrained[Simplify[r, assum], 2, r]]]
 
 (* ---------------------------------------------------------------- *)
 (* The two theorems                                                 *)
@@ -505,7 +505,7 @@ Roach`term[f_, x_, assum_] := Module[{k, g, r, v},
   (* a Gamma pole cancelling at eps = 0 (PV: Pi Cot[Pi (1 + eps)/2] as a
      Gamma ratio): reduce the ratio to trigonometric form first *)
   If[!FreeQ[v, Indeterminate | ComplexInfinity],
-    v = Quiet[D[TimeConstrained[Simplify[FunctionExpand[r[[1]]]], 5, r[[1]]], {Roach`eps, k}] /.
+    v = Quiet[D[Internal`CPUTimeConstrained[Simplify[FunctionExpand[r[[1]]]], 5, r[[1]]], {Roach`eps, k}] /.
               Roach`eps -> 0]];
   If[!FreeQ[v, Derivative | Indeterminate | ComplexInfinity], Return[$Failed]];
   {v, r[[2]] /. Roach`eps -> 0}]
@@ -787,7 +787,7 @@ Roach`gSum[MeijerG[{an_List, ap_List}, {bm_List, bq_List}, z_]] := Module[
        tc = PadRight[tc, r];
        gen = sgn Sum[tc[[r - j]] (D[gam, {eps, j}] /. eps -> 0)/j!, {j, 0, r - 1}];
        (* PolyGamma differences at arguments an integer apart collapse *)
-       gen = TimeConstrained[Simplify[FunctionExpand[gen]], 5, gen];
+       gen = Internal`CPUTimeConstrained[Simplify[FunctionExpand[gen]], 5, gen];
        (* the summand and the bounds injected: Sum holds its arguments *)
        out = With[{sg = gen, k0 = K0}, Quiet[Sum[sg, {Roach`sumK, k0, Infinity}]]];
        If[!FreeQ[out, Sum | DirectedInfinity | ComplexInfinity | Indeterminate], Throw[$Failed]];
@@ -814,14 +814,14 @@ Roach`finish[v_, assum_] := Module[{r = FunctionExpand[v]},
             Hypergeometric0F1[b1_, z_] :> Hypergeometric0F1[Together[b1], z],
             Gamma[u_] :> Gamma[Together[u]]};
   If[Roach`$pv && !FreeQ[r, MeijerG], r = FunctionExpand[Roach`gResidues[r]]];
-  r = TimeConstrained[Refine[r, assum], 3, r];
+  r = Internal`CPUTimeConstrained[Refine[r, assum], 3, r];
   If[FreeQ[r, MeijerG | HypergeometricPFQ | Hypergeometric0F1 | Hypergeometric1F1 | Hypergeometric2F1],
-    r = TimeConstrained[Simplify[r, assum], 5, r],
+    r = Internal`CPUTimeConstrained[Simplify[r, assum], 5, r],
     (* the coefficient around a MeijerG / pFq that stays (Sqrt[2] Sqrt[2 Pi]
        -> 2 Sqrt[Pi]), each such function frozen as an opaque symbol *)
     With[{rules = (# -> Unique["Roach`h"]) & /@
                   DeleteDuplicates[Cases[r, _MeijerG | _HypergeometricPFQ | _Hypergeometric0F1 | _Hypergeometric1F1 | _Hypergeometric2F1, {0, Infinity}]]},
-      r = TimeConstrained[Simplify[r /. rules, assum], 3, r /. rules] /. (Reverse /@ rules)]];
+      r = Internal`CPUTimeConstrained[Simplify[r /. rules, assum], 3, r /. rules] /. (Reverse /@ rules)]];
   r]
 
 (* Check an answer numerically at a point of the assumptions. A quadrature
@@ -865,9 +865,9 @@ Roach`verify[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, vv, n1, n2, fa, 
   fa = f /. pt; aa = a /. pt; bb = b /. pt;
   (* Block[{x}, ...]: the variable is restored even when a time cap aborts
      the quadrature mid-sample *)
-  n1 = Block[{x}, Quiet[TimeConstrained[NIntegrate[fa, {x, aa, bb}], 5, $Failed]]];
+  n1 = Block[{x}, Quiet[Internal`CPUTimeConstrained[NIntegrate[fa, {x, aa, bb}], 5, $Failed]]];
   If[Roach`agrees[vv, n1], Return[True]];
-  n2 = Block[{x}, Quiet[TimeConstrained[
+  n2 = Block[{x}, Quiet[Internal`CPUTimeConstrained[
          With[{p = Roach`splitPts[aa, bb]},
            Total[Table[NIntegrate[fa, {x, p[[i]], p[[i + 1]]}], {i, Length[p] - 1}]]], 5, $Failed]]];
   If[Roach`agrees[vv, n2], Return[True]];
@@ -923,7 +923,7 @@ Roach`verifyPV[f_, x_, a_, b_, val_, assum_] := Module[{vars, pt, vv, fa, aa, bb
   If[aa === -Infinity, Return[False]];
   poles = Roach`pvPoles[fa, x, aa, bb];
   If[poles === $Failed, Return[False]];
-  n1 = Block[{x}, Quiet[TimeConstrained[Roach`pvQuad[fa, x, aa, bb, poles], 10, $Failed]]];
+  n1 = Block[{x}, Quiet[Internal`CPUTimeConstrained[Roach`pvQuad[fa, x, aa, bb, poles], 10, $Failed]]];
   NumberQ[n1] && TrueQ[Roach`agrees[vv, n1]]]
 
 (* ---------------------------------------------------------------- *)
@@ -1014,7 +1014,7 @@ Roach`upperDef[f_, x_, a_, b_, assum_] := Module[{ts, rs, F, y = Unique["Roach`y
    relative to the integrand. A residual that is not a number rejects. *)
 Roach`verifyD[f_, x_, F_, assum_] := Module[{d, vars, pt, pts, ok = True},
   d = D[F, x] - f;
-  If[TrueQ[Quiet[TimeConstrained[PossibleZeroQ[d], 5, False]]], Return[True]];
+  If[TrueQ[Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[d], 5, False]]], Return[True]];
   vars = Complement[Cases[{f, F}, _Symbol?(!ValueQ[#] && Context[#] === "Global`" &), Infinity], {x}];
   pt = Roach`genericPt[Join[{x}, vars], And[assum, x > 0]];
   If[pt === $Failed, Return[False]];

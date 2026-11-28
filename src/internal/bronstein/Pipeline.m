@@ -51,7 +51,7 @@ brIntegrateArcTanForm[f_, x_Symbol] := Module[{r, g, F, P},
        PMT reaches Trager the same way (Trager`TragerIntegrate). Loaded on
        first use only; LoadModule's memo is the one the C stage uses. *)
     LoadModule["mixed/ParallelMixed.m"];
-    P = Quiet[TimeConstrained[ParallelMixed`ParallelIntegrateMixed[g, x], brOption["ArcTanFormTime"], $Failed]];
+    P = Quiet[Internal`CPUTimeConstrained[ParallelMixed`ParallelIntegrateMixed[g, x], brOption["ArcTanFormTime"], $Failed]];
     If[MatchQ[P, {"not elementary", ___}],
       throwNonElementary["transcendental part has no elementary integral (ParallelMixedTower, on the real ArcTan form" <>
         If[Length[P] > 1 && StringQ[P[[2]]], ": " <> P[[2]], ""] <> ")"]];
@@ -304,7 +304,7 @@ brSignPresent[f_, F_, res_List, rw_Association, x_Symbol] := Module[{bk = Lookup
     With[{A = SelectFirst[bk, Together[#[[1]] - b] === 0 &][[2]]}, b^(r - 1/2) A];
   cands = SortBy[DeleteDuplicates[Flatten[Function[r, With[{G = toA[r[[2]]]}, {G, epsE[[1]] G}]] /@ res]], LeafCount];
   cands = Select[cands, LeafCount[#] < LeafCount[F] &];
-  SelectFirst[cands, TrueQ[Quiet[TimeConstrained[antiderivativeQ[f, #, x], brPresentationTime[], False]]] &, F]];
+  SelectFirst[cands, TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, #, x], brPresentationTime[], False]]] &, F]];
 
 brSignPatternSeenQ::usage = "brSignPatternSeenQ[eps, s, x] is True when the locally constant signs eps (expressions with values +-1) take the values s on an OPEN region: at one of a few fixed complex sample points x0 every radicand of eps is off its branch cut (-Infinity, 0] and the same values s are taken at four perturbations x0 +- 10^-6, x0 +- 10^-6 I (so x0 is off every cut, the tower's kernels' included). A point ON a cut does not count: there a product of principal radicals can take a value that no open region has (Sqrt[x + 1] Sqrt[1/(x + 1)] = -1 only for x < -1). Values at 30 digits; they are +-1 exactly, so a distance below 1/10 identifies them.";
 brSignPatternSeenQ[eps_List, s_List, x_Symbol] := Module[{rads, at, offCut},
@@ -369,7 +369,7 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
   brPresentable[f, F, x]];
 
 brPresentable::usage = "brPresentable[f, F, x] is Trager's real-form presentation of the verified antiderivative F (presentable, which returns the real form only when antiderivativeQ confirms it: the presentation may rewrite logarithms, and Log[2 + 2x] -> Log[1 + x] inside a radical changed the answer), else F itself. It is optional, so it is bounded by brPresentationTime[]: a presentation that overran an enclosing budget (the Automatic cascade's $BronsteinCascadeBudget) aborted the whole call and lost the verified answer -- lccontent-2-3 in the 2026-11-12 shootout, solved in 2.1 s, spent 5 s proving its ArcTan form and missed the 10 s budget under load.";
-brPresentable[f_, F_, x_Symbol] := Quiet[TimeConstrained[presentable[f, F, x], brPresentationTime[], F]];
+brPresentable[f_, F_, x_Symbol] := Quiet[Internal`CPUTimeConstrained[presentable[f, F, x], brPresentationTime[], F]];
 
 brPresentationTime::usage = "brPresentationTime[] is the time the real-form presentation may take: brOption[\"PresentationTime\"], and at most a third of what is left of an enclosing TimeConstrained (Internal`TimeConstrainedRemaining[]).";
 brPresentationTime[] := With[{left = Internal`TimeConstrainedRemaining[]},
@@ -390,9 +390,9 @@ brTrigPresentation[f_, F_, x_Symbol] := Module[{G},
      Cosh[k x] - Sinh[k x], exact but catastrophically cancelling at machine
      precision (review of E4.2: Int Sqrt[Tanh[x]] gave Indeterminate at x = 12) *)
   If[FreeQ[f, Sin | Cos | Tan | Cot | Sec | Csc | ArcSin | ArcCos | ArcTan | ArcCot | ArcSec | ArcCsc], Return[F]];
-  G = Quiet[TimeConstrained[ExpToTrig[F], brPresentationTime[], F]];
+  G = Quiet[Internal`CPUTimeConstrained[ExpToTrig[F], brPresentationTime[], F]];
   If[G =!= F && FreeQ[G, Sinh | Cosh | Tanh | Coth | Sech | Csch] &&
-     TrueQ[Quiet[TimeConstrained[antiderivativeQ[f, G, x], brPresentationTime[], False]]], G, F]];
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], brPresentationTime[], False]]], G, F]];
 brScopeBody::usage = "brScopeBody[f, x] is the body of BronsteinScope (run with the constant field of f in effect).";
 brScopeBody[f_, x_Symbol] := Module[{r},
   If[FreeQ[f, Power[b_, _Rational] /; !FreeQ[b, x]] && FreeQ[f, Root | RootSum], Return["NotApplicable"]];
@@ -479,7 +479,7 @@ BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt = brTrigFrontEnd[f], g, sm},
 
 brSupportSplitIntegrate::usage = "brSupportSplitIntegrate[f, x] integrates f group by group, the groups being its terms (of Expand[f]) joined when they share a radical (a power b^(p/q) with b depending on x, at any depth: inside a logarithm or an exponential too), radical-free terms one group. Each group is integrated by BronsteinIntegrate. Every group elementary: the sum of the antiderivatives, verified against f. All groups but one elementary and that one certified: f is not elementary, since f minus the elementary groups is the certified group (elementary plus non-elementary is non-elementary; the certificate keeps its own strength, on the whole domain or on a region). Two or more non-elementary groups are merged in pairs while a merged pair integrates (its answer verified; each attempt bounded by brOption[\"SupportMergeTime\"] seconds), since two non-elementary groups can add up to an elementary one; two or more left: {\"implementation incomplete\", \"several non-elementary support groups\"} (D2). Any group undecided: None (the caller keeps its own reason). When that leaves a group undecided, the partition by kernels (brSupportGroups[..., True]) is tried: one certified group with the rest elementary is a certificate for every partition. None when f has fewer than two groups or Expand[f] exceeds brOption[\"SupportSplitLeaves\"] leaves (Campaign D1).";
 brSupportSplitIntegrate[f_, x_Symbol] := Module[{e, r},
-  e = Quiet[TimeConstrained[Expand[f], 5, $Failed]];
+  e = Quiet[Internal`CPUTimeConstrained[Expand[f], 5, $Failed]];
   If[e === $Failed || Head[e] =!= Plus || LeafCount[e] > brOption["SupportSplitLeaves"], Return[None]];
   r = brSupportSplitBy[f, List @@ e, x, False];
   (* a group left undecided: the partition by kernels *)
@@ -521,7 +521,7 @@ brKernelSubstitution[f_, x_Symbol] := Module[{logs, exps, e0, rs, d, w, th, u = 
   (* the whole cascade in u, not Trager alone: its Euler substitution closes a square
      root of a quadratic in 0.02 s where Trager took 26 s (257 cM-3-152); h has no
      kernel left, so this cannot come back here *)
-  G = Quiet[TimeConstrained[Integrate[h, u],
+  G = Quiet[Internal`CPUTimeConstrained[Integrate[h, u],
     If[Head[th] === Log, brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
   If[G === $Failed || ListQ[G] || !FreeQ[G, Integrate | Inactive], Return[None]];
   (* the cascade may answer h with a special function (a binomial's 2F1); only
@@ -542,7 +542,7 @@ brExactSupportSplit::usage = "brExactSupportSplit[f, x] tries the partition of t
 brExactSupportSplit[f_, x_Symbol] := Module[{e, ts, rads, r},
   rads = Union[Cases[f, Power[b_, _Rational] /; !FreeQ[b, x] :> b, {0, Infinity}, Heads -> True]];
   If[Length[rads] < 2, Return[None]];
-  e = Quiet[TimeConstrained[Expand[f], 5, $Failed]];
+  e = Quiet[Internal`CPUTimeConstrained[Expand[f], 5, $Failed]];
   If[e === $Failed || Head[e] =!= Plus || LeafCount[e] > brOption["SupportSplitLeaves"], Return[None]];
   ts = List @@ e;
   If[Length[brSupportGroups[ts, x, False]] =!= 1 || Length[brSupportGroups[ts, x, "Exact"]] < 2, Return[None]];
@@ -564,7 +564,7 @@ brSupportSplitBy[f_, ts_List, x_Symbol, kq_] := Module[{groups, gs, rs, ne, pair
   While[Count[rs, {"not elementary", _}] >= 2 && Length[gs] > 2,
     ne = Flatten[Position[rs, {"not elementary", _}, {1}]];
     pair = SelectFirst[Subsets[ne, {2}],
-      (mr = Quiet[TimeConstrained[BronsteinIntegrate[Together[gs[[#[[1]]]] + gs[[#[[2]]]]], x],
+      (mr = Quiet[Internal`CPUTimeConstrained[BronsteinIntegrate[Together[gs[[#[[1]]]] + gs[[#[[2]]]]], x],
               brOption["SupportMergeTime"], $Failed]];
        mr =!= $Failed && !ListQ[mr]) &, None];
     If[pair === None, Break[]];

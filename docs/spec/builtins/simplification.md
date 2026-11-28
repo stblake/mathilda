@@ -602,7 +602,10 @@ Out[8]= True
   drops the integer-digit penalty.
 - **`TransformationFunctions`** (default `Automatic`) — the functions applied to
   try to transform parts of `expr` (see [TransformationFunctions](#transformationfunctions)).
-- **`TimeConstraint`** (default `Infinity`) — a wall-clock budget in seconds.
+- **`TimeConstraint`** (default `Infinity`) — a budget in seconds of **CPU time**
+  (process CPU, `mth_cpu_seconds`), not elapsed time: it bounds how much of the
+  search is tried, so it decides which form comes back, and an elapsed-time budget
+  stopped the search earlier on a busy machine.
   A scalar `t` bounds the **whole call**: the budget is honoured on every path —
   the heuristic search, the specialised rational/polynomial/log-exp pipelines
   (including the SHAPE_RATIONAL input that dispatches straight to a pipeline),

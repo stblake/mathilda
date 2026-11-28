@@ -69,7 +69,7 @@ cubicFieldReduce[F_, R_, t_, y_, th_, res_, trip_] /; TrueQ[$ggDefer] := Module[
   Fel = gK[F - F0];
   If[Fel === 0, Return[{0, F0, {}}, Module]];
   {With[{fel = Fel},
-     deferPiece[TimeConstrained[cubicFieldReduce[F, R, t, y, th, res, trip], cubicFieldBudget[],
+     deferPiece[Internal`CPUTimeConstrained[cubicFieldReduce[F, R, t, y, th, res, trip], cubicFieldBudget[],
        {ggIntegral[fel/y, t]}][[1]] &, {t, y}]],
    F0, {<|"note" -> "cubic-field reduction (deferred)", "elementaryPart" -> Fel|>}}];
 cubicFieldReduce[F_, R_, t_, y_, th_, res_, trip_] := Module[

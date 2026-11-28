@@ -21,7 +21,7 @@
 
 (* PossibleZeroQ under a time budget (the verifier of record; a defect in it is *)
 (* fixed there, not patched around here).                                       *)
-pzqTrue[e_, t_, budget_] := TrueQ[Quiet[TimeConstrained[PossibleZeroQ[e], budget, False]]];
+pzqTrue[e_, t_, budget_] := TrueQ[Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[e], budget, False]]];
 
 (* Formal derivative of an expression in (t, y), y^n = R. *)
 totalD[e_, t_, y_, R_, n_] := D[e, t] + D[e, y] D[R, t]/(n y^(n - 1));
@@ -265,14 +265,14 @@ derivZeroQ[anti_, rest_, t_, y_, R_, n_] := Module[{v, terms, rs, cl, rv},
   (*    RootSum is left), the closed-form terms -- whose radicals the vector     *)
   (*    arithmetic would let swell -- left to PossibleZeroQ with the rest        *)
   If[rs =!= {} && cl =!= {},
-    rv = Quiet[TimeConstrained[Catch[
+    rv = Quiet[Internal`CPUTimeConstrained[Catch[
       Fold[addV, constV[0, n], derivVec[#, t, y, R, n] & /@ rs], "GoursatFail"], rootSumBudget[], $Failed]];
     If[ListQ[rv] && FreeQ[rv, $Failed] &&
        pzqTrue[(totalD[Plus @@ cl, t, y, R, n] + rv.(y^Range[0, n - 1]) + rest) /. y -> R^(1/n),
                t, pzqBudget[]],
       Return[True, Module]]];
   (* 3. everything exactly *)
-  v = TimeConstrained[derivZeroVec[anti, rest, t, y, R, n], vecBudget[], $Failed];
+  v = Internal`CPUTimeConstrained[derivZeroVec[anti, rest, t, y, R, n], vecBudget[], $Failed];
   TrueQ[v]];
 
 derivZeroVec[anti_, rest_, t_, y_, R_, n_] := Module[{terms, vec, left = 0, cv},
@@ -283,7 +283,7 @@ derivZeroVec[anti_, rest_, t_, y_, R_, n_] := Module[{terms, vec, left = 0, cv},
   (* is read modulo its polynomial: over a minute exactly, 0.5 s by PZQ)        *)
   Do[cv = Quiet[If[FreeQ[term, _RootSum],
             Catch[derivVec[term, t, y, R, n], "GoursatFail"],
-            TimeConstrained[Catch[derivVec[term, t, y, R, n], "GoursatFail"], rootSumBudget[], $Failed]]];
+            Internal`CPUTimeConstrained[Catch[derivVec[term, t, y, R, n], "GoursatFail"], rootSumBudget[], $Failed]]];
      If[ListQ[cv], vec = addV[vec, cv], left += term],
      {term, terms}];
   If[left === 0, Return[AllTrue[vec, zeroEntryQ[#, t] &], Module]];

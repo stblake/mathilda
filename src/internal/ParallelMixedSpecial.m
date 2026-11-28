@@ -133,7 +133,7 @@ SpecialProfileReset[] := ($SpecialStages = <||>;);
    close it the ansatz grows until the linear solve dominates -- unboundedly, as
    interactive Integrate has no timeout of its own.  Without this, one such
    integrand turns a plain Integrate[] into a minutes-long grind
-   (Sin[x^2 + Log[x]] Cos[x] measured >120 s).  A wall-clock budget converts it
+   (Sin[x^2 + Log[x]] Cos[x] measured >120 s).  A CPU-time budget converts it
    into a clean {"failed", ...} decline, which the cascade and the Method
    surface both already handle.  Set for parity with Part II; deterministic
    ansatz-size caps are follow-up work, as they are there.
@@ -1564,7 +1564,7 @@ Options[IntegrateSurfaceSpecial] = {"Verbose" -> False, "Tower" -> None, "Sample
    differentiation.  {answer, verified} or a status list. *)
 (* Catch "PIM": the ParallelMixed valuation routines (VP, Eta, ...) report a
    failure with Throw[{"failed", ...}, "PIM"]; it is this entry's status. *)
-IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := TimeConstrained[Catch[Module[{verbose = TrueQ[OptionValue["Verbose"]],
+IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Catch[Module[{verbose = TrueQ[OptionValue["Verbose"]],
     tower = OptionValue["Tower"], integrandN = integrand /. PMExp -> Exp, bt, T, fp, back, Ysym, strict, res, samples, x0, yExpr, out, total, anti, kern, fixed, ver, blocks, sp},
   strict = If[OptionValue["Strict"] === None, $StrictSP, TrueQ[OptionValue["Strict"]]];
   (* the additive fast path.  Skipped when the caller pinned a tower (a tower
@@ -2403,7 +2403,7 @@ Options[IntegrateSurfacePartial] = {"Special" -> True, "Verbose" -> False, "Towe
    {answer, verified} or a status *)
 (* Catch "PIM": the ParallelMixed valuation routines (VP, Eta, ...) report a
    failure with Throw[{"failed", ...}, "PIM"]; it is this entry's status. *)
-IntegrateSurfacePartial[integrand_, x_Symbol, OptionsPattern[]] := TimeConstrained[Catch[Module[{special = TrueQ[OptionValue["Special"]], verbose = TrueQ[OptionValue["Verbose"]],
+IntegrateSurfacePartial[integrand_, x_Symbol, OptionsPattern[]] := Internal`CPUTimeConstrained[Catch[Module[{special = TrueQ[OptionValue["Special"]], verbose = TrueQ[OptionValue["Verbose"]],
     tower = OptionValue["Tower"], samples = OptionValue["Samples"], integrandN = integrand /. PMExp -> Exp, bt, T, fp, back, Ysym, res, x0, yExpr, surf, total, anti, fixed, r, ok, d, blocks, sp},
   (* the additive fast path: integrate blocks of terms with pairwise-disjoint
      generator families on their own towers and sum.  Skipped when the caller

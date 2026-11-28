@@ -32,6 +32,32 @@ double mth_mono_seconds(void);
 double mth_wall_seconds(void);
 
 /*
+ * CPU seconds consumed by the whole process (user + system, summed over every
+ * thread) from an unspecified origin.  Never decreases and never fails.
+ *
+ * This is the clock of the kernel's INTERNAL budgets -- the bounds an algorithm
+ * puts on its own sub-steps (Integrate's cascade stages, FunctionExpand's
+ * naming search, Simplify's per-transformation TimeConstraint), which decide
+ * WHICH answer comes back.  Such a budget must measure the work done, not the
+ * elapsed time: on a busy machine the wall clock runs several times faster than
+ * the work, so a wall-clock budget expires at a different step and the same
+ * input gets a different answer depending on what else is running.  The CPU
+ * time of a computation does not depend on load.
+ *
+ * Process, not thread, CPU: Mathilda's parallel kernels (FactorInteger's QS /
+ * ECM, the NDArray and MPFR-matrix pools) are fork-join -- the main thread
+ * parks in pthread_join while the workers do the budgeted computation's work.
+ * The calling thread's CPU would charge none of that work (a parallel step
+ * would never exhaust its budget); the process total charges all of it, about
+ * the same total whatever the pool size.  It is also what ITIMER_PROF counts,
+ * so TimeConstrained's SIGPROF wake-up fires exactly at a CPU deadline.
+ *
+ * User-facing TimeConstrained stays on mth_mono_seconds: its budget is elapsed
+ * time by definition.
+ */
+double mth_cpu_seconds(void);
+
+/*
  * Sleep for approximately `seconds` (values <= 0 return immediately).  On POSIX
  * a signal can cut nanosleep short; the loop retries with the remaining time so
  * the full interval elapses.  On Windows the request is rounded up to whole

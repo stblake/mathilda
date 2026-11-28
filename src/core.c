@@ -530,12 +530,21 @@ void core_init(void) {
     memacct_init();   /* MemoryConstrained */
     symtab_add_builtin("TimeConstrained", builtin_time_constrained);
     symtab_get_def("TimeConstrained")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_add_builtin(SYM_CPUTimeConstrained, builtin_cpu_time_constrained);
+    symtab_get_def(SYM_CPUTimeConstrained)->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring(SYM_CPUTimeConstrained,
+        "Internal`CPUTimeConstrained[expr, t] evaluates expr, aborting it once it has "
+        "used t seconds of process CPU time.\n"
+        "Internal`CPUTimeConstrained[expr, t, failexpr] returns failexpr on abort.\n"
+        "TimeConstrained on a CPU-time clock, for internal algorithm budgets: the "
+        "work a budget allows does not depend on machine load, so neither does the "
+        "answer.  Nests with TimeConstrained; the first budget to run out aborts.");
     symtab_add_builtin("Internal`TimeConstrainedRemaining", builtin_timeconstrained_remaining);
     symtab_get_def("Internal`TimeConstrainedRemaining")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Internal`TimeConstrainedRemaining",
-        "Internal`TimeConstrainedRemaining[] gives the seconds left before the innermost "
-        "active TimeConstrained deadline (0. once it has passed), or Infinity outside "
-        "any TimeConstrained.");
+        "Internal`TimeConstrainedRemaining[] gives the seconds left before the first "
+        "active TimeConstrained or Internal`CPUTimeConstrained deadline (0. once it "
+        "has passed), or Infinity outside any.");
     symtab_add_builtin("Chop", builtin_chop);
     symtab_get_def("Chop")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("Clip", builtin_clip);
@@ -6556,6 +6565,39 @@ static volatile sig_atomic_t tc_async_deferred = 0;
  * between TC_SETJMP installs, so no sig_atomic_t / memory-barrier dance
  * is required. */
 static volatile double tc_deadline_sec = 0.0;  /* read by the SIGPROF handler */
+/* The CPU-time twin: the earliest deadline of the open Internal`CPUTimeConstrained
+ * frames, an mth_cpu_seconds instant, or HUGE_VAL when none is open (then the
+ * CPU clock is never read).  An internal budget's deadline lives on the clock
+ * of the work it bounds, so a busy machine does not move it -- see mtime.h.
+ * Both deadlines are enforced at once; whichever passes first trips its frame.
+ * tc_deadline_sec is HUGE_VAL when only CPU frames are open. */
+static volatile double tc_cpu_deadline_sec = HUGE_VAL;
+
+/* The process-CPU reading, or -HUGE_VAL (never past a deadline) when no CPU
+ * frame is open: the elapsed-time-only case pays no extra system call. */
+static double tc_cpu_now(void) {
+    return tc_cpu_deadline_sec < HUGE_VAL ? mth_cpu_seconds() : -HUGE_VAL;
+}
+
+/* Seconds of budget left before the first of the two deadlines (may be <= 0).
+ * Async-signal-safe: both clocks are clock_gettime reads. */
+static double tc_left(void) {
+    double left = tc_deadline_sec - mth_mono_seconds();
+    if (tc_cpu_deadline_sec < HUGE_VAL) {
+        double cl = tc_cpu_deadline_sec - mth_cpu_seconds();
+        if (cl < left) left = cl;
+    }
+    return left;
+}
+
+/* Load both effective deadlines from the open TIME frames; false when none. */
+static bool tc_load_deadlines(void) {
+    double d = HUGE_VAL, c = HUGE_VAL;
+    bool any = cf_time_deadline(&d, &c);
+    tc_deadline_sec = d;
+    tc_cpu_deadline_sec = c;
+    return any;
+}
 /* A deadline less than this far away counts as reached (both layers). */
 #define TC_DEADLINE_SLACK_ALL 1e-4
 static int    tc_deadline_active = 0;
@@ -6599,7 +6641,7 @@ static void tc_sigprof_handler(int sig, siginfo_t* info, void* uctx) {
     /* The CPU timer is only the wake-up; the budget is elapsed time.  Woken
      * before the deadline (threads accrue CPU faster than wall time), re-arm
      * for what is left and carry on.  clock_gettime is async-signal-safe. */
-    double left = tc_deadline_sec - mth_mono_seconds();
+    double left = tc_left();
     if (left > TC_DEADLINE_SLACK) {
         long long us = (long long)(left * 1e6);
         tc_arm_prof_us(us < TC_REARM_MIN_US ? TC_REARM_MIN_US : us);
@@ -6831,21 +6873,20 @@ void tc_check_deadline(void) {
      * discards the Abort[] it gets back) is unwound from an evaluator step. */
     if (tc_force_unwind && tc_on_main_thread()) TC_LONGJMP(tc_jmp_env);
     double now = mth_mono_seconds();
-    if (!tc_timed_out && now < tc_deadline_sec) return;
+    double cpu = tc_cpu_now();
+    if (!tc_timed_out && now < tc_deadline_sec && cpu < tc_cpu_deadline_sec) return;
     tc_timed_out = 1;
-    cf_time_note(now + TC_DEADLINE_SLACK_ALL);
+    cf_time_note(now + TC_DEADLINE_SLACK_ALL, cpu + TC_DEADLINE_SLACK_ALL);
 }
 
 /* Re-derive the effective deadline from the open TIME frames and re-arm the
  * wake-up timer for it (or leave it disarmed when none is left). */
 static void tc_rearm_from_frames(void) {
-    double d = 0.0;
-    tc_deadline_active = cf_time_deadline(&d) ? 1 : 0;
-    if (tc_deadline_active) tc_deadline_sec = d;
+    tc_deadline_active = tc_load_deadlines() ? 1 : 0;
     tc_force_base = cf_time_protect_base();
 #ifndef _WIN32
     if (tc_deadline_active) {
-        double left = d - mth_mono_seconds();
+        double left = tc_left();
         tc_arm_prof_us(left > 0.0 ? (long long)(left * 1e6) : 1);
     } else {
         struct itimerval disarm;
@@ -6882,7 +6923,7 @@ bool tc_deadline_passed(void) {
     if (MTH_CF_POLL_DUE() && (tc_on_main_thread() ? cf_poll() : cf_abort_actionable()))
         return true;
     if (!tc_deadline_active) return false;
-    return mth_mono_seconds() >= tc_deadline_sec;
+    return mth_mono_seconds() >= tc_deadline_sec || tc_cpu_now() >= tc_cpu_deadline_sec;
 }
 
 /* Seconds left before the innermost active TimeConstrained deadline (0 once
@@ -6890,7 +6931,7 @@ bool tc_deadline_passed(void) {
  * blocking builtin (Pause) waits no longer than this. */
 double tc_deadline_remaining(void) {
     if (!tc_deadline_active) return -1.0;
-    double left = tc_deadline_sec - mth_mono_seconds();
+    double left = tc_left();
     return left > 0.0 ? left : 0.0;
 }
 
@@ -7211,7 +7252,10 @@ static int tc_parse_time(Expr* arg, double* out_seconds) {
     return -1;
 }
 
-Expr* builtin_time_constrained(Expr* res) {
+/* TimeConstrained (cpu false) and Internal`CPUTimeConstrained (cpu true): one
+ * implementation, differing only in the clock the new frame's deadline is read
+ * on.  `head` names the caller in the ::timc message. */
+static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 2 || argc > 3) return NULL;
@@ -7233,7 +7277,7 @@ Expr* builtin_time_constrained(Expr* res) {
         /* Unparseable time budget (x, -Infinity, 1 + I): TimeConstrained::timc,
          * and the whole call is left unevaluated. */
         char* ts = expr_to_string(time_eval);
-        mth_message("TimeConstrained", "timc",
+        mth_message(head, "timc",
                     "Number of seconds %s is not a positive machine-sized number or Infinity.",
                     ts ? ts : "?");
         free(ts);
@@ -7263,8 +7307,8 @@ Expr* builtin_time_constrained(Expr* res) {
 
     /* A TIME frame on the constraint stack (memacct.h): it owns the timeout
      * and decides whose it is when frames nest. */
-    double now = mth_mono_seconds();
-    int me = cf_time_push(now + seconds);
+    double now = cpu ? mth_cpu_seconds() : mth_mono_seconds();
+    int me = cf_time_push(now + seconds, cpu);
     if (me < 0) return eval_and_free(expr_copy(expr_arg));   /* stack full */
 
     tc_jmp_t saved_jmp_env;
@@ -7276,11 +7320,11 @@ Expr* builtin_time_constrained(Expr* res) {
     tc_timed_out = 0;
     tc_force_unwind = 0;
 
-    /* The deadline: the earliest of the open TIME frames' (never later than an
-     * enclosing budget's), shared by both enforcement layers. */
-    double deadline = now + seconds;
-    (void)cf_time_deadline(&deadline);
-    tc_deadline_sec    = deadline;
+    /* The deadlines: the earliest of the open TIME frames' on each clock (never
+     * later than an enclosing budget's), shared by both enforcement layers.
+     * Frames on the other clock stay in force alongside: an inner CPU budget
+     * cannot outlast an enclosing elapsed-time one, nor the reverse. */
+    (void)tc_load_deadlines();
     tc_deadline_active = 1;
     tc_force_base      = cf_time_protect_base();
 
@@ -7303,7 +7347,10 @@ Expr* builtin_time_constrained(Expr* res) {
     memset(&old_it, 0, sizeof(old_it));
     getitimer(ITIMER_PROF, &old_it);
     sigaction(SIGPROF, &sa, &old_sa);
-    tc_arm_prof_us((long long)((deadline - now) * 1e6));
+    {
+        double left = tc_left();
+        tc_arm_prof_us(left > 0.0 ? (long long)(left * 1e6) : 1);
+    }
 #endif /* !_WIN32 */
 
     Expr* body = expr_copy(expr_arg);
@@ -7336,7 +7383,9 @@ Expr* builtin_time_constrained(Expr* res) {
         tc_fault_report();
         faulted = true;
     }
-    if (tc_timed_out || jumped) cf_time_note(mth_mono_seconds() + TC_DEADLINE_SLACK_ALL);
+    if (tc_timed_out || jumped)
+        cf_time_note(mth_mono_seconds() + TC_DEADLINE_SLACK_ALL,
+                     tc_cpu_now() + TC_DEADLINE_SLACK_ALL);
     int tripped = g_cf_tripped;
     cf_unwind_to(me);
 
@@ -7350,10 +7399,9 @@ Expr* builtin_time_constrained(Expr* res) {
      * (an external profiler) is put back as it was. */
     sigaction(SIGPROF, &old_sa, NULL);
     {
-        double d = 0.0;
-        if (cf_time_deadline(&d)) {
-            tc_deadline_sec = d; tc_deadline_active = 1;
-            double left = d - mth_mono_seconds();
+        if (tc_load_deadlines()) {
+            tc_deadline_active = 1;
+            double left = tc_left();
             tc_arm_prof_us(left > 0.0 ? (long long)(left * 1e6) : 1);
         } else {
             tc_deadline_active = 0;
@@ -7361,11 +7409,7 @@ Expr* builtin_time_constrained(Expr* res) {
         }
     }
 #else
-    {
-        double d = 0.0;
-        tc_deadline_active = cf_time_deadline(&d) ? 1 : 0;
-        if (tc_deadline_active) tc_deadline_sec = d;
-    }
+    tc_deadline_active = tc_load_deadlines() ? 1 : 0;
 #endif /* !_WIN32 */
     tc_force_base = cf_time_protect_base();
 
@@ -7399,5 +7443,24 @@ Expr* builtin_time_constrained(Expr* res) {
         return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
     }
     return result;   /* a plain Abort[] / interrupt / Throw passes through */
+}
+
+Expr* builtin_time_constrained(Expr* res) {
+    return tc_constrained(res, "TimeConstrained", false);
+}
+
+/* Internal`CPUTimeConstrained[expr, t, failexpr]: TimeConstrained with the
+ * budget measured in process CPU seconds (mth_cpu_seconds) instead of elapsed
+ * time.  For the kernel's own internal budgets -- a bound an algorithm puts on
+ * one of its sub-steps, whose expiry decides which answer the caller returns.
+ * Measured in elapsed time such a budget made the answer depend on machine
+ * load: Integrate[1/Sqrt[x^3 + 1], x] gave its Hypergeometric2F1 on a quiet
+ * machine and a different, EllipticF, form with a dozen other processes
+ * running.  Everything else -- nesting that clamps, AbortProtect, CheckAbort,
+ * the cooperative trip and the SIGPROF backstop -- is TimeConstrained's.  A
+ * sleep consumes no CPU, so a Pause inside it is bounded only by an enclosing
+ * elapsed-time frame. */
+Expr* builtin_cpu_time_constrained(Expr* res) {
+    return tc_constrained(res, SYM_CPUTimeConstrained, true);
 }
 

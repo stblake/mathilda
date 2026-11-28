@@ -18,6 +18,9 @@
  *   - Elapsed-time budget: Pause is charged and cut short, nested scopes
  *     clamp and charge the outer, a CPU loop aborts at its budget.
  *   - Timeouts that land mid-allocation are taken at a safe point.
+ *   - The process-CPU clock (mth_cpu_seconds) and Internal`CPUTimeConstrained,
+ *     the internal-budget twin: sleep is not charged, work is, and the two
+ *     kinds of frame nest with the first budget to run out answering.
  *
  * The CPU-burning tests use Do[expensive, {many}].  On very fast
  * machines the body may finish before the budget expires; those cases
@@ -32,6 +35,7 @@
 #include "symtab.h"
 #include "core.h"
 #include "print.h"
+#include "mtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -388,6 +392,81 @@ void test_tc_abort_mid_allocation_stress(void) {
     free(s);
 }
 
+/* ---- the CPU clock (mth_cpu_seconds) and Internal`CPUTimeConstrained ----
+ * The internal-budget twin of TimeConstrained: a budget an algorithm puts on a
+ * sub-step, measured in process CPU time so a busy machine cannot move which
+ * step it stops at.  Every case below is decided by CPU accounting, not by
+ * how fast the machine is: a sleep accrues (essentially) no CPU, a busy loop
+ * accrues it at least as fast as it accrues wall time on one thread. */
+
+void test_cpu_clock_monotone_and_counts_work(void) {
+    double c0 = mth_cpu_seconds();
+    double w0 = mth_mono_seconds();
+    volatile double acc = 0.0;
+    /* busy for at least 0.05 s of wall time */
+    while (mth_mono_seconds() - w0 < 0.05) acc += 1.0;
+    double c1 = mth_cpu_seconds();
+    ASSERT(c1 >= c0);
+    ASSERT(c1 - c0 > 0.0);
+    /* a sleep is not work: 0.2 s asleep costs (much) less than 0.1 s of CPU */
+    mth_sleep_seconds(0.2);
+    double c2 = mth_cpu_seconds();
+    ASSERT(c2 >= c1);
+    ASSERT(c2 - c1 < 0.1);
+    (void)acc;
+}
+
+void test_cpu_tc_attributes(void) {
+    char* s = eval_string("Attributes[Internal`CPUTimeConstrained]");
+    ASSERT_STR_EQ(s, "{HoldAll, Protected}");
+    free(s);
+    s = eval_string("Internal`CPUTimeConstrained[1 + 1, 10, failed]");
+    ASSERT_STR_EQ(s, "2");
+    free(s);
+}
+
+void test_cpu_tc_sleep_is_not_charged(void) {
+    /* 0.5 s asleep inside a 0.1 s CPU budget completes: no work was done.
+     * (TimeConstrained[Pause[0.5]; 7, 0.1] is $Aborted -- the elapsed twin.) */
+    char* s = eval_string("Internal`CPUTimeConstrained[Pause[0.5]; 7, 0.1, cut]");
+    ASSERT_STR_EQ(s, "7");
+    free(s);
+}
+
+void test_cpu_tc_work_is_charged(void) {
+    char* s = eval_string(
+        "Internal`CPUTimeConstrained[Do[Sin[1.0], {10^9}], 0.2, cut]");
+    ASSERT_STR_EQ(s, "cut");
+    free(s);
+}
+
+void test_cpu_tc_nests_with_elapsed(void) {
+    /* An enclosing elapsed-time budget still bounds a CPU-budgeted sleep ... */
+    char* s = eval_string(
+        "TimeConstrained[Internal`CPUTimeConstrained[Pause[3], 10, inner], 0.3, outer]");
+    ASSERT_STR_EQ(s, "outer");
+    free(s);
+    /* ... and an enclosing CPU budget bounds an elapsed-time inner one: the
+     * outer budget is the one broken, so the outer answers. */
+    s = eval_string(
+        "Internal`CPUTimeConstrained[TimeConstrained[Do[Sin[1.0], {10^9}], 30, inner], 0.2, outer]");
+    ASSERT_STR_EQ(s, "outer");
+    free(s);
+    /* the inner CPU budget alone expiring answers with the inner failexpr */
+    s = eval_string(
+        "TimeConstrained[Internal`CPUTimeConstrained[Do[Sin[1.0], {10^9}], 0.2, inner], 30, outer]");
+    ASSERT_STR_EQ(s, "inner");
+    free(s);
+}
+
+void test_cpu_tc_remaining(void) {
+    /* the remaining budget is the tighter of the two clocks' */
+    char* s = eval_string(
+        "TimeConstrained[Internal`CPUTimeConstrained[Internal`TimeConstrainedRemaining[] <= 2, 2], 30]");
+    ASSERT_STR_EQ(s, "True");
+    free(s);
+}
+
 void test_tc_holdall_blocks_premature_eval(void) {
     /* If TimeConstrained lacked HoldAll, the body Print[...] would be
      * evaluated by the caller before the builtin saw it.  With HoldAll,
@@ -445,6 +524,12 @@ int main(void) {
     TEST(test_tc_nested_time_charged_to_outer);
     TEST(test_tc_cpu_loop_elapsed);
     TEST(test_tc_abort_mid_allocation_stress);
+    TEST(test_cpu_clock_monotone_and_counts_work);
+    TEST(test_cpu_tc_attributes);
+    TEST(test_cpu_tc_sleep_is_not_charged);
+    TEST(test_cpu_tc_work_is_charged);
+    TEST(test_cpu_tc_nests_with_elapsed);
+    TEST(test_cpu_tc_remaining);
 
     printf("All TimeConstrained tests passed!\n");
     return 0;

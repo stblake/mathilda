@@ -400,53 +400,33 @@ static double dd_candidate_budget = 0.0;
 
 /* ... and a TOTAL for the stage, CPU seconds over all candidates of the
  * outermost cascade frame.  Per candidate alone, many kernels times two passes
- * times the load-scaled backstop added up: 85 s on 259 tan-elem-32, a large
+ * times the (then) load-scaled backstop added up: 85 s on 259 tan-elem-32, a large
  * trig integrand RischTranscendental closes in 4.7 s, before the cascade
  * reached it.  CPU time, so the cutoff does not move with the machine's load. */
 #define DD_CASCADE_TOTAL_SECONDS 3.0
 static double dd_stage_cpu_deadline = HUGE_VAL;
 
-/* The candidate budget is CPU time of this process, not elapsed time.  Measured
- * in elapsed time it made the ANSWER depend on what else the machine was
- * running: Integrate[2/(2 + a + E^(2 x))^(1/3), x] closes here in 0.16 s with a
- * 114-leaf form, but on a loaded machine (or a slow CI runner) the candidate
- * crossed 0.2 s of wall clock, was abandoned, and Trager answered with a
- * 253-leaf RootSum (integrate_cascade_trager_bronstein_tests:166, flaky on CI).
- * Other processes do not consume this one's CPU time, so the cutoff is now a
- * property of the integrand.  Two wall-clock pieces remain, because
- * TimeConstrained (dd_eval_bounded) only measures elapsed time:
- *   - a nested TimeConstrained gets the CPU budget left, scaled by the load
- *     the candidate has seen so far (elapsed/CPU, clamped to [1, 8]) -- on an
- *     idle machine exactly the old budget;
- *   - a hard elapsed backstop of DD_CANDIDATE_WALL_FACTOR budgets.
- * clock() is C99 and process CPU time on POSIX; on Windows it is elapsed time,
- * which is the old behaviour. */
-#define DD_CANDIDATE_WALL_FACTOR 8.0
-static double dd_cand_cpu_deadline = HUGE_VAL;   /* CPU seconds; HUGE_VAL = none */
-static double dd_cand_cpu_start = 0.0, dd_cand_wall_start = 0.0;
-static double dd_last_load_ratio = 1.0;          /* elapsed/CPU of the last candidate */
-static double dd_cpu_seconds(void) { return (double)clock() / (double)CLOCKS_PER_SEC; }
-static double dd_clamp_ratio(double r) { return r < 1.0 ? 1.0 : (r > DD_CANDIDATE_WALL_FACTOR ? DD_CANDIDATE_WALL_FACTOR : r); }
+/* Every budget of this stage is CPU time of this process (mth_cpu_seconds),
+ * not elapsed time: the TimeConstraint deadline (dd_deadline), the per-candidate
+ * one and the stage total.  Measured in elapsed time they made the ANSWER depend
+ * on what else the machine was running: Integrate[2/(2 + a + E^(2 x))^(1/3), x]
+ * closes here in 0.16 s with a 114-leaf form, but on a loaded machine (or a slow
+ * CI runner) the candidate crossed its wall-clock budget, was abandoned, and
+ * Trager answered with a 253-leaf RootSum (integrate_cascade_trager_bronstein_
+ * tests:166, flaky on CI).  Other processes do not consume this one's CPU time,
+ * so every cutoff is a property of the integrand.  A sub-evaluation is bounded
+ * by Internal`CPUTimeConstrained on the same clock (dd_eval_bounded), so no
+ * elapsed-time piece -- a load-scaled nested budget or a wall backstop -- is
+ * needed any more. */
+static double dd_cpu_seconds(void) { return mth_cpu_seconds(); }
 
-/* Monotonic seconds; CLOCK_MONOTONIC is immune to NTP steps, with the CPU clock
- * as fallback.  Mirrors simp_mono_seconds() / dt_wall_seconds(). */
-static double dd_mono_seconds(void);
 static bool   dd_expired(void);
 
-/* Seconds left in the budget, for bounding a single sub-evaluation; 0 when
- * unbounded (so callers pass no TimeConstrained wrapper at all). */
+/* CPU seconds left in the budget, for bounding a single sub-evaluation; 0 when
+ * unbounded (so callers pass no constraint wrapper at all). */
 static double dd_remaining(void) {
     if (dd_deadline >= HUGE_VAL) return 0.0;
-    double now = dd_mono_seconds();
-    double left = dd_deadline - now;
-    if (dd_cand_cpu_deadline < HUGE_VAL) {           /* inside a cascade candidate */
-        double cpu = dd_cpu_seconds();
-        double cpu_el = cpu - dd_cand_cpu_start;
-        double ratio = cpu_el >= 0.005 ? dd_clamp_ratio((now - dd_cand_wall_start) / cpu_el)
-                                       : dd_last_load_ratio;
-        double cl = (dd_cand_cpu_deadline - cpu) * ratio;
-        if (cl < left) left = cl;
-    }
+    double left = dd_deadline - dd_cpu_seconds();
     return left > 0.0 ? left : 0.001;      /* expired: ask for the minimum */
 }
 
@@ -459,7 +439,7 @@ static Expr* dd_eval_bounded(Expr* call) {
     double left = dd_remaining();
     if (left <= 0.0) return eval_take(call);          /* unbounded */
     Expr* guarded = expr_new_function(
-        expr_new_symbol("TimeConstrained"),
+        expr_new_symbol(SYM_CPUTimeConstrained),
         (Expr*[]){ call, expr_new_real(left), expr_new_symbol("$Aborted") }, 3);
     Expr* out = eval_take(guarded);                   /* consumes guarded */
     if (out && out->type == EXPR_SYMBOL
@@ -470,10 +450,6 @@ static Expr* dd_eval_bounded(Expr* call) {
     return out;
 }
 
-static double dd_mono_seconds(void) {
-    return mth_mono_seconds();   /* portable monotonic clock; see src/mtime.c */
-}
-
 /* Armed by integrate_arm_budget (integrate.c) once per user-level integral --
  * it dedupes the evaluator's fixed-point re-entries, which would otherwise
  * multiply the budget by the number of passes (measured, `TimeConstraint -> 3`
@@ -482,13 +458,15 @@ static double dd_mono_seconds(void) {
  * (dd_drop_stale_deadline). */
 static uint64_t dd_budget_epoch = 0;
 static bool     dd_budget_epoch_set = false;
+static double   dd_armed_deadline = HUGE_VAL;   /* the TimeConstraint's own cutoff */
 
 void integrate_derivdivides_set_budget(double seconds) {
     uint64_t ep = eval_toplevel_id();
     dd_budget_epoch = ep;
     dd_budget_epoch_set = true;
-    dd_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
-                      ? dd_mono_seconds() + seconds : HUGE_VAL;
+    dd_armed_deadline = (seconds > 0.0 && seconds < HUGE_VAL)
+                            ? dd_cpu_seconds() + seconds : HUGE_VAL;
+    dd_deadline = dd_armed_deadline;
 }
 
 /* A deadline armed for an EARLIER top-level evaluation is stale: an explicit
@@ -496,13 +474,14 @@ void integrate_derivdivides_set_budget(double seconds) {
  * inherit the previous Automatic call's (long expired) cutoff.  Called by the
  * outermost frame of every descent. */
 static void dd_drop_stale_deadline(void) {
-    if (!dd_budget_epoch_set || dd_budget_epoch != eval_toplevel_id())
-        dd_deadline = HUGE_VAL;
+    /* Re-derived, not just dropped: a timeout that unwound a candidate left
+     * dd_deadline at that candidate's (narrower) cutoff. */
+    dd_deadline = (!dd_budget_epoch_set || dd_budget_epoch != eval_toplevel_id())
+                      ? HUGE_VAL : dd_armed_deadline;
 }
 
 static bool dd_expired(void) {
-    return (dd_deadline < HUGE_VAL && dd_mono_seconds() >= dd_deadline)
-        || (dd_cand_cpu_deadline < HUGE_VAL && dd_cpu_seconds() >= dd_cand_cpu_deadline);
+    return dd_deadline < HUGE_VAL && dd_cpu_seconds() >= dd_deadline;
 }
 
 /* Canonical integrands already attempted in the current top-level descent.
@@ -998,19 +977,13 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
     double outer_deadline = dd_deadline;
     bool per_candidate = outermost && dd_candidate_budget > 0.0;
 #define DD_CANDIDATE_BEGIN() do { if (per_candidate) { \
-        dd_cand_wall_start = dd_mono_seconds(); dd_cand_cpu_start = dd_cpu_seconds(); \
-        dd_cand_cpu_deadline = dd_cand_cpu_start + dd_candidate_budget; \
-        double cd = dd_cand_wall_start + DD_CANDIDATE_WALL_FACTOR * dd_candidate_budget; \
+        double cd = dd_cpu_seconds() + dd_candidate_budget; \
         dd_deadline = cd < outer_deadline ? cd : outer_deadline; } } while (0)
-#define DD_CANDIDATE_END() do { if (per_candidate) { \
-        double cpu_el = dd_cpu_seconds() - dd_cand_cpu_start; \
-        if (cpu_el >= 0.005) \
-            dd_last_load_ratio = dd_clamp_ratio((dd_mono_seconds() - dd_cand_wall_start) / cpu_el); \
-        dd_cand_cpu_deadline = HUGE_VAL; dd_deadline = outer_deadline; } } while (0)
+#define DD_CANDIDATE_END() do { if (per_candidate) dd_deadline = outer_deadline; } while (0)
 
     /* Pass 1: the cheap, quiet, branch-correct direct quotient. */
     for (size_t i = 0; i < kernels.n && !result; i++) {
-        if (outer_deadline < HUGE_VAL && dd_mono_seconds() >= outer_deadline) break;
+        if (outer_deadline < HUGE_VAL && dd_cpu_seconds() >= outer_deadline) break;
         if (per_candidate && dd_cpu_seconds() >= dd_stage_cpu_deadline) break;
         DD_CANDIDATE_BEGIN();
         result = try_direct_kernel(f, x, kernels.items[i]);
@@ -1023,7 +996,7 @@ static Expr* dd_core(Expr* f, Expr* x, bool use_eliminate,
      * See the recursion-guard note above for why. */
     if (!result && use_eliminate && outermost)
         for (size_t i = 0; i < kernels.n && !result; i++) {
-            if (outer_deadline < HUGE_VAL && dd_mono_seconds() >= outer_deadline) break;
+            if (outer_deadline < HUGE_VAL && dd_cpu_seconds() >= outer_deadline) break;
             if (per_candidate && dd_cpu_seconds() >= dd_stage_cpu_deadline) break;
             DD_CANDIDATE_BEGIN();
             result = try_eliminate_kernel(f, x, kernels.items[i]);
@@ -1055,7 +1028,7 @@ Expr* integrate_derivdivides_full(Expr* f, Expr* x) {
     /* Explicit Method -> "DerivativeDivides": direct strategy, then the
      * thorough Eliminate/Solve branch-search, no per-candidate budget (reset in
      * case a timeout unwound a cascade call before it restored it). */
-    if (dd_depth == 0) { dd_candidate_budget = 0.0; dd_cand_cpu_deadline = HUGE_VAL; dd_stage_cpu_deadline = HUGE_VAL; }
+    if (dd_depth == 0) { dd_candidate_budget = 0.0; dd_stage_cpu_deadline = HUGE_VAL; }
     dd_explicit_depth++;
     Expr* r = dd_core(f, x, true, NULL);
     dd_explicit_depth--;
@@ -1067,7 +1040,6 @@ Expr* integrate_derivdivides_full(Expr* f, Expr* x) {
  * A nested cascade pass (dd_depth > 0) keeps the deadline it inherited. */
 static Expr* dd_cascade(Expr* f, Expr* x, bool use_eliminate) {
     if (dd_depth > 0) return dd_core(f, x, use_eliminate, NULL);
-    dd_cand_cpu_deadline = HUGE_VAL;   /* a timeout may have unwound a candidate */
     double saved = dd_candidate_budget;
     dd_candidate_budget = DD_CASCADE_CANDIDATE_SECONDS;
     dd_stage_cpu_deadline = dd_cpu_seconds() + DD_CASCADE_TOTAL_SECONDS;

@@ -771,6 +771,7 @@ extern const char* SYM_Label;
 extern const char* SYM_Sow;
 extern const char* SYM_Reap;
 extern const char* SYM_TimeConstrained;
+extern const char* SYM_CPUTimeConstrained;   /* Internal`CPUTimeConstrained: internal CPU-time budget */
 extern const char* SYM_MemoryConstrained;
 extern const char* SYM_PropagateAborts;
 extern const char* SYM_Times;

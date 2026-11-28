@@ -102,13 +102,13 @@ void   simp_set_call_deadline(double abs_deadline) {
  * deadline already in force (the tighter of the two wins). */
 void simp_arm_call_deadline(double seconds) {
     if (seconds > 0.0 && seconds < HUGE_VAL) {
-        double d = simp_mono_seconds() + seconds;
+        double d = simp_budget_seconds() + seconds;
         if (d < g_simp_call_deadline) g_simp_call_deadline = d;
     }
 }
 bool simp_deadline_expired(void) {
     return g_simp_call_deadline < HUGE_VAL &&
-           simp_mono_seconds() > g_simp_call_deadline;
+           simp_budget_seconds() > g_simp_call_deadline;
 }
 
 /* Combined test used inside simp_search: expired if EITHER the local
@@ -117,11 +117,11 @@ bool simp_deadline_expired(void) {
 static bool simp_past_deadline(double local_deadline) {
     double now = -1.0;
     if (local_deadline < HUGE_VAL) {
-        now = simp_mono_seconds();
+        now = simp_budget_seconds();
         if (now > local_deadline) return true;
     }
     if (g_simp_call_deadline < HUGE_VAL) {
-        if (now < 0.0) now = simp_mono_seconds();
+        if (now < 0.0) now = simp_budget_seconds();
         if (now > g_simp_call_deadline) return true;
     }
     return false;
@@ -2131,7 +2131,7 @@ Expr* simp_search(const Expr* original_input, const AssumeCtx* ctx,
     {
         double budget = simp_current_time_budget();
         if (budget > 0.0 && budget < HUGE_VAL)
-            simp_deadline = simp_mono_seconds() + budget;
+            simp_deadline = simp_budget_seconds() + budget;
     }
 
     CandSet seeds;

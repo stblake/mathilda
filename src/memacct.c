@@ -4,6 +4,7 @@
  */
 #include "memacct.h"
 
+#include <math.h>          /* HUGE_VAL */
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,8 +23,11 @@ int     g_mth_mem_active = 0;
 
 /* One active constraint.  A MEMORY frame's `limit` is absolute (live at entry
  * + budget, saturated) and `saved_eff` the effective limit before it, restored
- * on pop; a TIME frame has limit INT64_MAX and its own `deadline` (the
- * effective deadline is the earliest unspent one).  `protect_base` is the
+ * on pop; a TIME frame has limit INT64_MAX and its own `deadline`, read on
+ * the clock `cpu` names: false for the elapsed-time (mth_mono_seconds) budget
+ * of TimeConstrained, true for the process-CPU (mth_cpu_seconds) budget of
+ * Internal`CPUTimeConstrained.  The two clocks are not comparable, so the
+ * effective deadline is a pair: the earliest unspent one of each kind.  `protect_base` is the
  * AbortProtect depth at entry. */
 typedef struct {
     int64_t limit;
@@ -31,6 +35,7 @@ typedef struct {
     double  deadline;
     int     protect_base;
     bool    is_time;
+    bool    cpu;
     bool    spent;
 } McFrame;
 
@@ -51,6 +56,7 @@ static McFrame* cf_push_common(void) {
     f->deadline = 0.0;
     f->protect_base = abort_protect_depth();
     f->is_time = false;
+    f->cpu = false;
     f->spent = false;
     return f;
 }
@@ -67,10 +73,11 @@ int mc_frame_push(int64_t budget) {
     return g_mc_depth++;
 }
 
-int cf_time_push(double deadline) {
+int cf_time_push(double deadline, bool cpu) {
     McFrame* f = cf_push_common();
     if (!f) return -1;
     f->is_time = true;
+    f->cpu = cpu;
     f->deadline = deadline;
     return g_mc_depth++;
 }
@@ -90,19 +97,25 @@ static void cf_trip(int i) {
     if (g_cf_tripped < 0 || i < g_cf_tripped) g_cf_tripped = i;
 }
 
-void cf_time_note(double now) {
+void cf_time_note(double now, double cpu_now) {
     for (int i = 0; i < g_mc_depth; i++) {
         const McFrame* f = &g_mc_frames[i];
-        if (f->is_time && !f->spent && now >= f->deadline) { cf_trip(i); return; }
+        if (f->is_time && !f->spent && (f->cpu ? cpu_now : now) >= f->deadline) {
+            cf_trip(i);
+            return;
+        }
     }
 }
 
-bool cf_time_deadline(double* out) {
+bool cf_time_deadline(double* out, double* cpu_out) {
     bool any = false;
+    *out = HUGE_VAL;
+    *cpu_out = HUGE_VAL;
     for (int i = 0; i < g_mc_depth; i++) {
         const McFrame* f = &g_mc_frames[i];
         if (!f->is_time || f->spent) continue;
-        if (!any || f->deadline < *out) *out = f->deadline;
+        double* d = f->cpu ? cpu_out : out;
+        if (f->deadline < *d) *d = f->deadline;
         any = true;
     }
     return any;
