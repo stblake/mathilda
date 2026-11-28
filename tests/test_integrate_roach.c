@@ -258,6 +258,15 @@ static void test_adamchik_marichev(void) {
     assert_eval_eq("With[{f = x^2 Sqrt[-1 + a + 2 x^4]}, With[{F = Quiet[Integrate[f, x]]},"
                    " Head[F] === Integrate || Abs[N[(D[F, x] - f) /. {a -> 1/2, x -> 1}, 20]] < 10^-10]]",
                    "True", 0);
+    /* the 2F2 answers verify through PossibleZeroQ, which now samples the
+       parameter lists: Erf[x]/x was unevaluated from v0.6789 (a declined pFq
+       at a large sample aborted the zero test) until the decline was re-drawn
+       and the deep-cancellation sum moved to arb */
+    assert_eval_eq("Integrate[Erf[x]/x, x]",
+                   "(2 x HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, -x^2])/Sqrt[Pi]", 0);
+    assert_eval_eq("With[{F = Integrate[Erfc[x]/x^(1/3), x, Method -> \"Roach\"]},"
+                   " FreeQ[F, Integrate] && Abs[N[(D[F, x] - Erfc[x]/x^(1/3)) /. x -> 7/4, 30]] < 10^-15]",
+                   "True", 0);
     /* a parameter answer valid for every value still passes the wider check */
     assert_eval_eq("FreeQ[Integrate[x^a Exp[-x], x, Method -> \"Roach\"], Integrate]", "True", 0);
     /* dx/x: the G is undefined (a Gamma pole); the power rule gives Log */

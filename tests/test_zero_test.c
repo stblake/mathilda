@@ -1614,6 +1614,48 @@ static void test_list_is_not_an_atom(void) {
     assert_eval_eq("PossibleZeroQ[{f[1], 2}[[1]] - f[1]]", "True", 0);
 }
 
+/* A List inside a numeric head is a parameter list, not an atom (v0.6789):
+ * HypergeometricPFQ / MeijerG now sample to numbers, so their identities are
+ * actually tested.  Before, {1/2, 1/2} became an atom, every sample was a
+ * non-numeric residue, and PossibleZeroQ said True for WRONG antiderivatives
+ * too (the "wrong" lines below).  Two follow-ups were needed: a declined
+ * HypergeometricPFQ at a large sample (its parameter lists included) is a
+ * magnitude decline and is re-drawn, not a symbolic residue that aborts the
+ * test; and the deeply cancelling pFq series is summed by arb, so the
+ * x = -63.5 sample of the Erf[x]/x antiderivative costs ~0.1 s, not 3 s. */
+static void test_parameter_lists_are_sampled(void) {
+    const char* erf_r = "(2 x HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, -x^2])/Sqrt[Pi]";
+    char buf[1024];
+    snprintf(buf, sizeof buf, "PossibleZeroQ[D[%s, x] - Erf[x]/x]", erf_r);
+    assert_pzq_timed(buf, "True", 6.0);
+    snprintf(buf, sizeof buf, "PossibleZeroQ[D[%s, x] - Erfc[x]/x]", erf_r);
+    assert_eval_eq(buf, "False", 0);
+    assert_eval_eq("PossibleZeroQ[D[x HypergeometricPFQ[{1/2, 1/2}, {1, 1, 3/2}, -x^2], x] - BesselJ[0, x]^2]",
+                   "True", 0);
+    assert_eval_eq("PossibleZeroQ[D[x HypergeometricPFQ[{1/2, 1/2}, {1, 1, 3/2}, -x^2], x] - BesselJ[0, x]^2 + 10^-6 x^2]",
+                   "False", 0);
+    assert_eval_eq("PossibleZeroQ[D[x HypergeometricPFQ[{1/2}, {3/2, 3/2}, -x^2/4], x] - Sin[x]/x]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[Hypergeometric2F1[a, b, c, x] - HypergeometricPFQ[{b, a}, {c}, x]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[MeijerG[{{1/2, 1/2}, {}}, {{0, -nu, nu}, {-1/2}}, x^2] - "
+                   "MeijerG[{{1/2, 1/2}, {}}, {{0, -nu, 2 nu}, {-1/2}}, x^2], x > 0]", "False", 0);
+    /* The Mellin-Barnes antiderivative of BesselY[nu, x]^2 holds on Re x > 0
+     * only: its MeijerG[.., x^2] is even in x where BesselY[nu, x]^2 is not
+     * (at nu = 1/3, x = -2 + I/2 the residual is 0.534 + 0.051 I).  So it is
+     * zero under x > 0 and, honestly, not zero for all x. */
+    const char* gy =
+        "-((2^(-1 - 2 nu) x^(1 + 2 nu) HypergeometricPFQ[{1/2 + nu, 1/2 + nu}, {1 + nu, 1 + 2 nu, 3/2 + nu}, -x^2])/"
+        "((1/2 + nu) Gamma[1 + nu]^2)) + (x Cos[nu Pi] MeijerG[{{1/2, 1/2}, {}}, {{0, -nu, nu}, {-1/2}}, x^2])/Pi^(5/2)";
+    snprintf(buf, sizeof buf, "PossibleZeroQ[D[%s, x] - BesselY[nu, x]^2, x > 0]", gy);
+    assert_pzq_timed(buf, "True", 6.0);
+    snprintf(buf, sizeof buf, "PossibleZeroQ[D[%s, x] - BesselY[nu, x]^2]", gy);
+    assert_eval_eq(buf, "False", 0);
+    /* the Piecewise clause list stays well formed and is still compared */
+    assert_eval_eq("Check[PossibleZeroQ[D[Piecewise[{{x^2, x > 0}}, -x^2], x] - Piecewise[{{2 x, x > 0}}, -2 x]], fired]",
+                   "True", 0);
+    assert_eval_eq("Check[PossibleZeroQ[D[Piecewise[{{x^2, x > 0}}, -x^2], x] - Piecewise[{{2 x, x > 0}}, 2 x]], fired]",
+                   "False", 0);
+}
+
 static void test_elliptic_atoms_pretest(void) {
     const char* r =
         "(Sqrt[1 + x^3] EllipticF[ArcSin[Sqrt[(1 + (-1)^(1/3))/(1 + x)]], (1 - I Sqrt[3])/2])/"
@@ -1856,6 +1898,7 @@ int main(void) {
     TEST(test_radical_constant_skips_together);
     TEST(test_elliptic_atoms_pretest);
     TEST(test_list_is_not_an_atom);
+    TEST(test_parameter_lists_are_sampled);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
 #endif

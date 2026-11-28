@@ -1168,8 +1168,33 @@ static Expr* hgpfq_mpfr_sum_g(const Expr* z, Expr* a, Expr* b,
     for (size_t i = 0; i < p; i++) cpx_clear(&ac[i]);
     for (size_t j = 0; j < q; j++) cpx_clear(&bc[j]);
     free(ac); free(bc);
-    if (!result && lost > guard - 16 && lost <= HGPFQ_MPFR_MAX_LOSS)
-        return hgpfq_mpfr_sum_g(z, a, b, p, q, target_bits, lost + 64);
+    if (!result && lost > guard - 16) {
+        /* The measured loss is exact only when the sum kept some correct bits.
+         * When the cancellation swallowed the whole working precision, the sum
+         * is rounding noise ~ peak 2^-work and the measurement reads ~ work:
+         * a lower bound, not the loss.  Re-summing at lost + 64 then climbed by
+         * ~ target bits a pass -- 17 passes, 1.4 s, before 2F2(1/2, 1/2; 3/2,
+         * 3/2; -4033) (true loss ~ 5800 bits) declined, and every evaluator
+         * pass over the unevaluated head paid it again.  So such a guard at
+         * least doubles (a handful of passes, the last one dominating), clamped
+         * to the HGPFQ_MPFR_MAX_LOSS pass that decides the decline. */
+        long next = lost + 64;
+        if (lost >= (long)work - 16 && next < 2 * guard) next = 2 * guard;
+        /* A deep cancellation goes to arb first, once (from the first pass):
+         * its rigorous ball needs no loss measurement, its summation is ~100x
+         * faster at thousands of bits, and it is not capped at
+         * HGPFQ_MPFR_MAX_LOSS -- that 2F2 takes ~30 ms.  The lower-parameter
+         * poles were excluded by the caller. */
+        if (guard == 64 && next > 256) {
+            Expr* v = flint_num_pfq((const Expr* const*)a->data.function.args, p,
+                                    (const Expr* const*)b->data.function.args, q,
+                                    z, target_bits, target_bits + next);
+            if (v) return v;
+        }
+        if (lost > HGPFQ_MPFR_MAX_LOSS || guard >= HGPFQ_MPFR_MAX_LOSS + 64) return NULL;
+        if (next > HGPFQ_MPFR_MAX_LOSS + 64) next = HGPFQ_MPFR_MAX_LOSS + 64;
+        return hgpfq_mpfr_sum_g(z, a, b, p, q, target_bits, next);
+    }
     return result;
 }
 /* Round a high-precision sum back down to machine precision, preserving the

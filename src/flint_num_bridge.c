@@ -3802,6 +3802,45 @@ Expr* flint_num_hyp0f1(const Expr* b, const Expr* z) {
     return nb_eval2(b, z, nb_hyp0f1);
 }
 
+/* Generic pFq(a; b; z) at `outb` bits through acb_hypgeom_pfq, starting at
+ * `wp0` working bits.  For the HEAVILY cancelling direct series of
+ * HypergeometricPFQ's MPFR path: at large negative z (p <= q) the peak term
+ * outruns the value by ~ |z| / ln 2 bits -- 2F2(1/2, 1/2; 3/2, 3/2; -4033)
+ * loses ~ 5800 -- where the MPFR series declined past 4096 bits after a
+ * second of re-sums.  Arb's ball is rigorous, so the ladder simply doubles
+ * until the ball carries `outb` correct bits (a non-finite ball at a low rung
+ * is the cancellation overflowing the rung, not a pole: the caller has
+ * already excluded lower-parameter poles), up to NB_PFQ_MAX_WP bits; ~10 ms
+ * at the 8192-bit rung that settles the example.  NULL when it cannot. */
+#define NB_PFQ_MAX_WP 65536
+Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t q,
+                    const Expr* z, long outb, long wp0) {
+    if (outb < 2) return NULL;
+    acb_ptr A = p ? _acb_vec_init((slong)p) : NULL;
+    acb_ptr B = q ? _acb_vec_init((slong)q) : NULL;
+    acb_t Z, R;
+    acb_init(Z); acb_init(R);
+    Expr* out = NULL;
+    slong wp = wp0 > outb + NB_GUARD ? (slong)wp0 : (slong)outb + NB_GUARD;
+    for (; wp <= NB_PFQ_MAX_WP; wp *= 2) {
+        bool ok = expr_to_acb(z, Z, wp) != 0;
+        for (size_t i = 0; i < p && ok; i++) ok = expr_to_acb(a[i], A + i, wp) != 0;
+        for (size_t j = 0; j < q && ok; j++) ok = expr_to_acb(b[j], B + j, wp) != 0;
+        if (!ok) break;
+        acb_hypgeom_pfq(R, A, (slong)p, B, (slong)q, Z, 0, wp);
+        if (!acb_is_finite(R)) continue;
+        if (acb_contains_zero(R) ? nb_radius_not_tiny(R, (slong)outb)
+                                 : acb_rel_accuracy_bits(R) < (slong)outb)
+            continue;
+        out = acb_to_expr(R, (slong)outb);
+        break;
+    }
+    if (A) _acb_vec_clear(A, (slong)p);
+    if (B) _acb_vec_clear(B, (slong)q);
+    acb_clear(Z); acb_clear(R);
+    return out;
+}
+
 /* Gauss 2F1(a, b; c; z) at arbitrary precision: acb_hypgeom_2f1, which applies
  * the linear-fractional transformations (z -> 1-z, 1/z, z/(z-1), ...) that a
  * direct series lacks -- the MPFR series HypergeometricPFQ used before needs
@@ -4667,6 +4706,10 @@ Expr* flint_num_mathieu(const Expr* a, const Expr* q, const Expr* z, int odd, in
 }
 Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* z) {
     (void)a; (void)b; (void)c; (void)z; return NULL;
+}
+Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t q,
+                    const Expr* z, long outb, long wp0) {
+    (void)a; (void)p; (void)b; (void)q; (void)z; (void)outb; (void)wp0; return NULL;
 }
 Expr* flint_num_hyp0f1(const Expr* b, const Expr* z) {
     (void)b; (void)z; return NULL;

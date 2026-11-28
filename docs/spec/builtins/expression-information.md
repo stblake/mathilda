@@ -276,7 +276,18 @@ container, not such a call: its elements are abstracted one by one. (Read as
 opaque, the clause list of a `Piecewise` -- `D[Floor[g], x]` is
 `Piecewise[{{0, g > Floor[g]}}, Indeterminate]` -- became one sampled scalar,
 and every sample printed `Piecewise::pairs` from inside a `PossibleZeroQ`,
-tripping an enclosing `Check`; fixed 2026-11-28.)
+tripping an enclosing `Check`; fixed 2026-11-28.) The same change means the
+parameter lists of `HypergeometricPFQ` and `MeijerG` are sampled to numbers,
+so their identities are actually tested; before, every sample of
+`D[(2 x HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, -x^2])/Sqrt[Pi], x] - Erfc[x]/x`
+was a non-numeric residue and the test said `True` for a wrong
+antiderivative. A numeric head that declines at a large sample (its
+parameter lists included, e.g. `HypergeometricPFQ[{0.5, 0.5}, {1.5, 1.5},
+-4032.9]`) is a magnitude decline: the point is re-drawn from a smaller
+shell, as for `PolyLog[2., -500.]`, instead of aborting the test. One honest
+consequence: the Mellin-Barnes antiderivative of `BesselY[nu, x]^2` holds on
+`Re x > 0` only, so its residual is `False` unrestricted and `True` under
+`x > 0`.
 
 **The exact rational stage runs only on rational functions (v0.6758).** The
 `Together` ∘ `Cancel` normalisation decides an expression only when it is a

@@ -237,6 +237,11 @@ Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* 
 /* Hypergeometric0F1[b, z] at arbitrary precision (acb_hypgeom_0f1, with the
  * Bessel asymptotics at large |z|). Used by HypergeometricPFQ's numeric path. */
 Expr* flint_num_hyp0f1(const Expr* b, const Expr* z);
+/* HypergeometricPFQ[{a..}, {b..}, z] at `outb` bits (acb_hypgeom_pfq, a
+ * doubling ladder from `wp0` working bits). For the heavily cancelling direct
+ * series HypergeometricPFQ's MPFR path hands over; NULL when it cannot. */
+Expr* flint_num_pfq(const Expr* const* a, size_t p, const Expr* const* b, size_t q,
+                    const Expr* z, long outb, long wp0);
 
 /* MeijerG[{{a_1..a_n},{a_n+1..a_p}}, {{b_1..b_m},{b_m+1..b_q}}, z, r] via
  * Slater's theorem over arb's regularized pFq (the dual expansion in 1/w for

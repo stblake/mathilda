@@ -1644,6 +1644,14 @@ holds for `Hypergeometric1F1` and `Hypergeometric2F1`; `D`, `FunctionExpand`,
   `Hypergeometric0F1[2, -1.*^10] = -1.34848*^-8` (`= BesselJ[1, 2*10^5]/10^5`).
   The generic MPFR series of `HypergeometricPFQ` now tracks its largest term
   and re-sums (or declines) when the cancellation exceeds its guard bits.
+  A deep cancellation (more than ~256 bits; a `p <= q` series at large
+  negative `z`) is handed to arb's `acb_hypgeom_pfq`, whose rigorous ball
+  climbs a doubling precision ladder (to 65536 bits) until it carries the
+  requested bits: `HypergeometricPFQ[{1/2, 1/2}, {3/2, 3/2}, -4033.]` is
+  `0.0716296` in ~0.1 s, where the MPFR series climbed its guard one pass at
+  a time for 1.4 s and then declined past its 4096-bit loss cap. A guard
+  whose measurement was swallowed by the cancellation now at least doubles
+  per re-sum.
 
 ```mathematica
 In[1]:= Hypergeometric0F1[1/2, z]

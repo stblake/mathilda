@@ -1179,6 +1179,8 @@ static bool is_pure_numeric(const Expr* e) {
  * magnitude decline: it stays a genuine residue and the test still aborts to
  * UNKNOWN (preserving the trip-wire that a truly undecidable input is assumed
  * zero). */
+static bool residue_numeric_decline_arg(const Expr* a);
+
 static bool residue_is_numeric_decline(const Expr* z) {
     if (!z) return false;
     if (is_pure_numeric(z)) return true;
@@ -1196,11 +1198,34 @@ static bool residue_is_numeric_decline(const Expr* z) {
         if (!(get_attributes(h->data.symbol.name) & ATTR_NUMERICFUNCTION))
             return false;
         for (size_t i = 0; i < z->data.function.arg_count; ++i)
-            if (!residue_is_numeric_decline(z->data.function.args[i]))
+            if (!residue_numeric_decline_arg(z->data.function.args[i]))
                 return false;
         return true;
     }
     return false;
+}
+
+/* An ARGUMENT of a numeric function in a declined residue.  Besides a
+ * declined residue itself, that may be a parameter list: HypergeometricPFQ's
+ * {a1, ..., ap} and {b1, ..., bq}, MeijerG's nested {{a..}, {a..}}.  A List is
+ * structure, not a quantity (it carries no NumericFunction attribute and never
+ * will), so it is accepted when each element is again such an argument.
+ * Without this every pFq / MeijerG decline at a large sample read as a
+ * symbolic residue and aborted the test: HypergeometricPFQ[{0.5, 0.5}, {1.5,
+ * 1.5}, -4032.9] (x = -63.5 in the antiderivative of Erf[x]/x) is a magnitude
+ * decline exactly like PolyLog[2.0, -500.], and is re-drawn from a smaller
+ * shell.  A List is accepted only here, under a numeric head: a bare List
+ * residue is not a number. */
+static bool residue_numeric_decline_arg(const Expr* a) {
+    if (a && a->type == EXPR_FUNCTION && a->data.function.head &&
+        a->data.function.head->type == EXPR_SYMBOL &&
+        a->data.function.head->data.symbol.name == SYM_List) {
+        for (size_t i = 0; i < a->data.function.arg_count; ++i)
+            if (!residue_numeric_decline_arg(a->data.function.args[i]))
+                return false;
+        return true;
+    }
+    return residue_is_numeric_decline(a);
 }
 
 /* Build a NumericSpec for the given precision in bits. */
