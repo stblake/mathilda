@@ -1218,11 +1218,44 @@ static void test_staircase_summands(void) {
     free(s);
 }
 
+/* The term test on witness subsequences.  (-1)^n/DigitCount[n, 2, 1] is +-1
+ * at every power of 2, so it diverges; it was 3.24 with NSum::accgl.  Each
+ * digit or arithmetic head has a subsequence where its value is known --
+ * n = d b^t for DigitCount/IntegerLength/BitLength, n = m t + r for Mod, the
+ * primes for PrimeOmega, DivisorSigma, ... -- and a nonzero limit of |a| there
+ * proves the divergence (NSum::div).  Convergent neighbours are unaffected. */
+static void test_term_test_subsequences(void) {
+    static const char* divergent[] = {
+        "NSum[(-1)^n/DigitCount[n, 2, 1], {n, 1, Infinity}]",
+        "NSum[1/DigitCount[n, 2, 1]^2, {n, 1, Infinity}]",
+        "NSum[(-1)^n/(1 + DigitCount[n, 10, 3]), {n, 1, Infinity}]",
+        "NSum[(-1)^n Mod[n, 3], {n, 1, Infinity}]",
+        "NSum[(-1)^n/PrimeOmega[n], {n, 2, Infinity}]",
+        "NSum[(-1)^n/DivisorSigma[0, n], {n, 1, Infinity}]",
+        "NSum[(-1)^n BitLength[n]/DigitCount[n, 2, 1]^2, {n, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof divergent / sizeof divergent[0]; i++) {
+        char buf[320];
+        snprintf(buf, sizeof buf, "Quiet[Check[r$w30t = %s; ok, div, NSum::div]] === div", divergent[i]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "%s: not NSum::div: %s", divergent[i], s);
+        free(s);
+    }
+    /* decaying along every subsequence: summed as before */
+    ASSERT_CLOSE("NSum[(-1)^n/IntegerLength[n], {n, 1, Infinity}]", "-1", 1e-13);
+    ASSERT_CLOSE("NSum[1/(n IntegerLength[n]^2), {n, 1, Infinity}]",
+                 "4.32597084672048487201066701504", 1e-13);
+    char* s = eval_str("Quiet[Check[NSum[(-1)^n Mod[n, 3]/n, {n, 1, Infinity}], div, NSum::div]] =!= div");
+    ASSERT_MSG(strcmp(s, "True") == 0, "(-1)^n Mod[n, 3]/n taken for divergent: %s", s);
+    free(s);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_staircase_summands);
+    TEST(test_term_test_subsequences);
 
     TEST(test_hurwitz_closed_form);
     TEST(test_integer_vanishing_summand);

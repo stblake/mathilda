@@ -4574,6 +4574,305 @@ static SumConvergence ns_arith_convergence(Expr* body, const char* var, bool* fo
 }
 
 /* ------------------------------------------------------------------ *
+ *  The term test along witness subsequences                           *
+ * ------------------------------------------------------------------ *
+ *
+ * A series whose terms do not tend to 0 diverges.  For a smooth summand the
+ * far-tail ladder (n = 4, 8, 16, ...) and Sum's own tests see a term that
+ * stays large; for a digit or arithmetic function of n they need not: the
+ * ladder samples powers of 2, where 1/IntegerLength[n] is small and
+ * (-1)^n/DigitCount[n, 2, 1] happens to be 1 -- but only there, and NSum
+ * summed (-1)^n/DigitCount[n, 2, 1], which is +-1 at every power of 2, to
+ * 3.24 with an accuracy warning.  Each such head has subsequences on which it
+ * takes a known value, and on which the term is then a smooth function of the
+ * subsequence parameter t:
+ *     DigitCount[n, b, e], IntegerLength[n, b]   n = d b^t (digit d, t zeros):
+ *                                  DigitCount = 1 (e = d), t (e = 0), else 0,
+ *                                  IntegerLength = t + 1
+ *     BitLength[n]                 n = 2^t: t + 1
+ *     Mod[n, m]                    n = m t + r: r
+ *     PrimeOmega, PrimeNu, DivisorSigma[k, .], EulerPhi, MoebiusMu,
+ *     LiouvilleLambda, MangoldtLambda       n = p prime: 1, 1, 1 + p^k, p - 1,
+ *                                  -1, -1, Log[p]
+ * (IntegerLength[n, b] = Floor[Log[b, n]] + 1 and BitLength[n] =
+ * Floor[Log[2, n]] + 1 on every subsequence).  With the sign factors (-1)^e
+ * dropped, |a| along the subsequence is that smooth function, and a nonzero
+ * Limit as t -> Infinity PROVES the divergence: NSum::div.  When no such
+ * limit is found, the term is sampled on the same subsequences, far out
+ * (n to 2^100, primes to 10^16): a term that is not seen to decay on one of
+ * them is not summed (NSum::conv), since no extrapolation of a divergent
+ * series is an approximation of anything. */
+
+typedef enum { NS_TT_BASE, NS_TT_MOD, NS_TT_PRIME } NsTtKind;
+typedef struct { NsTtKind kind; int64_t b, d; } NsTtFam;   /* BASE (b, d); MOD (m, r) */
+#define NS_TT_MAXFAM 32
+
+static bool ns_tt_int_arg(const Expr* e, int64_t lo, int64_t hi, int64_t* out) {
+    if (!e || e->type != EXPR_INTEGER || e->data.integer < lo || e->data.integer > hi) return false;
+    *out = e->data.integer;
+    return true;
+}
+
+static void ns_tt_add(NsTtFam* F, int* nf, NsTtKind k, int64_t b, int64_t d) {
+    for (int i = 0; i < *nf; i++)
+        if (F[i].kind == k && F[i].b == b && F[i].d == d) return;
+    if (*nf < NS_TT_MAXFAM) { F[*nf].kind = k; F[*nf].b = b; F[*nf].d = d; (*nf)++; }
+}
+
+/* Is e a witness head of var (its index argument exactly var)?  Collects the
+ * subsequence families it defines. */
+static bool ns_tt_atom(const Expr* e, const char* var, NsTtFam* F, int* nf) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    Expr* const* a = e->data.function.args;
+    int64_t b = 10, d = 1;
+    if (ns_ar_head(e)) {
+        if (h == SYM_Prime || h == SYM_PrimePi) return false;   /* index heads */
+        if (na < 1 || a[na - 1]->type != EXPR_SYMBOL || a[na - 1]->data.symbol.name != var) return false;
+        if (h == SYM_DivisorSigma && (na != 2 || ns_mentions_name(a[0], var))) return false;
+        if (h != SYM_DivisorSigma && na != 1) return false;
+        if (F) ns_tt_add(F, nf, NS_TT_PRIME, 0, 0);
+        return true;
+    }
+    if (na < 1 || a[0]->type != EXPR_SYMBOL || a[0]->data.symbol.name != var) return false;
+    if (h == SYM_BitLength && na == 1) { if (F) ns_tt_add(F, nf, NS_TT_BASE, 2, 1); return true; }
+    if (h == SYM_IntegerLength && (na == 1 || (na == 2 && ns_tt_int_arg(a[1], 2, 36, &b)))) {
+        if (F) ns_tt_add(F, nf, NS_TT_BASE, b, 1);
+        return true;
+    }
+    if (h == SYM_DigitCount && na == 3 && ns_tt_int_arg(a[1], 2, 36, &b) &&
+        ns_tt_int_arg(a[2], 0, b - 1, &d)) {
+        if (F) ns_tt_add(F, nf, NS_TT_BASE, b, d == 0 ? 1 : d);
+        return true;
+    }
+    if (h == SYM_Mod && na == 2 && ns_tt_int_arg(a[1], 2, 12, &b)) {
+        if (F) for (int64_t r = 0; r < b; r++) ns_tt_add(F, nf, NS_TT_MOD, b, r);
+        return true;
+    }
+    return false;
+}
+
+static void ns_tt_collect(const Expr* e, const char* var, NsTtFam* F, int* nf, int* natoms) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if (ns_tt_atom(e, var, F, nf)) (*natoms)++;
+    ns_tt_collect(e->data.function.head, var, F, nf, natoms);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ns_tt_collect(e->data.function.args[i], var, F, nf, natoms);
+}
+
+/* The index on family f at parameter t (an Expr, consumed). */
+static Expr* ns_tt_index(const NsTtFam* f, Expr* t) {
+    if (f->kind == NS_TT_BASE)
+        return ns_mk2("Times", expr_new_integer(f->d), ns_mk2("Power", expr_new_integer(f->b), t));
+    if (f->kind == NS_TT_MOD)
+        return ns_mk2("Plus", ns_mk2("Times", expr_new_integer(f->b), t), expr_new_integer(f->d));
+    return t;                                             /* the prime p itself */
+}
+
+/* The value of witness atom e on family f, in the parameter symbol t; NULL
+ * when it is not known there. */
+static Expr* ns_tt_value(const Expr* e, const NsTtFam* f, const char* t) {
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    Expr* const* a = e->data.function.args;
+    Expr* T = expr_new_symbol(t);
+    if (h == SYM_IntegerLength || h == SYM_BitLength) {
+        int64_t b = h == SYM_BitLength ? 2 : 10;
+        if (h == SYM_IntegerLength && na == 2) b = a[1]->data.integer;
+        if (f->kind == NS_TT_BASE && f->b == b)
+            return ns_mk2("Plus", T, expr_new_integer(1));
+        /* Floor[Log[b, n]] + 1 holds for every n >= 1 */
+        return ns_mk2("Plus", ns_mk1("Floor", ns_mk2("Log", expr_new_integer(b), ns_tt_index(f, T))),
+                      expr_new_integer(1));
+    }
+    if (h == SYM_DigitCount) {
+        if (f->kind != NS_TT_BASE || f->b != a[1]->data.integer) { expr_free(T); return NULL; }
+        int64_t dig = a[2]->data.integer;
+        if (dig == 0) return T;
+        expr_free(T);
+        return expr_new_integer(dig == f->d ? 1 : 0);
+    }
+    if (h == SYM_Mod) {
+        int64_t m = a[1]->data.integer;
+        expr_free(T);
+        if (f->kind == NS_TT_MOD && f->b % m == 0) return expr_new_integer(f->d % m);
+        if (f->kind == NS_TT_BASE) {                     /* m | b^t eventually */
+            int64_t r = m;
+            for (int i = 0; i < 64 && r > 1; i++) {
+                int64_t g = r, x = f->b;
+                while (x) { int64_t y = g % x; g = x; x = y; }
+                if (g == 1) break;
+                r /= g;
+            }
+            return r == 1 ? expr_new_integer(0) : NULL;
+        }
+        return NULL;
+    }
+    if (f->kind != NS_TT_PRIME) { expr_free(T); return NULL; }
+    if (h == SYM_PrimeOmega || h == SYM_PrimeNu) { expr_free(T); return expr_new_integer(1); }
+    if (h == SYM_MoebiusMu || h == SYM_LiouvilleLambda) { expr_free(T); return expr_new_integer(-1); }
+    if (h == SYM_EulerPhi) return ns_mk2("Plus", T, expr_new_integer(-1));
+    if (h == SYM_MangoldtLambda) return ns_mk1("Log", T);
+    if (h == SYM_DivisorSigma && na == 2)
+        return ns_mk2("Plus", expr_new_integer(1), ns_mk2("Power", T, expr_copy(a[0])));
+    expr_free(T);
+    return NULL;
+}
+
+/* Copy of e with every witness atom of var replaced by its value on f;
+ * NULL when one is unknown there. */
+static Expr* ns_tt_subst(const Expr* e, const char* var, const NsTtFam* f, const char* t) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (ns_tt_atom(e, var, NULL, NULL)) return ns_tt_value(e, f, t);
+    size_t n = e->data.function.arg_count;
+    Expr* nh = ns_tt_subst(e->data.function.head, var, f, t);
+    if (!nh) return NULL;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        a[i] = ns_tt_subst(e->data.function.args[i], var, f, t);
+        if (!a[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(a[j]);
+            free(a);
+            expr_free(nh);
+            return NULL;
+        }
+    }
+    Expr* out = expr_new_function(nh, a, n);
+    free(a);
+    return out;
+}
+
+/* e without its top-level sign factors (-1)^x, which have modulus 1 at the
+ * real x the index gives them. */
+static Expr* ns_tt_unsign(const Expr* e) {
+    bool times = e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+                 e->data.function.head->data.symbol.name == SYM_Times;
+    size_t n = times ? e->data.function.arg_count : 1;
+    Expr* const* fs = times ? e->data.function.args : (Expr* const*)&e;
+    Expr** keep = malloc(sizeof(Expr*) * (n + 1));
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* x = fs[i];
+        bool sign = x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
+                    x->data.function.head->data.symbol.name == SYM_Power &&
+                    x->data.function.arg_count == 2 &&
+                    x->data.function.args[0]->type == EXPR_INTEGER &&
+                    x->data.function.args[0]->data.integer == -1;
+        if (!sign) keep[k++] = expr_copy((Expr*)x);
+    }
+    if (k == 0) keep[k++] = expr_new_integer(1);
+    Expr* out = k == 1 ? keep[0] : expr_new_function(expr_new_symbol(SYM_Times), keep, k);
+    free(keep);
+    return out;
+}
+
+/* The symbolic test on family f: 1 when |a| along it provably tends to a
+ * nonzero limit (or to Infinity), else 0. */
+static int ns_tt_symbolic(const Expr* body, const char* var, const NsTtFam* f) {
+    const char* t = intern_symbol("NSum`Private`tt$");
+    Expr* us = ns_tt_unsign(body);
+    Expr* v = ns_tt_subst(us, var, f, t);
+    expr_free(us);
+    if (!v) return 0;
+    Expr* T = expr_new_symbol(t);
+    Expr* idx = ns_tt_index(f, T);
+    Expr* E = ns_subst_sym(v, var, idx);
+    expr_free(idx);
+    expr_free(v);
+    Expr* L = ns_quiet_eval_tc(ns_mk2("Limit", ns_mk1("Abs", E),
+        ns_mk2("Rule", expr_new_symbol(t), expr_new_symbol(SYM_Infinity))), 3);
+    int verdict = 0;
+    if (L && !ns_mentions_name(L, t) && !ns_has_head(L, SYM_Limit) && !ns_has_head(L, SYM_Interval)) {
+        if ((L->type == EXPR_SYMBOL && (L->data.symbol.name == SYM_Infinity ||
+                                        L->data.symbol.name == SYM_ComplexInfinity)) ||
+            (L->type == EXPR_FUNCTION && L->data.function.head->type == EXPR_SYMBOL &&
+             L->data.function.head->data.symbol.name == SYM_DirectedInfinity)) {
+            verdict = 1;
+        } else {
+            double _Complex z;
+            if (ns_const_machine(expr_copy(L), &z) && cimag(z) == 0.0 && creal(z) > 0.0 &&
+                isfinite(creal(z)))
+                verdict = 1;
+        }
+    }
+    expr_free(L);
+    return verdict;
+}
+
+/* |a_n| at an exact index n (consumed), machine, quietly; < 0 if not a number. */
+static double ns_tt_abs_at(const Expr* body, const char* var, Expr* n) {
+    Expr* e = ns_subst_sym(body, var, n);
+    expr_free(n);
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    double _Complex z;
+    bool ok = ns_const_machine(e, &z);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return ok && isfinite(cabs(z)) ? cabs(z) : -1.0;
+}
+
+/* The numeric test on family f: true when |a| is seen to decay along it --
+ * the last of eight far samples at most half the largest, and no larger than
+ * the one before. */
+#define NS_TT_SAMPLES 8
+static bool ns_tt_decays(const Expr* body, const char* var, const NsTtFam* f) {
+    double m[NS_TT_SAMPLES], mx = 0.0;
+    for (int i = 0; i < NS_TT_SAMPLES; i++) {
+        Expr* n;
+        if (f->kind == NS_TT_BASE) {
+            /* t up to ~100 bits of n */
+            int64_t t = (int64_t)ceil((double)(i + 1) * 100.0 / (NS_TT_SAMPLES * log2((double)f->b)));
+            n = ns_tt_index(f, expr_new_integer(t));
+        } else if (f->kind == NS_TT_MOD) {
+            Expr* t = ns_mk2("Power", expr_new_integer(10), expr_new_integer(2 * i + 2));
+            n = ns_tt_index(f, t);
+        } else {
+            n = ns_mk1("NextPrime", ns_mk2("Power", expr_new_integer(10), expr_new_integer(2 * i + 2)));
+        }
+        n = ns_quiet_eval(n);
+        if (!n || !expr_is_integer_like(n)) { expr_free(n); return false; }
+        m[i] = ns_tt_abs_at(body, var, n);
+        if (m[i] < 0.0) return false;
+        if (m[i] > mx) mx = m[i];
+    }
+    double last = m[NS_TT_SAMPLES - 1];
+    return last <= 0.5 * mx && last <= m[NS_TT_SAMPLES - 2] * (1.0 + 1e-12);
+}
+
+/* The term test of a summand with witness heads of var: 1 when the terms
+ * provably do not tend to 0 (*fam: the subsequence), -1 when they are not
+ * seen to decay on one of the witness subsequences, 0 otherwise (no witness
+ * head, or decay on every subsequence). */
+static int ns_term_test(Expr* body, const char* var, char* fam, size_t famlen) {
+    NsTtFam F[NS_TT_MAXFAM];
+    int nf = 0, natoms = 0;
+    ns_tt_collect(body, var, F, &nf, &natoms);
+    if (natoms == 0 || nf == 0) return 0;
+    NsBind bind; ns_bind_snapshot(&bind, var);           /* var symbolic */
+    ns_bind_clear_temp(symtab_get_def(var));
+    eval_clock_bump();
+    int verdict = 0;
+    for (int i = 0; i < nf && verdict == 0; i++)
+        if (ns_tt_symbolic(body, var, &F[i]) > 0) verdict = 1, F[0] = F[i];
+    for (int i = 0; i < nf && verdict == 0; i++)
+        if (!ns_tt_decays(body, var, &F[i])) verdict = -1, F[0] = F[i];
+    ns_bind_restore(&bind);
+    if (verdict != 0) {
+        if (F[0].kind == NS_TT_BASE)
+            snprintf(fam, famlen, "n = %lld*%lld^t", (long long)F[0].d, (long long)F[0].b);
+        else if (F[0].kind == NS_TT_MOD)
+            snprintf(fam, famlen, "n = %lld t + %lld", (long long)F[0].b, (long long)F[0].d);
+        else
+            snprintf(fam, famlen, "the primes");
+    }
+    return verdict;
+}
+
+/* ------------------------------------------------------------------ *
  *  A tail model for the error of an extrapolated arithmetic sum       *
  * ------------------------------------------------------------------ *
  *
@@ -6105,7 +6404,21 @@ static Expr* ns_builtin(Expr* res) {
      * (ns_smooth_convergence); undecided, it is summed as before.
      * VerifyConvergence -> False skips the test. */
     bool declined = false;
-    if (!out && !bad && infinite && nspecs == 1 && o.verify) {
+    /* The term test first, on the subsequences where a digit or arithmetic
+     * head of the index is known (see ns_term_test). */
+    if (!out && !bad && infinite && nspecs == 1 && o.verify && !g_ns_as_nprod &&
+        imin->type == EXPR_INTEGER && di->type == EXPR_INTEGER && di->data.integer == 1) {
+        char fam[64];
+        int tt = ns_term_test(eff_body, var, fam, sizeof fam);
+        if (tt > 0) {
+            out = ns_divergent(0);
+        } else if (tt < 0) {
+            ns_warn("conv", "the terms are not seen to tend to zero along %s, so the sum is "
+                    "not extrapolated; VerifyConvergence -> False sums it anyway", fam);
+            declined = true;
+        }
+    }
+    if (!out && !bad && !declined && infinite && nspecs == 1 && o.verify) {
         bool found = false;
         int dir = 0;
         SumConvergence cv = ns_arith_convergence(eff_body, var, &found, &dir);

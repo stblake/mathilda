@@ -839,6 +839,22 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
     partial-sum model either, and is declined with `NSum::conv`, unless the
     arithmetic tail model (`PrimePi[k]`) checks the Wynn estimate.
 
+  **Term test on witness subsequences.**  Before any extrapolation (with
+  `VerifyConvergence`), a summand holding a digit or arithmetic head of the
+  index is tested along the subsequences where that head's value is known:
+  `n = d b^t` for `DigitCount[n, b, e]` (value 1, `t` or 0),
+  `IntegerLength[n, b]` (`t + 1`) and `BitLength[n]` (`b = 2`); `n = m t + r`
+  for `Mod[n, m]` (`r`); the primes for `PrimeOmega`, `PrimeNu`,
+  `DivisorSigma[k, n]`, `EulerPhi`, `MoebiusMu`, `LiouvilleLambda`,
+  `MangoldtLambda` (1, 1, `1 + p^k`, `p − 1`, −1, −1, `Log[p]`).  With the
+  sign factors `(-1)^e` dropped, a nonzero `Limit` of `|a|` along one of them
+  proves divergence: `NSum::div`.  `(-1)^n/DigitCount[n, 2, 1]` (±1 at every
+  power of 2; it was 3.24 with `NSum::accgl`), `1/DigitCount[n, 2, 1]^2`,
+  `(-1)^n Mod[n, 3]` (it was 0.), `(-1)^n/PrimeOmega[n]` and
+  `(-1)^n/DivisorSigma[0, n]` are `NSum::div`.  When no limit is found the
+  term is sampled far out on the same subsequences (`n` to `2^100`, primes to
+  `10^16`); one on which it is not seen to decay declines the sum with
+  `NSum::conv`.
 
   Σ `1/(n IntegerLength[n]^2)`, `1/(n BitLength[n]^2)`, `1/(n IntegerLength[n]!)`,
   `(-1)^BitLength[n]/(n BitLength[n])` are exact to the target at machine
