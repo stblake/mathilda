@@ -56,6 +56,8 @@ typedef struct NsbLevel {
     long                    c;        /* ... and offset: term k = [b^(k-1)+c, b^k+c) */
     double                  lmax;     /* log2 of the largest index the budget reaches */
     long                    tq;       /* bits this level's terms must carry          */
+    bool                    alt;      /* the terms are (-1)^n G(n), G smooth per block:
+                                       * a block is summed by Boole, not Euler–Maclaurin */
 } NsbLevel;
 
 typedef struct {
@@ -355,35 +357,122 @@ static bool nsb_interp(NsbCtx* x, const NsbLevel* P, const mpz_t A, const mpz_t 
 /* Derivative of order r at the stencil's first point from the q samples
  * y[0..q-1] at unit spacing: D^r = r! sum_{m>=r} s(m,r) Delta^m / m!
  * (forward, sgn = +1), or with |s(m,r)| and backward differences when the
- * samples run away from the point (sgn = -1, y[i] = G(E - i)). */
+ * samples run away from the point (sgn = -1, y[i] = G(E - i)).  The
+ * differences come from the iterated difference table, not from binomial
+ * sums of the samples: equal samples then difference to exactly 0, so the
+ * derivatives of a constant stretch are exact zeros (an alternating block of
+ * a digit-length summand sums to an exact 0, which the level above can see). */
 static void nsb_deriv(NsbCtx* x, mpfr_t* y, int q, int r, int sgn, mpfr_t out) {
-    mpfr_t dm, term, cz;
-    mpfr_inits2(x->p, dm, term, cz, (mpfr_ptr)0);
+    mpfr_t term, cz;
+    mpfr_inits2(x->p, term, cz, (mpfr_ptr)0);
+    mpfr_t* w = malloc(sizeof(mpfr_t) * (size_t)q);
     mpz_t bin;
     mpz_init(bin);
     mpfr_set_ui(out, 0, MPFR_RNDN);
-    for (int m = r; m < q; m++) {
-        /* forward: Delta^m y0 = sum_i (-1)^(m-i) C(m,i) y_i
-         * backward: nabla^m yE = sum_i (-1)^i C(m,i) y_i (y_i = G(E - i)) */
-        mpfr_set_ui(dm, 0, MPFR_RNDN);
-        for (int i = 0; i <= m; i++) {
-            mpz_bin_uiui(bin, (unsigned long)m, (unsigned long)i);
-            mpfr_mul_z(term, y[i], bin, MPFR_RNDN);
-            bool neg = (sgn > 0) ? ((m - i) & 1) : (i & 1);
-            if (neg) mpfr_sub(dm, dm, term, MPFR_RNDN);
-            else     mpfr_add(dm, dm, term, MPFR_RNDN);
+    if (w) {
+        for (int i = 0; i < q; i++) { mpfr_init2(w[i], x->p); mpfr_set(w[i], y[i], MPFR_RNDN); }
+        for (int m = 0; m < q; m++) {
+            /* w[0] = Delta^m y0 (forward) or nabla^m yE (backward) */
+            if (m >= r) {
+                mpz_set(bin, x->stir[(size_t)m * NSB_QE_MAX + (size_t)r]);
+                if (sgn < 0) mpz_abs(bin, bin);
+                mpfr_mul_z(term, w[0], bin, MPFR_RNDN);
+                mpfr_fac_ui(cz, (unsigned long)m, MPFR_RNDN);
+                mpfr_div(term, term, cz, MPFR_RNDN);
+                mpfr_add(out, out, term, MPFR_RNDN);
+            }
+            for (int i = 0; i + 1 < q - m; i++) {
+                if (sgn > 0) mpfr_sub(w[i], w[i + 1], w[i], MPFR_RNDN);
+                else         mpfr_sub(w[i], w[i], w[i + 1], MPFR_RNDN);
+            }
         }
-        mpz_set(bin, x->stir[(size_t)m * NSB_QE_MAX + (size_t)r]);
-        if (sgn < 0) mpz_abs(bin, bin);
-        mpfr_mul_z(term, dm, bin, MPFR_RNDN);
-        mpfr_fac_ui(cz, (unsigned long)m, MPFR_RNDN);
-        mpfr_div(term, term, cz, MPFR_RNDN);
-        mpfr_add(out, out, term, MPFR_RNDN);
+        for (int i = 0; i < q; i++) mpfr_clear(w[i]);
+        free(w);
     }
     mpfr_fac_ui(cz, (unsigned long)r, MPFR_RNDN);
     mpfr_mul(out, out, cz, MPFR_RNDN);
     mpz_clear(bin);
-    mpfr_clears(dm, term, cz, (mpfr_ptr)0);
+    mpfr_clears(term, cz, (mpfr_ptr)0);
+}
+
+/* (-1)^n */
+static int nsb_parity_sign(const mpz_t n) { return mpz_odd_p(n) ? -1 : 1; }
+
+/* Boole's summation formula for Sum_{n=A}^{E} (-1)^n G(n), G smooth on [A, E]:
+ * with F(x) = G(x)/2 + sum_k E_k(0)/k! G^(k)(x)/2, which satisfies
+ * F(x) + F(x+1) = G(x), the sum telescopes to
+ *   (-1)^A F(A) + (-1)^E (G(E) - F(E)).
+ * E_k(0) vanishes for even k >= 2 and E_(2j-1)(0)/(2j-1)! = -2 (4^j - 1)
+ * B_2j/(2j)!, so
+ *   F(x) = G(x)/2 - sum_j (4^j - 1) B_2j/(2j)! G^(2j-1)(x).
+ * Unlike Euler–Maclaurin there is no integral: an alternating block of any
+ * length costs the two endpoint stencils.  P's terms are (-1)^n G(n) (P->alt);
+ * the samples are sign-stripped here. */
+static bool nsb_boole(NsbCtx* x, const NsbLevel* P, const mpz_t A, const mpz_t E,
+                      mpfr_t out, double* err) {
+    double lA = nsb_log2_z(A);
+    double goal = -(double)(x->gq + 12);
+    /* Correction j relative to G, ~ 2 (2j-1)! / (pi^(2j) A^(2j-1)). */
+    int J = 0;
+    for (int j = 1; j <= NSB_JMAX; j++) {
+        double lb = 1.0 + lgamma(2.0 * j) / log(2.0) - 2.0 * j * log2(M_PI)
+                    - (2.0 * j - 1.0) * lA;
+        if (lb < goal) break;
+        J = j;
+    }
+    int qe = J > 0 ? 2 * J + 6 : 1;
+    if (qe > NSB_QE_MAX) qe = NSB_QE_MAX;
+    mpfr_t* yA = malloc(sizeof(mpfr_t) * (size_t)qe);
+    mpfr_t* yE = malloc(sizeof(mpfr_t) * (size_t)qe);
+    if (!yA || !yE) { free(yA); free(yE); return false; }
+    for (int i = 0; i < qe; i++) { mpfr_init2(yA[i], x->p); mpfr_init2(yE[i], x->p); }
+    int sA = nsb_parity_sign(A), sE = nsb_parity_sign(E);
+    bool ok = true;
+    mpz_t n;
+    mpz_init(n);
+    for (int i = 0; i < qe && ok; i++) {
+        int si = (i & 1) ? -1 : 1;
+        mpz_add_ui(n, A, (unsigned long)i);
+        ok = nsb_term(x, P, n, yA[i], err);
+        if (ok && sA * si < 0) mpfr_neg(yA[i], yA[i], MPFR_RNDN);
+        if (ok) {
+            mpz_sub_ui(n, E, (unsigned long)i);
+            ok = nsb_term(x, P, n, yE[i], err);
+            if (ok && sE * si < 0) mpfr_neg(yE[i], yE[i], MPFR_RNDN);
+        }
+    }
+    if (ok) {
+        mpfr_t FA, FE, dA, dE, c, tmp;
+        mpfr_inits2(x->p, FA, FE, dA, dE, c, tmp, (mpfr_ptr)0);
+        /* FA = F(A); FE = G(E) - F(E) = G(E)/2 + sum_j c_j G^(2j-1)(E) */
+        mpfr_div_ui(FA, yA[0], 2, MPFR_RNDN);
+        mpfr_div_ui(FE, yE[0], 2, MPFR_RNDN);
+        for (int j = 1; j <= J; j++) {
+            mpfr_ui_pow_ui(c, 4, (unsigned long)j, MPFR_RNDN);
+            mpfr_sub_ui(c, c, 1, MPFR_RNDN);
+            mpfr_mul(c, c, x->bern[j], MPFR_RNDN);
+            nsb_deriv(x, yA, qe, 2 * j - 1, +1, dA);
+            nsb_deriv(x, yE, qe, 2 * j - 1, -1, dE);
+            mpfr_mul(tmp, c, dA, MPFR_RNDN);
+            mpfr_sub(FA, FA, tmp, MPFR_RNDN);
+            mpfr_mul(dE, c, dE, MPFR_RNDN);
+            mpfr_add(FE, FE, dE, MPFR_RNDN);
+            /* Truncation: the next term is about the last times
+             * 2J (2J+1) / (pi A)^2 (G^(r) ~ r! G/A^r). */
+            if (j == J) {
+                double r = (2.0 * J) * (2.0 * J + 1.0) / exp2(2.0 * (lA + log2(M_PI)));
+                *err += (nsb_absd(tmp) + nsb_absd(dE)) * 4.0 * r;
+            }
+        }
+        if (sA < 0) mpfr_neg(FA, FA, MPFR_RNDN);
+        if (sE < 0) mpfr_neg(FE, FE, MPFR_RNDN);
+        mpfr_add(out, FA, FE, MPFR_RNDN);
+        mpfr_clears(FA, FE, dA, dE, c, tmp, (mpfr_ptr)0);
+    }
+    for (int i = 0; i < qe; i++) { mpfr_clear(yA[i]); mpfr_clear(yE[i]); }
+    free(yA); free(yE);
+    mpz_clear(n);
+    return ok;
 }
 
 /* Euler–Maclaurin for Sum_{n=A}^{E} G(n), G smooth on [A, E], A >= T:
@@ -518,7 +607,8 @@ static int nsb_q_needed(const NsbCtx* x, double lx) {
 /* Sum_{n=A}^{B-1} of P's terms, which are smooth on [A, B).  Term by term
  * below NSB_EM_FLOOR, below the point where a stencil of at most NSB_QMAX
  * reaches the goal, and wherever that is cheaper than Euler–Maclaurin's ~40
- * interpolated samples per stencil point; Euler–Maclaurin beyond. */
+ * interpolated samples per stencil point; Euler–Maclaurin beyond (Boole's
+ * formula when the terms alternate, P->alt). */
 #define NSB_EM_FLOOR 64
 static bool nsb_block(NsbCtx* x, const NsbLevel* P, const mpz_t A, const mpz_t B,
                       mpfr_t out, double* err) {
@@ -541,14 +631,16 @@ static bool nsb_block(NsbCtx* x, const NsbLevel* P, const mpz_t A, const mpz_t B
     }
     if (mpz_cmp(A2, B) > 0) mpz_set(A2, B);
     mpz_sub(len, B, A2);
-    double em_cost = 40.0 * (double)q + 2.0 * NSB_QE_MAX;
+    /* Boole's formula for an alternating block needs only the endpoint
+     * stencils; Euler–Maclaurin also interpolates the integral. */
+    double em_cost = P->alt ? 2.0 * NSB_QE_MAX : 40.0 * (double)q + 2.0 * NSB_QE_MAX;
     if (mpz_cmp_d(len, em_cost) <= 0 || mpz_cmp_ui(len, NSB_DIRECT_MAX) <= 0) mpz_set(A2, B);
     bool ok = nsb_direct(x, P, A, A2, out, err);
     if (ok && mpz_cmp(A2, B) < 0) {
         mpfr_t s;
         mpfr_init2(s, x->p);
         mpz_sub_ui(E, B, 1);
-        ok = nsb_em(x, P, A2, E, s, err);
+        ok = P->alt ? nsb_boole(x, P, A2, E, s, err) : nsb_em(x, P, A2, E, s, err);
         if (ok) mpfr_add(out, out, s, MPFR_RNDN);
         mpfr_clear(s);
     }
@@ -575,8 +667,17 @@ static bool nsb_is_power(unsigned long u, unsigned long b) {
  * < NSB_FLAG_SMALL) but not the other's (error > NSB_FLAG_BIG) — or the sign
  * flips between two runs of constant sign.  The breakpoints must be exactly
  * the points b^j + c (integer b >= 2, |c| <= 2) the head can resolve, at
- * least two of them; any irregularity off those points is ROUGH. */
-static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, long* cout) {
+ * least two of them; any irregularity off those points is ROUGH.
+ *
+ * The sign is read off the terms with the factor (-1)^k divided out when that
+ * leaves fewer sign changes (*altout): a(k) = (-1)^k G(k), G smooth on the
+ * blocks, is BLOCKED like G itself, and its blocks are summed by Boole's
+ * formula.  ((-1)^n/IntegerLength[n] was taken, sign by sign, for a rough
+ * head, and the alternating-series accelerator summed its staircase of
+ * magnitudes to -0.75 for -1.) */
+static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, long* cout,
+                             bool* altout) {
+    *altout = false;
     if (n < 16) return NSB_MORE;
     double* l = malloc(sizeof(double) * (size_t)n);
     int* sg = malloc(sizeof(int) * (size_t)n);
@@ -590,6 +691,17 @@ static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, lon
         l[i] = nsb_log2(a[i]) * log(2.0);
         sg[i] = mpfr_sgn(a[i]);
         if (fabs(l[i]) > lmax) lmax = fabs(l[i]);
+    }
+    {
+        int nc = 0, na = 0;
+        for (int i = 1; i < n; i++) {
+            if (sg[i] != sg[i - 1]) nc++;
+            else                    na++;   /* a change of (-1)^k sg */
+        }
+        if (na < nc) {
+            *altout = true;
+            for (int i = 0; i < n; i++) if ((k0 + i) & 1) sg[i] = -sg[i];
+        }
     }
     {
         double floor_e = 1e-11 * (1.0 + lmax) * 16.0;
@@ -622,13 +734,15 @@ static NsbShape nsb_classify(mpfr_t* a, int n, long k0, unsigned long* bout, lon
 #undef EL
 #undef ER
     }
-    /* Signs: Levin's model wants a constant or a strictly alternating sign,
-     * and a block sum by Euler–Maclaurin one sign per block (checked against
-     * the breakpoints below).  (-1)^n/f(BitLength[n]) is neither: ROUGH. */
+    /* Signs (of G when *altout): Levin's model wants a constant or a strictly
+     * alternating sign, and a block sum by Euler–Maclaurin or Boole one sign
+     * per block (checked against the breakpoints below).  A sign of period
+     * other than 1 or 2 is neither: ROUGH. */
     int nchg = 0;
     for (int i = 1; i < n; i++) if (sg[i] != sg[i - 1]) nchg++;
     if (nf == 0) {
         if (nchg == 0 || nchg == n - 1) shape = NSB_SMOOTH;
+        *altout = false;   /* Levin sums an alternating smooth law as it is */
         goto done;
     }
     if (nchg >= n / 2) goto done;
@@ -825,6 +939,12 @@ static bool nsb_levin(NsbCtx* x, mpfr_t* a, int n, long k0, double dS, int s0,
  * the target relative to the sum, decreasing at least geometrically. */
 static bool nsb_settled(NsbCtx* x, mpfr_t* a, int n, const mpfr_t S, double* tail) {
     if (n < 6) return false;
+    /* Six exact zeros in a row: block sums that cancel exactly, as the
+     * even-length blocks of (-1)^n/IntegerLength[n] do (Boole on a constant
+     * G; the difference table keeps the zero exact). */
+    bool zeros = true;
+    for (int i = n - 6; i < n && zeros; i++) zeros = mpfr_zero_p(a[i]) != 0;
+    if (zeros) { *tail = 0.0; return true; }
     double lS = nsb_log2(S);
     if (!isfinite(lS)) return false;
     double lr = -INFINITY;
@@ -897,7 +1017,7 @@ static void nsb_fetch(NsbCtx* x, const NsbLevel* L, mpfr_t* a, int* n, int upto,
 }
 
 /* Sum_{k >= k0} term(L, k). */
-static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, double* err) {
+static bool nsb_sum_level(NsbCtx* x, NsbLevel* L, long k0, mpfr_t out, double* err) {
     if (L->depth > x->max_level) x->max_level = L->depth;
     long gsave = x->gq;
     x->gq = L->tq;
@@ -920,6 +1040,7 @@ static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, dou
     double tail = 0.0, lerr = 0.0;
     NsbShape shape = NSB_MORE;
     unsigned long b = 0; long c = 0;
+    bool alt = false;
     for (;;) {
         int nbefore = n;
         double t0 = mth_cpu_seconds();
@@ -932,7 +1053,7 @@ static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, dou
             ok = true;
             goto out;
         }
-        shape = nsb_classify(a, n, k0, &b, &c);
+        shape = nsb_classify(a, n, k0, &b, &c, &alt);
         if (nsb_debug())
             fprintf(stderr, "[nsb] depth %d k0 %ld n %d shape %d b %lu c %ld budget %d\n",
                     L->depth, k0, n, (int)shape, b, c, (int)x->budget_hit);
@@ -949,6 +1070,7 @@ static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, dou
         if (H > Hmax) H = Hmax;
     }
     if (shape == NSB_BLOCKED && L->depth + 1 <= NSB_MAX_DEPTH) {
+        L->alt = alt;          /* how nsb_block sums this level's blocks */
         /* The head up to the first block start >= NSB_EM_FLOOR, then the
          * block series (nsb_block decides, per block, what is summed term by
          * term). */
@@ -999,6 +1121,7 @@ static bool nsb_sum_level(NsbCtx* x, const NsbLevel* L, long k0, mpfr_t out, dou
             child.parent = L;
             mpz_init_set(child.b, bz);
             child.c = c;
+            child.alt = false;
             /* How far the index budget lets the block series run: its index i
              * needs this level's index b^i + c.  A series that cannot reach the
              * Levin length is closed by the short-head rule, which neither
@@ -1152,6 +1275,7 @@ bool nsb_sum(NsbTermFn f, void* ud, const mpz_t n0, const NsbParams* prm,
         L0.parent = NULL;
         mpz_init(L0.b);
         L0.c = 0;
+        L0.alt = false;
         L0.lmax = (double)x.max_index_bits;
         L0.tq = x.tq;
         x.gq = x.tq;

@@ -765,8 +765,16 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
   continuity probe but is a staircase off the integers, so Euler–Maclaurin
   summed the jumps: `1/Round[n]^2` gave 1.62533 (π²/6 = 1.64493) and
   `Σ 1/(n IntegerLength[n]^2)` 3.32572 (4.32597), with no warning.  A summand
-  equal to its integer value at `k ± 1/4` and `k ± 2/5` for three `k` is now
-  treated as integer-only.  An integer-only summand with an integer lower bound
+  whose magnitude equals its integer value's at `k ± 1/4` and `k ± 2/5` for five
+  `k` spread over several octaves is now treated as integer-only (magnitudes, so
+  a sign `(-1)^n`, whose continuation has modulus 1, does not hide the
+  staircase), and so is an integer-only summand whose head repeats a magnitude
+  in at least half of its consecutive pairs (*plateaus*: `IntegerLength[n]`,
+  which has no value off the integers).  An integer-only *alternating* summand
+  no longer goes to Cohen–Villegas–Zagier, whose moment-sequence model a
+  staircase or a kink at every digit length is not: `(-1)^n/IntegerLength[n]`
+  was −0.75, `(-1)^n/BitLength[n]` −0.899269 and `(-1)^n/(n IntegerLength[n])`
+  −0.719391 (the sums are −1, −1 and −0.720272917554751845719…).  An integer-only summand with an integer lower bound
   and unit step (Automatic method) goes first to an **integer-series engine**
   that reads the structure of the head (128 terms, widened to 1100 when it shows
   breakpoints or the terms are cheap) from the cubic extrapolation of
@@ -783,7 +791,14 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
     Euler–Maclaurin on the block (integral in `log n` by Gauss–Legendre over a
     local Lagrange interpolant of the integer samples, widths chosen from the
     `((q/2)!)²/x^q` bound; endpoint derivatives from finite differences), so a
-    block of 10^40 terms costs a few dozen samples.  The block series is summed
+    block of 10^40 terms costs a few dozen samples.  When the terms are
+    `(-1)^n G(n)` with `G` blocked (the sign is read with `(-1)^n` divided out
+    when that leaves fewer changes), a block is summed by **Boole's formula**,
+    `Σ_{A}^{E} (-1)^n G(n) = (-1)^A F(A) + (-1)^E (G(E) − F(E))` with
+    `F = G/2 − Σ_j (4^j − 1) B_2j/(2j)! G^(2j−1)`: no integral, only the two
+    endpoint stencils, whose differences come from the iterated difference
+    table so that a constant block cancels to an exact 0 (a level of six exact
+    zeros is settled).  The block series is summed
     by the same engine, recursively (a level may itself be blocked); its terms
     carry the Levin guard bits (`tb + L + 16`) because the transform amplifies
     their errors, and its first start is placed past the block sums' `b^-k`
@@ -794,11 +809,21 @@ The terms are reindexed to `k = 0, 1, 2, …`; the head terms (`NSumTerms`, defa
     structure is never overridden by the Wynn estimate;
   - *rough* (prime gaps, divisor counts, a sign change off the breakpoints such
     as `(-1)^n/f(BitLength[n])`): declined, and the two-length Wynn estimate
-    above stands (when both run, the smaller honest error wins).
+    above stands (when both run, the smaller honest error wins).  A *staircase*
+    the engine declines — steps on squares (`(-1)^n/Floor[Sqrt[n]]`, −0.706947
+    for −Log[2]), on `e^k` (`Floor[Log[n]]`), or a summand vanishing between
+    its steps (the paired `−1/IntegerLength[2m−1] + 1/IntegerLength[2m]`,
+    −0.666667 for −1) — has no partial-sum model either, and is declined with
+    `NSum::conv`, unless the arithmetic tail model (`PrimePi[k]`) checks the
+    Wynn estimate.
 
   Σ `1/(n IntegerLength[n]^2)`, `1/(n BitLength[n]^2)`, `1/(n IntegerLength[n]!)`,
   `(-1)^BitLength[n]/(n BitLength[n])` are exact to the target at machine
-  precision and `WorkingPrecision -> 60`; `1/f(n)` with `f(n) = n f(d(n))^2` gets
+  precision and `WorkingPrecision -> 60`, and so are the alternating
+  `(-1)^n/IntegerLength[n]` (−1), `(-1)^n/Floor[Log[2, n]]` from 2 (0),
+  `(-1)^n/(n BitLength[n])`, `(-1)^n/(n^2 IntegerLength[n])` and
+  `(-1)^n IntegerLength[n]/n` (checked against `Σ_d (T(b^(d−1)) − T(b^d))/d`,
+  `T(a) = Σ_{n≥a} (-1)^n/n` in `PolyGamma`); `1/f(n)` with `f(n) = n f(d(n))^2` gets
   7 digits with a bracketing `NSum::accgl`.  Self-similar summands nested past
   any reachable index (Putnam 2002 A6, `f(n) = n f(BitLength[n])`) return with
   an `NSum::accgl` error that brackets the true sum.

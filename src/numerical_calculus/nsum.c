@@ -2223,6 +2223,7 @@ typedef struct {
     bool    rising_far;            /* |a_k| still clearly growing far out  */
     long    settle;                /* decay-onset index (peak turned over), or -1 */
     bool    continuous;            /* summand numericalises off the integers */
+    bool    step;                  /* ... but is a staircase there (ns_summand_is_step) */
     int     far_dir;               /* +1 / -1: the head's second half and the far
                                     * ladder are real and of that one sign; 0 not */
 } NsProfile;
@@ -2254,13 +2255,23 @@ static bool ns_summand_is_continuous(NsCtx* c) {
     return ns_summand_numeric_at(c, lo + 0.5) || ns_summand_numeric_at(c, lo + 0.3);
 }
 
-/* The summand at a real machine point through the interpreter, or false. */
-static bool ns_summand_real_at(NsCtx* c, double x, double* out) {
+/* |summand| at a real machine point through the interpreter, or false; *im
+ * says whether the value was complex there. */
+static bool ns_summand_abs_at(NsCtx* c, double x, double* out, bool* im) {
     Expr* num = ns_eval_probe_at(c, expr_new_real(x));
     if (!num) return false;
-    bool ok = ns_to_double_real(num, out) && isfinite(*out);
+    double _Complex v;
+    bool ok = ns_to_complex(num, &v) && isfinite(creal(v)) && isfinite(cimag(v));
     expr_free(num);
+    if (ok) { *out = cabs(v); *im = cimag(v) != 0.0; }
     return ok;
+}
+
+/* Equal magnitudes: exactly, for two real values; to rounding when either is
+ * complex (the phase e^(i Pi x) of (-1)^x is computed, not exact). */
+static bool ns_same_abs(double v, double w, bool cplx) {
+    if (!cplx) return v == w;
+    return fabs(v - w) <= 64.0 * DBL_EPSILON * fmax(fabs(v), fabs(w));
 }
 
 /* Is the summand a step function of the index — t(Round[n]), t(Floor[n]),
@@ -2272,26 +2283,46 @@ static bool ns_summand_real_at(NsCtx* c, double x, double* out) {
  * (true value 4.32597) with a confident error.  The test is exact equality of
  * the value at k with the values at k + 1/4 and k + 2/5 (or on the left side),
  * at three integers, with the summand not constant: no smooth function does
- * that.  The summand is then treated as integer-only. */
+ * that.  The summand is then treated as integer-only.  Magnitudes are
+ * compared, so a sign (-1)^n -- whose continuation e^(i Pi x) has modulus 1 --
+ * does not hide the staircase under it: (-1)^n/IntegerLength[n] went to the
+ * alternating-series accelerator as a smooth alternating series, which
+ * summed the staircase of magnitudes to -0.75 (the sum is -1). */
 static bool ns_summand_is_step(NsCtx* c) {
     double lo, di;
     if (!ns_to_double_real(c->imin, &lo) || !ns_to_double_real(c->di, &di) || di != 1.0)
         return false;
-    static const double ks[3] = { 2.0, 3.0, 5.0 };
+    /* Spread over several octaves, so that a staircase whose first step is
+     * long (Floor[Log[2, n]] from n = 2: 2 on 4 <= n < 8) is seen to vary. */
+    static const double ks[5] = { 2.0, 3.0, 5.0, 11.0, 23.0 };
     double first = 0.0;
     bool varies = false;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 5; i++) {
         double k = lo + ks[i], v0, v1, v2;
-        if (!ns_summand_real_at(c, k, &v0)) return false;
-        if (i == 0) first = v0; else if (v0 != first) varies = true;
-        bool right = ns_summand_real_at(c, k + 0.25, &v1) && v1 == v0
-                  && ns_summand_real_at(c, k + 0.4, &v2) && v2 == v0;
+        bool c0, c1, c2;
+        if (!ns_summand_abs_at(c, k, &v0, &c0)) return false;
+        if (i == 0) first = v0; else if (!ns_same_abs(v0, first, true)) varies = true;
+        bool right = ns_summand_abs_at(c, k + 0.25, &v1, &c1) && ns_same_abs(v1, v0, c0 || c1)
+                  && ns_summand_abs_at(c, k + 0.4, &v2, &c2) && ns_same_abs(v2, v0, c0 || c2);
         bool left = !right
-                  && ns_summand_real_at(c, k - 0.25, &v1) && v1 == v0
-                  && ns_summand_real_at(c, k - 0.4, &v2) && v2 == v0;
+                  && ns_summand_abs_at(c, k - 0.25, &v1, &c1) && ns_same_abs(v1, v0, c0 || c1)
+                  && ns_summand_abs_at(c, k - 0.4, &v2, &c2) && ns_same_abs(v2, v0, c0 || c2);
         if (!right && !left) return false;
     }
     return varies;
+}
+
+/* Plateaus in the head: at least half of the consecutive pairs of terms have
+ * exactly equal magnitudes.  No smooth law repeats a value, so an
+ * integer-only summand that does is a staircase (IntegerLength[n],
+ * Floor[Log[2, n]], DigitCount-type heads, which have no value off the
+ * integers for ns_summand_is_step to probe), possibly under a sign. */
+static bool ns_head_plateaus(const NsProbe* pr) {
+    if (!pr->ok || pr->n < 8) return false;
+    int eq = 0;
+    for (int k = 1; k < pr->n; k++)
+        if (cabs(pr->t[k]) == cabs(pr->t[k - 1])) eq++;
+    return 2 * eq >= pr->n - 1;
 }
 
 /* Sample the first few terms at machine precision (used to classify the sum). */
@@ -2336,6 +2367,7 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
     p->head = ns_probe(c, count);
     p->nl = 0; p->ladder_ok = false; p->rising_far = false; p->settle = -1;
     p->continuous = true;
+    p->step = false;
     p->far_dir = 0;
     /* The far-tail ladder samples deep indices.  For a nested numeric summand
      * with a dependent inner bound {k,1,n} that means a large inner computation
@@ -2369,7 +2401,8 @@ static void ns_build_profile(NsCtx* c, long count, NsProfile* p) {
      * from Euler–Maclaurin (1/Prime[n], …) are exactly the monotone-decreasing
      * ones that would otherwise take it. */
     p->continuous = ns_summand_is_continuous(c);
-    if (p->continuous && ns_summand_is_step(c)) p->continuous = false;
+    if (p->continuous && ns_summand_is_step(c)) p->continuous = false, p->step = true;
+    else if (!p->continuous && ns_head_plateaus(&p->head)) p->step = true;
     /* If the head probe already shows a monotone-decreasing tail the summand has
      * settled (no late peak, not divergent), so skip the far-tail ladder — this
      * avoids ~16 extra summand evaluations per profile on the common case (and,
@@ -2579,7 +2612,8 @@ static bool ns_intseq_term(void* ud, const mpz_t n, mpfr_t out) {
 static bool ns_arith_tail_estimate(NsCtx* c, double _Complex* est, double* delta);
 static double ns_arith_tail_spread(Expr* value, double _Complex est, double delta);
 
-static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
+static Expr* ns_integer_only(NsCtx* c, const NsOpts* o, bool step, bool* declined) {
+    *declined = false;
     Expr* ob = NULL;
     double eb = INFINITY;
     int levels = 0;
@@ -2632,6 +2666,19 @@ static Expr* ns_integer_only(NsCtx* c, const NsOpts* o) {
             return ob;
         }
     }
+    /* A staircase the engine could not follow (its steps are not on geometric
+     * blocks b^(k-1) + c <= n < b^k + c, or it vanishes between steps) has no
+     * partial-sum model either: Wynn reads the plateaus of its partial sums as
+     * convergence (the paired -1/IntegerLength[2m - 1] + 1/IntegerLength[2m],
+     * zero but at m = 5 10^(d-1), came back -0.666667 for -1).  Declined --
+     * unless the arithmetic tail model (PrimePi[k]: a staircase too) gives the
+     * estimate an independent check. */
+    if (!ob && step && !t_model) {
+        ns_warn("conv", "the summand is a step function of the index whose steps do not "
+                "follow a geometric block structure, so its sum cannot be extrapolated");
+        *declined = true;
+        return NULL;
+    }
     /* The Wynn estimate: the only one when the engine declined, otherwise a
      * second opinion that wins only with a smaller error. */
     double ew = INFINITY;
@@ -2675,7 +2722,7 @@ static Expr* ns_divergent(int dir) {
 static Expr* ns_sum_infinite(NsCtx* c, const char* var, NsOpts* o, bool do_verify) {
     const char* method = o->method;
     bool is_auto = (o->method == SYM_Automatic);
-    bool continuous = true;
+    bool continuous = true, step = false;
     long settle = -1;
     if (do_verify || method == SYM_Automatic) {
         NsProfile prof;
@@ -2687,6 +2734,16 @@ static Expr* ns_sum_infinite(NsCtx* c, const char* var, NsOpts* o, bool do_verif
         if (method == SYM_Automatic) method = ns_choose_method(&prof);
         settle = prof.settle;
         continuous = prof.continuous;
+        step = prof.step;
+        /* Cohen–Villegas–Zagier models |a_k| as a moment sequence, a law
+         * smooth in k.  An alternating summand with no smooth extension has no
+         * such law to check: a staircase ((-1)^n/IntegerLength[n], -0.75 for
+         * -1) or a kink at every digit length ((-1)^n/(n IntegerLength[n]),
+         * -0.719391 for -0.720273) is not one.  The integer-series engine
+         * classifies the terms themselves -- a smooth alternating law (Levin),
+         * or blocks summed by Boole's formula -- and otherwise the two-length
+         * Wynn estimate carries an honest error. */
+        if (is_auto && !continuous && method == SYM_AlternatingSigns) method = SYM_WynnEpsilon;
         /* An integer-only summand cannot use Euler–Maclaurin, so its whole
          * accuracy rests on partial-sum extrapolation.  The prime-indexed tails
          * (1/Prime[n]^s) converge slowly and their partial sums are irregular, so
@@ -2729,8 +2786,10 @@ static Expr* ns_sum_infinite(NsCtx* c, const char* var, NsOpts* o, bool do_verif
         used = (out != NULL);                           /* else fall back to Wynn */
     }
     if (!used && is_auto && !continuous) {
-        out = ns_integer_only(c, o);
+        bool declined = false;
+        out = ns_integer_only(c, o, step, &declined);
         used = (out != NULL);
+        if (declined) return NULL;
     }
     if (!used) {
 #ifdef USE_MPFR

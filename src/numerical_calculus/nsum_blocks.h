@@ -24,7 +24,10 @@
  *              endpoint derivatives from finite differences — so a block of
  *              10^40 terms costs a few dozen samples.  The block-sum series is
  *              summed by the same routine, recursively (it may itself be
- *              blocked: 1/(n d(n) d(d(n))^2)).
+ *              blocked: 1/(n d(n) d(d(n))^2)).  Terms (-1)^n G(n) with G
+ *              blocked are blocked too: each block is summed by Boole's
+ *              formula (endpoint stencils only), so (-1)^n/IntegerLength[n]
+ *              is -1, its even-length blocks cancelling exactly.
  *
  *   ROUGH      anything else (1/Prime[n]^2, arithmetic functions): declined,
  *              so the caller keeps its own method.

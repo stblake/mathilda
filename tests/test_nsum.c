@@ -842,6 +842,66 @@ static void test_step_and_block_summands(void) {
     free(eval_str("ClearAll[h1, d1, d2, d9, g1]"));
 }
 
+/* Alternating summands whose magnitude is a function of the digit or bit
+ * length (nsum_blocks.c, Boole's formula per block).  The alternating-series
+ * accelerator models |a_n| as a moment sequence, smooth in n; a staircase
+ * (1/IntegerLength[n]) or a kink at every block start (1/(n IntegerLength[n]))
+ * is not one, and it returned -0.75, -0.899269, -0.719391 for the first three
+ * below.  Reference values, independently: block d of (-1)^n G(d) over
+ * [b^(d-1), b^d) has b^(d-1) (b-1) terms, an even number for d >= 2, so it
+ * sums to 0, and the sum is the first block's alone: -1 for b = 10 and b = 2
+ * from n = 1, 0 for b = 3 (block [1, 3)), -1 from n = 5 (5..9) and 0 from
+ * n = 10.  Kinked blocks: sum_d (T(b^(d-1)) - T(b^d))/d with T(a) =
+ * sum_{n >= a} (-1)^n/n = (-1)^a (PolyGamma[0, (a+1)/2] - PolyGamma[0, a/2])/2,
+ * and the 1/n^2 analogue with (-1)^a (PolyGamma[1, a/2] - PolyGamma[1, (a+1)/2])/4.
+ * A staircase the engine cannot follow -- steps on squares (Floor[Sqrt[n]]),
+ * on e^k (Floor[Log[n]]), or a summand that vanishes between its steps (the
+ * paired form of the first sum) -- is declined with NSum::conv; it had been
+ * extrapolated to -0.706947 (the sum is -Log[2]), -0.691552 and -0.666667. */
+static void test_alternating_block_summands(void) {
+    char* s = eval_str("Check[If[Abs[NSum[(-1)^n/IntegerLength[n], {n, 1, Infinity}] + 1] < 10^-13,"
+                       " ok, bad], warned]");
+    ASSERT_MSG(strcmp(s, "ok") == 0, "(-1)^n/IntegerLength[n]: %s", s);
+    free(s);
+    ASSERT_CLOSE("NSum[(-1)^n/BitLength[n], {n, 1, Infinity}]", "-1", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/IntegerLength[n, 3], {n, 1, Infinity}]", "0", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/IntegerLength[n], {n, 5, Infinity}]", "-1", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/IntegerLength[n], {n, 10, Infinity}]", "0", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/Floor[Log[2, n]], {n, 2, Infinity}]", "0", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/(Floor[Log[10, n]] + 1), {n, 1, Infinity}]", "-1", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/Sqrt[IntegerLength[n]], {n, 1, Infinity}]", "-1", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/IntegerLength[n], {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-1", 1e-27);
+    /* kinked blocks */
+    ASSERT_CLOSE("NSum[(-1)^n/(n IntegerLength[n]), {n, 1, Infinity}]",
+                 "-0.720272917554751845719372097217", 1e-13);
+    ASSERT_CLOSE("NSum[(-1)^n/(n BitLength[n]), {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-0.877912737250684176860213561921", 1e-27);
+    ASSERT_CLOSE("NSum[(-1)^n/(n^2 IntegerLength[n]), {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-0.825223063135921978192843282008", 1e-27);
+    ASSERT_CLOSE("NSum[(-1)^n IntegerLength[n]/n, {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "-0.635078633654037021529585690470", 1e-27);
+    /* positive neighbours, unchanged: sum_d (PolyGamma[1, b^(d-1)] - PolyGamma[1, b^d])/d */
+    ASSERT_CLOSE("NSum[1/(n^2 BitLength[n]), {n, 1, Infinity}, WorkingPrecision -> 30]",
+                 "1.25917923467576712259687708014", 1e-27);
+    ASSERT_CLOSE("NSum[1/(n IntegerLength[n]^2), {n, 1, Infinity}]",
+                 "4.32597084672048487201066701504", 1e-13);
+    /* staircases off a geometric block structure: declined */
+    static const char* declined[] = {
+        "NSum[(-1)^n/Floor[Sqrt[n]], {n, 1, Infinity}]",
+        "NSum[(-1)^n/Floor[Log[n]], {n, 3, Infinity}]",
+        "NSum[-1/IntegerLength[2 m - 1] + 1/IntegerLength[2 m], {m, 1, Infinity}]",
+    };
+    for (size_t i = 0; i < sizeof declined / sizeof declined[0]; i++) {
+        char buf[256];
+        snprintf(buf, sizeof buf, "Quiet[Check[r$w28 = %s; ok, conv]] === conv && Head[r$w28] === NSum",
+                 declined[i]);
+        s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "%s: not declined with NSum::conv: %s", declined[i], s);
+        free(s);
+    }
+}
+
 /* A self-similar summand nested past any reachable index (Putnam 2002 A6:
  * f(n) = n f(BitLength[n])): the block series is followed as far as the
  * index budget allows and the unbounded remainder is reported, not hidden —
@@ -1164,6 +1224,7 @@ int main(void) {
     TEST(test_arith_tail_honest);
     TEST(test_step_and_block_summands);
     TEST(test_block_unbounded_honest);
+    TEST(test_alternating_block_summands);
     TEST(test_probe_silence);
     TEST(test_bessel_oscillatory);
     TEST(test_alternating_log);
