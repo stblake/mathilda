@@ -689,6 +689,25 @@ void test_simplify_algebraic_u_power_extraction(void) {
         "(-1 + x^2)/(x^2)^(3/2)", 0);
 }
 
+/* simp_algebraic works in Q(vars)[g] modulo g^2 = u, so a surd it can only
+ * substitute into a NON-polynomial position -- inside a symbolic exponent's
+ * base, an exponent, a function argument -- is outside its domain.  It used
+ * to substitute anyway: CoefficientList::poly then printed the internal
+ * generator ((1 + $pc_alggen0$)^a is not a polynomial) and Check[] took its
+ * failure branch.  The method declines such an input; Simplify's other
+ * transforms still see it. */
+void test_simplify_algebraic_surd_outside_polynomial_context(void) {
+    assert_eval_eq("Check[Simplify[(Sqrt[x] + 1)^a/(Sqrt[x] - 1)], $Failed]",
+                   "(1 + Sqrt[x])^a/(-1 + Sqrt[x])", 0);
+    assert_eval_eq("Check[Simplify[(1 + x)^((1 + Sqrt[5])/2)/(1 + Sqrt[x])], $Failed]",
+                   "(1 + x)^(1/2 (1 + Sqrt[5]))/(1 + Sqrt[x])", 0);
+    assert_eval_eq("Check[Simplify[Log[Sqrt[x]] + 1/(1 + Sqrt[x])], $Failed]",
+                   "1/(1 + Sqrt[x]) + Log[Sqrt[x]]", 0);
+    /* the polynomial-context case still reduces */
+    assert_eval_eq("Simplify[1/(Sqrt[x] + Sqrt[y]) + 1/(Sqrt[x] - Sqrt[y])]",
+                   "(2 Sqrt[x])/(x - y)", 0);
+}
+
 /* ---- User-supplied regression battery (2026-05-04) ---- */
 /* These eleven inputs cover heavy rational/algebraic simplification with
  * mixed Sqrt and fractional-power generators. Each was hand-validated
@@ -1397,6 +1416,7 @@ int main(void) {
     TEST(test_simplify_algebraic_multi_surd);
     TEST(test_simplify_algebraic_fractional_surd_arg);
     TEST(test_simplify_algebraic_u_power_extraction);
+    TEST(test_simplify_algebraic_surd_outside_polynomial_context);
 
     TEST(test_simplify_user_quotient_rule_zero);
     TEST(test_simplify_user_double_angle_rational);

@@ -87,21 +87,30 @@
  *   - every Power[base, p/q] with q != 1 has q == 2,
  *   - distinct bases (by structural equality, expr_eq) accumulate into
  *     bases[0..*n_bases-1] up to max_n,
- *   - returns false on q != 2 or when bases would overflow max_n.
+ *   - every surd sits in a POLYNOMIAL context: reached from the root through
+ *     Plus, Times and the base of a Power with an integer (or half-integer)
+ *     exponent only.  The method works in Q(vars)[g_1, ..., g_n] modulo
+ *     g_i^2 = u_i, so a surd inside an exponent, a function argument or the
+ *     base of a symbolic power (x^((1 + Sqrt[5])/2), Log[Sqrt[x]],
+ *     (1 + Sqrt[x])^a) becomes a generator in a non-polynomial position:
+ *     CoefficientList cannot read it, and the generator symbols leaked into a
+ *     user-visible CoefficientList::poly message,
+ *   - returns false on q != 2, on a surd outside a polynomial context, or
+ *     when bases would overflow max_n.
  *
  * Borrowed pointers into `e`. */
-static bool alg_collect_sqrt_bases(const Expr* e, const Expr** bases,
-                                   size_t* n_bases, size_t max_n) {
+static bool alg_collect_sqrt_bases_in(const Expr* e, const Expr** bases,
+                                      size_t* n_bases, size_t max_n, bool opaque) {
     if (!e || e->type != EXPR_FUNCTION) return true;
-    if (e->data.function.head &&
-        e->data.function.head->type == EXPR_SYMBOL &&
-        e->data.function.head->data.symbol.name == SYM_Power &&
-        e->data.function.arg_count == 2) {
+    const Expr* h = e->data.function.head;
+    const char* hn = (h && h->type == EXPR_SYMBOL) ? h->data.symbol.name : NULL;
+    if (hn == SYM_Power && e->data.function.arg_count == 2) {
         const Expr* base = e->data.function.args[0];
         Expr* exp        = e->data.function.args[1];
         int64_t p, q;
-        if (is_rational(exp, &p, &q) && q != 1) {
-            if (q != 2) return false;
+        bool rational = is_rational(exp, &p, &q);
+        if (rational && q != 1) {
+            if (q != 2 || opaque) return false;
             bool seen = false;
             for (size_t i = 0; i < *n_bases; i++) {
                 if (expr_eq((Expr*)base, (Expr*)bases[i])) { seen = true; break; }
@@ -111,14 +120,24 @@ static bool alg_collect_sqrt_bases(const Expr* e, const Expr** bases,
                 bases[(*n_bases)++] = base;
             }
         }
+        bool exact_exp = rational || expr_is_integer_like(exp);
+        return alg_collect_sqrt_bases_in(base, bases, n_bases, max_n, opaque || !exact_exp)
+            && alg_collect_sqrt_bases_in(exp, bases, n_bases, max_n, true);
     }
-    if (!alg_collect_sqrt_bases(e->data.function.head, bases, n_bases, max_n))
+    bool ring_op = (hn == SYM_Plus || hn == SYM_Times);
+    if (!alg_collect_sqrt_bases_in(h, bases, n_bases, max_n, true))
         return false;
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
-        if (!alg_collect_sqrt_bases(e->data.function.args[i], bases, n_bases, max_n))
+        if (!alg_collect_sqrt_bases_in(e->data.function.args[i], bases, n_bases, max_n,
+                                       opaque || !ring_op))
             return false;
     }
     return true;
+}
+
+static bool alg_collect_sqrt_bases(const Expr* e, const Expr** bases,
+                                   size_t* n_bases, size_t max_n) {
+    return alg_collect_sqrt_bases_in(e, bases, n_bases, max_n, false);
 }
 
 /* Returns true if any sub-expression has head Complex or contains the
