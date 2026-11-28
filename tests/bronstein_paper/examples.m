@@ -352,5 +352,10 @@ bronsteinPaperExamples = {
   "before" -> "undecided (dependent monomials)", "note" -> "E^(1 + 2 x) = E (E^x)^2, the tower had it below E^x"|>,
 <|"id" -> "T19-2", "gap" -> "RootSum log part over E^(x^2)", "theory" -> "T19", "version" -> "v0.6644",
   "kind" -> "EIQ", "f" -> Hold[x E^(x^2)/(1 + E^(x^2) + E^(3 x^2))], "expect" -> True,
-  "before" -> "undecided (field integrator gave no verdict)", "note" -> "the derivative of the RootSum log part, summed (RootSum of a rational body)"|>
+  "before" -> "undecided (field integrator gave no verdict)", "note" -> "the derivative of the RootSum log part, summed (RootSum of a rational body)"|>,
+(* ---- the open-gap register: closed entries ------------------------------ *)
+<|"id" -> "PZ-1", "gap" -> "G-pzq-1", "theory" -> "--", "version" -> "v0.6699",
+  "kind" -> "Integrate", "f" -> Hold[(-8*E^(Sqrt[1 + x^4] + Log[1 + x]^2)*x^3)/3 - E^(Sqrt[1 + x^4] + Log[1 + x]^2)/(1 + x)^2 - (2*x)/(3*(1 + x)) - (2*Log[1 + x])/3 + (E^(Sqrt[1 + x^4] + Log[1 + x]^2)*Log[1 + x])/(1 + x)^2 - (2*E^(Sqrt[1 + x^4] + Log[1 + x]^2)*(1 + x^4)*((2*x^3)/Sqrt[1 + x^4] + (2*Log[1 + x])/(1 + x)))/3 - (E^(Sqrt[1 + x^4] + Log[1 + x]^2)*Log[1 + x]*((2*x^3)/Sqrt[1 + x^4] + (2*Log[1 + x])/(1 + x)))/(1 + x)], "expect" -> "elementary",
+  "before" -> "internal (AntiderivativeCheckFailed: PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]] read False for the correct answer)",
+  "note" -> "E^(Sqrt[1 + x^4] + Log[1 + x]^2) (-2 - 2 x - 2 x^4 - 2 x^5 - 3 Log[1 + x])/(3 + 3 x) - 2 x Log[1 + x]/3; the open-gap entry from the Phase 5 M2 stress (m2-285), closed by the PossibleZeroQ ladder work of Campaign D6"|>
 };
