@@ -1324,9 +1324,48 @@ static void test_limit_composed_cancellation(void) {
           "30^(1/3) Total[(L - m)^2]/6]]", "True");
 }
 
+/* Ei / Ci / Chi on their cut, reached from off the axis: each is a Log plus
+ * an entire function, so it jumps by 2 I Pi across the negative axis like
+ * Log, and Ei's value ON the cut is the real mean of the two sides.
+ * Substituting the point read that mean (Ei) or the upper side (Ci, Chi)
+ * from either direction. */
+static void test_limit_log_type_special_cut(void) {
+    check("Limit[ExpIntegralEi[-1 + I x], x -> 0, Direction -> \"FromAbove\"]",
+          "I Pi + ExpIntegralEi[-1]");
+    check("Limit[ExpIntegralEi[-1 + I x], x -> 0, Direction -> \"FromBelow\"]",
+          "-I Pi + ExpIntegralEi[-1]");
+    check("Limit[ExpIntegralEi[-1 + I x], x -> 0]", "Indeterminate");
+    check("Limit[ExpIntegralEi[-1 + x], x -> 0, Direction -> \"FromAbove\"]",
+          "ExpIntegralEi[-1]");          /* real near the point: on the cut */
+    check("Limit[CosIntegral[-1 - I x], x -> 0, Direction -> \"FromBelow\"]",
+          "I Pi + CosIntegral[1]");
+    check("Limit[CosIntegral[-1 - I x], x -> 0, Direction -> \"FromAbove\"]",
+          "-I Pi + CosIntegral[1]");
+    check("Limit[CoshIntegral[-1 - I x], x -> 0, Direction -> \"FromAbove\"]",
+          "-I Pi + CoshIntegral[1]");
+}
+
+/* A parametric power at a zero of its base: substitution leaves the husk
+ * 0^p, which Together dropped (x^(1 - a)/(a - 1) + c -> c), and Gamma[s, 0]
+ * evaluates to Gamma[s], right only for Re s > 0. */
+static void test_limit_parametric_zero_power(void) {
+    check("Limit[x^(1 - a)/(a - 1) + c, x -> 0, Direction -> \"FromAbove\", "
+          "Assumptions -> 1 < a < 3]", "Infinity");
+    check("Limit[x^(3 - a) + c, x -> 0, Direction -> \"FromAbove\", "
+          "Assumptions -> 1 < a < 3]", "c");
+    check("Limit[Gamma[-1/2, x] - 2 x^(-1/2), x -> 0, Direction -> \"FromAbove\"]",
+          "-2 Sqrt[Pi]");
+    check("Limit[Gamma[-a, x] - x^(-a)/a, x -> 0, Direction -> \"FromAbove\", "
+          "Assumptions -> 0 < a < 1]", "Gamma[-a]");
+    check("Limit[Gamma[a, x], x -> 0, Direction -> \"FromAbove\", Assumptions -> a > 0]",
+          "Gamma[a]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_limit_log_type_special_cut);
+    TEST(test_limit_parametric_zero_power);
     TEST(test_limit_dominant_exact_growth);
 
     TEST(test_fast_paths);

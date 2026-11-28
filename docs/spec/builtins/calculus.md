@@ -821,12 +821,44 @@ continuous at the point, so the limit is taken of that form. A two-sided limit
 takes both sides and is `Indeterminate` when they differ. A real `g`
 (`Log[x - 2]` at `x = 1`) stays on its cut and keeps the principal value.
 
+The logarithmic special functions carry the same cut and the same `2 I Pi`
+jump, each being a `Log` plus an entire function: on side `s`,
+`ExpIntegralEi[g] = -ExpIntegralE[1, -g] + s I Pi` (written back as
+`ExpIntegralEi[-c] + s I Pi` at the point), `CosIntegral[g] = CosIntegral[-g]
++ s I Pi` and `CoshIntegral[g] = CoshIntegral[-g] + s I Pi`. `Ei`'s value ON
+the cut is the real mean of the two sides, so substitution was wrong from
+either side. Newton–Leibniz uses the one-sided limit, not substitution, at an
+endpoint where the antiderivative has such a node
+(`limit_point_on_branch_cut`): `Integrate[Cos[x]^2/(1/25 + x^2), {x, 0,
+Infinity}]` was `5/4 Pi + 5 Pi/(4 E^(2/5)) - 5/4 E^(2/5) Pi`, now
+`5/4 Pi + 5 Pi/(4 E^(2/5))`.
+
+```
+Limit[ExpIntegralEi[-1 + I x], x -> 0, Direction -> "FromBelow"]   (* -I Pi + ExpIntegralEi[-1] *)
+Limit[CosIntegral[-1 - I x], x -> 0, Direction -> "FromAbove"]     (* -I Pi + CosIntegral[1] *)
+```
+
 ```
 Limit[ArcTan[-1, y], y -> 0, Direction -> "FromBelow"]      (* -Pi *)
 Limit[ArcTan[-1, y], y -> 0]                                 (* Indeterminate *)
 Limit[Log[-1 + I y], y -> 0, Direction -> "FromBelow"]       (* -I Pi *)
 Limit[ArcTan[Cos[2x], -Sin[2x]], x -> Pi/2, Direction -> "FromBelow"]   (* -Pi *)
 ```
+
+### Parametric powers and the incomplete Gamma at a zero of the base
+
+Substituting the point into `x^p` with a symbolic exponent leaves the husk
+`0^p`, which the evaluator does not decide and `Together` treats as an
+ordinary factor (`Limit[x^(1 - a)/(a - 1) + c, x -> 0, Direction ->
+"FromAbove", Assumptions -> 1 < a < 3]` was `c`). Substitution no longer runs
+when such a power's `Re p > 0` is not proved, and any layer's answer that
+still holds a `0^p` is refined under the assumptions or discarded (now
+`Infinity`). `Gamma[s, g]` at a zero of `g` is expanded as `Gamma[s] -
+Sum (-1)^k g^(s+k)/(k! (s+k))` through the first `k` with `Re(s + k) > 0`
+proved, since `Gamma[s, 0] = Gamma[s]` holds only for `Re s > 0`. Together
+these give `Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}, Assumptions ->
+1 < a < 3 && a != 2]` = `Gamma[-a] Sin[Pi a/2]` (written with `I^a`), which
+was `0`.
 
 ### ExpIntegralEi at an infinite argument off the real axis (v0.6539)
 

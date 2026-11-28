@@ -846,7 +846,8 @@ static Expr* nl_eval_at(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
              * Limit, which the engine may leave unevaluated. */
             out = sub;
         } else if (nl_is_finite_closed(sub, x) &&
-                   !nl_cut_head_arg_diverges(F, x, target)) {
+                   !nl_cut_head_arg_diverges(F, x, target) &&
+                   !limit_point_on_branch_cut(F, x, target)) {
             out = sub;
         } else {
             if (sub) expr_free(sub);

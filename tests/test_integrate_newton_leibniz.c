@@ -412,10 +412,55 @@ static void test_nl_principal_value_real_form(void) {
     check_nomsg("Integrate[1/(1 - x^2), {x, 0, 3}, PrincipalValue -> True]", "1/2 Log[2]");
 }
 
+/* A lower endpoint ON a branch cut, reached from off the axis.  The
+ * antiderivative of Cos[x]^2/(a^2 + x^2) carries Ei[-2 a -/+ 2 I x]; at
+ * x = 0 they sit on Ei's cut, where the value is the real mean of the two
+ * sides, so substituting x = 0 dropped -(Pi/(4 a)) E^(2 a) and the integral
+ * gained a growing exponential (5/4 Pi + 5 Pi/(4 E^(2/5)) - 5/4 E^(2/5) Pi
+ * for a = 1/5; Mathar M7996).  The endpoint is now the one-sided Limit.
+ * True value (Pi/(4 a)) (1 + E^(-2 a)). */
+static void test_nl_endpoint_on_branch_cut(void) {
+    check_nomsg("Integrate[Cos[x]^2/(1/25 + x^2), {x, 0, Infinity}]",
+                "5/4 Pi + (5 Pi)/(4 E^(2/5))");
+    check_nomsg("Integrate[Cos[x]^2/(1 + x^2), {x, 0, Infinity}]", "1/4 Pi + Pi/(4 E^2)");
+    /* a = 7/4, m = 3: Cos^6 = (10 + 15 Cos[2x] + 6 Cos[4x] + Cos[6x])/32 and
+     * Integrate[Cos[k x]/(a^2 + x^2), {x, 0, Infinity}] = Pi E^(-k a)/(2 a)
+     * give (Pi/(64 a)) (10 + 15 E^(-2a) + 6 E^(-4a) + E^(-6a)). */
+    check_eq("Simplify[Integrate[Cos[x]^6/(49/16 + x^2), {x, 0, Infinity}] - "
+             "Pi/112 (10 + 15 E^(-7/2) + 6 E^-7 + E^(-21/2))]", "0");
+    check_eq("Abs[N[Integrate[Cos[x]^6/(49/16 + x^2), {x, 0, Infinity}], 30] - "
+             "NIntegrate[Cos[x]^6/(49/16 + x^2), {x, 0, Infinity}, WorkingPrecision -> 30]]"
+             " < 10^-20", "True");
+}
+
+/* Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}] for 1 < a < 3 (Mathar
+ * M8152) was 0, with Greater::nord messages: the lower endpoint's limit read
+ * Gamma[-a, I x] at x = 0 as Gamma[-a] (true only for Re(-a) > 0) and the
+ * parametric power x^(1 - a) as the husk 0^(1 - a), which Together dropped.
+ * Now Gamma[s, g] is expanded at g = 0 and a husk is never a limit; the value
+ * is Gamma[-a] Sin[Pi a/2], positive on (1, 3).  Checked against NIntegrate
+ * at WorkingPrecision 30 on both sides of a = 2. */
+static void test_nl_parametric_power_endpoint(void) {
+    check_nomsg("Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}, Assumptions -> 1 < a < 3 && a != 2]",
+                "(1/2*I) (-I)^a Gamma[-a] + (-1/2*I) I^a Gamma[-a]");
+    const char* as[] = { "11/10", "7/4", "9/4", "29/10", NULL };
+    for (int i = 0; as[i]; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf,
+                 "Abs[N[Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}, "
+                 "Assumptions -> 1 < a < 3 && a != 2] /. a -> %s, 30] - NIntegrate[(1 - Sin[x]/x)/x^(%s), "
+                 "{x, 0, Infinity}, WorkingPrecision -> 30]] < 10^-15", as[i], as[i]);
+        check_eq(buf, "True");
+    }
+}
+
 int main(void) {
     symtab_init();
     core_init();
     test_load_init_m();   /* production environment: init.m loaded */
+
+    TEST(test_nl_endpoint_on_branch_cut);
+    TEST(test_nl_parametric_power_endpoint);
 
     TEST(test_nl_degenerate_trig_radical);
     TEST(test_nl_weierstrass_pole_endpoint);

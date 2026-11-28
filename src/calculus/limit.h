@@ -57,4 +57,13 @@ Expr* builtin_limit(Expr* res);
  * finite + Infinity -> Infinity folding both discard. name is interned. */
 bool limit_head_has_finite_cut_at_infinity(const char* name);
 
+/* True when f has a node ON its branch cut at x = point (a finite real
+ * number) whose argument is not real near the point: Log / Arg / a
+ * fractional power / ArcTan[u, v] / ExpIntegralEi / CosIntegral /
+ * CoshIntegral of an argument that reaches the negative real axis there from
+ * off the axis.  Substituting the point then reads the value ON the cut,
+ * which is at most one side's limit (and for ExpIntegralEi neither side's);
+ * the boundary value must be a one-sided Limit.  x is a symbol. */
+bool limit_point_on_branch_cut(Expr* f, Expr* x, Expr* point);
+
 #endif /* MATHILDA_LIMIT_H */

@@ -967,13 +967,16 @@ static int exponent_sign_ctx(Expr* e, const AssumeCtx* ctx) {
         for (size_t i = 0; i < ctx->count; i++) fa[i] = expr_copy(ctx->facts[i]);
         Expr* assum = expr_new_function(mk_sym("And"), fa, ctx->count);
         free(fa);
-        Expr* pos = simp(mk_fn2("Refine", mk_fn2("Greater", expr_copy(e), mk_int(0)),
-                                expr_copy(assum)));
+        /* Quiet: an internal probe.  A complex exponent (the I^a of an
+         * incomplete-Gamma asymptotic) makes Greater[e, 0] emit
+         * Greater::nord, which reached the user from Integrate. */
+        Expr* pos = simp(mk_fn1("Quiet", mk_fn2("Refine", mk_fn2("Greater", expr_copy(e), mk_int(0)),
+                                expr_copy(assum))));
         if (pos && is_sym(pos, "True")) s = +1;
         if (pos) expr_free(pos);
         if (s == 0) {
-            Expr* neg = simp(mk_fn2("Refine", mk_fn2("Less", expr_copy(e), mk_int(0)),
-                                    expr_copy(assum)));
+            Expr* neg = simp(mk_fn1("Quiet", mk_fn2("Refine", mk_fn2("Less", expr_copy(e), mk_int(0)),
+                                    expr_copy(assum))));
             if (neg && is_sym(neg, "True")) s = -1;
             if (neg) expr_free(neg);
         }
@@ -1119,8 +1122,41 @@ static bool den_vanishes_at(Expr* v) {
     return z;
 }
 
+/* True when f has a power g^p whose base vanishes at the point and whose
+ * exponent p is symbolic with Re p > 0 not proved (under the ambient
+ * $Assumptions, which Limit installs).  Substitution then leaves the husk
+ * 0^p, which the evaluator does not decide and Together, Times and Plus
+ * then treat as an ordinary nonzero (or zero) factor: Limit[x^(1 - a)/(a - 1)
+ * + c, x -> 0, Direction -> "FromAbove", Assumptions -> 1 < a < 3] was c, and
+ * the Newton-Leibniz value of Integrate[(1 - Sin[x]/x)/x^a, {x, 0,
+ * Infinity}] for 1 < a < 3 lost its constant and was 0.  For Re p > 0 the
+ * power vanishes and substitution is sound; otherwise it must not run. */
+static bool has_undecided_zero_power(Expr* e, LimitCtx* ctx) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* p = e->data.function.args[1];
+        if (free_of(p, ctx->x) && !expr_is_numeric_quantity(p)) {
+            Expr* b0 = subst_eval(e->data.function.args[0], ctx->x, ctx->point);
+            bool z = b0 && is_lit_zero(b0);
+            if (b0) expr_free(b0);
+            if (z) {
+                Expr* c = simp(mk_fn1("Quiet", mk_fn2("Refine",
+                               mk_fn2("Greater", mk_fn1("Re", expr_copy(p)), mk_int(0)),
+                               mk_sym("$Assumptions"))));
+                bool pos = c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True;
+                if (c) expr_free(c);
+                if (!pos) return true;
+            }
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_undecided_zero_power(e->data.function.args[i], ctx)) return true;
+    return false;
+}
+
 static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
     if (!is_numeric_literal_point(ctx->point)) return NULL;
+    if (has_undecided_zero_power(f, ctx)) return NULL;
 
     /* Refuse when any Power[_, exp] has x in the exponent AND exp diverges
      * at the point. That's the 1^inf / 0^0 / inf^0 indeterminate family
@@ -1173,6 +1209,7 @@ static Expr* try_continuous_substitution(Expr* f, LimitCtx* ctx) {
     }
     /* Refuse exponential-indeterminate shapes; see has_var_in_exponent. */
     if (has_var_in_exponent(f, ctx->x)) return NULL;
+    if (has_undecided_zero_power(f, ctx)) return NULL;
 
     /* Guard rails. Mathilda's evaluator aggressively folds 0 * ComplexInfinity
      * to 0 and 1/0 to ComplexInfinity, which would produce misleading
@@ -3409,19 +3446,34 @@ static bool sfa_only_multiplicative(Expr* f, Expr* target, Expr* x) {
  * of order rem, cannot have contributed.  Where target is only a factor of f
  * the remainder cannot contribute and is not carried.  approx and rem are
  * consumed. */
-static Expr* sfa_finish(Expr* f, LimitCtx* ctx, Expr* target, Expr* approx, Expr* rem) {
+static Expr* sfa_split_var_powers(Expr* e, Expr* x, int sign);
+
+/* sfa_finish with split != 0: the substituted f is put through
+ * sfa_split_var_powers (x of sign `split` near the point) and Expand before
+ * its limit, so symbolic powers of c x combine with those of x. */
+static Expr* sfa_finish_ex(Expr* f, LimitCtx* ctx, Expr* target, Expr* approx, Expr* rem,
+                           int split) {
     if (rem && sfa_only_multiplicative(f, target, ctx->x)) { expr_free(rem); rem = NULL; }
     Expr* c = sfa_remainder_symbol();
     Expr* repl = rem ? simp(mk_fn2("Plus", approx, mk_fn2("Times", expr_copy(c), rem)))
                      : approx;
     Expr* f2 = subst_eval(f, target, repl);
     expr_free(repl);
+    if (split && f2) {
+        Expr* f3 = simp(mk_fn1("Expand", sfa_split_var_powers(f2, ctx->x, split)));
+        expr_free(f2);
+        f2 = f3;
+    }
     LimitCtx sub = *ctx; sub.depth += 1;
     Expr* r = compute_limit(f2, &sub);
     expr_free(f2);
     if (r && (expr_contains(r, c) || is_indeterminate(r))) { expr_free(r); r = NULL; }
     expr_free(c);
     return r;
+}
+
+static Expr* sfa_finish(Expr* f, LimitCtx* ctx, Expr* target, Expr* approx, Expr* rem) {
+    return sfa_finish_ex(f, ctx, target, approx, rem, 0);
 }
 
 /* The O-term of a Series result as a monomial: every SeriesData[v, x0, cs,
@@ -3632,8 +3684,62 @@ static bool sfa_infinity_off_negative_axis(Expr* lz) {
     return ok;
 }
 
-/* #40b: incomplete Gamma[s, z] as z -> 0, s an exact rational (DLMF 8.7.3 and,
- * for s = -n, 8.4.15 with 8.7.3's n-th term replaced by its logarithm):
+/* For a symbolic s: the least k <= 8 with Re[s] + k > 0 proved under the
+ * ambient assumptions (Limit installs them as $Assumptions), so every term
+ * of the Gamma[s, z] sum past index k vanishes at z = 0; -1 when no such k
+ * is proved. */
+static int sfa_gamma_kept_terms(Expr* s) {
+    for (int k = 0; k <= 8; k++) {
+        Expr* c = simp(mk_fn1("Quiet", mk_fn2("Refine",
+                       mk_fn2("Greater", mk_fn2("Plus", mk_fn1("Re", expr_copy(s)), mk_int(k)),
+                              mk_int(0)),
+                       mk_sym("$Assumptions"))));
+        bool t = c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True;
+        if (c) expr_free(c);
+        if (t) return k;
+    }
+    return -1;
+}
+
+/* (c x)^p -> c^p x^p for every c free of x, valid where x > 0 (sign +1:
+ * arg(c x) = arg c), and (c x)^p -> (-c)^p (-x)^p where x < 0 (sign -1).
+ * At a one-sided limit at 0 this is what lets the symbolic powers of the
+ * Gamma[s, z] expansion, z = I x and z = -I x, meet the integrand's own x^p
+ * and cancel; the evaluator never splits a power of a product.  Owned. */
+static Expr* sfa_split_var_powers(Expr* e, Expr* x, int sign) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    if (head_is(e, SYM_Power) && n == 2 && free_of(e->data.function.args[1], x) &&
+        head_is(e->data.function.args[0], SYM_Times)) {
+        Expr* b = e->data.function.args[0];
+        size_t nb = b->data.function.arg_count, hits = 0, others_x = 0;
+        for (size_t i = 0; i < nb; i++) {
+            Expr* f = b->data.function.args[i];
+            if (expr_eq(f, x)) hits++;
+            else if (!free_of(f, x)) others_x++;
+        }
+        if (hits == 1 && others_x == 0) {
+            Expr** c = malloc(nb * sizeof(Expr*));
+            size_t nc = 0;
+            for (size_t i = 0; i < nb; i++)
+                if (!expr_eq(b->data.function.args[i], x)) c[nc++] = expr_copy(b->data.function.args[i]);
+            Expr* cf = expr_new_function(mk_sym("Times"), c, nc);
+            free(c);
+            Expr* p = e->data.function.args[1];
+            Expr* vx = expr_copy(x);
+            if (sign < 0) { cf = mk_neg(cf); vx = mk_neg(vx); }
+            return mk_times(mk_fn2("Power", cf, expr_copy(p)), mk_fn2("Power", vx, expr_copy(p)));
+        }
+    }
+    Expr** a = n ? malloc(n * sizeof(Expr*)) : NULL;
+    for (size_t i = 0; i < n; i++) a[i] = sfa_split_var_powers(e->data.function.args[i], x, sign);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return r;
+}
+
+/* #40b: incomplete Gamma[s, z] as z -> 0 (DLMF 8.7.3 and, for s = -n, 8.4.15
+ * with 8.7.3's n-th term replaced by its logarithm):
  *
  *   s not in {0, -1, -2, ...}:  Gamma[s, z] = Gamma[s] - Sum_k (-1)^k z^(s+k)/(k! (s+k))
  *   s = -n:                     Gamma[-n, z] = (-1)^n/n! (PolyGamma[0, n + 1] - Log[z])
@@ -3644,7 +3750,16 @@ static bool sfa_infinity_off_negative_axis(Expr* lz) {
  * Cos[x]/x^(n+1) and Sin[x]/x^(n+1) (1/2 (I Gamma[-1, -I x] - I Gamma[-1, I x])
  * for Cos[x]/x^2), so without this Newton-Leibniz could not take the lower
  * endpoint of Integrate[(1 - Cos[x])/x^2, {x, 0, Infinity}]: the poles of the
- * two Gamma terms cancel the 1/x, their logarithms leave -Pi/2. */
+ * two Gamma terms cancel the 1/x, their logarithms leave -Pi/2.
+ *
+ * A symbolic s (free of x) takes the first sum, kept through the least k
+ * with Re(s + k) > 0 proved under the assumptions (sfa_gamma_kept_terms; no
+ * such k: decline) -- generic in s, the exceptional integers being the
+ * removable points of the identity.  Without it the point was substituted:
+ * Gamma[s, 0] evaluates to Gamma[s], right only for Re s > 0, and
+ * Integrate[(1 - Sin[x]/x)/x^a, {x, 0, Infinity}] for 1 < a < 3 was 0.  At
+ * a one-sided limit at 0 the powers of z = c x are split (sfa_finish_ex) so
+ * that they cancel against the integrand's own symbolic powers of x. */
 static Expr* sfa_incomplete_gamma_zero(Expr* f, LimitCtx* ctx) {
     if (is_divergent(ctx->point)) return NULL;
     Expr* e = find_fn_subterm(f, "Gamma", 2, ctx->x);
@@ -3652,20 +3767,24 @@ static Expr* sfa_incomplete_gamma_zero(Expr* f, LimitCtx* ctx) {
     Expr* s = e->data.function.args[0];
     Expr* z = e->data.function.args[1];
     if (free_of(z, ctx->x)) return NULL;
-    int64_t sn, sd;
+    int64_t sn = 0, sd = 0;              /* sd == 0: symbolic s */
+    int ksym = -1;
     if (s->type == EXPR_INTEGER) { sn = s->data.integer; sd = 1; }
     else if (head_is(s, SYM_Rational) && s->data.function.args[0]->type == EXPR_INTEGER
              && s->data.function.args[1]->type == EXPR_INTEGER) {
         sn = s->data.function.args[0]->data.integer;
         sd = s->data.function.args[1]->data.integer;
-    } else return NULL;
-    if (sd <= 0 || sn < -64 || sn > 64 * sd) return NULL;   /* a term count, not a bignum */
+    } else if (!free_of(s, ctx->x) || expr_is_numeric_quantity(s)) {
+        return NULL;
+    }
+    if (sd != 0 && (sd <= 0 || sn < -64 || sn > 64 * sd)) return NULL;   /* a term count, not a bignum */
     LimitCtx sl = *ctx; sl.depth += 1;
     Expr* zc = expr_copy(z);
     Expr* lz = compute_limit(zc, &sl); expr_free(zc);
     bool zzero = lz && is_lit_zero(lz);
     if (lz) expr_free(lz);
     if (!zzero) return NULL;
+    if (sd == 0 && (ksym = sfa_gamma_kept_terms(s)) < 0) return NULL;
     Expr* approx;
     int64_t kmax;                        /* last kept power index */
     if (sd == 1 && sn <= 0) {
@@ -3687,7 +3806,8 @@ static Expr* sfa_incomplete_gamma_zero(Expr* f, LimitCtx* ctx) {
     } else {
         /* keep every k with s + k <= 0, and k = 0 always */
         kmax = 0;
-        while ((sn + kmax * sd) < 0) kmax++;
+        if (sd == 0) kmax = ksym;
+        else while ((sn + kmax * sd) < 0) kmax++;
         if (kmax > 64) return NULL;
         approx = mk_fn1("Gamma", expr_copy(s));
         for (int64_t k = 0; k <= kmax; k++) {
@@ -3703,7 +3823,10 @@ static Expr* sfa_incomplete_gamma_zero(Expr* f, LimitCtx* ctx) {
     /* the first dropped term is of order z^(s + kmax + 1) */
     Expr* rem = simp(mk_fn2("Power", expr_copy(z),
                             mk_fn2("Plus", expr_copy(s), mk_int(kmax + 1))));
-    return sfa_finish(f, ctx, e, approx, rem);
+    int split = (sd == 0 && is_lit_zero(ctx->point) &&
+                 (ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW))
+                ? ctx->dir : 0;
+    return sfa_finish_ex(f, ctx, e, approx, rem, split);
 }
 
 /* #40: incomplete Gamma[s, z] ~ z^(s-1) Exp[-z] as z -> Infinity, in any
@@ -4734,6 +4857,31 @@ static Expr* layer_lhopital_symbolic(Expr* f, LimitCtx* ctx) {
     return out;
 }
 
+/* A layer's answer that holds a 0^p husk (p symbolic; see
+ * has_undecided_zero_power) is not a limit: some substitution inside the
+ * layer read a parametric power at a zero of its base.  Refine under the
+ * ambient assumptions decides the husk (0^p -> 0 for Re p > 0); an answer
+ * that still holds one, or that only became infinite through it, is
+ * discarded so the cascade goes on.  Consumes r. */
+static bool lim_has_zero_power_husk(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2 &&
+        is_lit_zero(e->data.function.args[0]) &&
+        !expr_is_numeric_quantity(e->data.function.args[1]))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (lim_has_zero_power_husk(e->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* lim_resolve_zero_power_husk(Expr* r) {
+    if (!r || !lim_has_zero_power_husk(r)) return r;
+    Expr* rr = simp(mk_fn1("Quiet", mk_fn2("Refine", r, mk_sym("$Assumptions"))));
+    if (rr && !lim_has_zero_power_husk(rr) && !is_divergent(rr)) return rr;
+    if (rr) expr_free(rr);
+    return NULL;
+}
+
 static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
     if (ctx->depth >= LIMIT_MAX_DEPTH) return NULL;
     ctx->depth++;
@@ -4839,7 +4987,7 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
                ? ctx->method : 0;
     #define TRY(grp, call) do {                                  \
         if (!only || only == (grp)) {                            \
-            r = (call);                                          \
+            r = lim_resolve_zero_power_husk(call);               \
             if (r) { expr_free(f); ctx->depth--; return r; }     \
         } } while (0)
 
@@ -5311,8 +5459,20 @@ static Expr* limit_var_power(Expr* f, Expr* lim_var, Expr* point, int dir,
 /* A two-sided limit takes both sides and agrees only if they do. A g that */
 /* is real near x0 (Log[x - 2] at x = 1) stays on the cut, where the       */
 /* principal value IS the limit, and is left to substitution.              */
+/*                                                                         */
+/* The logarithmic special functions carry the same cut, with the same    */
+/* s I Pi jump, because each is a logarithm plus an entire function       */
+/* (DLMF 6.2, 6.6):                                                        */
+/*     Ei[g]  = -ExpIntegralE[1, -g] + s I Pi                              */
+/*     Ci[g]  = CosIntegral[-g] + s I Pi       (the entire part is even)   */
+/*     Chi[g] = CoshIntegral[-g] + s I Pi                                  */
+/* each continuous at x0 (-g is positive there).  Ei's value ON the cut is */
+/* the real mean of the two sides, so substitution was wrong from either  */
+/* side: the Newton-Leibniz antiderivative of Cos[x]^2/(a^2 + x^2) has    */
+/* Ei[-2 a -/+ 2 I x] terms whose lower limit at x = 0+ read 0 for         */
+/* -(Pi/(4 a)) E^(2a), and the integral gained a growing exponential.      */
 /* ---------------------------------------------------------------------- */
-typedef enum { CUT_LOG, CUT_ARG, CUT_ATAN2, CUT_POW } CutKind;
+typedef enum { CUT_LOG, CUT_ARG, CUT_ATAN2, CUT_POW, CUT_EI, CUT_CI, CUT_CHI } CutKind;
 
 /* +1 / -1 for a numeric real of that sign, 0 for an exact or numeric zero,
  * 2 otherwise (symbolic, complex, unknown). */
@@ -5382,6 +5542,9 @@ static void cut_find_all(Expr* e, LimitCtx* ctx, CutSet* cs) {
     CutKind k = CUT_LOG;
     if (head_is(e, SYM_Log) && ac == 1) { g = e->data.function.args[0]; k = CUT_LOG; }
     else if (head_is(e, SYM_Arg) && ac == 1) { g = e->data.function.args[0]; k = CUT_ARG; }
+    else if (head_is(e, SYM_ExpIntegralEi) && ac == 1) { g = e->data.function.args[0]; k = CUT_EI; }
+    else if (head_is(e, SYM_CosIntegral) && ac == 1) { g = e->data.function.args[0]; k = CUT_CI; }
+    else if (head_is(e, SYM_CoshIntegral) && ac == 1) { g = e->data.function.args[0]; k = CUT_CHI; }
     else if (head_is(e, SYM_Power) && ac == 2 && free_of(e->data.function.args[1], ctx->x)) {
         Expr* p = e->data.function.args[1];
         bool frac = (p->type == EXPR_REAL && p->data.real != floor(p->data.real)) ||
@@ -5411,6 +5574,19 @@ static void cut_find_all(Expr* e, LimitCtx* ctx, CutSet* cs) {
 static void cut_set_free(CutSet* cs) {
     for (size_t i = 0; i < cs->n; i++) expr_free(cs->v[i].q);
     free(cs->v);
+}
+
+bool limit_point_on_branch_cut(Expr* f, Expr* x, Expr* point) {
+    if (!f || !x || x->type != EXPR_SYMBOL || !point) return false;
+    if (!expr_is_numeric_quantity(point)) return false;
+    int ps = cut_numeric_sign(point);
+    if (ps == 2) return false;                     /* not a finite real */
+    LimitCtx ctx = { x, point, LIMIT_DIR_TWOSIDED, 0, 0, NULL };
+    CutSet cs = { NULL, 0, 0 };
+    cut_find_all(f, &ctx, &cs);
+    bool on = cs.n > 0;
+    cut_set_free(&cs);
+    return on;
 }
 
 /* Sign of q on the approach side (side = +1 from above, -1 from below) from
@@ -5448,6 +5624,14 @@ static Expr* cut_branch(const CutNode* c, int s) {
     if (c->kind == CUT_ARG)
         return mk_fn2("Plus", mk_fn1("Arg", mk_neg(expr_copy(g))),
                       mk_times(mk_int(s), mk_sym("Pi")));
+    if (c->kind == CUT_EI || c->kind == CUT_CI || c->kind == CUT_CHI) {
+        Expr* cont = c->kind == CUT_EI
+            ? mk_neg(mk_fn2("ExpIntegralE", mk_int(1), mk_neg(expr_copy(g))))
+            : mk_fn1(c->kind == CUT_CI ? "CosIntegral" : "CoshIntegral",
+                     mk_neg(expr_copy(g)));
+        return mk_fn2("Plus", cont,
+                      mk_times(mk_times(mk_int(s), mk_sym("I")), mk_sym("Pi")));
+    }
     Expr* p = node->data.function.args[1];
     return mk_times(mk_fn2("Power", mk_neg(expr_copy(g)), expr_copy(p)),
                     mk_fn2("Power", mk_sym("E"),
@@ -5463,6 +5647,26 @@ static Expr* cut_replace_all(Expr* e, const CutSet* cs, Expr** repl) {
     size_t n = e->data.function.arg_count;
     Expr** a = n ? malloc(n * sizeof(Expr*)) : NULL;
     for (size_t i = 0; i < n; i++) a[i] = cut_replace_all(e->data.function.args[i], cs, repl);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return r;
+}
+
+/* -ExpIntegralE[1, c] for a positive numeric c is ExpIntegralEi[-c] (Ei is
+ * real on its cut, the mean of the two sides): the Ei branch below goes
+ * through E1 only to stay continuous at the point, so its constant is put
+ * back in the integrand's own vocabulary.  Owned copy. */
+static Expr* cut_e1_to_ei(Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy(e);
+    if (head_is(e, SYM_ExpIntegralE) && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[0]->data.integer == 1 &&
+        expr_is_numeric_quantity(e->data.function.args[1]) &&
+        cut_numeric_sign(e->data.function.args[1]) == 1)
+        return mk_neg(mk_fn1("ExpIntegralEi", mk_neg(expr_copy(e->data.function.args[1]))));
+    size_t n = e->data.function.arg_count;
+    Expr** a = n ? malloc(n * sizeof(Expr*)) : NULL;
+    for (size_t i = 0; i < n; i++) a[i] = cut_e1_to_ei(e->data.function.args[i]);
     Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
     free(a);
     return r;
@@ -5491,6 +5695,13 @@ static Expr* cut_one_sided(Expr* f, const CutSet* cs, LimitCtx* ctx, int side) {
         LimitCtx sub = *ctx; sub.depth += 1; sub.dir = side;
         r = compute_limit(f2, &sub);
         expr_free(f2);
+        bool ei = false;
+        for (size_t i = 0; i < cs->n; i++) if (cs->v[i].kind == CUT_EI) ei = true;
+        if (r && ei) {
+            Expr* t = simp(cut_e1_to_ei(r));
+            expr_free(r);
+            r = t;
+        }
     }
     for (size_t i = 0; i < cs->n; i++) if (repl[i]) expr_free(repl[i]);
     free(repl);
@@ -5512,6 +5723,7 @@ static Expr* cut_one_sided(Expr* f, const CutSet* cs, LimitCtx* ctx, int side) {
 /* truncated at two orders and the limit accepted only when they agree, so */
 /* a factor that amplifies the remainder is caught as a disagreement.      */
 /* ---------------------------------------------------------------------- */
+
 static Expr* ls_find(Expr* e, LimitCtx* ctx, int* kind) {
     if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return NULL;
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
@@ -5565,6 +5777,7 @@ static Expr* layer_logsingular_special(Expr* f, LimitCtx* ctx) {
     if (ctx->depth > 40) return NULL;
     int kind = 0;
     Expr* node = ls_find(f, ctx, &kind);
+
     if (!node) return NULL;
     Expr* g = node->data.function.args[0];
     int gsign = 0;
@@ -5588,6 +5801,7 @@ static Expr* layer_logsingular_special(Expr* f, LimitCtx* ctx) {
         expr_free(rep);
         LimitCtx sub = *ctx; sub.depth += 1;
         lim[t] = f2 ? compute_limit(f2, &sub) : NULL;
+
         if (f2) expr_free(f2);
         if (!lim[t]) break;
     }
