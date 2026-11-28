@@ -1506,6 +1506,17 @@ static void test_invalid_suboption_message(void) {
            "ArcTan[x]");
 }
 
+/* The derivative-recognition fast path declines a denominator with two
+ * distinct squarefree factors; the decline freed the content but not the
+ * first factor it had already copied. */
+static void test_derivative_recognition_decline_leak_free(void) {
+    assert_eval_eq("Integrate[1/((a + x) (1 + x^2)), x] === Integrate[Apart[1/((a + x) (1 + x^2)), x], x]",
+                   "True", 0);
+    assert_eval_leak_free("Integrate[1/((a + x) (1 + x^2)), x]");
+    assert_eval_leak_free("Integrate[1/((1 + t x) (1 + x^2)), x]");
+    assert_eval_leak_free("Integrate[2 x/(1 + x^2), x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1592,6 +1603,7 @@ int main(void) {
     TEST(test_smallest_field_log_part);
     TEST(test_root_coefficient_sqrt_of_square);
     TEST(test_invalid_suboption_message);
+    TEST(test_derivative_recognition_decline_leak_free);
 
     printf("All Phase 1-7 (full BronsteinRational pipeline) tests passed!\n");
     return 0;

@@ -872,7 +872,7 @@ static bool extract_factored_denominator(Expr* fs, Expr* x,
                 continue;
             }
             /* Non-constant factor: must be unique and Power[pol, k] form. */
-            if (pol) { expr_free(c0); return false; }
+            if (pol) { expr_free(c0); expr_free(pol); return false; }
             if (arg->type == EXPR_FUNCTION
                 && arg->data.function.head->type == EXPR_SYMBOL
                 && arg->data.function.head->data.symbol.name == SYM_Power
