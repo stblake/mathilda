@@ -6,8 +6,12 @@
  * each exercise one rule from the CRC table.  For every pair the runner
  *
  *   1. computes  r = Integrate[integrand, var, Method -> "CRCTable"]
+ *      (and, when the stage declines, the rule's raw IntegrateTable answer,
+ *      so a rule the run-time check rejects still counts as wrong here)
  *   2. computes  d = D[r, var] - integrand
- *   3. checks    Simplify[Cancel[Together[d]]] == 0
+ *   3. checks    d == 0 numerically at points on both sides of the origin and
+ *      over several periods, wherever the integrand is real (the symbolic
+ *      Simplify[Cancel[Together[d]]] == 0 decides only when no point is)
  *
  * A case is "diff_zero" iff (3) succeeds.  Anything else — unevaluated,
  * diff nonzero, child timeout, child crash — is a regression flagged by
@@ -138,69 +142,75 @@ static bool n_value_near_zero(Expr* nv, double tol) {
     return false;
 }
 
-/* numeric_is_zero — fall-back numeric verification of D[r,x] - integrand.
- *
- * Strategy: evaluate the diff at a spread of real sample points,
- * BUT skip any sample where the integrand itself goes non-real
- * (i.e. the sample is outside the rule's natural real domain;
- * branch choices dominate the diff there and tell us nothing about
- * correctness on the principal sheet).  Example: Sqrt[(1+x)/(1-x)]
- * is real on (-1, 1) only; at x = 1.7 both integrand and antiderivative
- * are complex with branches that don't cancel even when the rule is
- * exactly right on (-1, 1).
- *
- * Sample spread includes a tight in-domain band (0.1..0.5, -0.4) so
- * almost every rule has at least one valid witness, plus the original
- * wider points (1.7, 2.6) which still catch errors outside the natural
- * domain when both sides happen to stay real.
- *
- * A case passes when: (a) at least one sample is in-domain, AND (b)
- * every in-domain sample gives diff ~ 0.  An all-skipped case is a
- * fail (we couldn't witness anything). */
-static bool numeric_is_zero(Expr* diff, Expr* var, Expr* integrand) {
-    /* Mix of tight in-domain points and wider ones, all positive.
-     * At least one of these is in the natural real domain for almost
-     * every CRC rule.  Negative samples are intentionally avoided: many
-     * CRC entries have positive-x branch conventions (e.g. ArcSec[a x]
-     * → Log[a x + ...] is right for a x > 0 only) which are out of
-     * scope for this corpus, and a negative sample would flag those as
-     * regressions even though they pre-date this run. */
-    static const double samples[] = { 0.3, 0.7, 1.3, 1.7, 2.6 };
-    static const size_t ns = sizeof(samples) / sizeof(samples[0]);
+/* Real part of a finite numeric node (Integer, Real, Complex[re, im]). */
+static double n_value_abs(Expr* nv) {
+    if (nv->type == EXPR_REAL) return nv->data.real < 0 ? -nv->data.real : nv->data.real;
+    if (nv->type == EXPR_INTEGER) return nv->data.integer < 0 ? -(double)nv->data.integer
+                                                              : (double)nv->data.integer;
+    if (nv->type == EXPR_FUNCTION && nv->data.function.arg_count == 2) {
+        Expr* re = nv->data.function.args[0];
+        double rv = (re->type == EXPR_REAL) ? re->data.real
+                  : (re->type == EXPR_INTEGER) ? (double)re->data.integer : 0.0;
+        return rv < 0 ? -rv : rv;
+    }
+    return 0.0;
+}
 
-    if (var->type != EXPR_SYMBOL) return false;
+/* numeric_check — the real-line verification of D[r, x] - integrand.
+ *
+ * The diff is evaluated at sample points on BOTH sides of the origin and over
+ * several periods (|x| from 0.31 to 27.1, the point set of the table's own
+ * run-time check, src/internal/IntegralTableCheck.m).  A sample where the
+ * integrand is not finite-real is outside its real domain and is skipped: the
+ * table formulas are real-variable statements, and outside the real domain the
+ * diff is dominated by branch choices.  Every in-domain sample must agree.
+ *
+ * Sampling only 0 < x < 2.6 admitted formulas that are right on one component
+ * of the real domain and wrong on the others: ArcSec[x/c] for
+ * Int c/(x Sqrt[x^2 - c^2]) dx (its derivative is c/(|x| Sqrt[x^2 - c^2]),
+ * wrong for x < -c: Formulas 171, 178, 181, ...), and the Cos[c x] vs
+ * Abs[Cos[c x]] sign of Formula 422's 1/Sqrt[a + b Tan[c x]^2], wrong on every
+ * other period.
+ *
+ * Returns +1 when every in-domain sample agrees and there is at least one,
+ * -1 on any disagreement, 0 when no sample is in the real domain. */
+static int numeric_check(Expr* diff, Expr* var, Expr* integrand) {
+    static const double base[] = { 0.31, 0.77, 1.43, 2.29, 3.5, 4.1, 5.03,
+                                   6.7, 9.3, 13.7, 27.1 };
+    static const size_t nb = sizeof(base) / sizeof(base[0]);
+
+    if (var->type != EXPR_SYMBOL) return -1;
 
     size_t in_domain = 0;
-    for (size_t i = 0; i < ns; i++) {
-        /* Skip when the integrand itself is not finite-real at this
-         * sample (branch-cut region or singular point — the diff there
-         * tells us nothing about the rule's correctness on the principal
-         * sheet). */
-        Expr* nint = eval_at_point(integrand, var, samples[i]);
-        bool integrand_real = n_value_is_real(nint, 1e-6);
+    for (size_t k = 0; k < 2 * nb; k++) {
+        double sample = k < nb ? base[k] : -base[k - nb];
+        Expr* nint = eval_at_point(integrand, var, sample);
+        bool integrand_real = n_value_is_real(nint, 1e-9);
+        double scale = integrand_real ? n_value_abs(nint) : 0.0;
         expr_free(nint);
         if (!integrand_real) continue;
 
-        Expr* nv = eval_at_point(diff, var, samples[i]);
-        /* Skip if the diff itself is not finite-real — e.g. the sample
-         * sits exactly on a domain boundary (ArcSec[1]) where 1/Sqrt[..]
-         * = 1/0.  Treating those as "not zero" is a false positive; the
-         * limit is finite, our N[] just can't see through 0/0.  Only
-         * real-and-finite samples are informative. */
-        if (!n_value_is_real(nv, 1.0)) {
+        Expr* nv = eval_at_point(diff, var, sample);
+        /* Skip if the diff itself is not finite — e.g. the sample sits
+         * exactly on a domain boundary (ArcSec[1]) where 1/Sqrt[..] = 1/0;
+         * the limit is finite, N[] just cannot see through 0/0. */
+        if (!n_value_is_real(nv, 1e300)) {
             expr_free(nv);
             continue;
         }
-        bool point_zero = n_value_near_zero(nv, 1e-7);
+        bool point_zero = n_value_near_zero(nv, 1e-7 * (scale > 1.0 ? scale : 1.0));
         expr_free(nv);
 
-        if (!point_zero) return false;
+        if (!point_zero) {
+            fprintf(stderr, "      -> residual at x = %g\n", sample);
+            return -1;
+        }
         in_domain++;
     }
-    return in_domain > 0;
+    return in_domain > 0 ? 1 : 0;
 }
 
-static bool is_zero_after_simplify(Expr* diff, Expr* var, Expr* integrand) {
+static bool symbolic_is_zero(Expr* diff) {
     Expr* tg_call = expr_new_function(expr_new_symbol("Together"),
         (Expr*[]){ expr_copy(diff) }, 1);
     Expr* tg = evaluate(tg_call);
@@ -224,9 +234,19 @@ static bool is_zero_after_simplify(Expr* diff, Expr* var, Expr* integrand) {
         if (v >= -1e-9 && v <= 1e-9) is_zero = true;
     }
     expr_free(s);
+    return is_zero;
+}
 
-    if (is_zero) return true;
-    return numeric_is_zero(diff, var, integrand);
+/* The numeric real-line check always runs and decides: a symbolic zero cannot
+ * overrule a sample where the derivative and the integrand disagree (a
+ * simplifier that treats Sqrt[x^2] as x would hide exactly the branch errors
+ * the samples catch).  Only when no sample is in the real domain does the
+ * symbolic test decide alone. */
+static bool is_zero_after_simplify(Expr* diff, Expr* var, Expr* integrand) {
+    int nc = numeric_check(diff, var, integrand);
+    if (nc < 0) return false;
+    if (nc > 0) return true;
+    return symbolic_is_zero(diff);
 }
 
 #define CORPUS_PER_CASE_TIMEOUT_SEC 5
@@ -235,6 +255,8 @@ enum {
     CORPUS_DIFF_ZERO    = 'Z',
     CORPUS_DIFF_NONZERO = 'D',
     CORPUS_UNEVALUATED  = 'U',
+    /* a rule's answer verifies here but the run-time check declined it */
+    CORPUS_CHECK_REJECTED = 'R',
 };
 
 int main(int argc, char** argv) {
@@ -273,6 +295,7 @@ int main(int argc, char** argv) {
     int diff_zero    = 0;
     int diff_nonzero = 0;
     int unevaluated  = 0;
+    int check_rejected = 0;
     int malformed    = 0;
     int timed_out    = 0;
     int crashed      = 0;
@@ -345,6 +368,28 @@ int main(int argc, char** argv) {
                 || expr_contains_head_named(result, "Integrate`CRCTable")
                 || expr_contains_head_named(result, "IntegrateTable");
 
+            /* The stage declined.  It may have declined because a rule fired
+             * and its answer failed the table's run-time real-line check: look
+             * at the rule's raw answer, so a wrong rule is still a DIFF
+             * NONZERO here rather than hiding as "unevaluated", and a correct
+             * answer the run-time check rejected is flagged too. */
+            bool raw_answer = false;
+            if (is_unevaluated) {
+                Expr* raw_call = expr_new_function(expr_new_symbol("IntegrateTable"),
+                    (Expr*[]){ expr_copy(integrand), expr_copy(var) }, 2);
+                Expr* raw = evaluate(raw_call);
+                expr_free(raw_call);
+                if (raw && !expr_contains_head_named(raw, "IntegrateTable")
+                    && !(raw->type == EXPR_SYMBOL && strcmp(raw->data.symbol.name, "$Failed") == 0)) {
+                    if (result) expr_free(result);
+                    result = raw;
+                    raw_answer = true;
+                    is_unevaluated = false;
+                } else if (raw) {
+                    expr_free(raw);
+                }
+            }
+
             if (is_unevaluated) {
                 code = CORPUS_UNEVALUATED;
             } else {
@@ -363,8 +408,9 @@ int main(int argc, char** argv) {
                 Expr* diff = evaluate(diff_raw);
                 expr_free(diff_raw);
 
-                code = is_zero_after_simplify(diff, var, integrand)
-                    ? CORPUS_DIFF_ZERO : CORPUS_DIFF_NONZERO;
+                bool zero = is_zero_after_simplify(diff, var, integrand);
+                code = zero ? (raw_answer ? CORPUS_CHECK_REJECTED : CORPUS_DIFF_ZERO)
+                            : CORPUS_DIFF_NONZERO;
                 expr_free(diff);
             }
             alarm(0);
@@ -427,6 +473,14 @@ int main(int argc, char** argv) {
                 fflush(stderr);
                 break;
             }
+            case CORPUS_CHECK_REJECTED: {
+                check_rejected++;
+                char* in = expr_to_string(integrand);
+                fprintf(stderr,
+                    "      -> CORRECT BUT DECLINED by the run-time check  (integrand: %s)\n", in);
+                free(in);
+                break;
+            }
             case CORPUS_UNEVALUATED:
                 unevaluated++;
                 fprintf(stderr, "      -> UNEVALUATED\n");
@@ -446,6 +500,7 @@ int main(int argc, char** argv) {
             diff_zero, n ? 100.0 * diff_zero / n : 0.0);
     fprintf(stderr, "  Diff nonzero  (REGRESSION):   %d\n", diff_nonzero);
     fprintf(stderr, "  Unevaluated:                  %d\n", unevaluated);
+    fprintf(stderr, "  Correct, declined by check:   %d\n", check_rejected);
     fprintf(stderr, "  Timed out (>%d s/case):       %d\n",
             CORPUS_PER_CASE_TIMEOUT_SEC, timed_out);
     fprintf(stderr, "  Crashed (child fault):        %d\n", crashed);
@@ -463,32 +518,23 @@ int main(int argc, char** argv) {
      * Treat the test as passing when no DIFF NONZERO case is detected.
      * Raise this if integration improvements legitimately exceed the
      * cap; never lower it without investigating each regression. */
-    /* Baseline 3 covers three branch/Abs artifacts of the SAME family:
-     * `1/Sqrt[a + b Tan[c x]^2]`.  Each is a correct antiderivative on its
-     * principal real domain — the formal `D[antideriv] - integrand` reduces to
-     * a `Cos[c x]` vs `Abs[Cos[c x]]` sign difference (e.g. for
-     * `1/Sqrt[5 + 3 Tan[2 x]^2]` the diff is
-     * `Cos[2 x]/Sqrt[(4 + Cos[4 x])/5] - 1/Sqrt[5 + 3 Tan[2 x]^2]`), which is
-     * numerically 0 wherever `Cos[c x] > 0` (verified: residual ~1e-16 at
-     * interior sample points).  Simplify cannot collapse the sign flip, so
-     * these count as "diff nonzero" without being wrong antiderivatives:
+    /* The baseline is 0.  It was 3 until 2026-11-28: the three
+     * `1/Sqrt[a + b Tan[c x]^2]` cases (Formula 422) were filed as "correct
+     * on the principal real domain" because the diff vanished where
+     * Cos[c x] > 0 -- but the integrand is real on every period and the
+     * answer was wrong on every other one.  The rule now uses
+     * Sin[c x] Sign[Cos[c x]] = Tan[c x]/Sqrt[1 + Tan[c x]^2] and closes.
+     * A case that "differentiates back on part of its real domain" is a
+     * wrong answer, never a baseline entry.
      *
-     *   1. `1/Sqrt[4 + Tan[x]^2]`      (Formula 422)
-     *   2. `1/Sqrt[5 + 3 Tan[2 x]^2]`
-     *   3. `1/Sqrt[5 + 2 Tan[3 x]^2]`
-     *
-     * (The three `Sqrt[(a + b x)/(c + d x)]` cases — `Sqrt[(2+3x)/(1+x)]`,
-     * `Sqrt[(3+x)/(1+2x)]`, `Sqrt[(5+2x)/(2+x)]` — formerly in this pile now
-     * close cleanly: CRC Formula 145 was rewritten to emit a direct, Abs-free
-     * antiderivative in the original radical (see
-     * src/internal/CRCMathTablesIntegrals.m), so the old `v/Abs[v]` Sign factor
-     * no longer leaves D[antideriv] carrying an inert Derivative[1][Abs][v].
-     * `1/Sqrt[1 - Sin[x]]`, Formula 400, is counted under "Timed out".)
-     *
-     * Treat the test as passing when no NEW DIFF NONZERO case appears.
-     * Raise this only after investigating each case as above; never
-     * lower it without confirming the corresponding rule regressed. */
-    const int CORPUS_DIFF_NONZERO_BASELINE = 3;
+     * Treat the test as passing when no DIFF NONZERO case appears. */
+    const int CORPUS_DIFF_NONZERO_BASELINE = 0;
+    if (check_rejected > 0) {
+        fprintf(stderr,
+            "FAIL: %d correct table answer(s) declined by the run-time "
+            "real-line check.\n", check_rejected);
+        return 1;
+    }
     if (diff_nonzero > CORPUS_DIFF_NONZERO_BASELINE) {
         fprintf(stderr,
             "FAIL: %d case(s) closed but did not differentiate back to "

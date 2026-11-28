@@ -144,6 +144,43 @@ static void test_crctable_reciprocal_sqrt_branch(void) {
         " - 1/Sqrt[1 + Sin[x]]) /. x -> 8.0]] < 0.000001", "True", 0);
 }
 
+/* The CRC table's answers must differentiate back to the integrand on EVERY
+ * real component of its real domain, negative x included.  Each formula below
+ * was right for x > 0 only (ArcSec[x/c], whose derivative carries |x|; the
+ * CRC's Log[a x + Sqrt[a^2 x^2 - 1]]; Sqrt[v/u] for u, v < 0; a lost Abs on
+ * x in an ArcSin; the |Cos| of 1/Sqrt[a + b Tan^2]).  The residual is checked
+ * at a point on the component the old form got wrong. */
+static void test_crctable_negative_components(void) {
+    static const char* cases[][2] = {
+        { "1/(x^3 (x^2 - 4)^(3/2))", "-3.0" },        /* Formula 181 */
+        { "1/(x (x^2 - 4)^(3/2))", "-3.0" },          /* Formula 178 */
+        { "1/(x Sqrt[x^2 - 9])", "-4.0" },            /* Formula 171 */
+        { "Sqrt[x^2 - 9]/x", "-4.0" },
+        { "ArcSec[2 x]", "-1.0" },                    /* ArcSec / ArcCsc integrals */
+        { "x ArcCsc[3 x]", "-1.0" },
+        { "x^2 ArcSec[3 x]", "-1.0" },
+        { "ArcSec[x]/x^2", "-1.5" },
+        { "1/((1 + x) Sqrt[(1 + x) (2 + 3 x)])", "-2.0" },  /* Formula 141 */
+        { "1/(x Sqrt[-4 + 3 x + 5 x^2])", "-2.0" },   /* 1/(x Sqrt[R]), a < 0 */
+        { "1/Sqrt[5 + 3 Tan[2 x]^2]", "2.0" },        /* Formula 422 */
+    };
+    char buf[512];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        snprintf(buf, sizeof(buf),
+                 "With[{F = Integrate[%s, x, Method -> \"CRCTable\"]}, "
+                 "Head[F] =!= Integrate && Abs[(D[F, x] - %s) /. x -> %s] < 10^-9]",
+                 cases[i][0], cases[i][0], cases[i][1]);
+        assert_eval_eq(buf, "True", 0);
+    }
+    /* the run-time check is the one the G&R table runs: it rejects the CRC's
+     * printed Formula 181 (ArcSec) and accepts the corrected one */
+    assert_eval_eq("Integrate[x, x, Method -> \"CRCTable\"]; "
+                   "IntegralTableCheck`RealLineQ[-3/(32 Sqrt[-4 + x^2]) + 1/(8 x^2 Sqrt[-4 + x^2]) "
+                   "- 3/64 ArcSec[x/2], 1/(x^3 (x^2 - 4)^(3/2)), x]", "False", 0);
+    assert_eval_eq("IntegralTableCheck`RealLineQ[-3/(32 Sqrt[-4 + x^2]) + 1/(8 x^2 Sqrt[-4 + x^2]) "
+                   "- 3/64 ArcTan[Sqrt[x^2 - 4]/2], 1/(x^3 (x^2 - 4)^(3/2)), x]", "True", 0);
+}
+
 /* The CRC rule recursion is bounded inside the table (Integrate`CRCRec): a
  * deep but finite reduction still closes. */
 static void test_crctable_recursion_bound(void) {
@@ -527,6 +564,7 @@ void test_integrate_dispatch(void) {
     TEST(test_method_invalid);
     TEST(test_crctable_termination);
     TEST(test_crctable_reciprocal_sqrt_branch);
+    TEST(test_crctable_negative_components);
     TEST(test_crctable_recursion_bound);
     TEST(test_crctable_secant_cosecant_powers);
     TEST(test_crctable_trig_power_family);

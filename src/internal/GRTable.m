@@ -16,8 +16,10 @@
      DefOther.m       every other definite interval, including symbolic ends
 
    Each record is GRTable`Private`add[key, id, f, x, {lo, hi} | None,
-   Hold[value], {params}, Hold[{conds}]].  The parameter symbols live in GRTable`Private`, so
-   a user's value for `a` or `nu` can never leak into a formula.
+   Hold[value], {params}, Hold[{conds}]].  The parameter symbols live in their own
+   context GRTable`R` (not the engine's GRTable`Private`, whose Do iterators
+   would otherwise meet them), so a user's value for `a` or `nu` can never leak
+   into a formula.
 
    MATCHING IS UNIFICATION, NOT LITERAL PATTERN MATCHING.  At load time the
    integrand of every record is turned into a pattern.  Each maximal x-free
@@ -45,14 +47,18 @@
    SELF-CHECK.  Every answer is tested numerically before it is returned:
      - definite with no free symbol: against a quiet NIntegrate, capped by
        TimeConstrained.  A converged quadrature that disagrees is a decline.
-     - indefinite: D[value, x] - f at two points, with the remaining symbols
-       set to generic rationals.
+     - indefinite: D[value, x] == f at sample points over every real
+       component of f's real domain (both signs of x, several periods), with
+       the remaining symbols set to generic rationals:
+       IntegralTableCheck`RealLineQ (src/internal/IntegralTableCheck.m).
 
    DISPATCH.  Records are bucketed by a key: the sorted set of heads of the
    integrand's x-dependent subterms (other than Times, Plus and Power; a base
    E counts as "Exp"), plus the interval ends.  An end that involves a
    parameter is keyed as "p".  A query therefore tries only the few records
    that share its key, which keeps a decline cheap. *)
+
+Mathilda`LoadModule["IntegralTableCheck.m"];
 
 GRTable`savedContextPath = $ContextPath;
 $ContextPath = {"System`"};
@@ -225,20 +231,14 @@ defCheck[fq_, x_, lo_, hi_, v_] := Module[{nv, ni},
   If[!finiteQ[ni], Return[True]];
   Abs[ni - nv] <= 10^-5 Max[1, Abs[nv]]];
 
-generic = {31/97, 47/89, 53/71, 61/83, 67/101, 73/109, 79/113, 37/59};
+generic = IntegralTableCheck`Generics;
 
-indefCheck[fq_, x_, v_] := Module[{syms, rep, d, ok = 0, bad = 0, z},
-  syms = DeleteDuplicates[Cases[{fq, v}, s_Symbol /; Context[s] =!= "System`" && s =!= x, Infinity]];
-  rep = Thread[syms -> Take[PadRight[generic, Length[syms], generic], Length[syms]]];
-  (* Abs' has no numeric value, so G&R's Log[Abs[..]] antiderivatives are
-     differentiated in the real-line form Abs[u] = Sqrt[u^2] (the answer
-     itself keeps Abs; the sample points are real) *)
-  d = Quiet[D[v /. Abs[u_] :> Sqrt[u^2], x] - fq];
-  Do[z = Quiet[N[(d /. rep) /. x -> p, 20]];
-     If[!finiteQ[z], Continue[]];
-     If[Abs[z] <= 10^-6 Max[1, Abs[numVal[(fq /. rep) /. x -> p]]], ok++, bad++],
-     {p, {31/100, 77/100, 143/100}}];
-  ok > 0 && bad == 0];
+(* An antiderivative is served only when D[value, x] == f on every real
+   component of f's real domain: both signs of x and several periods, the
+   shared check of src/internal/IntegralTableCheck.m.  Sampling 0 < x < 1.5
+   alone admitted G&R 2.621.1's EllipticF form for Int dx/Sqrt[Sin[2 x]],
+   which is right on (0, Pi/2) and wrong on (Pi, 3 Pi/2). *)
+indefCheck[fq_, x_, v_] := IntegralTableCheck`RealLineQ[v, fq, x];
 
 (* ------------------------------------------------------------------ run *)
 

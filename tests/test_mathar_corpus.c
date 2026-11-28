@@ -23,7 +23,9 @@
  *   N  the numeric instance, checked at inst1.
  * Checks:
  *   definite    |r/.inst - ref| / max(1, |ref|) < 1e-6
- *   indefinite  |D[r,x] - f| / max(1, |f|) < 1e-6 at x = 31/100, 77/100, 143/100
+ *   indefinite  |D[r,x] - f| / max(1, |f|) < 1e-6 at every point of
+ *               IntegralTableCheck`Points (both signs of x, several periods)
+ *               where f is real
  * ConditionalExpression wrappers are stripped before the check.
  *
  * Outcomes: CORRECT, WRONG (finite value that disagrees), NONNUMERIC (closed
@@ -101,10 +103,21 @@ static const char* MC_HELPERS[] = {
      * dynamically, and the G&R records name a parameter p -- f's p became the
      * sample point before /. inst could substitute it, and every record with
      * a parameter p was mismeasured (the 2.595 / 2.597 / 2.613 "WRONG"s). */
-    "MatharCorpus`indeferr[r_, f_, x_, inst_] := Module[{g = D[MatharCorpus`strip[r], x]}, "
+    /* The points are those of the table's run-time check
+     * (src/internal/IntegralTableCheck.m): both signs of x and several
+     * periods, so an answer right on one component of the integrand's real
+     * domain only is WRONG.  A point where f is not real is outside that
+     * domain and is skipped; when no point is real the three positive points
+     * decide, as before. */
+    "LoadModule[\"IntegralTableCheck.m\"]",
+    "MatharCorpus`indeferr[r_, f_, x_, inst_] := Module[{g = D[MatharCorpus`strip[r], x], "
+    "MatharCorpus`pts}, "
+    "MatharCorpus`pts = Select[IntegralTableCheck`Points, "
+    "IntegralTableCheck`RealNumberQ[N[(f /. inst) /. x -> #, 20]] &]; "
+    "If[MatharCorpus`pts === {}, MatharCorpus`pts = {31/100, 77/100, 143/100}]; "
     "Max[Table[N[Abs[((g - f) /. inst) /. x -> MatharCorpus`pt]/"
     "Max[1, Abs[(f /. inst) /. x -> MatharCorpus`pt]]], "
-    "{MatharCorpus`pt, {31/100, 77/100, 143/100}}]]]",
+    "{MatharCorpus`pt, MatharCorpus`pts}]]]",
     NULL
 };
 

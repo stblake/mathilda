@@ -15,3 +15,184 @@ GR3.531.1b	(PolyGamma[1, 1/6] + PolyGamma[1, 1/3] - PolyGamma[1, 2/3] - PolyGamm
 #   = -(EulerGamma + Log[k+1])/(k+1), so the value is -EulerGamma Log[2] - eta'(1)
 #   with eta'(1) = EulerGamma Log[2] - Log[2]^2/2: the EulerGamma terms cancel.
 GR4.325.1b	-Log[2]^2/2
+
+#-----------------------------------------------------------------------------
+
+# Amplitude folds (2026-11-28, tools/gr/branchaudit.py).  G&R write the amplitude
+# of an elliptic integral as ArcSin[g] (or ArcCos[g]) of a radical g whose sign
+# was dropped, so F/E/Pi[ArcSin[g], m] is the antiderivative only on the part of
+# the real domain where the true amplitude is in [-Pi/2, Pi/2]; elsewhere the
+# derivative has the wrong sign.  Each family below replaces the amplitude by
+# the continuous one (sin of it = the signed g), derived from the substitution
+# the book used.  A component of the integrand's real domain that is separated
+# from the next by a gap keeps a sign that is constant on it.  Every value was
+# checked by IntegralTableCheck`RealLineQ (D == f at both signs of x and over
+# several periods) at two parameter points satisfying the conditions.
+#
+# (1-Sin x)/2 = Sin[Pi/4 - x/2]^2, real domain all x (a > b > 0): amplitude
+# Pi/4 - x/2.
+GR2.571.1a	(-2/Sqrt[a + b])*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]
+GR2.571.2a	2*(a/(b*Sqrt[a + b]))*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 2*(Sqrt[a + b]/b)*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]
+GR2.571.3a	4*a*(Sqrt[a + b]/(3*b^2))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 2*((2*a^2 + b^2)/(3*b^2*Sqrt[a + b]))*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]
+GR2.572a	EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b] + (a/((a - b)*Sqrt[a + b]))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]
+GR2.573.1	(2/(a - b))*(Sqrt[a + b]*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - Tan[Pi/4 - x/2]*Sqrt[a + b*Sin[x]])
+GR2.575.1a	2*b*(Cos[x]/((a^2 - b^2)*Sqrt[a + b*Sin[x]])) - (2/((a - b)*Sqrt[a + b]))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]
+GR2.575.2a	(2/(3*(a^2 - b^2)^2*Sqrt[a + b]))*((a^2 - b^2)*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 4*a*(a + b)*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]) + 2*b*((5*a^2 - b^2 + 4*a*b*Sin[x])/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]
+
+# Sqrt[1 - Sin x] -> Cos[x]/Sqrt[1 + Sin x] (|a| < b; the real domain stops where
+# a + b Sin x = 0, and the signed root changes sign only at Sin x = 1 inside a
+# component, where the amplitude passes through 0).
+GR2.571.1b	(-Sqrt[2/b])*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]
+GR2.571.2b	Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2])
+GR2.571.3b	Sqrt[2/b]*(4*(a/(3*b))*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] - ((2*a + b)/(3*b))*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]
+GR2.572b	Sqrt[2/b]*(((2*a + b)/(2*(a + b)))*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] + a*(b/(a^2 - b^2))*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]
+GR2.574.2	(-(a + b)^(-1))*Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (a + b)/(2*b)]
+GR2.575.2b	(-(3*(a^2 - b^2)^2)^(-1))*Sqrt[2/b]*((3*a - b)*(a - b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) + 2*b*((a^2 - b^2 + 4*a*(a + b*Sin[x]))/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]
+
+# Sqrt[1 - Cos x] -> Sin[x]/Sqrt[1 + Cos x] (b >= |a|), as above.
+GR2.571.4b	Sqrt[2/b]*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2]
+GR2.571.6b	Sqrt[2/b]*(2*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] - EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2])
+GR2.571.8b	(Sqrt[2/b]*((2*a + b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] - 4*a*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2]))/(3*b) + (2/(3*b))*Sin[x]*Sqrt[a + b*Cos[x]]
+GR2.574.4	(Sqrt[2]/((a + b)*Sqrt[b]))*EllipticPi[p^2, ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (a + b)/(2*b)]
+GR2.576.1b	Sqrt[2/b]*((a - b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] + 2*b*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2])
+
+# Sin[phi]^2 = (a+b)(1 - Cos x)/(2(a - b Cos x)) means Tan[phi] = c Tan[x/2],
+# c = Sqrt[(a+b)/(a-b)]; the continuous phi is x/2 + ArcTan[(c-1) Sin[x]/((1+c) +
+# (1-c) Cos[x])] (the denominator is positive), real domain all x.
+GR2.571.5	(2/Sqrt[a + b])*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]
+GR2.571.7	(2/(b*Sqrt[a + b]))*((b - a)*EllipticPi[2*(b/(a + b)), x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], 2*(b/(a + b))] + a*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2])
+GR2.571.9	(2/(3*b^2*Sqrt[a + b]))*((2*a^2 + b^2)*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2] - 2*a*(a + b)*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]) + (2/(3*b))*Sin[x]*((a + b*Cos[x])/Sqrt[a - b*Cos[x]])
+GR2.575.4	(2/((a - b)*Sqrt[a + b]))*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]
+GR2.576.2	2*Sqrt[a + b]*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2] - 2*b*(Sin[x]/Sqrt[a - b*Cos[x]])
+
+# Tan[phi] = c Tan[x] (Sin[phi] = c Sin[x]/Sqrt[Cos^2 + c^2 Sin^2]): phi = x +
+# ArcTan[(c-1) Sin[2x]/((1+c) + (1-c) Cos[2x])]; c = Sqrt[1 -+ p^2] (2.616, 2.597,
+# 2.598), c = 1/Sqrt[1 - k^2] (2.612).  Real domain all x.
+GR2.597.1	EllipticF[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]
+GR2.597.2	Sqrt[1 + p^2]*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] - p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2])
+GR2.597.3	EllipticPi[r^2, x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], p^2/(1 + p^2)]/Sqrt[1 + p^2]
+GR2.598.1a	(Tan[x]*Sqrt[1 + p^2*Sin[x]^2] - Sqrt[1 + p^2]*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] + p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2]))/(1 + p^2)
+GR2.598.1b	(-(1/Sqrt[1 + p^2]))*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] + Tan[x]/Sqrt[1 + p^2*Sin[x]^2]
+GR2.598.2	EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]
+GR2.612.1	EllipticF[x + ArcTan[((Sqrt[1 - k^2])^(-1) - 1)*(Sin[2*x]/((1 + (Sqrt[1 - k^2])^(-1)) + (1 - (Sqrt[1 - k^2])^(-1))*Cos[2*x]))], k^2]
+GR2.612.2	EllipticE[x + ArcTan[((Sqrt[1 - k^2])^(-1) - 1)*(Sin[2*x]/((1 + (Sqrt[1 - k^2])^(-1)) + (1 - (Sqrt[1 - k^2])^(-1))*Cos[2*x]))], k^2] - k^2*Sin[x]*(Cos[x]/Sqrt[1 - k^2*Cos[x]^2])
+GR2.616.1	EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]
+GR2.616.2	Tan[x]*(Sqrt[1 - q^2*Sin[x]^2]/((1 - q^2)*Sqrt[1 - p^2*Sin[x]^2])) - EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((1 - q^2)*Sqrt[1 - p^2])
+GR2.616.4	(Sqrt[1 - p^2]/((1 - q^2)*(q^2 - p^2)))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((q^2 - p^2)*Sqrt[1 - p^2]) - Sin[x]*(Cos[x]/((1 - q^2)*Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)]))
+GR2.616.5	(Sqrt[1 - p^2]/(q^2 - p^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((1 - q^2)/((q^2 - p^2)*Sqrt[1 - p^2]))*EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]
+GR2.616.6	((1 - p^2)^(3/2)/(3*(q^2 - p^2)^2))*((2 + p^2 - 3*q^2)*((1 - q^2)/(1 - p^2)^2)*EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] + 2*((2*q^2 - p^2 - 1)/(1 - p^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]) + (1 - p^2)*Sin[x]*Cos[x]*(Sqrt[1 - q^2*Sin[x]^2]/(3*(q^2 - p^2)*Sqrt[(1 - p^2*Sin[x]^2)^3]))
+GR2.616.7	EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]
+GR2.616.8	(Sqrt[1 - p^2]/(1 - q^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((q^2 - p^2)/(1 - q^2))*Sin[x]*(Cos[x]/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)])
+GR2.616.9	EllipticPi[r^2, x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (q^2 - p^2)/(1 - p^2)]/Sqrt[1 - p^2]
+
+# ArcSin[p Sin x] (p^2 > 1), ArcSin[p Cos x] (p > 1), ArcSin[a Cos x/Sqrt[a^2-1]],
+# ArcSin[a Sin x/Sqrt[a^2-1]], ArcSin[Sqrt[2] Cos[a x]], ArcSin[Sqrt[2] Sin[a x]]:
+# the derivative carries the sign of Cos x (resp. Sin x), which is constant on
+# each component of the real domain (|g| < 1 keeps it away from 0) and alternates
+# between them; the argument times that sign is, e.g., p Sin[x] Sign[Cos x] =
+# p Sin[2x]/Sqrt[2 + 2 Cos[2x]], Sqrt[2] Cos[a x] Sign[Sin[a x]] =
+# Sin[2 a x]/Sqrt[1 - Cos[2 a x]].
+GR2.595.1	EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p
+GR2.595.2	p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]
+GR2.595.3	EllipticPi[r^2/p^2, ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^2)^(-1)]/p
+GR2.596.1a	Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) + ((4*p^2 - 2)/(3*p^4))*(p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) + (((2 - 5*p^2 + 3*p^4)/(3*p^4))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2])/p
+GR2.596.1b	Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) - ((p^2 - 1)/(3*p^3))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] + ((4*p^2 - 2)/(3*p^3))*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]
+GR2.596.2a	Tan[x]*Sqrt[1 - p^2*Sin[x]^2] + EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p - (p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2])
+GR2.596.2b	p*(EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) + Tan[x]*Sqrt[1 - p^2*Sin[x]^2]
+GR2.596.3a	(-(p^2 - 1)^(-1))*(p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) - (p^2/(1 - p^2))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2])
+GR2.596.3b	(p^2/(p^2 - 1))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2]) + EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p - (p/(p^2 - 1))*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]
+GR2.599.1	(-a^(-1))*EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]
+GR2.599.2	EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a - a*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]
+GR2.611.1	(-a^(-1))*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]
+GR2.611.2	((2*a^4*(a^2 - 2)*Sin[x]^2 - (3*a^2 - 5)*a^2)/(3*(1 - a^2)^2*(Sqrt[a^2*Sin[x]^2 - 1])^3))*Sin[x]*Cos[x] + ((a^2 - 3)*EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2] - 2*a^2*(a^2 - 2)*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2])/(3*(1 - a^2)^2*a)
+GR2.613.1	(-p^(-1))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2]
+GR2.613.2	((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2] - p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2]
+GR2.615.1	EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a
+GR2.615.2	a*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2] - EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a
+GR2.618.3	(Sqrt[2]/a)*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - (Tan[a*x]/a)*Sqrt[Cos[2*a*x]]
+GR2.618.12	(Sqrt[2]/a)*(EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]) + (Tan[a*x]*Sqrt[Cos[2*a*x]])/a
+GR2.619.1	(-(a*Sqrt[2])^(-1))*EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]
+GR2.619.2	(EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])
+GR2.619.4	(Cot[a*x]*Sqrt[-Cos[2*a*x]])/a - (Sqrt[2]/a)*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]
+GR2.619.7	(-(a*Sqrt[2])^(-1))*EllipticPi[r^2, ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], 1/2]
+GR2.619.11	(EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])
+
+# Hyperbolic: Sqrt[(Cosh[2 a x] - 1)/Cosh[2 a x]] -> Sqrt[2] Sinh[a x]/Sqrt[Cosh[2 a x]];
+# Sqrt[b (Cosh x - 1)/(b Cosh x - a)] -> Sqrt[2 b] Sinh[x/2]/Sqrt[b Cosh x - a];
+# Sqrt[(b Cosh x - a)/(b (Cosh x - 1))] -> Sqrt[b Cosh x - a]/(Sqrt[2 b] Sinh[x/2]);
+# ArcSin[Sech x] -> Pi/2 - ArcTan[Sinh x] (the Gudermannian); ArcCos[s^(1/2)/
+# Sqrt[a Sinh x + b Cosh x]], s = Sqrt[b^2 - a^2], is the fold of
+# ArcTan[(a Cosh x + b Sinh x)/(s^(1/2) Sqrt[s + b Cosh x + a Sinh x])] about
+# Tanh[x] = -a/b.  The book's forms were right for x > 0 only.
+GR2.464.2a	-EllipticF[Pi/2 - ArcTan[Sinh[x]], k^2]
+GR2.464.2b	-EllipticF[Pi/2 - ArcTan[Sinh[x]], k^2]
+GR2.464.9	EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2]/(a*Sqrt[2])
+GR2.464.10	(EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2]) + Sinh[2*a*x]/(a*Sqrt[Cosh[2*a*x]])
+GR2.464.11	(2*EllipticE[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])
+GR2.464.12	EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2]/(3*Sqrt[2]*a) + Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])
+GR2.464.13	((-Sqrt[2])/(3*a))*EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] + (Sinh[2*a*x]*Sqrt[Cosh[2*a*x]])/(3*a)
+GR2.464.14	(Sqrt[2]/(3*a))*EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])
+GR2.464.15	EllipticPi[p^2, ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], 1/2]/(a*Sqrt[2])
+GR2.464.41	Sqrt[2/b]*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]
+GR2.464.42	(b - a)*Sqrt[2/b]*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - 2*Sqrt[2*b]*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] + 2*b*(Sinh[x]/Sqrt[b*Cosh[x] - a])
+GR2.464.43	(Sqrt[2/b]*(2*b*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - (b - a)*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]))/(b^2 - a^2)
+GR2.464.44	(Sqrt[2/b]*((b - 3*a)*(b - a)*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]))/(3*(b^2 - a^2)^2) + 2*(b/(3*(b^2 - a^2)))*(Sinh[x]/(b*Cosh[x] - a)^(3/2))
+GR2.464.45	Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]) + 2*(Sinh[x]/Sqrt[b*Cosh[x] - a])
+GR2.464.46	(2/(b - a))*Sqrt[2/b]*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]
+GR2.464.47	Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]
+GR2.464.48	(2/Sqrt[a + b])*EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]
+GR2.464.49	-2*Sqrt[a + b]*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] + 2*Coth[x/2]*Sqrt[b*Cosh[x] - a]
+GR2.464.50	2*(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]
+GR2.464.51	Sqrt[a + b]*(EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2])
+GR2.464.52	(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b]
+GR2.464.54	(EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2])/Sqrt[a + b] + 2*(Sqrt[b*Cosh[x] - a]/((a + b)*Sinh[x]))
+GR2.464.56	(4/(b^2 - a^2))^(1/4)*EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]
+GR2.464.57	(4*(b^2 - a^2))^(1/4)*(EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]) + 2*((a*Cosh[x] + b*Sinh[x])/Sqrt[a*Sinh[x] + b*Cosh[x]])
+GR2.464.58	(4/(b^2 - a^2)^3)^(1/4)*(2*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2] - EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2])
+GR2.464.59	((4/(b^2 - a^2)^5)^(1/4)*EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2])/3 + (2/(3*(b^2 - a^2)))*((a*Cosh[x] + b*Sinh[x])/(a*Sinh[x] + b*Cosh[x])^(3/2))
+GR2.464.60	2*(4/(b^2 - a^2))^(1/4)*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]
+
+# Jacobi: ArcSin[sn] is the fold of am(u) = JacobiAmplitude; Int cn du =
+# ArcSin[k sn]/k (D = cn dn/dn; ArcCos[dn]/k had the sign of sn); Int du/dn =
+# theta/k' with Tan[theta] = k' Tan[am], continuous as above.
+GR5.132.3b	(JacobiAmplitude[u, k^2] + ArcTan[(Sqrt[1 - k^2] - 1)*(Sin[2*JacobiAmplitude[u, k^2]]/((1 + Sqrt[1 - k^2]) + (1 - Sqrt[1 - k^2])*Cos[2*JacobiAmplitude[u, k^2]]))])/Sqrt[1 - k^2]
+GR5.132.3d	(JacobiAmplitude[u, k^2] + ArcTan[(Sqrt[1 - k^2] - 1)*(Sin[2*JacobiAmplitude[u, k^2]]/((1 + Sqrt[1 - k^2]) + (1 - Sqrt[1 - k^2])*Cos[2*JacobiAmplitude[u, k^2]]))])/Sqrt[1 - k^2]
+GR5.133.2a	ArcSin[k*JacobiSN[u, k^2]]/k
+GR5.133.3a	JacobiAmplitude[u, k^2]
+
+# 2.621.1: Int dx/Sqrt[Sin[2 a x]].  t = Tan[a x] gives Int dt/(a Sqrt[2 t (1 + t^2)]),
+# and t = s^2 then Sqrt[2] Int ds/Sqrt[1 + s^4] = EllipticF[2 ArcTan[s], 1/2]/Sqrt[2]
+# (Byrd-Friedman 260.00).  Tan has period Pi, so the value holds on every
+# component (Sin[2 a x] > 0 <=> Tan[a x] > 0); the book's half-angle amplitude
+# needs 1 + Sin + Cos > 0 and failed on (Pi, 3 Pi/2) (residual -2.47 at x = 7/2).
+# The book's value equals this one on (0, Pi/(2a)).
+GR2.621.1	EllipticF[2*ArcTan[Sqrt[Tan[a*x]]], 1/2]/(Sqrt[2]*a)
+
+# 2.621.3-2.621.8: the same half-angle amplitude.  These integrands have period
+# 2 Pi/a, not Pi/a, and on the odd components (Pi, 3 Pi/2)/a the book's value
+# differentiates to -f, so it is multiplied by Sign[Sin[a x]] =
+# Sin[a x]/Sqrt[Sin[a x]^2], which is constant on each component (Sin[2 a x] > 0
+# there).  On the odd components the value is complex with a real derivative:
+# an antiderivative up to a constant on that component.
+GR2.621.3	(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))
+GR2.621.4	(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(Sqrt[Tan[a*x]] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))
+GR2.621.5	(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2])
+GR2.621.7	(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(2*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))
+GR2.621.8	(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*EllipticPi[r^2, ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], 1/2])
+
+# 2.284: Sqrt[c^2 p (b^2 - 4 (a+p) c)] is |c| Sqrt[p (...)]; differentiating the
+# second ArcTan gives -(2 BB c - AA b)/(2 |c| Sqrt[R] (R + p)), so the book's
+# value is right only for c > 0.  With c Sqrt[p (...)] it holds for either sign.
+GR2.284a	(AA/c)*(ArcTan[Sqrt[(a + b*x + c*x^2)/p]]/Sqrt[p]) + ((2*BB*c - AA*b)/(c*Sqrt[p*(b^2 - 4*(a + p)*c)]))*(-ArcTan[Sqrt[p/(b^2 - 4*(a + p)*c)]*((b + 2*c*x)/Sqrt[a + b*x + c*x^2])])
+
+# 2.841.2: Int x^2 ArcSec[x/a] dx.  D[ArcSec[x/a]] = a/(x^2 w), w = Sqrt[1 - a^2/x^2],
+# so by parts the integral is x^3/3 ArcSec[x/a] - (a/3) Int x/w dx, and
+# Int x/w dx = x^2 w/2 + (a^2/2) ArcTanh[w] (D[ArcTanh[w]] = 1/(x w)).  The book's
+# x Sqrt[x^2 - a^2] and Log[x + Sqrt[x^2 - a^2]] are that for x > a only.
+GR2.841.2a	(x^3*ArcCos[a/x])/3 - (a/6)*(x^2*Sqrt[1 - a^2/x^2] + a^2*ArcTanh[Sqrt[1 - a^2/x^2]])
+
+# 3.166.10: Int_0^u dx/Sqrt[1 + x^4].  With x = Tan[t/2]... directly: x = s gives
+#   Int_0^u ds/Sqrt[1 + s^4] = EllipticF[2 ArcTan[u], 1/2]/2 (Byrd-Friedman 260.00),
+#   odd in u like the integral.  The book's ArcCos[(1 - u^2)/(1 + u^2)] is
+#   2 ArcTan[|u|], so its value was wrong for u < 0 (no condition restricts u).
+GR3.166.10	EllipticF[2*ArcTan[u], 1/2]/2

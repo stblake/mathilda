@@ -1,5 +1,6 @@
 
 (* Source: CRC Standard Mathematical Tables, 31st Edition *)
+LoadModule["IntegralTableCheck.m"];
 (*
    Loaded lazily on first call to Integrate's CRCTable stage (see
    src/integrate.c's try_crctable / crc_lazy_load).  The table is
@@ -411,14 +412,16 @@ IntegrateTable[Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] 
     (k + 2 b v)/(4 b d) Sqrt[u v] - k^2/(8 b d) Integrate`CRCRec[1/Sqrt[u v], x]];
 
 (* Formula 141 *)
-(* Integral[1/((a+b x) Sqrt[(a+b x)(c+d x)]), x] = (2/k) Sqrt[(c+d x)/(a+b x)],
- * where k = a d - b c.  Verified by D[(2/k) Sqrt[v/u], x] = 1/(u Sqrt[u v]).
- * The previous form `(2/(k Sqrt[k d])) ArcTanh[Sqrt[k d u v]/(d u)]` was
- * off by a factor of (a+b x): differentiating it yields 1/Sqrt[u v] rather
- * than 1/(u Sqrt[u v]).  Numerical and symbolic verification:
- *     D[(2/k) Sqrt[v/u], x] - 1/(u Sqrt[u v])  ==  0  (Simplify) *)
+(* Integral[1/((a+b x) Sqrt[(a+b x)(c+d x)]), x] = 2 Sqrt[u v]/(k u), where
+ * u = a + b x, v = c + d x, k = a d - b c.  Derivation:
+ *     D[Sqrt[u v]/u, x] = (u v' - u' v)/(2 u Sqrt[u v]) = k/(2 u Sqrt[u v]),
+ * an identity in Sqrt[u v], so it holds on BOTH real components of u v > 0.
+ * The CRC form (2/k) Sqrt[v/u] equals it only where u > 0: for u, v < 0,
+ * Sqrt[v/u] = Sqrt[u v]/|u| and its derivative has the wrong sign (the
+ * integrand is negative there).  The older ArcTanh form was off by a factor
+ * of (a + b x). *)
 IntegrateTable[1/((a_ + b_. x_) Sqrt[(a_ + b_. x_) (c_ + d_. x_)]), x_] /; FreeQ[{a, b, c, d}, x] && (a d - b c) d > 0 := With[{u = a + b x, v = c + d x, k = a d - b c},
-    (2/k) Sqrt[v/u]];
+    2 Sqrt[u v]/(k u)];
 
 (* Formula 142 *)
 IntegrateTable[x_/Sqrt[(a_ + b_. x_) (c_ + d_. x_)], x_] /; FreeQ[{a, b, c, d}, x] := With[{u = a + b x, v = c + d x}, 
@@ -458,7 +461,14 @@ IntegrateTable[1/((c_ + d_. x_)^m_ Sqrt[a_ + b_. x_]), x_] /; FreeQ[{a, b, c, d,
 IntegrateTable[(c_ + d_. x_)^m_/Sqrt[a_ + b_. x_], x_] /; FreeQ[{a, b, c, d, m}, x] && IntegerQ[m] && m > 0 := With[{u = a + b x, v = c + d x, k = a d - b c},
     2/(b (2 m + 1)) (v^m Sqrt[u] - m k Integrate`CRCRec[v^(m - 1)/Sqrt[u], x])];
 
-(* Formulas 149-190.  The squared constant a_^2 (which the matcher cannot
+(* Formulas 149-190 that the CRC states with ArcSec[x/c] (c = Sqrt[-a], the
+   x^2 - c^2 forms: 171, 172, 178, 181, ...) use ArcTan[Sqrt[x^2 - c^2]/c]
+   instead.  The two agree for x > c, but d/dx ArcSec[x/c] is
+   c/(|x| Sqrt[x^2 - c^2]) while d/dx ArcTan[Sqrt[x^2 - c^2]/c] is
+   c/(x Sqrt[x^2 - c^2]) on both components x > c and x < -c: every one of
+   these integrands is odd in x, so the ArcSec forms were wrong for x < -c.
+
+   Formulas 149-190.  The squared constant a_^2 (which the matcher cannot
    bind against a numeric argument) is replaced by a single a_ bound to the
    constant, with the linear part re-expressed via Sqrt[a].  Both signs are
    matched by the `x_^2 + a_` form: when the RHS is even in the original
@@ -475,12 +485,12 @@ IntegrateTable[1/Sqrt[x_^2 + a_], x_] /; FreeQ[a, x] := Log[x + Sqrt[x^2 + a]];
 (* Formula 152 *)
 IntegrateTable[1/(x_ Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := -1/Sqrt[a] Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 151 *)
-IntegrateTable[1/(x_ Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && TrueQ[a < 0] := 1/Sqrt[-a] ArcSec[x/Sqrt[-a]];
+IntegrateTable[1/(x_ Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && TrueQ[a < 0] := 1/Sqrt[-a] ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 153 *)
 IntegrateTable[Sqrt[x_^2 + a_]/x_, x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := Sqrt[x^2 + a] - Sqrt[a] Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 154 *)
-IntegrateTable[Sqrt[x_^2 + a_]/x_, x_] /; FreeQ[a, x] && TrueQ[a < 0] := Sqrt[x^2 + a] - Sqrt[-a] ArcSec[x/Sqrt[-a]];
+IntegrateTable[Sqrt[x_^2 + a_]/x_, x_] /; FreeQ[a, x] && TrueQ[a < 0] := Sqrt[x^2 + a] - Sqrt[-a] ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 155 *)
 IntegrateTable[x_/Sqrt[x_^2 + a_], x_] /; FreeQ[a, x] := Sqrt[x^2 + a];
@@ -518,7 +528,7 @@ IntegrateTable[1/(x_^2 Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] := -Sqrt[x^2 + a]/(a
 (* Formula 167 *)
 IntegrateTable[1/(x_^3 Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := -Sqrt[x^2 + a]/(2 a x^2) + 1/(2 a Sqrt[a]) Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 168 *)
-IntegrateTable[1/(x_^3 Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && TrueQ[a < 0] := -Sqrt[x^2 + a]/(2 a x^2) + 1/(2 (-a) Sqrt[-a]) ArcSec[x/Sqrt[-a]];
+IntegrateTable[1/(x_^3 Sqrt[x_^2 + a_]), x_] /; FreeQ[a, x] && TrueQ[a < 0] := -Sqrt[x^2 + a]/(2 a x^2) + 1/(2 (-a) Sqrt[-a]) ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 169 *)
 IntegrateTable[x_^2 (x_^2 + a_)^(3/2), x_] /; FreeQ[a, x] := x/6 (x^2 + a)^(5/2) - (a x)/24 (x^2 + a)^(3/2) - (a^2 x)/16 Sqrt[x^2 + a] - a^3/16 Log[x + Sqrt[x^2 + a]];
@@ -532,7 +542,7 @@ IntegrateTable[Sqrt[x_^2 + a_]/x_^2, x_] /; FreeQ[a, x] := -Sqrt[x^2 + a]/x + Lo
 (* Formula 172 *)
 IntegrateTable[Sqrt[x_^2 + a_]/x_^3, x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := -Sqrt[x^2 + a]/(2 x^2) - 1/(2 Sqrt[a]) Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 173 *)
-IntegrateTable[Sqrt[x_^2 + a_]/x_^3, x_] /; FreeQ[a, x] && TrueQ[a < 0] := -Sqrt[x^2 + a]/(2 x^2) + 1/(2 Sqrt[-a]) ArcSec[x/Sqrt[-a]];
+IntegrateTable[Sqrt[x_^2 + a_]/x_^3, x_] /; FreeQ[a, x] && TrueQ[a < 0] := -Sqrt[x^2 + a]/(2 x^2) + 1/(2 Sqrt[-a]) ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 174 *)
 IntegrateTable[Sqrt[x_^2 + a_]/x_^4, x_] /; FreeQ[a, x] := -(x^2 + a)^(3/2)/(3 a x^3);
@@ -546,7 +556,7 @@ IntegrateTable[x_^3/(x_^2 + a_)^(3/2), x_] /; FreeQ[a, x] := Sqrt[x^2 + a] + a/S
 (* Formula 177 *)
 IntegrateTable[1/(x_ (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := 1/(a Sqrt[x^2 + a]) - 1/(a Sqrt[a]) Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 178 *)
-IntegrateTable[1/(x_ (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && TrueQ[a < 0] := 1/(a Sqrt[x^2 + a]) - 1/((-a) Sqrt[-a]) ArcSec[x/Sqrt[-a]];
+IntegrateTable[1/(x_ (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && TrueQ[a < 0] := 1/(a Sqrt[x^2 + a]) - 1/((-a) Sqrt[-a]) ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 179 *)
 IntegrateTable[1/(x_^2 (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] := -1/a^2 (Sqrt[x^2 + a]/x + x/Sqrt[x^2 + a]);
@@ -555,9 +565,11 @@ IntegrateTable[1/(x_^2 (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] := -1/a^2 (Sqrt[x^
 IntegrateTable[1/(x_^3 (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && Not[TrueQ[a < 0]] := -1/(2 a x^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[x^2 + a]) + 3/(2 a^2 Sqrt[a]) Log[(Sqrt[a] + Sqrt[x^2 + a])/x];
 (* Formula 181.  (The CRC reference prints the first term as
    Sqrt[x^2-a^2]/(2 a^2 x^2); that is a transcription error — mirroring the
-   x^2+a^2 sibling 180 and re-deriving gives 1/(2 a^2 x^2 Sqrt[...]).) *)
+   x^2+a^2 sibling 180 and re-deriving gives 1/(2 a^2 x^2 Sqrt[...]).)  Its
+   ArcSec[x/c] is ArcTan[Sqrt[x^2 - c^2]/c], valid for x < -c too (see the
+   note above Formula 149). *)
 IntegrateTable[1/(x_^3 (x_^2 + a_)^(3/2)), x_] /; FreeQ[a, x] && TrueQ[a < 0] :=
-  -1/(2 a x^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[-a]) ArcSec[x/Sqrt[-a]];
+  -1/(2 a x^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[x^2 + a]) - 3/(2 a^2 Sqrt[-a]) ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 182: Recursive reductions for positive powers *)
 IntegrateTable[x_^m_/Sqrt[x_^2 + a_], x_] /; FreeQ[{a, m}, x] && m =!= 0 && IntegerQ[m] && m > 1 := x^(m - 1)/m Sqrt[x^2 + a] - ((m - 1) a)/m Integrate`CRCRec[x^(m - 2)/Sqrt[x^2 + a], x];
@@ -808,7 +820,7 @@ IntegrateTable[x_^2 Sqrt[a_ + b_. x_ + c_. x_^2], x_] /; FreeQ[{a, b, c}, x] :=
 IntegrateTable[1/(x_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c}, x] && a > 0 := 
   With[{X = a + b x + c x^2}, -1/Sqrt[a] Log[(2 Sqrt[a X] + 2 a + b x)/x]];
 IntegrateTable[1/(x_ Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c}, x] && a < 0 := 
-  1/Sqrt[-a] ArcSin[(b x + 2 a)/(x Sqrt[b^2 - 4 a c])];
+  1/Sqrt[-a] ArcTan[(2 a + b x)/(2 Sqrt[-a] Sqrt[a + b x + c x^2])];
 
 (* Formula 247 - 249 *)
 IntegrateTable[1/(x_^2 Sqrt[a_ + b_. x_ + c_. x_^2]), x_] /; FreeQ[{a, b, c}, x] := 
@@ -1535,9 +1547,15 @@ IntegrateTable[Cos[a_. x_] Sqrt[1 + b_ Sin[a_. x_]^2], x_] /; FreeQ[{a, b}, x] &
 IntegrateTable[Cos[a_. x_] Sqrt[1 + b_ Sin[a_. x_]^2], x_] /; FreeQ[{a, b}, x] && TrueQ[b < 0] :=
   (Sin[a x]/(2 a)) Sqrt[1 + b Sin[a x]^2] + 1/(2 a Sqrt[-b]) ArcSin[Sqrt[-b] Sin[a x]];
 
-(* Formula 422: Primary Branch *)
-IntegrateTable[1/Sqrt[a_ + b_. Tan[c_. x_]^2], x_] /; FreeQ[{a, b, c}, x] && a > Abs[b] := 
-  1/(c Sqrt[a - b]) ArcSin[Sqrt[(a - b)/a] Sin[c x]];
+(* Formula 422.  1/Sqrt[a + b Tan[c x]^2] = |Cos[c x]|/Sqrt[a - (a - b) Sin[c x]^2],
+   so the CRC's ArcSin[Sqrt[(a - b)/a] Sin[c x]]/(c Sqrt[a - b]) is right only
+   where Cos[c x] > 0 and has the wrong sign on every other period.  The
+   integrand's real domain stops at each Cos[c x] = 0 (Tan is infinite there),
+   so each component is one period, and Sin[c x] Sign[Cos[c x]] =
+   Tan[c x]/Sqrt[1 + Tan[c x]^2] gives an antiderivative continuous on every
+   component and equal to the CRC's where Cos[c x] > 0. *)
+IntegrateTable[1/Sqrt[a_ + b_. Tan[c_. x_]^2], x_] /; FreeQ[{a, b, c}, x] && a > Abs[b] :=
+  1/(c Sqrt[a - b]) ArcSin[Sqrt[(a - b)/a] Tan[c x]/Sqrt[1 + Tan[c x]^2]];
 
 (* Formula 427 *)
 IntegrateTable[ArcSin[a_. x_], x_] /; FreeQ[a, x] := 
@@ -1556,12 +1574,20 @@ IntegrateTable[ArcCot[a_. x_], x_] /; FreeQ[a, x] :=
   x ArcCot[a x] + 1/(2 a) Log[1 + a^2 x^2];
 
 (* Formula 431 *)
-IntegrateTable[ArcSec[a_. x_], x_] /; FreeQ[a, x] := 
-  x ArcSec[a x] - 1/a Log[a x + Sqrt[a^2 x^2 - 1]];
+(* The ArcSec/ArcCsc integrals (Formulas 430-433, 458-463).  d/dx ArcSec[a x]
+   is 1/(a x^2 w), w = Sqrt[1 - 1/(a^2 x^2)], which is 1/(|a x| Sqrt[a^2 x^2 - 1])
+   on the real line: the CRC's Log[a x + Sqrt[a^2 x^2 - 1]] and
+   Sqrt[a^2 x^2 - 1] forms assume a x > 0 and are wrong for a x < -1.  Integrating
+   by parts in w instead gives forms valid on both components:
+     Int 1/(x w) dx = ArcTanh[w],  Int 1/w dx = x w,  Int x^-3/w dx = a^2 w,
+   and the reduction Int x^k/w = x^(k+1) w/(k+1) - (k c/(k+1)) Int x^(k-2)/w
+   (w = Sqrt[1 + c/x^2]) below.  ArcCsc' = -ArcSec'. *)
+IntegrateTable[ArcSec[a_. x_], x_] /; FreeQ[a, x] :=
+  x ArcSec[a x] - ArcTanh[Sqrt[1 - 1/(a^2 x^2)]]/a;
 
 (* Formula 432 *)
-IntegrateTable[ArcCsc[a_. x_], x_] /; FreeQ[a, x] := 
-  x ArcCsc[a x] + 1/a Log[a x + Sqrt[a^2 x^2 - 1]];
+IntegrateTable[ArcCsc[a_. x_], x_] /; FreeQ[a, x] :=
+  x ArcCsc[a x] + ArcTanh[Sqrt[1 - 1/(a^2 x^2)]]/a;
 
 (* Formula 437 *)
 IntegrateTable[x_ ArcSin[a_. x_], x_] /; FreeQ[a, x] := 
@@ -1650,28 +1676,44 @@ IntegrateTable[ArcCot[b_. x_]/(c_ + a_. x_^2), x_] /; FreeQ[{a, b, c}, x] && c =
   -ArcCot[Sqrt[a] x]^2/(2 Sqrt[a]);
 
 (* Formula 459 *)
-IntegrateTable[x_ ArcSec[a_. x_], x_] /; FreeQ[a, x] := 
-  x^2/2 ArcSec[a x] - 1/(2 a^2) Sqrt[a^2 x^2 - 1];
+IntegrateTable[x_ ArcSec[a_. x_], x_] /; FreeQ[a, x] :=
+  x^2/2 ArcSec[a x] - x Sqrt[1 - 1/(a^2 x^2)]/(2 a);
 
 (* Formula 460 *)
 IntegrateTable[x_^n_ ArcSec[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcSec[a x] - 1/(n + 1) Integrate`CRCRec[x^n/Sqrt[a^2 x^2 - 1], x];
+  x^(n + 1)/(n + 1) ArcSec[a x] - 1/((n + 1) a) Integrate`CRCRec[x^(n - 1)/Sqrt[1 - 1/(a^2 x^2)], x];
 
 (* Formula 461 *)
-IntegrateTable[ArcSec[a_. x_]/x_^2, x_] /; FreeQ[a, x] := 
-  -ArcSec[a x]/x + Sqrt[a^2 x^2 - 1]/x;
+IntegrateTable[ArcSec[a_. x_]/x_^2, x_] /; FreeQ[a, x] :=
+  -ArcSec[a x]/x + a Sqrt[1 - 1/(a^2 x^2)];
 
 (* Formula 462 *)
-IntegrateTable[x_ ArcCsc[a_. x_], x_] /; FreeQ[a, x] := 
-  x^2/2 ArcCsc[a x] + 1/(2 a^2) Sqrt[a^2 x^2 - 1];
+IntegrateTable[x_ ArcCsc[a_. x_], x_] /; FreeQ[a, x] :=
+  x^2/2 ArcCsc[a x] + x Sqrt[1 - 1/(a^2 x^2)]/(2 a);
 
 (* Formula 463 *)
 IntegrateTable[x_^n_ ArcCsc[a_. x_], x_] /; FreeQ[{a, n}, x] && n =!= -1 := 
-  x^(n + 1)/(n + 1) ArcCsc[a x] + 1/(n + 1) Integrate`CRCRec[x^n/Sqrt[a^2 x^2 - 1], x];
+  x^(n + 1)/(n + 1) ArcCsc[a x] + 1/((n + 1) a) Integrate`CRCRec[x^(n - 1)/Sqrt[1 - 1/(a^2 x^2)], x];
 
 (* Formula 464 *)
 IntegrateTable[ArcCsc[a_. x_]/x_^2, x_] /; FreeQ[a, x] :=
-  -ArcCsc[a x]/x - Sqrt[a^2 x^2 - 1]/x;
+  -ArcCsc[a x]/x - a Sqrt[1 - 1/(a^2 x^2)];
+
+(* Int x^k/w dx, w = Sqrt[1 + c/x^2], the reduction the ArcSec/ArcCsc rules
+   above call.  D[x^(k+1) w] = ((k+1) x^k + k c x^(k-2))/w gives
+     Int x^k/w = x^(k+1) w/(k+1) - (k c/(k+1)) Int x^(k-2)/w,
+   which ends at k = 0 (x w) or k = -1 (ArcTanh[w], D[ArcTanh[w]] = 1/(x w)).
+   An identity in w: valid on every component of the real domain. *)
+IntegrateTable[(1 + c_. x_^-2)^(-1/2), x_] /; FreeQ[c, x] := x Sqrt[1 + c/x^2];
+IntegrateTable[x_^-1 (1 + c_. x_^-2)^(-1/2), x_] /; FreeQ[c, x] := ArcTanh[Sqrt[1 + c/x^2]];
+IntegrateTable[x_^k_. (1 + c_. x_^-2)^(-1/2), x_] /; FreeQ[{c, k}, x] && IntegerQ[k] && k > 0 :=
+  x^(k + 1) Sqrt[1 + c/x^2]/(k + 1) - (k c/(k + 1)) Integrate`CRCRec[x^(k - 2) (1 + c/x^2)^(-1/2), x];
+(* k <= -2: the same identity read upward, Int x^m/w = (x^(m+3) w -
+   (m+3) Int x^(m+2)/w)/((m+2) c), ends at m = -3 (-w/c) or m = -2
+   (-ArcSinh[Sqrt[c]/x]/Sqrt[c], D of which is 1/(x^2 w) for either sign of c). *)
+IntegrateTable[x_^-2 (1 + c_. x_^-2)^(-1/2), x_] /; FreeQ[c, x] := -ArcSinh[Sqrt[c]/x]/Sqrt[c];
+IntegrateTable[x_^k_ (1 + c_. x_^-2)^(-1/2), x_] /; FreeQ[{c, k}, x] && IntegerQ[k] && k < -2 :=
+  (x^(k + 3) Sqrt[1 + c/x^2] - (k + 3) Integrate`CRCRec[x^(k + 2) (1 + c/x^2)^(-1/2), x])/((k + 2) c);
 
 (* ============================================================ *)
 (* Inverse-hyperbolic analogs of Formulas 427-464.              *)
@@ -1951,7 +1993,7 @@ IntegrateTable[Log[x_ + Sqrt[x_^2 + a_]]/x_^2, x_] /; FreeQ[a, x] && Not[TrueQ[a
 
 (* Formula 495 *)
 IntegrateTable[Log[x_ + Sqrt[x_^2 + a_]]/x_^2, x_] /; FreeQ[a, x] && TrueQ[a < 0] :=
-  -Log[x + Sqrt[x^2 + a]]/x + 1/Sqrt[-a] ArcSec[x/Sqrt[-a]];
+  -Log[x + Sqrt[x^2 + a]]/x + 1/Sqrt[-a] ArcTan[Sqrt[x^2 + a]/Sqrt[-a]];
 
 (* Formula 497 *)
 IntegrateTable[E^x_, x_] := E^x;
@@ -2291,7 +2333,24 @@ Integrate`CRCRec[f_, x_] := If[Integrate`CRCDepth >= 256,
 
 (* Public wrapper.  The C dispatcher treats either head (Integrate`CRCTable or
    IntegrateTable) left in the answer as a "no rule matched" signal, and
-   $Failed as a decline. *)
-Integrate`CRCTable[f_, x_] := Catch[Integrate`CRCRec[f, x], "Integrate`CRCDepth"];
+   $Failed as a decline.
+
+   An answer is served only when its derivative is the integrand at sample
+   points over every real component of the integrand's real domain (both signs
+   of x, several periods): IntegralTableCheck`RealLineDisagreements, the check
+   the G&R table runs too (src/internal/IntegralTableCheck.m).  A formula
+   derived on one component -- ArcSec[x/c], whose derivative is
+   c/(|x| Sqrt[x^2 - c^2]), for Int c/(x Sqrt[x^2 - c^2]) dx -- is a wrong
+   answer on the others; the check turns any such rule left in the table into
+   a decline rather than an answer.  A point where the integrand is not real,
+   or where the derivative does not evaluate to a number, is not evidence
+   either way. *)
+Integrate`CRCTable[f_, x_] := Module[{r},
+  r = Catch[Integrate`CRCRec[f, x], "Integrate`CRCDepth"];
+  Which[
+    r === $Failed, $Failed,
+    !FreeQ[r, IntegrateTable], r,
+    IntegralTableCheck`RealLineDisagreements[r, f, x] =!= {}, $Failed,
+    True, r]];
 SetAttributes[{Integrate`CRCTable, Integrate`CRCRec}, {Protected}];
 

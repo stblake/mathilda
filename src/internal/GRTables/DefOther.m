@@ -565,7 +565,7 @@ GRTable`Private`add["D||p|Infinity", "GR3.165.2", 1/Sqrt[a^4 + 2*b^2*x^2 + x^4],
 (* 3.165.3 p343 BY (263.06) *)
 GRTable`Private`add["D||p|Infinity", "GR3.165.3", 1/(x^2*Sqrt[a^4 + 2*b^2*x^2 + x^4]), x, {u, Infinity}, Hold[(EllipticF[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2] - 2*EllipticE[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2])/(2*a^3) + Sqrt[u^4 + 2*b^2*u^2 + a^4]/(a^2*u*(u^2 + a^2))], {a, b, u}, Hold[{a > b > 0, u > 0}]];
 (* 3.165.7 p343 BY (266.08) *)
-GRTable`Private`add["D||p|Infinity", "GR3.165.7", (-a^2 + x^2)^2/Sqrt[(a^4 + 2*b^2*x^2 + x^4)^3], x, {u, Infinity}, Hold[(a/(a^2 - b^2))*(EllipticF[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2] - EllipticE[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2]) + ((u^2 - a^2)/(u^2 + a^2))*(u/Sqrt[u^4 + 2*b^2*u^2 + a^4])], {a, b, u}, Hold[{Abs[b^2] < a^2, u >= 0}]];
+GRTable`Private`add["D||p|Infinity", "GR3.165.7", (-a^2 + x^2)^2/Sqrt[(a^4 + 2*b^2*x^2 + x^4)^3], x, {u, Infinity}, Hold[(a/(a^2 - b^2))*(EllipticF[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2] - EllipticE[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2]) + ((u^2 - a^2)/(u^2 + a^2))*(u/Sqrt[u^4 + 2*b^2*u^2 + a^4])], {a, b, u}, Hold[{Abs[b^2] < a^2, u >= 0, a > 0}]];
 (* 3.165.11 p344 BY (263) *)
 GRTable`Private`add["D||p|Infinity", "GR3.165.11", Sqrt[a^4 + 2*b^2*x^2 + x^4]/(-a^2 + x^2)^2, x, {u, Infinity}, Hold[(EllipticF[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2] - EllipticE[ArcCos[(u^2 - a^2)/(u^2 + a^2)], (Sqrt[a^2 - b^2]/(a*Sqrt[2]))^2])/(2*a) + (u/(u^4 - a^4))*Sqrt[u^4 + 2*b^2*u^2 + a^4]], {a, b, u}, Hold[{a > b > 0, u > a}]];
 (* 3.165.12 p344 BY (263.02) *)
@@ -589,7 +589,7 @@ GRTable`Private`add["D||p|Infinity", "GR3.166.8", Sqrt[1 + x^4]/(1 + x^2)^2, x, 
 (* 3.166.9 p345 BY (263.52) *)
 GRTable`Private`add["D||p|Infinity", "GR3.166.9", (1 + x^2)^2/(Sqrt[1 + x^4]*(-4*p^2*x^2 + (1 + x^2)^2)), x, {u, Infinity}, Hold[EllipticPi[p^2, ArcCos[(u^2 - 1)/(u^2 + 1)], (Sqrt[2]/2)^2]/2], {p, u}, Hold[{u >= 0, p^2 < 1}]];
 (* 3.166.10 p345 H 66(288) *)
-GRTable`Private`add["D||0|p", "GR3.166.10", 1/Sqrt[1 + x^4], x, {0, u}, Hold[EllipticF[ArcCos[(1 - u^2)/(1 + u^2)], (Sqrt[2]/2)^2]/2], {u}, Hold[{}]];
+GRTable`Private`add["D||0|p", "GR3.166.10", 1/Sqrt[1 + x^4], x, {0, u}, Hold[EllipticF[2*ArcTan[u], 1/2]/2], {u}, Hold[{}]];
 (* 3.166.11 p345 BY (264.50) *)
 GRTable`Private`add["D||p|1", "GR3.166.11", 1/Sqrt[1 + x^4], x, {u, 1}, Hold[(2 - Sqrt[2])*EllipticF[ArcTan[(1 + Sqrt[2])*((1 - u)/(1 + u))], (2*Sqrt[3*Sqrt[2] - 4])^2]], {u}, Hold[{0 <= u < 1}]];
 (* 3.166.12 p345 BY (264.51) *)

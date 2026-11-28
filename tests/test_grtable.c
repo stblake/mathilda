@@ -67,6 +67,44 @@ static void test_grtable_declines(void) {
                    "Integrate", 0);
 }
 
+/* An antiderivative is served only when it differentiates back to the
+ * integrand on every real component of the integrand's real domain: both
+ * signs of x and several periods (IntegralTableCheck`RealLineQ).  G&R 2.621.1
+ * (Int dx/Sqrt[Sin[2 x]]) was right on (0, Pi/2) and wrong on (Pi, 3 Pi/2) --
+ * residual -2.47 at x = 7/2 -- and passed a check that sampled 0.31, 0.77,
+ * 1.43 only.  It and the 101 other indefinite records whose elliptic
+ * amplitude the book folds (2.464, 2.571-2.621, 5.132-5.133, ...) now carry
+ * the continuous amplitude (tools/gr/value_fixes.tsv). */
+static void test_grtable_real_line_components(void) {
+    static const char* cases[][3] = {
+        /* integrand, a point on a component the book's form got wrong */
+        { "1/Sqrt[Sin[2 x]]", "3.5", "-2.8" },          /* 2.621.1 */
+        { "1/Sqrt[3 + 2 Sin[x]]", "2.29", "4.1" },      /* 2.571.1a */
+        { "1/Sqrt[1 - 4 Sin[x]^2]", "3.4", "-3.0" },    /* 2.595.1 */
+        { "1/Sqrt[Cosh[x]^2 - 1/4]", "-1.43", "-0.5" }, /* 2.464.2a */
+        { "x^2 ArcSec[x/2]", "-3.0", "5.0" },           /* 2.841.2a */
+    };
+    char buf[512];
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        snprintf(buf, sizeof(buf),
+                 "With[{F = Integrate[%s, x, Method -> \"GRTable\"]}, Head[F] =!= Integrate && "
+                 "Max[Abs[(D[F, x] - %s) /. x -> {%s, %s}]] < 10^-9]",
+                 cases[i][0], cases[i][0], cases[i][1], cases[i][2]);
+        assert_eval_eq(buf, "True", 0);
+    }
+    /* the automatic cascade reaches the table for 2.621.1 */
+    assert_eval_eq("With[{F = Integrate[1/Sqrt[Sin[2 x]], x]}, "
+                   "Abs[(D[F, x] - 1/Sqrt[Sin[2 x]]) /. x -> {3.5, 4.0}] // Max] < 10^-9", "True", 0);
+    /* the check rejects the book's 2.621.1 and accepts the correction */
+    assert_eval_eq("IntegralTableCheck`RealLineQ[Sqrt[2] EllipticF[ArcSin[Sqrt[2 Sin[x]/(1 + Sin[x] + Cos[x])]], 1/2], "
+                   "1/Sqrt[Sin[2 x]], x]", "False", 0);
+    assert_eval_eq("IntegralTableCheck`RealLineQ[EllipticF[2 ArcTan[Sqrt[Tan[x]]], 1/2]/Sqrt[2], "
+                   "1/Sqrt[Sin[2 x]], x]", "True", 0);
+    /* a definite record with a parameter end, odd in that end (3.166.10) */
+    assert_eval_eq("Integrate[1/Sqrt[1 + x^4], {x, 0, u}, Method -> \"GRTable\"]",
+                   "1/2 EllipticF[2 ArcTan[u], 1/2]", 0);
+}
+
 /* A value the book prints as a decimal is served exactly (tools/gr/value_fixes.tsv):
  * never a machine number, and a bound iterator prints as the plain symbol. */
 static void test_grtable_exact_values(void) {
@@ -91,6 +129,7 @@ int main(void) {
     TEST(test_grtable_definite);
     TEST(test_grtable_declines);
     TEST(test_grtable_exact_values);
+    TEST(test_grtable_real_line_components);
     printf("All GRTable tests passed.\n");
     return 0;
 }

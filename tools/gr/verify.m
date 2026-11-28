@@ -32,9 +32,10 @@
                  here; a misreading is still rejected (it is off by O(1)), and
                  the record is flagged so the corpus can tell the two apart.
        A value below 1e-6 proves nothing under a relative test; skipped.
-       Indefinite: D[F, x] - f must vanish (relative 1e-8) at x = 0.31, 0.77,
-       1.43 for each instantiation -- differentiation, independent of
-       NIntegrate entirely.
+       Indefinite: D[F, x] - f must vanish (relative 1e-8) at every point of
+       IntegralTableCheck`Points (src/internal/IntegralTableCheck.m: both
+       signs of x, several periods) where f is real, for each instantiation
+       -- differentiation, independent of NIntegrate entirely.
     6. Reference value N[value, 30] per instantiation.
 
    Output, one tab-separated line per fact (parsed by verify.py):
@@ -48,6 +49,8 @@
    All helpers are gr-prefixed and every local is a Module variable: the
    records' own symbols (f, x, a, ...) live in Global` and must never meet a
    definition made here. *)
+
+LoadModule["IntegralTableCheck.m"];
 
 grIntNames = {"n", "m", "k", "l", "j"};
 grRealPool = {3/8, 5/8, 5/6, 5/4, 7/4, 7/3, 1/5, 3};
@@ -228,15 +231,24 @@ grTryOne[id_, lhsH_, rhsH_, conds_] := Module[
          does not thread over a Sum with a symbolic limit.  h = 10^-15 at 60
          digits leaves ~45 significant digits in the difference and an O(h^2)
          truncation error of ~10^-30. *)
-      xs = {31/100, 77/100, 143/100};
-      err = Quiet[Max[Table[
+      (* the sample points of the table's run-time check: both signs of x
+         and several periods, so a formula valid on one component of the
+         integrand's real domain only (2.621.1 on (0, Pi/2), not on
+         (Pi, 3 Pi/2)) is a MISMATCH.  A point where f is not real is outside
+         the real domain and is skipped; with none left the record is not
+         verified. *)
+      xs = IntegralTableCheck`Points;
+      err = Quiet[DeleteCases[Table[
           Module[{h = 10^-15, xp, xm, x0, fv, dv},
             x0 = N[grXX, 60]; xp = N[grXX + h, 60]; xm = N[grXX - h, 60];
-            dv = grRel[val /. Abs[grU_] :> Sqrt[grU^2], Join[grInst, {var -> xp}]] -
-                 grRel[val /. Abs[grU_] :> Sqrt[grU^2], Join[grInst, {var -> xm}]];
-            dv = dv/(2 h);
-            fv = f /. Join[grInst, {var -> x0}];
-            Abs[dv - fv]/Max[1, Abs[fv]]], {grXX, xs}]]];
+            fv = N[f /. Join[grInst, {var -> x0}], 60];
+            If[! (NumberQ[fv] && Abs[fv] < 10^300 && Abs[Im[fv]] <= 10^-10 Max[1, Abs[fv]]),
+              Missing[],
+              dv = grRel[val /. Abs[grU_] :> Sqrt[grU^2], Join[grInst, {var -> xp}]] -
+                   grRel[val /. Abs[grU_] :> Sqrt[grU^2], Join[grInst, {var -> xm}]];
+              dv = dv/(2 h);
+              Abs[dv - fv]/Max[1, Abs[fv]]]], {grXX, xs}], Missing[]]];
+      err = If[err === {}, $Failed, Max[err]];
       If[Length[fl] < 3, AppendTo[fl, {grInst, grFF[f /. grInst], grFF[var], "", "",
           grFFHeld[val, grInst], "", grStr[err]}]];
       If[! NumericQ[err], Continue[]];

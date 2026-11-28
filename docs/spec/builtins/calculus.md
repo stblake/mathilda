@@ -4790,9 +4790,26 @@ general algorithm.
   `Log[Abs[u]]` is stored as `Log[u]`, integrand and value alike
   (`tools/gr/logconv.py`).
 - **Self-check**: a definite answer with no free symbols is compared with
-  `NIntegrate` (3 s budget); an antiderivative is differentiated and compared
-  with the integrand at generic parameter values.  A failed check is a
-  decline.
+  `NIntegrate` (3 s budget).  An antiderivative is differentiated and compared
+  with the integrand, at generic parameter values, at sample points on every
+  real component of the integrand's real domain: both signs of `x` and several
+  periods (`|x|` from 0.31 to 27.1), a point where the integrand is not real
+  being outside that domain (`IntegralTableCheck`RealLineQ`,
+  `src/internal/IntegralTableCheck.m`, shared with the CRC table and the
+  verification tools).  A failed check is a decline.  Sampling `0 < x < 1.5`
+  alone had admitted G&R 2.621.1, `Int dx/Sqrt[Sin[2 x]]`, right on
+  `(0, Pi/2)` and wrong on `(Pi, 3 Pi/2)`.
+- **Real-line audit** (`tools/gr/branchaudit.py`, 2026-11-28): every
+  indefinite record, and every definite record with a parameter end (an
+  antiderivative in that end, checked inside the record's own conditions),
+  passes that check.  It found 102 indefinite records whose elliptic amplitude
+  the book writes as `ArcSin[g]` of a radical whose sign was dropped (2.464,
+  2.571–2.621, 5.132–5.133; right on one half-period only), 2.284 (`Sqrt[c^2 ..]`
+  for `c Sqrt[..]`), 2.841.2 (`Log[x + Sqrt[x^2 - a^2]]`, right for `x > a`
+  only), 3.166.10 (even in `u` where the integral is odd) and 3.165.7 (needs
+  `a > 0`).  Each was corrected from first principles, with the derivation in
+  `tools/gr/value_fixes.tsv` / `cond_fixes.tsv`; for example 2.621.1 is now
+  `EllipticF[2 ArcTan[Sqrt[Tan[a x]]], 1/2]/(Sqrt[2] a)`.
 - `GRTable`Count[]` is the number of records loaded so far.
 
 ```
@@ -4827,6 +4844,19 @@ levels, emits `Integrate`CRCTable::depth` and abandons the lookup (a
 decline) rather than running into `$RecursionLimit`.  (Until 2026-11-28 the
 cap counted re-entries into the C stage only, which the table's own
 recursion never makes, so it bounded nothing.)
+
+Every answer is checked before it is returned: its derivative must equal the
+integrand at sample points on every real component of the integrand's real
+domain, both signs of `x` and several periods (`IntegralTableCheck`, the
+check the G&R table runs too).  A disagreement is a decline.  The audit that
+introduced the check (`tools/gr/branchaudit.py crc`, every case of
+`tests/CRCIntegralsCorpus.m`) corrected, from first principles, the rules
+right for `x > 0` only: `ArcSec[x/c]` for the `x^2 - c^2` forms (Formulas
+171, 172, 178, 181, ...; now `ArcTan[Sqrt[x^2 - c^2]/c]`), the `ArcSec`/`ArcCsc`
+integrals (now in `w = Sqrt[1 - 1/(a^2 x^2)]`, with a reduction rule for
+`x^k/w`), Formula 141 (`2 Sqrt[u v]/(k u)`), `1/(x Sqrt[a + b x + c x^2])`
+for `a < 0` (an `ArcTan`), and Formula 422 (`1/Sqrt[a + b Tan[c x]^2]`, wrong
+on every other period).
 
 The table covers the inverse-trig and inverse-hyperbolic families
 (Formulas 427–464 and their `427h`–`464h` analogs) among many others.

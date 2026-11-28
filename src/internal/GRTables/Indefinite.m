@@ -17,7 +17,7 @@ GRTable`Private`add["I|", "GR2.223.3", x^2/Sqrt[(a + b*x)^3], x, None, Hold[((a 
 (* 2.246 p139  *)
 GRTable`Private`add["I|", "GR2.246c", 1/(Sqrt[a + b*x]*(alpha + beta*x)), x, None, Hold[-2*(Sqrt[a + b*x]/(b*(alpha + beta*x)))], {a, alpha, b, beta}, Hold[{(a*beta - b*alpha) == 0}]];
 (* 2.284 p152  *)
-GRTable`Private`add["I|", "GR2.284a", (BB + AA*x)/(Sqrt[a + b*x + c*x^2]*(a + p + b*x + c*x^2)), x, None, Hold[(AA/c)*(ArcTan[Sqrt[(a + b*x + c*x^2)/p]]/Sqrt[p]) + ((2*BB*c - AA*b)/Sqrt[c^2*p*(b^2 - 4*(a + p)*c)])*(-ArcTan[Sqrt[p/(b^2 - 4*(a + p)*c)]*((b + 2*c*x)/Sqrt[a + b*x + c*x^2])])], {a, AA, b, BB, c, p}, Hold[{p*(b^2 - 4*(a + p)*c) > 0, p > 0}]];
+GRTable`Private`add["I|", "GR2.284a", (BB + AA*x)/(Sqrt[a + b*x + c*x^2]*(a + p + b*x + c*x^2)), x, None, Hold[(AA/c)*(ArcTan[Sqrt[(a + b*x + c*x^2)/p]]/Sqrt[p]) + ((2*BB*c - AA*b)/(c*Sqrt[p*(b^2 - 4*(a + p)*c)]))*(-ArcTan[Sqrt[p/(b^2 - 4*(a + p)*c)]*((b + 2*c*x)/Sqrt[a + b*x + c*x^2])])], {a, AA, b, BB, c, p}, Hold[{p*(b^2 - 4*(a + p)*c) > 0, p > 0}]];
 (* 2.325.7 p156  *)
 GRTable`Private`add["I|Exp", "GR2.325.7", E^(a*x^n)/x, x, None, Hold[ExpIntegralEi[a*x^n]/n], {a, n}, Hold[{a != 0, n != 0}]];
 (* 2.325.9 p156  *)
@@ -83,9 +83,9 @@ GRTable`Private`add["I|Cosh", "GR2.464.1a", 1/Sqrt[k^2 + (1 - k^2)*Cosh[x]^2], x
 (* 2.464.1 p183 BY (295.00)(295.10) *)
 GRTable`Private`add["I|Sinh", "GR2.464.1b", 1/Sqrt[1 + (1 - k^2)*Sinh[x]^2], x, None, Hold[EllipticF[ArcSin[Tanh[x]], k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.464.2 p183 BY (295.40)(295.30) *)
-GRTable`Private`add["I|Cosh", "GR2.464.2a", 1/Sqrt[-k^2 + Cosh[x]^2], x, None, Hold[-EllipticF[ArcSin[Cosh[x]^(-1)], k^2]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|Cosh", "GR2.464.2a", 1/Sqrt[-k^2 + Cosh[x]^2], x, None, Hold[-EllipticF[Pi/2 - ArcTan[Sinh[x]], k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.464.2 p183 BY (295.40)(295.30) *)
-GRTable`Private`add["I|Sinh", "GR2.464.2b", 1/Sqrt[1 - k^2 + Sinh[x]^2], x, None, Hold[-EllipticF[ArcSin[Cosh[x]^(-1)], k^2]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|Sinh", "GR2.464.2b", 1/Sqrt[1 - k^2 + Sinh[x]^2], x, None, Hold[-EllipticF[Pi/2 - ArcTan[Sinh[x]], k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.464.3 p184 BY (295.20) *)
 GRTable`Private`add["I|Cosh", "GR2.464.3", 1/Sqrt[1 - (1 - k^2)*Cosh[x]^2], x, None, Hold[EllipticF[ArcSin[Tanh[x]/k], k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.464.4 p184 BY (296.50) *)
@@ -99,19 +99,19 @@ GRTable`Private`add["I|Sinh", "GR2.464.7", (1 - Sinh[2*a*x])^2/(Sqrt[Sinh[2*a*x]
 (* 2.464.8 p184 BY (296.54) *)
 GRTable`Private`add["I|Sinh", "GR2.464.8", Sqrt[Sinh[2*a*x]]/(1 + Sinh[2*a*x])^2, x, None, Hold[(EllipticF[ArcCos[(1 - Sinh[2*a*x])/(1 + Sinh[2*a*x])], ((Sqrt[2])^(-1))^2] - EllipticE[ArcCos[(1 - Sinh[2*a*x])/(1 + Sinh[2*a*x])], ((Sqrt[2])^(-1))^2])/(4*a)], {a}, Hold[{a > 0}]];
 (* 2.464.9 p184 BY (296.00) *)
-GRTable`Private`add["I|Cosh", "GR2.464.9", 1/Sqrt[Cosh[2*a*x]], x, None, Hold[EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2]/(a*Sqrt[2])], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh", "GR2.464.9", 1/Sqrt[Cosh[2*a*x]], x, None, Hold[EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2]/(a*Sqrt[2])], {a}, Hold[{}]];
 (* 2.464.10 p184 BY (296.03) *)
-GRTable`Private`add["I|Cosh", "GR2.464.10", Sqrt[Cosh[2*a*x]], x, None, Hold[(EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2]) + Sinh[2*a*x]/(a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh", "GR2.464.10", Sqrt[Cosh[2*a*x]], x, None, Hold[(EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2]) + Sinh[2*a*x]/(a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
 (* 2.464.11 p184 BY (296.04) *)
-GRTable`Private`add["I|Cosh", "GR2.464.11", 1/Sqrt[Cosh[2*a*x]^3], x, None, Hold[(2*EllipticE[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh", "GR2.464.11", 1/Sqrt[Cosh[2*a*x]^3], x, None, Hold[(2*EllipticE[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{}]];
 (* 2.464.12 p184 BY (296.04) *)
-GRTable`Private`add["I|Cosh", "GR2.464.12", 1/Sqrt[Cosh[2*a*x]^5], x, None, Hold[EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2]/(3*Sqrt[2]*a) + Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh", "GR2.464.12", 1/Sqrt[Cosh[2*a*x]^5], x, None, Hold[EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2]/(3*Sqrt[2]*a) + Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
 (* 2.464.13 p184 BY (296.07) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.13", Sinh[2*a*x]^2/Sqrt[Cosh[2*a*x]], x, None, Hold[((-Sqrt[2])/(3*a))*EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2] + (Sinh[2*a*x]*Sqrt[Cosh[2*a*x]])/(3*a)], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.13", Sinh[2*a*x]^2/Sqrt[Cosh[2*a*x]], x, None, Hold[((-Sqrt[2])/(3*a))*EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] + (Sinh[2*a*x]*Sqrt[Cosh[2*a*x]])/(3*a)], {a}, Hold[{}]];
 (* 2.464.14 p184 BY (296.05) *)
-GRTable`Private`add["I|Cosh,Tanh", "GR2.464.14", Tanh[2*a*x]^2/Sqrt[Cosh[2*a*x]], x, None, Hold[(Sqrt[2]/(3*a))*EllipticF[ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], ((Sqrt[2])^(-1))^2] - Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
+GRTable`Private`add["I|Cosh,Tanh", "GR2.464.14", Tanh[2*a*x]^2/Sqrt[Cosh[2*a*x]], x, None, Hold[(Sqrt[2]/(3*a))*EllipticF[ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], ((Sqrt[2])^(-1))^2] - Tanh[2*a*x]/(3*a*Sqrt[Cosh[2*a*x]])], {a}, Hold[{}]];
 (* 2.464.15 p184 BY (296.02) *)
-GRTable`Private`add["I|Cosh", "GR2.464.15", Sqrt[Cosh[2*a*x]]/(p^2 + (1 - p^2)*Cosh[2*a*x]), x, None, Hold[EllipticPi[p^2, ArcSin[Sqrt[(Cosh[2*a*x] - 1)/Cosh[2*a*x]]], 1/2]/(a*Sqrt[2])], {a, p}, Hold[{}]];
+GRTable`Private`add["I|Cosh", "GR2.464.15", Sqrt[Cosh[2*a*x]]/(p^2 + (1 - p^2)*Cosh[2*a*x]), x, None, Hold[EllipticPi[p^2, ArcSin[Sqrt[2]*(Sinh[a*x]/Sqrt[Cosh[2*a*x]])], 1/2]/(a*Sqrt[2])], {a, p}, Hold[{}]];
 (* 2.464.16 p184 BY (298.00) *)
 GRTable`Private`add["I|Sinh", "GR2.464.16", 1/Sqrt[a + b*Sinh[x]], x, None, Hold[EllipticF[ArcCos[(Sqrt[a^2 + b^2] - a - b*Sinh[x])/(Sqrt[a^2 + b^2] + a + b*Sinh[x])], (Sqrt[(a + Sqrt[a^2 + b^2])/(2*Sqrt[a^2 + b^2])])^2]/(a^2 + b^2)^(1/4)], {a, b}, Hold[{a > 0, b > 0}]];
 (* 2.464.17 p185 BY (298.02) *)
@@ -143,41 +143,41 @@ GRTable`Private`add["I|Cosh", "GR2.464.30", 1/((1 + Cosh[x])^2*Sqrt[a + b*Cosh[x
 (* 2.464.31 p186 BY (297.27) *)
 GRTable`Private`add["I|Cosh", "GR2.464.31", (1 + Cosh[x])/(Sqrt[a + b*Cosh[x]]*(1 + p^2 + (1 - p^2)*Cosh[x])), x, None, Hold[(2/Sqrt[a + b])*EllipticPi[p^2, ArcSin[Tanh[x/2]], (Sqrt[(a - b)/(a + b)])^2]], {a, b, p}, Hold[{a > b > 0}]];
 (* 2.464.41 p187 BY (297.00) *)
-GRTable`Private`add["I|Cosh", "GR2.464.41", 1/Sqrt[-a + b*Cosh[x]], x, None, Hold[Sqrt[2/b]*EllipticF[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.41", 1/Sqrt[-a + b*Cosh[x]], x, None, Hold[Sqrt[2/b]*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.42 p187 BY (297.05) *)
-GRTable`Private`add["I|Cosh", "GR2.464.42", Sqrt[-a + b*Cosh[x]], x, None, Hold[(b - a)*Sqrt[2/b]*EllipticF[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2] - 2*Sqrt[2*b]*EllipticE[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2] + 2*b*(Sinh[x]/Sqrt[b*Cosh[x] - a])], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.42", Sqrt[-a + b*Cosh[x]], x, None, Hold[(b - a)*Sqrt[2/b]*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - 2*Sqrt[2*b]*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] + 2*b*(Sinh[x]/Sqrt[b*Cosh[x] - a])], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.43 p187 BY (297.06) *)
-GRTable`Private`add["I|Cosh", "GR2.464.43", 1/(-a + b*Cosh[x])^(3/2), x, None, Hold[(Sqrt[2/b]*(2*b*EllipticE[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2] - (b - a)*EllipticF[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]))/(b^2 - a^2)], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.43", 1/(-a + b*Cosh[x])^(3/2), x, None, Hold[(Sqrt[2/b]*(2*b*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - (b - a)*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]))/(b^2 - a^2)], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.44 p187 BY (297.06) *)
-GRTable`Private`add["I|Cosh", "GR2.464.44", 1/(-a + b*Cosh[x])^(5/2), x, None, Hold[(Sqrt[2/b]*((b - 3*a)*(b - a)*EllipticF[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]))/(3*(b^2 - a^2)^2) + 2*(b/(3*(b^2 - a^2)))*(Sinh[x]/(b*Cosh[x] - a)^(3/2))], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.44", 1/(-a + b*Cosh[x])^(5/2), x, None, Hold[(Sqrt[2/b]*((b - 3*a)*(b - a)*EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]))/(3*(b^2 - a^2)^2) + 2*(b/(3*(b^2 - a^2)))*(Sinh[x]/(b*Cosh[x] - a)^(3/2))], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.45 p187 BY (297.03) *)
-GRTable`Private`add["I|Cosh", "GR2.464.45", Cosh[x]/Sqrt[-a + b*Cosh[x]], x, None, Hold[Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]) + 2*(Sinh[x]/Sqrt[b*Cosh[x] - a])], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.45", Cosh[x]/Sqrt[-a + b*Cosh[x]], x, None, Hold[Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]) + 2*(Sinh[x]/Sqrt[b*Cosh[x] - a])], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.46 p187 BY (297.01) *)
-GRTable`Private`add["I|Cosh", "GR2.464.46", (1 + Cosh[x])/(-a + b*Cosh[x])^(3/2), x, None, Hold[(2/(b - a))*Sqrt[2/b]*EllipticE[ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.46", (1 + Cosh[x])/(-a + b*Cosh[x])^(3/2), x, None, Hold[(2/(b - a))*Sqrt[2/b]*EllipticE[ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.47 p187 BY (297.02) *)
-GRTable`Private`add["I|Cosh", "GR2.464.47", Sqrt[-a + b*Cosh[x]]/(-a + b*p^2 + b*(1 - p^2)*Cosh[x]), x, None, Hold[Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[b*((Cosh[x] - 1)/(b*Cosh[x] - a))]], (Sqrt[(a + b)/(2*b)])^2]], {a, b, p}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.47", Sqrt[-a + b*Cosh[x]]/(-a + b*p^2 + b*(1 - p^2)*Cosh[x]), x, None, Hold[Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[2*b]*(Sinh[x/2]/Sqrt[b*Cosh[x] - a])], (Sqrt[(a + b)/(2*b)])^2]], {a, b, p}, Hold[{b > a > 0}]];
 (* 2.464.48 p187 BY (297.75) *)
-GRTable`Private`add["I|Cosh", "GR2.464.48", 1/Sqrt[-a + b*Cosh[x]], x, None, Hold[(2/Sqrt[a + b])*EllipticF[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.48", 1/Sqrt[-a + b*Cosh[x]], x, None, Hold[(2/Sqrt[a + b])*EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.49 p187 BY (297.79) *)
-GRTable`Private`add["I|Cosh", "GR2.464.49", Sqrt[-a + b*Cosh[x]], x, None, Hold[-2*Sqrt[a + b]*EllipticE[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2] + 2*Coth[x/2]*Sqrt[b*Cosh[x] - a]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.49", Sqrt[-a + b*Cosh[x]], x, None, Hold[-2*Sqrt[a + b]*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] + 2*Coth[x/2]*Sqrt[b*Cosh[x] - a]], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.50 p187 BY (297.76) *)
-GRTable`Private`add["I|Cosh,Coth", "GR2.464.50", Coth[x/2]^2/Sqrt[-a + b*Cosh[x]], x, None, Hold[2*(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh,Coth", "GR2.464.50", Coth[x/2]^2/Sqrt[-a + b*Cosh[x]], x, None, Hold[2*(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.51 p187 BY (297.77) *)
-GRTable`Private`add["I|Cosh", "GR2.464.51", Sqrt[-a + b*Cosh[x]]/(-1 + Cosh[x]), x, None, Hold[Sqrt[a + b]*(EllipticF[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2])], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.51", Sqrt[-a + b*Cosh[x]]/(-1 + Cosh[x]), x, None, Hold[Sqrt[a + b]*(EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2])], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.52 p187 BY (297.78) *)
-GRTable`Private`add["I|Cosh", "GR2.464.52", 1/((-1 + Cosh[x])*Sqrt[-a + b*Cosh[x]]), x, None, Hold[(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2] - EllipticF[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.52", 1/((-1 + Cosh[x])*Sqrt[-a + b*Cosh[x]]), x, None, Hold[(Sqrt[a + b]/(a - b))*EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b]], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.54 p187 BY (297.80) *)
-GRTable`Private`add["I|Cosh", "GR2.464.54", 1/((1 + Cosh[x])*Sqrt[-a + b*Cosh[x]]), x, None, Hold[(EllipticF[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[(b*Cosh[x] - a)/(b*(Cosh[x] - 1))]], (Sqrt[2*(b/(a + b))])^2])/Sqrt[a + b] + 2*(Sqrt[b*Cosh[x] - a]/((a + b)*Sinh[x]))], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cosh", "GR2.464.54", 1/((1 + Cosh[x])*Sqrt[-a + b*Cosh[x]]), x, None, Hold[(EllipticF[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2] - EllipticE[ArcSin[Sqrt[b*Cosh[x] - a]/(Sqrt[2*b]*Sinh[x/2])], (Sqrt[2*(b/(a + b))])^2])/Sqrt[a + b] + 2*(Sqrt[b*Cosh[x] - a]/((a + b)*Sinh[x]))], {a, b}, Hold[{a > b > 0}]];
 (* 2.464.56 p188 BY (299.00) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.56", 1/Sqrt[b*Cosh[x] + a*Sinh[x]], x, None, Hold[(4/(b^2 - a^2))^(1/4)*EllipticF[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2]], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.56", 1/Sqrt[b*Cosh[x] + a*Sinh[x]], x, None, Hold[(4/(b^2 - a^2))^(1/4)*EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.57 p188 BY (299.02) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.57", Sqrt[b*Cosh[x] + a*Sinh[x]], x, None, Hold[(4*(b^2 - a^2))^(1/4)*(EllipticF[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2]) + 2*((a*Cosh[x] + b*Sinh[x])/Sqrt[a*Sinh[x] + b*Cosh[x]])], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.57", Sqrt[b*Cosh[x] + a*Sinh[x]], x, None, Hold[(4*(b^2 - a^2))^(1/4)*(EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]) + 2*((a*Cosh[x] + b*Sinh[x])/Sqrt[a*Sinh[x] + b*Cosh[x]])], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.58 p188 BY (299.03) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.58", 1/(b*Cosh[x] + a*Sinh[x])^(3/2), x, None, Hold[(4/(b^2 - a^2)^3)^(1/4)*(2*EllipticE[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2])], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.58", 1/(b*Cosh[x] + a*Sinh[x])^(3/2), x, None, Hold[(4/(b^2 - a^2)^3)^(1/4)*(2*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2] - EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2])], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.59 p188 BY (299.03) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.59", 1/(b*Cosh[x] + a*Sinh[x])^(5/2), x, None, Hold[((4/(b^2 - a^2)^5)^(1/4)*EllipticF[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2])/3 + (2/(3*(b^2 - a^2)))*((a*Cosh[x] + b*Sinh[x])/(a*Sinh[x] + b*Cosh[x])^(3/2))], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.59", 1/(b*Cosh[x] + a*Sinh[x])^(5/2), x, None, Hold[((4/(b^2 - a^2)^5)^(1/4)*EllipticF[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2])/3 + (2/(3*(b^2 - a^2)))*((a*Cosh[x] + b*Sinh[x])/(a*Sinh[x] + b*Cosh[x])^(3/2))], {a, b}, Hold[{b > a > 0}]];
 (* 2.464.60 p188 BY (299.01) *)
-GRTable`Private`add["I|Cosh,Sinh", "GR2.464.60", (Sqrt[-a^2 + b^2] + b*Cosh[x] + a*Sinh[x])/(b*Cosh[x] + a*Sinh[x])^(3/2), x, None, Hold[2*(4/(b^2 - a^2))^(1/4)*EllipticE[ArcCos[(b^2 - a^2)^(1/4)/Sqrt[a*Sinh[x] + b*Cosh[x]]], ((Sqrt[2])^(-1))^2]], {a, b}, Hold[{b > a > 0}]];
+GRTable`Private`add["I|Cosh,Sinh", "GR2.464.60", (Sqrt[-a^2 + b^2] + b*Cosh[x] + a*Sinh[x])/(b*Cosh[x] + a*Sinh[x])^(3/2), x, None, Hold[2*(4/(b^2 - a^2))^(1/4)*EllipticE[ArcTan[(a*Cosh[x] + b*Sinh[x])/((b^2 - a^2)^(1/4)*Sqrt[Sqrt[b^2 - a^2] + b*Cosh[x] + a*Sinh[x]])], ((Sqrt[2])^(-1))^2]], {a, b}, Hold[{b > a > 0}]];
 (* 2.476.1a p192  *)
 GRTable`Private`add["I|Sinh", "GR2.476.1a", Sinh[k*x]/(a + b*x), x, None, Hold[(Cosh[k*(a/b)]*SinhIntegral[(k/b)*(a + b*x)] - Sinh[k*(a/b)]*CoshIntegral[(k/b)*(a + b*x)])/b], {a, b, k}, Hold[{}]];
 (* 2.476.1b p192  *)
@@ -259,67 +259,67 @@ GRTable`Private`add["I|Sin", "GR2.549.3", Sin[c + 2*b*x + a*x^2], x, None, Hold[
 (* 2.549.4 p220  *)
 GRTable`Private`add["I|Cos", "GR2.549.4", Cos[c + 2*b*x + a*x^2], x, None, Hold[Sqrt[Pi/(2*a)]*(Cos[(a*c - b^2)/a]*FresnelC[Sqrt[2/Pi]*((a*x + b)/Sqrt[a])] - Sin[(a*c - b^2)/a]*FresnelS[Sqrt[2/Pi]*((a*x + b)/Sqrt[a])])], {a, b, c}, Hold[{a > 0}]];
 (* 2.571.1 p228 BY (288.00) *)
-GRTable`Private`add["I|Sin", "GR2.571.1a", 1/Sqrt[a + b*Sin[x]], x, None, Hold[(-2/Sqrt[a + b])*EllipticF[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Sin", "GR2.571.1a", 1/Sqrt[a + b*Sin[x]], x, None, Hold[(-2/Sqrt[a + b])*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.1 p228 BY (288.50) *)
-GRTable`Private`add["I|Sin", "GR2.571.1b", 1/Sqrt[a + b*Sin[x]], x, None, Hold[(-Sqrt[2/b])*EllipticF[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin", "GR2.571.1b", 1/Sqrt[a + b*Sin[x]], x, None, Hold[(-Sqrt[2/b])*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{0 < Abs[a] < b}]];
 (* 2.571.2 p228 BY (288.03) *)
-GRTable`Private`add["I|Sin", "GR2.571.2a", Sin[x]/Sqrt[a + b*Sin[x]], x, None, Hold[2*(a/(b*Sqrt[a + b]))*EllipticF[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - 2*(Sqrt[a + b]/b)*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Sin", "GR2.571.2a", Sin[x]/Sqrt[a + b*Sin[x]], x, None, Hold[2*(a/(b*Sqrt[a + b]))*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 2*(Sqrt[a + b]/b)*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.2 p228 BY (288.54) *)
-GRTable`Private`add["I|Sin", "GR2.571.2b", Sin[x]/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin", "GR2.571.2b", Sin[x]/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] - 2*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{0 < Abs[a] < b}]];
 (* 2.571.3 p228 BY (288.03, 288.54) *)
-GRTable`Private`add["I|Sin", "GR2.571.3a", Sin[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[4*a*(Sqrt[a + b]/(3*b^2))*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - 2*((2*a^2 + b^2)/(3*b^2*Sqrt[a + b]))*EllipticF[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Sin", "GR2.571.3a", Sin[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[4*a*(Sqrt[a + b]/(3*b^2))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 2*((2*a^2 + b^2)/(3*b^2*Sqrt[a + b]))*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.3 p228 BY (288.03, 288.54) *)
-GRTable`Private`add["I|Sin", "GR2.571.3b", Sin[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(4*(a/(3*b))*EllipticE[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] - ((2*a + b)/(3*b))*EllipticF[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]) - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin", "GR2.571.3b", Sin[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(4*(a/(3*b))*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] - ((2*a + b)/(3*b))*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) - (2/(3*b))*Cos[x]*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < Abs[a] < b}]];
 (* 2.571.4 p228 BY (289.00) *)
 GRTable`Private`add["I|Cos", "GR2.571.4a", 1/Sqrt[a + b*Cos[x]], x, None, Hold[(2/Sqrt[a + b])*EllipticF[x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.4 p228 BY (289.00) *)
-GRTable`Private`add["I|Cos", "GR2.571.4b", 1/Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*EllipticF[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b >= Abs[a] > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.4b", 1/Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2]], {a, b}, Hold[{b >= Abs[a] > 0}]];
 (* 2.571.5 p228 BY (291.00) *)
-GRTable`Private`add["I|Cos", "GR2.571.5", 1/Sqrt[a - b*Cos[x]], x, None, Hold[(2/Sqrt[a + b])*EllipticF[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.5", 1/Sqrt[a - b*Cos[x]], x, None, Hold[(2/Sqrt[a + b])*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.6 p229 BY (289.03) *)
 GRTable`Private`add["I|Cos", "GR2.571.6a", Cos[x]/Sqrt[a + b*Cos[x]], x, None, Hold[(2/(b*Sqrt[a + b]))*((a + b)*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2] - a*EllipticF[x/2, (Sqrt[2*(b/(a + b))])^2])], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.6 p229 BY (290.04) *)
-GRTable`Private`add["I|Cos", "GR2.571.6b", Cos[x]/Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*(2*EllipticE[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] - EllipticF[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{b > Abs[a] > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.6b", Cos[x]/Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*(2*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] - EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{b > Abs[a] > 0}]];
 (* 2.571.7 p229 BY (291.03) *)
-GRTable`Private`add["I|Cos", "GR2.571.7", Cos[x]/Sqrt[a - b*Cos[x]], x, None, Hold[(2/(b*Sqrt[a + b]))*((b - a)*EllipticPi[2*(b/(a + b)), ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], 2*(b/(a + b))] + a*EllipticF[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2])], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.7", Cos[x]/Sqrt[a - b*Cos[x]], x, None, Hold[(2/(b*Sqrt[a + b]))*((b - a)*EllipticPi[2*(b/(a + b)), x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], 2*(b/(a + b))] + a*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2])], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.8 p229 BY (289.03) *)
 GRTable`Private`add["I|Cos", "GR2.571.8a", Cos[x]^2/Sqrt[a + b*Cos[x]], x, None, Hold[(2/(3*b^2*Sqrt[a + b]))*((2*a^2 + b^2)*EllipticF[x/2, (Sqrt[2*(b/(a + b))])^2] - 2*a*(a + b)*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2]) + (2/(3*b))*Sin[x]*Sqrt[a + b*Cos[x]]], {a, b}, Hold[{a > b > 0}]];
 (* 2.571.8 p229 BY (290.04) *)
-GRTable`Private`add["I|Cos", "GR2.571.8b", Cos[x]^2/Sqrt[a + b*Cos[x]], x, None, Hold[(Sqrt[2/b]*((2*a + b)*EllipticF[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] - 4*a*EllipticE[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]))/(3*b) + (2/(3*b))*Sin[x]*Sqrt[a + b*Cos[x]]], {a, b}, Hold[{b >= Abs[a] > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.8b", Cos[x]^2/Sqrt[a + b*Cos[x]], x, None, Hold[(Sqrt[2/b]*((2*a + b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] - 4*a*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2]))/(3*b) + (2/(3*b))*Sin[x]*Sqrt[a + b*Cos[x]]], {a, b}, Hold[{b >= Abs[a] > 0}]];
 (* 2.571.9 p229 BY (291.04)a *)
-GRTable`Private`add["I|Cos", "GR2.571.9", Cos[x]^2/Sqrt[a - b*Cos[x]], x, None, Hold[(2/(3*b^2*Sqrt[a + b]))*((2*a^2 + b^2)*EllipticF[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2] - 2*a*(a + b)*EllipticE[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2]) + (2/(3*b))*Sin[x]*((a + b*Cos[x])/Sqrt[a - b*Cos[x]])], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cos", "GR2.571.9", Cos[x]^2/Sqrt[a - b*Cos[x]], x, None, Hold[(2/(3*b^2*Sqrt[a + b]))*((2*a^2 + b^2)*EllipticF[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2] - 2*a*(a + b)*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]) + (2/(3*b))*Sin[x]*((a + b*Cos[x])/Sqrt[a - b*Cos[x]])], {a, b}, Hold[{a > b > 0}]];
 (* 2.572 p229 BY (288.08) *)
-GRTable`Private`add["I|Sin,Tan", "GR2.572a", Tan[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[EllipticF[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b] + (a/((a - b)*Sqrt[a + b]))*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < b < a}]];
+GRTable`Private`add["I|Sin,Tan", "GR2.572a", Tan[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]/Sqrt[a + b] + (a/((a - b)*Sqrt[a + b]))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < b < a}]];
 (* 2.572 p229 BY (288.58) *)
-GRTable`Private`add["I|Sin,Tan", "GR2.572b", Tan[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(((2*a + b)/(2*(a + b)))*EllipticF[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] + a*(b/(a^2 - b^2))*EllipticE[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]) - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin,Tan", "GR2.572b", Tan[x]^2/Sqrt[a + b*Sin[x]], x, None, Hold[Sqrt[2/b]*(((2*a + b)/(2*(a + b)))*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] + a*(b/(a^2 - b^2))*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) - ((b - a*Sin[x])/((a^2 - b^2)*Cos[x]))*Sqrt[a + b*Sin[x]]], {a, b}, Hold[{0 < Abs[a] < b}]];
 (* 2.573.1 p229 BY (288.07) *)
-GRTable`Private`add["I|Sin", "GR2.573.1", (1 - Sin[x])/((1 + Sin[x])*Sqrt[a + b*Sin[x]]), x, None, Hold[(2/(a - b))*(Sqrt[a + b]*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - Tan[Pi/4 - x/2]*Sqrt[a + b*Sin[x]])], {a, b}, Hold[{0 < b < a}]];
+GRTable`Private`add["I|Sin", "GR2.573.1", (1 - Sin[x])/((1 + Sin[x])*Sqrt[a + b*Sin[x]]), x, None, Hold[(2/(a - b))*(Sqrt[a + b]*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - Tan[Pi/4 - x/2]*Sqrt[a + b*Sin[x]])], {a, b}, Hold[{0 < b < a}]];
 (* 2.573.2 p230 BY (289.07) *)
 GRTable`Private`add["I|Cos", "GR2.573.2", (1 - Cos[x])/((1 + Cos[x])*Sqrt[a + b*Cos[x]]), x, None, Hold[(2/(a - b))*Tan[x/2]*Sqrt[a + b*Cos[x]] - 2*(Sqrt[a + b]/(a - b))*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.574.2 p230 BY (288.52) *)
-GRTable`Private`add["I|Sin", "GR2.574.2", 1/(Sqrt[a + b*Sin[x]]*(a + b - b*p^2 + b*p^2*Sin[x])), x, None, Hold[(-(a + b)^(-1))*Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (a + b)/(2*b)]], {a, b, p}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin", "GR2.574.2", 1/(Sqrt[a + b*Sin[x]]*(a + b - b*p^2 + b*p^2*Sin[x])), x, None, Hold[(-(a + b)^(-1))*Sqrt[2/b]*EllipticPi[p^2, ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (a + b)/(2*b)]], {a, b, p}, Hold[{0 < Abs[a] < b}]];
 (* 2.574.3 p230 BY (289.02) *)
 GRTable`Private`add["I|Cos", "GR2.574.3", 1/(Sqrt[a + b*Cos[x]]*(2 - p^2 + p^2*Cos[x])), x, None, Hold[EllipticPi[p^2, x/2, 2*(b/(a + b))]/Sqrt[a + b]], {a, b, p}, Hold[{a > b > 0}]];
 (* 2.574.4 p230 BY (290.02) *)
-GRTable`Private`add["I|Cos", "GR2.574.4", 1/(Sqrt[a + b*Cos[x]]*(a + b - b*p^2 + b*p^2*Cos[x])), x, None, Hold[(Sqrt[2]/((a + b)*Sqrt[b]))*EllipticPi[p^2, ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (a + b)/(2*b)]], {a, b, p}, Hold[{b >= Abs[a] > 0}]];
+GRTable`Private`add["I|Cos", "GR2.574.4", 1/(Sqrt[a + b*Cos[x]]*(a + b - b*p^2 + b*p^2*Cos[x])), x, None, Hold[(Sqrt[2]/((a + b)*Sqrt[b]))*EllipticPi[p^2, ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (a + b)/(2*b)]], {a, b, p}, Hold[{b >= Abs[a] > 0}]];
 (* 2.575.1 p230 BY (288.05) *)
-GRTable`Private`add["I|Sin", "GR2.575.1a", 1/Sqrt[(a + b*Sin[x])^3], x, None, Hold[2*b*(Cos[x]/((a^2 - b^2)*Sqrt[a + b*Sin[x]])) - (2/((a - b)*Sqrt[a + b]))*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{0 < b < a}]];
+GRTable`Private`add["I|Sin", "GR2.575.1a", 1/Sqrt[(a + b*Sin[x])^3], x, None, Hold[2*b*(Cos[x]/((a^2 - b^2)*Sqrt[a + b*Sin[x]])) - (2/((a - b)*Sqrt[a + b]))*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{0 < b < a}]];
 (* 2.575.2 p231 BY (288.05) *)
-GRTable`Private`add["I|Sin", "GR2.575.2a", 1/Sqrt[(a + b*Sin[x])^5], x, None, Hold[(2/(3*(a^2 - b^2)^2*Sqrt[a + b]))*((a^2 - b^2)*EllipticF[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2] - 4*a*(a + b)*EllipticE[ArcSin[Sqrt[(1 - Sin[x])/2]], (Sqrt[2*(b/(a + b))])^2]) + 2*b*((5*a^2 - b^2 + 4*a*b*Sin[x])/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]], {a, b}, Hold[{0 < b < a}]];
+GRTable`Private`add["I|Sin", "GR2.575.2a", 1/Sqrt[(a + b*Sin[x])^5], x, None, Hold[(2/(3*(a^2 - b^2)^2*Sqrt[a + b]))*((a^2 - b^2)*EllipticF[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2] - 4*a*(a + b)*EllipticE[Pi/4 - x/2, (Sqrt[2*(b/(a + b))])^2]) + 2*b*((5*a^2 - b^2 + 4*a*b*Sin[x])/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]], {a, b}, Hold[{0 < b < a}]];
 (* 2.575.2 p231 BY (288.56) *)
-GRTable`Private`add["I|Sin", "GR2.575.2b", 1/Sqrt[(a + b*Sin[x])^5], x, None, Hold[(-(3*(a^2 - b^2)^2)^(-1))*Sqrt[2/b]*((3*a - b)*(a - b)*EllipticF[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[b*((1 - Sin[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2]) + 2*b*((a^2 - b^2 + 4*a*(a + b*Sin[x]))/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]], {a, b}, Hold[{0 < Abs[a] < b}]];
+GRTable`Private`add["I|Sin", "GR2.575.2b", 1/Sqrt[(a + b*Sin[x])^5], x, None, Hold[(-(3*(a^2 - b^2)^2)^(-1))*Sqrt[2/b]*((3*a - b)*(a - b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2] + 8*a*b*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Cos[x]/Sqrt[1 + Sin[x]])], (Sqrt[(a + b)/(2*b)])^2]) + 2*b*((a^2 - b^2 + 4*a*(a + b*Sin[x]))/(3*(a^2 - b^2)^2*Sqrt[(a + b*Sin[x])^3]))*Cos[x]], {a, b}, Hold[{0 < Abs[a] < b}]];
 (* 2.575.3 p231 BY (289.05) *)
 GRTable`Private`add["I|Cos", "GR2.575.3a", 1/Sqrt[(a + b*Cos[x])^3], x, None, Hold[(2/((a - b)*Sqrt[a + b]))*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2] - 2*(b/(a^2 - b^2))*(Sin[x]/Sqrt[a + b*Cos[x]])], {a, b}, Hold[{a > b > 0}]];
 (* 2.575.4 p231 (291.01) *)
-GRTable`Private`add["I|Cos", "GR2.575.4", 1/Sqrt[(a - b*Cos[x])^3], x, None, Hold[(2/((a - b)*Sqrt[a + b]))*EllipticE[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cos", "GR2.575.4", 1/Sqrt[(a - b*Cos[x])^3], x, None, Hold[(2/((a - b)*Sqrt[a + b]))*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.575.5 p232 BY (289.05) *)
 GRTable`Private`add["I|Cos", "GR2.575.5a", 1/Sqrt[(a + b*Cos[x])^5], x, None, Hold[2*(Sqrt[a + b]/(3*(a^2 - b^2)^2))*(4*a*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2] - (a - b)*EllipticF[x/2, (Sqrt[2*(b/(a + b))])^2]) - 2*(b/(3*(a^2 - b^2)^2))*((5*a^2 - b^2 + 4*a*b*Cos[x])/Sqrt[(a + b*Cos[x])^3])*Sin[x]], {a, b}, Hold[{a > b > 0}]];
 (* 2.576.1 p232 BY (289.01) *)
 GRTable`Private`add["I|Cos", "GR2.576.1a", Sqrt[a + b*Cos[x]], x, None, Hold[2*Sqrt[a + b]*EllipticE[x/2, (Sqrt[2*(b/(a + b))])^2]], {a, b}, Hold[{a > b > 0}]];
 (* 2.576.1 p232 BY (290.03) *)
-GRTable`Private`add["I|Cos", "GR2.576.1b", Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*((a - b)*EllipticF[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2] + 2*b*EllipticE[ArcSin[Sqrt[b*((1 - Cos[x])/(a + b))]], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{b >= Abs[a] > 0}]];
+GRTable`Private`add["I|Cos", "GR2.576.1b", Sqrt[a + b*Cos[x]], x, None, Hold[Sqrt[2/b]*((a - b)*EllipticF[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2] + 2*b*EllipticE[ArcSin[Sqrt[b/(a + b)]*(Sin[x]/Sqrt[1 + Cos[x]])], (Sqrt[(a + b)/(2*b)])^2])], {a, b}, Hold[{b >= Abs[a] > 0}]];
 (* 2.576.2 p232 BY (291.05) *)
-GRTable`Private`add["I|Cos", "GR2.576.2", Sqrt[a - b*Cos[x]], x, None, Hold[2*Sqrt[a + b]*EllipticE[ArcSin[Sqrt[(a + b)*((1 - Cos[x])/(2*(a - b*Cos[x])))]], (Sqrt[2*(b/(a + b))])^2] - 2*b*(Sin[x]/Sqrt[a - b*Cos[x]])], {a, b}, Hold[{a > b > 0}]];
+GRTable`Private`add["I|Cos", "GR2.576.2", Sqrt[a - b*Cos[x]], x, None, Hold[2*Sqrt[a + b]*EllipticE[x/2 + ArcTan[(Sqrt[(a + b)/(a - b)] - 1)*(Sin[x]/((1 + Sqrt[(a + b)/(a - b)]) + (1 - Sqrt[(a + b)/(a - b)])*Cos[x]))], (Sqrt[2*(b/(a + b))])^2] - 2*b*(Sin[x]/Sqrt[a - b*Cos[x]])], {a, b}, Hold[{a > b > 0}]];
 (* 2.583.1 p234  *)
 GRTable`Private`add["I|Sin", "GR2.583.1", Sqrt[1 - k^2*Sin[x]^2], x, None, Hold[EllipticE[x, k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.583.4 p235  *)
@@ -589,103 +589,103 @@ GRTable`Private`add["I|Cos,Sin", "GR2.593.4", 1/((b + Cos[x]^2)*Sqrt[1 - k^2*Sin
 (* 2.594.4 p251  *)
 GRTable`Private`add["I|Sin,Tan", "GR2.594.4", 1/(Sqrt[1 - k^2*Sin[x]^2]*(c + Tan[x]^2)), x, None, Hold[EllipticF[x, k^2]/(c - 1) + EllipticPi[(c - 1)/c, x, k^2]/(c*(1 - c))], {c, k}, Hold[{0 < k < 1, c > 0, c != 1}]];
 (* 2.595.1 p251 BY (283.00) *)
-GRTable`Private`add["I|Sin", "GR2.595.1", 1/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]/p], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.595.1", 1/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p], {p}, Hold[{p^2 > 1}]];
 (* 2.595.2 p251 BY (283.03) *)
-GRTable`Private`add["I|Sin", "GR2.595.2", Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[p*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.595.2", Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
 (* 2.595.3 p251 BY (283.02) *)
-GRTable`Private`add["I|Sin", "GR2.595.3", 1/(Sqrt[1 - p^2*Sin[x]^2]*(1 - r^2*Sin[x]^2)), x, None, Hold[EllipticPi[r^2/p^2, ArcSin[p*Sin[x]], (p^2)^(-1)]/p], {p, r}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.595.3", 1/(Sqrt[1 - p^2*Sin[x]^2]*(1 - r^2*Sin[x]^2)), x, None, Hold[EllipticPi[r^2/p^2, ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^2)^(-1)]/p], {p, r}, Hold[{p^2 > 1}]];
 (* 2.596.1a p252  *)
-GRTable`Private`add["I|Cos,Sin", "GR2.596.1a", Cos[x]^4/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) + ((4*p^2 - 2)/(3*p^4))*(p*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]) + (((2 - 5*p^2 + 3*p^4)/(3*p^4))*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2])/p], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.596.1a", Cos[x]^4/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) + ((4*p^2 - 2)/(3*p^4))*(p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) + (((2 - 5*p^2 + 3*p^4)/(3*p^4))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2])/p], {p}, Hold[{p^2 > 1}]];
 (* 2.596.1b p252  *)
-GRTable`Private`add["I|Cos,Sin", "GR2.596.1b", Cos[x]^4/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) - ((p^2 - 1)/(3*p^3))*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2] + ((4*p^2 - 2)/(3*p^3))*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.596.1b", Cos[x]^4/Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Sin[x]*Cos[x]*(Sqrt[1 - p^2*Sin[x]^2]/(3*p^2)) - ((p^2 - 1)/(3*p^3))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] + ((4*p^2 - 2)/(3*p^3))*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
 (* 2.596.2a p252  *)
-GRTable`Private`add["I|Sec,Sin", "GR2.596.2a", Sec[x]^2*Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Tan[x]*Sqrt[1 - p^2*Sin[x]^2] + EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]/p - (p*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2])], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sec,Sin", "GR2.596.2a", Sec[x]^2*Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[Tan[x]*Sqrt[1 - p^2*Sin[x]^2] + EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p - (p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2])], {p}, Hold[{p^2 > 1}]];
 (* 2.596.2b p252  *)
-GRTable`Private`add["I|Sec,Sin", "GR2.596.2b", Sec[x]^2*Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[p*(EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2] - EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2]) + Tan[x]*Sqrt[1 - p^2*Sin[x]^2]], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sec,Sin", "GR2.596.2b", Sec[x]^2*Sqrt[1 - p^2*Sin[x]^2], x, None, Hold[p*(EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) + Tan[x]*Sqrt[1 - p^2*Sin[x]^2]], {p}, Hold[{p^2 > 1}]];
 (* 2.596.3a p252  *)
-GRTable`Private`add["I|Sin", "GR2.596.3a", 1/(1 - p^2*Sin[x]^2)^(3/2), x, None, Hold[(-(p^2 - 1)^(-1))*(p*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]) - (p^2/(1 - p^2))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2])], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.596.3a", 1/(1 - p^2*Sin[x]^2)^(3/2), x, None, Hold[(-(p^2 - 1)^(-1))*(p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2] - ((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]) - (p^2/(1 - p^2))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2])], {p}, Hold[{p^2 > 1}]];
 (* 2.596.3b p252  *)
-GRTable`Private`add["I|Sin", "GR2.596.3b", 1/(1 - p^2*Sin[x]^2)^(3/2), x, None, Hold[(p^2/(p^2 - 1))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2]) + EllipticF[ArcSin[p*Sin[x]], (p^(-1))^2]/p - (p/(p^2 - 1))*EllipticE[ArcSin[p*Sin[x]], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.596.3b", 1/(1 - p^2*Sin[x]^2)^(3/2), x, None, Hold[(p^2/(p^2 - 1))*Sin[x]*(Cos[x]/Sqrt[1 - p^2*Sin[x]^2]) + EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]/p - (p/(p^2 - 1))*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 + 2*Cos[2*x]])], (p^(-1))^2]], {p}, Hold[{p^2 > 1}]];
 (* 2.597.1 p252 BY (282.00) *)
-GRTable`Private`add["I|Sin", "GR2.597.1", 1/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[EllipticF[ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]], {p}, Hold[{}]];
+GRTable`Private`add["I|Sin", "GR2.597.1", 1/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[EllipticF[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]], {p}, Hold[{}]];
 (* 2.597.2 p252 BY (282.03) *)
-GRTable`Private`add["I|Sin", "GR2.597.2", Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[Sqrt[1 + p^2]*EllipticE[ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], (p/Sqrt[1 + p^2])^2] - p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2])], {p}, Hold[{}]];
+GRTable`Private`add["I|Sin", "GR2.597.2", Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[Sqrt[1 + p^2]*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] - p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2])], {p}, Hold[{}]];
 (* 2.597.3 p253 BY (282.02) *)
-GRTable`Private`add["I|Sin", "GR2.597.3", Sqrt[1 + p^2*Sin[x]^2]/(1 + (p^2 - r^2 - p^2*r^2)*Sin[x]^2), x, None, Hold[EllipticPi[r^2, ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], p^2/(1 + p^2)]/Sqrt[1 + p^2]], {p, r}, Hold[{}]];
+GRTable`Private`add["I|Sin", "GR2.597.3", Sqrt[1 + p^2*Sin[x]^2]/(1 + (p^2 - r^2 - p^2*r^2)*Sin[x]^2), x, None, Hold[EllipticPi[r^2, x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], p^2/(1 + p^2)]/Sqrt[1 + p^2]], {p, r}, Hold[{}]];
 (* 2.598.1a p253  *)
-GRTable`Private`add["I|Sin,Tan", "GR2.598.1a", Tan[x]^2/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[(Tan[x]*Sqrt[1 + p^2*Sin[x]^2] - Sqrt[1 + p^2]*EllipticE[ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], (p/Sqrt[1 + p^2])^2] + p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2]))/(1 + p^2)], {p}, Hold[{}]];
+GRTable`Private`add["I|Sin,Tan", "GR2.598.1a", Tan[x]^2/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[(Tan[x]*Sqrt[1 + p^2*Sin[x]^2] - Sqrt[1 + p^2]*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] + p^2*Sin[x]*(Cos[x]/Sqrt[1 + p^2*Sin[x]^2]))/(1 + p^2)], {p}, Hold[{}]];
 (* 2.598.1b p253  *)
-GRTable`Private`add["I|Sin,Tan", "GR2.598.1b", Tan[x]^2/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[(-(1 + p^2)^(-1/2))*EllipticE[ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], (p/Sqrt[1 + p^2])^2] + Tan[x]/Sqrt[1 + p^2*Sin[x]^2]], {p}, Hold[{}]];
+GRTable`Private`add["I|Sin,Tan", "GR2.598.1b", Tan[x]^2/Sqrt[1 + p^2*Sin[x]^2], x, None, Hold[(-(1/Sqrt[1 + p^2]))*EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2] + Tan[x]/Sqrt[1 + p^2*Sin[x]^2]], {p}, Hold[{}]];
 (* 2.598.2 p254  *)
-GRTable`Private`add["I|Sin", "GR2.598.2", 1/(1 + p^2*Sin[x]^2)^(3/2), x, None, Hold[EllipticE[ArcSin[Sqrt[1 + p^2]*(Sin[x]/Sqrt[1 + p^2*Sin[x]^2])], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]], {p}, Hold[{}]];
+GRTable`Private`add["I|Sin", "GR2.598.2", 1/(1 + p^2*Sin[x]^2)^(3/2), x, None, Hold[EllipticE[x + ArcTan[(Sqrt[1 + p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 + p^2]) + (1 - Sqrt[1 + p^2])*Cos[2*x]))], (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]], {p}, Hold[{}]];
 (* 2.599.1 p254 BY (285.00)a *)
-GRTable`Private`add["I|Sin", "GR2.599.1", 1/Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[(-a^(-1))*EllipticF[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.599.1", 1/Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[(-a^(-1))*EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
 (* 2.599.2 p254 BY (285.06)a *)
-GRTable`Private`add["I|Sin", "GR2.599.2", Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[EllipticF[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]/a - a*EllipticE[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.599.2", Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a - a*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
 (* 2.611.1 p255  *)
-GRTable`Private`add["I|Sin", "GR2.611.1", Sin[x]^2/Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[(-a^(-1))*EllipticE[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.611.1", Sin[x]^2/Sqrt[-1 + a^2*Sin[x]^2], x, None, Hold[(-a^(-1))*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]], {a}, Hold[{a^2 > 1}]];
 (* 2.611.2 p255  *)
-GRTable`Private`add["I|Sin", "GR2.611.2", 1/(-1 + a^2*Sin[x]^2)^(5/2), x, None, Hold[((2*a^4*(a^2 - 2)*Sin[x]^2 - (3*a^2 - 5)*a^2)/(3*(1 - a^2)^2*(Sqrt[a^2*Sin[x]^2 - 1])^3))*Sin[x]*Cos[x] + ((a^2 - 3)*EllipticF[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2] - 2*a^2*(a^2 - 2)*EllipticE[ArcSin[a*(Cos[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2])/(3*(1 - a^2)^2*a)], {a}, Hold[{a^2 > 1}]];
+GRTable`Private`add["I|Sin", "GR2.611.2", 1/(-1 + a^2*Sin[x]^2)^(5/2), x, None, Hold[((2*a^4*(a^2 - 2)*Sin[x]^2 - (3*a^2 - 5)*a^2)/(3*(1 - a^2)^2*(Sqrt[a^2*Sin[x]^2 - 1])^3))*Sin[x]*Cos[x] + ((a^2 - 3)*EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2] - 2*a^2*(a^2 - 2)*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 - 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2])/(3*(1 - a^2)^2*a)], {a}, Hold[{a^2 > 1}]];
 (* 2.612.1 p256  *)
-GRTable`Private`add["I|Cos", "GR2.612.1", 1/Sqrt[1 - k^2*Cos[x]^2], x, None, Hold[EllipticF[ArcSin[Sin[x]/Sqrt[1 - k^2*Cos[x]^2]], k^2]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|Cos", "GR2.612.1", 1/Sqrt[1 - k^2*Cos[x]^2], x, None, Hold[EllipticF[x + ArcTan[((Sqrt[1 - k^2])^(-1) - 1)*(Sin[2*x]/((1 + (Sqrt[1 - k^2])^(-1)) + (1 - (Sqrt[1 - k^2])^(-1))*Cos[2*x]))], k^2]], {k}, Hold[{0 < k < 1}]];
 (* 2.612.2 p256  *)
-GRTable`Private`add["I|Cos", "GR2.612.2", Sqrt[1 - k^2*Cos[x]^2], x, None, Hold[EllipticE[ArcSin[Sin[x]/Sqrt[1 - k^2*Cos[x]^2]], k^2] - k^2*Sin[x]*(Cos[x]/Sqrt[1 - k^2*Cos[x]^2])], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|Cos", "GR2.612.2", Sqrt[1 - k^2*Cos[x]^2], x, None, Hold[EllipticE[x + ArcTan[((Sqrt[1 - k^2])^(-1) - 1)*(Sin[2*x]/((1 + (Sqrt[1 - k^2])^(-1)) + (1 - (Sqrt[1 - k^2])^(-1))*Cos[2*x]))], k^2] - k^2*Sin[x]*(Cos[x]/Sqrt[1 - k^2*Cos[x]^2])], {k}, Hold[{0 < k < 1}]];
 (* 2.613.1 p257  *)
-GRTable`Private`add["I|Cos", "GR2.613.1", 1/Sqrt[1 - p^2*Cos[x]^2], x, None, Hold[(-p^(-1))*EllipticF[ArcSin[p*Cos[x]], (p^(-1))^2]], {p}, Hold[{p > 1}]];
+GRTable`Private`add["I|Cos", "GR2.613.1", 1/Sqrt[1 - p^2*Cos[x]^2], x, None, Hold[(-p^(-1))*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2]], {p}, Hold[{p > 1}]];
 (* 2.613.2 p257  *)
-GRTable`Private`add["I|Cos", "GR2.613.2", Sqrt[1 - p^2*Cos[x]^2], x, None, Hold[((p^2 - 1)/p)*EllipticF[ArcSin[p*Cos[x]], (p^(-1))^2] - p*EllipticE[ArcSin[p*Cos[x]], (p^(-1))^2]], {p}, Hold[{p > 1}]];
+GRTable`Private`add["I|Cos", "GR2.613.2", Sqrt[1 - p^2*Cos[x]^2], x, None, Hold[((p^2 - 1)/p)*EllipticF[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2] - p*EllipticE[ArcSin[p*(Sin[2*x]/Sqrt[2 - 2*Cos[2*x]])], (p^(-1))^2]], {p}, Hold[{p > 1}]];
 (* 2.614.1 p257  *)
 GRTable`Private`add["I|Cos", "GR2.614.1", 1/Sqrt[1 + p^2*Cos[x]^2], x, None, Hold[EllipticF[x, (p/Sqrt[1 + p^2])^2]/Sqrt[1 + p^2]], {p}, Hold[{p > 0}]];
 (* 2.614.2 p257  *)
 GRTable`Private`add["I|Cos", "GR2.614.2", Sqrt[1 + p^2*Cos[x]^2], x, None, Hold[Sqrt[1 + p^2]*EllipticE[x, (p/Sqrt[1 + p^2])^2]], {p}, Hold[{p > 0}]];
 (* 2.615.1 p257  *)
-GRTable`Private`add["I|Cos", "GR2.615.1", 1/Sqrt[-1 + a^2*Cos[x]^2], x, None, Hold[EllipticF[ArcSin[a*(Sin[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]/a], {a}, Hold[{a > 1}]];
+GRTable`Private`add["I|Cos", "GR2.615.1", 1/Sqrt[-1 + a^2*Cos[x]^2], x, None, Hold[EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a], {a}, Hold[{a > 1}]];
 (* 2.615.2 p257  *)
-GRTable`Private`add["I|Cos", "GR2.615.2", Sqrt[-1 + a^2*Cos[x]^2], x, None, Hold[a*EllipticE[ArcSin[a*(Sin[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2] - EllipticF[ArcSin[a*(Sin[x]/Sqrt[a^2 - 1])], (Sqrt[a^2 - 1]/a)^2]/a], {a}, Hold[{a > 1}]];
+GRTable`Private`add["I|Cos", "GR2.615.2", Sqrt[-1 + a^2*Cos[x]^2], x, None, Hold[a*EllipticE[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2] - EllipticF[ArcSin[a*(Sin[2*x]/(Sqrt[a^2 - 1]*Sqrt[2 + 2*Cos[2*x]]))], (Sqrt[a^2 - 1]/a)^2]/a], {a}, Hold[{a > 1}]];
 (* 2.616.1 p258 BY (284.00) *)
-GRTable`Private`add["I|Sin", "GR2.616.1", 1/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)], x, None, Hold[EllipticF[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Sin", "GR2.616.1", 1/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)], x, None, Hold[EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.2 p258 BY (284.07) *)
-GRTable`Private`add["I|Sin,Tan", "GR2.616.2", Tan[x]^2/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)], x, None, Hold[Tan[x]*(Sqrt[1 - q^2*Sin[x]^2]/((1 - q^2)*Sqrt[1 - p^2*Sin[x]^2])) - EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((1 - q^2)*Sqrt[1 - p^2])], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Sin,Tan", "GR2.616.2", Tan[x]^2/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)], x, None, Hold[Tan[x]*(Sqrt[1 - q^2*Sin[x]^2]/((1 - q^2)*Sqrt[1 - p^2*Sin[x]^2])) - EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((1 - q^2)*Sqrt[1 - p^2])], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.4 p258 BY (284.06) *)
-GRTable`Private`add["I|Sin", "GR2.616.4", Sin[x]^2/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)^3], x, None, Hold[(Sqrt[1 - p^2]/((1 - q^2)*(q^2 - p^2)))*EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - EllipticF[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((q^2 - p^2)*Sqrt[1 - p^2]) - Sin[x]*(Cos[x]/((1 - q^2)*Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)]))], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Sin", "GR2.616.4", Sin[x]^2/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)^3], x, None, Hold[(Sqrt[1 - p^2]/((1 - q^2)*(q^2 - p^2)))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/((q^2 - p^2)*Sqrt[1 - p^2]) - Sin[x]*(Cos[x]/((1 - q^2)*Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)]))], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.5 p258 BY (284.05) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.616.5", Cos[x]^2/Sqrt[(1 - p^2*Sin[x]^2)^3*(1 - q^2*Sin[x]^2)], x, None, Hold[(Sqrt[1 - p^2]/(q^2 - p^2))*EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((1 - q^2)/((q^2 - p^2)*Sqrt[1 - p^2]))*EllipticF[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.616.5", Cos[x]^2/Sqrt[(1 - p^2*Sin[x]^2)^3*(1 - q^2*Sin[x]^2)], x, None, Hold[(Sqrt[1 - p^2]/(q^2 - p^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((1 - q^2)/((q^2 - p^2)*Sqrt[1 - p^2]))*EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.6 p259 BY (284.05) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.616.6", Cos[x]^4/Sqrt[(1 - p^2*Sin[x]^2)^5*(1 - q^2*Sin[x]^2)], x, None, Hold[((1 - p^2)^(3/2)/(3*(q^2 - p^2)^2))*((2 + p^2 - 3*q^2)*((1 - q^2)/(1 - p^2)^2)*EllipticF[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] + 2*((2*q^2 - p^2 - 1)/(1 - p^2))*EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]) + (1 - p^2)*Sin[x]*Cos[x]*(Sqrt[1 - q^2*Sin[x]^2]/(3*(q^2 - p^2)*Sqrt[(1 - p^2*Sin[x]^2)^3]))], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.616.6", Cos[x]^4/Sqrt[(1 - p^2*Sin[x]^2)^5*(1 - q^2*Sin[x]^2)], x, None, Hold[((1 - p^2)^(3/2)/(3*(q^2 - p^2)^2))*((2 + p^2 - 3*q^2)*((1 - q^2)/(1 - p^2)^2)*EllipticF[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] + 2*((2*q^2 - p^2 - 1)/(1 - p^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]) + (1 - p^2)*Sin[x]*Cos[x]*(Sqrt[1 - q^2*Sin[x]^2]/(3*(q^2 - p^2)*Sqrt[(1 - p^2*Sin[x]^2)^3]))], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.7 p259 BY (284.01) *)
-GRTable`Private`add["I|Sin", "GR2.616.7", Sqrt[(1 - q^2*Sin[x]^2)/(1 - p^2*Sin[x]^2)]/(1 - p^2*Sin[x]^2), x, None, Hold[EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Sin", "GR2.616.7", Sqrt[(1 - q^2*Sin[x]^2)/(1 - p^2*Sin[x]^2)]/(1 - p^2*Sin[x]^2), x, None, Hold[EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2]/Sqrt[1 - p^2]], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.8 p259 BY (284.04) *)
-GRTable`Private`add["I|Sin", "GR2.616.8", Sqrt[(1 - p^2*Sin[x]^2)/(1 - q^2*Sin[x]^2)^3], x, None, Hold[(Sqrt[1 - p^2]/(1 - q^2))*EllipticE[ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((q^2 - p^2)/(1 - q^2))*Sin[x]*(Cos[x]/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)])], {p, q}, Hold[{0 < p < q < 1}]];
+GRTable`Private`add["I|Sin", "GR2.616.8", Sqrt[(1 - p^2*Sin[x]^2)/(1 - q^2*Sin[x]^2)^3], x, None, Hold[(Sqrt[1 - p^2]/(1 - q^2))*EllipticE[x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (Sqrt[(q^2 - p^2)/(1 - p^2)])^2] - ((q^2 - p^2)/(1 - q^2))*Sin[x]*(Cos[x]/Sqrt[(1 - p^2*Sin[x]^2)*(1 - q^2*Sin[x]^2)])], {p, q}, Hold[{0 < p < q < 1}]];
 (* 2.616.9 p259 BY (284.02) *)
-GRTable`Private`add["I|Sin", "GR2.616.9", Sqrt[(1 - p^2*Sin[x]^2)/(1 - q^2*Sin[x]^2)]/(1 + (-p^2 - r^2 + p^2*r^2)*Sin[x]^2), x, None, Hold[EllipticPi[r^2, ArcSin[Sqrt[1 - p^2]*(Sin[x]/Sqrt[1 - p^2*Sin[x]^2])], (q^2 - p^2)/(1 - p^2)]/Sqrt[1 - p^2]], {p, q, r}, Hold[{0 < p < q < 1, r > 0}]];
+GRTable`Private`add["I|Sin", "GR2.616.9", Sqrt[(1 - p^2*Sin[x]^2)/(1 - q^2*Sin[x]^2)]/(1 + (-p^2 - r^2 + p^2*r^2)*Sin[x]^2), x, None, Hold[EllipticPi[r^2, x + ArcTan[(Sqrt[1 - p^2] - 1)*(Sin[2*x]/((1 + Sqrt[1 - p^2]) + (1 - Sqrt[1 - p^2])*Cos[2*x]))], (q^2 - p^2)/(1 - p^2)]/Sqrt[1 - p^2]], {p, q, r}, Hold[{0 < p < q < 1, r > 0}]];
 (* 2.617.3 p260  *)
 GRTable`Private`add["I|Cos,Sin", "GR2.617.3", (b*Cos[x] - c*Sin[x])/Sqrt[a + c*Cos[x] + b*Sin[x]], x, None, Hold[2*Sqrt[a + b*Sin[x] + c*Cos[x]]], {a, b, c}, Hold[{}]];
 (* 2.618.3 p261  *)
-GRTable`Private`add["I|Cos,Sec", "GR2.618.3", Sec[a*x]^2/Sqrt[Cos[2*a*x]], x, None, Hold[(Sqrt[2]/a)*EllipticE[ArcSin[Sqrt[2]*Sin[a*x]], ((Sqrt[2])^(-1))^2] - (Tan[a*x]/a)*Sqrt[Cos[2*a*x]]], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sec", "GR2.618.3", Sec[a*x]^2/Sqrt[Cos[2*a*x]], x, None, Hold[(Sqrt[2]/a)*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - (Tan[a*x]/a)*Sqrt[Cos[2*a*x]]], {a}, Hold[{a > 0}]];
 (* 2.618.12 p261  *)
-GRTable`Private`add["I|Cos,Sec", "GR2.618.12", Sqrt[Cos[2*a*x]]*Sec[a*x]^2, x, None, Hold[(Sqrt[2]/a)*(EllipticF[ArcSin[Sqrt[2]*Sin[a*x]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sqrt[2]*Sin[a*x]], ((Sqrt[2])^(-1))^2]) + (Tan[a*x]*Sqrt[Cos[2*a*x]])/a], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sec", "GR2.618.12", Sqrt[Cos[2*a*x]]*Sec[a*x]^2, x, None, Hold[(Sqrt[2]/a)*(EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 + Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]) + (Tan[a*x]*Sqrt[Cos[2*a*x]])/a], {a}, Hold[{a > 0}]];
 (* 2.619.1 p262  *)
-GRTable`Private`add["I|Cos", "GR2.619.1", 1/Sqrt[-Cos[2*a*x]], x, None, Hold[(-(a*Sqrt[2])^(-1))*EllipticF[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos", "GR2.619.1", 1/Sqrt[-Cos[2*a*x]], x, None, Hold[(-(a*Sqrt[2])^(-1))*EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
 (* 2.619.2 p262  *)
-GRTable`Private`add["I|Cos", "GR2.619.2", Cos[a*x]^2/Sqrt[-Cos[2*a*x]], x, None, Hold[(EllipticE[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos", "GR2.619.2", Cos[a*x]^2/Sqrt[-Cos[2*a*x]], x, None, Hold[(EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{a > 0}]];
 (* 2.619.4 p262  *)
-GRTable`Private`add["I|Cos,Csc", "GR2.619.4", Csc[a*x]^2/Sqrt[-Cos[2*a*x]], x, None, Hold[(Cot[a*x]*Sqrt[-Cos[2*a*x]])/a - (Sqrt[2]/a)*EllipticE[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Csc", "GR2.619.4", Csc[a*x]^2/Sqrt[-Cos[2*a*x]], x, None, Hold[(Cot[a*x]*Sqrt[-Cos[2*a*x]])/a - (Sqrt[2]/a)*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
 (* 2.619.7 p262  *)
-GRTable`Private`add["I|Cos", "GR2.619.7", 1/((1 - 2*r^2*Cos[a*x]^2)*Sqrt[-Cos[2*a*x]]), x, None, Hold[(-(a*Sqrt[2])^(-1))*EllipticPi[r^2, ArcSin[Sqrt[2]*Cos[a*x]], 1/2]], {a, r}, Hold[{a > 0, r > 0}]];
+GRTable`Private`add["I|Cos", "GR2.619.7", 1/((1 - 2*r^2*Cos[a*x]^2)*Sqrt[-Cos[2*a*x]]), x, None, Hold[(-(a*Sqrt[2])^(-1))*EllipticPi[r^2, ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], 1/2]], {a, r}, Hold[{a > 0, r > 0}]];
 (* 2.619.11 p262  *)
-GRTable`Private`add["I|Cos", "GR2.619.11", Sqrt[-Cos[2*a*x]], x, None, Hold[(EllipticF[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sqrt[2]*Cos[a*x]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos", "GR2.619.11", Sqrt[-Cos[2*a*x]], x, None, Hold[(EllipticF[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2] - 2*EllipticE[ArcSin[Sin[2*a*x]/Sqrt[1 - Cos[2*a*x]]], ((Sqrt[2])^(-1))^2])/(a*Sqrt[2])], {a}, Hold[{a > 0}]];
 (* 2.621.1 p262 BY (287.50) *)
-GRTable`Private`add["I|Sin", "GR2.621.1", 1/Sqrt[Sin[2*a*x]], x, None, Hold[(Sqrt[2]/a)*EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Sin", "GR2.621.1", 1/Sqrt[Sin[2*a*x]], x, None, Hold[EllipticF[2*ArcTan[Sqrt[Tan[a*x]]], 1/2]/(Sqrt[2]*a)], {a}, Hold[{a > 0}]];
 (* 2.621.3 p262 BY (287.54) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.621.3", Sin[a*x]/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sqrt[2]/a)*(EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2])], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.621.3", Sin[a*x]/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))], {a}, Hold[{a > 0}]];
 (* 2.621.4 p263 BY (287.55) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.621.4", Sin[a*x]/((1 + Cos[a*x] - Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sqrt[2]/a)*(Sqrt[Tan[a*x]] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2])], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.621.4", Sin[a*x]/((1 + Cos[a*x] - Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(Sqrt[Tan[a*x]] - EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))], {a}, Hold[{a > 0}]];
 (* 2.621.5 p263 BY (287.51) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.621.5", (1 + Cos[a*x])/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sqrt[2]/a)*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.621.5", (1 + Cos[a*x])/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2])], {a}, Hold[{a > 0}]];
 (* 2.621.7 p263 BY (287.53) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.621.7", (1 + Cos[a*x] - Sin[a*x])/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sqrt[2]/a)*(2*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2])], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.621.7", (1 + Cos[a*x] - Sin[a*x])/((1 + Cos[a*x] + Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*(2*EllipticE[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2] - EllipticF[ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], ((Sqrt[2])^(-1))^2]))], {a}, Hold[{a > 0}]];
 (* 2.621.8 p263 BY (287.52) *)
-GRTable`Private`add["I|Cos,Sin", "GR2.621.8", (1 + Cos[a*x] + Sin[a*x])/((1 + Cos[a*x] + (1 - 2*r^2)*Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sqrt[2]/a)*EllipticPi[r^2, ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], 1/2]], {a, r}, Hold[{a > 0, r > 0}]];
+GRTable`Private`add["I|Cos,Sin", "GR2.621.8", (1 + Cos[a*x] + Sin[a*x])/((1 + Cos[a*x] + (1 - 2*r^2)*Sin[a*x])*Sqrt[Sin[2*a*x]]), x, None, Hold[(Sin[a*x]/Sqrt[Sin[a*x]^2])*((Sqrt[2]/a)*EllipticPi[r^2, ArcSin[Sqrt[2*(Sin[a*x]/(1 + Sin[a*x] + Cos[a*x]))]], 1/2])], {a, r}, Hold[{a > 0, r > 0}]];
 (* 2.632.1 p264 ET I 317(2) *)
 GRTable`Private`add["I|Sin", "GR2.632.1", x^(-1 + mu)*Sin[beta*x], x, None, Hold[((I/2)*Gamma[mu, 0, I*beta*x])/(I*beta)^mu - ((I/2)*Gamma[mu, 0, (-I)*beta*x])/((-I)*beta)^mu], {beta, mu}, Hold[{Re[mu] > -1, beta > 0}]];
 (* 2.632.2 p264 ET I 317(3) *)
@@ -745,7 +745,7 @@ GRTable`Private`add["I|ArcSin", "GR2.833.5", x^3*ArcSin[x/a], x, None, Hold[Sign
 (* 2.833.6 p292  *)
 GRTable`Private`add["I|ArcCos", "GR2.833.6", x^3*ArcCos[x/a], x, None, Hold[Pi*(x^4/8) - Sign[a]*(((8*x^4 - 3*a^4)/32)*ArcSin[x/Abs[a]] + (x*(2*x^2 + 3*a^2)*Sqrt[a^2 - x^2])/32)], {a}, Hold[{Element[a, Reals], a != 0}]];
 (* 2.841.2 p293 DW *)
-GRTable`Private`add["I|ArcSec", "GR2.841.2a", x^2*ArcSec[x/a], x, None, Hold[(x^3*ArcCos[a/x] - (a/2)*x*Sqrt[x^2 - a^2] - (a^3/2)*Log[x + Sqrt[x^2 - a^2]])/3], {a}, Hold[{a > 0}]];
+GRTable`Private`add["I|ArcSec", "GR2.841.2a", x^2*ArcSec[x/a], x, None, Hold[(x^3*ArcCos[a/x])/3 - (a/6)*(x^2*Sqrt[1 - a^2/x^2] + a^2*ArcTanh[Sqrt[1 - a^2/x^2]])], {a}, Hold[{a > 0}]];
 (* 2.858 p294  *)
 GRTable`Private`add["I|ArcTan", "GR2.858", (x*ArcTan[x])/Sqrt[1 - x^2], x, None, Hold[(-Sqrt[1 - x^2])*ArcTan[x] + Sqrt[2]*ArcTan[x*(Sqrt[2]/Sqrt[1 - x^2])] - ArcSin[x]], {}, Hold[{}]];
 (* 2.859 p294  *)
@@ -773,11 +773,11 @@ GRTable`Private`add["I|JacobiCN", "GR5.132.2", JacobiCN[u, k^2]^(-1), u, None, H
 (* 5.132.3a p673 H 88(166) *)
 GRTable`Private`add["I|JacobiDN", "GR5.132.3a", JacobiDN[u, k^2]^(-1), u, None, Hold[ArcTan[(Sqrt[1 - k^2]*JacobiSN[u, k^2] - JacobiCN[u, k^2])/(Sqrt[1 - k^2]*JacobiSN[u, k^2] + JacobiCN[u, k^2])]/Sqrt[1 - k^2]], {k}, Hold[{0 < k < 1}]];
 (* 5.132.3b p673 JA *)
-GRTable`Private`add["I|JacobiDN", "GR5.132.3b", JacobiDN[u, k^2]^(-1), u, None, Hold[ArcCos[JacobiCN[u, k^2]/JacobiDN[u, k^2]]/Sqrt[1 - k^2]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|JacobiDN", "GR5.132.3b", JacobiDN[u, k^2]^(-1), u, None, Hold[(JacobiAmplitude[u, k^2] + ArcTan[(Sqrt[1 - k^2] - 1)*(Sin[2*JacobiAmplitude[u, k^2]]/((1 + Sqrt[1 - k^2]) + (1 - Sqrt[1 - k^2])*Cos[2*JacobiAmplitude[u, k^2]]))])/Sqrt[1 - k^2]], {k}, Hold[{0 < k < 1}]];
 (* 5.132.3c p673 SI 266(6) *)
 GRTable`Private`add["I|JacobiDN", "GR5.132.3c", JacobiDN[u, k^2]^(-1), u, None, Hold[Log[(JacobiCN[u, k^2] + I*Sqrt[1 - k^2]*JacobiSN[u, k^2])/JacobiDN[u, k^2]]/(I*Sqrt[1 - k^2])], {k}, Hold[{0 < k < 1}]];
 (* 5.132.3d p673 JA *)
-GRTable`Private`add["I|JacobiDN", "GR5.132.3d", JacobiDN[u, k^2]^(-1), u, None, Hold[ArcSin[Sqrt[1 - k^2]*(JacobiSN[u, k^2]/JacobiDN[u, k^2])]/Sqrt[1 - k^2]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|JacobiDN", "GR5.132.3d", JacobiDN[u, k^2]^(-1), u, None, Hold[(JacobiAmplitude[u, k^2] + ArcTan[(Sqrt[1 - k^2] - 1)*(Sin[2*JacobiAmplitude[u, k^2]]/((1 + Sqrt[1 - k^2]) + (1 - Sqrt[1 - k^2])*Cos[2*JacobiAmplitude[u, k^2]]))])/Sqrt[1 - k^2]], {k}, Hold[{0 < k < 1}]];
 (* 5.133.1a p673 H 87(161) *)
 GRTable`Private`add["I|JacobiSN", "GR5.133.1a", JacobiSN[u, k^2], u, None, Hold[Log[JacobiDN[u, k^2] - k*JacobiCN[u, k^2]]/k], {k}, Hold[{0 < k < 1}]];
 (* 5.133.1b p673 JA *)
@@ -787,13 +787,13 @@ GRTable`Private`add["I|JacobiSN", "GR5.133.1c", JacobiSN[u, k^2], u, None, Hold[
 (* 5.133.1d p673 SI 365(1) *)
 GRTable`Private`add["I|JacobiSN", "GR5.133.1d", JacobiSN[u, k^2], u, None, Hold[(-Log[JacobiDN[u, k^2] + k*JacobiCN[u, k^2]])/k], {k}, Hold[{0 < k < 1}]];
 (* 5.133.2a p673 H 87(162) *)
-GRTable`Private`add["I|JacobiCN", "GR5.133.2a", JacobiCN[u, k^2], u, None, Hold[ArcCos[JacobiDN[u, k^2]]/k], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|JacobiCN", "GR5.133.2a", JacobiCN[u, k^2], u, None, Hold[ArcSin[k*JacobiSN[u, k^2]]/k], {k}, Hold[{0 < k < 1}]];
 (* 5.133.2b p673 SI 265(2)a, ZH 87(162) *)
 GRTable`Private`add["I|JacobiCN", "GR5.133.2b", JacobiCN[u, k^2], u, None, Hold[(I/k)*Log[JacobiDN[u, k^2] - I*k*JacobiSN[u, k^2]]], {k}, Hold[{0 < k < 1}]];
 (* 5.133.2c p673 JA *)
 GRTable`Private`add["I|JacobiCN", "GR5.133.2c", JacobiCN[u, k^2], u, None, Hold[ArcSin[k*JacobiSN[u, k^2]]/k], {k}, Hold[{0 < k < 1}]];
 (* 5.133.3a p674 H 87(163) *)
-GRTable`Private`add["I|JacobiDN", "GR5.133.3a", JacobiDN[u, k^2], u, None, Hold[ArcSin[JacobiSN[u, k^2]]], {k}, Hold[{0 < k < 1}]];
+GRTable`Private`add["I|JacobiDN", "GR5.133.3a", JacobiDN[u, k^2], u, None, Hold[JacobiAmplitude[u, k^2]], {k}, Hold[{0 < k < 1}]];
 (* 5.133.3b p674 SI 266(3), ZH 87(163) *)
 GRTable`Private`add["I|JacobiDN", "GR5.133.3b", JacobiDN[u, k^2], u, None, Hold[JacobiAmplitude[u, k^2]], {k}, Hold[{0 < k < 1}]];
 (* 5.133.3c p674 SI 266(3), ZH 87(163) *)
