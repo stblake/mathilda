@@ -82,7 +82,8 @@ def run_inputs(inputs):
     """Run `inputs` in one session; one output string per input, in order."""
     if not inputs:
         return []
-    result = generate.run_session(inputs, timeout=TIMEOUT, all_results=True)
+    result = generate.run_session_sandboxed(inputs, timeout=TIMEOUT,
+                                            all_results=True)
     if result is None:
         return None
     return result[0]

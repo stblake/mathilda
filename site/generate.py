@@ -34,6 +34,7 @@ import io
 import math
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -350,7 +351,7 @@ def parse_flint_spec():
 OUT_RE = re.compile(r"^Out\[\d+\]=\s?(.*)$")
 
 
-def run_session(lines, timeout=60, all_results=False):
+def run_session(lines, timeout=60, all_results=False, cwd=None):
     """Feed `lines` to ./Mathilda and return the printed output value for each
     input line, in order (empty string when an input produced no value).
     Returns None on timeout. With `all_results`, every reply a REPL user sees
@@ -365,7 +366,10 @@ def run_session(lines, timeout=60, all_results=False):
     more response objects, the value carried by ``{"id": N, "type": "expr",
     "payload": "..."}``. Aligning replies by id is exact even for inputs that
     print nothing, so this is more robust than scraping ``Out[]=`` banners
-    (which the pipe protocol no longer emits)."""
+    (which the pipe protocol no longer emits).
+
+    `cwd` is the working directory the binary runs in (default: the caller's);
+    see run_session_sandboxed."""
     reqs = [json.dumps({"id": i, "expr": line}) for i, line in enumerate(lines, 1)]
     reqs.append(json.dumps({"type": "quit"}))
     inp = "\n".join(reqs) + "\n"
@@ -375,7 +379,10 @@ def run_session(lines, timeout=60, all_results=False):
         # reference regeneration with a UnicodeDecodeError -- which is why the
         # committed site had not been rebuilt since v0.218.  A replacement char
         # in one example is strictly better than no site.
-        proc = subprocess.run([str(MATHILDA)], input=inp, capture_output=True,
+        # A relative $MATHILDA_BIN names a file relative to the caller's
+        # directory, not to `cwd`.
+        exe = str(MATHILDA.resolve()) if cwd is not None else str(MATHILDA)
+        proc = subprocess.run([exe], input=inp, capture_output=True, cwd=cwd,
                               text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
@@ -419,6 +426,19 @@ def run_session(lines, timeout=60, all_results=False):
             plots.setdefault(msg.get("id"), msg.get("payload"))
     return ([payloads.get(i, "") for i in range(1, len(lines) + 1)],
             {i: plots[i] for i in plots})
+
+
+def run_session_sandboxed(lines, **kwargs):
+    """run_session in a fresh, empty temporary working directory that is removed
+    afterwards. A checker replays rendered pages as code, and an example that
+    writes a relative path (``expr >> "file"``, ``PutAppend``, ``Export``,
+    ``CreateFile``, ...) would otherwise write into whatever directory the
+    checker was started from -- the repository. Every page's examples are
+    independent of the working directory's contents (the absolute
+    ``$TemporaryDirectory`` paths they use are unaffected), so the results are
+    those of an unsandboxed run."""
+    with tempfile.TemporaryDirectory(prefix="mathilda-docs-") as tmp:
+        return run_session(lines, cwd=tmp, **kwargs)
 
 
 def get_attributes(names):

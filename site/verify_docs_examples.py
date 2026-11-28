@@ -120,7 +120,7 @@ def check_page(page):
         inputs = [p[0] for p in pairs if p[0]]
         if not inputs:
             continue
-        result = generate.run_session(inputs)
+        result = generate.run_session_sandboxed(inputs)
         if result is None:
             mismatches.append(("<session>", "", "TIMEOUT"))
             continue
