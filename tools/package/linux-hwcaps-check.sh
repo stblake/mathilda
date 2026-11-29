@@ -10,8 +10,9 @@
 #
 #   as is          on an x86-64-v3 machine (every GitHub runner) glibc must load
 #                  the v3 copy;
-#   AVX2 masked    GLIBC_TUNABLES hides AVX2 from the loader, which must then
-#                  fall back to the generic copy -- what a pre-2013 CPU gets.
+#   v3 masked      glibc's loader, run with --glibc-hwcaps-mask x86-64-v2,
+#                  must then fall back to the generic copy -- what a CPU
+#                  without x86-64-v3 (pre-2013) gets.
 #
 # Each run's loaded library is read from LD_DEBUG=libs, and both answer the same
 # FLINT-heavy script, whose outputs must be identical: the two libraries are one
@@ -39,34 +40,43 @@ c = CoefficientList[Expand[(3 + 2 x + x^2)^3000], x];
 Print[{Length[c], Total[c] == 6^3000, Mod[c[[3001]], 1000000007]}];
 EOF
 
-# $1 = label, $2 = expected path fragment of the loaded libflint, $3.. = env
+# $1 = label, $2 = v3 | generic (which libflint must be initialised), $3.. =
+# the command prefix that runs the kernel (empty: run it directly).
 run_mode() {
     label=$1 want=$2; shift 2
-    env "$@" LD_DEBUG=libs LD_DEBUG_OUTPUT="$WORK/ld.$label" \
-        "$EXE" -file "$WORK/flint.m" >"$WORK/out.$label" 2>&1 \
+    MATHILDA_HOME="$ROOT/share/mathilda/internal" LD_DEBUG=libs LD_DEBUG_OUTPUT="$WORK/ld.$label" \
+        "$@" "$EXE" -file "$WORK/flint.m" >"$WORK/out.$label" 2>&1 \
         || { cat "$WORK/out.$label" >&2; die "$label: the kernel failed"; }
     loaded=$(cat "$WORK"/ld."$label".* | sed -n "s/.*calling init: \(.*$so\)\$/\1/p" | head -n 1)
     [ -n "$loaded" ] || die "$label: LD_DEBUG shows no $so being initialised"
-    case "$loaded" in
-        *"$want"*) printf 'ok  %-12s %s\n' "$label" "$loaded" ;;
-        *) die "$label: loaded $loaded, expected a path in $want" ;;
+    case "$want:$loaded" in
+        v3:*/lib/glibc-hwcaps/x86-64-v3/"$so") ;;
+        generic:*/glibc-hwcaps/*) die "$label: loaded $loaded, expected the generic copy" ;;
+        generic:*/lib/"$so") ;;
+        *) die "$label: loaded $loaded, expected the $want copy" ;;
     esac
+    printf 'ok  %-12s %s\n' "$label" "$loaded"
 }
 
-run_mode x86-64-v3 "/lib/glibc-hwcaps/x86-64-v3/$so"
-# The tunable's feature name gained/lost its _Usable suffix across glibc
-# releases; whichever this glibc knows must yield the generic copy.
-masked=""
-for t in glibc.cpu.hwcaps=-AVX2 glibc.cpu.hwcaps=-AVX2_Usable; do
-    if (run_mode generic "$ROOT/lib/$so" GLIBC_TUNABLES=$t) 2>/dev/null; then
-        run_mode generic "$ROOT/lib/$so" GLIBC_TUNABLES=$t
-        masked=$t; break
-    fi
+run_mode x86-64-v3 v3
+# The generic copy, as a CPU without x86-64-v3 gets it: glibc's loader, run
+# explicitly, with the hwcaps subdirectories masked down to x86-64-v2 (there is
+# no v2 copy, so only lib/ itself is left). The cpu tunables
+# (GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2) do not change this choice on glibc
+# 2.35. Run this way the kernel cannot find its module tree from its own path
+# (/proc/self/exe is the loader), hence MATHILDA_HOME above; $ORIGIN, which the
+# loader takes from the program path it is given, still finds lib/.
+LDSO=""
+for l in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
+    if [ -x "$l" ]; then LDSO=$l; break; fi
 done
-[ -n "$masked" ] || die "no GLIBC_TUNABLES setting made the loader fall back to the generic $so"
+[ -n "$LDSO" ] || die "no x86-64 dynamic loader found"
+"$LDSO" --help 2>/dev/null | grep -q -- '--glibc-hwcaps-mask' \
+    || die "$LDSO has no --glibc-hwcaps-mask (glibc < 2.33)"
+run_mode generic generic "$LDSO" --glibc-hwcaps-mask x86-64-v2
 
 cat "$WORK/out.x86-64-v3"
 cmp -s "$WORK/out.x86-64-v3" "$WORK/out.generic" || {
     diff "$WORK/out.x86-64-v3" "$WORK/out.generic" >&2 || true
     die "the generic and x86-64-v3 FLINT give different answers"; }
-echo "linux-hwcaps-check.sh: both FLINT builds load where they should and agree ($masked)"
+echo "linux-hwcaps-check.sh: both FLINT builds load where they should and agree"

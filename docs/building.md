@@ -319,8 +319,9 @@ the book job.
   copy in place of the generic one on a CPU that supports it, so a 2013-or-later
   CPU gets the fast path and an older one still runs. The release checks both:
   the v3 copy must define every FLINT symbol the bundle imports, each must load where
-  it should (`tools/package/linux-hwcaps-check.sh`, with AVX2 masked through
-  `GLIBC_TUNABLES` for the generic case), and both must give the same answers.
+  it should (`tools/package/linux-hwcaps-check.sh`; for the generic case the
+  kernel runs under glibc's loader with `--glibc-hwcaps-mask x86-64-v2`), and
+  both must give the same answers.
   FLINT is built with `--host` naming the target: FLINT's configure otherwise
   tunes for the build machine's exact CPU model.
 * **macOS:** the Homebrew libraries, plus the GCC runtime and what Homebrew's
