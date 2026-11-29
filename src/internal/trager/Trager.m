@@ -97,5 +97,35 @@ LoadModule["trager/KauersLogTerms.m"];
 LoadModule["trager/LogToArcTan.m"];
 LoadModule["trager/Pipeline.m"];
 
+(* -------------------------------------------------------------------------- *)
+(* Trager`ElementaryIntegralQ[f, x] -- the decision predicate of the method,  *)
+(* as Risch`ElementaryIntegralQ is of the transcendental Risch algorithm.     *)
+(* True: Integrate`Trager (Method -> "Trager") returned an antiderivative,    *)
+(* verified exactly before it is returned.  False: it returned {"not          *)
+(* elementary", reason}, a certificate.  Anything else -- "implementation     *)
+(* incomplete", "failed", an unevaluated method call (a nested heavy method)  *)
+(* -- is no verdict: an ElementaryIntegralQ::undec message, and the call      *)
+(* stays unevaluated.  The usage and the Protected attribute are set in C     *)
+(* (src/calculus/integrate.c), where a builtin loads this package on the     *)
+(* first call, so ?Trager`ElementaryIntegralQ works before it is loaded.      *)
+(* Every name is written in full: a bare ElementaryIntegralQ read here could   *)
+(* resolve to another method's predicate.                                     *)
+(* -------------------------------------------------------------------------- *)
+Unprotect[Trager`ElementaryIntegralQ];
+Trager`ElementaryIntegralQ::undec =
+  "Cannot decide elementary integrability of `1` with respect to `2` by Trager's algorithm: `3`.";
+tragerEIQVerdict::usage = "tragerEIQVerdict[f, x] is True (Integrate`Trager[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";
+tragerEIQVerdict[f_, x_Symbol] := Module[{r = Quiet[Integrate`Trager[f, x]]},
+  Which[
+    MatchQ[r, {"not elementary", __}], False,
+    !ListQ[r] && FreeQ[r, Integrate`Trager | Trager`TragerIntegrate | Integrate | $Failed | $Aborted], True,
+    True,
+      Message[Trager`ElementaryIntegralQ::undec, f, x,
+        If[MatchQ[r, {_String, _String, ___}], r[[1]] <> " (" <> r[[2]] <> ")", "no verdict"]];
+      None]];
+Trager`ElementaryIntegralQ[f_, x_Symbol] := With[{v = tragerEIQVerdict[f, x]}, v /; BooleanQ[v]];
+Protect[Trager`ElementaryIntegralQ];
+
+
 End[];
 EndPackage[];

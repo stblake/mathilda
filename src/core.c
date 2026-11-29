@@ -4525,9 +4525,15 @@ static char* render_definitions(const char* name, bool omit_own) {
 #endif
 
 /* "No information available for symbol "name"." -- sized to the name, which
- * a fixed buffer truncated past ~220 characters (audit Information#4). */
+ * a fixed buffer truncated past ~220 characters (audit Information#4).  The
+ * name is the one looked up, in full: shortened to its visible context it
+ * named a different symbol -- once GeneralisedGoursat.m had been read (its
+ * context is visible from then on), ?GeneralisedGoursat`Foo answered "No
+ * information available for symbol "Foo"", while ?Trager`Foo, its package
+ * not yet read, kept the context.  System` and Global` symbols are stored
+ * under their bare names, so they still read bare. */
 static Expr* info_no_information(const char* sym_name) {
-    const char* shown = context_display_name(sym_name);
+    const char* shown = sym_name;
     const char* fmt = "No information available for symbol \"%s\".";
     size_t n = strlen(fmt) + strlen(shown) + 1;
     char* buf = malloc(n);
@@ -4610,8 +4616,6 @@ Expr* builtin_information(Expr* res) {
     return info_no_information(sym_name);
 #else
     (void)long_form;
-    /* Show the short (context-shortened) name in the diagnostic so that
-     * symbols reached via the context path read naturally. */
     if (!doc) return info_no_information(sym_name);
     return expr_new_string(doc);
 #endif

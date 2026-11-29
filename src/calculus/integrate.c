@@ -2173,6 +2173,44 @@ static Expr* try_bronstein(Expr* f, Expr* x) {
 }
 
 /* ------------------------------------------------------------------------- *
+ * The per-method decision predicates Trager`ElementaryIntegralQ,
+ * Bronstein`ElementaryIntegralQ and GeneralisedGoursat`ElementaryIntegralQ.
+ * ------------------------------------------------------------------------- *
+ * Each is a DownValue of its method's package (Trager.m, Bronstein.m,
+ * GeneralisedGoursat.m): True when the method returns a verified
+ * antiderivative, False when it returns its non-elementarity certificate,
+ * unevaluated (with an ElementaryIntegralQ::undec message) otherwise -- the
+ * contract of Risch`ElementaryIntegralQ.  The packages are read lazily, so
+ * this builtin stands in for the symbol until then: it carries the usage (so
+ * ?Ctx`ElementaryIntegralQ answers in a fresh session) and the Protected
+ * attribute, and on a call loads the package and evaluates the call again,
+ * which the DownValue -- tried before any builtin -- now answers.  Once the
+ * package holds the definition the builtin is reached only when the DownValue
+ * declined (no verdict, already reported, or a call it does not match), and
+ * leaves the call alone. */
+static bool trager_load_ok(void)    { trager_lazy_load();    return trager_load_succeeded; }
+static bool bronstein_load_ok(void) { bronstein_lazy_load(); return bronstein_load_succeeded; }
+
+static Expr* method_eiq_autoload(Expr* res, const char* name, bool (*load)(void)) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    if (symtab_get_down_values(name)) return NULL;          /* the DownValue declined */
+    if (!load() || !symtab_get_down_values(name)) return NULL;
+    Expr* r = evaluate(res);                                /* borrows res */
+    if (!r || expr_eq(r, res)) { expr_free(r); return NULL; }
+    return r;
+}
+
+static Expr* builtin_trager_eiq(Expr* res) {
+    return method_eiq_autoload(res, "Trager`ElementaryIntegralQ", trager_load_ok);
+}
+static Expr* builtin_bronstein_eiq(Expr* res) {
+    return method_eiq_autoload(res, "Bronstein`ElementaryIntegralQ", bronstein_load_ok);
+}
+static Expr* builtin_goursat_eiq(Expr* res) {
+    return method_eiq_autoload(res, "GeneralisedGoursat`ElementaryIntegralQ", gg_lazy_load);
+}
+
+/* ------------------------------------------------------------------------- *
  * Automatic-cascade stages: Trager and Bronstein.
  * ------------------------------------------------------------------------- *
  * Both are complete decision procedures in their scope, so they run in the
@@ -5580,6 +5618,38 @@ void integrate_init(void) {
         "constant) is a symbolic parameter, a constant with derivative 0: verdicts are exact "
         "over Q(parameters), so an antiderivative holds outside a Zariski-closed set of "
         "parameter values and a non-elementarity certificate outside a countable one.");
+    /* The per-method decision predicates (DownValues of the packages; these
+     * builtins load the package on the first call -- see method_eiq_autoload). */
+    symtab_add_builtin("Trager`ElementaryIntegralQ", builtin_trager_eiq);
+    symtab_get_def("Trager`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Trager`ElementaryIntegralQ",
+        "Trager`ElementaryIntegralQ[f, x] decides whether f has an antiderivative\n"
+        "elementary in x by Trager's algorithm (Method -> \"Trager\"): True if the method\n"
+        "exhibits an elementary closed form (verified exactly), False if it proves none\n"
+        "exists (a pole at infinity or a nonzero holomorphic part of the Hermite remainder,\n"
+        "a residue divisor of infinite order), or unevaluated, with an\n"
+        "ElementaryIntegralQ::undec message, when f is outside one radical over Q(x) or\n"
+        "the method has no verdict.");
+    symtab_add_builtin("Bronstein`ElementaryIntegralQ", builtin_bronstein_eiq);
+    symtab_get_def("Bronstein`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Bronstein`ElementaryIntegralQ",
+        "Bronstein`ElementaryIntegralQ[f, x] decides whether f has an antiderivative\n"
+        "elementary in x by Bronstein's algorithm (Method -> \"Bronstein\"): True if the\n"
+        "method exhibits an elementary closed form (verified), False if it proves none\n"
+        "exists (residue and Risch-DE certificates on the Log/Exp tower and its one\n"
+        "radical), or unevaluated, with an ElementaryIntegralQ::undec message, when f is\n"
+        "outside one simple radical extension of the tower or the method has no verdict.\n"
+        "Other symbols than x are parameters: the verdict is generic over Q(parameters).");
+    symtab_add_builtin("GeneralisedGoursat`ElementaryIntegralQ", builtin_goursat_eiq);
+    symtab_get_def("GeneralisedGoursat`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("GeneralisedGoursat`ElementaryIntegralQ",
+        "GeneralisedGoursat`ElementaryIntegralQ[f, x] decides whether f has an\n"
+        "antiderivative elementary in x by the generalised Goursat reduction (Method ->\n"
+        "\"GeneralisedGoursat\"): True if the method exhibits an elementary closed form\n"
+        "(verified exactly), False if it proves none exists (a nonzero Hermite-reduced\n"
+        "residual of the second kind), or unevaluated, with an ElementaryIntegralQ::undec\n"
+        "message, when f is outside Q(x, R^(1/n)), n in {2, 3, 4}, of genus 1, the\n"
+        "residual is of the third kind, or Integrate`$GeneralisedGoursatBudget runs out.");
     /* The Automatic-cascade gates of the Trager / Bronstein stages, and their budgets. */
     symtab_add_builtin("Integrate`CascadeGateQ", builtin_integrate_cascadegateq);
     symtab_get_def("Integrate`CascadeGateQ")->attributes |= ATTR_PROTECTED;

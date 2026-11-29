@@ -6135,6 +6135,65 @@ false certificate.  A tangent generator's surface is folded back out of the
 Weierstrass form before it is returned, so `Integrate[Cos[x] Log[x], x]` reads
 `Log[x] Sin[x] - SinIntegral[x]` rather than a rational function of `Tan[x/2]`.
 
+## Trager`, Bronstein` and GeneralisedGoursat`ElementaryIntegralQ — the per-method decisions
+
+`Trager`ElementaryIntegralQ[f, x]`, `Bronstein`ElementaryIntegralQ[f, x]` and
+`GeneralisedGoursat`ElementaryIntegralQ[f, x]` are the decision predicates of the three
+algebraic integration methods, with the contract of `Risch`ElementaryIntegralQ`:
+
+- `True` — the method returns an elementary antiderivative, which it verifies before
+  returning it (Trager and GeneralisedGoursat exactly, Bronstein by `PossibleZeroQ`).
+- `False` — the method returns its non-elementarity certificate.
+- **unevaluated**, with a `Ctx`ElementaryIntegralQ::undec` message naming the method's
+  reason — anything else: an integrand outside the method's class, a branch not
+  implemented, an undecided case, a resource bound. A decline is never `False`.
+
+| Predicate | Asks | `False` means |
+|---|---|---|
+| `Trager`ElementaryIntegralQ` | `Integrate`Trager` (Method -> "Trager") | `{"not elementary", reason}`: a pole at infinity or a nonzero holomorphic part of the Hermite remainder, or a residue divisor of infinite order |
+| `Bronstein`ElementaryIntegralQ` | `Integrate`Bronstein` (Method -> "Bronstein") | `{"not elementary", reason}`: the residue and Risch-DE certificates on the Log/Exp tower with one radical (purely algebraic integrands go to Trager, purely transcendental ones to the Risch decision) |
+| `GeneralisedGoursat`ElementaryIntegralQ` | `Integrate`GeneralisedGoursat` (Method -> "GeneralisedGoursat") | `{"not elementary", partial, residual}`: `f = D[partial, x] + residual` with `residual` a nonzero Hermite-reduced differential of the second kind, verified by formal differentiation |
+
+Notes:
+
+- **Kauers.** The Trager predicate runs the complete Trager engine, not `TragerKauers`.
+- **Parameters.** For Bronstein, a symbol other than `x` is a parameter, so the verdict is
+  generic over `Q(parameters)`, as for `Integrate`Bronstein`.
+- **Budget.** GeneralisedGoursat runs under `Integrate`$GeneralisedGoursatBudget` (30 s by
+  default; `Infinity` removes it). An exhausted budget leaves the call unevaluated.
+- **Messages.** The methods' own `Integrate::nonelem` / `Integrate::incomplete` messages stay
+  inside: `Check` sees only `::undec`.
+
+Each predicate is a definition in its method's package (`trager/Trager.m`,
+`bronstein/Bronstein.m`, `goursat/GeneralisedGoursat.m`). The packages are read lazily, so
+a builtin holds the usage (`?Trager`ElementaryIntegralQ` answers in a fresh session) and the
+`Protected` attribute. On the first call it reads the package and evaluates the call again.
+
+The three packages export the same short name. A read package's context is visible, so
+while only one of them has been read its predicate prints short (`ElementaryIntegralQ`, as
+below). Once a second one has been read, the short name would read back as the other
+package's predicate, so the call prints with its context (`Trager`ElementaryIntegralQ`).
+
+```mathematica
+In[1]:= Trager`ElementaryIntegralQ[x^2/Sqrt[x^2 - 3], x]
+Out[1]= True
+In[2]:= Trager`ElementaryIntegralQ[x^3/Sqrt[x^6 + 2], x]     (* Chebyshev: not elementary *)
+Out[2]= False
+In[3]:= Trager`ElementaryIntegralQ[E^x/x, x]                 (* outside Trager's class *)
+ElementaryIntegralQ::undec: Cannot decide elementary integrability of E^x/x with respect
+to x by Trager's algorithm: implementation incomplete (transcendental function in the
+integrand (outside Trager's class; Method -> "Bronstein" takes Log/Exp towers)).
+Out[3]= ElementaryIntegralQ[E^x/x, x]
+In[4]:= Bronstein`ElementaryIntegralQ[Log[x^2] Sqrt[Log[x]]/x, x]
+Out[4]= True
+In[5]:= Bronstein`ElementaryIntegralQ[E^(x + Log[x]/2)/x, x] (* E^x/Sqrt[x] *)
+Out[5]= False
+In[6]:= GeneralisedGoursat`ElementaryIntegralQ[1/(t^3 (t^3 - 1)^(1/3)), t]
+Out[6]= True
+In[7]:= GeneralisedGoursat`ElementaryIntegralQ[1/(t^2 (t^3 - 1)^(1/3)), t]
+Out[7]= False
+```
+
 ## Integrate`SigmaDecomposition — Cherry 1986 Theorem 4.4
 
 `Integrate`SigmaDecomposition[Phi, {f1, ..., fm}, x]` gives the degree-1

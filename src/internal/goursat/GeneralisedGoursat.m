@@ -290,5 +290,41 @@ resolveAnswer[r_] := Module[{ay, n = r["n"], R = r["R"], y = r["y"]},
     ay = stage["tidy (resolved)", tidy[ay, R, r["t"], y, n]]];
   Join[r, <|"AntiderivativeY" -> ay, "Antiderivative" -> (ay /. y -> R^(1/n))|>]];
 
+(* -------------------------------------------------------------------------- *)
+(* GeneralisedGoursat`ElementaryIntegralQ[f, x] -- the decision predicate of  *)
+(* the method, as Risch`ElementaryIntegralQ is of the transcendental Risch    *)
+(* algorithm.  True: Integrate`GeneralisedGoursat (Method ->                  *)
+(* "GeneralisedGoursat") returned an antiderivative, verified exactly by      *)
+(* formal differentiation.  False: it returned {"not elementary", partial,    *)
+(* residual} -- f = D[partial, x] + residual with the residual a non-zero     *)
+(* Hermite-reduced differential of the second kind, verified the same way, so *)
+(* the integral of f is not elementary either.  $Failed (a decline, an        *)
+(* undecided third-kind residual, a failed verification, or the expiry of     *)
+(* Integrate`$GeneralisedGoursatBudget) is no verdict: an                     *)
+(* ElementaryIntegralQ::undec message, and the call stays unevaluated.  The   *)
+(* usage and the Protected attribute are set in C (src/calculus/integrate.c), *)
+(* where a builtin loads this package on the first call, so                   *)
+(* ?GeneralisedGoursat`ElementaryIntegralQ works before it is loaded.  Every  *)
+(* name is written in full: a bare ElementaryIntegralQ read here could resolve *)
+(* to another method's predicate.                                             *)
+(* -------------------------------------------------------------------------- *)
+Unprotect[GeneralisedGoursat`ElementaryIntegralQ];
+GeneralisedGoursat`ElementaryIntegralQ::undec =
+  "Cannot decide elementary integrability of `1` with respect to `2` by the generalised Goursat reduction: `3`.";
+ggEIQVerdict::usage = "ggEIQVerdict[f, x] is True (Integrate`GeneralisedGoursat[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";
+ggEIQVerdict[f_, x_Symbol] := Module[{r = Quiet[Integrate`GeneralisedGoursat[f, x]]},
+  Which[
+    MatchQ[r, {"not elementary", _, _}], False,
+    (* any atom is a decline, as for the Method stage (gg_answer): $Failed *)
+    (* may come back context-qualified                                     *)
+    !ListQ[r] && !AtomQ[r] &&
+      FreeQ[r, Integrate`GeneralisedGoursat | GeneralisedGoursat`GoursatIntegrate | Integrate | $Failed | $Aborted], True,
+    True,
+      Message[GeneralisedGoursat`ElementaryIntegralQ::undec, f, x,
+        "declined, undecided (a residual of the third kind) or out of budget"];
+      None]];
+GeneralisedGoursat`ElementaryIntegralQ[f_, x_Symbol] := With[{v = ggEIQVerdict[f, x]}, v /; BooleanQ[v]];
+Protect[GeneralisedGoursat`ElementaryIntegralQ];
+
 End[];
 EndPackage[];

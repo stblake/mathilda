@@ -353,8 +353,26 @@ const char* context_display_name(const char* name) {
     if (plen >= sizeof(prefix)) return name;
     memcpy(prefix, name, plen);
     prefix[plen] = '\0';
-    if (context_is_visible(prefix)) return name + plen;
-    return name;
+    if (!context_is_visible(prefix)) return name;
+    /* A visible context is not always enough.  Several kernel packages export
+     * the same short name (Trager`, Bronstein` and GeneralisedGoursat` each
+     * have an ElementaryIntegralQ): once two are read, the short name reads
+     * back as the other package's symbol, so Trager`ElementaryIntegralQ[...]
+     * printed as a call of the newer package's predicate.  Keep the context
+     * when the short name resolves to a DIFFERENT context-qualified symbol.
+     * A short name that resolves to a bare (Global`/System`) symbol keeps the
+     * long-standing short form: kernel package exports such as
+     * GeneralisedGoursat`y read short beside a user's y by design.  System`,
+     * Global` and Mathilda` symbols are stored under their bare names, so
+     * they are not probed. */
+    if (strcmp(prefix, "System`") != 0 && strcmp(prefix, "Global`") != 0 &&
+        strcmp(prefix, "Mathilda`") != 0) {
+        char* back = context_resolve_name(name + plen);
+        bool other = back && strcmp(back, name) != 0 && context_prefix_len(back) > 0;
+        free(back);
+        if (other) return name;
+    }
+    return name + plen;
 }
 /* Developer` names that are Mathilda builtins under their bare name: code
  * written for the reference kernel spells the packing helpers with their

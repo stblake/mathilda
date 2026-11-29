@@ -2479,6 +2479,12 @@ add_executable(risch_elementaryq_tests test_risch_elementaryq.c $<TARGET_OBJECTS
 target_include_directories(risch_elementaryq_tests PRIVATE ../src ../src/calculus)
 add_test(NAME risch_elementaryq_tests COMMAND risch_elementaryq_tests)
 
+# Trager` / Bronstein` / GeneralisedGoursat` ElementaryIntegralQ: the
+# per-method siblings of Risch`ElementaryIntegralQ.
+add_executable(method_elementaryq_tests test_method_elementaryq.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(method_elementaryq_tests PRIVATE ../src ../src/calculus)
+add_test(NAME method_elementaryq_tests COMMAND method_elementaryq_tests)
+
 add_executable(risch_rde_tower_tests test_risch_rde_tower.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(risch_rde_tower_tests PRIVATE ../src ../src/calculus)
 add_test(NAME risch_rde_tower_tests COMMAND risch_rde_tower_tests)

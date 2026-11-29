@@ -88,5 +88,36 @@ LoadModule["bronstein/BaseCurve.m"];
 LoadModule["bronstein/BaseTower.m"];
 LoadModule["bronstein/Pipeline.m"];
 
+(* -------------------------------------------------------------------------- *)
+(* Bronstein`ElementaryIntegralQ[f, x] -- the decision predicate of the method,  *)
+(* as Risch`ElementaryIntegralQ is of the transcendental Risch algorithm.     *)
+(* True: Integrate`Bronstein (Method -> "Bronstein") returned an            *)
+(* antiderivative, verified before it is returned.  False: it returned {"not *)
+(* elementary", reason}, a certificate.  Anything else -- "implementation     *)
+(* incomplete", "failed", an unevaluated method call (a nested heavy method)  *)
+(* -- is no verdict: an ElementaryIntegralQ::undec message, and the call      *)
+(* stays unevaluated.  The usage and the Protected attribute are set in C     *)
+(* (src/calculus/integrate.c), where a builtin loads this package on the     *)
+(* first call, so ?Bronstein`ElementaryIntegralQ works before it is loaded.      *)
+(* Every name is written in full: a bare ElementaryIntegralQ read here could   *)
+(* resolve to Trager`ElementaryIntegralQ (Trager` is on this path), and the    *)
+(* helper is br-prefixed for the same reason.                                 *)
+(* -------------------------------------------------------------------------- *)
+Unprotect[Bronstein`ElementaryIntegralQ];
+Bronstein`ElementaryIntegralQ::undec =
+  "Cannot decide elementary integrability of `1` with respect to `2` by Bronstein's algorithm: `3`.";
+brEIQVerdict::usage = "brEIQVerdict[f, x] is True (Integrate`Bronstein[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";
+brEIQVerdict[f_, x_Symbol] := Module[{r = Quiet[Integrate`Bronstein[f, x]]},
+  Which[
+    MatchQ[r, {"not elementary", __}], False,
+    !ListQ[r] && FreeQ[r, Integrate`Bronstein | Bronstein`BronsteinIntegrate | Integrate | $Failed | $Aborted], True,
+    True,
+      Message[Bronstein`ElementaryIntegralQ::undec, f, x,
+        If[MatchQ[r, {_String, _String, ___}], r[[1]] <> " (" <> r[[2]] <> ")", "no verdict"]];
+      None]];
+Bronstein`ElementaryIntegralQ[f_, x_Symbol] := With[{v = brEIQVerdict[f, x]}, v /; BooleanQ[v]];
+Protect[Bronstein`ElementaryIntegralQ];
+
+
 End[];
 EndPackage[];
