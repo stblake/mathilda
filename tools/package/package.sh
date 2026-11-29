@@ -141,21 +141,33 @@ bundle_linux() {
 # fft_small multiplication and any other x86-64 machine the generic copy.
 #
 # Mathilda is compiled against the generic headers and runs against either
-# library, so the v3 one must export every symbol the generic one does (it adds
-# the fft_small ones); a missing symbol would be a load failure on exactly the
-# machines CI does not run on, so it is checked here.
+# library, so every FLINT symbol the bundle IMPORTS (the binary and each
+# bundled library) must be defined by the v3 copy; a missing one would be a
+# load failure on exactly the machines CI does not run on, so it is checked
+# here. (A plain superset check is too strict: FLINT makes a few undeclared
+# internal helpers, e.g. _fmpz_mod_pow_ui, `static` in its fft_small
+# configuration, so they are exported by the generic library only, and no
+# program can call them.)
 bundle_linux_flint_v3() {
     gen=$(ls "$ROOT"/lib/libflint.so.* 2>/dev/null | head -n 1)
     [ -n "$gen" ] || die "FLINT_HWCAPS_V3 is set but no libflint was bundled"
     so=$(basename "$gen")
     v3="$FLINT_HWCAPS_V3/lib/$so"
     [ -f "$v3" ] || die "no $so in $FLINT_HWCAPS_V3/lib (a different FLINT version?)"
-    dynsyms() { nm -D --defined-only "$1" | awk '{print $3}' | sort -u; }
-    dynsyms "$gen" >"$STAGE/flint-generic.syms"
-    dynsyms "$v3" >"$STAGE/flint-v3.syms"
-    lost=$(comm -23 "$STAGE/flint-generic.syms" "$STAGE/flint-v3.syms" | head -n 20)
-    [ -z "$lost" ] || die "the x86-64-v3 $so lacks symbols of the generic one:
+    defined() { nm -D --defined-only "$1" | awk '{print $3}' | sed 's/@.*//' | sort -u; }
+    defined "$gen" >"$STAGE/flint-generic.syms"
+    defined "$v3" >"$STAGE/flint-v3.syms"
+    # What the bundle takes from FLINT: its undefined symbols that the generic
+    # libflint defines.
+    for f in "$ROOT/bin/$EXE" "$ROOT"/lib/*; do
+        [ -f "$f" ] && [ "$f" != "$gen" ] || continue
+        nm -D --undefined-only "$f" | awk '{print $2}' | sed 's/@.*//'
+    done | sort -u | comm -12 - "$STAGE/flint-generic.syms" >"$STAGE/flint-imported.syms"
+    [ -s "$STAGE/flint-imported.syms" ] || die "the bundle imports nothing from $so?"
+    lost=$(comm -23 "$STAGE/flint-imported.syms" "$STAGE/flint-v3.syms" | head -n 20)
+    [ -z "$lost" ] || die "the x86-64-v3 $so lacks symbols the bundle imports:
 $lost"
+    say "x86-64-v3 $so defines all $(wc -l <"$STAGE/flint-imported.syms" | tr -d ' ') FLINT symbols the bundle imports"
     mkdir -p "$ROOT/lib/glibc-hwcaps/x86-64-v3"
     cp -L "$v3" "$ROOT/lib/glibc-hwcaps/x86-64-v3/$so"
     chmod 755 "$ROOT/lib/glibc-hwcaps/x86-64-v3/$so"

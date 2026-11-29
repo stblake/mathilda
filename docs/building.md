@@ -318,7 +318,7 @@ the book job.
   exists only when AVX2 is enabled at compile time). glibc 2.33+ loads the v3
   copy in place of the generic one on a CPU that supports it, so a 2013-or-later
   CPU gets the fast path and an older one still runs. The release checks both:
-  the v3 copy must export every symbol of the generic one, each must load where
+  the v3 copy must define every FLINT symbol the bundle imports, each must load where
   it should (`tools/package/linux-hwcaps-check.sh`, with AVX2 masked through
   `GLIBC_TUNABLES` for the generic case), and both must give the same answers.
   FLINT is built with `--host` naming the target: FLINT's configure otherwise
