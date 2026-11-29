@@ -460,6 +460,35 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
     Expr* slot = expr_new_function(expr_new_symbol(SYM_Slot),
         (Expr*[]){ expr_new_integer(1) }, 1);
 
+    /* Factors of the body free of the root are constants of the sum:
+     * Sum_alpha K N(alpha) = K Sum_alpha N(alpha).  Keep them out of the
+     * algebra below.  D of a log part c(#) Log[g - #] gives the body
+     * c(#) g'/(g - #) with g' a large expression in x: left in, Together
+     * spread it over every coefficient of a = N d' (a degree-62 polynomial
+     * in the root for a degree-32 RootSum), and the remainder mod d took
+     * 11.8 s on 150k-leaf coefficients instead of 0.25 s (benchmark 265,
+     * sqrt-klein-022).  The result is K times the closed form of the rest. */
+    Expr* kconst = NULL;
+    if (head_is(body, SYM_Times)) {
+        size_t nb = body->data.function.arg_count, nk = 0;
+        for (size_t i = 0; i < nb; i++)
+            if (expr_free_of(body->data.function.args[i], slot)) nk++;
+        if (nk > 0 && nk < nb) {
+            Expr** ka = (Expr**)malloc(sizeof(Expr*) * nk);
+            Expr** ra = (Expr**)malloc(sizeof(Expr*) * (nb - nk));
+            size_t ik = 0, ir = 0;
+            for (size_t i = 0; i < nb; i++) {
+                Expr* a = expr_copy(body->data.function.args[i]);
+                if (expr_free_of(a, slot)) ka[ik++] = a; else ra[ir++] = a;
+            }
+            kconst = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), ka, nk));
+            Expr* rest = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), ra, nb - nk));
+            free(ka); free(ra);
+            expr_free(body);
+            body = rest;
+        }
+    }
+
     /* Determine the linear denominator factor L(#) of the body and the pole rho
      * where L(rho) = 0.  For L(#) = c1 # + c0 the general Lagrange identity is
      *   Σ_α N(α)/L(α) = -(1/c1) A(rho)/d(rho),   A = N d' mod d,  rho = -c0/c1.
@@ -510,6 +539,7 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
         expr_free(slot); expr_free(poly); expr_free(body);
         if (pole) expr_free(pole);
         if (mult) expr_free(mult);
+        if (kconst) expr_free(kconst);
         return NULL;
     }
 
@@ -566,6 +596,7 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
         expr_free(a_rv); expr_free(poly_rv); expr_free(rv);
         expr_free(a_of_slot); expr_free(slot); expr_free(lin_factor);
         expr_free(pole); if (mult) expr_free(mult);
+        if (kconst) expr_free(kconst);
         expr_free(poly); expr_free(body);
         return NULL;
     }
@@ -586,6 +617,10 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
     if (mult) {
         quotient_raw = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ mult, quotient_raw }, 2);
+    }
+    if (kconst) {
+        quotient_raw = expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ kconst, quotient_raw }, 2);
     }
     Expr* quotient_eval = evaluate(quotient_raw); expr_free(quotient_raw);
     Expr* tg = internal_together((Expr*[]){ quotient_eval }, 1);

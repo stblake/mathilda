@@ -1023,6 +1023,45 @@ static Expr* polylog_numeric(Expr* n, Expr* z, long intord) {
      * that approach direction as a negative zero imaginary part. */
     bool z_on_cut = z_real && have_zv && zv >= 1.0;
 
+    /* Arbitrary precision ON the cut, real order, real x > 1: the real part is
+     * the same from either side, so it is arb's (acb_polylog at the exact x);
+     * the imaginary part is the jump in closed form, taken from below,
+     *     Im Li_s(x - 0 I) = -Pi (log x)^(s-1) / Gamma(s),
+     * so no side has to be guessed from a sign.  The MPFR zeta expansion this
+     * replaces costs one mpfr_zeta per term: N[PolyLog[2, 2], 30] took
+     * ~0.1 s and 300 digits did not finish, and PossibleZeroQ[PolyLog[2, 2]]
+     * spent 15 s in it.  x = 1 exactly (Li_s(1) = Zeta[s]) stays below. */
+    if (out_prec > 53 && n_real && z_on_cut) {
+        mpfr_t x, s, lx, t;
+        mpfr_inits2(wp, x, s, lx, t, (mpfr_ptr)0);
+        Expr* v = NULL;
+        if (pl_set_mpfr(x, zre) && mpfr_cmp_ui(x, 1) > 0 && pl_set_mpfr(s, nre) &&
+            !(mpfr_integer_p(s) && mpfr_sgn(s) <= 0))
+            v = flint_num_polylog(n, z);
+        Expr *vre = NULL, *vim = NULL;
+        if (v && !is_complex(v, &vre, &vim)) vre = v;   /* a real ball: Im is the jump alone */
+        if (vre && pl_set_mpfr(t, vre)) {
+            pcx res; pcx_init(&res, wp);
+            mpfr_set(res.re, t, PRND);
+            mpfr_log(lx, x, PRND);                       /* log x > 0 */
+            mpfr_sub_ui(t, s, 1, PRND);
+            mpfr_pow(res.im, lx, t, PRND);               /* (log x)^(s-1) */
+            mpfr_gamma(t, s, PRND);
+            mpfr_div(res.im, res.im, t, PRND);
+            mpfr_const_pi(t, PRND);
+            mpfr_mul(res.im, res.im, t, PRND);
+            mpfr_neg(res.im, res.im, PRND);
+            Expr* out = pl_result(res.re, res.im, out_prec, false);
+            pcx_clear(&res);
+            expr_free(v);
+            mpfr_clears(x, s, lx, t, (mpfr_ptr)0);
+            expr_free(zero);
+            return out;
+        }
+        if (v) expr_free(v);
+        mpfr_clears(x, s, lx, t, (mpfr_ptr)0);
+    }
+
     /* Arbitrary precision off the cut: arb's acb_polylog.  The cut is [1, oo)
      * only, so any z off it (non-real, or real <= -1) has one principal value
      * and arb's agrees.  The MPFR zeta expansion below costs one mpfr_zeta per

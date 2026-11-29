@@ -2322,8 +2322,13 @@ Implemented in `src/special_functions/polylog.c`, modelled on `Gamma` / `Zeta`.
   the reference. So does every other z off the cut at arbitrary precision (non-real
   z, or real z ≤ −1): the cut is [1, ∞) only, so the principal value is unique
   there and arb's agrees; `N[PolyLog[2, (1 + I)/2], 40]` takes ~1 ms where the
-  MPFR zeta expansion (one `mpfr_zeta` per term) took 0.3–0.6 s. Machine
-  precision and the real cut [1, ∞) keep the branch-cut-careful MPFR paths;
+  MPFR zeta expansion (one `mpfr_zeta` per term) took 0.3–0.6 s. **On the cut**
+  (real order, real x > 1, arbitrary precision) the real part is arb's — it is
+  the same from either side — and the imaginary part is the jump in closed form,
+  Im Liₛ(x − 0 i) = −π (ln x)^{s−1}/Γ(s), so no side is guessed:
+  `N[PolyLog[2, 2], 300]` takes ~12 ms (the MPFR zeta expansion did not finish),
+  `PossibleZeroQ[PolyLog[2, 2]]` ~1 ms (was 15–22 s); x = 1 stays `Zeta[s]`.
+  Machine precision and x = 1 keep the branch-cut-careful MPFR paths;
   where those cannot reach (`|ln z| >= 2π` for an order other than 2:
   `N[PolyLog[3, 1000], 40]`, `N[PolyLog[5/2, 10^5], 30]`, complex orders, complex
   `z` far out) arb's `acb_polylog` answers, on the cut at the exact real `x`,

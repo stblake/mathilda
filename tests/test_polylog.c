@@ -132,6 +132,17 @@ void test_polylog_branch_cut() {
     /* The branch point z = 1 is finite and real: Li_2(1) = Pi^2/6. */
     assert_close("PolyLog[2, 1.0]", M_PI * M_PI / 6.0, 1e-9);
     assert_close("PolyLog[3, 1.0]", 1.2020569031595942, 1e-9); /* Zeta[3] */
+    /* Arbitrary precision on the cut: arb's real part plus the closed-form
+     * jump (was the per-term MPFR zeta expansion; 300 digits did not finish).
+     * Li_2(2) = Pi^2/4 - I Pi Log[2] exactly. */
+    assert_eval_eq("Abs[N[PolyLog[2, 2], 300] - N[Pi^2/4 - I Pi Log[2], 300]] < 10^-295", "True", 0);
+    assert_eval_eq("Abs[N[PolyLog[2, 2], 30] - N[Pi^2/4 - I Pi Log[2], 30]] < 10^-28", "True", 0);
+    /* non-integer order: Im Li_s(x - 0 I) = -Pi Log[x]^(s-1)/Gamma[s] */
+    assert_eval_eq("Abs[Im[N[PolyLog[5/2, 4], 60]] + N[Pi Log[4]^(3/2)/Gamma[5/2], 60]] < 10^-57", "True", 0);
+    assert_eval_eq("Abs[Im[N[PolyLog[-3/2, 5/2], 40]] + N[Pi Log[5/2]^(-5/2)/Gamma[-3/2], 40]] < 10^-37", "True", 0);
+    /* just above the branch point: Im ~ -Pi 10^-20, still from below */
+    assert_eval_eq("Abs[Im[N[PolyLog[2, 1 + 10^-20], 40]] + N[Pi Log[1 + 10^-20], 40]] < 10^-55", "True", 0);
+    assert_eval_eq("PossibleZeroQ[PolyLog[2, 2]]", "False", 0);
 }
 
 void test_polylog_machine_complex() {
