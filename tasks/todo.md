@@ -1,3 +1,27 @@
+# Benchmark 265 follow-up: the 116 GeneralisedGoursat answers that were "unverified" (2026-11-29)
+
+Diagnosis: on v0.6914, 98/116 verify. In the other 18, PossibleZeroQ is fast (<1 s); the time
+goes to D[F, x], where the RootSum Lagrange closed form spends 20-60 s in Together over
+Q(Sqrt[7], Sqrt[-11-4 Sqrt[7]])(Sqrt[q(x)]). Plus 3 hangs of N[residual, 30]. The user chose
+the number-field engine route. Plan: ~/.claude/plans/in-benchmark-265-we-sleepy-octopus-*.md.
+
+- [ ] P1 RootSum Lagrange (src/root.c rootsum_try_lagrange): pull the root-free factor out of
+  the body before a = N d' mod d (klein-022 remainder 11.8 s -> 0.25 s, identical result).
+- [ ] P2 Lagrange closed form A(rho)/d(rho) evaluated in the radical function field
+  K(x)[S]/(S^2 - q) via nfrat (nr_setup_field / nfrat_radical_normal_form), not by generic
+  Together on substituted nested radicals (the final Together is 19-60 s; result is 106 leaves).
+- [ ] P3 ratcanon: decline BEFORE the free-ring combine when a radical relation still contains a
+  radical (nested constant). Today flint_tower_reduce combines the whole fraction and then
+  throws it away (62 s -> 19 s with MATHILDA_RATCANON=off on the final Together).
+- [ ] P4 Together default path for nested constants + a symbolic radical: find the remaining
+  cost and route it through nfrat (rat.c:1845 gate), keeping the reference output form.
+- [ ] P5 PossibleZeroQ RootSum sampling: isolate all roots once (pzq_expand_rootsum, root.c
+  numeric RootSum), not d separate Root[p, k] isolations (32 roots at 30 digits took 9.9 s).
+- [ ] P6 N[residual, 30] hang at one point (3 cbrt-symmetric cases; 0``18985 at the other point).
+- [ ] P7 crosscheck.py XC_TMPL: residual computed once, CPU-time budgets, timings in the detail.
+- [ ] P8 Tests, gates, A/B corpora (Together/ratfun/nfrat suites, trager/bronstein/goursat,
+  RootSum), the 265 rerun, docs, changelog, and one version bump per fix.
+
 # Trager over a general number field of constants (2026-11-29)
 
 Goal: `Integrate[f, x, Method -> "Trager"]` with constants that are nested radicals,

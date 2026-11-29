@@ -6982,7 +6982,7 @@ static Expr* builtin_timeconstrained_remaining(Expr* res) {
  * rare leak is the unavoidable consequence of siglongjmp unwinding.  Marked
  * TC_NOINLINE so the isolation cannot be undone by the optimiser. */
 /* Registered nesting counters, restored across a timeout unwind (see core.h). */
-#define TC_MAX_UNWIND_COUNTERS 64
+#define TC_MAX_UNWIND_COUNTERS 128   /* 64 were in use at v0.6914 */
 static int* tc_unwind_counters[TC_MAX_UNWIND_COUNTERS];
 static int  tc_n_unwind_counters = 0;
 void tc_register_unwind_counter(int* counter) {

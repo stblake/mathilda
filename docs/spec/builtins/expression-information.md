@@ -259,6 +259,23 @@ is fast but not always exact — it may produce a small number of
 one-sided false positives on identities that hold only on a measure-
 zero subset of the complex plane.
 
+**Values on a cut are read at the exact point.** A sample point where a cut
+function's argument lies on its cut (exactly, not within rounding) is read at
+the principal value: the argument is classified on the exact point, at rising
+precision, and snapped onto the cut line when its normal component falls with
+the precision. This runs at complex points and at real points whose cut
+arguments are computed through complex arithmetic: a complex constant, or a
+cut function inside another cut function's argument —
+`Log[x + Sqrt[x - 1] Sqrt[x + 1]]` at x < −1, where the product of the two
+imaginary square roots is real by value and its rounding residue chose the
+side of the Log cut (v0.6919; the sign-split antiderivative of
+`ArcCosh[x]/Sqrt[x^2 - 1]` read `False` for one sample stream in 30).
+
+**Profiling.** `MATHILDA_PZQ_PROFILE=<file>` appends one tab-separated line per
+outermost zero-test decision (entry, calling builtin, leaf count, µs, verdict,
+deciding stage); `MATHILDA_PZQ_PROFILE_EXPR=1` adds the input in InputForm
+(≤ 20000 leaves) for calls of at least `MATHILDA_PZQ_PROFILE_EXPR_MIN_US` µs.
+
 **A symbol with no assumption is a complex number.** `PossibleZeroQ[e]`
 asks whether `e` vanishes identically as a function of its free symbols
 over the complex numbers, so the sampler draws a symbol that no assumption

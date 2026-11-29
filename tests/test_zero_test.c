@@ -1510,6 +1510,30 @@ static void test_deep_cancellation_zero_is_true(void) {
     assert_pzq("PossibleZeroQ[Sqrt[(1 - x)/(1 + x)] (1 + x) - Sqrt[1 - x^2]]", "False");
 }
 
+/* A cut function inside another cut function's base, at a REAL point:
+ * Sqrt[x - 1] Sqrt[x + 1] at x < -1 is real (-Sqrt[x^2 - 1]) but computed as
+ * a product of two imaginary MPFR square roots whose real parts are noise of
+ * either sign, so Log[x + Sqrt[x - 1] Sqrt[x + 1]] sat on its cut on +I Pi at
+ * one rung and -I Pi at the next.  The sign-split antiderivative of
+ * ArcCosh[x]/Sqrt[x^2 - 1] (Bronstein ED-1) read False for 1 sample stream in
+ * 30 (the multipliers below each select one such stream).  The cut base is
+ * now read on the exact point, as at a complex point. */
+static void test_nested_cut_at_real_point(void) {
+    const char* r = "With[{F = -1/4 (1 - Sqrt[-1 + x] Sqrt[1 + x]/Sqrt[-1 + x^2]) Log[x - Sqrt[-1 + x^2]]^2"
+                    " + (1 + Sqrt[-1 + x] Sqrt[1 + x]/Sqrt[-1 + x^2]) Log[x + Sqrt[-1 + x^2]]^2/4},"
+                    " D[F, x] - Log[x + Sqrt[-1 + x] Sqrt[1 + x]]/Sqrt[-1 + x^2]]";
+    const int ks[] = { 1, 21, 30, 45, 79, 174, 175, 222, 255, 300, 308 };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof ks / sizeof ks[0]; i++) {
+        snprintf(buf, sizeof buf, "PossibleZeroQ[%d %s]", ks[i], r);
+        assert_pzq(buf, "True");
+    }
+    /* genuine differences on the same nested cuts stay False */
+    assert_pzq("PossibleZeroQ[Log[x + Sqrt[x - 1] Sqrt[x + 1]] - Log[x + Sqrt[x^2 - 1]]]", "False");
+    assert_pzq("PossibleZeroQ[Sqrt[x - 1] Sqrt[x + 1] - Sqrt[x^2 - 1]]", "False");
+    assert_pzq("PossibleZeroQ[Log[x + Sqrt[x - 1] Sqrt[x + 1]] - ArcCosh[x]]", "True");
+}
+
 static void test_nonholomorphic_conjugate_minus_x(void) {
     assert_pzq("PossibleZeroQ[Conjugate[x] - x]", "False");
 }
@@ -2075,6 +2099,7 @@ int main(void) {
     TEST(test_complex_screen_repeated_subtrees);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
+    TEST(test_nested_cut_at_real_point);
 #endif
 
     printf("\nAll PossibleZeroQ tests passed.\n");

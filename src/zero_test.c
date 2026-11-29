@@ -68,6 +68,8 @@
 #include "sym_intern.h"   /* intern_symbol: PossibleZeroQ opaque-atom symbols */
 #include "message.h"      /* mth_message: PossibleZeroQ::nonopt */
 #include "print.h"        /* expr_to_string */
+#include "mtime.h"        /* mth_mono_seconds: MATHILDA_PZQ_PROFILE */
+#include "core.h"         /* leaf_count_internal, tc_register_unwind_counter */
 #include <stdio.h>
 
 #include <gmp.h>
@@ -2889,18 +2891,38 @@ static const Expr* zt_cut_base(const Expr* e, int* axis, bool* neg) {
     return NULL;
 }
 
-/* Only a tree with a complex constant can compute a real radicand through
- * complex arithmetic at a real point, and only one with a Log or a radical
- * has a cut: the gate keeps the 200-bit radicand reads off every other point. */
-static void zt_cut_scan(const Expr* e, bool* cplx, bool* cut) {
+/* A real radicand can be computed through complex arithmetic at a real point
+ * in two ways: through a complex constant (I, Complex[..]), or through a cut
+ * function INSIDE another cut function's base -- Sqrt[x - 1] Sqrt[x + 1] is
+ * real at x < -1 (it is -Sqrt[x^2 - 1]) but is the product of two imaginary
+ * MPFR square roots whose real parts are rounding noise of either sign, so
+ * Log[x + Sqrt[x - 1] Sqrt[x + 1]] read +I Pi at 200 bits and -I Pi at 500,
+ * and PossibleZeroQ rejected a correct antiderivative of ArcCosh[x]/Sqrt[x^2 - 1]
+ * (Bronstein ED-1, for one sample stream in 30).  *cplx is set for either;
+ * only a tree with a Log or a radical has a cut (*cut).  Without a nested cut
+ * function and without a complex constant, every cut base at a real point is
+ * computed in real arithmetic, so the gate keeps the 200-bit radicand reads
+ * off those points.  `inside`: e lies in the base of an enclosing cut head. */
+static void zt_cut_scan_in(const Expr* e, bool* cplx, bool* cut, bool inside) {
     if (!e) return;
     if (e->type == EXPR_SYMBOL) { if (e->data.symbol.name == SYM_I) *cplx = true; return; }
     if (e->type != EXPR_FUNCTION) return;
     const Expr* h = e->data.function.head;
     if (h && h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Complex) *cplx = true;
-    { int ax; bool ng; if (zt_cut_base(e, &ax, &ng)) *cut = true; }
-    for (size_t i = 0; i < e->data.function.arg_count && !(*cplx && *cut); i++)
-        zt_cut_scan(e->data.function.args[i], cplx, cut);
+    int ax; bool ng;
+    const Expr* base = zt_cut_base(e, &ax, &ng);
+    if (base) {
+        *cut = true;
+        if (inside) *cplx = true;              /* a cut function in a cut base */
+    }
+    for (size_t i = 0; i < e->data.function.arg_count && !(*cplx && *cut); i++) {
+        const Expr* a = e->data.function.args[i];
+        zt_cut_scan_in(a, cplx, cut, inside || a == base);
+    }
+}
+
+static void zt_cut_scan(const Expr* e, bool* cplx, bool* cut) {
+    zt_cut_scan_in(e, cplx, cut, false);
 }
 
 /* The cut classes already read at one sample point, keyed by the exact base.
@@ -3463,9 +3485,122 @@ static ZeroTestResult decide_schwartz_zippel_assuming(const Expr* e, const Assum
 
 /* The staged decision procedure proper.  Operates on an expression already
  * put through zt_normalize_exp_kernels by the public entry point below. */
+/* ------------------------------------------------------------------
+ * Profiling (MATHILDA_PZQ_PROFILE=<file>).
+ *
+ * Every OUTERMOST zero-test decision -- the PossibleZeroQ builtin and every
+ * internal caller (Simplify, Solve, Integrate, DSolve, ...) reach the engine
+ * through zero_test_decide / zero_test_decide_assuming -- appends one
+ * tab-separated line to <file>:
+ *
+ *   entry  caller  leaves  microseconds  verdict  stage  [expr]
+ *
+ * entry is "decide" or "assuming"; caller is the builtin whose evaluation is
+ * running (eval_dispatch_head); stage is the last stage of the outermost call
+ * that ran (structural, nonzero_cert, rational, trigexp, numeric, sample,
+ * sample_algconst, sample_symexp, distribution); verdict is T, F or U.  With
+ * MATHILDA_PZQ_PROFILE_EXPR=1 the input follows in InputForm (inputs above
+ * 20000 leaves are written as "-"), so a captured corpus can be replayed;
+ * MATHILDA_PZQ_PROFILE_EXPR_MIN_US=<n> writes it only for calls of at least
+ * n microseconds (the slow tail), keeping a full-suite capture small.
+ * Lines are written with O_APPEND semantics and flushed, so concurrent test
+ * processes may share one file.  Off (one cached getenv) costs nothing.
+ * ------------------------------------------------------------------ */
+enum {
+    ZT_ST_NONE = 0, ZT_ST_STRUCTURAL, ZT_ST_DISTRIBUTION, ZT_ST_NONZERO_CERT,
+    ZT_ST_SAMPLE_ALGCONST, ZT_ST_SAMPLE_SYMEXP, ZT_ST_RATIONAL, ZT_ST_TRIGEXP,
+    ZT_ST_NUMERIC, ZT_ST_SAMPLE, ZT_ST_ASSUMING
+};
+static const char* const zt_stage_names[] = {
+    "none", "structural", "distribution", "nonzero_cert", "sample_algconst",
+    "sample_symexp", "rational", "trigexp", "numeric", "sample", "assuming"
+};
+static int zt_prof_state = -1;     /* -1 unread, 0 off, 1 on */
+static int zt_prof_expr = 0;
+static double zt_prof_expr_min_us = 0.0;
+static FILE* zt_prof_file = NULL;
+static int zt_prof_depth = 0;      /* registered with tc_register_unwind_counter */
+static int zt_prof_stage = ZT_ST_NONE;
+
+/* Only the outermost decision's stages are recorded. */
+#define ZT_STAGE(s) do { if (zt_prof_depth == 1) zt_prof_stage = (s); } while (0)
+
+static bool zt_prof_on(void) {
+    if (zt_prof_state < 0) {
+        const char* path = getenv("MATHILDA_PZQ_PROFILE");
+        zt_prof_state = 0;
+        if (path && *path) {
+            zt_prof_file = fopen(path, "a");
+            if (zt_prof_file) {
+                setvbuf(zt_prof_file, NULL, _IOLBF, 0);
+                zt_prof_state = 1;
+                const char* ex = getenv("MATHILDA_PZQ_PROFILE_EXPR");
+                zt_prof_expr = ex && *ex && *ex != '0';
+                const char* mn = getenv("MATHILDA_PZQ_PROFILE_EXPR_MIN_US");
+                if (mn && *mn) zt_prof_expr_min_us = atof(mn);
+            }
+        }
+    }
+    return zt_prof_state == 1;
+}
+
+static void zt_prof_record(const char* entry, const Expr* e, double secs, ZeroTestResult r) {
+    int64_t leaves = leaf_count_internal((Expr*)e, true);
+    const char* caller = eval_dispatch_head();
+    char* s = NULL;
+    if (zt_prof_expr && leaves <= 20000 && secs * 1e6 >= zt_prof_expr_min_us) {
+        s = expr_to_string_inputform_display((Expr*)e);
+        if (s) for (char* q = s; *q; q++) if (*q == '\n' || *q == '\t' || *q == '\r') *q = ' ';
+    }
+    fprintf(zt_prof_file, "%s\t%s\t%lld\t%.1f\t%c\t%s%s%s\n",
+            entry, caller ? caller : "-", (long long)leaves, secs * 1e6,
+            r == ZERO_TEST_TRUE ? 'T' : r == ZERO_TEST_FALSE ? 'F' : 'U',
+            zt_stage_names[zt_prof_stage], zt_prof_expr ? "\t" : "",
+            zt_prof_expr ? (s ? s : "-") : "");
+    free(s);
+}
+
+static ZeroTestResult zt_decide_unprofiled(const Expr* e);
+static ZeroTestResult zt_decide_assuming_unprofiled(const Expr* e, const struct AssumeCtx* ctx);
+
+ZeroTestResult zero_test_decide(const Expr* e) {
+    if (!zt_prof_on() || zt_prof_depth > 0) {
+        if (zt_prof_state == 1) zt_prof_depth++;
+        ZeroTestResult r = zt_decide_unprofiled(e);
+        if (zt_prof_state == 1) zt_prof_depth--;
+        return r;
+    }
+    zt_prof_depth = 1;
+    zt_prof_stage = ZT_ST_NONE;
+    double t0 = mth_mono_seconds();
+    ZeroTestResult r = zt_decide_unprofiled(e);
+    double dt = mth_mono_seconds() - t0;
+    zt_prof_depth = 0;
+    zt_prof_record("decide", e, dt, r);
+    return r;
+}
+
+ZeroTestResult zero_test_decide_assuming(const Expr* e, const struct AssumeCtx* ctx) {
+    if (!zt_prof_on() || zt_prof_depth > 0) {
+        if (zt_prof_state == 1) zt_prof_depth++;
+        ZeroTestResult r = zt_decide_assuming_unprofiled(e, ctx);
+        if (zt_prof_state == 1) zt_prof_depth--;
+        return r;
+    }
+    zt_prof_depth = 1;
+    zt_prof_stage = ZT_ST_ASSUMING;
+    double t0 = mth_mono_seconds();
+    ZeroTestResult r = zt_decide_assuming_unprofiled(e, ctx);
+    double dt = mth_mono_seconds() - t0;
+    zt_prof_depth = 0;
+    zt_prof_record("assuming", e, dt, r);
+    return r;
+}
+
 static ZeroTestResult zt_decide_core(const Expr* e) {
     ZeroTestResult r;
 
+    ZT_STAGE(ZT_ST_STRUCTURAL);
     r = decide_structural(e);
     if (r != ZERO_TEST_UNKNOWN) return r;
 
@@ -3476,6 +3611,7 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
      * on each interval between breakpoints, each by this zero test
      * (zero_test_distrib.c).  An unsupported shape falls through. */
     if (zt_has_distribution(e)) {
+        ZT_STAGE(ZT_ST_DISTRIBUTION);
         r = zt_decide_distribution(e, zero_test_decide);
         if (r != ZERO_TEST_UNKNOWN) return r;
     }
@@ -3485,6 +3621,7 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
      * guards below, which route straight to Schwartz–Zippel — the sampler cannot
      * see these, since a symbol-dependent exponent overflows/underflows E at its
      * moderate range so every point reads as 0/Inf (e.g. -E^(-a x)). */
+    ZT_STAGE(ZT_ST_NONZERO_CERT);
     if (provably_nonzero(e)) return ZERO_TEST_FALSE;
 
     /* Phase 2 (SIMPLIFY_IMPROVEMENT_PLAN): when the expression mixes free
@@ -3497,13 +3634,18 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
      * reaches the same TRUE for genuine identities (and FALSE for genuine
      * non-zeros), so the public PossibleZeroQ result is unchanged — only
      * the non-terminating symbolic path is avoided. */
-    if (has_free_symbols(e) && expr_has_algebraic_constant(e))
+    if (has_free_symbols(e) && expr_has_algebraic_constant(e)) {
+        ZT_STAGE(ZT_ST_SAMPLE_ALGCONST);
         return decide_schwartz_zippel(e);
+    }
     /* Symbolic-exponent guard (mirrors the algebraic-constant one): a x^(1-c)
      * power sends Stage-1 Together ∘ Cancel non-terminating; sample instead. */
-    if (has_free_symbols(e) && expr_has_symbolic_exponent(e))
+    if (has_free_symbols(e) && expr_has_symbolic_exponent(e)) {
+        ZT_STAGE(ZT_ST_SAMPLE_SYMEXP);
         return decide_schwartz_zippel(e);
+    }
 
+    ZT_STAGE(ZT_ST_RATIONAL);
     r = decide_rational(e);
     /* Trust TRUE always; trust FALSE only for the rigorous pure-rational path
      * (decide_rational returns FALSE exclusively when is_pure_rational_function
@@ -3519,6 +3661,7 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
      * Sec^n/Csc^n and symbolic-parameter diff-back identities exactly and fast.
      * Declines (UNKNOWN → fall through) on non-single-kernel forms. */
     {
+        ZT_STAGE(ZT_ST_TRIGEXP);
         TrigExpZeroResult tz = trigexp_rational_is_zero(e);
         if (tz == TRIGEXP_ZERO_TRUE)  return ZERO_TEST_TRUE;
         if (tz == TRIGEXP_ZERO_FALSE) return ZERO_TEST_FALSE;
@@ -3528,11 +3671,13 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
         /* Closed-form: no re-draw is possible, so overflow is not tracked here.
          * A symbol-free overflow (e.g. E^10000) is a genuine huge value that the
          * pole path / lenient ladder already handle. */
+        ZT_STAGE(ZT_ST_NUMERIC);
         r = decide_numeric(e, NULL);
         if (r != ZERO_TEST_UNKNOWN) return r;
         return ZERO_TEST_UNKNOWN;
     }
 
+    ZT_STAGE(ZT_ST_SAMPLE);
     return decide_schwartz_zippel(e);
 }
 
@@ -3737,7 +3882,7 @@ static Expr* zt_abstract_zero_powers(const Expr* e) {
     return r ? eval_and_free(r) : NULL;
 }
 
-ZeroTestResult zero_test_decide(const Expr* e) {
+static ZeroTestResult zt_decide_unprofiled(const Expr* e) {
     Expr* zp = zt_abstract_zero_powers(e);
     if (zp) {
         ZeroTestResult rz = zero_test_decide(zp);
@@ -3792,7 +3937,7 @@ static ZeroTestResult zt_decide_assuming_core(const Expr* e, const struct Assume
 
 /* Public entry (assumption-aware).  Same exponential-combining normalisation as
  * zero_test_decide, then the assumption-aware staged procedure. */
-ZeroTestResult zero_test_decide_assuming(const Expr* e, const struct AssumeCtx* ctx) {
+static ZeroTestResult zt_decide_assuming_unprofiled(const Expr* e, const struct AssumeCtx* ctx) {
     /* No usable assumptions → the legacy path, byte-for-byte. */
     if (!ctx || ctx->count == 0) return zero_test_decide(e);
     {
@@ -4184,6 +4329,7 @@ Expr* builtin_possible_zero_q(Expr* res) {
 }
 
 void zero_test_init(void) {
+    tc_register_unwind_counter(&zt_prof_depth);
     symtab_add_builtin("PossibleZeroQ", builtin_possible_zero_q);
     SymbolDef* def = symtab_get_def("PossibleZeroQ");
     /* NOT ATTR_LISTABLE: the first argument is threaded manually inside the
