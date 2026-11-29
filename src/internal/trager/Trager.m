@@ -26,6 +26,8 @@
 (*   Field.m       coefficient fields Q, Q(theta), GF(p) and polynomial       *)
 (*                 arithmetic over them (division, extended gcd, linear       *)
 (*                 algebra)                                                   *)
+(*   Constants.m   a general number field of constants (nested radicals,   *)
+(*                 Root, AlgebraicNumber): generators, tower basis           *)
 (*   Validate.m    radical detection, the canonical form f = Sum a_i(x) y^i   *)
 (*   Reduce.m      absolute irreducibility of Y^m - G     [T] Ch 3 Sec 3 p.39 *)
 (*   Genus.m       Riemann-Hurwitz genus                  [T] Ch 2 Sec 4 p.29 *)
@@ -79,6 +81,7 @@ Begin["`Private`"];
 (* not), so configuration values are zero-argument functions instead.          *)
 LoadModule["trager/Common.m"];
 LoadModule["trager/Field.m"];
+LoadModule["trager/Constants.m"];
 LoadModule["trager/Validate.m"];
 LoadModule["trager/Reduce.m"];
 LoadModule["trager/Genus.m"];

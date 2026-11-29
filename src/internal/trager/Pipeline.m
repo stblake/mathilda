@@ -80,6 +80,12 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
      residue lies in Q(a) (its splitting field has no numeric theta to
      present); otherwise the orbit construction, with RootSum terms *)
   If[tragerParams =!= {} && Max[degs] > 1, basisFirst = False];
+  (* over a general constant field K0 (Constants.m) the field of ALL the
+     residues has absolute degree [K0 : Q] times the splitting degree (16 on
+     the nested-radical example, where the Q-basis construction took 240 s
+     against 1.5 s for the orbits); the orbits come first, and the Q-basis
+     construction stays the complete fallback below *)
+  If[TrueQ[tragerGeneralConstants] && Max[degs] > 1, basisFirst = False];
   (* A certificate first when the field of all residues may be larger than   *)
   (* that of one residue: trace functionals live over Q(gamma) (it throws a  *)
   (* NonElementary certificate, or returns without a verdict).               *)
@@ -253,13 +259,23 @@ TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := t
   r = catchTrager[integrateComponent[a, x, m, G, method]];
   If[tragerFailQ[r], failToList[r], r]];
 
-TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x]},
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None},
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x])
      become one radical: tragerExtractRadicalContent, an identity (Phase 4.3b C7) *)
+  (* a general number field of constants (nested radicals, Root objects,
+     AlgebraicNumber): its generators, the integrand rewritten in them
+     (Constants.m).  Only at the outermost entry: a caller with the constant
+     field already declared (Bronstein) keeps its own *)
+  If[tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants],
+    pc = catchTrager[prepareConstantField[f, x]];
+    If[tragerFailQ[pc], Return[failToList[pc], Module]];
+    If[AssociationQ[pc], f = pc["f"]]];
   (* constant field Q(i) for Gaussian-rational constants (keeps an outer
      setting: Bronstein calls in with the flag already on) *)
   r = Block[{tragerConstantI = TrueQ[tragerConstantI] || !FreeQ[f, _Complex],
-             tragerAlgConstants = If[tragerAlgConstants =!= {}, tragerAlgConstants, tragerConstantsOf[f]],
+             tragerGeneralConstants = TrueQ[tragerGeneralConstants] || AssociationQ[pc],
+             tragerAlgConstants = If[tragerAlgConstants =!= {}, tragerAlgConstants,
+               If[AssociationQ[pc], pc["gens"], tragerConstantsOf[f]]],
              tragerParams = If[tragerParams =!= {}, tragerParams, tragerParamsOf[f, x]]},
     catchTrager[
       (* Phase 4.4: parameters over Q; with Q(i) or radical constants as well,
@@ -267,7 +283,14 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
       If[tragerParams =!= {} && (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}),
         throwUnimplemented["Trager:parameters-with-constants", "symbolic parameters together with Q(i) or radical constants"]];
       tragerIntegrateBody[f, x, method]]];
-  If[tragerFailQ[r], failToList[r], r]];
+  If[tragerFailQ[r], Return[failToList[r], Module]];
+  (* over a general constant field: the radicals of constants the log part
+     wrote (the residues' square roots) with their rational content taken
+     out, kept only when the result verifies again (presentation) *)
+  If[AssociationQ[pc],
+    With[{t = Block[{tragerGeneralConstants = True, tragerAlgConstants = pc["gens"]}, constRadicalTidy[r, x]]},
+      If[t =!= r && antiderivativeQ[f, t, x], r = t]]];
+  r];
 
 xPowerReduce::usage = "xPowerReduce[f, x] is {k, g, u} when f = x^(k-1) g(x^k) syntactically for some k in 6..2 (f/x^(k-1) mentions x only through powers x^(j k)), so that Integrate[f, x] = G(x^k)/k with G' = g: an exact identity, valid for all complex x since u = x^k is entire. None otherwise.";
 xPowerReduce[f_, x_Symbol] := Catch[
@@ -481,4 +504,3 @@ spotCheck[f_, Fx_, x_Symbol] := If[antiderivativeQ[f, Fx, x], True,
 
 antiderivativeQ::usage = "antiderivativeQ[f, F, x] is True when PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]] is True: F must be an antiderivative for all complex x, so x is sampled at complex points too.";
 antiderivativeQ[f_, Fx_, x_Symbol] := TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]];
-

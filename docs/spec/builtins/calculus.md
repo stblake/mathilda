@@ -4697,6 +4697,47 @@ Algebraic and complex constants are accepted: `Integrate[1/Sqrt[x^2 + Sqrt[2]], 
 Method -> "Trager"]` is `Log[x + Sqrt[Sqrt[2] + x^2]]`, and `1/Sqrt[x^3 + I]` is
 certified non-elementary.
 
+**A general number field of constants (v0.6916).** The constants may be any exact
+algebraic numbers: nested radicals (`Sqrt[1 + Sqrt[2]]`), `Root` objects and
+`AlgebraicNumber`s, with or without `I` (`src/internal/trager/Constants.m`).
+Before, only radicals of rationals were taken, and anything else gave
+`Integrate::incomplete` ("algebraic constant in the integrand").
+1. The constant atoms are collected, inner ones first. An atom joins the
+   generators when it raises `[Q(generators) : Q]`. The degrees come from
+   `ToNumberField` (the exact qqbar engine), so a dependent atom is found, not
+   assumed: `Sqrt[23 + 17 Sqrt[2]] = (3 + Sqrt[2]) Sqrt[1 + Sqrt[2]]`.
+2. K = Q(generators) = Q(γ), with γ a primitive element. Each dependent atom is
+   written in γ (qqbar, certified, then checked again exactly by `RootReduce`)
+   and read back in the tower basis `∏ g_i^e_i` of the generators. The
+   integrand then carries only the generators.
+3. The algorithm runs with every coefficient in K. Zero tests are exact
+   polynomial arithmetic modulo the minimal polynomial of γ. Reduction mod p
+   uses a degree-1 prime of K. The absolute field of each residue orbit is
+   built by Trager's primitive element `δ = β + k γ` over K's own generator: a
+   resultant and a subresultant, with no numerical compositum. The field of all
+   the residues is built one root at a time over K. Elements are read back in
+   the tower basis, and square roots of constants have their rational content
+   taken out (checked again).
+4. The orbit construction comes first, and the Q-basis construction over the
+   field of all the residues is the complete fallback. That field has absolute
+   degree `[K : Q]` times the splitting degree.
+
+| Integral | Result |
+|---|---|
+| `Integrate[(34 + 9 Sqrt[2] + 6 Sqrt[23 + 17 Sqrt[2]] + 7 x)/((-26 - 18 Sqrt[2] + 6 Sqrt[82 + 58 Sqrt[2]] + 2 (1 + 3 Sqrt[1 + Sqrt[2]]) x + x^2) Sqrt[x^3 - 30 x - 56]), x, Method -> "Trager"]` | four logarithms over Q(Sqrt[2], Sqrt[1 + Sqrt[2]]) and the square roots of two residues, ~2.6 s |
+| `Integrate[1/((x - Root[#^3 - # - 1 &, 1]) Sqrt[x^2 + 1]), x, Method -> "Trager"]` | an antiderivative in the `Root` |
+| `Integrate[Sqrt[x^2 + Sqrt[1 + Sqrt[2]]]/x, x, Method -> "Trager"]` | `Sqrt[..] + (1 + Sqrt[2])^(1/4) (Log[..] - Log[..])/2` |
+| `Integrate[1/Sqrt[x^3 - Sqrt[1 + Sqrt[2]] x + 1], x, Method -> "Trager"]` | `Integrate::nonelem` (holomorphic remainder) |
+| `Integrate[x/((x - Sqrt[1 + Sqrt[2]]) Sqrt[x^3 + 1]), x, Method -> "Trager"]` | `Integrate::nonelem` (residue divisor of infinite order) |
+
+Limits:
+- I together with a nested radical gives large absolute fields. For
+  `Sqrt[x^2 + I Sqrt[1 + Sqrt[2]]]/x` the field of one residue orbit has degree
+  16, and the integral takes about 70 s. The time goes to expression-level
+  reduction modulo a degree-16 minimal polynomial.
+- `Method -> "Bronstein"` still refuses non-radical constants
+  (`Tower:algebraic-constant`).
+
 **Examples.**
 
 | Integral | Result |

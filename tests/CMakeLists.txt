@@ -6861,6 +6861,12 @@ add_executable(trager_integrate_tests test_trager_integrate.c $<TARGET_OBJECTS:m
 target_include_directories(trager_integrate_tests PRIVATE ../src)
 add_test(NAME trager_integrate_tests COMMAND trager_integrate_tests)
 
+# A general number field of constants (nested radicals, Root, AlgebraicNumber;
+# src/internal/trager/Constants.m).
+add_executable(trager_numberfield_tests test_trager_numberfield.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_numberfield_tests PRIVATE ../src)
+add_test(NAME trager_numberfield_tests COMMAND trager_numberfield_tests)
+
 # Nightly (by name): the hard cases -- the former slow FriCAS-stress cases with
 # verdicts and time budgets, seeded elementary d/dx Log[p + q g^(1/m)], and a
 # degree-36 residue field built by the algebraic tower.

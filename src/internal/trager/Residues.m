@@ -54,8 +54,13 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
     If[nonlin === {}, Return[<|"F" -> baseField[], "roots" -> (Z /. Solve[# == 0, Z][[1]] & /@ lin)|>]];
     Return[residueFieldTower[R, Z, t]]];
   If[nonlin === {} && !(TrueQ[tragerConstantI] && !FreeQ[lin, _Complex]) &&
-     !(tragerAlgConstants =!= {} && !FreeQ[lin, Power[b_, _Rational] /; rationalNumberQ[b]]),
+     !(tragerAlgConstants =!= {} && !FreeQ[lin, (_Power | _Root)?tragerConstAtomQ]),
     Return[<|"F" -> fieldQ[], "roots" -> (Z /. Solve[# == 0, Z][[1]] & /@ lin)|>]];
+  (* a general constant field K0 (Constants.m): the field of the residues is
+     built over K0 by Trager's primitive elements, one root at a time
+     (residueFieldTowerK0) -- ToNumberField's numerical compositum of the
+     residues and the constants spent 1.3 s to give up on a degree-16 field *)
+  If[TrueQ[tragerGeneralConstants], Return[residueFieldTowerK0[R, Z, t]]];
   (* Crude a-priori bound on the splitting field degree (product of the       *)
   (* factorials of the factor degrees) before asking ToNumberField.           *)
   crude = Times @@ (Factorial[Exponent[#, Z]] & /@ nonlin);
@@ -70,7 +75,7 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
     Return[residueFieldTower[R, Z, t]]];
   rts = Join[
     Z /. Solve[# == 0, Z][[1]] & /@ lin,
-    Flatten[If[FreeQ[#, _Complex] && FreeQ[#, Power[b_, _Rational] /; rationalNumberQ[b]], rootObjects[#, Z],
+    Flatten[If[FreeQ[#, _Complex] && FreeQ[#, (_Power | _Root)?tragerConstAtomQ], rootObjects[#, Z],
       gaussianRootObjects[#, Z]] & /@ nonlin]];
   (* constant field Q(i): the residue field must contain i, and the literal I
      of the data is written in its generator ("I" -> rep, applied by kc/rc) *)
@@ -124,6 +129,43 @@ residueFieldTower[R_, Z_Symbol, t_Symbol] := Module[
   theta = First[rootObjects[mu, t]];
   <|"F" -> fieldNF[t, mu, theta], "roots" -> (rts /. u -> t)|>];
 
+residueFieldTowerK0::usage = "residueFieldTowerK0[R, Z, t] is residueField over a general constant field K0 = constNF[] (Constants.m): starting from K0 (its generator renamed, its constants' representations kept), while R has an irreducible factor h of degree > 1 over the current field K (factorOverField, Trager's norm method), K is replaced by K(beta) = Q[t]/(mu') (extendFieldByRoot; the old generator is a polynomial in the new one, \"embed\", through which the constants' and I's representations are carried). The embedding theta of the final field (a Root of mu', for presentation and reduction) is the root whose image of the previous generator is the previous embedding, numerically at 80 digits; every root of R is verified exactly. Returns <|\"F\" -> field (with \"consts\", \"I\" when K0 has i), \"roots\" -> roots|>.";
+residueFieldTowerK0[R_, Z_Symbol, t_Symbol] := Module[
+  {K0 = constNF[], u = Unique["Trager`Private`rk"], K, thNum, facs, h, K2, th, carry, rts, roots, cands, sel},
+  (* K0 with its generator renamed u (the working symbol), t at the end *)
+  K = <|"Type" -> "NF", "t" -> u, "mu" -> (K0["mu"] /. K0["t"] -> u), "theta" -> K0["theta"],
+        "consts" -> (K0["consts"] /. K0["t"] -> u), "constBase" -> {K0, u}|>;
+  If[KeyExistsQ[K0, "I"], K = Append[K, "I" -> (K0["I"] /. K0["t"] -> u)]];
+  thNum = N[K0["theta"], 80];
+  While[True,
+    facs = Join @@ (factorOverField[K, #, Z] & /@
+      (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]));
+    h = SelectFirst[facs, Exponent[#, Z] > 1 &, None];
+    If[h === None, Break[]];
+    K2 = extendFieldByRoot[K, h, Z];
+    th = K2["embed"];
+    carry[rep_] := kc[K2, rep /. u -> th];
+    K2 = KeyDrop[K2, "embed"];
+    K2 = Append[K2, "consts" -> ((#[[1]] -> carry[#[[2]]]) & /@ K["consts"])];
+    If[KeyExistsQ[K, "I"], K2 = Append[K2, "I" -> carry[K["I"]]]];
+    (* K0's generator in the new generator: every other constant of K0 is
+       read through it (fieldConstRep) *)
+    K2 = Append[K2, "constBase" -> {K0, carry[K["constBase"][[2]]]}];
+    (* the embedding: a root rho of mu' with th(rho) = the old embedding *)
+    roots = Table[Root[Function[Evaluate[K2["mu"] /. u -> Slot[1]]], j], {j, Exponent[K2["mu"], u]}];
+    cands = Select[roots, Abs[N[th /. u -> N[#, 80], 80] - thNum] < 10^-40 &];
+    If[cands === {}, throwInternal["ResidueFieldK0Embedding"]];
+    sel = First[cands];
+    K2["theta"] = sel; thNum = N[sel, 80];
+    K = K2];
+  rts = kc[K, -Coefficient[#, Z, 0]/Coefficient[#, Z, 1]] & /@ facs;
+  If[!AllTrue[rts, kc[K, R /. Z -> #] === 0 &], throwInternal["ResidueFieldK0Root"]];
+  If[Length[rts] =!= Exponent[R, Z], throwInternal["ResidueFieldK0Count"]];
+  K = Join[K, <|"t" -> t, "mu" -> (K["mu"] /. u -> t), "consts" -> (K["consts"] /. u -> t),
+    "constBase" -> {K0, K["constBase"][[2]] /. u -> t}|>];
+  If[KeyExistsQ[K, "I"], K["I"] = K["I"] /. u -> t];
+  <|"F" -> K, "roots" -> (rts /. u -> t)|>];
+
 factorOverField::usage = "factorOverField[K, A, Z] is the list of the monic irreducible factors over the number field K of the squarefree polynomial A(Z) with coefficients in K (Trager 1976): for the first shift s in 0, 1, -1, 2, ... with N(Z) = Res_t(mu(t), A(Z - s t)) squarefree, the factors are gcd_K(A(Z - s t), N_i(Z)) shifted back, N_i the irreducible factors of N over Q.";
 factorOverField[K_Association, A0_, Z_Symbol] := Module[{t = K["t"], A = kMonic[K, A0, Z], As, N, fl, s},
   If[Exponent[A, Z] <= 1, Return[{A}]];
@@ -158,19 +200,26 @@ fieldOfRoot[q_, Z_Symbol, t_Symbol] := Module[{r1, gens, nf, gen, mu, F1, nc, ni
      datum is written in the generator through "consts".  Without them a
      radical in q (Sqrt[2] in a factor over Q(i)) stays a literal on both
      sides, the relative presentation the Q(i) corpus certifies *)
-  If[tragerAlgConstants === {} || FreeQ[q, Power[b_, _Rational] /; rationalNumberQ[b]],
+  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ],
     Return[<|"F" -> extField[t, q /. Z -> t], "gamma" -> t|>]];
   (* the absolute field's generator is never the root symbol Z itself: the
      relative presentation (relToZ) writes elements as polynomials in Z *)
   If[t === Z, Return[fieldOfRoot[q, Z, Unique["Trager`Private`tdelta"]]]];
   r1 = First[gaussianRootObjects[q, Z]];
+  (* a general constant field K0 (Constants.m): the absolute field by Trager's
+     primitive element over K0's own small generator.  ToNumberField's qqbar
+     generator of the compositum had a degree-8 minimal polynomial with
+     72-digit coefficients on the nested-radical example, and every kc over it
+     cost ~15 ms *)
+  If[TrueQ[tragerGeneralConstants],
+    With[{pf = primitiveFieldByNormK0[q, Z, t, r1]}, If[pf =!= None, Return[pf, Module]]]];
   (* EVERY radical constant of q is recorded with its representation, not only
      those of the integrand: a residue factor over Q(i) can carry Sqrt[2]
      (zeta_8 = (1 + i)/Sqrt[2]) that no integrand constant names, and a literal
      Sqrt[2] left beside the generator gave a FALSE certificate for
      (1 + I) Sqrt[x]/(x^2 + I) (paper corpus E41-4) *)
   cs = DeleteDuplicates[Join[tragerAlgConstants,
-    Cases[{q}, c : Power[b_, _Rational] /; rationalNumberQ[b], Infinity]]];
+    Cases[{q}, c : (_Power | _Root)?tragerConstAtomQ, Infinity]]];
   ni = If[TrueQ[tragerConstantI] || !FreeQ[q, _Complex], 1, 0]; nc = Length[cs];
   gens = Join[{r1}, If[ni === 1, {I}, {}], cs];
   nf = ToNumberField[gens];
@@ -236,6 +285,43 @@ primitiveFieldByNorm[q_, Z_Symbol, t_Symbol, r1_, cs_List] := Module[
   F1 = Append[F1, "rel" -> relativeStructure[F1, gm, q, Z, cs]];
   <|"F" -> F1, "gamma" -> gm|>];
 
+primitiveFieldByNormK0::usage = "primitiveFieldByNormK0[q, Z, t, r1] is fieldOfRoot's absolute field for a general constant field K0 = constNF[] = Q[s]/(mu0(s)) (Constants.m): q(Z), irreducible over K0, written in s; delta = gamma + k theta0 for the first k = 0, 1, -1, ... whose norm N(t) = Res_s(q(t - k s, s), mu0(s)) is squarefree (then N is the minimal polynomial of delta, of degree [K0 : Q] deg q); theta0 = h(delta) = -S_10/S_11 from the first subresultant of q(t - k s, s) and mu0 in s. Every constant c of K0 is P_c(h) mod N, P_c its representation in s (\"constBase\", read by fieldConstRep). Returns the Association of fieldOfRoot (\"F\" with \"consts\", \"I\" when K0 contains i, \"rel\"), or None.";
+primitiveFieldByNormK0[q_, Z_Symbol, t_Symbol, r1_] := Module[
+  {K0 = constNF[], s, mu0, qs, k, Nk, mu, sr, c1, c0, inv, h, gm, emb, F1, sub, th0},
+  s = K0["t"]; mu0 = K0["mu"];
+  qs = Together[fieldSubI[K0, q]];
+  If[!FreeQ[Denominator[qs], Z], Return[None, Module]];
+  qs = Expand[PolynomialRemainder[Expand[Numerator[qs]], mu0, s]];
+  If[!PolynomialQ[qs, {s, Z}], Return[None, Module]];
+  k = SelectFirst[{0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6}, Function[kk,
+    With[{nk = Expand[Resultant[Expand[PolynomialRemainder[Expand[qs /. Z -> t - kk s], mu0, s]], mu0, s]]},
+      Nk = nk; Exponent[PolynomialGCD[nk, D[nk, t]], t] === 0]], None];
+  If[k === None, Return[None, Module]];
+  mu = Expand[Nk/Coefficient[Nk, t, Exponent[Nk, t]]];
+  If[Exponent[mu, t] =!= Exponent[mu0, s] Exponent[q, Z], Return[None, Module]];
+  sr = SubresultantPolynomials[mu0, Expand[PolynomialRemainder[Expand[qs /. Z -> t - k s], mu0, s]], s];
+  If[Length[sr] < 2 || Exponent[sr[[2]], s] =!= 1, Return[None, Module]];
+  c1 = Coefficient[sr[[2]], s, 1]; c0 = Coefficient[sr[[2]], s, 0];
+  inv = PolynomialExtendedGCD[Expand[c1], mu, t];
+  If[!FreeQ[inv[[1]], t], Return[None, Module]];
+  h = PolynomialRemainder[Expand[-c0 inv[[2, 1]]/inv[[1]]], mu, t];
+  (* h is theta0 exactly when mu0(h) = 0 mod mu *)
+  If[Expand[PolynomialRemainder[Expand[mu0 /. s -> h], mu, t]] =!= 0, throwInternal["PrimitiveFieldK0Theta"]];
+  th0 = K0["theta"];
+  (* the embedding: delta = r1 + k theta0 numerically, the root of mu nearest *)
+  emb = With[{v = N[r1 + k th0, 60]},
+    First[SortBy[Table[Root[Function[Evaluate[mu /. t -> Slot[1]]], j], {j, Exponent[mu, t]}], Abs[N[#, 60] - v] &]]];
+  F1 = fieldNF[t, mu, emb];
+  sub[e_] := Expand[PolynomialRemainder[Expand[e /. s -> h], mu, t]];
+  F1 = Append[F1, "consts" -> ((#[[1]] -> sub[#[[2]]]) & /@ K0["consts"])];
+  If[KeyExistsQ[K0, "I"], F1 = Append[F1, "I" -> sub[K0["I"]]]];
+  F1 = Append[F1, "constBase" -> {K0, h}];
+  gm = PolynomialRemainder[t - k h, mu, t];
+  (* gamma is a root of q: q(gm) = 0 in F1, exactly *)
+  If[Expand[PolynomialRemainder[Expand[(qs /. s -> h) /. Z -> gm], mu, t]] =!= 0, throwInternal["PrimitiveFieldK0Gamma"]];
+  F1 = Append[F1, "rel" -> relativeStructure[F1, gm, q, Z, tragerExtension[]]];
+  <|"F" -> F1, "gamma" -> gm|>];
+
 relativeStructure::usage = "relativeStructure[F, gm, q, Z, gens0] describes the absolute number field F = Q(delta) = K0(gamma) of fieldOfRoot relative to K0 = Q(gens0): gamma = gm (a polynomial in F's generator) a root of q(Z), irreducible of degree d over K0, and K0 with generator theta0 of degree m0. It returns <|"Z", "q", "d", "theta0", "m0", "Minv", "s"|>: Minv inverts the matrix of the basis theta0^i gamma^j (i < m0, j < d; index i + m0 j) in F's power basis, and s the power sums of the roots of q over K0 (s_j = Sum gamma_k^j, j < d) for the relative trace.";
 relativeStructure[F_Association, gm_, q_, Z_Symbol, gens0_List] := Module[
   {cf0 = gfConstField[gens0], th0, m0, d = Exponent[q, Z], D0, t = F["t"], rep0, cols, M},
@@ -247,6 +333,9 @@ relativeStructure[F_Association, gm_, q_, Z_Symbol, gens0_List] := Module[
   M = Transpose[cols];
   If[Det[M] === 0, throwInternal["relativeStructureSingular", <|"q" -> q|>]];
   <|"Z" -> Z, "q" -> q, "d" -> d, "theta0" -> th0, "m0" -> m0, "Minv" -> Inverse[M],
+    (* theta0^i as written in the answer: the tower basis of a general constant
+       field (constFieldRender), plain powers otherwise *)
+    "theta0pows" -> If[KeyExistsQ[cf0, "render"], cf0["render"]["pows"], th0^Range[0, m0 - 1]],
     "s" -> Table[tragerTogether[Tr[MatrixPower[companionMatrix[q, Z], j]]], {j, 0, d - 1}]|>];
 
 relCoeffs::usage = "relCoeffs[F, e] is {a, den}: e (over the field F of fieldOfRoot, or a fieldFn over it) in canonical form num/den with den free of the generator, and a the list of coordinates of num on the basis theta0^i gamma^j of F over K0 (index i + m0 j; rational in the other symbols).";
@@ -259,12 +348,12 @@ relCoeffs[F_Association, e_] := Module[{rel = F["rel"], t = F["t"], r, num, den,
 relToZ::usage = "relToZ[F, e] is the element e of the absolute field F (fieldOfRoot) written RELATIVE to K0: a polynomial in the root symbol Z of q with coefficients in K0 (radicals, through theta0), so that Sum over the roots of q of (expression in Z) is the orbit sum.";
 relToZ[F_Association, e_] := Module[{rel = F["rel"], a, den, m0},
   {a, den} = relCoeffs[F, e]; m0 = rel["m0"];
-  Sum[a[[i + 1 + m0 j]] rel["theta0"]^i rel["Z"]^j, {j, 0, rel["d"] - 1}, {i, 0, m0 - 1}]/den];
+  Sum[a[[i + 1 + m0 j]] rel["theta0pows"][[i + 1]] rel["Z"]^j, {j, 0, rel["d"] - 1}, {i, 0, m0 - 1}]/den];
 
 relTrace::usage = "relTrace[F, e] is the trace of e from the absolute field F (fieldOfRoot) down to K0 = Q(constants): Sum_j (Sum_i a_ij theta0^i) s_j, s_j the power sums of the roots of q (relativeStructure).";
 relTrace[F_Association, e_] := Module[{rel = F["rel"], a, den, m0},
   {a, den} = relCoeffs[F, e]; m0 = rel["m0"];
-  tragerTogether[Sum[a[[i + 1 + m0 j]] rel["theta0"]^i rel["s"][[j + 1]], {j, 0, rel["d"] - 1}, {i, 0, m0 - 1}]/den]];
+  tragerTogether[Sum[a[[i + 1 + m0 j]] rel["theta0pows"][[i + 1]] rel["s"][[j + 1]], {j, 0, rel["d"] - 1}, {i, 0, m0 - 1}]/den]];
 
 rootObjects::usage = "rootObjects[q, Z] is the list of the Root objects Root[q(#)&, k], k = 1..deg q, of the polynomial q in Z.";
 gaussianRootObjects::usage = "gaussianRootObjects[q, Z] is the list of the roots of q, a polynomial with Gaussian-rational coefficients irreducible over Q(i), as Root objects of RATIONAL polynomials (ToNumberField takes those): the roots of the norm q qbar (qbar the complex conjugate coefficients), factored over Q, that are roots of q, picked numerically at 60 digits (q qbar is squarefree when q is irreducible over Q(i) and not a rational multiple of a real polynomial, so the roots are separated).";
@@ -276,6 +365,18 @@ gaussianRootObjects[q_, Z_Symbol] := Module[{qb = q /. Complex[a_, b_] :> Comple
      denominators; principal powers of a positive real are exact powers of its
      principal root): 2^(1/3) and 2^(2/3) as independent symbols made the
      norm of a degree-6 residue polynomial degree 108, not 18 (G-perf-4) *)
+  (* a general constant field (nested radicals, Root objects: Constants.m):
+     the norm over Q in ONE step, the coefficients written in the primitive
+     element g of constNF[] (I included) and Res_g(mu(g), q(Z, g)) -- the
+     per-atom resultants below treat dependent atoms (Sqrt[2] and
+     Sqrt[1 + Sqrt[2]]) as independent and multiply the degree *)
+  If[TrueQ[tragerGeneralConstants] && (!FreeQ[q, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[q, _Complex]),
+    With[{F0 = constNF[]},
+      nq = Expand[Resultant[F0["mu"], Expand[PolynomialRemainder[Expand[Numerator[Together[fieldSubI[F0, q]]]], F0["mu"], F0["t"]]], F0["t"]]]];
+    cands = Flatten[rootObjects[#[[1]], Z] & /@ Select[FactorList[nq], !FreeQ[#[[1]], Z] &]];
+    cands = Select[cands, Abs[Quiet[N[q /. Z -> #, 60]]] < 10^-30 &];
+    If[Length[cands] =!= Exponent[q, Z], throwInternal["gaussianRootObjectsCount", <|"q" -> q|>]];
+    Return[cands, Module]];
   nq = If[FreeQ[q, _Complex], Expand[q], Expand[q qb]];
   cs = DeleteDuplicates[Cases[{nq}, c : Power[b_, _Rational] /; rationalNumberQ[b], Infinity]];
   bases = DeleteDuplicates[Select[First /@ cs, # > 0 &]];

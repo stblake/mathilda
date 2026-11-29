@@ -35,7 +35,7 @@ detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
      (algebraic constants are fine there -- canonicalForm routes it to the
      rational integrator) *)
   If[pows === {}, Return[None]];
-  If[!FreeQ[f, Power[c_, _Rational] /; FreeQ[c, x] && !(tragerAlgConstants =!= {} && rationalNumberQ[c])],
+  If[!FreeQ[f, pc : Power[c_, _Rational] /; FreeQ[c, x] && !(tragerAlgConstants =!= {} && tragerConstAtomQ[pc])],
     throwUnimplemented["Trager:algebraic-constant", "algebraic constant in the integrand (a number-field constant field)"]];
   (* a radical of a CONSTANT inside a radicand (Sqrt[x + Sqrt[2]]) is a
      number-field constant, not nesting *)

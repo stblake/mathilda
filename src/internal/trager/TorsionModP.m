@@ -47,7 +47,7 @@ denominatorsPrimeToQ[expr_, p_Integer] :=
      vanish at the chosen degree-1 prime (review of 4.3b) *)
   (tragerAlgConstants === {} || gfConstRoot[p] === None ||
    AllTrue[DeleteDuplicates[Cases[{expr}, Power[b_, k_Integer] /; k < 0 && NumericQ[b] &&
-       !FreeQ[b, Power[c_, _Rational] /; rationalNumberQ[c]] :> b, {0, Infinity}]],
+       !FreeQ[b, (_Power | _Root)?tragerConstAtomQ] :> b, {0, Infinity}]],
      Quiet[Check[gfMod[#, p], 0]] =!= 0 &]);
 
 nonzeroModQ::usage = "nonzeroModQ[c, p] is True when the rational number c is nonzero modulo p (p-integral by assumption).";

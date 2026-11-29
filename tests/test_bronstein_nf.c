@@ -198,7 +198,7 @@ static void test_nf_review_orbits(void) {
     BR_EQ("Block[{tragerAlgConstants = {Sqrt[2]}}, relTrace[fr8[\"F\"], fr8[\"gamma\"]^2]]", "2 Sqrt[2]");
     BR_EQ("Block[{tragerAlgConstants = {Sqrt[2]}}, Length[First[relCoeffs[fr8[\"F\"], fr8[\"gamma\"]]]]]", "4");
     BR_EQ("Block[{tragerAlgConstants = {Sqrt[2]}}, Keys[relativeStructure[fr8[\"F\"], fr8[\"gamma\"], Z^2 - Sqrt[2], Z, {Sqrt[2]}]]]",
-          "{\"Z\", \"q\", \"d\", \"theta0\", \"m0\", \"Minv\", \"s\"}");
+          "{\"Z\", \"q\", \"d\", \"theta0\", \"m0\", \"Minv\", \"theta0pows\", \"s\"}");
     /* the constant field's generator is written in the constants, never a Root object */
     BR_EQ("gfConstField[{I, Sqrt[2]}][\"theta\"]", "I + Sqrt[2]");
     BR_EQ("gfConstField[{Sqrt[2], Sqrt[3]}][\"theta\"]", "Sqrt[2] + Sqrt[3]");

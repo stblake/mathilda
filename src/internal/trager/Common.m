@@ -83,8 +83,10 @@ constantFieldNumberQ[c_] := rationalNumberQ[c] ||
     AllTrue[Flatten[{CoefficientList[Expand[c], tragerParams]}], rationalNumberQ]) ||
   (TrueQ[tragerConstantI] && MatchQ[c, Complex[(_Integer | _Rational), (_Integer | _Rational)]]) ||
   (tragerAlgConstants =!= {} && NumericQ[c] &&
-    FreeQ[c, Pi | E | EulerGamma | Catalan | _Log | _Real | _Root | _AlgebraicNumber] &&
-    FreeQ[c, Power[b_, e_] /; ! (rationalNumberQ[b] && rationalNumberQ[e]) && ! (rationalNumberQ[e] && IntegerQ[e])] &&
+    FreeQ[c, Pi | E | EulerGamma | Catalan | _Log | _Real | _AlgebraicNumber] &&
+    FreeQ[c, r_Root /; !tragerConstAtomQ[r]] &&
+    FreeQ[c, p : Power[b_, e_] /; ! (rationalNumberQ[b] && rationalNumberQ[e]) && ! (rationalNumberQ[e] && IntegerQ[e]) &&
+      !tragerConstAtomQ[p]] &&
     (TrueQ[tragerConstantI] || FreeQ[c, _Complex]));
 
 rationalFunctionQ::usage = "rationalFunctionQ[e, x] is True when e is a rational function of x with coefficients in the constant field (constantFieldNumberQ).";
@@ -136,7 +138,7 @@ tragerFactorList[p_] := With[{ext = tragerExtension[]},
 tragerTogether::usage = "tragerTogether[e] is Together[e] over the constant field in use: with radical constants (tragerAlgConstants non-empty) the exact normal form over Q(constants) in the primitive element of constNF[] (denominators rationalised), since a cancellation that needs Sqrt[2]^2 = 2 is otherwise missed and a combined zero reads as a non-zero sum (Phase 4.3b). The same as rc[fieldQ[], e].";
 tragerTogether[e_] := Which[
   tragerAlgConstants === {}, Together[e],
-  FreeQ[e, Power[b_, _Rational] /; rationalNumberQ[b]], Together[e],
+  FreeQ[e, (_Power | _Root)?tragerConstAtomQ], Together[e],
   True, Module[{r = Together[e, Extension -> Automatic]},
     (* over the extension Together combines AND cancels over Q(constants)
        (Trager's Hermite divides D0 by V^j through it); on a multivariate sum
@@ -154,7 +156,7 @@ tragerCombineConstNF[e_] := Module[{F = constNF[], t, mu, g, num, den},
   num = Expand[PolynomialRemainder[Expand[Numerator[t]], mu, g]];
   If[num === 0, Return[0, Module]];
   den = Expand[PolynomialRemainder[Expand[Denominator[t]], mu, g]];
-  (num /. g -> F["theta"])/(den /. g -> F["theta"])];
+  constFieldReadback[F, num]/constFieldReadback[F, den]];
 
 tragerGCD::usage = "tragerGCD[a, b] is PolynomialGCD[a, b] over the constant field in use (Extension -> Automatic with radical constants, Phase 4.3b).";
 tragerGCD[a_, b_] := If[tragerAlgConstants === {}, PolynomialGCD[a, b], PolynomialGCD[a, b, Extension -> Automatic]];
@@ -204,8 +206,22 @@ extField[t_Symbol, mu_] := If[tragerParams === {}, fieldNF[t, mu, None],
 tragerExtension::usage = "tragerExtension[] is the list of algebraic generators of the constant field in use, for FactorList's Extension option: I when tragerConstantI is True, then tragerAlgConstants.";
 tragerExtension[] := Join[If[TrueQ[tragerConstantI], {I}, {}], tragerAlgConstants];
 
-tragerConstantsOf::usage = "tragerConstantsOf[f] is the list of the radical constants of f: every Power[r, q] with r a rational number and q a non-integer rational (Sqrt[2], 2^(1/3), (-3)^(1/4)), DeleteDuplicates'd.";
-tragerConstantsOf[f_] := DeleteDuplicates[Cases[{f}, p : Power[r_, q_Rational] /; rationalNumberQ[r] :> p, Infinity]];
+tragerConstantsOf::usage = "tragerConstantsOf[f] is the list of the radical constants of f: every Power[r, q] with r a rational number and q a non-integer rational (Sqrt[2], 2^(1/3), (-3)^(1/4)), DeleteDuplicates'd; with a general constant field in use (tragerGeneralConstants) every constant atom (tragerConstAtomQ).";
+tragerConstantsOf[f_] := DeleteDuplicates[Cases[{f}, p : (_Power | _Root)?tragerConstAtomQ, Infinity]];
+
+tragerGeneralConstants::usage = "tragerGeneralConstants is True while the constant field of the integrand is a number field that radicals of rationals do not present: nested radicals (Sqrt[1 + Sqrt[2]]), Root objects, AlgebraicNumber (prepareConstantField, Constants.m). It widens the constant atoms (tragerConstAtomQ) from radicals of rationals to every exact algebraic atom of the constant field; False otherwise, so the radical-of-rational pipeline is unchanged.";
+tragerGeneralConstants = False;
+
+tragerConstAtomQ::usage = "tragerConstAtomQ[c] is True when c is an ATOM of the constant field in use: a radical b^q of a rational b (q a non-integer rational, the Phase 4.3 constants) and, under tragerGeneralConstants, also a radical b^q of an exact algebraic non-rational constant b (Sqrt[1 + Sqrt[2]], (1 + Sqrt[2])^(3/2), 1/Sqrt[3 - Sqrt[2]]) and a Root object among the declared generators tragerAlgConstants. Every algebraic constant of the data is a polynomial in these atoms; the field layer maps each into the primitive element (fieldConstRep, gfConstImage).";
+tragerConstAtomQ[c_] := (Head[c] === Power && Length[c] === 2 && rationalNumberQ[c[[1]]] && Head[c[[2]]] === Rational) ||
+  (TrueQ[tragerGeneralConstants] && tragerNestedAtomQ[c]);
+
+tragerNestedAtomQ::usage = "tragerNestedAtomQ[c] is True for the atoms a general constant field adds (tragerConstAtomQ): b^q with q a non-integer rational and b an exact algebraic, non-rational constant (algebraicNumberQ; Gaussian only under tragerConstantI), or a Root object listed in tragerAlgConstants.";
+tragerNestedAtomQ[c_] := Switch[Head[c],
+  Power, Length[c] === 2 && Head[c[[2]]] === Rational && !rationalNumberQ[c[[1]]] &&
+    algebraicNumberQ[c[[1]]] && (TrueQ[tragerConstantI] || FreeQ[c[[1]], _Complex]),
+  Root, MemberQ[tragerAlgConstants, c],
+  _, False];
 
 (* nfDemoteCertificate (Phase 4.3: every non-elementarity verdict over a
    number field of radical constants demoted to Unimplemented, site

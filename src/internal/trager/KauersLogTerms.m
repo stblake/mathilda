@@ -116,7 +116,7 @@ kauersTraceRel::usage = "kauersTraceRel[ctx, q, p] is kauersTraceNF for a factor
 kauersTraceRel[ctx_Association, q_, p_] := Module[
   {B = ctx["B"], Z = ctx["Z"], qm, fr, F, gamma, tp, toF, L},
   If[tragerAlgConstants === {} ||
-     FreeQ[q, (Power[b_, _Rational] /; rationalNumberQ[b]) | _Root], Return[None, Module]];
+     FreeQ[q, (Power[b_, _Rational] /; rationalNumberQ[b]) | _Root | (_Power | _Root)?tragerConstAtomQ], Return[None, Module]];
   qm = tragerMonic[q, Z];
   fr = kauersFieldOfRoot[qm, Z];
   F = fr["F"]; gamma = fr["gamma"];

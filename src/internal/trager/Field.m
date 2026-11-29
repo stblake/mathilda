@@ -116,8 +116,16 @@ gfConstField[gens_List] := gfConstField[gens] = Module[{nf, gen, g = Unique["Tra
   (* the generator written as the constant itself (ToNumberField returns
      Root[-2 + #1^3 &, 1] for 2^(1/3)) once it is checked to be that number *)
   If[own =!= None && RootReduce[gen - own] === 0, gen = own];
-  <|"g" -> g, "mu" -> minimalPolynomialIn[gen, g], "theta" -> gen,
-    "reps" -> MapThread[#1 -> algebraicToPoly[#2, gen, g] &, {gens, nf}]|>];
+  With[{cf = <|"g" -> g, "mu" -> minimalPolynomialIn[gen, g], "theta" -> gen,
+      "reps" -> MapThread[#1 -> algebraicToPoly[#2, gen, g] &, {gens, nf}]|>},
+    (* a general constant field (nested radicals, Root objects; Constants.m):
+       elements are read back in the tower basis of the generators, not as
+       powers of gamma ((1 + Sqrt[2])^(3/2) for Sqrt[1 + Sqrt[2]]^3) *)
+    If[AnyTrue[gens, Function[c, !rationalNumberQ[c] && !MatchQ[c, Power[_?rationalNumberQ, _Rational] | Complex[0, 1]]]],
+      Append[cf, "render" -> constFieldRender[cf, gens]], cf]]];
+
+constInField::usage = "constInField[c, theta] is ToNumberField[c, theta] (Quiet), memoised: the field layer asks for the same constant atom in the same field at every reduction (an atom of a general constant field that is not a declared generator, (1 + Sqrt[2])^(3/2), reached the qqbar search once per kc call). The key holds only explicit algebraic numbers, never a scratch symbol.";
+constInField[c_, theta_] := constInField[c, theta] = Quiet[ToNumberField[c, theta]];
 
 gfConstRoot::usage = "gfConstRoot[p] is the image r in GF(p) of the primitive element gamma of the constant field (gfConstField[tragerExtension[]]) under the reduction at a prime of degree 1 above p: the least simple root of mu mod p, or None when p is not usable (it divides a denominator of mu or of a representation, divides the discriminant of mu, or mu has no root mod p). Every reduction at p uses this r (gfMod), so all data are reduced by ONE ring homomorphism, as gfSqrtMinusOne does for Q(i).";
 gfConstRoot[p_Integer] := gfConstRoot[p, tragerExtension[]];
@@ -135,9 +143,11 @@ gfConstImage::usage = "gfConstImage[c, p] is the image in GF(p) of the algebraic
 gfConstImage[c_, p_Integer] := Module[{gens = tragerExtension[], cf, r, rep, nf},
   cf = gfConstField[gens]; r = gfConstRoot[p, gens];
   If[r === None, throwUnimplemented["TorsionModP:algebraic-constant", "reduction mod a prime with no degree-1 prime of the constant field"]];
-  rep = c /. cf["reps"];
+  (* the atom itself, not its subexpressions: Sqrt[2] -> P(g) inside
+     Sqrt[1 + Sqrt[2]] would leave Sqrt[g^2] behind *)
+  rep = Replace[c, cf["reps"]];
   If[rep === c,
-    nf = Quiet[ToNumberField[c, cf["theta"]]];
+    nf = constInField[c, cf["theta"]];
     If[Head[nf] =!= AlgebraicNumber, throwUnimplemented["Trager:constant-outside-field", "a radical constant outside the constant field"]];
     rep = algebraicToPoly[nf, cf["theta"], cf["g"]]];
   gfModQ[rep /. cf["g"] -> r, p]];
@@ -160,10 +170,11 @@ gfMod[e_, p_Integer] := Module[{e1 = e},
      refused (goodPrime skips those primes first) *)
   (* radical constants (Phase 4.3b): reduced at the degree-1 prime of the
      constant field chosen by gfConstRoot[p] (one homomorphism for all data) *)
-  If[!FreeQ[e1, Power[b_, q_Rational] /; rationalNumberQ[b]],
+  If[!FreeQ[e1, Power[b_, q_Rational] /; rationalNumberQ[b]] ||
+     (TrueQ[tragerGeneralConstants] && !FreeQ[e1, (_Power | _Root)?tragerConstAtomQ]),
     If[tragerAlgConstants === {},
       throwUnimplemented["TorsionModP:algebraic-constant", "reduction mod p of a radical constant outside the declared constant field"]];
-    e1 = e1 /. c : Power[b_, q_Rational] /; rationalNumberQ[b] :> gfConstImage[c, p]];
+    e1 = e1 /. c : (_Power | _Root)?tragerConstAtomQ :> gfConstImage[c, p]];
   If[!FreeQ[e1, _Complex],
     If[Mod[p, 4] =!= 1,
       throwUnimplemented["TorsionModP:complex", "reduction of complex constants modulo a prime p != 1 mod 4"]];
@@ -178,7 +189,7 @@ fieldSubI[F_Association, e_] := Module[{r = e},
      products the arithmetic forms (Sqrt[2] Sqrt[3] -> Sqrt[6]), written in the
      field's generator (fieldConstRep) *)
   If[KeyExistsQ[F, "consts"],
-    r = r /. c : Power[b_, q_Rational] /; rationalNumberQ[b] :> fieldConstRep[F, c]];
+    r = r /. c : (_Power | _Root)?tragerConstAtomQ :> fieldConstRep[F, c]];
   r];
 
 binomialRootRadical::usage = "binomialRootRadical[c] is the real radical form +-a^(1/n) of a Root object c that is a real root of a binomial w^n - a with a > 0 rational (Root[-16 + #^3 &, 1] -> 2 2^(1/3)), checked numerically at 30 digits; None otherwise.";
@@ -194,8 +205,15 @@ binomialRootRadical[c_Root] := Module[{w = Unique["Trager`Private`rw"], pol, n, 
 binomialRootRadical[_] := None;
 
 fieldConstRep::usage = "fieldConstRep[F, c] is the radical constant c (a power of a rational with a rational exponent) as a polynomial in the generator t of the absolute number field F (\"consts\" key: rules recorded by residueField, else computed by ToNumberField against the field's theta). A constant not in F is an Unimplemented decline, never a wrong reduction.";
-fieldConstRep[F_Association, c_] := Module[{hit = c /. F["consts"], nf},
-  If[hit =!= c || FreeQ[hit, Power], Return[hit]];
+fieldConstRep[F_Association, c_] := Module[{hit = Replace[c, F["consts"]], nf},
+  (* a Root generator (general constant field) has no Power head but is no
+     rational either: it is expressed below like a nested radical *)
+  If[hit =!= c || (FreeQ[hit, Power] && FreeQ[hit, Root]), Return[hit]];
+  (* a field built over a general constant field K0 (primitiveFieldByNormK0):
+     c in K0's generator s, then s -> h(t) *)
+  If[KeyExistsQ[F, "constBase"],
+    Return[With[{K0 = F["constBase"][[1]], h = F["constBase"][[2]]},
+      Expand[PolynomialRemainder[Expand[fieldConstRep[K0, c] /. K0["t"] -> h], F["mu"], F["t"]]]], Module]];
   (* a field built by primitiveFieldByNorm knows its constant generator
      theta = b^(1/L) = h(t): b^r = h^(r L) for r L an integer *)
   If[KeyExistsQ[F, "constGen"] && MatchQ[c, Power[F["constGen"][[1]], r_Rational /; IntegerQ[r F["constGen"][[2]]]]],
@@ -212,13 +230,13 @@ fieldConstRep[F_Association, c_] := Module[{hit = c /. F["consts"], nf},
          FreeQ[rad /. Power[b_, _Rational] /; rationalNumberQ[b] :> 1, Power[_, _Rational]],
         Return[PolynomialRemainder[Expand[rad /. p : Power[b_, _Rational] /; rationalNumberQ[b] :> fieldConstRep[F, p]],
           F["mu"], F["t"]], Module]]]];
-  nf = Quiet[ToNumberField[c, F["theta"]]];
+  nf = constInField[c, F["theta"]];
   If[Head[nf] =!= AlgebraicNumber,
     throwUnimplemented["Trager:constant-outside-field", "a radical constant outside the residue field"]];
   algebraicToPoly[nf, F["theta"], F["t"]]];
 
 kc[F_Association, e_] := Switch[F["Type"],
-  "Q", If[tragerAlgConstants === {} || FreeQ[e, Power[b_, _Rational] /; rationalNumberQ[b]], Expand[e], kcConstQ[e]],
+  "Q", If[tragerAlgConstants === {} || FreeQ[e, (_Power | _Root)?tragerConstAtomQ], Expand[e], kcConstQ[e]],
   "NF", Expand[PolynomialRemainder[Expand[fieldSubI[F, e]], F["mu"], F["t"]]],
   "GF", gfMod[e, F["p"]],
   "Fn", kcFn[F, e]];
@@ -227,12 +245,13 @@ constNF::usage = "constNF[] is the constant field Q(constants) of the radical co
 constNF[] := Module[{cf = gfConstField[tragerExtension[]], F},
   F = fieldNF[cf["g"], cf["mu"], cf["theta"]];
   F = Append[F, "consts" -> Select[cf["reps"], #[[1]] =!= I &]];
+  If[KeyExistsQ[cf, "render"], F = Append[F, "render" -> cf["render"]]];
   If[MemberQ[First /@ cf["reps"], I], F = Append[F, "I" -> (I /. cf["reps"])]];
   F];
 
 kcConstQ::usage = "kcConstQ[e] is the canonical form over Q of an expression e whose coefficients carry radical constants, the base field being really Q(constants) (Phase 4.3b): the constants written in the primitive element g of constNF[], the normal form over Q[g]/(mu) (rc: a denominator in g is rationalised by its norm), and g mapped back to gamma. Zero, and only zero, maps to 0; Expand alone left 1 + 1/(3 Sqrt[2] d) - 2 Sqrt[2]/(27 d) (= 0) unreduced, and Normalize.m saw no progress.";
 kcConstQ[e_] := Module[{F = constNF[]},
-  Expand[rc[F, e] /. F["t"] -> F["theta"]]];
+  Expand[constFieldReadback[F, rc[F, e]]]];
 
 fnInvertT::usage = "fnInvertT[F, num, den] is {num', den'} with num'/den' = num/den over the extension field F (fieldFn with t, or fieldNF) and den' free of t: the t-part of den is inverted modulo mu(t) by the extended Euclidean algorithm over the rational functions in the other symbols. A den that is a zero divisor modulo mu (not possible over a field: mu is irreducible) is an internal error.";
 fnInvertT[F_Association, num_, den_] := Module[{t = F["t"], eg, tt},

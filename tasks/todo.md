@@ -1,3 +1,36 @@
+# Trager over a general number field of constants (2026-11-29)
+
+Goal: `Integrate[f, x, Method -> "Trager"]` with constants that are nested radicals,
+Root objects or AlgebraicNumbers (the reported example: y^2 = x^3 - 30x - 56 over
+Q(Sqrt[2], Sqrt[1 + Sqrt[2]], Sqrt[23 + 17 Sqrt[2]], Sqrt[82 + 58 Sqrt[2]]) = Q(Sqrt[1 + Sqrt[2]])).
+Refusal was Validate.m `Trager:algebraic-constant`.
+
+Design (reuse, no new C):
+- [x] The Phase 4.3 layer already does K-arithmetic for radicals of rationals: the constants
+  are atoms, `gfConstField` takes a primitive element (ToNumberField = flint_qqbar
+  `to_number_field_common`, certified), `kc`/`rc` reduce modulo its minimal polynomial (FLINT
+  nf kernels / nfrat Together), `gfConstImage` reduces mod p at a degree-1 prime. Generalise the
+  ATOM, not the layer: `tragerConstAtomQ` (radical of an exact algebraic, a declared Root),
+  under the flag `tragerGeneralConstants` so the radical-of-rational path is byte-identical.
+- [x] Constants.m `prepareConstantField`: atoms inner-first, greedy generators by field degree
+  (ToNumberField), dependent atoms expressed in gamma (qqbar + RootReduce check) and read back in
+  the tower basis of the generators. AlgebraicNumber -> polynomial in its generator.
+- [x] Read-back in the tower basis (`constFieldRender`, `constFieldReadback`), not gamma^k.
+- [x] Exact atom lookup (`Replace`, not `ReplaceAll`: Sqrt[2] -> P(g) inside Sqrt[1 + Sqrt[2]]
+  left Sqrt[g^2]).
+- [x] Orbit fields by Trager's norm over K0's generator (`primitiveFieldByNormK0`; qqbar's
+  compositum generator had 72-digit minpoly coefficients, 15 ms per kc).
+- [x] Field of all residues by primitive elements over K0 (`residueFieldTowerK0`), constants
+  carried through `constBase`; orbits first in the general case (`basisFirst = False`).
+- [x] Norm for root isolation in one resultant over K0 (`gaussianRootObjects`).
+- [x] Presentation: rational content out of constant radicals (`constRadicalTidy`, verified).
+- [x] Tests `tests/test_trager_numberfield.c`; regression: trager/bronstein suites, the 378-case
+  stress corpus old vs new (same verdicts).
+
+Review: example 2.6 s (was a refusal), PZQ True, numeric 0 to 30 digits at x = 7/3 and
+-1/2 + 2 I. Limits: Q(i) with a nested radical -> degree-16 orbit fields, ~70 s
+(expression-level reduction modulo mu, the next target); Bronstein still refuses.
+
 # Bug campaign from the docs-site review (started 2026-11-28)
 
 Source: the 2026-11-28 docs pass (216 builtin pages + 32 Integrate-method tutorials). Every
