@@ -575,13 +575,14 @@ jobs:
             ls -l "$1/usr/bin"
             test -f "$res/internal/init.m"
             test -d "$res/kernel-lib"
-            # Every bundled library must resolve from kernel-lib, not the runner.
+            # Every bundled library must resolve from kernel-lib, not the runner
+            # (libflint from its glibc-hwcaps/x86-64-v3 copy on this CPU).
             ldd "$k" > ldd.txt
             if grep 'not found' ldd.txt; then exit 1; fi
             for f in "$res"/kernel-lib/*; do
               [ -f "$f" ] || continue
               b=$(basename "$f")
-              grep -qE "$b => $res/kernel-lib/$b |$b => $1/usr/bin/\.\./lib/Mathilda/kernel-lib/$b " ldd.txt \
+              grep -qE "$b => ($res|$1/usr/bin/\.\./lib/Mathilda)/kernel-lib/(glibc-hwcaps/x86-64-v3/)?$b " ldd.txt \
                 || { cat ldd.txt; echo "::error::$b does not resolve from kernel-lib"; exit 1; }
             done
             tools/package/smoke.sh --exe "$k" --home "$res/internal"
