@@ -62,7 +62,9 @@ for pc in gmp mpfr; do
   fi
 done
 
-if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists 'flint >= 3.0'; then
+# FLINT_FORCE=1 builds anyway (the release builds a second, CPU-specific copy
+# into another prefix while the first is already installed).
+if [ -z "${FLINT_FORCE:-}" ] && command -v pkg-config >/dev/null 2>&1 && pkg-config --exists 'flint >= 3.0'; then
   say "FLINT $(pkg-config --modversion flint) (>= 3.0) is already visible to pkg-config — nothing to do."
   say "If Mathilda still reports it missing, check PKG_CONFIG_PATH."
   exit 0
@@ -89,11 +91,12 @@ cd "flint-${FLINT_VERSION}"
 
 # --disable-static keeps the build fast and the install small; the shared lib is
 # all Mathilda links against.
-# FLINT_CONFIGURE_FLAGS adds configure options. FLINT defaults to
-# --enable-arch=native (-march=native), which is right for a local build but
-# makes a library that may SIGILL on another CPU; a redistributed build (the
-# release workflow) passes "--disable-arch --disable-assembly" for a generic
-# x86-64 library.
+# FLINT_CONFIGURE_FLAGS adds configure options. FLINT tunes for the build
+# machine's exact CPU (its config.guess names the model and configure adds the
+# matching -march), which is right for a local build but makes a library that
+# may SIGILL on another CPU. A redistributed build names the target with
+# --host instead: x86_64-pc-linux-gnu is generic x86-64 (what
+# tools/package/linux-deps.sh does for the release).
 say "Configuring ${FLINT_CONFIGURE_FLAGS:+(${FLINT_CONFIGURE_FLAGS})}"
 # shellcheck disable=SC2086  # word-splitting the flag list is intended
 ./configure --prefix="$PREFIX" --disable-static ${FLINT_CONFIGURE_FLAGS:-}

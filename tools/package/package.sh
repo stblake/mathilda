@@ -130,6 +130,39 @@ bundle_linux() {
         grep -qE "$b => $ROOT/(bin/\.\./)?lib/$b " "$STAGE/ldd-after.txt" || {
             cat "$STAGE/ldd-after.txt" >&2; die "$b does not resolve from the bundle"; }
     done
+    [ -n "${FLINT_HWCAPS_V3:-}" ] && bundle_linux_flint_v3
+    return 0
+}
+
+# FLINT_HWCAPS_V3=<prefix> adds an x86-64-v3 build of the SAME FLINT version
+# (tools/package/linux-deps.sh) as lib/glibc-hwcaps/x86-64-v3/<soname>. glibc
+# (>= 2.33) searches that subdirectory of every library directory first on a
+# CPU with x86-64-v3 (AVX2, BMI2, FMA), so such a machine gets FLINT's
+# fft_small multiplication and any other x86-64 machine the generic copy.
+#
+# Mathilda is compiled against the generic headers and runs against either
+# library, so the v3 one must export every symbol the generic one does (it adds
+# the fft_small ones); a missing symbol would be a load failure on exactly the
+# machines CI does not run on, so it is checked here.
+bundle_linux_flint_v3() {
+    gen=$(ls "$ROOT"/lib/libflint.so.* 2>/dev/null | head -n 1)
+    [ -n "$gen" ] || die "FLINT_HWCAPS_V3 is set but no libflint was bundled"
+    so=$(basename "$gen")
+    v3="$FLINT_HWCAPS_V3/lib/$so"
+    [ -f "$v3" ] || die "no $so in $FLINT_HWCAPS_V3/lib (a different FLINT version?)"
+    dynsyms() { nm -D --defined-only "$1" | awk '{print $3}' | sort -u; }
+    dynsyms "$gen" >"$STAGE/flint-generic.syms"
+    dynsyms "$v3" >"$STAGE/flint-v3.syms"
+    lost=$(comm -23 "$STAGE/flint-generic.syms" "$STAGE/flint-v3.syms" | head -n 20)
+    [ -z "$lost" ] || die "the x86-64-v3 $so lacks symbols of the generic one:
+$lost"
+    mkdir -p "$ROOT/lib/glibc-hwcaps/x86-64-v3"
+    cp -L "$v3" "$ROOT/lib/glibc-hwcaps/x86-64-v3/$so"
+    chmod 755 "$ROOT/lib/glibc-hwcaps/x86-64-v3/$so"
+    # Its dependencies (GMP, MPFR) are the bundled ones two levels up.
+    # shellcheck disable=SC2016
+    patchelf --set-rpath '$ORIGIN/../..' "$ROOT/lib/glibc-hwcaps/x86-64-v3/$so"
+    printf '%s\n' "glibc-hwcaps/x86-64-v3/$so <- $v3" >>"$STAGE/bundled.txt"
 }
 
 # --- macOS ------------------------------------------------------------------

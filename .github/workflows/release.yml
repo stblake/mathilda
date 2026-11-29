@@ -8,8 +8,9 @@ name: Release (prebuilt binaries)
 #   https://github.com/stblake/mathilda/releases/latest/download/<asset>
 #
 # A release goes out only when EVERY job passes: the unit tier of the test
-# suite (the same `ctest -LE nightly` tests.yml runs), The Mathilda Book, and
-# every platform's build, package and smoke tests. No partial release.
+# suite (the same `ctest -LE nightly` tests.yml runs), The Mathilda Book,
+# every platform's build, package and smoke tests, and the notebook app's.
+# No partial release.
 #
 # Assets:
 #   mathilda-linux-x86_64.tar.gz      mathilda-linux-x86_64.AppImage
@@ -18,12 +19,22 @@ name: Release (prebuilt binaries)
 #   mathilda-windows-x86_64.zip       mathilda-windows-x86_64-setup.exe
 #   TheMathildaBook.pdf               SHA256SUMS.txt
 #
+# and the Mathilda Notebook app (frontend/, tools/package/notebook.sh) around
+# each platform's kernel bundle:
+#   mathilda-notebook-linux-x86_64.AppImage   mathilda-notebook-linux-x86_64.deb
+#   mathilda-notebook-macos-arm64.dmg         mathilda-notebook-macos-x86_64.dmg
+#   mathilda-notebook-windows-x86_64-setup.exe
+#
+# Every package names the libraries it must carry (SMOKE_EXPECT, checked
+# against `Mathilda -v`); one missing fails the release.
+#
 # If v<version> already has a release, the version has not moved since the
 # last run: the scheduled run skips publishing, a dispatched run replaces the
 # assets. `publish: false` builds and tests everything and publishes nothing.
 #
-# The packaging logic lives in tools/package/ (package.sh, smoke.sh,
-# macos-pkg.sh, appimage.sh, windows.iss); this file only drives it.
+# The packaging logic lives in tools/package/ (linux-deps.sh, package.sh,
+# smoke.sh, linux-hwcaps-check.sh, macos-pkg.sh, appimage.sh, windows.iss,
+# notebook.sh); this file only drives it.
 
 on:
   schedule:
@@ -88,25 +99,28 @@ jobs:
   # -------------------------------------------------------------------------
   # The Mathilda Book. book/generated/ is not committed, so the whole pipeline
   # (links, version, example transcripts, usage cards, figures, CompilePrint
-  # listings) runs against a freshly built binary. Most figures are vector
-  # PDFs, but those marked `# format: png` are rendered through Raylib and
-  # OpenGL, so this job builds WITH graphics and runs under Xvfb with Mesa's
-  # software renderer. (No apt cache: the TeX packages are large and a cache
-  # restore is not much faster than the mirror.)
+  # listings) runs against a freshly built binary -- and that binary is built
+  # the way the Linux download is: the same runner image (ubuntu-22.04), the
+  # same library recipe (tools/package/linux-deps.sh), the same sources. The
+  # one difference is graphics: the figures marked `# format: png` are rendered
+  # through Raylib and OpenGL, so this build has them (under Xvfb with Mesa's
+  # software renderer) and the shipped one does not. Its `Mathilda -v` is
+  # uploaded, and the linux job fails unless the shipped binary's matches it
+  # with Raylib removed: the book's examples were computed by the kernel in the
+  # download, library for library. (No apt cache: the TeX packages are large
+  # and a cache restore is not much faster than the mirror.)
   book:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install build, graphics and TeX dependencies
+      - name: Kernel dependencies (the Linux release recipe)
+        run: tools/package/linux-deps.sh
+
+      - name: Graphics and TeX dependencies
         run: |
-          sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgmp-dev libmpfr-dev libreadline-dev \
-            libecm-dev liblapacke-dev libopenblas-dev \
-            libflint-dev libpcre2-dev libfftw3-dev \
-            libsuitesparse-dev libarpack2-dev \
             libx11-dev xvfb xauth libgl1-mesa-dri libglx-mesa0 \
             latexmk biber texlive-latex-recommended texlive-latex-extra \
             texlive-fonts-recommended texlive-fonts-extra texlive-bibtex-extra lmodern
@@ -121,7 +135,7 @@ jobs:
             exit 0
           fi
           echo "::notice::libraylib-dev unavailable; building raylib 5.5 from source"
-          sudo apt-get install -y --no-install-recommends cmake libxrandr-dev \
+          sudo apt-get install -y --no-install-recommends libxrandr-dev \
             libxinerama-dev libxcursor-dev libxi-dev libgl-dev
           curl -fsSL -o "$RUNNER_TEMP/raylib.tar.gz" \
             https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
@@ -137,6 +151,13 @@ jobs:
           make -j"$(nproc)"
           make print-flags | grep -q -- '-DUSE_GRAPHICS' \
             || { echo "::error::Mathilda built without graphics; the PNG figures need it"; exit 1; }
+          ./Mathilda -v | tee book-kernel.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: book-kernel
+          path: book-kernel.txt
+          if-no-files-found: error
 
       - name: Build the book
         env:
@@ -160,30 +181,21 @@ jobs:
 
   # -------------------------------------------------------------------------
   # Linux: built on Ubuntu 22.04 (glibc 2.35) so the bundle runs on that and
-  # anything newer. apt ships FLINT 2.x there, so FLINT 3 is built from source.
-  # Graphics are off, so no X11/GL is bundled.
+  # anything newer, from tools/package/linux-deps.sh (FLINT 3.6.0 generic plus
+  # an x86-64-v3 copy, arpack-ng 3.9.1, the rest from apt) -- the recipe the
+  # book job uses. Graphics are off, so no X11/GL is bundled.
   linux:
     needs: book
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       MAKE_ARGS: USE_GRAPHICS=0
+      SMOKE_EXPECT: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2 Readline
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgmp-dev libmpfr-dev libreadline-dev \
-            libecm-dev liblapacke-dev libopenblas-dev \
-            libpcre2-dev libfftw3-dev \
-            libsuitesparse-dev libarpack2-dev \
-            patchelf
-          # Generic x86-64 FLINT: its default -march=native would bake the
-          # runner's CPU into a library we redistribute.
-          FLINT_CONFIGURE_FLAGS="--disable-arch --disable-assembly" ./tools/install-flint.sh
-          sudo ldconfig
+        run: tools/package/linux-deps.sh
 
       - name: Build
         run: |
@@ -191,12 +203,32 @@ jobs:
           # shellcheck disable=SC2086
           make -j"$(nproc)" $MAKE_ARGS
 
+      # The book's examples must have been computed by this kernel: same
+      # version, compiler and libraries, differing only in Raylib.
+      - uses: actions/download-artifact@v4
+        with:
+          name: book-kernel
+          path: ${{ runner.temp }}/book-kernel
+
+      - name: Same kernel as the book
+        run: |
+          book=$(sed 's/, Raylib [^,)]*//' "$RUNNER_TEMP/book-kernel/book-kernel.txt")
+          ours=$(./Mathilda -v)
+          echo "book:    $book"
+          echo "release: $ours"
+          if [ "$book" != "$ours" ]; then
+            echo "::error::the book was generated by a different kernel build than the one shipped"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           name: book
           path: ${{ runner.temp }}/book
 
       - name: Package (tarball)
+        env:
+          FLINT_HWCAPS_V3: /opt/flint-x86-64-v3
         run: BOOK_PDF="$RUNNER_TEMP/book/TheMathildaBook.pdf" tools/package/package.sh linux-x86_64 dist
 
       - name: Package (AppImage)
@@ -208,6 +240,7 @@ jobs:
           tar -xzf dist/mathilda-linux-x86_64.tar.gz -C "$d"
           test -f "$d/mathilda/TheMathildaBook.pdf"
           tools/package/smoke.sh "$d/mathilda"
+          tools/package/linux-hwcaps-check.sh "$d/mathilda"
 
       - name: Smoke test (AppImage)
         run: |
@@ -237,6 +270,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: debian:bookworm
+    env:
+      SMOKE_EXPECT: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2 Readline
     steps:
       - uses: actions/checkout@v4
 
@@ -250,6 +285,8 @@ jobs:
           d=$(mktemp -d)
           tar -xzf dist/mathilda-linux-x86_64.tar.gz -C "$d"
           sh tools/package/smoke.sh "$d/mathilda"
+          # glibc 2.36 here, 2.35 on the build runner: both FLINT copies again.
+          sh tools/package/linux-hwcaps-check.sh "$d/mathilda"
 
       # Artifacts lose the executable bit in transit, hence the chmod.
       - name: AppImage in debian:bookworm
@@ -281,12 +318,13 @@ jobs:
     timeout-minutes: 90
     env:
       MAKE_ARGS: USE_GRAPHICS=0
+      SMOKE_EXPECT: MPFR FLINT ECM Accelerate SuiteSparse ARPACK FFTW PCRE2 Readline
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
-          brew install gcc gmp mpfr flint gmp-ecm readline pcre2 fftw arpack
+          brew install gcc gmp mpfr flint gmp-ecm readline pcre2 fftw arpack suite-sparse
 
       - name: Build
         run: |
@@ -321,7 +359,7 @@ jobs:
           cellar=$(brew --cellar)
           sudo mv "$cellar" "$cellar.hidden"
           status=0
-          env -i PATH=/usr/bin:/bin HOME="$d" sh tools/package/smoke.sh "$d/mathilda" || status=$?
+          env -i PATH=/usr/bin:/bin HOME="$d" SMOKE_EXPECT="$SMOKE_EXPECT" sh tools/package/smoke.sh "$d/mathilda" || status=$?
           sudo mv "$cellar.hidden" "$cellar"
           exit "$status"
 
@@ -344,13 +382,12 @@ jobs:
           if-no-files-found: error
 
   # -------------------------------------------------------------------------
-  # Windows: MSYS2 UCRT64, bundling the UCRT64 DLLs beside Mathilda.exe.
-  # ECM, readline, graphics and LAPACK stay off, as in build.yml's Windows job.
-  # FLINT, PCRE2 and FFTW have UCRT64 packages but build.yml has never compiled
-  # them on Windows, so each is TRIED: a package that fails to install is
-  # dropped, and if the build or a functional check fails with them on, the job
-  # falls back to build.yml's minimal flag set. Either way the decision is
-  # logged as a warning annotation.
+  # Windows: MSYS2 UCRT64, bundling the UCRT64 DLLs beside Mathilda.exe. Every
+  # optional library has a UCRT64 package and is REQUIRED (SMOKE_EXPECT): a
+  # package that fails to install, or a probe that fails to find it, fails the
+  # job rather than shipping a weaker binary. Readline is the exception by
+  # design: the makefile disables it on native Windows. Graphics are off on
+  # every platform.
   windows:
     needs: book
     runs-on: windows-latest
@@ -358,6 +395,9 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
+    env:
+      MAKE_ARGS: USE_GRAPHICS=0
+      SMOKE_EXPECT: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2
     steps:
       - uses: actions/checkout@v4
 
@@ -374,50 +414,21 @@ jobs:
             mingw-w64-ucrt-x86_64-gmp
             mingw-w64-ucrt-x86_64-mpfr
             mingw-w64-ucrt-x86_64-pkgconf
-
-      - name: Optional dependencies
-        run: |
-          flags="USE_ECM=0 USE_READLINE=0 USE_GRAPHICS=0 USE_LAPACK=0"
-          for dep in flint:USE_FLINT pcre2:USE_REGEX fftw:USE_FFTW; do
-            pkg=${dep%%:*} var=${dep#*:}
-            if pacman -S --noconfirm --needed "mingw-w64-ucrt-x86_64-$pkg"; then
-              flags="$flags $var=1"
-            else
-              echo "::warning::$pkg did not install; building with $var=0"
-              flags="$flags $var=0"
-            fi
-          done
-          echo "MAKE_ARGS=$flags" >> "$GITHUB_ENV"
+            mingw-w64-ucrt-x86_64-flint
+            mingw-w64-ucrt-x86_64-gmp-ecm
+            mingw-w64-ucrt-x86_64-lapack
+            mingw-w64-ucrt-x86_64-openblas
+            mingw-w64-ucrt-x86_64-suitesparse
+            mingw-w64-ucrt-x86_64-arpack
+            mingw-w64-ucrt-x86_64-fftw
+            mingw-w64-ucrt-x86_64-pcre2
 
       - name: Build
         run: |
           make print-cc
-          # A functional check of what the optional libraries back: Factor
-          # (FLINT), Fourier (FFTW, or its fallback) and, only when PCRE2 is
-          # enabled, a regular expression.
-          check() {
-            probe='Print[2 + 3]; Print[Factor[x^4 - 1]]; Print[Chop[Fourier[{1., 0., 0., 0.}]]]'
-            want=$(printf '5\n(-1 + x) (1 + x) (1 + x^2)\n{0.5, 0.5, 0.5, 0.5}')
-            case " $MAKE_ARGS " in *" USE_REGEX=1 "*)
-              probe="$probe; Print[StringReplace[\"abc\", RegularExpression[\"b\"] -> \"X\"]]"
-              want=$(printf '%s\naXc' "$want") ;;
-            esac
-            printf '%s\n' "$probe" > t.m
-            out=$(./Mathilda.exe -file t.m | tr -d '\r') || return 1
-            echo "$out"
-            [ "$out" = "$want" ]
-          }
           # shellcheck disable=SC2086
-          if make -j4 $MAKE_ARGS && check; then
-            echo "built with: $MAKE_ARGS"
-          else
-            minimal="USE_ECM=0 USE_READLINE=0 USE_GRAPHICS=0 USE_LAPACK=0 USE_FLINT=0 USE_REGEX=0 USE_FFTW=0"
-            echo "::warning::the build with '$MAKE_ARGS' failed or misbehaved; falling back to '$minimal'"
-            make clean >/dev/null
-            # shellcheck disable=SC2086
-            make -j4 $minimal
-            echo "MAKE_ARGS=$minimal" >> "$GITHUB_ENV"
-          fi
+          make -j4 $MAKE_ARGS
+          ./Mathilda.exe -v
 
       - uses: actions/download-artifact@v4
         with:
@@ -483,9 +494,163 @@ jobs:
           if-no-files-found: error
 
   # -------------------------------------------------------------------------
+  # The Mathilda Notebook (frontend/, Tauri 2) around each platform's released
+  # kernel bundle (tools/package/notebook.sh): the kernel is not rebuilt, so
+  # the app runs exactly the binary, libraries and module tree that the
+  # package jobs above have smoke-tested. Each bundle is then opened up and its
+  # kernel run the way the app launches it (MATHILDA_HOME, and on Windows the
+  # kernel-lib PATH entry), with the library list held to the same
+  # SMOKE_EXPECT and the notebook's own NDJSON ping.
+  notebook:
+    needs: [linux, macos, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-x86_64
+            expect: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2 Readline
+          - runner: macos-15
+            platform: macos-arm64
+            expect: MPFR FLINT ECM Accelerate SuiteSparse ARPACK FFTW PCRE2 Readline
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            expect: MPFR FLINT ECM Accelerate SuiteSparse ARPACK FFTW PCRE2 Readline
+          - runner: windows-latest
+            platform: windows-x86_64
+            expect: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SMOKE_EXPECT: ${{ matrix.expect }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri
+
+      - name: WebKitGTK and bundler dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-${{ matrix.platform }}
+          path: kernel-pkg
+
+      - name: Unpack the kernel bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/kernel"
+          case "${{ matrix.platform }}" in
+            windows-*) (cd "$RUNNER_TEMP/kernel" && unzip -q "$GITHUB_WORKSPACE/kernel-pkg/mathilda-${{ matrix.platform }}.zip") ;;
+            *)         tar -xzf "kernel-pkg/mathilda-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/kernel" ;;
+          esac
+          ls "$RUNNER_TEMP/kernel/mathilda"
+
+      - name: Build the app
+        run: tools/package/notebook.sh "${{ matrix.platform }}" "$RUNNER_TEMP/kernel/mathilda" dist
+
+      - name: Kernel inside the .deb and the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          check() {   # $1 = extracted root (holding usr/)
+            k="$1/usr/bin/mathilda"
+            res="$1/usr/lib/Mathilda"
+            ls -l "$1/usr/bin"
+            test -f "$res/internal/init.m"
+            test -d "$res/kernel-lib"
+            # Every bundled library must resolve from kernel-lib, not the runner.
+            ldd "$k" > ldd.txt
+            if grep 'not found' ldd.txt; then exit 1; fi
+            for f in "$res"/kernel-lib/*; do
+              [ -f "$f" ] || continue
+              b=$(basename "$f")
+              grep -qE "$b => $res/kernel-lib/$b |$b => $1/usr/bin/\.\./lib/Mathilda/kernel-lib/$b " ldd.txt \
+                || { cat ldd.txt; echo "::error::$b does not resolve from kernel-lib"; exit 1; }
+            done
+            tools/package/smoke.sh --exe "$k" --home "$res/internal"
+            # The x86-64-v3 FLINT came along and is the one this runner loads.
+            LD_DEBUG=libs "$k" -v 2>&1 >/dev/null \
+              | grep -E 'calling init: .*/kernel-lib/glibc-hwcaps/x86-64-v3/libflint\.so' \
+              || { echo "::error::the app's kernel does not load the x86-64-v3 FLINT"; exit 1; }
+          }
+          d=$(mktemp -d)
+          dpkg-deb -x dist/mathilda-notebook-linux-x86_64.deb "$d/deb"
+          check "$d/deb"
+          cp dist/mathilda-notebook-linux-x86_64.AppImage "$d/"
+          chmod +x "$d/mathilda-notebook-linux-x86_64.AppImage"
+          (cd "$d" && ./mathilda-notebook-linux-x86_64.AppImage --appimage-extract >/dev/null)
+          check "$d/squashfs-root"
+
+      - name: Kernel inside the .dmg (Homebrew hidden)
+        if: runner.os == 'macOS'
+        run: |
+          mnt=$(mktemp -d /tmp/nb-mnt.XXXXXX)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/mathilda-notebook-${{ matrix.platform }}.dmg"
+          d=$(mktemp -d /tmp/nb-app.XXXXXX)
+          cp -R "$mnt/Mathilda.app" "$d/"
+          hdiutil detach "$mnt"
+          app="$d/Mathilda.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          k="$app/Contents/MacOS/mathilda"
+          for f in "$k" "$app"/Contents/Resources/kernel-lib/*; do
+            if otool -L "$f" | tail -n +2 | grep -E '(/opt/|/usr/local/)'; then
+              echo "::error::$f references a build-machine path"; exit 1
+            fi
+          done
+          cellar=$(brew --cellar)
+          sudo mv "$cellar" "$cellar.hidden"
+          status=0
+          env -i PATH=/usr/bin:/bin HOME="$d" SMOKE_EXPECT="$SMOKE_EXPECT" \
+            sh tools/package/smoke.sh --exe "$k" --home "$app/Contents/Resources/internal" || status=$?
+          sudo mv "$cellar.hidden" "$cellar"
+          exit "$status"
+
+      - name: Install the app silently (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\notebook-installed"
+          $p = Start-Process -Wait -PassThru dist\mathilda-notebook-windows-x86_64-setup.exe -ArgumentList '/S', "/D=$dir"
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          Get-ChildItem $dir
+          foreach ($f in @("mathilda.exe", "internal\init.m", "kernel-lib")) {
+            if (-not (Test-Path "$dir\$f")) { throw "the installer did not install $f" }
+          }
+
+      - name: Kernel inside the installed app (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          dir="$(cygpath -u "$RUNNER_TEMP")/notebook-installed"
+          tools/package/smoke.sh --exe "$dir/mathilda.exe" --home "$dir/internal" --libpath "$dir/kernel-lib"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notebook-${{ matrix.platform }}
+          path: |
+            dist/mathilda-notebook-*
+          if-no-files-found: error
+
+  # -------------------------------------------------------------------------
   # Runs only when every job above succeeded (a failed `needs` skips it).
   publish:
-    needs: [unit-tests, book, linux, linux-portability, macos, windows]
+    needs: [unit-tests, book, linux, linux-portability, macos, windows, notebook]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -532,6 +697,13 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.existing.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
         with:
+          pattern: notebook-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        if: steps.existing.outputs.exists == 'false' || github.event_name == 'workflow_dispatch'
+        with:
           name: book
           path: dist
 
@@ -542,6 +714,9 @@ jobs:
                     mathilda-macos-arm64.tar.gz mathilda-macos-arm64.pkg
                     mathilda-macos-x86_64.tar.gz mathilda-macos-x86_64.pkg
                     mathilda-windows-x86_64.zip mathilda-windows-x86_64-setup.exe
+                    mathilda-notebook-linux-x86_64.AppImage mathilda-notebook-linux-x86_64.deb
+                    mathilda-notebook-macos-arm64.dmg mathilda-notebook-macos-x86_64.dmg
+                    mathilda-notebook-windows-x86_64-setup.exe
                     TheMathildaBook.pdf"
           for f in $expected; do
             test -s "dist/$f" || { echo "::error::missing asset $f"; exit 1; }
@@ -555,15 +730,24 @@ jobs:
             echo "| Platform | Archive | Installer |"
             echo "|---|---|---|"
             echo "| Linux x86_64 (glibc 2.35+) | \`mathilda-linux-x86_64.tar.gz\` | \`mathilda-linux-x86_64.AppImage\` |"
-            echo "| macOS Apple silicon (14+) | \`mathilda-macos-arm64.tar.gz\` | \`mathilda-macos-arm64.pkg\` |"
+            echo "| macOS Apple silicon (15+) | \`mathilda-macos-arm64.tar.gz\` | \`mathilda-macos-arm64.pkg\` |"
             echo "| macOS Intel (15+) | \`mathilda-macos-x86_64.tar.gz\` | \`mathilda-macos-x86_64.pkg\` |"
             echo "| Windows x86_64 | \`mathilda-windows-x86_64.zip\` | \`mathilda-windows-x86_64-setup.exe\` |"
             echo
+            echo "**Mathilda Notebook**, the desktop notebook app, with the same kernel built in:"
+            echo
+            echo "| Platform | App |"
+            echo "|---|---|"
+            echo "| Linux x86_64 | \`mathilda-notebook-linux-x86_64.AppImage\`, \`mathilda-notebook-linux-x86_64.deb\` |"
+            echo "| macOS Apple silicon | \`mathilda-notebook-macos-arm64.dmg\` |"
+            echo "| macOS Intel | \`mathilda-notebook-macos-x86_64.dmg\` |"
+            echo "| Windows x86_64 | \`mathilda-notebook-windows-x86_64-setup.exe\` |"
+            echo
             echo "Every package includes The Mathilda Book (\`TheMathildaBook.pdf\`, also attached on its own)."
             echo
-            echo "The macOS binaries and packages are not signed with a Developer ID or notarized:"
-            echo "right-click the .pkg and choose Open, or run \`xattr -dr com.apple.quarantine <path>\`"
-            echo "on the downloaded file or the unpacked folder."
+            echo "The macOS binaries, packages and app are not signed with a Developer ID or notarized:"
+            echo "right-click the .pkg or Mathilda.app and choose Open, or run"
+            echo "\`xattr -dr com.apple.quarantine <path>\` on the downloaded file, the unpacked folder or the app."
             echo
             echo "SHA-256:"
             echo

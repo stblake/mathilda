@@ -258,9 +258,11 @@ release goes out only when every job passes: the unit tier of the test suite
 package and smoke tests. A week in which the version has not changed publishes
 nothing. Asset names carry no version, so
 `https://github.com/stblake/mathilda/releases/latest/download/<asset>` always
-names the newest release. The packaging scripts are in `tools/package/`: `package.sh` stages and bundles, `smoke.sh` tests an
-unpacked bundle, and `macos-pkg.sh`, `appimage.sh` and `windows.iss` build the
-installers.
+names the newest release. The packaging scripts are in `tools/package/`:
+`linux-deps.sh` installs the Linux libraries, `package.sh` stages and bundles,
+`smoke.sh` tests an unpacked bundle, `linux-hwcaps-check.sh` tests the two
+Linux FLINT builds, `macos-pkg.sh`, `appimage.sh` and `windows.iss` build the
+installers, and `notebook.sh` builds the notebook app.
 
 | Platform | Built on | Archive | Installer |
 |---|---|---|---|
@@ -287,30 +289,82 @@ package also carries **The Mathilda Book**, built from `book/` by the same
 workflow (a failed book build fails the release); it is attached to the release
 on its own as `TheMathildaBook.pdf` too.
 
-What the packages bundle:
+What the packages bundle. Each platform's list is enforced: the release job
+names the libraries its build must carry (`SMOKE_EXPECT`), `smoke.sh` reads
+them back from `Mathilda -v`, and one missing fails the release, so a library
+the makefile's probe could not find never ships as a silently weaker binary.
 
-* **Linux:** GMP, MPFR, FLINT 3, GMP-ECM, Readline, PCRE2, FFTW, LAPACK/OpenBLAS
-  and, where the build detects them, SuiteSparse and ARPACK, with their own
-  dependencies, in `lib/` (the binary's
-  RUNPATH is `$ORIGIN/../lib`). glibc, the GCC runtime and X11/GL come from the
-  system. Graphics are off, so `Plot` prints a text placeholder.
-* **macOS:** the Homebrew GMP, MPFR, FLINT, GMP-ECM, Readline, PCRE2, FFTW and
-  ARPACK, plus the GCC runtime, with load paths rewritten to
-  `@executable_path/../lib` and every file ad-hoc signed. LAPACK is Apple's
-  Accelerate. Graphics are off. The binaries are **not signed with a Developer ID
-  or notarized**, so Gatekeeper may refuse them the first time: right-click the
+| Library | Linux | macOS (both) | Windows |
+|---|---|---|---|
+| GMP, MPFR | apt | Homebrew | MSYS2 |
+| FLINT | 3.6.0, from source, generic x86-64 **plus** an x86-64-v3 copy (below) | 3.6 (Homebrew) | MSYS2 |
+| GMP-ECM | apt | Homebrew | MSYS2 |
+| LAPACK | LAPACKE + OpenBLAS (apt) | Accelerate | LAPACKE + reference LAPACK/OpenBLAS (MSYS2) |
+| SuiteSparse (UMFPACK, CHOLMOD) | apt | Homebrew | MSYS2 |
+| ARPACK | arpack-ng 3.9.1, from source (22.04 has 3.8, whose C binding is too old) | Homebrew | MSYS2 |
+| FFTW, PCRE2 | apt | Homebrew | MSYS2 |
+| Readline | apt | Homebrew | off: the makefile disables it on native Windows |
+| raylib (graphics) | off | off | off |
+
+`tools/package/linux-deps.sh` is the Linux recipe, shared by the package job and
+the book job.
+
+* **Linux:** the libraries above and their own dependencies in `lib/` (the
+  binary's RUNPATH is `$ORIGIN/../lib`); glibc, the GCC runtime and X11/GL come
+  from the system. FLINT is there twice, at the same version. `lib/libflint.so.N`
+  is generic x86-64 and runs on any x86-64 CPU;
+  `lib/glibc-hwcaps/x86-64-v3/libflint.so.N` is built for x86-64-v3 (AVX2,
+  BMI2, FMA), which is what enables FLINT's `fft_small` multiplication (it
+  exists only when AVX2 is enabled at compile time). glibc 2.33+ loads the v3
+  copy in place of the generic one on a CPU that supports it, so a 2013-or-later
+  CPU gets the fast path and an older one still runs. The release checks both:
+  the v3 copy must export every symbol of the generic one, each must load where
+  it should (`tools/package/linux-hwcaps-check.sh`, with AVX2 masked through
+  `GLIBC_TUNABLES` for the generic case), and both must give the same answers.
+  FLINT is built with `--host` naming the target: FLINT's configure otherwise
+  tunes for the build machine's exact CPU model.
+* **macOS:** the Homebrew libraries, plus the GCC runtime and what Homebrew's
+  ARPACK depends on (OpenMPI), with load paths rewritten to
+  `@executable_path/../lib` and every file ad-hoc signed. Homebrew's FLINT is
+  its generic build on Intel; on Apple silicon `fft_small` uses NEON, which every
+  arm64 Mac has. The binaries are **not signed with a Developer ID or
+  notarized**, so Gatekeeper may refuse them the first time: right-click the
   `.pkg` and choose Open, or clear the quarantine flag with
   `xattr -dr com.apple.quarantine mathilda` (on the unpacked folder). The `.pkg`
   installs to `/usr/local/mathilda/` and links `/usr/local/bin/Mathilda`.
-* **Windows:** GMP, MPFR, the GCC runtime and whichever of FLINT, PCRE2 and FFTW
-  the build job could enable (the job log records the final flags), as DLLs
-  beside `Mathilda.exe`. GMP-ECM, Readline, LAPACK and graphics are off, as in
-  the CI build. The installer is per-user by default, installs to
-  `Mathilda` under Program Files, adds Start-menu entries for Mathilda and the
-  book, and can add `bin\` to the user `PATH`.
+* **Windows:** the libraries above, plus the GCC runtime, as DLLs beside
+  `Mathilda.exe`. The installer is per-user by default, installs to `Mathilda`
+  under Program Files, adds Start-menu entries for Mathilda and the book, and
+  can add `bin\` to the user `PATH`.
 * **AppImage:** the Linux bundle as `usr/bin`, `usr/lib`, `usr/share/mathilda`,
   with the book in `usr/share/doc/mathilda/`. Without FUSE, run it with
   `--appimage-extract-and-run`.
+
+**The book matches the binary.** The book job builds its kernel on the same
+runner image as the Linux package, from the same sources and the same
+`linux-deps.sh`, with graphics on (its PNG figures need Raylib). The Linux job
+fails unless the shipped binary's `Mathilda -v` equals the book's with Raylib
+removed, so every example in the book was computed by the kernel in the
+download, compiler and library versions included.
+
+#### Mathilda Notebook
+
+The release also carries the desktop notebook app (`frontend/`, Tauri 2),
+built by `tools/package/notebook.sh` around each platform's kernel bundle. The
+kernel is not rebuilt: the app's sidecar is the released binary with the same
+bundled libraries and module tree, only its library path pointed into the app.
+
+| Platform | Asset | Kernel inside |
+|---|---|---|
+| Linux x86_64 | `mathilda-notebook-linux-x86_64.AppImage`, `.deb` | `usr/bin/mathilda`, libraries in `usr/lib/Mathilda/kernel-lib` |
+| macOS arm64, x86_64 | `mathilda-notebook-macos-<arch>.dmg` | `Mathilda.app/Contents/MacOS/mathilda`, libraries in `Contents/Resources/kernel-lib` |
+| Windows x86_64 | `mathilda-notebook-windows-x86_64-setup.exe` | `mathilda.exe`, DLLs in `kernel-lib\`, which the app puts on the kernel's `PATH` |
+
+The app sets `MATHILDA_HOME` to its `internal` resource (the kernel bundle's
+`share/mathilda/internal`). The release opens each bundle and runs its kernel
+that way, with the same library list and the notebook's pipe-protocol ping. The
+macOS app is ad-hoc signed only, like the `.pkg`: right-click it and choose
+Open the first time.
 
 The embedding API (`mathilda_ffi.h`, `libmathilda`) is not included; build it
 from source with `make install`.

@@ -111,6 +111,15 @@ newest release.
 | Windows x86_64 | [mathilda-windows-x86_64.zip](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64.zip) | [setup.exe](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64-setup.exe) |
 | The Mathilda Book (PDF) | [TheMathildaBook.pdf](https://github.com/stblake/mathilda/releases/latest/download/TheMathildaBook.pdf) | |
 
+The **Mathilda Notebook** desktop app, with the same kernel built in:
+
+| Platform | App |
+|---|---|
+| Linux x86_64 | [AppImage](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-linux-x86_64.AppImage) · [.deb](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-linux-x86_64.deb) |
+| macOS Apple silicon | [mathilda-notebook-macos-arm64.dmg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-macos-arm64.dmg) |
+| macOS Intel | [mathilda-notebook-macos-x86_64.dmg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-macos-x86_64.dmg) |
+| Windows x86_64 | [setup.exe](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-windows-x86_64-setup.exe) |
+
 Checksums are in [SHA256SUMS.txt](https://github.com/stblake/mathilda/releases/latest/download/SHA256SUMS.txt).
 To run:
 
