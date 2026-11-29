@@ -5,7 +5,8 @@
  * time, so the whole descriptive string is built by concatenating adjacent
  * string literals. Optional components are guarded by the exact build defines
  * the makefile emits (USE_MPFR, USE_FLINT, NO_ECM, USE_GRAPHICS, USE_LAPACK /
- * MATHILDA_USE_ACCELERATE, NO_READLINE), so the string only ever names the
+ * MATHILDA_USE_ACCELERATE, USE_UMFPACK, USE_ARPACK, USE_FFTW, USE_REGEX,
+ * NO_READLINE), so the string only ever names the
  * libraries that were actually linked. No runtime work, no generated files.
  */
 
@@ -26,6 +27,9 @@
 #endif
 #ifdef USE_UMFPACK
 #include <SuiteSparse_config.h>
+#endif
+#ifdef USE_REGEX
+#include <pcre2.h>
 #endif
 
 /* Two-level stringify so macro *values* (not names) get quoted. */
@@ -115,6 +119,22 @@
 #  define VER_ARPACK ""
 #endif
 
+/* --- FFTW (fftw3.h has no compile-time version macro; report the name) -- */
+#ifdef USE_FFTW
+#  define VER_FFTW ", FFTW"
+#else
+#  define VER_FFTW ""
+#endif
+
+/* --- PCRE2 (RegularExpression) ----------------------------------------- */
+#if defined(USE_REGEX) && defined(PCRE2_MAJOR) && defined(PCRE2_MINOR)
+#  define VER_PCRE2 ", PCRE2 " MVER_STR(PCRE2_MAJOR) "." MVER_STR(PCRE2_MINOR)
+#elif defined(USE_REGEX)
+#  define VER_PCRE2 ", PCRE2"
+#else
+#  define VER_PCRE2 ""
+#endif
+
 /* --- GNU Readline (no portable compile-time version macro; report name) */
 #ifndef NO_READLINE
 #  define VER_READLINE ", Readline"
@@ -133,6 +153,8 @@ static const char kVersionString[] =
     VER_LAPACK
     VER_SUITESPARSE
     VER_ARPACK
+    VER_FFTW
+    VER_PCRE2
     VER_READLINE
     ")";
 

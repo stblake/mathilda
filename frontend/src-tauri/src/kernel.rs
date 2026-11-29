@@ -67,6 +67,25 @@ impl MathildaKernel {
             if home.exists() {
                 cmd = cmd.env("MATHILDA_HOME", home);
             }
+            // A released app carries the kernel's shared libraries (GMP, MPFR,
+            // FLINT, ...) as the `kernel-lib` resource (tools/package/notebook.sh).
+            // On Linux and macOS the sidecar's own load paths (RUNPATH /
+            // @executable_path) already point there; Windows has no equivalent
+            // for an executable, so the directory goes on the child's PATH,
+            // which the loader searches for DLLs. Absent in a dev build.
+            #[cfg(windows)]
+            {
+                let libdir = res_dir.join("kernel-lib");
+                if libdir.is_dir() {
+                    let mut dirs = vec![libdir];
+                    if let Some(path) = std::env::var_os("PATH") {
+                        dirs.extend(std::env::split_paths(&path));
+                    }
+                    if let Ok(joined) = std::env::join_paths(dirs) {
+                        cmd = cmd.env("PATH", joined);
+                    }
+                }
+            }
         }
 
         let (rx, child) = cmd
