@@ -18,6 +18,7 @@
 #include "qa.h"
 #include "qafactor.h"
 #include "simp_log.h"
+#include "simp_constfield.h"
 #include "core.h"            /* tc_register_unwind_counter */
 
 #include <math.h>
@@ -96,6 +97,7 @@ void simp_init(void) {
         "\tDefaults to False. Useful for diagnosing slow Simplify calls.");
 
     symtab_add_builtin("Simplify", builtin_simplify);
+    cf_init();
     tc_register_unwind_counter(&g_simp_inexact_depth);
     tc_register_unwind_counter(simp_denest_budget_counter());
     tc_register_unwind_counter(simp_ui_depth_counter());

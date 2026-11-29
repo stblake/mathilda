@@ -941,6 +941,45 @@ algebraic numbers, over the number field `K` they generate (added 2026-11-27).
   radical `Sqrt[k]`), an inexact coefficient, or a field past the engine's
   bounds.
 
+## Internal`ConstantField
+
+The number field `K` of every constant algebraic number of an expression,
+built exactly as a tower (added 2026-11-30, v0.6917; `src/simp/simp_constfield.c`).
+- `Internal`ConstantField[e]` is `{n, gens}`: `n = [K : Q]` and `gens` the
+  generators, simplest first.
+
+**Features**:
+- `Protected`. The atoms are radicals of constants nested to any depth, `I`,
+  `Root` objects and `AlgebraicNumber`, wherever they occur in `e`, including
+  inside function arguments. Each is placed by factoring its polynomial over the
+  field built from the simpler atoms (Trager's norm method). The factor is chosen
+  on rigorous ball enclosures of the principal value. A nested radical that lies
+  in that field is not a generator:
+  `Internal`ConstantField[{Sqrt[1 + Sqrt[2]], Sqrt[23 + 17 Sqrt[2]], Sqrt[82 + 58 Sqrt[2]]}]`
+  is `{4, {Sqrt[2], Sqrt[1 + Sqrt[2]]}}`.
+- A generator is written in its simplest certified form:
+  `Internal`ConstantField[(3 + 2 Sqrt[2])^(1/4)]` is `{4, {Sqrt[2], Sqrt[1 + Sqrt[2]]}}`,
+  and `Internal`ConstantField[Sqrt[-3]]` is `{4, {I, Sqrt[3]}}`.
+- `$Failed` when `e` has no algebraic constant, a constant the field arithmetic
+  does not read (`Sqrt[Pi]`), a branch no enclosure decides, or `n > 64`.
+
+## Internal`ConstantFieldReduce
+
+Every constant of an expression written over the tower basis of its constant
+field (added 2026-11-30, v0.6917).
+- `Internal`ConstantFieldReduce[e]`
+
+**Features**:
+- `Protected`. Each maximal constant subexpression holding an algebraic atom is
+  replaced by its value in `K = Internal`ConstantField[e]`, written as a sum of
+  rational multiples of products of the generators. This is an exact rewrite
+  that keeps the principal branch: radicals are denested where the field
+  allows, and denominators are rationalised. Simplify takes this rewrite only
+  where it scores lower; this head always takes it.
+- `Internal`ConstantFieldReduce[{Sqrt[96 + 48 Sqrt[2]], 2^(1/4), Sqrt[3], Sqrt[1 + Sqrt[2]]}]`
+  is `{4 2^(1/4) Sqrt[3] Sqrt[1 + Sqrt[2]], 2^(1/4), Sqrt[3], Sqrt[1 + Sqrt[2]]}`.
+- `$Failed` when `Internal`ConstantField[e]` is.
+
 ## Apart
 
 **Audit wave 4.** A transcendental kernel of the variable (`Sin[x]`, `Log[x]`) is a coefficient of the decomposition: `Apart[Sin[x]/(x^2 - 1), x]` is `Sin[x]/(2 (-1 + x)) - Sin[x]/(2 (1 + x))`.

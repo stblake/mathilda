@@ -718,6 +718,7 @@ set(COMMON_SRC
     ${CMAKE_SOURCE_DIR}/../src/simp/trigsimp.c
     ${CMAKE_SOURCE_DIR}/../src/simp/trigrat.c
     ${CMAKE_SOURCE_DIR}/../src/simp/radrat.c
+    ${CMAKE_SOURCE_DIR}/../src/simp/simp_constfield.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_bessel.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_engine.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_sf_gamma.c
@@ -2450,6 +2451,10 @@ add_test(NAME field_together_cancel_tests COMMAND field_together_cancel_tests ${
 add_executable(radical_field_simplify_tests test_radical_field_simplify.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(radical_field_simplify_tests PRIVATE ../src)
 add_test(NAME radical_field_simplify_tests COMMAND radical_field_simplify_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/radical_field/goursat_cbrt_repro_derivative.m)
+
+add_executable(simplify_numberfield_radicals_tests test_simplify_numberfield_radicals.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(simplify_numberfield_radicals_tests PRIVATE ../src)
+add_test(NAME simplify_numberfield_radicals_tests COMMAND simplify_numberfield_radicals_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/simplify_numberfield)
 
 add_executable(expand_internal_overflow_tests test_expand_internal_overflow.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(expand_internal_overflow_tests PRIVATE ../src)

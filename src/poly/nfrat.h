@@ -103,4 +103,37 @@ Expr* nfrat_radical_normal_form(const Expr* e, int* field);
  * operations (Apart over Q(I, Sqrt[3])).  Internal`NumberFieldCanonical. */
 Expr* nfrat_canonical(const Expr* e);
 
+/* A number field K = Q(theta) supplied by the caller instead of the one the
+ * entries above build from the input's atoms with qqbar (a primitive-element
+ * search that costs seconds, or fails, once the atoms are large nested
+ * radicals).  Simplify's constant-field engine (src/simp/simp_constfield.c)
+ * builds it with exact arithmetic over a tower of fields.
+ *
+ *   minpoly       theta's minimal polynomial: a List of n + 1 integers,
+ *                 constant term first, monic (theta an algebraic integer);
+ *   image         a constant atom as the engine meets it -- a positive
+ *                 rational power of a constant (b^(p/q), p > 0), the unit
+ *                 Complex[0, 1], a Root object -- to its theta-coordinates (a
+ *                 List of n rationals, owned by the caller of `image`), or
+ *                 NULL to decline;
+ *   basis         n Exprs (basis[0] the integer 1): the basis of K over Q the
+ *                 answer's constants are written in;
+ *   basis_coords  a List of n Lists: the theta-coordinates of each member.
+ *
+ * The caller vouches that every image is the exact value of its atom under
+ * one embedding of K. */
+typedef struct {
+    const Expr* minpoly;
+    Expr* (*image)(void* ctx, const Expr* atom);
+    void* ctx;
+    Expr* const* basis;
+    const Expr* basis_coords;
+} NfratField;
+
+/* nfrat_radical_normal_form and nfrat_canonical over the caller's field K
+ * (above).  The same contracts; the a-priori field-degree bound is not
+ * applied (K is given). */
+Expr* nfrat_radical_normal_form_in(const Expr* e, const NfratField* K, int* field);
+Expr* nfrat_canonical_in(const Expr* e, const NfratField* K);
+
 #endif /* NFRAT_H */

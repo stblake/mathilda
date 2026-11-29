@@ -312,11 +312,15 @@ static void test_cuberoot_denest_integer_pq_sqrt3(void) {
 }
 
 static void test_cuberoot_sum_of_conjugates(void) {
-    /* (2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3) = 1 under the real-
-     * cube-root convention (Cardano discriminant test). */
+    /* (2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3) is 1 only under the real
+     * cube-root convention; Power is principal, (2 - Sqrt[5])^(1/3) ~
+     * 0.309 + 0.535 I, so the sum is ~1.927 + 0.535 I.  Simplify keeps that
+     * value (it gave 1 through the real root of the negative radicand, a
+     * wrong answer, until v0.6917). */
     assert_eval_eq(
-        "Simplify[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3)]",
-        "1", 0);
+        "Module[{s = Simplify[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3)]}, s =!= 1 && "
+        "Abs[N[s, 30] - N[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3), 30]] < 10^-20]",
+        "True", 0);
 }
 
 static void test_cuberoot_recip_via_denest(void) {

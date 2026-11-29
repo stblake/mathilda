@@ -39,6 +39,8 @@
 #include "poly.h"
 #include "flint_bridge.h"
 #include "nfrat.h"
+#include "simp_constfield.h"
+#include "common.h"
 
 /* leaf count (heads included), matching the simp scoring convention. */
 static int64_t rr_leaves(const Expr* e) { return leaf_count_internal((Expr*)e, true); }
@@ -743,8 +745,12 @@ static Expr* af_canonical(const Expr* input, const Expr* complexity_func) {
  * sum over radical monomials, that sum over one denominator, and the dual
  * 1/nf(1/nf) with the radicals in the denominator.  The lowest score wins, the
  * sum on a tie; NULL when the engine declines.  No gate against the input. */
-static Expr* af_radical_field(const Expr* input, const Expr* complexity_func) {
-    Expr* nf = nfrat_radical_normal_form(input, NULL);
+static Expr* af_rnf(const Expr* e, const NfratField* K) {
+    return K ? nfrat_radical_normal_form_in(e, K, NULL) : nfrat_radical_normal_form(e, NULL);
+}
+
+static Expr* af_radical_field(const Expr* input, const Expr* complexity_func, const NfratField* K) {
+    Expr* nf = af_rnf(input, K);
     if (!nf) return NULL;
     if (nf->type == EXPR_INTEGER && nf->data.integer == 0) return nf;
     size_t sb = score_with_func(nf, complexity_func);
@@ -759,7 +765,7 @@ static Expr* af_radical_field(const Expr* input, const Expr* complexity_func) {
     if (nfrat_has_symbolic_radical(nf)) {
         Expr* inv = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(nf), expr_new_integer(-1) }, 2));
-        Expr* ci = nfrat_radical_normal_form(inv, NULL);
+        Expr* ci = af_rnf(inv, K);
         expr_free(inv);
         if (ci && !(ci->type == EXPR_INTEGER && ci->data.integer == 0)) {
             Expr* dual = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
@@ -785,11 +791,30 @@ Expr* simp_algebraic_field(const Expr* input,
     if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
 
     size_t s_in = score_with_func((Expr*)input, complexity_func);
+    /* Nested constant radicals among the coefficients: the same radical
+     * function field over the number field of the constants built as a tower
+     * (simp_constant_field).  The qqbar field build below cannot take such
+     * atoms once they are large (the a-priori degree bound rejects them, the
+     * primitive-element search gives up after seconds), and the per-node
+     * search after a decline costs minutes of expression-level radical
+     * arithmetic.  Here -- this also runs on every sub-node of the general
+     * search -- only its decision is taken, a proof that the input vanishes:
+     * its rewritten constants can bring atoms into the per-node search (I,
+     * 2^(1/4) for a radical of a negative or a non-square element) that the
+     * qqbar field builds of the stages after it are slow on, so the rewrite is
+     * left to the top level (simp_builtins.c).  A product vanishes only
+     * through a factor, a sub-node of its own, and a sum whose value at one
+     * point provably is not 0 needs no proof. */
+    if (head_is(input, SYM_Plus) && cf_has_nested_constant(input)) {
+        Expr* c = cf_certified_nonzero(input) ? NULL
+                                              : simp_constant_field(input, ctx, complexity_func, 1);
+        if (c) return c;
+    }
     /* The radical function field first: several radical classes of any
      * index, constant radicals and I in a number field K, several variables.
      * Exact and canonical (see nfrat.h); the generator engine below remains
      * for what it declines (nested radicals, transcendental atoms). */
-    Expr* r = af_radical_field(input, complexity_func);
+    Expr* r = af_radical_field(input, complexity_func, NULL);
     /* When the radical field took the input it has its canonical form; the
      * generator engine works in the same field (the constants as more
      * generators) and can still present it more compactly (a radicand
@@ -845,4 +870,69 @@ Expr* simp_algebraic_field(const Expr* input,
     }
     if (r2) expr_free(r2);
     return r;
+}
+
+/* ===================================================================== */
+/*  simp_constant_field -- over the tower field of the constants         */
+/* ===================================================================== */
+
+static bool cf_is_zero_expr(const Expr* e) { return e->type == EXPR_INTEGER && e->data.integer == 0; }
+
+/* Keep the lower-scoring of *best and cand (cand consumed). */
+static void cf_keep_better(Expr** best, size_t* sb, Expr* cand, const Expr* complexity_func) {
+    if (!cand) return;
+    size_t sc = score_with_func(cand, complexity_func);
+    if (!*best || sc < *sb) {
+        if (*best) expr_free(*best);
+        *best = cand; *sb = sc;
+    } else {
+        expr_free(cand);
+    }
+}
+
+Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func,
+                          int zero_only) {
+    (void)ctx;                       /* the field arithmetic is exact on every value */
+    if (!input || input->type != EXPR_FUNCTION) return NULL;
+    Expr* in = eval_and_free(cf_expand_algebraic_numbers(input));
+    CfField* F = cf_field_build(in);
+    if (!F) { expr_free(in); return NULL; }
+    const NfratField* K = cf_field_nfrat(F);
+    Expr* best = NULL;
+    size_t sb = 0;
+    if (nfrat_has_symbolic_radical(in)) {
+        /* the radical function field over K: a decision procedure for the
+         * identities among the radicals (0 is a proof).  Its generators are
+         * radicand classes by spelling, so the constants inside the radicands
+         * are first written canonically. */
+        Expr* cin = cf_field_canon_radicands(F, in);
+        expr_free(in);
+        in = cin;
+        Expr* r = zero_only ? nfrat_radical_normal_form_in(in, K, NULL)
+                            : af_radical_field(in, complexity_func, K);
+        if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
+        if (zero_only && r) { expr_free(r); r = NULL; }
+        cf_keep_better(&best, &sb, r, complexity_func);
+    } else if (nfrat_has_algebraic(in)) {
+        /* a rational function over K (or a constant): its canonical form */
+        Expr* r = nfrat_canonical_in(in, K);
+        if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
+        if (zero_only && r) { expr_free(r); r = NULL; }
+        cf_keep_better(&best, &sb, r, complexity_func);
+    }
+    if (zero_only) { cf_field_free(F); expr_free(in); return NULL; }
+    /* every constant in place, written compactly over the tower basis */
+    cf_keep_better(&best, &sb, cf_field_tidy(F, in, complexity_func), complexity_func);
+    if (best && nfrat_has_symbolic_radical(best)) {
+        /* the tidy form of the normal form (its coefficients over K) */
+        Expr* t = cf_field_tidy(F, best, complexity_func);
+        cf_keep_better(&best, &sb, t, complexity_func);
+    }
+    cf_field_free(F);
+    expr_free(in);
+    if (best && (expr_eq(best, (Expr*)input) || sb >= score_with_func((Expr*)input, complexity_func))) {
+        expr_free(best);
+        return NULL;
+    }
+    return best;
 }

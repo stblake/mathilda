@@ -391,6 +391,8 @@ typedef struct {
     /* the canonical form (nfrat_canonical): a constant input is accepted and
      * a Root power past the degree is reduced in K like any other constant */
     int canon;
+    /* a field supplied by the caller (nfrat.h, NfratField), or NULL */
+    const NfratField* preset;
 } Nr;
 
 typedef struct {
@@ -1014,6 +1016,25 @@ static bool nr_root_power_ok(const Expr* e) {
     return d > 0 && m < d;
 }
 
+/* One constant atom into N->atoms.  Over a caller's field the atom is taken as
+ * the engine will look it up (Complex[a, b] as the unit I), with no qqbar
+ * verdict: the field's image map decides it. */
+static int nr_collect_atom(Nr* N, const Expr* e, size_t* acap) {
+    if (!N->preset) return fb_collect_atoms(e, &N->atoms, &N->na, acap);
+    Expr* a = head_is(e, SYM_Complex) ? make_complex(expr_new_integer(0), expr_new_integer(1))
+                                      : expr_copy((Expr*)e);
+    for (size_t i = 0; i < N->na; i++)
+        if (expr_eq(N->atoms[i], a)) { expr_free(a); return 1; }
+    if (N->na == *acap) {
+        size_t nc = *acap ? 2 * *acap : 8;
+        Expr** na = realloc(N->atoms, nc * sizeof(Expr*));
+        if (!na) { expr_free(a); return 0; }
+        N->atoms = na; *acap = nc;
+    }
+    N->atoms[N->na++] = a;
+    return 1;
+}
+
 static int nr_scan(const Expr* e, Nr* N, size_t* acap) {
     switch (e->type) {
         case EXPR_INTEGER: case EXPR_BIGINT: return 1;
@@ -1053,12 +1074,12 @@ static int nr_scan(const Expr* e, Nr* N, size_t* acap) {
     if (head_is(e, SYM_Power)) {
         Expr* pos = nr_positive_radical(e);
         if (pos) {
-            int ok = fb_collect_atoms(pos, &N->atoms, &N->na, acap);
+            int ok = nr_collect_atom(N, pos, acap);
             expr_free(pos);
             return ok;
         }
     }
-    return fb_collect_atoms(e, &N->atoms, &N->na, acap);
+    return nr_collect_atom(N, e, acap);
 }
 
 static int nr_cmp_name(const void* a, const void* b) {
@@ -1139,12 +1160,67 @@ static int nr_scan_ext(const Expr* ext, Nr* N, size_t* acap) {
 
 static int nr_setup_field(Nr* N);
 
+/* A List of n rationals (theta-coordinates) -> tau polynomial. */
+static int nr_coord_list_poly(Nr* N, const Expr* L, fmpq_mpoly_t out) {
+    fmpq_mpoly_zero(out, N->ctx);
+    if (!L || L->type != EXPR_FUNCTION || !head_is(L, SYM_List) ||
+        (slong)L->data.function.arg_count > N->n) return 0;
+    ulong ex[NR_MAX_VARS + 1]; memset(ex, 0, sizeof ex);
+    fmpq_t q; fmpq_init(q);
+    int ok = 1;
+    for (size_t j = 0; j < L->data.function.arg_count && ok; j++) {
+        if (!fb_expr_to_fmpq(L->data.function.args[j], q)) { ok = 0; break; }
+        if (fmpq_is_zero(q)) continue;
+        ex[N->tau] = (ulong)j;
+        fmpq_mpoly_set_coeff_fmpq_ui(out, q, ex, N->ctx);
+    }
+    fmpq_clear(q);
+    return ok;
+}
+
+/* The caller's field (N->preset): the atoms' images through its map, and its
+ * basis as the render-back (FgRender: Pinv maps theta-coordinates to basis
+ * coordinates). */
+static int nr_preset_images(Nr* N) {
+    const NfratField* P = N->preset;
+    for (size_t i = 0; i < N->na; i++) {
+        Expr* co = P->image(P->ctx, N->atoms[i]);
+        int ok = co && nr_coord_list_poly(N, co, N->aimg + i);
+        if (co) expr_free(co);
+        if (!ok) return 0;
+    }
+    const Expr* BC = P->basis_coords;
+    slong n = N->n;
+    if (!BC || !head_is(BC, SYM_List) || (slong)BC->data.function.arg_count != n) return 0;
+    fmpq_mat_t B; fmpq_mat_init(B, n, n);
+    int ok = 1;
+    for (slong m = 0; m < n && ok; m++) {
+        const Expr* L = BC->data.function.args[m];
+        if (!head_is(L, SYM_List) || (slong)L->data.function.arg_count > n) { ok = 0; break; }
+        for (size_t j = 0; j < L->data.function.arg_count && ok; j++)
+            ok = fb_expr_to_fmpq(L->data.function.args[j], fmpq_mat_entry(B, (slong)j, m));
+    }
+    FgRender* R = &N->R;
+    memset(R, 0, sizeof *R);
+    if (ok) {
+        fmpq_mat_init(R->Pinv, n, n);
+        ok = fmpq_mat_inv(R->Pinv, B) != 0;
+        R->ready = 1;              /* Pinv is live: fb_render_clear frees it */
+        R->n = n; R->nprod = n;
+        R->prod = calloc((size_t)n, sizeof(Expr*));
+        for (slong m = 0; m < n; m++) R->prod[m] = expr_copy(P->basis[m]);
+    }
+    fmpq_mat_clear(B);
+    return ok;
+}
+
 /* canon: the canonical form (nfrat_canonical).  An expression with no
  * variable is accepted (Together / Cancel leave numbers to the evaluator),
  * and so is an unreduced Root power (Together / Cancel keep it as written). */
-static int nr_setup_ex(Nr* N, const Expr* e, const Expr* ext, int canon) {
+static int nr_setup_ex_in(Nr* N, const Expr* e, const Expr* ext, int canon, const NfratField* K) {
     memset(N, 0, sizeof *N);
     N->canon = canon;
+    N->preset = K;
     size_t acap = 0;
     if (!nr_scan(e, N, &acap) || !nr_scan_ext(ext, N, &acap) || N->na == 0 ||
         (N->ngens == 0 && !canon))
@@ -1152,19 +1228,31 @@ static int nr_setup_ex(Nr* N, const Expr* e, const Expr* ext, int canon) {
     return nr_setup_field(N);
 }
 
+static int nr_setup_ex(Nr* N, const Expr* e, const Expr* ext, int canon) {
+    return nr_setup_ex_in(N, e, ext, canon, NULL);
+}
+
 /* The field and the polynomial context, once the atoms and the variables of
  * the input have been scanned into N. */
 static int nr_setup_field(Nr* N) {
     qsort(N->var, (size_t)N->ngens, sizeof(char*), nr_cmp_name);
-    const Expr* imgs = fb_field_images(N->atoms, N->na);
-    if (!imgs || imgs->type != EXPR_FUNCTION || imgs->data.function.arg_count != N->na) return 0;
-    for (size_t i = 0; i < N->na && !N->theta; i++) {
-        const Expr* im = imgs->data.function.args[i];
-        if (im->type == EXPR_FUNCTION && head_is(im, SYM_AlgebraicNumber) && im->data.function.arg_count == 2)
-            N->theta = expr_copy(im->data.function.args[0]);
+    const Expr* imgs = NULL;
+    if (N->preset) {
+        /* the caller's field: theta is only a name here (the images and the
+         * render basis come with it) */
+        N->theta = expr_new_symbol("~MthNfratTheta");
+        N->mp = expr_copy((Expr*)N->preset->minpoly);
+    } else {
+        imgs = fb_field_images(N->atoms, N->na);
+        if (!imgs || imgs->type != EXPR_FUNCTION || imgs->data.function.arg_count != N->na) return 0;
+        for (size_t i = 0; i < N->na && !N->theta; i++) {
+            const Expr* im = imgs->data.function.args[i];
+            if (im->type == EXPR_FUNCTION && head_is(im, SYM_AlgebraicNumber) && im->data.function.arg_count == 2)
+                N->theta = expr_copy(im->data.function.args[0]);
+        }
+        if (!N->theta) return 0;
+        N->mp = flint_qqbar_gen_minpoly_coeffs(N->theta);
     }
-    if (!N->theta) return 0;
-    N->mp = flint_qqbar_gen_minpoly_coeffs(N->theta);
     if (!N->mp || N->mp->type != EXPR_FUNCTION || N->mp->data.function.arg_count < 3) return 0;
     N->n = (slong)N->mp->data.function.arg_count - 1;
     if (N->n > NR_DEGREE_CAP) return 0;
@@ -1214,8 +1302,12 @@ static int nr_setup_field(Nr* N) {
         }
         fmpq_clear(q); fmpq_poly_clear(m);
     }
-    N->aimg = malloc(N->na * sizeof(fmpq_mpoly_struct));
+    N->aimg = malloc((N->na ? N->na : 1) * sizeof(fmpq_mpoly_struct));
     for (size_t i = 0; i < N->na; i++) fmpq_mpoly_init(N->aimg + i, N->ctx);
+    if (N->preset) {
+        N->ready = 1;
+        return nr_preset_images(N);
+    }
     fb_render_init(&N->R, N->atoms, imgs->data.function.args, N->na, N->theta, N->n);
     N->ready = 1;
     if (!N->R.ready) return 0;                 /* the caller's atoms do not span K */
@@ -2642,9 +2734,10 @@ static Expr* rn_elim_back(const Expr* e, const RnTab* T) {
     return r;
 }
 
-static int rn_setup(Nr* N, const Expr* e, RnTab* T) {
+static int rn_setup(Nr* N, const Expr* e, RnTab* T, const NfratField* K) {
     memset(N, 0, sizeof *N);
     N->rad = T;
+    N->preset = K;
     size_t acap = 0;
     if (!nr_scan(e, N, &acap)) return 0;
     for (size_t i = 0; i < T->nextra; i++)
@@ -2653,7 +2746,7 @@ static int rn_setup(Nr* N, const Expr* e, RnTab* T) {
         if (N->ngens == NR_MAX_VARS) return 0;
         N->var[N->ngens++] = T->g[i].name;
     }
-    if (N->na == 0) {
+    if (N->na == 0 && !K) {
         /* K = Q: Q(I) holds the same rational functions (a field operation on
          * rational data stays rational), and the engine needs a nontrivial
          * primitive element. */
@@ -2966,7 +3059,7 @@ static bool nr_field_degree_small(const Expr* e) {
     return rn_field_small(e, &T);
 }
 
-Expr* nfrat_radical_normal_form(const Expr* e, int* field) {
+static Expr* rn_normal_form(const Expr* e, int* field, const NfratField* K) {
     if (field) *field = 0;
     if (!e || !nfrat_has_symbolic_radical(e)) return NULL;
     RnTab T; memset(&T, 0, sizeof T);
@@ -2980,7 +3073,9 @@ Expr* nfrat_radical_normal_form(const Expr* e, int* field) {
         dim *= (int)T.g[i].Q;
         if (dim > RN_MAX_DIM) goto done;
     }
-    if (!rn_field_small(e, &T) || !rn_setup(&N, e, &T)) goto done;
+    /* the a-priori degree bound guards the qqbar field build; a caller's
+     * field is already built */
+    if ((!K && !rn_field_small(e, &T)) || !rn_setup(&N, e, &T, K)) goto done;
     {
         RnE a; rn_init(&N, &a);
         if (rn_eval(&N, e, &a) && rn_cancel(&N, &a)) {
@@ -2993,6 +3088,13 @@ done:
     rn_tab_clear(N.ctx ? &N : NULL, &T);
     nr_clear(&N);
     return out;
+}
+
+Expr* nfrat_radical_normal_form(const Expr* e, int* field) { return rn_normal_form(e, field, NULL); }
+
+Expr* nfrat_radical_normal_form_in(const Expr* e, const NfratField* K, int* field) {
+    if (!K) { if (field) *field = 0; return NULL; }
+    return rn_normal_form(e, field, K);
 }
 
 /* The canonical form over K(x1..xn) (nfrat_canonical): every constant
@@ -3029,12 +3131,12 @@ static Expr* nr_present_canon(Nr* N, NrRf* r) {
     return out;
 }
 
-Expr* nfrat_canonical(const Expr* e) {
+static Expr* nr_canonical(const Expr* e, const NfratField* K) {
     if (!e || !nfrat_has_algebraic(e)) return NULL;
 
     Nr N;
     Expr* out = NULL;
-    if (nr_setup_ex(&N, e, NULL, 1)) {
+    if (nr_setup_ex_in(&N, e, NULL, 1, K)) {
         NrRf r; rf_init(&N, &r);
         if (nr_eval(&N, e, &r) && nr_cancel(&N, &r)) out = nr_present_canon(&N, &r);
         rf_clear(&N, &r);
@@ -3043,6 +3145,10 @@ Expr* nfrat_canonical(const Expr* e) {
     return out;
 }
 
+Expr* nfrat_canonical(const Expr* e) { return nr_canonical(e, NULL); }
+
+Expr* nfrat_canonical_in(const Expr* e, const NfratField* K) { return K ? nr_canonical(e, K) : NULL; }
+
 #else  /* !USE_FLINT */
 
 Expr* nfrat_together(const Expr* e, int factored, const Expr* ext) { (void)e; (void)factored; (void)ext; return NULL; }
@@ -3050,5 +3156,7 @@ Expr* nfrat_cancel(const Expr* e, int factored, const Expr* ext) { (void)e; (voi
 Expr* nfrat_radical_normal_form(const Expr* e, int* field) { (void)e; if (field) *field = 0; return NULL; }
 static bool nr_field_degree_small(const Expr* e) { (void)e; return true; }
 Expr* nfrat_canonical(const Expr* e) { (void)e; return NULL; }
+Expr* nfrat_radical_normal_form_in(const Expr* e, const NfratField* K, int* field) { (void)e; (void)K; if (field) *field = 0; return NULL; }
+Expr* nfrat_canonical_in(const Expr* e, const NfratField* K) { (void)e; (void)K; return NULL; }
 
 #endif

@@ -26,6 +26,7 @@
 #include "expsplit.h"
 #include "flint_qqbar.h"
 #include "algfield.h"
+#include "simp_constfield.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3136,8 +3137,28 @@ static Expr* builtin_simplify_core(Expr* res) {
     simp_arm_call_deadline(time_total);
 
     Expr* best = NULL;
+    /* Nested constant radicals: the number field of the constants, built as a
+     * tower (radrat.h, simp_constant_field), first.  An exact 0 is the
+     * answer; a rewrite (the radical function-field normal form over K, or
+     * every constant written compactly over K) becomes the expression the
+     * rest of the pipeline works on.  It is exact and needs none of the qqbar
+     * primitive-element searches over the atoms that give up on large nested
+     * radicals. */
+    Expr* cf_pre = NULL;
+    Expr* expr_in = expr;
+    if (use_builtin && cf_has_nested_constant(expr)) {
+        cf_pre = simp_constant_field(expr, NULL, opt_complexity, 0);
+        if (cf_pre && cf_pre->type == EXPR_INTEGER && cf_pre->data.integer == 0) {
+            best = cf_pre;
+            cf_pre = NULL;
+        } else if (cf_pre) {
+            expr = cf_pre;
+        }
+    }
     if (use_builtin) {
-    if (simp_classify(expr) == SIMP_SHAPE_RATIONAL) {
+    if (best) {
+        /* the pre-pass proved the input 0 */
+    } else if (simp_classify(expr) == SIMP_SHAPE_RATIONAL) {
         best = simp_dispatch(expr, ctx, opt_complexity);
     } else if ((best = transform_trigexp_vanish(expr)) != NULL) {
         /* Exp-kernel vanishing fast path. A rational function of trig/exp
@@ -3311,6 +3332,18 @@ static Expr* builtin_simplify_core(Expr* res) {
                 best = simp_bottomup(expr, ctx, opt_complexity, &memo, 0);
             }
         }
+    }
+    /* The pipeline ran on the pre-pass's rewrite, which stands when nothing
+     * scored lower; the input is the input again for the polish below. */
+    expr = expr_in;
+    if (cf_pre) {
+        if (!best || score_with_func(cf_pre, opt_complexity) < score_with_func(best, opt_complexity)) {
+            if (best) expr_free(best);
+            best = cf_pre;
+        } else {
+            expr_free(cf_pre);
+        }
+        cf_pre = NULL;
     }
 
     /* Final-form polish: lift a shared algebraic generator out of a

@@ -237,14 +237,18 @@ void test_radical_case4_cuberoot_denest(void) {
 }
 
 void test_radical_case5_sum_of_cuberoot_conjugates(void) {
-    /* (2 + sqrt(5))^(1/3) + (2 - sqrt(5))^(1/3) = 1.
-     * Cardano: let s be the sum. Then s^3 = 4 + 3((2+sqrt(5))(2-sqrt(5)))^(1/3) s
-     * = 4 + 3*(-1)^(1/3) s = 4 - 3 s, so s^3 + 3 s - 4 = 0,
-     * (s-1)(s^2+s+4) = 0, real root s = 1. */
+    /* (2 + sqrt(5))^(1/3) + (2 - sqrt(5))^(1/3) is 1 only under the REAL
+     * cube-root convention (Cardano: s^3 = 4 + 3 (-1)^(1/3) s with
+     * (-1)^(1/3) read as -1).  Power is principal: (2 - Sqrt[5])^(1/3) =
+     * |2 - Sqrt[5]|^(1/3) E^(I Pi/3) ~ 0.309 + 0.535 I, so the sum is
+     * ~1.927 + 0.535 I and the expression minus 1 is not 0.  Simplify keeps
+     * the principal value (it returned 0 through the real root of the
+     * negative radicand, a wrong answer, until v0.6917). */
 #ifdef PHASE_3
     assert_eval_eq(
-        "Simplify[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3) - 1]",
-        "0", 0);
+        "Module[{s = Simplify[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3) - 1]}, s =!= 0 && "
+        "Abs[N[s, 30] - N[(2 + Sqrt[5])^(1/3) + (2 - Sqrt[5])^(1/3) - 1, 30]] < 10^-20]",
+        "True", 0);
 #else
     SKIP_PHASE("Phase 3: cube-root sum-of-conjugates");
 #endif

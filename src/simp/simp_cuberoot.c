@@ -73,9 +73,9 @@
  *   uses the same heuristic. The transform is gated on the discriminant
  *   `a^2 - b^2 c` being a perfect cube of an integer (positive or
  *   negative); this is a purely structural test that doesn't depend
- *   on branch choice. Pattern A doesn't have a branch concern because
- *   the principal-branch equation `(p + q sqrt(c))^3 = a + b sqrt(c)`
- *   is an exact polynomial identity for any branch.
+ *   on branch choice. Pattern A has one: `(p + q sqrt(c))^3 = a + b sqrt(c)`
+ *   makes p + q sqrt(c) the REAL cube root, which is the principal one only
+ *   for a positive radicand, so a negative one is declined.
  */
 
 /* Forward declaration: simp_search drives this. */
@@ -263,6 +263,19 @@ static Expr* try_cuberoot_denest(int64_t a_num, int64_t a_den,
                 int64_t lhs_b = b_d * (3 * p_n * p_n * q_n + q_n * q_n * q_n * c);
                 int64_t rhs_b = b_n * d3;
                 if (lhs_b != rhs_b) continue;
+                /* (p_n + q_n sqrt(c))/d is THE real cube root of the
+                 * radicand, the principal one only when it is positive: the
+                 * principal cube root of a negative real is not real
+                 * ((-26 - 15 Sqrt[3])^(1/3) is (2 + Sqrt[3]) (-1)^(1/3), not
+                 * -2 - Sqrt[3]).  Its sign: that of p_n + q_n sqrt(c), read
+                 * off p_n^2 vs q_n^2 c (small integers). */
+                {
+                    int sp = p_n > 0 ? 1 : (p_n < 0 ? -1 : 0);
+                    int sq = q_n > 0 ? 1 : (q_n < 0 ? -1 : 0);
+                    int sgn = (sp == sq || sq == 0) ? sp
+                            : (sp == 0 ? sq : (p_n * p_n > q_n * q_n * c ? sp : sq));
+                    if (sgn <= 0) return NULL;
+                }
                 /* Match. Build (p_n + q_n sqrt(c)) / d. */
                 Expr* p = make_rational(p_n, d);
                 Expr* q = make_rational(q_n, d);

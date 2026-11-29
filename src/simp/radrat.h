@@ -63,4 +63,23 @@ Expr* simp_algebraic_field(const Expr* input,
                            const AssumeCtx* ctx,
                            const Expr* complexity_func);
 
+/*
+ * simp_constant_field -- for an input whose constants include nested radicals
+ * (Sqrt[23 + 17 Sqrt[2]], Sqrt[A + 2 Sqrt[B]/C]): the number field K of every
+ * constant atom, built exactly as a tower (simp_constfield.h), then
+ *   - with radicals of non-constant radicands: the normal form in the radical
+ *     function field over K (nfrat_radical_normal_form_in; 0 proves the input
+ *     vanishes),
+ *   - else, a rational function over K: its canonical form over K,
+ *   - and in either case every constant rewritten over K's tower basis
+ *     (denested where the field allows) where that is smaller.
+ * Returns an exact 0 for a vanishing input, else the lowest-scoring form when
+ * strictly below the input, else NULL.  `zero_only`: only the decision (an
+ * exact 0 or NULL), no rewrite.  Borrowed input.
+ */
+Expr* simp_constant_field(const Expr* input,
+                          const AssumeCtx* ctx,
+                          const Expr* complexity_func,
+                          int zero_only);
+
 #endif /* MATHILDA_RADRAT_H */
