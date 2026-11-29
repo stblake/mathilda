@@ -171,6 +171,18 @@ static void test_review_regressions(void) {
     BR_TRUE("PossibleZeroQ[D[Integrate`RischTranscendental[Log[x]/(1 + x), x], x] - Log[x]/(1 + x)]");
 }
 
+/* brEIQVerdict, the verdict behind Bronstein`ElementaryIntegralQ: True on an
+ * antiderivative, False on a non-elementarity certificate, None (after
+ * ElementaryIntegralQ::undec, so Check sees the message) when out of scope. */
+static void test_eiq_verdict(void) {
+    BR_EQ("brEIQVerdict[1/(Sqrt[x] Sqrt[x + 1]), x]", "True");
+    BR_EQ("brEIQVerdict[E^(x^2) Sqrt[x - 1] Sqrt[x + 1]/Sqrt[x^2 - 1], x]", "False");
+    BR_EQ("Quiet[brEIQVerdict[BesselJ[0, x], x]]", "None");
+    BR_EQ("Check[brEIQVerdict[BesselJ[0, x], x], \"msg\"]", "\"msg\"");
+    BR_EQ("Bronstein`ElementaryIntegralQ[1/(Sqrt[x] Sqrt[x + 1]), x]", "True");
+    BR_TRUE("Head[Quiet[Bronstein`ElementaryIntegralQ[BesselJ[0, x], x]]] === Bronstein`ElementaryIntegralQ");
+}
+
 int main(void) {
     br_init();
     test_sign_merge();
@@ -183,6 +195,7 @@ int main(void) {
     test_trager_qi_rational();
     test_c_dependent_log();
     test_review_regressions();
+    test_eiq_verdict();
     BR_DONE("bronstein_scope_tests");
     return 0;
 }
