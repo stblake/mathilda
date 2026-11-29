@@ -32,22 +32,12 @@ REPO=$(cd "$HERE/../.." && pwd)
 ICON="$REPO/frontend/src-tauri/icons/128x128@2x.png"
 [ -f "$ICON" ] || die "icon $ICON not found"
 
-TOOL_VERSION=1.9.1
-TOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/$TOOL_VERSION/appimagetool-x86_64.AppImage"
-
 mkdir -p "$OUTDIR"
 OUTDIR=$(cd "$OUTDIR" && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/mathilda-appimage.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
-if [ -z "${APPIMAGETOOL:-}" ]; then
-    APPIMAGETOOL="$WORK/appimagetool"
-    curl -fsSL -o "$APPIMAGETOOL" "$TOOL_URL" || die "download of $TOOL_URL failed"
-    got=$(sha256sum "$APPIMAGETOOL" | cut -d' ' -f1)
-    [ "$got" = "$TOOL_SHA256" ] || die "appimagetool checksum mismatch: $got"
-    chmod +x "$APPIMAGETOOL"
-fi
+APPIMAGETOOL=$("$HERE/fetch-appimagetool.sh" "$WORK")
 
 APPDIR="$WORK/Mathilda.AppDir"
 mkdir -p "$APPDIR/usr/share/doc/mathilda"

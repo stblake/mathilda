@@ -142,6 +142,51 @@ cd "$FE"
 say "tauri build --bundles $BUNDLES"
 npx tauri build --ci --config "$CONF" --bundles "$BUNDLES"
 
+# --- The AppImage's kernel ----------------------------------------------------
+# Tauri builds the AppImage with linuxdeploy, which treats every ELF file in the
+# AppDir as its own: it rewrote the sidecar's RUNPATH to $ORIGIN/../lib and
+# copied the sidecar's dependencies from the BUILD MACHINE into usr/lib -- the
+# runner's generic libflint (no glibc-hwcaps copy) and, for anything on its
+# exclude list (libgmp), nothing at all, leaving the system's. The .deb is
+# untouched. So the AppImage is opened, the released sidecar and its kernel-lib
+# and internal resources are put back exactly as staged above, every library
+# linuxdeploy copied only for the kernel (one that nothing else in the AppDir
+# names as DT_NEEDED) is removed, and the AppDir is repacked.
+repair_appimage() {   # $1 = the AppImage, rewritten in place
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mathilda-nb-appimage.XXXXXX")
+    (cd "$work" && "$1" --appimage-extract >/dev/null) || die "cannot extract $1"
+    R="$work/squashfs-root"
+    res="$R/usr/lib/$PRODUCT"
+    [ -f "$R/usr/bin/mathilda" ] && [ -d "$res" ] || die "unexpected AppImage layout (no usr/bin/mathilda or usr/lib/$PRODUCT)"
+    cp "$SIDECAR" "$R/usr/bin/mathilda"
+    chmod 755 "$R/usr/bin/mathilda"
+    rm -rf "$res/kernel-lib" "$res/internal"
+    cp -R "$TAURI/kernel-lib" "$res/kernel-lib"
+    cp -R "$TAURI/kernel-internal" "$res/internal"
+    # What the rest of the AppDir needs, by DT_NEEDED.
+    needed="$work/needed.txt"
+    : >"$needed"
+    find "$R" -type f ! -path "$res/kernel-lib/*" ! -path "$R/usr/bin/mathilda" | while IFS= read -r f; do
+        [ "$(head -c 4 "$f" | od -An -c | tr -d ' ')" = '177ELF' ] || continue
+        readelf -d "$f" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
+    done | sort -u >"$needed"
+    removed=0
+    for f in "$res"/kernel-lib/*; do
+        [ -f "$f" ] || continue
+        b=$(basename "$f")
+        if [ -f "$R/usr/lib/$b" ] && ! grep -qx "$b" "$needed"; then
+            rm -f "$R/usr/lib/$b"
+            removed=$((removed + 1))
+        fi
+    done
+    say "AppImage: sidecar and kernel-lib restored; $removed kernel-only copies removed from usr/lib"
+    tool=$("$REPO/tools/package/fetch-appimagetool.sh" "$work/tool")
+    rm -f "$1"
+    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$R" "$1" >"$work/appimagetool.log" 2>&1 \
+        || { cat "$work/appimagetool.log" >&2; die "appimagetool failed"; }
+    rm -rf "$work"
+}
+
 # --- Collect, under stable names ----------------------------------------------
 B="$TAURI/target/release/bundle"
 pick() {   # $1 = glob, $2 = output name
@@ -154,7 +199,8 @@ pick() {   # $1 = glob, $2 = output name
 case "$PLATFORM" in
     linux-*)
         pick "$B/deb/*.deb" "mathilda-notebook-$PLATFORM.deb"
-        pick "$B/appimage/*.AppImage" "mathilda-notebook-$PLATFORM.AppImage" ;;
+        pick "$B/appimage/*.AppImage" "mathilda-notebook-$PLATFORM.AppImage"
+        repair_appimage "$OUTDIR/mathilda-notebook-$PLATFORM.AppImage" ;;
     macos-*)
         pick "$B/dmg/*.dmg" "mathilda-notebook-$PLATFORM.dmg" ;;
     windows-*)
