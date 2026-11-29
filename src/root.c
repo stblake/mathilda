@@ -31,9 +31,13 @@
 #include <math.h>
 #include "message.h"
 #include "print.h"
+#include "nfrat.h"           /* nfrat_radical_normal_form_in */
+#include "simp_constfield.h" /* the constant field as a tower */
 
 #include <stdlib.h>
 #include <string.h>
+
+static Expr* rootsum_radical_field_form(const Expr* q);
 
 /* Held builtin: the evaluator already left the call unevaluated by the time
  * we get here.  Only canonical forms are computed (the transcendental x0, the
@@ -552,7 +556,22 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
     Expr* prod_raw = expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(body), expr_copy(lin_factor), d_prime }, 3);
     Expr* prod_eval = evaluate(prod_raw); expr_free(prod_raw);
-    Expr* a_of_slot = simplify_rational(prod_eval); expr_free(prod_eval);
+    /* a(#) over the radical function field when its constants are nested
+     * radicals beside a radical of x (see rootsum_radical_field_form): the
+     * root variable is one more indeterminate.  Together then Cancel of the
+     * assembled product combined it over the free ring first (klein-022:
+     * 1.9 s of 2.2). */
+    Expr* a_of_slot = NULL;
+    {
+        Expr* rv0 = expr_new_symbol("RootSum$av");
+        Expr* p_rv = subst_slot1(prod_eval, rv0);
+        Expr* nf = rootsum_radical_field_form(p_rv);
+        if (nf) a_of_slot = subst_symbol(nf, "RootSum$av", slot);
+        if (nf) expr_free(nf);
+        expr_free(p_rv); expr_free(rv0);
+    }
+    if (!a_of_slot) a_of_slot = simplify_rational(prod_eval);
+    expr_free(prod_eval);
 
     /* The body fits the Lagrange shape iff a(#) is a POLYNOMIAL in the root
      * variable of degree < deg(d).  Crucially a(#) MAY depend on the external
@@ -623,10 +642,49 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
             (Expr*[]){ kconst, quotient_raw }, 2);
     }
     Expr* quotient_eval = evaluate(quotient_raw); expr_free(quotient_raw);
+    /* Nested-radical constants beside a radical of x (the residue of a Trager
+     * or GeneralisedGoursat answer): the canonical form in the radical function
+     * field over the exact constant field is the answer.  Together on the
+     * assembled expression combined it over the free ring before applying any
+     * relation (klein-022: 12-15 s of a 15 s D); the normal form applies them
+     * as it goes (0.2 s) and is already one fraction in the caller's radicals. */
+    {
+        Expr* nf = rootsum_radical_field_form(quotient_eval);
+        if (nf) {
+            expr_free(quotient_eval);
+            expr_free(poly); expr_free(body);
+            return nf;
+        }
+    }
     Expr* tg = internal_together((Expr*[]){ quotient_eval }, 1);
     Expr* result = evaluate(tg); expr_free(tg);
     expr_free(poly); expr_free(body);
     return result;
+}
+
+/* A rational expression of the Lagrange engine whose constants are nested
+ * radicals (the residue of a Trager / GeneralisedGoursat answer), in canonical
+ * form over K, the field of those constants built exactly as a tower
+ * (simp_constfield): with a radical of a non-constant radicand h, its value in
+ * the radical function field L = K(x)[h]/(h^Q - R) (nfrat's normal form), else
+ * its canonical form over K(x, ...) -- the relations of the constants (and of
+ * h) applied as it is assembled, never a combine over the free ring first.
+ * NULL to decline: the caller's Together / Cancel then runs as before. */
+static Expr* rootsum_radical_field_form(const Expr* q) {
+    if (!q || !cf_has_nested_constant(q)) return NULL;
+    CfField* F = cf_field_build(q);
+    if (!F) return NULL;
+    Expr* nf = NULL;
+    if (nfrat_has_symbolic_radical(q)) {
+        Expr* cin = cf_field_canon_radicands(F, q);
+        nf = cin ? nfrat_radical_normal_form_in(cin, cf_field_nfrat(F), NULL) : NULL;
+        if (cin) expr_free(cin);
+    } else {
+        /* no radical of a variable: a rational function over K */
+        nf = nfrat_canonical_in(q, cf_field_nfrat(F));
+    }
+    cf_field_free(F);
+    return nf;
 }
 
 /* Does e contain an inexact number (machine or MPFR real, or a Complex with

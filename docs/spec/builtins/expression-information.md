@@ -271,6 +271,12 @@ imaginary square roots is real by value and its rounding residue chose the
 side of the Log cut (v0.6919; the sign-split antiderivative of
 `ArcCosh[x]/Sqrt[x^2 - 1]` read `False` for one sample stream in 30).
 
+**Exact algebraic residuals climb past a short rung.** An MPFR rung whose value
+comes back short of its precision is *pinned*; for a general expression that
+is a head ignoring the precision. An algebraic expression at an exact point has
+no such head: the shortfall is the numericalizer's own cancellation, so the
+ladder keeps climbing and the top rung decides (v0.6921).
+
 **Profiling.** `MATHILDA_PZQ_PROFILE=<file>` appends one tab-separated line per
 outermost zero-test decision (entry, calling builtin, leaf count, µs, verdict,
 deciding stage); `MATHILDA_PZQ_PROFILE_EXPR=1` adds the input in InputForm

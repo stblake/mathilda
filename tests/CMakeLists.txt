@@ -2455,6 +2455,9 @@ add_test(NAME radical_field_simplify_tests COMMAND radical_field_simplify_tests 
 add_executable(simplify_numberfield_radicals_tests test_simplify_numberfield_radicals.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(simplify_numberfield_radicals_tests PRIVATE ../src)
 add_test(NAME simplify_numberfield_radicals_tests COMMAND simplify_numberfield_radicals_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/simplify_numberfield)
+add_executable(rootsum_numberfield_tests test_rootsum_numberfield.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(rootsum_numberfield_tests PRIVATE ../src)
+add_test(NAME rootsum_numberfield_tests COMMAND rootsum_numberfield_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/rootsum_numberfield)
 
 add_executable(expand_internal_overflow_tests test_expand_internal_overflow.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(expand_internal_overflow_tests PRIVATE ../src)

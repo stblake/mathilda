@@ -1989,6 +1989,22 @@ polynomial has numeric, inexact coefficients evaluates to the numeric sum of `fo
 over the roots of `f` (NRoots at the coefficients' precision), as in the reference:
 `RootSum[#^2 - 2. &, #^2 &]` is `4.`. Exact or symbolic coefficients are untouched.
 
+**Closed form over a field of nested-radical constants (v0.6921).** The
+Lagrange closed form `Sum c(r)/(x - r) = A(x)/d(x)` (what `D` of a Trager or
+GeneralisedGoursat `RootSum` reaches) used to be assembled and passed to
+`Together`. When the constants are nested radicals, that combine ran over the
+free ring before any relation was applied. It is now taken in canonical form over
+the constant field `K`, which is built exactly as a tower (`simp_constfield`):
+- with a radical h of x, in the radical function field `K(x)[h]/(h^2 - R)`;
+- otherwise, over `K(x)`.
+
+The relations of the constants and of h are applied as the result is built.
+For `G-s11-sqrt-klein-022` (degree 32, over Q(√7, √(−11 − 4√7))),
+`D[RootSum[..], x]` takes 0.17 s instead of 14.7 s (about 30 s before v0.6920).
+Every nested constant cancels: the result is one 106-leaf fraction in x and
+`Sqrt[-2 + x - 3 x^2 + x^3 - x^4]`, where it was 267 leaves before. Constants that
+are not nested keep the `Together` form as before.
+
 **Attributes:** `NHoldAll`, `Protected`, as in the reference (it was
 `HoldAll` before v0.6512). The index evaluates, so `Table[Root[f, k], {k, 3}]`
 and `k = 2; Root[f, k]` work, while the `Function` holds its own body.

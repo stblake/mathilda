@@ -1358,6 +1358,19 @@ static bool zt_point_has_real(const Expr* e) {
     return false;
 }
 
+/* Does e hold an inexact number (machine real, MPFR) anywhere? */
+static bool zt_has_inexact_leaf(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_REAL) return true;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return true;
+#endif
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; ++i)
+        if (zt_has_inexact_leaf(e->data.function.args[i])) return true;
+    return false;
+}
+
 static ZeroTestResult evaluate_rung_core(const Expr* e, long bits,
                                          double* out_mag, double* out_scale,
                                          double in_scale, bool* out_overflow,
@@ -2172,8 +2185,33 @@ static ZeroTestResult decide_numeric(const Expr* e, bool* out_overflow) {
             prev_mag = m;
             continue;
         }
-        if (is_algebraic_expr(e) && m > scale - ZT_ALG_NONZERO_BITS)
+        if (is_algebraic_expr(e) && m > scale - ZT_ALG_NONZERO_BITS) {
+            /* An ALGEBRAIC expression has no head that ignores the precision,
+             * so on an exact point a pinned rung is the numericalizer's own
+             * cancellation shortfall: terms of 2^243 cancelling to a zero
+             * leave a 200-bit value with the precision it has left, and the
+             * residual of a correct Trager/Goursat answer sat at 2^-59 on the
+             * machine and 200-bit rungs (G-s7-cbrt-second-level-011, once D
+             * of its RootSum came out with powers up to x^32).  Keep climbing
+             * then: a cancellation zero falls once a rung outruns it, a genuine
+             * value holds at the top rung, whose floor decides (plateau_rr).
+             * A machine coordinate stays machine under N, so a sample point is
+             * first made exact; a pin by an inexact input leaf keeps FALSE. */
+            if (zt_point_has_real(e)) {
+                Expr* ex = zt_exactify_reals(e);
+                if (ex) {
+                    ZeroTestResult rx = decide_numeric(ex, out_overflow);
+                    expr_free(ex);
+                    return rx;
+                }
+            }
+            if (!zt_has_inexact_leaf(e)) {
+                plateau_rr = rr;
+                prev_mag = m;
+                continue;
+            }
             return ZERO_TEST_FALSE;
+        }
         return ZERO_TEST_TRUE;
     }
     /* Still holding steady at the top rung, precision honoured throughout:
