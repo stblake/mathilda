@@ -48,6 +48,9 @@ char* expr_to_string_fullform(Expr* e);
 char* expr_to_string_fullform_display(Expr* e);
 char* expr_to_string_inputform_display(Expr* e);
 char* expr_to_string_outputform(Expr* e);   /* strings unquoted, as Print */
+/* What Definition[name] displays, as a malloc'd string; omit_own_values
+ * leaves out the OwnValues (UP_VALUES builds only). */
+char* definition_to_string(const char* name, bool omit_own_values);
 
 /* Builds the pretty Plus/Times/Power/O equivalent of a 6-argument
  * SeriesData[...] node, or NULL if it is not in a renderable shape. Shared by

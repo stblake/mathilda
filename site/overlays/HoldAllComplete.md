@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= SetAttributes[h, HoldAllComplete]
-Out[1]= Null
 
 In[2]:= h[1+1]
 Out[2]= h[1 + 1]

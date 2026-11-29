@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= Put[x^2 + 1, "/tmp/mathilda_demo.m"]
-Out[1]= Null
 
 In[2]:= FileExistsQ["/tmp/mathilda_demo.m"]
 Out[2]= True

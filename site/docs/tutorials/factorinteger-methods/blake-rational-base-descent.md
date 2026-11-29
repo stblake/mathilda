@@ -199,7 +199,6 @@ Plant \(P = \text{nextprime}(\lfloor 3\,(22/7)^{150}\rfloor)\), so \(c=3\) and
 
 ```mathematica
 In[1]:= p = NextPrime[Floor[3 (22/7)^150]]; q = NextPrime[10^12]; n = p q;
-Out[1]= Null
 
 In[2]:= Q = Nest[Floor[7 #/22] &, n, 150]; Q - 3 q
 Out[2]= -1
@@ -262,10 +261,8 @@ Example 1 of the first paper has an 886-bit structured prime \(p_{\min}\) (with
 
 ```mathematica
 In[11]:= n1 = 13434917067328449643383271289062122492729438008563207396013386022436439625786814860310635092648849808707283885079425559380060603741711887741983827702536077124606526390026531236424033896417798802339681855054916007583273591721147874872971014173899334436432277372280112100845364029259802969568473368054409653616559493278947418005745364854816116209;
-Out[11]= Null
 
 In[12]:= q255 = 31415926535897932384626433832795028841971693993751058209749445923078164119021;
-Out[12]= Null
 
 In[13]:= {BitLength[n1], PrimeQ[n1/q255], BitLength[n1/q255]}
 Out[13]= {1140, True, 886}
@@ -295,7 +292,6 @@ base-\(B\) logarithm of the slack in the theorem. The first paper's Open Questio
 
 ```mathematica
 In[17]:= n3 = 14046133535443172227430326880457961558090460914355488360756493;
-Out[17]= Null
 
 In[18]:= Max[Length /@ Select[Split[IntegerDigits[n3, 3]], First[#] == 0 &]]
 Out[18]= 26
@@ -321,7 +317,6 @@ With base 10, \(Q_k = R_{m-k}\) exactly, and \(\gcd(R_i,R_j) = R_{\gcd(i,j)}\):
 
 ```mathematica
 In[21]:= R[m_] := (10^m - 1)/9
-Out[21]= Null
 
 In[22]:= f = Quiet[FactorInteger`BlakeRationalBaseDescentAllHits[R[60], "Base" -> 10]]; Times @@ (Power @@@ f) == R[60]
 Out[22]= True
@@ -379,7 +374,6 @@ lattice detector can:
 
 ```mathematica
 In[29]:= nl = 195539142822724777401163665279552940381006352574199957151137;
-Out[29]= Null
 
 In[30]:= Quiet[FactorInteger`BlakeRationalBaseDescent[nl, "Base" -> 22/7]] == {{nl, 1}}
 Out[30]= True

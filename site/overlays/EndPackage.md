@@ -5,7 +5,6 @@ In[1]:= BeginPackage["MyPkg`"]
 Out[1]= "MyPkg`"
 
 In[2]:= EndPackage[]
-Out[2]= Null
 
 In[3]:= $Context
 Out[3]= "Global`"

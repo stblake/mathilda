@@ -875,6 +875,7 @@ extern const char* SYM_IdentityMatrix;
 extern const char* SYM_In;
 extern const char* SYM_Increment;
 extern const char* SYM_Information;
+extern const char* SYM_LongForm;
 extern const char* SYM_Map;
 extern const char* SYM_MapAll;
 extern const char* SYM_MapAt;

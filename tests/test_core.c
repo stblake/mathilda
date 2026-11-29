@@ -1306,9 +1306,19 @@ void test_information(void) {
     Expr* res2 = evaluate(e2);
     ASSERT(res2->type == EXPR_STRING);
     ASSERT(strstr(res2->data.string, "Range[n, m, d]") != NULL);
+    ASSERT(strstr(res2->data.string, "Attributes[Range]") == NULL);   /* ?: usage only */
     expr_free(e2);
     expr_free(res2);
     
+    /* ??Range: the usage, then the attribute line (issue #142). */
+    Expr* e4 = parse_expression("??Range");
+    Expr* res4 = evaluate(e4);
+    ASSERT(res4->type == EXPR_STRING);
+    ASSERT(strstr(res4->data.string, "Range[n, m, d]") != NULL);
+    ASSERT(strstr(res4->data.string, "Attributes[Range] = ") != NULL);
+    expr_free(e4);
+    expr_free(res4);
+
     Expr* e3 = parse_expression("?NonExistentSymbol");
     Expr* res3 = evaluate(e3);
     ASSERT(res3->type == EXPR_STRING);

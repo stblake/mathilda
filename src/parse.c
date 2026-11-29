@@ -2138,6 +2138,14 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
      * MEANING, so comparisons need the provenance tracked rather than guessed. */
     if (*s->pos == '?') {
         s->pos++;
+        /* `?x` is Information[x, LongForm -> False] (the usage alone) and `??x`
+         * is Information[x, LongForm -> True] (usage, attributes and every
+         * definition), as in the reference language. */
+        bool long_form = false;
+        if (*s->pos == '?') { s->pos++; long_form = true; }
+        Expr* lf_args[2] = { expr_new_symbol(SYM_LongForm),
+                             expr_new_symbol(long_form ? SYM_True : SYM_False) };
+        Expr* lf_rule = expr_new_function(expr_new_symbol(SYM_Rule), lf_args, 2);
         /* `?Name` looks up one docstring; `?Pat*` searches the symbol table.
          * A wildcard cannot occur inside a symbol, so scan the whole run and
          * decide before handing anything to parse_symbol -- that stops at the
@@ -2155,18 +2163,18 @@ static Expr* parse_expression_prec(ParserState* s, int min_prec) {
         if (wild && p > start) {
             size_t n = (size_t)(p - start);
             char* pat = malloc(n + 1);
-            if (!pat) return NULL;
+            if (!pat) { expr_free(lf_rule); return NULL; }
             memcpy(pat, start, n);
             pat[n] = '\0';
             s->pos = p;
-            Expr* args[1] = { expr_new_string(pat) };
+            Expr* args[2] = { expr_new_string(pat), lf_rule };
             free(pat);
-            return expr_new_function(expr_new_symbol(SYM_Information), args, 1);
+            return expr_new_function(expr_new_symbol(SYM_Information), args, 2);
         }
         Expr* sym = parse_symbol(s);
-        if (!sym) return NULL;
-        Expr* args[1] = { sym };
-        left = expr_new_function(expr_new_symbol(SYM_Information), args, 1);
+        if (!sym) { expr_free(lf_rule); return NULL; }
+        Expr* args[2] = { sym, lf_rule };
+        left = expr_new_function(expr_new_symbol(SYM_Information), args, 2);
         return left; // ?symbol is top-level only usually
     }
 

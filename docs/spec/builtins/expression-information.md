@@ -2155,21 +2155,45 @@ Out[3]= <|"O`" -> "Other`"|>
   consult it.
 
 ## Information
-Returns a formatted string containing the syntax and description of a symbol.
-- `Information[symbol]`
-- `?symbol` (shortcut)
+Returns a formatted string describing a symbol.
+- `Information[symbol]` / `??symbol` &rarr; the usage message, then the
+  attributes, every definition (OwnValues, UpValues, DownValues, SubValues,
+  NValues, FormatValues, DefaultValues) and the options -- the lines
+  `Definition[symbol]` displays. This is `LongForm -> True`, the default.
+- `?symbol` &rarr; the quick help: the usage message alone. A symbol with no
+  usage shows its definitions instead (as the long form), so no symbol loses
+  sight of them. This is `LongForm -> False`.
+- `?pattern` / `??pattern` (with `*` or `@`) &rarr; the list of matching names,
+  as `Names["pattern"]`.
+
+`?x` parses to `Information[x, LongForm -> False]` and `??x` to
+`Information[x, LongForm -> True]`. A system constant's internal OwnValue
+(`I` held as `Complex[0, 1]`) is not shown as a definition. A symbol with
+nothing to show gives `No information available for symbol "x".`
 
 ```mathematica
 In[1]:= ?Range
-Out[1]= "Range[n]
+Out[1]= Range[n]
 	generates the list {1, 2, 3, ..., n}.
 Range[n, m]
 	generates the list {n, n + 1, ..., m - 1, m}.
 Range[n, m, d]
-	uses step d."
+	uses step d.
+
+In[2]:= f[x_] := x^2; f::usage = "f[x] squares x."; SetAttributes[f, Listable];
+
+In[3]:= ?f
+Out[3]= f[x] squares x.
+
+In[4]:= ??f
+Out[4]= f[x] squares x.
+Attributes[f] = {Listable}
+
+f[x_] := x^2
 ```
 
-The result is the docstring as a string, so it can be tested structurally:
+At the REPL a help query prints its text verbatim (no quotes). The result is
+the text as a string, so it can be tested structurally:
 
 ```mathematica
 In[1]:= StringQ[Information[Sin]]

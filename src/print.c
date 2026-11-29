@@ -1083,8 +1083,14 @@ static bool has_definition_extra(const char* name) {
     return false;
 }
 
+/* Set only for the duration of definition_to_string(name, true): the
+ * Information long form leaves out the OwnValue a system constant is held by
+ * (I -> Complex[0, 1] is how the kernel stores I, not a definition: ??I must
+ * not print "I = I", audit Information#5).  Definition[] itself is unchanged. */
+static bool g_definition_omit_own = false;
+
 static void print_definition_body(const char* name) {
-    Rule* ov = symtab_get_own_values(name);
+    Rule* ov = g_definition_omit_own ? NULL : symtab_get_own_values(name);
     Rule* dv = symtab_get_down_values(name);
     Rule* uv = symtab_get_up_values(name);
     int any = 0;
@@ -1136,6 +1142,7 @@ static void print_definition_body(const char* name) {
     }
     if (!any && !nattr) printf("Null");
 }
+
 #endif
 
 /* A rational coefficient p/q in a product that already has a denominator
@@ -2588,6 +2595,22 @@ char* expr_to_string(Expr* e) {
 
     return str_capture_finish(c);
 }
+
+#if UP_VALUES
+/* The text Definition[name] displays, as a malloc'd string (caller frees),
+ * optionally without the symbol's OwnValues; see g_definition_omit_own. */
+char* definition_to_string(const char* name, bool omit_own_values) {
+    StrCapture* c = str_capture_open();
+    if (!c) return NULL;
+    FILE* prev = mth_out_push(c->f);
+    bool saved = g_definition_omit_own;
+    g_definition_omit_own = omit_own_values;
+    print_definition_body(name);
+    g_definition_omit_own = saved;
+    mth_out_pop(prev);
+    return str_capture_finish(c);
+}
+#endif
 
 /* OutputForm rendering into a heap string (caller frees): as expr_to_string,
  * except that strings render as their characters, recursively, exactly as

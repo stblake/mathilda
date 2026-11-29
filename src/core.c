@@ -4509,21 +4509,18 @@ Expr* builtin_valueq(Expr* res) {
 }
 
 #if UP_VALUES
-/* Render a symbol's own/up/down values as newline-joined assignment lines --
- * exactly what Definition[name] prints, by rendering an inert Definition[name]
- * node, so ?name and Definition can never disagree on a form (= vs :=, ^= vs
- * tag /: ...). Returns a malloc'd string the caller frees, or NULL when the
- * symbol has no values. */
-static char* render_definitions(const char* name) {
-    if (!symtab_get_own_values(name) && !symtab_get_down_values(name) &&
+/* Render a symbol's attributes, own/up/down/sub values and options as the
+ * lines Definition[name] prints -- the same printer, so ?name and Definition
+ * can never disagree on a form (= vs :=, ^= vs tag /: ...).  `omit_own`
+ * leaves out the OwnValues: a system constant's (I -> Complex[0, 1]) is how
+ * the kernel holds it, not a definition (audit Information#5).  Returns a
+ * malloc'd string the caller frees, or NULL when there is nothing to show. */
+static char* render_definitions(const char* name, bool omit_own) {
+    if ((omit_own || !symtab_get_own_values(name)) && !symtab_get_down_values(name) &&
         !symtab_get_up_values(name) && !symtab_get_sub_values(name) &&
         get_attributes(name) == ATTR_NONE && !symtab_get_options(name))
         return NULL;
-    Expr* arg[1] = { expr_new_symbol(name) };
-    Expr* def = expr_new_function(expr_new_symbol(SYM_Definition), arg, 1);
-    char* out = expr_to_string(def);
-    expr_free(def);
-    return out;
+    return definition_to_string(name, omit_own);
 }
 #endif
 
@@ -4540,16 +4537,20 @@ static Expr* info_no_information(const char* sym_name) {
     return r;
 }
 
+/* Information[s] / ??s (LongForm -> True, the default) gives the usage
+ * message, then the attributes, every definition and the options; ?s
+ * (LongForm -> False) gives the usage message alone -- or, for a symbol with
+ * no usage, its definitions, so no symbol loses sight of them (issue #142). */
 Expr* builtin_information(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
-    /* Information[s, LongForm -> b]: LongForm -> False gives the usage alone
-     * (audit Information#2).  Any other trailing argument leaves the call. */
+    /* Information[s, LongForm -> b] (audit Information#2).  Any other
+     * trailing argument leaves the call. */
     bool long_form = true;
     for (size_t i = 1; i < res->data.function.arg_count; i++) {
         Expr* o = res->data.function.args[i];
         if (!(head_is(o, SYM_Rule) || head_is(o, SYM_RuleDelayed)) || o->data.function.arg_count != 2
             || o->data.function.args[0]->type != EXPR_SYMBOL
-            || strcmp(o->data.function.args[0]->data.symbol.name, "LongForm") != 0)
+            || o->data.function.args[0]->data.symbol.name != SYM_LongForm)
             return NULL;
         Expr* v = o->data.function.args[1];
         long_form = !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False);
@@ -4588,19 +4589,12 @@ Expr* builtin_information(Expr* res) {
 
     const char* doc = symtab_get_docstring(sym_name);
 #if UP_VALUES
-    /* ?name shows the docstring AND any own/down/up value definitions. */
-    /* A documented symbol with no rules (every builtin) shows its usage only,
-     * as before; the attribute and option lines join the rules, or stand in
-     * for them when there is no usage (audit Information#1). */
-    /* The OwnValue of a system constant (I -> Complex[0, 1]) is how the
-     * kernel holds it, not a definition: ?I printed "I = I" (audit
-     * Information#5). */
+    /* The long form always follows the usage with the attribute, rule and
+     * option lines (audit Information#1); the short form shows them only when
+     * there is no usage to show instead. */
     SymbolDef* sd = symtab_lookup(sym_name);
     bool internal_own = sd && sd->is_system;
-    bool has_rules = (!internal_own && symtab_get_own_values(sym_name)) ||
-                     symtab_get_down_values(sym_name) ||
-                     symtab_get_up_values(sym_name) || symtab_get_sub_values(sym_name);
-    char* defs = (doc && (!has_rules || !long_form)) ? NULL : render_definitions(sym_name);
+    char* defs = (doc && !long_form) ? NULL : render_definitions(sym_name, internal_own);
     if (doc || defs) {
         size_t n = (doc ? strlen(doc) : 0) + (defs ? strlen(defs) : 0) + 2;
         char* combined = malloc(n);

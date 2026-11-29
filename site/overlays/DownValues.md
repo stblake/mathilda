@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= square[n_] := n*n
-Out[1]= Null
 
 In[2]:= DownValues[square]
 Out[2]= {n_^2 -> n^2}

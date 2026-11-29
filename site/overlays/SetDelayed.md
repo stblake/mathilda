@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= f[n_] := n^2
-Out[1]= Null
 
 In[2]:= f[4]
 Out[2]= 16

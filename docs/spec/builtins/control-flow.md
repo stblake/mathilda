@@ -46,11 +46,16 @@ Evaluates an expression sequentially over an iteration range.
 
 ```mathematica
 In[1]:= Do[Print[i], {i, 3}]
-Out[1]= Null
+1
+2
+3
 
 In[2]:= Do[If[i == 3, Break[]]; Print[i], {i, 5}]
-Out[2]= Null
+1
+2
 ```
+
+(`Do` returns `Null`, which the REPL does not display.)
 
 **Wave 4 G8.** A symbolic range whose length is known, `{i, a, a + 2}` ((imax - imin)/di an explicit number), iterates over its values `a, 1 + a, 2 + a` (Table too).
 
@@ -75,7 +80,10 @@ Executes a loop with an initialization, condition test, increment, and body.
 
 ```mathematica
 In[1]:= For[i=0, i<4, i++, Print[i]]
-Out[1]= Null
+0
+1
+2
+3
 ```
 
 ## While

@@ -209,10 +209,8 @@ that each answer multiplies back to \(n\) and has only prime bases:
 
 ```mathematica
 In[10]:= sp[d_] := NextPrime[3 10^(d/2 - 1)] NextPrime[7 10^(d/2 - 1)]
-Out[10]= Null
 
 In[11]:= check[n_, f_] := Times @@ (Power @@@ f) == n && AllTrue[f[[All, 1]], PrimeQ]
-Out[11]= Null
 ```
 
 ---

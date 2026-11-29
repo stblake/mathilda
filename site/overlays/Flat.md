@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= SetAttributes[f, Flat]
-Out[1]= Null
 
 In[2]:= f[f[a, b], c]
 Out[2]= f[a, b, c]

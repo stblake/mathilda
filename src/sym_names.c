@@ -864,6 +864,7 @@ const char* SYM_IdentityMatrix = NULL;
 const char* SYM_In = NULL;
 const char* SYM_Increment = NULL;
 const char* SYM_Information = NULL;
+const char* SYM_LongForm = NULL;
 const char* SYM_Map = NULL;
 const char* SYM_MapAll = NULL;
 const char* SYM_MapAt = NULL;
@@ -2097,6 +2098,7 @@ void sym_names_init(void) {
     SYM_In                         = intern_symbol("In");
     SYM_Increment                  = intern_symbol("Increment");
     SYM_Information                = intern_symbol("Information");
+    SYM_LongForm                   = intern_symbol("LongForm");
     SYM_Map                        = intern_symbol("Map");
     SYM_MapAll                     = intern_symbol("MapAll");
     SYM_MapAt                      = intern_symbol("MapAt");

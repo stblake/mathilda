@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= $Epilog := Print["bye"]
-Out[1]= Null
 
 In[2]:= Quit[]
 "bye"

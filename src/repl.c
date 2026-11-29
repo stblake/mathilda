@@ -122,6 +122,25 @@ void process_input(const char* input, int line_number) {
      * formatted display below. */
     mth_session_store_out(line_number, evaluated);
 
+    /* A Null result prints nothing -- no "Out[n]= Null" -- as in the reference
+     * front end; `x = 3;`, Print[...] and Do[...] are statements, not values.
+     * Out[n] still holds Null (stored above), so `%` finds it.  The took note
+     * of a slow evaluation is REPL chrome, not output, and stays (on its own
+     * line), so a long Do[...] still reports its time.  Issue #142. */
+    if (evaluated->type == EXPR_SYMBOL && evaluated->data.symbol.name == SYM_Null) {
+        if (term_tty_stdout() && repl_cmds_show_took(took)) {
+            char tl[256];
+            TermSpinnerStyle tst = { term_color_stdout(), term_status_unicode() };
+            term_took_line(tl, sizeof(tl), took, stats.cpu, stats.peak, tst);
+            fputs(tl, stdout);
+            printf("\n");
+        }
+        term_status_print_statusline(took);   /* MATHILDA_STATUSLINE=1 only */
+        expr_free(parsed);
+        expr_free(evaluated);
+        return;
+    }
+
     /* $PrePrint: applied only for display. Out[n] keeps the
      * pre-$PrePrint value above; here we render a possibly modified
      * copy. */
@@ -537,7 +556,8 @@ static uint64_t pipe_memory_bytes(void) {
 
 static const char* pipe_info_symbol(Expr* parsed) {
     Expr* e = pipe_final_expr(parsed);
-    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 1) return NULL;
+    /* >= 1: `?x` / `??x` carry a trailing LongForm -> b. */
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count < 1) return NULL;
     Expr* a = e->data.function.args[0];
     if (a && a->type == EXPR_SYMBOL) return a->data.symbol.name;
     if (a && a->type == EXPR_STRING) return a->data.string;

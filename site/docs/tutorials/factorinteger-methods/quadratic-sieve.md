@@ -12,7 +12,6 @@ digits up.
 
 ```mathematica
 In[1]:= sp[d_] := NextPrime[3 10^(d/2 - 1)] NextPrime[7 10^(d/2 - 1)]
-Out[1]= Null
 
 In[2]:= FactorInteger`QuadraticSieve[sp[40]]
 Out[2]= {{30000000000000000041, 1}, {70000000000000000013, 1}}
@@ -54,7 +53,6 @@ In[4]:= fb = Select[Prime[Range[10]], # == 2 || JacobiSymbol[n, #] == 1 &]
 Out[4]= {2, 17, 23, 29}
 
 In[5]:= smoothQ[v_] := Max[First /@ FactorInteger[v]] <= Max[fb]
-Out[5]= Null
 
 In[6]:= rels = Select[Table[{x, x^2 - n}, {x, 124, 244}], smoothQ[Last[#]] &]
 Out[6]= {{124, 29}, {126, 529}, {127, 782}, {195, 22678}}
@@ -112,7 +110,6 @@ The construction, for the 30-digit `sp[30]` with \(M = 2^{15}\) and \(s = 3\):
 
 ```mathematica
 In[12]:= N30 = sp[30]; M = 32768;
-Out[12]= Null
 
 In[13]:= qs = Take[Select[Prime[Range[390, 450]], JacobiSymbol[N30, #] == 1 &], 3]
 Out[13]= {2707, 2711, 2719}
@@ -124,7 +121,6 @@ In[15]:= Mod[B^2 - N30, A]
 Out[15]= 0
 
 In[16]:= g[x_] := ((A x + B)^2 - N30)/A
-Out[16]= Null
 
 In[17]:= N[Log10[Max[Abs[g /@ {-M, 0, M}]]]]
 Out[17]= 19.0375
@@ -155,10 +151,8 @@ and the odd primes up to 1229:
 
 ```mathematica
 In[19]:= ks[n_, k_] := Module[{s = -Log[k]/2, m8 = Mod[n k, 8]}, s += Which[m8 == 1, 2 Log[2], m8 == 5, Log[2], True, Log[2]/2]; Do[If[Mod[k, p] == 0, s += Log[p]/p, If[JacobiSymbol[n k, p] == 1, s += 2 Log[p]/(p - 1)]], {p, Prime[Range[2, 201]]}]; N[s]]
-Out[19]= Null
 
 In[20]:= K = {1, 2, 3, 5, 6, 7, 10, 11, 13, 14, 15, 17, 19, 21, 22, 23, 26, 29, 30, 31, 33, 34, 35, 37, 38, 39, 41, 42, 43, 46, 47, 51, 53, 55, 57, 58, 59, 61, 62, 65, 66, 67, 69, 70, 71, 73};
-Out[20]= Null
 
 In[21]:= Take[SortBy[Table[{k, ks[sp[40], k]}, {k, K}], -Last[#] &], 4]
 Out[21]= {{13, 7.83238}, {1, 6.78744}, {10, 6.63672}, {37, 6.38366}}
@@ -346,7 +340,6 @@ cofactor:
 
 ```mathematica
 In[31]:= m = NextPrime[10^9] NextPrime[10^70];
-Out[31]= Null
 
 In[32]:= FactorInteger`ECM[m]
 Out[32]= {{1000000007, 1}, {10000000000000000000000000000000000000000000000000000000000000000000033, 1}}

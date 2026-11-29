@@ -231,13 +231,13 @@ In[1]:= x = 5
 Out[1]= 5
 
 In[2]:= Clear[x]
-Out[2]= Null
 
 In[3]:= x
 Out[3]= x
 ```
 
-`Clear` returns `Null` (the "no interesting value" result), and afterwards `x`
+`Clear` returns `Null` (the "no interesting value" result, which the REPL does
+not display, so `In[2]` has no `Out` line), and afterwards `x`
 evaluates to itself — it's symbolic once more.
 
 ## Multiline input and exiting

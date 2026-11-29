@@ -5,7 +5,6 @@ In[1]:= Default[h] = 1
 Out[1]= 1
 
 In[2]:= h[x_, y_.] := {x, y}
-Out[2]= Null
 
 In[3]:= h[5]
 Out[3]= {5, 1}
@@ -19,7 +18,6 @@ In[1]:= Default[q] = 0
 Out[1]= 0
 
 In[2]:= q[a_, b_.] := {a, b}
-Out[2]= Null
 
 In[3]:= q[7]
 Out[3]= {7, 0}

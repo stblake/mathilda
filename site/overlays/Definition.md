@@ -30,7 +30,7 @@ In[1]:= SetAttributes[fl, Listable]; fl[x_] := x + 1; Definition[fl]   (* the at
 
 ### Notes
 
-- `Definition[s]` stays unevaluated and is displayed as one line per stored rule: OwnValues as `s = v`, DownValues as `lhs := rhs`, UpValues as `s /: lhs := rhs`. With no rules it prints `Null`. `?s` and `Information[s]` add the same lines after the usage message.
+- `Definition[s]` stays unevaluated and is displayed as one line per stored rule: OwnValues as `s = v`, DownValues as `lhs := rhs`, UpValues as `s /: lhs := rhs`. With no rules it prints `Null`. `??s` and `Information[s]` add the same lines after the usage message; `?s` shows them only when `s` has no usage message.
 - The rule store does not record immediate versus delayed, so every down- and up-value is shown with `:=`.
 - Unlike Mathematica, it does not print `Attributes[s] = {...}`, Options, messages, NValues or SubValues.
 - Attributes `{HoldAll, Protected}`.

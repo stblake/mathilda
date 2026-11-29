@@ -466,9 +466,13 @@ matching a string pattern---a quick way to see what a fresh session already know
 \end{codepairs}
 
 \noindent
-For the fuller machine-readable story about a symbol---its attributes and
-definitions as well as its usage---there is also \B{Information}, of which
-\mcode{?name} is the everyday shorthand. At the prompt, \texttt{Tab} is often
+\mcode{?name} is the quick form and shows the usage alone; for a symbol you
+defined without a usage message it shows the definitions instead. Two question
+marks give the long form\index{REPL!long-form help (\texttt{??})}:
+\mcode{??name} prints the usage, then the attributes, every definition and the
+options. Both are shorthands for \B{Information}---\mcode{?name} is
+\mcode{Information[name, LongForm -> False]} and \mcode{??name} is
+\mcode{Information[name]}, whose default is the long form. At the prompt, \texttt{Tab} is often
 quicker still: the completion list (\S\ref{sec:editing}) shows each candidate's
 first line of documentation as you move through it.
 

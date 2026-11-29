@@ -952,10 +952,10 @@ def color_force(tmp):
 def took_line(tmp):
     s = interactive(tmp, extra={"MATHILDA_HISTFILE": ""})
     try:
-        s.send("Pause[1.2]\r")
-        s.expect(r"Out\[1\]=")
+        s.send("Pause[1.2]\r")                 # Null: no Out line, the took note stays
         s.expect(r"took 1\.2\d s")
         wait_prompt(s, 2)
+        check(b"Out[1]" not in s.buf, "Out[1] printed for a Null result")
         start = len(s.buf)
         s.send("1+1\r")
         s.expect(r"Out\[2\]=.*2")
@@ -1235,8 +1235,7 @@ def editor_latency_e2e(tmp):
     s = interactive(tmp, extra=NOHIST)
     try:
         s.send("Pause[0.4]\r")                 # starts the status thread
-        s.expect(r"Out\[1\]= Null")
-        wait_prompt(s, 2)
+        wait_prompt(s, 2)                      # a Null result prints no Out line
         lines = ",\n".join("f%d[x_] := Sin[x] + %d x^2 (* line %d *)" % (i, i, i) for i in range(200))
         data = ("\x1b[200~{" + lines + "\x1b[201~").encode()
         for i in range(0, len(data), 512):     # in chunks: the redraw must be read
@@ -1374,7 +1373,7 @@ def spinner_shows(tmp):
     s = spinner_session(tmp)
     try:
         start = len(s.buf)
-        s.send("Pause[1]\r")
+        s.send("Pause[1]; 0\r")
         s.expect(r"Out\[1\]=")
         seg = segment(s, start)
         fs = frames(seg)
@@ -1400,7 +1399,8 @@ def spinner_quick_no_flicker(tmp):
         for n, inp in enumerate(("1+1", 'Print["hi"]; 2', "Table[i^2, {i, 1000}];",
                                  "Expand[(1 + x)^20];"), 1):
             s.send(inp + "\r")
-            s.expect(r"Out\[%d\]=" % n)
+            if not inp.endswith(";"):              # `;` gives Null: no Out line
+                s.expect(r"Out\[%d\]=" % n)
             wait_prompt(s, n + 1)
         seg = s.buf[start:]
         check(not BRAILLE.search(seg) and EL not in seg,
@@ -1415,7 +1415,7 @@ def spinner_quick_no_flicker(tmp):
 def spinner_print_coexist(tmp):
     s = spinner_session(tmp)
     try:
-        s.send('Do[Print["line", i]; Pause[0.15], {i, 8}]\r')
+        s.send('Do[Print["line", i]; Pause[0.15], {i, 8}]; 0\r')
         s.expect(r"Out\[1\]=")
         seg = s.buf
         # every printed line arrives whole, at the start of a line, after an erase
@@ -1436,7 +1436,7 @@ def spinner_stderr_order(tmp):
     s = spinner_session(tmp, colour=False)
     try:
         # Off[General::stop]: all five printings of f::m, not three and the stop
-        s.send('Off[General::stop]; f::m = "err `1`"; Do[Print["out", i]; Message[f::m, i]; Pause[0.1], {i, 5}]\r')
+        s.send('Off[General::stop]; f::m = "err `1`"; Do[Print["out", i]; Message[f::m, i]; Pause[0.1], {i, 5}]; 0\r')
         s.expect(r"Out\[1\]=")
         text = s.buf.decode("utf-8", "replace")
         order = re.findall(r"out\d|err \d", text)
@@ -1451,7 +1451,7 @@ def spinner_stderr_order(tmp):
 def spinner_progress(tmp):
     s = spinner_session(tmp, colour=False)
     try:
-        s.send("Do[Pause[0.04], {i, 40}]\r")
+        s.send("Do[Pause[0.04], {i, 40}]; 0\r")
         s.expect(r"Out\[1\]=", 10.0)
         m = re.findall(rb"Do (\d+)/40 \xe2\x96\x95[^\r]*?\xe2\x96\x8f +(\d+)%", s.buf)
         check(len(m) >= 5, "no progress bar frames: %r" % s.buf[-500:])
@@ -1459,7 +1459,7 @@ def spinner_progress(tmp):
         check(done == sorted(done) and done[-1] > done[0], "progress not advancing: %r" % done)
         # nested: the outer loop and the one inside it
         s.send("Table[Pause[0.02]; i j, {i, 3}, {j, 10}];\r")
-        s.expect(r"Out\[2\]=", 10.0)
+        wait_prompt(s, 3, 10.0)                # `;`: Null, no Out line
         check(re.search(rb"Table \d/3 \xe2\x96\xb8 Table \d+/10", s.buf), "no nested progress")
         quit_session(s)
     finally:
@@ -1518,7 +1518,7 @@ def spinner_double_ctrlc(tmp):
 def spinner_no_color_plain(tmp):
     s = spinner_session(tmp, colour=False)
     try:
-        s.send("Pause[0.6]\r")
+        s.send("Pause[0.6]; 0\r")
         s.expect(r"Out\[1\]=")
         wait_prompt(s, 2)
         quit_session(s)
@@ -1533,10 +1533,9 @@ def spinner_dumb_off(tmp):
     s = spinner_session(tmp, colour=False, term="dumb")
     try:
         s.send("Pause[0.6]\r")
-        s.expect(r"Out\[1\]= Null")
-        wait_prompt(s, 2)
+        wait_prompt(s, 2)                      # a Null result prints no Out line
         quit_session(s)
-        check(not BRAILLE.search(s.buf) and b"\r\r" not in s.buf.split(b"Pause[0.6]")[1].split(b"Out[1]")[0],
+        check(not BRAILLE.search(s.buf) and b"\r\r" not in s.buf.split(b"Pause[0.6]")[1].split(b"In[2]")[0],
               "spinner with TERM=dumb: %r" % s.buf[-300:])
     finally:
         s.close()
@@ -1546,7 +1545,7 @@ def spinner_dumb_off(tmp):
 def spinner_disabled_env(tmp):
     s = spinner_session(tmp, extra={"MATHILDA_SPINNER": "0"})
     try:
-        s.send("Pause[0.6]\r")
+        s.send("Pause[0.6]; 0\r")
         s.expect(r"Out\[1\]=")
         wait_prompt(s, 2)
         quit_session(s)
@@ -1559,7 +1558,7 @@ def spinner_disabled_env(tmp):
 def spinner_ascii_locale(tmp):
     s = spinner_session(tmp, colour=False, extra={"LANG": "C", "LC_ALL": "C", "LC_CTYPE": "C"})
     try:
-        s.send("Pause[0.6]\r")
+        s.send("Pause[0.6]; 0\r")
         s.expect(r"Out\[1\]=")
         wait_prompt(s, 2)
         quit_session(s)
@@ -1573,7 +1572,7 @@ def spinner_ascii_locale(tmp):
 def spinner_narrow(tmp):
     s = spinner_session(tmp, colour=False, cols=30)
     try:
-        s.send("Do[Pause[0.05], {i, 20}]\r")
+        s.send("Do[Pause[0.05], {i, 20}]; 0\r")
         s.expect(r"Out\[1\]=", 10.0)
         lines = [l for l in s.buf.split(b"\r") if BRAILLE.search(l)]
         check(lines, "no frames at 30 columns")
@@ -1629,7 +1628,7 @@ def statusline_env(tmp):
 def took_line_cpu(tmp):
     s = spinner_session(tmp, colour=False)
     try:
-        s.send("Do[Null, {2*10^6}]; Pause[1]\r")
+        s.send("Do[Null, {2*10^6}]; Pause[1]; 0\r")
         s.expect(r"Out\[1\]=")
         s.expect(r"took 1\.\d\d s \xc2\xb7 cpu 0\.\d\d s( \xc2\xb7 peak \d+ [KMG]B)?\r\n")
         quit_session(s)
@@ -1655,7 +1654,7 @@ def combo_multiline_then_spinner(tmp):
     try:
         s.send("Do[Pause[0.1],\r")
         s.drain(0.2)
-        s.send("{i, 6}]")
+        s.send("{i, 6}]; 0")
         s.drain(0.1)
         start = len(s.buf)
         s.send("\r")
@@ -1685,7 +1684,7 @@ def combo_print_after_edit(tmp):
     try:
         s.send('Off[General::stop]; Do[Print["p", i]; Message[General::ovfl]; Pause[0.12],\r')
         s.drain(0.2)
-        s.send("{i, 4}]")
+        s.send("{i, 4}]; 0")
         s.drain(0.2)
         start = len(s.buf)
         s.send("\r")
@@ -2072,7 +2071,7 @@ def monitor_status_line(tmp):
     s = spinner_session(tmp, colour=False)
     try:
         s.send("Monitor[Do[Pause[0.05], {i, 30}], {i, \"of 30\"}]\r")
-        s.expect(r"Out\[1\]= Null", 10.0)
+        wait_prompt(s, 2, 10.0)                # Null: no Out line
         vals = [int(v) for v in re.findall(rb"Do \d+/30 [^\r]*?\{(\d+), \"of 30\"\}", s.buf)]
         check(len(vals) >= 5, "no monitor text in the frames: %r" % s.buf[-600:])
         check(vals == sorted(vals) and vals[-1] > vals[0], "monitor not advancing: %r" % vals)
@@ -2091,8 +2090,7 @@ def timing_and_statusline_commands(tmp):
         s.send("/timing off\r")
         s.expect(r"Timing notes off\.")
         s.send("Pause[1.1]\r")
-        s.expect(r"Out\[1\]= Null")
-        wait_prompt(s, 2)
+        wait_prompt(s, 2)                      # Null: no Out line
         check(b"took " not in s.buf, "took note with /timing off")
         s.send("/timing always\r")
         s.expect(r"every result")
@@ -2212,8 +2210,7 @@ def ctrl_z_under_spinner(tmp):
         s.drain(0.6)
         check(BRAILLE.search(s.buf[quiet:]), "spinner did not resume")
         check(not (tty_flags(s.fd) & termios.ECHO), "ECHO not cleared again after fg")
-        s.expect(r"Out\[1\]= Null", 10.0)
-        wait_prompt(s, 2)
+        wait_prompt(s, 2, 10.0)                # Null: no Out line
         s.send("1+1\r")
         s.expect(r"Out\[2\]= 2")
         quit_session(s)
@@ -2302,6 +2299,56 @@ def record(directory):
         print("recorded %s (%d bytes)" % (os.path.join(directory, name), len(data)))
 
 
+@case
+def null_result_prints_nothing(tmp):
+    """Issue #142: a Null result prints no Out[n]= line (`x = 3;`, Print[..],
+    a bare Null), yet Out[n] is still assigned Null, so % and Out[n] work."""
+    s = interactive(tmp, extra=NOHIST)
+    try:
+        s.send("x = 3;\r")
+        wait_prompt(s, 2)
+        s.send("Print[7]\r")
+        s.expect(r"Print\[7\]")
+        mark = s.pos
+        wait_prompt(s, 3)
+        check(b"7\r\n" in s.buf[mark:], "Print output missing")
+        s.send("Null\r")
+        wait_prompt(s, 4)
+        s.send("x\r")
+        s.expect(r"Out\[4\]= 3")
+        s.send("{Out[1], Out[2]} === {Null, Null}\r")
+        s.expect(r"Out\[5\]= True")
+        wait_prompt(s, 6)
+        s.send("%%%\r")                      # Out[3], the bare Null: prints nothing
+        wait_prompt(s, 7)
+        quit_session(s)
+        for n in (1, 2, 3, 6):
+            check(b"Out[%d]= " % n not in s.buf, "Out[%d] printed for a Null result" % n)
+    finally:
+        s.close()
+
+
+@case
+def help_quick_and_long_form(tmp):
+    """Issue #142: ?f prints only the usage; ??f the usage, attributes and
+    every definition."""
+    s = interactive(tmp, extra=NOHIST)
+    try:
+        s.send("q142[x_] := x^2; q142::usage = \"q142[x] squares x.\";\r")
+        wait_prompt(s, 2)
+        s.send("?q142\r")
+        s.expect(r"Out\[2\]= q142\[x\] squares x\.\r\n")
+        mark = s.pos
+        wait_prompt(s, 3)
+        check(b"q142[x_] :=" not in s.buf[mark:s.pos], "?q142 printed the definition")
+        s.send("??q142\r")
+        s.expect(r"Out\[3\]= q142\[x\] squares x\.\r\nq142\[x_\] := x\^2")
+        wait_prompt(s, 4)
+        quit_session(s)
+    finally:
+        s.close()
+
+
 def main():
     global BIN, WRAPPER, TIME_SCALE, GOLDEN_DIR
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -2356,3 +2403,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

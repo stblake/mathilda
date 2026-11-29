@@ -2,7 +2,6 @@
 
 ```mathematica
 In[1]:= SetAttributes[g, Orderless]
-Out[1]= Null
 
 In[2]:= Attributes[g]
 Out[2]= {Orderless}

@@ -108,10 +108,8 @@ Define two functions and then call the first:
 
 ```mathematica
 In[1]:= f[x_] := g[x]
-Out[1]= Null
 
 In[2]:= g[x_] := x^2
-Out[2]= Null
 
 In[3]:= f[3]
 Out[3]= 9
@@ -119,8 +117,8 @@ Out[3]= 9
 
 `f[3]` is not the answer — it rewrites to `g[3]`, which rewrites to `3^2`, which
 evaluates to `9`. All three rewrites happen in a single call because evaluation
-runs to a fixed point automatically. (The `Out= Null` lines are just the result
-of making a definition — assignments return nothing.)
+runs to a fixed point automatically. (The definitions print no `Out` line: a
+`:=` assignment returns `Null`, and a `Null` result is not displayed.)
 
 The same definitions keep working for any input:
 

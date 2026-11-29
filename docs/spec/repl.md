@@ -245,6 +245,13 @@ result:
 
 ## After a result
 
+- **A `Null` result prints nothing.** `x = 3;`, `Print[...]`, `Do[...]`, a
+  definition or a bare `Null` shows no `Out[n]= Null` line, as in the
+  reference front end (issue #142). `Out[n]` is still assigned `Null`, so `%`
+  and `Out[n]` refer to it as before; only the display is suppressed. A slow
+  one still gets its took note, on its own line. The `Dialog[]` loop and
+  notebook cells already behaved this way; plain NDJSON pipe requests still
+  send the payload `"Null"` (tools depend on it), and `-file` echoes nothing.
 - **The took note.** After a result that took at least one second, a dim line
   gives the time, the CPU time and the peak resident memory during the
   evaluation: `took 3.21 s · cpu 3.18 s · peak 412 MB` (`took 1 min 15 s` for

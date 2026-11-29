@@ -195,7 +195,10 @@ static void test_wave5_g4_expression(void) {
     audit_chk("ClearAttributes#3", "Check[ClearAttributes[w5h, Foo], fired, ClearAttributes::attnf]", "fired");
     audit_chk("ClearAttributes#4", "Check[ClearAttributes[3, Listable], fired, ClearAttributes::sym]", "fired");
     audit_chk("ClearAttributes#6", "ClearAttributes[\"w5zzNewSym\", Listable]; Names[\"w5zzNew*\"]", "{}");
-    audit_chk("Information#2", "Information[Sin, LongForm -> False] === Information[Sin]", "True");
+    /* LongForm -> False is the usage alone; the default (True) adds the
+     * attribute lines (issue #142). */
+    audit_chk("Information#2", "Information[Sin, LongForm -> False] === Information[Sin]", "False");
+    audit_chk("Information#2", "StringStartsQ[Information[Sin], Information[Sin, LongForm -> False]]", "True");
     audit_chk("Information#2", "w5f[x_] := x; StringFreeQ[Information[w5f, LongForm -> True], \"w5f[x_]\"]", "False");
     audit_chk("Information#3", "Check[Information[\"Zzzq*\"], fired, Information::nomatch]", "fired");
     audit_chk("Information#4", "With[{s = StringJoin[Table[\"a\", {300}]]}, StringLength[Information[s]]] > 300", "True");
@@ -297,8 +300,46 @@ static void test_wave6_g1_expression(void) {
     audit_chk("FullForm#5", "ToString[Infinity]", "\"Infinity\"");
 }
 
+/* Issue #142: ?f is the quick help (the usage alone, or the definitions when
+ * there is no usage), ??f the long form (usage, attributes, every definition,
+ * options), and both parse into Information with a LongForm option. */
+static void test_issue142_quick_and_long_help(void) {
+    audit_run("ClearAll[i142f, i142g, i142h]");
+    audit_chk("Issue142#parse", "Hold[?i142f] === Hold[Information[i142f, LongForm -> False]]", "True");
+    audit_chk("Issue142#parse", "Hold[??i142f] === Hold[Information[i142f, LongForm -> True]]", "True");
+    audit_chk("Issue142#parse", "Hold[??Find*] === Hold[Information[\"Find*\", LongForm -> True]]", "True");
+    audit_run("i142f[x_] := x^2; i142f::usage = \"i142f[x] squares x.\"; "
+              "SetAttributes[i142f, Listable]; Options[i142f] = {i142a -> 1}");
+    /* ?f with a usage: the usage only, no definitions */
+    audit_chk("Issue142#short", "(?i142f) === \"i142f[x] squares x.\"", "True");
+    /* ??f: usage, then attributes, then the DownValue, then the options */
+    audit_chk("Issue142#long", "(??i142f) === "
+              "\"i142f[x] squares x.\\nAttributes[i142f] = {Listable}\\n\\n"
+              "i142f[x_] := x^2\\n\\nOptions[i142f] = {i142a -> 1}\"", "True");
+    audit_chk("Issue142#long", "Information[i142f] === (??i142f)", "True");
+    /* ?g with no usage still shows the definitions (the long form, less nothing) */
+    audit_run("i142g[x_] := x + 1; i142g = 7");
+    audit_chk("Issue142#nousage", "(?i142g) === \"i142g = 7\\ni142g[x_] := x + 1\"", "True");
+    audit_chk("Issue142#nousage", "(?i142g) === (??i142g)", "True");
+    /* a fresh symbol has nothing to show in either form */
+    audit_chk("Issue142#none", "StringStartsQ[?i142h, \"No information available\"] && "
+              "StringStartsQ[??i142h, \"No information available\"]", "True");
+    /* builtins: ? is the docstring, ?? adds the attributes and options */
+    audit_chk("Issue142#builtin", "StringContainsQ[?Sin, \"Attributes\"]", "False");
+    audit_chk("Issue142#builtin", "StringEndsQ[??Sin, \"\nAttributes[Sin] = {Listable, NumericFunction, Protected}\"]", "True");
+    audit_chk("Issue142#builtin", "StringStartsQ[??Integrate, ?Integrate] && "
+              "StringContainsQ[??Integrate, \"Attributes[Integrate] = \"] && "
+              "StringContainsQ[??Integrate, \"Options[Integrate] = \"] && "
+              "StringFreeQ[?Integrate, \"Options[Integrate]\"]", "True");
+    /* a system constant's internal OwnValue is not a definition */
+    audit_chk("Issue142#builtin", "StringFreeQ[??I, \"I = I\"] && StringContainsQ[??I, \"Attributes[I]\"]", "True");
+    /* wildcards: the list of names, whichever form */
+    audit_chk("Issue142#wild", "(??i142f*) === (?i142f*) === {\"i142f\"}", "True");
+}
+
 int main(void) {
     audit_init();
+    TEST(test_issue142_quick_and_long_help);
     TEST(test_bytecount_deep_nesting);
     TEST(test_positive_exact_zero);
     TEST(test_endpackage_unclosed_begin);

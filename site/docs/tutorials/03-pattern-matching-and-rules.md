@@ -145,7 +145,6 @@ applying it:
 
 ```mathematica
 In[1]:= val := dynamic
-Out[1]= Null
 
 In[2]:= dynamic = 100
 Out[2]= 100
@@ -214,20 +213,18 @@ called:
 
 ```mathematica
 In[1]:= square[x_] := x^2
-Out[1]= Null
 
 In[2]:= square[7]
 Out[2]= 49
 
 In[3]:= add[x_, y_] := x + y
-Out[3]= Null
 
 In[4]:= add[3, 10]
 Out[4]= 13
 ```
 
 Defining a function returns `Null` (there is no result to show — you are storing
-a rule, not computing a value), which is why `Out[1]` and `Out[3]` are blank-ish.
+a rule, not computing a value), which is why `In[1]` and `In[3]` print no `Out` line at all.
 The calls in `In[2]` and `In[4]` then match the stored patterns and compute.
 
 Because definitions are just rules and Mathilda evaluates to a fixed point,
@@ -239,7 +236,6 @@ In[1]:= fac[0] = 1
 Out[1]= 1
 
 In[2]:= fac[n_] := n fac[n - 1]
-Out[2]= Null
 
 In[3]:= fac[5]
 Out[3]= 120

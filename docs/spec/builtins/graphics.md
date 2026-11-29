@@ -1797,12 +1797,10 @@ result animates its flow particles with no extra wiring needed.
 ```mathematica
 (* Rotating sine wave *)
 In[1]:= Animate[Plot[Sin[x + t], {x, 0, 2 Pi}], {t, 0, 2 Pi}]
-Out[1]= Null
 
 (* Bouncing circle *)
 In[2]:= Animate[Graphics[Disk[{t, 0}, 0.5], PlotRange -> {{0, 5}, {-1, 1}}],
           {t, 0, 5}, AnimationDirection -> ForwardBackward]
-Out[2]= Null
 
 (* Slow-motion parametric curve unrolling, start paused *)
 In[3]:= Animate[
@@ -1810,22 +1808,18 @@ In[3]:= Animate[
           {t, 0.01, 2 Pi},
           DefaultDuration -> 4,
           AnimationRunning -> False]
-Out[3]= Null
 
 (* Loop exactly 3 times *)
 In[4]:= Animate[Plot[Sin[n x], {x, 0, 2 Pi}], {n, 1, 5},
           AnimationRepetitions -> 3, AnimationRate -> 2]
-Out[4]= Null
 
 (* Control bar at top, only slider + play button *)
 In[5]:= Animate[Plot[Exp[-t x^2], {x, -3, 3}], {t, 0.1, 5},
           ControlPlacement -> Top,
           AppearanceElements -> {"PlayPauseButton", "ProgressSlider"}]
-Out[5]= Null
 
 (* 3D content -- orbit camera plus playback controls *)
 In[6]:= Animate[Plot3D[Sin[x + t] Cos[y], {x, -3, 3}, {y, -3, 3}], {t, 0, 2 Pi}]
-Out[6]= Null
 ```
 
 ---
@@ -1884,24 +1878,19 @@ with no extra wiring needed.
 ```mathematica
 (* Continuous control *)
 In[1]:= Manipulate[Plot[Sin[n x], {x, 0, 2 Pi}], {n, 1, 5}]
-Out[1]= Null
 
 (* Discrete control -- switch between functions *)
 In[2]:= Manipulate[Plot[f, {x, -5, 5}], {f, {Sin[x], Cos[x], x^2}}]
-Out[2]= Null
 
 (* Explicit default + step *)
 In[3]:= Manipulate[
           Graphics[Disk[{0, 0}, r], PlotRange -> {{-5, 5}, {-5, 5}}],
           {{r, 2}, 0.5, 5, 0.25}]
-Out[3]= Null
 
 (* Multiple controls, mixing continuous and discrete *)
 In[4]:= Manipulate[Plot[a Sin[x] + b, {x, 0, 2 Pi}],
           {a, 0, 3}, {b, {-1, 0, 1}}]
-Out[4]= Null
 
 (* 3D content -- orbit camera plus the usual control row *)
 In[5]:= Manipulate[Plot3D[Sin[x + n] Cos[y], {x, -3, 3}, {y, -3, 3}], {n, 0, 3}]
-Out[5]= Null
 ```
