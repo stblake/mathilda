@@ -118,27 +118,28 @@ static void test_to_list(void) {
     pv_release(v);
 }
 
-/* time n pushes, then n set-at-random-index updates (ns per op) */
-static double time_ops(int64_t n, int set_phase) {
+/* time n pushes, then n set-at-random-index updates (ns per op). The indices
+ * are drawn from [0, range), not [0, n): see test_complexity. */
+static double time_ops(int64_t n, int set_phase, int64_t range) {
     PVec* v = pv_new();
     clock_t t0 = clock();
     for (int64_t i = 0; i < n; i++) v = pv_push_i64(v, i);
     if (set_phase) {
         t0 = clock();
-        for (int64_t i = 0; i < n; i++) v = pv_set(v, (int64_t)(rnd() % (uint64_t)n), expr_new_integer(i));
+        for (int64_t i = 0; i < n; i++) v = pv_set(v, (int64_t)(rnd() % (uint64_t)range), expr_new_integer(i));
     }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (double)n;
     pv_release(v);
     return dt;
 }
 /* the persistent form: every update keeps the old version alive (path copy) */
-static double time_persistent_sets(int64_t n) {
+static double time_persistent_sets(int64_t n, int64_t range) {
     PVec* v = pv_new();
     for (int64_t i = 0; i < n; i++) v = pv_push_i64(v, i);
     clock_t t0 = clock();
     PVec* cur = pv_retain(v);
     for (int64_t i = 0; i < n; i++) {
-        PVec* nx = pv_set(pv_retain(cur), (int64_t)(rnd() % (uint64_t)n), expr_new_integer(i));
+        PVec* nx = pv_set(pv_retain(cur), (int64_t)(rnd() % (uint64_t)range), expr_new_integer(i));
         pv_release(cur); cur = nx;
     }
     double dt = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / (double)n;
@@ -148,27 +149,33 @@ static double time_persistent_sets(int64_t n) {
 
 /* Best of three: a loaded machine (a CI runner at ctest -j$(nproc)) only ever
  * makes a timing slower, so the minimum is the estimate least distorted by it. */
-static double best_ops(int64_t n, int set_phase) {
-    double best = time_ops(n, set_phase);
-    for (int k = 1; k < 3; k++) { double t = time_ops(n, set_phase); if (t < best) best = t; }
+static double best_ops(int64_t n, int set_phase, int64_t range) {
+    double best = time_ops(n, set_phase, range);
+    for (int k = 1; k < 3; k++) { double t = time_ops(n, set_phase, range); if (t < best) best = t; }
     return best;
 }
-static double best_persistent_sets(int64_t n) {
-    double best = time_persistent_sets(n);
-    for (int k = 1; k < 3; k++) { double t = time_persistent_sets(n); if (t < best) best = t; }
+static double best_persistent_sets(int64_t n, int64_t range) {
+    double best = time_persistent_sets(n, range);
+    for (int k = 1; k < 3; k++) { double t = time_persistent_sets(n, range); if (t < best) best = t; }
     return best;
 }
 
 static void test_complexity(void) {
-    /* ns/op at n and 4n: O(log32 n) means the ratio stays near 1 (one more level
-     * costs a few percent); a linear update would be >= 4.  The random-index sets
-     * at 4n miss cache far more often (a working set past L2), which on a busy CI
-     * runner stretched the in-place ratio to 2.98 -- so the set bounds are 3.0:
-     * still clear of the >= 4 a linear update shows, with every timing the best
-     * of three. */
-    double push1 = best_ops(200000, 0), push4 = best_ops(800000, 0);
-    double set1 = best_ops(200000, 1), set4 = best_ops(800000, 1);
-    double ps1 = best_persistent_sets(200000), ps4 = best_persistent_sets(800000);
+    /* ns/op at n and 4n: O(log32 n) means the ratio stays near 1; a linear
+     * update (copying the vector) is >= 4.
+     *
+     * The set phases update random indices in the SAME range, [0, 200k), at both
+     * sizes. Drawing them from [0, n) instead measured the memory hierarchy as
+     * much as the algorithm: 4n random indices touch a working set four times
+     * larger, past the cache, and on a loaded CI runner that alone took the
+     * in-place ratio to 3.07 with nothing wrong (the release run of v0.6914).
+     * With one range both sizes touch the same leaves through trees of the same
+     * depth (32^3 < 200k <= 800k <= 32^4), so a logarithmic update costs the same
+     * at both, while a linear one still copies 4x as much at 4n. */
+    const int64_t n1 = 200000, n4 = 800000, range = n1;
+    double push1 = best_ops(n1, 0, range), push4 = best_ops(n4, 0, range);
+    double set1 = best_ops(n1, 1, range), set4 = best_ops(n4, 1, range);
+    double ps1 = best_persistent_sets(n1, range), ps4 = best_persistent_sets(n4, range);
     printf("  push        n=200k %7.1f ns/op   n=800k %7.1f ns/op   ratio %.2f\n", push1, push4, push4 / push1);
     printf("  set (rc=1)  n=200k %7.1f ns/op   n=800k %7.1f ns/op   ratio %.2f\n", set1, set4, set4 / set1);
     printf("  set (kept)  n=200k %7.1f ns/op   n=800k %7.1f ns/op   ratio %.2f\n", ps1, ps4, ps4 / ps1);
