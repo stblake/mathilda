@@ -481,6 +481,25 @@ lapack_blas_probe = $(shell f=/tmp/mathilda_blasprobe_$$$$; \
 # $(call lapack_with_blas,<lapack libs>) -> those libs plus the BLAS provider.
 lapack_with_blas = $(1) $(if $(LAPACK_BLAS_FOUND),$(patsubst ok:%,%,$(LAPACK_BLAS_FOUND)),-lblas)
 
+# Tier 2b: an OpenBLAS that carries LAPACKE itself (MSYS2's
+# mingw-w64-*-openblas ships include/openblas/{lapacke,cblas}.h and a single
+# libopenblas with openblas.pc, but no lapacke.pc). Accepted only when a
+# program calling LAPACKE_dgetrf and cblas_ddot through those flags compiles
+# AND links. Probed only when there is no lapacke.pc.
+ifeq ($(USE_LAPACK), 1)
+  ifneq ($(BUILD_PLATFORM),Darwin)
+    ifeq ($(shell pkg-config --exists lapacke 2>/dev/null && echo y),)
+      OPENBLAS_CFLAGS := $(shell $(PKG_CONFIG) --cflags openblas 2>/dev/null)
+      OPENBLAS_LIBS   := $(shell $(PKG_CONFIG) --libs openblas 2>/dev/null)
+      OPENBLAS_LAPACKE_PROBE := $(shell f=/tmp/mathilda_oblprobe_$$$$; \
+        $(PKG_CONFIG) --exists openblas 2>/dev/null && \
+        printf '\043include <lapacke.h>\n\043include <cblas.h>\nint main(void){double a[1]={2};lapack_int p[1];LAPACKE_dgetrf(LAPACK_ROW_MAJOR,1,1,a,1,p);return cblas_ddot(1,a,1,a,1)<0;}\n' > $$f.c 2>/dev/null && \
+        $(CC) $$f.c -o $$f $(OPENBLAS_CFLAGS) $(OPENBLAS_LIBS) 2>/dev/null && echo y; \
+        rm -f $$f.c $$f)
+    endif
+  endif
+endif
+
 ifeq ($(USE_LAPACK), 1)
   ifeq ($(BUILD_PLATFORM),Darwin)
     # Apple's vecLib/vBasicOps.h headers (pulled in by Accelerate.h) pass typed
@@ -509,6 +528,11 @@ ifeq ($(USE_LAPACK), 1)
     endif
     LAPACK_BLAS_FOUND := $(call lapack_blas_probe,$(LAPACKE_LIBS))
     LDFLAGS += $(call lapack_with_blas,$(LAPACKE_LIBS))
+  else ifeq ($(OPENBLAS_LAPACKE_PROBE),y)
+    # OpenBLAS built with its bundled LAPACKE (MSYS2, some distros): one
+    # library, headers in OpenBLAS's own include dir, no lapacke.pc.
+    CFLAGS  += -DUSE_LAPACK $(OPENBLAS_CFLAGS)
+    LDFLAGS += $(OPENBLAS_LIBS)
   else ifneq ($(wildcard $(addsuffix /lapacke.h,$(LAPACKE_HDR_DIRS))),)
     CFLAGS  += -DUSE_LAPACK
     LAPACK_BLAS_FOUND := $(call lapack_blas_probe,$(SYSPREFIX_LDFLAGS) -llapacke -llapack)
@@ -518,6 +542,7 @@ ifeq ($(USE_LAPACK), 1)
     $(warning   Ubuntu/Debian:  sudo apt install liblapacke-dev libopenblas-dev)
     $(warning   Fedora/RHEL:    sudo dnf install lapack-devel lapacke-devel openblas-devel)
     $(warning   Arch:           sudo pacman -S openblas lapacke)
+    $(warning   MSYS2 (UCRT64): pacman -S mingw-w64-ucrt-x86_64-openblas)
     override USE_LAPACK := 0
   endif
 endif
