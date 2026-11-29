@@ -126,7 +126,8 @@ bundle_linux() {
     for f in "$ROOT"/lib/*; do
         [ -f "$f" ] || continue
         b=$(basename "$f")
-        grep -q "$b => $ROOT/lib/$b" "$STAGE/ldd-after.txt" || {
+        # ldd prints the RUNPATH-expanded path, <root>/bin/../lib/<b>.
+        grep -qE "$b => $ROOT/(bin/\.\./)?lib/$b " "$STAGE/ldd-after.txt" || {
             cat "$STAGE/ldd-after.txt" >&2; die "$b does not resolve from the bundle"; }
     done
 }
@@ -134,22 +135,44 @@ bundle_linux() {
 # --- macOS ------------------------------------------------------------------
 # Resolve one load command <ref>, as seen from the Mach-O file <from>, to a
 # real path on this machine; prints nothing for a system library.
+# The directory a staged copy was loaded from on the build machine: dyld
+# resolves @loader_path (and @loader_path-relative LC_RPATHs) against the
+# ORIGINAL image, not against our copy in lib/ (arm64 Homebrew's libgfortran
+# finds libgcc_s through @loader_path-relative rpaths).
+mac_origin_dir() {
+    case "$1" in
+        "$ROOT"/lib/*)
+            o=$(awk -v l="$(basename "$1")" '$1 == l {print $3; exit}' "$STAGE/bundled.txt")
+            [ -n "$o" ] && { dirname "$o"; return 0; } ;;
+    esac
+    dirname "$1"
+}
+
 mac_resolve() {
     ref=$1 from=$2
+    base=$(mac_origin_dir "$from")
     case "$ref" in
         /usr/lib/*|/System/*) return 0 ;;
         @executable_path/*) printf '%s\n' "$ROOT/bin/${ref#@executable_path/}"; return 0 ;;
-        @loader_path/*) printf '%s\n' "$(dirname "$from")/${ref#@loader_path/}"; return 0 ;;
+        @loader_path/*) printf '%s\n' "$base/${ref#@loader_path/}"; return 0 ;;
         @rpath/*)
             leaf=${ref#@rpath/}
-            # The referencing file's own LC_RPATHs, then the Homebrew prefix.
+            # Already bundled under that name: the same library.
+            if [ -f "$ROOT/lib/$leaf" ]; then printf '%s\n' "$ROOT/lib/$leaf"; return 0; fi
+            # The referencing file's own LC_RPATHs (relative ones against its
+            # original location, before and after resolving symlinks), then
+            # the Homebrew prefix.
+            rbase=$( (cd "$base" 2>/dev/null && pwd -P) || printf '%s' "$base")
             for rp in $(otool -l "$from" | awk '/cmd LC_RPATH/ {getline; getline; print $2}') \
                       "${HOMEBREW_PREFIX:-}/lib" /opt/homebrew/lib /usr/local/lib; do
-                case "$rp" in
-                    @loader_path*) rp="$(dirname "$from")${rp#@loader_path}" ;;
-                    @executable_path*) rp="$ROOT/bin${rp#@executable_path}" ;;
-                esac
-                if [ -f "$rp/$leaf" ]; then printf '%s\n' "$rp/$leaf"; return 0; fi
+                for b in "$base" "$rbase"; do
+                    case "$rp" in
+                        @loader_path*) cand="$b${rp#@loader_path}" ;;
+                        @executable_path*) cand="$ROOT/bin${rp#@executable_path}" ;;
+                        *) cand=$rp ;;
+                    esac
+                    if [ -f "$cand/$leaf" ]; then printf '%s\n' "$cand/$leaf"; return 0; fi
+                done
             done
             die "cannot resolve $ref referenced by $from" ;;
         /*) printf '%s\n' "$ref"; return 0 ;;
