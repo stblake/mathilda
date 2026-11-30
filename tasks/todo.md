@@ -7,7 +7,22 @@ v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
 - [x] v0.6924 Internal`SimplifyStats + harness + baseline
 - [x] v0.6925 RootSum rational trace over any coefficients; 2F1(a, b; b + 1); SinIntegral/Sinc;
       Log over content; Euler kernels (823 RESIDUE -> ZERO on the 4 032 rerun; ratchet clean)
-- [ ] Full rerun at v0.6925 and a fresh triage (REPORT.md diff is the progress)
+- [x] Full rerun at v0.6925 and a fresh triage (REPORT.md diff is the progress): ZERO 32 928
+- [x] v0.6933 transcendental atoms as indeterminates over the radical function field (158 zeros)
+- [x] v0.6934 FLINT gcd takes kernels of the variable beside it (TIMEOUT:Trig root cause: Together
+      of the tan-elem-15 residual 10 s -> 0.6 ms); false 0 from E^(I Pi/8) as a free atom (pre-existing
+      UNSOUND, Axiom's Sqrt[1 + Log[x]]/(x + x Log[x]^2)); v0.6933's atom decider moved after the cheap
+      stages + dependent-exponential gate (it cost 0.3-10 s on residuals they decide in ms). LESSON:
+      ratchet over the broad key set, not only the class the fix targets.
+- [x] v0.6935 zero factor: Simplify was not idempotent on 314/1 940 RESIDUE (173 of the 210 still
+      open are a product with a sum factor that only the head-of-chain deciders see as 0); each factor
+      bounded by max(1 s, time already spent) -- unbounded it turned 0.7 s into a 30 s timeout
+- [x] v0.6936 $ruSimplify latch: a TimeConstrained abort during the first install left the helper
+      undefined for the whole batch (18-23 answers with a raw $ruSimplify[...], batch-order dependent)
+- [ ] Power::infy still reachable inside the dispatch: v0.6925 got 491614788e608926's 0 through a 1/0
+- [ ] Idempotence remainder: 28 Plus results and 9 others reach 0 under a second Simplify.
+- [ ] sum_product_families_tests JacobiSymbol oracle: Simplify[diff] non-idempotent (Plus form);
+      passed in the 2026-12-01 unit tier -- intermittent, recheck.
 - [ ] TIMEOUT:Root (537). Root[...] constants beside radicals of an exponential. The time sinks
       are TrigRationalTop/PipelineGeneral and BottomUpTop/DispatchRadicalRational, and
       ConstantFieldReduce reaches 0 on part of the sample. Hypothesis: the constant-field
@@ -18,8 +33,8 @@ v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
       ConstantFieldPre sinks decline after spending the budget.
 - [ ] RESIDUE:SF (921, after the 2F1 fix). Re-triage; elliptic answers in particular.
 - [ ] RESIDUE:RootSum (remaining). Bodies past the dense-size bound; Log bodies.
-- [ ] Message leak: Power::infy / Infinity::indet printed from inside Simplify on 2F1
-      residuals (predates the testbed; breaks Quiet/Check).
+- [x] Message leak: Power::infy / Infinity::indet printed from inside Simplify on 2F1
+      residuals (v0.6926).
 
 # Benchmark 265 follow-up: the 116 GeneralisedGoursat answers that were "unverified" (2026-11-29)
 

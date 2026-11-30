@@ -203,13 +203,23 @@ void simp_install_roots_of_unity_helpers(void) {
         "    reduced = PolynomialRemainder[polyForm, phiPoly, $ru];"
         "    reduced /. $ru -> Power[-1, 1/Q]]]"
     };
+    /* Latch `installed` only when every SetDelayed returned Null. Under a
+     * pending TimeConstrained/Abort the assignment evaluates to $Aborted
+     * without defining anything; latching then would leave $ruSimplify
+     * undefined for the rest of the process, and every later Simplify that
+     * reaches the roots-of-unity transform would return an unevaluated
+     * `$ruSimplify[...]` (a batch-order-dependent loss of 0, benchmark 267).
+     * Re-running a SetDelayed that did take effect is harmless. */
+    bool all_ok = true;
     for (size_t i = 0; i < sizeof(defs)/sizeof(defs[0]); i++) {
         Expr* parsed = parse_expression(defs[i]);
-        if (!parsed) continue;
+        if (!parsed) { all_ok = false; continue; }
         Expr* r = eval_and_free(parsed);
+        if (!(r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Null))
+            all_ok = false;
         if (r) expr_free(r);
     }
-    installed = true;
+    installed = all_ok;
 }
 
 Expr* simp_roots_of_unity(const Expr* e) {
