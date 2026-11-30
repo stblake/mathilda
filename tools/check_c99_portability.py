@@ -80,6 +80,14 @@ libc, and musl-based targets such as emscripten/WebAssembly (which defines
 (passagemath, emscripten-forge/recipes PR 8748). Those are reported as
 platform-scoped.
 
+A seventh check covers a C11 feature that C99 compilers accept with only a
+warning: the same `typedef` declared twice in one translation unit (typically a
+forward `typedef struct X X;` repeated in a header and a header it includes).
+GCC is silent without -pedantic; clang warns (-Wtypedef-redefinition) under
+-std=c99 and -std=gnu99, so emcc's build log filled with it (same PR). Each
+`.c` file's reach through `#include "..."` is walked and a typedef name
+declared at two places is reported.
+
 Run via `make check-c99`; it exits nonzero and names every offending file.
 
 Scope
@@ -670,6 +678,108 @@ def scan_realpath_buf(text):
                       for m in REALPATH_BUF_RE.finditer(text)))
 
 
+# ---------------------------------------------------------------------------
+# Check 8: one typedef declared twice in a translation unit (C11 only)
+# ---------------------------------------------------------------------------
+#
+# C99 6.7p3 allows a typedef name one declaration per scope; C11 relaxed that
+# to "same type". GCC accepts the repeat silently without -pedantic, clang
+# warns -Wtypedef-redefinition even under -std=gnu99 -- so the emcc build of
+# the emscripten-forge recipe (PR 8748) logged it for ndsolve_compile.h, which
+# repeated ndsolve_common.h's `typedef struct NdCompiled NdCompiled;`.
+
+TYPEDEF_RE = re.compile(
+    r"^[ \t]*typedef\b[^;{}()]*?\b([A-Za-z_]\w*)\s*;", re.M)
+TYPEDEF_BODY_RE = re.compile(
+    r"^[ \t]*typedef\s+(?:struct|union|enum)\b[^;{]*\{", re.M)
+
+
+def _brace_close(text, start):
+    depth = 0
+    for i in range(start, len(text)):
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(text)
+
+
+def file_typedefs(path, memo):
+    """Map typedef name -> 1-based line for the typedefs `path` declares."""
+    if path in memo:
+        return memo[path]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            raw = fh.read()
+    except OSError:
+        memo[path] = {}
+        return {}
+    text = strip_comments_and_strings(raw)
+    names = {}
+    # `typedef struct X { ... } Name;` -- the name follows the closing brace.
+    spans = []
+    for m in TYPEDEF_BODY_RE.finditer(text):
+        close = _brace_close(text, m.end() - 1)
+        tail = re.match(r"\s*([A-Za-z_]\w*)\s*[;,]", text[close + 1:])
+        if tail:
+            names.setdefault(tail.group(1),
+                             text.count("\n", 0, m.start()) + 1)
+        spans.append((m.start(), close))
+    # `typedef <type> Name;` with no body (forward struct typedefs included);
+    # function-pointer typedefs contain parentheses and are skipped.
+    for m in TYPEDEF_RE.finditer(text):
+        if any(a <= m.start() <= b for a, b in spans):
+            continue
+        names.setdefault(m.group(1), text.count("\n", 0, m.start()) + 1)
+    memo[path] = names
+    return names
+
+
+def _local_includes(path, index, memo):
+    if path in memo:
+        return memo[path]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            raw = fh.read()
+    except OSError:
+        raw = ""
+    out = []
+    for name in LOCAL_INCLUDE_RE.findall(
+            strip_comments_and_strings_keep_includes(raw)):
+        here = os.path.normpath(os.path.join(os.path.dirname(path), name))
+        if os.path.exists(here):
+            out.append(here)
+        else:
+            cands = index.get(os.path.basename(name), [])
+            if len(cands) == 1:       # ambiguous basenames: don't guess
+                out.append(cands[0])
+    memo[path] = out
+    return out
+
+
+def scan_typedef_redefinition(repo_root, path, index, td_memo, inc_memo):
+    """Return [(name, [loc, loc, ...])] for typedefs repeated in `path`'s TU."""
+    start = os.path.join(repo_root, path)
+    seen, order, todo = set(), [], [start]
+    while todo:
+        cur = todo.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        order.append(cur)
+        todo.extend(_local_includes(cur, index, inc_memo))
+    where = {}
+    for f in order:
+        for name, line in file_typedefs(f, td_memo).items():
+            where.setdefault(name, []).append(
+                "%s:%d" % (os.path.relpath(f, repo_root), line))
+    return sorted((n, sorted(locs)) for n, locs in where.items()
+                  if len(locs) > 1)
+
+
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -681,6 +791,8 @@ def main():
     bool_offenders = []
     realpath_offenders = []
     scoped_offenders = []
+    typedef_offenders = {}
+    td_memo, inc_memo = {}, {}
     hdr_index = header_index(repo_root)
     bool_memo = {}
 
@@ -704,6 +816,12 @@ def main():
                 late_offenders.append((path, late))
             if scoped:
                 scoped_offenders.append((path, scoped))
+
+            if path.endswith(".c"):
+                for name, locs in scan_typedef_redefinition(
+                        repo_root, path, hdr_index, td_memo, inc_memo):
+                    typedef_offenders.setdefault((name, tuple(locs)),
+                                                 []).append(path)
 
             if not path.startswith(WIDE_INT_HOME) and path != WIDE_INT_DEFN:
                 wide = scan_wide_int_family(text)
@@ -736,7 +854,7 @@ def main():
     if not (const_offenders or func_offenders or late_offenders
             or wide_offenders or stream_offenders or mingw_offenders
             or llp64_offenders or bool_offenders or realpath_offenders
-            or scoped_offenders):
+            or scoped_offenders or typedef_offenders):
         return 0
 
     if const_offenders:
@@ -779,6 +897,20 @@ def main():
         )
         for path, syms in scoped_offenders:
             sys.stderr.write("  %s  (%s)\n" % (path, ", ".join(syms)))
+        sys.stderr.write("\n")
+
+    if typedef_offenders:
+        sys.stderr.write(
+            "error: typedef declared twice in one translation unit. That is a\n"
+            "       C11 feature; clang warns under -std=c99/gnu99\n"
+            "       (-Wtypedef-redefinition). Keep the typedef in one header and\n"
+            "       include it:\n\n"
+        )
+        for (name, locs), paths in sorted(typedef_offenders.items()):
+            sys.stderr.write("  %s  at %s  (reached from %s%s)\n"
+                             % (name, ", ".join(locs), paths[0],
+                                "" if len(paths) == 1
+                                else " and %d more" % (len(paths) - 1)))
         sys.stderr.write("\n")
 
     if late_offenders:
@@ -876,7 +1008,8 @@ def main():
                     const_offenders + func_offenders + late_offenders
                     + wide_offenders + stream_offenders + mingw_offenders
                     + llp64_offenders + realpath_offenders
-                    + scoped_offenders))
+                    + scoped_offenders)
+                    | set(p for ps in typedef_offenders.values() for p in ps))
     sys.stderr.write("%d file(s) affected.\n" % total)
     return 1
 

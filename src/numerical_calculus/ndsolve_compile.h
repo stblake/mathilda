@@ -18,8 +18,9 @@
 
 #include "ndsolve_common.h"
 
-/* Opaque compiled RHS. */
-typedef struct NdCompiled NdCompiled;
+/* Opaque compiled RHS. The typedef `NdCompiled` lives in ndsolve_common.h
+ * (included above): repeating it here is a C11 feature, and clang warns under
+ * -std=c99 (-Wtypedef-redefinition). */
 
 /* Compile every P->f[i] into bytecode.  Returns NULL if any component uses a
  * construct the VM does not support (caller keeps using the symbolic sampler).
