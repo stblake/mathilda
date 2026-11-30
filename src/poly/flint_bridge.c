@@ -1937,12 +1937,25 @@ static bool args_mention_any(const Expr* e, const char* const* syms, size_t n) {
 /* Every kernel node of e can stand as an independent variable: it is not a
  * numeric constant (AlgebraicNumber[..], Root[..], Sin[1] obey algebraic
  * relations an opaque variable would lose -- AlgebraicNumber[Sqrt[2], {0, 1}]^2
- * is 2) and its arguments share no symbol with the ordinary variables (Sin[x]
- * beside x is not independent of x). Otherwise the abstraction is not made
- * and the input takes the path it always took. */
+ * is 2), and, when it is an algebraic function of its arguments (Root, Surd,
+ * CubeRoot, AlgebraicNumber: Surd[x, 3]^3 is x), its arguments share no symbol
+ * with the ordinary variables.  A transcendental kernel beside its own variable
+ * (Sin[x^2] beside x, Log[x] beside x) is algebraically independent of it, so
+ * it is a variable like any other -- as for the classical path, whose generators
+ * are the same; refusing it sent Together of a 6-term trig residual of
+ * benchmark 267 to the classical gcd for 10 s.  (Soundness never depends on
+ * independence: a gcd over independent generators still divides after
+ * specialisation; only the amount that cancels does.)  Otherwise the
+ * abstraction is not made and the input takes the classical path. */
+static bool algebraic_kernel_head(const Expr* e) {
+    const char* h = fn_head_name(e);
+    return h == SYM_Root || h == SYM_Surd || h == SYM_CubeRoot || h == SYM_AlgebraicNumber;
+}
+
 static bool kernels_independent(const Expr* e, const char* const* syms, size_t n) {
     if (is_kernel_node(e)) {
         if (expr_is_numeric_quantity(e)) return false;
+        if (!algebraic_kernel_head(e)) return true;
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (args_mention_any(e->data.function.args[i], syms, n)) return false;
         return true;
@@ -6420,8 +6433,28 @@ static int ga_radicand_has_atom(const Expr* e) {
     return 0;
 }
 
+/* Does e hold an exponential atom that is a numeric CONSTANT (E^(I Pi/8),
+ * 2^Pi)? expsplit would make it a free generator, like a kernel; the same
+ * argument as for Sin[Pi/7] applies -- one fixed value is not generic, and
+ * a constant root of unity E^(I Pi/8) is algebraic over the omega = I the
+ * layer adds (g^4 = omega), so reading it as independent is unsound, not
+ * merely incomplete. Simplify's trig retry (TrigToExp of Sin[Pi/8]) produced
+ * exactly this: Sqrt[1 + Log[x]] (..)/(..) over Cos[Pi/8], Sin[Pi/8] was
+ * canonicalised to 0 (benchmark 267, an Axiom antiderivative of
+ * Sqrt[1 + Log[x]]/(x + x Log[x]^2) that is off by a nonzero term). */
+static int ga_has_constant_exp_atom(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    if (fn_head_name(e) == SYM_Power && e->data.function.arg_count == 2 &&
+        !expr_is_numeric_like(e->data.function.args[1]) &&
+        expr_is_numeric_quantity(e)) return 1;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ga_has_constant_exp_atom(e->data.function.args[i])) return 1;
+    return 0;
+}
+
 static int ga_atoms_abstract(const Expr* e, GAPrep* P) {
     if (ga_has_inexact(e)) return 0;
+    if (ga_has_constant_exp_atom(e)) return 0;
     Expr* k = kernel_abstract_p(e, &P->ktab, "FlintBridge`gaatom");
     if (!k) return 0;
     for (size_t i = 0; i < P->ktab.n; i++)

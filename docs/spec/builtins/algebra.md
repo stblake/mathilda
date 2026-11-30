@@ -271,6 +271,16 @@ Puts terms in a sum over a common denominator, and cancels factors in the result
   Before → after on the shootout corpus (`benchmarks/98-rational-shootout`):
   200 linear summands 11.9 → 10.0 ms, nested depth 32 0.39 → 0.19 ms, 16
   multivariate summands 136 → 91 ms, 17 Gaussian summands 44 → 0.48 ms.
+- **Kernels of the variable beside the variable** (v0.6934). The FLINT gcd and exact
+  division abstract each kernel to a private symbol; that is sound whether or not the
+  kernels are independent (only how much cancels depends on it). A kernel was refused
+  when its argument held one of the polynomial's variables (`Sin[x^2]` beside `x`), so
+  such a gcd fell back to the classical engine, which ran past 10 s on the 6-term
+  combined residual of `D[F, x] - f` for an integrand in `Sec[x^2]`, `Tan[x^2]` and
+  `E^(x^2)`. Only an algebraic kernel (`Root`, `Surd`, `CubeRoot`, `AlgebraicNumber`)
+  whose arguments mention a variable is refused now, since it satisfies a polynomial
+  relation in that variable; that `Together` takes 0.6 ms, and `Simplify` of the residual
+  went from a 20 s timeout to `0` in 11 ms.
 - **Factored output form** (v0.6073). A call made at user level (the REPL, a
   script, or inside `Module`/`Map`/`Table`/`If` and the other scoping and
   functional heads) keeps the denominator as a product of its gcd-free basis

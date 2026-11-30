@@ -62,11 +62,10 @@ Expr* simp_radical_rational(const Expr* input,
 Expr* simp_algebraic_field(const Expr* input,
                            const AssumeCtx* ctx,
                            const Expr* complexity_func);
-/* The same at Simplify's top level: also decides, with the transcendental atoms
- * (Log, ArcTan, E^x, ...) as indeterminates, whether the input vanishes. */
-Expr* simp_algebraic_field_top(const Expr* input,
-                               const AssumeCtx* ctx,
-                               const Expr* complexity_func);
+/* At Simplify's top level only: 0 when the input vanishes over the radical function
+ * field with the transcendental atoms (Log, ArcTan, E^x, ...) as indeterminates,
+ * else NULL. */
+Expr* simp_algebraic_atoms_zero(const Expr* input, const Expr* complexity_func);
 
 /*
  * simp_constant_field -- for an input whose constants include nested radicals

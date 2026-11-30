@@ -199,6 +199,25 @@ void test_root_constant_log_atoms_soundness(void) {
                    " + Log[-1 + 3*x]/100], 5, $Aborted] === 0", "False", 0);
 }
 
+/* ---- A constant exponential is not a transcendental atom -----------------------------
+ * Simplify's trig retry turns Cos[Pi/8], Sin[Pi/8] into E^(+-I Pi/8); with Log[x] under
+ * a radical the atom layer of the field engine read E^(I Pi/8) as a FREE generator beside
+ * omega = I, although it is algebraic over it (g^4 = omega), and canonicalised a nonzero
+ * residual to 0. A constant atom now declines the layer, as a constant kernel did. */
+void test_constant_exp_atom_soundness(void) {
+    /* = -4 Sqrt[1 + L] (3 + 2 L + L^2)/(5 + 4 L + L^2), L = Log[x] */
+    assert_not_zero("Sqrt[1 + Log[x]] (-8 - 6 Sqrt[2] - 8 Log[x] - 4 Sqrt[2] Log[x] - 2 Sqrt[2] Log[x]^2 "
+        "- 8 Cos[Pi/8] Sin[Pi/8] - 8 Cos[Pi/8] Log[x]^2 Sin[Pi/8] + 16 Sin[Pi/8]^2 + 16 Log[x] Sin[Pi/8]^2)/"
+        "(4 + 3 Sqrt[2] + 4 Log[x] + 2 Sqrt[2] Log[x] + Sqrt[2] Log[x]^2 - 8 Sin[Pi/8]^2 - 8 Log[x] Sin[Pi/8]^2)");
+    /* Axiom's (wrong) antiderivative of Sqrt[1 + Log[x]]/(x + x Log[x]^2), benchmark 261 */
+    assert_eval_eq("TimeConstrained[Simplify[D[(2^(1/4) Cos[Pi/8] Log[2 2^(1/4) Sin[Pi/8] Sqrt[Log[x] + 1] "
+        "+ Sqrt[2] Sin[Pi/8]^2 + Log[x] + Sqrt[2] Cos[Pi/8]^2 + 1] - 2^(1/4) Cos[Pi/8] Log[-2 2^(1/4) Sin[Pi/8] "
+        "Sqrt[Log[x] + 1] + Sqrt[2] Sin[Pi/8]^2 + Log[x] + Sqrt[2] Cos[Pi/8]^2 + 1] + 2 2^(1/4) Sin[Pi/8] "
+        "ArcTan[2^(1/4) Cos[Pi/8]/(Sqrt[Log[x] + 1] - 2^(1/4) Sin[Pi/8])] + 2 2^(1/4) Sin[Pi/8] "
+        "ArcTan[2^(1/4) Cos[Pi/8]/(Sqrt[Log[x] + 1] + 2^(1/4) Sin[Pi/8])])/2, x] - "
+        "Sqrt[1 + Log[x]]/(x + x Log[x]^2)], 20, $Aborted] === 0", "False", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -215,6 +234,7 @@ int main(void) {
     TEST(test_euler_kernels_soundness);
     TEST(test_root_constant_log_atoms);
     TEST(test_root_constant_log_atoms_soundness);
+    TEST(test_constant_exp_atom_soundness);
 
     printf("All Simplify integrand-residual tests passed.\n");
     return 0;

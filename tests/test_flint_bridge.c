@@ -262,7 +262,12 @@ static void test_bail_out_of_scope(void) {
     check_gcd_null("x^n", "x");                /* symbolic exponent         */
     check_gcd_null("6", "4");                  /* pure numeric -> classical */
     check_gcd_null("2/3", "4/9");              /* pure rational             */
-    check_gcd_null("Sin[x]", "x");             /* transcendental head       */
+    /* A transcendental kernel beside its own variable is an independent
+     * generator (Sin[x^2] beside x sent Together to the classical gcd for
+     * 10 s); an algebraic one is not (Surd[x, 3]^3 is x). */
+    check_gcd_sym("Sin[x]", "x", "1");
+    check_gcd_sym("x Sin[x^2] + x^2", "x Sin[x^2]^2 + x^2 Sin[x^2]", "x^2 + x Sin[x^2]");
+    check_gcd_null("Surd[x, 3] x", "x");       /* algebraic head beside x   */
 }
 
 /* ------------------------------------------------------------------ */

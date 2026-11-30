@@ -3208,7 +3208,7 @@ static Expr* builtin_simplify_core(Expr* res) {
         } else if (polished) {
             expr_free(polished);
         }
-    } else if (SS_TIMED(SS_ALGFIELD_TOP, best, simp_algebraic_field_top(expr, ctx, opt_complexity)) != NULL) {
+    } else if (SS_TIMED(SS_ALGFIELD_TOP, best, simp_algebraic_field(expr, ctx, opt_complexity)) != NULL) {
         won_stage = SS_ALGFIELD_TOP;
         /* Algebraic-function-field fast path. A rational function of radicals
          * (any number, with parameters and nesting) gets its canonical form
@@ -3322,7 +3322,22 @@ static Expr* builtin_simplify_core(Expr* res) {
             }
         }
 
-        if (alg_top) {
+        /* The transcendental-atom decider (radrat.h) after the cheap stages, and
+         * only where they give no 0: TogetherExtension's or TrigRationalTop's
+         * nonzero form, or before the bottom-up search when both decline. */
+        Expr* atoms_zero = NULL;
+        if (alg_top && !(alg_top->type == EXPR_INTEGER && alg_top->data.integer == 0)) {
+            SS_RUN(SS_ATOMS_ZERO, atoms_zero, simp_algebraic_atoms_zero(expr, opt_complexity));
+            if (atoms_zero) {
+                expr_free(alg_top);
+                alg_top = NULL;
+                best = atoms_zero;
+                won_stage = SS_ATOMS_ZERO;
+            }
+        }
+        if (atoms_zero) {
+            /* proven 0 */
+        } else if (alg_top) {
             /* Use the algebraic collapse as the starting point.  Run
              * simp_bottomup on it to apply any further polish (rare for
              * already-canonical rational forms but harmless). */
@@ -3351,7 +3366,13 @@ static Expr* builtin_simplify_core(Expr* res) {
              * because every internal node fires a full simp_search). */
             Expr* tr;
             SS_RUN(SS_TRIG_RATIONAL, tr, simp_trig_rational(expr, ctx, opt_complexity));
-            if (tr) {
+            if (!(tr && tr->type == EXPR_INTEGER && tr->data.integer == 0))
+                SS_RUN(SS_ATOMS_ZERO, atoms_zero, simp_algebraic_atoms_zero(expr, opt_complexity));
+            if (atoms_zero) {
+                if (tr) expr_free(tr);
+                won_stage = SS_ATOMS_ZERO;
+                best = atoms_zero;
+            } else if (tr) {
                 won_stage = SS_TRIG_RATIONAL;
                 best = tr;
             } else {

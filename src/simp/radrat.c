@@ -795,9 +795,12 @@ static Expr* af_radical_field(const Expr* input, const Expr* complexity_func, co
  * over independent indeterminates holds at every specialisation, so the
  * rewrite is exact and a 0 is a proof; only relations among the atoms (none
  * for these residuals: they cancel coefficient by coefficient) go unseen. */
-typedef struct { Expr** key; Expr** sym; size_t n, cap; bool nonelem; /* two atoms of one special head */ } AfAtoms;
+typedef struct {
+    Expr** key; Expr** sym; size_t n, cap;
+    bool nonelem;   /* two atoms of one special head */
+    bool depexp;    /* two powers of one base with a shared exponent term */
+} AfAtoms;
 
-static int g_af_top = 0;   /* set by simp_algebraic_field_top for its own call only */
 
 static bool af_arith_head(const Expr* e) {
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
@@ -838,6 +841,65 @@ static bool af_elementary_atom(const Expr* e) {
     return false;
 }
 
+/* The term of an exponent without its numeric coefficient (2 x -> x). */
+static const Expr* af_exp_term_key(const Expr* t, Expr** owned) {
+    *owned = NULL;
+    if (head_is(t, SYM_Times) && t->data.function.arg_count >= 2 &&
+        expr_is_numeric_like(t->data.function.args[0])) {
+        size_t n = t->data.function.arg_count;
+        if (n == 2) return t->data.function.args[1];
+        Expr** a = malloc((n - 1) * sizeof(Expr*));
+        for (size_t i = 1; i < n; i++) a[i - 1] = expr_copy(t->data.function.args[i]);
+        *owned = expr_new_function(expr_new_symbol(SYM_Times), a, n - 1);
+        free(a);
+        return *owned;
+    }
+    return t;
+}
+
+static bool af_exp_term_in(const Expr* key, const Expr* u) {
+    size_t n = head_is(u, SYM_Plus) ? u->data.function.arg_count : 1;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* t = head_is(u, SYM_Plus) ? u->data.function.args[i] : u;
+        if (expr_is_numeric_like(t)) continue;
+        Expr* own; const Expr* k = af_exp_term_key(t, &own);
+        bool eq = expr_eq((Expr*)k, (Expr*)key);
+        if (own) expr_free(own);
+        if (eq) return true;
+    }
+    return false;
+}
+
+/* Are b^u and b^v multiplicatively dependent through a shared exponent term
+ * (E^(x + x^2) = E^x E^(x^2), E^(3 x) = (E^x)^3)? The structure theorem gives
+ * independence only for exponentials whose exponents are Q-linearly
+ * independent; over dependent ones as free indeterminates the zero is never
+ * visible, and the field over four of them beside two radicals ran 5 s to a
+ * decline where the trig-rational stage decides the residual in 2 ms
+ * (benchmark 267: E^x beside E^(3 x) went from 0.06 s to a 10 s timeout). */
+static bool af_exp_dependent(const Expr* a, const Expr* b) {
+    if (!head_is(a, SYM_Power) || !head_is(b, SYM_Power) ||
+        a->data.function.arg_count != 2 || b->data.function.arg_count != 2) return false;
+    if (!expr_eq(a->data.function.args[0], b->data.function.args[0])) return false;
+    const Expr* u = a->data.function.args[1];
+    const Expr* v = b->data.function.args[1];
+    /* Algebraic exponents can be one function spelled two ways, which no term
+     * comparison sees: E^((1 + x)^(1/3) (2 - x + x^2)^(1/3)) beside
+     * E^(2 + x + x^3)^(1/3) (Mathilda's answers in benchmark 267, where the
+     * decider spent 1.3 s per residual to decline). */
+    if (af_has_symbolic_radical(u) && af_has_symbolic_radical(v)) return true;
+    size_t n = head_is(u, SYM_Plus) ? u->data.function.arg_count : 1;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* t = head_is(u, SYM_Plus) ? u->data.function.args[i] : u;
+        if (expr_is_numeric_like(t)) continue;
+        Expr* own; const Expr* k = af_exp_term_key(t, &own);
+        bool hit = af_exp_term_in(k, v);
+        if (own) expr_free(own);
+        if (hit) return true;
+    }
+    return false;
+}
+
 static Expr* af_abstract(const Expr* e, AfAtoms* A) {
     if (e->type != EXPR_FUNCTION || head_is(e, SYM_Root)) return expr_copy((Expr*)e);
     if (!af_arith_head(e)) {
@@ -854,6 +916,8 @@ static Expr* af_abstract(const Expr* e, AfAtoms* A) {
                     A->nonelem = true;
                     break;
                 }
+        for (size_t i = 0; i < A->n && !A->depexp; i++)
+            if (af_exp_dependent(A->key[i], e)) A->depexp = true;
         char nm[40];
         snprintf(nm, sizeof nm, "Simplify`Private`afatom%zu", A->n + 1);
         A->key[A->n] = expr_copy((Expr*)e);
@@ -902,7 +966,7 @@ static bool af_atom_in_radicand(const Expr* e, const AfAtoms* A) {
  * field rewrote as Sqrt[1/nu] Sqrt[nu]), and the residual classes this serves
  * need only the zero. */
 static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexity_func) {
-    AfAtoms A = { NULL, NULL, 0, 0, false };
+    AfAtoms A = { NULL, NULL, 0, 0, false, false };
     Expr* ab = af_abstract(input, &A);
     Expr* r = NULL;
     /* The atoms only as parameters of the coefficient field: an atom inside a
@@ -911,7 +975,7 @@ static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexi
      * constants the engines then ran past 40 s on residuals the trig-rational
      * stage decides in 3 s.  The residuals this serves (a Log multiplying
      * radical terms) cancel coefficient by coefficient in the same field. */
-    if (A.n > 0 && !A.nonelem && af_has_symbolic_radical(ab) && rr_leaves(ab) <= AF_MAX_LEAVES
+    if (A.n > 0 && !A.nonelem && !A.depexp && af_has_symbolic_radical(ab) && rr_leaves(ab) <= AF_MAX_LEAVES
         && !af_atom_in_radicand(ab, &A)) {
         /* the radical field, then the generator engine (which takes the Root
          * constants the radical field declines) */
@@ -928,8 +992,6 @@ static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexi
 Expr* simp_algebraic_field(const Expr* input,
                            const AssumeCtx* ctx,
                            const Expr* complexity_func) {
-    bool top = g_af_top != 0;   /* this call only: nested Simplify calls are not the top */
-    g_af_top = 0;
     if (!input || input->type != EXPR_FUNCTION) return NULL;
     if (!af_has_symbolic_radical(input)) return NULL;
     if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
@@ -972,14 +1034,6 @@ Expr* simp_algebraic_field(const Expr* input,
         r = af_canonical(input, complexity_func);
         if (r && score_with_func(r, complexity_func) >= s_in) { expr_free(r); r = NULL; }
     }
-    /* the abstracted decision only at the top level: on the sub-nodes of the
-     * bottom-up search it repeats its cost at every node (3.4 s -> 40 s on a
-     * cbrt residual), and a sub-node's zero is found by the top-level call */
-    if (!r && !rf_took && top) {
-        r = af_radical_field_abstracted(input, complexity_func);
-        if (r && score_with_func(r, complexity_func) >= s_in) { expr_free(r); r = NULL; }
-    }
-
     /* Trigonometric atoms are algebraically dependent (Sin^2 + Cos^2 = 1), so
      * as independent parameters they can hide a radicand: Bronstein writes
      * Sqrt[3 + Sin[x]] as Sqrt[(Cos[x] + I Sin[x]) (...)/2]. Over E^(I x)
@@ -1088,10 +1142,17 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
     return best;
 }
 
-Expr* simp_algebraic_field_top(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func) {
-    int saved = g_af_top;
-    g_af_top = 1;
-    Expr* r = simp_algebraic_field(input, ctx, complexity_func);
-    g_af_top = saved;
-    return r;
+/* Simplify's top level only: does the input vanish over the radical function field
+ * with its transcendental atoms as indeterminates (af_radical_field_abstracted)?
+ * 0, or NULL.  Not on the sub-nodes of the bottom-up search, where it would repeat
+ * its cost at every node (3.4 s -> 40 s on a cbrt residual) and a sub-node's zero is
+ * found by the top-level call; and not before the cheaper stages of the core chain:
+ * on residuals TogetherExtension or TrigRationalTop prove 0 in milliseconds it spent
+ * up to seconds to decline (benchmark 267: x (-3 + 2 x)^(1/4) Log[1 + 3 x], 2 ms ->
+ * 1.3 s), so simp_builtins.c asks it only where those stages give no 0. */
+Expr* simp_algebraic_atoms_zero(const Expr* input, const Expr* complexity_func) {
+    if (!input || input->type != EXPR_FUNCTION) return NULL;
+    if (!af_has_symbolic_radical(input)) return NULL;
+    if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
+    return af_radical_field_abstracted(input, complexity_func);
 }

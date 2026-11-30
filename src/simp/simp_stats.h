@@ -36,6 +36,7 @@
     X(SS_ALGFIELD_TOP,    "AlgebraicFieldTop")                 \
     X(SS_TOGETHER_EXT,    "TogetherExtension")                 \
     X(SS_TRIG_RATIONAL,   "TrigRationalTop")                   \
+    X(SS_ATOMS_ZERO,      "AlgebraicAtomsZero")                \
     X(SS_BOTTOMUP_TOP,    "BottomUpTop")                       \
     X(SS_POST,            "PostPasses")                        \
     X(SS_DISPATCH,        "Dispatch")                          \
