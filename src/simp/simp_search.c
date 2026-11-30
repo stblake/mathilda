@@ -1310,6 +1310,23 @@ static Expr* simp_pipeline_logexp(const Expr* input,
         if (pe) expr_free(pe);
     }
 
+    /* Log content candidate (simp_log.h): Log[2 + 2 x] -> Log[2] + Log[1 + x],
+     * Log[Sqrt[u]] -> Log[u]/2, kept on a score win -- the Logs of one argument
+     * written two ways cancel only once both are over their content. */
+    {
+        Expr* lc = simp_log_expand_content(best);
+        if (lc) {
+            /* x Log[3] + x Log[1 + x] - x Log[3 + 3 x] cancels only once the
+             * expanded Log is distributed back over its coefficient */
+            Expr* le = traced_call_unary("Expand", lc);
+            Expr* lt = traced_call_unary("Together", lc);
+            update_best(&best, &bs, lc, complexity_func);
+            if (le) { update_best(&best, &bs, le, complexity_func); expr_free(le); }
+            if (lt) { update_best(&best, &bs, lt, complexity_func); expr_free(lt); }
+            expr_free(lc);
+        }
+    }
+
     /* Standard cleanup. */
     Expr* tg = traced_call_unary("Together", best);
     if (tg) update_best(&best, &bs, tg, complexity_func);
@@ -2229,6 +2246,20 @@ Expr* simp_search(const Expr* original_input, const AssumeCtx* ctx,
             expr_free(alt);
         }
     }
+    /* Log content seed (simp_log.h), score-gated like any other candidate. */
+    if (contains_log(input)) {
+        Expr* lc = simp_log_expand_content(best);
+        if (lc) {
+            size_t s_lc = score_with_func(lc, complexity_func);
+            if (s_lc < best_score) {
+                expr_free(best);
+                best = expr_copy(lc);
+                best_score = s_lc;
+            }
+            cs_add_or_free(&seeds, lc);
+        }
+    }
+
 
     /* Roundtrip seed. Score-gate the seed propagation: TrigRoundtrip
      * runs Together inside, which on pure-real Sinh/Cosh exp forms can

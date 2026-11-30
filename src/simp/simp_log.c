@@ -306,6 +306,156 @@ static Expr* pass_a_decompose(const Expr* e) {
 }
 
 /* ----------------------------------------------------------------------- */
+/* Content expansion (simp_log_expand_content)                             */
+/* ----------------------------------------------------------------------- */
+
+static bool has_log(const Expr* e);
+
+/* The rational coefficient of one term (1 for a term without one); false for an
+ * inexact or complex coefficient.  Fills num/den (init'd, den > 0, sign in num). */
+static bool term_rational_coeff(const Expr* t, mpz_t num, mpz_t den) {
+    const Expr* c = t;
+    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+        t->data.function.head->data.symbol.name == SYM_Times && t->data.function.arg_count > 0)
+        c = t->data.function.args[0];
+    mpz_init(num); mpz_init_set_ui(den, 1);
+    if (expr_is_integer_like(c)) { expr_to_mpz(c, num); return true; }
+    if (c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL &&
+        c->data.function.head->data.symbol.name == SYM_Rational && c->data.function.arg_count == 2 &&
+        expr_is_integer_like(c->data.function.args[0]) && expr_is_integer_like(c->data.function.args[1])) {
+        expr_to_mpz(c->data.function.args[0], num);
+        expr_to_mpz(c->data.function.args[1], den);
+        return true;
+    }
+    if (c->type == EXPR_REAL || (c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL &&
+                                 c->data.function.head->data.symbol.name == SYM_Complex)) {
+        mpz_clear(num); mpz_clear(den);
+        return false;
+    }
+    mpz_set_ui(num, 1);           /* a term with no numeric factor */
+    return true;
+}
+
+/* The positive rational content c != 1 of a sum or product u, as an Expr, with u/c
+ * in *rest (both owned, evaluated); NULL when there is none.  A product contributes
+ * the absolute value of its numeric factor (Log[-2 u] = Log[2] + Log[-u]); a sum the
+ * gcd of its numerators over the lcm of its denominators, divided out term by term
+ * so the sum keeps its shape. */
+static Expr* positive_content(const Expr* u, Expr** rest) {
+    if (u->type != EXPR_FUNCTION || u->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = u->data.function.head->data.symbol.name;
+    size_t n = u->data.function.arg_count;
+    if (h != SYM_Plus && h != SYM_Times) return NULL;
+    mpz_t g, l;
+    mpz_init_set_ui(g, 0); mpz_init_set_ui(l, 1);
+    size_t nterms = h == SYM_Plus ? n : 1;
+    bool ok = true;
+    for (size_t i = 0; i < nterms && ok; i++) {
+        mpz_t num, den;
+        if (!term_rational_coeff(h == SYM_Plus ? u->data.function.args[i] : u, num, den)) { ok = false; break; }
+        mpz_abs(num, num);
+        mpz_gcd(g, g, num);
+        mpz_lcm(l, l, den);
+        mpz_clear(num); mpz_clear(den);
+    }
+    Expr* c = NULL;
+    if (ok && mpz_sgn(g) > 0 && !(mpz_cmp_ui(g, 1) == 0 && mpz_cmp_ui(l, 1) == 0)) {
+        Expr* cn = expr_new_bigint_from_mpz(g);
+        Expr* cd = expr_new_bigint_from_mpz(l);
+        c = eval_take(make_call2("Times", cn, make_call2("Power", cd, expr_new_integer(-1))));
+        Expr* inv = eval_take(make_call2("Power", expr_copy(c), expr_new_integer(-1)));
+        if (h == SYM_Plus) {
+            Expr** a = (Expr**)malloc(sizeof(Expr*) * n);
+            for (size_t i = 0; i < n; i++)
+                a[i] = eval_take(make_call2("Times", expr_copy(inv), expr_copy(u->data.function.args[i])));
+            *rest = eval_take(expr_new_function(expr_new_symbol(SYM_Plus), a, n));
+            free(a);
+        } else {
+            *rest = eval_take(make_call2("Times", expr_copy(inv), expr_copy((Expr*)u)));
+        }
+        expr_free(inv);
+    }
+    mpz_clear(g); mpz_clear(l);
+    return c;
+}
+
+/* One Log[u] -> its content expansion, or NULL:
+ *   Log[c w] = Log[c] + Log[w]   for the positive rational content c of u
+ *   Log[w^p] = p Log[w]          for rational -1 < p <= 1
+ * Both hold for every complex w != 0 on the principal branch: Arg(c w) = Arg(w) for
+ * c > 0, and p Arg(w) lies in (-Pi, Pi] when -1 < p <= 1 (p = -1 fails on the negative
+ * axis, |p| > 1 off it).  Log[c] is then prime-decomposed by Pass A. */
+static Expr* expand_one_log(const Expr* lg) {
+    if (!is_log1(lg)) return NULL;
+    const Expr* u = lg->data.function.args[0];
+    Expr* rest = NULL;
+    Expr* c = positive_content(u, &rest);
+    if (c) {
+        Expr* lw = eval_take(make_call1("Log", rest));
+        Expr* lw2 = expand_one_log(lw);
+        if (lw2) { expr_free(lw); lw = lw2; }
+        return eval_take(make_call2("Plus", make_call1("Log", c), lw));
+    }
+    if (u->type == EXPR_FUNCTION && u->data.function.head->type == EXPR_SYMBOL &&
+        u->data.function.head->data.symbol.name == SYM_Power && u->data.function.arg_count == 2) {
+        const Expr* p = u->data.function.args[1];
+        mpz_t num, den;
+        bool rat = false;
+        if (p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL &&
+            p->data.function.head->data.symbol.name == SYM_Rational && p->data.function.arg_count == 2 &&
+            expr_is_integer_like(p->data.function.args[0]) && expr_is_integer_like(p->data.function.args[1])) {
+            mpz_init(num); mpz_init(den);
+            expr_to_mpz(p->data.function.args[0], num);
+            expr_to_mpz(p->data.function.args[1], den);
+            /* -1 < num/den <= 1, den > 0 (a Rational is never an integer) */
+            mpz_t an; mpz_init(an); mpz_abs(an, num);
+            rat = mpz_cmp(an, den) < 0;
+            mpz_clear(an); mpz_clear(num); mpz_clear(den);
+        }
+        if (rat) {
+            Expr* lw = eval_take(make_call1("Log", expr_copy(u->data.function.args[0])));
+            Expr* lw2 = expand_one_log(lw);
+            if (lw2) { expr_free(lw); lw = lw2; }
+            return eval_take(make_call2("Times", expr_copy((Expr*)p), lw));
+        }
+    }
+    return NULL;
+}
+
+static Expr* expand_content_walk(const Expr* e, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+    bool any = false;
+    for (size_t i = 0; i < n; i++) a[i] = expand_content_walk(e->data.function.args[i], &any);
+    Expr* cur;
+    if (any) {
+        cur = eval_take(expr_new_function(expr_copy(e->data.function.head), a, n));  /* adopts a[i] */
+        *changed = true;
+    } else {
+        for (size_t i = 0; i < n; i++) expr_free(a[i]);
+        cur = expr_copy((Expr*)e);
+    }
+    free(a);
+    Expr* x = expand_one_log(cur);
+    if (x) { expr_free(cur); *changed = true; return x; }
+    return cur;
+}
+
+Expr* simp_log_expand_content(const Expr* e) {
+    if (!e || !has_log(e)) return NULL;
+    bool changed = false;
+    Expr* r = expand_content_walk(e, &changed);
+    if (!changed || expr_eq(r, e)) { expr_free(r); return NULL; }
+    /* Log[c] prime-decomposed too, kept only when that is smaller: Log[6 x] - Log[x]
+     * is Log[6] (not Log[2] + Log[3]), Log[2] + Log[3] - Log[6 x] + Log[x] needs it */
+    Expr* a = pass_a_decompose(r);
+    if (a && simp_default_complexity(a) < simp_default_complexity(r)) { expr_free(r); r = a; }
+    else if (a) expr_free(a);
+    return r;
+}
+
+/* ----------------------------------------------------------------------- */
 /* Pass B: linear-combination-of-logs fuser                                */
 /* ----------------------------------------------------------------------- */
 

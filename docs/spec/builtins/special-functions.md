@@ -865,8 +865,13 @@ and the f/g asymptotic series for |z| > 45. Accuracy vs mpmath: median 0.3 ulp, 
   `N[SinIntegral[2], 50] = 1.6054129768026948485767201481985889408485834223285`.
 - Complex arguments are fully accurate, e.g. `SinIntegral[2.5 + I] = 1.99549 +
   0.222995 I`, and `SinIntegral[3. I] = 4.97344 I` (= I Shi(3)).
-- Derivative: `D[SinIntegral[z], z] = Sinc[z]` (chain rule applies, e.g.
-  `D[SinIntegral[x^2], x] = 2 x Sinc[x^2]`).
+- Derivative: `D[SinIntegral[z], z] = Sin[z]/z`, the reference's form (chain rule
+  applies, e.g. `D[SinIntegral[x^2], x] = (2 Sin[x^2])/x`). Until v0.6924 it was
+  written `Sinc[z]`, the same function but a kernel of its own, so `D[F, x] - f` of
+  every antiderivative with a `SinIntegral` term left `Sinc[x] - Sin[x]/x` behind.
+  `Simplify` also writes `Sinc[z]` onto `Sin[z]/z` when the expression holds `Sin`,
+  `Csc`, `Tan` or `Cot` of the same `z` (`Simplify[Sinc[x] - Sin[x]/x] = 0`), and
+  keeps the name otherwise (`Simplify[Sinc[x] + Cos[x]] = Cos[x] + Sinc[x]`).
 - Series: Taylor at the origin (`Series[SinIntegral[x], {x, 0, 7}] =
   x - x^3/18 + x^5/600 - x^7/35280 + O[x]^8`) and the trig-prefactored asymptotic
   expansion at Infinity (`Normal[Series[SinIntegral[x], {x, Infinity, 3}]] =

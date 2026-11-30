@@ -393,6 +393,103 @@ static TRBind* tr_bindings_add(TRBindings* b,
 /* restored at back-substitution.                                          */
 /* ----------------------------------------------------------------------- */
 
+/* Raw (unevaluated) a + b, and the evaluated Plus of n owned terms. */
+static Expr* tr_raw_plus2(Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a, b }, 2);
+}
+
+static Expr* evaluate_and_free_plus(Expr** terms, size_t n) {
+    Expr* p = expr_new_function(expr_new_symbol(SYM_Plus), terms, n);
+    Expr* r = evaluate(p);
+    expr_free(p);
+    return r;
+}
+
+/* The arguments u of the circular (is_hyp false) or hyperbolic functions in e,
+ * deduplicated, into us[0..*nu) (borrowed; at most cap).  Only the kernels of the
+ * rational function count -- those reached through Plus, Times and Power: a
+ * Cosh[x] inside Log[...] is part of an opaque atom, and rewriting E^(-x) beside
+ * it into Cosh[x] - Sinh[x] would only split one kernel into two spellings
+ * (Log[2 - Cosh[x] + Sinh[x]]/E^x beside Log[2 - E^(-x)] stopped cancelling). */
+static void tr_collect_trig_args(const Expr* e, bool is_hyp, const Expr** us, size_t* nu, size_t cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
+        const char* n = h->data.symbol.name;
+        bool circ = n == SYM_Sin || n == SYM_Cos || n == SYM_Tan || n == SYM_Cot || n == SYM_Sec || n == SYM_Csc;
+        bool hyp = n == SYM_Sinh || n == SYM_Cosh || n == SYM_Tanh || n == SYM_Coth || n == SYM_Sech || n == SYM_Csch;
+        if (is_hyp ? hyp : circ) {
+            const Expr* u = e->data.function.args[0];
+            for (size_t i = 0; i < *nu; i++) if (expr_eq(us[i], u)) return;
+            if (*nu < cap) us[(*nu)++] = u;
+            return;
+        }
+    }
+    if (h->type != EXPR_SYMBOL || (h->data.symbol.name != SYM_Plus &&
+        h->data.symbol.name != SYM_Times && h->data.symbol.name != SYM_Power)) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        tr_collect_trig_args(e->data.function.args[i], is_hyp, us, nu, cap);
+}
+
+/* t / (unit u) as a machine integer k != 0, or 0 when it is not one (unit = I for
+ * the circular case, 1 for the hyperbolic one). */
+static int64_t tr_multiple_of(const Expr* t, const Expr* u, bool is_hyp) {
+    Expr* d = is_hyp ? expr_copy((Expr*)u)
+                     : expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Complex),
+                                          (Expr*[]){ tr_int(0), tr_int(1) }, 2), expr_copy((Expr*)u) }, 2);
+    Expr* q = tr_times(expr_copy((Expr*)t), tr_pow(d, tr_int(-1)));
+    int64_t k = (q && q->type == EXPR_INTEGER && q->data.integer != 0 &&
+                 q->data.integer > -1000 && q->data.integer < 1000) ? q->data.integer : 0;
+    if (q) expr_free(q);
+    return k;
+}
+
+/* E^a -> E^v (Cos[u] + I Sin[u])^k (or (Cosh[u] + Sinh[u])^k) when a = k I u + v
+ * (k u + v) for a u whose circular (hyperbolic) functions occur in the input `avoid`;
+ * NULL otherwise.  Raw, unevaluated (the evaluator would fold it back to E^a). */
+#define TR_EULER_MAX_ARGS 8
+static Expr* tr_euler_rewrite(const Expr* a, const Expr* avoid) {
+    for (int hyp = 0; hyp < 2; hyp++) {
+        const Expr* us[TR_EULER_MAX_ARGS];
+        size_t nu = 0;
+        tr_collect_trig_args(avoid, hyp == 1, us, &nu, TR_EULER_MAX_ARGS);
+        for (size_t i = 0; i < nu; i++) {
+            const Expr* u = us[i];
+            bool is_plus = a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL &&
+                           a->data.function.head->data.symbol.name == SYM_Plus;
+            size_t nt = is_plus ? a->data.function.arg_count : 1;
+            int64_t k = 0;
+            size_t hit = nt;
+            for (size_t j = 0; j < nt && hit == nt; j++) {
+                const Expr* t = is_plus ? a->data.function.args[j] : a;
+                if ((k = tr_multiple_of(t, u, hyp == 1)) != 0) hit = j;
+            }
+            if (hit == nt) continue;
+            Expr* kern = hyp
+                ? tr_raw_plus2(expr_new_function(expr_new_symbol(SYM_Cosh), (Expr*[]){ expr_copy((Expr*)u) }, 1),
+                               expr_new_function(expr_new_symbol(SYM_Sinh), (Expr*[]){ expr_copy((Expr*)u) }, 1))
+                : tr_raw_plus2(expr_new_function(expr_new_symbol(SYM_Cos), (Expr*[]){ expr_copy((Expr*)u) }, 1),
+                               tr_raw_times(expr_new_function(expr_new_symbol(SYM_Complex),
+                                                (Expr*[]){ tr_int(0), tr_int(1) }, 2),
+                                            expr_new_function(expr_new_symbol(SYM_Sin),
+                                                (Expr*[]){ expr_copy((Expr*)u) }, 1)));
+            Expr* pw = tr_raw_pow(kern, tr_int(k));
+            if (nt == 1) return pw;
+            /* the other terms of the exponent stay as E^v (they may hold another
+             * multiple, handled when the walk meets E^v) */
+            Expr** rest = (Expr**)malloc(sizeof(Expr*) * nt);
+            size_t m = 0;
+            for (size_t j = 0; j < nt; j++) if (j != hit) rest[m++] = expr_copy(a->data.function.args[j]);
+            Expr* v = evaluate_and_free_plus(rest, m);
+            free(rest);
+            Expr* ev = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_new_symbol(SYM_E), v }, 2);
+            return tr_raw_times(ev, pw);
+        }
+    }
+    return NULL;
+}
+
 static Expr* tr_walk_subst(const Expr* e, TRBindings* b, int* counter,
                            const Expr* avoid, bool* over_budget) {
     if (!e || *over_budget) return e ? expr_copy((Expr*)e) : NULL;
@@ -545,6 +642,14 @@ static Expr* tr_walk_subst(const Expr* e, TRBindings* b, int* counter,
             Expr* sn = expr_new_function(expr_new_symbol(SYM_Sinh),
                                          (Expr*[]){expr_copy((Expr*)x)}, 1);
             rewritten = tr_raw_pow(sn, tr_int(-1));
+        } else if (hs == SYM_Sinc) {
+            /* Sinc[z] = Sin[z]/z: the same function away from its removable
+             * singularity at z = 0, so a rational identity in Sin/Cos holds for
+             * it too.  Left opaque, D[SinIntegral[z]]-style residuals such as
+             * Sinc[x] - Sin[x]/x were two independent kernels and never 0. */
+            Expr* sn = expr_new_function(expr_new_symbol(SYM_Sin),
+                                         (Expr*[]){expr_copy((Expr*)x)}, 1);
+            rewritten = tr_raw_times(sn, tr_raw_pow(expr_copy((Expr*)x), tr_int(-1)));
         }
         if (rewritten) {
             Expr* r = tr_walk_subst(rewritten, b, counter, avoid, over_budget);
@@ -568,6 +673,22 @@ static Expr* tr_walk_subst(const Expr* e, TRBindings* b, int* counter,
         }
         bool want_s = (hs == SYM_Sin || hs == SYM_Sinh);
         return expr_new_symbol(want_s ? it->s_name : it->c_name);
+    }
+
+    /* E^(k I u + v) beside circular functions of u, E^(k u + v) beside hyperbolic
+     * ones: Euler's formula, E^(I u) = Cos[u] + I Sin[u] and E^u = Cosh[u] + Sinh[u],
+     * an identity everywhere.  Left opaque, E^(-2 I x) was a kernel independent of
+     * Cos[x] and Sin[x], and D of every answer that mixes the two spellings (PolyLog
+     * antiderivatives of x^n Tan[x], E^(-2 x) beside Cosh[x]) kept a non-zero
+     * rational form that the first-winner chain then returned. */
+    if (hs == SYM_Power && n == 2 && e->data.function.args[0]->type == EXPR_SYMBOL &&
+        e->data.function.args[0]->data.symbol.name == SYM_E) {
+        Expr* rw = tr_euler_rewrite(e->data.function.args[1], avoid);
+        if (rw) {
+            Expr* r = tr_walk_subst(rw, b, counter, avoid, over_budget);
+            expr_free(rw);
+            return r;
+        }
     }
 
     /* Everything else: opaque atom. Store the original subtree, return a

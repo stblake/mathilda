@@ -1,0 +1,184 @@
+/* Simplify[D[F, x] - f] on the residuals of correct antiderivatives: the classes the
+ * Simplify testbed (benchmark 267, tools/simplify_testbed/) found and fixed, each
+ * pinned by its smallest reproducer -- and, beside it, a soundness sibling: a wrong
+ * antiderivative of the same shape, which must NOT simplify to 0.
+ *
+ * Every reproducer is a real answer from benchmarks 256-266 (the source system is
+ * named), reduced to the form its class needs. */
+
+#include "eval.h"
+#include "parse.h"
+#include "expr.h"
+#include "symtab.h"
+#include "core.h"
+#include "print.h"
+#include "test_utils.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Simplify[input] is exactly 0. */
+static void assert_simplifies_to_zero(const char* input) {
+    char buf[8192];
+    snprintf(buf, sizeof buf, "Simplify[%s]", input);
+    assert_eval_eq(buf, "0", 0);
+}
+
+/* Simplify[input] is NOT 0 (a wrong antiderivative's residual). */
+static void assert_not_zero(const char* input) {
+    char buf[8192];
+    snprintf(buf, sizeof buf, "Simplify[%s] === 0", input);
+    assert_eval_eq(buf, "False", 0);
+}
+
+/* ---- RootSum: a body rational in the root over non-rational coefficients ----------
+ * D of a RootSum log part over a radical of x is RootSum[p, R(#, Sqrt[3 + x]) &]; its
+ * value is the trace of R over the coefficient field.  The structural gate refused any
+ * non-arithmetic coefficient (Sqrt[3 + x]), so the RootSum stayed unevaluated. */
+void test_rootsum_radical_coefficients(void) {
+    /* Mathilda's own answer, benchmark 257 */
+    assert_simplifies_to_zero(
+        "D[(69*Sqrt[3 + x] + 14*x*Sqrt[3 + x])/(21 + 7*x) + RootSum[1/175616 - (107*#1^2)/686 + #1^4 &, "
+        "Log[(605 - 62276*Sqrt[3 + x]*#1 + 395136*Sqrt[3 + x]*#1^3)/605]*#1 &], x] - "
+        "x^3/((3 + x)^(3/2)*(-1 - 2*x + x^2))");
+    /* the trace itself: RootSum[#^3 - 2, # s/(1 + # s)] = 6 s^3/(1 + 2 s^3), s = Sqrt[x] */
+    assert_simplifies_to_zero("RootSum[#^3 - 2 &, # Sqrt[x]/(1 + # Sqrt[x]) &] - 6 x^(3/2)/(1 + 2 x^(3/2))");
+    /* Mathilda's answer, benchmark 265: the trace over Q(E^x, Sqrt[1 + E^(2 x)]) is taken
+     * over independent symbols for the kernels (over the kernels themselves the trace alone ran past 20 s) */
+    assert_simplifies_to_zero(
+        "D[RootSum[9/64 + #1^2/4 + #1^4 &, Log[(-3*Sqrt[1 + (E^x)^2] + 2*#1 - 5*E^x*#1 - 16*#1^3 "
+        "- 8*E^x*#1^3)/(6*E^x)]*#1 &]/2, x] - (E^x*(1 + E^x))/(Sqrt[1 + E^(2*x)]*(1 + 2*E^(2*x)))");
+    /* a Log body is still not arithmetic in the root: left alone */
+    assert_eval_eq("Head[RootSum[#^3 - 2 &, Log[Sqrt[x] - #] &]]", "RootSum", 0);
+}
+
+void test_rootsum_soundness(void) {
+    /* the same answer with the rational part's coefficient 69 -> 70: wrong */
+    assert_not_zero(
+        "D[(70*Sqrt[3 + x] + 14*x*Sqrt[3 + x])/(21 + 7*x) + RootSum[1/175616 - (107*#1^2)/686 + #1^4 &, "
+        "Log[(605 - 62276*Sqrt[3 + x]*#1 + 395136*Sqrt[3 + x]*#1^3)/605]*#1 &], x] - "
+        "x^3/((3 + x)^(3/2)*(-1 - 2*x + x^2))");
+}
+
+/* ---- 2F1(a, b; b + 1; z): the reducible family ------------------------------------
+ * F(a + 1, b; b + 1) = (b (1 - z)^(-a) - (b - a) F(a, b; b + 1))/a.  sympy writes
+ * Integrate[x^m (u + v x^n)^p, x] in this family; D of it gives the a + 1 neighbour. */
+void test_f21_reducible(void) {
+    /* sympy's answer, benchmark 256 */
+    assert_simplifies_to_zero(
+        "D[(2^(1/3)*x^2*Gamma[2/5]*HypergeometricPFQ[{2/5, 2/3}, {7/5}, (x^5*Exp[I*Pi])/2])/(10*Gamma[7/5]), x]"
+        " - x/(2 + x^5)^(2/3)");
+    /* the recurrence itself, both orders of the upper parameters */
+    assert_simplifies_to_zero(
+        "Hypergeometric2F1[5/3, 7/5, 12/5, z] - (7/5 (1 - z)^(-2/3) - (7/5 - 2/3) Hypergeometric2F1[2/3, 7/5, 12/5, z])/(2/3)");
+    assert_simplifies_to_zero(
+        "Hypergeometric2F1[b, 1 + a, 1 + b, z] - (b (1 - z)^(-a) - (b - a) Hypergeometric2F1[a, b, 1 + b, z])/a");
+    /* two steps */
+    assert_simplifies_to_zero(
+        "Hypergeometric2F1[2 + a, b, 1 + b, z] - ((b (1 - z)^(-1 - a) - (b - 1 - a) "
+        "((b (1 - z)^(-a) - (b - a) Hypergeometric2F1[a, b, 1 + b, z])/a))/(1 + a))");
+}
+
+void test_f21_soundness(void) {
+    /* not reducible: c - b = 2 */
+    assert_not_zero("Hypergeometric2F1[5/3, 7/5, 17/5, z] - Hypergeometric2F1[2/3, 7/5, 17/5, z]");
+    /* reducible family, wrong coefficient */
+    assert_not_zero(
+        "Hypergeometric2F1[5/3, 7/5, 12/5, z] - (7/5 (1 - z)^(-2/3) - Hypergeometric2F1[2/3, 7/5, 12/5, z])/(2/3)");
+}
+
+/* ---- SinIntegral and Sinc ---------------------------------------------------------- */
+void test_sinintegral_sinc(void) {
+    assert_eval_eq("D[SinIntegral[x], x]", "Sin[x]/x", 0);
+    /* Mathilda's answer, benchmark 264 */
+    assert_simplifies_to_zero(
+        "D[Log[E^(2*x) + x] + SinIntegral[x], x] - (x + 2*E^(2*x)*x + E^(2*x)*Sin[x] + x*Sin[x])/(x*(E^(2*x) + x))");
+    assert_simplifies_to_zero("Sinc[x] - Sin[x]/x");
+    assert_simplifies_to_zero("x Sinc[x] - Sin[x]");
+    /* Sinc keeps its name where nothing cancels */
+    assert_eval_eq("Simplify[Sinc[x]]", "Sinc[x]", 0);
+    assert_eval_eq("Simplify[Sinc[x] + Cos[x]]", "Cos[x] + Sinc[x]", 0);
+    assert_not_zero("Sinc[2 x] - Sin[x]/x");
+}
+
+/* ---- Log over its content ------------------------------------------------------------
+ * Log[c w] = Log[c] + Log[w] (c > 0) and Log[w^p] = p Log[w] (-1 < p <= 1) hold on the
+ * principal branch for every complex w, so a Log written over its content and the same
+ * Log written whole must cancel. */
+void test_log_content(void) {
+    /* Maxima's answer, benchmark 263 */
+    assert_simplifies_to_zero(
+        "D[2*Log[x + 1]*Log[3*x + 3] - 2*(Log[x + 1]*Log[3*x + 3] - (Log[x + 1]^2 + 2*Log[3]*Log[x + 1])/2), x]"
+        " - (2*Log[3 + 3*x])/(1 + x)");
+    /* Mathilda's answer, benchmark 264: D[ExpIntegralEi[3 Log[Sqrt[x]]]] holds 1/Log[Sqrt[x]] */
+    assert_simplifies_to_zero(
+        "D[-(E^(2*x^2)*x*Sqrt[1 + x^3]) + ExpIntegralEi[3*Log[Sqrt[x]]], x] - ((-3*E^(2*x^2)*x^3)/(2*Sqrt[1 + x^3])"
+        " - E^(2*x^2)*Sqrt[1 + x^3] - 4*E^(2*x^2)*x^2*Sqrt[1 + x^3] + Sqrt[x]/Log[x])");
+    assert_simplifies_to_zero("Log[2] + Log[1 + x] - Log[2 + 2 x]");
+    assert_simplifies_to_zero("x Log[3] + x Log[1 + x] - x Log[3 + 3 x]");
+    assert_simplifies_to_zero("1/Log[Sqrt[x]] - 2/Log[x]");
+    assert_simplifies_to_zero("Log[-2 x] - Log[2] - Log[-x]");
+    /* the vocabulary stays where nothing cancels */
+    assert_eval_eq("Simplify[Log[2 + 2 x]]", "Log[2 + 2 x]", 0);
+    assert_eval_eq("Simplify[Log[Sqrt[x]]]", "Log[Sqrt[x]]", 0);
+    assert_eval_eq("Simplify[Log[6 x] - Log[x]]", "Log[6]", 0);
+}
+
+void test_log_content_soundness(void) {
+    /* exponents outside (-1, 1]: false on part of the plane */
+    assert_not_zero("Log[x^2] - 2 Log[x]");
+    assert_not_zero("Log[1/x] + Log[x]");
+    assert_not_zero("Log[x^(3/2)] - 3/2 Log[x]");
+    /* only the positive content comes out: Log[-2 - 2 x] = Log[2] + Log[-1 - x] */
+    assert_not_zero("Log[-2 - 2 x] - Log[2] - Log[1 + x]");
+}
+
+/* ---- Euler's formula at trig-rational kernelisation -----------------------------------
+ * E^(k I u) beside Cos[u]/Sin[u] (and E^(k u) beside Cosh[u]/Sinh[u]) is the same kernel:
+ * E^(I u) = Cos[u] + I Sin[u].  Left opaque, the trig-rational fast path returned a
+ * non-zero "simpler" form that the first-winner chain then kept. */
+void test_euler_kernels(void) {
+    /* Mathilda's PolyLog answer for x Tan[x], benchmark 262 */
+    assert_simplifies_to_zero(
+        "D[(-1/2*I)*x^2 - x*Log[1 - I*E^((-I)*x)] - x*Log[1 + I*E^((-I)*x)] - I*PolyLog[2, (-I)*E^((-I)*x)]"
+        " - I*PolyLog[2, I*E^((-I)*x)], x] - x Tan[x]");
+    /* Mathilda's RischTranscendental answer, benchmark 263 */
+    assert_simplifies_to_zero("D[(E^((-4*I)*x)*(-1 - (4*I)*x))/16, x] - (x*(I + Tan[2*x]))/(-I + Tan[2*x])");
+    /* the hyperbolic twin, benchmark 264 */
+    assert_simplifies_to_zero(
+        "D[(-1 - x)/2 - (E^2*ExpIntegralEi[-2 - 2*x])/4 + Log[1 + x]/(4*E^(2*x)) + ((1 + x)*Log[1 + x])/2, x]"
+        " - Log[1 + x]/(1 + Coth[x])");
+    assert_simplifies_to_zero("E^x Cosh[x] - Cosh[x]^2 - Sinh[x] Cosh[x]");
+    /* a Cosh[x] inside a Log is not a kernel of the rational function: E^(-x) beside it
+     * stays one kernel (the reference's answer, benchmark 257) */
+    assert_simplifies_to_zero(
+        "D[(-8/E^x + 2*x + 2*Sqrt[15]*ArcTan[(1 - 4*E^x)/Sqrt[15]] + (4*Log[2 + 2/E^(2*x) - E^(-x)])/E^x"
+        " - Log[2 - E^x + 2*E^(2*x)])/4, x] + Log[2 + 2/E^(2*x) - Cosh[x] + Sinh[x]]/E^x");
+}
+
+void test_euler_kernels_soundness(void) {
+    /* a different argument is a different kernel */
+    assert_not_zero("E^(I x) - Cos[y] - I Sin[x]");
+    /* E^(2 x) is not a multiple of I x */
+    assert_not_zero("E^(2 x) Cos[x] - Cos[x]");
+    assert_not_zero("E^(2 I x) Cos[x] - Cos[x]");
+}
+
+int main(void) {
+    symtab_init();
+    core_init();
+
+    TEST(test_rootsum_radical_coefficients);
+    TEST(test_rootsum_soundness);
+    TEST(test_f21_reducible);
+    TEST(test_f21_soundness);
+    TEST(test_sinintegral_sinc);
+    TEST(test_log_content);
+    TEST(test_log_content_soundness);
+    TEST(test_euler_kernels);
+    TEST(test_euler_kernels_soundness);
+
+    printf("All Simplify integrand-residual tests passed.\n");
+    return 0;
+}

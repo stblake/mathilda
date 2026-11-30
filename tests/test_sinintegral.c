@@ -140,9 +140,9 @@ void test_si_arbitrary_complex() {
 /* ---- derivatives ---------------------------------------------------- */
 
 void test_si_derivatives() {
-    assert_eval_eq("D[SinIntegral[x], x]", "Sinc[x]", 0);
+    assert_eval_eq("D[SinIntegral[x], x]", "Sin[x]/x", 0);
     /* Chain rule. */
-    assert_eval_eq("D[SinIntegral[x^2], x]", "2 x Sinc[x^2]", 0);
+    assert_eval_eq("D[SinIntegral[x^2], x]", "(2 Sin[x^2])/x", 0);
 }
 
 /* ---- Series --------------------------------------------------------- */

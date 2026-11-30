@@ -1,6 +1,6 @@
 /*
  * simp_sf_misc.c -- special-function Simplify descriptors: complete
- * elliptic integrals, ProductLog, QPochhammer.
+ * elliptic integrals, ProductLog, QPochhammer, Sinc.
  *
  * Derivations in docs/design/simp_special_functions.md (section 11); every
  * relation's domain probed numerically in all four quadrants and on the
@@ -175,9 +175,36 @@ static Expr* bulk_qpoch(Expr* const* a, int d, int64_t k) {
 
 /* ---- module table ------------------------------------------------------------- */
 
+/* ---- Sinc ------------------------------------------------------------------------
+ * Sinc[z] = Sin[z]/z (away from the removable singularity at z = 0, where Sinc is 1):
+ * not an independent kernel.  Canon writes it onto Sin when the expression already
+ * holds a function rational in Sin[z] itself (Sin, Csc, Tan, Cot of the same z), so
+ * Sinc[x] - Sin[x]/x cancels; otherwise -- a lone Sinc, or Sinc beside Cos only -- it
+ * keeps its name, as the reference's Simplify does.  D[SinIntegral[z], z] used
+ * to produce exactly that pair. */
+static bool has_sin_of(const Expr* e, const Expr* z) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1 && expr_eq(e->data.function.args[0], z)) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Sin || n == SYM_Csc || n == SYM_Tan || n == SYM_Cot) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_sin_of(e->data.function.args[i], z)) return true;
+    return false;
+}
+
+static Expr* canon_sinc(const Expr* atom, const Expr* root, const AssumeCtx* ctx) {
+    (void)ctx;
+    const Expr* z = atom->data.function.args[0];
+    if (!has_sin_of(root, z)) return NULL;
+    return sf_div(sf_mk1("Sin", sf_cp(z)), sf_cp(z));
+}
+
 static const SfDesc MISC_DESCS[] = {
     { &SYM_QPochhammer, 3, 1, 1, { 2 }, up_qpoch, bulk_qpoch, NULL,             NULL, NULL },
     { &SYM_ProductLog,  1, 0, 1, { 0 }, NULL,     NULL,       canon_productlog, NULL, NULL },
+    { &SYM_Sinc,        1, 0, 1, { 0 }, NULL,     NULL,       canon_sinc,       NULL, NULL },
     /* registered so the kernel count sees them; Legendre's relation is a pass */
     { &SYM_EllipticK,   1, 0, 1, { 0 }, NULL,     NULL,       NULL,             NULL, NULL },
     { &SYM_EllipticE,   1, 0, 1, { 0 }, NULL,     NULL,       NULL,             NULL, NULL },

@@ -41,6 +41,18 @@
 Expr* simp_log_apply(const Expr* e, const AssumeCtx* ctx);
 
 /*
+ * simp_log_expand_content -- every Log[u] written over its content, bottom-up:
+ *     Log[c w] -> Log[c] + Log[w]   c > 0 the rational content of a sum or product
+ *     Log[w^p] -> p Log[w]          rational -1 < p <= 1
+ * with Log[c] prime-decomposed (Pass A) when that is smaller.  Both rewrites hold for every complex w on
+ * the principal branch, so the result is equal to e everywhere.  It is a CANDIDATE,
+ * not a normal form to force: it makes Log[2] + Log[1 + x] - Log[2 + 2 x] and
+ * 1/Log[Sqrt[x]] - 2/Log[x] cancel, and would only lengthen a lone Log[2 + 2 x], so
+ * callers keep it on a score win.  NULL when nothing changes.
+ */
+Expr* simp_log_expand_content(const Expr* e);
+
+/*
  * simp_log_fuse_all -- unconditional linear-combination-of-logs fuser, for
  * equation solving (not Simplify).
  *

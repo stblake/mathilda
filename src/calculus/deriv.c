@@ -365,9 +365,13 @@ static Expr* elementary_fprime(const char* name, Expr* g) {
                       mk_fn2("Power", denom, mk_int(-1)));
     }
 
-    /* --- sine integral: d/dg SinIntegral[g] = Sinc[g] = Sin[g]/g. --- */
+    /* --- sine integral: d/dg SinIntegral[g] = Sin[g]/g, the reference's
+     * form.  It used to be written Sinc[g]: the same function, but a kernel of
+     * its own, so D[F] - f of every antiderivative with a SinIntegral term
+     * left Sinc[x] - Sin[x]/x behind (benchmark 267: 32 of 32 such answers). */
     if (name == SYM_SinIntegral) {
-        return mk_fn1("Sinc", expr_copy(g));
+        return mk_fn2("Times", mk_fn1("Sin", expr_copy(g)),
+                      mk_fn2("Power", expr_copy(g), mk_int(-1)));
     }
 
     /* --- cosine integral: d/dg CosIntegral[g] = Cos[g]/g. --- */

@@ -811,20 +811,41 @@ static bool rs_is_true(Expr* e) {
  * N(z)/D(z) with D of any degree in z, and left unevaluated it stopped the
  * Risch integrator's exponential top (x E^(x^2)/(1 + E^(x^2) + E^(3 x^2)) was
  * undecided).  With p squarefree of degree n and gcd(D, p) = 1:
- *   D^(-1) = u/g mod p  (PolynomialExtendedGCD: u D + v p = g, g free of z),
- *   R = N u/g mod p = Sum_{k<n} c_k z^k,  RootSum[p, R] = Sum c_k s_k,
+ *   D^(-1) = u mod p  (u from the linear system of multiplication by D mod p),
+ *   R = N u mod p = Sum_{k<n} c_k z^k,  RootSum[p, R] = Sum c_k s_k,
  * s_k the power sums of the roots, from Newton's identities on the monic p:
  *   s_0 = n,  s_k = -(k a_{n-k} + Sum_{i=1}^{k-1} a_{n-i} s_{k-i})  (k < n).
  * Exact for any coefficients free of the root.  NULL when R is not rational
  * in the root, p is not squarefree, or D shares a factor with p. */
-/* Structural pre-check, one pass: only arithmetic (Plus, Times, an integer
- * Power) over slots, symbols and numbers, and at most `budget` nodes.  RootSum
- * is held and re-evaluated whenever the expression around it is: the algebra
- * below must not run on every Log-bodied log part (Trager's log terms slowed
- * from 9 s to over 120 s before this gate). */
-static bool rootsum_body_arith(const Expr* e, long* budget) {
+/* Nodes of e, charged against *budget; false once it runs out. */
+static bool rootsum_charge_nodes(const Expr* e, long* budget) {
     if (--*budget < 0) return false;
     if (!e || e->type != EXPR_FUNCTION) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!rootsum_charge_nodes(e->data.function.args[i], budget)) return false;
+    return true;
+}
+
+/* Structural pre-check, one pass: the body is a rational function of the
+ * slot -- arithmetic (Plus, Times, an integer Power) over slots and
+ * coefficients -- of at most `budget` nodes.  RootSum is held and re-evaluated
+ * whenever the expression around it is: the algebra below must not run on
+ * every Log-bodied log part (Trager's log terms slowed from 9 s to over 120 s
+ * before this gate), and a Log[... # ...] is not arithmetic in the slot.
+ *
+ * A coefficient is any subtree FREE of the slot, whatever its heads: the sum
+ * over the roots is the trace of the body over the coefficient field, and the
+ * algebra below (a linear solve and remainders in the slot, Newton power sums)
+ * only ever multiplies and divides coefficients.  D of a RootSum log part over
+ * a radical of x gives exactly such a body, (# g'(x, #))/g(x, #) with
+ * Sqrt[3 + x] among the coefficients; refusing it left every such derivative
+ * an unevaluated RootSum that Simplify could not reduce (benchmark 267: 36 % of
+ * the RootSum residuals of correct antiderivatives).  A coefficient subtree is
+ * still charged its node count, so the budget bounds the algebra as before. */
+static bool rootsum_body_arith(const Expr* e, long* budget) {
+    if (!e || e->type != EXPR_FUNCTION) return --*budget >= 0;
+    if (!rootsum_contains_slot(e)) return rootsum_charge_nodes(e, budget);
+    if (--*budget < 0) return false;
     const Expr* h = e->data.function.head;
     if (h->type != EXPR_SYMBOL) return false;
     const char* hn = h->data.symbol.name;
@@ -839,102 +860,369 @@ static bool rootsum_body_arith(const Expr* e, long* budget) {
     return true;
 }
 
+/* The coefficient abstraction of the trace below.  The sum of a rational body
+ * over the roots is a rational function of the coefficients that holds as an
+ * identity in them, so it is computed over independent symbols standing for
+ * the maximal slot-free subtrees that are not plain numbers (E^x, Sqrt[1 +
+ * E^(2 x)], ...) and the subtrees are put back afterwards.  Left in place,
+ * every Together and gcd below reads a radical or exponential coefficient as
+ * an algebraic kernel over the extension machinery: the trace of a degree-4
+ * body over Q(E^x, Sqrt[1 + E^(2 x)]) did not finish in 20 s, and over the
+ * symbols it is milliseconds.  It is sound exactly as a symbolic coefficient
+ * already was: the identity specialises wherever its denominator, the
+ * resultant of D and p, does not vanish. */
+typedef struct { Expr** key; Expr** sym; size_t n, cap; } RsAbstract;
+
+static bool rs_plain_number(const Expr* e) {
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || e->type == EXPR_REAL) return true;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h != SYM_Rational && h != SYM_Complex) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!rs_plain_number(e->data.function.args[i])) return false;
+    return true;
+}
+
+static bool rs_has(const Expr* e, const Expr* z) {
+    if (expr_eq(e, z)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rs_has(e->data.function.head, z)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rs_has(e->data.function.args[i], z)) return true;
+    return false;
+}
+
+/* e (evaluated, in the root z) with each non-arithmetic node -- not a number,
+ * a symbol, Plus, Times or an integer Power -- replaced by its symbol; *ok
+ * turns false on a non-arithmetic node that holds z. */
+static Expr* rs_abstract(const Expr* e, const Expr* z, RsAbstract* A, bool* ok) {
+    if (e->type != EXPR_FUNCTION || rs_plain_number(e)) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    const char* hn = h->type == EXPR_SYMBOL ? h->data.symbol.name : NULL;
+    bool arith = hn == SYM_Plus || hn == SYM_Times
+        || (hn == SYM_Power && e->data.function.arg_count == 2
+            && e->data.function.args[1]->type == EXPR_INTEGER);
+    if (!arith) {
+        if (rs_has(e, z)) { *ok = false; return expr_copy((Expr*)e); }
+        for (size_t i = 0; i < A->n; i++)
+            if (expr_eq(A->key[i], e)) return expr_copy(A->sym[i]);
+        if (A->n == A->cap) {
+            A->cap = A->cap ? 2 * A->cap : 8;
+            A->key = realloc(A->key, A->cap * sizeof(Expr*));
+            A->sym = realloc(A->sym, A->cap * sizeof(Expr*));
+        }
+        char nm[32];
+        snprintf(nm, sizeof nm, "RootSum$c%zu", A->n + 1);
+        A->key[A->n] = expr_copy((Expr*)e);
+        A->sym[A->n] = expr_new_symbol(nm);
+        return expr_copy(A->sym[A->n++]);
+    }
+    size_t na = e->data.function.arg_count;
+    Expr** args = malloc((na ? na : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) args[i] = rs_abstract(e->data.function.args[i], z, A, ok);
+    Expr* out = expr_new_function(expr_copy((Expr*)h), args, na);
+    free(args);
+    return eval_and_free(out);
+}
+
+/* out with the abstracted subtrees put back (consumes out). */
+static Expr* rs_unabstract(Expr* out, RsAbstract* A) {
+    if (!out || A->n == 0) return out;
+    Expr** rules = malloc(A->n * sizeof(Expr*));
+    for (size_t i = 0; i < A->n; i++)
+        rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ expr_copy(A->sym[i]), expr_copy(A->key[i]) }, 2);
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), rules, A->n);
+    free(rules);
+    return rs_ev("ReplaceAll", (Expr*[]){ out, lst }, 2);
+}
+
+static void rs_abstract_free(RsAbstract* A) {
+    for (size_t i = 0; i < A->n; i++) { expr_free(A->key[i]); expr_free(A->sym[i]); }
+    free(A->key); free(A->sym);
+}
+
+/* The size of a trace before it is computed.  The trace of N/D over the roots
+ * of p is a rational function of the k coefficient parameters (the symbols of
+ * N, D and p other than the root z) of degree up to about n td, td the total
+ * degree of N and D in them -- Res_z(p, t D - N) is homogeneous of degree n in
+ * the coefficients of t D - N.  Its dense size is then Binomial[n td + k, k]
+ * terms, and the algebra below costs at least that much.  Past
+ * RS_TRACE_MAX_TERMS the RootSum is left unevaluated, as it was before the
+ * trace took parametric coefficients: RootSum is held and re-evaluated with its
+ * container, so a trace that runs for seconds runs for seconds every time.
+ * The bound overestimates (cancellation, sparsity) at about 10^-5 s per
+ * counted term: a degree-8 p over E^x^2 and (3 + E^x^2)^(1/4), (1/2, 3/4)
+ * powers counts 10^6 and took 6-11 s for each re-evaluation; the quartic
+ * traces over E^x and Sqrt[1 + E^(2 x)] that D of benchmark 265's log parts
+ * produces count 10^2 to 7.5 10^4 and take well under 0.1 s. */
+#define RS_TRACE_MAX_TERMS 100000.0
+static double rs_trace_size(const Expr* N, const Expr* D, const Expr* p, const Expr* z, int n) {
+    Expr* vars = rs_ev("Variables", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List),
+        (Expr*[]){ expr_copy((Expr*)N), expr_copy((Expr*)D), expr_copy((Expr*)p) }, 3) }, 1);
+    if (!vars || vars->type != EXPR_FUNCTION) { if (vars) expr_free(vars); return 1e300; }
+    size_t nv = vars->data.function.arg_count, k = 0;
+    Expr* T = expr_new_symbol("RootSum$deg");
+    Expr** rules = malloc((nv ? nv : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < nv; i++) {
+        const Expr* v = vars->data.function.args[i];
+        if (expr_eq(v, z)) continue;
+        rules[k++] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy((Expr*)v),
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy((Expr*)v), expr_copy(T) }, 2) }, 2);
+    }
+    expr_free(vars);
+    double td = 0.0;
+    if (k > 0) {
+        Expr* lst = expr_new_function(expr_new_symbol(SYM_List), rules, k);
+        for (int i = 0; i < 2; i++) {
+            Expr* sub = rs_ev("ReplaceAll", (Expr*[]){ expr_copy((Expr*)(i ? D : N)), expr_copy(lst) }, 2);
+            Expr* ex = rs_ev("Exponent", (Expr*[]){ rs_ev("Expand", (Expr*[]){ sub }, 1), expr_copy(T) }, 2);
+            if (!ex || ex->type != EXPR_INTEGER) { if (ex) expr_free(ex); td = 1e300; break; }
+            if ((double)ex->data.integer > td) td = (double)ex->data.integer;
+            expr_free(ex);
+        }
+        expr_free(lst);
+    }
+    free(rules);
+    expr_free(T);
+    if (td >= 1e300) return 1e300;
+    double m = (double)n * td, size = 1.0;
+    for (size_t i = 1; i <= k; i++) size *= (m + (double)i) / (double)i;
+    return size;
+}
+
+/* The trace of one rational term B(z) over the roots of p (squarefree, degree
+ * n): N u mod p with u = D^-1 mod p (a linear solve), then Newton's power sums.
+ * NULL when B is not rational in z or D shares a factor with p. */
+static Expr* rs_trace_term(Expr* B, Expr* p, Expr* z, int n) {
+    Expr* out = NULL;
+    Expr* tg = rs_ev("Together", (Expr*[]){ expr_copy(B) }, 1);
+    Expr* N = tg ? rs_ev("Numerator", (Expr*[]){ expr_copy(tg) }, 1) : NULL;
+    Expr* D = tg ? rs_ev("Denominator", (Expr*[]){ expr_copy(tg) }, 1) : NULL;
+    if (tg) expr_free(tg);
+    Expr* pn = N ? rs_ev("PolynomialQ", (Expr*[]){ expr_copy(N), expr_copy(z) }, 2) : NULL;
+    Expr* pd = D ? rs_ev("PolynomialQ", (Expr*[]){ expr_copy(D), expr_copy(z) }, 2) : NULL;
+    bool rat = rs_is_true(pn) && rs_is_true(pd);
+    if (pn) expr_free(pn);
+    if (pd) expr_free(pd);
+    if (rat && rs_trace_size(N, D, p, z, n) > RS_TRACE_MAX_TERMS) rat = false;
+    /* u = D^-1 mod p, from the linear system of multiplication by D on the basis
+     * 1, z, ..., z^(n-1) of Q(coefficients)[z]/(p): column j is D z^j mod p.  The
+     * extended gcd gives the same unique u, but over parametric coefficients its
+     * remainder sequence swells: D = (s - x - z) q(z) against a sextic p took
+     * over 30 s, the 6 x 6 solve 2 ms.  A singular system is a D sharing a
+     * factor with p. */
+    Expr* g = NULL; Expr* u = NULL;
+    if (rat) {
+        Expr** col = malloc((size_t)n * sizeof(Expr*));
+        Expr* r = expr_copy(D);
+        for (int j = 0; j < n; j++) {
+            if (j > 0) r = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ r, expr_copy(z) }, 2);
+            r = rs_ev("PolynomialRemainder", (Expr*[]){ rs_ev("Expand", (Expr*[]){ r }, 1),
+                expr_copy(p), expr_copy(z) }, 3);
+            Expr* cl0 = rs_ev("CoefficientList", (Expr*[]){ expr_copy(r), expr_copy(z) }, 2);
+            col[j] = rs_ev("PadRight", (Expr*[]){ cl0, expr_new_integer(n) }, 2);
+        }
+        expr_free(r);
+        Expr* M = rs_ev("Transpose", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), col, (size_t)n) }, 1);
+        free(col);
+        Expr* e1 = rs_ev("UnitVector", (Expr*[]){ expr_new_integer(n), expr_new_integer(1) }, 2);
+        Expr* sol = rs_ev("Quiet", (Expr*[]){ expr_new_function(expr_new_symbol("LinearSolve"),
+            (Expr*[]){ M, e1 }, 2) }, 1);
+        if (sol && sol->type == EXPR_FUNCTION && sol->data.function.head->type == EXPR_SYMBOL
+            && sol->data.function.head->data.symbol.name == SYM_List
+            && sol->data.function.arg_count == (size_t)n) {
+            Expr** tt = malloc((size_t)n * sizeof(Expr*));
+            for (int k = 0; k < n; k++)
+                tt[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    rs_ev("Together", (Expr*[]){ expr_copy(sol->data.function.args[k]) }, 1),
+                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(z), expr_new_integer(k) }, 2) }, 2);
+            u = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), tt, (size_t)n));
+            free(tt);
+            g = expr_new_integer(1);
+        }
+        if (sol) expr_free(sol);
+    }
+    if (g && u) {
+        Expr* Nu = rs_ev("Expand", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(N), u }, 2) }, 1);
+        u = NULL;
+        Expr* R = Nu ? rs_ev("PolynomialRemainder", (Expr*[]){ Nu, expr_copy(p), expr_copy(z) }, 3) : NULL;
+        Expr* cl = R ? rs_ev("CoefficientList", (Expr*[]){ R, expr_copy(z) }, 2) : NULL;
+        Expr* pl = rs_ev("CoefficientList", (Expr*[]){ expr_copy(p), expr_copy(z) }, 2);
+        if (cl && pl && cl->type == EXPR_FUNCTION && pl->type == EXPR_FUNCTION
+            && pl->data.function.arg_count == (size_t)n + 1
+            && cl->data.function.arg_count <= (size_t)n) {
+            /* monic coefficients a_i = p_i / p_n */
+            Expr* lc = pl->data.function.args[n];
+            Expr** a = malloc((size_t)(n + 1) * sizeof(Expr*));
+            for (int i = 0; i <= n; i++)
+                a[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    expr_copy(pl->data.function.args[i]),
+                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(lc), expr_new_integer(-1) }, 2) }, 2));
+            size_t m = cl->data.function.arg_count;
+            Expr** sp = malloc((m ? m : 1) * sizeof(Expr*));
+            for (size_t k = 0; k < m; k++) {
+                if (k == 0) { sp[0] = expr_new_integer(n); continue; }
+                size_t nt = k;   /* k a_{n-k} and a_{n-i} s_{k-i}, i = 1..k-1 */
+                Expr** tt = malloc(nt * sizeof(Expr*));
+                tt[0] = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer((int64_t)k), expr_copy(a[n - (int)k]) }, 2);
+                for (size_t i = 1; i < k; i++)
+                    tt[i] = expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_copy(a[n - (int)i]), expr_copy(sp[k - i]) }, 2);
+                Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), tt, nt);
+                free(tt);
+                sp[k] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), sum }, 2));
+            }
+            Expr** terms = malloc((m ? m : 1) * sizeof(Expr*));
+            for (size_t k = 0; k < m; k++)
+                terms[k] = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_copy(cl->data.function.args[k]), sp[k] }, 2);
+            Expr* tot = expr_new_function(expr_new_symbol(SYM_Plus), terms, m);
+            free(terms); free(sp);
+            for (int i = 0; i <= n; i++) expr_free(a[i]);
+            free(a);
+            Expr* val = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ tot,
+                expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 2);
+            out = rs_ev("Together", (Expr*[]){ val }, 1);
+        }
+        if (cl) expr_free(cl);
+        if (pl) expr_free(pl);
+    }
+    if (u) expr_free(u);
+    if (g) expr_free(g);
+    if (N) expr_free(N);
+    if (D) expr_free(D);
+    return out;
+}
+
+/* Declined traces, remembered.  RootSum is held and re-evaluated with its
+ * container, so a body the trace below refuses after its algebra has started
+ * (size bound, D sharing a factor with p) would pay for that algebra again on
+ * every re-evaluation: a degree-8 RootSum over E^-x and (1 + E^-x)^(1/4)
+ * spends 0.19 s per refusal and was re-evaluated 70 times by one Simplify
+ * (0.1 s -> 12 s).  The decline depends only on (poly, body), so a small ring
+ * of them, confirmed by expr_eq, answers the repeats. */
+#define RS_DECLINE_MEMO 32
+static struct { uint64_t h; Expr* poly; Expr* body; } g_rs_decline[RS_DECLINE_MEMO];
+static int g_rs_decline_next = 0;
+
+static uint64_t rs_pair_hash(const Expr* poly, const Expr* body) {
+    return (uint64_t)expr_hash((Expr*)poly) * UINT64_C(1000003) ^ (uint64_t)expr_hash((Expr*)body);
+}
+static bool rs_declined(const Expr* poly, const Expr* body, uint64_t h) {
+    for (int i = 0; i < RS_DECLINE_MEMO; i++)
+        if (g_rs_decline[i].poly && g_rs_decline[i].h == h
+            && expr_eq(g_rs_decline[i].poly, poly) && expr_eq(g_rs_decline[i].body, body)) return true;
+    return false;
+}
+static void rs_note_decline(const Expr* poly, const Expr* body, uint64_t h) {
+    int i = g_rs_decline_next;
+    g_rs_decline_next = (i + 1) % RS_DECLINE_MEMO;
+    if (g_rs_decline[i].poly) { expr_free(g_rs_decline[i].poly); expr_free(g_rs_decline[i].body); }
+    g_rs_decline[i].h = h;
+    g_rs_decline[i].poly = expr_copy((Expr*)poly);
+    g_rs_decline[i].body = expr_copy((Expr*)body);
+}
+
 static Expr* rootsum_try_rational(Expr* poly_fn, Expr* body_fn) {
     Expr* poly = rootsum_fn_body_slot(poly_fn);
     Expr* body = rootsum_fn_body_slot(body_fn);
     if (!poly || !body) { if (poly) expr_free(poly); if (body) expr_free(body); return NULL; }
     long budget = 400;
     if (!rootsum_body_arith(body, &budget)) { expr_free(poly); expr_free(body); return NULL; }
+    uint64_t memo_h = rs_pair_hash(poly, body);
+    if (rs_declined(poly, body, memo_h)) { expr_free(poly); expr_free(body); return NULL; }
+    Expr* poly_key = expr_copy(poly);
+    Expr* body_key = expr_copy(body);
     Expr* z = expr_new_symbol("RootSum$rz");
     Expr* p = eval_and_free(subst_slot1(poly, z));
     Expr* B = eval_and_free(subst_slot1(body, z));
     expr_free(poly); expr_free(body);
     Expr* out = NULL;
+    RsAbstract A = { NULL, NULL, 0, 0 };
+    bool abs_ok = true;
+    if (p && B) {
+        Expr* pa = rs_abstract(p, z, &A, &abs_ok);
+        Expr* Ba = rs_abstract(B, z, &A, &abs_ok);
+        expr_free(p); expr_free(B);
+        p = pa; B = Ba;
+    }
+    if (!abs_ok) goto done;
     int n = p ? get_degree_poly(p, z) : -1;
     if (n < 1 || n > 12 || !B || !rootsum_poly_squarefree(p, z)) goto done;
     {
-        Expr* tg = rs_ev("Together", (Expr*[]){ expr_copy(B) }, 1);
-        Expr* N = tg ? rs_ev("Numerator", (Expr*[]){ expr_copy(tg) }, 1) : NULL;
-        Expr* D = tg ? rs_ev("Denominator", (Expr*[]){ expr_copy(tg) }, 1) : NULL;
-        if (tg) expr_free(tg);
-        Expr* pn = N ? rs_ev("PolynomialQ", (Expr*[]){ expr_copy(N), expr_copy(z) }, 2) : NULL;
-        Expr* pd = D ? rs_ev("PolynomialQ", (Expr*[]){ expr_copy(D), expr_copy(z) }, 2) : NULL;
-        bool rat = rs_is_true(pn) && rs_is_true(pd);
-        if (pn) expr_free(pn);
-        if (pd) expr_free(pd);
-        /* the linear case belongs to Lagrange; a body free of the root to n R */
-        Expr* eg = rat ? rs_ev("PolynomialExtendedGCD",
-            (Expr*[]){ expr_copy(D), expr_copy(p), expr_copy(z) }, 3) : NULL;
-        Expr* g = NULL; Expr* u = NULL;
-        if (eg && eg->type == EXPR_FUNCTION && eg->data.function.arg_count == 2) {
-            Expr* uv = eg->data.function.args[1];
-            Expr* g0 = eg->data.function.args[0];
-            Expr* fq = rs_ev("FreeQ", (Expr*[]){ expr_copy(g0), expr_copy(z) }, 2);
-            if (rs_is_true(fq) && !(g0->type == EXPR_INTEGER && g0->data.integer == 0)
-                && uv->type == EXPR_FUNCTION && uv->data.function.arg_count == 2) {
-                g = expr_copy(g0);
-                u = expr_copy(uv->data.function.args[0]);
-            }
-            if (fq) expr_free(fq);
+        /* The trace is linear: the terms of the expanded body are taken one
+         * denominator at a time.  Together over the whole body multiplies the
+         * denominators, and inverting that product mod p carries the
+         * coefficients of every factor into every entry. */
+        Expr* Bx = rs_ev("Expand", (Expr*[]){ expr_copy(B) }, 1);
+        size_t nt = 1;
+        Expr** tm = NULL;
+        if (Bx && Bx->type == EXPR_FUNCTION && Bx->data.function.head->type == EXPR_SYMBOL
+            && Bx->data.function.head->data.symbol.name == SYM_Plus) {
+            nt = Bx->data.function.arg_count;
+            tm = Bx->data.function.args;
         }
-        if (eg) expr_free(eg);
-        if (g && u) {
-            Expr* Nu = rs_ev("Expand", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
-                (Expr*[]){ expr_copy(N), u }, 2) }, 1);
-            u = NULL;
-            Expr* R = Nu ? rs_ev("PolynomialRemainder", (Expr*[]){ Nu, expr_copy(p), expr_copy(z) }, 3) : NULL;
-            Expr* cl = R ? rs_ev("CoefficientList", (Expr*[]){ R, expr_copy(z) }, 2) : NULL;
-            Expr* pl = rs_ev("CoefficientList", (Expr*[]){ expr_copy(p), expr_copy(z) }, 2);
-            if (cl && pl && cl->type == EXPR_FUNCTION && pl->type == EXPR_FUNCTION
-                && pl->data.function.arg_count == (size_t)n + 1
-                && cl->data.function.arg_count <= (size_t)n) {
-                /* monic coefficients a_i = p_i / p_n */
-                Expr* lc = pl->data.function.args[n];
-                Expr** a = malloc((size_t)(n + 1) * sizeof(Expr*));
-                for (int i = 0; i <= n; i++)
-                    a[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
-                        expr_copy(pl->data.function.args[i]),
-                        expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(lc), expr_new_integer(-1) }, 2) }, 2));
-                size_t m = cl->data.function.arg_count;
-                Expr** sp = malloc((m ? m : 1) * sizeof(Expr*));
-                for (size_t k = 0; k < m; k++) {
-                    if (k == 0) { sp[0] = expr_new_integer(n); continue; }
-                    size_t nt = k;   /* k a_{n-k} and a_{n-i} s_{k-i}, i = 1..k-1 */
-                    Expr** tt = malloc(nt * sizeof(Expr*));
-                    tt[0] = expr_new_function(expr_new_symbol(SYM_Times),
-                        (Expr*[]){ expr_new_integer((int64_t)k), expr_copy(a[n - (int)k]) }, 2);
-                    for (size_t i = 1; i < k; i++)
-                        tt[i] = expr_new_function(expr_new_symbol(SYM_Times),
-                            (Expr*[]){ expr_copy(a[n - (int)i]), expr_copy(sp[k - i]) }, 2);
-                    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), tt, nt);
-                    free(tt);
-                    sp[k] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
-                        (Expr*[]){ expr_new_integer(-1), sum }, 2));
-                }
-                Expr** terms = malloc((m ? m : 1) * sizeof(Expr*));
-                for (size_t k = 0; k < m; k++)
-                    terms[k] = expr_new_function(expr_new_symbol(SYM_Times),
-                        (Expr*[]){ expr_copy(cl->data.function.args[k]), sp[k] }, 2);
-                Expr* tot = expr_new_function(expr_new_symbol(SYM_Plus), terms, m);
-                free(terms); free(sp);
-                for (int i = 0; i <= n; i++) expr_free(a[i]);
-                free(a);
-                Expr* val = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ tot,
-                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 2);
-                out = rs_ev("Together", (Expr*[]){ val }, 1);
+        /* group the terms by denominator */
+        Expr** den = malloc(nt * sizeof(Expr*));
+        Expr** num = malloc(nt * sizeof(Expr*));
+        size_t ng = 0;
+        for (size_t t = 0; t < nt; t++) {
+            Expr* term = tm ? tm[t] : (Bx ? Bx : B);
+            /* the key is the part of the denominator that holds z */
+            Expr* dn = rs_ev("Denominator", (Expr*[]){ expr_copy(term) }, 1);
+            if (dn && dn->type == EXPR_FUNCTION && dn->data.function.head->type == EXPR_SYMBOL
+                && dn->data.function.head->data.symbol.name == SYM_Times) {
+                size_t na = dn->data.function.arg_count, m = 0;
+                Expr** kf = malloc(na * sizeof(Expr*));
+                for (size_t i = 0; i < na; i++)
+                    if (rs_has(dn->data.function.args[i], z)) kf[m++] = expr_copy(dn->data.function.args[i]);
+                Expr* key = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), kf, m));
+                free(kf);
+                expr_free(dn);
+                dn = key;
+            } else if (dn && !rs_has(dn, z)) {
+                expr_free(dn);
+                dn = expr_new_integer(1);
             }
-            if (cl) expr_free(cl);
-            if (pl) expr_free(pl);
+            Expr* nm = expr_copy(term);
+            size_t g = 0;
+            while (g < ng && !expr_eq(den[g], dn)) g++;
+            if (g == ng) { den[ng] = dn; num[ng] = nm; ng++; }
+            else {
+                num[g] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                    (Expr*[]){ num[g], nm }, 2));
+                expr_free(dn);
+            }
         }
-        if (u) expr_free(u);
-        if (g) expr_free(g);
-        if (N) expr_free(N);
-        if (D) expr_free(D);
+        Expr** tr = malloc((ng ? ng : 1) * sizeof(Expr*));
+        bool ok = true;
+        for (size_t g = 0; g < ng; g++) {
+            /* num[g] is the sum of the group's terms */
+            tr[g] = ok ? rs_trace_term(num[g], p, z, n) : NULL;
+            if (!tr[g]) ok = false;
+            expr_free(num[g]);
+            expr_free(den[g]);
+        }
+        if (ok)
+            out = rs_ev("Together", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus), tr, ng) }, 1);
+        else
+            for (size_t g = 0; g < ng; g++) if (tr[g]) expr_free(tr[g]);
+        free(tr); free(den); free(num);
+        if (Bx) expr_free(Bx);
     }
 done:
     if (p) expr_free(p);
     if (B) expr_free(B);
     expr_free(z);
+    out = rs_unabstract(out, &A);
+    rs_abstract_free(&A);
+    if (!out && !eval_abort_raised()) rs_note_decline(poly_key, body_key, memo_h);   /* an abort is not a decline */
+    expr_free(poly_key);
+    expr_free(body_key);
     return out;
 }
 

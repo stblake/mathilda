@@ -1989,6 +1989,25 @@ polynomial has numeric, inexact coefficients evaluates to the numeric sum of `fo
 over the roots of `f` (NRoots at the coefficients' precision), as in the reference:
 `RootSum[#^2 - 2. &, #^2 &]` is `4.`. Exact or symbolic coefficients are untouched.
 
+**A body rational in the root over any coefficients (v0.6924).** `RootSum[p, R &]`
+with `R` a rational function of `#` is evaluated as the trace of `R` over the
+coefficient field (`R = N/D`: `N D^-1 mod p`, then Newton's power sums), and the coefficients may now be any expressions free of `#`, not only
+symbols and numbers: `RootSum[#^3 - 2 &, # Sqrt[x]/(1 + # Sqrt[x]) &] = 6 x^(3/2)/(1 +
+2 x^(3/2))`. D of a RootSum log part over a radical of x gives exactly such a body, so
+`D[F, x] - f` of those answers now reduces (benchmark 267). A body that is not
+arithmetic in the root (`Log[g - #]`) is still left alone.
+
+The trace is computed over independent symbols standing for the non-arithmetic
+coefficient kernels (`E^x`, `Sqrt[1 + E^(2 x)]`), which are put back afterwards: it
+is a rational identity in its coefficients, so this is sound exactly as a symbolic
+coefficient was, and over the kernels themselves Together and the gcd ran past 20 s
+on a degree-4 body. `D^-1 mod p` is the solution of the n x n linear system of
+multiplication by `D` on `1, #, ..., #^(n-1)` modulo `p` (singular exactly when `D`
+shares a factor with `p`). The extended gcd gives the same unique inverse, but its
+remainder sequence swells over parametric coefficients: `(s - x - #) q(#)` against a
+sextic `p` took over 30 s, the 6 x 6 solve 2 ms. The expanded body is also taken one
+denominator at a time, since the trace is linear.
+
 **N of a RootSum solves its polynomial once (v0.6922).** `N[RootSum[p, f]]`
 sums `f[Root[p, k]]` for k = 1..d. The `Root` memo is keyed per k, so every k
 used to re-run the d × d companion-matrix QR. The eigenvalue sets of the last

@@ -482,6 +482,125 @@ static Expr* hyper_finalize(Expr* e) {
     return eval_and_free(r);
 }
 
+/* ---- the reducible 2F1 family c = b + 1 ------------------------------------------
+ * When c - b = 1 the hypergeometric ODE has the elementary solution (1 - z)^(-a) =
+ * 2F1(a, b; b; z) on the right-hand side of a FIRST-order relation,
+ *     (theta + b) F(a, b; b + 1; z) = b (1 - z)^(-a),
+ * so F(a) and F(a + 1) -- the engine's rank-2 basis in the a direction -- are not
+ * independent: with (theta + a) F = a F(a + 1),
+ *     F(a + 1, b; b + 1; z) = (b (1 - z)^(-a) - (b - a) F(a, b; b + 1; z)) / a.
+ * Both relations are identities of the power series and continue on the principal
+ * branch (the cut z > 1 of 2F1 and of (1 - z)^(-a) coincide), so the rewrite holds for
+ * every z.  This is the shape of every antiderivative of x^m (u + v x^n)^p written as
+ * a 2F1 (sympy's, the reference's): D of it gives the a + 1 neighbour beside the
+ * radical, which the basis kept as an independent generator (benchmark 267: three in
+ * four such residuals of correct answers did not reduce to 0).
+ *
+ * The pass groups the F21 atoms with c - b = 1 (either upper parameter) by (b, c, z)
+ * and integer-spaced a, and writes every member onto the one with the least a by the
+ * recurrence above: an affine map alpha F(a_min) + beta, exact. */
+#define F21_RED_MAX_STEP 64
+
+typedef struct { const Expr* atom; const Expr* A; const Expr* B; } F21Red;
+
+static void collect_f21(const Expr* e, F21Red** v, size_t* n, size_t* cap) {
+    if (e->type != EXPR_FUNCTION) return;
+    if (sf_is_call(e, SYM_SfF21, 4)) {
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*v)[i].atom, e)) return;
+        const Expr *a = e->data.function.args[0], *b = e->data.function.args[1], *c = e->data.function.args[2];
+        const Expr *A = NULL, *B = NULL;
+        Expr* d = sf_mk1("Expand", sf_minus(sf_minus(sf_cp(c), sf_cp(b)), sf_int(1)));
+        if (d->type == EXPR_INTEGER && d->data.integer == 0) { A = a; B = b; }
+        expr_free(d);
+        if (!A) {
+            d = sf_mk1("Expand", sf_minus(sf_minus(sf_cp(c), sf_cp(a)), sf_int(1)));
+            if (d->type == EXPR_INTEGER && d->data.integer == 0) { A = b; B = a; }
+            expr_free(d);
+        }
+        if (A) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *v = realloc(*v, *cap * sizeof(F21Red)); }
+            (*v)[(*n)++] = (F21Red){ e, A, B };
+        }
+        return;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++) collect_f21(e->data.function.args[i], v, n, cap);
+}
+
+/* A_i - A_j as a machine integer, or false when it is not one. */
+static bool int_offset(const Expr* Ai, const Expr* Aj, int64_t* k) {
+    Expr* d = sf_mk1("Expand", sf_minus(sf_cp(Ai), sf_cp(Aj)));
+    bool ok = d->type == EXPR_INTEGER;
+    if (ok) *k = d->data.integer;
+    expr_free(d);
+    return ok;
+}
+
+/* F(A_j + k) as alpha F(A_j) + beta (owned), or NULL when a step meets a = 0. */
+static Expr* f21_red_step_down(const F21Red* base, int64_t k) {
+    const Expr* z = base->atom->data.function.args[3];
+    Expr* alpha = sf_int(1);
+    Expr* beta = sf_int(0);
+    for (int64_t s = 0; s < k; s++) {
+        Expr* a = sf_plus(sf_cp(base->A), sf_int(s));
+        if (a->type == EXPR_INTEGER && a->data.integer == 0) {
+            expr_free(a); expr_free(alpha); expr_free(beta);
+            return NULL;
+        }
+        Expr* bma = sf_minus(sf_cp(base->B), sf_cp(a));
+        /* alpha' = -(b - a)/a alpha,  beta' = (b (1 - z)^(-a) - (b - a) beta)/a */
+        Expr* na = sf_div(sf_times(sf_times(sf_int(-1), sf_cp(bma)), alpha), sf_cp(a));
+        Expr* el = sf_times(sf_cp(base->B), sf_pow(sf_minus(sf_int(1), sf_cp(z)), sf_times(sf_int(-1), sf_cp(a))));
+        Expr* nb = sf_div(sf_minus(el, sf_times(bma, beta)), a);
+        alpha = na;
+        beta = nb;
+    }
+    return sf_plus(sf_times(alpha, sf_cp(base->atom)), beta);
+}
+
+/* Replace every occurrence of the atoms from[i] by to[i] (borrowed), fresh copy. */
+static Expr* replace_atoms(const Expr* e, const Expr* const* from, Expr* const* to, size_t n) {
+    for (size_t i = 0; i < n; i++) if (to[i] && expr_eq(e, from[i])) return sf_cp(to[i]);
+    if (e->type != EXPR_FUNCTION) return sf_cp(e);
+    size_t m = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (m ? m : 1));
+    for (size_t i = 0; i < m; i++) a[i] = replace_atoms(e->data.function.args[i], from, to, n);
+    Expr* r = expr_new_function(sf_cp(e->data.function.head), a, m);
+    free(a);
+    return r;
+}
+
+static Expr* pass_f21_reducible(const Expr* e, const Expr* input, const AssumeCtx* ctx) {
+    (void)input; (void)ctx;
+    F21Red* v = NULL;
+    size_t n = 0, cap = 0;
+    collect_f21(e, &v, &n, &cap);
+    if (n < 2) { free(v); return NULL; }
+    const Expr** from = malloc(n * sizeof(Expr*));
+    Expr** to = calloc(n, sizeof(Expr*));
+    bool any = false;
+    for (size_t i = 0; i < n; i++) {
+        from[i] = v[i].atom;
+        const Expr *ci = v[i].atom->data.function.args[2], *zi = v[i].atom->data.function.args[3];
+        size_t best = n;
+        int64_t kbest = 0;
+        for (size_t j = 0; j < n; j++) {
+            int64_t k;
+            if (j == i || !expr_eq(v[j].B, v[i].B) || !expr_eq(v[j].atom->data.function.args[2], ci)
+                || !expr_eq(v[j].atom->data.function.args[3], zi) || !int_offset(v[i].A, v[j].A, &k))
+                continue;
+            if (k > kbest && k <= F21_RED_MAX_STEP) { kbest = k; best = j; }
+        }
+        if (best < n && (to[i] = f21_red_step_down(&v[best], kbest)) != NULL) any = true;
+    }
+    Expr* out = any ? replace_atoms(e, from, (Expr* const*)to, n) : NULL;
+    for (size_t i = 0; i < n; i++) if (to[i]) expr_free(to[i]);
+    free(to); free(from); free(v);
+    return out;
+}
+
+static const SfPass HYPER_PASSES[] = { pass_f21_reducible };
+static const char** HYPER_PASS_HEADS[] = { &SYM_SfF21 };
+
 /* ---- module table ---------------------------------------------------------- */
 
 static const SfDesc HYPER_DESCS[] = {
@@ -496,6 +615,8 @@ static const SfDesc HYPER_DESCS[] = {
 };
 
 const SfModule SF_MODULE_HYPER = {
-    HYPER_DESCS, sizeof HYPER_DESCS / sizeof HYPER_DESCS[0], NULL, 0, NULL, 0,
+    HYPER_DESCS, sizeof HYPER_DESCS / sizeof HYPER_DESCS[0],
+    HYPER_PASSES, sizeof HYPER_PASSES / sizeof HYPER_PASSES[0],
+    HYPER_PASS_HEADS, sizeof HYPER_PASS_HEADS / sizeof HYPER_PASS_HEADS[0],
     hyper_init, hyper_finalize,
 };
