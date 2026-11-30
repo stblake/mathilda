@@ -620,6 +620,10 @@ static void pat_width(Expr* p, size_t* lo, size_t* hi);
  * $RecursionLimit far past the C-stack capacity can still overflow, exactly as
  * for the evaluator itself. */
 static int match_recursion_depth = 0;
+/* Registered with tc_register_unwind_counter (core.c): each timeout that unwound
+ * out of a match left the depth raised by the frames it skipped, until matching
+ * failed everywhere. */
+int* match_recursion_depth_counter(void) { return &match_recursion_depth; }
 static bool match_internal(Expr* expr, Expr* pattern, MatchEnv* env, ParentMatch* parent) {
     if (match_recursion_depth >= eval_get_recursion_limit()) return false;
     match_recursion_depth++;

@@ -163,6 +163,7 @@
 #include "funcprog.h"
 #include "sowreap.h"
 #include "match.h"
+#include "trig_canon.h"     /* trig_canon_suppress_counter */
 #include "flint_num_bridge.h"   /* flint_cert_binding_clear (timeout unwind) */
 #include "print.h"
 #include "print_fortran.h"
@@ -1544,6 +1545,12 @@ void core_init(void) {
 #endif
     tc_register_unwind_counter(solvepoly_roots_of_unity_off_counter());
     tc_register_unwind_counter(sowreap_depth_counter());
+    /* Nesting counters a timeout jump must not leave raised: the Times trig
+     * canonicaliser's suppress region, the matcher's recursion depth, Trace's
+     * suppression. */
+    tc_register_unwind_counter(trig_canon_suppress_counter());
+    tc_register_unwind_counter(match_recursion_depth_counter());
+    tc_register_unwind_counter(eval_trace_suppress_counter());
 }
 
 Expr* builtin_compoundexpression(Expr* res) {

@@ -32,6 +32,7 @@
  * evaluator is single-threaded, so a plain global is fine. */
 static int g_suppress = 0;
 
+int* trig_canon_suppress_counter(void) { return &g_suppress; }
 void trig_canon_suppress_inc(void) { g_suppress++; }
 void trig_canon_suppress_dec(void) {
     if (g_suppress > 0) g_suppress--;

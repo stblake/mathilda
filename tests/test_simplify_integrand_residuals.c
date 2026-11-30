@@ -240,6 +240,54 @@ void test_zero_factor(void) {
         "- x*Sqrt[2 + 3*x]*Log[2 + x]");
 }
 
+/* ---- Session state a timed-out Simplify leaves behind ------------------------------
+ * A TimeConstrained that unwinds by its jump skips the frames between the deadline and
+ * its own setjmp, so every nesting counter those frames had raised stays raised unless
+ * it is registered with tc_register_unwind_counter.  Benchmark 267 found two that were
+ * not, both batch-order dependent (each case alone gave 0):
+ *   - the Times trig canonicaliser's suppress counter (trig_canon.c, raised by
+ *     Simplify's trig transforms): once left at 1, Cos[x] Sec[x] stayed unevaluated for
+ *     the rest of the session, and every Log[Sec[x] (x Cos[x] + Sin[x])] - Log[x +
+ *     Tan[x]]-shaped residual after it (3 FriCAS answers, benchmark 259) stayed non-zero;
+ *   - simp_log_apply's recursion guard, which closed the Log fusion the same way.
+ * The matcher's recursion depth and Trace's suppression were in the same state.  The
+ * polluter is a FriCAS residual whose Simplify runs past a 5 s budget (benchmark 261). */
+#include "trig_canon.h"
+#include "match.h"
+#include "simp/simp_log.h"
+#define TC_POLLUTER_F \
+    "((((((Sinh[(x)+(1)])^(3))+(((((3)*(Cosh[(x)+(1)]))+(((((((((-(1))))*(x))+(((-(1))))))*(S" \
+    "inh[1]))+(((((((-(1))))*(x))+(((-(1))))))*(Cosh[1]))))))*((Sinh[(x)+(1)])^(2))))+((((((3" \
+    ")*((Cosh[(x)+(1)])^(2)))+((((((((2)*(x))+(2)))*(Sinh[1]))+(((((2)*(x))+(2)))*(Cosh[1])))" \
+    ")*(Cosh[(x)+(1)])))+(((-(1))))))*(Sinh[(x)+(1)])))+((((((Cosh[(x)+(1)])^(3))+((((((((((-" \
+    "(1))))*(x))+(((-(1))))))*(Sinh[1]))+(((((((-(1))))*(x))+(((-(1))))))*(Cosh[1]))))*((Cosh" \
+    "[(x)+(1)])^(2))))+((((-(1))))*(Cosh[(x)+(1)])))+(((((((((-(3))))*(x))+(((-(3))))))*(Sinh" \
+    "[1]))+(((((((-(3))))*(x))+(((-(3))))))*(Cosh[1]))))))))/((((((((((x)+(1)))*(Sinh[1]))+((" \
+    "((x)+(1)))*(Cosh[1]))))*((Sinh[(x)+(1)])^(2)))+(((((((((2)*(x))+(2)))*(Sinh[1]))+(((((2)" \
+    "*(x))+(2)))*(Cosh[1]))))*(Cosh[(x)+(1)]))*(Sinh[(x)+(1)])))+(((((((((x)+(1)))*(Sinh[1]))" \
+    "+((((x)+(1)))*(Cosh[1]))))*((Cosh[(x)+(1)])^(2)))+(((((((((-(1))))*(x))+(((-(1))))))*(Si" \
+    "nh[1]))+(((((((-(1))))*(x))+(((-(1))))))*(Cosh[1]))))))))"
+#define TC_POLLUTER_DF \
+    "-(E^x/(1 + x)^2) + E^x/(1 + x) + (2*Csch[1 + x]*Sech[1 + x])/(1 + Tanh[1 + x])^2 + (2*Cs" \
+    "ch[1 + x]^2)/(1 + Tanh[1 + x])"
+void test_timeout_leaves_no_state(void) {
+    char buf[8192];
+    const char* budgets[] = { "2", "5" };
+    for (size_t i = 0; i < 2; i++) {
+        snprintf(buf, sizeof buf, "TimeConstrained[Simplify[D[ToExpression[%s], x] - (%s)], %s, 0]; 0",
+                 "\"" TC_POLLUTER_F "\"", TC_POLLUTER_DF, budgets[i]);
+        assert_eval_eq(buf, "0", 0);
+        ASSERT(*trig_canon_suppress_counter() == 0);
+        ASSERT(*match_recursion_depth_counter() == 0);
+        ASSERT(*eval_trace_suppress_counter() == 0);
+        ASSERT(*simp_log_depth_counter() == 0);
+        assert_eval_eq("Cos[x] Sec[x]", "1", 0);
+        assert_eval_eq("Expand[Sec[x] (x Cos[x] + Sin[x])]", "x + Tan[x]", 0);
+        assert_simplifies_to_zero("Log[Sec[x]*(x*Cos[x] + Sin[x])] - Log[x + Tan[x]]");
+        assert_simplifies_to_zero("Log[Sech[x]*(x*Cosh[x] + Sinh[x])] - Log[x + Tanh[x]]");
+    }
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -258,6 +306,7 @@ int main(void) {
     TEST(test_root_constant_log_atoms_soundness);
     TEST(test_constant_exp_atom_soundness);
     TEST(test_zero_factor);
+    TEST(test_timeout_leaves_no_state);
 
     printf("All Simplify integrand-residual tests passed.\n");
     return 0;

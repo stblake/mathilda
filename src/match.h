@@ -41,6 +41,7 @@ bool match(Expr* expr, Expr* pattern, MatchEnv* env);
 const char* match_set_rule_head(const char* head);
 /* The current rule head (saved/restored across a TimeConstrained unwind). */
 const char* match_get_rule_head(void);
+int* match_recursion_depth_counter(void);   /* for tc_register_unwind_counter */
 
 // Replace bound variables in expr with their values from env.
 // Returns a new expression (caller must free).

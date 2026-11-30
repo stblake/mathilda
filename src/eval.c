@@ -760,6 +760,7 @@ static bool        g_tracing           = false; /* true only inside a Trace[]  *
  * the rule's own internal reductions are hidden, matching Mathematica (Range[10]
  * and x^{1..10} each appear as a single rewrite, not a decomposed one). */
 static int         g_trace_suppress    = 0;
+int* eval_trace_suppress_counter(void) { return &g_trace_suppress; }   /* TC unwind */
 
 /* How many non-transparent C builtins are executing (see eval_transparent in
  * symtab.h).  0 at the top level; 1 inside a builtin called from user code. */

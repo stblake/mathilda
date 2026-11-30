@@ -40,6 +40,9 @@
  */
 Expr* simp_log_apply(const Expr* e, const AssumeCtx* ctx);
 
+/* simp_log_apply's recursion guard, for tc_register_unwind_counter. */
+int* simp_log_depth_counter(void);
+
 /*
  * simp_log_expand_content -- every Log[u] written over its content, bottom-up:
  *     Log[c w] -> Log[c] + Log[w]   c > 0 the rational content of a sum or product

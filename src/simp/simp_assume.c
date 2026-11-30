@@ -1212,6 +1212,9 @@ int assume_reduce_nonneg(const AssumeCtx* ctx, const Expr* e) {
  * safeguard. The secant decomposition adds at most one structural level
  * (H[u] -> Sin[u]/Cos[u]), so a limit of 3 never clips a legitimate query. */
 static int g_sign_bridge_depth = 0;
+/* Registered with tc_register_unwind_counter (simp.c): a Reduce query unwound by
+ * a TimeConstrained must not leave the bridge closed for the rest of the session. */
+int* simp_sign_bridge_depth_counter(void) { return &g_sign_bridge_depth; }
 
 /* True iff `name` appears in some inequality fact -- i.e. the variable is
  * actually constrained, so the bounded-region Reduce oracle has a chance.

@@ -814,6 +814,10 @@ static Expr* pass_b_fuse(const Expr* e, const AssumeCtx* ctx) {
  * on pathological inputs. Single-threaded by design (matches the rest of
  * the simp module). */
 int simp_log_depth = 0;
+/* Registered with tc_register_unwind_counter (simp.c): pass B's nested Simplify
+ * can be unwound by a TimeConstrained, and a guard left raised disabled the Log
+ * fusion for every later Simplify in the process. */
+int* simp_log_depth_counter(void) { return &simp_log_depth; }
 
 /* Cheap pre-check: skip the walker when the input has no Log subexpr. */
 static bool has_log(const Expr* e) {

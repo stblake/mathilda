@@ -119,6 +119,7 @@ bool eval_is_inflight_break_continue(const Expr* e);
  * Registered with the TimeConstrained unwind (core.c). */
 extern int g_eval_loop_depth;
 int* eval_loop_depth_counter(void);
+int* eval_trace_suppress_counter(void);
 #define EVAL_LOOP_EXIT(e) (g_eval_loop_depth > 0 && eval_is_inflight_break_continue(e))
 
 /* Finish an in-flight sentinel that reached a top level, as evaluate() does

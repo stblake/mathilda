@@ -312,6 +312,10 @@ void facpoly_init(void) {
     /* The per-Simplify memo stack: a timeout unwinding out of a Simplify must
      * not leave its memo active for the rest of the session (facpoly_memo.inc). */
     tc_register_unwind_counter(factor_memo_depth_counter());
+    /* The recursion guards of the heuristic dispatcher and the n-variate split:
+     * a timeout unwinding out of either must not leave them raised. */
+    tc_register_unwind_counter(&heuristic_factor_depth);
+    tc_register_unwind_counter(&z_split_depth);
     symtab_add_builtin("FactorSquareFree", builtin_factorsquarefree);
     symtab_get_def("FactorSquareFree")->attributes |= ATTR_PROTECTED | ATTR_LISTABLE;
     symtab_add_builtin("Factor", builtin_factor);

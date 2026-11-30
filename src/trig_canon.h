@@ -68,5 +68,10 @@ Expr* trig_canon_power(Expr* base, int64_t exp);
  * the outermost dec brings the counter back to zero. */
 void trig_canon_suppress_inc(void);
 void trig_canon_suppress_dec(void);
+/* The suppress counter, for tc_register_unwind_counter (core.c): a timeout
+ * unwinding out of a suppress region skips its dec, and a counter left raised
+ * switched the Times canonicaliser off for the rest of the session
+ * (Cos[x] Sec[x] stayed unevaluated). */
+int* trig_canon_suppress_counter(void);
 
 #endif

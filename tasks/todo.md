@@ -19,6 +19,14 @@ v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
       bounded by max(1 s, time already spent) -- unbounded it turned 0.7 s into a 30 s timeout
 - [x] v0.6936 $ruSimplify latch: a TimeConstrained abort during the first install left the helper
       undefined for the whole batch (18-23 answers with a raw $ruSimplify[...], batch-order dependent)
+- [x] v0.6937 TC unwind counters: 3 FriCAS zeros lost in the v0.6936 full run were batch-order
+      dependent -- a preceding siglongjmp timeout left trig_canon's suppress counter at 1 (Cos[x] Sec[x]
+      unevaluated for the session); also simp_log_depth, sign bridge, match_recursion_depth (+14 per
+      unwind), Trace suppression, Factor heuristic/split depths. Method: lldb dump of every data symbol
+      at exit, poisoned vs clean, diffed BY ADDRESS (statics share names).
+- [ ] Unregistered guards outside Simplify's reach not audited (dsolve_cv_active, dsolve_nh_vop_active,
+      gf_force_modular_depth, ...): same class; a tool listing `static int *depth*/*active*` globals
+      without a tc_register_unwind_counter would make it a gate.
 - [ ] Power::infy still reachable inside the dispatch: v0.6925 got 491614788e608926's 0 through a 1/0
 - [ ] Idempotence remainder: 28 Plus results and 9 others reach 0 under a second Simplify.
 - [ ] sum_product_families_tests JacobiSymbol oracle: Simplify[diff] non-idempotent (Plus form);
