@@ -370,6 +370,7 @@ bool is_rational_literal(const Expr* e);
 Expr* builtin_simplify(Expr* res);
 /* Simplify#4 univariate-inequality re-entry depth (TimeConstrained unwind). */
 int* simp_ui_depth_counter(void);
+int* simp_zero_factor_depth_counter(void);
 Expr* builtin_simplify_count(Expr* res);
 Expr* builtin_assuming(Expr* res);
 Expr* builtin_element(Expr* res);

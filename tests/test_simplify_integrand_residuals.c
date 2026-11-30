@@ -218,6 +218,28 @@ void test_constant_exp_atom_soundness(void) {
         "Sqrt[1 + Log[x]]/(x + x Log[x]^2)], 20, $Aborted] === 0", "False", 0);
 }
 
+/* ---- A vanishing factor of a late stage's product ---------------------------------
+ * TrigRationalTop / TogetherExtension handed back a product whose sum factor is 0 only
+ * to the deciders at the head of the core chain, so Simplify of Simplify's answer was 0
+ * (314 of 1 940 benchmark-267 residues).  Each sum factor is now decided once more. */
+void test_zero_factor(void) {
+    /* sympy's answer, benchmark 261: TrigRationalTop left x Sqrt[2 + 3 x] (-Log[3] - Log[2 + x] + Log[6 + 3 x]) */
+    assert_simplifies_to_zero("D[(2*(3*x + 2)^(5/2)*Log[3*x + 6])/45 - (2*(3*x + 2)^(5/2)*Log[3])/45 "
+        "- (4*(3*x + 2)^(5/2))/225 - (4*(3*x + 2)^(3/2)*Log[3*x + 6])/27 + (4*(3*x + 2)^(3/2)*Log[3])/27 "
+        "+ (88*(3*x + 2)^(3/2))/405 - (352*Sqrt[3*x + 2])/135 + (704*ArcTan[Sqrt[3*x + 2]/2])/135, x] "
+        "- x*Sqrt[2 + 3*x]*Log[2 + x]");
+    /* Mathilda's answer, benchmark 261: (-1 - 3 E^x + E^x (3 + E^(-x)))/(3 + E^(-x))^(1/6) */
+    assert_simplifies_to_zero("D[3^(1/3)*ArcTan[-(1/Sqrt[3]) + (2*(3 + E^(-x))^(1/6))/3^(2/3)] "
+        "+ 3^(1/3)*ArcTan[1/Sqrt[3] + (2*(3 + E^(-x))^(1/6))/3^(2/3)] - (2*ArcTanh[3^(1/6)/(3 + E^(-x))^(1/6)])/3^(1/6) "
+        "+ Log[3^(1/3) - 3^(1/6)*(3 + E^(-x))^(1/6) + (3 + E^(-x))^(1/3)]/(2*3^(1/6)) "
+        "- Log[3^(1/3) + 3^(1/6)*(3 + E^(-x))^(1/6) + (3 + E^(-x))^(1/3)]/(2*3^(1/6)), x] + 1/(3 + E^(-x))^(1/6)");
+    /* soundness: the same answer with Log[3] -> Log[2] in one term (a nonzero factor) */
+    assert_not_zero("D[(2*(3*x + 2)^(5/2)*Log[3*x + 6])/45 - (2*(3*x + 2)^(5/2)*Log[2])/45 "
+        "- (4*(3*x + 2)^(5/2))/225 - (4*(3*x + 2)^(3/2)*Log[3*x + 6])/27 + (4*(3*x + 2)^(3/2)*Log[3])/27 "
+        "+ (88*(3*x + 2)^(3/2))/405 - (352*Sqrt[3*x + 2])/135 + (704*ArcTan[Sqrt[3*x + 2]/2])/135, x] "
+        "- x*Sqrt[2 + 3*x]*Log[2 + x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -235,6 +257,7 @@ int main(void) {
     TEST(test_root_constant_log_atoms);
     TEST(test_root_constant_log_atoms_soundness);
     TEST(test_constant_exp_atom_soundness);
+    TEST(test_zero_factor);
 
     printf("All Simplify integrand-residual tests passed.\n");
     return 0;

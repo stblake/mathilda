@@ -38,6 +38,7 @@
     X(SS_TRIG_RATIONAL,   "TrigRationalTop")                   \
     X(SS_ATOMS_ZERO,      "AlgebraicAtomsZero")                \
     X(SS_BOTTOMUP_TOP,    "BottomUpTop")                       \
+    X(SS_ZERO_FACTOR,     "ZeroFactor")                        \
     X(SS_POST,            "PostPasses")                        \
     X(SS_DISPATCH,        "Dispatch")                          \
     X(SS_D_SPLIT,         "DispatchSplit")                     \

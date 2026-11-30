@@ -102,6 +102,7 @@ void simp_init(void) {
     tc_register_unwind_counter(&g_simp_inexact_depth);
     tc_register_unwind_counter(simp_denest_budget_counter());
     tc_register_unwind_counter(simp_ui_depth_counter());
+    tc_register_unwind_counter(simp_zero_factor_depth_counter());
     simp_stats_init();
     tc_register_unwind_counter(simp_stats_depth_counter());
     /* Simplify is NOT Listable: a List in the second (assumption) argument

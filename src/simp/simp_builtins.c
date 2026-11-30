@@ -19,6 +19,7 @@
 #include "expr.h"
 #include "rationalize.h"
 #include "sym_names.h"
+#include "mtime.h"
 #include "sym_intern.h"
 #include "trigrat.h"
 #include "qa.h"
@@ -2887,6 +2888,60 @@ static Expr* simp_fold_invtrig_pi_walk(const Expr* e) {
     return out;
 }
 
+/* ---- A vanishing factor of a late stage's product --------------------------------
+ * The zero deciders at the head of the core chain (constant field, TrigExpVanish,
+ * the algebraic field, the atom abstraction) see only the input.  A stage after
+ * them -- TogetherExtension, TrigRationalTop, BottomUpTop -- can hand back a
+ * product one of whose sum factors is itself 0 in a way only those deciders see:
+ *   (-1 - 3 E^x + E^x (3 + E^(-x)))/(3 + E^(-x))^(1/6)
+ *   x Sqrt[2 + 3 x] (-Log[3] - Log[2 + x] + Log[6 + 3 x])
+ *   (ArcSinh[x] - Log[x + Sqrt[1 + x^2]])/x
+ * so Simplify was not idempotent: Simplify of its own answer was 0 (benchmark
+ * 267: 314 of 1 940 non-zero residuals).  Each sum factor (or a positive integer
+ * power of one) of such a product is simplified once more with the same options,
+ * and only an exact 0 is taken: a factor 0 makes the product 0, while any other
+ * rewrite of a factor would change the answers callers see.  One level only --
+ * the factors' own Simplify calls do not look again (g_simp_zero_factor_depth,
+ * restored on a TimeConstrained unwind) -- and inside the same call deadline.
+ * Each factor's Simplify runs under TimeConstrained for the larger of 1 s and
+ * the time this call has already spent (`spent`): a factor's Simplify is
+ * unbounded in general, and on a large sum factor it can redo -- and exceed --
+ * the whole outer search (0.7 s -> 30 s timeouts in benchmark 267), while the
+ * factors that do vanish cost a few hundred ms at most there.  So the check at
+ * most doubles a call's cost beyond the first second. */
+static int g_simp_zero_factor_depth = 0;
+int* simp_zero_factor_depth_counter(void) { return &g_simp_zero_factor_depth; }
+
+static bool simp_product_has_zero_factor(const Expr* best, const Expr* res,
+                                         double spent) {
+    if (g_simp_zero_factor_depth > 0 || !head_is(best, SYM_Times)) return false;
+    double budget = spent > 1.0 ? spent : 1.0;
+    bool zero = false;
+    g_simp_zero_factor_depth++;
+    for (size_t i = 0; i < best->data.function.arg_count && !zero; i++) {
+        const Expr* f = best->data.function.args[i];
+        if (head_is(f, SYM_Power) && f->data.function.arg_count == 2 &&
+            f->data.function.args[1]->type == EXPR_INTEGER &&
+            f->data.function.args[1]->data.integer > 0)
+            f = f->data.function.args[0];
+        if (!head_is(f, SYM_Plus)) continue;
+        size_t argc = res->data.function.arg_count;
+        Expr** na = malloc(sizeof(Expr*) * argc);
+        na[0] = expr_copy((Expr*)f);
+        for (size_t j = 1; j < argc; j++) na[j] = expr_copy(res->data.function.args[j]);
+        Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+        free(na);
+        Expr* tca[2] = { call, expr_new_real(budget) };
+        Expr* tc = expr_new_function(expr_new_symbol(SYM_TimeConstrained), tca, 2);
+        Expr* r = evaluate(tc);
+        expr_free(tc);
+        zero = r && r->type == EXPR_INTEGER && r->data.integer == 0;
+        if (r) expr_free(r);
+    }
+    g_simp_zero_factor_depth--;
+    return zero;
+}
+
 static Expr* builtin_simplify_core(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -3148,6 +3203,7 @@ static Expr* builtin_simplify_core(Expr* res) {
      * outer deadline, so a nested Simplify can only tighten it). */
     double saved_call_deadline = simp_call_deadline();
     simp_arm_call_deadline(time_total);
+    double core_t0 = mth_mono_seconds();  /* bounds the vanishing-factor check */
 
     Expr* best = NULL;
     double ss_t;                        /* SS_TIMED's clock (simp_stats.h) */
@@ -3714,6 +3770,19 @@ static Expr* builtin_simplify_core(Expr* res) {
         }
     }
 
+    /* A late stage's product (in its final, post-passed form) with a factor only the
+     * deciders at the head of the chain can see is 0. */
+    if (best && (won_stage == SS_TOGETHER_EXT || won_stage == SS_TRIG_RATIONAL ||
+                 won_stage == SS_BOTTOMUP_TOP)) {
+        ss_t = simp_stats_t0(SS_ZERO_FACTOR);
+        bool zf = simp_product_has_zero_factor(best, res, mth_mono_seconds() - core_t0);
+        simp_stats_note(SS_ZERO_FACTOR, ss_t, zf);
+        if (zf) {
+            expr_free(best);
+            best = expr_new_integer(0);
+            won_stage = SS_ZERO_FACTOR;
+        }
+    }
     simp_stats_note(SS_POST, ss_post_t0, true);
     simp_stats_winner(won_stage, !ss_chain_zero && best && best->type == EXPR_INTEGER
                                      && best->data.integer == 0);
