@@ -127,6 +127,20 @@ static void test_numeric_rootsum(void) {
     TRUE_("Length[Union[Table[N[Root[#^5 - 3 #^2 + 7 # - 1 &, k], 20], {k, 5}]]] == 5");
 }
 
+/* ---- algebraic constants that are NOT nested beside a radical of x take the
+ * field path too (v0.6923): the cbrt-second-level answers of benchmark 265
+ * (17^(1/3), Sqrt[3] beside (x^3 - 2)^(1/3)) spent 10 of a 13 s D in
+ * Together's radical-kernel gcds ---- */
+static void test_plain_algebraic_beside_radical(void) {
+    TRUE_("With[{h = (x^3 - 2)^(1/3), c = 2^(1/3)}, Module[{d = D[RootSum[#^3 - c # - 1 &,"
+          " # Log[(x^3 - 2)^(1/3) - #]/(3 #^2 - c) &], x]},"
+          " FreeQ[d, RootSum] && LeafCount[d] <= 140 && PossibleZeroQ[d - D[h, x] h/(h^3 - c h - 1)]]]");
+    TRUE_("PossibleZeroQ[D[RootSum[#^2 - Sqrt[3] # - 1 &, Log[Sqrt[x^2 + 1] - #] &], x]"
+          " - (x/Sqrt[x^2 + 1]) (2 Sqrt[x^2 + 1] - Sqrt[3])/(x^2 - Sqrt[3] Sqrt[x^2 + 1])]");
+    NUM_EQUAL("D[RootSum[#^2 - Sqrt[3] # - 1 &, Log[Sqrt[x^2 + 1] - #] &], x]",
+              "(x/Sqrt[x^2 + 1]) (2 Sqrt[x^2 + 1] - Sqrt[3])/(x^2 - Sqrt[3] Sqrt[x^2 + 1])");
+}
+
 /* ---- constants that are not nested: the Together path, unchanged ---- */
 static void test_plain_constants_unchanged(void) {
     RUN("D[RootSum[#^2 - 2 &, Log[x - #] &], x]", "(2*x)/(-2 + x^2)");
@@ -145,6 +159,7 @@ int main(int argc, char** argv) {
     TEST(test_numeric_rootsum);
     TEST(test_constant_field_only);
     TEST(test_radical_of_x);
+    TEST(test_plain_algebraic_beside_radical);
     TEST(test_plain_constants_unchanged);
 
     printf("All rootsum_numberfield tests passed (%d checks)\n", n_checks);

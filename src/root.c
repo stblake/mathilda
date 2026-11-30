@@ -671,11 +671,16 @@ static Expr* rootsum_try_lagrange(Expr* poly_fn, Expr* body_fn) {
  * h) applied as it is assembled, never a combine over the free ring first.
  * NULL to decline: the caller's Together / Cancel then runs as before. */
 static Expr* rootsum_radical_field_form(const Expr* q) {
-    if (!q || !cf_has_nested_constant(q)) return NULL;
+    if (!q) return NULL;
+    /* nested constants; or algebraic constants beside a radical of x (cube
+     * roots 17^(1/3), Sqrt[3] beside (x^3 - 2)^(1/3): Together's radical-kernel
+     * reading spent 10 of a 13 s D in modular gcds over the free kernel) */
+    bool symrad = nfrat_has_symbolic_radical(q);
+    if (!cf_has_nested_constant(q) && !(symrad && nfrat_has_algebraic(q))) return NULL;
     CfField* F = cf_field_build(q);
     if (!F) return NULL;
     Expr* nf = NULL;
-    if (nfrat_has_symbolic_radical(q)) {
+    if (symrad) {
         Expr* cin = cf_field_canon_radicands(F, q);
         nf = cin ? nfrat_radical_normal_form_in(cin, cf_field_nfrat(F), NULL) : NULL;
         if (cin) expr_free(cin);

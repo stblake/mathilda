@@ -2012,7 +2012,10 @@ For `G-s11-sqrt-klein-022` (degree 32, over Q(√7, √(−11 − 4√7))),
 `D[RootSum[..], x]` takes 0.17 s instead of 14.7 s (about 30 s before v0.6920).
 Every nested constant cancels: the result is one 106-leaf fraction in x and
 `Sqrt[-2 + x - 3 x^2 + x^3 - x^4]`, where it was 267 leaves before. Constants that
-are not nested keep the `Together` form as before.
+are not nested keep the `Together` form as before. Since v0.6923 the field
+path also covers algebraic constants that are not nested, provided a radical of
+x is present (17^(1/3) and √3 beside (x³ − 2)^(1/3)). That brought the 116
+benchmark-265 answers' `D[F, x]` from 733 s to 155 s.
 
 **Attributes:** `NHoldAll`, `Protected`, as in the reference (it was
 `HoldAll` before v0.6512). The index evaluates, so `Table[Root[f, k], {k, 3}]`

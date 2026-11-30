@@ -12,14 +12,16 @@ the number-field engine route. Plan: ~/.claude/plans/in-benchmark-265-we-sleepy-
   Together on substituted nested radicals (the final Together is 19-60 s; result is 106 leaves).
   v0.6921: K from simp_constfield (cf_field_build), a(#) by nfrat_canonical_in; klein-022 D
   14.7 s -> 0.17 s, 106 leaves, D[F,x]-f 0.25 s.
-- [ ] P3 ratcanon: decline BEFORE the free-ring combine when a radical relation still contains a
+- [~] P3 (set aside 2026-11-30: no measured cost left after v0.6921/v0.6923; ratcanon spends 9 s
+  then declines on klein-022's Together input, but no cheap pre-test predicts the decline) ratcanon: decline BEFORE the free-ring combine when a radical relation still contains a
   radical (nested constant). Today flint_tower_reduce combines the whole fraction and then
   throws it away (62 s -> 19 s with MATHILDA_RATCANON=off on the final Together).
-- [ ] P4 Together default path for nested constants + a symbolic radical: find the remaining
+- [x] P4 (v0.6923, in the RootSum engine rather than Together: plain algebraic constants beside a
+  radical of x take the field path; D over the 116 answers 733 s -> 155 s) Together default path for nested constants + a symbolic radical: find the remaining
   cost and route it through nfrat (rat.c:1845 gate), keeping the reference output form.
   Finding (v0.6921): lifting the gate gives nfrat_radical_kernels (h a free kernel, no h^2 = R),
   0.12 s but 966 leaves vs the default 106 -- the gate must not simply be lifted.
-- [ ] P5 PossibleZeroQ RootSum sampling: isolate all roots once (pzq_expand_rootsum, root.c
+- [x] P5 (v0.6922: eigenvalue set shared by every Root[p, k]; 7.2 s -> 0.17 s) PossibleZeroQ RootSum sampling: isolate all roots once (pzq_expand_rootsum, root.c
   numeric RootSum), not d separate Root[p, k] isolations (32 roots at 30 digits took 9.9 s).
 - [ ] P6 N[residual, 30] hang at one point (3 cbrt-symmetric cases; 0``18985 at the other point).
 - [ ] P7 crosscheck.py XC_TMPL: residual computed once, CPU-time budgets, timings in the detail.
