@@ -6875,6 +6875,12 @@ add_executable(trager_numberfield_tests test_trager_numberfield.c $<TARGET_OBJEC
 target_include_directories(trager_numberfield_tests PRIVATE ../src)
 add_test(NAME trager_numberfield_tests COMMAND trager_numberfield_tests)
 
+# The first-kind certificate on an elliptic curve with 3-torsion residue
+# divisors, over Q and Q(Sqrt[6]), pinned by an exact decomposition.
+add_executable(trager_flex_certificate_tests test_trager_flex_certificate.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_flex_certificate_tests PRIVATE ../src)
+add_test(NAME trager_flex_certificate_tests COMMAND trager_flex_certificate_tests)
+
 # Nightly (by name): the hard cases -- the former slow FriCAS-stress cases with
 # verdicts and time budgets, seeded elementary d/dx Log[p + q g^(1/m)], and a
 # degree-36 residue field built by the algebraic tower.
