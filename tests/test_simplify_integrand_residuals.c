@@ -80,6 +80,15 @@ void test_f21_reducible(void) {
         "((b (1 - z)^(-a) - (b - a) Hypergeometric2F1[a, b, 1 + b, z])/a))/(1 + a))");
 }
 
+/* The contiguous-relation walk passes points where its raise divides by zero (c = a or
+ * c = b); those are declines inside an internal probe, so no Power::infy reaches the user
+ * and Check keeps its success branch (the reference's answer for 1/Sqrt[1 + x^3], benchmark 256). */
+void test_f21_no_message_leak(void) {
+    assert_eval_eq(
+        "Check[Simplify[D[x*Hypergeometric2F1[1/3, 1/2, 4/3, -x^3], x] - 1/Sqrt[1 + x^3]], \"leaked\"]",
+        "0", 0);
+}
+
 void test_f21_soundness(void) {
     /* not reducible: c - b = 2 */
     assert_not_zero("Hypergeometric2F1[5/3, 7/5, 17/5, z] - Hypergeometric2F1[2/3, 7/5, 17/5, z]");
@@ -172,6 +181,7 @@ int main(void) {
     TEST(test_rootsum_radical_coefficients);
     TEST(test_rootsum_soundness);
     TEST(test_f21_reducible);
+    TEST(test_f21_no_message_leak);
     TEST(test_f21_soundness);
     TEST(test_sinintegral_sinc);
     TEST(test_log_content);

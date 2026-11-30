@@ -32,6 +32,7 @@
 #include "simp.h"
 #include "simp_internal.h"
 #include "simp_sf_engine.h"
+#include "arithmetic.h"   /* arith_warnings_mute_push: internal-probe mute */
 
 /* ---- module registry ---------------------------------------------------- */
 
@@ -503,7 +504,7 @@ static bool has_nonfinite(const Expr* e) {
  * step from (4/3, 5/3; 5/3) is 1/0 -- declines: the walk otherwise carried
  * the infinity into the result, and Simplify[x 2F1(1/3, 2/3; 5/3; -x^3) -
  * x^4/5 2F1(4/3, 5/3; 8/3; -x^3)] was Indeterminate. */
-static bool mat_up(const SfDesc* d, Expr* const* a, int dir, Mat* M) {
+static bool mat_up_impl(const SfDesc* d, Expr* const* a, int dir, Mat* M) {
     size_t n = (size_t)d->rank + 1;
     for (size_t i = 0; i < n * n; i++) M->m[i] = NULL;
     if (!d->up(a, dir, M->m)) { mat_free(M, n); return false; }
@@ -517,6 +518,18 @@ static bool mat_up(const SfDesc* d, Expr* const* a, int dir, Mat* M) {
         if (has_nonfinite(M->m[i])) { mat_free(M, n); return false; }
     }
     return true;
+}
+
+/* The matrix is built under the arithmetic-warning mute: a 1/0 in it is a
+ * decline, not the user's division, so its Power::infy / Infinity::indet must
+ * neither print nor make an enclosing Check take its failure branch (every
+ * Simplify of a 2F1 residual whose walk passed a c = a or c = b point printed
+ * eight of them). */
+static bool mat_up(const SfDesc* d, Expr* const* a, int dir, Mat* M) {
+    arith_warnings_mute_push();
+    bool ok = mat_up_impl(d, a, dir, M);
+    arith_warnings_mute_pop();
+    return ok;
 }
 
 /* Inverse of an affine matrix (last row 0..0 1).  False when singular. */
