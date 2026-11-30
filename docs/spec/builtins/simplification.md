@@ -1112,6 +1112,37 @@ Out[4]= Element[x, Reals]
 
 **Wave 5 (2026-11).** Decidable non-members: non-integers are not prime or composite, integers below 2 are not composite, numbers and strings are not `Booleans`, an exact quantity plainly off the real axis (`I Sqrt[2]`) is not real. New domains `PositiveIntegers`, `NonNegativeIntegers`, `NegativeIntegers`, `NonPositiveIntegers`.
 
+## Internal`SimplifyStats, Internal`SimplifyStatsReset
+Per-stage counters and CPU time for `Simplify`: which stage of the first-winner chain
+produced the answer, and where the time went.
+
+**Features**:
+- `Internal`SimplifyStats[]` is an Association: `"Winner"` (the core-chain stage whose
+  result the outermost `Simplify` returned: `ConstantFieldPre`, `RationalTop`,
+  `TrigExpVanish`, `NestedConstantField`, `AlgebraicFieldTop`, `TogetherExtension`,
+  `TrigRationalTop` or `BottomUpTop`), `"PostMadeZero"` (a post-pass turned a non-zero
+  chain result into `0`), and `stage -> {calls, wins, cpu}` for every stage entered.
+  The stages also include `simp_dispatch`'s per-node chain (`Dispatch`,
+  `DispatchAlgebraicField`, `DispatchRadicalRational`, `DispatchSpecialFunctions`,
+  `DispatchSplit`) and its shape pipelines (`PipelinePolynomial`, `PipelineRational`,
+  `PipelineLogExp`, `PipelineTrig`, `PipelineGeneral`). CPU is inclusive: a stage is charged
+  for the dispatches beneath it.
+- Collected only when the environment variable `MATHILDA_SIMP_STATS=1` is set, or after
+  `Internal`SimplifyStatsReset[True]`; otherwise each hook is one branch and no clock read.
+- `"Open" -> {{stage, cpu so far}, ...}` lists the stages still open, outermost first:
+  after an abort (`TimeConstrained`) it names the stage the time ran out in.
+- `Internal`SimplifyStatsReset[]` zeroes the counters; `Internal`SimplifyStatsReset[True |
+  False]` also switches collection on or off.
+- Read after every case by the Simplify testbed (benchmark 267,
+  `tools/simplify_testbed/`).
+
+```mathematica
+In[1]:= Internal`SimplifyStatsReset[True];
+        Simplify[D[Log[x + Sqrt[1 + x^2]], x] - 1/Sqrt[1 + x^2]];
+        Internal`SimplifyStats[]["Winner"]
+Out[1]= "RationalTop"
+```
+
 ## $SimplifyDebug
 A system symbol that turns on tracing of `Simplify`'s transform pipeline.
 

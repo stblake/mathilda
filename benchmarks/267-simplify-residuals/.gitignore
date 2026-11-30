@@ -1,0 +1,6 @@
+# Regenerated, and tens of MB each: collect.py writes cases.jsonl, run.py the
+# per-case results and its cache, triage.py its oracle cache.  REPORT.md,
+# triage.json and history.jsonl are the record.
+cases.jsonl
+results/
+triage_cache.jsonl

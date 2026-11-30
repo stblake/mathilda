@@ -2,6 +2,7 @@
 #include "infinity_rules.h"   /* infinity_direction: Element[Infinity, Reals] */
 #include "simp.h"
 #include "simp_internal.h"
+#include "simp_stats.h"
 #include "radrat.h"
 #include "simp_trigexp_zero.h"
 #include "arithmetic.h"
@@ -2126,6 +2127,18 @@ static Expr* simp_numeric_power_basis(const Expr* e, ExpSplitTab* tab) {
 
 static Expr* builtin_simplify_core(Expr* res);
 
+/* builtin_simplify_core, counted for Internal`SimplifyStats: its depth (only the
+ * outermost call records the winning stage) and its inclusive CPU. */
+static Expr* simp_core_counted(Expr* res) {
+    double t0 = simp_stats_t0(SS_CORE);
+    int* depth = simp_stats_depth_counter();
+    (*depth)++;
+    Expr* out = builtin_simplify_core(res);
+    (*depth)--;
+    simp_stats_note(SS_CORE, t0, out != NULL);
+    return out;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Equations among the assumptions                                    */
 /* ------------------------------------------------------------------ */
@@ -2769,7 +2782,7 @@ static Expr* builtin_simplify_inner(Expr* res) {
         for (size_t i = 1; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
         Expr* call = expr_new_function(expr_copy(res->data.function.head), a, argc);
         free(a);
-        out = builtin_simplify_core(call);
+        out = simp_core_counted(call);
         if (nbtab.n) {                   /* put the basis generators back */
             if (!out) out = expr_copy(call->data.function.args[0]);
             out = expsplit_restore(out, &nbtab);
@@ -2780,7 +2793,7 @@ static Expr* builtin_simplify_inner(Expr* res) {
             expr_free(call);
         }
     } else {
-        out = builtin_simplify_core(res);
+        out = simp_core_counted(res);
         if (!out) return NULL;
     }
     Expr* post = simp_normalize_exponents(out);
@@ -3137,6 +3150,10 @@ static Expr* builtin_simplify_core(Expr* res) {
     simp_arm_call_deadline(time_total);
 
     Expr* best = NULL;
+    double ss_t;                        /* SS_TIMED's clock (simp_stats.h) */
+    SimpStage won_stage = SS_BOTTOMUP_TOP;
+    double ss_post_t0 = 0.0;            /* the post-passes' start, and whether the */
+    bool ss_chain_zero = false;         /* chain had already reached 0 before them */
     /* Nested constant radicals: the number field of the constants, built as a
      * tower (radrat.h, simp_constant_field), first.  An exact 0 is the
      * answer; a rewrite (the radical function-field normal form over K, or
@@ -3147,8 +3164,9 @@ static Expr* builtin_simplify_core(Expr* res) {
     Expr* cf_pre = NULL;
     Expr* expr_in = expr;
     if (use_builtin && cf_has_nested_constant(expr)) {
-        cf_pre = simp_constant_field(expr, NULL, opt_complexity, 0);
+        SS_RUN(SS_CONSTFIELD_PRE, cf_pre, simp_constant_field(expr, NULL, opt_complexity, 0));
         if (cf_pre && cf_pre->type == EXPR_INTEGER && cf_pre->data.integer == 0) {
+            won_stage = SS_CONSTFIELD_PRE;
             best = cf_pre;
             cf_pre = NULL;
         } else if (cf_pre) {
@@ -3159,8 +3177,10 @@ static Expr* builtin_simplify_core(Expr* res) {
     if (best) {
         /* the pre-pass proved the input 0 */
     } else if (simp_classify(expr) == SIMP_SHAPE_RATIONAL) {
-        best = simp_dispatch(expr, ctx, opt_complexity);
-    } else if ((best = transform_trigexp_vanish(expr)) != NULL) {
+        won_stage = SS_RATIONAL_TOP;
+        SS_RUN(SS_RATIONAL_TOP, best, simp_dispatch(expr, ctx, opt_complexity));
+    } else if (SS_TIMED(SS_TRIGEXP_VANISH, best, transform_trigexp_vanish(expr)) != NULL) {
+        won_stage = SS_TRIGEXP_VANISH;
         /* Exp-kernel vanishing fast path. A rational function of trig/exp
          * kernels that is identically 0 — canonically a Risch antiderivative
          * diff-back D[G]-f — is proven 0 here, BEFORE the per-subnode
@@ -3171,7 +3191,8 @@ static Expr* builtin_simplify_core(Expr* res) {
          * numerator zero-test — a genuine symbolic decision, no sampling.
          * Declines cheaply (NULL) on non-vanishing / non-single-kernel inputs,
          * so the general search below runs unchanged for everything else. */
-    } else if ((best = simp_nested_constant_field(expr, opt_complexity)) != NULL) {
+    } else if (SS_TIMED(SS_NESTED_CF, best, simp_nested_constant_field(expr, opt_complexity)) != NULL) {
+        won_stage = SS_NESTED_CF;
         /* Nested constant radicals among the coefficients
          * (Sqrt[3/4 - 1/Sqrt[2]], Sqrt[1 + Sqrt[2]]): the rational function
          * over the number field of its coefficients, denested where the field
@@ -3187,7 +3208,8 @@ static Expr* builtin_simplify_core(Expr* res) {
         } else if (polished) {
             expr_free(polished);
         }
-    } else if ((best = simp_algebraic_field(expr, ctx, opt_complexity)) != NULL) {
+    } else if (SS_TIMED(SS_ALGFIELD_TOP, best, simp_algebraic_field(expr, ctx, opt_complexity)) != NULL) {
+        won_stage = SS_ALGFIELD_TOP;
         /* Algebraic-function-field fast path. A rational function of radicals
          * (any number, with parameters and nesting) gets its canonical form
          * over the field the radicals generate: rationalised by one linear
@@ -3288,10 +3310,12 @@ static Expr* builtin_simplify_core(Expr* res) {
                     expr_new_symbol(SYM_Together),
                     (Expr*[]){ expr_copy(expr) }, 1);
             }
-            Expr* cand = evaluate(tog);
+            Expr* cand;
+            SS_RUN(SS_TOGETHER_EXT, cand, evaluate(tog));
             expr_free(tog);
             if (cand && simp_default_complexity(cand)
                             < simp_default_complexity(expr)) {
+                won_stage = SS_TOGETHER_EXT;
                 alg_top = cand;
             } else if (cand) {
                 expr_free(cand);
@@ -3325,11 +3349,13 @@ static Expr* builtin_simplify_core(Expr* res) {
              * extremely slow on inputs like
              *   D[Integrate[Tan[x]^2 + Tan[x] + 1, x], x]
              * because every internal node fires a full simp_search). */
-            Expr* tr = simp_trig_rational(expr, ctx, opt_complexity);
+            Expr* tr;
+            SS_RUN(SS_TRIG_RATIONAL, tr, simp_trig_rational(expr, ctx, opt_complexity));
             if (tr) {
+                won_stage = SS_TRIG_RATIONAL;
                 best = tr;
             } else {
-                best = simp_bottomup(expr, ctx, opt_complexity, &memo, 0);
+                SS_RUN(SS_BOTTOMUP_TOP, best, simp_bottomup(expr, ctx, opt_complexity, &memo, 0));
             }
         }
     }
@@ -3345,6 +3371,10 @@ static Expr* builtin_simplify_core(Expr* res) {
         }
         cf_pre = NULL;
     }
+
+    /* Stage stats: the post-passes below, and whether they are what made it 0. */
+    ss_post_t0 = simp_stats_t0(SS_POST);
+    ss_chain_zero = best && best->type == EXPR_INTEGER && best->data.integer == 0;
 
     /* Final-form polish: lift a shared algebraic generator out of a
      * top-level Plus (or out of a Plus child of a top-level Times -- the
@@ -3662,6 +3692,10 @@ static Expr* builtin_simplify_core(Expr* res) {
             expr_free(cur);
         }
     }
+
+    simp_stats_note(SS_POST, ss_post_t0, true);
+    simp_stats_winner(won_stage, !ss_chain_zero && best && best->type == EXPR_INTEGER
+                                     && best->data.integer == 0);
 
     factor_memo_pop();
     factor_memo_free(fmemo);

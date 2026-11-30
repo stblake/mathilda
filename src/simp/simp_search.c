@@ -1,5 +1,6 @@
 #include "simp.h"
 #include "simp_internal.h"
+#include "simp_stats.h"
 #include "core.h"
 #include "arithmetic.h"
 #include "attr.h"
@@ -1783,8 +1784,22 @@ static bool simp_kernel_free(const Expr* e) {
     return true;
 }
 
+static Expr* simp_dispatch_impl(const Expr* input, const AssumeCtx* ctx,
+                                const Expr* complexity_func);
+
+/* simp_dispatch: the per-node chain below, counted for Internal`SimplifyStats
+ * (simp_stats.h; one branch when the stats are off). */
 Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
                            const Expr* complexity_func) {
+    double ss_t;
+    Expr* out;
+    return SS_TIMED(SS_DISPATCH, out, simp_dispatch_impl(input, ctx, complexity_func));
+}
+
+static Expr* simp_dispatch_impl(const Expr* input, const AssumeCtx* ctx,
+                                const Expr* complexity_func) {
+    double ss_t;                        /* SS_TIMED's clock */
+    Expr* ss_out;
     /* Whole-call TimeConstraint: bail with the input unchanged if the deadline
      * has passed. This is the one check that covers the SHAPE_RATIONAL input
      * routed straight here from builtin_simplify (bypassing simp_search's local
@@ -1918,11 +1933,13 @@ Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
      * simplify each independently. Each connected component's sub-Plus
      * cannot itself decompose further, so the recursion through
      * simp_dispatch terminates in one level. */
-    Expr* split = simp_split_additive(input, ctx, complexity_func);
+    Expr* split;
+    SS_RUN(SS_D_SPLIT, split, simp_split_additive(input, ctx, complexity_func));
     if (split) return split;
     /* Same idea for Times: lift variable-disjoint factors out of the
      * search space. */
-    Expr* tsplit = simp_split_multiplicative(input, ctx, complexity_func);
+    Expr* tsplit;
+    SS_RUN(SS_D_SPLIT, tsplit, simp_split_multiplicative(input, ctx, complexity_func));
     if (tsplit) return tsplit;
 
     /* Multi-generator radical-rational fast path: combine rational
@@ -1943,7 +1960,8 @@ Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
      * dispatch again; it is the stage's own fixed point (each returns NULL
      * unless it strictly lowers the score), so this recursion is one deep. */
     {
-        Expr* af = simp_algebraic_field(input, ctx, complexity_func);
+        Expr* af;
+        SS_RUN(SS_D_ALGFIELD, af, simp_algebraic_field(input, ctx, complexity_func));
         /* A large kernel-free result (numbers, symbols, Plus / Times / Power
          * only) has no other kernel for the second pass to find an identity
          * among, and that pass is a whole search (~0.6 s at 400 leaves, run on
@@ -1960,7 +1978,8 @@ Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
         }
     }
     {
-        Expr* rr = simp_radical_rational(input, ctx, complexity_func);
+        Expr* rr;
+        SS_RUN(SS_D_RADRAT, rr, simp_radical_rational(input, ctx, complexity_func));
         if (rr) {
             Expr* again = simp_dispatch(rr, ctx, complexity_func);
             if (again && score_with_func(again, complexity_func) < score_with_func(rr, complexity_func)) {
@@ -1980,18 +1999,19 @@ Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
      * NULL after one cheap tree scan on inputs with no registered head, and
      * whenever the rewrite does not strictly lower the score. */
     {
-        Expr* sf = simp_special_functions(input, ctx, complexity_func);
+        Expr* sf;
+        SS_RUN(SS_D_SFENGINE, sf, simp_special_functions(input, ctx, complexity_func));
         if (sf) return sf;
     }
 
     SimpShape shape = simp_classify(input);
     switch (shape) {
         case SIMP_SHAPE_POLYNOMIAL:
-            return simp_pipeline_polynomial(input, ctx, complexity_func);
+            return SS_TIMED(SS_P_POLYNOMIAL, ss_out, simp_pipeline_polynomial(input, ctx, complexity_func));
         case SIMP_SHAPE_RATIONAL:
-            return simp_pipeline_rational(input, ctx, complexity_func);
+            return SS_TIMED(SS_P_RATIONAL, ss_out, simp_pipeline_rational(input, ctx, complexity_func));
         case SIMP_SHAPE_LOGEXP:
-            return simp_pipeline_logexp(input, ctx, complexity_func);
+            return SS_TIMED(SS_P_LOGEXP, ss_out, simp_pipeline_logexp(input, ctx, complexity_func));
         case SIMP_SHAPE_TRIG: {
             /* Fast algebraic normal-form pre-check for rational
              * functions of Sin/Cos/Sinh/Cosh (and Tan/Cot/Sec/Csc/Tanh/
@@ -1999,13 +2019,15 @@ Expr* simp_dispatch(const Expr* input, const AssumeCtx* ctx,
              * returns NULL when the algorithm does not apply or does
              * not strictly improve the input, so we fall through to
              * simp_search unchanged in those cases. */
+            double t_trig = simp_stats_t0(SS_P_TRIG);
             Expr* tr = simp_trig_rational(input, ctx, complexity_func);
-            if (tr) return tr;
-            return simp_search(input, ctx, complexity_func);
+            if (!tr) tr = simp_search(input, ctx, complexity_func);
+            simp_stats_note(SS_P_TRIG, t_trig, tr != NULL);
+            return tr;
         }
         case SIMP_SHAPE_GENERAL:
         default:
-            return simp_search(input, ctx, complexity_func);
+            return SS_TIMED(SS_P_GENERAL, ss_out, simp_search(input, ctx, complexity_func));
     }
 }
 

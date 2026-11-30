@@ -1,5 +1,6 @@
 #include "simp.h"
 #include "simp_internal.h"
+#include "simp_stats.h"
 #include "arithmetic.h"
 #include "attr.h"
 #include "common.h"
@@ -101,6 +102,8 @@ void simp_init(void) {
     tc_register_unwind_counter(&g_simp_inexact_depth);
     tc_register_unwind_counter(simp_denest_budget_counter());
     tc_register_unwind_counter(simp_ui_depth_counter());
+    simp_stats_init();
+    tc_register_unwind_counter(simp_stats_depth_counter());
     /* Simplify is NOT Listable: a List in the second (assumption) argument
      * must be treated as a conjunction of facts, not split into one Simplify
      * call per fact. Threading over a List in the first (expression)

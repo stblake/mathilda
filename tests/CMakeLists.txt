@@ -746,6 +746,7 @@ set(COMMON_SRC
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_tan_add.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_logexp_abs.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_search.c
+    ${CMAKE_SOURCE_DIR}/../src/simp/simp_stats.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_factorial.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_bottomup.c
     ${CMAKE_SOURCE_DIR}/../src/simp/simp_builtins.c
