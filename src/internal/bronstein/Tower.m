@@ -69,7 +69,7 @@ brCheckHeads[f_, x_Symbol] := (
   If[!FreeQ[f, brNonElementaryInputHeads[]], throwDecline["non-elementary function in the integrand"]];
   If[!FreeQ[f, _Real], throwDecline["approximate number in the integrand"]];
   If[!FreeQ[f, brAlgebraicGeneralHeads[]], throwIncomplete["a general algebraic function (Root/RootSum) in the integrand"]];
-  If[!FreeQ[f, brElementaryUnimplementedHeads[]],
+  If[!FreeQ[f, If[TrueQ[brNativeTan], DeleteCases[brElementaryUnimplementedHeads[], Tan | Tanh | Cot | Coth], brElementaryUnimplementedHeads[]]],
     throwUnimplemented["Tower:trig", "trigonometric or hyperbolic function (TrigToExp front end over Q(i))"]];
   (* Gaussian-rational constants: the constant field is Q(i), carried with a
      literal I (Gaussian arithmetic reduces I^2 = -1 everywhere; residue
@@ -110,11 +110,12 @@ brRules[x_Symbol, monos_List] := Prepend[(#["sym"] -> #["D"]) & /@ monos, x -> 1
 brNewSymbol::usage = "brNewSymbol[i] is the i-th tower symbol brT<i> (in Bronstein`Private`), a deterministic name so tests can name the monomials.";
 brNewSymbol[i_Integer] := Symbol["Bronstein`Private`brT" <> ToString[i]];
 
-brAddMonomial::usage = "brAddMonomial[x, monos, kind, arg, kernel] appends the monomial t = Log[arg] (kind \"Log\", D t = D arg/arg) or E^arg (kind \"Exp\", D t = t D arg) to monos, arg in the symbols of monos. It returns {monos', t}.";
+brAddMonomial::usage = "brAddMonomial[x, monos, kind, arg, kernel] appends the monomial t = Log[arg] (kind \"Log\", D t = D arg/arg), E^arg (kind \"Exp\", D t = t D arg), Tan[arg] (kind \"Tan\", D t = D arg (1 + t^2)) or Tanh[arg] (kind \"Tanh\", D t = D arg (1 - t^2)) to monos, arg in the symbols of monos. It returns {monos', t}.";
 brAddMonomial[x_Symbol, monos_List, kind_String, arg_, kernel_] := Module[{t, Da, Dt},
   t = brNewSymbol[Length[monos] + 1];
   Da = Risch`Derivation[arg, brRules[x, monos]];
-  Dt = Together[If[kind === "Log", Da/arg, t Da]];
+  (* "Tan" / "Tanh": a hypertangent monomial (Hypertangent.m, under brNativeTan) *)
+  Dt = Together[Switch[kind, "Log", Da/arg, "Exp", t Da, "Tan", Da (1 + t^2), "Tanh", Da (1 - t^2)]];
   If[Dt === 0, throwInternal["brAddMonomialConstant", <|"kernel" -> kernel|>]];
   {Append[monos, <|"sym" -> t, "kind" -> kind, "arg" -> arg, "D" -> Dt, "kernel" -> kernel|>], t}];
 
@@ -281,6 +282,8 @@ brKernelsToSymbols[f0_, x_Symbol] := Module[{f = f0, monos = {}, vars, ks, k, ar
         "rebase",
           {monos, rule} = brRebaseExp[x, monos, step[[2]], step[[3]]];
           f = f /. rule]]];
+  (* the hypertangent monomials, on top of the Log/Exp tower (Hypertangent.m) *)
+  If[TrueQ[brNativeTan], {f, monos} = brHTAddKernels[f, x, monos]];
   {f, brPruneMonomials[f, monos]}];
 
 brPruneMonomials::usage = "brPruneMonomials[f, monos] drops the monomials that neither f nor a kept monomial (through its argument or derivative) involves: a kernel rewritten away after it entered the tower (Log[Log[x]] once E^(x + Log[Log[x]]/2) became Sqrt[Log[x]] E^x). The order of the rest is kept.";
@@ -663,7 +666,7 @@ brTowerD[T_Association, e_] := Risch`Derivation[e, T["rules"]];
 
 brEta::usage = "brEta[T] is, for Shape A, the derivative data of theta: Dtheta for a logarithm (an element of k), eta' = Dtheta/theta for an exponential (an element of k).";
 brEta[T_Association] := With[{d = Last[T["rules"]][[2]], th = T["theta"]},
-  If[T["kind"] === "Exp", Together[d/th], d]];
+  Which[T["kind"] === "Exp", Together[d/th], brHTKindQ[T["kind"]], brHTEta[T], True, d]];
 
 (* -------------------------------------------------------------------------- *)
 (* Linear (Moebius) radicand in x: a change of variable that removes the     *)

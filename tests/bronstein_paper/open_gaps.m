@@ -39,9 +39,9 @@ bronsteinOpenGaps = {
   "followup" -> "Phase 5 (E1, E2)", "source" -> "plan"|>,
 
 (* ---- presentation -------------------------------------------------------- *)
-<|"id" -> "G-pres-1", "area" -> "Presentation", "gap" -> "answers over Q(i) carry Root objects of the residue field (no radicals, no real form)",
-  "kind" -> "Integrate", "f" -> Hold[Sqrt[Tan[x]]], "current" -> "presentation", "budget" -> 60,
-  "followup" -> "ToRadicals on residue-field generators; a verified real form for Q(i) answers of real integrands", "source" -> "Phase 4.2"|>,
+(* G-pres-1 (Sqrt[Tan[x]] answered with Root objects over Q(i)) closed by the
+   native hypertangent route (Hypertangent.m, 2026-11-30): t = Tan[x] is a
+   monomial, the answer two ArcTans and two Logs of Sqrt[Tan[x]] *)
 
 (* ---- lower layers (found by the campaign's reviews) --------------------- *)
 (* ---- found by the adversarial reviews of Bronstein, Trager and PMT (2026-11-14) *)

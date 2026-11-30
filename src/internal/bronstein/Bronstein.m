@@ -48,6 +48,7 @@
 (*   RDEAlgebraic.m   the Risch DE over Q(x)(Y) ([B] Part 3)                  *)
 (*   BaseCurve.m      Shape B, a kernel whose argument contains the radical   *)
 (*   BaseTower.m      Shape B, two monomials over the curve (Phase 5 M1)      *)
+(*   Hypertangent.m   Tan/Tanh as hypertangent monomials (before TrigToExp)   *)
 (* ========================================================================== *)
 
 LoadModule["trager/Trager.m"];
@@ -86,6 +87,7 @@ LoadModule["bronstein/RDEAlgebraic.m"];
 LoadModule["bronstein/BaseAlgebraic.m"];
 LoadModule["bronstein/BaseCurve.m"];
 LoadModule["bronstein/BaseTower.m"];
+LoadModule["bronstein/Hypertangent.m"];
 LoadModule["bronstein/Pipeline.m"];
 
 (* -------------------------------------------------------------------------- *)

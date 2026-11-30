@@ -4775,6 +4775,36 @@ restricted to n-th roots. The design is in `src/internal/bronstein/BRONSTEIN_PLA
 
 All of these are verified like the main path.
 
+**Tangents as hypertangent monomials (v0.6929).** An integrand whose trigonometric content
+is `Tan`/`Cot` of one argument and/or `Tanh`/`Coth` of one argument (even powers of
+`Sec`, `Cos`, `Csc`, `Sin`, `Sech`, `Cosh` are first written through them) is integrated
+with `t = Tan[u]` (`D t = u' (1 + t^2)`) or `t = Tanh[u]` (`D t = u' (1 - t^2)`) as a
+monomial of the tower, before any `TrigToExp` (`src/internal/bronstein/Hypertangent.m`):
+- radical-free: `Integrate\`RischTranscendental` on the native integrand (its C
+  hypertangent tower, Bronstein §5.10), certificate from `Risch\`ElementaryIntegralQ`;
+- a radical `y^n = b(x)` below the tangent (Shape B): the component method over the
+  hypertangent θ — Hermite at the normal places and Rothstein–Trager over `Q(x)(y)`
+  (derivation-generic), the *reduced* part at the special places (one Risch DE
+  `D b + (s - m λ(α)) b = w` per pole order, over `k(i)` at `t = I` for `Tan`, at `t = ±1`
+  for `Tanh`), and the *polynomial* part (coefficients by division above degree 1, the
+  `t^1` equation a consistency condition, `t^0` one level down);
+- one tangent kernel and nothing else of x (`Sqrt[Tan[x]]`, `Tanh[x]^(1/3)`): the
+  substitution `t = Tan[u]`, the algebraic integral in t, back-substituted.
+
+The answer is in `Tan`/`Tanh`/`Log`/`ArcTan` and verified by `PossibleZeroQ[D[F, x] - f]`.
+Everything else (a radicand in the tangent beside other functions of x, a radical in a
+tangent's argument, `Tan[x]` beside `Tan[2 x]`, `Tanh` beside an exponential, a complex
+constant) declines to the `TrigToExp` front end as before.
+
+| Input | Result |
+|---|---|
+| `Integrate[Tanh[1/x]^3/x^2, x, Method -> "Bronstein"]` | `(-2 Log[Cosh[1/x]] + Tanh[1/x]^2)/2` (was in `E^(2/x)`) |
+| `Integrate[Tan[x]^3, x, Method -> "Bronstein"]` | `(2 Log[Cos[x]] + Tan[x]^2)/2` |
+| `Integrate[Sqrt[Tan[x]], x, Method -> "Bronstein"]` | `ArcTan[-1 + Sqrt[2] Sqrt[Tan[x]]]/Sqrt[2] + ArcTan[1 + Sqrt[2] Sqrt[Tan[x]]]/Sqrt[2] + Log[1 - Sqrt[2] Sqrt[Tan[x]] + Tan[x]]/(2 Sqrt[2]) - Log[1 + Sqrt[2] Sqrt[Tan[x]] + Tan[x]]/(2 Sqrt[2])` |
+| `Integrate[Tan[x]/(2 Sqrt[x]) + Sqrt[x] Sec[x]^2, x, Method -> "Bronstein"]` | `Sqrt[x] Tan[x]` |
+| `Integrate[Sqrt[x] Tan[x]^2, x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (the `t^1` condition) |
+| `Integrate[Sqrt[x] Cos[x]^2, x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (the reduced part's Risch DE over `k(i)`) |
+
 **Splits, tried when the single tower is out of reach.** Both are exact, so a split's
 answer is verified and its certificate is one for `f`:
 - *Galois components* (v0.6645). Several independent square roots (`Sqrt[x]` beside

@@ -348,6 +348,7 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
       If[!antiderivativeQ[f, r, x], throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> r|>]];
       Return[brPresentable[f, r, x], Module]]];
   T = brTower[f, x];
+  If[TrueQ[brNativeTan], brHTTowerCheck[T]];
   F = Switch[T["shape"],
     (* a tower over the curve whose radical kernels were all eliminated (A3:
        Log[1 + x^3] - 2 Log[Sqrt[1 + x^3]] -> 0) is integrated in its rewritten
@@ -430,7 +431,12 @@ brParamFieldCheck::usage = "brParamFieldCheck[] declines (Unimplemented) symboli
 brParamFieldCheck[] := If[tragerParams =!= {} && (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}),
   throwUnimplemented["Bronstein:parameters-with-constants", "symbolic parameters together with Q(i) or radical constants"]];
 
-BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt = brTrigFrontEnd[f], g, sm},
+BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt, g, sm},
+  (* tangents as hypertangent monomials first (Hypertangent.m); TrigToExp
+     below only for what that route does not decide *)
+  If[!FreeQ[f, brElementaryUnimplementedHeads[]] && !TrueQ[brNativeTan],
+    With[{nt = brNativeTrigIntegrate[f, x]}, If[nt =!= None, Return[nt, Module]]]];
+  gt = brTrigFrontEnd[f];
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x]):
      positive rational contents pulled out, an identity (Phase 4.3b C7) *)
   g = tragerExtractRadicalContent[gt, x];

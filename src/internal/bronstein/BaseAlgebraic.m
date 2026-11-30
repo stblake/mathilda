@@ -205,6 +205,8 @@ brShapeBComponent[T_Association, cv_Association, c0_, Y_Symbol] := Module[{c = T
   If[c === 0, Return[brShapeBResult[0, {}, 0, Y]]];
   If[T["syms"] === {}, Return[brShapeBBase[cv, c, Y]]];
   TB = brShapeBTop[T];
+  (* a hypertangent top monomial: its special places and polynomial part (Hypertangent.m) *)
+  If[brHTKindQ[TB["kind"]], Return[brHTComponent[TB, cv, c, Y], Module]];
   hr = brHermiteReduce[TB, cv, c];
   sp = brShapeBSplitRemainder[TB, hr["Remainder"]];
   lp = brShapeBLogPart[TB, cv, sp["a"], sp["d"], Y];
