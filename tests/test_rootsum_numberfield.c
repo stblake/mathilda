@@ -113,6 +113,20 @@ static void test_radical_of_x(void) {
               "3 x^2/(2 (Sqrt[x^3 - 2]^3 - Sqrt[23 + 17 Sqrt[2]] Sqrt[x^3 - 2] - 1))");
 }
 
+/* ---- N of a RootSum: one eigenvalue solve for all d roots (v0.6922) ---- */
+static void test_numeric_rootsum(void) {
+    /* klein-022's degree-32 RootSum at a point: each Root[p, k] used to re-run
+     * the 32 x 32 MPFR QR (7 s machine, 29 s at 15 digits) */
+    TRUE_("With[{v = N[krs /. x -> 37/19], w = N[krs /. x -> 37/19, 30]},"
+          " Abs[v - (-0.680174761588 - 0.0367617111960 I)] < 10^-10 && Abs[w - v] < 10^-12]");
+    TRUE_("First[AbsoluteTiming[N[krs /. x -> 37/19, 30]]] < 10");
+    /* the shared solve keeps every k distinct and ordered: the roots of a
+     * quintic sum to minus the next-to-leading coefficient */
+    TRUE_("Abs[N[RootSum[#^5 - 3 #^2 + 7 # - 1 &, # &], 40]] < 10^-35");
+    TRUE_("Abs[Total[Table[N[Root[#^5 - 3 #^2 + 7 # - 1 &, k], 30], {k, 5}]]] < 10^-25");
+    TRUE_("Length[Union[Table[N[Root[#^5 - 3 #^2 + 7 # - 1 &, k], 20], {k, 5}]]] == 5");
+}
+
 /* ---- constants that are not nested: the Together path, unchanged ---- */
 static void test_plain_constants_unchanged(void) {
     RUN("D[RootSum[#^2 - 2 &, Log[x - #] &], x]", "(2*x)/(-2 + x^2)");
@@ -128,6 +142,7 @@ int main(int argc, char** argv) {
 
     TEST(test_klein022);
     TEST(test_cbrt011);
+    TEST(test_numeric_rootsum);
     TEST(test_constant_field_only);
     TEST(test_radical_of_x);
     TEST(test_plain_constants_unchanged);

@@ -485,9 +485,84 @@ static bool newton_refine_complex(const mpfr_t* coeffs, int deg,
  * MPFR QR when LAPACK is absent, a coefficient overflows a double, or the
  * leading coefficient is ~0, and always for above-machine precision.  Returns
  * 0 on success. */
+static int compute_all_roots_real_uncached(const mpfr_t* c_wp, int n, mpfr_prec_t wp,
+                                           bool want_machine,
+                                           mpfr_t* eval_re, mpfr_t* eval_im);
+
+/* The eigenvalues of the last few companion matrices, keyed by the
+ * coefficients themselves (exact MPFR equality), the working precision and
+ * the machine flag.  N of a RootSum expands to Root[p, 1] + ... + Root[p, d]:
+ * every k re-solved the same degree-d polynomial (the Root memo is per k), so
+ * a degree-32 RootSum at one point paid 32 MPFR QR iterations of a 32 x 32
+ * matrix -- 7 s at machine precision, 29 s at 15 digits.  Each k still does
+ * its own selection and Newton refinement from the shared approximations. */
+#define RQR_CACHE 8
+typedef struct {
+    int used, n;
+    mpfr_prec_t wp;
+    bool machine;
+    mpfr_t* coef;              /* n + 1 */
+    mpfr_t* re;                /* n */
+    mpfr_t* im;                /* n */
+} RqrSlot;
+static RqrSlot g_rqr[RQR_CACHE];
+static unsigned g_rqr_next;
+static int g_rqr_atexit;
+
+static void rqr_slot_clear(RqrSlot* s) {
+    if (!s->used) return;
+    free_mpfr_array(s->coef, (size_t)s->n + 1);
+    free_mpfr_array(s->re, (size_t)s->n);
+    free_mpfr_array(s->im, (size_t)s->n);
+    s->used = 0;
+}
+
+static void rqr_cache_clear(void) {
+    for (unsigned i = 0; i < RQR_CACHE; i++) rqr_slot_clear(&g_rqr[i]);
+}
+
+static mpfr_t* rqr_copy(const mpfr_t* src, size_t len, mpfr_prec_t prec) {
+    mpfr_t* a = (mpfr_t*)malloc(sizeof(mpfr_t) * (len ? len : 1));
+    for (size_t i = 0; i < len; i++) {
+        mpfr_init2(a[i], prec);
+        mpfr_set(a[i], src[i], MPFR_RNDN);
+    }
+    return a;
+}
+
 static int compute_all_roots_real(const mpfr_t* c_wp, int n, mpfr_prec_t wp,
                                   bool want_machine,
                                   mpfr_t* eval_re, mpfr_t* eval_im) {
+    for (unsigned i = 0; i < RQR_CACHE; i++) {
+        RqrSlot* s = &g_rqr[i];
+        if (!s->used || s->n != n || s->wp != wp || s->machine != want_machine) continue;
+        bool same = true;
+        for (int j = 0; j <= n && same; j++) same = mpfr_equal_p(s->coef[j], c_wp[j]) != 0;
+        if (!same) continue;
+        for (int j = 0; j < n; j++) {
+            mpfr_set(eval_re[j], s->re[j], MPFR_RNDN);
+            mpfr_set(eval_im[j], s->im[j], MPFR_RNDN);
+        }
+        return 0;
+    }
+    int st = compute_all_roots_real_uncached(c_wp, n, wp, want_machine, eval_re, eval_im);
+    if (st != 0 || n < 2) return st;
+    if (!g_rqr_atexit) { g_rqr_atexit = 1; atexit(rqr_cache_clear); }
+    RqrSlot* s = &g_rqr[g_rqr_next++ % RQR_CACHE];
+    rqr_slot_clear(s);
+    mpfr_prec_t cp = wp;
+    for (int j = 0; j <= n; j++)
+        if (mpfr_get_prec(c_wp[j]) > cp) cp = mpfr_get_prec(c_wp[j]);
+    s->coef = rqr_copy(c_wp, (size_t)n + 1, cp);
+    s->re = rqr_copy((const mpfr_t*)eval_re, (size_t)n, wp);
+    s->im = rqr_copy((const mpfr_t*)eval_im, (size_t)n, wp);
+    s->n = n; s->wp = wp; s->machine = want_machine; s->used = 1;
+    return st;
+}
+
+static int compute_all_roots_real_uncached(const mpfr_t* c_wp, int n, mpfr_prec_t wp,
+                                           bool want_machine,
+                                           mpfr_t* eval_re, mpfr_t* eval_im) {
 #ifdef USE_LAPACK
     if (want_machine && n >= 1) {
         double cn = mpfr_get_d(c_wp[n], MPFR_RNDN);

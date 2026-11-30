@@ -1989,6 +1989,15 @@ polynomial has numeric, inexact coefficients evaluates to the numeric sum of `fo
 over the roots of `f` (NRoots at the coefficients' precision), as in the reference:
 `RootSum[#^2 - 2. &, #^2 &]` is `4.`. Exact or symbolic coefficients are untouched.
 
+**N of a RootSum solves its polynomial once (v0.6922).** `N[RootSum[p, f]]`
+sums `f[Root[p, k]]` for k = 1..d. The `Root` memo is keyed per k, so every k
+used to re-run the d × d companion-matrix QR. The eigenvalue sets of the last
+few companion matrices are now kept. The key is the exact coefficients, the
+working precision and the machine flag, so every k shares one solve and only
+selects and refines its own root. For klein-022's degree-32 `RootSum` at a
+point: 7.2 s → 0.17 s at machine precision, 29 s → 0.67 s at 15 digits. The
+values are unchanged.
+
 **Closed form over a field of nested-radical constants (v0.6921).** The
 Lagrange closed form `Sum c(r)/(x - r) = A(x)/d(x)` (what `D` of a Trager or
 GeneralisedGoursat `RootSum` reaches) used to be assembled and passed to
