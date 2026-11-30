@@ -3208,7 +3208,7 @@ static Expr* builtin_simplify_core(Expr* res) {
         } else if (polished) {
             expr_free(polished);
         }
-    } else if (SS_TIMED(SS_ALGFIELD_TOP, best, simp_algebraic_field(expr, ctx, opt_complexity)) != NULL) {
+    } else if (SS_TIMED(SS_ALGFIELD_TOP, best, simp_algebraic_field_top(expr, ctx, opt_complexity)) != NULL) {
         won_stage = SS_ALGFIELD_TOP;
         /* Algebraic-function-field fast path. A rational function of radicals
          * (any number, with parameters and nesting) gets its canonical form

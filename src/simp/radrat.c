@@ -783,9 +783,153 @@ static Expr* af_radical_field(const Expr* input, const Expr* complexity_func, co
     return nf;
 }
 
+/* Transcendental atoms as indeterminates.  The radical function field takes
+ * only arithmetic over radicals, constants and symbols, and declines on any
+ * other head -- a Log[-1 + 3 x] multiplying part of the residual made it give
+ * up on the whole sum, while the generator engine declines on Root constants:
+ * D[F, x] - f of an answer with a Root[-4 + 3 #^4 &, 2]^3 beside 3^(1/4) and a
+ * Log factor reached neither, and the bottom-up search ran out of time.  Each
+ * maximal non-arithmetic subtree (any head but Plus, Times, a rational-exponent
+ * Power, Root, Rational, Complex) is replaced by a fresh symbol, the same
+ * subtree by the same symbol.  A rational identity
+ * over independent indeterminates holds at every specialisation, so the
+ * rewrite is exact and a 0 is a proof; only relations among the atoms (none
+ * for these residuals: they cancel coefficient by coefficient) go unseen. */
+typedef struct { Expr** key; Expr** sym; size_t n, cap; bool nonelem; /* two atoms of one special head */ } AfAtoms;
+
+static int g_af_top = 0;   /* set by simp_algebraic_field_top for its own call only */
+
+static bool af_arith_head(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Plus || h == SYM_Times || h == SYM_Rational || h == SYM_Complex) return true;
+    /* a Root object is a constant of the field (its Function holds only slots;
+     * one with a parameter is declined by the field itself) */
+    if (h == SYM_Root) return true;
+    if (h == SYM_Power && e->data.function.arg_count == 2) {
+        const Expr* x = e->data.function.args[1];
+        return x->type == EXPR_INTEGER || head_is(x, SYM_Rational);
+    }
+    return false;
+}
+
+/* An elementary atom: a Log, a power with a non-rational exponent (E^(2 x)), or
+ * a circular or hyperbolic function or inverse.  The structure theorem makes
+ * such atoms over the residual's own field independent once Simplify's
+ * earlier stages have normalised them, so the abstraction loses nothing that
+ * matters.  A special function whose derivative is elementary (EllipticF, Erf)
+ * also appears once, with a coefficient that cancels.  Two members of one
+ * special family (AppellF1[1/4, ...] and AppellF1[5/4, ...], contiguous
+ * 2F1s) are dependent: the zero is never visible over independent
+ * indeterminates, and the fields beside them cost up to the full budget
+ * (0.2 s -> 10 s on the AppellF1 residuals of benchmark 267), so the
+ * abstraction declines (AfAtoms.nonelem). */
+static bool af_elementary_atom(const Expr* e) {
+    static const char* const ELEM[] = {
+        "Log", "Exp", "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+        "Sinh", "Cosh", "Tanh", "Coth", "Sech", "Csch",
+        "ArcSin", "ArcCos", "ArcTan", "ArcCot", "ArcSec", "ArcCsc",
+        "ArcSinh", "ArcCosh", "ArcTanh", "ArcCoth", "ArcSech", "ArcCsch" };
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Power) return true;
+    for (size_t i = 0; i < sizeof ELEM / sizeof ELEM[0]; i++)
+        if (strcmp(h, ELEM[i]) == 0) return true;
+    return false;
+}
+
+static Expr* af_abstract(const Expr* e, AfAtoms* A) {
+    if (e->type != EXPR_FUNCTION || head_is(e, SYM_Root)) return expr_copy((Expr*)e);
+    if (!af_arith_head(e)) {
+        for (size_t i = 0; i < A->n; i++)
+            if (expr_eq(A->key[i], e)) return expr_copy(A->sym[i]);
+        if (A->n == A->cap) {
+            A->cap = A->cap ? 2 * A->cap : 8;
+            A->key = realloc(A->key, A->cap * sizeof(Expr*));
+            A->sym = realloc(A->sym, A->cap * sizeof(Expr*));
+        }
+        if (!af_elementary_atom(e))
+            for (size_t i = 0; i < A->n; i++)
+                if (expr_eq(A->key[i]->data.function.head, e->data.function.head)) {
+                    A->nonelem = true;
+                    break;
+                }
+        char nm[40];
+        snprintf(nm, sizeof nm, "Simplify`Private`afatom%zu", A->n + 1);
+        A->key[A->n] = expr_copy((Expr*)e);
+        A->sym[A->n] = expr_new_symbol(nm);
+        return expr_copy(A->sym[A->n++]);
+    }
+    size_t na = e->data.function.arg_count;
+    Expr** a = malloc((na ? na : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) a[i] = af_abstract(e->data.function.args[i], A);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, na);
+    free(a);
+    return eval_and_free(out);
+}
+
+static void af_atoms_free(AfAtoms* A) {
+    for (size_t i = 0; i < A->n; i++) { expr_free(A->key[i]); expr_free(A->sym[i]); }
+    free(A->key); free(A->sym);
+}
+
+static bool af_holds(const Expr* e, const Expr* sym) {
+    if (expr_eq((Expr*)e, (Expr*)sym)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (af_holds(e->data.function.args[i], sym)) return true;
+    return false;
+}
+
+/* True when a radical of e has a radicand holding one of the atom symbols. */
+static bool af_atom_in_radicand(const Expr* e, const AfAtoms* A) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* base; int64_t q;
+    if (rr_parse_radical(e, &base, &q))
+        for (size_t i = 0; i < A->n; i++)
+            if (af_holds(base, A->sym[i])) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (af_atom_in_radicand(e->data.function.args[i], A)) return true;
+    return false;
+}
+
+/* af_radical_field / af_canonical over the input with its transcendental atoms abstracted:
+ * a proof that the input vanishes, or NULL.  Only the decision is taken, as for
+ * the nested constants above: a nonzero form over the indeterminates is a
+ * correct rewrite, but it changes what the callers of Simplify see (DSolve's
+ * heat-equation solution came back as Erf[y/(2 Sqrt[nu t])] for Erf[y/(2
+ * Sqrt[nu] Sqrt[t])], from an intermediate whose 1/(Sqrt[1/nu] Sqrt[nu]) the
+ * field rewrote as Sqrt[1/nu] Sqrt[nu]), and the residual classes this serves
+ * need only the zero. */
+static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexity_func) {
+    AfAtoms A = { NULL, NULL, 0, 0, false };
+    Expr* ab = af_abstract(input, &A);
+    Expr* r = NULL;
+    /* The atoms only as parameters of the coefficient field: an atom inside a
+     * radicand (Sqrt[3 + E^(-2 x)]) makes the radicand a polynomial in a new
+     * indeterminate and the field a larger one -- beside degree-8 Root
+     * constants the engines then ran past 40 s on residuals the trig-rational
+     * stage decides in 3 s.  The residuals this serves (a Log multiplying
+     * radical terms) cancel coefficient by coefficient in the same field. */
+    if (A.n > 0 && !A.nonelem && af_has_symbolic_radical(ab) && rr_leaves(ab) <= AF_MAX_LEAVES
+        && !af_atom_in_radicand(ab, &A)) {
+        /* the radical field, then the generator engine (which takes the Root
+         * constants the radical field declines) */
+        Expr* ra = af_radical_field(ab, complexity_func, NULL);
+        if (!ra) ra = af_canonical(ab, complexity_func);
+        if (ra && ra->type == EXPR_INTEGER && ra->data.integer == 0) r = ra;
+        else if (ra) expr_free(ra);
+    }
+    expr_free(ab);
+    af_atoms_free(&A);
+    return r;
+}
+
 Expr* simp_algebraic_field(const Expr* input,
                            const AssumeCtx* ctx,
                            const Expr* complexity_func) {
+    bool top = g_af_top != 0;   /* this call only: nested Simplify calls are not the top */
+    g_af_top = 0;
     if (!input || input->type != EXPR_FUNCTION) return NULL;
     if (!af_has_symbolic_radical(input)) return NULL;
     if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
@@ -826,6 +970,13 @@ Expr* simp_algebraic_field(const Expr* input,
     const Expr* rf_win = r;
     if (!r && !rf_took) {
         r = af_canonical(input, complexity_func);
+        if (r && score_with_func(r, complexity_func) >= s_in) { expr_free(r); r = NULL; }
+    }
+    /* the abstracted decision only at the top level: on the sub-nodes of the
+     * bottom-up search it repeats its cost at every node (3.4 s -> 40 s on a
+     * cbrt residual), and a sub-node's zero is found by the top-level call */
+    if (!r && !rf_took && top) {
+        r = af_radical_field_abstracted(input, complexity_func);
         if (r && score_with_func(r, complexity_func) >= s_in) { expr_free(r); r = NULL; }
     }
 
@@ -935,4 +1086,12 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
         return NULL;
     }
     return best;
+}
+
+Expr* simp_algebraic_field_top(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func) {
+    int saved = g_af_top;
+    g_af_top = 1;
+    Expr* r = simp_algebraic_field(input, ctx, complexity_func);
+    g_af_top = saved;
+    return r;
 }

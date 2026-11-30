@@ -174,6 +174,31 @@ void test_euler_kernels_soundness(void) {
     assert_not_zero("E^(2 I x) Cos[x] - Cos[x]");
 }
 
+/* ---- transcendental atoms beside Root constants ------------------------------------
+ * The radical function field declined on the Log factor, the generator engine on the
+ * Root constant, so neither reached the residual and the bottom-up search timed out.
+ * With the Log as an indeterminate the field decides it (an identity over independent
+ * indeterminates holds at every specialisation). */
+#define ROOT_LOG_F "(16*Sqrt[2]*ArcTan[(3^(1/4)*(1 + x)^(1/4))/Sqrt[2]])/(7*3^(3/4)) - " \
+    "(16*Sqrt[2]*Log[Sqrt[2]/3^(1/4) + (1 + x)^(1/4)])/(7*3^(3/4)) - " \
+    "(8*Sqrt[2]*Log[(2 + Sqrt[3]*Sqrt[1 + x])/Sqrt[3]])/(7*3^(3/4)) + (112*(1 + x)^(3/4) - " \
+    "48*(1 + x)^(7/4) - 196*(1 + x)^(3/4)*Log[-1 + 3*x] + 84*(1 + x)^(7/4)*Log[-1 + 3*x] + " \
+    "84*Log[-1 + 3*x]*Root[-4 + 3*#1^4 &, 2]^3)/147"
+void test_root_constant_log_atoms(void) {
+    /* Mathilda's ParallelMixedTower answer, benchmark 261 */
+    assert_simplifies_to_zero("D[" ROOT_LOG_F ", x] - (x*Log[-1 + 3*x])/(1 + x)^(1/4)");
+}
+
+void test_root_constant_log_atoms_soundness(void) {
+    /* A nonzero residual of this shape still runs into the bottom-up search, so the
+     * check is on the decider, which answers in well under a second: within 5 s
+     * Simplify must not have said 0. */
+    assert_eval_eq("TimeConstrained[Simplify[D[" ROOT_LOG_F ", x] - (x*Log[-1 + 3*x])/(1 + x)^(1/4) /. "
+                   "Root[-4 + 3*#1^4 &, 2] -> Root[-4 + 3*#1^4 &, 1]], 5, $Aborted] === 0", "False", 0);
+    assert_eval_eq("TimeConstrained[Simplify[D[" ROOT_LOG_F ", x] - (x*Log[-1 + 3*x])/(1 + x)^(1/4)"
+                   " + Log[-1 + 3*x]/100], 5, $Aborted] === 0", "False", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -188,6 +213,8 @@ int main(void) {
     TEST(test_log_content_soundness);
     TEST(test_euler_kernels);
     TEST(test_euler_kernels_soundness);
+    TEST(test_root_constant_log_atoms);
+    TEST(test_root_constant_log_atoms_soundness);
 
     printf("All Simplify integrand-residual tests passed.\n");
     return 0;

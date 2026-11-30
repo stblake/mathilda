@@ -154,6 +154,17 @@ def run_all(todo, T, jobs, chunk, cache_out, stamp, progress=True):
     return res
 
 
+def binary_digest(path):
+    """The first 12 hex digits of the binary's sha1. The shootout stamp is an mtime, and
+    two copies made in the same second (an A/B pair) would share its cache."""
+    import hashlib
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()[:12]
+
+
 def load_cache(stamp):
     """{(key, T): record} for the current build."""
     out = {}
@@ -204,7 +215,7 @@ def main():
     cases = load_cases()
     sel = select(cases, a)
     partial = len(sel) != len(cases)
-    stamp = SH.mathilda_stamp()
+    stamp = SH.mathilda_stamp() + "-" + binary_digest(A.MATHILDA)
     cache = load_cache(stamp)
     ver = os.popen(f"{A.MATHILDA} -v").read().split("\n")[0]
     load = os.getloadavg()[0]
