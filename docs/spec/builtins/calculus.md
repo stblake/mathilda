@@ -4792,9 +4792,44 @@ monomial of the tower, before any `TrigToExp` (`src/internal/bronstein/Hypertang
   substitution `t = Tan[u]`, the algebraic integral in t, back-substituted.
 
 The answer is in `Tan`/`Tanh`/`Log`/`ArcTan` and verified by `PossibleZeroQ[D[F, x] - f]`.
-Everything else (a radicand in the tangent beside other functions of x, a radical in a
-tangent's argument, `Tan[x]` beside `Tan[2 x]`, `Tanh` beside an exponential, a complex
-constant) declines to the `TrigToExp` front end as before.
+
+**The rest of the tangent cases (v0.6932).** Before the tower, identities keep it a tower
+of monomials (the structure theorem): `Tan[n w]` beside `Tan[w]` is written as a rational
+function of `Tan[w]` (`Tan[x] Tan[2 x]`, `Tan[x/2] Tan[x]`, `Tanh[x] Tanh[3 x]`); `Tanh[v]`
+whose `E^(2 v)` depends on the exponentials and logarithms of f (`Tanh[x] E^x`,
+`Tanh[Log[x]]`) becomes `(E^(2 v) - 1)/(E^(2 v) + 1)`, while an independent one
+(`Tanh[x] E^(x^2)`) stays a monomial; sines and cosines of even total degree go through
+the tangent (`Sin[x] Cos[x] -> Tan[x]/(1 + Tan[x]^2)`); a complex constant is split off,
+`f = A + I B` with `A`, `B` over the real field, elementary iff both are (complex
+conjugation is an automorphism commuting with `D`), so a certificate for either part is
+one for f. Then:
+- Shape A with the tangent θ in the radicand and more of x (`D[x Sqrt[Tan[x]], x]`,
+  `D[Sqrt[x + Tan[x]], x]`): the algebraic part natively, `D b + s b = c` over `k(θ)` by
+  `Risch\`RischDECertified` with the tangent at the top of its tower (`s` has θ-degree 1
+  when θ divides the radicand: its NoCancel3 / `PolyRischDECancelTan` case);
+- several tangents in Shape B (`Sqrt[x] Tan[x] Tanh[x]`, a tangent below a `Log`/`Exp`
+  top): the component method at every hypertangent level;
+- a radical in the tangent's argument on a genus-0 curve (`Tan[Sqrt[x]]^2`,
+  `x Tan[Sqrt[1 + x^2]]`): the rational parametrisation, with `Tan[u(t)]` native in t;
+- a logarithm or exponential of a tangent (`Log[Tan[x]]`, `E^Tan[x] Sec[x]^2`): the C
+  integrator (radical-free) or the kernel substitution in `t = Tan[u]`;
+- everything else with a radical (a logarithmic part in Shape A, `Sqrt[Tan[x] + Tanh[x]]`,
+  a genus-1 radical in an argument, a radical beside `E^Tan[x]`): the **Moebius
+  exponential** — every `Tan[u]` as `i (1 - θ)/(1 + θ)`, θ = `E^(2 i u)` (`Tanh[u]` as
+  `(θ - 1)/(θ + 1)`, θ = `E^(2 u)`). With `t = Tan[u]`, θ = `(1 + i t)/(1 - i t)`, so
+  `k(i)(t) = k(i)(θ)` as differential fields (Bronstein, *Symbolic Integration I*,
+  p. 166; the C integrator already does this for a split tangent top): the special
+  places `t = ±i` are θ's 0 and ∞, where the exponential case's Puiseux expansions and
+  residues ([B] Def 2.21, Prop 2.17–2.22) decide. Its certificates are ones for f (the
+  rewrite is an identity, and elementarity over `k(i)` and `k` agree); its answers are
+  written back in the tangents, `E^(2 n i u) -> ((1 + i t)/(1 - i t))^n`, and presented
+  real (`(F + σF)/2` and Trager's real form), each verified.
+The `TrigToExp` front end remains for what none of these decides.
+
+**Fix (v0.6931).** The polynomial part over a hypertangent read `b_2` from a table that
+held only `b_0, b_1` when the polynomial had degree 0, so `Missing[...] =!= 0` made the
+`t^1` condition fail: `D[Sqrt[x] Tanh[x]^2/(1 + Tanh[x]^2), x]` (elementary) was
+certified non-elementary in v0.6929.
 
 | Input | Result |
 |---|---|
@@ -4804,6 +4839,16 @@ constant) declines to the `TrigToExp` front end as before.
 | `Integrate[Tan[x]/(2 Sqrt[x]) + Sqrt[x] Sec[x]^2, x, Method -> "Bronstein"]` | `Sqrt[x] Tan[x]` |
 | `Integrate[Sqrt[x] Tan[x]^2, x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (the `t^1` condition) |
 | `Integrate[Sqrt[x] Cos[x]^2, x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (the reduced part's Risch DE over `k(i)`) |
+| `Integrate[(x Sec[x]^2 + 2 Tan[x])/(2 Sqrt[Tan[x]]), x, Method -> "Bronstein"]` | `x Sqrt[Tan[x]]` (was `x Sqrt[(-I + I (Cos[2 x] - I Sin[2 x]))/(1 + Cos[2 x] - I Sin[2 x])]`) |
+| `Integrate[(1 + Sec[x]^2)/(2 Sqrt[x + Tan[x]]), x, Method -> "Bronstein"]` | `Sqrt[x + Tan[x]]` |
+| `Integrate[x Sqrt[Tan[x]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (Moebius exponential: residue at a special place) |
+| `Integrate[Tan[Sqrt[x]]^2, x, Method -> "Bronstein"]` | `-x + 2 Log[Cos[Sqrt[x]]] + 2 Sqrt[x] Tan[Sqrt[x]]` |
+| `Integrate[D[Sqrt[x] Tan[x] Tanh[x], x], x, Method -> "Bronstein"]` | `Sqrt[x] Tan[x] Tanh[x]` (was in `E^(-2 x)` and `E^((-2 - 2 I) x)`) |
+| `Integrate[Tan[x] Tan[2 x], x, Method -> "Bronstein"]` | `(-2 x - Log[-1 + Tan[x]] + Log[1 + Tan[x]])/2` |
+| `Integrate[E^x Sech[x]^2 + E^x Tanh[x], x, Method -> "Bronstein"]` | `E^x Tanh[x]` |
+| `Integrate[Log[Tan[x]], x, Method -> "Bronstein"]` | unevaluated, `Integrate::nonelem` (was undecided) |
+| `Integrate[E^Tan[x] Sec[x]^2, x, Method -> "Bronstein"]` | `E^Tan[x]` |
+| `Integrate[I + Tan[x], x, Method -> "Bronstein"]` | `I x - Log[Cos[x]]` |
 
 **Splits, tried when the single tower is out of reach.** Both are exact, so a split's
 answer is verified and its certificate is one for `f`:

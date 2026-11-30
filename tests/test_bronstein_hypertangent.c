@@ -44,7 +44,11 @@ static void test_front_end(void) {
     BR_FALSE("brNativeTrigQ[Tan[x] Sin[x], x]");
     BR_FALSE("brNativeTrigQ[Tanh[x] E^x, x]");               /* Tanh[x] is rational in E^(2x) */
     BR_FALSE("brNativeTrigQ[I Tan[x], x]");
-    BR_FALSE("brNativeTrigQ[Log[Tan[x]] Sqrt[x], x]");
+    BR_TRUE("brNativeTrigQ[Log[Tan[x]] Sqrt[x], x]");        /* a logarithm over the hypertangent */
+    BR_TRUE("brNativeTrigQ[Tan[x] Tan[x^2], x]");            /* independent tangents */
+    BR_FALSE("brNativeTrigQ[Tan[x] Tan[x^2] Tan[x^2 + x], x]"); /* (x + x^2)' = 1 + 2x: a Q-linear relation */
+    BR_FALSE("brNativeTrigQ[Tan[x] Tan[x + 1], x]");         /* dependent through the constant Tan[1] */
+    BR_TRUE("brNativeTrigQ[Tanh[x] E^(x^2), x]");            /* E^(2x) independent of E^(x^2) */
     /* tower kinds and derivations */
     BR_TRUE("Block[{brNativeTan = True}, With[{T = brTower[Sqrt[x] Tan[x]^2, x]},"
             " T[\"kinds\"] === {\"Tan\"} && T[\"shape\"] === \"B\" &&"
@@ -53,9 +57,10 @@ static void test_front_end(void) {
             " T[\"kinds\"] === {\"Tanh\"} && Together[Last[T[\"rules\"]][[2]] - 2 x (1 - Bronstein`Private`brT1^2)] === 0]]");
     BR_TRUE("Block[{brNativeTan = True}, With[{T = brTower[Sqrt[x] Log[x] Tan[x], x]},"
             " T[\"kinds\"] === {\"Log\", \"Tan\"}]]");
-    /* a radicand in the tangent beside other functions of x: not native yet */
+    /* Shape A over the tangent: the algebraic part natively, a component with a
+       possible logarithmic part declined to the Moebius exponential route */
     BR_THROWS("Block[{brNativeTan = True}, brIntegrateBody[x Sqrt[Tan[x]], x]]", "Decline",
-              "Hypertangent: a radicand involving a tangent monomial beside other functions of x (Shape A over a hypertangent; left to TrigToExp)");
+              "Hypertangent: a Shape A component without an algebraic-part solution over the tangent tower (a logarithmic part or undecided; left to the Moebius exponential route)");
 }
 
 static void test_radical_free(void) {
@@ -137,7 +142,7 @@ static void test_shape_a_kernel(void) {
     BR_CASCADE("Sqrt[Tan[x]]");
     /* a certificate in t is one in x (u rational in x) */
     BR_NONELEM("Sqrt[1 + Tan[x]^3]");
-    /* outside the native scope: TrigToExp keeps deciding it */
+    /* Shape A with more of x: the Moebius exponential decides it (below) */
     BR_NONELEM("x Sqrt[Tan[x]]");
 }
 
@@ -154,7 +159,9 @@ static void test_routines(void) {
     BR_TRUE("Module[{r = brHTAddKernels[Sqrt[x] Cot[x] + Tan[x], x, {}]}, Length[r[[2]]] === 1 &&"
             " r[[2, 1]][\"kind\"] === \"Tan\" && FreeQ[r[[1]], Tan | Cot]]");
     BR_TRUE("Block[{brNativeTan = True}, brHTTowerCheck[brTower[Sqrt[x] Tan[x], x]]]");
-    BR_EQ("brFailTag[brCatch[Block[{brNativeTan = True}, brHTTowerCheck[brTower[x Sqrt[Tan[x]], x]]]]][[1]]", "\"Decline\"");
+    BR_TRUE("Block[{brNativeTan = True}, brHTTowerCheck[brTower[x Sqrt[Tan[x]], x]]]");   /* Shape A, theta the tangent */
+    BR_TRUE("Block[{brNativeTan = True}, brHTTowerCheck[brTower[Sqrt[x] Tan[x] Tanh[x], x]]]"); /* Shape B, two tangents */
+    BR_EQ("brFailTag[brCatch[Block[{brNativeTan = True}, brHTTowerCheck[brTower[Sqrt[Tan[x] + Tanh[x]] x, x]]]]][[1]]", "\"Decline\"");
     /* special factor: (1 + t^2)^2 split off, (t + 2) normal */
     BR_TRUE("With[{T = " HT_TB ", t = " HT_T1 "}, brHTSpecialFactor[T, Expand[(1 + t^2)^2 (t + 2)]] === {(1 + t^2)^2, 2 + t}]");
     BR_TRUE("With[{T = " HT_TBH ", t = " HT_T1 "}, brHTSpecialFactor[T, Expand[(t - 1) (t + 1)^2 t]] === {(-1 + t) (1 + t)^2, t}]");
@@ -186,6 +193,181 @@ static void test_routines(void) {
     BR_EQ("brNativeTrigIntegrate[Sqrt[x] Tan[x], x][[1]]", "\"not elementary\"");
 }
 
+/* f is answered (verified) with no complex constant and no exponential beyond
+   those of f itself */
+static void br_native_e(const char* f, const char* file, int line) {
+    char buf[8192];
+    snprintf(buf, sizeof buf,
+             "Module[{brF = Integrate[%s, x, Method -> \"Bronstein\"]},"
+             " FreeQ[brF, Integrate] && FreeQ[brF, _Complex] &&"
+             " Complement[Cases[brF, Power[E, a_] /; !FreeQ[a, x], {0, Infinity}],"
+             "   Cases[%s, Power[E, a_] /; !FreeQ[a, x], {0, Infinity}]] === {} &&"
+             " TrueQ[PossibleZeroQ[D[brF, x] - (%s)]]]",
+             f, f, f);
+    br_eq(buf, "True", file, line);
+}
+#define BR_NATIVE_E(f) br_native_e((f), __FILE__, __LINE__)
+
+/* f with complex constants: verified and free of exponentials */
+#define BR_COMPLEX(f) br_eq("Module[{brF = Integrate[" f ", x, Method -> \"Bronstein\"]}, FreeQ[brF, Integrate] &&" \
+    " FreeQ[brF, Power[E, _]] && TrueQ[PossibleZeroQ[D[brF, x] - (" f ")]]]", "True", __FILE__, __LINE__)
+
+/* Shape A over a hypertangent theta, and the cancellation case of the Risch DE
+   with the tangent at the top of its tower. */
+static void test_shape_a_tower(void) {
+    /* the algebraic part natively: D b + s b = c over k(theta) */
+    BR_NATIVE("Together[D[x Sqrt[Tan[x]], x]]");
+    BR_NATIVE("Together[D[Sqrt[x + Tan[x]], x]]");
+    BR_NATIVE("Together[D[Tan[x] Sqrt[x + Tan[x]], x]]");
+    BR_NATIVE("Together[D[x^2 Sqrt[Tan[x]] + Log[x], x]]");
+    BR_NATIVE("Together[D[Sqrt[1 + x Tan[x]], x]]");
+    BR_NATIVE("Together[D[Log[x] Sqrt[Tan[x]], x]]");
+    BR_NATIVE("Together[D[x Tan[x]^(1/3), x]]");
+    BR_NATIVE("Together[D[x Sqrt[Tanh[x]], x]]");
+    BR_NATIVE("Together[D[Sqrt[Tan[x]]/(1 + x), x]]");
+    BR_NATIVE("Together[D[Log[1 + Sqrt[Tan[x]]], x]]");
+    BR_TRUE("Block[{brNativeTan = True, tragerConstantI = False, tragerAlgConstants = {}, tragerParams = {}},"
+            " With[{f = brNativeTrigNormalize[Together[D[x Sqrt[Tan[x]], x]]]},"
+            "  With[{sa = brHTShapeA[brTower[f, x], f, x]}, !sa[\"verified\"] && PossibleZeroQ[sa[\"F\"] - x Sqrt[Tan[x]]]]]]");
+    /* the resonance (G = 1/(1 + theta^2), s = -theta: Sqrt[Cos[x]^2]) */
+    BR_NATIVE("Together[D[x Tan[x] Sqrt[1/(1 + Tan[x]^2)], x]]");
+    BR_NATIVE("Together[D[x Tan[x] Sqrt[Cos[x]^2], x]]");
+    /* the C Risch DE with the tangent at the top: NoCancel3 at its resonant
+       degree M = 2 (PolyRischDECancelTan) */
+    BR_TRUE("With[{b = 1/x - 2 Tan[x], y = x Tan[x]^2 + x}, With[{r = Risch`RischDECertified[b,"
+            " Together[D[y, x] + b y], x, {Tan[x]}]}, Together[D[r, x] + b r - (D[y, x] + b y)] === 0]]");
+    BR_EQ("Risch`RischDECertified[(1 + Tan[x]^2)/(2 Tan[x]), x, x, {Tan[x]}]", "\"NoSolution\"");
+    /* certificates: the Moebius exponential's special places t = +-i */
+    BR_NONELEM("Sqrt[x + Tan[x]]");
+    BR_NONELEM("Tan[x] Sqrt[x + Tan[x]]");
+    BR_NONELEM("x Sqrt[Tanh[x]]");
+    BR_NONELEM("Sqrt[1 + x Tan[x]]");
+    BR_NONELEM("x^2 Sqrt[Tan[x]]");
+}
+
+/* A radical inside the tangent's argument. */
+static void test_radical_argument(void) {
+    /* genus 0: x = u^2 and the C hypertangent Risch in u */
+    BR_NATIVE("Tan[Sqrt[x]]^2");
+    BR_NATIVE("Together[D[x Tan[Sqrt[x]]^2, x]]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[Sqrt[x]], x]]");
+    BR_NATIVE("Together[D[x Tan[Sqrt[1 + x^2]], x]]");
+    BR_NATIVE("Tan[Sqrt[x]]/Sqrt[x]");
+    BR_TRUE("PossibleZeroQ[Integrate[Tan[Sqrt[x]]^2/Sqrt[x], x, Method -> \"Bronstein\"] - (2 Tan[Sqrt[x]] - 2 Sqrt[x])]");
+    BR_NONELEM("x Tan[Sqrt[x]]");
+    BR_NONELEM("Sqrt[x] Tan[Sqrt[x]]");
+    BR_NONELEM("Tan[x^(1/3)]");
+    /* genus 1: the Moebius exponential over the curve */
+    BR_NONELEM("Tan[Sqrt[1 + x^3]]");
+}
+
+/* Radicals inside a logarithm or an exponential beside a tangent. */
+static void test_radical_log_exp(void) {
+    BR_NATIVE("Together[D[Log[1 + Sqrt[x]] Tan[x], x]]");
+    BR_NATIVE_E("Together[D[E^Sqrt[x] Tan[x], x]]");
+    BR_NONELEM("E^Sqrt[x] Tan[x]");
+    BR_NONELEM("Sqrt[x] Log[x] Tan[x]");
+}
+
+/* Two tangents below a radical (Shape B through every level). */
+static void test_two_tangents(void) {
+    BR_TRUE("Block[{brNativeTan = True}, brTower[Sqrt[x] Tan[x] Tanh[x], x][\"kinds\"] === {\"Tan\", \"Tanh\"}]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[x] Tanh[x], x]]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[x] Tan[x^2], x]]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[x]/(2 + Tanh[x]), x]]");
+    BR_NATIVE("Together[D[Sqrt[Tan[x] + Tanh[x]], x]]");          /* Shape A over two: Moebius */
+    BR_NONELEM("Sqrt[x] Tan[x] Tanh[x]");
+    BR_NONELEM("Sqrt[x] Tan[x] Tan[x^2]");
+    BR_NONELEM("Sqrt[x] Tan[x]/(1 + Tanh[x])");
+    /* Tanh[2 x] rewritten over Tanh[x]: a degree-0 polynomial part (v0.6931) */
+    BR_NATIVE("Together[D[Sqrt[x] Tanh[2 x] Tanh[x], x]]");
+}
+
+/* Dependent tangents, Tanh beside an exponential, Log/Exp of a tangent,
+   complex constants. */
+static void test_dependent(void) {
+    /* multiple angles over one kernel (the structure theorem) */
+    BR_TRUE("Together[brHTMultipleAngle[3, tt, \"Tan\"] - (3 tt - tt^3)/(1 - 3 tt^2)] === 0");
+    BR_TRUE("Together[brHTMultipleAngle[2, tt, \"Tanh\"] - 2 tt/(1 + tt^2)] === 0");
+    BR_TRUE("Together[brHTMultipleAngle[-2, tt, \"Tan\"] + 2 tt/(1 - tt^2)] === 0");
+    BR_TRUE("Together[brHTDependentRewrite[Tan[x] Tan[2 x], x] - 2 Tan[x]^2/(1 - Tan[x]^2)] === 0");
+    BR_TRUE("FreeQ[brHTDependentRewrite[Tan[2 x] + Tan[3 x], x], Tan[2 x] | Tan[3 x]] &&"
+            " !FreeQ[brHTDependentRewrite[Tan[2 x] + Tan[3 x], x], Tan[x]]");
+    BR_TRUE("brHTDependentRewrite[Tan[x] Tan[x + 1], x] === Tan[x] Tan[x + 1]");
+    BR_TRUE("brHTRationalNumberQ[3/2] && !brHTRationalNumberQ[0] && !brHTRationalNumberQ[x]");
+    BR_TRUE("brHTIndependentQ[{x, x^2}, x] && !brHTIndependentQ[{x, x^2, x + x^2}, x] && !brHTIndependentQ[{x, x + 1}, x]");
+    BR_EQ("brHTIntegerCombination[2 I x + 2 x + 3, {2 I x, 2 x}, x]", "{1, 1}");
+    BR_EQ("brHTIntegerCombination[x, {2 x}, x]", "None");
+    BR_TRUE("brHTCoefficientMatrix[{1, 2 x}, x] === {{1, 0}, {0, 2}}");
+    BR_NATIVE("Tan[x] Tan[2 x]");
+    BR_NATIVE("Together[D[Tan[x] + Tan[2 x], x]]");
+    BR_NATIVE("Tan[x]/Tan[3 x]");
+    BR_NATIVE("Tanh[x] Tanh[3 x]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[2 x] + Tan[x], x]]");
+    BR_NONELEM("x Tan[x/2] Tan[x]");
+    BR_NONELEM("Sqrt[x] Tan[x] Tan[2 x]");
+    /* Tanh beside an exponential: one exponential monomial for both */
+    BR_TRUE("FreeQ[brHTTanhExpRewrite[Tanh[x] E^x, x], Tanh]");
+    BR_TRUE("Together[brHTTanhExpRewrite[Tanh[Log[x]], x] - (x^2 - 1)/(x^2 + 1)] === 0");
+    BR_TRUE("brHTTanhExpRewrite[Tanh[x] E^(x^2), x] === Tanh[x] E^(x^2)");
+    BR_TRUE("Integrate[Together[D[E^x Tanh[x], x]], x, Method -> \"Bronstein\"] === E^x Tanh[x]");
+    BR_NATIVE_E("Together[D[E^(x^2) Tanh[x], x]]");
+    BR_NONELEM("E^x x Tanh[x]");
+    BR_NONELEM("E^(x^2) Tanh[x]");
+    /* a logarithm or exponential of a tangent */
+    BR_NONELEM("Log[Tan[x]]");
+    BR_NONELEM("x Log[Tan[x]]");
+    BR_NONELEM("E^Tan[x]");
+    BR_NONELEM("Sqrt[x] E^Tan[x]");
+    BR_NONELEM("Sqrt[x] Log[Tan[x]]");
+    BR_NATIVE("Together[D[x Log[Tan[x]], x]]");
+    BR_NATIVE("Log[Tan[x]] (1 + Tan[x]^2)");
+    BR_NATIVE("Together[D[Sqrt[x] Log[Tan[x]], x]]");
+    BR_NATIVE("Together[D[Sqrt[x] Log[Tan[x] + Tanh[x]], x]]");
+    BR_NATIVE_E("E^Tan[x] (1 + Tan[x]^2)");
+    BR_NATIVE_E("Together[D[Sqrt[x] E^Tan[x], x]]");
+    BR_THROWS("Block[{brNativeTan = True}, brIntegrateBody[Sqrt[x] E^Tan[x], x]]", "Decline",
+              "Hypertangent: a logarithm or exponential of a tangent in a tower with a radical (left to the Moebius exponential route)");
+    /* complex constants: real and imaginary parts over the real field */
+    BR_TRUE("brHTComplexSplit[(2 + I) Tan[x], x] === {2 Tan[x], Tan[x]}");
+    BR_EQ("brHTComplexSplit[Sqrt[x + I], x]", "None");
+    BR_EQ("brHTComplexSplit[Tan[x], x]", "None");
+    BR_TRUE("PossibleZeroQ[brHTComplexIntegrate[I Tan[x], {0, Tan[x]}, x] + I Log[Cos[x]]]");
+    BR_COMPLEX("I Tan[x]");
+    BR_COMPLEX("Tan[x] + I");
+    BR_COMPLEX("Tan[x]/(I + Tan[x])");
+    BR_COMPLEX("Together[D[x Tan[x] + I Log[Cos[x]], x]]");
+    BR_NONELEM("I x Tan[x]");
+    BR_NONELEM("(1 + I) Sqrt[x] Tan[x]^2");
+    /* parity: sines and cosines of even total degree through the tangent */
+    BR_TRUE("Together[brHTParityRewrite[Sin[x] Cos[x], x] - Tan[x]/(1 + Tan[x]^2)] === 0");
+    BR_TRUE("Together[brHTParityRewrite[Sinh[x]^2, x] - Tanh[x]^2/(1 - Tanh[x]^2)] === 0");
+    BR_TRUE("brHTParityRewrite[Sqrt[x] Sin[x], x] === Sqrt[x] Sin[x]");
+}
+
+/* The Moebius exponential route and its presentation, routine by routine. */
+static void test_moebius(void) {
+    BR_TRUE("brHTMoebiusRules[{Tan[x]}] === {Tan[x] -> I (1 - E^(2 I x))/(1 + E^(2 I x)), Cot[x] -> -I (1 + E^(2 I x))/(1 - E^(2 I x))}");
+    BR_TRUE("Together[brHTMoebiusBack[E^(2 I x), {Tan[x]}, x] - (1 + I Tan[x])/(1 - I Tan[x])] === 0");
+    BR_TRUE("brHTMoebiusBack[Sqrt[I (1 - E^(2 I x))/(1 + E^(2 I x))] x, {Tan[x]}, x] === x Sqrt[Tan[x]]");
+    BR_TRUE("brHTMoebiusBack[E^(I (1 - E^(2 I x))/(1 + E^(2 I x))), {Tan[x]}, x] === E^Tan[x]");
+    BR_TRUE("Together[brHTMoebiusBack[E^((2 + 2 I) x), {Tan[x], Tanh[x]}, x] -"
+            " ((1 + I Tan[x]) (1 + Tanh[x]))/((1 - I Tan[x]) (1 - Tanh[x]))] === 0");
+    BR_TRUE("brHTMoebiusBack[E^x, {Tanh[x]}, x] === E^x");
+    BR_TRUE("Together[brHTRealPart[Log[1 + I Tan[x]] + Log[1 - I Tan[x]], x] - Log[1 + Tan[x]^2]] === 0");
+    BR_TRUE("brHTRealPart[ArcTan[Tan[x]] + I, x] === x");
+    BR_TRUE("With[{F = brHTMoebiusBack[-4 I E^(2 I Sqrt[x]) Sqrt[x]/(1 + E^(2 I Sqrt[x])) - x + 2 Log[1 + E^(2 I Sqrt[x])],"
+            " {Tan[Sqrt[x]]}, x]},"
+            " With[{P = brHTPresent[Tan[Sqrt[x]]^2, F, x]}, FreeQ[P, _Complex] && PossibleZeroQ[D[P, x] - Tan[Sqrt[x]]^2]]]");
+    BR_TRUE("brHTTidy[Tan[Sqrt[x]]^2/Sqrt[x], 2 Tan[Sqrt[x]] - 2 ArcTan[Tan[Sqrt[x]]], x, {}] === 2 Tan[Sqrt[x]] - 2 Sqrt[x]");
+    BR_TRUE("brHTMoebiusIntegrate[Together[D[x Sqrt[Tan[x]], x]], brNativeTrigNormalize[Together[D[x Sqrt[Tan[x]], x]]], x] === x Sqrt[Tan[x]]");
+    BR_EQ("brHTMoebiusIntegrate[x Sqrt[Tan[x]], x Sqrt[Tan[x]], x][[1]]", "\"not elementary\"");
+    BR_EQ("brHTMoebiusIntegrate[Sqrt[x], Sqrt[x], x]", "None");
+    BR_TRUE("brNativeTrigCore[Tan[x]^3, Tan[x]^3, x] =!= None");
+    /* the tangent kernels of a parametrised answer are canonicalised too */
+    BR_TRUE("brCurveCanon[Log[Cos[Sqrt[x]]], x, x, 2] === Log[Cos[Sqrt[x]]]");
+}
+
 int main(void) {
     br_init();
     test_routines();
@@ -193,6 +375,12 @@ int main(void) {
     test_radical_free();
     test_shape_b();
     test_shape_a_kernel();
+    test_shape_a_tower();
+    test_radical_argument();
+    test_radical_log_exp();
+    test_two_tangents();
+    test_dependent();
+    test_moebius();
     BR_DONE("bronstein_hypertangent_tests");
     return 0;
 }

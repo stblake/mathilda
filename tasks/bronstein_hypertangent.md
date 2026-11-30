@@ -74,3 +74,49 @@ native (hypertangent) extensions, or only through log-exp?
   I (structure-theorem rewriting of dependent tangents); Tanh beside an exponential (rewrite
   via E^(2u)); Log/Exp of a tangent.  The C RDE over a tower with a tangent (its
   cancellation case, CoupledDECancelTan) is used only when a tangent is below the top.
+
+## Follow-up: the remaining tangent cases (v0.6931 fix, v0.6932)
+
+Question: close what still declined to TrigToExp (answers in exponentials), natively.
+
+Done:
+1. Shape A with one tangent theta in the radicand and more of x: `brHTShapeA`, the
+   algebraic part `D b + s b = c` over k(theta) by `Risch`RischDECertified` with the
+   tangent at the top of its tower (the cancellation case: s has theta-degree 1 when theta
+   divides G, NoCancel3 at the resonant degree / PolyRischDECancelTan -- that C path was
+   only reachable from the C integrator before). A component without a solution may have
+   logs: Decline, never a certificate.
+2. Shape B with any number of hypertangents, anywhere in the tower (brHTTowerCheck relaxed;
+   brShapeBComponent already recursed through brHTComponent).
+3. Radical in a tangent's argument on a genus-0 curve: brGenus0Flatten admits Tan kernels,
+   the parametrised integrand goes to the C hypertangent Risch in u (brCurveCanon now
+   canonicalises trig kernels of the answer).
+4. Front end: brHTDependentRewrite (Tan[n w] rational in Tan[w]), brHTTanhExpRewrite
+   (Tanh[v] with E^(2v) dependent on f's exponentials -> exponentials; independent ones
+   stay monomials), brHTParityRewrite (Sin/Cos of even total degree), brHTIndependentQ
+   (exact Q-linear relations between arguments), brHTComplexSplit / brHTComplexIntegrate
+   (f = A + I B; elementary iff both, by conjugation).
+5. Log/Exp of a tangent: admitted for the radical-free C path and the kernel substitution;
+   in a tower with a radical, brHTAddKernels declines (the Log/Exp tower is built first,
+   so the tangent would be an opaque atom: that gave a false certificate for
+   D[Sqrt[x] E^Tan[x], x] during development).
+6. Everything else: brHTMoebiusIntegrate, theta = E^(2 i u) = (1 + i t)/(1 - i t), the same
+   differential field over Q(i) (Bronstein p.166; the C integrator's rt_field_mobius does
+   this for a split tangent top). Answers written back (brHTMoebiusBack, integer
+   combinations of several kernels' exponents by brHTIntegerCombination) and presented real
+   (brHTRealPart, brPresentable, brHTPresent, brHTTidy).
+7. Bug fixed (v0.6931): brHTPolyPart read b_2 from a table holding b_0, b_1 when the
+   polynomial part had degree 0 -> Missing =!= 0 -> false certificate
+   (D[Sqrt[x] Tanh[x]^2/(1 + Tanh[x]^2), x], v0.6929).
+
+Verification: bronstein_hypertangent_tests 210/210; the 80 bronstein*/trager*/risch*/
+integrate* unit suites pass; a 151-integrand soundness battery (D of products of 8 radical
+forms and 19 tangent expressions): 144 verified, 8 undecided, 0 false certificates, 0 wrong
+answers; 42 integrands compared against v0.6929: the same decision on every one it decided,
+3 more decided (Log[Tan[x]] family), cleaner forms on 9.
+
+Open (tests/bronstein_paper/open_gaps.m G-ht-1..4): a tangent beside a log of a genus-1
+radical (BTower over Q(i), OL2); Shape A over two tangents (special value over k(y));
+a radical of a tangent inside a log (radical mid-tower, G-mid-1); Tan[x] beside Tan[x + 1]
+(the constant Tan[1]). Also: two radicals (Tan[Sqrt[x]] Sqrt[Tan[x]], non-cyclic Kummer),
+a radical-free integrand in Sin/Cos alone keeps its TrigToExp presentation by choice.

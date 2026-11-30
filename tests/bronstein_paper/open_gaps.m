@@ -43,6 +43,22 @@ bronsteinOpenGaps = {
    native hypertangent route (Hypertangent.m, 2026-11-30): t = Tan[x] is a
    monomial, the answer two ArcTans and two Logs of Sqrt[Tan[x]] *)
 
+(* ---- hypertangents (Hypertangent.m, 2026-11-30): what neither the native
+   tower nor the Moebius exponential theta = E^(2 i u) decides yet; each
+   falls through to TrigToExp, which does not decide it either ---------- *)
+<|"id" -> "G-ht-1", "area" -> "Bronstein", "gap" -> "a tangent beside a logarithm of a genus-1 radical: the Moebius exponential brings I into a tower over the curve (BTower), which needs rational constants; a native BTower with a hypertangent monomial is not written",
+  "kind" -> "Integrate", "f" -> Hold[Log[x + Sqrt[x^3 + 1]] Tan[x]], "current" -> "incomplete", "budget" -> 60,
+  "followup" -> "BaseTower.m over Q(i) (OL2), or brHTComponent in the curve-monomial shapes", "source" -> "hypertangent completion"|>,
+<|"id" -> "G-ht-2", "area" -> "Bronstein", "gap" -> "Shape A over two hypertangents (the radicand in Tan and Tanh): over the two Moebius exponentials the special value lies in a radical extension of k",
+  "kind" -> "Integrate", "f" -> Hold[Sqrt[Tan[x] + Tanh[x]]], "current" -> "incomplete", "budget" -> 60,
+  "followup" -> "special values over k(y) in Special.m / Residues.m (its elementary sibling D[Sqrt[Tan[x] + Tanh[x]], x] is answered)", "source" -> "hypertangent completion"|>,
+<|"id" -> "G-ht-3", "area" -> "Bronstein", "gap" -> "a radical of a tangent inside a logarithm (the radical in the middle of the tower, as G-mid-1); the elementary D[x Log[1 + Sqrt[Tan[x]]], x] is not answered either",
+  "kind" -> "Integrate", "f" -> Hold[x Log[1 + Sqrt[Tan[x]]]], "current" -> "incomplete", "budget" -> 60,
+  "followup" -> "Phase 5 (E1, E2), as G-mid-1", "source" -> "hypertangent completion"|>,
+<|"id" -> "G-ht-4", "area" -> "Bronstein", "gap" -> "Tan[x] beside Tan[x + 1]: dependent only through the transcendental constant Tan[1], which the constant field Q does not hold; the elementary sibling is answered in exponentials",
+  "kind" -> "Integrate", "f" -> Hold[Tan[x] Tan[x + 1]], "current" -> "incomplete", "budget" -> 60,
+  "followup" -> "transcendental constants as parameters of the constant field (Phase 4.4, as G-adv-c1)", "source" -> "hypertangent completion"|>,
+
 (* ---- lower layers (found by the campaign's reviews) --------------------- *)
 (* ---- found by the adversarial reviews of Bronstein, Trager and PMT (2026-11-14) *)
 <|"id" -> "G-adv-c1", "area" -> "Risch (C)", "gap" -> "a transcendental constant (Log[2]) beside the tower: the C decider's no is now demoted to undecided, so this correct certificate is lost",

@@ -734,7 +734,7 @@ brEulerFlatten[f_, x_Symbol, b_, u_Symbol] := Module[{Q = Expand[b], pt, al, x0,
 
 brGenus0Flatten::usage = "brGenus0Flatten[f, x, u] is the genus-0 pre-pass of Shape B on the SURFACE integrand f: when f has Log/Exp kernels and exactly one radicand b, rational in x alone (radicals inside kernels included), and the curve y^n = b is rational by brFlattenLinear (Moebius b) or brEulerFlatten (squarefree quadratic b with a rational point, n = 2), it returns that change-of-variable record (with \"b\" -> b and \"n\" -> n added); otherwise None. Q(x)(y) = Q(u), so the transcendental Risch algorithm in u then decides the integral, whatever the kernels contain.";
 brGenus0Flatten[f_, x_Symbol, u_Symbol] := Module[{pows, bases, b0, exps, n, r},
-  If[FreeQ[f, (Log[a_] | Power[E, a_]) /; !FreeQ[a, x]], Return[None]];
+  If[FreeQ[f, (Log[a_] | Power[E, a_] | (Tan | Tanh | Cot | Coth)[a_]) /; !FreeQ[a, x]], Return[None]];
   pows = DeleteDuplicates[Cases[f, Power[c_, _Rational] /; !FreeQ[c, x], {0, Infinity}]];
   If[pows === {}, Return[None]];
   bases = Together[First[#]] & /@ pows;
@@ -748,7 +748,7 @@ brGenus0Flatten[f_, x_Symbol, u_Symbol] := Module[{pows, bases, b0, exps, n, r},
   If[r === None && n === 2, r = brEulerFlatten[f, x, b0, u]];
   If[r === None, None, Join[r, <|"b" -> b0, "n" -> n|>]]];
 
-brCurveCanon::usage = "brCurveCanon[e, x, b, n] writes e, an expression in x, the radical y = b^(1/n) (b rational in x) and Log/Exp/ArcTan/ArcTanh kernels, in the canonical form of Q(x)(y): every kernel argument first (innermost first), then the whole expression with the kernels as opaque symbols, are reduced to Sum_i c_i y^i (i < n), c_i rational, the denominator rationalised in Q(x)[y]/(y^n - b). Since y = b^(1/n) satisfies y^n = b pointwise this is an identity of functions; it is the presentation of an answer found in a rational parametrisation (brGenus0Flatten), whose logarithms otherwise carry the parametrisation's quotients (Log[(x^2 + x Sqrt[1 + x^2])/(x + Sqrt[1 + x^2])] for Log[x]).";
+brCurveCanon::usage = "brCurveCanon[e, x, b, n] writes e, an expression in x, the radical y = b^(1/n) (b rational in x) and Log/Exp/ArcTan/ArcTanh kernels (and the trigonometric and hyperbolic kernels of a hypertangent answer), in the canonical form of Q(x)(y): every kernel argument first (innermost first), then the whole expression with the kernels as opaque symbols, are reduced to Sum_i c_i y^i (i < n), c_i rational, the denominator rationalised in Q(x)[y]/(y^n - b). Since y = b^(1/n) satisfies y^n = b pointwise this is an identity of functions; it is the presentation of an answer found in a rational parametrisation (brGenus0Flatten), whose logarithms otherwise carry the parametrisation's quotients (Log[(x^2 + x Sqrt[1 + x^2])/(x + Sqrt[1 + x^2])] for Log[x]).";
 brCurveCanon[e_, x_Symbol, b_, n_Integer] := Module[{Y = Unique["Bronstein`Private`brCY"], toY, canon, ks, atoms, r},
   toY[ex_] := ex /. Power[c_, r0_Rational] /; !FreeQ[c, x] :>
     Which[Together[c - b] === 0, Y^(r0 n), Together[c b - 1] === 0, Y^(-r0 n), True, Power[c, r0]];
@@ -761,9 +761,9 @@ brCurveCanon[e_, x_Symbol, b_, n_Integer] := Module[{Y = Unique["Bronstein`Priva
     Sum[Together[out[[i + 1]]/den] Y^i, {i, 0, n - 1}]];
   r = toY[e];
   (* kernel arguments, innermost first: a kernel's argument has no kernel left *)
-  r = r //. (h : (Log | ArcTan | ArcTanh))[a_] /; FreeQ[a, Log | ArcTan | ArcTanh | Power[E, _] | brCanonDone] :>
+  r = r //. (h : (Log | ArcTan | ArcTanh | Tan | Tanh | Cot | Coth | Sin | Cos | Sinh | Cosh | Sec | Sech | Csc | Csch))[a_] /; FreeQ[a, (Log | ArcTan | ArcTanh | Tan | Tanh | Cot | Coth | Sin | Cos | Sinh | Cosh | Sec | Sech | Csc | Csch) | Power[E, _] | brCanonDone] :>
         brCanonDone[h, canon[a]];
-  r = r //. Power[E, a_] /; FreeQ[a, Log | ArcTan | ArcTanh | Power[E, _] | brCanonDone] && !FreeQ[a, x] :>
+  r = r //. Power[E, a_] /; FreeQ[a, (Log | ArcTan | ArcTanh | Tan | Tanh | Cot | Coth | Sin | Cos | Sinh | Cosh | Sec | Sech | Csc | Csch) | Power[E, _] | brCanonDone] && !FreeQ[a, x] :>
         brCanonDone[Exp, canon[a]];
   ks = DeleteDuplicates[Cases[r, _brCanonDone, {0, Infinity}]];
   atoms = Table[Unique["Bronstein`Private`brCK"], {Length[ks]}];

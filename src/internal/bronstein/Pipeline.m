@@ -338,7 +338,9 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
     F = brCompositumBack[rw, brIntegrateBody[rw["g"], x]];
     If[!antiderivativeQ[f, F, x], throwInternal["CompositumCheckFailed", <|"f" -> f, "F" -> F|>]];
     Return[brPresentable[f, F, x], Module]];
-  g0 = If[FreeQ[f, (Log[a_] | Power[E, a_]) /; brRadicalQ[a, {x}]], None, brGenus0Flatten[f, x, u]];
+  (* a tangent kernel with a radical argument (only under brNativeTan, which
+     admits it in brCheckHeads): the same parametrisation, Tan[u(t)] native in t *)
+  g0 = If[FreeQ[f, (Log[a_] | Power[E, a_] | (Tan | Tanh | Cot | Coth)[a_]) /; brRadicalQ[a, {x}]], None, brGenus0Flatten[f, x, u]];
   If[g0 =!= None,
     (* a certificate of the parametrised integral is one for f (Q(x)(y) = Q(u));
        a decline falls through to the curve-monomial method below *)
@@ -365,7 +367,9 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
     "B", With[{sb = brShapeB[T, f, x]}, sb["F"]],
     "BCurve", With[{sb = brShapeBMono[T, f, x]}, sb["F"]],
     "BTower", With[{sb = brShapeBTower[T, f, x]}, sb["F"]],
-    "A", With[{sa = brShapeA[T, f, x]}, If[sa["verified"], verified = True]; sa["F"]],
+    (* theta a hypertangent: its algebraic part natively (Hypertangent.m) *)
+    "A", With[{sa = If[TrueQ[brNativeTan] && brHTKindQ[T["kind"]], brHTShapeA[T, f, x], brShapeA[T, f, x]]},
+      If[sa["verified"], verified = True]; sa["F"]],
     _, throwInternal["brUnknownShape"]];
   If[!verified && !antiderivativeQ[f, F, x], throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> F|>]];
   brPresentable[f, F, x]];
