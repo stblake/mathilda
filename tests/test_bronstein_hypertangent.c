@@ -114,6 +114,10 @@ static void test_shape_b(void) {
     BR_NONELEM("Sqrt[x]/(1 + Tanh[x])");       /* reduced part at t = -1 */
     BR_EQ("BronsteinIntegrate[Sqrt[x] Tan[x]^2, x][[2]]",
           "\"no algebraic part: the theta^1 coefficient of a weight-1 polynomial over a tangent monomial cannot be matched (no logarithm contributes there)\"");
+    /* the theta^1 condition with a polynomial part of degree 0 (n = 0): b_2 was a
+       missing key, so Missing[...] =!= 0 certified this elementary integrand (v0.6929) */
+    BR_NATIVE("Together[D[Sqrt[x] Tanh[x]^2/(1 + Tanh[x]^2), x]]");
+    BR_NATIVE("Together[D[Sqrt[x] Tan[x]^2/(1 + Tan[x]^2), x]]");
     /* soundness: an elementary sibling of each certified integrand is answered */
     BR_NATIVE("Sqrt[x] Tan[x]^2 + Tan[x]/(2 Sqrt[x]) + Sqrt[x]");   /* = D[Sqrt[x] Tan[x]] */
 }
@@ -167,6 +171,8 @@ static void test_routines(void) {
             " Together[brShapeBExpression[brHTPolyPart[T, cv, {{2, 1}, {1, 1/(2 x)}, {0, 1}}, yy]] - t yy] === 0]");
     BR_THROWS("With[{T = " HT_TB ", t = " HT_T1 ", cv = brShapeBCurve[2, x, x]}, brHTReduced[T, cv, 1/(1 + t^2)]]", "NonElementary",
               "no algebraic part at a special place of the tangent: the Risch DE D b + (s - m lambda) b = w has no solution over the base");
+    BR_TRUE("With[{T = " HT_TBH ", cv = brShapeBCurve[2, x, x]},"
+            " Together[brShapeBExpression[brHTPolyPart[T, cv, {{0, 1/(2 x)}}, yy]] - yy] === 0]");
     BR_THROWS("With[{T = " HT_TB ", cv = brShapeBCurve[2, x, x]}, brHTPolyPart[T, cv, {{2, 1}}, yy]]", "NonElementary",
               "no algebraic part: the theta^1 coefficient of a weight-1 polynomial over a tangent monomial cannot be matched (no logarithm contributes there)");
     BR_TRUE("With[{T = " HT_TB ", t = " HT_T1 ", cv = brShapeBCurve[2, x, x]},"

@@ -210,7 +210,9 @@ brHTPolyPart[TB_Association, cv_Association, L_List, Y_Symbol] := Module[
   es = Association[Rule @@@ L];
   If[Min[First /@ L] < 0, throwInternal["brHTNegativePower"]];
   n = Max[First /@ L];
-  b = Association[Table[j -> 0, {j, 0, n + 1}]];
+  (* b_(n+1) = b_(n+2) = 0: the theta^1 condition reads b_2 also when n = 0 (a
+     missing key there made Missing[...] =!= 0 a false certificate, v0.6929) *)
+  b = Association[Table[j -> 0, {j, 0, n + 2}]];
   Do[
     b[j - 1] = Together[(Lookup[es, j, 0] - (brD[TB, b[j]] + s b[j]) - (j + 1) a b[j + 1])/(sg (j - 1) a)],
     {j, n, 2, -1}];
