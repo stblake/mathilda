@@ -1,3 +1,26 @@
+# Simplify testbed, benchmark 267: ranked classes (2026-11-30)
+
+`Simplify[D[F, x] - f]` over every answer in benchmarks 256-266 (37 690 cases). Baseline
+v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
+`benchmarks/267-simplify-residuals/REPORT.md` has the 113 classes, with oracles and time sinks.
+
+- [x] v0.6924 Internal`SimplifyStats + harness + baseline
+- [x] v0.6925 RootSum rational trace over any coefficients; 2F1(a, b; b + 1); SinIntegral/Sinc;
+      Log over content; Euler kernels (823 RESIDUE -> ZERO on the 4 032 rerun; ratchet clean)
+- [ ] Full rerun at v0.6925 and a fresh triage (REPORT.md diff is the progress)
+- [ ] TIMEOUT:Root (537). Root[...] constants beside radicals of an exponential. The time sinks
+      are TrigRationalTop/PipelineGeneral and BottomUpTop/DispatchRadicalRational, and
+      ConstantFieldReduce reaches 0 on part of the sample. Hypothesis: the constant-field
+      pre-pass does not take Root objects as generators.
+- [ ] TIMEOUT:Trig (405). TogetherExtension is the sink for 130 of them; TrigRationalTop
+      hangs on trig of x^2 beside E^x (tan-elem-15). Needs a cheap structural reject first.
+- [ ] TIMEOUT:Log+R2+cnest (265) / Log+R4++cflat (207). The TogetherExtension and
+      ConstantFieldPre sinks decline after spending the budget.
+- [ ] RESIDUE:SF (921, after the 2F1 fix). Re-triage; elliptic answers in particular.
+- [ ] RESIDUE:RootSum (remaining). Bodies past the dense-size bound; Log bodies.
+- [ ] Message leak: Power::infy / Infinity::indet printed from inside Simplify on 2F1
+      residuals (predates the testbed; breaks Quiet/Check).
+
 # Benchmark 265 follow-up: the 116 GeneralisedGoursat answers that were "unverified" (2026-11-29)
 
 Diagnosis: on v0.6914, 98/116 verify. In the other 18, PossibleZeroQ is fast (<1 s); the time
