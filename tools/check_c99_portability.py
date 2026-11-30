@@ -71,6 +71,15 @@ it reaches through `#include "..."` (resolved against its own directory and
 every directory under `src/`, the build's -I path), includes `<stdbool.h>`;
 a system header that happens to supply it on one platform does not count.
 
+A feature-test macro only counts when it is defined unconditionally (its own
+`#ifndef _GNU_SOURCE` self-guard aside). One defined inside a platform
+conditional -- `#if defined(__linux__)` -- does nothing on any other POSIX
+libc, and musl-based targets such as emscripten/WebAssembly (which defines
+`__EMSCRIPTEN__`, not `__linux__`) hide the same symbols under `-std=c99`:
+`realpath` in `src/loadmodule.c` broke the emscripten-forge build that way
+(passagemath, emscripten-forge/recipes PR 8748). Those are reported as
+platform-scoped.
+
 Run via `make check-c99`; it exits nonzero and names every offending file.
 
 Scope
@@ -378,28 +387,68 @@ def scan_constants(text):
     return sorted(used - guarded)
 
 
+# A conditional arm that positively SELECTS a platform (`#if
+# defined(__linux__)`, `#ifdef __GLIBC__`) excludes every POSIX system it does
+# not name. A negated platform (`#ifndef _WIN32`, `#elif !defined(_WIN32)`)
+# is the generic-POSIX arm and covers them all, so it does not count.
+PLATFORM_NAME = r"(?:__[A-Za-z0-9_]+__|_WIN32|_WIN64)"
+POSITIVE_PLATFORM_RE = re.compile(
+    r"(?<!!)\bdefined\s*\(?\s*" + PLATFORM_NAME + r"\b")
+PLATFORM_NAME_RE = re.compile(r"^\s*" + PLATFORM_NAME + r"\b")
+
+
+def _selects_platform(directive, rest):
+    if directive == "ifdef":
+        return bool(PLATFORM_NAME_RE.match(rest))
+    if directive == "ifndef":
+        return False
+    return bool(POSITIVE_PLATFORM_RE.search(re.sub(r"!\s+", "!", rest)))
+
+
 def feature_test_macros(text):
-    """Return (effective, late) feature-test macros defined by this file.
+    """Return (effective, late, platform) feature-test macros of this file.
 
     `effective` maps macro -> int value for those defined before the first
     `#include`; `late` is the set defined after it, which the preprocessor has
-    already ignored by the time the system headers were read.
+    already ignored by the time the system headers were read; `platform` is the
+    set defined before it but only inside a platform conditional (`#if
+    defined(__linux__)`), which leaves every other libc -- musl/emscripten,
+    the BSDs -- without the namespace.
     """
-    effective, late = {}, set()
+    effective, late, platform = {}, set(), set()
     seen_include = False
+    stack = []   # one bool per open conditional: does this arm select a
+                 # platform?
     for line in text.splitlines():
         if INCLUDE_RE.match(line):
             seen_include = True
             continue
+        d = CPP_DIRECTIVE_RE.match(line)
+        if d and not seen_include:
+            directive, rest = d.group(1), d.group(2)
+            if directive in ("if", "ifdef", "ifndef"):
+                stack.append(_selects_platform(directive, rest))
+                continue
+            if directive == "elif" and stack:
+                stack[-1] = _selects_platform("if", rest)
+                continue
+            if directive == "else" and stack:
+                stack[-1] = False
+                continue
+            if directive == "endif" and stack:
+                stack.pop()
+                continue
         m = FTM_RE.match(line)
         if not m or m.group(1) not in FTM_NAMES:
             continue
         name, value = m.group(1), int(m.group(2) or 0)
         if seen_include:
             late.add(name)
+        elif any(stack):
+            platform.add(name)
         else:
             effective[name] = max(effective.get(name, 0), value)
-    return effective, late
+    return effective, late, platform
 
 
 STATEMENT_KEYWORD_RE = re.compile(r"\b(?:return|else|case|do|goto|sizeof)\b")
@@ -428,16 +477,17 @@ def declares_locally(text, sym):
 
 
 def scan_functions(text):
-    """Return (unguarded, late) POSIX functions used by `text`.
+    """Return (unguarded, late, scoped) POSIX functions used by `text`.
 
     `unguarded` is a list of (symbol, alternatives); `late` names symbols whose
-    feature-test macro exists but sits after the first `#include`.
+    feature-test macro exists but sits after the first `#include`; `scoped`
+    names symbols whose macro is defined only inside a platform conditional.
     """
-    effective, late_macros = feature_test_macros(text)
+    effective, late_macros, platform_macros = feature_test_macros(text)
     if "_GNU_SOURCE" in effective:
-        return [], []          # turns on everything glibc has
+        return [], [], []      # turns on everything glibc has
 
-    unguarded, late = [], []
+    unguarded, late, scoped = [], [], []
     for sym in sorted(FUNCTIONS):
         alternatives = FUNCTIONS[sym]
         if not CALL_RE[sym].search(text) or declares_locally(text, sym):
@@ -448,9 +498,11 @@ def scan_functions(text):
         accepted = set(m for m, _ in alternatives) | {"_GNU_SOURCE"}
         if late_macros & accepted:
             late.append(sym)
+        elif platform_macros & accepted:
+            scoped.append(sym)
         else:
             unguarded.append((sym, alternatives))
-    return unguarded, late
+    return unguarded, late, scoped
 
 
 def win32_aware_lines(text):
@@ -628,6 +680,7 @@ def main():
     llp64_offenders = []
     bool_offenders = []
     realpath_offenders = []
+    scoped_offenders = []
     hdr_index = header_index(repo_root)
     bool_memo = {}
 
@@ -644,11 +697,13 @@ def main():
         # Functions: `src/` only. The CMake test build uses the compiler's
         # default standard, where the POSIX surface is visible anyway.
         if path.startswith("src/"):
-            unguarded, late = scan_functions(text)
+            unguarded, late, scoped = scan_functions(text)
             if unguarded:
                 func_offenders.append((path, unguarded))
             if late:
                 late_offenders.append((path, late))
+            if scoped:
+                scoped_offenders.append((path, scoped))
 
             if not path.startswith(WIDE_INT_HOME) and path != WIDE_INT_DEFN:
                 wide = scan_wide_int_family(text)
@@ -680,7 +735,8 @@ def main():
 
     if not (const_offenders or func_offenders or late_offenders
             or wide_offenders or stream_offenders or mingw_offenders
-            or llp64_offenders or bool_offenders or realpath_offenders):
+            or llp64_offenders or bool_offenders or realpath_offenders
+            or scoped_offenders):
         return 0
 
     if const_offenders:
@@ -709,6 +765,20 @@ def main():
                              % (path, ", ".join(s for s, _ in syms)))
             for text in sorted(set(suggest(a) for _, a in syms)):
                 sys.stderr.write("      %s\n" % text)
+        sys.stderr.write("\n")
+
+    if scoped_offenders:
+        sys.stderr.write(
+            "error: feature-test macro defined only inside a platform\n"
+            "       conditional (e.g. `#if defined(__linux__)`). Every other\n"
+            "       libc -- musl-based emscripten/WebAssembly, the BSDs -- then\n"
+            "       hides the symbol under -std=c99 (emscripten-forge/recipes\n"
+            "       PR 8748: realpath). Define it unconditionally, BEFORE the\n"
+            "       first #include:\n\n"
+            "      #ifndef _GNU_SOURCE\n      #define _GNU_SOURCE\n      #endif\n\n"
+        )
+        for path, syms in scoped_offenders:
+            sys.stderr.write("  %s  (%s)\n" % (path, ", ".join(syms)))
         sys.stderr.write("\n")
 
     if late_offenders:
@@ -805,7 +875,8 @@ def main():
     total = len(set(bool_offenders) | set(p for p, _ in
                     const_offenders + func_offenders + late_offenders
                     + wide_offenders + stream_offenders + mingw_offenders
-                    + llp64_offenders + realpath_offenders))
+                    + llp64_offenders + realpath_offenders
+                    + scoped_offenders))
     sys.stderr.write("%d file(s) affected.\n" % total)
     return 1
 

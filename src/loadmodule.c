@@ -13,9 +13,14 @@
  * dladdr. On glibc, readlink("/proc/self/exe") needs the POSIX feature-test
  * macro and dladdr/Dl_info need _GNU_SOURCE to be visible under -std=c99;
  * define it before any system header.
+ *
+ * Unconditionally, not only on __linux__: realpath (mth_input_file_enter) is
+ * XSI too, and musl-based targets that are not __linux__ -- emscripten /
+ * WebAssembly (emscripten-forge/recipes PR 8748), likewise the BSDs -- hide it
+ * under -std=c99 as glibc does. Darwin and MinGW ignore _GNU_SOURCE.
  */
 
-#if defined(__linux__) && !defined(_GNU_SOURCE)
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
 
