@@ -337,6 +337,22 @@ void test_shifted_kernels(void) {
     assert_not_zero_within("D[(-I - Tan[1 + x] - 3*x*Log[-I + Tan[1 + x]]*Tan[1 + x])/(2*I - 2*Tan[1 + x]), x] - (" TANI_f ")", 3);
 }
 
+/* ---- A transcendental atom inside a radicand, flat constants --------------------------
+ * (-2 + 2 Log[3 + 3 x])^(5/4) beside 2^(3/4): with Log[3 + 3 x] an indeterminate L the
+ * radicand is a polynomial in L, and the radical function field over Q(2^(1/4)) decides
+ * the residual in milliseconds (330 of Mathilda's answers in benchmark 261 came back as
+ * a residue from the bottom-up search).  Root constants beside such an atom stay out:
+ * the field grows past what the engines take in budget. */
+#define ATOMRAD_F(c) "(2^(3/4)*(1 + " c "*x - 2*Log[3*(1 + x)]))/(-1 + Log[3*(1 + x)])^(1/4)"
+#define ATOMRAD_f "((-1 - 3*x + 2*Log[3 + 3*x] + 2*(-2 + 2*Log[3 + 3*x]) + 6*x*(-2 + 2*Log[3 + 3*x]))" \
+    "/((-2 + 2*Log[3 + 3*x])^(5/4) + x*(-2 + 2*Log[3 + 3*x])^(5/4)))"
+void test_atom_in_radicand(void) {
+    /* Mathilda's answer, benchmark 261 */
+    assert_simplifies_to_zero("D[" ATOMRAD_F("3") ", x] - " ATOMRAD_f);
+    /* soundness: 3 x -> 4 x in the answer */
+    assert_not_zero_within("D[" ATOMRAD_F("4") ", x] - " ATOMRAD_f, 3);
+}
+
 /* ---- Session state a timed-out Simplify leaves behind ------------------------------
  * A TimeConstrained that unwinds by its jump skips the frames between the deadline and
  * its own setjmp, so every nesting counter those frames had raised stays raised unless
@@ -407,6 +423,7 @@ int main(void) {
     TEST(test_root_constant_prepass_soundness);
     TEST(test_trig_pi_constants);
     TEST(test_shifted_kernels);
+    TEST(test_atom_in_radicand);
     TEST(test_timeout_leaves_no_state);
 
     printf("All Simplify integrand-residual tests passed.\n");

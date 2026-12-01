@@ -1978,7 +1978,7 @@ static Expr* simp_dispatch_impl(const Expr* input, const AssumeCtx* ctx,
      * unless it strictly lowers the score), so this recursion is one deep. */
     {
         Expr* af;
-        SS_RUN(SS_D_ALGFIELD, af, simp_algebraic_field(input, ctx, complexity_func));
+        SS_RUN(SS_D_ALGFIELD, af, simp_algebraic_field_node(input, ctx, complexity_func));
         /* A large kernel-free result (numbers, symbols, Plus / Times / Power
          * only) has no other kernel for the second pass to find an identity
          * among, and that pass is a whole search (~0.6 s at 400 leaves, run on

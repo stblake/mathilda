@@ -974,14 +974,18 @@ static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexi
      * radicand (Sqrt[3 + E^(-2 x)]) makes the radicand a polynomial in a new
      * indeterminate and the field a larger one -- beside degree-8 Root
      * constants the engines then ran past 40 s on residuals the trig-rational
-     * stage decides in 3 s.  The residuals this serves (a Log multiplying
-     * radical terms) cancel coefficient by coefficient in the same field. */
+     * stage decides in 3 s.  Without Root constants it is the radical field
+     * alone, which is cheap: (-2 + 2 Log[3 + 3 x])^(5/4) beside 2^(3/4), 330
+     * of Mathilda's answers in benchmark 261, decided in 1 ms (the bottom-up
+     * search returns a residue).  The generator engine stays for the
+     * coefficient-only case, the one that takes the Root constants. */
+    bool in_radicand = af_atom_in_radicand(ab, &A);
     if (A.n > 0 && !A.nonelem && !A.depexp && af_has_symbolic_radical(ab) && rr_leaves(ab) <= AF_MAX_LEAVES
-        && !af_atom_in_radicand(ab, &A)) {
+        && (!in_radicand || !cf_has_constant_root(ab))) {
         /* the radical field, then the generator engine (which takes the Root
          * constants the radical field declines) */
         Expr* ra = af_radical_field(ab, complexity_func, NULL);
-        if (!ra) ra = af_canonical(ab, complexity_func);
+        if (!ra && !in_radicand) ra = af_canonical(ab, complexity_func);
         if (ra && ra->type == EXPR_INTEGER && ra->data.integer == 0) r = ra;
         else if (ra) expr_free(ra);
     }
@@ -990,9 +994,8 @@ static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexi
     return r;
 }
 
-Expr* simp_algebraic_field(const Expr* input,
-                           const AssumeCtx* ctx,
-                           const Expr* complexity_func) {
+static Expr* algebraic_field_impl(const Expr* input, const AssumeCtx* ctx,
+                                  const Expr* complexity_func, bool node) {
     if (!input || input->type != EXPR_FUNCTION) return NULL;
     if (!af_has_symbolic_radical(input)) return NULL;
     if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
@@ -1014,7 +1017,7 @@ Expr* simp_algebraic_field(const Expr* input,
      * point provably is not 0 needs no proof. */
     if (head_is(input, SYM_Plus) && cf_has_nested_constant(input)) {
         Expr* c = cf_certified_nonzero(input) ? NULL
-                                              : simp_constant_field(input, ctx, complexity_func, 1);
+                                              : simp_constant_field(input, ctx, complexity_func, node ? CF_DECIDE_NODE : 1);
         if (c) return c;
     }
     /* The radical function field first: several radical classes of any
@@ -1076,6 +1079,14 @@ Expr* simp_algebraic_field(const Expr* input,
     }
     if (r2) expr_free(r2);
     return r;
+}
+
+Expr* simp_algebraic_field(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func) {
+    return algebraic_field_impl(input, ctx, complexity_func, false);
+}
+
+Expr* simp_algebraic_field_node(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func) {
+    return algebraic_field_impl(input, ctx, complexity_func, true);
 }
 
 /* ===================================================================== */
@@ -1177,6 +1188,7 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
                           int zero_only) {
     (void)ctx;                       /* the field arithmetic is exact on every value */
     if (!input || input->type != EXPR_FUNCTION) return NULL;
+    bool abstract_atoms = zero_only != CF_DECIDE_NODE;
     Expr* in = eval_and_free(cf_expand_algebraic_numbers(input));
     CfField* F = cf_field_build(in);
     if (!F) { expr_free(in); return NULL; }
@@ -1194,7 +1206,7 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
         Expr* r = zero_only ? nfrat_radical_normal_form_in(in, K, NULL)
                             : af_radical_field(in, complexity_func, K);
         if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
-        if (!r && (r = cf_zero_abstracted(in, K, true)) != NULL) {
+        if (!r && abstract_atoms && (r = cf_zero_abstracted(in, K, true)) != NULL) {
             cf_field_free(F); expr_free(in); return r;
         }
         if (zero_only && r) { expr_free(r); r = NULL; }
@@ -1203,7 +1215,7 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
         /* a rational function over K (or a constant): its canonical form */
         Expr* r = nfrat_canonical_in(in, K);
         if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
-        if (!r && (r = cf_zero_abstracted(in, K, false)) != NULL) {
+        if (!r && abstract_atoms && (r = cf_zero_abstracted(in, K, false)) != NULL) {
             cf_field_free(F); expr_free(in); return r;
         }
         if (zero_only && r) { expr_free(r); r = NULL; }

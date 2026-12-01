@@ -62,6 +62,13 @@ Expr* simp_radical_rational(const Expr* input,
 Expr* simp_algebraic_field(const Expr* input,
                            const AssumeCtx* ctx,
                            const Expr* complexity_func);
+/* simp_algebraic_field for a sub-node of the general search (simp_dispatch): the
+ * nested-constant decision without the retry over the transcendental atoms as
+ * indeterminates (CF_DECIDE_NODE), which the top-level call makes for the whole
+ * input. */
+Expr* simp_algebraic_field_node(const Expr* input,
+                                const AssumeCtx* ctx,
+                                const Expr* complexity_func);
 /* At Simplify's top level only: 0 when the input vanishes over the radical function
  * field with the transcendental atoms (Log, ArcTan, E^x, ...) as indeterminates,
  * else NULL. */
@@ -79,8 +86,13 @@ Expr* simp_algebraic_atoms_zero(const Expr* input, const Expr* complexity_func);
  *     (denested where the field allows) where that is smaller.
  * Returns an exact 0 for a vanishing input, else the lowest-scoring form when
  * strictly below the input, else NULL.  `zero_only`: only the decision (an
- * exact 0 or NULL), no rewrite.  Borrowed input.
+ * exact 0 or NULL), no rewrite; CF_DECIDE_NODE (a sub-node of the general
+ * search, decision only): the K engines alone, without the retry over the
+ * transcendental atoms as indeterminates, which is for the whole input (on
+ * every sub-node of a residual it cost 0.5 s -> 5.8 s and decided nothing the
+ * top level does not).  Borrowed input.
  */
+#define CF_DECIDE_NODE 2
 Expr* simp_constant_field(const Expr* input,
                           const AssumeCtx* ctx,
                           const Expr* complexity_func,
