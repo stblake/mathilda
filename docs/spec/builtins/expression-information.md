@@ -1756,6 +1756,11 @@ Out[3]= SeriesData[x, 0, {1, 1, 1/2, 1/6}, 0, 4, 1]
 - Operators are spelled as in the language: `x == 1`, `a && b`, `a || b`, `!a`, `a === b`,
   `a =!= b`, `a -> b`, `a :> b`, with ≠, ≤, ≥ for `!=`, `<=`, `>=`. A rational power stays a
   power: `x^(1/3)` is x with superscript 1/3, not a surd.
+- **Fractions** (StandardForm and TraditionalForm alike) pull a negative coefficient's sign out
+  in front and fold a rational coefficient's denominator into the fraction: `-4/(a + b)` is
+  −4⁄(a+b), `-3/(2 (a + b))` is −3⁄(2 (a+b)). A sole factor in the numerator or denominator is
+  grouped by the fraction bar and takes no brackets (`(a + b)/(c + d)`, `1/(1 + x)`); several
+  factors side by side keep theirs (`a/(b (c + d))`).
 - **Selectable output.** Part of a StandardForm result can be selected and reused as input:
   clicking selects the innermost subexpression under the pointer, clicking inside the selection
   widens it to the enclosing subexpression, and a drag selects the smallest subexpression covering

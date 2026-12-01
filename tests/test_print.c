@@ -685,6 +685,68 @@ static void test_patterntest_infix(void) {
     printf("PASS: PatternTest prints infix and round-trips\n");
 }
 
+void test_latex_integer_coefficient_over_denominator() {
+    /* gh #143: Simplify[4 Cos[4x]^2/(1 - Sin[4x])^2 - 4 Sin[4x]/(1 - Sin[4x])]
+     * is -4/(-1 + Sin[4 x]) = Times[-4, Power[-1 + Sin[4 x], -1]]. The
+     * fraction builder wrote |-4| as the numerator's leading coefficient and
+     * then, finding no other numerator factor, ALSO wrote the empty-numerator
+     * "1": the notebook showed -\frac{41}{...}, a different number. Every form
+     * built on print_latex.c (TraditionalForm/TeX, StandardForm, the
+     * selectable StandardForm) shares the code, so all three are pinned, with
+     * the sibling coefficients: positive/negative integer and rational, -1, a
+     * bigint, a symbol numerator, and a fraction nested in the denominator.
+     * Inputs are evaluated: the evaluator's canonical Times is what the
+     * notebook is handed. */
+    static const struct { const char* in; const char* trad; const char* std; } cases[] = {
+        {"Simplify[(4 Cos[4 x]^2)/(1 - Sin[4 x])^2 - (4 Sin[4 x])/(1 - Sin[4 x])]",
+         "-\\frac{4}{-1+\\sin\\left(4\\,x\\right)}",
+         "-\\frac{4}{-1+\\mathrm{Sin}{\\left[4\\,\\mathrm{x}\\right]}}"},
+        {"-4/(-1 + Sin[4 x])", "-\\frac{4}{-1+\\sin\\left(4\\,x\\right)}",
+         "-\\frac{4}{-1+\\mathrm{Sin}{\\left[4\\,\\mathrm{x}\\right]}}"},
+        {"-4/(a + b)",   "-\\frac{4}{a+b}",   "-\\frac{4}{\\mathrm{a}+\\mathrm{b}}"},
+        {"4/(a + b)",    "\\frac{4}{a+b}",    "\\frac{4}{\\mathrm{a}+\\mathrm{b}}"},
+        {"3/(x + 1)",    "\\frac{3}{1+x}",    "\\frac{3}{1+\\mathrm{x}}"},
+        {"-4/a",         "-\\frac{4}{a}",     "-\\frac{4}{\\mathrm{a}}"},
+        {"-1/(a + b)",   "-\\frac{1}{a+b}",   "-\\frac{1}{\\mathrm{a}+\\mathrm{b}}"},
+        {"1/(a + b)",    "\\frac{1}{a+b}",    "\\frac{1}{\\mathrm{a}+\\mathrm{b}}"},
+        {"-x/(a + b)",   "-\\frac{x}{a+b}",   "-\\frac{\\mathrm{x}}{\\mathrm{a}+\\mathrm{b}}"},
+        {"-4 x/(a + b)", "-\\frac{4 x}{a+b}", "-\\frac{4 \\mathrm{x}}{\\mathrm{a}+\\mathrm{b}}"},
+        {"-3/(2 (a + b))", "-\\frac{3}{2 (a+b)}", "-\\frac{3}{2 (\\mathrm{a}+\\mathrm{b})}"},
+        {"3/(2 (a + b))",  "\\frac{3}{2 (a+b)}",  "\\frac{3}{2 (\\mathrm{a}+\\mathrm{b})}"},
+        {"-1/(2 (a + b))", "-\\frac{1}{2 (a+b)}", "-\\frac{1}{2 (\\mathrm{a}+\\mathrm{b})}"},
+        {"-12345678901234567890/(a + b)", "-\\frac{12345678901234567890}{a+b}",
+         "-\\frac{12345678901234567890}{\\mathrm{a}+\\mathrm{b}}"},
+        {"-4/(1 + 1/(a + b))", "-\\frac{4}{1+\\frac{1}{a+b}}",
+         "-\\frac{4}{1+\\frac{1}{\\mathrm{a}+\\mathrm{b}}}"},
+        {"2 - 4/(a + b)", "2-\\frac{4}{a+b}", "2-\\frac{4}{\\mathrm{a}+\\mathrm{b}}"},
+        /* A sole factor in either slot is grouped by the brace; several
+         * factors side by side keep their brackets. */
+        {"(a + b)/(c + d)", "\\frac{a+b}{c+d}", NULL},
+        {"a/(b (c + d))",   "\\frac{a}{b (c+d)}", NULL},
+        {"(a + b) x/(c + d)", "\\frac{(a+b) x}{c+d}", NULL},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Expr* in = parse_expression(cases[i].in);
+        ASSERT(in != NULL);
+        Expr* e = evaluate(in);
+        expr_free(in);
+        char* tt = expr_to_latex(e);
+        char* st = expr_to_latex_form(e, LATEX_FORM_STANDARD);
+        LatexParts parts;
+        char* sel = expr_to_latex_selectable(e, &parts);
+        /* No form may glue a coefficient to the empty numerator's 1. */
+        ASSERT(tt && !strstr(tt, "{41}") && !strstr(tt, "{31}") && !strstr(tt, "{21}"));
+        ASSERT(st && !strstr(st, "{41}") && !strstr(st, "{31}") && !strstr(st, "{21}"));
+        ASSERT(sel && !strstr(sel, "41}") && !strstr(sel, "31}") && !strstr(sel, "21}"));
+        if (strcmp(tt, cases[i].trad) != 0) printf("  expected trad %s\n", cases[i].trad);
+        ASSERT(strcmp(tt, cases[i].trad) == 0);
+        if (cases[i].std) ASSERT(strcmp(st, cases[i].std) == 0);
+        free(tt); free(st); free(sel);
+        latex_parts_free(&parts);
+        expr_free(e);
+    }
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -700,6 +762,7 @@ int main() {
     TEST(test_printer_directive_has_no_latex);
     TEST(test_standardform_latex);
     TEST(test_selectable_standardform);
+    TEST(test_latex_integer_coefficient_over_denominator);
     TEST(test_radical_body_unbracketed);
     TEST(test_texform_fraction_parenthesisation);
     TEST(test_texform_pure_functions);

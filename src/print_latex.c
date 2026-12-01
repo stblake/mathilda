@@ -345,8 +345,12 @@ static int is_denom_factor(const Expr* e) {
  * caller passes fixed-size arrays; returns 0 if not a fraction. */
 #define MAX_FACTORS 32
 
-/* Render a denominator factor: Power[x, -n] → x^{n} (with positive exponent) */
-static void render_denom_factor(LBuf* b, const Expr* pow_expr) {
+/* Render a denominator factor: Power[x, -n] → x^{n} (with positive exponent).
+ * `alone` is true when it is the \frac's ONLY denominator factor: the brace
+ * group then does the grouping, so a bare base x of Power[x, -1] takes no
+ * brackets (\frac{4}{a+b}, not \frac{4}{(a+b)}). With several factors side by
+ * side each keeps its multiplication-precedence brackets. */
+static void render_denom_factor(LBuf* b, const Expr* pow_expr, int alone) {
     /* pow_expr is Power[base, neg_exp] */
     const Expr* base = pow_expr->data.function.args[0];
     const Expr* nexp = pow_expr->data.function.args[1];
@@ -387,6 +391,10 @@ static void render_denom_factor(LBuf* b, const Expr* pow_expr) {
         lb_cat(b, "\\sqrt{");
         to_latex_prec(b, base, 0);
         lb_cat(b, "}");
+        return;
+    }
+    if (alone && nexp->type == EXPR_INTEGER && nexp->data.integer == -1) {
+        to_latex_prec(b, base, 0);
         return;
     }
     to_latex_maybe_paren(b, base, PREC_POW);
@@ -773,7 +781,7 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
         /* Power[x, -1] → \frac{1}{x} */
         if (exp->type == EXPR_INTEGER && exp->data.integer == -1) {
             lb_cat(b, "\\frac{1}{");
-            to_latex_prec(b, base, PREC_ATOM);
+            to_latex_prec(b, base, 0);   /* the brace group is the grouping */
             lb_cat(b, "}");
             return;
         }
@@ -1215,11 +1223,18 @@ static void render_times(LBuf* b, const Expr* e, int ctx_prec) {
             if (!is_neg_one(int_coeff) && nnum > 1) lb_cat(b, " ");
         }
         if (nnum - first == 0) {
-            if (!coeff) lb_cat(b, "1");
+            /* An empty numerator is 1 -- unless the coefficient branch above
+             * already wrote it: Times[-4, 1/d] is -\frac{4}{d}, and an
+             * unconditional "1" here made it -\frac{41}{d} (issue #143). */
+            if (!first) lb_cat(b, "1");
         } else {
+            /* A sole numerator factor is grouped by the brace:
+             * \frac{a+b}{c}, not \frac{(a+b)}{c}. */
+            int sole = !first && nnum == 1;
             for (int i = first; i < nnum; i++) {
                 if (i > first) lb_cat(b, " ");
-                to_latex_maybe_paren(b, num_f[i], PREC_MUL + 1);
+                if (sole) to_latex_prec(b, num_f[i], 0);
+                else      to_latex_maybe_paren(b, num_f[i], PREC_MUL + 1);
             }
         }
         lb_cat(b, "}{");
@@ -1229,7 +1244,7 @@ static void render_times(LBuf* b, const Expr* e, int ctx_prec) {
         }
         for (int i = 0; i < nden; i++) {
             if (i > 0) lb_cat(b, " ");
-            render_denom_factor(b, den_f[i]);
+            render_denom_factor(b, den_f[i], nden == 1 && !coeff);
         }
         lb_cat(b, "}");
     } else {
