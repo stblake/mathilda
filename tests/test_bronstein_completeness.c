@@ -101,8 +101,10 @@ static void test_incomplete_message(void) {
     BR_EQ("Check[Integrate[Sqrt[Sqrt[2] + Log[x]], x, Method -> \"Bronstein\"]; \"ok\", \"msg\", Integrate::incomplete]", "\"ok\"");
     BR_EQ("Check[Integrate[Sqrt[Sqrt[2] + Log[x]], x, Method -> \"Bronstein\"]; \"ok\", \"msg\", Integrate::nonelem]", "\"msg\"");
     BR_EQ("Check[Quiet[Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x, Method -> \"Bronstein\"]]; \"ok\", \"msg\"]", "\"ok\"");
-    /* Method -> "Trager": nested radicals are outside its class too */
-    BR_EQ("Check[Integrate[Sqrt[x + Sqrt[x + 1]]/(x^2 + 3), x, Method -> \"Trager\"]; \"ok\", \"msg\", Integrate::incomplete]", "\"msg\"");
+    /* Method -> "Trager": nested radicals through the shared unnesting pre-pass
+       (v0.6940): answered, verified, and silent */
+    BR_EQ("Check[Integrate[Sqrt[x + Sqrt[x + 1]]/(x^2 + 3), x, Method -> \"Trager\"]; \"ok\", \"msg\", Integrate::incomplete]", "\"ok\"");
+    BR_TRUE("PossibleZeroQ[D[Integrate[Sqrt[x + Sqrt[x + 1]]/(x^2 + 3), x, Method -> \"Trager\"], x] - Sqrt[x + Sqrt[x + 1]]/(x^2 + 3)]");
     /* the Automatic cascade reports it when nothing answered and nothing was
        proved; a certificate outranks it (Sqrt[Log[x] + Sqrt[Log[x]]] is proved
        non-elementary by ParallelMixedTower through x = E^u, so it is never silent) */
