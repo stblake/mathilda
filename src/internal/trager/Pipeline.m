@@ -332,6 +332,12 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
           {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],
           {"failed" | "implementation incomplete", __}, Null,
           _, Return[tragerParamPresent[f, kr, x], Module]]]]];
+  (* nested radicals, which canonicalForm rejects: exact changes of variable
+     down to flat radicals (src/internal/algebraic/Unnest.m), the image
+     integrated here, the answer mapped back and verified *)
+  If[Unnest`NestedRadicalQ[f, x],
+    With[{un = Unnest`UnnestRadicals[f, x]},
+      If[ListQ[un], Return[tragerIntegrateUnnested[f, x, un, method], Module]]]];
   cf = canonicalForm[f, x];
   n = cf["n"]; coeffs = cf["coeffs"];
   (* no radical: a rational function over Q or a number field -- the rational
@@ -362,7 +368,32 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
   spotCheck[f, total, x];
   presentable[f, total, x]];
 
-evaluateRootSumBodies::usage = "evaluateRootSumBodies[e] evaluates the (held) body of every RootSum in e, so that substitutions made into it -- the user's radical for the curve generator -- are simplified like the rest of the answer.";
+tragerIntegrateUnnested::usage = "tragerIntegrateUnnested[f, x, un, method] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals: g (flat radicals in u) goes through tragerIntegrateBody, an antiderivative comes back through back and is returned only when antiderivativeQ confirms it over complex x; a certificate for g is a certificate for f (see below); anything else is thrown on as it came.";
+tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, back, sameQ, r, F},
+  {g, u, back} = un[[1 ;; 3]]; sameQ = TrueQ[un[[5]]];
+  r = catchTrager[tragerIntegrateBody[g, u, method]];
+  If[tragerFailQ[r],
+    (* A proof for the image is a proof for f.  x = phi(u) is rational and
+       g = (f o phi) phi' identically, so an elementary F with F' = f would
+       give the elementary G = F o phi with G' = g.  With sameFieldQ every
+       generator of the image is a radical of f (u = b^(1/n), the Euler
+       parameter y + alpha v), and the change of variable is an isomorphism
+       of differential fields Q(x, radicals of f) -> Q(u, radicals of g),
+       D_x <-> D_u/phi'(u): Liouville's form transfers both ways.  A step that
+       enlarged the field instead (L >= K) would still be sound in this
+       direction, since non-elementary over L implies non-elementary over K;
+       Unnest makes no such step, and the flag is kept for the one that does. *)
+    If[r[[1]] === "NonElementary" && !sameQ,
+      throwDecline["unnested image not elementary, over a field the change of variable did not preserve"]];
+    Throw[If[r[[1]] === "NonElementary",
+      tragerFail["NonElementary", "after unnesting the radicals: " <> r[[2]], r[[3]]], r], "TragerFail"]];
+  F = back[r];
+  (* the back-substitution is literal (each generator is a radical of f), so
+     the answer holds wherever the image's does; confirmed over complex x *)
+  If[!antiderivativeQ[f, F, x], throwDecline["unnested answer not verified"]];
+  F];
+
+evaluateRootSumBodies::usage ="evaluateRootSumBodies[e] evaluates the (held) body of every RootSum in e, so that substitutions made into it -- the user's radical for the curve generator -- are simplified like the rest of the answer.";
 evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Unique["s"], b1},
   b1 = b /. Slot[1] -> s;
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];

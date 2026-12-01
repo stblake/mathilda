@@ -2388,10 +2388,30 @@ static bool cg_mixed_only(const Expr* e, const Expr* x, bool* has_mixed_rad,
     return false;
 }
 
+/* A radical whose base holds another radical in x. */
+static bool has_nested_x_radical(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[1], SYM_Rational)
+        && has_x_radical(e->data.function.args[0], x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_nested_x_radical(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Nested radicals are kept out of the cascade's Trager stage.  Method ->
+ * "Trager" unnests them (src/internal/algebraic/Unnest.m), but the stage runs
+ * before DerivativeDivides, ChebychevAlgebraic and ParallelMixedTower, and on
+ * the 157-case DDI nested probe it took 112 of their answers (101 in a new
+ * form, 63 of them larger) for 10 new ones.  Which stage answers first is to
+ * be decided by a form comparison, not by this change; until then the
+ * pre-pass serves Method -> "Trager" and the Trager calls ParallelMixedTower
+ * makes on its substitution images. */
 static bool cascade_gate_trager(const Expr* f, const Expr* x) {
     bool has_rad = false;
     cg_params_begin("Trager");
-    return cg_algebraic_only(f, x, &has_rad) && has_rad;
+    return cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x);
 }
 
 static bool cascade_gate_bronstein(const Expr* f, const Expr* x) {

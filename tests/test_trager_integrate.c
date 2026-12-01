@@ -614,6 +614,58 @@ static void test_scratch_symbols_reclaimed(void) {
     if (d > 512) { fprintf(stderr, "FAIL: Trager holds %lld bytes over 4 calls\n", (long long)d); abort(); }
 }
 
+/* Nested radicals (src/internal/algebraic/Unnest.m): flattening, the Euler
+ * step on a conic and the conic in x^k bring the integrand to flat radicals in
+ * a new variable u, Trager integrates that image, and the answer comes back
+ * through the literal generators (u = Sqrt[x], w = x + Sqrt[x^2 + 1], ...).
+ * Every answer is confirmed over complex x -- strictly, by PossibleZeroQ, no
+ * numeric fallback -- and the certificates are PMT's (DDI nested probe). */
+static void tr_antideriv_complex(const char* f, const char* file, int line) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+             "With[{trF = Integrate[%s, x, Method -> \"Trager\"]}, FreeQ[trF, Integrate] &&"
+             " TrueQ[PossibleZeroQ[D[trF, x] - (%s), Assumptions -> Element[x, Complexes]]]]", f, f);
+    tr_eq(buf, "True", file, line);
+}
+#define TR_ANTIDERIV_C(f) tr_antideriv_complex((f), __FILE__, __LINE__)
+
+static void test_nested_radicals(void) {
+    /* the image: {g, u, back, own, sameFieldQ}, u the literal radical */
+    TR_TRUE("With[{un = Unnest`UnnestRadicals[Sqrt[x + Sqrt[x]], x]},"
+            " Length[un] == 5 && un[[3]][un[[2]]] === Sqrt[x] && un[[4]] === {} && un[[5]] === True &&"
+            " ! Unnest`NestedRadicalQ[un[[1]], un[[2]]]]");
+    TR_TRUE("With[{un = Unnest`UnnestRadicals[Sqrt[x + Sqrt[x^2 + 1]], x]}, un[[3]][un[[2]]] === x + Sqrt[1 + x^2]]");
+    TR_TRUE("Unnest`UnnestRadicals[Sqrt[x] + Sqrt[x + 1], x] === $Failed");   /* not nested */
+    TR_TRUE("Unnest`UnnestRadicals[Sin[Sqrt[x + Sqrt[x]]], x] === $Failed");  /* not algebraic */
+    /* flattening (Lemma 3.2), radicals of one radicand merged (x^(1/6)) */
+    TR_ANTIDERIV_C("Sqrt[x + Sqrt[x]]");
+    TR_ANTIDERIV_C("Sqrt[Sqrt[x] + Sqrt[x + 1]]");
+    TR_ANTIDERIV_C("(1 + (1 + x)^(1/3))^(1/3)");
+    TR_ANTIDERIV_C("Sqrt[1 + Sqrt[1 + Sqrt[x]]]");
+    TR_ANTIDERIV_C("Sqrt[(1 + Sqrt[x])/(1 - Sqrt[x])]");
+    /* one-region answers before: the radicand is not split, no sign is chosen */
+    TR_ANTIDERIV_C("Sqrt[2 x^4 + 3 x^2 Sqrt[x]]");
+    TR_ANTIDERIV_C("Sqrt[7 x^2 + 5 x^2/Sqrt[2/x + 3]]/Sqrt[2/x + 3]");
+    TR_ANTIDERIV_C("Sqrt[x - 2 Sqrt[x - 1]]");
+    /* Euler on a conic (a rational alpha, a rational point) */
+    TR_ANTIDERIV_C("Sqrt[x + Sqrt[x^2 + 1]]");
+    TR_ANTIDERIV_C("Sqrt[1 + Sqrt[1 + x^2]]");
+    TR_ANTIDERIV_C("1/(-2 x + Sqrt[4 x^2 + 3 x + 5])^(3/4)");
+    /* the conic in x^k; alpha = Sqrt[2], a constant the integrand holds */
+    TR_ANTIDERIV_C("(x^3 + Sqrt[x^6 - 1])^(1/3)");
+    TR_ANTIDERIV_C("Sqrt[x^2 + Sqrt[x^4 + 1]]/x");
+    TR_ANTIDERIV_C("1/Sqrt[x^4 + x^2 Sqrt[x^4 + 4]]");
+    TR_ANTIDERIV_C("(Sqrt[2] x^3 - Sqrt[2 x^6 - 1])^(1/3)");
+    /* certificates, the same as ParallelMixedTower's */
+    TI_NONELEM("Sqrt[1 + x Sqrt[x]]");
+    TI_NONELEM("(x + Sqrt[x])^(1/3)");
+    TI_NONELEM("Sqrt[1 + Sqrt[x]] x^(1/3)");
+    TR_TRUE("StringStartsQ[Quiet[Integrate`Trager[Sqrt[1 + x Sqrt[x]], x]][[2]], \"after unnesting the radicals\"]");
+    TI_UNEVAL("Sqrt[1 + x Sqrt[x]]", "Trager");
+    /* out of reach (P(x, y) of degree 2 in x, a variable swap): still declined */
+    TI_FAILED("x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]");
+}
+
 int main(void) {
     tr_init();
     test_scratch_symbols_reclaimed();
@@ -628,6 +680,7 @@ int main(void) {
     test_messages();
     test_fixed_known_failures();
     test_former_slowdowns();
+    test_nested_radicals();
     if (getenv("TRAGER_KNOWN_FAIL")) known_failures_trager_integrate();
     printf("trager_integrate: %d assertions passed\n", tr_assertions);
     return 0;

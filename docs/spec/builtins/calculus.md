@@ -4541,6 +4541,32 @@ all complex x, that lowers the radical's degree or merges what looked like sever
 radicals into one (ParallelMixedTower applies the same pre-pass). Every answer must satisfy
 `PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]]` (v0.6093).
 
+**Nested radicals (v0.69xx).** A radical inside another radical's base (`Sqrt[x + Sqrt[x]]`,
+`(x^3 + Sqrt[x^6 - 1])^(1/3)`) is brought to flat radicals by exact changes of variable,
+`Unnest\`UnnestRadicals[f, x]` (`src/internal/algebraic/Unnest.m`), innermost radical first:
+- *flattening* (Lemma 3.2 of the ParallelMixedTower paper): a radicand Moebius in the variable,
+  `b = (a v + c)/(d v + h)`, gives `u := b^(1/n)` (n the lcm of the degrees of `b`'s roots) and
+  `v = (h u^n - c)/(a - d u^n)`;
+- *Euler* on a conic `y^2 = q(v)`, `q` quadratic: `w := y + alpha v` (`alpha^2` the leading
+  coefficient) or `w := (y - y0)/(v - v0)` through a point; `alpha` and `y0` rational, or a
+  constant square root the integrand already holds; the simplest image is kept;
+- the *conic in v^k*: `q` quadratic in `X = v^k`, the Euler parameter of that conic and
+  `v = X(w)^(1/k)`, when every other radical becomes flat.
+
+Each new variable is defined as a literal expression in the integrand's radicals
+(`u = Sqrt[x]`, `w = x + Sqrt[x^2 + 1]`), and `b^(k/n) = (b^(1/n))^k` holds for the principal
+branches everywhere, so the answer for the image comes back by plain substitution: no sign is
+chosen at a sample point and no radicand is split. The image is integrated by the same
+pipeline (Kummer split included) and the mapped answer is accepted only when it passes the
+complex `PossibleZeroQ` check above. A proof for the image is a proof for `f` (`x = phi(u)` is
+rational, so an elementary `F` would give the elementary `F o phi`), and the change of variable
+is an isomorphism of differential fields. `Integrate[Sqrt[1 + x Sqrt[x]], x, Method ->
+"Trager"]` is `Integrate::nonelem`; `Sqrt[x + Sqrt[x^2 + 1]]` gives
+`(-3 Sqrt[x + Sqrt[1 + x^2]] + (x + Sqrt[1 + x^2])^(5/2))/(3 (x + Sqrt[1 + x^2]))`, the answer
+in `w = x + Sqrt[1 + x^2]` read back literally. The Automatic cascade's
+Trager stage does not take nested radicals yet (it runs before DerivativeDivides and would
+change their answers' form); they are left to the later stages.
+
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental
 constant with derivative 0, and the constant field is C = Q(a, b, ...). Every verdict
