@@ -164,6 +164,51 @@ static void test_non_polynomial(void) {
              "Solve[And[Equal[Plus[y, Sin[x]], 0], Equal[Plus[x, y], 1]], List[x, y]]");
 }
 
+/* Regression (v0.6954): a system with a variable inside a transcendental or
+ * radical kernel.  The parametric Gröbner path took Log[k2] for one more
+ * coefficient-field indeterminate, so a - Log[k2] was a nonzero constant, the
+ * basis collapsed to {1} and Solve returned {} -- a claim of no solutions for
+ * systems each of whose equations solves alone.  solvenlsys now declines
+ * non-polynomial input and Solve eliminates one variable at a time, keeping
+ * the single-equation answer forms (ConditionalExpression included). */
+static void test_transcendental_system_by_elimination(void) {
+    /* The characteristic curves DSolve inverts for its constants. */
+    run_test("Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]",
+        "List[List[Rule[k1, Times[Power[x, -1], Y1]], "
+        "Rule[k2, ConditionalExpression[Plus[Power[E, Y2], Times[-1, x]], "
+        "Inequality[Times[-1, Pi], Less, Im[Y2], LessEqual, Pi]]]]]");
+    run_test("Solve[{a == Log[k2], b == k1}, {k1, k2}]",
+        "List[List[Rule[k1, b], Rule[k2, ConditionalExpression[Power[E, a], "
+        "Inequality[Times[-1, Pi], Less, Im[a], LessEqual, Pi]]]]]");
+    run_test("Quiet[Solve[{Y1 == x k1, Y2 == Exp[x + k2]}, {k1, k2}]]",
+        "List[List[Rule[k1, Times[Power[x, -1], Y1]], "
+        "Rule[k2, ConditionalExpression[Plus[Times[-1, x], "
+        "Times[Complex[0, 2], Pi, C[1]], Log[Y2]], Element[C[1], Integers]]]]]");
+    /* Triangular: the substituted root carries the earlier variable. */
+    run_test("Solve[{y == x + k1, Log[k2 + y] == a}, {y, k2}]",
+        "List[List[Rule[y, Plus[k1, x]], Rule[k2, ConditionalExpression["
+        "Plus[Power[E, a], Times[-1, k1], Times[-1, x]], "
+        "Inequality[Times[-1, Pi], Less, Im[a], LessEqual, Pi]]]]]");
+    /* Three equations; a polynomial remainder goes back through the dispatcher. */
+    run_test("Solve[{a == Log[k2], b == k1, k3 == k2 + k1}, {k1, k2, k3}]",
+        "List[List[Rule[k1, b], Rule[k2, ConditionalExpression[Power[E, a], "
+        "Inequality[Times[-1, Pi], Less, Im[a], LessEqual, Pi]]], "
+        "Rule[k3, Plus[b, Power[E, a]]]]]");
+    run_test("Solve[{k1 == 1, Log[k2] == k1}, {k1, k2}, Reals]",
+        "List[List[Rule[k1, 1], Rule[k2, E]]]");
+    run_test("Solve[{Sqrt[k1] == 2, k2 == k1}, {k1, k2}]",
+        "List[List[Rule[k1, 4], Rule[k2, 4]]]");
+    /* {} only on proof: an equation with no root, or a numeric contradiction. */
+    run_test("Solve[{Sqrt[k1] == -2, k2 == k1}, {k1, k2}]", "List[]");
+    run_test("Solve[{Exp[k1] == 0, k2 == 1}, {k1, k2}]", "List[]");
+    run_test("Solve[{k1 == 1, Log[k2] == 2, k2 == 3}, {k1, k2}]", "List[]");
+    run_test("Solve[{k1 == 1, k1 == 2}, {k1}]", "List[]");
+    run_test("Solve[{Exp[k] == 0}, {k}]", "List[]");
+    /* A parameter condition (Log[a] == b) is not a contradiction: unevaluated. */
+    run_test("Solve[{k1 == a, Log[k1] == b}, {k1}]",
+        "Solve[List[Equal[k1, a], Equal[Log[k1], b]], List[k1]]");
+}
+
 /* Regression: a purely linear system must keep taking the linear path
  * and produce the unique solution unchanged. */
 /* Unexpanded / product forms: solvenlsys must Expand each equation before
@@ -243,6 +288,7 @@ int main(void) {
     test_positive_dimensional();
     test_single_eq_multivar();
     test_non_polynomial();
+    test_transcendental_system_by_elimination();
     test_unexpanded_two_circles();
     test_unexpanded_product();
     test_parametric_square_discriminant();

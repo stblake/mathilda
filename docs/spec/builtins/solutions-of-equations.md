@@ -129,8 +129,26 @@ Attempts to solve an equation or system of equations for one or more variables.
     nonlinear polynomial systems whose solution set is zero-dimensional
     (finitely many solutions) via a lexicographic Gröbner basis and
     triangular back-substitution.  Positive-dimensional systems (infinitely
-    many solutions) emit `Solve::nsdim` and leave `Solve` unevaluated;
-    non-polynomial systems also stay unevaluated.
+    many solutions) emit `Solve::nsdim` and leave `Solve` unevaluated.  The
+    specialist admits polynomial equations only: an equation with a variable
+    inside a transcendental or radical kernel (`Log[k]`, `E^k`, `Sqrt[k]`,
+    `Sin[k]`) makes it decline.
+  - **Transcendental / radical systems by elimination.** When both algebraic
+    specialists decline and some equation has a variable inside such a kernel,
+    `Solve` eliminates one variable at a time: it inverts an equation in one
+    remaining variable with the single-equation solver (then, failing that, an
+    equation in several), substitutes each root into the other equations, and
+    solves the remainder with the full dispatcher.  Each root keeps the
+    single-equation form, `ConditionalExpression` included:
+    `Solve[{a == Log[k2], b == k1}, {k1, k2}]` ->
+    `{{k1 -> b, k2 -> ConditionalExpression[E^a, -Pi < Im[a] <= Pi]}}`, and
+    `Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]` ->
+    `{{k1 -> Y1/x, k2 -> ConditionalExpression[E^Y2 - x, -Pi < Im[Y2] <= Pi]}}`.
+    `{}` is returned only on proof: an equation in one variable with no root
+    (`{Exp[k1] == 0, k2 == 1}`), or a numeric contradiction left after
+    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`).  A parameter condition
+    left over (`{k1 == a, Log[k1] == b}` in `{k1}`), a remainder no specialist
+    solves, or a variable no equation determines leaves `Solve` unevaluated.
   - **Equations with inequality / disequation constraints** (`Solve[eqns &&
     ineqs, vars]`): the ordinary system specialists refuse an `And` that mixes
     `==` with `<`/`>`/`!=`, so — like the `Integers` pre-pass — the two are
@@ -192,8 +210,8 @@ Attempts to solve an equation or system of equations for one or more variables.
   Modulus -> 3]` -> the three points).  A **composite** modulus is not a field,
   so systems with composite `p` are refused (unevaluated); a coefficient whose
   denominator is divisible by `p` (no image in `GF(p)`) is likewise refused.
-- Inequalities and multi-equation transcendental systems are reserved for
-  future work and currently leave `Solve[...]` unevaluated.  When the
+- Inequalities, and transcendental systems that elimination cannot reduce
+  (see above), are reserved for future work and leave `Solve[...]` unevaluated.  When the
   inverse-function specialist's outermost peel succeeds but the inner
   equation is unsolvable and the peel was over `var` itself, Solve returns
   `{{var -> InverseFunction[head][rhs]}}` under `Solve::ifun`.

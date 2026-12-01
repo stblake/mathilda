@@ -409,6 +409,40 @@ static bool nl_var_free(Expr* g, Expr** var_arr, int n) {
     return true;
 }
 
+/* True iff `e` is a polynomial in the solve variables whose coefficients are
+ * free of them: a variable-free leaf/subtree, a variable, a Plus/Times of
+ * such, or one raised to a non-negative integer power.  A variable buried in
+ * any other head (Log[x + k], E^k, Sqrt[k], Sin[k], k^(1/2), ...) fails.
+ *
+ * This is the specialist's admission test.  The machine path rejected such
+ * input implicitly (gb_from_expr declines a foreign head), but the parametric
+ * path hands the equations to GroebnerBasis over RationalFunctions, which --
+ * like Variables -- treats a non-polynomial kernel such as Log[k2] as one more
+ * indeterminate and, the kernel naming no main variable, localises it into the
+ * coefficient field.  `a - Log[k2]` then became a nonzero CONSTANT of
+ * Q(a, Log[k2]), the basis collapsed to {1}, and the system
+ * {a == Log[k2], b == k1} was reported inconsistent: Solve returned {}. */
+static bool nl_is_poly_in_vars(const Expr* e, Expr** var_arr, int n) {
+    if (nl_var_free((Expr*)e, var_arr, n)) return true;
+    if (e->type == EXPR_SYMBOL) return true;             /* a solve variable */
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t na = e->data.function.arg_count;
+    if (h == SYM_Plus || h == SYM_Times) {
+        for (size_t i = 0; i < na; i++)
+            if (!nl_is_poly_in_vars(e->data.function.args[i], var_arr, n)) return false;
+        return true;
+    }
+    if (h == SYM_Power && na == 2) {
+        const Expr* k = e->data.function.args[1];
+        bool nonneg_int = (k->type == EXPR_INTEGER && k->data.integer >= 0)
+                       || (k->type == EXPR_BIGINT && mpz_sgn(k->data.bigint) > 0);
+        return nonneg_int && nl_is_poly_in_vars(e->data.function.args[0], var_arr, n);
+    }
+    return false;
+}
+
 /* Parametric branch: some equation carries a free parameter.  gb_from_expr and
  * the machine Gröbner walk carry only rational coefficients, so we compute the
  * lex Gröbner basis over Q(parameters) by reusing the GroebnerBasis builtin's
@@ -576,6 +610,19 @@ Expr* solvenlsys_solve_nonlinear_system(Expr* equations,
         if (den_has_var) dens[norig] = den;      /* prune its zero locus later */
         else            { expr_free(den); dens[norig] = NULL; }
         norig++;
+    }
+
+    /* Admission: every canonicalised equation must be a polynomial in the
+     * variables (see nl_is_poly_in_vars).  A transcendental or radical system
+     * is not this specialist's to decide -- decline, so Solve's elimination
+     * fallback (or nobody) answers it, never a {} read off a basis that took
+     * a kernel of a variable for a constant. */
+    for (int i = 0; i < norig; i++) {
+        if (!nl_is_poly_in_vars(orig[i], var_arr, n)) {
+            for (int k = 0; k < norig; k++) { expr_free(orig[k]); if (dens[k]) expr_free(dens[k]); }
+            free(orig); free(dens);
+            return NULL;
+        }
     }
 
     /* Parametric systems: any free symbol that is neither a solve variable nor
