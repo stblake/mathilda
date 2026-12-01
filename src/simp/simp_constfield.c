@@ -116,6 +116,16 @@ static bool cf_nested_walk(const Expr* e) {
 
 bool cf_has_nested_constant(const Expr* e) { return e && cf_nested_walk(e); }
 
+static bool cf_root_walk(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Root)) return !cf_has_symbol(e);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cf_root_walk(e->data.function.args[i])) return true;
+    return false;
+}
+
+bool cf_has_constant_root(const Expr* e) { return e && cf_root_walk(e); }
+
 #ifdef USE_FLINT
 
 #include <flint/flint.h>
@@ -131,6 +141,7 @@ bool cf_has_nested_constant(const Expr* e) { return e && cf_nested_walk(e); }
 #include <flint/arb_poly.h>
 #include <flint/acb_poly.h>
 #include <flint/arb_fmpz_poly.h>
+#include <flint/qqbar.h>
 #include <flint/ulong_extras.h>
 
 #include "flint_bridge_internal.h"   /* fb_expr_to_fmpq, fb_fmpq_to_expr */
@@ -503,10 +514,46 @@ static int cf_root_poly(const Expr* r, fmpz_poly_t f, slong* k) {
     return ok;
 }
 
+/* The Root order on exact algebraic numbers: real before non-real, then real
+ * part, |Im|, negative Im first. */
+static int cf_qqbar_root_cmp(const qqbar_t a, const qqbar_t b) {
+    int ra = qqbar_is_real(a), rb = qqbar_is_real(b);
+    if (ra != rb) return ra ? -1 : 1;
+    int c = qqbar_cmp_re(a, b);
+    if (c || ra) return c;
+    c = qqbar_cmpabs_im(a, b);
+    if (c) return c;
+    return qqbar_sgn_im(a) - qqbar_sgn_im(b);
+}
+
+/* cf_root_value where the balls tie: the roots as exact algebraic numbers,
+ * ordered by exact comparisons.  The case is common -- the roots of an even
+ * polynomial with only non-real roots (t^4 + 3145728 t^2 + 2^38, the Log
+ * constants of a pseudo-elliptic antiderivative) all have real part exactly 0,
+ * which no enclosure separates. */
+static int cf_root_value_exact(acb_t out, const fmpz_poly_t f, slong k, slong prec) {
+    slong d = fmpz_poly_degree(f);
+    if (k < 1 || k > d) return 0;
+    qqbar_ptr r = _qqbar_vec_init(d);
+    qqbar_roots_fmpz_poly(r, f, 0);
+    for (slong i = 1; i < d; i++)                    /* insertion sort, d <= 64 */
+        for (slong j = i; j > 0 && cf_qqbar_root_cmp(r + j - 1, r + j) > 0; j--)
+            qqbar_swap(r + j - 1, r + j);
+    qqbar_get_acb(out, r + k - 1, prec);
+    _qqbar_vec_clear(r, d);
+    return 1;
+}
+
 /* The k-th root of f in the Root order (real roots ascending; then by real
  * part, |Im|, the negative-Im member of a conjugate pair first -- the order
- * of root_numeric.c / flint_qqbar.c).  0 when the balls do not decide it. */
+ * of root_numeric.c / flint_qqbar.c).  Exact comparisons when the balls do
+ * not decide it. */
+static int cf_root_value_balls(acb_t out, const fmpz_poly_t f, slong k, slong prec);
 static int cf_root_value(acb_t out, const fmpz_poly_t f, slong k, slong prec) {
+    return cf_root_value_balls(out, f, k, prec) || cf_root_value_exact(out, f, k, prec);
+}
+
+static int cf_root_value_balls(acb_t out, const fmpz_poly_t f, slong k, slong prec) {
     slong d = fmpz_poly_degree(f);
     acb_ptr r = _acb_vec_init(d);
     arb_fmpz_poly_complex_roots(r, f, 0, prec);

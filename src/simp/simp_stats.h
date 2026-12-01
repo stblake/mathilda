@@ -30,12 +30,14 @@
 #define SIMP_STAGES(X)                                         \
     X(SS_CORE,            "Core")                              \
     X(SS_CONSTFIELD_PRE,  "ConstantFieldPre")                  \
+    X(SS_CONSTFIELD_TRIG, "ConstantFieldTrig")                 \
     X(SS_RATIONAL_TOP,    "RationalTop")                       \
     X(SS_TRIGEXP_VANISH,  "TrigExpVanish")                     \
     X(SS_NESTED_CF,       "NestedConstantField")               \
     X(SS_ALGFIELD_TOP,    "AlgebraicFieldTop")                 \
     X(SS_TOGETHER_EXT,    "TogetherExtension")                 \
     X(SS_TRIG_RATIONAL,   "TrigRationalTop")                   \
+    X(SS_TRIG_SHIFTED,    "TrigRationalShifted")               \
     X(SS_ATOMS_ZERO,      "AlgebraicAtomsZero")                \
     X(SS_BOTTOMUP_TOP,    "BottomUpTop")                       \
     X(SS_ZERO_FACTOR,     "ZeroFactor")                        \

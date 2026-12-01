@@ -887,6 +887,172 @@ static Expr* expand_pi_phase(const Expr* e, const char* vn) {
     return out;
 }
 
+/* ------------------------------------------------------------------ */
+/*  constant shift of the kernel variable                              */
+/* ------------------------------------------------------------------ */
+
+/* Is `h` a circular / hyperbolic head the kernels are read from? */
+static bool is_trig_head(const Expr* h) {
+    if (!h || h->type != EXPR_SYMBOL) return false;
+    const char* hn = h->data.symbol.name;
+    return sym_is(h, SYM_Sin) || sym_is(h, SYM_Cos) || hn == SYM_Tan || hn == SYM_Cot ||
+           hn == SYM_Sec || hn == SYM_Csc || hn == SYM_Sinh || hn == SYM_Cosh ||
+           hn == SYM_Tanh || hn == SYM_Coth || hn == SYM_Sech || hn == SYM_Csch;
+}
+
+/* The shift s with arg = k (x + s): arg affine in the variable, k a nonzero
+ * rational, the constant part not a rational multiple of Pi (or of I Pi), which
+ * expand_pi_phase takes.  NULL when arg is not of that shape. */
+static Expr* affine_shift(const Expr* arg, const char* vn) {
+    Expr* argx = eval_and_free(mk_fn1("Expand", expr_copy((Expr*)arg)));
+    Expr* A = NULL; Expr* C = NULL;
+    Expr* s = NULL;
+    if (argx && split_affine_phase(argx, vn, &A, &C)) {
+        Expr* k = ratio_over_var(A, mk_sym(vn), NULL);
+        bool krat = k && ((k->type == EXPR_INTEGER && k->data.integer != 0) ||
+                          (k->type == EXPR_FUNCTION && k->data.function.arg_count == 2 &&
+                           sym_is(k->data.function.head, SYM_Rational)));
+        if (krat && !is_pi_rational_const(C, vn) && !is_i_pi_rational_const(C, vn))
+            s = eval_and_free(mk_fn2(SYM_Times, expr_copy(C), mk_fn2(SYM_Power, expr_copy(k), mk_int(-1))));
+        if (k) expr_free(k);
+        expr_free(A); expr_free(C);
+    }
+    if (argx) expr_free(argx);
+    return s;
+}
+
+/* The shift of the first kernel (trig / hyperbolic head, or E^arg) whose
+ * argument is k (x + s) with s a constant expand_pi_phase cannot take. */
+static Expr* find_kernel_shift(const Expr* e, const char* vn) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    const Expr* h = e->data.function.head;
+    size_t n = e->data.function.arg_count;
+    const Expr* arg = NULL;
+    if (is_trig_head(h) && n == 1) arg = e->data.function.args[0];
+    else if (sym_is(h, SYM_Power) && n == 2 && sym_is(e->data.function.args[0], SYM_E))
+        arg = e->data.function.args[1];
+    if (arg && contains_named_symbol(arg, vn)) {
+        Expr* s = affine_shift(arg, vn);
+        if (s) return s;
+    }
+    for (size_t i = 0; i < n; i++) {
+        Expr* s = find_kernel_shift(e->data.function.args[i], vn);
+        if (s) return s;
+    }
+    return NULL;
+}
+
+/* A kernel at a constant shift that is not a rational angle (Tan[1 + x],
+ * Sec[1 + x] -- the tower answers of benchmark 267's cM/cA families) is an
+ * opaque generator to the grid, which then declines.  x -> x - s is a
+ * bijective change of variable, so the input vanishes identically exactly when
+ * the shifted one does; after it the shifted kernels are integer multiples of
+ * x.  Only a proof (TRUE) is taken from the shifted form: kernels at other
+ * shifts stay opaque there, and a relaxed FALSE is not a proof of nonzero. */
+/* Is the argument of every trig / hyperbolic head of e that holds the variable
+ * k x, plus at most a rational multiple of Pi (I Pi for a hyperbolic head), k a
+ * nonzero rational?  The shape the trig-rational stage reads: a kernel inside a
+ * kernel's argument (Cosh[x Tanh[1 + x]]) or a second shift is not. */
+static bool rational_coeff(const Expr* k) {
+    return k && ((k->type == EXPR_INTEGER && k->data.integer != 0) ||
+                 (k->type == EXPR_FUNCTION && k->data.function.arg_count == 2 &&
+                  sym_is(k->data.function.head, SYM_Rational)));
+}
+
+static bool kernel_arg_clean(const Expr* arg, const char* vn, bool hyp) {
+    Expr* argx = eval_and_free(mk_fn1("Expand", expr_copy((Expr*)arg)));
+    if (!argx) return false;
+    Expr* A = NULL; Expr* C = NULL;
+    bool ok;
+    if (split_affine_phase(argx, vn, &A, &C)) {
+        Expr* k = ratio_over_var(A, mk_sym(vn), NULL);
+        ok = rational_coeff(k) &&
+             (hyp ? is_i_pi_rational_const(C, vn) : is_pi_rational_const(C, vn));
+        if (k) expr_free(k);
+        expr_free(A); expr_free(C);
+    } else {
+        Expr* k = ratio_over_var(argx, mk_sym(vn), NULL);
+        ok = rational_coeff(k);
+        if (k) expr_free(k);
+    }
+    expr_free(argx);
+    return ok;
+}
+
+static bool kernels_all_clean(const Expr* e, const char* vn) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    const Expr* h = e->data.function.head;
+    size_t n = e->data.function.arg_count;
+    const Expr* arg = NULL;
+    bool hyp = false;
+    if (is_trig_head(h) && n == 1) {
+        arg = e->data.function.args[0];
+        const char* hn = h->data.symbol.name;
+        hyp = hn == SYM_Sinh || hn == SYM_Cosh || hn == SYM_Tanh || hn == SYM_Coth ||
+              hn == SYM_Sech || hn == SYM_Csch;
+    }
+    /* an exponential is read whatever its exponent (an opaque atom to the
+     * trig-rational stage when not affine), so only trig / hyperbolic heads
+     * are checked */
+    if (arg && contains_named_symbol(arg, vn)) return kernel_arg_clean(arg, vn, hyp);
+    for (size_t i = 0; i < n; i++)
+        if (!kernels_all_clean(e->data.function.args[i], vn)) return false;
+    return true;
+}
+
+/* e at x -> x - s (evaluated), NULL when no kernel has such a shift or the
+ * shift changes nothing; *back (optional) gets the inverse rule x -> x + s. */
+static Expr* shift_by_kernel(const Expr* e, const char* vn, Expr** back) {
+    if (back) *back = NULL;
+    Expr* s = find_kernel_shift(e, vn);
+    if (!s) return NULL;
+    Expr* inv = back ? mk_fn2(SYM_Rule, mk_sym(vn), mk_fn2(SYM_Plus, mk_sym(vn), expr_copy(s))) : NULL;
+    Expr* rule = mk_fn2(SYM_Rule, mk_sym(vn),
+                        mk_fn2(SYM_Plus, mk_sym(vn), mk_fn2(SYM_Times, mk_int(-1), s)));
+    Expr* sh = eval_and_free(mk_fn2(SYM_ReplaceAll, expr_copy((Expr*)e), rule));
+    if (sh && expr_eq(sh, (Expr*)e)) { expr_free(sh); sh = NULL; }
+    if (sh && back) *back = inv;
+    else if (inv) expr_free(inv);
+    return sh;
+}
+
+Expr* trigexp_kernel_shifted(const Expr* e, Expr** back) {
+    if (back) *back = NULL;
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    NameSet kv = {0};
+    collect_kernel_vars(e, &kv);
+    Expr* sh = kv.count == 1 ? shift_by_kernel(e, kv.names[0], back) : NULL;
+    /* only a shift that leaves every kernel readable: otherwise the deciders
+     * see opaque kernels after it as before, and the work is wasted (0.1 s ->
+     * 0.9 s on a residual with Cosh[x Tanh[1 + x]]) */
+    if (sh && !kernels_all_clean(sh, kv.names[0])) {
+        expr_free(sh); sh = NULL;
+        if (back && *back) { expr_free(*back); *back = NULL; }
+    }
+    nset_free(&kv);
+    return sh;
+}
+
+static TrigExpZeroResult decide_shifted(const Expr* e, const char* vn) {
+    Expr* sh = shift_by_kernel(e, vn, NULL);
+    if (!sh) return TRIGEXP_ZERO_UNKNOWN;
+    TrigExpZeroResult r = TRIGEXP_ZERO_UNKNOWN;
+    if (sh->type == EXPR_INTEGER && sh->data.integer == 0) r = TRIGEXP_ZERO_TRUE;
+    else {
+        r = decide_core(sh);
+        if (r != TRIGEXP_ZERO_TRUE) {
+            Expr* ex0 = expand_pi_phase(sh, vn);
+            Expr* ex = ex0 ? eval_and_free(ex0) : NULL;
+            if (ex && ex->type == EXPR_INTEGER && ex->data.integer == 0) r = TRIGEXP_ZERO_TRUE;
+            else if (ex && !expr_eq(ex, sh)) r = decide_core(ex);
+            if (ex) expr_free(ex);
+        }
+        if (r != TRIGEXP_ZERO_TRUE) r = TRIGEXP_ZERO_UNKNOWN;
+    }
+    expr_free(sh);
+    return r;
+}
+
 TrigExpZeroResult trigexp_rational_is_zero(const Expr* e) {
     if (!e) return TRIGEXP_ZERO_UNKNOWN;
     TrigExpZeroResult r = decide_core(e);
@@ -919,6 +1085,13 @@ TrigExpZeroResult trigexp_rational_is_zero(const Expr* e) {
                 }
             }
         }
+        nset_free(&kv);
+    }
+    if (r != TRIGEXP_ZERO_TRUE) {
+        NameSet kv = {0};
+        collect_kernel_vars(e, &kv);
+        if (kv.count == 1 && decide_shifted(e, kv.names[0]) == TRIGEXP_ZERO_TRUE)
+            r = TRIGEXP_ZERO_TRUE;
         nset_free(&kv);
     }
     return r;

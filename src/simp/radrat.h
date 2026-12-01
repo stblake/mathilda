@@ -86,4 +86,12 @@ Expr* simp_constant_field(const Expr* input,
                           const Expr* complexity_func,
                           int zero_only);
 
+/* An exact 0 when `input` vanishes over the number field of its constants with
+ * every Sin/Cos/Tan/Cot/Sec/Csc of a rational multiple of Pi read as the
+ * algebraic number it is (Cos[Pi/7] = Root[1 - 4 #1 - 4 #1^2 + 8 #1^3 &, 3],
+ * via flint_qqbar_canonical), else NULL.  The decision only: the substituted
+ * form is never returned, so an answer keeps its trig spelling.  Cheap NULL on
+ * an input without such a constant.  Borrowed input. */
+Expr* simp_constant_field_trig_zero(const Expr* input);
+
 #endif /* MATHILDA_RADRAT_H */

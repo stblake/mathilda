@@ -24,6 +24,22 @@ v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
       unevaluated for the session); also simp_log_depth, sign bridge, match_recursion_depth (+14 per
       unwind), Trace suppression, Factor heuristic/split depths. Method: lldb dump of every data symbol
       at exit, poisoned vs clean, diffed BY ADDRESS (statics share names).
+- [x] v0.6942 Root constants / rational-angle trig constants / shifted kernels: a bare constant Root asks the
+      constant-field pre-pass for its decision (zero-only: its rewrite lost 4 zeros); Log atoms are
+      indeterminates of it, also inside a radicand; Root order decided by exact qqbar comparisons where balls
+      tie (pure-imaginary roots); Cos[Pi/7]-type constants read as algebraic numbers (ConstantFieldTrig,
+      zero-only); Tan[1 + x] kernels decided after x -> x - s by a bounded Simplify of the shifted form
+      (TrigRationalShifted, zero-only, only when the shift leaves every trig argument k x + rational angle).
+      Estimated full testbed: ZERO 33 420 -> 34 140, RESIDUE 1 733 -> 1 374, TIMEOUT 2 112 -> 1 769, CPU
+      25 196 -> 21 307 s, 2 zeros lost at the 10 s edge, no UNSOUND. LESSONS: a mapped-back non-zero form
+      stands in for the bottom-up search (2 zeros lost) -- deciders added mid-chain take only 0; the
+      constant-field tower is slow on flat constants (8.7 s) -- keep it to nested/Root inputs; an unbounded
+      stage call inside a new path (trig-rational on E^(I x) beside Tanh[x], 20 s) must go through the
+      bounded Simplify instead.
+- [ ] Mixed shifts (Tan[1 + x] beside Sec[2 + x]): write E^I as an independent indeterminate w
+      (transcendental by Lindemann), kernels as w^a t^b.  ~50 cases in TIMEOUT/RESIDUE:Trig.
+- [ ] Nested symbolic radicals from FriCAS ArcTan answers (Sqrt[9 + 3 Sqrt[3] Sqrt[3 + Log[x]]]):
+      the half-angle ArcTan identity; TIMEOUT:Log+R4++cflat.
 - [ ] Unregistered guards outside Simplify's reach not audited (dsolve_cv_active, dsolve_nh_vop_active,
       gf_force_modular_depth, ...): same class; a tool listing `static int *depth*/*active*` globals
       without a tc_register_unwind_counter would make it a gate.

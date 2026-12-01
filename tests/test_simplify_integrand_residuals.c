@@ -240,6 +240,89 @@ void test_zero_factor(void) {
         "- x*Sqrt[2 + 3*x]*Log[2 + x]");
 }
 
+/* Simplify[input] under a short budget is not 0: a soundness pin for a decider at the
+ * head of the core chain, where a false 0 would come within the budget; the full
+ * Simplify of these siblings runs into the general search for seconds. */
+static void assert_not_zero_within(const char* input, int seconds) {
+    char buf[8192];
+    snprintf(buf, sizeof buf, "TimeConstrained[Simplify[%s], %d, $Aborted] === 0", input, seconds);
+    assert_eval_eq(buf, "False", 0);
+}
+
+/* ---- Root constants beside radicals of x: the constant-field decision -------------
+ * The pre-pass that builds the number field of the constants ran only on nested
+ * radicals; a bare Root object (here one whose field is that of 2^(1/3), I Sqrt[3])
+ * sent the residual to the general search, which timed out.  A Root alone now asks
+ * the pre-pass for its decision, with the Log atoms as indeterminates. */
+#define ROOT_CBRT_F(c) \
+    "(-36*2^(1/3)*(1 + x)^(1/3) - 9*2^(1/3)*(1 + x)^(4/3) + 12*Log[1 + x^2] + 6*2^(1/3)*(1 + x)^(4/3)*Log[1 + x^2])/(8*2^(1/3)) " \
+    "+ (-9/(" c "*2^(1/3)) + (((3*I)/4)*Sqrt[3])/2^(1/3))*Log[(1 + x)^(1/3) - Root[2 - 2*#1^3 + #1^6 &, 3]] " \
+    "+ (-9/(4*2^(1/3)) + (((-3*I)/4)*Sqrt[3])/2^(1/3))*Log[(1 + x)^(1/3) - Root[2 - 2*#1^3 + #1^6 &, 4]] " \
+    "+ (-9/(4*2^(1/3)) + (((3*I)/4)*Sqrt[3])/2^(1/3))*Log[(1 + x)^(1/3) - Root[2 - 2*#1^3 + #1^6 &, 5]] " \
+    "+ (-9/(4*2^(1/3)) + (((-3*I)/4)*Sqrt[3])/2^(1/3))*Log[(1 + x)^(1/3) - Root[2 - 2*#1^3 + #1^6 &, 6]]"
+/* the pseudo-elliptic Log part: the Root constants of t^4 + 3145728 t^2 + 2^38 are all
+ * purely imaginary, so no enclosure orders them; the tower now orders them exactly */
+#define PSEUDO_F(k) \
+    k " Log[(1536 - 1024*Sqrt[2] + 128*(-x^2 + Sqrt[-4 + x^4])^2 + (-x^2 + Sqrt[-4 + x^4])*Root[274877906944 + 3145728*#1^2 + #1^4 &, 1])/2 " \
+    "+ 4*x*(-x^2 + Sqrt[-4 + x^4])*Root[16777216 + 1048576*#1 + 32768*#1^2 + 256*#1^3 + #1^4 &, 3]]*Root[1 + 256*#1^4 &, 2] " \
+    "+ Log[(1536 + 1024*Sqrt[2] + 128*(-x^2 + Sqrt[-4 + x^4])^2 + (-x^2 + Sqrt[-4 + x^4])*Root[274877906944 + 3145728*#1^2 + #1^4 &, 3])/2 " \
+    "+ 4*x*(-x^2 + Sqrt[-4 + x^4])*Root[16777216 + 1048576*#1 + 32768*#1^2 + 256*#1^3 + #1^4 &, 1]]*Root[1 + 256*#1^4 &, 3]"
+#define PSEUDO_f "(-1 - I + x)/((1 + I + x)*Sqrt[-4 + x^4])"
+void test_root_constant_prepass(void) {
+    /* Mathilda's answer, benchmark 261 (cB-102) */
+    assert_simplifies_to_zero("D[" ROOT_CBRT_F("4") ", x] - (1 + x)^(1/3)*Log[1 + x^2]");
+    /* Mathilda's answer, benchmark 265 (pseudoelliptic-sqrt-010) */
+    assert_simplifies_to_zero("D[" PSEUDO_F("") ", x] - " PSEUDO_f);
+    /* the field of two roots with equal real parts (both 0) */
+    assert_eval_eq("Internal`ConstantField[Root[274877906944 + 3145728 #1^2 + #1^4 &, 1] "
+                   "+ Root[274877906944 + 3145728 #1^2 + #1^4 &, 3]][[1]]", "4", 0);
+    /* and the exact order is Root's numbering: each root is its own reduced form */
+    assert_eval_eq("Quiet[Table[Chop[N[Internal`ConstantFieldReduce[Root[9 + 10 #1^2 + #1^4 &, k] + "
+                   "2 Root[9 + 10 #1^2 + #1^4 &, Mod[k, 4] + 1]] - (Root[9 + 10 #1^2 + #1^4 &, k] + "
+                   "2 Root[9 + 10 #1^2 + #1^4 &, Mod[k, 4] + 1]), 20]], {k, 4}]]", "{0, 0, 0, 0}", 0);
+}
+
+void test_root_constant_prepass_soundness(void) {
+    /* one Log coefficient -9/4 -> -9/5 */
+    assert_not_zero_within("D[" ROOT_CBRT_F("5") ", x] - (1 + x)^(1/3)*Log[1 + x^2]", 3);
+    /* the first Log doubled */
+    assert_not_zero_within("D[" PSEUDO_F("2") ", x] - " PSEUDO_f, 3);
+}
+
+/* ---- Trig constants of rational multiples of Pi --------------------------------------
+ * Cos[Pi/7], Sin[3 Pi/14] are algebraic numbers; read exactly over their number field
+ * (flint_qqbar_canonical), the residual of the Wolfram answer to 1/(x^7 - 1) is one
+ * canonical form from 0, where the chain timed out.  The decision only: a non-zero
+ * answer keeps its trig spelling. */
+#define SEPT_F(c) \
+    "(-2*ArcTan[Sec[Pi/14]*(x + Sin[Pi/14])]*Cos[Pi/14])/7 - (2*ArcTan[Sec[(3*Pi)/14]*(x - Sin[(3*Pi)/14])]*Cos[(3*Pi)/14])/7 " \
+    "+ Log[1 - x]/" c " - (Cos[Pi/7]*Log[1 + x^2 + 2*x*Cos[Pi/7]])/7 - (Log[1 + x^2 + 2*x*Sin[Pi/14]]*Sin[Pi/14])/7 " \
+    "- (2*ArcTan[(x + Cos[Pi/7])*Csc[Pi/7]]*Sin[Pi/7])/7 + (Log[1 + x^2 - 2*x*Sin[(3*Pi)/14]]*Sin[(3*Pi)/14])/7"
+void test_trig_pi_constants(void) {
+    /* Wolfram's answer, benchmark 266 (sqfree-005) */
+    assert_simplifies_to_zero("D[" SEPT_F("7") ", x] - 1/(x^7 - 1)");
+    assert_simplifies_to_zero("Cos[Pi/5] - (1 + Sqrt[5])/4");
+    /* not 0, and still spelled with Cos */
+    assert_eval_eq("Simplify[Cos[Pi/7] + Sin[x]] === Cos[Pi/7] + Sin[x]", "True", 0);
+    assert_not_zero_within("D[" SEPT_F("8") ", x] - 1/(x^7 - 1)", 3);
+}
+
+/* ---- Kernels at a constant shift --------------------------------------------------
+ * Tan[1 + x], Sec[1 + x]: the shift 1 is not a rational angle, so the trig-rational
+ * stage read the kernels as opaque and the search timed out.  x -> x - 1 is a bijective
+ * change of variable; on the shifted form the same stage decides it in milliseconds. */
+#define TANI_f \
+    "((-I)*Sec[1 + x]^2)/(-I + Tan[1 + x])^2 + (x*Sec[1 + x]^2*Tan[1 + x])/(-I + Tan[1 + x])^2 " \
+    "- (x*Log[-I + Tan[1 + x]]*Sec[1 + x]^2*Tan[1 + x])/(-I + Tan[1 + x])^2 " \
+    "+ (x*Log[-I + Tan[1 + x]]*Sec[1 + x]^2)/(-I + Tan[1 + x]) + (Log[-I + Tan[1 + x]]*Tan[1 + x])/(-I + Tan[1 + x])"
+void test_shifted_kernels(void) {
+    /* Mathilda's answer, benchmark 259 (tani-elem-11) */
+    assert_simplifies_to_zero("D[(-I - Tan[1 + x] - 2*x*Log[-I + Tan[1 + x]]*Tan[1 + x])/(2*I - 2*Tan[1 + x]), x] - (" TANI_f ")");
+    assert_simplifies_to_zero("Sec[2 + 3 x]^2 - Tan[2 + 3 x]^2 - 1");
+    /* soundness: 2 x -> 3 x in the answer */
+    assert_not_zero_within("D[(-I - Tan[1 + x] - 3*x*Log[-I + Tan[1 + x]]*Tan[1 + x])/(2*I - 2*Tan[1 + x]), x] - (" TANI_f ")", 3);
+}
+
 /* ---- Session state a timed-out Simplify leaves behind ------------------------------
  * A TimeConstrained that unwinds by its jump skips the frames between the deadline and
  * its own setjmp, so every nesting counter those frames had raised stays raised unless
@@ -306,6 +389,10 @@ int main(void) {
     TEST(test_root_constant_log_atoms_soundness);
     TEST(test_constant_exp_atom_soundness);
     TEST(test_zero_factor);
+    TEST(test_root_constant_prepass);
+    TEST(test_root_constant_prepass_soundness);
+    TEST(test_trig_pi_constants);
+    TEST(test_shifted_kernels);
     TEST(test_timeout_leaves_no_state);
 
     printf("All Simplify integrand-residual tests passed.\n");

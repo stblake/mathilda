@@ -56,4 +56,14 @@ TrigExpZeroResult trigexp_rational_is_zero(const Expr* e);
  * bail before any Together. */
 Expr* transform_trigexp_vanish(const Expr* e);
 
+/* `e` with its one kernel variable x replaced by x - s, where s is the constant
+ * shift of the first kernel whose argument is k (x + s) and s is not a rational
+ * multiple of Pi (Tan[1 + x], Sec[1 + x], E^(2 + 3 x)): those kernels become
+ * integer multiples of x, which the trig-rational and grid deciders read.  A
+ * bijective change of variable, so e vanishes identically exactly when the
+ * result does.  Evaluated; NULL when there is no such kernel, several kernel
+ * variables, or a kernel the shift does not make k x (+ a rational angle).  *back (optional) gets the inverse rule x -> x + s, which maps a
+ * form of the result back to one of e.  Borrowed input. */
+Expr* trigexp_kernel_shifted(const Expr* e, Expr** back);
+
 #endif /* MATHILDA_SIMP_TRIGEXP_ZERO_H */

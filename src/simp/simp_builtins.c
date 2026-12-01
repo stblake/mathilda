@@ -2942,6 +2942,37 @@ static bool simp_product_has_zero_factor(const Expr* best, const Expr* res,
     return zero;
 }
 
+/* Is the input 0 after the kernel shift x -> x - s (trigexp_kernel_shifted)?
+ * Simplify of the shifted form `sh`, with the call's options, under the
+ * zero-factor check's budget (the larger of 1 s and the time this call has
+ * spent) and one level deep (its own guard, restored on a TimeConstrained
+ * unwind; the inner call keeps its zero-factor check, which is what finds the
+ * 0 of a shifted product); only an exact 0 is taken: the shift is a bijective
+ * change of variable, so it is a proof for the input, while any other form is
+ * over the shifted variable. */
+static int g_simp_shift_depth = 0;
+int* simp_shift_depth_counter(void) { return &g_simp_shift_depth; }
+
+static bool simp_shifted_is_zero(const Expr* sh, const Expr* res, double spent) {
+    if (g_simp_shift_depth > 0 || g_simp_zero_factor_depth > 0) return false;
+    double budget = spent > 1.0 ? spent : 1.0;
+    size_t argc = res->data.function.arg_count;
+    Expr** na = malloc(sizeof(Expr*) * argc);
+    na[0] = expr_copy((Expr*)sh);
+    for (size_t j = 1; j < argc; j++) na[j] = expr_copy(res->data.function.args[j]);
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+    free(na);
+    Expr* tca[2] = { call, expr_new_real(budget) };
+    Expr* tc = expr_new_function(expr_new_symbol(SYM_TimeConstrained), tca, 2);
+    g_simp_shift_depth++;
+    Expr* r = evaluate(tc);
+    g_simp_shift_depth--;
+    expr_free(tc);
+    bool zero = r && r->type == EXPR_INTEGER && r->data.integer == 0;
+    if (r) expr_free(r);
+    return zero;
+}
+
 static Expr* builtin_simplify_core(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -3219,8 +3250,14 @@ static Expr* builtin_simplify_core(Expr* res) {
      * radicals. */
     Expr* cf_pre = NULL;
     Expr* expr_in = expr;
-    if (use_builtin && cf_has_nested_constant(expr)) {
-        SS_RUN(SS_CONSTFIELD_PRE, cf_pre, simp_constant_field(expr, NULL, opt_complexity, 0));
+    /* A Root constant alone (no nested radical) asks only for the decision:
+     * its rewrite over the tower -- the Root denested into radicals, say --
+     * is a form the stages below are no better at (benchmark 267: four zeros
+     * lost when they worked on it), while the decision decides Root constants
+     * beside radicals of x in milliseconds that the chain times out on. */
+    bool cf_nested = use_builtin && cf_has_nested_constant(expr);
+    if (cf_nested || (use_builtin && cf_has_constant_root(expr))) {
+        SS_RUN(SS_CONSTFIELD_PRE, cf_pre, simp_constant_field(expr, NULL, opt_complexity, cf_nested ? 0 : 1));
         if (cf_pre && cf_pre->type == EXPR_INTEGER && cf_pre->data.integer == 0) {
             won_stage = SS_CONSTFIELD_PRE;
             best = cf_pre;
@@ -3228,6 +3265,17 @@ static Expr* builtin_simplify_core(Expr* res) {
         } else if (cf_pre) {
             expr = cf_pre;
         }
+    }
+    /* Trig of rational multiples of Pi among the constants (Cos[Pi/7],
+     * Sin[3 Pi/14] in an antiderivative of 1/(x^7 - 1)): algebraic numbers,
+     * which the stages below see as opaque trig and spend the budget on (10 s
+     * timeouts in benchmark 267).  Read exactly over their number field, the
+     * zero is one canonical form away; the decision only, so a non-zero answer
+     * keeps its trig spelling. */
+    if (use_builtin && !best) {
+        Expr* tz = NULL;
+        SS_RUN(SS_CONSTFIELD_TRIG, tz, simp_constant_field_trig_zero(expr));
+        if (tz) { won_stage = SS_CONSTFIELD_TRIG; best = tz; }
     }
     if (use_builtin) {
     if (best) {
@@ -3422,6 +3470,31 @@ static Expr* builtin_simplify_core(Expr* res) {
              * because every internal node fires a full simp_search). */
             Expr* tr;
             SS_RUN(SS_TRIG_RATIONAL, tr, simp_trig_rational(expr, ctx, opt_complexity));
+            if (!(tr && tr->type == EXPR_INTEGER && tr->data.integer == 0)) {
+                /* Kernels at a constant shift that is not a rational angle
+                 * (Tan[1 + x], Sec[1 + x]) are opaque to the stage above.
+                 * After x -> x - s (trigexp_kernel_shifted, a bijective change
+                 * of variable) the chain reads them: a Simplify of the shifted
+                 * form, bounded like the zero-factor check and one level deep
+                 * (simp_shifted_is_zero; its own chain runs the trig-rational
+                 * stage first, so that is not called here unbounded -- it ran
+                 * past 20 s on E^(I x) beside Tanh[x]).  Only a 0 is taken, a
+                 * proof for the input; any other form is dropped -- mapped
+                 * back, it stood in for the bottom-up search, which found the 0
+                 * of other residuals (benchmark 267: two zeros lost when it
+                 * did). */
+                Expr* sh = trigexp_kernel_shifted(expr, NULL);
+                if (sh) {
+                    double t0 = simp_stats_t0(SS_TRIG_SHIFTED);
+                    bool z = simp_shifted_is_zero(sh, res, mth_mono_seconds() - core_t0);
+                    simp_stats_note(SS_TRIG_SHIFTED, t0, z);
+                    expr_free(sh);
+                    if (z) {
+                        if (tr) expr_free(tr);
+                        tr = expr_new_integer(0);
+                    }
+                }
+            }
             if (!(tr && tr->type == EXPR_INTEGER && tr->data.integer == 0))
                 SS_RUN(SS_ATOMS_ZERO, atoms_zero, simp_algebraic_atoms_zero(expr, opt_complexity));
             if (atoms_zero) {

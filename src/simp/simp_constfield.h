@@ -83,6 +83,12 @@ Expr* cf_expand_algebraic_numbers(const Expr* e);
  * Root or an AlgebraicNumber (the class the tower is for)?  One linear walk. */
 bool cf_has_nested_constant(const Expr* e);
 
+/* Does `e` hold a constant Root object (Root[2 - 2 #1^3 + #1^6 &, 3])?  The
+ * qqbar engines downstream treat each one as an opaque generator; the tower
+ * reads its polynomial, and often finds it in the field of the radicals beside
+ * it.  One linear walk. */
+bool cf_has_constant_root(const Expr* e);
+
 /* A proof that `e` is not identically zero: its value at one point (each
  * symbol a fixed complex rational), on arb balls and principal branches,
  * excludes 0.  false is no information (a pole, a branch cut, an operator the

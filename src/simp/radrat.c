@@ -40,6 +40,7 @@
 #include "flint_bridge.h"
 #include "nfrat.h"
 #include "simp_constfield.h"
+#include "flint_qqbar.h"
 #include "common.h"
 
 /* leaf count (heads included), matching the simp scoring convention. */
@@ -1095,6 +1096,83 @@ static void cf_keep_better(Expr** best, size_t* sb, Expr* cand, const Expr* comp
     }
 }
 
+/* The engines over K declined: transcendental atoms beside the algebraic ones
+ * (the Log terms of a residual, (1 + x)^(1/3) Log[1 + x^2] beside the
+ * derivatives of Log[(1 + x)^(1/3) - Root[2 - 2 #1^3 + #1^6 &, 3]]).  The atoms
+ * as indeterminates, under the gates of af_radical_field_abstracted except one:
+ * an atom inside a radicand is a variable of the function field like any other
+ * (Sqrt[-56 + 56 Sqrt[2] + 56 Log[x] + 56 Log[x]^2], FriCAS's answers over
+ * Log[x] in benchmark 261, decided in 8 ms with K already built, where the
+ * chain ran out of 10 s).  0 (a proof over K(atoms)), else NULL. */
+static Expr* cf_zero_abstracted(const Expr* in, const NfratField* K, bool radical) {
+    AfAtoms A = { NULL, NULL, 0, 0, false, false };
+    Expr* ab = af_abstract(in, &A);
+    Expr* z = NULL;
+    if (A.n > 0 && !A.nonelem && !A.depexp && rr_leaves(ab) <= AF_MAX_LEAVES) {
+        if (radical && nfrat_has_symbolic_radical(ab)) z = nfrat_radical_normal_form_in(ab, K, NULL);
+        else if (!radical && !nfrat_has_symbolic_radical(ab)) z = nfrat_canonical_in(ab, K);
+        if (z && !cf_is_zero_expr(z)) { expr_free(z); z = NULL; }
+    }
+    expr_free(ab);
+    af_atoms_free(&A);
+    return z;
+}
+
+/* A constant Sin, Cos, Tan, Cot, Sec or Csc of a rational multiple of Pi: an
+ * algebraic number (Cos[Pi/7] = Root[1 - 4 #1 - 4 #1^2 + 8 #1^3 &, 3]). */
+static bool cf_trig_pi_atom(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.arg_count != 1) return false;
+    if (!(head_is(e, SYM_Sin) || head_is(e, SYM_Cos) || head_is(e, SYM_Tan) ||
+          head_is(e, SYM_Cot) || head_is(e, SYM_Sec) || head_is(e, SYM_Csc))) return false;
+    const Expr* a = e->data.function.args[0];
+    if (a->type == EXPR_SYMBOL) return a->data.symbol.name == SYM_Pi;
+    if (!head_is(a, SYM_Times) || a->data.function.arg_count != 2) return false;
+    const Expr* c = a->data.function.args[0];
+    const Expr* p = a->data.function.args[1];
+    return p->type == EXPR_SYMBOL && p->data.symbol.name == SYM_Pi &&
+           (c->type == EXPR_INTEGER || head_is(c, SYM_Rational));
+}
+
+/* e with every rational-Pi trig constant replaced by its exact algebraic form
+ * (unevaluated); *n counts the replacements, *bad is set on one qqbar declined. */
+static Expr* cf_trig_pi_subst(const Expr* e, int* n, bool* bad) {
+    if (*bad || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (cf_trig_pi_atom(e)) {
+        Expr* q = flint_qqbar_canonical(e, QQBAR_METHOD_AUTOMATIC);
+        if (!q) { *bad = true; return expr_copy((Expr*)e); }
+        (*n)++;
+        return q;
+    }
+    size_t na = e->data.function.arg_count;
+    Expr** a = malloc((na ? na : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) a[i] = cf_trig_pi_subst(e->data.function.args[i], n, bad);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, na);
+    free(a);
+    return out;
+}
+
+static bool cf_has_trig_pi(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (cf_trig_pi_atom(e)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cf_has_trig_pi(e->data.function.args[i])) return true;
+    return false;
+}
+
+Expr* simp_constant_field_trig_zero(const Expr* input) {
+    if (!input || input->type != EXPR_FUNCTION || !cf_has_trig_pi(input)) return NULL;
+    int n = 0; bool bad = false;
+    Expr* sub = cf_trig_pi_subst(input, &n, &bad);
+    if (bad || n == 0) { expr_free(sub); return NULL; }
+    sub = eval_and_free(sub);
+    Expr* z = cf_is_zero_expr(sub) ? sub : NULL;
+    if (!z) {
+        z = simp_constant_field(sub, NULL, NULL, 1);
+        expr_free(sub);
+    }
+    return z;
+}
+
 Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* complexity_func,
                           int zero_only) {
     (void)ctx;                       /* the field arithmetic is exact on every value */
@@ -1116,12 +1194,18 @@ Expr* simp_constant_field(const Expr* input, const AssumeCtx* ctx, const Expr* c
         Expr* r = zero_only ? nfrat_radical_normal_form_in(in, K, NULL)
                             : af_radical_field(in, complexity_func, K);
         if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
+        if (!r && (r = cf_zero_abstracted(in, K, true)) != NULL) {
+            cf_field_free(F); expr_free(in); return r;
+        }
         if (zero_only && r) { expr_free(r); r = NULL; }
         cf_keep_better(&best, &sb, r, complexity_func);
     } else if (nfrat_has_algebraic(in)) {
         /* a rational function over K (or a constant): its canonical form */
         Expr* r = nfrat_canonical_in(in, K);
         if (r && cf_is_zero_expr(r)) { cf_field_free(F); expr_free(in); return r; }
+        if (!r && (r = cf_zero_abstracted(in, K, false)) != NULL) {
+            cf_field_free(F); expr_free(in); return r;
+        }
         if (zero_only && r) { expr_free(r); r = NULL; }
         cf_keep_better(&best, &sb, r, complexity_func);
     }
