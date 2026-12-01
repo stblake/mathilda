@@ -49,14 +49,6 @@ static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, 
 static Expr* inv(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Power),
                                 (Expr*[]){ a, expr_new_integer(-1) }, 2); }
 
-/* Derivative[o1,o2][u][v1,v2]. */
-static Expr* pde_deriv(const char* u, int o1, int o2, const char* v1, const char* v2) {
-    Expr* d = expr_new_function(expr_new_symbol(SYM_Derivative),
-                  (Expr*[]){ expr_new_integer(o1), expr_new_integer(o2) }, 2);
-    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
-    return expr_new_function(du, (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
-}
-
 /* A first integral xi(v1,v2[,u]) of the characteristic base ODE
  * a(v1,v2) y'[v1] == b(v1,v2)  (u carried as a symbolic constant when a/b depend
  * on it).  Recurse the scalar DSolve cascade, convert the single branch to a
@@ -135,8 +127,8 @@ Expr** dsolve_pdequasi_solve(DSolveProblem* P) {
 
     /* algebraic residual: u_{v1} -> sUx, u_{v2} -> sUy, u -> sU */
     Expr* R = expr_copy(P->eq_residuals[0]);
-    R = ds_subst(R, pde_deriv(uname, 1, 0, v1, v2), expr_new_symbol(sUx));
-    R = ds_subst(R, pde_deriv(uname, 0, 1, v1, v2), expr_new_symbol(sUy));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 1, 0 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sUx));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 0, 1 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sUy));
     R = ds_subst(R, expr_new_function(expr_new_symbol(uname),
                      (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2),
                  expr_new_symbol(sU));

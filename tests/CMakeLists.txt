@@ -1123,6 +1123,7 @@ set(COMMON_SRC
     ../src/calculus/dsolve_wave.c
     ../src/calculus/dsolve_heat.c
     ../src/calculus/dsolve_pde_ivp.c
+    ../src/calculus/dsolve_pde_char_n.c
     ../src/calculus/dsolve_decouple.c
     ../src/calculus/dsolve_triangular.c
     ../src/calculus/dsolve_sys_reduce.c
@@ -6247,16 +6248,16 @@ add_test(NAME dsolve_corpus_2_2_65_tests
 # measured 2026-11-11 on v0.6499 (after the day-one wrong-answer fixes): non-PASS = measured
 # + max(2, timeouts) load margin; FAIL = 0 everywhere, asserted empty -- a wrong answer fails the
 # gate on its own, it cannot hide behind a new solve.  Each method wave LOWERS the first number.
-# chapter 2: 35/149 PASS, 114 non-PASS (1 timed out under load).
+# chapter 2: 37/149 PASS, 112 non-PASS (1 timed out under load).
 add_test(NAME dsolve_pde_corpus_2_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_2.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 116 0)
-# chapter 3: 6/130 PASS, 124 non-PASS (1 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 114 0)
+# chapter 3: 7/130 PASS, 123 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_3_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_3.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 126 0)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 125 0)
 # chapter 4: 0/53 PASS, 53 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_4_tests
          COMMAND dsolve_pde_corpus_tests
@@ -6267,51 +6268,51 @@ add_test(NAME dsolve_pde_corpus_5_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_5.m
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 73 0)
-# chapter 6.1: 0/6 PASS, 6 non-PASS (0 timed out under load).
+# chapter 6.1: 6/6 PASS, 0 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_1_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_1.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 8 0)
-# chapter 6.2: 131/420 PASS, 289 non-PASS (6 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 2 0)
+# chapter 6.2: 141/420 PASS, 279 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_2_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_2.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 295 0)
-# chapter 6.3: 85/178 PASS, 93 non-PASS (2 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 281 0)
+# chapter 6.3: 99/178 PASS, 79 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_3_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_3.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 95 0)
-# chapter 6.4: 85/176 PASS, 91 non-PASS (2 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 81 0)
+# chapter 6.4: 99/176 PASS, 77 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_4_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_4.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 93 0)
-# chapter 6.5: 18/171 PASS, 153 non-PASS (6 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 79 0)
+# chapter 6.5: 63/171 PASS, 108 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_5_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_5.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 159 0)
-# chapter 6.6: 0/212 PASS, 212 non-PASS (0 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 110 0)
+# chapter 6.6: 31/212 PASS, 181 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_6_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_6.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 214 0)
-# chapter 6.7: 0/171 PASS, 171 non-PASS (0 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 183 0)
+# chapter 6.7: 56/171 PASS, 115 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_7_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_7.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 173 0)
-# chapter 6.8: 0/169 PASS, 169 non-PASS (0 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 117 0)
+# chapter 6.8: 57/169 PASS, 112 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_8_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_8.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 171 0)
-# chapter 6.9: 0/82 PASS, 82 non-PASS (0 timed out under load).
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 114 0)
+# chapter 6.9: 35/82 PASS, 47 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_9_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_9.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 84 0)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 49 0)
 # chapter 7: 0/12 PASS, 12 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_7_tests
          COMMAND dsolve_pde_corpus_tests
@@ -7135,6 +7136,17 @@ add_test(NAME osp_famous_tests COMMAND osp_famous_tests)
 add_executable(dsolve_pde_ivp_tests test_dsolve_pde_ivp.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(dsolve_pde_ivp_tests PRIVATE ../src)
 add_test(NAME dsolve_pde_ivp_tests COMMAND dsolve_pde_ivp_tests)
+
+# The shared PDE substrate (DSOLVE_PDE_PLAN.md wave W0): n variables, conditions,
+# multi-argument arbitrary functions, inert quadratures, Method pinning.
+add_executable(dsolve_pde_infra_tests test_dsolve_pde_infra.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(dsolve_pde_infra_tests PRIVATE ../src ../src/calculus)
+add_test(NAME dsolve_pde_infra_tests COMMAND dsolve_pde_infra_tests)
+
+# DSolve`PDECharacteristics: first-order linear PDEs in n variables (wave W1).
+add_executable(dsolve_pde_char_n_tests test_dsolve_pde_char_n.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(dsolve_pde_char_n_tests PRIVATE ../src)
+add_test(NAME dsolve_pde_char_n_tests COMMAND dsolve_pde_char_n_tests)
 
 # ---- Interactive terminal layer (src/term/, REPL PR 1) ----------------------
 # Appended as one block so parallel branches never conflict inside COMMON_SRC.

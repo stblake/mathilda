@@ -44,14 +44,6 @@ static Expr* inv(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Power),
 static Expr* eq0(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Equal),
                                 (Expr*[]){ a, expr_new_integer(0) }, 2); }
 
-/* Derivative[o1,o2][u][v1,v2]. */
-static Expr* pde_deriv(const char* u, int o1, int o2, const char* v1, const char* v2) {
-    Expr* d = expr_new_function(expr_new_symbol(SYM_Derivative),
-                  (Expr*[]){ expr_new_integer(o1), expr_new_integer(o2) }, 2);
-    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
-    return expr_new_function(du, (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
-}
-
 /* wrap a single body/relation for the run_pde_implicit dispatcher */
 static Expr** wrap1(const char* head, Expr** args, size_t n) {
     Expr* w = expr_new_function(expr_new_symbol(intern_symbol(head)), args, n);
@@ -162,8 +154,8 @@ Expr** dsolve_pdecharpit_solve(DSolveProblem* P) {
 
     /* F = residual with u_{v1}->p, u_{v2}->q, u->u (bare symbols) */
     Expr* F = expr_copy(P->eq_residuals[0]);
-    F = ds_subst(F, pde_deriv(uname, 1, 0, v1, v2), expr_new_symbol(sp));
-    F = ds_subst(F, pde_deriv(uname, 0, 1, v1, v2), expr_new_symbol(sq));
+    F = ds_subst(F, ds_pde_deriv(uname, (int[]){ 1, 0 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sp));
+    F = ds_subst(F, ds_pde_deriv(uname, (int[]){ 0, 1 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sq));
     F = ds_subst(F, expr_new_function(expr_new_symbol(uname),
                      (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2),
                  expr_new_symbol(su));

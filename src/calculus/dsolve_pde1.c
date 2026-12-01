@@ -21,19 +21,14 @@
 #include "../common.h"
 #include <stdlib.h>
 
+/* CPU budget of each characteristic quadrature before it is kept inert. */
+#define PDE1_QUAD_SECS 4
+
 static Expr* ev1(const char* h, Expr* a) { return eval_and_free(ds_call1(h, a)); }
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
 static Expr* inv(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Power),
                                 (Expr*[]){ a, expr_new_integer(-1) }, 2); }
-
-/* Derivative[o1,o2][u][v1,v2] */
-static Expr* pde_deriv(const char* u, int o1, int o2, const char* v1, const char* v2) {
-    Expr* d = expr_new_function(expr_new_symbol(SYM_Derivative),
-                  (Expr*[]){ expr_new_integer(o1), expr_new_integer(o2) }, 2);
-    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
-    return expr_new_function(du, (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
-}
 
 Expr** dsolve_pde1_solve(DSolveProblem* P) {
     if (P->nfun != 1 || P->nind != 2 || P->neq != 1) return NULL;
@@ -46,8 +41,8 @@ Expr** dsolve_pde1_solve(DSolveProblem* P) {
     const char* sUy = intern_symbol("DSolve`pdeUy");
     const char* sU  = intern_symbol("DSolve`pdeU");
     Expr* R = expr_copy(P->eq_residuals[0]);
-    R = ds_subst(R, pde_deriv(uname, 1, 0, v1, v2), expr_new_symbol(sUx));
-    R = ds_subst(R, pde_deriv(uname, 0, 1, v1, v2), expr_new_symbol(sUy));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 1, 0 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sUx));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 0, 1 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sUy));
     R = ds_subst(R, expr_new_function(expr_new_symbol(uname),
                      (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2), expr_new_symbol(sU));
 
@@ -83,12 +78,12 @@ Expr** dsolve_pde1_solve(DSolveProblem* P) {
     Expr* cchar = ds_subst(expr_copy(c), expr_new_symbol(v2), expr_copy(v2_along));
     Expr* fchar = ds_subst(expr_copy(f), expr_new_symbol(v2), v2_along);
 
-    /* integrating factor mu = Exp[Integrate[c/a, v1]] */
-    Expr* Pint = ds_integrate(mul(cchar, inv(expr_copy(a))), expr_new_symbol(v1));
-    if (ds_has_head(Pint, SYM_Integrate)) {
-        expr_free(Pint); expr_free(fchar); expr_free(a); expr_free(b); expr_free(c); expr_free(f);
-        return NULL;
-    }
+    /* integrating factor mu = Exp[Integrate[c/a, v1]] along the characteristic
+     * (xi held).  A non-elementary quadrature -- c or f an arbitrary f[x], or
+     * Log[l x]^k -- is kept as a DEFINITE inert integral over a dummy
+     * (ds_quadrature), which stays an antiderivative in v1 at fixed xi after
+     * xi -> a v2 - b v1 below; D's Leibniz rule verifies it. */
+    Expr* Pint = ds_quadrature(mul(cchar, inv(expr_copy(a))), v1, PDE1_QUAD_SECS);
     Expr* mu = ev1("Exp", Pint);
 
     /* arbitrary function C[1][xi] */
@@ -97,12 +92,7 @@ Expr** dsolve_pde1_solve(DSolveProblem* P) {
     bool have_f = !ds_is_zero(f);
     if (have_f) {
         Expr* integrand = mul(mul(expr_copy(mu), fchar), inv(expr_copy(a)));
-        Expr* Qint = ds_integrate(integrand, expr_new_symbol(v1));
-        if (ds_has_head(Qint, SYM_Integrate)) {
-            expr_free(Qint); expr_free(inner); expr_free(mu);
-            expr_free(a); expr_free(b); expr_free(c); expr_free(f);
-            return NULL;
-        }
+        Expr* Qint = ds_quadrature(integrand, v1, PDE1_QUAD_SECS);
         inner = add(inner, Qint);
     } else expr_free(fchar);
 

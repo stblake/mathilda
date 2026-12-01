@@ -4218,46 +4218,233 @@ static Expr* pde_varlist(const DSolveProblem* P) {
     return l;
 }
 
-/* Derivative[o1,o2][u][v1,v2] (a PDE derivative term of any order). */
-static Expr* pde_deriv_lit(const char* u, int o1, int o2, const char* v1, const char* v2) {
-    Expr* d = expr_new_function(expr_new_symbol(SYM_Derivative),
-                  (Expr*[]){ expr_new_integer(o1), expr_new_integer(o2) }, 2);
-    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
-    return expr_new_function(du, (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
+/* ---- shared PDE derivative terms and placeholders (n variables) -------------
+ * Every PDE method works on an ALGEBRAIC residual: each derivative term
+ * Derivative[a1,..,an][u][x1,..,xn] and u[x1,..,xn] itself replaced by a plain
+ * symbol, so linearity, coefficients and order are read with D / free-of tests.
+ * These helpers are the single construction of those terms (each method file
+ * used to carry its own two-variable copy). */
+
+Expr* ds_pde_uapp(const DSolveProblem* P) {
+    Expr** vs = malloc((P->nind ? P->nind : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < P->nind; i++) vs[i] = expr_new_symbol(P->ind_names[i]);
+    Expr* e = expr_new_function(expr_new_symbol(P->fun_names[0]), vs, P->nind);
+    free(vs);
+    return e;
 }
 
-/* If `e` is the term Derivative[i,j][u][v1,v2] for function `u`, return i+j;
- * else -1.  Used to discover the PDE's order (max_order is not populated for
- * PDEs — ds_scan only recognises single-index Derivative[m][u][x]). */
-static int pde_term_order(const Expr* e, const char* u) {
-    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 2) return -1;
-    const Expr* h = e->data.function.head;               /* Derivative[i,j][u] */
+Expr* ds_pde_deriv(const char* u, const int* ord, const char* const* vars, size_t n) {
+    Expr** os = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** vs = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        os[i] = expr_new_integer(ord[i]);
+        vs[i] = expr_new_symbol(vars[i]);
+    }
+    Expr* d  = expr_new_function(expr_new_symbol(SYM_Derivative), os, n);
+    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
+    Expr* r  = expr_new_function(du, vs, n);
+    free(os); free(vs);
+    return r;
+}
+
+/* DSolve`pdeD<a1>_<a2>_..._<an>: the canonical placeholder for D^alpha u. */
+const char* ds_pde_dsym(const int* alpha, size_t n) {
+    char buf[160];
+    size_t k = (size_t)snprintf(buf, sizeof buf, "DSolve`pdeD");
+    for (size_t i = 0; i < n && k + 12 < sizeof buf; i++)
+        k += (size_t)snprintf(buf + k, sizeof buf - k, i ? "_%d" : "%d", alpha[i]);
+    return intern_symbol(buf);
+}
+
+/* Every multi-index alpha in N^n with 1 <= |alpha| <= maxord, highest total
+ * order first and, within one order, lexicographically descending (for n = 2:
+ * (s,0), (s-1,1), ..., (0,s) -- the order the two-variable verifier used).
+ * Returns a malloc'd array of count*n ints. */
+int* ds_pde_multi_indices(size_t n, int maxord, size_t* count) {
+    *count = 0;
+    if (n == 0 || maxord < 1) return NULL;
+    size_t cap = 16, cnt = 0;
+    int* out = malloc(cap * n * sizeof(int));
+    int* a = calloc(n, sizeof(int));
+    for (int s = maxord; s >= 1; s--) {
+        /* first composition of s in descending lex order: (s, 0, ..., 0) */
+        for (size_t i = 0; i < n; i++) a[i] = 0;
+        a[0] = s;
+        for (;;) {
+            if (cnt == cap) { cap *= 2; out = realloc(out, cap * n * sizeof(int)); }
+            memcpy(out + cnt * n, a, n * sizeof(int));
+            cnt++;
+            /* predecessor in lex order among compositions of s: find the
+             * rightmost position j < n-1 with a[j] > 0, move one unit to j+1
+             * and gather everything after j+1 into j+1. */
+            size_t j = n - 1;
+            bool found = false;
+            while (j > 0) { j--; if (a[j] > 0) { found = true; break; } }
+            if (!found) break;
+            int tail = 0;
+            for (size_t t = j + 1; t < n; t++) { tail += a[t]; a[t] = 0; }
+            a[j]--;
+            a[j + 1] = tail + 1;
+        }
+    }
+    free(a);
+    *count = cnt;
+    return out;
+}
+
+Expr* ds_pde_placeholders(Expr* R, const DSolveProblem* P, int maxord, const char* usym) {
+    size_t n = P->nind, cnt = 0;
+    int* al = ds_pde_multi_indices(n, maxord, &cnt);
+    for (size_t k = 0; k < cnt; k++)
+        R = ds_subst(R, ds_pde_deriv(P->fun_names[0], al + k * n, P->ind_names, n),
+                     expr_new_symbol(ds_pde_dsym(al + k * n, n)));
+    free(al);
+    return ds_subst(R, ds_pde_uapp(P), expr_new_symbol(usym));
+}
+
+/* If `e` is the term Derivative[a1,..,an][u][v1,..,vn] for function `u` (n
+ * arguments, n == the PDE's nind), return |alpha|; else -1.  Used to discover
+ * the PDE's order (max_order is not populated for PDEs -- ds_scan only
+ * recognises single-index Derivative[m][u][x]). */
+static int pde_term_order(const Expr* e, const char* u, size_t n) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != n) return -1;
+    const Expr* h = e->data.function.head;               /* Derivative[..][u] */
     if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1
         || h->data.function.args[0]->type != EXPR_SYMBOL
         || h->data.function.args[0]->data.symbol.name != u) return -1;
-    const Expr* d = h->data.function.head;               /* Derivative[i,j]    */
-    if (d->type != EXPR_FUNCTION || d->data.function.arg_count != 2
+    const Expr* d = h->data.function.head;               /* Derivative[..]    */
+    if (d->type != EXPR_FUNCTION || d->data.function.arg_count != n
         || d->data.function.head->type != EXPR_SYMBOL
-        || d->data.function.head->data.symbol.name != SYM_Derivative
-        || d->data.function.args[0]->type != EXPR_INTEGER
-        || d->data.function.args[1]->type != EXPR_INTEGER) return -1;
-    return (int)(d->data.function.args[0]->data.integer
-               + d->data.function.args[1]->data.integer);
+        || d->data.function.head->data.symbol.name != SYM_Derivative) return -1;
+    int64_t s = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* oi = d->data.function.args[i];
+        if (oi->type != EXPR_INTEGER || oi->data.integer < 0 || oi->data.integer > 64) return -1;
+        s += oi->data.integer;
+    }
+    return (int)s;
 }
 
-/* Max i+j over all Derivative[i,j][u] terms in `e` (0 if none). */
-static int pde_scan_order(const Expr* e, const char* u) {
-    int best = pde_term_order(e, u);
+/* Max |alpha| over all Derivative[alpha][u] terms in `e` (0 if none). */
+static int pde_scan_order(const Expr* e, const char* u, size_t n) {
+    int best = pde_term_order(e, u, n);
     if (best < 0) best = 0;
     if (e && e->type == EXPR_FUNCTION) {
-        int ho = pde_scan_order(e->data.function.head, u);
+        int ho = pde_scan_order(e->data.function.head, u, n);
         if (ho > best) best = ho;
         for (size_t i = 0; i < e->data.function.arg_count; i++) {
-            int a = pde_scan_order(e->data.function.args[i], u);
+            int a = pde_scan_order(e->data.function.args[i], u, n);
             if (a > best) best = a;
         }
     }
     return best;
+}
+
+int ds_pde_order(const Expr* e, const DSolveProblem* P) {
+    return pde_scan_order(e, P->fun_names[0], P->nind);
+}
+
+/* ---- PDE conditions ----------------------------------------------------------
+ * The parser keeps a PDE's initial/boundary conditions among eq_residuals (its
+ * condition test, ds_is_condition, knows only one-argument points).  These split
+ * them off: a condition is an equation holding a u-term with exactly ONE argument
+ * replaced by a value free of every variable (u[x, 0], Derivative[0,1][u][x, 0]),
+ * differentiated only in that fixed slot, and linear in that term. */
+
+/* u or Derivative[o..][u] applied to n arguments; orders to o[] (0 for plain u). */
+static bool pdc_ufun(const Expr* e, const char* u, size_t n, int* o) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != n) return false;
+    const Expr* h = e->data.function.head;
+    for (size_t i = 0; i < n; i++) o[i] = 0;
+    if (h->type == EXPR_SYMBOL) return h->data.symbol.name == u;
+    if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1
+        || h->data.function.args[0]->type != EXPR_SYMBOL
+        || h->data.function.args[0]->data.symbol.name != u) return false;
+    const Expr* d = h->data.function.head;
+    if (!head_is((Expr*)d, SYM_Derivative) || d->data.function.arg_count != n) return false;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* oi = d->data.function.args[i];
+        if (oi->type != EXPR_INTEGER || oi->data.integer < 0 || oi->data.integer > 64) return false;
+        o[i] = (int)oi->data.integer;
+    }
+    return true;
+}
+
+/* The first u-term in e (depth first) evaluated with exactly one argument fixed. */
+const Expr* ds_pde_find_point(const Expr* e, const DSolveProblem* P, int* fixed, int* o) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    if (pdc_ufun(e, P->fun_names[0], P->nind, o)) {
+        int nf = 0, fi = -1;
+        for (size_t i = 0; i < P->nind; i++) {
+            const Expr* a = e->data.function.args[i];
+            if (a->type == EXPR_SYMBOL && a->data.symbol.name == P->ind_names[i]) continue;
+            for (size_t j = 0; j < P->nind; j++)
+                if (!ds_free_of(a, P->ind_names[j])) return NULL;
+            nf++; fi = (int)i;
+        }
+        if (nf != 1) return NULL;
+        for (size_t i = 0; i < P->nind; i++) if ((int)i != fi && o[i]) return NULL;
+        *fixed = fi;
+        return e;
+    }
+    const Expr* r = ds_pde_find_point(e->data.function.head, P, fixed, o);
+    for (size_t i = 0; !r && i < e->data.function.arg_count; i++)
+        r = ds_pde_find_point(e->data.function.args[i], P, fixed, o);
+    return r;
+}
+
+bool ds_pde_split_conditions(const DSolveProblem* P, int* pde, DSPdeCond* c, int maxc, int* nc) {
+    *pde = -1; *nc = 0;
+    if (!P->is_pde || P->nfun != 1 || P->nind > DS_PDE_MAXIND) return false;
+    for (size_t e = 0; e < P->neq; e++) {
+        const Expr* R = P->eq_residuals[e];
+        int fixed, o[DS_PDE_MAXIND];
+        const Expr* T = ds_pde_find_point(R, P, &fixed, o);
+        if (!T) {
+            if (*pde >= 0) return false;                  /* one PDE only */
+            *pde = (int)e;
+            continue;
+        }
+        if (*nc == maxc) return false;
+        /* R = a T + b  ->  rhs = -b/a, with a free of T and nonzero */
+        const char* s = intern_symbol("DSolve`pdcT");
+        Expr* Rs = ds_subst(expr_copy((Expr*)R), expr_copy((Expr*)T), expr_new_symbol(s));
+        Expr* a = ds_d(expr_copy(Rs), expr_new_symbol(s));
+        Expr* b = ds_subst(expr_copy(Rs), expr_new_symbol(s), expr_new_integer(0));
+        bool lin = ds_free_of(a, s) && !ds_is_zero(a);
+        expr_free(Rs);
+        if (!lin) { expr_free(a); expr_free(b); return false; }
+        DSPdeCond* k = &c[(*nc)++];
+        k->fixed = fixed;
+        k->at = expr_copy(T->data.function.args[fixed]);
+        for (size_t i = 0; i < DS_PDE_MAXIND; i++) k->ord[i] = i < P->nind ? o[i] : 0;
+        k->order = o[fixed];
+        k->rhs = ds_simplify(ds_call2(SYM_Times, expr_new_integer(-1), ds_call2(SYM_Times, b,
+                     ds_call2(SYM_Power, a, expr_new_integer(-1)))));
+    }
+    return *pde >= 0;
+}
+
+void ds_pde_conds_free(DSPdeCond* c, int nc) {
+    for (int i = 0; i < nc; i++) { expr_free(c[i].at); expr_free(c[i].rhs); }
+}
+
+static bool pde_pzq_true(const Expr* r);
+
+bool ds_pde_conds_hold(const DSolveProblem* P, const Expr* body, const DSPdeCond* c, int nc) {
+    for (int i = 0; i < nc; i++) {
+        Expr* d = expr_copy((Expr*)body);
+        for (size_t v = 0; v < P->nind; v++)
+            for (int t = 0; t < c[i].ord[v]; t++) d = ds_d(d, expr_new_symbol(P->ind_names[v]));
+        d = ds_subst(d, expr_new_symbol(P->ind_names[c[i].fixed]), expr_copy(c[i].at));
+        Expr* diff = eval_and_free(ds_call2(SYM_Subtract, d, expr_copy(c[i].rhs)));
+        /* a proof of zero, else PossibleZeroQ (Piecewise data, arbitrary f[x]):
+         * the same judge as the PDE residual and the corpus */
+        bool z = ds_is_zero(diff) || pde_pzq_true(diff);
+        expr_free(diff);
+        if (!z) return false;
+    }
+    return true;
 }
 
 /* C[k][z_] :> rhs — a test-function rule replacing the arbitrary function C[k]. */
@@ -4269,6 +4456,80 @@ static Expr* pde_arb_rule(int k, const char* z, Expr* rhs) {
     return expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ lhs, rhs }, 2);
 }
 
+/* PossibleZeroQ as the judge of a residual zero_test left UNKNOWN, CPU-budgeted:
+ * first on the Together'ed residual (one fraction is what the sampler decides
+ * fastest -- the Leibniz residual of pde-512 took > 30 s raw and 0.0 s after
+ * Together), then on the residual as it stands.  A timeout is not a proof:
+ * false (the method declines). */
+#define PDE_PZQ_SECS 4
+static bool pde_pzq_true(const Expr* r) {
+    const char* heads[2] = { "Together", NULL };
+    for (int pass = 0; pass < 2; pass++) {
+        Expr* arg = heads[pass] ? ds_call1(heads[pass], expr_copy((Expr*)r)) : expr_copy((Expr*)r);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+                         (Expr*[]){ ds_call1("PossibleZeroQ", arg), expr_new_integer(PDE_PZQ_SECS),
+                                    expr_new_symbol(SYM_False) }, 3);
+        Expr* pz = eval_and_free(call);
+        bool t = pz && pz->type == EXPR_SYMBOL && pz->data.symbol.name == SYM_True;
+        if (pz) expr_free(pz);
+        if (t) return true;
+    }
+    return false;
+}
+
+/* Substitute u -> body (and every D^alpha u -> D^alpha body, up to R's order)
+ * into the residual R.  strict: true needs ds_is_zero (a proof of zero), false
+ * accepts anything zero_test does not decide to be nonzero (the explicit-answer
+ * verifier's policy, which samples the pinned arbitrary functions). */
+/* refuted: set when zero_test DECIDED the residual nonzero (not merely failed
+ * to prove it zero) -- a NULL pointer ignores it. */
+static bool pde_residual_ok_r(const DSolveProblem* P, const Expr* R, const Expr* body, bool strict,
+                              bool* refuted);
+static bool pde_residual_ok(const DSolveProblem* P, const Expr* R, const Expr* body, bool strict) {
+    return pde_residual_ok_r(P, R, body, strict, NULL);
+}
+static bool pde_residual_ok_r(const DSolveProblem* P, const Expr* R, const Expr* body, bool strict,
+                              bool* refuted) {
+    const char* u = P->fun_names[0];
+    size_t n = P->nind;
+    int maxord = pde_scan_order(R, u, n);
+    if (maxord < 1) maxord = 1;
+    size_t cnt = 0;
+    int* al = ds_pde_multi_indices(n, maxord, &cnt);
+    Expr* r = expr_copy((Expr*)R);
+    for (size_t k = 0; k < cnt; k++) {
+        const int* a = al + k * n;
+        Expr* dk = expr_copy((Expr*)body);
+        for (size_t v = 0; v < n; v++)
+            for (int t = 0; t < a[v]; t++) dk = ds_d(dk, expr_new_symbol(P->ind_names[v]));
+        r = ds_subst(r, ds_pde_deriv(u, a, P->ind_names, n), dk);
+    }
+    free(al);
+    r = ds_subst(r, ds_pde_uapp(P), expr_copy((Expr*)body));
+    bool ok;
+    if (strict) ok = ds_is_zero(r);
+    else {
+        ZeroTestResult z = zero_test_decide(r);
+        ok = z == ZERO_TEST_TRUE;
+        if (refuted) *refuted = z == ZERO_TEST_FALSE;
+        /* the residual keeps opaque quantities (an inert quadrature, the user's
+         * own f[x]) that zero_test cannot sample: PossibleZeroQ abstracts them
+         * to independent atoms (merging inert integrals by linearity) and is
+         * the judge, as in the PDE corpus */
+        if (z == ZERO_TEST_UNKNOWN) ok = pde_pzq_true(r);
+    }
+    expr_free(r);
+    return ok;
+}
+
+Expr* ds_arb_fn(int k, Expr** args, size_t m) {
+    return expr_new_function(ds_const(k), args, m);
+}
+
+bool ds_pde_body_solves(const DSolveProblem* P, const Expr* R, const Expr* body) {
+    return pde_residual_ok(P, R, body, true);
+}
+
 /* Verify a 2-variable PDE of any order.  Two obstacles: the evaluator does not
  * reduce Derivative[i,j][Function[...]][...] (so we substitute the derivative
  * TERMS with D[body, {v1,i}, {v2,j}], which does reduce), and zero_test cannot
@@ -4278,45 +4539,105 @@ static Expr* pde_arb_rule(int k, const char* z, Expr* rhs) {
  * error in one branch from cancelling against another).  The order is scanned
  * from the residual (max_order is 0 for PDEs), so this serves first- and
  * second-order methods alike. */
-static bool dsolve_verify_pde(const DSolveProblem* P, const Expr* body) {
-    const char* u = P->fun_names[0];
-    const char* v1 = P->ind_names[0];
-    const char* v2 = P->ind_names[1];
+/* body with every arbitrary function C[k][...] replaced by a concrete test
+ * function (owned result; body borrowed). */
+static Expr* pde_pin_arbitrary(const Expr* body) {
     const char* z = intern_symbol("DSolve`pdez");
-
     Expr* r1 = pde_arb_rule(1, z, ds_call1("Sin", expr_new_symbol(z)));
     Expr* r2 = pde_arb_rule(2, z, ds_call1("Cos", expr_new_symbol(z)));
     Expr* r3 = pde_arb_rule(3, z, ds_call1("Exp", expr_new_symbol(z)));
     Expr* r4 = pde_arb_rule(4, z, expr_new_function(expr_new_symbol(SYM_Power),
                    (Expr*[]){ expr_new_symbol(z), expr_new_integer(2) }, 2));
-    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ r1, r2, r3, r4 }, 4);
-    Expr* bodyC = eval_and_free(internal_replace_all((Expr*[]){ expr_copy((Expr*)body), rl }, 2));
+    /* an arbitrary function of m >= 2 arguments (n-variable characteristics:
+     * C[k][xi1, ..., xi(n-1)]) is pinned to a function nonlinear in every
+     * argument, not separable, and distinct for each k (the corpus prelude's
+     * pdPinA): a wrong answer cannot hide behind an additive or a product
+     * test function. */
+    Expr* rm = parse_expression(
+        "C[DSolve`pinK_Integer][DSolve`pinA_, DSolve`pinB__] :> "
+        "Sin[DSolve`pinK + Range[Length[{DSolve`pinA, DSolve`pinB}]] . {DSolve`pinA, DSolve`pinB}]"
+        " + Total[{DSolve`pinA, DSolve`pinB}]^2 + DSolve`pinK");
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ r1, r2, r3, r4, rm }, 5);
+    return eval_and_free(internal_replace_all((Expr*[]){ expr_copy((Expr*)body), rl }, 2));
+}
 
-    int maxord = 0;
-    for (size_t e = 0; e < P->neq; e++) {
-        int o = pde_scan_order(P->eq_residuals[e], u);
-        if (o > maxord) maxord = o;
-    }
-    if (maxord < 1) maxord = 1;
+/* Does the explicit body solve the residual R?  First with the arbitrary
+ * functions C[k][...] SYMBOLIC: PossibleZeroQ abstracts C[k][xi], C[k]'[xi], ...
+ * to independent atoms, so True there holds for every choice of the functions
+ * (the corpus prelude's first test; with them pinned, a test function's values
+ * over a large invariant can defeat the sampler -- pde-644, a Riccati
+ * characteristic, took 4 + 4 s of budget and stayed undecided).  Then, unless
+ * that was refuted, with the functions pinned to concrete nonlinear test
+ * functions (bodyC), which zero_test can sample. */
+static bool pde_verify_body(const DSolveProblem* P, const Expr* R, const Expr* body,
+                            const Expr* bodyC) {
+    bool refuted = false;
+    if (pde_residual_ok_r(P, R, body, false, &refuted)) return true;
+    if (refuted || expr_eq((Expr*)bodyC, (Expr*)body)) return false;
+    return pde_residual_ok(P, R, bodyC, false);
+}
 
+static bool dsolve_verify_pde(const DSolveProblem* P, const Expr* body) {
+    Expr* bodyC = pde_pin_arbitrary(body);
     bool ok = true;
-    for (size_t e = 0; e < P->neq && ok; e++) {
-        Expr* r = expr_copy(P->eq_residuals[e]);
-        for (int s = maxord; s >= 1; s--)
-            for (int i = s; i >= 0; i--) {
-                int j = s - i;
-                Expr* dk = expr_copy(bodyC);
-                for (int t = 0; t < i; t++) dk = ds_d(dk, expr_new_symbol(v1));
-                for (int t = 0; t < j; t++) dk = ds_d(dk, expr_new_symbol(v2));
-                r = ds_subst(r, pde_deriv_lit(u, i, j, v1, v2), dk);
-            }
-        r = ds_subst(r, expr_new_function(expr_new_symbol(u),
-                        (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2), expr_copy(bodyC));
-        if (zero_test_decide(r) == ZERO_TEST_FALSE) ok = false;
-        expr_free(r);
-    }
+    for (size_t e = 0; e < P->neq && ok; e++)
+        ok = pde_verify_body(P, P->eq_residuals[e], body, bodyC);
     expr_free(bodyC);
     return ok;
+}
+
+/* DSolve`PDECheck[eqns, u, vars, sol]: the PDE verifier as a builtin (tests and
+ * diagnostics).  sol is {u[x1..xn] -> body}, {u -> Function[{x1..xn}, body]} or
+ * {{...}}.  True when the PDE holds (arbitrary functions of every arity pinned)
+ * and every condition holds; False otherwise; unevaluated on a shape it does not
+ * understand. */
+static Expr* builtin_dsolve_pde_check(Expr* res) {
+    if (res->data.function.arg_count != 4) return NULL;
+    Expr* sol = res->data.function.args[3];
+    while (head_is(sol, SYM_List) && sol->data.function.arg_count == 1) sol = sol->data.function.args[0];
+    if (!head_is(sol, SYM_Rule) || sol->data.function.arg_count != 2) return NULL;
+    Expr* call = expr_new_function(expr_new_symbol(SYM_DSolve), (Expr*[]){
+        expr_copy(res->data.function.args[0]), expr_copy(res->data.function.args[1]),
+        expr_copy(res->data.function.args[2]) }, 3);
+    DSolveProblem P;
+    bool parsed = dsolve_parse(call, &P);
+    expr_free(call);
+    if (!parsed) return NULL;
+    if (!P.is_pde || P.nfun != 1) { dsolve_problem_free(&P); return NULL; }
+    /* body: the rule's right side, applied to the variables when it is a Function */
+    Expr* body;
+    Expr* rhs = sol->data.function.args[1];
+    if (head_is(rhs, SYM_Function)) {
+        Expr** vs = malloc(P.nind * sizeof(Expr*));
+        for (size_t i = 0; i < P.nind; i++) vs[i] = expr_new_symbol(P.ind_names[i]);
+        body = eval_and_free(expr_new_function(expr_copy(rhs), vs, P.nind));
+        free(vs);
+    } else body = expr_copy(rhs);
+    Expr* bodyC = pde_pin_arbitrary(body);
+    bool ok;
+    if (P.neq == 1) ok = pde_verify_body(&P, P.eq_residuals[0], body, bodyC);
+    else {
+        DSPdeCond c[DS_PDE_MAXIND * 2]; int nc = 0, pde = -1;
+        ok = ds_pde_split_conditions(&P, &pde, c, DS_PDE_MAXIND * 2, &nc)
+          && pde_verify_body(&P, P.eq_residuals[pde], body, bodyC)
+          && ds_pde_conds_hold(&P, bodyC, c, nc);
+        ds_pde_conds_free(c, nc);
+    }
+    expr_free(body);
+    expr_free(bodyC);
+    dsolve_problem_free(&P);
+    return expr_new_symbol(ok ? SYM_True : SYM_False);
+}
+
+void dsolve_pde_check_init(void) {
+    symtab_add_builtin("DSolve`PDECheck", builtin_dsolve_pde_check);
+    symtab_get_def("DSolve`PDECheck")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("DSolve`PDECheck",
+        "DSolve`PDECheck[eqns, u, vars, sol] runs DSolve's PDE verifier on the "
+        "candidate sol ({u[x1, ..., xn] -> body} or {u -> Function[...]}): True when "
+        "the PDE holds by back-substitution, with every arbitrary function C[k][...] "
+        "of any arity pinned to a nonlinear test function, and every initial or "
+        "boundary condition holds; False otherwise.");
 }
 
 static Expr* dsolve_assemble_pde(const DSolveProblem* P, Expr* body) {
@@ -4324,10 +4645,7 @@ static Expr* dsolve_assemble_pde(const DSolveProblem* P, Expr* body) {
     Expr* b = ds_rename_param(body, P->param_head);
     Expr* lhs; Expr* rhs;
     if (P->applied) {
-        Expr** vs = malloc(P->nind * sizeof(Expr*));
-        for (size_t i = 0; i < P->nind; i++) vs[i] = expr_new_symbol(P->ind_names[i]);
-        lhs = expr_new_function(expr_new_symbol(uname), vs, P->nind);
-        free(vs);
+        lhs = ds_pde_uapp(P);
         rhs = b;
     } else {
         lhs = expr_new_symbol(uname);
@@ -4375,26 +4693,25 @@ Expr* dsolve_run_pde(DSolveProblem* P, DSolveSysFn fn) {
  * CONSUMED. */
 static bool pde_implicit_residual_ok(const DSolveProblem* P, Expr* Psi) {
     const char* u  = P->fun_names[0];
-    const char* v1 = P->ind_names[0];
-    const char* v2 = P->ind_names[1];
+    size_t n = P->nind;
     const char* sU = intern_symbol("DSolve`pdeU");
-    Expr* Px = ds_d(expr_copy(Psi), expr_new_symbol(v1));
-    Expr* Py = ds_d(expr_copy(Psi), expr_new_symbol(v2));
-    Expr* Pu = ds_d(Psi, expr_new_symbol(sU));               /* consumes Psi */
+    Expr* Pu = ds_d(expr_copy(Psi), expr_new_symbol(sU));
     Expr* Puinv = expr_new_function(expr_new_symbol(SYM_Power),
                       (Expr*[]){ Pu, expr_new_integer(-1) }, 2);
-    Expr* ux = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1),
-                   ds_call2(SYM_Times, Px, expr_copy(Puinv))));
-    Expr* uy = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1),
-                   ds_call2(SYM_Times, Py, expr_copy(Puinv))));
-    expr_free(Puinv);
-
     Expr* r = expr_copy(P->eq_residuals[0]);
-    r = ds_subst(r, pde_deriv_lit(u, 1, 0, v1, v2), ux);
-    r = ds_subst(r, pde_deriv_lit(u, 0, 1, v1, v2), uy);
-    r = ds_subst(r, expr_new_function(expr_new_symbol(u),
-                    (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2),
-                 expr_new_symbol(sU));
+    int* a = calloc(n ? n : 1, sizeof(int));
+    for (size_t i = 0; i < n; i++) {
+        Expr* Pi = ds_d(expr_copy(Psi), expr_new_symbol(P->ind_names[i]));
+        Expr* ui = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1),
+                       ds_call2(SYM_Times, Pi, expr_copy(Puinv))));
+        a[i] = 1;
+        r = ds_subst(r, ds_pde_deriv(u, a, P->ind_names, n), ui);
+        a[i] = 0;
+    }
+    free(a);
+    expr_free(Puinv);
+    expr_free(Psi);
+    r = ds_subst(r, ds_pde_uapp(P), expr_new_symbol(sU));
     bool ok = true;
     if (zero_test_decide(r) == ZERO_TEST_FALSE) {
         Expr* pz = eval_and_free(ds_call1("PossibleZeroQ", expr_copy(r)));
@@ -4440,12 +4757,8 @@ static bool dsolve_verify_pde_relation(const DSolveProblem* P, const Expr* Psi) 
 /* Assemble {{ Psi(v1,v2,u[v1,v2]) == C[2] }} (Psi carries the first constant C[1]),
  * renaming C[k] to the GeneratedParameters head.  Psi borrowed. */
 static Expr* dsolve_assemble_pde_relation(const DSolveProblem* P, const Expr* Psi) {
-    const char* uname = P->fun_names[0];
-    const char* v1 = P->ind_names[0];
-    const char* v2 = P->ind_names[1];
     const char* sU = intern_symbol("DSolve`pdeU");
-    Expr* uapp = expr_new_function(expr_new_symbol(uname),
-                     (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
+    Expr* uapp = ds_pde_uapp(P);
     Expr* psi_app = ds_subst(expr_copy((Expr*)Psi), expr_new_symbol(sU), uapp);
     Expr* rel = expr_new_function(expr_new_symbol(SYM_Equal),
                     (Expr*[]){ psi_app, ds_const(2) }, 2);
@@ -4459,12 +4772,8 @@ static Expr* dsolve_assemble_pde_relation(const DSolveProblem* P, const Expr* Ps
  * integrals, renaming C[1] to the GeneratedParameters head.  phi1/phi2 borrowed. */
 static Expr* dsolve_assemble_pde_implicit(const DSolveProblem* P,
                                           const Expr* phi1, const Expr* phi2) {
-    const char* uname = P->fun_names[0];
-    const char* v1 = P->ind_names[0];
-    const char* v2 = P->ind_names[1];
     const char* sU = intern_symbol("DSolve`pdeU");
-    Expr* uapp = expr_new_function(expr_new_symbol(uname),
-                     (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
+    Expr* uapp = ds_pde_uapp(P);
     Expr* p1 = ds_subst(expr_copy((Expr*)phi1), expr_new_symbol(sU), expr_copy(uapp));
     Expr* p2 = ds_subst(expr_copy((Expr*)phi2), expr_new_symbol(sU), uapp); /* consumes uapp */
     Expr* arb = expr_new_function(ds_const(1), (Expr*[]){ p2 }, 1);
@@ -4797,6 +5106,58 @@ Expr* ds_integrate_or_inert(Expr* f, const char* xvar, int secs) {
     expr_free(f);
     if (ds_has_active_integrate(r)) r = ds_inactivate_integrate(r);
     return r;
+}
+
+/* Inactive[Integrate][g(K[1]), {K[1], 1, upper}]: a DEFINITE inert quadrature
+ * of g in `var`, over the indexed dummy K[1] (renamed DSolve`qK[1] if g already
+ * spells K).  Unlike an indefinite Inactive[Integrate][g, var], it stays a
+ * correct antiderivative when `var` is later substituted or g carries other
+ * variables that are themselves functions of var (a characteristic's invariant
+ * xi -> a y - b x): D's Leibniz rule differentiates limit and integrand alike.
+ * The lower limit 1 is a constant absorbed by the arbitrary function. */
+Expr* ds_inert_definite(Expr* g, const char* var, Expr* upper) {
+    const char* Kh = intern_symbol("K");
+    if (ds_contains(g, Kh) || ds_contains(upper, Kh) || var == Kh)
+        Kh = intern_symbol("DSolve`qK");
+    Expr* K = expr_new_function(expr_new_symbol(Kh), (Expr*[]){ expr_new_integer(1) }, 1);
+    Expr* gK = ds_subst(g, expr_new_symbol(var), expr_copy(K));
+    Expr* lim = expr_new_function(expr_new_symbol(SYM_List),
+                    (Expr*[]){ K, expr_new_integer(1), upper }, 3);
+    Expr* inert = expr_new_function(expr_new_symbol(SYM_Inactive),
+                      (Expr*[]){ expr_new_symbol(SYM_Integrate) }, 1);
+    return expr_new_function(inert, (Expr*[]){ gK, lim }, 2);
+}
+
+Expr* ds_quadrature(Expr* g, const char* var, int secs) {
+    Expr* r = ds_integrate_or_inert(expr_copy(g), var, secs);
+    if (r && !ds_contains(r, SYM_Integrate)) { expr_free(g); return r; }
+    if (r) expr_free(r);
+    /* a sum: the elementary terms close, only the others stay inert (f[x] +
+     * Sin[y - x] keeps -Cos[..] out of the inert integral) */
+    if (head_is(g, SYM_Plus) && g->data.function.arg_count >= 2) {
+        size_t n = g->data.function.arg_count;
+        Expr** closed = malloc(n * sizeof(Expr*));
+        Expr** open = malloc(n * sizeof(Expr*));
+        size_t nc = 0, no = 0;
+        for (size_t i = 0; i < n; i++) {
+            Expr* ti = g->data.function.args[i];
+            Expr* ri = ds_integrate_or_inert(expr_copy(ti), var, secs);
+            if (ri && !ds_contains(ri, SYM_Integrate)) closed[nc++] = ri;
+            else { if (ri) expr_free(ri); open[no++] = expr_copy(ti); }
+        }
+        expr_free(g);
+        Expr* sum = nc ? expr_new_function(expr_new_symbol(SYM_Plus), closed, nc)
+                       : expr_new_integer(0);
+        free(closed);
+        if (no) {
+            Expr* og = no == 1 ? open[0] : eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), open, no));
+            sum = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ sum,
+                      ds_inert_definite(og, var, expr_new_symbol(var)) }, 2);
+        }
+        free(open);
+        return eval_and_free(sum);
+    }
+    return ds_inert_definite(g, var, expr_new_symbol(var));
 }
 
 /* Nesting counter of dsolve_linear_factor_solve_inert's elementary attempt: while

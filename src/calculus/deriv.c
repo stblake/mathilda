@@ -751,6 +751,23 @@ static Expr* struve_halve_even_sum(Expr* sum) {
     return r;
 }
 
+
+/* The bound variable of a definite integral {u, a, b}, for the Leibniz rule: a
+ * symbol other than the differentiation variable, or an INDEXED dummy K[1]
+ * (a symbol head over integer indices), the spelling DSolve's quadratures use.
+ * Without the indexed form D[Integrate[g[K[1]], {K[1], 1, x + y}], x] fell to
+ * the unknown-function chain rule, which differentiated the iterator list and
+ * returned a malformed List. */
+static bool deriv_integration_dummy(const Expr* u, const Expr* x) {
+    if (expr_eq((Expr*)u, (Expr*)x)) return false;
+    if (u->type == EXPR_SYMBOL) return true;
+    if (u->type != EXPR_FUNCTION || u->data.function.head->type != EXPR_SYMBOL
+        || u->data.function.arg_count == 0) return false;
+    for (size_t i = 0; i < u->data.function.arg_count; i++)
+        if (u->data.function.args[i]->type != EXPR_INTEGER) return false;
+    return true;
+}
+
 static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
     /* --- Partial-derivative base cases. --- */
     if (x) {
@@ -1105,8 +1122,7 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             args[1]->data.function.head->type == EXPR_SYMBOL &&
             args[1]->data.function.head->data.symbol.name == SYM_List &&
             args[1]->data.function.arg_count == 3 &&
-            args[1]->data.function.args[0]->type == EXPR_SYMBOL &&
-            !expr_eq(args[1]->data.function.args[0], x)) {
+            deriv_integration_dummy(args[1]->data.function.args[0], x)) {
             Expr* e  = args[0];
             Expr* u  = args[1]->data.function.args[0];
             Expr* lo = args[1]->data.function.args[1];
@@ -1124,10 +1140,15 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             listitems[2] = expr_copy(hi);
             Expr* newspec = mk_fnN_adopt(SYM_List, listitems, 3);
             Expr** terms = malloc(3 * sizeof(Expr*));
-            terms[0] = mk_fn2("Times", e_hi, dhi);
-            terms[1] = mk_neg(mk_fn2("Times", e_lo, dlo));
-            terms[2] = mk_fn2("Integrate", de, newspec);
-            return mk_fnN_adopt(SYM_Plus, terms, 3);
+            size_t nt = 0;
+            terms[nt++] = mk_fn2("Times", e_hi, dhi);
+            terms[nt++] = mk_neg(mk_fn2("Times", e_lo, dlo));
+            /* an x-free integrand contributes nothing (and Integrate[0, {K[1],
+             * a, b}] over an indexed dummy would stay unevaluated) */
+            if (de->type == EXPR_INTEGER && de->data.integer == 0) {
+                expr_free(de); expr_free(newspec);
+            } else terms[nt++] = mk_fn2("Integrate", de, newspec);
+            return mk_fnN_adopt(SYM_Plus, terms, nt);
         }
 
         /* --- Log[b, f]: reduce to Log[f]/Log[b]. --- */
@@ -3817,8 +3838,7 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             && args[1]->data.function.head->type == EXPR_SYMBOL
             && args[1]->data.function.head->data.symbol.name == SYM_List
             && args[1]->data.function.arg_count == 3
-            && args[1]->data.function.args[0]->type == EXPR_SYMBOL
-            && !expr_eq(args[1]->data.function.args[0], x)) {
+            && deriv_integration_dummy(args[1]->data.function.args[0], x)) {
             Expr* e  = args[0];
             Expr* u  = args[1]->data.function.args[0];
             Expr* lo = args[1]->data.function.args[1];

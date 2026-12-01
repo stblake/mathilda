@@ -49,14 +49,6 @@
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
 
-/* Derivative[o1,o2][u][v1,v2] */
-static Expr* pde_deriv(const char* u, int o1, int o2, const char* v1, const char* v2) {
-    Expr* d = expr_new_function(expr_new_symbol(SYM_Derivative),
-                  (Expr*[]){ expr_new_integer(o1), expr_new_integer(o2) }, 2);
-    Expr* du = expr_new_function(d, (Expr*[]){ expr_new_symbol(u) }, 1);
-    return expr_new_function(du, (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2);
-}
-
 /* C[k][arg] — the generated arbitrary function of one variable (as in pde1). */
 static Expr* arbfun(int k, Expr* arg) {
     return expr_new_function(ds_const(k), (Expr*[]){ arg }, 1);
@@ -198,11 +190,11 @@ Expr** dsolve_pde2_solve(DSolveProblem* P) {
     const char* svars[6] = { sxx, sxy, syy, sx, sy, su };
 
     Expr* R = expr_copy(P->eq_residuals[0]);
-    R = ds_subst(R, pde_deriv(uname, 2, 0, v1, v2), expr_new_symbol(sxx));
-    R = ds_subst(R, pde_deriv(uname, 1, 1, v1, v2), expr_new_symbol(sxy));
-    R = ds_subst(R, pde_deriv(uname, 0, 2, v1, v2), expr_new_symbol(syy));
-    R = ds_subst(R, pde_deriv(uname, 1, 0, v1, v2), expr_new_symbol(sx));
-    R = ds_subst(R, pde_deriv(uname, 0, 1, v1, v2), expr_new_symbol(sy));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 2, 0 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sxx));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 1, 1 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sxy));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 0, 2 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(syy));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 1, 0 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sx));
+    R = ds_subst(R, ds_pde_deriv(uname, (int[]){ 0, 1 }, (const char*[]){ v1, v2 }, 2), expr_new_symbol(sy));
     R = ds_subst(R, expr_new_function(expr_new_symbol(uname),
                      (Expr*[]){ expr_new_symbol(v1), expr_new_symbol(v2) }, 2),
                  expr_new_symbol(su));

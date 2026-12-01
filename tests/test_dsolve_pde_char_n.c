@@ -1,0 +1,160 @@
+/* test_dsolve_pde_char_n.c — DSolve`PDECharacteristics
+ * (src/calculus/dsolve_pde_char_n.c): first-order linear PDEs in n variables
+ * with variable coefficients by the method of characteristics (wave W1 of
+ * DSOLVE_PDE_PLAN.md; Polyanin's handbook chapters 6.6-6.9).
+ *
+ * Every answer is re-checked here by back-substitution (pdeOK, which pins each
+ * arbitrary function to a nonlinear function of all its arguments), independently
+ * of the method's own verification.  The declines cover the shapes the method
+ * must not claim.
+ */
+#include "eval.h"
+#include "parse.h"
+#include "expr.h"
+#include "symtab.h"
+#include "core.h"
+#include "print.h"
+#include "test_utils.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void assert_true(const char* cond) { assert_eval_eq(cond, "True", 0); }
+
+static void define_helpers(void) {
+    const char* defs[] = {
+        /* the PDE (and any conditions) hold for the first solution */
+        "pdeOK[eqs_, sol_, u_, vars_] := Head[sol] === List && Module[{f = Function @@ {vars, "
+        "((u @@ vars) /. sol[[1]]) /. C[k_][a___] :> Exp[k + Range[Length[{a}]] . {a}/7] + Total[{a}]^3}},"
+        " And @@ (PossibleZeroQ[(#[[1]] - #[[2]]) /. u -> f] & /@ Flatten[{eqs}])]",
+        /* solve in three variables and check */
+        "ok3[e_] := pdeOK[e, DSolve[e, w[x,y,z], {x,y,z}], w, {x,y,z}]",
+        /* the pinned method, three variables */
+        "pin3[e_] := pdeOK[e, DSolve`PDECharacteristics[e, w[x,y,z], {x,y,z}], w, {x,y,z}]",
+        /* the pinned method declines */
+        "no3[e_] := Head[DSolve`PDECharacteristics[e, w[x,y,z], {x,y,z}]] === DSolve`PDECharacteristics",
+        /* the general solution carries ONE arbitrary function of n - 1 arguments */
+        "arity[s_] := Union[Cases[s, C[1][a___] :> Length[{a}], Infinity]]",
+        NULL };
+    for (int i = 0; defs[i]; i++) {
+        Expr* e = parse_expression(defs[i]);
+        Expr* r = evaluate(e);
+        expr_free(e); expr_free(r);
+    }
+}
+
+/* ---- homogeneous equations: the invariants (Polyanin 6.6) ---------------- */
+static void test_homogeneous(void) {
+    /* constant coefficients (6.6.1.1, pde-1367) */
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == 0]");
+    assert_true("arity[DSolve[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == 0, w[x,y,z], {x,y,z}]] === {2}");
+    /* a triangular characteristic system (6.6.1.2) */
+    assert_true("ok3[D[w[x,y,z],x] + a x D[w[x,y,z],y] + b y D[w[x,y,z],z] == 0]");
+    /* exponential invariants (6.6.1.3) */
+    assert_true("ok3[a D[w[x,y,z],x] + b y D[w[x,y,z],y] + c z D[w[x,y,z],z] == 0]");
+    /* the Euler operator (6.6.1.5): power invariants */
+    assert_true("ok3[x D[w[x,y,z],x] + a y D[w[x,y,z],y] + b z D[w[x,y,z],z] == 0]");
+    assert_true("DSolve[x D[w[x,y,z],x] + a y D[w[x,y,z],y] + b z D[w[x,y,z],z] == 0, w[x,y,z], {x,y,z}] === "
+                "{{w[x,y,z] -> C[1][y/x^a, z/x^b]}}");
+    /* a linear-in-x cascade (6.6.1.7) */
+    assert_true("ok3[x D[w[x,y,z],x] + (a x + b y) D[w[x,y,z],y] + (alpha x + beta y + gamma z) D[w[x,y,z],z] == 0]");
+    /* the parameter is the variable with the constant coefficient, wherever it is */
+    assert_true("ok3[x D[w[x,y,z],x] + D[w[x,y,z],y] + z D[w[x,y,z],z] == 0]");
+    assert_true("ok3[y D[w[x,y,z],x] + y D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    /* a variable missing from the equation is itself an invariant */
+    assert_true("ok3[D[w[x,y,z],x] + x D[w[x,y,z],y] == 0]");
+    /* quadratic coefficients (6.6 Riccati-free power cases) */
+    assert_true("ok3[a x^2 D[w[x,y,z],x] + b y^2 D[w[x,y,z],y] + c z^2 D[w[x,y,z],z] == 0]");
+}
+
+/* ---- inhomogeneous: f(x) on the right (Polyanin 6.7) --------------------- */
+static void test_forcing(void) {
+    assert_true("ok3[a D[w[x,y,z],x] + b y D[w[x,y,z],y] + c z D[w[x,y,z],z] == alpha x + beta y + gamma z + delta]");
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == alpha x^2 + beta y^2 + gamma z^2 + delta]");
+    assert_true("ok3[a x D[w[x,y,z],x] + b y D[w[x,y,z],y] + c z D[w[x,y,z],z] == x (alpha x + beta y + gamma z)]");
+    assert_true("ok3[a x^2 D[w[x,y,z],x] + b y^2 D[w[x,y,z],y] + c z^2 D[w[x,y,z],z] == alpha x^2 + beta y^2 + gamma z^2]");
+    /* an arbitrary forcing keeps an inert definite integral; the elementary part closes */
+    assert_true("ok3[D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == f[x] + Sin[y]]");
+    assert_true("With[{s = DSolve[D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == f[x] + Sin[y], w[x,y,z], {x,y,z}]}, "
+                "!FreeQ[s, Inactive[Integrate]] && FreeQ[s, Sin[K[1] - x + y]]]");
+    /* the forcing depends on the other variables: it is integrated along the curve */
+    assert_true("ok3[D[w[x,y,z],x] + 2 D[w[x,y,z],y] + 3 D[w[x,y,z],z] == g[y - 2 x] z]");
+}
+
+/* ---- a term in w: the integrating factor (Polyanin 6.8, 6.9) -------------- */
+static void test_reaction(void) {
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == (alpha x + beta y + gamma z + delta) w[x,y,z]]");
+    assert_true("ok3[D[w[x,y,z],x] + (a1 x + a0) D[w[x,y,z],y] + (b1 x + b0) D[w[x,y,z],z] == (alpha x + beta y + gamma z + delta) w[x,y,z]]");
+    assert_true("ok3[a x D[w[x,y,z],x] + b y D[w[x,y,z],y] + c z D[w[x,y,z],z] == (alpha x + beta y + gamma z + beta) w[x,y,z]]");
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == (alpha x^2 + beta y^2 + gamma z^2 + delta) w[x,y,z]]");
+    /* reaction and forcing together (6.9.2.1, 6.9.4.1) */
+    assert_true("ok3[D[w[x,y,z],x] + (a1 x^2 + a0) D[w[x,y,z],y] + (b1 x^2 + b0) D[w[x,y,z],z] == (c1 x + c0) w[x,y,z] + s1 x^2 + s0]");
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == k x w[x,y,z] + s x^2]");
+    /* an arbitrary reaction coefficient: an inert integral inside the factor */
+    assert_true("ok3[D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == h[x] w[x,y,z]]");
+    /* written with w on the left and the terms in any order */
+    assert_true("ok3[w[x,y,z] + D[w[x,y,z],z] == x - D[w[x,y,z],x] - D[w[x,y,z],y]]");
+}
+
+/* ---- four variables ------------------------------------------------------ */
+static void test_four_variables(void) {
+    assert_true("With[{e = D[w[x,y,z,t],t] + a D[w[x,y,z,t],x] + b D[w[x,y,z,t],y] + c D[w[x,y,z,t],z] == 0}, "
+                "pdeOK[e, DSolve[e, w[x,y,z,t], {x,y,z,t}], w, {x,y,z,t}]]");
+    assert_true("arity[DSolve[D[w[x,y,z,t],t] + a D[w[x,y,z,t],x] + b D[w[x,y,z,t],y] + c D[w[x,y,z,t],z] == 0, "
+                "w[x,y,z,t], {x,y,z,t}]] === {3}");
+    assert_true("With[{e = x D[w[x,y,z,t],x] + y D[w[x,y,z,t],y] + z D[w[x,y,z,t],z] + t D[w[x,y,z,t],t] == n w[x,y,z,t]}, "
+                "pdeOK[e, DSolve[e, w[x,y,z,t], {x,y,z,t}], w, {x,y,z,t}]]");
+}
+
+/* ---- the pinned builtin, two variables, Method ---------------------------- */
+static void test_pinned(void) {
+    assert_true("pin3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == 0]");
+    /* two variables with variable coefficients (pinned; the cascade keeps its
+     * two-variable methods for these) */
+    assert_true("With[{e = x D[u[x,y],x] + y D[u[x,y],y] == 0}, "
+                "pdeOK[e, DSolve`PDECharacteristics[e, u[x,y], {x,y}], u, {x,y}]]");
+    assert_true("With[{e = D[u[x,y],x] + x D[u[x,y],y] == x u[x,y]}, "
+                "pdeOK[e, DSolve`PDECharacteristics[e, u[x,y], {x,y}], u, {x,y}]]");
+    assert_true("With[{e = D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == 1}, "
+                "pdeOK[e, DSolve[e, w[x,y,z], {x,y,z}, Method -> \"PDECharacteristics\"], w, {x,y,z}]]");
+    /* the Function (unapplied) form */
+    assert_true("With[{s = DSolve[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c D[w[x,y,z],z] == 0, w, {x,y,z}]}, "
+                "MatchQ[s, {{w -> _Function}}]]");
+}
+
+/* ---- declines -------------------------------------------------------------- */
+static void test_declines(void) {
+    /* nonlinear in w, in a derivative, quasilinear (coefficient depends on w) */
+    assert_true("no3[D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == w[x,y,z]^2]");
+    assert_true("no3[D[w[x,y,z],x]^2 + D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    assert_true("no3[w[x,y,z] D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    assert_true("no3[D[w[x,y,z],x] + D[w[x,y,z],y] Sin[w[x,y,z]] + D[w[x,y,z],z] == 0]");
+    /* second order */
+    assert_true("no3[D[w[x,y,z],{x,2}] + D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    /* a single derivative is an ODE in that variable, not a characteristic problem */
+    assert_true("no3[D[w[x,y,z],x] == w[x,y,z]]");
+    /* the unknown at a shifted point is not a differential equation */
+    assert_true("no3[D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == w[x,0,z]]");
+    /* an ODE, and conditions (a Cauchy problem is wave W3) */
+    assert_true("Head[DSolve`PDECharacteristics[y'[x] == y[x], y[x], x]] === DSolve`PDECharacteristics");
+    assert_true("no3[{D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == 0, w[0,y,z] == y z}]");
+    /* malformed calls stay unevaluated */
+    assert_true("Head[DSolve`PDECharacteristics[]] === DSolve`PDECharacteristics");
+    assert_true("Head[DSolve`PDECharacteristics[x + y, w[x,y,z], {x,y,z}]] === DSolve`PDECharacteristics");
+}
+
+int main(void) {
+    symtab_init();
+    core_init();
+    test_load_init_m();
+    define_helpers();
+    TEST(test_homogeneous);
+    TEST(test_forcing);
+    TEST(test_reaction);
+    TEST(test_four_variables);
+    TEST(test_pinned);
+    TEST(test_declines);
+    printf("All PDE characteristics tests passed.\n");
+    return 0;
+}

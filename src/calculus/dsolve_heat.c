@@ -55,53 +55,6 @@ static Expr* u_at(const char* u, int o1, int o2, Expr* a, Expr* b) {
     return expr_new_function(head, (Expr*[]){ a, b }, 2);
 }
 
-/* If node is a u-funcapp evaluated at a point (one arg fixed, the other the
- * matching independent-variable symbol), fill order/free-var/t0 and return true. */
-static bool match_u_point(const Expr* node, const char* u, const char* v1, const char* v2,
-                          int* oi, int* oj, bool* free_is_v1, const Expr** t0) {
-    if (!node || node->type != EXPR_FUNCTION || node->data.function.arg_count != 2) return false;
-    const Expr* h = node->data.function.head;
-    if (h->type == EXPR_SYMBOL) {
-        if (h->data.symbol.name != u) return false;
-        *oi = 0; *oj = 0;
-    } else if (h->type == EXPR_FUNCTION && h->data.function.arg_count == 1
-               && h->data.function.args[0]->type == EXPR_SYMBOL
-               && h->data.function.args[0]->data.symbol.name == u) {
-        const Expr* d = h->data.function.head;
-        if (d->type != EXPR_FUNCTION || d->data.function.arg_count != 2
-            || d->data.function.head->type != EXPR_SYMBOL
-            || d->data.function.head->data.symbol.name != SYM_Derivative
-            || d->data.function.args[0]->type != EXPR_INTEGER
-            || d->data.function.args[1]->type != EXPR_INTEGER) return false;
-        *oi = (int)d->data.function.args[0]->data.integer;
-        *oj = (int)d->data.function.args[1]->data.integer;
-    } else return false;
-
-    const Expr* a = node->data.function.args[0];
-    const Expr* b = node->data.function.args[1];
-    bool a_is_v1 = a->type == EXPR_SYMBOL && a->data.symbol.name == v1;
-    bool b_is_v2 = b->type == EXPR_SYMBOL && b->data.symbol.name == v2;
-    if (a_is_v1 && b_is_v2) return false;
-    if (a_is_v1 && ds_free_of(b, v1) && ds_free_of(b, v2)) { *free_is_v1 = true;  *t0 = b; return true; }
-    if (b_is_v2 && ds_free_of(a, v1) && ds_free_of(a, v2)) { *free_is_v1 = false; *t0 = a; return true; }
-    return false;
-}
-
-static const Expr* find_u_point(const Expr* e, const char* u, const char* v1, const char* v2,
-                                int* oi, int* oj, bool* free_is_v1, const Expr** t0) {
-    if (!e) return NULL;
-    if (match_u_point(e, u, v1, v2, oi, oj, free_is_v1, t0)) return e;
-    if (e->type == EXPR_FUNCTION) {
-        const Expr* r = find_u_point(e->data.function.head, u, v1, v2, oi, oj, free_is_v1, t0);
-        if (r) return r;
-        for (size_t i = 0; i < e->data.function.arg_count; i++) {
-            r = find_u_point(e->data.function.args[i], u, v1, v2, oi, oj, free_is_v1, t0);
-            if (r) return r;
-        }
-    }
-    return NULL;
-}
-
 /* Coefficient of the term `t` (a u-funcapp literal, consumed) in residual R. */
 static Expr* coeff_of(const Expr* R, Expr* t) {
     const char* s = intern_symbol("DSolve`heatCoef");
@@ -130,28 +83,17 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
     const char* v1 = P->ind_names[0];
     const char* v2 = P->ind_names[1];
 
-    /* sort: one initial condition u[space,t0]==f (order 0) + one PDE */
-    int ic_idx = -1, pde_idx = -1, oi = 0, oj = 0; bool free_v1 = false; const Expr* t0b = NULL;
-    for (size_t e = 0; e < 2; e++) {
-        int i, j; bool fv1; const Expr* tt;
-        const Expr* T = find_u_point(P->eq_residuals[e], u, v1, v2, &i, &j, &fv1, &tt);
-        if (T && i == 0 && j == 0) { ic_idx = (int)e; oi = i; oj = j; free_v1 = fv1; t0b = tt; }
-        else if (!T) pde_idx = (int)e;
+    /* sort: one initial condition u[space,t0] == f (order 0) + one PDE */
+    DSPdeCond pc[1]; int npc = 0, pde_idx = -1;
+    if (!ds_pde_split_conditions(P, &pde_idx, pc, 1, &npc) || npc != 1 || pc[0].order != 0) {
+        ds_pde_conds_free(pc, npc);
+        return NULL;
     }
-    (void)oi; (void)oj;
-    if (ic_idx < 0 || pde_idx < 0) return NULL;
-
+    bool free_v1 = pc[0].fixed == 1;                   /* v2 fixed: v1 is space */
     const char* space = free_v1 ? v1 : v2;
     const char* time  = free_v1 ? v2 : v1;
-    Expr* t0 = expr_copy((Expr*)t0b);
-
-    /* f(space) = the condition's right-hand side (sign-robust) */
-    const Expr* Ric = P->eq_residuals[ic_idx];
-    Expr* T = u_at(u, 0, 0, free_v1 ? expr_new_symbol(v1) : expr_copy(t0),
-                             free_v1 ? expr_copy(t0) : expr_new_symbol(v2));
-    Expr* cf   = coeff_of(Ric, expr_copy(T));
-    Expr* rest = ds_subst(expr_copy((Expr*)Ric), T, expr_new_integer(0));
-    Expr* f_expr = ds_simplify(mul(mul(expr_new_integer(-1), rest), powi(cf, -1)));
+    Expr* t0 = expr_copy(pc[0].at);
+    Expr* f_expr = expr_copy(pc[0].rhs);
 
     /* PDE: require pure heat  a u_t + c u_xx == 0 (no u_tt, u_x, u_xy, u, forcing) */
     const Expr* R = P->eq_residuals[pde_idx];
@@ -242,8 +184,12 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
                     tc = NULL;
                     Expr* sm = eval_and_free(ds_call2(SYM_Simplify, cl, asm_));
                     asm_ = NULL;
-                    expr_free(body);
-                    body = sm;
+                    /* a closed form replaces the kernel only when it solves the
+                     * user's PDE and takes the user's initial value at t0 */
+                    if (ds_pde_body_solves(P, R, sm) && ds_pde_conds_hold(P, sm, pc, npc)) {
+                        expr_free(body);
+                        body = sm;
+                    } else expr_free(sm);
                 }
                 if (tc) expr_free(tc);
                 if (asm_) expr_free(asm_);
@@ -269,6 +215,7 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
 
     if (k) expr_free(k);
     expr_free(t0); expr_free(f_expr);
+    ds_pde_conds_free(pc, npc);
     return result;
 }
 

@@ -316,8 +316,22 @@ v0.6127 such a call was never sampled and the test reported `True`. Two calls
 share one symbol when they have the same head, the same arity, and arguments
 that are *equal as values*, proved by the same procedure. Spelling is not the
 key, so `PossibleZeroQ[f[2 (x + 1)] - f[2 x + 2]]` is `True`, while
-`f[x] - f[y]` and `f[a] - g[a]` stay `False` (v0.6499). The
-internal `zero_test_decide` used by the solvers is unchanged. A `List` is a
+`f[x] - f[y]` and `f[a] - g[a]` stay `False` (v0.6499).
+
+**Inert integrals are linear (v0.6949).** Before that abstraction, every sum
+has its inert definite integrals `Inactive[Integrate][g, {K, a, b}]` merged into
+`Inactive[Integrate][Σ c_i g_i, {K, a, b}]`. Only integrals over the same
+iterator are merged, and each coefficient `c_i` must be free of the dummy, which
+may be `K` or an indexed `K[1]`. The merged integral is dropped when its
+integrand is decided zero. Before the merge, a product over a sum that contains
+such an integral is distributed one level.
+
+So the Leibniz derivative of a characteristic quadrature,
+`a (Cos[..] + Inactive[Integrate][f[K[1]], L]) + Inactive[Integrate][-a f[K[1]], L] - a Cos[..]`,
+is `True`; before this change it was `False`, because each integral was read as
+an independent atom. Integrals over different ranges stay independent.
+
+The internal `zero_test_decide` used by the solvers is unchanged. A `List` is a
 container, not such a call: its elements are abstracted one by one. (Read as
 opaque, the clause list of a `Piecewise` -- `D[Floor[g], x]` is
 `Piecewise[{{0, g > Floor[g]}}, Indeterminate]` -- became one sampled scalar,

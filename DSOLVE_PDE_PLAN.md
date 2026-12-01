@@ -35,10 +35,15 @@ verified result wins.
 | 6 | `DSolve`PDEInitialValue` | `dsolve_pde_ivp.c` | IVPs by invariant families of the data (amplitude, shift, exp-polynomial); similarity (Stokes I); time-harmonic (Stokes II); Liouville | IVP, half line | fitted closed form |
 | 7 | `DSolve`WaveDAlembert` | `dsolve_wave.c` | `u_tt == c² u_xx` on the whole line, exactly | 2 ICs | d'Alembert with an inert integral |
 | 8 | `DSolve`HeatKernel` | `dsolve_heat.c` | `u_t == k u_xx` on the whole line, exactly | 1 IC | heat-kernel convolution |
-| — | `DSolve`SeparationOfVariables` | `dsolve_pdesep.c` | constant coefficients, no mixed term. Pinned only. | none | one product mode |
+| 1b | `DSolve`PDECharacteristics` | `dsolve_pde_char_n.c` | `a1(x) w_{x1} + … + an(x) w_{xn} + c w == f`, n ≥ 3 automatic (n = 2 pinned), characteristic system by the ODE system cascade (W1, v0.6949) | none | `μ⁻¹ (C[1][ξ1, …, ξ(n−1)] + ∫ μ f/a_k)` |
+| — | `DSolve`SeparationOfVariables` | `dsolve_pdesep.c` | constant coefficients, no mixed term. Pinned only (also `Method -> "SeparationOfVariables"`). | none | one product mode |
 | — | `PDEClassify` | `dsolve_pdeclassify.c` | sign of `B² − 4AC`, 2 variables | — | `"Hyperbolic"`, `"Parabolic"` or `"Elliptic"` |
 
-**Shared limits.** Every method except 6 requires `nfun == 1 && nind == 2 && neq == 1`.
+**Shared limits.** Every method except 1b and 6 requires `nfun == 1 && nind == 2 && neq == 1`.
+Since v0.6949 (W0) the substrate itself is n-variable: placeholders, the verifier
+(multi-argument `C[k]` pinned by arity), condition splitting
+(`ds_pde_split_conditions`), definite inert quadratures (`ds_quadrature`), and
+`Method -> "<Name>"`.
 
 - `ds_is_condition` recognises only single-variable conditions, so methods 6–8 each
   sort their own two-argument conditions.
@@ -65,6 +70,12 @@ UNEVAL 1637.
 **Parity gap:** 1207 records Mathematica solves and Mathilda does not. The
 reference columns are Abbasi's results, which are not verified; every Mathilda
 pass is.
+
+**After W0 + W1 (2026-12-02, v0.6949):** 642 verified (31.9%): PASS 640,
+PASS-IMPLICIT 2, UNK 3, **FAIL 0**, UNEVAL 1366. Parity gap 942 (was 1207). By
+chapter (Mathilda): ch 2 37, ch 3 7, ch 5 11, ch 6 587 (6.1 6, 6.2 141, 6.3 99,
+6.4 99, 6.5 63, 6.6 31, 6.7 56, 6.8 57, 6.9 35). The v0.6948 re-measure before
+W0 was 376 PASS.
 
 ### 1.3 Wrong answers the corpus found on day one
 

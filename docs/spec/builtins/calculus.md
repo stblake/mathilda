@@ -102,9 +102,14 @@ Partial derivative.
 - **Leibniz rule** for a variable-limit definite integral:
   `D[Integrate[e, {u, a, b}], x] -> (e /. u->b) D[b,x] − (e /. u->a) D[a,x]
   + Integrate[D[e, x], {u, a, b}]` (the bound variable `u` a symbol
-  distinct from `x`). So `D[Integrate[h[u], {u,0,t}], t] -> h[t]`; this is
+  distinct from `x`, or an **indexed dummy** `K[1]`, since v0.6949). So
+  `D[Integrate[h[u], {u,0,t}], t] -> h[t]`; this is
   what lets an initial-value fit of a Green's-function convolution
-  `Integrate[K(t,s) f(s), {s,0,t}]` resolve at the base point.
+  `Integrate[K(t,s) f(s), {s,0,t}]` resolve at the base point. The same rule
+  holds for `Inactive[Integrate]`, whose inner term stays inert. An `x`-free
+  integrand contributes no third term. Before v0.6949,
+  `D[Integrate[g[K[1]], {K[1], 1, x + y}], x]` fell to the unknown-function
+  chain rule and returned a malformed `List`; it is now `g[x + y]`.
 - Differentiates `Piecewise` clause-wise:
   `D[Piecewise[{{v1, c1}, ...}, d], x]` becomes
   `Piecewise[{{D[v1, x], c1}, ...}, D[d, x]]` — the value expressions
@@ -1224,7 +1229,9 @@ method are likewise pinned:
 
 | Method | Solves |
 |---|---|
-| `DSolve`PDELinearFirstOrder` | constant-coefficient `a u_{v1} + b u_{v2} + c u == f` (method of characteristics; the generated arbitrary function is `C[1][·]`) |
+| `DSolve`PDELinearFirstOrder` | constant-coefficient `a u_{v1} + b u_{v2} + c u == f` (method of characteristics; the generated arbitrary function is `C[1][·]`). A quadrature along the characteristic that is not elementary (an arbitrary `f[x]` forcing or coefficient) is kept as a **definite** inert integral `Inactive[Integrate][g(K[1], ξ), {K[1], 1, v1}]` (v0.6949), which stays an antiderivative after `ξ → a v2 − b v1` and is differentiated by D's Leibniz rule |
+| `DSolve`PDECharacteristics` | first-order **linear** PDE in **n ≥ 2 variables** with variable coefficients, `a1(x) w_{x1} + … + an(x) w_{xn} + c(x) w == f(x)` (v0.6949). The characteristic system `dx_j/dx_k = a_j/a_k` (parameter `x_k`: a constant coefficient, else one in its own variable) is solved by the ODE **system** cascade; inverting `x_j == X_j(x_k; c)` for the constants gives the `n − 1` invariants `ξ_i`; along a characteristic `w = μ⁻¹ (C[1][ξ1, …, ξ(n−1)] + ∫ μ f/a_k)`, `μ = Exp[∫ c/a_k]`, non-elementary quadratures kept definite and inert. Verified with the multi-argument arbitrary function pinned. Runs automatically for `n ≥ 3` (after `PDELinearFirstOrder`); pinned for `n = 2`. Declines nonlinear and quasilinear equations, a single derivative, conditions, and characteristic systems the ODE cascade does not solve explicitly |
+| `DSolve`PDECheck` | not a method: `DSolve`PDECheck[eqns, u, vars, sol]` runs the PDE verifier on a candidate — `True` when the PDE holds with every `C[k][…]` of any arity pinned (one argument: `Sin`, `Cos`, `Exp`, `#^2`; several: `Sin[k + Σ i a_i] + (Σ a_i)^2 + k`) and every initial/boundary condition holds |
 | `DSolve`PDEQuasilinear` | first-order **quasilinear** `P u_{v1} + Q u_{v2} == R` (linear in the first derivatives; `P, Q, R` may depend on `u`) by **Lagrange's** method of characteristics `dv1/P = dv2/Q = du/R`. Two tractable classes: **semilinear** (`P, Q` free of `u`, `R` affine in `u`) — the base characteristic `dv2/dv1 = Q/P` decouples (recurse the scalar cascade for its invariant `ξ`), giving the **explicit** general solution with an arbitrary function `C[1][ξ]` (e.g. `x u_x + y u_y == u → x C[1][y/x]`; generalizes `PDELinearFirstOrder` to variable coefficients); **conservation law** (`R == 0`, coefficients touching `u`) — `u` is invariant along characteristics, giving the **implicit** relation `φ1(v1,v2,u) == C[1][u]` (inviscid Burgers `u u_x + u_y == 0`, verified by implicit differentiation). Declines coefficients depending on `u` with `R ≠ 0`, and non-elementary characteristic integrals |
 | `DSolve`PDEClairaut` | the first-order PDE **Clairaut** form `u == v1 u_{v1} + v2 u_{v2} + f(u_{v1}, u_{v2})`; the complete integral is the two-parameter plane family `u == C[1] v1 + C[2] v2 + f(C[1], C[2])`. With `IncludeSingularSolutions -> True` the singular integral (the envelope, from eliminating the constants of `{v1 + f_{C1} == 0, v2 + f_{C2} == 0}`) is also returned — e.g. `u == x u_x + y u_y + u_x u_y → C[1] C[2] + C[1] x + C[2] y` plus the envelope `-x y`. Nonlinear in the derivatives, so the linear/quasilinear methods decline to it (a degenerate linear `f` is a semilinear PDE, claimed by `PDEQuasilinear` first) |
 | `DSolve`PDECharpit` | first-order **fully nonlinear** PDE `F(v1, v2, u, p, q) == 0` (`p = u_{v1}`, `q = u_{v2}`) for a complete integral, by **Charpit's** method restricted to the three classic standard forms: **`F(p,q)`** (free of `v1,v2,u`) → explicit `u == C[1] v1 + q v2 + C[2]`, `q` from `F(C[1],q)==0` (e.g. `p²+q²==1`); **`F(u,p,q)`** (free of `v1,v2`) → the **implicit** relation `Integrate[1/P, u] == v1 + C[1] v2 + C[2]`, `P` from `q==C[1] p` (e.g. `p q == u`); **separable `f(v1,p) == g(v2,q)`** (free of `u`) → explicit `u == Integrate[P,v1] + Integrate[Q,v2] + C[2]` (e.g. `p²−q²==v1−v2`). Runs after the quasilinear/Clairaut methods (it is nonlinear in the derivatives). Declines equations depending on all of `v1, v2, u` (the general integrable-combination search is future) and non-elementary integrals |
@@ -1233,6 +1240,28 @@ method are likewise pinned:
 | `DSolve`WaveDAlembert` | the initial-value problem for the 1-D wave equation on the whole line — `u_tt == c² u_xx` with `u(x,t0) == f(x)`, `u_t(x,t0) == g(x)` — by d'Alembert's formula `u = (f(x−cτ) + f(x+cτ))/2 + 1/(2c) Integrate[g(K), {K, x−cτ, x+cτ}]`, `τ = t−t0`. The two initial conditions are two-argument point conditions the shared parser does not split off, so they arrive as ordinary equations; the method identifies the PDE and the two conditions itself (the fixed variable is time, the free one space), and verifies by rebuilding the solution with `f == Cos, g == Sin`. Also solved automatically by `DSolve`. Declines non-hyperbolic equations, problems without the two conditions, and (v0.6498) any PDE with a term beyond `u_tt` and `u_xx` — forcing, lower-order or higher-derivative terms |
 | `DSolve`HeatKernel` | the Cauchy problem for the 1-D heat equation on the whole line — `u_t == k u_xx` with `u(x,t0) == f(x)` — by the heat kernel: `u = 1/Sqrt[4 π k τ] Integrate[f(K) Exp[-(x−K)²/(4 k τ)], {K, -∞, ∞}]`, `τ = t−t0`. The Gaussian convolution is nonelementary, so the integral is kept unevaluated for a general `f`; the solution is verified at the kernel level (the heat kernel `G` solves `G_t == k G_xx`, so the convolution does), the initial condition holding by the kernel's convergence to a delta as `τ → 0+`. Also solved automatically by `DSolve`. Requires `k > 0`; declines backward-heat, second-order-in-time, advection, and reaction equations, and (v0.6498) any PDE with a term beyond `u_t` and `u_xx`, such as forcing or `u_xxxx` |
 | `DSolve`EigenvalueProblem` | Sturm-Liouville `y'' + λ y == 0` on `[a,b]` with two homogeneous BCs (Dirichlet `y==0`, Neumann `y'==0`, or mixed) at two distinct points → the eigenvalue family + eigenfunctions: `{{λ -> ConditionalExpression[w_n², Element[C[1],Integers] && C[1]>=1], y -> Function[{x}, C[2] Sin/Cos[w_n(x-a)]]}}`, `w_n == n Pi/(b-a)` (same-type BCs) or `(2n-1)Pi/(2(b-a))` (mixed), `C[1]` the integer index, `C[2]` the amplitude. Every eigenpair is back-substitution verified under `C[1]` integer. **Pinned-only** (never misfires on an ordinary IVP/BVP). Constant weight only; Robin/periodic BCs and the `λ==0` Neumann mode are future |
+
+**PDE substrate (v0.6949).** Every PDE method shares one set of helpers in
+`dsolve_common.c`. They cover:
+
+- the derivative terms and placeholders for **n** variables (`ds_pde_deriv`,
+  `ds_pde_placeholders`, `ds_pde_multi_indices`);
+- the condition splitter (`ds_pde_split_conditions`), which the wave, heat and
+  initial-value runners now use in place of three private copies;
+- the check of every condition against the user's own data (`ds_pde_conds_hold`).
+  d'Alembert's answer is now checked against the given `f` and `g`, and the heat
+  kernel's closed form against the PDE and `u(x, t0)`;
+- the multi-argument arbitrary function `C[k][a1, …, am]`, which the verifier pins
+  by arity.
+
+A residual that `zero_test` cannot decide is judged by `PossibleZeroQ`, which
+merges inert integrals over the same range by linearity. A PDE may pin a method
+with `Method -> "<Name>"`, using the names of the pinned builtins without the
+`DSolve`` prefix: `PDELinearFirstOrder`, `PDECharacteristics`, `PDEQuasilinear`,
+`PDEClairaut`, `PDECharpit`, `PDELinearSecondOrder`, `PDEInitialValue`,
+`WaveDAlembert`, `HeatKernel`, and `SeparationOfVariables`, which is reachable
+only this way. An ODE method name on a PDE, or a PDE method name on an ODE,
+declines.
 
 A **boundary-value problem** with multiple point conditions is fitted through the same
 substrate as an IVP (each condition's `Solve` constraint on the generated constants). An

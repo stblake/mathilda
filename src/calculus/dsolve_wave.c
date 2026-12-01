@@ -53,55 +53,6 @@ static Expr* u_at(const char* u, int o1, int o2, Expr* a, Expr* b) {
     return expr_new_function(head, (Expr*[]){ a, b }, 2);
 }
 
-/* If node is a u-funcapp evaluated at a point (one arg a fixed value, the other
- * the matching independent-variable symbol), return true and fill the order
- * (oi,oj), whether v1 is the free variable, and t0 (borrowed) = the fixed value. */
-static bool match_u_point(const Expr* node, const char* u, const char* v1, const char* v2,
-                          int* oi, int* oj, bool* free_is_v1, const Expr** t0) {
-    if (!node || node->type != EXPR_FUNCTION || node->data.function.arg_count != 2) return false;
-    const Expr* h = node->data.function.head;
-    if (h->type == EXPR_SYMBOL) {
-        if (h->data.symbol.name != u) return false;
-        *oi = 0; *oj = 0;
-    } else if (h->type == EXPR_FUNCTION && h->data.function.arg_count == 1
-               && h->data.function.args[0]->type == EXPR_SYMBOL
-               && h->data.function.args[0]->data.symbol.name == u) {
-        const Expr* d = h->data.function.head;          /* Derivative[i,j] */
-        if (d->type != EXPR_FUNCTION || d->data.function.arg_count != 2
-            || d->data.function.head->type != EXPR_SYMBOL
-            || d->data.function.head->data.symbol.name != SYM_Derivative
-            || d->data.function.args[0]->type != EXPR_INTEGER
-            || d->data.function.args[1]->type != EXPR_INTEGER) return false;
-        *oi = (int)d->data.function.args[0]->data.integer;
-        *oj = (int)d->data.function.args[1]->data.integer;
-    } else return false;
-
-    const Expr* a = node->data.function.args[0];
-    const Expr* b = node->data.function.args[1];
-    bool a_is_v1 = a->type == EXPR_SYMBOL && a->data.symbol.name == v1;
-    bool b_is_v2 = b->type == EXPR_SYMBOL && b->data.symbol.name == v2;
-    if (a_is_v1 && b_is_v2) return false;               /* both free: a PDE term */
-    if (a_is_v1 && ds_free_of(b, v1) && ds_free_of(b, v2)) { *free_is_v1 = true;  *t0 = b; return true; }
-    if (b_is_v2 && ds_free_of(a, v1) && ds_free_of(a, v2)) { *free_is_v1 = false; *t0 = a; return true; }
-    return false;
-}
-
-/* Depth-first search for the first u-at-a-point node in `e` (borrowed). */
-static const Expr* find_u_point(const Expr* e, const char* u, const char* v1, const char* v2,
-                                int* oi, int* oj, bool* free_is_v1, const Expr** t0) {
-    if (!e) return NULL;
-    if (match_u_point(e, u, v1, v2, oi, oj, free_is_v1, t0)) return e;
-    if (e->type == EXPR_FUNCTION) {
-        const Expr* r = find_u_point(e->data.function.head, u, v1, v2, oi, oj, free_is_v1, t0);
-        if (r) return r;
-        for (size_t i = 0; i < e->data.function.arg_count; i++) {
-            r = find_u_point(e->data.function.args[i], u, v1, v2, oi, oj, free_is_v1, t0);
-            if (r) return r;
-        }
-    }
-    return NULL;
-}
-
 /* Build the d'Alembert body for the given data (all borrowed; result owned). */
 static Expr* dalembert_body(const Expr* f_expr, const Expr* g_expr, const char* space,
                             const char* time, const Expr* t0, const Expr* c) {
@@ -178,24 +129,17 @@ Expr* dsolve_wave_ivp_run(DSolveProblem* P) {
     const char* v1 = P->ind_names[0];
     const char* v2 = P->ind_names[1];
 
-    /* sort the three equations into two ICs and one PDE */
-    int    ic_oi[2], ic_oj[2]; bool ic_free_v1[2]; Expr* ic_t0[2]; Expr* ic_rhs[2];
-    int nic = 0, pde_idx = -1;
-    for (size_t e = 0; e < 3; e++) {
-        int oi, oj; bool fv1; const Expr* t0;
-        const Expr* T = find_u_point(P->eq_residuals[e], u, v1, v2, &oi, &oj, &fv1, &t0);
-        if (!T) { if (pde_idx < 0) pde_idx = (int)e; else pde_idx = -2; continue; }
-        if (nic >= 2) { nic = 99; break; }
-        /* rhs = -(R|T->0) / coeff, sign-robust for u on either side */
-        Expr* cf   = coeff_of(P->eq_residuals[e], expr_copy((Expr*)T));
-        Expr* rest = ds_subst(expr_copy(P->eq_residuals[e]), expr_copy((Expr*)T), expr_new_integer(0));
-        Expr* rhs  = ds_simplify(mul(mul(expr_new_integer(-1), rest), powi(cf, -1)));
-        ic_oi[nic] = oi; ic_oj[nic] = oj; ic_free_v1[nic] = fv1;
-        ic_t0[nic] = expr_copy((Expr*)t0); ic_rhs[nic] = rhs; nic++;
-    }
-    if (nic != 2 || pde_idx < 0) {
-        for (int i = 0; i < nic && i < 2; i++) { expr_free(ic_t0[i]); expr_free(ic_rhs[i]); }
+    /* sort the three equations into two ICs and one PDE (shared splitter) */
+    DSPdeCond pc[2]; int npc = 0, pde_idx = -1;
+    if (!ds_pde_split_conditions(P, &pde_idx, pc, 2, &npc) || npc != 2) {
+        ds_pde_conds_free(pc, npc);
         return NULL;
+    }
+    int    ic_oi[2], ic_oj[2]; bool ic_free_v1[2]; Expr* ic_t0[2]; Expr* ic_rhs[2];
+    for (int i = 0; i < 2; i++) {
+        ic_oi[i] = pc[i].ord[0]; ic_oj[i] = pc[i].ord[1];
+        ic_free_v1[i] = pc[i].fixed == 1;              /* v2 fixed: v1 is space */
+        ic_t0[i] = expr_copy(pc[i].at); ic_rhs[i] = expr_copy(pc[i].rhs);
     }
 
     /* both ICs must fix the same variable at the same value */
@@ -204,6 +148,7 @@ Expr* dsolve_wave_ivp_run(DSolveProblem* P) {
     expr_free(dt0);
     if (ic_free_v1[0] != ic_free_v1[1] || !same_t0) {
         for (int i = 0; i < 2; i++) { expr_free(ic_t0[i]); expr_free(ic_rhs[i]); }
+        ds_pde_conds_free(pc, 2);
         return NULL;
     }
     bool space_is_v1 = ic_free_v1[0];
@@ -264,8 +209,13 @@ Expr* dsolve_wave_ivp_run(DSolveProblem* P) {
     }
 
     Expr* result = NULL;
+    Expr* body = NULL;
     if (ok && dalembert_verify(space, time, t0, c, c_squared)) {
-        Expr* body = dalembert_body(f_expr, g_expr, space, time, t0, c);
+        body = dalembert_body(f_expr, g_expr, space, time, t0, c);
+        /* the user's own conditions, on the body built from their data */
+        if (!ds_pde_conds_hold(P, body, pc, 2)) { expr_free(body); body = NULL; }
+    }
+    if (body) {
         /* assemble {{u -> Function[{v1,v2}, body]}} (or applied u[v1,v2] -> body) */
         Expr* lhs; Expr* rhs;
         if (P->applied) {
@@ -286,6 +236,7 @@ Expr* dsolve_wave_ivp_run(DSolveProblem* P) {
     if (c) expr_free(c);
     if (c_squared) expr_free(c_squared);
     for (int i = 0; i < 2; i++) { expr_free(ic_t0[i]); expr_free(ic_rhs[i]); }
+    ds_pde_conds_free(pc, 2);
     return result;
 }
 

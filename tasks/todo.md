@@ -896,6 +896,33 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
     the verifier run (valgrind_sample.m) measures mostly that, not method leaks
 - [x] v0.6501: TimeConstrained timeout restores Begin/BeginPackage stack + $Context/$ContextPath
 - [ ] Waves W0..W9 (DSOLVE_PDE_PLAN.md §2), each to the §3 definition of done
+  (plan: ~/.claude/plans/let-s-continue-our-implementat-mossy-hamster-of-*.md, started 2026-12-01)
+  - [x] W0.1 n-variable placeholders/verifier (ds_pde_deriv, ds_pde_placeholders,
+        ds_pde_multi_indices); the four per-file pde_deriv copies deleted
+  - [x] W0.2 shared condition splitter ds_pde_split_conditions (pde_ivp, wave, heat);
+        wave checks the user's own f, g; heat's closed form checked against PDE + IC.
+        Deviation: the parser still keeps PDE conditions in eq_residuals (moving them
+        out would make every neq==1 method silently ignore conditions)
+  - [x] W0.3 C[k][a1..am] pinned by arity (pdPinA-style); DSolve`PDECheck builtin
+  - [x] W0.4 ds_inert_definite / ds_quadrature (definite inert over K[1]); D Leibniz rule
+        for an indexed dummy (closes the K[1] item below); PossibleZeroQ merges inert
+        integrals over one range by linearity; pde1 keeps non-elementary quadratures inert
+  - [x] W0.5 Method -> "<PDE method>" (dsolve_run_pde_cascade)
+  - [x] W0.6 budgets: pde1 / char_n quadratures and the char_n system/Solve under CPU clamps
+  - [x] W1 DSolve`PDECharacteristics (dsolve_pde_char_n.c), n >= 3 automatic
+  - [ ] W2 two-variable variable-coefficient / quasilinear (Riccati characteristics:
+        pde-434 solves in ~10 s through the ODE cascade -- over the 8 s record budget)
+  - [ ] W3 first-order Cauchy problems
+  - [ ] pre-existing (identical at v0.6948): DSolve`PDEInitialValue on Piecewise wave data
+        (pde-388, pde-390) prints $RecursionLimit::reclim before declining; d'Alembert then
+        answers.  Find the recursing family probe.
+  - [ ] pre-existing: PossibleZeroQ > 30 s on the raw residual of pde-512's answer
+        (E^(b x^(1-n)/..) (..) Cos[..] + a x^n (..) Cos[..]), 0.0 s after Together; the PDE
+        verifier now tries Together first under a 4 s CPU budget (pde_pzq_true)
+  - ODE gaps found by W1 (log, do not special-case in the PDE method):
+    - [ ] DSolve[{Y'[x] == a Z[x], Z'[x] == b Y[x]}, {Y[x], Z[x]}, x] (symbolic a, b) > 10 s
+          (pde-1370 6.6.1.4 needs it; its first integral b Y^2 - a Z^2 is an
+          integrable combination)
 - [x] v0.6502: fit rebases indefinite integrals (Duhamel form; no Integrate[., 0]);
   LinearConstantCoefficients no longer declines such IVPs; g_nh_active registered for TC unwind
 - [x] **dsolve_tests intermittent SIGALRM in t_m26_general_forcing** -- FIXED v0.6504.
@@ -910,7 +937,7 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
   separable IVP y' == 2 x y (1 + y^2), y(0) == 1 returning a 0/0-at-0 branch pair), 2.2.35,
   2.2.52, 2.2.65 (43 non-PASS vs baseline 34).
 - Open (found here, out of scope):
-  - [ ] D[Integrate[g[K[1]], {K[1], 1, x+y}], x] -> malformed List; D of Inactive[Integrate] with K[1] dummy
+  - [x] D[Integrate[g[K[1]], {K[1], 1, x+y}], x] -> malformed List; D of Inactive[Integrate] with K[1] dummy (v0.6949)
   - [ ] FirstCase[e, p, default, levelspec] (4-arg) unimplemented
   - [ ] ODE corpus 2.2.1 red at v0.6496 (2.2.1-28, 2.2.1-32 UNEVAL); Chini stress case
     tests/test_dsolve_stress.c:247 fails at v0.6496 -- both pre-date this session

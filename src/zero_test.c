@@ -4221,14 +4221,254 @@ static void pzq_atoms_free(PzqAtoms* at) {
     free(at->to);
 }
 
+/* ---- inert integrals are linear ---------------------------------------------
+ * An inert definite integral Inactive[Integrate][g, {K, lo, hi}] is an opaque
+ * call, so it is abstracted to an independent atom -- but integrals over the
+ * SAME range are not independent: they are one linear functional.  The Leibniz
+ * derivative of a characteristic quadrature (DSolve, n-variable PDEs) produces
+ * exactly such sums, D[I, x] + 2 D[I, y] = f[x] E^.. + Inactive[Integrate][-2 K
+ * E^.., L] + Inactive[Integrate][2 K E^.., L], which is zero by linearity;
+ * abstracted term by term it read as atom1 - atom2 + ... and PossibleZeroQ
+ * answered False.  So, before abstraction, the terms c_i I_i of every sum whose
+ * integrals share their iterator {K, lo, hi} (and whose c_i are free of K) are
+ * merged into the single integral of sum c_i g_i, which is dropped when its
+ * integrand is decided zero. */
+static bool pzq_inert_integral(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 2) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1
+        || h->data.function.head->type != EXPR_SYMBOL
+        || h->data.function.head->data.symbol.name != SYM_Inactive
+        || h->data.function.args[0]->type != EXPR_SYMBOL
+        || h->data.function.args[0]->data.symbol.name != SYM_Integrate) return false;
+    const Expr* it = e->data.function.args[1];
+    if (!(it->type == EXPR_FUNCTION && it->data.function.head->type == EXPR_SYMBOL
+          && it->data.function.head->data.symbol.name == SYM_List
+          && it->data.function.arg_count == 3)) return false;
+    const Expr* K = it->data.function.args[0];     /* K, or an indexed K[1] */
+    return K->type == EXPR_SYMBOL
+        || (K->type == EXPR_FUNCTION && K->data.function.head->type == EXPR_SYMBOL);
+}
+
+/* The name that identifies an inert integral's dummy (K, or the head of K[1]). */
+static const char* pzq_inert_dummy(const Expr* I) {
+    const Expr* K = I->data.function.args[1]->data.function.args[0];
+    return K->type == EXPR_SYMBOL ? K->data.symbol.name
+                                  : K->data.function.head->data.symbol.name;
+}
+
+/* Does e mention the dummy s FREELY?  Inside another inert integral over the
+ * same dummy, s is bound (E^-Inactive[Integrate][g(K[1]), L] as the coefficient
+ * of a second integral over L is free of the second one's K[1]). */
+static bool pzq_mentions(const Expr* e, const char* s) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == s;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pzq_inert_integral(e) && pzq_inert_dummy(e) == s)
+        return pzq_mentions(e->data.function.args[1]->data.function.args[1], s)
+            || pzq_mentions(e->data.function.args[1]->data.function.args[2], s);
+    if (pzq_mentions(e->data.function.head, s)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pzq_mentions(e->data.function.args[i], s)) return true;
+    return false;
+}
+
+/* term == c * I with I the only inert integral factor and c free of I's dummy:
+ * the index of I among term's factors (-1 for term == I itself), or -2. */
+static int pzq_inert_factor(const Expr* term) {
+    if (pzq_inert_integral(term)) return -1;
+    if (term->type != EXPR_FUNCTION || term->data.function.head->type != EXPR_SYMBOL
+        || term->data.function.head->data.symbol.name != SYM_Times) return -2;
+    int at = -2;
+    for (size_t i = 0; i < term->data.function.arg_count; i++)
+        if (pzq_inert_integral(term->data.function.args[i])) {
+            if (at != -2) return -2;
+            at = (int)i;
+        }
+    if (at < 0) return -2;
+    const Expr* I = term->data.function.args[at];
+    const char* K = pzq_inert_dummy(I);
+    for (size_t i = 0; i < term->data.function.arg_count; i++)
+        if ((int)i != at && pzq_mentions(term->data.function.args[i], K)) return -2;
+    return at;
+}
+
+/* c of term == c * I (owned; 1 for a bare I). */
+static Expr* pzq_inert_coef(const Expr* term, int at) {
+    if (at < 0) return expr_new_integer(1);
+    size_t n = term->data.function.arg_count;
+    Expr** cs = (Expr**)malloc(sizeof(Expr*) * n);
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++)
+        if ((int)i != at) cs[m++] = expr_copy(term->data.function.args[i]);
+    Expr* c = m == 1 ? cs[0] : expr_new_function(expr_new_symbol(SYM_Times), cs, m);
+    free(cs);
+    return c;
+}
+
+/* Merge one Plus node's inert integrals (args already merged); owned result or
+ * NULL when nothing combined. */
+static Expr* pzq_merge_plus(const Expr* e) {
+    size_t n = e->data.function.arg_count;
+    int* fac = (int*)malloc(sizeof(int) * n);
+    bool* used = (bool*)calloc(n, sizeof(bool));
+    size_t ninert = 0;
+    for (size_t i = 0; i < n; i++) {
+        fac[i] = pzq_inert_factor(e->data.function.args[i]);
+        if (fac[i] != -2) ninert++;
+    }
+    Expr* out = NULL;
+    if (ninert >= 2) {
+        Expr** terms = (Expr**)malloc(sizeof(Expr*) * n);
+        size_t nt = 0;
+        bool changed = false;
+        for (size_t i = 0; i < n; i++) {
+            if (used[i]) continue;
+            const Expr* ti = e->data.function.args[i];
+            if (fac[i] == -2) { terms[nt++] = expr_copy((Expr*)ti); continue; }
+            const Expr* Ii = fac[i] < 0 ? ti : ti->data.function.args[fac[i]];
+            const Expr* Li = Ii->data.function.args[1];
+            Expr** parts = (Expr**)malloc(sizeof(Expr*) * n);
+            size_t np = 0;
+            for (size_t j = i; j < n; j++) {
+                if (used[j] || fac[j] == -2) continue;
+                const Expr* tj = e->data.function.args[j];
+                const Expr* Ij = fac[j] < 0 ? tj : tj->data.function.args[fac[j]];
+                if (j != i && !expr_eq((Expr*)Ij->data.function.args[1], (Expr*)Li)) continue;
+                used[j] = true;
+                parts[np++] = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ pzq_inert_coef(tj, fac[j]),
+                               expr_copy(Ij->data.function.args[0]) }, 2);
+            }
+            if (np == 1) {
+                expr_free(parts[0]);
+                terms[nt++] = expr_copy((Expr*)ti);
+            } else {
+                changed = true;
+                Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), parts, np));
+                if (pzq_decide_abstracted(g) == ZERO_TEST_TRUE) expr_free(g);
+                else terms[nt++] = expr_new_function(expr_copy(Ii->data.function.head),
+                                       (Expr*[]){ g, expr_copy((Expr*)Li) }, 2);
+            }
+            free(parts);
+        }
+        if (changed)
+            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, nt));
+        else
+            for (size_t k = 0; k < nt; k++) expr_free(terms[k]);
+        free(terms);
+    }
+    free(fac); free(used);
+    return out;
+}
+
+static bool pzq_has_inert_integral(const Expr* e);
+
+/* c * (s1 + ... + sk) with some s_i holding an inert integral -> c s1 + ... +
+ * c sk (evaluated): the integrals of a Leibniz derivative arrive inside such
+ * products (a (Cos[..] + Inactive[Integrate][..])), out of the merge's reach.
+ * Only that one product is distributed, not the whole expression.  NULL when
+ * e is not such a product. */
+static Expr* pzq_distribute_inert(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL
+        || e->data.function.head->data.symbol.name != SYM_Times) return NULL;
+    size_t n = e->data.function.arg_count;
+    int at = -1;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* f = e->data.function.args[i];
+        if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+            && f->data.function.head->data.symbol.name == SYM_Plus
+            && pzq_has_inert_integral(f)) { at = (int)i; break; }
+    }
+    if (at < 0) return NULL;
+    const Expr* S = e->data.function.args[at];
+    size_t k = S->data.function.arg_count;
+    Expr** terms = (Expr**)malloc(sizeof(Expr*) * k);
+    for (size_t j = 0; j < k; j++) {
+        Expr** fs = (Expr**)malloc(sizeof(Expr*) * n);
+        for (size_t i = 0; i < n; i++)
+            fs[i] = expr_copy((int)i == at ? S->data.function.args[j] : e->data.function.args[i]);
+        terms[j] = expr_new_function(expr_new_symbol(SYM_Times), fs, n);
+        free(fs);
+    }
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, k));
+    free(terms);
+    return r;
+}
+
+/* Owned copy of e with the inert integrals of every sum merged; NULL if none. */
+static Expr* pzq_merge_inert(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** args = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = pzq_merge_inert(e->data.function.args[i]);
+        if (r && !args) {
+            args = (Expr**)malloc(sizeof(Expr*) * n);
+            for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
+        }
+        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+    }
+    Expr* cur = NULL;
+    if (args) {
+        cur = eval_and_free(expr_new_function(expr_copy(e->data.function.head), args, n));
+        free(args);
+    }
+    /* a product over a sum that holds an integral is itself a sum's worth of
+     * integral terms: distribute it (bounded: each pass removes one level) */
+    for (int pass = 0; pass < 8; pass++) {
+        const Expr* node = cur ? cur : e;
+        Expr* d = pzq_distribute_inert(node);
+        if (!d && node->type == EXPR_FUNCTION && node->data.function.head->type == EXPR_SYMBOL
+            && node->data.function.head->data.symbol.name == SYM_Plus) {
+            size_t m = node->data.function.arg_count;
+            Expr** ts = NULL;
+            for (size_t i = 0; i < m; i++) {
+                Expr* di = pzq_distribute_inert(node->data.function.args[i]);
+                if (di && !ts) {
+                    ts = (Expr**)malloc(sizeof(Expr*) * m);
+                    for (size_t j = 0; j < i; j++) ts[j] = expr_copy(node->data.function.args[j]);
+                }
+                if (ts) ts[i] = di ? di : expr_copy(node->data.function.args[i]);
+            }
+            if (ts) {
+                d = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), ts, m));
+                free(ts);
+            }
+        }
+        if (!d) break;
+        if (cur) expr_free(cur);
+        cur = d;
+    }
+    const Expr* node = cur ? cur : e;
+    if (node->type == EXPR_FUNCTION && node->data.function.head->type == EXPR_SYMBOL
+        && node->data.function.head->data.symbol.name == SYM_Plus) {
+        Expr* m = pzq_merge_plus(node);
+        if (m) { if (cur) expr_free(cur); cur = m; }
+    }
+    return cur;
+}
+
+/* Does e hold an inert integral anywhere? (the cheap gate for the merge) */
+static bool pzq_has_inert_integral(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pzq_inert_integral(e)) return true;
+    if (pzq_has_inert_integral(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pzq_has_inert_integral(e->data.function.args[i])) return true;
+    return false;
+}
+
 /* zero_test_decide on `e` with its opaque calls abstracted to fresh symbols,
  * exactly as a top-level unconditional PossibleZeroQ call does. */
 static ZeroTestResult pzq_decide_abstracted(const Expr* e) {
+    Expr* merged = pzq_has_inert_integral(e) ? pzq_merge_inert(e) : NULL;
+    if (merged) e = merged;
     PzqAtoms atoms = { NULL, NULL, 0, 0 };
     Expr* abstracted = pzq_abstract(e, &atoms);
     ZeroTestResult r = zero_test_decide(abstracted ? abstracted : e);
     if (abstracted) expr_free(abstracted);
     pzq_atoms_free(&atoms);
+    if (merged) expr_free(merged);
     return r;
 }
 
@@ -4344,6 +4584,8 @@ Expr* builtin_possible_zero_q(Expr* res) {
 
     /* Opaque calls become fresh symbols, in the expression and in the
      * assumptions alike (f[a] > 0 must still constrain the atom). */
+    Expr* merged = pzq_has_inert_integral(arg) ? pzq_merge_inert(arg) : NULL;
+    if (merged) arg = merged;
     PzqAtoms atoms = { NULL, NULL, 0, 0 };
     Expr* abstracted = pzq_abstract(arg, &atoms);
     Expr* target = abstracted ? abstracted : arg;
@@ -4363,6 +4605,7 @@ Expr* builtin_possible_zero_q(Expr* res) {
     expr_free(effective);
     if (abstracted) expr_free(abstracted);
     pzq_atoms_free(&atoms);
+    if (merged) expr_free(merged);
     return pzq_bool(r);
 }
 

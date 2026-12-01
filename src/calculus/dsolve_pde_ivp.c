@@ -44,12 +44,8 @@ static Expr* pv_assume(const DSolveProblem* P);
 
 /* ------------------------------------------------------------- conditions */
 
-typedef struct {
-    int   fixed;     /* index of the fixed variable                       */
-    Expr* at;        /* its value                                          */
-    int   order;     /* derivative order in the fixed variable             */
-    Expr* rhs;       /* the condition's value, in the free variables       */
-} PVCond;
+/* conditions: the shared DSPdeCond / ds_pde_split_conditions (dsolve_common) */
+typedef DSPdeCond PVCond;
 
 static bool pv_head_is(const Expr* e, const char* h) {
     return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
@@ -72,67 +68,6 @@ static bool pv_ufun(const Expr* e, const char* u, size_t nind, int* o) {
         o[i] = (int)d->data.function.args[i]->data.integer;
     }
     return true;
-}
-
-/* A u-funcapp in e with exactly one argument not its own variable (a point). */
-static const Expr* pv_find_point(const Expr* e, const DSolveProblem* P, int* fixed, int* o) {
-    if (!e || e->type != EXPR_FUNCTION) return NULL;
-    if (pv_ufun(e, P->fun_names[0], P->nind, o)) {
-        int nf = 0, fi = -1;
-        for (size_t i = 0; i < P->nind; i++) {
-            const Expr* a = e->data.function.args[i];
-            if (a->type == EXPR_SYMBOL && a->data.symbol.name == P->ind_names[i]) continue;
-            bool free = true;
-            for (size_t j = 0; j < P->nind; j++) free = free && ds_free_of(a, P->ind_names[j]);
-            if (!free) return NULL;
-            nf++; fi = (int)i;
-        }
-        if (nf == 1) {
-            for (size_t i = 0; i < P->nind; i++) if ((int)i != fi && o[i]) return NULL;
-            *fixed = fi;
-            return e;
-        }
-        return NULL;
-    }
-    const Expr* r = pv_find_point(e->data.function.head, P, fixed, o);
-    for (size_t i = 0; !r && i < e->data.function.arg_count; i++)
-        r = pv_find_point(e->data.function.args[i], P, fixed, o);
-    return r;
-}
-
-/* Split the equations into the PDE and its point conditions. */
-static bool pv_classify(const DSolveProblem* P, int* pde, PVCond* c, int* nc) {
-    *pde = -1; *nc = 0;
-    for (size_t e = 0; e < P->neq; e++) {
-        const Expr* R = P->eq_residuals[e];
-        int fixed, o[PV_MAX_IND];
-        const Expr* T = pv_find_point(R, P, &fixed, o);
-        if (!T) {
-            if (*pde >= 0) return false;              /* one PDE only */
-            *pde = (int)e;
-            continue;
-        }
-        if (*nc == PV_MAX_COND) return false;
-        /* R = a T + b  ->  rhs = -b/a, a free of the variables */
-        const char* s = intern_symbol("DSolve`pvT");
-        Expr* Rs = ds_subst(expr_copy((Expr*)R), expr_copy((Expr*)T), pv_sym(s));
-        Expr* a = ds_d(expr_copy(Rs), pv_sym(s));
-        Expr* b = ds_subst(expr_copy(Rs), pv_sym(s), expr_new_integer(0));
-        bool lin = ds_free_of(a, s) && !ds_is_zero(a);
-        expr_free(Rs);
-        if (!lin) { expr_free(a); expr_free(b); return false; }
-        PVCond* k = &c[(*nc)++];
-        k->fixed = fixed;
-        k->at = expr_copy(T->data.function.args[fixed]);
-        k->order = o[fixed];
-        k->rhs = ds_simplify(pv_f2(SYM_Times, expr_new_integer(-1), pv_f2(SYM_Times, b,
-                             pv_f2(SYM_Power, a, expr_new_integer(-1)))));
-    }
-    return *pde >= 0;
-}
-
-static void pv_free_conds(PVCond* c, int n) {
-    for (int i = 0; i < n; i++) { expr_free(c[i].at); expr_free(c[i].rhs); }
 }
 
 /* ---------------------------------------------------------- substitution -- */
@@ -162,8 +97,8 @@ static bool pv_nonfinite(const Expr* e) {
  * of the condition residual: body taken at fixed = at + eps, eps -> 0+. */
 static bool pv_cond_limit(const DSolveProblem* P, size_t e, const Expr* body) {
     const Expr* R = P->eq_residuals[e];
-    int fixed, o[PV_MAX_IND];
-    const Expr* T = pv_find_point(R, P, &fixed, o);
+    int fixed, o[DS_PDE_MAXIND];
+    const Expr* T = ds_pde_find_point(R, P, &fixed, o);
     if (!T) return false;
     const char* eps = intern_symbol("DSolve`pvEps");
     const char* fv = P->ind_names[fixed];
@@ -822,7 +757,7 @@ Expr* dsolve_pde_ivp_run(DSolveProblem* P) {
         return NULL;
     }
     PVCond c[PV_MAX_COND]; int nc = 0, pde = -1;
-    if (!pv_classify(P, &pde, c, &nc)) { pv_free_conds(c, nc); return NULL; }
+    if (!ds_pde_split_conditions(P, &pde, c, PV_MAX_COND, &nc)) { ds_pde_conds_free(c, nc); return NULL; }
     Expr* result = NULL;
     PVIvp I;
     if (pv_ivp(P, pde, c, nc, &I)) {
@@ -845,7 +780,7 @@ Expr* dsolve_pde_ivp_run(DSolveProblem* P) {
             else expr_free(sb);
         }
     }
-    pv_free_conds(c, nc);
+    ds_pde_conds_free(c, nc);
     return result;
 }
 

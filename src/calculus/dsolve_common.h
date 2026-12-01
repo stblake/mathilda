@@ -173,6 +173,51 @@ Expr* dsolve_extract_system_body(Expr* r, const char* fname);
  * {{u -> Function[{v1,...,vk}, body]}} (or the applied u[...] -> body form). */
 Expr* dsolve_run_pde(DSolveProblem* P, DSolveSysFn fn);
 
+/* ---- shared PDE terms (any number n = P->nind of independent variables) ----
+ * ds_pde_uapp            u[x1, ..., xn] for the problem's single unknown.
+ * ds_pde_deriv           Derivative[a1, ..., an][u][x1, ..., xn] (ord borrowed).
+ * ds_pde_dsym            the interned placeholder DSolve`pdeD<a1>_..._<an>.
+ * ds_pde_multi_indices   every alpha with 1 <= |alpha| <= maxord, highest
+ *                        order first (malloc'd count*n ints; NULL if none).
+ * ds_pde_placeholders    CONSUMES R: every D^alpha u (|alpha| <= maxord) ->
+ *                        ds_pde_dsym(alpha), then u[x1..xn] -> usym.
+ * ds_pde_order           max |alpha| over the D^alpha u terms in e. */
+Expr*       ds_pde_uapp(const DSolveProblem* P);
+Expr*       ds_pde_deriv(const char* u, const int* ord, const char* const* vars, size_t n);
+const char* ds_pde_dsym(const int* alpha, size_t n);
+int*        ds_pde_multi_indices(size_t n, int maxord, size_t* count);
+Expr*       ds_pde_placeholders(Expr* R, const DSolveProblem* P, int maxord, const char* usym);
+int         ds_pde_order(const Expr* e, const DSolveProblem* P);
+
+/* ---- PDE initial / boundary conditions ----
+ * A condition fixes exactly one variable (slot `fixed`) at a value `at` free of
+ * every variable, may differentiate only in that slot (ord[], `order` ==
+ * ord[fixed]), and is linear in its u-term: the term equals `rhs`.
+ * ds_pde_split_conditions sorts P's equations into the single PDE (*pde, an
+ * index into eq_residuals) and at most maxc conditions; false when there is not
+ * exactly one PDE, too many conditions, or a nonlinear condition (c[0..*nc)
+ * are owned either way: release with ds_pde_conds_free).  ds_pde_conds_hold
+ * checks every condition against an explicit body by ds_is_zero. */
+#define DS_PDE_MAXIND 8
+typedef struct {
+    int   fixed;                 /* index of the fixed variable                  */
+    Expr* at;                    /* its value                                    */
+    int   ord[DS_PDE_MAXIND];    /* derivative multi-index (nonzero only at fixed) */
+    int   order;                 /* == ord[fixed]                                */
+    Expr* rhs;                   /* the data, in the free variables              */
+} DSPdeCond;
+/* ds_pde_find_point: the first such u-term in e (borrowed), its fixed slot and
+ * orders (o[] has room for DS_PDE_MAXIND), or NULL. */
+const Expr* ds_pde_find_point(const Expr* e, const DSolveProblem* P, int* fixed, int* o);
+bool  ds_pde_split_conditions(const DSolveProblem* P, int* pde, DSPdeCond* c, int maxc, int* nc);
+void  ds_pde_conds_free(DSPdeCond* c, int nc);
+/* ds_arb_fn: the arbitrary function C[k][a1, ..., am] (args adopted; the
+ * pointer array is borrowed).  The explicit-answer verifier pins every arity. */
+Expr* ds_arb_fn(int k, Expr** args, size_t m);
+/* ds_pde_body_solves: u -> body makes the residual R provably zero (ds_is_zero). */
+bool  ds_pde_body_solves(const DSolveProblem* P, const Expr* R, const Expr* body);
+bool  ds_pde_conds_hold(const DSolveProblem* P, const Expr* body, const DSPdeCond* c, int nc);
+
 /* Run one first-order quasilinear PDE method whose solution is naturally
  * IMPLICIT.  `fn` returns bodies[0] carrying one of two wrapper heads (in the
  * bare u-symbol DSolve`pdeU): DSolve`PDEImplicit[phi1, phi2] for the implicit
@@ -233,6 +278,13 @@ Expr* dsolve_linear_factor_solve_inert(Expr* Pcoef, Expr* Qcoef, const char* xva
 /* Integrate[f, x] bounded to `secs` seconds and muted; on timeout / refusal the
  * quadrature is Inactive[Integrate][f, x].  f consumed. */
 Expr* ds_integrate_or_inert(Expr* f, const char* xvar, int secs);
+/* ds_inert_definite: Inactive[Integrate][g(K[1]), {K[1], 1, upper}] (g and upper
+ * consumed); the definite inert antiderivative of g in var, safe under later
+ * substitution of var or of variables g depends on.
+ * ds_quadrature: an antiderivative of g in var (g consumed) -- Integrate's
+ * closed form within `secs` CPU seconds, else ds_inert_definite(g, var, var). */
+Expr* ds_inert_definite(Expr* g, const char* var, Expr* upper);
+Expr* ds_quadrature(Expr* g, const char* var, int secs);
 /* Nesting counter of the inert solver's bounded elementary attempt (see
  * dsolve_common.c); exposed only for tc_register_unwind_counter. */
 extern int g_linfac_inert_active;

@@ -78,6 +78,18 @@ typedef enum {
     DS_SOLVABLEFORY,
     DS_SOLVABLEFORX,
     DS_PARAMQUAD,
+    /* PDE methods (a PDE problem runs only these; an ODE ignores them) */
+    DS_PDE_FIRST,
+    DS_PDE_LINEAR1 = DS_PDE_FIRST,
+    DS_PDE_QUASI,
+    DS_PDE_CLAIRAUT,
+    DS_PDE_CHARPIT,
+    DS_PDE_LINEAR2,
+    DS_PDE_IVP,
+    DS_PDE_WAVE,
+    DS_PDE_HEAT,
+    DS_PDE_SEPARATION,
+    DS_PDE_CHARACTERISTICS,
     DS_INVALID
 } DSolveMethod;
 
@@ -130,6 +142,17 @@ static DSolveMethod ds_method_from_string(const char* s) {
     if (strcmp(s, "FirstOrderPowerSeries") == 0) return DS_FOPOWERSERIES;
     if (strcmp(s, "FrobeniusSeries")     == 0) return DS_FROBENIUS;
     if (strcmp(s, "PowerSeries")         == 0) return DS_FROBENIUS;
+    /* PDE methods: the names of their pinned DSolve`<Name> builtins */
+    if (strcmp(s, "PDELinearFirstOrder")  == 0) return DS_PDE_LINEAR1;
+    if (strcmp(s, "PDEQuasilinear")       == 0) return DS_PDE_QUASI;
+    if (strcmp(s, "PDEClairaut")          == 0) return DS_PDE_CLAIRAUT;
+    if (strcmp(s, "PDECharpit")           == 0) return DS_PDE_CHARPIT;
+    if (strcmp(s, "PDELinearSecondOrder") == 0) return DS_PDE_LINEAR2;
+    if (strcmp(s, "PDEInitialValue")      == 0) return DS_PDE_IVP;
+    if (strcmp(s, "WaveDAlembert")        == 0) return DS_PDE_WAVE;
+    if (strcmp(s, "HeatKernel")           == 0) return DS_PDE_HEAT;
+    if (strcmp(s, "SeparationOfVariables") == 0) return DS_PDE_SEPARATION;
+    if (strcmp(s, "PDECharacteristics")   == 0) return DS_PDE_CHARACTERISTICS;
     return DS_INVALID;
 }
 
@@ -269,7 +292,11 @@ extern Expr** dsolve_pdeclairaut_solve(DSolveProblem* P);/* PDEClairaut (complet
 extern void dsolve_pdeclairaut_init(void);
 extern Expr** dsolve_pdecharpit_solve(DSolveProblem* P); /* PDECharpit (nonlinear complete integral) */
 extern void dsolve_pdecharpit_init(void);
+extern Expr** dsolve_pdesep_solve(DSolveProblem* P);
+extern Expr** dsolve_pde_char_n_solve(DSolveProblem* P);  /* PDECharacteristics (n variables) */
+extern void dsolve_pde_char_n_init(void);
 extern void dsolve_pdesep_init(void);  /* DSolve`SeparationOfVariables (pinned-only) */
+extern void dsolve_pde_check_init(void);  /* DSolve`PDECheck (the PDE verifier) */
 extern void dsolve_pdeclassify_init(void);  /* PDEClassify (standalone classifier) */
 extern Expr* dsolve_wave_ivp_run(DSolveProblem* P);  /* wave d'Alembert IVP (own runner) */
 extern void dsolve_wave_init(void);
@@ -420,6 +447,53 @@ static Expr* ds_generated_parameters_function(Expr* res, bool* handled) {
     return out;
 }
 
+/* The PDE cascade (method == DS_AUTOMATIC), or the one pinned PDE method a
+ * Method -> "<Name>" option names; an ODE method name on a PDE declines.  The
+ * first verified result wins. */
+static Expr* dsolve_run_pde_cascade(DSolveProblem* P, int m) {
+    bool all = m == DS_AUTOMATIC;
+    if (!all && m < DS_PDE_FIRST) return NULL;
+    Expr* result = NULL;
+    if (all || m == DS_PDE_LINEAR1)
+        result = dsolve_run_pde(P, dsolve_pde1_solve);
+    /* first-order linear in n >= 3 variables, variable coefficients, by
+     * characteristics (two variables stay with the methods below) */
+    if (!result && ((all && P->nind >= 3) || m == DS_PDE_CHARACTERISTICS))
+        result = dsolve_run_pde(P, dsolve_pde_char_n_solve);
+    /* first-order nonlinear PDEs (after the linear const-coeff method, which
+     * keeps its cleaner explicit form for the shapes it owns): quasilinear
+     * Lagrange (characteristics) BEFORE Clairaut, so an equation that is both
+     * semilinear and a degenerate (linear-f) Clairaut gets the general
+     * arbitrary-function solution rather than the 2-parameter complete
+     * integral.  A genuine (nonlinear-f) Clairaut is nonlinear in the
+     * derivatives, which quasilinear declines, so Clairaut still claims it. */
+    if (!result && (all || m == DS_PDE_QUASI))
+        result = dsolve_run_pde_implicit(P, dsolve_pdequasi_solve);
+    if (!result && (all || m == DS_PDE_CLAIRAUT))
+        result = dsolve_run_pde_implicit(P, dsolve_pdeclairaut_solve);
+    /* Charpit (fully nonlinear first order, standard forms): after the
+     * quasilinear/Clairaut methods, before the second-order factoring. */
+    if (!result && (all || m == DS_PDE_CHARPIT))
+        result = dsolve_run_pde_implicit(P, dsolve_pdecharpit_solve);
+    if (!result && (all || m == DS_PDE_LINEAR2))
+        result = dsolve_run_pde(P, dsolve_pde2_solve);
+    /* initial-value problems by an invariant family of the data (amplitude,
+     * shift, exponential polynomial): a verified closed form, ahead of the
+     * kernel/d'Alembert integrals below */
+    if (!result && (all || m == DS_PDE_IVP))
+        result = dsolve_pde_ivp_run(P);
+    /* wave d'Alembert IVP: PDE + two initial conditions; its own runner */
+    if (!result && (all || m == DS_PDE_WAVE))
+        result = dsolve_wave_ivp_run(P);
+    /* heat-kernel Cauchy IVP: PDE + one initial condition */
+    if (!result && (all || m == DS_PDE_HEAT))
+        result = dsolve_heat_run(P);
+    /* separation of variables: a single product mode, so pinned only */
+    if (!result && m == DS_PDE_SEPARATION)
+        result = dsolve_run_pde(P, dsolve_pdesep_solve);
+    return result;
+}
+
 Expr* builtin_dsolve(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count < 3) return NULL;
@@ -458,30 +532,7 @@ Expr* builtin_dsolve(Expr* res) {
     arith_warnings_mute_push();
     Expr* result = NULL;
     if (P.is_pde) {
-        result = dsolve_run_pde(&P, dsolve_pde1_solve);
-        /* first-order nonlinear PDEs (after the linear const-coeff method, which
-         * keeps its cleaner explicit form for the shapes it owns): quasilinear
-         * Lagrange (characteristics) BEFORE Clairaut, so an equation that is both
-         * semilinear and a degenerate (linear-f) Clairaut gets the general
-         * arbitrary-function solution rather than the 2-parameter complete
-         * integral.  A genuine (nonlinear-f) Clairaut is nonlinear in the
-         * derivatives, which quasilinear declines, so Clairaut still claims it. */
-        if (!result) result = dsolve_run_pde_implicit(&P, dsolve_pdequasi_solve);
-        if (!result) result = dsolve_run_pde_implicit(&P, dsolve_pdeclairaut_solve);
-        /* Charpit (fully nonlinear first order, standard forms): after the
-         * quasilinear/Clairaut methods, before the second-order factoring. */
-        if (!result) result = dsolve_run_pde_implicit(&P, dsolve_pdecharpit_solve);
-        if (!result) result = dsolve_run_pde(&P, dsolve_pde2_solve);
-        /* wave d'Alembert IVP: PDE + two initial conditions (neq==3); its own
-         * runner (multi-equation verify/assemble, not the single-equation
-         * dsolve_run_pde).  Declines anything that is not a 1-D wave IVP. */
-        /* initial-value problems by an invariant family of the data
-         * (amplitude, shift, exponential polynomial): a verified closed form,
-         * ahead of the kernel/d'Alembert integrals below */
-        if (!result) result = dsolve_pde_ivp_run(&P);
-        if (!result) result = dsolve_wave_ivp_run(&P);
-        /* heat-kernel Cauchy IVP: PDE + one initial condition (neq==2). */
-        if (!result) result = dsolve_heat_run(&P);
+        result = dsolve_run_pde_cascade(&P, (int)method);
     } else if (P.nfun > 1) {
         if (!result) result = dsolve_run_system(&P, dsolve_decouple_solve);
         if (!result) result = dsolve_run_system(&P, dsolve_triangular_solve);
@@ -1012,6 +1063,8 @@ void dsolve_init(void) {
     dsolve_pdeclairaut_init();
     dsolve_pdecharpit_init();
     dsolve_pdesep_init();
+    dsolve_pde_check_init();
+    dsolve_pde_char_n_init();
     dsolve_pdeclassify_init();
     dsolve_wave_init();
     dsolve_heat_init();
