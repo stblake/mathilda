@@ -1870,6 +1870,21 @@ static bool pmt_leaks_symbol(const Expr* r, const Expr* f, const Expr* x) {
  * tower-build failure) or a List (a certificate {"not elementary", ...} or a
  * failure tuple {"failed", ...}); an antiderivative is never a bare List.  An
  * unresolved head means the .m worker never loaded. */
+/* True when `result`, returned by the ParallelMixedTower method symbol for
+ * (f, x), is not an antiderivative: an unresolved head, $Failed, a List (a
+ * certificate or a failure tuple), a leaked internal symbol, or the worker's
+ * own call left unevaluated (its package definitions are missing). */
+static bool pmt_result_declines(const Expr* result, const Expr* f, const Expr* x) {
+    return result_is_unresolved((Expr*)result, "Integrate`ParallelMixedTower") ||
+        (result->type == EXPR_SYMBOL &&
+         result->data.symbol.name == SYM_DollarFailed) ||
+        (result->type == EXPR_FUNCTION &&
+         result->data.function.head->type == EXPR_SYMBOL &&
+         result->data.function.head->data.symbol.name == SYM_List) ||
+        pmt_leaks_symbol(result, f, x) ||
+        result_contains_head((Expr*)result, "ParallelMixed`ParallelIntegrateMixed");
+}
+
 static Expr* try_parallelmixedtower(Expr* f, Expr* x, bool cascade) {
     /* Skip pure rational functions -- BronsteinRational owns them (see above). */
     if (pmt_is_rational_structure(f)) return NULL;
@@ -1878,19 +1893,7 @@ static Expr* try_parallelmixedtower(Expr* f, Expr* x, bool cascade) {
     Expr* result = call_stage("Integrate`ParallelMixedTower", f, x);
     pmt_in_cascade = 0;         /* the builtin may have declined before consuming it */
     if (!result) return NULL;
-
-    bool decline =
-        result_is_unresolved(result, "Integrate`ParallelMixedTower") ||
-        (result->type == EXPR_SYMBOL &&
-         result->data.symbol.name == SYM_DollarFailed) ||
-        (result->type == EXPR_FUNCTION &&
-         result->data.function.head->type == EXPR_SYMBOL &&
-         result->data.function.head->data.symbol.name == SYM_List) ||
-        pmt_leaks_symbol(result, f, x) ||
-        /* the worker's own call left unevaluated (its package definitions are
-         * missing) is not an antiderivative */
-        result_contains_head(result, "ParallelMixed`ParallelIntegrateMixed");
-    if (decline) {
+    if (pmt_result_declines(result, f, x)) {
         expr_free(result);
         return NULL;
     }
@@ -2294,9 +2297,15 @@ static bool cg_param_symbol(const Expr* e, const Expr* x) {
     return strcmp(context_home(name, def), "Global`") == 0;
 }
 
+/* Radicals of rational numbers (Sqrt[2], 3^(1/3)) admitted as constants by
+ * cg_algebraic_only: only at the nested-radical stage (try_trager_nested),
+ * where Trager's constant-field pre-pass (trager/Constants.m) takes them and
+ * no earlier answer is displaced.  The early Trager stage keeps them out. */
+static bool g_cg_constants = false;
+
 /* Is e built from x, numbers, Plus/Times and Power with an integer or rational
  * exponent only (base algebraic in x), with no numeric radical (an algebraic
- * constant)?  Sets *has_rad when some Power[b, r] (r a non-integer rational)
+ * constant; g_cg_constants admits radicals of rational numbers)?  Sets *has_rad when some Power[b, r] (r a non-integer rational)
  * has a base depending on x. */
 static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
     if (!e) return false;
@@ -2323,7 +2332,9 @@ static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
         bool rat = rt_head_is(r, "Rational");
         if (!(r->type == EXPR_INTEGER || rat)) return false;
         if (rat) {
-            if (!depends_on_var(b, x)) return false;   /* algebraic constant */
+            if (!depends_on_var(b, x))                  /* algebraic constant */
+                return g_cg_constants &&
+                       (b->type == EXPR_INTEGER || b->type == EXPR_BIGINT || rt_head_is(b, "Rational"));
             *has_rad = true;
         }
         return cg_algebraic_only(b, x, has_rad);
@@ -2404,10 +2415,9 @@ static bool has_nested_x_radical(const Expr* e, const Expr* x) {
  * "Trager" unnests them (src/internal/algebraic/Unnest.m), but the stage runs
  * before DerivativeDivides, ChebychevAlgebraic and ParallelMixedTower, and on
  * the 157-case DDI nested probe it took 112 of their answers (101 in a new
- * form, 63 of them larger) for 10 new ones.  Which stage answers first is to
- * be decided by a form comparison, not by this change; until then the
- * pre-pass serves Method -> "Trager" and the Trager calls ParallelMixedTower
- * makes on its substitution images. */
+ * form, 63 of them larger) for 10 new ones.  They reach Trager later, at the
+ * nested-radical stage just before ParallelMixedTower (try_trager_nested),
+ * where only what the earlier stages left open is decided. */
 static bool cascade_gate_trager(const Expr* f, const Expr* x) {
     bool has_rad = false;
     cg_params_begin("Trager");
@@ -2503,6 +2513,66 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
     return run_cascade_decider("Integrate`Bronstein",
                                cascade_budget("$BronsteinCascadeBudget", BRONSTEIN_CASCADE_BUDGET_DEFAULT),
                                f, x, nonelem, expired);
+}
+
+/* CPU seconds ParallelMixedTower gets, beside a Trager answer at the nested
+ * stage, to offer a smaller one. */
+#define TRAGER_NESTED_PMT_PROBE 3
+
+/* Nested radicals: Trager through the shared unnesting pre-pass
+ * (src/internal/algebraic/Unnest.m), just before ParallelMixedTower.
+ *
+ * The early Trager stage keeps nested radicals out (cascade_gate_trager): the
+ * cheap stages after it (DerivativeDivides, ChebychevAlgebraic) close the
+ * simple chains in their own forms.  What reaches this point they left open,
+ * and ParallelMixedTower is the only method left that tries it.  On the
+ * 157-case DDI nested probe (v0.6944) the two compare as follows on the 34
+ * integrands the cascade gave to ParallelMixedTower: both answer every one,
+ * Trager in 0.06-1.6 s against 0.1-18 s, the smaller in 20 -- and the larger
+ * in 14, up to 4x (Sqrt[1 + Sqrt[1 + x^2]]: 262 leaves against 66).  On 18
+ * more, ParallelMixedTower times out at 30 s or declines and Trager answers in
+ * under 5 s.
+ *
+ * So Trager runs first, under the usual Trager budget; when it answers,
+ * ParallelMixedTower gets TRAGER_NESTED_PMT_PROBE CPU seconds and the smaller
+ * verified antiderivative (LeafCount) is returned.  A certificate from Trager
+ * is a proof for the integrand (the unnesting substitutions are rational
+ * changes of variable; Unnest.m, "Certificates") and sets *nonelem, which ends
+ * the elementary stages.  When Trager declines or runs out of budget nothing
+ * changes: ParallelMixedTower runs next as before. */
+static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem) {
+    bool has_rad = false;
+    cg_params_begin("Trager");
+    if (!has_nested_x_radical(f, x)) return NULL;
+    g_cg_constants = true;
+    bool in_class = cg_algebraic_only(f, x, &has_rad);
+    g_cg_constants = false;
+    if (!in_class || !has_rad) return NULL;
+    Expr* rt = run_cascade_decider("Integrate`Trager",
+                                   cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
+                                   f, x, nonelem, NULL);
+    if (!rt) return NULL;
+
+    /* ParallelMixedTower's offer, under a short CPU budget */
+    if (pmt_is_rational_structure(f) || pmt_has_foreign_kernel(f, x)) return rt;
+    Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+        expr_new_function(expr_new_symbol("Integrate`ParallelMixedTower"),
+                          (Expr*[]){ expr_copy(f), expr_copy(x) }, 2),
+        expr_new_integer(TRAGER_NESTED_PMT_PROBE),
+        expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
+    pmt_in_cascade = 1;         /* consumed by builtin_integrate_pmt: backstop budgets */
+    Expr* rp = evaluate(call);
+    pmt_in_cascade = 0;
+    expr_free(call);
+    if (!rp) return rt;
+    if ((rp->type == EXPR_SYMBOL && rp->data.symbol.name == intern_symbol(CASCADE_BUDGET_EXPIRED)) ||
+        pmt_result_declines(rp, f, x) ||
+        leaf_count_internal(rp, true) >= leaf_count_internal(rt, true)) {
+        expr_free(rp);
+        return rt;
+    }
+    expr_free(rt);
+    return rp;
 }
 
 /* A decision procedure whose budget ran out, resumed with no budget.
@@ -3937,6 +4007,7 @@ typedef enum {
     IP_WEIERSTRASS, IP_DERIVDIVIDES, IP_RISCHTRANS, IP_CRCTABLE, IP_GRTABLE, IP_POLYLOG,
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
+    IP_TRAGERNESTED,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -3948,7 +4019,7 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "14 CRCTable", "20 GRTable", "14b PolyLogLadder", "14c Holonomic", "14d BesselHypergeometric", "15 LogByParts",
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
-    "17b Trager/Bronstein resumed"
+    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)"
 };
 static long   g_ip_entries = 0;   /* cascade passes over one integrand */
 static double g_ip_secs[IP_NSTAGES];
@@ -5312,6 +5383,12 @@ static Expr* builtin_integrate_body(Expr* res) {
              * Also skipped when g_integrate_no_special is raised (a speculative
              * sub-integral of LogByParts): a reduction that does not close at a
              * cheap stage must decline promptly, not grind the tower. */
+            /* Nested radicals the stages above left open: Trager through the
+             * unnesting pre-pass, ParallelMixedTower offered a short budget to
+             * beat its answer (try_trager_nested).  A certificate ends the
+             * elementary stages below. */
+            if (!g_integrate_no_special && !cascade_nonelem)
+                IP_STAGE(IP_TRAGERNESTED, try_trager_nested(effective_f, x, &cascade_nonelem));
             if (!g_integrate_no_special && !cascade_nonelem && !has_pseudoelliptic_radical(effective_f, x))
                 IP_STAGE(IP_PMT,      try_parallelmixedtower(effective_f, x, true));
             /* Goursat pseudo-elliptic (and cube-/fourth-root) reductions to

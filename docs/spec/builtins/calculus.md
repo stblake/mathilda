@@ -4563,9 +4563,10 @@ rational, so an elementary `F` would give the elementary `F o phi`), and the cha
 is an isomorphism of differential fields. `Integrate[Sqrt[1 + x Sqrt[x]], x, Method ->
 "Trager"]` is `Integrate::nonelem`; `Sqrt[x + Sqrt[x^2 + 1]]` gives
 `(-3 Sqrt[x + Sqrt[1 + x^2]] + (x + Sqrt[1 + x^2])^(5/2))/(3 (x + Sqrt[1 + x^2]))`, the answer
-in `w = x + Sqrt[1 + x^2]` read back literally. The Automatic cascade's
-Trager stage does not take nested radicals yet (it runs before DerivativeDivides and would
-change their answers' form); they are left to the later stages.
+in `w = x + Sqrt[1 + x^2]` read back literally. In the Automatic cascade nested radicals
+skip the early Trager stage (it runs before DerivativeDivides and would change their
+answers' form) and reach Trager at the nested-radical stage "16a", just before
+ParallelMixedTower (see "Trager and Bronstein in the Automatic cascade" below).
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental
@@ -5196,6 +5197,24 @@ the general search stages (the early Risch probe, `Linearity`, `Weierstrass`,
   kernel of x (Shape A), or, since v0.6529, a radical of x together with any
   `Log`/`Exp` kernel of x, in either nesting (Shape B: `Log[x] Sqrt[1 + x^3]`,
   `E^(x Sqrt[x^3 + 1])/x`).
+
+**Nested radicals (stage "16a", v0.6945).** A radical inside another radical's base
+fails the Trager gate above, so the cheap stages (`DerivativeDivides`,
+`ChebychevAlgebraic`) keep closing the simple chains (`Sqrt[x + Sqrt[x]]`) in their own
+forms. What they leave open reaches a second Trager stage, just before
+ParallelMixedTower, through the unnesting pre-pass (`src/internal/algebraic/Unnest.m`).
+Its gate is the Trager gate with the nesting allowed and radicals of rational numbers
+(`Sqrt[2]`, `2^(1/3)`) admitted as constants. When Trager answers, ParallelMixedTower
+gets 3 CPU seconds, and the smaller verified antiderivative (`LeafCount`) is returned.
+When Trager declines or its budget expires, ParallelMixedTower runs as before. A Trager
+certificate is a proof for the integrand and ends the elementary stages, as at "08b".
+
+| Input | Before | Now |
+|---|---|---|
+| `Integrate[Sqrt[2 x^2 + Sqrt[4 x^4 + 3]], x]` | unevaluated | 169 leaves, 0.35 s |
+| `Integrate[(Sqrt[2] x^3 - Sqrt[2 x^6 - 1])^(1/3), x]` | ParallelMixedTower grinds past 30 s | 3.9 s |
+| `Integrate[1/(-2 x + Sqrt[4 x^2 + 3 x + 5])^(3/4), x]` | ParallelMixedTower grinds past 30 s | 0.2 s |
+| `Integrate[Sqrt[1 + Sqrt[1 + x^2]], x]` | ParallelMixedTower, 66 leaves | the same 66 leaves (Trager's form: 262) |
 
 **Budgets.** `$TragerCascadeBudget` and `$BronsteinCascadeBudget` hold the
 CPU-time budget in seconds (default 10 each; `Infinity` removes it). The budget

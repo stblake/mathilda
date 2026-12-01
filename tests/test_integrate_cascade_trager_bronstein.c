@@ -229,6 +229,29 @@ static void test_special_answers(void) {
     BR_EQ("Integrate[E^(-1/Log[x])/(x Log[x]^(3/2)), x]", "-Sqrt[Pi] Erf[1/Sqrt[Log[x]]]");
 }
 
+/* The nested-radical stage (try_trager_nested, just before ParallelMixedTower):
+ * Trager through the unnesting pre-pass on what the earlier stages left open,
+ * ParallelMixedTower offered a short budget to beat its answer.  The early
+ * Trager stage still keeps nested radicals out. */
+static void test_nested_stage(void) {
+    BR_FALSE("Integrate`CascadeGateQ[\"Trager\", Sqrt[2 x^2 + Sqrt[4 x^4 + 3]], x]");
+    /* unevaluated before the stage (a conic in x^2 under a square root) */
+    BR_ANTIDERIV("Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]", "Automatic");
+    BR_ANTIDERIV("1/((4 x^4 + 3) Sqrt[Sqrt[4 x^4 + 3] - 2 x^2])", "Automatic");
+    /* a radical constant beside the nested radical (Trager's constant field):
+       ParallelMixedTower ground for 30 s and more on it */
+    BR_TRUE("TimeConstrained[With[{f = (Sqrt[2] x^3 - Sqrt[2 x^6 - 1])^(1/3)}, With[{F = Integrate[f, x]}, "
+            "FreeQ[F, Integrate] && PossibleZeroQ[D[F, x] - f]]], 60, False]");
+    /* ParallelMixedTower's smaller answer is kept: 66 leaves, against 262 for
+       Trager's own form of the same antiderivative */
+    BR_TRUE("LeafCount[Integrate[Sqrt[1 + Sqrt[1 + x^2]], x]] <= 66");
+    /* the earlier stages keep their answers: DerivativeDivides closes this one */
+    BR_EQ("Integrate[1/Sqrt[x + Sqrt[x]], x]",
+          "2 (Sqrt[Sqrt[x] + x] - 1/2 Log[1 + 2 Sqrt[x] + 2 Sqrt[Sqrt[x] + x]])");
+    /* a certificate after unnesting: (x + Sqrt[x])^(1/3) is not elementary */
+    BR_EQ("Check[Integrate[(x + Sqrt[x])^(1/3), x], \"msg\"]", "\"msg\"");
+}
+
 int main(void) {
     br_init();
     test_gates();
@@ -239,6 +262,7 @@ int main(void) {
     test_cascade_parameters();
     test_budgets();
     test_special_answers();
+    test_nested_stage();
     BR_DONE("integrate_cascade_trager_bronstein_tests");
     return 0;
 }
