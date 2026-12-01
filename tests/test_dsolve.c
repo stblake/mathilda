@@ -1912,10 +1912,16 @@ static void t_pde_quasilinear(void) {
     /* pinned builtin solves a constant-coefficient linear PDE too (a superset). */
     check_true("With[{uc = (u[x,y] /. DSolve`PDEQuasilinear[D[u[x,y],x] + 2 D[u[x,y],y] == 0, "
                "u, {x,y}][[1]]) /. C[1][z_] :> Cos[z]}, PossibleZeroQ[D[uc,x] + 2 D[uc,y]]]");
-    /* declines a scalar ODE and a genuinely quasilinear non-conservation form. */
+    /* declines a scalar ODE */
     check_form("Head[DSolve`PDEQuasilinear[y'[x] == y[x], y, x]]", "DSolve`PDEQuasilinear");
-    check_form("Head[DSolve`PDEQuasilinear[u[x,y] D[u[x,y],x] + D[u[x,y],y] == u[x,y], u, {x,y}]]",
-               "DSolve`PDEQuasilinear");
+    /* a genuinely quasilinear non-conservation form (R != 0, once declined) is
+     * solved by Lagrange's method since v0.6951: an implicit relation that
+     * satisfies the PDE by implicit differentiation (C[1] pinned to #^2) */
+    check_true("Module[{rel, Psi}, "
+               "rel = DSolve`PDEQuasilinear[u[x,y] D[u[x,y],x] + D[u[x,y],y] == u[x,y], u, {x,y}][[1,1]]"
+               " /. C[1] -> (#^2 &); "
+               "Psi = (rel[[1]] - rel[[2]]) /. u[x,y] -> U; "
+               "PossibleZeroQ[Together[(U (-D[Psi,x]/D[Psi,U]) + (-D[Psi,y]/D[Psi,U]) - U) /. U -> u[x,y]]]]");
 }
 
 /* ---- M6: PDE Clairaut — complete integral + singular envelope ---- */

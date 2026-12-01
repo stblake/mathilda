@@ -82,6 +82,12 @@ W0 was 376 PASS.
 first integrals for coupled characteristic systems, and from `Inverse` of
 rational-function matrices, which unblocked the linear-system cascade.
 
+**After W2 (v0.6951):** 760 verified (PASS 757, PASS-IMPLICIT 3), FAIL 0. Chapter
+6.3 has 126 (from 99), 6.4 has 122 (from 99), 6.5 has 100 (from 63) and 6.2 has 143.
+The gain comes from inert quadratures along the characteristic, from choosing the
+`Solve` root that is an invariant, from following the ODE's explicit curve, and from
+Lagrange's method for the general quasilinear class.
+
 ### 1.3 Wrong answers the corpus found on day one
 
 The PDE gate tracks FAIL separately and drives it to 0 (§3). The first run found

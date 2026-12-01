@@ -1070,6 +1070,22 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
                 expr_free(payload);
                 return true;
             }
+            /* g(x)^p with a SYMBOLIC var-free exponent p (not a number):
+             * g(x) == rhs^(1/p), principal branch, with Solve::ifun -- as the
+             * reference answers Solve[x^p == y, x] with {{x -> y^(1/p)}}.
+             * Marked pow_n = -1; numeric exponents keep their own paths
+             * (integers peel_power_n, rationals the radical solver). */
+            bool numeric_exp = exp_->type == EXPR_INTEGER || exp_->type == EXPR_BIGINT
+                            || exp_->type == EXPR_REAL || head_is(exp_, SYM_Rational)
+                            || head_is(exp_, SYM_Complex);
+            if (!numeric_exp) {
+                out->g = expr_copy(base);
+                out->new_rhs = eval_and_free(mk_pow(new_rhs, mk_pow(expr_copy(exp_), mk_int(-1))));
+                out->head = SYM_Power;
+                out->pow_n = -1;
+                expr_free(payload);
+                return true;
+            }
         }
         /* Power[b, g(x)] with var-free base b -- promote to the Exp
          * peel.  When b == E we report g(x) directly (canonical
@@ -1814,6 +1830,17 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
         return lw;
     }
     expr_free(residual);
+
+    /* Power with a symbolic exponent: g == rhs^(1/p), principal branch. */
+    if (iso.head == SYM_Power && iso.pow_n == -1) {
+        emit_ifun(ctx);
+        Expr* inner = mk_fn2("Equal", iso.g, iso.new_rhs);   /* consumes both */
+        ctx->depth++;
+        Expr* sols = solve_inner_equation(inner, var, ctx);
+        ctx->depth--;
+        expr_free(inner);
+        return sols;
+    }
 
     /* Power-with-integer-exponent path. */
     if (iso.head == SYM_Power && iso.pow_n >= 2) {

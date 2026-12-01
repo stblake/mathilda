@@ -39,6 +39,7 @@
 #include "../common.h"        /* head_is */
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 int ds_poly_first_integrals(Expr* const* a, const char* const* vars, size_t n, int deg,
                             int secs, Expr** out, int maxout);
@@ -303,6 +304,68 @@ static bool chn_triangular(Expr* const* a, const DSolveProblem* P, size_t k) {
     return true;
 }
 
+/* The parameter x_k of the characteristics: a nonzero constant coefficient,
+ * else one in its own variable only, else any nonzero one; -1 if all vanish.
+ * *nz counts the nonzero coefficients. */
+static int chn_pick_param(Expr* const* a, const DSolveProblem* P, int* nz) {
+    size_t n = P->nind;
+    int k = -1, own = -1, any = -1;
+    *nz = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (ds_is_zero(a[i])) continue;
+        (*nz)++;
+        if (any < 0) any = (int)i;
+        bool cst = !chn_has_vars(a[i], P);
+        if (cst && k < 0) k = (int)i;
+        if (own < 0) {
+            bool o = true;
+            for (size_t j = 0; j < n && o; j++)
+                if (j != i && ds_contains(a[i], P->ind_names[j])) o = false;
+            if (o) own = (int)i;
+        }
+    }
+    return k >= 0 ? k : (own >= 0 ? own : any);
+}
+
+/* The n - 1 functionally independent invariants of the vector field
+ * a_1 d/dx_1 + ... + a_n d/dx_n (a, vars borrowed) -- the first integrals of
+ * its characteristic system, by the same two sources as the PDE method below.
+ * Used for Lagrange's quasilinear method, where the field lives on (x, y, u).
+ * Returns the count (n - 1) with xi[] filled (owned), or 0. */
+int ds_char_invariants(Expr* const* a, const char* const* vars, size_t n, Expr** xi) {
+    if (n < 2 || n > DS_PDE_MAXIND) return 0;
+    DSolveProblem Q;
+    memset(&Q, 0, sizeof Q);
+    Q.nind = n;
+    Q.ind_names = (const char**)vars;
+    int nz = 0;
+    int k = chn_pick_param(a, &Q, &nz);
+    if (k < 0 || nz < 2) return 0;
+    size_t m = n - 1;
+    const char* cs[DS_PDE_MAXIND];
+    for (size_t i = 0; i < m; i++) {
+        char buf[48];
+        snprintf(buf, sizeof buf, "DSolve`chc%zu", i + 1);
+        cs[i] = intern_symbol(buf);
+    }
+    bool tri = chn_triangular(a, &Q, (size_t)k);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        bool use_ints = (attempt == 0) != tri;
+        for (size_t i = 0; i < m; i++) xi[i] = NULL;
+        if (use_ints) {
+            if (chn_poly_ints(a, &Q, m, xi)) return (int)m;
+        } else {
+            Expr* X[DS_PDE_MAXIND] = { NULL };
+            bool ok = chn_cascade_curves(&Q, a, n, k, m, vars[k], cs, X, xi);
+            chn_free_arr(X, n);
+            if (ok) return (int)m;
+            chn_free_arr(xi, m);
+        }
+    }
+    for (size_t i = 0; i < m; i++) xi[i] = NULL;
+    return 0;
+}
+
 Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
     if (!P->is_pde || P->nfun != 1 || P->neq != 1) return NULL;
     size_t n = P->nind;
@@ -334,26 +397,8 @@ Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
         f = mul(expr_new_integer(-1), R0);
     }
     expr_free(R);
-    /* the parameter: a nonzero constant coefficient, else one in its own
-     * variable only, else any nonzero one */
     int k = -1, nz = 0;
-    if (ok) {
-        int own = -1, any = -1;
-        for (size_t i = 0; i < n; i++) {
-            if (ds_is_zero(a[i])) continue;
-            nz++;
-            if (any < 0) any = (int)i;
-            bool cst = !chn_has_vars(a[i], P);
-            if (cst && k < 0) k = (int)i;
-            if (own < 0) {
-                bool o = true;
-                for (size_t j = 0; j < n && o; j++)
-                    if (j != i && ds_contains(a[i], P->ind_names[j])) o = false;
-                if (o) own = (int)i;
-            }
-        }
-        if (k < 0) k = own >= 0 ? own : any;
-    }
+    if (ok) k = chn_pick_param(a, P, &nz);
     /* at least two derivatives: one alone is an ODE in that variable */
     if (!ok || k < 0 || nz < 2) {
         for (size_t i = 0; i < n; i++) expr_free(a[i]);

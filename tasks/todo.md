@@ -914,8 +914,11 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
   - [ ] W1c partial integrals: reduce the system by the r < n-1 integrals found, then the
         cascade on the rest; coupled + inhomogeneous (curves from quadratic integrals
         need Sqrt branches: b c (y - z) w_x + ... == x + y + z declines after 5.8 s)
-  - [ ] W2 two-variable variable-coefficient / quasilinear (Riccati characteristics:
-        pde-434 solves in ~10 s through the ODE cascade -- over the 8 s record budget)
+  - [x] W2 two-variable quasilinear (v0.6951): inert quadratures, invariant root choice,
+        explicit curves, Lagrange's method for u in P, Q with R != 0 and R nonlinear in u
+  - [ ] W2 leftovers: Riccati characteristics (pde-434 solves in ~10 s through the ODE
+        cascade -- over the 8 s record budget); pde-566 (characteristic ODE ~5.6 s of its
+        6 s budget) and pde-652 (~5 s) are load-sensitive and time out on a busy machine
   - [ ] W3 first-order Cauchy problems
   - [ ] pre-existing (identical at v0.6948): DSolve`PDEInitialValue on Piecewise wave data
         (pde-388, pde-390) prints $RecursionLimit::reclim before declining; d'Alembert then

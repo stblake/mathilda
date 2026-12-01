@@ -197,6 +197,13 @@ Attempts to solve an equation or system of equations for one or more variables.
   inverse-function specialist's outermost peel succeeds but the inner
   equation is unsolvable and the peel was over `var` itself, Solve returns
   `{{var -> InverseFunction[head][rhs]}}` under `Solve::ifun`.
+- **A power with a symbolic exponent** (v0.6951): `g(x)^p == r` with `p` free of
+  `x` and not a number is solved as `g(x) == r^(1/p)` on the principal branch,
+  under `Solve::ifun`, as the reference does:
+  - `Solve[x^p == y, x]` is `{{x -> y^(1/p)}}`;
+  - `Solve[(x + c)^p == y, x]` is `{{x -> -c + y^(1/p)}}`.
+  These stayed unevaluated before. Numeric exponents keep their own paths: all
+  roots for an integer, the radical solver for a rational.
 - **Approximate-number input**: if the equation contains any inexact numeric
   leaf (`Real` / MPFR), it is force-rationalised via the shared preprocessor
   in `src/common.c` before dispatch (so `1.5` becomes `3/2`, `N[Pi]` becomes

@@ -199,6 +199,10 @@ int         ds_pde_order(const Expr* e, const DSolveProblem* P);
  * are owned either way: release with ds_pde_conds_free).  ds_pde_conds_hold
  * checks every condition against an explicit body by ds_is_zero. */
 #define DS_PDE_MAXIND 8
+
+/* The n - 1 invariants of the vector field sum a_k d/dx_k (dsolve_pde_char_n.c):
+ * the ODE system cascade or polynomial first integrals.  Count or 0; xi owned. */
+int ds_char_invariants(Expr* const* a, const char* const* vars, size_t n, Expr** xi);
 typedef struct {
     int   fixed;                 /* index of the fixed variable                  */
     Expr* at;                    /* its value                                    */
