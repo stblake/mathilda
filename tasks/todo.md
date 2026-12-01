@@ -1,3 +1,16 @@
+# Nested radicals in Integrate (2026-12-01)
+
+- [x] v0.6939 the pseudo-elliptic cascade gate examines the outermost radicals only
+- [x] v0.6940-41 Method -> "Trager" unnests (src/internal/algebraic/Unnest.m): 0 -> 141 of the 157-case probe
+- [x] v0.6945 nested-radical Trager stage "16a" before ParallelMixedTower: Automatic 123 -> 141, 0 lost
+- [ ] the 16 still undecided: a minimal-polynomial classifier (denest when P(x, y) factors; swap the variable when the
+      curve is quadratic in x or x^k) -- nested_13 i-v, nested_17 ii/iv, nested_19 vi/viii, nested_11 i/ii,
+      euler_6 iii-n3; inverse_function_2 iii/iv and chebychev_2 i/ii are general curves (W9)
+- [ ] nested_14 iii: Automatic's answer grew 188 -> 306 leaves at v0.6945 (ParallelMixedSpecial answered later before);
+      include that stage in the 16a smaller-answer race, or a presentation pass
+- [ ] integrate_symmetry_tests fails at v0.6944 and v0.6945 (independent of the nested work):
+      "Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] leaks 8 bytes over 4 evaluations"
+
 # Simplify testbed, benchmark 267: ranked classes (2026-11-30)
 
 `Simplify[D[F, x] - f]` over every answer in benchmarks 256-266 (37 690 cases). Baseline
