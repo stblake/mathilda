@@ -15,8 +15,9 @@
  *        d == 2 : quadratic formula
  *        d == 3 : Cardano
  *        d == 4 : Ferrari (depressed quartic + resolvent cubic)
- *        d >= 5 : binomial fast-path a x^n + b only; otherwise leave the
- *                 Root untouched.
+ *        d >= 5 : binomial fast-path a x^n + b; otherwise FactorList and
+ *                 solve each factor (with multiplicity) when every factor
+ *                 is solvable; otherwise leave the Root untouched.
  *      Each path produces ALL d radical roots as a freshly-owned Expr**.
  *   4. Select the k-th root in Mathilda's canonical Root ordering by
  *      computing N[Root[poly, k]] at machine precision (via
@@ -25,6 +26,11 @@
  *      When numeric evaluation is unavailable (the polynomial has
  *      parametric coefficients), fall back to the natural per-formula
  *      order with k - 1 as the index.
+ *
+ * RootSum: ToRadicals[RootSum[p, f]] expands to the sum of f over the roots
+ * of p (with multiplicity), each root Root[p, k] evaluated and then written in
+ * radicals as above.  When any root has no radical form the RootSum is left
+ * untouched -- never expanded partially.
  *
  * Threading: the top-level walker is a structural recurrence that
  * reconstructs every EXPR_FUNCTION node it visits, so a Root buried
@@ -49,6 +55,7 @@
 #include "expr.h"
 #include "numeric.h"
 #include "poly/poly.h"
+#include "root.h"
 #include "root_numeric.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -596,6 +603,9 @@ static int pick_closest_root(Expr** roots, size_t n,
  * owned Expr** of length *nroots_out and a positive int degree.  On
  * unsupported shapes (degree >= 5 non-binomial) returns NULL.  Caller
  * still owns `poly`, `xvar`, and the returned root array on success. */
+static Expr** solve_radical_roots_factored(Expr* poly, Expr* xvar, int d,
+                                           size_t* nroots_out);   /* fwd */
+
 static Expr** solve_radical_roots(Expr* poly, Expr* xvar, int d,
                                   size_t* nroots_out) {
     if (d == 1) {
@@ -648,7 +658,7 @@ static Expr** solve_radical_roots(Expr* poly, Expr* xvar, int d,
         expr_free(a); expr_free(b); expr_free(c); expr_free(dd); expr_free(ee);
         return out;
     }
-    /* d >= 5: binomial fast path only. */
+    /* d >= 5: binomial fast path, then a product of solvable factors. */
     {
         Expr *aa, *bb;
         int64_t nn;
@@ -658,7 +668,52 @@ static Expr** solve_radical_roots(Expr* poly, Expr* xvar, int d,
             return out;
         }
     }
-    return NULL;
+    return solve_radical_roots_factored(poly, xvar, d, nroots_out);
+}
+
+/* d >= 5, not binomial: a reducible or non-squarefree poly whose factors are
+ * each solvable, e.g. (x - 1)^2 (x^3 + 2), whose Root objects (and the RootSum
+ * over them) do not reduce by themselves.  FactorList over Q; every factor of
+ * positive degree must have radical roots (else NULL), each root repeated by
+ * its multiplicity so the result has exactly d entries, as the per-degree
+ * formulas do.  An irreducible poly (one factor of degree d) is not
+ * re-entered. */
+static Expr** solve_radical_roots_factored(Expr* poly, Expr* xvar, int d,
+                                           size_t* nroots_out) {
+    Expr* fl = eval_and_free(mk_fn1("FactorList", expr_copy(poly)));
+    if (!head_is(fl, SYM_List)) { expr_free(fl); return NULL; }
+    Expr** out = (Expr**)malloc(sizeof(Expr*) * (size_t)d);
+    size_t n = 0;
+    bool ok = true;
+    for (size_t i = 0; ok && i < fl->data.function.arg_count; i++) {
+        Expr* pr = fl->data.function.args[i];
+        if (!head_is(pr, SYM_List) || pr->data.function.arg_count != 2
+            || pr->data.function.args[1]->type != EXPR_INTEGER
+            || pr->data.function.args[1]->data.integer < 1) { ok = false; break; }
+        Expr* f = pr->data.function.args[0];
+        int64_t m = pr->data.function.args[1]->data.integer;
+        int fd = get_degree_poly(f, xvar);
+        if (fd < 1) continue;                      /* constant content */
+        if (fd >= d || n + (size_t)(fd * m) > (size_t)d) { ok = false; break; }
+        size_t fn = 0;
+        Expr** fr = solve_radical_roots(f, xvar, fd, &fn);
+        if (!fr || fn != (size_t)fd) {
+            if (fr) { for (size_t j = 0; j < fn; j++) expr_free(fr[j]); free(fr); }
+            ok = false; break;
+        }
+        for (int64_t r = 0; r < m; r++)
+            for (size_t j = 0; j < fn; j++)
+                out[n++] = (r + 1 == m) ? fr[j] : expr_copy(fr[j]);
+        free(fr);
+    }
+    expr_free(fl);
+    if (!ok || n != (size_t)d) {
+        for (size_t j = 0; j < n; j++) expr_free(out[j]);
+        free(out);
+        return NULL;
+    }
+    *nroots_out = n;
+    return out;
 }
 
 /* Try to convert one Root[Function[..], k] node into its radical form.
@@ -757,22 +812,74 @@ static Expr* convert_root_to_radical(const Expr* root_expr) {
  * nodes that fail to convert are deep-copied verbatim.  This is what
  * gives ToRadicals its threading semantics: a Root inside List, Equal,
  * Less, And, Or, Rule, ... is processed identically to one at the top
- * level. */
-static Expr* radicals_walk(const Expr* e) {
+ * level.  When `failed` is non-NULL it is set to true if any Root node
+ * could not be converted (the RootSum expansion needs every root). */
+static Expr* radicals_walk(const Expr* e, bool* failed);
+
+/* rootsum_expand_over_roots_map callback: Root[Function[p], k] in radicals,
+ * or NULL when that root has no radical form.  The Root is evaluated first so
+ * its own canonicalisation applies -- a rational root, a repeated root of a
+ * non-squarefree p, or a root of a lower-degree factor of a reducible p comes
+ * back as a number or as a Root of that factor, which may be solvable when p
+ * as a whole is not. */
+static Expr* radicals_of_rootsum_root(const Expr* root, void* ctx) {
+    (void)ctx;
+    Expr* r = evaluate((Expr*)root);
+    bool failed = false;
+    Expr* out = radicals_walk(r, &failed);
+    expr_free(r);
+    if (failed) { expr_free(out); return NULL; }
+    return out;
+}
+
+/* ToRadicals[RootSum[p, f]]: the explicit sum of f over the roots of p
+ * (counted with multiplicity, as RootSum and its numeric expansion count
+ * them), each root written in radicals.  NULL -- leave the RootSum as it is
+ * -- when any root has no radical form: the sum is never expanded partially. */
+static Expr* radicals_rootsum(const Expr* e) {
+    /* RootSum[p, f] with a non-Function body f (a symbol, a Composition, ...)
+     * sums f[r]: give the expansion the slot form f[#1] &. */
+    const Expr* body = e->data.function.args[1];
+    Expr* rs = NULL;
+    if (!head_is(body, SYM_Function)) {
+        Expr* slot = mk_fn1("Slot", mk_int(1));
+        Expr* app = expr_new_function(expr_copy((Expr*)body), &slot, 1);
+        rs = mk_fn2("RootSum", expr_copy(e->data.function.args[0]),
+                    mk_fn1("Function", app));
+        e = rs;
+    }
+    Expr* expanded = rootsum_expand_over_roots_map(e, radicals_of_rootsum_root, NULL);
+    expr_free(rs);
+    if (!expanded) return NULL;
+    /* The body may carry Root or RootSum objects of its own; convert those
+     * as ToRadicals would anywhere else. */
+    Expr* out = radicals_walk(expanded, NULL);
+    expr_free(expanded);
+    return out;
+}
+
+static Expr* radicals_walk(const Expr* e, bool* failed) {
     if (!e) return NULL;
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
 
     if (head_is(e, SYM_Root)) {
         Expr* converted = convert_root_to_radical(e);
         if (converted) return converted;
+        if (failed) *failed = true;
+        return expr_copy((Expr*)e);
+    }
+    if (head_is(e, SYM_RootSum) && e->data.function.arg_count == 2) {
+        Expr* expanded = radicals_rootsum(e);
+        if (expanded) return expanded;
+        if (failed) *failed = true;
         return expr_copy((Expr*)e);
     }
 
     size_t n = e->data.function.arg_count;
-    Expr* head = radicals_walk(e->data.function.head);
+    Expr* head = radicals_walk(e->data.function.head, failed);
     Expr** args = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) {
-        args[i] = radicals_walk(e->data.function.args[i]);
+        args[i] = radicals_walk(e->data.function.args[i], failed);
     }
     Expr* out = expr_new_function(head, args, n);
     free(args);
@@ -782,7 +889,7 @@ static Expr* radicals_walk(const Expr* e) {
 Expr* builtin_to_radicals(Expr* res) {
     if (res->type != EXPR_FUNCTION
         || res->data.function.arg_count != 1) return NULL;
-    Expr* walked = radicals_walk(res->data.function.args[0]);
+    Expr* walked = radicals_walk(res->data.function.args[0], NULL);
     return eval_and_free(walked);
 }
 

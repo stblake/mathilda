@@ -41,4 +41,12 @@ Expr* root_make_rootsum(Expr* bvar, Expr* poly, Expr* body);
  * Caller owns the result. */
 Expr* rootsum_expand_over_roots(const Expr* rs);
 
+/* As rootsum_expand_over_roots, but each Root[Function[p], k] is replaced by
+ * map(root, ctx) (freshly owned) before substitution; a NULL from map abandons
+ * the expansion and the function returns NULL.  map == NULL is the plain
+ * expansion.  Used by ToRadicals (radicals.c). */
+Expr* rootsum_expand_over_roots_map(const Expr* rs,
+                                    Expr* (*map)(const Expr* root, void* ctx),
+                                    void* ctx);
+
 #endif

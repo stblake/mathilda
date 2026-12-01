@@ -8,6 +8,10 @@
  * polynomials a x^n + b of any degree are also handled.  Other Root
  * objects of degree >= 5 are left untouched.
  *
+ * A RootSum[p, f] whose roots all have radical forms is expanded into the
+ * explicit sum of f over them (roots counted with multiplicity); otherwise it
+ * is left as it is.
+ *
  * ToRadicals walks its argument recursively, so List, Equal, Less,
  * And, Or, ... arguments thread automatically: every Root[..] node
  * anywhere in the tree is attempted independently.

@@ -12,6 +12,13 @@
  *   - idempotency: ToRadicals[ToRadicals[expr]] == ToRadicals[expr]
  *   - arity guard: ToRadicals[] / ToRadicals[a, b] stay unevaluated
  *   - residual sanity: every emitted radical r satisfies p[r] == 0
+ *   - RootSum: expanded over radical roots (Goursat antiderivative, degree 4,
+ *     binomial quintic, multiplicities, non-Function body, nesting); left
+ *     whole when any root has no radical form
+ *   - reducible / non-squarefree Root polynomials of degree >= 5 solved
+ *     factor by factor; Root of a reducible quartic not collapsed to a
+ *     nearby rational root; the rational root's index decided exactly
+ *     (clustered roots 7e-14 apart, a repeated rational root)
  *
  * Run binary directly: ./radicals_tests
  * (per MEMORY.md note: ctest is not configured in tests/CMakeLists.txt). */
@@ -347,6 +354,115 @@ static void test_cubic_plus_quintic_binomial(void) {
                 "N[Root[Function[#^5 - 2], 3], 25])] < 1.*^-15");
 }
 
+
+/* ------------------------------------------------------------------ */
+/* RootSum expansion                                                   */
+/* ------------------------------------------------------------------ */
+
+static void test_rootsum_goursat(void) {
+    /* The GeneralisedGoursat antiderivative of 1/((x+1)(3x^2+1)^(1/3)) is a
+     * RootSum over t^3 + 1/2; ToRadicals writes it as three Logs whose
+     * derivative is the integrand. */
+    mute_stderr_once();
+    check_true("Module[{a = RootSum[1/2 + #1^3 &, 1/3 Log[(1 + 3 x^2)^(1/3)/(-1 + x) - #1] #1^2 &], r},"
+               " r = ToRadicals[a];"
+               " FreeQ[r, RootSum] && Count[r, _Log, Infinity] == 3 &&"
+               " PossibleZeroQ[D[r, x] - 1/((x + 1) (3 x^2 + 1)^(1/3))] &&"
+               " Max[Table[Abs[N[(a - r) /. x -> v]], {v, {0.3, 2.1, -0.4 + 0.7 I}}]] < 1.*^-12]");
+}
+
+static void test_rootsum_quartic(void) {
+    check_true("Module[{a = RootSum[#^4 + # + 1 &, Log[x - #] # &], r}, r = ToRadicals[a];"
+               " Head[r] === Plus && Length[r] == 4 && FreeQ[r, Root | RootSum] &&"
+               " Max[Table[Abs[N[(a - r) /. x -> v]], {v, {0.3, 2.1, -0.4 + 0.7 I}}]] < 1.*^-12]");
+}
+
+static void test_rootsum_binomial_quintic(void) {
+    check_true("Module[{a = RootSum[#^5 - 3 &, Log[x - #] &], r}, r = ToRadicals[a];"
+               " Length[r] == 5 && FreeQ[r, Root | RootSum] &&"
+               " Max[Table[Abs[N[(a - r) /. x -> v]], {v, {0.3, -2.1}}]] < 1.*^-12]");
+}
+
+static void test_rootsum_unsolvable_left_whole(void) {
+    /* An unsolvable quintic, alone or as a factor: never expanded partially. */
+    mute_stderr_once();
+    check_true("ToRadicals[RootSum[#^5 - # - 1 &, Log[x - #] # &]] === "
+               "RootSum[#^5 - # - 1 &, Log[x - #] # &]");
+    check_true("ToRadicals[RootSum[(#^2 - 2) (#^5 - # - 1) &, Log[x - #] &]] === "
+               "RootSum[(#^2 - 2) (#^5 - # - 1) &, Log[x - #] &]");
+}
+
+static void test_rootsum_multiplicity(void) {
+    /* Roots counted with multiplicity, as N[RootSum] counts them. */
+    check_eq("ToRadicals[RootSum[(#^2 - 2)^2 &, f]]",
+             "Plus[Times[2, f[Times[-1, Power[2, Rational[1, 2]]]]], "
+             "Times[2, f[Power[2, Rational[1, 2]]]]]");
+    check_true("Module[{r = ToRadicals[RootSum[(# - 1)^2 (#^3 + 2) &, f[#] &]]},"
+               " Length[r] == 4 && MemberQ[r, 2 f[1]] && FreeQ[r, Root | RootSum]]");
+    check_true("Abs[N[ToRadicals[RootSum[(# - 1)^2 (#^3 + 2) &, #^2 + c &]] /. c -> 1/3] - 11/3] < 1.*^-12");
+}
+
+static void test_rootsum_named_and_parametric(void) {
+    check_eq("ToRadicals[RootSum[Function[t, t^2 - 3], Function[t, g[t]]]]",
+             "Plus[g[Times[-1, Power[3, Rational[1, 2]]]], g[Power[3, Rational[1, 2]]]]");
+    check_eq("ToRadicals[RootSum[#^2 + a # + b &, f[#] &]]",
+             "Plus[f[Times[Rational[1, 2], Plus[Times[-1, a], Times[-1, Power[Plus[Power[a, 2], "
+             "Times[-4, b]], Rational[1, 2]]]]]], f[Times[Rational[1, 2], Plus[Times[-1, a], "
+             "Power[Plus[Power[a, 2], Times[-4, b]], Rational[1, 2]]]]]]");
+}
+
+static void test_rootsum_nested(void) {
+    /* ToRadicals reaches a RootSum anywhere in the expression. */
+    mute_stderr_once();
+    check_eq("ToRadicals[{RootSum[#^5 - # - 1 &, f], y == 2 + RootSum[#^2 - 3 &, g[#] &]}]",
+             "List[RootSum[Function[Plus[Power[Slot[1], 5], Times[-1, Slot[1]], -1]], f], "
+             "Equal[y, Plus[2, g[Times[-1, Power[3, Rational[1, 2]]]], g[Power[3, Rational[1, 2]]]]]]");
+}
+
+static void test_reducible_root_degree6(void) {
+    /* (x^3 - 1)(x^3 - 2): solved factor by factor; Root[.., 2] is 2^(1/3). */
+    check_true("Abs[N[ToRadicals[Root[#^6 - 3 #^3 + 2 &, 2]]] - 2^(1/3)] < 1.*^-14");
+    check_true("FreeQ[ToRadicals[Root[(# - 1)^2 (#^3 + 2) &, 1]], Root] && "
+               "Abs[N[ToRadicals[Root[(# - 1)^2 (#^3 + 2) &, 1]]] + 2^(1/3)] < 1.*^-14");
+}
+
+static void test_root_reducible_quartic_not_rational(void) {
+    /* Root[#^4 - 3 #^2 + 2 &, 1] is -Sqrt[2]; it used to round to the
+     * nearby rational root -1. */
+    check_true("Abs[N[Root[#^4 - 3 #^2 + 2 &, 1]] + Sqrt[2]] < 1.*^-14");
+    check_eq("ToRadicals[Root[#^4 - 3 #^2 + 2 &, 1]]", "Times[-1, Power[2, Rational[1, 2]]]");
+    check_eq("Root[#^4 - 3 #^2 + 2 &, 2]", "-1");
+    check_eq("ToRadicals[Table[Root[(#^2 - 1) (#^2 - 2) &, k], {k, 4}]]",
+             "List[Times[-1, Power[2, Rational[1, 2]]], -1, 1, Power[2, Rational[1, 2]]]");
+}
+
+static void test_root_rational_index_exact_clustered(void) {
+    /* p = (100 t - 1) g, g = t^11 - 2 (100 t - 1)^2 has two real roots
+     * 7.07e-14 either side of 1/100.  A machine value cannot tell the three
+     * apart; the exact index count accepts 1/100 for k = 2 only. */
+    mute_stderr_once();
+    check_eq("Root[(100 # - 1) (#^11 - 2 (100 # - 1)^2) &, 2]", "Rational[1, 100]");
+    check_true("!MatchQ[Root[(100 # - 1) (#^11 - 2 (100 # - 1)^2) &, 1], _Rational] && "
+               "!MatchQ[Root[(100 # - 1) (#^11 - 2 (100 # - 1)^2) &, 3], _Rational]");
+    check_true("Abs[N[Root[(100 # - 1) (#^11 - 2 (100 # - 1)^2) &, 1], 50] - "
+               "N[Root[#^11 - 2 (100 # - 1)^2 &, 1], 50]] < 10^-45");
+    check_true("Abs[N[Root[(100 # - 1) (#^11 - 2 (100 # - 1)^2) &, 3], 50] - "
+               "N[Root[#^11 - 2 (100 # - 1)^2 &, 2], 50]] < 10^-45");
+    check_true("N[Root[#^11 - 2 (100 # - 1)^2 &, 1], 50] < 1/100 < "
+               "N[Root[#^11 - 2 (100 # - 1)^2 &, 2], 50]");
+}
+
+static void test_root_repeated_rational(void) {
+    /* (t - 2)^2 (t^3 - 3): 3^(1/3) = 1.442 < 2, so the real roots in order
+     * are 3^(1/3), 2, 2. */
+    check_true("!MatchQ[Root[(# - 2)^2 (#^3 - 3) &, 1], _Integer] && "
+               "Abs[N[Root[(# - 2)^2 (#^3 - 3) &, 1], 50] - 3^(1/3)] < 10^-45");
+    check_eq("Root[(# - 2)^2 (#^3 - 3) &, 2]", "2");
+    check_eq("Root[(# - 2)^2 (#^3 - 3) &, 3]", "2");
+    check_true("Abs[N[Root[(# - 2)^2 (#^3 - 3) &, 4], 50] - "
+               "N[Root[#^3 - 3 &, 2], 50]] < 10^-45");
+}
+
 /* ------------------------------------------------------------------ */
 
 int main(void) {
@@ -393,6 +509,18 @@ int main(void) {
     TEST(test_attributes_protected);
 
     TEST(test_cubic_plus_quintic_binomial);
+
+    TEST(test_rootsum_goursat);
+    TEST(test_rootsum_quartic);
+    TEST(test_rootsum_binomial_quintic);
+    TEST(test_rootsum_unsolvable_left_whole);
+    TEST(test_rootsum_multiplicity);
+    TEST(test_rootsum_named_and_parametric);
+    TEST(test_rootsum_nested);
+    TEST(test_reducible_root_degree6);
+    TEST(test_root_reducible_quartic_not_rational);
+    TEST(test_root_rational_index_exact_clustered);
+    TEST(test_root_repeated_rational);
 
     printf("All ToRadicals tests passed!\n");
     return 0;

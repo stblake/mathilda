@@ -1925,7 +1925,7 @@ Out[4]= {{b -> a}}
 
 ## Root
 
-**Audit wave 4.** A linear or quadratic polynomial with rational coefficients gives the root in radicals (`Root[#^2 - 2 &, 1]` is `-Sqrt[2]`, `Root[#^2 + 1 &, 1]` is `-I`), and a rational root of an integer polynomial is that rational (`Root[#^3 - 8 &, 1]` is 2); other roots stay Root objects.
+**Audit wave 4.** A linear or quadratic polynomial with rational coefficients gives the root in radicals (`Root[#^2 - 2 &, 1]` is `-Sqrt[2]`, `Root[#^2 + 1 &, 1]` is `-I`), and a rational root of an integer polynomial is that rational (`Root[#^3 - 8 &, 1]` is 2); other roots stay Root objects. The machine value only selects the candidate rational q; q is accepted only when it is an exact root and exactly the k-th one: #(real roots < q) < k <= #(real roots <= q), with multiplicity. The count is exact: the polynomial is factored over Z, and the real roots of each other factor are isolated with arb and compared with q, raising the precision until every comparison is decided (declined at 16384 bits). Before this check, rounding could land on a different, nearby rational root (`Root[#^4 - 3 #^2 + 2 &, 1]`, which is `-Sqrt[2]`, was returned as `-1`).
 
 
 
@@ -2112,9 +2112,21 @@ closed-form radical expressions.
 - Binomial Root objects `Root[Function[a #^n + b], k]` are reduced to
   radicals for any degree `n`, using the principal `n`-th root multiplied
   by `(-1)^(2 (k-1) / n)`.
+- A reducible or non-squarefree polynomial of degree ≥ 5 is factored over
+  the rationals and solved factor by factor, each root repeated by its
+  multiplicity: `ToRadicals[Root[(# - 1)^2 (#^3 + 2) &, 1]]` is `-2^(1/3)`.
+  The conversion succeeds only when every factor is solvable.
 - Other Root objects of degree ≥ 5 are returned unchanged — the system
-  makes no attempt at decomposition or solvable-Galois detection (cf.
+  makes no attempt at solvable-Galois detection (cf.
   The reference's note "ToRadicals cannot find them").
+- **RootSum.** `ToRadicals[RootSum[p, f]]` expands to the explicit sum of `f`
+  over the roots of `p`, counted with multiplicity as `RootSum` and
+  `N[RootSum[...]]` count them. Each root is `Root[p, k]` (evaluated, so a
+  rational root or a root of a lower-degree factor is reduced first), written in
+  radicals as above. When any root has no radical form, the `RootSum` is left
+  unchanged; it is never expanded partially. A body that is not a `Function`
+  (`RootSum[p, f]` with a symbol `f`) is applied as `f[r]`. A `RootSum` inside a
+  larger expression is reached by the same recursive walk as `Root`.
 - The k-th radical root is selected to agree with `N[Root[poly, k]]`'s
   canonical ordering (real-first ascending, complex by `Re` / `|Im|` /
   negative-`Im` first) — each formula's natural emission order is
@@ -2149,6 +2161,12 @@ Out[5]= Root[#1^5 - #1 - 1 &, 1]
 
 In[6]:= ToRadicals[Root[Function[#^2 - 2], 2] < 3]      (* threading *)
 Out[6]= True
+
+In[7]:= ToRadicals[RootSum[1/2 + #^3 &, 1/3 Log[(1 + 3 x^2)^(1/3)/(-1 + x) - #] #^2 &]]
+Out[7]= 1/3 (-1/2)^(2/3) Log[-(-1/2)^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)] + Log[1/2^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)]/(3 2^(2/3)) - ((-1)^(1/3) Log[(-1)^(2/3)/2^(1/3) + (1 + 3 x^2)^(1/3)/(-1 + x)])/(3 2^(2/3))
+
+In[8]:= ToRadicals[RootSum[#^5 - # - 1 &, Log[x - #] &]]   (* not solvable *)
+Out[8]= RootSum[#1^5 - #1 - 1 &, Log[x - #1] &]
 ```
 
 ## CountRoots

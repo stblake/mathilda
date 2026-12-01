@@ -37,6 +37,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef USE_FLINT
+#include <gmp.h>
+#include <flint/flint.h>
+#include <flint/fmpz.h>
+#include <flint/fmpq.h>
+#include <flint/fmpz_poly.h>
+#include <flint/fmpz_poly_factor.h>
+#include <flint/arb.h>
+#include <flint/acb.h>
+#include <flint/arb_fmpz_poly.h>
+#endif
+
 static Expr* rootsum_radical_field_form(const Expr* q);
 
 /* Held builtin: the evaluator already left the call unevaluated by the time
@@ -54,6 +66,64 @@ static bool root_only_variable(const Expr* body, const Expr* t) {
     if (v) expr_free(v);
     return ok;
 }
+
+#ifdef USE_FLINT
+/* Is the rational q (an exact root of the integer polynomial p) the k-th root
+ * of p in Root's order -- the real roots ascending, counted with
+ * multiplicity, before every non-real root?  Decided exactly:
+ *     below(q) < k <= below(q) + mult(q)
+ * with below(q) the number of real roots strictly below q, with multiplicity.
+ * p is factored over Z; mult(q) is the exponent of the linear factor
+ * vanishing at q, and each other irreducible factor f (squarefree, q not a
+ * root of it) has its roots isolated by arb_fmpz_poly_complex_roots -- real
+ * roots come with an exactly zero imaginary part -- and each real root ball
+ * compared with q, raising the precision until every comparison is decided.
+ * Returns 1 (q is Root[p, k]), 0 (it is not) or -1 (undecided at the
+ * 16384-bit cap: the caller must not accept q). */
+static int root_rational_index_exact(const fmpz_poly_t p, const fmpq_t q, int64_t k) {
+    fmpz_poly_factor_t fac;
+    fmpz_poly_factor_init(fac);
+    fmpz_poly_factor(fac, p);
+    int64_t below = 0, mult = 0;
+    int verdict = 1;
+    fmpz_t v; fmpz_init(v);
+    for (slong i = 0; i < fac->num && verdict == 1; i++) {
+        const fmpz_poly_struct* f = fac->p + i;
+        int64_t e = (int64_t)fac->exp[i];
+        slong d = fmpz_poly_degree(f);
+        if (d < 1) continue;
+        if (d == 1) {
+            /* a t + b vanishes at qn/qd iff a qn + b qd == 0 */
+            fmpz_mul(v, f->coeffs + 1, fmpq_numref(q));
+            fmpz_addmul(v, f->coeffs + 0, fmpq_denref(q));
+            if (fmpz_is_zero(v)) { mult += e; continue; }
+        }
+        acb_ptr roots = _acb_vec_init(d);
+        arb_t qb; arb_init(qb);
+        int64_t n_below = -1;
+        for (slong prec = 128; prec <= 16384 && n_below < 0; prec *= 2) {
+            arb_fmpz_poly_complex_roots(roots, f, 0, prec);
+            arb_set_fmpq(qb, q, prec + 32);
+            int64_t cnt = 0;
+            bool decided = true;
+            for (slong j = 0; j < d && decided; j++) {
+                if (!arb_is_zero(acb_imagref(roots + j))) continue;   /* non-real */
+                if (arb_lt(acb_realref(roots + j), qb)) cnt++;
+                else if (!arb_gt(acb_realref(roots + j), qb)) decided = false;
+            }
+            if (decided) n_below = cnt;
+        }
+        arb_clear(qb);
+        _acb_vec_clear(roots, d);
+        if (n_below < 0) verdict = -1;
+        else below += e * n_below;
+    }
+    fmpz_clear(v);
+    fmpz_poly_factor_clear(fac);
+    if (verdict < 0) return -1;
+    return (mult >= 1 && below < k && k <= below + mult) ? 1 : 0;
+}
+#endif
 
 static Expr* builtin_root(Expr* res) {
     /* Transcendental form Root[{f, x0}]: certify that f has a unique simple
@@ -181,19 +251,23 @@ static Expr* builtin_root(Expr* res) {
         /* Degree 3 and up, integer coefficients: a root that is rational is
          * that rational number (Root[#^3 - 8 &, 1] is 2).  A rational root
          * p/q of an integer polynomial has q | lc, so the candidate is the
-         * machine value of the indexed root scaled by lc and rounded; it is
-         * accepted only when it is an exact root (the polynomial vanishes
-         * there identically) -- the numeric value only selects it. */
+         * machine value of the indexed root scaled by lc and rounded.  The
+         * numeric value only SELECTS it; it is accepted only when it is an
+         * exact root (the polynomial vanishes there identically) AND exactly
+         * the k-th root (root_rational_index_exact): a rounding can land on a
+         * different, nearby rational root -- Root[#^4 - 3 #^2 + 2 &, 1] is
+         * -Sqrt[2] = -1.414, and rounding gave the root -1, once returned. */
         if (lc && deg && deg->type == EXPR_INTEGER && deg->data.integer >= 3 &&
             deg->data.integer <= 64 && lc->type == EXPR_INTEGER && lc->data.integer != 0 &&
             res->data.function.arg_count == 2 &&
             res->data.function.args[1]->type == EXPR_INTEGER) {
+            int64_t dg = deg->data.integer;
+            Expr** cs = (Expr**)calloc((size_t)dg + 1, sizeof(Expr*));
             bool ints = true;
-            for (int64_t j = 0; j <= deg->data.integer && ints; j++) {
-                Expr* cj = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
-                               (Expr*[]){ expr_copy(body), expr_copy(t), expr_new_integer(j) }, 3));
-                ints = cj && expr_is_integer_like(cj);
-                if (cj) expr_free(cj);
+            for (int64_t j = 0; j <= dg && ints; j++) {
+                cs[j] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+                            (Expr*[]){ expr_copy(body), expr_copy(t), expr_new_integer(j) }, 3));
+                ints = cs[j] && expr_is_integer_like(cs[j]);
             }
             Expr* out = NULL;
             if (ints) {
@@ -210,12 +284,38 @@ static Expr* builtin_root(Expr* res) {
                     Expr* at = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(body), expr_new_function(expr_new_symbol(SYM_Rule),
                                        (Expr*[]){ expr_copy(t), expr_copy(r) }, 2) }, 2));
-                    if (at && at->type == EXPR_INTEGER && at->data.integer == 0) out = r;
+                    bool is_root = at && at->type == EXPR_INTEGER && at->data.integer == 0;
+                    bool indexed = false;
+                    if (is_root) {
+#ifdef USE_FLINT
+                        fmpz_poly_t fp; fmpz_poly_init(fp);
+                        fmpz_t c; fmpz_init(c);
+                        for (int64_t j = 0; j <= dg; j++) {
+                            if (cs[j]->type == EXPR_BIGINT) fmpz_set_mpz(c, cs[j]->data.bigint);
+                            else fmpz_set_si(c, (slong)cs[j]->data.integer);
+                            fmpz_poly_set_coeff_fmpz(fp, (slong)j, c);
+                        }
+                        fmpq_t q; fmpq_init(q);
+                        fmpz_set_si(fmpq_numref(q), (slong)num);
+                        fmpz_set_si(fmpq_denref(q), (slong)L);
+                        fmpq_canonicalise(q);
+                        indexed = root_rational_index_exact(fp, q,
+                                      res->data.function.args[1]->data.integer) == 1;
+                        fmpq_clear(q); fmpz_clear(c); fmpz_poly_clear(fp);
+#else
+                        /* No exact isolation without FLINT: accept only a
+                         * candidate the machine value pins tightly. */
+                        indexed = fabs(L * v->data.real - num) <= 1e-9 * fmax(1.0, fabs(num));
+#endif
+                    }
+                    if (is_root && indexed) out = r;
                     else expr_free(r);
                     if (at) expr_free(at);
                 }
                 if (v) expr_free(v);
             }
+            for (int64_t j = 0; j <= dg; j++) if (cs[j]) expr_free(cs[j]);
+            free(cs);
             if (out) {
                 expr_free(lc); expr_free(deg); expr_free(body); expr_free(t);
                 return out;
@@ -1382,6 +1482,18 @@ Expr* root_make_rootsum(Expr* bvar, Expr* poly, Expr* body) {
  * evaluate (docs/notes/MATHILDA_DIVERGENCES.md A12, numeric path).  Caller owns the
  * result. */
 Expr* rootsum_expand_over_roots(const Expr* rs) {
+    return rootsum_expand_over_roots_map(rs, NULL, NULL);
+}
+
+/* rootsum_expand_over_roots with each Root[Function[p], k] passed through
+ * `map` (when non-NULL) before it is substituted into the body.  `map` borrows
+ * the Root and returns a freshly owned replacement, or NULL to abandon the
+ * whole expansion (this function then returns NULL: the sum is expanded over
+ * every root or not at all).  ToRadicals uses it to write each root in
+ * radicals. */
+Expr* rootsum_expand_over_roots_map(const Expr* rs,
+                                    Expr* (*map)(const Expr* root, void* ctx),
+                                    void* ctx) {
     if (!rs || rs->type != EXPR_FUNCTION
         || rs->data.function.head->type != EXPR_SYMBOL
         || rs->data.function.head->data.symbol.name != SYM_RootSum
@@ -1405,6 +1517,17 @@ Expr* rootsum_expand_over_roots(const Expr* rs) {
             (Expr*[]){ expr_copy(poly) }, 1);
         Expr* rootk = expr_new_function(expr_new_symbol(SYM_Root),
             (Expr*[]){ fn, expr_new_integer(k) }, 2);
+        if (map) {
+            Expr* mapped = map(rootk, ctx);
+            expr_free(rootk);
+            if (!mapped) {
+                for (int j = 0; j < k - 1; j++) expr_free(terms[j]);
+                free(terms);
+                expr_free(poly); if (body) expr_free(body);
+                return NULL;
+            }
+            rootk = mapped;
+        }
         terms[k - 1] = body ? subst_slot1(body, rootk)
                             : subst_symbol(rs->data.function.args[1]->data.function.args[1],
                                            bv->data.symbol.name, rootk);
