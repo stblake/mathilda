@@ -119,10 +119,15 @@ void test_tez_small_cases_fast(void) {
 /* ---- FP1: trig-log canonicalization ---- */
 
 void test_fp1_log_reciprocal_squared(void) {
-    assert_eval_eq("Simplify[Log[Sec[x]^2] + Log[Cos[x]^2]]", "0", 0);
-    assert_eval_eq("Simplify[Log[Csc[x]^2] + Log[Sin[x]^2]]", "0", 0);
-    assert_eval_eq("Simplify[1/2 Log[1 + Tan[x]^2] + 1/2 Log[Cos[x]^2]]", "0", 0);
-    assert_eval_eq("Simplify[1/2 Log[1 + Cot[x]^2] + 1/2 Log[Sin[x]^2]]", "0", 0);
+    /* Log[1/w] = -Log[w] with w = Cos[x]^2 or Sin[x]^2 holds for real x only:
+     * at x = Pi/2 + I, Cos[x]^2 < 0 and the first sum is 2 Pi I.  So each
+     * identity is 0 for real x and stays as it is without assumptions. */
+    assert_eval_eq("Simplify[Log[Sec[x]^2] + Log[Cos[x]^2], Element[x, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[Log[Csc[x]^2] + Log[Sin[x]^2], Element[x, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[1/2 Log[1 + Tan[x]^2] + 1/2 Log[Cos[x]^2], Element[x, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[1/2 Log[1 + Cot[x]^2] + 1/2 Log[Sin[x]^2], Element[x, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[Log[Sec[x]^2] + Log[Cos[x]^2]] === 0", "False", 0);
+    assert_eval_eq("Simplify[1/2 Log[1 + Cot[x]^2] + 1/2 Log[Sin[x]^2]] === 0", "False", 0);
 }
 
 void test_fp1_no_regression(void) {

@@ -143,6 +143,26 @@ void test_simp_log_pythagorean_conjugates(void) {
                    "Log[Sec[x] - Tan[x]] + Log[Sec[x] + Tan[x]]", 0);
 }
 
+void test_simp_log_reciprocal_square_needs_real_argument(void) {
+    /* Log[Sec[u]^2] = -Log[Cos[u]^2] is Log[1/w] = -Log[w], false where
+     * w = Cos[u]^2 is a negative real: on Re u = Pi/2 + k Pi with Im u != 0
+     * (at u = Pi/2 + I the sum below is 2 Pi I).  It was applied
+     * unconditionally and made the sum 0; it now needs u provably real. */
+    assert_eval_eq("Simplify[Log[Sec[u]^2] + Log[Cos[u]^2]] === 0", "False", 0);
+    assert_eval_eq("Chop[N[Log[Sec[u]^2] + Log[Cos[u]^2] /. u -> Pi/2 + I] - 2 Pi I]",
+                   "0", 0);
+    assert_eval_eq("Simplify[Log[Sech[u]^2] + Log[Cosh[u]^2]] === 0", "False", 0);
+    /* ... and every rule still fires for a real argument. */
+    assert_eval_eq("Simplify[Log[Sec[u]^2] + Log[Cos[u]^2], Element[u, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[Log[Csc[u]^2] + Log[Sin[u]^2], u > 0]", "0", 0);
+    assert_eval_eq("Simplify[Log[1 + Cot[u]^2] + Log[Sin[u]^2], u > 0]", "0", 0);
+    assert_eval_eq("Simplify[Log[Sech[u]^2] + Log[Cosh[u]^2], Element[u, Reals]]", "0", 0);
+    assert_eval_eq("Simplify[Log[1 - Tanh[u]^2] + Log[Cosh[u]^2], u > 0]", "0", 0);
+    assert_eval_eq("Simplify[Log[-1 + Coth[u]^2] + Log[Sinh[u]^2], u > 0]", "0", 0);
+    assert_eval_eq("Simplify[Log[1 + Tan[u]^2]/2 + Log[Cos[u]], -Pi/2 < u < Pi/2]", "0", 0);
+    assert_eval_eq("Simplify[Log[Sec[2]^2] + Log[Cos[2]^2]]", "0", 0);
+}
+
 /* ---- Regression guards: confirm we don't over-expand ---- */
 
 void test_simp_log_single_log_unchanged(void) {
@@ -185,6 +205,7 @@ int main(void) {
 
     TEST(test_simp_log_trig_complement);
     TEST(test_simp_log_pythagorean_conjugates);
+    TEST(test_simp_log_reciprocal_square_needs_real_argument);
 
     TEST(test_simp_log_single_log_unchanged);
     TEST(test_simp_log_log_one_zero);

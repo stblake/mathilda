@@ -9,6 +9,8 @@ and `$SimplifyDebug` tune or trace the search.
 ## Simplify
 
 
+**Logs of reciprocal squares need a real argument** (v0.6948). `Log[Sec[u]^2] -> -Log[Cos[u]^2]` and its seven siblings (`Csc`, `1 + Tan^2`, `1 + Cot^2`, `Sech`, `Csch`, `1 - Tanh^2`, `-1 + Coth^2`) are `Log[1/w] = -Log[w]`, which fails where `w` is a negative real: on `Re u = Pi/2 + k Pi` for `Cos[u]^2`. They are applied only when `u` is provably real. `Simplify[Log[Sec[u]^2] + Log[Cos[u]^2]]` stays as it is (the sum is `2 Pi I` at `u = Pi/2 + I`; it used to be `0`), and is `0` under `Element[u, Reals]`, `u > 0` or `-Pi/2 < u < Pi/2`.
+
 **Audit wave 6.** The inexact round trip keeps the base of `E^u` for a non-numeric `u`: `Simplify[E^(0.5 x) c]` is `c E^(0.5 x)` (it was `2.71828^(0.5 x) c`).
 
 **Audit wave 4.** A relation the assumptions settle is decided as Refine decides it (`Simplify[x > 0, x > 1]` is True); `Re`, `Im`, `Conjugate`, `Abs` and `Sign` get the structural assumption rewrites (`Simplify[Abs[x]^2, x in Reals]` is `x^2`); a pure Boolean expression in at most 8 atoms is minimised by its truth table (`Simplify[(a && b) || (a && !b)]` is a).

@@ -591,43 +591,129 @@ Expr* transform_pythag_canon(const Expr* e) {
 }
 
 /* Trig-log canonicalization: rewrite a logarithm of a reciprocal-squared /
- * Pythagorean trig form into the Cos/Sin base.  Each rule is an UNCONDITIONAL
- * real identity (both sides are the log of a positive quantity wherever
- * defined), so it is safe with no positivity assumption:
- *     Log[Sec[u]^2]     = -Log[Cos[u]^2]      Log[1 + Tan[u]^2] = -Log[Cos[u]^2]
- *     Log[Csc[u]^2]     = -Log[Sin[u]^2]      Log[1 + Cot[u]^2] = -Log[Sin[u]^2]
- * plus the hyperbolic analogues (Sech^2 = 1 - Tanh^2 = 1/Cosh^2, etc.).
+ * Pythagorean trig form into the Cos/Sin base:
+ *     Log[Sec[u]^2]     -> -Log[Cos[u]^2]      Log[1 + Tan[u]^2]  -> -Log[Cos[u]^2]
+ *     Log[Csc[u]^2]     -> -Log[Sin[u]^2]      Log[1 + Cot[u]^2]  -> -Log[Sin[u]^2]
+ *     Log[Sech[u]^2]    -> -Log[Cosh[u]^2]     Log[1 - Tanh[u]^2] -> -Log[Cosh[u]^2]
+ *     Log[Csch[u]^2]    -> -Log[Sinh[u]^2]     Log[-1 + Coth[u]^2] -> -Log[Sinh[u]^2]
  *
- * Normalizing Sec/Csc/1+Tan^2/... under a Log into the Cos/Sin base lets the
- * log-fusion pass (simp_log Pass B) cancel it against a sibling Log[Cos^2] /
- * Log[Sin^2] — e.g. `1/2 Log[1+Tan[u]^2] + Log[Cos[u]]` collapses once the
- * first term is in the Cos base.  The stronger single-power collapse
- * `-Log[Cos[u]^2] -> -2 Log[Cos[u]]` (giving `1/2 Log[1+Tan^2] -> -Log[Cos]`)
- * is only valid on the principal branch (Cos[u] > 0) and is left to the
- * assumption-aware Log rules; the squared forms here stay branch-safe. */
-static Expr* transform_trig_log_canon_impl(const Expr* e) {
-    static Expr* rules = NULL;
-    if (!rules) {
-        rules = parse_expression(
-            "{ Log[Sec[u_]^2]      :> -Log[Cos[u]^2], "
-            "  Log[Csc[u_]^2]      :> -Log[Sin[u]^2], "
-            "  Log[1 + Tan[u_]^2]  :> -Log[Cos[u]^2], "
-            "  Log[1 + Cot[u_]^2]  :> -Log[Sin[u]^2], "
-            "  Log[Sech[u_]^2]     :> -Log[Cosh[u]^2], "
-            "  Log[Csch[u_]^2]     :> -Log[Sinh[u]^2], "
-            "  Log[1 - Tanh[u_]^2] :> -Log[Cosh[u]^2], "
-            "  Log[-1 + Coth[u_]^2] :> -Log[Sinh[u]^2] }");
-    }
-    if (!rules) return NULL;
-    /* Fast-skip: no Log, or no reciprocal/tangent trig head to normalize. */
-    if (!contains_log(e)) return expr_copy((Expr*)e);
+ * Each is Log[1/w] = -Log[w] with w = Cos[u]^2, Sin[u]^2, Cosh[u]^2 or
+ * Sinh[u]^2.  That identity fails exactly where w is a negative real: there
+ * Log[1/w] = -Log[w] + 2 Pi I.  For complex u this happens on whole lines --
+ * Cos[u]^2 < 0 on Re u = Pi/2 + k Pi (Im u != 0), Cosh[u]^2 < 0 on
+ * Im u = Pi/2 + k Pi (Re u != 0), and likewise for Sin and Sinh -- so the rule
+ * is applied only when u is PROVABLY REAL under the assumptions (prov_re),
+ * where w >= 0.  Without that, Simplify[Log[Sec[u]^2] + Log[Cos[u]^2]] was 0
+ * although the expression is 2 Pi I at u = Pi/2 + I.
+ *
+ * Normalizing into the Cos/Sin base lets the log-fusion pass (simp_log
+ * Pass B) cancel against a sibling Log[Cos^2] / Log[Sin^2], e.g.
+ * `1/2 Log[1+Tan[u]^2] + Log[Cos[u]]` for real u.  The stronger collapse
+ * `-Log[Cos[u]^2] -> -2 Log[Cos[u]]` needs Cos[u] > 0 and is left to the
+ * assumption-aware Log rules. */
 
-    Expr* args[2] = { expr_copy((Expr*)e), expr_copy(rules) };
-    Expr* call = expr_new_function(expr_new_symbol(SYM_ReplaceRepeated), args, 2);
-    return eval_and_free(call);
+/* The assumption context of the transform's caller; the memo wrapper passes
+ * only the expression.  Set and restored around each call, so a nested
+ * Simplify (which pushes its own memo) sees its own context. */
+static const AssumeCtx* g_trig_log_ctx = NULL;
+
+static bool tlc_is_head(const Expr* e, const char* head, size_t nargs) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head &&
+           e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == head &&
+           e->data.function.arg_count == nargs;
 }
 
-Expr* transform_trig_log_canon(const Expr* e) {
-    return simp_memo_wrap(e, "$TrigLogCanon", transform_trig_log_canon_impl);
+/* f[u]^2 with f the given head: return u (borrowed), else NULL. */
+static const Expr* tlc_square_of(const Expr* e, const char* f) {
+    if (!tlc_is_head(e, SYM_Power, 2)) return NULL;
+    const Expr* ex = e->data.function.args[1];
+    if (!(ex->type == EXPR_INTEGER && ex->data.integer == 2)) return NULL;
+    const Expr* b = e->data.function.args[0];
+    return tlc_is_head(b, f, 1) ? b->data.function.args[0] : NULL;
+}
+
+/* c + f[u]^2 (c = 1 or -1), or 1 - f[u]^2 when minus: return u, else NULL. */
+static const Expr* tlc_shifted_square(const Expr* e, long c, const char* f,
+                                      bool minus) {
+    if (!tlc_is_head(e, SYM_Plus, 2)) return NULL;
+    const Expr* k = e->data.function.args[0];
+    const Expr* t = e->data.function.args[1];
+    if (!(k->type == EXPR_INTEGER && k->data.integer == c)) return NULL;
+    if (!minus) return tlc_square_of(t, f);
+    if (!tlc_is_head(t, SYM_Times, 2)) return NULL;
+    const Expr* m1 = t->data.function.args[0];
+    if (!(m1->type == EXPR_INTEGER && m1->data.integer == -1)) return NULL;
+    return tlc_square_of(t->data.function.args[1], f);
+}
+
+/* The rewrite of Log[arg], or NULL when no rule applies (or u is not
+ * provably real). */
+static Expr* tlc_rewrite_log(const Expr* arg) {
+    static const struct { int kind; long c; const char** from; const char** to; }
+        R[] = {
+        { 0,  0, &SYM_Sec,  &SYM_Cos  }, { 0,  0, &SYM_Csc,  &SYM_Sin  },
+        { 0,  0, &SYM_Sech, &SYM_Cosh }, { 0,  0, &SYM_Csch, &SYM_Sinh },
+        { 1,  1, &SYM_Tan,  &SYM_Cos  }, { 1,  1, &SYM_Cot,  &SYM_Sin  },
+        { 2,  1, &SYM_Tanh, &SYM_Cosh }, { 1, -1, &SYM_Coth, &SYM_Sinh },
+    };
+    for (size_t i = 0; i < sizeof R / sizeof R[0]; i++) {
+        const Expr* u = R[i].kind == 0
+            ? tlc_square_of(arg, *R[i].from)
+            : tlc_shifted_square(arg, R[i].c, *R[i].from, R[i].kind == 2);
+        if (!u || !prov_re(g_trig_log_ctx, u)) continue;
+        Expr* fa[1] = { expr_copy((Expr*)u) };
+        Expr* pa[2] = { expr_new_function(expr_new_symbol(*R[i].to), fa, 1),
+                        expr_new_integer(2) };
+        Expr* la[1] = { expr_new_function(expr_new_symbol(SYM_Power), pa, 2) };
+        Expr* ta[2] = { expr_new_integer(-1),
+                        expr_new_function(expr_new_symbol(SYM_Log), la, 1) };
+        return expr_new_function(expr_new_symbol(SYM_Times), ta, 2);
+    }
+    return NULL;
+}
+
+/* Bottom-up rewrite; returns NULL when nothing below `e` changed. */
+static Expr* tlc_walk(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return NULL;
+    size_t n = e->data.function.arg_count;
+    Expr** na = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr* r = tlc_walk(e->data.function.args[i]);
+        if (!r) continue;
+        if (!na) {
+            na = (Expr**)malloc(n * sizeof *na);
+            if (!na) { expr_free(r); return NULL; }
+            for (size_t j = 0; j < n; j++) na[j] = NULL;
+        }
+        na[i] = r;
+    }
+    const Expr* log_arg = tlc_is_head(e, SYM_Log, 1)
+        ? (na && na[0] ? na[0] : e->data.function.args[0]) : NULL;
+    Expr* top = log_arg ? tlc_rewrite_log(log_arg) : NULL;
+    if (top) {
+        if (na) { for (size_t j = 0; j < n; j++) expr_free(na[j]); free(na); }
+        return top;
+    }
+    if (!na) return NULL;
+    for (size_t j = 0; j < n; j++)
+        if (!na[j]) na[j] = expr_copy(e->data.function.args[j]);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), na, n);
+    free(na);
+    return out;
+}
+
+static Expr* transform_trig_log_canon_impl(const Expr* e) {
+    if (!contains_log(e)) return expr_copy((Expr*)e);
+    Expr* r = tlc_walk(e);
+    return r ? eval_and_free(r) : expr_copy((Expr*)e);
+}
+
+Expr* transform_trig_log_canon(const Expr* e, const AssumeCtx* ctx) {
+    const AssumeCtx* saved = g_trig_log_ctx;
+    g_trig_log_ctx = ctx;
+    Expr* r = simp_memo_wrap(e, "$TrigLogCanon", transform_trig_log_canon_impl);
+    g_trig_log_ctx = saved;
+    return r;
 }
 
