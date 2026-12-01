@@ -656,6 +656,13 @@ static void test_nested_radicals(void) {
     TR_ANTIDERIV_C("Sqrt[x^2 + Sqrt[x^4 + 1]]/x");
     TR_ANTIDERIV_C("1/Sqrt[x^4 + x^2 Sqrt[x^4 + 4]]");
     TR_ANTIDERIV_C("(Sqrt[2] x^3 - Sqrt[2 x^6 - 1])^(1/3)");
+    /* the conic in x^2, its radical t = X(w)^(1/2) read back as x through its
+     * exact multiple (the kernel writes Sqrt[(w^2 - 3)/(4 w)] as Sqrt[(w^2 - 3)/w]/2) */
+    TR_ANTIDERIV_C("Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]");
+    TR_ANTIDERIV_C("Sqrt[1/x^4 - Sqrt[4 x^4 + 1]/x^4]");
+    /* a former one-region answer, exact at points with Re x < 0 */
+    TR_TRUE("With[{f = Sqrt[2 x^4 + 3 x^2 Sqrt[x]]}, With[{F = Integrate[f, x, Method -> \"Trager\"]},"
+            " AllTrue[{-7/3 + I/5, -3/7 - 2 I/5, -2, -5 I/4}, N[Abs[(D[F, x] - f) /. x -> #], 30] < 10^-20 &]]]");
     /* certificates, the same as ParallelMixedTower's */
     TI_NONELEM("Sqrt[1 + x Sqrt[x]]");
     TI_NONELEM("(x + Sqrt[x])^(1/3)");

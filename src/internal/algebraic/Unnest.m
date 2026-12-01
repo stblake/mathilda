@@ -140,6 +140,13 @@ conicParams[c0_, c1_, c2_, X_Symbol, w_Symbol, e_] := Module[{crs, sq, alphas, p
       AppendTo[out, {Xw, Together[Y0 + w (Xw - X0)], Function[{yl, Xl}, (yl - Y0)/(Xl - X0)]}]], {pt, DeleteDuplicates[pts]}];
   out];
 
+(* bb = c X with c a positive rational: (c X)^r = c^r X^r for the principal
+   branches everywhere (Log[c X] = Log[c] + Log[X] when c > 0).  The kernel
+   writes Sqrt[(w^2 - 3)/(4 w)] as Sqrt[(w^2 - 3)/w]/2, and the image's radical
+   t = X(w)^(1/k) reaches the answer in that spelling: read back through t -> v
+   only by its exact multiple, never by sign or branch *)
+posMultipleQ[bb_, X_] := With[{c = Together[bb/X]}, MatchQ[c, _Integer | _Rational] && c > 0];
+
 (* the simplest of several images {g, w, back}: no nested radical, fewest
    radicands, fewest leaves *)
 simplest[cands_List, w_Symbol] := First[SortBy[cands,
@@ -169,7 +176,7 @@ conicPowerStep[e_, v_Symbol, q_] := Module[{p = Expand[Together[q]], k, X = Uniq
   e1 = replaceRoots[e, q, Y, 2];
   cands = Function[pp, With[{tw = Power[pp[[1]], 1/k], lit = pp[[3]][Sqrt[q], v^k], xw = pp[[1]]},
       {((e1 /. Y -> pp[[2]]) /. v -> tw) D[tw, w], w,
-       Function[G, (G /. Power[bb_, r_Rational] /; ! FreeQ[bb, w] && Together[bb - xw] === 0 :> v^(r k)) /. w -> lit]}]] /@ ps;
+       Function[G, (G /. Power[bb_, r_Rational] /; ! FreeQ[bb, w] && posMultipleQ[bb, xw] :> Together[bb/xw]^r v^(r k)) /. w -> lit]}]] /@ ps;
   (* the step pays only when every other radical becomes flat over Q(w) *)
   cands = Select[cands, ! NestedRadicalQ[#[[1]], w] &];
   If[cands === {}, None, simplest[cands, w]]];
