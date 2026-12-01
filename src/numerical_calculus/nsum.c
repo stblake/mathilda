@@ -2387,6 +2387,7 @@ static Expr* ns_subst_sym(const Expr* e, const char* var, const Expr* v) {
     return out;
 }
 
+#ifdef USE_MPFR   /* only the MPFR path below calls it */
 /* Copy of e with every subexpression equal to atom replaced by v. */
 static Expr* ns_subst_atom(const Expr* e, const Expr* atom, const Expr* v) {
     if (expr_eq((Expr*)e, (Expr*)atom)) return expr_copy((Expr*)v);
@@ -2398,6 +2399,7 @@ static Expr* ns_subst_atom(const Expr* e, const Expr* atom, const Expr* v) {
     free(a);
     return out;
 }
+#endif
 
 /* e (consumed) evaluated with every message muted and invisible to Check[]:
  * the callers are internal probes. */

@@ -17,9 +17,9 @@
 #                Cython/Python extension does (fails without -fPIC on Linux);
 #   4. exports — the shared library dynamically exports only mathilda_ffi_*.
 #
-# The probe is HeavisideTheta[0]: its value 0 comes from distributions.m, which
+# The probe is HeavisideTheta[-1]: its value 0 comes from distributions.m, which
 # init.m loads, so a library that silently failed to find its module tree
-# answers HeavisideTheta[0] unevaluated and the check fails.
+# answers HeavisideTheta[-1] unevaluated and the check fails.
 #
 # Environment: CC (default gcc), MAKE (default make). POSIX sh; Linux + macOS.
 set -eu
@@ -57,7 +57,7 @@ done
 
 cat >"$WORK/startup.m" <<'EOF'
 Print[2 + 2];
-Print[HeavisideTheta[0]];
+Print[HeavisideTheta[-1]];
 Print[$InstallationDirectory];
 EOF
 if out=$(cd "$WORK" && env -u MATHILDA_HOME \
@@ -78,7 +78,7 @@ cat >"$WORK/host.c" <<'EOF'
 #include "mathilda_ffi.h"
 int main(int argc, char** argv) {
     if (argc > 1) mathilda_ffi_set_home(argv[1]);
-    char* r = mathilda_ffi_eval("HeavisideTheta[0]");
+    char* r = mathilda_ffi_eval("HeavisideTheta[-1]");
     printf("%s\n", r);
     mathilda_ffi_free(r);
     return 0;

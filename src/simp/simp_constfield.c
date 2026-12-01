@@ -76,19 +76,6 @@ static bool cf_has_symbol(const Expr* e) {
     return false;
 }
 
-static bool cf_has_complex(const Expr* e) {
-    if (e->type != EXPR_FUNCTION) return false;
-    if (head_is(e, SYM_Complex)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (cf_has_complex(e->data.function.args[i])) return true;
-    return false;
-}
-
-static bool cf_is_ratnum(const Expr* e) {
-    return e->type == EXPR_INTEGER || e->type == EXPR_BIGINT ||
-           (e->type == EXPR_FUNCTION && head_is(e, SYM_Rational) && e->data.function.arg_count == 2);
-}
-
 /* A constant algebraic subexpression of the kind the field reads: holds a
  * radical, a Root or an AlgebraicNumber somewhere. */
 static bool cf_holds_algebraic(const Expr* e) {
@@ -145,6 +132,21 @@ bool cf_has_constant_root(const Expr* e) { return e && cf_root_walk(e); }
 #include <flint/ulong_extras.h>
 
 #include "flint_bridge_internal.h"   /* fb_expr_to_fmpq, fb_fmpq_to_expr */
+
+/* Used only by the FLINT engines below (unused, hence an -Werror=unused-function
+ * failure, in a build without FLINT). */
+static bool cf_has_complex(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Complex)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cf_has_complex(e->data.function.args[i])) return true;
+    return false;
+}
+
+static bool cf_is_ratnum(const Expr* e) {
+    return e->type == EXPR_INTEGER || e->type == EXPR_BIGINT ||
+           (e->type == EXPR_FUNCTION && head_is(e, SYM_Rational) && e->data.function.arg_count == 2);
+}
 
 /* The engines downstream (nfrat's render, product bases) stop at 64. */
 #define CF_MAX_DEGREE 64

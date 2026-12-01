@@ -460,7 +460,10 @@ static Expr* condition_number_numeric(const Expr* m) {
     if (!t) return NULL;
     Expr* a[1] = { expr_copy((Expr*)m) };
     Expr* r = evaluate_owned(expr_new_function(t, a, 1));
-    bool ok = r && (r->type == EXPR_REAL || r->type == EXPR_MPFR ||
+    bool ok = r && (r->type == EXPR_REAL ||
+#ifdef USE_MPFR
+                    r->type == EXPR_MPFR ||
+#endif
                     (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Infinity));
     if (!ok) { expr_free(r); return NULL; }
     return r;
