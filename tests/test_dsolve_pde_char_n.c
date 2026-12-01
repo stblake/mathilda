@@ -125,6 +125,10 @@ static void test_pinned(void) {
 
 /* ---- coupled characteristic systems: polynomial first integrals -------- */
 static void test_coupled(void) {
+    /* the cascade's invariants are checked to be exact (sum a_j xi_xj == 0)
+     * before use: one the zero test cannot decide (opaque constants f[k],
+     * 6.6.2.29, pde-1416) is still accepted, and the verifier judges it */
+    assert_true("ok3[(f[0] x - f[1]) D[w[x,y,z],x] + (f[0] y - f[2]) D[w[x,y,z],y] + (f[0] z - f[3]) D[w[x,y,z],z] == 0]");
     /* 6.6.1.15 (pde-1381): a linear and a quadratic integral */
     assert_true("ok3[b c (y - z) D[w[x,y,z],x] + a c (z - x) D[w[x,y,z],y] + a b (x - y) D[w[x,y,z],z] == 0]");
     assert_true("DSolve[b c (y - z) D[w[x,y,z],x] + a c (z - x) D[w[x,y,z],y] + a b (x - y) D[w[x,y,z],z] == 0, "

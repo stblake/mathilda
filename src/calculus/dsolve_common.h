@@ -221,6 +221,13 @@ Expr* ds_arb_fn(int k, Expr** args, size_t m);
 /* ds_pde_body_solves: u -> body makes the residual R provably zero (ds_is_zero). */
 bool  ds_pde_body_solves(const DSolveProblem* P, const Expr* R, const Expr* body);
 bool  ds_pde_conds_hold(const DSolveProblem* P, const Expr* body, const DSPdeCond* c, int nc);
+/* ds_pde_verify_explicit: the explicit body solves residual R (arbitrary
+ * functions symbolic, then pinned); ds_pde_zero_judge: r is zero by proof or
+ * budgeted PossibleZeroQ; ds_pde_assemble: {{u[..] -> body}} or {{u ->
+ * Function[..]}} as P asks (body borrowed). */
+bool  ds_pde_verify_explicit(const DSolveProblem* P, const Expr* R, const Expr* body);
+bool  ds_pde_zero_judge(const Expr* r);
+Expr* ds_pde_assemble(const DSolveProblem* P, Expr* body);
 
 /* Run one first-order quasilinear PDE method whose solution is naturally
  * IMPLICIT.  `fn` returns bodies[0] carrying one of two wrapper heads (in the

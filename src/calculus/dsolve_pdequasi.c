@@ -257,6 +257,24 @@ Expr** dsolve_pdequasi_solve(DSolveProblem* P) {
     }
     Expr* d = ds_subst(Rhs, expr_new_symbol(sU), expr_new_integer(0));  /* consumes Rhs */
 
+    /* the parameter along the characteristic: v1 unless c/a, d/a need v2 (so
+     * the curve v2(v1) must be followed, often through a branch: w_t + 3 t w_x
+     * == w in {x, t} has t = Sqrt[2 (x + k)/3]) while c/b, d/b are free of v1
+     * (integrating along v2 needs no curve at all) */
+    if (!ds_is_zero(b)) {
+        Expr* r[4] = { eval_and_free(ds_call1(SYM_Together, mul(expr_copy(c), inv(expr_copy(a))))),
+                       eval_and_free(ds_call1(SYM_Together, mul(expr_copy(d), inv(expr_copy(a))))),
+                       eval_and_free(ds_call1(SYM_Together, mul(expr_copy(c), inv(expr_copy(b))))),
+                       eval_and_free(ds_call1(SYM_Together, mul(expr_copy(d), inv(expr_copy(b))))) };
+        bool need1 = !ds_free_of(r[0], v2) || !ds_free_of(r[1], v2);
+        bool need2 = !ds_free_of(r[2], v1) || !ds_free_of(r[3], v1);
+        for (int i = 0; i < 4; i++) expr_free(r[i]);
+        if (need1 && !need2) {
+            const char* t = v1; v1 = v2; v2 = t;
+            Expr* tt = a; a = b; b = tt;
+        }
+    }
+
     Expr* curve = NULL;
     Expr* xi = pdequasi_invariant(a, b, v1, v2, &curve);
     if (!xi) { expr_free(a); expr_free(b); expr_free(c); expr_free(d); return NULL; }

@@ -34,6 +34,8 @@
 #include "../sym_intern.h"
 #include "../symtab.h"
 #include "../attr.h"
+#include "../parse.h"
+#include "../zero_test.h"
 #include "../message.h"
 #include "../core.h"          /* leaf_count_internal */
 #include "../common.h"        /* head_is */
@@ -117,6 +119,16 @@ static void chn_free_arr(Expr** a, size_t n) {
  * solved with constants c_i (cs), then inverted for the constants -- the
  * invariants xi_i.  X[] and xi[] filled on success (owned); false otherwise
  * (anything filled is released by the caller). */
+/* The principal branch of a Solve root: ConditionalExpression[e, cond] -> e.
+ * Solve inverts a Log/Exp characteristic (U == Log[x + k]) under a branch
+ * condition; the invariant built on e is checked, with the answer, by
+ * back-substitution, so the condition is not needed to decide (consumes e). */
+static Expr* chn_principal(Expr* e) {
+    if (!e || !ds_contains(e, SYM_ConditionalExpression)) return e;
+    Expr* rule = parse_expression("ConditionalExpression[DSolve`chE_, _] :> DSolve`chE");
+    return eval_and_free(ds_call2(SYM_ReplaceAll, e, rule));
+}
+
 static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n, int k,
                                size_t m, const char* t, const char* const* cs,
                                Expr** X, Expr** xi) {
@@ -199,7 +211,7 @@ static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n,
                 const Expr* l = rule->data.function.args[0];
                 for (size_t i = 0; i < m; i++)
                     if (l->type == EXPR_SYMBOL && l->data.symbol.name == cs[i] && !xi[i])
-                        xi[i] = expr_copy(rule->data.function.args[1]);
+                        xi[i] = chn_principal(expr_copy(rule->data.function.args[1]));
             }
             for (size_t i = 0; i < m && ok; i++) {
                 if (!xi[i]) { ok = false; break; }
@@ -222,6 +234,29 @@ static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n,
 
 /* m polynomial first integrals of the characteristic field (degree 1, then
  * 2), or 0: pfi[] filled (owned) only when all m are found. */
+/* Each xi_i is an exact invariant of the field: sum_j a_j d xi_i/d x_j == 0.
+ * The cascade's inverted curves can come from a Solve branch (a principal-branch
+ * root, an elimination through Sqrt) on which xi is not constant along the
+ * characteristics; such a set is refused here, so the next source (polynomial
+ * integrals) gets its turn instead of the whole method declining at the
+ * verifier.  Only a decided non-zero refuses. */
+static bool chn_invariants_hold(Expr* const* a, const DSolveProblem* P, Expr* const* xi, size_t m) {
+    for (size_t i = 0; i < m; i++) {
+        Expr* L = expr_new_integer(0);
+        for (size_t j = 0; j < P->nind; j++)
+            L = ds_call2(SYM_Plus, L, ds_call2(SYM_Times, expr_copy(a[j]),
+                    ds_d(expr_copy(xi[i]), expr_new_symbol(P->ind_names[j]))));
+        L = eval_and_free(ds_call1(SYM_Together, L));
+        /* refuse only a DECIDED non-zero: opaque constants (f[0], f[1]) leave
+         * zero_test undecided on a true invariant, and the verifier judges the
+         * answer anyway */
+        bool bad = !ds_is_zero(L) && zero_test_decide(L) == ZERO_TEST_FALSE;
+        expr_free(L);
+        if (bad) return false;
+    }
+    return true;
+}
+
 static int chn_poly_ints(Expr* const* a, const DSolveProblem* P, size_t m, Expr** pfi) {
     size_t n = P->nind;
     int np = ds_poly_first_integrals(a, P->ind_names, n, 1, CHN_FI_SECS, pfi, (int)m);
@@ -260,7 +295,7 @@ static bool chn_integral_curves(const DSolveProblem* P, size_t n, int k, size_t 
             for (size_t j = 0; j < n; j++)
                 if (j != (size_t)k && l->type == EXPR_SYMBOL
                     && l->data.symbol.name == P->ind_names[j] && !X[j])
-                    X[j] = expr_copy(rule->data.function.args[1]);
+                    X[j] = chn_principal(expr_copy(rule->data.function.args[1]));
         }
         for (size_t j = 0; j < n && ok; j++) {
             if (j == (size_t)k) continue;
@@ -449,7 +484,8 @@ Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
             chn_free_arr(pfi, m);
             for (size_t i = 0; i < m; i++) pfi[i] = NULL;
         } else {
-            ok = chn_cascade_curves(P, a, n, k, m, t, cs, X, xi);
+            ok = chn_cascade_curves(P, a, n, k, m, t, cs, X, xi)
+              && chn_invariants_hold(a, P, xi, m);
         }
     }
 

@@ -919,7 +919,12 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
   - [ ] W2 leftovers: Riccati characteristics (pde-434 solves in ~10 s through the ODE
         cascade -- over the 8 s record budget); pde-566 (characteristic ODE ~5.6 s of its
         6 s budget) and pde-652 (~5 s) are load-sensitive and time out on a busy machine
-  - [ ] W3 first-order Cauchy problems
+  - [x] W3 first-order Cauchy problems: DSolve`PDECauchy (dsolve_pde_cauchy.c, v0.6955),
+        data on any curve/hypersurface, every branch/root a verified candidate
+  - [ ] W3 leftovers: two conditions (pde-13, 16, 32, 48: data on both axes); Charpit
+        Cauchy (pde-21, 78); an inversion through a cubic's Root (pde-7) declines; general
+        solutions still missing for pde-51 (u u_x - u u_y == u^2 + (x+y)^2) and pde-70
+        (y u_x - x u_y == E^u, > 8 s)
   - [ ] pre-existing (identical at v0.6948): DSolve`PDEInitialValue on Piecewise wave data
         (pde-388, pde-390) prints $RecursionLimit::reclim before declining; d'Alembert then
         answers.  Find the recursing family probe.

@@ -80,6 +80,9 @@ static void test_lagrange(void) {
     /* R nonlinear in u (was declined) */
     assert_true("okI[x D[u[x,y],x] + y D[u[x,y],y] == u[x,y]^2]");
     assert_true("okI[D[u[x,y],x] + D[u[x,y],y] == u[x,y]^2]");
+    /* a characteristic that Solve inverts through Log under a branch condition
+     * (U == Log[x + k]): the principal branch gives the invariant E^u - x */
+    assert_true("okI[x D[u[x,y],x] + y D[u[x,y],y] == x Exp[-u[x,y]]]");
     /* u in the coefficients and R != 0 (was declined) */
     assert_true("okI[u[x,y] D[u[x,y],x] + D[u[x,y],y] == 1]");
     assert_true("okI[u[x,y] D[u[x,y],x] + y D[u[x,y],y] == x]");

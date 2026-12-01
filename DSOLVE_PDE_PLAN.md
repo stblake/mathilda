@@ -88,6 +88,12 @@ The gain comes from inert quadratures along the characteristic, from choosing th
 `Solve` root that is an invariant, from following the ODE's explicit curve, and from
 Lagrange's method for the general quasilinear class.
 
+**After W3 (v0.6955):** 849 verified (PASS 845, PASS-IMPLICIT 4), FAIL 0. Chapter 2
+has 64 (from 39): first-order Cauchy problems with data on a curve, by the general
+solution's arbitrary function fixed on the data (`DSolve`PDECauchy`). Chapters 6.6–6.9
+gained 64 (6.6 80, 6.7 74, 6.8 71, 6.9 45) from `Solve` of mixed transcendental systems
+(v0.6954) and the principal-branch inversion of characteristic curves.
+
 ### 1.3 Wrong answers the corpus found on day one
 
 The PDE gate tracks FAIL separately and drives it to 0 (§3). The first run found

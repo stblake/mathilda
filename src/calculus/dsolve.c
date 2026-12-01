@@ -90,6 +90,7 @@ typedef enum {
     DS_PDE_HEAT,
     DS_PDE_SEPARATION,
     DS_PDE_CHARACTERISTICS,
+    DS_PDE_CAUCHY,
     DS_INVALID
 } DSolveMethod;
 
@@ -153,6 +154,7 @@ static DSolveMethod ds_method_from_string(const char* s) {
     if (strcmp(s, "HeatKernel")           == 0) return DS_PDE_HEAT;
     if (strcmp(s, "SeparationOfVariables") == 0) return DS_PDE_SEPARATION;
     if (strcmp(s, "PDECharacteristics")   == 0) return DS_PDE_CHARACTERISTICS;
+    if (strcmp(s, "PDECauchy")            == 0) return DS_PDE_CAUCHY;
     return DS_INVALID;
 }
 
@@ -303,6 +305,8 @@ extern void dsolve_wave_init(void);
 extern Expr* dsolve_heat_run(DSolveProblem* P);      /* heat-kernel Cauchy IVP (own runner) */
 extern Expr* dsolve_pde_ivp_run(DSolveProblem* P);   /* PDE IVP by invariant families */
 extern void dsolve_pde_ivp_init(void);
+extern Expr* dsolve_pde_cauchy_run(DSolveProblem* P); /* first-order Cauchy problem */
+extern void dsolve_pde_cauchy_init(void);
 extern void dsolve_heat_init(void);
 extern Expr** dsolve_decouple_solve(DSolveProblem* P);
 extern Expr** dsolve_triangular_solve(DSolveProblem* P);
@@ -482,6 +486,10 @@ static Expr* dsolve_run_pde_cascade(DSolveProblem* P, int m) {
      * kernel/d'Alembert integrals below */
     if (!result && (all || m == DS_PDE_IVP))
         result = dsolve_pde_ivp_run(P);
+    /* first-order Cauchy problem, data on a curve: the general solution's
+     * arbitrary function fixed by the data (after the invariant families) */
+    if (!result && (all || m == DS_PDE_CAUCHY))
+        result = dsolve_pde_cauchy_run(P);
     /* wave d'Alembert IVP: PDE + two initial conditions; its own runner */
     if (!result && (all || m == DS_PDE_WAVE))
         result = dsolve_wave_ivp_run(P);
@@ -1069,6 +1077,7 @@ void dsolve_init(void) {
     dsolve_wave_init();
     dsolve_heat_init();
     dsolve_pde_ivp_init();
+    dsolve_pde_cauchy_init();
     dsolve_decouple_init();
     dsolve_triangular_init();
     dsolve_sys_reduce_init();

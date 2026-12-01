@@ -27,6 +27,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include "../numeric.h"   /* expr_is_numeric_quantity */
+#include "../message.h"
 #include "../arithmetic.h"   /* make_rational */
 #include <stdlib.h>
 #include <string.h>
@@ -746,8 +747,21 @@ static Expr* pv_liouville(const DSolveProblem* P) {
 
 /* ------------------------------------------------------------- the runner -- */
 
+static Expr* pv_run(DSolveProblem* P);
+/* The families are speculative probes (an inverse Solve of a shape that does
+ * not close prints Solve::ifun; the answer, when there is one, is verified), so
+ * their messages are muted and rolled back: neither printed nor seen by Check. */
 Expr* dsolve_pde_ivp_run(DSolveProblem* P);
 Expr* dsolve_pde_ivp_run(DSolveProblem* P) {
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    Expr* r = pv_run(P);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    return r;
+}
+
+static Expr* pv_run(DSolveProblem* P) {
     if (!P->is_pde || P->nfun != 1 || P->nind < 2 || P->nind > PV_MAX_IND) return NULL;
     if (P->neq == 1) {
         Expr* body = pv_liouville(P);

@@ -1515,7 +1515,11 @@ static Expr* ds_explog_node(const Expr* e, const Expr* u) {
         if (f) fac[nf++] = f;
         else   rest[nr++] = expr_copy((Expr*)ts[i]);
     }
-    if (nf == 0) { free(fac); free(rest); return NULL; }
+    if (nf == 0) {                          /* the copies in rest[] are owned */
+        for (size_t i = 0; i < nr; i++) expr_free(rest[i]);
+        free(fac); free(rest);
+        return NULL;
+    }
     if (nr > 0)
         fac[nf++] = ds_call2(SYM_Power, expr_new_symbol(SYM_E),
                              nr == 1 ? rest[0]
@@ -4577,6 +4581,22 @@ static bool pde_verify_body(const DSolveProblem* P, const Expr* R, const Expr* b
     return pde_residual_ok(P, R, bodyC, false);
 }
 
+/* Public wrappers for a method that verifies and assembles its own answer (the
+ * first-order Cauchy problem, dsolve_pde_cauchy.c): the explicit-answer PDE
+ * check of one residual R (arbitrary functions pinned), the zero judge of a
+ * condition residual (a proof, else budgeted PossibleZeroQ), and the
+ * {{u[x..] -> body}} / {{u -> Function[...]}} assembly (body borrowed). */
+bool ds_pde_verify_explicit(const DSolveProblem* P, const Expr* R, const Expr* body) {
+    Expr* bodyC = pde_pin_arbitrary(body);
+    bool ok = pde_verify_body(P, R, body, bodyC);
+    expr_free(bodyC);
+    return ok;
+}
+
+bool ds_pde_zero_judge(const Expr* r) {
+    return ds_is_zero(r) || pde_pzq_true(r);
+}
+
 static bool dsolve_verify_pde(const DSolveProblem* P, const Expr* body) {
     Expr* bodyC = pde_pin_arbitrary(body);
     bool ok = true;
@@ -4655,6 +4675,10 @@ static Expr* dsolve_assemble_pde(const DSolveProblem* P, Expr* body) {
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ lhs, rhs }, 2);
     Expr* inner = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ rule }, 1);
     return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ inner }, 1);
+}
+
+Expr* ds_pde_assemble(const DSolveProblem* P, Expr* body) {
+    return dsolve_assemble_pde(P, body);
 }
 
 Expr* dsolve_run_pde(DSolveProblem* P, DSolveSysFn fn) {
