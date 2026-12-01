@@ -780,6 +780,59 @@ def scan_typedef_redefinition(repo_root, path, index, td_memo, inc_memo):
                   if len(locs) > 1)
 
 
+# --- Fortran hidden CHARACTER lengths (emscripten-forge/recipes PR 8748) ----
+#
+# gfortran and flang append one hidden size_t per CHARACTER argument after the
+# last real argument. src/linalg/lapack.h spells those parameters out in its
+# non-Accelerate block, and every call must pass them via MTH_FSTRLENk. A
+# missing length links on macOS and Linux (nothing checks it) but is undefined
+# behaviour -- it gave a wrong Schur form at v0.6208 -- and on wasm32 the
+# linker rejects it ("function signature mismatch: dpotrf_").
+LAPACK_HEADER = "src/linalg/lapack.h"
+FORTRAN_PROTO_RE = re.compile(r"\b(\w+)\s+([a-z]\w*_)\s*\(([^;{]*?)\)\s*;", re.S)
+
+
+def fortran_prototypes(repo_root):
+    """name -> (n CHARACTER args, n size_t lengths, header line)."""
+    raw = read(repo_root, LAPACK_HEADER)
+    if raw is None:
+        return {}
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"),
+                  raw, flags=re.S)
+    begin = text.find("#if !defined(MATHILDA_USE_ACCELERATE)")
+    if begin < 0:
+        return {}
+    protos = {}
+    for m in FORTRAN_PROTO_RE.finditer(text, begin):
+        params = [q.strip() for q in m.group(3).split(",")]
+        nchar = sum(1 for q in params if re.match(r"const\s+char\s*\*", q))
+        nlen = sum(1 for q in params if re.match(r"size_t\b", q))
+        protos[m.group(2)] = (nchar, nlen,
+                              text.count("\n", 0, m.start()) + 1)
+    return protos
+
+
+def scan_fortran_strlen(path, text, protos):
+    """[(line, message)] for calls of a CHARACTER-taking LAPACK routine that
+    do not end in the matching MTH_FSTRLENk."""
+    names = [n for n, (nchar, _l, _ln) in protos.items() if nchar]
+    if not names or "_(" not in text.replace(" ", ""):
+        return []
+    hits = []
+    call_re = re.compile(r"\b(%s)\s*\(" % "|".join(map(re.escape, names)))
+    for m in call_re.finditer(text):
+        name, nchar = m.group(1), protos[m.group(1)][0]
+        i, depth = m.end(), 1
+        while i < len(text) and depth:
+            depth += (text[i] == "(") - (text[i] == ")")
+            i += 1
+        want = "MTH_FSTRLEN%d" % nchar
+        if not re.search(r"\b%s\s*$" % want, text[m.end():i - 1]):
+            hits.append((text.count("\n", 0, m.start()) + 1,
+                         "%s(...) must end in %s" % (name, want)))
+    return hits
+
+
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -795,6 +848,14 @@ def main():
     td_memo, inc_memo = {}, {}
     hdr_index = header_index(repo_root)
     bool_memo = {}
+    fortran_offenders = []
+    protos = fortran_prototypes(repo_root)
+    for name, (nchar, nlen, line) in sorted(protos.items()):
+        if nchar != nlen:
+            fortran_offenders.append(
+                (LAPACK_HEADER, line,
+                 "%s_ prototype: %d CHARACTER argument(s), %d size_t length(s)"
+                 % (name[:-1], nchar, nlen)))
 
     for path in source_files(repo_root):
         raw = read(repo_root, path)
@@ -845,6 +906,10 @@ def main():
             if llp64:
                 llp64_offenders.append((path, llp64))
 
+            if path.endswith(".c"):
+                for line, msg in scan_fortran_strlen(path, text, protos):
+                    fortran_offenders.append((path, line, msg))
+
             # `.inc` fragments are pasted into a .c and inherit its includes.
             if (not path.endswith(".inc")
                     and scan_stdbool(repo_root, path, text, hdr_index,
@@ -854,7 +919,7 @@ def main():
     if not (const_offenders or func_offenders or late_offenders
             or wide_offenders or stream_offenders or mingw_offenders
             or llp64_offenders or bool_offenders or realpath_offenders
-            or scoped_offenders or typedef_offenders):
+            or scoped_offenders or typedef_offenders or fortran_offenders):
         return 0
 
     if const_offenders:
@@ -1004,7 +1069,22 @@ def main():
             sys.stderr.write("  %s:%s\n" % (path, ",".join(map(str, lines))))
         sys.stderr.write("\n")
 
-    total = len(set(bool_offenders) | set(p for p, _ in
+    if fortran_offenders:
+        sys.stderr.write(
+            "error: Fortran LAPACK call or prototype without its hidden\n"
+            "       CHARACTER lengths. gfortran/flang append one size_t per\n"
+            "       CHARACTER argument; a missing one is undefined behaviour on\n"
+            "       native targets (a wrong Schur form, v0.6208) and a link error\n"
+            "       on wasm32 (\"function signature mismatch\", emscripten-forge\n"
+            "       recipes PR 8748). Declare one `size_t <arg>_len` per\n"
+            "       `const char*` in src/linalg/lapack.h and end every call in\n"
+            "       MTH_FSTRLENk (k = number of CHARACTER arguments):\n\n"
+        )
+        for path, line, msg in fortran_offenders:
+            sys.stderr.write("  %s:%d  %s\n" % (path, line, msg))
+        sys.stderr.write("\n")
+
+    total = len(set(bool_offenders) | set(p for p, *_ in fortran_offenders) | set(p for p, _ in
                     const_offenders + func_offenders + late_offenders
                     + wide_offenders + stream_offenders + mingw_offenders
                     + llp64_offenders + realpath_offenders

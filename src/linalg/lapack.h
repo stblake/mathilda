@@ -75,12 +75,27 @@ extern "C" {
  *
  * See https://netlib.org/lapack/ for full specification.
  */
-/* The trailing hidden CHARACTER lengths of a Fortran call: present for the
- * gfortran ABI (non-Accelerate LAPACK), absent for Accelerate's CLAPACK. */
+/* The trailing hidden CHARACTER lengths of a Fortran call: one size_t per
+ * CHARACTER argument, appended after the last real argument, on the
+ * gfortran / flang ABI (every non-Accelerate LAPACK); absent for Accelerate's
+ * CLAPACK.  Every CHARACTER dummy LAPACK takes is CHARACTER*1, so the length
+ * passed is always 1.  The prototypes below spell the size_t parameters out,
+ * and EVERY call of a routine with a CHARACTER argument must end in the
+ * matching MTH_FSTRLENk (k = number of CHARACTER arguments):
+ *   - on wasm32 (emscripten) the linker type-checks the call against the
+ *     definition, and a missing length is a link error ("function signature
+ *     mismatch: dpotrf_ ... (i32 x5) -> void vs (i32 x6) -> void");
+ *   - on native targets nothing checks it, and an omitted length is undefined
+ *     behaviour that gfortran's sibling-call optimisation has turned into a
+ *     wrong answer (dgees_/zgees_, v0.6208). */
 #if defined(MATHILDA_USE_ACCELERATE)
+#  define MTH_FSTRLEN1
 #  define MTH_FSTRLEN2
+#  define MTH_FSTRLEN3
 #else
+#  define MTH_FSTRLEN1 , (size_t)1
 #  define MTH_FSTRLEN2 , (size_t)1, (size_t)1
+#  define MTH_FSTRLEN3 , (size_t)1, (size_t)1, (size_t)1
 #endif
 #if !defined(MATHILDA_USE_ACCELERATE)
 
@@ -126,17 +141,20 @@ void dgetrf_(const int* m, const int* n, double* a, const int* lda,
  * only the selected triangle; the opposite triangle is untouched.
  *   info: 0 success, <0 bad arg, >0 leading minor not positive definite. */
 void dpotrf_(const char* uplo, const int* n, double* a, const int* lda,
-             int* info);
+             int* info,
+             size_t uplo_len);
 
 /* dlange -- 1/inf/Frobenius norm of a real matrix.  `norm` is one of
  * '1', 'O' (1-norm), 'I' (inf-norm), 'F', 'E' (Frobenius), 'M' (max abs). */
 double dlange_(const char* norm, const int* m, const int* n,
-               const double* a, const int* lda, double* work);
+               const double* a, const int* lda, double* work,
+               size_t norm_len);
 
 /* dgecon -- reciprocal-condition estimate from a dgetrf factorisation. */
 void dgecon_(const char* norm, const int* n, const double* a,
              const int* lda, const double* anorm, double* rcond,
-             double* work, int* iwork, int* info);
+             double* work, int* iwork, int* info,
+             size_t norm_len);
 
 /* Complex variants. */
 void zgetrf_(const int* m, const int* n, double* a, const int* lda,
@@ -145,14 +163,17 @@ void zgetrf_(const int* m, const int* n, double* a, const int* lda,
 /* zpotrf -- Cholesky factorisation of a complex Hermitian positive-definite
  * matrix A = U^H U (UPLO='U') or A = L L^H (UPLO='L'). */
 void zpotrf_(const char* uplo, const int* n, double* a, const int* lda,
-             int* info);
+             int* info,
+             size_t uplo_len);
 
 double zlange_(const char* norm, const int* m, const int* n,
-               const double* a, const int* lda, double* work);
+               const double* a, const int* lda, double* work,
+               size_t norm_len);
 
 void zgecon_(const char* norm, const int* n, const double* a,
              const int* lda, const double* anorm, double* rcond,
-             double* work, double* rwork, int* info);
+             double* work, double* rwork, int* info,
+             size_t norm_len);
 
 /* dgesdd -- divide-and-conquer SVD of a real m x n matrix.
  *   jobz     'A' = all m cols of U and all n rows of V^T (square U, V^T)
@@ -169,7 +190,8 @@ void dgesdd_(const char* jobz, const int* m, const int* n,
              double* s,
              double* U, const int* ldu,
              double* VT, const int* ldvt,
-             double* work, const int* lwork, int* iwork, int* info);
+             double* work, const int* lwork, int* iwork, int* info,
+             size_t jobz_len);
 
 /* zgesdd -- divide-and-conquer SVD of a complex m x n matrix.
  * A, U, VT carry (re, im) pairs.  rwork is real, length depends on
@@ -180,7 +202,8 @@ void zgesdd_(const char* jobz, const int* m, const int* n,
              double* U, const int* ldu,
              double* VT, const int* ldvt,
              double* work, const int* lwork,
-             double* rwork, int* iwork, int* info);
+             double* rwork, int* iwork, int* info,
+             size_t jobz_len);
 
 /* dggsvd3 -- generalized SVD of two real matrices A (m x n) and B (p x n).
  * Returns matrices U (m x m), V (p x p), Q (n x n), and integer
@@ -195,7 +218,8 @@ void dggsvd3_(const char* jobu, const char* jobv, const char* jobq,
               double* U, const int* ldu,
               double* V, const int* ldv,
               double* Q, const int* ldq,
-              double* work, const int* lwork, int* iwork, int* info);
+              double* work, const int* lwork, int* iwork, int* info,
+              size_t jobu_len, size_t jobv_len, size_t jobq_len);
 
 /* zggsvd3 -- complex variant of dggsvd3. */
 void zggsvd3_(const char* jobu, const char* jobv, const char* jobq,
@@ -207,7 +231,8 @@ void zggsvd3_(const char* jobu, const char* jobv, const char* jobq,
               double* V, const int* ldv,
               double* Q, const int* ldq,
               double* work, const int* lwork,
-              double* rwork, int* iwork, int* info);
+              double* rwork, int* iwork, int* info,
+              size_t jobu_len, size_t jobv_len, size_t jobq_len);
 
 /* dgesv / zgesv -- solve the square system A X = B by LU factorisation.
  *   A (n*n, col-major)  overwritten with its LU factors
@@ -221,7 +246,8 @@ void zgesv_(const int* n, const int* nrhs, double* a, const int* lda,
 /* dgetrs -- solve A X = B from an existing dgetrf LU factorisation. */
 void dgetrs_(const char* trans, const int* n, const int* nrhs,
              const double* a, const int* lda, const int* ipiv,
-             double* b, const int* ldb, int* info);
+             double* b, const int* ldb, int* info,
+             size_t trans_len);
 
 /* dgbtrf / dgbtrs -- LU factor (partial pivoting) and solve for a banded matrix
  * in LAPACK band storage (leading dimension 2*kl+ku+1; rows 0..kl-1 reserved for
@@ -230,7 +256,8 @@ void dgbtrf_(const int* m, const int* n, const int* kl, const int* ku,
              double* ab, const int* ldab, int* ipiv, int* info);
 void dgbtrs_(const char* trans, const int* n, const int* kl, const int* ku,
              const int* nrhs, const double* ab, const int* ldab,
-             const int* ipiv, double* b, const int* ldb, int* info);
+             const int* ipiv, double* b, const int* ldb, int* info,
+             size_t trans_len);
 
 /* dgetri / zgetri -- inverse from an existing dgetrf/zgetrf LU factorisation. */
 void dgetri_(const int* n, double* a, const int* lda, const int* ipiv,
@@ -244,17 +271,20 @@ void zgetri_(const int* n, double* a, const int* lda, const int* ipiv,
 void dgeev_(const char* jobvl, const char* jobvr, const int* n,
             double* a, const int* lda, double* wr, double* wi,
             double* vl, const int* ldvl, double* vr, const int* ldvr,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t jobvl_len, size_t jobvr_len);
 void zgeev_(const char* jobvl, const char* jobvr, const int* n,
             double* a, const int* lda, double* w,
             double* vl, const int* ldvl, double* vr, const int* ldvr,
-            double* work, const int* lwork, double* rwork, int* info);
+            double* work, const int* lwork, double* rwork, int* info,
+            size_t jobvl_len, size_t jobvr_len);
 
 /* dsyev / zheev -- eigenvalues (ascending) and eigenvectors of a
  * symmetric / Hermitian matrix; A is overwritten with the eigenvectors. */
 void dsyev_(const char* jobz, const char* uplo, const int* n,
             double* a, const int* lda, double* w,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t jobz_len, size_t uplo_len);
 /* dsbevd -- eigenvalues (ascending) and optionally eigenvectors of a real
  * symmetric band matrix in LAPACK band storage AB (ldab >= kd + 1, the
  * upper triangle: AB[kd + i - j + j*ldab] = A[i, j], max(0, j-kd) <= i <= j),
@@ -266,7 +296,8 @@ void dsbevd_(const char* jobz, const char* uplo, const int* n, const int* kd,
              int* info, size_t jobz_len, size_t uplo_len);
 void zheev_(const char* jobz, const char* uplo, const int* n,
             double* a, const int* lda, double* w,
-            double* work, const int* lwork, double* rwork, int* info);
+            double* work, const int* lwork, double* rwork, int* info,
+            size_t jobz_len, size_t uplo_len);
 void zheevd_(const char* jobz, const char* uplo, const int* n,
              double* a, const int* lda, double* w,
              double* work, const int* lwork, double* rwork, const int* lrwork,
@@ -282,12 +313,14 @@ void dggev_(const char* jobvl, const char* jobvr, const int* n,
             double* a, const int* lda, double* b, const int* ldb,
             double* alphar, double* alphai, double* beta,
             double* vl, const int* ldvl, double* vr, const int* ldvr,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t jobvl_len, size_t jobvr_len);
 void zggev_(const char* jobvl, const char* jobvr, const int* n,
             double* a, const int* lda, double* b, const int* ldb,
             double* alpha, double* beta,
             double* vl, const int* ldvl, double* vr, const int* ldvr,
-            double* work, const int* lwork, double* rwork, int* info);
+            double* work, const int* lwork, double* rwork, int* info,
+            size_t jobvl_len, size_t jobvr_len);
 
 /* dsygv / zhegv -- generalized symmetric-/Hermitian-definite eigenproblem
  * (itype=1: A x = lambda B x, B positive definite).  Eigenvalues ascending
@@ -296,39 +329,47 @@ void zggev_(const char* jobvl, const char* jobvr, const int* n,
 void dsygv_(const int* itype, const char* jobz, const char* uplo,
             const int* n, double* a, const int* lda,
             double* b, const int* ldb, double* w,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t jobz_len, size_t uplo_len);
 void zhegv_(const int* itype, const char* jobz, const char* uplo,
             const int* n, double* a, const int* lda,
             double* b, const int* ldb, double* w,
-            double* work, const int* lwork, double* rwork, int* info);
+            double* work, const int* lwork, double* rwork, int* info,
+            size_t jobz_len, size_t uplo_len);
 
 /* dgels / zgels -- least-squares / minimum-norm solve of A X = B (full rank).
  * B is max(m,n)*nrhs, col-major; the solution occupies its first n rows. */
 void dgels_(const char* trans, const int* m, const int* n, const int* nrhs,
             double* a, const int* lda, double* b, const int* ldb,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t trans_len);
 void zgels_(const char* trans, const int* m, const int* n, const int* nrhs,
             double* a, const int* lda, double* b, const int* ldb,
-            double* work, const int* lwork, int* info);
+            double* work, const int* lwork, int* info,
+            size_t trans_len);
 
 /* dgesvd / zgesvd -- classic (QR-iteration) SVD.  jobu = jobvt = 'A' returns
  * full square U and V^H.  Complex variant needs rwork of length 5*min(m,n). */
 void dgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
              double* a, const int* lda, double* s,
              double* u, const int* ldu, double* vt, const int* ldvt,
-             double* work, const int* lwork, int* info);
+             double* work, const int* lwork, int* info,
+             size_t jobu_len, size_t jobvt_len);
 void zgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
              double* a, const int* lda, double* s,
              double* u, const int* ldu, double* vt, const int* ldvt,
-             double* work, const int* lwork, double* rwork, int* info);
+             double* work, const int* lwork, double* rwork, int* info,
+             size_t jobu_len, size_t jobvt_len);
 
 /* dtrtrs / ztrtrs -- solve a triangular system A X = B (no workspace). */
 void dtrtrs_(const char* uplo, const char* trans, const char* diag,
              const int* n, const int* nrhs, const double* a, const int* lda,
-             double* b, const int* ldb, int* info);
+             double* b, const int* ldb, int* info,
+             size_t uplo_len, size_t trans_len, size_t diag_len);
 void ztrtrs_(const char* uplo, const char* trans, const char* diag,
              const int* n, const int* nrhs, const double* a, const int* lda,
-             double* b, const int* ldb, int* info);
+             double* b, const int* ldb, int* info,
+             size_t uplo_len, size_t trans_len, size_t diag_len);
 
 /* dgees / zgees -- Schur factorization of a general matrix.  jobvs='V'
  * returns the Schur vectors in VS; sort='N' leaves the eigenvalues in their
@@ -369,28 +410,34 @@ void dgges_(const char* jobvsl, const char* jobvsr, const char* sort,
             double* a, const int* lda, double* b, const int* ldb, int* sdim,
             double* alphar, double* alphai, double* beta,
             double* vsl, const int* ldvsl, double* vsr, const int* ldvsr,
-            double* work, const int* lwork, int* bwork, int* info);
+            double* work, const int* lwork, int* bwork, int* info,
+            size_t jobvsl_len, size_t jobvsr_len, size_t sort_len);
 void zgges_(const char* jobvsl, const char* jobvsr, const char* sort,
             mathilda_zgges_select_t selctg, const int* n,
             double* a, const int* lda, double* b, const int* ldb, int* sdim,
             double* alpha, double* beta,
             double* vsl, const int* ldvsl, double* vsr, const int* ldvsr,
-            double* work, const int* lwork, double* rwork, int* bwork, int* info);
+            double* work, const int* lwork, double* rwork, int* bwork, int* info,
+            size_t jobvsl_len, size_t jobvsr_len, size_t sort_len);
 
 /* dgebal / zgebal -- balance a general matrix (permute + scale, job='B') to
  * improve eigenvalue conditioning; dgebak / zgebak (side='R') apply the same
  * accumulated similarity to a set of columns.  Used to build the scaling /
  * permutation matrix d for SchurDecomposition[m, Pivoting -> True]. */
 void dgebal_(const char* job, const int* n, double* a, const int* lda,
-             int* ilo, int* ihi, double* scale, int* info);
+             int* ilo, int* ihi, double* scale, int* info,
+             size_t job_len);
 void zgebal_(const char* job, const int* n, double* a, const int* lda,
-             int* ilo, int* ihi, double* scale, int* info);
+             int* ilo, int* ihi, double* scale, int* info,
+             size_t job_len);
 void dgebak_(const char* job, const char* side, const int* n,
              const int* ilo, const int* ihi, const double* scale,
-             const int* m, double* v, const int* ldv, int* info);
+             const int* m, double* v, const int* ldv, int* info,
+             size_t job_len, size_t side_len);
 void zgebak_(const char* job, const char* side, const int* n,
              const int* ilo, const int* ihi, const double* scale,
-             const int* m, double* v, const int* ldv, int* info);
+             const int* m, double* v, const int* ldv, int* info,
+             size_t job_len, size_t side_len);
 
 /* dgehrd / zgehrd -- reduce a general matrix to upper Hessenberg form by a
  * unitary similarity (rows/columns ilo..ihi); dorghr / zunghr -- form the
@@ -421,15 +468,20 @@ void zgbtrf_(const int* m, const int* n, const int* kl, const int* ku,
              double* ab, const int* ldab, int* ipiv, int* info);
 void zgbtrs_(const char* trans, const int* n, const int* kl, const int* ku,
              const int* nrhs, const double* ab, const int* ldab,
-             const int* ipiv, double* b, const int* ldb, int* info);
+             const int* ipiv, double* b, const int* ldb, int* info,
+             size_t trans_len);
 void dpbtrf_(const char* uplo, const int* n, const int* kd, double* ab,
-             const int* ldab, int* info);
+             const int* ldab, int* info,
+             size_t uplo_len);
 void zpbtrf_(const char* uplo, const int* n, const int* kd, double* ab,
-             const int* ldab, int* info);
+             const int* ldab, int* info,
+             size_t uplo_len);
 void dpbtrs_(const char* uplo, const int* n, const int* kd, const int* nrhs,
-             const double* ab, const int* ldab, double* b, const int* ldb, int* info);
+             const double* ab, const int* ldab, double* b, const int* ldb, int* info,
+             size_t uplo_len);
 void zpbtrs_(const char* uplo, const int* n, const int* kd, const int* nrhs,
-             const double* ab, const int* ldab, double* b, const int* ldb, int* info);
+             const double* ab, const int* ldab, double* b, const int* ldb, int* info,
+             size_t uplo_len);
 
 #endif /* !MATHILDA_USE_ACCELERATE */
 

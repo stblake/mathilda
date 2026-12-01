@@ -230,7 +230,7 @@ int mat_lapack_dpotrf(char uplo, int n, double* A, int lda)
 {
     int info = 0;
     char up[2] = { uplo, 0 };
-    dpotrf_(up, &n, A, &lda, &info);
+    dpotrf_(up, &n, A, &lda, &info MTH_FSTRLEN1);
     return info;
 }
 
@@ -238,7 +238,7 @@ int mat_lapack_zpotrf(char uplo, int n, double* A, int lda)
 {
     int info = 0;
     char up[2] = { uplo, 0 };
-    zpotrf_(up, &n, lapack_zptr(A), &lda, &info);
+    zpotrf_(up, &n, lapack_zptr(A), &lda, &info MTH_FSTRLEN1);
     return info;
 }
 
@@ -256,7 +256,7 @@ double mat_lapack_dlange(char norm_kind, int m, int n,
     char nk[2] = { norm_kind, 0 };
     /* dlange reads A but the Fortran prototype isn't const-qualified.
      * The cast is the documented LAPACK calling pattern. */
-    double r = dlange_(nk, &m, &n, (double*)A, &lda, work);
+    double r = dlange_(nk, &m, &n, (double*)A, &lda, work MTH_FSTRLEN1);
     if (work) free(work);
     return r;
 }
@@ -270,7 +270,7 @@ double mat_lapack_zlange(char norm_kind, int m, int n,
         if (!work) return -1.0;
     }
     char nk[2] = { norm_kind, 0 };
-    double r = zlange_(nk, &m, &n, lapack_zptr((double*)A), &lda, work);
+    double r = zlange_(nk, &m, &n, lapack_zptr((double*)A), &lda, work MTH_FSTRLEN1);
     if (work) free(work);
     return r;
 }
@@ -290,7 +290,7 @@ int mat_lapack_dgecon(char norm_kind, int n, const double* A_LU,
         return -999;
     }
     dgecon_(nk, &n, (double*)A_LU, &lda, &anorm, rcond,
-            work, iwork, &info);
+            work, iwork, &info MTH_FSTRLEN1);
     free(work);
     free(iwork);
     return info;
@@ -313,7 +313,7 @@ int mat_lapack_zgecon(char norm_kind, int n, const double* A_LU,
         return -999;
     }
     zgecon_(nk, &n, lapack_zptr((double*)A_LU), &lda, &anorm, rcond,
-            lapack_zptr(work), rwork, &info);
+            lapack_zptr(work), rwork, &info MTH_FSTRLEN1);
     free(work);
     free(rwork);
     return info;
@@ -345,13 +345,13 @@ int mat_lapack_dgesdd(char jobz, int m, int n, double* A, int lda,
     if (!iwork) return -999;
     double query = 0.0;
     dgesdd_(jz, &m, &n, A, &lda, S, U, &ldu, VT, &ldvt,
-            &query, &lwork, iwork, &info);
+            &query, &lwork, iwork, &info MTH_FSTRLEN1);
     if (info != 0) { free(iwork); return info; }
     lwork = lapack_lwork(query, 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) { free(iwork); return -999; }
     dgesdd_(jz, &m, &n, A, &lda, S, U, &ldu, VT, &ldvt,
-            work, &lwork, iwork, &info);
+            work, &lwork, iwork, &info MTH_FSTRLEN1);
     free(work);
     free(iwork);
     return info;
@@ -375,14 +375,14 @@ int mat_lapack_zgesdd(char jobz, int m, int n, double* A, int lda,
     double query[2] = { 0.0, 0.0 };
     zgesdd_(jz, &m, &n, lapack_zptr(A), &lda, S,
             lapack_zptr(U), &ldu, lapack_zptr(VT), &ldvt,
-            lapack_zptr(query), &lwork, rwork, iwork, &info);
+            lapack_zptr(query), &lwork, rwork, iwork, &info MTH_FSTRLEN1);
     if (info != 0) { free(rwork); free(iwork); return info; }
     lwork = lapack_lwork(query[0], 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
     if (!work) { free(rwork); free(iwork); return -999; }
     zgesdd_(jz, &m, &n, lapack_zptr(A), &lda, S,
             lapack_zptr(U), &ldu, lapack_zptr(VT), &ldvt,
-            lapack_zptr(work), &lwork, rwork, iwork, &info);
+            lapack_zptr(work), &lwork, rwork, iwork, &info MTH_FSTRLEN1);
     free(work);
     free(rwork);
     free(iwork);
@@ -417,7 +417,7 @@ int mat_lapack_dggsvd3(char jobu, char jobv, char jobq,
     dggsvd3_(ju, jv, jq, &m, &n, &p, k_out, l_out,
              A, &lda, B, &ldb, alpha, beta,
              U, &ldu, V, &ldv, Q, &ldq,
-             &query, &lwork, iwork, &info);
+             &query, &lwork, iwork, &info MTH_FSTRLEN3);
     if (info != 0) { free(iwork); return info; }
     lwork = lapack_lwork(query, 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
@@ -425,7 +425,7 @@ int mat_lapack_dggsvd3(char jobu, char jobv, char jobq,
     dggsvd3_(ju, jv, jq, &m, &n, &p, k_out, l_out,
              A, &lda, B, &ldb, alpha, beta,
              U, &ldu, V, &ldv, Q, &ldq,
-             work, &lwork, iwork, &info);
+             work, &lwork, iwork, &info MTH_FSTRLEN3);
     free(work);
     free(iwork);
     return info;
@@ -455,7 +455,7 @@ int mat_lapack_zggsvd3(char jobu, char jobv, char jobq,
              lapack_zptr(A), &lda, lapack_zptr(B), &ldb, alpha, beta,
              lapack_zptr(U), &ldu, lapack_zptr(V), &ldv,
              lapack_zptr(Q), &ldq,
-             lapack_zptr(query), &lwork, rwork, iwork, &info);
+             lapack_zptr(query), &lwork, rwork, iwork, &info MTH_FSTRLEN3);
     if (info != 0) { free(rwork); free(iwork); return info; }
     lwork = lapack_lwork(query[0], 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
@@ -464,7 +464,7 @@ int mat_lapack_zggsvd3(char jobu, char jobv, char jobq,
              lapack_zptr(A), &lda, lapack_zptr(B), &ldb, alpha, beta,
              lapack_zptr(U), &ldu, lapack_zptr(V), &ldv,
              lapack_zptr(Q), &ldq,
-             lapack_zptr(work), &lwork, rwork, iwork, &info);
+             lapack_zptr(work), &lwork, rwork, iwork, &info MTH_FSTRLEN3);
     free(work);
     free(rwork);
     free(iwork);
@@ -530,13 +530,13 @@ int mat_lapack_dgeev(int n, double* A, int lda,
     int ldvl = 1;
     char jvl[2] = { 'N', 0 }, jvr[2] = { 'V', 0 };
     dgeev_(jvl, jvr, &n, A, &lda, wr, wi, &vl, &ldvl, VR, &ldvr,
-           &query, &lwork, &info);
+           &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 4 * n > 1 ? 4 * n : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
     dgeev_(jvl, jvr, &n, A, &lda, wr, wi, &vl, &ldvl, VR, &ldvr,
-           work, &lwork, &info);
+           work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -662,7 +662,7 @@ int mat_lapack_zgeev(int n, double* A, int lda, double* w, double* VR, int ldvr)
     if (!rwork) return -999;
     zgeev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(w),
            lapack_zptr(vl), &ldvl, lapack_zptr(VR), &ldvr,
-           lapack_zptr(query), &lwork, rwork, &info);
+           lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n > 1 ? 2 * n : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
@@ -671,7 +671,7 @@ int mat_lapack_zgeev(int n, double* A, int lda, double* w, double* VR, int ldvr)
     if (A0) memcpy(A0, A, sizeof(double) * 2 * (size_t)n * (size_t)n);
     zgeev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(w),
            lapack_zptr(vl), &ldvl, lapack_zptr(VR), &ldvr,
-           lapack_zptr(work), &lwork, rwork, &info);
+           lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     if (info == 0 && A0 && !zlapack_verify(n, A0, VR, NULL, w, true)) {
@@ -685,7 +685,7 @@ int mat_lapack_zgeev(int n, double* A, int lda, double* w, double* VR, int ldvr)
             double* rw = (double*)malloc(sizeof(double) * (size_t)(n > 1 ? n : 1));
             int mm = n, m = 0, one = 1;
             if (!wk || !rw) info = -999;
-            else ztrevc_("R", "B", NULL, &n, A, &n, NULL, &one, VR, &n, &mm, &m, wk, rw, &info, 1, 1);
+            else ztrevc_("R", "B", NULL, &n, A, &n, NULL, &one, VR, &n, &mm, &m, wk, rw, &info MTH_FSTRLEN2);
             free(wk);
             free(rw);
         }
@@ -725,13 +725,13 @@ int mat_lapack_dgeev_values(int n, double* A, int lda, double* wr, double* wi)
     int ldvl = 1, ldvr = 1;
     char jvl[2] = { 'N', 0 }, jvr[2] = { 'N', 0 };
     dgeev_(jvl, jvr, &n, A, &lda, wr, wi, &vl, &ldvl, &vr, &ldvr,
-           &query, &lwork, &info);
+           &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 3 * n > 1 ? 3 * n : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
     dgeev_(jvl, jvr, &n, A, &lda, wr, wi, &vl, &ldvl, &vr, &ldvr,
-           work, &lwork, &info);
+           work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -746,14 +746,14 @@ int mat_lapack_zgeev_values(int n, double* A, int lda, double* w)
     if (!rwork) return -999;
     zgeev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(w),
            lapack_zptr(vl), &ldvl, lapack_zptr(vr), &ldvr,
-           lapack_zptr(query), &lwork, rwork, &info);
+           lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n > 1 ? 2 * n : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
     if (!work) { free(rwork); return -999; }
     zgeev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(w),
            lapack_zptr(vl), &ldvl, lapack_zptr(vr), &ldvr,
-           lapack_zptr(work), &lwork, rwork, &info);
+           lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     return info;
@@ -764,12 +764,12 @@ int mat_lapack_dsyev(int n, double* A, int lda, double* w)
     int info = 0, lwork = -1;
     double query = 0.0;
     char jz[2] = { 'V', 0 }, up[2] = { 'U', 0 };
-    dsyev_(jz, up, &n, A, &lda, w, &query, &lwork, &info);
+    dsyev_(jz, up, &n, A, &lda, w, &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 3 * n - 1 > 1 ? 3 * n - 1 : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
-    dsyev_(jz, up, &n, A, &lda, w, work, &lwork, &info);
+    dsyev_(jz, up, &n, A, &lda, w, work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -779,12 +779,12 @@ int mat_lapack_dsyev_values(int n, double* A, int lda, double* w)
     int info = 0, lwork = -1;
     double query = 0.0;
     char jz[2] = { 'N', 0 }, up[2] = { 'U', 0 };
-    dsyev_(jz, up, &n, A, &lda, w, &query, &lwork, &info);
+    dsyev_(jz, up, &n, A, &lda, w, &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 3 * n - 1 > 1 ? 3 * n - 1 : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
-    dsyev_(jz, up, &n, A, &lda, w, work, &lwork, &info);
+    dsyev_(jz, up, &n, A, &lda, w, work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -880,13 +880,13 @@ int mat_lapack_zheev(int n, double* A, int lda, double* w)
     double* rwork = (double*)malloc(rwn * sizeof(double));
     if (!rwork) return -999;
     zheev_(jz, up, &n, lapack_zptr(A), &lda, w,
-           lapack_zptr(query), &lwork, rwork, &info);
+           lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n - 1 > 1 ? 2 * n - 1 : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
     if (!work) { free(rwork); return -999; }
     zheev_(jz, up, &n, lapack_zptr(A), &lda, w,
-           lapack_zptr(work), &lwork, rwork, &info);
+           lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     return info;
@@ -950,13 +950,13 @@ int mat_lapack_dggev(int n, double* A, int lda, double* B, int ldb,
     int ldvl = 1;
     char jvl[2] = { 'N', 0 }, jvr[2] = { 'V', 0 };
     dggev_(jvl, jvr, &n, A, &lda, B, &ldb, alphar, alphai, beta,
-           &vl, &ldvl, VR, &ldvr, &query, &lwork, &info);
+           &vl, &ldvl, VR, &ldvr, &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 8 * n > 1 ? 8 * n : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
     dggev_(jvl, jvr, &n, A, &lda, B, &ldb, alphar, alphai, beta,
-           &vl, &ldvl, VR, &ldvr, work, &lwork, &info);
+           &vl, &ldvl, VR, &ldvr, work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -973,7 +973,7 @@ int mat_lapack_zggev(int n, double* A, int lda, double* B, int ldb,
     zggev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb,
            lapack_zptr(alpha), lapack_zptr(beta),
            lapack_zptr(vl), &ldvl, lapack_zptr(VR), &ldvr,
-           lapack_zptr(query), &lwork, rwork, &info);
+           lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n > 1 ? 2 * n : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
@@ -981,7 +981,7 @@ int mat_lapack_zggev(int n, double* A, int lda, double* B, int ldb,
     zggev_(jvl, jvr, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb,
            lapack_zptr(alpha), lapack_zptr(beta),
            lapack_zptr(vl), &ldvl, lapack_zptr(VR), &ldvr,
-           lapack_zptr(work), &lwork, rwork, &info);
+           lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     return info;
@@ -992,12 +992,12 @@ int mat_lapack_dsygv(int n, double* A, int lda, double* B, int ldb, double* w)
     int info = 0, lwork = -1, itype = 1;
     double query = 0.0;
     char jz[2] = { 'V', 0 }, up[2] = { 'U', 0 };
-    dsygv_(&itype, jz, up, &n, A, &lda, B, &ldb, w, &query, &lwork, &info);
+    dsygv_(&itype, jz, up, &n, A, &lda, B, &ldb, w, &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, 3 * n - 1 > 1 ? 3 * n - 1 : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
-    dsygv_(&itype, jz, up, &n, A, &lda, B, &ldb, w, work, &lwork, &info);
+    dsygv_(&itype, jz, up, &n, A, &lda, B, &ldb, w, work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -1011,13 +1011,13 @@ int mat_lapack_zhegv(int n, double* A, int lda, double* B, int ldb, double* w)
     double* rwork = (double*)malloc(rwn * sizeof(double));
     if (!rwork) return -999;
     zhegv_(&itype, jz, up, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb, w,
-           lapack_zptr(query), &lwork, rwork, &info);
+           lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n - 1 > 1 ? 2 * n - 1 : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
     if (!work) { free(rwork); return -999; }
     zhegv_(&itype, jz, up, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb, w,
-           lapack_zptr(work), &lwork, rwork, &info);
+           lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     return info;
@@ -1032,12 +1032,12 @@ int mat_lapack_dgels(int m, int n, int nrhs, double* A, int lda,
     int mn = (m < n) ? m : n;
     int mx = (mn > nrhs) ? mn : nrhs;
     int fl = mn + mx;
-    dgels_(tr, &m, &n, &nrhs, A, &lda, B, &ldb, &query, &lwork, &info);
+    dgels_(tr, &m, &n, &nrhs, A, &lda, B, &ldb, &query, &lwork, &info MTH_FSTRLEN1);
     if (info != 0) return info;
     lwork = lapack_lwork(query, fl > 1 ? fl : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
-    dgels_(tr, &m, &n, &nrhs, A, &lda, B, &ldb, work, &lwork, &info);
+    dgels_(tr, &m, &n, &nrhs, A, &lda, B, &ldb, work, &lwork, &info MTH_FSTRLEN1);
     free(work);
     return info;
 }
@@ -1052,13 +1052,13 @@ int mat_lapack_zgels(int m, int n, int nrhs, double* A, int lda,
     int mx = (mn > nrhs) ? mn : nrhs;
     int fl = mn + mx;
     zgels_(tr, &m, &n, &nrhs, lapack_zptr(A), &lda, lapack_zptr(B), &ldb,
-           lapack_zptr(query), &lwork, &info);
+           lapack_zptr(query), &lwork, &info MTH_FSTRLEN1);
     if (info != 0) return info;
     lwork = lapack_lwork(query[0], fl > 1 ? fl : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
     if (!work) return -999;
     zgels_(tr, &m, &n, &nrhs, lapack_zptr(A), &lda, lapack_zptr(B), &ldb,
-           lapack_zptr(work), &lwork, &info);
+           lapack_zptr(work), &lwork, &info MTH_FSTRLEN1);
     free(work);
     return info;
 }
@@ -1075,13 +1075,13 @@ int mat_lapack_dgesvd(int m, int n, double* A, int lda,
     int fl = 5 * mn;
     if (3 * mn + mx > fl) fl = 3 * mn + mx;
     dgesvd_(ja, jvt, &m, &n, A, &lda, S, U, &ldu, VT, &ldvt,
-            &query, &lwork, &info);
+            &query, &lwork, &info MTH_FSTRLEN2);
     if (info != 0) return info;
     lwork = lapack_lwork(query, fl > 1 ? fl : 1);
     double* work = (double*)malloc((size_t)lwork * sizeof(double));
     if (!work) return -999;
     dgesvd_(ja, jvt, &m, &n, A, &lda, S, U, &ldu, VT, &ldvt,
-            work, &lwork, &info);
+            work, &lwork, &info MTH_FSTRLEN2);
     free(work);
     return info;
 }
@@ -1099,7 +1099,7 @@ int mat_lapack_zgesvd(int m, int n, double* A, int lda,
     if (!rwork) return -999;
     zgesvd_(ja, jvt, &m, &n, lapack_zptr(A), &lda, S,
             lapack_zptr(U), &ldu, lapack_zptr(VT), &ldvt,
-            lapack_zptr(query), &lwork, rwork, &info);
+            lapack_zptr(query), &lwork, rwork, &info MTH_FSTRLEN2);
     if (info != 0) { free(rwork); return info; }
     int fl = 2 * mn + mx;
     lwork = lapack_lwork(query[0], fl > 1 ? fl : 1);
@@ -1107,7 +1107,7 @@ int mat_lapack_zgesvd(int m, int n, double* A, int lda,
     if (!work) { free(rwork); return -999; }
     zgesvd_(ja, jvt, &m, &n, lapack_zptr(A), &lda, S,
             lapack_zptr(U), &ldu, lapack_zptr(VT), &ldvt,
-            lapack_zptr(work), &lwork, rwork, &info);
+            lapack_zptr(work), &lwork, rwork, &info MTH_FSTRLEN2);
     free(work);
     free(rwork);
     return info;
@@ -1118,7 +1118,7 @@ int mat_lapack_dtrtrs(int n, int nrhs, const double* A, int lda,
 {
     int info = 0;
     char up[2] = { 'U', 0 }, tr[2] = { 'N', 0 }, dg[2] = { 'N', 0 };
-    dtrtrs_(up, tr, dg, &n, &nrhs, (double*)A, &lda, B, &ldb, &info);
+    dtrtrs_(up, tr, dg, &n, &nrhs, (double*)A, &lda, B, &ldb, &info MTH_FSTRLEN3);
     return info;
 }
 
@@ -1128,7 +1128,7 @@ int mat_lapack_ztrtrs(int n, int nrhs, const double* A, int lda,
     int info = 0;
     char up[2] = { 'U', 0 }, tr[2] = { 'N', 0 }, dg[2] = { 'N', 0 };
     ztrtrs_(up, tr, dg, &n, &nrhs, lapack_zptr((double*)A), &lda,
-            lapack_zptr(B), &ldb, &info);
+            lapack_zptr(B), &ldb, &info MTH_FSTRLEN3);
     return info;
 }
 
@@ -1258,7 +1258,7 @@ int mat_lapack_dgges(int n, double* A, int lda, double* B, int ldb,
     char jl[2] = { 'V', 0 }, jr[2] = { 'V', 0 }, srt[2] = { 'N', 0 };
     dgges_(jl, jr, srt, 0, &n, A, &lda, B, &ldb, &sdim,
            alphar, alphai, beta, VSL, &ldvsl, VSR, &ldvsr,
-           &query, &lwork, NULL, &info);
+           &query, &lwork, NULL, &info MTH_FSTRLEN3);
     if (info != 0) return info;
     int fl = 8 * n + 16;
     lwork = lapack_lwork(query, fl > 1 ? fl : 1);
@@ -1266,7 +1266,7 @@ int mat_lapack_dgges(int n, double* A, int lda, double* B, int ldb,
     if (!work) return -999;
     dgges_(jl, jr, srt, 0, &n, A, &lda, B, &ldb, &sdim,
            alphar, alphai, beta, VSL, &ldvsl, VSR, &ldvsr,
-           work, &lwork, NULL, &info);
+           work, &lwork, NULL, &info MTH_FSTRLEN3);
     free(work);
     return info;
 }
@@ -1283,7 +1283,7 @@ int mat_lapack_zgges(int n, double* A, int lda, double* B, int ldb,
     zgges_(jl, jr, srt, 0, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb, &sdim,
            lapack_zptr(alpha), lapack_zptr(beta),
            lapack_zptr(VSL), &ldvsl, lapack_zptr(VSR), &ldvsr,
-           lapack_zptr(query), &lwork, rwork, NULL, &info);
+           lapack_zptr(query), &lwork, rwork, NULL, &info MTH_FSTRLEN3);
     if (info != 0) { free(rwork); return info; }
     lwork = lapack_lwork(query[0], 2 * n > 1 ? 2 * n : 1);
     double* work = (double*)malloc((size_t)lwork * 2 * sizeof(double));
@@ -1291,7 +1291,7 @@ int mat_lapack_zgges(int n, double* A, int lda, double* B, int ldb,
     zgges_(jl, jr, srt, 0, &n, lapack_zptr(A), &lda, lapack_zptr(B), &ldb, &sdim,
            lapack_zptr(alpha), lapack_zptr(beta),
            lapack_zptr(VSL), &ldvsl, lapack_zptr(VSR), &ldvsr,
-           lapack_zptr(work), &lwork, rwork, NULL, &info);
+           lapack_zptr(work), &lwork, rwork, NULL, &info MTH_FSTRLEN3);
     free(work);
     free(rwork);
     return info;
@@ -1302,7 +1302,7 @@ int mat_lapack_dgebal(char job, int n, double* A, int lda,
 {
     int info = 0;
     char jb[2] = { job, 0 };
-    dgebal_(jb, &n, A, &lda, ilo, ihi, scale, &info);
+    dgebal_(jb, &n, A, &lda, ilo, ihi, scale, &info MTH_FSTRLEN1);
     return info;
 }
 
@@ -1311,7 +1311,7 @@ int mat_lapack_zgebal(char job, int n, double* A, int lda,
 {
     int info = 0;
     char jb[2] = { job, 0 };
-    zgebal_(jb, &n, lapack_zptr(A), &lda, ilo, ihi, scale, &info);
+    zgebal_(jb, &n, lapack_zptr(A), &lda, ilo, ihi, scale, &info MTH_FSTRLEN1);
     return info;
 }
 
@@ -1320,7 +1320,7 @@ int mat_lapack_dgebak(char job, char side, int n, int ilo, int ihi,
 {
     int info = 0;
     char jb[2] = { job, 0 }, sd[2] = { side, 0 };
-    dgebak_(jb, sd, &n, &ilo, &ihi, scale, &m, V, &ldv, &info);
+    dgebak_(jb, sd, &n, &ilo, &ihi, scale, &m, V, &ldv, &info MTH_FSTRLEN2);
     return info;
 }
 
@@ -1329,7 +1329,7 @@ int mat_lapack_zgebak(char job, char side, int n, int ilo, int ihi,
 {
     int info = 0;
     char jb[2] = { job, 0 }, sd[2] = { side, 0 };
-    zgebak_(jb, sd, &n, &ilo, &ihi, scale, &m, lapack_zptr(V), &ldv, &info);
+    zgebak_(jb, sd, &n, &ilo, &ihi, scale, &m, lapack_zptr(V), &ldv, &info MTH_FSTRLEN2);
     return info;
 }
 
@@ -1354,7 +1354,7 @@ int mat_lapack_dgbtrs(char trans, int n, int kl, int ku, int nrhs, const double*
 {
     int info = 0;
     char t[2] = { trans, 0 };
-    dgbtrs_(t, &n, &kl, &ku, &nrhs, (double*)ab, &ldab, (int*)ipiv, b, &ldb, &info);
+    dgbtrs_(t, &n, &kl, &ku, &nrhs, (double*)ab, &ldab, (int*)ipiv, b, &ldb, &info MTH_FSTRLEN1);
     return info;
 }
 int mat_lapack_zgbtrs(char trans, int n, int kl, int ku, int nrhs, const double* ab,
@@ -1363,31 +1363,31 @@ int mat_lapack_zgbtrs(char trans, int n, int kl, int ku, int nrhs, const double*
     int info = 0;
     char t[2] = { trans, 0 };
     zgbtrs_(t, &n, &kl, &ku, &nrhs, lapack_zptr((double*)ab), &ldab, (int*)ipiv,
-            lapack_zptr(b), &ldb, &info);
+            lapack_zptr(b), &ldb, &info MTH_FSTRLEN1);
     return info;
 }
 int mat_lapack_dpbtrf(int n, int kd, double* ab, int ldab)
 {
     int info = 0;
-    dpbtrf_("L", &n, &kd, ab, &ldab, &info);
+    dpbtrf_("L", &n, &kd, ab, &ldab, &info MTH_FSTRLEN1);
     return info;
 }
 int mat_lapack_zpbtrf(int n, int kd, double* ab, int ldab)
 {
     int info = 0;
-    zpbtrf_("L", &n, &kd, lapack_zptr(ab), &ldab, &info);
+    zpbtrf_("L", &n, &kd, lapack_zptr(ab), &ldab, &info MTH_FSTRLEN1);
     return info;
 }
 int mat_lapack_dpbtrs(int n, int kd, int nrhs, const double* ab, int ldab, double* b, int ldb)
 {
     int info = 0;
-    dpbtrs_("L", &n, &kd, &nrhs, (double*)ab, &ldab, b, &ldb, &info);
+    dpbtrs_("L", &n, &kd, &nrhs, (double*)ab, &ldab, b, &ldb, &info MTH_FSTRLEN1);
     return info;
 }
 int mat_lapack_zpbtrs(int n, int kd, int nrhs, const double* ab, int ldab, double* b, int ldb)
 {
     int info = 0;
-    zpbtrs_("L", &n, &kd, &nrhs, lapack_zptr((double*)ab), &ldab, lapack_zptr(b), &ldb, &info);
+    zpbtrs_("L", &n, &kd, &nrhs, lapack_zptr((double*)ab), &ldab, lapack_zptr(b), &ldb, &info MTH_FSTRLEN1);
     return info;
 }
 

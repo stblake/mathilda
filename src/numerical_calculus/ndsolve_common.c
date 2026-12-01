@@ -457,11 +457,11 @@ bool nd_iter_solve(NdIterFactor* F, double* b) {
 #ifdef USE_LAPACK
     int n = (int)F->d, nrhs = 1, info = 0;
     if (F->mode == 0) {
-        dgbtrs_("N", &n, &F->kl, &F->ku, &nrhs, F->ab, &F->ldab, F->ipiv, b, &n, &info);
+        dgbtrs_("N", &n, &F->kl, &F->ku, &nrhs, F->ab, &F->ldab, F->ipiv, b, &n, &info MTH_FSTRLEN1);
         return info == 0;
     }
     if (F->mode == 1) {
-        dgetrs_("N", &n, &nrhs, F->ab, &n, F->ipiv, b, &n, &info);
+        dgetrs_("N", &n, &nrhs, F->ab, &n, F->ipiv, b, &n, &info MTH_FSTRLEN1);
         return info == 0;
     }
 #endif
