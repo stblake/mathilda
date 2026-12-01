@@ -123,6 +123,26 @@ static void test_pinned(void) {
                 "MatchQ[s, {{w -> _Function}}]]");
 }
 
+/* ---- coupled characteristic systems: polynomial first integrals -------- */
+static void test_coupled(void) {
+    /* 6.6.1.15 (pde-1381): a linear and a quadratic integral */
+    assert_true("ok3[b c (y - z) D[w[x,y,z],x] + a c (z - x) D[w[x,y,z],y] + a b (x - y) D[w[x,y,z],z] == 0]");
+    assert_true("DSolve[b c (y - z) D[w[x,y,z],x] + a c (z - x) D[w[x,y,z],y] + a b (x - y) D[w[x,y,z],z] == 0, "
+                "w[x,y,z], {x,y,z}] === {{w[x,y,z] -> C[1][x + b y/a + c z/a, x^2 + b y^2/a + c z^2/a]}}");
+    /* 6.6.1.10 (pde-1376): triangular to the cascade, which fails; the
+     * polynomial integrals are the fallback */
+    assert_true("ok3[b^2 c y D[w[x,y,z],x] + a^2 c x D[w[x,y,z],y] - a b (a x + b y) D[w[x,y,z],z] == 0]");
+    /* 6.6.1.18 (pde-1384) */
+    assert_true("ok3[(a x + y - z) D[w[x,y,z],x] - (x + a y - z) D[w[x,y,z],y] + (a - 1) (y - x) D[w[x,y,z],z] == 0]");
+    /* 6.6.1.4 (pde-1370): a coupled LINEAR system y' = a z, z' = b y through the
+     * cascade (its symbolic eigenvector matrix made Inverse hang before v0.6950) */
+    assert_true("ok3[D[w[x,y,z],x] + a z D[w[x,y,z],y] + b y D[w[x,y,z],z] == 0]");
+    /* rotation: x w_y - y w_x (+ the free z) */
+    assert_true("ok3[-y D[w[x,y,z],x] + x D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    /* a cyclic coupled system: x + y + z and x^2 + y^2 + z^2 */
+    assert_true("ok3[(y - z) D[w[x,y,z],x] + (z - x) D[w[x,y,z],y] + (x - y) D[w[x,y,z],z] == 0]");
+}
+
 /* ---- declines -------------------------------------------------------------- */
 static void test_declines(void) {
     /* nonlinear in w, in a derivative, quasilinear (coefficient depends on w) */
@@ -154,6 +174,7 @@ int main(void) {
     TEST(test_reaction);
     TEST(test_four_variables);
     TEST(test_pinned);
+    TEST(test_coupled);
     TEST(test_declines);
     printf("All PDE characteristics tests passed.\n");
     return 0;

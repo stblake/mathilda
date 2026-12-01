@@ -403,6 +403,22 @@ static void test_pseudo_stress_loop(void) {
     printf("PASS: stress loop (3 matrices x 50/50/20 iterations)\n");
 }
 
+
+/* A symbolic matrix whose entries are rational FUNCTIONS (a symbol to a negative
+ * power): exact polynomial division does not apply to them, and its leading-term
+ * reduction never terminated on the denominator -2/b -- these hung (v0.6950).
+ * {{-Sqrt[a b]/b, Sqrt[a b]/b}, {1, 1}} is the eigenvector matrix of
+ * {{0, a}, {b, 0}}, so DSolve's linear-system solver hung on Y' = a Z, Z' = b Y. */
+static void test_inverse_rational_function_entries(void) {
+    check_pretty("Inverse[{{-1/b, 1/b}, {1, 1}}]", "{{-1/2 b, 1/2}, {1/2 b, 1/2}}");
+    check_pretty("Inverse[{{-s/b, s/b}, {1, 1}}]", "{{-b/(2 s), 1/2}, {b/(2 s), 1/2}}");
+    check_pretty("Inverse[{{-Sqrt[a b]/b, Sqrt[a b]/b}, {1, 1}}]",
+                 "{{-b/(2 Sqrt[a b]), 1/2}, {b/(2 Sqrt[a b]), 1/2}}");
+    check_pretty("Simplify[Inverse[{{1/x, 1}, {1, 1/(1 + x)}}] . {{1/x, 1}, {1, 1/(1 + x)}}]",
+                 "{{1, 0}, {0, 1}}");
+    check_pretty("Head[DSolve[{Y'[x] == a Z[x], Z'[x] == b Y[x]}, {Y[x], Z[x]}, x]]", "List");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -447,6 +463,7 @@ int main(void) {
     TEST(test_pseudo_bad_shape_unevaluated);
 
     TEST(test_pseudo_stress_loop);
+    TEST(test_inverse_rational_function_entries);
 
     printf("\nAll test_matinv.c tests passed.\n");
     return 0;

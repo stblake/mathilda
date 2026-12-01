@@ -1070,6 +1070,18 @@ Out[12]= {{d/(a d - b c), -b/(a d - b c)}, {-c/(a d - b c), a/(a d - b c)}}
 > `matinv_init`).  The algorithm — fraction-free Gauss-Jordan
 > elimination on the augmented matrix `[A | I]` — is unchanged.
 
+### Inverse: entries that are rational functions (v0.6950)
+
+Exact division is shared by the cofactor, elimination and RowReduce paths
+(`exact_div_wrapper`, `src/linalg/util.c`). It is attempted only when neither
+side holds a symbolic quantity to a negative power. A rational function is not a
+polynomial in its variables. `exact_poly_div` treated `-2/b`, that is `-2 b^-1`,
+as one, and its leading-term reduction never terminated. So
+`Inverse[{{-1/b, 1/b}, {1, 1}}]` hung, and so did the eigenvector matrix of
+`{{0, a}, {b, 0}}`, which DSolve's linear-system solver inverts. Such entries now
+take the plain division, and `Together` then canonicalises it:
+`Inverse[{{-1/b, 1/b}, {1, 1}}]` is `{{-b/2, 1/2}, {b/2, 1/2}}` in 0.0 s.
+
 ### Inverse: conditioning and arbitrary precision
 - A machine matrix whose LAPACK 1-norm rcond is below `10^6 eps` (probed:
   `2.215*^-10` warns, `2.23*^-10` does not) gives `Inverse::luc` and the

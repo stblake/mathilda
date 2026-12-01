@@ -15,6 +15,7 @@
 #include "poly.h"
 #include "linsolve.h"   /* matsol_is_inexact -- a zero keeps its numerator's exactness */
 #include "sym_names.h"
+#include "common.h"      /* head_is */
 #include <stdlib.h>
 
 int get_tensor_dims(Expr* e, int64_t* dims) {
@@ -146,6 +147,34 @@ static Expr* exact_div_radical_gens(Expr* exp_num, Expr* exp_den) {
     return res;
 }
 
+/* Does e hold a symbolic quantity to a NEGATIVE power (b^-1, (1 + b)^-2,
+ * Sqrt[a]^-1)?  Then e is not a polynomial in its variables, and exact
+ * polynomial division does not apply: exact_poly_div's leading-term
+ * reduction never terminated on the denominator -2 b^-1, so
+ * Inverse[{{-1/b, 1/b}, {1, 1}}] (the eigenvector matrix of {{0, a}, {b, 0}},
+ * reached by DSolve's linear-system solver) hung. */
+static bool has_symbolic_negative_power(const Expr* e) {
+    if (e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
+        && e->data.function.arg_count == 2) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* x = e->data.function.args[1];
+        bool neg = (x->type == EXPR_INTEGER && x->data.integer < 0)
+                || (x->type == EXPR_BIGINT && mpz_sgn(x->data.bigint) < 0)
+                || (head_is((Expr*)x, SYM_Rational) && x->data.function.arg_count == 2
+                    && x->data.function.args[0]->type == EXPR_INTEGER
+                    && x->data.function.args[0]->data.integer < 0);
+        bool numeric_base = b->type == EXPR_INTEGER || b->type == EXPR_BIGINT
+                         || b->type == EXPR_REAL || head_is((Expr*)b, SYM_Rational);
+        if (neg && !numeric_base) return true;
+    }
+    if (has_symbolic_negative_power(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_symbolic_negative_power(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* exact_div_wrapper(Expr* num, Expr* den) {
     /* A zero numerator divides to zero -- but at the NUMERATOR's own exactness.
      * Returning the exact Integer 0 unconditionally put exact zeros into Real
@@ -176,7 +205,8 @@ Expr* exact_div_wrapper(Expr* num, Expr* den) {
     /* The numeric-radical unit of exact_poly_div's base case is suspended
      * here: see exact_poly_div_radical_units_suspend (poly.c). */
     exact_poly_div_radical_units_suspend();
-    Expr* res = (v_count == 0 && (matsol_is_inexact(num) || matsol_is_inexact(den)))
+    bool rational_fn = has_symbolic_negative_power(exp_num) || has_symbolic_negative_power(exp_den);
+    Expr* res = ((v_count == 0 && (matsol_is_inexact(num) || matsol_is_inexact(den))) || rational_fn)
                     ? NULL
                     : exact_poly_div(exp_num, exp_den, vars, v_count);
     exact_poly_div_radical_units_resume();
@@ -184,7 +214,7 @@ Expr* exact_div_wrapper(Expr* num, Expr* den) {
     for (size_t i = 0; i < v_count; i++) expr_free(vars[i]);
     free(vars);
 
-    if (!res && v_count > 0 && !matsol_is_inexact(num) && !matsol_is_inexact(den)
+    if (!res && !rational_fn && v_count > 0 && !matsol_is_inexact(num) && !matsol_is_inexact(den)
         && !has_algebraic_number(exp_num) && !has_algebraic_number(exp_den))
         res = exact_div_radical_gens(exp_num, exp_den);
 

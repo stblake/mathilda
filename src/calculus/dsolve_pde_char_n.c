@@ -40,10 +40,14 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+int ds_poly_first_integrals(Expr* const* a, const char* const* vars, size_t n, int deg,
+                            int secs, Expr** out, int maxout);
+
 #define CHN_SYSTEM_SECS 6       /* the characteristic ODE system               */
 #define CHN_SOLVE_SECS  4       /* inverting X_j for the constants             */
 #define CHN_QUAD_SECS   3       /* each quadrature along a characteristic      */
 #define CHN_SIMP_SECS   2       /* tidying each invariant                      */
+#define CHN_FI_SECS     3       /* each polynomial first-integral ansatz       */
 
 static Expr* ev(Expr* e) { return eval_and_free(e); }
 static Expr* mul(Expr* a, Expr* b) { return ev(ds_call2(SYM_Times, a, b)); }
@@ -108,6 +112,197 @@ static void chn_free_arr(Expr** a, size_t n) {
     for (size_t i = 0; i < n; i++) if (a[i]) expr_free(a[i]);
 }
 
+/* The characteristic curves by the ODE SYSTEM cascade: x_j'(t) = a_j/a_k,
+ * solved with constants c_i (cs), then inverted for the constants -- the
+ * invariants xi_i.  X[] and xi[] filled on success (owned); false otherwise
+ * (anything filled is released by the caller). */
+static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n, int k,
+                               size_t m, const char* t, const char* const* cs,
+                               Expr** X, Expr** xi) {
+    bool ok;
+    /* ---- 2. the characteristic curves x_j = X_j(t; c) ---- */
+    const char* Y[DS_PDE_MAXIND];
+    for (size_t j = 0; j < n; j++) {
+        char buf[48];
+        snprintf(buf, sizeof buf, "DSolve`chY%zu", j + 1);
+        Y[j] = intern_symbol(buf);
+    }
+    /* x_j -> Y_j[t] for j != k */
+    Expr* toY[DS_PDE_MAXIND] = { NULL };
+    Expr** eqs = malloc(m * sizeof(Expr*));
+    Expr** fun = malloc(m * sizeof(Expr*));
+    size_t q = 0;
+    for (size_t j = 0; j < n; j++) {
+        if (j == (size_t)k) continue;
+        toY[j] = ds_call1(Y[j], expr_new_symbol(t));
+    }
+    for (size_t j = 0; j < n; j++) {
+        if (j == (size_t)k) continue;
+        Expr* rhs = divide(expr_copy(a[j]), expr_copy(a[k]));
+        for (size_t i = 0; i < n; i++)
+            if (i != (size_t)k) rhs = ds_subst(rhs, expr_new_symbol(P->ind_names[i]), expr_copy(toY[i]));
+        eqs[q] = ds_call2(SYM_Equal, ds_make_funcapp(Y[j], 1, t), rhs);
+        fun[q] = expr_copy(toY[j]);
+        q++;
+    }
+    const char* chC = intern_symbol("DSolve`chC");
+    Expr* dcall = expr_new_function(expr_new_symbol(SYM_DSolve), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_List), eqs, m),
+        expr_new_function(expr_new_symbol(SYM_List), fun, m),
+        expr_new_symbol(t),
+        ds_call2(SYM_Rule, expr_new_symbol(SYM_GeneratedParameters), expr_new_symbol(chC)) }, 4);
+    free(eqs); free(fun);
+    for (size_t j = 0; j < n; j++) if (toY[j]) expr_free(toY[j]);
+    Expr* sol = chn_budgeted(dcall, CHN_SYSTEM_SECS);
+    ok = sol && chn_curves(sol, Y, n, (size_t)k, t, X);
+    if (sol) expr_free(sol);
+
+    /* the constants chC[i] -> plain symbols c_i; exactly m of them */
+    if (ok) {
+        for (size_t j = 0; j < n; j++) {
+            if (!X[j]) continue;
+            for (size_t i = 0; i < m; i++)
+                X[j] = ds_subst(X[j], ds_call1(chC, expr_new_integer((int64_t)i + 1)),
+                                expr_new_symbol(cs[i]));
+            if (ds_contains(X[j], chC)) ok = false;
+        }
+        for (size_t i = 0; i < m && ok; i++) {
+            bool seen = false;
+            for (size_t j = 0; j < n && !seen; j++) if (X[j] && ds_contains(X[j], cs[i])) seen = true;
+            if (!seen) ok = false;
+        }
+    }
+
+    /* ---- 3. invariants: solve x_j == X_j for the constants ---- */
+    if (ok) {
+        Expr** se = malloc(m * sizeof(Expr*));
+        Expr** sv = malloc(m * sizeof(Expr*));
+        q = 0;
+        for (size_t j = 0; j < n; j++) {
+            if (j == (size_t)k) continue;
+            se[q] = ds_call2(SYM_Equal, expr_new_symbol(P->ind_names[j]), expr_copy(X[j]));
+            sv[q] = expr_new_symbol(cs[q]);
+            q++;
+        }
+        Expr* scall = ds_call2(SYM_Solve, expr_new_function(expr_new_symbol(SYM_List), se, m),
+                               expr_new_function(expr_new_symbol(SYM_List), sv, m));
+        free(se); free(sv);
+        Expr* ss = chn_budgeted(scall, CHN_SOLVE_SECS);
+        ok = ss && head_is(ss, SYM_List) && ss->data.function.arg_count >= 1
+             && head_is(ss->data.function.args[0], SYM_List);
+        if (ok) {
+            const Expr* br = ss->data.function.args[0];
+            for (size_t r = 0; r < br->data.function.arg_count; r++) {
+                const Expr* rule = br->data.function.args[r];
+                if (!head_is((Expr*)rule, SYM_Rule)) continue;
+                const Expr* l = rule->data.function.args[0];
+                for (size_t i = 0; i < m; i++)
+                    if (l->type == EXPR_SYMBOL && l->data.symbol.name == cs[i] && !xi[i])
+                        xi[i] = expr_copy(rule->data.function.args[1]);
+            }
+            for (size_t i = 0; i < m && ok; i++) {
+                if (!xi[i]) { ok = false; break; }
+                for (size_t j = 0; j < m; j++) if (ds_contains(xi[i], cs[j])) ok = false;
+                if (ds_contains(xi[i], SYM_ConditionalExpression)) ok = false;
+            }
+        }
+        if (ss) expr_free(ss);
+        /* tidy each invariant (a presentation step; the verifier checks the answer) */
+        for (size_t i = 0; i < m && ok; i++) {
+            Expr* sm = chn_budgeted(ds_call1(SYM_Simplify, expr_copy(xi[i])), CHN_SIMP_SECS);
+            if (sm) {
+                if (leaf_count_internal(sm, true) <= leaf_count_internal(xi[i], true)) { expr_free(xi[i]); xi[i] = sm; }
+                else expr_free(sm);
+            }
+        }
+    }
+    return ok;
+}
+
+/* m polynomial first integrals of the characteristic field (degree 1, then
+ * 2), or 0: pfi[] filled (owned) only when all m are found. */
+static int chn_poly_ints(Expr* const* a, const DSolveProblem* P, size_t m, Expr** pfi) {
+    size_t n = P->nind;
+    int np = ds_poly_first_integrals(a, P->ind_names, n, 1, CHN_FI_SECS, pfi, (int)m);
+    if ((size_t)np < m) {
+        chn_free_arr(pfi, (size_t)np);
+        np = ds_poly_first_integrals(a, P->ind_names, n, 2, CHN_FI_SECS, pfi, (int)m);
+    }
+    if ((size_t)np < m) { chn_free_arr(pfi, (size_t)np); return 0; }
+    return np;
+}
+
+/* The curves from m first integrals F_i: Solve[{F_i == c_i}, {x_j, j != k}],
+ * first branch (the verifier judges the answer); the invariants are the F_i.
+ * pfi[] consumed into xi[] on success. */
+static bool chn_integral_curves(const DSolveProblem* P, size_t n, int k, size_t m,
+                                const char* const* cs, Expr** pfi, Expr** X, Expr** xi) {
+    Expr** se = malloc(m * sizeof(Expr*));
+    Expr** sv = malloc(m * sizeof(Expr*));
+    size_t q = 0;
+    for (size_t i = 0; i < m; i++)
+        se[i] = ds_call2(SYM_Equal, expr_copy(pfi[i]), expr_new_symbol(cs[i]));
+    for (size_t j = 0; j < n; j++)
+        if (j != (size_t)k) sv[q++] = expr_new_symbol(P->ind_names[j]);
+    Expr* ss = chn_budgeted(ds_call2(SYM_Solve, expr_new_function(expr_new_symbol(SYM_List), se, m),
+                                     expr_new_function(expr_new_symbol(SYM_List), sv, m)),
+                            CHN_SOLVE_SECS);
+    free(se); free(sv);
+    bool ok = ss && head_is(ss, SYM_List) && ss->data.function.arg_count >= 1
+              && head_is(ss->data.function.args[0], SYM_List);
+    if (ok) {
+        const Expr* br = ss->data.function.args[0];
+        for (size_t r = 0; r < br->data.function.arg_count; r++) {
+            const Expr* rule = br->data.function.args[r];
+            if (!head_is((Expr*)rule, SYM_Rule)) continue;
+            const Expr* l = rule->data.function.args[0];
+            for (size_t j = 0; j < n; j++)
+                if (j != (size_t)k && l->type == EXPR_SYMBOL
+                    && l->data.symbol.name == P->ind_names[j] && !X[j])
+                    X[j] = expr_copy(rule->data.function.args[1]);
+        }
+        for (size_t j = 0; j < n && ok; j++) {
+            if (j == (size_t)k) continue;
+            if (!X[j] || ds_contains(X[j], SYM_ConditionalExpression)) { ok = false; break; }
+            for (size_t i = 0; i < n; i++)
+                if (i != (size_t)k && ds_contains(X[j], P->ind_names[i])) ok = false;
+        }
+    }
+    if (ss) expr_free(ss);
+    if (ok) for (size_t i = 0; i < m; i++) { xi[i] = pfi[i]; pfi[i] = NULL; }
+    return ok;
+}
+
+/* Is the characteristic system x_j' = a_j/a_k (j != k) TRIANGULAR -- can its
+ * equations be ordered so each right side involves only t = x_k, its own x_j
+ * and x_i solved earlier?  Then the ODE system cascade solves it equation by
+ * equation, with the natural invariants (y/x^a, y - a x^2/2); otherwise the
+ * equations are coupled (x' = a z, z' = b y). */
+static bool chn_triangular(Expr* const* a, const DSolveProblem* P, size_t k) {
+    size_t n = P->nind;
+    bool dep[DS_PDE_MAXIND][DS_PDE_MAXIND] = { { false } };
+    for (size_t j = 0; j < n; j++) {
+        if (j == k) continue;
+        for (size_t i = 0; i < n; i++)
+            if (i != k && i != j && (ds_contains(a[j], P->ind_names[i]) || ds_contains(a[k], P->ind_names[i])))
+                dep[j][i] = true;
+    }
+    bool done[DS_PDE_MAXIND] = { false };
+    done[k] = true;
+    for (size_t round = 0; round < n; round++) {
+        bool progress = false;
+        for (size_t j = 0; j < n; j++) {
+            if (done[j]) continue;
+            bool ready = true;
+            for (size_t i = 0; i < n && ready; i++) if (dep[j][i] && !done[i]) ready = false;
+            if (ready) { done[j] = true; progress = true; }
+        }
+        if (!progress) break;
+    }
+    for (size_t j = 0; j < n; j++) if (!done[j]) return false;
+    return true;
+}
+
 Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
     if (!P->is_pde || P->nfun != 1 || P->neq != 1) return NULL;
     size_t n = P->nind;
@@ -166,109 +361,50 @@ Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
         return NULL;
     }
     const char* t = P->ind_names[k];
-
-    /* ---- 2. the characteristic curves x_j = X_j(t; c) ---- */
-    const char* Y[DS_PDE_MAXIND];
-    char buf[48];
-    for (size_t j = 0; j < n; j++) {
-        snprintf(buf, sizeof buf, "DSolve`chY%zu", j + 1);
-        Y[j] = intern_symbol(buf);
-    }
-    /* x_j -> Y_j[t] for j != k */
-    Expr* toY[DS_PDE_MAXIND] = { NULL };
     size_t m = n - 1;
-    Expr** eqs = malloc(m * sizeof(Expr*));
-    Expr** fun = malloc(m * sizeof(Expr*));
-    size_t q = 0;
-    for (size_t j = 0; j < n; j++) {
-        if (j == (size_t)k) continue;
-        toY[j] = ds_call1(Y[j], expr_new_symbol(t));
-    }
-    for (size_t j = 0; j < n; j++) {
-        if (j == (size_t)k) continue;
-        Expr* rhs = divide(expr_copy(a[j]), expr_copy(a[k]));
-        for (size_t i = 0; i < n; i++)
-            if (i != (size_t)k) rhs = ds_subst(rhs, expr_new_symbol(P->ind_names[i]), expr_copy(toY[i]));
-        eqs[q] = ds_call2(SYM_Equal, ds_make_funcapp(Y[j], 1, t), rhs);
-        fun[q] = expr_copy(toY[j]);
-        q++;
-    }
-    const char* chC = intern_symbol("DSolve`chC");
-    Expr* dcall = expr_new_function(expr_new_symbol(SYM_DSolve), (Expr*[]){
-        expr_new_function(expr_new_symbol(SYM_List), eqs, m),
-        expr_new_function(expr_new_symbol(SYM_List), fun, m),
-        expr_new_symbol(t),
-        ds_call2(SYM_Rule, expr_new_symbol(SYM_GeneratedParameters), expr_new_symbol(chC)) }, 4);
-    free(eqs); free(fun);
-    for (size_t j = 0; j < n; j++) if (toY[j]) expr_free(toY[j]);
-    Expr* sol = chn_budgeted(dcall, CHN_SYSTEM_SECS);
-    Expr* X[DS_PDE_MAXIND] = { NULL };
-    ok = sol && chn_curves(sol, Y, n, (size_t)k, t, X);
-    if (sol) expr_free(sol);
 
-    /* the constants chC[i] -> plain symbols c_i; exactly m of them */
+    /* ---- 2. the characteristic curves and invariants, from two sources:
+     *  (i)  the ODE SYSTEM cascade on x_j' = a_j/a_k, inverted for the constants;
+     *  (ii) POLYNOMIAL first integrals (integrable combinations,
+     *       dsolve_pde_firstint.c; a linear solve, ~0.01 s), which close COUPLED
+     *       systems the cascade cannot separate (Polyanin 6.6.1.10-20).
+     * A triangular system tries (i) first, for its natural invariants; a coupled
+     * one tries (ii) first.  With n - 1 integrals a homogeneous equation is
+     * answered directly; otherwise they are solved for the curves. ---- */
+    Expr* X[DS_PDE_MAXIND] = { NULL };
+    Expr* xi[DS_PDE_MAXIND] = { NULL };
+    Expr* pfi[DS_PDE_MAXIND] = { NULL };
     const char* cs[DS_PDE_MAXIND];
     for (size_t i = 0; i < m; i++) {
+        char buf[48];
         snprintf(buf, sizeof buf, "DSolve`chc%zu", i + 1);
         cs[i] = intern_symbol(buf);
     }
-    if (ok) {
-        for (size_t j = 0; j < n; j++) {
-            if (!X[j]) continue;
-            for (size_t i = 0; i < m; i++)
-                X[j] = ds_subst(X[j], ds_call1(chC, expr_new_integer((int64_t)i + 1)),
-                                expr_new_symbol(cs[i]));
-            if (ds_contains(X[j], chC)) ok = false;
-        }
-        for (size_t i = 0; i < m && ok; i++) {
-            bool seen = false;
-            for (size_t j = 0; j < n && !seen; j++) if (X[j] && ds_contains(X[j], cs[i])) seen = true;
-            if (!seen) ok = false;
-        }
-    }
-
-    /* ---- 3. invariants: solve x_j == X_j for the constants ---- */
-    Expr* xi[DS_PDE_MAXIND] = { NULL };
-    if (ok) {
-        Expr** se = malloc(m * sizeof(Expr*));
-        Expr** sv = malloc(m * sizeof(Expr*));
-        q = 0;
-        for (size_t j = 0; j < n; j++) {
-            if (j == (size_t)k) continue;
-            se[q] = ds_call2(SYM_Equal, expr_new_symbol(P->ind_names[j]), expr_copy(X[j]));
-            sv[q] = expr_new_symbol(cs[q]);
-            q++;
-        }
-        Expr* scall = ds_call2(SYM_Solve, expr_new_function(expr_new_symbol(SYM_List), se, m),
-                               expr_new_function(expr_new_symbol(SYM_List), sv, m));
-        free(se); free(sv);
-        Expr* ss = chn_budgeted(scall, CHN_SOLVE_SECS);
-        ok = ss && head_is(ss, SYM_List) && ss->data.function.arg_count >= 1
-             && head_is(ss->data.function.args[0], SYM_List);
-        if (ok) {
-            const Expr* br = ss->data.function.args[0];
-            for (size_t r = 0; r < br->data.function.arg_count; r++) {
-                const Expr* rule = br->data.function.args[r];
-                if (!head_is((Expr*)rule, SYM_Rule)) continue;
-                const Expr* l = rule->data.function.args[0];
-                for (size_t i = 0; i < m; i++)
-                    if (l->type == EXPR_SYMBOL && l->data.symbol.name == cs[i] && !xi[i])
-                        xi[i] = expr_copy(rule->data.function.args[1]);
+    bool homog = ds_is_zero(c) && ds_is_zero(f);
+    bool tri = chn_triangular(a, P, (size_t)k);
+    ok = false;
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+        bool use_ints = (attempt == 0) != tri;
+        chn_free_arr(X, n); chn_free_arr(xi, m);
+        for (size_t j = 0; j < n; j++) { X[j] = NULL; xi[j] = NULL; }
+        if (use_ints) {
+            if (!chn_poly_ints(a, P, m, pfi)) continue;
+            if (homog) {
+                Expr** args = malloc(m * sizeof(Expr*));
+                for (size_t i = 0; i < m; i++) args[i] = pfi[i];
+                Expr* body = ds_arb_fn(1, args, m);
+                free(args);
+                for (size_t i = 0; i < n; i++) expr_free(a[i]);
+                expr_free(c); expr_free(f);
+                Expr** bodies = malloc(sizeof(Expr*));
+                bodies[0] = body;
+                return bodies;
             }
-            for (size_t i = 0; i < m && ok; i++) {
-                if (!xi[i]) { ok = false; break; }
-                for (size_t j = 0; j < m; j++) if (ds_contains(xi[i], cs[j])) ok = false;
-                if (ds_contains(xi[i], SYM_ConditionalExpression)) ok = false;
-            }
-        }
-        if (ss) expr_free(ss);
-        /* tidy each invariant (a presentation step; the verifier checks the answer) */
-        for (size_t i = 0; i < m && ok; i++) {
-            Expr* sm = chn_budgeted(ds_call1(SYM_Simplify, expr_copy(xi[i])), CHN_SIMP_SECS);
-            if (sm) {
-                if (leaf_count_internal(sm, true) <= leaf_count_internal(xi[i], true)) { expr_free(xi[i]); xi[i] = sm; }
-                else expr_free(sm);
-            }
+            ok = chn_integral_curves(P, n, k, m, cs, pfi, X, xi);
+            chn_free_arr(pfi, m);
+            for (size_t i = 0; i < m; i++) pfi[i] = NULL;
+        } else {
+            ok = chn_cascade_curves(P, a, n, k, m, t, cs, X, xi);
         }
     }
 

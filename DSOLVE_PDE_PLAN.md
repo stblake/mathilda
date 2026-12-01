@@ -77,6 +77,11 @@ chapter (Mathilda): ch 2 37, ch 3 7, ch 5 11, ch 6 587 (6.1 6, 6.2 141, 6.3 99,
 6.4 99, 6.5 63, 6.6 31, 6.7 56, 6.8 57, 6.9 35). The v0.6948 re-measure before
 W0 was 376 PASS.
 
+**After W1b (v0.6950):** 669 verified (PASS 667, PASS-IMPLICIT 2), FAIL 0. Chapter
+6.6 has 45, 6.7 has 61, 6.8 has 61 and 6.9 has 39. The gain comes from polynomial
+first integrals for coupled characteristic systems, and from `Inverse` of
+rational-function matrices, which unblocked the linear-system cascade.
+
 ### 1.3 Wrong answers the corpus found on day one
 
 The PDE gate tracks FAIL separately and drives it to 0 (§3). The first run found
@@ -311,6 +316,11 @@ gap.
    Use `DSolve_test_status/pde/valgrind_dsolve_only.m`, which runs with no
    `TimeConstrained`, because a timeout abandons the aborted computation's nodes by
    design. The 2026-11-11 baseline is 17.5 KB at 1× and 19.1 KB at 3×.
+   The methods' own internal CPU budgets fire under valgrind's ~30× slowdown where
+   they never fire natively. So run valgrind with `MATHILDA_TC_SCALE=50` (v0.6950),
+   which multiplies every `TimeConstrained`/`CPUTimeConstrained` limit. Without it,
+   a coupled W1b case measured 1.5 MB "indirectly lost", all under an aborted
+   `PossibleZeroQ` budget.
 5. **Performance.** The cheap structural test runs before any `Solve`, `DSolve` or
    `Integrate` call, the method runs under a `TimeConstrained` clamp, and there is no
    `evaluate()` in a loop where a direct C walk suffices. The corpus runner's

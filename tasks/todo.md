@@ -910,6 +910,10 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
   - [x] W0.5 Method -> "<PDE method>" (dsolve_run_pde_cascade)
   - [x] W0.6 budgets: pde1 / char_n quadratures and the char_n system/Solve under CPU clamps
   - [x] W1 DSolve`PDECharacteristics (dsolve_pde_char_n.c), n >= 3 automatic
+  - [x] W1b polynomial first integrals for coupled characteristic systems (v0.6950)
+  - [ ] W1c partial integrals: reduce the system by the r < n-1 integrals found, then the
+        cascade on the rest; coupled + inhomogeneous (curves from quadratic integrals
+        need Sqrt branches: b c (y - z) w_x + ... == x + y + z declines after 5.8 s)
   - [ ] W2 two-variable variable-coefficient / quasilinear (Riccati characteristics:
         pde-434 solves in ~10 s through the ODE cascade -- over the 8 s record budget)
   - [ ] W3 first-order Cauchy problems
@@ -920,7 +924,8 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
         (E^(b x^(1-n)/..) (..) Cos[..] + a x^n (..) Cos[..]), 0.0 s after Together; the PDE
         verifier now tries Together first under a 4 s CPU budget (pde_pzq_true)
   - ODE gaps found by W1 (log, do not special-case in the PDE method):
-    - [ ] DSolve[{Y'[x] == a Z[x], Z'[x] == b Y[x]}, {Y[x], Z[x]}, x] (symbolic a, b) > 10 s
+    - [x] DSolve[{Y'[x] == a Z[x], Z'[x] == b Y[x]}, {Y[x], Z[x]}, x] (symbolic a, b) > 10 s
+          -- FIXED v0.6950: Inverse of the eigenvector matrix hung (exact_div_wrapper on b^-1)
           (pde-1370 6.6.1.4 needs it; its first integral b Y^2 - a Z^2 is an
           integrable combination)
 - [x] v0.6502: fit rebases indefinite integrals (Duhamel form; no Integrate[., 0]);

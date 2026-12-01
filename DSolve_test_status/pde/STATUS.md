@@ -10,28 +10,28 @@ back-substitution.
 
 | | records | Mathilda | Mathematica 15 | Maple 2026.1 |
 |---|---|---|---|---|
-| all | 2011 | 642 (31.9%) | 1546 (76.9%) | 1801 (89.6%) |
+| all | 2011 | 669 (33.3%) | 1546 (76.9%) | 1801 (89.6%) |
 
-Verdicts: PASS 640, PASS-IMPLICIT 2, PASS-SERIES 0, UNK 3, FAIL 0, UNFIT 0, UNEVAL 1366.
+Verdicts: PASS 667, PASS-IMPLICIT 2, PASS-SERIES 0, UNK 3, FAIL 0, UNFIT 0, UNEVAL 1339.
 
-Parity gap (Mathematica solves, Mathilda does not): **942**.
+Parity gap (Mathematica solves, Mathilda does not): **915**.
 
 ## By chapter
 
 | ch | topic | records | Mathilda | Mma | Maple | gap | PASS | IMPL | SER | UNK | FAIL | UNFIT | UNEVAL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2 | Miscellaneous | 149 | 37 (24.8%) | 77.9% | 90.6% | 79 | 35 | 2 | 0 | 1 | 0 | 0 | 111 |
+| 2 | Miscellaneous | 149 | 38 (25.5%) | 77.9% | 90.6% | 78 | 36 | 2 | 0 | 1 | 0 | 0 | 110 |
 | 3 | Parabolic (diffusion) | 130 | 7 (5.4%) | 93.1% | 85.4% | 114 | 7 | 0 | 0 | 1 | 0 | 0 | 122 |
 | 4 | Elliptic (Laplace, Poisson, Helmholtz) | 53 | 0 (0.0%) | 75.5% | 77.4% | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 53 |
 | 5 | Hyperbolic (wave) | 82 | 11 (13.4%) | 93.9% | 87.8% | 66 | 11 | 0 | 0 | 0 | 0 | 0 | 71 |
-| 6 | Polyanin, first-order handbook | 1585 | 587 (37.0%) | 75.1% | 90.7% | 642 | 587 | 0 | 0 | 1 | 0 | 0 | 997 |
+| 6 | Polyanin, first-order handbook | 1585 | 613 (38.7%) | 75.1% | 90.7% | 616 | 613 | 0 | 0 | 1 | 0 | 0 | 971 |
 | 7 | Polyanin, nonlinear handbook | 12 | 0 (0.0%) | 8.3% | 41.7% | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 12 |
 
 ## By section
 
 | section | category | records | Mathilda | Mma | gap | FAIL |
 |---|---|---|---|---|---|---|
-| 2.1 | General first order | 78 | 32 | 72 | 40 | 0 |
+| 2.1 | General first order | 78 | 33 | 72 | 39 | 0 |
 | 2.2 | Solved by factoring into two transport equations | 4 | 2 | 4 | 2 | 0 |
 | 2.3 | Schrodinger PDE | 7 | 0 | 7 | 7 | 0 |
 | 2.4 | Beam PDE | 1 | 0 | 1 | 1 | 0 |
@@ -59,14 +59,14 @@ Parity gap (Mathematica solves, Mathilda does not): **942**.
 | 5.2 | Wave PDE in 2DCartesian coordinates | 20 | 0 | 18 | 18 | 0 |
 | 5.3 | Wave PDE in 3DSpherical coordinates | 2 | 0 | 2 | 2 | 0 |
 | 6.1 | chapter 1 | 6 | 6 | 6 | 0 | 0 |
-| 6.2 | chapter 22.5 | 420 | 141 | 217 | 112 | 0 |
+| 6.2 | chapter 22.5 | 420 | 140 | 217 | 112 | 0 |
 | 6.3 | chapter 38.1 | 178 | 99 | 171 | 72 | 0 |
 | 6.4 | chapter 42.4 | 176 | 99 | 161 | 62 | 0 |
 | 6.5 | chapter 52.4 | 171 | 63 | 165 | 102 | 0 |
-| 6.6 | chapter 62.2 | 212 | 31 | 154 | 125 | 0 |
-| 6.7 | chapter 72.4 | 171 | 56 | 127 | 71 | 0 |
-| 6.8 | chapter 82.4 | 169 | 57 | 119 | 62 | 0 |
-| 6.9 | chapter 92.4 | 82 | 35 | 71 | 36 | 0 |
+| 6.6 | chapter 62.2 | 212 | 45 | 154 | 112 | 0 |
+| 6.7 | chapter 72.4 | 171 | 61 | 127 | 66 | 0 |
+| 6.8 | chapter 82.4 | 169 | 61 | 119 | 58 | 0 |
+| 6.9 | chapter 92.4 | 82 | 39 | 71 | 32 | 0 |
 | 7.1 | chapter 11.2 | 12 | 0 | 1 | 1 | 0 |
 
 ## By method bucket (structural class / domain)
@@ -76,8 +76,8 @@ parity gap, the number Mathematica solves that Mathilda does not.
 
 | bucket | records | Mathilda | Mma | Maple | gap |
 |---|---|---|---|---|---|
-| o1-lin-var 2-var / none | 864 | 320 | 633 | 762 | 349 |
-| o1-lin-var 3+-var / none | 616 | 158 | 453 | 569 | 297 |
+| o1-lin-var 2-var / none | 864 | 319 | 633 | 762 | 349 |
+| o1-lin-var 3+-var / none | 616 | 186 | 453 | 569 | 270 |
 | o2-lin-const-hom / bounded | 113 | 0 | 108 | 108 | 108 |
 | o2-lin-const-inh / bounded | 36 | 0 | 33 | 34 | 33 |
 | o2-lin-var / bounded | 41 | 0 | 25 | 12 | 25 |
