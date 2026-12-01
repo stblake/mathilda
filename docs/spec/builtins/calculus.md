@@ -1758,7 +1758,12 @@ monotonically down.
   fractional power of a degree-≥3 polynomial in `x` (the pseudo-elliptic shape),
   so it reaches the Goursat stage promptly (e.g.
   `(x-1)/((x+2) Sqrt[x^3-1])` and `(x^4+2x^3-4)/(x^2 Sqrt[(x^2-1)(x^2-4)])` went
-  from an effective hang / 45 s to ~0.07 s).  Derivative-divides still runs its
+  from an effective hang / 45 s to ~0.07 s).  Only the outermost radicals
+  count, and only a flat one (its radicand free of radicals in `x`): the inner
+  radicand of a nested radical is not the integrand's curve, so
+  `(x^3 + Sqrt[x^6 - 1])^(1/3)` (the conic `y^2 = X^2 - 1` in `X = x^3`) is not
+  gated and reaches `ParallelMixedTower`, which closes it (twelve DDI nested
+  integrands were left unevaluated before).  Derivative-divides still runs its
   cheap **direct-quotient** fold on those (so `x^2/(x^3-1)^(1/3)` is unaffected),
   and the explicit `Method -> "ParallelMixedTower"` is not gated.  The item
   numbers below group methods by kind and are unchanged.

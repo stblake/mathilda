@@ -423,6 +423,29 @@ static void test_kernel_and_conic_power_substitution(void) {
     }
 }
 
+/* The Automatic cascade's pseudo-elliptic gate looks at the OUTERMOST radicals
+ * only: the sextic inner radicand of (x^3 + Sqrt[x^6 - 1])^(1/3) sent these
+ * integrands Goursat-only, the ParallelMixedTower stage was skipped and they
+ * stayed unevaluated (DDI nested_19, euler outrageous 6, potpourri p8, danger
+ * d5).  A flat radical of a cubic keeps the gate: Goursat still answers it. */
+static void test_cascade_gate_outermost_radicals(void) {
+    const char *elem[] = {
+        "(x^3 + Sqrt[x^6 - 1])^(1/3)",                            /* nested 19 (v) */
+        "1/Sqrt[x^4 + x^2 Sqrt[x^4 + 4]]",                        /* nested 19 (i) */
+        "1/((x^4 + 1) Sqrt[Sqrt[x^4 + 1] - x^2])",                /* euler outrageous 6 (i) */
+        "Sqrt[x^2 - 2 - Sqrt[x^4 + 4]]",                          /* danger d5 */
+        "(x - 1)/((x + 2) Sqrt[x^3 - 1])",                        /* gated: Goursat */
+    };
+    for (size_t i = 0; i < sizeof elem / sizeof elem[0]; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf,
+                 "With[{f = %s}, With[{F = Integrate[f, x]}, "
+                 "FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f, "
+                 "Assumptions -> Element[x, Complexes]]]]]", elem[i]);
+        assert_eval(buf, "True");
+    }
+}
+
 /* W5: a conic over Q(params) is parametrised through a point over Q(params)(Sqrt[q(g0)])
  * before any analysis over the curve, the single generator w is rescaled to d/dw, and the
  * rational integral in w is done with the radicals of the parameters as indeterminates:
@@ -811,6 +834,7 @@ void test_parallelmixedtower(void) {
     TEST(test_own_radical_back_substitution);
     TEST(test_kummer_pieces_through_trager);
     TEST(test_kernel_and_conic_power_substitution);
+    TEST(test_cascade_gate_outermost_radicals);
     TEST(test_parametric_conic);
     TEST(test_repeated_calls_hold_no_memory);
     TEST(test_recursion_overflow_declines);   /* last: redefines a package helper */

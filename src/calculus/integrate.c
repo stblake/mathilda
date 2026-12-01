@@ -739,13 +739,35 @@ static long poly_degree_in(const Expr* poly, const Expr* x) {
  * -- ParallelMixedTower especially -- before linearity's all-terms-close
  * guard rejects the split.  Radicals of a degree<=2 radicand (Sqrt[quadratic]
  * -> ArcSin/ArcTanh/Log) yield elementary pieces and split cleanly, so they
- * are deliberately NOT flagged. */
-static bool has_pseudoelliptic_radical(const Expr* e, const Expr* x) {
+ * are deliberately NOT flagged.
+ *
+ * Only OUTERMOST radicals are examined, and only a flat one (its base free of
+ * radicals in x) can be flagged: the base of a nested radical is not searched.
+ * A nested radical is not Goursat's F/R^p shape (R a polynomial), and its
+ * inner radicand is not the curve the integrand lives on: in
+ * (x^3 + Sqrt[x^6 - 1])^(1/3) the sextic Sqrt[x^6 - 1] is only the conic
+ * y^2 = X^2 - 1 in X = x^3, and the integrand is a rational function of the
+ * Euler parameter -- elementary, closed by ParallelMixedTower's unnesting.
+ * Searching the whole expression sent twelve such integrands of the DDI
+ * corpus Goursat-only (PMT skipped, left unevaluated). */
+static bool has_x_radical(const Expr* e, const Expr* x) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
         && head_is(e->data.function.args[1], SYM_Rational)
-        && poly_degree_in(e->data.function.args[0], x) >= 3)
+        && depends_on_var(e->data.function.args[0], (Expr*)x))
         return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_x_radical(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+static bool has_pseudoelliptic_radical(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[1], SYM_Rational))
+        /* a radical: flagged on its own radicand, never searched inside it */
+        return !has_x_radical(e->data.function.args[0], x)
+            && poly_degree_in(e->data.function.args[0], x) >= 3;
     if (has_pseudoelliptic_radical(e->data.function.head, x)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (has_pseudoelliptic_radical(e->data.function.args[i], x)) return true;
