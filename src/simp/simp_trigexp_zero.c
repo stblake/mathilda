@@ -60,6 +60,9 @@
 
 static Expr* mk_sym(const char* s) { return expr_new_symbol(s); }
 static Expr* mk_int(int64_t n)     { return expr_new_integer(n); }
+static Expr* make_rational_half(void) {
+    return expr_new_function(expr_new_symbol(SYM_Rational), (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2);
+}
 
 static Expr* mk_fn1(const char* h, Expr* a) {
     Expr* args[1] = { a };
@@ -1000,6 +1003,192 @@ static bool kernels_all_clean(const Expr* e, const char* vn) {
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+/*  constant phases as indeterminates                                  */
+/* ------------------------------------------------------------------ */
+
+/* After the shift, kernels at another constant phase c (Sec[1 + x] beside
+ * Tan[x], from Tan[1 + x] beside Sec[2 + x]) are still opaque.  Every such c
+ * that is rational is an integer multiple m of the gcd c0 of them all, and the
+ * angle-addition formula writes the kernel over Sin/Cos of k x with the
+ * coefficients Cos[m c0] = (W^m + W^-m)/2, Sin[m c0] = (W^m - W^-m)/(2 I) for
+ * W = E^(I c0) -- and a constant E^(I m c0) (in a coefficient or an exponent)
+ * is W^m.  Hyperbolic phases go over V = E^c0 the same way.  W, V are fresh
+ * symbols: an identity in them holds at W = E^(I c0), V = E^c0, so a 0 is a
+ * proof; and E^(I c0), E^c0 are algebraically independent transcendentals
+ * (Lindemann-Weierstrass, c0 a nonzero rational), so nothing is lost. */
+#define PH_MAX 64
+typedef struct { Expr* q[PH_MAX]; size_t n; bool bad; } PhaseSet;
+
+static bool is_ratnum(const Expr* e) {
+    return e && (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT ||
+                 (e->type == EXPR_FUNCTION && sym_is(e->data.function.head, SYM_Rational)));
+}
+
+static void ph_add(PhaseSet* P, Expr* q) {           /* takes q */
+    if (q->type == EXPR_INTEGER && q->data.integer == 0) { expr_free(q); return; }
+    if (!is_ratnum(q) || P->n == PH_MAX) { P->bad = true; expr_free(q); return; }
+    P->q[P->n++] = q;
+}
+
+/* The real and imaginary parts of a constant, when both are rational. */
+static bool const_re_im(const Expr* c, Expr** re, Expr** im) {
+    *re = eval_and_free(mk_fn1("Re", expr_copy((Expr*)c)));
+    *im = eval_and_free(mk_fn1("Im", expr_copy((Expr*)c)));
+    if (is_ratnum(*re) && is_ratnum(*im)) return true;
+    if (*re) expr_free(*re);
+    if (*im) expr_free(*im);
+    *re = *im = NULL;
+    return false;
+}
+
+/* Split arg (expanded) into its variable part A (NULL when none) and constant C
+ * (NULL when none). */
+static void split_arg(const Expr* arg, const char* vn, Expr** A, Expr** C) {
+    *A = *C = NULL;
+    Expr* argx = eval_and_free(mk_fn1("Expand", expr_copy((Expr*)arg)));
+    if (!argx) return;
+    if (!split_affine_phase(argx, vn, A, C)) {
+        if (contains_named_symbol(argx, vn)) *A = expr_copy(argx);
+        else *C = expr_copy(argx);
+    }
+    expr_free(argx);
+}
+
+static void ph_collect(const Expr* e, const char* vn, PhaseSet* circ, PhaseSet* hyp) {
+    if (!e || e->type != EXPR_FUNCTION || circ->bad || hyp->bad) return;
+    const Expr* h = e->data.function.head;
+    size_t n = e->data.function.arg_count;
+    if (is_trig_head(h) && n == 1 && contains_named_symbol(e->data.function.args[0], vn)) {
+        const char* hn = h->data.symbol.name;
+        bool hy = hn == SYM_Sinh || hn == SYM_Cosh || hn == SYM_Tanh || hn == SYM_Coth ||
+                  hn == SYM_Sech || hn == SYM_Csch;
+        Expr* A; Expr* C;
+        split_arg(e->data.function.args[0], vn, &A, &C);
+        if (C && !(hy ? is_i_pi_rational_const(C, vn) : is_pi_rational_const(C, vn)))
+            ph_add(hy ? hyp : circ, expr_copy(C));
+        if (A) expr_free(A);
+        if (C) expr_free(C);
+        return;
+    }
+    if (sym_is(h, SYM_Power) && n == 2 && sym_is(e->data.function.args[0], SYM_E)) {
+        Expr* A; Expr* C;
+        split_arg(e->data.function.args[1], vn, &A, &C);
+        if (C) {
+            Expr* re; Expr* im;
+            if (const_re_im(C, &re, &im)) { expr_free(re); ph_add(circ, im); }
+            else if (A) circ->bad = true;            /* E^(Pi x + Sqrt[2]): not ours */
+            expr_free(C);
+        }
+        if (A) { ph_collect(A, vn, circ, hyp); expr_free(A); }
+        return;
+    }
+    for (size_t i = 0; i < n; i++) ph_collect(e->data.function.args[i], vn, circ, hyp);
+}
+
+/* gcd of nonzero rationals: gcd(numerators) / lcm(denominators) */
+static Expr* ph_gcd(const PhaseSet* P) {
+    if (P->n == 0) return NULL;
+    Expr* g = eval_and_free(mk_fn1("Abs", expr_copy(P->q[0])));
+    for (size_t i = 1; i < P->n; i++) {
+        Expr* a = eval_and_free(mk_fn1("Abs", expr_copy(P->q[i])));
+        Expr* gn = eval_and_free(mk_fn2("GCD", mk_fn1("Numerator", expr_copy(g)), mk_fn1("Numerator", expr_copy(a))));
+        Expr* ld = eval_and_free(mk_fn2("LCM", mk_fn1("Denominator", expr_copy(g)), mk_fn1("Denominator", a)));
+        expr_free(g);
+        g = eval_and_free(mk_fn2(SYM_Times, gn, mk_fn2(SYM_Power, ld, mk_int(-1))));
+    }
+    return g;
+}
+
+/* W^m for the integer m = c / c0 */
+static Expr* ph_pow(const char* w, const Expr* c, const Expr* c0) {
+    Expr* m = eval_and_free(mk_fn2(SYM_Times, expr_copy((Expr*)c), mk_fn2(SYM_Power, expr_copy((Expr*)c0), mk_int(-1))));
+    return mk_fn2(SYM_Power, mk_sym(w), m);
+}
+
+static Expr* ph_rewrite(const Expr* e, const char* vn, const Expr* gc, const Expr* gh,
+                        const char* W, const char* V) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    size_t n = e->data.function.arg_count;
+    if (is_trig_head(h) && n == 1 && contains_named_symbol(e->data.function.args[0], vn)) {
+        const char* hn = h->data.symbol.name;
+        bool hy = hn == SYM_Sinh || hn == SYM_Cosh || hn == SYM_Tanh || hn == SYM_Coth ||
+                  hn == SYM_Sech || hn == SYM_Csch;
+        Expr* A; Expr* C;
+        split_arg(e->data.function.args[0], vn, &A, &C);
+        if (A && C && !(hy ? is_i_pi_rational_const(C, vn) : is_pi_rational_const(C, vn))) {
+            const Expr* g0 = hy ? gh : gc;
+            Expr* wp = ph_pow(hy ? V : W, C, g0);              /* W^m */
+            Expr* wm = mk_fn2(SYM_Power, expr_copy(wp), mk_int(-1));
+            /* cos-like (W^m + W^-m)/2; sin-like (W^m - W^-m)/2, over I for circular */
+            Expr* cc = mk_fn2(SYM_Times, make_rational_half(), mk_fn2(SYM_Plus, expr_copy(wp), expr_copy(wm)));
+            Expr* sc = mk_fn2(SYM_Times, make_rational_half(),
+                              mk_fn2(SYM_Plus, wp, mk_fn2(SYM_Times, mk_int(-1), wm)));
+            if (!hy) sc = mk_fn2(SYM_Times, mk_fn2(SYM_Complex, mk_int(0), mk_int(-1)), sc);
+            Expr* sA = mk_fn1(hy ? "Sinh" : SYM_Sin, expr_copy(A));
+            Expr* cA = mk_fn1(hy ? "Cosh" : SYM_Cos, expr_copy(A));
+            /* sin(A + C) = sA cc + cA sc;  cos(A + C) = cA cc -+ sA sc */
+            Expr* S = mk_fn2(SYM_Plus, mk_fn2(SYM_Times, expr_copy(sA), expr_copy(cc)),
+                                       mk_fn2(SYM_Times, expr_copy(cA), expr_copy(sc)));
+            Expr* K = mk_fn2(SYM_Plus, mk_fn2(SYM_Times, cA, cc),
+                             mk_fn2(SYM_Times, mk_int(hy ? 1 : -1), mk_fn2(SYM_Times, sA, sc)));
+            Expr* out;
+            if (sym_is(h, SYM_Sin) || hn == SYM_Sinh) { out = S; expr_free(K); }
+            else if (sym_is(h, SYM_Cos) || hn == SYM_Cosh) { out = K; expr_free(S); }
+            else if (hn == SYM_Tan || hn == SYM_Tanh) out = mk_fn2(SYM_Times, S, mk_fn2(SYM_Power, K, mk_int(-1)));
+            else if (hn == SYM_Cot || hn == SYM_Coth) out = mk_fn2(SYM_Times, K, mk_fn2(SYM_Power, S, mk_int(-1)));
+            else if (hn == SYM_Sec || hn == SYM_Sech) { out = mk_fn2(SYM_Power, K, mk_int(-1)); expr_free(S); }
+            else { out = mk_fn2(SYM_Power, S, mk_int(-1)); expr_free(K); }
+            expr_free(A); expr_free(C);
+            return out;
+        }
+        if (A) expr_free(A);
+        if (C) expr_free(C);
+        return expr_copy((Expr*)e);
+    }
+    if (sym_is(h, SYM_Power) && n == 2 && sym_is(e->data.function.args[0], SYM_E) && gc) {
+        Expr* A; Expr* C;
+        split_arg(e->data.function.args[1], vn, &A, &C);
+        Expr* re = NULL; Expr* im = NULL;
+        if (C && const_re_im(C, &re, &im) && !(im->type == EXPR_INTEGER && im->data.integer == 0)) {
+            Expr* rest = A ? mk_fn2(SYM_Plus, ph_rewrite(A, vn, gc, gh, W, V), re) : re;
+            Expr* out = mk_fn2(SYM_Times, mk_fn2(SYM_Power, mk_sym(SYM_E), rest), ph_pow(W, im, gc));
+            expr_free(im);
+            if (A) expr_free(A);
+            expr_free(C);
+            return out;
+        }
+        if (re) expr_free(re);
+        if (im) expr_free(im);
+        if (A) expr_free(A);
+        if (C) expr_free(C);
+    }
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = ph_rewrite(e->data.function.args[i], vn, gc, gh, W, V);
+    Expr* out = expr_new_function(expr_copy((Expr*)h), a, n);
+    free(a);
+    return out;
+}
+
+/* sh with its remaining rational constant phases over W = E^(I c0), V = E^c0
+ * (evaluated), or NULL when there is none or one is not rational. */
+static Expr* phases_as_indeterminates(const Expr* sh, const char* vn) {
+    PhaseSet circ = { {0}, 0, false }, hyp = { {0}, 0, false };
+    ph_collect(sh, vn, &circ, &hyp);
+    Expr* out = NULL;
+    if (!circ.bad && !hyp.bad && (circ.n || hyp.n)) {
+        Expr* gc = ph_gcd(&circ);
+        Expr* gh = ph_gcd(&hyp);
+        out = eval_and_free(ph_rewrite(sh, vn, gc, gh, "Simplify`Private`phaseW", "Simplify`Private`phaseV"));
+        if (gc) expr_free(gc);
+        if (gh) expr_free(gh);
+    }
+    for (size_t i = 0; i < circ.n; i++) expr_free(circ.q[i]);
+    for (size_t i = 0; i < hyp.n; i++) expr_free(hyp.q[i]);
+    return out;
+}
+
 /* e at x -> x - s (evaluated), NULL when no kernel has such a shift or the
  * shift changes nothing; *back (optional) gets the inverse rule x -> x + s. */
 static Expr* shift_by_kernel(const Expr* e, const char* vn, Expr** back) {
@@ -1025,9 +1214,22 @@ Expr* trigexp_kernel_shifted(const Expr* e, Expr** back) {
     /* only a shift that leaves every kernel readable: otherwise the deciders
      * see opaque kernels after it as before, and the work is wasted (0.1 s ->
      * 0.9 s on a residual with Cosh[x Tanh[1 + x]]) */
-    if (sh && !kernels_all_clean(sh, kv.names[0])) {
-        expr_free(sh); sh = NULL;
-        if (back && *back) { expr_free(*back); *back = NULL; }
+    if (sh) {
+        /* Kernels at a second constant phase (Sec[1 + x] beside Tan[x], or
+         * E^(-I + I x)): the phases as indeterminates.  No inverse map then --
+         * the form is over W, V -- so only for a caller that takes the 0. */
+        bool clean = kernels_all_clean(sh, kv.names[0]);
+        Expr* ph = back ? NULL : phases_as_indeterminates(sh, kv.names[0]);
+        if (ph && kernels_all_clean(ph, kv.names[0])) {
+            expr_free(sh);
+            sh = ph;
+        } else {
+            if (ph) expr_free(ph);
+            if (!clean) {
+                expr_free(sh); sh = NULL;
+                if (back && *back) { expr_free(*back); *back = NULL; }
+            }
+        }
     }
     nset_free(&kv);
     return sh;

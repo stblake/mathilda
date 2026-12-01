@@ -315,10 +315,24 @@ void test_trig_pi_constants(void) {
     "((-I)*Sec[1 + x]^2)/(-I + Tan[1 + x])^2 + (x*Sec[1 + x]^2*Tan[1 + x])/(-I + Tan[1 + x])^2 " \
     "- (x*Log[-I + Tan[1 + x]]*Sec[1 + x]^2*Tan[1 + x])/(-I + Tan[1 + x])^2 " \
     "+ (x*Log[-I + Tan[1 + x]]*Sec[1 + x]^2)/(-I + Tan[1 + x]) + (Log[-I + Tan[1 + x]]*Tan[1 + x])/(-I + Tan[1 + x])"
+#define MIXED_f \
+    "((2*E^(-I)*Log[I + x])/((1 + E^(I*(2 + x)))*(I + x)) - (I*E^(-I + I*(2 + x))*Log[I + x]^2)/(1 + E^(I*(2 + x)))^2 " \
+    "- ((2*I)*E^(I*(1 + x))*Log[I + Tan[2 + x]])/x^2 - (2*E^(I*(1 + x))*Log[I + Tan[2 + x]])/x " \
+    "+ ((2*I)*E^(I*(1 + x))*Sec[2 + x]^2)/(x*(I + Tan[2 + x])))"
 void test_shifted_kernels(void) {
     /* Mathilda's answer, benchmark 259 (tani-elem-11) */
     assert_simplifies_to_zero("D[(-I - Tan[1 + x] - 2*x*Log[-I + Tan[1 + x]]*Tan[1 + x])/(2*I - 2*Tan[1 + x]), x] - (" TANI_f ")");
     assert_simplifies_to_zero("Sec[2 + 3 x]^2 - Tan[2 + 3 x]^2 - 1");
+    /* two shifts: after x -> x - 2, E^(-I + I x) keeps a constant phase, written over a
+     * fresh W = E^I (transcendental, so nothing is lost); Mathilda's answer, benchmark 259 */
+    assert_simplifies_to_zero(
+        "D[(x*Log[I + x]^2 + (2*I)*E^(I*(2 + x))*Log[I + Tan[2 + x]] + (2*I)*E^((2*I)*(2 + x))*Log[I + Tan[2 + x]])"
+        "/(E^I*x + E^(I + I*(2 + x))*x), x] - " MIXED_f);
+    assert_not_zero_within(
+        "D[(x*Log[I + x]^2 + (2*I)*E^(I*(3 + x))*Log[I + Tan[2 + x]] + (2*I)*E^((2*I)*(2 + x))*Log[I + Tan[2 + x]])"
+        "/(E^I*x + E^(I + I*(2 + x))*x), x] - " MIXED_f, 3);
+    assert_simplifies_to_zero("Sin[2 + x] - Sin[1 + x] Cos[1] - Cos[1 + x] Sin[1]");
+    assert_not_zero_within("Sec[2 + x]^2 - Tan[1 + x]^2 - 1", 3);
     /* soundness: 2 x -> 3 x in the answer */
     assert_not_zero_within("D[(-I - Tan[1 + x] - 3*x*Log[-I + Tan[1 + x]]*Tan[1 + x])/(2*I - 2*Tan[1 + x]), x] - (" TANI_f ")", 3);
 }

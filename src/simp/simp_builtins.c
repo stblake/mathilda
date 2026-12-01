@@ -2944,9 +2944,9 @@ static bool simp_product_has_zero_factor(const Expr* best, const Expr* res,
 
 /* Is the input 0 after the kernel shift x -> x - s (trigexp_kernel_shifted)?
  * Simplify of the shifted form `sh`, with the call's options, under the
- * zero-factor check's budget (the larger of 1 s and the time this call has
- * spent) and one level deep (its own guard, restored on a TimeConstrained
- * unwind; the inner call keeps its zero-factor check, which is what finds the
+ * larger of 0.5 s and the time this call has spent, and one level deep (its
+ * own guard, restored on a TimeConstrained unwind; the inner call keeps its
+ * zero-factor check, which is what finds the
  * 0 of a shifted product); only an exact 0 is taken: the shift is a bijective
  * change of variable, so it is a proof for the input, while any other form is
  * over the shifted variable. */
@@ -2955,7 +2955,9 @@ int* simp_shift_depth_counter(void) { return &g_simp_shift_depth; }
 
 static bool simp_shifted_is_zero(const Expr* sh, const Expr* res, double spent) {
     if (g_simp_shift_depth > 0 || g_simp_zero_factor_depth > 0) return false;
-    double budget = spent > 1.0 ? spent : 1.0;
+    /* the shifted forms that vanish do so within 0.3 s (benchmark 267); a
+     * 1 s floor made each decline cost a second (0.2 s -> 1.2 s) */
+    double budget = spent > 0.5 ? spent : 0.5;
     size_t argc = res->data.function.arg_count;
     Expr** na = malloc(sizeof(Expr*) * argc);
     na[0] = expr_copy((Expr*)sh);
