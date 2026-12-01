@@ -36,8 +36,16 @@ v0.6923: ZERO 31 388 / 37 134, RESIDUE 3 503, TIMEOUT 2 398, UNSOUND 0.
       constant-field tower is slow on flat constants (8.7 s) -- keep it to nested/Root inputs; an unbounded
       stage call inside a new path (trig-rational on E^(I x) beside Tanh[x], 20 s) must go through the
       bounded Simplify instead.
-- [ ] Mixed shifts (Tan[1 + x] beside Sec[2 + x]): write E^I as an independent indeterminate w
-      (transcendental by Lindemann), kernels as w^a t^b.  ~50 cases in TIMEOUT/RESIDUE:Trig.
+- [x] v0.6943 Mixed shifts (Tan[1 + x] beside Sec[2 + x]): rational phases over fresh W = E^(I c0),
+      V = E^c0 (independent by Lindemann-Weierstrass); bench 259 residual 15 s -> 0.02 s.
+- [x] v0.6944 Atom inside a radicand beside flat constants (radical field alone; 330 bench-261 zeros an
+      intermediate build had and v0.6942 lost when it restored the gate); v0.6942's atom retry of the
+      constant field limited to the top level (sub-nodes 0.5 s -> 5.8 s). Full run: ZERO 34 186, RESIDUE
+      1 331, TIMEOUT 1 766, CPU 20 846 s, no UNSOUND. Campaign write-up: SIMPLIFY_IMPROVEMENTS.md.
+      LESSONS: a helper may run at the top AND on every node -- give expensive deciders a node entry point;
+      ratchet against the best earlier run, not only the last.
+- [ ] Batch-order: 3834f3432245c65f / 30f47f4f0e065bf2 (tan-elem) non-zero in one rerun batch, 0 alone.
+- [ ] RESIDUE:SF -- separate phase (SF family tables, not field construction).
 - [ ] Nested symbolic radicals from FriCAS ArcTan answers (Sqrt[9 + 3 Sqrt[3] Sqrt[3 + Log[x]]]):
       the half-angle ArcTan identity; TIMEOUT:Log+R4++cflat.
 - [ ] Unregistered guards outside Simplify's reach not audited (dsolve_cv_active, dsolve_nh_vop_active,

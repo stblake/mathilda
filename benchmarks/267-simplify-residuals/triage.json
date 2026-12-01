@@ -1,38 +1,39 @@
 {
-"results": "2026-12-01.json",
+"results": "v0.6944.json",
 "summary": {
 "date": "2026-12-01",
-"version": "Mathilda 0.6936 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, FFTW, PCRE2 10.48, Readline)",
-"stamp": "1796047196-d6e6d5d8dff8",
-"load": 3.43115234375,
+"version": "Mathilda 0.6944 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, FFTW, PCRE2 10.48, Readline)",
+"stamp": "1796104075-27a52b010615",
+"load": 1.8818359375,
 "cases": 37690,
 "partial": false,
 "tiers": [
 10
 ],
-"wall": 4519.8,
+"wall": 3776.5,
 "outcomes": {
-"ZERO": 33420,
-"RESIDUE": 1733,
-"TIMEOUT": 2112,
-"OK-NONZERO": 398,
-"MEMKILL": 25,
-"CRASH": 2
+"ZERO": 34186,
+"RESIDUE": 1331,
+"TIMEOUT": 1766,
+"OK-NONZERO": 392,
+"MEMKILL": 14,
+"CRASH": 1
 },
 "zero_bands": {
-"<0.1": 31734,
-"<1": 1347,
-"<10": 339
+"<0.1": 32655,
+"<1": 1257,
+"<10": 273,
+"<60": 1
 },
-"cpu_total": 25196.3,
-"p50": 0.001949,
-"p95": 9.99651,
-"p99": 10.0955
+"cpu_total": 20846.1,
+"p50": 0.002051,
+"p95": 2.69747,
+"p99": 10.0821
 },
 "classes": {
 "RESIDUE:SF": {
-"count": 591,
-"cpu": 192.9,
+"count": 589,
+"cpu": 204.8,
 "keys": [
 "1bd30f0f6f1a139e",
 "7055ca952d07172d",
@@ -586,8 +587,6 @@
 "e5299816b53ef445",
 "2878bd25b03d8ccc",
 "a500971d7c62bc3b",
-"87d3cd4e008dc2e2",
-"6a217fda601faa62",
 "16bf4d6599510ccc",
 "2ab567fe7dffbad2",
 "92c0e70ab6aa2749",
@@ -627,21 +626,16 @@
 "331a4cb7d6d08348"
 ],
 "oracle": {
-"none": 24,
-"FunctionExpandSimplify": 1
+"none": 25
 },
 "example": "1bd30f0f6f1a139e",
 "example_leaves": 49,
 "sinks": {}
 },
 "TIMEOUT:Root": {
-"count": 449,
-"cpu": 4428.4,
+"count": 415,
+"cpu": 4143.8,
 "keys": [
-"e604405dde01ad7f",
-"18b649278aa8eff1",
-"d04bd6f84de597be",
-"8890cc6c6e4495b2",
 "3b7e1cd070887056",
 "b9df729acdb5bba7",
 "6cddee2600343f78",
@@ -649,11 +643,7 @@
 "bbbbeed74f1b4966",
 "f8a8fddb5f2818d5",
 "4ee86d4c1e78d63f",
-"9b34bbf7b4450c69",
-"5cd019cb592a2df0",
 "0caa550991711a6d",
-"4c9721bf265a33eb",
-"424a3a4b9baeceae",
 "ffd9d06357e08325",
 "016913c27ad8ed2c",
 "e75e333337889ef5",
@@ -717,23 +707,16 @@
 "f795ead5b117f64e",
 "a3fae13901b73c40",
 "f2c2e87713b0b44a",
-"1cb864e7f75cf04f",
-"b414c8283e5c9af0",
 "a69a4732e41528f1",
 "85aa67f91681ae3d",
 "f1af5f743faa0b12",
 "052552f9a84e3770",
-"4b5a312ff864f047",
-"1380d826bdb435f4",
-"1461d37080269fb5",
 "ecb0f4d86fc7e715",
 "ded435db0707849d",
 "07ec916315662217",
 "b0ed82b7c64f86f1",
 "ed2a45d78b2c3bdf",
 "636e8e102ca875e8",
-"71b4d42a5127de9e",
-"b64d0fe6d2c389bd",
 "258562373e78258c",
 "8d0434bdf9a79527",
 "ed8bc085317a6528",
@@ -743,19 +726,13 @@
 "22ca063a5c7e3aca",
 "be6a18ed4f3667c9",
 "bf6aa2fff7e64f9b",
-"35c7a3a80b383e7f",
 "90832c5d829fda08",
 "fd2b1f6186cb18eb",
 "4b8184e9bc1ce2cc",
 "97c3597657b8d7b6",
-"b0ca81f4bd85c9c4",
 "f7cb855d27911976",
 "09cc164753cef9e0",
-"3d123caae7759e55",
-"42fb1028d2784216",
-"0518b18e26a86cb5",
 "dd5cdbcbac9a7643",
-"4dbc0b886b81a8c4",
 "0c6a9db1796d7781",
 "6df39d56256d52e1",
 "e98a22efb5f0a772",
@@ -764,8 +741,8 @@
 "682b14d5bde147ec",
 "1b5af3771353413d",
 "8db1c08c7b535ae8",
+"bf325650732bad79",
 "576d80620c757eda",
-"f7154f9e9bffe2a4",
 "444fb52968a6a21b",
 "a885e09ab7120ef8",
 "c0bc59fc2b22c0c1",
@@ -788,6 +765,8 @@
 "d94d9f570051b11e",
 "9d41af553438e354",
 "d866b26b17d5f2ac",
+"a7dceabd43d645ff",
+"b550cd14625bb416",
 "3e6a87b2f5f46581",
 "2e4499b4c2948166",
 "f2867a51657c86f7",
@@ -809,7 +788,6 @@
 "6a43fe576bbe8558",
 "f752ae7247b66f0f",
 "e4f3c357d066d239",
-"876d87eb235c5bb3",
 "1d93e0156d7df741",
 "6d24f8834793bb28",
 "100b12fa37e1266d",
@@ -836,16 +814,13 @@
 "b0a057d5d0e19c91",
 "39b596c22594ea55",
 "2796e7f0631258c0",
-"3ed5d21e8242a786",
 "8ef5956fb7713075",
 "88c805b4e30638d1",
 "667bd1f283164583",
 "936842129ef7e4f0",
 "e06be55d9e86a98e",
+"951d425ecc8149b6",
 "ccbe780d22b89aff",
-"90fb1610ece4deb4",
-"f02a750db8e4e8a0",
-"6e42d2cee6ab160b",
 "0702045ccd7a3c7b",
 "8a428f71cb2be96e",
 "3b252d29c5f2e237",
@@ -855,14 +830,10 @@
 "7b98d68584de5eaa",
 "768b1fd0f49881fa",
 "4cc4de44c88efcf1",
-"0dc8241730c70d7f",
 "331bde9e360fb559",
-"f2ad94dbfde29af8",
 "30aef5db78a8d8c5",
-"845ce3b95547fce0",
 "cb99f41e5443d901",
 "7ceed27c7d924b9b",
-"45bb022fd6477ff5",
 "db743e2ed543e8ba",
 "c8d03e3188b0b5cd",
 "1e2d9ba86336fe4f",
@@ -889,13 +860,11 @@
 "30e9686fcb3a51ba",
 "0f193ad37f94c2ac",
 "3008ff6d99711e4e",
-"f5bb708636847f6f",
 "754b8b84ec8268d7",
 "2c0d2e4cc635fa22",
 "f8ff09f93a71ba6b",
 "f90fba1d44616c5a",
 "3c8b5a9937a5d57d",
-"0131cc6b0ccd0555",
 "333e8c871b53940b",
 "378f121297e55e63",
 "d8bfa3ed75153224",
@@ -903,11 +872,8 @@
 "2d871782b8fbe54f",
 "894115d2ee22043c",
 "4eca7372e7320d3c",
-"402998a820f3d27f",
 "039dd1e658c057a5",
-"0874b98b6ed8c9a7",
 "5c15821c03a03d13",
-"d91f6123bdf244c0",
 "be8f9334a44c4153",
 "92137eac1ee8ef89",
 "4459f68f409b6448",
@@ -949,7 +915,6 @@
 "3c72c158ec6f9288",
 "6d0b739df4654a62",
 "b03a7bcbcbdeb66d",
-"aee2d31f21355fbd",
 "25a54de5796df391",
 "c0f1b82569a72841",
 "5af7e7d0b5ba3e8a",
@@ -1074,7 +1039,6 @@
 "8b6c022e97d87fd2",
 "d834f01e72cf491a",
 "57c3e05182f99020",
-"ed82c250d5b082a9",
 "9af76c2a271b9453",
 "ab93213abbb05056",
 "6d7ed08b7578fdf0",
@@ -1089,54 +1053,29 @@
 "0c4f185377960fb4"
 ],
 "oracle": {
-"ConstantFieldReduce": 2,
-"none": 5,
-"SimplifyTogether": 2,
-"CRASH": 16
+"SimplifyTogether": 6,
+"none": 19
 },
-"example": "e604405dde01ad7f",
-"example_leaves": 366,
+"example": "3b7e1cd070887056",
+"example_leaves": 522,
 "sinks": {
-"open:DispatchRadicalRational": 78,
-"open:Core": 69,
-"BottomUpTop": 56,
-"open:PipelineGeneral": 46
+"open:DispatchRadicalRational": 66,
+"open:PipelineGeneral": 50,
+"open:Core": 45,
+"open:TrigRationalTop": 38
 }
 },
 "TIMEOUT:Trig": {
-"count": 388,
-"cpu": 3900.9,
+"count": 340,
+"cpu": 3422.9,
 "keys": [
-"850da24c6a7cc739",
-"4136cbb4e2a679f6",
-"30527b8e10375ed2",
-"dba8ddca5e5fd2a6",
-"bd1c9fd28c73c1dd",
-"35a7bea21b75c3c0",
-"1e50e0fe89d435d4",
-"a87a8a453eb9547f",
-"4684ee6f9c9ed7fc",
-"0d2601194dccf515",
-"3a19938796b80636",
-"80b18f077a033b9d",
 "731250d5157f4203",
 "145f2279bacaf0a7",
-"dfb66ce2b41ca93e",
 "f11638f95e3cac12",
 "4adea00b8738e7f5",
 "d68d869ea53460a5",
-"c01a45711b5c9da2",
-"2ea89218dda9631e",
-"7da7e517af62a0a5",
-"a351528b80fe9a5c",
 "b33d43b3b4ac0684",
-"f40f82ee82b5adf2",
-"5d44e8dd343da3e0",
-"cd2a04ed395bd67b",
-"ea3b64f8bed60b56",
-"30206054105be341",
 "81ab9fc60791be7b",
-"f73308a1601261b4",
 "7cd2350e615d9cee",
 "f7c4fbc2ca2fdf90",
 "1939ea76b564107b",
@@ -1145,31 +1084,19 @@
 "0aae7f5cd1985f60",
 "465d95192ea63f17",
 "cb57837d085ffe2c",
-"96577ad2f06c097a",
-"722db65e64a39ca6",
-"5a5c5dad00a9659f",
-"0d97a709b2f70c51",
-"036a43193309de59",
 "739e428720873878",
 "19071835e301e502",
 "a7b2b24e211c32bb",
 "c25686d4f30551a5",
-"faeafa267e64a3b6",
 "9e86d62109b317ec",
 "21043a6f4cafb0bd",
 "0d1e9244db44ad94",
-"ced40dbac039b1fc",
-"1c060d01670d4c6a",
 "78f6797d7efceec3",
 "c3369a290087fc5c",
-"a23989f854b9f092",
-"5726208aaa70369d",
-"fcd1eefb95c8c26f",
 "c5e5abd4bf36a258",
 "7ef3c2f6d665e774",
 "80861deb938ad8f8",
 "eab1318ccfef5d39",
-"256c48359cccb8dd",
 "a0e897ba1020cc3b",
 "258bb33ccca74dc8",
 "5fa81d20ff072f49",
@@ -1180,7 +1107,6 @@
 "9843d1aba45211c7",
 "3cc0fc3e9ccfc72f",
 "f9bb06a64f96db29",
-"4094e97e73503f7f",
 "94baa6911ca45ffe",
 "ee40686cda8d335d",
 "48e9d5761079bb00",
@@ -1197,7 +1123,6 @@
 "e2fa4b4fb83a9997",
 "318355258eb8376a",
 "05f00d9e74279313",
-"4b8258adfc21c458",
 "ed1019f35535c8d3",
 "dce56f53a4951651",
 "4db2a1651e69c50d",
@@ -1205,9 +1130,7 @@
 "0859aebabc555cc2",
 "68bfde5b354d44b9",
 "5e665fb52bdaa91a",
-"564e11f7bad35d0e",
 "e4135468f48271ac",
-"fab484e336807b05",
 "a4d31faa2e8569ec",
 "68d81cade6765447",
 "eca118dd5098d546",
@@ -1215,13 +1138,11 @@
 "daa5d9535f961ebd",
 "c22aef49d2a46381",
 "adda161274905a03",
-"840ed9e6ba23dab1",
 "753de5994af72e7c",
 "adc1e56c8872f5f1",
 "e5b59199721d02b0",
 "e0c7bb70a6e1c842",
 "fad8c6b136c447ba",
-"10dcc62e51ecb6ad",
 "594bd29540050939",
 "a8ced51880ed4a59",
 "006c024bfc6775ab",
@@ -1247,7 +1168,6 @@
 "1bfc84584d227571",
 "493c56a4aaeed664",
 "4d777a8b75d31340",
-"41431132d7a39a1f",
 "d21dfb0397125647",
 "52b93a51909ad1c1",
 "018ad71e69f50256",
@@ -1262,7 +1182,6 @@
 "065a388600ab5cc3",
 "491614788e608926",
 "6d30f5fb2a04d499",
-"426163ff7ad61f96",
 "ad7ddbb01321e0c0",
 "b6abc64b96a6bb7e",
 "7dfd18e6c1a526e4",
@@ -1272,6 +1191,7 @@
 "781efe09e95358a6",
 "ee0a9fe69fcd705e",
 "7e4148548cf6ff45",
+"6092ec75a2b2dce5",
 "75113ef00f7ddb55",
 "2cb75a5eaf494919",
 "8c3b83bd9d58ff7e",
@@ -1279,9 +1199,7 @@
 "e91c392464db56db",
 "c57d28ad9ee8dd9b",
 "d881cb8521484212",
-"365500fa5b8f9966",
 "0d4c844a488cf53c",
-"1bbdcb4e3e1c40d0",
 "db8836d92d374b2d",
 "b1ff5daa306a887f",
 "16499d5bd4154c96",
@@ -1294,6 +1212,7 @@
 "f3e95de629f00991",
 "8ac3b21a83bdbb1e",
 "343e0b6fc7d58883",
+"6fd3ab1fa5c4548b",
 "39f7d98926001798",
 "cafd58e5ab8cf7ac",
 "937503e8c054f3c6",
@@ -1314,10 +1233,10 @@
 "5ea2bf19de1e0a70",
 "3bdee6a8673393e6",
 "1231442f82c2520d",
-"14f84ac2db86f1d2",
 "4a22adb962f2278c",
 "0f701b08ab252b4c",
 "a45c3d8cd089ed39",
+"e18cde4fd3ecb2df",
 "2afe2743427456d4",
 "8c04cac97c3ed170",
 "75927f3ad691f085",
@@ -1357,7 +1276,6 @@
 "8dfe5dafdd01ebed",
 "0923cfa4f28f4d63",
 "4e2600cafb7c9a9f",
-"81266a61a74dc74f",
 "82cbbf708a63b14e",
 "d46575d13c20312a",
 "f9601c2068e18458",
@@ -1398,7 +1316,6 @@
 "f87cd48cb5377b60",
 "9b672fc4d7a730db",
 "71a364f88926c795",
-"c94fdf918a40cacc",
 "c5a2be7f391bf03e",
 "4bc59d245e53a727",
 "5138a293de2286ee",
@@ -1428,7 +1345,6 @@
 "059983e703ae020c",
 "913ebed60acf32d2",
 "f21db10301ac3f0c",
-"65169e3238f3cc92",
 "576b72a8aefda8e5",
 "66a835d4db597cda",
 "f745f4cced379c69",
@@ -1441,10 +1357,8 @@
 "0b9340c9b3ed645f",
 "9ea26a5d1d242b7d",
 "eaa79880783b42b3",
-"bc13aa2037f4c76c",
 "6faf0d52ebd9a26b",
 "8f04cbc0b20600eb",
-"a32be3ad39e748b9",
 "72c297c670d19e3d",
 "2d0653f96ae64d85",
 "f7987bd2ddb20aa9",
@@ -1497,80 +1411,37 @@
 "c165c5030b2ebdfc"
 ],
 "oracle": {
-"none": 20,
-"TogetherTrigToExp": 2,
-"SimplifyTogether": 2,
-"Together": 1
+"none": 24,
+"TogetherTrigToExp": 1
 },
-"example": "850da24c6a7cc739",
-"example_leaves": 218,
+"example": "731250d5157f4203",
+"example_leaves": 362,
 "sinks": {
-"TogetherExtension": 76,
-"BottomUpTop/PipelineTrig": 69,
-"BottomUpTop": 41,
-"TrigRationalTop": 37
+"TogetherExtension": 67,
+"BottomUpTop/PipelineTrig": 37,
+"BottomUpTop": 32,
+"open:AlgebraicAtomsZero": 32
 }
 },
 "TIMEOUT:Log+R2+cnest": {
-"count": 251,
-"cpu": 2521.5,
+"count": 144,
+"cpu": 1447.5,
 "keys": [
-"766fbc1f30b99853",
-"68c6b218aa992711",
-"ac1ebc352370e41d",
-"c29cad7555acf116",
-"fd11b4e0f58bba11",
-"caccff159e8d63f9",
-"c3c3db4f2e3e29bd",
-"e4f845bdc944ce4b",
-"14b6e70f44dbcb6f",
-"32914bdc2322f3ae",
-"a8142308b201c18d",
-"c5a9df2be789372d",
-"69c1791eb314690d",
-"02a39e1032b39e6b",
-"1bc114c2a5d7f6a6",
-"93263ef2df27eb55",
-"38daa983fe647e09",
-"fff260dfab387c88",
-"ce5847696c28d6f7",
-"4d956951443861da",
 "130dea5b13dee6fa",
 "9d07e29c82a3e86b",
-"93ac0f452b10e2e9",
-"da00ec4942a82a36",
-"98fed7921713c656",
-"9d858e2ea81b0d2f",
-"6179a7922d0a9f51",
 "034090efd96a4d7f",
 "febe29debb210f9f",
 "c9a8a31b1c0776d9",
-"577653cb16f0d0e1",
-"78eebafc82c6d639",
-"2b6e4369bca0d52c",
 "aa3367d69db8ee5e",
-"e310e776f4c39442",
-"ece721e57aea2d70",
 "8ef193383dd7faf3",
-"a15ccda6267e2922",
-"8ac22e6a2394785b",
-"ecbb540a72631203",
 "b93843185d581e47",
 "d79702cb148b22bb",
-"e280eac57421b792",
 "238e1be4210dba56",
 "10f2384f8e6f4889",
-"78ec506b35501073",
-"78833275637ac70e",
-"60fddfdb65d88d64",
-"9edd8724a123bb5b",
-"538a8ab5c4770635",
 "73f843480674b9b0",
 "0008a7b79b90940c",
-"972af4d96ceb7cf0",
 "bf6ca91ea7dd7603",
 "866dfe27e1d9d3bf",
-"2f82aa26b79ce853",
 "1264f47eb1703b37",
 "90a6daa0db5e99e0",
 "78fe05ac7b6d8c42",
@@ -1578,106 +1449,43 @@
 "8f93ee004eaa2b7f",
 "8135b4009d5a1a1e",
 "ca17a20673c45252",
-"3822f728a36c29ae",
-"efecf29231565890",
-"2ffdb67e79cf3d3f",
-"9552c8bf3e548f9c",
-"0f053a1e1f35d6f6",
-"e2ce9da11f937479",
 "8d8e6084ce12c382",
-"18d2fc38f5e80829",
-"a009d540b58399ec",
 "09b8b1a21e544c67",
 "a4b613f1a3586957",
-"61b5ae0d3715ed7b",
-"9ab3eaa531cbb6fb",
 "8a613e55ea6fc4b7",
 "94c7ac5d866e5aa8",
-"fe0ae982f2afe52d",
-"3719948d5125fc83",
 "51d3c8d175f72525",
 "45bdf2fb68205300",
-"1e54b0f3592031b0",
-"571915532ddb3417",
-"52ef3f9a8b0f503f",
-"c470070b43f79169",
-"1f24e3dd96e97a27",
-"6cc48ed7f799916c",
-"f6e7c7a8799b17ec",
 "7085782fbd4fd649",
 "7a6c7f46d745737d",
-"5262909ffc1fc535",
-"2ac2732ece450f12",
-"fb6cd907b38a0677",
 "535d9d57ddb8e5ee",
 "176e2042d783b540",
 "e0c3ad9321fabf1e",
 "e690f2232acab43d",
 "eb015e0c5ab3b84b",
-"2836840a99efada0",
-"43124c0ceb22ffc9",
 "4ae92c07aaba93e1",
-"6a2cd718f24fec57",
-"cb93880a80738701",
-"95829a34d75f3372",
-"e7d863b221b6266f",
-"77360b5c585789f8",
 "d265a99df3d1884a",
-"b077edd945243648",
-"7ac15aea7cf50458",
 "962caec482aeb9a5",
 "0cf5c5bd8aefd45f",
 "41145d8823e6482b",
 "8579fab8a185f142",
 "4e8af6f41b61d4ab",
-"995564caf6396ca5",
 "5b43c83eb8cb67ea",
 "42ec2dfaa049bd49",
 "d79f7260cd7094ae",
 "048bf3f895e07615",
 "f9b71b781d2890f7",
 "82a50f92c9dfd3f7",
-"f117fd2ed06af1d4",
-"7a064a535ca33081",
-"9e0f88092d056fde",
-"3789c02358b3c382",
-"56a724310e336a6e",
-"9569e81a55b1f545",
-"9d6f41c4b634ce3e",
 "020e3ce1413f6e4b",
 "56ade7b63b0ec758",
-"186121e1fc2f21fe",
-"bbb9c5f41f3ee450",
 "74316b086cb283b7",
-"a0b9839c375d7033",
-"8d3ffa3a313aaec0",
-"3dbb90199009ea36",
-"3ba7a2e33c3c8a88",
-"d40d71c8086b803b",
-"0c85cbb9abcc6e6e",
-"5fb90f474363f1fe",
 "ff0c5314ed85e56d",
 "2d8bd9c88fdbc0e5",
-"1a12cd49eb864178",
-"d7e3396b9f83d8b0",
-"02d35e9e1f0013e7",
-"65257b1704fdbcf1",
-"e99a9b37e89421b8",
-"16d296107fb13b7b",
-"63dc52a4f01f41a8",
-"db3b43be31ecc35f",
-"51a5452bdc79b9b9",
 "a77cce131a4e1405",
 "cc43723c6c5758f1",
 "6ce6fd608934c706",
 "336748db3145b558",
-"a482f57c1eb81b1a",
 "f644a257a419657b",
-"b4aee0437d090983",
-"c02d4d17318f5a01",
-"02dea022b7292948",
-"3044074d29af2b9e",
-"e60e0ec133535a52",
 "e5db2c5717f7231e",
 "a2a2abe001ee3f25",
 "b2d4d9e7692de118",
@@ -1702,8 +1510,6 @@
 "2dfc3c552a268b03",
 "a5444785225cd3a4",
 "2d635e0fe50a0e85",
-"bf3fef80e26601ce",
-"607f40ea3bc336dd",
 "5f118bbf3ea73b70",
 "5ff6666ee6a80aec",
 "a7cc63eacbd5ebfa",
@@ -1729,7 +1535,6 @@
 "15541d6ac5fd03e2",
 "a268df11885d19f0",
 "73634951fe616ea6",
-"f9f6ed7da079ef9e",
 "6fd9b184e221872e",
 "9c4996d39c75f1da",
 "1333a751d7624b12",
@@ -1768,236 +1573,21 @@
 "e750d861117c45cb"
 ],
 "oracle": {
-"none": 8,
-"CRASH": 17
+"CRASH": 5,
+"none": 20
 },
-"example": "766fbc1f30b99853",
-"example_leaves": 342,
+"example": "130dea5b13dee6fa",
+"example_leaves": 760,
 "sinks": {
-"TogetherExtension": 114,
-"open:TogetherExtension": 75,
-"BottomUpTop/PipelineLogExp": 19,
-"open:ConstantFieldPre": 8
+"open:TogetherExtension": 65,
+"TogetherExtension": 63,
+"open:ConstantFieldPre": 8,
+"open:BottomUpTop": 4
 }
 },
-"RESIDUE:Exp+R3+cflat": {
-"count": 203,
-"cpu": 213.7,
-"keys": [
-"d00623c9896161e3",
-"0940651f20fe509e",
-"68d75da93499415e",
-"8b7a14dd8f5e851c",
-"db8400050c1a657d",
-"ebe9ce7fa298023c",
-"09c674facce9cfc1",
-"26de0c89df54eaab",
-"3a3944948fb967de",
-"b3bbf9a8962cd985",
-"6ff1ea4de6f67464",
-"18f1777a12fa9a4f",
-"c99908a12d194e3b",
-"397fc8cf6adda436",
-"39c2cbf633fba3aa",
-"916281ba60ec7209",
-"91e0ccd29c9f9d71",
-"0e6e94c86d308b70",
-"1f9df0b091af96c0",
-"9735b510067d9ef6",
-"c9e1390b0f2d0616",
-"d32f22bb63d6932c",
-"cc213e1e3ce49414",
-"4f42125c0fe01916",
-"ec2130c7523db4d1",
-"c90fbe678cf7c629",
-"a0c91b455eec33d1",
-"79d2c9b6241b7b69",
-"7aeda5a21cc1b357",
-"be16ef0755ceb25d",
-"893f81ae6b841170",
-"e1d69c571c752b38",
-"50c48f807f0c6ecb",
-"256623159e5eb563",
-"a3c241b7c195d011",
-"ed1b0d604d7ae714",
-"dabfb5d7cb666dd3",
-"620849d5f64e957d",
-"eb39cd8a8c3aae19",
-"d520288aeb6abf30",
-"ec35875556f026aa",
-"5ec59367ba4b92ec",
-"d26fab15c5e6932e",
-"dd2e29d414d56564",
-"bb1d8ab7f63c8e85",
-"d45f0175035260cf",
-"088708ddd292c748",
-"00aba6545bccb8fe",
-"4f4a5bfe0d8d0efc",
-"ffe50e73fc554955",
-"625cd265f63b708d",
-"3538fea8be18e38d",
-"16e4b7712057ad4b",
-"c0c0b34fc406c448",
-"12bfbc65aba45cca",
-"adb043e01c19169d",
-"d54f11c2bbf4aa0c",
-"8ee53440d4e3f228",
-"c59149cec9539c19",
-"c810e9dbcac5ae34",
-"6f26467910de7697",
-"5521fc462f8b9038",
-"dc9bee876deb7eff",
-"b40502cd18b5d51e",
-"e5ca7a3d28f73c62",
-"0e34f10de677a664",
-"0ae059a537262c02",
-"5b3f5843617b72be",
-"58c21ce9f210d834",
-"b04332736ea9c2f9",
-"46e7a523a5b11d90",
-"9eb05f50cd746bc6",
-"6cf82e897f49eca3",
-"04a742a4d1a15dab",
-"9131252480196cfb",
-"a9b4f4e39ff909d0",
-"dbed9b0928924263",
-"298b1b5e153003ed",
-"11f52ab4c02ed2a5",
-"51b123c72223c57e",
-"042d5182e7f10d69",
-"c615138340d464d4",
-"bbe92b2bde83eae7",
-"8e3112fa1c3c365b",
-"edc1b36b56cbe10a",
-"85e187e1294c09ab",
-"d2df04f65d13cc6d",
-"60a917d3759d390e",
-"69d21b4bb78d8598",
-"c4d02fad689db8d9",
-"b26317773802f877",
-"50d4e4be15e08a52",
-"24198ea68e781660",
-"060e6592f43405dd",
-"584ae0b22d85dcfb",
-"046679ada04f9261",
-"97fb4cf85f9d075d",
-"0755cc205e2188e5",
-"59f6724476f13f78",
-"871644d535106343",
-"dfcccbdae61d281f",
-"166ea4edc23098b5",
-"8d2cc9c9ef07b385",
-"5047c312749cbe52",
-"2f5927ae94af08a0",
-"e8aa844a95c983ac",
-"c9ae941ba87e2918",
-"3f2e28746801a960",
-"e7a1ecf75ffb4ab0",
-"36a4dce6ae4b6b69",
-"c6982ff589e95a44",
-"e3546ee68f961f12",
-"3467578ef42b8359",
-"9267e20ae0097865",
-"c236283ad354db5e",
-"3480301ec93bf2f4",
-"21ed8947fbeef6d7",
-"3e51d84db3dd077c",
-"740cbd5796624876",
-"e290e8e6da62e182",
-"de661303d8ea1f36",
-"fd72e334bcf47b5f",
-"a06957350544433f",
-"dcab89d994ac9a80",
-"c96c064a96e42ccc",
-"524e2d669ecca91f",
-"4769f307f349cc91",
-"a17b0125c08a5adc",
-"e2fb1f11a21d7759",
-"7ce0b1d4a463c3e7",
-"6ccc74c741e1f326",
-"dad85db68cd9aca3",
-"2bbcdbcb64537198",
-"45595d4f46133e52",
-"98e2b72efbda0892",
-"33b4b91e48f6abd8",
-"efdad614cdc6fa33",
-"3eb8ff996bbe5e11",
-"8f97d9dad1c27cca",
-"60fe682d9784332b",
-"22f5a50d7fd5785a",
-"d6c75861ea6d9cba",
-"d6f6655e20c7792c",
-"4cb597256a890e86",
-"33da1f04af8af0f1",
-"ad53d830f118fe11",
-"b38ec02919c59020",
-"a54f65d24f2e9e83",
-"cc51489b1a6d94c0",
-"14606a182ac311d6",
-"fb85d9cada54e0fd",
-"23f6809f11a6b3ad",
-"827c9907bcf19625",
-"f31caca177cc9191",
-"f601a145a37b2262",
-"51b3d164498b7993",
-"d2b4ceb965e844d5",
-"74752c1e0493fe60",
-"0d755a83b04390b8",
-"478aea35747cedbc",
-"2e4cbdc77f31c60b",
-"8db497488f1dacab",
-"bf21be295b99795d",
-"861093033748f6c3",
-"9dd857f080919106",
-"4c1023cca877b0fe",
-"ddca4413762b9214",
-"855bb6d95df6467f",
-"602472f9864aa3ef",
-"47296891e73a1b02",
-"f8fa4425dc52b8ae",
-"4c21aa024c35e4de",
-"c0b6c073ce2e5307",
-"1636fcfe93e56b2c",
-"386f8245625192ee",
-"eeaf9d760ba90be9",
-"b96561d3e96b0104",
-"c250ca57cc3b97dd",
-"248c1d99a07381e4",
-"70d85939336e4b74",
-"7b7a27f73694c370",
-"3e3271eaf19813db",
-"251a9d87cb4f7ec9",
-"5e33183b0ec41cac",
-"23e9bb36137de989",
-"ed29b210a741cb02",
-"e79b186f680673f2",
-"be05617ff3c1eb9b",
-"49813dd40420e30e",
-"770736d50a42c940",
-"637acae4af5d5b98",
-"bc738f48ec1c2dd8",
-"41356a4f502f2246",
-"972a6ff0ca55b9e5",
-"48b1b1947d46a646",
-"ffafc1d18f84ee1f",
-"63979c03f7a95ff3",
-"6ee7b904c2608ce3",
-"e589fefeaf505002",
-"d1f606dfb9e0efdb",
-"f31982327c0f1029",
-"2f267c7c00dfc3d9",
-"4c794b611a8048c5"
-],
-"oracle": {
-"none": 25
-},
-"example": "d00623c9896161e3",
-"example_leaves": 172,
-"sinks": {}
-},
 "TIMEOUT:Log+R4++cflat": {
-"count": 150,
-"cpu": 1511.2,
+"count": 126,
+"cpu": 1269.6,
 "keys": [
 "8da2703e34cfb943",
 "fd9e96f0e5bcf28c",
@@ -2005,46 +1595,25 @@
 "f9016cadb787a710",
 "74c8b2ec5bf81bf2",
 "ee79329b31e9bf1e",
-"c1bfa6a0e95a6fb9",
 "d1830cbf0ce56f32",
-"a20d6ef1378213a9",
-"e9f6a4b63b7905fc",
-"5019175370272b44",
-"26b5081d9fa834f3",
-"fc1d23a7c397b399",
-"47f25977fb0499b9",
 "857e8ef97fc48c09",
 "4df7c3130e4ebb24",
-"76fdab6a89f4ca87",
 "aba8d677e535b080",
-"a207faa5fdc0379b",
-"bbd397725077b1af",
-"63a3859ab90571f8",
 "c004f3ff7c61a067",
-"50fc648359e7d285",
-"e82d61dc43e801ee",
-"58bdd9516269c396",
 "b66523830450422c",
-"1bc6202a15091477",
-"35ccd5daa4866894",
 "50b25a9bdb9c4676",
-"8b9cdccc2b45347c",
 "63d938f76c9f4510",
 "b342df54194fe572",
-"f0efd91762fa9bfe",
 "a9928c6a092f99a2",
-"25c00bd6d91f7687",
 "bc468ac468df4096",
-"da3d517588582efa",
-"7efd7127f595c67b",
 "8a6007e2dba5cdf8",
 "97a6cfe658577fec",
 "99d137f5ef5b1ec1",
-"535c54264dbe491e",
 "f6aa0ad4ad3160f8",
 "799a2fcb3b2ed962",
 "29f88ea6b8df09ad",
 "fb9bbd3df5274ebe",
+"57eacd38f223a347",
 "84cc8426b2300d10",
 "7bbea1f8b93b04be",
 "6647b1d7e3864b67",
@@ -2053,8 +1622,6 @@
 "306d1fe89e47c1d3",
 "ecaf3f3c4ebf49b0",
 "0baa84e31f4068f7",
-"e93ea25ff95e53ba",
-"67ae29ffd447b54d",
 "717ff97a453e630f",
 "c85c62468dd228ce",
 "57d7e9d7dba63093",
@@ -2064,6 +1631,7 @@
 "2a3f54f3b11b735b",
 "39ff608f6e281fa4",
 "7cf0db44fb8b3b50",
+"6985860ccf760c56",
 "1c42621056658de8",
 "4dbd0be38d3225b0",
 "1c80ae501f40c560",
@@ -2071,7 +1639,6 @@
 "fc30aca7f29599b2",
 "216eff6acc85f69d",
 "a68be023eb4d663a",
-"4194e9ef1f6ce657",
 "0f2383fa87d52e87",
 "0ab6eb4041fec8f5",
 "b6cdd5c2fbaf4354",
@@ -2111,7 +1678,6 @@
 "a6494edcb75a9acb",
 "1b5cf72aa093ee94",
 "628f381066e1302e",
-"3ba1b136260cba5b",
 "396be2675d939eba",
 "6954e94f2eb78b4d",
 "2a660b887a9d4e63",
@@ -2151,268 +1717,21 @@
 "59b0b8e05fcb8c5a"
 ],
 "oracle": {
-"none": 24,
-"SimplifyTogether": 1
+"CRASH": 21,
+"none": 4
 },
 "example": "8da2703e34cfb943",
 "example_leaves": 247,
 "sinks": {
-"open:DispatchRadicalRational": 68,
-"TogetherExtension": 22,
-"open:TogetherExtension": 20,
-"open:TrigRationalTop": 8
+"open:DispatchRadicalRational": 39,
+"open:TogetherExtension": 27,
+"TogetherExtension": 17,
+"open:TrigRationalTop": 7
 }
-},
-"RESIDUE:Trig": {
-"count": 111,
-"cpu": 188.6,
-"keys": [
-"7290f1951304daf0",
-"9736480438f21b03",
-"28a5464ddcbba810",
-"c9db0ba323f024cf",
-"b61206e031260ae1",
-"43d5693c1dd2a4e3",
-"3edc3cc50c12f0df",
-"63d8e04f71f7ba1c",
-"86e47d23f48be7de",
-"29213f2f794b0fd3",
-"7fbfaa974dc83a56",
-"f560e958de291d2e",
-"c9cf11fd37846ad6",
-"1dd339221bd085d9",
-"13bbd71c232a40bd",
-"6ff8e82465593ee5",
-"e4fc429195d67d6f",
-"15ad2cfa41dfeb8f",
-"7391086aa90afc32",
-"16e0820a34c5f442",
-"04042d813e04c296",
-"09266b6c3be74fcc",
-"daf72b2127b4d50a",
-"5a91257fb407b934",
-"4a8e4f81d43cf680",
-"7c364be28932c067",
-"f379bac7c2587a47",
-"7a3c57287d8eb2c7",
-"2e341744565d4d79",
-"bf883207294bdeaa",
-"a0d8371ddf4eee66",
-"5d7ec7ee6e547040",
-"31e5e93115be4ca6",
-"efb2a1e0470c6a49",
-"7fe8569c9cb43be5",
-"89ab88fea682eb08",
-"8a5bd9e041915fc2",
-"51a44750e2de1e18",
-"0b789a2d7ba9e581",
-"2b2591694338bcb6",
-"3d87650e93620f4d",
-"34cc6a1bb8e8f311",
-"e791b9a9e536ce77",
-"4469dfa20b268a38",
-"2c7276ccd400f59d",
-"efce0ff0b53b67e5",
-"1350e37873a4b9d7",
-"d7c3adfa3986a4d9",
-"5b711fc204aee98d",
-"5a44b0533fd697aa",
-"99b7612299776064",
-"2b564c35fd4bdbbe",
-"1b22d704759c613f",
-"5e579f04d9265b00",
-"a6c12c78220d1beb",
-"be29920e77225265",
-"7c1d1705ed3cba96",
-"2fca257cc49a7a1b",
-"0be3b435ee0c4829",
-"3c7eb80530926d77",
-"b4bcf7435ab4799e",
-"67aa13f2d3cf0474",
-"9db50e8fbcf87c11",
-"69d803c206869fe2",
-"a8eab7058adc58e4",
-"f82bad3466581d18",
-"0649e5e0cc7d447f",
-"9bf2ae33a94bcca5",
-"7e441f61ab3417fd",
-"aad8a885b2675d71",
-"97ebdd7893cb4114",
-"5cc6a9d07d13e815",
-"e1dc4cde8683b71b",
-"261752290e3365f6",
-"3af8fb727ebbb4b4",
-"2a176e97726faab6",
-"47a1ca647a42baef",
-"7244993f12c0e840",
-"886e4773e142408d",
-"2862fc76c0c4ec90",
-"b7e8bdc7459395f0",
-"95e41ffabd70f121",
-"9811d1bb119dbf6a",
-"3cdf431485208e76",
-"534d7ab2e32cc754",
-"b13bd8dae273a2ab",
-"162a449ef6f457b2",
-"05a6bef0ce4634d3",
-"5fd7ff4f0a5250ab",
-"85a27cb94c645990",
-"60d8c61ece71a42a",
-"0f5f685b48e34376",
-"6b643bdf630b76c6",
-"1603f8859e365286",
-"9a4ac34c98cadd79",
-"746db322079176d7",
-"2d3d2bde6d09063e",
-"9ddd4ff9163dcc16",
-"85ca0f929abc6c83",
-"174288d7440e58e9",
-"a5bea3bb298d4310",
-"0da740a915d1036b",
-"ee62cdf29c43b782",
-"a6ade94183574fb0",
-"1b45b3cb980bafbc",
-"6092ec75a2b2dce5",
-"cc56196441ced0d5",
-"994948f504a3770f",
-"b3ccbc9d2b452241",
-"e18cde4fd3ecb2df",
-"9f769b70171b70de"
-],
-"oracle": {
-"none": 15,
-"TogetherTrigToExp": 5,
-"SimplifyTogether": 5
-},
-"example": "7290f1951304daf0",
-"example_leaves": 72,
-"sinks": {}
-},
-"RESIDUE:Root": {
-"count": 109,
-"cpu": 295.7,
-"keys": [
-"30b36318370c2d39",
-"12e6477eeb7b3f2d",
-"f9c54a701b976045",
-"fb7ee4360cebc5e1",
-"30dea51d82ac8f61",
-"4f7de09c6377f080",
-"7961f5394f626703",
-"a92c1ac3a468f86e",
-"b267071b49f8b5e1",
-"3009e37231dc7834",
-"3760667d5d8f36e8",
-"1362a04fa860a470",
-"2f7a99d82d514071",
-"b5294eaa198f34b3",
-"4802227eccec8616",
-"946a9201e1b34c14",
-"c70c25da4faa9881",
-"4d2523773acbc884",
-"9c508cb53b85e796",
-"9b37ab0f1a441021",
-"54de3a2104e49e60",
-"4eac30ef1f2ff48a",
-"59128c20834335b1",
-"399e9b7ffeab7e53",
-"b8cf821968aa3251",
-"3f731326c5fdca84",
-"b56d45e9aef77602",
-"b9f105fbdd2147e9",
-"fd973ee3ed9fa00f",
-"53bae2b6059ed92f",
-"921aaab9839c479a",
-"9528faa4fda1052b",
-"674803a3f7d88244",
-"55d675c967f9905b",
-"c0e7c759478f5671",
-"22d97ee438703886",
-"51621d6dddb517a1",
-"bf5621bfc44402d7",
-"dbce7a0c5ec944b1",
-"873f173d2b9de831",
-"5e1fa508bfdcc09f",
-"11814a7badac6274",
-"47e5f6768d706ef6",
-"870db4cd8db02bd9",
-"1274ed339cdf5387",
-"e0d50a55c8d016f0",
-"f7bb11fd6367b51c",
-"8a6f686f4de053a5",
-"10947d2404f4435e",
-"63e24139d8c335b0",
-"0788123b7dff3d18",
-"bf2979f1000f6192",
-"8bf1e2d9ddc0e0cf",
-"1d52c08beea5382d",
-"5c7d266e2e2c96b8",
-"8a09575c5f5f998e",
-"5c9e6b4585ecde72",
-"94dc55256dec171a",
-"252e57a393fd0c4a",
-"73f474fdf0ce5e9b",
-"1ae224f73834204d",
-"29570821d6c4a5e8",
-"dc7be516275b9a9a",
-"125f8c83e0b63405",
-"6b6d004e3110075a",
-"fe021c59395ddbbf",
-"f862c4955cb04de7",
-"1c745d20b6629184",
-"73482f4319a9c88a",
-"6dea7042ae6bcfc7",
-"d0b01ad3e969dbd9",
-"a16e617f4d87a07d",
-"fe94a58f1af64710",
-"0c5cfe7c19f1c248",
-"bc7b3ecf1d80f2b6",
-"d421782ec8636539",
-"d06e8b03dd4081aa",
-"3cdbd3092878d38e",
-"88706505372152da",
-"a4b82ef2e9b00eae",
-"a8099c4dc5c58e90",
-"5b1c1c4620ae39ff",
-"78f65fee51dfcd41",
-"687af1c29e1be695",
-"e102e1b007930394",
-"27fb1736e38f25dc",
-"0c9c4fc608bb0c35",
-"c84af52fb3279b26",
-"34a72eb106d6947d",
-"cb5a10f1e6977a5b",
-"d374cec8e925987c",
-"eb9be1e7a667757e",
-"adb34578955e23c8",
-"13a479fadcea7243",
-"c3d8a1623f2957d9",
-"c366805f84416da2",
-"a27d3b5800f7f339",
-"9db8789fb6419f43",
-"bf325650732bad79",
-"aeafb8f329cc617b",
-"a7dceabd43d645ff",
-"b550cd14625bb416",
-"421bb56a0af6898e",
-"a9d5c555a2e4bede",
-"a0ebdefedb78d2d1",
-"68ed9cc1b96ef78b",
-"e2ccac82706526c0",
-"9fb3fe130b162dca",
-"f5c406bfb1520b89"
-],
-"oracle": {
-"none": 24,
-"SimplifyTogether": 1
-},
-"example": "30b36318370c2d39",
-"example_leaves": 176,
-"sinks": {}
 },
 "TIMEOUT:Exp+R2+cnest": {
 "count": 104,
-"cpu": 1044.1,
+"cpu": 1044.2,
 "keys": [
 "80219118336ec39c",
 "f0fd02829ea8806f",
@@ -2525,15 +1844,15 @@
 "example": "80219118336ec39c",
 "example_leaves": 452,
 "sinks": {
-"BottomUpTop/PipelineGeneral": 31,
-"open:PipelineGeneral": 26,
+"open:PipelineGeneral": 33,
+"BottomUpTop/PipelineGeneral": 22,
 "open:Core": 16,
-"ConstantFieldPre": 7
+"open:PipelineTrig": 8
 }
 },
 "RESIDUE:RootSum": {
-"count": 97,
-"cpu": 56.1,
+"count": 96,
+"cpu": 51.3,
 "keys": [
 "fd274a375ca50d84",
 "9f009971f640c925",
@@ -2611,7 +1930,6 @@
 "05432c11318e95e0",
 "29edf4c2b66b9535",
 "3c6b751fe6606bd5",
-"869945dea180d5db",
 "dc2f6ff57dc2a4da",
 "1481e2765a6de292",
 "6a24eace555b26e9",
@@ -2642,14 +1960,11 @@
 "sinks": {}
 },
 "TIMEOUT:Log+Exp+R2+cnest": {
-"count": 89,
-"cpu": 895.7,
+"count": 84,
+"cpu": 844.7,
 "keys": [
-"ddf606fa1eca1ce3",
-"925087f2c0e4bab1",
 "ceffc63401e385ee",
 "92fb7155624dfaaa",
-"cfa15d2c50d02f1f",
 "63841b026d831cee",
 "ba133e99016adfa9",
 "e966d1a213373aa9",
@@ -2664,14 +1979,14 @@
 "4bb21c77d51b3908",
 "db8b3b5df1d4545b",
 "46eb082a77b7663d",
+"9e9376007195ad90",
+"937299a4abfb8446",
 "4654658b4d938566",
 "2793091755d07327",
 "25706ff90f4e5924",
 "86eb1460bca57a33",
 "573474c532d21372",
 "c7bea506f0c2f6a1",
-"7bc8e3aa89dd0e2f",
-"a4c05f0e2e2d0dbf",
 "543f1f935e70bf0a",
 "d40b7018f40533f2",
 "32d68a2e55be01e4",
@@ -2683,6 +1998,8 @@
 "de050122e3226f6e",
 "8580fc300b11b4ef",
 "b49cf1392a8f3815",
+"0b86bead114146b8",
+"e0830f51cb059b26",
 "891bbbe3e7bb7ae2",
 "533a258c887f6201",
 "5bd84760343444b7",
@@ -2698,8 +2015,6 @@
 "93c0be8110397f1f",
 "3e04352db1ff2ee2",
 "852575deeacee51b",
-"ceae77284ae8b057",
-"b5b276cc9203f7b9",
 "d82ad78296e24abf",
 "71b75337c4b30523",
 "1fcedd626d5a8086",
@@ -2716,8 +2031,6 @@
 "9d5814af07cc3e57",
 "f7271f5a10de211f",
 "328ce76c841158ba",
-"64e4596382fa951a",
-"7badaa5f2bf4609e",
 "969a11cb530e9167",
 "e82c70a016b483c4",
 "eaaf85630ab70fed",
@@ -2738,125 +2051,115 @@
 "oracle": {
 "none": 25
 },
-"example": "ddf606fa1eca1ce3",
-"example_leaves": 561,
+"example": "ceffc63401e385ee",
+"example_leaves": 1533,
 "sinks": {
-"open:TogetherExtension": 56,
-"BottomUpTop/PipelineLogExp": 10,
-"TogetherExtension": 8,
-"open:PipelineGeneral": 4
+"open:TogetherExtension": 49,
+"BottomUpTop/PipelineLogExp": 9,
+"TogetherExtension": 7,
+"open:PipelineGeneral": 5
 }
 },
-"TIMEOUT:Log+rat+cnest": {
-"count": 86,
-"cpu": 848.2,
+"RESIDUE:Trig": {
+"count": 83,
+"cpu": 112.6,
 "keys": [
-"d24f040ccc0be43e",
-"5c9cc50f836f3af0",
-"8d0d912ad36b9025",
-"e30e1138c08d19eb",
-"f00450e503a17732",
-"a4df2a9cef325f7f",
-"0cf81cc3236e08da",
-"097360ead35c5b83",
-"5f178ac423a40c40",
-"c75eaafc9c7a0dce",
-"894d0f1d7f4f6c2d",
-"8a9de4723670c4b6",
-"34a2a850479f2432",
-"f9fa98608a4041d6",
-"8583ac4564c9a7b1",
-"82432ba75a3971d5",
-"970c60a70d83fe18",
-"307943bc711dce30",
-"c1c1c5532db12477",
-"a61e595a82bb0977",
-"6a575e30b241fe55",
-"6cf509829a5ee2d2",
-"017834cd628ea664",
-"15aff2f202e1b5ee",
-"c5bf2e884c309163",
-"47c2c9545a36ffc2",
-"36ad92792a2f8e0f",
-"cab15c8514ef483b",
-"ed98aac1ee988949",
-"def30cd32720d899",
-"7bac58502b328285",
-"6141e741470b9694",
-"ec3dc8a8291dad4d",
-"3c7c35261ad416da",
-"863faf4bd9a902c7",
-"663504e6e6d5747d",
-"58bba3e48ecd2b61",
-"0f4358eb45056c74",
-"ea0b4435db6ef218",
-"8194f6a6ecbe9821",
-"cb1177d58b945308",
-"5e2d702aab0a07be",
-"bdb705147cfca64d",
-"b05464603a89c74a",
-"c0555f3c193528a3",
-"9e892c3cbd0f300e",
-"cdf3f23da854c026",
-"dfbbe7e59d05d184",
-"b4ec1cd0a53707a1",
-"ab78e0edeafc0279",
-"8fbda360f4f51e8a",
-"082ff7c4474abf15",
-"7cf9998f3b0029ee",
-"e551463e9cfbb6aa",
-"5ce00744d50e2bfb",
-"872f687166e85e0b",
-"f41d48fb12c17829",
-"c290e2c2ce5ea92d",
-"53e04d55e4ca7813",
-"6fb6f5923f33d199",
-"d706be41d93aaf32",
-"ec37c4c7bac5afa1",
-"8b96420fd81cabbd",
-"f206d34cf0dbf897",
-"427902b1a7b8735b",
-"8faa8a254a955125",
-"5afdc1b9e49e8293",
-"62f5e6c3fc578e9c",
-"ef8820bc4b04b287",
-"345c08d734bd67e9",
-"c1446306259b0c72",
-"12dcdcb3c4aadf1c",
-"4f37cfb85b4bacb3",
-"aa713ea4e9dc2ece",
-"c6847e071f20daf5",
-"2de0652228e43b4a",
-"81368c458f3c6296",
-"798527da994fff3d",
-"00c5448a5384bf82",
-"c9030b5bc83501c3",
-"af0e91e232a38361",
-"bc8e605f1a76b166",
-"b2768b7920cfc623",
-"c11957021573458f",
-"55149f94cbed0571",
-"d474495614331d1a"
+"7290f1951304daf0",
+"9736480438f21b03",
+"28a5464ddcbba810",
+"c9db0ba323f024cf",
+"b61206e031260ae1",
+"43d5693c1dd2a4e3",
+"3edc3cc50c12f0df",
+"63d8e04f71f7ba1c",
+"29213f2f794b0fd3",
+"1dd339221bd085d9",
+"13bbd71c232a40bd",
+"6ff8e82465593ee5",
+"16e0820a34c5f442",
+"04042d813e04c296",
+"daf72b2127b4d50a",
+"5a91257fb407b934",
+"4a8e4f81d43cf680",
+"7c364be28932c067",
+"7a3c57287d8eb2c7",
+"2e341744565d4d79",
+"bf883207294bdeaa",
+"a0d8371ddf4eee66",
+"5d7ec7ee6e547040",
+"31e5e93115be4ca6",
+"efb2a1e0470c6a49",
+"7fe8569c9cb43be5",
+"89ab88fea682eb08",
+"8a5bd9e041915fc2",
+"51a44750e2de1e18",
+"0b789a2d7ba9e581",
+"2b2591694338bcb6",
+"3d87650e93620f4d",
+"4469dfa20b268a38",
+"2c7276ccd400f59d",
+"efce0ff0b53b67e5",
+"1350e37873a4b9d7",
+"d7c3adfa3986a4d9",
+"5b711fc204aee98d",
+"5a44b0533fd697aa",
+"99b7612299776064",
+"2b564c35fd4bdbbe",
+"1b22d704759c613f",
+"a6c12c78220d1beb",
+"7c1d1705ed3cba96",
+"2fca257cc49a7a1b",
+"0be3b435ee0c4829",
+"3c7eb80530926d77",
+"b4bcf7435ab4799e",
+"9db50e8fbcf87c11",
+"69d803c206869fe2",
+"a8eab7058adc58e4",
+"0649e5e0cc7d447f",
+"9bf2ae33a94bcca5",
+"7e441f61ab3417fd",
+"aad8a885b2675d71",
+"97ebdd7893cb4114",
+"5cc6a9d07d13e815",
+"e1dc4cde8683b71b",
+"47a1ca647a42baef",
+"7244993f12c0e840",
+"2862fc76c0c4ec90",
+"b7e8bdc7459395f0",
+"95e41ffabd70f121",
+"9811d1bb119dbf6a",
+"3cdf431485208e76",
+"b13bd8dae273a2ab",
+"162a449ef6f457b2",
+"05a6bef0ce4634d3",
+"5fd7ff4f0a5250ab",
+"85a27cb94c645990",
+"60d8c61ece71a42a",
+"0f5f685b48e34376",
+"1603f8859e365286",
+"4094e97e73503f7f",
+"9a4ac34c98cadd79",
+"746db322079176d7",
+"2d3d2bde6d09063e",
+"9ddd4ff9163dcc16",
+"a6ade94183574fb0",
+"1b45b3cb980bafbc",
+"994948f504a3770f",
+"b3ccbc9d2b452241",
+"9f769b70171b70de"
 ],
 "oracle": {
-"none": 2,
-"ConstantFieldReduce": 2,
-"Together": 3,
-"SimplifyTogether": 3,
-"CRASH": 15
+"none": 19,
+"TogetherTrigToExp": 3,
+"SimplifyTogether": 3
 },
-"example": "d24f040ccc0be43e",
-"example_leaves": 490,
-"sinks": {
-"open:Core": 23,
-"open:DispatchRadicalRational": 18,
-"open:ConstantFieldPre": 15,
-"open:TrigRationalTop": 9
-}
+"example": "7290f1951304daf0",
+"example_leaves": 72,
+"sinks": {}
 },
 "RESIDUE:Log+rat+cflat": {
 "count": 78,
-"cpu": 4.2,
+"cpu": 4.4,
 "keys": [
 "23facf53af237663",
 "c0925822e47c2813",
@@ -2938,277 +2241,100 @@
 "d01d7d461a63b011"
 ],
 "oracle": {
-"CRASH": 1,
+"SimplifyTogether": 4,
 "LogFactorSimplify": 4,
-"none": 17,
-"SimplifyTogether": 3
+"none": 17
 },
 "example": "23facf53af237663",
 "example_leaves": 330,
 "sinks": {}
 },
-"TIMEOUT:Exp+R4++cflat": {
-"count": 76,
-"cpu": 766.3,
+"RESIDUE:Root": {
+"count": 70,
+"cpu": 218.9,
 "keys": [
-"4eaf3b95f98d7e7d",
-"0c28ca00f6b798fb",
-"b594185cfd3ed085",
-"5db75c7113a8ec04",
-"441607ae734137ec",
-"f273208c55cfcec2",
-"7a63f8e6e9d55813",
-"31dcaa8a97cf6792",
-"ad3e0294ee9d4c22",
-"54e58177cb998945",
-"f301e2cc2e218924",
-"2cf16bdc53cac0be",
-"bdf6741c3f8f3d7d",
-"daeaa06ae9139b41",
-"0d5ec80619688fcb",
-"49cc747a6da58dfb",
-"20fab7fa2a8dafe0",
-"d6a250c6faeeaa60",
-"7997c0bae294987f",
-"3939ee73a89fc4f4",
-"0be67426cfbe39c2",
-"d848e3f87ff57f32",
-"38ca1ce886c29f5f",
-"9eb01f0004f7337a",
-"130fcb30d1513759",
-"ae94884a5eba6f0e",
-"50ea5c44f895cf7b",
-"26364a3823416891",
-"0c7eaa5d65fdf8be",
-"e4d30c9c10b780fb",
-"9941ed8163268908",
-"f2dbc27c76cdeb48",
-"034a9161fb6555ea",
-"7503cc515c8d43ee",
-"a313ebaf14a6747d",
-"2e8968290a33fb2c",
-"c4b14fef11244caf",
-"19c8b4462f9d97e6",
-"da9be5482ddf6a3d",
-"4d3e1d90623f2329",
-"d70895b25f76b66f",
-"66139ee5483de4ed",
-"d5b32b7d4403cb07",
-"95d51dc301cf9cf9",
-"b420061ce54a6ddb",
-"e50b350c75165875",
-"4bde99933409458a",
-"8075e641448d84ab",
-"5c4d1cb4413e0c70",
-"884b5332adafac4c",
-"12dca3fc6c5f5e34",
-"4d274a91842f1de5",
-"fbcc1a14fe6eb9a9",
-"47622d313aad9169",
-"b1cc48415dad4785",
-"b08c36dbffe3ec36",
-"8c4b874371e7ae27",
-"212697f04e500b4a",
-"3a28cd5cecd53bc9",
-"ca426a39fbadc4d6",
-"b21cde0e3c4b1a88",
-"be1a2dbc66d26f84",
-"6cc05bf21300ef39",
-"45f66bd186804ee9",
-"f41d061c0099419d",
-"9202055f1348791c",
-"34caec674f02593e",
-"a8d2a880fdd04b34",
-"b17f8dbee84931a1",
-"d201fbcf9772e9fd",
-"6f21abef3fee200a",
-"373a9de22ca90128",
-"94f44b48f78bec67",
-"72844c34699da90e",
-"be2410787b2e0175",
-"7a2dfceeae29f9da"
+"4d2523773acbc884",
+"9b37ab0f1a441021",
+"54de3a2104e49e60",
+"4eac30ef1f2ff48a",
+"59128c20834335b1",
+"399e9b7ffeab7e53",
+"b8cf821968aa3251",
+"3f731326c5fdca84",
+"b56d45e9aef77602",
+"9528faa4fda1052b",
+"674803a3f7d88244",
+"c0e7c759478f5671",
+"22d97ee438703886",
+"dbce7a0c5ec944b1",
+"873f173d2b9de831",
+"5e1fa508bfdcc09f",
+"11814a7badac6274",
+"47e5f6768d706ef6",
+"870db4cd8db02bd9",
+"1274ed339cdf5387",
+"e0d50a55c8d016f0",
+"f7bb11fd6367b51c",
+"8a6f686f4de053a5",
+"10947d2404f4435e",
+"63e24139d8c335b0",
+"0788123b7dff3d18",
+"bf2979f1000f6192",
+"8bf1e2d9ddc0e0cf",
+"1d52c08beea5382d",
+"5c7d266e2e2c96b8",
+"73f474fdf0ce5e9b",
+"1ae224f73834204d",
+"29570821d6c4a5e8",
+"dc7be516275b9a9a",
+"125f8c83e0b63405",
+"6b6d004e3110075a",
+"fe021c59395ddbbf",
+"f862c4955cb04de7",
+"1c745d20b6629184",
+"73482f4319a9c88a",
+"6dea7042ae6bcfc7",
+"d0b01ad3e969dbd9",
+"a16e617f4d87a07d",
+"fe94a58f1af64710",
+"0c5cfe7c19f1c248",
+"bc7b3ecf1d80f2b6",
+"d421782ec8636539",
+"d06e8b03dd4081aa",
+"3cdbd3092878d38e",
+"88706505372152da",
+"a4b82ef2e9b00eae",
+"a8099c4dc5c58e90",
+"5b1c1c4620ae39ff",
+"687af1c29e1be695",
+"e102e1b007930394",
+"27fb1736e38f25dc",
+"0c9c4fc608bb0c35",
+"c84af52fb3279b26",
+"34a72eb106d6947d",
+"cb5a10f1e6977a5b",
+"d374cec8e925987c",
+"eb9be1e7a667757e",
+"adb34578955e23c8",
+"13a479fadcea7243",
+"c3d8a1623f2957d9",
+"9db8789fb6419f43",
+"aeafb8f329cc617b",
+"421bb56a0af6898e",
+"a9d5c555a2e4bede",
+"a0ebdefedb78d2d1"
 ],
 "oracle": {
-"none": 25
+"none": 22,
+"SimplifyTogether": 3
 },
-"example": "4eaf3b95f98d7e7d",
-"example_leaves": 328,
-"sinks": {
-"TrigExpVanish/PipelineGeneral": 21,
-"open:TrigRationalTop": 20,
-"open:PipelineGeneral": 14,
-"BottomUpTop/PipelineGeneral": 14
-}
-},
-"SLOW:Root": {
-"count": 67,
-"cpu": 172.8,
-"keys": [
-"9f21d122038ee9d3",
-"6e326a766be93a4f",
-"43bcb621820c55dc",
-"dc55dfb3e40ab385",
-"d8aefab3aa137c83",
-"3f0b0d495c3d6ad9",
-"48348ef6da96341d",
-"76fdec5dcc3c139e",
-"494f01e16db0abc1",
-"846e1b49d0b58019",
-"373c4f3797107837",
-"49106fdc86c2319e",
-"5da305605696b961",
-"b49e7f9e062fb843",
-"13fbcb6bee3180a8",
-"df6fbe381d0f67db",
-"7dff7279151e5ece",
-"5ed7f5d4ee7421c7",
-"da265feed4fd5b19",
-"05ced47e5ecf8197",
-"d11d25b5479d5cfd",
-"8bf556677e4f7d2b",
-"7bddbebfb3f22b93",
-"d8e90e4d184ab91a",
-"683258d104bde001",
-"6de0dcd36c83d1bb",
-"4ecb7f2c442c248f",
-"a40667e9f2ebde23",
-"c63df00207cdb02c",
-"cb0bf867aa856d7d",
-"75eb7e813cff782d",
-"d8fb110333d8f4f7",
-"856c749d672f7e82",
-"7707a56b229a54c5",
-"289035bd2c57e1fa",
-"335e673ed6574c80",
-"b3fe4dac3bfb4273",
-"059b8d1492b4111e",
-"b1a72856f3380ba0",
-"f1f78f31c4cd7400",
-"2e24513a9825f211",
-"40c2414d46c1ec06",
-"6aea882f010d95cd",
-"4524ac81016d7420",
-"dfd395f0706effe7",
-"2574fca4821cd383",
-"69dbadfceafda56e",
-"4885128ab94db1ad",
-"7793ae172ed8cccc",
-"5dbec08a6cbf53b3",
-"c2beff50bfd576d4",
-"4af63a560c717c7e",
-"4d94ad8235d9e813",
-"951d425ecc8149b6",
-"e8580935c88efb0c",
-"75e33fc551f0fd1b",
-"5ac51632837cebee",
-"a32c12601ed9208b",
-"aed29c1ef8ba8a55",
-"68ee537aa53ce22b",
-"f86da6d868903872",
-"29750eebc95ca937",
-"0092859cfd0a1f85",
-"0851dff29cd26808",
-"4fe7cb125b09c597",
-"9115c656fc180d78",
-"42009826d24ea76b"
-],
-"oracle": {
-"CRASH": 3,
-"SimplifyTogether": 8,
-"PowerExpandSimplify": 1,
-"ConstantFieldReduce": 3,
-"LogFactorSimplify": 8,
-"none": 2
-},
-"example": "9f21d122038ee9d3",
-"example_leaves": 194,
-"sinks": {
-"TrigRationalTop": 48,
-"AlgebraicFieldTop": 6,
-"BottomUpTop/DispatchRadicalRational": 5,
-"BottomUpTop/DispatchAlgebraicField": 3
-}
-},
-"SLOW:Log+R4++cflat": {
-"count": 57,
-"cpu": 211.9,
-"keys": [
-"04ed8dc7e608c2f8",
-"370fa73f403a24cd",
-"e532139de1824d0a",
-"da3b7aca055809da",
-"1dbfc672d3710e2d",
-"409d53699ca92ed6",
-"761dc02127be022e",
-"c0c431cb571fae13",
-"bb45fb2d0a37b497",
-"75a64564eb39ce02",
-"72c51e3ca68a5b22",
-"dae08b183163f366",
-"75765756469327d5",
-"c70fc3997307f05d",
-"7e26e9bcab3ef51b",
-"de427298ca8aa8bb",
-"aef858ab4a1e8941",
-"1077c91095f17f2f",
-"c1768a59949dbf2a",
-"70753168c1165ea6",
-"acfd8d12b3a5b2ac",
-"53ea9ad1bb994644",
-"39756034e9d1d6d5",
-"bbbe6ffd61d0b954",
-"e27a1a1314ee4fad",
-"47e6d09f1bb02f42",
-"742f1c91378ab1f4",
-"6ea203a1d117e049",
-"28ec1c18021656a6",
-"59f3400a4ed0a852",
-"56ff3051bb340a8a",
-"1b772b14dbb08d44",
-"0b46ae13bbfe113d",
-"2fd99bdfa0c5d36a",
-"8d3fccc7c43d3161",
-"596fefe13d0ae484",
-"8857a31252388dad",
-"230f3a10ef96d53e",
-"c0d5dbd7d6098496",
-"72f28382e1c95f56",
-"9d446e74390068e5",
-"9f83ea28adef02a9",
-"49cdec636b801ae9",
-"9f52281c381789a0",
-"89e20e3dc3d742e9",
-"fac6ec54a27e8e0f",
-"6eee0064a3262a1e",
-"b5664340b421a3b8",
-"c11dd73d3f73640e",
-"3e3e30aa90b3974c",
-"961fee30fbd6248a",
-"737725019f96a94a",
-"626778727df15b2d",
-"e24408ddbd80158b",
-"c2850ccb1c40f9f9",
-"7cb6680c3493eea0",
-"0d7c297512ade9e8"
-],
-"oracle": {
-"SimplifyTogether": 11,
-"LogFactorSimplify": 7,
-"none": 6,
-"TogetherTrigToExp": 1
-},
-"example": "04ed8dc7e608c2f8",
-"example_leaves": 265,
-"sinks": {
-"TogetherExtension": 29,
-"BottomUpTop/DispatchRadicalRational": 9,
-"BottomUpTop/DispatchAlgebraicField": 9,
-"TrigRationalTop": 5
-}
+"example": "4d2523773acbc884",
+"example_leaves": 360,
+"sinks": {}
 },
 "TIMEOUT:R4++cflat": {
 "count": 57,
-"cpu": 574.2,
+"cpu": 574.5,
 "keys": [
 "b80bb1e02e58d9d2",
 "a68812c233f36f9a",
@@ -3269,22 +2395,21 @@
 "34c597f5f8c532b8"
 ],
 "oracle": {
-"none": 7,
-"Together": 7,
-"CRASH": 11
+"CRASH": 22,
+"Together": 3
 },
 "example": "b80bb1e02e58d9d2",
 "example_leaves": 299,
 "sinks": {
-"open:DispatchRadicalRational": 42,
+"open:DispatchRadicalRational": 41,
 "open:Core": 6,
-"open:PipelineRational": 3,
+"open:PipelineRational": 2,
 "open:AlgebraicAtomsZero": 2
 }
 },
 "RESIDUE:Exp+R2": {
 "count": 56,
-"cpu": 56.1,
+"cpu": 59.1,
 "keys": [
 "d2d43837126fcee3",
 "1179a119ac822e21",
@@ -3344,90 +2469,91 @@
 "9bca6684b52eae84"
 ],
 "oracle": {
-"CRASH": 5,
-"none": 15,
-"PowerExpandSimplify": 5
+"PowerExpandSimplify": 7,
+"none": 18
 },
 "example": "d2d43837126fcee3",
 "example_leaves": 73,
 "sinks": {}
 },
-"TIMEOUT:Log+R2+cflat": {
+"SLOW:Root": {
 "count": 55,
-"cpu": 552.9,
+"cpu": 132.9,
 "keys": [
-"898b9e9ac1f1c4ae",
-"ddbe3a034d7149b4",
-"1a78e117318220be",
-"8e9a3c984cd669a9",
-"38d6fade3998a428",
-"2206cf5e2cb4d724",
-"f78077a8376615fb",
-"6600d2921d0326ce",
-"de8db559907ea7bd",
-"16a0e42e3ea423a8",
-"9d7a2695bca93079",
-"239ae61e264af0c3",
-"5ca340d66b7087c2",
-"1379b6b31539cabf",
-"fa9f945b6b728782",
-"943b0d565b5c9a76",
-"e3a5c80b4f158c2c",
-"1f0e4952fb840783",
-"cb7f2c450113fa0a",
-"24e3fd8a8ab87004",
-"01327cc169533b5b",
-"38f1af3c14efd14c",
-"740c95fafa37ab92",
-"02abc13b831127d2",
-"548236ffad81c02f",
-"45116df0f4f1f9a7",
-"e48e19d3ffb2cdbf",
-"8a223bb332e29f8b",
-"69f1aa37ce5c06c6",
-"ff59ca686f326925",
-"9f9ef56068392c9f",
-"8c35acdc226ef9d9",
-"6a56c2cd1f56a81c",
-"507ef417a7189fde",
-"e8ed0b671ca8b2c4",
-"2645455fa3caf030",
-"bd630fe32cb709ce",
-"cff4afac9db9ed3f",
-"a4164534fe5dc47d",
-"2d8dcce2dd5a730f",
-"798125fbab0d7fa2",
-"bd69186d6e83f5ca",
-"3183cb65058d2598",
-"4cfc92a90684726f",
-"0b65b65c8a434a9c",
-"99eab3963129aef4",
-"417566eb758085ae",
-"6ae36f4241be46aa",
-"c20b2264de1aa4d5",
-"66fb4f1dc9a51804",
-"e67d34aaf0df0c75",
-"9544726d4d9cc7c9",
-"15d45841dbcc4a6e",
-"19112b45f8f33d38",
-"8e3938f8b53c30da"
+"d04bd6f84de597be",
+"373c4f3797107837",
+"49106fdc86c2319e",
+"5da305605696b961",
+"b49e7f9e062fb843",
+"13fbcb6bee3180a8",
+"df6fbe381d0f67db",
+"c4b3e60ff9458378",
+"dbe7b7d4f951fd32",
+"d6c99d7ebfa02450",
+"7dff7279151e5ece",
+"a1a1f12888ad8c9a",
+"581cdf3841173e94",
+"5ed7f5d4ee7421c7",
+"da265feed4fd5b19",
+"05ced47e5ecf8197",
+"286229b08c643d89",
+"ffd1dce30da73769",
+"d11d25b5479d5cfd",
+"8bf556677e4f7d2b",
+"49081530d9f8cde1",
+"7bddbebfb3f22b93",
+"b0ca81f4bd85c9c4",
+"c63df00207cdb02c",
+"cb0bf867aa856d7d",
+"75eb7e813cff782d",
+"856c749d672f7e82",
+"7707a56b229a54c5",
+"289035bd2c57e1fa",
+"335e673ed6574c80",
+"b3fe4dac3bfb4273",
+"059b8d1492b4111e",
+"b1a72856f3380ba0",
+"f1f78f31c4cd7400",
+"2e24513a9825f211",
+"40c2414d46c1ec06",
+"6aea882f010d95cd",
+"4524ac81016d7420",
+"dfd395f0706effe7",
+"2574fca4821cd383",
+"b5815df6a345c5ce",
+"69dbadfceafda56e",
+"4885128ab94db1ad",
+"7793ae172ed8cccc",
+"5dbec08a6cbf53b3",
+"4af63a560c717c7e",
+"e8580935c88efb0c",
+"75e33fc551f0fd1b",
+"5ac51632837cebee",
+"29750eebc95ca937",
+"0092859cfd0a1f85",
+"0851dff29cd26808",
+"4fe7cb125b09c597",
+"9115c656fc180d78",
+"42009826d24ea76b"
 ],
 "oracle": {
-"none": 24,
-"SimplifyTogether": 1
+"ConstantFieldReduce": 1,
+"LogFactorSimplify": 17,
+"SimplifyTogether": 5,
+"none": 2
 },
-"example": "898b9e9ac1f1c4ae",
-"example_leaves": 368,
+"example": "d04bd6f84de597be",
+"example_leaves": 439,
 "sinks": {
-"TogetherExtension": 33,
-"open:TogetherExtension": 6,
-"open:PostPasses": 5,
-"BottomUpTop": 3
+"TrigRationalTop": 42,
+"ConstantFieldPre": 8,
+"BottomUpTop/PipelineGeneral": 2,
+"BottomUpTop/DispatchSplit": 1
 }
 },
 "RESIDUE:Exp+R2+cflat": {
 "count": 50,
-"cpu": 32.0,
+"cpu": 34.0,
 "keys": [
 "6904ca33d4de231d",
 "8b4085fb909eb63d",
@@ -3489,72 +2615,209 @@
 "example_leaves": 78,
 "sinks": {}
 },
-"TIMEOUT:Exp+R3+cflat": {
-"count": 46,
-"cpu": 463.8,
+"TIMEOUT:Log+R2+cflat": {
+"count": 50,
+"cpu": 502.4,
 "keys": [
-"369886a826de985e",
-"6bcd156baddb9ba1",
-"7fb07ff9e1cd4c6d",
-"064ec72a648f63f2",
-"eef4934ed8b8cde7",
-"a50a30f05de6c2f9",
-"70de2e5af2c46d2b",
-"4cfa9d4e7748377b",
-"fb463485469f8b5a",
-"95687f6ee399f287",
-"f6c74c4501b5b7bf",
-"a760ad7953effd80",
-"0e03f1cc3babaa61",
-"fad60dc5bfdd4a78",
-"158cbef2db199ba4",
-"fe4bd4c27bf742ca",
-"4a41254b8c97616e",
-"042216ffc46144f1",
-"8487023ccd46fe4b",
-"0b26586f0cd9641a",
-"55bda8bac96bd201",
-"b559282b1e6fba0d",
-"c7a57c1fcbf98fcf",
-"e5a9e22e231a151f",
-"4903ea46d0d410dc",
-"02f1bb1c42ef5721",
-"50412d73a7d7c8e3",
-"7d965ada497e3239",
-"6091a38e35e64649",
-"2d0156d85af96c44",
-"16404b453dce0c92",
-"44377343d6c8cb8f",
-"d0c0bc1908243013",
-"1e4af940fca084a2",
-"b71611f637d2fa2d",
-"a77c7b05c850b1e6",
-"d87bef268a6d7d96",
-"53cbdcfd984d2f22",
-"4f67b7ed7d40adb1",
-"c198b66670e5a5ce",
-"5077670126d04909",
-"739485ad6de5db1d",
-"64977b984a2863a1",
-"1b8d3f083aa06be8",
-"0f18d00e42eb902f",
-"dcd482a765997f24"
+"ddbe3a034d7149b4",
+"1a78e117318220be",
+"8e9a3c984cd669a9",
+"38d6fade3998a428",
+"2206cf5e2cb4d724",
+"f78077a8376615fb",
+"de8db559907ea7bd",
+"16a0e42e3ea423a8",
+"9d7a2695bca93079",
+"239ae61e264af0c3",
+"5ca340d66b7087c2",
+"1379b6b31539cabf",
+"fa9f945b6b728782",
+"943b0d565b5c9a76",
+"e3a5c80b4f158c2c",
+"1f0e4952fb840783",
+"cb7f2c450113fa0a",
+"24e3fd8a8ab87004",
+"01327cc169533b5b",
+"38f1af3c14efd14c",
+"740c95fafa37ab92",
+"02abc13b831127d2",
+"548236ffad81c02f",
+"45116df0f4f1f9a7",
+"e48e19d3ffb2cdbf",
+"8a223bb332e29f8b",
+"69f1aa37ce5c06c6",
+"ff59ca686f326925",
+"8c35acdc226ef9d9",
+"6a56c2cd1f56a81c",
+"507ef417a7189fde",
+"e8ed0b671ca8b2c4",
+"bd630fe32cb709ce",
+"cff4afac9db9ed3f",
+"a4164534fe5dc47d",
+"2d8dcce2dd5a730f",
+"798125fbab0d7fa2",
+"bd69186d6e83f5ca",
+"3183cb65058d2598",
+"4cfc92a90684726f",
+"0b65b65c8a434a9c",
+"417566eb758085ae",
+"6ae36f4241be46aa",
+"c20b2264de1aa4d5",
+"66fb4f1dc9a51804",
+"e67d34aaf0df0c75",
+"9544726d4d9cc7c9",
+"15d45841dbcc4a6e",
+"19112b45f8f33d38",
+"8e3938f8b53c30da"
 ],
 "oracle": {
 "none": 25
 },
-"example": "369886a826de985e",
-"example_leaves": 215,
+"example": "ddbe3a034d7149b4",
+"example_leaves": 446,
 "sinks": {
-"open:TrigRationalTop": 12,
+"TogetherExtension": 26,
+"open:TogetherExtension": 15,
+"open:PostPasses": 4,
+"BottomUpTop/DispatchRadicalRational": 2
+}
+},
+"SLOW:Log+R4++cflat": {
+"count": 48,
+"cpu": 172.0,
+"keys": [
+"04ed8dc7e608c2f8",
+"e532139de1824d0a",
+"da3b7aca055809da",
+"6be83229cc9910b4",
+"1dbfc672d3710e2d",
+"bb45fb2d0a37b497",
+"75a64564eb39ce02",
+"72c51e3ca68a5b22",
+"dae08b183163f366",
+"75765756469327d5",
+"53ea9ad1bb994644",
+"39756034e9d1d6d5",
+"bbbe6ffd61d0b954",
+"e27a1a1314ee4fad",
+"47e6d09f1bb02f42",
+"742f1c91378ab1f4",
+"6ea203a1d117e049",
+"28ec1c18021656a6",
+"59f3400a4ed0a852",
+"56ff3051bb340a8a",
+"1b772b14dbb08d44",
+"0b46ae13bbfe113d",
+"2fd99bdfa0c5d36a",
+"e93ea25ff95e53ba",
+"8d3fccc7c43d3161",
+"596fefe13d0ae484",
+"67ae29ffd447b54d",
+"8857a31252388dad",
+"230f3a10ef96d53e",
+"c0d5dbd7d6098496",
+"72f28382e1c95f56",
+"9d446e74390068e5",
+"9f83ea28adef02a9",
+"49cdec636b801ae9",
+"9f52281c381789a0",
+"89e20e3dc3d742e9",
+"fac6ec54a27e8e0f",
+"b5664340b421a3b8",
+"c11dd73d3f73640e",
+"3e3e30aa90b3974c",
+"3ba1b136260cba5b",
+"961fee30fbd6248a",
+"737725019f96a94a",
+"626778727df15b2d",
+"e24408ddbd80158b",
+"c2850ccb1c40f9f9",
+"7cb6680c3493eea0",
+"0d7c297512ade9e8"
+],
+"oracle": {
+"SimplifyTogether": 9,
+"LogFactorSimplify": 7,
+"TogetherTrigToExp": 1,
+"none": 8
+},
+"example": "04ed8dc7e608c2f8",
+"example_leaves": 265,
+"sinks": {
+"TogetherExtension": 29,
+"BottomUpTop/DispatchAlgebraicField": 10,
 "TrigRationalTop": 8,
-"open:PipelineGeneral": 6,
-"BottomUpTop/PipelineGeneral": 6
+"TogetherExtension/DispatchRadicalRational": 1
+}
+},
+"TIMEOUT:Exp+R4++cflat": {
+"count": 47,
+"cpu": 475.3,
+"keys": [
+"0d5ec80619688fcb",
+"49cc747a6da58dfb",
+"20fab7fa2a8dafe0",
+"0be67426cfbe39c2",
+"50ea5c44f895cf7b",
+"e4d30c9c10b780fb",
+"f2dbc27c76cdeb48",
+"034a9161fb6555ea",
+"a313ebaf14a6747d",
+"2e8968290a33fb2c",
+"c4b14fef11244caf",
+"19c8b4462f9d97e6",
+"da9be5482ddf6a3d",
+"4d3e1d90623f2329",
+"d70895b25f76b66f",
+"d5b32b7d4403cb07",
+"95d51dc301cf9cf9",
+"b420061ce54a6ddb",
+"e50b350c75165875",
+"8075e641448d84ab",
+"5c4d1cb4413e0c70",
+"3063fbed8c0b8b70",
+"884b5332adafac4c",
+"4d274a91842f1de5",
+"fbcc1a14fe6eb9a9",
+"47622d313aad9169",
+"b08c36dbffe3ec36",
+"8c4b874371e7ae27",
+"212697f04e500b4a",
+"3a28cd5cecd53bc9",
+"ca426a39fbadc4d6",
+"b21cde0e3c4b1a88",
+"be1a2dbc66d26f84",
+"6cc05bf21300ef39",
+"45f66bd186804ee9",
+"f41d061c0099419d",
+"9202055f1348791c",
+"34caec674f02593e",
+"a8d2a880fdd04b34",
+"b17f8dbee84931a1",
+"d201fbcf9772e9fd",
+"6f21abef3fee200a",
+"373a9de22ca90128",
+"94f44b48f78bec67",
+"72844c34699da90e",
+"be2410787b2e0175",
+"7a2dfceeae29f9da"
+],
+"oracle": {
+"none": 24,
+"PowerExpandSimplify": 1
+},
+"example": "0d5ec80619688fcb",
+"example_leaves": 417,
+"sinks": {
+"open:TrigRationalTop": 20,
+"open:PipelineGeneral": 9,
+"BottomUpTop/PipelineGeneral": 7,
+"TrigExpVanish/PipelineGeneral": 6
 }
 },
 "TIMEOUT:R2+cnest": {
 "count": 46,
-"cpu": 461.5,
+"cpu": 461.6,
 "keys": [
 "622631769b500de8",
 "0344fdd9842bab07",
@@ -3604,21 +2867,20 @@
 "54879259b47afeb3"
 ],
 "oracle": {
-"CRASH": 6,
-"none": 19
+"none": 25
 },
 "example": "622631769b500de8",
 "example_leaves": 245,
 "sinks": {
-"ConstantFieldPre": 18,
-"open:Core": 17,
-"open:ConstantFieldPre": 5,
-"open:AlgebraicFieldTop": 2
+"open:Core": 20,
+"ConstantFieldPre": 14,
+"open:ConstantFieldPre": 6,
+"open:DispatchAlgebraicField": 2
 }
 },
 "RESIDUE:Exp+R2+cnest": {
 "count": 45,
-"cpu": 107.4,
+"cpu": 113.8,
 "keys": [
 "1217e43912e0eb46",
 "b841438751e25701",
@@ -3674,243 +2936,13 @@
 "example_leaves": 169,
 "sinks": {}
 },
-"SLOW:Log+R2+cnest": {
-"count": 45,
-"cpu": 105.2,
-"keys": [
-"ebb3d9611deed035",
-"a7b7fc287615fdb6",
-"200613e4af968fd9",
-"5fb54457f6480f36",
-"cc75c46608543782",
-"eca1790793accca6",
-"5b9edc43e72bee6a",
-"22dfb6a9f0b56e75",
-"856a919c58ac9cdc",
-"15487902b921fd6f",
-"802097e4d04d6696",
-"2152f0ea8a6005c3",
-"dba7811d2c7d1fa2",
-"eabb44735ed55656",
-"402eff32c82492aa",
-"c3428cc5517aacbb",
-"e579c7515c34c3a0",
-"f66b9eb214faf217",
-"6050974e4b56132f",
-"198489f0d8933277",
-"cdb4f62708a48166",
-"a737342829c97fae",
-"2dff54829eef543a",
-"ebb05e4347eb64b5",
-"4fc71c4f19e67e79",
-"512c3e3d0e3677fd",
-"9bac48eee725a3f8",
-"9bffcefe29f8dffa",
-"49e5f7bc81f79aca",
-"d381103545abaab9",
-"a32ff2f0bcfda391",
-"b2f1e4a1813e5796",
-"0f71ecea6d390c41",
-"57024713b0e0286b",
-"9bc9c7bc2ad82a7f",
-"f185bc4a680a7ea9",
-"4943188f882fb703",
-"debf2d63c0f8bffe",
-"21702822c8a3b188",
-"ba14b51c2a976377",
-"84baf6fa56f2e30e",
-"39025c9dec67c5cd",
-"ef3e540dc49c5524",
-"bcbd44522a0eaf42",
-"4db3af8416b07fa6"
-],
-"oracle": {
-"SimplifyTogether": 4,
-"none": 1,
-"LogFactorSimplify": 10,
-"Together": 10
-},
-"example": "ebb3d9611deed035",
-"example_leaves": 451,
-"sinks": {
-"TogetherExtension": 43,
-"BottomUpTop/PipelineLogExp": 2
-}
-},
-"RESIDUE:Exp+R4++cflat": {
-"count": 42,
-"cpu": 129.9,
-"keys": [
-"7b192b0ab289d070",
-"e29e36baceb687dd",
-"6229240c55880714",
-"6f77fac4a6cfadf8",
-"e56eaa7b28e8fb2e",
-"4ad63a4a5e2ab894",
-"8cc9bb7863037f6c",
-"657e7a4f6fb8f4be",
-"a49d7ebe239d5db6",
-"0610a839aa8c8d3e",
-"a9851dec3b422f2a",
-"66f66f7e629cd530",
-"19a7bf4b7849ef78",
-"ef505473dafa73b5",
-"819ec31ed7a334b0",
-"15e9c1939861bdb4",
-"a6ab2b12c0128929",
-"9fd315ad1dc1b7c9",
-"be7e78c24f3b2dd1",
-"1dfb8787428d49ff",
-"8f22c06a4688f7a7",
-"17936f9a27d27ca7",
-"3dec9536085fa5e8",
-"0919369a24e16e8e",
-"fe64d1613a0ec5c3",
-"90b2e1874d009a50",
-"686d76c773048189",
-"0e08cdec1dad7dfa",
-"45b18264dc441798",
-"78c9aadcd4c950bc",
-"b5b2f3e255aab1d6",
-"2817eda6f60fe84a",
-"251b05a70fe84c55",
-"e8e9e616bcc5c77f",
-"3813393a7ac7480c",
-"b2086dd37495c4db",
-"eb3474e5070c7734",
-"e304348e66a8128e",
-"a715e219dc395add",
-"2bd926df15c83bcb",
-"5385a5844c4156c9",
-"3063fbed8c0b8b70"
-],
-"oracle": {
-"none": 24,
-"SimplifyTogether": 1
-},
-"example": "7b192b0ab289d070",
-"example_leaves": 156,
-"sinks": {}
-},
-"TIMEOUT:Log+R3+cflat": {
-"count": 39,
-"cpu": 393.5,
-"keys": [
-"c57f90684662abe9",
-"1d1c79c13929515c",
-"31e3289d3d847f32",
-"291cc7beb406175e",
-"6953789cbf4365bf",
-"02b7ca903b0de12a",
-"7b0ae268d860971e",
-"dbeb0bf4bfcd7383",
-"0271626755c14064",
-"15ea5bc66eb8bf2e",
-"1fa0b8bc1d7c52a2",
-"e0ffb982681aa1af",
-"64e2371a45a3a3e7",
-"636d6bb8c5e414d0",
-"3b607ebd2da5076d",
-"887293bad794140c",
-"2c2adcdff7720a45",
-"ee4ea17e0cd9ddf8",
-"c808186626136d5a",
-"5c19dc1aa1218756",
-"74412b1d67434ede",
-"503abcfbffdf4020",
-"4122ddbad25bca01",
-"234766be6c26f926",
-"0c01ed6c8c2413db",
-"051f19452f0e7b13",
-"554ccbb8c68dd42b",
-"738bbff886147301",
-"16fd0a2dbc737bcc",
-"2f1f812131cc132e",
-"9bd6aa81fce66aed",
-"6d72523fe628cbb1",
-"579c1370024fdfde",
-"318817a0dee8adaf",
-"63c95dcb1d392a5e",
-"6f1dd8060ef323f9",
-"1ce3b00cff7c3288",
-"a7ff84d9aeb511cb",
-"1c213e0a0bbd57af"
-],
-"oracle": {
-"none": 14,
-"SimplifyTogether": 2,
-"CRASH": 7,
-"TogetherTrigToExp": 1,
-"PowerExpandSimplify": 1
-},
-"example": "c57f90684662abe9",
-"example_leaves": 257,
-"sinks": {
-"open:DispatchRadicalRational": 11,
-"open:TogetherExtension": 8,
-"open:TrigRationalTop": 7,
-"open:AlgebraicAtomsZero": 3
-}
-},
-"RESIDUE:Log+R2+cnest": {
-"count": 38,
-"cpu": 76.0,
-"keys": [
-"9015ecfaf1db14d5",
-"ffb0df2275d1a421",
-"1b704dcbee8fb014",
-"70c1dd14c523c99a",
-"ffe31700a2cdbac1",
-"5f31eaa97beca1ee",
-"f1a83f1ff9a6d42d",
-"c9a2f87b6599daef",
-"bcf05a1458317cbe",
-"eb0c38389d87f62b",
-"74a1eb56d91fb5fa",
-"bea11733318945e8",
-"0dcc416b6fc5848a",
-"d6bdbad1e0f747b4",
-"1eb9de04f8b9b35c",
-"1612f1b6b405308f",
-"a0dc8a3561e4fa5e",
-"dfd0455250432e5f",
-"e885c7d4cc1e3e58",
-"de7ba954fafa442e",
-"6807fc451fdbf020",
-"9da5f834658f8012",
-"ce70feffd912a1d1",
-"cca08be97778f628",
-"fa058868dd62baf3",
-"b6ad2ee5c563cc7f",
-"e25c66d40c48b7f4",
-"90a84728fff8e027",
-"eb0f9f822a150b78",
-"36a3f0458dfa77a4",
-"ae39b73af1f847ee",
-"11b6703705180dc0",
-"fa6f0d6bed8a7713",
-"be4b8664c097850b",
-"c507a4e8ed54c301",
-"6fdecf401e124d4d",
-"2012b721c88f96cf",
-"5d3b9ab5235d9401"
-],
-"oracle": {
-"none": 13,
-"PowerExpandSimplify": 1,
-"SimplifyTogether": 8,
-"ConstantFieldReduce": 3
-},
-"example": "9015ecfaf1db14d5",
-"example_leaves": 204,
-"sinks": {}
-},
 "TIMEOUT:R3+cflat": {
-"count": 38,
-"cpu": 383.3,
+"count": 40,
+"cpu": 403.3,
 "keys": [
 "b986105fe8e4cf8d",
 "1e153e2beb48ac09",
+"e62649bcaec212fd",
 "3e884ceaf9f3df0a",
 "b1c5504d2f52224b",
 "5f57b370ab9861db",
@@ -3929,6 +2961,7 @@
 "d6932d9a2ef7b40a",
 "0d46dff637a3ae25",
 "6e3b5005809d42c1",
+"cf0f71adfcd98ac9",
 "ee574d26399df10b",
 "19d99673a3a4304b",
 "f1767a18fd163302",
@@ -3949,23 +2982,23 @@
 "3c0bd90ed8a5e043"
 ],
 "oracle": {
-"CRASH": 1,
-"none": 14,
-"Together": 8,
-"SimplifyTogether": 2
+"CRASH": 22,
+"SimplifyTogether": 1,
+"none": 1,
+"Together": 1
 },
 "example": "b986105fe8e4cf8d",
 "example_leaves": 434,
 "sinks": {
 "open:Core": 10,
 "open:PipelineRational": 7,
-"open:DispatchRadicalRational": 7,
+"open:DispatchRadicalRational": 6,
 "open:TrigRationalTop": 3
 }
 },
 "RESIDUE:Log+Exp+rat": {
 "count": 37,
-"cpu": 5.0,
+"cpu": 5.1,
 "keys": [
 "78d9c7f32656c21f",
 "6bc5cd74303377c3",
@@ -4012,9 +3045,61 @@
 "example_leaves": 32,
 "sinks": {}
 },
+"TIMEOUT:Exp+R3+cflat": {
+"count": 35,
+"cpu": 352.7,
+"keys": [
+"f6c74c4501b5b7bf",
+"a760ad7953effd80",
+"0e03f1cc3babaa61",
+"fad60dc5bfdd4a78",
+"158cbef2db199ba4",
+"fe4bd4c27bf742ca",
+"4a41254b8c97616e",
+"042216ffc46144f1",
+"8487023ccd46fe4b",
+"0b26586f0cd9641a",
+"55bda8bac96bd201",
+"b559282b1e6fba0d",
+"c7a57c1fcbf98fcf",
+"e5a9e22e231a151f",
+"4903ea46d0d410dc",
+"02f1bb1c42ef5721",
+"50412d73a7d7c8e3",
+"7d965ada497e3239",
+"6091a38e35e64649",
+"2d0156d85af96c44",
+"16404b453dce0c92",
+"d0c0bc1908243013",
+"1e4af940fca084a2",
+"b71611f637d2fa2d",
+"a77c7b05c850b1e6",
+"d87bef268a6d7d96",
+"53cbdcfd984d2f22",
+"4f67b7ed7d40adb1",
+"c198b66670e5a5ce",
+"5077670126d04909",
+"739485ad6de5db1d",
+"64977b984a2863a1",
+"1b8d3f083aa06be8",
+"0f18d00e42eb902f",
+"dcd482a765997f24"
+],
+"oracle": {
+"none": 25
+},
+"example": "f6c74c4501b5b7bf",
+"example_leaves": 434,
+"sinks": {
+"open:TrigRationalTop": 12,
+"open:PipelineGeneral": 6,
+"open:Core": 5,
+"TrigRationalTop": 4
+}
+},
 "TIMEOUT:Exp+R2+cflat": {
 "count": 31,
-"cpu": 310.4,
+"cpu": 310.8,
 "keys": [
 "6dc654ceccc5e880",
 "223cc6454f0aace5",
@@ -4049,22 +3134,22 @@
 "af2ddb1618a20dc6"
 ],
 "oracle": {
-"CRASH": 14,
-"none": 9,
-"SimplifyTogether": 2
+"CRASH": 18,
+"SimplifyTogether": 1,
+"none": 6
 },
 "example": "6dc654ceccc5e880",
 "example_leaves": 468,
 "sinks": {
-"BottomUpTop/PipelineGeneral": 21,
-"open:PipelineGeneral": 5,
+"BottomUpTop/PipelineGeneral": 19,
+"open:PipelineGeneral": 6,
 "open:PostPasses": 3,
-"open:TrigRationalTop": 1
+"open:BottomUpTop": 1
 }
 },
 "TIMEOUT:R3+cnest": {
 "count": 31,
-"cpu": 313.2,
+"cpu": 312.9,
 "keys": [
 "61d45aefc0d1c1e8",
 "fd17d6996dc63ed4",
@@ -4099,69 +3184,69 @@
 "4c897eab022f3512"
 ],
 "oracle": {
-"none": 6,
-"Together": 2,
-"CRASH": 16,
-"TogetherTrigToExp": 1
+"CRASH": 23,
+"none": 2
 },
 "example": "61d45aefc0d1c1e8",
 "example_leaves": 1317,
 "sinks": {
 "open:ConstantFieldPre": 23,
-"open:Core": 8
+"open:Core": 7,
+"ConstantFieldPre": 1
 }
 },
-"TIMEOUT:Exp+rat+cnest": {
+"TIMEOUT:Log+R3+cflat": {
 "count": 27,
-"cpu": 271.9,
+"cpu": 272.4,
 "keys": [
-"7ee24b7515348fef",
-"42daade043382517",
-"1c0cd424348cb71b",
-"acf75baa60376a54",
-"4534182ad061aac3",
-"e9293f31fb31600f",
-"4f6b1a7b42147ff4",
-"5fa60d8d27fd87eb",
-"4089793af102b315",
-"e6d0ec4907b07d33",
-"f417856d1acafa74",
-"3a4b69605a3c2bc8",
-"c84eedf19ba87794",
-"c0d924adcb7fa408",
-"a24c1c4f0dec828f",
-"a8b53fa8908f1999",
-"06fc741db4ac1d86",
-"4801e3512d06aaaa",
-"f13cc088bc521f69",
-"375a28800d628c05",
-"5e00cdc69163829e",
-"c583b44e0cdade07",
-"17b2b81025da8780",
-"50c04a7d0fb50ec0",
-"cca555509d993ae7",
-"fe71878685d87afb",
-"5387fb5a49610b87"
+"c57f90684662abe9",
+"1d1c79c13929515c",
+"31e3289d3d847f32",
+"291cc7beb406175e",
+"02b7ca903b0de12a",
+"7b0ae268d860971e",
+"dbeb0bf4bfcd7383",
+"0271626755c14064",
+"15ea5bc66eb8bf2e",
+"1fa0b8bc1d7c52a2",
+"64e2371a45a3a3e7",
+"636d6bb8c5e414d0",
+"3b607ebd2da5076d",
+"887293bad794140c",
+"4122ddbad25bca01",
+"234766be6c26f926",
+"0c01ed6c8c2413db",
+"051f19452f0e7b13",
+"554ccbb8c68dd42b",
+"738bbff886147301",
+"16fd0a2dbc737bcc",
+"2f1f812131cc132e",
+"9bd6aa81fce66aed",
+"6f1dd8060ef323f9",
+"1ce3b00cff7c3288",
+"a7ff84d9aeb511cb",
+"1c213e0a0bbd57af"
 ],
 "oracle": {
-"none": 23,
-"Together": 1,
-"ConstantFieldReduce": 1
+"none": 17,
+"SimplifyTogether": 5,
+"TogetherTrigToExp": 1,
+"PowerExpandSimplify": 1,
+"Together": 1
 },
-"example": "7ee24b7515348fef",
-"example_leaves": 247,
+"example": "c57f90684662abe9",
+"example_leaves": 257,
 "sinks": {
-"open:PipelineGeneral": 9,
-"open:DispatchRadicalRational": 6,
-"open:Core": 3,
-"BottomUpTop/PipelineGeneral": 2
+"open:TogetherExtension": 8,
+"open:TrigRationalTop": 7,
+"open:AlgebraicAtomsZero": 3,
+"open:PipelineLogExp": 3
 }
 },
 "RESIDUE:Exp+R3": {
-"count": 26,
-"cpu": 39.0,
+"count": 25,
+"cpu": 30.6,
 "keys": [
-"483e214de211d52b",
 "dafd7bc1c02baa25",
 "0b986ed34743a19f",
 "a559c24c9c533a52",
@@ -4191,52 +3276,95 @@
 "oracle": {
 "none": 25
 },
-"example": "483e214de211d52b",
-"example_leaves": 122,
+"example": "dafd7bc1c02baa25",
+"example_leaves": 133,
 "sinks": {}
 },
-"RESIDUE:Log+Exp+R4++cflat": {
-"count": 25,
-"cpu": 23.0,
+"SLOW:Log+rat+cnest": {
+"count": 24,
+"cpu": 109.0,
 "keys": [
-"79a09808c7b6ee95",
-"e9ec143b5451c95f",
-"c1aa574106cfa963",
-"f1e0cd55fb89778b",
-"5e8db02428fa9a1a",
-"e2ab9a71009415ad",
-"194129d5700c3190",
-"d140f23c31286cbb",
-"a9b08e9579e20c0a",
-"3146f1586c0cf07f",
-"787c5b2b00e648f1",
-"fec1e29685b4c7f4",
-"4a999191039833bc",
-"efc128f764c4e454",
-"519cea7fe9f00e8e",
-"095283089493512e",
-"6c5337b54a3ffeb6",
-"dd528e0b40935875",
-"d3a955dada02d4a2",
-"ba3630071c702d8a",
-"05dd8c8d629ca9b8",
-"919b3f7a2bdd8ade",
-"eb5c734033543ac9",
-"395469612843dd41",
-"9a1c01757c22f7f0"
+"6141e741470b9694",
+"ec3dc8a8291dad4d",
+"5e2d702aab0a07be",
+"c0555f3c193528a3",
+"082ff7c4474abf15",
+"e551463e9cfbb6aa",
+"c290e2c2ce5ea92d",
+"53e04d55e4ca7813",
+"6fb6f5923f33d199",
+"d706be41d93aaf32",
+"ec37c4c7bac5afa1",
+"8b96420fd81cabbd",
+"f206d34cf0dbf897",
+"427902b1a7b8735b",
+"8faa8a254a955125",
+"c1446306259b0c72",
+"12dcdcb3c4aadf1c",
+"7034e0744ca70a05",
+"390e633d75a37c08",
+"00c5448a5384bf82",
+"af0e91e232a38361",
+"bc8e605f1a76b166",
+"b2768b7920cfc623",
+"c11957021573458f"
 ],
 "oracle": {
-"none": 19,
-"SimplifyTogether": 2,
-"LogFactorSimplify": 4
+"ConstantFieldReduce": 4,
+"LogFactorSimplify": 1,
+"none": 2,
+"CRASH": 17
 },
-"example": "79a09808c7b6ee95",
-"example_leaves": 139,
-"sinks": {}
+"example": "6141e741470b9694",
+"example_leaves": 5572,
+"sinks": {
+"ConstantFieldPre": 24
+}
+},
+"TIMEOUT:Exp+rat+cnest": {
+"count": 24,
+"cpu": 241.6,
+"keys": [
+"7ee24b7515348fef",
+"42daade043382517",
+"1c0cd424348cb71b",
+"acf75baa60376a54",
+"2e961c2203827b17",
+"4534182ad061aac3",
+"e9293f31fb31600f",
+"4f6b1a7b42147ff4",
+"5fa60d8d27fd87eb",
+"4089793af102b315",
+"e6d0ec4907b07d33",
+"f417856d1acafa74",
+"3a4b69605a3c2bc8",
+"c0d924adcb7fa408",
+"a24c1c4f0dec828f",
+"a8b53fa8908f1999",
+"06fc741db4ac1d86",
+"4801e3512d06aaaa",
+"f13cc088bc521f69",
+"375a28800d628c05",
+"5e00cdc69163829e",
+"c583b44e0cdade07",
+"17b2b81025da8780",
+"50c04a7d0fb50ec0"
+],
+"oracle": {
+"none": 24
+},
+"example": "7ee24b7515348fef",
+"example_leaves": 247,
+"sinks": {
+"open:PipelineGeneral": 10,
+"open:DispatchRadicalRational": 6,
+"BottomUpTop/PipelineGeneral": 2,
+"BottomUpTop": 2
+}
 },
 "RESIDUE:Exp+rat+cnest": {
-"count": 24,
-"cpu": 90.8,
+"count": 22,
+"cpu": 75.7,
 "keys": [
 "769ebe0d93e5e676",
 "6faff695f4eced2e",
@@ -4257,59 +3385,21 @@
 "67fd18fa93f1df2b",
 "b56bb3b7316178c4",
 "72e3baf4cb82f72e",
-"1b04821a969aea92",
-"2e961c2203827b17",
 "b958b74f526b8f29",
 "33a937886aa4e4ac",
 "0d4f831033ab3aba"
 ],
 "oracle": {
-"none": 23,
+"none": 21,
 "ConstantFieldReduce": 1
 },
 "example": "769ebe0d93e5e676",
 "example_leaves": 174,
 "sinks": {}
 },
-"RESIDUE:Log+R3": {
-"count": 23,
-"cpu": 4.4,
-"keys": [
-"8f708aed46b62319",
-"10de4ac7b28067f9",
-"a2f30832a39396b2",
-"af9bee5671357334",
-"dad1ab2b86c239fa",
-"902fb34da9f827f1",
-"00ea691f5ece8d10",
-"48640776a94acf9e",
-"5586d1865ff8d3a3",
-"a4873628cbe6e1c1",
-"35e5f7b3fb20dd3b",
-"fcf80df73bec2088",
-"bfcdd1c3aed31a23",
-"094676ece6c8a057",
-"0a739b1ea0855511",
-"126463d4b810802e",
-"e38f00f8f2f5f1de",
-"640d5b218e5078fa",
-"ad6814a4ef017dba",
-"de318e0ac4a92e6e",
-"81308dc8809ea3fd",
-"2fdafa328b28b029",
-"95b749ddd437b60d"
-],
-"oracle": {
-"none": 21,
-"SimplifyTogether": 2
-},
-"example": "8f708aed46b62319",
-"example_leaves": 130,
-"sinks": {}
-},
 "RESIDUE:Log+R2": {
 "count": 22,
-"cpu": 1.4,
+"cpu": 1.5,
 "keys": [
 "2d3b77ad9750ed4e",
 "599b8fd16f511804",
@@ -4342,88 +3432,43 @@
 "example_leaves": 85,
 "sinks": {}
 },
-"TIMEOUT:Log+Exp+R4++cflat": {
-"count": 20,
-"cpu": 202.6,
+"RESIDUE:Log+R3": {
+"count": 21,
+"cpu": 4.4,
 "keys": [
-"153b5fc2e7805de5",
-"ca9e4dd4edc1d376",
-"449cbe8ff2849c08",
-"9dd72b2a6a6dc898",
-"4bc6f033c1959588",
-"a8800875bff1aa22",
-"80d5ea81f7c3d5ea",
-"2fe11f5e0e0b413b",
-"9188d7c96ad4f522",
-"dd00277aba6d1267",
-"70bd5370d37aa2c9",
-"f621ba6d6758e560",
-"85544857dbd91440",
-"15ab8136a9acfbbc",
-"6c1f2a1088254b69",
-"375c8edba21a71bd",
-"c26f8318d10dbd89",
-"7826e79520d40f00",
-"f6333ba1ca692231",
-"14e58fce5e14dffd"
+"8f708aed46b62319",
+"10de4ac7b28067f9",
+"a2f30832a39396b2",
+"af9bee5671357334",
+"dad1ab2b86c239fa",
+"902fb34da9f827f1",
+"48640776a94acf9e",
+"5586d1865ff8d3a3",
+"35e5f7b3fb20dd3b",
+"fcf80df73bec2088",
+"bfcdd1c3aed31a23",
+"094676ece6c8a057",
+"0a739b1ea0855511",
+"126463d4b810802e",
+"e38f00f8f2f5f1de",
+"640d5b218e5078fa",
+"ad6814a4ef017dba",
+"de318e0ac4a92e6e",
+"81308dc8809ea3fd",
+"2fdafa328b28b029",
+"95b749ddd437b60d"
 ],
 "oracle": {
-"none": 10,
-"CRASH": 10
+"none": 21
 },
-"example": "153b5fc2e7805de5",
-"example_leaves": 562,
-"sinks": {
-"open:PostPasses": 8,
-"open:TrigRationalTop": 3,
-"PostPasses": 3,
-"BottomUpTop/PipelineTrig": 2
-}
-},
-"SLOW:Trig": {
-"count": 19,
-"cpu": 71.1,
-"keys": [
-"6edc01d198574bf0",
-"bdef5aea5ea09f1d",
-"ab4afe859d9aee6d",
-"dbaf6638a8b467ec",
-"c452f1936e2120d7",
-"c3dc800bd66ba9c9",
-"941b578171b4a231",
-"c5b786b7cc92869f",
-"6b551491cb5ee870",
-"1cdbad753b69f1c9",
-"0ca686758e8a9269",
-"89f36800d423fc18",
-"e5a0299510ef8caf",
-"092cd6c317dc0f33",
-"0b36e12525fbd2e0",
-"04dcf99dd795fea5",
-"e928f765df8bce98",
-"8c0bb8265ba78dd4",
-"452dfa978bea303c"
-],
-"oracle": {
-"TogetherTrigToExp": 11,
-"Together": 5,
-"SimplifyTogether": 1,
-"none": 2
-},
-"example": "6edc01d198574bf0",
-"example_leaves": 186,
-"sinks": {
-"BottomUpTop/PipelineTrig": 15,
-"TrigRationalTop": 2,
-"BottomUpTop/PipelineGeneral": 1,
-"TogetherExtension/DispatchRadicalRational": 1
-}
+"example": "8f708aed46b62319",
+"example_leaves": 130,
+"sinks": {}
 },
 "TIMEOUT:Log+Exp+R2+cflat": {
-"count": 19,
-"cpu": 191.5,
+"count": 18,
+"cpu": 181.4,
 "keys": [
-"c38a1f6ef6a48f40",
 "bf95c9e801773f79",
 "04d3dbb4faf29760",
 "4c403ba130d82df9",
@@ -4444,128 +3489,154 @@
 "3aa07f1fcac80c3f"
 ],
 "oracle": {
-"none": 19
+"none": 18
 },
-"example": "c38a1f6ef6a48f40",
-"example_leaves": 987,
+"example": "bf95c9e801773f79",
+"example_leaves": 1773,
 "sinks": {
-"open:BottomUpTop": 10,
-"BottomUpTop": 6,
-"PostPasses": 1,
-"open:TrigRationalTop": 1
+"open:BottomUpTop": 12,
+"BottomUpTop": 4,
+"open:TrigRationalTop": 1,
+"BottomUpTop/PipelineLogExp": 1
 }
 },
-"RESIDUE:Log+rat+cnest": {
+"TIMEOUT:Log+Exp+R4++cflat": {
 "count": 18,
-"cpu": 30.3,
+"cpu": 181.3,
 "keys": [
-"0047780389bd7341",
-"d1eb70499cca876b",
-"9595412b565a2b4d",
-"0461505bcd2e11f5",
-"e0e66ccfdeb4fc22",
-"0d1910e203e84d60",
-"5e0c2ae8b2c3e3ea",
-"adaabeabc578e9ee",
-"004073523b4fd80f",
-"775df5527eddb169",
-"a69cf0dad64b588b",
-"c8844a788aed76f7",
-"13d66a8bb725929a",
-"c2297dcea0d975c5",
-"cfd68ef4f27381f5",
-"1deaf1d5a537c77d",
-"da0bd54400381c14",
-"224ce95b8e0f7460"
+"153b5fc2e7805de5",
+"ca9e4dd4edc1d376",
+"449cbe8ff2849c08",
+"9dd72b2a6a6dc898",
+"4bc6f033c1959588",
+"a8800875bff1aa22",
+"80d5ea81f7c3d5ea",
+"2fe11f5e0e0b413b",
+"9188d7c96ad4f522",
+"dd00277aba6d1267",
+"70bd5370d37aa2c9",
+"f621ba6d6758e560",
+"85544857dbd91440",
+"15ab8136a9acfbbc",
+"6c1f2a1088254b69",
+"375c8edba21a71bd",
+"f6333ba1ca692231",
+"14e58fce5e14dffd"
 ],
 "oracle": {
-"ConstantFieldReduce": 14,
-"SimplifyTogether": 3,
-"none": 1
+"none": 14,
+"CRASH": 4
 },
-"example": "0047780389bd7341",
-"example_leaves": 170,
+"example": "153b5fc2e7805de5",
+"example_leaves": 562,
+"sinks": {
+"open:PostPasses": 8,
+"open:TrigRationalTop": 3,
+"BottomUpTop/PipelineTrig": 2,
+"TogetherExtension/PipelineLogExp": 1
+}
+},
+"TIMEOUT:Log+rat+cnest": {
+"count": 16,
+"cpu": 161.9,
+"keys": [
+"c75eaafc9c7a0dce",
+"894d0f1d7f4f6c2d",
+"47c2c9545a36ffc2",
+"36ad92792a2f8e0f",
+"663504e6e6d5747d",
+"58bba3e48ecd2b61",
+"0f4358eb45056c74",
+"ea0b4435db6ef218",
+"8194f6a6ecbe9821",
+"cb1177d58b945308",
+"dfbbe7e59d05d184",
+"8fbda360f4f51e8a",
+"7cf9998f3b0029ee",
+"5ce00744d50e2bfb",
+"872f687166e85e0b",
+"c9030b5bc83501c3"
+],
+"oracle": {
+"CRASH": 12,
+"none": 4
+},
+"example": "c75eaafc9c7a0dce",
+"example_leaves": 1852,
+"sinks": {
+"open:ConstantFieldPre": 13,
+"open:TogetherExtension": 1,
+"BottomUpTop": 1,
+"BottomUpTop/PipelineLogExp": 1
+}
+},
+"RESIDUE:Exp+R3+cflat": {
+"count": 15,
+"cpu": 40.6,
+"keys": [
+"a17b0125c08a5adc",
+"dad85db68cd9aca3",
+"2bbcdbcb64537198",
+"d6c75861ea6d9cba",
+"d6f6655e20c7792c",
+"4cb597256a890e86",
+"a54f65d24f2e9e83",
+"972a6ff0ca55b9e5",
+"48b1b1947d46a646",
+"ffafc1d18f84ee1f",
+"63979c03f7a95ff3",
+"6ee7b904c2608ce3",
+"e589fefeaf505002",
+"d1f606dfb9e0efdb",
+"4c794b611a8048c5"
+],
+"oracle": {
+"CRASH": 7,
+"none": 8
+},
+"example": "a17b0125c08a5adc",
+"example_leaves": 222,
 "sinks": {}
 },
-"SLOW:Exp+R4++cflat": {
-"count": 17,
-"cpu": 50.1,
+"SLOW:Log+rat": {
+"count": 15,
+"cpu": 53.7,
 "keys": [
-"955f8e5151115ab7",
-"d3af0cad72ad8ab9",
-"b8075c3bd91eccee",
-"a2b31759a9ecb0c9",
-"75dc1e200f668c06",
-"b72da31e36df0e6d",
-"efbd51f52cd0e0f9",
-"a4abd86bd2556827",
-"517084f404e26c7a",
-"1b8c9cdf291b42b9",
-"8fc931dab78b4bfc",
-"029604a538a0cf78",
-"8ddf00ed5fd44315",
-"1d47abf47aa7b1a6",
-"3ecab99081cd917d",
-"ab77773c53855a73",
-"97351d02f4e500ca"
+"72d4b794a7017805",
+"b89d116fd8d7d3b8",
+"28e8ad9eb19cc308",
+"aca41deef8f68fc1",
+"cfadca52eae341c2",
+"6d08aa642595c1b7",
+"f40d142818c89a9c",
+"f790fd342b38656b",
+"80ca8cf71d1128cf",
+"c2387bf909c3c217",
+"417f417486244437",
+"5a9f7a07a2666fb2",
+"9cec0e5318037a78",
+"97bf18ab8a8e097d",
+"c0475773e17aec07"
 ],
 "oracle": {
-"CRASH": 5,
-"SimplifyTogether": 8,
-"LogFactorSimplify": 2,
-"none": 2
+"CRASH": 12,
+"Together": 3
 },
-"example": "955f8e5151115ab7",
-"example_leaves": 345,
+"example": "72d4b794a7017805",
+"example_leaves": 218,
 "sinks": {
-"PostPasses/PipelineGeneral": 12,
-"TrigExpVanish/PipelineGeneral": 3,
-"BottomUpTop/PipelineGeneral": 2
-}
-},
-"SLOW:Log+R2+cflat": {
-"count": 16,
-"cpu": 49.1,
-"keys": [
-"3d256f9e3e1d5bc6",
-"8d156f2a371b1274",
-"ec53675d62d0748d",
-"e173160cd15f89ee",
-"624fdd134094bc4c",
-"a6ad27db1584e94e",
-"e1b128c6180a1105",
-"ea3a729edc7bdc6d",
-"af000e2e480320b8",
-"d5583522a5bcb4e1",
-"b164dea748acf209",
-"45ce5637c3548580",
-"3aae381f9e0c54ff",
-"655ae72c8cb02353",
-"25c1390d6de88e81",
-"f12027e8161fef90"
-],
-"oracle": {
-"SimplifyTogether": 8,
-"LogFactorSimplify": 8
-},
-"example": "3d256f9e3e1d5bc6",
-"example_leaves": 534,
-"sinks": {
-"TogetherExtension": 11,
-"BottomUpTop/DispatchSplit": 2,
-"TrigRationalTop": 1,
-"TogetherExtension/DispatchRadicalRational": 1
+"BottomUpTop/PipelineLogExp": 15
 }
 },
 "TIMEOUT:SF": {
-"count": 16,
-"cpu": 161.3,
+"count": 15,
+"cpu": 151.2,
 "keys": [
+"7a9bbc4deb7e1af4",
 "0020b7fc30bc6479",
 "d6237dcc97ceb9ac",
 "dd9055571720dccf",
 "4e012237a0a566f9",
-"1643e1bddfb4593d",
 "cb271ebb323f9492",
 "c276822c3cf54435",
 "7a94ac5194fabdcf",
@@ -4575,20 +3646,19 @@
 "ca6c7f75804f0951",
 "658d1077e34b9ebf",
 "0693a1fff4f36d25",
-"f729bf7c68f32cf3",
-"4aa9ca8d09277aa4"
+"f729bf7c68f32cf3"
 ],
 "oracle": {
-"SimplifyTogether": 2,
-"none": 14
+"none": 14,
+"SimplifyTogether": 1
 },
-"example": "0020b7fc30bc6479",
-"example_leaves": 617,
+"example": "7a9bbc4deb7e1af4",
+"example_leaves": 371,
 "sinks": {
 "BottomUpTop": 3,
-"open:Core": 2,
+"open:Core": 3,
 "open:DispatchSpecialFunctions": 2,
-"open:BottomUpTop": 2
+"PostPasses": 1
 }
 },
 "RESIDUE:Log+rat": {
@@ -4618,37 +3688,9 @@
 "example_leaves": 180,
 "sinks": {}
 },
-"SLOW:Log+rat": {
-"count": 14,
-"cpu": 47.9,
-"keys": [
-"72d4b794a7017805",
-"b89d116fd8d7d3b8",
-"28e8ad9eb19cc308",
-"aca41deef8f68fc1",
-"cfadca52eae341c2",
-"6d08aa642595c1b7",
-"f40d142818c89a9c",
-"f790fd342b38656b",
-"80ca8cf71d1128cf",
-"c2387bf909c3c217",
-"417f417486244437",
-"5a9f7a07a2666fb2",
-"9cec0e5318037a78",
-"c0475773e17aec07"
-],
-"oracle": {
-"Together": 14
-},
-"example": "72d4b794a7017805",
-"example_leaves": 218,
-"sinks": {
-"BottomUpTop/PipelineLogExp": 14
-}
-},
 "RESIDUE:Log+Exp+R2+cflat": {
 "count": 13,
-"cpu": 17.7,
+"cpu": 19.6,
 "keys": [
 "6457395b93bd67f7",
 "d36247b66f50b1f0",
@@ -4672,36 +3714,9 @@
 "example_leaves": 173,
 "sinks": {}
 },
-"RESIDUE:Log+R2+cflat": {
-"count": 13,
-"cpu": 14.5,
-"keys": [
-"a2cef9cf8090d6d6",
-"ae0767844d9a0398",
-"b148dae3acd40679",
-"7ca530320faebc67",
-"ecad7c4f9cbeb846",
-"3480eb6c90a446a7",
-"70bb26ac6915021c",
-"c4f54b2bcf641e6c",
-"911e4e3af7bf9fac",
-"e2453e11fefe2ef0",
-"ac099d0a05d0b392",
-"a4e1ccac52f7c0a1",
-"acfb1517a5ac3db6"
-],
-"oracle": {
-"none": 6,
-"SimplifyTogether": 6,
-"PowerExpandSimplify": 1
-},
-"example": "a2cef9cf8090d6d6",
-"example_leaves": 118,
-"sinks": {}
-},
 "RESIDUE:R2+cnest": {
 "count": 13,
-"cpu": 4.2,
+"cpu": 4.3,
 "keys": [
 "0d192804bdac9916",
 "2c93b5c2c940f3a7",
@@ -4725,9 +3740,74 @@
 "example_leaves": 107,
 "sinks": {}
 },
+"SLOW:Trig": {
+"count": 13,
+"cpu": 61.6,
+"keys": [
+"c3dc800bd66ba9c9",
+"c5b786b7cc92869f",
+"0ca686758e8a9269",
+"0d2601194dccf515",
+"c01a45711b5c9da2",
+"2ea89218dda9631e",
+"e5a0299510ef8caf",
+"092cd6c317dc0f33",
+"3af8fb727ebbb4b4",
+"0b36e12525fbd2e0",
+"e928f765df8bce98",
+"8c0bb8265ba78dd4",
+"452dfa978bea303c"
+],
+"oracle": {
+"TogetherTrigToExp": 5,
+"SimplifyTogether": 1,
+"LogFactorSimplify": 1,
+"none": 4,
+"Together": 2
+},
+"example": "c3dc800bd66ba9c9",
+"example_leaves": 305,
+"sinks": {
+"BottomUpTop/PipelineTrig": 7,
+"PostPasses": 3,
+"BottomUpTop/PipelineGeneral": 1,
+"TrigRationalTop": 1
+}
+},
+"TIMEOUT:RootSum": {
+"count": 13,
+"cpu": 30.3,
+"keys": [
+"1f769d28c4dace3e",
+"000555f4451f2e30",
+"b3636e969a64eb7d",
+"d8969fa16ce14f24",
+"6f9d504bae7bfd4a",
+"3f6705432dc3fdc0",
+"9c47d3cefe821321",
+"869945dea180d5db",
+"c45beb67d5b23a29",
+"a285692461e4e3b6",
+"311c01334728a19e",
+"3776ebcb6eef22e6",
+"a736e3e0fc1e8a6b"
+],
+"oracle": {
+"none": 1,
+"CRASH": 12
+},
+"example": "1f769d28c4dace3e",
+"example_leaves": 569,
+"sinks": {
+"?": 10,
+"open:DispatchRadicalRational": 1,
+"open:PipelineLogExp": 1,
+"open:PipelinePolynomial": 1
+}
+},
 "RESIDUE:Log+Exp+R2": {
 "count": 12,
-"cpu": 7.7,
+"cpu": 7.9,
 "keys": [
 "1a1fdae58fb56646",
 "dbab5b78fd33c184",
@@ -4749,59 +3829,37 @@
 "example_leaves": 221,
 "sinks": {}
 },
-"RESIDUE:Log+Exp+R3+cflat": {
+"SLOW:Log+R2+cflat": {
 "count": 12,
-"cpu": 11.3,
+"cpu": 30.7,
 "keys": [
-"208eb7c13ec8128d",
-"6e82bc6f120d021c",
-"2e2515b376595240",
-"9dba5cd7c81304c3",
-"5a68ab500060e71a",
-"ec96a9bed06a06f0",
-"3caa52209831edb1",
-"c058140d725eff7f",
-"038a6def613981c0",
-"0912f3fb2dc5e8be",
-"c0a46da210153ed4",
-"4f60cfb5e01348af"
+"3d256f9e3e1d5bc6",
+"ec53675d62d0748d",
+"624fdd134094bc4c",
+"a6ad27db1584e94e",
+"af000e2e480320b8",
+"d5583522a5bcb4e1",
+"b164dea748acf209",
+"45ce5637c3548580",
+"3aae381f9e0c54ff",
+"655ae72c8cb02353",
+"25c1390d6de88e81",
+"f12027e8161fef90"
 ],
 "oracle": {
-"none": 12
+"SimplifyTogether": 6,
+"LogFactorSimplify": 6
 },
-"example": "208eb7c13ec8128d",
-"example_leaves": 83,
-"sinks": {}
-},
-"RESIDUE:Log+R4++cflat": {
-"count": 12,
-"cpu": 38.2,
-"keys": [
-"e5c3653b8bf937ae",
-"f523010ab846e5d0",
-"11f09b89e38b8f23",
-"56db77c81cc85d97",
-"1fc3f5840ed59241",
-"0f98fb7df2baebe6",
-"0661d0206d9e67ec",
-"57eacd38f223a347",
-"6985860ccf760c56",
-"3e7f32504dafa46a",
-"e189a54737e8413c",
-"b2319975c757e7d4"
-],
-"oracle": {
-"none": 9,
-"SimplifyTogether": 2,
-"TogetherTrigToExp": 1
-},
-"example": "e5c3653b8bf937ae",
-"example_leaves": 114,
-"sinks": {}
+"example": "3d256f9e3e1d5bc6",
+"example_leaves": 534,
+"sinks": {
+"TogetherExtension": 11,
+"TrigRationalTop": 1
+}
 },
 "SLOW:Log+rat+cflat": {
 "count": 12,
-"cpu": 22.5,
+"cpu": 23.8,
 "keys": [
 "027c5fb6a8723127",
 "17790facc67ca8ea",
@@ -4826,62 +3884,9 @@
 "TogetherExtension": 5
 }
 },
-"TIMEOUT:RootSum": {
-"count": 12,
-"cpu": 20.1,
-"keys": [
-"1f769d28c4dace3e",
-"000555f4451f2e30",
-"b3636e969a64eb7d",
-"d8969fa16ce14f24",
-"6f9d504bae7bfd4a",
-"3f6705432dc3fdc0",
-"9c47d3cefe821321",
-"c45beb67d5b23a29",
-"a285692461e4e3b6",
-"311c01334728a19e",
-"3776ebcb6eef22e6",
-"a736e3e0fc1e8a6b"
-],
-"oracle": {
-"none": 8,
-"CRASH": 3,
-"PowerExpandSimplify": 1
-},
-"example": "1f769d28c4dace3e",
-"example_leaves": 569,
-"sinks": {
-"?": 10,
-"BottomUpTop/PipelineLogExp": 1,
-"open:PipelinePolynomial": 1
-}
-},
-"RESIDUE:Log+Exp+R2+cnest": {
-"count": 11,
-"cpu": 71.7,
-"keys": [
-"aeb61b301db3eacf",
-"1b69fe8b9d8922d9",
-"a6d37b9006eb872a",
-"915241092a0e1831",
-"27e19e0135131aa5",
-"4939add781a5e530",
-"8c5232f21cc34641",
-"9e9376007195ad90",
-"937299a4abfb8446",
-"0b86bead114146b8",
-"e0830f51cb059b26"
-],
-"oracle": {
-"none": 11
-},
-"example": "aeb61b301db3eacf",
-"example_leaves": 231,
-"sinks": {}
-},
 "RESIDUE:R2": {
 "count": 11,
-"cpu": 0.8,
+"cpu": 0.9,
 "keys": [
 "a7f4dac77d13c1a8",
 "1e4efd925e667a82",
@@ -4903,126 +3908,109 @@
 "example_leaves": 28,
 "sinks": {}
 },
-"SLOW:Log+rat+cnest": {
-"count": 11,
-"cpu": 89.9,
+"RESIDUE:Log+R2+cflat": {
+"count": 10,
+"cpu": 8.3,
 "keys": [
-"268ed2421648356b",
-"ac99175d8302bad9",
-"fb1db49328799377",
-"a7f16ad90cced3b0",
-"49e9be72479d5dd3",
-"c0bd94e3e3371f27",
-"4f27883e4f806ca2",
-"7034e0744ca70a05",
-"390e633d75a37c08",
-"1e7cfd1e30f7197c",
-"6029e187062cf13e"
+"a2cef9cf8090d6d6",
+"ae0767844d9a0398",
+"b148dae3acd40679",
+"7ca530320faebc67",
+"ecad7c4f9cbeb846",
+"70bb26ac6915021c",
+"911e4e3af7bf9fac",
+"e2453e11fefe2ef0",
+"a4e1ccac52f7c0a1",
+"acfb1517a5ac3db6"
 ],
 "oracle": {
-"ConstantFieldReduce": 9,
-"none": 2
+"CRASH": 10
 },
-"example": "268ed2421648356b",
-"example_leaves": 5589,
-"sinks": {
-"TogetherExtension/DispatchRadicalRational": 9,
-"ConstantFieldPre": 2
-}
+"example": "a2cef9cf8090d6d6",
+"example_leaves": 118,
+"sinks": {}
 },
 "SLOW:R3+cflat": {
-"count": 11,
-"cpu": 71.0,
+"count": 10,
+"cpu": 55.2,
 "keys": [
-"e62649bcaec212fd",
 "c81efd6cf0441110",
 "6c828f209165e564",
 "facc6e4c08fb2ff6",
 "ad9e8846cf128744",
 "8d536b857e9f9f8b",
+"a1e3616ddd144a45",
 "22424637685f6485",
-"cf0f71adfcd98ac9",
 "74ff2195b0350e27",
 "a2866eae541639e7",
 "4611769e62a15fa8"
 ],
 "oracle": {
-"CRASH": 8,
-"none": 1,
-"SimplifyTogether": 1,
-"Together": 1
+"none": 2,
+"LogFactorSimplify": 1,
+"SimplifyTogether": 2,
+"Together": 3,
+"CRASH": 2
 },
-"example": "e62649bcaec212fd",
-"example_leaves": 443,
+"example": "c81efd6cf0441110",
+"example_leaves": 690,
 "sinks": {
-"AlgebraicFieldTop/DispatchRadicalRational": 3,
-"RationalTop/PipelineRational": 2,
+"RationalTop/PipelineRational": 3,
+"AlgebraicFieldTop/DispatchRadicalRational": 2,
 "BottomUpTop/DispatchAlgebraicField": 1,
 "AlgebraicFieldTop/DispatchSplit": 1
 }
 },
-"TIMEOUT:Log+Exp+R3+cflat": {
-"count": 11,
-"cpu": 110.9,
+"TIMEOUT:Exp+R3": {
+"count": 10,
+"cpu": 101.1,
 "keys": [
-"67a3b91260ea9fb0",
-"2d1aaf1574592485",
-"6f40a688d4a7e568",
-"56bdf7413fef1ee3",
-"9f1e2e120bc07cda",
-"796e95690695c5f4",
-"fa1d9bb7b0f5b42f",
-"c1ec3906ff5298ab",
-"8646cf200d5f5d9a",
-"6873a0a6e63d1500",
-"47ad196ce051f6af"
+"7051d1eec855a92e",
+"81916d163cd9c935",
+"15a9da13aa1432b3",
+"483e214de211d52b",
+"87add5634743200b",
+"089f7dd635d78054",
+"7d958d185b978c4c",
+"7a1b87083dd963be",
+"94cdb38a038a755e",
+"881bd41883850cd4"
 ],
 "oracle": {
-"none": 6,
-"CRASH": 5
+"none": 10
 },
-"example": "67a3b91260ea9fb0",
-"example_leaves": 493,
+"example": "7051d1eec855a92e",
+"example_leaves": 106,
 "sinks": {
-"open:PostPasses": 5,
-"open:TrigRationalTop": 4,
-"open:Dispatch": 1,
-"BottomUpTop/PipelineLogExp": 1
+"PostPasses": 9,
+"open:PostPasses": 1
 }
 },
-"TIMEOUT:Log+Exp+rat+cnest": {
-"count": 11,
-"cpu": 80.7,
+"RESIDUE:Log+Exp+R4++cflat": {
+"count": 9,
+"cpu": 3.8,
 "keys": [
-"9e8f19d8483abecf",
-"9c59b1f0a7a87ee6",
-"0e58d369ecea93f3",
-"1e979a73725a7953",
-"5dec44647ea17210",
-"f4667430c0bbe446",
-"535b4866efeebae0",
-"fd8751bd3b7e8965",
-"04b62d87a58381ed",
-"6e9ffc5e0caece9d",
-"437f0583e0d4e7d9"
+"d140f23c31286cbb",
+"a9b08e9579e20c0a",
+"3146f1586c0cf07f",
+"787c5b2b00e648f1",
+"fec1e29685b4c7f4",
+"4a999191039833bc",
+"efc128f764c4e454",
+"519cea7fe9f00e8e",
+"9a1c01757c22f7f0"
 ],
 "oracle": {
-"Together": 1,
-"ConstantFieldReduce": 9,
-"none": 1
+"none": 5,
+"LogFactorSimplify": 4
 },
-"example": "9e8f19d8483abecf",
-"example_leaves": 723,
-"sinks": {
-"?": 3,
-"open:DispatchRadicalRational": 2,
-"open:Core": 2,
-"open:TrigRationalTop": 1
-}
+"example": "d140f23c31286cbb",
+"example_leaves": 334,
+"sinks": {}
 },
 "SLOW:rat+cnest": {
 "count": 9,
-"cpu": 26.2,
+"cpu": 28.1,
 "keys": [
 "4be00c15e90abab3",
 "45c0dc8a52f09816",
@@ -5035,8 +4023,9 @@
 "4b1739d36aae4857"
 ],
 "oracle": {
-"ConstantFieldReduce": 8,
-"SimplifyTogether": 1
+"ConstantFieldReduce": 6,
+"SimplifyTogether": 2,
+"LogFactorSimplify": 1
 },
 "example": "4be00c15e90abab3",
 "example_leaves": 5627,
@@ -5044,32 +4033,9 @@
 "ConstantFieldPre": 9
 }
 },
-"TIMEOUT:Exp+R3": {
-"count": 9,
-"cpu": 91.1,
-"keys": [
-"7051d1eec855a92e",
-"81916d163cd9c935",
-"15a9da13aa1432b3",
-"87add5634743200b",
-"089f7dd635d78054",
-"7d958d185b978c4c",
-"7a1b87083dd963be",
-"94cdb38a038a755e",
-"881bd41883850cd4"
-],
-"oracle": {
-"none": 9
-},
-"example": "7051d1eec855a92e",
-"example_leaves": 106,
-"sinks": {
-"PostPasses": 9
-}
-},
 "TIMEOUT:Log+Exp+R4++cnest": {
 "count": 9,
-"cpu": 90.8,
+"cpu": 90.9,
 "keys": [
 "60c12d0004158fc3",
 "f77380183a929bdf",
@@ -5093,9 +4059,54 @@
 "open:TogetherExtension": 2
 }
 },
+"RESIDUE:Exp+R4++cflat": {
+"count": 8,
+"cpu": 16.3,
+"keys": [
+"6229240c55880714",
+"6f77fac4a6cfadf8",
+"e56eaa7b28e8fb2e",
+"4ad63a4a5e2ab894",
+"8cc9bb7863037f6c",
+"657e7a4f6fb8f4be",
+"a49d7ebe239d5db6",
+"a9851dec3b422f2a"
+],
+"oracle": {
+"none": 7,
+"SimplifyTogether": 1
+},
+"example": "6229240c55880714",
+"example_leaves": 244,
+"sinks": {}
+},
+"SLOW:Log+R3+cflat": {
+"count": 8,
+"cpu": 29.8,
+"keys": [
+"fa4dfcee9ad883cf",
+"3ed6dfb04edcfdcb",
+"e2b2b1c2c1a6e6c2",
+"2c2adcdff7720a45",
+"6d72523fe628cbb1",
+"579c1370024fdfde",
+"318817a0dee8adaf",
+"63c95dcb1d392a5e"
+],
+"oracle": {
+"SimplifyTogether": 4,
+"none": 4
+},
+"example": "fa4dfcee9ad883cf",
+"example_leaves": 252,
+"sinks": {
+"TrigRationalTop": 4,
+"TogetherExtension": 4
+}
+},
 "TIMEOUT:Exp+R4++cnest": {
 "count": 8,
-"cpu": 80.8,
+"cpu": 80.7,
 "keys": [
 "b15658d4ca86a6c8",
 "bc1f30597b8dda74",
@@ -5107,8 +4118,8 @@
 "d6a3697891037775"
 ],
 "oracle": {
-"none": 4,
-"CRASH": 4
+"none": 5,
+"CRASH": 3
 },
 "example": "b15658d4ca86a6c8",
 "example_leaves": 1105,
@@ -5121,7 +4132,7 @@
 },
 "TIMEOUT:rat+cnest": {
 "count": 8,
-"cpu": 80.8,
+"cpu": 80.7,
 "keys": [
 "9dbdd6f3e02c2f31",
 "823fb26a9ae5ef55",
@@ -5139,34 +4150,15 @@
 "example": "9dbdd6f3e02c2f31",
 "example_leaves": 279,
 "sinks": {
-"open:PipelineGeneral": 3,
+"open:PipelineGeneral": 2,
 "open:Core": 2,
 "open:ConstantFieldPre": 1,
 "open:NestedConstantField": 1
 }
 },
-"RESIDUE:Log+R3+cflat": {
-"count": 7,
-"cpu": 17.9,
-"keys": [
-"95c63f897f111822",
-"f40f13acdc1289fb",
-"7a83bfba5f85de88",
-"1c9c417830d9ed65",
-"f2ce8bcfc72f2113",
-"599d93081da99df8",
-"27df56e98e928add"
-],
-"oracle": {
-"none": 7
-},
-"example": "95c63f897f111822",
-"example_leaves": 68,
-"sinks": {}
-},
 "RESIDUE:R4++cflat": {
 "count": 7,
-"cpu": 17.5,
+"cpu": 18.4,
 "keys": [
 "0b81f16928232db6",
 "9c1fbc7cf6cea546",
@@ -5177,9 +4169,7 @@
 "f33db47a90c1b23b"
 ],
 "oracle": {
-"none": 3,
-"PowerExpandSimplify": 1,
-"SimplifyTogether": 3
+"CRASH": 7
 },
 "example": "0b81f16928232db6",
 "example_leaves": 383,
@@ -5187,7 +4177,7 @@
 },
 "SLOW:Exp+R4+": {
 "count": 7,
-"cpu": 16.6,
+"cpu": 17.5,
 "keys": [
 "4e4d7edb5b67ad5a",
 "5f6c27b5b994be36",
@@ -5198,8 +4188,8 @@
 "b1b67192409a9c8d"
 ],
 "oracle": {
-"SimplifyTogether": 2,
-"LogFactorSimplify": 4,
+"SimplifyTogether": 1,
+"LogFactorSimplify": 5,
 "none": 1
 },
 "example": "4e4d7edb5b67ad5a",
@@ -5210,9 +4200,34 @@
 "TrigRationalTop": 1
 }
 },
+"SLOW:Log+Exp+rat": {
+"count": 7,
+"cpu": 9.7,
+"keys": [
+"14f1cd2553474276",
+"203174c0d979b75a",
+"99b128863c13b94e",
+"f62ea41a0086843d",
+"862ff5263bfb3bde",
+"2b3b936e8b57b973",
+"64e29f54eafc045d"
+],
+"oracle": {
+"Together": 3,
+"SimplifyTogether": 3,
+"FunctionExpandSimplify": 1
+},
+"example": "14f1cd2553474276",
+"example_leaves": 399,
+"sinks": {
+"BottomUpTop/PipelineGeneral": 4,
+"BottomUpTop/PipelineTrig": 2,
+"BottomUpTop": 1
+}
+},
 "SLOW:R4++cflat": {
 "count": 7,
-"cpu": 15.9,
+"cpu": 16.4,
 "keys": [
 "eb9c195f6af0ffed",
 "63784dcc18f7bb69",
@@ -5249,41 +4264,40 @@
 "1f0e9c48526f3aec"
 ],
 "oracle": {
-"none": 6,
-"PowerExpandSimplify": 1
+"CRASH": 7
 },
 "example": "3eb5badc2d498a82",
 "example_leaves": 648,
 "sinks": {
-"open:Core": 3,
 "BottomUpTop": 2,
-"ConstantFieldPre": 2
+"open:Core": 2,
+"ConstantFieldPre": 2,
+"open:AlgebraicFieldTop": 1
 }
 },
-"SLOW:Log+R3+cflat": {
+"RESIDUE:Log+R4++cflat": {
 "count": 6,
-"cpu": 11.2,
+"cpu": 19.7,
 "keys": [
-"fa4dfcee9ad883cf",
-"3ed6dfb04edcfdcb",
-"2a793b751784a7f0",
-"e2b2b1c2c1a6e6c2",
-"892435f312ddb697",
-"a4dfb7738d26b3a5"
+"1fc3f5840ed59241",
+"0f98fb7df2baebe6",
+"0661d0206d9e67ec",
+"3e7f32504dafa46a",
+"e189a54737e8413c",
+"b2319975c757e7d4"
 ],
 "oracle": {
-"SimplifyTogether": 6
+"SimplifyTogether": 2,
+"TogetherTrigToExp": 1,
+"none": 3
 },
-"example": "fa4dfcee9ad883cf",
-"example_leaves": 252,
-"sinks": {
-"BottomUpTop/DispatchRadicalRational": 3,
-"TogetherExtension": 3
-}
+"example": "1fc3f5840ed59241",
+"example_leaves": 311,
+"sinks": {}
 },
 "SLOW:rat+cflat": {
 "count": 6,
-"cpu": 14.3,
+"cpu": 15.0,
 "keys": [
 "c20bd9ab49004d79",
 "ced3b25d6754f076",
@@ -5307,7 +4321,7 @@
 },
 "TIMEOUT:Exp+rat": {
 "count": 6,
-"cpu": 60.4,
+"cpu": 60.6,
 "keys": [
 "6ec6d9866253671c",
 "f1fe1e1151f60ad5",
@@ -5325,12 +4339,34 @@
 "sinks": {
 "open:PipelineGeneral": 3,
 "open:Dispatch": 2,
-"open:Core": 1
+"BottomUpTop": 1
+}
+},
+"TIMEOUT:Log+Exp+R3+cflat": {
+"count": 6,
+"cpu": 60.6,
+"keys": [
+"56bdf7413fef1ee3",
+"9f1e2e120bc07cda",
+"fa1d9bb7b0f5b42f",
+"c1ec3906ff5298ab",
+"6873a0a6e63d1500",
+"47ad196ce051f6af"
+],
+"oracle": {
+"none": 6
+},
+"example": "56bdf7413fef1ee3",
+"example_leaves": 935,
+"sinks": {
+"open:TrigRationalTop": 4,
+"BottomUpTop/PipelineGeneral": 1,
+"open:PostPasses": 1
 }
 },
 "TIMEOUT:Log+rat": {
 "count": 6,
-"cpu": 50.5,
+"cpu": 50.4,
 "keys": [
 "71408d413120a60c",
 "ca24449622cf90c6",
@@ -5346,8 +4382,74 @@
 "example_leaves": 493,
 "sinks": {
 "open:PipelineLogExp": 3,
-"open:PipelinePolynomial": 2,
-"?": 1
+"?": 1,
+"open:PipelinePolynomial": 1,
+"BottomUpTop/PipelineLogExp": 1
+}
+},
+"TIMEOUT:R2+cflat+abs": {
+"count": 6,
+"cpu": 60.2,
+"keys": [
+"daef1c683e22aaf4",
+"60909ba41d208d48",
+"09797edf9b2b937e",
+"b214d8ae183d14e2",
+"ab90ac40ebcb257b",
+"a163b5526e8b57e5"
+],
+"oracle": {
+"none": 6
+},
+"example": "daef1c683e22aaf4",
+"example_leaves": 178,
+"sinks": {
+"TogetherExtension/PipelineGeneral": 4,
+"BottomUpTop/PipelineGeneral": 1,
+"PostPasses/PipelineGeneral": 1
+}
+},
+"SLOW:Exp+R4++cflat": {
+"count": 5,
+"cpu": 25.0,
+"keys": [
+"26364a3823416891",
+"b1cc48415dad4785",
+"3ecab99081cd917d",
+"ab77773c53855a73",
+"97351d02f4e500ca"
+],
+"oracle": {
+"CRASH": 5
+},
+"example": "26364a3823416891",
+"example_leaves": 502,
+"sinks": {
+"PostPasses/PipelineGeneral": 3,
+"TrigRationalTop": 2
+}
+},
+"SLOW:Exp+rat+cnest": {
+"count": 5,
+"cpu": 14.0,
+"keys": [
+"f70642d8ecddcd9f",
+"1975131a9ec42eb8",
+"66d2957e720bbf79",
+"1b04821a969aea92",
+"5387fb5a49610b87"
+],
+"oracle": {
+"SimplifyTogether": 1,
+"LogFactorSimplify": 3,
+"CRASH": 1
+},
+"example": "f70642d8ecddcd9f",
+"example_leaves": 238,
+"sinks": {
+"BottomUpTop/PipelineGeneral": 2,
+"BottomUpTop/DispatchSplit": 2,
+"ConstantFieldPre": 1
 }
 },
 "TIMEOUT:Log+R4++cnest": {
@@ -5369,28 +4471,7 @@
 "sinks": {
 "open:ConstantFieldPre": 3,
 "open:PostPasses": 1,
-"BottomUpTop/PipelineLogExp": 1
-}
-},
-"TIMEOUT:R2+cflat+abs": {
-"count": 5,
-"cpu": 50.1,
-"keys": [
-"daef1c683e22aaf4",
-"60909ba41d208d48",
-"09797edf9b2b937e",
-"b214d8ae183d14e2",
-"ab90ac40ebcb257b"
-],
-"oracle": {
-"none": 5
-},
-"example": "daef1c683e22aaf4",
-"example_leaves": 178,
-"sinks": {
-"TogetherExtension/PipelineGeneral": 3,
-"open:Dispatch": 1,
-"PostPasses/PipelineGeneral": 1
+"open:PipelineLogExp": 1
 }
 },
 "TIMEOUT:rat+cflat": {
@@ -5404,13 +4485,46 @@
 "0029166b9e4faa0a"
 ],
 "oracle": {
-"CRASH": 5
+"Together": 5
 },
 "example": "5f3060f8a0ae2e54",
 "example_leaves": 199,
 "sinks": {
 "open:PipelineRational": 5
 }
+},
+"RESIDUE:Log+Exp+R2+cnest": {
+"count": 4,
+"cpu": 33.4,
+"keys": [
+"915241092a0e1831",
+"27e19e0135131aa5",
+"4939add781a5e530",
+"8c5232f21cc34641"
+],
+"oracle": {
+"CRASH": 1,
+"none": 3
+},
+"example": "915241092a0e1831",
+"example_leaves": 1574,
+"sinks": {}
+},
+"RESIDUE:Log+R3+cflat": {
+"count": 4,
+"cpu": 12.8,
+"keys": [
+"f40f13acdc1289fb",
+"f2ce8bcfc72f2113",
+"599d93081da99df8",
+"27df56e98e928add"
+],
+"oracle": {
+"none": 4
+},
+"example": "f40f13acdc1289fb",
+"example_leaves": 323,
+"sinks": {}
 },
 "RESIDUE:R2+cflat": {
 "count": 4,
@@ -5428,49 +4542,27 @@
 "example_leaves": 115,
 "sinks": {}
 },
-"SLOW:Log+Exp+R3+cflat": {
+"SLOW:Log+Exp+R4++cflat": {
 "count": 4,
-"cpu": 8.9,
+"cpu": 10.1,
 "keys": [
-"3d57b89060c3cf0f",
-"7adbb0fe552bff5d",
-"37c1484d134ec566",
-"95ddd32dbbe3ad0c"
+"eb5c734033543ac9",
+"3191ab6a963f886f",
+"5679894515f0c66c",
+"d3d3ebcdbf6fc3ca"
 ],
 "oracle": {
-"LogFactorSimplify": 2,
-"SimplifyTogether": 2
+"LogFactorSimplify": 4
 },
-"example": "3d57b89060c3cf0f",
-"example_leaves": 699,
+"example": "eb5c734033543ac9",
+"example_leaves": 579,
 "sinks": {
-"BottomUpTop/DispatchSplit": 2,
-"BottomUpTop/PipelineTrig": 2
-}
-},
-"SLOW:Log+Exp+rat": {
-"count": 4,
-"cpu": 6.4,
-"keys": [
-"203174c0d979b75a",
-"862ff5263bfb3bde",
-"2b3b936e8b57b973",
-"64e29f54eafc045d"
-],
-"oracle": {
-"SimplifyTogether": 3,
-"FunctionExpandSimplify": 1
-},
-"example": "203174c0d979b75a",
-"example_leaves": 427,
-"sinks": {
-"BottomUpTop/PipelineTrig": 2,
-"BottomUpTop/PipelineGeneral": 2
+"TrigRationalTop": 4
 }
 },
 "SLOW:R2+cflat": {
 "count": 4,
-"cpu": 12.1,
+"cpu": 12.2,
 "keys": [
 "9721dc5297baa65c",
 "08e04d62fe8057d4",
@@ -5493,44 +4585,48 @@
 },
 "SLOW:SF": {
 "count": 4,
-"cpu": 15.0,
+"cpu": 13.8,
 "keys": [
-"7a9bbc4deb7e1af4",
 "529fc7c5495d71ca",
+"1643e1bddfb4593d",
 "be6a4b434702662c",
 "f174f8bff1338bc7"
 ],
 "oracle": {
-"none": 1,
 "TogetherTrigToExp": 1,
-"SimplifyTogether": 2
+"SimplifyTogether": 3
 },
-"example": "7a9bbc4deb7e1af4",
-"example_leaves": 371,
+"example": "529fc7c5495d71ca",
+"example_leaves": 508,
 "sinks": {
 "TogetherExtension": 2,
-"BottomUpTop/PipelineTrig": 1,
-"BottomUpTop/DispatchSpecialFunctions": 1
+"BottomUpTop": 1,
+"TrigRationalTop": 1
 }
 },
-"RESIDUE:Exp+rat": {
-"count": 3,
-"cpu": 1.9,
+"TIMEOUT:Log+R3": {
+"count": 4,
+"cpu": 40.3,
 "keys": [
-"cad9ef06ecfb5aba",
-"5ec99b4fada73eb3",
-"1e9b76af3fa7edb4"
+"dcec771ef84f26b7",
+"00ea691f5ece8d10",
+"a4873628cbe6e1c1",
+"46c46f2b8a6b3082"
 ],
 "oracle": {
-"none": 3
+"none": 2,
+"LogFactorSimplify": 2
 },
-"example": "cad9ef06ecfb5aba",
-"example_leaves": 154,
-"sinks": {}
+"example": "dcec771ef84f26b7",
+"example_leaves": 107,
+"sinks": {
+"open:AlgebraicAtomsZero": 2,
+"PostPasses": 2
+}
 },
 "SLOW:Exp+R2+cflat": {
 "count": 3,
-"cpu": 5.5,
+"cpu": 5.7,
 "keys": [
 "ae0f232f8ed802ef",
 "281febf5dd783100",
@@ -5546,40 +4642,73 @@
 "BottomUpTop/PipelineGeneral": 1
 }
 },
-"SLOW:Exp+rat+cnest": {
+"SLOW:Exp+R3+cflat": {
 "count": 3,
-"cpu": 4.2,
+"cpu": 13.2,
 "keys": [
-"f70642d8ecddcd9f",
-"1975131a9ec42eb8",
-"66d2957e720bbf79"
+"44377343d6c8cb8f",
+"6420fe6b7f6a7ec6",
+"74e10f06939ad417"
 ],
 "oracle": {
-"CRASH": 3
+"none": 1,
+"LogFactorSimplify": 2
 },
-"example": "f70642d8ecddcd9f",
-"example_leaves": 238,
+"example": "44377343d6c8cb8f",
+"example_leaves": 5090,
+"sinks": {
+"AlgebraicFieldTop": 2,
+"TrigRationalTop": 1
+}
+},
+"SLOW:Log+Exp+R3+cflat": {
+"count": 3,
+"cpu": 7.8,
+"keys": [
+"37c1484d134ec566",
+"95ddd32dbbe3ad0c",
+"8646cf200d5f5d9a"
+],
+"oracle": {
+"SimplifyTogether": 3
+},
+"example": "37c1484d134ec566",
+"example_leaves": 711,
 "sinks": {
 "BottomUpTop/DispatchSplit": 2,
-"BottomUpTop/PipelineGeneral": 1
+"TrigRationalTop": 1
 }
 },
-"SLOW:Log+Exp+R4++cflat": {
+"SLOW:RootSum": {
 "count": 3,
-"cpu": 5.7,
+"cpu": 3.3,
 "keys": [
-"3191ab6a963f886f",
-"5679894515f0c66c",
-"d3d3ebcdbf6fc3ca"
+"a4f3459093652379",
+"b09a0d9e6e399d31",
+"ada5b30408b6cb86"
 ],
 "oracle": {
-"LogFactorSimplify": 3
+"SimplifyTogether": 3
 },
-"example": "3191ab6a963f886f",
-"example_leaves": 905,
+"example": "a4f3459093652379",
+"example_leaves": 632,
 "sinks": {
-"TrigRationalTop": 3
+"BottomUpTop/PipelineGeneral": 3
 }
+},
+"RESIDUE:Exp+rat": {
+"count": 2,
+"cpu": 0.9,
+"keys": [
+"cad9ef06ecfb5aba",
+"5ec99b4fada73eb3"
+],
+"oracle": {
+"none": 2
+},
+"example": "cad9ef06ecfb5aba",
+"example_leaves": 154,
+"sinks": {}
 },
 "RESIDUE:Log+Exp+rat+cflat": {
 "count": 2,
@@ -5596,39 +4725,9 @@
 "example_leaves": 452,
 "sinks": {}
 },
-"RESIDUE:Log+R4++cnest": {
-"count": 2,
-"cpu": 1.6,
-"keys": [
-"245b1bb8437ff637",
-"5304d124d66ae7d3"
-],
-"oracle": {
-"CRASH": 2
-},
-"example": "245b1bb8437ff637",
-"example_leaves": 323,
-"sinks": {}
-},
-"SLOW:Exp+R3+cflat": {
-"count": 2,
-"cpu": 4.9,
-"keys": [
-"6420fe6b7f6a7ec6",
-"74e10f06939ad417"
-],
-"oracle": {
-"CRASH": 2
-},
-"example": "6420fe6b7f6a7ec6",
-"example_leaves": 6719,
-"sinks": {
-"AlgebraicFieldTop": 2
-}
-},
 "SLOW:Exp+rat": {
 "count": 2,
-"cpu": 4.9,
+"cpu": 5.0,
 "keys": [
 "513bdee6727aa9ee",
 "45d02ae9a2e1f702"
@@ -5642,20 +4741,20 @@
 "BottomUpTop/PipelineGeneral": 2
 }
 },
-"SLOW:Log+Exp+rat+cnest": {
+"TIMEOUT:Exp+R2": {
 "count": 2,
-"cpu": 19.1,
+"cpu": 20.0,
 "keys": [
-"3fadcf96f9d1374b",
-"32cf08a84463b0ea"
+"0a638172abc427c6",
+"974c6031e14b10b2"
 ],
 "oracle": {
-"ConstantFieldReduce": 2
+"none": 2
 },
-"example": "3fadcf96f9d1374b",
-"example_leaves": 5688,
+"example": "0a638172abc427c6",
+"example_leaves": 184,
 "sinks": {
-"TogetherExtension/DispatchRadicalRational": 2
+"BottomUpTop/PipelineGeneral": 2
 }
 },
 "TIMEOUT:Exp+R2+cnest+abs": {
@@ -5676,7 +4775,7 @@
 },
 "TIMEOUT:Exp+R3+cnest": {
 "count": 2,
-"cpu": 20.0,
+"cpu": 20.1,
 "keys": [
 "f502f36fe642b0d3",
 "74a17ba7f67407ce"
@@ -5687,7 +4786,25 @@
 "example": "f502f36fe642b0d3",
 "example_leaves": 909,
 "sinks": {
-"ConstantFieldPre": 2
+"ConstantFieldPre": 1,
+"open:Core": 1
+}
+},
+"TIMEOUT:Log+Exp+R2+cnest+abs": {
+"count": 2,
+"cpu": 20.1,
+"keys": [
+"67540457071157b8",
+"fdb45e3d08a15096"
+],
+"oracle": {
+"none": 2
+},
+"example": "67540457071157b8",
+"example_leaves": 1486,
+"sinks": {
+"open:AlgebraicAtomsZero": 1,
+"BottomUpTop/PipelineGeneral": 1
 }
 },
 "TIMEOUT:Log+Exp+R3": {
@@ -5707,26 +4824,9 @@
 "open:PostPasses": 1
 }
 },
-"TIMEOUT:Log+Exp+R3+cnest": {
-"count": 2,
-"cpu": 20.1,
-"keys": [
-"486478d8d4a5e20d",
-"138f5bd42feb582b"
-],
-"oracle": {
-"CRASH": 2
-},
-"example": "486478d8d4a5e20d",
-"example_leaves": 1092,
-"sinks": {
-"open:TogetherExtension": 1,
-"TogetherExtension": 1
-}
-},
 "TIMEOUT:R2+cflat": {
 "count": 2,
-"cpu": 20.1,
+"cpu": 20.2,
 "keys": [
 "f97ddef228594934",
 "622a9ea1324d2ef9"
@@ -5741,17 +4841,6 @@
 "BottomUpTop/DispatchSplit": 1,
 "open:Core": 1
 }
-},
-"CRASH:Root": {
-"count": 1,
-"cpu": 0.0,
-"keys": [
-"f1980c576f4d4232"
-],
-"oracle": {},
-"example": "f1980c576f4d4232",
-"example_leaves": 3361,
-"sinks": {}
 },
 "CRASH:RootSum": {
 "count": 1,
@@ -5777,27 +4866,40 @@
 "example_leaves": 184,
 "sinks": {}
 },
-"RESIDUE:Log+Exp+rat+cnest": {
+"RESIDUE:Log+Exp+R3+cflat": {
 "count": 1,
-"cpu": 0.2,
+"cpu": 7.9,
 "keys": [
-"f4557211dd83ea27"
+"4f60cfb5e01348af"
 ],
 "oracle": {
 "CRASH": 1
 },
-"example": "f4557211dd83ea27",
-"example_leaves": 273,
+"example": "4f60cfb5e01348af",
+"example_leaves": 884,
+"sinks": {}
+},
+"RESIDUE:Log+R2+cnest": {
+"count": 1,
+"cpu": 0.3,
+"keys": [
+"ffb0df2275d1a421"
+],
+"oracle": {
+"PowerExpandSimplify": 1
+},
+"example": "ffb0df2275d1a421",
+"example_leaves": 208,
 "sinks": {}
 },
 "SLOW:Log+Exp+R2+cflat": {
 "count": 1,
-"cpu": 3.5,
+"cpu": 3.6,
 "keys": [
 "518a4b0589db63c8"
 ],
 "oracle": {
-"CRASH": 1
+"SimplifyTogether": 1
 },
 "example": "518a4b0589db63c8",
 "example_leaves": 3544,
@@ -5805,9 +4907,39 @@
 "TrigRationalTop": 1
 }
 },
+"SLOW:Log+Exp+rat+cnest": {
+"count": 1,
+"cpu": 1.4,
+"keys": [
+"535b4866efeebae0"
+],
+"oracle": {
+"ConstantFieldReduce": 1
+},
+"example": "535b4866efeebae0",
+"example_leaves": 5619,
+"sinks": {
+"ConstantFieldPre": 1
+}
+},
+"SLOW:Log+R2+cnest": {
+"count": 1,
+"cpu": 2.2,
+"keys": [
+"70c1dd14c523c99a"
+],
+"oracle": {
+"SimplifyTogether": 1
+},
+"example": "70c1dd14c523c99a",
+"example_leaves": 251,
+"sinks": {
+"ConstantFieldPre": 1
+}
+},
 "SLOW:R2+cnest": {
 "count": 1,
-"cpu": 5.4,
+"cpu": 5.8,
 "keys": [
 "52c79202f91380e8"
 ],
@@ -5835,44 +4967,14 @@
 "RationalTop/PipelineRational": 1
 }
 },
-"SLOW:RootSum": {
-"count": 1,
-"cpu": 1.0,
-"keys": [
-"b09a0d9e6e399d31"
-],
-"oracle": {
-"CRASH": 1
-},
-"example": "b09a0d9e6e399d31",
-"example_leaves": 648,
-"sinks": {
-"BottomUpTop/PipelineGeneral": 1
-}
-},
-"TIMEOUT:Exp+R2": {
-"count": 1,
-"cpu": 10.0,
-"keys": [
-"974c6031e14b10b2"
-],
-"oracle": {
-"none": 1
-},
-"example": "974c6031e14b10b2",
-"example_leaves": 255,
-"sinks": {
-"BottomUpTop/PipelineGeneral": 1
-}
-},
 "TIMEOUT:Exp+R4+": {
 "count": 1,
-"cpu": 10.0,
+"cpu": 10.1,
 "keys": [
 "c94b415e3e742aa6"
 ],
 "oracle": {
-"CRASH": 1
+"none": 1
 },
 "example": "c94b415e3e742aa6",
 "example_leaves": 59668,
@@ -5882,7 +4984,7 @@
 },
 "TIMEOUT:Exp+rat+cflat": {
 "count": 1,
-"cpu": 10.2,
+"cpu": 10.1,
 "keys": [
 "7db364eaaa2c810f"
 ],
@@ -5893,6 +4995,36 @@
 "example_leaves": 209,
 "sinks": {
 "open:PipelineGeneral": 1
+}
+},
+"TIMEOUT:Log+Exp+R3+cnest": {
+"count": 1,
+"cpu": 10.1,
+"keys": [
+"138f5bd42feb582b"
+],
+"oracle": {
+"none": 1
+},
+"example": "138f5bd42feb582b",
+"example_leaves": 1926,
+"sinks": {
+"open:TogetherExtension": 1
+}
+},
+"TIMEOUT:Log+Exp+rat+cnest": {
+"count": 1,
+"cpu": 10.1,
+"keys": [
+"6e9ffc5e0caece9d"
+],
+"oracle": {
+"none": 1
+},
+"example": "6e9ffc5e0caece9d",
+"example_leaves": 5773,
+"sinks": {
+"open:ConstantFieldPre": 1
 }
 },
 "TIMEOUT:Log+R2+cflat+abs": {
@@ -5917,7 +5049,7 @@
 "3b703cb7f599ccc8"
 ],
 "oracle": {
-"CRASH": 1
+"none": 1
 },
 "example": "3b703cb7f599ccc8",
 "example_leaves": 2304,
@@ -5925,34 +5057,19 @@
 "TogetherExtension": 1
 }
 },
-"TIMEOUT:Log+R3": {
-"count": 1,
-"cpu": 10.0,
-"keys": [
-"dcec771ef84f26b7"
-],
-"oracle": {
-"none": 1
-},
-"example": "dcec771ef84f26b7",
-"example_leaves": 107,
-"sinks": {
-"PostPasses": 1
-}
-},
 "TIMEOUT:Log+R3+cnest": {
 "count": 1,
-"cpu": 10.1,
+"cpu": 10.0,
 "keys": [
 "821bdb589d4fc949"
 ],
 "oracle": {
-"CRASH": 1
+"none": 1
 },
 "example": "821bdb589d4fc949",
 "example_leaves": 1912,
 "sinks": {
-"open:TogetherExtension": 1
+"TogetherExtension": 1
 }
 }
 },
