@@ -1707,6 +1707,7 @@ Every power of the key's base in a term counts, symbolic exponents included:
 - `Collect[expr, var, h]` applies `h` to the expression that forms the coefficient of each term obtained. `h` runs at the caller's level (v0.6176), so `Collect[e, v, Together]` gives `Together`'s user-level factored form, as in the reference (`(a b)/(x0 (1 + x0))`, not `(a b)/(x0 + x0^2)`).
 - `var` may be a pattern (`Power[_, 1/2]`, `f[_]`, `x^_`, `p | q`, `f[n_] /; n > 0`). Every distinct subexpression of `expr` that matches it, at levels 1 to Infinity, becomes a collection variable of its own, in canonical order (v0.516).
 - Numeric coefficients are never powers of the key: `Collect[2 x + 2 y, Sqrt[2]]` stays `2 x + 2 y` (v0.516).
+- A fractional power of another power of the key's base is not a power of the key: `Collect[E^x + Sqrt[E^(2 x)], E^x]` stays `E^x + Sqrt[E^(2 x)]`, because `Sqrt[E^(2 x)]` is `E^x` only where `-Pi/2 < Im[x] <= Pi/2` (v0.6962; it was `2 E^x`). An integer power still counts: `(E^(2 x))^3` is `(E^x)^6`.
 
 ```mathematica
 In[1]:= Collect[a x + b y + c x + d y, x]

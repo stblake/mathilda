@@ -17,6 +17,9 @@
  *   4. Branch traps: nothing that is false on part of the plane is ever
  *      returned (Sqrt[x] Sqrt[1 + x] vs Sqrt[x + x^2], Sqrt[-x] vs I Sqrt[x],
  *      (x^3)^(1/3) vs x, (-8 - x^3)^(1/3) vs -(8 + x^3)^(1/3)).
+ *   4b. The same for radicals of exponentials ((E^z)^(p/q) is not
+ *      E^(p z/q) off the strip -Pi < Im[z] <= Pi) and for a radicand with a
+ *      denominator beside a second radical class.
  *   5. Simplify never returns a larger result than its input.
  *
  * Expected values are derived from first principles (see the comments) and
@@ -182,6 +185,58 @@ static void test_branch_traps(void) {
     run_test("Simplify[(-2)^(1/3) - (-1)^(1/3) 2^(1/3)]", "0");
 }
 
+/* ---- 4b. radicals of exponentials, radicands with a denominator ---- */
+
+/* f is not 0 at one of three points (each identity below fails at one of
+ * them), Simplify[f] is not 0, and it agrees with f at all three. */
+static void check_not_zero(const char* f) {
+    char buf[2048];
+    snprintf(buf, sizeof buf,
+             "Quiet[Module[{ff = %s, ss, pts = {3/10 + 2 I, -7/5 + I/3, 1/2 + 4 I}}, "
+             "ss = Simplify[ff]; ss =!= 0 && "
+             "Max[Abs[N[(ss - ff) /. x -> #, 30]] & /@ pts] < 10^-20 && "
+             "Max[Abs[N[ff /. x -> #, 30]] & /@ pts] > 10^-3]]", f);
+    run_true(buf);
+}
+
+static void test_exp_and_denominator_branch_traps(void) {
+    /* (E^z)^(p/q) = E^(p z/q) only where -Pi < Im[z] <= Pi: at x = 3/10 + 2 I,
+     * Sqrt[E^(2 x)] - E^x is 1.1235 - 2.4548 I.  Collect[_, E^x] read
+     * Sqrt[E^(2 x)] as (E^x)^1; the exponent generators of the algebraic
+     * field read Sqrt[g] for g = E^x back as E^(x/2), and treated E^x and
+     * E^((1 + x)/2) as independent (g0^2 = E g1 is a hidden zero). */
+    check_not_zero("Sqrt[E^(2 x)] - E^x");
+    check_not_zero("Sqrt[E^(2 x)] + E^x");
+    check_not_zero("(E^(3 x))^(1/3) - E^x");
+    check_not_zero("Sqrt[E^x] - E^(x/2)");
+    check_not_zero("Sqrt[E^(x + 1)] - E^((x + 1)/2)");
+    check_not_zero("Sqrt[E^(x + 1)] + E^((x + 1)/2)");
+    check_not_zero("Sqrt[a^(2 x)] - a^x /. a -> 3");
+    run_test("Collect[E^x + Sqrt[E^(2 x)], E^x]", "E^x + Sqrt[E^(2*x)]");
+    /* the identities hold for real x, and for integer powers everywhere */
+    run_test("Simplify[Sqrt[E^(2 x)] - E^x, Element[x, Reals]]", "0");
+    run_test("Simplify[(E^(3 x))^(1/3) - E^x, Element[x, Reals]]", "0");
+    run_test("Simplify[Sqrt[E^x] - E^(x/2), x > 0]", "0");
+    run_test("Simplify[(E^x)^2 - E^(2 x)]", "0");
+    run_test("Simplify[(E^(x/2))^2 - E^x]", "0");
+    run_test("Simplify[Sqrt[E^x]^2 - E^x]", "0");
+    check_simplify_sound("E^(2 x) Sqrt[E^(-2 x)]");
+    /* E^x and E^(x/2) beside a radical of an atom share the generator
+     * E^(x/2) (g^2 and g), so genuine identities are still decided */
+    run_test("Simplify[D[Sqrt[1 + E^x] E^(x/2), x] - (E^(x/2) Sqrt[1 + E^x]/2 + "
+             "E^(3 x/2)/(2 Sqrt[1 + E^x]))]", "0");
+    run_test("Simplify[E^(x/2)/Sqrt[1 + E^x] - E^(3 x/2)/(E^x Sqrt[1 + E^x])]", "0");
+    /* A radicand with a denominator beside a second radical class: the
+     * relation of the first was built while the second's variable index was
+     * still 0, so Sqrt[1 + 1/x^2] reduced to 0.  (x^4)^(5/4) is x^5 only in
+     * the sector |Arg[x]| < Pi/4. */
+    check_not_zero("(1 + 1/x^2)^(3/2) + Sqrt[1 + x^2]");
+    check_not_zero("(1 + 1/x^2)^(3/2) - (1 + x^2)^(3/2)/x^3");
+    check_not_zero("(2 + 3/x^4)^(5/4) - (3 + 2 x^4)^(5/4)/x^5");
+    run_test("Simplify[(1 + 1/x^2)^(3/2) - (1 + 1/x^2) Sqrt[1 + 1/x^2]]", "0");
+    run_test("Simplify[D[Sqrt[1 + 1/x^2], x] + 1/(x^3 Sqrt[1 + 1/x^2])]", "0");
+}
+
 /* ---- 5. never larger ---- */
 
 static void test_never_larger(void) {
@@ -212,6 +267,7 @@ int main(int argc, char** argv) {
     TEST(test_together_one_fraction);
     TEST(test_several_radicals);
     TEST(test_branch_traps);
+    TEST(test_exp_and_denominator_branch_traps);
     TEST(test_never_larger);
 
     printf("All radical_field_simplify tests passed!\n");

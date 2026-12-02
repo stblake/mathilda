@@ -5538,12 +5538,20 @@ static Expr* collect_internal(Expr* expr, Expr** vars, size_t num_vars, size_t v
                     Expr* tx = term_bp.data[j].exp;
                     /* Effective B-exponent contributed by this entry. */
                     Expr* e_term_eff = NULL;
+                    /* (B^a)^tx is B^(a tx) only for an integer tx: on the
+                     * principal branch Sqrt[E^(2 x)] is E^x only where
+                     * -Pi/2 < Im[x] <= Pi/2 (it is -E^x at x = 2 I), so
+                     * a fractional tx keeps the entry opaque, as in
+                     * bp_power_of_base.  Collect[E^x + Sqrt[E^(2 x)], E^x]
+                     * was 2 E^x, and Simplify then proved
+                     * Sqrt[E^(2 x)] - E^x == 0. */
                     if (expr_eq(B, tb)) {
                         e_term_eff = expr_copy(tx);
                     } else if (tb->type == EXPR_FUNCTION &&
                                tb->data.function.head->type == EXPR_SYMBOL &&
                                tb->data.function.head->data.symbol.name == SYM_Power &&
                                tb->data.function.arg_count == 2 &&
+                               tx->type == EXPR_INTEGER &&
                                expr_eq(B, tb->data.function.args[0])) {
                         e_term_eff = internal_times((Expr*[]){
                             expr_copy(tb->data.function.args[1]),

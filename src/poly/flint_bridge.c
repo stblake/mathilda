@@ -6461,8 +6461,13 @@ static int ga_atoms_abstract(const Expr* e, GAPrep* P) {
         if (expr_is_numeric_quantity(P->ktab.nodes[i])) { expr_free(k); return 0; }
     Expr* pre = ga_imag_exp_prepass(k);
     expr_free(k); k = pre;
-    Expr* x = expsplit_abstract_all(k, &P->xtab);
+    Expr* x = expsplit_abstract_field(k, &P->xtab);
     if (x) { expr_free(k); k = x; }
+    /* Generators tied by a relation the field cannot see (E^x beside
+     * E^(x/2) or E^((1 + x)/2)) are not independent indeterminates: the
+     * dual 1/canonical(1/r) of Sqrt[E^(1 + x)] + E^((1 + x)/2) divided by
+     * E g1 - g0^2, which is 0, and Simplify returned 0. */
+    if (expsplit_dependent(&P->xtab)) { expr_free(k); return 0; }
     if (ga_has_complex(k)) {
         Expr* c = ga_complex_as_root(k);
         expr_free(k); k = c;

@@ -389,7 +389,11 @@ canonical forms that the generic pipeline alone does not:
     class's indices, and `B^(p/q) = g^(p Q/q)` with `g = B^(1/Q)`: an integer
     power of one principal radical is always exact, so
     `(8 + x^3)^(5/3) = (8 + x^3) g^2`. A rational radicand `N/D` is rescaled to
-    the integral `h = D g`, `h^Q = N D^(Q - 1)`. A bare-symbol radicand `s` is
+    the integral `h = D g`, `h^Q = N D^(Q - 1)` (every generator's variable is
+    fixed before any `R` is built; until v0.6962 a later generator aliased the
+    first variable and `Sqrt[1 + 1/x^2]` beside `Sqrt[1 + x^2]` got `R = 0`, so
+    `Simplify[(2 + 3/x^4)^(5/4) - (3 + 2 x^4)^(5/4)/x^5]` was `0`, false
+    outside `|Arg[x]| < Pi/4`). A bare-symbol radicand `s` is
     eliminated, `s = t^Q` with `t` transcendental (exact on every branch, no
     dimension). No other identification is made: `Sqrt[a] Sqrt[b] -> Sqrt[a b]`
     and `(-B)^(1/2) -> I B^(1/2)` fail on part of the plane, so dependent
@@ -460,7 +464,19 @@ canonical forms that the generic pipeline alone does not:
   - a kernel (`Log[x]`, `f[x]`, `BesselJ[0, x]`);
   - a power with a symbolic exponent, split into integer powers of one generator.
     `E^(3x)` and `E^(6x)` become `g^3` and `g^6` with `g = E^x`, and
-    `E^(-I x)` becomes `(E^(I x))^-1`.
+    `E^(-I x)` becomes `(E^(I x))^-1`. A radical of a generator reads back as
+    that radical: `Sqrt[g]` is `Sqrt[E^x]`, never `E^(x/2)`, since
+    `(E^z)^(p/q) = E^(p z/q)` holds only for `-Pi < Im[z] <= Pi` (v0.6962;
+    `Simplify[Sqrt[E^x] - E^(x/2)]` was `0`). Rational coefficients of one
+    exponent monomial share one generator `b^(m/L)`, `L` the lcm of their
+    denominators, after a numeric coefficient is distributed over a sum:
+    `E^x`, `E^(x/2)` and `E^((1 + x)/2)` are `g^2`, `g` and `E^(1/2) g` with
+    `g = E^(x/2)` (v0.6962). Before, `E^(x/2)` and `E^((1 + x)/2)` were
+    generators independent of `E^x`, and the dual form of
+    `Sqrt[E^(1 + x)] + E^((1 + x)/2)` divided by the hidden zero
+    `E g1 - g0^2`, so Simplify returned `0`. Generators that still share a
+    monomial (an `I`-rational or irrational coefficient) make the layer
+    decline.
 
   The layer runs only when a radicand outside the kernels holds an atom
   (`Sqrt[a + E^(3x)]`, `Sqrt[a + Log[x]]`). An atom next to radicals with plain

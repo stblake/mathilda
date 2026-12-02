@@ -2756,10 +2756,19 @@ static int rn_setup(Nr* N, const Expr* e, RnTab* T, const NfratField* K) {
         if (!ok) return 0;
     }
     if (!nr_setup_field(N)) return 0;
+    /* Every generator's variable index first.  The R loop below multiplies
+     * through rn_mulp, whose reduction reads g->v of EVERY generator: a later
+     * one still at its memset 0 aliased the first variable, so x^2 in
+     * D^(Q-1) was "reduced" by that generator's not-yet-built relation to 0.
+     * Sqrt[1 + 1/x^2] (D = x^2) beside Sqrt[1 + x^2] got R = 0, i.e.
+     * Sqrt[1 + 1/x^2] = 0, and Simplify[(1 + 1/x^2)^(3/2) + Sqrt[1 + x^2]]
+     * returned Sqrt[1 + x^2]. */
+    for (int i = 0; i < T->ng; i++) {
+        T->g[i].v = nr_var_index(N, T->g[i].name);
+        if (T->g[i].v < 0) return 0;
+    }
     for (int i = 0; i < T->ng; i++) {
         RnGen* g = &T->g[i];
-        g->v = nr_var_index(N, g->name);
-        if (g->v < 0) return 0;
         rf_init(N, &g->B);
         fmpq_mpoly_init(g->R, N->ctx);
         g->live = 1;
