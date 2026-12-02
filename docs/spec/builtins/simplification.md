@@ -591,6 +591,25 @@ is off by `2 Pi I` at `x = 1 + 2 I`), and are fused under
 drive `Sqrt[x^2] -> x` / `-x` / `Abs[x]`, and integer facts drive the
 `Sin[n Pi] -> 0`, `Cos[n Pi] -> (-1)^n` family.
 
+**Radicals of sums under assumptions (v0.6963).**
+- **When it applies:** a power `b^e` whose base is a sum, with `e` not provably an
+  integer. Often the sum is a quotient in disguise, `1 + 1/x^2 = (1 + x^2)/x^2`.
+- **The rewrite:** the base is brought to its factored rational normal form
+  (`Together`, then `FactorList` over Q), `b = c Π f_i^(k_i)`. Every factor provably
+  positive under the assumptions splits out as `f_i^(k_i e)`, and the rest stays
+  together inside one power.
+- **Soundness:** for `P > 0`, `(P R)^e = P^e R^e` on the principal branch for any
+  `R` and `e`.
+- **Even powers:** a real factor to an even power splits as `|f|^(k e)`. So
+  `(x^6)^(1/3) → x^2` and `Sqrt[x^2 + 2 x y + y^2] → Abs[x + y]` for real `x, y`.
+- **Examples:** `Simplify[(1 + 1/x^2)^(3/2) - (1 + x^2)^(3/2)/x^3, x > 0]` and
+  `Simplify[Sqrt[(x - 1)/(x^2 - 1)] - 1/Sqrt[x + 1], x > 1]` are 0.
+- **When the factors are not provably positive:** they are left inside one power.
+  `Sqrt[(x - 2) (x - 3)]` is not split for `x > 0`, where both factors can be
+  negative.
+- **Cost:** one `Together` and one `FactorList`, only under assumptions and only
+  for a sum or even-power base.
+
 A **deep sign oracle** extends `Abs[g] -> ±g` and `Sqrt[g^2] -> ±g` to an
 *arbitrary* real `g` whose sign is fixed on the assumed region — not just bare
 symbols. It layers the structural provers, a decomposition of the pole-bearing

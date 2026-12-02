@@ -7157,6 +7157,9 @@ add_test(NAME dsolve_pde_quasi_tests COMMAND dsolve_pde_quasi_tests)
 add_executable(dsolve_pde_cauchy_tests test_dsolve_pde_cauchy.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(dsolve_pde_cauchy_tests PRIVATE ../src)
 add_test(NAME dsolve_pde_cauchy_tests COMMAND dsolve_pde_cauchy_tests)
+add_executable(simplify_assumed_radicals_tests test_simplify_assumed_radicals.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(simplify_assumed_radicals_tests PRIVATE ../src)
+add_test(NAME simplify_assumed_radicals_tests COMMAND simplify_assumed_radicals_tests)
 
 # ---- Interactive terminal layer (src/term/, REPL PR 1) ----------------------
 # Appended as one block so parallel branches never conflict inside COMMON_SRC.

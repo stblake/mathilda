@@ -370,6 +370,114 @@ static Expr* split_factor_power(const AssumeCtx* ctx, const Expr* c, Expr* e) {
     return expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
 }
 
+/* ----------------------------------------------------------------------- */
+/*   (D) Power[sum, e] -> Product[f_i^(k_i e), f_i > 0] * Power[rest, e]   */
+/*       under assumptions, for e not provably an integer.  The sum's      */
+/*       rational-function normal form Together[b] = N/D is factored over  */
+/*       Q (FactorList): b = c Prod f_i^k_i.  Every factor PROVABLY        */
+/*       POSITIVE under the assumptions (prov_pos) is split off as         */
+/*       f_i^(k_i e); the others stay together inside one power.           */
+/*       A real factor to an even power, f^(2j), is |f|^(2j) >= 0 and      */
+/*       splits as |f|^(2j e) (also when the base is f^(2j) itself).        */
+/*       Soundness: for P > 0 real, (P R)^e = P^e R^e on the principal     */
+/*       branch for every complex R and e, and P^e = Prod f_i^(k_i e)      */
+/*       when every f_i > 0 (arguments add, all zero).  Why: a radicand    */
+/*       that is a quotient in disguise -- 1 + 1/x^2 = (1 + x^2)/x^2 --    */
+/*       is a Plus, out of reach of (B), so                                */
+/*           Simplify[(1 + 1/x^2)^(3/2) - (1 + x^2)^(3/2)/x^3, x > 0]       */
+/*       stayed as it was; split, the two terms are the same canonical     */
+/*       product and cancel.                                               */
+/* ----------------------------------------------------------------------- */
+
+/* e mentions a variable: a symbol that is not a known constant (Pi, E, I). */
+static bool fs_has_variable(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name != SYM_I && !is_positive_constant_symbol(e->data.symbol.name);
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (fs_has_variable(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* The sum base under assumptions: a Plus mentioning a variable (the gate; the
+ * factoring happens only in the rewrite). */
+static bool factor_split_candidate(const Expr* base, const Expr* exp_, const AssumeCtx* ctx) {
+    if (!ctx || !ctx->count || !base || base->type != EXPR_FUNCTION) return false;
+    if (base->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = base->data.function.head->data.symbol.name;
+    /* a sum, or an even power f^(2j) of a real f (|f|^(2j)) */
+    bool even_pow = h == SYM_Power && base->data.function.arg_count == 2
+        && base->data.function.args[1]->type == EXPR_INTEGER
+        && base->data.function.args[1]->data.integer % 2 == 0;
+    if (h != SYM_Plus && !even_pow) return false;
+    if (prov_int(ctx, exp_)) return false;          /* (C) and the polynomial pipeline */
+    return fs_has_variable(base);
+}
+
+/* Shape (D); a new owned product, or NULL when no factor splits off.  base and
+ * exp_ borrowed. */
+static Expr* power_factor_split(const Expr* base, const Expr* exp_, const AssumeCtx* ctx) {
+    Expr* tg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
+                   (Expr*[]){ expr_copy((Expr*)base) }, 1));
+    Expr* fl = tg ? eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList),
+                   (Expr*[]){ tg }, 1)) : NULL;
+    if (!fl || fl->type != EXPR_FUNCTION || fl->data.function.head->type != EXPR_SYMBOL
+        || fl->data.function.head->data.symbol.name != SYM_List) { if (fl) expr_free(fl); return NULL; }
+    size_t np = fl->data.function.arg_count;
+    Expr** pos = (Expr**)malloc(sizeof(Expr*) * (np + 1));
+    Expr** rest = (Expr**)malloc(sizeof(Expr*) * (np + 1));
+    size_t npos = 0, nrest = 0, nvar_pos = 0;
+    bool ok = true;
+    for (size_t i = 0; i < np && ok; i++) {
+        const Expr* pr = fl->data.function.args[i];
+        if (pr->type != EXPR_FUNCTION || pr->data.function.arg_count != 2
+            || pr->data.function.head->type != EXPR_SYMBOL
+            || pr->data.function.head->data.symbol.name != SYM_List) { ok = false; break; }
+        const Expr* f = pr->data.function.args[0];
+        const Expr* k = pr->data.function.args[1];
+        if (f->type == EXPR_INTEGER && f->data.integer == 1) continue;
+        if (split_positive_factor(ctx, f)) {
+            /* f^(k e) */
+            Expr* ke = expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_copy((Expr*)k), expr_copy((Expr*)exp_) }, 2);
+            pos[npos++] = expr_new_function(expr_new_symbol(SYM_Power),
+                              (Expr*[]){ expr_copy((Expr*)f), ke }, 2);
+            if (fs_has_variable(f)) nvar_pos++;
+        } else if (k->type == EXPR_INTEGER && k->data.integer % 2 == 0 && fs_has_variable(f)
+                   && prov_re(ctx, f)) {
+            /* a real f to an even power is |f|^k >= 0, so it splits as
+             * |f|^(k e): (x^6)^(1/3) is x^2 for real x, (x^2 + 2 x y + y^2)^(1/2)
+             * is |x + y| */
+            Expr* ke = expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_copy((Expr*)k), expr_copy((Expr*)exp_) }, 2);
+            Expr* af = expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ expr_copy((Expr*)f) }, 1);
+            pos[npos++] = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ af, ke }, 2);
+            nvar_pos++;
+        } else {
+            rest[nrest++] = expr_new_function(expr_new_symbol(SYM_Power),
+                                (Expr*[]){ expr_copy((Expr*)f), expr_copy((Expr*)k) }, 2);
+        }
+    }
+    expr_free(fl);
+    Expr* out = NULL;
+    if (ok && nvar_pos > 0) {
+        if (nrest > 0) {
+            Expr* rb = nrest == 1 ? rest[0] : expr_new_function(expr_new_symbol(SYM_Times), rest, nrest);
+            pos[npos++] = expr_new_function(expr_new_symbol(SYM_Power),
+                              (Expr*[]){ rb, expr_copy((Expr*)exp_) }, 2);
+            nrest = 0;                              /* adopted */
+        }
+        out = npos == 1 ? pos[0] : expr_new_function(expr_new_symbol(SYM_Times), pos, npos);
+        npos = 0;                                   /* adopted */
+    }
+    for (size_t i = 0; i < npos; i++) expr_free(pos[i]);
+    for (size_t i = 0; i < nrest; i++) expr_free(rest[i]);
+    free(pos);
+    free(rest);
+    return out;
+}
+
 /* Cheap structural gate for shape (A). */
 static bool has_distributable_power(const Expr* e, const AssumeCtx* ctx) {
     if (!e || e->type != EXPR_FUNCTION) return false;
@@ -394,6 +502,8 @@ static bool has_distributable_power(const Expr* e, const AssumeCtx* ctx) {
             /* (C) integer exponent triggers full distribute */
             if (prov_int(ctx, exp_)) return true;
         }
+        /* (D) a sum base under assumptions */
+        if (factor_split_candidate(base, exp_, ctx)) return true;
         /* (C) Power[Power[u, p], e] with e integer */
         if (base && base->type == EXPR_FUNCTION && base->data.function.head
             && base->data.function.head->type == EXPR_SYMBOL
@@ -552,6 +662,19 @@ static Expr* power_distribute_walk(const Expr* e, const AssumeCtx* ctx) {
         free(new_args);
         expr_free(new_head);
         return po;
+    }
+
+    /* (D) Power[sum, e]: split the provably positive factors of its
+     * factored rational normal form */
+    if (factor_split_candidate(base, exp_, ctx)) {
+        Expr* sp = power_factor_split(base, exp_, ctx);
+        if (sp) {
+            expr_free(base);
+            expr_free(exp_);
+            free(new_args);
+            expr_free(new_head);
+            return sp;
+        }
     }
 
     Expr* result = expr_new_function(new_head, new_args, n);
