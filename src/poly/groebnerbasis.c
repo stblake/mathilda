@@ -1517,6 +1517,11 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
         GBPoly** R = NULL; size_t nr = 0;
         if (!declined && gb_flint_buchberger_mod(F, nF, mp, &R, &nr)) {
             G = R; out_n = nr;
+        } else if (!declined && tc_deadline_passed()) {
+            /* FLINT stopped on the deadline: no other engine now; the empty
+             * basis is discarded with the tripped TimeConstrained's Abort[] */
+            tc_note_deadline();
+            G = NULL; out_n = 0;
         } else if (!declined && (use_order == GB_ORDER_LEX || use_order == GB_ORDER_GREVLEX)
                    && n_elim == 0 && n_params == 0 && mp < ((uint64_t)1 << 31)) {
             GBOrder morder = use_order;

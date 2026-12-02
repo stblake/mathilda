@@ -25,7 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "core.h"        /* tc_check_deadline() */
+#include "core.h"        /* tc_deadline_passed, tc_note_deadline */
 #include "expr.h"
 #include "sym_names.h"
 
@@ -632,8 +632,12 @@ GBPoly* gb_reduce(const GBPoly* p, GBPoly* const* basis, size_t n) {
      * subtract the appropriate multiple.  Continue until no further
      * reduction is possible. */
     bool reduced;
+    size_t steps = 0;
     do {
         reduced = false;
+        /* past the deadline the (partial) remainder is returned: the caller's
+         * loop stops at its own poll and the value is discarded */
+        if ((++steps & 63) == 0 && tc_deadline_passed()) break;
         for (size_t t = 0; t < r->n_terms; t++) {
             const int* re = gb_exp_at(r, t);
             for (size_t bi = 0; bi < n; bi++) {
@@ -1172,6 +1176,11 @@ static GBPoly** gb_buchberger_classic(GBPoly* const* F, size_t n, size_t* out_n)
 GBPoly** gb_buchberger(GBPoly* const* F, size_t n, size_t* out_n) {
     GBPoly** G = NULL;
     if (gb_flint_buchberger(F, n, &G, out_n)) return G;
+    /* the FLINT engine declined on the deadline: no slower engine now (it
+     * would run on until the backstop unwound it, leaking every caller's
+     * state); the empty basis is discarded with the Abort[] the evaluator
+     * raises for the tripped TimeConstrained */
+    if (tc_deadline_passed()) { tc_note_deadline(); *out_n = 0; return NULL; }
     return gb_buchberger_classic(F, n, out_n);
 }
 
@@ -1210,10 +1219,22 @@ static GBPoly** gb_buchberger_classic(GBPoly* const* F, size_t n, size_t* out_n)
         size_t pick = gm_pick_pair(pairs, nP, n_vars);
         if (pick == (size_t)-1) break;
 
-        /* Cooperative abort hook -- so TimeConstrained[GroebnerBasis[...],
-         * t] siglongjmps out at the next pair instead of running to
-         * completion on pathological inputs (the issue-2 hanging case). */
-        tc_check_deadline();
+        /* Cooperative abort -- TimeConstrained[GroebnerBasis[...], t] stops
+         * at the next pair instead of running to completion on pathological
+         * inputs (the issue-2 hanging case).  A timeout is recorded, not
+         * jumped out of (v0.6623): free everything and return the empty
+         * basis, which the tripped frame discards.  Until v0.6972 this loop
+         * ran on after the deadline until the backstop longjmp, leaking its
+         * basis and every caller's state (1.1 MB over 8 aborts). */
+        if (tc_deadline_passed()) {
+            tc_note_deadline();
+            for (size_t k = 0; k < nP; k++) if (!pairs[k].dead) gm_pair_free(&pairs[k]);
+            free(pairs);
+            for (size_t k = 0; k < nG; k++) gb_poly_free(G[k]);
+            free(G);
+            *out_n = 0;
+            return NULL;
+        }
 
         GMPair pr = pairs[pick];
         pairs[pick].dead = true;
@@ -1422,7 +1443,16 @@ GBPoly** gb_strong_buchberger(GBPoly* const* F, size_t n, size_t* out_n) {
      * remainders.  Safety cap mirrors gb_buchberger's deadline hook. */
     size_t head = 0;
     while (head < nP) {
-        tc_check_deadline();
+        /* the timeout is recorded, not jumped out of: stop here (see
+         * gb_buchberger_classic) */
+        if (tc_deadline_passed()) {
+            tc_note_deadline();
+            free(pairs);
+            for (size_t k = 0; k < nG; k++) gb_poly_free(G[k]);
+            free(G);
+            *out_n = 0;
+            return NULL;
+        }
         Pair pr = pairs[head++];
         GBPoly* f = G[pr.i];
         GBPoly* g = G[pr.j];

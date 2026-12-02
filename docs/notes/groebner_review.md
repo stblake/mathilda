@@ -65,7 +65,7 @@ The shape route certifies each quotient exactly (H divides N·B − d·A_k). The
 | 4 | wrong order, warned | `polynomialreduce.c` | `PolynomialReduce[..., Modulus -> p]` supports only Lex and DRL and silently reduces in Lex otherwise (with `PolynomialReduce::nimpl`) | **fixed** v0.6970: any order (`gb_divmod_mod`); `GroebnerBasis` computed DegLex mod p in Lex too, without a note -- fixed with it |
 | 5 | semantics | `groebnerbasis.c` (Modulus) | a coefficient with a denominator divisible by p makes `Modulus -> p` compute the basis **over Q** with `GroebnerBasis::modpole`: the caller asked for GF(p) and gets a Q basis | **fixed** v0.6971: `GroebnerBasis::nmod`, unevaluated (with `::modp` for a non-prime modulus and GF(p) for the elimination form and parameters, which were Q too) |
 | 6 | documentation | `docs/spec` | "GroebnerWalk converts a DRL basis along the Gröbner fan" was untrue for Lex/DRL/DegLex, which go to the FLINT engine directly | **fixed** in the spec |
-| 7 | leak on abort | `groebnerbasis.c:gb_core` (and `gf_basis`'s `tc_check_deadline`) | a `TimeConstrained` that expires inside the engine unwinds (longjmp) past `gb_core`'s own allocations: the variable sets (`exprset_push_borrowed`, `push_var_list`), the abstracted atoms and the input `GBPoly`s. 300–2,300 bytes are definitely lost per abort, varying with where it lands; v0.6965 does the same (valgrind, §6) | open: the engines report `timed_out` already, so `gb_core` can free its state before unwinding, as `gf_basis` does for its own |
+| 7 | leak on abort | `groebnerbasis.c:gb_core` (and `gf_basis`'s `tc_check_deadline`) | a `TimeConstrained` that expires inside the engine unwinds (longjmp) past `gb_core`'s own allocations: the variable sets (`exprset_push_borrowed`, `push_var_list`), the abstracted atoms and the input `GBPoly`s. 300–2,300 bytes are definitely lost per abort, varying with where it lands; v0.6965 does the same (valgrind, §6) | **fixed** v0.6972: localized and fixed (see the changelog); natively 0 bytes over every abort tried |
 
 ## 3. Efficiency
 
@@ -202,3 +202,35 @@ The differential fuzz scripts are kept in [`groebner_bench/`](groebner_bench/) (
 | v0.6965, the same aborted call with `"F4"` | 14,940 B |
 
 The extra bytes come only from the aborted call and vary with where the abort lands: finding 7, pre-existing. `leaks --atExit` reports 0 leaks for 20 repetitions of F4 and of F5 over Q, and `assert_eval_leak_free` holds for F5 over GF(p) and Q and for Eliminate with F5 and with the walk.
+
+## 7. After the follow-up (v0.6968–v0.6972)
+
+GF(2147483629), DRL, the whole `GroebnerBasis` call (`run_mathilda.sh`, one thread) against msolve 0.11.0 (`run_msolve.sh … p gb`, `-t 1`), run back to back in one session on the same machine:
+
+| case | msolve | v0.6967 Automatic (F4) | v0.6972 Automatic (hybrid) | v0.6972 "F4" | v0.6972 "F5" |
+|---|---|---|---|---|---|
+| katsura-8 | 0.07 | 0.175 | **0.047** | 0.075 | 0.045 |
+| katsura-9 | 0.38 | 1.011 | **0.202** | 0.429 | 0.205 |
+| eco-9 | 0.03 | 0.053 | **0.021** | 0.025 | 0.021 |
+| eco-10 | 0.13 | 0.250 | **0.091** | 0.118 | 0.094 |
+| noon-6 | 0.03 | 0.063 | **0.019** | 0.026 | 0.020 |
+| noon-7 | 0.19 | 0.472 | **0.124** | 0.170 | 0.123 |
+| cyclic-6 | 0.01 | 0.007 | **0.004** | 0.003 | 0.006 |
+| cyclic-7 | 0.14 | 0.266 | **0.122** | 0.119 | 0.408 |
+| reimer-5 | 0.01 | 0.014 | **0.008** | 0.006 | 0.038 |
+| reimer-6 | 0.06 | 0.140 | **0.062** | 0.057 | 7.855 |
+
+What changed, by commit:
+- v0.6968, F4: reduced row echelon form per round, a column-split matrix with 32-bit storage, Barrett reduction, a linear monomial hash with threshold masks and reducer caching, and canonical output without re-evaluation.
+- v0.6969: the matrix F5 and the hybrid, which is `Automatic` (see [`f5_plan.md`](f5_plan.md) §9).
+- Finding 4 (v0.6970): `PolynomialReduce` divides in DegLex and weight-matrix orders over GF(p). `GroebnerBasis` computes DegLex mod p in DegLex; it was Lex without a word. A weight matrix mod p is `GroebnerBasis::modord`, unevaluated.
+- Finding 5 (v0.6971): a denominator divisible by p is `GroebnerBasis::nmod`, unevaluated, as `Factor` does; a non-prime modulus is `::modp`, unevaluated. The elimination form and parameters under `Modulus` are computed over GF(p); they were computed over Q without a word. Primes up to 2^64 are accepted.
+- Finding 7 (v0.6972): an aborted call holds nothing (see the changelog).
+
+**Finding 3 / the DRL-over-Q certificate stays as it was.** Measured: katsura-8 over Q spends 2.46 s of 2.86 s in certificate (a) (four threads). The scale factor `quasidivrem` accumulates per S-pair stays near one leading coefficient (median 113 bits against 98-bit S-polynomials on katsura-7, at most 151), so nothing explodes there. The cost is the arithmetic of about 380 exact reductions per basis. Alternatives tried or costed:
+- division by the monic candidate over Q (`fmpq_mpoly_divrem_ideal`): 20 % slower;
+- lifting the division quotients from modular images and checking S = Σ q_k g_k by exact multiplication: the same products of the same sizes;
+- commuting multiplication matrices (the border-basis criterion): D³n² rational operations at 745 bits;
+- arguments from the Hilbert function alone: they bound dim Q[x]/I from above only, so they cannot replace (a) without a proof that the candidate lies in I.
+
+A cheaper certificate needs a new idea, not an implementation. The GF(p) images, though, now come from the hybrid, so the image phase is faster (katsura-8: 215 ms of F4 images).

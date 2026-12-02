@@ -147,6 +147,13 @@ void tc_register_unwind_counter(int* counter);
  * TimeConstrained scope. */
 bool tc_deadline_passed(void);
 
+/* Record a passed deadline (trip the TIME frame: the evaluator raises Abort[]
+ * at its next poll) and return -- tc_check_deadline without its backstop
+ * jump.  For C code below a builtin that noticed the deadline with
+ * tc_deadline_passed and is cleaning up on the way out: a jump from there
+ * skips the callers' frees. */
+void tc_note_deadline(void);
+
 /* Seconds left before the innermost active TimeConstrained deadline (0 once
  * it has passed); negative when no TimeConstrained is active.  The budget is
  * elapsed (wall-clock) time, so a blocking builtin such as Pause waits no

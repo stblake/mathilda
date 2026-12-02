@@ -17,7 +17,7 @@
 #include <string.h>
 #include <gmp.h>
 
-#include "core.h"        /* tc_check_deadline() */
+#include "core.h"        /* tc_deadline_passed, tc_note_deadline */
 
 /* ------------------------------------------------------------------ */
 /*  Modular arithmetic (p < 2^31, so products fit in uint64).          */
@@ -484,6 +484,9 @@ GFpPoly** gfp_buchberger(GFpPoly* const* F, size_t n, size_t* out_n) {
         GFpPoly** R = NULL;
         if (gfp_buchberger_flint(F, n, &R, out_n)) return R;
     }
+    /* FLINT declined on the deadline: no slower engine now (the empty basis
+     * is discarded with the Abort[] of the tripped TimeConstrained) */
+    if (tc_deadline_passed()) { tc_note_deadline(); *out_n = 0; return NULL; }
     GFpPoly** G = NULL;
     size_t nG = 0, capG = 0;
     for (size_t i = 0; i < n; i++) {
@@ -507,7 +510,16 @@ GFpPoly** gfp_buchberger(GFpPoly* const* F, size_t n, size_t* out_n) {
 
     size_t head = 0;
     while (head < nP) {
-        tc_check_deadline();
+        /* a timeout is recorded, not jumped out of (v0.6623): stop, free,
+         * return the empty basis (discarded by the tripped frame) */
+        if (tc_deadline_passed()) {
+            tc_note_deadline();
+            free(pairs);
+            for (size_t k = 0; k < nG; k++) gfp_poly_free(G[k]);
+            free(G);
+            *out_n = 0;
+            return NULL;
+        }
         Pair pr = pairs[head++];
         GFpPoly* gi = G[pr.i];
         GFpPoly* gj = G[pr.j];

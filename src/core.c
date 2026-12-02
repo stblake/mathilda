@@ -6878,6 +6878,22 @@ void tc_async_defer_push(void)   { tc_async_deferred++; }
 void tc_async_defer_pop(void)    { if (tc_async_deferred > 0) tc_async_deferred--; }
 int  tc_async_region_active(void) { return tc_async_deferred > 0; }
 
+/* tc_check_deadline without the backstop jump: record the timeout (trip the
+ * TIME frame, so the evaluator raises Abort[] at its next poll) and return.
+ * For C code deep inside a builtin that has noticed the deadline through
+ * tc_deadline_passed and is returning: a jump from here would skip its
+ * callers' frees (GroebnerBasis leaked its variable sets and inputs on every
+ * abort that reached a tc_check_deadline after the grace period). */
+void tc_note_deadline(void) {
+    if (!tc_deadline_active) return;
+    tc_poll_seq++;
+    double now = mth_mono_seconds();
+    double cpu = tc_cpu_now();
+    if (!tc_timed_out && now < tc_deadline_sec && cpu < tc_cpu_deadline_sec) return;
+    tc_timed_out = 1;
+    cf_time_note(now + TC_DEADLINE_SLACK_ALL, cpu + TC_DEADLINE_SLACK_ALL);
+}
+
 void tc_check_deadline(void) {
     if (!tc_deadline_active) return;
     tc_poll_seq++;   /* heartbeat for the SIGPROF handler: still stepping the evaluator */

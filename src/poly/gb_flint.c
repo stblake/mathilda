@@ -36,7 +36,9 @@
  *
  * TimeConstrained: the deadline is polled once per pair with the
  * non-jumping tc_deadline_passed; on expiry the FLINT state is freed and only
- * then tc_check_deadline() unwinds, so an aborted run leaks nothing.
+ * then tc_note_deadline() records the timeout and the route returns -- no
+ * later (slower) route is tried, and nothing jumps out of a caller still
+ * holding its state -- so an aborted run leaks nothing.
  *
  * MATHILDA_GB_FLINT=off makes every entry decline (A/B against the classical
  * engines).
@@ -64,7 +66,7 @@
 #include <flint/fmpz_poly.h>
 #include <flint/ulong_extras.h>
 
-#include "core.h"           /* tc_deadline_passed, tc_check_deadline */
+#include "core.h"           /* tc_deadline_passed, tc_note_deadline */
 #include "gb_f4.h"
 #include "gb_f5.h"           /* Method -> "F5": the per-prime engine */
 #include "mp_parallel.h"     /* mp_parallel_for */
@@ -1800,7 +1802,11 @@ static int gf_quotients(fmpq_poly_struct* g, const fmpz_poly_struct* A, slong na
             if (np == 0 && nfail >= 8) goto out;
         }
         if (np == 0) { want = 8; continue; }
-        /* one CRT per coefficient over all np primes, on worker threads */
+        /* one CRT per coefficient over all np primes, on worker threads; the
+         * CRT and the candidate are single long FLINT computations, so the
+         * deadline is polled before each (a run past the grace period is
+         * unwound by the backstop wherever it is, leaking what it holds) */
+        if (tc_deadline_passed()) goto out;
         fmpz_comb_t comb;
         fmpz_comb_init(comb, primes, np);
         {
@@ -1808,6 +1814,7 @@ static int gf_quotients(fmpq_poly_struct* g, const fmpz_poly_struct* A, slong na
             J.comb = comb; J.res = res; J.crt = crt; J.np = np; J.L = L;
             mp_parallel_for(gf_quot_crt_task, &J, L, (double)L * (double)np * (double)np > 1e7 ? 1e12 : 0.0);
         }
+        if (tc_deadline_passed()) { fmpz_comb_clear(comb); goto out; }
         fmpz_t M; fmpz_init_set_ui(M, 1);
         for (slong i = 0; i < np; i++) fmpz_mul_ui(M, M, primes[i]);
         double qc0 = GF_CLOCK();
@@ -3426,15 +3433,15 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
         }
         flint_free(idx);
         gf_clear(&L);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = (size_t)nr; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL; nr = 0;
     }
     if (!p && (ord == ORD_DEGREVLEX || ord == ORD_DEGLEX)) {
         size_t nm = 0;
         int ok = gf_modular_degree(F, n, f0, ord, &R, &nm, &timed_out, NULL, NULL, NULL);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = nm; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL;
     }
     /* Lex over Q in several variables.  A small system is cheapest computed
@@ -3444,8 +3451,8 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     if (!p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF")) {
         size_t ns = 0;
         int ok = gf_lex_shape(F, n, f0, &R, &ns, &timed_out);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = ns; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL;
     }
     if (!p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF") && gf_modular_on != 2
@@ -3464,15 +3471,15 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
         }
         flint_free(idx);
         gf_clear(&L);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = (size_t)nr; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL; nr = 0;
     }
     if (!p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF")) {
         size_t nm = 0;
         int ok = gf_modular_lex(F, n, f0, &R, &nm, &timed_out);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = nm; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL;
     }
     if (!p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF")) {
@@ -3500,14 +3507,14 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
         }
         flint_free(idx);
         gf_clear(&Dg);
-        if (timed_out) tc_check_deadline();
         if (handled) { *out = R; *out_n = (size_t)nr; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
     }
     if (p && ord == ORD_LEX && f0->n_vars >= 2 && !getenv("MATHILDA_GB_FGLM_OFF")) {
         size_t nm = 0;
         int ok = gf_lex_mod_fglm(F, n, p, f0, &R, &nm, &timed_out);
-        if (timed_out) tc_check_deadline();
         if (ok) { *out = R; *out_n = nm; return 1; }
+        if (timed_out) { tc_note_deadline(); return 0; }   /* no slower route now */
         R = NULL;
     }
     Gf G; gf_init(&G, p != 0, p, f0->n_vars, ord);
@@ -3523,7 +3530,7 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     }
     flint_free(idx);
     gf_clear(&G);
-    if (timed_out) tc_check_deadline();       /* unwinds; nothing is held */
+    if (timed_out) tc_note_deadline();       /* records the timeout; nothing is held */
     if (!ok) return 0;
     *out = R;
     *out_n = (size_t)nr;
@@ -3594,7 +3601,7 @@ int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
     }
     flint_free(idx);
     gf_clear(&Dg);
-    if (timed_out) tc_check_deadline();
+    if (timed_out) tc_note_deadline();
     return done;
 }
 
@@ -3630,7 +3637,7 @@ int gb_flint_lex_inexact(GBPoly* const* F, size_t n, long bits,
     }
     flint_free(idx);
     gf_clear(&Dg);
-    if (timed_out) tc_check_deadline();
+    if (timed_out) tc_note_deadline();
     return done;
 #else
     (void)F; (void)n; (void)bits; (void)out; (void)out_n;
@@ -3676,7 +3683,5 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
 int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars) {
     (void)order; (void)wmat; (void)n_vars; return 0;
 }
-
-
 
 #endif /* USE_FLINT */

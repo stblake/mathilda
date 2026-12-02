@@ -614,6 +614,56 @@ static void test_modulus_semantics(void) {
              "{{3 x}, 6 x}");
 }
 
+/* An aborted GroebnerBasis holds nothing.  A TimeConstrained timeout is
+ * recorded, not jumped out of; a jump (the backstop) comes only when the
+ * computation ignores it for a grace period.  Until v0.6972 the routes ran
+ * on: gf_basis tried its next, slower route after one timed out, the
+ * classical engines kept going on the recorded timeout, and a
+ * tc_check_deadline deep in the engine took the backstop's jump past
+ * gb_core's frees -- 1.1 MB lost over eight aborts under valgrind.
+ *
+ * An abort lands at a different point each time -- in the engines, or in
+ * the evaluator before or after them, where bounded caches fill partly -- so
+ * the live byte count churns by up to a few KB either way while nothing is
+ * lost (`leaks --atExit`: 0 unreachable bytes over 45 GF(p) and 8 Lex aborts).
+ * The assertion is therefore a bound: 16 aborts hold under 16 KB in all (the
+ * old leak was of the order of 100 KB per abort), and no symbol survives. */
+static void assert_aborts_hold_nothing(const char* input) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s === $Aborted", input);
+    check_true(buf);
+    int64_t d = test_eval_live_delta(input, 16);
+    if (d > 16384) {
+        fprintf(stderr, "FAIL: %s holds %lld bytes after 16 aborts\n", input, (long long)d);
+        abort();
+    }
+    assert_symbols_stable(input, 8);
+}
+
+static void test_abort_leak_free(void) {
+    const char* defs[] = {
+        "abC6 = {a+b+c+d+e+f, a b+b c+c d+d e+e f+f a, a b c+b c d+c d e+d e f+e f a+f a b,"
+        " a b c d+b c d e+c d e f+d e f a+e f a b+f a b c, a b c d e+b c d e f+c d e f a+d e f a b+e f a b c+f a b c d,"
+        " a b c d e f - 1}",
+        "abK6 = {x0^2+2 x1^2+2 x2^2+2 x3^2+2 x4^2+2 x5^2+2 x6^2-x0, 2 x0 x1+2 x1 x2+2 x2 x3+2 x3 x4+2 x4 x5+2 x5 x6-x1,"
+        " 2 x0 x2+x1^2+2 x1 x3+2 x2 x4+2 x3 x5+2 x4 x6-x2, 2 x0 x3+2 x1 x2+2 x1 x4+2 x2 x5+2 x3 x6-x3,"
+        " 2 x0 x4+2 x1 x3+2 x1 x5+x2^2+2 x2 x6-x4, 2 x0 x5+2 x1 x4+2 x1 x6+2 x2 x3-x5, x0+2 x1+2 x2+2 x3+2 x4+2 x5+2 x6-1}",
+        NULL
+    };
+    for (int i = 0; defs[i]; i++) { char* r = eval_str(defs[i]); free(r); }
+    /* warm the one-time caches of the multimodular route (its prime tables) */
+    char* w = eval_str("Do[GroebnerBasis[abC6, {a, b, c, d, e, f}]; GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}]; "
+                       "TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}], 0.05], {2}]");
+    free(w);
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}, Method -> \"F5\"], 0.02]");
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}, Method -> \"F4\"], 0.03]");
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}], 0.05]");
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}, Method -> \"Buchberger\"], 0.02]");
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}], 0.05]");
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6},"
+                               " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.002]");
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -686,6 +736,7 @@ int main(void) {
     TEST(test_hybrid_handover);
     TEST(test_modulus_orders);
     TEST(test_modulus_semantics);
+    TEST(test_abort_leak_free);
     TEST(test_methods_agree_families);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);
