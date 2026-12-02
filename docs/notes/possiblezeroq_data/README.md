@@ -64,6 +64,8 @@ python3 -I $D/summarize.py $D            # the tables of the paper -> summary.tx
 * `examples.m`, `examples_v0.6955.txt` -- worked examples, verdicts and median CPU ms.
 * `probes.m`, `probes_v0.6955.txt` -- the defect probes (screen threshold, confirm-phase
   assumption downgrade, inert-integral merge, Simplify's `Sqrt[E^(2 x)]` rewrite).
+* `hard_examples.m`, `hard_examples_v0.6955.txt` -- Appendix B, the ten hard cases (run
+  with `MATHILDA_PZQ_PROFILE=/dev/stderr` to see each deciding stage).
 * `triage/` -- the numerical triage of every disagreement (diagnostic only).
 
 Run notes: the R and K3 runs were one invocation in sequence; while K3 ran, one extra

@@ -868,6 +868,73 @@ cap on resident memory, $25$ cases to a process and four processes at a time, an
 deciding stage back from \m{MATHILDA\_PZQ\_PROFILE}. The numerical triage of the
 disagreements (a diagnostic, never an acceptance path) is in \m{triage/}.
 
+\section{Ten hard cases}\label{app:hard}
+Each case shows the input, the verdict, the median CPU time of five runs, the deciding
+stage that the profile records, and how the test reached the verdict. All were run at
+version 0.6955 (\m{hard\_examples.m} in the data folder). Each was once answered wrongly
+by an earlier version, except B7, which \m{Simplify} answers wrongly today.
+
+\smallskip\noindent\textbf{B1.} $\dfrac{22}{7}-\pi$\quad \m{False}, $0.12$\,ms, ladder.
+The machine residual sits $2^{-12.25}$ below the operand scale, just inside the
+``ambiguous'' gate, and holds steady at every rung. Holding steady on an honoured rung is
+evidence of a value, so the ladder climbs to $1000$ bits, whose noise floor rejects it.
+Before 0.6584 this ``never moved'' case read as zero.
+
+\smallskip\noindent\textbf{B2.} $e^{\pi}-\dfrac{239432496618343}{10346816338556}$\quad
+\m{False}, $0.12$\,ms, ladder. The difference is $8.6\cdot10^{-29}$. It is exactly $0.0$
+in doubles, so the $200$-bit rung's $2^{-98}$ of scale is a fall from an exact zero, which
+is no baseline. That rung becomes the baseline, and the next one holds the value.
+
+\smallskip\noindent\textbf{B3.} $\cosh^{30}14-(1-\tanh^214)^{-15}$ and the same $+1$\quad
+\m{True} ($0.49$\,ms) and \m{False} ($0.36$\,ms), ladder. At an operand scale near
+$2^{576}$ the two inputs leave the same machine residual, about $2^{565}$. The huge-scale
+path climbs every rung instead of trusting it: the residual of the first keeps falling as
+bits are added, and that of the second settles at $1$.
+
+\smallskip\noindent\textbf{B4.} $e^{10^4}\bigl(\sin^2\tfrac\pi7+\cos^2\tfrac\pi7-1\bigr)+1$\quad
+\m{False}, $3.6$\,ms, ladder. The value is $1$, but the $1000$-bit floor is $2^{13457}$.
+A constant still falling at the top rung is read once more at $s+1030$ bits, where the
+$1$ stands above the floor.
+
+\smallskip\noindent\textbf{B5.} $\operatorname{sech}^2x^2-4\bigl(\tfrac12-\tfrac12\tanh
+x^2\bigr)\bigl(\tfrac12+\tfrac12\tanh x^2\bigr)$\quad \m{True}, $11.6$\,ms, sampler. At
+$x^2\approx200$ both terms are about $10^{-178}$. They round alike at $200$ and $500$
+bits, so the two rungs agree on a ``value''. Agreement of the lower rungs is not taken
+as evidence: the verdict is read off the top two rungs and, for hyperbolic and exponential
+forms, re-read by the range guard, and at those rungs the residual falls by half the
+added bits.
+
+\smallskip\noindent\textbf{B6.} $\dfrac{d}{dx}\,2\sqrt{1-\cos x}-\sqrt{1+\cos x}$\quad
+\m{False}, $1.5$\,ms, sampler. It is zero on $(0,\pi)$ and non-zero on $(\pi,2\pi)$, so any
+single point has an even chance of reading zero. The screen's $64$ stratified points make
+a false \m{True} vanishingly unlikely, where four points gave one in sixteen.
+
+\smallskip\noindent\textbf{B7.} $\sqrt{e^{2x}}-e^{x}$\quad \m{False} ($6.4$\,ms) over
+$\C$, \m{True} ($2.0$\,ms) with \m{Element[x, Reals]}, sampler. The two sides differ when
+$|\operatorname{Im}x|>\pi/2$. Only the complex visits of the screen see this, which is why
+the real-line sampler of earlier versions accepted fifteen corpus antiderivatives of this
+form.
+\m{Simplify} still returns $0$ here (Section~\ref{sec:eval}).
+
+\smallskip\noindent\textbf{B8.} $-\delta(t-\pi)-2e^{\pi-t}\cos t\,\delta(t-\pi)
+-e^{\pi-t}\sin t\,\delta'(t-\pi)$\quad \m{True}, $0.7$\,ms, distribution. Sifting gives
+the coefficient of $\delta(t-\pi)$ as
+$-1-2\cos\pi-\bigl(-\tfrac{d}{dt}e^{\pi-t}\sin t\bigr)_{t=\pi}=-1+2-1=0$, and of
+$\delta'(t-\pi)$ as $-e^0\sin\pi=0$. Each coefficient is decided by the structural stage.
+Sampling sees $0$ at every point and cannot tell this case from a wrong one.
+
+\smallskip\noindent\textbf{B9.} $f(2(x+1))-f(2x+2)$ and $\sum_{\alpha^2=-1}f(\alpha)-3$\quad
+\m{True} ($0.10$\,ms) and \m{False} ($0.34$\,ms), atoms. The two calls share an atom
+because their arguments differ by $0$, which the rational stage proves, so the residual is
+$a-a$. The \m{RootSum} is written out as $f(i)+f(-i)-3$, two independent atoms, and the
+rational stage proves $a_1+a_2-3\ne0$.
+
+\smallskip\noindent\textbf{B10.} $\max(x,y)-x$ under $x>y$, and $e^{2\pi ik}-1$ under
+$k\in\Z$\quad both \m{True} ($3.4$ and $2.5$\,ms), constrained sampler. Without the
+assumptions both are \m{False}. The coupling inequality is enforced by rejection sampling,
+and the integer domain by drawing integers. The trigonometric decider's unconditional
+\F{} for $e^{2\pi ik}-1$ is not trusted under the assumption.
+
 \begin{thebibliography}{99}
 
 \bibitem{Alon99}
