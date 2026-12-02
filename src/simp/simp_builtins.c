@@ -3279,6 +3279,19 @@ static Expr* builtin_simplify_core(Expr* res) {
         SS_RUN(SS_CONSTFIELD_TRIG, tz, simp_constant_field_trig_zero(expr));
         if (tz) { won_stage = SS_CONSTFIELD_TRIG; best = tz; }
     }
+    /* A radical inside another's radicand (FriCAS's ArcTan[c/(k Sqrt[A + B
+     * Sqrt[1 + x]] + M)]): every engine below declines the nested radical, the
+     * generator engine after seconds.  When the inner radical is of a radicand
+     * linear (or, for a square root, quadratic) in one variable, the field it
+     * generates is rational, and after that change of variable the outer
+     * radicals are ordinary ones (radrat.h).  A decider before the chain: the
+     * 0 alone (lesson 1 of SIMPLIFY_IMPROVEMENTS.md), and a cheap NULL without
+     * a nested symbolic radical. */
+    if (use_builtin && !best) {
+        Expr* iz = NULL;
+        SS_RUN(SS_INNER_RADICAL, iz, simp_inner_radical_zero(expr));
+        if (iz) { won_stage = SS_INNER_RADICAL; best = iz; }
+    }
     if (use_builtin) {
     if (best) {
         /* the pre-pass proved the input 0 */

@@ -353,6 +353,77 @@ void test_atom_in_radicand(void) {
     assert_not_zero_within("D[" ATOMRAD_F("4") ", x] - " ATOMRAD_f, 3);
 }
 
+/* ---- A radical inside a radicand: the inner radical rationalised -------------------
+ * FriCAS writes the antiderivative of 1/(Sqrt[1 + x] (2 + x^2)) through ArcTan and Log
+ * of Sqrt[A + B Sqrt[1 + x]] over the constants Sqrt[3 + Sqrt[3]], 12^(1/4), ...: a
+ * radical of a radicand that is itself a radical.  Every field engine declined it (nfrat
+ * takes no nested radical; the generator engine took the nested constants as more
+ * generators) and the chain ran out of 10 s (benchmark 267).  The inner radical's
+ * radicand is linear (or quadratic) in one variable, so x = s^2 - 1 (Euler's
+ * substitution for a quadratic) rationalises it, and the outer radicals become radicals
+ * of polynomials in s, which the radical function field over the constant tower decides
+ * (simp_inner_radical_zero).  Below it:
+ *   - nfrat had declined every input with two radicals of which the second is inverted
+ *     (rn_setup read a later generator's unset variable index; fixed in v0.6962);
+ *   - a constant the field writes back canonically (Sqrt[3 + Sqrt[3]] for the input's
+ *     Sqrt[(-3 + Sqrt[3])/(-2 + Sqrt[3])]) inside a rewritten radicand was unreadable
+ *     to the field that wrote it. */
+#define INNERRAD_F(c) \
+    "((((((" \
+    "(-(" c "))" \
+    "))*((3)^(((1)/(2)))))*(ArcTan[(((((6)*((2)^(((1)/(2)))))*((3)^(((1)/(2)))))+((((-(6))))*" \
+    "((2)^(((1)/(2)))))))/((((((((((2)^(((1)/(2))))*((3)^(((1)/(2)))))+((((-(3))))*((2)^(((1)" \
+    "/(2)))))))*((12)^(((1)/(4)))))*(((((((3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(" \
+    "((-(2))))))))^(((1)/(2)))))*(((((((((((-(4))))*((12)^(((1)/(4)))))*(((((((3)^(((1)/(2)))" \
+    ")+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((1)/(2)))))*((((x)+(1)))^(((1)/(2)))" \
+    "))+(((((((2)*(x))+(2)))*((((12)^(((1)/(4)))))^(2)))+(12)))))/(((((12)^(((1)/(4)))))^(2))" \
+    ")))^(((1)/(2)))))+(((((((((2)*((3)^(((1)/(2)))))+(((-(6))))))*((12)^(((1)/(4)))))*((((((" \
+    "(3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((1)/(2)))))*((((x)+(1" \
+    ")))^(((1)/(2)))))+(12)))))]))+(((((((-(8))))*((3)^(((1)/(2)))))*(ArcTan[(((((6)*((2)^(((" \
+    "1)/(2)))))*((3)^(((1)/(2)))))+((((-(6))))*((2)^(((1)/(2)))))))/((((((((((2)^(((1)/(2))))" \
+    "*((3)^(((1)/(2)))))+((((-(3))))*((2)^(((1)/(2)))))))*((12)^(((1)/(4)))))*(((((((3)^(((1)" \
+    "/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((1)/(2)))))*(((((((((4)*((12)^" \
+    "(((1)/(4)))))*(((((((3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((" \
+    "1)/(2)))))*((((x)+(1)))^(((1)/(2)))))+(((((((2)*(x))+(2)))*((((12)^(((1)/(4)))))^(2)))+(" \
+    "12)))))/(((((12)^(((1)/(4)))))^(2)))))^(((1)/(2)))))+(((((((((2)*((3)^(((1)/(2)))))+(((-" \
+    "(6))))))*((12)^(((1)/(4)))))*(((((((3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((" \
+    "-(2))))))))^(((1)/(2)))))*((((x)+(1)))^(((1)/(2)))))+(((-(12))))))))]))+((((((((2)^(((1)" \
+    "/(2))))*((3)^(((1)/(2)))))+((((-(3))))*((2)^(((1)/(2)))))))*(Log[((((((4)*((12)^(((1)/(4" \
+    ")))))*(((((((3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((1)/(2)))" \
+    "))*((((x)+(1)))^(((1)/(2)))))+(((((((2)*(x))+(2)))*((((12)^(((1)/(4)))))^(2)))+(12)))))/" \
+    "(((((12)^(((1)/(4)))))^(2)))]))+((((((((-(1))))*((2)^(((1)/(2)))))*((3)^(((1)/(2)))))+((" \
+    "3)*((2)^(((1)/(2)))))))*(Log[((((((((-(4))))*((12)^(((1)/(4)))))*(((((((3)^(((1)/(2))))+" \
+    "(((-(3))))))/((((3)^(((1)/(2))))+(((-(2))))))))^(((1)/(2)))))*((((x)+(1)))^(((1)/(2)))))" \
+    "+(((((((2)*(x))+(2)))*((((12)^(((1)/(4)))))^(2)))+(12)))))/(((((12)^(((1)/(4)))))^(2)))]" \
+    "))))))))/((((((((2)*((2)^(((1)/(2)))))*((3)^(((1)/(2)))))+((((-(6))))*((2)^(((1)/(2)))))" \
+    "))*((12)^(((1)/(4)))))*(((((((3)^(((1)/(2))))+(((-(3))))))/((((3)^(((1)/(2))))+(((-(2)))" \
+    ")))))^(((1)/(2))))))"
+void test_inner_radical_rationalised(void) {
+    /* FriCAS, benchmark 257 (cA-1-65) */
+    assert_simplifies_to_zero("D[" INNERRAD_F("8") ", x] - 1/(Sqrt[1 + x]*(2 + x^2))");
+    /* a nested constant beside the nested radical, written by hand */
+    assert_simplifies_to_zero(
+        "With[{k = Sqrt[1 + Sqrt[2]]}, D[ArcTan[Sqrt[k + Sqrt[x + 1]]/k], x] - "
+        "k (k^2 + k - Sqrt[x + 1])/(4 Sqrt[x + 1] Sqrt[k + Sqrt[x + 1]] (k^4 + 2 k^3 + k^2 - x - 1))]");
+    /* the two field bugs, through the decision alone */
+    assert_eval_eq("Internal`ConstantFieldDecide[With[{n = (12 + s + 4 Sqrt[3] s^2)/(2 Sqrt[3]), "
+                   "m = (12 - s + 4 Sqrt[3] s^2)/(2 Sqrt[3])}, 1/Sqrt[n] - Sqrt[n]/n + 1/Sqrt[m] - Sqrt[m]/m]]",
+                   "0", 0);
+    assert_eval_eq("Internal`ConstantFieldDecide[With[{c = Sqrt[(-3 + Sqrt[3])/(-2 + Sqrt[3])]}, "
+                   "1/(1 + Sqrt[2 + c s]) + (1 - Sqrt[2 + c s])/(1 + c s)]]", "0", 0);
+}
+
+void test_inner_radical_rationalised_soundness(void) {
+    /* the first ArcTan's coefficient -8 -> -7: wrong */
+    assert_not_zero_within("D[" INNERRAD_F("7") ", x] - 1/(Sqrt[1 + x]*(2 + x^2))", 3);
+    /* x + 1 -> x + 2 in the last factor of the denominator */
+    assert_not_zero_within(
+        "With[{k = Sqrt[1 + Sqrt[2]]}, D[ArcTan[Sqrt[k + Sqrt[x + 1]]/k], x] - "
+        "k (k^2 + k - Sqrt[x + 1])/(4 Sqrt[x + 1] Sqrt[k + Sqrt[x + 1]] (k^4 + 2 k^3 + k^2 - x - 2))]", 3);
+    assert_eval_eq("Internal`ConstantFieldDecide[With[{c = Sqrt[(-3 + Sqrt[3])/(-2 + Sqrt[3])]}, "
+                   "1/(1 + Sqrt[2 + c s]) + (1 - Sqrt[2 + c s])/(2 + c s)]]", "$Failed", 0);
+}
+
 /* ---- Session state a timed-out Simplify leaves behind ------------------------------
  * A TimeConstrained that unwinds by its jump skips the frames between the deadline and
  * its own setjmp, so every nesting counter those frames had raised stays raised unless
@@ -424,6 +495,8 @@ int main(void) {
     TEST(test_trig_pi_constants);
     TEST(test_shifted_kernels);
     TEST(test_atom_in_radicand);
+    TEST(test_inner_radical_rationalised);
+    TEST(test_inner_radical_rationalised_soundness);
     TEST(test_timeout_leaves_no_state);
 
     printf("All Simplify integrand-residual tests passed.\n");

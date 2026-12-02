@@ -106,4 +106,15 @@ Expr* simp_constant_field(const Expr* input,
  * an input without such a constant.  Borrowed input. */
 Expr* simp_constant_field_trig_zero(const Expr* input);
 
+/* An exact 0 when `input` vanishes, decided after rationalising the radical
+ * that sits inside other radicals' radicands: when every such inner radical is
+ * of one class (alpha v + beta)^(1/Q), or Sqrt[a v^2 + beta v + gamma], in one
+ * variable v (a symbol, or a transcendental atom abstracted as one), the change
+ * of variable v = (s^Q - beta)/alpha (Euler's v = (s^2 - gamma)/(beta + 2
+ * Sqrt[a] s) for the quadratic) makes the outer radicals radicals of
+ * polynomials in s, which the radical function field over the constant tower
+ * decides.  NULL otherwise; cheap NULL without a nested symbolic radical.
+ * Simplify's top level only.  Borrowed input. */
+Expr* simp_inner_radical_zero(const Expr* input);
+
 #endif /* MATHILDA_RADRAT_H */

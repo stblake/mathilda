@@ -42,6 +42,8 @@
 #include "simp_constfield.h"
 #include "flint_qqbar.h"
 #include "common.h"
+#include "symtab.h"          /* symtab_lookup (ir_has_var) */
+#include "attr.h"            /* ATTR_CONSTANT */
 
 /* leaf count (heads included), matching the simp scoring convention. */
 static int64_t rr_leaves(const Expr* e) { return leaf_count_internal((Expr*)e, true); }
@@ -984,7 +986,11 @@ static Expr* af_radical_field_abstracted(const Expr* input, const Expr* complexi
         && (!in_radicand || !cf_has_constant_root(ab))) {
         /* the radical field, then the generator engine (which takes the Root
          * constants the radical field declines) */
-        Expr* ra = af_radical_field(ab, complexity_func, NULL);
+        /* the normal form alone: only its 0 is taken, and af_radical_field's
+         * compact renderings of a nonzero form (Together of it, the dual
+         * 1/nf(1/nf)) cost up to 12 s on a wrong answer's residual over Abs
+         * atoms once nfrat stopped declining such inputs (v0.6962, rn_setup) */
+        Expr* ra = af_rnf(ab, NULL);
         if (!ra && !in_radicand) ra = af_canonical(ab, complexity_func);
         if (ra && ra->type == EXPR_INTEGER && ra->data.integer == 0) r = ra;
         else if (ra) expr_free(ra);
@@ -1251,4 +1257,248 @@ Expr* simp_algebraic_atoms_zero(const Expr* input, const Expr* complexity_func) 
     if (!af_has_symbolic_radical(input)) return NULL;
     if (rr_leaves(input) > AF_MAX_LEAVES) return NULL;
     return af_radical_field_abstracted(input, complexity_func);
+}
+
+/* ===================================================================== */
+/*  simp_inner_radical_zero -- the radical inside the radicands, rationalised */
+/* ===================================================================== */
+
+/* FriCAS writes the antiderivative of an algebraic integrand over a quadratic
+ * denominator through ArcTan and Log of nested radicals:
+ *
+ *   ArcTan[c / (k Sqrt[A + B Sqrt[1 + x]] + M)],
+ *
+ * so D[F, x] - f lives in K(x, y, w) with y^2 = 1 + x and w^2 = A + B y.  A
+ * radical of a radicand that is itself non-rational is outside every field
+ * engine here (nfrat declines a nested radical; the generator engine takes the
+ * nested constants as more generators and times out).  But when the inner
+ * radical y is of a radicand linear in one variable v -- or quadratic, for a
+ * square root -- then K(v, y) is a rational function field K(s) (genus 0):
+ *
+ *   y = (alpha v + beta)^(1/Q):        v = (s^Q - beta)/alpha,      y = s;
+ *   y = Sqrt[a v^2 + beta v + gamma]:  v = (s^2 - gamma)/(beta + 2 Sqrt[a] s),
+ *                                      y = s - Sqrt[a] v       (Euler),
+ *
+ * and over K(s) the outer radicals are ordinary radicals of polynomials in s,
+ * which the radical function field over the constant tower decides.  The
+ * change of variable is a bijection of a region (s = y, or s = Sqrt[a] v + y,
+ * an analytic function of v there), and every radical of the class goes to its
+ * exact value on it (principal branches: (c b)^(p/q) = c^(p/q) b^(p/q) for a
+ * rational c > 0), so a 0 over K(s) proves the input vanishes on that region,
+ * hence identically.  The variable may be a transcendental atom (Log[1 + 2 x]
+ * in Sqrt[1 + Log[1 + 2 x]]): the atoms are abstracted first, as independent
+ * indeterminates (af_abstract).  The decision only: 0, or NULL. */
+
+#define IR_MAX_CLASS 256
+
+typedef struct {
+    const Expr* base[IR_MAX_CLASS];   /* radicands of the class (borrowed) */
+    Expr*       ratio[IR_MAX_CLASS];  /* base / b0, a positive rational    */
+    size_t      n;
+    const Expr* b0;                   /* the class representative          */
+    const char* v;                    /* its variable                      */
+    int         bad;                  /* a second class, or too many       */
+} IrClass;
+
+/* Does e hold a variable: a symbol that is not a named constant (Pi, E)?  Heads
+ * do not count (rr_has_symbol counts Plus). */
+static bool ir_has_var(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) {
+        SymbolDef* d = symtab_lookup(e->data.symbol.name);
+        return !(d && (d->attributes & ATTR_CONSTANT));
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ir_has_var(e->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* ir_mk(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+
+/* Is radicand b in the class of b0 (b = c b0, c a positive rational)?  The
+ * ratio (owned), or NULL. */
+static Expr* ir_ratio(const Expr* b, const Expr* b0) {
+    if (expr_eq((Expr*)b, (Expr*)b0)) return expr_new_integer(1);
+    Expr* q = af_call1(SYM_Together, ir_mk(SYM_Times, expr_copy((Expr*)b),
+                  ir_mk(SYM_Power, expr_copy((Expr*)b0), expr_new_integer(-1))));
+    int64_t n, d;
+    if (q && is_rational(q, &n, &d) && n > 0 && d > 0) return q;
+    if (q) expr_free(q);
+    return NULL;
+}
+
+static long ir_class_find(const IrClass* C, const Expr* b) {
+    for (size_t i = 0; i < C->n; i++)
+        if (C->base[i] == b || expr_eq((Expr*)C->base[i], (Expr*)b)) return (long)i;
+    return -1;
+}
+
+static long ir_class_index(IrClass* C, const Expr* b) {
+    long i = ir_class_find(C, b);
+    if (i >= 0) return i;
+    if (C->n == IR_MAX_CLASS) { C->bad = 1; return -1; }
+    Expr* r = ir_ratio(b, C->b0);
+    if (!r) return -1;
+    C->base[C->n] = b;
+    C->ratio[C->n] = r;
+    return (long)C->n++;
+}
+
+/* The radicands of the radicals that sit inside another radical's radicand:
+ * the first is the class representative, every other must be in its class.
+ * `gate`: only whether there is one (no class arithmetic). */
+static void ir_inner(const Expr* e, bool inside, IrClass* C, bool gate) {
+    if (C->bad || (gate && C->b0) || !e || e->type != EXPR_FUNCTION) return;
+    const Expr* b; int64_t q;
+    if (rr_parse_radical(e, &b, &q) && ir_has_var(b)) {
+        if (inside) {
+            if (!C->b0) C->b0 = b;
+            if (gate) return;
+            if (ir_class_index(C, b) < 0) { C->bad = 1; return; }
+        }
+        ir_inner(b, true, C, gate);
+        return;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ir_inner(e->data.function.args[i], inside, C, gate);
+}
+
+/* Q: the lcm of the indices of every radical of the class in e. */
+static void ir_index(const Expr* e, IrClass* C, const Expr* vsym, int64_t* Q) {
+    if (C->bad || !e || e->type != EXPR_FUNCTION) return;
+    const Expr* b; int64_t q;
+    if (rr_parse_radical(e, &b, &q) && ir_has_var(b)) {
+        if (af_holds(b, vsym) && ir_class_index(C, b) >= 0) *Q = rr_lcm(*Q, q);
+        ir_index(b, C, vsym, Q);
+        return;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++) ir_index(e->data.function.args[i], C, vsym, Q);
+}
+
+typedef struct {
+    const IrClass* C;
+    int64_t Q;
+    const Expr* X;      /* the variable as a function of s */
+    const Expr* root;   /* b0^(1/Q) as a function of s    */
+} IrSub;
+
+static Expr* ir_subst(const Expr* e, const IrSub* S) {
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == S->C->v ? expr_copy((Expr*)S->X) : expr_copy((Expr*)e);
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* b; int64_t q, p, qq;
+    if (rr_parse_radical(e, &b, &q) && is_rational(e->data.function.args[1], &p, &qq)) {
+        long ci = ir_class_find(S->C, b);
+        if (qq < 0) { p = -p; qq = -qq; }
+        if (ci >= 0 && qq > 0 && S->Q % qq == 0) {
+            /* (c b0)^(p/qq) = c^(p/qq) (b0^(1/Q))^(p Q/qq), c > 0 rational */
+            return ir_mk(SYM_Times,
+                         ir_mk(SYM_Power, expr_copy(S->C->ratio[ci]), expr_copy(e->data.function.args[1])),
+                         ir_mk(SYM_Power, expr_copy((Expr*)S->root), expr_new_integer(p * (S->Q / qq))));
+        }
+    }
+    size_t na = e->data.function.arg_count;
+    Expr** a = malloc((na ? na : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) a[i] = ir_subst(e->data.function.args[i], S);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, na);
+    free(a);
+    return out;
+}
+
+/* 0 when the substituted form vanishes over the radical function field over
+ * the tower of its constants (over Q(I) without any), else NULL. */
+static Expr* ir_decide(const Expr* sub) {
+    if (!sub) return NULL;
+    if (sub->type == EXPR_INTEGER) return sub->data.integer == 0 ? expr_new_integer(0) : NULL;
+    if (sub->type != EXPR_FUNCTION || rr_leaves(sub) > AF_MAX_LEAVES) return NULL;
+    Expr* z = simp_constant_field(sub, NULL, NULL, 1);
+    if (z) return z;
+    if (af_has_symbolic_radical(sub)) {
+        Expr* r = af_rnf(sub, NULL);
+        if (r && r->type == EXPR_INTEGER && r->data.integer == 0) return r;
+        if (r) expr_free(r);
+    }
+    return NULL;
+}
+
+Expr* simp_inner_radical_zero(const Expr* input) {
+    if (!input || input->type != EXPR_FUNCTION) return NULL;
+    if (!af_has_symbolic_radical(input) || rr_leaves(input) > AF_MAX_LEAVES) return NULL;
+    /* the cheap gate first: a radical inside a radicand, as written */
+    IrClass probe; memset(&probe, 0, sizeof probe);
+    ir_inner(input, false, &probe, true);
+    if (!probe.b0) return NULL;
+
+    AfAtoms A = { NULL, NULL, 0, 0, false, false };
+    Expr* ab = af_abstract(input, &A);
+    Expr* out = NULL;
+    IrClass C; memset(&C, 0, sizeof C);
+    Expr *vars = NULL, *cl = NULL, *X = NULL, *root = NULL, *sub = NULL;
+    if (A.nonelem || A.depexp || !ab || ab->type != EXPR_FUNCTION) goto done;
+    ir_inner(ab, false, &C, false);
+    if (C.bad || !C.b0) goto done;
+    /* one variable, the radicand a polynomial of degree 1 or 2 in it with
+     * numeric coefficients */
+    vars = af_call1(SYM_Variables, expr_copy((Expr*)C.b0));
+    if (!vars || !head_is(vars, SYM_List) || vars->data.function.arg_count != 1 ||
+        vars->data.function.args[0]->type != EXPR_SYMBOL) goto done;
+    const Expr* vsym = vars->data.function.args[0];
+    C.v = vsym->data.symbol.name;
+    cl = eval_and_free(ir_mk(SYM_CoefficientList, expr_copy((Expr*)C.b0), expr_copy((Expr*)vsym)));
+    if (!cl || !head_is(cl, SYM_List) || cl->data.function.arg_count < 2 ||
+        cl->data.function.arg_count > 3) goto done;
+    size_t deg = cl->data.function.arg_count - 1;
+    for (size_t i = 0; i <= deg; i++)
+        if (ir_has_var(cl->data.function.args[i])) goto done;
+    int64_t Q = 1;
+    ir_index(ab, &C, vsym, &Q);
+    /* every radical of the class has an index dividing Q; Q bounds the degree
+     * the substitution multiplies every polynomial in v by */
+    if (C.bad || Q < 2 || Q > 12 || (deg == 2 && Q != 2)) goto done;
+    {
+        Expr* s = expr_new_symbol("Simplify`Private`irs");
+        const Expr* c0 = cl->data.function.args[0];
+        const Expr* c1 = cl->data.function.args[1];
+        if (deg == 1) {
+            /* v = (s^Q - beta)/alpha, b0^(1/Q) = s */
+            X = ir_mk(SYM_Times,
+                      ir_mk(SYM_Plus, ir_mk(SYM_Power, expr_copy(s), expr_new_integer(Q)),
+                            ir_mk(SYM_Times, expr_new_integer(-1), expr_copy((Expr*)c0))),
+                      ir_mk(SYM_Power, expr_copy((Expr*)c1), expr_new_integer(-1)));
+            X = eval_and_free(X);
+            root = expr_copy(s);
+        } else {
+            /* Euler: v = (s^2 - gamma)/(beta + 2 Sqrt[a] s), Sqrt[b0] = s - Sqrt[a] v */
+            const Expr* c2 = cl->data.function.args[2];
+            Expr* sa = eval_and_free(ir_mk(SYM_Power, expr_copy((Expr*)c2), make_rational(1, 2)));
+            X = ir_mk(SYM_Times,
+                      ir_mk(SYM_Plus, ir_mk(SYM_Power, expr_copy(s), expr_new_integer(2)),
+                            ir_mk(SYM_Times, expr_new_integer(-1), expr_copy((Expr*)c0))),
+                      ir_mk(SYM_Power,
+                            ir_mk(SYM_Plus, expr_copy((Expr*)c1),
+                                  expr_new_function(expr_new_symbol(SYM_Times),
+                                      (Expr*[]){ expr_new_integer(2), expr_copy(sa), expr_copy(s) }, 3)),
+                            expr_new_integer(-1)));
+            X = eval_and_free(X);
+            root = eval_and_free(ir_mk(SYM_Plus, expr_copy(s),
+                         expr_new_function(expr_new_symbol(SYM_Times),
+                             (Expr*[]){ expr_new_integer(-1), sa, expr_copy(X) }, 3)));
+        }
+        expr_free(s);
+        IrSub S = { &C, Q, X, root };
+        sub = eval_and_free(ir_subst(ab, &S));
+        out = ir_decide(sub);
+    }
+done:
+    for (size_t i = 0; i < C.n; i++) expr_free(C.ratio[i]);
+    if (vars) expr_free(vars);
+    if (cl) expr_free(cl);
+    if (X) expr_free(X);
+    if (root) expr_free(root);
+    if (sub) expr_free(sub);
+    if (ab) expr_free(ab);
+    af_atoms_free(&A);
+    return out;
 }

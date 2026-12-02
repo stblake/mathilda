@@ -37,6 +37,7 @@
 #include "arithmetic.h"
 #include "symtab.h"
 #include "attr.h"
+#include "radrat.h"          /* simp_constant_field (Internal`ConstantFieldDecide) */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -859,6 +860,25 @@ static int cf_eval_radical(CfField* F, const Expr* b, ulong q, slong p, fmpq_pol
         if (A->kind != CA_RAD || A->q % q != 0) continue;
         if (!expr_eq(A->key->data.function.args[0], (Expr*)b)) continue;
         return k_pow(out, A->img, p * (slong)(A->q / q), L);
+    }
+    /* A generator as the field writes it back (cf_field_tidy, the canonical
+     * radicands of cf_field_canon_radicands): Sqrt[3 + Sqrt[3]] for an input
+     * that spelled it Sqrt[(-3 + Sqrt[3])/(-2 + Sqrt[3])].  Its image is
+     * exact, and the rewritten radicand must be readable in the field that
+     * wrote it -- a residual spelling that constant one way inside a radicand
+     * and the same way outside was declined (benchmark 267, FriCAS's nested
+     * ArcTan answers). */
+    for (size_t i = 0; i < F->ng; i++) {
+        const Expr* g = F->g[i].expr;
+        if (!g || !head_is(g, SYM_Power) || g->data.function.arg_count != 2) continue;
+        const Expr* gx = g->data.function.args[1];
+        if (!head_is(gx, SYM_Rational) || gx->data.function.args[0]->type != EXPR_INTEGER ||
+            gx->data.function.args[1]->type != EXPR_INTEGER ||
+            gx->data.function.args[0]->data.integer != 1) continue;
+        int64_t gq = gx->data.function.args[1]->data.integer;
+        if (gq <= 0 || gq % (int64_t)q != 0) continue;
+        if (!expr_eq(g->data.function.args[0], (Expr*)b)) continue;
+        return k_pow(out, F->g[i].img, p * (slong)(gq / (int64_t)q), L);
     }
     return 0;
 }
@@ -1881,7 +1901,22 @@ static Expr* builtin_constant_field_reduce(Expr* res) {
     return out;
 }
 
+/* Internal`ConstantFieldDecide[e]: Simplify's constant-field decision alone
+ * (simp_constant_field, zero only): 0 when e vanishes over the radical function
+ * field over the tower of its constants, else $Failed. */
+static Expr* builtin_constant_field_decide(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 1) return NULL;
+    Expr* z = simp_constant_field(res->data.function.args[0], NULL, NULL, 1);
+    return z ? z : expr_new_symbol(SYM_DollarFailed);
+}
+
 void cf_init(void) {
+    symtab_add_builtin("Internal`ConstantFieldDecide", builtin_constant_field_decide);
+    symtab_get_def("Internal`ConstantFieldDecide")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`ConstantFieldDecide",
+        "Internal`ConstantFieldDecide[e] is 0 when e is proven to vanish over the radical function "
+        "field over the tower of its constants (Simplify's constant-field decision, transcendental "
+        "atoms as indeterminates), else $Failed. A test hook: $Failed proves nothing.");
     symtab_add_builtin("Internal`ConstantField", builtin_constant_field);
     symtab_get_def("Internal`ConstantField")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Internal`ConstantField",
