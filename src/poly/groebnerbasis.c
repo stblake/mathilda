@@ -887,6 +887,175 @@ Expr* builtin_groebner_basis(Expr* res) {
     return r;
 }
 
+/* ------------------------------------------------------------------ */
+/*  The basis as already-canonical expressions                         */
+/* ------------------------------------------------------------------ */
+
+/* 1 when the output can be built in canonical form directly: Plus, Times and
+ * Power carry no user rules (their builtins then canonicalise a sum of
+ * distinct monomials by the orderless sort alone), and every variable is a
+ * symbol with no values, rules, builtin or attributes beyond Protected (so
+ * x^k is a fixed point and the factor order is expr_compare's). */
+static bool gb_output_plain(Expr* const* vars, size_t nv) {
+    static const char* heads[3];
+    heads[0] = SYM_Plus; heads[1] = SYM_Times; heads[2] = SYM_Power;
+    for (int h = 0; h < 3; h++) {
+        const SymbolDef* d = symtab_lookup(heads[h]);
+        if (d && (d->own_values || d->down_values || d->up_values || d->sub_values)) return false;
+    }
+    for (size_t v = 0; v < nv; v++) {
+        if (!vars[v] || vars[v]->type != EXPR_SYMBOL) return false;
+        const SymbolDef* d = symtab_lookup(vars[v]->data.symbol.name);
+        if (d && (d->own_values || d->down_values || d->sub_values || d->up_values ||
+                  d->builtin_func || (d->attributes & ~(uint32_t)ATTR_PROTECTED))) return false;
+    }
+    return true;
+}
+
+/* p as an expression in canonical form, every node stamped as a fixed point
+ * (eval_mark_fixed_point): the evaluator would only re-sort and re-confirm
+ * what is built here, and for a large basis that re-evaluation cost more than
+ * the Groebner computation (noon-7 mod p: 0.12 s for 71k terms).  The factors
+ * and the terms are ordered by expr_orderless_sort, the evaluator's own sort
+ * for Orderless heads.  Only under gb_output_plain; tests compare the result
+ * with a fresh evaluation of the same expression. */
+/* The canonical order of two monomials of p, from their exponent rows: the
+ * factors compared from the LAST one backwards in the variables' collation
+ * order (ord: variable indices, ascending), each by its variable and then
+ * its exponent, the shorter factor list first -- expr_compare's rule for
+ * products and powers of distinct symbols.  Only a pre-sort: the final order
+ * is expr_orderless_sort's, which then just confirms it (n - 1 comparisons
+ * instead of n log n); a mismatch would cost time, never correctness. */
+static int gb_canon_row_cmp(const int* a, const int* b, const int* ord, int nv) {
+    int ia = nv - 1, ib = nv - 1;
+    for (;;) {
+        while (ia >= 0 && a[ord[ia]] == 0) ia--;
+        while (ib >= 0 && b[ord[ib]] == 0) ib--;
+        if (ia < 0) return ib < 0 ? 0 : -1;         /* the shorter list first */
+        if (ib < 0) return 1;
+        if (ia != ib) return ia < ib ? -1 : 1;
+        if (a[ord[ia]] != b[ord[ib]]) return a[ord[ia]] < b[ord[ib]] ? -1 : 1;
+        ia--; ib--;
+    }
+}
+
+static void gb_canon_sort(size_t* idx, size_t n, size_t* tmp, const GBPoly* p, const int* ord) {
+    if (n < 2) return;
+    int nv = p->n_vars;
+    if (n < 16) {
+        for (size_t i = 1; i < n; i++) {
+            size_t x = idx[i], j = i;
+            while (j > 0 && gb_canon_row_cmp(p->exps + idx[j - 1] * (size_t)nv, p->exps + x * (size_t)nv, ord, nv) > 0) {
+                idx[j] = idx[j - 1]; j--;
+            }
+            idx[j] = x;
+        }
+        return;
+    }
+    size_t h = n / 2;
+    gb_canon_sort(idx, h, tmp, p, ord);
+    gb_canon_sort(idx + h, n - h, tmp, p, ord);
+    size_t i = 0, j = h, k = 0;
+    while (i < h && j < n)
+        tmp[k++] = gb_canon_row_cmp(p->exps + idx[i] * (size_t)nv, p->exps + idx[j] * (size_t)nv, ord, nv) <= 0
+                   ? idx[i++] : idx[j++];
+    while (i < h) tmp[k++] = idx[i++];
+    while (j < n) tmp[k++] = idx[j++];
+    memcpy(idx, tmp, n * sizeof(size_t));
+}
+
+/* p as an expression in canonical form, every node stamped as a fixed point
+ * (eval_mark_fixed_point): the evaluator would only re-sort and re-confirm
+ * what is built here, and for a large basis that re-evaluation cost more than
+ * the Groebner computation (noon-7 mod p: 0.12 s for 71k terms).  The factors
+ * and the terms are ordered by expr_orderless_sort, the evaluator's own sort
+ * for Orderless heads, after a pre-sort on the exponent rows
+ * (gb_canon_row_cmp) that leaves it only the confirmation.  Only under
+ * gb_output_plain; tests compare the result with a fresh evaluation of the
+ * same expression. */
+/* The stamped Power[x_v, e] nodes of one basis, shared by every term that
+ * has the factor (an expression copy is a reference count; the nodes are
+ * immutable): reimer-6's basis has 21k terms over 60-odd distinct powers. */
+typedef struct { int nv; int* cap; Expr*** pw; } GbPowCache;
+
+static Expr* gb_pow_node(GbPowCache* C, Expr* const* vars, int v, int e) {
+    if (e >= C->cap[v]) {
+        int nc = 2 * e + 8;
+        Expr** grown = (Expr**)realloc(C->pw[v], sizeof(Expr*) * (size_t)nc);
+        for (int k = C->cap[v]; k < nc; k++) grown[k] = NULL;
+        C->pw[v] = grown;
+        C->cap[v] = nc;
+    }
+    Expr* node = C->pw[v][e];
+    if (!node) {
+        Expr* pa[2] = { expr_copy(vars[v]), expr_new_integer(e) };
+        node = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
+        eval_mark_fixed_point(node);
+        C->pw[v][e] = node;
+    }
+    return expr_copy(node);
+}
+
+static void gb_pow_cache_free(GbPowCache* C) {
+    for (int v = 0; v < C->nv; v++) {
+        for (int k = 0; k < C->cap[v]; k++) if (C->pw[v][k]) expr_free(C->pw[v][k]);
+        free(C->pw[v]);
+    }
+    free(C->pw); free(C->cap);
+}
+
+static Expr* gb_to_expr_canonical(const GBPoly* p, Expr* const* vars, GbPowCache* C) {
+    if (p->n_terms == 0) return expr_new_integer(0);
+    int nv = p->n_vars;
+    /* the variables in collation order */
+    int ordbuf[64];
+    int* ord = nv <= 64 ? ordbuf : (int*)malloc(sizeof(int) * (size_t)nv);
+    for (int v = 0; v < nv; v++) {
+        int j = v;
+        while (j > 0 && expr_compare(vars[ord[j - 1]], vars[v]) > 0) { ord[j] = ord[j - 1]; j--; }
+        ord[j] = v;
+    }
+    size_t* idx = (size_t*)malloc(sizeof(size_t) * p->n_terms * 2);
+    for (size_t i = 0; i < p->n_terms; i++) idx[i] = i;
+    if (nv > 0) gb_canon_sort(idx, p->n_terms, idx + p->n_terms, p, ord);
+    Expr** terms = (Expr**)malloc(sizeof(Expr*) * p->n_terms);
+    Expr* fac[64 + 1];
+    Expr** factors = nv + 1 <= 65 ? fac : (Expr**)malloc(sizeof(Expr*) * (size_t)(nv + 1));
+    for (size_t i = 0; i < p->n_terms; i++) {
+        size_t ti = idx[i];
+        const int* row = p->exps + ti * (size_t)(nv > 0 ? nv : 1);
+        size_t nf = 0, nvar = 0;
+        for (int v = 0; v < nv; v++) if (row[v] > 0) nvar++;
+        const mpq_t* c = &p->coefs[ti];
+        bool one = mpz_cmp_ui(mpq_numref(*c), 1) == 0 && mpz_cmp_ui(mpq_denref(*c), 1) == 0;
+        if (!one || nvar == 0) {
+            bool neg1 = mpz_cmp_si(mpq_numref(*c), -1) == 0 && mpz_cmp_ui(mpq_denref(*c), 1) == 0;
+            factors[nf++] = neg1 ? expr_new_integer(-1) : gb_mpq_to_expr(*c);
+        }
+        for (int k = 0; k < nv; k++) {
+            int v = ord[k];
+            if (row[v] == 0) continue;
+            factors[nf++] = row[v] == 1 ? expr_copy(vars[v]) : gb_pow_node(C, vars, v, row[v]);
+        }
+        if (nf == 1) { terms[i] = factors[0]; continue; }
+        expr_orderless_sort(factors, nf);
+        terms[i] = expr_new_function(expr_new_symbol(SYM_Times), factors, nf);
+        eval_mark_fixed_point(terms[i]);
+    }
+    if (factors != fac) free(factors);
+    if (ord != ordbuf) free(ord);
+    free(idx);
+    Expr* out;
+    if (p->n_terms == 1) out = terms[0];
+    else {
+        expr_orderless_sort(terms, p->n_terms);
+        out = expr_new_function(expr_new_symbol(SYM_Plus), terms, p->n_terms);
+        eval_mark_fixed_point(out);
+    }
+    free(terms);
+    return out;
+}
+
 static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, size_t n_polys,
                      Expr* vars_list, Expr* elim_list, Expr** hold) {
     GBOptions opt = *optp;
@@ -1265,14 +1434,25 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
          * any other order falls back to lex. */
         GBOrder morder = (use_order == GB_ORDER_GREVLEX)
                          ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
-        GFpPoly** MF = (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
+        GBPoly** R = NULL; size_t nr = 0;
+        bool direct = (use_order == GB_ORDER_LEX || use_order == GB_ORDER_GREVLEX)
+                      && gb_flint_buchberger_mod(F, nF, (uint64_t)opt.modulus, &R, &nr);
+        /* The FLINT engine (F4 / F5 / the hybrid) takes the rational
+         * generators directly and hands back GBPolys: no GFpPoly round trip,
+         * which (each way through mpq) cost as much as a small basis itself.
+         * It declines a denominator divisible by p, a composite modulus and
+         * MATHILDA_GB_FLINT=off: the gbmod.c route below. */
+        GFpPoly** MF = direct ? NULL : (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
         size_t nMF = 0; bool mod_ok = true;
-        for (size_t i = 0; i < nF; i++) {
+        if (direct) { G = R; out_n = nr; }
+        else for (size_t i = 0; i < nF; i++) {
             GFpPoly* mp = gfp_from_gbpoly(F[i], morder, (uint64_t)opt.modulus);
             if (!mp) { mod_ok = false; break; }        /* denominator pole */
             if (mp->n_terms) MF[nMF++] = mp; else gfp_poly_free(mp);
         }
-        if (!mod_ok) {
+        if (direct) {
+            /* done */
+        } else if (!mod_ok) {
             for (size_t i = 0; i < nMF; i++) gfp_poly_free(MF[i]);
             free(MF);
             warn_once("modpole", "a coefficient has no image in GF(p) "
@@ -1449,9 +1629,15 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
             }
         }
     } else {
-        for (size_t i = 0; i < out_n; i++) {
-            items[i] = gb_to_expr(G[i], all_vars);
-        }
+        bool canon = opt.domain != GB_DOM_INTEGERS && gb_output_plain(all_vars, n_vars)
+                     && !getenv("MATHILDA_GB_OUTPUT_EVAL");
+        GbPowCache PC;
+        PC.nv = (int)n_vars;
+        PC.cap = (int*)calloc(n_vars ? n_vars : 1, sizeof(int));
+        PC.pw = (Expr***)calloc(n_vars ? n_vars : 1, sizeof(Expr**));
+        for (size_t i = 0; i < out_n; i++)
+            items[i] = canon ? gb_to_expr_canonical(G[i], all_vars, &PC) : gb_to_expr(G[i], all_vars);
+        gb_pow_cache_free(&PC);
     }
     gb_basis_free(G, out_n);
     free(wmat_buf);

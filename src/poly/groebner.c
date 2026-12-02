@@ -364,6 +364,14 @@ void gb_poly_normalize(GBPoly* p) {
         }
         return;
     }
+    /* Already strictly in order (an engine's output, a converted basis):
+     * nothing to sort or merge -- the same result, without the qsort. */
+    {
+        size_t i = 1;
+        if (p->n_vars > 0)
+            while (i < p->n_terms && gb_cmp(gb_exp_at(p, i - 1), gb_exp_at(p, i), p) < 0) i++;
+        if (i == p->n_terms) return;
+    }
     size_t* idx = (size_t*)malloc(sizeof(size_t) * p->n_terms);
     for (size_t i = 0; i < p->n_terms; i++) idx[i] = i;
 
@@ -2088,6 +2096,9 @@ static struct Expr* mpq_to_expr(const mpq_t q) {
     free(args);
     return r;
 }
+
+/* A rational as an expression: Integer/BigInt, or Rational[n, d]. */
+struct Expr* gb_mpq_to_expr(const mpq_t q) { return mpq_to_expr(q); }
 
 struct Expr* gb_to_expr(const GBPoly* p, struct Expr** vars) {
     if (p->n_terms == 0) return expr_new_integer(0);

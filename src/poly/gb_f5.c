@@ -188,7 +188,7 @@ static int f5_syz_divides(const F5* S, slong sm, slong si) {
 static int f5_syz_divides_raw(const F5* S, const ulong* e, slong si) {
     const F5Syz* h = S->H + si;
     slong nv = S->nv;
-    ulong em = gbm_mask(e, nv);
+    ulong em = gbm_mask(&S->M, e);
     for (slong k = 0; k < h->n; k++) {
         slong id = h->m[k];
         if (S->M.mask[id] & ~em) continue;

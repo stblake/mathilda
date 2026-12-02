@@ -145,6 +145,20 @@ void gfp_poly_normalize(GFpPoly* a) {
         if (nt == 1 && (a->coefs[0] %= a->p) == 0) a->n_terms = 0;
         return;
     }
+    /* Already strictly descending with every coefficient nonzero mod p (an
+     * engine's output): reduce the coefficients in place, no sort. */
+    if (a->n_vars > 0) {
+        size_t i = 1;
+        while (i < nt && gfp_cmp(gfp_exp_at(a, i - 1), gfp_exp_at(a, i), a->n_vars, a->order) > 0) i++;
+        if (i == nt) {
+            size_t k = 0;
+            while (k < nt && a->coefs[k] % a->p != 0) k++;
+            if (k == nt) {
+                for (k = 0; k < nt; k++) a->coefs[k] %= a->p;
+                return;
+            }
+        }
+    }
     size_t* idx = (size_t*)malloc(sizeof(size_t) * nt);
     for (size_t i = 0; i < nt; i++) idx[i] = i;
     g_sort_ctx = a;

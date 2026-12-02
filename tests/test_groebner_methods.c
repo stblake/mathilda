@@ -32,6 +32,7 @@
 #include "test_utils.h"
 #include "gb_f4.h"
 #include "gb_f5.h"
+#include <flint/ulong_extras.h>
 
 static char* eval_str(const char* input) {
     Expr* e = parse_expression(input);
@@ -265,6 +266,152 @@ static void test_f5_edge_inputs(void) {
     ASSERT(f5_vs_f4(w, 3, v, 3, 3, ORD_LEX, &st));
 }
 
+/* An independent certificate, in FLINT's own arithmetic: every S-polynomial
+ * of G and every input reduces to zero under nmod_mpoly_divrem_ideal. */
+static int flint_is_gb_of(const nmod_mpoly_struct* G, slong ng, const nmod_mpoly_struct* F, slong n,
+                          const nmod_mpoly_ctx_t ctx) {
+    slong nv = ctx->minfo->nvars;
+    int ok = 1;
+    nmod_mpoly_t s, t, m, r;
+    nmod_mpoly_init(s, ctx); nmod_mpoly_init(t, ctx); nmod_mpoly_init(m, ctx); nmod_mpoly_init(r, ctx);
+    nmod_mpoly_struct* Q = flint_malloc((size_t)(ng ? ng : 1) * sizeof(nmod_mpoly_struct));
+    nmod_mpoly_struct** Qp = flint_malloc((size_t)(ng ? ng : 1) * sizeof(nmod_mpoly_struct*));
+    const nmod_mpoly_struct** Gp = flint_malloc((size_t)(ng ? ng : 1) * sizeof(nmod_mpoly_struct*));
+    for (slong i = 0; i < ng; i++) { nmod_mpoly_init(Q + i, ctx); Qp[i] = Q + i; Gp[i] = G + i; }
+    ulong *ea = flint_malloc((size_t)nv * sizeof(ulong)), *eb = flint_malloc((size_t)nv * sizeof(ulong)),
+          *el = flint_malloc((size_t)nv * sizeof(ulong)), *eu = flint_malloc((size_t)nv * sizeof(ulong));
+    for (slong i = 0; i < ng && ok; i++)
+        for (slong j = i + 1; j < ng && ok; j++) {
+            nmod_mpoly_get_term_exp_ui(ea, G + i, 0, ctx);
+            nmod_mpoly_get_term_exp_ui(eb, G + j, 0, ctx);
+            for (slong v = 0; v < nv; v++) el[v] = ea[v] > eb[v] ? ea[v] : eb[v];
+            for (slong v = 0; v < nv; v++) eu[v] = el[v] - ea[v];
+            nmod_mpoly_zero(m, ctx);
+            nmod_mpoly_push_term_ui_ui(m, n_invmod(G[i].coeffs[0], ctx->mod.n), eu, ctx);
+            nmod_mpoly_mul(s, m, G + i, ctx);
+            for (slong v = 0; v < nv; v++) eu[v] = el[v] - eb[v];
+            nmod_mpoly_zero(m, ctx);
+            nmod_mpoly_push_term_ui_ui(m, n_invmod(G[j].coeffs[0], ctx->mod.n), eu, ctx);
+            nmod_mpoly_mul(t, m, G + j, ctx);
+            nmod_mpoly_sub(s, s, t, ctx);
+            nmod_mpoly_divrem_ideal(Qp, r, s, (nmod_mpoly_struct* const*)Gp, ng, ctx);
+            ok = nmod_mpoly_is_zero(r, ctx);
+        }
+    for (slong k = 0; k < n && ok; k++) {
+        if (ng == 0) { ok = nmod_mpoly_is_zero(F + k, ctx); continue; }
+        nmod_mpoly_divrem_ideal(Qp, r, F + k, (nmod_mpoly_struct* const*)Gp, ng, ctx);
+        ok = nmod_mpoly_is_zero(r, ctx);
+    }
+    for (slong i = 0; i < ng; i++) nmod_mpoly_clear(Q + i, ctx);
+    flint_free(Q); flint_free(Qp); flint_free(Gp);
+    flint_free(ea); flint_free(eb); flint_free(el); flint_free(eu);
+    nmod_mpoly_clear(s, ctx); nmod_mpoly_clear(t, ctx); nmod_mpoly_clear(m, ctx); nmod_mpoly_clear(r, ctx);
+    return ok;
+}
+
+/* F4 at primes of two words (p >= 2^32: 128-bit lazy sums, full-word
+ * coefficients; p >= 2^63: no laziness left) and at small ones (one-word
+ * accumulator, 32-bit rows), checked two independent ways: the FLINT
+ * certificate (G is a Groebner basis and contains the inputs), and equality
+ * with the polynomial-at-a-time F5, whose arithmetic is nmod_mul -- not the
+ * matrix kernel -- so G is not a basis of a larger ideal.  The certificate
+ * alone missed exactly that: past 2^63 the kernel's lazy sums overflowed and
+ * F4 returned a 5-element "basis" of katsura-4. */
+static int f4_certified(const char* const* polys, int n, const char** vnames, int nv, ulong p,
+                        ordering_t ord) {
+    nmod_mpoly_ctx_t ctx; nmod_mpoly_ctx_init(ctx, nv, ord, p);
+    nmod_mpoly_struct* F = flint_malloc((size_t)n * sizeof(nmod_mpoly_struct));
+    for (int i = 0; i < n; i++) {
+        nmod_mpoly_init(F + i, ctx);
+        ASSERT(nmod_mpoly_set_str_pretty(F + i, polys[i], vnames, ctx) == 0);
+    }
+    nmod_mpoly_struct* G = NULL; slong ng = 0; int e = 0;
+    ASSERT(gb_f4_nmod(F, n, ctx, &G, &ng, &e));
+    int ok = flint_is_gb_of(G, ng, F, n, ctx);
+    nmod_mpoly_struct* H = NULL; slong nh = 0;
+    ASSERT(gb_f5_nmod_stats(F, n, ctx, &H, &nh, &e, NULL));
+    ok = ok && nh == ng;
+    for (slong i = 0; i < ng && ok; i++) ok = nmod_mpoly_equal(G + i, H + i, ctx);
+    for (slong i = 0; i < ng; i++) nmod_mpoly_clear(G + i, ctx);
+    for (slong i = 0; i < nh; i++) nmod_mpoly_clear(H + i, ctx);
+    flint_free(G); flint_free(H);
+    for (int i = 0; i < n; i++) nmod_mpoly_clear(F + i, ctx);
+    flint_free(F);
+    nmod_mpoly_ctx_clear(ctx);
+    return ok;
+}
+
+static void test_f4_word_sizes(void) {
+    const char* v5[] = { "x0", "x1", "x2", "x3", "x4" };
+    const char* k4[] = {
+        "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2-x0", "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4-x1",
+        "2*x0*x2+x1^2+2*x1*x3+2*x2*x4-x2", "2*x0*x3+2*x1*x2+2*x1*x4-x3", "x0+2*x1+2*x2+2*x3+2*x4-1" };
+    const char* c5[] = { "x0+x1+x2+x3+x4", "x0*x1+x1*x2+x2*x3+x3*x4+x4*x0",
+        "x0*x1*x2+x1*x2*x3+x2*x3*x4+x3*x4*x0+x4*x0*x1",
+        "x0*x1*x2*x3+x1*x2*x3*x4+x2*x3*x4*x0+x3*x4*x0*x1+x4*x0*x1*x2", "x0*x1*x2*x3*x4-1" };
+    const ulong primes[] = { 2, 7, 32003, 2147483629UL, 4294967291UL, UWORD(4294967311),
+                             UWORD(2305843009213693951), UWORD(9223372036854775783),
+                             UWORD(18446744073709551557) };
+    const ordering_t ords[] = { ORD_DEGREVLEX, ORD_DEGLEX, ORD_LEX };
+    for (int k = 0; k < 9; k++)
+        for (int o = 0; o < 3; o++) {
+            ASSERT(f4_certified(k4, 5, v5, 5, primes[k], ords[o]));
+            if (ords[o] != ORD_LEX) ASSERT(f4_certified(c5, 5, v5, 5, primes[k], ords[o]));
+        }
+}
+
+/* Inputs the differential fuzz found under the Faugere-Lachartre column
+ * split before a reducer row's last column was recorded (its columns are not
+ * ascending there: the entries past it were dropped -- an incomplete basis,
+ * {y, x^3} for {y, x^2}).  Every method, against Buchberger. */
+static void test_fuzz_regressions(void) {
+    const char* cases[][3] = {
+        { "{-4 w^2 x z + 3 x^2 z + 5 w x^2 z - 4 y^2 z, -2 w x - 5 y z, -3 y, -2 x y}", "DegreeReverseLexicographic", ", Modulus -> 32003" },
+        { "{-4 x + 2 w x - 2 z + 5 w x y z, -2 w y z^2, 5 w^2 y^2 - 5 w^2 x^2 y^2 - 5 z, 5 z}", "DegreeReverseLexicographic", ", Modulus -> 7" },
+        { "{w^2 x y^2 + x^2 y z + 3 w^2 x^2 y z^2 + 2 w x y^2 z^2, -(w y^2), -2 w x^2 y - 3 w^2 x^2 y^2 z, -2 w^2 x y^3 z^3}", "DegreeLexicographic", ", Modulus -> 101" },
+        { "{2 w^2 x^3 - 4 w^3 x^2 y z + 2 x^3 z^2 - 2 w^3 x^3 z^3 - 5 y z^3, y z}", "Lexicographic", ", Modulus -> 32003" },
+        { "{-(x y), -2 x y + 5 x^2 y^2, 3 x^2 - 2 x^2 y - y^2 - 5 y^3, -2 y - 4 x^2 y^2}", "DegreeLexicographic", ", Modulus -> 101" },
+        { "{w^2 y - 3 w y^2 - 5 x^2 y z + 3 w^2 x^2 z^2, 5 w y^3 - 4 w x^3 z - 5 w^2 x y z^2 + 5 x^2 y z^2, -5 x, -3 w^2 - x y z + 4 x^2 y^2 z}", "DegreeLexicographic", ", Modulus -> 7" },
+        { "{-x^2 - 4 y^2 + 5 x y^2, -2 x^3 + y - 2 x^2 y^2 - x^2 y^3 - 4 x^3 y^3, 6 y}", "DegreeLexicographic", ", Modulus -> 7" },
+    };
+    const char* methods[] = { "Automatic", "\"F4\"", "\"F5\"" };
+    char buf[1024];
+    for (int c = 0; c < 7; c++)
+        for (int m = 0; m < 3; m++) {
+            snprintf(buf, sizeof buf, "gbOK[%s, {x, y, z, w}, %s, %s%s]", cases[c][0], cases[c][1],
+                     methods[m], cases[c][2]);
+            check_true(buf);
+        }
+    check_eq("GroebnerBasis[{-4 w^2 x z + 3 x^2 z + 5 w x^2 z - 4 y^2 z, -2 w x - 5 y z, -3 y, -2 x y},"
+             " {x, y, z, w}, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 32003]",
+             "{y, w x, x^2 z}");
+}
+
+/* The basis is built in canonical form and stamped as evaluated
+ * (gb_to_expr_canonical): it must be exactly what evaluating it gives --
+ * whatever the variable names' collation, signs, rationals or big numbers. */
+static void test_output_canonical(void) {
+    const char* cases[] = {
+        "GroebnerBasis[{b^2 - A a, a b - 3, A^3 - b + 7}, {b, a, A}, MonomialOrder -> DegreeReverseLexicographic]",
+        "GroebnerBasis[{x10^2 - x2, x1 x2 - 1, x10 x1 + x2^2}, {x10, x2, x1}]",
+        "GroebnerBasis[{\\[Alpha]^2 - y, y^3 - \\[Alpha] + 1}, {y, \\[Alpha]}]",
+        "GroebnerBasis[{x^2/3 - 2 y/5 + 1/11, x y - 9/2}, {x, y}, MonomialOrder -> DegreeReverseLexicographic]",
+        "GroebnerBasis[{x^3 - 123456789012345678901 y, y^2 - x}, {x, y}]",
+        "GroebnerBasis[{x^2 - y, x y - 1}, {x, y}, Modulus -> 2147483629]",
+        "GroebnerBasis[{x y z - 1, x + y + z, x y + y z + z x}, {z, y, x}, MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003]",
+        "GroebnerBasis[{c[1]^2 - c[2], c[1] c[2] - 1}, {c[1], c[2]}]",
+        "GroebnerBasis[{x - 1}, {x}]",
+        "GroebnerBasis[{x^2 + 1}, {x}, Modulus -> 7]",
+    };
+    char buf[1024];
+    for (int k = 0; k < 10; k++) {
+        snprintf(buf, sizeof buf, "Module[{g = %s}, ListQ[g] && g === ToExpression[ToString[InputForm[g]]]]", cases[k]);
+        check_true(buf);
+    }
+    /* a variable with a value is not plain: the evaluated path */
+    check_true("Module[{g, r}, zz = 3; g = GroebnerBasis[{x^2 - zz y, y - 1}, {x, y}]; Clear[zz]; g === {-1 + y, -3 + x^2}]");
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -330,6 +477,9 @@ int main(void) {
     TEST(test_f5_regular_sequence_no_zero_reduction);
     TEST(test_f5_edge_inputs);
     TEST(test_f5_over_q_and_coverage);
+    TEST(test_f4_word_sizes);
+    TEST(test_fuzz_regressions);
+    TEST(test_output_canonical);
     TEST(test_methods_agree_families);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);

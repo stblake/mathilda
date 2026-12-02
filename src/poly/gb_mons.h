@@ -2,7 +2,7 @@
  * (gb_f4.c, gb_f5.c).
  *
  * Exponent vectors are interned in an open-addressing hash table and named by
- * a dense id, so a polynomial is an array of ids, a monomial product is one
+ * a dense id (the hash is linear, so a product hashes by one addition), so a polynomial is an array of ids, a monomial product is one
  * lookup, and a dense per-monomial array (a reduction accumulator, a column
  * map) is indexed directly.  Each id carries its total degree, a divisibility
  * mask (bit v set when the exponent of variable v is positive) and its hash.
@@ -26,42 +26,89 @@ typedef struct {
     int ord;
     ulong* ex;          /* n * nv */
     ulong* deg;         /* total degree */
-    ulong* mask;        /* divisibility mask: bit v set when exponent of v > 0 */
-    ulong* hash;
+    ulong* mask;        /* divisibility mask (gbm_mask) */
+    ulong* hash;        /* the LINEAR hash: sum of e[v] * rv[v] (gbm_hash) */
     slong n, cap;
-    slong* tab; slong tcap;     /* open addressing, id + 1 */
+    slong* tab; slong tcap; int tlg;    /* open addressing, id + 1; tcap = 2^tlg */
+    ulong* rv;          /* nv random odd multipliers of the hash */
+    int mbits;          /* mask thresholds per variable (1 when nv > 64) */
+    ulong onebits;      /* the "exponent >= 1" bit of every variable */
 } GbMons;
 
-static inline ulong gbm_hash(const ulong* e, slong nv) {
-    ulong h = UWORD(1469598103934665603);
-    for (slong v = 0; v < nv; v++) h = (h ^ e[v]) * UWORD(1099511628211);
-    return h ^ (h >> 29);
+/* The divisibility mask.  Variable v owns mbits bits; bit k is set when the
+ * exponent reaches the k-th threshold (1, 2, 3, 4, 6, 8, 12, 16).  If a
+ * divides b, every bit of a is a bit of b, so `mask[a] & ~mask[b]` rejects
+ * most non-divisors with one instruction -- with one bit per variable (the
+ * exponent is positive) it rejected almost nothing in a dense system.  Past
+ * 64 variables each variable gets one bit, shared modulo 64, which is still a
+ * necessary condition.  The first bit of each variable (exponent >= 1) is in
+ * onebits: two monomials are coprime when their masks share none of those. */
+static const ulong gbm_thresholds[8] = {1, 2, 3, 4, 6, 8, 12, 16};
+static inline ulong gbm_mask(const GbMons* M, const ulong* e) {
+    ulong m = 0;
+    slong nv = M->nv;
+    if (M->mbits == 1) {
+        for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v % FLINT_BITS);
+        return m;
+    }
+    for (slong v = 0; v < nv; v++) {
+        ulong x = e[v];
+        for (int k = 0; k < M->mbits && x >= gbm_thresholds[k]; k++)
+            m |= UWORD(1) << (v * M->mbits + k);
+    }
+    return m;
+}
+
+/* The hash of an exponent vector: linear, so the hash of a product is the sum
+ * of the hashes (gbm_mul_h) -- a row's monomials hash with one addition each. */
+static inline ulong gbm_hash(const GbMons* M, const ulong* e) {
+    ulong h = 0;
+    for (slong v = 0; v < M->nv; v++) h += e[v] * M->rv[v];
+    return h;
+}
+/* The table slot of a hash (the linear hash's low bits are mixed first). */
+static inline ulong gbm_slot(const GbMons* M, ulong h) {
+    return ((h ^ (h >> 31)) * UWORD(0x9E3779B97F4A7C15)) >> (FLINT_BITS - M->tlg);
 }
 
 static inline void gbm_init(GbMons* M, slong nv, int ord) {
     memset(M, 0, sizeof *M);
     M->nv = nv; M->ord = ord;
-    M->tcap = 1024;
+    M->tlg = 10; M->tcap = WORD(1) << M->tlg;
     M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
+    M->rv = flint_malloc((size_t)(nv ? nv : 1) * sizeof(ulong));
+    ulong z = UWORD(0x243F6A8885A308D3);            /* splitmix64: fixed, reproducible */
+    for (slong v = 0; v < nv; v++) {
+        z += UWORD(0x9E3779B97F4A7C15);
+        ulong x = z;
+        x = (x ^ (x >> 30)) * UWORD(0xBF58476D1CE4E5B9);
+        x = (x ^ (x >> 27)) * UWORD(0x94D049BB133111EB);
+        M->rv[v] = (x ^ (x >> 31)) | 1;
+    }
+    if (nv > FLINT_BITS || nv < 1) { M->mbits = 1; M->onebits = ~UWORD(0); }
+    else {
+        slong b = FLINT_BITS / nv;
+        M->mbits = (int)(b > 8 ? 8 : b);
+        for (slong v = 0; v < nv; v++) M->onebits |= UWORD(1) << (v * M->mbits);
+    }
 }
 static inline void gbm_clear(GbMons* M) {
     flint_free(M->ex); flint_free(M->deg); flint_free(M->mask); flint_free(M->hash); flint_free(M->tab);
+    flint_free(M->rv);
 }
 
-static inline ulong gbm_mask(const ulong* e, slong nv) {
-    ulong m = 0;
-    for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v % FLINT_BITS);
-    return m;
-}
-
-/* The id of exponent vector e, inserted when new. */
-static inline slong gbm_id(GbMons* M, const ulong* e) {
+/* The id of exponent vector e whose hash is h, inserted when new. */
+static inline slong gbm_id_h(GbMons* M, const ulong* e, ulong h) {
     slong nv = M->nv;
-    ulong h = gbm_hash(e, nv);
-    ulong at = h & (ulong)(M->tcap - 1);
+    ulong at = gbm_slot(M, h);
     while (M->tab[at]) {
         slong k = M->tab[at] - 1;
-        if (M->hash[k] == h && memcmp(M->ex + k * nv, e, (size_t)nv * sizeof(ulong)) == 0) return k;
+        if (M->hash[k] == h) {
+            const ulong* ek = M->ex + k * nv;
+            slong v = 0;
+            while (v < nv && ek[v] == e[v]) v++;
+            if (v == nv) return k;
+        }
         at = (at + 1) & (ulong)(M->tcap - 1);
     }
     if (M->n == M->cap) {
@@ -75,14 +122,14 @@ static inline slong gbm_id(GbMons* M, const ulong* e) {
     memcpy(M->ex + k * nv, e, (size_t)nv * sizeof(ulong));
     ulong d = 0;
     for (slong v = 0; v < nv; v++) d += e[v];
-    M->deg[k] = d; M->mask[k] = gbm_mask(e, nv); M->hash[k] = h;
+    M->deg[k] = d; M->mask[k] = gbm_mask(M, e); M->hash[k] = h;
     M->tab[at] = k + 1;
     if (2 * M->n > M->tcap) {                         /* rehash */
         flint_free(M->tab);
-        M->tcap *= 2;
+        M->tlg++; M->tcap *= 2;
         M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
         for (slong i = 0; i < M->n; i++) {
-            ulong a = M->hash[i] & (ulong)(M->tcap - 1);
+            ulong a = gbm_slot(M, M->hash[i]);
             while (M->tab[a]) a = (a + 1) & (ulong)(M->tcap - 1);
             M->tab[a] = i + 1;
         }
@@ -90,11 +137,22 @@ static inline slong gbm_id(GbMons* M, const ulong* e) {
     return k;
 }
 
-/* The id of the product of monomials a (an id) and the exponent vector u. */
-static inline slong gbm_mul(GbMons* M, slong a, const ulong* u, ulong* tmp) {
+/* The id of exponent vector e, inserted when new. */
+static inline slong gbm_id(GbMons* M, const ulong* e) {
+    return gbm_id_h(M, e, gbm_hash(M, e));
+}
+
+/* The id of the product of monomial a (an id) and the exponent vector u whose
+ * hash is hu (gbm_hash): the hash is one addition. */
+static inline slong gbm_mul_h(GbMons* M, slong a, const ulong* u, ulong hu, ulong* tmp) {
     const ulong* ea = M->ex + a * M->nv;
     for (slong v = 0; v < M->nv; v++) tmp[v] = ea[v] + u[v];
-    return gbm_id(M, tmp);
+    return gbm_id_h(M, tmp, M->hash[a] + hu);
+}
+
+/* The id of the product of monomials a (an id) and the exponent vector u. */
+static inline slong gbm_mul(GbMons* M, slong a, const ulong* u, ulong* tmp) {
+    return gbm_mul_h(M, a, u, gbm_hash(M, u), tmp);
 }
 
 /* < 0 when monomial a is the larger (FLINT's descending term order). */

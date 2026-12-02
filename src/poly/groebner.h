@@ -279,6 +279,8 @@ GBPoly* gb_from_expr(struct Expr* e, struct Expr** vars, int n_vars,
  * Coefficients become Integer/BigInt/Rational as appropriate.  The
  * caller owns the returned Expr*. */
 struct Expr* gb_to_expr(const GBPoly* p, struct Expr** vars);
+/* A rational as an expression: Integer/BigInt, or Rational[n, d] (normalised). */
+struct Expr* gb_mpq_to_expr(const mpq_t q);
 
 /* Convert a GBPoly to Expr form for the InexactNumbers coefficient
  * domain: the polynomial is made monic and every coefficient is rendered
