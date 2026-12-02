@@ -206,13 +206,27 @@ static Expr* split_power(const Expr* b, const Expr* p, ExpSplitTab* t, bool all)
     return r;
 }
 
-/* A construct that BINDS a variable (Integrate[f, x], Sum[f, {k, ..}],
- * Function[x, ..], Module[{..}, ..], ...).  Its subtree is left whole: a
- * generator abstracted inside it hides the bound variable, and the construct,
- * re-evaluated, reads that kernel as a constant -- Simplify[Integrate[c
- * ArcTan[x]^n, x]] went through FactorList's split as Integrate[c g0, x] and
- * came back c x ArcTan[x]^n, a wrong answer. */
-static bool binds_variable(const Expr* e) {
+/* Constructs that BIND variables (Integrate[f, x], Sum[f, {k, ..}],
+ * Function[x, ..], Module[{..}, ..], ...).  A generator abstracted inside one
+ * must not mention a variable it binds: it would hide that variable, and the
+ * construct, re-evaluated, reads the kernel as a constant --
+ * Simplify[Integrate[c ArcTan[x]^n, x]] went through FactorList's split as
+ * Integrate[c g0, x] and came back c x ArcTan[x]^n, a wrong answer (v0.6957).
+ * A kernel FREE of the bound variables is abstracted as anywhere else: E^x in
+ * the body of RootSum[# + E^x &, ...] (v0.6957 had left every binder whole,
+ * which lost ten RootSum zeros of benchmark 267).
+ *
+ * BoundFrame: one binder's bound symbols, as the expressions that spell them
+ * (an iterator {k, 1, n}, a variable x, a list {x, y}); slot marks a pure
+ * Function without parameters (#, #1 are bound).  Frames live on the C stack. */
+typedef struct BoundFrame {
+    const Expr* const* vars;
+    size_t nvars;
+    bool slot;
+    const struct BoundFrame* up;
+} BoundFrame;
+
+static bool binder_head(const Expr* e) {
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
     static const char* names[] = { "Integrate", "NIntegrate", "Sum", "NSum", "Product", "NProduct",
         "D", "Dt", "Limit", "Series", "Function", "Module", "With", "Block", "Table", "Do",
@@ -222,18 +236,67 @@ static bool binds_variable(const Expr* e) {
     return false;
 }
 
+/* The frame of binder e (fr filled; e borrowed): Function[body] binds the
+ * slots, Function[x, body] its parameter(s); Module/With/Block their local
+ * list; every other binder the symbols of its arguments after the first. */
+static void binder_frame(const Expr* e, const BoundFrame* up, BoundFrame* fr) {
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    fr->up = up; fr->slot = false; fr->vars = NULL; fr->nvars = 0;
+    if (h == intern_symbol("Function")) {
+        if (n == 1) fr->slot = true;
+        else { fr->vars = (const Expr* const*)e->data.function.args; fr->nvars = 1; }
+    } else if (h == intern_symbol("Module") || h == intern_symbol("With") || h == intern_symbol("Block")) {
+        if (n >= 1) { fr->vars = (const Expr* const*)e->data.function.args; fr->nvars = 1; }
+    } else if (n >= 2) {
+        fr->vars = (const Expr* const*)e->data.function.args + 1;
+        fr->nvars = n - 1;
+    }
+}
+
+static bool mentions_symbol(const Expr* e, const char* name) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (mentions_symbol(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_symbol(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* Does p mention any symbol of vars (walked), or a Slot? */
+static bool mentions_any_of(const Expr* p, const Expr* vars) {
+    if (vars->type == EXPR_SYMBOL) return mentions_symbol(p, vars->data.symbol.name);
+    if (vars->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < vars->data.function.arg_count; i++)
+        if (mentions_any_of(p, vars->data.function.args[i])) return true;
+    return mentions_any_of(p, vars->data.function.head);
+}
+
+/* The power p mentions a variable bound by an enclosing construct. */
+static bool mentions_bound(const Expr* p, const BoundFrame* bf) {
+    for (; bf; bf = bf->up) {
+        if (bf->slot && (mentions_symbol(p, intern_symbol("Slot"))
+                         || mentions_symbol(p, intern_symbol("SlotSequence")))) return true;
+        for (size_t i = 0; i < bf->nvars; i++)
+            if (mentions_any_of(p, bf->vars[i])) return true;
+    }
+    return false;
+}
+
 /* numeric_only: split only powers whose base is a number (b^t with b in Q),
  * leaving x^t whole for the caller's own power rules. */
-static Expr* abstract_rec(const Expr* e, ExpSplitTab* t, bool numeric_only) {
+static Expr* abstract_rec_b(const Expr* e, ExpSplitTab* t, bool numeric_only, const BoundFrame* bf) {
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
-    if (binds_variable(e)) return expr_copy((Expr*)e);
+    BoundFrame fr;
+    if (binder_head(e)) { binder_frame(e, bf, &fr); bf = &fr; }
     size_t n = e->data.function.arg_count;
     Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
-    for (size_t i = 0; i < n; i++) a[i] = abstract_rec(e->data.function.args[i], t, numeric_only);
+    for (size_t i = 0; i < n; i++) a[i] = abstract_rec_b(e->data.function.args[i], t, numeric_only, bf);
     Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
     free(a);
     if (is_head(r, SYM_Power) && r->data.function.arg_count == 2 &&
-        (!numeric_only || expr_is_numeric_like(r->data.function.args[0]))) {
+        (!numeric_only || expr_is_numeric_like(r->data.function.args[0])) &&
+        !mentions_bound(r, bf)) {
         const Expr* p = r->data.function.args[1];
         if (!expr_is_numeric_like(p)) {
             Expr* s = split_power(r->data.function.args[0], p, t, true);
@@ -241,6 +304,10 @@ static Expr* abstract_rec(const Expr* e, ExpSplitTab* t, bool numeric_only) {
         }
     }
     return r;
+}
+
+static Expr* abstract_rec(const Expr* e, ExpSplitTab* t, bool numeric_only) {
+    return abstract_rec_b(e, t, numeric_only, NULL);
 }
 
 /* The nesting level of a generator symbol name -- ExpSplit`g<i> is level 1,
@@ -277,11 +344,14 @@ static void choose_level(ExpSplitTab* t, const Expr* e) {
     if (t->n == 0) t->level = 1 + max_generator_level(e);
 }
 
-static bool has_splittable(const Expr* e, bool numeric_only) {
-    if (e->type != EXPR_FUNCTION || binds_variable(e)) return false;
+static bool has_splittable_b(const Expr* e, bool numeric_only, const BoundFrame* bf) {
+    if (e->type != EXPR_FUNCTION) return false;
+    BoundFrame fr;
+    if (binder_head(e)) { binder_frame(e, bf, &fr); bf = &fr; }
     if (is_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
         !expr_is_numeric_like(e->data.function.args[1]) &&
-        (!numeric_only || expr_is_numeric_like(e->data.function.args[0]))) {
+        (!numeric_only || expr_is_numeric_like(e->data.function.args[0])) &&
+        !mentions_bound(e, bf)) {
         ExpSplitTab t = {0};
         Expr* s = split_power(e->data.function.args[0], e->data.function.args[1], &t, false);
         bool yes = s != NULL;
@@ -290,8 +360,12 @@ static bool has_splittable(const Expr* e, bool numeric_only) {
         if (yes) return true;
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (has_splittable(e->data.function.args[i], numeric_only)) return true;
+        if (has_splittable_b(e->data.function.args[i], numeric_only, bf)) return true;
     return false;
+}
+
+static bool has_splittable(const Expr* e, bool numeric_only) {
+    return has_splittable_b(e, numeric_only, NULL);
 }
 
 static Expr* abstract_top(const Expr* e, ExpSplitTab* t, bool numeric_only) {

@@ -255,9 +255,9 @@ Known leads:
   high-degree rational functions in Tan.
 - **The TogetherExtension sink** on nested constants is largely gone with the classes it
   sat in (TIMEOUT:Log+R2+cnest 144 -> 18); what is left of it is in the genus-1 lead.
-- **Ten RootSum answers** over `E^(x^2)` lost their zeros at v0.6957 (binding constructs
-  stay whole in the exponent splitter, so the RootSum body is no longer split); they need a
-  RootSum-aware route, not the old split.
+- **The RootSum answers over `E^(x^2)`** lost at v0.6957 are back (v0.6966): the exponent
+  splitter now abstracts a kernel inside a binder when it is free of the bound variables
+  (138 / 138 of that family proved zero).
 - **Integrate test flakes under load** seen while measuring: `integrate_goursat_tests` and
   `integrate_gr132_1_tests` run at the edge of their deadlines (both pass and fail on
   origin/main alone depending on load); `integrate_symmetry_tests` reports an 8-byte leak

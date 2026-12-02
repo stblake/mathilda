@@ -80,6 +80,13 @@ static void test_binding_constructs_left_whole(void) {
     assert_eval_eq("Simplify[Integrate[ArcTan[x]^n/a, x]]", "Integrate[ArcTan[x]^n/a, x]", 0);
     assert_eval_eq("Simplify[-Integrate[(c ArcTan[l x]^n)/a, x]]", "-Integrate[(c ArcTan[l x]^n)/a, x]", 0);
     assert_eval_eq("FactorList[Integrate[c Sin[x]^n, x]]", "{{1, 1}, {Integrate[c Sin[x]^n, x], 1}}", 0);
+    /* a kernel FREE of the bound variables is still split inside the binder:
+     * E^(x^2) in the RootSum body of benchmark 267 case a0e1e9660c128cf8 (a
+     * zero lost when v0.6957 left every binder whole) */
+    assert_eval_eq("Simplify[D[(2/Sqrt[1 + E^(2*x^2)] + RootSum[16/5 - (8*#1^2)/5 + #1^4 &, Log[(88*Sqrt[1 + (E^x^2)^2] - 36*#1 + 44*E^x^2*#1 - 30*Sqrt[1 + (E^x^2)^2]*#1^2 + 35*#1^3 - 15*E^x^2*#1^3)/(32*E^x^2)]*#1 &]/2)/2, x] - ((2*E^x^2*(2 + E^x^2)*x)/((1 + E^(2*x^2))^(3/2)*(1 + 2*E^x^2 + 2*E^(2*x^2))))]", "0", 0);
+    /* a kernel that mentions the bound variable is not: the slot, the
+     * integration variable */
+    assert_eval_eq("Simplify[Integrate[c ArcTan[x]^n, x] - c x ArcTan[x]^n] === 0", "False", 0);
     /* outside a binding construct the split still works */
     assert_eval_eq("Simplify[2^x 3^x - 6^x]", "0", 0);
     assert_eval_eq("Together[2^n + 2^(n + 1)]", "3 2^n", 0);
