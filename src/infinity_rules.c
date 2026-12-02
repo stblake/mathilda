@@ -596,6 +596,7 @@ static bool pole_args_ok(const Expr* call) {
 }
 
 static int g_pole_depth = 0;
+int* infinity_pole_depth_counter(void) { return &g_pole_depth; }
 
 Expr* numeric_pole_value(const Expr* call) {
     if (!call || call->type != EXPR_FUNCTION || g_pole_depth > 0) return NULL;

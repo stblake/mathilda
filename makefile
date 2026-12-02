@@ -1082,6 +1082,15 @@ check-packed-aware:
 check-messages:
 	python3 tools/check_message_routing.py
 
+# `make check-tc-unwind` -- is every nesting counter (a static int the module both
+# raises and lowers: a recursion depth, a re-entry guard, a mode bracket)
+# registered with tc_register_unwind_counter? A TimeConstrained timeout leaves its
+# body by siglongjmp, skipping every decrement in between, and an unregistered
+# counter stays raised for the rest of the session (batch-order dependence).
+# Assert-empty, with EXEMPT/TC_SELF lists (tools/check_tc_unwind_counters.py).
+check-tc-unwind:
+	python3 tools/check_tc_unwind_counters.py
+
 # `make check-bronstein-coverage` -- every routine of the Bronstein campaign
 # (each ::usage in src/internal/bronstein/*.m, the Trager Fn-field routines and
 # the new C builtins) is called by a unit suite; assert-empty with an EXEMPT
@@ -1420,7 +1429,7 @@ print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
 .PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
-        check-messages check-corpus-indvar \
+        check-messages check-tc-unwind check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \
         check-fastpath-sweep check-menu-ids check-pipe-protocol bench-gap bench-integrate-rational bench-integrate-rational-grid check-diophantine-heldout print-cc print-flags print-libs

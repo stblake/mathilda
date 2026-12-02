@@ -44,6 +44,7 @@
  */
 
 #include "integrate_jeffrey.h"
+#include "core.h"           /* tc_register_unwind_counter */
 
 #include "expr.h"
 #include "eval.h"
@@ -770,6 +771,8 @@ Expr* builtin_integrate_jeffrey(Expr* res) {
 }
 
 void integrate_jeffrey_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&wj_depth);
     symtab_add_builtin("Integrate`Weierstrass", builtin_integrate_jeffrey);
     symtab_get_def("Integrate`Weierstrass")->attributes |=
         ATTR_PROTECTED;

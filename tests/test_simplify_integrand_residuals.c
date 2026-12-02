@@ -439,6 +439,9 @@ void test_inner_radical_rationalised_soundness(void) {
 #include "trig_canon.h"
 #include "match.h"
 #include "simp/simp_log.h"
+#include "poly/ratfun.h"        /* ratfun_kernels_counter, ratfun_force_factored_counter */
+#include "times.h"             /* times_radical_fusion_probe_counter, times_fast_off_counter */
+#include "infinity_rules.h"    /* infinity_pole_depth_counter */
 #define TC_POLLUTER_F \
     "((((((Sinh[(x)+(1)])^(3))+(((((3)*(Cosh[(x)+(1)]))+(((((((((-(1))))*(x))+(((-(1))))))*(S" \
     "inh[1]))+(((((((-(1))))*(x))+(((-(1))))))*(Cosh[1]))))))*((Sinh[(x)+(1)])^(2))))+((((((3" \
@@ -465,6 +468,14 @@ void test_timeout_leaves_no_state(void) {
         ASSERT(*match_recursion_depth_counter() == 0);
         ASSERT(*eval_trace_suppress_counter() == 0);
         ASSERT(*simp_log_depth_counter() == 0);
+        /* v0.6959 (make check-tc-unwind): the ratfun engine's mode counters -- one left
+         * raised admits trig kernels as atoms in every later Together -- and the Times
+         * probes. */
+        ASSERT(*ratfun_kernels_counter() == 0);
+        ASSERT(*ratfun_force_factored_counter() == 0);
+        ASSERT(*times_radical_fusion_probe_counter() == 0);
+        ASSERT(*times_fast_off_counter() == 0);
+        ASSERT(*infinity_pole_depth_counter() == 0);
         assert_eval_eq("Cos[x] Sec[x]", "1", 0);
         assert_eval_eq("Expand[Sec[x] (x Cos[x] + Sin[x])]", "x + Tan[x]", 0);
         assert_simplifies_to_zero("Log[Sec[x]*(x*Cos[x] + Sin[x])] - Log[x + Tan[x]]");

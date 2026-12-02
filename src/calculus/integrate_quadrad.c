@@ -41,6 +41,7 @@
  */
 
 #include "integrate_quadrad.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
@@ -939,6 +940,8 @@ Expr* builtin_integrate_quadrad(Expr* res) {
 }
 
 void integrate_quadrad_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&qr_depth);
     symtab_add_builtin("Integrate`QuadraticRadicals", builtin_integrate_quadrad);
     symtab_get_def("Integrate`QuadraticRadicals")->attributes |=
         ATTR_PROTECTED;

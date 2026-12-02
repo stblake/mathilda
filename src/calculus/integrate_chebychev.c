@@ -757,6 +757,8 @@ Expr* builtin_integrate_chebychev(Expr* res) {
 }
 
 void integrate_chebychev_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&ch_depth);
     tc_register_unwind_counter(&ch_named_depth);
     symtab_add_builtin("Integrate`ChebychevAlgebraic", builtin_integrate_chebychev);
     symtab_get_def("Integrate`ChebychevAlgebraic")->attributes |=

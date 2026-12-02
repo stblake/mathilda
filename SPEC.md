@@ -416,6 +416,7 @@ valgrind --leak-check=full ./Mathilda
 
 make check-c99               # portability gate; see §10
 make check-messages          # does every diagnostic support Quiet[] and Check[]?
+make check-tc-unwind         # is every nesting counter restored after a TimeConstrained timeout?
 make check-packed-aware      # does every head with a buffer path opt in?
 make check-array-exactness   # does any head return a two-headed array?
 make check-nd-surfaces       # do the packed and NDArray surfaces agree?

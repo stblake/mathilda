@@ -31,4 +31,7 @@
 
 Expr* integrate_linarg_try(Expr* f, Expr* x);
 
+/* The recursion depth, for tc_register_unwind_counter (integrate_init). */
+int* integrate_linarg_depth_counter(void);
+
 #endif /* INTEGRATE_LINARG_H */

@@ -72,6 +72,7 @@
  */
 
 #include "sum_internal.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "sum.h"
 #include "symtab.h"
 #include "eval.h"
@@ -905,6 +906,8 @@ Expr* builtin_sum_periodic(Expr* res) {
 }
 
 void sum_periodic_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_pd_depth);
     symtab_add_builtin("Sum`Periodic", builtin_sum_periodic);
     symtab_get_def("Sum`Periodic")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Sum`Periodic",

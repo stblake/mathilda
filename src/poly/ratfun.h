@@ -73,4 +73,10 @@ int ratfun_modulus_option(const Expr* res, const char* head, mpz_t p, Expr** str
 Expr* ratfun_polynomial_gcd(Expr* const* a, size_t n, uint64_t p);
 Expr* ratfun_polynomial_lcm(Expr* const* a, size_t n, uint64_t p);
 
+/* The engine's mode counters (trig/derivative kernels admitted as atoms; the
+ * factored output form), for tc_register_unwind_counter (rat_init): a timeout
+ * inside a bracketed call would leave the mode on for the session. */
+int* ratfun_kernels_counter(void);
+int* ratfun_force_factored_counter(void);
+
 #endif /* MATHILDA_RATFUN_H */

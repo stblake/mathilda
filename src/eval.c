@@ -1221,6 +1221,8 @@ static void eval_init_sysflags(void) {
  * Must be called after symtab_init().
  */
 void eval_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_eval_dep_depth);
     eval_init_sysflags();
 
     Expr* sym = expr_new_symbol(SYM_DollarRecursionLimit);

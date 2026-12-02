@@ -37,6 +37,7 @@
  */
 
 #include "integrate_unknown.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "modular.h"           /* mth_scratch_symbol */
 
 #include "expr.h"
@@ -778,6 +779,8 @@ Expr* builtin_integrate_unknown(Expr* res) {
 }
 
 void integrate_unknown_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&iu_depth);
     symtab_add_builtin("Integrate`Undefined", builtin_integrate_unknown);
     symtab_get_def("Integrate`Undefined")->attributes |=
         ATTR_PROTECTED;

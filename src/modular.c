@@ -110,7 +110,11 @@ static void module_number_peek(void) {
     module_number_sync();
 }
 
+static int blk_unwinding;   /* defined with the Block graveyard below */
+
 void modular_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&blk_unwinding);
     symsum_init();   /* the scoping walkers' binder summaries (symsum.h) */
     symtab_add_builtin("Module", builtin_module);
     symtab_add_builtin("Block", builtin_block);

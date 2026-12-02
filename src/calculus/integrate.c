@@ -5693,6 +5693,11 @@ static Expr* builtin_integrate_body(Expr* res) {
 }
 
 void integrate_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&exp_rewrite_depth);
+    tc_register_unwind_counter(&gr_depth);
+    tc_register_unwind_counter(&lin_whole_depth);
+    tc_register_unwind_counter(integrate_linarg_depth_counter());
     symtab_add_builtin("Integrate", builtin_integrate);
     /* A TimeConstrained timeout that siglongjmps out of a definite integral
      * must not leave the definite depth raised, or every later Integrate::nonelem

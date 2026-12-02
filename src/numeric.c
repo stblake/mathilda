@@ -5688,6 +5688,10 @@ Expr* builtin_machinenumberq(Expr* res) {
  *  Registration
  * ---------------------------------------------------------------------- */
 void numeric_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_n_value_depth);
+    tc_register_unwind_counter(&g_n_held_depth);
+    tc_register_unwind_counter(&g_numeric_unfl_defer);
     tc_register_unwind_counter(&g_nmemo_depth);   /* see NMemo */
 #ifdef USE_MPFR
     expr_set_mpfr_prec_clamp(numeric_mpfr_prec_clamp);   /* $Min/$MaxPrecision */

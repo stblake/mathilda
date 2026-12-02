@@ -12,6 +12,7 @@
  */
 
 #include "interval.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -1517,6 +1518,8 @@ Expr* builtin_intervalmemberq(Expr* res) {
  * ------------------------------------------------------------------------- */
 
 void interval_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_iv_certify_active);
     symtab_add_builtin("Interval", builtin_interval);
     SymbolDef* def = symtab_get_def("Interval");
     if (def) def->attributes |= ATTR_PROTECTED;

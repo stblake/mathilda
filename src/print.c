@@ -2549,6 +2549,7 @@ void mth_print_mark(MthPrintMark* m) {
     m->output_form = g_print_output_form;
     m->apply_formats = g_apply_formats;
     m->fullform_depth = g_fullform_depth;
+    m->held_pattern_depth = g_held_pattern_depth;
 }
 
 void mth_print_unwind(const MthPrintMark* m) {
@@ -2569,6 +2570,7 @@ void mth_print_unwind(const MthPrintMark* m) {
     g_print_output_form = m->output_form;
     g_apply_formats = m->apply_formats;
     g_fullform_depth = m->fullform_depth;
+    g_held_pattern_depth = m->held_pattern_depth;
 }
 
 /* expr_to_string with display rules (Format) applied: what the front end shows

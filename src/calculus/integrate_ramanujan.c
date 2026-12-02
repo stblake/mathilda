@@ -42,6 +42,7 @@
  */
 
 #include "hypergeopfq.h"   /* hyper_named_to_pfq */
+#include "core.h"           /* tc_register_unwind_counter */
 #include "integrate_ramanujan.h"
 #include "integrate_converge.h"
 #include "expr.h"
@@ -3128,6 +3129,8 @@ Expr* builtin_integrate_ratlogpow(Expr* res) {
 }
 
 void integrate_ramanujan_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_mellin_ibp_depth);
     symtab_add_builtin("Integrate`SinPowerMonomial", builtin_integrate_sinpowmono);
     symtab_get_def("Integrate`SinPowerMonomial")->attributes |=
         ATTR_PROTECTED;

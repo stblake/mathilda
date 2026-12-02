@@ -37,6 +37,7 @@
  */
 
 #include "integrate_linrad.h"
+#include "core.h"           /* tc_register_unwind_counter */
 
 #include "expr.h"
 #include "eval.h"
@@ -302,6 +303,8 @@ Expr* builtin_integrate_linrad(Expr* res) {
 }
 
 void integrate_linrad_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&lr_depth);
     symtab_add_builtin("Integrate`LinearRadicals", builtin_integrate_linrad);
     symtab_get_def("Integrate`LinearRadicals")->attributes |=
         ATTR_PROTECTED;

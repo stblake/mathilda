@@ -11,6 +11,7 @@
  */
 
 #include "solverad.h"
+#include "core.h"           /* tc_register_unwind_counter */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -1172,6 +1173,8 @@ Expr* builtin_solve_radicals_equality(Expr* res) {
 }
 
 void solverad_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_isolate_depth);
     symtab_add_builtin("Solve`SolveRadicalsEquality",
                        builtin_solve_radicals_equality);
     SymbolDef* def = symtab_get_def("Solve`SolveRadicalsEquality");

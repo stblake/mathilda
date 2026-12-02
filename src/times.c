@@ -564,6 +564,7 @@ static Expr* algnum_times_combine(Expr** args, size_t n) {
 /* >0 while the radical-fusion pass probes whether a fused Power would split
  * back apart (see there). Single-threaded like the evaluator itself. */
 static int g_radical_fusion_probe = 0;
+int* times_radical_fusion_probe_counter(void) { return &g_radical_fusion_probe; }
 
 /* ---- O3: a power of a product splits off its positive numeric factors ----
  *
@@ -1507,6 +1508,7 @@ static bool times_factor_may_be_infinite(Expr* e) {
 }
 
 static int g_times_fast_off = 0;   /* differential self-check: run the full path */
+int* times_fast_off_counter(void) { return &g_times_fast_off; }
 
 /* Product of machine-integer coefficients and DISTINCT opaque factors -- every
  * term of a polynomial in kernels such as the issue #112 Dirac trace's

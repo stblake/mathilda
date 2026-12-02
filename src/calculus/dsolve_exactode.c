@@ -42,6 +42,7 @@
  * DSolve`Exact.  Integrating-factor (adjoint) exactness is future work.
  */
 #include "dsolve_common.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -458,6 +459,8 @@ static Expr* builtin_dsolve_exact_ode(Expr* res) {
 }
 
 void dsolve_exactode_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&ds_exfic_nest);
     symtab_add_builtin("DSolve`ExactODE", builtin_dsolve_exact_ode);
     symtab_get_def("DSolve`ExactODE")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("DSolve`ExactODE",

@@ -58,4 +58,7 @@ Expr* builtin_directedinfinity(Expr* res);
  * infinite there. Borrows `call`. */
 Expr* numeric_pole_value(const Expr* call);
 
+/* numeric_pole_value's re-entry guard, for tc_register_unwind_counter. */
+int* infinity_pole_depth_counter(void);
+
 #endif

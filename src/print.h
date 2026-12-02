@@ -33,6 +33,7 @@ typedef struct {
     bool  output_form;
     bool  apply_formats;
     int   fullform_depth;
+    int   held_pattern_depth;
 } MthPrintMark;
 void mth_print_mark(MthPrintMark* m);
 void mth_print_unwind(const MthPrintMark* m);

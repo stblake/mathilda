@@ -3607,4 +3607,6 @@ void rat_init(void) {
     tc_register_unwind_counter(&rat_gaussian_field_active);   /* FLINT-only pass */
 #endif
     tc_register_unwind_counter(&cancel_recursive_inside_gcd);
+    tc_register_unwind_counter(ratfun_kernels_counter());
+    tc_register_unwind_counter(ratfun_force_factored_counter());
 }

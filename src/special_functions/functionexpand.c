@@ -49,6 +49,7 @@
  */
 
 #include "functionexpand.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "polygamma.h"   /* polygamma_gauss_digamma */
 #include "meijer_g.h"
 #include "hypergeopfq.h"     /* hyper_named_to_pfq */
@@ -1336,6 +1337,8 @@ Expr* fe_reduce_definite_result(Expr* r, const Expr* assumptions) {
 }
 
 void functionexpand_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&fe_li2_depth);
     symtab_add_builtin("FunctionExpand", builtin_function_expand);
     symtab_get_def("FunctionExpand")->attributes |= ATTR_PROTECTED;
 }

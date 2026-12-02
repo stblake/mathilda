@@ -172,6 +172,7 @@ static int rf_add_atom(RfCtx* C, const Expr* e) {
  *    by evaluation (Sin^-1 -> Csc, Sin/Cos -> Tan); rf_to_expr declines such
  *    a result (rf_trig_den), so the answer is always the engine's own form. */
 static int g_rf_kernels = 0;
+int* ratfun_kernels_counter(void) { return &g_rf_kernels; }
 
 static int rf_has_fresh_symbol(const Expr* e) {
     if (e->type == EXPR_SYMBOL)
@@ -319,6 +320,7 @@ static void rf_ctx_clear(RfCtx* C) {
  * MATHILDA_TOGETHER_FORM=expanded (or =factored) forces one form everywhere. */
 /* >0 while ratfun_together_factored runs: the factored form on request. */
 static int g_rf_force_factored = 0;
+int* ratfun_force_factored_counter(void) { return &g_rf_force_factored; }
 
 static int rf_factored_form(void) {
     if (g_rf_force_factored > 0) return 1;

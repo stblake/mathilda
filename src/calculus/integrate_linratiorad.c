@@ -46,6 +46,7 @@
  */
 
 #include "integrate_linratiorad.h"
+#include "core.h"           /* tc_register_unwind_counter */
 
 #include "expr.h"
 #include "eval.h"
@@ -389,6 +390,8 @@ Expr* builtin_integrate_linratiorad(Expr* res) {
 }
 
 void integrate_linratiorad_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&lrr_depth);
     symtab_add_builtin("Integrate`LinearRatioRadicals", builtin_integrate_linratiorad);
     symtab_get_def("Integrate`LinearRatioRadicals")->attributes |=
         ATTR_PROTECTED;

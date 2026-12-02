@@ -162,6 +162,7 @@ static void reset_node_payload(SymbolDef* d) {
  * falling back to strcmp only for fresh string literals. */
 /* Depth of intern_system_scope_push (see sym_intern.h). */
 static int g_system_scope = 0;
+int* intern_system_scope_counter(void) { return &g_system_scope; }
 
 void intern_system_scope_push(void) { g_system_scope++; }
 void intern_system_scope_pop(void)  { if (g_system_scope > 0) g_system_scope--; }

@@ -6908,6 +6908,7 @@ static void register_limit_method(const char* sym, Expr* (*fn)(Expr*),
 /* Registration                                                            */
 /* ---------------------------------------------------------------------- */
 void limit_init(void) {
+    gruntz_init();
     symtab_add_builtin("Limit", builtin_limit);
     symtab_add_builtin("Limit`Scoped", builtin_limit_scoped);
     symtab_get_def("Limit`Scoped")->attributes |= ATTR_HOLDALLCOMPLETE | ATTR_PROTECTED;

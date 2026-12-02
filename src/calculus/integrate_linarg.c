@@ -191,6 +191,7 @@ static Expr* subst_take(Expr* expr, Expr* lhs, Expr* rhs) {
 
 #define LINARG_MAX_DEPTH 8
 static int linarg_depth = 0;
+int* integrate_linarg_depth_counter(void) { return &linarg_depth; }
 
 Expr* integrate_linarg_try(Expr* f, Expr* x) {
     if (!f || !x || x->type != EXPR_SYMBOL) return NULL;

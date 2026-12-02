@@ -31,6 +31,7 @@
  * array would pay.
  */
 #include "linkedlist.h"
+#include "core.h"           /* tc_register_unwind_counter */
 
 #include "common.h"       /* head_is, builtin_arg_error */
 #include "eval.h"         /* eval_clock_tick */
@@ -1290,6 +1291,9 @@ static Expr* builtin_ll_conversion_count(Expr* res) {
 }
 
 void linkedlist_init(void) {
+    /* nesting counters a TimeConstrained unwind must restore */
+    tc_register_unwind_counter(&g_undo_depth);
+    tc_register_unwind_counter(&g_undo_paused);
     symtab_add_builtin("Internal`LinkedListConversionCount", builtin_ll_conversion_count);
     symtab_get_def("Internal`LinkedListConversionCount")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Internal`LinkedListConversionCount",

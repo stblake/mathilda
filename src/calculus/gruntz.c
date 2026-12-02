@@ -24,6 +24,7 @@
  */
 
 #include "gruntz.h"
+#include "core.h"           /* tc_register_unwind_counter */
 #include "expr.h"
 #include "eval.h"
 #include "common.h"        /* head_is */
@@ -2065,4 +2066,6 @@ Expr* gruntz_limit(Expr* f, Expr* x, Expr* point, int dir, int depth) {
     return r;
 }
 
-void gruntz_init(void) { /* engine is reached via limit.c; nothing to register. */ }
+/* Called from limit_init. g_depth is the mrv recursion depth: a timeout
+ * unwinding out of a Limit skips its decrement, and nothing else resets it. */
+void gruntz_init(void) { tc_register_unwind_counter(&g_depth); }

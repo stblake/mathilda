@@ -159,6 +159,7 @@
 #include "part.h"
 #include "plus.h"
 #include "times.h"
+#include "infinity_rules.h"   /* infinity_pole_depth_counter */
 #include "power.h"
 #include "funcprog.h"
 #include "sowreap.h"
@@ -1551,6 +1552,10 @@ void core_init(void) {
     tc_register_unwind_counter(trig_canon_suppress_counter());
     tc_register_unwind_counter(match_recursion_depth_counter());
     tc_register_unwind_counter(eval_trace_suppress_counter());
+    tc_register_unwind_counter(times_radical_fusion_probe_counter());
+    tc_register_unwind_counter(times_fast_off_counter());
+    tc_register_unwind_counter(infinity_pole_depth_counter());
+    tc_register_unwind_counter(intern_system_scope_counter());
 }
 
 Expr* builtin_compoundexpression(Expr* res) {
@@ -6989,7 +6994,7 @@ static Expr* builtin_timeconstrained_remaining(Expr* res) {
  * rare leak is the unavoidable consequence of siglongjmp unwinding.  Marked
  * TC_NOINLINE so the isolation cannot be undone by the optimiser. */
 /* Registered nesting counters, restored across a timeout unwind (see core.h). */
-#define TC_MAX_UNWIND_COUNTERS 128   /* 64 were in use at v0.6914 */
+#define TC_MAX_UNWIND_COUNTERS 256   /* 64 in use at v0.6914, ~105 at v0.6965 (make check-tc-unwind) */
 static int* tc_unwind_counters[TC_MAX_UNWIND_COUNTERS];
 static int  tc_n_unwind_counters = 0;
 void tc_register_unwind_counter(int* counter) {
