@@ -360,6 +360,7 @@ include_directories(../src/compile)
 include_directories(../src/list)
 include_directories(../src/ml)
 include_directories(../src/linalg)
+include_directories(../src/alg_curves)
 include_directories(../src/numbertheory)
 include_directories(../src/numbertheory/factorinteger)
 include_directories(../src/bitwise)
@@ -443,6 +444,12 @@ set(COMMON_SRC
     ../src/comparisons.c
     ../src/numeric_order.c
     ../src/equal_tol.c
+    ../src/alg_curves/alg_curves.c
+    ../src/alg_curves/ac_util.c
+    ../src/alg_curves/ac_perm.c
+    ../src/alg_curves/ac_bpoly.c
+    ../src/alg_curves/ac_cache.c
+    ../src/alg_curves/ac_object.c
     ../src/sparse/sparse_core.c
     ../src/sparse/sparse_build.c
     ../src/sparse/sparse_thread.c
@@ -1492,6 +1499,11 @@ target_include_directories(regression_tests PRIVATE ../src)
 
 add_executable(comparisons_tests test_comparisons.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(comparisons_tests PRIVATE ../src)
+
+add_executable(alg_curves_object_tests test_alg_curves_object.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(alg_curves_object_tests m)
+target_include_directories(alg_curves_object_tests PRIVATE ../src ../src/alg_curves)
+add_test(NAME alg_curves_object_tests COMMAND alg_curves_object_tests)
 
 add_executable(graph_tests test_graph.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(graph_tests m)

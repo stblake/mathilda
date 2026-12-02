@@ -37,6 +37,7 @@ Each category lives in [`docs/spec/builtins/`](docs/spec/builtins/):
 | Number theory (`GCD`, `LCM`, `PowerMod`, `PrimeQ`, `FactorInteger`, `EulerPhi`, ...) | [`builtins/number-theory.md`](docs/spec/builtins/number-theory.md) |
 | Bitwise operations (`BitLength`, ...) | [`builtins/bitwise.md`](docs/spec/builtins/bitwise.md) |
 | Algebra (`Factor`, `Expand`, `Together`, `Apart`, `GroebnerBasis`, ...) | [`builtins/algebra.md`](docs/spec/builtins/algebra.md) |
+| Algebraic curves (`AlgebraicCurve`, `AlgebraicCurveGenus`, `PuiseuxSeries`, `IntegralBasis`, `PeriodMatrix`, ...) | [`builtins/algebraic-curves.md`](docs/spec/builtins/algebraic-curves.md) |
 | Solutions of equations (`Solve`, `SolveAlways`, `Root`, `ToRadicals`, `Eliminate`, ...) | [`builtins/solutions-of-equations.md`](docs/spec/builtins/solutions-of-equations.md) |
 | Comparisons (`Equal`, `Less`, `Greater`, `SameQ`, `Inequality`, ...) | [`builtins/comparisons.md`](docs/spec/builtins/comparisons.md) |
 | Calculus (`D`, `Integrate`, `Limit`, ...) | [`builtins/calculus.md`](docs/spec/builtins/calculus.md) |

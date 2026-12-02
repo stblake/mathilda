@@ -25,6 +25,7 @@
 #include "assoc.h"                  /* assoc_lookup_value — O(1) <|...|>[key] */
 #include "assoc_ops.h"              /* Listable threading over associations, Splice */
 #include "interp.h"
+#include "alg_curves/alg_curves.h"
 #include "interval.h"                /* interval_thread_call — Interval[...] threading */
 #include "compile/compiled_function.h"
 #include "predict.h"   /* src/ml -- fitted models as callables */
@@ -5127,6 +5128,17 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 if (applied) {
                     expr_free(res);
                     *changed = true; /* InterpolatingFunction evaluated */
+                    return applied;
+                }
+            } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
+                       head->data.function.head->data.symbol.name == SYM_AlgebraicCurve) {
+                /* 7e. AlgebraicCurve[f, vars]["Prop", opts...] -> the property
+                 * (src/alg_curves/).  NULL (unknown property, failed
+                 * computation) leaves the call intact. */
+                Expr* applied = ac_apply(head, res->data.function.args, res->data.function.arg_count);
+                if (applied) {
+                    expr_free(res);
+                    *changed = true; /* AlgebraicCurve property */
                     return applied;
                 }
             } else if (head->type == EXPR_FUNCTION && res->data.function.arg_count == 1 &&

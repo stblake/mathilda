@@ -1,3 +1,16 @@
+# Algebraic curves package, src/alg_curves/ (2026-12-03)
+
+Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/spec/builtins/algebraic-curves.md`.
+
+- [x] Step 0: ALG_CURVES_PLAN.md; 19 papers downloaded, 5 MANUAL (Hess 2002, Poteaux-Rybowicz 2012, Simon 2005, Tretkoff 1984, Sendra book)
+- [x] W0 v0.6975: AlgebraicCurve object, cache, property registry, ac_bpoly, ac_perm, AlgebraicCurveQ, HomogenizeCurve
+- [ ] W1: NewtonPolygon, PuiseuxSeries, AlgebraicCurveSingularities, AlgebraicCurveGenus (two routes)
+- [ ] W2: IntegralBasis, HolomorphicDifferentials, CurveDivisor, RiemannRochBasis, AlgebraicCurveIntersections
+- [ ] W3: AlgebraicCurveParametrization, AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
+- [ ] W4: MonodromyGroup, HomologyBasis, PeriodMatrix, SiegelReduce, SiegelTheta, AbelMap
+- [ ] W5: performance pass + benchmarks/<n>-alg-curves
+- [ ] Extension -> (curves over number fields)
+
 # Nested radicals in Integrate (2026-12-01)
 
 - [x] v0.6939 the pseudo-elliptic cascade gate examines the outermost radicals only

@@ -1348,6 +1348,32 @@ void sym_names_init(void);
 }
 #endif
 
+/* Algebraic-curves package (src/alg_curves/). */
+extern const char* SYM_AlgebraicCurve;
+extern const char* SYM_AlgebraicCurveQ;
+extern const char* SYM_HomogenizeCurve;
+extern const char* SYM_NewtonPolygon;
+extern const char* SYM_PuiseuxSeries;
+extern const char* SYM_AlgebraicCurveSingularities;
+extern const char* SYM_AlgebraicCurveGenus;
+extern const char* SYM_IntegralBasis;
+extern const char* SYM_HolomorphicDifferentials;
+extern const char* SYM_CurveDivisor;
+extern const char* SYM_RiemannRochBasis;
+extern const char* SYM_AlgebraicCurveIntersections;
+extern const char* SYM_AlgebraicCurveParametrization;
+extern const char* SYM_AlgebraicCurveImplicitization;
+extern const char* SYM_WeierstrassForm;
+extern const char* SYM_JInvariant;
+extern const char* SYM_HyperellipticCurveQ;
+extern const char* SYM_HyperellipticForm;
+extern const char* SYM_MonodromyGroup;
+extern const char* SYM_HomologyBasis;
+extern const char* SYM_PeriodMatrix;
+extern const char* SYM_SiegelReduce;
+extern const char* SYM_SiegelTheta;
+extern const char* SYM_AbelMap;
+
 /* Flag the Mathilda-only kernel names as Mathilda` (after intern_mark_all_system). */
 void sym_mark_mathilda_context(void);
 

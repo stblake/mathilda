@@ -1,0 +1,13 @@
+/*
+ * alg_curves.c
+ * ------------
+ * Registration hub of the algebraic-curves package (src/alg_curves/).  Each
+ * wave's module registers its properties (and their top-level heads) through
+ * ac_register_property; see ac_internal.h and ALG_CURVES_PLAN.md.
+ */
+#include "alg_curves.h"
+#include "ac_internal.h"
+
+void alg_curves_init(void) {
+    ac_object_register();
+}

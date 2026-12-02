@@ -1136,6 +1136,32 @@ const char* SYM_Backward            = NULL;
 const char* SYM_ForwardBackward     = NULL;
 const char* SYM_BackwardForward     = NULL;
 
+/* Algebraic-curves package (src/alg_curves/). */
+const char* SYM_AlgebraicCurve = NULL;
+const char* SYM_AlgebraicCurveQ = NULL;
+const char* SYM_HomogenizeCurve = NULL;
+const char* SYM_NewtonPolygon = NULL;
+const char* SYM_PuiseuxSeries = NULL;
+const char* SYM_AlgebraicCurveSingularities = NULL;
+const char* SYM_AlgebraicCurveGenus = NULL;
+const char* SYM_IntegralBasis = NULL;
+const char* SYM_HolomorphicDifferentials = NULL;
+const char* SYM_CurveDivisor = NULL;
+const char* SYM_RiemannRochBasis = NULL;
+const char* SYM_AlgebraicCurveIntersections = NULL;
+const char* SYM_AlgebraicCurveParametrization = NULL;
+const char* SYM_AlgebraicCurveImplicitization = NULL;
+const char* SYM_WeierstrassForm = NULL;
+const char* SYM_JInvariant = NULL;
+const char* SYM_HyperellipticCurveQ = NULL;
+const char* SYM_HyperellipticForm = NULL;
+const char* SYM_MonodromyGroup = NULL;
+const char* SYM_HomologyBasis = NULL;
+const char* SYM_PeriodMatrix = NULL;
+const char* SYM_SiegelReduce = NULL;
+const char* SYM_SiegelTheta = NULL;
+const char* SYM_AbelMap = NULL;
+
 /* Graph subsystem (src/graph/). */
 const char* SYM_Graph = NULL;
 const char* SYM_DirectedEdge = NULL;
@@ -2557,6 +2583,31 @@ void sym_names_init(void) {
     SYM_UniformDistribution        = intern_symbol("UniformDistribution");
     SYM_ExponentialDistribution    = intern_symbol("ExponentialDistribution");
     SYM_UpperCaseQ                 = intern_symbol("UpperCaseQ");
+    /* Algebraic-curves package (src/alg_curves/). */
+    SYM_AlgebraicCurve                 = intern_symbol("AlgebraicCurve");
+    SYM_AlgebraicCurveQ                = intern_symbol("AlgebraicCurveQ");
+    SYM_HomogenizeCurve                = intern_symbol("HomogenizeCurve");
+    SYM_NewtonPolygon                  = intern_symbol("NewtonPolygon");
+    SYM_PuiseuxSeries                  = intern_symbol("PuiseuxSeries");
+    SYM_AlgebraicCurveSingularities    = intern_symbol("AlgebraicCurveSingularities");
+    SYM_AlgebraicCurveGenus            = intern_symbol("AlgebraicCurveGenus");
+    SYM_IntegralBasis                  = intern_symbol("IntegralBasis");
+    SYM_HolomorphicDifferentials       = intern_symbol("HolomorphicDifferentials");
+    SYM_CurveDivisor                   = intern_symbol("CurveDivisor");
+    SYM_RiemannRochBasis               = intern_symbol("RiemannRochBasis");
+    SYM_AlgebraicCurveIntersections    = intern_symbol("AlgebraicCurveIntersections");
+    SYM_AlgebraicCurveParametrization  = intern_symbol("AlgebraicCurveParametrization");
+    SYM_AlgebraicCurveImplicitization  = intern_symbol("AlgebraicCurveImplicitization");
+    SYM_WeierstrassForm                = intern_symbol("WeierstrassForm");
+    SYM_JInvariant                     = intern_symbol("JInvariant");
+    SYM_HyperellipticCurveQ            = intern_symbol("HyperellipticCurveQ");
+    SYM_HyperellipticForm              = intern_symbol("HyperellipticForm");
+    SYM_MonodromyGroup                 = intern_symbol("MonodromyGroup");
+    SYM_HomologyBasis                  = intern_symbol("HomologyBasis");
+    SYM_PeriodMatrix                   = intern_symbol("PeriodMatrix");
+    SYM_SiegelReduce                   = intern_symbol("SiegelReduce");
+    SYM_SiegelTheta                    = intern_symbol("SiegelTheta");
+    SYM_AbelMap                        = intern_symbol("AbelMap");
 }
 
 /* Kernel names with no counterpart among the reference System names: Mathilda's
@@ -2568,6 +2619,12 @@ void sym_names_init(void) {
 void sym_mark_mathilda_context(void) {
     static const char* const mathilda_only[] = {
         "$AutoArrayPacking", "$AutoCompilation", "$PlotLegendData", "$PlotResample", "$RaylibVerbose",
+        /* Algebraic-curves package (src/alg_curves/). */
+        "AbelMap", "AlgebraicCurve", "AlgebraicCurveGenus", "AlgebraicCurveImplicitization", "AlgebraicCurveIntersections",
+        "AlgebraicCurveParametrization", "AlgebraicCurveQ", "AlgebraicCurveSingularities", "CurveDivisor", "HolomorphicDifferentials",
+        "HomogenizeCurve", "HomologyBasis", "HyperellipticCurveQ", "HyperellipticForm", "IntegralBasis",
+        "JInvariant", "MonodromyGroup", "NewtonPolygon", "PeriodMatrix", "PuiseuxSeries",
+        "RiemannRochBasis", "SiegelReduce", "WeierstrassForm",
         "$SimplifyDebug", "$StreamColorBar", "AnimatedStreamline", "AssociationComap", "BackwardForward",
         "CompileDiagnostics", "CompilePrint", "ComplexQ", "ConnectedHypergraphQ", "DataType",
         "Discard", "FindMinimumTransversal", "FromNDArray", "FromPackedArray", "GaussianQuadratureError",

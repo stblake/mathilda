@@ -1380,6 +1380,8 @@ void core_init(void) {
     graphics_init();
     void graph_init(void);
     graph_init();
+    void alg_curves_init(void);
+    alg_curves_init();   /* src/alg_curves/: AlgebraicCurve and the curve heads */
 
     void fourier_init(void);
     fourier_init();
