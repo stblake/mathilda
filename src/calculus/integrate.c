@@ -4008,6 +4008,7 @@ static uint64_t g_intg_budget_key = 0;
 static bool     g_intg_budget_set = false;
 
 static void integrate_arm_budget(double seconds, const Expr* f, const Expr* x) {
+    seconds *= mth_tc_scale();          /* MATHILDA_TC_SCALE, as TimeConstrained */
     uint64_t ep = eval_toplevel_id();
     uint64_t key = expr_hash(f) * UINT64_C(1000003) ^ expr_hash(x);
     if (g_intg_budget_set && ep == g_intg_budget_ep && key == g_intg_budget_key) return;

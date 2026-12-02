@@ -1851,8 +1851,8 @@ static void it_coef_kernel(const Expr* t, const Expr* x, Expr** coef, Expr** ker
           : expr_new_function(expr_new_symbol(SYM_Times), c, nc);
     *kern = nk == 0 ? expr_new_integer(1) : nk == 1 ? k[0]
           : expr_new_function(expr_new_symbol(SYM_Times), k, nk);
-    if (nc <= 1) free(c);
-    if (nk <= 1) free(k);
+    free(c);                    /* expr_new_function copies the pointers (memcpy); */
+    free(k);                    /* the arrays were leaked for nc, nk >= 2 */
 }
 
 /* Merge the summands of a transcendental sum that share one x-dependent kernel:

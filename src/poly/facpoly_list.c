@@ -345,8 +345,21 @@ static Expr* builtin_factorlist_core(Expr* res) {
             Expr* fl = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList), fa, argc));
             free(fa);
             Expr* out = NULL;
-            if (fl && fl->type == EXPR_FUNCTION && fl->data.function.head->type == EXPR_SYMBOL &&
-                fl->data.function.head->data.symbol.name == SYM_List) {
+            /* every entry must be a {factor, exponent} pair: a FactorList cut
+             * short (an enclosing TimeConstrained aborting it mid-way) can come
+             * back as a List holding $Aborted or a bare factor, and the pass
+             * below reads args[0] of each entry -- a NULL dereference that a
+             * PDE corpus batch hit at pde-1779 (6.8.4.7) only when a CPU budget
+             * fired inside this call */
+            bool pairs_ok = fl && fl->type == EXPR_FUNCTION && fl->data.function.head->type == EXPR_SYMBOL &&
+                            fl->data.function.head->data.symbol.name == SYM_List;
+            for (size_t i = 0; pairs_ok && i < fl->data.function.arg_count; i++) {
+                const Expr* pr = fl->data.function.args[i];
+                pairs_ok = pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2
+                        && pr->data.function.head->type == EXPR_SYMBOL
+                        && pr->data.function.head->data.symbol.name == SYM_List;
+            }
+            if (pairs_ok) {
                 size_t np = fl->data.function.arg_count;
                 Expr** pairs = malloc((np ? np : 1) * sizeof(Expr*));
                 size_t k = 0;
@@ -366,6 +379,22 @@ static Expr* builtin_factorlist_core(Expr* res) {
                         else
                             pairs[k++] = expsplit_restore(expr_copy(pr), &st);
                     }
+                /* the restore EVALUATES, and an evaluation an enclosing
+                 * TimeConstrained aborts returns $Aborted, not a pair: decline
+                 * rather than read args[0] of a symbol below */
+                bool built_ok = true;
+                for (size_t i = 0; i < k && built_ok; i++)
+                    built_ok = pairs[i] && pairs[i]->type == EXPR_FUNCTION
+                            && pairs[i]->data.function.arg_count == 2
+                            && pairs[i]->data.function.head->type == EXPR_SYMBOL
+                            && pairs[i]->data.function.head->data.symbol.name == SYM_List;
+                if (!built_ok) {
+                    for (size_t i = 0; i < k; i++) if (pairs[i]) expr_free(pairs[i]);
+                    free(pairs);
+                    expr_free(fl);
+                    expsplit_free(&st);
+                    return NULL;
+                }
                 /* The ordinary factors keep FactorList's own order: refactor
                  * their product (it has no splittable power left), so the
                  * generator symbols' names cannot reorder x[3] after x[2] + x[3]. */
@@ -400,7 +429,14 @@ static Expr* builtin_factorlist_core(Expr* res) {
                                     c0->data.function.args[0]->type == EXPR_INTEGER &&
                                     c0->data.function.args[0]->data.integer == 1;
                         size_t skip = unit ? 1 : 0;
-                        if (m - skip == k - r0) {           /* same factors, FactorList's order */
+                        bool rl_pairs = true;               /* the same pair check as above */
+                        for (size_t i = 0; rl_pairs && i < m; i++) {
+                            const Expr* pr = rl->data.function.args[i];
+                            rl_pairs = pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2
+                                    && pr->data.function.head->type == EXPR_SYMBOL
+                                    && pr->data.function.head->data.symbol.name == SYM_List;
+                        }
+                        if (rl_pairs && m - skip == k - r0) {   /* same factors, FactorList's order */
                             for (size_t i = r0; i < k; i++) expr_free(pairs[i]);
                             for (size_t i = skip; i < m; i++)
                                 pairs[r0 + i - skip] = expr_copy(rl->data.function.args[i]);

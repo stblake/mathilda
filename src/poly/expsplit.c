@@ -15,6 +15,7 @@
 #include "expsplit.h"
 #include "eval.h"
 #include "sym_names.h"
+#include "sym_intern.h"
 #include "arithmetic.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,10 +124,27 @@ static Expr* split_power(const Expr* b, const Expr* p, ExpSplitTab* t, bool all)
     return r;
 }
 
+/* A construct that BINDS a variable (Integrate[f, x], Sum[f, {k, ..}],
+ * Function[x, ..], Module[{..}, ..], ...).  Its subtree is left whole: a
+ * generator abstracted inside it hides the bound variable, and the construct,
+ * re-evaluated, reads that kernel as a constant -- Simplify[Integrate[c
+ * ArcTan[x]^n, x]] went through FactorList's split as Integrate[c g0, x] and
+ * came back c x ArcTan[x]^n, a wrong answer. */
+static bool binds_variable(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    static const char* names[] = { "Integrate", "NIntegrate", "Sum", "NSum", "Product", "NProduct",
+        "D", "Dt", "Limit", "Series", "Function", "Module", "With", "Block", "Table", "Do",
+        "DSolve", "NDSolve", "Solve", "Reduce", "Minimize", "Maximize", "InverseFunction", NULL };
+    const char* h = e->data.function.head->data.symbol.name;
+    for (int i = 0; names[i]; i++) if (h == intern_symbol(names[i])) return true;
+    return false;
+}
+
 /* numeric_only: split only powers whose base is a number (b^t with b in Q),
  * leaving x^t whole for the caller's own power rules. */
 static Expr* abstract_rec(const Expr* e, ExpSplitTab* t, bool numeric_only) {
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (binds_variable(e)) return expr_copy((Expr*)e);
     size_t n = e->data.function.arg_count;
     Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) a[i] = abstract_rec(e->data.function.args[i], t, numeric_only);
@@ -178,7 +196,7 @@ static void choose_level(ExpSplitTab* t, const Expr* e) {
 }
 
 static bool has_splittable(const Expr* e, bool numeric_only) {
-    if (e->type != EXPR_FUNCTION) return false;
+    if (e->type != EXPR_FUNCTION || binds_variable(e)) return false;
     if (is_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
         !expr_is_numeric_like(e->data.function.args[1]) &&
         (!numeric_only || expr_is_numeric_like(e->data.function.args[0]))) {

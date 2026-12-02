@@ -1263,7 +1263,11 @@ method are likewise pinned:
   by arity.
 
 A residual that `zero_test` cannot decide is judged by `PossibleZeroQ`, which
-merges inert integrals over the same range by linearity. A PDE may pin a method
+cancels inert integrals over the same range by linearity. The merge is cancel-only
+(v0.6957): a group whose combined integrand is zero is dropped, and any other group
+is left as it was. A merged nonzero integral would be a new atom, unrelated to the
+same integrals elsewhere in the expression (inside an exponential, for example), so
+an identically zero residual would read as nonzero. A PDE may pin a method
 with `Method -> "<Name>"`, using the names of the pinned builtins without the
 `DSolve`` prefix: `PDELinearFirstOrder`, `PDECharacteristics`, `PDEQuasilinear`,
 `PDEClairaut`, `PDECharpit`, `PDELinearSecondOrder`, `PDEInitialValue`,

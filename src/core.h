@@ -173,4 +173,7 @@ Expr* tc_evaluate_fault_guarded(Expr* body, bool* faulted);
 // Initialize core builtins
 void core_init(void);
 
+/* MATHILDA_TC_SCALE: the multiplier of every time budget (core.c). */
+double mth_tc_scale(void);
+
 #endif // CORE_H

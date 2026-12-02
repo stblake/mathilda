@@ -70,6 +70,21 @@ static void test_numeric_basis_keeps_symbolic_powers(void) {
     assert_eval_eq("Simplify[4^ep (la^2)^ep + 2^(2 ep) (la^2)^ep]", "2^(1 + 2 ep) (la^2)^ep", 0);
 }
 
+/* A construct that binds a variable is left whole by the exponent split: a
+ * generator abstracted inside Integrate[f, x] hides x, and the re-evaluated
+ * integral reads the kernel as a constant.  Simplify[Integrate[c ArcTan[x]^n, x]]
+ * went through FactorList's split as Integrate[c g0, x] and came back
+ * c x ArcTan[x]^n, a wrong answer (v0.6957). */
+static void test_binding_constructs_left_whole(void) {
+    assert_eval_eq("Simplify[Integrate[c ArcTan[x]^n, x]]", "Integrate[c ArcTan[x]^n, x]", 0);
+    assert_eval_eq("Simplify[Integrate[ArcTan[x]^n/a, x]]", "Integrate[ArcTan[x]^n/a, x]", 0);
+    assert_eval_eq("Simplify[-Integrate[(c ArcTan[l x]^n)/a, x]]", "-Integrate[(c ArcTan[l x]^n)/a, x]", 0);
+    assert_eval_eq("FactorList[Integrate[c Sin[x]^n, x]]", "{{1, 1}, {Integrate[c Sin[x]^n, x], 1}}", 0);
+    /* outside a binding construct the split still works */
+    assert_eval_eq("Simplify[2^x 3^x - 6^x]", "0", 0);
+    assert_eval_eq("Together[2^n + 2^(n + 1)]", "3 2^n", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -77,6 +92,7 @@ int main(void) {
     TEST(test_prime_rebase);
     TEST(test_assumed_positive_power_split);
     TEST(test_numeric_basis_keeps_symbolic_powers);
+    TEST(test_binding_constructs_left_whole);
     printf("All exponent-generator / prime-rebase tests passed.\n");
     return 0;
 }

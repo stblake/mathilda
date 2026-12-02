@@ -307,7 +307,7 @@ static bool split_term(const ZdCtx* c, const Expr* term, int* delta, Expr** coef
     *coef = no == 0 ? expr_new_integer(1)
           : no == 1 ? out[0]
           : expr_new_function(expr_new_symbol(SYM_Times), out, no);
-    if (no <= 1) free(out);           /* >1: the array went to expr_new_function */
+    free(out);                        /* expr_new_function copies the pointers */
     return true;
 }
 

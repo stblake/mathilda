@@ -4339,16 +4339,29 @@ static Expr* pzq_merge_plus(const Expr* e) {
                     (Expr*[]){ pzq_inert_coef(tj, fac[j]),
                                expr_copy(Ij->data.function.args[0]) }, 2);
             }
-            if (np == 1) {
-                expr_free(parts[0]);
-                terms[nt++] = expr_copy((Expr*)ti);
+            /* CANCEL-ONLY: the group is dropped when its merged integrand is
+             * zero, and otherwise every term is kept as it was.  A merged
+             * nonzero integral would be a NEW atom, unrelated to I1, I2 where
+             * they appear elsewhere in the expression (inside an exponential:
+             * E^(-I_f - I_h) beside E^(-I_f) E^(-I_h)), and the sampler then
+             * reads an identically zero expression as nonzero -- a false
+             * negative that scored two correct PDE answers FAIL (pde-1892,
+             * pde-1897). */
+            Expr* g = NULL;
+            if (np >= 2) g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), parts, np));
+            else expr_free(parts[0]);
+            if (g && pzq_decide_abstracted(g) == ZERO_TEST_TRUE) {
+                changed = true;                      /* the group cancels */
             } else {
-                changed = true;
-                Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), parts, np));
-                if (pzq_decide_abstracted(g) == ZERO_TEST_TRUE) expr_free(g);
-                else terms[nt++] = expr_new_function(expr_copy(Ii->data.function.head),
-                                       (Expr*[]){ g, expr_copy((Expr*)Li) }, 2);
+                for (size_t j = i; j < n; j++) {
+                    if (fac[j] == -2 || !used[j]) continue;
+                    const Expr* tj = e->data.function.args[j];
+                    const Expr* Ij = fac[j] < 0 ? tj : tj->data.function.args[fac[j]];
+                    if (j == i || expr_eq((Expr*)Ij->data.function.args[1], (Expr*)Li))
+                        terms[nt++] = expr_copy((Expr*)tj);
+                }
             }
+            if (g) expr_free(g);
             free(parts);
         }
         if (changed)

@@ -194,6 +194,15 @@ static void test_possiblezeroq_inert_linearity(void) {
                 "+ Inactive[Integrate][-a f[K[1]], {K[1], 1, x}]]");
     /* a nonzero combination stays nonzero */
     assert_true("!PossibleZeroQ[Inactive[Integrate][f[K], {K, 1, x}] - 2 Inactive[Integrate][f[K], {K, 1, x}]]");
+    /* the merge is CANCEL-ONLY: a nonzero sum of two same-range integrals (inside
+     * an exponential here) is NOT replaced by one merged integral, which would be
+     * a new atom unrelated to the same two integrals elsewhere -- an identically
+     * zero residual read as nonzero (pde-1892/1897, v0.6956) */
+    assert_true("PossibleZeroQ[E^(-Inactive[Integrate][f[K[1]], {K[1], 1, x}] - Inactive[Integrate][h[K[1]], {K[1], 1, x}])"
+                " - E^(-Inactive[Integrate][f[K[1]], {K[1], 1, x}]) E^(-Inactive[Integrate][h[K[1]], {K[1], 1, x}])]");
+    assert_true("PossibleZeroQ[P (a + y) f[x] E^(-Inactive[Integrate][f[K[1]], {K[1], 1, x}] - Inactive[Integrate][-h[K[1]], {K[1], 1, x}])"
+                " - P (a + y) f[x] E^(-Inactive[Integrate][f[K[1]], {K[1], 1, x}])/E^Inactive[Integrate][-h[K[1]], {K[1], 1, x}]]");
+    assert_true("!PossibleZeroQ[Inactive[Integrate][f[K[1]], {K[1], 1, x}] - Inactive[Integrate][h[K[1]], {K[1], 1, x}]]");
     /* different ranges are different quantities */
     assert_true("!PossibleZeroQ[Inactive[Integrate][f[K], {K, 1, x}] - Inactive[Integrate][f[K], {K, 1, y}]]");
     /* the coefficient of one integral may hold ANOTHER integral over the same

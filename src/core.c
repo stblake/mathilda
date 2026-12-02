@@ -7267,6 +7267,22 @@ static int tc_parse_time(Expr* arg, double* out_seconds) {
     return -1;
 }
 
+/* MATHILDA_TC_SCALE=k: the factor every time budget is multiplied by (read
+ * once; 1 when unset).  A diagnostic for runs under valgrind, which is ~30x
+ * slower: the methods' internal budgets then fire where they never do natively,
+ * and a timeout abandons the aborted computation's nodes by design, so the leak
+ * totals measured the slowdown rather than the code.  Shared by
+ * TimeConstrained / CPUTimeConstrained and Integrate's cascade deadline. */
+double mth_tc_scale(void) {
+    static double tc_scale = -1.0;
+    if (tc_scale < 0.0) {
+        const char* sv = getenv("MATHILDA_TC_SCALE");
+        double v = sv ? atof(sv) : 1.0;
+        tc_scale = v > 0.0 ? v : 1.0;
+    }
+    return tc_scale;
+}
+
 /* TimeConstrained (cpu false) and Internal`CPUTimeConstrained (cpu true): one
  * implementation, differing only in the clock the new frame's deadline is read
  * on.  `head` names the caller in the ::timc message. */
@@ -7321,15 +7337,7 @@ static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
      * CPU budgets of the methods then fire where they never do natively, and
      * a timeout abandons the aborted computation's nodes by design, so the
      * leak totals measured the slowdown rather than the code). */
-    {
-        static double tc_scale = -1.0;
-        if (tc_scale < 0.0) {
-            const char* sv = getenv("MATHILDA_TC_SCALE");
-            double v = sv ? atof(sv) : 1.0;
-            tc_scale = v > 0.0 ? v : 1.0;
-        }
-        seconds *= tc_scale;
-    }
+    seconds *= mth_tc_scale();
     /* Clamp a runaway budget below ~68 years so the arithmetic below stays
      * inside time_t / suseconds_t / double range on every platform. */
     if (seconds > 2147483.0) seconds = 2147483.0;
