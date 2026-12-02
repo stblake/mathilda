@@ -1,6 +1,6 @@
 # Simplify improvements: the integrand-residual campaign
 
-State of the work as of v0.6944 (2026-12-01). This page covers what the campaign is, how
+State of the work as of v0.6965 (2026-12-02). This page covers what the campaign is, how
 it measures, what changed and why, what it taught, and what is left. The weekly changelog
 (`docs/spec/changelog/2026-11-30.md`) records each change in detail. The Simplify spec
 page (`docs/spec/builtins/simplification.md`) describes the stages as they now stand.
@@ -89,7 +89,15 @@ Full runs, 37 690 cases at a 10 s CPU budget, 6 jobs:
 | v0.6925 | 32 928 | 1 974 | 2 390 | 376 | 0 | 18 | 4 | 28 362 |
 | v0.6936 | 33 420 | 1 733 | 2 112 | 398 | 0 | 25 | 2 | 25 196 |
 | v0.6943 | 33 838 | 1 589 | 1 855 | 392 | 0 | 14 | 2 | 22 273 |
-| **v0.6944** | **34 186** | **1 331** | **1 766** | **392** | **0** | **14** | **1** | **20 846** |
+| v0.6944 | 34 186 | 1 331 | 1 766 | 392 | 0 | 14 | 1 | 20 846 |
+| **v0.6964** | **34 489** | **1 321** | **1 490** | **380** | **0** | **8** | **2** | **18 253** |
+
+The v0.6964 row is the full run of the v0.6964 tree (with v0.6962's false-zero fixes and
+origin's binding-construct change), at load 6–12. Against v0.6944 it loses 50 zeros: 18
+were false zeros that v0.6962 removed, about 10 are RootSum answers that the exponent
+splitter no longer enters (v0.6957: binding constructs stay whole), the rest are 7–10 s
+cases at the budget edge. Every one reproduces on origin/main without v0.6964 when rerun
+alone, and nothing there was slower.
 
 Over the campaign:
 - correct answers that Simplify proves 0: **84.5 % → 92.1 %**;
@@ -125,6 +133,10 @@ siblings: the same answer with one coefficient changed, which must not become 0.
 | v0.6942 | `3ff328a62` | (1) A bare constant `Root` asks the constant-field pre-pass for a 0/no decision. (2) The tower orders Roots that tie in real part by exact qqbar comparisons. (3) **Rational-angle trig constants** (`Cos[Pi/7]`) are read as algebraic numbers. (4) **Shifted kernels:** `Tan[1 + x]` is decided after the bijection `x → x − s` by a bounded Simplify of the shifted form. | Est. +720 ZERO, −360 RESIDUE, −340 TIMEOUT, −3 900 s CPU. |
 | v0.6943 | `5fb3e6d58` | **Kernels at two shifts.** The remaining rational phases go over fresh W = E^(I c0) and V = E^c0, which are algebraically independent transcendentals (Lindemann–Weierstrass). | Bench 259 residual 15 s → 0.02 s. |
 | v0.6944 | `b704ecc2e` | (1) An atom **inside a radicand** beside flat constants: the radical field alone, with the atom as one more variable. (2) v0.6942's atom retry limited to the top level; on sub-nodes it cost 0.5 s → 5.8 s. | +327 ZERO, −293 RESIDUE vs v0.6943; Mathilda's bench-261 answers. |
+
+| v0.6962 | `db83c0264` | (another session) **False zeros through fractional powers of powers:** Collect's power-of-power fallback, the exponent splitter's restore, the field's atom layer over dependent exponentials, and nfrat's `rn_setup` (a later generator's unset variable index made a radical nilpotent: `(2 + 3/x^4)^(5/4) - (3 + 2 x^4)^(5/4)/x^5` was 0). | 18 false zeros found by the PossibleZeroQ paper's run, gone. |
+| v0.6964 | `6772478d4` | **The radical inside a radicand, rationalised** (`simp_inner_radical_zero`, stage `InnerRadical`): when every radical inside another radicand is of one class, linear in one variable (or a quadratic square root), `v = (s^Q - beta)/alpha` (Euler for the quadratic) makes the outer radicals radicals of polynomials in `s`, decided over the constant tower. The variable may be an abstracted atom (`Log[1 + 2 x]`). Also: `cf_eval_radical` reads the tower's own written-back generators; `AlgebraicAtomsZero` asks nfrat for the normal form alone. | On the 679 nested-radical residuals: 320 TIMEOUT -> ZERO, 15 RESIDUE -> ZERO, 8 329 s -> 5 475 s. TIMEOUT:Log+R2+cnest 144 -> 18, R2+cnest 46 -> 10, Log+R2+cflat 50 -> 8. |
+| v0.6965 | `85295d38e` | **The guard audit as a gate** (`make check-tc-unwind`, `tools/check_tc_unwind_counters.py`): every static nesting counter is registered with `tc_register_unwind_counter`, restored by the TimeConstrained frame, or exempt with a reason. 30 were not, among them ratfun's kernel-mode counter, Gruntz's mrv depth, and eleven Integrate re-entry guards. | A batch-order class closed at its source. |
 
 Benchmark docs commits (no version bump): `b4ba45dbf` (v0.6925 rerun), `fdbd9e3f8` (v0.6936
 rerun), and the v0.6944 report.
@@ -190,42 +202,66 @@ A labelled corpus finds more than its target. All of these are fixed:
 10. **The `nonzero` half is the safety net.** 556 wrong answers are 556 soundness pins on
     every change. The one false 0 they caught (v0.6934) would have passed every unit
     test.
+11. **A decline deep in an engine can be a bug, not a limit.** The nested-radical class
+    looked like missing mathematics; the substitution alone still declined, and the cause
+    was two engine bugs below it (a cached zero relation in nfrat, a written-back constant
+    the tower could not read). A decision hook (``Internal`ConstantFieldDecide``) and
+    bisecting the input to the smallest declining expression found both in minutes.
+12. **A lost zero after a soundness fix is checked numerically before it is called a
+    loss.** Of 33 fast zeros lost by an early version of the false-zero work, 18 were wrong
+    and 15 genuine: the genuine ones had been proved through the unsound rewrite and needed
+    the sound route (one generator for commensurate exponentials), not the old one back.
 
 ## 7. What remains
 
-Classes from the v0.6944 triage (`benchmarks/267-simplify-residuals/REPORT.md`), ranked
-by count:
+The v0.6944 triage classes against the v0.6964 full run (the triage's oracle ladder did not
+finish within its budget at this load, so the classes are v0.6944's):
 
-1LASSES
+| class (v0.6944) | cases | ZERO now | still failing |
+|---|---:|---:|---:|
+| RESIDUE:SF | 589 | 0 | 589 |
+| TIMEOUT:Root | 415 | 0 | 415 |
+| TIMEOUT:Trig | 340 | 0 | 340 |
+| TIMEOUT:Exp+R2+cnest | 104 | 0 | 104 |
+| RESIDUE:RootSum | 96 | 0 | 96 |
+| RESIDUE:Trig | 83 | 0 | 83 |
+| RESIDUE:Log+rat+cflat | 78 | 0 | 78 |
+| TIMEOUT:Log+Exp+R2+cnest | 84 | 13 | 71 |
+| RESIDUE:Root | 70 | 0 | 70 |
+| TIMEOUT:Log+R4++cflat | 126 | 73 | 53 |
+| TIMEOUT:R4++cflat | 57 | 9 | 48 |
+| TIMEOUT:Log+R2+cnest | 144 | 126 | 18 |
+| TIMEOUT:R2+cnest | 46 | 36 | 10 |
+| TIMEOUT:Log+R2+cflat | 50 | 42 | 8 |
 
 Known leads:
-- **RESIDUE:SF** is the largest residue class: special-function identities
-  (hypergeometric contiguity beyond `b + 1`, AppellF1, EllipticF/E/Pi at transformed
-  arguments, incomplete Gamma). It is a different kind of work, closer to the SF engine's
-  family tables than to field construction, so it is **a separate phase**.
-- **TIMEOUT:Root:**
-  - cube-root constants nested inside EllipticF answers (genus-hyper; the Root remainder);
-  - degree-8 Roots beside an atom inside a radicand, where v0.6944's gate stays closed.
-    Needs a cheaper field build, not a wider gate.
-- **TogetherExtension as a time sink** (TIMEOUT:Log+R2+cnest, Log+Exp+R2+cnest; about 180
-  cases): `Together[…, Extension -> Automatic]` over nested constants spends the budget
-  before the constant-field stages get the input. These classes shrank from 340 to 228
-  through the other fixes, but the sink itself is not yet addressed. The likely fix is to
-  hand nested-constant inputs to the tower first, or to bound TogetherExtension when
-  `cf_has_nested_constant` holds.
-- **TIMEOUT:Trig:** TogetherExtension and the bottom-up trig pipeline are the sinks. Most
-  kernels are no longer shifted (v0.6942–43); what is left is high-degree rational
-  functions in Tan.
-- **Nested symbolic radicals from FriCAS's ArcTan answers**
-  (`Sqrt[9 + 3 Sqrt[3] Sqrt[3 + Log[x]]]`, `8da2703e34cfb943`): the half-angle ArcTan
-  identity over a radical tower in a transcendental atom.
-- **Log of exponential sums in f** (`01ea39f13eb067aa`): Log fusion over an Exp tower.
-- **Batch-order state:**
-  - two `tan-elem` zeros (`3834f3432245c65f`, `30f47f4f0e065bf2`) came back non-zero in
-    one rerun's batch makeup and are 0 alone. Another leaked counter is likely.
-  - The **guard audit**: a tool listing every `static int *depth*/*active*` without a
-    `tc_register_unwind_counter` would turn this class into a gate. Candidates seen:
-    `dsolve_cv_active`, `dsolve_nh_vop_active`, `gf_force_modular_depth`.
+- **RESIDUE:SF** is the largest residue class and **a separate phase** (special-function
+  identities: contiguity beyond `b + 1`, AppellF1, EllipticF/E/Pi at transformed
+  arguments, incomplete Gamma).
+- **Inner radicals of genus 1** (`Sqrt[x^4 - 1]` inside FriCAS's radicands, 27+ cases,
+  `130dea5b13dee6fa`): not rationalisable, but the outer radical often denests over
+  `K(x, y)`: `A^2 - B^2 (x^4 - 1)` is a perfect square there, so `Sqrt[A + B y]` is
+  `Sqrt[(A + D)/2] +- Sqrt[(A - D)/2]` with radicands polynomial in `x`. The sign needs the
+  principal branch on a region; the radicands then share factors (`2 (2 x^2 + Sqrt[5] - 1)
+  (x^2 +- 1)`), which nfrat sees as independent classes.
+- **Exponential classes** (TIMEOUT:Exp+R2+cnest, Log+Exp+R2+cnest): the inner radicand is
+  rational in `E^x` but `E^x`, `E^(-x)`, `E^(2 x)` appear together, which the atom
+  abstraction declines as dependent; reading them over one generator `E^x` (as v0.6962 does
+  for rational multiples) and allowing a Moebius-linear radicand (`(1 + 2 E^x)/E^x`) would
+  bring them into `simp_inner_radical_zero`.
+- **TIMEOUT:Root:** cube-root constants inside EllipticF answers; degree-8 Roots beside an
+  atom inside a radicand. A cheaper field build, not a wider gate.
+- **TIMEOUT:Trig:** TogetherExtension and the bottom-up trig pipeline are the sinks;
+  high-degree rational functions in Tan.
+- **The TogetherExtension sink** on nested constants is largely gone with the classes it
+  sat in (TIMEOUT:Log+R2+cnest 144 -> 18); what is left of it is in the genus-1 lead.
+- **Ten RootSum answers** over `E^(x^2)` lost their zeros at v0.6957 (binding constructs
+  stay whole in the exponent splitter, so the RootSum body is no longer split); they need a
+  RootSum-aware route, not the old split.
+- **Integrate test flakes under load** seen while measuring: `integrate_goursat_tests` and
+  `integrate_gr132_1_tests` run at the edge of their deadlines (both pass and fail on
+  origin/main alone depending on load); `integrate_symmetry_tests` reports an 8-byte leak
+  for `Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}]` on origin/main too.
 
 ## 8. How to continue
 
