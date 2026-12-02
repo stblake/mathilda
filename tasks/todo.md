@@ -934,10 +934,13 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
   - [x] O5 (v0.6960): nonlinear Cauchy by the envelope of a complete integral, every
         verified solution returned (pde-21)
   - [ ] O5 leftover: pde-78 has two conditions (u(x,0) = u(0,y) = 0)
-  - [ ] PossibleZeroQ (found by the ISSAC paper's run): a confirm-phase False skips the
-        false_untrusted downgrade under assumptions (zero_test.c:3492) --
-        PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, a == b] is False; the screen
-        threshold 2^-12 misses 1e-4..1e-6 errors on half the plane ~7%
+  - [x] PossibleZeroQ: the confirm phase now applies the false_untrusted downgrade under a
+        measure-zero assumption (v0.6961)
+  - [ ] PossibleZeroQ (ISSAC paper's run): the screen threshold 2^-12 misses 1e-4..1e-6 errors
+        confined to half the plane ~7% of streams; stream-dependent verdicts on corpus keys
+        d1030d5e833d8570, 2f71a6ac5c066bdc (false negatives), 4aa0d9f6662d934a (false
+        positive: nonzero only on the real segment (-3, -2)); inert integrals differing only
+        in the dummy's name are separate atoms
   - [ ] O6 Riccati characteristic ODEs at 5-10 s (pde-434, 530, 556, 566, 606, 652):
         profile a -fno-omit-frame-pointer build; cut the cascade stage that burns the time
   - [ ] scalar ODE gaps from the 6.6-6.9 taxonomy: y' = A e^(ax) + B e^(nu x + lambda y)

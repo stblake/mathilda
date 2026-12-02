@@ -244,6 +244,21 @@ void test_pzq_coupling_relations(void) {
     assert_eval_eq("PossibleZeroQ[a - b, Assumptions -> a == b]", "True", 0);
 }
 
+/* A measure-zero assumption (a == b) makes a sampled FALSE untrusted in the
+ * CONFIRM phase too, not only in the machine screen.  A difference below the
+ * screen's noise floor (10^-30 (a - b)) passed the screen and was reported False
+ * by a full-precision confirm point, although the expression is zero wherever
+ * a == b holds (found by the PossibleZeroQ paper's soundness review). */
+static void test_pzq_measure_zero_confirm_phase(void) {
+    assert_eval_eq("PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, a == b]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, Assumptions -> a == b]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[(a - b) + Sin[x]^2 + Cos[x]^2 - 1, a == b]", "True", 0);
+    /* soundness siblings: no assumption, or an assumption not touching e */
+    assert_eval_eq("PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[x + 10^-30, a == b]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[Sin[x]^2 + Cos[x]^2 - 1 + 10^-30 x, x > 0]", "False", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -262,6 +277,7 @@ int main(void) {
     TEST(test_pzq_branch_cuts);
     TEST(test_pzq_special_function_poles);
     TEST(test_pzq_coupling_relations);
+    TEST(test_pzq_measure_zero_confirm_phase);
 
     printf("All PossibleZeroQ assumptions tests passed!\n");
     return 0;

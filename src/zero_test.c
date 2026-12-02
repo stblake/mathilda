@@ -3489,7 +3489,13 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
         ZeroTestResult r = sz_trial_shelled(e, syms.items, specs, syms.count, false,
                                             &overflow, conform_facts, nconform, &skip);
         if (skip) continue;                               /* off-region unreachable: skip */
-        if (r == ZERO_TEST_FALSE)   { verdict = ZERO_TEST_FALSE;   goto done; }
+        /* the same downgrade as the screen: a point off a measure-zero assumed
+         * set (a == b) proves nothing, so a FALSE found HERE is just as untrusted.
+         * Without it PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, a == b]
+         * passed the machine screen (the 10^-30 is below its noise floor) and the
+         * full-precision confirm point reported False for an expression that is
+         * zero wherever the assumption holds. */
+        if (r == ZERO_TEST_FALSE)   { verdict = false_untrusted ? ZERO_TEST_UNKNOWN : ZERO_TEST_FALSE; goto done; }
         if (r == ZERO_TEST_UNKNOWN) {
             if (overflow) continue;                       /* uninformative: skip */
             verdict = ZERO_TEST_UNKNOWN; goto done;       /* residue: cannot decide */
