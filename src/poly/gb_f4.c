@@ -37,6 +37,8 @@
  * per-prime workers do not multiply); their remainders, the D rows, are then
  * echelonised serially in their order.  The new elements and their order are
  * those of the sequential elimination, whatever the number of threads.
+ * The D rows go through a dense kernel (f4_dense_d, gb_dense.c: AVX2 when
+ * the CPU has it) when p < 2^31 and they fit, with the same arithmetic.
  *
  * TimeConstrained: tc_deadline_passed is polled every round and every 256
  * rows (every 64 on the workers); on expiry everything is freed and
@@ -55,6 +57,7 @@
 #include "gb_mons.h"        /* the monomial table (shared with gb_f5.c) */
 #include "gb_f4_internal.h" /* the matrix kernel (shared with gb_f5.c) */
 #include "mp_parallel.h"     /* mp_parallel_for: phase 1 of a round on worker threads */
+#include "gb_dense.h"        /* gb_dense_axpy: the D block's dense update (AVX2 or scalar) */
 
 static int f4_on = -1;
 int gb_f4_enable(int on) {
@@ -455,6 +458,86 @@ static void f4_red_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
     flint_free(acc);
 }
 
+/* Phase 2 of a round's S-rows on the DENSE D block: the D rows (columns
+ * b0.. of the matrix, b0 the first column any of them uses) echelonised in
+ * their order, each pivot kept as a dense 32-bit row from its leading column
+ * on, each update a dense gb_dense_axpy (AVX2 where the CPU has it).  The
+ * arithmetic is the sparse path's exactly -- the same residues in [0, p^2),
+ * the same reduction when a column is reached -- so the new pivots are
+ * identical.  For p < 2^31 (the kernel's 64-bit lazy sums) and when the
+ * dense pivots fit 2^24 words; MATHILDA_GB_KERNEL=sparse keeps the sparse
+ * path.  Returns 1 when it ran (with *ok cleared on the deadline), else 0. */
+static int f4_dense_d(F4* S, GbMat* X, F4RedJob* J, slong nred, slong ncols, const slong* colmon,
+                      ulong** ncf, char* owned, slong* nsug, slong* nlist, slong* nn, slong* npv, int* ok) {
+    (void)colmon;
+    ulong p = S->mod.n;
+    if (p >= (UWORD(1) << 31)) return 0;
+    const char* e = getenv("MATHILDA_GB_KERNEL");
+    if (e && strcmp(e, "sparse") == 0) return 0;
+    slong b0 = ncols, nd = 0;
+    for (slong k = 0; k < nred; k++)
+        if (J->dlen[k]) { nd++; if ((slong)J->dcol[k][0] < b0) b0 = J->dcol[k][0]; }
+    if (nd == 0) return 1;
+    slong w = ncols - b0;
+    if ((double)(nd < w ? nd : w) * (double)w > 16777216.0) return 0;
+    ulong p2 = p * p;
+    uint64_t* dacc = flint_calloc((size_t)w, sizeof(uint64_t));
+    uint32_t** dpiv = flint_calloc((size_t)w, sizeof(uint32_t*));
+    slong done = 0;
+    for (slong k = 0; k < nred; k++) {
+        if (!J->dlen[k]) continue;
+        if ((++done & 63) == 0 && tc_deadline_passed()) { *ok = 0; break; }
+        for (slong t = 0; t < J->dlen[k]; t++) dacc[J->dcol[k][t] - b0] = J->dcf[k][t];
+        slong lead = -1, nnz = 0;
+        for (slong c = (slong)J->dcol[k][0] - b0; c < w; c++) {
+            ulong v = dacc[c];
+            if (!v) continue;
+            ulong x;
+            NMOD_RED(x, v, S->mod);
+            dacc[c] = x;
+            if (!x) continue;
+            if (dpiv[c]) {
+                dacc[c] = 0;
+                gb_dense_axpy(dacc + c + 1, dpiv[c], w - c - 1, x, p2);
+            } else {
+                if (lead < 0) lead = c;
+                nnz++;
+            }
+        }
+        if (lead < 0) continue;                 /* every column it passed is zero */
+        /* the new pivot: monic, sparse (for the back-substitution and the
+         * basis) and dense (for the later D rows) */
+        ulong inv = n_invmod(dacc[lead], p);
+        ulong* cf = flint_malloc((size_t)nnz * sizeof(ulong));
+        uint32_t* cf32 = flint_malloc((size_t)nnz * sizeof(uint32_t));
+        uint32_t* col = flint_malloc((size_t)nnz * sizeof(uint32_t));
+        uint32_t* dense = flint_calloc((size_t)(w - lead > 1 ? w - lead - 1 : 1), sizeof(uint32_t));
+        slong q = 0;
+        for (slong c = lead; c < w; c++) {
+            ulong x = dacc[c];
+            dacc[c] = 0;
+            if (!x) continue;
+            cf[q] = c == lead ? 1 : nmod_mul(x, inv, S->mod);
+            cf32[q] = (uint32_t)cf[q];
+            col[q] = (uint32_t)(c + b0);
+            if (c > lead) dense[c - lead - 1] = (uint32_t)cf[q];
+            q++;
+        }
+        dpiv[lead] = dense;
+        slong np = *npv;
+        ncf[np] = cf; X->cf[np] = cf; X->cf32[np] = cf32; X->col[np] = col; X->len[np] = q;
+        X->cmax[np] = col[q - 1];
+        owned[np] = 2;
+        nsug[np] = (slong)J->red->r[k].sugar;
+        nlist[(*nn)++] = np;
+        X->prow[lead + b0] = np;
+        *npv = np + 1;
+    }
+    for (slong c = 0; c < w; c++) flint_free(dpiv[c]);
+    flint_free(dpiv); flint_free(dacc);
+    return 1;
+}
+
 /* MATHILDA_GB_THREADS=off keeps the rounds serial (A/B; the result is the
  * same).  Read per call: this runs on the multimodular worker threads. */
 static int f4_threads_on(void) {
@@ -619,7 +702,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
      *     non-pivot block (the D rows).  The rows are independent: they run
      *     on worker threads (f4_red_task), each into a private accumulator;
      *  2. the D rows, in their order, by the pivots found among them so far
-     *     (serial).
+     *     (serial; the dense kernel of gb_mat_dense when it applies).
      * A row is nonzero after 2 exactly when it is after the sequential
      * "known pivots and every earlier new pivot" reduction, with the same
      * leading column; the reduced echelon form below is unique.  So the
@@ -641,6 +724,9 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     }
     if (J.expired || tc_deadline_passed()) ok = 0;
     acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
+    if (ok && f4_dense_d(S, &X, &J, red.n, ncols, colmon, ncf, owned, nsug, nlist, &nn, &npv, &ok)) {
+        /* phase 2 done by the dense kernel */
+    } else
     for (slong k = 0; k < red.n && ok; k++) {
         if ((k & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
         if (!J.dlen[k]) continue;                       /* zero after phase 1 */

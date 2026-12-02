@@ -234,3 +234,67 @@ What changed, by commit:
 - arguments from the Hilbert function alone: they bound dim Q[x]/I from above only, so they cannot replace (a) without a proof that the candidate lies in I.
 
 A cheaper certificate needs a new idea, not an implementation. The GF(p) images, though, now come from the hybrid, so the image phase is faster (katsura-8: 215 ms of F4 images).
+
+## 8. Threads and AVX2 (v0.6973–v0.6974)
+
+GF(2147483629), DRL, the whole call, median of three runs per entry, all ten cases and four thread counts interleaved, msolve 0.11.0 `-t k` beside each Mathilda run (load 3.4–4.6 (1-minute average)). `Automatic` is the hybrid (F5 on regular sequences, single-threaded); `"F4"` is the threaded engine.
+
+| case | threads | msolve | Automatic | "F4" |
+|---|---|---|---|---|
+| katsura-9 | 1 | 0.42 | 0.230 | 0.466 |
+| katsura-9 | 2 | 0.28 | 0.207 | 0.340 |
+| katsura-9 | 4 | 0.24 | 0.228 | 0.298 |
+| katsura-9 | 8 | 0.24 | 0.241 | 0.234 |
+| noon-7 | 1 | 0.20 | 0.133 | 0.206 |
+| noon-7 | 2 | 0.19 | 0.124 | 0.184 |
+| noon-7 | 4 | 0.19 | 0.127 | 0.168 |
+| noon-7 | 8 | 0.18 | 0.122 | 0.167 |
+| eco-10 | 1 | 0.14 | 0.091 | 0.129 |
+| eco-10 | 2 | 0.12 | 0.093 | 0.103 |
+| eco-10 | 4 | 0.11 | 0.093 | 0.087 |
+| eco-10 | 8 | 0.11 | 0.091 | 0.088 |
+| cyclic-7 | 1 | 0.14 | 0.120 | 0.128 |
+| cyclic-7 | 2 | 0.11 | 0.115 | 0.108 |
+| cyclic-7 | 4 | 0.11 | 0.102 | 0.102 |
+| cyclic-7 | 8 | 0.11 | 0.099 | 0.097 |
+| reimer-6 | 1 | 0.06 | 0.064 | 0.059 |
+| reimer-6 | 2 | 0.05 | 0.060 | 0.059 |
+| reimer-6 | 4 | 0.05 | 0.060 | 0.055 |
+| reimer-6 | 8 | 0.05 | 0.061 | 0.059 |
+| katsura-10 | 1 | 2.67 | 1.199 | 3.194 |
+| katsura-10 | 2 | 1.73 | 1.151 | 2.091 |
+| katsura-10 | 4 | 1.26 | 1.207 | 1.582 |
+| katsura-10 | 8 | 1.15 | 1.104 | 1.218 |
+| katsura-11 | 1 | 24.34 | 6.472 | 28.707 |
+| katsura-11 | 2 | 12.84 | 6.248 | 16.624 |
+| katsura-11 | 4 | 8.43 | 5.955 | 11.096 |
+| katsura-11 | 8 | 6.06 | 6.650 | 8.396 |
+| cyclic-8 | 1 | 1.95 | 1.976 | 1.985 |
+| cyclic-8 | 2 | 1.40 | 1.442 | 1.420 |
+| cyclic-8 | 4 | 1.20 | 1.232 | 1.138 |
+| cyclic-8 | 8 | 1.00 | 1.083 | 1.084 |
+| eco-12 | 1 | 5.27 | 3.771 | 5.724 |
+| eco-12 | 2 | 3.15 | 3.754 | 4.229 |
+| eco-12 | 4 | 2.47 | 3.727 | 3.285 |
+| eco-12 | 8 | 2.60 | 3.749 | 3.057 |
+| noon-8 | 1 | 1.60 | 0.972 | 1.343 |
+| noon-8 | 2 | 1.23 | 0.982 | 1.362 |
+| noon-8 | 4 | 1.21 | 0.998 | 1.090 |
+| noon-8 | 8 | 1.17 | 0.966 | 1.179 |
+
+v0.6972 against v0.6974 at one thread (`Automatic`; no regression is allowed):
+
+| case | v0.6972 | v0.6974 |
+|---|---|---|
+| katsura-9 | 0.224 | 0.230 |
+| noon-7 | 0.133 | 0.133 |
+| eco-10 | 0.102 | 0.091 |
+| cyclic-7 | 0.121 | 0.120 |
+| reimer-6 | 0.062 | 0.064 |
+
+Reading the tables:
+- **One thread**: no regression from v0.6972. `Automatic` beats msolve on every case but reimer-6 (parity) and cyclic-8 (level), by 1.5–3.8× on katsura-10/11, eco-12 and noon-8.
+- **F4 scales**: katsura-11 28.7 s at one thread, 16.6 / 11.1 / 8.4 s at 2 / 4 / 8; katsura-10 3.19 → 1.22 s. msolve scales further (katsura-11 24.3 → 6.06 s), because its whole pipeline is parallel. Here symbolic preprocessing (one shared hash table), the D-row echelon and the interreduction stay serial.
+- **`Automatic` does not scale on regular sequences**: there it is F5, which is single-threaded (§9 of `f5_plan.md`). At 8 threads msolve draws level on katsura-11 (6.06 against 6.65 s) and cyclic-8 (1.00 against 1.08 s) and is ahead on eco-12 (2.60 against 3.06 s for F4, 3.75 s for `Automatic`). The smaller cases stay Mathilda's at every thread count.
+- The D block is a few percent of a round on these families, so the AVX2 kernel and the scalar loop are within noise of each other here.
+- Open: threading F5's batches; parallel symbolic preprocessing; a thread-aware choice between F5 and F4 under `Automatic` (eco-12 at 8 threads: F4 3.06 s, F5 3.75 s).

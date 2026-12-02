@@ -34,6 +34,7 @@
 #include "gb_f4.h"
 #include "gb_f5.h"
 #include <flint/ulong_extras.h>
+#include "gb_dense.h"
 #include "mp_parallel.h"
 
 static char* eval_str(const char* input) {
@@ -665,9 +666,10 @@ static void test_abort_leak_free(void) {
                                " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.002]");
 }
 
-/* The threaded rounds change nothing: F4's trace (a hash of every element it
- * adds, in order) and its basis are the same with 1, 2 and 8 worker threads
- * and with threads switched off.  katsura-8 and cyclic-7
+/* The threaded rounds and the dense D kernel change nothing: F4's trace (a
+ * hash of every element it adds, in order) and its basis are the same with 1,
+ * 2 and 8 worker threads, with the AVX2 and the scalar dense kernel, with the
+ * sparse phase 2 and with threads switched off.  katsura-8 and cyclic-7
  * are large enough for the rounds to go parallel (asserted). */
 static void f4_traced_run(const char* const* polys, int n, const char** vnames, int nv, ulong p,
                           ulong* trace, ulong* bhash) {
@@ -711,6 +713,7 @@ static void test_threads_and_kernels(void) {
         "a*b*c*d*e*f+b*c*d*e*f*g+c*d*e*f*g*a+d*e*f*g*a*b+e*f*g*a*b*c+f*g*a*b*c*d+g*a*b*c*d*e",
         "a*b*c*d*e*f*g-1" };
     const ulong primes[] = { 32003, 2147483629UL, UWORD(4294967311) };   /* dense / sparse D / two words */
+    printf("  dense kernel: %s\n", gb_dense_kernel_name());
     for (int sys = 0; sys < 2; sys++)
         for (int k = 0; k < 3; k++) {
             const char* const* P = sys ? c7 : k7;
@@ -727,12 +730,38 @@ static void test_threads_and_kernels(void) {
                 ASSERT(t == t0 && b == b0);
             }
             ASSERT(gb_f4_parallel_rounds() > par0);     /* the threaded path ran */
+            const char* kernels[] = { "scalar", "sparse" };
+            for (int q = 0; q < 2; q++) {
+                setenv("MATHILDA_GB_KERNEL", kernels[q], 1); gb_dense_kernel_reset();
+                f4_traced_run(P, n, V, n, primes[k], &t, &b);
+                ASSERT(t == t0 && b == b0);
+            }
+            unsetenv("MATHILDA_GB_KERNEL"); gb_dense_kernel_reset();
             setenv("MATHILDA_GB_THREADS", "off", 1);
             f4_traced_run(P, n, V, n, primes[k], &t, &b);
             ASSERT(t == t0 && b == b0);
             unsetenv("MATHILDA_GB_THREADS");
         }
     mp_parallel_set_cap(0);
+    /* the two dense kernels on random rows, entry for entry */
+    ulong p = 2147483629UL, p2 = p * p;
+    flint_rand_t st; flint_rand_init(st);
+    for (int r = 0; r < 200; r++) {
+        int64_t len = 1 + (int64_t)n_randint(st, 300);
+        uint64_t* a = flint_malloc((size_t)len * sizeof(uint64_t));
+        uint64_t* a2 = flint_malloc((size_t)len * sizeof(uint64_t));
+        uint32_t* v = flint_malloc((size_t)len * sizeof(uint32_t));
+        for (int64_t j = 0; j < len; j++) { a[j] = a2[j] = n_randint(st, p2); v[j] = (uint32_t)n_randint(st, p); }
+        uint64_t x = n_randint(st, p);
+        setenv("MATHILDA_GB_KERNEL", "scalar", 1); gb_dense_kernel_reset();
+        gb_dense_axpy(a, v, len, x, p2);
+        unsetenv("MATHILDA_GB_KERNEL"); gb_dense_kernel_reset();
+        gb_dense_axpy(a2, v, len, x, p2);
+        ASSERT(memcmp(a, a2, (size_t)len * sizeof(uint64_t)) == 0);
+        for (int64_t j = 0; j < len; j++) ASSERT(a[j] < p2);
+        flint_free(a); flint_free(a2); flint_free(v);
+    }
+    flint_rand_clear(st);
     /* Automatic, F4 and Buchberger agree at 1 and 8 threads (GroebnerBasis) */
     mp_parallel_set_cap(8);
     check_true("Module[{s = katsura[7]}, GroebnerBasis[First[s], Last[s], MonomialOrder -> DegreeReverseLexicographic,"
