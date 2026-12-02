@@ -2734,7 +2734,7 @@ ideal-membership test.
 | -------------------- | -------------------- | -------------------------------------------------- |
 | `MonomialOrder`      | `Lexicographic`      | `Lexicographic`, `DegreeLexicographic`, `DegreeReverseLexicographic`, or an integer weight matrix. Non-well-founded (`Negative*`) orders fall back to `Lexicographic`. |
 | `CoefficientDomain`  | `RationalFunctions`  | `RationalFunctions` (the default; over the field `Q(params)`, so cofactors may carry parameter denominators), `Rationals` (over `Q`; requires every symbol to be a variable). |
-| `Modulus`            | `0`                  | `Modulus -> p` (prime `p` in `[2, 2^31)`) reduces over `GF(p)` (`gfp_divmod`, `Lexicographic` / `DegreeReverseLexicographic`; not combined with parameters). |
+| `Modulus`            | `0`                  | `Modulus -> p` (prime `p` in `[2, 2^31)`) reduces over `GF(p)` in any order: `Lexicographic` / `DegreeReverseLexicographic` by `gfp_divmod`, `DegreeLexicographic` and weight matrices by `gb_divmod_mod` (v0.6970; they were reduced in `Lexicographic` with a `nimpl` note). Not combined with parameters. |
 | `ParameterVariables` | `{}`                 | Symbol or list of symbols treated as coefficient-field parameters. |
 | `Tolerance`          | `0`                  | Only `0` is supported. |
 

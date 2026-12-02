@@ -75,13 +75,13 @@ static void define_checker(void) {
         "  gbRed0[gbS[G[[i]], G[[j]], v, o], G, v, o, opts], {i, Length[G]}, {j, i + 1, Length[G]}]]",
         "gbMember[sys_, G_, v_, o_, opts___] := And @@ (If[G === {}, Expand[#] === 0,"
         "  gbRed0[#, G, v, o, opts]] & /@ sys)",
-        /* PolynomialReduce with Modulus has Lex and DRL only (it reduces in
-         * Lex otherwise): DegLex over GF(p) is checked by equality alone */
+        /* every order, every field: PolynomialReduce divides in DegLex over
+         * GF(p) too since v0.6970 (it used Lex, so DegLex mod p was checked
+         * by equality alone -- and GroebnerBasis computed Lex there as well) */
         "gbOK[sys_, v_, o_, m_, opts___] := Module[{G, R},"
         "  G = Quiet[GroebnerBasis[sys, v, MonomialOrder -> o, Method -> m, opts]];"
         "  R = GroebnerBasis[sys, v, MonomialOrder -> o, Method -> \"Buchberger\", opts];"
-        "  ListQ[G] && G === R && (o === DegreeLexicographic && {opts} =!= {} ||"
-        "   gbIsGB[G, v, o, opts] && gbMember[sys, G, v, o, opts])]",
+        "  ListQ[G] && G === R && gbIsGB[G, v, o, opts] && gbMember[sys, G, v, o, opts]]",
         NULL
     };
     for (int i = 0; defs[i]; i++) {
@@ -517,6 +517,45 @@ static void test_hybrid_handover(void) {
                " GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"]]");
 }
 
+/* Modulus -> p in an order other than Lex and DRL.  Until v0.6970
+ * GroebnerBasis and PolynomialReduce both computed in Lexicographic there --
+ * GroebnerBasis without a word, PolynomialReduce with a nimpl note. */
+static void test_modulus_orders(void) {
+    /* the DegLex basis mod 7 is the Q DegLex basis mod 7 (no leading
+     * coefficient vanishes), not the Lex basis {6 + y^5, x + 6 y^4} */
+    check_eq("GroebnerBasis[{x^2 - y^3, x y - 1}, {x, y}, MonomialOrder -> DegreeLexicographic, Modulus -> 7]",
+             "{6 + x y, 6 x^2 + y^3, x^3 + 6 y^2}");
+    check_true("GroebnerBasis[{x^2 - y^3, x y - 1}, {x, y}, MonomialOrder -> DegreeLexicographic, Modulus -> 7] ==="
+               " GroebnerBasis[{x^2 - y^3, x y - 1}, {x, y}, MonomialOrder -> DegreeLexicographic,"
+               " Modulus -> 7, Method -> #] & /@ {\"F4\", \"F5\", \"Buchberger\"} // Apply[And]");
+    /* PolynomialReduce: in DegLex y^3 leads x^2 - y^3, so x^3 is irreducible
+     * (in Lex it reduced to x y^3) */
+    check_eq("PolynomialReduce[x^3, {x^2 - y^3}, {x, y}, MonomialOrder -> DegreeLexicographic, Modulus -> 7]",
+             "{{0}, x^3}");
+    check_eq("PolynomialReduce[x^3, {x^2 - y^3}, {x, y}, Modulus -> 7]", "{{x}, x y^3}");
+    /* a weight matrix: x weighs 1, y 2, so -y^3 leads x^2 - y^3 and x y leads
+     * x y - 2.  By hand: 5 y^4 takes q1 = -5 y = 2 y, leaving x^3 y + 5 x^2 y;
+     * those take q2 = x^2 + 5 x, leaving 2 x^2 + 10 x = 2 x^2 + 3 x */
+    check_eq("PolynomialReduce[x^3 y + 5 y^4, {x^2 - y^3, x y - 2}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}},"
+             " Modulus -> 7]", "{{2 y, 5 x + x^2}, 3 x + 2 x^2}");
+    /* the identity and the irreducible remainder, on random dividends, in
+     * DegLex and a weight matrix, at a small and a two-word prime */
+    check_true("Module[{G = {x^2 y - 3 z + 1, y^2 - x z, x z^2 - 2}, v = {x, y, z}, ok = True},"
+               " Do[Module[{f = Sum[RandomInteger[{-9, 9}] x^RandomInteger[3] y^RandomInteger[3] z^RandomInteger[3], {5}],"
+               "  qr, lt},"
+               "  qr = PolynomialReduce[f, G, v, MonomialOrder -> o, Modulus -> p];"
+               "  lt = First[MonomialList[#, v, o, Modulus -> p]] & /@ G;"
+               "  ok = ok && PolynomialMod[Expand[f - qr[[1]] . G - qr[[2]]], p] === 0 &&"
+               "   And @@ Flatten[Table[!PolynomialQ[t / lt[[i]], v],"
+               "    {t, DeleteCases[MonomialList[qr[[2]], v, o, Modulus -> p], 0]}, {i, Length[G]}]]],"
+               " {o, {DegreeLexicographic, {{1, 2, 3}, {0, 0, 1}, {0, 1, 0}}}}, {p, {7, 32003}}, {6}]; ok]");
+    /* GroebnerBasis has no GF(p) engine for a weight matrix: refused, not Lex */
+    check_eq("Check[GroebnerBasis[{x^2 - 3 y, x y - 1}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7],"
+             " refused, GroebnerBasis::modord]", "refused");
+    check_eq("Quiet[GroebnerBasis[{x^2 - 3 y, x y - 1}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7]]",
+             "GroebnerBasis[{x^2 - 3 y, -1 + x y}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7]");
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -587,6 +626,7 @@ int main(void) {
     TEST(test_output_canonical);
     TEST(test_f5_matrix_form);
     TEST(test_hybrid_handover);
+    TEST(test_modulus_orders);
     TEST(test_methods_agree_families);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);

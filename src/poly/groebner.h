@@ -192,6 +192,24 @@ GBPoly* gb_reduce(const GBPoly* p, GBPoly* const* basis, size_t n);
 GBPoly* gb_divmod(const GBPoly* p, GBPoly* const* basis, size_t n,
                   GBPoly*** quot_out);
 
+/* gb_divmod over GF(p): the same greedy division (the largest term first, by
+ * the first basis element whose leading monomial divides it), with every
+ * coefficient taken mod p, so a term whose coefficient vanishes mod p is never
+ * reduced.  Any order the GBPolys carry (weight matrices included); any
+ * modulus below 2^64, in exact mpz arithmetic.  p and the basis must have
+ * coefficients with denominators prime to `mod` (they are reduced into
+ * [0, mod) here; an element is divided by as its reduction mod p, so its
+ * leading term is the first that survives); the quotients and remainder have
+ * coefficients in [0, mod).  Returns NULL (nothing allocated) when a
+ * denominator vanishes mod `mod`. */
+GBPoly* gb_divmod_mod(const GBPoly* p, GBPoly* const* basis, size_t n, uint64_t mod,
+                      GBPoly*** quot_out);
+
+/* p's coefficients reduced into [0, mod) in place (a/b -> a b^-1), the terms
+ * vanishing mod `mod` removed, the order kept.  false (p unchanged) when a
+ * denominator is divisible by `mod`. */
+bool gb_poly_reduce_mod(GBPoly* p, uint64_t mod);
+
 /* The w-initial form of `g`: the sub-polynomial of all terms whose
  * weight  sum_v w[v]*exp[v]  is maximal.  Returns a fresh GBPoly sharing
  * `g`'s order/wmat (caller owns it).  `g` must be non-zero. */

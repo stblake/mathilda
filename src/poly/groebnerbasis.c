@@ -1426,31 +1426,38 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * Both are nesting counters the TimeConstrained unwind restores. */
     GBMethodToken mtok;
     gb_method_enter(opt.method, &mtok);
+    bool declined = false;          /* no basis for what was asked: unevaluated */
     if (opt.modulus != 0 && n_elim == 0 && n_params == 0) {
-        /* Gröbner basis over the prime field GF(p): reduce each rational
-         * generator into GF(p), run the modular Buchberger engine (gbmod.c),
-         * and lift the basis back to integer-coefficient GBPoly for the shared
-         * rendering / cleanup path.  Only lex / grevlex are supported there;
-         * any other order falls back to lex. */
+        /* Gröbner basis over the prime field GF(p).  The FLINT engine (F4 /
+         * F5 / the hybrid) takes the rational generators directly and hands
+         * back GBPolys -- no GFpPoly round trip, which (each way through mpq)
+         * cost as much as a small basis itself -- in Lexicographic,
+         * DegreeLexicographic or DegreeReverseLexicographic.  It declines a
+         * denominator divisible by p, a composite modulus and
+         * MATHILDA_GB_FLINT=off: then the gbmod.c engine, which has Lex and
+         * DRL only.  Any other order (a weight matrix) has no GF(p) engine:
+         * GroebnerBasis::modord, unevaluated -- until v0.6970 DegLex and the
+         * weight matrices were computed in Lex without a word. */
         GBOrder morder = (use_order == GB_ORDER_GREVLEX)
                          ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
         GBPoly** R = NULL; size_t nr = 0;
-        bool direct = (use_order == GB_ORDER_LEX || use_order == GB_ORDER_GREVLEX)
-                      && gb_flint_buchberger_mod(F, nF, (uint64_t)opt.modulus, &R, &nr);
-        /* The FLINT engine (F4 / F5 / the hybrid) takes the rational
-         * generators directly and hands back GBPolys: no GFpPoly round trip,
-         * which (each way through mpq) cost as much as a small basis itself.
-         * It declines a denominator divisible by p, a composite modulus and
-         * MATHILDA_GB_FLINT=off: the gbmod.c route below. */
-        GFpPoly** MF = direct ? NULL : (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
+        bool direct = gb_flint_buchberger_mod(F, nF, (uint64_t)opt.modulus, &R, &nr);
+        bool other_order = use_order != GB_ORDER_LEX && use_order != GB_ORDER_GREVLEX;
+        GFpPoly** MF = (direct || other_order) ? NULL
+                     : (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
         size_t nMF = 0; bool mod_ok = true;
         if (direct) { G = R; out_n = nr; }
+        else if (other_order) {
+            warn_once("modord", "Modulus -> p is supported for the orders Lexicographic, "
+                                "DegreeLexicographic and DegreeReverseLexicographic.");
+            G = NULL; out_n = 0; declined = true;
+        }
         else for (size_t i = 0; i < nF; i++) {
             GFpPoly* mp = gfp_from_gbpoly(F[i], morder, (uint64_t)opt.modulus);
             if (!mp) { mod_ok = false; break; }        /* denominator pole */
             if (mp->n_terms) MF[nMF++] = mp; else gfp_poly_free(mp);
         }
-        if (direct) {
+        if (direct || declined) {
             /* done */
         } else if (!mod_ok) {
             for (size_t i = 0; i < nMF; i++) gfp_poly_free(MF[i]);
@@ -1502,6 +1509,18 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
     /* Free input working set. */
     for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
     free(F);
+    if (declined) {
+        free(all_vars);
+        free(wmat_buf);
+        exprset_free(&param_explicit, false);
+        exprset_free(&main_set, false);
+        exprset_free(&elim_set, false);
+        exprset_free(&param_auto, false);
+        exprset_free(&params, false);
+        if (wrap_vars) expr_free(wrap_vars);
+        if (wrap_elim) expr_free(wrap_elim);
+        return NULL;
+    }
 
     /* Elimination filter: drop polynomials that still mention any elim
      * variable.  By the elimination theorem, the surviving polynomials

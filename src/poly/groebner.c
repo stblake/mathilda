@@ -712,6 +712,115 @@ restart: ;
     return r;
 }
 
+/* mpz from a uint64_t without unsigned long (32 bits on LLP64 Windows). */
+static void gb_mpz_set_u64(mpz_t z, uint64_t v) {
+    mpz_set_ui(z, (unsigned long)(v >> 32));
+    mpz_mul_2exp(z, z, 32);
+    mpz_add_ui(z, z, (unsigned long)(v & 0xFFFFFFFFu));
+}
+
+bool gb_poly_reduce_mod(GBPoly* p, uint64_t mod) {
+    mpz_t m, inv;
+    mpz_init(m); mpz_init(inv);
+    gb_mpz_set_u64(m, mod);
+    for (size_t t = 0; t < p->n_terms; t++)
+        if (mpz_cmp_ui(mpq_denref(p->coefs[t]), 1) != 0 &&
+            !mpz_invert(inv, mpq_denref(p->coefs[t]), m)) {
+            mpz_clear(m); mpz_clear(inv);
+            return false;
+        }
+    size_t w = 0;
+    int nv = p->n_vars;
+    for (size_t t = 0; t < p->n_terms; t++) {
+        mpq_ptr c = p->coefs[t];
+        if (mpz_cmp_ui(mpq_denref(c), 1) != 0) {
+            mpz_invert(inv, mpq_denref(c), m);
+            mpz_mul(mpq_numref(c), mpq_numref(c), inv);
+            mpz_set_ui(mpq_denref(c), 1);
+        }
+        mpz_mod(mpq_numref(c), mpq_numref(c), m);
+        if (mpz_sgn(mpq_numref(c)) == 0) continue;
+        if (w != t) {
+            mpq_swap(p->coefs[w], p->coefs[t]);
+            if (nv > 0) memcpy(gb_exp_at(p, w), gb_exp_at(p, t), sizeof(int) * (size_t)nv);
+        }
+        w++;
+    }
+    for (size_t t = w; t < p->n_terms; t++) mpq_set_ui(p->coefs[t], 0, 1);
+    p->n_terms = w;
+    mpz_clear(m); mpz_clear(inv);
+    return true;
+}
+
+GBPoly* gb_divmod_mod(const GBPoly* p, GBPoly* const* basis, size_t n, uint64_t mod,
+                      GBPoly*** quot_out) {
+    GBPoly* r = gb_poly_copy(p);
+    if (!gb_poly_reduce_mod(r, mod)) { gb_poly_free(r); return NULL; }
+    GBPoly** B = (GBPoly**)malloc(sizeof(GBPoly*) * (n ? n : 1));
+    mpz_t m; mpz_init(m);
+    gb_mpz_set_u64(m, mod);
+    mpq_t* lcinv = (mpq_t*)malloc(sizeof(mpq_t) * (n ? n : 1));
+    size_t nb = 0;
+    bool ok = true;
+    for (size_t i = 0; i < n; i++) {
+        B[i] = gb_poly_copy(basis[i]);
+        mpq_init(lcinv[i]);
+        nb = i + 1;
+        if (!gb_poly_reduce_mod(B[i], mod)) { ok = false; break; }
+        if (B[i]->n_terms == 0) continue;           /* zero mod p: quotient 0 */
+        /* over GF(p) the element IS its reduction: 7 x + y mod 7 is y, whose
+         * leading monomial is y (as gbmod.c's division has it) */
+        mpz_invert(mpq_numref(lcinv[i]), mpq_numref(B[i]->coefs[0]), m);
+    }
+    if (!ok) {
+        for (size_t i = 0; i < nb; i++) { gb_poly_free(B[i]); mpq_clear(lcinv[i]); }
+        free(B); free(lcinv); mpz_clear(m); gb_poly_free(r);
+        return NULL;
+    }
+    int n_vars = r->n_vars;
+    GBPoly** quot = (GBPoly**)malloc(sizeof(GBPoly*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        quot[i] = gb_poly_new(n_vars, p->order, p->elim_pivot);
+        quot[i]->wmat = p->wmat;
+    }
+    int* qexp = (int*)malloc(sizeof(int) * (size_t)(n_vars > 0 ? n_vars : 1));
+    mpq_t qc; mpq_init(qc);
+    /* gb_divmod's loop: the first reducible term from the top, by the first
+     * element whose leading monomial divides it; the subtraction cannot touch
+     * the terms above it, so the scan restarts there */
+    size_t t = 0;
+    while (t < r->n_terms) {
+        const int* re = gb_exp_at(r, t);
+        size_t bi = 0;
+        for (; bi < n; bi++) {
+            const GBPoly* g = B[bi];
+            if (g->n_terms == 0) continue;
+            if (divides(gb_exp_at(g, 0), re, qexp, n_vars)) break;
+        }
+        if (bi == n) { t++; continue; }
+        mpz_mul(mpq_numref(qc), mpq_numref(r->coefs[t]), mpq_numref(lcinv[bi]));
+        mpz_mod(mpq_numref(qc), mpq_numref(qc), m);
+        mpz_set_ui(mpq_denref(qc), 1);
+        gb_poly_push_term(quot[bi], qexp, qc);
+        GBPoly* sub = gb_poly_mul_by_monomial(B[bi], qexp, qc);
+        GBPoly* nr = gb_poly_sub(r, sub);
+        gb_poly_free(sub);
+        gb_poly_free(r);
+        r = nr;
+        gb_poly_reduce_mod(r, mod);                     /* integral: cannot fail */
+    }
+    mpq_clear(qc);
+    free(qexp);
+    for (size_t i = 0; i < n; i++) {
+        gb_poly_normalize(quot[i]);
+        gb_poly_reduce_mod(quot[i], mod);
+        gb_poly_free(B[i]); mpq_clear(lcinv[i]);
+    }
+    free(B); free(lcinv); mpz_clear(m);
+    *quot_out = quot;
+    return r;
+}
+
 GBPoly* gb_initial_form(const GBPoly* g, const int64_t* w, int n_vars) {
     assert(g->n_terms > 0);
     GBPoly* r = gb_poly_new(n_vars, g->order, g->elim_pivot);

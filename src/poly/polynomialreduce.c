@@ -23,7 +23,8 @@
  *     (rational coefficients only) cannot express those; this case runs an
  *     Expr-coefficient division whose coefficient arithmetic is Together/Cancel
  *     over Q(params) -- exact, no numeric oracle.
- *   - Modulus -> p (GF(p)): via the gbmod.c gfp_divmod engine.
+ *   - Modulus -> p (GF(p)): Lex and DRL via the gbmod.c gfp_divmod engine;
+ *     every other order (DegLex, weight matrices) via gb_divmod_mod.
  *
  * CoefficientDomain -> Integers and InexactNumbers (+ Tolerance) are distinct
  * ring/numeric engines and are DEFERRED: the option is accepted but the head
@@ -655,17 +656,70 @@ static Expr* pr_reduce_rational(const Expr* polyN, Expr** divsN, int ndiv,
 /*  Modulus engine (GF(p))                                             */
 /* ------------------------------------------------------------------ */
 
+/* GF(p) in any other order -- DegreeLexicographic, a weight matrix, ...: the
+ * division of gb_divmod with every coefficient taken mod p (gb_divmod_mod),
+ * on GBPolys carrying the requested order.  Until v0.6970 these orders were
+ * reduced in Lexicographic with a nimpl note: a quotient and remainder for
+ * another order than the one asked for. */
+static Expr* pr_reduce_modular_any(const Expr* polyN, Expr** divsN, int ndiv,
+                                   Expr** mainvars, int k, const PROrder* ord,
+                                   uint64_t modulus) {
+    GBOrder use_order;
+    int64_t* wmat_buf = NULL;
+    GBWeightMatrix wmat_storage;
+    const GBWeightMatrix* wmat_ptr = NULL;
+    if (ord->is_matrix) {
+        use_order = GB_ORDER_MATRIX;
+        wmat_buf = (int64_t*)malloc(sizeof(int64_t) * (size_t)ord->mat_rows * (size_t)k);
+        memcpy(wmat_buf, ord->mat, sizeof(int64_t) * (size_t)ord->mat_rows * (size_t)k);
+        wmat_storage.n_rows = ord->mat_rows; wmat_storage.n_vars = k;
+        wmat_storage.w = wmat_buf; wmat_ptr = &wmat_storage;
+    } else if (ord->native == GB_ORDER_LEX) {
+        use_order = GB_ORDER_LEX;
+    } else if (ord->native == GB_ORDER_GREVLEX) {
+        use_order = GB_ORDER_GREVLEX;
+    } else {
+        int wr = 0;
+        wmat_buf = gb_build_order_matrix(k, ord->ds, ord->rev, ord->neg, &wr);
+        use_order = GB_ORDER_MATRIX;
+        wmat_storage.n_rows = wr; wmat_storage.n_vars = k;
+        wmat_storage.w = wmat_buf; wmat_ptr = &wmat_storage;
+    }
+    GBPoly* P = gb_from_expr((Expr*)polyN, mainvars, k, use_order, 0, wmat_ptr);
+    if (!P) { free(wmat_buf); return NULL; }
+    GBPoly** basis = (GBPoly**)malloc(sizeof(GBPoly*) * (size_t)(ndiv ? ndiv : 1));
+    bool ok = true; int nb = 0;
+    for (int i = 0; i < ndiv; i++) {
+        basis[i] = gb_from_expr(divsN[i], mainvars, k, use_order, 0, wmat_ptr);
+        if (!basis[i]) { ok = false; break; }
+        nb++;
+    }
+    GBPoly** quot = NULL;
+    GBPoly* rem = ok ? gb_divmod_mod(P, basis, (size_t)ndiv, modulus, &quot) : NULL;
+    Expr* out = NULL;
+    if (ok && !rem) pr_warn("modpole", "a coefficient has no image in GF(p).");
+    if (rem) {
+        Expr** qs = (Expr**)malloc(sizeof(Expr*) * (size_t)(ndiv ? ndiv : 1));
+        for (int i = 0; i < ndiv; i++) qs[i] = gb_to_expr(quot[i], mainvars);
+        Expr* qlist = pr_qlist(qs, (size_t)ndiv);
+        free(qs);
+        Expr* remE = gb_to_expr(rem, mainvars);
+        out = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ qlist, remE }, 2);
+        for (int i = 0; i < ndiv; i++) gb_poly_free(quot[i]);
+        free(quot);
+        gb_poly_free(rem);
+    }
+    for (int i = 0; i < nb; i++) gb_poly_free(basis[i]);
+    free(basis); gb_poly_free(P); free(wmat_buf);
+    return out;
+}
+
 static Expr* pr_reduce_modular(const Expr* polyN, Expr** divsN, int ndiv,
                                Expr** mainvars, int k, const PROrder* ord,
                                int64_t modulus) {
-    GBOrder morder = (!ord->is_matrix && ord->native == GB_ORDER_GREVLEX)
-                     ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
-    if (ord->is_matrix || (ord->native != GB_ORDER_LEX
-                           && ord->native != GB_ORDER_GREVLEX)) {
-        pr_warn("nimpl", "Modulus supports only Lexicographic and "
-                         "DegreeReverseLexicographic; using Lexicographic.");
-        morder = GB_ORDER_LEX;
-    }
+    if (ord->is_matrix || (ord->native != GB_ORDER_LEX && ord->native != GB_ORDER_GREVLEX))
+        return pr_reduce_modular_any(polyN, divsN, ndiv, mainvars, k, ord, (uint64_t)modulus);
+    GBOrder morder = ord->native == GB_ORDER_GREVLEX ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
 
     GBPoly* Pq = gb_from_expr((Expr*)polyN, mainvars, k, morder, 0, NULL);
     if (!Pq) return NULL;
