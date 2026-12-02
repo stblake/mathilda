@@ -6250,11 +6250,11 @@ add_test(NAME dsolve_corpus_2_2_65_tests
 # measured 2026-11-11 on v0.6499 (after the day-one wrong-answer fixes): non-PASS = measured
 # + max(2, timeouts) load margin; FAIL = 0 everywhere, asserted empty -- a wrong answer fails the
 # gate on its own, it cannot hide behind a new solve.  Each method wave LOWERS the first number.
-# chapter 2: 66/149 PASS, 83 non-PASS (0 timed out under load).
+# chapter 2: 69/149 PASS, 80 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_2_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_2.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 85 0)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 82 0)
 # chapter 3: 7/130 PASS, 123 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_3_tests
          COMMAND dsolve_pde_corpus_tests
@@ -6295,11 +6295,11 @@ add_test(NAME dsolve_pde_corpus_6_5_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_5.m
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 54 0)
-# chapter 6.6: 143/212 PASS, 69 non-PASS (0 timed out under load).
+# chapter 6.6: 149/212 PASS, 63 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_6_tests
          COMMAND dsolve_pde_corpus_tests
                  ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/DE_PDE_6_6.m
-                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 71 0)
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../DSolve_test_status/pde/dsolve_pde_corpus_prelude.m 65 0)
 # chapter 6.7: 122/171 PASS, 49 non-PASS (0 timed out under load).
 add_test(NAME dsolve_pde_corpus_6_7_tests
          COMMAND dsolve_pde_corpus_tests

@@ -125,6 +125,22 @@ static void test_quasilinear(void) {
     assert_true("ok2[{u[x,y] (x + y) D[u[x,y],x] + u[x,y] (x - y) D[u[x,y],y] == x^2 + y^2, u[x,2 x] == 0}]");
 }
 
+/* ---- nonlinear: the envelope of a complete integral ------------------------ */
+static void test_envelope(void) {
+    /* pde-21, Clairaut: u = a x + b y + (a^2 + b^2)/2; the strip on y == 0 gives
+     * a = -s, b = +-1 and the envelope two solutions (1 - x^2)/2 +- y */
+    assert_true("With[{s = sol2[{u[x,y] == x D[u[x,y],x] + y D[u[x,y],y] + (D[u[x,y],x]^2 + D[u[x,y],y]^2)/2,"
+                " u[x,0] == (1 - x^2)/2}]}, Length[s] == 2 && Sort[Expand[u[x,y] /. s]] === Sort[{1/2 - x^2/2 + y, 1/2 - x^2/2 - y}]]");
+    assert_true("ok2[{u[x,y] == x D[u[x,y],x] + y D[u[x,y],y] + (D[u[x,y],x]^2 + D[u[x,y],y]^2)/2, u[x,0] == (1 - x^2)/2}]");
+    /* every returned solution satisfies the PDE and the condition */
+    assert_true("With[{e = {u[x,y] == x D[u[x,y],x] + y D[u[x,y],y] + (D[u[x,y],x]^2 + D[u[x,y],y]^2)/2,"
+                " u[x,0] == (1 - x^2)/2}}, And @@ (pdeOK[e, {#}, u, {x,y}] & /@ sol2[e])]");
+    /* a degenerate strip: the data is itself a plane of the family */
+    assert_true("ok2[{u[x,y] == x D[u[x,y],x] + y D[u[x,y],y] + D[u[x,y],x] D[u[x,y],y], u[x,0] == x}]");
+    /* a linear problem still has one solution */
+    assert_true("Length[sol2[{D[u[x,y],x] + 2 x D[u[x,y],y] == 0, u[x,0] == x^2}]] == 1");
+}
+
 /* ---- three variables: data on a plane ------------------------------------- */
 static void test_three_variables(void) {
     assert_true("ok3[{D[w[x,y,z],x] + D[w[x,y,z],y] + D[w[x,y,z],z] == 0, w[x,y,0] == x y}]");
@@ -179,6 +195,7 @@ int main(void) {
     TEST(test_variable_coefficients);
     TEST(test_curves_and_branches);
     TEST(test_quasilinear);
+    TEST(test_envelope);
     TEST(test_three_variables);
     TEST(test_pinned);
     TEST(test_declines);

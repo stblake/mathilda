@@ -926,10 +926,18 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
         leaves binding constructs whole (Simplify[Integrate[c ArcTan[x]^n, x]] was c x ArcTan^n);
         characteristics parameter by ratio system, inert/implicit curves, sequential fallback;
         Solve of rational powers of transcendental bases -- 849 -> 1103 verified, FAIL 0
-  - [ ] O4 coupled systems: polynomial first integrals at degree 3 (pde-1411, 1420),
-        pairwise-separable ratios (1443, 1481, 1791, 1563), reduction by one integral
-        (1377, 1380, 1383, 1414, 1417), constant-coefficient linear systems (1385-1387)
-  - [ ] O5 nonlinear Cauchy by the envelope of a complete integral (pde-21 Clairaut, pde-78)
+  - [x] O4 (v0.6959): degree-3 polynomial integrals (pde-1411, 1420); W1c reduction by
+        polynomial or pair integrals (1377, 1380, 1383, 1414, 1417)
+  - [ ] O4 leftovers: pde-1481 (pair integral found, the reduced ODE through ArcCosh does
+        not close), 1563; affine constant-coefficient systems (1385-1387, nobody solves);
+        reduction with forcing/reaction that need the eliminated curves
+  - [x] O5 (v0.6960): nonlinear Cauchy by the envelope of a complete integral, every
+        verified solution returned (pde-21)
+  - [ ] O5 leftover: pde-78 has two conditions (u(x,0) = u(0,y) = 0)
+  - [ ] PossibleZeroQ (found by the ISSAC paper's run): a confirm-phase False skips the
+        false_untrusted downgrade under assumptions (zero_test.c:3492) --
+        PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, a == b] is False; the screen
+        threshold 2^-12 misses 1e-4..1e-6 errors on half the plane ~7%
   - [ ] O6 Riccati characteristic ODEs at 5-10 s (pde-434, 530, 556, 566, 606, 652):
         profile a -fno-omit-frame-pointer build; cut the cascade stage that burns the time
   - [ ] scalar ODE gaps from the 6.6-6.9 taxonomy: y' = A e^(ax) + B e^(nu x + lambda y)

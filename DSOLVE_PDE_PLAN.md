@@ -106,6 +106,11 @@ gained 64 (6.6 80, 6.7 74, 6.8 71, 6.9 45) from `Solve` of mixed transcendental 
   - inert definite curves;
   - one-equation-at-a-time solution of triangular systems with implicit invariants.
 
+**After O4/O5 (v0.6959–v0.6960):** 1112 verified (PASS 1106, PASS-IMPLICIT 6),
+FAIL 0. The gains come from degree-3 polynomial integrals, from reducing coupled
+systems by partial integrals (W1c), and from nonlinear Cauchy problems solved by the
+envelope of a complete integral.
+
 ### 1.3 Wrong answers the corpus found on day one
 
 The PDE gate tracks FAIL separately and drives it to 0 (§3). The first run found

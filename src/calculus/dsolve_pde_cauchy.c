@@ -90,6 +90,45 @@ static const char* CY_TEMPLATE =
     "    {inv, invs}];"
     "  DeleteDuplicates[out]]]]";
 
+/* A COMPLETE INTEGRAL u = F(x, y; C[1], C[2]) (Clairaut, Charpit: two constants,
+ * no arbitrary function) and data u(gamma(s)) == g(s) on a curve: the Cauchy
+ * solution is an envelope.  The strip conditions F(gamma(s); a, b) == g(s) and
+ * d/ds F(gamma(s); a, b) == g'(s) give (a, b) as functions of s (every branch);
+ * the envelope of u = F(x, y; a(s), b(s)) over s (d/ds F == 0, solved for s)
+ * gives the candidates.  An implicit complete integral is solved for u first.
+ * gen, args, data, vars, u  ->  {body..} | $Failed */
+static const char* CY_ENVELOPE =
+    "Function[{DSolve`cyG, DSolve`cyA, DSolve`cyD, DSolve`cyV, DSolve`cyU}, Catch[Module["
+    " {s1, ps, s, argsC, dataC, bodies, sols, out, F, Fs, ab, Fab, env, r},"
+    "  If[!MatchQ[DSolve`cyG, {{_}}], Throw[$Failed]];"
+    "  s1 = DSolve`cyG[[1, 1]];"
+    "  If[!FreeQ[s1, C[_Integer][__]], Throw[$Failed]];"
+    "  If[FreeQ[s1, C[1]] || FreeQ[s1, C[2]] || !FreeQ[s1 /. {C[1] -> 0, C[2] -> 0}, C[_Integer]], Throw[$Failed]];"
+    "  ps = Select[DSolve`cyV, !FreeQ[DSolve`cyA, #] &];"
+    "  If[Length[ps] != 1 || Length[DSolve`cyV] != 2, Throw[$Failed]];"
+    "  s = DSolve`cyS1;"
+    "  argsC = DSolve`cyA /. ps[[1]] -> s; dataC = DSolve`cyD /. ps[[1]] -> s;"
+    "  If[!FreeQ[dataC, Alternatives @@ DSolve`cyV], Throw[$Failed]];"
+    "  s1 = s1 /. {C[1] -> DSolve`cyCa, C[2] -> DSolve`cyCb};"
+    "  bodies = If[Head[s1] === Rule, {(DSolve`cyU @@ DSolve`cyV) /. s1},"
+    "     sols = Quiet[Solve[s1 /. (DSolve`cyU @@ DSolve`cyV) -> DSolve`cyW, DSolve`cyW]];"
+    "     If[!MatchQ[sols, {{_Rule} ..}], Throw[$Failed]];"
+    "     (DSolve`cyW /. #) & /@ sols /. ConditionalExpression[e_, _] :> (e /. C[_Integer] -> 0)];"
+    "  out = {};"
+    "  Do["
+    "    Fs = F /. Thread[DSolve`cyV -> argsC];"
+    "    ab = Quiet[Solve[{Fs == dataC, D[Fs, s] == D[dataC, s]}, {DSolve`cyCa, DSolve`cyCb}]]"
+    "         /. ConditionalExpression[e_, _] :> (e /. C[_Integer] -> 0);"
+    "    If[MatchQ[ab, {{__Rule} ..}],"
+    "      Do[Fab = F /. r;"
+    "         If[FreeQ[Fab, DSolve`cyCa | DSolve`cyCb] && !FreeQ[Fab, s],"
+    "           env = Quiet[Solve[D[Fab, s] == 0, s]] /. ConditionalExpression[e_, _] :> (e /. C[_Integer] -> 0);"
+    "           If[MatchQ[env, {{__Rule} ..}], out = Join[out, (Fab /. #) & /@ env]],"
+    "           If[FreeQ[Fab, DSolve`cyCa | DSolve`cyCb], AppendTo[out, Fab]]],"
+    "        {r, ab}]],"
+    "    {F, bodies}];"
+    "  DeleteDuplicates[Select[out, FreeQ[#, s | DSolve`cyCa | DSolve`cyCb] &]]]]]";
+
 static Expr* cy_budgeted(Expr* call, int secs) {
     Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
                   (Expr*[]){ call, expr_new_integer(secs), expr_new_symbol(intern_symbol("$Aborted")) }, 3));
@@ -168,6 +207,33 @@ static bool cy_condition_holds(const DSolveProblem* P, const Expr* Rc, const Exp
     return ok;
 }
 
+/* The PDE residual is NONLINEAR in its first derivatives (Clairaut, Charpit):
+ * several Cauchy solutions may exist.  Placeholders for the derivatives, then a
+ * second derivative in each is not identically zero. */
+static bool ds_pde_is_nonlinear_first_order(const Expr* R, const DSolveProblem* P) {
+    const char* U = intern_symbol("DSolve`pdeU");
+    Expr* Rp = ds_pde_placeholders(expr_copy((Expr*)R), P, 1, U);
+    bool nl = false;
+    int e[DS_PDE_MAXIND] = { 0 };
+    for (size_t i = 0; i < P->nind && !nl; i++) {
+        e[i] = 1;
+        const char* pi = ds_pde_dsym(e, P->nind);
+        e[i] = 0;
+        Expr* d = ds_d(expr_copy(Rp), expr_new_symbol(pi));
+        for (size_t j = 0; j < P->nind && !nl; j++) {
+            e[j] = 1;
+            const char* pj = ds_pde_dsym(e, P->nind);
+            e[j] = 0;
+            Expr* dd = ds_d(expr_copy(d), expr_new_symbol(pj));
+            nl = !ds_is_zero(dd);
+            expr_free(dd);
+        }
+        expr_free(d);
+    }
+    expr_free(Rp);
+    return nl;
+}
+
 Expr* dsolve_pde_cauchy_run(DSolveProblem* P);
 Expr* dsolve_pde_cauchy_run(DSolveProblem* P) {
     if (!P->is_pde || P->nfun != 1 || P->nind < 2 || P->nind > DS_PDE_MAXIND || P->neq != 2)
@@ -202,21 +268,34 @@ Expr* dsolve_pde_cauchy_run(DSolveProblem* P) {
     /* the curve steps */
     Expr** targs = malloc(P->nind * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) targs[i] = expr_copy(T->data.function.args[i]);
-    Expr* fn = parse_expression(CY_TEMPLATE);
-    Expr* call = expr_new_function(fn, (Expr*[]){ gen,
-                     expr_new_function(expr_new_symbol(SYM_List), targs, P->nind),
-                     data, cy_varlist(P), expr_new_symbol(P->fun_names[0]) }, 5);
+    Expr* targl = expr_new_function(expr_new_symbol(SYM_List), targs, P->nind);
     free(targs);
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();
-    Expr* cands = cy_budgeted(call, CY_STEP_SECS);
+    /* an arbitrary function fixed on the data; else (a complete integral) the
+     * envelope of the strip */
+    Expr* cands = NULL;
+    const char* tmpls[2] = { CY_TEMPLATE, CY_ENVELOPE };
+    for (int w = 0; w < 2 && !(cands && head_is(cands, SYM_List) && cands->data.function.arg_count > 0); w++) {
+        if (cands) { expr_free(cands); cands = NULL; }
+        Expr* call = expr_new_function(parse_expression(tmpls[w]), (Expr*[]){ expr_copy(gen),
+                         expr_copy(targl), expr_copy(data), cy_varlist(P),
+                         expr_new_symbol(P->fun_names[0]) }, 5);
+        cands = cy_budgeted(call, CY_STEP_SECS);
+    }
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);
+    expr_free(gen); expr_free(targl); expr_free(data);
 
-    Expr* result = NULL;
+    /* every verified candidate is a solution: a nonlinear Cauchy problem can
+     * have several (Clairaut's u = x u_x + y u_y + (u_x^2 + u_y^2)/2 with
+     * u(x, 0) = (1 - x^2)/2 has u = (1 - x^2)/2 +- y); a linear one has one, and
+     * its other candidates (wrong inversion branches) fail the check */
+    Expr* sols[CY_MAXCAND];
+    size_t ns = 0;
     if (cands && head_is(cands, SYM_List)) {
         size_t nc = cands->data.function.arg_count;
-        for (size_t i = 0; i < nc && i < CY_MAXCAND && !result; i++) {
+        for (size_t i = 0; i < nc && i < CY_MAXCAND; i++) {
             Expr* body = expr_copy(cands->data.function.args[i]);
             /* the tidier of the candidate and its Simplify (the verifier checks
              * whichever is returned) */
@@ -225,12 +304,27 @@ Expr* dsolve_pde_cauchy_run(DSolveProblem* P) {
                 && leaf_count_internal(sm, true) <= leaf_count_internal(body, true)) {
                 expr_free(body); body = sm;
             } else if (sm) expr_free(sm);
-            if (ds_pde_verify_explicit(P, R, body) && cy_condition_holds(P, Rc, T, body))
-                result = ds_pde_assemble(P, body);
-            expr_free(body);
+            if (ds_pde_verify_explicit(P, R, body) && cy_condition_holds(P, Rc, T, body)) {
+                bool dup = false;
+                for (size_t q = 0; q < ns && !dup; q++) dup = expr_eq(sols[q], body);
+                if (!dup) { sols[ns++] = body; body = NULL; }
+            }
+            if (body) expr_free(body);
+            if (ns && !ds_pde_is_nonlinear_first_order(R, P)) break;   /* linear: unique */
         }
     }
     if (cands) expr_free(cands);
+    if (ns == 0) return NULL;
+    /* {{u -> b1}, {u -> b2}, ...} */
+    Expr** inner = malloc(ns * sizeof(Expr*));
+    for (size_t q = 0; q < ns; q++) {
+        Expr* one = ds_pde_assemble(P, sols[q]);              /* {{u -> b}} */
+        inner[q] = expr_copy(one->data.function.args[0]);
+        expr_free(one);
+        expr_free(sols[q]);
+    }
+    Expr* result = expr_new_function(expr_new_symbol(SYM_List), inner, ns);
+    free(inner);
     return result;
 }
 

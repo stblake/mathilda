@@ -18,7 +18,7 @@ P	pde-17	2.1.17	Y	Y
 P	pde-18	2.1.18	Y	Y
 I	pde-19	2.1.19	Y	Y
 P	pde-20	2.1.20	Y	Y
-U	pde-21	2.1.21	Y	Y
+P	pde-21	2.1.21	Y	Y
 P	pde-22	2.1.22	Y	Y
 U	pde-23	2.1.23	Y	Y
 I	pde-24	2.1.24	Y	Y
@@ -52,7 +52,7 @@ P	pde-51	2.1.51	Y	Y
 P	pde-52	2.1.52	Y	Y
 P	pde-53	2.1.53	Y	Y
 P	pde-54	2.1.54	Y	Y
-U	pde-55	2.1.55	Y	Y
+P	pde-55	2.1.55	Y	Y
 P	pde-56	2.1.56	Y	Y
 U	pde-57	2.1.57	N	N
 P	pde-58	2.1.58	Y	Y
@@ -64,7 +64,7 @@ P	pde-63	2.1.63	Y	Y
 P	pde-64	2.1.64	Y	Y
 P	pde-65	2.1.65	Y	Y
 P	pde-66	2.1.66	Y	Y
-U	pde-67	2.1.67	N	N
+I	pde-67	2.1.67	N	N
 U	pde-68	2.1.68	Y	Y
 U	pde-69	2.1.69	Y	Y
 U	pde-70	2.1.70	Y	Y
