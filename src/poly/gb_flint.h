@@ -25,6 +25,10 @@ int* gb_flint_force_modular_counter(void);
 int gb_flint_buchberger(GBPoly* const* F, size_t n, GBPoly*** out, size_t* out_n);
 
 /* Over GF(p), p prime: F rational GBPolys, reduced mod p. */
+/* 1 when the FLINT engine has the order (Lex, DegLex as its named weight
+ * matrix, DRL): the GF(p) route under Modulus takes exactly these. */
+int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars);
+
 int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n);
 

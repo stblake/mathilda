@@ -38,6 +38,10 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "numeric.h"   /* expr_is_numeric_quantity: generalised atoms */
 #include "sym_intern.h"
+#include "print.h"     /* expr_to_string: the Modulus value in ::modp */
+#ifdef USE_FLINT
+#include <flint/ulong_extras.h>   /* n_is_prime */
+#endif
 
 /* ------------------------------------------------------------------ */
 /*  Diagnostic helpers                                                 */
@@ -45,6 +49,16 @@
 
 static void warn_once(const char* tag, const char* msg) {
     mth_message("GroebnerBasis", tag, "%s", msg);
+}
+
+/* A prime the GF(p) engines take: below 2^64 with FLINT (nmod_mpoly), below
+ * 2^31 without (gbmod.c's arithmetic). */
+static bool gb_modulus_is_prime(uint64_t m) {
+#ifdef USE_FLINT
+    return m >= 2 && n_is_prime((ulong)m);
+#else
+    return m >= 2 && m < ((uint64_t)1 << 31) && gfp_is_prime(m);
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -151,7 +165,10 @@ typedef struct {
     bool    domain_given;           /* CoefficientDomain set to a value other
                                        than Automatic */
     Expr*   poly_domain_vars;       /* borrowed; args of Polynomials[...] */
-    int64_t modulus;                /* Modulus -> p (prime); 0 = char 0 */
+    uint64_t modulus;               /* Modulus -> p (prime); 0 = char 0 */
+    bool    modulus_bad;            /* a Modulus with no field behind it
+                                       (GroebnerBasis::modp / ::modbig):
+                                       the call stays unevaluated */
 } GBOptions;
 
 /* Forward declaration (defined with the weight-matrix helpers below). */
@@ -185,6 +202,7 @@ static void extract_options(const Expr* res, size_t* n_pos,
     opt->domain_given = false;
     opt->poly_domain_vars = NULL;
     opt->modulus = 0;
+    opt->modulus_bad = false;
 
     for (size_t i = cut; i < argc; i++) {
         Expr* rule = res->data.function.args[i];
@@ -286,20 +304,40 @@ static void extract_options(const Expr* res, size_t* n_pos,
                                    "implemented; falling back to Automatic");
             }
         } else if (key->data.symbol.name == SYM_Modulus) {
-            /* Modulus -> p computes the Gröbner basis over the prime field
-             * GF(p) (gbmod.c).  p must be a prime that fits the engine's
-             * arithmetic; a non-prime or out-of-range value is ignored with a
-             * note and the basis comes back over the rationals. */
-            if (val->type == EXPR_INTEGER && val->data.integer >= 2
-                && val->data.integer < (int64_t)1 << 31
-                && gfp_is_prime((uint64_t)val->data.integer)) {
-                opt->modulus = val->data.integer;
-            } else if (!(val->type == EXPR_INTEGER && val->data.integer == 0)) {
-                /* Modulus -> 0 is the default, the rationals: no note
-                 * (audit GroebnerBasis#3) */
-                warn_once("modnotimpl", "Modulus -> p requires a prime p in "
-                                        "[2, 2^31); the basis is being computed "
-                                        "over the rationals.");
+            /* Modulus -> p: the basis over the prime field GF(p), for a prime
+             * below 2^64 (the FLINT engines; 2^31 without FLINT); -p is p and
+             * 0 the rationals, as for Factor.  Anything else has no field
+             * behind it: GroebnerBasis::modp (not a prime) or ::modbig (a
+             * prime past a machine word), and the call stays unevaluated.
+             * Until v0.6971 such a value was noted and the basis computed
+             * over the rationals -- a Q basis returned for a GF(p) request. */
+            uint64_t m = 0; bool ok = false, big = false;
+            if (val->type == EXPR_INTEGER) {
+                int64_t v = val->data.integer;
+                m = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+                ok = true;
+            } else if (val->type == EXPR_BIGINT) {
+                if (mpz_sizeinbase(val->data.bigint, 2) <= 64) {
+                    size_t cnt = 0; uint64_t w = 0;
+                    mpz_export(&w, &cnt, -1, sizeof w, 0, 0, val->data.bigint);
+                    m = w; ok = true;
+                } else big = true;
+            }
+            if (ok && m == 0) {
+                opt->modulus = 0;           /* the rationals: no note (audit GroebnerBasis#3) */
+            } else if (ok && gb_modulus_is_prime(m)) {
+                opt->modulus = m;
+            } else {
+                if (big && mpz_probab_prime_p(val->data.bigint, 30))
+                    mth_message("GroebnerBasis", "modbig", "Modulus -> p is supported for primes "
+                                "below 2^64.");
+                else {
+                    char* vs = expr_to_string(val);
+                    mth_message("GroebnerBasis", "modp", "Value of option Modulus -> %s should be "
+                                "a prime number or zero.", vs);
+                    free(vs);
+                }
+                opt->modulus_bad = true;
             }
         } else if (key->data.symbol.name == SYM_Sort) {
             /* Mathematica's `Sort -> True` reverses the user-supplied
@@ -859,6 +897,7 @@ Expr* builtin_groebner_basis(Expr* res) {
     size_t n_pos;
     GBOptions opt;
     extract_options(res, &n_pos, &opt);
+    if (opt.modulus_bad) return NULL;                   /* GroebnerBasis::modp / ::modbig */
 
     /* The 1-arg form `GroebnerBasis[polys, ParameterVariables -> ...]`
      * is allowed: the main-variable list is auto-discovered from the
@@ -1427,55 +1466,88 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
     GBMethodToken mtok;
     gb_method_enter(opt.method, &mtok);
     bool declined = false;          /* no basis for what was asked: unevaluated */
-    if (opt.modulus != 0 && n_elim == 0 && n_params == 0) {
+    if (opt.modulus != 0) {
         /* Gröbner basis over the prime field GF(p).  The FLINT engine (F4 /
          * F5 / the hybrid) takes the rational generators directly and hands
          * back GBPolys -- no GFpPoly round trip, which (each way through mpq)
          * cost as much as a small basis itself -- in Lexicographic,
-         * DegreeLexicographic or DegreeReverseLexicographic.  It declines a
-         * denominator divisible by p, a composite modulus and
-         * MATHILDA_GB_FLINT=off: then the gbmod.c engine, which has Lex and
-         * DRL only.  Any other order (a weight matrix) has no GF(p) engine:
-         * GroebnerBasis::modord, unevaluated -- until v0.6970 DegLex and the
-         * weight matrices were computed in Lex without a word. */
-        GBOrder morder = (use_order == GB_ORDER_GREVLEX)
-                         ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
+         * DegreeLexicographic or DegreeReverseLexicographic, for any prime
+         * below 2^64.  With MATHILDA_GB_FLINT=off (or no FLINT) the gbmod.c
+         * engine takes Lex and DRL below 2^31.
+         *
+         * No answer over another field or in another order than the one
+         * asked for (until v0.6970/v0.6971 each of these came back without
+         * a word, or with a note only):
+         *   - a coefficient whose denominator p divides has no image in
+         *     GF(p) (1/p does not exist there): GroebnerBasis::nmod, the call
+         *     unevaluated, as Factor does -- it was the basis over Q;
+         *   - the elimination form and parameters: their order is plain Lex
+         *     (eliminated variables first, parameters last), which GF(p) has
+         *     -- they were computed over Q;
+         *   - an order no GF(p) engine has (a weight matrix):
+         *     GroebnerBasis::modord, unevaluated -- it was Lex;
+         *   - CoefficientDomain -> RationalFunctions with parameters or
+         *     InexactNumbers: GroebnerBasis::modnimpl, unevaluated. */
+        uint64_t mp = opt.modulus;
+        if ((opt.domain == GB_DOM_RATIONAL_FUNCTIONS && n_params > 0) || opt.domain == GB_DOM_INEXACT) {
+            warn_once("modnimpl", "Modulus -> p is not available with CoefficientDomain -> "
+                                  "RationalFunctions or InexactNumbers.");
+            declined = true;
+        }
+        for (size_t i = 0; i < nF && !declined; i++) {
+            bool pole = false;
+            mpz_t pz; mpz_init(pz);
+            mpz_set_ui(pz, (unsigned long)(mp >> 32));
+            mpz_mul_2exp(pz, pz, 32);
+            mpz_add_ui(pz, pz, (unsigned long)(mp & 0xFFFFFFFFu));
+            for (size_t t = 0; t < F[i]->n_terms && !pole; t++)
+                pole = mpz_divisible_p(mpq_denref(F[i]->coefs[t]), pz) != 0;
+            mpz_clear(pz);
+            if (pole) {
+                Expr* fe = eval_and_free(gb_to_expr(F[i], all_vars));
+                char* fs = expr_to_string(fe);
+                char ps[24];
+                snprintf(ps, sizeof ps, "%llu", (unsigned long long)mp);
+                mth_message("GroebnerBasis", "nmod", "%s is not valid modulo %s.", fs, ps);
+                free(fs);
+                expr_free(fe);
+                declined = true;
+            }
+        }
         GBPoly** R = NULL; size_t nr = 0;
-        bool direct = gb_flint_buchberger_mod(F, nF, (uint64_t)opt.modulus, &R, &nr);
-        bool other_order = use_order != GB_ORDER_LEX && use_order != GB_ORDER_GREVLEX;
-        GFpPoly** MF = (direct || other_order) ? NULL
-                     : (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
-        size_t nMF = 0; bool mod_ok = true;
-        if (direct) { G = R; out_n = nr; }
-        else if (other_order) {
-            warn_once("modord", "Modulus -> p is supported for the orders Lexicographic, "
-                                "DegreeLexicographic and DegreeReverseLexicographic.");
-            G = NULL; out_n = 0; declined = true;
-        }
-        else for (size_t i = 0; i < nF; i++) {
-            GFpPoly* mp = gfp_from_gbpoly(F[i], morder, (uint64_t)opt.modulus);
-            if (!mp) { mod_ok = false; break; }        /* denominator pole */
-            if (mp->n_terms) MF[nMF++] = mp; else gfp_poly_free(mp);
-        }
-        if (direct || declined) {
-            /* done */
-        } else if (!mod_ok) {
+        if (!declined && gb_flint_buchberger_mod(F, nF, mp, &R, &nr)) {
+            G = R; out_n = nr;
+        } else if (!declined && (use_order == GB_ORDER_LEX || use_order == GB_ORDER_GREVLEX)
+                   && n_elim == 0 && n_params == 0 && mp < ((uint64_t)1 << 31)) {
+            GBOrder morder = use_order;
+            GFpPoly** MF = (GFpPoly**)malloc(sizeof(GFpPoly*) * (nF ? nF : 1));
+            size_t nMF = 0;
+            for (size_t i = 0; i < nF && !declined; i++) {
+                GFpPoly* q = gfp_from_gbpoly(F[i], morder, mp);
+                if (!q) { declined = true; break; }     /* checked above: cannot happen */
+                if (q->n_terms) MF[nMF++] = q; else gfp_poly_free(q);
+            }
+            if (!declined) {
+                size_t nMG = 0;
+                GFpPoly** MG = nMF ? gfp_buchberger(MF, nMF, &nMG) : NULL;
+                G = (GBPoly**)malloc(sizeof(GBPoly*) * (nMG ? nMG : 1));
+                for (size_t i = 0; i < nMG; i++) G[i] = gbpoly_from_gfp(MG[i]);
+                out_n = nMG;
+                gfp_basis_free(MG, nMG);
+            }
             for (size_t i = 0; i < nMF; i++) gfp_poly_free(MF[i]);
             free(MF);
-            warn_once("modpole", "a coefficient has no image in GF(p) "
-                                 "(denominator divisible by p); the basis is "
-                                 "being computed over the rationals.");
-            G = gb_buchberger(F, nF, &out_n);           /* fall back */
-        } else {
-            size_t nMG = 0;
-            GFpPoly** MG = nMF ? gfp_buchberger(MF, nMF, &nMG) : NULL;
-            for (size_t i = 0; i < nMF; i++) gfp_poly_free(MF[i]);
-            free(MF);
-            G = (GBPoly**)malloc(sizeof(GBPoly*) * (nMG ? nMG : 1));
-            for (size_t i = 0; i < nMG; i++) G[i] = gbpoly_from_gfp(MG[i]);
-            out_n = nMG;
-            gfp_basis_free(MG, nMG);
+        } else if (!declined) {
+            if (use_order != GB_ORDER_LEX && use_order != GB_ORDER_GREVLEX
+                && !(use_order == GB_ORDER_MATRIX && gb_flint_has_order(use_order, wmat_ptr, (int)n_vars)))
+                warn_once("modord", "Modulus -> p is supported for the orders Lexicographic, "
+                                    "DegreeLexicographic and DegreeReverseLexicographic.");
+            else
+                warn_once("modnimpl", "no GF(p) engine is available for this form "
+                                      "(FLINT is off or absent).");
+            declined = true;
         }
+        if (declined) { G = NULL; out_n = 0; }
     } else if (opt.domain == GB_DOM_INTEGERS) {
         /* Strong Gröbner basis over Z (parameters are ordinary variables
          * in the PID polynomial ring Z[vars]). */

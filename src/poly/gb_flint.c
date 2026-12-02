@@ -3639,6 +3639,10 @@ int gb_flint_lex_inexact(GBPoly* const* F, size_t n, long bits,
 }
 
 
+int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars) {
+    return gf_flint_order(order, wmat, n_vars) >= 0;
+}
+
 int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n) {
     if (p < 2 || p > (uint64_t)UWORD_MAX || !n_is_prime((ulong)p)) return 0;
@@ -3669,5 +3673,10 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n) {
     (void)F; (void)n; (void)p; (void)out; (void)out_n; return 0;
 }
+int gb_flint_has_order(GBOrder order, const GBWeightMatrix* wmat, int n_vars) {
+    (void)order; (void)wmat; (void)n_vars; return 0;
+}
+
+
 
 #endif /* USE_FLINT */

@@ -53,6 +53,7 @@
 #include "flint_bridge.h"
 #include "rationalize.h"
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "print.h"     /* expr_to_string: the Modulus value in ::modp */
 
 #include <stdlib.h>
 #include <string.h>
@@ -92,12 +93,26 @@ typedef enum {
 typedef struct {
     const Expr* monomial_order;  /* borrowed; MonomialOrder value or NULL */
     PRDomain    domain;
-    int64_t     modulus;         /* Modulus -> p (prime); 0 = char 0 */
+    uint64_t    modulus;         /* Modulus -> p (prime); 0 = char 0 */
+    bool        modulus_bad;     /* PolynomialReduce::modp: unevaluated */
     const Expr* parameter_vars;  /* borrowed; ParameterVariables value or NULL */
     bool        tolerance_nonzero;
 } PROptions;
 
 /* Extract options; sets *n_pos to the positional-argument count. */
+/* A prime below 2^64 (the exact mpz division of gb_divmod_mod takes any;
+ * gbmod.c's, for Lex and DRL, those below 2^31). */
+static bool pr_modulus_is_prime(uint64_t m) {
+    if (m < 2) return false;
+    mpz_t z; mpz_init(z);
+    mpz_set_ui(z, (unsigned long)(m >> 32));
+    mpz_mul_2exp(z, z, 32);
+    mpz_add_ui(z, z, (unsigned long)(m & 0xFFFFFFFFu));
+    bool r = mpz_probab_prime_p(z, 25) != 0;     /* BPSW: no pseudoprime below 2^64 */
+    mpz_clear(z);
+    return r;
+}
+
 static void pr_extract_options(const Expr* res, size_t* n_pos, PROptions* opt) {
     size_t argc = res->data.function.arg_count;
     size_t cut = argc;
@@ -107,6 +122,7 @@ static void pr_extract_options(const Expr* res, size_t* n_pos, PROptions* opt) {
     opt->monomial_order    = NULL;
     opt->domain            = PR_DOM_RATIONAL_FUNCTIONS;
     opt->modulus           = 0;
+    opt->modulus_bad       = false;
     opt->parameter_vars    = NULL;
     opt->tolerance_nonzero = false;
 
@@ -135,13 +151,28 @@ static void pr_extract_options(const Expr* res, size_t* n_pos, PROptions* opt) {
                 opt->domain = PR_DOM_DEFERRED;
             }
         } else if (key->data.symbol.name == SYM_Modulus) {
-            if (val->type == EXPR_INTEGER && val->data.integer >= 2
-                && val->data.integer < (int64_t)1 << 31
-                && gfp_is_prime((uint64_t)val->data.integer)) {
-                opt->modulus = val->data.integer;
-            } else if (!(val->type == EXPR_INTEGER && val->data.integer == 0)) {
-                pr_warn("modnotimpl", "Modulus -> p requires a prime p in "
-                                      "[2, 2^31); computing over the rationals.");
+            /* a prime below 2^64 (-p is p, 0 the rationals, as for Factor and
+             * GroebnerBasis); anything else is PolynomialReduce::modp and the
+             * call stays unevaluated -- until v0.6971 the division ran over
+             * the rationals instead, with a note */
+            uint64_t m = 0; bool ok = false;
+            if (val->type == EXPR_INTEGER) {
+                int64_t v = val->data.integer;
+                m = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+                ok = true;
+            } else if (val->type == EXPR_BIGINT && mpz_sizeinbase(val->data.bigint, 2) <= 64) {
+                size_t cnt = 0; uint64_t w = 0;
+                mpz_export(&w, &cnt, -1, sizeof w, 0, 0, val->data.bigint);
+                m = w; ok = true;
+            }
+            if (ok && m == 0) opt->modulus = 0;
+            else if (ok && pr_modulus_is_prime(m)) opt->modulus = m;
+            else {
+                char* vs = expr_to_string(val);
+                mth_message("PolynomialReduce", "modp", "Value of option Modulus -> %s should be "
+                            "a prime number or zero.", vs);
+                free(vs);
+                opt->modulus_bad = true;
             }
         } else if (key->data.symbol.name == SYM_ParameterVariables) {
             opt->parameter_vars = val;
@@ -716,9 +747,11 @@ static Expr* pr_reduce_modular_any(const Expr* polyN, Expr** divsN, int ndiv,
 
 static Expr* pr_reduce_modular(const Expr* polyN, Expr** divsN, int ndiv,
                                Expr** mainvars, int k, const PROrder* ord,
-                               int64_t modulus) {
-    if (ord->is_matrix || (ord->native != GB_ORDER_LEX && ord->native != GB_ORDER_GREVLEX))
-        return pr_reduce_modular_any(polyN, divsN, ndiv, mainvars, k, ord, (uint64_t)modulus);
+                               uint64_t modulus) {
+    /* gbmod.c's arithmetic holds products below 2^64: p < 2^31 there */
+    if (ord->is_matrix || (ord->native != GB_ORDER_LEX && ord->native != GB_ORDER_GREVLEX)
+        || modulus >= ((uint64_t)1 << 31))
+        return pr_reduce_modular_any(polyN, divsN, ndiv, mainvars, k, ord, modulus);
     GBOrder morder = ord->native == GB_ORDER_GREVLEX ? GB_ORDER_GREVLEX : GB_ORDER_LEX;
 
     GBPoly* Pq = gb_from_expr((Expr*)polyN, mainvars, k, morder, 0, NULL);
@@ -734,7 +767,7 @@ static Expr* pr_reduce_modular(const Expr* polyN, Expr** divsN, int ndiv,
         if (!dq) { ok = false; break; }
         basis[i] = gfp_from_gbpoly(dq, morder, (uint64_t)modulus);
         gb_poly_free(dq);
-        if (!basis[i]) { ok = false; break; }
+        if (!basis[i]) { pr_warn("modpole", "a coefficient has no image in GF(p)."); ok = false; break; }
         nb++;
     }
     if (!ok) {
@@ -778,6 +811,7 @@ Expr* builtin_polynomialreduce(Expr* res) {
     size_t n_pos;
     PROptions opt;
     pr_extract_options(res, &n_pos, &opt);
+    if (opt.modulus_bad) return NULL;                   /* PolynomialReduce::modp */
     if (n_pos < 2 || n_pos > 3) return NULL;
 
     Expr* poly      = res->data.function.args[0];

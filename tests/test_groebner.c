@@ -702,14 +702,17 @@ static void test_modulus_differs_from_rationals(void) {
         "True");
 }
 
-/* A non-prime modulus is not a field; the option falls back to the rational
- * basis (with a one-shot diagnostic on stderr). */
+/* A non-prime modulus is not a field: GroebnerBasis::modp, and the call stays
+ * unevaluated, as Factor's and Solve's do (v0.6971).  It used to fall back to
+ * the basis over the rationals -- a Q basis returned for a Z/6 request. */
 static void test_modulus_composite_falls_back(void) {
     check_eq(
-        "GroebnerBasis[{x^2 + y^2 - 1, x y - 1}, {x, y}, Modulus -> 6]"
-        " === "
-        "GroebnerBasis[{x^2 + y^2 - 1, x y - 1}, {x, y}]",
-        "True");
+        "Check[GroebnerBasis[{x^2 + y^2 - 1, x y - 1}, {x, y}, Modulus -> 6], refused, GroebnerBasis::modp]",
+        "refused");
+    check_eq(
+        "Quiet[GroebnerBasis[{x^2 + y^2 - 1, x y - 1}, {x, y}, Modulus -> 6]]",
+        "GroebnerBasis[List[Plus[-1, Power[x, 2], Power[y, 2]], Plus[-1, Times[x, y]]], List[x, y], "
+        "Rule[Modulus, 6]]");
 }
 
 /* `GroebnerBasis[polys, ParameterVariables -> x]` with no positional

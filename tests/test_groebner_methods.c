@@ -548,12 +548,70 @@ static void test_modulus_orders(void) {
                "  ok = ok && PolynomialMod[Expand[f - qr[[1]] . G - qr[[2]]], p] === 0 &&"
                "   And @@ Flatten[Table[!PolynomialQ[t / lt[[i]], v],"
                "    {t, DeleteCases[MonomialList[qr[[2]], v, o, Modulus -> p], 0]}, {i, Length[G]}]]],"
-               " {o, {DegreeLexicographic, {{1, 2, 3}, {0, 0, 1}, {0, 1, 0}}}}, {p, {7, 32003}}, {6}]; ok]");
+               " {o, {DegreeLexicographic, {{1, 2, 3}, {0, 0, 1}, {0, 1, 0}}}}, {p, {7, 32003, 4294967311}}, {6}]; ok]");
     /* GroebnerBasis has no GF(p) engine for a weight matrix: refused, not Lex */
     check_eq("Check[GroebnerBasis[{x^2 - 3 y, x y - 1}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7],"
              " refused, GroebnerBasis::modord]", "refused");
     check_eq("Quiet[GroebnerBasis[{x^2 - 3 y, x y - 1}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7]]",
              "GroebnerBasis[{x^2 - 3 y, -1 + x y}, {x, y}, MonomialOrder -> {{1, 2}, {0, 1}}, Modulus -> 7]");
+}
+
+/* What Modulus -> p means.  GF(p) needs a prime p; a coefficient a/b needs b
+ * invertible mod p (1/p does not exist in GF(p)).  Until v0.6971 every case
+ * without a field behind it came back as the basis over Q (with a note), and
+ * the elimination form and parameters were computed over Q without one. */
+static void test_modulus_semantics(void) {
+    const char* bad[] = { "9", "1", "q", "7.5", "-1" };
+    char buf[512];
+    for (int k = 0; k < 5; k++) {
+        snprintf(buf, sizeof buf, "Check[GroebnerBasis[{x^2 - 3}, {x}, Modulus -> %s], refused, GroebnerBasis::modp]", bad[k]);
+        check_eq(buf, "refused");
+        snprintf(buf, sizeof buf, "Check[PolynomialReduce[x^3, {x^2 - 3}, {x}, Modulus -> %s], refused, PolynomialReduce::modp]", bad[k]);
+        check_eq(buf, "refused");
+    }
+    check_eq("Quiet[GroebnerBasis[{x^2 - 3}, {x}, Modulus -> 9]]", "GroebnerBasis[{-3 + x^2}, {x}, Modulus -> 9]");
+    check_eq("Check[GroebnerBasis[{x^2 - 3}, {x}, Modulus -> 18446744073709551629], refused, GroebnerBasis::modbig]",
+             "refused");
+    /* -p is p, 0 the rationals (as for Factor) */
+    check_eq("GroebnerBasis[{x^2 - 3}, {x}, Modulus -> -7]", "{4 + x^2}");
+    check_eq("GroebnerBasis[{x^2 - 3}, {x}, Modulus -> 0]", "{-3 + x^2}");
+    /* a denominator p divides: no image in GF(p) -- refused, as Factor does */
+    check_eq("Check[GroebnerBasis[{x/7 + y, y^2 - 1}, {x, y}, Modulus -> 7], refused, GroebnerBasis::nmod]", "refused");
+    check_eq("Quiet[GroebnerBasis[{x/7 + y, y^2 - 1}, {x, y}, Modulus -> 7]]",
+             "GroebnerBasis[{1/7 x + y, -1 + y^2}, {x, y}, Modulus -> 7]");
+    check_eq("GroebnerBasis[{x/7 + y, y^2 - 1}, {x, y}, Modulus -> 5]", "{4 + y^2, x + 2 y}");
+    check_eq("Check[PolynomialReduce[x^3, {x^2/7 - y}, {x, y}, Modulus -> 7], refused, PolynomialReduce::modpole]",
+             "refused");
+    /* the elimination form and parameters: plain Lex, computed in GF(p) --
+     * the eliminant of {x - 3 t^2, y - 5 t^3} is 25 x^3 - 27 y^2 over Q,
+     * 4 x^3 + y^2 mod 7, monic x^3 + 2 y^2 */
+    check_eq("GroebnerBasis[{x - 3 t^2, y - 5 t^3}, {x, y}, {t}, Modulus -> 7]", "{x^3 + 2 y^2}");
+    check_true("Select[GroebnerBasis[{x - 3 t^2, y - 5 t^3}, {t, x, y}, Modulus -> 7], FreeQ[#, t] &] ==="
+               " GroebnerBasis[{x - 3 t^2, y - 5 t^3}, {x, y}, {t}, Modulus -> 7]");
+    check_eq("GroebnerBasis[{a x - 1, x^2 - 3}, {x}, Modulus -> 7]", "{2 + a^2, 4 a + x}");
+    check_true("GroebnerBasis[{a x - 1, x^2 - 3}, {x}, Modulus -> 7] === GroebnerBasis[{a x - 1, x^2 - 3}, {x, a}, Modulus -> 7]");
+    check_eq("Check[GroebnerBasis[{a x - 1, x^2 - 3}, {x}, CoefficientDomain -> RationalFunctions, Modulus -> 7],"
+             " refused, GroebnerBasis::modnimpl]", "refused");
+    /* primes past a machine half-word and past 2^63, every method, the full
+     * check (Buchberger, S-pairs under PolynomialReduce, membership) */
+    const char* primes[] = { "4294967311", "9223372036854775783", "18446744073709551557" };
+    const char* sys[][2] = {
+        { "{x0^2+2 x1^2+2 x2^2+2 x3^2-x0, 2 x0 x1+2 x1 x2+2 x2 x3-x1, 2 x0 x2+x1^2+2 x1 x3-x2, x0+2 x1+2 x2+2 x3-1}",
+          "{x0, x1, x2, x3}" },
+        { "{a + b + c + d, a b + b c + c d + d a, a b c + b c d + c d a + d a b, a b c d - 1}", "{a, b, c, d}" },
+        { "{x^2/3 - 2 y/5 + 1/11, x y - 9/2}", "{x, y}" },
+    };
+    const char* methods[] = { "Automatic", "\"F4\"", "\"F5\"" };
+    for (int k = 0; k < 3; k++)
+        for (int y = 0; y < 3; y++)
+            for (int o = 0; o < 3; o++)
+                for (int m = 0; m < 3; m++) {
+                    snprintf(buf, sizeof buf, "gbOK[%s, %s, %s, %s, Modulus -> %s]", sys[y][0], sys[y][1],
+                             ORDERS[o], methods[m], primes[k]);
+                    check_true(buf);
+                }
+    check_eq("PolynomialReduce[3 x^3, {x^2 - 2}, {x}, Modulus -> 18446744073709551557]",
+             "{{3 x}, 6 x}");
 }
 
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
@@ -627,6 +685,7 @@ int main(void) {
     TEST(test_f5_matrix_form);
     TEST(test_hybrid_handover);
     TEST(test_modulus_orders);
+    TEST(test_modulus_semantics);
     TEST(test_methods_agree_families);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);
