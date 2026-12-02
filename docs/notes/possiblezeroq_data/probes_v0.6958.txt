@@ -5,7 +5,7 @@ half-line error 1e-6 (reals), streams reading True of 400: 29
 everywhere 1e-6, streams reading True of 400: 0
 (a - b) 10^-30 + Sin^2 + Cos^2 - 1 on a == b: False
 (a - b) + Sin^2 + Cos^2 - 1 on a == b:        True
-Sin[i1 + i2] - Sin[i1] Cos[i2] - Cos[i1] Sin[i2]: False
-(i1 + i2)^2 - i1^2 - 2 i1 i2 - i2^2: False
+Sin[i1 + i2] - Sin[i1] Cos[i2] - Cos[i1] Sin[i2]: True
+(i1 + i2)^2 - i1^2 - 2 i1 i2 - i2^2: True
 Simplify[Sqrt[E^(2 x)] - E^x]: 0   PossibleZeroQ: False
 N[Sqrt[E^(2 x)] - E^x /. x -> 3/10 + 2 I, 20]: 1.1234789451161029827 - 2.4548462806136852612*I

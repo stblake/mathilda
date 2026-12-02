@@ -1,8 +1,11 @@
 # Data for `possiblezeroq_design.tex`
 
 Every number in the evaluation section of `../possiblezeroq_design.tex` comes from the
-files in this folder. They were produced on Mathilda 0.6955 (HEAD `72268c9df`), built
-with `make -j4` in a clean worktree, on an Intel Core i9-9880H (8 cores, 16 GB). Other
+files in this folder. The corpus runs (`results_*.jsonl`, `summary.txt`, `triage/`) were
+produced on Mathilda 0.6955 (`72268c9df`); the zero test of 0.6958 differs only in the
+inert-integral merge, which no corpus residual contains. The examples, probes and hard
+cases (`*_v0.6958.txt`) were run on 0.6958. Builds used `make -j4` in a clean worktree,
+on an Intel Core i9-9880H (8 cores, 16 GB). Other
 jobs shared the machine (load average 5–10), so absolute times are indicative; verdicts
 do not depend on load.
 
@@ -50,7 +53,7 @@ python3 -I $D/pzq_run.py --mathilda ./Mathilda --cases $B/cases.jsonl \
     --simplify $B/results/v0.6944.json --mode K3 --ncz 2500 --chunk 25 --jobs 4 \
     --out $D/results_K3.jsonl
 python3 -I $D/summarize.py $D            # the tables of the paper -> summary.txt
-./Mathilda -file $D/examples.m > $D/examples_v0.6955.txt   # the worked examples
+./Mathilda -file $D/examples.m > $D/examples_v0.6958.txt   # the worked examples
 ```
 
 ## Files
@@ -61,10 +64,10 @@ python3 -I $D/summarize.py $D            # the tables of the paper -> summary.tx
   verdict; `U` = undecided, reported as True). Stage `none` is the elliptic pre-test (the
   outermost decision returned before any stage was recorded).
 * `summary.txt` -- the output of `summarize.py`.
-* `examples.m`, `examples_v0.6955.txt` -- worked examples, verdicts and median CPU ms.
-* `probes.m`, `probes_v0.6955.txt` -- the defect probes (screen threshold, confirm-phase
+* `examples.m`, `examples_v0.6958.txt` -- worked examples, verdicts and median CPU ms.
+* `probes.m`, `probes_v0.6958.txt` -- the defect probes (screen threshold, confirm-phase
   assumption downgrade, inert-integral merge, Simplify's `Sqrt[E^(2 x)]` rewrite).
-* `hard_examples.m`, `hard_examples_v0.6955.txt` -- Appendix B, the ten hard cases (run
+* `hard_examples.m`, `hard_examples_v0.6958.txt` -- Appendix B, the ten hard cases (run
   with `MATHILDA_PZQ_PROFILE=/dev/stderr` to see each deciding stage).
 * `triage/` -- the numerical triage of every disagreement (diagnostic only).
 

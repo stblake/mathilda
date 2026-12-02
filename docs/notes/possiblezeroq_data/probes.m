@@ -1,4 +1,4 @@
-(* probes.m -- the defect probes of docs/notes/possiblezeroq_design.tex, Sections 7, 8, 10.
+(* probes.m -- the probes of docs/notes/possiblezeroq_design.tex, Sections 7, 8, 10.
    ./Mathilda -file docs/notes/possiblezeroq_data/probes.m > probes_v0.6955.txt
    PossibleZeroQ[k e] for k = 1..400 asks the same question with 400 draw streams (the
    sampler is seeded from the structural hash of its input). *)
@@ -14,7 +14,7 @@ Print["everywhere 1e-6, streams reading True of 400: ", cnt[10^-6 x + Sin[x]^2 +
 (* 2. A confirm-phase False under an equation assumption is not downgraded. *)
 Print["(a - b) 10^-30 + Sin^2 + Cos^2 - 1 on a == b: ", PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2 + Cos[x]^2 - 1, a == b]];
 Print["(a - b) + Sin^2 + Cos^2 - 1 on a == b:        ", PossibleZeroQ[(a - b) + Sin[x]^2 + Cos[x]^2 - 1, a == b]];
-(* 3. The inert-integral merge (v0.6949) makes a new atom (fixed by the cancel-only merge, v0.6957). *)
+(* 3. The cancel-only inert-integral merge keeps the atom set: identities through I1 + I2 hold. *)
 i1 = Inactive[Integrate][Sin[K[1]]/K[1], {K[1], 1, x}];
 i2 = Inactive[Integrate][Cos[K[1]]/K[1], {K[1], 1, x}];
 Print["Sin[i1 + i2] - Sin[i1] Cos[i2] - Cos[i1] Sin[i2]: ", PossibleZeroQ[Sin[i1 + i2] - Sin[i1] Cos[i2] - Cos[i1] Sin[i2]]];

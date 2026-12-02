@@ -1,14 +1,14 @@
 % possiblezeroq_design.tex -- the design of PossibleZeroQ in Mathilda (ISSAC-style write-up).
 %
-% Every example in this paper was run on Mathilda 0.6955 (HEAD 72268c9df) with
-% ./Mathilda -file docs/notes/possiblezeroq_data/examples.m; times are the median CPU
-% milliseconds of five Timing[] calls on an Intel Core i9-9880H (2.3 GHz), one thread, on a
-% machine shared with other jobs.  The corpus measurements are in
-% docs/notes/possiblezeroq_data/ (pzq_run.py, pzq_driver.m, results_*.jsonl, README.md),
-% which also records the exact commands.  Claims about the implementation were checked
+% The paper describes the current state of the system.  Examples and Appendix B were run
+% on Mathilda 0.6958 (docs/notes/possiblezeroq_data/{examples,probes,hard_examples}.m);
+% times are the median CPU milliseconds of five Timing[] calls on an Intel Core i9-9880H
+% (2.3 GHz), one thread, on a machine shared with other jobs.  The corpus measurements
+% (Section 10) were run on 0.6955; the zero test differs between 0.6955 and 0.6958 only in
+% the inert-integral merge, which no corpus residual exercises.  Data, driver and commands
+% are in docs/notes/possiblezeroq_data/.  Claims about the implementation were checked
 % against src/zero_test.c, src/zero_test_distrib.c, src/zero_test_generic.c and
-% src/simp/simp_trigexp_zero.c at that commit; dates and versions of design decisions come
-% from git log -S on those files.
+% src/simp/simp_trigexp_zero.c.
 %
 % Build: latexmk -pdf possiblezeroq_design.tex  (needs the ACM acmart class).
 \documentclass[sigconf,nonacm]{acmart}
@@ -54,11 +54,10 @@ deterministic randomised sampler over the \emph{complex} domain. Each sample poi
 on a precision ladder whose verdicts follow the \emph{trend} of the residual as bits are
 added, with every magnitude carried as a base-2 logarithm. Calls to undefined functions
 become independent atoms keyed by the values of their arguments, assumptions confine the
-draw, and points that no precision can resolve are re-drawn rather than counted. We report
-the failure classes that shaped the design, and measurements on $37\,690$ antiderivative
-residuals. On the $34\,186$ that a sampling-free simplifier proved zero, the test agrees
-on $34\,166$; of the $20$ disagreements, $18$ turned out to be unsound simplifications
-and $2$ are false negatives of the test. It rejects $555$ of $556$ known wrong answers,
+draw, and points that no precision can resolve are re-drawn rather than counted. We
+measure the test on $37\,690$ antiderivative residuals. On the $34\,186$ that a
+sampling-free simplifier proved zero, the test agrees on $34\,166$; of the $20$
+disagreements, $18$ are unsound simplifications and $2$ are false negatives of the test. It rejects $555$ of $556$ known wrong answers,
 changes its verdict under a different random stream on $0.17\%$ of residuals, and takes
 a median of $12.7$\,ms ($99.6\%$ under one second).
 \end{abstract}
@@ -84,10 +83,7 @@ heuristic part starts, what its answers mean, and what is done when they are wro
 Mathilda is a computer algebra system written in C99 (about 365 thousand lines). Its
 \m{PossibleZeroQ[e]} and its internal entry \m{zero\_test\_decide} are $5\,300$ lines of C
 in \m{src/zero\_test*.c}, plus a $1\,335$-line exact trigonometric decider shared with
-\m{Simplify}. It began in May 2026 as a three-stage hybrid (rational normal form,
-numerical evaluation, random substitution) and has since been changed in more than
-sixty commits, nearly all of them prompted by a specific wrong verdict on a specific
-residual. This paper records the design that resulted, and why each part is there.
+\m{Simplify}. This paper describes its design, and why each part is there.
 
 Our thesis is:
 \begin{quote}
@@ -116,11 +112,11 @@ complex visits and by magnitude band, with deterministic seeding, re-drawing of
 uninformative points and principal values on branch cuts reached through complex
 arithmetic.
 \item Opaque calls as independent atoms keyed by argument values, and inert integrals as
-linear functionals (Section~\ref{sec:atoms}), with the lesson of a merge that created
-a new atom and with it a false negative.
+linear functionals that may only cancel, never merge into a new atom
+(Section~\ref{sec:atoms}).
 \item Measurements (Section~\ref{sec:eval}) on $37\,690$ labelled residuals, two
-differential-equation corpora, and a set of ablations, and a list of the failure classes
-that shaped the test (Section~\ref{sec:lessons}).
+differential-equation corpora, and a set of ablations, and the design principles that
+follow (Section~\ref{sec:lessons}).
 \end{itemize}
 
 %===========================================================================
@@ -136,8 +132,7 @@ whether $e$ vanishes at every point of that domain where it is defined. A symbol
 assumption mentions is a \emph{generic complex number}. With assumptions,
 \m{PossibleZeroQ[e, a]} asks whether $e$ vanishes on the region $a$ describes.
 
-The complex default is a deliberate choice, adopted in version 0.6840 after five months
-of sampling on the real line. Principal-branch expressions are only piecewise analytic,
+The complex default is a deliberate choice. Principal-branch expressions are only piecewise analytic,
 so agreement on $\R$ proves nothing off it: $(x^4)^{1/4}-\sqrt{x^2}$ and
 $\Log e^x - x$ vanish at every real $x$ and not at $x=\tfrac12+i$ or $x=4i$. Our
 verifiers ask whether an antiderivative is valid for all complex $x$, so an answer that
@@ -164,9 +159,8 @@ Richardson's theorem nothing better is available in general.
 
 \subsection{\F{} is not ``never equal''}
 An \F{} says that $e$ is not \emph{identically} zero on the domain. It does not say that
-$e\ne0$ at every point, and it does not make the equation $e=0$ false. Mathilda's
-\m{Refine} once read it that way, and \m{Refine[m == Sqrt[a\textasciicircum{}2]]} returned \m{False}
-until version 0.6139. A caller that turns a zero-test verdict into \m{True} or \m{False}
+$e\ne0$ at every point, and it does not make the equation $e=0$ false:
+\m{Refine[m == Sqrt[a\textasciicircum{}2]]} is a condition on $m$ and $a$, not a falsehood. A caller that turns a zero-test verdict into \m{True} or \m{False}
 for \m{Equal} must check that the difference is free of variables. \m{Equal} decides
 only differences of numeric constants by the zero test, so $22/7=\pi$ is \m{False} and
 $x=0$ stays unevaluated.
@@ -250,17 +244,16 @@ Section~\ref{sec:eval}, and a captured profile of a test-suite run can be replay
 \paragraph{Structural.} Literal zeros (integer, machine, multiple-precision, a
 \m{Complex} with both parts zero) are \T. Non-zero literals, strings, the named constants
 $\pi$, $e$, $i$, $\gamma$, Catalan's and Glaisher's constants and the infinities are \F. A
-canonical rational with a big-integer part is never zero. Left to the numerical stage,
-$2^{2000}/3^{1300}\approx6\cdot10^{-19}$ read as $0$, because its parts overflowed a
-double (fixed in 0.6320).
+canonical rational with a big-integer part is never zero, which keeps
+$2^{2000}/3^{1300}\approx6\cdot10^{-19}$, whose parts overflow a double, away from the
+numerical stages.
 
 \paragraph{A non-vanishing certificate.} The exponential has no zeros, so
 $c\,e^{f_1}\cdots e^{f_k}$ with $c$ a finite non-zero constant is non-zero for every value
 of every symbol, and so is $b^g$ for any $b$ certified non-zero. This stage returns
 \F{} for products of such factors, under any assumption. It exists because the sampler
 cannot see this class: at the sample magnitudes a symbol-dependent exponent drives
-$-e^{-ax}$ into underflow or overflow, so the points read $0$ or $\infty$. Before
-version 0.204 it was reported zero.
+$-e^{-ax}$ into underflow or overflow, so the points read $0$ or $\infty$.
 
 \paragraph{Rational functions over $\Q$.} If $e$ is built from rational numbers and free
 symbols by $+$, $\times$ and integer powers, then \m{Together} followed by \m{Cancel}
@@ -268,9 +261,9 @@ and expansion is a canonical form, and both of its verdicts are proofs. For anyt
 the stage returns \U{} without running: with transcendental heads read as indeterminates,
 a non-zero normal form proves nothing ($\sin^2x+\cos^2x-1$), and \m{Together} applies
 $\Log(ab)\to\Log a+\Log b$, so its zero proves nothing either ($\Log x^2-2\Log x$ is not
-zero on $\C$). Until version 0.6758 the stage ran \m{Together} on every input and
-discarded the answer. A nest of radicals and $i$ (a Cardano root difference) spent
-$14$\,s there before the millisecond ladder decided it.
+zero on $\C$). Skipping it matters: \m{Together} of a symbol-free nest of radicals and
+$i$ (a Cardano root difference) takes about $14$\,s, and the ladder decides the same input
+in milliseconds.
 
 \paragraph{One trigonometric kernel.} If $e$ is a rational function of $t=e^{ix}$ for one
 symbol $x$ (every $\sin kx$, $\cos kx$, $\sec kx$, \dots, $e^{ikx}$), with other symbols
@@ -290,7 +283,7 @@ impulse response of $y''+2y'+2y=\delta(t-\pi)$ back-substitutes to
 \[
 -\delta(t-\pi)-2e^{\pi-t}\cos t\,\delta(t-\pi)-e^{\pi-t}\sin t\,\delta'(t-\pi),
 \]
-which is zero, and \m{PossibleZeroQ} said \m{False} (version 0.6161 added this stage). The
+which is zero, although a sampler would see only its value $0$ at every point. The
 stage requires every atom to have an argument $c(t-a)$ with real $c\ne0$ and real $a$,
 normalises $\delta^{(k)}(cu)=\delta^{(k)}(u)/(c^k|c|)$ and $\theta(cu)$ to $\theta(u)$ or
 $1-\theta(u)$, and expands. Each term with one delta is sifted onto the basis
@@ -315,9 +308,8 @@ as the value), a reading is above its noise floor when $m_p>s-(p-30)$.
 
 \paragraph{Magnitudes are logarithms.} Every magnitude (residual, scale, threshold) is
 carried as a base-2 logarithm. A double holds $|v|$ only in $[2^{-1074},2^{1024})$.
-Read as a double, the residual $\pi/3^{700}\approx3\cdot10^{-334}$ was $0$ and the operand
-scale $10^{500}$ was infinite, which made every relative test meaningless (fixed in
-0.6320). As logarithms a product is a sum and ``below $2^{-k}$ of the scale'' is a
+Read as doubles, the residual $\pi/3^{700}\approx3\cdot10^{-334}$ would be $0$ and the
+operand scale $10^{500}$ infinite, and every relative test would be meaningless. As logarithms a product is a sum and ``below $2^{-k}$ of the scale'' is a
 subtraction, for any value MPFR can represent.
 
 \paragraph{Decide by trend.} A true zero falls geometrically as precision rises, and a
@@ -335,36 +327,35 @@ on and the top rung decides;
 or an MPFR leaf more than $64$ bits short), that is, a head that silently computed at
 lower precision, proves nothing and keeps the machine verdict.
 \end{itemize}
-The fall-and-floor rule replaced a fixed depth. With ``zero below $2^{-96}$ of the
-scale'', $e^\pi-239432496618343/10346816338556$ (which is
-$8.6\cdot10^{-29}$) read $0$ in doubles, $2^{-98}$ of scale at $200$ bits, and was
-declared zero, so $e^\pi$ equalled a rational. Before the never-moved rule,
-\m{PossibleZeroQ[22/7 - Pi]} was \m{True}: its machine residual sits $2^{-12.25}$ under the
-scale, just inside the gate, and every rung agreed. With it $22/7=\pi$, a \m{Max} of
-the two, and \m{Reduce[x == Pi \&\& x == 22/7]} were all wrong (fixed in 0.6584).
+A fixed depth would not do. Under ``zero below $2^{-96}$ of the scale'',
+$e^\pi-239432496618343/10346816338556$ (which is $8.6\cdot10^{-29}$), $0$ in doubles and
+$2^{-98}$ of scale at $200$ bits, would be declared zero. A fall from an exact machine
+zero is therefore no baseline: the rung that first reads a value becomes the baseline. And
+without the never-moved rule, $22/7-\pi$, whose machine residual sits $2^{-12.25}$ under
+the scale and agrees at every rung, would read as zero, and with it $22/7=\pi$.
 
 \paragraph{Evidence comes from MPFR rungs.} A machine residual more than $2^{-12}$ of the
 scale is the fast path for an obvious non-zero, but an obvious machine reading is not
 trusted either. Cancellation can run deeper than the top-level scale shows: in a
-Trager antiderivative the argument of a $\log$ cancelled from terms of order $x^4$ to
-order $1$, and the machine residual of an exact zero landed far above the gate. Such a
+Trager antiderivative the argument of a $\log$ cancels from terms of order $x^4$ to
+order $1$, and the machine residual of an exact zero lands far above the gate. Such a
 reading is resolved up the ladder on the \emph{exact} point. A sample point is drawn as
 a machine real, and a machine number stays one under \m{N}, so every MPFR rung of a
-machine point was a re-run of the machine rung, and their agreement looked like a stable
+machine point would re-run the machine rung, and their agreement would look like a stable
 value. The point's reals are therefore replaced by the dyadic rationals they denote. The
 residual is then zero if it falls below $2^{-96}$ of the scale, or by $2^{60}$ from its
 machine value, or by at least half the bits added between the top two rungs. It is
 non-zero only if the values of the top two rungs agree to $32$ bits; otherwise precision is
-doubled up to $8\,000$ bits. A rung-1 plateau against the machine baseline is never
-evidence of a zero: $\cosh^{30}14-(1-\tanh^214)^{-15}+1$, which is $1$, was once read as
-$0$ because the libm path for $\tanh$ moved the machine artefact from $2^{567}$ to
-$2^{563}$.
+doubled up to $8\,000$ bits. A plateau of the $200$-bit rung against the machine
+baseline is never evidence of a zero, because the machine residual of
+$\cosh^{30}14-(1-\tanh^214)^{-15}+1$, which is $1$, is an artefact whose size depends on
+the libm path taken for $\tanh$.
 
 \paragraph{Huge scales and wide ranges.} At an operand scale of $2^{40}$ or more, a
 machine residual within $64$ bits of the scale is noise of the terms, and the decision
 is made on the trend of the whole ladder on the exact point. If the residual stays flat
 through $1000$ bits, the cancellation has not started; the precision is doubled up to
-$8\,000$ bits. One Euler-substitution antiderivative read $2^{273.9}$ at $200$, $500$
+$8\,000$ bits. One Euler-substitution antiderivative reads $2^{273.9}$ at $200$, $500$
 and $1000$ bits, $2^{-330.8}$ at $2000$ and $2^{-2329}$ at $4000$. Exponentials span a
 dynamic range that the scale does not show. In the antiderivative of
 $2/(1+e^{12x})^{1/4}$, the argument of a $\log$ is $e^{24x}+O(e^{36x})$, about
@@ -373,14 +364,14 @@ exponentials (or hyperbolic or circular functions, which are exponentials in dis
 must survive a reading at $\max(1000,R+94)$ bits, where $R$ is the range from the
 largest exponential to the smaller of the smallest one and the residual, and again at
 twice that. A fall of half the added bits is a zero, a change of at most one bit is a
-value, and anything else sends the point back to be re-drawn (0.6744).
+value, and anything else sends the point back to be re-drawn.
 
 \paragraph{Constants.} A constant cannot be re-drawn. When it holds an exact term below
 what the top rung can see against its scale, as in $i(\pi+10^{-400})-i\pi$, it is read
 once at the precision that keeps that term ($s-\ell+94$ bits for the smallest leaf
 $2^\ell$, at most $65\,536$). A constant still falling at the top rung of a huge scale
 is read once more at $s+1030$ bits: $e^{10^4}(\sin^2\frac\pi7+\cos^2\frac\pi7-1)+1$,
-which is $1$, was read as $0$ against the $1000$-bit floor, $2^{13457}$.
+which is $1$, lies far below the $1000$-bit floor, $2^{13457}$.
 
 \paragraph{Poles and indeterminates.} A point whose value is a complex infinity is a
 pole and therefore non-zero, but a denominator that cancels to exactly $0.0$ in doubles
@@ -409,19 +400,19 @@ and not on $(\pi,2\pi)$, so four points report it zero with probability $1/16$.
 \paragraph{Where the points go.} A real coordinate has magnitude log-uniform on
 $[2^{-3},2^6]$ (quantised to $2^{16}$ steps) and a random sign. The upper bound keeps
 $e^x$ and $\Gamma(x)$ in range and still spans ten periods of $2\pi$. The lower bound
-$1/8$ is the second design of this bound. A floor of $1$, justified by the identity
-theorem, missed a ParallelMixedTower antiderivative that is correct for $|x|>1$ and the
-negative of correct inside, and $19$ such wrong answers passed. A floor of $0$ pushed
-$\sqrt2\,u^7$ into the rounding band. A complex symbol is visited on the real line at half
+$1/8$ balances two failure shapes. A floor of $1$, justified by the identity theorem,
+never samples inside the unit disc, where an antiderivative correct for $|x|>1$ can be the
+negative of correct; a floor of $0$ pushes a monomial such as $\sqrt2\,u^7$ into the
+rounding band. A complex symbol is visited on the real line at half
 of the screen points and off it at the other half. The visits are stratified. The first
 $k$ bits of the trial number fix the signs of $k$ symbols, so every orthant is visited.
 Real visits cycle four magnitude bands ($[\frac18,\frac12)$, $[\frac12,1)$, $[1,2)$,
 $[2,64]$), and complex visits cycle the sixteen (real, imaginary) band pairs with the
-quadrant flipped by their parity. Each refinement answers a missed failure: a
-ParallelMixedTower answer wrong only on part of $x^2<a$ for $a,b,c,d>0$ (2 orthants of
-32); a Kummer monomial wrong on $(0,1)$; a Legendre form of $\int dx/\sqrt{1+x^3}$ wrong
-on a patch of diameter $2$ around $-1-i$; and an answer for $\sqrt{1+\sin x}$ wrong in
-quadrants II and IV only, which the old shared sign bit never visited. For a symbol that
+quadrant flipped by their parity. Each stratum targets a failure shape seen in
+integrator answers: wrong only on part of $x^2<a$ for $a,b,c,d>0$ (2 orthants of 32);
+wrong on $(0,1)$; wrong on a patch of diameter $2$ around $-1-i$; wrong in quadrants II
+and IV only, which a sign bit shared by the real and imaginary parts would never visit.
+For a symbol that
 is complex by default, the screen stratifies at most two symbols' orthants (at most $128$
 points). An explicit \m{Element[x, Complexes]} buys up to $2\,048$. Real-only screens use
 $24$ points per symbol, at most $96$.
@@ -431,9 +422,8 @@ $24$ points per symbol, at most $96$.
 (\m{PolyLog[2.0, -500.]}, a ${}_2F_2$ at $-4033$), a cancellation the ladder cannot
 resolve, or an unresolvable branch cut carries no information. Such a point is re-drawn
 from smaller magnitude shells, $2^6,2^4,2^2,2^1,2^0$, and skipped if all of them fail. A
-screen with no informative point at all returns \U. Before version 0.208 the first such
-point ended the test with \U, and $e^{-10t}+e^{-100t}$ was \m{True} or \m{False}
-depending on which draw came first.
+screen with no informative point at all returns \U. Ending the test at the first such
+point would make the verdict on $e^{-10t}+e^{-100t}$ depend on which draw came first.
 
 \paragraph{Branch cuts through complex arithmetic.} A radicand or $\Log$ argument that
 is real and negative but is computed through complex arithmetic (exponential forms of
@@ -450,9 +440,8 @@ noise in a shared $\sqrt{x}$ moves $\arctan$ and $\Log(1+is)$ across their cuts 
 \paragraph{Determinism and hygiene.} The draw stream is seeded from the structural hash
 of the input and pushed and popped around the test, so a verdict is a function of the
 input and the user's random stream is untouched. Points are drawn from an internal
-generator, not the user-facing \m{RandomInteger}: when that builtin changed generator,
-the point set changed and the integrator began claiming to solve
-$\int e^{\log^2x}dx$. Messages raised at a sample point (a $1/0$ at a pole, a
+generator, not the user-facing \m{RandomInteger}, so the point set, and with it every
+verdict, does not depend on how that builtin is implemented. Messages raised at a sample point (a $1/0$ at a pole, a
 comparison at a complex point) are suppressed, and the count that \m{Check} reads is
 restored, so that \m{Check[Integrate[\dots]]} does not fire on the integrator's own
 verification.
@@ -463,63 +452,60 @@ verification.
 
 \paragraph{Opaque calls.} The sampler substitutes numbers for symbols. A call to an
 undefined function, such as $f(a)$, $C_1$, or a package's \m{Pair[Momentum[p],
-Momentum[q]]}, stays symbolic at every point, and the test ends with \U{} and reports
-\m{True}. \m{PossibleZeroQ[f[a]]} was \m{True}, and a physics package accepted a momentum
-shift that changes a propagator. Since version 0.6127 the builtin replaces each maximal
+Momentum[q]]}, stays symbolic at every point, so the test would end with \U{} and report
+\m{True}, and a physics package would accept a momentum shift that changes a propagator.
+The builtin therefore replaces each maximal
 call whose head is not a symbol, or names neither a builtin nor a numeric function, by a
 fresh symbol, in the expression and in the assumptions alike, so that $f(a)>0$ still
 constrains the atom. A \m{List} is a container, not a quantity, and its elements are
 abstracted one by one. A pure function is code and is kept whole.
 
 \paragraph{Atoms are keyed by value.} An undefined $f$ is still a function:
-$f(a)=f(b)$ whenever $a=b$. Keyed by spelling, $f(2(x+1))-f(2x+2)$ was \m{False}, and so
-was the residual of every characteristic invariant whose Leibniz derivative re-spells the
-argument. Two calls now share an atom when they have the same head and arity and each
-argument pair is proved equal by the same abstracted test (0.6499).
+$f(a)=f(b)$ whenever $a=b$. Keyed by spelling, $f(2(x+1))-f(2x+2)$ would read \m{False},
+and so would the residual of every characteristic invariant whose Leibniz derivative
+re-spells the argument. Two calls share an atom when they have the same head and arity
+and each argument pair is proved equal by the same abstracted test.
 
 \paragraph{Atoms the abstraction cannot see.} A \m{RootSum} whose summand holds an
 opaque call has no single atom, because the call's argument runs over the roots. It is
-written out over its roots first. Kept whole, $\sum_{\alpha^2=-1}f(\alpha)-3$ was
-\m{True}, and a verifier accepted an antiderivative of $f(x)/(1+x^2)$ that treated $f$ as
-constant (0.6906). A power $0^p$ with symbolic $p$ is $0$, $\infty$ or indeterminate as
-$\operatorname{Re}p$ is positive, negative or zero, so it is not analytic in $p$. The
-sampler read $0^{1-a}$ as $0$, and \m{Simplify[0\textasciicircum{}(1 - a)/(a - 1)]} returned $0$. Each
-such power is now an atom (0.6880). Elliptic integrals are abstracted to complex atoms as a
+written out over its roots first; kept whole, $\sum_{\alpha^2=-1}f(\alpha)-3$ could
+not be evaluated and would read \m{True}. A power $0^p$ with symbolic $p$ is $0$,
+$\infty$ or indeterminate as $\operatorname{Re}p$ is positive, negative or zero, so it is
+not analytic in $p$, and a sampler that happens to draw $\operatorname{Re}(1-a)>0$
+everywhere would call $0^{1-a}$ zero. Each such power is an atom. Elliptic integrals are abstracted to complex atoms as a
 \emph{pre-test} only. The residual of a Legendre-form antiderivative is
 $A+B_1F+B_2\Pi+\dots$ with every $B_i=0$, so the abstracted test settles it in
 milliseconds where sampling Arb's $\Pi$ off Carlson's domain took $8$\,s. A \T{} there
 is a proof that carries over to the original. Anything else proves nothing, and the
 ordinary test runs.
 
-The internal entry does not abstract: Mathilda's solvers read \U{} as \U, and abstracting
-there was tried and reverted because it dropped correct DSolve answers.
+The internal entry does not abstract: Mathilda's solvers read \U{} as \U, and their
+contracts depend on that.
 
 \paragraph{Inert integrals are linear.} DSolve writes a quadrature it cannot do as
 \m{Inactive[Integrate][g, \{K, lo, hi\}]}, and the Leibniz derivative of a characteristic
 quadrature produces sums such as $f(x)e^{\cdots}+\int(-2Ke^{\cdots})+\int(2Ke^{\cdots})$
 over one range, which are zero by linearity. Abstracted term by term, the two integrals
-are independent atoms and the sum reads \F. Version 0.6949 therefore merged, before
-abstraction, the terms $c_iI_i$ of every sum whose integrals share an iterator (with
-$c_i$ free of the dummy variable) into one integral of $\sum c_ig_i$, dropped when that
-integrand is zero.
+are independent atoms and the sum would read \F. So before abstraction, the terms
+$c_iI_i$ of every sum whose integrals share an iterator (with $c_i$ free of the dummy
+variable) are grouped, and the group is dropped when the combined integrand
+$\sum c_ig_i$ is decided zero.
 
-That merge created a new false negative. A merged integral that does \emph{not} vanish
-is a new atom, unrelated to $I_1$ and $I_2$ where they occur elsewhere in the
-expression. A PDE answer contained $e^{-I_f-I_h}$ beside $e^{-I_f}e^{-I_h}$, the
-exponent was merged into a fresh $J$, the residual read $e^{-J}-e^{-a_1}e^{-a_2}$ and
-was sampled as non-zero, and two correct answers of the PDE corpus scored FAIL. The same
-happens to any identity that sees $I_1+I_2$ inside a non-linear function. At
-version 0.6955 both
+The merge is \emph{cancel-only}: a group whose combined integrand is not zero is left
+exactly as it was, and never replaced by the single integral $\int\sum c_ig_i$. That
+integral would be a new atom, unrelated to $I_1$ and $I_2$ where they occur elsewhere in
+the expression. In a PDE answer with $e^{-I_f-I_h}$ beside $e^{-I_f}e^{-I_h}$, merging
+the exponent into a fresh $J$ leaves $e^{-J}-e^{-a_1}e^{-a_2}$, which samples as
+non-zero, and the same happens to any identity that sees $I_1+I_2$ inside a non-linear
+function, such as
 \[
 \sin(I_1+I_2)-\sin I_1\cos I_2-\cos I_1\sin I_2
-\quad\text{and}\quad
-(I_1+I_2)^2-I_1^2-2I_1I_2-I_2^2
+\quad\text{or}\quad
+(I_1+I_2)^2-I_1^2-2I_1I_2-I_2^2.
 \]
-read \m{False}. The fix (0.6957) makes the merge cancel-only. A same-range group whose
-combined integrand is zero is dropped, and any other group is left exactly as it was.
-The lesson is general. A rewrite inside a test that abstracts atoms must preserve the
-\emph{atom set}, not only the value. A value-preserving rewrite that introduces a new
-atom silently destroys the relations between the old ones.
+Both read \m{True}. The principle is general. A rewrite inside a test that abstracts
+atoms must preserve the \emph{atom set}, not only the value: a value-preserving rewrite
+that introduces a new atom destroys the relations between the old ones.
 
 %===========================================================================
 \section{Assumptions}\label{sec:assume}
@@ -542,23 +528,23 @@ everywhere), and the constrained sampler is the only source of any other \F.
 \paragraph{Facts the sampler cannot honour.} A per-symbol spec cannot express $x>y$,
 $a=b$ or $a+b\in\Z$. An inequality between symbols of $e$ is enforced by rejection
 sampling: an assignment outside the region is re-drawn, up to $128$ times, and a point
-that cannot be placed is skipped. This was needed because $\max(x,y)-x$ is zero on $x>y$
+that cannot be placed is skipped. This matters because $\max(x,y)-x$ is zero on $x>y$
 and is a different function off it. An equation between symbols restricts to a variety
 that a random draw never hits, and so does an \m{Or}. For such a fact, an \F{} found off
-the variety says nothing, and is downgraded to \U. Before version 0.203,
-\m{Refine[a == b, a == b]} was \m{False}.
+the variety says nothing, and is downgraded to \U, so that
+\m{Refine[a == b, a == b]} is \m{True}.
 
-\paragraph{A defect found while writing.} The downgrade is applied to a screen-phase
-\F{} but not to an \F{} found by the confirm phase. A non-zero part that is too small for
-the machine screen to see therefore escapes it: at version 0.6955,
+\paragraph{A known gap.} The downgrade is applied to a screen-phase \F{} but not to an
+\F{} found by the confirm phase. A non-zero part that is too small for the machine screen
+to see therefore escapes it:
 {\small
 \begin{verbatim}
 PossibleZeroQ[(a - b) 10^-30 + Sin[x]^2
                 + Cos[x]^2 - 1, a == b]
 \end{verbatim}}
 \noindent is \m{False}, although the expression is identically zero on $a=b$. The same
-expression with the term $a-b$ visible to the screen correctly gives \m{True}. The fix
-is one line, and we report it rather than make it here.
+expression with the term $a-b$ visible to the screen correctly gives \m{True}. Applying
+the same downgrade in the confirm phase closes the gap.
 
 %===========================================================================
 \section{The verifier of record}\label{sec:verifier}
@@ -579,18 +565,15 @@ zero, with the arbitrary constants and functions left symbolic. When that test d
 decide, the residual is retried after \m{PowerExpand}, which certifies the principal
 region for an equation whose right side has a branch, and, for the PDE corpus, with
 every arbitrary function $C_k$ replaced in turn by two unrelated non-linear functions.
-Until version 0.6161 the ODE verifier was a majority vote of six real points, and the
-switch exposed $30$ wrong answers that the vote had accepted.
+No numerical vote is involved.
 
 \paragraph{No numerical fallback.} When \m{PossibleZeroQ} rejects a correct answer, the
 fix goes into \m{PossibleZeroQ}. A ``check it numerically instead'' layer would hide its
 false negatives and would accept answers that are wrong off the real axis. Numerics are
 used only to triage a failure. Mapping the residual on a few hundred real and complex
-points separates a zero-test false negative from a genuinely wrong answer, and two
-``false negatives'' reported by a harness turned out to be wrong answers. The policy has a
-cost: a false negative is a test failure until it is fixed, and many of the fixes in
-Sections~\ref{sec:ladder}--\ref{sec:atoms} were forced by a single correct antiderivative
-that the test rejected.
+points separates a zero-test false negative from a genuinely wrong answer. The policy
+has a cost, which is deliberate: a false negative stays a visible test failure until the
+test is fixed.
 
 \paragraph{Who does not call it.} \m{Simplify}'s core does not call the sampling test,
 because every $0$ it returns must be a proof. The \m{FullSimplify} package does use it
@@ -605,20 +588,19 @@ on the path to a rewrite.
 
 \paragraph{The corpus.} Eleven integration benchmarks hold $37\,690$ distinct answers to
 $\int f\,dx$ from Mathilda's methods and seven other systems. Each answer carries a label,
-the verdict of \m{PossibleZeroQ[D[F, x] - f]} recorded when the benchmark was verified,
-mostly before version 0.6840, when the sampler drew real points only: $37\,134$ are
-labelled zero and $556$ non-zero. Independently, \m{Simplify}, whose zeros come only from
-exact deciders and never from sampling, proved $34\,186$ of the residuals to be $0$ in its
-own corpus run at version 0.6944. We split the corpus into three strata: \emph{NZ} (the
+the verdict of \m{PossibleZeroQ[D[F, x] - f]} recorded by the benchmarks' verifier,
+mostly under a real-line contract: $37\,134$ are labelled zero and $556$ non-zero.
+Independently, \m{Simplify}, whose zeros come only from exact deciders and never from
+sampling, proved $34\,186$ of the residuals to be $0$ in its corpus run. We split the corpus into three strata: \emph{NZ} (the
 $556$ labelled non-zero), \emph{CZ} (the $34\,186$ that \m{Simplify} proved to be $0$) and
 \emph{UZ} (the remaining $2\,948$ labelled zero, where \m{PossibleZeroQ} is the only
-judge). We re-ran the test at version 0.6955 on every case, under the verifier's $60$\,s
+judge). We ran the test on every case, under the verifier's $60$\,s
 CPU budget, a memory constraint and an external cap on resident memory, four processes at
 a time on an Intel Core i9-9880H shared with other jobs. Appendix~\ref{app:repro} gives
 the commands.
 
 \begin{table}[t]
-\caption{\m{PossibleZeroQ[r]} at version 0.6955 on the three strata. CZ: residuals that
+\caption{\m{PossibleZeroQ[r]} on the three strata. CZ: residuals that
 \m{Simplify} proved $0$ without sampling. TO: the $60$\,s budget ran out.}
 \label{tab:corpus}
 \footnotesize
@@ -659,7 +641,7 @@ $k=1,\dots,8$. The real-only screen, which puts all its points on the line, reje
 
 \paragraph{Labels that changed.} On UZ, $755$ residuals labelled zero now read
 \m{False}. To see why, we re-ran NZ, UZ and a uniform sample of $2\,500$ CZ cases with
-\m{Element[x, Reals]}, the old contract. Of the $755$, $256$ read \m{True} on the real
+\m{Element[x, Reals]}, the real-line contract. Of the $755$, $256$ read \m{True} on the real
 line. They are answers such as split radicals $\sqrt{x+1}\sqrt{x^2-x+1}$ in place of
 $\sqrt{x^3+1}$ and the $\sqrt{e^{kx}}$ forms above, and the change of verdict is the
 change of contract. (Of a sample of $20$, $12$ are non-zero at one of two complex points
@@ -667,16 +649,15 @@ we tried; we did not search the other $8$ further.) The other $499$ read
 \m{False} on the real line too. We evaluated a uniform sample of $40$ of them on a grid of
 real and complex points: all $40$ are non-zero on part of the real line. Most are
 hypergeometric answers of one system, valid only for $|x|<1$ or only for $x>0$. Their
-labels were false positives of the versions that recorded them, which the current
-version corrects. The real-line
+labels are false positives, which the test now rejects. The real-line
 test also rejects all $556$ wrong answers and accepts all $2\,500$ sampled CZ cases. Over
 $\C$ a \m{True} costs more, a median $1.5$ times (90th percentile $2.3$) the real-line
 test on the same residual, because half of the screen points are complex and each
 complex evaluation is dearer.
 
 \begin{table}[t]
-\caption{The deciding stage for the $37\,687$ residuals decided at version 0.6955
-(profile of the outermost decision), and CPU time per test.}
+\caption{The deciding stage for the $37\,687$ decided residuals (profile of the
+outermost decision), and CPU time per test.}
 \label{tab:stages}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -731,9 +712,9 @@ which use \m{PossibleZeroQ} as their only verifier, record $6\,685$ verified rec
 $7\,704$ in the ODE corpus and $849$ of $2\,011$ in the PDE corpus. Neither has a record
 in which a returned answer was proved wrong (FAIL), and $4$ PDE answers are undecided.
 These figures measure DSolve more than the zero test. What they show about the test is
-that its verdicts have been accepted, record by record, as the definition of correctness
-for $7\,534$ solutions, and that its false negatives surfaced there as reported failures
-and were fixed (the $\delta$ sifting stage, keyed atoms, linearity, cancel-only merging).
+that its verdicts serve, record by record, as the definition of correctness for $7\,534$
+solutions, and that the stages of Sections~\ref{sec:exact} and~\ref{sec:atoms}
+($\delta$ sifting, keyed atoms, linearity) are what lets those residuals be decided.
 
 \paragraph{A limit of the screen.} The screen calls a point non-zero only above
 $2^{-12}$ of the operand scale, and the confirm phase reads only four points. A
@@ -750,50 +731,46 @@ is a cheap one: send a few screen points with a small but non-zero residual up t
 ladder.
 
 %===========================================================================
-\section{Lessons}\label{sec:lessons}
+\section{Design principles}\label{sec:lessons}
 %===========================================================================
 
-\paragraph{Decide by trend, and only on resolved readings.} Most wrong verdicts in the
-history of the ladder came from a comparison against a fixed threshold, or against a
-baseline that was not itself a measurement: a fixed depth for ``zero'', a plateau measured
-against the machine rung, two rungs that agreed because both were still inside the
-cancellation. Every rule that survived compares two readings taken at precisions where
-both are meaningful.
+\paragraph{Decide by trend, and only on resolved readings.} No rule of the ladder compares
+a reading against a fixed threshold alone, or against a baseline that is not itself a
+measurement: a fixed depth for ``zero'', a plateau measured against the machine rung, or
+two rungs that agree because both are still inside the cancellation would each misread
+the examples of Section~\ref{sec:ladder}. Every rule compares two readings taken at
+precisions where both are meaningful.
 
-\paragraph{A point that cannot be resolved counts for nothing.} We tried three other
-policies, and each was wrong. Ending the test with \U{} at the first such point made the
-verdict depend on draw order, and \U{} reads as \m{True}. Counting the point as non-zero
-rejected correct antiderivatives. Re-drawing every point near a cut hid whole intervals
-on which an answer was wrong. What survived is re-drawing a point that carries no
-information, and projecting a cut argument whose value is real but whose computed value
-is not.
+\paragraph{A point that cannot be resolved counts for nothing.} The alternatives all
+fail. Ending the test with \U{} at the first such point makes the verdict depend on draw
+order, and \U{} reads as \m{True}. Counting the point as non-zero rejects correct
+antiderivatives. Re-drawing every point near a cut hides whole intervals on which an
+answer is wrong. So a point that carries no information is re-drawn, and a cut argument
+whose value is real but whose computed value is not is projected onto its cut.
 
-\paragraph{A value-preserving rewrite is not verdict-preserving.} Twice a rewrite that
-cannot change the value of the input changed the verdict. An ungated \m{ExpandAll} that
-collapses $e^{a}e^{-a}$ also distributed a residual's trigonometric part into a form the
-sampler misjudged. It is now applied only to exponentials with non-linear exponents,
-where the tiny-times-huge cancellation it removes is real. The integral merge of
-Section~\ref{sec:atoms} replaced a sum of atoms by a new atom. A heuristic recogniser
+\paragraph{A value-preserving rewrite is not verdict-preserving.} A heuristic recogniser
 sees structure as well as value, so a preprocessing pass needs the same scrutiny as a
-decision stage.
+decision stage. The \m{ExpandAll} that collapses $e^{a}e^{-a}$ is applied only to
+exponentials with non-linear exponents, where the tiny-times-huge cancellation it removes
+is real; applied everywhere, it would distribute a residual's trigonometric part into a
+form the sampler misjudges. The integral merge of Section~\ref{sec:atoms} only cancels,
+because merging would replace a sum of atoms by a new one.
 
-\paragraph{The domain is part of the contract.} The switch from real to complex sampling
-(version 0.6840) changed the meaning of every \m{True}. On our corpus it reversed the
-verdict on $256$ answers that are right on the real line and wrong off it
-(Section~\ref{sec:eval}). The rest of the system had to follow: callers whose contract
-is the real line now say so, and the benchmark labels had to be re-judged.
+\paragraph{The domain is part of the contract.} Sampling over $\C$ rather than $\R$
+changes the meaning of every \m{True}. On our corpus it separates $256$ answers that are
+right on the real line and wrong off it (Section~\ref{sec:eval}). Callers whose contract
+is the real line say so explicitly.
 
 \paragraph{Determinism is not robustness.} Seeding from the structural hash makes every
-verdict reproducible, but it makes a verdict depend on the spelling of the input. A
-change anywhere upstream re-seeds the sampler, and a marginal case then looks
-intermittent: one branch-cut defect failed for one stream in thirty. Such a defect is
+verdict reproducible, but it makes a verdict depend on the spelling of the input, so a
+marginal case can look intermittent when an upstream change re-spells it. Such a case is
 found deterministically by testing $kr$ for $k=1,\dots,400$, which gives $400$ streams.
 Section~\ref{sec:eval} measures how often re-seeding changes a verdict on the corpus.
 
-\paragraph{The verifier improves only if it is fixed in place.} Every fix in this
-paper was forced by a residual the test got wrong, inside a pipeline that would not accept
-a numerical second opinion. A ``fallback'' would have made each defect invisible and left
-it in place.
+\paragraph{The verifier improves only if it is fixed in place.} Inside a pipeline that
+accepts no numerical second opinion, every wrong verdict is a visible failure of the
+zero test itself, and is fixed there. A ``fallback'' would make each defect invisible and
+leave it in place.
 
 %===========================================================================
 \section{Related work}
@@ -847,8 +824,10 @@ visible until it is gone.
 \appendix
 \section{Reproducing the measurements}\label{app:repro}
 \sloppy
-Everything is in \m{docs/notes/possiblezeroq\_data/} of the Mathilda repository, at
-version 0.6955 (commit \m{72268c9df}), built with \m{make -j4}. With \m{B} the
+Everything is in \m{docs/notes/possiblezeroq\_data/} of the Mathilda repository. The
+corpus runs used version 0.6955 (commit \m{72268c9df}); the zero test of the current
+version differs from it only in the inert-integral merge, which no corpus residual
+exercises. The examples and Appendix~\ref{app:hard} use the current version. With \m{B} the
 benchmark folder \m{benchmarks/267-simplify-residuals} and \m{D} the data folder:
 {\scriptsize
 \begin{verbatim}
@@ -870,34 +849,34 @@ disagreements (a diagnostic, never an acceptance path) is in \m{triage/}.
 
 \section{Ten hard cases}\label{app:hard}
 Each case shows the input, the verdict, the median CPU time of five runs, the deciding
-stage that the profile records, and how the test reached the verdict. All were run at
-version 0.6955 (\m{hard\_examples.m} in the data folder). Each was once answered wrongly
-by an earlier version, except B7, which \m{Simplify} answers wrongly today.
+stage that the profile records, and how the test reaches the verdict
+(\m{hard\_examples.m} in the data folder). Each defeats a simpler design: a fixed
+threshold, real-only sampling, pointwise sampling of a distribution, or atoms keyed by
+spelling.
 
-\smallskip\noindent\textbf{B1.} $\dfrac{22}{7}-\pi$\quad \m{False}, $0.12$\,ms, ladder.
+\smallskip\noindent\textbf{B1.} $\dfrac{22}{7}-\pi$\quad \m{False}, $0.07$\,ms, ladder.
 The machine residual sits $2^{-12.25}$ below the operand scale, just inside the
 ``ambiguous'' gate, and holds steady at every rung. Holding steady on an honoured rung is
 evidence of a value, so the ladder climbs to $1000$ bits, whose noise floor rejects it.
-Before 0.6584 this ``never moved'' case read as zero.
 
 \smallskip\noindent\textbf{B2.} $e^{\pi}-\dfrac{239432496618343}{10346816338556}$\quad
-\m{False}, $0.12$\,ms, ladder. The difference is $8.6\cdot10^{-29}$. It is exactly $0.0$
+\m{False}, $0.06$\,ms, ladder. The difference is $8.6\cdot10^{-29}$. It is exactly $0.0$
 in doubles, so the $200$-bit rung's $2^{-98}$ of scale is a fall from an exact zero, which
 is no baseline. That rung becomes the baseline, and the next one holds the value.
 
 \smallskip\noindent\textbf{B3.} $\cosh^{30}14-(1-\tanh^214)^{-15}$ and the same $+1$\quad
-\m{True} ($0.49$\,ms) and \m{False} ($0.36$\,ms), ladder. At an operand scale near
+\m{True} ($0.39$\,ms) and \m{False} ($0.28$\,ms), ladder. At an operand scale near
 $2^{576}$ the two inputs leave the same machine residual, about $2^{565}$. The huge-scale
 path climbs every rung instead of trusting it: the residual of the first keeps falling as
 bits are added, and that of the second settles at $1$.
 
 \smallskip\noindent\textbf{B4.} $e^{10^4}\bigl(\sin^2\tfrac\pi7+\cos^2\tfrac\pi7-1\bigr)+1$\quad
-\m{False}, $3.6$\,ms, ladder. The value is $1$, but the $1000$-bit floor is $2^{13457}$.
+\m{False}, $3.2$\,ms, ladder. The value is $1$, but the $1000$-bit floor is $2^{13457}$.
 A constant still falling at the top rung is read once more at $s+1030$ bits, where the
 $1$ stands above the floor.
 
 \smallskip\noindent\textbf{B5.} $\operatorname{sech}^2x^2-4\bigl(\tfrac12-\tfrac12\tanh
-x^2\bigr)\bigl(\tfrac12+\tfrac12\tanh x^2\bigr)$\quad \m{True}, $11.6$\,ms, sampler. At
+x^2\bigr)\bigl(\tfrac12+\tfrac12\tanh x^2\bigr)$\quad \m{True}, $10.4$\,ms, sampler. At
 $x^2\approx200$ both terms are about $10^{-178}$. They round alike at $200$ and $500$
 bits, so the two rungs agree on a ``value''. Agreement of the lower rungs is not taken
 as evidence: the verdict is read off the top two rungs and, for hyperbolic and exponential
@@ -905,9 +884,9 @@ forms, re-read by the range guard, and at those rungs the residual falls by half
 added bits.
 
 \smallskip\noindent\textbf{B6.} $\dfrac{d}{dx}\,2\sqrt{1-\cos x}-\sqrt{1+\cos x}$\quad
-\m{False}, $1.5$\,ms, sampler. It is zero on $(0,\pi)$ and non-zero on $(\pi,2\pi)$, so any
+\m{False}, $1.4$\,ms, sampler. It is zero on $(0,\pi)$ and non-zero on $(\pi,2\pi)$, so any
 single point has an even chance of reading zero. The screen's $64$ stratified points make
-a false \m{True} vanishingly unlikely, where four points gave one in sixteen.
+a false \m{True} vanishingly unlikely, where four points would give one in sixteen.
 
 \smallskip\noindent\textbf{B7.} $\sqrt{e^{2x}}-e^{x}$\quad \m{False} ($6.4$\,ms) over
 $\C$, \m{True} ($2.0$\,ms) with \m{Element[x, Reals]}, sampler. The two sides differ when
@@ -924,13 +903,13 @@ $\delta'(t-\pi)$ as $-e^0\sin\pi=0$. Each coefficient is decided by the structur
 Sampling sees $0$ at every point and cannot tell this case from a wrong one.
 
 \smallskip\noindent\textbf{B9.} $f(2(x+1))-f(2x+2)$ and $\sum_{\alpha^2=-1}f(\alpha)-3$\quad
-\m{True} ($0.10$\,ms) and \m{False} ($0.34$\,ms), atoms. The two calls share an atom
+\m{True} ($0.07$\,ms) and \m{False} ($0.24$\,ms), atoms. The two calls share an atom
 because their arguments differ by $0$, which the rational stage proves, so the residual is
 $a-a$. The \m{RootSum} is written out as $f(i)+f(-i)-3$, two independent atoms, and the
 rational stage proves $a_1+a_2-3\ne0$.
 
 \smallskip\noindent\textbf{B10.} $\max(x,y)-x$ under $x>y$, and $e^{2\pi ik}-1$ under
-$k\in\Z$\quad both \m{True} ($3.4$ and $2.5$\,ms), constrained sampler. Without the
+$k\in\Z$\quad both \m{True} ($3.0$ and $2.3$\,ms), constrained sampler. Without the
 assumptions both are \m{False}. The coupling inequality is enforced by rejection sampling,
 and the integer domain by drawing integers. The trigonometric decider's unconditional
 \F{} for $e^{2\pi ik}-1$ is not trusted under the assumption.
