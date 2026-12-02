@@ -19,6 +19,14 @@
 int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired);
 
+/* The reduced basis of a Groebner basis F[0..n) (F read, never taken): the
+ * minimal elements, each tail-reduced, monic, ascending -- the last step of
+ * gb_f4_nmod, for an engine that produces a non-reduced basis (gb_f5.c).
+ * F must already BE a Groebner basis.  Returns as gb_f4_nmod (it does not
+ * consult the F4 switches). */
+int gb_f4_reduce_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired);
+
 /* MATHILDA_GB_F4=off, or gb_f4_enable(0), makes gb_f4_nmod decline (A/B
  * tests against the Buchberger engine).  Returns the previous setting. */
 int gb_f4_enable(int on);

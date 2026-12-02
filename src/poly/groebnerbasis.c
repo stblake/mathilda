@@ -10,7 +10,7 @@
  *                       | DegreeReverseLexicographic
  *                       | EliminationOrder         (forced by the 3-arg form)
  *   CoefficientDomain  -> Rationals | Automatic    (default)
- *   Method             -> Automatic (default) | "F4" | "Buchberger"
+ *   Method             -> Automatic (default) | "F4" | "F5" | "Buchberger"
  *                       | "GroebnerWalk"
  */
 
@@ -28,6 +28,7 @@
 #include "gbmod.h"
 #include "gb_flint.h"  /* gb_flint_lex_inexact, gb_flint_force_modular_counter */
 #include "gb_f4.h"     /* gb_f4_off_counter, gb_f4_hits */
+#include "gb_f5.h"     /* gb_f5_counter, gb_f5_hits */
 #include "core.h"      /* tc_register_unwind_counter */
 #include "groebner.h"
 #include "internal.h"
@@ -76,15 +77,45 @@ static bool is_equal(const Expr* e) {
 /*  Option extraction                                                  */
 /* ------------------------------------------------------------------ */
 
-/* Selectable Gröbner engine (Method -> ...). */
-typedef enum {
-    GB_METHOD_AUTOMATIC = 0,        /* Automatic (default): F4 at each prime of
-                                       the GF(p) and multi-modular routes,
-                                       Buchberger elsewhere */
-    GB_METHOD_BUCHBERGER,           /* "Buchberger": F4 switched off */
-    GB_METHOD_F4,                   /* "F4": the modular routes forced */
-    GB_METHOD_WALK                  /* "GroebnerWalk" */
-} GBMethod;
+/* ------------------------------------------------------------------ */
+/*  Method -> ... (shared with Eliminate)                              */
+/* ------------------------------------------------------------------ */
+
+bool gb_method_parse(const Expr* val, GBMethod* out) {
+    if (!val) return false;
+    if (val->type == EXPR_SYMBOL) {
+        if (val->data.symbol.name == SYM_Automatic) { *out = GB_METHOD_AUTOMATIC; return true; }
+        if (val->data.symbol.name == SYM_GroebnerWalk) { *out = GB_METHOD_WALK; return true; }
+        return false;
+    }
+    if (val->type != EXPR_STRING || !val->data.string) return false;
+    static const struct { const char* name; GBMethod m; } names[] = {
+        { "Buchberger", GB_METHOD_BUCHBERGER }, { "F4", GB_METHOD_F4 },
+        { "F5", GB_METHOD_F5 }, { "GroebnerWalk", GB_METHOD_WALK },
+    };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (strcmp(val->data.string, names[i].name) == 0) { *out = names[i].m; return true; }
+    return false;
+}
+
+void gb_method_enter(GBMethod m, GBMethodToken* tok) {
+    tok->m = m;
+    tok->f4_hits0 = gb_f4_hits();
+    tok->f5_hits0 = gb_f5_hits();
+    if (m == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())++;
+    if (m == GB_METHOD_F4 || m == GB_METHOD_F5) (*gb_flint_force_modular_counter())++;
+    if (m == GB_METHOD_F5) (*gb_f5_counter())++;
+}
+
+bool gb_method_leave(const GBMethodToken* tok) {
+    GBMethod m = tok->m;
+    if (m == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())--;
+    if (m == GB_METHOD_F4 || m == GB_METHOD_F5) (*gb_flint_force_modular_counter())--;
+    if (m == GB_METHOD_F5) (*gb_f5_counter())--;
+    if (m == GB_METHOD_F4) return gb_f4_hits() != tok->f4_hits0;
+    if (m == GB_METHOD_F5) return gb_f5_hits() != tok->f5_hits0;
+    return true;
+}
 
 /* Coefficient domain (CoefficientDomain -> ...). */
 typedef enum {
@@ -249,27 +280,8 @@ static void extract_options(const Expr* res, size_t* n_pos,
                 opt->domain = GB_DOM_RATIONALS;
             }
         } else if (key->data.symbol.name == SYM_Method) {
-            bool ok = false;
-            if (val->type == EXPR_SYMBOL
-                && val->data.symbol.name == SYM_Automatic) ok = true;
-            if (val->type == EXPR_SYMBOL
-                && val->data.symbol.name == SYM_GroebnerWalk) {
-                opt->method = GB_METHOD_WALK; ok = true;
-            }
-            if (val->type == EXPR_STRING && val->data.string
-                && strcmp(val->data.string, "Buchberger") == 0) {
-                opt->method = GB_METHOD_BUCHBERGER; ok = true;
-            }
-            if (val->type == EXPR_STRING && val->data.string
-                && strcmp(val->data.string, "F4") == 0) {
-                opt->method = GB_METHOD_F4; ok = true;
-            }
-            if (val->type == EXPR_STRING && val->data.string
-                && strcmp(val->data.string, "GroebnerWalk") == 0) {
-                opt->method = GB_METHOD_WALK; ok = true;
-            }
-            if (!ok) {
-                warn_once("nimpl", "only Method -> Automatic, \"F4\", "
+            if (!gb_method_parse(val, &opt->method)) {
+                warn_once("nimpl", "only Method -> Automatic, \"F4\", \"F5\", "
                                    "\"Buchberger\" or \"GroebnerWalk\" is "
                                    "implemented; falling back to Automatic");
             }
@@ -1243,9 +1255,8 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * multi-modular routes over Q (F4 at every prime) and reports when F4
      * produced no basis at all (an order, domain or form it does not cover).
      * Both are nesting counters the TimeConstrained unwind restores. */
-    long f4_hits0 = gb_f4_hits();
-    if (opt.method == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())++;
-    if (opt.method == GB_METHOD_F4) (*gb_flint_force_modular_counter())++;
+    GBMethodToken mtok;
+    gb_method_enter(opt.method, &mtok);
     if (opt.modulus != 0 && n_elim == 0 && n_params == 0) {
         /* Gröbner basis over the prime field GF(p): reduce each rational
          * generator into GF(p), run the modular Buchberger engine (gbmod.c),
@@ -1295,14 +1306,13 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
     } else {
         G = gb_buchberger(F, nF, &out_n);
     }
-    if (opt.method == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())--;
-    if (opt.method == GB_METHOD_F4) {
-        (*gb_flint_force_modular_counter())--;
-        if (gb_f4_hits() == f4_hits0)
-            warn_once("f4na", "F4 does not cover this order, coefficient "
-                              "domain or form; the basis was computed by "
-                              "Buchberger's algorithm.");
-    }
+    if (!gb_method_leave(&mtok))
+        warn_once(opt.method == GB_METHOD_F5 ? "f5na" : "f4na",
+                  opt.method == GB_METHOD_F5
+                  ? "F5 does not cover this order, coefficient domain or form; "
+                    "the basis was computed by Buchberger's algorithm."
+                  : "F4 does not cover this order, coefficient domain or form; "
+                    "the basis was computed by Buchberger's algorithm.");
 
     /* The weight matrix is still read by the RationalFunctions reduction
      * below (it orders the pseudo-reduction's products), so it is freed
@@ -1467,6 +1477,7 @@ void groebner_init(void) {
     symtab_add_builtin("GroebnerBasis", builtin_groebner_basis);
     tc_register_unwind_counter(gb_f4_off_counter());
     tc_register_unwind_counter(gb_flint_force_modular_counter());
+    tc_register_unwind_counter(gb_f5_counter());
     SymbolDef* def = symtab_get_def("GroebnerBasis");
     if (def) def->attributes |= ATTR_PROTECTED;
 }

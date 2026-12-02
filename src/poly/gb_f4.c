@@ -44,6 +44,7 @@
 #include <flint/nmod_vec.h>
 
 #include "core.h"           /* tc_deadline_passed */
+#include "gb_mons.h"        /* the monomial table (shared with gb_f5.c) */
 
 static int f4_on = -1;
 int gb_f4_enable(int on) {
@@ -67,129 +68,6 @@ static int f4_enabled(void) {
     return f4_on && f4_off_depth == 0;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Monomials: a hash table of exponent vectors                        */
-/* ------------------------------------------------------------------ */
-
-typedef struct {
-    slong nv;
-    int ord;
-    ulong* ex;          /* n * nv */
-    ulong* deg;         /* total degree */
-    ulong* mask;        /* divisibility mask: bit v set when exponent of v > 0 */
-    ulong* hash;
-    slong n, cap;
-    slong* tab; slong tcap;     /* open addressing, id + 1 */
-} F4Mons;
-
-static ulong f4_hash(const ulong* e, slong nv) {
-    ulong h = UWORD(1469598103934665603);
-    for (slong v = 0; v < nv; v++) h = (h ^ e[v]) * UWORD(1099511628211);
-    return h ^ (h >> 29);
-}
-
-static void fm_init(F4Mons* M, slong nv, int ord) {
-    memset(M, 0, sizeof *M);
-    M->nv = nv; M->ord = ord;
-    M->tcap = 1024;
-    M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
-}
-static void fm_clear(F4Mons* M) {
-    flint_free(M->ex); flint_free(M->deg); flint_free(M->mask); flint_free(M->hash); flint_free(M->tab);
-}
-
-static ulong fm_mask(const ulong* e, slong nv) {
-    ulong m = 0;
-    for (slong v = 0; v < nv; v++) if (e[v]) m |= UWORD(1) << (v % FLINT_BITS);
-    return m;
-}
-
-/* The id of exponent vector e, inserted when new. */
-static slong fm_id(F4Mons* M, const ulong* e) {
-    slong nv = M->nv;
-    ulong h = f4_hash(e, nv);
-    ulong at = h & (ulong)(M->tcap - 1);
-    while (M->tab[at]) {
-        slong k = M->tab[at] - 1;
-        if (M->hash[k] == h && memcmp(M->ex + k * nv, e, (size_t)nv * sizeof(ulong)) == 0) return k;
-        at = (at + 1) & (ulong)(M->tcap - 1);
-    }
-    if (M->n == M->cap) {
-        M->cap = M->cap ? 2 * M->cap : 1024;
-        M->ex = flint_realloc(M->ex, (size_t)(M->cap * nv) * sizeof(ulong));
-        M->deg = flint_realloc(M->deg, (size_t)M->cap * sizeof(ulong));
-        M->mask = flint_realloc(M->mask, (size_t)M->cap * sizeof(ulong));
-        M->hash = flint_realloc(M->hash, (size_t)M->cap * sizeof(ulong));
-    }
-    slong k = M->n++;
-    memcpy(M->ex + k * nv, e, (size_t)nv * sizeof(ulong));
-    ulong d = 0;
-    for (slong v = 0; v < nv; v++) d += e[v];
-    M->deg[k] = d; M->mask[k] = fm_mask(e, nv); M->hash[k] = h;
-    M->tab[at] = k + 1;
-    if (2 * M->n > M->tcap) {                         /* rehash */
-        flint_free(M->tab);
-        M->tcap *= 2;
-        M->tab = flint_calloc((size_t)M->tcap, sizeof(slong));
-        for (slong i = 0; i < M->n; i++) {
-            ulong a = M->hash[i] & (ulong)(M->tcap - 1);
-            while (M->tab[a]) a = (a + 1) & (ulong)(M->tcap - 1);
-            M->tab[a] = i + 1;
-        }
-    }
-    return k;
-}
-
-/* The id of the product of monomials a (an id) and the exponent vector u. */
-static slong fm_mul(F4Mons* M, slong a, const ulong* u, ulong* tmp) {
-    const ulong* ea = M->ex + a * M->nv;
-    for (slong v = 0; v < M->nv; v++) tmp[v] = ea[v] + u[v];
-    return fm_id(M, tmp);
-}
-
-/* < 0 when monomial a is the larger (FLINT's descending term order). */
-static int fm_cmp(const F4Mons* M, slong a, slong b) {
-    if (a == b) return 0;
-    slong nv = M->nv;
-    if (M->ord != ORD_LEX && M->deg[a] != M->deg[b]) return M->deg[a] > M->deg[b] ? -1 : 1;
-    const ulong* ea = M->ex + a * nv; const ulong* eb = M->ex + b * nv;
-    if (M->ord == ORD_DEGREVLEX) {
-        for (slong v = nv - 1; v >= 0; v--)
-            if (ea[v] != eb[v]) return ea[v] < eb[v] ? -1 : 1;
-        return 0;
-    }
-    for (slong v = 0; v < nv; v++)
-        if (ea[v] != eb[v]) return ea[v] > eb[v] ? -1 : 1;
-    return 0;
-}
-
-static int fm_divides(const F4Mons* M, slong a, slong b) {      /* a | b */
-    if (M->mask[a] & ~M->mask[b]) return 0;
-    const ulong* ea = M->ex + a * M->nv; const ulong* eb = M->ex + b * M->nv;
-    for (slong v = 0; v < M->nv; v++) if (ea[v] > eb[v]) return 0;
-    return 1;
-}
-
-/* Sort ids descending in the order (merge sort: qsort has no context). */
-static void fm_sort(const F4Mons* M, slong* a, slong n, slong* tmp) {
-    if (n < 2) return;
-    if (n < 16) {
-        for (slong i = 1; i < n; i++) {
-            slong x = a[i], j = i;
-            while (j > 0 && fm_cmp(M, a[j - 1], x) > 0) { a[j] = a[j - 1]; j--; }
-            a[j] = x;
-        }
-        return;
-    }
-    slong h = n / 2;
-    fm_sort(M, a, h, tmp);
-    fm_sort(M, a + h, n - h, tmp);
-    slong i = 0, j = h, k = 0;
-    while (i < h && j < n) tmp[k++] = fm_cmp(M, a[i], a[j]) <= 0 ? a[i++] : a[j++];
-    while (i < h) tmp[k++] = a[i++];
-    while (j < n) tmp[k++] = a[j++];
-    memcpy(a, tmp, (size_t)n * sizeof(slong));
-}
 
 /* ------------------------------------------------------------------ */
 /*  The basis and the pairs                                            */
@@ -200,7 +78,7 @@ typedef struct { slong len; slong* mon; ulong* cf; } F4Poly;     /* monic, desce
 typedef struct { slong i, j, lcm; ulong deg; } F4Pair;
 
 typedef struct {
-    F4Mons M;
+    GbMons M;
     nmod_t mod;
     F4Poly* B; slong nb, cb;
     ulong* sugar;
@@ -223,7 +101,7 @@ static ulong f4_pair_deg(const F4* S, slong i, slong j, slong l) {
 static slong f4_lcm(F4* S, slong a, slong b) {
     const ulong* ea = S->M.ex + a * S->M.nv; const ulong* eb = S->M.ex + b * S->M.nv;
     for (slong v = 0; v < S->M.nv; v++) S->tmp[v] = ea[v] > eb[v] ? ea[v] : eb[v];
-    return fm_id(&S->M, S->tmp);
+    return gbm_id(&S->M, S->tmp);
 }
 
 static int f4_coprime(const F4* S, slong a, slong b) {
@@ -248,7 +126,7 @@ static void f4_update(F4* S, slong h) {
     for (slong a = 0; a < nc; a++)
         for (slong b = 0; b < nc && keep[a]; b++) {
             if (a == b || !keep[b]) continue;
-            if (!fm_divides(&S->M, cl[b], cl[a])) continue;
+            if (!gbm_divides(&S->M, cl[b], cl[a])) continue;
             if (cl[a] != cl[b] || b < a) keep[a] = 0;
         }
     /* the product criterion: an equal-lcm group with a coprime member goes */
@@ -264,7 +142,7 @@ static void f4_update(F4* S, slong h) {
     for (slong k = 0; k < S->np; k++) {
         F4Pair* q = S->P + k;
         int dead = 0;
-        if (fm_divides(&S->M, t, q->lcm)) {
+        if (gbm_divides(&S->M, t, q->lcm)) {
             slong l1 = f4_lcm(S, S->B[q->i].mon[0], t);
             slong l2 = f4_lcm(S, S->B[q->j].mon[0], t);
             dead = l1 != q->lcm && l2 != q->lcm;
@@ -283,7 +161,7 @@ static void f4_update(F4* S, slong h) {
     }
     flint_free(cg); flint_free(cl); flint_free(keep);
     for (slong g = 0; g < h; g++)
-        if (S->active[g] && fm_divides(&S->M, t, S->B[g].mon[0])) S->active[g] = 0;
+        if (S->active[g] && gbm_divides(&S->M, t, S->B[g].mon[0])) S->active[g] = 0;
     S->active[h] = 1;
 }
 
@@ -331,11 +209,11 @@ static void rows_push(F4Rows* R, slong poly, slong mult, ulong sugar) {
 static void row_monomials(F4* S, F4Row* w) {
     const F4Poly* f = S->B + w->poly;
     w->mon = flint_malloc((size_t)f->len * sizeof(slong));
-    /* a copy: fm_mul may grow (move) the exponent table */
+    /* a copy: gbm_mul may grow (move) the exponent table */
     ulong* u = flint_malloc((size_t)S->M.nv * sizeof(ulong));
     memcpy(u, S->M.ex + w->mult * S->M.nv, (size_t)S->M.nv * sizeof(ulong));
     ulong* tmp = flint_malloc((size_t)S->M.nv * sizeof(ulong));
-    for (slong t = 0; t < f->len; t++) w->mon[t] = fm_mul(&S->M, f->mon[t], u, tmp);
+    for (slong t = 0; t < f->len; t++) w->mon[t] = gbm_mul(&S->M, f->mon[t], u, tmp);
     flint_free(tmp); flint_free(u);
 }
 
@@ -344,7 +222,7 @@ static void row_monomials(F4* S, F4Row* w) {
 static slong f4_reducer(const F4* S, slong m) {
     slong best = -1;
     for (slong k = 0; k < S->nb; k++) {
-        if (!fm_divides(&S->M, S->B[k].mon[0], m)) continue;
+        if (!gbm_divides(&S->M, S->B[k].mon[0], m)) continue;
         if (best < 0 || S->B[k].len < S->B[best].len) best = k;
     }
     return best;
@@ -383,7 +261,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
             const ulong* el = S->M.ex + q->lcm * nv;
             const ulong* eg = S->M.ex + S->B[g].mon[0] * nv;
             for (slong v = 0; v < nv; v++) u[v] = el[v] - eg[v];
-            slong mult = fm_id(&S->M, u);
+            slong mult = gbm_id(&S->M, u);
             ulong sug = S->sugar[g] + S->M.deg[mult];
             SEEN_GROW(q->lcm);
             if (pivot_of[q->lcm] == -2) TODO_PUSH(q->lcm);
@@ -423,7 +301,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         const ulong* em = S->M.ex + m * nv;
         const ulong* eg = S->M.ex + S->B[g].mon[0] * nv;
         for (slong v = 0; v < nv; v++) u[v] = em[v] - eg[v];
-        slong mult = fm_id(&S->M, u);
+        slong mult = gbm_id(&S->M, u);
         rows_push(&piv, g, mult, 0);
         pivot_of[m] = piv.n - 1;
         F4Row* w = piv.r + piv.n - 1;
@@ -443,7 +321,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     if (!ok) goto out;
     {
         slong* tmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
-        fm_sort(&S->M, colmon, ncols, tmp);
+        gbm_sort(&S->M, colmon, ncols, tmp);
         flint_free(tmp);
     }
     colof = flint_malloc((size_t)pcap * sizeof(slong));
@@ -586,32 +464,6 @@ out:
 /*  The reduced basis                                                  */
 /* ------------------------------------------------------------------ */
 
-/* A max-heap of monomial ids in the order. */
-typedef struct { slong* a; slong n, c; } F4Heap;
-static void hp_push(F4Heap* H, const F4Mons* M, slong x) {
-    if (H->n == H->c) { H->c = H->c ? 2 * H->c : 256; H->a = flint_realloc(H->a, (size_t)H->c * sizeof(slong)); }
-    slong i = H->n++;
-    while (i > 0) {
-        slong up = (i - 1) / 2;
-        if (fm_cmp(M, H->a[up], x) <= 0) break;       /* parent larger: stop */
-        H->a[i] = H->a[up]; i = up;
-    }
-    H->a[i] = x;
-}
-static slong hp_pop(F4Heap* H, const F4Mons* M) {
-    slong top = H->a[0], x = H->a[--H->n], i = 0;
-    for (;;) {
-        slong l = 2 * i + 1, r = l + 1, b = i;
-        slong bv = x;
-        if (l < H->n && fm_cmp(M, H->a[l], bv) < 0) { b = l; bv = H->a[l]; }
-        if (r < H->n && fm_cmp(M, H->a[r], bv) < 0) { b = r; bv = H->a[r]; }
-        if (b == i) break;
-        H->a[i] = H->a[b]; i = b;
-    }
-    if (H->n) H->a[i] = x;
-    return top;
-}
-
 /* Tail-reduce the minimal basis sel[0..ns) (ascending by leading monomial)
  * in place: each element by the ones before it, which are already reduced,
  * so every reducer is final.  A heap of monomial ids and a coefficient per
@@ -619,7 +471,7 @@ static slong hp_pop(F4Heap* H, const F4Mons* M) {
 static int f4_interreduce(F4* S, const slong* sel, slong ns) {
     slong nv = S->M.nv;
     ulong* coef = NULL; char* inh = NULL; slong ccap = 0;
-    F4Heap H = {0};
+    GbmHeap H = {0};
     ulong* u = flint_malloc((size_t)nv * sizeof(ulong));
     ulong* tmp = flint_malloc((size_t)nv * sizeof(ulong));
     int ok = 1;
@@ -638,10 +490,10 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
             GROWC(f->mon[t]);
             coef[f->mon[t]] = f->cf[t];
             inh[f->mon[t]] = 1;
-            hp_push(&H, &S->M, f->mon[t]);
+            gbm_heap_push(&H, &S->M, f->mon[t]);
         }
         while (H.n) {
-            slong m = hp_pop(&H, &S->M);
+            slong m = gbm_heap_pop(&H, &S->M);
             inh[m] = 0;
             ulong c = coef[m]; coef[m] = 0;
             if (!c) continue;
@@ -649,7 +501,7 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
             slong g = -1;
             for (slong b = 0; b < a; b++) {
                 const F4Poly* h = S->B + sel[b];
-                if (fm_divides(&S->M, h->mon[0], m) && (g < 0 || h->len < S->B[g].len)) g = sel[b];
+                if (gbm_divides(&S->M, h->mon[0], m) && (g < 0 || h->len < S->B[g].len)) g = sel[b];
             }
             if (g < 0) {                                /* irreducible: in the result */
                 if (rlen == rcap) {
@@ -665,17 +517,17 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
             for (slong v = 0; v < nv; v++) u[v] = em[v] - eh[v];
             ulong nc = nmod_neg(c, S->mod);
             for (slong t = 1; t < h->len; t++) {
-                slong mm = fm_mul(&S->M, h->mon[t], u, tmp);
+                slong mm = gbm_mul(&S->M, h->mon[t], u, tmp);
                 GROWC(mm);
                 coef[mm] = nmod_add(coef[mm], nmod_mul(nc, h->cf[t], S->mod), S->mod);
-                if (!inh[mm]) { inh[mm] = 1; hp_push(&H, &S->M, mm); }
+                if (!inh[mm]) { inh[mm] = 1; gbm_heap_push(&H, &S->M, mm); }
             }
         }
         f4_poly_clear(f);
         f->len = rlen; f->mon = rm; f->cf = rc;
     }
     if (!ok) {                                          /* leave nothing behind */
-        while (H.n) { slong m = hp_pop(&H, &S->M); coef[m] = 0; inh[m] = 0; }
+        while (H.n) { slong m = gbm_heap_pop(&H, &S->M); coef[m] = 0; inh[m] = 0; }
     }
 #undef GROWC
     flint_free(coef); flint_free(inh); flint_free(H.a); flint_free(u); flint_free(tmp);
@@ -686,50 +538,120 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
 /*  Driver                                                             */
 /* ------------------------------------------------------------------ */
 
+/* 1 when F4 can take F: every exponent fits (below 2^20). */
+static int f4_degrees_ok(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx) {
+    slong nv = ctx->minfo->nvars;
+    for (slong i = 0; i < n; i++) {
+        if (!F[i].length) continue;
+        if (!nmod_mpoly_degrees_fit_si(F + i, ctx)) return 0;
+        slong* d = flint_malloc((size_t)nv * sizeof(slong));
+        nmod_mpoly_degrees_si(d, F + i, ctx);
+        int big = 0;
+        for (slong v = 0; v < nv; v++) if (d[v] > (WORD(1) << 20)) big = 1;
+        flint_free(d);
+        if (big) return 0;
+    }
+    return 1;
+}
+
+static void f4_state_init(F4* S, const nmod_mpoly_ctx_t ctx) {
+    memset(S, 0, sizeof *S);
+    gbm_init(&S->M, ctx->minfo->nvars, (int)ctx->minfo->ord);
+    S->mod = ctx->mod;
+    S->tmp = flint_malloc((size_t)ctx->minfo->nvars * sizeof(ulong));
+}
+
+static void f4_state_clear(F4* S) {
+    for (slong k = 0; k < S->nb; k++) f4_poly_clear(S->B + k);
+    flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P);
+    flint_free(S->tmp);
+    gbm_clear(&S->M);
+}
+
+/* F (nonzero) as a monic F4Poly in S's monomial table; *sugar its degree. */
+static F4Poly f4_poly_from(F4* S, const nmod_mpoly_struct* F, const nmod_mpoly_ctx_t ctx,
+                           ulong* ex, ulong* sugar) {
+    F4Poly f; f.len = F->length;
+    f.mon = flint_malloc((size_t)f.len * sizeof(slong));
+    f.cf = flint_malloc((size_t)f.len * sizeof(ulong));
+    ulong inv = n_invmod(F->coeffs[0], ctx->mod.n);
+    *sugar = 0;
+    for (slong t = 0; t < f.len; t++) {
+        nmod_mpoly_get_term_exp_ui(ex, F, t, ctx);
+        f.mon[t] = gbm_id(&S->M, ex);
+        f.cf[t] = nmod_mul(F->coeffs[t], inv, ctx->mod);
+        if (S->M.deg[f.mon[t]] > *sugar) *sugar = S->M.deg[f.mon[t]];
+    }
+    return f;
+}
+
+/* The reduced basis of the Groebner basis held by S's active elements: the
+ * minimal ones (of equal leading monomials the first stays; a unit alone),
+ * ascending, each tail-reduced by the smaller ones, into *G (as gb_f4_nmod).
+ * 1, or 0 on the deadline. */
+static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng) {
+    slong nv = S->M.nv;
+    for (slong k = 0; k < S->nb; k++) {
+        if (!S->active[k]) continue;
+        for (slong j = 0; j < S->nb && S->active[k]; j++) {
+            if (j == k || !S->active[j]) continue;
+            slong lj = S->B[j].mon[0], lk = S->B[k].mon[0];
+            if (gbm_divides(&S->M, lj, lk) && (lj != lk || j < k)) S->active[k] = 0;
+        }
+    }
+    slong unit = -1;
+    for (slong k = 0; k < S->nb && unit < 0; k++)
+        if (S->active[k] && S->M.deg[S->B[k].mon[0]] == 0) unit = k;
+    slong cnt = 0;
+    slong* sel = flint_malloc((size_t)(S->nb ? S->nb : 1) * sizeof(slong));
+    if (unit >= 0) {                                /* (1): the constant, monic */
+        S->B[unit].len = 1;
+        sel[cnt++] = unit;
+    } else
+        for (slong k = 0; k < S->nb; k++) if (S->active[k]) sel[cnt++] = k;
+    /* ascending by leading monomial */
+    for (slong i = 1; i < cnt; i++)
+        for (slong j = i; j > 0 && gbm_cmp(&S->M, S->B[sel[j - 1]].mon[0], S->B[sel[j]].mon[0]) < 0; j--) {
+            slong t = sel[j]; sel[j] = sel[j - 1]; sel[j - 1] = t;
+        }
+    int ok = f4_interreduce(S, sel, cnt);
+    if (ok) {
+        *G = flint_malloc((size_t)(cnt ? cnt : 1) * sizeof(nmod_mpoly_struct));
+        for (slong a = 0; a < cnt; a++) {
+            nmod_mpoly_struct* g = *G + a;
+            nmod_mpoly_init(g, ctx);
+            const F4Poly* f = S->B + sel[a];
+            for (slong t = 0; t < f->len; t++)              /* descending: no sort */
+                nmod_mpoly_push_term_ui_ui(g, f->cf[t], S->M.ex + f->mon[t] * nv, ctx);
+        }
+        *ng = cnt;
+    }
+    flint_free(sel);
+    return ok;
+}
+
 int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired) {
     *expired = 0; *G = NULL; *ng = 0;
     if (!f4_enabled()) return 0;
     slong nv = ctx->minfo->nvars;
-    if (nv < 1) return 0;
-    int ord = (int)ctx->minfo->ord;
-    for (slong i = 0; i < n; i++)
-        if (F[i].length && nmod_mpoly_degrees_fit_si(F + i, ctx)) {
-            slong* d = flint_malloc((size_t)nv * sizeof(slong));
-            nmod_mpoly_degrees_si(d, F + i, ctx);
-            int big = 0;
-            for (slong v = 0; v < nv; v++) if (d[v] > (WORD(1) << 20)) big = 1;
-            flint_free(d);
-            if (big) return 0;
-        } else if (F[i].length) return 0;
-    F4 S; memset(&S, 0, sizeof S);
-    fm_init(&S.M, nv, ord);
-    S.mod = ctx->mod;
-    S.tmp = flint_malloc((size_t)nv * sizeof(ulong));
+    if (nv < 1 || !f4_degrees_ok(F, n, ctx)) return 0;
+    F4 S; f4_state_init(&S, ctx);
     ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
     /* the inputs, monic; each is its own row set of degree 0 pairs: they are
-     * added directly (the first rounds reduce them against each other) */
+     * added directly (the first rounds reduce them against each other; a
+     * duplicate leading monomial is reduced through a pair whose lcm is the
+     * monomial itself) */
     for (slong i = 0; i < n; i++) {
         if (!F[i].length) continue;
-        F4Poly f; f.len = F[i].length;
-        f.mon = flint_malloc((size_t)f.len * sizeof(slong));
-        f.cf = flint_malloc((size_t)f.len * sizeof(ulong));
-        ulong inv = n_invmod(F[i].coeffs[0], ctx->mod.n);
-        for (slong t = 0; t < f.len; t++) {
-            nmod_mpoly_get_term_exp_ui(ex, F + i, t, ctx);
-            f.mon[t] = fm_id(&S.M, ex);
-            f.cf[t] = nmod_mul(F[i].coeffs[t], inv, ctx->mod);
-        }
-        /* a duplicate leading monomial is reduced by the matrix through a
-         * pair (lcm = the monomial itself); nothing special here */
-        ulong sug = 0;
-        for (slong t = 0; t < f.len; t++) if (S.M.deg[f.mon[t]] > sug) sug = S.M.deg[f.mon[t]];
+        ulong sug;
+        F4Poly f = f4_poly_from(&S, F + i, ctx, ex, &sug);
         f4_add(&S, &f, sug);
     }
     int ok = 1;
-    /* a unit input: the ideal is (1) */
     while (S.np > 0) {
         if (tc_deadline_passed()) { ok = 0; break; }
+        /* a unit element: the ideal is (1) */
         int unit = 0;
         for (slong k = 0; k < S.nb && !unit; k++) unit = S.active[k] && S.M.deg[S.B[k].mon[0]] == 0;
         if (unit) break;
@@ -747,55 +669,37 @@ int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
         flint_free(sel);
         if (!ok) break;
     }
-    if (ok) {
-        /* the minimal basis: active elements whose leading monomial no other
-         * divides (the inputs were not interreduced; of equal ones the first
-         * stays), a unit alone */
-        for (slong k = 0; k < S.nb; k++) {
-            if (!S.active[k]) continue;
-            for (slong j = 0; j < S.nb && S.active[k]; j++) {
-                if (j == k || !S.active[j]) continue;
-                slong lj = S.B[j].mon[0], lk = S.B[k].mon[0];
-                if (fm_divides(&S.M, lj, lk) && (lj != lk || j < k)) S.active[k] = 0;
-            }
-        }
-        slong unit = -1;
-        for (slong k = 0; k < S.nb && unit < 0; k++)
-            if (S.active[k] && S.M.deg[S.B[k].mon[0]] == 0) unit = k;
-        slong cnt = 0;
-        slong* sel = flint_malloc((size_t)(S.nb ? S.nb : 1) * sizeof(slong));
-        if (unit >= 0) {                                /* (1): the constant, monic */
-            S.B[unit].len = 1;
-            sel[cnt++] = unit;
-        } else
-            for (slong k = 0; k < S.nb; k++) if (S.active[k]) sel[cnt++] = k;
-        /* ascending by leading monomial */
-        for (slong i = 1; i < cnt; i++)
-            for (slong j = i; j > 0 && fm_cmp(&S.M, S.B[sel[j - 1]].mon[0], S.B[sel[j]].mon[0]) < 0; j--) {
-                slong t = sel[j]; sel[j] = sel[j - 1]; sel[j - 1] = t;
-            }
-        ok = f4_interreduce(&S, sel, cnt);
-        slong q = 0;
-        if (ok) {
-            *G = flint_malloc((size_t)(cnt ? cnt : 1) * sizeof(nmod_mpoly_struct));
-            for (slong a = 0; a < cnt; a++) {
-                nmod_mpoly_struct* g = *G + q++;
-                nmod_mpoly_init(g, ctx);
-                const F4Poly* f = S.B + sel[a];
-                for (slong t = 0; t < f->len; t++)
-                    nmod_mpoly_push_term_ui_ui(g, f->cf[t], S.M.ex + f->mon[t] * nv, ctx);
-                /* pushed in descending order: no sort needed */
-            }
-        } else *expired = 1;
-        flint_free(sel);
-        *ng = q;
-    } else *expired = 1;
+    if (ok) ok = f4_finish(&S, ctx, G, ng);
     if (!ok) *expired = 1;
-    for (slong k = 0; k < S.nb; k++) f4_poly_clear(S.B + k);
-    flint_free(S.B); flint_free(S.sugar); flint_free(S.active); flint_free(S.P);
-    flint_free(S.tmp); flint_free(ex);
-    fm_clear(&S.M);
+    f4_state_clear(&S);
+    flint_free(ex);
     if (ok) f4_hits++;
+    return ok;
+}
+
+int gb_f4_reduce_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired) {
+    *expired = 0; *G = NULL; *ng = 0;
+    slong nv = ctx->minfo->nvars;
+    if (nv < 1 || !f4_degrees_ok(F, n, ctx)) return 0;
+    F4 S; f4_state_init(&S, ctx);
+    ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
+    for (slong i = 0; i < n; i++) {
+        if (!F[i].length) continue;
+        ulong sug;
+        F4Poly f = f4_poly_from(&S, F + i, ctx, ex, &sug);
+        if (S.nb == S.cb) {
+            S.cb = S.cb ? 2 * S.cb : 32;
+            S.B = flint_realloc(S.B, (size_t)S.cb * sizeof(F4Poly));
+            S.sugar = flint_realloc(S.sugar, (size_t)S.cb * sizeof(ulong));
+            S.active = flint_realloc(S.active, (size_t)S.cb);
+        }
+        S.B[S.nb] = f; S.sugar[S.nb] = sug; S.active[S.nb] = 1; S.nb++;
+    }
+    int ok = f4_finish(&S, ctx, G, ng);
+    if (!ok) *expired = 1;
+    f4_state_clear(&S);
+    flint_free(ex);
     return ok;
 }
 

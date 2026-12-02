@@ -1091,6 +1091,10 @@ void options_register_defaults(void) {
     ob_commit(&b, "GroebnerBasis");
 
     ob_init(&b);
+    ob_add(&b, r_sym("Method", "Automatic"));
+    ob_commit(&b, "Eliminate");
+
+    ob_init(&b);
     ob_add(&b, r_sym("CoefficientDomain", "RationalFunctions"));
     ob_add(&b, r_int("Modulus", 0));
     ob_add(&b, r_sym("MonomialOrder", "Lexicographic"));

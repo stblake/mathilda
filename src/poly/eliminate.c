@@ -33,12 +33,14 @@
 #include "attr.h"
 #include "eval.h"
 #include "groebner.h"
+#include "groebnerbasis.h"   /* GBMethod: Method -> ..., shared with GroebnerBasis */
 #include "internal.h"
 #include "trigsimp.h"
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "symtab.h"
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "print.h"     /* expr_to_string: the bdmtd message */
 
 /* ------------------------------------------------------------------ */
 /*  Small shape predicates                                             */
@@ -1543,7 +1545,8 @@ int eliminate_suppress_messages = 0;
 
 static void emit_argt(size_t argc) {
     if (eliminate_suppress_messages) return;
-    mth_message("Eliminate", "argt", "Eliminate called with %zu argument(s); 2 expected.", argc);
+    mth_message("Eliminate", "argt", "Eliminate called with %zu argument(s); 2 expected, "
+                "then options.", argc);
 }
 
 static void emit_eqf(void) {
@@ -1816,9 +1819,36 @@ static bool inv_substitute_all(Expr** eqs, size_t n_eq,
 Expr* builtin_eliminate(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
-    if (argc != 2) {
+    if (argc < 2) {
         emit_argt(argc);
         return NULL;
+    }
+    /* ----- Options: Method -> the GroebnerBasis vocabulary -----
+     * The elimination is one Groebner basis computation, so Method selects
+     * its engine exactly as in GroebnerBasis (Automatic, "Buchberger",
+     * "F4", "F5", "GroebnerWalk").  Unknown option names are reported by
+     * the arity layer (Eliminate::optx) before the call reaches here. */
+    GBMethod method = GB_METHOD_AUTOMATIC;
+    for (size_t i = 2; i < argc; i++) {
+        Expr* o = res->data.function.args[i];
+        if (!(head_is(o, SYM_Rule) || head_is(o, SYM_RuleDelayed))
+            || o->data.function.arg_count != 2) {
+            emit_argt(argc);
+            return NULL;
+        }
+        Expr* key = o->data.function.args[0];
+        Expr* val = o->data.function.args[1];
+        if (!(key->type == EXPR_SYMBOL && key->data.symbol.name == SYM_Method)) return NULL;
+        if (!gb_method_parse(val, &method)) {
+            if (!eliminate_suppress_messages) {
+                char* vs = expr_to_string(val);
+                mth_message("Eliminate", "bdmtd",
+                            "Value of option Method -> %s is not Automatic, \"Buchberger\", "
+                            "\"F4\", \"F5\" or \"GroebnerWalk\".", vs ? vs : "?");
+                free(vs);
+            }
+            return NULL;
+        }
     }
 
     Expr* eqns_arg = res->data.function.args[0];
@@ -2383,9 +2413,16 @@ Expr* builtin_eliminate(Expr* res) {
         return expr_new_symbol(SYM_True);
     }
 
-    /* ----- Buchberger ----- */
+    /* ----- The Lex basis, by the engine Method selects ----- */
     size_t out_n = 0;
-    GBPoly** G = gb_buchberger(F, nF, &out_n);
+    GBMethodToken mtok;
+    gb_method_enter(method, &mtok);
+    GBPoly** G = (method == GB_METHOD_WALK) ? gb_groebner_walk(F, nF, GB_ORDER_LEX, NULL, &out_n)
+                                            : gb_buchberger(F, nF, &out_n);
+    if (!gb_method_leave(&mtok) && !eliminate_suppress_messages)
+        mth_message("Eliminate", method == GB_METHOD_F5 ? "f5na" : "f4na",
+                    "%s does not cover this system; the basis was computed by "
+                    "Buchberger's algorithm.", method == GB_METHOD_F5 ? "F5" : "F4");
     for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
     free(F);
 

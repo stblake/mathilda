@@ -248,6 +248,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "InterpolatingPolynomial", 2, 2, 2 },
     { "PolynomialReduce", 2, 3, 2 },
     { "GroebnerBasis",    1, 3, 2 },
+    { "Eliminate",        2, 2, 2 },
 
     /* ---- linear algebra ---- */
     { "Det",              1, 1, OPT_NOCHECK },

@@ -66,6 +66,7 @@
 
 #include "core.h"           /* tc_deadline_passed, tc_check_deadline */
 #include "gb_f4.h"
+#include "gb_f5.h"           /* Method -> "F5": the per-prime engine */
 #include "mp_parallel.h"     /* mp_parallel_for */
 #include "mtime.h"           /* mth_cpu_seconds: the direct attempt's budget */
 
@@ -304,11 +305,15 @@ static slong gf_divisor(const Gf* G, const ulong* ex, const fmpz_t coeff, slong 
  * result carries is tracked: the true normal form is h / scale.  (FLINT's quasidivrem_ideal
  * scales the whole dividend by every leading coefficient it meets and takes
  * the content only at the end: its coefficients exploded on a Lex basis the
- * rational engine finishes in 0.35 s.) */
-static void gf_reduce_z(Gf* G, fmpz_mpoly_struct* h, slong skip, int only_active, fmpq* scale) {
+ * rational engine finishes in 0.35 s.)
+ *
+ * G is only read: the scratch (2 nv words) and the expiry flag are the
+ * caller's, so the membership certificate runs it on worker threads. */
+static void gf_reduce_z_ws(const Gf* G, fmpz_mpoly_struct* h, slong skip, int only_active, fmpq* scale,
+                           ulong* ws, int* expired) {
     const fmpz_mpoly_ctx_struct* Z = G->Z;
     slong nv = G->nv;
-    ulong* ex = G->tmp; ulong* me = G->tmp + nv;
+    ulong* ex = ws; ulong* me = ws + nv;
     fmpz_mpoly_t done, rest, t, mg; fmpz_mpoly_init(done, Z); fmpz_mpoly_init(rest, Z);
     fmpz_mpoly_init(t, Z); fmpz_mpoly_init(mg, Z);
     fmpz_t a, b, c, one; fmpz_init(a); fmpz_init(b); fmpz_init(c); fmpz_init_set_ui(one, 1);
@@ -317,7 +322,7 @@ static void gf_reduce_z(Gf* G, fmpz_mpoly_struct* h, slong skip, int only_active
     while (rest->length) {
         /* one normal form over Q can run for seconds; TimeConstrained must
          * not wait for it (the caller sees `expired` and unwinds) */
-        if ((++steps & 63) == 0 && tc_deadline_passed()) { G->expired = 1; break; }
+        if ((++steps & 63) == 0 && tc_deadline_passed()) { *expired = 1; break; }
         slong k, d = -1;
         for (k = 0; k < rest->length; k++) {
             fmpz_mpoly_get_term_exp_ui(ex, rest, k, Z);
@@ -359,6 +364,10 @@ static void gf_reduce_z(Gf* G, fmpz_mpoly_struct* h, slong skip, int only_active
     fmpz_mpoly_swap(h, done, Z);
     fmpz_clear(a); fmpz_clear(b); fmpz_clear(c); fmpz_clear(one);
     fmpz_mpoly_clear(done, Z); fmpz_mpoly_clear(rest, Z); fmpz_mpoly_clear(t, Z); fmpz_mpoly_clear(mg, Z);
+}
+
+static void gf_reduce_z(Gf* G, fmpz_mpoly_struct* h, slong skip, int only_active, fmpq* scale) {
+    gf_reduce_z_ws(G, h, skip, only_active, scale, G->tmp, &G->expired);
 }
 
 /* h = its normal form by the reducers (all but `skip`), normalised.  Over
@@ -698,14 +707,15 @@ static GBPoly* gf_one_gbpoly(const GBPoly* like) {
  * it is allocated here).  0 on a denominator divisible by p or an expired
  * deadline (*timed_out). */
 /* GF(p): the inputs in[0..n) (consumed: cleared and freed here) into the
- * reduced basis of G -- by F4 (gb_f4.c), whose reduced basis becomes the
- * reducer set as it is; by Buchberger below when F4 declines.  As
- * gf_engine. */
+ * reduced basis of G -- by F4 (gb_f4.c), or by the signature-based F5
+ * (gb_f5.c) under Method -> "F5", whose reduced basis becomes the reducer
+ * set as it is; by Buchberger below when both decline.  As gf_engine. */
 static int gf_engine_mod_polys(Gf* G, nmod_mpoly_struct* in, slong n, slong** idx, slong* nr,
                                int* timed_out) {
     nmod_mpoly_struct* B = NULL; slong nbas = 0; int exp = 0;
     int ok = 1, reduced = 0;
-    if (gb_f4_nmod(in, n, G->M, &B, &nbas, &exp)) {
+    if ((*gb_f5_counter() > 0) ? gb_f5_nmod(in, n, G->M, &B, &nbas, &exp)
+                               : gb_f4_nmod(in, n, G->M, &B, &nbas, &exp)) {
         reduced = 1;                    /* F4's basis is reduced and sorted */
         for (slong i = 0; i < nbas; i++) {
             gf_grow(G);
@@ -819,6 +829,17 @@ static int gf_is_unit(const Gf* G, slong k) {
  * Declines (the Lex engine runs directly) for a positive-dimensional ideal,
  * D > GF_FGLM_MAXD, or no agreement within GF_FGLM_PRIMES primes. */
 #define GF_FGLM_MAXD   600
+/* The word-size FGLM (gf_fglm_mod) holds (nv + 3) D^2 words: the nv
+ * multiplication matrices and three D x D work arrays.  Its staircase cap is
+ * set by that memory -- 2^24 words (128 MB) per prime, the images running up
+ * to four at a time -- and never below GF_FGLM_MAXD, the cap of the exact
+ * FGLM over Q, whose fmpz matrices it was sized for.  With 600 for both,
+ * cyclic-7 (D = 924) went from FGLM to a direct Lex run: Lex mod p timed out
+ * at 60 s where the DRL basis takes 0.4 s. */
+static slong gf_fglm_mod_maxd(slong nv) {
+    slong d = (slong)n_sqrt((ulong)((WORD(1) << 24) / (nv + 3)));
+    return d > GF_FGLM_MAXD ? d : GF_FGLM_MAXD;
+}
 #define GF_LEX_BUDGET_PAIRS 64        /* the direct Lex attempt first (gf_basis) */
 #define GF_LEX_BUDGET_BITS  256
 #define GF_FGLM_PRIMES 400
@@ -1443,7 +1464,7 @@ static slong gf_shape_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
     for (slong i = 0; i < ng; i++) if (gf_is_unit(&G, idx[i])) { res = -1; goto done; }
     {
         GfMon S; gfm_init(&S, nv);
-        if (!gf_staircase(&G, idx, ng, &S, GF_FGLM_MAXD)) { gfm_clear(&S); res = -1; goto done; }
+        if (!gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) { gfm_clear(&S); res = -1; goto done; }
         slong D = S.n;
         ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
         GfFglm R;
@@ -2581,7 +2602,7 @@ static slong gf_lex_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly
     for (slong i = 0; i < ng; i++) if (gf_is_unit(&G, idx[i])) { res = -1; goto done; }
     {
         GfMon S; gfm_init(&S, nv);
-        if (!gf_staircase(&G, idx, ng, &S, GF_FGLM_MAXD)) {
+        if (!gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
             /* positive-dimensional (or too large for FGLM): Lex directly */
             gfm_clear(&S);
             flint_free(idx); idx = NULL;
@@ -2878,21 +2899,10 @@ static void gf_memb_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
     (void)chunk;
     GfMembJob* J = vctx;
     const Gf* V = J->Dm;
-    slong nv = V->nv, nd = 0;
-    for (slong k = 0; k < V->nb; k++) if (V->active[k]) nd++;
-    fmpz_mpoly_struct** dv = flint_malloc((size_t)(nd ? nd : 1) * sizeof(fmpz_mpoly_struct*));
-    fmpz_mpoly_struct** qv = flint_malloc((size_t)(nd ? nd : 1) * sizeof(fmpz_mpoly_struct*));
-    slong q = 0;
-    for (slong k = 0; k < V->nb; k++) {
-        if (!V->active[k]) continue;
-        dv[q] = (fmpz_mpoly_struct*)(V->zb + k);
-        qv[q] = flint_malloc(sizeof(fmpz_mpoly_struct));
-        fmpz_mpoly_init(qv[q], V->Z);
-        q++;
-    }
-    fmpz_t scl; fmpz_init(scl);
-    fmpz_mpoly_t h, r; fmpz_mpoly_init(h, V->Z); fmpz_mpoly_init(r, V->Z);
+    slong nv = V->nv;
+    fmpz_mpoly_t h; fmpz_mpoly_init(h, V->Z);
     ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
+    ulong* ws = flint_malloc((size_t)(2 * nv) * sizeof(ulong));
     for (int64_t task = lo; task < hi; task++)
         for (slong w = (slong)task; w < J->nc && !J->failed; w += J->ntask) {
             if (tc_deadline_passed()) { J->failed = 1; break; }
@@ -2904,13 +2914,17 @@ static void gf_memb_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
             }
             fmpz_mpoly_sort_terms(h, V->Z);
             fmpz_mpoly_combine_like_terms(h, V->Z);
-            fmpz_mpoly_quasidivrem_ideal(scl, qv, r, h, dv, nd, V->Z);
-            if (!fmpz_mpoly_is_zero(r, V->Z)) J->failed = 1;
+            /* the content-controlled normal form by the minimal (active)
+             * DRL basis, polling the deadline every 64 steps.  FLINT's
+             * quasidivrem_ideal is one uninterruptible call whose
+             * coefficients explode here: eco-9's Lex basis over Q ran
+             * 24 CPU-minutes inside it, past a 60 s TimeConstrained */
+            int exp = 0;
+            gf_reduce_z_ws(V, h, -1, 1, NULL, ws, &exp);
+            if (exp || !fmpz_mpoly_is_zero(h, V->Z)) J->failed = 1;
         }
-    flint_free(ex);
-    fmpz_mpoly_clear(h, V->Z); fmpz_mpoly_clear(r, V->Z); fmpz_clear(scl);
-    for (slong k = 0; k < nd; k++) { fmpz_mpoly_clear(qv[k], V->Z); flint_free(qv[k]); }
-    flint_free(qv); flint_free(dv);
+    flint_free(ex); flint_free(ws);
+    fmpz_mpoly_clear(h, V->Z);
 }
 
 static int gf_verify_member(const Gf* Dm, const fmpz_mpoly_struct* C, slong nc, const fmpz_mpoly_ctx_struct* Zc) {
@@ -2938,10 +2952,15 @@ static double dbg_f4, dbg_rr, dbg_ver, dbg_crt;
  * ascending, its leading monomials those of the GF(p) bases.  `want`: the
  * leading monomials it must have (nw of them), or NULL to take the first
  * prime's.  `hs`: decide certificate (c) on the reference and return -1
- * (nothing else done) when it fails.  Returns 1, 0 to decline, -1 as said;
- * *timed_out on the deadline. */
+ * (nothing else done) when it fails.  `memb`: certificate (c'), every
+ * candidate element in the ideal of that certified basis -- unless
+ * `memb_d` > 0, the codimension of that ideal, and the candidate's leading
+ * monomials leave exactly memb_d standard monomials: with (a) and (b) that
+ * already makes the ideals equal (one contains the other, both of codimension
+ * memb_d), and no element need be reduced.  Returns 1, 0 to decline, -1 as
+ * said; *timed_out on the deadline. */
 static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs,
-                   const ulong* want, slong nw, const Gf* memb,
+                   const ulong* want, slong nw, const Gf* memb, slong memb_d,
                    fmpz_mpoly_struct** Cout, slong* nc, int* timed_out) {
     slong nv = Zg->nv;
     int done = 0;
@@ -3056,7 +3075,13 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                 Gf V; gf_init(&V, 0, 0, nv, ord);
                 double v0 = GF_CLOCK();
                 int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z);
-                if (cert && memb) cert = gf_verify_member(memb, C, ne, Zg->Z);
+                if (cert && memb) {
+                    /* (c'') zero-dimensional: Q[x]/<C> and Q[x]/I have one
+                     * dimension, I lies in <C> by (b), so they are equal */
+                    int counted = memb_d > 0 &&
+                                  gf_count_standard(ref_lm, ne, nv, nv, memb_d) == memb_d;
+                    if (!counted) cert = gf_verify_member(memb, C, ne, Zg->Z);
+                }
                 dbg_ver += GF_CLOCK() - v0;
                 GF_TRACE("[mod] nv %ld cert %d at %ld bits, %ld elements\n", (long)nv, cert, (long)fmpz_bits(M), (long)ne);
                 if (!cert && tc_deadline_passed()) *timed_out = 1;
@@ -3138,7 +3163,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
         n++;
     }
     fmpz_mpoly_struct* C = NULL; slong nc = 0;
-    int r = gf_lift(&Zg, Fz, n, ord, 1, NULL, 0, NULL, &C, &nc, timed_out);
+    int r = gf_lift(&Zg, Fz, n, ord, 1, NULL, 0, NULL, 0, &C, &nc, timed_out);
     if (r < 0 && !*timed_out && ord == ORD_DEGREVLEX) {
         /* through K = <F^h> */
         Gf Zh; gf_init(&Zh, 0, 0, nv + 1, ORD_DEGREVLEX);
@@ -3157,7 +3182,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
             fmpz_mpoly_sort_terms(Fh + i, Zh.Z);
         }
         fmpz_mpoly_struct* CK = NULL; slong nk = 0;
-        int rk = gf_lift(&Zh, Fh, n, ORD_DEGREVLEX, 0, NULL, 0, NULL, &CK, &nk, timed_out);
+        int rk = gf_lift(&Zh, Fh, n, ORD_DEGREVLEX, 0, NULL, 0, NULL, 0, &CK, &nk, timed_out);
         if (rk == 1) {
             /* LT(I): the dehomogenised leading monomials, minimal, ascending */
             ulong* L = flint_malloc((size_t)((nk ? nk : 1) * nv) * sizeof(ulong));
@@ -3186,7 +3211,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
                     memcpy(L + j * nv, L + (j - 1) * nv, (size_t)nv * sizeof(ulong));
                     memcpy(L + (j - 1) * nv, ex, (size_t)nv * sizeof(ulong));
                 }
-            r = gf_lift(&Zg, Fz, n, ord, 0, L, nm, NULL, &C, &nc, timed_out);
+            r = gf_lift(&Zg, Fz, n, ord, 0, L, nm, NULL, 0, &C, &nc, timed_out);
             flint_free(L);
             for (slong i = 0; i < nk; i++) fmpz_mpoly_clear(CK + i, Zh.Z);
             flint_free(CK);
@@ -3249,7 +3274,8 @@ static int gf_drl_exact(Gf* Dg, GBPoly* const* F, size_t n, const GBPoly* f0, sl
  * otherwise), lifted as in the degree orders, and CERTIFIED by (a) and (b)
  * -- a Lex Groebner basis of an ideal containing I -- and (c'): every
  * element reduces to 0 by the certified DRL basis of I, so the ideal it
- * generates lies in I.  Then it is I's reduced Lex basis. */
+ * generates lies in I; or, for a zero-dimensional I, (c''): its staircase has
+ * as many monomials as I's.  Then it is I's reduced Lex basis. */
 static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*** out, size_t* out_n,
                           int* timed_out) {
     slong nv = f0->n_vars;
@@ -3273,7 +3299,15 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
                 n++;
             }
             fmpz_mpoly_struct* C = NULL; slong nc = 0;
-            if (gf_lift(&Zg, Fz, n, ORD_LEX, 0, NULL, 0, &Dg, &C, &nc, timed_out) == 1) {
+            /* the codimension of I, when it is zero-dimensional: the
+             * certified DRL basis's standard monomials */
+            slong dcount = 0;
+            {
+                GfMon St; gfm_init(&St, nv);
+                if (gf_staircase(&Dg, didx, nd, &St, WORD(1) << 22)) dcount = St.n;
+                gfm_clear(&St);
+            }
+            if (gf_lift(&Zg, Fz, n, ORD_LEX, 0, NULL, 0, &Dg, dcount, &C, &nc, timed_out) == 1) {
                 GBPoly** R = malloc((size_t)(nc ? nc : 1) * sizeof(GBPoly*));
                 for (slong i = 0; i < nc; i++) R[i] = gf_zpoly_to_gbpoly(C + i, Zg.Z, Zg.tmp, f0);
                 *out = R; *out_n = (size_t)nc; done = 1;
@@ -3298,7 +3332,7 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
  * (border-recursion multiplication matrices) -- Lex directly suffers the
  * intermediate degree growth of Lex even without coefficient growth
  * (cyclic-5 mod 32003: 96 ms in Lex F4).  1 with *out, 0 to decline
- * (positive-dimensional, D > GF_FGLM_MAXD, a denominator divisible by p). */
+ * (positive-dimensional, D > gf_fglm_mod_maxd, a denominator divisible by p). */
 static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0,
                            GBPoly*** out, size_t* out_n, int* timed_out) {
     slong nv = f0->n_vars;
@@ -3311,7 +3345,7 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
         GfMon S; gfm_init(&S, nv);
         if (unit) {
             *out = malloc(sizeof(GBPoly*)); (*out)[0] = gf_one_gbpoly(f0); *out_n = 1; done = 1;
-        } else if (gf_staircase(&G, idx, ng, &S, GF_FGLM_MAXD)) {
+        } else if (gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
             slong D = S.n;
             ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
             GfFglm R;

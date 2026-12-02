@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>                    /* getenv, strtol: MATHILDA_MP_THREADS */
 
 #ifdef USE_MPFR
 #include <gmp.h>
@@ -49,6 +50,15 @@ static int mp_nthreads(int64_t n, double work)
     if (n < 2 || work < 4194304.0 || !mpfr_buildopt_tls_p()) return 1;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     if (ncpu < 1) ncpu = 1;
+    /* MATHILDA_MP_THREADS=k caps the workers (a shared machine, a benchmark
+     * that must use at most k cores); read once. */
+    static long cap = -1;
+    if (cap < 0) {
+        const char* e = getenv("MATHILDA_MP_THREADS");
+        long c = e ? strtol(e, NULL, 10) : 0;
+        cap = c > 0 ? c : 0;
+    }
+    if (cap > 0 && ncpu > cap) ncpu = cap;
     if (ncpu > MP_PAR_MAX) ncpu = MP_PAR_MAX;
     double by_work = work / 1048576.0;
     if ((double)ncpu > by_work) ncpu = (long)by_work;

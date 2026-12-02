@@ -1,0 +1,96 @@
+cyclic4 p drl Automatic 0.001 7
+cyclic4 p lex Automatic 0.001 6
+cyclic4 q drl Automatic 0.001 7
+cyclic4 q lex Automatic 0.001 6
+cyclic5 p drl Automatic 0.003 20
+cyclic5 p lex Automatic 0.003 11
+cyclic5 q drl Automatic 0.017 20
+cyclic5 q lex Automatic 0.022 11
+cyclic6 p drl Automatic 0.010 45
+cyclic6 p lex Automatic 0.017 17
+cyclic6 q drl Automatic 0.110 45
+cyclic6 q lex Automatic 0.222 17
+cyclic7 p drl Automatic 0.457 209
+cyclic7 p lex Automatic TIMEOUT
+cyclic7 q drl Automatic 12.873 209
+cyclic7 q lex Automatic TIMEOUT
+katsura4 p drl Automatic 0.002 13
+katsura4 p lex Automatic 0.002 5
+katsura4 q drl Automatic 0.003 13
+katsura4 q lex Automatic 0.007 5
+katsura5 p drl Automatic 0.005 22
+katsura5 p lex Automatic 0.003 6
+katsura5 q drl Automatic 0.020 22
+katsura5 q lex Automatic 0.037 6
+katsura6 p drl Automatic 0.017 41
+katsura6 p lex Automatic 0.014 7
+katsura6 q drl Automatic 0.098 41
+katsura6 q lex Automatic 0.332 7
+katsura7 p drl Automatic 0.062 74
+katsura7 p lex Automatic 0.063 8
+katsura7 q drl Automatic 0.723 74
+katsura7 q lex Automatic 4.660 8
+katsura8 p drl Automatic 0.356 143
+katsura8 p lex Automatic 0.402 9
+katsura8 q drl Automatic 6.889 143
+katsura8 q lex Automatic TIMEOUT
+katsura9 p drl Automatic 1.638 272
+katsura9 p lex Automatic 2.177 10
+katsura9 q drl Automatic TIMEOUT
+katsura9 q lex Automatic TIMEOUT
+eco6 p drl Automatic 0.003 18
+eco6 p lex Automatic 0.003 6
+eco6 q drl Automatic 0.019 18
+eco6 q lex Automatic 0.029 6
+eco7 p drl Automatic 0.007 32
+eco7 p lex Automatic 0.005 7
+eco7 q drl Automatic 0.055 32
+eco7 q lex Automatic 0.163 7
+eco8 p drl Automatic 0.027 59
+eco8 p lex Automatic 0.019 8
+eco8 q drl Automatic 0.262 59
+eco8 q lex Automatic 1.318 8
+eco9 p drl Automatic 0.098 106
+eco9 p lex Automatic 0.091 9
+eco9 q drl Automatic 1.573 106
+eco10 p drl Automatic 0.740 203
+eco10 p lex Automatic 0.723 10
+eco10 q drl Automatic 27.634 203
+eco10 q lex Automatic TIMEOUT
+noon3 p drl Automatic 0.002 11
+noon3 p lex Automatic 0.002 4
+noon3 q drl Automatic 0.002 11
+noon3 q lex Automatic 0.005 4
+noon4 p drl Automatic 0.007 28
+noon4 p lex Automatic 0.009 8
+noon4 q drl Automatic 0.023 28
+noon4 q lex Automatic 0.088 8
+noon5 p drl Automatic 0.026 72
+noon5 p lex Automatic 0.076 15
+noon5 q drl Automatic 0.114 72
+noon5 q lex Automatic 1.087 15
+noon6 p drl Automatic 0.175 187
+noon6 p lex Automatic TIMEOUT
+noon6 q drl Automatic 0.779 187
+noon6 q lex Automatic TIMEOUT
+noon7 p drl Automatic 0.691 495
+noon7 p lex Automatic TIMEOUT
+noon7 q drl Automatic 3.661 495
+noon7 q lex Automatic TIMEOUT
+reimer3 p drl Automatic 0.001 7
+reimer3 p lex Automatic 0.001 3
+reimer3 q drl Automatic 0.001 7
+reimer3 q lex Automatic 0.002 3
+reimer4 p drl Automatic 0.003 17
+reimer4 p lex Automatic 0.002 4
+reimer4 q drl Automatic 0.020 17
+reimer4 q lex Automatic 0.029 4
+reimer5 p drl Automatic 0.016 38
+reimer5 p lex Automatic 0.017 5
+reimer5 q drl Automatic 0.315 38
+reimer5 q lex Automatic 0.619 5
+reimer6 p drl Automatic 0.155 95
+reimer6 p lex Automatic 0.428 6
+reimer6 q drl Automatic 43.223 95
+reimer6 q lex Automatic 58.304 6
+eco9 q lex Automatic HANG (TimeConstrained 60 s not honoured; killed after 24 CPU-minutes)

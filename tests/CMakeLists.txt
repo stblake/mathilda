@@ -998,6 +998,7 @@ set(COMMON_SRC
     ../src/poly/gbmod.c
     ../src/poly/gb_flint.c
     ../src/poly/gb_f4.c
+    ../src/poly/gb_f5.c
     ../src/poly/groebner.c
     ../src/poly/groebnerbasis.c
     ../src/poly/groebnerwalk.c
@@ -2221,6 +2222,9 @@ add_test(NAME power_integer_radical_tests COMMAND power_integer_radical_tests)
 
 add_executable(groebner_tests test_groebner.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(groebner_tests PRIVATE ../src)
+
+add_executable(groebner_methods_tests test_groebner_methods.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_methods_tests PRIVATE ../src)
 
 add_executable(eliminate_tests test_eliminate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(eliminate_tests PRIVATE ../src)
