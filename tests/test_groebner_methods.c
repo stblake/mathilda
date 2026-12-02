@@ -34,6 +34,7 @@
 #include "gb_f4.h"
 #include "gb_f5.h"
 #include <flint/ulong_extras.h>
+#include "mp_parallel.h"
 
 static char* eval_str(const char* input) {
     Expr* e = parse_expression(input);
@@ -664,6 +665,85 @@ static void test_abort_leak_free(void) {
                                " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.002]");
 }
 
+/* The threaded rounds change nothing: F4's trace (a hash of every element it
+ * adds, in order) and its basis are the same with 1, 2 and 8 worker threads
+ * and with threads switched off.  katsura-8 and cyclic-7
+ * are large enough for the rounds to go parallel (asserted). */
+static void f4_traced_run(const char* const* polys, int n, const char** vnames, int nv, ulong p,
+                          ulong* trace, ulong* bhash) {
+    nmod_mpoly_ctx_t ctx; nmod_mpoly_ctx_init(ctx, nv, ORD_DEGREVLEX, p);
+    nmod_mpoly_struct* F = flint_malloc((size_t)n * sizeof(nmod_mpoly_struct));
+    for (int i = 0; i < n; i++) {
+        nmod_mpoly_init(F + i, ctx);
+        ASSERT(nmod_mpoly_set_str_pretty(F + i, polys[i], vnames, ctx) == 0);
+    }
+    nmod_mpoly_struct* G = NULL; slong ng = 0; int e = 0;
+    ASSERT(gb_f4_nmod_traced(F, n, ctx, &G, &ng, &e, trace));
+    ulong h = (ulong)ng;
+    for (slong i = 0; i < ng; i++) {
+        for (slong t = 0; t < G[i].length; t++) h = h * UWORD(1000003) + G[i].coeffs[t];
+        nmod_mpoly_clear(G + i, ctx);
+    }
+    *bhash = h;
+    flint_free(G);
+    for (int i = 0; i < n; i++) nmod_mpoly_clear(F + i, ctx);
+    flint_free(F);
+    nmod_mpoly_ctx_clear(ctx);
+}
+
+static void test_threads_and_kernels(void) {
+    const char* k7v[] = { "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8" };
+    const char* k7[] = {
+        "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2+2*x5^2+2*x6^2+2*x7^2+2*x8^2-x0",
+        "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4+2*x4*x5+2*x5*x6+2*x6*x7+2*x7*x8-x1",
+        "2*x0*x2+x1^2+2*x1*x3+2*x2*x4+2*x3*x5+2*x4*x6+2*x5*x7+2*x6*x8-x2",
+        "2*x0*x3+2*x1*x2+2*x1*x4+2*x2*x5+2*x3*x6+2*x4*x7+2*x5*x8-x3",
+        "2*x0*x4+2*x1*x3+2*x1*x5+x2^2+2*x2*x6+2*x3*x7+2*x4*x8-x4",
+        "2*x0*x5+2*x1*x4+2*x1*x6+2*x2*x3+2*x2*x7+2*x3*x8-x5",
+        "2*x0*x6+2*x1*x5+2*x1*x7+2*x2*x4+2*x2*x8+x3^2-x6",
+        "2*x0*x7+2*x1*x6+2*x1*x8+2*x2*x5+2*x3*x4-x7",
+        "x0+2*x1+2*x2+2*x3+2*x4+2*x5+2*x6+2*x7+2*x8-1" };
+    const char* c7v[] = { "a", "b", "c", "d", "e", "f", "g" };
+    const char* c7[] = { "a+b+c+d+e+f+g", "a*b+b*c+c*d+d*e+e*f+f*g+g*a",
+        "a*b*c+b*c*d+c*d*e+d*e*f+e*f*g+f*g*a+g*a*b",
+        "a*b*c*d+b*c*d*e+c*d*e*f+d*e*f*g+e*f*g*a+f*g*a*b+g*a*b*c",
+        "a*b*c*d*e+b*c*d*e*f+c*d*e*f*g+d*e*f*g*a+e*f*g*a*b+f*g*a*b*c+g*a*b*c*d",
+        "a*b*c*d*e*f+b*c*d*e*f*g+c*d*e*f*g*a+d*e*f*g*a*b+e*f*g*a*b*c+f*g*a*b*c*d+g*a*b*c*d*e",
+        "a*b*c*d*e*f*g-1" };
+    const ulong primes[] = { 32003, 2147483629UL, UWORD(4294967311) };   /* dense / sparse D / two words */
+    for (int sys = 0; sys < 2; sys++)
+        for (int k = 0; k < 3; k++) {
+            const char* const* P = sys ? c7 : k7;
+            int n = sys ? 7 : 9;
+            const char** V = sys ? c7v : k7v;
+            ulong t0, b0, t, b;
+            mp_parallel_set_cap(1);
+            f4_traced_run(P, n, V, n, primes[k], &t0, &b0);
+            long par0 = gb_f4_parallel_rounds();
+            const long caps[] = { 2, 8 };
+            for (int c = 0; c < 2; c++) {
+                mp_parallel_set_cap(caps[c]);
+                f4_traced_run(P, n, V, n, primes[k], &t, &b);
+                ASSERT(t == t0 && b == b0);
+            }
+            ASSERT(gb_f4_parallel_rounds() > par0);     /* the threaded path ran */
+            setenv("MATHILDA_GB_THREADS", "off", 1);
+            f4_traced_run(P, n, V, n, primes[k], &t, &b);
+            ASSERT(t == t0 && b == b0);
+            unsetenv("MATHILDA_GB_THREADS");
+        }
+    mp_parallel_set_cap(0);
+    /* Automatic, F4 and Buchberger agree at 1 and 8 threads (GroebnerBasis) */
+    mp_parallel_set_cap(8);
+    check_true("Module[{s = katsura[7]}, GroebnerBasis[First[s], Last[s], MonomialOrder -> DegreeReverseLexicographic,"
+               " Method -> \"F4\", Modulus -> 32003] === GroebnerBasis[First[s], Last[s],"
+               " MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\", Modulus -> 32003]]");
+    /* an abort with the workers running holds nothing */
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[First[katsura[8]], Last[katsura[8]],"
+                               " MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 32003], 0.05]");
+    mp_parallel_set_cap(0);
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -738,6 +818,7 @@ int main(void) {
     TEST(test_modulus_semantics);
     TEST(test_abort_leak_free);
     TEST(test_methods_agree_families);
+    TEST(test_threads_and_kernels);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);
     TEST(test_method_f5);

@@ -19,6 +19,13 @@
 int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired);
 
+/* gb_f4_nmod, also returning *trace: a hash of every element the run added,
+ * in order -- the path, not only the (unique) reduced basis.  Tests compare
+ * it across thread counts and kernels (MATHILDA_MP_THREADS,
+ * MATHILDA_GB_KERNEL), which must not change it. */
+int gb_f4_nmod_traced(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired, ulong* trace);
+
 /* The same for <Gs[0..ns), F[0..n)> when Gs is ALREADY a Groebner basis (of
  * the ideal it generates): no S-pair among the Gs is formed -- they reduce
  * to zero by Buchberger's criterion -- only those with and among the F.  The
@@ -50,5 +57,7 @@ int gb_f4_active(void);
  * and the count of bases F4 has produced. */
 int* gb_f4_off_counter(void);
 long gb_f4_hits(void);
+/* Rounds whose S-rows ran on worker threads (tests). */
+long gb_f4_parallel_rounds(void);
 
 #endif /* GB_F4_H */

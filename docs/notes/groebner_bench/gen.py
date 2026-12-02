@@ -164,8 +164,10 @@ def reimer(n):
     return ["x%d" % i for i in range(1, n + 1)], out
 
 
-FAM = {"cyclic": (cyclic, [4, 5, 6, 7]), "katsura": (katsura, [4, 5, 6, 7, 8, 9]),
-       "eco": (eco, [6, 7, 8, 9, 10]), "noon": (noon, [3, 4, 5, 6, 7]),
+# the larger sizes (cyclic-8, katsura-10/11, eco-11/12, noon-8) are where
+# threads matter: the v0.6973 measurements
+FAM = {"cyclic": (cyclic, [4, 5, 6, 7, 8]), "katsura": (katsura, [4, 5, 6, 7, 8, 9, 10, 11]),
+       "eco": (eco, [6, 7, 8, 9, 10, 11, 12]), "noon": (noon, [3, 4, 5, 6, 7, 8]),
        "reimer": (reimer, [3, 4, 5, 6])}
 
 

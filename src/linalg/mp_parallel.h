@@ -20,7 +20,14 @@ typedef void (*MpRangeFn)(void* ctx, int64_t lo, int64_t hi, int chunk);
  * src/numbertheory/factorinteger/fi_par.c: workers start with every signal
  * blocked, the region is bracketed by tc_async_defer_push/pop, the calling
  * thread only joins, each worker frees its FLINT caches on exit.  Serial when
- * MPFR is not built thread-safe or MATHILDA_THREADS is off. */
+ * MPFR is not built thread-safe or MATHILDA_THREADS is off, and serial inside
+ * another region (a call from a worker): nested regions never multiply the
+ * threads. */
 int mp_parallel_for(MpRangeFn fn, void* ctx, int64_t n, double work);
+
+/* Tests: cap the workers at k (> 0; MATHILDA_MP_THREADS is read once), or
+ * 0 for the default again.  A cap above the core count is honoured, so a
+ * test can run k threads on any machine. */
+void mp_parallel_set_cap(long k);
 
 #endif

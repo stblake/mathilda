@@ -45,9 +45,19 @@ static void* mp_job_run(void* p)
     return NULL;
 }
 
+/* Nonzero while a region's workers run.  A region opened inside one -- a
+ * GF(p) Groebner round on a worker of the multimodular driver, which already
+ * runs one prime per core -- stays serial instead of multiplying the threads.
+ * Written only by the thread that opens the outermost region, before it
+ * creates the workers and after it joins them (both synchronise). */
+static volatile int mp_region_active = 0;
+
+/* mp_parallel_set_cap: > 0 overrides MATHILDA_MP_THREADS (tests). */
+static long mp_cap_override = 0;
+
 static int mp_nthreads(int64_t n, double work)
 {
-    if (n < 2 || work < 4194304.0 || !mpfr_buildopt_tls_p()) return 1;
+    if (n < 2 || work < 4194304.0 || mp_region_active || !mpfr_buildopt_tls_p()) return 1;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     if (ncpu < 1) ncpu = 1;
     /* MATHILDA_MP_THREADS=k caps the workers (a shared machine, a benchmark
@@ -58,7 +68,8 @@ static int mp_nthreads(int64_t n, double work)
         long c = e ? strtol(e, NULL, 10) : 0;
         cap = c > 0 ? c : 0;
     }
-    if (cap > 0 && ncpu > cap) ncpu = cap;
+    if (mp_cap_override > 0) { if (ncpu < mp_cap_override) ncpu = mp_cap_override; if (ncpu > mp_cap_override) ncpu = mp_cap_override; }
+    else if (cap > 0 && ncpu > cap) ncpu = cap;
     if (ncpu > MP_PAR_MAX) ncpu = MP_PAR_MAX;
     double by_work = work / 1048576.0;
     if ((double)ncpu > by_work) ncpu = (long)by_work;
@@ -66,6 +77,15 @@ static int mp_nthreads(int64_t n, double work)
     return ncpu < 1 ? 1 : (int)ncpu;
 }
 #endif
+
+void mp_parallel_set_cap(long k)
+{
+#if defined(MATHILDA_THREADS) && defined(USE_MPFR)
+    mp_cap_override = k > 0 ? k : 0;
+#else
+    (void)k;
+#endif
+}
 
 int mp_parallel_for(MpRangeFn fn, void* ctx, int64_t n, double work)
 {
@@ -102,11 +122,13 @@ int mp_parallel_for(MpRangeFn fn, void* ctx, int64_t n, double work)
         int have_attr = pthread_attr_init(&attr) == 0;
         if (have_attr) pthread_attr_setstacksize(&attr, (size_t)64 << 20);
         mth_progress_workers_add(nj);
+        mp_region_active = 1;
         for (int i = 0; i < nj; i++)
             started[i] = pthread_create(&th[i], have_attr ? &attr : NULL, mp_job_run, &job[i]) == 0;
         if (have_attr) pthread_attr_destroy(&attr);
         pthread_sigmask(SIG_SETMASK, &old, NULL);
         for (int i = 0; i < nj; i++) if (started[i]) pthread_join(th[i], NULL);
+        mp_region_active = 0;
         mth_progress_workers_add(-nj);
         for (int i = 0; i < nj; i++) if (!started[i]) fn(ctx, job[i].lo, job[i].hi, i);
         tc_async_defer_pop();

@@ -31,8 +31,16 @@
  * The output is the reduced basis: the minimal one, each element's tail
  * reduced by the smaller ones (f4_interreduce).
  *
+ * Threads (v0.6973): the S-rows of a round are first reduced by the known
+ * pivots alone, each independently, on the mp_parallel_for pool (above a work
+ * threshold; serial inside another region, so the multimodular driver's
+ * per-prime workers do not multiply); their remainders, the D rows, are then
+ * echelonised serially in their order.  The new elements and their order are
+ * those of the sequential elimination, whatever the number of threads.
+ *
  * TimeConstrained: tc_deadline_passed is polled every round and every 256
- * rows; on expiry everything is freed and *expired returned.
+ * rows (every 64 on the workers); on expiry everything is freed and
+ * *expired returned.
  */
 #include "gb_f4.h"
 
@@ -46,6 +54,7 @@
 #include "core.h"           /* tc_deadline_passed */
 #include "gb_mons.h"        /* the monomial table (shared with gb_f5.c) */
 #include "gb_f4_internal.h" /* the matrix kernel (shared with gb_f5.c) */
+#include "mp_parallel.h"     /* mp_parallel_for: phase 1 of a round on worker threads */
 
 static int f4_on = -1;
 int gb_f4_enable(int on) {
@@ -61,6 +70,11 @@ int* gb_f4_off_counter(void) { return &f4_off_depth; }
 /* Bases F4 has produced: Method -> "F4" compares it across a call. */
 static long f4_hits = 0;
 long gb_f4_hits(void) { return f4_hits; }
+/* Rounds whose S-rows ran on more than one thread (tests).  Only an
+ * outermost region runs threads (a round on a multimodular worker stays
+ * serial), so only that thread ever increments it. */
+static long f4_par_rounds = 0;
+long gb_f4_parallel_rounds(void) { return f4_par_rounds; }
 static int f4_enabled(void) {
     if (f4_on < 0) {
         const char* e = getenv("MATHILDA_GB_F4");
@@ -96,6 +110,7 @@ typedef struct {
     slong* rbest; slong* rscan; slong rcap;
     ulong* lmask;           /* by element: the divisibility mask of its leading monomial */
     int small;              /* p < 2^32: one-word matrix arithmetic, 32-bit coefficients */
+    ulong trace;            /* a hash of every element added, in order (gb_f4_nmod_traced) */
 } F4;
 
 static void f4_poly_clear(F4Poly* f) { flint_free(f->mon); flint_free(f->cf); flint_free(f->cf32); }
@@ -228,6 +243,10 @@ static void f4_add(F4* S, F4Poly* f, ulong sugar) {
     S->sugar[h] = sugar;
     S->active[h] = 0;
     S->lmask[h] = S->M.mask[f->mon[0]];
+    /* the trace: which elements, in which order -- the path, not only the
+     * reduced basis at the end (tests: threads and kernels give the same) */
+    for (slong t = 0; t < f->len; t++)
+        S->trace = (S->trace ^ (S->M.hash[f->mon[t]] + f->cf[t])) * UWORD(0x100000001B3);
     if (S->small && !f->cf32) {
         F4Poly* g = S->B + h;
         g->cf32 = flint_malloc((size_t)g->len * sizeof(uint32_t));
@@ -399,6 +418,50 @@ void gb_mat_load(const GbMat* X, ulong* acc, const ulong* cf, const uint32_t* co
     else for (slong t = 0; t < len; t++) { acc[2 * col[t]] = cf[t]; acc[2 * col[t] + 1] = 0; }
 }
 
+/* Phase 1 of a round's S-rows (f4_round): rows [lo, hi) reduced by the
+ * known pivots, each into the task's own accumulator; the result (monic,
+ * ascending columns, all in the non-pivot block) in dcf/dcol/dlen[k], or
+ * dlen[k] = 0.  Reads the matrix only.  Polls the deadline every 64 rows. */
+typedef struct {
+    const GbMat* X; const F4* S; const F4Rows* red; const slong* colof; slong ncols;
+    ulong** dcf; uint32_t** dcol; slong* dlen;
+    volatile int expired;
+} F4RedJob;
+
+static void f4_red_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
+    (void)chunk;
+    F4RedJob* J = vctx;
+    const GbMat* X = J->X;
+    ulong* acc = flint_calloc((size_t)(2 * (J->ncols ? J->ncols : 1)), sizeof(ulong));
+    for (int64_t k = lo; k < hi; k++) {
+        if (((k - lo) & 63) == 63 && (J->expired || tc_deadline_passed())) { J->expired = 1; break; }
+        const F4Row* w = J->red->r + k;
+        const F4Poly* f = J->S->B + w->poly;
+        slong first = J->ncols, last = -1;
+        for (slong t = 0; t < f->len; t++) {
+            slong c = J->colof[w->mon[t]];
+            if (X->small) acc[c] = f->cf[t];
+            else { acc[2 * c] = f->cf[t]; acc[2 * c + 1] = 0; }
+            if (c < first) first = c;
+            if (c > last) last = c;
+        }
+        slong nnz;
+        slong lead = gb_mat_reduce(X, acc, first, &last, &nnz);
+        if (lead < 0) { J->dlen[k] = 0; continue; }
+        uint32_t* cf32 = NULL;
+        gb_mat_extract(X, acc, first, lead, last, nnz, &J->dcf[k], &cf32, &J->dcol[k], &J->dlen[k]);
+        flint_free(cf32);
+    }
+    flint_free(acc);
+}
+
+/* MATHILDA_GB_THREADS=off keeps the rounds serial (A/B; the result is the
+ * same).  Read per call: this runs on the multimodular worker threads. */
+static int f4_threads_on(void) {
+    const char* e = getenv("MATHILDA_GB_THREADS");
+    return !(e && strcmp(e, "off") == 0);
+}
+
 /* One F4 round over the pairs sel[0..ns).  New elements are added to S.
  * Returns 1, 0 on the deadline. */
 static int f4_round(F4* S, const F4Pair* sel, slong ns) {
@@ -550,24 +613,42 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         X.col[npv] = w->col; X.len[npv] = f->len;
         X.prow[w->col[0]] = npv++;
     }
-    /* reduce the S-rows; each nonzero result is a new pivot at once */
+    /* The S-rows, in two phases (the Faugere-Lachartre order, as msolve's):
+     *  1. each S-row reduced by the known pivots alone -- the reducer rows,
+     *     which lead every column of the pivot block -- leaving it in the
+     *     non-pivot block (the D rows).  The rows are independent: they run
+     *     on worker threads (f4_red_task), each into a private accumulator;
+     *  2. the D rows, in their order, by the pivots found among them so far
+     *     (serial).
+     * A row is nonzero after 2 exactly when it is after the sequential
+     * "known pivots and every earlier new pivot" reduction, with the same
+     * leading column; the reduced echelon form below is unique.  So the
+     * round's new elements are the same, in the same order, whatever the
+     * number of threads. */
+    F4RedJob J;
+    J.X = &X; J.S = S; J.red = &red; J.colof = colof; J.ncols = ncols; J.expired = 0;
+    J.dcf = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(ulong*));
+    J.dcol = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(uint32_t*));
+    J.dlen = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(slong));
+    {
+        /* the cost, in multiply-adds: measured, an S-row meets about half of
+         * the pivot block's entries (katsura-9 mod p: 327M against 0.65 x
+         * rows x entries) */
+        double nnzA = 0.0;
+        for (slong k = 0; k < npv; k++) nnzA += (double)X.len[k];
+        double work = f4_threads_on() ? 0.5 * (double)red.n * nnzA : 0.0;
+        if (mp_parallel_for(f4_red_task, &J, red.n, work) > 1) f4_par_rounds++;
+    }
+    if (J.expired || tc_deadline_passed()) ok = 0;
     acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
     for (slong k = 0; k < red.n && ok; k++) {
         if ((k & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
+        if (!J.dlen[k]) continue;                       /* zero after phase 1 */
         F4Row* w = red.r + k;
-        const F4Poly* f = S->B + w->poly;
-        slong first = ncols, last = -1;
-        for (slong t = 0; t < f->len; t++) {
-            slong c = colof[w->mon[t]];
-            if (X.small) acc[c] = f->cf[t];
-            else { acc[2 * c] = f->cf[t]; acc[2 * c + 1] = 0; }
-            if (c < first) first = c;
-            if (c > last) last = c;
-        }
+        gb_mat_load(&X, acc, J.dcf[k], J.dcol[k], J.dlen[k]);
+        slong first = J.dcol[k][0], last = J.dcol[k][J.dlen[k] - 1];
         slong nnz;
         slong lead = gb_mat_reduce(&X, acc, first, &last, &nnz);
-        slong st = X.small ? 1 : 2;
-        (void)st;
         /* reduced to zero: gb_mat_reduce left every column it passed at zero
          * (eliminated, or zero mod p), so the accumulator is clean */
         if (lead < 0) continue;
@@ -579,6 +660,8 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         nlist[nn++] = npv;
         X.prow[lead] = npv++;
     }
+    for (slong k = 0; k < red.n; k++) { flint_free(J.dcf[k]); flint_free(J.dcol[k]); }
+    flint_free(J.dcf); flint_free(J.dcol); flint_free(J.dlen);
     /* the REDUCED echelon form of the new rows: each is reduced by the new
      * pivots right of its leading column, rightmost first (those are final
      * by then).  Without it a new element keeps the leading terms of the
@@ -833,9 +916,24 @@ int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
     return gb_f4_nmod_seeded(NULL, 0, F, n, ctx, G, ng, expired);
 }
 
+static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
+                  const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                  nmod_mpoly_struct** G, slong* ng, int* expired, ulong* trace);
+
 int gb_f4_nmod_seeded(const nmod_mpoly_struct* Gs, slong ns,
                       const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                       nmod_mpoly_struct** G, slong* ng, int* expired) {
+    return f4_run(Gs, ns, F, n, ctx, G, ng, expired, NULL);
+}
+
+int gb_f4_nmod_traced(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired, ulong* trace) {
+    return f4_run(NULL, 0, F, n, ctx, G, ng, expired, trace);
+}
+
+static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
+                  const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                  nmod_mpoly_struct** G, slong* ng, int* expired, ulong* trace) {
     *expired = 0; *G = NULL; *ng = 0;
     if (!f4_enabled()) return 0;
     slong nv = ctx->minfo->nvars;
@@ -905,6 +1003,7 @@ int gb_f4_nmod_seeded(const nmod_mpoly_struct* Gs, slong ns,
     if (!ok) *expired = 1;
     f4_state_clear(&S);
     flint_free(ex);
+    if (ok && trace) *trace = S.trace;
     if (ok) f4_hits++;
     return ok;
 }
@@ -941,4 +1040,5 @@ int gb_f4_reduce_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_
 static int f4_off_depth_stub = 0;
 int* gb_f4_off_counter(void) { return &f4_off_depth_stub; }
 long gb_f4_hits(void) { return 0; }
+long gb_f4_parallel_rounds(void) { return 0; }
 #endif
