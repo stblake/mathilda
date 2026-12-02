@@ -18,9 +18,15 @@
  * signatures considered, discarded by the syzygy criterion, discarded by the
  * rewrite criterion, singular results (kept: see f5_reduce), regular reductions
  * to zero (the work F5 exists to avoid: 0 for a regular sequence), and the
- * signature basis elements produced. */
+ * signature basis elements produced.  matrices: the batches of the matrix
+ * form (one per index and signature degree, degree orders); redone: the
+ * S-pairs a batch handed back because an element it added created a pair of
+ * smaller signature (f5_batch); interreduced: the F5C steps (the finished
+ * indices replaced by their reduced basis, f5_interreduce_lower). */
 typedef struct {
     slong pairs, syzygy, rewritten, singular, zero, elements;
+    slong matrices, redone, interreduced;
+    slong handover;     /* hybrid: 1 + the index F4 took over at; 0 none */
 } GbF5Stats;
 
 /* The REDUCED Groebner basis of <F[0..n)> (F read): *G (allocated, ng
@@ -33,6 +39,15 @@ int gb_f5_nmod_stats(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t
                      nmod_mpoly_struct** G, slong* ng, int* expired, GbF5Stats* st);
 int gb_f5_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired);
+
+/* The hybrid behind Method -> Automatic: the matrix F5 index by index while
+ * every row is regular and no batch is cut short (a regular sequence: no
+ * reduction to zero, F5's strength); at the first index where either fails,
+ * the finished indices -- a Groebner basis of the inputs before it -- seed F4
+ * (gb_f4_nmod_seeded) for the rest.  Lex goes to F4 directly.  As
+ * gb_f5_nmod_stats otherwise. */
+int gb_f5_nmod_hybrid(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired, GbF5Stats* st);
 #endif
 
 /* GroebnerBasis[..., Method -> "F5"]: > 0 while a call runs whose GF(p)

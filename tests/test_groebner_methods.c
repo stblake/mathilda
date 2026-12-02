@@ -19,6 +19,7 @@
  *
  * Run directly: ./groebner_methods_tests */
 
+#define _POSIX_C_SOURCE 200809L     /* setenv: the F5 kill switches */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,14 +186,19 @@ static void test_methods_agree_families(void) {
         "  Times @@ x - 1], x}]",
         "noon[n_] := Module[{x = Table[Symbol[\"nx\" <> ToString[i]], {i, n}]},"
         " {Table[10 x[[i]] Sum[If[j == i, 0, x[[j]]^2], {j, n}] - 11 x[[i]] + 10, {i, n}], x}]",
+        "reimer[n_] := Module[{x = Table[Symbol[\"rx\" <> ToString[i]], {i, n}]},"
+        " {Table[2 Sum[(-1)^(j + 1) x[[j]]^k, {j, n}] - 1, {k, 2, n + 1}], x}]",
         "agree[{s_, v_}] := Module[{g = Table[GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic,"
-        " Method -> m, Modulus -> 2147483629], {m, {\"F4\", \"F5\", \"Buchberger\"}}]},"
-        " g[[1]] === g[[2]] === g[[3]]]",
+        " Method -> m, Modulus -> 2147483629], {m, {\"F4\", \"F5\", \"Buchberger\", Automatic}}]},"
+        " g[[1]] === g[[2]] === g[[3]] === g[[4]]]",
         NULL
     };
     for (int i = 0; defs[i]; i++) { char* s = eval_str(defs[i]); free(s); }
     check_true("And @@ (agree[katsura[#]] & /@ {5, 6})");
     check_true("And @@ (agree[cyclic[#]] & /@ {5, 6})");
+    /* reimer: the matrix F5's redone batches (degree drops), and the hybrid's
+     * hand-over to F4 */
+    check_true("And @@ (agree[reimer[#]] & /@ {3, 4, 5})");
     /* noon-5 mod p: F5 discarded singular elements and lost 7 of the 72
      * reduced-basis elements (the add rewrite order needs them as rewriters);
      * noon-4 and noon-6 are its soundness siblings */
@@ -313,10 +319,10 @@ static int flint_is_gb_of(const nmod_mpoly_struct* G, slong ng, const nmod_mpoly
  * coefficients; p >= 2^63: no laziness left) and at small ones (one-word
  * accumulator, 32-bit rows), checked two independent ways: the FLINT
  * certificate (G is a Groebner basis and contains the inputs), and equality
- * with the polynomial-at-a-time F5, whose arithmetic is nmod_mul -- not the
- * matrix kernel -- so G is not a basis of a larger ideal.  The certificate
- * alone missed exactly that: past 2^63 the kernel's lazy sums overflowed and
- * F4 returned a 5-element "basis" of katsura-4. */
+ * with the polynomial-at-a-time F5 (MATHILDA_GB_F5_SEQ), whose arithmetic is
+ * nmod_mul -- not the matrix kernel -- so G is not a basis of a larger ideal.
+ * The certificate alone missed exactly that: past 2^63 the kernel's lazy
+ * sums overflowed and F4 returned a 5-element "basis" of katsura-4. */
 static int f4_certified(const char* const* polys, int n, const char** vnames, int nv, ulong p,
                         ordering_t ord) {
     nmod_mpoly_ctx_t ctx; nmod_mpoly_ctx_init(ctx, nv, ord, p);
@@ -329,7 +335,9 @@ static int f4_certified(const char* const* polys, int n, const char** vnames, in
     ASSERT(gb_f4_nmod(F, n, ctx, &G, &ng, &e));
     int ok = flint_is_gb_of(G, ng, F, n, ctx);
     nmod_mpoly_struct* H = NULL; slong nh = 0;
+    setenv("MATHILDA_GB_F5_SEQ", "1", 1);
     ASSERT(gb_f5_nmod_stats(F, n, ctx, &H, &nh, &e, NULL));
+    unsetenv("MATHILDA_GB_F5_SEQ");
     ok = ok && nh == ng;
     for (slong i = 0; i < ng && ok; i++) ok = nmod_mpoly_equal(G + i, H + i, ctx);
     for (slong i = 0; i < ng; i++) nmod_mpoly_clear(G + i, ctx);
@@ -412,6 +420,103 @@ static void test_output_canonical(void) {
     check_true("Module[{g, r}, zz = 3; g = GroebnerBasis[{x^2 - zz y, y - 1}, {x, y}]; Clear[zz]; g === {-1 + y, -3 + x^2}]");
 }
 
+/* The matrix F5 and the Automatic hybrid, driven directly.  reimer-4 is not
+ * a regular sequence in the affine sense: its reductions drop degree, an
+ * element added by a batch then creates an S-pair of SMALLER signature than
+ * a batch result still to be added, and the rest of the batch must be redone
+ * (f5_batch) -- the case the matrix form has to get right.  The hybrid hands
+ * it, and cyclic-4 (a reduction to zero), to F4 at the first such index. */
+typedef int (*GbEngine)(const nmod_mpoly_struct*, slong, const nmod_mpoly_ctx_t,
+                        nmod_mpoly_struct**, slong*, int*, GbF5Stats*);
+
+static int engine_vs_f4(GbEngine eng, const char* const* polys, int n, const char** vnames, int nv,
+                        ulong p, ordering_t ord, GbF5Stats* st) {
+    nmod_mpoly_ctx_t ctx; nmod_mpoly_ctx_init(ctx, nv, ord, p);
+    nmod_mpoly_struct* F = flint_malloc((size_t)n * sizeof(nmod_mpoly_struct));
+    for (int i = 0; i < n; i++) {
+        nmod_mpoly_init(F + i, ctx);
+        ASSERT(nmod_mpoly_set_str_pretty(F + i, polys[i], vnames, ctx) == 0);
+    }
+    nmod_mpoly_struct *G5 = NULL, *G4 = NULL; slong n5 = 0, n4 = 0; int e5 = 0, e4 = 0;
+    memset(st, 0, sizeof *st);
+    ASSERT(eng(F, n, ctx, &G5, &n5, &e5, st));
+    ASSERT(gb_f4_nmod(F, n, ctx, &G4, &n4, &e4));
+    int same = n5 == n4 && flint_is_gb_of(G5, n5, F, n, ctx);
+    for (slong i = 0; i < n5 && same; i++) same = nmod_mpoly_equal(G5 + i, G4 + i, ctx);
+    for (slong i = 0; i < n5; i++) nmod_mpoly_clear(G5 + i, ctx);
+    for (slong i = 0; i < n4; i++) nmod_mpoly_clear(G4 + i, ctx);
+    flint_free(G5); flint_free(G4);
+    for (int i = 0; i < n; i++) nmod_mpoly_clear(F + i, ctx);
+    flint_free(F);
+    nmod_mpoly_ctx_clear(ctx);
+    return same;
+}
+
+static const char* R4V[] = { "x1", "x2", "x3", "x4" };
+static const char* R4[] = { "2*x1^2-2*x2^2+2*x3^2-2*x4^2-1", "2*x1^3-2*x2^3+2*x3^3-2*x4^3-1",
+                            "2*x1^4-2*x2^4+2*x3^4-2*x4^4-1", "2*x1^5-2*x2^5+2*x3^5-2*x4^5-1" };
+static const char* C4V[] = { "a", "b", "c", "d" };
+static const char* C4[] = { "a+b+c+d", "a*b+b*c+c*d+d*a", "a*b*c+b*c*d+c*d*a+d*a*b", "a*b*c*d-1" };
+static const char* K4V[] = { "x0", "x1", "x2", "x3", "x4" };
+static const char* K4[] = {
+    "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2-x0", "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4-x1",
+    "2*x0*x2+x1^2+2*x1*x3+2*x2*x4-x2", "2*x0*x3+2*x1*x2+2*x1*x4-x3", "x0+2*x1+2*x2+2*x3+2*x4-1" };
+
+static void test_f5_matrix_form(void) {
+    GbF5Stats st;
+    const ulong primes[] = { 7, 32003, 2147483629UL, UWORD(4294967311), UWORD(18446744073709551557) };
+    for (int k = 0; k < 5; k++) {
+        ASSERT(engine_vs_f4(gb_f5_nmod_stats, R4, 4, R4V, 4, primes[k], ORD_DEGREVLEX, &st));
+        ASSERT(st.matrices > 0);
+        if (k == 2) {
+            printf("  reimer4 mod p: matrices %ld redone %ld elements %ld zero %ld\n",
+                   (long)st.matrices, (long)st.redone, (long)st.elements, (long)st.zero);
+            ASSERT(st.redone > 0);              /* the cut-short batches ran */
+        }
+        ASSERT(engine_vs_f4(gb_f5_nmod_stats, R4, 4, R4V, 4, primes[k], ORD_DEGLEX, &st));
+        ASSERT(engine_vs_f4(gb_f5_nmod_stats, C4, 4, C4V, 4, primes[k], ORD_DEGREVLEX, &st));
+        ASSERT(engine_vs_f4(gb_f5_nmod_stats, K4, 5, K4V, 5, primes[k], ORD_DEGREVLEX, &st));
+        /* katsura: regular, nothing redone -- at a prime large enough not to
+         * cancel by accident (mod 7 two pairs are redone) */
+        if (k > 0) ASSERT(st.zero == 0 && st.redone == 0);
+    }
+    /* the sequential loop (Lex, and MATHILDA_GB_F5_SEQ) and F5C agree */
+    ASSERT(engine_vs_f4(gb_f5_nmod_stats, R4, 4, R4V, 4, 32003, ORD_LEX, &st));
+    ASSERT(st.matrices == 0);
+    setenv("MATHILDA_GB_F5_SEQ", "1", 1);
+    ASSERT(engine_vs_f4(gb_f5_nmod_stats, R4, 4, R4V, 4, 32003, ORD_DEGREVLEX, &st));
+    ASSERT(st.matrices == 0);
+    unsetenv("MATHILDA_GB_F5_SEQ");
+    setenv("MATHILDA_GB_F5C", "1", 1);
+    ASSERT(engine_vs_f4(gb_f5_nmod_stats, R4, 4, R4V, 4, 32003, ORD_DEGREVLEX, &st));
+    ASSERT(st.interreduced > 0);
+    ASSERT(engine_vs_f4(gb_f5_nmod_stats, K4, 5, K4V, 5, 32003, ORD_DEGREVLEX, &st));
+    unsetenv("MATHILDA_GB_F5C");
+}
+
+static void test_hybrid_handover(void) {
+    GbF5Stats st;
+    const ulong primes[] = { 7, 32003, UWORD(4294967311) };
+    for (int k = 0; k < 3; k++) {
+        ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, K4, 5, K4V, 5, primes[k], ORD_DEGREVLEX, &st));
+        if (k > 0) ASSERT(st.handover == 0);    /* regular: F5 throughout (mod 7 it is not) */
+        ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, R4, 4, R4V, 4, primes[k], ORD_DEGREVLEX, &st));
+        ASSERT(st.handover > 0);                /* a batch cut short: F4 from there */
+        ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, C4, 4, C4V, 4, primes[k], ORD_DEGREVLEX, &st));
+        ASSERT(st.handover > 0);                /* a reduction to zero */
+        ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, C4, 4, C4V, 4, primes[k], ORD_LEX, &st));
+    }
+    /* Automatic is the hybrid; the A/B switch gives F4 alone: same bases */
+    check_true("Module[{s = {2 x1^2 - 2 x2^2 + 2 x3^2 - 2 x4^2 - 1, 2 x1^3 - 2 x2^3 + 2 x3^3 - 2 x4^3 - 1,"
+               " 2 x1^4 - 2 x2^4 + 2 x3^4 - 2 x4^4 - 1, 2 x1^5 - 2 x2^5 + 2 x3^5 - 2 x4^5 - 1}, v = {x1, x2, x3, x4}},"
+               " Equal @@ Table[GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic, Method -> m,"
+               " Modulus -> 2147483629], {m, {Automatic, \"F4\", \"F5\", \"Buchberger\"}}]]");
+    /* and over Q, where every prime's image comes from the hybrid */
+    check_true("Module[{s = {x^2 + y^2 + z^2 - 1, x y - z, x - y + 2 z}, v = {x, y, z}},"
+               " GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic] ==="
+               " GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"]]");
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -480,6 +585,8 @@ int main(void) {
     TEST(test_f4_word_sizes);
     TEST(test_fuzz_regressions);
     TEST(test_output_canonical);
+    TEST(test_f5_matrix_form);
+    TEST(test_hybrid_handover);
     TEST(test_methods_agree_families);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);

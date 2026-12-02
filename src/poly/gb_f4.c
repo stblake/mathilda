@@ -68,6 +68,7 @@ static int f4_enabled(void) {
     }
     return f4_on && f4_off_depth == 0;
 }
+int gb_f4_active(void) { return f4_enabled(); }
 
 
 /* ------------------------------------------------------------------ */
@@ -829,12 +830,46 @@ static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, s
 
 int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired) {
+    return gb_f4_nmod_seeded(NULL, 0, F, n, ctx, G, ng, expired);
+}
+
+int gb_f4_nmod_seeded(const nmod_mpoly_struct* Gs, slong ns,
+                      const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired) {
     *expired = 0; *G = NULL; *ng = 0;
     if (!f4_enabled()) return 0;
     slong nv = ctx->minfo->nvars;
-    if (nv < 1 || !f4_degrees_ok(F, n, ctx)) return 0;
+    if (nv < 1 || !f4_degrees_ok(F, n, ctx) || !f4_degrees_ok(Gs, ns, ctx)) return 0;
     F4 S; f4_state_init(&S, ctx);
     ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
+    /* the seed: a Groebner basis already, so its own S-pairs reduce to zero
+     * and none is formed (Buchberger's criterion holds for them); its
+     * minimal elements are the active ones the later pairs are formed with */
+    for (slong i = 0; i < ns; i++) {
+        if (!Gs[i].length) continue;
+        ulong sug;
+        F4Poly f = f4_poly_from(&S, Gs + i, ctx, ex, &sug);
+        if (S.nb == S.cb) {
+            S.cb = S.cb ? 2 * S.cb : 32;
+            S.B = flint_realloc(S.B, (size_t)S.cb * sizeof(F4Poly));
+            S.sugar = flint_realloc(S.sugar, (size_t)S.cb * sizeof(ulong));
+            S.active = flint_realloc(S.active, (size_t)S.cb);
+            S.lmask = flint_realloc(S.lmask, (size_t)S.cb * sizeof(ulong));
+        }
+        slong h = S.nb++;
+        S.B[h] = f; S.sugar[h] = sug; S.active[h] = 1;
+        S.lmask[h] = S.M.mask[f.mon[0]];
+        if (S.small) {
+            S.B[h].cf32 = flint_malloc((size_t)f.len * sizeof(uint32_t));
+            for (slong t = 0; t < f.len; t++) S.B[h].cf32[t] = (uint32_t)f.cf[t];
+        }
+    }
+    for (slong k = 0; k < S.nb; k++)
+        for (slong j = 0; j < S.nb && S.active[k]; j++) {
+            if (j == k || !S.active[j]) continue;
+            slong lj = S.B[j].mon[0], lk = S.B[k].mon[0];
+            if (gbm_divides(&S.M, lj, lk) && (lj != lk || j < k)) S.active[k] = 0;
+        }
     /* the inputs, monic; each is its own row set of degree 0 pairs: they are
      * added directly (the first rounds reduce them against each other; a
      * duplicate leading monomial is reduced through a pair whose lcm is the

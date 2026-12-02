@@ -19,6 +19,15 @@
 int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                nmod_mpoly_struct** G, slong* ng, int* expired);
 
+/* The same for <Gs[0..ns), F[0..n)> when Gs is ALREADY a Groebner basis (of
+ * the ideal it generates): no S-pair among the Gs is formed -- they reduce
+ * to zero by Buchberger's criterion -- only those with and among the F.  The
+ * hybrid driver of gb_f5.c hands F4 the finished indices of a signature run
+ * this way.  Gs and F are read, never taken. */
+int gb_f4_nmod_seeded(const nmod_mpoly_struct* Gs, slong ns,
+                      const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** G, slong* ng, int* expired);
+
 /* The reduced basis of a Groebner basis F[0..n) (F read, never taken): the
  * minimal elements, each tail-reduced, monic, ascending -- the last step of
  * gb_f4_nmod, for an engine that produces a non-reduced basis (gb_f5.c).
@@ -30,6 +39,10 @@ int gb_f4_reduce_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_
 /* MATHILDA_GB_F4=off, or gb_f4_enable(0), makes gb_f4_nmod decline (A/B
  * tests against the Buchberger engine).  Returns the previous setting. */
 int gb_f4_enable(int on);
+/* 1 when F4 may run now: not switched off (MATHILDA_GB_F4=off, gb_f4_enable)
+ * and no Method -> "Buchberger" call is in progress.  The Automatic hybrid
+ * (gb_f5_nmod_hybrid) asks it too: it is an F4 engine as well. */
+int gb_f4_active(void);
 #endif
 
 /* GroebnerBasis Method support (stubs without FLINT): the F4-off nesting

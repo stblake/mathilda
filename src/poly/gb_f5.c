@@ -57,6 +57,7 @@
 #include "core.h"           /* tc_deadline_passed */
 #include "gb_f4.h"          /* gb_f4_reduce_nmod */
 #include "gb_mons.h"        /* the monomial table */
+#include "gb_f4_internal.h" /* the matrix kernel (gb_mat_*) */
 
 /* GroebnerBasis[..., Method -> "F5"] nesting counter and the hit count. */
 static int f5_depth = 0;
@@ -70,6 +71,7 @@ long gb_f5_hits(void) { return f5_hits; }
 
 typedef struct {
     slong len; slong* mon; ulong* cf;   /* monic, descending in the order */
+    uint32_t* cf32;                     /* the coefficients as 32-bit words (p < 2^32), else NULL */
     slong sm, si;                       /* the signature sm e_si */
 } F5Elt;
 
@@ -97,6 +99,7 @@ typedef struct {
     ulong *e1, *e2, *e3, *e4;           /* nv scratch each */
     GbF5Stats st;
     slong one;                          /* the id of the monomial 1 */
+    int small;                          /* p < 2^32 */
 } F5;
 
 /* > 0 when the exponent vector a is the LARGER (as -gbm_cmp, on raw vectors:
@@ -239,6 +242,11 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
     slong k = S->ng++;
     F5Elt* b = S->G + k;
     b->len = len; b->mon = mon; b->cf = cf; b->sm = sm; b->si = si;
+    b->cf32 = NULL;
+    if (S->small) {
+        b->cf32 = flint_malloc((size_t)len * sizeof(uint32_t));
+        for (slong t = 0; t < len; t++) b->cf32[t] = (uint32_t)cf[t];
+    }
     S->st.elements++;
     slong nv = S->nv;
     ulong *l = S->e1, *sa = S->e2, *sb = S->e3, *lb = S->e4;
@@ -426,11 +434,371 @@ static int f5_reduce(F5* S, const ulong* mult, const slong* mon, const ulong* cf
 }
 
 /* ------------------------------------------------------------------ */
+/*  The matrix form (phase 2): one signature degree per matrix          */
+/* ------------------------------------------------------------------ */
+
+/* A row of the batch matrix: the multiple u * src of an element (src >= 0)
+ * or of the input -1 - src, whose signature is sm e_si.  S-rows are the
+ * S-pairs of the batch; the others are reducer rows. */
+typedef struct {
+    slong sm, si;           /* the signature */
+    slong src;              /* G index, or -1 - input index */
+    slong mult;             /* monomial id of u */
+    slong* mon;             /* monomial ids of the terms */
+    uint32_t* col;          /* their columns */
+    slong len;
+    slong cmax;
+    int srow;
+} F5Row;
+
+typedef struct { F5Row* r; slong n, c; } F5Rows;
+
+static F5Row* f5_rows_push(F5Rows* R) {
+    if (R->n == R->c) {
+        R->c = R->c ? 2 * R->c : 64;
+        R->r = flint_realloc(R->r, (size_t)R->c * sizeof(F5Row));
+    }
+    F5Row* w = R->r + R->n++;
+    memset(w, 0, sizeof *w);
+    return w;
+}
+
+static void f5_row_terms(F5* S, slong src, const slong** mon, const ulong** cf, slong* len) {
+    if (src >= 0) { *mon = S->G[src].mon; *cf = S->G[src].cf; *len = S->G[src].len; }
+    else { slong i = -1 - src; *mon = S->in_mon[i]; *cf = S->in_cf[i]; *len = S->in_len[i]; }
+}
+
+/* The monomials of row w: u times its source's. */
+static void f5_row_monomials(F5* S, F5Row* w) {
+    const slong* mon; const ulong* cf; slong len;
+    f5_row_terms(S, w->src, &mon, &cf, &len);
+    w->len = len;
+    w->mon = flint_malloc((size_t)len * sizeof(slong));
+    if (w->mult == S->one) { memcpy(w->mon, mon, (size_t)len * sizeof(slong)); return; }
+    ulong* u = flint_malloc((size_t)S->nv * sizeof(ulong));
+    ulong* tmp = flint_malloc((size_t)S->nv * sizeof(ulong));
+    memcpy(u, f5_ex(S, w->mult), (size_t)S->nv * sizeof(ulong));   /* the table may move */
+    ulong hu = S->M.hash[w->mult];
+    for (slong t = 0; t < len; t++) w->mon[t] = gbm_mul_h(&S->M, mon[t], u, hu, tmp);
+    flint_free(u); flint_free(tmp);
+}
+
+/* Rows by increasing signature (a merge sort: qsort has no context, and
+ * this runs on the multimodular worker threads). */
+static void f5_rows_sort(const F5* S, slong* a, slong n, slong* tmp, const F5Row* R) {
+    if (n < 2) return;
+    if (n < 16) {
+        for (slong i = 1; i < n; i++) {
+            slong x = a[i], j = i;
+            while (j > 0 && f5_sig_cmp(S, R[a[j - 1]].sm, R[a[j - 1]].si, R[x].sm, R[x].si) > 0) {
+                a[j] = a[j - 1]; j--;
+            }
+            a[j] = x;
+        }
+        return;
+    }
+    slong h = n / 2;
+    f5_rows_sort(S, a, h, tmp, R);
+    f5_rows_sort(S, a + h, n - h, tmp, R);
+    slong i = 0, j = h, k = 0;
+    while (i < h && j < n)
+        tmp[k++] = f5_sig_cmp(S, R[a[i]].sm, R[a[i]].si, R[a[j]].sm, R[a[j]].si) <= 0 ? a[i++] : a[j++];
+    while (i < h) tmp[k++] = a[i++];
+    while (j < n) tmp[k++] = a[j++];
+    memcpy(a, tmp, (size_t)n * sizeof(slong));
+}
+
+/* A batch S-pair that survived the criteria: its signature and the element
+ * (or input -1 - i) whose multiple it is. */
+typedef struct { slong sm, si, src; } F5Sig;
+
+/* One batch: the surviving S-pairs T[0..nt) (increasing signature, one
+ * index, one signature degree) as the S-rows of one matrix.
+ *
+ *  - SYMBOLIC PREPROCESSING: every monomial m of a row gets the reducer row
+ *    (m / lm g) g of SMALLEST signature over the elements g whose leading
+ *    monomial divides m -- if that signature is below the batch's largest:
+ *    no S-row could use it otherwise.  Its monomials join.
+ *  - ELIMINATION, rows in increasing signature: a row is reduced only by the
+ *    pivots registered before it, i.e. by rows of strictly smaller signature
+ *    (rows of equal signature register together, after all of them): this is
+ *    regular reduction.  A reducer row becomes the pivot of its leading
+ *    column when that is free, unreduced (otherwise it is dropped: a smaller
+ *    signature already leads there).  An S-row is reduced in full; zero is a
+ *    syzygy signature, anything else a new element (a singular one included,
+ *    as in f5_reduce).
+ *  - The results are ADDED in increasing signature, exactly as the sequential
+ *    loop would.  The rows of one index and signature degree cannot reduce
+ *    each other by multiples (a multiple has a larger signature degree), so
+ *    each result equals what the sequential loop computes -- unless adding an
+ *    element creates an S-pair of SMALLER signature than a result not yet
+ *    added (possible when a reduction dropped the degree): then the rest of
+ *    the batch is discarded and its S-pairs queued again, to be redone after
+ *    that pair.
+ * Returns 1, 0 on the deadline; *unit when the unit ideal was reached;
+ * *trouble when the batch was cut short or a row reduced to zero (the cases
+ * the hybrid driver hands to F4). */
+static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
+    slong nv = S->nv;
+    F5Rows R = {0};
+    int ok = 1;
+    slong pcap = S->M.n + 1024;
+    slong* pivot_of = flint_malloc((size_t)pcap * sizeof(slong));     /* -2 unseen, -1 none, else row */
+    for (slong k = 0; k < pcap; k++) pivot_of[k] = -2;
+    slong* todo = NULL; slong ntodo = 0, ctodo = 0;
+    ulong* e1 = flint_malloc((size_t)nv * sizeof(ulong));
+    ulong* best = flint_malloc((size_t)nv * sizeof(ulong));
+    ulong* tmax = flint_malloc((size_t)nv * sizeof(ulong));
+#define F5_SEEN(id) do { \
+        if ((id) >= pcap) { slong nc_ = 2 * pcap + (id); \
+            pivot_of = flint_realloc(pivot_of, (size_t)nc_ * sizeof(slong)); \
+            for (slong z_ = pcap; z_ < nc_; z_++) pivot_of[z_] = -2; \
+            pcap = nc_; } \
+        if (pivot_of[id] == -2) { pivot_of[id] = -1; \
+            if (ntodo == ctodo) { ctodo = ctodo ? 2 * ctodo : 1024; \
+                todo = flint_realloc(todo, (size_t)ctodo * sizeof(slong)); } \
+            todo[ntodo++] = (id); } } while (0)
+    /* the S-rows */
+    slong tsi = T[0].si;
+    memcpy(tmax, f5_ex(S, T[nt - 1].sm), (size_t)nv * sizeof(ulong));
+    for (slong k = 0; k < nt; k++) {
+        F5Row* w = f5_rows_push(&R);
+        w->sm = T[k].sm; w->si = T[k].si; w->src = T[k].src; w->srow = 1;
+        slong ssm = T[k].src >= 0 ? S->G[T[k].src].sm : S->one;
+        const ulong* et = f5_ex(S, T[k].sm); const ulong* es = f5_ex(S, ssm);
+        for (slong v = 0; v < nv; v++) e1[v] = et[v] - es[v];
+        w->mult = gbm_id(&S->M, e1);
+    }
+    for (slong k = 0; k < R.n; k++) {
+        f5_row_monomials(S, R.r + k);
+        for (slong t = 0; t < R.r[k].len; t++) F5_SEEN(R.r[k].mon[t]);
+    }
+    /* symbolic preprocessing */
+    for (slong a = 0; a < ntodo; a++) {
+        if ((a & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
+        slong m = todo[a];
+        F5_GROW(m);
+        slong nd; const slong* dv = f5_divisors(S, m, &nd);
+        const ulong* em = f5_ex(S, m);
+        slong bk = -1, bsi = 0;
+        for (slong d = 0; d < nd; d++) {
+            const F5Elt* g = S->G + dv[d];
+            const ulong* el = f5_ex(S, g->mon[0]); const ulong* es = f5_ex(S, g->sm);
+            for (slong v = 0; v < nv; v++) e1[v] = em[v] - el[v] + es[v];
+            int better;
+            if (bk < 0) better = 1;
+            else if (g->si < tsi && bsi < tsi)
+                /* both of a smaller index: either may reduce every row of
+                 * the batch (position over term), so the shorter one */
+                better = g->len < S->G[bk].len;
+            else better = f5_sig_cmp_raw(S, e1, g->si, best, bsi) < 0;
+            if (better) {
+                bk = dv[d]; bsi = g->si;
+                memcpy(best, e1, (size_t)nv * sizeof(ulong));
+            }
+        }
+        /* useless unless below the batch's largest signature */
+        if (bk < 0 || f5_sig_cmp_raw(S, best, bsi, tmax, tsi) >= 0) continue;
+        F5Row* w = f5_rows_push(&R);
+        w->sm = gbm_id(&S->M, best); w->si = bsi; w->src = bk; w->srow = 0;
+        const ulong* el = f5_ex(S, S->G[bk].mon[0]);
+        em = f5_ex(S, m);                       /* the table may have moved */
+        for (slong v = 0; v < nv; v++) e1[v] = em[v] - el[v];
+        w->mult = gbm_id(&S->M, e1);
+        f5_row_monomials(S, w);
+        pivot_of[m] = R.n - 1;
+        for (slong t = 1; t < w->len; t++) F5_SEEN(w->mon[t]);
+    }
+#undef F5_SEEN
+    slong ncols = ntodo;
+    slong* colof = NULL; ulong* acc = NULL; slong* order = NULL;
+    GbMat X; memset(&X, 0, sizeof X);
+    slong* res = NULL;              /* by S-row (batch order): -1 zero, else the pivot number of its result */
+    if (!ok) goto out;
+    {
+        slong* tmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
+        gbm_sort(&S->M, todo, ncols, tmp);
+        flint_free(tmp);
+    }
+    colof = flint_malloc((size_t)pcap * sizeof(slong));
+    for (slong c = 0; c < ncols; c++) colof[todo[c]] = c;
+    for (slong k = 0; k < R.n; k++) {
+        F5Row* w = R.r + k;
+        w->col = flint_malloc((size_t)w->len * sizeof(uint32_t));
+        slong cm = 0;
+        for (slong t = 0; t < w->len; t++) {
+            w->col[t] = (uint32_t)colof[w->mon[t]];
+            if ((slong)w->col[t] > cm) cm = w->col[t];
+        }
+        w->cmax = cm;
+    }
+    /* the pivots: the reducer rows (borrowed arrays) and the reduced S-rows
+     * (allocated here), by pivot number */
+    X.mod = S->mod; X.small = S->small; X.p2 = X.small ? S->mod.n * S->mod.n : 0;
+    X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
+    for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
+    slong cpv = R.n + 1, npv = 0;
+    X.col = flint_calloc((size_t)cpv, sizeof(uint32_t*));
+    X.cf32 = flint_calloc((size_t)cpv, sizeof(uint32_t*));
+    X.cf = flint_calloc((size_t)cpv, sizeof(ulong*));
+    X.len = flint_calloc((size_t)cpv, sizeof(slong));
+    X.cmax = flint_calloc((size_t)cpv, sizeof(slong));
+    char* own = flint_calloc((size_t)cpv, 1);
+    slong* plead = flint_malloc((size_t)cpv * sizeof(slong));
+    res = flint_malloc((size_t)nt * sizeof(slong));
+    for (slong k = 0; k < nt; k++) res[k] = -1;
+    order = flint_malloc((size_t)R.n * sizeof(slong));
+    {
+        slong* tmp = flint_malloc((size_t)R.n * sizeof(slong));
+        for (slong k = 0; k < R.n; k++) order[k] = k;
+        f5_rows_sort(S, order, R.n, tmp, R.r);
+        flint_free(tmp);
+    }
+    acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
+    for (slong a = 0; a < R.n && ok; ) {
+        /* the group of rows of equal signature [a, b) */
+        slong b = a + 1;
+        while (b < R.n && R.r[order[b]].sm == R.r[order[a]].sm && R.r[order[b]].si == R.r[order[a]].si) b++;
+        slong g0 = npv;
+        for (slong q = a; q < b; q++) {
+            if ((q & 127) == 127 && tc_deadline_passed()) { ok = 0; break; }
+            F5Row* w = R.r + order[q];
+            if (!w->srow) {
+                slong lead = w->col[0];
+                if (X.prow[lead] >= 0) continue;         /* led there already */
+                const F5Elt* g = S->G + w->src;
+                X.col[npv] = w->col; X.cf32[npv] = g->cf32; X.cf[npv] = g->cf;
+                X.len[npv] = w->len; X.cmax[npv] = w->cmax; plead[npv] = lead;
+                npv++;
+                continue;
+            }
+            const slong* mon; const ulong* cf; slong len;
+            f5_row_terms(S, w->src, &mon, &cf, &len);
+            slong first = ncols, last = -1;
+            for (slong t = 0; t < len; t++) {
+                slong c = w->col[t];
+                if (X.small) acc[c] = cf[t]; else { acc[2 * c] = cf[t]; acc[2 * c + 1] = 0; }
+                if (c < first) first = c;
+                if (c > last) last = c;
+            }
+            slong nnz;
+            slong lead = gb_mat_reduce(&X, acc, first, &last, &nnz);
+            if (lead < 0) continue;                        /* a syzygy: res stays -1 */
+            gb_mat_extract(&X, acc, first, lead, last, nnz, &X.cf[npv], &X.cf32[npv], &X.col[npv], &X.len[npv]);
+            X.cmax[npv] = X.col[npv][X.len[npv] - 1];
+            own[npv] = 1; plead[npv] = lead;
+            /* which S-row: order[q] < nt are the S-rows, in batch order */
+            res[order[q]] = npv;
+            npv++;
+        }
+        /* register the group's pivots (the first to reach a column keeps it;
+         * an S-row losing its column to one of equal signature is singular) */
+        for (slong k = g0; k < npv; k++) {
+            if (X.prow[plead[k]] < 0) X.prow[plead[k]] = k;
+            else if (own[k]) S->st.singular++;
+        }
+        a = b;
+    }
+    if (ok) {
+        /* the results, in increasing signature (the S-rows are in batch
+         * order, which is increasing) */
+        for (slong k = 0; k < nt; k++) {
+            if (k > 0 && S->nq && f5_sig_cmp(S, S->Q[0].sm, S->Q[0].si, T[k].sm, T[k].si) < 0) {
+                /* a new S-pair below T[k]: redo the rest after it */
+                for (slong j = k; j < nt; j++) {
+                    F5Pair q; q.sm = T[j].sm; q.si = T[j].si; q.gen = T[j].src >= 0 ? T[j].src : T[j].src;
+                    f5_pair_push(S, q);
+                }
+                S->st.redone += nt - k;
+                *trouble = 1;
+                break;
+            }
+            if (res[k] < 0) { S->st.zero++; *trouble = 1; f5_syz_add(S, T[k].sm, T[k].si); continue; }
+            slong pk = res[k];
+            slong len = X.len[pk];
+            slong* mon = flint_malloc((size_t)len * sizeof(slong));
+            for (slong t = 0; t < len; t++) mon[t] = todo[X.col[pk][t]];
+            ulong* cf = X.cf[pk]; X.cf[pk] = NULL;
+            flint_free(X.cf32[pk]); X.cf32[pk] = NULL;
+            if (S->M.deg[mon[0]] == 0) *unit = 1;
+            f5_add(S, len, mon, cf, T[k].sm, T[k].si);
+            if (*unit) break;
+        }
+    }
+    for (slong k = 0; k < npv; k++)
+        if (own[k]) { flint_free(X.col[k]); flint_free(X.cf32[k]); flint_free(X.cf[k]); }
+    flint_free(own); flint_free(plead);
+out:
+    for (slong k = 0; k < R.n; k++) { flint_free(R.r[k].mon); flint_free(R.r[k].col); }
+    flint_free(R.r);
+    flint_free(pivot_of); flint_free(todo); flint_free(e1); flint_free(best); flint_free(tmax);
+    flint_free(colof); flint_free(acc); flint_free(order); flint_free(res);
+    flint_free(X.prow); flint_free(X.col); flint_free(X.cf32); flint_free(X.cf); flint_free(X.len); flint_free(X.cmax);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/*  F5C: the finished indices, interreduced (phase 3)                   */
+/* ------------------------------------------------------------------ */
+
+/* Before the first S-pair of index bi: every element has a smaller index, so
+ * it is only ever a reducer (any multiple has a signature below every one of
+ * index bi) and a source of principal syzygies lm(g) e_bi -- for both, the
+ * REDUCED Groebner basis of <f_1..f_bi-1> does the same job with fewer and
+ * shorter elements (Eder and Perry's F5C).  The queue holds only the inputs'
+ * pairs at that moment, so the elements can be renumbered.  They keep index
+ * bi - 1 and signature 1 e_(bi-1): below everything still to come.  1, or 0
+ * on the deadline. */
+static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
+    if (S->ng < 2) return 1;
+    slong nv = S->nv;
+    nmod_mpoly_struct* B = flint_malloc((size_t)S->ng * sizeof(nmod_mpoly_struct));
+    for (slong k = 0; k < S->ng; k++) {
+        const F5Elt* g = S->G + k;
+        nmod_mpoly_init(B + k, ctx);
+        for (slong t = 0; t < g->len; t++)
+            nmod_mpoly_push_term_ui_ui(B + k, g->cf[t], f5_ex(S, g->mon[t]), ctx);
+    }
+    nmod_mpoly_struct* R = NULL; slong nr = 0; int exp = 0;
+    int ok = gb_f4_reduce_nmod(B, S->ng, ctx, &R, &nr, &exp);
+    for (slong k = 0; k < S->ng; k++) nmod_mpoly_clear(B + k, ctx);
+    flint_free(B);
+    if (!ok) return 0;
+    for (slong k = 0; k < S->ng; k++) { flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); }
+    for (slong m = 0; m < S->ccap; m++) { S->dn[m] = 0; S->dscan[m] = 0; }
+    S->ng = 0;
+    ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
+    for (slong k = 0; k < nr; k++) {
+        const nmod_mpoly_struct* r = R + k;
+        if (S->ng == S->cg) {
+            S->cg = S->cg ? 2 * S->cg : 64;
+            S->G = flint_realloc(S->G, (size_t)S->cg * sizeof(F5Elt));
+        }
+        F5Elt* g = S->G + S->ng++;
+        g->len = r->length;
+        g->mon = flint_malloc((size_t)g->len * sizeof(slong));
+        g->cf = flint_malloc((size_t)g->len * sizeof(ulong));
+        g->cf32 = S->small ? flint_malloc((size_t)g->len * sizeof(uint32_t)) : NULL;
+        for (slong t = 0; t < g->len; t++) {
+            nmod_mpoly_get_term_exp_ui(ex, r, t, ctx);
+            g->mon[t] = gbm_id(&S->M, ex);
+            g->cf[t] = r->coeffs[t];
+            if (g->cf32) g->cf32[t] = (uint32_t)r->coeffs[t];
+        }
+        g->sm = S->one; g->si = bi - 1;
+        nmod_mpoly_clear(R + k, ctx);
+    }
+    flint_free(R); flint_free(ex);
+    S->st.interreduced++;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Driver                                                             */
 /* ------------------------------------------------------------------ */
 
 static void f5_clear(F5* S) {
-    for (slong k = 0; k < S->ng; k++) { flint_free(S->G[k].mon); flint_free(S->G[k].cf); }
+    for (slong k = 0; k < S->ng; k++) { flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); }
     flint_free(S->G);
     for (slong i = 0; i < S->nidx; i++) {
         flint_free(S->H[i].m);
@@ -452,8 +820,51 @@ static int f5_order_cmp(const void* a, const void* b) {
     return x->idx < y->idx ? -1 : (x->idx > y->idx);
 }
 
+/* The finished indices 0..bi-1 (a Groebner basis of <f_1..f_bi>) as the
+ * seed of F4, with the inputs of index bi.. as its other generators: the
+ * hybrid's hand-over (gb_f4_nmod_seeded). */
+static int f5_handover(F5* S, slong bi, const nmod_mpoly_ctx_t ctx,
+                       nmod_mpoly_struct** Gout, slong* ngout, int* expired) {
+    slong ns = 0;
+    nmod_mpoly_struct* Gs = flint_malloc((size_t)(S->ng ? S->ng : 1) * sizeof(nmod_mpoly_struct));
+    for (slong k = 0; k < S->ng; k++) {
+        const F5Elt* g = S->G + k;
+        if (g->si >= bi) continue;
+        nmod_mpoly_init(Gs + ns, ctx);
+        for (slong t = 0; t < g->len; t++)
+            nmod_mpoly_push_term_ui_ui(Gs + ns, g->cf[t], f5_ex(S, g->mon[t]), ctx);
+        ns++;
+    }
+    slong nf = 0;
+    nmod_mpoly_struct* Fr = flint_malloc((size_t)(S->nidx ? S->nidx : 1) * sizeof(nmod_mpoly_struct));
+    for (slong i = bi; i < S->nidx; i++) {
+        nmod_mpoly_init(Fr + nf, ctx);
+        for (slong t = 0; t < S->in_len[i]; t++)
+            nmod_mpoly_push_term_ui_ui(Fr + nf, S->in_cf[i][t], f5_ex(S, S->in_mon[i][t]), ctx);
+        nf++;
+    }
+    int ok = gb_f4_nmod_seeded(Gs, ns, Fr, nf, ctx, Gout, ngout, expired);
+    for (slong k = 0; k < ns; k++) nmod_mpoly_clear(Gs + k, ctx);
+    for (slong k = 0; k < nf; k++) nmod_mpoly_clear(Fr + k, ctx);
+    flint_free(Gs); flint_free(Fr);
+    return ok;
+}
+
+static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                  nmod_mpoly_struct** Gout, slong* ngout, int* expired, GbF5Stats* st, int hybrid);
+
 int gb_f5_nmod_stats(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                      nmod_mpoly_struct** Gout, slong* ngout, int* expired, GbF5Stats* st) {
+    return f5_run(F, n, ctx, Gout, ngout, expired, st, 0);
+}
+
+int gb_f5_nmod_hybrid(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                      nmod_mpoly_struct** Gout, slong* ngout, int* expired, GbF5Stats* st) {
+    return f5_run(F, n, ctx, Gout, ngout, expired, st, 1);
+}
+
+static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                  nmod_mpoly_struct** Gout, slong* ngout, int* expired, GbF5Stats* st, int hybrid) {
     *expired = 0; *Gout = NULL; *ngout = 0;
     if (st) memset(st, 0, sizeof *st);
     slong nv = ctx->minfo->nvars;
@@ -472,6 +883,7 @@ int gb_f5_nmod_stats(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t
     F5 S; memset(&S, 0, sizeof S);
     gbm_init(&S.M, nv, (int)ctx->minfo->ord);
     S.mod = ctx->mod; S.nv = nv;
+    S.small = ctx->mod.n < (UWORD(1) << 32);
     S.e1 = flint_malloc((size_t)nv * sizeof(ulong)); S.e2 = flint_malloc((size_t)nv * sizeof(ulong));
     S.e3 = flint_malloc((size_t)nv * sizeof(ulong)); S.e4 = flint_malloc((size_t)nv * sizeof(ulong));
     /* the nonzero inputs, by increasing degree: index i is the i-th */
@@ -505,7 +917,65 @@ int gb_f5_nmod_stats(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t
     }
     flint_free(ord);
     int ok = 1, unit = 0;
-    while (S.nq && !unit) {
+    /* a degree order: the matrix form, one batch per index and signature
+     * degree (f5_batch); Lex orders signatures by a non-degree order, so it
+     * keeps the sequential loop below */
+    int matrix = ctx->minfo->ord != ORD_LEX && !getenv("MATHILDA_GB_F5_SEQ");
+    if (hybrid && !matrix) { f5_clear(&S); flint_free(ex); return gb_f4_nmod(F, n, ctx, Gout, ngout, expired); }
+    F5Sig* bat = NULL; slong cbat = 0;
+    slong cur_index = 0, handover = -1;
+    /* F5C (f5_interreduce_lower) is opt-in: measured, the reduced lower
+     * basis is denser than the signature elements it replaces, and the longer
+     * reducer rows cost more than the fewer elements save (katsura-9 mod p
+     * 0.14 -> 0.21 s, eco-10 0.07 -> 0.09 s; cyclic-7 level) */
+    int f5c = getenv("MATHILDA_GB_F5C") != NULL;
+    while (matrix && S.nq && !unit) {
+        if (tc_deadline_passed()) { ok = 0; break; }
+        slong bi = S.Q[0].si;
+        if (bi != cur_index) {                  /* a new index: F5C */
+            cur_index = bi;
+            if (f5c && !f5_interreduce_lower(&S, bi, ctx)) { ok = 0; break; }
+        }
+        ulong bd = S.M.deg[S.Q[0].sm];
+        slong nb = 0;
+        while (S.nq && S.Q[0].si == bi && S.M.deg[S.Q[0].sm] == bd) {
+            F5Pair T = f5_pair_pop(&S);
+            slong rew = f5_rewriter(&S, T.sm, T.si);
+            int keep = T.gen < 0 || T.gen == rew;
+            while (S.nq && S.Q[0].si == T.si && S.Q[0].sm == T.sm) {   /* one per signature */
+                F5Pair U = f5_pair_pop(&S);
+                if (U.gen < 0 || U.gen == rew) keep = 1;
+            }
+            S.st.pairs++;
+            if (f5_syz_divides(&S, T.sm, T.si)) { S.st.syzygy++; continue; }
+            if (!keep) { S.st.rewritten++; continue; }
+            if (nb == cbat) {
+                cbat = cbat ? 2 * cbat : 64;
+                bat = flint_realloc(bat, (size_t)cbat * sizeof(F5Sig));
+            }
+            bat[nb].sm = T.sm; bat[nb].si = T.si; bat[nb].src = rew >= 0 ? rew : -1 - T.si;
+            nb++;
+        }
+        if (!nb) continue;
+        S.st.matrices++;
+        int trouble = 0;
+        if (!f5_batch(&S, bat, nb, &unit, &trouble)) { ok = 0; break; }
+        if (hybrid && trouble && !unit) { handover = bi; break; }
+    }
+    flint_free(bat);
+    if (handover >= 0) {
+        /* the hybrid: at index `handover` a row reduced to zero or a batch
+         * was cut short -- no regular sequence there, and there F5's
+         * matrices lose to F4's; F4 continues from the finished indices */
+        flint_free(ex);
+        S.st.handover = handover + 1;
+        if (st) *st = S.st;
+        int r = f5_handover(&S, handover, ctx, Gout, ngout, expired);
+        f5_clear(&S);
+        if (r) f5_hits++;
+        return r;
+    }
+    while (ok && S.nq && !unit) {
         if (tc_deadline_passed()) { ok = 0; break; }
         F5Pair T = f5_pair_pop(&S);
         slong rew = f5_rewriter(&S, T.sm, T.si);

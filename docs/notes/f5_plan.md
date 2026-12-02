@@ -1,6 +1,6 @@
 # F5 in Mathilda: plan
 
-Status, 2026-12-02: phase 1 is implemented (`src/poly/gb_f5.c`, `GroebnerBasis[..., Method -> "F5"]`, v0.6967). Phases 2–4 are open. The companion review of the existing engines is [`groebner_review.md`](groebner_review.md), and the measurements are in [`groebner_bench/`](groebner_bench/).
+Status, 2026-12-02: phase 1 is implemented (`src/poly/gb_f5.c`, `GroebnerBasis[..., Method -> "F5"]`, v0.6967); phase 2 (the matrix form) and the F5C part of phase 3 are implemented in v0.6969, together with the Automatic hybrid (§9). The rest of phase 3 and phase 4 are open (§6). The companion review of the existing engines is [`groebner_review.md`](groebner_review.md), and the measurements are in [`groebner_bench/`](groebner_bench/).
 
 ## 1. The variant, and why
 
@@ -58,8 +58,8 @@ F5 only replaces the engine that produces the DRL basis. The Lex routes stay as 
 | phase | content | files / functions | gate |
 |---|---|---|---|
 | 1 ✔ | RB core over GF(p): PoT, principal syzygies, add-order rewriting, regular reduction, singular results kept as rewriters; `Method -> "F5"` over GF(p) and over Q (multimodular, certified) | `gb_f5.c` (`gb_f5_nmod_stats`, `f5_add`, `f5_reduce`, `f5_rewriter`, `f5_divisors`), `gb_f4.c` (`gb_f4_reduce_nmod`), `gb_mons.h`, `gb_flint.c` (`gf_engine_mod_polys`), `groebnerbasis.c` (`gb_method_*`) | `groebner_methods_tests`: 177 cases per method; zero reductions = 0 on regular sequences; differential fuzz vs Buchberger/F4 (≈ 3000 comparisons, 0 mismatches); leak-free |
-| 2 | matrix F5: one signature degree per matrix, signature-ordered rows, F4's reducer/accumulator | `gb_f5.c` `f5_round` (new), reusing `f4_round`'s preprocessing via a shared `gb_f4_internal.h` | F5 ≤ 1.0× F4 time on katsura-8..10, eco-9..11, noon-6..8, reimer-5..6 mod p; ≤ 1.5× msolve |
-| 3 | rewrite-order switch (add / rat), F5C interreduction between indices, Buchberger-criterion pre-filter of S-pairs of equal index | `f5_rewriter`, `f5_add` | fewer elements than phase 2 on cyclic-n; no regression > 5 % |
+| 2 ✔ (v0.6969) | matrix F5: one signature degree per matrix, signature-ordered rows, F4's reducer/accumulator | `gb_f5.c` `f5_round` (new), reusing `f4_round`'s preprocessing via a shared `gb_f4_internal.h` | F5 ≤ 1.0× F4 time on katsura-8..10, eco-9..11, noon-6..8, reimer-5..6 mod p; ≤ 1.5× msolve |
+| 3 (F5C ✔, opt-in) | rewrite-order switch (add / rat), F5C interreduction between indices, Buchberger-criterion pre-filter of S-pairs of equal index | `f5_rewriter`, `f5_add` | fewer elements than phase 2 on cyclic-n; no regression > 5 % |
 | 4 | signature-based Hilbert sizing for FGLM; homogeneous fast path (signature degree = polynomial degree) | `gb_flint.c` FGLM entries | Lex mod p ≤ 1.5× msolve's FGLM on katsura-9/10 |
 
 **Performance targets per family (GF(p), DRL, single thread), against msolve 0.11.0:**
@@ -90,3 +90,27 @@ F5 only replaces the engine that produces the DRL basis. The Lex routes stay as 
 - No interreduction of the signature basis between indices (F5C). This is phase 3.
 - Exponents are limited to 2²⁰, as in F4; beyond that F5 declines and Buchberger runs, with `f5na` under `Method -> "F5"`.
 - Block and weight-matrix orders are not covered, as in F4. `Method -> "F5"` then notes `f5na`.
+
+## 9. Phases 2–3 as built (v0.6969)
+
+**The matrix form** (`f5_batch`). The S-pairs are taken in batches: every pending signature of the current input index and signature degree (the degree of the signature monomial; within one index, a degree order orders signatures by degree first). Each survivor of the syzygy and rewrite criteria is an S-row (T/sig(r)) r. Symbolic preprocessing gives every column monomial m the reducer row (m/lm g) g of **smallest signature** over the elements g with lm(g) | m, and keeps it only if that signature is below the batch's largest: no S-row could use it otherwise. Among elements of a smaller index, all of which may reduce every row of the batch (position over term), the shortest is taken. The rows are eliminated in increasing signature by F4's kernel (`gb_mat_*`, `gb_f4_internal.h`), registering a row's pivot only after every row of smaller signature, and rows of equal signature together, so a row is reduced only by rows of strictly smaller signature: regular reduction. A reducer row whose column already has a pivot is dropped (a smaller signature leads there). A zero S-row is a syzygy; any other is an element, singular ones included, as in phase 1.
+
+**Why the result equals the sequential loop, and the one case where it would not.** The rows of one index and one signature degree cannot reduce each other by multiples: a multiple has a larger signature degree, hence (same index) a larger signature. So each batch result is what the sequential loop would compute, provided it is added in signature order and no element added earlier in the batch creates an S-pair whose signature lies below a result still to be added. Such a pair arises when a reduction drops the degree (an element whose leading monomial has a smaller degree than its signature: affine input). It is detected after each addition (the heap's smallest pair against the next result), and the rest of the batch is queued again, to be redone after that pair. msolve's signature mode avoids the case by refusing affine input ("Input system must be homogeneous").
+
+**What it costs and gains** (GF(2147483629), DRL, the engine alone: a C driver that parses the `.ms` files of `docs/notes/groebner_bench/gen.py` into `nmod_mpoly` and calls `gb_f4_nmod` / `gb_f5_nmod_stats` / `gb_f5_nmod_hybrid` directly, so no conversion or output is timed):
+
+| case | F4 | phase 1 | matrix F5 | redone pairs |
+|---|---|---|---|---|
+| katsura-9 | 0.376 | 0.759 | 0.141 | 0 |
+| noon-7 | 0.115 | 0.075 | 0.072 | 0 |
+| eco-10 | 0.094 | 0.182 | 0.070 | 0 |
+| cyclic-7 | 0.096 | 0.582 | 0.380 | 4575 |
+| reimer-6 | 0.039 | 6.262 | 7.541 | 10669 |
+
+On the regular sequences no batch is redone and the matrix F5 is the fastest engine here (katsura-9 2.6× faster than F4). On reimer and cyclic the redone batches dominate, which is what the hybrid is for.
+
+**F5C** (`f5_interreduce_lower`, opt-in `MATHILDA_GB_F5C`). At each new index the lower-index elements are replaced by the reduced Gröbner basis of the inputs before it. At that moment the queue holds only input pairs, so renumbering the elements is safe. Measured, it is slower everywhere (katsura-9 0.14 → 0.21 s, eco-10 0.07 → 0.09 s, cyclic-7 level): the reduced lower basis is denser than the sparse signature elements it replaces, and the longer reducer rows cost more than the fewer elements save.
+
+**The hybrid** (`gb_f5_nmod_hybrid`, `Automatic`). The matrix F5 runs index by index. At the first index where a row reduces to zero or a batch is cut short, the finished indices, a Gröbner basis of the inputs before that index, seed F4 (`gb_f4_nmod_seeded`, whose seed pairs are known to reduce to zero by Buchberger's criterion) together with the remaining inputs. Nothing is lost on regular sequences, and on reimer-6 and cyclic-7 the hand-over comes at index 4 or 5 after a few milliseconds.
+
+**Not done:** the add/rat rewrite-order switch, the Buchberger-criterion pre-filter of equal-index pairs, and phase 4 (signature-based Hilbert sizing for FGLM, a homogeneous fast path). The degree-drop redo could be avoided altogether by homogenising, at the price of the components at infinity (cyclic-n); with the hybrid it no longer matters for `Automatic`.

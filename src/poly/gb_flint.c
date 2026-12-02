@@ -710,12 +710,26 @@ static GBPoly* gf_one_gbpoly(const GBPoly* like) {
  * reduced basis of G -- by F4 (gb_f4.c), or by the signature-based F5
  * (gb_f5.c) under Method -> "F5", whose reduced basis becomes the reducer
  * set as it is; by Buchberger below when both decline.  As gf_engine. */
+/* MATHILDA_GB_HYBRID=off: Automatic runs F4 alone (A/B switch).  Read per
+ * call, not cached: this runs on the multimodular worker threads. */
+static int gf_hybrid_enabled(void) {
+    const char* e = getenv("MATHILDA_GB_HYBRID");
+    return !(e && strcmp(e, "off") == 0);
+}
+
 static int gf_engine_mod_polys(Gf* G, nmod_mpoly_struct* in, slong n, slong** idx, slong* nr,
                                int* timed_out) {
     nmod_mpoly_struct* B = NULL; slong nbas = 0; int exp = 0;
     int ok = 1, reduced = 0;
-    if ((*gb_f5_counter() > 0) ? gb_f5_nmod(in, n, G->M, &B, &nbas, &exp)
-                               : gb_f4_nmod(in, n, G->M, &B, &nbas, &exp)) {
+    /* Method -> "F5": the signature engine; "F4": F4; Automatic: the hybrid
+     * (matrix F5 while the inputs behave as a regular sequence, then F4 from
+     * the finished indices: gb_f5_nmod_hybrid), unless F4 is switched off */
+    int engine;
+    if (*gb_f5_counter() > 0) engine = gb_f5_nmod(in, n, G->M, &B, &nbas, &exp);
+    else if (*gb_flint_force_modular_counter() > 0 || !gb_f4_active() || !gf_hybrid_enabled())
+        engine = gb_f4_nmod(in, n, G->M, &B, &nbas, &exp);
+    else engine = gb_f5_nmod_hybrid(in, n, G->M, &B, &nbas, &exp, NULL);
+    if (engine) {
         reduced = 1;                    /* F4's basis is reduced and sorted */
         for (slong i = 0; i < nbas; i++) {
             gf_grow(G);
