@@ -1,0 +1,66 @@
+== mode C: PossibleZeroQ[r] over C ==
+cases 37690
+  NZ: {'F': 555, 'T': 1}
+  UZ: {'F': 755, 'T': 2190, 'TO': 3}
+  CZ: {'F': 20, 'T': 34166}
+  verdict x internal verdict: {('F', 'F'): 1330, ('T', 'T'): 36353, ('T', 'U'): 4, ('TO', '-'): 3}
+  deciding stage (T/F):
+    none             T=    74 F=     0
+    rational         T=  2125 F=    17
+    sample           T=  4506 F=    59
+    sample_algconst  T= 27434 F=  1254
+    sample_symexp    T=     1 F=     0
+    structural       T=  1721 F=     0
+    trigexp          T=   496 F=     0
+  all decided: n=37687 total=1651.8s p50=12.70ms p90=47.7ms p95=75.6ms p99=0.342s max=45.40s  <10ms=14720 <100ms=36395 <1s=37550 >=10s=12
+  NZ: n=556 total=29.4s p50=1.64ms p90=5.3ms p95=9.9ms p99=0.023s max=24.94s  <10ms=528 <100ms=554 <1s=554 >=10s=1
+  UZ: n=2945 total=770.9s p50=30.79ms p90=320.6ms p95=728.0ms p99=5.296s max=45.40s  <10ms=448 <100ms=2318 <1s=2849 >=10s=9
+  CZ: n=34186 total=851.5s p50=12.25ms p90=41.9ms p95=61.0ms p99=0.146s max=13.15s  <10ms=13744 <100ms=33523 <1s=34147 >=10s=2
+  verdict T: n=36357 total=1591.5s p50=13.02ms p90=48.5ms p95=77.0ms p99=0.345s max=45.40s  <10ms=13801 <100ms=35092 <1s=36226 >=10s=11
+  verdict F: n=1330 total=60.3s p50=6.02ms p90=18.5ms p95=25.1ms p99=0.227s max=24.94s  <10ms=919 <100ms=1303 <1s=1324 >=10s=1
+  leaves: p50=213 p95=2148 max=458011
+  leaves>=10000: n=313 total=198.3s p50=442.91ms p90=1008.3ms p95=1525.1ms p99=4.890s max=10.39s  <10ms=0 <100ms=2 <1s=281 >=10s=1
+  stage none: n=74 total=7.8s p50=64.82ms p90=179.1ms p95=243.8ms p99=0.459s max=0.89s  <10ms=0 <100ms=47 <1s=74 >=10s=0
+  stage rational: n=2142 total=0.9s p50=0.32ms p90=0.8ms p95=1.0ms p99=0.002s max=0.00s  <10ms=2142 <100ms=2142 <1s=2142 >=10s=0
+  stage sample: n=4565 total=116.0s p50=10.19ms p90=29.9ms p95=47.1ms p99=0.144s max=19.17s  <10ms=2219 <100ms=4489 <1s=4556 >=10s=1
+  stage sample_algconst: n=28688 total=1525.0s p50=15.38ms p90=54.2ms p95=87.2ms p99=0.465s max=45.40s  <10ms=8152 <100ms=27502 <1s=28560 >=10s=11
+  stage sample_symexp: n=1 total=0.1s p50=53.18ms p90=53.2ms p95=53.2ms p99=0.053s max=0.05s  <10ms=0 <100ms=1 <1s=1 >=10s=0
+  stage structural: n=1721 total=0.3s p50=0.04ms p90=0.5ms p95=0.6ms p99=0.001s max=0.00s  <10ms=1721 <100ms=1721 <1s=1721 >=10s=0
+  stage trigexp: n=496 total=1.7s p50=0.75ms p90=2.4ms p95=4.5ms p99=0.021s max=0.34s  <10ms=486 <100ms=493 <1s=496 >=10s=0
+  UZ flipped to F, by family (top 12): [('cA-mathilda', 402), ('cB-mathilda', 121), ('cT-mathilda', 73), ('dep-elem', 24), ('cM-mathilda', 22), ('trager-binomial-xk', 16), ('cA-maxima', 15), ('trager-chebyshev', 14), ('tanh-elem', 9), ('cM-fricas', 8), ('bgenus', 7), ('trager-third-kind', 5)]
+  CZ not T (20): ['3f108690d0ca49de', 'b75f955a903b2681', 'cf1f7abf3b1a3f14', 'ea181dbdecab457e', 'd1030d5e833d8570', '2f71a6ac5c066bdc', 'eff5320a8819c716', 'c357a27880a41f68', 'a8a4ec5d1affa6b5', '79d9a0d3d8a05143', '07409d855e483d17', '64438be8464ae3b2', 'b21a6252d3a0df1b', 'cc065485a4c11919', 'db633abf2c6e6559', '267af56854e42dd2', 'dbecb20eddc5f248', '1ddfdc75b7646a45', '5f5654a7726eca38', '6de1d254ce69fd86']
+  NZ not F (1): ['4aa0d9f6662d934a']
+
+== mode R: PossibleZeroQ[r, Element[x, Reals]] ==
+cases 6004
+  NZ: {'F': 556}
+  UZ: {'F': 499, 'T': 2447, 'TO': 2}
+  CZ: {'T': 2500}
+  (set, C verdict, R verdict):
+    ('CZ', 'F', 'T'): 1
+    ('CZ', 'T', 'T'): 2499
+    ('NZ', 'F', 'F'): 555
+    ('NZ', 'T', 'F'): 1
+    ('UZ', 'F', 'F'): 499
+    ('UZ', 'F', 'T'): 256
+    ('UZ', 'T', 'T'): 2189
+    ('UZ', 'T', 'TO'): 1
+    ('UZ', 'TO', 'T'): 2
+    ('UZ', 'TO', 'TO'): 1
+  CPU ratio C/R on cases T in both (cpu_R > 0.5 ms): n=4505 p50=1.50 p90=2.30
+  total CPU on cases decided in both: C=820.0s R=769.7s
+  R all decided: n=6002 total=769.7s p50=12.53ms p90=79.5ms p95=262.3ms p99=1.616s max=50.49s  <10ms=2531 <100ms=5493 <1s=5915 >=10s=11
+
+== mode K3: PossibleZeroQ[3 r] (another draw stream) ==
+cases 6004
+    ('CZ', 'F', 'F'): 1
+    ('CZ', 'T', 'T'): 2499
+    ('NZ', 'F', 'F'): 555
+    ('NZ', 'T', 'T'): 1
+    ('UZ', 'F', 'F'): 748
+    ('UZ', 'F', 'T'): 7
+    ('UZ', 'T', 'F'): 3
+    ('UZ', 'T', 'T'): 2184
+    ('UZ', 'T', 'TO'): 3
+    ('UZ', 'TO', 'TO'): 3
+  decided in both and different (10): [('0012db73668d1ccc', 'UZ', 'F', 'T'), ('15a9da13aa1432b3', 'UZ', 'F', 'T'), ('17cff096d48ad622', 'UZ', 'F', 'T'), ('24660f5bb71c453d', 'UZ', 'F', 'T'), ('313bb1e6e159cfec', 'UZ', 'T', 'F'), ('818a5340e6443128', 'UZ', 'F', 'T'), ('9bca6684b52eae84', 'UZ', 'T', 'F'), ('a6cbb2146bd3aeaa', 'UZ', 'F', 'T'), ('a82391f86a2e3268', 'UZ', 'T', 'F'), ('c5fdb98174b3f92f', 'UZ', 'F', 'T')]

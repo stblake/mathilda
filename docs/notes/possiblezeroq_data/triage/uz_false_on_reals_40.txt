@@ -1,0 +1,41 @@
+5c0757a46665dfb3 trager-chebyshev ['sympy'] .XX.XX..X. | (((((x)^(5))*(Exp[(((-(I)))*(Pi))/(3)]))*(Gamma[(5)/(4)]))*(HypergeometricPFQ[{(1)/(3), (5)/(4)}, {(9)/(4)}, (
+f9f4e2b5eb57172f cA-mathilda ['sympy'] .......... | ((((((2)^(((2)/(3))))*((x)^(4)))*(Exp[(((2)*(I))*(Pi))/(3)]))*(Gamma[(4)/(3)]))*(HypergeometricPFQ[{(4)/(3), (
+23e079f4520f35b9 cA-mathilda ['sympy'] ..X.X...XX | ((((((3)^(((2)/(3))))*((x)^(7)))*(Exp[(((2)*(I))*(Pi))/(3)]))*(Gamma[(7)/(3)]))*(HypergeometricPFQ[{(4)/(3), (
+6c0430fc710d5fd7 cM-mathilda ['Mathilda:ParallelMixedTower'] .......... | (-14 + (7*(-2 + Sqrt[2 + E^(2*x) + E^(4*x)]))/(-1 + E^(2*x)) - 6*x + 2*Sqrt[2]*x + (16*(-2 + Sqrt[2 + E^(2*x) 
+aa577c5020e77482 cA-mathilda ['sympy'] ..X.X...XX | ((((((2)^(((1)/(3))))*((x)^(5)))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(5)/(3)]))*(HypergeometricPFQ[{(2)/(
+0ae5a2cbf9d3657f cA-mathilda ['sympy'] ..X.X...XX | ((((x)*(Exp[(((2)*(I))*(Pi))/(3)]))*(Gamma[(1)/(3)]))*(HypergeometricPFQ[{((-(2)))/(3), (1)/(3)}, {(4)/(3)}, (
+0fdfa2ae83334cf7 cA-mathilda ['sympy'] .XX.XX..X. | ((((((-(3)))*((3)^(((1)/(4)))))*(Exp[((I)*(Pi))/(4)]))*(Gamma[((-(1)))/(4)]))*(HypergeometricPFQ[{((-(5)))/(4)
+d7fea49f16c87eae cA-maxima ['sympy'] .......... | (((((((-((2)^(((1)/(6))))))*((x)^(5)))*(Exp[((((-(5)))*(I))*(Pi))/(6)]))*(Gamma[(5)/(6)]))*(HypergeometricPFQ[
+8f2135d9384c6aba cA-mathilda ['sympy'] ...X...X.. | ((((-(Sqrt[x])))*(Gamma[((-(1)))/(6)]))*(HypergeometricPFQ[{((-(1)))/(6), ((-(1)))/(6)}, {(5)/(6)}, (Exp[((2)*
+1295380e078ab0f9 cA-mathilda ['sympy'] ...X...X.. | (((-(Gamma[(1)/(3)])))*(HypergeometricPFQ[{(1)/(3), (1)/(3)}, {(4)/(3)}, ((3)*(Exp[(I)*(Pi)]))/((x)^(2))]))/((
+662f52dfc8903954 cA-mathilda ['sympy'] ..X.X...XX | ((((((-(2)))*((2)^(((1)/(3)))))*(Exp[((I)*(Pi))/(3)]))*(Gamma[((-(1)))/(3)]))*(HypergeometricPFQ[{((-(4)))/(3)
+9836939cbb6c8d4b cT-mathilda ['Mathilda:RischTranscendental'] X.X....... | (-240 + 120*x - 240*x^2 + 120*x^3 - 144*ArcTan[x] + 144*x*ArcTan[x] - 180*x^2*ArcTan[x] + 144*x^3*ArcTan[x] - 
+0cb39da9ba9cfeb5 cA-mathilda ['sympy'] ...X...X.. | (((-(Gamma[(1)/(3)])))*(HypergeometricPFQ[{(1)/(3), (1)/(3)}, {(4)/(3)}, ((2)*(Exp[(I)*(Pi)]))/((x)^(4))]))/((
+f0ac65775646b48b cT-mathilda ['Mathilda:RischTranscendental'] .X.X...... | (13 + 8*x - 5*x^2 + 16*ArcTanh[-3 + 2*x] + 16*x*ArcTanh[-3 + 2*x] - 12*x^2*ArcTanh[-3 + 2*x] - 8*x^3*ArcTanh[-
+88e77bfe3076bb76 cA-mathilda ['sympy'] X.X.....XX | ((((-(Exp[(((-(I)))*(Pi))/(3)])))*(Gamma[((-(2)))/(3)]))*(HypergeometricPFQ[{((-(2)))/(3), ((-(2)))/(3)}, {(1)
+3a0c57c244e72779 cA-mathilda ['sympy'] .X........ | (((((-((2)^(((1)/(4))))))*(Exp[((((-(3)))*(I))*(Pi))/(4)]))*(Gamma[((-(1)))/(4)]))*(HypergeometricPFQ[{((-(1))
+07e76a132ffe47b3 cA-mathilda ['sympy'] .X.X.X.X.X | ((((-((x)^(((2)/(3))))))*(Gamma[((-(1)))/(3)]))*(HypergeometricPFQ[{((-(1)))/(3), ((-(1)))/(3)}, {(2)/(3)}, (E
+11c98660aaece04f cA-mathilda ['sympy'] .......... | ((((-(Exp[((((-(3)))*(I))*(Pi))/(4)])))*(Gamma[((-(1)))/(4)]))*(HypergeometricPFQ[{((-(1)))/(4), ((-(1)))/(4)}
+7748e82935ebaf1d cA-mathilda ['sympy'] ..X.X...XX | ((((((3)^(((1)/(3))))*((x)^(5)))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(5)/(3)]))*(HypergeometricPFQ[{((-(4
+728c0d036003a800 cA-mathilda ['sympy'] ..X.X...XX | (((((x)^(8))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(8)/(3)]))*(HypergeometricPFQ[{((-(4)))/(3), (8)/(3)}, {
+0f2b7d544eac0a7c cA-mathilda ['sympy'] .X.X.X.XXX | ((((-(x)))*(Gamma[((-(1)))/(3)]))*(HypergeometricPFQ[{((-(1)))/(3), ((-(1)))/(3)}, {(2)/(3)}, (Exp[((2)*(I))*(
+444251de24a96b2d cA-mathilda ['sympy'] ..X.X...XX | ((((((2)^(((1)/(3))))*((x)^(8)))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(8)/(3)]))*(HypergeometricPFQ[{(2)/(
+11da93f2ed31b4c5 trager-binomial-xk ['sympy'] .......... | (((((-(I)))*(x))*(Gamma[(1)/(6)]))*(HypergeometricPFQ[{(1)/(6), (1)/(2)}, {(7)/(6)}, (x)^(6)]))/(((6)*(Gamma[(
+91edfb2f2113c18c cA-mathilda ['sympy'] ..X.X...XX | (((((x)^(5))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(5)/(3)]))*(HypergeometricPFQ[{((-(4)))/(3), (5)/(3)}, {
+73a40813208fe89b cA-mathilda ['sympy'] .......... | ((((((2)^(((1)/(4))))*((x)^(3)))*(Exp[((((-(3)))*(I))*(Pi))/(4)]))*(Gamma[(3)/(4)]))*(HypergeometricPFQ[{(3)/(
+0d1f2796bac1989e cA-mathilda ['sympy'] .X.X.X.XXX | ((((((-((3)^(((1)/(4))))))*(x))*(Gamma[((-(1)))/(4)]))*(HypergeometricPFQ[{((-(1)))/(4), ((-(1)))/(4)}, {(3)/(
+d89ae53f9b348ae1 cA-mathilda ['sympy'] .XX.XX..X. | ((((((2)^(((1)/(4))))*((x)^(7)))*(Exp[((((-(3)))*(I))*(Pi))/(4)]))*(Gamma[(7)/(4)]))*(HypergeometricPFQ[{(3)/(
+944a9918f1605a5c cT-mathilda ['Mathilda:RischTranscendental'] .X.X...XX. | (-36 - 36*x - 12*x^2 - 12*x^3 - 18*Sqrt[3]*ArcTan[x/Sqrt[3]] - 36*Sqrt[3]*x*ArcTan[x/Sqrt[3]] - 24*Sqrt[3]*x^2
+1c674ba9a5d577ac cA-mathilda ['sympy'] .XX.XX..X. | ((((((x)^(8))*(((((x)^(4))-(1)))^(((1)/(4)))))/(9))+((((((x)^(7))*(Exp[((I)*(Pi))/(4)]))*(Gamma[(7)/(4)]))*(Hy
+3bb23e2f7039fd2d cA-mathilda ['sympy'] ..X.X...XX | ((((((2)^(((2)/(3))))*((x)^(4)))*(Exp[(((2)*(I))*(Pi))/(3)]))*(Gamma[(4)/(3)]))*(HypergeometricPFQ[{((-(2)))/(
+a344ab5daf1dec0a cA-mathilda ['sympy'] .XX.XX...X | ((((((-((x)^(5))))*(Exp[((I)*(Pi))/(6)]))*(Gamma[(5)/(6)]))*(HypergeometricPFQ[{((-(1)))/(6), (5)/(6)}, {(11)/
+a325d6a122542816 cA-mathilda ['sympy'] ...X...X.. | (((-(Gamma[(1)/(3)])))*(HypergeometricPFQ[{(1)/(3), (1)/(3)}, {(4)/(3)}, (Exp[(I)*(Pi)])/((x)^(2))]))/((((2)*(
+0da88ec010328ffa cA-mathilda ['sympy'] ..X.X...XX | ((((((3)^(((2)/(3))))*((x)^(7)))*(Exp[(((2)*(I))*(Pi))/(3)]))*(Gamma[(7)/(3)]))*(HypergeometricPFQ[{((-(2)))/(
+972dcc5a32ba7ddc cA-mathilda ['sympy'] .X........ | ((((-(Exp[(((-(I)))*(Pi))/(6)])))*(Gamma[((-(5)))/(6)]))*(HypergeometricPFQ[{((-(5)))/(6), ((-(5)))/(6)}, {(1)
+994948f504a3770f tanh-elem ['FriCAS'] .XXXXXXX.X | ((((((((((((3)*(Log[x]))*((Sinh[x])^(8)))+((((24)*(Cosh[x]))*(Log[x]))*((Sinh[x])^(7))))+((((((((84)*((Cosh[x]
+6cc3e48204545369 cA-mathilda ['sympy'] ..X.X...XX | ((((((2)^(((2)/(3))))*((x)^(7)))*(Exp[(((-(I)))*(Pi))/(3)]))*(Gamma[(7)/(3)]))*(HypergeometricPFQ[{(1)/(3), (7
+0aeaa6ba3035ee98 cA-mathilda ['sympy'] .......... | ((((x)*(Exp[(((-(I)))*(Pi))/(3)]))*(Gamma[(1)/(3)]))*(HypergeometricPFQ[{(1)/(3), (1)/(3)}, {(4)/(3)}, (x)^(3)
+3af499e9c1ccd1cd cA-mathilda ['sympy'] .XX.XX..X. | (((((x)^(7))*(Exp[((((-(3)))*(I))*(Pi))/(4)]))*(Gamma[(7)/(4)]))*(HypergeometricPFQ[{((-(5)))/(4), (7)/(4)}, {
+09cc3bfd17292ec4 cA-mathilda ['sympy'] ..X.X...XX | ((((((3)^(((1)/(3))))*((x)^(5)))*(Exp[((((-(2)))*(I))*(Pi))/(3)]))*(Gamma[(5)/(3)]))*(HypergeometricPFQ[{((-(4
+936483a3d7164042 cA-mathilda ['sympy'] .XX.XX..X. | (((((x)^(7))*(Exp[((((-(3)))*(I))*(Pi))/(4)]))*(Gamma[(7)/(4)]))*(HypergeometricPFQ[{(3)/(4), (7)/(4)}, {(11)/
+4aa0d9f6662d934a cT-mathilda ['Maxima'] .......... | (((((-(((3)*((((((((-(((Log[((x)/(((x)+(1))))-((3)/(((x)+(1))))])/((((3)*((x)^(3)))-(3)))))))-((((4)*(Log[(((x
