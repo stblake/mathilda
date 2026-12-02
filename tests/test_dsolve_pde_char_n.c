@@ -124,7 +124,47 @@ static void test_pinned(void) {
 }
 
 /* ---- coupled characteristic systems: polynomial first integrals -------- */
+/* an arbitrary function in a coefficient (Polyanin 6.6.25, 6.7.26, 6.8.25): the
+ * curve carries an inert quadrature, made definite over K[1] before the curve's
+ * constants are replaced by the invariants */
+static void test_inert_curves(void) {
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] D[w[x,y,z],z] == 0]");
+    assert_true("!FreeQ[DSolve[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] D[w[x,y,z],z] == 0, w[x,y,z], {x,y,z}],"
+                " Inactive[Integrate][_, {K[1], 1, x}]]");
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] D[w[x,y,z],z] == g[x,y]]");
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] D[w[x,y,z],z] == g[x,y] w[x,y,z]]");
+    assert_true("ok3[D[w[x,y,z],x] + D[w[x,y,z],y] + f[x] g[y] D[w[x,y,z],z] == 0]");
+}
+
+/* a triangular system the joint DSolve or Solve does not solve, one equation at a
+ * time (chn_sequential_curves): an IMPLICIT scalar solution is its own invariant
+ * (Polyanin 6.6.14), with a forcing too; and quadratures of symbolic powers of
+ * transcendental functions (6.6.18-19), which Integrate now declines in
+ * well under the system budget, so they stay inert */
+static void test_sequential(void) {
+    assert_true("ok3[a D[w[x,y,z],x] + b Sin[beta y] D[w[x,y,z],y] + c Sin[gamma z] D[w[x,y,z],z] == 0]");
+    assert_true("ok3[a D[w[x,y,z],x] + b Sin[beta y] D[w[x,y,z],y] + c Sin[gamma z] D[w[x,y,z],z] == x]");
+    assert_true("ok3[D[w[x,y,z],x] + f[x] g[y] D[w[x,y,z],y] + D[w[x,y,z],z] == 0]");
+    assert_true("ok3[D[w[x,y,z],x] + a Sin[l x]^n D[w[x,y,z],y] + b Cos[beta x]^k D[w[x,y,z],z] == 0]");
+    assert_true("TimeConstrained[Head[Quiet[Integrate[Sin[l x]^n, x]]] === Integrate, 3, False]");
+    /* separable with an arbitrary f[x, y] (6.6.25.2): the implicit invariant's
+     * integral in x carries the earlier constant, so it is made definite over
+     * K[1] before the constant becomes y - b x/a (the active indefinite form
+     * gave the wrong -Integrate[f[x, y]/a, x]) */
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] g[z] D[w[x,y,z],z] == 0]");
+    assert_true("FreeQ[DSolve[a D[w[x,y,z],x] + b D[w[x,y,z],y] + f[x,y] g[z] D[w[x,y,z],z] == 0, w[x,y,z], {x,y,z}],"
+                " f[x, y]]");
+    /* 6.6.21.1: the x-quadrature of ArcTan[l x]^n stays an integral (not x ArcTan[l x]^n) */
+    assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c ArcTan[l x]^n ArcTan[m z]^k D[w[x,y,z],z] == 0]");
+}
+
 static void test_coupled(void) {
+    /* the parameter is chosen on the ratio system: a common factor of every
+     * coefficient (x here) cancels, leaving a constant-coefficient field */
+    assert_true("ok3[x D[w[x,y,z],x] + x y D[w[x,y,z],y] + x z D[w[x,y,z],z] == 0]");
+    /* a triangular ratio system whose curves branch (parameter y: z = Sqrt[...])
+     * falls back to the constant-coefficient parameter x, a coupled linear system */
+    assert_true("ok3[D[w[x,y,z],x] + a z D[w[x,y,z],y] + b y D[w[x,y,z],z] == 0]");
     /* the cascade's invariants are checked to be exact (sum a_j xi_xj == 0)
      * before use: one the zero test cannot decide (opaque constants f[k],
      * 6.6.2.29, pde-1416) is still accepted, and the verifier judges it */
@@ -179,6 +219,8 @@ int main(void) {
     TEST(test_four_variables);
     TEST(test_pinned);
     TEST(test_coupled);
+    TEST(test_inert_curves);
+    TEST(test_sequential);
     TEST(test_declines);
     printf("All PDE characteristics tests passed.\n");
     return 0;

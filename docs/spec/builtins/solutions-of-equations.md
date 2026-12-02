@@ -222,6 +222,13 @@ Attempts to solve an equation or system of equations for one or more variables.
   - `Solve[(x + c)^p == y, x]` is `{{x -> -c + y^(1/p)}}`.
   These stayed unevaluated before. Numeric exponents keep their own paths: all
   roots for an integer, the radical solver for a rational.
+- **A rational power of a transcendental base** (v0.6958): `g(x)^(p/q) == r`, where
+  `g` contains `x` inside `Exp`, `Log`, a trig function and so on (`Sqrt[E^(k + x) - c]
+  == w`), is solved as `g(x) == r^(q/p)` on the principal branch under `Solve::ifun`,
+  the same rule as a symbolic exponent. The radical solver needs an algebraic radicand
+  and declines here. This is the inversion of a characteristic curve such as
+  `U == -Sqrt[E^(2 (k + x)) - k1^2]`, which stayed unevaluated before. Algebraic
+  radicands keep the radical solver: `Solve[Sqrt[x - 1] == 2, x]` is `{{x -> 5}}`.
 - **Approximate-number input**: if the equation contains any inexact numeric
   leaf (`Real` / MPFR), it is force-rationalised via the shared preprocessor
   in `src/common.c` before dispatch (so `1.5` becomes `3/2`, `N[Pi]` becomes

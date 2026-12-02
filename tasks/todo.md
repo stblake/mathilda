@@ -921,6 +921,27 @@ Corpus: DSolve_test_status/pde/ (Abbasi "PDE in CAS", 2011 records; README.md, S
         6 s budget) and pde-652 (~5 s) are load-sensitive and time out on a busy machine
   - [x] W3 first-order Cauchy problems: DSolve`PDECauchy (dsolve_pde_cauchy.c, v0.6955),
         data on any curve/hypersurface, every branch/root a verified candidate
+  - [x] post-W3 (v0.6956-58): Integrate branch-exact Gamma + PMT/PMS gate on symbolic
+        transcendental powers; PZQ cancel-only inert merge; FactorList abort guards; ExpSplit
+        leaves binding constructs whole (Simplify[Integrate[c ArcTan[x]^n, x]] was c x ArcTan^n);
+        characteristics parameter by ratio system, inert/implicit curves, sequential fallback;
+        Solve of rational powers of transcendental bases -- 849 -> 1103 verified, FAIL 0
+  - [ ] O4 coupled systems: polynomial first integrals at degree 3 (pde-1411, 1420),
+        pairwise-separable ratios (1443, 1481, 1791, 1563), reduction by one integral
+        (1377, 1380, 1383, 1414, 1417), constant-coefficient linear systems (1385-1387)
+  - [ ] O5 nonlinear Cauchy by the envelope of a complete integral (pde-21 Clairaut, pde-78)
+  - [ ] O6 Riccati characteristic ODEs at 5-10 s (pde-434, 530, 556, 566, 606, 652):
+        profile a -fno-omit-frame-pointer build; cut the cascade stage that burns the time
+  - [ ] scalar ODE gaps from the 6.6-6.9 taxonomy: y' = A e^(ax) + B e^(nu x + lambda y)
+        (u = e^(-lambda y) makes it linear; pde-1441, 1789)
+  - [ ] pde-70: invariant -E^-u - ArcSin[x/Sqrt[x^2+y^2]] holds only on y > 0 (branch
+        region); needs a policy decision on PowerExpand-certified invariants
+  - [ ] data on two curves (pde-13/16/32/48): the corpus verifier ignores Assumptions, so a
+        quarter-plane Piecewise answer cannot be judged safely -- verifier work first
+  - [ ] Integrate quality: Sin[x]^n Cos[x] comes back in an exponential form;
+        ArcSin[x]^n/Sqrt[1 - x^2] should close by DerivativeDivides
+  - [ ] pre-existing: mathar_indefinite_corpus M10998 NONNUMERIC (baseline 0); local-only
+        integrate_symmetry 8 B ledger warm-up (CI passes)
   - [ ] W3 leftovers: two conditions (pde-13, 16, 32, 48: data on both axes); Charpit
         Cauchy (pde-21, 78); an inversion through a cubic's Root (pde-7) declines; general
         solutions still missing for pde-51 (u u_x - u u_y == u^2 + (x+y)^2) and pde-70

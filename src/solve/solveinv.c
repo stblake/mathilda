@@ -907,6 +907,26 @@ static Expr* concat_lists(Expr* a, Expr* b) {
     return out;
 }
 
+/* e has a transcendental subterm in var: a head other than Plus/Times/Power
+ * applied to something containing var (Exp, Log, Sin, ...), or a Power whose
+ * exponent contains var (E^(k + x)).  Algebraic radicands are the radical
+ * solver's. */
+static bool has_transcendental_in(const Expr* e, const Expr* var) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Power && e->data.function.arg_count == 2) {
+            if (contains_var(e->data.function.args[1], var)) return true;
+            return has_transcendental_in(e->data.function.args[0], var);
+        }
+        if (n != SYM_Plus && n != SYM_Times && n != SYM_List && contains_var(e, var)) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_transcendental_in(e->data.function.args[i], var)) return true;
+    return false;
+}
+
 /* ------------------------------------------------------------------ *
  *  Isolation pre-pass.                                                *
  *                                                                     *
@@ -1078,7 +1098,12 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
             bool numeric_exp = exp_->type == EXPR_INTEGER || exp_->type == EXPR_BIGINT
                             || exp_->type == EXPR_REAL || head_is(exp_, SYM_Rational)
                             || head_is(exp_, SYM_Complex);
-            if (!numeric_exp) {
+            /* A rational exponent over a TRANSCENDENTAL base (Sqrt[E^(k + x) - c]
+             * == w, the curve of a characteristic system): the radical solver
+             * needs an algebraic radicand and declines, so the same principal-
+             * branch inversion applies, g == w^(1/p) (Sqrt: g == w^2). */
+            bool rat_transc = head_is(exp_, SYM_Rational) && has_transcendental_in(base, var);
+            if (!numeric_exp || rat_transc) {
                 out->g = expr_copy(base);
                 out->new_rhs = eval_and_free(mk_pow(new_rhs, mk_pow(expr_copy(exp_), mk_int(-1))));
                 out->head = SYM_Power;

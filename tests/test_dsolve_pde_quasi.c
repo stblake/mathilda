@@ -83,6 +83,8 @@ static void test_lagrange(void) {
     /* a characteristic that Solve inverts through Log under a branch condition
      * (U == Log[x + k]): the principal branch gives the invariant E^u - x */
     assert_true("okI[x D[u[x,y],x] + y D[u[x,y],y] == x Exp[-u[x,y]]]");
+    /* R nonlinear in u with an implicit scalar characteristic: u' = Sin[u] */
+    assert_true("okI[D[u[x,y],x] + D[u[x,y],y] == Sin[u[x,y]]]");
     /* u in the coefficients and R != 0 (was declined) */
     assert_true("okI[u[x,y] D[u[x,y],x] + D[u[x,y],y] == 1]");
     assert_true("okI[u[x,y] D[u[x,y],x] + y D[u[x,y],y] == x]");
@@ -90,6 +92,16 @@ static void test_lagrange(void) {
     assert_true("okI[u[x,y] D[u[x,y],x] + D[u[x,y],y] == x]");
     /* the relation involves u on the left, so it determines u */
     assert_true("With[{s = sol[u[x,y] D[u[x,y],x] + D[u[x,y],y] == 1]}, !FreeQ[s[[1, 1, 1]], u[x, y]]]");
+    /* pde-51: every coefficient carries u, (u, -u, u^2 + (x+y)^2); the parameter
+     * is judged on the cancelled ratios (1, -1, ...), a triangular system, and its
+     * inversion needs Solve of Sqrt[E^(2 (k + x)) - k1^2] (transcendental radicand) */
+    assert_true("okI[u[x,y] D[u[x,y],x] - u[x,y] D[u[x,y],y] == u[x,y]^2 + (x + y)^2]");
+    assert_true("FreeQ[sol[u[x,y] D[u[x,y],x] - u[x,y] D[u[x,y],y] == u[x,y]^2 + (x + y)^2], Pi]");
+    /* the Cauchy problem of pde-51 */
+    assert_true("With[{s = TimeConstrained[DSolve[{u[x,y] D[u[x,y],x] - u[x,y] D[u[x,y],y] == u[x,y]^2 + (x + y)^2,"
+                " u[x,0] == 1}, u[x,y], {x,y}], 30]}, Head[s] === List"
+                " && PossibleZeroQ[(Function @@ {{x, y}, u[x,y] /. s[[1]]})[x, 0] - 1]"
+                " && pdeOK[u[x,y] D[u[x,y],x] - u[x,y] D[u[x,y],y] == u[x,y]^2 + (x + y)^2, s]]");
     /* the conservation law (R == 0) keeps its form phi == C[1][u] */
     assert_true("okI[u[x,y] D[u[x,y],x] + D[u[x,y],y] == 0]");
     assert_true("With[{s = sol[u[x,y] D[u[x,y],x] + D[u[x,y],y] == 0]}, MatchQ[s, {{_ == C[1][u[x, y]]}}]]");
@@ -105,6 +117,14 @@ static void test_solve_symbolic_power(void) {
     /* numeric exponents keep their own paths: all roots of an integer power */
     assert_true("Length[Solve[x^3 == 8, x]] == 3");
     assert_true("Solve[x^(1/3) == 2, x] === {{x -> 8}}");
+    /* a rational power of a TRANSCENDENTAL base: g == r^(1/p) on the principal
+     * branch (the radical solver needs an algebraic radicand) */
+    assert_true("(Quiet[Solve[Sqrt[E^(k + x) - c] == w, k]] /. ConditionalExpression[e_, _] :> (e /. C[_] -> 0))"
+                " === {{k -> -x + Log[c + w^2]}}");
+    assert_true("Quiet[Solve[{y == k1 - x, U == -Sqrt[E^(2 (k2 + x)) - k1^2]}, {k1, k2}]][[1, 1]] === (k1 -> x + y)");
+    /* algebraic radicands keep the radical solver */
+    assert_true("Solve[Sqrt[x - 1] == 2, x] === {{x -> 5}}");
+    assert_true("Solve[Sqrt[x^2 - 1] == x + 2, x] === {{x -> -5/4}}");
     /* the inverse of an explicit characteristic curve with a symbolic power */
     assert_true("Quiet[Solve[y == (c + k)^(1/(1 - m)), k]] === {{k -> (y - c y^m)/y^m}}");
 }

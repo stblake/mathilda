@@ -94,6 +94,18 @@ solution's arbitrary function fixed on the data (`DSolve`PDECauchy`). Chapters 6
 gained 64 (6.6 80, 6.7 74, 6.8 71, 6.9 45) from `Solve` of mixed transcendental systems
 (v0.6954) and the principal-branch inversion of characteristic curves.
 
+**After the post-W3 items (v0.6956–v0.6958):** 1103 verified (PASS 1098, PASS-IMPLICIT
+5), FAIL 0. Chapters 6.6–6.9 reach 143 / 122 / 114 / 66. The fixes behind it:
+- three wrong answers outside DSolve: a branch-incorrect Gamma antiderivative in
+  `Integrate`; `Simplify` abstracting kernels inside `Integrate`; a `PossibleZeroQ`
+  merge false negative;
+- a `FactorList` crash;
+- `Integrate` declining symbolic transcendental powers in well under a second;
+- the characteristics method:
+  - choosing the parameter by the cancelled ratio system;
+  - inert definite curves;
+  - one-equation-at-a-time solution of triangular systems with implicit invariants.
+
 ### 1.3 Wrong answers the corpus found on day one
 
 The PDE gate tracks FAIL separately and drives it to 0 (§3). The first run found
