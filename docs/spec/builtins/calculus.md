@@ -1821,7 +1821,7 @@ monotonically down.
   **Symbolic-exponent power times an exponential (as of v0.253).** A dedicated
   recogniser sits just after the Fresnel row, ahead of every general stage:
 
-      Integrate[x^p E^(a x^m), x]  ==  -(1/m) (-a)^(-s) Gamma[s, -a x^m],  s = (p+1)/m
+      Integrate[x^p E^(a x^m), x]  ==  -(1/m) x^(p+1) w^(-s) Gamma[s, w],  w = -a x^m,  s = (p+1)/m
 
   gated to a **symbolic** exponent `p` (`m` a positive integer, `a` free of `x`) and
   emitted only behind an exact differentiate-back certificate.  It exists because the
@@ -1832,10 +1832,25 @@ monotonically down.
   that pair of integrals — went from an 8 s abort to a closed form in 0.09 s.  A
   **numeric** exponent is deliberately left to the stages below, which give the
   elementary answer for a non-negative integer `p` and the cleaner `Erf` form
-  otherwise.  The certificate is checked twice, since the closed form is stated in the
-  principal-branch convention `(-a x^m)^k == (-a)^k x^(m k)`: an exact `Simplify` pass
-  first, then one under `PowerExpand`, which quotients out that convention and nothing
-  else.
+  otherwise.  The form is branch-exact (v0.6956): the prefactor `x^(p+1) w^(-s)` has
+  derivative exactly 0 and `w^(-s) w^(s-1) == w^(-1)` for every `w`, so it
+  differentiates back on every branch, certified by `Simplify` and then
+  `PossibleZeroQ`.  Until v0.6956 the prefactor was `(-a)^(-s)`, which is correct only
+  under `(-a x^m)^k == (-a)^k x^(m k)`, false for principal powers, and a
+  `PowerExpand` certificate pass accepted it: `Integrate[x^k E^(-a x), x]` was
+  `-a^(-1-k) Gamma[1+k, a x]`, whose derivative at `a = -1, x = -2, k = 1/2` is
+  `-Sqrt[2] I` against `Sqrt[2] I`.  It is now `-x^(1+k) (a x)^(-1-k) Gamma[1+k, a x]`.
+
+  **Symbolic powers of transcendental functions skip the ParallelMixed stages
+  (v0.6956).** In the Automatic cascade, `ParallelMixedTower` and
+  `ParallelMixedSpecial` decline at once on an integrand containing `g(x)^p` with `p`
+  symbolic (free of `x`, not a number) and `g` transcendental in `x` (`Sin[l x]^n`,
+  `Log[l x]^k`, `ArcSin[b x]^-k`). Such a power lies in no finitely generated
+  differential field the stages search, so they could only exhaust their budgets:
+  10 s on `Sin[l x]^n`, 45 s on `ArcSin[b x]^-k`, each a decline. Now 0.04–0.2 s.
+  The elementary closes of such powers (`Sin[x]^n Cos[x]`, `Log[x]^n/x`) are
+  `DerivativeDivides'`, earlier in the cascade. An explicit `Method ->` still runs
+  the stage.
 
   **A power times `Exp`/`Sin`/`Cos`/`Sinh`/`Cosh` of `c x^q` (v0.6588).** The same
   stage now covers `K x^p T(c x^q)` for any exact nonzero rational `q` and `p` exact or

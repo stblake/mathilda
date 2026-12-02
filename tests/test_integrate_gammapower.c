@@ -88,10 +88,51 @@ static void test_declines(void) {
                "x^n E^(-x) keeps its form");
 }
 
+/* The symbolic-exponent recognizer x^p E^(a x^m) is branch-exact (v0.6956): its
+ * answer differentiates back at a point in every sign quadrant of (a, x).  The
+ * former -(1/m) (-a)^(-s) Gamma[s, -a x^m] held only under (-a x^m)^k ==
+ * (-a)^k x^(m k): at a = -1, x = -2, k = 1/2 its derivative was -Sqrt[2] I
+ * against Sqrt[2] I. */
+static void test_symbolic_exponent_every_branch(void) {
+    ASSERT_MSG(eval_is("Integrate[x^k E^(-a x), x] === -x^(1 + k) (a x)^(-1 - k) Gamma[1 + k, a x]", "True"),
+               "x^k E^(-a x) takes the branch-exact form");
+    const char* fs[] = { "x^k E^(-a x)", "x^k E^(a x)", "x^k E^(-a x^2)", "3 x^k E^(a x^3)", "x^k E^(-a x)/b", NULL };
+    for (int i = 0; fs[i]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf,
+                 "With[{F = Integrate[%s, x]}, FreeQ[F, Integrate] && And @@ Flatten[Table["
+                 "Chop[N[(D[F, x] - %s) /. {a -> sa, k -> 1/2, b -> 3, x -> sx}]] == 0,"
+                 " {sa, {1, -1, I}}, {sx, {2, -2, 1 + I}}]]]", fs[i], fs[i]);
+        if (!eval_is(buf, "True")) fprintf(stderr, "branch check failed: %s\n", fs[i]);
+        ASSERT_MSG(eval_is(buf, "True"), "antiderivative differentiates back on every branch");
+    }
+}
+
+/* Symbolic powers of transcendental functions skip the ParallelMixed stages in
+ * the Automatic cascade (v0.6956): they declined after 10 s (Sin[l x]^n) and
+ * 45-55 s (ArcSin[b x]^-k); now well inside a 3 s budget.  The elementary closes
+ * of such powers are DerivativeDivides', earlier, and stay. */
+static void test_symbolic_transcendental_powers_fast(void) {
+    const char* slow[] = { "Sin[l x]^n", "Cos[b x]^k", "Log[l x]^k", "Tan[l x]^n", "ArcSin[b x]^(-k)", NULL };
+    for (int i = 0; slow[i]; i++) {
+        char buf[256];
+        snprintf(buf, sizeof buf, "TimeConstrained[Head[Quiet[Integrate[%s, x]]], 3, $Aborted]", slow[i]);
+        if (!eval_is(buf, "Integrate")) fprintf(stderr, "slow or wrong: %s\n", slow[i]);
+        ASSERT_MSG(eval_is(buf, "Integrate"), "a symbolic transcendental power declines quickly");
+    }
+    ASSERT_MSG(eval_is("Integrate[Log[x]^n/x, x] === Log[x]^(1 + n)/(1 + n)", "True"), "Log[x]^n/x closes");
+    ASSERT_MSG(eval_is("Integrate[Tan[x]^n Sec[x]^2, x] === Tan[x]^(1 + n)/(1 + n)", "True"), "Tan^n Sec^2 closes");
+    ASSERT_MSG(eval_is("FreeQ[Integrate[Sin[x]^n Cos[x], x], Integrate]", "True"), "Sin^n Cos closes");
+    ASSERT_MSG(eval_is("PossibleZeroQ[D[Integrate[Sin[x]^n Cos[x], x], x] - Sin[x]^n Cos[x]]", "True"),
+               "Sin^n Cos differentiates back");
+}
+
 int main(void) {
     core_init();
     TEST(test_trig_power);
     TEST(test_declines);
+    TEST(test_symbolic_exponent_every_branch);
+    TEST(test_symbolic_transcendental_powers_fast);
     printf("All GammaPower integration tests passed.\n");
     return 0;
 }

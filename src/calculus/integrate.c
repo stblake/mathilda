@@ -1885,9 +1885,15 @@ static bool pmt_result_declines(const Expr* result, const Expr* f, const Expr* x
         result_contains_head((Expr*)result, "ParallelMixed`ParallelIntegrateMixed");
 }
 
+static bool pms_symbolic_transcendental_power(const Expr* e, const Expr* x);
 static Expr* try_parallelmixedtower(Expr* f, Expr* x, bool cascade) {
     /* Skip pure rational functions -- BronsteinRational owns them (see above). */
     if (pmt_is_rational_structure(f)) return NULL;
+    /* the Automatic cascade skips a symbolic power of a transcendental function,
+     * as for ParallelMixedSpecial: ArcSin[b x]^-k spent 45 s here to decline.
+     * The elementary closes of such powers (Sin[x]^n Cos[x], Log[x]^n/x) are
+     * DerivativeDivides', earlier in the cascade. */
+    if (cascade && pms_symbolic_transcendental_power(f, x)) return NULL;
     if (pmt_has_foreign_kernel(f, x)) return NULL;   /* outside the elementary class */
     pmt_in_cascade = cascade;   /* consumed by builtin_integrate_pmt: backstop budgets */
     Expr* result = call_stage("Integrate`ParallelMixedTower", f, x);
@@ -2864,10 +2870,55 @@ static bool contains_inactive_integrate(const Expr* e) {
     return false;
 }
 
+/* g contains x inside a transcendental head (Sin, Log, ArcSin, ...: any head
+ * but Plus/Times/Power) or as an exponent (E^x, 2^x). */
+static bool pms_transcendental_in(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Power && e->data.function.arg_count == 2) {
+            if (depends_on_var(e->data.function.args[1], x)) return true;
+            return pms_transcendental_in(e->data.function.args[0], x);
+        }
+        if (n != SYM_Plus && n != SYM_Times && depends_on_var(e, x)) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pms_transcendental_in(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Some g(x)^p with p SYMBOLIC (free of x, not a number) and g transcendental in
+ * x: Sin[l x]^n, Log[l x]^k, ArcSin[b x]^-k.  Such a power is no element of a
+ * finitely generated differential field the special stage's ansatz ranges
+ * over, so the stage can only exhaust its budget: measured 10.1 s of a 10.2 s
+ * cascade on Sin[l x]^n, the same on Cos/Tan/Log powers, and 55 s on
+ * ArcSin[b x]^-k -- each a decline.  That cost reached DSolve, whose PDE
+ * characteristics spend a 6 s budget on such a quadrature (Polyanin 6.6.18-19). */
+static bool pms_symbolic_transcendental_power(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL && e->data.function.head->data.symbol.name == SYM_Power
+        && e->data.function.arg_count == 2) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* p = e->data.function.args[1];
+        bool numeric = p->type == EXPR_INTEGER || p->type == EXPR_BIGINT || p->type == EXPR_REAL
+            || (p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL
+                && (p->data.function.head->data.symbol.name == SYM_Rational
+                    || p->data.function.head->data.symbol.name == SYM_Complex));
+        if (!numeric && !depends_on_var(p, x) && pms_transcendental_in(b, x)) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pms_symbolic_transcendental_power(e->data.function.args[i], x)) return true;
+    return false;
+}
+
 /* budget: the cascade's seconds (PMS_*_BUDGET_SECONDS), or 0 for an explicit
  * Method -> request, which keeps the package's own default. */
 static Expr* try_parallelmixedspecial(Expr* f, Expr* x, double budget) {
     if (pmt_is_rational_structure(f)) return NULL;
+    /* the Automatic cascade skips a symbolic power of a transcendental function
+     * (pms_symbolic_transcendental_power); an explicit Method -> still runs */
+    if (budget > 0 && pms_symbolic_transcendental_power(f, x)) return NULL;
     bool cascade = budget > 0;
     pms_in_cascade = budget;            /* budget scope; see PMS_CASCADE_BUDGET_SECONDS */
     Expr* result = call_stage("Integrate`ParallelMixedSpecial", f, x);

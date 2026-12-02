@@ -4,12 +4,14 @@
  * rather than being a number), m a positive integer, and K, a free of x, and
  * integrates it as
  *
- *     INT x^p E^(a x^m) dx  =  -(1/m) (-a)^(-s) Gamma[s, -a x^m],   s = (p+1)/m,
+ *     INT x^p E^(a x^m) dx  =  -(1/m) x^(p+1) w^(-s) Gamma[s, w],
+ *     w = -a x^m,  s = (p+1)/m,
  *
- * which differentiates back exactly:  d/dx Gamma[s, u] = -u^(s-1) E^(-u) u', so
- * with u = -a x^m the prefactors cancel to x^(ms-1) E^(a x^m) = x^p E^(a x^m)
- * under the usual (-a x^m)^(s-1) = (-a)^(s-1) x^(m(s-1)) branch convention (the
- * same one Mathematica's answer for this family carries).
+ * which differentiates back on every branch:  d/dx Gamma[s, w] = -w^(s-1) E^(-w) w',
+ * the prefactor x^(p+1) w^(-s) has derivative exactly 0, and w^(-s) w^(s-1) == w^(-1)
+ * for every w (two powers of the same base).  (Until v0.6956 the prefactor was
+ * (-a)^(-s), correct only under (-a x^m)^k == (-a)^k x^(m k), false for principal
+ * powers -- a wrong antiderivative on part of the domain.)
  *
  * Why this exists as its own recognizer, and why it is gated to a SYMBOLIC
  * exponent.  With p symbolic the integrand is outside every elementary stage of
@@ -383,38 +385,30 @@ Expr* integrate_gammapower_try(Expr* f, Expr* x) {
     Expr* p = NULL; Expr* a = NULL; Expr* K = NULL; long m = 0;
     if (!gp_split(f, x, &p, &a, &m, &K)) return gp_trig_try(f, x);
 
-    /* s = (p+1)/m,  z = -a x^m,  result = -K/m (-a)^(-s) Gamma[s, z]. */
-    Expr* s = gp_ev2("Divide", gp_ev2("Plus", p, gp_int(1)), gp_int(m));
-    Expr* na = gp_ev(gp_fn1("Minus", expr_copy(a)));
-    Expr* z  = gp_ev2("Times", expr_copy(na),
-                      (m == 1) ? expr_copy(x) : gp_ev2("Power", expr_copy(x), gp_int(m)));
-    Expr* pref = gp_ev2("Power", na, gp_ev(gp_fn1("Minus", expr_copy(s))));
-    Expr* gam  = gp_ev2("Gamma", expr_copy(s), z);
-    Expr* body = gp_ev2("Times",
-                     gp_ev2("Times", gp_ev2("Divide", gp_ev(gp_fn1("Minus", K)), gp_int(m)),
-                            pref),
-                     gam);
-    expr_free(a); expr_free(s);
+    /* s = (p+1)/m; the branch-exact form G = -(K/m) x^(p+1) w^(-s) Gamma[s, w],
+     * w = -a x^m (gp_gform).  The earlier -(K/m) (-a)^(-s) Gamma[s, w] held only
+     * under (-a x^m)^k == (-a)^k x^(m k), which is false for principal powers:
+     * Integrate[x^k E^(-a x), x] = -a^(-1-k) Gamma[1+k, a x] differentiated to
+     * -Sqrt[2] I against Sqrt[2] I at a = -1, x = -2, k = 1/2 -- a wrong
+     * antiderivative, accepted by a PowerExpand diff-back pass that adopted the
+     * very convention in question.  The prefactor x^(p+1) w^(-s) has derivative
+     * exactly 0 and w^(-s) w^(s-1) == w^(-1) for every w, so this form
+     * differentiates back on every branch, and the PowerExpand pass is gone. */
+    Expr* q = gp_int(m);
+    Expr* s = gp_ev2("Divide", gp_ev2("Plus", expr_copy(p), gp_int(1)), expr_copy(q));
+    Expr* body = gp_ev2("Times", K, gp_gform(a, p, q, s, x));
+    expr_free(p); expr_free(q); expr_free(s);
 
-    /* Diff-back is the only acceptance criterion.  Two passes, because the closed
-     * form is stated in the principal-branch convention
-     * (-a x^m)^k == (-a)^k x^(m k), which Simplify does not apply on its own:
-     *   - a < 0, m == 1 verifies exactly (nothing to re-branch), the common case;
-     *   - a > 0 (so -a < 0) or m > 1 leaves (-x)^k / (x^2)^k in the derivative, and
-     *     only PowerExpand — i.e. adopting the very convention the formula is
-     *     written in — collapses it.
-     * The second pass therefore quotients out exactly that convention and nothing
-     * else: it is still a differentiation certificate, not a weaker test, and a
-     * genuinely mis-read exponent or coefficient fails both passes and declines. */
-    Expr* d = gp_ev2("D", expr_copy(body), expr_copy(x));
-    Expr* raw = gp_ev2("Subtract", d, expr_copy(f));
-    Expr* diff = gp_ev(gp_fn1("Simplify", expr_copy(raw)));
-    bool ok = (diff && diff->type == EXPR_INTEGER && diff->data.integer == 0);
-    expr_free(diff);
+    /* Diff-back is the only acceptance criterion: Simplify, then PossibleZeroQ
+     * (no branch convention is adopted). */
+    Expr* raw = gp_ev2("Subtract", gp_ev2("D", expr_copy(body), expr_copy(x)), expr_copy(f));
+    Expr* sim = gp_ev(gp_fn1("Simplify", expr_copy(raw)));
+    bool ok = gp_is_zero_int(sim);
+    expr_free(sim);
     if (!ok) {
-        Expr* pe2 = gp_ev(gp_fn1("Simplify", gp_ev(gp_fn1("PowerExpand", expr_copy(raw)))));
-        ok = (pe2 && pe2->type == EXPR_INTEGER && pe2->data.integer == 0);
-        expr_free(pe2);
+        Expr* z = gp_ev(gp_fn1("PossibleZeroQ", expr_copy(raw)));
+        ok = z && z->type == EXPR_SYMBOL && z->data.symbol.name == intern_symbol("True");
+        expr_free(z);
     }
     expr_free(raw);
     if (!ok) { expr_free(body); return NULL; }
