@@ -294,10 +294,14 @@ static bool chn_invariants_hold(Expr* const* a, const DSolveProblem* P, Expr* co
 
 static int chn_poly_ints(Expr* const* a, const DSolveProblem* P, size_t m, Expr** pfi) {
     size_t n = P->nind;
-    int np = ds_poly_first_integrals(a, P->ind_names, n, 1, CHN_FI_SECS, pfi, (int)m);
-    if ((size_t)np < m) {
-        chn_free_arr(pfi, (size_t)np);
-        np = ds_poly_first_integrals(a, P->ind_names, n, 2, CHN_FI_SECS, pfi, (int)m);
+    /* degree 1, 2, then 3: x y z beside a quadratic closes the Euler-type fields
+     * x (b y - c z) w_x + y (c z - a x) w_y + z (a x - b y) w_z (Polyanin 6.6.2.24,
+     * 6.6.3.4).  The ansatz at degree 3 in three variables has 19 unknowns, a
+     * linear solve well inside the budget. */
+    int np = 0;
+    for (int deg = 1; deg <= 3 && (size_t)np < m; deg++) {
+        if (deg > 1) chn_free_arr(pfi, (size_t)np);
+        np = ds_poly_first_integrals(a, P->ind_names, n, deg, CHN_FI_SECS, pfi, (int)m);
     }
     if ((size_t)np < m) { chn_free_arr(pfi, (size_t)np); return 0; }
     return np;
@@ -618,6 +622,189 @@ static bool chn_sequential_curves(const DSolveProblem* P, Expr* const* a, size_t
     return ok;
 }
 
+/* The m x m Jacobian of the invariants xi over the variables other than x_k is
+ * DECIDED nonzero: the invariants are functionally independent.  A dependent set
+ * would still pass back-substitution (any function of invariants solves the
+ * homogeneous equation) without being the general solution. */
+static bool chn_independent(const DSolveProblem* P, int k, Expr* const* xi, size_t m) {
+    size_t n = P->nind;
+    Expr** rows = malloc(m * sizeof(Expr*));
+    for (size_t i = 0; i < m; i++) {
+        Expr** row = malloc(m * sizeof(Expr*));
+        size_t q = 0;
+        for (size_t j = 0; j < n; j++) {
+            if (j == (size_t)k) continue;
+            row[q++] = ds_d(expr_copy(xi[i]), expr_new_symbol(P->ind_names[j]));
+        }
+        rows[i] = expr_new_function(expr_new_symbol(SYM_List), row, m);
+        free(row);
+    }
+    Expr* M = expr_new_function(expr_new_symbol(SYM_List), rows, m);
+    free(rows);
+    Expr* det = chn_budgeted(ds_call1("Det", M), CHN_SIMP_SECS);
+    bool ok = det && !ds_is_zero(det) && zero_test_decide(det) == ZERO_TEST_FALSE;
+    if (det) expr_free(det);
+    return ok;
+}
+
+/* A first integral of the PAIR (x_i, x_j) when the ratio a_i/a_j involves only
+ * x_i and x_j (pde-1481: a Tanh[b y]/(b Tanh[l x]) in x and y): the scalar ODE
+ * dx_i/dx_j = a_i/a_j, solved explicitly or implicitly, gives an invariant of the
+ * whole field.  Owned, or NULL. */
+static Expr* chn_pair_integral(const DSolveProblem* P, Expr* const* a, size_t i, size_t j) {
+    size_t n = P->nind;
+    if (ds_is_zero(a[i]) || ds_is_zero(a[j])) return NULL;
+    Expr* r = eval_and_free(ds_call1(SYM_Together, divide(expr_copy(a[i]), expr_copy(a[j]))));
+    for (size_t v = 0; v < n; v++)
+        if (v != i && v != j && ds_contains(r, P->ind_names[v])) { expr_free(r); return NULL; }
+    if (!ds_contains(r, P->ind_names[i]) && !ds_contains(r, P->ind_names[j])) { expr_free(r); return NULL; }
+    const char* Ys = intern_symbol("DSolve`chS");
+    const char* Dc = intern_symbol("DSolve`chD");
+    const char* tj = P->ind_names[j];
+    const char* cst = intern_symbol("DSolve`chP");
+    Expr* Yt = ds_call1(Ys, expr_new_symbol(tj));
+    r = ds_subst(r, expr_new_symbol(P->ind_names[i]), expr_copy(Yt));
+    Expr* sol = chn_budgeted(expr_new_function(expr_new_symbol(SYM_DSolve), (Expr*[]){
+        ds_call2(SYM_Equal, ds_make_funcapp(Ys, 1, tj), r), expr_copy(Yt), expr_new_symbol(tj),
+        ds_call2(SYM_Rule, expr_new_symbol(SYM_GeneratedParameters), expr_new_symbol(Dc)) }, 4),
+        CHN_SCALAR_SECS);
+    Expr* inv = NULL;
+    const Expr* el = NULL;
+    if (sol && head_is(sol, SYM_List) && sol->data.function.arg_count >= 1
+        && head_is(sol->data.function.args[0], SYM_List)
+        && sol->data.function.args[0]->data.function.arg_count == 1)
+        el = sol->data.function.args[0]->data.function.args[0];
+    if (el && (head_is((Expr*)el, SYM_Rule) || head_is((Expr*)el, SYM_Equal))) {
+        Expr* G = ds_call2(SYM_Subtract, expr_copy(el->data.function.args[0]), expr_copy(el->data.function.args[1]));
+        G = ds_subst(eval_and_free(G), expr_copy(Yt), expr_new_symbol(P->ind_names[i]));
+        G = ds_subst(G, ds_call1(Dc, expr_new_integer(1)), expr_new_symbol(cst));
+        if (ds_contains(G, cst) && !ds_contains(G, Ys) && !ds_contains(G, Dc))
+            inv = chn_solve_for(ds_call2(SYM_Equal, G, expr_new_integer(0)), cst);
+        else expr_free(G);
+        if (inv) { Expr* d = chn_definite_inert(inv, NULL); expr_free(inv); inv = d; }
+    }
+    expr_free(Yt);
+    if (sol) expr_free(sol);
+    return inv;
+}
+
+/* W1c: REDUCTION by partial first integrals.  When the cascade and the polynomial
+ * integrals give fewer than the m = n - 1 invariants, m - 1 integrals F_i (any
+ * polynomial ones of degree <= 3, then pair integrals) are solved, F_i == c_i, for
+ * m - 1 of the variables other than x_k; the remaining characteristic equation
+ * x_j' = a_j/a_k is then ONE scalar ODE in t, solved explicitly or implicitly,
+ * and its invariant G, with c_i -> F_i, completes the set.  Valid because each c_i
+ * is constant along a characteristic; G's quadratures are made definite first.
+ * Accepted only with every invariant exact and the set independent.  Only the
+ * invariants are produced (no curves), so the caller restricts this to equations
+ * whose reaction and forcing terms do not need the curves.  xi[] filled on
+ * success (owned). */
+static bool chn_reduction(const DSolveProblem* P, Expr* const* a, int k, size_t m, Expr** xi) {
+    size_t n = P->nind;
+    if (m < 2) return false;
+    size_t need = m - 1;
+    Expr* F[DS_PDE_MAXIND] = { NULL };
+    size_t r = 0;
+    /* polynomial integrals, degree 1..3 (each count r < m: the full set would
+     * already have answered) */
+    for (int deg = 1; deg <= 3 && r < need; deg++) {
+        Expr* pf[DS_PDE_MAXIND] = { NULL };
+        int np = ds_poly_first_integrals(a, P->ind_names, n, deg, CHN_FI_SECS, pf, (int)need);
+        if ((size_t)np > r) { chn_free_arr(F, r); for (int i = 0; i < np; i++) F[i] = pf[i]; r = (size_t)np; }
+        else chn_free_arr(pf, (size_t)np);
+    }
+    /* pair integrals */
+    for (size_t i = 0; i < n && r < need; i++)
+        for (size_t j = 0; j < n && r < need; j++) {
+            if (i == j) continue;
+            Expr* g = chn_pair_integral(P, a, i, j);
+            if (!g) continue;
+            /* independent of those already found: its gradient is not a
+             * combination (checked at the end with the full set) */
+            bool dup = false;
+            for (size_t q = 0; q < r && !dup; q++) dup = expr_eq(F[q], g);
+            if (dup) { expr_free(g); continue; }
+            F[r++] = g;
+        }
+    if (r < need) { chn_free_arr(F, r); return false; }
+    /* eliminate `need` variables other than x_k, keep one: try each choice of the
+     * kept variable j */
+    bool ok = false;
+    const char* c0[DS_PDE_MAXIND];
+    for (size_t i = 0; i < need; i++) {
+        char buf[48];
+        snprintf(buf, sizeof buf, "DSolve`chR%zu", i + 1);
+        c0[i] = intern_symbol(buf);
+    }
+    const char* t = P->ind_names[k];
+    for (size_t j = 0; j < n && !ok; j++) {
+        if (j == (size_t)k || ds_is_zero(a[j])) continue;
+        /* Solve {F_i == c_i} for the eliminated variables */
+        Expr** eqs = malloc(need * sizeof(Expr*));
+        Expr** vs = malloc(need * sizeof(Expr*));
+        size_t ne = 0;
+        for (size_t i = 0; i < need; i++) eqs[i] = ds_call2(SYM_Equal, expr_copy(F[i]), expr_new_symbol(c0[i]));
+        for (size_t v = 0; v < n; v++) if (v != (size_t)k && v != j) vs[ne++] = expr_new_symbol(P->ind_names[v]);
+        Expr* sv = chn_budgeted(ds_call2(SYM_Solve, expr_new_function(expr_new_symbol(SYM_List), eqs, need),
+                                         expr_new_function(expr_new_symbol(SYM_List), vs, ne)), CHN_SOLVE_SECS);
+        free(eqs); free(vs);
+        Expr* rule = NULL;
+        if (sv && head_is(sv, SYM_List) && sv->data.function.arg_count >= 1
+            && head_is(sv->data.function.args[0], SYM_List))
+            rule = chn_principal(expr_copy(sv->data.function.args[0]));
+        if (sv) expr_free(sv);
+        if (!rule) continue;
+        /* the reduced scalar ODE x_j' = (a_j/a_k)(t, x_j; eliminated -> E(c)) */
+        Expr* rj = eval_and_free(ds_call2(SYM_ReplaceAll,
+                       divide(expr_copy(a[j]), expr_copy(a[k])), expr_copy(rule)));
+        bool clean = true;
+        for (size_t v = 0; v < n; v++)
+            if (v != (size_t)k && v != j && ds_contains(rj, P->ind_names[v])) clean = false;
+        Expr* G = NULL;
+        if (clean) {
+            const char* Ys = intern_symbol("DSolve`chS");
+            const char* Dc = intern_symbol("DSolve`chD");
+            const char* cst = intern_symbol("DSolve`chP");
+            Expr* Yt = ds_call1(Ys, expr_new_symbol(t));
+            rj = ds_subst(rj, expr_new_symbol(P->ind_names[j]), expr_copy(Yt));
+            Expr* sol = chn_budgeted(expr_new_function(expr_new_symbol(SYM_DSolve), (Expr*[]){
+                ds_call2(SYM_Equal, ds_make_funcapp(Ys, 1, t), rj), expr_copy(Yt), expr_new_symbol(t),
+                ds_call2(SYM_Rule, expr_new_symbol(SYM_GeneratedParameters), expr_new_symbol(Dc)) }, 4),
+                CHN_SCALAR_SECS);
+            rj = NULL;
+            const Expr* el = NULL;
+            if (sol && head_is(sol, SYM_List) && sol->data.function.arg_count >= 1
+                && head_is(sol->data.function.args[0], SYM_List)
+                && sol->data.function.args[0]->data.function.arg_count >= 1)
+                el = sol->data.function.args[0]->data.function.args[0];
+            if (el && (head_is((Expr*)el, SYM_Rule) || head_is((Expr*)el, SYM_Equal))) {
+                Expr* g = ds_call2(SYM_Subtract, expr_copy(el->data.function.args[0]),
+                                   expr_copy(el->data.function.args[1]));
+                g = ds_subst(eval_and_free(g), expr_copy(Yt), expr_new_symbol(P->ind_names[j]));
+                g = ds_subst(g, ds_call1(Dc, expr_new_integer(1)), expr_new_symbol(cst));
+                if (ds_contains(g, cst) && !ds_contains(g, Ys) && !ds_contains(g, Dc))
+                    G = chn_solve_for(ds_call2(SYM_Equal, g, expr_new_integer(0)), cst);
+                else expr_free(g);
+            }
+            expr_free(Yt);
+            if (sol) expr_free(sol);
+        }
+        if (rj) expr_free(rj);
+        expr_free(rule);
+        if (!G) continue;
+        /* definite quadratures, then c_i -> F_i */
+        Expr* Gd = chn_definite_inert(G, NULL);
+        expr_free(G);
+        for (size_t i = 0; i < need; i++) Gd = ds_subst(Gd, expr_new_symbol(c0[i]), expr_copy(F[i]));
+        for (size_t i = 0; i < need; i++) xi[i] = expr_copy(F[i]);
+        xi[need] = Gd;
+        ok = chn_invariants_hold(a, P, xi, m) && chn_independent(P, k, xi, m);
+        if (!ok) { chn_free_arr(xi, m); for (size_t i = 0; i < m; i++) xi[i] = NULL; }
+    }
+    chn_free_arr(F, r);
+    return ok;
+}
+
 /* Steps 2-4 of the method with the parameter x_k: the invariants (cascade or
  * polynomial integrals), then w along the characteristic.  The body (owned),
  * not yet verified, or NULL.  a, c, f borrowed. */
@@ -675,6 +862,20 @@ static Expr* chn_solve_with(const DSolveProblem* P, Expr* const* a, const Expr* 
                 ok = chn_sequential_curves(P, a, n, k, m, t, cs, c, f, X, xi)
                   && chn_invariants_hold(a, P, xi, m);
             }
+        }
+    }
+
+    /* ---- 3. W1c: reduction by partial integrals, when neither source gave the
+     * full set; invariants only, so c and f must not need the curves ---- */
+    if (!ok) {
+        bool free_cf = true;
+        for (size_t j = 0; j < n && free_cf; j++)
+            if (j != (size_t)k && (ds_contains(c, P->ind_names[j]) || ds_contains(f, P->ind_names[j])))
+                free_cf = false;
+        if (free_cf) {
+            chn_free_arr(X, n); chn_free_arr(xi, m);
+            for (size_t j = 0; j < n; j++) { X[j] = NULL; xi[j] = NULL; }
+            ok = chn_reduction(P, a, k, m, xi);
         }
     }
 

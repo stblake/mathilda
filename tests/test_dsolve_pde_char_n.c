@@ -158,6 +158,24 @@ static void test_sequential(void) {
     assert_true("ok3[a D[w[x,y,z],x] + b D[w[x,y,z],y] + c ArcTan[l x]^n ArcTan[m z]^k D[w[x,y,z],z] == 0]");
 }
 
+/* coupled systems: polynomial integrals of degree 3 (x y z beside a linear or
+ * quadratic one, Polyanin 6.6.2.24, 6.6.3.4), and REDUCTION by a partial
+ * integral (W1c): one integral is solved for a variable and the remaining
+ * characteristic equation is a scalar ODE (6.6.1.14, 6.6.2.27) */
+static void test_degree3_and_reduction(void) {
+    assert_true("ok3[x (b y - c z) D[w[x,y,z],x] + y (c z - a x) D[w[x,y,z],y] + z (a x - b y) D[w[x,y,z],z] == 0]");
+    assert_true("!FreeQ[DSolve[x (b y - c z) D[w[x,y,z],x] + y (c z - a x) D[w[x,y,z],y] + z (a x - b y) D[w[x,y,z],z] == 0,"
+                " w[x,y,z], {x,y,z}], x y z]");
+    assert_true("ok3[x (b y^2 - c z^2) D[w[x,y,z],x] + y (c z^2 - a x^2) D[w[x,y,z],y] + z (a x^2 - b y^2) D[w[x,y,z],z] == 0]");
+    assert_true("ok3[2 b c (a x - b y) D[w[x,y,z],x] - a c (a x - b y - c z) D[w[x,y,z],y]"
+                " - a b (a x - b y - 3 c z) D[w[x,y,z],z] == 0]");
+    assert_true("ok3[a (y^2 + z^2) D[w[x,y,z],x] + x (b z - a y) D[w[x,y,z],y] - x (b y + a z) D[w[x,y,z],z] == 0]");
+    /* the reduced answer carries TWO independent invariants */
+    assert_true("With[{s = DSolve[a (y^2 + z^2) D[w[x,y,z],x] + x (b z - a y) D[w[x,y,z],y]"
+                " - x (b y + a z) D[w[x,y,z],z] == 0, w[x,y,z], {x,y,z}]},"
+                " MatchQ[s, {{_ -> C[1][_, _]}}]]");
+}
+
 static void test_coupled(void) {
     /* the parameter is chosen on the ratio system: a common factor of every
      * coefficient (x here) cancels, leaving a constant-coefficient field */
@@ -221,6 +239,7 @@ int main(void) {
     TEST(test_coupled);
     TEST(test_inert_curves);
     TEST(test_sequential);
+    TEST(test_degree3_and_reduction);
     TEST(test_declines);
     printf("All PDE characteristics tests passed.\n");
     return 0;
