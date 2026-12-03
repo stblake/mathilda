@@ -794,7 +794,7 @@ def history_dialog(tmp):
 def complete_symbol(tmp):
     s = interactive(tmp, extra={"MATHILDA_HISTFILE": ""})
     try:
-        s.send("Integr\t")
+        s.send("Integrat\t")
         s.expect(r"Integrate")
         s.send("[x, x]\r")
         s.expect(r"Out\[1\]= 1/2 x\^2")
@@ -1317,7 +1317,7 @@ def editor_readline_fallback(tmp):
         s.send("1]\r")
         s.expect(r"Out\[1\]= f\[1\]")
         wait_prompt(s, 2)
-        s.send("Integr\t")
+        s.send("Integrat\t")
         s.expect(r"Integrate")
         s.send("[x, x]\r")
         s.expect(r"Out\[2\]= 1/2 x\^2")
