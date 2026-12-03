@@ -1,0 +1,832 @@
+{"id": "bring-like", "test": "genusAFF", "status": "OK", "time": 1.3923540115356445, "value": "4"}
+{"id": "bring-like", "test": "genusPAFF", "status": "OK", "time": 1.3923540115356445, "value": "4"}
+{"id": "bring-like", "test": "nsingPAFF", "status": "OK", "time": 1.3923540115356445, "value": "1"}
+{"id": "bring-like", "test": "gsingPAFF", "status": "OK", "time": 1.3923540115356445, "value": "1"}
+{"id": "bring-like", "test": "singPAFF", "status": "OK", "time": 1.3923540115356445, "value": "(12) -> \n                 1\n   (12)  [(1:0:0) ]\n\n(13) ->"}
+{"id": "char2-5-1", "test": "genusAFF", "status": "OK", "time": 1.3507990837097168, "value": "0"}
+{"id": "char2-5-1", "test": "genusPAFF", "status": "OK", "time": 1.3507990837097168, "value": "0"}
+{"id": "char2-5-1", "test": "nsingPAFF", "status": "OK", "time": 1.3507990837097168, "value": "2"}
+{"id": "char2-5-1", "test": "gsingPAFF", "status": "OK", "time": 1.3507990837097168, "value": "2"}
+{"id": "char2-5-1", "test": "singPAFF", "status": "OK", "time": 1.3507990837097168, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "char2-6-1", "test": "genusAFF", "status": "OK", "time": 1.478605031967163, "value": "0"}
+{"id": "char2-6-1", "test": "genusPAFF", "status": "OK", "time": 1.478605031967163, "value": "0"}
+{"id": "char2-6-1", "test": "nsingPAFF", "status": "OK", "time": 1.478605031967163, "value": "2"}
+{"id": "char2-6-1", "test": "gsingPAFF", "status": "OK", "time": 1.478605031967163, "value": "2"}
+{"id": "char2-6-1", "test": "singPAFF", "status": "OK", "time": 1.478605031967163, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "char2-7-0", "test": "genusAFF", "status": "OK", "time": 1.3853511810302734, "value": "0"}
+{"id": "char2-7-0", "test": "genusPAFF", "status": "OK", "time": 1.3853511810302734, "value": "0"}
+{"id": "char2-7-0", "test": "nsingPAFF", "status": "OK", "time": 1.3853511810302734, "value": "2"}
+{"id": "char2-7-0", "test": "gsingPAFF", "status": "OK", "time": 1.3853511810302734, "value": "2"}
+{"id": "char2-7-0", "test": "singPAFF", "status": "OK", "time": 1.3853511810302734, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-2-3", "test": "genusAFF", "status": "OK", "time": 1.3761138916015625, "value": "0"}
+{"id": "cusp-2-3", "test": "genusPAFF", "status": "OK", "time": 1.3761138916015625, "value": "0"}
+{"id": "cusp-2-3", "test": "nsingPAFF", "status": "OK", "time": 1.3761138916015625, "value": "1"}
+{"id": "cusp-2-3", "test": "gsingPAFF", "status": "OK", "time": 1.3761138916015625, "value": "1"}
+{"id": "cusp-2-3", "test": "singPAFF", "status": "OK", "time": 1.3761138916015625, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-2-5", "test": "genusAFF", "status": "OK", "time": 1.3390851020812988, "value": "0"}
+{"id": "cusp-2-5", "test": "genusPAFF", "status": "OK", "time": 1.3390851020812988, "value": "0"}
+{"id": "cusp-2-5", "test": "nsingPAFF", "status": "OK", "time": 1.3390851020812988, "value": "2"}
+{"id": "cusp-2-5", "test": "gsingPAFF", "status": "OK", "time": 1.3390851020812988, "value": "2"}
+{"id": "cusp-2-5", "test": "singPAFF", "status": "OK", "time": 1.3390851020812988, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-3-4", "test": "genusAFF", "status": "OK", "time": 1.4072048664093018, "value": "0"}
+{"id": "cusp-3-4", "test": "genusPAFF", "status": "OK", "time": 1.4072048664093018, "value": "0"}
+{"id": "cusp-3-4", "test": "nsingPAFF", "status": "OK", "time": 1.4072048664093018, "value": "1"}
+{"id": "cusp-3-4", "test": "gsingPAFF", "status": "OK", "time": 1.4072048664093018, "value": "1"}
+{"id": "cusp-3-4", "test": "singPAFF", "status": "OK", "time": 1.4072048664093018, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-3-5", "test": "genusAFF", "status": "OK", "time": 1.3847081661224365, "value": "0"}
+{"id": "cusp-3-5", "test": "genusPAFF", "status": "OK", "time": 1.3847081661224365, "value": "0"}
+{"id": "cusp-3-5", "test": "nsingPAFF", "status": "OK", "time": 1.3847081661224365, "value": "2"}
+{"id": "cusp-3-5", "test": "gsingPAFF", "status": "OK", "time": 1.3847081661224365, "value": "2"}
+{"id": "cusp-3-5", "test": "singPAFF", "status": "OK", "time": 1.3847081661224365, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-3-7", "test": "genusAFF", "status": "OK", "time": 1.3769898414611816, "value": "0"}
+{"id": "cusp-3-7", "test": "genusPAFF", "status": "OK", "time": 1.3769898414611816, "value": "0"}
+{"id": "cusp-3-7", "test": "nsingPAFF", "status": "OK", "time": 1.3769898414611816, "value": "2"}
+{"id": "cusp-3-7", "test": "gsingPAFF", "status": "OK", "time": 1.3769898414611816, "value": "2"}
+{"id": "cusp-3-7", "test": "singPAFF", "status": "OK", "time": 1.3769898414611816, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-4-5", "test": "genusAFF", "status": "OK", "time": 1.4342851638793945, "value": "0"}
+{"id": "cusp-4-5", "test": "genusPAFF", "status": "OK", "time": 1.4342851638793945, "value": "0"}
+{"id": "cusp-4-5", "test": "nsingPAFF", "status": "OK", "time": 1.4342851638793945, "value": "1"}
+{"id": "cusp-4-5", "test": "gsingPAFF", "status": "OK", "time": 1.4342851638793945, "value": "1"}
+{"id": "cusp-4-5", "test": "singPAFF", "status": "OK", "time": 1.4342851638793945, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-4-9", "test": "genusAFF", "status": "OK", "time": 1.4056098461151123, "value": "0"}
+{"id": "cusp-4-9", "test": "genusPAFF", "status": "OK", "time": 1.4056098461151123, "value": "0"}
+{"id": "cusp-4-9", "test": "nsingPAFF", "status": "OK", "time": 1.4056098461151123, "value": "2"}
+{"id": "cusp-4-9", "test": "gsingPAFF", "status": "OK", "time": 1.4056098461151123, "value": "2"}
+{"id": "cusp-4-9", "test": "singPAFF", "status": "OK", "time": 1.4056098461151123, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-5-7", "test": "genusAFF", "status": "OK", "time": 1.427060842514038, "value": "0"}
+{"id": "cusp-5-7", "test": "genusPAFF", "status": "OK", "time": 1.427060842514038, "value": "0"}
+{"id": "cusp-5-7", "test": "nsingPAFF", "status": "OK", "time": 1.427060842514038, "value": "2"}
+{"id": "cusp-5-7", "test": "gsingPAFF", "status": "OK", "time": 1.427060842514038, "value": "2"}
+{"id": "cusp-5-7", "test": "singPAFF", "status": "OK", "time": 1.427060842514038, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "cusp-6-7", "test": "genusAFF", "status": "OK", "time": 1.3624238967895508, "value": "0"}
+{"id": "cusp-6-7", "test": "genusPAFF", "status": "OK", "time": 1.3624238967895508, "value": "0"}
+{"id": "cusp-6-7", "test": "nsingPAFF", "status": "OK", "time": 1.3624238967895508, "value": "1"}
+{"id": "cusp-6-7", "test": "gsingPAFF", "status": "OK", "time": 1.3624238967895508, "value": "1"}
+{"id": "cusp-6-7", "test": "singPAFF", "status": "OK", "time": 1.3624238967895508, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "fermat-3", "test": "genusAFF", "status": "OK", "time": 1.3621366024017334, "value": "1"}
+{"id": "fermat-3", "test": "genusPAFF", "status": "OK", "time": 1.3621366024017334, "value": "1"}
+{"id": "fermat-3", "test": "nsingPAFF", "status": "OK", "time": 1.3621366024017334, "value": "0"}
+{"id": "fermat-3", "test": "gsingPAFF", "status": "OK", "time": 1.3621366024017334, "value": "0"}
+{"id": "fermat-3", "test": "singPAFF", "status": "OK", "time": 1.3621366024017334, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "fermat-4", "test": "genusAFF", "status": "OK", "time": 1.4738409519195557, "value": "3"}
+{"id": "fermat-4", "test": "genusPAFF", "status": "OK", "time": 1.4738409519195557, "value": "3"}
+{"id": "fermat-4", "test": "nsingPAFF", "status": "OK", "time": 1.4738409519195557, "value": "0"}
+{"id": "fermat-4", "test": "gsingPAFF", "status": "OK", "time": 1.4738409519195557, "value": "0"}
+{"id": "fermat-4", "test": "singPAFF", "status": "OK", "time": 1.4738409519195557, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "fermat-4", "test": "gaps", "status": "OK", "time": 1.4738409519195557, "value": "[1,1,1,2,3,3,4,5]"}
+{"id": "fermat-5", "test": "genusAFF", "status": "OK", "time": 1.4601142406463623, "value": "6"}
+{"id": "fermat-5", "test": "genusPAFF", "status": "OK", "time": 1.4601142406463623, "value": "6"}
+{"id": "fermat-5", "test": "nsingPAFF", "status": "OK", "time": 1.4601142406463623, "value": "0"}
+{"id": "fermat-5", "test": "gsingPAFF", "status": "OK", "time": 1.4601142406463623, "value": "0"}
+{"id": "fermat-5", "test": "singPAFF", "status": "OK", "time": 1.4601142406463623, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "fermat-5", "test": "gaps", "status": "OK", "time": 1.4601142406463623, "value": "[1,1,1,1,2,3,3,3,4,5,6,6,7,8]"}
+{"id": "fermat-6", "test": "genusAFF", "status": "OK", "time": 1.3420629501342773, "value": "10"}
+{"id": "fermat-6", "test": "genusPAFF", "status": "OK", "time": 1.3420629501342773, "value": "10"}
+{"id": "fermat-6", "test": "nsingPAFF", "status": "OK", "time": 1.3420629501342773, "value": "0"}
+{"id": "fermat-6", "test": "gsingPAFF", "status": "OK", "time": 1.3420629501342773, "value": "0"}
+{"id": "fermat-6", "test": "singPAFF", "status": "OK", "time": 1.3420629501342773, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "fermat-7", "test": "genusAFF", "status": "OK", "time": 1.4989800453186035, "value": "15"}
+{"id": "fermat-7", "test": "genusPAFF", "status": "OK", "time": 1.4989800453186035, "value": "15"}
+{"id": "fermat-7", "test": "nsingPAFF", "status": "OK", "time": 1.4989800453186035, "value": "0"}
+{"id": "fermat-7", "test": "gsingPAFF", "status": "OK", "time": 1.4989800453186035, "value": "0"}
+{"id": "fermat-7", "test": "singPAFF", "status": "OK", "time": 1.4989800453186035, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "fermat-8", "test": "genusAFF", "status": "OK", "time": 1.5383198261260986, "value": "21"}
+{"id": "fermat-8", "test": "genusPAFF", "status": "OK", "time": 1.5383198261260986, "value": "21"}
+{"id": "fermat-8", "test": "nsingPAFF", "status": "OK", "time": 1.5383198261260986, "value": "0"}
+{"id": "fermat-8", "test": "gsingPAFF", "status": "OK", "time": 1.5383198261260986, "value": "0"}
+{"id": "fermat-8", "test": "singPAFF", "status": "OK", "time": 1.5383198261260986, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-11a1", "test": "genusAFF", "status": "OK", "time": 1.4289109706878662, "value": "1"}
+{"id": "g1-11a1", "test": "genusPAFF", "status": "OK", "time": 1.4289109706878662, "value": "1"}
+{"id": "g1-11a1", "test": "nsingPAFF", "status": "OK", "time": 1.4289109706878662, "value": "0"}
+{"id": "g1-11a1", "test": "gsingPAFF", "status": "OK", "time": 1.4289109706878662, "value": "0"}
+{"id": "g1-11a1", "test": "singPAFF", "status": "OK", "time": 1.4289109706878662, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-37a1", "test": "genusAFF", "status": "OK", "time": 1.4731268882751465, "value": "1"}
+{"id": "g1-37a1", "test": "genusPAFF", "status": "OK", "time": 1.4731268882751465, "value": "1"}
+{"id": "g1-37a1", "test": "nsingPAFF", "status": "OK", "time": 1.4731268882751465, "value": "0"}
+{"id": "g1-37a1", "test": "gsingPAFF", "status": "OK", "time": 1.4731268882751465, "value": "0"}
+{"id": "g1-37a1", "test": "singPAFF", "status": "OK", "time": 1.4731268882751465, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-389a1", "test": "genusAFF", "status": "OK", "time": 1.4025352001190186, "value": "1"}
+{"id": "g1-389a1", "test": "genusPAFF", "status": "OK", "time": 1.4025352001190186, "value": "1"}
+{"id": "g1-389a1", "test": "nsingPAFF", "status": "OK", "time": 1.4025352001190186, "value": "0"}
+{"id": "g1-389a1", "test": "gsingPAFF", "status": "OK", "time": 1.4025352001190186, "value": "0"}
+{"id": "g1-389a1", "test": "singPAFF", "status": "OK", "time": 1.4025352001190186, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-5077a1", "test": "genusAFF", "status": "OK", "time": 1.4455749988555908, "value": "1"}
+{"id": "g1-5077a1", "test": "genusPAFF", "status": "OK", "time": 1.4455749988555908, "value": "1"}
+{"id": "g1-5077a1", "test": "nsingPAFF", "status": "OK", "time": 1.4455749988555908, "value": "0"}
+{"id": "g1-5077a1", "test": "gsingPAFF", "status": "OK", "time": 1.4455749988555908, "value": "0"}
+{"id": "g1-5077a1", "test": "singPAFF", "status": "OK", "time": 1.4455749988555908, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-bq-1", "test": "genusAFF", "status": "OK", "time": 1.4032719135284424, "value": "1"}
+{"id": "g1-bq-1", "test": "genusPAFF", "status": "OK", "time": 1.4032719135284424, "value": "1"}
+{"id": "g1-bq-1", "test": "nsingPAFF", "status": "OK", "time": 1.4032719135284424, "value": "2"}
+{"id": "g1-bq-1", "test": "gsingPAFF", "status": "OK", "time": 1.4032719135284424, "value": "2"}
+{"id": "g1-bq-1", "test": "singPAFF", "status": "OK", "time": 1.4032719135284424, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-bq-2", "test": "genusAFF", "status": "OK", "time": 1.4910061359405518, "value": "1"}
+{"id": "g1-bq-2", "test": "genusPAFF", "status": "OK", "time": 1.4910061359405518, "value": "1"}
+{"id": "g1-bq-2", "test": "nsingPAFF", "status": "OK", "time": 1.4910061359405518, "value": "2"}
+{"id": "g1-bq-2", "test": "gsingPAFF", "status": "OK", "time": 1.4910061359405518, "value": "2"}
+{"id": "g1-bq-2", "test": "singPAFF", "status": "OK", "time": 1.4910061359405518, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-c-1", "test": "genusAFF", "status": "OK", "time": 1.4962520599365234, "value": "1"}
+{"id": "g1-c-1", "test": "genusPAFF", "status": "OK", "time": 1.4962520599365234, "value": "1"}
+{"id": "g1-c-1", "test": "nsingPAFF", "status": "OK", "time": 1.4962520599365234, "value": "0"}
+{"id": "g1-c-1", "test": "gsingPAFF", "status": "OK", "time": 1.4962520599365234, "value": "0"}
+{"id": "g1-c-1", "test": "singPAFF", "status": "OK", "time": 1.4962520599365234, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-c-2", "test": "genusAFF", "status": "OK", "time": 1.3643338680267334, "value": "1"}
+{"id": "g1-c-2", "test": "genusPAFF", "status": "OK", "time": 1.3643338680267334, "value": "1"}
+{"id": "g1-c-2", "test": "nsingPAFF", "status": "OK", "time": 1.3643338680267334, "value": "0"}
+{"id": "g1-c-2", "test": "gsingPAFF", "status": "OK", "time": 1.3643338680267334, "value": "0"}
+{"id": "g1-c-2", "test": "singPAFF", "status": "OK", "time": 1.3643338680267334, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-c-3", "test": "genusAFF", "status": "OK", "time": 1.4909071922302246, "value": "1"}
+{"id": "g1-c-3", "test": "genusPAFF", "status": "OK", "time": 1.4909071922302246, "value": "1"}
+{"id": "g1-c-3", "test": "nsingPAFF", "status": "OK", "time": 1.4909071922302246, "value": "0"}
+{"id": "g1-c-3", "test": "gsingPAFF", "status": "OK", "time": 1.4909071922302246, "value": "0"}
+{"id": "g1-c-3", "test": "singPAFF", "status": "OK", "time": 1.4909071922302246, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-c-4", "test": "genusAFF", "status": "OK", "time": 1.521003007888794, "value": "1"}
+{"id": "g1-c-4", "test": "genusPAFF", "status": "OK", "time": 1.521003007888794, "value": "1"}
+{"id": "g1-c-4", "test": "nsingPAFF", "status": "OK", "time": 1.521003007888794, "value": "0"}
+{"id": "g1-c-4", "test": "gsingPAFF", "status": "OK", "time": 1.521003007888794, "value": "0"}
+{"id": "g1-c-4", "test": "singPAFF", "status": "OK", "time": 1.521003007888794, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-c-5", "test": "genusAFF", "status": "OK", "time": 1.5042059421539307, "value": "1"}
+{"id": "g1-c-5", "test": "genusPAFF", "status": "OK", "time": 1.5042059421539307, "value": "1"}
+{"id": "g1-c-5", "test": "nsingPAFF", "status": "OK", "time": 1.5042059421539307, "value": "0"}
+{"id": "g1-c-5", "test": "gsingPAFF", "status": "OK", "time": 1.5042059421539307, "value": "0"}
+{"id": "g1-c-5", "test": "singPAFF", "status": "OK", "time": 1.5042059421539307, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-c-fermat3", "test": "genusAFF", "status": "OK", "time": 1.4344391822814941, "value": "1"}
+{"id": "g1-c-fermat3", "test": "genusPAFF", "status": "OK", "time": 1.4344391822814941, "value": "1"}
+{"id": "g1-c-fermat3", "test": "nsingPAFF", "status": "OK", "time": 1.4344391822814941, "value": "0"}
+{"id": "g1-c-fermat3", "test": "gsingPAFF", "status": "OK", "time": 1.4344391822814941, "value": "0"}
+{"id": "g1-c-fermat3", "test": "singPAFF", "status": "OK", "time": 1.4344391822814941, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-q-1", "test": "genusAFF", "status": "OK", "time": 1.5078070163726807, "value": "1"}
+{"id": "g1-q-1", "test": "genusPAFF", "status": "OK", "time": 1.5078070163726807, "value": "1"}
+{"id": "g1-q-1", "test": "nsingPAFF", "status": "OK", "time": 1.5078070163726807, "value": "1"}
+{"id": "g1-q-1", "test": "gsingPAFF", "status": "OK", "time": 1.5078070163726807, "value": "1"}
+{"id": "g1-q-1", "test": "singPAFF", "status": "OK", "time": 1.5078070163726807, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-q-2", "test": "genusAFF", "status": "OK", "time": 1.4950370788574219, "value": "1"}
+{"id": "g1-q-2", "test": "genusPAFF", "status": "OK", "time": 1.4950370788574219, "value": "1"}
+{"id": "g1-q-2", "test": "nsingPAFF", "status": "OK", "time": 1.4950370788574219, "value": "1"}
+{"id": "g1-q-2", "test": "gsingPAFF", "status": "OK", "time": 1.4950370788574219, "value": "1"}
+{"id": "g1-q-2", "test": "singPAFF", "status": "OK", "time": 1.4950370788574219, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-q-3", "test": "genusAFF", "status": "OK", "time": 1.4077098369598389, "value": "1"}
+{"id": "g1-q-3", "test": "genusPAFF", "status": "OK", "time": 1.4077098369598389, "value": "1"}
+{"id": "g1-q-3", "test": "nsingPAFF", "status": "OK", "time": 1.4077098369598389, "value": "1"}
+{"id": "g1-q-3", "test": "gsingPAFF", "status": "OK", "time": 1.4077098369598389, "value": "1"}
+{"id": "g1-q-3", "test": "singPAFF", "status": "OK", "time": 1.4077098369598389, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-q-4", "test": "genusAFF", "status": "OK", "time": 1.450103998184204, "value": "1"}
+{"id": "g1-q-4", "test": "genusPAFF", "status": "OK", "time": 1.450103998184204, "value": "1"}
+{"id": "g1-q-4", "test": "nsingPAFF", "status": "OK", "time": 1.450103998184204, "value": "1"}
+{"id": "g1-q-4", "test": "gsingPAFF", "status": "OK", "time": 1.450103998184204, "value": "1"}
+{"id": "g1-q-4", "test": "singPAFF", "status": "OK", "time": 1.450103998184204, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-q-5", "test": "genusAFF", "status": "OK", "time": 1.5943090915679932, "value": "1"}
+{"id": "g1-q-5", "test": "genusPAFF", "status": "OK", "time": 1.5943090915679932, "value": "1"}
+{"id": "g1-q-5", "test": "nsingPAFF", "status": "OK", "time": 1.5943090915679932, "value": "1"}
+{"id": "g1-q-5", "test": "gsingPAFF", "status": "OK", "time": 1.5943090915679932, "value": "1"}
+{"id": "g1-q-5", "test": "singPAFF", "status": "OK", "time": 1.5943090915679932, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "g1-ws-1", "test": "genusAFF", "status": "OK", "time": 1.47731614112854, "value": "1"}
+{"id": "g1-ws-1", "test": "genusPAFF", "status": "OK", "time": 1.47731614112854, "value": "1"}
+{"id": "g1-ws-1", "test": "nsingPAFF", "status": "OK", "time": 1.47731614112854, "value": "0"}
+{"id": "g1-ws-1", "test": "gsingPAFF", "status": "OK", "time": 1.47731614112854, "value": "0"}
+{"id": "g1-ws-1", "test": "singPAFF", "status": "OK", "time": 1.47731614112854, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-2", "test": "genusAFF", "status": "OK", "time": 1.4892828464508057, "value": "1"}
+{"id": "g1-ws-2", "test": "genusPAFF", "status": "OK", "time": 1.4892828464508057, "value": "1"}
+{"id": "g1-ws-2", "test": "nsingPAFF", "status": "OK", "time": 1.4892828464508057, "value": "0"}
+{"id": "g1-ws-2", "test": "gsingPAFF", "status": "OK", "time": 1.4892828464508057, "value": "0"}
+{"id": "g1-ws-2", "test": "singPAFF", "status": "OK", "time": 1.4892828464508057, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-3", "test": "genusAFF", "status": "OK", "time": 1.468827247619629, "value": "1"}
+{"id": "g1-ws-3", "test": "genusPAFF", "status": "OK", "time": 1.468827247619629, "value": "1"}
+{"id": "g1-ws-3", "test": "nsingPAFF", "status": "OK", "time": 1.468827247619629, "value": "0"}
+{"id": "g1-ws-3", "test": "gsingPAFF", "status": "OK", "time": 1.468827247619629, "value": "0"}
+{"id": "g1-ws-3", "test": "singPAFF", "status": "OK", "time": 1.468827247619629, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-4", "test": "genusAFF", "status": "OK", "time": 1.397425889968872, "value": "1"}
+{"id": "g1-ws-4", "test": "genusPAFF", "status": "OK", "time": 1.397425889968872, "value": "1"}
+{"id": "g1-ws-4", "test": "nsingPAFF", "status": "OK", "time": 1.397425889968872, "value": "0"}
+{"id": "g1-ws-4", "test": "gsingPAFF", "status": "OK", "time": 1.397425889968872, "value": "0"}
+{"id": "g1-ws-4", "test": "singPAFF", "status": "OK", "time": 1.397425889968872, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-5", "test": "genusAFF", "status": "OK", "time": 1.4568021297454834, "value": "1"}
+{"id": "g1-ws-5", "test": "genusPAFF", "status": "OK", "time": 1.4568021297454834, "value": "1"}
+{"id": "g1-ws-5", "test": "nsingPAFF", "status": "OK", "time": 1.4568021297454834, "value": "0"}
+{"id": "g1-ws-5", "test": "gsingPAFF", "status": "OK", "time": 1.4568021297454834, "value": "0"}
+{"id": "g1-ws-5", "test": "singPAFF", "status": "OK", "time": 1.4568021297454834, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-6", "test": "genusAFF", "status": "OK", "time": 1.4662210941314697, "value": "1"}
+{"id": "g1-ws-6", "test": "genusPAFF", "status": "OK", "time": 1.4662210941314697, "value": "1"}
+{"id": "g1-ws-6", "test": "nsingPAFF", "status": "OK", "time": 1.4662210941314697, "value": "0"}
+{"id": "g1-ws-6", "test": "gsingPAFF", "status": "OK", "time": 1.4662210941314697, "value": "0"}
+{"id": "g1-ws-6", "test": "singPAFF", "status": "OK", "time": 1.4662210941314697, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-cm-0", "test": "genusAFF", "status": "OK", "time": 1.4348549842834473, "value": "1"}
+{"id": "g1-ws-cm-0", "test": "genusPAFF", "status": "OK", "time": 1.4348549842834473, "value": "1"}
+{"id": "g1-ws-cm-0", "test": "nsingPAFF", "status": "OK", "time": 1.4348549842834473, "value": "0"}
+{"id": "g1-ws-cm-0", "test": "gsingPAFF", "status": "OK", "time": 1.4348549842834473, "value": "0"}
+{"id": "g1-ws-cm-0", "test": "singPAFF", "status": "OK", "time": 1.4348549842834473, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "g1-ws-cm-1728", "test": "genusAFF", "status": "OK", "time": 1.4256491661071777, "value": "1"}
+{"id": "g1-ws-cm-1728", "test": "genusPAFF", "status": "OK", "time": 1.4256491661071777, "value": "1"}
+{"id": "g1-ws-cm-1728", "test": "nsingPAFF", "status": "OK", "time": 1.4256491661071777, "value": "0"}
+{"id": "g1-ws-cm-1728", "test": "gsingPAFF", "status": "OK", "time": 1.4256491661071777, "value": "0"}
+{"id": "g1-ws-cm-1728", "test": "singPAFF", "status": "OK", "time": 1.4256491661071777, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "gap-hyp5", "test": "genusAFF", "status": "OK", "time": 1.5353071689605713, "value": "2"}
+{"id": "gap-hyp5", "test": "genusPAFF", "status": "OK", "time": 1.5353071689605713, "value": "2"}
+{"id": "gap-hyp5", "test": "nsingPAFF", "status": "OK", "time": 1.5353071689605713, "value": "1"}
+{"id": "gap-hyp5", "test": "gsingPAFF", "status": "OK", "time": 1.5353071689605713, "value": "1"}
+{"id": "gap-hyp5", "test": "singPAFF", "status": "OK", "time": 1.5353071689605713, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "gap-hyp5", "test": "gaps", "status": "OK", "time": 1.5353071689605713, "value": "[1,1,2,2,3,4]"}
+{"id": "gap-hyp6", "test": "genusAFF", "status": "OK", "time": 1.9920439720153809, "value": "2"}
+{"id": "gap-hyp6", "test": "genusPAFF", "status": "OK", "time": 1.9920439720153809, "value": "2"}
+{"id": "gap-hyp6", "test": "nsingPAFF", "status": "OK", "time": 1.9920439720153809, "value": "1"}
+{"id": "gap-hyp6", "test": "gsingPAFF", "status": "OK", "time": 1.9920439720153809, "value": "1"}
+{"id": "gap-hyp6", "test": "singPAFF", "status": "OK", "time": 1.9920439720153809, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "gap-hyp6", "test": "gaps", "status": "OK", "time": 1.9920439720153809, "value": "[1,1,1,2,3,4]"}
+{"id": "gap-hyp7", "test": "genusAFF", "status": "OK", "time": 1.785409927368164, "value": "3"}
+{"id": "gap-hyp7", "test": "genusPAFF", "status": "OK", "time": 1.785409927368164, "value": "3"}
+{"id": "gap-hyp7", "test": "nsingPAFF", "status": "OK", "time": 1.785409927368164, "value": "1"}
+{"id": "gap-hyp7", "test": "gsingPAFF", "status": "OK", "time": 1.785409927368164, "value": "1"}
+{"id": "gap-hyp7", "test": "singPAFF", "status": "OK", "time": 1.785409927368164, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "gap-hyp7", "test": "gaps", "status": "OK", "time": 1.785409927368164, "value": "[1,1,2,2,3,3,4,5]"}
+{"id": "hurwitz-7", "test": "genusAFF", "status": "OK", "time": 1.5293853282928467, "value": "3"}
+{"id": "hurwitz-7", "test": "genusPAFF", "status": "OK", "time": 1.5293853282928467, "value": "3"}
+{"id": "hurwitz-7", "test": "nsingPAFF", "status": "OK", "time": 1.5293853282928467, "value": "2"}
+{"id": "hurwitz-7", "test": "gsingPAFF", "status": "OK", "time": 1.5293853282928467, "value": "2"}
+{"id": "hurwitz-7", "test": "singPAFF", "status": "OK", "time": 1.5293853282928467, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(1:0:1) ]\n\n(13) ->"}
+{"id": "hyper-n10-0", "test": "genusAFF", "status": "OK", "time": 1.395080804824829, "value": "4"}
+{"id": "hyper-n10-0", "test": "genusPAFF", "status": "OK", "time": 1.395080804824829, "value": "4"}
+{"id": "hyper-n10-0", "test": "nsingPAFF", "status": "OK", "time": 1.395080804824829, "value": "1"}
+{"id": "hyper-n10-0", "test": "gsingPAFF", "status": "OK", "time": 1.395080804824829, "value": "1"}
+{"id": "hyper-n10-0", "test": "singPAFF", "status": "OK", "time": 1.395080804824829, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n10-1", "test": "genusAFF", "status": "OK", "time": 1.4569790363311768, "value": "4"}
+{"id": "hyper-n10-1", "test": "genusPAFF", "status": "OK", "time": 1.4569790363311768, "value": "4"}
+{"id": "hyper-n10-1", "test": "nsingPAFF", "status": "OK", "time": 1.4569790363311768, "value": "1"}
+{"id": "hyper-n10-1", "test": "gsingPAFF", "status": "OK", "time": 1.4569790363311768, "value": "1"}
+{"id": "hyper-n10-1", "test": "singPAFF", "status": "OK", "time": 1.4569790363311768, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n3-0", "test": "genusAFF", "status": "OK", "time": 1.344449758529663, "value": "1"}
+{"id": "hyper-n3-0", "test": "genusPAFF", "status": "OK", "time": 1.344449758529663, "value": "1"}
+{"id": "hyper-n3-0", "test": "nsingPAFF", "status": "OK", "time": 1.344449758529663, "value": "0"}
+{"id": "hyper-n3-0", "test": "gsingPAFF", "status": "OK", "time": 1.344449758529663, "value": "0"}
+{"id": "hyper-n3-0", "test": "singPAFF", "status": "OK", "time": 1.344449758529663, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "hyper-n3-1", "test": "genusAFF", "status": "OK", "time": 1.2544631958007812, "value": "1"}
+{"id": "hyper-n3-1", "test": "genusPAFF", "status": "OK", "time": 1.2544631958007812, "value": "1"}
+{"id": "hyper-n3-1", "test": "nsingPAFF", "status": "OK", "time": 1.2544631958007812, "value": "0"}
+{"id": "hyper-n3-1", "test": "gsingPAFF", "status": "OK", "time": 1.2544631958007812, "value": "0"}
+{"id": "hyper-n3-1", "test": "singPAFF", "status": "OK", "time": 1.2544631958007812, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "hyper-n4-0", "test": "genusAFF", "status": "OK", "time": 1.3357210159301758, "value": "1"}
+{"id": "hyper-n4-0", "test": "genusPAFF", "status": "OK", "time": 1.3357210159301758, "value": "1"}
+{"id": "hyper-n4-0", "test": "nsingPAFF", "status": "OK", "time": 1.3357210159301758, "value": "1"}
+{"id": "hyper-n4-0", "test": "gsingPAFF", "status": "OK", "time": 1.3357210159301758, "value": "1"}
+{"id": "hyper-n4-0", "test": "singPAFF", "status": "OK", "time": 1.3357210159301758, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n4-1", "test": "genusAFF", "status": "OK", "time": 1.4634568691253662, "value": "1"}
+{"id": "hyper-n4-1", "test": "genusPAFF", "status": "OK", "time": 1.4634568691253662, "value": "1"}
+{"id": "hyper-n4-1", "test": "nsingPAFF", "status": "OK", "time": 1.4634568691253662, "value": "1"}
+{"id": "hyper-n4-1", "test": "gsingPAFF", "status": "OK", "time": 1.4634568691253662, "value": "1"}
+{"id": "hyper-n4-1", "test": "singPAFF", "status": "OK", "time": 1.4634568691253662, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n5-0", "test": "genusAFF", "status": "OK", "time": 1.390265941619873, "value": "2"}
+{"id": "hyper-n5-0", "test": "genusPAFF", "status": "OK", "time": 1.390265941619873, "value": "2"}
+{"id": "hyper-n5-0", "test": "nsingPAFF", "status": "OK", "time": 1.390265941619873, "value": "1"}
+{"id": "hyper-n5-0", "test": "gsingPAFF", "status": "OK", "time": 1.390265941619873, "value": "1"}
+{"id": "hyper-n5-0", "test": "singPAFF", "status": "OK", "time": 1.390265941619873, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n5-1", "test": "genusAFF", "status": "OK", "time": 1.3309640884399414, "value": "2"}
+{"id": "hyper-n5-1", "test": "genusPAFF", "status": "OK", "time": 1.3309640884399414, "value": "2"}
+{"id": "hyper-n5-1", "test": "nsingPAFF", "status": "OK", "time": 1.3309640884399414, "value": "1"}
+{"id": "hyper-n5-1", "test": "gsingPAFF", "status": "OK", "time": 1.3309640884399414, "value": "1"}
+{"id": "hyper-n5-1", "test": "singPAFF", "status": "OK", "time": 1.3309640884399414, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n6-0", "test": "genusAFF", "status": "OK", "time": 1.3483760356903076, "value": "2"}
+{"id": "hyper-n6-0", "test": "genusPAFF", "status": "OK", "time": 1.3483760356903076, "value": "2"}
+{"id": "hyper-n6-0", "test": "nsingPAFF", "status": "OK", "time": 1.3483760356903076, "value": "1"}
+{"id": "hyper-n6-0", "test": "gsingPAFF", "status": "OK", "time": 1.3483760356903076, "value": "1"}
+{"id": "hyper-n6-0", "test": "singPAFF", "status": "OK", "time": 1.3483760356903076, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n6-1", "test": "genusAFF", "status": "OK", "time": 1.4057891368865967, "value": "2"}
+{"id": "hyper-n6-1", "test": "genusPAFF", "status": "OK", "time": 1.4057891368865967, "value": "2"}
+{"id": "hyper-n6-1", "test": "nsingPAFF", "status": "OK", "time": 1.4057891368865967, "value": "1"}
+{"id": "hyper-n6-1", "test": "gsingPAFF", "status": "OK", "time": 1.4057891368865967, "value": "1"}
+{"id": "hyper-n6-1", "test": "singPAFF", "status": "OK", "time": 1.4057891368865967, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n7-0", "test": "genusAFF", "status": "OK", "time": 1.4176099300384521, "value": "3"}
+{"id": "hyper-n7-0", "test": "genusPAFF", "status": "OK", "time": 1.4176099300384521, "value": "3"}
+{"id": "hyper-n7-0", "test": "nsingPAFF", "status": "OK", "time": 1.4176099300384521, "value": "1"}
+{"id": "hyper-n7-0", "test": "gsingPAFF", "status": "OK", "time": 1.4176099300384521, "value": "1"}
+{"id": "hyper-n7-0", "test": "singPAFF", "status": "OK", "time": 1.4176099300384521, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n7-1", "test": "genusAFF", "status": "OK", "time": 1.3497281074523926, "value": "3"}
+{"id": "hyper-n7-1", "test": "genusPAFF", "status": "OK", "time": 1.3497281074523926, "value": "3"}
+{"id": "hyper-n7-1", "test": "nsingPAFF", "status": "OK", "time": 1.3497281074523926, "value": "1"}
+{"id": "hyper-n7-1", "test": "gsingPAFF", "status": "OK", "time": 1.3497281074523926, "value": "1"}
+{"id": "hyper-n7-1", "test": "singPAFF", "status": "OK", "time": 1.3497281074523926, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n8-0", "test": "genusAFF", "status": "OK", "time": 1.3731069564819336, "value": "3"}
+{"id": "hyper-n8-0", "test": "genusPAFF", "status": "OK", "time": 1.3731069564819336, "value": "3"}
+{"id": "hyper-n8-0", "test": "nsingPAFF", "status": "OK", "time": 1.3731069564819336, "value": "1"}
+{"id": "hyper-n8-0", "test": "gsingPAFF", "status": "OK", "time": 1.3731069564819336, "value": "1"}
+{"id": "hyper-n8-0", "test": "singPAFF", "status": "OK", "time": 1.3731069564819336, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n8-1", "test": "genusAFF", "status": "OK", "time": 1.467261791229248, "value": "3"}
+{"id": "hyper-n8-1", "test": "genusPAFF", "status": "OK", "time": 1.467261791229248, "value": "3"}
+{"id": "hyper-n8-1", "test": "nsingPAFF", "status": "OK", "time": 1.467261791229248, "value": "1"}
+{"id": "hyper-n8-1", "test": "gsingPAFF", "status": "OK", "time": 1.467261791229248, "value": "1"}
+{"id": "hyper-n8-1", "test": "singPAFF", "status": "OK", "time": 1.467261791229248, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n9-0", "test": "genusAFF", "status": "OK", "time": 1.4435997009277344, "value": "4"}
+{"id": "hyper-n9-0", "test": "genusPAFF", "status": "OK", "time": 1.4435997009277344, "value": "4"}
+{"id": "hyper-n9-0", "test": "nsingPAFF", "status": "OK", "time": 1.4435997009277344, "value": "1"}
+{"id": "hyper-n9-0", "test": "gsingPAFF", "status": "OK", "time": 1.4435997009277344, "value": "1"}
+{"id": "hyper-n9-0", "test": "singPAFF", "status": "OK", "time": 1.4435997009277344, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyper-n9-1", "test": "genusAFF", "status": "OK", "time": 1.41031813621521, "value": "4"}
+{"id": "hyper-n9-1", "test": "genusPAFF", "status": "OK", "time": 1.41031813621521, "value": "4"}
+{"id": "hyper-n9-1", "test": "nsingPAFF", "status": "OK", "time": 1.41031813621521, "value": "1"}
+{"id": "hyper-n9-1", "test": "gsingPAFF", "status": "OK", "time": 1.41031813621521, "value": "1"}
+{"id": "hyper-n9-1", "test": "singPAFF", "status": "OK", "time": 1.41031813621521, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyperPQ-0", "test": "genusAFF", "status": "OK", "time": 1.4414019584655762, "value": "2"}
+{"id": "hyperPQ-0", "test": "genusPAFF", "status": "OK", "time": 1.4414019584655762, "value": "2"}
+{"id": "hyperPQ-0", "test": "nsingPAFF", "status": "OK", "time": 1.4414019584655762, "value": "1"}
+{"id": "hyperPQ-0", "test": "gsingPAFF", "status": "OK", "time": 1.4414019584655762, "value": "1"}
+{"id": "hyperPQ-0", "test": "singPAFF", "status": "OK", "time": 1.4414019584655762, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyperPQ-1", "test": "genusAFF", "status": "OK", "time": 1.4273719787597656, "value": "2"}
+{"id": "hyperPQ-1", "test": "genusPAFF", "status": "OK", "time": 1.4273719787597656, "value": "2"}
+{"id": "hyperPQ-1", "test": "nsingPAFF", "status": "OK", "time": 1.4273719787597656, "value": "1"}
+{"id": "hyperPQ-1", "test": "gsingPAFF", "status": "OK", "time": 1.4273719787597656, "value": "1"}
+{"id": "hyperPQ-1", "test": "singPAFF", "status": "OK", "time": 1.4273719787597656, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyperPQ-2", "test": "genusAFF", "status": "OK", "time": 1.3885109424591064, "value": "2"}
+{"id": "hyperPQ-2", "test": "genusPAFF", "status": "OK", "time": 1.3885109424591064, "value": "2"}
+{"id": "hyperPQ-2", "test": "nsingPAFF", "status": "OK", "time": 1.3885109424591064, "value": "1"}
+{"id": "hyperPQ-2", "test": "gsingPAFF", "status": "OK", "time": 1.3885109424591064, "value": "1"}
+{"id": "hyperPQ-2", "test": "singPAFF", "status": "OK", "time": 1.3885109424591064, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyperPQ-3", "test": "genusAFF", "status": "OK", "time": 1.5041429996490479, "value": "2"}
+{"id": "hyperPQ-3", "test": "genusPAFF", "status": "OK", "time": 1.5041429996490479, "value": "2"}
+{"id": "hyperPQ-3", "test": "nsingPAFF", "status": "OK", "time": 1.5041429996490479, "value": "1"}
+{"id": "hyperPQ-3", "test": "gsingPAFF", "status": "OK", "time": 1.5041429996490479, "value": "1"}
+{"id": "hyperPQ-3", "test": "singPAFF", "status": "OK", "time": 1.5041429996490479, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "hyperSing-0", "test": "genusAFF", "status": "OK", "time": 1.4745137691497803, "value": "2"}
+{"id": "hyperSing-0", "test": "genusPAFF", "status": "OK", "time": 1.4745137691497803, "value": "2"}
+{"id": "hyperSing-0", "test": "nsingPAFF", "status": "OK", "time": 1.4745137691497803, "value": "2"}
+{"id": "hyperSing-0", "test": "gsingPAFF", "status": "OK", "time": 1.4745137691497803, "value": "2"}
+{"id": "hyperSing-0", "test": "singPAFF", "status": "OK", "time": 1.4745137691497803, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "hyperSing-1", "test": "genusAFF", "status": "OK", "time": 1.4866681098937988, "value": "2"}
+{"id": "hyperSing-1", "test": "genusPAFF", "status": "OK", "time": 1.4866681098937988, "value": "2"}
+{"id": "hyperSing-1", "test": "nsingPAFF", "status": "OK", "time": 1.4866681098937988, "value": "2"}
+{"id": "hyperSing-1", "test": "gsingPAFF", "status": "OK", "time": 1.4866681098937988, "value": "3"}
+{"id": "hyperSing-1", "test": "singPAFF", "status": "OK", "time": 1.4866681098937988, "value": "(12) -> \n                 1          2\n   (12)  [(0:1:0) ,(%D1:0:1) ]\n\n(13) ->"}
+{"id": "hyperSing-2", "test": "genusAFF", "status": "OK", "time": 1.3796792030334473, "value": "3"}
+{"id": "hyperSing-2", "test": "genusPAFF", "status": "OK", "time": 1.3796792030334473, "value": "3"}
+{"id": "hyperSing-2", "test": "nsingPAFF", "status": "OK", "time": 1.3796792030334473, "value": "2"}
+{"id": "hyperSing-2", "test": "gsingPAFF", "status": "OK", "time": 1.3796792030334473, "value": "2"}
+{"id": "hyperSing-2", "test": "singPAFF", "status": "OK", "time": 1.3796792030334473, "value": "(12) -> \n                 1          1\n   (12)  [(0:1:0) ,(- 2:0:1) ]\n\n(13) ->"}
+{"id": "hyperSing-3", "test": "genusAFF", "status": "OK", "time": 1.5271379947662354, "value": "2"}
+{"id": "hyperSing-3", "test": "genusPAFF", "status": "OK", "time": 1.5271379947662354, "value": "2"}
+{"id": "hyperSing-3", "test": "nsingPAFF", "status": "OK", "time": 1.5271379947662354, "value": "2"}
+{"id": "hyperSing-3", "test": "gsingPAFF", "status": "OK", "time": 1.5271379947662354, "value": "3"}
+{"id": "hyperSing-3", "test": "singPAFF", "status": "OK", "time": 1.5271379947662354, "value": "(12) -> \n                 1          2\n   (12)  [(0:1:0) ,(%D1:0:1) ]\n\n(13) ->"}
+{"id": "int-circle-cubic", "test": "intdeg", "status": "OK", "time": 1.3994708061218262, "value": "6"}
+{"id": "int-circle-cubic", "test": "intersect", "status": "OK", "time": 1.3994708061218262, "value": "(10) -> \n                    6\n   (10)  [%D0:%D1:1]\n\n(11) ->"}
+{"id": "int-conic-conic", "test": "intdeg", "status": "OK", "time": 1.6909492015838623, "value": "4"}
+{"id": "int-conic-conic", "test": "intersect", "status": "OK", "time": 1.6909492015838623, "value": "(10) -> \n                  1          1              1            1\n   (10)  [1:- 1:1]  + [1:1:1]  + [- 1:- 1:1]  + [- 1:1:1]\n\n(11) ->"}
+{"id": "int-cusp-parabola", "test": "intdeg", "status": "OK", "time": 1.4516749382019043, "value": "6"}
+{"id": "int-cusp-parabola", "test": "intersect", "status": "OK", "time": 1.4516749382019043, "value": "(10) -> \n              1            1          1\n   (10)  3 %I0  + 2 [0:1:0]  + [1:1:1]\n\n(11) ->"}
+{"id": "int-fermat-cubic-quartic", "test": "intdeg", "status": "OK", "time": 1.6155738830566406, "value": "12"}
+{"id": "int-fermat-cubic-quartic", "test": "intersect", "status": "OK", "time": 1.6155738830566406, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                24    11   34    10   40    9   24    8   106    7   142    6\n              - -- %D0   - -- %D0   - -- %D0  + -- %D0  + --- %D0  + --- %D0\n                49         49         49        49         49         49\n            + \n              72    5    4    4   122    3   12    2   17       6\n              -- %D0  + -- %D0  - --- %D0  - -- %D0  - -- %D0 - -\n              49        49         49         7         7       7\n          :1\n  **\n     12\n\n(11) ->"}
+{"id": "int-flex-line", "test": "intdeg", "status": "OK", "time": 1.3914639949798584, "value": "3"}
+{"id": "int-flex-line", "test": "intersect", "status": "OK", "time": 1.3914639949798584, "value": "(10) -> \n                  1\n   (10)  3 [0:0:1]\n\n(11) ->"}
+{"id": "int-highcontact", "test": "intdeg", "status": "OK", "time": 1.337414026260376, "value": "10"}
+{"id": "int-highcontact", "test": "intersect", "status": "OK", "time": 1.337414026260376, "value": "(10) -> \n                  1            1\n   (10)  5 [0:1:0]  + 5 [0:0:1]\n\n(11) ->"}
+{"id": "int-inf-common", "test": "intdeg", "status": "OK", "time": 1.5274403095245361, "value": "9"}
+{"id": "int-inf-common", "test": "intersect", "status": "OK", "time": 1.5274403095245361, "value": "(10) -> \n                  1            1\n   (10)  7 [0:1:0]  + 2 [0:0:1]\n\n(11) ->"}
+{"id": "int-klein-line", "test": "intdeg", "status": "OK", "time": 1.420356273651123, "value": "4"}
+{"id": "int-klein-line", "test": "intersect", "status": "OK", "time": 1.420356273651123, "value": "(10) -> \n                1            1\n   (10)  [0:1:0]  + 3 [0:0:1]\n\n(11) ->"}
+{"id": "int-lemniscate-circle", "test": "intdeg", "status": "OK", "time": 1.6323609352111816, "value": "8"}
+{"id": "int-lemniscate-circle", "test": "intersect", "status": "OK", "time": 1.6323609352111816, "value": "(10) -> \n            4              4\n   (10)  %I0  + [%D7:%D8:1]\n\n(11) ->"}
+{"id": "int-node-line", "test": "intdeg", "status": "OK", "time": 1.5667061805725098, "value": "3"}
+{"id": "int-node-line", "test": "intersect", "status": "OK", "time": 1.5667061805725098, "value": "(10) -> \n            1      1          1\n   (10)  %I0  + %I1  + [3:6:1]\n\n(11) ->"}
+{"id": "int-quartic-quartic", "test": "intdeg", "status": "OK", "time": 1.4767038822174072, "value": "16"}
+{"id": "int-quartic-quartic", "test": "intersect", "status": "OK", "time": 1.4767038822174072, "value": "(10) -> \n                   15        11        7       3   16\n   (10)  [%D0:16%D0   - 32%D0   + 25%D0  - 7%D0 :1]\n\n(11) ->"}
+{"id": "int-random-0", "test": "intdeg", "status": "OK", "time": 1.4299671649932861, "value": "2"}
+{"id": "int-random-0", "test": "intersect", "status": "OK", "time": 1.4299671649932861, "value": "(10) -> \n                  1\n   (10)  2 [1:0:1]\n\n(11) ->"}
+{"id": "int-random-1", "test": "intdeg", "status": "OK", "time": 2.4000589847564697, "value": "8"}
+{"id": "int-random-1", "test": "intersect", "status": "OK", "time": 2.4000589847564697, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n               69664176395     7   125318934466    6    800199590931    5\n              ------------- %D0  - ------------ %D0  + ------------- %D0\n              1489351737814        744675868907        1489351737814\n            + \n              1421780185192    4   3768728696689    3   2846941819501    2\n              ------------- %D0  - ------------- %D0  + ------------- %D0\n               744675868907        1489351737814         744675868907\n            + \n                1874575102177       712753159894\n              - ------------- %D0 + ------------\n                1489351737814       744675868907\n          :1\n  **\n     8\n\n(11) ->"}
+{"id": "int-random-2", "test": "intdeg", "status": "OK", "time": 18.01219081878662, "value": "12"}
+{"id": "int-random-2", "test": "intersect", "status": "OK", "time": 18.01219081878662, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                 66002493289484242257950828976    11\n              - ------------------------------ %D0\n                517977013906545274659825061427\n            + \n                 10527890393585828570412384522    10\n              - ------------------------------ %D0\n                517977013906545274659825061427\n            + \n              540810939322024189631824301651    9\n              ------------------------------ %D0\n              517977013906545274659825061427\n            + \n               73875762057445485643279717443    8\n              ------------------------------ %D0\n              517977013906545274659825061427\n            + \n                369367466004164401683512210866    7\n              - ------------------------------ %D0\n                517977013906545274659825061427\n            + \n                1293623136138830712909952792528    6\n              - ------------------------------- %D0\n                 517977013906545274659825061427\n            + \n              1379121753878858168453818553207    5\n              ------------------------------- %D0\n               517977013906545274659825061427\n            + \n                1027176038007259987868323331690    4\n              - ------------------------------- %D0\n                 517977013906545274659825061427\n            + \n              1055104952921272287098070507542    3\n              ------------------------------- %D0\n               517977013906545274659825061427\n            + \n                1163512859730503689394765568174    2\n              - ------------------------------- %D0\n                 517977013906545274659825061427\n            + \n            1274428029084651126275219409719       827899506630792683238040020110\n            ------------------------------- %D0 - ------------------------------\n             517977013906545274659825061427       517977013906545274659825061427\n          :1\n  **\n     12\n\n(11) ->"}
+{"id": "int-random-3", "test": "intdeg", "status": "OK", "time": 1.5256600379943848, "value": "6"}
+{"id": "int-random-3", "test": "intersect", "status": "OK", "time": 1.5256600379943848, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                 70331    5    79895    4   638805    3   116045    2\n              - ------ %D0  - ------ %D0  - ------ %D0  - ------ %D0\n                134954        269908        269908        269908\n            + \n                656247        17997\n              - ------ %D0 + ------\n                269908       134954\n          :1\n  **\n     6\n\n(11) ->"}
+{"id": "int-random-4", "test": "intdeg", "status": "OK", "time": 9.018551111221313, "value": "12"}
+{"id": "int-random-4", "test": "intersect", "status": "OK", "time": 9.018551111221313, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n              344216756077973857    11   4215885722466277061    10\n              ------------------ %D0   - ------------------- %D0\n              985255919107325591         1970511838214651182\n            + \n              9312231538471026129    9   31228441057370279    8\n              ------------------- %D0  - ----------------- %D0\n              1970511838214651182         4841552428045826\n            + \n              9096720806913855765    7   10533602125632607859    6\n              ------------------- %D0  - -------------------- %D0\n               985255919107325591         985255919107325591\n            + \n              10227766772331256008    5   928287718820959578    4\n              -------------------- %D0  - ------------------ %D0\n               985255919107325591          89568719918847781\n            + \n              7850436850241476981    3   8390544429941612533    2\n              ------------------- %D0  - ------------------- %D0\n               985255919107325591        1970511838214651182\n            + \n              2286364622826230638       78009991852822746\n              ------------------- %D0 - -----------------\n               985255919107325591       89568719918847781\n          :1\n  **\n     12\n\n(11) ->"}
+{"id": "int-random-5", "test": "intdeg", "status": "OK", "time": 38.55668616294861, "value": "16"}
+{"id": "int-random-5", "test": "intersect", "status": "OK", "time": 38.55668616294861, "value": "(10) -> \n   (10)\n            1\n     [1:0:0]\n   + \n       BRACKET\n          %D0\n            :\n                  34567118365313331095690025688230660     14\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                   263740005887680924168082127251623880     13\n                - -------------------------------------- %D0\n                  73753331916879923736012724973424939281\n              + \n                 1122194689559454976585614999482798522    12\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                 826707387319449076609754210932983546     11\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                   9934969751175578425302199464142445156    10\n                - -------------------------------------- %D0\n                  73753331916879923736012724973424939281\n              + \n                23269765263239673473147083131014626851    9\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                78227024876346947629446956688603087057    8\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                179813114851861510859472251369726488123    7\n                --------------------------------------- %D0\n                 73753331916879923736012724973424939281\n              + \n                22210907029389693814803287975926845142    6\n                -------------------------------------- %D0\n                73753331916879923736012724973424939281\n              + \n                  253165188721660157935956475984037974800    5\n                - --------------------------------------- %D0\n                   73753331916879923736012724973424939281\n              + \n                  236088504667901903291434032023515957098    4\n                - --------------------------------------- %D0\n                   73753331916879923736012724973424939281\n              + \n                423894316541114085533729902507197538768    3\n                --------------------------------------- %D0\n                 73753331916879923736012724973424939281\n              + \n                  126431963435786607059094957470195692827    2\n                - --------------------------------------- %D0\n                   73753331916879923736012724973424939281\n              + \n                366158523307166056022918875069541954191\n                --------------------------------------- %D0\n                 73753331916879923736012724973424939281\n              + \n                  211193947418459755780527172399825588617\n                - ---------------------------------------\n                   73753331916879923736012724973424939281\n            :1\n    **\n       15\n\n(11) ->"}
+{"id": "int-random-6", "test": "intdeg", "status": "OK", "time": 1.6227502822875977, "value": "6"}
+{"id": "int-random-6", "test": "intersect", "status": "OK", "time": 1.6227502822875977, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                 2574     5    17981    4   113233    3   417608    2\n              - ------ %D0  + ------ %D0  - ------ %D0  + ------ %D0\n                127525        127525        765150        382575\n            + \n                 98263        47621\n              - ------ %D0 + ------\n                255050       382575\n          :1\n  **\n     6\n\n(11) ->"}
+{"id": "int-random-7", "test": "intdeg", "status": "OK", "time": 19.39108395576477, "value": "12"}
+{"id": "int-random-7", "test": "intersect", "status": "OK", "time": 19.39108395576477, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                 58741686957018016726620685593637    11\n              - --------------------------------- %D0\n                144571945506074897027668130002776\n            + \n               57401890398486770254228819566365    10\n              --------------------------------- %D0\n              144571945506074897027668130002776\n            + \n                 31805432013242871964112059203271    9\n              - --------------------------------- %D0\n                144571945506074897027668130002776\n            + \n               31102927915513256997408963414323    8\n              --------------------------------- %D0\n              144571945506074897027668130002776\n            + \n                117183737860020529814083544395783    7\n              - --------------------------------- %D0\n                 72285972753037448513834065001388\n            + \n              121674761481800876094787957648937    6\n              --------------------------------- %D0\n              144571945506074897027668130002776\n            + \n                 5285530718983318590492854153559    5\n              - -------------------------------- %D0\n                24095324251012482837944688333796\n            + \n                9062005663965585309625617878985    4\n              - ------------------------------- %D0\n                6023831062753120709486172083449\n            + \n              19933211124366968414018146524969    3\n              -------------------------------- %D0\n              24095324251012482837944688333796\n            + \n                26895025563095178995743271549369    2\n              - -------------------------------- %D0\n                48190648502024965675889376667592\n            + \n                30588347736352867480240433887099\n              - -------------------------------- %D0\n                24095324251012482837944688333796\n            + \n                 1497487371949270805047979254663\n              - --------------------------------\n                72285972753037448513834065001388\n          :1\n  **\n     12\n\n(11) ->"}
+{"id": "int-random-8", "test": "intdeg", "status": "OK", "time": 16.63968801498413, "value": "12"}
+{"id": "int-random-8", "test": "intersect", "status": "OK", "time": 16.63968801498413, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n                264004797868717296116756352    11\n              - --------------------------- %D0\n                660130276133614951610617591\n            + \n               98352996601521978635766832    10\n              --------------------------- %D0\n              660130276133614951610617591\n            + \n                2278813366638538664561275720    9\n              - ---------------------------- %D0\n                1980390828400844854831852773\n            + \n              1434019536745939947283697911    8\n              ---------------------------- %D0\n              1980390828400844854831852773\n            + \n                3031846695821383175754534112    7\n              - ---------------------------- %D0\n                1980390828400844854831852773\n            + \n              151437750815336253870246768    6\n              --------------------------- %D0\n              660130276133614951610617591\n            + \n                372704605060800507256515488    5\n              - --------------------------- %D0\n                660130276133614951610617591\n            + \n                1347985736367292823403082862    4\n              - ---------------------------- %D0\n                1980390828400844854831852773\n            + \n                3120945185223465310605037448    3\n              - ---------------------------- %D0\n                1980390828400844854831852773\n            + \n              2347779564467113865408635204    2\n              ---------------------------- %D0\n              1980390828400844854831852773\n            + \n               305350381369979869379163148       5742112498122675072152790\n              ---------------------------- %D0 - -------------------------\n              1980390828400844854831852773       9852690688561417188218173\n          :1\n  **\n     12\n\n(11) ->"}
+{"id": "int-random-9", "test": "intdeg", "status": "OK", "time": 1.532843828201294, "value": "8"}
+{"id": "int-random-9", "test": "intersect", "status": "OK", "time": 1.532843828201294, "value": "(10) -> \n   (10)\n     BRACKET\n        %D0\n          :\n              236173140    7   25455570    6   300853784    5   403959914    4\n              --------- %D0  + -------- %D0  - --------- %D0  - --------- %D0\n               80358851        80358851         80358851         80358851\n            + \n              5778344784    3   3613742983    2    88243963       15927947\n              ---------- %D0  - ---------- %D0  - --------- %D0 + --------\n               401794255         401794255        401794255       12961105\n          :1\n  **\n     8\n\n(11) ->"}
+{"id": "int-tacnode-line", "test": "intdeg", "status": "OK", "time": 1.6096138954162598, "value": "4"}
+{"id": "int-tacnode-line", "test": "intersect", "status": "OK", "time": 1.6096138954162598, "value": "(10) -> \n              1        1\n   (10)  2 %I1  + 2 %I2\n\n(11) ->"}
+{"id": "int-tangent-conics", "test": "intdeg", "status": "OK", "time": 1.4757030010223389, "value": "4"}
+{"id": "int-tangent-conics", "test": "intersect", "status": "OK", "time": 1.4757030010223389, "value": "(10) -> \n                  1      1       2\n   (10)  2 [1:0:1]  + [- -:%D2:1]\n                         3\n\n(11) ->"}
+{"id": "int-tangent-line", "test": "intdeg", "status": "OK", "time": 1.4380640983581543, "value": "3"}
+{"id": "int-tangent-line", "test": "intersect", "status": "OK", "time": 1.4380640983581543, "value": "(10) -> \n                1            2\n   (10)  [0:1:1]  + [%D1:1:1]\n\n(11) ->"}
+{"id": "int-two-cusps", "test": "intdeg", "status": "OK", "time": 1.5661430358886719, "value": "9"}
+{"id": "int-two-cusps", "test": "intersect", "status": "OK", "time": 1.5661430358886719, "value": "(10) -> \n              1          1             3      2             4\n   (10)  4 %I0  + [1:1:1]  + [%D5:- %D5  - %D5  - %D5 - 1:1]\n\n(11) ->"}
+{"id": "klein", "test": "genusAFF", "status": "OK", "time": 1.563575029373169, "value": "3"}
+{"id": "klein", "test": "genusPAFF", "status": "OK", "time": 1.563575029373169, "value": "3"}
+{"id": "klein", "test": "nsingPAFF", "status": "OK", "time": 1.563575029373169, "value": "0"}
+{"id": "klein", "test": "gsingPAFF", "status": "OK", "time": 1.563575029373169, "value": "0"}
+{"id": "klein", "test": "singPAFF", "status": "OK", "time": 1.563575029373169, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "klein", "test": "gaps", "status": "OK", "time": 1.563575029373169, "value": "[1,1,1,2,2,3,4,5]"}
+{"id": "named-ampersand", "test": "genusAFF", "status": "OK", "time": 1.631411075592041, "value": "0"}
+{"id": "named-ampersand", "test": "genusPAFF", "status": "OK", "time": 1.631411075592041, "value": "0"}
+{"id": "named-ampersand", "test": "nsingPAFF", "status": "OK", "time": 1.631411075592041, "value": "3"}
+{"id": "named-ampersand", "test": "gsingPAFF", "status": "OK", "time": 1.631411075592041, "value": "3"}
+{"id": "named-ampersand", "test": "singPAFF", "status": "OK", "time": 1.631411075592041, "value": "(12) -> \n                   1        1        1\n   (12)  [(1:- 1:1) ,(1:1:1) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-bicorn", "test": "genusAFF", "status": "OK", "time": 1.6026339530944824, "value": "0"}
+{"id": "named-bicorn", "test": "genusPAFF", "status": "OK", "time": 1.6026339530944824, "value": "0"}
+{"id": "named-bicorn", "test": "nsingPAFF", "status": "OK", "time": 1.6026339530944824, "value": "3"}
+{"id": "named-bicorn", "test": "gsingPAFF", "status": "OK", "time": 1.6026339530944824, "value": "3"}
+{"id": "named-bicorn", "test": "singPAFF", "status": "OK", "time": 1.6026339530944824, "value": "(12) -> \n                 1        1          1\n   (12)  [(0:1:0) ,(1:0:1) ,(- 1:0:1) ]\n\n(13) ->"}
+{"id": "named-cardioid", "test": "genusAFF", "status": "OK", "time": 1.5585029125213623, "value": "0"}
+{"id": "named-cardioid", "test": "genusPAFF", "status": "OK", "time": 1.5585029125213623, "value": "0"}
+{"id": "named-cardioid", "test": "nsingPAFF", "status": "OK", "time": 1.5585029125213623, "value": "2"}
+{"id": "named-cardioid", "test": "gsingPAFF", "status": "OK", "time": 1.5585029125213623, "value": "3"}
+{"id": "named-cardioid", "test": "singPAFF", "status": "OK", "time": 1.5585029125213623, "value": "(12) -> \n                   2        1\n   (12)  [(%D0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-cuspidal-quartic-inf", "test": "genusAFF", "status": "OK", "time": 1.434952974319458, "value": "0"}
+{"id": "named-cuspidal-quartic-inf", "test": "genusPAFF", "status": "OK", "time": 1.434952974319458, "value": "0"}
+{"id": "named-cuspidal-quartic-inf", "test": "nsingPAFF", "status": "OK", "time": 1.434952974319458, "value": "1"}
+{"id": "named-cuspidal-quartic-inf", "test": "gsingPAFF", "status": "OK", "time": 1.434952974319458, "value": "1"}
+{"id": "named-cuspidal-quartic-inf", "test": "singPAFF", "status": "OK", "time": 1.434952974319458, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "named-deltoid", "test": "genusAFF", "status": "OK", "time": 1.5590527057647705, "value": "0"}
+{"id": "named-deltoid", "test": "genusPAFF", "status": "OK", "time": 1.5590527057647705, "value": "0"}
+{"id": "named-deltoid", "test": "nsingPAFF", "status": "OK", "time": 1.5590527057647705, "value": "2"}
+{"id": "named-deltoid", "test": "gsingPAFF", "status": "OK", "time": 1.5590527057647705, "value": "3"}
+{"id": "named-deltoid", "test": "singPAFF", "status": "OK", "time": 1.5590527057647705, "value": "(12) -> \n                 1    3       2\n   (12)  [(3:0:1) ,(- -:%D2:1) ]\n                      2\n\n(13) ->"}
+{"id": "named-dp-1", "test": "genusAFF", "status": "OK", "time": 1.4738340377807617, "value": "2"}
+{"id": "named-dp-1", "test": "genusPAFF", "status": "OK", "time": 1.4738340377807617, "value": "2"}
+{"id": "named-dp-1", "test": "nsingPAFF", "status": "OK", "time": 1.4738340377807617, "value": "2"}
+{"id": "named-dp-1", "test": "gsingPAFF", "status": "OK", "time": 1.4738340377807617, "value": "2"}
+{"id": "named-dp-1", "test": "singPAFF", "status": "OK", "time": 1.4738340377807617, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-dp-2", "test": "genusAFF", "status": "OK", "time": 1.4516990184783936, "value": "5"}
+{"id": "named-dp-2", "test": "genusPAFF", "status": "OK", "time": 1.4516990184783936, "value": "5"}
+{"id": "named-dp-2", "test": "nsingPAFF", "status": "OK", "time": 1.4516990184783936, "value": "2"}
+{"id": "named-dp-2", "test": "gsingPAFF", "status": "OK", "time": 1.4516990184783936, "value": "2"}
+{"id": "named-dp-2", "test": "singPAFF", "status": "OK", "time": 1.4516990184783936, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-highmult", "test": "genusAFF", "status": "OK", "time": 2.1389071941375732, "value": "10"}
+{"id": "named-highmult", "test": "genusPAFF", "status": "OK", "time": 2.1389071941375732, "value": "10"}
+{"id": "named-highmult", "test": "nsingPAFF", "status": "OK", "time": 2.1389071941375732, "value": "2"}
+{"id": "named-highmult", "test": "gsingPAFF", "status": "OK", "time": 2.1389071941375732, "value": "2"}
+{"id": "named-highmult", "test": "singPAFF", "status": "OK", "time": 2.1389071941375732, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-lemniscate", "test": "genusAFF", "status": "OK", "time": 1.6000330448150635, "value": "0"}
+{"id": "named-lemniscate", "test": "genusPAFF", "status": "OK", "time": 1.6000330448150635, "value": "0"}
+{"id": "named-lemniscate", "test": "nsingPAFF", "status": "OK", "time": 1.6000330448150635, "value": "2"}
+{"id": "named-lemniscate", "test": "gsingPAFF", "status": "OK", "time": 1.6000330448150635, "value": "3"}
+{"id": "named-lemniscate", "test": "singPAFF", "status": "OK", "time": 1.6000330448150635, "value": "(12) -> \n                   2        1\n   (12)  [(%D0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-nodal-cubic", "test": "genusAFF", "status": "OK", "time": 1.5285711288452148, "value": "0"}
+{"id": "named-nodal-cubic", "test": "genusPAFF", "status": "OK", "time": 1.5285711288452148, "value": "0"}
+{"id": "named-nodal-cubic", "test": "nsingPAFF", "status": "OK", "time": 1.5285711288452148, "value": "1"}
+{"id": "named-nodal-cubic", "test": "gsingPAFF", "status": "OK", "time": 1.5285711288452148, "value": "1"}
+{"id": "named-nodal-cubic", "test": "singPAFF", "status": "OK", "time": 1.5285711288452148, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "named-nonmonic-1", "test": "genusAFF", "status": "OK", "time": 1.4845528602600098, "value": "1"}
+{"id": "named-nonmonic-1", "test": "genusPAFF", "status": "OK", "time": 1.4845528602600098, "value": "1"}
+{"id": "named-nonmonic-1", "test": "nsingPAFF", "status": "OK", "time": 1.4845528602600098, "value": "2"}
+{"id": "named-nonmonic-1", "test": "gsingPAFF", "status": "OK", "time": 1.4845528602600098, "value": "2"}
+{"id": "named-nonmonic-1", "test": "singPAFF", "status": "OK", "time": 1.4845528602600098, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(0:1:0) ]\n\n(13) ->"}
+{"id": "named-nonmonic-2", "test": "genusAFF", "status": "OK", "time": 1.532531976699829, "value": "1"}
+{"id": "named-nonmonic-2", "test": "genusPAFF", "status": "OK", "time": 1.532531976699829, "value": "1"}
+{"id": "named-nonmonic-2", "test": "nsingPAFF", "status": "OK", "time": 1.532531976699829, "value": "1"}
+{"id": "named-nonmonic-2", "test": "gsingPAFF", "status": "OK", "time": 1.532531976699829, "value": "1"}
+{"id": "named-nonmonic-2", "test": "singPAFF", "status": "OK", "time": 1.532531976699829, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "named-ramphoid", "test": "genusAFF", "status": "OK", "time": 1.4500789642333984, "value": "0"}
+{"id": "named-ramphoid", "test": "genusPAFF", "status": "OK", "time": 1.4500789642333984, "value": "0"}
+{"id": "named-ramphoid", "test": "nsingPAFF", "status": "OK", "time": 1.4500789642333984, "value": "2"}
+{"id": "named-ramphoid", "test": "gsingPAFF", "status": "OK", "time": 1.4500789642333984, "value": "2"}
+{"id": "named-ramphoid", "test": "singPAFF", "status": "OK", "time": 1.4500789642333984, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-rose4", "test": "genusAFF", "status": "OK", "time": 1.4675917625427246, "value": "0"}
+{"id": "named-rose4", "test": "genusPAFF", "status": "OK", "time": 1.4675917625427246, "value": "0"}
+{"id": "named-rose4", "test": "nsingPAFF", "status": "OK", "time": 1.4675917625427246, "value": "2"}
+{"id": "named-rose4", "test": "gsingPAFF", "status": "OK", "time": 1.4675917625427246, "value": "3"}
+{"id": "named-rose4", "test": "singPAFF", "status": "OK", "time": 1.4675917625427246, "value": "(12) -> \n                   2        1\n   (12)  [(%D0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "named-sing-at-inf", "test": "genusAFF", "status": "OK", "time": 1.646683931350708, "value": "1"}
+{"id": "named-sing-at-inf", "test": "genusPAFF", "status": "OK", "time": 1.646683931350708, "value": "1"}
+{"id": "named-sing-at-inf", "test": "nsingPAFF", "status": "OK", "time": 1.646683931350708, "value": "2"}
+{"id": "named-sing-at-inf", "test": "gsingPAFF", "status": "OK", "time": 1.646683931350708, "value": "2"}
+{"id": "named-sing-at-inf", "test": "singPAFF", "status": "OK", "time": 1.646683931350708, "value": "(12) -> \n                 1        1\n   (12)  [(1:0:0) ,(0:1:0) ]\n\n(13) ->"}
+{"id": "named-tacnode", "test": "genusAFF", "status": "OK", "time": 1.5974578857421875, "value": "1"}
+{"id": "named-tacnode", "test": "genusPAFF", "status": "OK", "time": 1.5974578857421875, "value": "1"}
+{"id": "named-tacnode", "test": "nsingPAFF", "status": "OK", "time": 1.5974578857421875, "value": "1"}
+{"id": "named-tacnode", "test": "gsingPAFF", "status": "OK", "time": 1.5974578857421875, "value": "1"}
+{"id": "named-tacnode", "test": "singPAFF", "status": "OK", "time": 1.5974578857421875, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "named-trifolium", "test": "genusAFF", "status": "OK", "time": 1.4829328060150146, "value": "0"}
+{"id": "named-trifolium", "test": "genusPAFF", "status": "OK", "time": 1.4829328060150146, "value": "0"}
+{"id": "named-trifolium", "test": "nsingPAFF", "status": "OK", "time": 1.4829328060150146, "value": "1"}
+{"id": "named-trifolium", "test": "gsingPAFF", "status": "OK", "time": 1.4829328060150146, "value": "1"}
+{"id": "named-trifolium", "test": "singPAFF", "status": "OK", "time": 1.4829328060150146, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "named-vertical-asym", "test": "genusAFF", "status": "OK", "time": 1.493330955505371, "value": "2"}
+{"id": "named-vertical-asym", "test": "genusPAFF", "status": "OK", "time": 1.493330955505371, "value": "2"}
+{"id": "named-vertical-asym", "test": "nsingPAFF", "status": "OK", "time": 1.493330955505371, "value": "1"}
+{"id": "named-vertical-asym", "test": "gsingPAFF", "status": "OK", "time": 1.493330955505371, "value": "1"}
+{"id": "named-vertical-asym", "test": "singPAFF", "status": "OK", "time": 1.493330955505371, "value": "(12) -> \n                 1\n   (12)  [(1:0:0) ]\n\n(13) ->"}
+{"id": "newton-0", "test": "genusAFF", "status": "OK", "time": 1.4960157871246338, "value": "5"}
+{"id": "newton-0", "test": "genusPAFF", "status": "OK", "time": 1.4960157871246338, "value": "5"}
+{"id": "newton-0", "test": "nsingPAFF", "status": "OK", "time": 1.4960157871246338, "value": "1"}
+{"id": "newton-0", "test": "gsingPAFF", "status": "OK", "time": 1.4960157871246338, "value": "1"}
+{"id": "newton-0", "test": "singPAFF", "status": "OK", "time": 1.4960157871246338, "value": "(12) -> \n                 1\n   (12)  [(1:0:0) ]\n\n(13) ->"}
+{"id": "newton-1", "test": "genusAFF", "status": "OK", "time": 1.5275709629058838, "value": "8"}
+{"id": "newton-1", "test": "genusPAFF", "status": "OK", "time": 1.5275709629058838, "value": "8"}
+{"id": "newton-1", "test": "nsingPAFF", "status": "OK", "time": 1.5275709629058838, "value": "3"}
+{"id": "newton-1", "test": "gsingPAFF", "status": "OK", "time": 1.5275709629058838, "value": "3"}
+{"id": "newton-1", "test": "singPAFF", "status": "OK", "time": 1.5275709629058838, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-10", "test": "genusAFF", "status": "OK", "time": 1.891563892364502, "value": "11"}
+{"id": "newton-10", "test": "genusPAFF", "status": "OK", "time": 1.891563892364502, "value": "11"}
+{"id": "newton-10", "test": "nsingPAFF", "status": "OK", "time": 1.891563892364502, "value": "3"}
+{"id": "newton-10", "test": "gsingPAFF", "status": "OK", "time": 1.891563892364502, "value": "3"}
+{"id": "newton-10", "test": "singPAFF", "status": "OK", "time": 1.891563892364502, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-11", "test": "genusAFF", "status": "OK", "time": 1.6349942684173584, "value": "11"}
+{"id": "newton-11", "test": "genusPAFF", "status": "OK", "time": 1.6349942684173584, "value": "11"}
+{"id": "newton-11", "test": "nsingPAFF", "status": "OK", "time": 1.6349942684173584, "value": "3"}
+{"id": "newton-11", "test": "gsingPAFF", "status": "OK", "time": 1.6349942684173584, "value": "3"}
+{"id": "newton-11", "test": "singPAFF", "status": "OK", "time": 1.6349942684173584, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-12", "test": "genusAFF", "status": "OK", "time": 1.5185270309448242, "value": "9"}
+{"id": "newton-12", "test": "genusPAFF", "status": "OK", "time": 1.5185270309448242, "value": "9"}
+{"id": "newton-12", "test": "nsingPAFF", "status": "OK", "time": 1.5185270309448242, "value": "3"}
+{"id": "newton-12", "test": "gsingPAFF", "status": "OK", "time": 1.5185270309448242, "value": "3"}
+{"id": "newton-12", "test": "singPAFF", "status": "OK", "time": 1.5185270309448242, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-13", "test": "genusAFF", "status": "OK", "time": 5.0928449630737305, "value": "19"}
+{"id": "newton-13", "test": "genusPAFF", "status": "OK", "time": 5.0928449630737305, "value": "19"}
+{"id": "newton-13", "test": "nsingPAFF", "status": "OK", "time": 5.0928449630737305, "value": "3"}
+{"id": "newton-13", "test": "gsingPAFF", "status": "OK", "time": 5.0928449630737305, "value": "3"}
+{"id": "newton-13", "test": "singPAFF", "status": "OK", "time": 5.0928449630737305, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-14", "test": "genusAFF", "status": "OK", "time": 1.4655320644378662, "value": "3"}
+{"id": "newton-14", "test": "genusPAFF", "status": "OK", "time": 1.4655320644378662, "value": "3"}
+{"id": "newton-14", "test": "nsingPAFF", "status": "OK", "time": 1.4655320644378662, "value": "2"}
+{"id": "newton-14", "test": "gsingPAFF", "status": "OK", "time": 1.4655320644378662, "value": "2"}
+{"id": "newton-14", "test": "singPAFF", "status": "OK", "time": 1.4655320644378662, "value": "(12) -> \n                 1        1\n   (12)  [(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-15", "test": "genusAFF", "status": "OK", "time": 1.5348742008209229, "value": "7"}
+{"id": "newton-15", "test": "genusPAFF", "status": "OK", "time": 1.5348742008209229, "value": "7"}
+{"id": "newton-15", "test": "nsingPAFF", "status": "OK", "time": 1.5348742008209229, "value": "3"}
+{"id": "newton-15", "test": "gsingPAFF", "status": "OK", "time": 1.5348742008209229, "value": "3"}
+{"id": "newton-15", "test": "singPAFF", "status": "OK", "time": 1.5348742008209229, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-16", "test": "genusAFF", "status": "OK", "time": 2.408812999725342, "value": "12"}
+{"id": "newton-16", "test": "genusPAFF", "status": "OK", "time": 2.408812999725342, "value": "12"}
+{"id": "newton-16", "test": "nsingPAFF", "status": "OK", "time": 2.408812999725342, "value": "3"}
+{"id": "newton-16", "test": "gsingPAFF", "status": "OK", "time": 2.408812999725342, "value": "3"}
+{"id": "newton-16", "test": "singPAFF", "status": "OK", "time": 2.408812999725342, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-17", "test": "genusAFF", "status": "OK", "time": 4.56373929977417, "value": "15"}
+{"id": "newton-17", "test": "genusPAFF", "status": "OK", "time": 4.56373929977417, "value": "15"}
+{"id": "newton-17", "test": "nsingPAFF", "status": "OK", "time": 4.56373929977417, "value": "3"}
+{"id": "newton-17", "test": "gsingPAFF", "status": "OK", "time": 4.56373929977417, "value": "3"}
+{"id": "newton-17", "test": "singPAFF", "status": "OK", "time": 4.56373929977417, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-18", "test": "genusAFF", "status": "OK", "time": 1.504492998123169, "value": "7"}
+{"id": "newton-18", "test": "genusPAFF", "status": "OK", "time": 1.504492998123169, "value": "7"}
+{"id": "newton-18", "test": "nsingPAFF", "status": "OK", "time": 1.504492998123169, "value": "3"}
+{"id": "newton-18", "test": "gsingPAFF", "status": "OK", "time": 1.504492998123169, "value": "3"}
+{"id": "newton-18", "test": "singPAFF", "status": "OK", "time": 1.504492998123169, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-19", "test": "genusAFF", "status": "OK", "time": 2.964305877685547, "value": "14"}
+{"id": "newton-19", "test": "genusPAFF", "status": "OK", "time": 2.964305877685547, "value": "14"}
+{"id": "newton-19", "test": "nsingPAFF", "status": "OK", "time": 2.964305877685547, "value": "3"}
+{"id": "newton-19", "test": "gsingPAFF", "status": "OK", "time": 2.964305877685547, "value": "3"}
+{"id": "newton-19", "test": "singPAFF", "status": "OK", "time": 2.964305877685547, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-2", "test": "genusAFF", "status": "OK", "time": 4.37788200378418, "value": "19"}
+{"id": "newton-2", "test": "genusPAFF", "status": "OK", "time": 4.37788200378418, "value": "19"}
+{"id": "newton-2", "test": "nsingPAFF", "status": "OK", "time": 4.37788200378418, "value": "3"}
+{"id": "newton-2", "test": "gsingPAFF", "status": "OK", "time": 4.37788200378418, "value": "3"}
+{"id": "newton-2", "test": "singPAFF", "status": "OK", "time": 4.37788200378418, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-3", "test": "genusAFF", "status": "OK", "time": 1.4648840427398682, "value": "8"}
+{"id": "newton-3", "test": "genusPAFF", "status": "OK", "time": 1.4648840427398682, "value": "8"}
+{"id": "newton-3", "test": "nsingPAFF", "status": "OK", "time": 1.4648840427398682, "value": "1"}
+{"id": "newton-3", "test": "gsingPAFF", "status": "OK", "time": 1.4648840427398682, "value": "1"}
+{"id": "newton-3", "test": "singPAFF", "status": "OK", "time": 1.4648840427398682, "value": "(12) -> \n                 1\n   (12)  [(0:1:0) ]\n\n(13) ->"}
+{"id": "newton-4", "test": "genusAFF", "status": "OK", "time": 1.9822421073913574, "value": "14"}
+{"id": "newton-4", "test": "genusPAFF", "status": "OK", "time": 1.9822421073913574, "value": "14"}
+{"id": "newton-4", "test": "nsingPAFF", "status": "OK", "time": 1.9822421073913574, "value": "3"}
+{"id": "newton-4", "test": "gsingPAFF", "status": "OK", "time": 1.9822421073913574, "value": "3"}
+{"id": "newton-4", "test": "singPAFF", "status": "OK", "time": 1.9822421073913574, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-5", "test": "genusAFF", "status": "OK", "time": 3.318248987197876, "value": "15"}
+{"id": "newton-5", "test": "genusPAFF", "status": "OK", "time": 3.318248987197876, "value": "15"}
+{"id": "newton-5", "test": "nsingPAFF", "status": "OK", "time": 3.318248987197876, "value": "3"}
+{"id": "newton-5", "test": "gsingPAFF", "status": "OK", "time": 3.318248987197876, "value": "3"}
+{"id": "newton-5", "test": "singPAFF", "status": "OK", "time": 3.318248987197876, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-6", "test": "genusAFF", "status": "OK", "time": 2.4267690181732178, "value": "10"}
+{"id": "newton-6", "test": "genusPAFF", "status": "OK", "time": 2.4267690181732178, "value": "10"}
+{"id": "newton-6", "test": "nsingPAFF", "status": "OK", "time": 2.4267690181732178, "value": "0"}
+{"id": "newton-6", "test": "gsingPAFF", "status": "OK", "time": 2.4267690181732178, "value": "0"}
+{"id": "newton-6", "test": "singPAFF", "status": "OK", "time": 2.4267690181732178, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "newton-7", "test": "genusAFF", "status": "OK", "time": 1.4766876697540283, "value": "6"}
+{"id": "newton-7", "test": "genusPAFF", "status": "OK", "time": 1.4766876697540283, "value": "6"}
+{"id": "newton-7", "test": "nsingPAFF", "status": "OK", "time": 1.4766876697540283, "value": "0"}
+{"id": "newton-7", "test": "gsingPAFF", "status": "OK", "time": 1.4766876697540283, "value": "0"}
+{"id": "newton-7", "test": "singPAFF", "status": "OK", "time": 1.4766876697540283, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "newton-8", "test": "genusAFF", "status": "OK", "time": 1.9723119735717773, "value": "18"}
+{"id": "newton-8", "test": "genusPAFF", "status": "OK", "time": 1.9723119735717773, "value": "18"}
+{"id": "newton-8", "test": "nsingPAFF", "status": "OK", "time": 1.9723119735717773, "value": "3"}
+{"id": "newton-8", "test": "gsingPAFF", "status": "OK", "time": 1.9723119735717773, "value": "3"}
+{"id": "newton-8", "test": "singPAFF", "status": "OK", "time": 1.9723119735717773, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "newton-9", "test": "genusAFF", "status": "OK", "time": 4.341728925704956, "value": "13"}
+{"id": "newton-9", "test": "genusPAFF", "status": "OK", "time": 4.341728925704956, "value": "13"}
+{"id": "newton-9", "test": "nsingPAFF", "status": "OK", "time": 4.341728925704956, "value": "3"}
+{"id": "newton-9", "test": "gsingPAFF", "status": "OK", "time": 4.341728925704956, "value": "3"}
+{"id": "newton-9", "test": "singPAFF", "status": "OK", "time": 4.341728925704956, "value": "(12) -> \n                 1        1        1\n   (12)  [(1:0:0) ,(0:1:0) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k2-d3", "test": "genusAFF", "status": "OK", "time": 1.4717981815338135, "value": "0"}
+{"id": "ordinary-k2-d3", "test": "genusPAFF", "status": "OK", "time": 1.4717981815338135, "value": "0"}
+{"id": "ordinary-k2-d3", "test": "nsingPAFF", "status": "OK", "time": 1.4717981815338135, "value": "1"}
+{"id": "ordinary-k2-d3", "test": "gsingPAFF", "status": "OK", "time": 1.4717981815338135, "value": "1"}
+{"id": "ordinary-k2-d3", "test": "singPAFF", "status": "OK", "time": 1.4717981815338135, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k2-d4", "test": "genusAFF", "status": "OK", "time": 1.5877621173858643, "value": "2"}
+{"id": "ordinary-k2-d4", "test": "genusPAFF", "status": "OK", "time": 1.5877621173858643, "value": "2"}
+{"id": "ordinary-k2-d4", "test": "nsingPAFF", "status": "OK", "time": 1.5877621173858643, "value": "1"}
+{"id": "ordinary-k2-d4", "test": "gsingPAFF", "status": "OK", "time": 1.5877621173858643, "value": "1"}
+{"id": "ordinary-k2-d4", "test": "singPAFF", "status": "OK", "time": 1.5877621173858643, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k3-d4", "test": "genusAFF", "status": "OK", "time": 1.4847030639648438, "value": "0"}
+{"id": "ordinary-k3-d4", "test": "genusPAFF", "status": "OK", "time": 1.4847030639648438, "value": "0"}
+{"id": "ordinary-k3-d4", "test": "nsingPAFF", "status": "OK", "time": 1.4847030639648438, "value": "1"}
+{"id": "ordinary-k3-d4", "test": "gsingPAFF", "status": "OK", "time": 1.4847030639648438, "value": "1"}
+{"id": "ordinary-k3-d4", "test": "singPAFF", "status": "OK", "time": 1.4847030639648438, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k3-d5", "test": "genusAFF", "status": "OK", "time": 1.5508301258087158, "value": "3"}
+{"id": "ordinary-k3-d5", "test": "genusPAFF", "status": "OK", "time": 1.5508301258087158, "value": "3"}
+{"id": "ordinary-k3-d5", "test": "nsingPAFF", "status": "OK", "time": 1.5508301258087158, "value": "1"}
+{"id": "ordinary-k3-d5", "test": "gsingPAFF", "status": "OK", "time": 1.5508301258087158, "value": "1"}
+{"id": "ordinary-k3-d5", "test": "singPAFF", "status": "OK", "time": 1.5508301258087158, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k4-d5", "test": "genusAFF", "status": "OK", "time": 1.5917258262634277, "value": "0"}
+{"id": "ordinary-k4-d5", "test": "genusPAFF", "status": "OK", "time": 1.5917258262634277, "value": "0"}
+{"id": "ordinary-k4-d5", "test": "nsingPAFF", "status": "OK", "time": 1.5917258262634277, "value": "1"}
+{"id": "ordinary-k4-d5", "test": "gsingPAFF", "status": "OK", "time": 1.5917258262634277, "value": "1"}
+{"id": "ordinary-k4-d5", "test": "singPAFF", "status": "OK", "time": 1.5917258262634277, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "ordinary-k4-d6", "test": "genusAFF", "status": "OK", "time": 1.6756458282470703, "value": "4"}
+{"id": "ordinary-k4-d6", "test": "genusPAFF", "status": "OK", "time": 1.6756458282470703, "value": "4"}
+{"id": "ordinary-k4-d6", "test": "nsingPAFF", "status": "OK", "time": 1.6756458282470703, "value": "1"}
+{"id": "ordinary-k4-d6", "test": "gsingPAFF", "status": "OK", "time": 1.6756458282470703, "value": "1"}
+{"id": "ordinary-k4-d6", "test": "singPAFF", "status": "OK", "time": 1.6756458282470703, "value": "(12) -> \n                 1\n   (12)  [(0:0:1) ]\n\n(13) ->"}
+{"id": "picard-1", "test": "genusAFF", "status": "OK", "time": 1.5253407955169678, "value": "3"}
+{"id": "picard-1", "test": "genusPAFF", "status": "OK", "time": 1.5253407955169678, "value": "3"}
+{"id": "picard-1", "test": "nsingPAFF", "status": "OK", "time": 1.5253407955169678, "value": "0"}
+{"id": "picard-1", "test": "gsingPAFF", "status": "OK", "time": 1.5253407955169678, "value": "0"}
+{"id": "picard-1", "test": "singPAFF", "status": "OK", "time": 1.5253407955169678, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "picard-1", "test": "gaps", "status": "OK", "time": 1.5253407955169678, "value": "[1,1,1,2,3,3,4,5]"}
+{"id": "picard-2", "test": "genusAFF", "status": "OK", "time": 1.4795079231262207, "value": "3"}
+{"id": "picard-2", "test": "genusPAFF", "status": "OK", "time": 1.4795079231262207, "value": "3"}
+{"id": "picard-2", "test": "nsingPAFF", "status": "OK", "time": 1.4795079231262207, "value": "0"}
+{"id": "picard-2", "test": "gsingPAFF", "status": "OK", "time": 1.4795079231262207, "value": "0"}
+{"id": "picard-2", "test": "singPAFF", "status": "OK", "time": 1.4795079231262207, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d3-0", "test": "genusAFF", "status": "OK", "time": 1.891968011856079, "value": "1"}
+{"id": "smooth-d3-0", "test": "genusPAFF", "status": "OK", "time": 1.891968011856079, "value": "1"}
+{"id": "smooth-d3-0", "test": "nsingPAFF", "status": "OK", "time": 1.891968011856079, "value": "0"}
+{"id": "smooth-d3-0", "test": "gsingPAFF", "status": "OK", "time": 1.891968011856079, "value": "0"}
+{"id": "smooth-d3-0", "test": "singPAFF", "status": "OK", "time": 1.891968011856079, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d3-1", "test": "genusAFF", "status": "OK", "time": 1.891244888305664, "value": "1"}
+{"id": "smooth-d3-1", "test": "genusPAFF", "status": "OK", "time": 1.891244888305664, "value": "1"}
+{"id": "smooth-d3-1", "test": "nsingPAFF", "status": "OK", "time": 1.891244888305664, "value": "0"}
+{"id": "smooth-d3-1", "test": "gsingPAFF", "status": "OK", "time": 1.891244888305664, "value": "0"}
+{"id": "smooth-d3-1", "test": "singPAFF", "status": "OK", "time": 1.891244888305664, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d3-2", "test": "genusAFF", "status": "OK", "time": 1.8879280090332031, "value": "1"}
+{"id": "smooth-d3-2", "test": "genusPAFF", "status": "OK", "time": 1.8879280090332031, "value": "1"}
+{"id": "smooth-d3-2", "test": "nsingPAFF", "status": "OK", "time": 1.8879280090332031, "value": "0"}
+{"id": "smooth-d3-2", "test": "gsingPAFF", "status": "OK", "time": 1.8879280090332031, "value": "0"}
+{"id": "smooth-d3-2", "test": "singPAFF", "status": "OK", "time": 1.8879280090332031, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d3-3", "test": "genusAFF", "status": "OK", "time": 1.8884918689727783, "value": "1"}
+{"id": "smooth-d3-3", "test": "genusPAFF", "status": "OK", "time": 1.8884918689727783, "value": "1"}
+{"id": "smooth-d3-3", "test": "nsingPAFF", "status": "OK", "time": 1.8884918689727783, "value": "0"}
+{"id": "smooth-d3-3", "test": "gsingPAFF", "status": "OK", "time": 1.8884918689727783, "value": "0"}
+{"id": "smooth-d3-3", "test": "singPAFF", "status": "OK", "time": 1.8884918689727783, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d3-4", "test": "genusAFF", "status": "OK", "time": 1.7358450889587402, "value": "1"}
+{"id": "smooth-d3-4", "test": "genusPAFF", "status": "OK", "time": 1.7358450889587402, "value": "1"}
+{"id": "smooth-d3-4", "test": "nsingPAFF", "status": "OK", "time": 1.7358450889587402, "value": "0"}
+{"id": "smooth-d3-4", "test": "gsingPAFF", "status": "OK", "time": 1.7358450889587402, "value": "0"}
+{"id": "smooth-d3-4", "test": "singPAFF", "status": "OK", "time": 1.7358450889587402, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d4-0", "test": "genusAFF", "status": "OK", "time": 1.791126012802124, "value": "3"}
+{"id": "smooth-d4-0", "test": "genusPAFF", "status": "OK", "time": 1.791126012802124, "value": "3"}
+{"id": "smooth-d4-0", "test": "nsingPAFF", "status": "OK", "time": 1.791126012802124, "value": "0"}
+{"id": "smooth-d4-0", "test": "gsingPAFF", "status": "OK", "time": 1.791126012802124, "value": "0"}
+{"id": "smooth-d4-0", "test": "singPAFF", "status": "OK", "time": 1.791126012802124, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d4-1", "test": "genusAFF", "status": "OK", "time": 1.7506580352783203, "value": "3"}
+{"id": "smooth-d4-1", "test": "genusPAFF", "status": "OK", "time": 1.7506580352783203, "value": "3"}
+{"id": "smooth-d4-1", "test": "nsingPAFF", "status": "OK", "time": 1.7506580352783203, "value": "0"}
+{"id": "smooth-d4-1", "test": "gsingPAFF", "status": "OK", "time": 1.7506580352783203, "value": "0"}
+{"id": "smooth-d4-1", "test": "singPAFF", "status": "OK", "time": 1.7506580352783203, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d4-2", "test": "genusAFF", "status": "OK", "time": 1.7576580047607422, "value": "3"}
+{"id": "smooth-d4-2", "test": "genusPAFF", "status": "OK", "time": 1.7576580047607422, "value": "3"}
+{"id": "smooth-d4-2", "test": "nsingPAFF", "status": "OK", "time": 1.7576580047607422, "value": "0"}
+{"id": "smooth-d4-2", "test": "gsingPAFF", "status": "OK", "time": 1.7576580047607422, "value": "0"}
+{"id": "smooth-d4-2", "test": "singPAFF", "status": "OK", "time": 1.7576580047607422, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d4-3", "test": "genusAFF", "status": "OK", "time": 1.7253880500793457, "value": "3"}
+{"id": "smooth-d4-3", "test": "genusPAFF", "status": "OK", "time": 1.7253880500793457, "value": "3"}
+{"id": "smooth-d4-3", "test": "nsingPAFF", "status": "OK", "time": 1.7253880500793457, "value": "0"}
+{"id": "smooth-d4-3", "test": "gsingPAFF", "status": "OK", "time": 1.7253880500793457, "value": "0"}
+{"id": "smooth-d4-3", "test": "singPAFF", "status": "OK", "time": 1.7253880500793457, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d4-4", "test": "genusAFF", "status": "OK", "time": 1.7315950393676758, "value": "3"}
+{"id": "smooth-d4-4", "test": "genusPAFF", "status": "OK", "time": 1.7315950393676758, "value": "3"}
+{"id": "smooth-d4-4", "test": "nsingPAFF", "status": "OK", "time": 1.7315950393676758, "value": "0"}
+{"id": "smooth-d4-4", "test": "gsingPAFF", "status": "OK", "time": 1.7315950393676758, "value": "0"}
+{"id": "smooth-d4-4", "test": "singPAFF", "status": "OK", "time": 1.7315950393676758, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d5-0", "test": "genusAFF", "status": "OK", "time": 2.1990227699279785, "value": "6"}
+{"id": "smooth-d5-0", "test": "genusPAFF", "status": "OK", "time": 2.1990227699279785, "value": "6"}
+{"id": "smooth-d5-0", "test": "nsingPAFF", "status": "OK", "time": 2.1990227699279785, "value": "0"}
+{"id": "smooth-d5-0", "test": "gsingPAFF", "status": "OK", "time": 2.1990227699279785, "value": "0"}
+{"id": "smooth-d5-0", "test": "singPAFF", "status": "OK", "time": 2.1990227699279785, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d5-1", "test": "genusAFF", "status": "OK", "time": 2.36324405670166, "value": "6"}
+{"id": "smooth-d5-1", "test": "genusPAFF", "status": "OK", "time": 2.36324405670166, "value": "6"}
+{"id": "smooth-d5-1", "test": "nsingPAFF", "status": "OK", "time": 2.36324405670166, "value": "0"}
+{"id": "smooth-d5-1", "test": "gsingPAFF", "status": "OK", "time": 2.36324405670166, "value": "0"}
+{"id": "smooth-d5-1", "test": "singPAFF", "status": "OK", "time": 2.36324405670166, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d5-2", "test": "genusAFF", "status": "OK", "time": 1.9259610176086426, "value": "6"}
+{"id": "smooth-d5-2", "test": "genusPAFF", "status": "OK", "time": 1.9259610176086426, "value": "6"}
+{"id": "smooth-d5-2", "test": "nsingPAFF", "status": "OK", "time": 1.9259610176086426, "value": "0"}
+{"id": "smooth-d5-2", "test": "gsingPAFF", "status": "OK", "time": 1.9259610176086426, "value": "0"}
+{"id": "smooth-d5-2", "test": "singPAFF", "status": "OK", "time": 1.9259610176086426, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d5-3", "test": "genusAFF", "status": "OK", "time": 2.040046215057373, "value": "6"}
+{"id": "smooth-d5-3", "test": "genusPAFF", "status": "OK", "time": 2.040046215057373, "value": "6"}
+{"id": "smooth-d5-3", "test": "nsingPAFF", "status": "OK", "time": 2.040046215057373, "value": "0"}
+{"id": "smooth-d5-3", "test": "gsingPAFF", "status": "OK", "time": 2.040046215057373, "value": "0"}
+{"id": "smooth-d5-3", "test": "singPAFF", "status": "OK", "time": 2.040046215057373, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d5-4", "test": "genusAFF", "status": "OK", "time": 1.8602080345153809, "value": "6"}
+{"id": "smooth-d5-4", "test": "genusPAFF", "status": "OK", "time": 1.8602080345153809, "value": "6"}
+{"id": "smooth-d5-4", "test": "nsingPAFF", "status": "OK", "time": 1.8602080345153809, "value": "0"}
+{"id": "smooth-d5-4", "test": "gsingPAFF", "status": "OK", "time": 1.8602080345153809, "value": "0"}
+{"id": "smooth-d5-4", "test": "singPAFF", "status": "OK", "time": 1.8602080345153809, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d6-0", "test": "genusAFF", "status": "OK", "time": 2.6062510013580322, "value": "10"}
+{"id": "smooth-d6-0", "test": "genusPAFF", "status": "OK", "time": 2.6062510013580322, "value": "10"}
+{"id": "smooth-d6-0", "test": "nsingPAFF", "status": "OK", "time": 2.6062510013580322, "value": "0"}
+{"id": "smooth-d6-0", "test": "gsingPAFF", "status": "OK", "time": 2.6062510013580322, "value": "0"}
+{"id": "smooth-d6-0", "test": "singPAFF", "status": "OK", "time": 2.6062510013580322, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d6-1", "test": "genusAFF", "status": "OK", "time": 5.015872955322266, "value": "10"}
+{"id": "smooth-d6-1", "test": "genusPAFF", "status": "OK", "time": 5.015872955322266, "value": "10"}
+{"id": "smooth-d6-1", "test": "nsingPAFF", "status": "OK", "time": 5.015872955322266, "value": "0"}
+{"id": "smooth-d6-1", "test": "gsingPAFF", "status": "OK", "time": 5.015872955322266, "value": "0"}
+{"id": "smooth-d6-1", "test": "singPAFF", "status": "OK", "time": 5.015872955322266, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d6-2", "test": "genusAFF", "status": "OK", "time": 4.291095972061157, "value": "10"}
+{"id": "smooth-d6-2", "test": "genusPAFF", "status": "OK", "time": 4.291095972061157, "value": "10"}
+{"id": "smooth-d6-2", "test": "nsingPAFF", "status": "OK", "time": 4.291095972061157, "value": "0"}
+{"id": "smooth-d6-2", "test": "gsingPAFF", "status": "OK", "time": 4.291095972061157, "value": "0"}
+{"id": "smooth-d6-2", "test": "singPAFF", "status": "OK", "time": 4.291095972061157, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "smooth-d6-3", "test": "genusAFF", "status": "OK", "time": 4.044098138809204, "value": "10"}
+{"id": "smooth-d6-3", "test": "genusPAFF", "status": "OK", "time": 4.044098138809204, "value": "10"}
+{"id": "smooth-d6-3", "test": "nsingPAFF", "status": "OK", "time": 4.044098138809204, "value": "0"}
+{"id": "smooth-d6-3", "test": "gsingPAFF", "status": "OK", "time": 4.044098138809204, "value": "0"}
+{"id": "smooth-d6-3", "test": "singPAFF", "status": "OK", "time": 4.044098138809204, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "super-m3-0", "test": "genusAFF", "status": "OK", "time": 1.5979509353637695, "value": "3"}
+{"id": "super-m3-0", "test": "genusPAFF", "status": "OK", "time": 1.5979509353637695, "value": "3"}
+{"id": "super-m3-0", "test": "nsingPAFF", "status": "OK", "time": 1.5979509353637695, "value": "2"}
+{"id": "super-m3-0", "test": "gsingPAFF", "status": "OK", "time": 1.5979509353637695, "value": "2"}
+{"id": "super-m3-0", "test": "singPAFF", "status": "OK", "time": 1.5979509353637695, "value": "(12) -> \n                 1          1\n   (12)  [(0:1:0) ,(- 2:0:1) ]\n\n(13) ->"}
+{"id": "super-m3-1", "test": "genusAFF", "status": "OK", "time": 1.4797041416168213, "value": "1"}
+{"id": "super-m3-1", "test": "genusPAFF", "status": "OK", "time": 1.4797041416168213, "value": "1"}
+{"id": "super-m3-1", "test": "nsingPAFF", "status": "OK", "time": 1.4797041416168213, "value": "0"}
+{"id": "super-m3-1", "test": "gsingPAFF", "status": "OK", "time": 1.4797041416168213, "value": "0"}
+{"id": "super-m3-1", "test": "singPAFF", "status": "OK", "time": 1.4797041416168213, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "super-m3-2", "test": "genusAFF", "status": "OK", "time": 1.4402427673339844, "value": "0"}
+{"id": "super-m3-2", "test": "genusPAFF", "status": "OK", "time": 1.4402427673339844, "value": "0"}
+{"id": "super-m3-2", "test": "nsingPAFF", "status": "OK", "time": 1.4402427673339844, "value": "1"}
+{"id": "super-m3-2", "test": "gsingPAFF", "status": "OK", "time": 1.4402427673339844, "value": "1"}
+{"id": "super-m3-2", "test": "singPAFF", "status": "OK", "time": 1.4402427673339844, "value": "(12) -> \n                 1\n   (12)  [(2:0:1) ]\n\n(13) ->"}
+{"id": "super-m4-0", "test": "genusAFF", "status": "OK", "time": 1.5274109840393066, "value": "1"}
+{"id": "super-m4-0", "test": "genusPAFF", "status": "OK", "time": 1.5274109840393066, "value": "1"}
+{"id": "super-m4-0", "test": "nsingPAFF", "status": "OK", "time": 1.5274109840393066, "value": "2"}
+{"id": "super-m4-0", "test": "gsingPAFF", "status": "OK", "time": 1.5274109840393066, "value": "2"}
+{"id": "super-m4-0", "test": "singPAFF", "status": "OK", "time": 1.5274109840393066, "value": "(12) -> \n                   1          1\n   (12)  [(- 2:0:1) ,(- 4:0:1) ]\n\n(13) ->"}
+{"id": "super-m4-1", "test": "genusAFF", "status": "OK", "time": 1.5549829006195068, "value": "4"}
+{"id": "super-m4-1", "test": "genusPAFF", "status": "OK", "time": 1.5549829006195068, "value": "4"}
+{"id": "super-m4-1", "test": "nsingPAFF", "status": "OK", "time": 1.5549829006195068, "value": "3"}
+{"id": "super-m4-1", "test": "gsingPAFF", "status": "OK", "time": 1.5549829006195068, "value": "3"}
+{"id": "super-m4-1", "test": "singPAFF", "status": "OK", "time": 1.5549829006195068, "value": "(12) -> \n                 1        1          1\n   (12)  [(0:1:0) ,(2:0:1) ,(- 3:0:1) ]\n\n(13) ->"}
+{"id": "super-m4-2", "test": "genusAFF", "status": "OK", "time": 1.6910030841827393, "value": "3"}
+{"id": "super-m4-2", "test": "genusPAFF", "status": "OK", "time": 1.6910030841827393, "value": "3"}
+{"id": "super-m4-2", "test": "nsingPAFF", "status": "OK", "time": 1.6910030841827393, "value": "3"}
+{"id": "super-m4-2", "test": "gsingPAFF", "status": "OK", "time": 1.6910030841827393, "value": "3"}
+{"id": "super-m4-2", "test": "singPAFF", "status": "OK", "time": 1.6910030841827393, "value": "(12) -> \n                 1          1          1\n   (12)  [(0:1:0) ,(- 3:0:1) ,(- 5:0:1) ]\n\n(13) ->"}
+{"id": "super-m5-0", "test": "genusAFF", "status": "OK", "time": 1.8472027778625488, "value": "8"}
+{"id": "super-m5-0", "test": "genusPAFF", "status": "OK", "time": 1.8472027778625488, "value": "8"}
+{"id": "super-m5-0", "test": "nsingPAFF", "status": "OK", "time": 1.8472027778625488, "value": "4"}
+{"id": "super-m5-0", "test": "gsingPAFF", "status": "OK", "time": 1.8472027778625488, "value": "4"}
+{"id": "super-m5-0", "test": "singPAFF", "status": "OK", "time": 1.8472027778625488, "value": "(12) -> \n                 1        1        1          1\n   (12)  [(0:1:0) ,(3:0:1) ,(2:0:1) ,(- 4:0:1) ]\n\n(13) ->"}
+{"id": "super-m5-1", "test": "genusAFF", "status": "OK", "time": 2.003618001937866, "value": "8"}
+{"id": "super-m5-1", "test": "genusPAFF", "status": "OK", "time": 2.003618001937866, "value": "8"}
+{"id": "super-m5-1", "test": "nsingPAFF", "status": "OK", "time": 2.003618001937866, "value": "4"}
+{"id": "super-m5-1", "test": "gsingPAFF", "status": "OK", "time": 2.003618001937866, "value": "4"}
+{"id": "super-m5-1", "test": "singPAFF", "status": "OK", "time": 2.003618001937866, "value": "(12) -> \n                 1        1        1          1\n   (12)  [(0:1:0) ,(4:0:1) ,(2:0:1) ,(- 1:0:1) ]\n\n(13) ->"}
+{"id": "super-m5-2", "test": "genusAFF", "status": "OK", "time": 1.5065548419952393, "value": "0"}
+{"id": "super-m5-2", "test": "genusPAFF", "status": "OK", "time": 1.5065548419952393, "value": "0"}
+{"id": "super-m5-2", "test": "nsingPAFF", "status": "OK", "time": 1.5065548419952393, "value": "2"}
+{"id": "super-m5-2", "test": "gsingPAFF", "status": "OK", "time": 1.5065548419952393, "value": "2"}
+{"id": "super-m5-2", "test": "singPAFF", "status": "OK", "time": 1.5065548419952393, "value": "(12) -> \n                 1          1\n   (12)  [(3:0:1) ,(- 3:0:1) ]\n\n(13) ->"}
+{"id": "super-m6-0", "test": "genusAFF", "status": "OK", "time": 2.9214253425598145, "value": "9"}
+{"id": "super-m6-0", "test": "genusPAFF", "status": "OK", "time": 2.9214253425598145, "value": "9"}
+{"id": "super-m6-0", "test": "nsingPAFF", "status": "OK", "time": 2.9214253425598145, "value": "5"}
+{"id": "super-m6-0", "test": "gsingPAFF", "status": "OK", "time": 2.9214253425598145, "value": "5"}
+{"id": "super-m6-0", "test": "singPAFF", "status": "OK", "time": 2.9214253425598145, "value": "(12) -> \n                 1        1          1          1        1\n   (12)  [(0:1:0) ,(1:0:1) ,(- 1:0:1) ,(- 5:0:1) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "super-m6-1", "test": "genusAFF", "status": "OK", "time": 1.4699759483337402, "value": "1"}
+{"id": "super-m6-1", "test": "genusPAFF", "status": "OK", "time": 1.4699759483337402, "value": "1"}
+{"id": "super-m6-1", "test": "nsingPAFF", "status": "OK", "time": 1.4699759483337402, "value": "2"}
+{"id": "super-m6-1", "test": "gsingPAFF", "status": "OK", "time": 1.4699759483337402, "value": "2"}
+{"id": "super-m6-1", "test": "singPAFF", "status": "OK", "time": 1.4699759483337402, "value": "(12) -> \n                 1        1\n   (12)  [(3:0:1) ,(0:0:1) ]\n\n(13) ->"}
+{"id": "super-m6-2", "test": "genusAFF", "status": "OK", "time": 1.9404211044311523, "value": "3"}
+{"id": "super-m6-2", "test": "genusPAFF", "status": "OK", "time": 1.9404211044311523, "value": "3"}
+{"id": "super-m6-2", "test": "nsingPAFF", "status": "OK", "time": 1.9404211044311523, "value": "3"}
+{"id": "super-m6-2", "test": "gsingPAFF", "status": "OK", "time": 1.9404211044311523, "value": "3"}
+{"id": "super-m6-2", "test": "singPAFF", "status": "OK", "time": 1.9404211044311523, "value": "(12) -> \n                 1        1          1\n   (12)  [(0:1:0) ,(4:0:1) ,(- 2:0:1) ]\n\n(13) ->"}
+{"id": "super-m7-0", "test": "genusAFF", "status": "OK", "time": 1.943971872329712, "value": "3"}
+{"id": "super-m7-0", "test": "genusPAFF", "status": "OK", "time": 1.943971872329712, "value": "3"}
+{"id": "super-m7-0", "test": "nsingPAFF", "status": "OK", "time": 1.943971872329712, "value": "2"}
+{"id": "super-m7-0", "test": "gsingPAFF", "status": "OK", "time": 1.943971872329712, "value": "2"}
+{"id": "super-m7-0", "test": "singPAFF", "status": "OK", "time": 1.943971872329712, "value": "(12) -> \n                 1        1\n   (12)  [(4:0:1) ,(1:0:1) ]\n\n(13) ->"}
+{"id": "super-m7-1", "test": "genusAFF", "status": "OK", "time": 7.322649955749512, "value": "12"}
+{"id": "super-m7-1", "test": "genusPAFF", "status": "OK", "time": 7.322649955749512, "value": "12"}
+{"id": "super-m7-1", "test": "nsingPAFF", "status": "OK", "time": 7.322649955749512, "value": "6"}
+{"id": "super-m7-1", "test": "gsingPAFF", "status": "OK", "time": 7.322649955749512, "value": "6"}
+{"id": "super-m7-1", "test": "singPAFF", "status": "OK", "time": 7.322649955749512, "value": "(12) -> \n                 1        1        1          1          1          1\n   (12)  [(0:1:0) ,(5:0:1) ,(2:0:1) ,(- 3:0:1) ,(- 4:0:1) ,(- 5:0:1) ]\n\n(13) ->"}
+{"id": "super-m7-2", "test": "genusAFF", "status": "OK", "time": 1.6795048713684082, "value": "0"}
+{"id": "super-m7-2", "test": "genusPAFF", "status": "OK", "time": 1.6795048713684082, "value": "0"}
+{"id": "super-m7-2", "test": "nsingPAFF", "status": "OK", "time": 1.6795048713684082, "value": "1"}
+{"id": "super-m7-2", "test": "gsingPAFF", "status": "OK", "time": 1.6795048713684082, "value": "1"}
+{"id": "super-m7-2", "test": "singPAFF", "status": "OK", "time": 1.6795048713684082, "value": "(12) -> \n                   1\n   (12)  [(- 1:0:1) ]\n\n(13) ->"}
+{"id": "trott", "test": "genusAFF", "status": "OK", "time": 1.4458658695220947, "value": "3"}
+{"id": "trott", "test": "genusPAFF", "status": "OK", "time": 1.4458658695220947, "value": "3"}
+{"id": "trott", "test": "nsingPAFF", "status": "OK", "time": 1.4458658695220947, "value": "0"}
+{"id": "trott", "test": "gsingPAFF", "status": "OK", "time": 1.4458658695220947, "value": "0"}
+{"id": "trott", "test": "singPAFF", "status": "OK", "time": 1.4458658695220947, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
+{"id": "wiman-6", "test": "genusAFF", "status": "OK", "time": 1.4963042736053467, "value": "10"}
+{"id": "wiman-6", "test": "genusPAFF", "status": "OK", "time": 1.4963042736053467, "value": "10"}
+{"id": "wiman-6", "test": "nsingPAFF", "status": "OK", "time": 1.4963042736053467, "value": "0"}
+{"id": "wiman-6", "test": "gsingPAFF", "status": "OK", "time": 1.4963042736053467, "value": "0"}
+{"id": "wiman-6", "test": "singPAFF", "status": "OK", "time": 1.4963042736053467, "value": "(12) -> \n   (12)  []\n\n(13) ->"}
