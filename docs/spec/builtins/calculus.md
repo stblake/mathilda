@@ -3222,6 +3222,12 @@ monotonically down.
     procedure in its scope: an elementary antiderivative is found if one exists, and
     otherwise `Integrate::nonelem` is issued with a proof. Written in Mathilda's own
     language (`src/internal/bronstein/`). See `### Integrate\`Bronstein` below.
+  - `"Bertrand"` — `Integrate\`Bertrand[f, x]`: Bertrand's algorithm (ISSAC '94) for
+    hyperelliptic integrals, a rational function of x and ONE square root `Sqrt[b(x)]`,
+    `b` in Q(x), whose curve has genus >= 1. It is a decision procedure in its scope
+    (Risch-Trager specialised to `y^2 = f`, with Cantor's divisor arithmetic), and the
+    Automatic cascade runs it just before Trager. Written in Mathilda's own language
+    (`src/internal/bertrand/`). See `### Integrate\`Bertrand` below.
   - `"ParallelMixedSpecial"` — `Integrate\`ParallelMixedSpecial[f, x]` (the same
     over a mixed tower with **special-function kernels**, so the answer may carry
     `ExpIntegralEi`, `LogIntegral`, `Erf`/`Erfc`/`Erfi`, the incomplete
@@ -4854,6 +4860,93 @@ Limits:
 Q[Z]/(q). Where the heuristic does not close (e.g. `(x^4 + 1)^(-1/4)`) the method
 declines. Its non-elementarity certificates come only from the shared stages 3–6.
 
+### Integrate`Bertrand
+
+`Integrate[f, x, Method -> "Bertrand"]` (and `Integrate\`Bertrand[f, x]`, which
+returns the failure lists instead of leaving the call unevaluated) integrates a
+rational function of `x` and one square root `Sqrt[b(x)]`, `b` in Q(x), by
+Bertrand's algorithm (L. Bertrand, *On the implementation of a new algorithm for
+the computation of hyperelliptic integrals*, ISSAC '94). It is Risch-Trager
+specialised to the hyperelliptic curve `y^2 = f(x)`, with the Jacobian handled in
+Cantor's Mumford representation `[a, b]` (polynomial gcds instead of Trager's
+matrices of polynomials). Source: `src/internal/bertrand/` (8 files, `bt`-prefixed,
+on Trager's field layer). Decision predicate: `Bertrand\`ElementaryIntegralQ[f, x]`.
+
+**Scope.** One square root over Q(x) whose squarefree part `f` has degree >= 3
+(genus >= 1). Out of scope, it declines (`{"failed", reason}`) and the cascade
+moves on to Trager: genus 0, other radicals, several radicands, symbolic
+parameters, algebraic or complex constants.
+
+**Algorithm.**
+1. *Model.* `integrand = A + B w`, `w^2 = f` squarefree (`w = Y/s` for `Y^2 = s^2 f`).
+   `A` is integrated as a rational function. Degree `2g + 1` is Bertrand's setting
+   (one place at infinity). For degree `2g + 2`, a root `a` of `f` goes to infinity
+   (`x = a + 1/t`, `w = W/t^(g+1)`): a rational root when there is one, otherwise a
+   root `theta` of the lowest-degree irreducible factor, and the rest of the
+   pipeline runs over Q(theta).
+2. *Hermite reduction*, specialised: one extended gcd per squarefree layer of the
+   denominator, branch places included (`d(C w / V^k)`). Then the place at infinity
+   is reduced with `d(x^k w)`. A leftover of degree `g .. 2g - 1` is a pole of order
+   `>= 2` at infinity, a second-kind certificate.
+3. *Residues* `R(z) = S(z^2)`, with `S(W) = Res_x(W Q'^2 f - P^2, Q)`. The residue
+   field and the integer Q-basis come from Trager's `residueField` and `qBasis`; over
+   Q(theta), the absolute field of the norm is used. The residues come in pairs
+   `+-r`, and the places of `-r` are the conjugates of those of `r`. So each basis
+   divisor is `D_i = E_i - sigma(E_i)`, with `E_i` effective and semi-reduced, built
+   by Hensel lifting and CRT. No reduction is needed in characteristic 0.
+4. *Torsion order* of each `E_i`, by Cantor's composition and reduction over
+   GF(p).
+   - The order `o1` at the smallest good prime comes from baby-step giant-step with
+     a geometrically grown bound, `O(Sqrt[order])`, capped by the Weil bound.
+   - Reduction is injective on torsion at an unramified `p > 2`, so a torsion
+     divisor has order `o1 p1^a`, for the least `a` with `(o1 p1^a) E = 0` at `p2`.
+     If no `a` up to `log_p1` of the Weil bound works, that is a certificate.
+   - The candidate must also vanish at 3 further screening primes. One that does not
+     is refuted, which is also a certificate. This stops a coincidental candidate
+     from reaching the characteristic-0 generator, whose cost grows with `n`.
+   - The paper's two-order comparison is `btCombineOrders`, corrected: the paper
+     strips the wrong prime from each order.
+   - When the field of all residues is large (the product of the factorials of the
+     factor degrees of `R` exceeds 8, Trager's rule), Trager's per-orbit
+     construction runs first, over `Q(alpha)` for each irreducible factor `q` of `R`.
+     It gives `RootSum[q, alpha |-> alpha/n Log[(u + v w)/(u - v w)]]`, halved for an
+     even `q`.
+   - An orbit divisor of infinite order is not a certificate by itself. Trager's
+     trace certificate is tried next, over the field of one residue. The complete
+     Q-basis construction is the fallback.
+5. *Generator.* `n E_i` is principal iff one extended Euclidean algorithm on
+   `(A^n, B_n)`, with `B_n` the square root of `f` mod `A^n`, stops at a remainder of
+   degree `<= n deg A / 2` whose cofactor gives `u + v w` with `u^2 - f v^2 = c A^n`.
+   The degree bounds force the stopping index, so failure proves `n E_i`
+   non-principal. This replaces the paper's `NTimesDivi`, which carries the
+   function through `n` Cantor steps. The log term is
+   `beta_i/n Log[(u + v w)/(u - v w)]`, or `2 beta_i/n Log[u + v w]` when the norm is
+   constant.
+6. *Verification.* The remainder minus the log part must be exactly 0 over the
+   residue field. When the construction is right this residual is `T/w` with
+   `deg T <= g - 1`, so it is tested at `g + 1` integer points, and a nonzero value
+   is confirmed by the full normal form. Otherwise it is a holomorphic differential `T/w`,
+   `deg T <= g - 1`, which is a certificate; any other shape is an internal error.
+   The assembled answer is presented as the smaller of the two equivalent log forms
+   (ratio, or `2 c Log[u + v w] - c Log[norm]`), with Trager's `realForm` for
+   complex residues. It is checked with `PossibleZeroQ[D[F, x] - f]` before it is
+   returned.
+
+**Examples** (the paper's Sec 3):
+
+| input | output |
+|---|---|
+| `Integrate[(5x^9-5x^6+9x^5-5x^4-x^2+1)/((x^5-x^2+x-1) Sqrt[x^5+x-1]), x, Method -> "Bertrand"]` | `2 Sqrt[-1 + x + x^5] + Log[(x - Sqrt[-1 + x + x^5])/(x + Sqrt[-1 + x + x^5])]` |
+| `Integrate[(2+21x^5+12x^2+5x^4+2x-3x^3)/(2 x Sqrt[x^3+1]), x, Method -> "Bertrand"]` | `(-1 + x + 3 x^2) Sqrt[1 + x^3] - 1/3 Log[x^3] + 2/3 Log[1 - Sqrt[1 + x^3]]` |
+| `Integrate[1/((x^2+1) Sqrt[x^5-x-1]), x, Method -> "Bertrand"]` | unevaluated, `Integrate::nonelem` (orders 5 mod 3 and 71 mod 5) |
+| `Integrate[(x^2-1)/((x^2+1) Sqrt[x^4+1]), x, Method -> "Bertrand"]` | `-ArcTan[(Sqrt[2] x)/Sqrt[1 + x^4]]/Sqrt[2]` (a root over Q(theta)) |
+| `Integrate[x/Sqrt[x^4-1], x, Method -> "Bertrand"]` | `1/2 Log[x^2 + Sqrt[-1 + x^4]]` (a rational root) |
+
+The genus-9 example of the paper's Sec 3.3 takes 0.11 s (Trager 0.38 s; the paper
+reports 20 s for its Maple implementation and 4350 s for Maple's Trager). Benchmark
+269 (`benchmarks/269-hyperelliptic-bertrand/`) compares it with Trager and
+GeneralisedGoursat on one corpus.
+
 ### Integrate`Bronstein
 
 `Integrate[f, x, Method -> "Bronstein"]` (and `Integrate\`Bronstein[f, x]`)
@@ -5244,6 +5337,18 @@ the transcendental Risch algorithm over the algebraic base `k0 = Q(x)(y)`.
 | `Integrate[5/(x (Log[x] - 3) Sqrt[Log[x]^3 - 2]), x, Method -> "Bronstein"]` | `Integrate::nonelem` (residue divisor of infinite order) |
 
 ### Trager and Bronstein in the Automatic cascade
+
+**Bertrand first (stage "08a", v0.6983).** On an integrand whose radicals are all
+square roots of one radicand (`Integrate\`CascadeGateQ["Bertrand", f, x]`: the Trager
+gate plus that condition; no parameters), Bertrand's method runs just before Trager,
+under `$BertrandCascadeBudget` (default 10 s), as `Integrate\`BertrandCascade[f, x]`.
+That call declines at once a curve that needs a model over a number field (an
+even-degree radicand with no rational root). On benchmark 269 such curves were slower
+than Trager on 55% of cases (median 0.8x) and accounted for 13 of Bertrand's 15
+failures, while odd-degree and rational-root models were 3.1x and 2.4x faster.
+`Method -> "Bertrand"` still takes them. An answer or a certificate ends the
+elementary search there. A decline (genus 0, out of scope) or an expired budget
+leaves the integrand to Trager, as before.
 
 Both decision procedures run in the Automatic cascade of `Integrate[f, x]`, as
 profile stages "08b Trager" and "08c Bronstein" (since v0.6521). They come after

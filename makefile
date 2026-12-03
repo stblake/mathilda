@@ -1099,6 +1099,12 @@ check-tc-unwind:
 check-bronstein-coverage:
 	python3 tools/check_bronstein_test_coverage.py
 
+# `make check-bertrand-coverage` -- every ::usage routine of the Bertrand
+# package (src/internal/bertrand/) is called by a unit suite (assert-empty, with
+# an EXEMPT list; tools/bertrand/check_bertrand_test_coverage.py).
+check-bertrand-coverage:
+	python3 tools/bertrand/check_bertrand_test_coverage.py
+
 # `make check-bronstein-completeness` -- the completeness ratchet of the
 # Bronstein completion campaign: every in-scope throwUnimplemented site of the
 # Bronstein/Trager packages and every uncertain step (rde_cert_mark) of the C
@@ -1428,7 +1434,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-tc-unwind check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \

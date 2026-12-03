@@ -1,3 +1,28 @@
+# Bertrand's hyperelliptic integration, src/internal/bertrand/ (2026-12-03, v0.6983)
+
+Plan: ~/.claude/plans (approved). Paper: "bertrand 1995 - hyperelliptic integrals.pdf".
+Method -> "Bertrand"; gated Automatic stage before Trager; even degree via a rational root or a root over Q(theta).
+
+- [x] Mumford.m (Cantor over GF(p); Hensel/CRT/generator over K) + test_bertrand_mumford
+- [x] Model.m + Hermite.m + test_bertrand_hermite_torsion
+- [x] Residues.m + Torsion.m + Orbit.m (per-orbit, trace certificate) + tests
+- [x] LogPart.m + Pipeline.m; paper examples end to end
+- [x] C wiring: Method -> "Bertrand", Integrate`Bertrand, Integrate`BertrandCascade, docstrings, messages
+- [x] Even-degree transform (rational root, Q(theta) root)
+- [x] Cascade gate + stage before Trager, $BertrandCascadeBudget
+- [x] Corpus + driver + benchmark 269; differential suite vs Trager / GeneralisedGoursat
+- [x] Profile vs Trager
+- [x] Docs (calculus.md), changelog, version, commit + tag
+- [ ] Speed target (>= 95% of shared cases at least as fast as Trager): 73% overall, 91% on odd-degree models; open: Q(theta) models (median 0.8x), fixed per-call overhead on fast cases
+- [ ] 12 Bertrand timeouts on benchmark 269 (mostly Q(theta) models of GeneralisedGoursat's genus-1 corpus)
+- [ ] Pre-existing, not from this work: integrate_symmetry_tests leaks 8 bytes on Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] (fails identically at HEAD's integrate.c)
+
+## Review
+- 732-case benchmark: 0 WRONG / DISAGREE / false certificates across Bertrand, Trager, GeneralisedGoursat, Automatic.
+- The benchmark found a false-certificate class (bad prime: images not Mumford pairs) -- fixed by requiring A | B^2 - f mod p.
+- Bertrand decides 690/732 (Trager 727); median 0.064 s vs 0.122 s; answers 27% smaller.
+- Suites: bertrand_mumford (55), bertrand_hermite_torsion (80), bertrand_integrate (71), bertrand_vs_trager (27), coverage gate; valgrind: no leaks beyond the startup baseline.
+
 # Algebraic curves package, src/alg_curves/ (2026-12-03)
 
 Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/spec/builtins/algebraic-curves.md`.

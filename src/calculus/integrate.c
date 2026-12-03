@@ -2204,6 +2204,83 @@ static Expr* try_bronstein(Expr* f, Expr* x) {
 }
 
 /* ------------------------------------------------------------------------- *
+ * Method: Bertrand.
+ * ------------------------------------------------------------------------- *
+ * Bertrand's algorithm for hyperelliptic integrals (ISSAC '94): Risch-Trager
+ * on y^2 = f(x) with Cantor's arithmetic in the Jacobian (Mumford
+ * representations), torsion orders by reduction modulo two good primes, and
+ * the principal generator by one extended Euclidean algorithm.  Written in
+ * Mathilda's own language in src/internal/bertrand/ (it loads the Trager
+ * package, whose field layer, residue field and Q-basis it reuses).  The
+ * worker Bertrand`BertrandIntegrate[f, x] returns the antiderivative
+ * (verified), {"not elementary", reason} -- a proof -- or {"failed", reason}
+ * (outside one square root over Q of genus >= 1). */
+static MthLazyLoad bertrand_load;   /* attempt state; see mathilda_lazy_due */
+static bool bertrand_load_succeeded = false;
+
+static void bertrand_lazy_load(void) {
+    if (!mathilda_lazy_due(&bertrand_load)) return;
+    if (mathilda_lazy_load_module(&bertrand_load, "bertrand/Bertrand.m")) {
+        bertrand_load_succeeded = true;
+        return;
+    }
+    mth_message("Integrate`Bertrand", "nofile",
+        "cannot locate src/internal/bertrand/Bertrand.m on disk.");
+}
+
+/* Integrate`Bertrand[f, x]: the async-defer / message-suppression discipline
+ * of the Trager and Bronstein symbols; a {"not elementary", ...} certificate
+ * is announced as Integrate::nonelem after both regions are popped. */
+static Expr* bertrand_run(Expr* res, bool cascade) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    if (tc_async_region_active()) return NULL;   /* no nested heavy method */
+    bertrand_lazy_load();
+    if (!bertrand_load_succeeded) return NULL;
+
+    Expr* args[3] = { expr_copy(res->data.function.args[0]),
+                      expr_copy(res->data.function.args[1]),
+                      expr_new_string("Cascade") };
+    Expr* call = expr_new_function(expr_new_symbol("Bertrand`BertrandIntegrate"), args, cascade ? 3 : 2);
+    if (!cascade) expr_free(args[2]);
+    tc_async_defer_push();
+    mth_msg_suppress_push();
+    Expr* result = integrate_method_eval_guarded(call);
+    mth_msg_suppress_pop();
+    tc_async_defer_pop();
+    expr_free(call);
+    if (pmt_is_nonelementary_certificate(result))
+        integrate_announce_nonelementary(res->data.function.args[0],
+                                         res->data.function.args[1]);
+    return result;   /* antiderivative, or a {"not elementary"|"failed", reason} List */
+}
+
+static Expr* builtin_integrate_bertrand(Expr* res) { return bertrand_run(res, false); }
+
+/* Integrate`BertrandCascade[f, x]: the Automatic cascade's call -- the same,
+ * except that a curve needing a model over a number field (an even-degree
+ * radicand with no rational root) declines at once and goes to Trager. */
+static Expr* builtin_integrate_bertrand_cascade(Expr* res) { return bertrand_run(res, true); }
+
+/* Method -> "Bertrand" stage: decline (leave Integrate unevaluated) unless
+ * the method symbol returned an antiderivative. */
+static Expr* try_bertrand(Expr* f, Expr* x) {
+    const char* head = "Integrate`Bertrand";
+    Expr* result = call_stage(head, f, x);
+    if (!result) return NULL;
+    bool decline =
+        result_is_unresolved(result, head) ||
+        (result->type == EXPR_FUNCTION &&
+         result->data.function.head->type == EXPR_SYMBOL &&
+         result->data.function.head->data.symbol.name == SYM_List) ||
+        result_contains_head(result, "Bertrand`BertrandIntegrate");
+    if (decline) {
+        expr_free(result);
+        return NULL;
+    }
+    return result;
+}
+
+/* ------------------------------------------------------------------------- *
  * The per-method decision predicates Trager`ElementaryIntegralQ,
  * Bronstein`ElementaryIntegralQ and GeneralisedGoursat`ElementaryIntegralQ.
  * ------------------------------------------------------------------------- *
@@ -2221,6 +2298,7 @@ static Expr* try_bronstein(Expr* f, Expr* x) {
  * leaves the call alone. */
 static bool trager_load_ok(void)    { trager_lazy_load();    return trager_load_succeeded; }
 static bool bronstein_load_ok(void) { bronstein_lazy_load(); return bronstein_load_succeeded; }
+static bool bertrand_load_ok(void)  { bertrand_lazy_load();  return bertrand_load_succeeded; }
 
 static Expr* method_eiq_autoload(Expr* res, const char* name, bool (*load)(void)) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
@@ -2236,6 +2314,9 @@ static Expr* builtin_trager_eiq(Expr* res) {
 }
 static Expr* builtin_bronstein_eiq(Expr* res) {
     return method_eiq_autoload(res, "Bronstein`ElementaryIntegralQ", bronstein_load_ok);
+}
+static Expr* builtin_bertrand_eiq(Expr* res) {
+    return method_eiq_autoload(res, "Bertrand`ElementaryIntegralQ", bertrand_load_ok);
 }
 static Expr* builtin_goursat_eiq(Expr* res) {
     return method_eiq_autoload(res, "GeneralisedGoursat`ElementaryIntegralQ", gg_lazy_load);
@@ -2261,6 +2342,7 @@ static Expr* builtin_goursat_eiq(Expr* res) {
  * The budgets are the zero-argument-safe symbols $TragerCascadeBudget and
  * $BronsteinCascadeBudget (seconds; Infinity = none). */
 #define TRAGER_CASCADE_BUDGET_DEFAULT 10
+#define BERTRAND_CASCADE_BUDGET_DEFAULT 10
 #define BRONSTEIN_CASCADE_BUDGET_DEFAULT 10
 
 /* Symbolic parameters in the Trager / Bronstein stages (Phase 4.4 step 6).
@@ -2437,7 +2519,40 @@ static bool cascade_gate_bronstein(const Expr* f, const Expr* x) {
     return has_mixed || (has_x_rad && has_kernel);     /* Shape A, or Shape B */
 }
 
-/* Integrate`CascadeGateQ["Trager" | "Bronstein", f, x] -- the cascade gates,
+/* The square-root radicals of x in e all share one base: *base is set to the
+ * first one met (NULL on entry), and false is returned on a radical of x whose
+ * exponent is not a half-integer or whose base differs structurally. */
+static bool cg_one_sqrt_base(const Expr* e, const Expr* x, const Expr** base) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[1], SYM_Rational)
+        && depends_on_var(e->data.function.args[0], (Expr*)x)) {
+        const Expr* q = e->data.function.args[1];
+        const Expr* den = q->data.function.args[1];
+        if (den->type != EXPR_INTEGER || den->data.integer != 2) return false;
+        if (!*base) *base = e->data.function.args[0];
+        else if (!expr_eq((Expr*)*base, e->data.function.args[0])) return false;
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!cg_one_sqrt_base(e->data.function.args[i], x, base)) return false;
+    return true;
+}
+
+/* Bertrand gate: Trager's (an algebraic function of x with a radical, no
+ * nested radicals; symbolic parameters only when Integrate`$CascadeParameters
+ * names "Bertrand") and every radical a square root of one base.  The genus
+ * (>= 1) is the method's own fast check: a genus-0 radicand declines in about
+ * a millisecond and Trager runs as before. */
+static bool cascade_gate_bertrand(const Expr* f, const Expr* x) {
+    bool has_rad = false;
+    const Expr* base = NULL;
+    cg_params_begin("Bertrand");
+    if (!(cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x))) return false;
+    return cg_one_sqrt_base(f, x, &base) && base != NULL;
+}
+
+/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand", f, x] -- the cascade gates,
  * exposed for direct testing. */
 static Expr* builtin_integrate_cascadegateq(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
@@ -2448,6 +2563,7 @@ static Expr* builtin_integrate_cascadegateq(Expr* res) {
     bool r;
     if (strcmp(which->data.string, "Trager") == 0) r = cascade_gate_trager(f, x);
     else if (strcmp(which->data.string, "Bronstein") == 0) r = cascade_gate_bronstein(f, x);
+    else if (strcmp(which->data.string, "Bertrand") == 0) r = cascade_gate_bertrand(f, x);
     else return NULL;
     return expr_new_symbol(r ? "True" : "False");
 }
@@ -2497,7 +2613,8 @@ static Expr* run_cascade_decider(const char* head, double budget, Expr* f, Expr*
     if ((r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_DollarFailed) ||
         result_is_unresolved(r, head) ||
         result_contains_head(r, "Trager`TragerIntegrate") ||
-        result_contains_head(r, "Bronstein`BronsteinIntegrate")) {
+        result_contains_head(r, "Bronstein`BronsteinIntegrate") ||
+        result_contains_head(r, "Bertrand`BertrandIntegrate")) {
         expr_free(r);
         return NULL;
     }
@@ -2512,6 +2629,16 @@ static Expr* try_trager_cascade(Expr* f, Expr* x, bool* nonelem, bool* expired) 
     return run_cascade_decider("Integrate`Trager",
                                cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
                                f, x, nonelem, expired);
+}
+
+/* Bertrand runs before Trager on its narrower class (one square root, genus
+ * >= 1): a decline or an expired budget leaves the integrand to Trager, a
+ * certificate skips Trager and the rest of the elementary stages. */
+static Expr* try_bertrand_cascade(Expr* f, Expr* x, bool* nonelem) {
+    if (!cascade_gate_bertrand(f, x)) return NULL;
+    return run_cascade_decider("Integrate`BertrandCascade",
+                               cascade_budget("$BertrandCascadeBudget", BERTRAND_CASCADE_BUDGET_DEFAULT),
+                               f, x, nonelem, NULL);
 }
 
 static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expired) {
@@ -3012,6 +3139,7 @@ typedef enum {
     METHOD_TRAGER,           /* Trager's algorithm, simple radicals (src/internal/trager) */
     METHOD_TRAGER_KAUERS,    /* the same with Kauers' log-part heuristic */
     METHOD_BRONSTEIN,        /* Bronstein 1990: one radical over a Log/Exp tower (src/internal/bronstein) */
+    METHOD_BERTRAND,         /* Bertrand 1994: hyperelliptic y^2 = f, Cantor arithmetic (src/internal/bertrand) */
     METHOD_UNDEFINED,
     METHOD_NEWTON_LEIBNIZ,   /* definite-only: selects the real-axis FTC mechanism */
     METHOD_LINE_INTEGRAL,    /* definite-only: selects the complex contour mechanism */
@@ -3056,6 +3184,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "Trager") == 0) return METHOD_TRAGER;
     if (strcmp(s, "TragerKauers") == 0) return METHOD_TRAGER_KAUERS;
     if (strcmp(s, "Bronstein") == 0) return METHOD_BRONSTEIN;
+    if (strcmp(s, "Bertrand") == 0) return METHOD_BERTRAND;
     if (strcmp(s, "Undefined")   == 0) return METHOD_UNDEFINED;
     if (strcmp(s, "NewtonLeibniz") == 0) return METHOD_NEWTON_LEIBNIZ;
     if (strcmp(s, "LineIntegral") == 0) return METHOD_LINE_INTEGRAL;
@@ -4059,7 +4188,7 @@ typedef enum {
     IP_WEIERSTRASS, IP_DERIVDIVIDES, IP_RISCHTRANS, IP_CRCTABLE, IP_GRTABLE, IP_POLYLOG,
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
-    IP_TRAGERNESTED,
+    IP_TRAGERNESTED, IP_BERTRAND,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -4071,7 +4200,7 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "14 CRCTable", "20 GRTable", "14b PolyLogLadder", "14c Holonomic", "14d BesselHypergeometric", "15 LogByParts",
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
-    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)"
+    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)", "08a Bertrand"
 };
 static long   g_ip_entries = 0;   /* cascade passes over one integrand */
 static double g_ip_secs[IP_NSTAGES];
@@ -5190,7 +5319,7 @@ static Expr* builtin_integrate_body(Expr* res) {
             static uint64_t last_warned_hash = 0;
             uint64_t h = expr_hash(res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
             if (h != last_warned_hash) {
-                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"NewtonLeibniz\", \"LineIntegral\".");
+                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"Bertrand\", \"NewtonLeibniz\", \"LineIntegral\".");
                 last_warned_hash = h;
             }
             return NULL;
@@ -5341,6 +5470,8 @@ static Expr* builtin_integrate_body(Expr* res) {
              * the cascade continues unchanged; a certificate skips the remaining
              * elementary-only stages.  Skipped under g_integrate_no_special. */
             if (!g_integrate_no_special) {
+                IP_STAGE(IP_BERTRAND,  try_bertrand_cascade(effective_f, x, &cascade_nonelem));
+                if (!result && !cascade_nonelem)
                 IP_STAGE(IP_TRAGER,    try_trager_cascade(effective_f, x, &cascade_nonelem, &trager_expired));
                 IP_STAGE(IP_BRONSTEIN, try_bronstein_cascade(effective_f, x, &cascade_nonelem,
                                                              &bronstein_expired));
@@ -5595,6 +5726,9 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_BRONSTEIN:
             result = try_bronstein(effective_f, x);
             break;
+        case METHOD_BERTRAND:
+            result = try_bertrand(effective_f, x);
+            break;
         case METHOD_UNDEFINED:
             result = try_undefined(effective_f, x);
             break;
@@ -5794,6 +5928,25 @@ void integrate_init(void) {
         "constant) is a symbolic parameter, a constant with derivative 0: verdicts are exact "
         "over Q(parameters), so an antiderivative holds outside a Zariski-closed set of "
         "parameter values and a non-elementarity certificate outside a countable one.");
+    /* The Bertrand method symbol (lazy-loads src/internal/bertrand/Bertrand.m). */
+    symtab_add_builtin("Integrate`Bertrand", builtin_integrate_bertrand);
+    symtab_get_def("Integrate`Bertrand")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`Bertrand",
+        "Integrate`Bertrand[f, x] integrates f, a rational function of x and one square root "
+        "Sqrt[b(x)], b in Q(x), whose curve y^2 = f has genus >= 1, by Bertrand's algorithm "
+        "(Bertrand 1994): hyperelliptic Hermite reduction, residues in +- pairs, residue divisors "
+        "in Mumford form, torsion orders by Cantor's arithmetic modulo two good primes, and the "
+        "logand u + v y by one extended Euclidean algorithm. An even-degree radicand is moved to "
+        "an odd model through a rational root, or a root over a number field. It returns the "
+        "antiderivative (verified), {\"not elementary\", reason} -- a proof, also announced as "
+        "Integrate::nonelem -- or {\"failed\", reason} (outside its class: parameters, "
+        "algebraic constants, several radicals, genus 0).");
+    symtab_add_builtin("Integrate`BertrandCascade", builtin_integrate_bertrand_cascade);
+    symtab_get_def("Integrate`BertrandCascade")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`BertrandCascade",
+        "Integrate`BertrandCascade[f, x] is Integrate`Bertrand[f, x] as the Automatic Integrate "
+        "cascade calls it: an even-degree radicand with no rational root (a model over a number "
+        "field, slower than Trager there) declines at once, so that Trager decides it.");
     /* The per-method decision predicates (DownValues of the packages; these
      * builtins load the package on the first call -- see method_eiq_autoload). */
     symtab_add_builtin("Trager`ElementaryIntegralQ", builtin_trager_eiq);
@@ -5816,6 +5969,15 @@ void integrate_init(void) {
         "radical), or unevaluated, with an ElementaryIntegralQ::undec message, when f is\n"
         "outside one simple radical extension of the tower or the method has no verdict.\n"
         "Other symbols than x are parameters: the verdict is generic over Q(parameters).");
+    symtab_add_builtin("Bertrand`ElementaryIntegralQ", builtin_bertrand_eiq);
+    symtab_get_def("Bertrand`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Bertrand`ElementaryIntegralQ",
+        "Bertrand`ElementaryIntegralQ[f, x] decides whether f has an antiderivative\n"
+        "elementary in x by Bertrand's algorithm (Method -> \"Bertrand\"): True if the\n"
+        "method exhibits an elementary closed form (verified), False if it proves none\n"
+        "exists (a second-kind pole at infinity, a holomorphic remainder, a residue\n"
+        "divisor of infinite order), or unevaluated, with an ElementaryIntegralQ::undec\n"
+        "message, when f is outside one square root over Q of genus >= 1.");
     symtab_add_builtin("GeneralisedGoursat`ElementaryIntegralQ", builtin_goursat_eiq);
     symtab_get_def("GeneralisedGoursat`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("GeneralisedGoursat`ElementaryIntegralQ",
@@ -5830,10 +5992,11 @@ void integrate_init(void) {
     symtab_add_builtin("Integrate`CascadeGateQ", builtin_integrate_cascadegateq);
     symtab_get_def("Integrate`CascadeGateQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`CascadeGateQ",
-        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\", f, x] is the structural gate of the "
-        "Trager / Bronstein stage of the Automatic Integrate cascade: True when f is an "
-        "algebraic function of x with a radical (Trager), or has a radical whose radicand "
-        "contains a Log/Exp kernel of x and no other functions (Bronstein).");
+        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\", f, x] is the structural "
+        "gate of the Trager / Bronstein / Bertrand stage of the Automatic Integrate cascade: True "
+        "when f is an algebraic function of x with a radical (Trager), has a radical whose radicand "
+        "contains a Log/Exp kernel of x and no other functions (Bronstein), or is an algebraic "
+        "function of x whose radicals are all square roots of one radicand (Bertrand).");
     {   /* symtab_add_own_value copies both pattern and value */
         Expr* sym = expr_new_symbol("$TragerCascadeBudget");
         Expr* rhs = expr_new_integer(TRAGER_CASCADE_BUDGET_DEFAULT);
@@ -5842,6 +6005,10 @@ void integrate_init(void) {
         sym = expr_new_symbol("$BronsteinCascadeBudget");
         rhs = expr_new_integer(BRONSTEIN_CASCADE_BUDGET_DEFAULT);
         symtab_add_own_value("$BronsteinCascadeBudget", sym, rhs);
+        expr_free(sym); expr_free(rhs);
+        sym = expr_new_symbol("$BertrandCascadeBudget");
+        rhs = expr_new_integer(BERTRAND_CASCADE_BUDGET_DEFAULT);
+        symtab_add_own_value("$BertrandCascadeBudget", sym, rhs);
         expr_free(sym); expr_free(rhs);
         sym = expr_new_symbol("Integrate`$CascadeParameters");
         rhs = expr_new_function(expr_new_symbol("List"), (Expr*[]){ expr_new_string("Trager") }, 1);
@@ -5862,6 +6029,11 @@ void integrate_init(void) {
         "stages, and if none of them closes the integral, Trager is resumed with no budget before "
         "the special-function stages. Infinity removes the budget. An explicit Method -> \"Trager\" "
         "is unbudgeted.");
+    symtab_set_docstring("$BertrandCascadeBudget",
+        "$BertrandCascadeBudget is the CPU-time budget in seconds (default 10) of the Bertrand "
+        "stage of the Automatic Integrate cascade, which runs just before Trager on integrands "
+        "with one square root. Past it, or on a decline, Trager runs as before. Infinity removes "
+        "the budget. An explicit Method -> \"Bertrand\" is unbudgeted.");
     symtab_set_docstring("$BronsteinCascadeBudget",
         "$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein "
         "stage of the Automatic Integrate cascade. Past it the cascade moves on to its later "
@@ -5916,6 +6088,8 @@ void integrate_init(void) {
         "                          decides elementarity, torsion by reduction mod p; also an Automatic cascade stage)\n"
         "  \"TragerKauers\"       — Integrate`TragerKauers (the same with Kauers' 2008 Groebner heuristic for the log part)\n"
         "  \"Bronstein\"          — Integrate`Bronstein (Bronstein 1990: one radical over a Log/Exp tower; decides elementarity)\n"
+        "  \"Bertrand\"           — Integrate`Bertrand (Bertrand 1994: hyperelliptic y^2 = f(x), Cantor arithmetic; decides\n"
+        "                          elementarity for one square root over Q of genus >= 1; an Automatic stage before Trager)\n"
         "  \"Undefined\"          — Integrate`Undefined (unknown functions u[x], u'[x]; Roach §1.7)\n"
         "  \"NewtonLeibniz\"       — real definite integrals via F(b)-F(a) (implicit for the {x,a,b} form)\n"
         "  \"LineIntegral\"        — complex contour integrals (implicit for the {x,z0,...,zn} form)\n"

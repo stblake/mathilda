@@ -7408,3 +7408,32 @@ foreach(_t IN LISTS _mathilda_link_targets)
         target_link_libraries(${_t} mathilda_testlib)
     endif()
 endforeach()
+
+# Bertrand's hyperelliptic integration (src/internal/bertrand/).
+add_executable(bertrand_mumford_tests test_bertrand_mumford.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bertrand_mumford_tests PRIVATE ../src)
+add_test(NAME bertrand_mumford_tests COMMAND bertrand_mumford_tests)
+add_executable(bertrand_hermite_torsion_tests test_bertrand_hermite_torsion.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bertrand_hermite_torsion_tests PRIVATE ../src)
+add_test(NAME bertrand_hermite_torsion_tests COMMAND bertrand_hermite_torsion_tests)
+add_executable(bertrand_integrate_tests test_bertrand_integrate.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bertrand_integrate_tests PRIVATE ../src)
+add_test(NAME bertrand_integrate_tests COMMAND bertrand_integrate_tests)
+add_executable(bertrand_vs_trager_tests test_bertrand_vs_trager.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bertrand_vs_trager_tests PRIVATE ../src)
+add_test(NAME bertrand_vs_trager_tests COMMAND bertrand_vs_trager_tests)
+# Bertrand: the coverage gate (every ::usage routine of src/internal/bertrand/
+# has a direct unit test) is push tier; bertrand_stress (benchmark 269, nightly
+# by name) runs the corpus through Bertrand, Trager, GeneralisedGoursat and the
+# Automatic cascade and fails on a WRONG answer, a DISAGREE between methods, a
+# false certificate, or a B1-B3 elementary case Bertrand does not verify.
+if(PYTHON3_EXE)
+    add_test(NAME bertrand_test_coverage
+             COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bertrand/check_bertrand_test_coverage.py
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    add_test(NAME bertrand_stress
+             COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bertrand/bertrand_stress.py
+                     --check --timeout 60 --jobs 4
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    set_tests_properties(bertrand_stress PROPERTIES TIMEOUT 7200 LABELS nightly)
+endif()

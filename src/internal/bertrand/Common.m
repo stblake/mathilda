@@ -1,0 +1,57 @@
+(* ::Package:: *)
+
+(* ========================================================================== *)
+(* Common.m -- options and small helpers of the Bertrand package.            *)
+(*                                                                            *)
+(* The failure protocol is Trager's (trager/Common.m): a stage throws         *)
+(* throwNonElementary (a certificate, only where a theorem proves it),        *)
+(* throwDecline (out of scope, no verdict), throwIncomplete or throwInternal; *)
+(* BertrandIntegrate catches with catchTrager and returns failToList.          *)
+(* ========================================================================== *)
+
+btOption::usage = "btOption[name] is a setting of the Bertrand package: \"FirstPrime\" (the smallest prime tried for the reduction of the divisors, 3), \"Primes\" (how many good primes fix the torsion order, 2), \"MaxPrimeTries\" (how many primes are examined before the search for good ones is given up as an internal error, 2000), \"PresentationTime\" (CPU seconds for the optional real-form presentation, 5), \"OrbitThreshold\" (the per-orbit log part runs first when the product of the factorials of the factor degrees of the residue polynomial exceeds it, 8 -- Trager's rule), \"ScreenPrimes\" (the further good primes at which a candidate torsion order must kill the divisor too, 3).";
+btOption["FirstPrime"] = 3;
+btOption["Primes"] = 2;
+btOption["MaxPrimeTries"] = 2000;
+btOption["PresentationTime"] = 5;
+btOption["OrbitThreshold"] = 8;
+btOption["ScreenPrimes"] = 3;
+
+btDeg::usage = "btDeg[p, x] is the degree of the polynomial p in x, -Infinity for 0.";
+btDeg[p_, x_Symbol] := With[{q = Expand[p]}, If[q === 0, -Infinity, Exponent[q, x]]];
+
+btLC::usage = "btLC[p, x] is the leading coefficient of the nonzero polynomial p in x (0 for 0).";
+btLC[p_, x_Symbol] := With[{q = Expand[p]}, If[q === 0, 0, Coefficient[q, x, Exponent[q, x]]]];
+
+btGenus::usage = "btGenus[f, x] is the genus Floor[(deg f - 1)/2] of the hyperelliptic curve y^2 = f, f squarefree.";
+btGenus[f_, x_Symbol] := Floor[(Exponent[f, x] - 1)/2];
+
+(* -------------------------------------------------------------------------- *)
+(* GF(p)[x]: integer coefficients in 0..p-1, every result canonical.         *)
+(* The builtins take Modulus -> p (FLINT nmod_poly underneath).               *)
+(* -------------------------------------------------------------------------- *)
+
+btPC::usage = "btPC[e, p] is the canonical form of the polynomial e (integer or rational coefficients) over GF(p): every coefficient in 0..p-1. A rational coefficient's denominator must be prime to p.";
+btPC[e_, p_Integer] := PolynomialMod[Expand[e /. r_Rational :> Mod[Numerator[r] PowerMod[Denominator[r], -1, p], p]], p];
+
+btPMonic::usage = "btPMonic[a, x, p] is the monic associate of the nonzero polynomial a over GF(p) (0 for 0).";
+btPMonic[a_, x_Symbol, p_Integer] := Module[{q = btPC[a, p]},
+  If[q === 0, 0, btPC[q PowerMod[Coefficient[q, x, Exponent[q, x]], -1, p], p]]];
+
+btPRem::usage = "btPRem[a, b, x, p] is the remainder of a by the nonzero b over GF(p).";
+btPRem[a_, b_, x_Symbol, p_Integer] := btPC[PolynomialRemainder[a, b, x, Modulus -> p], p];
+
+btPQuo::usage = "btPQuo[a, b, x, p] is the quotient of a by the nonzero b over GF(p).";
+btPQuo[a_, b_, x_Symbol, p_Integer] := btPC[PolynomialQuotient[a, b, x, Modulus -> p], p];
+
+btPXGCD::usage = "btPXGCD[a, b, x, p] is {g, s, t} over GF(p) with s a + t b = g, g the monic gcd of a and b.";
+btPXGCD[a_, b_, x_Symbol, p_Integer] := Module[{aa = btPC[a, p], bb = btPC[b, p], eg, g, inv},
+  Which[
+    aa === 0 && bb === 0, {0, 0, 0},
+    bb === 0, inv = PowerMod[Coefficient[aa, x, Exponent[aa, x]], -1, p]; {btPC[aa inv, p], inv, 0},
+    aa === 0, inv = PowerMod[Coefficient[bb, x, Exponent[bb, x]], -1, p]; {btPC[bb inv, p], 0, inv},
+    True,
+      eg = PolynomialExtendedGCD[aa, bb, x, Modulus -> p];
+      g = btPC[eg[[1]], p];
+      inv = PowerMod[Coefficient[g, x, Exponent[g, x]], -1, p];
+      {btPC[g inv, p], btPC[eg[[2, 1]] inv, p], btPC[eg[[2, 2]] inv, p]}]];
