@@ -317,7 +317,7 @@ static bool nf_format_parts(const Expr* e, const NumberFormCtx* ctx, NFParts* ou
         char* digits = mpz_get_str(NULL, 10, z);
         mpz_clear(z);
         out->intstr = nf_group_int(digits, ctx->block_left, ctx->sep_int);
-        free(digits);
+        mth_gmp_str_free(digits);
         out->fracstr = nf_strdup("");
         out->has_point = false;
         out->sign = neg ? ctx->sign_neg : ctx->sign_pos;

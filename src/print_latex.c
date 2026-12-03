@@ -581,7 +581,7 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     if (e->type == EXPR_BIGINT) {
         char* s = mpz_get_str(NULL, 10, e->data.bigint);
         lb_cat(b, s);
-        free(s);
+        mth_gmp_str_free(s);
         return;
     }
     if (e->type == EXPR_SYMBOL) {
@@ -1152,7 +1152,7 @@ static void render_abs_integer(LBuf* b, const Expr* n) {
         mpz_t a; mpz_init(a); mpz_abs(a, n->data.bigint);
         char* str = mpz_get_str(NULL, 10, a);
         lb_cat(b, str);
-        free(str);
+        mth_gmp_str_free(str);
         mpz_clear(a);
     } else {
         to_latex_prec(b, n, PREC_ATOM);

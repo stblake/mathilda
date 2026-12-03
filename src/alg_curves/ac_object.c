@@ -65,9 +65,23 @@ typedef struct {
 #define AC_MAX_PROPS 96
 static AcProp g_props[AC_MAX_PROPS];
 static size_t g_nprops = 0;
+
+/* A named Method of a property: reachable as Method -> "name" on the property
+ * and its head, and as the head Head`name of its own. */
+typedef struct {
+    const char* prop;       /* the property it belongs to                 */
+    const char* name;       /* the Method string                           */
+    char*       head;       /* "Head`name" (owned)                         */
+    AcPropFn    fn;
+} AcMethod;
+
+#define AC_MAX_METHODS 96
+static AcMethod g_methods[AC_MAX_METHODS];
+static size_t g_nmethods = 0;
 #endif
 
 static Expr* builtin_ac_head(Expr* res);
+static Expr* builtin_ac_method_head(Expr* res);
 
 void ac_register_property(const char* name, const char* head, AcPropFn fn,
                           size_t min_rest, size_t max_rest, const char* doc) {
@@ -90,7 +104,40 @@ void ac_register_property(const char* name, const char* head, AcPropFn fn,
     }
 }
 
+void ac_register_method(const char* prop, const char* head, const char* method,
+                        AcPropFn fn, const char* doc) {
+    size_t hl = strlen(head), ml = strlen(method);
+    char* full = malloc(hl + ml + 2);
+    memcpy(full, head, hl);
+    full[hl] = '`';
+    memcpy(full + hl + 1, method, ml + 1);
+#ifdef USE_FLINT
+    if (g_nmethods < AC_MAX_METHODS) {
+        AcMethod* m = &g_methods[g_nmethods++];
+        m->prop = prop;
+        m->name = method;
+        m->head = full;
+        m->fn = fn;
+    }
+#else
+    (void)prop; (void)fn;
+#endif
+    symtab_add_builtin(full, builtin_ac_method_head);
+    symtab_get_def(full)->attributes |= ATTR_PROTECTED;
+    if (doc) symtab_set_docstring(full, doc);
 #ifndef USE_FLINT
+    free(full);
+#endif
+}
+
+#ifndef USE_FLINT
+
+static Expr* builtin_ac_method_head(Expr* res) {
+    const char* h = res->data.function.head->type == EXPR_SYMBOL
+                        ? res->data.function.head->data.symbol.name : "AlgebraicCurve";
+    mth_message(h, "noflint", "%s", "The algebraic-curves package requires FLINT.");
+    return NULL;
+}
 
 static Expr* builtin_ac_head(Expr* res) {
     const char* h = res->data.function.head->type == EXPR_SYMBOL
@@ -379,6 +426,77 @@ static Expr* call_prop(const AcProp* p, AcCurve* c, const char* who,
     return p->fn(c, rest, nrest);
 }
 
+static const AcMethod* find_method(const char* prop, const char* name) {
+    for (size_t i = 0; i < g_nmethods; i++)
+        if (strcmp(g_methods[i].prop, prop) == 0 && strcmp(g_methods[i].name, name) == 0)
+            return &g_methods[i];
+    return NULL;
+}
+
+static int is_method_rule(const Expr* e) {
+    return (ac_is_head(e, SYM_Rule) || ac_is_head(e, SYM_RuleDelayed)) &&
+           e->data.function.arg_count == 2 &&
+           e->data.function.args[0]->type == EXPR_SYMBOL &&
+           e->data.function.args[0]->data.symbol.name == SYM_Method;
+}
+
+/* Strip a trailing Method -> m from rest and dispatch: Automatic (or no
+ * option) runs the property itself, a registered method name runs that
+ * method, anything else is ::method. */
+static Expr* call_prop_method(const AcProp* p, AcCurve* c, const char* who,
+                              Expr* const* rest, size_t nrest) {
+    if (nrest == 0 || !is_method_rule(rest[nrest - 1]))
+        return call_prop(p, c, who, rest, nrest);
+    const Expr* v = rest[nrest - 1]->data.function.args[1];
+    const char* name = NULL;
+    if (v->type == EXPR_STRING) name = v->data.string;
+    else if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) name = "Automatic";
+    if (name && strcmp(name, "Automatic") == 0) return call_prop(p, c, who, rest, nrest - 1);
+    const AcMethod* m = name ? find_method(p->name, name) : NULL;
+    if (!m) {
+        char* vs = ac_str(v);
+        size_t cap = 64, len = 0;
+        char* list = malloc(cap);
+        list[0] = 0;
+        for (size_t i = 0; i < g_nmethods; i++) {
+            if (strcmp(g_methods[i].prop, p->name) != 0) continue;
+            size_t need = strlen(g_methods[i].name) + 4;
+            if (len + need + 1 > cap) { cap = 2 * (len + need + 1); list = realloc(list, cap); }
+            len += (size_t)snprintf(list + len, cap - len, "%s\"%s\"", len ? ", " : "", g_methods[i].name);
+        }
+        ac_msg(who, "method", "Method -> %s is not Automatic or one of {%s}.", vs, list);
+        free(vs);
+        free(list);
+        return NULL;
+    }
+    AcProp q = *p;
+    q.fn = m->fn;
+    return call_prop(&q, c, who, rest, nrest - 1);
+}
+
+static Expr* builtin_ac_method_head(Expr* res) {
+    const char* head = res->data.function.head->data.symbol.name;
+    const AcMethod* m = NULL;
+    for (size_t i = 0; i < g_nmethods; i++)
+        if (strcmp(g_methods[i].head, head) == 0) { m = &g_methods[i]; break; }
+    if (!m) return NULL;
+    const AcProp* p = find_prop_by_name(m->prop);
+    if (!p) return NULL;
+    size_t n = res->data.function.arg_count;
+    if (n == 0) return builtin_arg_error(head, 0, 1, SIZE_MAX);
+    size_t used = 0;
+    AcCurve* c = ac_curve_from_args(head, res->data.function.args, n, &used);
+    if (!c) return NULL;
+    AcProp q = *p;
+    q.fn = m->fn;
+    size_t nrest = n - used;
+    /* a Method option on a method head is redundant: dropped */
+    if (nrest > 0 && is_method_rule(res->data.function.args[n - 1])) nrest--;
+    Expr* out = call_prop(&q, c, head, res->data.function.args + used, nrest);
+    ac_curve_release(c);
+    return out;
+}
+
 static Expr* builtin_ac_head(Expr* res) {
     const char* head = res->data.function.head->data.symbol.name;
     const AcProp* p = find_prop_by_head(head);
@@ -388,7 +506,7 @@ static Expr* builtin_ac_head(Expr* res) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(head, res->data.function.args, n, &used);
     if (!c) return NULL;
-    Expr* out = call_prop(p, c, head, res->data.function.args + used, n - used);
+    Expr* out = call_prop_method(p, c, head, res->data.function.args + used, n - used);
     ac_curve_release(c);
     return out;
 }
@@ -406,9 +524,14 @@ Expr* ac_apply(const Expr* curve, Expr* const* args, size_t nargs) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(SYM_AlgebraicCurve, one, 1, &used);
     if (!c) return NULL;
-    Expr* out = call_prop(p, c, SYM_AlgebraicCurve, args + 1, nargs - 1);
+    Expr* out = call_prop_method(p, c, SYM_AlgebraicCurve, args + 1, nargs - 1);
     ac_curve_release(c);
     return out;
+}
+
+Expr* ac_apply_property(AcCurve* c, const char* name) {
+    const AcProp* p = find_prop_by_name(name);
+    return (p && p->fn) ? p->fn(c, NULL, 0) : NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -492,14 +615,30 @@ void ac_object_register(void) {
     symtab_add_builtin("AlgebraicCurve", builtin_algebraic_curve);
     symtab_get_def("AlgebraicCurve")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("AlgebraicCurve",
-        "AlgebraicCurve[f, {x, y}] represents the plane curve f(x, y) = 0, and "
-        "AlgebraicCurve[F, {x, y, z}] the projective curve F(x, y, z) = 0 (F homogeneous); "
-        "f must be irreducible over the rationals with positive degree in y. "
-        "c[\"prop\"] gives a property; c[\"Properties\"] lists them.");
+        "AlgebraicCurve[f, {x, y}] represents the affine plane algebraic curve f(x, y) = 0; "
+        "AlgebraicCurve[F, {x, y, z}] represents the projective plane curve F(x, y, z) = 0, F homogeneous. "
+        "f (or F) must be a polynomial with rational coefficients in exactly the listed symbols (::poly; "
+        "::hom for an inhomogeneous F), of positive degree in y, the second variable, since invariants are "
+        "computed through the projection (x, y) -> x (::ydeg), and irreducible over the rationals (::irred, "
+        "which names the factorisation); an invalid specification stays unevaluated after its message. "
+        "A valid curve evaluates to a canonical normal form: denominators and integer content cleared, and "
+        "the coefficient of the highest power of y (within it, of x) positive. Irreducibility over the "
+        "algebraic closure is not required here; it is the property \"AbsolutelyIrreducibleQ\", and the "
+        "invariants that need it check it. Properties are read with c[\"name\", args...]: "
+        "\"Polynomial\", \"Variables\", \"Degree\" (total degree of the projective closure), "
+        "\"ProjectiveQ\", \"AffinePolynomial\" (F(x, y, 1) for a projective curve), \"AffineCurve\", "
+        "\"AbsolutelyIrreducibleQ\", \"Homogenize\" (with a variable z), \"Singularities\", \"Genus\", "
+        "\"GenusCertificate\" (both genus methods), \"NewtonPolygon\" (with {x, x0}), \"PuiseuxSeries\" "
+        "(with {x, x0, n}); c[\"Properties\"] lists them all. A property that has its own head (Genus -> "
+        "AlgebraicCurveGenus, ...) accepts the same arguments and options, including Method -> name. Unknown "
+        "properties give ::nomthd, wrong argument counts ::pargs. Computed invariants are cached per curve.");
     symtab_add_builtin("AlgebraicCurveQ", builtin_algebraic_curve_q);
     symtab_get_def("AlgebraicCurveQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("AlgebraicCurveQ",
-        "AlgebraicCurveQ[c] gives True if c is a valid AlgebraicCurve object, and False otherwise.");
+        "AlgebraicCurveQ[c] gives True if c is a valid AlgebraicCurve object in canonical form -- "
+        "AlgebraicCurve[f, {x, y}] or AlgebraicCurve[F, {x, y, z}] with f a rational polynomial in exactly "
+        "those symbols, of positive degree in y and irreducible over the rationals (F homogeneous) -- and "
+        "False for anything else. It never issues a message: the validation it runs is silent.");
 #ifdef USE_FLINT
     ac_register_property("Polynomial", NULL, prop_polynomial, 0, 0, NULL);
     ac_register_property("Variables", NULL, prop_variables, 0, 0, NULL);
@@ -516,6 +655,9 @@ void ac_object_register(void) {
                          NULL,
 #endif
                          1, 1,
-        "HomogenizeCurve[c, z] gives the projective closure of the affine curve c as an "
-        "AlgebraicCurve in the variables {x, y, z}; HomogenizeCurve[f, {x, y}, z] works on a polynomial.");
+        "HomogenizeCurve[c, z] gives the projective closure of the affine curve c, the AlgebraicCurve "
+        "[F, {x, y, z}] with F(x, y, z) = z^d f(x/z, y/z), d the total degree of f. HomogenizeCurve[f, {x, y}, z] "
+        "does the same for a polynomial f (validated as AlgebraicCurve[f, {x, y}] is). z must be a symbol "
+        "different from x and y (::sym, ::var). The inverse is c[\"AffineCurve\"], the chart z = 1. "
+        "The same as c[\"Homogenize\", z].");
 }

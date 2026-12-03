@@ -282,7 +282,7 @@ void fi_warn_incomplete(FiCtx* c, const mpz_t m) {
     mth_message_gated(g_arith_warnings_muted, "FactorInteger", "nofac",
         "%s is composite but no factor was found within the search bounds; "
         "it is returned unfactored with exponent 1.", s ? s : "The argument");
-    free(s);
+    mth_gmp_str_free(s);
 }
 
 /* ------------------------------------------------------------------ */

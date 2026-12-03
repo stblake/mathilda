@@ -94,7 +94,19 @@ typedef Expr* (*AcPropFn)(AcCurve* c, Expr* const* rest, size_t nrest);
 void  ac_register_property(const char* name, const char* head, AcPropFn fn,
                            size_t min_rest, size_t max_rest, const char* doc);
 
+/* Register Method -> "method" of property `prop` (whose top-level head is
+ * `head`): also the builtin head`method (Protected, with `doc`), which takes
+ * the same arguments as `head`. */
+void  ac_register_method(const char* prop, const char* head, const char* method,
+                         AcPropFn fn, const char* doc);
+
 void ac_object_register(void);
+void ac_singular_register(void);
+void ac_puiseux_register(void);
+
+/* Compute a registered property with no extra arguments (owned result or
+ * NULL). */
+Expr* ac_apply_property(AcCurve* c, const char* name);
 
 #ifdef USE_FLINT
 

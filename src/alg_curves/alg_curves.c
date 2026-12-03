@@ -10,4 +10,6 @@
 
 void alg_curves_init(void) {
     ac_object_register();
+    ac_singular_register();
+    ac_puiseux_register();
 }

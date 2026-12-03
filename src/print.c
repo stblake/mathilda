@@ -969,7 +969,7 @@ void expr_print_fullform(Expr* e) {
         case EXPR_BIGINT: {
             char* str = mpz_get_str(NULL, 10, e->data.bigint);
             printf("%s", str);
-            free(str);
+            mth_gmp_str_free(str);
             break;
         }
 #ifdef USE_MPFR
@@ -1201,7 +1201,7 @@ static void print_factor_list(Expr** f, size_t n, bool paren_if_many) {
 static void print_mpz(const mpz_t z) {
     char* t = mpz_get_str(NULL, 10, z);
     printf("%s", t);
-    free(t);
+    mth_gmp_str_free(t);
 }
 
 /* Is e a (held) product that prints as a quotient -- a factor with a
@@ -3175,7 +3175,7 @@ static void print_tex_number(Expr* e) {
         case EXPR_BIGINT: {
             char* s = mpz_get_str(NULL, 10, e->data.bigint);
             printf("%s", s);
-            free(s);
+            mth_gmp_str_free(s);
             break;
         }
 #ifdef USE_MPFR

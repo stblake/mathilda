@@ -449,6 +449,10 @@ bool  expr_get_int64_saturated(const Expr* e, int64_t* out);
 /* z = v for any int64 v.  mpz_set_si/mpz_init_set_si take a `long`, which is
  * only 32 bits on LLP64 Windows, so an int64 above 2^31 would be truncated;
  * these are exact on every data model. */
+/* Release a string GMP allocated (mpz_get_str(NULL, ...)): through GMP's own
+ * free function, which the kernel routes through the allocation ledger -- a
+ * libc free() releases the block but leaves the ledger charged with it. */
+void  mth_gmp_str_free(char* s);
 void  mth_mpz_set_i64(mpz_t z, int64_t v);
 void  mth_mpz_init_set_i64(mpz_t z, int64_t v);
 /* The rest of the int64/uint64 siblings of GMP's `_si`/`_ui` calls, for the

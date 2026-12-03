@@ -83,3 +83,113 @@ Out[4]= AlgebraicCurve[x^2 - y^2, {x, y}]
 In[1]:= HomogenizeCurve[y^2 - x^3 - x, {x, y}, z]
 Out[1]= AlgebraicCurve[-x^3 + y^2 z - x z^2, {x, y, z}]
 ```
+
+## AlgebraicCurveSingularities
+- `AlgebraicCurveSingularities[c]` and `AlgebraicCurveSingularities[f, {x, y}]`:
+  the singular points of the projective closure of the curve.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[singularities]`. The same as
+  `c["Singularities"]`.
+- Returns one Association per point, with each Galois conjugate listed
+  separately:
+
+  | Key | Value |
+  |---|---|
+  | `"Point"` | exact projective coordinates `{x0, y0, 1}`, `{t, 1, 0}` or `{1, 0, 0}` |
+  | `"Multiplicity"` | the order of f at the point |
+  | `"Delta"` | the δ invariant |
+  | `"Branches"` | the number of analytic branches |
+- Method: Duval's rational Newton–Puiseux over exact number fields.
+  - Each irreducible factor of disc_y(f)·lc_y(f) is analysed once, at one
+    root.
+  - δ = (S − R)/2, where S is the sum of the Puiseux contact orders over
+    ordered pairs of roots and R = Σ(e − 1) over the places at the point.
+  - Points at infinity are found in the charts y = 1 and x = 1.
+
+```mathematica
+In[1]:= AlgebraicCurveSingularities[y^2 - (x^2 - 2)^2 (x + 5), {x, y}]
+Out[1]= {<|"Point" -> {Sqrt[2], 0, 1}, "Multiplicity" -> 2, "Delta" -> 1, "Branches" -> 2|>,
+         <|"Point" -> {-Sqrt[2], 0, 1}, "Multiplicity" -> 2, "Delta" -> 1, "Branches" -> 2|>,
+         <|"Point" -> {0, 1, 0}, "Multiplicity" -> 3, "Delta" -> 4, "Branches" -> 1|>}
+```
+
+## AlgebraicCurveGenus
+- `AlgebraicCurveGenus[c]`: the geometric genus of an absolutely irreducible
+  curve.
+- ``AlgebraicCurveGenus`RiemannHurwitz[c]`` and ``AlgebraicCurveGenus`Plucker[c]``:
+  one method each.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[genus]`.
+- `Method`:
+
+  | Setting | What it computes |
+  |---|---|
+  | `Automatic` (default) | both methods; the genus is returned only if they agree, otherwise `::intern` |
+  | `"RiemannHurwitz"` | 2g − 2 = −2n + Σ(e − 1) over every place above P¹ₓ, including x = ∞ and y = ∞ |
+  | `"Plucker"` | g = (d − 1)(d − 2)/2 − Σ δ_P over the singular points |
+
+  Each setting is also a head: ``AlgebraicCurveGenus`RiemannHurwitz``,
+  ``AlgebraicCurveGenus`Plucker``.
+- A factor of the discriminant that occurs exactly once (and does not divide
+  lc_y) is a simple branch point and is counted without any number-field
+  arithmetic. A smooth sextic takes under 1 ms.
+- A curve that is not absolutely irreducible gives `::absirr` and stays
+  unevaluated.
+- `c["GenusCertificate"]` returns both values as
+  `<|"RiemannHurwitz" -> g1, "Plucker" -> g2|>`.
+
+```mathematica
+In[1]:= AlgebraicCurveGenus[x^3 y + y^3 + x, {x, y}]          (* Klein quartic *)
+Out[1]= 3
+
+In[2]:= AlgebraicCurveGenus[(y^2 - x^3)^2 - x^7, {x, y}, Method -> "Plucker"]
+Out[2]= 0
+```
+
+## NewtonPolygon
+- `NewtonPolygon[c, {x, x0}]`: the Newton polygon of f(x0 + u, y), as
+  `<|"Vertices" -> {{j, i}, ...}, "Exponents" -> {s, ...}, "Multiplicities" -> {n, ...}|>`.
+
+**Features**:
+- `Protected`.
+- x0 may be:
+  - an exact rational;
+  - an algebraic number, of which only the minimal polynomial is used, since
+    the polygon is the same at every Galois conjugate;
+  - `Infinity`.
+- Each edge carries n roots y ~ (x − x0)^s:
+  - s > 0: the roots tend to 0;
+  - s = 0: the roots tend to a finite nonzero value;
+  - s < 0: the roots tend to infinity.
+
+```mathematica
+In[1]:= NewtonPolygon[y^3 + 2 x^3 y - x^7, {x, y}, {x, 0}]
+Out[1]= <|"Vertices" -> {{0, 7}, {1, 3}, {3, 0}}, "Exponents" -> {4, 3/2}, "Multiplicities" -> {1, 2}|>
+```
+
+## PuiseuxSeries
+- `PuiseuxSeries[c, {x, x0, n}]`: the Puiseux series y(x) of every branch over
+  x = x0, to order (x − x0)^n. x0 is rational or `Infinity`.
+- `PuiseuxSeries[c, {x, x0, n}, t]`: Duval's rational parametrizations
+  `{x -> x0 + γ t^e, y -> series in t}` instead.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[puiseux]` and
+  `algcurves[algfun_series_sol]`.
+- One series per Galois class of branches, with exact coefficients (radicals
+  or `Root` objects at one fixed embedding).
+- Branches through every finite fibre point and branches with y → ∞ are all
+  included; the latter have negative exponents.
+- At x0 = `Infinity` the result is `SeriesData[1/x, 0, ...]`, the kernel's
+  convention.
+- Not yet supported: expansion at an irrational algebraic x0 (`::alg`).
+
+```mathematica
+In[1]:= PuiseuxSeries[y^2 - x^2 - x^3, {x, y}, {x, 0, 3}]
+Out[1]= {x + 1/2 x^2 + O[x]^3, -x - 1/2 x^2 + O[x]^3}
+
+In[2]:= PuiseuxSeries[y^2 + 2 x^3, {x, y}, {x, 0, 3}, t]
+Out[2]= {{x -> -1/2 t^2, y -> -1/2 t^3 + O[t]^6}}
+```

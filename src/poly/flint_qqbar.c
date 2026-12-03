@@ -850,6 +850,10 @@ static Expr* qqbar_to_expr(const qqbar_t x) {
     }
 }
 
+Expr* flint_qqbar_get_expr(const qqbar_t x) {
+    return qqbar_to_expr(x);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Method -> "NumberField": common-number-field re-expression         */
 /* ------------------------------------------------------------------ */

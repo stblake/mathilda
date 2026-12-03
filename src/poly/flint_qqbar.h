@@ -218,4 +218,13 @@ void  flint_qqbar_alg_field_free(FlintAlgField* A);
  * roots, generator minpolys).  Exit-time only; FLINT builds only. */
 void flint_qqbar_release_caches(void);
 
+#ifdef USE_FLINT
+#include <flint/qqbar.h>
+/* An exact algebraic number as an Expr: a rational, a quadratic radical
+ * expression, or Root[Function[minpoly&], k] with the kernel's root order --
+ * the same form RootReduce produces.  For C engines that compute with qqbar
+ * directly (src/alg_curves/). */
+Expr* flint_qqbar_get_expr(const qqbar_t x);
+#endif
+
 #endif /* FLINT_QQBAR_H */

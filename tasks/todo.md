@@ -4,7 +4,8 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 
 - [x] Step 0: ALG_CURVES_PLAN.md; 19 papers downloaded, 5 MANUAL (Hess 2002, Poteaux-Rybowicz 2012, Simon 2005, Tretkoff 1984, Sendra book)
 - [x] W0 v0.6975: AlgebraicCurve object, cache, property registry, ac_bpoly, ac_perm, AlgebraicCurveQ, HomogenizeCurve
-- [ ] W1: NewtonPolygon, PuiseuxSeries, AlgebraicCurveSingularities, AlgebraicCurveGenus (two routes)
+- [x] W1 v0.6976: NewtonPolygon, PuiseuxSeries, AlgebraicCurveSingularities, AlgebraicCurveGenus (Method RiemannHurwitz/Plucker heads)
+- [ ] PuiseuxSeries at an irrational algebraic x0 (embedding choice); "Branches" -> All conjugate expansion
 - [ ] W2: IntegralBasis, HolomorphicDifferentials, CurveDivisor, RiemannRochBasis, AlgebraicCurveIntersections
 - [ ] W3: AlgebraicCurveParametrization, AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
 - [ ] W4: MonodromyGroup, HomologyBasis, PeriodMatrix, SiegelReduce, SiegelTheta, AbelMap

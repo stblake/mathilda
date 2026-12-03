@@ -13,6 +13,7 @@
  * Windows code is exercised on an LP64 host.
  */
 #include "expr.h"
+#include <string.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -55,6 +56,13 @@ void mth_mpz_set_u64(mpz_t z, uint64_t v) {
     if (MTH_FITS_ULONG(v)) { mpz_set_ui(z, (unsigned long)v); return; }
     mpz_import(z, 1, -1, sizeof(uint64_t), 0, 0, &v);
 #endif
+}
+
+void mth_gmp_str_free(char* s) {
+    if (!s) return;
+    void (*gmp_free)(void*, size_t);
+    mp_get_memory_functions(NULL, NULL, &gmp_free);
+    gmp_free(s, strlen(s) + 1);
 }
 
 void mth_mpz_set_i64(mpz_t z, int64_t v) {
