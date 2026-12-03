@@ -108,6 +108,13 @@ btScopeCheck[f_, x_Symbol] := (
 btIntegrate::usage = "btIntegrate[f, x] is the body of BertrandIntegrate: it throws instead of returning failure lists.";
 btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans, root, t, s, F0, om},
   btScopeCheck[f0, x];
+  (* nested radicals, which canonicalForm rejects: Trager's shared pre-pass
+     (src/internal/algebraic/Unnest.m) changes variable down to flat radicals;
+     the image goes through Bertrand when it is hyperelliptic *)
+  If[Unnest`NestedRadicalQ[f0, x],
+    With[{un = Unnest`UnnestRadicals[f0, x]},
+      If[ListQ[un], Return[btUnnested[f0, x, un], Module],
+        throwDecline["nested radicals that the unnesting changes of variable do not flatten"]]]];
   m = btModel[f0, x];
   If[Together[m["A"]] =!= 0, rat = rationalIntegral[m["A"], x]];
   f = m["f"]; B = m["B"]; w = m["w"];
@@ -143,6 +150,21 @@ btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans,
   ans = SelectFirst[cands, spotCheck[f0, #, x] &, $Failed];
   If[ans === $Failed, throwInternal["AntiderivativeCheck", <|"F" -> First[cands]|>]];
   ans];
+
+btUnnested::usage = "btUnnested[f, x, un] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals (as Trager's tragerIntegrateUnnested does): g, flat radicals in u, goes through btIntegrate; an antiderivative is mapped back by back and returned only when antiderivativeQ confirms it; a certificate for g is one for f only when sameFieldQ (the change of variable is an isomorphism of differential fields), otherwise a decline; any other failure is thrown on with the image's reason.";
+btUnnested[f_, x_Symbol, un_List] := Module[{g, u, back, sameQ, r, F},
+  {g, u, back} = un[[1 ;; 3]]; sameQ = TrueQ[un[[5]]];
+  r = catchTrager[btIntegrate[g, u]];
+  If[tragerFailQ[r],
+    (* x = phi(u) rational and g = (f o phi) phi': an elementary F for f gives
+       F o phi for g, so a proof for g is a proof for f when the two fields
+       are the same (sameFieldQ); see tragerIntegrateUnnested *)
+    If[r[[1]] === "NonElementary" && !sameQ,
+      throwDecline["unnested image not elementary, over a field the change of variable did not preserve"]];
+    Throw[tragerFail[r[[1]], "after unnesting the radicals: " <> r[[2]], r[[3]]], "TragerFail"]];
+  F = back[r];
+  If[!antiderivativeQ[f, F, x], throwDecline["unnested answer not verified"]];
+  F];
 
 btPresent::usage = "btPresent[f, F, x] is the presentation of the antiderivative F of f: the real form (Trager's realForm) when F has complex numbers, kept only when it verifies again and within btOption[\"PresentationTime\"] CPU seconds; F otherwise.";
 btPresent[f_, F_, x_Symbol] := If[FreeQ[F, _Complex], F,

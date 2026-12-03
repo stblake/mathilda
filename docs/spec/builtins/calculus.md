@@ -4877,6 +4877,19 @@ on Trager's field layer). Decision predicate: `Bertrand\`ElementaryIntegralQ[f, 
 moves on to Trager: genus 0, other radicals, several radicands, symbolic
 parameters, algebraic or complex constants.
 
+**Nested radicals (v0.6984).** A nested radical (`Sqrt[x^3 + Sqrt[x]]`,
+`Sqrt[1 + (1 + x^2)^(5/2)]`) first goes through Trager's unnesting pre-pass
+(`src/internal/algebraic/Unnest.m`): exact rational changes of variable
+`x = phi(u)` (the Moebius flattening, the Euler parametrisation of a conic) turn it
+into flat radicals in `u`. When the image is again one square root of genus >= 1,
+Bertrand integrates it, the answer is mapped back through the literal generators
+and returned only when `PossibleZeroQ[D[F, x] - f]` confirms it. A certificate for
+the image is reported (`"after unnesting the radicals: ..."`) only when the change
+of variable keeps the integrand's field, as in Trager. An image of genus 0, or a
+nesting the pre-pass cannot flatten, is a decline. The Automatic cascade is
+unchanged: its Bertrand gate still excludes nested radicals, which go to the
+nested-radical stage (Trager, then ParallelMixedTower).
+
 **Algorithm.**
 1. *Model.* `integrand = A + B w`, `w^2 = f` squarefree (`w = Y/s` for `Y^2 = s^2 f`).
    `A` is integrated as a rational function. Degree `2g + 1` is Bertrand's setting
@@ -4941,6 +4954,8 @@ parameters, algebraic or complex constants.
 | `Integrate[1/((x^2+1) Sqrt[x^5-x-1]), x, Method -> "Bertrand"]` | unevaluated, `Integrate::nonelem` (orders 5 mod 3 and 71 mod 5) |
 | `Integrate[(x^2-1)/((x^2+1) Sqrt[x^4+1]), x, Method -> "Bertrand"]` | `-ArcTan[(Sqrt[2] x)/Sqrt[1 + x^4]]/Sqrt[2]` (a root over Q(theta)) |
 | `Integrate[x/Sqrt[x^4-1], x, Method -> "Bertrand"]` | `1/2 Log[x^2 + Sqrt[-1 + x^4]]` (a rational root) |
+| `Integrate[1/(2 Sqrt[x^2+10x-96 Sqrt[x]-71]), x, Method -> "Bertrand"]` | `1/8 Log[10001 + 3124 x - 1408 x^(3/2) + ... + Sqrt[-71 - 96 Sqrt[x] + 10 x + x^2] (781 - 528 Sqrt[x] + ...)]` (nested, unnested by `x = u^2`) |
+| `Integrate[1/Sqrt[x^3+Sqrt[x]], x, Method -> "Bertrand"]` | unevaluated, `Integrate::nonelem` (first kind after unnesting) |
 
 The genus-9 example of the paper's Sec 3.3 takes 0.11 s (Trager 0.38 s; the paper
 reports 20 s for its Maple implementation and 4350 s for Maple's Trager). Benchmark

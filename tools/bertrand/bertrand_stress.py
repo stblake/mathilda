@@ -21,7 +21,7 @@ Every (case, method) run is classified in Mathilda itself (no external oracle):
   WRONG       an antiderivative that is numerically wrong
   CERT        a non-elementarity certificate ({"not elementary", _})
   DECLINE     no verdict ({"failed", _}, $Failed, unevaluated)
-  OUTSCOPE    Bertrand's own decline on a genus-0 radicand (outside its class by
+  OUTSCOPE    Bertrand's own decline on a genus-0 radicand, also after unnesting (outside its class by
               definition; the Automatic cascade hands it to Trager)
   TIMEOUT     past the per-case limit
 and across methods:
@@ -74,7 +74,7 @@ btsRun[id_String, m_String, f_, T_] := Module[{r, t, F, st, v, lc = 0},
   st = Which[
     r === $Aborted, "TIMEOUT",
     MatchQ[r[[2]], {"not elementary", __}], "CERT",
-    MatchQ[r[[2]], {"failed", s_String /; StringStartsQ[s, "genus 0"]}], "OUTSCOPE",
+    MatchQ[r[[2]], {"failed", s_String /; StringContainsQ[s, "genus 0"]}], "OUTSCOPE",
     ListQ[r[[2]]] || r[[2]] === $Failed || !FreeQ[r[[2]], Integrate | Integrate`Bertrand | Integrate`Trager |
        Integrate`GeneralisedGoursat | Bertrand`BertrandIntegrate | Trager`TragerIntegrate], "DECLINE",
     True,

@@ -54,6 +54,12 @@ static const char* elementary[] = {
     /* regression: a bad prime (Q with repeated roots mod 41) passed the good-prime
        test, the image was no Mumford pair, and the screen "refuted" a principal
        divisor -- a false certificate (GeneralisedGoursat corpus, klein-007) */
+    /* nested radicals, flattened by Unnest.m first: u = Sqrt[x] (paper Sec 3.3
+       pulled back), u = x^(1/3), and an even-degree image over Q(theta) */
+    "(1 - x - 5*x^2 + 9*x^(5/2) - 5*x^3 + 5*x^(9/2))/(2*Sqrt[x]*Sqrt[-1 + Sqrt[x] + x^(5/2)]*(-1 + Sqrt[x] - x + x^(5/2)))",
+    "(1 - x^(2/3) - 5*x^(4/3) + 9*x^(5/3) - 5*x^2 + 5*x^3)/(3*x^(2/3)*Sqrt[-1 + x^(1/3) + x^(5/3)]*(-1 + x^(1/3) - x^(2/3) + x^(5/3)))",
+    "1/(2 Sqrt[x^2 + 10 x - 96 Sqrt[x] - 71])",
+    "Sqrt[x]/Sqrt[1 + x^(3/2)]",
     "(-624 + 6060*x - 10200*x^2 + 14307*x^3 - 9645*x^4 + 6378*x^5 - 2130*x^6 + 1335*x^7 - 9*x^8)/(Sqrt[-1 + 4*x - x^2 - 2*x^3]*(4240 - 8768*x + 16296*x^2 - 13888*x^3 + 12873*x^4 - 5852*x^5 + 4606*x^6 - 732*x^7 + 585*x^8))",
     NULL
 };
@@ -72,6 +78,8 @@ static const char* nonelem[] = {
     "1/((x - 3) Sqrt[x^3 + 2])",
     "1/(x Sqrt[x^5 + 1]) + 1/Sqrt[x^5 + 1]",     /* torsion log part plus a first-kind remainder */
     "(2 + 21 x^5 + 12 x^2 + 5 x^4 + 2 x - 3 x^3)/(2 x Sqrt[(x^3 + 1) (x + 4)^2])",   /* Sec 3.1 over x + 4 (Trager agrees) */
+    "1/Sqrt[x^3 + Sqrt[x]]",                     /* nested: first kind after unnesting */
+    "x/(Sqrt[1 + x^2] Sqrt[3 + Sqrt[1 + x^2] + (1 + x^2)^(5/2)])",   /* nested, conic parametrisation */
     NULL
 };
 
@@ -83,6 +91,8 @@ static const char* declines[] = {
     "1/Sqrt[x^3 + a]",                           /* a parameter */
     "1/(x Sqrt[x^3 + Sqrt[2]])",                 /* an algebraic constant */
     "Sin[x]/Sqrt[x^3 + 1]",                      /* transcendental */
+    "1/(x Sqrt[1 + Sqrt[x]])",                   /* nested, genus 0 after unnesting (Trager's) */
+    "1/Sqrt[x + Sqrt[x^3 + 1]]",                 /* nested radicals that Unnest does not flatten */
     NULL
 };
 
@@ -105,6 +115,13 @@ int main(void) {
     /* a certificate leaves the call unevaluated */
     TR_TRUE("MatchQ[Quiet[Integrate[1/((x^2 + 1) Sqrt[x^5 - x - 1]), x, Method -> \"Bertrand\"]],"
             " HoldPattern[Integrate[_, x, Method -> \"Bertrand\"]]]");
+    /* btUnnested directly: the image of a nested integrand, mapped back and verified */
+    TR_TRUE("Module[{f = Sqrt[x]/Sqrt[1 + x^(3/2)], un, F},"
+            " un = Unnest`UnnestRadicals[f, x];"
+            " F = catchTrager[btUnnested[f, x, un]];"
+            " ListQ[un] && !tragerFailQ[F] && PossibleZeroQ[D[F, x] - f]]");
+    /* a nested certificate is reported with the image's reason */
+    TR_TRUE("StringStartsQ[Bertrand`BertrandIntegrate[1/Sqrt[x^3 + Sqrt[x]], x][[2]], \"after unnesting the radicals: \"]");
     /* the decision predicate */
     TR_FALSE("Bertrand`ElementaryIntegralQ[1/((x^2 + 1) Sqrt[x^5 - x - 1]), x]");
     TR_TRUE("Bertrand`ElementaryIntegralQ[1/(x Sqrt[x^3 + 1]), x]");

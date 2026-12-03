@@ -20,7 +20,9 @@
                      root 0 moved), Pell units Log[u + Sqrt[u^2 - c]] whose
                      radicand has no rational root (the Q(theta) path)
      B8 scaling      the torsion family for g = 1..10, and the constructed
-                     family with a denominator of growing degree *)
+                     family with a denominator of growing degree
+     B9 nested       B2-style integrands pulled back by u = Sqrt[x], x^(1/3),
+                     Sqrt[1 + x^2]: nested radicals, through Unnest.m *)
 
 SeedRandom[269];
 btcRP[d_Integer, c_Integer] := Module[{p = Sum[RandomInteger[{-c, c}] x^k, {k, 0, d - 1}]},
@@ -103,3 +105,23 @@ Do[Module[{f = btcSqfree[5, 3], y, q = btcSqfree[dq, 3]},
     btcEmit["B8-denom-d" <> ToString[dq], "B8 scaling", "elem",
       btcD[btcRP[2, 3] y/q^2 + btcLog[btcRP[3, 3], 1, y]]]],
   {dq, 1, 6}];
+
+(* ---- B9 ---- *)
+(* nested radicals: a hyperelliptic integrand h(u) du pulled back by
+   u = Sqrt[x], x^(1/3), Sqrt[1 + x^2] (Unnest's Moebius flattening and conic
+   parametrisation undo these), elementary and non-elementary *)
+Module[{sub},
+  sub = {{"sqrt", Sqrt[x]}, {"cbrt", x^(1/3)}, {"conic", Sqrt[1 + x^2]}};
+  Do[Module[{f = btcSqfree[2 g + 1, 3], y, F, H},
+      y = Sqrt[f];
+      F = btcRP[2, 3] y + btcLog[btcRP[g + 1, 3], 1, y];
+      H = btcD[F];
+      Do[btcEmit["B9-nested-" <> s[[1]] <> "-g" <> ToString[g], "B9 nested", "elem",
+          Together[(H /. x -> s[[2]]) D[s[[2]], x]]], {s, sub}]],
+    {g, 1, 3}];
+  Do[btcEmit["B9-nested-" <> s[[1]] <> "-first", "B9 nested", "nonelem",
+      Together[(1/Sqrt[x^5 + x + 3] /. x -> s[[2]]) D[s[[2]], x]]], {s, sub}];
+  btcEmit["B9-nested-paper", "B9 nested", "elem",
+    Together[((5 x^9 - 5 x^6 + 9 x^5 - 5 x^4 - x^2 + 1)/((x^5 - x^2 + x - 1) Sqrt[x^5 + x - 1]) /. x -> Sqrt[x])/(2 Sqrt[x])]];
+  btcEmit["B9-nested-quartic", "B9 nested", "elem", 1/(2 Sqrt[x^2 + 10 x - 96 Sqrt[x] - 71])];
+  btcEmit["B9-nested-genus0", "B9 nested", "elem", 1/(x Sqrt[1 + Sqrt[x]])]];

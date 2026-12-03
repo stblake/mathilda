@@ -15,13 +15,16 @@ Method -> "Bertrand"; gated Automatic stage before Trager; even degree via a rat
 - [x] Docs (calculus.md), changelog, version, commit + tag
 - [ ] Speed target (>= 95% of shared cases at least as fast as Trager): 73% overall, 91% on odd-degree models; open: Q(theta) models (median 0.8x), fixed per-call overhead on fast cases
 - [ ] 12 Bertrand timeouts on benchmark 269 (mostly Q(theta) models of GeneralisedGoursat's genus-1 corpus)
+- [x] v0.6984: nested radicals under Method -> "Bertrand" through Trager's Unnest.m pre-pass (btUnnested); B9 nested family (15 cases); tests
+- [ ] Follow-up: the Automatic cascade's nested stage could try Bertrand too (B9: Automatic 5-12 s on the paper/conic cases where Bertrand takes 0.01-0.5 s)
 - [ ] Pre-existing, not from this work: integrate_symmetry_tests leaks 8 bytes on Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] (fails identically at HEAD's integrate.c)
 
 ## Review
 - 732-case benchmark: 0 WRONG / DISAGREE / false certificates across Bertrand, Trager, GeneralisedGoursat, Automatic.
 - The benchmark found a false-certificate class (bad prime: images not Mumford pairs) -- fixed by requiring A | B^2 - f mod p.
 - Bertrand decides 690/732 (Trager 727); median 0.064 s vs 0.122 s; answers 27% smaller.
-- Suites: bertrand_mumford (55), bertrand_hermite_torsion (80), bertrand_integrate (71), bertrand_vs_trager (27), coverage gate; valgrind: no leaks beyond the startup baseline.
+- v0.6984 nested radicals: 747-case rerun, 0 flags; B9 Bertrand 11 verified / 3 cert / 1 out of scope (genus-0 image), Trager 12 / 3.
+- Suites: bertrand_mumford (55), bertrand_hermite_torsion (80), bertrand_integrate (71 -> 81), bertrand_vs_trager (27), coverage gate; valgrind: no leaks beyond the startup baseline.
 
 # Algebraic curves package, src/alg_curves/ (2026-12-03)
 

@@ -52,8 +52,9 @@ records. The verdicts and wrong answers do not.
 | B6 trager-corpus | the one-square-root cases of `tests/data/trager_stress_corpus.m` that pass Bertrand's gate | as recorded |
 | B7 goursat-corpus | the square-root cases of the GeneralisedGoursat corpora (`benchmarks/265-goursat-stress/corpus.tsv`) | as recorded |
 | B8 scaling | the torsion family for g = 7..10 (orders up to 21); a denominator of growing degree | elem |
+| B9 nested | B2-style integrands of genus 1-3 and a first-kind one pulled back by `u = Sqrt[x]`, `x^(1/3)`, `Sqrt[1 + x^2]` (nested radicals, through Unnest.m), the paper's 3.3 under `u = Sqrt[x]`, a quartic over Q(theta), a genus-0 image | elem / nonelem |
 
-`tools/bertrand/make_corpus.m` (seeded, run by `./Mathilda -file`) writes B1-B5 and B8.
+`tools/bertrand/make_corpus.m` (seeded, run by `./Mathilda -file`) writes B1-B5, B8 and B9.
 B6 and B7 are read from their files and filtered through
 `Integrate`CascadeGateQ["Bertrand", f, x]`.
 
