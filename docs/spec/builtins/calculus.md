@@ -4886,9 +4886,9 @@ Bertrand integrates it, the answer is mapped back through the literal generators
 and returned only when `PossibleZeroQ[D[F, x] - f]` confirms it. A certificate for
 the image is reported (`"after unnesting the radicals: ..."`) only when the change
 of variable keeps the integrand's field, as in Trager. An image of genus 0, or a
-nesting the pre-pass cannot flatten, is a decline. The Automatic cascade is
-unchanged: its Bertrand gate still excludes nested radicals, which go to the
-nested-radical stage (Trager, then ParallelMixedTower).
+nesting the pre-pass cannot flatten, is a decline. In the Automatic cascade the early
+Bertrand stage ("08a") still excludes nested radicals. They reach Bertrand at the
+nested-radical stage "16a", before Trager (v0.6985, below).
 
 **Algorithm.**
 1. *Model.* `integrand = A + B w`, `w^2 = f` squarefree (`w = Y/s` for `Y^2 = s^2 f`).
@@ -5393,6 +5393,19 @@ Its gate is the Trager gate with the nesting allowed and radicals of rational nu
 gets 3 CPU seconds, and the smaller verified antiderivative (`LeafCount`) is returned.
 When Trager declines or its budget expires, ParallelMixedTower runs as before. A Trager
 certificate is a proof for the integrand and ends the elementary stages, as at "08b".
+
+*Bertrand first (v0.6985).* When the outer radicals (those whose base holds another
+radical of x) are all square roots of one base, there are no parameters and no algebraic
+constants (`Integrate\`CascadeGateQ["BertrandNested", f, x]`), the stage first runs
+`Integrate\`BertrandCascade` under `$BertrandCascadeBudget`. A Bertrand answer takes
+Trager's place, and ParallelMixedTower still gets its 3 CPU seconds to offer a smaller
+form. A Bertrand certificate ends the elementary stages. A decline (genus-0 image, a model
+over Q(theta), a nesting Unnest cannot flatten) or an expired budget hands over to
+Trager. On the DDI nested probe the gate admits 72 cases. Bertrand answers 4 (0.01-0.03
+s against Trager's 0.01-0.16 s) and certifies 1, and its 67 declines cost 0.15 s in all.
+The time on slow nested integrals is elsewhere (DerivativeDivides, Linearity and the
+ParallelMixedTower probe). On benchmark 269's B9 family this stage now takes about
+0.05 s of Bertrand work plus the probe.
 
 | Input | Before | Now |
 |---|---|---|

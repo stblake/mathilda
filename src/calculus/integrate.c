@@ -2552,7 +2552,9 @@ static bool cascade_gate_bertrand(const Expr* f, const Expr* x) {
     return cg_one_sqrt_base(f, x, &base) && base != NULL;
 }
 
-/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand", f, x] -- the cascade gates,
+static bool cascade_gate_bertrand_nested(const Expr* f, const Expr* x);
+
+/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand" | "BertrandNested", f, x] -- the cascade gates,
  * exposed for direct testing. */
 static Expr* builtin_integrate_cascadegateq(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
@@ -2564,6 +2566,7 @@ static Expr* builtin_integrate_cascadegateq(Expr* res) {
     if (strcmp(which->data.string, "Trager") == 0) r = cascade_gate_trager(f, x);
     else if (strcmp(which->data.string, "Bronstein") == 0) r = cascade_gate_bronstein(f, x);
     else if (strcmp(which->data.string, "Bertrand") == 0) r = cascade_gate_bertrand(f, x);
+    else if (strcmp(which->data.string, "BertrandNested") == 0) r = cascade_gate_bertrand_nested(f, x);
     else return NULL;
     return expr_new_symbol(r ? "True" : "False");
 }
@@ -2634,6 +2637,39 @@ static Expr* try_trager_cascade(Expr* f, Expr* x, bool* nonelem, bool* expired) 
 /* Bertrand runs before Trager on its narrower class (one square root, genus
  * >= 1): a decline or an expired budget leaves the integrand to Trager, a
  * certificate skips Trager and the rest of the elementary stages. */
+/* The outer radicals of a nested integrand -- radicals of x whose base holds
+ * another radical of x -- are all square roots of one base (*base, NULL on
+ * entry).  The inner radicals are not looked at: Unnest.m flattens them, and
+ * Bertrand's own model check decides whether the image is one square root. */
+static bool cg_one_sqrt_outer(const Expr* e, const Expr* x, const Expr** base) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[1], SYM_Rational)
+        && has_x_radical(e->data.function.args[0], x)) {
+        const Expr* den = e->data.function.args[1]->data.function.args[1];
+        if (den->type != EXPR_INTEGER || den->data.integer != 2) return false;
+        if (!*base) *base = e->data.function.args[0];
+        else if (!expr_eq((Expr*)*base, e->data.function.args[0])) return false;
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!cg_one_sqrt_outer(e->data.function.args[i], x, base)) return false;
+    return true;
+}
+
+/* Bertrand at the nested-radical stage: an algebraic function of x over Q (no
+ * algebraic constants; parameters only as $CascadeParameters allows) with
+ * nested radicals whose outer radicals are square roots of one base.  Whether
+ * the unnested image is hyperelliptic of genus >= 1 is the method's check. */
+static bool cascade_gate_bertrand_nested(const Expr* f, const Expr* x) {
+    bool has_rad = false;
+    const Expr* base = NULL;
+    cg_params_begin("Bertrand");
+    if (!has_nested_x_radical(f, x)) return false;
+    if (!(cg_algebraic_only(f, x, &has_rad) && has_rad)) return false;
+    return cg_one_sqrt_outer(f, x, &base) && base != NULL;
+}
+
 static Expr* try_bertrand_cascade(Expr* f, Expr* x, bool* nonelem) {
     if (!cascade_gate_bertrand(f, x)) return NULL;
     return run_cascade_decider("Integrate`BertrandCascade",
@@ -2666,6 +2702,9 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
  * more, ParallelMixedTower times out at 30 s or declines and Trager answers in
  * under 5 s.
  *
+ * Bertrand runs before Trager on a nested integrand whose outer radicals are
+ * square roots of one base (v0.6985; cascade_gate_bertrand_nested).
+ *
  * So Trager runs first, under the usual Trager budget; when it answers,
  * ParallelMixedTower gets TRAGER_NESTED_PMT_PROBE CPU seconds and the smaller
  * verified antiderivative (LeafCount) is returned.  A certificate from Trager
@@ -2681,9 +2720,23 @@ static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem) {
     bool in_class = cg_algebraic_only(f, x, &has_rad);
     g_cg_constants = false;
     if (!in_class || !has_rad) return NULL;
-    Expr* rt = run_cascade_decider("Integrate`Trager",
-                                   cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
-                                   f, x, nonelem, NULL);
+    /* Bertrand first when the outer radicals are square roots of one base:
+     * through the same unnesting pre-pass, on a hyperelliptic image it is
+     * faster than Trager with smaller answers (benchmark 269, family B9).  A
+     * certificate ends the stage; a decline (genus-0 image, a model over
+     * Q(theta), out of scope) or an expired budget hands over to Trager. */
+    Expr* rt = NULL;
+    if (cascade_gate_bertrand_nested(f, x)) {
+        rt = run_cascade_decider("Integrate`BertrandCascade",
+                                 cascade_budget("$BertrandCascadeBudget", BERTRAND_CASCADE_BUDGET_DEFAULT),
+                                 f, x, nonelem, NULL);
+        if (!rt && *nonelem) return NULL;
+    }
+    if (!rt) {
+        rt = run_cascade_decider("Integrate`Trager",
+                                 cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
+                                 f, x, nonelem, NULL);
+    }
     if (!rt) return NULL;
 
     /* ParallelMixedTower's offer, under a short CPU budget */
@@ -5992,11 +6045,13 @@ void integrate_init(void) {
     symtab_add_builtin("Integrate`CascadeGateQ", builtin_integrate_cascadegateq);
     symtab_get_def("Integrate`CascadeGateQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`CascadeGateQ",
-        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\", f, x] is the structural "
+        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\" | \"BertrandNested\", f, x] is the structural "
         "gate of the Trager / Bronstein / Bertrand stage of the Automatic Integrate cascade: True "
         "when f is an algebraic function of x with a radical (Trager), has a radical whose radicand "
         "contains a Log/Exp kernel of x and no other functions (Bronstein), or is an algebraic "
-        "function of x whose radicals are all square roots of one radicand (Bertrand).");
+        "function of x whose radicals are all square roots of one radicand (Bertrand), or has nested "
+        "radicals whose outer radicals are square roots of one radicand (BertrandNested, the Bertrand "
+        "attempt at the nested-radical stage).");
     {   /* symtab_add_own_value copies both pattern and value */
         Expr* sym = expr_new_symbol("$TragerCascadeBudget");
         Expr* rhs = expr_new_integer(TRAGER_CASCADE_BUDGET_DEFAULT);

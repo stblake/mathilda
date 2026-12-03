@@ -134,6 +134,19 @@ int main(void) {
     TR_FALSE("Integrate`CascadeGateQ[\"Bertrand\", Log[x]/Sqrt[x^3 + 1], x]");
     TR_FALSE("Integrate`CascadeGateQ[\"Bertrand\", 1/(x^2 + 1), x]");
     TR_FALSE("Integrate`CascadeGateQ[\"Bertrand\", 1/Sqrt[x^3 + a], x]");
+    /* the nested-radical stage's Bertrand gate: outer radicals square roots of one base */
+    TR_TRUE("Integrate`CascadeGateQ[\"BertrandNested\", 1/Sqrt[x^3 + Sqrt[x]], x]");
+    TR_TRUE("Integrate`CascadeGateQ[\"BertrandNested\", x^(1/3)/Sqrt[1 + x^(1/3) + x^(5/3)], x]");
+    TR_FALSE("Integrate`CascadeGateQ[\"BertrandNested\", 1/Sqrt[x^3 + 1], x]");           /* not nested */
+    TR_FALSE("Integrate`CascadeGateQ[\"BertrandNested\", (1 + Sqrt[x])^(1/3), x]");        /* outer cube root */
+    TR_FALSE("Integrate`CascadeGateQ[\"BertrandNested\", Sqrt[1 + Sqrt[x]] + Sqrt[2 + Sqrt[x]], x]");  /* two outer bases */
+    TR_FALSE("Integrate`CascadeGateQ[\"BertrandNested\", Sqrt[a + Sqrt[x]], x]");          /* a parameter */
+    TR_FALSE("Integrate`CascadeGateQ[\"BertrandNested\", Sqrt[Sqrt[2] + Sqrt[x]], x]");    /* an algebraic constant */
+    /* the cascade's nested stage: Bertrand's answer (the paper's Sec 3.3 under x -> Sqrt[x]) */
+    TR_TRUE("Module[{f = (1 - x - 5*x^2 + 9*x^(5/2) - 5*x^3 + 5*x^(9/2))/(2*Sqrt[x]*Sqrt[-1 + Sqrt[x] + x^(5/2)]*(-1 + Sqrt[x] - x + x^(5/2))), F},"
+            " F = Integrate[f, x]; FreeQ[F, Integrate] && PossibleZeroQ[D[F, x] - f]]");
+    /* ... and a Bertrand certificate there leaves the integral unevaluated */
+    TR_TRUE("MatchQ[Quiet[Integrate[1/(2 Sqrt[x] Sqrt[3 + Sqrt[x] + x^(5/2)]), x]], HoldPattern[Integrate[_, x]]]");
     /* the Automatic cascade reaches Bertrand first and keeps its answer */
     TR_EQ("Integrate[(5 x^9 - 5 x^6 + 9 x^5 - 5 x^4 - x^2 + 1)/((x^5 - x^2 + x - 1) Sqrt[x^5 + x - 1]), x]",
           "2 Sqrt[-1 + x + x^5] + Log[(x - Sqrt[-1 + x + x^5])/(x + Sqrt[-1 + x + x^5])]");
