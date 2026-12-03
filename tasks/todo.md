@@ -11,7 +11,8 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 - [ ] WeierstrassForm: minimise the model (u -> u/l^2, v -> v/l^3)
 - [ ] Divisors at algebraic (non-rational) points and at individual branches of multi-branch singular points
 - [x] W3 v0.6978: AlgebraicCurveParametrization (rational place), AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
-- [ ] W4: MonodromyGroup, HomologyBasis, PeriodMatrix, SiegelReduce, SiegelTheta, AbelMap
+- [x] W4 v0.6979: MonodromyGroup, HomologyBasis, PeriodMatrix (+RiemannMatrix), SiegelReduce, SiegelTheta, AbelMap
+- [ ] MonodromyGroup: monodromy at infinity in the output; certified (Kranich) continuation instead of the separation heuristic
 - [ ] W5: performance pass + benchmarks/<n>-alg-curves
 - [ ] Extension -> (curves over number fields)
 

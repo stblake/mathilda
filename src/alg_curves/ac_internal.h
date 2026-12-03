@@ -108,6 +108,8 @@ void ac_intbasis_register(void);
 void ac_intersect_register(void);
 void ac_divisor_register(void);
 void ac_forms_register(void);
+void ac_theta_register(void);
+void ac_riemann_register(void);
 
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */

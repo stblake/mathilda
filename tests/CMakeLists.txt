@@ -460,6 +460,9 @@ set(COMMON_SRC
     ../src/alg_curves/ac_intersect.c
     ../src/alg_curves/ac_divisor.c
     ../src/alg_curves/ac_forms.c
+    ../src/alg_curves/ac_numeric.c
+    ../src/alg_curves/ac_theta.c
+    ../src/alg_curves/ac_riemann.c
     ../src/sparse/sparse_core.c
     ../src/sparse/sparse_build.c
     ../src/sparse/sparse_thread.c
@@ -1524,6 +1527,11 @@ add_executable(alg_curves_forms_tests test_alg_curves_forms.c $<TARGET_OBJECTS:m
 target_link_libraries(alg_curves_forms_tests m)
 target_include_directories(alg_curves_forms_tests PRIVATE ../src ../src/alg_curves)
 add_test(NAME alg_curves_forms_tests COMMAND alg_curves_forms_tests)
+
+add_executable(alg_curves_riemann_tests test_alg_curves_riemann.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(alg_curves_riemann_tests m)
+target_include_directories(alg_curves_riemann_tests PRIVATE ../src ../src/alg_curves)
+add_test(NAME alg_curves_riemann_tests COMMAND alg_curves_riemann_tests)
 
 add_executable(alg_curves_object_tests test_alg_curves_object.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(alg_curves_object_tests m)

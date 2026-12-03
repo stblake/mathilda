@@ -351,3 +351,56 @@ Out[1]= 110592/37
 In[1]:= HyperellipticForm[3 y^2 - 12 x^6 - 1, {x, y}, {u, v}]
 Out[1]= {v^2 == 3 + 36 u^6, {u -> x, v -> 3 y}}
 ```
+
+## MonodromyGroup / HomologyBasis / PeriodMatrix
+- `MonodromyGroup[c]`: `<|"BasePoint" -> x0, "Sheets" -> {y...}, "Monodromy" -> {b -> Cycles[...], ...}|>`.
+- `HomologyBasis[c]`: `<|"Cycles" -> {...}, "a" -> {...}, "b" -> {...}|>`, a
+  canonical basis as integer combinations of the cycles of the lifted path
+  graph.
+- `PeriodMatrix[c]`: the g × 2g matrix (A | B). `c["RiemannMatrix"]` gives
+  Ω = A⁻¹B.
+
+**Features**:
+- `Protected`. Correspond to Maple's `algcurves[monodromy]`,
+  `algcurves[homology]` and `algcurves[periodmatrix]`.
+- Paths (as in Bruin–Sijsling–Zotine and Sage's `RiemannSurface`): the
+  Voronoi diagram of the branch points, with guard points on a large circle.
+  - The sheets are continued along each Voronoi edge with step control: a
+    root may move at most a quarter of its separation from the other roots.
+  - Lifting the graph to the sheets gives a graph whose cycles generate H₁.
+- Intersection numbers come from the planar rotation system. Integer
+  symplectic Gram–Schmidt then gives a/b cycles.
+- Periods are adaptive Gauss–Legendre quadratures in ball arithmetic at
+  `WorkingPrecision` (MachinePrecision by default).
+- Ω is checked to be symmetric with Im Ω > 0 (`::riem` otherwise).
+- Verified for genus 1 against `JInvariant` through the theta-constant formula
+  for j(τ). Verified for genus 2 and the Klein quartic against closed forms.
+
+```mathematica
+In[1]:= AlgebraicCurve[y^2 + y - x^3 + x, {x, y}]["RiemannMatrix"]
+Out[1]= {{0.818915*I}}
+
+In[2]:= AlgebraicCurve[x^3 y + y^3 + x, {x, y}]["RiemannMatrix"]
+Out[2]= {{0.125 + 0.992157*I, 0.25 - 0.661438*I, -0.625 + 0.330719*I}, ...}
+```
+
+## AbelMap
+- `AbelMap[c, P0, P]`: the integrals from P0 to P of the normalised
+  differentials (unit a-periods), reduced modulo Zᵍ + ΩZᵍ.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[AbelMap]`.
+- P0 and P are points {x, y} of the curve. The sheet is fixed by y.
+- The path goes from P0 into the Voronoi path graph, along the lifted graph,
+  and out to P.
+
+## SiegelTheta / SiegelReduce
+- `SiegelTheta[W, s]`, `SiegelTheta[{a, b}, W, s]`: Riemann theta functions,
+  optionally with characteristics, through FLINT's `acb_theta`.
+- `SiegelReduce[W]`: `{W', M}` with M ∈ Sp(2g, Z), through
+  `acb_siegel_reduce`.
+
+**Features**:
+- `Protected`. `SiegelReduce` corresponds to Maple's `algcurves[Siegel]`.
+- The functions evaluate on inexact input, at its precision.
+- θ[½,½] = −θ₁ in the `EllipticTheta` normalisation.

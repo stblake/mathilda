@@ -17,4 +17,6 @@ void alg_curves_init(void) {
     ac_intersect_register();
     ac_divisor_register();
     ac_forms_register();
+    ac_theta_register();
+    ac_riemann_register();
 }
