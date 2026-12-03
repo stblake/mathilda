@@ -425,6 +425,10 @@ Out[2]= {{0.125 + 0.992157*I, 0.25 - 0.661438*I, -0.625 + 0.330719*I}, ...}
 - `Protected`. `SiegelReduce` corresponds to Maple's `algcurves[Siegel]`.
 - The functions evaluate on inexact input, at its precision.
 - θ[½,½] = −θ₁ in the `EllipticTheta` normalisation.
+- An inexact W whose transposed entries differ only by rounding (within 2⁸
+  ulps of its largest entry, at its precision) is symmetrized; a genuinely
+  asymmetric W gives `::notsg`. `c["RiemannMatrix"]` is returned exactly
+  symmetric, so it can be passed straight to either function.
 - Malformed shapes give `::dims`; a theta series that cannot be evaluated at
   the input's precision gives `::prec`. `SiegelReduce` checks that its image is
   in Siegel space and reduced, and gives `::prec` when the input's imaginary

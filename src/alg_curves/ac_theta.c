@@ -55,6 +55,42 @@ static int siegel_ok(const acb_mat_t W, slong prec) {
     return ok;
 }
 
+/* Make an inexact input W exactly symmetric. An entry and its transpose that
+ * differ only by rounding at the input's precision ip (relative to the largest
+ * entry, a margin of 2^8 ulps) are replaced by their average; a larger
+ * difference is a genuinely asymmetric matrix and gives 0. Without this, a
+ * Riemann matrix whose transposed entries differ in the last bits (as a
+ * computed one may) was rejected with ::notsg. */
+static int siegel_symmetrize(acb_mat_t W, slong ip, slong prec) {
+    slong g = acb_mat_nrows(W);
+    arb_t scale, a, tol;
+    arb_init(scale); arb_init(a); arb_init(tol);
+    arb_one(scale);
+    for (slong i = 0; i < g; i++)
+        for (slong j = 0; j < g; j++) {
+            acb_abs(a, acb_mat_entry(W, i, j), prec);
+            arb_max(scale, scale, a, prec);
+        }
+    arb_mul_2exp_si(tol, scale, -(ip - 8));
+    int ok = 1;
+    for (slong i = 0; i < g && ok; i++)
+        for (slong j = i + 1; j < g && ok; j++) {
+            acb_t d;
+            acb_init(d);
+            acb_sub(d, acb_mat_entry(W, i, j), acb_mat_entry(W, j, i), prec);
+            acb_abs(a, d, prec);
+            if (arb_le(a, tol)) {
+                acb_add(d, acb_mat_entry(W, i, j), acb_mat_entry(W, j, i), prec);
+                acb_mul_2exp_si(d, d, -1);
+                acb_set(acb_mat_entry(W, i, j), d);
+                acb_set(acb_mat_entry(W, j, i), d);
+            } else ok = 0;
+            acb_clear(d);
+        }
+    arb_clear(scale); arb_clear(a); arb_clear(tol);
+    return ok;
+}
+
 static Expr* builtin_siegel_theta(Expr* res) {
     const char* H = SYM_SiegelTheta;
     size_t n = res->data.function.arg_count;
@@ -108,7 +144,7 @@ static Expr* builtin_siegel_theta(Expr* res) {
                 ac_expr_to_acb(A + i, chars->data.function.args[0]->data.function.args[i], prec, NULL);
                 ac_expr_to_acb(B + i, chars->data.function.args[1]->data.function.args[i], prec, NULL);
             }
-        if (!siegel_ok(W, prec)) {
+        if (!siegel_symmetrize(W, ip, prec) || !siegel_ok(W, prec)) {
             ac_msg(H, "notsg", "%s", "The matrix must be symmetric with a positive-definite imaginary part.");
         } else {
             acb_ptr z = _acb_vec_init(g);
@@ -184,7 +220,7 @@ static Expr* builtin_siegel_reduce(Expr* res) {
     if (ac_expr_to_acb_mat(W, We, 128, &ip) && ip > 0) {
         slong prec = ip + 40;
         ac_expr_to_acb_mat(W, We, prec, NULL);
-        if (!siegel_ok(W, prec)) {
+        if (!siegel_symmetrize(W, ip, prec) || !siegel_ok(W, prec)) {
             ac_msg(H, "notsg", "%s", "The matrix must be symmetric with a positive-definite imaginary part.");
         } else {
             fmpz_mat_t M;

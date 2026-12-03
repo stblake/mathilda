@@ -114,6 +114,11 @@ void ac_riemann_register(void);
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */
 Expr* ac_apply_property(AcCurve* c, const char* name);
+/* The head of the user's call being evaluated (HolomorphicDifferentials, or
+ * AlgebraicCurve for c["Prop"]), or fallback outside one. A property that
+ * runs another property internally (the genus, for most of them) names the
+ * user's head in its messages, not the inner property's. */
+const char* ac_call_head(const char* fallback);
 
 #ifdef USE_FLINT
 

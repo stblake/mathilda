@@ -180,6 +180,12 @@ static void test_stress_regressions(void) {
        "{1, 1, 1, 1, 1, 4}");
     EQ("Sort[#[\"Multiplicity\"] & /@ AlgebraicCurveIntersections[AlgebraicCurve[y - x^2, {x, y}], y - x^2 - x^5]]",
        "{5, 5}");              /* (0:1:0) is common: the branch route */
+    /* ::absirr names the head the user called, not the genus property run inside */
+    test_mute_messages();
+    EQ("Check[HolomorphicDifferentials[x^4 - 2 y^4, {x, y}], failed, HolomorphicDifferentials::absirr]", "failed");
+    EQ("Check[MonodromyGroup[x^4 - 2 y^4, {x, y}], failed, MonodromyGroup::absirr]", "failed");
+    EQ("Check[AlgebraicCurve[x^4 - 2 y^4, {x, y}][\"PeriodMatrix\"], failed, AlgebraicCurve::absirr]", "failed");
+    EQ("Check[AlgebraicCurveGenus[x^4 - 2 y^4, {x, y}], failed, AlgebraicCurveGenus::absirr]", "failed");
 }
 
 int main(void) {

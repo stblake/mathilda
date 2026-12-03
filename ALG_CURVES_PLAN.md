@@ -116,8 +116,8 @@ tag, and carries its own test suite, docs and changelog.
 - `CurveDivisor[c, <|place -> m|>]`: places are given by finite points,
   Puiseux branches or ∞. Supports arithmetic, `"Degree"` and
   `"EffectiveQ"`.
-- `RiemannRochBasis[c, D]`: Hess 2002, with ideals in the finite and infinite
-  maximal orders and weak Popov reduction via `flint_polymat`.
+- `RiemannRochBasis[c, D]`: the Brill–Noether residue theorem (adjoint forms;
+  the plan was Hess 2002, which W7 in section 7 may still revisit).
   - The dimension is checked against Riemann–Roch when deg D > 2g − 2.
 - `AlgebraicCurveIntersections[c1, c2]` (Maple `intersectcurves`): points with
   intersection multiplicities. The total must equal the Bézout number in P².
@@ -145,7 +145,7 @@ tag, and carries its own test suite, docs and changelog.
     each branch point, joined by line segments.
   - Analytic continuation uses certified step control (Kranich's ε-δ bound;
     Newton with a sheet-separation check).
-  - Returns `<|"BasePoint", "Sheets", "BranchPoints", "Monodromy" -> {bp -> Cycles}|>`.
+  - Returns `<|"BasePoint", "Sheets", "Monodromy" -> {bp -> Cycles}|>` (the branch points are the keys of `"Monodromy"`).
   - The product of all local monodromies must be the identity, and the group
     must be transitive.
 - `HomologyBasis[c]`: the Tretkoff–Tretkoff spanning tree gives 2g cycles.

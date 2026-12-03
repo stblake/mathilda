@@ -1229,6 +1229,22 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H, int n
                         arb_clear(a);
                         acb_clear(d);
                     }
+                /* Return Omega exactly symmetric: each pair of transposed
+                 * entries becomes its average. The true Omega is symmetric,
+                 * so it lies in both balls and hence in their average; the
+                 * enclosure stays rigorous. Without this the two entries
+                 * differed in the last bits and SiegelTheta / SiegelReduce,
+                 * which then tested symmetry exactly, rejected the matrix. */
+                for (slong i = 0; i < g && ok; i++)
+                    for (slong j = i + 1; j < g; j++) {
+                        acb_t s2;
+                        acb_init(s2);
+                        acb_add(s2, acb_mat_entry(R->Omega, i, j), acb_mat_entry(R->Omega, j, i), prec);
+                        acb_mul_2exp_si(s2, s2, -1);
+                        acb_set(acb_mat_entry(R->Omega, i, j), s2);
+                        acb_set(acb_mat_entry(R->Omega, j, i), s2);
+                        acb_clear(s2);
+                    }
                 arb_mat_clear(Y);
                 arb_mat_clear(L);
                 if (!ok) ac_msg(H, "riem", "%s", "Internal inconsistency: the Riemann matrix is not symmetric with positive-definite imaginary part.");
@@ -1908,9 +1924,11 @@ static const char* DOC_ABEL =
     "differentials (A^-1 times those of HolomorphicDifferentials[c], so that their a-periods are the unit "
     "vectors), reduced modulo the period lattice Z^g + Omega Z^g of c[\"RiemannMatrix\"] to the fundamental "
     "parallelotope. The curve c is an AlgebraicCurve object or the two arguments f, {x, y}; P0 and P are points "
-    "{x, y} of the curve (exact or numeric, not over branch points), the sheet being fixed by y. The path runs "
-    "from P0 to the nearest vertex of the Voronoi path graph, along the lifted graph to the vertex nearest P "
-    "on the sheet that continues to P, then to P; the integrals are Gauss-Legendre quadratures in ball "
+    "{x, y} of the curve (exact or numeric), the sheet being fixed by y; a point over a branch point (a "
+    "ramification point, or an unramified sheet there) is allowed, and the leg near it is integrated in the "
+    "local parameter x = b + (x_m - b) s^e. A singular endpoint gives ::sing, a point off the curve ::pt. The "
+    "path runs from P0 to the nearest workable vertex of the Voronoi path graph, along the lifted graph to a "
+    "vertex near P on the sheet that continues to P, then to P; the integrals are Gauss-Legendre quadratures in ball "
     "arithmetic. Option WorkingPrecision as for PeriodMatrix. The result is a vector z for SiegelTheta[Omega, z]. "
     "Corresponds to Maple's algcurves[AbelMap].";
 

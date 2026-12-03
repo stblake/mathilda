@@ -427,6 +427,9 @@ static Expr* props_list(void) {
     return ac_eval(ac_fn(SYM_Sort, 1, l));
 }
 
+/* The head of the user's call being evaluated; see ac_call_head. */
+static const char* g_call_head = NULL;
+
 /* used: the arguments the curve took (1 for an AlgebraicCurve, 2 for f, {x, y});
  * an arity message counts the call as written (WeierstrassForm[f, {x, y}] has 2
  * arguments and needs 3, not "1 argument; 2 or 3 expected"). */
@@ -529,7 +532,10 @@ static Expr* builtin_ac_head(Expr* res) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(head, res->data.function.args, n, &used);
     if (!c) return NULL;
+    const char* saved = g_call_head;
+    g_call_head = head;
     Expr* out = call_prop_method(p, c, head, res->data.function.args + used, n - used, used);
+    g_call_head = saved;
     ac_curve_release(c);
     return out;
 }
@@ -547,9 +553,16 @@ Expr* ac_apply(const Expr* curve, Expr* const* args, size_t nargs) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(SYM_AlgebraicCurve, one, 1, &used);
     if (!c) return NULL;
+    const char* saved = g_call_head;
+    g_call_head = SYM_AlgebraicCurve;
     Expr* out = call_prop_method(p, c, SYM_AlgebraicCurve, args + 1, nargs - 1, 1);
+    g_call_head = saved;
     ac_curve_release(c);
     return out;
+}
+
+const char* ac_call_head(const char* fallback) {
+    return g_call_head ? g_call_head : fallback;
 }
 
 Expr* ac_apply_property(AcCurve* c, const char* name) {

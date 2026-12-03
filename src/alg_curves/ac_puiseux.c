@@ -9,7 +9,7 @@
  * substitutes
  *     u_(k-1) = xi_k^vp_k U_k^q_k,   v_(k-1) = U_k^m_k (xi_k^up_k + v_k),
  * and a leaf is a node with one root V(U) -> 0, solved as a power series by
- * fixed-point iteration on G(U, V) = 0 (G_V(0, 0) != 0 there).  Composing the
+ * Newton iteration with precision doubling on G(U, V) = 0 (G_V(0, 0) != 0).  Composing the
  * substitutions back up the path, with T the leaf's variable,
  *     U_k = d_k T^E_k,   d_(k-1) = xi_k^vp_k d_k^q_k,   E_(k-1) = q_k E_k,
  *     v_(k-1)(T) = d_k^m_k T^(m_k E_k) (xi_k^up_k + v_k(T)),
@@ -713,7 +713,7 @@ void ac_puiseux_register(void) {
         "rational parametrization {x -> x0 + gamma t^e, y -> series in t}, whose coefficients lie in the "
         "residue field of the class with no e-th roots (x -> 1/(gamma t^e) at Infinity). Algorithm: Duval's "
         "rational Newton-Puiseux recursion over exact number fields (towers kept as one simple field by "
-        "primitive elements), each regular leaf solved as a power series by fixed-point iteration, then "
+        "primitive elements), each regular leaf solved as a power series by Newton iteration, then "
         "composed back through the substitutions u = xi^v' U^q, v = U^m (xi^u' + V). Covers Maple's "
         "algcurves[puiseux] and algcurves[algfun_series_sol]. The same as c[\"PuiseuxSeries\", {x, x0, n}]. "
         "Messages: ::spec (bad {x, x0, n}), ::par (parameter not a symbol), ::alg (algebraic x0, not yet "

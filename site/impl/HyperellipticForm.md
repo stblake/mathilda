@@ -1,0 +1,11 @@
+---
+references:
+  - "B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123."
+  - "M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227."
+source: src/alg_curves/ac_forms.c, src/alg_curves/ac_diff.c
+---
+**Algorithm.** `prop_hyperelliptic_form` first runs the hyperelliptic test (`prop_hyperelliptic_q`). A curve that fails gives `::nhyp`. On a hyperelliptic curve the canonical map factors through the degree-2 quotient C → P¹, so a ratio of two holomorphic differentials is a function of that quotient. The candidates are u = ω_i/ω_1, i = 2, …, g. For genus 2 every such ratio has degree 2. For each candidate, and for w = x (eliminating y) or w = y (eliminating x), the function computes Res(num u − U·den u, f) with respect to the other variable. It looks for an irreducible factor a₂w² + a₁w + a₀ that is quadratic in w and actually involves U. That factor is the minimal polynomial of w over Q(u), so [Q(C) : Q(u)] = 2. Completing the square gives V = 2a₂w + a₁ with V² = a₁² − 4a₀a₂. The discriminant is factored. Square factors in U are moved into s(U), and the square part of the rational constant is removed by factoring its numerator times its denominator (`FactorInteger`). The model is v² = P(u) with v = (2a₂w + a₁)/s(u). It is accepted only if P has degree 2g + 1 or 2g + 2 and `PolynomialRemainder` shows that V² − P(U) vanishes modulo f.
+
+**Data structures.** The differentials are `Expr` rational functions P_k/f_y. The resultants and factorisations use the kernel's `Resultant` and `FactorList`. The output is `{v^2 == P(u), {u -> U(x, y), v -> V(x, y)}}`, with P a squarefree polynomial in u with rational coefficients.
+
+**Complexity / limits.** The cost is at most 2(g − 1) resultants and factorisations of degree about d·deg u, which is fast for moderate degrees. The map V can be large when u has a high-degree denominator. The model is over Q, but its constant is reduced only by integer squares, so P is not normalised further (no Möbius change of u). Only the forward map is returned. The inverse map is not computed. If no ratio of differentials has a quadratic factor in x or in y, the result is `::fail`.

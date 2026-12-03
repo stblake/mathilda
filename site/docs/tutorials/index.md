@@ -72,6 +72,14 @@ Work through them in order if you're new — each one builds on the last.
     Diophantine equations, and the famous power-sum searches (**Lander–Parkin**,
     **Frye**, taxicabs) — with a head-to-head against sympy and PARI/GP.
 
+-   :material-chart-bell-curve: __[Algebraic curves & Riemann surfaces](17-algebraic-curves.md)__
+
+    Plane curves as objects: singular points, Newton polygons and Puiseux
+    expansions, the genus two ways, integral bases, holomorphic differentials,
+    Riemann–Roch spaces and Weierstrass points, parametrizations, Weierstrass
+    and hyperelliptic forms, then monodromy, period matrices, the Abel map and
+    Siegel theta functions, each checked against an independent result.
+
 -   :material-math-integral: __[8. Calculus](08-calculus.md)__
 
     Differentiate and integrate, expand power series, take limits, evaluate

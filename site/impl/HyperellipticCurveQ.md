@@ -1,0 +1,12 @@
+---
+references:
+  - "B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123."
+  - "M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227."
+  - "J. Böhm, W. Decker, S. Laplagne, G. Pfister, Local to global algorithms for the Gorenstein adjoint ideal of a curve, arXiv:1505.05040."
+source: src/alg_curves/ac_forms.c, src/alg_curves/ac_diff.c
+---
+**Algorithm.** `prop_hyperelliptic_q` reads the geometric genus g. It returns `False` for g ≤ 1, since by definition hyperelliptic means g ≥ 2, and `True` for g = 2, since every genus-2 curve has a canonical map of degree 2. For g ≥ 3 the test is Noether's theorem on the canonical ring: the quadrics in the holomorphic differentials, the products ω_iω_j, span a space of dimension 3g − 3 on a non-hyperelliptic curve and 2g − 1 on a hyperelliptic one. The differentials come from `HolomorphicDifferentials` (Brill–Noether adjoints P_k with ω_k = P_k dx/f_y). Their numerators are the adjoint polynomials P_k of degree ≤ d − 3. On the curve, the products P_iP_j are compared modulo multiples of f, because a product of adjoints vanishing on C is zero as a section. `product_rank` writes the products and the multiples m·f (m a monomial, deg m ≤ 2(d − 3) − d) as rows of a rational coefficient matrix over the monomials of degree ≤ 2(d − 3). It row-reduces the full stack and subtracts the rank of the f-multiples alone. The answer is `True` if the rank equals 2g − 1 and `False` if it equals 3g − 3. Any other rank is an internal inconsistency (`::intern`).
+
+**Data structures.** The adjoints are converted to `fmpz_mpoly` in the 2-variable context `ac_mctx2()` and multiplied there. The rank computation is an `fmpq_mat_rref` on a dense matrix with g(g + 1)/2 + #(multiples of f) rows and (m + 1)(m + 2)/2 columns, where m = 2(d − 3). Monomials are indexed by `MONO_IDX`.
+
+**Complexity / limits.** The cost is the holomorphic differentials (cached per curve) plus one exact rref of about g²/2 rows by (d − 2)² columns. It runs in milliseconds for the curves in the test corpus, genus up to about 10. The test is exact and needs no point or numerics. It certifies, but does not construct. `HyperellipticForm` builds the degree-2 map. The curve must be absolutely irreducible, since the genus is defined only then.

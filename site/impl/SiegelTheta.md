@@ -1,0 +1,12 @@
+---
+references:
+  - "N. D. Elkies, J. Kieffer, Fast evaluation of Riemann theta functions in any dimension, arXiv:2505.22382 (2025)."
+  - "B. Deconinck, M. Heil, A. Bobenko, M. van Hoeij, M. Schmies, Computing Riemann theta functions, Math. Comp. 73 (2004) 1417-1442."
+  - "C. Swierczewski, B. Deconinck, Computing Riemann theta functions in Sage with applications, Math. Comput. Simulation 127 (2016) 263-272."
+source: src/alg_curves/ac_theta.c, src/alg_curves/ac_numeric.c
+---
+**Algorithm.** `builtin_siegel_theta` checks the shapes, a g × g matrix W and vectors s (and a, b) of length g, and answers `::dims` otherwise. It reads every argument into `acb` balls with `ac_expr_to_acb`, which also records the least precision among the inexact inputs. If every argument is exact, the call stays unevaluated, and `N` then supplies the precision. Otherwise all arguments are read again at that precision plus 30 guard bits. `siegel_symmetrize` first makes W exactly symmetric: transposed entries that agree to within 2⁸ ulps of the largest entry, at the input's precision, are replaced by their average, and a larger difference gives `::notsg`. `siegel_ok` then checks that W lies in the Siegel upper half space. W − Wᵀ must contain 0 entrywise, and Im W must have a Cholesky factor (`arb_mat_cho`). Failure gives `::notsg`. Characteristics are reduced to the plain function: θ[a, b](W, s) = exp(πi·a·W·a + 2πi·a·(s + b)) · θ(W, s + W·a + b). The prefactor is computed with `acb_exp_pi_i`. The theta value itself is one call of FLINT's `acb_theta_one`, which implements the Elkies–Kieffer quasi-linear algorithm with rigorous error bounds. Internally it reduces W to the Siegel fundamental domain before summing. A non-finite ball, as when Im W is tiny or s is huge for the available digits, gives `::prec`.
+
+**Data structures.** W is an `acb_mat_t`, and s, a, b are `acb` vectors. The result is converted back with `ac_acb_to_expr` at the input precision. Machine input gives a machine number, and a 30-digit input gives 30 digits.
+
+**Complexity / limits.** `acb_theta` runs in time quasi-linear in the precision for fixed g, and it grows exponentially in g, as every general theta algorithm does. Genus up to about 10 at machine precision is routine. The result is certified by FLINT's ball arithmetic but returned as a midpoint. There is no packed-array or `Compile[]` path, since this is a matrix-argument special function evaluated through FLINT.

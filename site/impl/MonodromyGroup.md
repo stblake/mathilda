@@ -1,0 +1,17 @@
+---
+references:
+  - "N. Bruin, J. Sijsling, A. Zotine, Numerical computation of endomorphism rings of Jacobians, ANTS XIII, Open Book Series 2 (2019); arXiv:1807.02605."
+  - "B. Deconinck, M. van Hoeij, Computing Riemann matrices of algebraic curves, Physica D 152-153 (2001) 28-46."
+  - "S. Kranich, An epsilon-delta bound for plane algebraic curves and its use for certified homotopy continuation of systems of plane algebraic curves, arXiv:1505.03432."
+source: src/alg_curves/ac_riemann.c, src/alg_curves/ac_perm.c
+---
+**Algorithm.** `prop_monodromy` calls `riemann_compute` with `need_periods = 0`, so only the lifted path graph is built, by `surface_build`, and no period is integrated. The steps are these.
+
+1. **Branch points.** These are the roots of the squarefree part of disc_y(f)·lc_y(f). They are isolated by `arb_fmpz_poly_complex_roots` and rounded to doubles.
+2. **Path graph.** Guard points, 12 + 2·nb of them (at most 60), are placed on a circle of radius 3R + 1 around the centroid. `vgraph_build` computes the Voronoi diagram of branch points and guard points, using brute-force Delaunay triangles with a translated, scale-relative incircle test. Each branch point then sits alone in a bounded cell, and every edge stays half a site distance away from the branch points.
+3. **Sheets.** `fibre_roots` solves f(v, y) = 0 at every Voronoi vertex. `continue_segment` continues the n roots along each edge with an Euler predictor and a Newton corrector. A step is accepted only while each root moves less than a quarter of the current minimal root separation and the roots stay distinct. The step grows by 1.5 after an accepted step and halves after a rejected one. Matching the continued roots to the fibre at the far vertex gives a sheet permutation per edge. A match must be four times closer than the runner-up.
+4. **Loops.** For each branch point b, the vertices are tried in order of distance until `face_about` finds the face of the planar graph that winds once counterclockwise about b. This face is the boundary of b's Voronoi cell, traversed with the interior on the left. The nearest vertex need not lie on b's own cell, because Voronoi cells can be long and thin. The loop is a BFS tree path from the base vertex 0, then once around the face, then back. Its monodromy is the composition of the edge permutations along it, converted by `ac_perm_to_cycles`.
+
+**Data structures.** A `Surface` holds the double-precision curve, the Voronoi graph (`VGraph`: vertices, edges, and branch points as the first nb sites), the fibre `fib[v·n + s]`, the edge permutations `perm[e·n + s]`, and an angularly sorted rotation system `adj[v]`. It is cached on the curve (`ext[0]`) and shared with `HomologyBasis`, `PeriodMatrix` and `AbelMap`. Permutations are `uint32_t` arrays (`ac_perm_*`).
+
+**Complexity / limits.** The Delaunay step is O(N⁴) in the number N of sites (branch points plus guards), which is fine for the few hundred branch points of plane curves of moderate degree. Continuation is adaptive, and each step costs O(n·d). Everything runs in double precision, so `WorkingPrecision` is accepted but has no effect, because a permutation is discrete. The separation heuristic is not certified. Kranich's ε-δ bound is the planned replacement. Branch points closer than about 10⁻¹⁰ relative to their size give `::path`. Genus 0 is refused with `::genus`, because the shared `riemann_compute` requires g ≥ 1. The monodromy at infinity is not reported.

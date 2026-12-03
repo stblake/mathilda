@@ -52,6 +52,15 @@ singular, Newton-polygon/Baker, classic, non-monic), one driver per system, one 
 - [ ] W10 space curves (ideals), Flexes, TangentCone, LogCanonicalThreshold, Extension -> K
 - [ ] W11 superelliptic double-exponential periods, multiprecision continuation
 
+## Found while writing the docs pages and tutorial (v0.6982), not yet fixed
+
+- [ ] MonodromyGroup refuses genus 0 (`::genus`): monodromy is defined there; riemann_compute requires g >= 1 for all its users
+- [ ] HomogenizeCurve on a projective curve silently re-homogenises the z = 1 chart (renames z); a message would be clearer
+- [ ] a method head with a conflicting Method option (AlgebraicCurveGenus`RiemannHurwitz[c, Method -> "Plucker"]) ignores it silently
+- [ ] HyperellipticForm on a genus-0 curve says "not hyperelliptic" without naming the genus
+- [ ] KERNEL: `x^3 (x + O[x]^6)` stays unevaluated (SeriesData times a monomial), so Series[f /. y -> puiseux, {x, 0, 8}] gives O[x]^6
+- [ ] KERNEL: KleinInvariantJ does not evaluate on numeric input; PermutationProduct stays unevaluated
+
 # Nested radicals in Integrate (2026-12-01)
 
 - [x] v0.6939 the pseudo-elliptic cascade gate examines the outermost radicals only

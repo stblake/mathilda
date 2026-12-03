@@ -186,7 +186,18 @@ static void test_stress_regressions(void) {
     EQ("Chop[AbelMap[y^2 - x^3 + x, {x, y}, {0, 0}, {2, Sqrt[6]}, WorkingPrecision -> 25][[1]]"
        " - AbelMap[y^2 - x^3 + x, {x, y}, {0, 0}, {2, Sqrt[6]}][[1]], 10^-12]", "0");
     EQ("Length[AbelMap[x^3 y + y^3 + x, {x, y}, {0, 0}, {1, Root[#^3 + # + 1 &, 1]}]]", "3");
+    /* the Riemann matrix is returned exactly symmetric, and SiegelTheta /
+     * SiegelReduce accept it: its transposed entries differed in the last bits
+     * (-0.8090169943749475 vs ...473) and both rejected it with ::notsg */
+    EQ("Module[{w = AlgebraicCurve[y^2 - x^5 + 1, {x, y}][\"RiemannMatrix\"]}, w === Transpose[w]]", "True");
+    EQ("Module[{w = AlgebraicCurve[y^2 - x^5 + 1, {x, y}][\"RiemannMatrix\"]},"
+       " {NumberQ[SiegelTheta[w, {0.1, 0.2}]], Length[SiegelReduce[w]]}]", "{True, 2}");
+    EQ("NumberQ[SiegelTheta[{{1.0 + 1.17557 I, -0.8090169943749475 - 0.587785 I},"
+       " {-0.8090169943749473 - 0.587785 I, 0.309017 + 0.951057 I}}, {0., 0.}]]", "True");
     test_mute_messages();
+    /* a genuinely asymmetric matrix is still rejected */
+    EQ("Check[SiegelTheta[{{1.0 + I, 0.5}, {0.4, 2.0 + I}}, {0., 0.}], failed, SiegelTheta::notsg]", "failed");
+    EQ("Check[SiegelReduce[{{1.0 + I, 0.5}, {0.4, 2.0 + I}}], failed, SiegelReduce::notsg]", "failed");
     EQ("Check[AbelMap[y^2 - x^3 - x^2 + x^5, {x, y}, {0, 0}, {1, 1}], failed, AbelMap::sing]", "failed");
     EQ("Check[SiegelReduce[{{0.3 + 10^-40 I}}], failed, SiegelReduce::prec]", "failed");
     EQ("Check[SiegelTheta[{{1.0 I}}, {0, 0}], failed, SiegelTheta::dims]", "failed");

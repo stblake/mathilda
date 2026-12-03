@@ -213,7 +213,7 @@ def _read_c_string_literal(text, i):
     return "".join(out), i
 
 
-def _parse_concatenated_literals(text, i):
+def _parse_concatenated_literals(text, i, depth=0):
     """From index i (just after the comma), read adjacent C string literals
     separated only by whitespace/comments, until the closing ')'."""
     pieces = []
@@ -230,10 +230,20 @@ def _parse_concatenated_literals(text, i):
         elif text[i:i + 2] == "//":
             end = text.find("\n", i)
             i = len(text) if end == -1 else end + 1
+        elif c == "\\" and text[i + 1:i + 2] == "\n":     # macro line continuation
+            i += 2
         elif c == ")":
             break
         else:
-            break
+            # A string macro spliced into the concatenation, e.g.
+            # ``"... " AC_DOC_CURVE_ARG "..."``: expand a same-file
+            # ``#define NAME "..."`` and keep reading.
+            m = re.compile(r'[A-Za-z_]\w*').match(text, i)
+            d = m and re.search(r'#define\s+' + re.escape(m.group(0)) + r'\b', text)
+            if not d or depth > 4:
+                break
+            pieces.append(_parse_concatenated_literals(text, d.end(), depth + 1))
+            i = m.end()
     return "".join(pieces)
 
 
@@ -253,7 +263,8 @@ def _resolve_docstring_arg(text, i):
         return doc
     ident = re.escape(m.group(1))
     d = re.search(r'#define\s+' + ident + r'\b', text) or \
-        re.search(r'\b' + ident + r'\s*\[\s*\]\s*=', text)
+        re.search(r'\b' + ident + r'\s*\[\s*\]\s*=', text) or \
+        re.search(r'\bchar\s*\*\s*' + ident + r'\s*=', text)
     return _parse_concatenated_literals(text, d.end()) if d else doc
 
 
@@ -268,6 +279,15 @@ DOC_HELPER_DEF_RE = re.compile(r'symtab_set_docstring\s*\(\s*name\s*,\s*doc\s*\)
 DOC_HELPER_CALL_RE = re.compile(
     r'\b\w*reg\s*\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*\w+\s*,')
 
+# The algebraic-curves package (src/alg_curves/) registers each head together
+# with its AlgebraicCurve property: ``ac_register_property("Genus",
+# SYM_AlgebraicCurveGenus, fn, min, max, DOC_GENUS)``. The head is the interned
+# ``SYM_<Name>`` pointer, whose text is <Name>, and the docstring is the last
+# argument. Without this form none of the package's heads had a page.
+AC_PROP_RE = re.compile(
+    r'\bac_register_property\s*\(\s*"[^"]*"\s*,\s*SYM_([A-Za-z0-9]+)\s*,'
+    r'[^;]*?\b\d+\s*,\s*\d+\s*,')       # the fn slot may hold an #ifdef
+
 
 def discover_builtins():
     """Return {name: {"doc": str, "module": "src/xxx.c"}} for public builtins."""
@@ -279,6 +299,7 @@ def discover_builtins():
         calls = list(DOC_CALL_RE.finditer(text))
         if DOC_HELPER_DEF_RE.search(text):
             calls += list(DOC_HELPER_CALL_RE.finditer(text))
+        calls += list(AC_PROP_RE.finditer(text))
         for m in calls:
             raw_name = m.group(1)
             # Internal context-qualified helpers contain a backtick.

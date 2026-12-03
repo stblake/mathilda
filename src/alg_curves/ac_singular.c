@@ -670,7 +670,7 @@ static int require_abs_irred(AcCurve* c, const char* head) {
     int ok = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
     if (q && !ok) {
         char* s = ac_str(c->key->data.function.args[0]);
-        ac_msg(head, "absirr", "%s is not absolutely irreducible; the invariant is defined for each component separately.", s);
+        ac_msg(ac_call_head(head), "absirr", "%s is not absolutely irreducible; the invariant is defined for each component separately.", s);
         free(s);
     }
     if (q) expr_free(q);
