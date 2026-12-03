@@ -225,13 +225,18 @@ static Expr* prop_parametrization(AcCurve* c, Expr* const* r, size_t n) {
         ac_msg(H, "par", "%s", "The second argument must be a symbol for the parameter.");
         return NULL;
     }
-    const Expr* t = r[0];
+    /* the computation runs in a private parameter, renamed to the user's at the
+     * end: a parameter named like a curve variable (t = x) would otherwise be
+     * substituted away by the curve's own rules ({x -> 1, y -> 1} for y^2 = x^3) */
+    const Expr* t_user = r[0];
     slong g = curve_genus(c);
     if (g < 0) return NULL;
     if (g != 0) {
         ac_msg(H, "genus", "The curve has genus %ld; only genus-0 curves have a rational parametrization.", (long)g);
         return NULL;
     }
+    Expr* t_priv = expr_new_symbol("Internal`ACParameter");
+    const Expr* t = t_priv;
     Expr* P = chosen_place(c, r + 1, n - 1, H);
     if (!P) return NULL;
     Expr* L = rr_multiple(c, P, 1, H);
@@ -273,6 +278,8 @@ static Expr* prop_parametrization(AcCurve* c, Expr* const* r, size_t n) {
     }
     if (L) expr_free(L);
     expr_free(P);
+    if (out) out = run("#1 /. #2 -> #3", 3, out, expr_copy(t_priv), expr_copy((Expr*)t_user));
+    expr_free(t_priv);
     if (!out) ac_msg(H, "fail", "%s", "The parametrization could not be completed.");
     return out;
 }
@@ -291,17 +298,26 @@ static Expr* builtin_implicitization(Expr* res) {
         ac_msg(H, "args", "%s", "Expected {X(t), Y(t)}, t, {x, y} with X, Y rational functions of t.");
         return NULL;
     }
+    /* X and Y must be rational functions of t (a Resultant of Sin[t] stays
+     * unevaluated and would otherwise become the "curve") */
     Expr* imp = run("Module[{p = Together[#1[[1]]], q = Together[#1[[2]]], r, fl},"
-                    " r = Resultant[Denominator[p] #3[[1]] - Numerator[p], Denominator[q] #3[[2]] - Numerator[q], #2];"
-                    " fl = Select[FactorList[r][[All, 1]], Function[{z}, !FreeQ[z, #3[[1]]] || !FreeQ[z, #3[[2]]]]];"
-                    " If[Length[fl] == 1, First[fl], $Failed]]",
+                    " If[!AllTrue[{Numerator[p], Denominator[p], Numerator[q], Denominator[q]},"
+                    "    Function[{z}, PolynomialQ[z, #2]]], $Failed,"
+                    "  r = Resultant[Denominator[p] #3[[1]] - Numerator[p], Denominator[q] #3[[2]] - Numerator[q], #2];"
+                    "  fl = Select[FactorList[r][[All, 1]], Function[{z}, !FreeQ[z, #3[[1]]] || !FreeQ[z, #3[[2]]]]];"
+                    "  If[Length[fl] == 1, First[fl], $Failed]]]",
                     3, expr_copy(a[0]), expr_copy(a[1]), expr_copy(a[2]));
     if (!imp || (imp->type == EXPR_SYMBOL && imp->data.symbol.name == SYM_DollarFailed)) {
         if (imp) expr_free(imp);
         ac_msg(H, "fail", "%s", "The implicit equation could not be determined (are X and Y rational functions of t, not both constant?).");
         return NULL;
     }
-    return ac_eval(ac_fn(SYM_AlgebraicCurve, 2, imp, expr_copy(a[2])));
+    /* validated here: an invalid curve (symbolic coefficients, ...) is a message
+     * and an unevaluated call, not an inert AlgebraicCurve[...] that only looks
+     * like an answer */
+    Expr* cur = ac_canonicalize(H, imp, a[2]);
+    expr_free(imp);
+    return cur;
 }
 
 /* ------------------------------------------------------------------ */
@@ -498,6 +514,14 @@ static Expr* prop_weierstrass(AcCurve* c, Expr* const* r, size_t n) {
 /*  j-invariant                                                        */
 /* ------------------------------------------------------------------ */
 
+static int is_rational_expr(const Expr* e) {
+    fmpq_t q;
+    fmpq_init(q);
+    int ok = ac_expr_to_fmpq(e, q);
+    fmpq_clear(q);
+    return ok;
+}
+
 static Expr* prop_jinvariant(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = SYM_JInvariant;
     slong g = curve_genus(c);
@@ -515,6 +539,58 @@ static Expr* prop_jinvariant(AcCurve* c, Expr* const* r, size_t n) {
                    " I1 = 12 a e - 3 b d + cc^2; J1 = 72 a cc e + 9 b cc d - 27 a d^2 - 27 e b^2 - 2 cc^3;"
                    " Together[6912 I1^3/(4 I1^3 - J1^2)]]",
                    3, q, lc, expr_copy((Expr*)c->x));
+    }
+    /* No rational point is needed in two more cases (the curve need not have
+     * one: 3 x^3 + 4 y^3 + 5 = 0, x^2 y^2 - x^2 - y^2 - 3 = 0 have none). */
+    {
+        Expr* f = curve_poly(c);
+        Expr* j = NULL;
+        /* (1) degree 2 in y (or in x): completing the square, w^2 = disc(f), and
+         * the squarefree part of the discriminant is a cubic or quartic s(x)
+         * with the same j (a twist by a constant changes nothing over C): the
+         * classical invariants I, J of the binary quartic */
+        for (int pass = 0; pass < 2 && !j; pass++) {
+            const Expr* u = pass ? c->y : c->x;
+            const Expr* w = pass ? c->x : c->y;
+            Expr* jj = run("If[Exponent[#1, #3] != 2, $Failed,"
+                           " Module[{a, b, cc, d, s, A, B, C, D0, E0, I1, J1},"
+                           "  {cc, b, a} = PadRight[CoefficientList[#1, #3], 3];"
+                           "  d = Expand[b^2 - 4 a cc];"
+                           "  s = Times @@ (Function[{z}, z[[1]]^Mod[z[[2]], 2]] /@ FactorList[d]);"
+                           "  If[!MemberQ[{3, 4}, Exponent[s, #2]], $Failed,"
+                           "   {E0, D0, C, B, A} = PadRight[CoefficientList[s, #2], 5];"
+                           "   I1 = 12 A E0 - 3 B D0 + C^2; J1 = 72 A C E0 + 9 B C D0 - 27 A D0^2 - 27 E0 B^2 - 2 C^3;"
+                           "   Together[6912 I1^3/(4 I1^3 - J1^2)]]]]",
+                           3, expr_copy(f), expr_copy((Expr*)u), expr_copy((Expr*)w));
+            if (jj && !(jj->type == EXPR_SYMBOL && jj->data.symbol.name == SYM_DollarFailed) &&
+                is_rational_expr(jj)) j = jj;
+            else if (jj) expr_free(jj);
+        }
+        /* (2) a plane cubic: the Aronhold invariants S, T, from the Hessian
+         * pencil.  With H = Hess(F), Hess(l F + m H) has l^2 m-coefficient s F
+         * and l m^2-coefficient t F + (-s) H, s and t invariants of degrees 4 and
+         * 6 (the space of degree-2 invariants is 0).  For y^2 z = x^3 + a x z^2 +
+         * b z^3 they are s = -576 a, t = 41472 b, so a = -s/576, b = t/41472 in
+         * j = 1728 4 a^3/(4 a^3 + 27 b^2), and the ratio is projectively
+         * invariant (checked against PARI's ellfromeqn on general cubics). */
+        if (!j && c->degree == 3) {
+            Expr* zs = expr_new_symbol("Internal`ACZ");
+            Expr* jj = run("Module[{F = Expand[#4^3 (#1 /. {#2 -> #2/#4, #3 -> #3/#4})], v = {#2, #3, #4},"
+                           "  Hm, P, K1, K2, s, sol, ta, tb, l, m},"
+                           " Hm = Det[D[F, {v, 2}]]; P = Expand[Det[D[l F + m Hm, {v, 2}]]];"
+                           " K1 = Coefficient[Coefficient[P, l, 2], m, 1]; K2 = Coefficient[Coefficient[P, l, 1], m, 2];"
+                           " s = Together[K1/F];"
+                           " sol = SolveAlways[K2 == ta F + tb Hm, v];"
+                           " If[!NumberQ[s] || sol === {}, $Failed,"
+                           "  Module[{aa = -s/576, bb = (ta /. First[sol])/41472},"
+                           "   If[4 aa^3 + 27 bb^2 == 0, $Failed, Together[1728 4 aa^3/(4 aa^3 + 27 bb^2)]]]]]",
+                           4, expr_copy(f), expr_copy((Expr*)c->x), expr_copy((Expr*)c->y), zs);
+            if (jj && !(jj->type == EXPR_SYMBOL && jj->data.symbol.name == SYM_DollarFailed) &&
+                is_rational_expr(jj)) j = jj;
+            else if (jj) expr_free(jj);
+        }
+        expr_free(f);
+        if (j) return j;
     }
     Expr* us = expr_new_symbol("$ACU");
     Expr* vs = expr_new_symbol("$ACV");
@@ -791,9 +867,15 @@ static const char* DOC_J =
     "AlgebraicCurve object or the two arguments f, {x, y}. For a curve y^2 = q(x) with q of degree 3 or 4 the "
     "classical invariants are used, j = 6912 I^3/(4 I^3 - J^2) with I = 12ae - 3bd + c^2 and "
     "J = 72ace + 9bcd - 27ad^2 - 27eb^2 - 2c^3 for q = a x^4 + b x^3 + c x^2 + d x + e, so no rational point is "
-    "needed; otherwise the curve is brought to v^2 = u^3 + A u + B by WeierstrassForm (option \"Point\" as "
-    "there) and j = 1728 * 4 A^3/(4 A^3 + 27 B^2). Genus other than 1 gives ::genus. Corresponds to Maple's "
-    "algcurves[j_invariant]. The same as c[\"JInvariant\"].";
+    "needed. No rational point is needed either for (i) a curve of degree 2 in y (or in x), a y^2 + b y + c: "
+    "completing the square gives w^2 = b^2 - 4 a c, whose squarefree part is a cubic or quartic with the same j "
+    "(x^2 y^2 - x^2 - y^2 - 3 = 0 has no rational point and j = 2048/3); (ii) a plane cubic: the Aronhold "
+    "invariants s, t of F = z^3 f(x/z, y/z) from the Hessian pencil -- with H = Hess(F), the l^2 m coefficient "
+    "of Hess(l F + m H) is s F and the l m^2 coefficient is t F - s H -- and j = 1728 * 4 a^3/(4 a^3 + 27 b^2) "
+    "with a = -s/576, b = t/41472 (Selmer's 3 x^3 + 4 y^3 + 5 = 0 has no rational point and j = 0). Otherwise "
+    "the curve is brought to v^2 = u^3 + A u + B by WeierstrassForm (option \"Point\" as there) and "
+    "j = 1728 * 4 A^3/(4 A^3 + 27 B^2); without a rational place this gives ::norat. Genus other than 1 gives "
+    "::genus. Corresponds to Maple's algcurves[j_invariant]. The same as c[\"JInvariant\"].";
 
 static const char* DOC_HQ =
     "HyperellipticCurveQ[c] gives True if the plane curve c is hyperelliptic -- of genus g >= 2 with a "

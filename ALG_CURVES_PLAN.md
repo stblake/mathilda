@@ -239,3 +239,51 @@ Curves:
 - Valgrind does not run on Darwin 24. Leak checks use `leaks --atExit` and the
   ledger locally; CI can run the ASan dispatch (`sanitize: true`, filter
   `alg_curves`).
+- Branch points closer than about 10⁻¹⁰ relative to their size (a near-node,
+  (x − 1)(x − 1 − 10⁻¹²)(x + 1)) defeat the double-precision continuation
+  (`::path`); it needs a multiprecision continuation fallback.
+- `WeierstrassForm` (the birational map) still needs a rational place; only
+  `JInvariant` is point-free (y-degree 2 and plane cubics).
+- A pre-existing kernel leak on the `Root` numerics path (8 blocks, 320 bytes)
+  appears only after one particular sequence of three `AlgebraicCurveIntersections`
+  calls; `tasks/todo.md` has the reproducer and what is known.
+
+## 6. Stress test against AXIOM, FriCAS and PARI (benchmark 268, 2026-12-03)
+
+`benchmarks/268-alg-curves-shootout/` holds 180 curves and pairs in families:
+smooth, hyperelliptic, superelliptic, singular, Newton polygon, classic,
+genus 1 and intersections. Each answer is checked against:
+
+- FriCAS's `AlgebraicFunctionField` (genus, integral basis);
+- AXIOM's `PAFF` blow-up desingularisation (genus, singular points, l(kP),
+  intersection divisors);
+- PARI as a referee:
+  - module equality of integral bases;
+  - `ellfromeqn` j;
+  - `ellj(τ)`;
+  - the period lattice;
+  - `ellpointtoz` Abel maps;
+  - `genus2igusa` against theta-constant invariants of Ω;
+  - resultant multiplicities;
+  - local monodromy by root tracking.
+
+There are also 198 fuzz inputs. `REPORT.md` there has the final table.
+
+What it found and fixed (all with regression tests):
+
+| finding | fix |
+|---|---|
+| genus of y² = x²³ + 1: 33 s (~n⁸); y² = x¹⁰¹ + 1, y⁵⁰ = x⁴⁹ + 1, superelliptic curves: > 60 s | `irr_absolute_multivariate` (absolute irreducibility, run by every genus route) factored over a degree-n field; now every variable and the least field are tried, and a smooth or unibranch rational point certifies (a rational point on a non-absolutely-irreducible curve lies on all conjugate components): 59 ms |
+| `MonodromyGroup` failed ("could not be traced") on 39 of 128 curves | the loop around b started at the nearest Voronoi vertex, which need not lie on b's cell; now the nearest vertex on a face winding once around b. MonodromyGroup no longer computes periods |
+| periods, Riemann matrices and Abel maps at `WorkingPrecision -> 30` did not converge on ordinary genus-1 curves; the Trott quartic's monodromy failed in quadrature | edges cut into pieces no longer than their distance to the nearest branch point (geometric Gauss–Legendre convergence), relative stopping test |
+| `WorkingPrecision -> 30` gave Precision 25 | the width carries the kernel's 16 guard bits (`numeric_digits_to_bits`) |
+| a branch point at 10⁸ next to a cluster at 0: `::path` | the Delaunay emptiness test missed a site 10⁻⁸ inside a circle of radius 5·10⁷; incircle determinant translated to the tested point, vertex merging relative to the circumradius |
+| intersections of two nonics: 19 s | one point above a root of Res_y of multiplicity m has I_P = m (no branch expansion) when (0:1:0) is not common: 0.9 s |
+| l(60P) on an elliptic curve: 7.5 s | one incremental exact echelon basis instead of a full rref per candidate: 0.1 s |
+| `AbelMap` refused valid points: (5, 5) on 11a1 (the nearest vertex lay behind a branch point), and every point over a branch point (2-torsion points, the Klein quartic's (0, 0)) | the leg tries vertices nearest first until the sheets continue; over a branch point the part near it is integrated in the local parameter x = b + (x_m − b)s^e; a singular endpoint gives `::sing`. All 21 corpus Abel maps agree with PARI's `ellpointtoz` |
+| `AlgebraicCurveParametrization[y^2 - x^3, {x, y}, x]` gave {x → 1, y → 1} | private parameter, renamed at the end |
+| implicitization of a non-rational X(t) returned `AlgebraicCurve[Resultant[...]]` | rationality check; the result is validated |
+| `SiegelReduce[{{0.3 + 10^-40 I}}]` returned 77824. (not reduced, Im lost) | image checked to be in Siegel space and reduced, else `::prec` |
+| `JInvariant` needed a rational point for cubics and biquadratics (PARI's `ellfromeqn` does not) | discriminant model for y-degree 2; Aronhold invariants from the Hessian pencil for plane cubics |
+| silent or misleading messages (`WeierstrassForm[f, {x, y}]` "called with 1 argument", `Extension ->` reported as an argument count, "one of {}", malformed `SiegelTheta`) | `::argt` counts the call as written; `::extn`, `::optx`, `::curve`, `::dims`, `::prec` |
+| rounding noise printed (3·10⁻²¹⁰ I in a sheet, 10⁻¹⁹ entries in period matrices) | components below 2^−(¾ of the working bits) of the scale are 0 |

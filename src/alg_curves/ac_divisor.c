@@ -36,6 +36,7 @@
 #include <string.h>
 
 #include <flint/fmpz_mpoly.h>
+#include <flint/fmpq_vec.h>
 
 #include "attr.h"
 #include "common.h"
@@ -450,61 +451,89 @@ static slong mono_index(slong i, slong j) {
     return t * (t + 1) / 2 + j;
 }
 
-static slong qmat_rank(const fmpq_mat_t W) {
-    fmpq_mat_t T;
-    fmpq_mat_init(T, fmpq_mat_nrows(W), fmpq_mat_ncols(W));
-    fmpq_mat_set(T, W);
-    slong r = fmpq_mat_rref(T, T);
-    fmpq_mat_clear(T);
-    return r;
+/* An exact semi-echelon basis over Q, grown one vector at a time: row r has a
+ * pivot column piv[r] with entry 1, and every row added after it is 0 there,
+ * so a vector reduced against the rows in insertion order is 0 exactly when it
+ * lies in their span. */
+typedef struct {
+    slong   n, len, cap;
+    fmpq**  rows;
+    slong*  piv;
+} QEchelon;
+
+static void qe_init(QEchelon* E, slong n) {
+    E->n = n; E->len = 0; E->cap = 0; E->rows = NULL; E->piv = NULL;
 }
 
-/* Columns of N not in span(F-multiples + earlier picks): returned as indices. */
+static void qe_clear(QEchelon* E) {
+    for (slong r = 0; r < E->len; r++) _fmpq_vec_clear(E->rows[r], E->n);
+    free(E->rows);
+    free(E->piv);
+}
+
+/* Reduce v (length n, modified) and add it if independent; 1 if added. */
+static int qe_add(QEchelon* E, fmpq* v) {
+    fmpq_t c;
+    fmpq_init(c);
+    for (slong r = 0; r < E->len; r++) {
+        const fmpq* vp = v + E->piv[r];
+        if (fmpq_is_zero(vp)) continue;
+        fmpq_set(c, vp);
+        for (slong j = 0; j < E->n; j++)
+            if (!fmpq_is_zero(E->rows[r] + j)) fmpq_submul(v + j, c, E->rows[r] + j);
+    }
+    slong p = -1;
+    for (slong j = 0; j < E->n && p < 0; j++) if (!fmpq_is_zero(v + j)) p = j;
+    if (p >= 0) {
+        fmpq_inv(c, v + p);
+        if (E->len == E->cap) {
+            E->cap = E->cap ? 2 * E->cap : 16;
+            E->rows = realloc(E->rows, (size_t)E->cap * sizeof(fmpq*));
+            E->piv = realloc(E->piv, (size_t)E->cap * sizeof(slong));
+        }
+        fmpq* row = _fmpq_vec_init(E->n);
+        for (slong j = 0; j < E->n; j++) if (!fmpq_is_zero(v + j)) fmpq_mul(row + j, v + j, c);
+        E->rows[E->len] = row;
+        E->piv[E->len] = p;
+        E->len++;
+    }
+    fmpq_clear(c);
+    return p >= 0;
+}
+
+/* Columns of N not in span(F-multiples + earlier picks): returned as indices.
+ * One incremental exact elimination: each candidate is reduced against the rows
+ * kept so far (a full rref per candidate made l(kP) on an elliptic curve cost
+ * 0.7 s at k = 40 and 10 s at k = 60). */
 static slong quotient_columns(slong* pick, const fmpq_mat_t N, slong k, const ac_bpoly_t f,
                               slong m, slong nm) {
     slong d = ac_bpoly_total_degree(f);
-    slong nf = m >= d ? (m - d + 1) * (m - d + 2) / 2 : 0;
-    fmpq_mat_t S;
-    fmpq_mat_init(S, nf + k, nm);
-    slong row = 0;
+    QEchelon E;
+    qe_init(&E, nm);
+    fmpq* v = _fmpq_vec_init(nm);
     /* f x^a y^b, a + b <= m - d */
+    fmpz_t c;
+    fmpz_init(c);
     for (slong t = 0; t <= m - d; t++)
         for (slong b = 0; b <= t; b++) {
             slong a = t - b;
-            fmpz_t c;
-            fmpz_init(c);
+            for (slong j = 0; j < nm; j++) fmpq_zero(v + j);
             for (slong j = 0; j < f->len; j++)
                 for (slong i = 0; i <= fmpz_poly_degree(f->c + j); i++) {
                     fmpz_poly_get_coeff_fmpz(c, f->c + j, i);
                     if (fmpz_is_zero(c)) continue;
-                    fmpq_set_fmpz(fmpq_mat_entry(S, row, mono_index(i + a, j + b)), c);
+                    fmpq_set_fmpz(v + mono_index(i + a, j + b), c);
                 }
-            fmpz_clear(c);
-            row++;
+            qe_add(&E, v);
         }
-    slong rank = 0;
-    if (row > 0) {
-        fmpq_mat_t W;
-        fmpq_mat_window_init(W, S, 0, 0, row, nm);
-        rank = qmat_rank(W);
-        fmpq_mat_window_clear(W);
-    }
+    fmpz_clear(c);
     slong np = 0;
     for (slong col = 0; col < k; col++) {
-        for (slong j = 0; j < nm; j++) fmpq_set(fmpq_mat_entry(S, row, j), fmpq_mat_entry(N, j, col));
-        fmpq_mat_t W;
-        fmpq_mat_window_init(W, S, 0, 0, row + 1, nm);
-        slong r2 = qmat_rank(W);
-        fmpq_mat_window_clear(W);
-        if (r2 > rank) {
-            rank = r2;
-            pick[np++] = col;
-            row++;
-        } else {
-            for (slong j = 0; j < nm; j++) fmpq_zero(fmpq_mat_entry(S, row, j));
-        }
+        for (slong j = 0; j < nm; j++) fmpq_set(v + j, fmpq_mat_entry(N, j, col));
+        if (qe_add(&E, v)) pick[np++] = col;
     }
-    fmpq_mat_clear(S);
+    _fmpq_vec_clear(v, nm);
+    qe_clear(&E);
     return np;
 }
 

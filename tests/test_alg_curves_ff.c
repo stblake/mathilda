@@ -147,6 +147,9 @@ static void test_leaks(void) {
     assert_eval_leak_free("CurveDivisor[AlgebraicCurve[y^2 - x^3 - x, {x, y}], <|{0, 0} -> 1|>] + "
                           "CurveDivisor[AlgebraicCurve[y^2 - x^3 - x, {x, y}], <|{0, 1, 0} -> 2|>]");
     assert_eval_leak_free("RiemannRochBasis[y^2 - x^5 - 1, {x, y}, <|{0, 1, 0} -> 5|>]");
+    /* benchmark 268: the resultant shortcut, the incremental echelon */
+    assert_eval_leak_free("AlgebraicCurveIntersections[AlgebraicCurve[x^4 + y^4 - 1, {x, y}], x^4 - y^4 - x y]");
+    assert_eval_leak_free("RiemannRochBasis[y^2 - x^3 - x, {x, y}, <|{0, 1, 0} -> 12|>]");
     if (getenv("AC_LEAK_PROBE")) {
         const char* in = getenv("AC_LEAK_PROBE");
         for (int r = 8; r <= 256; r *= 2)
@@ -167,6 +170,18 @@ static void test_leaks(void) {
     ac_cache_clear();
 }
 
+/* Benchmark 268 regressions: the resultant shortcut for simple fibres (two
+ * general nonics, 81 points: 19 s before, under a second now), certified by Bezout. */
+static void test_stress_regressions(void) {
+    EQ("Total[#[\"Multiplicity\"] & /@ TimeConstrained["
+       "AlgebraicCurveIntersections[AlgebraicCurve[x^9 + y^9 - 1, {x, y}], x^9 - y^9 - x y - 1], 30, {}]]", "81");
+    /* higher multiplicities still go through the branches */
+    EQ("Sort[#[\"Multiplicity\"] & /@ AlgebraicCurveIntersections[AlgebraicCurve[y^2 - x^3, {x, y}], x^2 - y^3]]",
+       "{1, 1, 1, 1, 1, 4}");
+    EQ("Sort[#[\"Multiplicity\"] & /@ AlgebraicCurveIntersections[AlgebraicCurve[y - x^2, {x, y}], y - x^2 - x^5]]",
+       "{5, 5}");              /* (0:1:0) is common: the branch route */
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -176,6 +191,7 @@ int main(void) {
     TEST(test_intersections);
     TEST(test_divisors);
     TEST(test_riemann_roch);
+    TEST(test_stress_regressions);
     TEST(test_docs);
     TEST(test_leaks);
 #endif

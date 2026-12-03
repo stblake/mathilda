@@ -171,6 +171,20 @@ static void test_irrpoly_extension_all(void) {
     /* Multivariate -- absolutely irreducible per spec. */
     run_test("IrreduciblePolynomialQ[x^2 + 2 x y - 7, Extension -> All]", "True");
     run_test("IrreduciblePolynomialQ[x^7 + 12 x y - 11, Extension -> All]", "True");
+    /* Certified by a rational point with one branch (smooth, or a single
+     * Newton-diagram segment (0, m) -- (k, 0) with gcd(k, m) = 1), or by Factor
+     * over the least-degree field among specialisations in every variable. */
+    run_test("IrreduciblePolynomialQ[y^2 - x^3, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[y^2 - x^2 - x^3, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[y^2 - x^101 - 1, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[y^7 - (x - 5)^4 (x - 2)^3 (x + 3)^4, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[x^4 + y^4 + 1, Extension -> All]", "True");
+    /* absolutely reducible, irreducible over Q: a branch point of two branches
+     * (k = m) must not certify */
+    run_test("IrreduciblePolynomialQ[x^2 - 2 y^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[x^2 + x y + y^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[y^4 - 2 x^4, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[(y^2 - x^3)^2 - 2 x^6, Extension -> All]", "False");
 }
 
 /* Non-polynomial expressions: False per Mathematica. */

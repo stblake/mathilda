@@ -88,9 +88,16 @@ static int ix_gen_branch(void* ud, const AcBranchData* b) {
 }
 
 /* With gen == NULL: collect intersection points and multiplicities into O.
- * With gen: hand every branch of f at every common point to gen->fn. */
+ * With gen: hand every branch of f at every common point to gen->fn.
+ * mres > 0 (affine chart, (0:1:0) not common to f and g): p occurs to the power
+ * mres in Res_y(f, g), and ord_{x0} Res_y = sum of I_P over the affine common
+ * points on the line x = x0 (Fulton, Sec. 3.3, Prop. 2 with the projection
+ * centre (0:1:0) off F n G).  When gcd(f(x0, y), g(x0, y)) is linear there is
+ * one such point, so I_P = mres with no branch expansion -- for two general
+ * nonics 81 points over fields of degree up to 81 took 19 s in Puiseux series
+ * arithmetic over Q(x0, y0). */
 static int ix_fibre_ex(IxOut* O, IxGen* gen, const ac_bpoly_t f, const ac_bpoly_t g,
-                       const fmpz_poly_t p, int chart, int only_zero, slong prec) {
+                       const fmpz_poly_t p, int chart, int only_zero, slong prec, slong mres) {
     fmpq_poly_t mq;
     fmpq_poly_init(mq);
     fmpq_poly_set_fmpz_poly(mq, p);
@@ -142,7 +149,8 @@ static int ix_fibre_ex(IxOut* O, IxGen* gen, const ac_bpoly_t f, const ac_bpoly_
             ok = ac_branches_at_point(f, K1, a1, y0, NULL, 0, prec, 0, ix_gen_branch, gen);
         } else if (ok && (!only_zero || gr_is_zero(y0, K1->K) == T_TRUE)) {
             IxCtx C = { g, 0, 1 };
-            ok = ac_branches_at_point(f, K1, a1, y0, NULL, 0, prec, 0, ix_branch, &C);
+            if (mres > 0 && fac.num == 1 && r->length == 2) C.mult = mres;
+            else ok = ac_branches_at_point(f, K1, a1, y0, NULL, 0, prec, 0, ix_branch, &C);
             if (ok) {
                 Expr* pts = ac_class_coordinates(chart, p, r, K0);
                 if (!pts) ok = 0;
@@ -177,8 +185,8 @@ static int ix_fibre_ex(IxOut* O, IxGen* gen, const ac_bpoly_t f, const ac_bpoly_
 }
 
 static int ix_fibre(IxOut* O, const ac_bpoly_t f, const ac_bpoly_t g, const fmpz_poly_t p,
-                    int chart, int only_zero, slong prec) {
-    return ix_fibre_ex(O, NULL, f, g, p, chart, only_zero, prec);
+                    int chart, int only_zero, slong prec, slong mres) {
+    return ix_fibre_ex(O, NULL, f, g, p, chart, only_zero, prec, mres);
 }
 
 int ac_common_branches(const ac_bpoly_t f, const ac_bpoly_t g, slong gdeg, slong prec,
@@ -193,7 +201,7 @@ int ac_common_branches(const ac_bpoly_t f, const ac_bpoly_t g, slong gdeg, slong
         fmpz_poly_factor_init(fac);
         fmpz_poly_factor(fac, R);
         for (slong i = 0; ok && i < fac->num; i++)
-            ok = ix_fibre_ex(NULL, &G, f, g, fac->p + i, AC_CHART_AFFINE, 0, prec);
+            ok = ix_fibre_ex(NULL, &G, f, g, fac->p + i, AC_CHART_AFFINE, 0, prec, 0);
         fmpz_poly_factor_clear(fac);
     } else if (ok && fmpz_poly_is_zero(R)) {
         ok = 0;
@@ -207,8 +215,8 @@ int ac_common_branches(const ac_bpoly_t f, const ac_bpoly_t g, slong gdeg, slong
         fmpz_poly_t pz;
         fmpz_poly_init(pz);
         fmpz_poly_set_coeff_si(pz, 1, 1);
-        if (fY->len >= 2) ok = ix_fibre_ex(NULL, &G, fY, gY, pz, AC_CHART_INF_Y1, 0, prec);
-        if (ok && fX->len >= 2) ok = ix_fibre_ex(NULL, &G, fX, gX, pz, AC_CHART_INF_X1, 1, prec);
+        if (fY->len >= 2) ok = ix_fibre_ex(NULL, &G, fY, gY, pz, AC_CHART_INF_Y1, 0, prec, 0);
+        if (ok && fX->len >= 2) ok = ix_fibre_ex(NULL, &G, fX, gX, pz, AC_CHART_INF_X1, 1, prec, 0);
         fmpz_poly_clear(pz);
         ac_bpoly_clear(fY); ac_bpoly_clear(fX); ac_bpoly_clear(gY); ac_bpoly_clear(gX);
     }
@@ -245,8 +253,10 @@ static Expr* intersections(const ac_bpoly_t f, const ac_bpoly_t g, const char* H
         fmpz_poly_factor_t fac;
         fmpz_poly_factor_init(fac);
         fmpz_poly_factor(fac, R);
+        /* (0:1:0) lies on a curve iff its y-degree is below its total degree */
+        int vert_free = (f->len - 1 == d1) || (g->len - 1 == d2);
         for (slong i = 0; ok && i < fac->num; i++)
-            ok = ix_fibre(&O, f, g, fac->p + i, AC_CHART_AFFINE, 0, prec);
+            ok = ix_fibre(&O, f, g, fac->p + i, AC_CHART_AFFINE, 0, prec, vert_free ? (slong)fac->exp[i] : 0);
         fmpz_poly_factor_clear(fac);
     } else if (ok && fmpz_poly_is_zero(R)) {
         ok = 0;
@@ -260,8 +270,8 @@ static Expr* intersections(const ac_bpoly_t f, const ac_bpoly_t g, const char* H
         fmpz_poly_t pz;
         fmpz_poly_init(pz);
         fmpz_poly_set_coeff_si(pz, 1, 1);
-        if (fY->len >= 2 && gY->len >= 2) ok = ix_fibre(&O, fY, gY, pz, AC_CHART_INF_Y1, 0, prec);
-        if (ok && fX->len >= 2 && gX->len >= 2) ok = ix_fibre(&O, fX, gX, pz, AC_CHART_INF_X1, 1, prec);
+        if (fY->len >= 2 && gY->len >= 2) ok = ix_fibre(&O, fY, gY, pz, AC_CHART_INF_Y1, 0, prec, 0);
+        if (ok && fX->len >= 2 && gX->len >= 2) ok = ix_fibre(&O, fX, gX, pz, AC_CHART_INF_X1, 1, prec, 0);
         fmpz_poly_clear(pz);
         ac_bpoly_clear(fY); ac_bpoly_clear(fX); ac_bpoly_clear(gY); ac_bpoly_clear(gX);
     }

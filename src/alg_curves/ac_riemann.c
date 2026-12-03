@@ -247,6 +247,27 @@ static int circumcentre(cd a, cd b, cd c, cd* o, double* r2) {
     return 1;
 }
 
+/* Is d strictly inside the circle through a, b, c?  The incircle determinant,
+ * with every row translated to d (so its entries are differences of nearby
+ * values, not squares of large ones), signed by the orientation of a, b, c,
+ * against a forward error bound.  The test "|d - o|^2 < r^2 (1 - 1e-12)" on the
+ * circumcentre o cannot see a site 10^-8 inside a circle of radius 5 10^7 (the
+ * cluster {0, I, -I} next to a branch point at 10^8): that relative gap of
+ * 2 10^-16 is below its tolerance, a non-Delaunay triangle was kept, and a
+ * Voronoi "edge" ran through the branch point 0. */
+static int in_circle(cd a, cd b, cd c, cd d) {
+    double adx = a.re - d.re, ady = a.im - d.im;
+    double bdx = b.re - d.re, bdy = b.im - d.im;
+    double cdx = c.re - d.re, cdy = c.im - d.im;
+    double al = adx * adx + ady * ady, bl = bdx * bdx + bdy * bdy, cl = cdx * cdx + cdy * cdy;
+    double det = al * (bdx * cdy - cdx * bdy) + bl * (cdx * ady - adx * cdy) + cl * (adx * bdy - bdx * ady);
+    double perm = al * (fabs(bdx * cdy) + fabs(cdx * bdy)) + bl * (fabs(cdx * ady) + fabs(adx * cdy)) +
+                  cl * (fabs(adx * bdy) + fabs(bdx * ady));
+    double orient = (b.re - a.re) * (c.im - a.im) - (b.im - a.im) * (c.re - a.re);
+    if (orient < 0) det = -det;
+    return det > 1e-14 * perm;
+}
+
 /* Voronoi diagram of the sites via brute-force Delaunay triangles. */
 static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, double Rmax) {
     memset(G, 0, sizeof *G);
@@ -257,6 +278,7 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
     slong cap = 64, nt = 0;
     slong (*tri)[3] = malloc((size_t)cap * sizeof *tri);
     cd* cc = malloc((size_t)cap * sizeof(cd));
+    double* rr = malloc((size_t)cap * sizeof(double));
     for (slong i = 0; i < ns; i++)
         for (slong j = i + 1; j < ns; j++)
             for (slong k = j + 1; k < ns; k++) {
@@ -266,9 +288,7 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
                 int empty = 1;
                 for (slong m = 0; m < ns && empty; m++) {
                     if (m == i || m == j || m == k) continue;
-                    double d2 = (sites[m].re - o.re) * (sites[m].re - o.re) +
-                                (sites[m].im - o.im) * (sites[m].im - o.im);
-                    if (d2 < r2 * (1 - 1e-12)) empty = 0;
+                    if (in_circle(sites[i], sites[j], sites[k], sites[m])) empty = 0;
                 }
                 if (!empty) continue;
                 /* a thin triangle on the hull: its Voronoi vertex lies far outside
@@ -278,24 +298,29 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
                     cap *= 2;
                     tri = realloc(tri, (size_t)cap * sizeof *tri);
                     cc = realloc(cc, (size_t)cap * sizeof(cd));
+                    rr = realloc(rr, (size_t)cap * sizeof(double));
                 }
                 tri[nt][0] = i; tri[nt][1] = j; tri[nt][2] = k;
                 cc[nt] = o;
+                rr[nt] = sqrt(r2);
                 nt++;
             }
-    /* merge coincident circumcentres (cocircular sites) */
+    /* merge coincident circumcentres (cocircular sites: the same empty circle).
+     * The tolerance is relative to the circle, not to the whole configuration:
+     * with a branch point at 10^8 and three near 0, a global 10^-9 * 10^8 merged
+     * the distinct vertices of the small cluster and broke the graph. */
     slong* id = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(slong));
+    double* vr = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(double));
     G->v = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(cd));
     G->nv = 0;
-    double scale = 1;
-    for (slong i = 0; i < ns; i++) scale = fmax(scale, cabs2(sites[i]));
     for (slong t = 0; t < nt; t++) {
         slong f = -1;
         for (slong u = 0; u < G->nv && f < 0; u++)
-            if (cabs2(csub(G->v[u], cc[t])) < 1e-9 * scale) f = u;
-        if (f < 0) { f = G->nv++; G->v[f] = cc[t]; }
+            if (cabs2(csub(G->v[u], cc[t])) < 1e-9 * fmax(vr[u], rr[t])) f = u;
+        if (f < 0) { f = G->nv++; G->v[f] = cc[t]; vr[f] = rr[t]; }
         id[t] = f;
     }
+    free(vr);
     /* edges: two triangles sharing two sites (a Delaunay edge) */
     slong ecap = 64;
     G->eu = malloc((size_t)ecap * sizeof(slong));
@@ -324,6 +349,7 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
     free(id);
     free(tri);
     free(cc);
+    free(rr);
     return G->nv >= 3 && G->ne >= 3;
 }
 
@@ -735,10 +761,12 @@ static const GLRule* gl_rule(slong N, slong prec) {
     return r;
 }
 
-/* Integrals of the g differentials along edge (x0 -> x1) on the sheet whose
- * value at x0 is y0 (doubles); res[j] += integral.  1 on success. */
-static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd* yfib, slong sheet,
-                          acb_ptr res) {
+/* Integrals of the g differentials along one piece (x0 -> x1) of an edge, on
+ * the sheet whose value at x0 is yfib[sheet] (doubles); res[j] += integral.
+ * The piece is short against its distance to the branch points (see
+ * edge_integrals), so Gauss-Legendre converges geometrically.  1 on success. */
+static int edge_piece(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd* yfib, slong sheet,
+                      acb_ptr res) {
     cd y0 = yfib[sheet];
     if (C->prec <= 53 && C->dP) {
         /* machine precision: all in doubles (the continued sheet values are
@@ -799,7 +827,7 @@ static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const
     slong g = C->g;
     acb_ptr prev = _acb_vec_init(g), cur = _acb_vec_init(g);
     int ok = 0;
-    for (slong N = 12; N <= 768; N *= 2) {
+    for (slong N = 12; N <= 1536; N *= 2) {
         _acb_vec_zero(cur, g);
         /* nodes on (0, 1) in increasing order, continued from y0 */
         cd yc = y0;
@@ -893,7 +921,16 @@ static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const
                 arb_t a;
                 arb_init(a);
                 acb_abs(a, d, prec);
-                if (arf_cmpabs_2exp_si(arb_midref(a), -C->prec - 4) > 0) agree = 0;
+                /* relative to the integral (an absolute 2^-prec test never passes
+                 * for a large one, and is vacuous for a tiny one) */
+                arb_t m;
+                arb_init(m);
+                acb_abs(m, cur + j, prec);
+                arb_get_mid_arb(m, m);
+                if (arf_cmpabs_2exp_si(arb_midref(m), 0) < 0) arb_one(m);
+                arb_mul_2exp_si(m, m, -C->prec - 4);
+                if (arf_cmpabs(arb_midref(a), arb_midref(m)) > 0) agree = 0;
+                arb_clear(m);
                 arb_clear(a);
                 acb_clear(d);
             }
@@ -904,6 +941,58 @@ static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const
     if (ok) _acb_vec_add(res, res, cur, g, prec);
     _acb_vec_clear(prev, g);
     _acb_vec_clear(cur, g);
+    return ok;
+}
+
+/* Distance from the segment [a, b] to the point p. */
+static double seg_dist(cd a, cd b, cd p) {
+    cd ab = csub(b, a), ap = csub(p, a);
+    double l2 = ab.re * ab.re + ab.im * ab.im;
+    double t = l2 > 0 ? (ap.re * ab.re + ap.im * ab.im) / l2 : 0;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    return cabs2(csub(p, cadd(a, cscale(ab, t))));
+}
+
+/* Split [a, b] (in place, appending the interior break points in order) until
+ * every piece is no longer than its distance to the nearest branch point: the
+ * Bernstein ellipse of a piece then reaches rho >= 2 + sqrt(5), and N nodes give
+ * about 2.1 N bits whatever the edge.  A Voronoi edge can pass close to a branch
+ * point it does not separate (a thin cell); one rule over the whole edge then
+ * needs thousands of nodes at 30 digits and gave up ("did not converge"). */
+static void split_piece(const VGraph* G, cd a, cd b, int depth, cd* pts, slong* np, slong cap) {
+    double d = 1e300;
+    for (slong k = 0; k < G->nb; k++) d = fmin(d, seg_dist(a, b, G->b[k]));
+    if (depth < 24 && *np + 2 < cap && cabs2(csub(b, a)) > d) {
+        cd m = cscale(cadd(a, b), 0.5);
+        split_piece(G, a, m, depth + 1, pts, np, cap);
+        pts[(*np)++] = m;
+        split_piece(G, m, b, depth + 1, pts, np, cap);
+    }
+}
+
+/* Integrals of the differentials along edge (x0 -> x1) on the sheet whose
+ * value at x0 is yfib[sheet]; res[j] += integral.  The edge is cut into pieces
+ * (split_piece); the fibre is continued from piece to piece, keeping the sheet
+ * order, so the sheet index names the same branch throughout.  1 on success. */
+static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd* yfib, slong sheet,
+                          acb_ptr res) {
+    enum { CAP = 4096 };
+    cd* pts = malloc((size_t)CAP * sizeof(cd));
+    slong np = 0;
+    pts[np++] = x0;
+    split_piece(&S->G, x0, x1, 0, pts, &np, CAP - 1);
+    pts[np++] = x1;
+    slong n = S->n;
+    cd* yv = malloc((size_t)n * sizeof(cd));
+    memcpy(yv, yfib, (size_t)n * sizeof(cd));
+    int ok = 1;
+    for (slong k = 0; k + 1 < np && ok; k++) {
+        ok = edge_piece(S, C, pts[k], pts[k + 1], yv, sheet, res);
+        if (ok && k + 2 < np) ok = continue_segment(&S->D, pts[k], pts[k + 1], yv);
+    }
+    free(yv);
+    free(pts);
     return ok;
 }
 
@@ -1001,6 +1090,7 @@ static int walk_integrals(const Surface* S, const PerCtx* C, EdgeMemo* M, const 
 typedef struct {
     slong   g;
     slong   prec;
+    int     have_periods;  /* 0: only the surface (MonodromyGroup)          */
     acb_mat_t A, B, Omega;
     Surface S;
     Walk*   cyc;
@@ -1021,10 +1111,12 @@ static void riemann_free(void* p) {
     free(R);
 }
 
-static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H) {
-    /* cached? (ext[0]) */
+static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H, int need_periods) {
+    /* cached? (ext[0]).  The surface does not depend on the precision (it is
+     * built in doubles); the periods do. */
     RiemannData* R = c->ext[0];
-    if (R && R->prec >= prec) return R;
+    if (R && !need_periods) return R;
+    if (R && R->have_periods && R->prec >= prec) return R;
     Expr* ge = ac_apply_property(c, "Genus");
     slong g = (ge && ge->type == EXPR_INTEGER) ? (slong)ge->data.integer : -1;
     if (ge) expr_free(ge);
@@ -1041,6 +1133,13 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H) {
     fmpz_mat_init(R->T, 1, 1);
     int ok = surface_build(&R->S, c->f);
     if (!ok) ac_msg(H, "path", "%s", "The analytic continuation along the Voronoi paths failed.");
+    if (ok && !need_periods) {
+        /* the monodromy needs the lifted graph only */
+        if (c->ext[0]) riemann_free(c->ext[0]);
+        c->ext[0] = R;
+        c->ext_free[0] = riemann_free;
+        return R;
+    }
     if (ok) {
         R->ncyc = fundamental_cycles(&R->S, &R->cyc);
         fmpz_mat_t K;
@@ -1145,6 +1244,7 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H) {
         riemann_free(R);
         return NULL;
     }
+    R->have_periods = 1;
     if (c->ext[0]) riemann_free(c->ext[0]);
     c->ext[0] = R;
     c->ext_free[0] = riemann_free;
@@ -1165,7 +1265,7 @@ static Expr* prop_period_matrix(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = SYM_PeriodMatrix;
     slong prec = prop_prec(r, n, H);
     if (prec < 0) return NULL;
-    RiemannData* R = riemann_compute(c, prec, H);
+    RiemannData* R = riemann_compute(c, prec, H, 1);
     if (!R) return NULL;
     slong g = R->g;
     acb_mat_t AB;
@@ -1175,6 +1275,7 @@ static Expr* prop_period_matrix(AcCurve* c, Expr* const* r, size_t n) {
             acb_set(acb_mat_entry(AB, i, j), acb_mat_entry(R->A, i, j));
             acb_set(acb_mat_entry(AB, i, g + j), acb_mat_entry(R->B, i, j));
         }
+    ac_acb_mat_trim(AB, prec, 0);
     Expr* out = ac_acb_mat_to_expr(AB, prec);
     acb_mat_clear(AB);
     return out;
@@ -1184,17 +1285,39 @@ static Expr* prop_riemann_matrix(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = SYM_PeriodMatrix;
     slong prec = prop_prec(r, n, H);
     if (prec < 0) return NULL;
-    RiemannData* R = riemann_compute(c, prec, H);
+    RiemannData* R = riemann_compute(c, prec, H, 1);
     if (!R) return NULL;
-    return ac_acb_mat_to_expr(R->Omega, prec);
+    acb_mat_t W;
+    acb_mat_init(W, R->g, R->g);
+    acb_mat_set(W, R->Omega);
+    ac_acb_mat_trim(W, prec, 0);
+    Expr* out = ac_acb_mat_to_expr(W, prec);
+    acb_mat_clear(W);
+    return out;
+}
+
+/* A double complex as an Expr, with a component below 10^-13 of the scale
+ * (max of |z| and the given scale) set to 0: the noise of a Newton-polished
+ * root or a circumcentre (3e-210 I on a real sheet, -4e-17 for a vertex at 0). */
+static Expr* cd_expr(cd z, double scale) {
+    double s = fmax(scale, cabs2(z));
+    double re = fabs(z.re) < 1e-13 * s ? 0.0 : z.re;
+    double im = fabs(z.im) < 1e-13 * s ? 0.0 : z.im;
+    return ac_eval(ac_fn(SYM_Complex, 2, expr_new_real(re), expr_new_real(im)));
+}
+
+/* The size of the branch-point configuration (at least 1). */
+static double graph_scale(const VGraph* G) {
+    double s = 1;
+    for (slong k = 0; k < G->nb; k++) s = fmax(s, cabs2(G->b[k]));
+    return s;
 }
 
 static Expr* walk_expr(const Surface* S, const Walk* w) {
     Expr** it = malloc((size_t)(w->len + 1) * sizeof(Expr*));
     for (slong i = 0; i <= w->len; i++) {
         slong k = i % w->len;
-        cd x = S->G.v[w->vs[k]];
-        Expr* xe = ac_eval(ac_fn(SYM_Complex, 2, expr_new_real(x.re), expr_new_real(x.im)));
+        Expr* xe = cd_expr(S->G.v[w->vs[k]], graph_scale(&S->G));
         it[i] = ac_list((Expr*[]){ xe, expr_new_integer(w->ss[k] + 1) }, 2);
     }
     Expr* l = ac_list(it, (size_t)(w->len + 1));
@@ -1208,7 +1331,7 @@ static Expr* prop_homology(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = SYM_HomologyBasis;
     slong prec = prop_prec(r, n, H);
     if (prec < 0) return NULL;
-    RiemannData* R = riemann_compute(c, prec, H);
+    RiemannData* R = riemann_compute(c, prec, H, 1);
     if (!R) return NULL;
     slong g = R->g;
     Expr** cyc = malloc((size_t)(R->ncyc > 0 ? R->ncyc : 1) * sizeof(Expr*));
@@ -1229,12 +1352,42 @@ static Expr* prop_homology(AcCurve* c, Expr* const* r, size_t n) {
     return ac_eval(expr_new_function(expr_new_symbol(SYM_Association), rules, 3));
 }
 
+/* The edge at vertex v that starts the face of the planar graph winding once
+ * (counterclockwise) about the point b, traversed with the interior on the
+ * left (at each vertex leave by the edge just clockwise of the arriving one);
+ * -1 when v is not on such a face. */
+static slong face_about(const Surface* S, slong v, cd b) {
+    for (slong j = 0; j < S->deg[v]; j++) {
+        slong e0 = S->adj[v][j];
+        double wind = 0;
+        slong u = v, e = e0;
+        int len = 0;
+        for (;;) {
+            slong w = edge_other(&S->G, e, u);
+            double a1 = atan2(S->G.v[u].im - b.im, S->G.v[u].re - b.re);
+            double a2 = atan2(S->G.v[w].im - b.im, S->G.v[w].re - b.re);
+            double d = a2 - a1;
+            while (d > M_PI) d -= 2 * M_PI;
+            while (d < -M_PI) d += 2 * M_PI;
+            wind += d;
+            slong pw = rot_pos(S, w, e);
+            slong en = S->adj[w][(pw - 1 + S->deg[w]) % S->deg[w]];
+            u = w;
+            e = en;
+            if (++len > 100000) break;
+            if (u == v && e == e0) break;
+        }
+        if (fabs(wind - 2 * M_PI) < 1e-6) return e0;
+    }
+    return -1;
+}
+
 /* Monodromy around each branch point: the boundary of its Voronoi cell. */
 static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = SYM_MonodromyGroup;
     slong prec = prop_prec(r, n, H);
     if (prec < 0) return NULL;
-    RiemannData* R = riemann_compute(c, prec < 53 ? 53 : prec, H);
+    RiemannData* R = riemann_compute(c, prec < 53 ? 53 : prec, H, 0);
     if (!R) return NULL;
     const Surface* S = &R->S;
     slong nsh = S->n, nb = S->G.nb;
@@ -1261,18 +1414,34 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
     uint32_t* total = malloc((size_t)nsh * sizeof(uint32_t));
     for (slong s = 0; s < nsh; s++) total[s] = (uint32_t)s;
     Expr** items = malloc((size_t)(nb + 1) * sizeof(Expr*));
+    slong made = 0;
     int ok = 1;
     for (slong k = 0; k < nb && ok; k++) {
-        /* the face around b_k: walk from the vertex nearest b_k, always turning
-         * to the next edge counterclockwise around b_k (the edge whose far end
-         * makes the smallest positive angle about b_k) */
         cd bk = S->G.b[k];
-        slong start = 0;
-        double best = 1e300;
-        for (slong v = 0; v < nv; v++) {
-            double d = cabs2(csub(S->G.v[v], bk));
-            if (d < best) { best = d; start = v; }
+        /* a vertex of b_k's cell with the face (edge) that winds once about b_k.
+         * The vertex nearest b_k need not lie on its cell (a long thin cell has
+         * its vertices far away while a neighbour's are close), so candidates are
+         * tried in order of distance until a face around b_k is found. */
+        slong start = -1, face_e = -1;
+        {
+            slong* ord = malloc((size_t)nv * sizeof(slong));
+            double* dist = malloc((size_t)nv * sizeof(double));
+            for (slong v = 0; v < nv; v++) { ord[v] = v; dist[v] = cabs2(csub(S->G.v[v], bk)); }
+            for (slong i = 1; i < nv; i++) {             /* insertion sort: nv is small */
+                slong o = ord[i];
+                slong j = i;
+                while (j > 0 && dist[ord[j - 1]] > dist[o]) { ord[j] = ord[j - 1]; j--; }
+                ord[j] = o;
+            }
+            for (slong i = 0; i < nv && face_e < 0; i++) {
+                slong cand = ord[i];
+                face_e = face_about(S, cand, bk);
+                if (face_e >= 0) start = cand;
+            }
+            free(ord);
+            free(dist);
         }
+        if (face_e < 0) { ok = 0; break; }
         /* sheets: carry the sheet labels from the base to start, around, back */
         for (slong s = 0; s < nsh; s++) perm[s] = (uint32_t)s;
         /* path base -> start */
@@ -1285,35 +1454,9 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
             for (slong s = 0; s < nsh; s++) tmp[s] = (uint32_t)edge_sheet(S, e, u, (slong)perm[s]);
             memcpy(perm, tmp, (size_t)nsh * sizeof(uint32_t));
         }
-        /* around the cell: the face of the planar graph with winding number 1
-         * about bk, traversed with the interior on the left (at each vertex,
-         * leave by the edge just clockwise of the arriving one) */
-        slong v = start, face_e = -1;
-        for (slong j = 0; j < S->deg[start] && face_e < 0; j++) {
-            slong e0 = S->adj[start][j];
-            /* trace the face starting along e0 and test its winding about bk */
-            double wind = 0;
-            slong u = start, e = e0;
-            int len = 0;
-            for (;;) {
-                slong w = edge_other(&S->G, e, u);
-                double a1 = atan2(S->G.v[u].im - bk.im, S->G.v[u].re - bk.re);
-                double a2 = atan2(S->G.v[w].im - bk.im, S->G.v[w].re - bk.re);
-                double d = a2 - a1;
-                while (d > M_PI) d -= 2 * M_PI;
-                while (d < -M_PI) d += 2 * M_PI;
-                wind += d;
-                slong pw = rot_pos(S, w, e);
-                slong en = S->adj[w][(pw - 1 + S->deg[w]) % S->deg[w]];
-                u = w;
-                e = en;
-                if (++len > 100000) break;
-                if (u == start && e == e0) break;
-            }
-            if (fabs(wind - 2 * M_PI) < 1e-6) face_e = e0;
-        }
-        if (face_e < 0) ok = 0;
-        else {
+        /* around the cell (face_about: interior on the left) */
+        slong v = start;
+        {
             slong e = face_e;
             int len = 0;
             for (;;) {
@@ -1337,8 +1480,9 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
         }
         free(path);
         if (!ok) break;
-        Expr* bx = ac_eval(ac_fn(SYM_Complex, 2, expr_new_real(bk.re), expr_new_real(bk.im)));
+        Expr* bx = cd_expr(bk, graph_scale(&S->G));
         items[k] = ac_rule(bx, ac_perm_to_cycles(perm, (uint32_t)nsh));
+        made = k + 1;
         /* total: around all finite branch points in angular order is the inverse of
          * the monodromy at infinity -- not needed for the per-point output */
         ac_perm_mul(tmp, total, perm, (uint32_t)nsh);
@@ -1348,8 +1492,8 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
     if (ok) {
         Expr** sh = malloc((size_t)nsh * sizeof(Expr*));
         for (slong s = 0; s < nsh; s++)
-            sh[s] = ac_eval(ac_fn(SYM_Complex, 2, expr_new_real(S->fib[s].re), expr_new_real(S->fib[s].im)));
-        Expr* base = ac_eval(ac_fn(SYM_Complex, 2, expr_new_real(S->G.v[0].re), expr_new_real(S->G.v[0].im)));
+            sh[s] = cd_expr(S->fib[s], 0);
+        Expr* base = cd_expr(S->G.v[0], graph_scale(&S->G));
         /* transitivity check */
         const uint32_t** gens = malloc((size_t)(nb > 0 ? nb : 1) * sizeof(uint32_t*));
         (void)gens;
@@ -1359,6 +1503,7 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
         free(sh);
         out = ac_eval(expr_new_function(expr_new_symbol(SYM_Association), rules, 3));
     } else {
+        for (slong k = 0; k < made; k++) expr_free(items[k]);
         ac_msg(H, "path", "%s", "A loop around a branch point could not be traced.");
     }
     free(items);
@@ -1387,40 +1532,251 @@ static int point_cd(const Expr* P, cd* x, cd* y) {
     return 1;
 }
 
-/* Sheet index at vertex v reached from the point (x, y) by the segment. */
-static int point_to_vertex(const Surface* S, cd x, cd y, slong* v_out, slong* s_out, slong* s_start, cd** fib_out) {
-    slong n = S->n, best = 0;
-    double bd = 1e300;
-    for (slong v = 0; v < S->G.nv; v++) {
-        double d = cabs2(csub(S->G.v[v], x));
-        if (d < bd) { bd = d; best = v; }
-    }
+/* An endpoint of an Abel-map path and its leg to the path graph.
+ *
+ * A point P = (x, y) is attached to a vertex v of the path graph by a straight
+ * leg.  The vertices are tried nearest first until the sheets continue along the
+ * leg: the nearest vertex may lie behind a branch point on the same line ((5, 5)
+ * on 11a1, whose nearest vertex 1.19 is behind the branch point 4.35).
+ *
+ * When x is a branch point the sheet through P may be ramified there (e of the
+ * fibre roots meet at y: the 2-torsion point (0, 0) of y^2 = x^3 - x, e = 2), or
+ * other sheets meet over x.  Then the part of the leg near x is integrated in the
+ * local parameter s, x = x + (xm - x) s^e: P/f_y dx = P/f_y e (xm - x) s^(e-1) ds
+ * is analytic in s at 0 for a smooth point (the place's uniformiser is
+ * (x - b)^(1/e)), and Gauss-Legendre in s converges geometrically.  xm is a
+ * quarter of the way to the next branch point, the rest of the leg (xm -> v)
+ * is an ordinary edge.  Any of the e coalescing sheets at v names the same place
+ * (choosing another adds a closed loop, a period, removed by the reduction
+ * modulo the lattice).  A singular point (f_x = f_y = 0: several places) has no
+ * well-defined Abel image and is refused. */
+typedef struct {
+    slong v;          /* the vertex                                        */
+    slong sv;         /* the sheet at v                                    */
+    int   ram;        /* x is a branch point                               */
+    slong e;          /* coalescing sheets at y (ram)                      */
+    cd    xm;         /* end of the local-parameter part (ram)             */
+    cd*   fibm;       /* the fibre at xm, ordered as at v (ram), or at x   */
+    slong sm;         /* our sheet in fibm                                 */
+} AbelLeg;
+
+static void abel_leg_clear(AbelLeg* L) { free(L->fibm); L->fibm = NULL; }
+
+/* 1: attached; 0: not on the curve; -1: a singular point; -2: no leg found. */
+static int abel_attach(const Surface* S, cd x, cd y, AbelLeg* L) {
+    slong n = S->n, nv = S->G.nv;
+    memset(L, 0, sizeof *L);
     cd* fib = malloc((size_t)n * sizeof(cd));
     fibre_roots(&S->D, x, fib);
-    slong si = 0;
-    double sd = 1e300, s2 = 1e300;
+    double tol = 1e-6 * (1 + cabs2(y));
+    slong si = -1, e = 0;
+    double far = 1e300;                       /* distance from y to the nearest other root */
     for (slong k = 0; k < n; k++) {
         double d = cabs2(csub(fib[k], y));
-        if (d < sd) { s2 = sd; sd = d; si = k; } else if (d < s2) s2 = d;
+        if (d < tol) { e++; if (si < 0 || d < cabs2(csub(fib[si], y))) si = k; }
+        else if (d < far) far = d;
     }
-    int ok = (n == 1 || sd < s2 / 4) && sd < 1e-6 * (1 + cabs2(y));
+    if (e == 0) { free(fib); return 0; }
+    /* over a branch point? */
+    double bd = 1e300;
+    for (slong k = 0; k < S->G.nb; k++) bd = fmin(bd, cabs2(csub(S->G.b[k], x)));
+    L->ram = bd < 1e-9 * (1 + cabs2(x)) || e > 1;
+    L->e = e;
+    if (e > 1) {
+        /* smooth (one place) iff f_x(P) != 0 */
+        cd* c = malloc((size_t)(n + 1) * sizeof(cd));
+        cd* dc = malloc((size_t)(n + 1) * sizeof(cd));
+        dcurve_coeffs(&S->D, x, c, dc);
+        cd fx, dum;
+        dpoly_eval(dc, n, y, &fx, &dum);
+        double scale = 0, yp = 1;
+        for (slong j = 0; j <= n; j++) { scale += cabs2(dc[j]) * yp; yp *= fmax(1, cabs2(y)); }
+        free(c);
+        free(dc);
+        if (cabs2(fx) <= 1e-8 * (scale > 0 ? scale : 1)) { free(fib); return -1; }
+    }
+    /* vertices nearest first */
+    slong* ord = malloc((size_t)nv * sizeof(slong));
+    double* dist = malloc((size_t)nv * sizeof(double));
+    for (slong v = 0; v < nv; v++) { ord[v] = v; dist[v] = cabs2(csub(S->G.v[v], x)); }
+    for (slong i = 1; i < nv; i++) {
+        slong o = ord[i], j = i;
+        while (j > 0 && dist[ord[j - 1]] > dist[o]) { ord[j] = ord[j - 1]; j--; }
+        ord[j] = o;
+    }
     cd* yy = malloc((size_t)n * sizeof(cd));
-    memcpy(yy, fib, (size_t)n * sizeof(cd));
-    if (ok) ok = continue_segment(&S->D, x, S->G.v[best], yy);
-    slong sv = -1;
-    if (ok) {
-        double md = 1e300;
-        for (slong k = 0; k < n; k++) {
-            double d = cabs2(csub(yy[si], S->fib[best * n + k]));
-            if (d < md) { md = d; sv = k; }
+    int found = 0;
+    for (slong i = 0; i < nv && !found; i++) {
+        slong v = ord[i];
+        cd xv = S->G.v[v];
+        if (!L->ram) {
+            memcpy(yy, fib, (size_t)n * sizeof(cd));
+            if (!continue_segment(&S->D, x, xv, yy)) continue;
+            slong sv = -1;
+            double md = 1e300, m2 = 1e300;
+            for (slong k = 0; k < n; k++) {
+                double d = cabs2(csub(yy[si], S->fib[v * n + k]));
+                if (d < md) { m2 = md; md = d; sv = k; } else if (d < m2) m2 = d;
+            }
+            if (n > 1 && !(md < m2 / 4)) continue;
+            L->v = v; L->sv = sv;
+            L->fibm = fib; fib = NULL;
+            L->sm = si;
+            L->xm = x;
+            found = 1;
+        } else {
+            /* xm: a quarter of the distance to the nearest other branch point */
+            double r0 = 1e300;
+            for (slong k = 0; k < S->G.nb; k++) {
+                double d = cabs2(csub(S->G.b[k], x));
+                if (d > 1e-9 * (1 + cabs2(x))) r0 = fmin(r0, d);
+            }
+            double Lv = cabs2(csub(xv, x));
+            if (Lv == 0) continue;
+            double frac = r0 >= 1e300 ? 0.5 : fmin(0.5, 0.25 * r0 / Lv);
+            cd xm = cadd(x, cscale(csub(xv, x), frac));
+            /* identify the sheet: continue the fibre at v towards x, to a point much
+             * closer to x than xm; the sheet that ends near y is ours */
+            cd xn = cadd(x, cscale(csub(xv, x), frac * 1e-4));
+            memcpy(yy, S->fib + v * n, (size_t)n * sizeof(cd));
+            if (!continue_segment(&S->D, xv, xn, yy)) continue;
+            slong sv = -1;
+            double md = 1e300;
+            for (slong k = 0; k < n; k++) {
+                double d = cabs2(csub(yy[k], y));
+                if (d < md) { md = d; sv = k; }
+            }
+            if (!(md < 0.1 * fmin(far, 1 + cabs2(y)))) continue;
+            /* the fibre at xm, ordered as at v */
+            cd* fm = malloc((size_t)n * sizeof(cd));
+            memcpy(fm, S->fib + v * n, (size_t)n * sizeof(cd));
+            if (!continue_segment(&S->D, xv, xm, fm)) { free(fm); continue; }
+            L->v = v; L->sv = sv;
+            L->xm = xm;
+            L->fibm = fm;
+            L->sm = sv;
+            found = 1;
         }
     }
     free(yy);
-    *v_out = best;
-    *s_out = sv;
-    *s_start = si;
-    *fib_out = fib;
-    return ok && sv >= 0;
+    free(ord);
+    free(dist);
+    free(fib);
+    return found ? 1 : -2;
+}
+
+/* The local-parameter part of a ramified leg: res[j] += integral of w_j from
+ * b (the branch point) to xm on sheet sm of the fibre fm at xm, through
+ * x = b + (xm - b) s^e, s in [0, 1]. */
+static int ram_piece(const Surface* S, const PerCtx* C, cd b, cd xm, slong e, const cd* fm, slong sm,
+                     acb_ptr res) {
+    slong prec = C->prec + 20, g = C->g, n = S->n;
+    acb_ptr prev = _acb_vec_init(g), cur = _acb_vec_init(g);
+    acb_t x, y, fv, fyv, step, w, u, tmp, ds;
+    acb_init(x); acb_init(y); acb_init(fv); acb_init(fyv); acb_init(step);
+    acb_init(w); acb_init(u); acb_init(tmp); acb_init(ds);
+    acb_t ba;
+    acb_init(ba);
+    acb_set_d_d(ba, b.re, b.im);
+    acb_set_d_d(u, xm.re, xm.im);
+    acb_sub(u, u, ba, prec);                         /* u = xm - b */
+    cd* yv = malloc((size_t)n * sizeof(cd));
+    int ok = 0;
+    for (slong N = 12; N <= 1536 && !ok; N *= 2) {
+        const GLRule* rule = gl_rule(N, prec);
+        _acb_vec_zero(cur, g);
+        memcpy(yv, fm, (size_t)n * sizeof(cd));
+        double sprev = 1;
+        int cont = 1;
+        for (slong k = 0; k < N && cont; k++) {      /* nodes descend from 1 to -1: s from 1 to 0 */
+            double sd = (arf_get_d(arb_midref(rule->node + k), ARF_RND_NEAR) + 1) / 2;
+            cd xa = cadd(b, cscale(csub(xm, b), pow(sprev, (double)e)));
+            cd xb = cadd(b, cscale(csub(xm, b), pow(sd, (double)e)));
+            cont = continue_segment(&S->D, xa, xb, yv);
+            sprev = sd;
+            /* s, x = b + u s^e at the working precision */
+            arb_t sa;
+            arb_init(sa);
+            arb_add_ui(sa, rule->node + k, 1, prec);
+            arb_mul_2exp_si(sa, sa, -1);
+            acb_set_arb(ds, sa);
+            acb_pow_ui(tmp, ds, (ulong)e, prec);
+            acb_mul(x, u, tmp, prec);
+            acb_add(x, x, ba, prec);
+            acb_get_mid(x, x);
+            acb_set_d_d(y, yv[sm].re, yv[sm].im);
+            for (int it = 0; it < 64; it++) {
+                bpoly_eval_acb(fv, C->f, x, y, prec);
+                bpoly_eval_acb(fyv, C->fy, x, y, prec);
+                acb_get_mid(fv, fv);
+                acb_get_mid(fyv, fyv);
+                if (acb_is_zero(fyv)) break;
+                acb_div(step, fv, fyv, prec);
+                acb_get_mid(step, step);
+                acb_sub(y, y, step, prec);
+                acb_get_mid(y, y);
+                if (acb_is_zero(step) ||
+                    (arf_cmpabs_2exp_si(arb_midref(acb_realref(step)), -prec) < 0 &&
+                     arf_cmpabs_2exp_si(arb_midref(acb_imagref(step)), -prec) < 0)) break;
+            }
+            bpoly_eval_acb(fyv, C->fy, x, y, prec);
+            acb_get_mid(fyv, fyv);
+            /* dx/ds = e u s^(e-1), times the weight / 2 */
+            acb_pow_ui(tmp, ds, (ulong)(e - 1), prec);
+            acb_mul(tmp, tmp, u, prec);
+            acb_mul_ui(tmp, tmp, (ulong)e, prec);
+            acb_mul_arb(tmp, tmp, rule->weight + k, prec);
+            acb_mul_2exp_si(tmp, tmp, -1);
+            for (slong j = 0; j < g; j++) {
+                bpoly_eval_acb(w, C->P + j, x, y, prec);
+                acb_get_mid(w, w);
+                acb_div(w, w, fyv, prec);
+                acb_mul(w, w, tmp, prec);
+                acb_add(cur + j, cur + j, w, prec);
+            }
+            arb_clear(sa);
+        }
+        if (!cont) break;
+        if (N > 12) {
+            int agree = 1;
+            for (slong j = 0; j < g && agree; j++) {
+                arb_t a, m;
+                arb_init(a); arb_init(m);
+                acb_sub(w, cur + j, prev + j, prec);
+                acb_abs(a, w, prec);
+                acb_abs(m, cur + j, prec);
+                arb_get_mid_arb(m, m);
+                if (arf_cmpabs_2exp_si(arb_midref(m), 0) < 0) arb_one(m);
+                arb_mul_2exp_si(m, m, -C->prec - 4);
+                if (arf_cmpabs(arb_midref(a), arb_midref(m)) > 0) agree = 0;
+                arb_clear(a); arb_clear(m);
+            }
+            if (agree) ok = 1;
+        }
+        _acb_vec_set(prev, cur, g);
+    }
+    if (ok) _acb_vec_add(res, res, cur, g, prec);
+    free(yv);
+    acb_clear(x); acb_clear(y); acb_clear(fv); acb_clear(fyv); acb_clear(step);
+    acb_clear(w); acb_clear(u); acb_clear(tmp); acb_clear(ds); acb_clear(ba);
+    _acb_vec_clear(prev, g);
+    _acb_vec_clear(cur, g);
+    return ok;
+}
+
+/* res[j] += sign * (integral of w_j from P = (x, .) to the leg's vertex). */
+static int abel_leg_integral(const Surface* S, const PerCtx* C, cd x, const AbelLeg* L, int sign, acb_ptr res) {
+    slong g = C->g;
+    acb_ptr t = _acb_vec_init(g);
+    int ok = 1;
+    if (L->ram) ok = ram_piece(S, C, x, L->xm, L->e, L->fibm, L->sm, t);
+    if (ok) ok = edge_integrals(S, C, L->xm, S->G.v[L->v], L->fibm, L->sm, t);
+    if (ok) {
+        if (sign > 0) _acb_vec_add(res, res, t, g, C->prec + 20);
+        else _acb_vec_sub(res, res, t, g, C->prec + 20);
+    }
+    _acb_vec_clear(t, g);
+    return ok;
 }
 
 /* AbelMap[c, P0, P]: the Abel-Jacobi image of P - P0 in C^g / (Z^g + Omega Z^g). */
@@ -1434,19 +1790,26 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
         ac_msg(H, "pt", "%s", "The points must be given as {x, y} with numeric coordinates.");
         return NULL;
     }
-    RiemannData* R = riemann_compute(c, prec, H);
+    RiemannData* R = riemann_compute(c, prec, H, 1);
     if (!R) return NULL;
     Surface* S = &R->S;
     slong ns = S->n, g = R->g;
-    slong va, sa, sstart, vb, sb, send;
-    cd *fa = NULL, *fb = NULL;
-    int ok = point_to_vertex(S, x0, y0, &va, &sa, &sstart, &fa) &&
-             point_to_vertex(S, x1, y1, &vb, &sb, &send, &fb);
-    if (!ok) {
-        free(fa); free(fb);
-        ac_msg(H, "pt", "%s", "A point is not on the curve, or lies on a branch point.");
+    AbelLeg La, Lb;
+    int st0 = abel_attach(S, x0, y0, &La);
+    int st1 = st0 == 1 ? abel_attach(S, x1, y1, &Lb) : 0;
+    if (st0 != 1 || st1 != 1) {
+        int bad = st0 != 1 ? st0 : st1;
+        if (st0 == 1) abel_leg_clear(&La);
+        if (st1 == 1) abel_leg_clear(&Lb);
+        if (bad == -1)
+            ac_msg(H, "sing", "%s", "A point is a singular point of the curve (several places); its Abel image is not defined.");
+        else if (bad == -2)
+            ac_msg(H, "path", "%s", "No path from a point to the path graph could be traced.");
+        else
+            ac_msg(H, "pt", "%s", "A point is not on the curve.");
         return NULL;
     }
+    slong va = La.v, sa = La.sv, vb = Lb.v, sb = Lb.sv;
     /* BFS in the lifted graph from (va, sa) to (vb, sb) */
     slong N = S->G.nv * ns;
     slong* par = malloc((size_t)N * sizeof(slong));
@@ -1466,13 +1829,13 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
             q[qt++] = x;
         }
     }
-    ok = par[dst] != -2;
+    int ok = par[dst] != -2;
     PerCtx C;
     acb_ptr acc = _acb_vec_init(g);
     if (ok) ok = perctx_build(&C, c, g, prec);
     if (ok) {
-        /* P0 -> va (from the fibre over x0, sheet sstart) */
-        ok = edge_integrals(S, &C, x0, S->G.v[va], fa, sstart, acc);
+        /* P0 -> va */
+        ok = abel_leg_integral(S, &C, x0, &La, 1, acc);
         /* graph path, from src to dst */
         slong len = 0;
         for (slong u = dst; u != src; u = par[u]) len++;
@@ -1484,8 +1847,8 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
             ok = edge_integrals(S, &C, S->G.v[u / ns], S->G.v[w / ns], S->fib + (u / ns) * ns, u % ns, acc);
         }
         free(path);
-        /* vb -> P (the reverse of P -> vb on the arrival sheet) */
-        if (ok) ok = edge_integrals(S, &C, S->G.v[vb], x1, S->fib + vb * ns, sb, acc);
+        /* vb -> P: minus the leg P -> vb */
+        if (ok) ok = abel_leg_integral(S, &C, x1, &Lb, -1, acc);
         perctx_clear(&C);
     }
     Expr* out = NULL;
@@ -1523,6 +1886,7 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
                 }
             }
             arb_mat_clear(Im); arb_mat_clear(Ii); arb_mat_clear(iv); arb_mat_clear(nv);
+            ac_acb_mat_trim(z, prec, 1);
             Expr** it = malloc((size_t)g * sizeof(Expr*));
             for (slong j = 0; j < g; j++) it[j] = ac_acb_to_expr(acb_mat_entry(z, j, 0), prec);
             out = ac_list(it, (size_t)g);
@@ -1533,7 +1897,8 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
     if (!out) ac_msg(H, "fail", "%s", "The Abel map could not be computed.");
     _acb_vec_clear(acc, g);
     free(par); free(pe); free(q);
-    free(fa); free(fb);
+    abel_leg_clear(&La);
+    abel_leg_clear(&Lb);
     return out;
 }
 
@@ -1558,8 +1923,12 @@ static const char* DOC_MONO =
     "arguments f, {x, y}. Paths: the Voronoi diagram of the branch points (with guard points on a large "
     "circle), so each loop runs along the boundary of the branch point's own Voronoi cell, joined to the base "
     "point by a tree path; analytic continuation uses Newton steps accepted only while every root moves less "
-    "than a quarter of its distance to the others. Option WorkingPrecision as for PeriodMatrix (the sheet "
-    "permutations are discrete and do not depend on it). Corresponds to Maple's algcurves[monodromy].";
+    "than a quarter of its distance to the others. The loop around b starts at the nearest vertex of b's own "
+    "cell (the face of the path graph that winds once around b). Only the lifted path graph is built: no "
+    "period integrals. The base point, sheets and branch points are machine numbers (labels: components below "
+    "10^-13 of the scale are 0); option WorkingPrecision is accepted for uniformity with PeriodMatrix and "
+    "changes nothing, since the sheet permutations are discrete. Branch points closer than about 10^-10 "
+    "relative to their size (a near-node) give ::path. Corresponds to Maple's algcurves[monodromy].";
 
 static const char* DOC_HOMOL =
     "HomologyBasis[c] gives a canonical homology basis a_1, ..., a_g, b_1, ..., b_g (a_i.b_j = delta_ij, "
@@ -1579,9 +1948,13 @@ static const char* DOC_PERIOD =
     "HolomorphicDifferentials[c] along the cycles a_k and b_k of HomologyBasis[c]. c[\"RiemannMatrix\"] gives "
     "the normalised Riemann matrix Omega = A^-1 B, symmetric with positive-definite imaginary part, ready "
     "for SiegelTheta and SiegelReduce. The curve c is an AlgebraicCurve object or the two arguments f, {x, y}. "
-    "Option WorkingPrecision -> p (digits; default MachinePrecision) sets the accuracy: each lifted path edge "
-    "is integrated by Gauss-Legendre quadrature in ball arithmetic, with the number of nodes doubled until two "
-    "rules agree to the working precision, and the sheet at each node refined by Newton. The symmetry and "
+    "Option WorkingPrecision -> p (digits; default MachinePrecision) sets the accuracy, and the entries are "
+    "returned with Precision p: each lifted path edge is cut into pieces no longer than their distance to the "
+    "nearest branch point (so the quadrature converges geometrically even along an edge that passes close to "
+    "a branch point), each piece is integrated by Gauss-Legendre quadrature in ball arithmetic with the number "
+    "of nodes doubled until two rules agree to p digits relative to the integral, and the sheet at each node "
+    "is refined by Newton. Components below 2^-(3/4 of the working bits) of the largest entry are rounding "
+    "noise of an exact 0 and are returned as 0. The symmetry and "
     "positivity of Omega are checked (::riem otherwise), which certifies the cycles, the intersection numbers "
     "and the integrals together. Genus 0 gives ::genus. Corresponds to Maple's algcurves[periodmatrix].";
 

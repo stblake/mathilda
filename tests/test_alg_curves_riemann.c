@@ -116,7 +116,9 @@ static void test_docs(void) {
 }
 
 static void leak_free_warm(const char* in) {
-    (void)test_eval_live_delta(in, 8);
+    /* bounded kernel caches (the Together/Cancel memo, ...) settle within ~32
+     * evaluations of a new input (probe: 56, 16, 0, 0, ... bytes at 8, 16, 32, ...) */
+    (void)test_eval_live_delta(in, 32);
     int64_t d = test_eval_live_delta(in, 16);
     if (d != 0) {
         fprintf(stderr, "FAIL: %s leaks %lld bytes over 16\n", in, (long long)d);
@@ -134,6 +136,17 @@ static void test_leaks(void) {
     leak_free_warm("HomologyBasis[y^2 - x^3 + x, {x, y}]");
     leak_free_warm("AbelMap[y^2 - x^3 - x, {x, y}, {1, Sqrt[2]}, {2, Sqrt[10]}]");
     leak_free_warm("PeriodMatrix[x^2 + y^2 - 1, {x, y}]");
+    /* benchmark 268: monodromy without periods, subdivided 30-digit quadrature,
+     * far points, theta/reduce failure paths */
+    leak_free_warm("MonodromyGroup[144 (x^4 + y^4) - 225 (x^2 + y^2) + 350 x^2 y^2 + 81, {x, y}]");
+    leak_free_warm("AbelMap[y^2 + y - x^3 + x, {x, y}, {-1, -1}, {-1, 0}, WorkingPrecision -> 30]");
+    leak_free_warm("AbelMap[y^2 - x^3 - x, {x, y}, {1, Sqrt[2]}, {10^6, Sqrt[10^18 + 10^6]}]");
+    leak_free_warm("SiegelReduce[{{0.3 + 10^-40 I}}]");
+    leak_free_warm("AbelMap[y^2 - x^3 + x, {x, y}, {-1, 0}, {0, 0}]");
+    leak_free_warm("AbelMap[y^2 - x^3 - x^2 + x^5, {x, y}, {0, 0}, {1, 1}]");
+    leak_free_warm("SiegelTheta[{{1.0 I}}, {0, 0}]");
+    leak_free_warm("SiegelTheta[{{10.0^-30 I}}, {0.1}]");
+    leak_free_warm("MonodromyGroup[y^2 - (x - 1) (x - 1 - 10^-12) (x + 1), {x, y}]");
     /* computing from scratch every time (the cache cleared) holds nothing */
     for (int i = 0; i < 2; i++) {
         ac_cache_clear();
@@ -142,6 +155,42 @@ static void test_leaks(void) {
         expr_free(p);
     }
     ac_cache_clear();
+}
+
+/* Benchmark 268 regressions (stress test against AXIOM / FriCAS / PARI). */
+static void test_stress_regressions(void) {
+    /* the loop around a branch point started at the vertex nearest to it, which
+     * need not lie on its Voronoi cell: "could not be traced" on 39 of 128 curves */
+    EQ("Union[Values[Association[MonodromyGroup[y^2 + x^4 + 2 x^3 - 2 x^2 - 4 x + 3, {x, y}][\"Monodromy\"]]]]",
+       "{Cycles[{{1, 2}}]}");
+    EQ("Length[MonodromyGroup[y^2 - x^3 + 2 x - 1, {x, y}][\"Monodromy\"]]", "3");
+    EQ("Length[MonodromyGroup[144 (x^4 + y^4) - 225 (x^2 + y^2) + 350 x^2 y^2 + 81, {x, y}][\"Monodromy\"]]", "8");
+    /* 30 digits: long Voronoi edges near a branch point did not converge ("quad") */
+    EQ("Module[{t = AlgebraicCurve[y^2 - x^3 + 2 x - 1, {x, y}][\"RiemannMatrix\", WorkingPrecision -> 30][[1, 1]]},"
+       " {Precision[t], Chop[t - AlgebraicCurve[y^2 - x^3 + 2 x - 1, {x, y}][\"RiemannMatrix\"][[1, 1]], 10^-12]}]",
+       "{30.0, 0}");
+    EQ("Chop[AbelMap[y^2 + y - x^3 + x, {x, y}, {-1, -1}, {-1, 0}, WorkingPrecision -> 30][[1]]"
+       " - AbelMap[y^2 + y - x^3 + x, {x, y}, {-1, -1}, {-1, 0}][[1]], 10^-12]", "0");
+    /* a branch point at 10^8 next to a cluster at 0: a non-Delaunay triangle, an edge through a branch point */
+    jcheck("y^2 - (x^2 + 1) (x - 10^8) x");
+    EQ("Length[AbelMap[y^2 - x^3 - x, {x, y}, {1, Sqrt[2]}, {10^6, Sqrt[10^18 + 10^6]}]]", "1");
+    /* no rounding noise in the sheets (a 3e-210 I imaginary part was printed) */
+    EQ("AllTrue[MonodromyGroup[y^5 - x^4 (x - 1)^3 - 1, {x, y}][\"Sheets\"], Im[#] == 0 || Abs[Im[#]] > 10^-6 &]",
+       "True");
+    /* AbelMap endpoints: the nearest vertex behind a branch point ((5, 5) on 11a1),
+     * ramification points (2-torsion: twice the image is a lattice point), the
+     * Klein quartic's (0, 0) (three sheets meet), at 30 digits too */
+    EQ("Length[AbelMap[y^2 + y - x^3 + x^2 + 10 x + 20, {x, y}, {5, 5}, {16, 60}]]", "1");
+    EQ("Module[{z = 2 AbelMap[y^2 - x^3 + x, {x, y}, {-1, 0}, {0, 0}][[1]]},"
+       " Chop[{Mod[Re[z], 1], Mod[Im[z], 1]} /. x_ /; Abs[x - 1] < 10^-9 -> 0, 10^-9]]", "{0, 0}");
+    EQ("Chop[AbelMap[y^2 - x^3 + x, {x, y}, {0, 0}, {2, Sqrt[6]}, WorkingPrecision -> 25][[1]]"
+       " - AbelMap[y^2 - x^3 + x, {x, y}, {0, 0}, {2, Sqrt[6]}][[1]], 10^-12]", "0");
+    EQ("Length[AbelMap[x^3 y + y^3 + x, {x, y}, {0, 0}, {1, Root[#^3 + # + 1 &, 1]}]]", "3");
+    test_mute_messages();
+    EQ("Check[AbelMap[y^2 - x^3 - x^2 + x^5, {x, y}, {0, 0}, {1, 1}], failed, AbelMap::sing]", "failed");
+    EQ("Check[SiegelReduce[{{0.3 + 10^-40 I}}], failed, SiegelReduce::prec]", "failed");
+    EQ("Check[SiegelTheta[{{1.0 I}}, {0, 0}], failed, SiegelTheta::dims]", "failed");
+    EQ("Check[SiegelReduce[{{1.0, 2.0}}], failed, SiegelReduce::dims]", "failed");
 }
 
 int main(void) {
@@ -153,6 +202,7 @@ int main(void) {
     TEST(test_higher_genus);
     TEST(test_monodromy_homology);
     TEST(test_abel);
+    TEST(test_stress_regressions);
     TEST(test_messages);
     TEST(test_docs);
     TEST(test_leaks);

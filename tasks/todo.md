@@ -17,6 +17,32 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 - [ ] benchmarks/<n>-alg-curves with external reference columns (Sage RiemannSurface / Singular integralbasis)
 - [ ] Extension -> (curves over number fields)
 
+## Stress test + shootout vs AXIOM / FriCAS / Pari (benchmark 268)
+
+`benchmarks/268-alg-curves-shootout/`: one corpus (families: smooth, hyperelliptic, superelliptic,
+singular, Newton-polygon/Baker, classic, non-monic), one driver per system, one join.
+- [x] corpus.py (deterministic, seeded) -> corpus.jsonl (180 cases)
+- [x] Mathilda driver (.m, per-test TimeConstrained)
+- [x] FriCAS: AlgebraicFunctionField genus + integralBasis (monic model w = lc y; module equality refereed by Pari)
+- [x] AXIOM: PAFF genus (blow-ups), singularPoints (degree-weighted), l(kP) via lBasis, intersectionDivisor
+- [x] Pari: ellfromeqn j, ellj(tau), period lattice, ellpointtoz vs AbelMap, genus2igusa vs theta invariants,
+      resultant multiplicities, local monodromy by root tracking (+ numerical genus)
+- [x] fuzz: 198 malformed / degenerate / extreme inputs, one process each; leak checks for every new path
+- [x] fixes (ALG_CURVES_PLAN.md section 6): genus ~n^8 (irrpolyq), monodromy loop start, 30-digit quadrature,
+      WorkingPrecision -> Precision, Delaunay robustness, intersection resultant shortcut, RR incremental echelon,
+      parametrization parameter capture, implicitization validation, SiegelReduce check, point-free JInvariant,
+      messages, noise trimming
+- [ ] near-node branch points (10^-12 apart): multiprecision continuation fallback
+- [ ] KERNEL LEAK (pre-existing at v0.6980, found by `leaks --atExit` on alg_curves_ff_tests): the sequence
+      `AlgebraicCurveIntersections[x^5+y^5-1, {x,y}, x^3 y+y^3+x]`;
+      `AlgebraicCurveIntersections[AlgebraicCurve[x^4+y^4-1, {x,y}], x^4-y^4-x y]`;
+      `AlgebraicCurveIntersections[AlgebraicCurve[x^9+y^9-1, {x,y}], x^9-y^9-x y-1]` leaks 8 blocks (320 B); no pair
+      of them does. Leaked nodes are allocated inside builtin_root (root.c:159-160 subst_slot1/Exponent, :277
+      root_numericalize, :284 Times) while sing_point_expr evaluates Root[...] coordinates. Disabling the
+      g_rnum_cache memo raises it to 142 blocks but keeps the order dependence, so the state is in another cache
+      (qqbar / q2e / wlroots in flint_qqbar.c?) and the bug is an unreleased reference on the Root numerics path.
+      The per-evaluation ledger checks (assert_eval_leak_free) do not see it.
+
 # Nested radicals in Integrate (2026-12-01)
 
 - [x] v0.6939 the pseudo-elliptic cascade gate examines the outermost radicals only

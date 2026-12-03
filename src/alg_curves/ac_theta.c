@@ -65,7 +65,21 @@ static Expr* builtin_siegel_theta(Expr* res) {
     const Expr* se = a[n - 1];
     if (!ac_is_head(We, SYM_List) || !ac_is_head(se, SYM_List)) return NULL;
     slong g = (slong)se->data.function.arg_count;
-    if (g < 1 || (slong)We->data.function.arg_count != g) return NULL;
+    int shape = g >= 1 && (slong)We->data.function.arg_count == g;
+    for (slong i = 0; shape && i < g; i++)
+        shape = ac_is_head(We->data.function.args[i], SYM_List) &&
+                (slong)We->data.function.args[i]->data.function.arg_count == g;
+    if (shape && chars)
+        shape = ac_is_head(chars, SYM_List) && chars->data.function.arg_count == 2 &&
+                ac_is_head(chars->data.function.args[0], SYM_List) &&
+                ac_is_head(chars->data.function.args[1], SYM_List) &&
+                (slong)chars->data.function.args[0]->data.function.arg_count == g &&
+                (slong)chars->data.function.args[1]->data.function.arg_count == g;
+    if (!shape) {
+        ac_msg(H, "dims", "%s", "Expected SiegelTheta[W, s] or SiegelTheta[{a, b}, W, s] with W a g x g matrix "
+               "and s, a, b vectors of length g (g >= 1).");
+        return NULL;
+    }
     slong ip = 0, prec = 256;
     acb_mat_t W;
     acb_mat_init(W, g, g);
@@ -133,6 +147,8 @@ static Expr* builtin_siegel_theta(Expr* res) {
             acb_theta_one(th, z, W, 0, prec);
             acb_mul(th, th, pre, prec);
             if (acb_is_finite(th)) out = ac_acb_to_expr(th, ip);
+            else ac_msg(H, "prec", "%s", "The theta series could not be evaluated at this precision (Im W very "
+                        "small or s very large); give the arguments with more digits.");
             acb_clear(pre); acb_clear(t); acb_clear(th);
             _acb_vec_clear(z, g);
         }
@@ -152,7 +168,14 @@ static Expr* builtin_siegel_reduce(Expr* res) {
     const Expr* We = res->data.function.args[0];
     if (!ac_is_head(We, SYM_List)) return NULL;
     slong g = (slong)We->data.function.arg_count;
-    if (g < 1) return NULL;
+    int shape = g >= 1;
+    for (slong i = 0; shape && i < g; i++)
+        shape = ac_is_head(We->data.function.args[i], SYM_List) &&
+                (slong)We->data.function.args[i]->data.function.arg_count == g;
+    if (!shape) {
+        ac_msg(H, "dims", "%s", "The argument must be a square g x g matrix (g >= 1).");
+        return NULL;
+    }
     acb_mat_t W, R;
     acb_mat_init(W, g, g);
     acb_mat_init(R, g, g);
@@ -168,6 +191,17 @@ static Expr* builtin_siegel_reduce(Expr* res) {
             fmpz_mat_init(M, 2 * g, 2 * g);
             acb_siegel_reduce(M, W, prec);
             acb_siegel_transform(R, M, W, prec);
+            /* the image must lie in Siegel space and be reduced (to 2^-10): when
+             * the input's imaginary part is tiny against its precision the
+             * reduction runs out of digits ({{0.3 + 10^-40 I}} gave 77824.) */
+            if (!siegel_ok(R, prec) || !acb_siegel_is_reduced(R, -10, prec)) {
+                ac_msg(H, "prec", "%s", "The reduction lost all precision (Im W is tiny against the "
+                       "precision of W); give W with more digits.");
+                fmpz_mat_clear(M);
+                acb_mat_clear(W);
+                acb_mat_clear(R);
+                return NULL;
+            }
             Expr** rows = malloc((size_t)(2 * g) * sizeof(Expr*));
             for (slong i = 0; i < 2 * g; i++) {
                 Expr** it = malloc((size_t)(2 * g) * sizeof(Expr*));
@@ -209,7 +243,8 @@ static const char* DOC_THETA =
     "exp(Pi I (n + a).W.(n + a) + 2 Pi I (n + a).(s + b)), computed as exp(Pi I a.W.a + 2 Pi I a.(s + b)) "
     "SiegelTheta[W, s + W.a + b]. The function evaluates numerically when some argument is an inexact "
     "number, at the least precision among them (machine numbers give machine numbers), and stays "
-    "unevaluated for exact arguments (use N). An invalid W gives ::notsg. Algorithm: FLINT's acb_theta "
+    "unevaluated for exact arguments (use N). An invalid W gives ::notsg, mismatched shapes ::dims, and a "
+    "series that cannot be evaluated at the input's precision (Im W tiny, s huge) ::prec. Algorithm: FLINT's acb_theta "
     "(quasi-linear evaluation by Elkies and Kieffer with rigorous error bounds), after reduction of W to "
     "the Siegel fundamental domain; 30 guard bits are carried. Period matrices from PeriodMatrix and "
     "points from AbelMap plug in directly.";
@@ -219,8 +254,10 @@ static const char* DOC_SREDUCE =
     "part, inexact entries) towards the Siegel fundamental domain, returning {W', M} with M an integer "
     "symplectic 2g x 2g matrix ({{A, B}, {C, D}} blocks) and W' = (A W + B)(C W + D)^-1 the transformed matrix, "
     "whose imaginary part is Minkowski-reduced and whose real part lies in [-1/2, 1/2]; the theta series "
-    "converges fastest there. Algorithm: FLINT's acb_siegel_reduce (Siegel's algorithm with LLL). An invalid "
-    "W gives ::notsg. Corresponds to Maple's algcurves[Siegel].";
+    "converges fastest there. Algorithm: FLINT's acb_siegel_reduce (Siegel's algorithm with LLL); the image "
+    "is checked to be in Siegel space and reduced. An invalid W gives ::notsg, a non-square argument ::dims, "
+    "and an input whose imaginary part is too small for its precision ::prec (give W with more digits). "
+    "Corresponds to Maple's algcurves[Siegel].";
 
 void ac_theta_register(void) {
     symtab_add_builtin("SiegelTheta", builtin_siegel_theta);

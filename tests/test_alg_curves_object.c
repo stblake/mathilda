@@ -213,6 +213,18 @@ static void test_leaks(void) {
     ac_cache_clear();
 }
 
+/* Benchmark 268 fuzz: malformed calls name the problem. */
+static void test_stress_messages(void) {
+    test_mute_messages();
+    EQ("Check[AlgebraicCurveGenus[y^2 - x^3 - 1], failed, AlgebraicCurveGenus::curve]", "failed");
+    EQ("Check[AlgebraicCurve[y^2 - x^3, {x, y}, Extension -> Sqrt[2]], failed, AlgebraicCurve::extn]", "failed");
+    EQ("Check[AlgebraicCurve[y^2 - x^3, {x, y}, Foo -> 1], failed, AlgebraicCurve::optx]", "failed");
+    EQ("Check[IntegralBasis[y^2 - x^3, {x, y}, Method -> \"Foo\"], failed, IntegralBasis::method]", "failed");
+    assert_eval_leak_free("AlgebraicCurveGenus[y^2 - x^3 - 1]");
+    assert_eval_leak_free("AlgebraicCurve[y^2 - x^3, {x, y}, Extension -> Sqrt[2]]");
+    assert_eval_leak_free("IntegralBasis[y^2 - x^3, {x, y}, Method -> \"Foo\"]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -223,6 +235,7 @@ int main(void) {
     TEST(test_validation);
     TEST(test_properties);
     TEST(test_homogenize);
+    TEST(test_stress_messages);
     TEST(test_leaks);
 #endif
     ac_cache_clear();

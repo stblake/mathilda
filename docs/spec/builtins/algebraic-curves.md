@@ -324,13 +324,25 @@ Out[1]= {x -> (1 - t^4)/(1 + 6 t^2 + t^4), y -> (-2 t + 2 t^3)/(1 + 6 t^2 + t^4)
   - the long form is then made monic and short;
   - the inverse map comes from a Laurent linear system.
 - Both maps are verified on the curve.
-- `JInvariant` computes the classical I and J invariants directly for
-  y² = quartic, with no rational point needed. Otherwise it goes through
-  `WeierstrassForm`.
+- `JInvariant` needs no rational point in three cases:
+  - y² = quartic: the classical I and J invariants;
+  - any curve of degree 2 in y (or in x), a y² + b y + c: the squarefree part of
+    b² − 4ac is a cubic or quartic with the same j;
+  - a plane cubic: the Aronhold invariants s, t from the Hessian pencil (with
+    H = Hess(F), Hess(λF + μH) has λ²μ-coefficient s F and λμ²-coefficient
+    t F − s H), and j = 1728·4a³/(4a³ + 27b²) with a = −s/576, b = t/41472.
+
+  Otherwise it goes through `WeierstrassForm`, which needs a rational place.
 
 ```mathematica
 In[1]:= JInvariant[y^2 + y - x^3 + x, {x, y}]
 Out[1]= 110592/37
+
+In[2]:= JInvariant[3 x^3 + 4 y^3 + 5, {x, y}]      (* Selmer: no rational point *)
+Out[2]= 0
+
+In[3]:= JInvariant[x^2 y^2 - x^2 - y^2 - 3, {x, y}]
+Out[3]= 2048/3
 ```
 
 ## HyperellipticCurveQ / HyperellipticForm
@@ -371,7 +383,16 @@ Out[1]= {v^2 == 3 + 36 u^6, {u -> x, v -> 3 y}}
 - Intersection numbers come from the planar rotation system. Integer
   symplectic Gram–Schmidt then gives a/b cycles.
 - Periods are adaptive Gauss–Legendre quadratures in ball arithmetic at
-  `WorkingPrecision` (MachinePrecision by default).
+  `WorkingPrecision` (MachinePrecision by default); results carry exactly the
+  requested `Precision`. Each Voronoi edge is cut into pieces no longer than
+  their distance to the nearest branch point, so the quadrature converges
+  geometrically at any precision. Components below 2^−(¾ of the working bits)
+  of the largest entry are returned as 0 (rounding noise of an exact 0).
+- `MonodromyGroup` builds only the lifted path graph (no periods); its numbers
+  are machine-precision labels, and `WorkingPrecision` does not change them.
+- Limitation: branch points closer than about 10⁻¹⁰ relative to their size
+  (a near-node such as (x − 1)(x − 1 − 10⁻¹²)(x + 1)) defeat the
+  double-precision continuation and give `::path`.
 - Ω is checked to be symmetric with Im Ω > 0 (`::riem` otherwise).
 - Verified for genus 1 against `JInvariant` through the theta-constant formula
   for j(τ). Verified for genus 2 and the Klein quartic against closed forms.
@@ -404,3 +425,8 @@ Out[2]= {{0.125 + 0.992157*I, 0.25 - 0.661438*I, -0.625 + 0.330719*I}, ...}
 - `Protected`. `SiegelReduce` corresponds to Maple's `algcurves[Siegel]`.
 - The functions evaluate on inexact input, at its precision.
 - θ[½,½] = −θ₁ in the `EllipticTheta` normalisation.
+- Malformed shapes give `::dims`; a theta series that cannot be evaluated at
+  the input's precision gives `::prec`. `SiegelReduce` checks that its image is
+  in Siegel space and reduced, and gives `::prec` when the input's imaginary
+  part is too small for its precision (`{{0.3 + 10^-40 I}}` at machine
+  precision).

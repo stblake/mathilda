@@ -138,7 +138,35 @@ static void test_leaks(void) {
     leak_free_warm("HyperellipticCurveQ[x^4 + y^4 - 1, {x, y}]");
     leak_free_warm("HyperellipticForm[y^2 - x^5 - 1, {x, y}, {u, v}]");
     leak_free_warm("WeierstrassForm[y^2 - x^5 - 1, {x, y}, {u, v}]");
+    /* benchmark 268: point-free JInvariant routes, failure paths, renamed parameter */
+    leak_free_warm("JInvariant[3 x^3 + 4 y^3 + 5, {x, y}]");
+    leak_free_warm("JInvariant[x^2 y^2 - x^2 - y^2 - 3, {x, y}]");
+    leak_free_warm("AlgebraicCurveImplicitization[{Sin[t], t}, t, {x, y}]");
+    leak_free_warm("AlgebraicCurveImplicitization[{a t^2, t^3}, t, {x, y}]");
+    leak_free_warm("AlgebraicCurveParametrization[y^2 - x^3, {x, y}, x]");
     ac_cache_clear();
+}
+
+/* Benchmark 268 (stress test against AXIOM / FriCAS / PARI) regressions. */
+static void test_stress_regressions(void) {
+    /* a parameter named like a curve variable was substituted away ({x -> 1, y -> 1}) */
+    EQ("AlgebraicCurveParametrization[y^2 - x^3, {x, y}, x]", "{x -> x^2, y -> x^3}");
+    EQ("AlgebraicCurveParametrization[(x^2 + y^2)^2 - (x^2 - y^2), {x, y}, y]",
+       "{x -> (1 - y^4)/(1 + 6 y^2 + y^4), y -> (-2 y + 2 y^3)/(1 + 6 y^2 + y^4)}");
+    test_mute_messages();
+    /* a non-rational X(t) became AlgebraicCurve[Resultant[...]]; symbolic coefficients an inert curve */
+    EQ("Check[AlgebraicCurveImplicitization[{Sin[t], t}, t, {x, y}], failed]", "failed");
+    EQ("Check[AlgebraicCurveImplicitization[{a t^2, t^3}, t, {x, y}], failed]", "failed");
+    EQ("AlgebraicCurveImplicitization[{t^2, t^3}, t, {x, y}]", "AlgebraicCurve[-x^3 + y^2, {x, y}]");
+    /* the arity message counts the call as written (f, {x, y} is two arguments) */
+    EQ("Check[WeierstrassForm[y^2 - x^3 - 1, {x, y}], failed, WeierstrassForm::argt]", "failed");
+    /* JInvariant without a rational point (values from PARI's ellfromeqn) */
+    EQ("JInvariant[3 x^3 + 4 y^3 + 5, {x, y}]", "0");                         /* Selmer: no point */
+    EQ("JInvariant[x^2 y^2 - x^2 - y^2 - 3, {x, y}]", "2048/3");               /* biquadratic      */
+    EQ("JInvariant[x^3 + y^3 + x y - 1, {x, y}]", "-10218313/17576");
+    EQ("JInvariant[x^2 y^2 - 2 x^2 + 3 y^2 + x y - 1, {x, y}]", "7916293657/1253094");
+    EQ("JInvariant[x^2 y + y^2 x + x + y + 1 + x^3, {x, y}]", "32768/459");
+    EQ("JInvariant[x^3 + 2 y^3 - 3 x y + x - 1, {x, y}]", "2657205/1546");
 }
 
 int main(void) {
@@ -150,6 +178,7 @@ int main(void) {
     TEST(test_weierstrass);
     TEST(test_jinvariant);
     TEST(test_hyperelliptic);
+    TEST(test_stress_regressions);
     TEST(test_laurent);
     TEST(test_docs);
     TEST(test_leaks);

@@ -373,6 +373,65 @@ static Expr* irr_specialize(const Expr* poly, Expr** vars, size_t v_count,
                                            (Expr*[]){eval_and_free(ra)}, 1));
 }
 
+/* Is the rational point P = (x = a, y = b) of the bivariate curve f = 0 a point
+ * with exactly ONE branch?  Certified when the local Newton diagram of
+ * f(a + u, b + v) is the single segment (0, m) -- (k, 0) with gcd(k, m) = 1:
+ * every other term lies strictly above it, so the edge polynomial is the
+ * binomial c v^m + d u^k, irreducible in the Puiseux sense, and all m roots
+ * v ~ u^(k/m) form one cycle.  (A smooth point is the case min(k, m) = 1.)
+ * Returns 1 when certified, 0 otherwise (including "P is not on f"). */
+static int irr_unibranch_point(const Expr* poly, Expr** vars, size_t xi, size_t yi,
+                               int64_t a, const Expr* b) {
+    Expr* u = expr_new_symbol("IrreduciblePolynomialQ$u");
+    Expr* v = expr_new_symbol("IrreduciblePolynomialQ$v");
+    Expr* rx = expr_new_function(expr_new_symbol(SYM_Rule),
+        (Expr*[]){expr_copy(vars[xi]), expr_new_function(expr_new_symbol(SYM_Plus),
+                                          (Expr*[]){expr_new_integer(a), expr_copy(u)}, 2)}, 2);
+    Expr* ry = expr_new_function(expr_new_symbol(SYM_Rule),
+        (Expr*[]){expr_copy(vars[yi]), expr_new_function(expr_new_symbol(SYM_Plus),
+                                          (Expr*[]){expr_copy((Expr*)b), expr_copy(v)}, 2)}, 2);
+    Expr* ra = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+        (Expr*[]){expr_copy((Expr*)poly), expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){rx, ry}, 2)}, 2);
+    Expr* ex = expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){ra}, 1);
+    Expr* cr = eval_and_free(expr_new_function(expr_new_symbol(SYM_CoefficientRules),
+        (Expr*[]){ex, expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){u, v}, 2)}, 2));
+    int ok = cr->type == EXPR_FUNCTION && cr->data.function.head->type == EXPR_SYMBOL &&
+             cr->data.function.head->data.symbol.name == SYM_List;
+    size_t nt = ok ? cr->data.function.arg_count : 0;
+    int64_t* ei = malloc(sizeof(int64_t) * (nt ? nt : 1));
+    int64_t* ej = malloc(sizeof(int64_t) * (nt ? nt : 1));
+    int64_t k = -1, m = -1;
+    for (size_t t = 0; ok && t < nt; t++) {
+        const Expr* r = cr->data.function.args[t];
+        const Expr* e = (r->type == EXPR_FUNCTION && r->data.function.arg_count == 2)
+                            ? r->data.function.args[0] : NULL;
+        if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 2 ||
+            e->data.function.args[0]->type != EXPR_INTEGER || e->data.function.args[1]->type != EXPR_INTEGER) {
+            ok = 0;
+            break;
+        }
+        ei[t] = e->data.function.args[0]->data.integer;
+        ej[t] = e->data.function.args[1]->data.integer;
+        if (ei[t] == 0 && ej[t] == 0) ok = 0;                       /* P is not on the curve */
+        if (ei[t] == 0 && (m < 0 || ej[t] < m)) m = ej[t];
+        if (ej[t] == 0 && (k < 0 || ei[t] < k)) k = ei[t];
+    }
+    if (ok) ok = k >= 1 && m >= 1;
+    if (ok) {
+        int64_t g = k, h = m;
+        while (h) { int64_t t = g % h; g = h; h = t; }
+        ok = g == 1;
+    }
+    /* every term on or above the segment, i/k + j/m >= 1; with gcd 1 only the
+     * two endpoints lie on it */
+    for (size_t t = 0; ok && t < nt; t++)
+        if (ei[t] * m + ej[t] * k < k * m) ok = 0;
+    free(ei);
+    free(ej);
+    expr_free(cr);
+    return ok;
+}
+
 /* Absolute irreducibility (Extension -> All) of a multivariate polynomial
  * with rational coefficients, decided exactly:
  *
@@ -413,62 +472,113 @@ static int irr_absolute_multivariate(const Expr* poly, Expr** vars, size_t v_cou
     expr_free(fq);
     if (nq != 1) { free(vals); return nq > 1 ? 0 : -1; }
 
-    /* 2. Main variable: the first of positive degree. */
-    size_t y = v_count;
-    int n = 0;
-    for (size_t i = 0; i < v_count && y == v_count; i++) {
+    /* 2. Degree 1 in some variable: f = a y + b with gcd(a, b) = 1 over Q,
+     *    which stays 1 over C -- True. */
+    bool any = false;
+    for (size_t i = 0; i < v_count; i++) {
         int d = get_degree_poly((Expr*)poly, vars[i]);
-        if (d >= 1) { y = i; n = d; }
+        if (d == 1) { free(vals); return 1; }
+        if (d >= 1) any = true;
     }
-    if (y == v_count) { free(vals); return -1; }
-    if (n == 1) { free(vals); return 1; }
+    if (!any) { free(vals); return -1; }
 
-    /* 3. A squarefree full-degree specialisation, then one Factor over Q(t). */
+    /* 3. Among squarefree full-degree specialisations in EVERY main variable,
+     *    the one whose least irreducible factor h has the least degree: the
+     *    Factor over Q(t) costs like a norm of degree deg(h) * deg f, so a
+     *    degree-19 field where a rational point exists (y^2 = x^19 + 1 with
+     *    the main variable x: 5.7 s; with y at x = 0: a rational smooth point,
+     *    no Factor at all) is the whole cost of the test.  Values are tried
+     *    smallest first (0, 1, -1, 2, ...), which favours rational points.
+     *    A degree-1 factor ends the search: t rational, f absolutely
+     *    irreducible. */
     int verdict = -1;
-    for (int trial = 0; trial < 40 && verdict < 0; trial++) {
-        for (size_t i = 0; i < v_count; i++)
-            vals[i] = (int64_t)(((trial + 1) * (int)(2 * i + 1) + trial * trial) % 23) - 11;
-        Expr* g = irr_specialize(poly, vars, v_count, vals, y);
-        if (get_degree_poly(g, vars[y]) != n) { expr_free(g); continue; }
-        Expr* fl = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList),
-                                                   (Expr*[]){g}, 1));
-        /* {{c, 1}, {h1, e1}, ...}: squarefree iff every multiplicity is 1. */
-        bool ok = fl->type == EXPR_FUNCTION && fl->data.function.arg_count >= 2;
-        const Expr* best = NULL;
-        int best_deg = 0;
-        for (size_t k = 0; ok && k < fl->data.function.arg_count; k++) {
-            const Expr* pr = fl->data.function.args[k];
-            if (!(pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2 &&
-                  pr->data.function.args[1]->type == EXPR_INTEGER)) { ok = false; break; }
-            int dk = get_degree_poly(pr->data.function.args[0], vars[y]);
-            if (dk <= 0) continue;
-            if (pr->data.function.args[1]->data.integer != 1) { ok = false; break; }
-            if (!best || dk < best_deg) { best = pr->data.function.args[0]; best_deg = dk; }
-        }
-        if (ok && best) {
-            if (best_deg == 1) {
-                verdict = 1;
-            } else {
-                /* Root[h /. y -> #1 &, 1] */
-                Expr* slot = expr_new_function(expr_new_symbol(SYM_Slot),
-                                               (Expr*[]){expr_new_integer(1)}, 1);
-                Expr* sub = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
-                    (Expr*[]){expr_copy((Expr*)best),
-                              expr_new_function(expr_new_symbol(SYM_Rule),
-                                  (Expr*[]){expr_copy(vars[y]), slot}, 2)}, 2);
-                Expr* body = eval_and_free(sub);
-                Expr* fn = expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){body}, 1);
-                Expr* root = eval_and_free(expr_new_function(expr_new_symbol(SYM_Root),
-                                 (Expr*[]){fn, expr_new_integer(1)}, 2));
-                Expr* fe = factor_over_extension(poly, root);
-                expr_free(root);
-                int ne = count_nonconstant_factors(fe, vars, v_count);
-                expr_free(fe);
-                verdict = ne > 1 ? 0 : (ne == 1 ? 1 : -1);
+    Expr* best_h = NULL;
+    size_t best_y = 0;
+    int best_deg = 0;
+    for (size_t y = 0; y < v_count && verdict < 0; y++) {
+        int n = get_degree_poly((Expr*)poly, vars[y]);
+        if (n < 1) continue;
+        for (int trial = 0; trial < 40 && verdict < 0; trial++) {
+            for (size_t i = 0; i < v_count; i++) {
+                int k = (trial * (int)(i + 1) + (int)i * 7) % 47;       /* 0, 1, -1, 2, -2, ... */
+                vals[i] = (int64_t)((k + 1) / 2) * (k % 2 ? 1 : -1);
             }
+            Expr* g = irr_specialize(poly, vars, v_count, vals, y);
+            bool full = get_degree_poly(g, vars[y]) == n;
+            Expr* fl = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList),
+                                                       (Expr*[]){g}, 1));
+            /* {{c, 1}, {h1, e1}, ...}: squarefree iff every multiplicity is 1. */
+            bool ok = fl->type == EXPR_FUNCTION && fl->data.function.arg_count >= 2;
+            bool wellformed = ok;
+            const Expr* least = NULL;
+            int least_deg = 0;
+            for (size_t k = 0; wellformed && k < fl->data.function.arg_count; k++) {
+                const Expr* pr = fl->data.function.args[k];
+                if (!(pr->type == EXPR_FUNCTION && pr->data.function.arg_count == 2 &&
+                      pr->data.function.args[1]->type == EXPR_INTEGER)) { ok = wellformed = false; break; }
+                int dk = get_degree_poly(pr->data.function.args[0], vars[y]);
+                if (dk <= 0) continue;
+                int64_t mult = pr->data.function.args[1]->data.integer;
+                /* A linear factor is a rational point P of f = 0.  A point with
+                 * one branch lies on exactly one absolutely irreducible
+                 * component, which every automorphism of Qbar maps to itself
+                 * (P is rational): it is defined over Q, so it is f.  A simple
+                 * root is a smooth point; a multiple one (bivariate) gets the
+                 * local Newton-diagram test.  Neither needs full degree or a
+                 * squarefree fibre. */
+                if (dk == 1 && verdict < 0) {
+                    if (mult == 1) {
+                        verdict = 1;
+                    } else if (v_count == 2) {
+                        Expr* lin = pr->data.function.args[0];
+                        Expr* c1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+                            (Expr*[]){expr_copy(lin), expr_copy(vars[y]), expr_new_integer(1)}, 3));
+                        Expr* c0 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+                            (Expr*[]){expr_copy(lin), expr_copy(vars[y]), expr_new_integer(0)}, 3));
+                        Expr* bb = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                            (Expr*[]){expr_new_integer(-1), c0,
+                                      expr_new_function(expr_new_symbol(SYM_Power),
+                                          (Expr*[]){c1, expr_new_integer(-1)}, 2)}, 3));
+                        if (irr_unibranch_point(poly, vars, 1 - y, y, vals[1 - y], bb)) verdict = 1;
+                        expr_free(bb);
+                    }
+                }
+                if (mult != 1) { ok = false; continue; }
+                if (!least || dk < least_deg) { least = pr->data.function.args[0]; least_deg = dk; }
+            }
+            if (!full) ok = false;
+            if (ok && least) {
+                if (least_deg == 1) {
+                    verdict = 1;
+                } else if (!best_h || least_deg < best_deg) {
+                    if (best_h) expr_free(best_h);
+                    best_h = expr_copy((Expr*)least);
+                    best_deg = least_deg;
+                    best_y = y;
+                }
+            }
+            expr_free(fl);
         }
-        expr_free(fl);
     }
+    if (verdict < 0 && best_h) {
+        /* Root[h /. y -> #1 &, 1] */
+        Expr* slot = expr_new_function(expr_new_symbol(SYM_Slot),
+                                       (Expr*[]){expr_new_integer(1)}, 1);
+        Expr* sub = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+            (Expr*[]){expr_copy(best_h),
+                      expr_new_function(expr_new_symbol(SYM_Rule),
+                          (Expr*[]){expr_copy(vars[best_y]), slot}, 2)}, 2);
+        Expr* body = eval_and_free(sub);
+        Expr* fn = expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){body}, 1);
+        Expr* root = eval_and_free(expr_new_function(expr_new_symbol(SYM_Root),
+                         (Expr*[]){fn, expr_new_integer(1)}, 2));
+        Expr* fe = factor_over_extension(poly, root);
+        expr_free(root);
+        int ne = count_nonconstant_factors(fe, vars, v_count);
+        expr_free(fe);
+        verdict = ne > 1 ? 0 : (ne == 1 ? 1 : -1);
+    }
+    if (best_h) expr_free(best_h);
     free(vals);
     return verdict;
 }

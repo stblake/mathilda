@@ -26,6 +26,7 @@
 #include "eval.h"
 #include "sym_names.h"
 #include "flint_bridge_internal.h"
+#include "numeric.h"
 
 /* Precision of a real Expr: 0 exact, 53 machine, bits for MPFR, -1 not a number. */
 static slong real_prec(const Expr* e) {
@@ -182,6 +183,35 @@ Expr* ac_acb_mat_to_expr(const acb_mat_t M, slong out_prec) {
     return out;
 }
 
+void ac_acb_mat_trim(acb_mat_t M, slong out_prec, int unit_floor) {
+    /* the scale: the largest |component|, at least 1 when unit_floor */
+    arf_t mx, t, a;
+    arf_init(mx); arf_init(t); arf_init(a);
+    if (unit_floor) arf_one(mx);
+    for (slong i = 0; i < acb_mat_nrows(M); i++)
+        for (slong j = 0; j < acb_mat_ncols(M); j++) {
+            acb_srcptr z = acb_mat_entry(M, i, j);
+            arf_abs(a, arb_midref(acb_realref(z)));
+            if (arf_cmp(a, mx) > 0) arf_set(mx, a);
+            arf_abs(a, arb_midref(acb_imagref(z)));
+            if (arf_cmp(a, mx) > 0) arf_set(mx, a);
+        }
+    arf_mul_2exp_si(t, mx, -(out_prec - FLINT_MAX(6, out_prec / 4)));
+    acb_t w;
+    acb_init(w);
+    for (slong i = 0; i < acb_mat_nrows(M); i++)
+        for (slong j = 0; j < acb_mat_ncols(M); j++) {
+            acb_set(w, acb_mat_entry(M, i, j));
+            int re0 = arf_cmpabs(arb_midref(acb_realref(w)), t) < 0;
+            int im0 = arf_cmpabs(arb_midref(acb_imagref(w)), t) < 0;
+            if (re0) arb_zero(acb_realref(w));
+            if (im0) arb_zero(acb_imagref(w));
+            if (re0 || im0) acb_set(acb_mat_entry(M, i, j), w);
+        }
+    acb_clear(w);
+    arf_clear(mx); arf_clear(t); arf_clear(a);
+}
+
 slong ac_working_precision(Expr* const* opts, size_t n, slong deflt) {
     for (size_t i = 0; i < n; i++) {
         const Expr* o = opts[i];
@@ -189,11 +219,14 @@ slong ac_working_precision(Expr* const* opts, size_t n, slong deflt) {
             o->data.function.args[0]->type == EXPR_SYMBOL &&
             o->data.function.args[0]->data.symbol.name == SYM_WorkingPrecision) {
             const Expr* v = o->data.function.args[1];
+            /* the WIDTH that carries d digits (the kernel's guard bits included), so a
+             * result computed and returned at this width reports Precision d, as
+             * N[..., d] does (numeric.h); MachinePrecision is the 53-bit double */
             if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_MachinePrecision) return 53;
             if (v->type == EXPR_INTEGER && v->data.integer > 0 && v->data.integer < 100000)
-                return (slong)(v->data.integer * 3.3219280948873623) + 1;
+                return v->data.integer <= 15 ? 53 : (slong)numeric_digits_to_bits((double)v->data.integer);
             if (v->type == EXPR_REAL && v->data.real > 0 && v->data.real < 100000)
-                return (slong)(v->data.real * 3.3219280948873623) + 1;
+                return v->data.real <= 15.0 ? 53 : (slong)numeric_digits_to_bits(v->data.real);
             return -1;
         }
     }

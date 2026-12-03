@@ -349,6 +349,10 @@ AcCurve* ac_curve_from_args(const char* head, Expr* const* args, size_t n, size_
         if (c) *consumed = 2;
         return c;
     }
+    /* neither form: say so (it stayed silent, e.g. AlgebraicCurveGenus[y^2 - x^3 - 1]) */
+    if (n >= 1)
+        ac_msg(head, "curve", "%s",
+               "The curve must be given as an AlgebraicCurve or as a polynomial followed by its variables {x, y}.");
     return NULL;
 }
 
@@ -358,6 +362,21 @@ AcCurve* ac_curve_from_args(const char* head, Expr* const* args, size_t n, size_
 
 static Expr* builtin_algebraic_curve(Expr* res) {
     size_t n = res->data.function.arg_count;
+    if (n > 2) {
+        /* an option, not a stray argument: say which */
+        const Expr* o = res->data.function.args[2];
+        if ((ac_is_head(o, SYM_Rule) || ac_is_head(o, SYM_RuleDelayed)) && o->data.function.arg_count == 2) {
+            const Expr* k = o->data.function.args[0];
+            char* ks = ac_str(k);
+            if (k->type == EXPR_SYMBOL && strcmp(k->data.symbol.name, "Extension") == 0)
+                ac_msg(SYM_AlgebraicCurve, "extn", "%s",
+                       "Curves over number fields (Extension -> ...) are not supported yet; the coefficients must be rational.");
+            else
+                ac_msg(SYM_AlgebraicCurve, "optx", "Unknown option %s in AlgebraicCurve.", ks);
+            free(ks);
+            return NULL;
+        }
+    }
     if (n != 2) return builtin_arg_error("AlgebraicCurve", n, 2, 2);
     if (ac_cache_contains(res)) return NULL;          /* canonical, validated */
     Expr* canon = ac_canonicalize(SYM_AlgebraicCurve, res->data.function.args[0],
@@ -408,12 +427,15 @@ static Expr* props_list(void) {
     return ac_eval(ac_fn(SYM_Sort, 1, l));
 }
 
+/* used: the arguments the curve took (1 for an AlgebraicCurve, 2 for f, {x, y});
+ * an arity message counts the call as written (WeierstrassForm[f, {x, y}] has 2
+ * arguments and needs 3, not "1 argument; 2 or 3 expected"). */
 static Expr* call_prop(const AcProp* p, AcCurve* c, const char* who,
-                       Expr* const* rest, size_t nrest) {
+                       Expr* const* rest, size_t nrest, size_t used) {
     if (nrest < p->min_rest || nrest > p->max_rest) {
         if (who != SYM_AlgebraicCurve)
-            return builtin_arg_error(who, nrest + 1, p->min_rest + 1,
-                                     p->max_rest == SIZE_MAX ? SIZE_MAX : p->max_rest + 1);
+            return builtin_arg_error(who, nrest + used, p->min_rest + used,
+                                     p->max_rest == SIZE_MAX ? SIZE_MAX : p->max_rest + used);
         /* c["Prop", rest...]: count the property's own arguments. */
         if (p->max_rest == SIZE_MAX)
             ac_msg(who, "pargs", "Property %s takes at least %zu argument(s); %zu given.",
@@ -444,14 +466,14 @@ static int is_method_rule(const Expr* e) {
  * option) runs the property itself, a registered method name runs that
  * method, anything else is ::method. */
 static Expr* call_prop_method(const AcProp* p, AcCurve* c, const char* who,
-                              Expr* const* rest, size_t nrest) {
+                              Expr* const* rest, size_t nrest, size_t used) {
     if (nrest == 0 || !is_method_rule(rest[nrest - 1]))
-        return call_prop(p, c, who, rest, nrest);
+        return call_prop(p, c, who, rest, nrest, used);
     const Expr* v = rest[nrest - 1]->data.function.args[1];
     const char* name = NULL;
     if (v->type == EXPR_STRING) name = v->data.string;
     else if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) name = "Automatic";
-    if (name && strcmp(name, "Automatic") == 0) return call_prop(p, c, who, rest, nrest - 1);
+    if (name && strcmp(name, "Automatic") == 0) return call_prop(p, c, who, rest, nrest - 1, used);
     const AcMethod* m = name ? find_method(p->name, name) : NULL;
     if (!m) {
         char* vs = ac_str(v);
@@ -464,14 +486,15 @@ static Expr* call_prop_method(const AcProp* p, AcCurve* c, const char* who,
             if (len + need + 1 > cap) { cap = 2 * (len + need + 1); list = realloc(list, cap); }
             len += (size_t)snprintf(list + len, cap - len, "%s\"%s\"", len ? ", " : "", g_methods[i].name);
         }
-        ac_msg(who, "method", "Method -> %s is not Automatic or one of {%s}.", vs, list);
+        if (len) ac_msg(who, "method", "Method -> %s is not Automatic or one of {%s}.", vs, list);
+        else ac_msg(who, "method", "Method -> %s is not valid: Automatic is the only method.", vs);
         free(vs);
         free(list);
         return NULL;
     }
     AcProp q = *p;
     q.fn = m->fn;
-    return call_prop(&q, c, who, rest, nrest - 1);
+    return call_prop(&q, c, who, rest, nrest - 1, used);
 }
 
 static Expr* builtin_ac_method_head(Expr* res) {
@@ -492,7 +515,7 @@ static Expr* builtin_ac_method_head(Expr* res) {
     size_t nrest = n - used;
     /* a Method option on a method head is redundant: dropped */
     if (nrest > 0 && is_method_rule(res->data.function.args[n - 1])) nrest--;
-    Expr* out = call_prop(&q, c, head, res->data.function.args + used, nrest);
+    Expr* out = call_prop(&q, c, head, res->data.function.args + used, nrest, used);
     ac_curve_release(c);
     return out;
 }
@@ -506,7 +529,7 @@ static Expr* builtin_ac_head(Expr* res) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(head, res->data.function.args, n, &used);
     if (!c) return NULL;
-    Expr* out = call_prop_method(p, c, head, res->data.function.args + used, n - used);
+    Expr* out = call_prop_method(p, c, head, res->data.function.args + used, n - used, used);
     ac_curve_release(c);
     return out;
 }
@@ -524,7 +547,7 @@ Expr* ac_apply(const Expr* curve, Expr* const* args, size_t nargs) {
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(SYM_AlgebraicCurve, one, 1, &used);
     if (!c) return NULL;
-    Expr* out = call_prop_method(p, c, SYM_AlgebraicCurve, args + 1, nargs - 1);
+    Expr* out = call_prop_method(p, c, SYM_AlgebraicCurve, args + 1, nargs - 1, 1);
     ac_curve_release(c);
     return out;
 }

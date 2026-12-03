@@ -21,8 +21,16 @@ int   ac_expr_to_acb_mat(acb_mat_t M, const Expr* e, slong prec, slong* inexact_
 /* Midpoints as machine numbers (out_prec <= 53) or MPFR numbers. */
 Expr* ac_acb_to_expr(const acb_t z, slong out_prec);
 Expr* ac_acb_mat_to_expr(const acb_mat_t M, slong out_prec);
-/* WorkingPrecision -> p among opts (digits -> bits); deflt when absent, -1 when
- * invalid. */
+/* Zero every real or imaginary part below 2^-(out_prec - max(6, out_prec/4))
+ * of the scale -- the largest component, at least 1 when unit_floor: in a
+ * period matrix such a component is rounding noise of an exact 0 (a cycle the
+ * differential integrates to 0 by symmetry); an Abel map lives on the scale of
+ * its unit a-periods. */
+void  ac_acb_mat_trim(acb_mat_t M, slong out_prec, int unit_floor);
+/* WorkingPrecision -> p among opts, as the mantissa WIDTH in bits that carries p
+ * digits (numeric_digits_to_bits: precision + guard, so a result returned at it
+ * reports Precision p; p <= 15 and MachinePrecision give 53); deflt when absent,
+ * -1 when invalid. */
 slong ac_working_precision(Expr* const* opts, size_t n, slong deflt);
 
 #endif /* USE_FLINT */

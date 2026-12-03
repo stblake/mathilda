@@ -254,6 +254,38 @@ static void test_genus(void) {
     EQ("AlgebraicCurve[y^2 - x^3 - x, {x, y}][\"Genus\"]", "1");
 }
 
+/* High-degree curves whose genus is immediate (benchmark 268, B7).  The genus
+ * itself costs milliseconds; the absolute-irreducibility precheck
+ * (IrreduciblePolynomialQ[f, Extension -> All]) used to factor f over a number
+ * field of degree deg_x f (y^2 = x^n + 1: 33 s at n = 23, ~n^8).  It now
+ * certifies from a rational point with one branch, or factors over the
+ * smallest field the specialisations offer.  The TimeConstrained limit turns a
+ * regression into a failure instead of a hang.  Genera by Riemann-Hurwitz:
+ *   y^2 = x^101 + 1        g = 50
+ *   y^50 = x^49 + 1        2g - 2 = -100 + 49 * 49 + 49        -> g = 1176
+ *   y^6 = x^5 (x-5) (x-1)^3 (x+1)^5 (x+5)^5   (deg 19)
+ *        ram 5 + 5 + 4 + 5 + 5 + inf (6 - gcd(6, 19) = 5) = 29 -> g = 9
+ *   y^7 = (x-5)^4 (x-2)^3 (x+3)^4 (x+4)^4 (x+5)^4   (deg 19)
+ *        ram 5 * 6 + inf 6 = 36 -> 2g - 2 = -14 + 36           -> g = 12 */
+static void test_genus_high_degree(void) {
+    const char* cases[][2] = {
+        { "y^2 - x^101 - 1", "50" },
+        { "y^50 - x^49 - 1", "1176" },
+        { "y^6 - x^5 (x - 5) (x - 1)^3 (x + 1)^5 (x + 5)^5", "9" },
+        { "y^7 - (x - 5)^4 (x - 2)^3 (x + 3)^4 (x + 4)^4 (x + 5)^4", "12" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "TimeConstrained[AlgebraicCurveGenus[%s, {x, y}], 10, $TimedOut]", cases[i][0]);
+        assert_eval_eq(buf, cases[i][1], 0);
+        snprintf(buf, sizeof buf, "TimeConstrained[Values[AlgebraicCurve[%s, {x, y}][\"GenusCertificate\"]], 10, $TimedOut]",
+                 cases[i][0]);
+        char want[64];
+        snprintf(want, sizeof want, "{%s, %s}", cases[i][1], cases[i][1]);
+        assert_eval_eq(buf, want, 0);
+    }
+}
+
 static void test_singularities(void) {
     EQ("AlgebraicCurveSingularities[x^4 + y^4 - 1, {x, y}]", "{}");
     EQ("AlgebraicCurveSingularities[y^2 - x^3, {x, y}]",
@@ -387,6 +419,7 @@ int main(void) {
     TEST(test_nf_extend);
     TEST(test_duval_engine);
     TEST(test_genus);
+    TEST(test_genus_high_degree);
     TEST(test_singularities);
     TEST(test_newton_polygon);
     TEST(test_puiseux);
