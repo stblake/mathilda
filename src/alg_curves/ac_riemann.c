@@ -679,6 +679,8 @@ typedef struct {
     ac_bpoly_t fy;
     const ac_bpoly_struct* f;
     slong      prec;
+    DCurve*    dP;          /* the same in doubles (machine precision)     */
+    DCurve     dfy;
 } PerCtx;
 
 /* acb value of an integer bpoly at (x, y). */
@@ -699,11 +701,100 @@ static void bpoly_eval_acb(acb_t out, const ac_bpoly_t B, const acb_t x, const a
     acb_clear(c); acb_clear(t);
 }
 
+/* Gauss-Legendre rules, cached per (N, precision): nodes descending from 1 to
+ * -1 as arb_hypgeom_legendre_p_ui_root returns them (index k), with weights. */
+typedef struct { slong N, prec; arb_ptr node, weight; } GLRule;
+static GLRule* g_gl = NULL;
+static slong g_ngl = 0;
+
+static void gl_cache_clear(void) {
+    for (slong i = 0; i < g_ngl; i++) {
+        _arb_vec_clear(g_gl[i].node, g_gl[i].N);
+        _arb_vec_clear(g_gl[i].weight, g_gl[i].N);
+    }
+    free(g_gl);
+    g_gl = NULL;
+    g_ngl = 0;
+}
+
+static const GLRule* gl_rule(slong N, slong prec) {
+    for (slong i = 0; i < g_ngl; i++)
+        if (g_gl[i].N == N && g_gl[i].prec >= prec) return g_gl + i;
+    if (g_ngl == 0) atexit(gl_cache_clear);
+    g_gl = realloc(g_gl, (size_t)(g_ngl + 1) * sizeof(GLRule));
+    GLRule* r = g_gl + g_ngl++;
+    r->N = N;
+    r->prec = prec;
+    r->node = _arb_vec_init(N);
+    r->weight = _arb_vec_init(N);
+    for (slong k = 0; k < N; k++) {
+        arb_hypgeom_legendre_p_ui_root(r->node + k, r->weight + k, (ulong)N, (ulong)k, prec);
+        arb_get_mid_arb(r->node + k, r->node + k);
+        arb_get_mid_arb(r->weight + k, r->weight + k);
+    }
+    return r;
+}
+
 /* Integrals of the g differentials along edge (x0 -> x1) on the sheet whose
  * value at x0 is y0 (doubles); res[j] += integral.  1 on success. */
 static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd* yfib, slong sheet,
                           acb_ptr res) {
     cd y0 = yfib[sheet];
+    if (C->prec <= 53 && C->dP) {
+        /* machine precision: all in doubles (the continued sheet values are
+         * converged Newton iterates already) */
+        slong g = C->g, n = S->n;
+        cd* prev = calloc((size_t)g, sizeof(cd));
+        cd* cur = calloc((size_t)g, sizeof(cd));
+        cd* yv = malloc((size_t)n * sizeof(cd));
+        cd* c = malloc((size_t)(FLINT_MAX(C->dfy.n, n) + 2) * sizeof(cd));
+        cd hx = cscale(csub(x1, x0), 0.5);
+        int ok = 0;
+        for (slong N = 12; N <= 1536; N *= 2) {
+            const GLRule* rule = gl_rule(N, 64);
+            memcpy(yv, yfib, (size_t)n * sizeof(cd));
+            for (slong j = 0; j < g; j++) cur[j] = cmk(0, 0);
+            double tprev = 0;
+            int cont_ok = 1;
+            for (slong k = N - 1; k >= 0 && cont_ok; k--) {
+                double nd = arf_get_d(arb_midref(rule->node + k), ARF_RND_NEAR);
+                double wd = arf_get_d(arb_midref(rule->weight + k), ARF_RND_NEAR);
+                double tn = (nd + 1) / 2;
+                cd xa = cadd(x0, cscale(csub(x1, x0), tprev));
+                cd xb = cadd(x0, cscale(csub(x1, x0), tn));
+                if (tn > tprev) cont_ok = continue_segment(&S->D, xa, xb, yv);
+                tprev = tn;
+                cd y = yv[sheet], fyv, dum;
+                dcurve_coeffs(&C->dfy, xb, c, NULL);
+                dpoly_eval(c, C->dfy.n, y, &fyv, &dum);
+                for (slong j = 0; j < g; j++) {
+                    cd pv;
+                    dcurve_coeffs(C->dP + j, xb, c, NULL);
+                    dpoly_eval(c, C->dP[j].n, y, &pv, &dum);
+                    cur[j] = cadd(cur[j], cscale(cdiv(pv, fyv), wd));
+                }
+            }
+            if (!cont_ok) break;
+            for (slong j = 0; j < g; j++) cur[j] = cmul(cur[j], hx);
+            if (N > 12) {
+                int agree = 1;
+                for (slong j = 0; j < g && agree; j++)
+                    if (cabs2(csub(cur[j], prev[j])) > 1e-13 * (1 + cabs2(cur[j]))) agree = 0;
+                if (agree) { ok = 1; break; }
+            }
+            memcpy(prev, cur, (size_t)g * sizeof(cd));
+        }
+        if (ok)
+            for (slong j = 0; j < g; j++) {
+                acb_t t;
+                acb_init(t);
+                acb_set_d_d(t, cur[j].re, cur[j].im);
+                acb_add(res + j, res + j, t, C->prec + 20);
+                acb_clear(t);
+            }
+        free(prev); free(cur); free(yv); free(c);
+        return ok;
+    }
     slong prec = C->prec + 20;
     slong g = C->g;
     acb_ptr prev = _acb_vec_init(g), cur = _acb_vec_init(g);
@@ -735,9 +826,11 @@ static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const
             acb_clear(xb);
         }
         for (slong k = N - 1; k >= 0 && cont_ok; k--) {      /* roots descend from 1 to -1 */
-            arb_hypgeom_legendre_p_ui_root(node, weight, (ulong)N, (ulong)k, prec);
-            arb_get_mid_arb(node, node);
-            arb_get_mid_arb(weight, weight);
+            {
+                const GLRule* rule = gl_rule(N, prec);
+                arb_set(node, rule->node + k);
+                arb_set(weight, rule->weight + k);
+            }
             double tn = (arf_get_d(arb_midref(node), ARF_RND_NEAR) + 1) / 2;
             (void)tprev;
             /* continue all sheets from the previous node to this one; ours is index s */
@@ -844,22 +937,59 @@ static int perctx_build(PerCtx* C, AcCurve* c, slong g, slong prec) {
     }
     fmpq_clear(sc);
     if (ad) expr_free(ad);
+    if (ok) {
+        C->dP = malloc((size_t)g * sizeof(DCurve));
+        for (slong j = 0; j < g; j++) dcurve_init(C->dP + j, C->P + j);
+        dcurve_init(&C->dfy, C->fy);
+    }
     return ok;
 }
 
 static void perctx_clear(PerCtx* C) {
+    if (C->dP) {
+        for (slong j = 0; j < C->g; j++) dcurve_clear(C->dP + j);
+        free(C->dP);
+        dcurve_clear(&C->dfy);
+    }
     for (slong j = 0; j < C->g; j++) ac_bpoly_clear(C->P + j);
     flint_free(C->P);
     ac_bpoly_clear(C->fy);
 }
 
+/* Integrals along the lifted edges, memoised: memo[(e * n + s) * g + j] is the
+ * integral along edge e from eu[e] on sheet s (computed once); a traversal from
+ * ev[e] is minus the integral from eu[e] on the corresponding sheet. */
+typedef struct {
+    acb_ptr        val;
+    unsigned char* have;
+} EdgeMemo;
+
+static int memo_edge(const Surface* S, const PerCtx* C, EdgeMemo* M, slong e, slong s) {
+    slong n = S->n, g = C->g;
+    if (M->have[e * n + s]) return 1;
+    acb_ptr r = M->val + (e * n + s) * g;
+    _acb_vec_zero(r, g);
+    slong a = S->G.eu[e], b = S->G.ev[e];
+    if (!edge_integrals(S, C, S->G.v[a], S->G.v[b], S->fib + a * n, s, r)) return 0;
+    M->have[e * n + s] = 1;
+    return 1;
+}
+
 /* The integrals of the differentials along a walk. */
-static int walk_integrals(const Surface* S, const PerCtx* C, const Walk* W, acb_ptr res) {
-    _acb_vec_zero(res, C->g);
+static int walk_integrals(const Surface* S, const PerCtx* C, EdgeMemo* M, const Walk* W, acb_ptr res) {
+    slong n = S->n, g = C->g;
+    _acb_vec_zero(res, g);
     for (slong i = 0; i < W->len; i++) {
-        slong v = W->vs[i], s = W->ss[i];
-        slong w = W->vs[(i + 1) % W->len];
-        if (!edge_integrals(S, C, S->G.v[v], S->G.v[w], S->fib + v * S->n, s, res)) return 0;
+        slong v = W->vs[i], s = W->ss[i], e = W->es[i];
+        if (S->G.eu[e] == v) {
+            if (!memo_edge(S, C, M, e, s)) return 0;
+            _acb_vec_add(res, res, M->val + (e * n + s) * g, g, C->prec + 20);
+        } else {
+            /* from ev[e] on sheet s: minus the forward integral on the sheet at eu[e] */
+            slong s0 = edge_sheet(S, e, v, s);
+            if (!memo_edge(S, C, M, e, s0)) return 0;
+            _acb_vec_sub(res, res, M->val + (e * n + s0) * g, g, C->prec + 20);
+        }
     }
     return 1;
 }
@@ -939,12 +1069,15 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H) {
         acb_mat_t Pc;
         acb_mat_init(Pc, g, R->ncyc);
         acb_ptr tmp = _acb_vec_init(g);
+        EdgeMemo M;
+        M.val = _acb_vec_init(R->S.G.ne * R->S.n * g);
+        M.have = calloc((size_t)(R->S.G.ne * R->S.n), 1);
         for (slong k = 0; k < R->ncyc && ok; k++) {
             /* only cycles used by the symplectic basis */
             int used = 0;
             for (slong r = 0; r < 2 * g && !used; r++) if (!fmpz_is_zero(fmpz_mat_entry(R->T, r, k))) used = 1;
             if (!used) continue;
-            ok = walk_integrals(&R->S, &C, R->cyc + k, tmp);
+            ok = walk_integrals(&R->S, &C, &M, R->cyc + k, tmp);
             for (slong j = 0; j < g && ok; j++) acb_set(acb_mat_entry(Pc, j, k), tmp + j);
         }
         if (!ok) ac_msg(H, "quad", "%s", "The period integrals did not converge.");
@@ -1003,6 +1136,8 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H) {
             }
         }
         _acb_vec_clear(tmp, g);
+        _acb_vec_clear(M.val, R->S.G.ne * R->S.n * g);
+        free(M.have);
         acb_mat_clear(Pc);
         perctx_clear(&C);
     }

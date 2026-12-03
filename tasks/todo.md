@@ -13,7 +13,8 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 - [x] W3 v0.6978: AlgebraicCurveParametrization (rational place), AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
 - [x] W4 v0.6979: MonodromyGroup, HomologyBasis, PeriodMatrix (+RiemannMatrix), SiegelReduce, SiegelTheta, AbelMap
 - [ ] MonodromyGroup: monodromy at infinity in the output; certified (Kranich) continuation instead of the separation heuristic
-- [ ] W5: performance pass + benchmarks/<n>-alg-curves
+- [x] W5 v0.6980: PeriodMatrix double fast path + edge memo + GL cache (25-77x); timing baseline in ALG_CURVES_PLAN.md
+- [ ] benchmarks/<n>-alg-curves with external reference columns (Sage RiemannSurface / Singular integralbasis)
 - [ ] Extension -> (curves over number fields)
 
 # Nested radicals in Integrate (2026-12-01)

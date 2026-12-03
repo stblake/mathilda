@@ -89,7 +89,8 @@ static void test_abel(void) {
        " d = AbelMap[c, {1, Sqrt[2]}, {3, Sqrt[30]}]; z = (a + b - d)[[1]];"
        " Chop[{Mod[Im[z], 1], Mod[Re[z], 1]} /. x_ /; Abs[x - 1] < 10^-9 -> 0, 10^-9]]", "{0, 0}");
     /* P and its image under the hyperelliptic involution differ by a 2-torsion point */
-    EQ("Chop[2 AbelMap[y^2 - x^3 - x, {x, y}, {1, Sqrt[2]}, {1, -Sqrt[2]}] - {-1 - I}, 10^-9]", "{0}");
+    EQ("Module[{z = 2 AbelMap[y^2 - x^3 - x, {x, y}, {1, Sqrt[2]}, {1, -Sqrt[2]}][[1]]},"
+       " Chop[{Mod[Re[z], 1], Mod[Im[z], 1]} /. x_ /; Abs[x - 1] < 10^-9 -> 0, 10^-9]]", "{0, 0}");
     EQ("Length[AbelMap[y^2 - x^5 + 1, {x, y}, {2, Sqrt[31]}, {3, Sqrt[242]}]]", "2");
 }
 

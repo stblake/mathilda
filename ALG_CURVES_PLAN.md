@@ -18,26 +18,40 @@ head that accepts either the object or a raw `f, {x, y}` pair.
 
 ---
 
-## 1. Where it stands (2026-12-03, v0.6974)
+## 1. Where it stands (2026-12-03, v0.6980)
 
-There is no general plane-curve machinery.
+Waves W0–W5 have landed. Every row below is a top-level head and also a
+`c["Prop"]` property.
 
-| Piece | Exists? | Where |
-|---|---|---|
-| Newton polygon / Puiseux of F(x,y) | no | `Series` handles one-variable fractional exponents only |
-| Integral basis of a function field | superelliptic Y^m = G only, in `.m` | `src/internal/trager/Basis.m` |
-| Genus, divisors, Riemann–Roch | superelliptic only, in `.m` | `src/internal/trager/{Genus,Ideal,Jacobian}.m` |
-| Monodromy, homology, periods, Abel map, Siegel theta | no | — |
+| Head | Maple | Wave | Method | Certificate |
+|---|---|---|---|---|
+| `AlgebraicCurve`, `AlgebraicCurveQ`, `HomogenizeCurve` | `homogeneous` | W0 | canonical form, cache | — |
+| `NewtonPolygon`, `PuiseuxSeries` | `puiseux`, `algfun_series_sol` | W1 | Duval rational Newton–Puiseux over exact number fields | back-substitution tests |
+| `AlgebraicCurveSingularities` | `singularities` | W1 | Duval; δ = (S − R)/2 | Σδ against arithmetic genus |
+| `AlgebraicCurveGenus` (`` `RiemannHurwitz`` and `` `Plucker`` method heads) | `genus` | W1 | two independent methods | must agree |
+| `IntegralBasis` | `integral_basis` | W2 | van Hoeij 1994 | Dedekind relation |
+| `HolomorphicDifferentials` | `differentials` | W2 | Brill–Noether adjoints | dimension = g |
+| `AlgebraicCurveIntersections` | `intersectcurves` | W2 | branch orders | Bézout |
+| `CurveDivisor`, `RiemannRochBasis` | — | W2 | Brill–Noether residue theorem | Riemann–Roch |
+| `AlgebraicCurveParametrization`, `AlgebraicCurveImplicitization` | `parametrization`, `implicitize` | W3 | L(P) at a rational place; resultants | substitution |
+| `WeierstrassForm`, `JInvariant` | `Weierstrassform`, `j_invariant` | W3 | L(2P), L(3P), relation in L(6P) | maps verified both ways |
+| `HyperellipticCurveQ`, `HyperellipticForm` | `is_hyperelliptic` | W3 | Noether quadric count; degree-2 ratio | model verified |
+| `MonodromyGroup`, `HomologyBasis`, `PeriodMatrix`, `AbelMap` | `monodromy`, `homology`, `periodmatrix`, `AbelMap` | W4 | Voronoi path graph, rotation-system intersections, ball Gauss–Legendre | Ω symmetric with Im Ω > 0; genus-1 j(Ω) matches `JInvariant` |
+| `SiegelTheta`, `SiegelReduce` | `Siegel` | W4 | FLINT `acb_theta`, `acb_siegel_reduce` | matches `EllipticTheta` |
 
-The substrate is strong and will be reused:
-- FLINT 3.6 provides fmpz/fmpq polys and mpolys, `nf`, `qqbar`, `acb` /
-  `acb_poly` / `acb_mat`, `acb_theta` and `acb_siegel_reduce`.
-- `src/poly/flint_bridge*.h`: Expr ↔ mpoly, resultants, factoring over Q and
-  over number fields.
-- `src/poly/flint_polymat.c`: Hermite and weak Popov forms over K[x].
-- `src/poly/irrpolyq.c`: absolute irreducibility.
-- `flint_qqbar.h`: exact algebraic points.
-- The `denint_*_mpfr` quadratures.
+Timings in ms, machine precision, warm cache cleared (v0.6980):
+
+| curve | genus | Genus | Singularities | IntegralBasis | Differentials | PeriodMatrix |
+|---|---|---|---|---|---|---|
+| y² = x⁵ − 1 | 2 | 4.0 | 0.2 | 0.2 | 0.3 | 7.5 |
+| Klein quartic | 3 | 1.6 | 0.2 | 0.3 | 0.2 | 9.1 |
+| Fermat quintic | 6 | 3.6 | 0.4 | 1.3 | 0.5 | 31.4 |
+| y³ + 2x³y − x⁷ | 2 | 25.7 | 0.1 | 0.5 | 0.5 | 7.8 |
+| Fermat sextic | 10 | 8.4 | 0.9 | 2.4 | 1.0 | 60.4 |
+| generic sextic | 10 | 27.7 | 0.5 | 0.8 | 0.6 | 141.3 |
+
+Test suites (`tests/test_alg_curves_{object,local,ff,forms,riemann}.c`) pass,
+with zero leaks under `leaks --atExit` and the allocation-ledger checks.
 
 ## 2. Waves
 
@@ -208,10 +222,20 @@ Curves:
 
 ## 5. Open issues
 
-- `Extension -> ...` (curves over number fields) is introduced in W1 with
-  `nf` coefficients; W0 accepts Q only.
-- Maple's three plotters (`plot_real_curve`, `plot_knot`, the monodromy graph
-  plot) are out of scope for this plan.
-- Valgrind does not run on Darwin 24. Leak checks use `leaks --atExit`
-  locally and the CI ASan/LSan dispatch (`sanitize: true`, filter
+- Genus-0 parametrization without a rational place of small height (for
+  example the four-leaved rose). This needs the anticanonical divisor (van
+  Hoeij 1997) or places at individual branches of singular points.
+- `PuiseuxSeries` at an irrational algebraic x0 (choosing the embedding). A
+  `"Branches" -> All` option to expand conjugate classes.
+- Divisors supported at algebraic (non-rational) points, and at single
+  branches of multi-branch singular points.
+- Continuation uses a separation heuristic. Certified continuation (Kranich's
+  ε-δ bound) would make monodromy rigorous.
+- Monodromy at infinity is not part of the `MonodromyGroup` output. Its
+  consistency is already implied by the homology rank check.
+- Minimal Weierstrass models (u → u/λ², v → v/λ³).
+- `Extension -> ...`: curves over number fields.
+- Maple's plotters (`plot_real_curve`, `plot_knot`) are out of scope.
+- Valgrind does not run on Darwin 24. Leak checks use `leaks --atExit` and the
+  ledger locally; CI can run the ASan dispatch (`sanitize: true`, filter
   `alg_curves`).
