@@ -43,6 +43,15 @@ singular, Newton-polygon/Baker, classic, non-monic), one driver per system, one 
       (qqbar / q2e / wlroots in flint_qqbar.c?) and the bug is an unreleased reference on the Root numerics path.
       The per-evaluation ledger checks (assert_eval_leak_free) do not see it.
 
+## Future work: gaps against Magma (ALG_CURVES_PLAN.md section 7)
+
+- [ ] W6 curves over finite fields: Modulus/GF(q), places by degree, ZetaFunction/LPolynomial, class number, Hasse-Witt
+- [ ] W7 linear equivalence: single-branch and algebraic places, IsPrincipal, Weierstrass places, divisor AbelMap
+- [ ] W8 canonical geometry: CanonicalMap/Image, gonal maps g <= 6, plane models, Dixmier-Ohno invariants
+- [ ] W9 maps and automorphisms: AutomorphismGroup, IsIsomorphic, CurveQuotient, period-matrix certificate
+- [ ] W10 space curves (ideals), Flexes, TangentCone, LogCanonicalThreshold, Extension -> K
+- [ ] W11 superelliptic double-exponential periods, multiprecision continuation
+
 # Nested radicals in Integrate (2026-12-01)
 
 - [x] v0.6939 the pseudo-elliptic cascade gate examines the outermost radicals only

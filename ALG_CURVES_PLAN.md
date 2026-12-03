@@ -287,3 +287,147 @@ What it found and fixed (all with regression tests):
 | `JInvariant` needed a rational point for cubics and biquadratics (PARI's `ellfromeqn` does not) | discriminant model for y-degree 2; Aronhold invariants from the Hessian pencil for plane cubics |
 | silent or misleading messages (`WeierstrassForm[f, {x, y}]` "called with 1 argument", `Extension ->` reported as an argument count, "one of {}", malformed `SiegelTheta`) | `::argt` counts the call as written; `::extn`, `::optx`, `::curve`, `::dims`, `::prec` |
 | rounding noise printed (3·10⁻²¹⁰ I in a sheet, 10⁻¹⁹ entries in period matrices) | components below 2^−(¾ of the working bits) of the scale are 0 |
+
+## 7. Future work: gap analysis against Magma (2026-12-03)
+
+Measured against the Magma V2.29 handbook, not by running Magma. The handbook
+spreads curves over about 20 chapters in three parts:
+
+- **Algebraic geometry:** Schemes, Algebraic Curves, Resolution Graphs and
+  Splice Diagrams, Riemann Surfaces, and others.
+- **Arithmetic geometry:** Rational Curves and Conics, four elliptic-curve
+  chapters, Models of Genus One Curves, Plane Quartics, Hyperelliptic Curves,
+  L-functions.
+- **Modular arithmetic geometry:** modular and Shimura curves, modular abelian
+  varieties.
+
+This package corresponds to parts of two of those chapters (Algebraic Curves,
+Riemann Surfaces) and to small pieces of the conic and elliptic chapters.
+
+### 7.1 Where we are level
+
+| area | Mathilda | Magma |
+|---|---|---|
+| singularities, genus | `AlgebraicCurveSingularities` (multiplicity, δ, branches); genus by two routes | `SingularPoints`, `IsNode`, `IsCusp`, `DeltaAdjustment`, `Genus`, `ArithmeticGenus`, `Blowup` |
+| local analysis | `NewtonPolygon`, `PuiseuxSeries` | `Expand(f, p)`, `Completion`, `UniformizingParameter`; no user-level Newton polygon |
+| intersections | `AlgebraicCurveIntersections` with multiplicities | `IntersectionNumber(s)` |
+| function field | `IntegralBasis`, `HolomorphicDifferentials` | `FunctionField`, `BasisOfDifferentialsFirstKind`; differentials with `Valuation`, `Residue`, `Cartier` |
+| Riemann–Roch | `CurveDivisor`, `RiemannRochBasis` | `RiemannRochSpace`, `ShortBasis`, `CanonicalDivisor`, `IndexOfSpeciality`, `DivisorMap` |
+| normal forms | parametrization, implicitization, `WeierstrassForm`, `JInvariant`, hyperelliptic test and form | `Parametrization`, `EllipticCurve(C)`, `IsHyperelliptic`, conic and plane-quartic chapters |
+| Riemann surfaces | `MonodromyGroup`, `HomologyBasis`, `PeriodMatrix`, `AbelMap` at any `WorkingPrecision` | `RiemannSurface` (with fast superelliptic constructors), `Big/SmallPeriodMatrix`, `MonodromyRepresentation`, `FundamentalGroup`, `AbelJacobi` |
+| theta | `SiegelTheta` with characteristics, `SiegelReduce` | in its analytic-Jacobian code |
+
+Benchmark 268 checked our side of this table against AXIOM, FriCAS and PARI.
+Two things here are ours alone: a user-level `NewtonPolygon`, and ball-certified
+periods and theta at arbitrary precision.
+
+### 7.2 Gaps, in priority order
+
+Each wave below is one or more substantive commits with the usual bump, docs,
+changelog, test suite and leak checks (§3). The oracles named are the ones
+that must certify each wave.
+
+**W6. Curves over finite fields.** This is the largest single gap: Magma works
+over finite fields, number fields and function fields (`BaseChange`), and we
+work over Q only.
+
+The integral basis, Riemann–Roch and divisor code is algebraic, and FLINT has
+`fq_nmod`/`nmod_poly`, so this mostly re-instantiates `ac_bpoly` over Fq.
+Characteristic p ≤ degree needs care: inseparable y-extensions, and Puiseux
+replaced by Hamburger–Noether or by the integral basis alone.
+
+- [ ] `AlgebraicCurve[f, {x, y}, Modulus -> p]` and GF(q) coefficients
+- [ ] genus, singularities, `IntegralBasis`, `RiemannRochBasis` over Fq
+- [ ] places of each degree, counted and listed (Magma's `Places(C, m)`,
+      `NumberOfPlacesOfDegreeOverExactConstantField`)
+- [ ] `ZetaFunction` / `LPolynomial`: point counts over F_{q^i}, i ≤ g, for
+      small q. A later step is Tuitman's p-adic algorithm (Magma's
+      `GonalityPreservingLift`, `ZetaFunction(f, p)`).
+- [ ] `ClassNumber` = L(1), `HasseWittInvariant`, p-rank via the Cartier
+      operator on `HolomorphicDifferentials`
+- [ ] Oracles:
+  - L(1) against a direct count of degree-0 classes on small cases;
+  - the functional equation and Weil bounds of L;
+  - genus over Fp equal to genus over Q for primes of good reduction;
+  - PARI `hyperellcharpoly` for hyperelliptic curves (a new benchmark-268 check).
+
+**W7. Linear equivalence and Weierstrass places.** Builds directly on the
+Riemann–Roch code (`ac_divisor.c`).
+
+- [ ] divisors at single branches of multi-branch singular points, and at
+      algebraic, non-rational places (also §5). This removes the
+      `WeierstrassForm` limitation on `g1-q-5`.
+- [ ] `IsPrincipal`, `AreLinearlyEquivalent` (from l(D) and l(D − E)),
+      `CanonicalDivisor`, `IndexOfSpeciality`
+- [ ] `GapNumbers(C, P)`, `WeierstrassPlaces`, `WronskianOrders`. Weierstrass
+      places are the zeros of the Wronskian of the differentials basis;
+      Σ weights = g³ − g is the oracle.
+- [ ] `ReducedDivisor` (Hess reduction), the precondition for any Jacobian
+      arithmetic
+- [ ] `AbelMap` on divisors (Magma `AbelJacobi(D, P)`). The leg integrals
+      exist already. Oracle: a principal divisor maps into the lattice.
+
+**W8. Canonical geometry and plane models.**
+
+- [ ] `CanonicalMap` / `CanonicalImage` as user-level heads (the code exists
+      inside `HyperellipticCurveQ`)
+- [ ] gonality: `GonalMap` for genus ≤ 6 (Magma `Genus2GonalMap` …
+      `Genus6GonalMap`) and Clifford index one (trigonal / plane quintic)
+- [ ] small plane models for genus 5 and 6, and the canonical quartic for
+      non-hyperelliptic genus 3, linked to `HyperellipticForm`
+- [ ] Dixmier–Ohno invariants of plane quartics (Magma's Plane Quartics
+      chapter), the genus-3 analogue of `JInvariant`. Oracle: theta-constant
+      invariants of the Riemann matrix, as genus 2 does with Igusa in
+      benchmark 268.
+
+**W9. Maps and automorphisms.**
+
+- [ ] curve maps: `Degree`, `RamificationDivisor`, pullback and pushforward
+      of functions and divisors. Riemann–Hurwitz is the oracle.
+- [ ] `AutomorphismGroup`, `IsIsomorphic`, `Isomorphisms`: via the canonical
+      model for g ≥ 2 (projective equivalences of the canonical image), via
+      the hyperelliptic model for hyperelliptic curves, via `JInvariant` plus
+      twists for g = 1
+- [ ] `CurveQuotient` by a finite automorphism group (invariant subfield)
+- [ ] the period-matrix route to automorphisms: symplectic matrices M with
+      M·Ω = Ω, by lattice search, as Magma's Riemann Surfaces chapter does.
+      This certifies the algebraic route numerically.
+
+**W10. General curves and local invariants.**
+
+- [ ] curves in any ambient space given by an ideal (space curves). They
+      reduce to a plane model by a generic projection with the
+      singularity bookkeeping kept.
+- [ ] `Flexes` (Hessian ∩ curve), `TangentCone`, `IsInflectionPoint`,
+      `LogCanonicalThreshold`
+- [ ] `AdjointIdeal` / `CanonicalLinearSystem` as user-level heads (already
+      used internally)
+- [ ] `Extension -> K` (number fields), already listed in §5
+
+**W11. Riemann-surface performance, Magma's other strength.**
+
+- [ ] a superelliptic fast path y^m = p(x) (Molin–Neurohr, already in
+      `docs/references/alg_curves/`): double-exponential integration on
+      explicit cycles. Magma's `RiemannSurface(p, m)` reaches thousands of
+      digits this way.
+- [ ] multiprecision continuation fallback for near-coincident branch points
+      (§5), and certified continuation (Kranich)
+
+### 7.3 Out of scope unless asked
+
+These are the arithmetic-geometry chapters. Each is a large subsystem in its
+own right:
+
+- rational point search and descent;
+- Chabauty and Mordell–Weil groups;
+- heights and L-functions;
+- regular models;
+- minimisation and reduction of plane curves (`MinimizeTernaryForm`);
+- modular and Shimura curves;
+- algebraic-geometry codes.
+
+The exception is if point search becomes necessary for W8 plane models over Q.
+
+Source: handbook pages `magma/handbook/algebraic_curves` and
+`magma/handbook/riemann_surfaces`, and the part indexes 15–17, at
+magma.maths.usyd.edu.au (V2.29, 3 August 2026).
