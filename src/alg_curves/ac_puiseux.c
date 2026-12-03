@@ -55,6 +55,12 @@ typedef struct {
     Expr**  out;
     size_t  nout, cap;
     int     ok;
+    /* generic branch enumeration (ac_branches_at_point): when fn is set,
+     * every branch class is handed to fn instead of being printed */
+    AcBranchFn fn;
+    void*   ud;
+    slong   prec_x;
+    slong   ncarry;          /* carry[0] = x0, carry[1] = y0, then extras    */
 } PzCtx;
 
 static void pz_push(PzCtx* C, Expr* e) {
@@ -102,35 +108,49 @@ static void elem_qqbar(qqbar_t out, gr_srcptr a, AcNF* F, const qqbar_t eta) {
 /*  Leaf series                                                        */
 /* ------------------------------------------------------------------ */
 
-/* The root V(U) = O(U) of G (G_V(0,0) != 0), mod U^prec. */
+/* The root V(U) = O(U) of G (G_V(0,0) != 0), mod U^prec, by Newton iteration
+ * with precision doubling: V <- V - G(U, V) / G_V(U, V). */
 static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
     AcNF* F = G->F;
     gr_ctx_struct* K = F->K;
     int st = gr_poly_zero(V, K);
     if (prec <= 0) return st == GR_SUCCESS;
-    if (G->len < 2) return 0;
-    gr_ptr a0 = ac_nf_elem_new(F);
-    if (G->c[1].length == 0) { ac_nf_elem_free(a0, F); return 0; }
-    st |= gr_set(a0, gr_poly_coeff_srcptr(G->c + 1, 0, K), K);
-    if (gr_is_zero(a0, K) == T_TRUE) { ac_nf_elem_free(a0, F); return 0; }
-    gr_poly_t R, tmp;
+    if (G->len < 2 || G->c[1].length == 0) return 0;
+    if (gr_is_zero(gr_poly_coeff_srcptr(G->c + 1, 0, K), K) == T_TRUE) return 0;
+    gr_poly_t R, D, Dinv, tmp;
     gr_poly_init(R, K);
+    gr_poly_init(D, K);
+    gr_poly_init(Dinv, K);
     gr_poly_init(tmp, K);
-    for (slong it = 0; it <= prec && st == GR_SUCCESS; it++) {
-        /* R = G(U, V) mod U^prec */
+    slong cur = 1;
+    while (st == GR_SUCCESS) {
+        slong p = cur < prec ? (2 * cur < prec ? 2 * cur : prec) : prec;
+        /* R = G(U, V), D = G_V(U, V) mod U^p (Horner in V) */
         st |= gr_poly_zero(R, K);
+        st |= gr_poly_zero(D, K);
         for (slong j = G->len - 1; j >= 0; j--) {
-            st |= gr_poly_mullow(R, R, V, prec, K);
-            st |= gr_poly_truncate(tmp, G->c + j, prec, K);
-            st |= gr_poly_add(R, R, tmp, K);
+            st |= gr_poly_mullow(D, D, V, p, K);
+            st |= gr_poly_add(D, D, R, K);              /* D = D V + R   */
+            st |= gr_poly_mullow(R, R, V, p, K);
+            st |= gr_poly_truncate(tmp, G->c + j, p, K);
+            st |= gr_poly_add(R, R, tmp, K);            /* R = R V + c_j */
         }
-        if (R->length == 0) break;
-        st |= gr_poly_div_scalar(R, R, a0, K);
-        st |= gr_poly_sub(V, V, R, K);
+        /* (Horner for the derivative: D_new = D V + R_old, so D = G_V) */
+        if (R->length == 0 && p == prec) break;
+        st |= gr_poly_inv_series(Dinv, D, p, K);
+        st |= gr_poly_mullow(tmp, R, Dinv, p, K);
+        st |= gr_poly_sub(V, V, tmp, K);
+        st |= gr_poly_truncate(V, V, p, K);
+        if (p == prec) {
+            if (R->length == 0) break;
+            if (cur == prec) break;      /* converged at full precision */
+        }
+        cur = p;
     }
     gr_poly_clear(R, K);
+    gr_poly_clear(D, K);
+    gr_poly_clear(Dinv, K);
     gr_poly_clear(tmp, K);
-    ac_nf_elem_free(a0, F);
     return st == GR_SUCCESS;
 }
 
@@ -181,8 +201,9 @@ static int compose_branch(gr_poly_t v, gr_ptr d, AcNF* F, const AcLoc* leaf,
 
 /* x - x0 = gamma T^e, y = y0 + v0(T) (or 1/v0(T) when inf_y); emit. */
 static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
-                   gr_ptr* xis, gr_srcptr y0, slong nsteps) {
+                   gr_ptr* xis, gr_ptr* carry, slong nsteps, slong count) {
     gr_ctx_struct* K = F->K;
+    gr_srcptr y0 = carry[1];
     int st = GR_SUCCESS;
     /* E_k, d_k */
     slong* E = flint_malloc((size_t)(nsteps + 1) * sizeof(slong));
@@ -192,6 +213,31 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
     slong a = nsteps >= 1 ? steps[0].m * E[1] : 0;        /* leading exponent */
     slong shift = 0;
     for (slong k = 1; k <= nsteps; k++) shift += steps[k - 1].m * E[k];
+    if (C->fn) {
+        /* generic branch enumeration: hand the class to the consumer */
+        gr_poly_t vg;
+        gr_poly_init(vg, K);
+        gr_ptr dg = ac_nf_elem_new(F);
+        slong Pg = C->prec_x;          /* absolute T-precision */
+        int okg = compose_branch(vg, dg, F, leaf, steps, xis, nsteps, E, shift, Pg);
+        if (okg) {
+            AcBranchData bd;
+            bd.F = F;
+            bd.e = e;
+            bd.gamma = dg;
+            bd.carry = (gr_srcptr*)carry;
+            bd.ncarry = C->ncarry;
+            bd.v = vg;
+            bd.prec = Pg;
+            bd.count = count;
+            bd.inf_y = C->inf_y;
+            okg = C->fn(C->ud, &bd);
+        }
+        gr_poly_clear(vg, K);
+        ac_nf_elem_free(dg, F);
+        flint_free(E);
+        return okg;
+    }
     gr_poly_t v;
     gr_poly_init(v, K);
     gr_ptr d = ac_nf_elem_new(F);
@@ -293,12 +339,12 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
 /*  The recursion                                                      */
 /* ------------------------------------------------------------------ */
 
-static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_srcptr y0,
-                  slong nsteps);
+static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_ptr* carry,
+                  slong nsteps, slong count);
 
 static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
-                     slong m, slong q, slong l, PzStep* steps, gr_ptr* xis, gr_srcptr y0,
-                     slong nsteps) {
+                     slong m, slong q, slong l, PzStep* steps, gr_ptr* xis, gr_ptr* carry,
+                     slong nsteps, slong count) {
     AcNF* F = G->F;
     const gr_poly_struct* psi = fac->fac + t;
     AcNF* E = F;
@@ -306,7 +352,7 @@ static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
     const AcLoc* Gw = G;
     gr_ptr xi = NULL, th = NULL;
     gr_ptr* xs = xis;
-    gr_ptr y0w = (gr_ptr)y0;
+    gr_ptr* cw = carry;
     int ok = 1;
     if (psi->length == 2) {
         xi = ac_nf_elem_new(F);
@@ -321,8 +367,11 @@ static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
             xs[k] = ac_nf_elem_new(E);
             ok = ok && ac_nf_map(xs[k], E, xis[k], F, th) == GR_SUCCESS;
         }
-        y0w = ac_nf_elem_new(E);
-        ok = ok && ac_nf_map(y0w, E, y0, F, th) == GR_SUCCESS;
+        cw = flint_malloc((size_t)C->ncarry * sizeof(gr_ptr));
+        for (slong k = 0; k < C->ncarry; k++) {
+            cw[k] = ac_nf_elem_new(E);
+            ok = ok && ac_nf_map(cw[k], E, carry[k], F, th) == GR_SUCCESS;
+        }
     }
     slong up, vp;
     ac_bezout(q, m, &up, &vp);
@@ -336,14 +385,15 @@ static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
     AcLoc G1;
     ac_loc_init(&G1, E);
     if (ok) ok = ac_loc_child(&G1, Gw, xi, m, q, up, vp, l);
-    if (ok) ok = pz_rec(C, &G1, steps, xs2, y0w, nsteps + 1);
+    if (ok) ok = pz_rec(C, &G1, steps, xs2, cw, nsteps + 1, count * (psi->length - 1));
     ac_loc_clear(&G1);
     flint_free(xs2);
     ac_nf_elem_free(xi, E);
     if (E != F) {
         for (slong k = 0; k < nsteps; k++) ac_nf_elem_free(xs[k], E);
         flint_free(xs);
-        ac_nf_elem_free(y0w, E);
+        for (slong k = 0; k < C->ncarry; k++) ac_nf_elem_free(cw[k], E);
+        flint_free(cw);
         ac_nf_elem_free(th, E);
         ac_loc_clear(&Gm);
         ac_nf_free(E);
@@ -351,8 +401,8 @@ static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
     return ok;
 }
 
-static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_srcptr y0,
-                  slong nsteps) {
+static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_ptr* carry,
+                  slong nsteps, slong count) {
     if (nsteps >= PZ_MAX_DEPTH) return 0;
     AcNF* F = G->F;
     slong n = G->len;
@@ -367,7 +417,7 @@ static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_srcpt
     int ok = 1;
     if (h < 0) ok = 0;
     else if (h == 0) { }
-    else if (h == 1) ok = pz_emit(C, F, G, steps, xis, y0, nsteps);
+    else if (h == 1) ok = pz_emit(C, F, G, steps, xis, carry, nsteps, count);
     else if (jmin >= 2) ok = 0;
     else {
         if (jmin == 1) {
@@ -381,7 +431,7 @@ static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_srcpt
             gr_poly_init(Z.c + 0, F->K);
             gr_poly_init(Z.c + 1, F->K);
             ok = gr_poly_one(Z.c + 1, F->K) == GR_SUCCESS;
-            if (ok) ok = pz_emit(C, F, &Z, steps, xis, y0, nsteps);
+            if (ok) ok = pz_emit(C, F, &Z, steps, xis, carry, nsteps, count);
             ac_loc_clear(&Z);
         }
         slong* hull = flint_malloc((size_t)(h + 1) * sizeof(slong));
@@ -405,7 +455,7 @@ static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_srcpt
             ok = st == GR_SUCCESS && ac_nf_factor(&fac, phi, F);
             if (ok) {
                 for (slong t = 0; t < fac.num && ok; t++)
-                    ok = pz_factor(C, G, &fac, t, m, q, l, steps, xis, y0, nsteps);
+                    ok = pz_factor(C, G, &fac, t, m, q, l, steps, xis, carry, nsteps, count);
                 ac_nf_factor_clear(&fac);
             }
             gr_poly_clear(phi, F->K);
@@ -457,7 +507,9 @@ static int pz_fibre(PzCtx* C, const ac_bpoly_t f, const fmpq_t x0q) {
             AcLoc G;
             ac_loc_init(&G, K1);
             C->inf_y = 0;
-            ok = ac_loc_from_bpoly_shift(&G, f, a1, y0) && pz_rec(C, &G, steps, NULL, y0, 0);
+            gr_ptr carry[2] = { a1, y0 };
+            C->ncarry = 2;
+            ok = ac_loc_from_bpoly_shift(&G, f, a1, y0) && pz_rec(C, &G, steps, NULL, carry, 0, 1);
             ac_loc_clear(&G);
         }
         ac_nf_elem_free(y0, K1);
@@ -475,12 +527,99 @@ static int pz_fibre(PzCtx* C, const ac_bpoly_t f, const fmpq_t x0q) {
         gr_ptr zero = ac_nf_elem_new(K0);
         ok = gr_zero(zero, K0->K) == GR_SUCCESS;
         C->inf_y = 1;
-        ok = ok && ac_loc_from_bpoly_inf(&G, f, a) && pz_rec(C, &G, steps, NULL, zero, 0);
+        gr_ptr carry[2] = { a, zero };
+        C->ncarry = 2;
+        ok = ok && ac_loc_from_bpoly_inf(&G, f, a) && pz_rec(C, &G, steps, NULL, carry, 0, 1);
         C->inf_y = 0;
         ac_nf_elem_free(zero, K0);
         ac_loc_clear(&G);
     }
     flint_free(steps);
+    ac_nf_elem_free(v, K0);
+    gr_poly_clear(c, K0->K);
+    gr_poly_clear(fa, K0->K);
+    ac_nf_elem_free(a, K0);
+    ac_nf_free(K0);
+    return ok;
+}
+
+int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0,
+                         gr_srcptr* extra, slong nextra, slong prec_x, int inf_y,
+                         AcBranchFn fn, void* ud) {
+    PzCtx C;
+    memset(&C, 0, sizeof C);
+    C.fn = fn;
+    C.ud = ud;
+    C.prec_x = prec_x;
+    C.inf_y = inf_y;
+    C.ncarry = 2 + nextra;
+    gr_ptr* carry = flint_malloc((size_t)C.ncarry * sizeof(gr_ptr));
+    carry[0] = (gr_ptr)x0;
+    carry[1] = (gr_ptr)y0;
+    for (slong k = 0; k < nextra; k++) carry[2 + k] = (gr_ptr)extra[k];
+    PzStep* steps = flint_malloc(PZ_MAX_DEPTH * sizeof(PzStep));
+    AcLoc G;
+    ac_loc_init(&G, K);
+    int ok = inf_y ? ac_loc_from_bpoly_inf(&G, f, x0) : ac_loc_from_bpoly_shift(&G, f, x0, y0);
+    if (ok) ok = pz_rec(&C, &G, steps, NULL, carry, 0, 1);
+    ac_loc_clear(&G);
+    flint_free(steps);
+    flint_free(carry);
+    return ok;
+}
+
+int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
+                      AcBranchFn fn, void* ud) {
+    fmpq_poly_t mq;
+    fmpq_poly_init(mq);
+    fmpq_poly_set_fmpz_poly(mq, p);
+    AcNF* K0 = ac_nf_new(mq);
+    fmpq_poly_clear(mq);
+    gr_ptr a = ac_nf_elem_new(K0);
+    int st = ac_nf_gen(a, K0);
+    gr_poly_t fa, c;
+    gr_poly_init(fa, K0->K);
+    gr_poly_init(c, K0->K);
+    gr_ptr v = ac_nf_elem_new(K0);
+    for (slong j = 0; j < f->len; j++) {
+        st |= gr_poly_set_fmpz_poly(c, f->c + j, K0->K);
+        st |= gr_poly_evaluate(v, c, a, K0->K);
+        st |= gr_poly_set_coeff_scalar(fa, j, v, K0->K);
+    }
+    int ok = st == GR_SUCCESS;
+    AcNFFactor fac;
+    memset(&fac, 0, sizeof fac);
+    if (ok && fa->length >= 2) ok = ac_nf_factor(&fac, fa, K0);
+    for (slong t = 0; ok && t < fac.num; t++) {
+        const gr_poly_struct* r = fac.fac + t;
+        AcNF* K1 = K0;
+        gr_ptr y0 = NULL, a1 = NULL, th = NULL;
+        if (r->length == 2) {
+            y0 = ac_nf_elem_new(K0);
+            a1 = ac_nf_elem_new(K0);
+            ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
+                 gr_set(a1, a, K0->K) == GR_SUCCESS;
+        } else {
+            K1 = ac_nf_extend(K0, r, fac.norm + t, fac.shift[t], &th, &y0);
+            if (!K1) { ok = 0; break; }
+            a1 = ac_nf_elem_new(K1);
+            ok = ac_nf_map(a1, K1, a, K0, th) == GR_SUCCESS;
+        }
+        if (ok) ok = ac_branches_at_point(f, K1, a1, y0, NULL, 0, prec, 0, fn, ud);
+        ac_nf_elem_free(y0, K1);
+        ac_nf_elem_free(a1, K1);
+        if (K1 != K0) {
+            ac_nf_elem_free(th, K1);
+            ac_nf_free(K1);
+        }
+    }
+    if (fac.num) ac_nf_factor_clear(&fac);
+    if (ok && f->len - fa->length >= 1) {
+        gr_ptr zero = ac_nf_elem_new(K0);
+        ok = gr_zero(zero, K0->K) == GR_SUCCESS &&
+             ac_branches_at_point(f, K0, a, zero, NULL, 0, prec, 1, fn, ud);
+        ac_nf_elem_free(zero, K0);
+    }
     ac_nf_elem_free(v, K0);
     gr_poly_clear(c, K0->K);
     gr_poly_clear(fa, K0->K);

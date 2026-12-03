@@ -5131,11 +5131,15 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     return applied;
                 }
             } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
-                       head->data.function.head->data.symbol.name == SYM_AlgebraicCurve) {
-                /* 7e. AlgebraicCurve[f, vars]["Prop", opts...] -> the property
+                       (head->data.function.head->data.symbol.name == SYM_AlgebraicCurve ||
+                        head->data.function.head->data.symbol.name == SYM_CurveDivisor)) {
+                /* 7e. AlgebraicCurve[f, vars]["Prop", opts...] and
+                 * CurveDivisor[c, assoc]["Prop"] -> the property
                  * (src/alg_curves/).  NULL (unknown property, failed
                  * computation) leaves the call intact. */
-                Expr* applied = ac_apply(head, res->data.function.args, res->data.function.arg_count);
+                Expr* applied = head->data.function.head->data.symbol.name == SYM_AlgebraicCurve
+                    ? ac_apply(head, res->data.function.args, res->data.function.arg_count)
+                    : ac_divisor_apply(head, res->data.function.args, res->data.function.arg_count);
                 if (applied) {
                     expr_free(res);
                     *changed = true; /* AlgebraicCurve property */

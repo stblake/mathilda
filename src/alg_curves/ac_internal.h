@@ -103,6 +103,10 @@ void  ac_register_method(const char* prop, const char* head, const char* method,
 void ac_object_register(void);
 void ac_singular_register(void);
 void ac_puiseux_register(void);
+void ac_diff_register(void);
+void ac_intbasis_register(void);
+void ac_intersect_register(void);
+void ac_divisor_register(void);
 
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */

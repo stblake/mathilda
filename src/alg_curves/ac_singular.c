@@ -42,8 +42,6 @@
 /*  Singular point classes                                             */
 /* ------------------------------------------------------------------ */
 
-enum { AC_CHART_AFFINE = 0, AC_CHART_INF_Y1 = 1, AC_CHART_INF_X1 = 2 };
-
 /* A Galois class of singular points: x0 a root of p, y0 a root of r(x0, y)
  * (r with coefficients polynomials in x0, as R(t, y) over Q). */
 typedef struct {
@@ -127,6 +125,8 @@ typedef struct {
     int     want_sing;    /* collect singular classes                        */
     int     only_zero;    /* analyse only the point y0 = 0                    */
     int     chart;
+    AcSingFn on_sing;     /* optional: called at each singular class         */
+    void*   ud;
 } WalkMode;
 
 /* Evaluate an integer bpoly at (x0, y0) in field E. */
@@ -216,6 +216,9 @@ static int fibre_walk(const ac_bpoly_t f, const fmpz_poly_t p, WalkMode mode,
                     ok = ac_locres_delta(&delta, &R);
                     if (ok) sing_push(sing, mode.chart, p, r, K0, ac_loc_order(&G), delta,
                                       ac_locres_places(&R));
+                    if (ok && mode.on_sing)
+                        ok = mode.on_sing(mode.ud, mode.chart, f, K1, a1, y0, delta,
+                                          ac_locres_ramification(&R));
                 }
                 ac_nf_elem_free(w, K1);
             }
@@ -266,8 +269,11 @@ static void bpoly_reverse_x(ac_bpoly_t R, const ac_bpoly_t f) {
 /* The charts at infinity of the projective closure of f (total degree d):
  *   Y1(z, t) = F(t, 1, z)  as a bpoly in "x" = z, "y" = t;
  *   X1(z, y) = F(1, y, z)  as a bpoly in "x" = z, "y" = y. */
-static void charts_at_infinity(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f) {
-    slong d = ac_bpoly_total_degree(f);
+void ac_charts_at_infinity(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f) {
+    ac_charts_at_infinity_deg(Y1, X1, f, ac_bpoly_total_degree(f));
+}
+
+void ac_charts_at_infinity_deg(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f, slong d) {
     ac_bpoly_zero(Y1);
     ac_bpoly_zero(X1);
     fmpz_t c, o;
@@ -296,13 +302,15 @@ static void charts_at_infinity(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f)
 /* The invariants computed by one full walk. */
 typedef struct {
     int    ok;
+    AcSingFn on_sing;     /* optional singular-point hook                */
+    void*  ud;
     slong  ram;           /* total ramification over P^1_x               */
     slong  n;             /* deg_y f                                      */
     slong  d;             /* total degree                                 */
     AcSingList sing;
 } AcWalk;
 
-static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing) {
+static int curve_walk_ex(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing, int skip_inf) {
     W->ram = 0;
     W->n = f->len - 1;
     W->d = ac_bpoly_total_degree(f);
@@ -319,7 +327,7 @@ static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing
         fmpz_poly_factor_t fac;
         fmpz_poly_factor_init(fac);
         distinct_factors(fac, D);
-        WalkMode m = { want_ram, want_sing, 0, AC_CHART_AFFINE };
+        WalkMode m = { want_ram, want_sing, 0, AC_CHART_AFFINE, W->on_sing, W->ud };
         fmpz_poly_t disc, qt, rm;
         fmpz_poly_init(disc);
         fmpz_poly_init(qt);
@@ -355,14 +363,14 @@ static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing
     fmpz_poly_clear(D);
     fmpz_poly_clear(lc);
     /* x = infinity: ramification only */
-    if (ok && want_ram) {
+    if (ok && want_ram && !skip_inf) {
         ac_bpoly_t fr;
         ac_bpoly_init(fr);
         bpoly_reverse_x(fr, f);
         fmpz_poly_t px;
         fmpz_poly_init(px);
         fmpz_poly_set_coeff_si(px, 1, 1);
-        WalkMode m = { 1, 0, 0, AC_CHART_AFFINE };
+        WalkMode m = { 1, 0, 0, AC_CHART_AFFINE, NULL, NULL };
         ok = fibre_walk(fr, px, m, &W->ram, &W->sing);
         fmpz_poly_clear(px);
         ac_bpoly_clear(fr);
@@ -372,16 +380,16 @@ static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing
         ac_bpoly_t Y1, X1;
         ac_bpoly_init(Y1);
         ac_bpoly_init(X1);
-        charts_at_infinity(Y1, X1, f);
+        ac_charts_at_infinity(Y1, X1, f);
         fmpz_poly_t pz;
         fmpz_poly_init(pz);
         fmpz_poly_set_coeff_si(pz, 1, 1);
         if (Y1->len >= 3) {   /* a multiple root needs t-degree >= 2 */
-            WalkMode m = { 0, 1, 0, AC_CHART_INF_Y1 };
+            WalkMode m = { 0, 1, 0, AC_CHART_INF_Y1, W->on_sing, W->ud };
             ok = fibre_walk(Y1, pz, m, &W->ram, &W->sing);
         }
         if (ok && X1->len >= 3) {
-            WalkMode m = { 0, 1, 1, AC_CHART_INF_X1 };
+            WalkMode m = { 0, 1, 1, AC_CHART_INF_X1, W->on_sing, W->ud };
             ok = fibre_walk(X1, pz, m, &W->ram, &W->sing);
         }
         fmpz_poly_clear(pz);
@@ -389,6 +397,29 @@ static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing
         ac_bpoly_clear(X1);
     }
     W->ok = ok;
+    return ok;
+}
+
+static int curve_walk(AcWalk* W, const ac_bpoly_t f, int want_ram, int want_sing) {
+    return curve_walk_ex(W, f, want_ram, want_sing, 0);
+}
+
+int ac_finite_ramification(const ac_bpoly_t f, slong* ram) {
+    AcWalk W;
+    memset(&W, 0, sizeof W);
+    int ok = curve_walk_ex(&W, f, 1, 0, 1);
+    sing_clear(&W.sing);
+    if (ok) *ram = W.ram;
+    return ok;
+}
+
+int ac_walk_singular_points(const ac_bpoly_t f, AcSingFn fn, void* ud) {
+    AcWalk W;
+    memset(&W, 0, sizeof W);
+    W.on_sing = fn;
+    W.ud = ud;
+    int ok = curve_walk(&W, f, 0, 1);
+    sing_clear(&W.sing);
     return ok;
 }
 
@@ -421,6 +452,28 @@ static slong class_points(qqbar_ptr* xs, qqbar_ptr* ys, const AcSingClass* s,
             fmpq_poly_set_coeff_fmpq(Rk + e[1], (slong)e[0], q);
         }
         fmpq_clear(q);
+    }
+    /* y0 rational in x0 (deg_y R == 1): y0 = -R_0(x0)/R_1(x0) directly, no
+     * norm, root isolation or matching -- the common case. */
+    if (dy == 1) {
+        qqbar_t num, den;
+        qqbar_init(num);
+        qqbar_init(den);
+        for (slong a = 0; a < kp; a++) {
+            qqbar_evaluate_fmpq_poly(num, Rk + 0, al + a);
+            qqbar_evaluate_fmpq_poly(den, Rk + 1, al + a);
+            if (qqbar_is_zero(den)) continue;
+            qqbar_div((*ys) + np, num, den);
+            qqbar_neg((*ys) + np, (*ys) + np);
+            qqbar_set((*xs) + np, al + a);
+            np++;
+        }
+        qqbar_clear(num);
+        qqbar_clear(den);
+        for (slong k = 0; k <= dy; k++) fmpq_poly_clear(Rk + k);
+        flint_free(Rk);
+        _qqbar_vec_clear(al, kp);
+        return np;
     }
     /* candidate y-values: roots of the norm Res_t(p(t), R(t, y)) */
     qqbar_ptr cand = NULL;
@@ -582,6 +635,32 @@ static Expr* sing_list_expr(const AcSingList* L) {
     return l;
 }
 
+/* The exact projective coordinates {x, y, z} of every point of a Galois class
+ * (chart, x0 a root of p, y0 a root of r over K0 = Q(x0)); NULL on failure. */
+Expr* ac_class_coordinates(int chart, const fmpz_poly_t p, const gr_poly_t r, AcNF* K0) {
+    AcSingList L;
+    sing_init(&L);
+    sing_push(&L, chart, p, r, K0, 0, 0, 0);
+    qqbar_ptr xs, ys;
+    slong want = fmpz_poly_degree(p) * L.c[0].rdeg;
+    slong np = class_points(&xs, &ys, L.c + 0, L.ctx);
+    Expr* out = NULL;
+    if (np == want) {
+        Expr** pts = malloc((size_t)(np > 0 ? np : 1) * sizeof(Expr*));
+        for (slong j = 0; j < np; j++) {
+            Expr* a = sing_point_expr(L.c + 0, xs + j, ys + j);   /* an Association */
+            Expr* pt = ac_eval(ac_fn(SYM_Lookup, 2, a, expr_new_string("Point")));
+            pts[j] = pt;
+        }
+        out = ac_list(pts, (size_t)np);
+        free(pts);
+    }
+    _qqbar_vec_clear(xs, want);
+    _qqbar_vec_clear(ys, want);
+    sing_clear(&L);
+    return out;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Properties                                                         */
 /* ------------------------------------------------------------------ */
@@ -603,6 +682,7 @@ static Expr* prop_singularities(AcCurve* c, Expr* const* r, size_t n) {
     Expr* v = ac_slot_get(c, AC_SLOT_SINGULARITIES);
     if (v) return v;
     AcWalk W;
+    memset(&W, 0, sizeof W);
     if (!curve_walk(&W, c->f, 0, 1)) {
         sing_clear(&W.sing);
         ac_msg(SYM_AlgebraicCurveSingularities, "fail", "%s", "The local analysis failed.");
@@ -620,6 +700,7 @@ static Expr* prop_singularities(AcCurve* c, Expr* const* r, size_t n) {
 /* Riemann-Hurwitz over the x-line: 2g - 2 = -2n + sum_places (e - 1). */
 static int genus_riemann_hurwitz(AcCurve* c, slong* g) {
     AcWalk W;
+    memset(&W, 0, sizeof W);
     int ok = curve_walk(&W, c->f, 1, 0);
     sing_clear(&W.sing);
     if (!ok || W.ram % 2 != 0) return 0;
@@ -630,6 +711,7 @@ static int genus_riemann_hurwitz(AcCurve* c, slong* g) {
 /* Plucker: g = (d - 1)(d - 2)/2 - sum over singular points of delta. */
 static int genus_plucker(AcCurve* c, slong* g) {
     AcWalk W;
+    memset(&W, 0, sizeof W);
     int ok = curve_walk(&W, c->f, 0, 1);
     slong sum_delta = 0;
     for (slong i = 0; ok && i < W.sing.n; i++)

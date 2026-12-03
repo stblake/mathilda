@@ -22,6 +22,9 @@ void  alg_curves_init(void);
  * or NULL to leave the call unevaluated. */
 Expr* ac_apply(const Expr* curve, Expr* const* args, size_t nargs);
 
+/* D["Prop"] for a CurveDivisor object (borrows; owned result or NULL). */
+Expr* ac_divisor_apply(const Expr* D, Expr* const* args, size_t nargs);
+
 /* Drop every cached curve record (tests; atexit). */
 void  ac_cache_clear(void);
 

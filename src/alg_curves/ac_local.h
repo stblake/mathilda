@@ -86,5 +86,81 @@ int   ac_loc_child(AcLoc* G1, const AcLoc* G, gr_srcptr xi, slong m, slong q,
 void  ac_bezout(slong q, slong m, slong* up, slong* vp);
 slong ac_slong_gcd(slong a, slong b);
 
+/* ------------------------------------------------------------------ */
+/*  Branch enumeration (ac_puiseux.c)                                  */
+/* ------------------------------------------------------------------ */
+
+/* One rational branch class through a point, handed to a consumer:
+ *   x = x0 + gamma T^e,  y = y0 + v(T) mod T^prec   (inf_y: 1/y = v(T)),
+ * all in the number field F (valid only during the callback).  carry[0] is
+ * x0, carry[1] is y0, then the caller's extra elements, all mapped into F.
+ * count = the number of places (Galois conjugates) the class stands for. */
+typedef struct {
+    AcNF*               F;
+    slong               e;
+    gr_srcptr           gamma;
+    gr_srcptr*          carry;
+    slong               ncarry;
+    const gr_poly_struct* v;
+    slong               prec;
+    slong               count;
+    int                 inf_y;
+} AcBranchData;
+
+typedef int (*AcBranchFn)(void* ud, const AcBranchData* b);
+
+/* U = x0 + gamma T^e, V = y0 + v(T): the branch in its chart coordinates. */
+int ac_branch_coords(gr_poly_t U, gr_poly_t V, const AcBranchData* b);
+
+/* Enumerate the branches of f through (x0, y0) (x0, y0 in K), or with
+ * inf_y the branches over x0 with y -> infinity (y0 ignored; v is then the
+ * series of 1/y), with v to precision T^prec (absolute, in the branch
+ * parameter T).  1 on success. */
+int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0,
+                         gr_srcptr* extra, slong nextra, slong prec, int inf_y,
+                         AcBranchFn fn, void* ud);
+
+/* Every branch of f over the Galois class of roots alpha of the irreducible
+ * p (finite fibre points, then y = infinity), one call per rational class;
+ * carry[0] = alpha, carry[1] = y0. */
+int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
+                      AcBranchFn fn, void* ud);
+
+/* ------------------------------------------------------------------ */
+/*  Singular points of a curve (ac_singular.c)                         */
+/* ------------------------------------------------------------------ */
+
+enum { AC_CHART_AFFINE = 0, AC_CHART_INF_Y1 = 1, AC_CHART_INF_X1 = 2 };
+
+/* Called once per Galois class of singular points of the projective closure,
+ * at a representative (x0, y0) in K of the CHART polynomial fchart:
+ *   AC_CHART_AFFINE : fchart = f(x, y), the point (x0, y0);
+ *   AC_CHART_INF_Y1 : fchart(z, t) = F(t, 1, z), the point [y0 : 1 : 0], x0 = 0;
+ *   AC_CHART_INF_X1 : fchart(z, y) = F(1, y, z), the point [1 : 0 : 0].
+ * delta and ram (sum of e - 1 over its places) as the Duval engine found them.
+ * Returns 1 to continue, 0 to abort the walk. */
+typedef int (*AcSingFn)(void* ud, int chart, const ac_bpoly_t fchart, AcNF* K,
+                        gr_srcptr x0, gr_srcptr y0, slong delta, slong ram);
+int ac_walk_singular_points(const ac_bpoly_t f, AcSingFn fn, void* ud);
+/* Sum of (e - 1) over the places of f above the finite x-line (1 on success). */
+int ac_finite_ramification(const ac_bpoly_t f, slong* ram);
+/* Y1(z, t) = F(t, 1, z) and X1(z, y) = F(1, y, z): the charts at infinity of
+ * the projective closure, as bpolys in "x" = z. */
+void  ac_charts_at_infinity(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f);
+/* The same for f regarded as a form of degree d >= deg f (z^(d - deg f) f^h). */
+void  ac_charts_at_infinity_deg(ac_bpoly_t Y1, ac_bpoly_t X1, const ac_bpoly_t f, slong d);
+/* Exact projective coordinates of a Galois class of points (see
+ * ac_singular.c): a List of {x, y, z}. */
+Expr* ac_class_coordinates(int chart, const fmpz_poly_t p, const gr_poly_t r, AcNF* K0);
+
+/* Every branch of f through every common point of f and the form g of degree
+ * gdeg (>= deg g; g^h = z^(gdeg - deg g) g(x/z, y/z) z^deg g), affine and on
+ * the line at infinity, one call per Galois class; `chart` tells the
+ * coordinates of the branch (see AcSingFn).  f and g must have no common
+ * component (ac_intersect.c). */
+typedef int (*AcPointBranchFn)(void* ud, int chart, const AcBranchData* b);
+int ac_common_branches(const ac_bpoly_t f, const ac_bpoly_t g, slong gdeg, slong prec,
+                       AcPointBranchFn fn, void* ud);
+
 #endif /* USE_FLINT */
 #endif /* AC_LOCAL_H */

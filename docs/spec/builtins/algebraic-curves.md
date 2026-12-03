@@ -193,3 +193,89 @@ Out[1]= {x + 1/2 x^2 + O[x]^3, -x - 1/2 x^2 + O[x]^3}
 In[2]:= PuiseuxSeries[y^2 + 2 x^3, {x, y}, {x, 0, 3}, t]
 Out[2]= {{x -> -1/2 t^2, y -> -1/2 t^3 + O[t]^6}}
 ```
+
+## IntegralBasis
+- `IntegralBasis[c]`: a basis b₀ = 1, …, b_{n−1} of the integral closure of
+  Q[x] in Q(x)[y]/(f), as a free Q[x]-module (n = deg_y f).
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[integral_basis]`.
+- The basis is triangular: b_d = (a^d y^d + …)/D_d with D₀ | D₁ | …, where
+  a = lc_y(f). The computation runs in the monic model w = a·y.
+- Algorithm (van Hoeij 1994):
+  - b_d starts as w·b_{d−1}.
+  - For each prime p of Q[x] with p² | disc, b_d is replaced by
+    (b_d + Σ cᵢ bᵢ)/p, with deg cᵢ < deg p, while integrality at every
+    Puiseux branch over the roots of p allows it.
+  - Integrality is an exact linear condition, imposed at one branch per
+    Galois class.
+- Certificate: deg disc_w = 2 Σ deg D_i + the finite ramification, which is
+  computed independently. A mismatch gives `::intern`.
+
+```mathematica
+In[1]:= IntegralBasis[y^3 - x^7, {x, y}]
+Out[1]= {1, y/x^2, y^2/x^4}
+```
+
+## HolomorphicDifferentials
+- `HolomorphicDifferentials[c]`: g functions P_k/f_y. Each one, multiplied by
+  dx, is a holomorphic differential, and together they form a basis.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[differentials]`.
+- Brill–Noether: P runs over the adjoints of degree ≤ d − 3. At every branch
+  of every singular point, affine or at infinity, P must satisfy the conductor
+  condition v_T(P) ≥ v_T(f_v) − (e − 1). These are exact rational linear
+  equations.
+- The dimension is checked against the genus.
+- `c["AdjointPolynomials", m]` gives a basis of the adjoints of degree ≤ m.
+
+```mathematica
+In[1]:= HolomorphicDifferentials[x^3 y + y^3 + x, {x, y}]
+Out[1]= {1/(x^3 + 3 y^2), x/(x^3 + 3 y^2), y/(x^3 + 3 y^2)}
+```
+
+## AlgebraicCurveIntersections
+- `AlgebraicCurveIntersections[c1, c2]`: the intersection points in P², each as
+  `<|"Point" -> {x, y, z}, "Multiplicity" -> m|>`.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[intersectcurves]`.
+- c2 may be a curve in the same variables or any nonconstant rational
+  polynomial.
+- I_P = Σ over the branches of c1 at P of the order of c2 along the branch.
+- Certified by Bézout: Σ I_P = deg c1 · deg c2. A common component gives
+  `::comp`.
+
+## CurveDivisor
+- `CurveDivisor[c, <|P -> m, ...|>]`: a divisor supported on rational points
+  of the curve, given as `{x0, y0}` or as projective `{x0, y0, z0}`.
+
+**Features**:
+- `Protected`.
+- Each point must be smooth, or singular with a single branch (one place).
+- The canonical form normalises the keys and drops zero multiplicities.
+- `D1 + D2`, `D1 - D2` and `n D` work through UpValues.
+- Properties: `"Degree"`, `"EffectiveQ"`, `"Support"`, `"Curve"`,
+  `"RiemannRochBasis"`, `"Dimension"`.
+
+## RiemannRochBasis
+- `RiemannRochBasis[c, D]`: a basis of L(D) = {h : div(h) + D ≥ 0}.
+
+**Features**:
+- `Protected`.
+- Algorithm: the Brill–Noether residue theorem.
+  - B is an adjoint of degree m ≥ d − 3 that vanishes on D⁺.
+  - Then L(D) = {A/B : A adjoint of degree m, v_P(A) ≥ v_P(B) − D(P) at
+    every place}, modulo multiples of f. The adjoint series is complete, by
+    Noether's theorem.
+- Checked against Riemann–Roch, ℓ(D) = deg D − g + 1, whenever
+  deg D > 2g − 2.
+
+```mathematica
+In[1]:= Table[RiemannRochBasis[y^2 - x^3 - x, {x, y}, <|{0, 1, 0} -> k|>], {k, 0, 4}]
+Out[1]= {{1}, {1}, {1, x}, {1, x, y}, {1, x, y, x^2}}
+
+In[2]:= RiemannRochBasis[y^2 - x^5 - 1, {x, y}, <|{0, 1, 0} -> 5|>]
+Out[2]= {1, x, y, x^2}
+```

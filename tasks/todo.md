@@ -6,7 +6,8 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 - [x] W0 v0.6975: AlgebraicCurve object, cache, property registry, ac_bpoly, ac_perm, AlgebraicCurveQ, HomogenizeCurve
 - [x] W1 v0.6976: NewtonPolygon, PuiseuxSeries, AlgebraicCurveSingularities, AlgebraicCurveGenus (Method RiemannHurwitz/Plucker heads)
 - [ ] PuiseuxSeries at an irrational algebraic x0 (embedding choice); "Branches" -> All conjugate expansion
-- [ ] W2: IntegralBasis, HolomorphicDifferentials, CurveDivisor, RiemannRochBasis, AlgebraicCurveIntersections
+- [x] W2 v0.6977: IntegralBasis, HolomorphicDifferentials, CurveDivisor, RiemannRochBasis, AlgebraicCurveIntersections
+- [ ] Divisors at algebraic (non-rational) points and at individual branches of multi-branch singular points
 - [ ] W3: AlgebraicCurveParametrization, AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
 - [ ] W4: MonodromyGroup, HomologyBasis, PeriodMatrix, SiegelReduce, SiegelTheta, AbelMap
 - [ ] W5: performance pass + benchmarks/<n>-alg-curves
