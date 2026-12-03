@@ -107,6 +107,7 @@ void ac_diff_register(void);
 void ac_intbasis_register(void);
 void ac_intersect_register(void);
 void ac_divisor_register(void);
+void ac_forms_register(void);
 
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */
@@ -186,6 +187,10 @@ int   ac_bpoly_resultant_y(fmpz_poly_t r, const ac_bpoly_t A, const ac_bpoly_t B
  * integer polynomial with a positive leading coefficient.  1 on success; 0 when
  * f is not such a polynomial. */
 int   ac_bpoly_from_expr(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y);
+/* As ac_bpoly_from_expr, also giving the rational content: f = content * B. */
+int   ac_bpoly_from_expr_content(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y,
+                                 fmpq_t content);
+void  ac_bpoly_swap(ac_bpoly_t A, ac_bpoly_t B);
 /* bpoly -> evaluated Expr in x, y. */
 Expr* ac_bpoly_to_expr(const ac_bpoly_t B, const Expr* x, const Expr* y);
 /* fmpz_poly in one variable -> Expr. */

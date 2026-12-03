@@ -16,4 +16,5 @@ void alg_curves_init(void) {
     ac_intbasis_register();
     ac_intersect_register();
     ac_divisor_register();
+    ac_forms_register();
 }

@@ -336,7 +336,8 @@ int ac_bpoly_resultant_y(fmpz_poly_t res, const ac_bpoly_t A, const ac_bpoly_t B
 /*  Expr conversion                                                    */
 /* ------------------------------------------------------------------ */
 
-int ac_bpoly_from_expr(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y) {
+int ac_bpoly_from_expr_content(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y,
+                               fmpq_t content) {
     if (!x || !y || x->type != EXPR_SYMBOL || y->type != EXPR_SYMBOL) return 0;
     if (x->data.symbol.name == y->data.symbol.name) return 0;
     VarSet vs;
@@ -377,7 +378,27 @@ int ac_bpoly_from_expr(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y
         fmpz_mpoly_sort_terms(z, zctx);
         fmpz_mpoly_combine_like_terms(z, zctx);
         ac_bpoly_from_mpoly(B, z);
-        ac_bpoly_primitive(B, B);
+        if (content) {
+            /* z = L f;  B = z / g  =>  f = (g / L) B */
+            ac_bpoly_t P;
+            ac_bpoly_init(P);
+            ac_bpoly_primitive(P, B);
+            fmpz_t gq;
+            fmpz_init(gq);
+            if (P->len > 0) {
+                const fmpz_poly_struct* lz = B->c + B->len - 1;
+                const fmpz_poly_struct* lp = P->c + P->len - 1;
+                fmpz_divexact(gq, fmpz_poly_lead(lz), fmpz_poly_lead(lp));
+            } else {
+                fmpz_zero(gq);
+            }
+            fmpq_set_fmpz_frac(content, gq, L);
+            fmpz_clear(gq);
+            ac_bpoly_swap(B, P);
+            ac_bpoly_clear(P);
+        } else {
+            ac_bpoly_primitive(B, B);
+        }
         fmpq_clear(c);
         fmpz_clear(L);
         fmpz_clear(t);
@@ -385,6 +406,16 @@ int ac_bpoly_from_expr(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y
     }
     fmpq_mpoly_clear(q, qctx);
     return ok;
+}
+
+int ac_bpoly_from_expr(ac_bpoly_t B, const Expr* f, const Expr* x, const Expr* y) {
+    return ac_bpoly_from_expr_content(B, f, x, y, NULL);
+}
+
+void ac_bpoly_swap(ac_bpoly_t A, ac_bpoly_t B) {
+    ac_bpoly_struct t = *A;
+    *A = *B;
+    *B = t;
 }
 
 /* c x^i y^j as an unevaluated Times. */

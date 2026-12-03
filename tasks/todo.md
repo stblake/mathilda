@@ -7,8 +7,10 @@ Plan: `ALG_CURVES_PLAN.md`. Papers: `docs/references/alg_curves/`. Docs: `docs/s
 - [x] W1 v0.6976: NewtonPolygon, PuiseuxSeries, AlgebraicCurveSingularities, AlgebraicCurveGenus (Method RiemannHurwitz/Plucker heads)
 - [ ] PuiseuxSeries at an irrational algebraic x0 (embedding choice); "Branches" -> All conjugate expansion
 - [x] W2 v0.6977: IntegralBasis, HolomorphicDifferentials, CurveDivisor, RiemannRochBasis, AlgebraicCurveIntersections
+- [ ] Genus-0 parametrization without a small rational place (four-leaved rose: rational points of large height, 4-branch singular point): anticanonical divisor (van Hoeij 1997) / places at individual branches
+- [ ] WeierstrassForm: minimise the model (u -> u/l^2, v -> v/l^3)
 - [ ] Divisors at algebraic (non-rational) points and at individual branches of multi-branch singular points
-- [ ] W3: AlgebraicCurveParametrization, AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
+- [x] W3 v0.6978: AlgebraicCurveParametrization (rational place), AlgebraicCurveImplicitization, WeierstrassForm, JInvariant, HyperellipticCurveQ, HyperellipticForm
 - [ ] W4: MonodromyGroup, HomologyBasis, PeriodMatrix, SiegelReduce, SiegelTheta, AbelMap
 - [ ] W5: performance pass + benchmarks/<n>-alg-curves
 - [ ] Extension -> (curves over number fields)

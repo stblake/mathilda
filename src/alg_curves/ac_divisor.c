@@ -687,6 +687,156 @@ static Expr* prop_rr(AcCurve* c, Expr* const* r, size_t n) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  C entry points for the normal forms (ac_forms.c)                   */
+/* ------------------------------------------------------------------ */
+
+Expr* ac_riemann_roch(AcCurve* c, const Expr* assoc, slong* dim, const char* H) {
+    AcPlace* P;
+    slong np = places_parse(&P, assoc, c->f, H);
+    if (np < 0) return NULL;
+    Expr* out = rr_basis(c, P, np, dim, H);
+    places_free(P, np);
+    return out;
+}
+
+int ac_rational_place_ok(AcCurve* c, const Expr* key) {
+    AcPlace p;
+    place_init(&p);
+    int ok = place_parse(&p, key);
+    int smooth = 0;
+    if (ok) ok = place_on_curve(&p, c->f, &smooth);
+    if (ok && !smooth) ok = place_branch_count(&p, c->f) == 1;
+    place_clear(&p);
+    return ok;
+}
+
+typedef struct {
+    slong nf, lo, hi;
+    ac_bpoly_struct* A;      /* numerators in the chart (nf)              */
+    ac_bpoly_struct* B;      /* denominators                              */
+    fmpq*  scale;            /* content ratios                            */
+    fmpq_mat_struct* out;
+    int    done;
+} LaurentCtx;
+
+static int laurent_branch(void* ud, const AcBranchData* b) {
+    LaurentCtx* L = ud;
+    AcNF* F = b->F;
+    gr_ctx_struct* K = F->K;
+    if (b->count != 1 || F->deg != 1 || L->done) return 0;
+    gr_poly_t U, V, NA, NB, inv, q;
+    gr_poly_init(U, K); gr_poly_init(V, K); gr_poly_init(NA, K); gr_poly_init(NB, K);
+    gr_poly_init(inv, K); gr_poly_init(q, K);
+    int ok = ac_branch_coords(U, V, b);
+    fmpq_poly_t cp;
+    fmpq_poly_init(cp);
+    fmpq_t cq;
+    fmpq_init(cq);
+    for (slong k = 0; ok && k < L->nf; k++) {
+        ok = ac_series_eval_bpoly(NA, L->A + k, U, V, b->prec, F) &&
+             ac_series_eval_bpoly(NB, L->B + k, U, V, b->prec, F);
+        slong vb = ok ? ac_series_val(NB, F) : -1;
+        if (vb < 0) { ok = 0; break; }
+        slong va = ac_series_val(NA, F);
+        if (va >= 0 && va - vb < L->lo) { ok = 0; break; }   /* pole deeper than lo */
+        slong need = L->hi - L->lo + 1;
+        /* Laurent = T^-vb NA / (NB / T^vb) */
+        int st = gr_poly_shift_right(q, NB, vb, K);
+        st |= gr_poly_inv_series(inv, q, L->hi + vb + 1 > 0 ? L->hi + vb + 1 : 1, K);
+        st |= gr_poly_mullow(q, NA, inv, L->hi + vb + 1 > 0 ? L->hi + vb + 1 : 1, K);
+        if (st != GR_SUCCESS || L->hi + vb + 1 > b->prec) { ok = 0; break; }
+        for (slong j = 0; j < need; j++) {
+            slong e = L->lo + j + vb;          /* index in q */
+            fmpq* dst = fmpq_mat_entry(L->out, k, j);
+            if (e < 0 || e >= q->length) { fmpq_zero(dst); continue; }
+            ac_nf_get_fmpq_poly(cp, gr_poly_coeff_srcptr(q, e, K), F);
+            fmpq_poly_get_coeff_fmpq(cq, cp, 0);
+            fmpq_mul(dst, cq, L->scale + k);
+        }
+    }
+    fmpq_clear(cq);
+    fmpq_poly_clear(cp);
+    gr_poly_clear(U, K); gr_poly_clear(V, K); gr_poly_clear(NA, K); gr_poly_clear(NB, K);
+    gr_poly_clear(inv, K); gr_poly_clear(q, K);
+    if (ok) L->done = 1;
+    return ok;
+}
+
+int ac_place_laurent(AcCurve* c, const Expr* key, Expr* const* funcs, slong nf,
+                     slong lo, slong hi, fmpq_mat_t out) {
+    AcPlace p;
+    place_init(&p);
+    int ok = place_parse(&p, key);
+    int smooth = 0;
+    if (ok) ok = place_on_curve(&p, c->f, &smooth);
+    LaurentCtx L;
+    memset(&L, 0, sizeof L);
+    L.nf = nf; L.lo = lo; L.hi = hi; L.out = out;
+    L.A = flint_malloc((size_t)nf * sizeof(ac_bpoly_struct));
+    L.B = flint_malloc((size_t)nf * sizeof(ac_bpoly_struct));
+    L.scale = flint_malloc((size_t)nf * sizeof(fmpq));
+    for (slong k = 0; k < nf; k++) {
+        ac_bpoly_init(L.A + k);
+        ac_bpoly_init(L.B + k);
+        fmpq_init(L.scale + k);
+    }
+    slong dmax = 0;
+    fmpq_t ca, cb;
+    fmpq_init(ca);
+    fmpq_init(cb);
+    for (slong k = 0; ok && k < nf; k++) {
+        Expr* t = ac_eval(ac_fn(SYM_Together, 1, expr_copy(funcs[k])));
+        Expr* nu = ac_eval(ac_fn(SYM_Numerator, 1, expr_copy(t)));
+        Expr* de = ac_eval(ac_fn(SYM_Denominator, 1, t));
+        ok = ac_bpoly_from_expr_content(L.A + k, nu, c->x, c->y, ca) &&
+             ac_bpoly_from_expr_content(L.B + k, de, c->x, c->y, cb) && !fmpq_is_zero(cb);
+        if (ok) {
+            fmpq_div(L.scale + k, ca, cb);
+            /* a homogenisation degree common to numerator and denominator */
+            slong m = FLINT_MAX(ac_bpoly_total_degree(L.A + k), ac_bpoly_total_degree(L.B + k));
+            if (m < 0) m = 0;
+            dmax = FLINT_MAX(dmax, m);
+            if (p.chart != AC_CHART_AFFINE) {
+                ac_bpoly_t Y1, X1;
+                ac_bpoly_init(Y1); ac_bpoly_init(X1);
+                ac_charts_at_infinity_deg(Y1, X1, L.A + k, m);
+                ac_bpoly_set(L.A + k, p.chart == AC_CHART_INF_Y1 ? Y1 : X1);
+                ac_charts_at_infinity_deg(Y1, X1, L.B + k, m);
+                ac_bpoly_set(L.B + k, p.chart == AC_CHART_INF_Y1 ? Y1 : X1);
+                ac_bpoly_clear(Y1); ac_bpoly_clear(X1);
+            }
+        }
+        expr_free(nu);
+        expr_free(de);
+    }
+    fmpq_clear(ca);
+    fmpq_clear(cb);
+    if (ok) {
+        ac_bpoly_t Y1, X1;
+        ac_bpoly_init(Y1); ac_bpoly_init(X1);
+        ac_charts_at_infinity(Y1, X1, c->f);
+        const ac_bpoly_struct* fc = p.chart == AC_CHART_AFFINE ? c->f : p.chart == AC_CHART_INF_Y1 ? Y1 : X1;
+        AcNF* Q = ac_nf_new_q();
+        gr_ptr u0 = ac_nf_elem_new(Q), v0 = ac_nf_elem_new(Q);
+        slong prec = hi + c->degree * dmax + 4 + (hi - lo);
+        ok = gr_set_fmpq(u0, p.u0, Q->K) == GR_SUCCESS && gr_set_fmpq(v0, p.v0, Q->K) == GR_SUCCESS &&
+             ac_branches_at_point(fc, Q, u0, v0, NULL, 0, prec, 0, laurent_branch, &L) && L.done;
+        ac_nf_elem_free(u0, Q);
+        ac_nf_elem_free(v0, Q);
+        ac_nf_free(Q);
+        ac_bpoly_clear(Y1); ac_bpoly_clear(X1);
+    }
+    for (slong k = 0; k < nf; k++) {
+        ac_bpoly_clear(L.A + k);
+        ac_bpoly_clear(L.B + k);
+        fmpq_clear(L.scale + k);
+    }
+    flint_free(L.A); flint_free(L.B); flint_free(L.scale);
+    place_clear(&p);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Divisor properties: D["prop"]                                      */
 /* ------------------------------------------------------------------ */
 

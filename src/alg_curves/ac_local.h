@@ -162,5 +162,21 @@ typedef int (*AcPointBranchFn)(void* ud, int chart, const AcBranchData* b);
 int ac_common_branches(const ac_bpoly_t f, const ac_bpoly_t g, slong gdeg, slong prec,
                        AcPointBranchFn fn, void* ud);
 
+/* ------------------------------------------------------------------ */
+/*  Riemann-Roch and places (ac_divisor.c)                             */
+/* ------------------------------------------------------------------ */
+
+/* A basis of L(D), D an Association of rational places -> multiplicities. */
+Expr* ac_riemann_roch(AcCurve* c, const Expr* assoc, slong* dim, const char* H);
+/* Is key ({x0, y0} or {x0, y0, z0}, rational) a single rational place of c? */
+int   ac_rational_place_ok(AcCurve* c, const Expr* key);
+/* Laurent coefficients of the rational functions funcs[k] (Exprs in x, y) at
+ * the rational place `key`, in its local parameter, for exponents lo..hi:
+ * out (nf x (hi - lo + 1), initialised by the caller).  Fails if some function
+ * has a pole of order > -lo there. */
+#include <flint/fmpq_mat.h>
+int   ac_place_laurent(AcCurve* c, const Expr* key, Expr* const* funcs, slong nf,
+                       slong lo, slong hi, fmpq_mat_t out);
+
 #endif /* USE_FLINT */
 #endif /* AC_LOCAL_H */

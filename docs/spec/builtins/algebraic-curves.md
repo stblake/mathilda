@@ -279,3 +279,75 @@ Out[1]= {{1}, {1}, {1, x}, {1, x, y}, {1, x, y, x^2}}
 In[2]:= RiemannRochBasis[y^2 - x^5 - 1, {x, y}, <|{0, 1, 0} -> 5|>]
 Out[2]= {1, x, y, x^2}
 ```
+
+## AlgebraicCurveParametrization
+- `AlgebraicCurveParametrization[c, t]`: `{x -> X(t), y -> Y(t)}`, a birational
+  parametrization of a genus-0 curve, over Q.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[parametrization]`.
+- Option `"Point" -> P` chooses the rational place. Otherwise the points at
+  infinity and then affine points of small height are searched.
+- L(P) = ⟨1, h⟩, and h is inverted through the factors of
+  Res(num(h) − t·den(h), f) that are linear in x and in y.
+- The result is verified by substitution.
+- Not yet supported (`::norat`): genus-0 curves with no rational place of
+  small height. That case needs the anticanonical divisor.
+
+```mathematica
+In[1]:= AlgebraicCurveParametrization[(x^2 + y^2)^2 - (x^2 - y^2), {x, y}, t]
+Out[1]= {x -> (1 - t^4)/(1 + 6 t^2 + t^4), y -> (-2 t + 2 t^3)/(1 + 6 t^2 + t^4)}
+```
+
+## AlgebraicCurveImplicitization
+- `AlgebraicCurveImplicitization[{X(t), Y(t)}, t, {x, y}]`: the
+  `AlgebraicCurve` traced by a rational parametrization.
+
+**Features**:
+- `Protected`. Corresponds to Maple's `algcurves[implicitize]`.
+- The curve is the irreducible factor of
+  Res_t(den X·x − num X, den Y·y − num Y). A parametrization that is not
+  proper (it traces the curve more than once) gives the same curve.
+
+## WeierstrassForm / JInvariant
+- `WeierstrassForm[c, {u, v}]`:
+  `{v^2 == u^3 + A u + B, {u -> U(x,y), v -> V(x,y)}, {x -> X(u,v), y -> Y(u,v)}}`.
+- `JInvariant[c]`: the j-invariant of a genus-1 curve.
+
+**Features**:
+- `Protected`. Correspond to Maple's `algcurves[Weierstrassform]` and
+  `algcurves[j_invariant]`.
+- The Weierstrass form is built as follows:
+  - u ∈ L(2P) and v ∈ L(3P);
+  - the single linear relation among 1, u, v, u², uv, u³, v² in L(6P) is
+    read off exact Laurent coefficients at P;
+  - the long form is then made monic and short;
+  - the inverse map comes from a Laurent linear system.
+- Both maps are verified on the curve.
+- `JInvariant` computes the classical I and J invariants directly for
+  y² = quartic, with no rational point needed. Otherwise it goes through
+  `WeierstrassForm`.
+
+```mathematica
+In[1]:= JInvariant[y^2 + y - x^3 + x, {x, y}]
+Out[1]= 110592/37
+```
+
+## HyperellipticCurveQ / HyperellipticForm
+- `HyperellipticCurveQ[c]`: `True` for a hyperelliptic curve (genus ≥ 2).
+- `HyperellipticForm[c, {u, v}]`: `{v^2 == P(u), {u -> U, v -> V}}`, with P
+  squarefree of degree 2g + 1 or 2g + 2.
+
+**Features**:
+- `Protected`. Correspond to Maple's `algcurves[is_hyperelliptic]`.
+- The test is Noether's theorem: the products of the holomorphic
+  differentials span 2g − 1 dimensions on a hyperelliptic curve and 3g − 3
+  otherwise. Genus 2 is always hyperelliptic.
+- u is a ratio of two differentials, a function of degree 2. A coordinate of
+  degree 2 over Q(u) then gives v from its discriminant, with the square
+  parts (the constant included) removed.
+
+```mathematica
+In[1]:= HyperellipticForm[3 y^2 - 12 x^6 - 1, {x, y}, {u, v}]
+Out[1]= {v^2 == 3 + 36 u^6, {u -> x, v -> 3 y}}
+```
