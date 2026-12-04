@@ -1075,6 +1075,23 @@ def editor_typeahead(tmp):
 
 
 @case
+def editor_typeahead_fast(tmp):
+    """Keys typed within the late-cursor-reply window of the previous prompt
+    (here 20 ms after the line) are kept. They used to be cleared at the start
+    of the next read, so editor_typeahead failed whenever a slow runner put its
+    100 ms gap inside that window."""
+    s = interactive(tmp, extra=NOHIST)
+    try:
+        s.send("Pause[0.6]\r")
+        s.drain(0.02)
+        s.send("1+1\r")
+        s.expect(r"Out\[2\]= 2", 10)
+        quit_session(s)
+    finally:
+        s.close()
+
+
+@case
 def editor_utf8(tmp):
     s = interactive(tmp, extra=NOHIST)
     try:

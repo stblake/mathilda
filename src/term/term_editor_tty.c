@@ -317,7 +317,12 @@ static TermReadStatus ed_read(TermReader* rd, const char* prompt, char** out) {
     term_size(&cols, &rows);
     term_editor_set_size(im->ed, cols, rows);
     int row = -1, col = 0;
-    im->pre_len = 0;
+    /* im->pre is NOT cleared here: it may already hold keys typed while the
+     * previous read waited for a late cursor reply (query_cursor keeps every
+     * byte that is not the reply). Clearing it dropped them -- the typeahead
+     * that followed a line within ~100 ms of its prompt vanished, which is how
+     * editor_typeahead failed intermittently on slower runners. It is reset
+     * once it has been fed below. */
     /* Where is the cursor? A terminal that has answered before answers in a
      * millisecond or two, so it is asked and waited for. One that has not
      * yet is asked without waiting: the reply, if any, arrives among the
