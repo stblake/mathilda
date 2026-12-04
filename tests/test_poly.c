@@ -433,6 +433,25 @@ static void test_collect_zero_base_power(void) {
     assert_eval_eq("Collect[0^(1 + p) x + x, x] === (1 + 0^(1 + p)) x", "True", 0);
 }
 
+/* v0.7001: dense univariate division over Q on FLINT fmpq_poly (degree >= 16).
+ * Held to the definition, across the gate and for the negacyclic ring reduce
+ * that took 1.1 s on the classical path. */
+static void test_dense_q_division(void) {
+    assert_eval_eq("SeedRandom[8]; ok = True; Do[With[{p = RandomInteger[{-9, 9}, dp + 1] . x^Range[0, dp] / "
+                   "RandomInteger[{1, 5}], d = RandomInteger[{-9, 9}, dq] . x^Range[0, dq - 1] + 3/2 x^dq}, "
+                   "With[{qr = PolynomialQuotientRemainder[p, d, x]}, ok = ok && Expand[qr[[1]] d + qr[[2]] - p] === 0 && "
+                   "Exponent[qr[[2]], x] < dq && qr === {PolynomialQuotient[p, d, x], PolynomialRemainder[p, d, x]}]], "
+                   "{dp, {15, 16, 17, 60, 200}}, {dq, {1, 2, 15, 16, 40}}]; ok", "True", 0);
+    assert_eval_eq("SeedRandom[9]; a = RandomInteger[7680, 128] . x^Range[0, 127]; b = RandomInteger[7680, 128] . x^Range[0, 127]; "
+                   "r = PolynomialRemainder[Expand[a b], x^128 + 1, x]; "
+                   "Exponent[r, x] < 128 && Expand[PolynomialQuotient[Expand[a b], x^128 + 1, x] (x^128 + 1) + r - Expand[a b]] === 0",
+                   "True", 0);
+    /* anything that is not c x^k with rational c keeps the classical path */
+    assert_eval_eq("PolynomialRemainder[x^20 + y, x^3 + 1, x]", "x^2 + y", 0);
+    assert_eval_eq("PolynomialRemainder[x^20 + Sqrt[2], x^3 + 1, x]", "Sqrt[2] + x^2", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[x^17, x^17, x]", "{1, 0}", 0);
+}
+
 int main() {
     setbuf(stdout, NULL);
     printf("Starting poly_tests\n");
@@ -464,6 +483,7 @@ int main() {
     TEST(test_polynomialextendedgcd);
     TEST(test_polynomial_modulus);
     TEST(test_number_content_leak_free);
+    TEST(test_dense_q_division);
 
     printf("All polynomial tests passed!\n");
     return 0;

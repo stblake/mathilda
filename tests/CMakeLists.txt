@@ -833,6 +833,7 @@ set(COMMON_SRC
     ../src/expand.c
     ../src/expand_power.c
     ../src/poly/poly.c
+    ../src/poly/poly_dense_q.c
     ../src/poly/monomials.c
     ../src/poly/polynomialreduce.c
     ../src/poly/minpoly.c

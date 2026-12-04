@@ -3706,6 +3706,86 @@ static Expr* ip_newton_horner(Expr** c, Expr** z, size_t M, Expr* xvar) {
     return P;
 }
 
+/* An Integer, BigInt or Rational as an mpq (out initialised); false otherwise. */
+static bool ip_to_mpq(const Expr* e, mpq_t out) {
+    if (e->type == EXPR_INTEGER) {
+        mpz_t z;
+        mpz_init(z);
+        mth_mpz_set_i64(z, e->data.integer);
+        mpq_set_z(out, z);
+        mpz_clear(z);
+        return true;
+    }
+    if (e->type == EXPR_BIGINT) { mpq_set_z(out, e->data.bigint); return true; }
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Rational && e->data.function.arg_count == 2) {
+        mpq_t d;
+        mpq_init(d);
+        bool ok = ip_to_mpq(e->data.function.args[0], out) &&
+                  ip_to_mpq(e->data.function.args[1], d) && mpq_sgn(d) != 0;
+        if (ok) mpq_div(out, out, d);
+        mpq_clear(d);
+        return ok;
+    }
+    return false;
+}
+
+/* A canonical mpq as the Integer or Rational expression it equals. */
+static Expr* ip_mpq_expr(const mpq_t q) {
+    Expr* n = expr_bigint_normalize(expr_new_bigint_from_mpz(mpq_numref(q)));
+    if (mpz_cmp_ui(mpq_denref(q), 1) == 0) return n;
+    Expr* d = expr_bigint_normalize(expr_new_bigint_from_mpz(mpq_denref(q)));
+    return expr_new_function(expr_new_symbol(SYM_Rational), (Expr*[]){ n, d }, 2);
+}
+
+/* Engine A's divided differences in GMP rationals, for nodes and values that
+ * are all Integer / Rational. The evaluator path below forms a Plus, a Times
+ * and a Power per table entry -- O(M^2) evaluations, 1.2 s at 200 nodes; this
+ * runs the same recurrence on mpq, in place on one column (descending i keeps
+ * column j-1 readable), and fills the Newton coefficients c[0..M-1] (owned
+ * Exprs). Exact rational arithmetic gives the same canonical numbers, so the
+ * Newton-Horner nest built from them is the one the evaluator path builds.
+ * false (c untouched) when any node or value is not rational. */
+static bool ip_newton_q(Expr** z, const int* znode, size_t M, Expr** deriv, size_t N,
+                        Expr** c) {
+    mpq_t* zq = malloc(M * sizeof(mpq_t));
+    mpq_t* col = malloc(M * sizeof(mpq_t));
+    if (!zq || !col) { free(zq); free(col); return false; }
+    for (size_t i = 0; i < M; i++) { mpq_init(zq[i]); mpq_init(col[i]); }
+    bool ok = true;
+    for (size_t i = 0; i < M && ok; i++) {
+        Expr* v0 = deriv[(size_t)znode[i] * N + 0];
+        ok = v0 && ip_to_mpq(z[i], zq[i]) && ip_to_mpq(v0, col[i]);
+    }
+    mpq_t num, den;
+    mpq_init(num); mpq_init(den);
+    if (ok) {
+        c[0] = ip_mpq_expr(col[0]);
+        for (size_t j = 1; j < M && ok; j++) {
+            for (size_t i = M; i-- > j && ok; ) {
+                if (znode[i] == znode[i - j]) {          /* coincident run: f^(j)/j! */
+                    Expr* dv = deriv[(size_t)znode[i] * N + j];
+                    if (!dv || !ip_to_mpq(dv, col[i])) { ok = false; break; }
+                    mpz_set_si(mpq_numref(den), 1);
+                    mpz_set_ui(mpq_denref(den), 1);
+                    for (size_t f = 2; f <= j; f++) mpz_mul_ui(mpq_numref(den), mpq_numref(den), (unsigned long)f);
+                    mpq_div(col[i], col[i], den);
+                } else {
+                    mpq_sub(num, col[i], col[i - 1]);
+                    mpq_sub(den, zq[i], zq[i - j]);
+                    mpq_div(col[i], num, den);
+                }
+            }
+            if (ok) c[j] = ip_mpq_expr(col[j]);
+            else for (size_t k = 0; k < j; k++) expr_free(c[k]);
+        }
+    }
+    mpq_clear(num); mpq_clear(den);
+    for (size_t i = 0; i < M; i++) { mpq_clear(zq[i]); mpq_clear(col[i]); }
+    free(zq); free(col);
+    return ok;
+}
+
 /* Engine A. Returns the interpolating polynomial, or NULL only on a degenerate
  * table (which routes to the general engine). 1-D, no Automatic. */
 static Expr* ip_newton_1d(IPData* D, Expr* xvar) {
@@ -3801,6 +3881,17 @@ static Expr* ip_newton_1d(IPData* D, Expr* xvar) {
     for (size_t t = 0; t < nnodes; t++)
         for (int r = 0; r < nodeMx[t]; r++) { z[row] = nodeX[t]; znode[row] = (int)t; row++; }
 
+    {
+        Expr** cq = malloc(M * sizeof(Expr*));
+        if (cq && ip_newton_q(z, znode, M, deriv, N, cq)) {
+            Expr* P = ip_newton_horner(cq, z, M, xvar);
+            for (size_t k = 0; k < M; k++) expr_free(cq[k]);
+            free(cq); free(Q); free(z); free(znode);
+            free(nodeX); free(nodeMx); free(deriv);
+            return P;
+        }
+        free(cq);
+    }
     for (size_t i = 0; i < M; i++) Q[i * M + 0] = expr_copy(deriv[znode[i] * N + 0]);
     for (size_t j = 1; j < M; j++) {
         for (size_t i = j; i < M; i++) {
@@ -4139,8 +4230,83 @@ static int ip_mod_value(const Expr* v, const mpz_t n, mpz_t out) {
     return 0;
 }
 
+/* The 1-D, prime-modulus case of ip_solve_modular in O(N^2): Newton divided
+ * differences mod p, then the Newton form expanded to monomial coefficients.
+ * With distinct nodes mod a prime the interpolant of degree <= N-1 is unique,
+ * so the graded solve's first consistent degree d is this polynomial's degree
+ * and its solution is these coefficients -- the same answer, built by the same
+ * ip_build_poly over the same graded exponent list. The graded solve forms an
+ * N x (d+1) system for every d up to N-1, O(N^4): 68 ms at 50 points.
+ * Declines (NULL) for a derivative condition, a composite modulus, or two
+ * nodes equal mod p; the graded solve then runs as before. */
+static Expr* ip_solve_modular_newton1(IPData* D, Expr** vars, const mpz_t n) {
+    size_t N = D->n;
+    if (D->m != 1 || N == 0 || mpz_probab_prime_p(n, 24) == 0) return NULL;
+    for (size_t i = 0; i < N; i++) if (D->alpha[i] != 0) return NULL;
+    mpz_t* xs = malloc(N * sizeof(mpz_t));
+    mpz_t* c = malloc(N * sizeof(mpz_t));
+    mpz_t* poly = malloc(N * sizeof(mpz_t));
+    for (size_t i = 0; i < N; i++) { mpz_init(xs[i]); mpz_init(c[i]); mpz_init(poly[i]); }
+    mpz_t t, inv;
+    mpz_init(t); mpz_init(inv);
+    bool ok = true;
+    for (size_t i = 0; i < N && ok; i++)
+        ok = ip_mod_value(D->pE[i], n, xs[i]) && ip_mod_value(D->val[i], n, c[i]);
+    /* divided differences in place; a zero (or non-unit) node difference
+     * means two nodes coincide mod p */
+    for (size_t j = 1; j < N && ok; j++)
+        for (size_t i = N; i-- > j && ok; ) {
+            mpz_sub(t, xs[i], xs[i - j]);
+            mpz_mod(t, t, n);
+            if (!mpz_invert(inv, t, n)) { ok = false; break; }
+            mpz_sub(c[i], c[i], c[i - 1]);
+            mpz_mul(c[i], c[i], inv);
+            mpz_mod(c[i], c[i], n);
+        }
+    Expr* result = NULL;
+    if (ok) {
+        /* Horner on the Newton form: poly = c[k] + (x - x_k) poly, k = N-1..0,
+         * kept as monomial coefficients poly[0..N-1] mod p. */
+        size_t deg = 0;                               /* poly has degree <= deg */
+        mpz_set(poly[0], c[N - 1]);
+        for (size_t k = N - 1; k-- > 0; ) {
+            /* poly <- poly * (x - x_k) + c[k] */
+            mpz_set_ui(poly[deg + 1], 0);
+            for (size_t e = deg + 1; e > 0; e--) {
+                mpz_mul(t, poly[e], xs[k]);
+                mpz_sub(poly[e], poly[e - 1], t);
+                mpz_mod(poly[e], poly[e], n);
+            }
+            mpz_mul(t, poly[0], xs[k]);
+            mpz_sub(poly[0], c[k], t);
+            mpz_mod(poly[0], poly[0], n);
+            deg++;
+        }
+        int d = (int)deg;
+        while (d > 0 && mpz_sgn(poly[d]) == 0) d--;    /* the minimal degree */
+        size_t L = 0;
+        int* E = ip_monomials(d, 1, &L);
+        if (E && L == (size_t)d + 1) {
+            Expr** C = malloc(L * sizeof(Expr*));
+            for (size_t j = 0; j < L; j++) C[j] = ip_mpz_to_expr(poly[E[j]]);
+            result = ip_build_poly(E, C, L, 1, vars);
+            for (size_t j = 0; j < L; j++) expr_free(C[j]);
+            free(C);
+        }
+        free(E);
+    }
+    mpz_clear(t); mpz_clear(inv);
+    for (size_t i = 0; i < N; i++) { mpz_clear(xs[i]); mpz_clear(c[i]); mpz_clear(poly[i]); }
+    free(xs); free(c); free(poly);
+    return result;
+}
+
 static Expr* ip_solve_modular(IPData* D, Expr** vars, const mpz_t n) {
     size_t m = D->m, N = D->n;
+    {
+        Expr* fast = ip_solve_modular_newton1(D, vars, n);
+        if (fast) return fast;
+    }
 
     /* Coordinate and value residues (Modulus requires exact integer data). */
     mpz_t* pres = malloc(N * m * sizeof(mpz_t));

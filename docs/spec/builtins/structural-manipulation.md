@@ -2202,6 +2202,16 @@ Gives the remainder from dividing $p$ by $q$, treated as polynomials in $x$.
 - If the dividend is a multiple of the divisor, then the remainder is zero.
 - Option `Extension -> alpha`: see `PolynomialQuotient` for the recognised alpha forms and the fall-through rules.
 - Algebraic-number coefficients over a rational leading coefficient (radicals, `I`, `Root` objects, also in denominators) skip the per-step `Together` / `Cancel` and are zero-tested exactly, as for `PolynomialQuotient`.
+- **Dense route over Q** (v0.7001). When both polynomials are expanded, in
+  the one symbol `x`, with Integer or Rational coefficients, and either has
+  degree 16 or more, the division runs in FLINT `fmpq_poly_divrem`
+  (`src/poly/poly_dense_q.c`). The same route serves `PolynomialQuotient` and
+  `PolynomialQuotientRemainder`.
+  - The quotient and remainder over Q[x] are unique, so only the speed changes.
+    Results were byte-identical to the classical path on a 450-case corpus.
+  - Reducing a degree-254 product mod `x^128 + 1` went from 1.13 s to 0.35 ms.
+  - Anything else takes the classical path: another symbol, a radical or
+    inexact coefficient, or a term that is not c·x^k.
 
 ```mathematica
 In[1]:= PolynomialRemainder[x^4+2x+1, x^2+1, x]

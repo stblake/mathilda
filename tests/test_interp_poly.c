@@ -196,6 +196,36 @@ static void test_inexact(void) {
     run_close("InterpolatingPolynomial[{{0.,1.},{1.,3.},{2.,7.}},x] /. x->1", 3.0, 1e-9);
 }
 
+/* v0.7001 fast paths. Exact rational data runs the divided differences in GMP
+ * mpq (identical Newton coefficients, so the same nested form); 1-D data with
+ * a prime Modulus runs Newton mod p instead of the O(N^4) graded solve. Both
+ * were diffed byte-for-byte against the previous engine on a random corpus;
+ * here they are held to the definition at sizes the old engines made slow. */
+static void test_fast_paths(void) {
+    /* 200 rational points through the mpq table: reproduces every datum */
+    run_print("SeedRandom[5]; xs = RandomSample[Range[-400, 400], 200] + 1/3; "
+              "ys = RandomInteger[{-2^256, 2^256}, 200]/RandomInteger[{1, 99}, 200]; "
+              "ip = InterpolatingPolynomial[Transpose[{xs, ys}], z]; "
+              "(ip /. z -> # & /@ xs) === ys && Exponent[Expand[ip], z] <= 199", "True");
+    /* a small rational case keeps its documented nested form */
+    run_print("InterpolatingPolynomial[{{1/2, 1}, {1, 1/3}, {2, 5}}, x]",
+              "1 + (-4/3 + 4 (-1 + x)) (-1/2 + x)");
+    /* confluent rational data: values and derivatives reproduced */
+    run_print("ip = InterpolatingPolynomial[{{0, 1, 2, 3}, {1/2, 4, 5}, {3, 7}}, x]; "
+              "{ip /. x -> 0, D[ip, x] /. x -> 0, D[ip, {x, 2}] /. x -> 0, ip /. x -> 1/2, "
+              "D[ip, x] /. x -> 1/2, ip /. x -> 3}", "{1, 2, 3, 4, 5, 7}");
+    /* Modulus, prime p, 120 points of full degree: interpolates mod p, degree 119 */
+    run_print("SeedRandom[6]; ys = RandomInteger[7680, 120]; ip = InterpolatingPolynomial[ys, z, Modulus -> 7681]; "
+              "Mod[(ip /. z -> #) & /@ Range[120], 7681] === ys && Exponent[ip, z] == 119", "True");
+    /* minimal degree mod p: points on a quadratic give the quadratic */
+    run_print("InterpolatingPolynomial[Table[{k, Mod[3 k^2 + 1, 101]}, {k, 30}], z, Modulus -> 101] === "
+              "1 + 3 z^2", "True");
+    /* declines keep the graded solve: nodes equal mod p, composite modulus */
+    run_print("Mod[InterpolatingPolynomial[{{1, 2}, {8, 2}, {3, 5}}, z, Modulus -> 7] /. z -> 3, 7]", "5");
+    run_print("ip = InterpolatingPolynomial[{{1, 2}, {2, 3}, {3, 1}}, z, Modulus -> 15]; "
+              "Mod[{ip /. z -> 1, ip /. z -> 2, ip /. z -> 3}, 15]", "{2, 3, 1}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -210,6 +240,7 @@ int main(void) {
     TEST(test_modulus);
     TEST(test_packed_ndarray);
     TEST(test_inexact);
+    TEST(test_fast_paths);
 
     symtab_clear();
     printf("\nAll InterpolatingPolynomial tests passed.\n");

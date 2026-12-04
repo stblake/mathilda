@@ -65,6 +65,7 @@
 #include "flint_qqbar.h"   /* exact_radical_inverse: minimal polynomial of a constant */
 #include "ratfun.h"
 #include "zupoly.h"
+#include "poly_dense_q.h"  /* dense Q[x] division on fmpq_poly */
 #include <gmp.h>
 #include <string.h>
 #include <stdlib.h>
@@ -2954,6 +2955,10 @@ Expr* builtin_polynomialquotient(Expr* res) {
         if (auto_tower) { qa_tower_free(auto_tower); auto_tower = NULL; }
     }
 
+    if (!alpha) {                       /* dense univariate Q[x] on FLINT */
+        Expr* dq = poly_dense_q_divrem(p, q, x, 1);
+        if (dq) return dq;
+    }
 #ifdef USE_FLINT
     /* Parametric radical field Q(t..)(sqrt k): divide via gr_poly over
      * fmpz_mpoly_q (the classical poly_div_rem over radical rational-function
@@ -3038,6 +3043,10 @@ Expr* builtin_polynomialremainder(Expr* res) {
         if (auto_tower) { qa_tower_free(auto_tower); auto_tower = NULL; }
     }
 
+    if (!alpha) {                       /* dense univariate Q[x] on FLINT */
+        Expr* dr = poly_dense_q_divrem(p, q, x, 2);
+        if (dr) return dr;
+    }
 #ifdef USE_FLINT
     {
         Expr* dr = flint_parametric_field_divrem(p, q, x);
@@ -3127,6 +3136,11 @@ Expr* builtin_polynomialquotientremainder(Expr* res) {
         if (alpha_auto) { expr_free(alpha_auto); alpha_auto = NULL; }
         if (auto_tower) { qa_tower_free(auto_tower); auto_tower = NULL; }
         /* Fall through to plain path on lift failure. */
+    }
+
+    if (!alpha) {                       /* dense univariate Q[x] on FLINT */
+        Expr* dqr = poly_dense_q_divrem(p, q, x, 0);
+        if (dqr) return dqr;
     }
 
     /* PolynomialQuotientRemainder#1: terms of p that are not polynomial in x
