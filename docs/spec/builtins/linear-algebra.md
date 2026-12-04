@@ -3187,6 +3187,13 @@ Out[5]= {3, 2, 1}
 Finds `x` that solves the matrix equation `m . x == b`.
 - `LinearSolve[m, b]`
 - `LinearSolve[m, b, Method -> "<name>"]`
+- `LinearSolve[m, b, Modulus -> p]`: a solution over Z/p (p ≤ 2³¹ − 1), entries in
+  [0, p), each free variable 0, `LinearSolve::nosol` when the system is inconsistent
+  (`LinearSolve[{{1,2,3},{4,5,6},{7,8,10}}, {1,2,3}, Modulus -> 7]` is `{2, 3, 0}`).
+  Rational entries need a denominator invertible mod p. A composite p whose pivot
+  column holds only zero divisors leaves the call unevaluated. `Modulus -> 0` is the
+  ordinary solve, and `LinearSolve[m, Modulus -> p]` gives a `LinearSolveFunction`
+  that solves mod p.
 - A `LinearSolveFunction` cache entry records the matrix it factored, so an object
   whose matrix was replaced (`f /. m -> m2`) is solved with a factor of the matrix
   it now displays, not the stale one its key named.

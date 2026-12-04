@@ -1,5 +1,5 @@
 /* linalg_mod.h - exact linear algebra over Z/p for the Modulus -> p option
- * of Det, Inverse, NullSpace and RowReduce (see linalg_mod.c). */
+ * of Det, Inverse, NullSpace, RowReduce and LinearSolve (see linalg_mod.c). */
 #ifndef LINALG_MOD_H
 #define LINALG_MOD_H
 
@@ -23,5 +23,6 @@ Expr* linalg_mod_det(Expr* m, int64_t p);
 Expr* linalg_mod_inverse(Expr* m, int64_t p);  /* Inverse::sing if singular  */
 Expr* linalg_mod_nullspace(Expr* m, int64_t p);
 Expr* linalg_mod_rowreduce(Expr* m, int64_t p, const char* head);
+Expr* linalg_mod_linearsolve(Expr* m, Expr* b, int64_t p);  /* ::nosol if none */
 
 #endif /* LINALG_MOD_H */

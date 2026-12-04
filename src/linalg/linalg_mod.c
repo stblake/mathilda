@@ -4,6 +4,8 @@
  *   Inverse[m, Modulus -> p]    the inverse over Z/p; Inverse::sing if none
  *   NullSpace[m, Modulus -> p]  a basis of the kernel over Z/p
  *   RowReduce[m, Modulus -> p]  the reduced row echelon form over Z/p
+ *   LinearSolve[m, b, Modulus -> p]  a solution of m.x == b over Z/p, every
+ *                               free variable 0; LinearSolve::nosol if none
  *
  * Entries must be integers or rationals whose denominator is invertible mod p;
  * results are residues in [0, p). Modulus -> 0 is the ordinary computation and
@@ -240,5 +242,64 @@ Expr* linalg_mod_nullspace(Expr* m, int64_t p) {
         free(vecs);
     }
     free(piv); free(is_piv); free(a);
+    return out;
+}
+
+/* LinearSolve[m, b, Modulus -> p]: Gauss-Jordan on [m | b] over the first c
+ * columns.  b is a vector (length r) or a matrix (r x k); the answer has the
+ * matching shape {c} or {c, k}.  A row left with a zero coefficient part and a
+ * nonzero right-hand side is an inconsistent equation: LinearSolve::nosol and
+ * NULL.  Pivot columns take the reduced right-hand side, free columns 0 -- the
+ * same particular solution the exact LinearSolve gives. */
+Expr* linalg_mod_linearsolve(Expr* m, Expr* b, int64_t p) {
+    int r, c;
+    int64_t* a0 = mod_read(m, p, &r, &c);
+    if (!a0) return NULL;
+    int64_t bd[64];
+    int brank = get_tensor_dims(b, bd);
+    int k;
+    int64_t* b0 = NULL;
+    if (brank == 1 && bd[0] == r) {
+        k = 1;
+        b0 = malloc(sizeof(int64_t) * (size_t)r);
+        for (int i = 0; b0 && i < r; i++)
+            if (!mod_entry(b->data.function.args[i], p, &b0[i])) { free(b0); b0 = NULL; }
+    } else if (brank == 2 && bd[0] == r && bd[1] > 0) {
+        int rb;
+        b0 = mod_read(b, p, &rb, &k);
+    }
+    if (!b0) { free(a0); return NULL; }
+    int w = c + k;
+    int64_t* a = malloc(sizeof(int64_t) * (size_t)r * (size_t)w);
+    int* piv = malloc(sizeof(int) * (size_t)r);
+    if (!a || !piv) { free(a0); free(b0); free(a); free(piv); return NULL; }
+    for (int i = 0; i < r; i++) {
+        for (int j = 0; j < c; j++) a[(size_t)i * w + j] = a0[(size_t)i * c + j];
+        for (int j = 0; j < k; j++) a[(size_t)i * w + c + j] = b0[(size_t)i * k + j];
+    }
+    free(a0); free(b0);
+    int rank = mod_rref(a, r, w, c, p, piv);
+    Expr* out = NULL;
+    bool consistent = rank >= 0;
+    for (int i = rank; consistent && i < r; i++)
+        for (int j = 0; j < k; j++)
+            if (a[(size_t)i * w + c + j]) { consistent = false; break; }
+    if (consistent) {
+        int64_t* x = calloc((size_t)c * (size_t)k, sizeof(int64_t));
+        for (int t = 0; t < rank; t++)
+            for (int j = 0; j < k; j++) x[(size_t)piv[t] * k + j] = a[(size_t)t * w + c + j];
+        if (brank == 1) {
+            Expr** el = malloc(sizeof(Expr*) * (size_t)c);
+            for (int j = 0; j < c; j++) el[j] = expr_new_integer(x[j]);
+            out = expr_new_function(expr_new_symbol(SYM_List), el, (size_t)c);
+            free(el);
+        } else {
+            out = mod_to_matrix(x, k, 0, c, 0, k);
+        }
+        free(x);
+    } else if (rank >= 0) {
+        mth_message("LinearSolve", "nosol", "Linear equation encountered that has no solution.");
+    }
+    free(a); free(piv);
     return out;
 }

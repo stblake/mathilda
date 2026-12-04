@@ -1521,6 +1521,32 @@ Expr* builtin_linearsolve(Expr* res) {
          (res->data.function.args[1]->data.function.head->data.symbol.name == SYM_Rule ||
           res->data.function.args[1]->data.function.head->data.symbol.name == SYM_RuleDelayed)))
         return linsolvefn_make(res);
+    /* LinearSolve[m, b, Modulus -> p]: the solve over Z/p (linalg_mod.c).
+     * Modulus -> 0 is the ordinary solve, re-entered without the option; a
+     * Method next to a Modulus is accepted and has nothing to choose. */
+    if (res->data.function.arg_count >= 3) {
+        size_t argc = res->data.function.arg_count;
+        int64_t p = -1;
+        for (size_t i = 2; i < argc; i++) {
+            int64_t q;
+            int st = linalg_mod_parse_option(res->data.function.args[i], &q);
+            if (st == 1) p = q;
+            else if (st == -1) return NULL;
+        }
+        if (p > 0) return linalg_mod_linearsolve(res->data.function.args[0], res->data.function.args[1], p);
+        if (p == 0) {
+            Expr** a = malloc(sizeof(Expr*) * argc);
+            size_t na = 0;
+            for (size_t i = 0; i < argc; i++) {
+                int64_t q;
+                if (i >= 2 && linalg_mod_parse_option(res->data.function.args[i], &q) == 1) continue;
+                a[na++] = expr_copy(res->data.function.args[i]);
+            }
+            Expr* call = expr_new_function(expr_new_symbol(SYM_LinearSolve), a, na);
+            free(a);
+            return call;
+        }
+    }
     {
         bool handled;
         Expr* r = linearsolve_sparse_methods(res, &handled);

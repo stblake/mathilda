@@ -377,6 +377,18 @@ static void test_wave4_linear_algebra(void) {
     audit_chk("Det#1", "Options[Det]", "{Modulus -> 0}");
     audit_chk("Inverse#1", "Inverse[{{1, 2}, {3, 4}}, Modulus -> 5]", "{{3, 1}, {4, 2}}");
     audit_chk("NullSpace#2", "NullSpace[{{1, 1}, {1, 1}}, Modulus -> 2]", "{{1, 1}}");
+    /* LinearSolve over Z/p: free variables 0, ::nosol when inconsistent */
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}, {1, 2, 3}, Modulus -> 7]", "{2, 3, 0}");
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}, {{1, 0}, {0, 1}, {2, 2}}, Modulus -> 11]",
+              "{{5, 8}, {10, 7}, {3, 0}}");
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1, 2}, {2, 4}}, {1, 2}, Modulus -> 5]", "{1, 0}");
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1, 1, 1}}, {3}, Modulus -> 2]", "{1, 0, 0}");
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1/2, 1}, {3, 4}}, {1, 1}, Modulus -> 13]", "{10, 9}");
+    audit_chk("LinearSolve#mod", "Check[LinearSolve[{{1, 2}, {2, 4}}, {1, 3}, Modulus -> 5], \"nosol\"]", "\"nosol\"");
+    audit_chk("LinearSolve#mod", "LinearSolve[{{1, 2}, {3, 4}}, Modulus -> 5][{1, 1}]", "{4, 1}");
+    audit_true("LinearSolve#mod", "LinearSolve[{{1, 2}, {3, 5}}, {1, 1}, Modulus -> 0] === LinearSolve[{{1, 2}, {3, 5}}, {1, 1}]");
+    audit_true("LinearSolve#mod", "SeedRandom[3]; With[{q = 2^31 - 1, a = RandomInteger[2^31 - 2, {40, 40}], "
+               "v = RandomInteger[2^31 - 2, 40]}, Mod[a . LinearSolve[a, v, Modulus -> q] - v, q] === ConstantArray[0, 40]]");
     /* Tolerance: singular values below t times the largest are zero */
     audit_true("NullSpace#1", "With[{ns = Quiet[NullSpace[{{1, 2}, {2, 4.001}}, Tolerance -> 0.01]]}, "
                "Length[ns] == 1 && Abs[Abs[ns[[1, 1]]] - 0.894] < 0.001]");
