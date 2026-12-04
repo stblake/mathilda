@@ -132,6 +132,39 @@ static void test_hermite_decomposition(void) {
              "HermiteDecomposition[List[List[1, 2], List[3, Rational[1, 2]]]]");
 }
 
+/* Four rows and up on a real lattice: FLINT fmpz_lll, delta 0.99, eta 0.51.
+ * Checked against definitions, not a pinned basis: the rows span the same
+ * lattice (R = U M with U unimodular), and an exact Gram-Schmidt shows the
+ * output is size-reduced (|mu| <= eta) and satisfies Lovasz at 0.99 -- so it
+ * is also a delta = 3/4 basis. */
+static void test_flint_route(void) {
+    run_test("gso[b_] := Module[{bs = {}}, Do[AppendTo[bs, b[[i]] - Sum[(b[[i]] . bs[[j]])/(bs[[j]] . bs[[j]]) bs[[j]], "
+             "{j, i - 1}]], {i, Length[b]}]; bs]; "
+             "reducedQ[b_] := Module[{bs = gso[b], n = Length[b]}, "
+             "And @@ Flatten[{Table[Abs[(b[[i]] . bs[[j]])/(bs[[j]] . bs[[j]])] <= 51/100, {i, n}, {j, i - 1}], "
+             "Table[bs[[k]] . bs[[k]] >= (99/100 - ((b[[k]] . bs[[k - 1]])/(bs[[k - 1]] . bs[[k - 1]]))^2) "
+             "bs[[k - 1]] . bs[[k - 1]] - 10^-6 bs[[k - 1]] . bs[[k - 1]], {k, 2, n}]}]]; True", "True");
+    /* square lattices: unimodular change of basis, reduced */
+    run_test("SeedRandom[11]; And @@ Table[With[{m = RandomInteger[{-10^6, 10^6}, {n, n}]}, "
+             "With[{r = LatticeReduce[m]}, With[{u = r . Inverse[m]}, "
+             "MatrixQ[u, IntegerQ] && Abs[Det[u]] == 1 && reducedQ[r]]]], {n, {4, 6, 10}}]", "True");
+    /* a knapsack lattice: rows of [I | a], reduced and still in the lattice */
+    run_test("SeedRandom[12]; With[{a = RandomInteger[2^60, 12]}, "
+             "With[{m = Join[IdentityMatrix[12], Transpose[{a}], 2]}, With[{r = LatticeReduce[m]}, "
+             "reducedQ[r] && MatrixQ[r[[All, ;; 12]] . Inverse[IdentityMatrix[12]], IntegerQ] && "
+             "r[[All, 13]] === r[[All, ;; 12]] . a]]]", "True");
+    /* rationals: scaling commutes with reduction */
+    run_test("SeedRandom[13]; With[{m = RandomInteger[{-99, 99}, {5, 7}]}, LatticeReduce[m/7] === LatticeReduce[m]/7]",
+             "True");
+    run_test("With[{m = {{1/2, 1/3, 0, 0, 5}, {0, 1/5, 2/7, 0, 1}, {3, 0, 0, 1/11, 0}, {1, 1, 1, 1, 1/13}}}, "
+             "With[{r = LatticeReduce[m]}, reducedQ[r] && Abs[Det[r[[All, ;; 4]] . Inverse[m[[All, ;; 4]]]]] == 1]]",
+             "True");
+    /* dependent rows and more rows than columns: LatticeReduce::dep, unevaluated */
+    run_test("Quiet[Check[LatticeReduce[{{1, 2, 3, 4}, {2, 4, 6, 8}, {0, 1, 0, 0}, {0, 0, 1, 0}}], dep, "
+             "LatticeReduce::dep]]", "dep");
+    run_test("Quiet[Check[LatticeReduce[IdentityMatrix[5][[All, ;; 4]]], dep, LatticeReduce::dep]]", "dep");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -143,6 +176,7 @@ int main(void) {
     test_gaussian_rational();
     test_errors();
     test_hermite_decomposition();
+    test_flint_route();
 
     printf("\nAll LatticeReduce tests passed.\n");
     return 0;

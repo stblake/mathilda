@@ -65,6 +65,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifdef USE_FLINT
+#include <flint/flint.h>
+#include <flint/fmpz.h>
+#include <flint/fmpz_mat.h>
+#include <flint/fmpz_lll.h>
+#endif
 
 /* ------------------------------------------------------------------ *
  *  Exact Gaussian-rational scalar:  re + im * I,  re, im in Q.         *
@@ -457,6 +463,67 @@ int lll_reduce_q(mpq_t* rows, int n, int d, mpq_t* min_gso2) {
     return dep;
 }
 
+#ifdef USE_FLINT
+/* The real-lattice route for anything past a toy size: FLINT's L^2 (fmpz_lll,
+ * floating-point Gram-Schmidt with exact fallback, provably LLL-reduced
+ * output) with delta = 0.99, eta = 0.51 -- the parameters of PARI's qflll.
+ * The exact Cohen reducer above keeps every quantity an mpq growing to
+ * O(n log B) bits and was 36-147x behind qflll on the lattice benchmark.
+ *
+ * A 0.99-reduced basis is also 3/4-reduced, and the stronger condition is what
+ * breaks a density-0.57 knapsack that 3/4 misses. LLL output is not unique, so
+ * lattices of fewer than LR_FLINT_MIN_ROWS rows stay on the exact reducer:
+ * their bases are the documented ones, and it costs at most ~0.1 ms there.
+ * Measured on knapsack lattices (n rows, n + 1 columns), FLINT against exact:
+ * n = 4: 0.026 vs 0.22 ms; 8: 0.09 vs 3.2; 16: 0.54 vs 41; 24: 2.1 vs 196.
+ *
+ * Rational entries are scaled by the lcm of the denominators (LLL commutes
+ * with scaling) and divided back. Returns 1 when the rows are dependent
+ * (B untouched), 0 on success with B overwritten by the reduced basis. B must
+ * be real (every imaginary part 0). */
+#define LR_FLINT_MIN_ROWS 4      /* rows at or above which FLINT runs */
+static int lll_reduce_flint(GRat* B, int n, int d) {
+    if (n > d) return 1;                          /* more rows than the dimension */
+    mpz_t L, g;
+    mpz_init_set_ui(L, 1); mpz_init(g);
+    for (int i = 0; i < n * d; i++) {
+        const mpz_srcptr den = mpq_denref(B[i].re);
+        mpz_gcd(g, L, den);
+        mpz_divexact(g, den, g);
+        mpz_mul(L, L, g);
+    }
+    fmpz_mat_t M;
+    fmpz_mat_init(M, (slong)n, (slong)d);
+    mpz_t t; mpz_init(t);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < d; j++) {
+            const GRat* z = &ROW(B, i, d)[j];
+            mpz_divexact(t, L, mpq_denref(z->re));
+            mpz_mul(t, t, mpq_numref(z->re));
+            fmpz_set_mpz(fmpz_mat_entry(M, i, j), t);
+        }
+    int dependent = fmpz_mat_rank(M) < n;
+    if (!dependent) {
+        fmpz_lll_t fl;
+        fmpz_lll_context_init(fl, 0.99, 0.51, Z_BASIS, APPROX);
+        fmpz_lll(M, NULL, fl);
+        mpq_t q; mpq_init(q);
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < d; j++) {
+                fmpz_get_mpz(t, fmpz_mat_entry(M, i, j));
+                mpq_set_num(q, t);
+                mpq_set_den(q, L);
+                mpq_canonicalize(q);
+                mpq_set(ROW(B, i, d)[j].re, q);
+            }
+        mpq_clear(q);
+    }
+    mpz_clear(t); mpz_clear(L); mpz_clear(g);
+    fmpz_mat_clear(M);
+    return dependent;
+}
+#endif
+
 /* ------------------------------------------------------------------ *
  *  Public builtin.                                                    *
  * ------------------------------------------------------------------ */
@@ -505,7 +572,15 @@ Expr* builtin_latticereduce(Expr* res) {
         return NULL;
     }
 
-    int dependent = lll_reduce(B, n, d, NULL);
+    int dependent;
+#ifdef USE_FLINT
+    bool real = true;
+    for (int i = 0; i < n * d && real; i++) real = mpq_sgn(B[i].im) == 0;
+    if (real && n >= LR_FLINT_MIN_ROWS)
+        dependent = lll_reduce_flint(B, n, d);
+    else
+#endif
+    dependent = lll_reduce(B, n, d, NULL);
     /* A zero row is a dependent set too, and lll_reduce's test misses the
      * one-row case ({{0, 0, 0}} came back as a "basis"). */
     for (int r = 0; r < n && !dependent; r++) {

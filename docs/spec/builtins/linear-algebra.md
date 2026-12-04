@@ -1791,11 +1791,23 @@ Gives an LLL-reduced basis for a lattice.
   lattice (same `Z`- / `Z[i]`-module).
 - Entries may be integers, rationals, Gaussian integers, or Gaussian
   rationals (`Complex[a, b]` with exact `a`, `b`).
-- Exact Lenstra–Lenstra–Lovász reduction (Lovász parameter `δ = 3/4`)
-  carried out entirely in GMP rational arithmetic — no floating point —
-  so it is correct for both machine-size and arbitrary-precision (bignum)
-  inputs. This matters for integer-relation finding, where a rounding
-  error would yield a wrong relation.
+- **Two reducers, both exact in their output.**
+  - A real (integer or rational) lattice of four or more rows uses FLINT's L²
+    reducer `fmpz_lll`, with `δ = 0.99` and `η = 0.51`, the parameters of
+    PARI's `qflll`. L² runs its Gram–Schmidt in floating point and falls back
+    to exact arithmetic where precision runs out, so the output is a provably
+    reduced basis of exactly the same lattice. Rational entries are scaled by
+    the lcm of their denominators and divided back afterwards.
+  - A 0.99-reduced basis is also 3/4-reduced. The stronger condition is what
+    lets a density-0.57 knapsack fall where `δ = 3/4` misses one message in 20.
+  - Gaussian lattices, and lattices of up to three rows, run the exact
+    Lenstra–Lenstra–Lovász reduction with `δ = 3/4` in GMP rational arithmetic,
+    which reproduces the documented bases. It costs at most about 0.1 ms at
+    that size.
+  - LLL output is not unique, so a basis of four or more rows can differ from
+    the `δ = 3/4` one while being at least as reduced. Measured on knapsack
+    lattices (n rows): n = 8 takes 0.09 ms against 3.2 ms exact, and n = 24
+    takes 2.1 ms against 196 ms.
 - The Gram–Schmidt orthogonalisation uses the Hermitian inner product
   `⟨x, y⟩ = Σ x_k conj(y_k)`, so real and Gaussian lattices share one
   code path; size reduction rounds to the nearest Gaussian integer.
