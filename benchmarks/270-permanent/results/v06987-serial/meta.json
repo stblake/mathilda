@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-04 13:35",
+ "versions": {
+  "mathilda": "Mathilda 0.6987 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, FFTW, PCRE2 10.48, Readline)",
+  "pari": "PARI/GP 2.17.3",
+  "fricas": "FriCAS 1.3.6",
+  "axiom": "Axiom (August 2014)",
+  "maxima": "Maxima 5.49.0",
+  "sympy": "sympy 1.14.0 (Python 3.11.15)",
+  "numpy": "numpy 2.4.4 (Python 3.11.15)",
+  "thewalrus": "thewalrus 0.22.0 (numba 0.62.1, numpy 2.3.5)"
+ },
+ "timeout": 60,
+ "rss_gb": 3.0,
+ "jobs": 6,
+ "mt_jobs": 3,
+ "threads": 4,
+ "wall": 1501,
+ "mathilda_binary": "/private/tmp/claude-501/perm-bench/Mathilda",
+ "load": [
+  4.28857421875,
+  10.0791015625,
+  11.3388671875
+ ],
+ "note": "main pass 1322 s, then a resume pass re-running ERROR rows and the FriCAS/AXIOM sub-50ms rows after a timer fix"
+}

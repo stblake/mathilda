@@ -31,6 +31,14 @@ Expr* builtin_abortprotect(Expr* res);
 void abort_init(void);
 /* Current AbortProtect nesting depth (0 outside every AbortProtect). */
 int abort_protect_depth(void);
+/* An AbortProtect region for a C kernel that runs NO evaluator code and polls
+ * tc_deadline_passed itself: TimeConstrained's asynchronous backstop then never
+ * unwinds through its frames (which would leak every allocation it holds; a
+ * FLINT polynomial product can outlast the 50 ms grace), and the timeout is
+ * taken cooperatively when the kernel returns.  Pair every push with a pop;
+ * the depth is on the unwind-counter registry. */
+void abort_protect_push(void);
+void abort_protect_pop(void);
 Expr* builtin_goto(Expr* res);
 Expr* builtin_label(Expr* res);
 Expr* builtin_all_true(Expr* res);

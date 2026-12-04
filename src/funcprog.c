@@ -1592,6 +1592,8 @@ static int g_abort_protect_depth = 0;
 static bool g_abort_pending = false;
 
 int abort_protect_depth(void) { return g_abort_protect_depth; }
+void abort_protect_push(void) { g_abort_protect_depth++; }
+void abort_protect_pop(void) { if (g_abort_protect_depth > 0) g_abort_protect_depth--; }
 
 /* Abort[] -- abort the current evaluation.  The unevaluated Abort[] node is
  * the in-flight sentinel (eval_is_inflight_abort): it short-circuits every

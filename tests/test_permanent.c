@@ -117,6 +117,40 @@ static void test_sparse(void) {
     TRUE_("With[{n = 70}, Permanent[Normal[SparseArray[{Band[{1, 1}] -> x, Band[{1, 2}] -> 1, Band[{2, 1}] -> 1}, {n, n}]]] === Expand[Fibonacci[n + 1, x]]]");
 }
 
+/* Symbolic results built in canonical form by the FLINT polynomial path must be
+ * SameQ to what the evaluator produces from the definition, term order
+ * included; non-plain atoms (Sin, Sqrt, E^x) take the evaluated render. */
+static void test_symbolic_canonical(void) {
+    T("symt = {Array[Subscript[a, #1, #2] &, {5, 5}], Array[x[#1, #2] &, {5, 5}], "
+      "{{x^2, 2 y, 3/2 z}, {f[w], -x y, z^3}, {1, b, -c/7}}, {{a + b, c^2, 2}, {d, e - a, f[g]}, {h, x[1], y}}, "
+      "{{Sin[x], y}, {z, Cos[x]}}, {{Sqrt[y], 1}, {1, Sqrt[y]}}, {{E^x, 1}, {1, E^x}}, {{Pi x, 1}, {2, Pi}}, "
+      "{{x, y z}, {1, w}}, {{x, y z, 1}, {1, w, a}, {b c d, 2, e}}, Table[If[i == j, t, 1], {i, 6}, {j, 6}]}; Null", "Null");
+    TRUE_("And @@ Flatten[Table[(# === Expand[brute[sm]]) & /@ allm[sm], {sm, symt}]]");
+    T("Length[Permanent[Array[Subscript[a, #1, #2] &, {8, 8}]]]", "40320");
+    TRUE_("Permanent[{{Sqrt[y], 1}, {1, Sqrt[y]}}] === 1 + y");
+    /* the permanental polynomial of a path: a univariate polynomial ring */
+    TRUE_("Permanent[x IdentityMatrix[12] - AdjacencyMatrix[PathGraph[Range[12]]]] === Expand[Fibonacci[13, x]]");
+}
+
+/* Automatic's method choice on structured sparsity, and machine accuracy. */
+static void test_cascade_and_accuracy(void) {
+    T("pent[n_] := Normal[SparseArray[{Band[{1, 1}] -> 2, Band[{1, 2}] -> 1, Band[{2, 1}] -> 1, "
+      "Band[{1, 3}] -> 1, Band[{3, 1}] -> 1}, {n, n}]]; Null", "Null");
+    /* the reachable-set probe picks the DP: 52.9 s before the fix, ms now */
+    TRUE_("First[AbsoluteTiming[Permanent[pent[30]]]] < 1.");
+    TRUE_("Permanent[pent[30]] === Permanent[pent[30], Method -> \"MemoizedExpansion\"]");
+    TRUE_("IntegerQ[Permanent[pent[120]]]");
+    /* resynchronised, compensated Glynn: the error left is Glynn's own
+     * cancellation (5.6e-13 at n = 22 on [0, 1) entries); the subtraction-free
+     * MixedCoefficient is exact to rounding on a nonnegative matrix */
+    T("SeedRandom[22]; mr26 = RandomReal[1, {22, 22}]; Null", "Null");
+    TRUE_("Abs[Permanent[mr26]/Permanent[SetPrecision[mr26, 40]] - 1] < 10^-11");
+    TRUE_("Abs[Permanent[mr26, Method -> \"MixedCoefficient\"]/Permanent[SetPrecision[mr26, 40]] - 1] < 10^-15");
+    T("SeedRandom[24]; mc = RandomComplex[{-1 - I, 1 + I}, {18, 18}]; Null", "Null");
+    TRUE_("Abs[Permanent[mc]/Permanent[SetPrecision[mc, 40]] - 1] < 10^-11");
+    TRUE_("Permanent[mc] === Permanent[NDArray[mc]] === Permanent[Developer`ToPackedArray[mc]]");
+}
+
 static void test_messages(void) {
     TRUE_("Check[Permanent[{{1, 2}, {3, 4}, {7, 6}}], \"msg\"] === \"msg\"");
     TRUE_("Check[Permanent[{}], \"msg\"] === \"msg\"");
@@ -159,6 +193,10 @@ static void test_leaks(void) {
         assert_eval_leak_free(buf);
         snprintf(buf, sizeof buf, "Permanent[N[HilbertMatrix[5], 30], Method -> \"%s\"]", M[k]);
         assert_eval_leak_free(buf);
+        snprintf(buf, sizeof buf, "Permanent[{{x^2, 2 y, 3/2 z}, {f[w], -x y, z^3}, {1, b, -c/7}}, Method -> \"%s\"]", M[k]);
+        assert_eval_leak_free(buf);
+        snprintf(buf, sizeof buf, "Permanent[RandomComplex[{-1 - I, 1 + I}, {6, 6}], Method -> \"%s\"]", M[k]);
+        assert_eval_leak_free(buf);
     }
 }
 
@@ -176,6 +214,8 @@ int main(void) {
     TEST(test_modulus);
     TEST(test_machine_surfaces);
     TEST(test_sparse);
+    TEST(test_symbolic_canonical);
+    TEST(test_cascade_and_accuracy);
     TEST(test_messages);
     TEST(test_timeout);
     TEST(test_leaks);

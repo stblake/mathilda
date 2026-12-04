@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-04 13:57",
+ "versions": {
+  "mathilda": "Mathilda 0.6988 (GCC 16.1.0, GMP 6.3.0, MPFR 4.2.2, FLINT 3.6.0, ECM 7.0.7, Raylib 5.5, Accelerate, ARPACK, FFTW, PCRE2 10.48, Readline)",
+  "pari": "PARI/GP 2.17.3",
+  "fricas": "FriCAS 1.3.6",
+  "axiom": "Axiom (August 2014)",
+  "maxima": "Maxima 5.49.0",
+  "sympy": "sympy 1.14.0 (Python 3.11.15)",
+  "numpy": "numpy 2.4.4 (Python 3.11.15)",
+  "thewalrus": "thewalrus 0.22.0 (numba 0.62.1, numpy 2.3.5)"
+ },
+ "timeout": 60,
+ "rss_gb": 3.0,
+ "jobs": 6,
+ "mt_jobs": 2,
+ "threads": 6,
+ "wall": 2783,
+ "mathilda_binary": "/private/tmp/claude-501/perm-bench/Mathilda2",
+ "load": [
+  4.28857421875,
+  10.0791015625,
+  11.3388671875
+ ],
+ "note": "competitor columns: one 22-min pass (-j 6, beside a Mathilda pass that was discarded, see results/v06987-serial) plus resume passes for ERROR rows, the FriCAS/AXIOM sub-50ms timer fix and the SKIP fix; Mathilda and oracle columns: v0.6988 (commit 6f51621d0, the first build with the threaded Gray walks), -j 5 single-threaded + 2 multithreaded jobs at MATHILDA_MP_THREADS=6; the sparse-family Method columns at 4 threads"
+}
