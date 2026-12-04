@@ -212,8 +212,25 @@ uint64_t fi_u64_gcd(uint64_t a, uint64_t b);
 uint64_t fi_u64_isqrt(uint64_t n);
 /* Prime bitmap up to *limit (65536), built once. */
 const unsigned char* fi_prime_bitmap(uint32_t* limit);
-/* Lowest-level helpers shared with fi_u128.c. */
-void     fi_mul64(uint64_t a, uint64_t b, uint64_t* hi, uint64_t* lo);
+/* Lowest-level helper shared with fi_u128.c: the 64 x 64 -> 128 product.
+ * Inline: an out-of-line call per word product cost rho and tiny ECM about
+ * half their time on two-limb moduli. */
+#if defined(__SIZEOF_INT128__)
+__extension__ typedef unsigned __int128 fi_uint128;
+static inline void fi_mul64(uint64_t a, uint64_t b, uint64_t* hi, uint64_t* lo) {
+    fi_uint128 p = (fi_uint128)a * b;
+    *hi = (uint64_t)(p >> 64);
+    *lo = (uint64_t)p;
+}
+#else
+static inline void fi_mul64(uint64_t a, uint64_t b, uint64_t* hi, uint64_t* lo) {
+    uint64_t al = a & 0xffffffffu, ah = a >> 32, bl = b & 0xffffffffu, bh = b >> 32;
+    uint64_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+    uint64_t mid = (ll >> 32) + (lh & 0xffffffffu) + (hl & 0xffffffffu);
+    *lo = (ll & 0xffffffffu) | (mid << 32);
+    *hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Two-word engine (fi_u128.c)                                         */
@@ -253,6 +270,11 @@ int fi_split_rbd(mpz_t d, const mpz_t n, FiCtx* c);
 int fi_split_qs(mpz_t d, const mpz_t n, FiCtx* c);
 /* Knuth–Schroeppel multiplier for CFRAC / QS. */
 unsigned fi_ks_multiplier(const mpz_t n);
+/* Test hooks: the constant quadratic-character table behind fi_ks_multiplier
+ * (entry t, i: multiplier k, odd prime p, table value of (k/p)) and the word
+ * Jacobi symbol it must agree with. */
+int fi_ks_table_symbol(size_t t, size_t i, unsigned* k, uint32_t* p);
+int fi_ks_jacobi(uint32_t a, uint32_t m);
 
 /* ECM family.  B1/curves of 0 take the method's defaults. */
 int fi_split_ecm(mpz_t d, const mpz_t n, FiCtx* c, double B1, uint64_t curves);

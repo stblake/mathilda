@@ -37,6 +37,7 @@
  * main thread once the region (one A per worker) ends.
  */
 #include "fi_internal.h"
+#include "term/term_interrupt.h"   /* a Ctrl-C stops the larger-base retry */
 
 #include <math.h>
 #include <stdlib.h>
@@ -55,12 +56,19 @@
 /* ------------------------------------------------------------------ */
 
 /* Tuned on an i9-9880H (32 KB L1d, 256 KB L2) against balanced semiprimes;
+ * the rows up to 114 bits re-tuned 2026-12-05 on 40 balanced semiprimes per
+ * 8-bit band (a single 32 KB block, smaller bases: 5-20% faster there);
  * `blocks` is 32 KB blocks per side of the interval, `slack` the bits below
  * the full log the threshold is set to (it pays for the unsieved small
  * primes and lets more large-prime partials through). */
 static const struct { unsigned bits, fb, blocks, lpmult, slack; } QS_PARAMS[] = {
-    {  64,    60,  1,  30, 3 },
-    { 100,   200,  1,  40, 4 },
+    {  64,    60,  0,  30, 3 },
+    {  76,    85,  0,  40, 3 },
+    {  84,   110,  0,  40, 3 },
+    {  92,   140,  0,  60, 3 },
+    { 100,   150,  0,  80, 3 },
+    { 108,   250,  0,  80, 3 },
+    { 114,   320,  0,  80, 3 },
     { 120,   400,  1,  60, 5 },
     { 133,   600,  1, 100, 6 },
     { 166,  2500,  2, 250, 8 },
@@ -162,6 +170,7 @@ typedef struct {
     uint32_t* fb;
     uint32_t* sqrtkn;
     uint8_t*  logp;
+    double*   pinv;         /* 1 / fb[i]: the candidate check's x mod p */
     uint32_t* ainv;
     uint32_t* r1;           /* roots as positions in [0, p): x + M == r (mod p) */
     uint32_t* r2;
@@ -223,55 +232,68 @@ static int choose_A(QS* Q, FiCtx* c, uint64_t* used, size_t* nused) {
     int s = (int)ceil(target / qbits);
     if (s < 2) s = 2;
     if (s > QS_MAXS) s = QS_MAXS;
-    double each = target / s;
-    double ratio = 2.0;
-    uint32_t a, b;
-    for (;;) {
-        a = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, each) / ratio);
-        b = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, each) * ratio);
-        if (b > hi_i) b = hi_i;
-        if (b - a >= (uint32_t)(4 * s) || (a == lo_i && b == hi_i)) break;
-        ratio *= 1.5;
-    }
-    if (b <= a + (uint32_t)s) return 0;
     double lo_bits = log2((double)Q->fb[lo_i]), hi_bits = log2((double)Q->fb[hi_i]);
-    for (int tries = 0; tries < 2000; tries++) {
-        double acc = 0;
-        int ok = 1;
-        for (int l = 0; l < s - 1 && ok; l++) {
-            uint32_t idx;
-            int guard = 0;
-            do {
-                idx = a + (uint32_t)(fi_rand(c) % (b - a));
-                ok = Q->sqrtkn[idx] != 0;      /* q | k: see below */
-                for (int j = 0; j < l; j++) if (Q->qidx[j] == idx) ok = 0;
-            } while (!ok && ++guard < 64);
-            Q->qidx[l] = idx;
-            acc += log2((double)Q->fb[idx]);
+    /* Fewer, larger q_l when the per-prime size would sit at the bottom of
+     * the usable base: there the window is one-sided and only a few products
+     * hit the target (80 primes on a 74-bit kN gave s = 4, q_l ~ 2^6.3 against
+     * a smallest usable prime of 73, and one A in all). */
+    while (s > 2 && target / s < lo_bits + 1.0) s--;
+    double each = target / s;
+    /* The q_l are drawn from a window of base primes around 2^each, at least
+     * `width` of them.  When every A the window offers has been used (a small
+     * factor base on an unlucky n), the window doubles instead of the sieve
+     * giving up: with a 4s-prime window an 80-prime base ran out of A values
+     * before it had enough relations, and QS returned no factor. */
+    for (uint32_t width = (uint32_t)(4 * s);; width *= 2) {
+        double ratio = 2.0;
+        uint32_t a, b;
+        for (;;) {
+            a = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, each) / ratio);
+            b = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, each) * ratio);
+            if (b > hi_i) b = hi_i;
+            if (b - a >= width || (a == lo_i && b == hi_i)) break;
+            ratio *= 1.5;
         }
-        if (!ok) continue;
-        double rest = target - acc;
-        if (rest < lo_bits || rest > hi_bits) continue;
-        uint32_t li = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, rest));
-        if (li > hi_i) li = hi_i;
-        /* A prime of the multiplier k has sqrt(kN) == 0 mod q, so B_l = 0 and
-         * flipping its sign repeats a polynomial: every relation it gives
-         * arrives twice.  Never put such a q in A. */
-        if (!Q->sqrtkn[li]) ok = 0;
-        for (int j = 0; j < s - 1; j++) if (Q->qidx[j] == li) ok = 0;
-        if (!ok) continue;
-        Q->qidx[s - 1] = li;
-        Q->s = s;
-        mpz_set_ui(Q->A, 1);
-        for (int l = 0; l < s; l++) mpz_mul_ui(Q->A, Q->A, Q->fb[Q->qidx[l]]);
-        uint64_t key = mth_mpz_get_u64(Q->A) ^ ((uint64_t)mpz_sizeinbase(Q->A, 2) << 56);
-        int dup = 0;
-        for (size_t u = 0; u < *nused; u++) if (used[u] == key) { dup = 1; break; }
-        if (dup) continue;
-        used[(*nused)++] = key;
-        return 1;
+        int whole = (a == lo_i && b == hi_i);
+        if (b <= a + (uint32_t)s) return 0;
+        for (int tries = 0; tries < 2000; tries++) {
+            double acc = 0;
+            int ok = 1;
+            for (int l = 0; l < s - 1 && ok; l++) {
+                uint32_t idx;
+                int guard = 0;
+                do {
+                    idx = a + (uint32_t)(fi_rand(c) % (b - a));
+                    ok = Q->sqrtkn[idx] != 0;      /* q | k: see below */
+                    for (int j = 0; j < l; j++) if (Q->qidx[j] == idx) ok = 0;
+                } while (!ok && ++guard < 64);
+                Q->qidx[l] = idx;
+                acc += log2((double)Q->fb[idx]);
+            }
+            if (!ok) continue;
+            double rest = target - acc;
+            if (rest < lo_bits || rest > hi_bits) continue;
+            uint32_t li = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, rest));
+            if (li > hi_i) li = hi_i;
+            /* A prime of the multiplier k has sqrt(kN) == 0 mod q, so B_l = 0
+             * and flipping its sign repeats a polynomial: every relation it
+             * gives arrives twice.  Never put such a q in A. */
+            if (!Q->sqrtkn[li]) ok = 0;
+            for (int j = 0; j < s - 1; j++) if (Q->qidx[j] == li) ok = 0;
+            if (!ok) continue;
+            Q->qidx[s - 1] = li;
+            Q->s = s;
+            mpz_set_ui(Q->A, 1);
+            for (int l = 0; l < s; l++) mpz_mul_ui(Q->A, Q->A, Q->fb[Q->qidx[l]]);
+            uint64_t key = mth_mpz_get_u64(Q->A) ^ ((uint64_t)mpz_sizeinbase(Q->A, 2) << 56);
+            int dup = 0;
+            for (size_t u = 0; u < *nused; u++) if (used[u] == key) { dup = 1; break; }
+            if (dup) continue;
+            used[(*nused)++] = key;
+            return 1;
+        }
+        if (whole) return 0;
     }
-    return 0;
 }
 
 /* Set up B_l, the first B, C, A^-1 mod p, 2 B_l A^-1 mod p, and roots. */
@@ -473,8 +495,14 @@ static void check_candidate(QS* Q, uint32_t blk, uint32_t off,
     /* Medium primes: a root match means p | g(x). */
     for (uint32_t i = Q->sieve_start; i < Q->med_end; i++) {
         if (!Q->ainv[i]) continue;
-        uint32_t p = Q->fb[i], m = pos % p;
-        if (m != Q->r1[i] && m != Q->r2[i]) continue;
+        /* pos mod p by the reciprocal: pos < 2^21 and p < 2^20, so the
+         * double quotient is within one of the true one and a single
+         * correction is exact.  A hardware division per base prime was the
+         * larger part of scanning a candidate. */
+        uint32_t p = Q->fb[i];
+        int64_t m = (int64_t)pos - (int64_t)((double)pos * Q->pinv[i]) * (int64_t)p;
+        if (m < 0) m += p; else if (m >= (int64_t)p) m -= p;
+        if ((uint32_t)m != Q->r1[i] && (uint32_t)m != Q->r2[i]) continue;
         uint32_t e = 0;
         while (mpz_divisible_ui_p(Q->g, p)) { mpz_divexact_ui(Q->g, Q->g, p); e++; }
         if (e) { Q->col[cnt] = i; Q->exps[cnt++] = e; }
@@ -597,7 +625,7 @@ static void worker_free(QS* W) {
 
 static void sieve_family_job(void* p) { sieve_family((QS*)p); }
 
-static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
+static int qs_run(mpz_t d, const mpz_t n, FiCtx* c, unsigned fb_scale) {
     QS Q;
     memset(&Q, 0, sizeof Q);
     Q.N = n;
@@ -612,6 +640,7 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
     FI_TUNE_U("FI_QS_BLK", nblk);
     FI_TUNE_U("FI_QS_LP", lpmult);
     FI_TUNE_D("FI_QS_SLACK", slack);
+    want *= fb_scale;
 
     /* Factor base: 2 (if usable), then primes with (kN/p) != -1. */
     size_t np;
@@ -619,6 +648,7 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
     Q.fb = malloc((want + 2) * sizeof(uint32_t));
     Q.sqrtkn = malloc((want + 2) * sizeof(uint32_t));
     Q.logp = malloc(want + 2);
+    Q.pinv = malloc((want + 2) * sizeof(double));
     Q.fb[0] = 0;
     uint32_t nfb = 0;
     int found = 0;
@@ -631,6 +661,7 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
         Q.fb[++nfb] = p;
         Q.sqrtkn[nfb] = sqrtmod32(r, p);
     }
+    for (uint32_t i = 1; i <= nfb; i++) Q.pinv[i] = 1.0 / Q.fb[i];
     if (found) goto cleanup_fb;
     Q.nfb = nfb;
     Q.sieve_start = 1;
@@ -693,7 +724,12 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
     for (int w = 0; w < nw; w++) worker_init(&W[w], &Q, fi_rand(c) ^ (uint64_t)(w + 1));
 
     FiRels* R = fi_rels_new(Q.fb, nfb + 1);
-    size_t need = nfb + 1 + 64, extra = 0;
+    /* Surplus relations beyond the columns: each dependency splits n with
+     * probability about 1/2, so 16 already fail only once in 65536 (and a
+     * failure just collects more).  A fixed 64 was 40% more sieving than the
+     * matrix needed on the 85-prime bases of 72-bit inputs. */
+    size_t margin = nfb < 1536 ? 16 + nfb / 32 : 64;
+    size_t need = nfb + 1 + margin, extra = 0;
     size_t used_cap = 1 << 16, nused = 0;
     uint64_t* used = malloc(used_cap * sizeof(uint64_t));
     while (!found) {
@@ -706,7 +742,7 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
         /* Dependencies are guaranteed once relations outnumber the columns
          * actually present; most base primes above the median appear
          * rarely, so this fires well before nfb + 64. */
-        if (fi_rels_count(R) >= need || fi_rels_count(R) >= fi_rels_active(R) + 64 + extra) {
+        if (fi_rels_count(R) >= need || fi_rels_count(R) >= fi_rels_active(R) + margin + extra) {
             found = fi_rels_solve(R, n, d);
             if (!found) { need += 64; extra += 64; }
         }
@@ -716,7 +752,7 @@ static int qs_run(mpz_t d, const mpz_t n, FiCtx* c) {
     for (int w = 0; w < nw; w++) worker_free(&W[w]);
     free(W);
 cleanup_fb:
-    free(Q.fb); free(Q.sqrtkn); free(Q.logp);
+    free(Q.fb); free(Q.sqrtkn); free(Q.logp); free(Q.pinv);
     mpz_clear(Q.kN);
     return found;
 }
@@ -730,5 +766,12 @@ int fi_split_qs(mpz_t d, const mpz_t n, FiCtx* c) {
         if (r > 1 && r < w) { mth_mpz_set_u64(d, (uint64_t)r); return 1; }
         return 0;
     }
-    return qs_run(d, n, c);
+    /* A run that exhausts its polynomials before it has enough relations
+     * (a factor base too small for this n) is retried on a larger base
+     * rather than reported as no factor. */
+    for (unsigned scale = 1; scale <= 4; scale *= 2) {
+        if (qs_run(d, n, c, scale)) return 1;
+        if (mth_interrupt_should_stop()) break;
+    }
+    return 0;
 }

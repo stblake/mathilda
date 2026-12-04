@@ -25,24 +25,13 @@
 /* 64x64 -> 128 multiply                                               */
 /* ------------------------------------------------------------------ */
 
+/* fi_mul64 is a static inline in fi_internal.h (the two-limb Montgomery loops
+ * in fi_u128.c call it eight times per product). */
 #if defined(__SIZEOF_INT128__)
-__extension__ typedef unsigned __int128 fi_uint128;
-void fi_mul64(uint64_t a, uint64_t b, uint64_t* hi, uint64_t* lo) {
-    fi_uint128 p = (fi_uint128)a * b;
-    *hi = (uint64_t)(p >> 64);
-    *lo = (uint64_t)p;
-}
 static inline uint64_t mulhi(uint64_t a, uint64_t b) {
     return (uint64_t)(((fi_uint128)a * b) >> 64);
 }
 #else
-void fi_mul64(uint64_t a, uint64_t b, uint64_t* hi, uint64_t* lo) {
-    uint64_t al = a & 0xffffffffu, ah = a >> 32, bl = b & 0xffffffffu, bh = b >> 32;
-    uint64_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
-    uint64_t mid = (ll >> 32) + (lh & 0xffffffffu) + (hl & 0xffffffffu);
-    *lo = (ll & 0xffffffffu) | (mid << 32);
-    *hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
-}
 static inline uint64_t mulhi(uint64_t a, uint64_t b) {
     uint64_t h, l;
     fi_mul64(a, b, &h, &l);

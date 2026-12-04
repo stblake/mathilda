@@ -396,8 +396,17 @@ static void word_factor_method(uint64_t n, int64_t mult, FiFactors* out, FiCtx* 
 
 /* Trial-division bound applied once at the top of an Automatic run. */
 #define AUTO_TRIAL_BOUND   (1u << 16)
-/* Cheap rho budget: finds factors up to ~2^24 before p-1 / ECM. */
+/* Cheap rho budget: finds factors up to ~2^24 before p-1 / ECM.  Below
+ * 2^126 (the two-limb Montgomery rho) the trial division to 2^16 has already
+ * run and QS costs about a millisecond, so 2^11 steps (factors to ~2^22)
+ * is the better trade: measured on 72..110-bit random composites it is no
+ * slower, and balanced semiprimes skip 0.15 ms of failed search. */
 #define AUTO_RHO_ITERS     (1u << 13)
+#define AUTO_RHO_ITERS_U128 (1u << 11)
+/* Two-limb tiny ECM pays (finds the 25..40-bit factors rho misses before QS
+ * would) only once QS costs a few milliseconds: below this size it was a
+ * net loss on random composites as well as on balanced semiprimes. */
+#define AUTO_TINY_MIN_BITS 92
 /* Cheap Fermat probe: catches two factors within ~n^(1/4) * 2^7 of each
  * other (a common construction, and the one rho/ECM/QS are worst at). */
 #define AUTO_FERMAT_ITERS  (1u << 14)
@@ -418,21 +427,31 @@ enum { ST_RHO = 0, ST_TINY, ST_FERMAT, ST_PM1, ST_PP1, ST_ECM0 };
  * size of m so a small composite is not charged a large-number search. */
 static int run_tier(int s, mpz_t d, const mpz_t m, size_t bits, int digits, FiCtx* c) {
     switch (s) {
-    case ST_RHO:
-        return bits < 126 ? fi_u128_rho(d, m, 1, AUTO_RHO_ITERS)
-                          : fi_split_rho(d, m, c, AUTO_RHO_ITERS, 1);
+    case ST_RHO: {
+        unsigned iters = bits < 126 ? AUTO_RHO_ITERS_U128 : AUTO_RHO_ITERS;
+        FI_TUNE_U("FI_AUTO_RHO", iters);
+        if (!iters) return 0;
+        return bits < 126 ? fi_u128_rho(d, m, 1, iters)
+                          : fi_split_rho(d, m, c, iters, 1);
+    }
     case ST_TINY: {
-        /* Two-limb micro-ECM, a light pass: 8 curves at B1 = 150 catch the
-         * 9..12 digit factors rho misses for ~0.25 ms.  Measured: a heavier
+        /* Two-limb micro-ECM, a light pass: 4-8 curves at B1 = 150 catch the
+         * 9..12 digit factors rho misses for 0.1-0.25 ms.  Measured: a heavier
          * pass (B1 = 300..1000) loses to QS on balanced 96-bit semiprimes. */
-        if (bits > 126) return 0;
+        unsigned min_bits = AUTO_TINY_MIN_BITS;
+        FI_TUNE_U("FI_TINY_MINBITS", min_bits);
+        if (bits > 126 || bits < min_bits) return 0;
         uint32_t B1 = 150;
-        int curves = 8;
+        int curves = bits < 100 ? 4 : 8;    /* QS is still cheap below 100 bits */
         FI_TUNE_U("FI_TINY_B1", B1);
         FI_TUNE_U("FI_TINY_CURVES", curves);
         return fi_u128_ecm(d, m, &c->rng, B1, curves);
     }
-    case ST_FERMAT: return fi_split_fermat(d, m, c, AUTO_FERMAT_ITERS);
+    case ST_FERMAT: {
+        unsigned iters = AUTO_FERMAT_ITERS;
+        FI_TUNE_U("FI_AUTO_FERMAT", iters);
+        return iters ? fi_split_fermat(d, m, c, iters) : 0;
+    }
     case ST_PM1: {
         double b1 = 2000.0 * digits;
         return fi_split_pm1(d, m, c, b1 < AUTO_PM1_B1 ? b1 : AUTO_PM1_B1, 0);

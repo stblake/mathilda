@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 
 static int failures = 0;
 
@@ -770,6 +771,68 @@ static void test_rbd_language(void) {
  * relations arrive twice; each duplicate pair is a weight-2 dependency with
  * X == Y, and the dense solver returns those first on every re-solve.  These
  * two 79/80-bit semiprimes sieved for 11-40 s under Automatic. ---- */
+/* Knuth-Schroeppel: the constant quadratic-character table agrees with the
+ * word Jacobi symbol everywhere, and the multiplier chosen from it equals the
+ * one the original per-call computation chose (reproduced here) on a seeded
+ * sweep of 20..110-bit n. */
+static int ks_reference(const mpz_t n) {
+    static const unsigned K[] = { 1, 2, 3, 5, 6, 7, 10, 11, 13, 14, 15, 17, 19, 21, 22, 23,
+                                  26, 29, 30, 31, 33, 34, 35, 37, 38, 39, 41, 42, 43, 46, 47,
+                                  51, 53, 55, 57, 58, 59, 61, 62, 65, 66, 67, 69, 70, 71, 73 };
+    size_t np;
+    const uint32_t* P = fi_small_primes(&np);
+    int legn[200];
+    double w[200], wk[200];
+    uint32_t pr[200];
+    for (size_t m = 0; m < 200; m++) {
+        pr[m] = P[m + 1];
+        legn[m] = fi_ks_jacobi((uint32_t)mpz_fdiv_ui(n, pr[m]), pr[m]);
+        w[m] = 2.0 * log((double)pr[m]) / (pr[m] - 1);
+        wk[m] = log((double)pr[m]) / pr[m];
+    }
+    unsigned n8 = (unsigned)mpz_fdiv_ui(n, 8), best = 1;
+    double bs = -1e9;
+    for (size_t t = 0; t < sizeof K / sizeof K[0]; t++) {
+        unsigned k = K[t];
+        double s = -0.5 * log((double)k);
+        unsigned m8 = (n8 * k) % 8;
+        s += (m8 == 1) ? 2 * log(2.0) : (m8 == 5) ? log(2.0) : 0.5 * log(2.0);
+        for (size_t i = 0; i < 200; i++) {
+            if (k % pr[i] == 0) { s += wk[i]; continue; }
+            if (legn[i] * fi_ks_jacobi(k, pr[i]) == 1) s += w[i];
+        }
+        if (s > bs) { bs = s; best = k; }
+    }
+    return (int)best;
+}
+
+static void test_ks_multiplier(void) {
+    for (size_t t = 0; t < 46; t++)
+        for (size_t i = 0; i < 200; i++) {
+            unsigned k; uint32_t p;
+            int v = fi_ks_table_symbol(t, i, &k, &p);
+            if (v != fi_ks_jacobi(k % p, p)) {
+                printf("FAIL: KS table (%u/%u) = %d, Jacobi %d\n", k, p, v, fi_ks_jacobi(k % p, p));
+                failures++;
+            }
+        }
+    gmp_randstate_t r;
+    gmp_randinit_default(r);
+    gmp_randseed_ui(r, 20261205u);
+    mpz_t n;
+    mpz_init(n);
+    int bad = 0;
+    for (int j = 0; j < 4000; j++) {
+        mpz_urandomb(n, r, 20 + (unsigned)(j % 91));
+        mpz_setbit(n, 0);
+        if (mpz_cmp_ui(n, 3) < 0) continue;
+        if ((int)fi_ks_multiplier(n) != ks_reference(n)) bad++;
+    }
+    if (bad) { printf("FAIL: KS multiplier differs from the reference on %d of 4000\n", bad); failures++; }
+    mpz_clear(n);
+    gmp_randclear(r);
+}
+
 static void test_qs_degenerate(void) {
     check("TimeConstrained[FactorInteger[583274824302103016473349], 2]",
           "{{611925372607, 1}, {953179669307, 1}}");
@@ -795,6 +858,16 @@ static void test_qs_degenerate(void) {
         fi_rels_free(R);
         mpz_clears(n, X, nX, NULL);
     }
+    /* QS itself on small balanced semiprimes, where the factor bases are
+     * smallest: the A-coefficient window must not run dry (an 80-prime base
+     * once picked s = 4 primes near the bottom of the base, produced one A,
+     * and reported no factor for 3143396966996601634027). */
+    check("FactorInteger[3143396966996601634027, Method -> \"QuadraticSieve\"]",
+          "{{50681186279, 1}, {62022955613, 1}}");
+    check("SeedRandom[5120]; Count[Table[With[{b = RandomInteger[{33, 42}]}, "
+          "With[{n = RandomPrime[{2^(b-1), 2^b}] RandomPrime[{2^(b-1), 2^b}]}, "
+          "Length[FactorInteger[n, Method -> \"QuadraticSieve\"]] == 2]], {300}], False]",
+          "0");
     /* A seeded sweep over the 64..110-bit balanced band: every case splits
      * well inside its budget. */
     check("SeedRandom[61204]; Count[Table[With[{b = RandomInteger[{32, 55}]}, "
@@ -817,6 +890,7 @@ int main(void) {
     test_messages();
     test_symbols();
     test_u64();
+    test_ks_multiplier();
     test_gf2(300);      /* dense */
     test_gf2(5000);     /* block Lanczos */
     test_rbd_core();
