@@ -10,7 +10,8 @@
  * Entries must be integers or rationals whose denominator is invertible mod p;
  * results are residues in [0, p). Modulus -> 0 is the ordinary computation and
  * never reaches this file. The elimination is Gauss-Jordan on int64 residues
- * (p <= 2^31 - 1, so a product of two residues fits). A composite p is a ring,
+ * (p <= 2^31 - 1 without FLINT; with it any word p < 2^63, products through
+ * n_mulmod2, and a prime p eliminates in nmod_mat_rref). A composite p is a ring,
  * not a field: a pivot must be a unit, and a column whose only nonzero entries
  * are zero divisors leaves the call unevaluated rather than guessing.
  *
@@ -31,6 +32,12 @@
 #include <gmp.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#ifdef USE_FLINT
+#include <flint/flint.h>
+#include <flint/nmod.h>
+#include <flint/nmod_mat.h>
+#include <flint/ulong_extras.h>
+#endif
 
 int linalg_mod_parse_option(const Expr* opt, int64_t* p) {
     if (!opt || opt->type != EXPR_FUNCTION || opt->data.function.arg_count != 2) return 0;
@@ -51,6 +58,17 @@ static int64_t mod_norm(int64_t a, int64_t p) {
     return r < 0 ? r + p : r;
 }
 
+/* a b mod p for residues a, b in [0, p). With FLINT the product goes through
+ * n_mulmod2_preinv, so p may be any word below 2^63; without it p <= 2^31 - 1
+ * (LINALG_MOD_MAX) and the plain product fits an int64. */
+static int64_t mod_mul(int64_t a, int64_t b, int64_t p) {
+#ifdef USE_FLINT
+    return (int64_t)n_mulmod2((ulong)a, (ulong)b, (ulong)p);
+#else
+    return (a * b) % p;
+#endif
+}
+
 /* The inverse of a mod p, or -1 when gcd(a, p) != 1. */
 static int64_t mod_inv(int64_t a, int64_t p) {
     int64_t t = 0, nt = 1, r = p, nr = mod_norm(a, p);
@@ -67,7 +85,9 @@ static int64_t mod_inv(int64_t a, int64_t p) {
 static bool mod_entry(const Expr* e, int64_t p, int64_t* out) {
     if (e->type == EXPR_INTEGER) { *out = mod_norm(e->data.integer, p); return true; }
     if (e->type == EXPR_BIGINT) {
-        *out = (int64_t)mpz_fdiv_ui(e->data.bigint, (unsigned long)p);
+        /* 64-bit-clean: p may now be past 2^32, where unsigned long ends on
+         * Windows. */
+        *out = (int64_t)mth_mpz_fdiv_u64(e->data.bigint, (uint64_t)p);
         return true;
     }
     if (head_is(e, SYM_Rational) && e->data.function.arg_count == 2) {
@@ -76,7 +96,7 @@ static bool mod_entry(const Expr* e, int64_t p, int64_t* out) {
             !mod_entry(e->data.function.args[1], p, &b)) return false;
         int64_t bi = mod_inv(b, p);
         if (bi < 0) return false;
-        *out = (a * bi) % p;
+        *out = mod_mul(a, bi, p);
         return true;
     }
     return false;
@@ -104,7 +124,38 @@ static int64_t* mod_read(Expr* m, int64_t p, int* r, int* c) {
 /* In-place Gauss-Jordan RREF of a[r][c] mod p over the first `ncols`
  * columns. Fills piv[k] = pivot column of row k and returns the rank, or -1
  * when a column has nonzero entries but no unit among them (composite p). */
+#ifdef USE_FLINT
+/* mod_rref for a PRIME p: FLINT's nmod_mat_rref (blocked, Strassen-backed
+ * elimination with lazy reductions) on the whole r x c array. The reduced row
+ * echelon form over a field is unique, so it is the matrix the loop below
+ * would build over the same columns -- with one difference that cannot change
+ * an answer: when ncols < c (LinearSolve's [m | b]), FLINT may also pivot in a
+ * b column. Rows are in pivot-column order, so such a row lands at or after
+ * position `rank`, with a zero coefficient part and a nonzero b part: exactly
+ * the inconsistent row the caller looks for. A consistent system has no such
+ * pivot and so the identical reduced matrix. */
+static int mod_rref_nmod(int64_t* a, int r, int c, int ncols, int64_t p, int* piv) {
+    nmod_mat_t M;
+    nmod_mat_init(M, (slong)r, (slong)c, (ulong)p);
+    for (int i = 0; i < r; i++)
+        for (int j = 0; j < c; j++)
+            nmod_mat_entry(M, i, j) = (ulong)a[(size_t)i * c + j];
+    nmod_mat_rref(M);
+    int rank = 0;
+    for (int i = 0; i < r; i++) {
+        for (int j = 0; j < c; j++) a[(size_t)i * c + j] = (int64_t)nmod_mat_entry(M, i, j);
+        for (int j = 0; j < ncols; j++)
+            if (a[(size_t)i * c + j]) { if (rank == i) piv[rank++] = j; break; }
+    }
+    nmod_mat_clear(M);
+    return rank;
+}
+#endif
+
 static int mod_rref(int64_t* a, int r, int c, int ncols, int64_t p, int* piv) {
+#ifdef USE_FLINT
+    if (n_is_prime((ulong)p)) return mod_rref_nmod(a, r, c, ncols, p, piv);
+#endif
     int rank = 0;
     for (int col = 0; col < ncols && rank < r; col++) {
         int pr = -1;
@@ -128,14 +179,14 @@ static int mod_rref(int64_t* a, int r, int c, int ncols, int64_t p, int* piv) {
                 a[(size_t)rank * c + j] = t;
             }
         for (int j = 0; j < c; j++)
-            a[(size_t)rank * c + j] = (a[(size_t)rank * c + j] * inv) % p;
+            a[(size_t)rank * c + j] = mod_mul(a[(size_t)rank * c + j], inv, p);
         for (int i = 0; i < r; i++) {
             if (i == rank) continue;
             int64_t f = a[(size_t)i * c + col];
             if (f == 0) continue;
             for (int j = 0; j < c; j++)
                 a[(size_t)i * c + j] =
-                    mod_norm(a[(size_t)i * c + j] - (f * a[(size_t)rank * c + j]) % p, p);
+                    mod_norm(a[(size_t)i * c + j] - mod_mul(f, a[(size_t)rank * c + j], p), p);
         }
         piv[rank++] = col;
     }

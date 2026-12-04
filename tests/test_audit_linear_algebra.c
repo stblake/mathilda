@@ -389,6 +389,41 @@ static void test_wave4_linear_algebra(void) {
     audit_true("LinearSolve#mod", "LinearSolve[{{1, 2}, {3, 5}}, {1, 1}, Modulus -> 0] === LinearSolve[{{1, 2}, {3, 5}}, {1, 1}]");
     audit_true("LinearSolve#mod", "SeedRandom[3]; With[{q = 2^31 - 1, a = RandomInteger[2^31 - 2, {40, 40}], "
                "v = RandomInteger[2^31 - 2, 40]}, Mod[a . LinearSolve[a, v, Modulus -> q] - v, q] === ConstantArray[0, 40]]");
+    /* v0.6998: prime p eliminates in FLINT nmod_mat_rref, composite p in the
+     * Gauss-Jordan loop with n_mulmod2 products, and p may be any word below
+     * 2^63 (the cap was 2^31 - 1). Each check is a property, so both routes
+     * and every size of p answer to the same oracle. */
+    {
+        const char* mods[] = { "3329", "2^31 - 1", "2^61 - 1", "(2^31 - 1) (2^29 - 3)", "2^62 + 1", NULL };
+        char buf[1024];
+        for (int i = 0; mods[i]; i++) {
+            snprintf(buf, sizeof buf, "SeedRandom[7]; With[{q = %s}, With[{a = RandomInteger[q - 1, {24, 24}]}, "
+                     "Mod[a . Inverse[a, Modulus -> q], q] === IdentityMatrix[24]]]", mods[i]);
+            audit_true("Inverse#mod", buf);
+            snprintf(buf, sizeof buf, "SeedRandom[8]; With[{q = %s}, With[{a = RandomInteger[q - 1, {20, 20}], "
+                     "b = RandomInteger[q - 1, {20, 3}]}, Mod[a . LinearSolve[a, b, Modulus -> q] - b, q] === "
+                     "ConstantArray[0, {20, 3}]]]", mods[i]);
+            audit_true("LinearSolve#mod", buf);
+            /* RREF of u . r0 for u invertible mod q is r0 (then a zero row) */
+            snprintf(buf, sizeof buf, "SeedRandom[9]; With[{q = %s, r0 = {{1, 0, 2, 0, 5}, {0, 1, 3, 0, 7}, "
+                     "{0, 0, 0, 1, 4}}}, With[{u = RandomInteger[q - 1, {4, 3}]}, "
+                     "RowReduce[Mod[u . r0, q], Modulus -> q] === Append[r0, {0, 0, 0, 0, 0}]]]", mods[i]);
+            audit_true("RowReduce#mod", buf);
+            snprintf(buf, sizeof buf, "SeedRandom[10]; With[{q = %s}, With[{a = Mod[RandomInteger[q - 1, {6, 3}] . "
+                     "RandomInteger[q - 1, {3, 7}], q]}, With[{ns = NullSpace[a, Modulus -> q]}, "
+                     "Length[ns] == 4 && Mod[a . Transpose[ns], q] === ConstantArray[0, {6, 4}]]]]", mods[i]);
+            audit_true("NullSpace#mod", buf);
+        }
+    }
+    audit_chk("Inverse#mod", "Check[Inverse[{{1, 2}, {2, 4}}, Modulus -> 2^61 - 1], \"sing\"]", "\"sing\"");
+    audit_chk("LinearSolve#mod", "Check[LinearSolve[{{1, 2}, {2, 4}}, {1, 3}, Modulus -> 2^61 - 1], \"nosol\"]",
+              "\"nosol\"");
+    /* BigInt and Rational entries reduce exactly past 2^32 */
+    audit_true("Inverse#mod", "With[{q = 2^61 - 1, a = {{2^70 + 3, 1/3}, {-5, 2^65}}}, "
+               "Mod[Mod[{{2^70 + 3, PowerMod[3, -1, q]}, {-5, 2^65}}, q] . Inverse[a, Modulus -> q], q] "
+               "=== IdentityMatrix[2]]");
+    audit_true("Det#mod", "Det[{{2^62, 1}, {3, 2^62 + 5}}, Modulus -> 2^61 - 1] === "
+               "Mod[Det[{{2^62, 1}, {3, 2^62 + 5}}], 2^61 - 1]");
     /* Tolerance: singular values below t times the largest are zero */
     audit_true("NullSpace#1", "With[{ns = Quiet[NullSpace[{{1, 2}, {2, 4.001}}, Tolerance -> 0.01]]}, "
                "Length[ns] == 1 && Abs[Abs[ns[[1, 1]]] - 0.894] < 0.001]");

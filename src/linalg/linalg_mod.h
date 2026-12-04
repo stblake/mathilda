@@ -6,8 +6,14 @@
 #include "expr.h"
 #include <stdint.h>
 
-/* Largest modulus handled: products of two residues must fit an int64_t. */
+/* Largest modulus handled. With FLINT, residue products go through
+ * n_mulmod2 and any p below 2^63 works; without it the product of two residues
+ * must fit an int64_t. */
+#ifdef USE_FLINT
+#define LINALG_MOD_MAX INT64_MAX
+#else
 #define LINALG_MOD_MAX INT64_C(2147483647)
+#endif
 
 /* Classify one option argument.
  *   0   opt is not a Modulus rule (the caller parses it as something else);
