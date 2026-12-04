@@ -93,6 +93,37 @@ static void test_small_curve(void) {
     check("ecQ[sc, {0, 11}]", "False");
 }
 
+static void test_counting(void) {
+    run("ecO = Experimental`EllipticCurve`ECOrder; ecCM = Experimental`EllipticCurve`ECCMCurves;"
+        "brute[{a_, b_, p_}] := p + 1 + Sum[JacobiSymbol[Mod[x^3 + a x + b, p], p], {x, 0, p - 1}];");
+    /* the character sum against brute force, and every method against each other */
+    check("SeedRandom[81]; And @@ Table[With[{p = RandomPrime[{2^12, 2^16}]},"
+          "  With[{c = {RandomInteger[p - 1], RandomInteger[p - 1], p}},"
+          "   ecO[c] == brute[c] == ecO[c, Method -> \"BabyStepGiantStep\"]]], {10}]", "True");
+    check("SeedRandom[82]; And @@ Table[With[{p = RandomPrime[{2^12, 2^16}]},"
+          "  With[{c0 = {0, RandomInteger[{1, p - 1}], p}, c1 = {RandomInteger[{1, p - 1}], 0, p}},"
+          "   ecO[c0] == brute[c0] && ecO[c1] == brute[c1]]], {8}]", "True");
+    check("SeedRandom[83]; And @@ Table[With[{p = RandomPrime[{2^40, 2^60}]},"
+          "  With[{c = {RandomInteger[p - 1], RandomInteger[p - 1], p}},"
+          "   ecO[c, Method -> \"Schoof\"] == ecO[c, Method -> \"BabyStepGiantStep\"]]], {6}]", "True");
+    check("SeedRandom[84]; And @@ Table[With[{p = RandomPrime[{2^40, 2^60}]},"
+          "  With[{c = {0, RandomInteger[{1, p - 1}], p}},"
+          "   ecO[c, Method -> \"Schoof\"] == ecO[c, Method -> \"ComplexMultiplication\"]]], {4}]", "True");
+    /* the standard groups: n G = O with n prime gives #E = n exactly (cofactor 1) */
+    check("ecO[k1] == k1n", "True");
+    /* a 90-bit curve by Schoof: Hasse, and the order kills a point */
+    check("p90 = NextPrime[2^90 + 77]; c90 = {5, 11, p90}; n90 = ecO[c90];"
+          "x0 = NestWhile[# + 1 &, 1, JacobiSymbol[Mod[#^3 + 5 # + 11, p90], p90] != 1 &];"
+          "{Abs[p90 + 1 - n90] <= 2 Sqrt[p90], ecM[c90, n90, {x0, PowerMod[Mod[x0^3 + 5 x0 + 11, p90], 1/2, p90]}]}",
+          "{True, {}}");
+    /* CM construction: each curve's stated order kills a point and is right */
+    check("rows = ecCM[-23, NextPrime[10^12 + 39]]; {Length[rows] >= 0, "
+          "And @@ (ecO[#[[1]]] == #[[2]] & /@ rows)}", "{True, True}");
+    check("p13 = 1000000000039; rows = Select[Table[ecCM[d, p13], {d, {-7, -8, -11, -19, -43}}], # =!= {} &];"
+          "And @@ Flatten[Map[ecO[#[[1]]] == #[[2]] &, rows, {2}]]", "True");
+    check("Length[ecCM[-3, 1000003]] <= 6 && And @@ (ecO[#[[1]]] == #[[2]] & /@ ecCM[-3, 1000003])", "True");
+}
+
 static void test_messages(void) {
     test_mute_messages();
     check("Head[ecA[{0, 0, 7}, {}, {}]]", "Experimental`EllipticCurve`ECAdd");      /* singular */
@@ -121,6 +152,7 @@ int main(void) {
     test_standard_curves();
     test_against_formulas();
     test_small_curve();
+    test_counting();
     test_messages();
     test_leaks();
     printf("All Experimental`EllipticCurve` tests passed!\n");

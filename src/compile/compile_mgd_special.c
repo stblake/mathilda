@@ -341,7 +341,10 @@ static Expr* builtin_ap_stats(Expr* res) {
     return expr_new_function(expr_new_symbol(SYM_List), r, 5);
 }
 
+void jit_init(void);
+
 void compile_mgd_special_init(void) {
+    jit_init();
     symtab_add_builtin("Internal`CompileArbitraryPrecisionHeads", builtin_ap_heads);
     symtab_get_def("Internal`CompileArbitraryPrecisionHeads")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Internal`CompileArbitraryPrecisionHeads",

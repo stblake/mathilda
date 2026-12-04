@@ -196,8 +196,8 @@ static void test_declines(void) {
     cmp_ok("Module[{v = PVector[{n, 2.5}]}, Total[v]]", "3");
     lowers_not("Module[{v = PVector[{n, 2.5}]}, Total[v]]");
     /* a boxed vector or a wrong-kind vector for the declared element type */
-    /* the compiler has no List-literal lowering: PVector[{...}] in a body is the interpreter's */
-    lowers_not("Module[{v = PVector[{n, 2, 3}]}, v = Append[v, 4]; Total[v] + v[[1]] + Length[v]]");
+    /* a List literal of one type lowers (a vector), so PVector[{n, 2, 3}] does */
+    lowers_ok("Module[{v = PVector[{n, 2, 3}]}, v = Append[v, 4]; Total[v] + v[[1]] + Length[v]]");
     cmp_ok("Module[{v = PVector[{n, 2, 3}]}, v = Append[v, 4]; Total[v] + v[[1]] + Length[v]]", "5");
     assert_true("exact[Compile[{{v, _PVector, _Real}}, Total[v]][PVector[{1, 2.5}]], 3.5]");
     assert_true("exact[Compile[{{v, _PVector, _Real}}, v[[1]]][PVector[{1, 2}]], 1]");

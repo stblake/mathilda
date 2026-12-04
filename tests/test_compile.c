@@ -598,7 +598,8 @@ static void must_compile_raw(const char* name, const char* body_s, const char* c
     if (!b) { printf("FAIL: %-30s -> did not parse\n", name); failures++; return; }
     CompiledProgram* p = compile_expr(b, names, types, n);
     if (!p) {
-        printf("FAIL: %-30s -> must compile, but bailed (%s)\n", name, compiled_bail_reason());
+        printf("FAIL: %-30s -> must compile, but bailed (%s: %s)\n", name, compiled_bail_reason(),
+               compiled_bail_expr() ? compiled_bail_expr() : "?");
         failures++;
     } else {
         printf("ok:   %-30s compiles\n", name);
@@ -1165,7 +1166,10 @@ int main(void) {
     /* ---- graceful bail ---- */
     must_bail("no kernel (BarnesG)", "BarnesG[x]", x1, RRR, 1); /* no machine kernel -> bail */
     must_bail("free symbol", "x + unknownParam", x1, RRR, 1);
-    must_bail("list body", "{x, x^2}", x1, RRR, 1);
+    /* A List of one scalar type builds a vector (it bailed before the List
+     * lowering); a mixed one still bails, as the interpreter keeps it mixed. */
+    must_compile_raw("list body", "{x, x^2}", x1i, RRR, 1);
+    must_bail_raw("mixed list body", "{x, 1}", x1i, RRR, 1);
 
     /* ---- arrays (M3a): rank-1 machine vectors ----
      * The compiled array ops delegate to the same NDArray fast paths the
@@ -1662,7 +1666,7 @@ int main(void) {
             { "list Set thread nested", "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 1 },
             { "list Set thread expr",   "Module[{a = 0., b = 0.}, {a, b} = x + 1.; a b]",              1 },
             { "list Set returns rhs",   "Module[{a = 0., b = 0., r = 0.}, r = ({a, b} = x); r]",       1 },
-            { "list Set destructure bails", "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",       0 },
+            { "list Set destructure",   "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",       1 },
         };
         for (size_t k = 0; k < sizeof tc / sizeof tc[0]; k++) {
             Expr* b = parse_expression(tc[k].body);
@@ -1684,6 +1688,7 @@ int main(void) {
                     case 1: ref = 3.0 * x; break;               /* a=b=c=x -> sum */
                     case 2: ref = (x + 1.0) * (x + 1.0); break; /* a=b=x+1 -> a b */
                     case 3: ref = x; break;                     /* r = ({a,b}=x) == x */
+                    case 4: ref = 3.0 * x; break;               /* {a,b} = {x, 2x} -> a+b */
                     default: break;
                 }
                 double err = fabs(got - ref) / (1.0 + fabs(ref));

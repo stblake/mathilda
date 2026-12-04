@@ -1368,6 +1368,31 @@ managed body.
 - A CompiledFunction is a value: two built from the same signature, body and options are `SameQ` (and hash alike).
 - `CompilationTarget`, `Parallelization` and `CompilationOptions` are accepted (the bytecode VM is the only target), and so is the third argument, the list of local-variable types `{{y, _Real}, ...}`, which inference does not need.
 
+### Lists, destructuring, and user definitions compiled on use (v0.7005)
+
+- **List construction.** `{e1, ..., en}` compiles to a vector when every element has one scalar type: all Integer, all Real or all Complex. A mixed list (`{x, 2.5}` with `x` an Integer) still bails, because the interpreter keeps it mixed.
+- **Destructuring.** `{a1, ..., an} = rhs` with a vector right-hand side computes the whole right side first, so `{a, b} = {b, a}` swaps, then assigns element by element. A length other than `n` hands the call to the interpreter, which issues `Set::shape`. Each target must be a scalar local of the element's type.
+- **List-index Part assignment.** `r[[{i, j, ...}]] = {u, v, ...}` on a vector stores each value in order, so a repeated index keeps the last value, as in the interpreter.
+- **User definitions compiled on use** (`src/compile/jit.c`).
+  - **When it applies.** A rule `f[x_, y_] := body`, or `f[s_, {i_, j_, k_}] := body` (plain blanks and flat lists of blanks), is compiled the second time it is called with machine Integers, machine Reals or machine arrays. Later calls with the same argument types run the compiled body.
+  - **The rewrite before compiling:**
+    - another user function with a single rule of that shape, whose right side binds nothing, is inlined; the entry is used only while that rule is unchanged;
+    - a free symbol holding a machine number or array (`$M32 = 2^32`, a table of constants) becomes an extra parameter, read at every call;
+    - a Module initialiser the compiler cannot lower is evaluated by the interpreter at entry and passed in.
+  - **Locals.** Module locals declared without a value take the single type their assignments give them. A local that might be read before it is assigned refuses the body.
+  - **Exactness.** The interpreter's exact answers are kept: Integer/Integer division, an Integer power with a non-literal exponent, and elementary or special functions of Integers bail, as does an `If`/`Which`/`Switch` with branches of different numeric types.
+  - **Declining.** The compiled body has no fallback of its own. On an overflow, a failed `Part` or an argument of another shape it declines, and the rule applies as usual, so results never depend on whether it ran. A test suite compares every case with the JIT off and on.
+  - **Not compiled:** functions local to a Module (their symbols must stay reclaimable). It is also off under `Trace`, and off entirely with `MATHILDA_NO_AUTOCOMPILE`.
+  - **Diagnostics.** `Internal`JitStats[]` counts compiled runs, compilations and bails. `MATHILDA_COMPILE_DIAG=1` names each definition that did not compile and the subexpression that stopped it.
+  - **Effect** (benchmark 115, ms):
+
+    | case | before | after | Python | PARI |
+    |---|---:|---:|---:|---:|
+    | SHA-256 "abc" ×40 | 63 | 2.2 | 8.2 | 20 |
+    | ChaCha20, 48 blocks | 81 | 9.3 | 7.4 | 30 |
+
+    The AES S-box (benchmark 114) went from 326 to 18 ms. AES encryption itself still interprets: its round functions use `Map` over rows, `MapThread` and `RotateLeft`.
+
 ## CompileDiagnostics
 
 `CompileDiagnostics[argspec, expr]` reports whether `expr` compiles for the given

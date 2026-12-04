@@ -242,7 +242,7 @@ void test_list_thread_autocompiles(void) {
     struct { const char* body; int compiles; } cases[] = {
         { "Module[{a = 0., b = 0.}, {a, b} = x; a + b]",                  1 },
         { "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 1 },
-        { "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",           0 }, /* destructure */
+        { "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",           1 }, /* destructure */
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         Expr* b = parse_expression(cases[i].body);
@@ -250,7 +250,7 @@ void test_list_thread_autocompiles(void) {
         if (cases[i].compiles && !ac)
             fprintf(stderr, "FAIL: list-thread body did not auto-compile: %s\n", cases[i].body);
         if (!cases[i].compiles && ac)
-            fprintf(stderr, "FAIL: destructure body must decline auto-compile: %s\n", cases[i].body);
+            fprintf(stderr, "FAIL: body must decline auto-compile: %s\n", cases[i].body);
         assert((cases[i].compiles != 0) == (ac != NULL));
         if (ac) autocompiled_free(ac);
         expr_free(b);

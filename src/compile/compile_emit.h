@@ -280,6 +280,14 @@ bool range_spec(Ctx* c, Expr* const* A, size_t na, LoopSpec* out);
 bool subscript_is_literal_spec(const Expr* e);
 bool part_is_scalar_indexed(Ctx* c, CompileType at, const Expr* const* A, size_t na);
 bool const_array_shape(Ctx* c, const Expr* const* A, int* rank_out, CompileType* elem_out);
+/* {e1, ..., en} as a rank-1 machine array: every element a scalar of ONE type
+ * (Integer, Real or Complex).  A mixed list ({1, 2.5}) is refused, because the
+ * interpreter keeps it mixed and a buffer would make it all-Real. */
+bool list_literal_elem_type(Ctx* c, Expr* const* A, size_t na, CompileType* et);
+/* COMPILE_INFER_LOCALS: types[i] for each local of Module[L, body] declared
+ * without a value (others untouched, CT_REAL); false when one is read before
+ * it is assigned or its assignments disagree (compile_locals.c). */
+bool module_uninit_local_types(Ctx* c, const Expr* L, const Expr* body, CompileType* types);
 CompileType nd_binary_elem(const NDBinaryKernel* k, CompileType ea, CompileType es);
 
 /* Register/value machinery + scalar/vector/array op emitters + guards, shared

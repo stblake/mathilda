@@ -55,6 +55,8 @@ A curve is `{a, b, p}`, with p an odd prime above 3 and 4a³ + 27b² ≢ 0 (mod 
 | `ECAdd[curve, P, Q]` | `P + Q`; `ECAdd[c, P, P]` doubles |
 | `ECMultiply[curve, k, P]` | `k P` for any integer `k`; a negative `k` gives `-\|k\| P` |
 | `ECLinearCombination[curve, {k1, k2}, {P, Q}]` | `k1 P + k2 Q`, the cost of ECDSA verification |
+| `ECOrder[curve]` | the number of points, #E(F_p) |
+| `ECCMCurves[D, p]` | the curves over F_p with CM by discriminant D, with their orders |
 
 ```
 In[1]:= c = {0, 7, 2^256 - 2^32 - 977};
@@ -80,6 +82,16 @@ Out[2]= {}
   | 48 ECDSA verifications | 25 | 53 |
   | 10000 point additions | 60 | 44 |
 
-- **Not here (yet).** Point counting (Schoof / SEA) and curve construction by complex multiplication are not implemented. The cryptography review lists them under item 16.
+- **Point counting** (v0.7005, `src/experimental/ec/ec_count.c`). `ECOrder[{a, b, p}]` is #E(F_p), the point at infinity included. The method depends on the curve and its size:
+  - p < 2^14: the character sum;
+  - a = 0 or b = 0 (j = 0, 1728), any size: Cornacchia gives the six (four) possible traces, and random points pick the right one. secp256k1 takes 2 ms.
+  - up to 64 bits: baby-step giant-step over the Hasse interval, on the curve and its quadratic twist (Mestre);
+  - beyond 64 bits: Schoof's algorithm. Frobenius on the l-torsion is computed in F_p[x]/(psi_l) with FLINT, and the remaining candidates are finished by baby-step giant-step. A 70-bit curve takes 0.1 s.
+  - Schoof has no Elkies primes (SEA), so general 256-bit curves are slow (minutes).
+  - `Method -> "CharacterSum" | "ComplexMultiplication" | "BabyStepGiantStep" | "Schoof"` forces one method. The tests cross-check them.
+- **CM construction.** `ECCMCurves[D, p]` lists the curves over F_p with complex multiplication by the order of discriminant D < 0, as `{{{a, b, p}, n}, ...}`.
+  - Cornacchia writes 4p = t^2 + |D| v^2. The result is `{}` when that is impossible.
+  - The j-invariants are the roots of the Hilbert class polynomial of D (FLINT `acb_modular_hilbert_class_poly`) mod p. Each j gives a curve and its twist, with orders p + 1 -+ t.
+  - D = -3 and D = -4 give all six (four) twists.
 - **Attributes:** `{Protected}`. These are symbolic bignum objects, so the heads have no packed-array or `Compile` surface.
 

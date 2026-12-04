@@ -204,6 +204,20 @@ bool compile_mc_type(Ctx* c, Expr** A, size_t na, CompileType* out) {
     return (int)*out >= 0;
 }
 
+bool list_literal_elem_type(Ctx* c, Expr* const* A, size_t na, CompileType* et) {
+    if (na == 0 || na > (1u << 16)) return false;
+    CompileType t0 = (CompileType)-1;
+    for (size_t i = 0; i < na; i++) {
+        CompileType t;
+        if (!infer_type(c, A[i], &t)) return false;
+        if (t != CT_INT && t != CT_REAL && t != CT_COMPLEX) return false;
+        if (i == 0) t0 = t;
+        else if (t != t0) return false;
+    }
+    *et = t0;
+    return true;
+}
+
 bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
     if (!e) return false;
     Slot imm; CompileType lt;
@@ -706,10 +720,14 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
             || L->data.function.arg_count == 0
             || (int)(c->nscope + L->data.function.arg_count) > CTX_MAX_SCOPE) return false;
         int pushed = 0;
+        CompileType utypes[64];
+        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && h == SYM_Module;
+        if (infer_locals && (L->data.function.arg_count > 64 ||
+                             !module_uninit_local_types(c, L, A[1], utypes))) return false;
         for (size_t i = 0; i < L->data.function.arg_count; i++) {
             const Expr* spec = L->data.function.args[i];
             const char* vname = NULL; CompileType vt = CT_REAL;
-            if (spec->type == EXPR_SYMBOL) vname = spec->data.symbol.name;
+            if (spec->type == EXPR_SYMBOL) { vname = spec->data.symbol.name; if (infer_locals) vt = utypes[i]; }
             else if (spec->type == EXPR_FUNCTION && spec->data.function.head->type == EXPR_SYMBOL
                      && spec->data.function.head->data.symbol.name == SYM_Set
                      && spec->data.function.arg_count == 2 && spec->data.function.args[0]->type == EXPR_SYMBOL) {
@@ -738,10 +756,19 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
     if (h == SYM_Set && na == 2 && A[0]->type == EXPR_FUNCTION
         && A[0]->data.function.head->type == EXPR_SYMBOL
         && A[0]->data.function.head->data.symbol.name == SYM_List) {
-        if (A[1]->type == EXPR_FUNCTION && A[1]->data.function.head->type == EXPR_SYMBOL
-            && A[1]->data.function.head->data.symbol.name == SYM_List) return false;
         CompileType vt;
-        if (!infer_type(c, A[1], &vt) || CT_IS_ARRAY(vt)) return false;
+        if (!infer_type(c, A[1], &vt)) return false;
+        if (CT_IS_ARRAY(vt)) {
+            /* destructuring: a rank-1 RHS into flat scalar locals of its type */
+            if (CT_RANK(vt) != 1) return false;
+            const Expr* L = A[0];
+            for (size_t i = 0; i < L->data.function.arg_count; i++) {
+                CompileType lt2;
+                if (L->data.function.args[i]->type != EXPR_SYMBOL
+                    || scope_find(c, L->data.function.args[i]->data.symbol.name, &lt2, NULL) < 0
+                    || lt2 != CT_ELEM(vt)) return false;
+            }
+        }
         *out = vt; return true;
     }
     if ((h == SYM_Increment || h == SYM_Decrement) && na == 1 && A[0]->type == EXPR_SYMBOL) {
@@ -924,6 +951,11 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         if (keep < 1 || keep > CT_MAX_RANK) return false;
         *out = CT_ARRAY(CT_ELEM(ta), keep);
         return true;
+    }
+    if (h == SYM_List && na >= 1) {
+        CompileType et;
+        if (!list_literal_elem_type(c, A, na, &et)) return false;
+        *out = CT_ARRAY(et, 1); return true;
     }
     if (h == SYM_ConstantArray && na == 2) {
         int rank; CompileType elem;

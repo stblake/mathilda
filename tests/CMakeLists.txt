@@ -478,6 +478,7 @@ set(COMMON_SRC
     ../src/sparse/sparse_func.c
     ../src/experimental/feyncalc/diractr.c
     ../src/experimental/ec/ec.c
+    ../src/experimental/ec/ec_count.c
     ../src/sparse/sparse_la_core.c
     ../src/sparse/sparse_la_factor.c
     ../src/sparse/sparse_la_band.c
@@ -1348,6 +1349,8 @@ set(COMMON_SRC
     ../src/compile/compile_emit_array.c
     ../src/compile/compile_emit_logic.c
     ../src/compile/compile_emit_ctrl.c
+    ../src/compile/compile_locals.c
+    ../src/compile/jit.c
     ../src/compile/compile_emit_iter.c
     ../src/compile/optimize.c
     ../src/compile/disasm.c
@@ -3448,6 +3451,10 @@ add_executable(crypto_heads_tests test_crypto_heads.c $<TARGET_OBJECTS:mathilda_
 target_include_directories(crypto_heads_tests PRIVATE ../src)
 target_link_libraries(crypto_heads_tests gmp m)
 add_test(NAME crypto_heads_tests COMMAND crypto_heads_tests)
+add_executable(jit_tests test_jit.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(jit_tests PRIVATE ../src)
+target_link_libraries(jit_tests gmp m)
+add_test(NAME jit_tests COMMAND jit_tests)
 add_executable(eval_fused_tests test_eval_fused.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(eval_fused_tests PRIVATE ../src)
 target_link_libraries(eval_fused_tests gmp m)

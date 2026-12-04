@@ -2118,6 +2118,50 @@ Expr* norm_try_expand(const Expr* e) {
 /* The lowering proper.  Every bail is a plain `return false` from somewhere in
  * here; the `emit` wrapper below is what turns that into a diagnostic, so no
  * bail site needs to know diagnostics exist. */
+/* COMPILE_EXACT_INTS: may this node be lowered without changing an exact
+ * answer into an inexact one?  See compile.h. */
+static bool ct_inexact(CompileType t) {
+    if (CT_IS_ARRAY(t)) t = CT_ELEM(t);
+    return t == CT_REAL || t == CT_COMPLEX;
+}
+static bool ct_intish(CompileType t) {
+    if (CT_IS_ARRAY(t)) t = CT_ELEM(t);
+    return t == CT_INT;
+}
+static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na) {
+    if (h == SYM_N) return true;
+    if (h == SYM_Power && na == 2) {
+        /* Integer^k is exact only for a literal k >= 0: 2^-3 is the Rational
+         * 1/8 in the interpreter, whatever the compiler would type it. */
+        CompileType tb;
+        if (infer_type(c, A[0], &tb) && ct_intish(tb) &&
+            !(A[1]->type == EXPR_INTEGER && A[1]->data.integer >= 0)) return false;
+    }
+    if (h == SYM_If || h == SYM_Which || h == SYM_Switch) {
+        /* every value branch of one numeric type */
+        CompileType t0 = (CompileType)-1;
+        size_t first = h == SYM_If ? 1 : h == SYM_Which ? 1 : 2;
+        size_t stepn = h == SYM_If ? 1 : 2;
+        for (size_t i = first; i < na; i += stepn) {
+            CompileType t;
+            if (!infer_type(c, A[i], &t)) continue;
+            if ((int)t0 < 0) t0 = t;
+            else if (t != t0 && (ct_inexact(t) || ct_inexact(t0))) return false;
+        }
+        return true;
+    }
+    CompileType rt;
+    if (!infer_type(c, e, &rt) || !ct_inexact(rt)) return true;
+    bool any_int = false, any_inexact = false;
+    for (size_t i = 0; i < na; i++) {
+        CompileType at;
+        if (!infer_type(c, A[i], &at)) { any_inexact = true; continue; }   /* unknown: not judged */
+        if (ct_inexact(at)) any_inexact = true;
+        else if (ct_intish(at)) any_int = true;
+    }
+    return !(any_int && !any_inexact);
+}
+
 static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     if (!e || !c->ok) { c->ok = false; return false; }
 
@@ -2158,6 +2202,10 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     const char* h = e->data.function.head->data.symbol.name;
     Expr** A = e->data.function.args;
     size_t na = e->data.function.arg_count;
+
+    if ((c->flags & COMPILE_EXACT_INTS) && !exact_ints_ok(c, h, e, A, na)) {
+        c->ok = false; return false;
+    }
 
     /* Slot[k] inside an inlined Function[body].  An index past the bound frame
      * falls through to the bail below, which is right: the interpreter would

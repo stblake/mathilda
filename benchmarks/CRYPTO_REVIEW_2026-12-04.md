@@ -520,8 +520,8 @@ ECDSA / AES / SHA rows stay SLOWER until item 14 or 15 lands.
 | 11 64–110-bit semiprimes | done, v0.7002: 1.05–1.2× PARI at 72–96 bits, ahead from 104 |
 | 13 `ModularInverse`, `KroneckerSymbol`, `Hash` digests | done, v0.7000 |
 | 14 fused modular arithmetic | done, v0.7003: a 256-bit `Mod[u q, p]` step costs 0.45 µs, down from 1.06 |
-| 15 call overhead | partly done, v0.7003. A direct binder for `f[x_, y_]` rules and cheaper Module locals took a Module call from 2.5 to 1.5 µs. Still open: Module locals as stack frames, and auto-compiling `Module` bodies over machine integers (the SHA-256 / ChaCha / AES rows) |
-| 16 native elliptic curves | arithmetic done, v0.7004 (`Experimental`EllipticCurve``): scalar mult, ECDSA sign and verify are ahead of PARI. Still open: point counting (Schoof / SEA) and CM construction |
+| 15 call overhead | done, v0.7003 and v0.7005. v0.7003: a direct binder for `f[x_, y_]` rules and cheaper Module locals took a Module call from 2.5 to 1.5 µs. v0.7005: user definitions compiled on use, so SHA-256 takes 2.2 ms (from 63) and ChaCha20 9.3 ms (from 81). Still open: AES rounds and the table-lookup variants, and Module locals as stack frames in the interpreter |
+| 16 native elliptic curves | done, v0.7004 and v0.7005 (`Experimental`EllipticCurve``). Scalar multiplication, ECDSA sign and verify are ahead of PARI. `ECOrder` counts points (CM shortcut, baby-step giant-step, Schoof), and `ECCMCurves` builds CM curves. Still open: Elkies primes (SEA), so general 256-bit counts are slow |
 | 17 index calculus | not started: no case needs it |
 
 ## 7. Reproducing

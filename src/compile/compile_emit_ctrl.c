@@ -415,6 +415,11 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
          * scalar register in one run is what makes the single temp_top reset at
          * the end correct whatever mix of kinds the locals are. */
         int arr_entry = c->arr_top, arr_regs[16], narr = 0;
+        CompileType utypes[64];
+        bool infer_locals = (c->flags & COMPILE_INFER_LOCALS) && strcmp(h, "Module") == 0;
+        if (infer_locals && (nl > 64 || !module_uninit_local_types(c, L, A[1], utypes))) {
+            c->ok = false; return -1;
+        }
         for (size_t i = 0; i < nl; i++) {
             const Expr* spec = L->data.function.args[i];
             const char* vname = NULL; const Expr* init = NULL;
@@ -487,6 +492,11 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                     continue;
                 }
                 vt = iv.type; ins(c, OP_MOVE, (uint32_t)reg, (uint32_t)iv.reg, 0, z); free_if_tmp(c, iv);
+            } else if (infer_locals) {
+                vt = utypes[i];
+                Slot s; memset(&s, 0, sizeof s);
+                if (vt == CT_INT) s.i = 0; else if (vt == CT_COMPLEX) s.z = 0; else s.r = 0.0;
+                ins(c, OP_CONST, (uint32_t)reg, 0, 0, s);
             } else { Slot s; s.r = 0.0; ins(c, OP_CONST, (uint32_t)reg, 0, 0, s); }
             c->scope[c->nscope].name = vname; c->scope[c->nscope].reg = reg; c->scope[c->nscope].type = vt;
             c->nscope++; pushed++;
@@ -560,6 +570,38 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                 || (int)ns > CT_RANK(arr.type)) { c->ok = false; return -1; }
             CompileType elem = CT_ELEM(arr.type);
             Slot z; memset(&z, 0, sizeof z);
+
+            /* x[[{i1, ..., ik}]] = {v1, ..., vk} on a vector: the RHS list is
+             * computed first (as the interpreter evaluates it), then each vm is
+             * stored at im in order, so a repeated index keeps the last value,
+             * as it does there.  The general lowering below hands this form to
+             * ndarray_part_set, which declines a list index with a list RHS. */
+            if (kind == 0 && ns == 1 && CT_RANK(arr.type) == 1
+                && S[1]->type == EXPR_FUNCTION && S[1]->data.function.head->type == EXPR_SYMBOL
+                && S[1]->data.function.head->data.symbol.name == SYM_List
+                && A[1]->type == EXPR_FUNCTION && A[1]->data.function.head->type == EXPR_SYMBOL
+                && A[1]->data.function.head->data.symbol.name == SYM_List
+                && A[1]->data.function.arg_count == S[1]->data.function.arg_count
+                && S[1]->data.function.arg_count >= 1) {
+                size_t k = S[1]->data.function.arg_count;
+                Val rv;
+                if (!emit(c, A[1], &rv)) return -1;
+                if (!CT_IS_ARRAY(rv.type) || CT_ELEM(rv.type) != elem) { c->ok = false; return -1; }
+                for (size_t m = 0; m < k && c->ok; m++) {
+                    const Expr* sub = S[1]->data.function.args[m];
+                    if (!part_is_scalar_indexed(c, arr.type, &sub, 1)) { c->ok = false; return -1; }
+                    int ridx;
+                    if (!emit_flat_index(c, arr, &sub, 1, &ridx)) return -1;
+                    int rm = alloc_temp(c), rvv = alloc_temp(c);
+                    Slot ms; memset(&ms, 0, sizeof ms); ms.i = (long long)m;
+                    ins(c, OP_CONST, (uint32_t)rm, 0, 0, ms);
+                    ins(c, a_load_op(elem), (uint32_t)rvv, (uint32_t)rv.reg, (uint32_t)rm, z);
+                    ins(c, a_store_op(elem), (uint32_t)arr.reg, (uint32_t)ridx, (uint32_t)rvv, z);
+                    c->temp_top = (ridx - c->nlocals);           /* ridx, rm, rvv */
+                }
+                *out = rv;                               /* Set returns the RHS */
+                return c->ok ? 1 : -1;
+            }
 
             if (part_is_scalar_indexed(c, arr.type, S + 1, ns)) {
                 int ridx;
@@ -636,11 +678,49 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (kind == 0 && na == 2 && A[0]->type == EXPR_FUNCTION
             && A[0]->data.function.head->type == EXPR_SYMBOL
             && A[0]->data.function.head->data.symbol.name == SYM_List) {
-            if (A[1]->type == EXPR_FUNCTION && A[1]->data.function.head->type == EXPR_SYMBOL
-                && A[1]->data.function.head->data.symbol.name == SYM_List) {
-                c->ok = false; return -1;            /* destructuring -> interpreter */
-            }
             Val val; if (!emit(c, A[1], &val)) return -1;
+            if (CT_IS_ARRAY(val.type) && CT_RANK(val.type) == 1) {
+                /* Destructuring {a1, ..., an} = rhs with a rank-1 RHS (a List
+                 * literal, built by the List lowering, or any vector value):
+                 * the whole RHS is computed first, so {a, b} = {b, a} swaps, and
+                 * then ai = rhs[[i]].  A length other than n is the
+                 * interpreter's Set::shape, so the call fails over to it.  Flat
+                 * targets only, each a scalar local of the element's type
+                 * (strictly: an Integer element is not widened into a Real
+                 * local here, because the interpreter would keep it exact). */
+                const Expr* L = A[0];
+                size_t nt = L->data.function.arg_count;
+                CompileType et = CT_ELEM(val.type);
+                Slot z; memset(&z, 0, sizeof z);
+                for (size_t i = 0; i < nt; i++) {
+                    const Expr* t = L->data.function.args[i];
+                    CompileType vt;
+                    if (t->type != EXPR_SYMBOL || scope_find(c, t->data.symbol.name, &vt, NULL) < 0
+                        || vt != et) { free_if_tmp(c, val); c->ok = false; return -1; }
+                }
+                int rl = alloc_temp(c), rn = alloc_temp(c), rc = alloc_temp(c);
+                Slot ns; memset(&ns, 0, sizeof ns); ns.i = (long long)nt;
+                ins(c, OP_V_LEN, (uint32_t)rl, (uint32_t)val.reg, 0, z);
+                ins(c, OP_CONST, (uint32_t)rn, 0, 0, ns);
+                ins(c, OP_EQ_I, (uint32_t)rc, (uint32_t)rl, (uint32_t)rn, z);
+                size_t jz = c->n; ins(c, OP_JZ, 0, (uint32_t)rc, 0, z);
+                size_t jok = c->n; ins(c, OP_JMP, 0, 0, 0, z);
+                if (c->ok) c->code[jz].b = (uint32_t)c->n;
+                ins(c, OP_FAIL, 0, 0, 0, z);
+                if (c->ok) c->code[jok].b = (uint32_t)c->n;
+                c->temp_top -= 3;
+                for (size_t i = 0; i < nt && c->ok; i++) {
+                    CompileType vt;
+                    int vreg = scope_find(c, L->data.function.args[i]->data.symbol.name, &vt, NULL);
+                    int rk = alloc_temp(c);
+                    Slot ks; memset(&ks, 0, sizeof ks); ks.i = (long long)i;
+                    ins(c, OP_CONST, (uint32_t)rk, 0, 0, ks);
+                    ins(c, a_load_op(et), (uint32_t)vreg, (uint32_t)val.reg, (uint32_t)rk, z);
+                    c->temp_top--;
+                }
+                *out = val;                          /* Set returns the RHS */
+                return c->ok ? 1 : -1;
+            }
             if (CT_NOT_SCALAR(val.type)) { free_if_tmp(c, val); c->ok = false; return -1; }
             if (!emit_list_thread(c, A[0], val)) { free_if_tmp(c, val); return -1; }
             *out = val;                              /* Set returns the RHS value */

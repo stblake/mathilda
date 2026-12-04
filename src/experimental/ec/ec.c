@@ -44,55 +44,55 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define EC_CTX "Experimental`EllipticCurve`"
 #define EC_POINTQ EC_CTX "ECPointQ"
 #define EC_ADD    EC_CTX "ECAdd"
 #define EC_MUL    EC_CTX "ECMultiply"
 #define EC_LIN    EC_CTX "ECLinearCombination"
 
-#define EC_W 4                          /* wNAF window */
-#define EC_NPRE (1 << (EC_W - 2))       /* odd multiples 1, 3, ..., 2^(w-1) - 1 */
-
-typedef struct {
-    mpz_t p, a, b;
-    bool a0;                            /* a == 0 */
-    mpz_t t[10];                        /* scratch for the point formulas */
-} Curve;
-
-typedef struct { mpz_t X, Y, Z; } JPt;  /* Z == 0: the point at infinity */
+#include "ec_internal.h"
 
 /* ---------------------------------------------------------------- input -- */
 
-static bool get_int(const Expr* e, mpz_t out) {
+bool ec_get_int(const Expr* e, mpz_t out) {
     if (e->type == EXPR_INTEGER) { mth_mpz_set_i64(out, e->data.integer); return true; }
     if (e->type == EXPR_BIGINT) { mpz_set(out, e->data.bigint); return true; }
     return false;
 }
 
-static bool is_list(const Expr* e, size_t n) {
+bool ec_is_list(const Expr* e, size_t n) {
     return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
            e->data.function.head->data.symbol.name == SYM_List &&
            (n == (size_t)-1 || e->data.function.arg_count == n);
 }
 
-static void msg_with(const char* head, const char* tag, const char* fmt, const Expr* e) {
+void ec_msg_with(const char* head, const char* tag, const char* fmt, const Expr* e) {
     char* s = expr_to_string((Expr*)e);
     mth_message(head, tag, fmt, s ? s : "");
     free(s);
 }
 
-static void curve_clear(Curve* C) {
+void ec_curve_init(Curve* C, const mpz_t a, const mpz_t b, const mpz_t p) {
+    mpz_init_set(C->p, p);
+    mpz_init(C->a);
+    mpz_init(C->b);
+    mpz_mod(C->a, a, p);
+    mpz_mod(C->b, b, p);
+    for (int i = 0; i < 10; i++) mpz_init(C->t[i]);
+    C->a0 = mpz_sgn(C->a) == 0;
+}
+
+void ec_curve_clear(Curve* C) {
     mpz_clears(C->p, C->a, C->b, NULL);
     for (int i = 0; i < 10; i++) mpz_clear(C->t[i]);
 }
 
 /* {a, b, p} with p odd > 3 and 4 a^3 + 27 b^2 != 0 mod p; false with
  * head::curve otherwise (C is then left cleared). */
-static bool read_curve(const char* head, const Expr* e, Curve* C) {
+bool ec_read_curve(const char* head, const Expr* e, Curve* C) {
     mpz_inits(C->p, C->a, C->b, NULL);
     for (int i = 0; i < 10; i++) mpz_init(C->t[i]);
-    bool ok = is_list(e, 3) && get_int(e->data.function.args[0], C->a) &&
-              get_int(e->data.function.args[1], C->b) && get_int(e->data.function.args[2], C->p) &&
+    bool ok = ec_is_list(e, 3) && ec_get_int(e->data.function.args[0], C->a) &&
+              ec_get_int(e->data.function.args[1], C->b) && ec_get_int(e->data.function.args[2], C->p) &&
               mpz_cmp_ui(C->p, 3) > 0 && mpz_odd_p(C->p);
     if (ok) {
         mpz_mod(C->a, C->a, C->p);
@@ -109,10 +109,10 @@ static bool read_curve(const char* head, const Expr* e, Curve* C) {
         mpz_clears(d, u, NULL);
     }
     if (!ok) {
-        msg_with(head, "curve",
+        ec_msg_with(head, "curve",
                  "`%s` is not a curve {a, b, p}: integers with p odd and above 3 "
                  "and 4 a^3 + 27 b^2 nonzero mod p.", e);
-        curve_clear(C);
+        ec_curve_clear(C);
         return false;
     }
     C->a0 = mpz_sgn(C->a) == 0;
@@ -122,10 +122,10 @@ static bool read_curve(const char* head, const Expr* e, Curve* C) {
 /* {x, y} on the curve (coordinates reduced mod p) or {} (infinity) into J;
  * 0 on success, 1 when e is not of the point shape, 2 when it is off the
  * curve.  J must be initialised. */
-static int read_point(const Curve* C, const Expr* e, JPt* J) {
-    if (is_list(e, 0)) { mpz_set_ui(J->X, 1); mpz_set_ui(J->Y, 1); mpz_set_ui(J->Z, 0); return 0; }
-    if (!is_list(e, 2) || !get_int(e->data.function.args[0], J->X) ||
-        !get_int(e->data.function.args[1], J->Y)) return 1;
+int ec_read_point(const Curve* C, const Expr* e, JPt* J) {
+    if (ec_is_list(e, 0)) { mpz_set_ui(J->X, 1); mpz_set_ui(J->Y, 1); mpz_set_ui(J->Z, 0); return 0; }
+    if (!ec_is_list(e, 2) || !ec_get_int(e->data.function.args[0], J->X) ||
+        !ec_get_int(e->data.function.args[1], J->Y)) return 1;
     mpz_mod(J->X, J->X, C->p);
     mpz_mod(J->Y, J->Y, C->p);
     mpz_set_ui(J->Z, 1);
@@ -144,43 +144,24 @@ static int read_point(const Curve* C, const Expr* e, JPt* J) {
 }
 
 static bool read_point_msg(const char* head, const Curve* C, const Expr* e, JPt* J) {
-    int r = read_point(C, e, J);
+    int r = ec_read_point(C, e, J);
     if (r == 0) return true;
-    msg_with(head, "point",
+    ec_msg_with(head, "point",
              "`%s` is not a point of the curve: expected {x, y} with y^2 == x^3 + a x + b "
              "mod p, or {} for the point at infinity.", e);
     return false;
 }
 
-static void jpt_init(JPt* P) { mpz_inits(P->X, P->Y, P->Z, NULL); }
-static void jpt_clear(JPt* P) { mpz_clears(P->X, P->Y, P->Z, NULL); }
-static void jpt_set(JPt* R, const JPt* P) { mpz_set(R->X, P->X); mpz_set(R->Y, P->Y); mpz_set(R->Z, P->Z); }
-static bool jpt_inf(const JPt* P) { return mpz_sgn(P->Z) == 0; }
-
-/* ----------------------------------------------------- field arithmetic -- */
-
-static inline void fmul(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
-    mpz_mul(r, x, y);
-    mpz_mod(r, r, C->p);
-}
-static inline void fsub(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
-    mpz_sub(r, x, y);
-    if (mpz_sgn(r) < 0) mpz_add(r, r, C->p);
-}
-static inline void fadd(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
-    mpz_add(r, x, y);
-    if (mpz_cmp(r, C->p) >= 0) mpz_sub(r, r, C->p);
-}
-static inline void fmul_ui(mpz_t r, const mpz_t x, unsigned long k, const Curve* C) {
-    mpz_mul_ui(r, x, k);
-    mpz_mod(r, r, C->p);
-}
+void ec_jpt_init(JPt* P) { mpz_inits(P->X, P->Y, P->Z, NULL); }
+void ec_jpt_clear(JPt* P) { mpz_clears(P->X, P->Y, P->Z, NULL); }
+void ec_jpt_set(JPt* R, const JPt* P) { mpz_set(R->X, P->X); mpz_set(R->Y, P->Y); mpz_set(R->Z, P->Z); }
+bool ec_jpt_inf(const JPt* P) { return mpz_sgn(P->Z) == 0; }
 
 /* ------------------------------------------------------- the group law -- */
 
 /* R = 2 P (R may be P). */
-static void jdbl(JPt* R, const JPt* P, Curve* C) {
-    if (jpt_inf(P) || mpz_sgn(P->Y) == 0) { mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0); return; }
+void ec_jdbl(JPt* R, const JPt* P, Curve* C) {
+    if (ec_jpt_inf(P) || mpz_sgn(P->Y) == 0) { mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0); return; }
     mpz_t *XX = &C->t[0], *YY = &C->t[1], *YYYY = &C->t[2], *S = &C->t[3], *M = &C->t[4], *u = &C->t[5];
     fmul(*XX, P->X, P->X, C);
     fmul(*YY, P->Y, P->Y, C);
@@ -206,9 +187,9 @@ static void jdbl(JPt* R, const JPt* P, Curve* C) {
 }
 
 /* R = P + Q (R may alias either). */
-static void jadd(JPt* R, const JPt* P, const JPt* Q, Curve* C) {
-    if (jpt_inf(P)) { jpt_set(R, Q); return; }
-    if (jpt_inf(Q)) { jpt_set(R, P); return; }
+void ec_jadd(JPt* R, const JPt* P, const JPt* Q, Curve* C) {
+    if (ec_jpt_inf(P)) { ec_jpt_set(R, Q); return; }
+    if (ec_jpt_inf(Q)) { ec_jpt_set(R, P); return; }
     mpz_t *Z1Z1 = &C->t[0], *Z2Z2 = &C->t[1], *U1 = &C->t[2], *U2 = &C->t[3],
           *S1 = &C->t[4], *S2 = &C->t[5], *H = &C->t[6], *r = &C->t[7], *HH = &C->t[8], *HHH = &C->t[9];
     fmul(*Z1Z1, P->Z, P->Z, C);
@@ -222,7 +203,7 @@ static void jadd(JPt* R, const JPt* P, const JPt* Q, Curve* C) {
     fsub(*H, *U2, *U1, C);
     fsub(*r, *S2, *S1, C);
     if (mpz_sgn(*H) == 0) {
-        if (mpz_sgn(*r) == 0) { JPt T; jpt_init(&T); jpt_set(&T, P); jdbl(R, &T, C); jpt_clear(&T); return; }
+        if (mpz_sgn(*r) == 0) { JPt T; ec_jpt_init(&T); ec_jpt_set(&T, P); ec_jdbl(R, &T, C); ec_jpt_clear(&T); return; }
         mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0);   /* P = -Q */
         return;
     }
@@ -241,15 +222,15 @@ static void jadd(JPt* R, const JPt* P, const JPt* Q, Curve* C) {
     fsub(R->Y, *U1, *S1, C);
 }
 
-static void jneg(JPt* R, const JPt* P, const Curve* C) {
-    jpt_set(R, P);
+void ec_jneg(JPt* R, const JPt* P, const Curve* C) {
+    ec_jpt_set(R, P);
     if (mpz_sgn(R->Y)) mpz_sub(R->Y, C->p, R->Y);
 }
 
 /* The affine point as an Expr ({} at infinity); NULL when Z has no inverse
  * (p composite), with head::nprime. */
 static Expr* to_affine(const char* head, const JPt* P, Curve* C) {
-    if (jpt_inf(P)) return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    if (ec_jpt_inf(P)) return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
     mpz_t zi, z2, x, y;
     mpz_inits(zi, z2, x, y, NULL);
     Expr* out = NULL;
@@ -297,19 +278,19 @@ static size_t wnaf(const mpz_t k, int8_t* digits) {
 
 /* pre[i] = (2 i + 1) P. */
 static void odd_multiples(JPt* pre, const JPt* P, Curve* C) {
-    jpt_set(&pre[0], P);
+    ec_jpt_set(&pre[0], P);
     if (EC_NPRE > 1) {
         JPt P2;
-        jpt_init(&P2);
-        jdbl(&P2, P, C);
-        for (int i = 1; i < EC_NPRE; i++) jadd(&pre[i], &pre[i - 1], &P2, C);
-        jpt_clear(&P2);
+        ec_jpt_init(&P2);
+        ec_jdbl(&P2, P, C);
+        for (int i = 1; i < EC_NPRE; i++) ec_jadd(&pre[i], &pre[i - 1], &P2, C);
+        ec_jpt_clear(&P2);
     }
 }
 
 /* R = sum of k_i P_i over n terms (n = 1 or 2), interleaving the wNAFs over
  * one chain of doublings. */
-static void multi_mul(JPt* R, mpz_t* ks, const JPt* Ps, int n, Curve* C) {
+void ec_multi_mul(JPt* R, mpz_t* ks, const JPt* Ps, int n, Curve* C) {
     int8_t* dg[2] = { NULL, NULL };
     size_t len[2] = { 0, 0 }, top = 0;
     JPt pre[2][EC_NPRE];
@@ -317,28 +298,28 @@ static void multi_mul(JPt* R, mpz_t* ks, const JPt* Ps, int n, Curve* C) {
         dg[j] = malloc(mpz_sizeinbase(ks[j], 2) + 2);
         len[j] = wnaf(ks[j], dg[j]);
         if (len[j] > top) top = len[j];
-        for (int i = 0; i < EC_NPRE; i++) jpt_init(&pre[j][i]);
+        for (int i = 0; i < EC_NPRE; i++) ec_jpt_init(&pre[j][i]);
         JPt base;
-        jpt_init(&base);
-        if (mpz_sgn(ks[j]) < 0) jneg(&base, &Ps[j], C); else jpt_set(&base, &Ps[j]);
+        ec_jpt_init(&base);
+        if (mpz_sgn(ks[j]) < 0) ec_jneg(&base, &Ps[j], C); else ec_jpt_set(&base, &Ps[j]);
         odd_multiples(pre[j], &base, C);
-        jpt_clear(&base);
+        ec_jpt_clear(&base);
     }
     JPt T;
-    jpt_init(&T);
+    ec_jpt_init(&T);
     mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0);
     for (size_t i = top; i-- > 0; ) {
-        jdbl(R, R, C);
+        ec_jdbl(R, R, C);
         for (int j = 0; j < n; j++) {
             if (i >= len[j] || dg[j][i] == 0) continue;
             int d = dg[j][i];
-            if (d > 0) jadd(R, R, &pre[j][d / 2], C);
-            else { jneg(&T, &pre[j][(-d) / 2], C); jadd(R, R, &T, C); }
+            if (d > 0) ec_jadd(R, R, &pre[j][d / 2], C);
+            else { ec_jneg(&T, &pre[j][(-d) / 2], C); ec_jadd(R, R, &T, C); }
         }
     }
-    jpt_clear(&T);
+    ec_jpt_clear(&T);
     for (int j = 0; j < n; j++) {
-        for (int i = 0; i < EC_NPRE; i++) jpt_clear(&pre[j][i]);
+        for (int i = 0; i < EC_NPRE; i++) ec_jpt_clear(&pre[j][i]);
         free(dg[j]);
     }
 }
@@ -348,26 +329,26 @@ static void multi_mul(JPt* R, mpz_t* ks, const JPt* Ps, int n, Curve* C) {
 static Expr* builtin_ec_pointq(Expr* res) {
     if (res->data.function.arg_count != 2) return NULL;
     Curve C;
-    if (!read_curve(EC_POINTQ, res->data.function.args[0], &C)) return NULL;
+    if (!ec_read_curve(EC_POINTQ, res->data.function.args[0], &C)) return NULL;
     JPt P;
-    jpt_init(&P);
-    int r = read_point(&C, res->data.function.args[1], &P);
-    jpt_clear(&P);
-    curve_clear(&C);
+    ec_jpt_init(&P);
+    int r = ec_read_point(&C, res->data.function.args[1], &P);
+    ec_jpt_clear(&P);
+    ec_curve_clear(&C);
     return expr_new_symbol(r == 0 ? SYM_True : SYM_False);
 }
 
 static Expr* builtin_ec_add(Expr* res) {
     if (res->data.function.arg_count != 3) return NULL;
     Curve C;
-    if (!read_curve(EC_ADD, res->data.function.args[0], &C)) return NULL;
+    if (!ec_read_curve(EC_ADD, res->data.function.args[0], &C)) return NULL;
     JPt P, Q, R;
-    jpt_init(&P); jpt_init(&Q); jpt_init(&R);
+    ec_jpt_init(&P); ec_jpt_init(&Q); ec_jpt_init(&R);
     Expr* out = NULL;
     if (read_point_msg(EC_ADD, &C, res->data.function.args[1], &P) &&
         read_point_msg(EC_ADD, &C, res->data.function.args[2], &Q)) {
-        if (jpt_inf(&P) || jpt_inf(&Q)) {
-            out = to_affine(EC_ADD, jpt_inf(&P) ? &Q : &P, &C);
+        if (ec_jpt_inf(&P) || ec_jpt_inf(&Q)) {
+            out = to_affine(EC_ADD, ec_jpt_inf(&P) ? &Q : &P, &C);
         } else {
             /* Both affine (Z = 1): the chord / tangent formula takes one
              * inversion and three products, against a Jacobian addition and
@@ -405,8 +386,8 @@ static Expr* builtin_ec_add(Expr* res) {
             }
         }
     }
-    jpt_clear(&P); jpt_clear(&Q); jpt_clear(&R);
-    curve_clear(&C);
+    ec_jpt_clear(&P); ec_jpt_clear(&Q); ec_jpt_clear(&R);
+    ec_curve_clear(&C);
     return out;
 }
 
@@ -414,22 +395,22 @@ static Expr* builtin_ec_multiply(Expr* res) {
     if (res->data.function.arg_count != 3) return NULL;
     mpz_t k;
     mpz_init(k);
-    if (!get_int(res->data.function.args[1], k)) {
-        msg_with(EC_MUL, "int", "The scalar `%s` is not an integer.", res->data.function.args[1]);
+    if (!ec_get_int(res->data.function.args[1], k)) {
+        ec_msg_with(EC_MUL, "int", "The scalar `%s` is not an integer.", res->data.function.args[1]);
         mpz_clear(k);
         return NULL;
     }
     Curve C;
-    if (!read_curve(EC_MUL, res->data.function.args[0], &C)) { mpz_clear(k); return NULL; }
+    if (!ec_read_curve(EC_MUL, res->data.function.args[0], &C)) { mpz_clear(k); return NULL; }
     JPt P, R;
-    jpt_init(&P); jpt_init(&R);
+    ec_jpt_init(&P); ec_jpt_init(&R);
     Expr* out = NULL;
     if (read_point_msg(EC_MUL, &C, res->data.function.args[2], &P)) {
-        multi_mul(&R, &k, &P, 1, &C);
+        ec_multi_mul(&R, &k, &P, 1, &C);
         out = to_affine(EC_MUL, &R, &C);
     }
-    jpt_clear(&P); jpt_clear(&R);
-    curve_clear(&C);
+    ec_jpt_clear(&P); ec_jpt_clear(&R);
+    ec_curve_clear(&C);
     mpz_clear(k);
     return out;
 }
@@ -438,29 +419,29 @@ static Expr* builtin_ec_lincomb(Expr* res) {
     if (res->data.function.arg_count != 3) return NULL;
     const Expr* ke = res->data.function.args[1];
     const Expr* pe = res->data.function.args[2];
-    if (!is_list(ke, 2) || !is_list(pe, 2)) {
+    if (!ec_is_list(ke, 2) || !ec_is_list(pe, 2)) {
         mth_message(EC_LIN, "args", "Expected {k1, k2} and {P, Q}.");
         return NULL;
     }
     mpz_t ks[2];
     mpz_inits(ks[0], ks[1], NULL);
-    if (!get_int(ke->data.function.args[0], ks[0]) || !get_int(ke->data.function.args[1], ks[1])) {
-        msg_with(EC_LIN, "int", "The scalars `%s` are not integers.", ke);
+    if (!ec_get_int(ke->data.function.args[0], ks[0]) || !ec_get_int(ke->data.function.args[1], ks[1])) {
+        ec_msg_with(EC_LIN, "int", "The scalars `%s` are not integers.", ke);
         mpz_clears(ks[0], ks[1], NULL);
         return NULL;
     }
     Curve C;
-    if (!read_curve(EC_LIN, res->data.function.args[0], &C)) { mpz_clears(ks[0], ks[1], NULL); return NULL; }
+    if (!ec_read_curve(EC_LIN, res->data.function.args[0], &C)) { mpz_clears(ks[0], ks[1], NULL); return NULL; }
     JPt Ps[2], R;
-    jpt_init(&Ps[0]); jpt_init(&Ps[1]); jpt_init(&R);
+    ec_jpt_init(&Ps[0]); ec_jpt_init(&Ps[1]); ec_jpt_init(&R);
     Expr* out = NULL;
     if (read_point_msg(EC_LIN, &C, pe->data.function.args[0], &Ps[0]) &&
         read_point_msg(EC_LIN, &C, pe->data.function.args[1], &Ps[1])) {
-        multi_mul(&R, ks, Ps, 2, &C);
+        ec_multi_mul(&R, ks, Ps, 2, &C);
         out = to_affine(EC_LIN, &R, &C);
     }
-    jpt_clear(&Ps[0]); jpt_clear(&Ps[1]); jpt_clear(&R);
-    curve_clear(&C);
+    ec_jpt_clear(&Ps[0]); ec_jpt_clear(&Ps[1]); ec_jpt_clear(&R);
+    ec_curve_clear(&C);
     mpz_clears(ks[0], ks[1], NULL);
     return out;
 }
@@ -471,7 +452,10 @@ static void reg(const char* name, BuiltinFunc f, const char* doc) {
     symtab_set_docstring(name, doc);
 }
 
+void experimental_ec_count_init(void);
+
 void experimental_ec_init(void) {
+    experimental_ec_count_init();
     reg(EC_POINTQ, builtin_ec_pointq,
         "Experimental`EllipticCurve`ECPointQ[{a, b, p}, P] is True when P is {x, y} with "
         "y^2 == x^3 + a x + b mod p, or {} (the point at infinity).");

@@ -314,6 +314,18 @@ size_t      compiled_num_cse(const CompiledProgram* p);
  * effects (pushes into a list) are observable -- must too: under this flag a
  * join of two different types bails instead of widening. */
 #define COMPILE_STRICT_JOIN         0x800u
+/* Module locals declared without a value take the one type their assignments
+ * give them (refusing a read before assignment or a mixed type), instead of
+ * Real initialised to 0.  For the DownValue JIT (jit.c), whose bodies were
+ * written for the interpreter; see compile_locals.c. */
+#define COMPILE_INFER_LOCALS        0x1000u
+/* Refuse any operation that would turn exact Integer inputs into a machine
+ * Real: the interpreter keeps 7/2 a Rational and Sqrt[2] symbolic, so a
+ * compiled 3.5 or 1.414... would be a different answer.  Concretely, a node
+ * whose result is inexact, with an Integer argument and no inexact one, bails
+ * (N excepted), and so does an If / Which / Switch whose branches differ in
+ * numeric type.  For the DownValue JIT (jit.c). */
+#define COMPILE_EXACT_INTS          0x2000u
 
 /* Evaluate with `nargs` boxed argument values (coerced to the declared arg
  * types).  Writes *out.  Returns false if the call could not produce a usable

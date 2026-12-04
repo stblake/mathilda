@@ -45,6 +45,7 @@ struct CompiledFunction {
     uint32_t         runtime_attrs; /* RuntimeAttributes: ATTR_LISTABLE or none */
     unsigned         compile_flags; /* as given to compiled_function_new */
     long             prec_bits;     /* WorkingPrecision (0: machine) */
+    bool             no_fallback;   /* jit.c: decline (NULL) instead of interpreting */
 };
 
 /* ------------------------------------------------------------------ *
@@ -667,6 +668,35 @@ CompiledFunction* compiled_function_new(const Expr* argspec, const Expr* body,
     return cf;
 }
 
+CompiledFunction* compiled_function_new_typed(const char* const* names, const CompileType* types,
+                                              size_t n, const Expr* body, unsigned compile_flags) {
+    if (!body || n == 0) return NULL;
+    CompiledFunction* cf = calloc(1, sizeof *cf);
+    if (!cf) return NULL;
+    cf->arg_names = malloc(n * sizeof(*cf->arg_names));
+    cf->arg_types = malloc(n * sizeof(*cf->arg_types));
+    if (!cf->arg_names || !cf->arg_types) {
+        free(cf->arg_names); free(cf->arg_types); free(cf); return NULL;
+    }
+    Expr* stack[16];
+    Expr** ps = (n <= 16) ? stack : malloc(n * sizeof(Expr*));
+    if (!ps) { free(cf->arg_names); free(cf->arg_types); free(cf); return NULL; }
+    for (size_t i = 0; i < n; i++) {
+        cf->arg_names[i] = names[i];
+        cf->arg_types[i] = types[i];
+        ps[i] = expr_new_symbol(names[i]);
+    }
+    cf->params = expr_new_function(expr_new_symbol(SYM_List), ps, n);
+    if (ps != stack) free(ps);
+    cf->refcount = 1;
+    cf->nargs = n;
+    cf->body = expr_copy((Expr*)body);
+    cf->prog = cf_compile(cf->body, cf->arg_names, cf->arg_types, n, compile_flags, 0);
+    cf->compile_flags = compile_flags;
+    cf->no_fallback = true;
+    return cf;
+}
+
 CompiledFunction* compiled_function_ref(CompiledFunction* cf) {
     if (cf) cf->refcount++;
     return cf;
@@ -720,6 +750,7 @@ bool compiled_function_same(const CompiledFunction* a, const CompiledFunction* b
  * original body and evaluate.  replace_bindings shares the arg nodes by
  * refcount, so eval_and_free just dec-refs them — the caller keeps ownership. */
 static Expr* cf_fallback(const CompiledFunction* cf, Expr* const* args, size_t nargs) {
+    if (cf->no_fallback) return NULL;
     MatchEnv* env = env_new();
     for (size_t i = 0; i < nargs; i++) env_set(env, cf->arg_names[i], args[i]);
     Expr* sub = replace_bindings(cf->body, env);

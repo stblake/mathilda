@@ -13,6 +13,38 @@
 
 int emit_array(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out) {
     (void)e;
+    /* {e1, ..., en}: a rank-1 array built element by element (A_NEW, then one
+     * store per element).  Only one scalar element type (list_literal_elem_type),
+     * and the result is a construction site, so its presentation follows the
+     * producer rule like ConstantArray's.  Iterator specs, Part specs and Module
+     * variable lists are read syntactically by their own heads and never get
+     * here. */
+    if (h == SYM_List && na >= 1) {
+        CompileType et;
+        if (!list_literal_elem_type(c, A, na, &et)) { c->ok = false; return -1; }
+        Slot z; memset(&z, 0, sizeof z);
+        Slot nn; memset(&nn, 0, sizeof nn); nn.i = (long long)na;
+        int rn = alloc_temp(c);
+        ins(c, OP_CONST, (uint32_t)rn, 0, 0, nn);
+        Slot el; memset(&el, 0, sizeof el); el.i = (long long)et;
+        int rout = alloc_arr(c);
+        ins_f(c, OP_A_NEW, 1, (uint32_t)rout, (uint32_t)rn, (uint32_t)rn, el);
+        c->temp_top--;                                   /* rn */
+        for (size_t k = 0; k < na && c->ok; k++) {
+            Val v;
+            if (!emit(c, A[k], &v)) return -1;
+            coerce(c, &v, et);
+            if (!c->ok) return -1;
+            int rk = alloc_temp(c);
+            Slot ks; memset(&ks, 0, sizeof ks); ks.i = (long long)k;
+            ins(c, OP_CONST, (uint32_t)rk, 0, 0, ks);
+            ins(c, a_store_op(et), (uint32_t)rout, (uint32_t)rk, (uint32_t)v.reg, z);
+            c->temp_top--;                               /* rk */
+            free_if_tmp(c, v);
+        }
+        out->reg = rout; out->tmp = true; out->type = CT_ARRAY(et, 1); out->built = true;
+        return c->ok ? 1 : -1;
+    }
     if (strcmp(h, "ConstantArray") == 0 && na == 2) {
         int rank; CompileType elem;
         if (!const_array_shape(c, (const Expr* const*)A, &rank, &elem)) { c->ok = false; return -1; }

@@ -1,4 +1,5 @@
 #include "symtab.h"
+#include "compile/jit.h"
 #include "symsum.h"
 #include "match.h"
 #include "print.h"
@@ -72,6 +73,12 @@ static unsigned int name_hash_full(const char* s) {
     unsigned int h = 5381;
     while (*s) h = ((h << 5) + h) + *s++;
     return h;
+}
+
+uint32_t symtab_rule_gen_next(void) {
+    static uint32_t g = 0;
+    if (++g == 0) g = 1;
+    return g;
 }
 
 static void free_rule_list(Rule* r) {
@@ -1997,6 +2004,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
                 } else {
                     expr_free(dup->replacement);
                     dup->replacement = expr_copy(replacement);
+                    dup->gen = symtab_rule_gen_next();
                     dup->has_return = -1;   /* computed on first use (rule_result) */
                     dup->ov_tmpl = -1;
                     dup->delayed = delayed;
@@ -2018,6 +2026,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
             // Replace replacement in place; sort key is unchanged.
             expr_free(curr->replacement);
             curr->replacement = expr_copy(replacement);
+            curr->gen = symtab_rule_gen_next();
             curr->has_return = -1;   /* computed on first use (rule_result) */
             curr->ov_tmpl = -1;
             curr->delayed = delayed;
@@ -2041,8 +2050,10 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
             expr_free(curr->pattern);
             curr->pattern = canon;          /* same alpha_hash: keep it */
             curr->all_blanks = 0;
+            curr->jit_shape = 0;
             expr_free(curr->replacement);
             curr->replacement = expr_copy(replacement);
+            curr->gen = symtab_rule_gen_next();
             curr->has_return = -1;   /* computed on first use (rule_result) */
             curr->ov_tmpl = -1;
             curr->delayed = delayed;
@@ -2068,6 +2079,8 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     new_rule->literal = literal ? 1 : 0;
     new_rule->nonlinear = pattern_is_nonlinear(canon) ? 1 : 0;
     new_rule->all_blanks = 0;
+    new_rule->jit_shape = 0;
+    new_rule->gen = symtab_rule_gen_next();
     rule_set_slot_keys(new_rule, canon);
     {
         const Expr* op = strip_pattern_wrappers(canon);
@@ -2913,6 +2926,11 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
         if (rule->all_blanks == 1 && rule->dispatch_arity == input_arity &&
             !(def->attributes & (ATTR_FLAT | ATTR_ORDERLESS | ATTR_ONEIDENTITY)) &&
             rule->pattern->data.function.head->data.symbol.name == def->symbol_name) {
+            /* Machine-typed arguments: the compiled body (src/compile/jit.c),
+             * which declines (NULL) whenever it could not give this rule's
+             * answer. */
+            Expr* jr = jit_try_rule(def, rule, expr);
+            if (jr) { env_free(env); if (ds) ds->hits++; return jr; }
             /* f[x_, y_] := ...: bind the arguments directly (the matcher
              * would bind exactly these, and cannot fail). */
             for (int32_t i = 0; i < input_arity; i++)
@@ -2920,6 +2938,14 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
                         expr->data.function.args[i]);
             result = replace_bindings_stored(rule->replacement, env);
         } else {
+            /* f[s_, {i_, j_}] := ...: the JIT compiles these too, and itself
+             * checks that the call matches (a list of exactly that length). */
+            if (rule->jit_shape == 0) rule->jit_shape = jit_rule_shape(rule, def) ? 1 : 2;
+            if (rule->jit_shape == 1 && rule->dispatch_arity == input_arity &&
+                !(def->attributes & (ATTR_FLAT | ATTR_ORDERLESS | ATTR_ONEIDENTITY))) {
+                Expr* jr = jit_try_rule(def, rule, expr);
+                if (jr) { env_free(env); if (ds) ds->hits++; return jr; }
+            }
             /* Phase 1 stays inline (identical to the pre-feature fast path);
              * only a failed match falls through to Flat-head leftover
              * matching (Phase 2). */

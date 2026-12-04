@@ -71,6 +71,16 @@ typedef struct Rule {
      * binds argument by argument without the matcher; 2 when it is not; 0
      * until first needed. */
     uint8_t all_blanks;
+    /* 1 when the pattern is h[...] with every argument x_ or a flat list
+     * {x1_, ..., xk_} of distinct names (what the DownValue JIT, jit.c, can
+     * compile beyond all_blanks); 2 when not; 0 until first needed. */
+    uint8_t jit_shape;
+    /* Identity of this rule's current definition for caches keyed on it (the
+     * DownValue JIT, src/compile/jit.c): a fresh value from a global counter
+     * when the rule is made and whenever its right-hand side or pattern is
+     * replaced in place, so a cache entry for a freed rule whose address is
+     * reused, or for an edited one, never matches. */
+    uint32_t gen;
     /* §3.5 per-argument shape keys, a wider sieve than first_arg_head_canon:
      * one RuleSlotKey per leading fixed-length argument slot of the pattern
      * (up to RULE_SLOT_KEYS; all slots when the head is Orderless, which then
@@ -102,6 +112,9 @@ typedef struct Rule {
     } slot_keys[RULE_SLOT_KEYS];
     struct Rule* next;
 } Rule;
+
+/* The next Rule.gen (never 0). */
+uint32_t symtab_rule_gen_next(void);
 
 // Typedef for built-in C functions evaluating expressions
 typedef Expr* (*BuiltinFunc)(Expr* res);

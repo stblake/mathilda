@@ -41,6 +41,14 @@ CompiledFunction* compiled_function_new(const Expr* argspec, const Expr* body,
                                         uint32_t runtime_attrs, unsigned compile_flags,
                                         long prec_bits);
 
+/* For the DownValue JIT (jit.c): parameters given as interned names and
+ * types, and NO interpreter fallback -- when the program cannot answer (it did
+ * not compile, an argument does not box, the run declines),
+ * compiled_function_apply returns NULL instead of evaluating the body, so the
+ * caller's own path runs.  `body` is borrowed. */
+CompiledFunction* compiled_function_new_typed(const char* const* names, const CompileType* types,
+                                              size_t n, const Expr* body, unsigned compile_flags);
+
 CompiledFunction* compiled_function_ref(CompiledFunction* cf);
 void              compiled_function_free(CompiledFunction* cf);
 

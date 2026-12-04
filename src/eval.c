@@ -3569,6 +3569,9 @@ static Expr* evaluate_step_core(Expr* e, bool* changed);
  * measurable share of a small exact product's cost.  Returns NULL (take the
  * general path) for anything else, while tracing, and for a symbol whose
  * definition is not yet cached on the node. */
+/* For callers outside this file (the DownValue JIT): is Trace recording? */
+bool eval_trace_active(void) { return TRACE_ACTIVE(); }
+
 static inline Expr* eval_valueless_symbol(Expr* s) {
     if (s->type != EXPR_SYMBOL || TRACE_ACTIVE()) return NULL;
     SymbolDef* d = s->data.symbol.def;
