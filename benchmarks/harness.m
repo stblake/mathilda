@@ -126,7 +126,9 @@ require[head_String] :=
 
 require[heads_List] := Scan[require, heads];
 
-haveQ[head_String] := Names[head] =!= {};
+(* Names[head] alone is not a test: parsing a statement interns every symbol in
+   it, so an absent head is already in Names[] when this runs.  Ask System`. *)
+haveQ[head_String] := Names["System`" <> head] =!= {};
 
 (* Run a case only if the head exists; otherwise emit SKIP so the runner can
    tell "absent" apart from "silently never measured".  This is the difference

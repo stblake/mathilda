@@ -243,7 +243,7 @@ static int choose_A(QS* Q, FiCtx* c, uint64_t* used, size_t* nused) {
             int guard = 0;
             do {
                 idx = a + (uint32_t)(fi_rand(c) % (b - a));
-                ok = 1;
+                ok = Q->sqrtkn[idx] != 0;      /* q | k: see below */
                 for (int j = 0; j < l; j++) if (Q->qidx[j] == idx) ok = 0;
             } while (!ok && ++guard < 64);
             Q->qidx[l] = idx;
@@ -254,6 +254,10 @@ static int choose_A(QS* Q, FiCtx* c, uint64_t* used, size_t* nused) {
         if (rest < lo_bits || rest > hi_bits) continue;
         uint32_t li = fb_index_at_least(Q, lo_i, hi_i, pow(2.0, rest));
         if (li > hi_i) li = hi_i;
+        /* A prime of the multiplier k has sqrt(kN) == 0 mod q, so B_l = 0 and
+         * flipping its sign repeats a polynomial: every relation it gives
+         * arrives twice.  Never put such a q in A. */
+        if (!Q->sqrtkn[li]) ok = 0;
         for (int j = 0; j < s - 1; j++) if (Q->qidx[j] == li) ok = 0;
         if (!ok) continue;
         Q->qidx[s - 1] = li;

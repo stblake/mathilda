@@ -765,6 +765,45 @@ static void test_rbd_language(void) {
     }
 }
 
+/* ---- QS relation hygiene (v0.6990).  A multiplier prime q | k picked into
+ * A makes B_q = 0, so two Gray-code polynomials coincide and their
+ * relations arrive twice; each duplicate pair is a weight-2 dependency with
+ * X == Y, and the dense solver returns those first on every re-solve.  These
+ * two 79/80-bit semiprimes sieved for 11-40 s under Automatic. ---- */
+static void test_qs_degenerate(void) {
+    check("TimeConstrained[FactorInteger[583274824302103016473349], 2]",
+          "{{611925372607, 1}, {953179669307, 1}}");
+    check("TimeConstrained[FactorInteger[1164990049547094060070709], 2]",
+          "{{1062975769547, 1}, {1095970466047, 1}}");
+    /* The store keeps one copy of a relation, whatever its sign mod n. */
+    {
+        mpz_t n, X, nX;
+        mpz_init_set_ui(n, 1000003u * 999983u);
+        mpz_init_set_ui(X, 12345);
+        mpz_init(nX);
+        mpz_sub(nX, n, X);
+        static const uint32_t fb[3] = { 0, 2, 3 };
+        uint32_t col[1] = { 1 }, ex[1] = { 2 };
+        FiRels* R = fi_rels_new(fb, 3);
+        fi_rels_add(R, X, col, ex, 1, 1, n);
+        fi_rels_add(R, X, col, ex, 1, 1, n);
+        fi_rels_add(R, nX, col, ex, 1, 1, n);
+        if (fi_rels_count(R) != 1) {
+            printf("FAIL: duplicate relations kept: %zu\n", fi_rels_count(R));
+            failures++;
+        }
+        fi_rels_free(R);
+        mpz_clears(n, X, nX, NULL);
+    }
+    /* A seeded sweep over the 64..110-bit balanced band: every case splits
+     * well inside its budget. */
+    check("SeedRandom[61204]; Count[Table[With[{b = RandomInteger[{32, 55}]}, "
+          "With[{n = RandomPrime[{2^(b-1), 2^b}] RandomPrime[{2^(b-1), 2^b}]}, "
+          "With[{f = TimeConstrained[FactorInteger[n], 0.5, $Aborted]}, "
+          "f =!= $Aborted && Length[f] >= 2 && Times @@ (#[[1]]^#[[2]] & /@ f) == n]]], {300}], False]",
+          "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -783,6 +822,7 @@ int main(void) {
     test_rbd_core();
     test_rbd_modacc();
     test_rbd_language();
+    test_qs_degenerate();
     if (failures) {
         printf("%d FactorInteger test(s) FAILED\n", failures);
         return 1;

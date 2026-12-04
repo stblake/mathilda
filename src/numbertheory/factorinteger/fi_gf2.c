@@ -71,6 +71,8 @@ struct FiRels {
     uint32_t* ex;            /* scratch: exponent per column */
     unsigned char* colseen;  /* column ever odd in a full relation */
     size_t    nactive;       /* number of such columns */
+    uint64_t* seen;          /* open-addressed set of relation keys (0 = empty) */
+    size_t    nseen, capseen;
 };
 
 static uint32_t pool_push(FiRels* R, const uint32_t* col, const uint32_t* exps, size_t cnt) {
@@ -110,11 +112,51 @@ void fi_rels_free(FiRels* R) {
     for (size_t i = 0; i < R->nedge; i++) mpz_clear(R->edge[i].X);
     free(R->rel); free(R->pcol); free(R->pexp); free(R->edge);
     free(R->vkey); free(R->vval); free(R->vprime); free(R->uf);
-    free(R->ex); free(R->colseen);
+    free(R->ex); free(R->colseen); free(R->seen);
     free(R);
 }
 
 size_t fi_rels_count(const FiRels* R) { return R->nrel + R->pending; }
+
+/* Is X new?  Records it if so.  Relations X and -X (mod n) are the same
+ * relation: two copies form a dependency of weight two whose X == +-Y, a
+ * trivial gcd.  The dense solver returns the sparsest dependencies first, so
+ * a handful of duplicates fill all 64 slots and every re-solve finds the same
+ * useless ones (a 79-bit semiprime sieved for 40 s that way, v0.6990).  The
+ * key is a 64-bit hash of min(X, n - X); a collision only drops a relation. */
+static int rel_is_new(FiRels* R, const mpz_t X, const mpz_t n) {
+    mpz_t r, s;
+    mpz_inits(r, s, NULL);
+    mpz_mod(r, X, n);
+    mpz_sub(s, n, r);
+    const mpz_t* m = mpz_cmp(s, r) < 0 ? &s : &r;
+    uint64_t key = UINT64_C(0x9E3779B97F4A7C15) * (mth_mpz_get_u64(*m) ^ (uint64_t)mpz_sizeinbase(*m, 2));
+    mpz_tdiv_q_2exp(s, *m, 64);
+    key ^= mth_mpz_get_u64(s) * UINT64_C(0xC2B2AE3D27D4EB4F);
+    mpz_clears(r, s, NULL);
+    if (!key) key = 1;
+    if (2 * (R->nseen + 1) > R->capseen) {
+        size_t oc = R->capseen;
+        uint64_t* old = R->seen;
+        R->capseen = oc ? 2 * oc : 4096;
+        R->seen = calloc(R->capseen, sizeof(uint64_t));
+        for (size_t i = 0; i < oc; i++) {
+            if (!old[i]) continue;
+            size_t h = (size_t)(old[i] >> 17) & (R->capseen - 1);
+            while (R->seen[h]) h = (h + 1) & (R->capseen - 1);
+            R->seen[h] = old[i];
+        }
+        free(old);
+    }
+    size_t h = (size_t)(key >> 17) & (R->capseen - 1);
+    while (R->seen[h]) {
+        if (R->seen[h] == key) return 0;
+        h = (h + 1) & (R->capseen - 1);
+    }
+    R->seen[h] = key;
+    R->nseen++;
+    return 1;
+}
 size_t fi_rels_active(const FiRels* R) { return R->nactive; }
 size_t fi_rels_partials(const FiRels* R) { return R->nedge; }
 
@@ -179,7 +221,7 @@ static uint32_t uf_find(uint32_t* uf, uint32_t x) {
  * (fulls plus cycles) grew. */
 int fi_rels_add2(FiRels* R, const mpz_t X, const uint32_t* col, const uint32_t* exps,
                  size_t cnt, uint64_t L1, uint64_t L2, const mpz_t n) {
-    (void)n;
+    if (!rel_is_new(R, X, n)) return 0;
     if (L1 > L2) { uint64_t t = L1; L1 = L2; L2 = t; }
     if (L2 <= 1 || L1 == L2) {
         /* Smooth, or the cofactor was a square L^2: a full relation. */
