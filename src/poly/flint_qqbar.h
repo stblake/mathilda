@@ -201,6 +201,15 @@ int   flint_qqbar_alg_mat_solve(Expr* const* A, int r, int c, Expr* const* B, in
 Expr* flint_qqbar_alg_mat_rref(Expr* const* flat, int r, int c);
 /* Determinant of an n x n matrix. */
 Expr* flint_qqbar_alg_mat_det(Expr* const* flat, int n);
+/* Run a caller-supplied kernel over the field of `count` entries: the entries
+ * are mapped into K, fn(ctx, nf, M, out) is called with nf an `nf_struct*`, M
+ * the `nf_elem_struct` array of the entries and out an initialised
+ * `nf_elem_struct*` (zero), and out is rendered.  fn returns 0 to abort (NULL).
+ * Declines (NULL) exactly as the functions above do.  Lets a module run any
+ * exact algorithm (Permanent's Glynn/Ryser/memo kernels) in native nf_elem
+ * arithmetic without depending on this file's internals. */
+typedef int (*FlintAlgKernel)(void* ctx, const void* nf, void* M, void* out);
+Expr* flint_qqbar_alg_apply(Expr* const* flat, long count, FlintAlgKernel fn, void* ctx);
 /* Inverse of an n x n matrix; NULL with *singular = 1 for a singular one. */
 Expr* flint_qqbar_alg_mat_inverse(Expr* const* flat, int n, int* singular);
 

@@ -379,6 +379,8 @@ static const NdRedSpec ND_REDS[] = {
      * Integer for a real matrix (int_result).  Norm accepts rank 1 or 2 (rank 0). */
     { "Tr",                ndla_tr,         false, 2, false, 0, false },
     { "Det",               ndla_det,        false, 2, false, 0, false },
+    /* Permanent: the same machine kernel as the interpreter (permanent.c). */
+    { "Permanent",         ndla_permanent,  false, 2, false, 0, false },
     { "Norm",              ndla_norm,       false, 0, false, 0, false },
     { "MatrixRank",        ndla_matrixrank, false, 2, true , 0, false },
     /* Signature[v]: the sign of v's sorting permutation, an Integer for an int

@@ -388,7 +388,7 @@ static const char* const GATE_DENSE[] = {
     "MeanDeviation", "MedianDeviation", "InterquartileRange", "Quartiles",
     "Covariance", "Correlation", "Commonest", "Tr", "Norm",
     /* linear algebra with a dense answer */
-    "Det", "Inverse", "LinearSolve", "Eigenvalues", "Eigenvectors",
+    "Det", "Permanent", "Inverse", "LinearSolve", "Eigenvalues", "Eigenvectors",
     "Eigensystem", "MatrixRank", "NullSpace", "RowReduce", "LUDecomposition",
     "QRDecomposition", "SingularValueDecomposition", "SingularValueList",
     "CholeskyDecomposition", "SchurDecomposition", "JordanDecomposition",

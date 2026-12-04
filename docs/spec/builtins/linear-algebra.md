@@ -752,6 +752,58 @@ In[3]:= Det[{{a, b, c}, {d, e, f}, {g, h, i}}]
 Out[3]= -c e g + b f g + c d h - a f h - b d i + a e i
 ```
 
+## Permanent
+Gives the permanent of a square matrix:
+`perm(m) = Sum over sigma in S_n of Prod_i m[[i, sigma(i)]]`, the determinant without the signs.
+- `Permanent[m]`
+- `Permanent[m, Modulus -> n]`: the permanent modulo `n`.
+- `Permanent[m, Method -> meth]`: `"MemoizedExpansion"`, `"MixedCoefficient"`, `"Glynn"`, `"Ryser"`, or `Automatic` (the default).
+  `Options[Permanent]` is `{Method -> Automatic, Modulus -> 0}`.
+
+**Features** (v0.6988, `src/linalg/permanent.c`):
+- `Protected`. `Permanent::matsq` for anything that is not a non-empty square matrix, `Permanent::argx` for a wrong argument count, `Permanent::bdmtd` for an unknown `Method`, `Permanent::modp` for a bad `Modulus`, and `Permanent::optx` for an unknown option.
+- **The four methods.** Each is written once, against a small ring interface, and runs in every arithmetic family below.
+  - `"MemoizedExpansion"` expands along the rows and memoises each partial permanent by the set of columns already used. A zero entry prunes its whole subtree, so a dense matrix costs n·2ⁿ and a sparse one only its reachable column sets. Column sets are multiword bitsets, so there is no size cap: a tridiagonal 80×80 is instant.
+  - `"MixedCoefficient"` computes the coefficient of x₁⋯xₙ in Πᵢ(Σⱼ mᵢⱼ xⱼ), multiplying in one factor at a time and dropping every monomial with a repeated variable. This is a layered DP over column sets.
+  - `"Ryser"` is Ryser's inclusion–exclusion formula, walked in Gray-code order, so each step updates the n row sums by one column: O(n·2ⁿ).
+  - `"Glynn"` is Glynn's formula over sign vectors δ ∈ {±1}ⁿ⁻¹, also in Gray-code order: O(n·2ⁿ⁻¹). It divides by 2ⁿ⁻¹, so it runs as Ryser modulo an even `n`.
+- **The Automatic cascade.**
+  - Symbolic matrices and n ≤ 3 use MemoizedExpansion, which needs no subtraction, so there is no cancellation.
+  - Other matrices use MemoizedExpansion when its estimated cost is lower than Glynn's n·2ⁿ⁻¹. The estimate is the reachable column sets after r rows, at most min(C(n, r), Πᵢ₌₁ʳ nnzᵢ) with the sparsest rows taken first. Otherwise they use Glynn (Ryser modulo an even `n`).
+  - The Gray-code methods enumerate 2ⁿ subsets, so above n = 62 they defer to MemoizedExpansion.
+- **Arithmetic families.**
+  - *Machine real:* hand-specialised `double` Gray-code kernels. The plain List, packed List, visible `NDArray` and `Compile[]` (`ND_REDS`, `CompileDiagnostics` reports `Compiled -> True`) all run the one function, so they agree bit for bit. A result outside the normal double range is recomputed as a 53-bit MPFR value, never `inf`: `Permanent[1. {{10^200, 1}, {1, 10^200}}]` is `1.*^400`.
+  - *Machine complex*, and *MPFR real/complex:* MPFR runs at the input precision plus guard bits (n + 16 for the subtractive methods) and rounds the result back. `Permanent[N[HilbertMatrix[10], 40]]` is `0.001258656995104424682846147525760662111784` with every method.
+  - *Exact integer/rational:* each row is scaled to integers. Glynn and Ryser then run modulo word primes below 2⁵⁰ and the results are combined by CRT. The number of primes is fixed by |perm| ≤ Πᵢ Σⱼ |mᵢⱼ|. The memo methods run once in GMP integers. The result is divided by the row scalings at the end.
+  - *`Modulus -> p`:* the method runs in Z/p for p < 2⁵⁰, with rational entries reduced when their denominators are invertible. A larger modulus, or entries Z/p cannot hold, takes the exact permanent and reduces it (`Mod`, or `PolynomialMod` for symbolic entries).
+  - *Algebraic entries* (roots of unity, radicals, `I`, `Root` objects): exact `nf_elem` arithmetic in the number field their atoms generate, via `flint_qqbar_alg_apply`. The permanent of the 13×13 unit Fourier matrix, a sum of 13! terms, takes 0.05 s.
+  - *Symbolic:* `Expr` arithmetic, keeping products expanded as they form. The memo methods share subresults, so a nested value would expand to exponentially many terms at the end. The answer is the expanded polynomial, unless an entry has a sum in a denominator. `SparseArray` input is read as `Normal[s]`.
+- **Parallel and bit-stable.** The Gray-code walks are cut into 64 fixed blocks. Each block starts from `gray(k)` computed directly, the blocks run on worker threads (`mp_parallel_for`) for the machine, Z/p and MPFR families, and the partial sums are added in block order. The answer is therefore the same bits whatever the thread count. Products are formed as four interleaved chains for instruction-level parallelism. Z/p multiplication estimates the quotient in doubles (`mp_mulmod`), with no hardware division.
+- Every kernel polls the `TimeConstrained` / interrupt deadline and unwinds with everything freed.
+
+```mathematica
+In[1]:= Permanent[{{a, b}, {c, d}}]
+Out[1]= b c + a d
+
+In[2]:= Permanent[{{7, 3, 1}, {9, 51, 11}, {1, 38, 0}}]
+Out[2]= 3352
+
+In[3]:= Permanent[HilbertMatrix[5]]
+Out[3]= 32104903/470400000
+
+In[4]:= Permanent[N[HilbertMatrix[5], 40]]
+Out[4]= 0.06825021896258503401360544217687074829932
+
+In[5]:= Table[Permanent[ConstantArray[1, {n, n}] - IdentityMatrix[n]], {n, 10}]   (* derangements *)
+Out[5]= {0, 1, 2, 9, 44, 265, 1854, 14833, 133496, 1334961}
+
+In[6]:= m = RandomInteger[46, {18, 18}]; Permanent[m, Modulus -> 47] === Mod[Permanent[m], 47]
+Out[6]= True
+
+In[7]:= Table[RootReduce[Permanent[Table[Exp[2 Pi I (j - 1) (k - 1)/n], {j, n}, {k, n}]]], {n, 3, 11, 2}]
+Out[7]= {-3, -5, -105, 81, 6765}
+```
+
 ## Cross
 Gives the vector cross product of its arguments.
 - `Cross[v1, v2, ...]`

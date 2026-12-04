@@ -117,6 +117,7 @@ bool nd_machine_rcond(const Expr* m, char norm, double* rcond);
 bool linalg_fast_refused(void);
 
 Expr* ndla_det(Expr* res);          /* Det[m]                         */
+Expr* ndla_permanent(Expr* res);    /* Permanent[m] (permanent.c)     */
 Expr* ndla_inverse(Expr* res);      /* Inverse[m]                     */
 Expr* ndla_linearsolve(Expr* res);  /* LinearSolve[m, b]              */
 Expr* ndla_matrixrank(Expr* res);   /* MatrixRank[m]                  */

@@ -10,6 +10,7 @@
  * src/linalg/ (dot.c, det.c, cross.c, ...). */
 Expr* builtin_dot(Expr* res);
 Expr* builtin_det(Expr* res);
+Expr* builtin_permanent(Expr* res);          /* permanent.c */
 Expr* builtin_cross(Expr* res);
 Expr* builtin_rotationmatrix(Expr* res);
 void  rotationmatrix_init(void);   /* RotationMatrix: registration + docstring */

@@ -931,7 +931,7 @@ static void pack_mark_aware_heads(void) {
          * is a matrix of Rationals, neither of which a float64 kernel can
          * express, so an integer buffer still materialises and takes the exact
          * path. That split is the whole reason the two flags are separate. */
-        "Det", "Inverse", "PseudoInverse", "LinearSolve", "LeastSquares",
+        "Det", "Permanent", "Inverse", "PseudoInverse", "LinearSolve", "LeastSquares",
         "RowReduce", "NullSpace", "MatrixRank", "MatrixPower",
         "MatrixExp", "MatrixLog", "MatrixFunction",
         "LUDecomposition", "LUBackSubstitution", "QRDecomposition", "SingularValueDecomposition",

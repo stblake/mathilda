@@ -26,6 +26,15 @@ void linalg_init(void) {
         Expr* o = expr_new_function(expr_new_symbol(SYM_Rule), r, 2);
         symtab_set_options("Det", expr_new_function(expr_new_symbol(SYM_List), &o, 1));
     }
+    symtab_add_builtin("Permanent", builtin_permanent);
+    symtab_get_def("Permanent")->attributes |= ATTR_PROTECTED;
+    {
+        Expr* m[2] = { expr_new_symbol(SYM_Method), expr_new_symbol(SYM_Automatic) };
+        Expr* q[2] = { expr_new_symbol(SYM_Modulus), expr_new_integer(0) };
+        Expr* o[2] = { expr_new_function(expr_new_symbol(SYM_Rule), m, 2),
+                       expr_new_function(expr_new_symbol(SYM_Rule), q, 2) };
+        symtab_set_options("Permanent", expr_new_function(expr_new_symbol(SYM_List), o, 2));
+    }
     symtab_add_builtin("Cross", builtin_cross);
     symtab_get_def("Cross")->attributes |= ATTR_PROTECTED;
     rotationmatrix_init();

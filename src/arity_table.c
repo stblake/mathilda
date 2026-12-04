@@ -252,6 +252,7 @@ static const ArityRow ARITY_ROWS[] = {
 
     /* ---- linear algebra ---- */
     { "Det",              1, 1, OPT_NOCHECK },
+    { "Permanent",        1, 1, 1 },
     { "Norm",             1, 2, NOOPT },
     { "Tr",               1, 3, NOOPT },
     { "Eigensystem",      1, 2, 1 },

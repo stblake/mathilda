@@ -3564,6 +3564,19 @@ Expr* flint_qqbar_alg_mat_det(Expr* const* flat, int n) {
     return out;
 }
 
+Expr* flint_qqbar_alg_apply(Expr* const* flat, long count, FlintAlgKernel fn, void* ctx) {
+    if (!flat || count <= 0 || !fn) return NULL;
+    AlgF F; memset(&F, 0, sizeof(F));
+    nf_elem_struct* M = NULL;
+    if (!algf_load(&F, flat, count, &M)) { algf_clear(&F); return NULL; }
+    nf_elem_t out; nf_elem_init(out, F.nf); nf_elem_zero(out, F.nf);
+    Expr* res = fn(ctx, F.nf, M, out) ? algf_render(&F, out) : NULL;
+    nf_elem_clear(out, F.nf);
+    algf_vec_free(&F, M, count);
+    algf_clear(&F);
+    return res;
+}
+
 Expr* flint_qqbar_alg_mat_inverse(Expr* const* flat, int n, int* singular) {
     if (singular) *singular = 0;
     if (!flat || n <= 0) return NULL;
@@ -3653,6 +3666,7 @@ int   flint_qqbar_alg_mat_solve(Expr* const* A, int r, int c, Expr* const* B, in
 Expr* flint_qqbar_alg_mat_rref(Expr* const* f, int r, int c) { (void)f; (void)r; (void)c; return NULL; }
 Expr* flint_qqbar_alg_mat_det(Expr* const* f, int n) { (void)f; (void)n; return NULL; }
 Expr* flint_qqbar_alg_mat_inverse(Expr* const* f, int n, int* s) { (void)f; (void)n; if (s) *s = 0; return NULL; }
+Expr* flint_qqbar_alg_apply(Expr* const* f, long c, FlintAlgKernel fn, void* x) { (void)f; (void)c; (void)fn; (void)x; return NULL; }
 struct FlintAlgField { int unused; };
 FlintAlgField* flint_qqbar_alg_field_new(Expr* const* e, size_t n) { (void)e; (void)n; return NULL; }
 int   flint_qqbar_alg_field_is_zero(FlintAlgField* A, const Expr* e) { (void)A; (void)e; return -1; }

@@ -854,6 +854,7 @@ set(COMMON_SRC
     ../src/linalg/dot_mpfr.c
     ../src/linalg/mp_parallel.c
     ../src/linalg/det.c
+    ../src/linalg/permanent.c
     ../src/linalg/linalg_mod.c
     ../src/linalg/flint_mat_bridge.c
     ../src/linalg/cross.c
@@ -2887,6 +2888,12 @@ target_include_directories(matfunc_tests PRIVATE ../src)
 
 add_executable(linalg_tests test_linalg.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(linalg_tests PRIVATE ../src)
+
+add_executable(permanent_tests test_permanent.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(permanent_tests PRIVATE ../src)
+if(USE_ECM)
+    add_dependencies(permanent_tests build_ecm)
+endif()
 
 add_executable(hilbertmatrix_tests test_hilbertmatrix.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(hilbertmatrix_tests PRIVATE ../src)

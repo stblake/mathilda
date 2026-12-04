@@ -2828,3 +2828,13 @@ work and is not the Insert/Delete fix (the package uses neither head). Not yet b
 - [ ] Parity agent (worktree .claude/worktrees/agent-ab7cbff3263473d82) was mid-run at session close: k-family, cbrt third-kind speed, slow declines of (2+x)/((1+x+x^2)(2+x^3)^(1/3)) and (1-x^3)^(1/3)/(2+x). DONE: gg_parity.patch final (bench 265 verified 874->918, wrong 0, timeouts 32->10; k-family + cbrt third-kind close). Dry-run applies cleanly on main over the Simplify changes; merge, rerun ctest + bench 265, add CHANGELOG_SNIPPET.md
 - [ ] 112 GG answers UNVERIFIED (PZQ undecided) in benchmark 265 -- PZQ gaps to fix
 - [ ] Simplify of the G-s7-cbrt-symmetric-001 derivative takes 19.5 s in simp_simp_trig_rational (no trig present: Sqrt[3] as generator)
+
+## Permanent (2026-12-04, v0.6988)
+- [x] `src/linalg/permanent.c`: four methods (MemoizedExpansion, MixedCoefficient, Ryser, Glynn) on one ring interface; Automatic cost-model cascade
+- [x] Families: machine real (specialised, shared by List/packed/NDArray/Compile), machine complex, MPFR, exact (CRT / GMP), Z/p, number field (flint_qqbar_alg_apply), symbolic (expanded as formed)
+- [x] Registration: SYM_Permanent, attr, arity (options checked), Options, docstring, AWARE, ND_REDS, SparseArray GATE_DENSE
+- [x] tests/test_permanent.c (definition oracle, all families x methods, moduli, surfaces, messages, timeouts, ledger leaks) -- passes
+- [x] Docs: linear-algebra.md § Permanent, changelog 2026-11-30
+- [ ] Benchmark vs FriCAS / AXIOM / numpy+scipy+sympy / Maxima / PARI (benchmarks/270-permanent), then tune
+
+**Review.** All reference examples reproduce. The 40-digit Hilbert 10x10 takes 0.4-0.8 ms per method (reference 12-139 ms); the 18x18 matrix mod 47 takes 22 ms (reference 3.2 s). Two fixes found by the suite: the memo methods' shared subresults blew up when expanded only at the end (now expanded as formed), and an expr_to_mpz-on-initialised-mpz leak.

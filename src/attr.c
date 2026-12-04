@@ -189,6 +189,7 @@ static SymbolAttr builtin_attrs[] = {
     {"Dot", ATTR_FLAT | ATTR_ONEIDENTITY | ATTR_PROTECTED},
     {"NonCommutativeMultiply", ATTR_FLAT | ATTR_ONEIDENTITY | ATTR_PROTECTED},
     {"Det", ATTR_PROTECTED},
+    {"Permanent", ATTR_PROTECTED},
     {"Cross", ATTR_PROTECTED},
     {"Norm", ATTR_PROTECTED},
     {"Sequence", ATTR_PROTECTED},

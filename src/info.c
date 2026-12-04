@@ -1704,6 +1704,21 @@ void info_init(void) {
         "inputs dispatch to LAPACK LU (dgetrf / zgetrf) and accumulate the\n"
         "pivot-signed product of diagonal entries; arbitrary-precision MPFR\n"
         "inputs run a Doolittle LU at the input precision.");
+    symtab_set_docstring("Permanent",
+        "Permanent[m]\n"
+        "\tgives the permanent of the square matrix m: the sum over all permutations\n"
+        "\tsigma of Product[m[[i, sigma[i]]], {i, n}].\n"
+        "Permanent[m, Modulus -> n]\n"
+        "\tcomputes the permanent modulo n.\n"
+        "Method -> \"MemoizedExpansion\" (row expansion memoised on the used column\n"
+        "set; zero entries prune), \"MixedCoefficient\" (coefficient of x1...xn in\n"
+        "Prod_i Sum_j m[[i,j]] xj, a layered DP), \"Ryser\" (Gray-code inclusion-\n"
+        "exclusion, O(n 2^n)) or \"Glynn\" (Gray-code sign vectors, O(n 2^(n-1))).\n"
+        "Automatic uses MemoizedExpansion for symbolic, small or sparse matrices and\n"
+        "Glynn otherwise (Ryser modulo an even n). Exact matrices are computed\n"
+        "multi-modularly (50-bit primes + CRT); machine matrices in doubles (an\n"
+        "overflow gives an MPFR result); MPFR matrices at their own precision;\n"
+        "symbolic matrices give the expanded polynomial.");
     symtab_set_docstring("Cross",
         "Cross[a, b]\n"
         "\tgives the vector cross product of two length-3 vectors.\n"
