@@ -17,6 +17,8 @@ Method -> "Bertrand"; gated Automatic stage before Trager; even degree via a rat
 - [ ] 12 Bertrand timeouts on benchmark 269 (mostly Q(theta) models of GeneralisedGoursat's genus-1 corpus)
 - [x] v0.6984: nested radicals under Method -> "Bertrand" through Trager's Unnest.m pre-pass (btUnnested); B9 nested family (15 cases); tests
 - [x] v0.6985: Bertrand first at the cascade's nested-radical stage "16a" (gate CascadeGateQ["BertrandNested"]). Profiled: the 5-12 s on B9 was NOT Trager -- it is DerivativeDivides / Linearity, the 3 s ParallelMixedTower probe, and ParallelMixedSpecial after a certificate; so the gain is small (DDI: 72 gated, 4 answers, 1 cert, declines 0.15 s total)
+- [x] v0.6987: after a Trager/Bronstein budget expiry, ParallelMixedTower gets a 3 s probe, then the resumed method, then ParallelMixedTower in full (DDI: +3 answers, 0 lost, -77 s)
+- [ ] Follow-up: multmeth-m2-inst now returns Trager's 5171-leaf answer instead of ParallelMixedTower's 348 leaves (7 s instead of 29 s)
 - [ ] The ParallelMixedTower probe at "16a" (3 CPU s) runs past its budget (4.2 s on nested_9-ii outside the cascade; 24-144 s under a bare CPUTimeConstrained) -- the dominant cost of slow nested integrals that reach the stage
 - [ ] Pre-existing, not from this work: integrate_symmetry_tests leaks 8 bytes on Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}] (fails identically at HEAD's integrate.c)
 

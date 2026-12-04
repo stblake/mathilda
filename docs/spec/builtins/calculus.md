@@ -5425,6 +5425,14 @@ only schedules the method; it never abandons it:
   the G&R table). Its elementary answer, or its certificate, is then the result.
 - The resumed run happens only at the outermost `Integrate`. A speculative nested
   integration declines promptly, as before.
+- After an expiry, ParallelMixedTower gets only 3 CPU seconds at its own stage
+  (v0.6987). The method is then resumed, and ParallelMixedTower runs in full only if
+  the resumed method also declines. Before, the full ParallelMixedTower run (about 45 s
+  when it fails) came first and could use up the caller's time: on the 803-integral DDI
+  corpus under a 60 s limit, `danger-d1-v-p`/`-m` (Trager answers in about 23 s) and
+  `gg_13-ii` timed out and are now answered, none is lost, and the total time is 77 s
+  lower. One answer is larger: `multmeth-m2-inst` comes back in 7 s instead of 29 s,
+  but as Trager's 5171-leaf form instead of ParallelMixedTower's 348 leaves.
 
 Before v0.6744 an expiry was a plain decline. The cascade then returned unevaluated
 what Trager or Bronstein decides in 10-40 s: 14 cases of benchmark 262 and 22 of 263.

@@ -2688,6 +2688,34 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
  * stage, to offer a smaller one. */
 #define TRAGER_NESTED_PMT_PROBE 3
 
+/* CPU seconds ParallelMixedTower gets when a decision procedure's cascade
+ * budget ran out (see the cascade, "16 ParallelMixedTower"). */
+#define PMT_AFTER_EXPIRY_PROBE 3
+
+/* ParallelMixedTower under `secs` CPU seconds, with the guards of
+ * try_parallelmixedtower; NULL on a decline or an expired budget. */
+static Expr* try_parallelmixedtower_probe(Expr* f, Expr* x, int secs) {
+    if (pmt_is_rational_structure(f)) return NULL;
+    if (pms_symbolic_transcendental_power(f, x)) return NULL;
+    if (pmt_has_foreign_kernel(f, x)) return NULL;
+    Expr* call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
+        expr_new_function(expr_new_symbol("Integrate`ParallelMixedTower"),
+                          (Expr*[]){ expr_copy(f), expr_copy(x) }, 2),
+        expr_new_integer(secs),
+        expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
+    pmt_in_cascade = 1;
+    Expr* r = evaluate(call);
+    pmt_in_cascade = 0;
+    expr_free(call);
+    if (!r) return NULL;
+    if ((r->type == EXPR_SYMBOL && r->data.symbol.name == intern_symbol(CASCADE_BUDGET_EXPIRED)) ||
+        pmt_result_declines(r, f, x)) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
 /* Nested radicals: Trager through the shared unnesting pre-pass
  * (src/internal/algebraic/Unnest.m), just before ParallelMixedTower.
  *
@@ -5625,8 +5653,24 @@ static Expr* builtin_integrate_body(Expr* res) {
              * elementary stages below. */
             if (!g_integrate_no_special && !cascade_nonelem)
                 IP_STAGE(IP_TRAGERNESTED, try_trager_nested(effective_f, x, &cascade_nonelem));
-            if (!g_integrate_no_special && !cascade_nonelem && !has_pseudoelliptic_radical(effective_f, x))
-                IP_STAGE(IP_PMT,      try_parallelmixedtower(effective_f, x, true));
+            /* After a decision procedure ran out of its budget (Trager and
+             * Bronstein are complete on their class, so it was still on its way
+             * to a verdict), ParallelMixedTower gets only PMT_AFTER_EXPIRY_PROBE
+             * CPU seconds here; the method is resumed below, and only when it
+             * too declines does ParallelMixedTower run in full.  On the DDI
+             * corpus (803 integrals) the full run here took 45 s and closed
+             * nothing on danger-d1-v-p/m, which Trager answers in 23 s -- both
+             * were lost to the 60 s limit -- while the quick closes after an
+             * expiry (chebychev_5-vii, 1.2 s) fit in the probe.  Outermost
+             * Integrate only, as the resumption itself. */
+            bool dp_expired = (trager_expired || bronstein_expired) && g_integrate_depth == 1;
+            bool pmt_ok = !g_integrate_no_special && !has_pseudoelliptic_radical(effective_f, x);
+            if (pmt_ok && !cascade_nonelem) {
+                if (dp_expired)
+                    IP_STAGE(IP_PMT,  try_parallelmixedtower_probe(effective_f, x, PMT_AFTER_EXPIRY_PROBE));
+                else
+                    IP_STAGE(IP_PMT,  try_parallelmixedtower(effective_f, x, true));
+            }
             /* Goursat pseudo-elliptic (and cube-/fourth-root) reductions to
              * genus-0 curves.  Runs last, after ParallelMixedTower: it is a
              * specialist for pseudo-elliptic F/R^p (p in {1/2,1/3,2/3,1/4,3/4})
@@ -5653,6 +5697,10 @@ static Expr* builtin_integrate_body(Expr* res) {
                     IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Bronstein", effective_f, x,
                                                              &cascade_nonelem));
             }
+            /* ParallelMixedTower in full, deferred from above, once the resumed
+             * method has also declined */
+            if (pmt_ok && dp_expired && !cascade_nonelem)
+                IP_STAGE(IP_PMT,      try_parallelmixedtower(effective_f, x, true));
             /* ParallelMixedSpecial: the special-function stage, and the LAST
              * stage of the cascade.
              *
