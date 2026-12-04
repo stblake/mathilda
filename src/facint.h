@@ -49,6 +49,13 @@ bool mth_prime_power_base_mpz(const mpz_t n, mpz_t p_out);
 bool facint_factor_complete(const mpz_t n, mpz_t* primes, int64_t* exps,
                             int cap, int* count);
 
+/* Complete factorisation of a machine word n >= 1, allocation-free: the
+ * ascending distinct primes into p[] and their exponents into e[] (room for
+ * 64 each).  Returns the number of distinct primes.  Small primes by table,
+ * the cofactor by the word-size engine (rho / SQUFOF / micro-ECM, primality
+ * by deterministic Miller-Rabin): microseconds for any 64-bit n. */
+int facint_u64_factor(uint64_t n, uint64_t* p, int64_t* e);
+
 void facint_init(void);
 
 #endif

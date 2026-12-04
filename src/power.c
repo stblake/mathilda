@@ -8,6 +8,7 @@
 #include "logexp.h"
 #include "common.h"
 #include "sym_names.h"
+#include "facint.h"     /* facint_u64_factor: radicand factorisation */
 #include "trig_canon.h"
 #include "internal.h"
 #include "series.h"
@@ -142,86 +143,31 @@ static int64_t ipow(int64_t base, int64_t exp, bool* overflow) {
     return (int64_t)res;
 }
 
-/* Trial division stops here. Any residue below POWER_TRIAL_LIMIT^2 that
- * survives is certified prime; anything larger may be composite and goes to
- * the general factoriser instead.
- *
- * The limit matters: an int64 reaches 9.2e18, so trial-dividing all the way
- * to sqrt(n) is up to 3e9 iterations. That is what made Sqrt[] of an 18-19
- * digit non-square take tens of seconds (Sqrt[3141592653589793238] was 24 s,
- * Sqrt[1000000000000000003] 20 s) while FactorInteger answered the same
- * question in 3.6 ms. 10^5 iterations is ~0.1 ms and certifies every residue
- * below 10^10, which covers the small radicands this path sees in practice
- * without a detour through the factoriser. */
-#define POWER_TRIAL_LIMIT 100000
-
-/* Factor a residue that trial division could not finish, by delegating to
- * the general integer factoriser (Pollard rho / SQUFOF / ECM) behind
- * FactorInteger. Appends to primes[]/exps[] from *count. */
-static bool power_factor_big_residue(int64_t n,
-                                     int64_t* primes, int64_t* exps,
-                                     int max_primes, int* count) {
-    Expr* args[1] = { expr_new_integer(n) };   /* consumed by the callee */
-    Expr* fact = internal_factorinteger(args, 1);
-    if (!fact || fact->type != EXPR_FUNCTION
-        || fact->data.function.head->type != EXPR_SYMBOL
-        || fact->data.function.head->data.symbol.name != SYM_List) {
-        if (fact) expr_free(fact);
-        return false;
-    }
-
-    bool ok = true;
-    for (size_t i = 0; i < fact->data.function.arg_count; ++i) {
-        Expr* pair = fact->data.function.args[i];
-        if (pair->type != EXPR_FUNCTION || pair->data.function.arg_count != 2
-            || pair->data.function.args[0]->type != EXPR_INTEGER
-            || pair->data.function.args[1]->type != EXPR_INTEGER
-            || *count >= max_primes) {
-            ok = false;
-            break;
-        }
-        primes[*count] = pair->data.function.args[0]->data.integer;
-        exps[*count]   = pair->data.function.args[1]->data.integer;
-        (*count)++;
-    }
-    expr_free(fact);
-    return ok;
-}
-
 /* Split |n| into ascending distinct prime factors. Parallel arrays
  * primes[] / exps[] get the factorisation; *count is the number of distinct
- * primes. Returns false (with partial fill discarded) when more than
- * max_primes distinct factors appear -- caller treats this as "give up,
- * leave the input alone". */
+ * primes. Returns false when more than max_primes distinct factors appear --
+ * the caller treats this as "give up, leave the input alone".
+ *
+ * The word-size factoriser does the work (facint_u64_factor: a prime table,
+ * then rho / SQUFOF / micro-ECM on the cofactor).  Trial division by every
+ * integer up to 10^5 followed by a FactorInteger round trip for the residue
+ * cost 1.7 ms per 46-bit radicand, and a Fermat loop calls Sqrt once a step. */
 static bool power_factor_int64(int64_t n,
                                int64_t* primes, int64_t* exps,
                                int max_primes, int* count) {
     *count = 0;
-    if (n < 0) n = -n;
-    if (n <= 1) return true;
-    int64_t d = 2;
-    while (d <= n / d && d <= POWER_TRIAL_LIMIT) {
-        if (n % d == 0) {
-            if (*count >= max_primes) return false;
-            primes[*count] = d;
-            int64_t e = 0;
-            while (n % d == 0) { n /= d; e++; }
-            exps[*count] = e;
-            (*count)++;
-        }
-        d++;
+    uint64_t u = n < 0 ? (uint64_t)0 - (uint64_t)n : (uint64_t)n;
+    if (u <= 1) return true;
+    uint64_t p[64];
+    int64_t e[64];
+    int k = facint_u64_factor(u, p, e);
+    if (k > max_primes) return false;
+    for (int i = 0; i < k; i++) {
+        if (p[i] > (uint64_t)INT64_MAX) return false;
+        primes[i] = (int64_t)p[i];
+        exps[i] = e[i];
     }
-    if (n > 1) {
-        if (d > n / d) {
-            /* d passed sqrt(n): the residue is prime. */
-            if (*count >= max_primes) return false;
-            primes[*count] = n;
-            exps[*count] = 1;
-            (*count)++;
-        } else if (!power_factor_big_residue(n, primes, exps, max_primes, count)) {
-            return false;
-        }
-    }
+    *count = k;
     return true;
 }
 

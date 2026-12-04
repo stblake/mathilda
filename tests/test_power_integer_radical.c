@@ -159,6 +159,25 @@ static void test_large_cube_roots_are_not_trial_divided(void) {
     printf("  12 large cube roots in %.3f s\n", secs);
 }
 
+/* A Fermat-style loop calls Sqrt on a fresh 46-bit non-square every step.
+ * Each call trial-divided by every integer to 10^5 and sent the residue
+ * through FactorInteger: 1.7 ms a call, 3.5 s for these 2000.  The word-size
+ * factoriser takes ~10 us (v0.6992); the budget sits two orders of magnitude
+ * from both. */
+static void test_word_radicands_use_the_word_factoriser(void) {
+    const double budget_seconds = 0.4;
+    clock_t t0 = clock();
+    char* s = eval_to_string("Do[Sqrt[2^45 + 2 k + 1], {k, 2000}]");
+    free(s);
+    double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+    ASSERT_MSG(secs < budget_seconds,
+               "2000 46-bit Sqrt[] calls took %.2f s (budget %.1f s)", secs, budget_seconds);
+    check("Sqrt[1000003^2 * 999983]", "1000003 Sqrt[999983]");
+    check("Sqrt[2^40 * 3^3 * 1000003]", "3145728 Sqrt[3000009]");
+    check("(1009^3 * 1000003 * 12)^(1/3)", "1009 2^(2/3) 3000009^(1/3)");
+    printf("  2000 word radicands in %.3f s\n", secs);
+}
+
 /* (+-I)^(n/2) = e^(+-i Pi n/4) has period 8 in n.  The symbolic branch reduced
  * n mod 4, so I^(5/2) came out as I^(1/2) and I^(-9/2) as I^(3/2) -- a sign
  * error in every product of fractional I powers (the Hankel split inside
@@ -207,6 +226,7 @@ int main(void) {
     TEST(test_round_trip);
     TEST(test_large_radicands_are_not_trial_divided);
     TEST(test_large_cube_roots_are_not_trial_divided);
+    TEST(test_word_radicands_use_the_word_factoriser);
     TEST(test_i_half_integer_powers);
     TEST(test_power_of_square_of_real_constant);
 

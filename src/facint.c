@@ -726,6 +726,10 @@ Expr* builtin_nextprime(Expr* res) {
  *  false -- writing nothing, *count = 0 -- otherwise; the caller must    *
  *  then DECLINE rather than trust a possibly-composite "prime".          *
  *  n == 0 returns false; |n| == 1 returns true with *count = 0.          */
+int facint_u64_factor(uint64_t n, uint64_t* p, int64_t* e) {
+    return n <= 1 ? 0 : fi_u64_factor_array(n, p, e);
+}
+
 bool facint_factor_complete(const mpz_t n, mpz_t* primes, int64_t* exps,
                             int cap, int* count) {
     *count = 0;
