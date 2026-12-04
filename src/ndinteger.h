@@ -77,6 +77,13 @@ bool ndint_factor_i64(int64_t n, int64_t* p, int* e, int* np);
 bool ndint_moebius_mu_i64(int64_t n, int64_t* out);
 int64_t ndint_kronecker_i64(int64_t a, int64_t n);
 
+/* ModularInverse[a, m] in int64: the r with a r == 1 (mod m), in [0, m) for
+ * m > 0 and in (m, 0] for m < 0 (the reference's sign convention; |m| = 1
+ * gives 0). false when gcd(a, m) != 1, m == 0 or m == INT64_MIN -- the scalar
+ * builtin then answers with its message or GMP. Shared by the builtin and
+ * Compile's OP_MODINV_I. */
+bool ndint_modinv_i64(int64_t a, int64_t m, int64_t* out);
+
 /* BitSet[n, k] in int64: n with bit k set, two's complement. Shared by the
  * scalar builtin (src/bitwise/bitset.c), the NDArray kernels and Compile's
  * OP_BSET_I, so every machine surface agrees bit for bit. Declines (false)

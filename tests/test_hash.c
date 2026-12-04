@@ -190,16 +190,19 @@ void test_hash_bigint_return() {
 }
 
 void test_hash_unsupported_stays_unevaluated() {
-    /* Unsupported hash types stay symbolic (no message). */
-    check("Head[Hash[5, \"SHA256\"]]", "Hash");
-    check("Head[Hash[5, \"MD5\"]]", "Hash");
-    /* Unsupported formats of the Expression hash stay symbolic. */
-    check("Head[Hash[5, \"Expression\", \"ByteArray\"]]", "Hash");
-    check("Head[Hash[5, \"Expression\", \"Base64Encoding\"]]", "Hash");
-    check("Head[Hash[5, \"Expression\", \"Nonsense\"]]", "Hash");
-    /* Non-string type / format arguments stay symbolic. */
-    check("Head[Hash[5, 7]]", "Hash");
-    check("Head[Hash[5, \"Expression\", 7]]", "Hash");
+    /* Since v0.7000 the digest types evaluate (tests/test_crypto_heads.c) and
+     * the Expression hash renders as ByteArray / Base64Encoding too. */
+    check("StringLength[Hash[5, \"SHA256\", \"HexString\"]]", "64");
+    check("IntegerQ[Hash[5, \"MD5\"]]", "True");
+    check("Hash[5, \"Expression\", \"ByteArray\"] === "
+          "ByteArray[IntegerDigits[Hash[5], 256, 8]]", "True");
+    check("StringLength[Hash[5, \"Expression\", \"Base64Encoding\"]]", "12");
+    /* An unknown format (Hash::uform) or type (Hash::invhash) stays symbolic. */
+    check("Head[Quiet[Hash[5, \"Expression\", \"Nonsense\"]]]", "Hash");
+    check("Head[Quiet[Hash[5, 7]]]", "Hash");
+    check("Head[Quiet[Hash[5, \"Expression\", 7]]]", "Hash");
+    /* A type the reference has but this build lacks stays symbolic, silently. */
+    check("Head[Hash[5, \"RIPEMD160\"]]", "Hash");
     /* Wrong arg counts stay symbolic. */
     check("Head[Hash[]]", "Hash");
     check("Head[Hash[1, 2, 3, 4]]", "Hash");

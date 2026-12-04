@@ -547,6 +547,89 @@ static Expr* pm_gaussian(Expr* a_expr, Expr* b_expr, Expr* m_expr) {
     return out;
 }
 
+/* ModularInverse[a, m]: the r with a r == 1 (mod m).
+ *   integers   r in [0, m) for m > 0, in (m, 0] for m < 0, 0 for |m| = 1 --
+ *              the reference's convention; machine pairs through
+ *              ndint_modinv_i64 (Compile's OP_MODINV_I), bignums mpz_invert;
+ *   Gaussian   a or m in Z[i]: the PowerMod[a, -1, m] inverse, the same
+ *              nearest-quotient residue.
+ * Not Listable (as in the reference): a list, rational, inexact or symbolic
+ * argument draws ModularInverse::minv; m == 0 ::intnz; no inverse ::ninv.
+ * Each leaves the call unevaluated. */
+static Expr* mi_emit_ninv(Expr* a, Expr* m) {
+    char* sa = expr_to_string(a);
+    char* sm = expr_to_string(m);
+    mth_message_gated(g_arith_warnings_muted, "ModularInverse", "ninv",
+                      "%s is not invertible modulo %s.", sa ? sa : "?", sm ? sm : "?");
+    free(sa); free(sm);
+    return NULL;
+}
+
+Expr* builtin_modularinverse(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t argc = res->data.function.arg_count;
+    if (argc != 2) {
+        if (argc == 1)
+            mth_message_gated(g_arith_warnings_muted, "ModularInverse", "argr",
+                "ModularInverse called with 1 argument; 2 arguments are expected.");
+        else
+            mth_message_gated(g_arith_warnings_muted, "ModularInverse", "argrx",
+                "ModularInverse called with %zu arguments; 2 arguments are expected.", argc);
+        return NULL;
+    }
+    Expr* a = res->data.function.args[0];
+    Expr* m = res->data.function.args[1];
+    if (!pm_is_gaussian_int(a) || !pm_is_gaussian_int(m)) {
+        mth_message_gated(g_arith_warnings_muted, "ModularInverse", "minv",
+            "The two arguments to ModularInverse must be ordinary or Gaussian integers.");
+        return NULL;
+    }
+    if (m->type == EXPR_INTEGER && m->data.integer == 0) {
+        char* call = expr_to_string(res);
+        mth_message_gated(g_arith_warnings_muted, "ModularInverse", "intnz",
+            "Nonzero integer expected at position 2 in %s.", call ? call : "?");
+        free(call);
+        return NULL;
+    }
+    if (expr_is_integer_like(a) && expr_is_integer_like(m)) {
+        if (a->type == EXPR_INTEGER && m->type == EXPR_INTEGER) {
+            int64_t r;
+            if (ndint_modinv_i64(a->data.integer, m->data.integer, &r))
+                return expr_new_integer(r);
+            if (m->data.integer != INT64_MIN) return mi_emit_ninv(a, m);
+        }
+        mpz_t za, zm, am, r;
+        expr_to_mpz(a, za);
+        expr_to_mpz(m, zm);
+        mpz_init(am); mpz_init(r);
+        mpz_abs(am, zm);
+        Expr* out = NULL;
+        if (mpz_cmp_ui(am, 1) == 0) {
+            out = expr_new_integer(0);
+        } else if (mpz_invert(r, za, am)) {           /* r in [0, |m|) */
+            if (mpz_sgn(zm) < 0 && mpz_sgn(r) != 0) mpz_sub(r, r, am);
+            out = expr_new_bigint_from_mpz(r);
+        }
+        mpz_clears(za, zm, am, r, NULL);
+        return out ? out : mi_emit_ninv(a, m);
+    }
+    /* Gaussian: the inverse is PowerMod[a, -1, m] over Z[i] (gi_powmod). */
+    mpz_t ar, ai, mr, mi, b, rr, ri;
+    if (!df_to_gaussian(a, ar, ai)) return NULL;
+    if (!df_to_gaussian(m, mr, mi)) { mpz_clears(ar, ai, NULL); return NULL; }
+    mpz_init_set_si(b, -1);
+    mpz_inits(rr, ri, NULL);
+    Expr* out = NULL;
+    if (gi_powmod(rr, ri, ar, ai, b, mr, mi)) {
+        mpz_t one;
+        mpz_init_set_ui(one, 1);
+        out = gq_to_expr(rr, ri, one);
+        mpz_clear(one);
+    }
+    mpz_clears(ar, ai, mr, mi, b, rr, ri, NULL);
+    return out ? out : mi_emit_ninv(a, m);
+}
+
 /* PowerMod[a, b, m]: a^b mod m.
  *   integer b       square-and-multiply in GMP (mpz_powm); b < 0 inverts a
  *                   first, and a non-invertible a draws PowerMod::ninv;

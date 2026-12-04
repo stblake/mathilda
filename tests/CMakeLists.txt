@@ -427,6 +427,7 @@ set(COMMON_SRC
     ../src/internal.c
     ../src/attr.c
     ../src/core.c
+    ../src/hash_digest.c
     ../src/int.c
     ../src/bitwise/bitwise.c
     ../src/bitwise/bitlength.c
@@ -3439,6 +3440,11 @@ else()
     target_link_libraries(chinese_remainder_tests gmp m)
 endif()
 add_test(NAME chinese_remainder_tests COMMAND chinese_remainder_tests)
+
+add_executable(crypto_heads_tests test_crypto_heads.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(crypto_heads_tests PRIVATE ../src)
+target_link_libraries(crypto_heads_tests gmp m)
+add_test(NAME crypto_heads_tests COMMAND crypto_heads_tests)
 
 add_executable(jacobisymbol_tests test_jacobisymbol.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(jacobisymbol_tests PRIVATE ../src)

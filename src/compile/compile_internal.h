@@ -253,6 +253,7 @@ enum {
     X(GCD_I, K_BIN)   X(LCM_I, K_BIN)  X(ILEN_I, K_BIN) X(IEXP_I, K_BIN)   \
     X(POWMOD_I, K_NARY) X(BLEN_I, K_UN) X(PPQ_I, K_UN) X(DSIG_I, K_BIN)     \
     X(PHI_I, K_UN)    X(MU_I, K_UN)    X(JACOBI_I, K_BIN) X(PRIMEQ_I, K_UN) \
+    X(MODINV_I, K_BIN)                                                      \
     X(PARTP_I, K_UN)  X(PARTQ_I, K_UN)  X(BXOR_I, K_BIN)  X(BAND_I, K_BIN)  \
     X(BOR_I, K_BIN)   X(BNOT_I, K_UN)  X(BSET_I, K_BIN)  X(BGET_I, K_BIN)    \
     X(BSHL_I, K_BIN)  X(BSHR_I, K_BIN)  X(BCLR_I, K_BIN)                    \

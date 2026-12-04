@@ -2437,19 +2437,36 @@ Gives an integer hash code for an expression.
 **Features**:
 - `Protected` (not `Listable`: `Hash[{1, 2, 3}]` hashes the whole list, not element-wise).
 - The argument is evaluated first, so `Hash[1 + 1]` equals `Hash[2]`.
-- Only the default `"Expression"` hash `type` is implemented: the 64-bit FNV-1a structural
-  hash computed from `expr`'s internal representation. Like the reference's, this value is
-  **implementation-defined** — it may differ between computer systems and between versions of
-  Mathilda — so treat it as a stable key within one build, not a portable digest. Other hash
-  types (`"SHA256"`, `{"SHA", b}`, `"MD5"`, `"CRC32"`, …) are left unevaluated for now.
-- The result is a non-negative integer, returned as a bigint when it exceeds `2^63 - 1`.
-- `Hash[expr, "Expression", "format"]` renders the same hash in a string `"format"`:
-  - `"Integer"` (default) — the integer hash.
-  - `"DecimalString"` — the unsigned value in base 10.
-  - `"HexString"` — 16 lowercase hex digits, zero-padded, big-endian.
-  - `"HexStringLittleEndian"` — the same eight bytes in little-endian order.
-  - `"Base36String"` — the unsigned value in base 36 (digits `0-9`, `a-z`).
-  Unsupported formats (`"ByteArray"`, `"Base64Encoding"`, …) are left unevaluated.
+- **The `"Expression"` type** (the default) is the 64-bit FNV-1a structural hash
+  of `expr`'s internal representation. Like the reference's, this value is
+  **implementation-defined**: it may differ between systems and between versions
+  of Mathilda. Treat it as a stable key within one build, not a portable digest.
+  The result is a non-negative integer, returned as a bigint when it exceeds
+  `2^63 - 1`.
+- **Digest types** (v0.7000, `src/hash_digest.c`, portable C99 with no library):
+  - The types are `"MD5"`, `"SHA"` (SHA-1), `"SHA224"`, `"SHA256"`, `"SHA384"`,
+    `"SHA512"`, `"SHA256SHA256"`, `"SHA3-224"`, `"SHA3-256"`, `"SHA3-384"`,
+    `"SHA3-512"`, `"Keccak224"`, `"Keccak256"`, `"Keccak384"`, `"Keccak512"`,
+    `"CRC32"` and `"Adler32"`.
+  - A string hashes its UTF-8 bytes, and `ByteArray[{b1, …}]` hashes those
+    bytes. Both give the reference's values exactly: `Hash["abc", "SHA256",
+    "HexString"]` is `"ba7816bf…15ad"`.
+  - Any other expression hashes the UTF-8 text of its `InputForm`. The reference
+    hashes an undocumented internal serialisation instead, so those values
+    differ from it.
+  - `"MD2"`, `"MD4"`, `"RIPEMD160"` and `"RIPEMD160SHA256"` are valid in the
+    reference but not built here. They stay unevaluated silently.
+  - An unknown type is `Hash::invhash` and stays unevaluated.
+- **Formats**, the third argument. A digest is read as a big-endian integer:
+  - `"Integer"` (the default): that integer.
+  - `"HexString"`: lowercase hex, two digits per byte.
+  - `"HexStringLittleEndian"`: the bytes reversed.
+  - `"DecimalString"`: base 10, zero-padded to the widest value of that size,
+    which is 78 digits for 256 bits.
+  - `"Base36String"`: minimal base 36.
+  - `"Base64Encoding"`: standard base64 with padding.
+  - `"ByteArray"`: `ByteArray[{b1, …}]`.
+  - An unknown format is `Hash::uform` and stays unevaluated.
 
 ```mathematica
 In[1]:= Hash[1 + 1] == Hash[2]
@@ -2464,8 +2481,11 @@ Out[3]= 16
 In[4]:= FromDigits[Hash[5, "Expression", "HexString"], 16] == Hash[5]
 Out[4]= True
 
-In[5]:= Hash[x, "SHA256"]
-Out[5]= Hash[x, SHA256]
+In[5]:= Hash["abc", "SHA256", "HexString"]
+Out[5]= "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+In[6]:= Hash["abc", "CRC32"]
+Out[6]= 891568578
 ```
 
 

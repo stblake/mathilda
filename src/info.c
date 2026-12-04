@@ -200,6 +200,15 @@ void info_init(void) {
         "\tThe order divides EulerPhi[n]. Unevaluated when gcd(k, n) != 1, when n <= 0, or\n"
         "\twhen no power of k reaches a target. Exact for integers of any size; the discrete\n"
         "\tlog uses Pohlig-Hellman with baby-step giant-step / Pollard rho per prime of the order.");
+    symtab_set_docstring("KroneckerSymbol",
+        "KroneckerSymbol[n, m] gives the Kronecker symbol (n/m): the Jacobi symbol extended to every "
+        "integer m (even, negative or 0) and every integer n. Returns -1, 0 or 1. Listable; packed "
+        "and NDArray arguments run on an int64 kernel, and it compiles. Same values as JacobiSymbol.");
+    symtab_set_docstring("ModularInverse",
+        "ModularInverse[k, n] gives the modular inverse of k modulo n: the r with k r == 1 (mod n), "
+        "in [0, n) for n > 0 and in (n, 0] for n < 0. Ordinary or Gaussian integers of any size. "
+        "ModularInverse::ninv when gcd(k, n) != 1, ::intnz for n == 0, ::minv for any other "
+        "argument (it is not Listable).");
     symtab_set_docstring("JacobiSymbol",
         "JacobiSymbol[n, m] gives the Jacobi symbol (n/m); for prime m it is the Legendre symbol, "
         "+-1 according to whether n is a quadratic residue modulo m (Euler's criterion) and 0 when "

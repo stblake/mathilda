@@ -135,11 +135,14 @@ int emit_int(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* out
                 Val a; if (!emit(c, A[0], &a)) return -1;
                 *out = unop(c, OP_PPQ_I, a, CT_BOOL); return c->ok ? 1 : -1;
             }
-            if (strcmp(h, "DivisorSigma") == 0 || strcmp(h, "JacobiSymbol") == 0) {
+            if (strcmp(h, "DivisorSigma") == 0 || strcmp(h, "JacobiSymbol") == 0
+                || strcmp(h, "KroneckerSymbol") == 0 || strcmp(h, "ModularInverse") == 0) {
                 /* Binary integer -> integer; OP_DSIG_I bails to the
                  * interpreter wherever there is no int64 answer, OP_JACOBI_I
-                 * never needs to. */
-                uint16_t op = (h[0] == 'D') ? OP_DSIG_I : OP_JACOBI_I;
+                 * (JacobiSymbol and KroneckerSymbol) never needs to, and
+                 * OP_MODINV_I bails where there is no inverse, so the
+                 * interpreter emits ModularInverse::ninv / ::intnz. */
+                uint16_t op = (h[0] == 'D') ? OP_DSIG_I : (h[0] == 'M') ? OP_MODINV_I : OP_JACOBI_I;
                 Val a, b;
                 if (!emit(c, A[0], &a)) return -1;
                 if (!emit(c, A[1], &b)) return -1;

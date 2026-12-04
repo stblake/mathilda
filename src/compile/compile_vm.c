@@ -1371,6 +1371,13 @@ vm_loop:
             OP(PARTP_I): if (int_partp(RA.i, &RD.i)) goto vm_fail; NEXT();
             OP(PARTQ_I): if (int_partq(RA.i, &RD.i)) goto vm_fail; NEXT();
             OP(JACOBI_I): RD.i = (long long)ndint_kronecker_i64((int64_t)RA.i, (int64_t)RB.i); NEXT();
+            /* ModularInverse: no inverse (or m == 0) is not a machine answer
+             * but a message, so it bails to the interpreter. */
+            OP(MODINV_I): {
+                int64_t r;
+                if (!ndint_modinv_i64((int64_t)RA.i, (int64_t)RB.i, &r)) goto vm_fail;
+                RD.i = (long long)r; NEXT();
+            }
             /* Ternary, so the operands are a RUN of registers starting at `a`
              * (the K_NARY shape KERNN uses), not the two operand fields. */
             OP(POWMOD_I): IOP(int_powmod(R[c->a].i, R[c->a + 1].i, R[c->a + 2].i, &RD.i));

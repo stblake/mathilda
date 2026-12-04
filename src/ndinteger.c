@@ -911,6 +911,31 @@ int64_t ndint_kronecker_i64(int64_t a, int64_t n) {
     return un == 1 ? k : 0;
 }
 
+bool ndint_modinv_i64(int64_t a, int64_t m, int64_t* out) {
+    if (m == 0 || m == INT64_MIN) return false;
+    uint64_t um = m < 0 ? (uint64_t)0 - (uint64_t)m : (uint64_t)m;
+    if (um == 1) { *out = 0; return true; }
+    uint64_t ua;
+    if (a >= 0) ua = (uint64_t)a % um;
+    else {
+        uint64_t r = ((uint64_t)0 - (uint64_t)a) % um;
+        ua = r ? um - r : 0;
+    }
+    /* Extended Euclid on (um, ua); the cofactors stay within |um|. */
+    int64_t s0 = 0, s1 = 1;
+    uint64_t r0 = um, r1 = ua;
+    while (r1) {
+        uint64_t q = r0 / r1, t = r0 - q * r1;
+        r0 = r1; r1 = t;
+        int64_t st = s0 - (int64_t)q * s1;
+        s0 = s1; s1 = st;
+    }
+    if (r0 != 1) return false;
+    int64_t inv = s0 < 0 ? s0 + (int64_t)um : s0;       /* in [0, |m|) */
+    *out = (m < 0 && inv != 0) ? inv - (int64_t)um : inv;
+    return true;
+}
+
 static bool ndk_JacobiSymbol_ii(int64_t a, int64_t n, int64_t* out) {
     *out = ndint_kronecker_i64(a, n);
     return true;
@@ -1412,6 +1437,7 @@ void ndinteger_init(void) {
     symtab_set_ndarray_binary_kernel("LCM",          &NDKB_LCM);
     symtab_set_ndarray_binary_kernel("DivisorSigma", &NDKB_DivisorSigma);
     symtab_set_ndarray_binary_kernel("JacobiSymbol", &NDKB_JacobiSymbol);
+    symtab_set_ndarray_binary_kernel("KroneckerSymbol", &NDKB_JacobiSymbol);
     symtab_set_ndarray_binary_kernel("IntegerExponent", &NDKB_IntegerExponent);
     symtab_set_ndarray_unary_kernel("IntegerExponent", &NDKU_IntegerExponent);
 }

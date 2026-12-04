@@ -15,14 +15,14 @@
 
 /* Emit the wrong-argument-count diagnostic for JacobiSymbol and return NULL so
  * the call is left unevaluated. */
-static Expr* jacobisymbol_emit_argrx(size_t npos) {
+static Expr* jacobisymbol_emit_argrx(const char* head, size_t npos) {
     /* The expected tag is argr for one argument, argrx otherwise. */
     if (npos == 1)
-        mth_message_gated(g_arith_warnings_muted, "JacobiSymbol", "argr",
-            "JacobiSymbol called with 1 argument; 2 arguments are expected.");
+        mth_message_gated(g_arith_warnings_muted, head, "argr",
+            "%s called with 1 argument; 2 arguments are expected.", head);
     else
-        mth_message_gated(g_arith_warnings_muted, "JacobiSymbol", "argrx",
-            "JacobiSymbol called with %zu arguments; 2 arguments are expected.", npos);
+        mth_message_gated(g_arith_warnings_muted, head, "argrx",
+            "%s called with %zu arguments; 2 arguments are expected.", head, npos);
     return NULL;
 }
 
@@ -37,10 +37,10 @@ static Expr* jacobisymbol_emit_argrx(size_t npos) {
  *
  * Symbolic arguments leave the call unevaluated; Listable threading over
  * lists is applied by the evaluator before this builtin is reached. */
-Expr* builtin_jacobisymbol(Expr* res) {
+static Expr* kronecker_impl(Expr* res, const char* head) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
-    if (argc != 2) return jacobisymbol_emit_argrx(argc);
+    if (argc != 2) return jacobisymbol_emit_argrx(head, argc);
 
     Expr* n_expr = res->data.function.args[0];
     Expr* m_expr = res->data.function.args[1];
@@ -60,3 +60,12 @@ Expr* builtin_jacobisymbol(Expr* res) {
     mpz_clears(n, m, NULL);
     return expr_new_integer(k);    /* always -1, 0, or 1 */
 }
+
+Expr* builtin_jacobisymbol(Expr* res) { return kronecker_impl(res, "JacobiSymbol"); }
+
+/* KroneckerSymbol[n, m]: the Kronecker symbol, which is what JacobiSymbol
+ * already computes over every integer pair (m even, negative or zero
+ * included). One implementation, so the two heads cannot drift; it also
+ * shares JacobiSymbol's int64 kernel (packed and NDArray arguments) and
+ * Compile's OP_JACOBI_I. */
+Expr* builtin_kroneckersymbol(Expr* res) { return kronecker_impl(res, "KroneckerSymbol"); }

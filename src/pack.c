@@ -985,7 +985,7 @@ static void pack_mark_aware_heads(void) {
          * materialising, so their buffer now arrives where an integer test
          * fails -- they degrade through ndarray_delist_and_reeval explicitly
          * instead of falling out unevaluated. */
-        "GCD", "LCM", "DivisorSigma", "EulerPhi", "MoebiusMu", "JacobiSymbol",
+        "GCD", "LCM", "DivisorSigma", "EulerPhi", "MoebiusMu", "JacobiSymbol", "KroneckerSymbol",
         "IntegerLength", "BitLength", "BitXor", "BitAnd", "BitOr", "BitNot", "BitSet", "BitClear", "BitGet", "BitShiftLeft", "BitShiftRight", "PowerMod", "Prime", "IntegerDigits",
         "IntegerExponent", "PartitionsP", "PartitionsQ",
         /* FromDigits reads an int64 digit buffer straight into mpz_set_str
@@ -1410,7 +1410,7 @@ static void pack_mark_aware_heads(void) {
          * trial-division ceiling, or on an argument the scalar builtin leaves
          * unevaluated (DivisorSigma[k, 0]) -- so the List path
          * and GMP still answer every case the buffer cannot. */
-        "GCD", "LCM", "DivisorSigma", "EulerPhi", "MoebiusMu", "JacobiSymbol",
+        "GCD", "LCM", "DivisorSigma", "EulerPhi", "MoebiusMu", "JacobiSymbol", "KroneckerSymbol",
         "IntegerLength", "BitLength", "BitXor", "BitAnd", "BitOr", "BitNot", "BitSet", "BitClear", "BitGet", "BitShiftLeft", "BitShiftRight", "PowerMod", "Prime", "IntegerDigits",
         "CoprimeQ", "Divisible", "PrimeQ", "IntegerExponent", "FromDigits",
         "PartitionsP", "PartitionsQ",

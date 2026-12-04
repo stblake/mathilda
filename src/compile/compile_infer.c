@@ -159,7 +159,8 @@ bool int_only_head(const char* h, size_t na, bool* pred) {
     if (na == 1 && strcmp(h, "PrimeQ") == 0) { *pred = true; return true; }
     if (na == 2 && strcmp(h, "CoprimeQ") == 0) { *pred = true; return true; }
     if (na == 3 && strcmp(h, "PowerMod") == 0) return true;
-    if (na == 2 && (strcmp(h, "DivisorSigma") == 0 || strcmp(h, "JacobiSymbol") == 0)) return true;
+    if (na == 2 && (strcmp(h, "DivisorSigma") == 0 || strcmp(h, "JacobiSymbol") == 0
+                    || strcmp(h, "KroneckerSymbol") == 0 || strcmp(h, "ModularInverse") == 0)) return true;
     if (na == 1 && (strcmp(h, "EulerPhi") == 0 || strcmp(h, "MoebiusMu") == 0)) return true;
     if (na == 1 && (strcmp(h, "PartitionsP") == 0 || strcmp(h, "PartitionsQ") == 0)) return true;
     if ((na == 1 && (strcmp(h, "EvenQ") == 0 || strcmp(h, "OddQ") == 0))

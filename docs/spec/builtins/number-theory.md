@@ -293,6 +293,61 @@ In[7]:= MultiplicativeOrder[10, 22]
 Out[7]= MultiplicativeOrder[10, 22]
 ```
 
+## ModularInverse
+
+Gives the modular inverse of `k` modulo `n`.
+- `ModularInverse[k, n]`: the `r` with `k r ≡ 1 (mod n)`.
+
+**Features**:
+- `Protected`. Not `Listable`, as in the reference.
+- **Range of the result.**
+  - It lies in `[0, n)` for `n > 0` and in `(n, 0]` for `n < 0`, so
+    `ModularInverse[3, -7]` is `-2`.
+  - `|n| = 1` gives `0`.
+- **Gaussian integers** are inverted over Z[i], giving the same residue as
+  `PowerMod[k, -1, n]`. `ModularInverse[3, 2 + 5 I]` is `-2 - I`.
+- **How it computes.** A machine pair uses an int64 extended Euclid
+  (`ndint_modinv_i64`), and BigInts use `mpz_invert`.
+- **Compile.** `Compile` lowers it (`OP_MODINV_I`). A pair with no inverse
+  bails to the interpreter, which issues the message.
+- **Messages.** Each leaves the call unevaluated:
+  - `ModularInverse::ninv` when `gcd(k, n) ≠ 1`;
+  - `::intnz` for `n = 0`;
+  - `::minv` for any argument that is not an ordinary or Gaussian integer,
+    including a list.
+
+```mathematica
+In[1]:= ModularInverse[3, 7]
+Out[1]= 5
+
+In[2]:= ModularInverse[2^100 + 1, 2^127 - 1]
+Out[2]= 97318107564865470132229292132058043245
+```
+
+## KroneckerSymbol
+
+Gives the Kronecker symbol $(n/m)$.
+- `KroneckerSymbol[n, m]`: `-1`, `0` or `1`, for any integers `n` and `m`
+  (`m` even, negative or zero included).
+
+**Features**:
+- `Protected`, `Listable`.
+- It is the same function as `JacobiSymbol`, which already computes the full
+  Kronecker symbol, and shares its code:
+  - the int64 helper;
+  - the packed and `NDArray` kernel (`AWARE`, `INT64_OK`);
+  - `Compile`'s `OP_JACOBI_I`;
+  - GMP `mpz_kronecker` for BigInts.
+- Non-integer and symbolic arguments stay unevaluated without a message.
+
+```mathematica
+In[1]:= KroneckerSymbol[3, 8]
+Out[1]= -1
+
+In[2]:= KroneckerSymbol[-5, -12]
+Out[2]= -1
+```
+
 ## JacobiSymbol
 
 Gives the Jacobi symbol $(n/m)$.

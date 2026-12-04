@@ -52,6 +52,7 @@
 #include "elliptic.h"
 #include "sinc.h"
 #include "surd.h"
+#include "hash_digest.h"   /* Hash[s, "SHA256", ...] digests */
 #include "riemannr.h"
 #include "kroneckerdelta.h"
 #include "inverf.h"
@@ -5687,33 +5688,172 @@ static char* hash_format(uint64_t h, const char* fmt) {
     return out;  /* NULL for "Integer", "ByteArray", "Base64Encoding", unknown */
 }
 
+/* The bytes a digest type hashes: a String's own UTF-8 bytes, a
+ * ByteArray[{b1, ...}]'s bytes (each an Integer 0..255), and for any other
+ * expression the UTF-8 text of its InputForm. The first two are the
+ * reference's values exactly; the reference hashes other expressions through
+ * an undocumented internal serialisation, which this does not reproduce.
+ * Returns a malloc'd buffer (caller frees) or NULL on a malformed ByteArray. */
+static uint8_t* hash_input_bytes(Expr* e, size_t* n) {
+    if (e->type == EXPR_STRING) {
+        size_t len = strlen(e->data.string);
+        uint8_t* b = malloc(len ? len : 1);
+        if (b && len) memcpy(b, e->data.string, len);
+        *n = len;
+        return b;
+    }
+    if (e->type == EXPR_FUNCTION && head_is(e, SYM_ByteArray) && e->data.function.arg_count == 1) {
+        Expr* l = e->data.function.args[0];
+        if (!head_is(l, SYM_List)) return NULL;
+        size_t len = l->data.function.arg_count;
+        uint8_t* b = malloc(len ? len : 1);
+        if (!b) return NULL;
+        for (size_t i = 0; i < len; i++) {
+            Expr* v = l->data.function.args[i];
+            if (v->type != EXPR_INTEGER || v->data.integer < 0 || v->data.integer > 255) { free(b); return NULL; }
+            b[i] = (uint8_t)v->data.integer;
+        }
+        *n = len;
+        return b;
+    }
+    char* text = expr_to_string_inputform_display(e);
+    if (!text) return NULL;
+    *n = strlen(text);
+    return (uint8_t*)text;
+}
+
+/* A digest of `len` bytes in the requested format; NULL (after Hash::uform)
+ * for an unknown one. The integer reading is big-endian, which is what every
+ * format is defined against: "HexString" is its hex digits, "DecimalString"
+ * its decimal digits zero-padded to the width of the largest digest of that
+ * size (78 for 256 bits), "HexStringLittleEndian" the bytes reversed. */
+static Expr* hash_digest_result(const uint8_t* d, int len, const char* fmt) {
+    static const char hex[] = "0123456789abcdef";
+    if (strcmp(fmt, "Integer") == 0 || strcmp(fmt, "DecimalString") == 0 ||
+        strcmp(fmt, "Base36String") == 0) {
+        mpz_t t;
+        mpz_init(t);
+        mpz_import(t, (size_t)len, 1, 1, 1, 0, d);
+        Expr* out;
+        if (fmt[0] == 'I') {
+            out = expr_bigint_normalize(expr_new_bigint_from_mpz(t));
+        } else {
+            int base = fmt[0] == 'D' ? 10 : 36;
+            char* digits = mpz_get_str(NULL, base, t);
+            size_t nd = strlen(digits);
+            size_t width = nd;
+            if (base == 10) {                    /* ceil(8 len log10 2) */
+                width = ((size_t)len * 8u * 30103u + 99999u) / 100000u;
+                if (width < nd) width = nd;
+            }
+            char* buf = malloc(width + 1);
+            memset(buf, '0', width - nd);
+            memcpy(buf + (width - nd), digits, nd + 1);
+            out = expr_new_string(buf);
+            free(buf);
+            void (*freefn)(void*, size_t);
+            mp_get_memory_functions(NULL, NULL, &freefn);
+            freefn(digits, nd + 1);
+        }
+        mpz_clear(t);
+        return out;
+    }
+    if (strcmp(fmt, "HexString") == 0 || strcmp(fmt, "HexStringLittleEndian") == 0) {
+        bool le = fmt[9] == 'L';
+        char buf[2 * HASH_DIGEST_MAX + 1];
+        for (int i = 0; i < len; i++) {
+            uint8_t v = d[le ? len - 1 - i : i];
+            buf[2 * i] = hex[v >> 4];
+            buf[2 * i + 1] = hex[v & 15];
+        }
+        buf[2 * len] = '\0';
+        return expr_new_string(buf);
+    }
+    if (strcmp(fmt, "Base64Encoding") == 0) {
+        static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        char buf[4 * ((HASH_DIGEST_MAX + 2) / 3) + 1];
+        int o = 0;
+        for (int i = 0; i < len; i += 3) {
+            uint32_t v = (uint32_t)d[i] << 16;
+            if (i + 1 < len) v |= (uint32_t)d[i + 1] << 8;
+            if (i + 2 < len) v |= d[i + 2];
+            buf[o++] = b64[(v >> 18) & 63];
+            buf[o++] = b64[(v >> 12) & 63];
+            buf[o++] = i + 1 < len ? b64[(v >> 6) & 63] : '=';
+            buf[o++] = i + 2 < len ? b64[v & 63] : '=';
+        }
+        buf[o] = '\0';
+        return expr_new_string(buf);
+    }
+    if (strcmp(fmt, "ByteArray") == 0) {
+        Expr** el = malloc(sizeof(Expr*) * (size_t)len);
+        for (int i = 0; i < len; i++) el[i] = expr_new_integer(d[i]);
+        Expr* list = expr_new_function(expr_new_symbol(SYM_List), el, (size_t)len);
+        free(el);
+        return expr_new_function(expr_new_symbol(SYM_ByteArray), &list, 1);
+    }
+    mth_message("Hash", "uform", "Invalid hash format %s.", fmt);
+    return NULL;
+}
+
+/* Hash[expr], Hash[expr, "type"], Hash[expr, "type", "format"].
+ *   "Expression" (the default): Mathilda's own 64-bit expression hash.
+ *   A digest type (hash_digest.h: MD5, SHA, SHA224/256/384/512, SHA256SHA256,
+ *   SHA3-*, Keccak*, CRC32, Adler32) over hash_input_bytes.
+ * Formats: "Integer" (default), "HexString", "HexStringLittleEndian",
+ * "DecimalString", "Base36String", "Base64Encoding", "ByteArray". An unknown
+ * type is Hash::invhash, an unknown format Hash::uform; both stay unevaluated,
+ * as does a type the reference has and this build lacks (MD2, MD4, RIPEMD160). */
 Expr* builtin_hash(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || argc > 3) return NULL;       /* stay symbolic, no message */
 
-    uint64_t h = expr_hash(res->data.function.args[0]);  /* borrows the arg */
-
-    /* Hash[expr] -- default type "Expression", default format "Integer". */
-    if (argc == 1) return hash_make_integer(h);
-
-    /* A type was given: only the string "Expression" is supported for now. */
-    Expr* type = res->data.function.args[1];
-    if (type->type != EXPR_STRING || strcmp(type->data.string, "Expression") != 0)
+    Expr* type = argc >= 2 ? res->data.function.args[1] : NULL;
+    Expr* fmt = argc == 3 ? res->data.function.args[2] : NULL;
+    if (type && type->type != EXPR_STRING) {
+        char* s = expr_to_string(type);
+        mth_message("Hash", "invhash", "%s is not a valid Hash specification.", s ? s : "?");
+        free(s);
         return NULL;
+    }
+    if (fmt && fmt->type != EXPR_STRING) {
+        char* s = expr_to_string(fmt);
+        mth_message("Hash", "uform", "Invalid hash format %s.", s ? s : "?");
+        free(s);
+        return NULL;
+    }
+    const char* fs = fmt ? fmt->data.string : "Integer";
 
-    if (argc == 2) return hash_make_integer(h);
+    if (!type || strcmp(type->data.string, "Expression") == 0) {
+        uint64_t h = expr_hash(res->data.function.args[0]);  /* borrows the arg */
+        if (strcmp(fs, "Integer") == 0) return hash_make_integer(h);
+        uint8_t be[8];
+        for (int i = 0; i < 8; i++) be[i] = (uint8_t)(h >> (56 - 8 * i));
+        if (strcmp(fs, "Base64Encoding") == 0 || strcmp(fs, "ByteArray") == 0)
+            return hash_digest_result(be, 8, fs);
+        char* str = hash_format(h, fs);
+        if (!str) { mth_message("Hash", "uform", "Invalid hash format %s.", fs); return NULL; }
+        Expr* out = expr_new_string(str);             /* copies str */
+        free(str);
+        return out;
+    }
 
-    /* A format was given. */
-    Expr* fmt = res->data.function.args[2];
-    if (fmt->type != EXPR_STRING) return NULL;
-    if (strcmp(fmt->data.string, "Integer") == 0) return hash_make_integer(h);
-
-    char* str = hash_format(h, fmt->data.string);
-    if (!str) return NULL;                        /* unsupported format */
-    Expr* out = expr_new_string(str);             /* copies str */
-    free(str);
-    return out;
+    /* Classify the type on the empty string (one block) before reading the
+     * argument, so an unknown or unbuilt type never pays for the bytes. */
+    uint8_t digest[HASH_DIGEST_MAX];
+    int len = hash_digest(type->data.string, (const uint8_t*)"", 0, digest);
+    if (len == 0) {
+        mth_message("Hash", "invhash", "%s is not a valid Hash specification.", type->data.string);
+        return NULL;
+    }
+    if (len < 0) return NULL;                     /* known type, not built here */
+    size_t n = 0;
+    uint8_t* bytes = hash_input_bytes(res->data.function.args[0], &n);
+    if (!bytes) return NULL;
+    len = hash_digest(type->data.string, bytes, n, digest);
+    free(bytes);
+    return hash_digest_result(digest, len, fs);
 }
 
 static void level_rec(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr*** results, size_t* count, size_t* cap) {
