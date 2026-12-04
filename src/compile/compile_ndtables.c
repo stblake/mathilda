@@ -552,8 +552,11 @@ static const NdFn2Spec ND_FN2S[] = {
     { "Projection",    ndla_projection,        NDF_REAL | NDF_CPLX,           R2_VEC,   NDF2_PROMOTE },
     { "TensorProduct", ndla_tensorproduct,     NDF_INT | NDF_REAL | NDF_CPLX, R2_OUTER, NDF2_EXACT },
     { "LeastSquares",  nd_leastsquares,        NDF_REAL,                      R2_SOLVE, NDF2_PROMOTE },
-    { "ListConvolve",  builtin_list_convolve,  NDF_REAL | NDF_CPLX,           R2_VEC,   NDF2_PROMOTE },
-    { "ListCorrelate", builtin_list_correlate, NDF_REAL | NDF_CPLX,           R2_VEC,   NDF2_PROMOTE },
+    /* An int pair convolves exactly to int64 (conv_exact_int); a sum past
+     * int64 comes back as a List of Integers, which the VM's dtype guard
+     * hands to the interpreter. */
+    { "ListConvolve",  builtin_list_convolve,  NDF_INT | NDF_REAL | NDF_CPLX, R2_VEC,   NDF2_EXACT },
+    { "ListCorrelate", builtin_list_correlate, NDF_INT | NDF_REAL | NDF_CPLX, R2_VEC,   NDF2_EXACT },
     { "Join",          ndstruct_join,          NDF_INT | NDF_REAL | NDF_CPLX, R2_JOIN,  NDF2_SAME },
     /* COMPILE_MISSING.md §5, two-vector form: HankelMatrix[c, r] /
      * ToeplitzMatrix[c, r] build a rank-2 matrix from a rank-1 column and a

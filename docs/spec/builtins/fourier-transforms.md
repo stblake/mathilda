@@ -214,8 +214,39 @@ direct engine handles every case (all padding/overhang forms, generalized
 a separable FFT fast path is used instead — FFTW for machine precision and the
 MPFR FFT (radix-2 + Bluestein) for arbitrary precision, in both 1-D and n-D —
 which materialises the padded window and computes a linear convolution via a
-zero-padded FFT product. Exact (integer/rational) input stays exact through the
+zero-padded FFT product. Exact rational input stays exact through the
 direct path.
+
+**All-integer data** (default `Times`/`Plus`) takes an exact engine that never
+calls the evaluator. It uses the same index resolution as the machine engine, so
+every padding, overhang and rank gives the general engine's answer exactly. It
+picks one of three methods:
+- **Padded window, exact doubles or int64.** Used for any padding except `{}`
+  when every sum fits a machine word. The padded list is materialised once, so
+  every output is a plain dot product. When |k|max · |v|max · m < 2⁵³ the dot
+  products run on doubles; every partial sum is then an exact integer, so eight
+  independent accumulators vectorise without changing the result.
+- **FLINT's `fmpz_poly_mul`** on the same window. Used in rank 1 when the kernel
+  has more than 64 elements (48 for entries too large for exact doubles). It is
+  subquadratic at any entry size.
+- **Direct int64 or GMP sums.** Used for empty padding and for sums that pass
+  int64.
+
+Inputs and outputs:
+- The answer is a packed int64 array when every sum is a machine word and the
+  packing rules ask for one; otherwise it is a List of Integers.
+- An int64 buffer is read directly (`INT64_OK`), and a visible `NDArray` keeps
+  its presentation.
+- `Compile` lowers an Integer vector pair. An int64 overflow there falls back to
+  the interpreter's exact answer.
+
+Timings:
+
+| Case | Before | After |
+|---|---|---|
+| Full negacyclic product of two 1024-term vectors mod q, `ListConvolve[a, b, {1, -1}, 0]` | 375 ms | 0.16 ms |
+| Same, n = 256 | 23 ms | 31 µs |
+| A 5-tap integer stencil over 10⁵ points | — | 0.6 ms |
 
 ```
 In[1]:= ListConvolve[{x, y}, {a, b, c, d, e, f}]

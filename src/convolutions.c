@@ -43,6 +43,12 @@
 #include "fourier.h"
 #include "ndarray.h"          /* packed operands read their buffer directly */
 #include "ndarray_internal.h"
+#include "pack.h"             /* ndbuild_open: packed integer results */
+#include <gmp.h>
+#ifdef USE_FLINT
+#include <flint/fmpz.h>
+#include <flint/fmpz_poly.h>
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -1087,6 +1093,465 @@ static Expr* conv_fft_mpfr(const ConvSpec* s, bool any_complex, long target_bits
 #endif /* USE_MPFR */
 
 /* ==================================================================== *
+ *  Exact integer engine (default Times/Plus, every leaf an integer)
+ *
+ *  The general engine builds and evaluates a Plus of Times per output, which
+ *  is O(L m) evaluator calls: a 1024-term negacyclic polynomial product
+ *  (NTT / Kyber-style ring arithmetic) took 1.5 s.  Here the operands are read
+ *  once into int64 (or GMP) arrays, and the sums are formed in one of three
+ *  ways, all over the same index resolution the machine engine uses, so every
+ *  padding, overhang and rank gives the general engine's answer exactly:
+ *
+ *    - int64 accumulation when |k|max |v|max m < 2^62 -- no partial sum can
+ *      overflow, so no per-step check is needed;
+ *    - GMP accumulation otherwise (any size of entry);
+ *    - for a large rank-1 problem with padding, FLINT's fmpz_poly_mul on the
+ *      materialised window (Kronecker substitution / FFT): the padded window
+ *      reduces every padding mode to a linear convolution, as the FFT engines
+ *      do, and the product is exact at any entry size.
+ *
+ *  The answer is a packed int64 array when every value is a machine word
+ *  (and the packing rules ask for one), else Integers.  NULL: some leaf is not
+ *  an integer, and the general engine takes the call.
+ * ==================================================================== */
+
+typedef struct {
+    int64_t  n;
+    int64_t* w;          /* the values, when every one fits a machine word */
+    mpz_t*   z;          /* else as GMP integers */
+    double   maxabs;     /* max |value|, for the overflow bound */
+} IntOp;
+
+static void intop_free(IntOp* o) {
+    if (o->z) { for (int64_t i = 0; i < o->n; i++) mpz_clear(o->z[i]); free(o->z); }
+    free(o->w);
+    memset(o, 0, sizeof(*o));
+}
+
+/* Switch an operand from words to GMP (some later value did not fit). */
+static void intop_widen(IntOp* o, int64_t filled) {
+    o->z = malloc((size_t)(o->n ? o->n : 1) * sizeof(mpz_t));
+    for (int64_t i = 0; i < o->n; i++) mpz_init(o->z[i]);
+    for (int64_t i = 0; i < filled; i++) mth_mpz_set_i64(o->z[i], o->w[i]);
+    free(o->w);
+    o->w = NULL;
+}
+
+/* One operand (kernel, list or pad list) as integers.  false: a leaf is not
+ * an integer, or a buffer is not int64. */
+static bool intop_read(const ConvSpec* s, const Expr* arr, Expr** leaves, const LLLeaves* L,
+                       int64_t n, IntOp* o) {
+    memset(o, 0, sizeof(*o));
+    o->n = n;
+    if (arr) {
+        if (arr->data.ndarray.dtype != NDT_INT64) return false;
+        const int64_t* d = (const int64_t*)arr->data.ndarray.data;
+        o->w = malloc((size_t)(n ? n : 1) * sizeof(int64_t));
+        for (int64_t i = 0; i < n; i++) {
+            o->w[i] = d[i];
+            double a = fabs((double)d[i]);
+            if (a > o->maxabs) o->maxabs = a;
+        }
+        return true;
+    }
+    o->w = malloc((size_t)(n ? n : 1) * sizeof(int64_t));
+    for (int64_t i = 0; i < n; i++) {
+        Expr* e = cv_get(s, leaves, L, i);
+        bool ok = true;
+        if (e->type == EXPR_INTEGER) {
+            int64_t v = e->data.integer;
+            if (o->w) o->w[i] = v; else mth_mpz_set_i64(o->z[i], v);
+            double a = fabs((double)v);
+            if (a > o->maxabs) o->maxabs = a;
+        } else if (e->type == EXPR_BIGINT) {
+            if (o->w) intop_widen(o, i);
+            mpz_set(o->z[i], e->data.bigint);
+            double a = fabs(mpz_get_d(e->data.bigint));
+            if (a > o->maxabs) o->maxabs = a;
+        } else {
+            ok = false;
+        }
+        expr_free(e);
+        if (!ok) { intop_free(o); return false; }
+    }
+    return true;
+}
+
+/* Where the list value at multi-index jvec comes from: 0 the list, 1 the pad
+ * list, 2 the pad scalar, 3 nothing (empty padding drops the factor).  *flat
+ * is the row-major index into the list or pad list.  Mirrors listval_leaf. */
+static int int_resolve(const ConvSpec* s, const int64_t* jvec, int64_t* flat) {
+    bool inrange = true;
+    for (int ax = 0; ax < s->rank; ax++)
+        if (jvec[ax] < 1 || jvec[ax] > s->ldims[ax]) { inrange = false; break; }
+    *flat = 0;
+    if (inrange) {
+        for (int ax = 0; ax < s->rank; ax++) *flat += (jvec[ax] - 1) * s->lstride[ax];
+        return 0;
+    }
+    if (s->pad_kind == PAD_EMPTY) return 3;
+    if (s->pad_kind == PAD_CONST) return 2;
+    for (int ax = 0; ax < s->rank; ax++) {
+        int64_t P = s->pdims[ax], j = jvec[ax], n = s->ldims[ax], idx;
+        if (s->cyclic_default || s->rank > 1) idx = floormod(j - 1, P);
+        else idx = (j > n) ? floormod(j - n - 1, P) : floormod(j - 1, P);
+        *flat += idx * s->pstride[ax];
+    }
+    return 1;
+}
+
+/* Integer results (words or GMP) as the answer: a buffer when they are words
+ * and the packing rules want one, else nested Lists of Integers. */
+static Expr* conv_int_result(const ConvSpec* s, int64_t* vals, mpz_t* zvals, int64_t Ltot) {
+    if (vals && !s->out_ll) {
+        Expr* node = NULL;
+        if (s->want_packed) {
+            const Expr* like = s->list_arr ? s->list_arr : s->ker_arr;
+            int64_t* out = malloc((size_t)(Ltot ? Ltot : 1) * sizeof(int64_t));
+            memcpy(out, vals, (size_t)Ltot * sizeof(int64_t));
+            node = expr_new_ndarray_like(like, s->rank, s->Ldims, out, NDT_INT64);
+        } else {
+            void* buf = NULL;
+            node = ndbuild_open(s->rank, s->Ldims, NDT_INT64, &buf);
+            if (node) memcpy(buf, vals, (size_t)Ltot * sizeof(int64_t));
+        }
+        if (node) return node;
+    }
+    Expr** leaves = malloc((size_t)(Ltot ? Ltot : 1) * sizeof(Expr*));
+    for (int64_t o = 0; o < Ltot; o++)
+        leaves[o] = vals ? expr_new_integer(vals[o])
+                         : expr_bigint_normalize(expr_new_bigint_from_mpz(zvals[o]));
+    size_t idx = 0;
+    Expr* r = conv_build(s, leaves, &idx);
+    free(leaves);
+    return r;
+}
+
+#ifdef USE_FLINT
+static void intop_get_fmpz(fmpz_t f, const IntOp* o, int64_t i) {
+    if (o->w) fmpz_set_si(f, (slong)o->w[i]);
+    else fmpz_set_mpz(f, o->z[i]);
+}
+
+/* Rank 1 with padding: out[t] = C[t + m - 1] where C = K * A, A the padded
+ * window from fft_window and K the kernel (reversed for correlate). */
+static Expr* conv_int_flint(const ConvSpec* s, const IntOp* K, const IntOp* V,
+                            const IntOp* P, const mpz_t pscal) {
+    int64_t jmin[CONV_MAX_RANK], La[CONV_MAX_RANK], Pd[CONV_MAX_RANK];
+    fft_window(s, jmin, La, Pd);
+    int64_t m = s->kdims[0], L = s->Ldims[0];
+    fmpz_poly_t k, a, c;
+    fmpz_poly_init2(k, m);
+    fmpz_poly_init2(a, La[0]);
+    fmpz_poly_init(c);
+    fmpz_t t;
+    fmpz_init(t);
+    /* Coefficients written in place (init2 zeroed them), then normalised:
+     * set_coeff per entry re-checked the length every time. */
+    for (int64_t i = 0; i < m; i++)
+        intop_get_fmpz(k->coeffs + ((s->mode == CONV_MODE_CORRELATE) ? m - 1 - i : i), K, i);
+    _fmpz_poly_set_length(k, m);
+    _fmpz_poly_normalise(k);
+    for (int64_t p = 0; p < La[0]; p++) {
+        int64_t j = jmin[0] + p, flat;
+        int src = int_resolve(s, &j, &flat);
+        fmpz* dst = a->coeffs + p;
+        if (src == 0) intop_get_fmpz(dst, V, flat);
+        else if (src == 1) intop_get_fmpz(dst, P, flat);
+        else fmpz_set_mpz(dst, pscal);
+    }
+    _fmpz_poly_set_length(a, La[0]);
+    _fmpz_poly_normalise(a);
+    fmpz_poly_mul(c, k, a);
+    int64_t* vals = malloc((size_t)(L ? L : 1) * sizeof(int64_t));
+    mpz_t* zv = NULL;
+    slong clen = fmpz_poly_length(c);
+    for (int64_t o = 0; o < L; o++) {
+        slong ci = (slong)(o + m - 1);
+        if (ci < clen) fmpz_set(t, c->coeffs + ci); else fmpz_zero(t);
+        if (vals && fmpz_fits_si(t)) { vals[o] = (int64_t)fmpz_get_si(t); continue; }
+        if (vals) {
+            zv = malloc((size_t)L * sizeof(mpz_t));
+            for (int64_t q = 0; q < L; q++) mpz_init(zv[q]);
+            for (int64_t q = 0; q < o; q++) mth_mpz_set_i64(zv[q], vals[q]);
+            free(vals);
+            vals = NULL;
+        }
+        fmpz_get_mpz(zv[o], t);
+    }
+    fmpz_clear(t);
+    fmpz_poly_clear(k); fmpz_poly_clear(a); fmpz_poly_clear(c);
+    Expr* r = conv_int_result(s, vals, zv, L);
+    free(vals);
+    if (zv) { for (int64_t q = 0; q < L; q++) mpz_clear(zv[q]); free(zv); }
+    return r;
+}
+#endif
+
+static Expr* conv_exact_int(const ConvSpec* s) {
+    int64_t Ltot = 1, mtot = 1, ltot = 1, ptot = 1;
+    for (int ax = 0; ax < s->rank; ax++) {
+        Ltot *= s->Ldims[ax]; mtot *= s->kdims[ax]; ltot *= s->ldims[ax]; ptot *= s->pdims[ax];
+    }
+    IntOp K, V, P;
+    memset(&P, 0, sizeof(P));
+    if (!intop_read(s, s->ker_arr, s->ker_leaves, &s->kL, mtot, &K)) return NULL;
+    if (!intop_read(s, s->list_arr, s->list_leaves, &s->lL, ltot, &V)) { intop_free(&K); return NULL; }
+    mpz_t pscal;
+    mpz_init(pscal);
+    double vmax = V.maxabs;
+    if (s->pad_kind == PAD_LIST && !s->cyclic_default) {
+        if (!intop_read(s, s->pad_arr, s->pad_leaves, &s->pL, ptot, &P)) {
+            intop_free(&K); intop_free(&V); mpz_clear(pscal); return NULL;
+        }
+        if (P.maxabs > vmax) vmax = P.maxabs;
+    } else if (s->pad_kind == PAD_CONST) {
+        const Expr* e = s->pad_scalar;
+        if (e->type == EXPR_INTEGER) mth_mpz_set_i64(pscal, e->data.integer);
+        else if (e->type == EXPR_BIGINT) mpz_set(pscal, e->data.bigint);
+        else { intop_free(&K); intop_free(&V); mpz_clear(pscal); return NULL; }
+        double a = fabs(mpz_get_d(pscal));
+        if (a > vmax) vmax = a;
+    }
+    /* The cyclic default pads with the list itself. */
+    const IntOp* Pp = (s->pad_kind == PAD_LIST && s->cyclic_default) ? &V : &P;
+    bool words = K.w && V.w && (s->pad_kind != PAD_LIST || Pp->w) &&
+                 (s->pad_kind != PAD_CONST || mpz_fits_slong_p(pscal) ||
+                  mpz_sizeinbase(pscal, 2) < 63);
+    /* Every partial sum is bounded by |k|max |v|max m (empty padding adds a
+     * bare kernel entry, which the same bound covers). */
+    bool fits = words && (K.maxabs + 1.0) * (vmax + 1.0) * (double)(mtot + 1) < 4.0e18;
+
+    Expr* result = NULL;
+#ifdef USE_FLINT
+    /* Large rank-1 products: subquadratic, at any entry size. */
+    {
+        /* FLINT's product costs ~ (n + m) log, the exact-double window n m:
+         * measured, the window wins only for a short kernel (m <= 64 over a
+         * 4096 list: 129 us against 144 us) and FLINT everywhere else (a
+         * square n = 256 product: 31 us against 46 us).  Entries too large
+         * for exact doubles go to FLINT from m = 48. */
+        bool dbl_ok = fits && (K.maxabs + 1.0) * (vmax + 1.0) * (double)(mtot + 1) < 9.0e15;
+        if (s->rank == 1 && s->pad_kind != PAD_EMPTY && Ltot >= 48 &&
+            (dbl_ok ? mtot > 64 : mtot >= 48))
+            result = conv_int_flint(s, &K, &V, Pp, pscal);
+    }
+#endif
+    if (!result && fits && s->pad_kind != PAD_EMPTY) {
+        /* The padded window, as the FFT engines build it: A[p] = listval(jmin
+         * + p) over La = L + m - 1 per axis, resolved once.  Every output is
+         * then a dot product over A with no boundary case -- in a full linear
+         * product (m = n) nearly every output touches the padding, and
+         * resolving it per multiply-add cost 15x.  Per axis, output oc and
+         * kernel entry r read A at oc + r (correlate) or oc + m - 1 - r
+         * (convolve). */
+        int64_t jmin[CONV_MAX_RANK], La[CONV_MAX_RANK], Pd[CONV_MAX_RANK], Astr[CONV_MAX_RANK];
+        fft_window(s, jmin, La, Pd);
+        row_major_strides(La, s->rank, Astr);
+        int64_t Atot = 1;
+        for (int ax = 0; ax < s->rank; ax++) Atot *= La[ax];
+        const bool dbl = (K.maxabs + 1.0) * (vmax + 1.0) * (double)(mtot + 1) < 9.0e15;
+        double* Ad = dbl ? malloc((size_t)(Atot ? Atot : 1) * sizeof(double)) : NULL;
+        int64_t* Aw = dbl ? NULL : malloc((size_t)(Atot ? Atot : 1) * sizeof(int64_t));
+        const int64_t ps = (s->pad_kind == PAD_CONST) ? (int64_t)mpz_get_si(pscal) : 0;
+        int64_t pvec[CONV_MAX_RANK];
+        for (int ax = 0; ax < s->rank; ax++) pvec[ax] = 1;
+        for (int64_t q = 0; q < Atot; q++) {
+            /* Rank 1: the in-range stretch of the window is the list itself,
+             * copied in one pass; only the overhang is resolved per element. */
+            if (s->rank == 1 && jmin[0] + q >= 1 && jmin[0] + q <= s->ldims[0]) {
+                int64_t f0 = jmin[0] + q - 1, cnt = s->ldims[0] - f0;
+                if (cnt > Atot - q) cnt = Atot - q;
+                if (dbl) for (int64_t i = 0; i < cnt; i++) Ad[q + i] = (double)V.w[f0 + i];
+                else memcpy(Aw + q, V.w + f0, (size_t)cnt * sizeof(int64_t));
+                q += cnt - 1;
+                pvec[0] += cnt;
+                continue;
+            }
+            int64_t jvec[CONV_MAX_RANK], flat;
+            for (int ax = 0; ax < s->rank; ax++) jvec[ax] = jmin[ax] + pvec[ax] - 1;
+            int src = int_resolve(s, jvec, &flat);
+            int64_t v = src == 0 ? V.w[flat] : src == 1 ? Pp->w[flat] : ps;
+            if (dbl) Ad[q] = (double)v; else Aw[q] = v;
+            conv_odometer_next(pvec, La, s->rank);
+        }
+        const bool conv = s->mode == CONV_MODE_CONVOLVE;
+        int64_t* koff = malloc((size_t)(mtot ? mtot : 1) * sizeof(int64_t));
+        for (int64_t kf = 0; kf < mtot; kf++) {
+            int64_t off = 0;
+            for (int ax = 0; ax < s->rank; ax++) {
+                int64_t r = (kf / s->kstride[ax]) % s->kdims[ax];
+                off += (conv ? -r : r) * Astr[ax];
+            }
+            koff[kf] = off;
+        }
+        double *Kd = NULL, *Kr = NULL;
+        if (dbl) {
+            Kd = malloc((size_t)(mtot ? mtot : 1) * sizeof(double));
+            Kr = malloc((size_t)(mtot ? mtot : 1) * sizeof(double));
+            for (int64_t i = 0; i < mtot; i++) { Kd[i] = (double)K.w[i]; Kr[mtot - 1 - i] = Kd[i]; }
+        }
+        int64_t* vals = malloc((size_t)(Ltot ? Ltot : 1) * sizeof(int64_t));
+        int64_t tvec[CONV_MAX_RANK];
+        for (int ax = 0; ax < s->rank; ax++) tvec[ax] = 1;
+        const bool r1 = s->rank == 1;
+        for (int64_t o = 0; o < Ltot; o++) {
+            int64_t base = 0;
+            if (r1) base = o + (conv ? mtot - 1 : 0);   /* Astr[0] == 1 */
+            else
+                for (int ax = 0; ax < s->rank; ax++)
+                    base += (tvec[ax] - 1 + (conv ? s->kdims[ax] - 1 : 0)) * Astr[ax];
+            if (dbl && r1 && mtot < 16) {
+                /* A short stencil: the unrolled body below would run only
+                 * its tail; one straight accumulation is the whole cost. */
+                const double* kk = conv ? Kr : Kd;
+                const double* aa = Ad + base - (conv ? mtot - 1 : 0);
+                double acc_s = 0.0;
+                for (int64_t kf = 0; kf < mtot; kf++) acc_s += kk[kf] * aa[kf];
+                vals[o] = (int64_t)acc_s;
+                continue;
+            }
+            if (dbl) {
+                double acc_d = 0.0;
+                const double* a = Ad + base;
+                if (r1) {
+                    /* Every partial sum is an integer below 2^53, so the
+                     * order of the additions cannot change the result: eight
+                     * independent accumulators, which the compiler may
+                     * vectorise without reassociating anything itself.  A
+                     * convolve reads the window backwards; Kr is the kernel
+                     * reversed so both read forwards. */
+                    const double* kk = conv ? Kr : Kd;
+                    const double* aa = conv ? a - (mtot - 1) : a;
+                    double c8[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+                    int64_t kf = 0;
+                    for (; kf + 8 <= mtot; kf += 8)
+                        for (int u = 0; u < 8; u++) c8[u] += kk[kf + u] * aa[kf + u];
+                    for (; kf < mtot; kf++) acc_d += kk[kf] * aa[kf];
+                    acc_d += ((c8[0] + c8[1]) + (c8[2] + c8[3])) + ((c8[4] + c8[5]) + (c8[6] + c8[7]));
+                } else {
+                    for (int64_t kf = 0; kf < mtot; kf++) acc_d += Kd[kf] * a[koff[kf]];
+                }
+                vals[o] = (int64_t)acc_d;
+            } else {
+                int64_t sum = 0;
+                const int64_t* a = Aw + base;
+                for (int64_t kf = 0; kf < mtot; kf++) sum += K.w[kf] * a[koff[kf]];
+                vals[o] = sum;
+            }
+            if (!r1) conv_odometer_next(tvec, s->Ldims, s->rank);
+        }
+        result = conv_int_result(s, vals, NULL, Ltot);
+        free(vals); free(koff); free(Kd); free(Kr); free(Ad); free(Aw);
+    }
+    if (!result) {
+        int64_t* rv = malloc((size_t)(mtot ? mtot : 1) * CONV_MAX_RANK * sizeof(int64_t));
+        for (int64_t kf = 0; kf < mtot; kf++)
+            for (int ax = 0; ax < s->rank; ax++)
+                rv[kf * CONV_MAX_RANK + ax] = (kf / s->kstride[ax]) % s->kdims[ax] + 1;
+        /* Interior outputs touch no padding: the list index for kernel entry
+         * kf is flat_base + koff[kf], and in rank 1 koff is +/-kf -- a plain
+         * dot product.  When every partial sum is below 2^53 it runs on exact
+         * doubles, which vectorise (int64 multiplies do not, without AVX-512). */
+        int64_t* koff = malloc((size_t)(mtot ? mtot : 1) * sizeof(int64_t));
+        const int64_t jdir = (s->mode == CONV_MODE_CORRELATE) ? 1 : -1;
+        for (int64_t kf = 0; kf < mtot; kf++) {
+            int64_t off = 0;
+            for (int ax = 0; ax < s->rank; ax++)
+                off += jdir * (rv[kf * CONV_MAX_RANK + ax] - 1) * s->lstride[ax];
+            koff[kf] = off;
+        }
+        const bool dbl = fits && (K.maxabs + 1.0) * (vmax + 1.0) * (double)(mtot + 1) < 9.0e15;
+        double *Kd = NULL, *Vd = NULL;
+        if (dbl) {
+            Kd = malloc((size_t)(mtot ? mtot : 1) * sizeof(double));
+            Vd = malloc((size_t)(ltot ? ltot : 1) * sizeof(double));
+            for (int64_t i = 0; i < mtot; i++) Kd[i] = (double)K.w[i];
+            for (int64_t i = 0; i < ltot; i++) Vd[i] = (double)V.w[i];
+        }
+        int64_t* vals = fits ? malloc((size_t)(Ltot ? Ltot : 1) * sizeof(int64_t)) : NULL;
+        mpz_t* zv = NULL;
+        mpz_t acc, tk, tv;
+        mpz_inits(acc, tk, tv, (mpz_ptr)0);
+        if (!fits) {
+            zv = malloc((size_t)(Ltot ? Ltot : 1) * sizeof(mpz_t));
+            for (int64_t o = 0; o < Ltot; o++) mpz_init(zv[o]);
+        }
+        const int64_t ps = (s->pad_kind == PAD_CONST && words) ? (int64_t)mpz_get_si(pscal) : 0;
+        const bool step1 = s->rank == 1 && mtot > 0;
+        int64_t tvec[CONV_MAX_RANK];
+        for (int ax = 0; ax < s->rank; ax++) tvec[ax] = 1;
+        for (int64_t o = 0; o < Ltot; o++) {
+            bool interior = fits;
+            int64_t flat_base = 0;
+            for (int ax = 0; ax < s->rank && interior; ax++) {
+                int64_t j1 = axis_j(s, ax, tvec[ax], 1);
+                int64_t jm = axis_j(s, ax, tvec[ax], s->kdims[ax]);
+                int64_t lo = j1 < jm ? j1 : jm, hi = j1 < jm ? jm : j1;
+                if (lo < 1 || hi > s->ldims[ax]) interior = false;
+                flat_base += (j1 - 1) * s->lstride[ax];
+            }
+            if (interior) {
+                if (dbl) {
+                    double acc_d = 0.0;
+                    if (step1 && jdir > 0) {
+                        const double* v = Vd + flat_base;
+                        for (int64_t kf = 0; kf < mtot; kf++) acc_d += Kd[kf] * v[kf];
+                    } else if (step1) {
+                        const double* v = Vd + flat_base;
+                        for (int64_t kf = 0; kf < mtot; kf++) acc_d += Kd[kf] * v[-kf];
+                    } else {
+                        for (int64_t kf = 0; kf < mtot; kf++) acc_d += Kd[kf] * Vd[flat_base + koff[kf]];
+                    }
+                    vals[o] = (int64_t)acc_d;
+                } else {
+                    int64_t sum = 0;
+                    for (int64_t kf = 0; kf < mtot; kf++) sum += K.w[kf] * V.w[flat_base + koff[kf]];
+                    vals[o] = sum;
+                }
+                conv_odometer_next(tvec, s->Ldims, s->rank);
+                continue;
+            }
+            int64_t sum = 0;
+            mpz_set_ui(acc, 0);
+            for (int64_t kf = 0; kf < mtot; kf++) {
+                int64_t jvec[CONV_MAX_RANK], flat;
+                for (int ax = 0; ax < s->rank; ax++)
+                    jvec[ax] = axis_j(s, ax, tvec[ax], rv[kf * CONV_MAX_RANK + ax]);
+                int src = int_resolve(s, jvec, &flat);
+                if (fits) {
+                    int64_t kv = K.w[kf];
+                    switch (src) {
+                    case 0: sum += kv * V.w[flat]; break;
+                    case 1: sum += kv * Pp->w[flat]; break;
+                    case 2: sum += kv * ps; break;
+                    default: sum += kv; break;          /* Times[k] = k */
+                    }
+                } else {
+                    if (K.w) mth_mpz_set_i64(tk, K.w[kf]); else mpz_set(tk, K.z[kf]);
+                    const IntOp* src_op = src == 0 ? &V : Pp;
+                    if (src == 3) { mpz_add(acc, acc, tk); continue; }
+                    if (src == 2) mpz_set(tv, pscal);
+                    else if (src_op->w) mth_mpz_set_i64(tv, src_op->w[flat]);
+                    else mpz_set(tv, src_op->z[flat]);
+                    mpz_addmul(acc, tk, tv);
+                }
+            }
+            if (fits) vals[o] = sum; else mpz_set(zv[o], acc);
+            conv_odometer_next(tvec, s->Ldims, s->rank);
+        }
+        mpz_clears(acc, tk, tv, (mpz_ptr)0);
+        free(rv); free(koff); free(Kd); free(Vd);
+        result = conv_int_result(s, vals, zv, Ltot);
+        free(vals);
+        if (zv) { for (int64_t o = 0; o < Ltot; o++) mpz_clear(zv[o]); free(zv); }
+    }
+    intop_free(&K); intop_free(&V); intop_free(&P);
+    mpz_clear(pscal);
+    return result;
+}
+
+/* ==================================================================== *
  *  Classification + dispatch
  * ==================================================================== */
 
@@ -1416,6 +1881,10 @@ Expr* conv_engine(Expr* res, ConvMode mode) {
             if (big) result = conv_fft_mpfr(&s, any_complex, arb_bits);
             if (!result) result = conv_direct_mpfr(&s, any_complex, arb_bits);
 #endif
+        } else if (cls == CLS_EXACT && !any_complex) {
+            /* All integers (rationals decline inside): exact sums without the
+             * evaluator, packed when they fit. */
+            result = conv_exact_int(&s);
         }
     }
 

@@ -1432,6 +1432,10 @@ static void pack_mark_aware_heads(void) {
         /* Character codes ARE machine integers: an int64 buffer is its
          * native input (src/strings/charcode.c). */
         "FromCharacterCode",
+        /* An all-integer convolution is exact in int64 (or GMP) without the
+         * evaluator (src/convolutions.c conv_exact_int), reading an int64
+         * buffer directly and answering with one when every sum fits. */
+        "ListConvolve", "ListCorrelate",
     };
     for (size_t i = 0; i < sizeof(INT64_OK) / sizeof(INT64_OK[0]); i++)
         symtab_set_packed_int64_ok(INT64_OK[i]);

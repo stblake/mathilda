@@ -301,6 +301,53 @@ static void test_errors_attrs(void) {
     ASSERT(symtab_get_def("ListConvolve")->attributes & ATTR_PROTECTED);
 }
 
+/* All-integer data takes the exact engine (int64 sums, GMP sums, or FLINT's
+ * polynomial product for large rank-1 problems; v0.6995).  The oracle is the
+ * general engine itself: a symbol z on the kernel forces it, and z -> 1
+ * after Expand recovers the integer answer. */
+static void test_exact_integer_engine(void) {
+    const char* specs[] = { "", ", 1", ", -1", ", {1, -1}", ", {-1, 1}", ", {1, -1}, 0",
+                            ", {1, -1}, 7", ", {2, 3}, {5, -6, 7}", ", {1, -1}, {}", ", {-1, 1}, {}",
+                            ", {1, -1}, 10^40" };
+    const char* data[] = {
+        "{3, -1, 4}", "{1, 5, -9, 2, 6, 5, 3, -5}",                 /* int64 direct */
+        "{2^70, -3, 5}", "{7, 2^65, -1, 8, 9}",                     /* GMP direct */
+        "Mod[Range[60]^3, 12289]", "Mod[Range[80]^2, 7681] - 3000", /* FLINT, word results */
+        "Range[50] 2^90", "Range[70] - 35",                         /* FLINT, bignum results */
+    };
+    char in[1024], ex[1024];
+    for (size_t d = 0; d < sizeof(data) / sizeof(data[0]); d += 2)
+        for (size_t k = 0; k < sizeof(specs) / sizeof(specs[0]); k++)
+            for (int corr = 0; corr < 2; corr++) {
+                const char* h = corr ? "ListCorrelate" : "ListConvolve";
+                snprintf(in, sizeof in, "Normal[%s[%s, %s%s]]", h, data[d], data[d + 1], specs[k]);
+                snprintf(ex, sizeof ex, "Expand[%s[z %s, %s%s]] /. z -> 1", h, data[d], data[d + 1], specs[k]);
+                chk_eq(in, ex);
+            }
+    /* rank 2, every padding kind */
+    chk_eq("Normal[ListConvolve[{{1, -2}, {3, 4}, {0, 5}}, Partition[Range[30], 6], {{1, 1}, {-1, -1}}, 0]]",
+           "Expand[ListConvolve[z {{1, -2}, {3, 4}, {0, 5}}, Partition[Range[30], 6], {{1, 1}, {-1, -1}}, 0]] /. z -> 1");
+    chk_eq("Normal[ListCorrelate[{{2^70, 1}, {1, 1}}, Partition[Range[20], 5], {{1, 2}, {2, 1}}, {{1, 2}, {3, 4}}]]",
+           "Expand[ListCorrelate[z {{2^70, 1}, {1, 1}}, Partition[Range[20], 5], {{1, 2}, {2, 1}}, {{1, 2}, {3, 4}}]] /. z -> 1");
+    chk_eq("Normal[ListConvolve[{{1, 1}, {1, 1}}, Partition[Range[12], 4], {1, -1}, {}]]",
+           "Expand[ListConvolve[z {{1, 1}, {1, 1}}, Partition[Range[12], 4], {1, -1}, {}]] /. z -> 1");
+    /* a full product is the polynomial product's coefficient list */
+    chk_eq("SeedRandom[5]; With[{a = RandomInteger[{-12288, 12288}, 300], b = RandomInteger[{-12288, 12288}, 300]}, "
+           "Normal[ListConvolve[a, b, {1, -1}, 0]] === CoefficientList[(a . x^Range[0, 299]) (b . x^Range[0, 299]), x]]",
+           "True");
+    /* packed in, packed out; visible NDArray keeps its presentation */
+    chk_eq("Developer`PackedArrayQ[ListConvolve[Range[2000], Range[2000], {1, -1}, 0]]", "True");
+    chk_eq("ListConvolve[NDArray[{1, 2}, DataType -> \"int64\"], NDArray[{1, 2, 3, 4}, DataType -> \"int64\"]]",
+           "NDArray[{4, 7, 10}, DataType -> \"int64\"]");
+    /* rationals and symbols still take the general engine */
+    chk_eq("ListConvolve[{1/2, 3}, {4, 5, 6}]", "{29/2, 18}");
+    chk_eq("ListConvolve[{1, 2}, {a, b, c}]", "{2 a + b, 2 b + c}");
+    /* Compile: an int pair lowers, and an int64 overflow falls back exactly */
+    chk_eq("Lookup[CompileDiagnostics[{{k, _Integer, 1}, {v, _Integer, 1}}, ListConvolve[k, v]], \"Compiled\"]", "True");
+    chk_eq("Compile[{{k, _Integer, 1}, {v, _Integer, 1}}, ListConvolve[k, v]][{2^62, 2^62}, {3, 3, 3}]",
+           "{3 2^63, 3 2^63}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -321,6 +368,7 @@ int main(void) {
     TEST(test_fft_mpfr);
 #endif
     TEST(test_errors_attrs);
+    TEST(test_exact_integer_engine);
 
     printf("All ListConvolve tests passed.\n");
     return 0;
