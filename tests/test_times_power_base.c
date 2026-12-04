@@ -149,6 +149,22 @@ static void test_zero_power_numeric_exponent(void) {
     assert_eval_eq("0 0^(2 + I)", "0", 0);
 }
 
+/* Many integer factors go through a balanced product tree (v0.6993): same
+ * value as the left fold, other factors untouched, 0 / 0. / Infinity /
+ * Interval / complex factors keep their meaning. */
+static void test_integer_product_tree(void) {
+    assert_eval_eq("Times @@ Range[100] === 100!", "True", 0);
+    assert_eval_eq("Times @@ Join[Range[70], {x, y}] === 70! x y", "True", 0);
+    assert_eval_eq("Times @@ Join[Range[80], {0}]", "0", 0);
+    assert_eval_eq("Times @@ Join[Range[100], {0.}] === 0.", "True", 0);
+    assert_eval_eq("Times @@ Join[ConstantArray[2^70, 20], {I}] === 2^1400 I", "True", 0);
+    assert_eval_eq("Times @@ Join[Range[-40, -1], Range[40], {x}] === (40!)^2 x", "True", 0);
+    assert_eval_eq("Times @@ Join[Range[64], {Interval[{1, 2}]}] === Interval[{64!, 2 64!}]", "True", 0);
+    assert_eval_eq("Times @@ Join[Range[64], {1/3}] === 64!/3", "True", 0);
+    assert_eval_eq("SeedRandom[7]; With[{l = RandomInteger[{-2^200, 2^200}, 300]}, "
+                   "Times @@ l === Fold[Times, 1, l]]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -160,6 +176,7 @@ int main(void) {
     TEST(test_exact_integer_powers);
     TEST(test_compare_order_trig);
     TEST(test_symbolic_exponent_power_is_not_positive);
+    TEST(test_integer_product_tree);
     printf("All Times power-base tests passed.\n");
     return 0;
 }
