@@ -23,6 +23,7 @@
 #include "ac_local.h"
 #include "ac_linalg.h"
 #include "alg_curves.h"
+#include "sym_names.h"   /* both branches register a property symbol */
 
 #ifdef USE_FLINT
 
@@ -30,7 +31,6 @@
 #include <string.h>
 
 #include "eval.h"
-#include "sym_names.h"
 
 typedef struct {
     slong   d3;             /* d - 3                                         */

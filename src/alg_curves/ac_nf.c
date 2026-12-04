@@ -344,24 +344,45 @@ static int factor_squarefree_part(AcNFFactor* out, const gr_poly_t g, slong mult
     return ok;
 }
 
+/* Squarefree decomposition by Yun's algorithm over the number field F->K
+ * (characteristic 0), from gcd / derivative / division alone: the vector
+ * types of gr_poly_factor_squarefree changed between FLINT 3 releases
+ * (gr_vec_t over a polynomial ring before 3.3-ish, gr_poly_vec_t / fmpz_vec_t
+ * in 3.6), and the primitives used here have one signature in every 3.x
+ * (issue #144).  With f monic, b = gcd(f, f'), c = f/b, d = f'/b: repeatedly
+ * d <- d - c', a = gcd(c, d) is the factor of multiplicity i, c <- c/a,
+ * d <- d/a. */
 int ac_nf_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
     memset(out, 0, sizeof(*out));
     out->F = F;
     if (phi->length < 2) return 1;
-    gr_ptr c = ac_nf_elem_new(F);
-    gr_poly_vec_t fac;
-    gr_poly_vec_init(fac, 0, F->K);
-    fmpz_vec_t ex;
-    fmpz_vec_init(ex, 0);
-    int ok = gr_poly_factor_squarefree(c, fac, ex, phi, F->K) == GR_SUCCESS;
-    for (slong i = 0; ok && i < fac->length; i++) {
-        gr_poly_struct* g = gr_poly_vec_entry_ptr(fac, i, F->K);
-        if (gr_poly_make_monic(g, g, F->K) != GR_SUCCESS) { ok = 0; break; }
-        ok = factor_squarefree_part(out, g, (slong)fmpz_get_si(ex->entries + i), F);
+    gr_ctx_struct* K = F->K;
+    gr_poly_t f, df, b, c, d, a, t, dc;
+    gr_poly_init(f, K); gr_poly_init(df, K); gr_poly_init(b, K); gr_poly_init(c, K);
+    gr_poly_init(d, K); gr_poly_init(a, K); gr_poly_init(t, K); gr_poly_init(dc, K);
+    int st = GR_SUCCESS;
+    st |= gr_poly_make_monic(f, phi, K);
+    st |= gr_poly_derivative(df, f, K);
+    st |= gr_poly_gcd(b, f, df, K);
+    st |= gr_poly_make_monic(b, b, K);
+    st |= gr_poly_div(c, f, b, K);
+    st |= gr_poly_div(d, df, b, K);
+    int ok = st == GR_SUCCESS;
+    for (slong i = 1; ok && c->length > 1; i++) {
+        st |= gr_poly_derivative(dc, c, K);
+        st |= gr_poly_sub(d, d, dc, K);
+        st |= gr_poly_gcd(a, c, d, K);
+        st |= gr_poly_make_monic(a, a, K);
+        if (st != GR_SUCCESS) { ok = 0; break; }
+        if (a->length > 1) ok = factor_squarefree_part(out, a, i, F);
+        st |= gr_poly_div(t, c, a, K);
+        gr_poly_swap(c, t, K);
+        st |= gr_poly_div(t, d, a, K);
+        gr_poly_swap(d, t, K);
+        if (st != GR_SUCCESS) ok = 0;
     }
-    gr_poly_vec_clear(fac, F->K);
-    fmpz_vec_clear(ex);
-    ac_nf_elem_free(c, F);
+    gr_poly_clear(f, K); gr_poly_clear(df, K); gr_poly_clear(b, K); gr_poly_clear(c, K);
+    gr_poly_clear(d, K); gr_poly_clear(a, K); gr_poly_clear(t, K); gr_poly_clear(dc, K);
     if (!ok) ac_nf_factor_clear(out);
     return ok;
 }

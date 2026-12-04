@@ -16,6 +16,7 @@
  */
 #include "ac_internal.h"
 
+#include "sym_names.h"   /* both branches register property symbols */
 #ifdef USE_FLINT
 
 #include <stdlib.h>
@@ -24,7 +25,6 @@
 #include <flint/fmpq_mpoly.h>
 
 #include "eval.h"
-#include "sym_names.h"
 #include "flint_bridge_internal.h"
 
 /* ------------------------------------------------------------------ */

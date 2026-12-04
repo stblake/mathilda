@@ -3662,4 +3662,10 @@ Expr* ratfun_together_factored(const Expr* e) { (void)e; return NULL; }
 Expr* ratfun_cancel(const Expr* e) { (void)e; return NULL; }
 Expr* ratfun_apart(const Expr* e, const Expr* x) { (void)e; (void)x; return NULL; }
 
+/* The nesting counters rat.c registers as TimeConstrained unwind counters;
+ * without FLINT no kernel raises them, so they stay 0. */
+static int g_rf_kernels_stub = 0, g_rf_force_factored_stub = 0;
+int* ratfun_kernels_counter(void) { return &g_rf_kernels_stub; }
+int* ratfun_force_factored_counter(void) { return &g_rf_force_factored_stub; }
+
 #endif /* USE_FLINT */

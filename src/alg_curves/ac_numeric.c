@@ -16,6 +16,7 @@
 #endif
 #include "ac_numeric.h"
 
+#include "sym_names.h"   /* both branches register property symbols */
 #ifdef USE_FLINT
 
 #include <stdlib.h>
@@ -24,7 +25,6 @@
 #include <flint/arf.h>
 
 #include "eval.h"
-#include "sym_names.h"
 #include "flint_bridge_internal.h"
 #include "numeric.h"
 

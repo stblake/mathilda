@@ -39,6 +39,7 @@
 #include "ac_numeric.h"
 #include "alg_curves.h"
 
+#include "sym_names.h"   /* both branches register property symbols */
 #ifdef USE_FLINT
 
 #include <math.h>
@@ -53,7 +54,6 @@
 #include <flint/fmpz_mat.h>
 
 #include "eval.h"
-#include "sym_names.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

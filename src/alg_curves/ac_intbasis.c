@@ -30,6 +30,7 @@
 #include "ac_linalg.h"
 #include "alg_curves.h"
 
+#include "sym_names.h"   /* both branches register property symbols */
 #ifdef USE_FLINT
 
 #include <stdlib.h>
@@ -39,7 +40,6 @@
 #include <flint/fmpz_poly_factor.h>
 
 #include "eval.h"
-#include "sym_names.h"
 
 typedef struct {
     slong              n;        /* deg_w g                                 */

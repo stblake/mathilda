@@ -2921,10 +2921,6 @@ Expr* numeric_lower_mpfr_to_machine(Expr* r) {
  * out-of-range machine result to such a value (1.*^308 10. is 1.*10^309); once
  * the computation brings it back into [DBL_MIN, DBL_MAX] it is a double again,
  * so MachineNumberQ[(1.*^308 10.)/1.*^10] is True. Consumes r. */
-/* > 0 while a boundary probe (numeric_promote_machine_call) evaluates: the
- * evaluator then leaves an underflow to the probe (numeric_unfl_deferred). */
-int g_numeric_unfl_defer = 0;
-bool numeric_unfl_deferred(void) { return g_numeric_unfl_defer > 0; }
 
 static bool mpfr_part_is_machine_width(const Expr* p) {
     return p->type == EXPR_REAL || (p->type == EXPR_INTEGER && p->data.integer == 0) ||
@@ -2978,6 +2974,13 @@ Expr* numeric_underflow_if_zero(Expr* r) {
 }
 
 #endif /* USE_MPFR -- the Underflow[] rules below are built in every build */
+
+/* > 0 while a boundary probe (numeric_promote_machine_call, MPFR builds only)
+ * evaluates: the evaluator then leaves an underflow to the probe
+ * (numeric_unfl_deferred).  Defined in every build, as numeric_init registers
+ * it as a TimeConstrained unwind counter; without MPFR it stays 0 and
+ * numeric_unfl_deferred is the stub below. */
+int g_numeric_unfl_defer = 0;
 
 /* ---- Underflow[] in arithmetic (numeric-tower review, D5 follow-up) -------
  *
@@ -3263,6 +3266,7 @@ Expr* numeric_overflow_plus(const Expr* res) {
 }
 
 #ifdef USE_MPFR   /* reopened: the MPFR promotion of a machine call */
+bool numeric_unfl_deferred(void) { return g_numeric_unfl_defer > 0; }
 static Expr* promote_machine_call_impl(const Expr* call) {
     if (!call || call->type != EXPR_FUNCTION) return NULL;
     size_t n = call->data.function.arg_count;

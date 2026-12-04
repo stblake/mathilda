@@ -30,6 +30,7 @@
 #include "ac_linalg.h"
 #include "alg_curves.h"
 
+#include "sym_names.h"   /* both branches register property symbols */
 #ifdef USE_FLINT
 
 #include <stdlib.h>
@@ -43,7 +44,6 @@
 #include "eval.h"
 #include "parse.h"
 #include "symtab.h"
-#include "sym_names.h"
 
 /* ------------------------------------------------------------------ */
 /*  Places                                                             */
