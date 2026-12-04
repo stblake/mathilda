@@ -4,6 +4,8 @@
 - `lhs = rhs`: `Set`. Immediate evaluation of `rhs`.
 - `lhs := rhs`: `SetDelayed`. Delayed evaluation of `rhs`.
 - `lhs := rhs /; condition`: When the RHS of `SetDelayed` is a `Condition`, it is automatically moved to the LHS pattern. This makes `f[x_] := body /; test` equivalent to `f[x_] /; test := body`.
+  - **A bare symbol works the same way** (v0.7003). `x := v /; c` is a conditional OwnValue: `c` is tested each time `x` is read, and a failing guard leaves `x` as it is. Before this, the guard was stored inside the value and never tested, so `x` evaluated to the literal `v /; c`.
+  - Assignments follow the reference's rules for OwnValues. `x = v` replaces every OwnValue of `x`, conditional ones included. A conditional definition replaces only the unconditional value and accumulates beside other guards.
 - **The left-hand side is evaluated**: its head (`h = g;
   h[x_] := ...` defines `g`, and so does a scoped local holding a computed
   symbol, `ch = ToExpression["cache" <> name]; ch[a_] := ...`), and any pattern
@@ -110,7 +112,7 @@ the same machinery; the first two return the **old** value, the rest the new one
 ## Unset (=.)
 
 - `Unset[lhs]` or `lhs =.`: Removes any rule whose left-hand side is `lhs`. A
-  bare symbol clears its `OwnValue`; a function form (`f[args]`) clears the one
+  bare symbol clears its OwnValues, conditional ones (`x := v /; c`) included; a function form (`f[args]`) clears the one
   matching `DownValue` on the head symbol, leaving sibling rules untouched.
 - Rules are removed only when their left-hand sides are identical to `lhs` *up
   to renaming of bound pattern variables* — so `f[x_] =.` removes a rule defined

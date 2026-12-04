@@ -1856,6 +1856,24 @@ static Expr* unset_lhs(Expr* lhs) {
         return expr_new_symbol(SYM_DollarFailed);
     }
 
+    if (own_value && lhs->type == EXPR_SYMBOL) {
+        /* x =. removes every OwnValue of x, the conditional ones (x := v /; c,
+         * stored as x /; c :> v) included, as the reference does. */
+        SymbolDef* d = symtab_get_def(symbol_name);
+        size_t n = 0;
+        for (Rule* r = d->own_values; r; r = r->next) n++;
+        if (n > 1 || (n == 1 && d->own_values->pattern->type != EXPR_SYMBOL)) {
+            Expr** pats = malloc(n * sizeof(Expr*));
+            size_t k = 0;
+            for (Rule* r = d->own_values; r; r = r->next) pats[k++] = expr_copy(r->pattern);
+            for (k = 0; k < n; k++) {
+                symtab_remove_matching_rule(symbol_name, pats[k], true);
+                expr_free(pats[k]);
+            }
+            free(pats);
+            return expr_new_symbol(SYM_Null);
+        }
+    }
     symtab_remove_matching_rule(symbol_name, lhs, own_value);
     return expr_new_symbol(SYM_Null);
 }

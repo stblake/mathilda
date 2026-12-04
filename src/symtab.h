@@ -66,6 +66,11 @@ typedef struct Rule {
      * general than another pattern). */
     uint8_t literal;
     uint8_t nonlinear;
+    /* 1 when the pattern is h[x1_, ..., xn_]: n distinct names, each a plain
+     * Blank[] -- the commonest definition shape, which apply_down_values_def
+     * binds argument by argument without the matcher; 2 when it is not; 0
+     * until first needed. */
+    uint8_t all_blanks;
     /* §3.5 per-argument shape keys, a wider sieve than first_arg_head_canon:
      * one RuleSlotKey per leading fixed-length argument slot of the pattern
      * (up to RULE_SLOT_KEYS; all slots when the head is Orderless, which then

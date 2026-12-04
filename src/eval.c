@@ -10,6 +10,7 @@
 
 #include "pvec_ops.h"
 #include "eval.h"
+#include "eval_fused.h"
 #include "linkedlist.h"
 #include "arithmetic.h"   /* g_arith_warnings_muted: internal-probe marker */
 #include "context.h"
@@ -2691,8 +2692,42 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
     }
 
     if (lhs->type == EXPR_SYMBOL) {
-        /* Standard symbol assignment */
-        symtab_add_own_value_as(lhs->data.symbol.name, lhs, rhs, is_delayed);
+        /* Standard symbol assignment.  x := v /; c is the conditional OwnValue
+         * x /; c :> v, as for a function: the guard is hoisted onto the
+         * pattern, so it is tested each time x is read and a failing guard
+         * leaves x as it is.  Stored raw, the guard was never tested and x
+         * evaluated to the literal v /; c. */
+        Expr* own_body = rhs;
+        Expr* own_pat = is_delayed ? hoist_rhs_conditions(lhs, rhs, &own_body) : lhs;
+        /* A symbol keeps the reference's OwnValue discipline: an unconditional
+         * value replaces every OwnValue (conditional ones included), and a
+         * conditional one replaces the unconditional value while accumulating
+         * beside other guards (a repeated guard replaces its own rule). */
+        {
+            SymbolDef* odef = symtab_get_def(lhs->data.symbol.name);
+            if (own_pat != lhs) {
+                symtab_remove_matching_rule(lhs->data.symbol.name, lhs, true);
+            } else if (odef->own_values) {
+                size_t nc = 0;
+                for (Rule* r = odef->own_values; r; r = r->next)
+                    if (r->pattern->type != EXPR_SYMBOL) nc++;
+                if (nc) {
+                    Expr** pats = malloc(nc * sizeof(Expr*));
+                    size_t k = 0;
+                    for (Rule* r = odef->own_values; r; r = r->next)
+                        if (r->pattern->type != EXPR_SYMBOL) pats[k++] = expr_copy(r->pattern);
+                    for (k = 0; k < nc; k++) {
+                        symtab_remove_matching_rule(lhs->data.symbol.name, pats[k], true);
+                        expr_free(pats[k]);
+                    }
+                    free(pats);
+                }
+            }
+        }
+        if (own_pat != lhs)
+            symtab_mark_next_rule_rhs_conditions(eval_rhs_condition_count(rhs));
+        symtab_add_own_value_as(lhs->data.symbol.name, own_pat, own_body, is_delayed);
+        if (own_pat != lhs) expr_free(own_pat);
 
         /* Special system variables: keep their C-side mirror state in sync.
          * Set has HoldFirst, so for `$RecursionLimit = expr` the rhs is
@@ -3640,6 +3675,17 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 attrs = pure_function_attributes(head);
             }
             
+            /* Mod of an integer polynomial expression (Mod[u q, p],
+             * Mod[l^2 - x1 - x2, p], Mod[a^k, m] over integer-valued leaves):
+             * one mpz pass instead of a dispatch and an unreduced bignum per
+             * Times / Plus / Power.  NULL whenever any part is not of that
+             * shape, and then the ordinary path below runs (src/eval_fused.c). */
+            if (hdef && head->data.symbol.name == SYM_Mod &&
+                e->data.function.arg_count == 2 && !TRACE_ACTIVE()) {
+                Expr* fused = eval_fused_mod(e);
+                if (fused) { expr_free(head); *changed = true; return fused; }
+            }
+
             /* 2. Handle 'Hold' attributes.
              *
              * HoldAllComplete is like HoldAll but additionally suppresses

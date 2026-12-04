@@ -1342,6 +1342,11 @@ division up to 10^4 pulled out: `Sqrt[2*10^40]` is `10^20 Sqrt[2]`.
     - **A zero modulus** gives `Indeterminate` with `Mod::indet` (it used to stay unevaluated), on every surface: scalar, packed, and `Compile`, which hands the zero back to the interpreter.
     - **An infinite dividend** gives `Indeterminate` with `Infinity::indet`. A real infinite modulus returns `n` (`Mod[-3, Infinity]` → `-3`), and `ComplexInfinity` gives `Indeterminate`.
     - **Arity**: one argument draws `Mod::argtu`, other counts `Mod::argt`.
+  - **Fused integer evaluation** (v0.7003). Consider `Mod[x, m]` where `x` is a tree of `Plus`, `Times` and `Power` with non-negative integer exponents, whose leaves are integers or symbols with a plain integer value, and `m` is such a leaf and nonzero. This is the shape of `Mod[u q, p]` and `Mod[l^2 - x1 - x2, p]`.
+    - Such a call is computed in one GMP pass, before its arguments would be evaluated. Intermediates are reduced once they outgrow `m`, and the reduction to `Mod`'s representative happens once at the end. Small powers use square-and-multiply, larger ones `mpz_powm`.
+    - Anything else gives way to the ordinary evaluation, so the answer is the same either way: a symbolic or rational leaf, a negative exponent, `0^0`, a zero modulus, a user rule on `Plus`, `Times`, `Power` or `Mod`, or `Trace`.
+    - A 256-bit `u = Mod[u q, p]` loop step went from 1.06 to 0.45 µs.
+    - See `src/eval_fused.c`.
   - Packed `Mod[buffer, k]` with a constant `k >= 2` uses a reciprocal-multiply arm (`NDBinaryKernel.whole_i`) with an exact integer correction, so the loop has no hardware division. On a pre-built `Range[10^7]` it went from 0.116 s to 0.037 s (the reference 0.047 s), and the results are bit-identical to the `%` path.
 - `Quotient[n, m]`: for **real** `n, m`, `Floor[n/m]` — floored, not truncated or
   rounded, so `Quotient[-5.5, 3.]` is `-2`. For two machine reals it is the

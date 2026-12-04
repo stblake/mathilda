@@ -2040,6 +2040,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
         if (same) {
             expr_free(curr->pattern);
             curr->pattern = canon;          /* same alpha_hash: keep it */
+            curr->all_blanks = 0;
             expr_free(curr->replacement);
             curr->replacement = expr_copy(replacement);
             curr->has_return = -1;   /* computed on first use (rule_result) */
@@ -2066,6 +2067,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     new_rule->ov_tmpl = -1;
     new_rule->literal = literal ? 1 : 0;
     new_rule->nonlinear = pattern_is_nonlinear(canon) ? 1 : 0;
+    new_rule->all_blanks = 0;
     rule_set_slot_keys(new_rule, canon);
     {
         const Expr* op = strip_pattern_wrappers(canon);
@@ -2814,6 +2816,32 @@ void dispatch_stats_epoch_advance(SymbolDef* d) {
     if (ds) ds->calls++;
 }
 
+/* h[x1_, ..., xn_] with distinct names and plain Blank[]s (see Rule.all_blanks):
+ * matching such a pattern against a call of the same arity on a head that is
+ * neither Flat, Orderless nor OneIdentity binds xi to the i-th argument and
+ * cannot fail, so the matcher is not needed. */
+static bool rule_pattern_all_blanks(const Expr* pat) {
+    if (!pat || pat->type != EXPR_FUNCTION || pat->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    size_t n = pat->data.function.arg_count;
+    if (n == 0 || n > 8) return false;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* a = pat->data.function.args[i];
+        if (a->type != EXPR_FUNCTION || a->data.function.arg_count != 2 ||
+            a->data.function.head->type != EXPR_SYMBOL ||
+            a->data.function.head->data.symbol.name != SYM_Pattern) return false;
+        const Expr* nm = a->data.function.args[0];
+        const Expr* b = a->data.function.args[1];
+        if (nm->type != EXPR_SYMBOL || b->type != EXPR_FUNCTION ||
+            b->data.function.arg_count != 0 || b->data.function.head->type != EXPR_SYMBOL ||
+            b->data.function.head->data.symbol.name != SYM_Blank) return false;
+        for (size_t j = 0; j < i; j++)
+            if (pat->data.function.args[j]->data.function.args[0]->data.symbol.name ==
+                nm->data.symbol.name) return false;
+    }
+    return true;
+}
+
 Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
     if (!def || !expr || expr->type != EXPR_FUNCTION) return NULL;
     if (!def->down_values) return NULL;
@@ -2879,13 +2907,28 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
 
         if (ds) ds->tries++;
         MatchEnv* env = env_new();
-        /* Phase 1 stays inline (identical to the pre-feature fast path); only a
-         * failed match falls through to Flat-head leftover matching (Phase 2). */
-        const char* prev_head = match_set_rule_head(def->symbol_name);
-        Expr* result = match(expr, rule->pattern, env)
-            ? replace_bindings_stored(rule->replacement, env)
-            : match_flat_leftover(expr, rule->pattern, rule->replacement, env);
-        match_set_rule_head(prev_head);
+        Expr* result;
+        if (rule->all_blanks == 0)
+            rule->all_blanks = rule_pattern_all_blanks(rule->pattern) ? 1 : 2;
+        if (rule->all_blanks == 1 && rule->dispatch_arity == input_arity &&
+            !(def->attributes & (ATTR_FLAT | ATTR_ORDERLESS | ATTR_ONEIDENTITY)) &&
+            rule->pattern->data.function.head->data.symbol.name == def->symbol_name) {
+            /* f[x_, y_] := ...: bind the arguments directly (the matcher
+             * would bind exactly these, and cannot fail). */
+            for (int32_t i = 0; i < input_arity; i++)
+                env_set(env, rule->pattern->data.function.args[i]->data.function.args[0]->data.symbol.name,
+                        expr->data.function.args[i]);
+            result = replace_bindings_stored(rule->replacement, env);
+        } else {
+            /* Phase 1 stays inline (identical to the pre-feature fast path);
+             * only a failed match falls through to Flat-head leftover
+             * matching (Phase 2). */
+            const char* prev_head = match_set_rule_head(def->symbol_name);
+            result = match(expr, rule->pattern, env)
+                ? replace_bindings_stored(rule->replacement, env)
+                : match_flat_leftover(expr, rule->pattern, rule->replacement, env);
+            match_set_rule_head(prev_head);
+        }
         if (result && rule->scoped_cond) {
             /* Resolve OptionValue first (below), then test the scoped guard. */
             Expr* opts0 = env_get(env, SYM_EnvOptionsPattern);

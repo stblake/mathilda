@@ -23,7 +23,9 @@ Implements lexical scoping by creating unique local variables.
 
 **Features**:
 - `HoldAll`, `Protected`.
-- Variables are renamed to `name$nnn` using `$ModuleNumber`.
+- Variables are renamed to `name$nnn` using `$ModuleNumber`. The name is built
+  directly rather than through `snprintf` (v0.7003): the two formatted prints per
+  local were about a fifth of a small Module function's call.
 - **`$ModuleNumber` is a counter, read through `Internal`ModuleNumber[]`** (v0.6653).
   The symbol holds the delayed OwnValue `$ModuleNumber :> Internal`ModuleNumber[]`, so
   `Module` and `Unique` advance the counter without rewriting a definition or moving the

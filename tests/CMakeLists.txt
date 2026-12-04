@@ -422,6 +422,7 @@ set(COMMON_SRC
     ../src/parse.c
     ../src/linear_boxes.c
     ../src/eval.c
+    ../src/eval_fused.c
     ../src/trace.c
     ../src/message.c
     ../src/internal.c
@@ -3446,6 +3447,10 @@ add_executable(crypto_heads_tests test_crypto_heads.c $<TARGET_OBJECTS:mathilda_
 target_include_directories(crypto_heads_tests PRIVATE ../src)
 target_link_libraries(crypto_heads_tests gmp m)
 add_test(NAME crypto_heads_tests COMMAND crypto_heads_tests)
+add_executable(eval_fused_tests test_eval_fused.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(eval_fused_tests PRIVATE ../src)
+target_link_libraries(eval_fused_tests gmp m)
+add_test(NAME eval_fused_tests COMMAND eval_fused_tests)
 
 add_executable(jacobisymbol_tests test_jacobisymbol.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(jacobisymbol_tests PRIVATE ../src)

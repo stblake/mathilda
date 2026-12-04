@@ -1013,6 +1013,20 @@ static bool scoping_reject_non_list(const char* head, const Expr* vars) {
     return true;
 }
 
+/* The decimal digits of v (v >= 0 in practice; a sign is kept) into out,
+ * which holds at least 21 bytes.  snprintf's format parsing cost more than
+ * the rest of building a Module local. */
+static void module_number_digits(char* out, long long v) {
+    char tmp[24];
+    size_t n = 0;
+    unsigned long long u = v < 0 ? 0ULL - (unsigned long long)v : (unsigned long long)v;
+    do { tmp[n++] = (char)('0' + (int)(u % 10)); u /= 10; } while (u);
+    size_t k = 0;
+    if (v < 0) out[k++] = '-';
+    while (n) out[k++] = tmp[--n];
+    out[k] = '\0';
+}
+
 Expr* builtin_module(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     Expr* vars = res->data.function.args[0];
@@ -1031,8 +1045,9 @@ Expr* builtin_module(Expr* res) {
      * case), in GMP text past it. */
     char mn_stack[24];
     char* mn_text = mn_stack;
-    if (!g_mn_big_on) snprintf(mn_stack, sizeof mn_stack, "%lld", (long long)module_number);
+    if (!g_mn_big_on) module_number_digits(mn_stack, (long long)module_number);
     else mn_text = module_number_text(0);
+    size_t mn_len = strlen(mn_text);
     module_number_add(1);
     if (g_module_clock_bump) eval_clock_bump_binding(g_mn_def);
 
@@ -1065,9 +1080,13 @@ Expr* builtin_module(Expr* res) {
             /* Sized to the name: a fixed buffer truncated a long name before
              * its $nnn suffix, so two Module calls shared one local (audit
              * Module#1). */
-            size_t blen = strlen(orig_name) + (mn_text ? strlen(mn_text) : 0) + 2;
-            char* buf = malloc(blen);
-            snprintf(buf, blen, "%s$%s", orig_name, mn_text ? mn_text : "");
+            /* name$nnn by hand: two snprintf calls per local were a quarter
+             * of a small Module function's call. */
+            size_t olen = strlen(orig_name);
+            char* buf = malloc(olen + mn_len + 2);
+            memcpy(buf, orig_name, olen);
+            buf[olen] = '$';
+            memcpy(buf + olen + 1, mn_text, mn_len + 1);
             info[i].new_name = buf;
             info[i].init_val = init_val;
 

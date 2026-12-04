@@ -94,6 +94,21 @@ static void test_unset_clears_value(void) {
     assert_eval_eq("OwnValues[uv]", "{}", 0);
 }
 
+/* Conditional OwnValues, as in the reference: x := v /; c tests c on every
+ * read; an unconditional value replaces every OwnValue, a conditional one
+ * replaces only the unconditional value; x =. removes them all. */
+static void test_conditional_ownvalues(void) {
+    assert_eval_eq("co1 := 3 /; True; co1", "3", 0);
+    assert_eval_eq("co2 := 4 /; False; co2", "co2", 0);
+    assert_eval_eq("cc = 0; co3 := cc /; cc > 0; {co3, cc = 5; co3}", "{co3, 5}", 0);
+    assert_eval_eq("OwnValues[co3]", "{HoldPattern[co3] :> cc /; cc > 0}", 0);
+    assert_eval_eq("co3 = 1; {OwnValues[co3], co3}", "{{HoldPattern[co3] :> 1}, 1}", 0);
+    assert_eval_eq("co3 := cc /; cc > 0; co3 := 7 /; False; {OwnValues[co3], co3}",
+                   "{{HoldPattern[co3] :> cc /; cc > 0, HoldPattern[co3] :> 7 /; False}, 5}", 0);
+    assert_eval_eq("co3 =.; OwnValues[co3]", "{}", 0);
+    assert_eval_eq("co4 = 3; co4 := 1 /; False; co4 =.; OwnValues[co4]", "{}", 0);
+}
+
 static void test_unset_builtin_form(void) {
     /* Unset[x] is identical to `x =.`. */
     run("ub = 7");
@@ -261,6 +276,7 @@ int main(void) {
 
     /* Memory hygiene */
     TEST(test_unset_define_unset_loop);
+    TEST(test_conditional_ownvalues);
 
     printf("All unset_tests passed.\n");
     return 0;
