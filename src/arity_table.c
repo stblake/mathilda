@@ -109,6 +109,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "Accuracy",         1, 1, NOOPT },
     { "SetAccuracy",      2, 2, NOOPT },
     { "FromContinuedFraction", 1, 1, NOOPT },
+    { "Convergents",      1, 2, NOOPT },
     { "Signature",        1, 1, NOOPT },
     { "PermutationCycles", 1, 2, NOOPT },
     { "GroupElements",    1, 2, NOOPT },

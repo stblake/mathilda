@@ -109,6 +109,7 @@ extern const char* SYM_ConjugateTranspose;
 extern const char* SYM_ConstantArray;
 extern const char* SYM_Continue;
 extern const char* SYM_ContinuedFraction;
+extern const char* SYM_Convergents;
 extern const char* SYM_ContourPoints;
 extern const char* SYM_CoprimeQ;
 extern const char* SYM_Cos;

@@ -16,6 +16,7 @@ void contfrac_init(void);
 
 /* Builtin entry points (exposed for testing / direct dispatch). */
 Expr* builtin_continued_fraction(Expr* res);
+Expr* builtin_convergents(Expr* res);
 Expr* builtin_from_continued_fraction(Expr* res);
 
 #endif /* CONTFRAC_H */

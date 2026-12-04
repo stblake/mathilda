@@ -53,6 +53,7 @@
 #include "sym_names.h"
 #include "contfrac.h"
 #include "numeric.h"   /* numeric_width_precision_bits */
+#include "pack.h"      /* ndbuild_open_i64: packed term lists */
 
 #include <gmp.h>
 #include <stdlib.h>
@@ -62,6 +63,11 @@
 
 #ifdef USE_MPFR
 #include <mpfr.h>
+#endif
+#ifdef USE_FLINT
+#include <flint/fmpz.h>
+#include <flint/fmpq.h>
+#include <flint/fmpz_vec.h>
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -107,6 +113,22 @@ static Expr* mpz_to_expr(const mpz_t z) {
 /* Build a flat List[...] expression from the accumulated terms. */
 static Expr* tv_to_list(const TermVec* t) {
     size_t n = t->n;
+    /* Every term a machine integer (the usual case: the terms of a random
+     * rational are small): write a packed int64 buffer.  A boxed List of the
+     * ~600 terms of a 1024-bit quotient cost 0.2 ms, most of it spent after
+     * the expansion itself.  NULL (under the packing threshold, packing
+     * off) builds the List as before. */
+    bool words = n > 0;
+    for (size_t i = 0; i < n && words; i++) words = mpz_fits_slong_p(t->v[i]) &&
+        mpz_sizeinbase(t->v[i], 2) < 63;
+    if (words) {
+        int64_t* buf = NULL;
+        Expr* node = ndbuild_open_i64((int64_t)n, &buf);
+        if (node) {
+            for (size_t i = 0; i < n; i++) buf[i] = (int64_t)mpz_get_si(t->v[i]);
+            return node;
+        }
+    }
     Expr** args = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) args[i] = mpz_to_expr(t->v[i]);
     Expr* list = expr_new_function(expr_new_symbol(SYM_List), args, n);
@@ -190,6 +212,51 @@ static void cf_rational(mpz_t p, mpz_t q, long nlimit, TermVec* out) {
     }
     mpz_clears(a, r, (mpz_ptr)0);
 }
+
+#ifdef USE_FLINT
+/* A large rational (both parts >= 256 bits): FLINT's half-gcd expansion
+ * (fmpq_get_cfrac) -- the same floor-convention terms as the loop above, in
+ * O(M(n) log n) rather than a schoolbook division per term -- written straight
+ * into the result: a packed int64 buffer when every term is a machine word,
+ * else a List.  A 1024-bit quotient has ~600 terms; building an mpz and then
+ * an Expr for each cost 0.2 ms, now ~0.05 ms.  NULL: not this case. */
+static Expr* cf_rational_flint(const mpz_t p, const mpz_t q, long nlimit) {
+    if (mpz_sizeinbase(q, 2) < 256 || mpz_sizeinbase(p, 2) < 256) return NULL;
+    fmpq_t x, rem;
+    fmpq_init(x);
+    fmpq_init(rem);
+    fmpz_set_mpz(fmpq_numref(x), p);
+    fmpz_set_mpz(fmpq_denref(x), q);
+    fmpq_canonicalise(x);
+    /* A quotient of b-bit numbers has at most ~1.44 b + 2 terms. */
+    slong cap = (slong)(1.5 * (double)(mpz_sizeinbase(p, 2) + mpz_sizeinbase(q, 2))) + 8;
+    if (nlimit > 0 && nlimit < cap) cap = nlimit;
+    fmpz* c = _fmpz_vec_init(cap);
+    slong k = fmpq_get_cfrac(c, rem, x, cap);
+    Expr* out = NULL;
+    if (fmpq_is_zero(rem) || (nlimit > 0 && k == nlimit)) {
+        bool words = k > 0;
+        for (slong i = 0; i < k && words; i++) words = !COEFF_IS_MPZ(c[i]);
+        int64_t* buf = NULL;
+        if (words) out = ndbuild_open_i64((int64_t)k, &buf);
+        if (out) {
+            for (slong i = 0; i < k; i++) buf[i] = (int64_t)c[i];
+        } else {
+            Expr** args = malloc(sizeof(Expr*) * (size_t)(k ? k : 1));
+            mpz_t t;
+            mpz_init(t);
+            for (slong i = 0; i < k; i++) { fmpz_get_mpz(t, c + i); args[i] = mpz_to_expr(t); }
+            mpz_clear(t);
+            out = expr_new_function(expr_new_symbol(SYM_List), args, (size_t)k);
+            free(args);
+        }
+    }
+    _fmpz_vec_clear(c, cap);
+    fmpq_clear(x);
+    fmpq_clear(rem);
+    return out;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /* 2. Quadratic surd Sqrt[D] (D positive integer).                     */
@@ -594,6 +661,12 @@ Expr* builtin_continued_fraction(Expr* res) {
     {
         mpz_t p, q;
         if (expr_get_rational(x, p, q)) {
+#ifdef USE_FLINT
+            if (mpz_sgn(q) > 0) {
+                Expr* fr = cf_rational_flint(p, q, nlimit);
+                if (fr) { mpz_clears(p, q, (mpz_ptr)0); return fr; }
+            }
+#endif
             TermVec out;
             tv_init(&out);
             cf_rational(p, q, nlimit, &out);
@@ -933,6 +1006,131 @@ static Expr* fcf_terms(const Expr* seq, size_t n) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Convergents.                                                        */
+/* ------------------------------------------------------------------ */
+
+/* The terms of a continued fraction as a plain List (a packed buffer is
+ * materialised), or NULL when e is not a flat list -- a periodic expansion
+ * {a0, {block}} has no finite list of convergents. */
+static Expr* conv_terms(Expr* e) {
+    Expr* l = (e->type == EXPR_NDARRAY) ? pack_unpack(e) : expr_copy(e);
+    if (!l || l->type != EXPR_FUNCTION || l->data.function.head->type != EXPR_SYMBOL ||
+        l->data.function.head->data.symbol.name != SYM_List) {
+        if (l) expr_free(l);
+        return NULL;
+    }
+    for (size_t i = 0; i < l->data.function.arg_count; i++) {
+        const Expr* t = l->data.function.args[i];
+        if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+            t->data.function.head->data.symbol.name == SYM_List) { expr_free(l); return NULL; }
+    }
+    return l;
+}
+
+/* p_k / q_k from p_k = a_k p_{k-1} + p_{k-2}, q_k = a_k q_{k-1} + q_{k-2},
+ * with (p_{-1}, q_{-1}) = (1, 0) and (p_{-2}, q_{-2}) = (0, 1).  Integer
+ * terms run in GMP; NULL when a denominator vanishes (the generic path then
+ * says so). */
+static Expr* conv_integer(const Expr* l) {
+    size_t n = l->data.function.arg_count;
+    mpz_t p0, p1, q0, q1, a, t;
+    mpz_inits(p1, q0, a, t, (mpz_ptr)0);
+    mpz_init_set_ui(p0, 1);          /* p_{k-1} */
+    mpz_init_set_ui(q1, 1);          /* q_{k-2}; p1 = p_{k-2} = 0, q0 = q_{k-1} = 0 */
+    mpq_t r;
+    mpq_init(r);
+    Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
+    size_t k = 0;
+    for (; k < n; k++) {
+        expr_set_mpz(l->data.function.args[k], a);
+        mpz_mul(t, a, p0); mpz_add(t, t, p1); mpz_swap(p1, p0); mpz_swap(p0, t);
+        mpz_mul(t, a, q0); mpz_add(t, t, q1); mpz_swap(q1, q0); mpz_swap(q0, t);
+        if (mpz_sgn(q0) == 0) break;
+        /* p_k q_{k-1} - p_{k-1} q_k = (-1)^(k+1) for integer terms, so p_k
+         * and q_k are coprime: only the sign needs normalising, no gcd. */
+        mpz_set(mpq_numref(r), p0);
+        mpz_set(mpq_denref(r), q0);
+        if (mpz_sgn(q0) < 0) { mpz_neg(mpq_numref(r), mpq_numref(r)); mpz_neg(mpq_denref(r), mpq_denref(r)); }
+        Expr* num = mpz_to_expr(mpq_numref(r));
+        if (mpz_cmp_ui(mpq_denref(r), 1) == 0) out[k] = num;
+        else {
+            Expr* rr[2] = { num, mpz_to_expr(mpq_denref(r)) };
+            out[k] = expr_new_function(expr_new_symbol(SYM_Rational), rr, 2);
+        }
+    }
+    Expr* res = NULL;
+    if (k == n) res = expr_new_function(expr_new_symbol(SYM_List), out, n);
+    else for (size_t i = 0; i < k; i++) expr_free(out[i]);
+    free(out);
+    mpq_clear(r);
+    mpz_clears(p0, p1, q0, q1, a, t, (mpz_ptr)0);
+    return res;
+}
+
+/* Any other terms (rationals, symbols): the same recurrences in the
+ * evaluator, numerator and denominator expanded, each convergent p/q. */
+static Expr* conv_generic(const Expr* l) {
+    size_t n = l->data.function.arg_count;
+    Expr *p0 = expr_new_integer(1), *p1 = expr_new_integer(0);   /* p_{k-1}, p_{k-2} */
+    Expr *q0 = expr_new_integer(0), *q1 = expr_new_integer(1);
+    Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t k = 0; k < n; k++) {
+        Expr* a = l->data.function.args[k];
+        Expr* pa = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(a), expr_copy(p0) }, 2),
+            expr_copy(p1) }, 2);
+        Expr* qa = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(a), expr_copy(q0) }, 2),
+            expr_copy(q1) }, 2);
+        Expr* pn = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), &pa, 1));
+        Expr* qn = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), &qa, 1));
+        expr_free(p1); p1 = p0; p0 = expr_copy(pn);
+        expr_free(q1); q1 = q0; q0 = expr_copy(qn);
+        Expr* inv = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ qn, expr_new_integer(-1) }, 2);
+        out[k] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ pn, inv }, 2));
+    }
+    Expr* res = expr_new_function(expr_new_symbol(SYM_List), out, n);
+    free(out);
+    expr_free(p0); expr_free(p1); expr_free(q0); expr_free(q1);
+    return res;
+}
+
+/* Convergents[{a0, a1, ...}], Convergents[x], Convergents[x, n]. */
+Expr* builtin_convergents(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t ac = res->data.function.arg_count;
+    if (ac < 1 || ac > 2) return NULL;
+    Expr* x = res->data.function.args[0];
+    Expr* src;
+    if (ac == 2) {
+        Expr* nn = res->data.function.args[1];
+        if (nn->type != EXPR_INTEGER || nn->data.integer <= 0) return NULL;
+        bool is_list = x->type == EXPR_NDARRAY ||
+            (x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
+             x->data.function.head->data.symbol.name == SYM_List);
+        Expr* a[2] = { expr_copy(x), expr_copy(nn) };
+        src = eval_and_free(expr_new_function(expr_new_symbol(is_list ? "Take" : SYM_ContinuedFraction), a, 2));
+    } else if (x->type == EXPR_NDARRAY ||
+               (x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
+                x->data.function.head->data.symbol.name == SYM_List)) {
+        src = expr_copy(x);
+    } else {
+        Expr* a[1] = { expr_copy(x) };
+        src = eval_and_free(expr_new_function(expr_new_symbol(SYM_ContinuedFraction), a, 1));
+    }
+    Expr* l = src ? conv_terms(src) : NULL;
+    if (src) expr_free(src);
+    if (!l) return NULL;
+    bool ints = true;
+    for (size_t i = 0; i < l->data.function.arg_count && ints; i++)
+        ints = expr_is_integer_like(l->data.function.args[i]);
+    Expr* r = ints ? conv_integer(l) : NULL;
+    if (!r) r = conv_generic(l);
+    expr_free(l);
+    return r;
+}
+
+/* ------------------------------------------------------------------ */
 /* Registration.                                                       */
 /* ------------------------------------------------------------------ */
 void contfrac_init(void) {
@@ -942,4 +1140,7 @@ void contfrac_init(void) {
 
     symtab_add_builtin("FromContinuedFraction", builtin_from_continued_fraction);
     symtab_get_def("FromContinuedFraction")->attributes |= ATTR_PROTECTED;
+
+    symtab_add_builtin(SYM_Convergents, builtin_convergents);
+    symtab_get_def(SYM_Convergents)->attributes |= ATTR_PROTECTED;
 }

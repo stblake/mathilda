@@ -46,7 +46,10 @@ int mth_is_prime_mpz(const mpz_t n) {
         mpz_export(&v, NULL, -1, sizeof v, 0, 0, n);
         return fi_u64_is_prime(v);
     }
-    return mpz_probab_prime_p(n, 25) != 0;
+    /* reps = 24 is exactly BPSW in GMP >= 6.2 (each rep above 24 adds a
+     * Miller-Rabin round with a random base): no BPSW pseudoprime is known,
+     * and the extra round cost half again on a 4423-bit Mersenne prime. */
+    return mpz_probab_prime_p(n, 24) != 0;
 }
 
 /* Gaussian-integer primality test for a complex number a + b*I with

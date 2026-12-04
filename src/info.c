@@ -3658,6 +3658,13 @@ void info_init(void) {
         "repeating cyclically -- every quadratic irrational is eventually periodic (Lagrange).  "
         "Inexact Real / MPFR inputs yield terms only as far as the precision determines them.  "
         "ContinuedFraction is Listable.");
+    symtab_set_docstring("Convergents",
+        "Convergents[{a0, a1, ..., an}] gives the convergents p_k/q_k of the continued fraction with "
+        "those terms, from p_k = a_k p_(k-1) + p_(k-2) and q_k = a_k q_(k-1) + q_(k-2) with numerator "
+        "and denominator expanded; the terms may be symbolic.\n"
+        "Convergents[x] gives the convergents of ContinuedFraction[x] for a rational or inexact x.\n"
+        "Convergents[x, n] gives the first n (of the first n terms of a list).\n"
+        "A periodic expansion has no finite list and stays unevaluated.");
     symtab_set_docstring("FromContinuedFraction",
         "FromContinuedFraction[{a1, a2, ..., an}] reconstructs a1 + 1/(a2 + 1/(a3 + ... + 1/an)), the "
         "convergent of a continued fraction, in nested (un-expanded) form; the inverse of "

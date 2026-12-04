@@ -9,6 +9,7 @@
 #include "arithmetic.h"
 #include "eval.h"
 #include "sym_names.h"
+#include "facint.h"       /* mth_is_prime_mpz */
 #include "internal.h"
 #include "common.h"      /* head_is */
 #include "print.h"
@@ -90,15 +91,13 @@ static int modroot_brute(mpz_t x, const mpz_t c, const mpz_t r, const mpz_t m) {
 static int tonelli_shanks(mpz_t x, const mpz_t a, const mpz_t p) {
     if (mpz_sgn(a) == 0) { mpz_set_ui(x, 0); return 1; }
 
+    /* Euler's criterion by the Jacobi symbol: equal to the Legendre symbol
+     * for a prime p, at gcd cost rather than a modular exponentiation. */
+    if (mpz_jacobi(a, p) != 1) return 0;
     mpz_t pm1, half, leg;
     mpz_inits(pm1, half, leg, NULL);
     mpz_sub_ui(pm1, p, 1);
     mpz_fdiv_q_2exp(half, pm1, 1);
-    mpz_powm(leg, a, half, p);
-    if (mpz_cmp_ui(leg, 1) != 0) {
-        mpz_clears(pm1, half, leg, NULL);
-        return 0;
-    }
 
     /* p ≡ 3 (mod 4) shortcut: x = a^((p+1)/4) mod p. */
     if (mpz_tstbit(p, 1) == 1) {
@@ -122,8 +121,7 @@ static int tonelli_shanks(mpz_t x, const mpz_t a, const mpz_t p) {
     mpz_inits(z, leg_z, NULL);
     mpz_set_ui(z, 2);
     for (;;) {
-        mpz_powm(leg_z, z, half, p);
-        if (mpz_cmp(leg_z, pm1) == 0) break;
+        if (mpz_jacobi(z, p) == -1) break;   /* the smallest non-residue, as before */
         mpz_add_ui(z, z, 1);
         if (mpz_cmp(z, p) >= 0) {
             mpz_clears(z, leg_z, q, pm1, half, leg, NULL);
@@ -406,6 +404,24 @@ done:
     return rc;
 }
 
+/* Is m prime?  The last few moduli found prime are remembered: a loop of
+ * PowerMod[a, 1/2, p] over one large p paid a BPSW test (half of a 256-bit
+ * call) on every iteration.  Only the evaluator thread reaches PowerMod. */
+static bool modroot_known_prime(const mpz_t m) {
+    enum { CACHE = 8 };
+    static mpz_t cache[CACHE];
+    static int filled = 0, next = 0;
+    for (int i = 0; i < filled; i++)
+        if (mpz_cmp(cache[i], m) == 0) return true;
+    if (!mth_is_prime_mpz(m)) return false;
+    if (mpz_sizeinbase(m, 2) > 64) {            /* a word is cheap to test again */
+        if (filled < CACHE) mpz_init(cache[filled++]);
+        mpz_set(cache[next], m);
+        next = (next + 1) % CACHE;
+    }
+    return true;
+}
+
 /* Top-level: x in [0, m) with x^r ≡ c (mod m), as MR_FOUND / MR_NONE (no
  * solution, proven) / MR_UNSUPPORTED (undecided: leave PowerMod alone). */
 static int modular_root(mpz_t x, const mpz_t c, const mpz_t r, const mpz_t m) {
@@ -415,7 +431,7 @@ static int modular_root(mpz_t x, const mpz_t c, const mpz_t r, const mpz_t m) {
     if (mpz_cmp_ui(r, 1) == 0) { mpz_mod(x, c, m); return MR_FOUND; }
 
     Expr* fact = NULL;
-    if (!mpz_probab_prime_p(m, 25)) {
+    if (!modroot_known_prime(m)) {
         /* internal_factorinteger takes ownership of the args array contents. */
         Expr* args[1] = { expr_bigint_normalize(expr_new_bigint_from_mpz(m)) };
         fact = internal_factorinteger(args, 1);

@@ -1102,6 +1102,10 @@ static void pack_mark_aware_heads(void) {
          * magnitudes) straight off it: one scalar for the whole array. They
          * came off NOT_AWARE when they stopped being Listable. */
         "Precision", "Accuracy",
+        /* Convergents takes a term list, packed (ContinuedFraction's own output
+         * is an int64 buffer) or a visible NDArray, and walks it once
+         * (src/contfrac.c conv_terms); its answer is a List of Rationals. */
+        "Convergents",
     };
     for (size_t i = 0; i < sizeof(AWARE) / sizeof(AWARE[0]); i++)
         symtab_set_packed_aware(AWARE[i]);

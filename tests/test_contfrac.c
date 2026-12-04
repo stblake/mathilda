@@ -65,6 +65,40 @@ static void test_big_rational(void) {
         "{124999998873437499901, 1, 1, 2, 1, 1, 4, 1, 2, 1, 1503, 2, 1, 2, 1, 5, 1, 3}");
 }
 
+/* A large rational takes FLINT's half-gcd expansion and comes back as a
+ * packed int64 list (v0.6994): the same terms as the Euclidean loop, which is
+ * the oracle here (FromContinuedFraction inverts it exactly). */
+static void test_huge_rational_flint(void) {
+    cf_check("SeedRandom[8]; With[{x = RandomInteger[2^1024]/RandomInteger[2^1024]}, "
+             "FromContinuedFraction[ContinuedFraction[x]] === x]", "True");
+    cf_check("SeedRandom[8]; With[{x = RandomInteger[2^1024]/RandomInteger[2^1024]}, "
+             "ContinuedFraction[x, 9] === Take[ContinuedFraction[x], 9]]", "True");
+    cf_check("With[{c = ContinuedFraction[(2^600 + 1)/(3^300 + 7), 3]}, "
+             "{Length[c], c[[1]] === Quotient[2^600 + 1, 3^300 + 7]}]", "{3, True}");
+    cf_check("With[{c = ContinuedFraction[-(2^400 + 3)/(3^260 + 1)]}, "
+             "{First[c] < 0, FromContinuedFraction[c] === -(2^400 + 3)/(3^260 + 1)}]", "{True, True}");
+    /* a term too large for a machine word keeps a boxed List */
+    cf_check("ContinuedFraction[(2^700 + 1)/(2^300 + 1)][[1]] === Quotient[2^700 + 1, 2^300 + 1]", "True");
+}
+
+/* Convergents: p_k/q_k from the term recurrences. */
+static void test_convergents(void) {
+    cf_check("Convergents[{a, b, c}]", "{a, (1 + a b)/b, (a + c + a b c)/(1 + b c)}");
+    cf_check("Convergents[Pi, 5]", "{3, 22/7, 333/106, 355/113, 103993/33102}");
+    cf_check("Convergents[355/113]", "{3, 22/7, 355/113}");
+    cf_check("Convergents[Sqrt[2], 6]", "{1, 3/2, 7/5, 17/12, 41/29, 99/70}");
+    cf_check("Convergents[{3, 7, 15, 1, 292}, 3]", "{3, 22/7, 333/106}");
+    cf_check("Convergents[0.75]", "{0, 1, 3/4}");
+    cf_check("Convergents[{1/2, 3}]", "{1/2, 5/6}");
+    cf_check("Convergents[{}]", "{}");
+    cf_check("Convergents[{-3, -2, 5, -1, 4}] === "
+             "Table[FromContinuedFraction[Take[{-3, -2, 5, -1, 4}, k]], {k, 5}]", "True");
+    cf_check("Convergents[Sqrt[2]]", "Convergents[Sqrt[2]]");   /* periodic: no finite list */
+    cf_check("SeedRandom[8]; With[{x = RandomInteger[2^1024]/RandomInteger[2^1024]}, "
+             "Last[Convergents[x]] === x]", "True");
+    cf_check("Attributes[Convergents]", "{Protected}");
+}
+
 /* ------------------------------------------------------------------ */
 /* Quadratic surds Sqrt[d].                                            */
 /* ------------------------------------------------------------------ */
@@ -272,6 +306,8 @@ int main(void) {
     TEST(test_rationals);
     TEST(test_rational_count);
     TEST(test_big_rational);
+    TEST(test_huge_rational_flint);
+    TEST(test_convergents);
     TEST(test_sqrt_periodic);
     TEST(test_sqrt_count);
     TEST(test_sqrt_too_long_unevaluated);

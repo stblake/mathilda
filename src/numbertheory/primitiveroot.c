@@ -144,45 +144,17 @@ static pr_cyclic_kind pr_classify(const mpz_t n, mpz_t p_out, uint64_t* k_out) {
 /* PR_MAX_DISTINCT_PRIMES is defined in numbertheory_internal.h */
 
 /* Collect distinct prime divisors of m (m >= 1) into out[0..*count).
- * out has capacity PR_MAX_DISTINCT_PRIMES; *count must be 0 on entry and
- * each written out[i] is mpz_init_set by the routine.  Returns true on
- * success.  Caller must mpz_clear out[0..*count) on both true and false.
+ * out has capacity PR_MAX_DISTINCT_PRIMES; each written out[i] is
+ * mpz_init_set by the routine, and entries already present are kept (callers
+ * chain this with pr_add_unique).  Returns true on success.  Caller must
+ * mpz_clear out[0..*count) on both true and false.
  *
- * Strategy:
- *   - Trial-divide by primes up to PR_TRIAL_LIMIT (covers p - 1 for any
- *     p up to PR_TRIAL_LIMIT^2 ~ 1e10 in one pass).
- *   - If a non-trivial cofactor remains, descend via Pollard rho until
- *     all factors are prime.
- * This avoids pulling in the full FactorInteger pipeline for what is
- * almost always a small number (p - 1). */
-#define PR_TRIAL_LIMIT 100000UL
-
-static void pr_pollard_rho(mpz_t f_out, const mpz_t n_in, unsigned long c) {
-    mpz_t x, y, d, diff, n;
-    mpz_inits(x, y, d, diff, n, NULL);
-    mpz_set(n, n_in);
-    mpz_set_ui(x, 2);
-    mpz_set_ui(y, 2);
-    mpz_set_ui(d, 1);
-    unsigned long steps = 0;
-    while (mpz_cmp_ui(d, 1) == 0 && steps < 1000000UL) {
-        /* x = x^2 + c mod n */
-        mpz_mul(x, x, x); mpz_add_ui(x, x, c); mpz_mod(x, x, n);
-        /* y = (y^2 + c)^2 + c mod n  (advance two steps) */
-        mpz_mul(y, y, y); mpz_add_ui(y, y, c); mpz_mod(y, y, n);
-        mpz_mul(y, y, y); mpz_add_ui(y, y, c); mpz_mod(y, y, n);
-        mpz_sub(diff, x, y); mpz_abs(diff, diff);
-        mpz_gcd(d, diff, n);
-        steps++;
-    }
-    if (mpz_cmp(d, n) == 0 || mpz_cmp_ui(d, 1) == 0) {
-        mpz_set_ui(f_out, 0); /* failure signal */
-    } else {
-        mpz_set(f_out, d);
-    }
-    mpz_clears(x, y, d, diff, n, NULL);
-}
-
+ * The factorisation is FactorInteger's engine (facint_factor_complete): a
+ * prime table, then BPSW on the cofactor and the splitters only when it is
+ * composite.  The previous helper trial-divided by every integer to 10^5
+ * with no early exit, then ran its own rho: 0.65 ms for a 256-bit safe prime
+ * (where p - 1 = 2 q is done after one division) and 7 ms for a 40-digit
+ * prime whose p - 1 has a 20-digit factor. */
 static bool pr_add_unique(mpz_t* out, size_t* count, const mpz_t p) {
     for (size_t i = 0; i < *count; i++) {
         if (mpz_cmp(out[i], p) == 0) return true;
@@ -193,63 +165,17 @@ static bool pr_add_unique(mpz_t* out, size_t* count, const mpz_t p) {
     return true;
 }
 
-static bool pr_distinct_primes_recursive(mpz_t n, mpz_t* out, size_t* count) {
-    if (mpz_cmp_ui(n, 1) <= 0) return true;
-    if (mpz_probab_prime_p(n, 25)) return pr_add_unique(out, count, n);
-    mpz_t f, q;
-    mpz_inits(f, q, NULL);
-    bool ok = false;
-    for (unsigned long c = 1; c < 3 && !ok; c++) {   /* then facint, below */
-        pr_pollard_rho(f, n, c);
-        if (mpz_sgn(f) != 0 && mpz_cmp_ui(f, 1) > 0 && mpz_cmp(f, n) < 0) {
-            ok = true;
-        }
-    }
-    if (!ok) {
-        /* Rho's budget is spent (p - 1 = 2 * 1000000000000037 *
-         * 1000000000002667 needs ~3*10^7 steps): the full FactorInteger
-         * engine, as MultiplicativeOrder uses, proves the factorisation. */
-        mpz_clears(f, q, NULL);
-        mpz_t pr[PR_MAX_DISTINCT_PRIMES];
-        int64_t ex[PR_MAX_DISTINCT_PRIMES];
-        int cnt = 0;
-        if (!facint_factor_complete(n, pr, ex, PR_MAX_DISTINCT_PRIMES, &cnt)) return false;
-        bool added = true;
-        for (int i = 0; i < cnt; i++) {
-            if (added) added = pr_add_unique(out, count, pr[i]);
-            mpz_clear(pr[i]);
-        }
-        return added;
-    }
-    mpz_divexact(q, n, f);
-    bool result = pr_distinct_primes_recursive(f, out, count) &&
-                  pr_distinct_primes_recursive(q, out, count);
-    mpz_clears(f, q, NULL);
-    return result;
-}
-
-/* Append distinct prime factors of m_in to out[*count..]; preserves any
- * entries already present (callers chain this with pr_add_unique). */
 bool pr_collect_distinct_primes(const mpz_t m_in, mpz_t* out, size_t* count) {
     if (mpz_cmp_ui(m_in, 1) <= 0) return true;
-    mpz_t m;
-    mpz_init_set(m, m_in);
-    for (unsigned long p = 2; p < PR_TRIAL_LIMIT && mpz_cmp_ui(m, 1) > 0; p++) {
-        if (mpz_divisible_ui_p(m, p)) {
-            mpz_t pz;
-            mpz_init_set_ui(pz, p);
-            if (!pr_add_unique(out, count, pz)) {
-                mpz_clear(pz);
-                mpz_clear(m);
-                return false;
-            }
-            mpz_clear(pz);
-            while (mpz_divisible_ui_p(m, p)) mpz_divexact_ui(m, m, p);
-        }
-    }
+    mpz_t pr[PR_MAX_DISTINCT_PRIMES];
+    int64_t ex[PR_MAX_DISTINCT_PRIMES];
+    int cnt = 0;
+    if (!facint_factor_complete(m_in, pr, ex, PR_MAX_DISTINCT_PRIMES, &cnt)) return false;
     bool ok = true;
-    if (mpz_cmp_ui(m, 1) > 0) ok = pr_distinct_primes_recursive(m, out, count);
-    mpz_clear(m);
+    for (int i = 0; i < cnt; i++) {
+        if (ok) ok = pr_add_unique(out, count, pr[i]);
+        mpz_clear(pr[i]);
+    }
     return ok;
 }
 

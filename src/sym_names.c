@@ -116,6 +116,7 @@ const char* SYM_ConjugateTranspose = NULL;
 const char* SYM_ConstantArray = NULL;
 const char* SYM_Continue = NULL;
 const char* SYM_ContinuedFraction = NULL;
+const char* SYM_Convergents = NULL;
 const char* SYM_ContourPoints = NULL;
 const char* SYM_CoprimeQ = NULL;
 const char* SYM_Cos = NULL;
@@ -1373,6 +1374,7 @@ void sym_names_init(void) {
     SYM_ConstantArray              = intern_symbol("ConstantArray");
     SYM_Continue                   = intern_symbol("Continue");
     SYM_ContinuedFraction          = intern_symbol("ContinuedFraction");
+    SYM_Convergents                = intern_symbol("Convergents");
     SYM_ContourPoints              = intern_symbol("ContourPoints");
     SYM_CoprimeQ                   = intern_symbol("CoprimeQ");
     SYM_Cos                        = intern_symbol("Cos");
