@@ -1922,6 +1922,33 @@ static Expr* listable_machine_binary(const Expr* e, size_t len) {
     return res;
 }
 
+/* Offer a threaded result for packing when the call NARROWED a BigInt list to
+ * machine numbers: Mod[bigints, q], Quotient[lcgStates, 2^32], BitAnd[w, 255].
+ * Such an input can never be packed itself (it holds values past int64), so
+ * its threaded result came back as a plain List of int64 Integers that no
+ * producer repacked, and every consumer downstream -- Dot, Mod, Partition, the
+ * element-wise arithmetic -- ran on boxed Exprs. Measured on the LWE step
+ * Mod[A.s + e, q] over such data: 19x.
+ *
+ * Gated on a BigInt element in some List argument, not offered to every
+ * threaded result, because each head that starts producing packed lists
+ * exposes the internal callers that evaluate it and walk the args (see
+ * pack_eval_plain in pack.h); the BigInt gate keeps that surface to integer
+ * narrowing, where the win is. pack_offer itself applies the threshold and the
+ * master switch and declines a mixed or symbolic result, so the value never
+ * changes. The scan stops at the first BigInt found. */
+static Expr* listable_repack_narrowed(const Expr* call, Expr* res) {
+    if (res->data.function.arg_count < pack_min_elements()) return res;
+    for (size_t i = 0; i < call->data.function.arg_count; i++) {
+        const Expr* a = call->data.function.args[i];
+        if (a->type != EXPR_FUNCTION || a->data.function.head->type != EXPR_SYMBOL ||
+            a->data.function.head->data.symbol.name != SYM_List) continue;
+        for (size_t j = 0; j < a->data.function.arg_count; j++)
+            if (a->data.function.args[j]->type == EXPR_BIGINT) return pack_offer(res);
+    }
+    return res;
+}
+
 /*
  * apply_listable:
  * Implements automatic threading of functions over lists.
@@ -2005,7 +2032,7 @@ static Expr* apply_listable(Expr* e, bool* tdlen) {
     
     Expr* final_res = expr_new_function(expr_new_symbol(SYM_List), new_list_args, list_len);
     free(new_list_args);
-    return final_res;
+    return listable_repack_narrowed(e, final_res);
 }
 
 /*

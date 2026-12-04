@@ -90,6 +90,7 @@ at least **4 elements in total** (the product of its dimensions, so a
 | `Array`, `RandomInteger` | offered after building |
 | `Sort`, `Select` | offered after building |
 | `NestList`, `FoldList`, `NestWhileList`, `FixedPointList` | offered after building |
+| a `Listable` head threaded over a list holding BigInts (`Mod`, `Quotient`, `BitAnd`, …) | offered after threading |
 
 A producer writes a buffer only where every element it would otherwise have
 boxed has the **same head**, which is what keeps the representation invisible.
@@ -128,6 +129,14 @@ ordinary path whatever the threshold is. `ToNDArray` packs it on request.
 
 Set `MATHILDA_PACK_MIN` in the environment to override the threshold for a
 session.
+
+The `Listable` row covers the integer narrowing that lattice and hash code is
+built on: `Mod[Quotient[lcgStates, 2^32], q]`, where the states run past 2⁶³ and
+so cannot pack, but every result fits a machine word. Without it the result stayed
+an ordinary list and everything downstream (`Dot`, `Mod`, `Partition`) ran on it
+element by element: the LWE step `Mod[A . s + e, q]` cost 708 ms instead of 33 ms.
+The offer is made only when some threaded list holds a BigInt, so a head whose
+inputs were already packable is not affected.
 
 Nested producers give a genuine rank-N array rather than a list of buffers:
 `Table[i j, {i, 300}, {j, 300}]` is one rank-2 packed array.

@@ -145,6 +145,33 @@ static Expr* nd_blas_matmul(const Expr* a, const Expr* b) {
 }
 #endif
 
+/* See ndarray.h. The caller has bounded every partial sum well inside 2^53, so
+ * each double BLAS forms is an exact integer and the conversions both ways are
+ * exact. The scalar of a vector . vector lands in out[0]. */
+bool nd_dot_i64_via_f64(const int64_t* A, int rankA, const int64_t* dimsA,
+                        const int64_t* B, int rankB, const int64_t* dimsB,
+                        int64_t* out) {
+#ifdef USE_LAPACK
+    size_t na = (size_t)dimsA[0] * (rankA == 2 ? (size_t)dimsA[1] : 1);
+    size_t nb = (size_t)dimsB[0] * (rankB == 2 ? (size_t)dimsB[1] : 1);
+    double* Ad = malloc(sizeof(double) * (na ? na : 1));
+    double* Bd = malloc(sizeof(double) * (nb ? nb : 1));
+    if (!Ad || !Bd) { free(Ad); free(Bd); return false; }
+    for (size_t i = 0; i < na; i++) Ad[i] = (double)A[i];
+    for (size_t i = 0; i < nb; i++) Bd[i] = (double)B[i];
+    double* r = nd_blas_buf(Ad, rankA, dimsA, Bd, rankB, dimsB);
+    free(Ad); free(Bd);
+    if (!r) return false;
+    size_t nr = (size_t)(rankA == 2 ? dimsA[0] : 1) * (size_t)(rankB == 2 ? dimsB[1] : 1);
+    for (size_t i = 0; i < nr; i++) out[i] = (int64_t)r[i];
+    free(r);
+    return true;
+#else
+    (void)A; (void)rankA; (void)dimsA; (void)B; (void)rankB; (void)dimsB; (void)out;
+    return false;
+#endif
+}
+
 /* Machine Dot for the compiler (COMPILE_MISSING.md §3, A_NDFN2 / V_NDFN2).
  *
  * Both operands are already dense NDArrays -- the compiled path never holds a

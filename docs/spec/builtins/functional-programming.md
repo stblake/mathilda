@@ -556,6 +556,7 @@ Level specifications (shared by `Map`, `Apply`, `MapIndexed`, `Scan`, `FreeQ`, `
   a machine number the output repacks into an `NDArray` (packed in → packed out,
   like `Sin[arr]`); a symbolic result yields a `List`. A non-default level spec
   materializes the array and maps generically.
+- **Packed integer arrays** reach `Map` as buffers, the same as real ones, so `f` receives each row of a packed integer matrix as a packed row. Until v0.6996 the matrix was unpacked first and `Map[PackedArrayQ, Partition[Range[2048], 512]]` was all `False`. Every route reads the integers exactly.
 - **Compilable** inside `Compile[]` over a rank-1 array argument at the default
   level. An elementwise body is fused into one strip-mined, optionally threaded
   pass; any other body runs a per-element loop. Rank ≥ 2 is not compiled, because

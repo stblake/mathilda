@@ -1294,6 +1294,15 @@ static void pack_mark_aware_heads(void) {
          * argsorts in int64 for the same reason, so the permutation is correct
          * past 2^53 too. */
         "Sort", "Transpose", "Ordering",
+        /* Map reads an int64 buffer three ways, each exact: numloop_map widens
+         * it through (double) exactly as to_machine_double does an Integer and
+         * answers only when every result is inexact; the default-level walk
+         * hands f each row as an int64 sub-buffer (rank >= 2) or an exact
+         * Integer (rank 1) via ndarray_part; any other level materialises with
+         * ndarray_to_nested_list. Without it a packed integer matrix
+         * materialised before Map ran, so f saw plain rows and every consumer
+         * of Map[f, m] fell off the buffer path. */
+        "Map",
         /* Pure element MOVES: whole rows by memcpy, never through ndt_get, so
          * exactness is not in question -- there is no arithmetic to be exact
          * about. Verified individually in src/ndstruct.c; Reverse also keeps

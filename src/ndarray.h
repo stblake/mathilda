@@ -239,6 +239,14 @@ void* nd_dot2_buf(const void* pa, NDType dta, int rankA, const int64_t* dimsA,
                   const void* pb, NDType dtb, int rankB, const int64_t* dimsB,
                   NDType* dtc_out, bool* shape_error);
 
+/* The int64 x int64 contraction as BLAS on exact doubles, for operands whose
+ * every partial sum the caller has bounded well inside 2^53 (src/linalg/dot.c;
+ * false without USE_LAPACK or on allocation failure, and nd_dot2_buf then
+ * runs its integer loop). Writes the Ra x Sb result into `out` as int64. */
+bool nd_dot_i64_via_f64(const int64_t* A, int rankA, const int64_t* dimsA,
+                        const int64_t* B, int rankB, const int64_t* dimsB,
+                        int64_t* out);
+
 /* Fast C-level elementwise Plus (is_plus=true) or Times (is_plus=false) over
  * n NDArray operands: loops over the flat double buffers directly, no
  * symbolic Times/Plus per element. Returns a new EXPR_NDARRAY with the same

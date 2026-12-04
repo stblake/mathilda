@@ -2360,6 +2360,67 @@ static void test_complex_buffers_sameq_and_scalars(void) {
     }
 }
 
+/* A BigInt list narrowed by a Listable integer head packs; Map, Join at a level
+ * and the int64 Dot stay on the buffer (review item 2, the LWE / NTT kernels).
+ * Every value is checked against the same computation on materialised data. */
+static void test_integer_pipeline_stays_packed(void) {
+    /* Narrowing: the input holds values past 2^63, so it cannot pack; the
+     * threaded result is all int64 and must. */
+    assert_eval_eq("l = Table[2^64 + 3 i, {i, 300}]; "
+                   "{Developer`PackedArrayQ[l], Developer`PackedArrayQ[Mod[l, 7]], "
+                   "Developer`PackedArrayQ[Quotient[l, 2^40]], "
+                   "Developer`PackedArrayQ[BitAnd[l, 255]]}",
+                   "{False, True, True, True}", 0);
+    assert_eval_eq("Normal[Mod[l, 7]] === Table[Mod[2^64 + 3 i, 7], {i, 300}]", "True", 0);
+    assert_eval_eq("Normal[Quotient[l, 2^40]] === Table[Quotient[2^64 + 3 i, 2^40], {i, 300}]",
+                   "True", 0);
+    /* A narrowed result that is still mixed, or still big, stays a List. */
+    assert_eval_eq("Developer`PackedArrayQ[Quotient[l, 2]]", "False", 0);
+    assert_eval_eq("Developer`PackedArrayQ[Mod[Append[l, x], 7]]", "False", 0);
+    assert_eval_eq("Mod[{1, 2, 2^70, 5}, 7]", "{1, 2, 2, 5}", 0);
+
+    /* Map hands an int64 matrix's rows to f as buffers, and maps exactly. */
+    assert_eval_eq("m = Partition[Range[2048], 512]; Map[Developer`PackedArrayQ, m]",
+                   "{True, True, True, True}", 0);
+    assert_eval_eq("Map[Total, m] === Total /@ Developer`FromPackedArray[m]", "True", 0);
+    assert_eval_eq("big = Partition[Range[2^62, 2^62 + 7], 4]; Map[#[[1]] + 1 &, big]",
+                   "{4611686018427387905, 4611686018427387909}", 0);
+    assert_eval_eq("Map[# + 0.5 &, Range[5]]", "{1.5, 2.5, 3.5, 4.5, 5.5}", 0);
+    assert_eval_eq("Map[f, Range[3]]", "{f[1], f[2], f[3]}", 0);
+
+    /* Join at a level: the buffer path against the List path, every axis. */
+    assert_eval_eq("a = RandomInteger[100, {8, 64}]; b = RandomInteger[100, {8, 64}]; "
+                   "u = Developer`FromPackedArray; "
+                   "{Developer`PackedArrayQ[Join[a, b, 2]], Join[a, b, 2] === Join[u[a], u[b], 2]}",
+                   "{True, True}", 0);
+    assert_eval_eq("c = RandomReal[1, {3, 4, 5}]; d = RandomReal[1, {3, 2, 5}]; "
+                   "e = RandomReal[1, {3, 4, 2}]; "
+                   "{Join[c, d, 2] === Join[u[c], u[d], 2], Join[c, e, 3] === Join[u[c], u[e], 3], "
+                   "Join[c, c, c, 1] === Join[u[c], u[c], u[c]]}",
+                   "{True, True, True}", 0);
+    assert_eval_eq("r = RandomReal[1, {8, 3}]; Join[a, r, 2] === Join[u[a], u[r], 2]", "True", 0);
+    assert_eval_eq("Join[{{1, 2}, {3, 4}}, {{5}, {6}}, 2]", "{{1, 2, 5}, {3, 4, 6}}", 0);
+
+    /* int64 Dot, in each of its three regimes: BLAS on exact doubles (small
+     * entries), the unchecked int64 loop, and the checked loop that hands an
+     * overflow to GMP. */
+    assert_eval_eq("SeedRandom[3]; R = RandomInteger[{0, 1}, {64, 96}]; "
+                   "A = RandomInteger[{0, 3328}, {96, 80}]; "
+                   "{Developer`PackedArrayQ[R . A], R . A === Table[Total[R[[i]] A[[All, j]]], {i, 64}, {j, 80}]}",
+                   "{True, True}", 0);
+    assert_eval_eq("B = RandomInteger[{-2^40, 2^40}, {40, 30}]; C = RandomInteger[{-2^15, 2^15}, {30, 20}]; "
+                   "v = RandomInteger[{-2^40, 2^40}, 30]; w = RandomInteger[{-3, 3}, 40]; "
+                   "{B . C === Table[Total[B[[i]] C[[All, j]]], {i, 40}, {j, 20}], "
+                   "B . v === Table[Total[B[[i]] v], {i, 40}], v . v === Total[v^2], "
+                   "w . B === Table[Total[w B[[All, j]]], {j, 30}]}",
+                   "{True, True, True, True}", 0);
+    assert_eval_eq("X = RandomInteger[{-2^62, 2^62}, {5, 5}]; "
+                   "X . X === Table[Total[X[[i]] X[[All, j]]], {i, 5}, {j, 5}]", "True", 0);
+    assert_eval_eq("{{-2^63, 1}, {1, 1}} . {{-2^63, 1}, {1, 1}}",
+                   "{{85070591730234615865843651857942052865, -9223372036854775807}, "
+                   "{-9223372036854775807, 2}}", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2401,6 +2462,7 @@ int main(void) {
     TEST(test_exact_int64_arithmetic_on_a_buffer);
     TEST(test_regressions_automatic_packing_exposed);
     TEST(test_dollar_autoarraypacking);
+    TEST(test_integer_pipeline_stays_packed);
     TEST(test_dollar_autocompilation);
     TEST(test_flags_are_independent);
     TEST(test_sysflag_hook_touches_only_the_flags);

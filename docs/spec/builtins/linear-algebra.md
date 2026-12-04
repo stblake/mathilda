@@ -636,6 +636,20 @@ element; the first non-rational entry declines to the generic path.  The
 21 x 101 by 101 x 21 normal matrix of a degree-20 polynomial fit took 154 ms
 per element-wise and takes 2 ms.
 
+### Dot: packed integer operands
+Two int64 buffers (rank 1 or 2) are contracted without leaving machine words.
+The largest partial sum is bounded as |a|max · |b|max · K, each maximum taken
+as a branch-free OR of magnitudes, and the bound picks the loop:
+- matrix · matrix below 2⁴⁸: BLAS on doubles. Every partial sum is an integer
+  below 2⁵³, so the result is exact whatever order BLAS adds in;
+- below 2⁶³: an unchecked int64 loop. For matrix · vector, each row is bounded
+  while it is still in L1 cache. Converting to doubles there would cost as much
+  as the product, since every element is used once;
+- otherwise: the overflow-checked loop, which hands the first overflow to GMP.
+
+The LWE batch `R . A` (256×512 by 512×512, entries below 2¹²) went from 96 ms
+to 1.6 ms.
+
 ### Dot: numeric contagion
 An operand mixing machine Reals and Complexes (the usual shape of a complex
 factor), or exact numbers beside a machine Real, is packed for the BLAS path:

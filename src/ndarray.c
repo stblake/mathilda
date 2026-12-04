@@ -808,6 +808,15 @@ bool ndarray_part_set(Expr* a, Expr* const* indices, size_t nindices,
     return true;
 }
 
+/* |x| as an unsigned word, branch-free (INT64_MIN gives 2^63). OR-ing these
+ * over a buffer gives an upper bound on its largest magnitude that is under
+ * twice the true one -- enough for a bound, and the loop vectorises where a
+ * running max with a compare does not. */
+static inline uint64_t nd_mag_u64(int64_t x) {
+    uint64_t m = (uint64_t)0 - ((uint64_t)x >> 63);  /* all ones when negative */
+    return ((uint64_t)x ^ m) - m;
+}
+
 void* nd_dot2_buf(const void* pa, NDType dta, int rankA, const int64_t* dimsA,
                   const void* pb, NDType dtb, int rankB, const int64_t* dimsB,
                   NDType* dtc_out, bool* shape_error) {
@@ -831,7 +840,76 @@ void* nd_dot2_buf(const void* pa, NDType dta, int rankA, const int64_t* dimsA,
          * int/float is left to the promoted double path below, where inexactness
          * is already the right answer. */
         if (dta == NDT_INT64 && dtb == NDT_INT64) {
+            /* Bound every partial sum up front, |a|max |b|max K (each max
+             * taken as an OR of magnitudes, at most 2x the true one), and pick the
+             * cheapest loop that is exact for it (an LWE R.A, entries < 2^12
+             * and K = 512, went from 102 ms on the checked loop to BLAS speed):
+             *   < 2^48  BLAS on doubles. Every partial sum is an integer below
+             *           2^53 whatever order BLAS adds in, so the double result
+             *           is the exact one; the margin under 2^53 covers a BLAS
+             *           that forms sums of operands before multiplying.
+             *   < 2^63  an unchecked int64 loop, in row-streaming i-k-j order.
+             *   else    the checked loop, abandoning on the first overflow so
+             *           the List path answers with GMP. */
+            const int64_t* A = (const int64_t*)pa;
+            const int64_t* B = (const int64_t*)pb;
             int64_t* od = (int64_t*)out;
+            uint64_t ma = 0, mb = 0;
+            for (size_t i = 0, n = (size_t)(K * Sb); i < n; i++) mb |= nd_mag_u64(B[i]);
+            if (Sb == 1) {
+                /* Rows of A against one vector. Each row is bounded on its own
+                 * while it sits in L1 -- a separate pass over the whole of A
+                 * cost as much as the product (Mod[A . s + e, q], 512^2) -- and
+                 * runs unchecked on four accumulators (each a subset sum, so
+                 * within the row's bound), or checked when the bound is past
+                 * 2^63. */
+                for (int64_t r = 0; r < Ra; r++) {
+                    const int64_t* ar = A + r * K;
+                    uint64_t mr = 0;
+                    for (int64_t k = 0; k < K; k++) mr |= nd_mag_u64(ar[k]);
+                    if ((double)mr * (double)mb * (double)K < 9.0e18) {
+                        int64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0, k = 0;
+                        for (; k + 4 <= K; k += 4) {
+                            s0 += ar[k] * B[k];         s1 += ar[k + 1] * B[k + 1];
+                            s2 += ar[k + 2] * B[k + 2]; s3 += ar[k + 3] * B[k + 3];
+                        }
+                        for (; k < K; k++) s0 += ar[k] * B[k];
+                        od[r] = s0 + s1 + s2 + s3;
+                    } else {
+                        int64_t sum = 0;
+                        for (int64_t k = 0; k < K; k++) {
+                            int64_t t;
+                            if (ci_mul_i64(ar[k], B[k], &t) || ci_add_i64(sum, t, &sum)) {
+                                free(out); return NULL;
+                            }
+                        }
+                        od[r] = sum;
+                    }
+                }
+                goto dot_done;
+            }
+            for (size_t i = 0, n = (size_t)(Ra * K); i < n; i++) ma |= nd_mag_u64(A[i]);
+            double bound = (double)ma * (double)mb * (double)K;
+            /* BLAS only for matrix . matrix: there each converted element is
+             * used Sb (or Ra) times. A matrix . vector touches each element of
+             * A once, so the int -> double copy costs as much as the product:
+             * Mod[A . s + e, q] at 512^2 went 165 -> 355 us through dgemv. */
+            if (bound < 2.8e14 && rankA == 2 && rankB == 2 &&
+                nd_dot_i64_via_f64(A, rankA, dimsA, B, rankB, dimsB, od))
+                goto dot_done;
+            if (bound < 9.0e18) {
+                memset(od, 0, sizeof(int64_t) * count);
+                for (int64_t r = 0; r < Ra; r++) {
+                    int64_t* orow = od + r * Sb;
+                    for (int64_t k = 0; k < K; k++) {
+                        int64_t av = A[r * K + k];
+                        if (av == 0) continue;
+                        const int64_t* brow = B + k * Sb;
+                        for (int64_t s = 0; s < Sb; s++) orow[s] += av * brow[s];
+                    }
+                }
+                goto dot_done;
+            }
             for (int64_t r = 0; r < Ra; r++)
                 for (int64_t s = 0; s < Sb; s++) {
                     int64_t sum = 0;

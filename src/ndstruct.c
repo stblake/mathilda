@@ -389,9 +389,59 @@ static void nd_fill_run(void* buf, NDType dt, size_t at, size_t count,
  * would be two implementations of one thing. */
 static Expr* nd_concat_leading(Expr** in, size_t argc);
 
+/* Join[a1, ..., an, k] for k >= 2: every ai a buffer of one dtype and rank >= k,
+ * whose dims agree except on axis k: the slabs are interleaved, one memcpy per
+ * (outer index, operand). An NTT butterfly stage is spelled
+ *     Flatten[Join[Mod[u + v, q], Mod[u - v, q], 2]]
+ * and the materialise-join-repack fallback made that Join cost 15x the rest
+ * of the stage together (110 us of 120 at n = 1024). Anything else -- a plain
+ * List operand, mixed dtypes, a shape mismatch the List path reports or treats
+ * ragged -- declines. */
+static Expr* nd_concat_axis(Expr** in, size_t argc, int64_t level) {
+    Expr* a0 = in[0];
+    if (!is_ndarray(a0)) return NULL;
+    int rank = a0->data.ndarray.rank;
+    NDType dt = a0->data.ndarray.dtype;
+    if (level > rank) return NULL;
+    int ax = (int)level - 1;
+    int64_t lead = 0;
+    for (size_t i = 0; i < argc; i++) {
+        Expr* a = in[i];
+        if (!is_ndarray(a) || a->data.ndarray.rank != rank || a->data.ndarray.dtype != dt)
+            return NULL;
+        for (int d = 0; d < rank; d++)
+            if (d != ax && a->data.ndarray.dims[d] != a0->data.ndarray.dims[d]) return NULL;
+        lead += a->data.ndarray.dims[ax];
+    }
+    size_t esz = ndt_elem_size(dt);
+    size_t outer = nd_prod(a0->data.ndarray.dims, 0, ax);
+    size_t inner = nd_prod(a0->data.ndarray.dims, ax + 1, rank) * esz;
+    size_t total = outer * (size_t)lead * inner;
+    char* out = malloc(total ? total : 1);     /* malloc(0) is impl-defined */
+    if (!out) return NULL;
+    char* w = out;
+    for (size_t o = 0; o < outer; o++)
+        for (size_t i = 0; i < argc; i++) {
+            size_t chunk = (size_t)in[i]->data.ndarray.dims[ax] * inner;
+            memcpy(w, (const char*)in[i]->data.ndarray.data + o * chunk, chunk);
+            w += chunk;
+        }
+    int64_t odims[NDARRAY_MAX_RANK];
+    for (int d = 0; d < rank; d++) odims[d] = a0->data.ndarray.dims[d];
+    odims[ax] = lead;
+    return expr_new_ndarray_like(a0, rank, odims, out, dt);
+}
+
 Expr* ndstruct_join(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;
+    Expr* last = res->data.function.args[argc - 1];
+    if (argc >= 2 && last->type == EXPR_INTEGER) {
+        int64_t level = last->data.integer;
+        if (level < 1) return NULL;
+        if (level == 1) return nd_concat_leading(res->data.function.args, argc - 1);
+        return nd_concat_axis(res->data.function.args, argc - 1, level);
+    }
     return nd_concat_leading(res->data.function.args, argc);
 }
 
