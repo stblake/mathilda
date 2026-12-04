@@ -502,6 +502,28 @@ Expected class change if items 1–13 land: about 25 SLOWER → AHEAD, 4 ABSENT 
 timed, and the median ratio to PARI from 1.47× to about 1.1×. The `app:` EC /
 ECDSA / AES / SHA rows stay SLOWER until item 14 or 15 lands.
 
+### Status (2026-12-05)
+
+| item | status |
+|---|---|
+| T0.1 FactorInteger pathology | done, v0.6990 (QS relation hygiene) |
+| T0.2 harness `haveQ` | done |
+| T0.3 `LinearSolve[…, Modulus -> p]` | done, v0.6991 |
+| 1 integer `ListConvolve` | done, v0.6995 |
+| 2 packing through `Quotient` / `Mod` / `Map` | done, v0.6996 |
+| 3 `LatticeReduce` on FLINT | done, v0.6999 |
+| 4 word-size integer radicals | done, v0.6992 |
+| 5 dense polynomial division, interpolation | done, v0.7001 |
+| 6 `Times` product tree | done, v0.6993 |
+| 7, 8, 10 (trim), 12 | done, v0.6994 |
+| 9 matrices mod p on `nmod_mat` | done, v0.6998 |
+| 11 64–110-bit semiprimes | done, v0.7002: 1.05–1.2× PARI at 72–96 bits, ahead from 104 |
+| 13 `ModularInverse`, `KroneckerSymbol`, `Hash` digests | done, v0.7000 |
+| 14 fused modular arithmetic | done, v0.7003: a 256-bit `Mod[u q, p]` step costs 0.45 µs, down from 1.06 |
+| 15 call overhead | partly done, v0.7003. A direct binder for `f[x_, y_]` rules and cheaper Module locals took a Module call from 2.5 to 1.5 µs. Still open: Module locals as stack frames, and auto-compiling `Module` bodies over machine integers (the SHA-256 / ChaCha / AES rows) |
+| 16 native elliptic curves | arithmetic done, v0.7004 (`Experimental`EllipticCurve``): scalar mult, ECDSA sign and verify are ahead of PARI. Still open: point counting (Schoof / SEA) and CM construction |
+| 17 index calculus | not started: no case needs it |
+
 ## 7. Reproducing
 
 ```bash

@@ -477,6 +477,7 @@ set(COMMON_SRC
     ../src/sparse/sparse_dot.c
     ../src/sparse/sparse_func.c
     ../src/experimental/feyncalc/diractr.c
+    ../src/experimental/ec/ec.c
     ../src/sparse/sparse_la_core.c
     ../src/sparse/sparse_la_factor.c
     ../src/sparse/sparse_la_band.c
@@ -4174,6 +4175,10 @@ else()
     target_link_libraries(feyncalc_round13_tests gmp m)
 endif()
 
+add_executable(experimental_ec_tests test_experimental_ec.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(experimental_ec_tests PRIVATE ../src)
+target_link_libraries(experimental_ec_tests gmp m)
+add_test(NAME experimental_ec_tests COMMAND experimental_ec_tests)
 add_executable(experimental_diractr_tests test_experimental_diractr.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(experimental_diractr_tests PRIVATE ../src)
 if(USE_ECM)

@@ -16,8 +16,8 @@
    three in-language algorithms and PARI's ellmul are cross-verified against
    each other by carrying the SAME check value.
 
-   WL (and so Mathilda) has no elliptic-curve-group head, so the "prim:" cases
-   are benchIf'd on "EllipticCurve" and report ABSENT.
+   The reference language has no elliptic-curve-group head; Mathilda's "prim:" cases use its
+   Experimental`EllipticCurve` heads (SKIP when absent).
 
    The point at infinity is {} in affine coordinates and {1, 1, 0} (Z = 0) in
    Jacobian coordinates.
@@ -26,7 +26,7 @@
 Get["../harness.m"];
 Get["../crypto_data.m"];
 
-require[{"PowerMod", "IntegerDigits", "EllipticCurve"}];
+require[{"PowerMod", "IntegerDigits"}];
 
 ecP = $Secp256k1P;
 ecN = $Secp256k1N;
@@ -138,7 +138,19 @@ bench["app: scalar mult Jacobian Montgomery ladder x64",
       ml = ecLadderJ[#, ecG] & /@ ks;];
 check["app: scalar mult Jacobian Montgomery ladder x64", xDigest[ml]];
 
-(* ---- prim: a native elliptic-curve group (none in WL) ----------------- *)
+(* ---- prim: a native elliptic-curve group ------------------------------ *)
+(* The reference has none; Mathilda's is Experimental`EllipticCurve` (v0.7004).  The
+   CHECK values are the app cases', so the native heads are cross-verified
+   against the in-language formulas and PARI's ellmul / elladd. *)
 
-benchIf["prim: point add x10000", "EllipticCurve", Null];
-benchIf["prim: scalar mult k*G x64", "EllipticCurve", Null];
+ecHaveQ = MemberQ[Attributes[Experimental`EllipticCurve`ECMultiply], Protected];  (* a builtin, not just a parsed name *)
+ecCurve = {0, 7, ecP};
+If[ecHaveQ,
+  bench["prim: point add x10000",
+        qe = g2; Do[qe = Experimental`EllipticCurve`ECAdd[ecCurve, qe, ecG], {10000}];];
+  check["prim: point add x10000", Mod[First[qe], $CheckMod]];
+  bench["prim: scalar mult k*G x64",
+        me = Experimental`EllipticCurve`ECMultiply[ecCurve, #, ecG] & /@ ks;];
+  check["prim: scalar mult k*G x64", xDigest[me]],
+  Print["SKIP\tprim: point add x10000\tEllipticCurve"];
+  Print["SKIP\tprim: scalar mult k*G x64\tEllipticCurve"]];

@@ -42,3 +42,44 @@ Out[3]= 135135
 - **Rules on g.** When `g`, an argument's head (through UpValues), or `Plus`/`Times`/`Power` carries rules or attributes, the raw sum is returned wrapped in `Expand`, so the evaluator applies those rules as the recursion would.
 - **Size guard.** More than 2^32 terms (n ≥ 22) gives the message `DiracTr::toobig` and the call is left unevaluated.
 - **Attributes:** `{Protected}`. The head is symbolic, so it has no packed-array or `Compile` surface.
+
+## `` Experimental`EllipticCurve` ``
+
+This context is native group arithmetic on a short-Weierstrass curve y² = x³ + a x + b over F_p. The sources are in `src/experimental/ec/`.
+
+A curve is `{a, b, p}`, with p an odd prime above 3 and 4a³ + 27b² ≢ 0 (mod p). A point is `{x, y}`, or `{}` for the point at infinity, which is the convention of the in-language code in benchmarks 105 and 106.
+
+| head | value |
+|---|---|
+| `ECPointQ[curve, P]` | `True` when `P` is on the curve (or is `{}`) |
+| `ECAdd[curve, P, Q]` | `P + Q`; `ECAdd[c, P, P]` doubles |
+| `ECMultiply[curve, k, P]` | `k P` for any integer `k`; a negative `k` gives `-\|k\| P` |
+| `ECLinearCombination[curve, {k1, k2}, {P, Q}]` | `k1 P + k2 Q`, the cost of ECDSA verification |
+
+```
+In[1]:= c = {0, 7, 2^256 - 2^32 - 977};
+        G = {55066263022277343669578718895168534326250603453777594175500187360389116729240,
+             32670510020758816978083085130507043184471273380659243275938904335757337482424};
+In[2]:= Experimental`EllipticCurve`ECMultiply[c, 115792089237316195423570985008687907852837564279074904382605163141518161494337, G]
+Out[2]= {}
+```
+
+- **Exact.** The group law has one answer, so every result is the affine point the textbook formulas give. The benchmarks' CHECK values agree with the in-language formulas and with PARI's `ellmul` / `elladd`.
+- **Algorithms.**
+  - Scalar multiplication works in Jacobian coordinates with one inversion at the end, and a width-4 NAF with the odd multiples P, 3P, 5P, 7P precomputed.
+  - `ECLinearCombination` interleaves the two expansions over one chain of doublings (Shamir's trick).
+  - `ECAdd` of two affine points uses the chord-and-tangent formula, with one inversion.
+  - With a = 0 the doubling skips the a Z⁴ term.
+- **Validation.** The curve is checked to be nonsingular and every point to lie on it, giving `::curve` and `::point`. A non-integer scalar gives `::int`. p is not tested for primality, since a 256-bit test costs more than the arithmetic. A composite p shows up when an inversion fails: `::nprime`, and the call stays unevaluated.
+- **Speed** (secp256k1, ms; PARI on the same machine):
+
+  | case | Mathilda | PARI |
+  |---|---:|---:|
+  | 64 scalar multiplications | 25 | 34 |
+  | 48 ECDSA signatures | 19 | 27 |
+  | 48 ECDSA verifications | 25 | 53 |
+  | 10000 point additions | 60 | 44 |
+
+- **Not here (yet).** Point counting (Schoof / SEA) and curve construction by complex multiplication are not implemented. The cryptography review lists them under item 16.
+- **Attributes:** `{Protected}`. These are symbolic bignum objects, so the heads have no packed-array or `Compile` surface.
+

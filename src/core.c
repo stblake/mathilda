@@ -1422,6 +1422,11 @@ void core_init(void) {
     void experimental_feyncalc_init(void);
     experimental_feyncalc_init();
 
+    /* Experimental`EllipticCurve`: native point arithmetic on short-Weierstrass
+     * curves over F_p (src/experimental/ec/). */
+    void experimental_ec_init(void);
+    experimental_ec_init();
+
     /* Operator (curried) forms h[o...][x]. After every builtin and docstring
      * is registered (including assoc_ops_init's heads), since each row appends
      * its form to the head's docstring. */

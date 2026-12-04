@@ -21,7 +21,7 @@
 
    "prim: ECDSA sign / verify" are a native curve group (PARI ellmul /
    elladd; Python's OpenSSL verify via the `cryptography` package); WL has no
-   elliptic-curve head, so they are benchIf'd on "EllipticCurve" (ABSENT).
+   elliptic-curve head, and Mathilda's are Experimental`EllipticCurve`.
 
    Checks: sign -> Sum(r + s) mod $CheckMod; verify -> count of valid
    signatures (48); tampered (z + 1) -> count of valid (0).
@@ -30,7 +30,7 @@
 Get["../harness.m"];
 Get["../crypto_data.m"];
 
-require[{"PowerMod", "IntegerDigits", "Hash", "EllipticCurve"}];
+require[{"PowerMod", "IntegerDigits", "Hash"}];
 
 ecP = $Secp256k1P;
 ecN = $Secp256k1N;
@@ -125,7 +125,26 @@ If[shaOkQ,
   check["prim: SHA-256 of 1000 messages", Mod[Total[hs], $CheckMod]],
   Print["SKIP\tprim: SHA-256 of 1000 messages\tHash[SHA256]"]];
 
-(* ---- prim: a native curve group (none in WL) --------------------------- *)
+(* ---- prim: a native curve group ---------------------------------------- *)
+(* Experimental`EllipticCurve` (v0.7004); the same signatures and CHECK values
+   as the app cases and PARI's primSign / primVerify. *)
 
-benchIf["prim: ECDSA sign x48", "EllipticCurve", Null];
-benchIf["prim: ECDSA verify x48", "EllipticCurve", Null];
+ecHaveQ = MemberQ[Attributes[Experimental`EllipticCurve`ECMultiply], Protected];  (* a builtin, not just a parsed name *)
+ecCurve = {0, 7, ecP};
+primSign[z_, d_, k_] := Module[{r},
+  r = Mod[First[Experimental`EllipticCurve`ECMultiply[ecCurve, k, ecG]], ecN];
+  {r, Mod[PowerMod[k, -1, ecN] (z + r d), ecN]}];
+primVerify[z_, {r_, s_}, q_] := If[! (1 <= r < ecN && 1 <= s < ecN), 0,
+  Module[{w = PowerMod[s, -1, ecN], x},
+    x = Experimental`EllipticCurve`ECLinearCombination[ecCurve,
+          {Mod[z w, ecN], Mod[r w, ecN]}, {ecG, q}];
+    If[x === {}, 0, If[Mod[First[x], ecN] == r, 1, 0]]]];
+If[ecHaveQ,
+  bench["prim: ECDSA sign x48",
+        psigs = MapThread[primSign[#1, privD, #2] &, {zs, nonces}];];
+  check["prim: ECDSA sign x48", Mod[Total[Flatten[psigs]], $CheckMod]];
+  bench["prim: ECDSA verify x48",
+        pValid = Total[MapThread[primVerify[#1, #2, pubQ] &, {zs, sigs}]];];
+  check["prim: ECDSA verify x48", pValid],
+  Print["SKIP\tprim: ECDSA sign x48\tEllipticCurve"];
+  Print["SKIP\tprim: ECDSA verify x48\tEllipticCurve"]];
