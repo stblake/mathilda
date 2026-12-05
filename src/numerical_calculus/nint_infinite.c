@@ -652,12 +652,30 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
         ni_endpoint_mpfr(o, a, am);
         double abserr;
         double mreltol = ni_mpfr_reltol(o);
+        /* The oscillatory rules below are asked for the working precision
+         * less 2 digits, not the Automatic PrecisionGoal (WP - 10): a
+         * double-exponential level doubles the digits and a Wynn lobe adds a
+         * fixed number, so the last eight digits cost a level or a few lobes,
+         * and the result then carries the precision it is labelled with
+         * (Sin[x]/x at WorkingPrecision -> 30 had 20 correct digits,
+         * Cos[x]/(1 + x^2) 18). */
+        double oreltol = mreltol;
+        if (!(o->prec_goal > 0.0)) {
+            double t = pow(10.0, -(ni_wp_digits(o) - 2.0));
+            if (t < oreltol && t > 0.0) oreltol = t;
+        }
         /* Geometry ctx: the zero-finding for the oscillatory fallback needs only
          * a few correct digits, so it samples at machine precision — a shallow
          * copy of ctx with the machine spec (borrowed pointers, never freed). */
         NiCtx gctx = ctx;
         gctx.spec = numeric_machine_spec();
         bool conv = false;
+        /* the cascade's samples are internal: an MPFR exponential that
+         * underflows far out (a complex-decaying integrand) is the 0 the rule
+         * expects, not a General::unfl for the user (silenced, and restored
+         * out of Check's sight) */
+        unsigned long hl_fired = mth_msg_fired_count();
+        mth_msg_suppress_push();
 
         /* Fast path: a well-aligned Fourier integrand ∫_0^∞ amp·{sin|cos}(ωx) dx
          * is done by the Ooura–Mori double-exponential rule, whose nodes fall on
@@ -669,7 +687,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             OscDeKind fkind; double fomega;
             if (ni_fourier_detect(body, var, &fkind, &fomega))
                 conv = oscde_fourier_mpfr(ni_sample_mpfr, &ctx, fomega, fkind,
-                                          bits, mreltol, 16, re, im, &abserr);
+                                          bits, oreltol, 16, re, im, &abserr);
         }
         /* Any other sum of linear-phase groups (several frequencies, Bessel
          * factors): rotate each group off the real axis. */
@@ -682,7 +700,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             conv = ni_mpfr_rc(&ctx, DEN_RC_HALFLINE, am, NULL, o, 0, re, im, &abserr) == 1;
         if (!conv && o->method == NI_LEVIN) {
             conv = osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                      a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
+                                      a, bits, oreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                       re, im, &abserr);
         } else if (!conv) {
             conv = dequad_halfline_mpfr(ni_sample_mpfr, &ctx, am, bits,
@@ -698,7 +716,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_init2(ore, bits); mpfr_init2(oim, bits);
                 double oerr;
                 if (osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                       a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
+                                       a, bits, oreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                        ore, oim, &oerr)) {
                     mpfr_set(re, ore, MPFR_RNDN); mpfr_set(im, oim, MPFR_RNDN);
                     abserr = oerr; conv = true;
@@ -706,6 +724,8 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_clears(ore, oim, (mpfr_ptr)0);
             }
         }
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(hl_fired);
         ni_bind_restore(&bind);
         Expr* out = ni_mpfr_result(re, im, sign, conv, abserr, o);
         mpfr_clears(am, re, im, (mpfr_ptr)0);

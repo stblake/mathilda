@@ -5,12 +5,10 @@
 # its line can be removed or lowered. This list must only shrink.
 # Regenerate with NINT_BATTERY_WRITE_KNOWN=1 (then review the diff).
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
-I04   PREC-OVERSTATED    # NIntegrate[Sin[x]/x, {x, 0, Infinity}, WorkingPrecision -> 30]
 I09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, MaxRecursion -> 2]
 I11   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}, MaxPoints -> 50]
 I33   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> False]
 I34   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, Foo -> 1]
-I42   PREC-OVERSTATED    # NIntegrate[Sin[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
 I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
 J06   MSG-MISSING        # NIntegrate[x, {x, 0, a}]
@@ -29,5 +27,4 @@ O12   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, PrecisionGoal -> 20]
 O14   WRONG-SILENT       # NIntegrate[Exp[x], {x, 0, 1}, Method -> 123]
 O16   WRONG-WARNED       # NIntegrate[Exp[x y], {x, 0, 1}, {y, 0, 1}, MaxPoints -> 50]
 O20   MSG-MISSING        # NIntegrate[x, {x, 0, 1}, {y, 0, 1}, {x, 0, 1}]
-W12   PREC-OVERSTATED    # NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, WorkingPrecision -> 30]
 Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

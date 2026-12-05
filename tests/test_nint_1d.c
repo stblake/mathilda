@@ -319,6 +319,21 @@ static void test_overhead_guard(void) {
                      "{k, 200}]]]/200 < 0.002");
 }
 
+static void test_oscillatory_wp(void) {
+    /* the half-line oscillatory rules at WorkingPrecision -> 30 deliver the
+     * working precision (20 and 18 digits before) */
+    ASSERT_DIGITS("NIntegrate[Sin[x]/x, {x, 0, Infinity}, WorkingPrecision -> 30]", "Pi/2", 27);
+    ASSERT_DIGITS("NIntegrate[Sin[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]", "Sqrt[Pi/8]", 27);
+    ASSERT_DIGITS("NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, WorkingPrecision -> 30]",
+                  "Pi/(2 E)", 27);
+    ASSERT_DIGITS("NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, "
+                  "Method -> \"DoubleExponentialOscillatory\", WorkingPrecision -> 30]", "Pi/(2 E)", 27);
+    /* internal samples of the MPFR half line are silent */
+    ASSERT_NO_MSG("NIntegrate[Exp[(-1 + I) x], {x, 0, Infinity}, WorkingPrecision -> 30]");
+    ASSERT_DIGITS("NIntegrate[Exp[(-1 + I) x], {x, 0, Infinity}, WorkingPrecision -> 30]",
+                  "(1 + I)/2", 27);
+}
+
 static void test_divergent_no_finite_part(void) {
     /* A non-integrable singularity is reported, never replaced by the finite
      * part Wynn's epsilon extrapolates a divergent sequence of totals to
@@ -366,6 +381,7 @@ int main(void) {
     TEST(test_halfline_cascade);
     TEST(test_lattice_heads);
     TEST(test_smooth_sample_counts);
+    TEST(test_oscillatory_wp);
     TEST(test_divergent_no_finite_part);
     TEST(test_overhead_guard);
 

@@ -429,7 +429,15 @@ GkResult gk_integrate_machine_cfg(GkSampleMachine f, void* ctx,
             int ups = 0;
             for (int k = seq_n - 4; k < seq_n && seq_n >= 5; k++)
                 if (cabs(seq[k]) > cabs(seq[k - 1])) ups++;
-            bool growing = seq_n >= 5 && ups >= 3
+            /* and every increment points the same way (rounding noise that
+             * grows as the panels shrink -- a principal-value sum
+             * f(c + t) + f(c - t) -- changes sign) */
+            bool one_way = seq_n >= 5;
+            for (int k = seq_n - 3; k < seq_n && one_way; k++) {
+                double _Complex d0 = seq[k - 1] - seq[k - 2], d1 = seq[k] - seq[k - 1];
+                if (creal(d0) * creal(d1) < 0.0 || cimag(d0) * cimag(d1) < 0.0) one_way = false;
+            }
+            bool growing = seq_n >= 5 && ups >= 3 && one_way
                 && cabs(seq[seq_n - 1]) >= 2.0 * cabs(seq[seq_n - 5]);
             bool diverging = growing
                 && (!(ra >= 0.01 * rt && ra <= 100.0 * rt)

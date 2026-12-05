@@ -1389,7 +1389,7 @@ static bool ni_quad_coeffs(const Expr* u, const char* var, double* c0, double* c
  *  Algebraic and logarithmic endpoint singularities                   *
  * ------------------------------------------------------------------ *
  *
- * A factor p(x)^alpha or Log[p(x)] (alpha real and not an integer; p, or
+ * A factor p(x)^alpha or Log[p(x)] (alpha real, not a non-negative integer; p, or
  * Abs[p], a polynomial with numeric coefficients) whose base vanishes at an
  * endpoint c concentrates its mass next to c: (1 - x)^(-1/2) has 2 Sqrt[d] of
  * it within d of 1.  A rule can sample no nearer to c != 0 than an ulp of c,
@@ -1428,9 +1428,12 @@ bool ni_singular_at(const Expr* e, const char* var, double c, double span) {
     Expr* const* A = e->data.function.args;
     if (hd->type == EXPR_SYMBOL) {
         const char* h = hd->data.symbol.name;
-        if (h == SYM_Power && n == 2 && !ni_mentions(A[1], var) && A[1]->type != EXPR_INTEGER) {
+        /* a pole counts too: 1/(1 - x)^2 sampled next to 1 is rounding noise
+         * that changes sign, and only in the offset does its divergence show
+         * as the steady growth the rules report */
+        if (h == SYM_Power && n == 2 && !ni_mentions(A[1], var)) {
             double p;
-            if (ni_to_double_real(A[1], &p) && p != floor(p)
+            if (ni_to_double_real(A[1], &p) && (p != floor(p) || p < 0.0)
                 && ni_poly_vanishes_at(ni_strip_abs(A[0]), var, c, span))
                 return true;
         }

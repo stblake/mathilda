@@ -319,7 +319,7 @@ bool oscde_fourier_mpfr(DeQuadSampleMPFR f, void* ctx, double omega,
             double lest = D1;
             if (level >= 3 && D1 < Dprev && Dprev < 0.0) {
                 double r = D1 / Dprev;
-                lest = D1 * (r < 2.0 ? r : 2.0);
+                lest = D1 * (r < 1.5 ? r : 1.5);   /* 2 (the asymptotic doubling) accepted Cos[x]/(1 + x^2) 2.5 short */
             }
             if (level >= 2 && (mpfr_cmp(s.tmp1, s.tmp2) <= 0 || lest <= log2(reltol)))
                 conv = true;
