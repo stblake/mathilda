@@ -43,7 +43,11 @@
  * matrix, is phase 2.
  *
  * TimeConstrained: tc_deadline_passed is polled per signature and every 4096
- * reduction steps; on expiry everything is freed and *expired returned.  No
+ * reduction steps (the sequential loop); in the matrix form every 256
+ * popped S-pairs and inside every phase of a batch (S-rows, symbolic
+ * preprocessing, the sorts, column setup, elimination, results).  Polling
+ * only between batches overshot by up to 5 s on boolean MQ mod 2, where one
+ * batch ran for tens of seconds.  On expiry everything is freed and *expired returned.  No
  * global state is written: the multimodular routes run it on worker threads.
  */
 #include "gb_f5.h"
@@ -451,7 +455,36 @@ typedef struct {
     int srow;
 } F5Row;
 
-typedef struct { F5Row* r; slong n, c; } F5Rows;
+/* The rows of one batch, and the arena their term arrays (mon, col) are
+ * carved from: a batch holds up to millions of rows, all freed together at
+ * its end, and two free() per row took 4.9 s for 1.6 million rows (mq18
+ * mod 2) -- after the deadline, when a batch is abandoned, as much as on a
+ * normal end. */
+typedef struct { char** blk; slong nb, cb; size_t used, cap; } F5Arena;
+typedef struct { F5Row* r; slong n, c; F5Arena A; } F5Rows;
+
+/* n bytes from the arena, 8-byte aligned (slong and uint32_t arrays). */
+static void* f5_arena_alloc(F5Arena* A, size_t n) {
+    n = (n + 7) & ~(size_t)7;
+    if (!A->nb || A->used + n > A->cap) {
+        size_t cap = n > ((size_t)1 << 20) ? n : ((size_t)1 << 20);
+        if (A->nb == A->cb) {
+            A->cb = A->cb ? 2 * A->cb : 16;
+            A->blk = flint_realloc(A->blk, (size_t)A->cb * sizeof(char*));
+        }
+        A->blk[A->nb++] = flint_malloc(cap);
+        A->used = 0; A->cap = cap;
+    }
+    void* p = A->blk[A->nb - 1] + A->used;
+    A->used += n;
+    return p;
+}
+
+static void f5_arena_clear(F5Arena* A) {
+    for (slong k = 0; k < A->nb; k++) flint_free(A->blk[k]);
+    flint_free(A->blk);
+    memset(A, 0, sizeof *A);
+}
 
 static F5Row* f5_rows_push(F5Rows* R) {
     if (R->n == R->c) {
@@ -469,11 +502,11 @@ static void f5_row_terms(F5* S, slong src, const slong** mon, const ulong** cf, 
 }
 
 /* The monomials of row w: u times its source's. */
-static void f5_row_monomials(F5* S, F5Row* w) {
+static void f5_row_monomials(F5* S, F5Arena* A, F5Row* w) {
     const slong* mon; const ulong* cf; slong len;
     f5_row_terms(S, w->src, &mon, &cf, &len);
     w->len = len;
-    w->mon = flint_malloc((size_t)len * sizeof(slong));
+    w->mon = f5_arena_alloc(A, (size_t)len * sizeof(slong));
     if (w->mult == S->one) { memcpy(w->mon, mon, (size_t)len * sizeof(slong)); return; }
     ulong* u = flint_malloc((size_t)S->nv * sizeof(ulong));
     ulong* tmp = flint_malloc((size_t)S->nv * sizeof(ulong));
@@ -484,9 +517,11 @@ static void f5_row_monomials(F5* S, F5Row* w) {
 }
 
 /* Rows by increasing signature (a merge sort: qsort has no context, and
- * this runs on the multimodular worker threads). */
-static void f5_rows_sort(const F5* S, slong* a, slong n, slong* tmp, const F5Row* R) {
-    if (n < 2) return;
+ * this runs on the multimodular worker threads).  0 when the deadline passed
+ * (a half of 2^16 rows or more polls it before merging: a batch of 10^6 rows
+ * sorts for a second). */
+static int f5_rows_sort(const F5* S, slong* a, slong n, slong* tmp, const F5Row* R) {
+    if (n < 2) return 1;
     if (n < 16) {
         for (slong i = 1; i < n; i++) {
             slong x = a[i], j = i;
@@ -495,17 +530,33 @@ static void f5_rows_sort(const F5* S, slong* a, slong n, slong* tmp, const F5Row
             }
             a[j] = x;
         }
-        return;
+        return 1;
     }
     slong h = n / 2;
-    f5_rows_sort(S, a, h, tmp, R);
-    f5_rows_sort(S, a + h, n - h, tmp, R);
+    if (!f5_rows_sort(S, a, h, tmp, R) || !f5_rows_sort(S, a + h, n - h, tmp, R)) return 0;
+    if (n >= (WORD(1) << 17) && tc_deadline_passed()) return 0;
     slong i = 0, j = h, k = 0;
     while (i < h && j < n)
         tmp[k++] = f5_sig_cmp(S, R[a[i]].sm, R[a[i]].si, R[a[j]].sm, R[a[j]].si) <= 0 ? a[i++] : a[j++];
     while (i < h) tmp[k++] = a[i++];
     while (j < n) tmp[k++] = a[j++];
     memcpy(a, tmp, (size_t)n * sizeof(slong));
+    return 1;
+}
+
+/* The columns, descending in the order: gbm_sort, in halves polling the
+ * deadline (0 when it passed) once the halves reach 2^16 monomials. */
+static int f5_cols_sort(const GbMons* M, slong* a, slong n, slong* tmp) {
+    if (n < (WORD(1) << 17)) { gbm_sort(M, a, n, tmp); return 1; }
+    slong h = n / 2;
+    if (!f5_cols_sort(M, a, h, tmp) || !f5_cols_sort(M, a + h, n - h, tmp)) return 0;
+    if (tc_deadline_passed()) return 0;
+    slong i = 0, j = h, k = 0;
+    while (i < h && j < n) tmp[k++] = gbm_cmp(M, a[i], a[j]) <= 0 ? a[i++] : a[j++];
+    while (i < h) tmp[k++] = a[i++];
+    while (j < n) tmp[k++] = a[j++];
+    memcpy(a, tmp, (size_t)n * sizeof(slong));
+    return 1;
 }
 
 /* A batch S-pair that survived the criteria: its signature and the element
@@ -570,12 +621,13 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         w->mult = gbm_id(&S->M, e1);
     }
     for (slong k = 0; k < R.n; k++) {
-        f5_row_monomials(S, R.r + k);
+        if ((k & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
+        f5_row_monomials(S, &R.A, R.r + k);
         for (slong t = 0; t < R.r[k].len; t++) F5_SEEN(R.r[k].mon[t]);
     }
     /* symbolic preprocessing */
-    for (slong a = 0; a < ntodo; a++) {
-        if ((a & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
+    for (slong a = 0; ok && a < ntodo; a++) {
+        if ((a & 31) == 31 && tc_deadline_passed()) { ok = 0; break; }
         slong m = todo[a];
         F5_GROW(m);
         slong nd; const slong* dv = f5_divisors(S, m, &nd);
@@ -605,7 +657,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         em = f5_ex(S, m);                       /* the table may have moved */
         for (slong v = 0; v < nv; v++) e1[v] = em[v] - el[v];
         w->mult = gbm_id(&S->M, e1);
-        f5_row_monomials(S, w);
+        f5_row_monomials(S, &R.A, w);
         pivot_of[m] = R.n - 1;
         for (slong t = 1; t < w->len; t++) F5_SEEN(w->mon[t]);
     }
@@ -617,14 +669,16 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
     if (!ok) goto out;
     {
         slong* tmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
-        gbm_sort(&S->M, todo, ncols, tmp);
+        ok = f5_cols_sort(&S->M, todo, ncols, tmp);
         flint_free(tmp);
     }
+    if (!ok || tc_deadline_passed()) { ok = 0; goto out; }
     colof = flint_malloc((size_t)pcap * sizeof(slong));
     for (slong c = 0; c < ncols; c++) colof[todo[c]] = c;
     for (slong k = 0; k < R.n; k++) {
+        if ((k & 1023) == 1023 && tc_deadline_passed()) { ok = 0; goto out; }
         F5Row* w = R.r + k;
-        w->col = flint_malloc((size_t)w->len * sizeof(uint32_t));
+        w->col = f5_arena_alloc(&R.A, (size_t)w->len * sizeof(uint32_t));
         slong cm = 0;
         for (slong t = 0; t < w->len; t++) {
             w->col[t] = (uint32_t)colof[w->mon[t]];
@@ -651,7 +705,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
     {
         slong* tmp = flint_malloc((size_t)R.n * sizeof(slong));
         for (slong k = 0; k < R.n; k++) order[k] = k;
-        f5_rows_sort(S, order, R.n, tmp, R.r);
+        ok = f5_rows_sort(S, order, R.n, tmp, R.r);
         flint_free(tmp);
     }
     acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
@@ -661,7 +715,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         while (b < R.n && R.r[order[b]].sm == R.r[order[a]].sm && R.r[order[b]].si == R.r[order[a]].si) b++;
         slong g0 = npv;
         for (slong q = a; q < b; q++) {
-            if ((q & 127) == 127 && tc_deadline_passed()) { ok = 0; break; }
+            if (tc_deadline_passed()) { ok = 0; break; }
             F5Row* w = R.r + order[q];
             if (!w->srow) {
                 slong lead = w->col[0];
@@ -703,6 +757,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         /* the results, in increasing signature (the S-rows are in batch
          * order, which is increasing) */
         for (slong k = 0; k < nt; k++) {
+            if (tc_deadline_passed()) { ok = 0; break; }
             if (k > 0 && S->nq && f5_sig_cmp(S, S->Q[0].sm, S->Q[0].si, T[k].sm, T[k].si) < 0) {
                 /* a new S-pair below T[k]: redo the rest after it */
                 for (slong j = k; j < nt; j++) {
@@ -729,7 +784,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         if (own[k]) { flint_free(X.col[k]); flint_free(X.cf32[k]); flint_free(X.cf[k]); }
     flint_free(own); flint_free(plead);
 out:
-    for (slong k = 0; k < R.n; k++) { flint_free(R.r[k].mon); flint_free(R.r[k].col); }
+    f5_arena_clear(&R.A);
     flint_free(R.r);
     flint_free(pivot_of); flint_free(todo); flint_free(e1); flint_free(best); flint_free(tmax);
     flint_free(colof); flint_free(acc); flint_free(order); flint_free(res);
@@ -858,8 +913,28 @@ int gb_f5_nmod_stats(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t
     return f5_run(F, n, ctx, Gout, ngout, expired, st, 0);
 }
 
+/* The hybrid runs F5 only on a system that can be a regular sequence: at
+ * most as many nonzero inputs as variables.  An OVERDETERMINED system goes
+ * to F4 whole.  The position-over-term order finishes the basis of each
+ * prefix f_1..f_i before it looks at f_(i+1), and a prefix is computed up to
+ * its own degree of regularity -- for generic equations, the first degree
+ * where the series (1-z^d_1)...(1-z^d_m)/(1-z)^n has a coefficient <= 0,
+ * which falls as m grows past n.  The later equations of an overdetermined
+ * system are what bring the degree down, so the prefixes' bases reach
+ * degrees the whole system never needs, and the hand-over (f5_handover)
+ * seeds F4 with exactly those bases, whose pairs F4 must then form at their
+ * degree.  Boolean MQ mod 2 (2n random quadratics, then the n field
+ * equations x^2 + x): mq20 handed over at index 5 with a seed of degree 7
+ * and took 172 s, against 1.8 s for F4 on the inputs.  A regular sequence
+ * has at most n elements, so nothing F5 is there for is given up. */
 int gb_f5_nmod_hybrid(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                       nmod_mpoly_struct** Gout, slong* ngout, int* expired, GbF5Stats* st) {
+    slong m = 0;
+    for (slong i = 0; i < n; i++) if (F[i].length) m++;
+    if (m > ctx->minfo->nvars) {
+        if (st) memset(st, 0, sizeof *st);
+        return gb_f4_nmod(F, n, ctx, Gout, ngout, expired);
+    }
     return f5_run(F, n, ctx, Gout, ngout, expired, st, 1);
 }
 
@@ -939,6 +1014,7 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         ulong bd = S.M.deg[S.Q[0].sm];
         slong nb = 0;
         while (S.nq && S.Q[0].si == bi && S.M.deg[S.Q[0].sm] == bd) {
+            if ((S.st.pairs & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
             F5Pair T = f5_pair_pop(&S);
             slong rew = f5_rewriter(&S, T.sm, T.si);
             int keep = T.gen < 0 || T.gen == rew;
@@ -956,6 +1032,7 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
             bat[nb].sm = T.sm; bat[nb].si = T.si; bat[nb].src = rew >= 0 ? rew : -1 - T.si;
             nb++;
         }
+        if (!ok) break;
         if (!nb) continue;
         S.st.matrices++;
         int trouble = 0;

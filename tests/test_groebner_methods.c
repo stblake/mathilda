@@ -519,6 +519,47 @@ static void test_hybrid_handover(void) {
                " GroebnerBasis[s, v, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"]]");
 }
 
+/* An overdetermined system (more nonzero inputs than variables: never a
+ * regular sequence) goes to F4 whole, not through the matrix F5.  Boolean MQ
+ * mod 2 -- 2n random quadratics vanishing at a planted point, then the n
+ * field equations x^2 + x -- is the case: the position-over-term order
+ * finished the basis of the leading quadratics, whose degree is far above
+ * the whole system's, and the hand-over seeded F4 with it.  mqGen[16, 2]
+ * took over 60 s (F4: 0.15 s), the benchmark's mq20 121-172 s.  The bound
+ * is loose for CI; the basis must be F4's and the planted point.  And the
+ * matrix F5 polls the deadline inside a batch: TimeConstrained used to
+ * overshoot by up to 5 s: a batch ran for tens of seconds between polls,
+ * and freeing its rows took seconds more. */
+static void test_hybrid_overdetermined(void) {
+    GbF5Stats st;
+    /* cyclic-4 and one more equation: F4 whole, no matrix, no hand-over */
+    const char* c5[] = { "a+b+c+d", "a*b+b*c+c*d+d*a", "a*b*c+b*c*d+c*d*a+d*a*b", "a*b*c*d-1", "a^2-b" };
+    ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, c5, 5, C4V, 4, 32003, ORD_DEGREVLEX, &st));
+    ASSERT(st.matrices == 0 && st.handover == 0);
+    /* square: still the hybrid */
+    ASSERT(engine_vs_f4(gb_f5_nmod_hybrid, C4, 4, C4V, 4, 32003, ORD_DEGREVLEX, &st));
+    ASSERT(st.matrices > 0);
+    const char* defs[] = {
+        "mqGen[n_, seed_] := Module[{x = Table[Symbol[\"mq\" <> ToString[i]], {i, n}], sol, q},"
+        " SeedRandom[seed]; sol = RandomInteger[1, n];"
+        " q = Table[Module[{f = Sum[RandomInteger[1] x[[i]] x[[j]], {i, n}, {j, i + 1, n}]"
+        "   + Sum[RandomInteger[1] x[[i]], {i, n}]}, f + Mod[f /. Thread[x -> sol], 2]], {2 n}];"
+        " {Join[q, x^2 + x], x, sol}]",
+        "{mqS, mqV, mqSol} = mqGen[16, 2]",
+        NULL
+    };
+    for (int i = 0; defs[i]; i++) { char* r = eval_str(defs[i]); free(r); }
+    check_true("Module[{t = AbsoluteTiming[TimeConstrained[GroebnerBasis[mqS, mqV, Modulus -> 2], 30, $Aborted]]},"
+               " t[[1]] < 10 && t[[2]] === GroebnerBasis[mqS, mqV, Modulus -> 2, Method -> \"F4\"]"
+               " && Sort[t[[2]]] === Sort[mqV + Mod[mqSol, 2]]]");
+    /* the field equations first: the same basis */
+    check_true("GroebnerBasis[Reverse[mqS], mqV, Modulus -> 2] === GroebnerBasis[mqS, mqV, Modulus -> 2]");
+    /* Method -> "F5" on it is slow (affine degree drops: redone batches);
+     * the deadline is kept to within a fraction of a second */
+    check_true("Module[{t = AbsoluteTiming[TimeConstrained[GroebnerBasis[mqS, mqV, Modulus -> 2,"
+               " Method -> \"F5\"], 2, $Aborted]]}, t[[2]] === $Aborted && t[[1]] < 3.5]");
+}
+
 /* Modulus -> p in an order other than Lex and DRL.  Until v0.6970
  * GroebnerBasis and PolynomialReduce both computed in Lexicographic there --
  * GroebnerBasis without a word, PolynomialReduce with a nimpl note. */
@@ -662,8 +703,10 @@ static void test_abort_leak_free(void) {
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}], 0.05]");
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abC6, {a, b, c, d, e, f}, Method -> \"Buchberger\"], 0.02]");
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}], 0.05]");
+    /* 0.001 s: the whole call takes 2.6-3 ms, and at 0.002 s a few calls in
+     * forty finished before the deadline */
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6},"
-                               " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.002]");
+                               " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.001]");
 }
 
 /* The threaded rounds and the dense D kernel change nothing: F4's trace (a
@@ -767,9 +810,10 @@ static void test_threads_and_kernels(void) {
     check_true("Module[{s = katsura[7]}, GroebnerBasis[First[s], Last[s], MonomialOrder -> DegreeReverseLexicographic,"
                " Method -> \"F4\", Modulus -> 32003] === GroebnerBasis[First[s], Last[s],"
                " MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\", Modulus -> 32003]]");
-    /* an abort with the workers running holds nothing */
+    /* an abort with the workers running holds nothing (0.02 s: on an idle
+     * machine katsura-8 finishes in about 0.05 s at eight threads) */
     assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[First[katsura[8]], Last[katsura[8]],"
-                               " MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 32003], 0.05]");
+                               " MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 32003], 0.02]");
     mp_parallel_set_cap(0);
 }
 
@@ -843,6 +887,7 @@ int main(void) {
     TEST(test_output_canonical);
     TEST(test_f5_matrix_form);
     TEST(test_hybrid_handover);
+    TEST(test_hybrid_overdetermined);
     TEST(test_modulus_orders);
     TEST(test_modulus_semantics);
     TEST(test_abort_leak_free);
