@@ -530,3 +530,71 @@ What remains on the F5 rows is the reduction itself (katsura-11's 98.5 M entries
 - **The 62-bit route never uses the dense D kernel** (it needs p < 2^31). The D block of cyclic-7 over Q is 22 % of the call.
 - **The prime budget is already tight** (§9.4). Nothing is to be won by stopping the lift earlier.
 - **The census on GF(2)**: exact repeats are 2 %. G3.2 does nothing for mq.
+
+### 9.7 G3.4 measured: learn and replay over Q
+
+2026-12-06. Code: `gb_f4_nmod_learn` / `gb_f4_nmod_replay` in `src/poly/gb_f4.c`, the lift in `gf_lift` (`src/poly/gb_flint.c`). `MATHILDA_GB_PROFILE=1` now prints a line for the trace (learned, replayed, missed, its size) and the reconstruction's attempts and sample skips; `=2` prints one line per image (prime, how it was computed, the trace's state).
+
+**What a trace holds.** At the learning prime F4 runs as usual and records, per round: the reducer rows that can matter to a surviving S-row (the structural closure of the surviving rows' columns; on katsura-9 it keeps almost all), each as its element and the column of every term (the multiplier products already done); the S-rows that did not reduce to zero, with the column each led in; the support of each new element after the round's reduced echelon form. Then the minimal basis and every step of the final interreduction: the monomial cancelled, by which output element, and the monomials of that multiple's tail. katsura-9: 9 MB; eco-11: 27 MB; noon-8: 25 MB (cap `MATHILDA_GB_TRACE_MB`, default 1024).
+
+**A replay** builds the same matrices with the new prime's coefficients, each element's coefficients aligned with its learned support (a coefficient that vanishes is stored as 0). There is no pair selection, symbolic preprocessing, monomial product, reducer search or column sort, and no zero row: on katsura-9, 1,710 of F4's 1,974 S-rows reduce to zero and are never built again. Every prediction is checked: each surviving row must lead in its column (phase 1 or phase 2), each input, new element and output element must stay inside its learned support, and each touched monomial of the interreduction must cancel as it did. A failed check returns −1 and the image is computed from scratch. The output is FLINT's packed exponents, copied.
+
+**Why a second prime must confirm the trace.** A replay that passes reproduces the learning prime's leading monomials, because a row that reduced to zero there is never reduced again. A trace learned at an unlucky prime could therefore make every later image look like it. The trace is trusted only once a second prime computed from scratch has the same leading monomials. Until then the first image of each batch is computed from scratch, and a replay of an untrusted or dropped trace is recomputed. When an untrusted trace meets other leading monomials, when the reference is replaced, or after two missed replays, the trace is dropped and learned again. In the lift this costs nothing extra: the first two images come from scratch anyway (below).
+
+**When to learn.** Learning is one F4 run, and on the F5 families F4 is 1.3–2.4× the `Automatic` engine (noon-8 at 31 bits: 1.26 s against 0.6 s; katsura-9: 0.43 s against 0.18 s). It pays only over the images after it. So the first two images come from the `Automatic` engine at 62-bit primes, and a reconstruction is tried. If every element already has one with 16 bits of slack (noon-n: 47-bit coefficients), one more image finishes and nothing is learned. Otherwise the third image learns, and the rest are replays at primes below 2^31. The slack test matters: a random residue reconstructs to some fraction near the bound more often than not, so "every element reconstructed" alone sent short bases down the untraced route.
+
+**31-bit primes.** With replays the per-image cost is the reduction, and §9.4's 0.35–0.7 reduction ratio now applies to almost the whole image. Measured unproven, trace at 31 against trace at 62 bits (best of two, with the trace learned at the first image, before the rule above): katsura-9 2.36 s against 3.20 s, eco-11 2.13 against 3.84, cyclic-7 1.16 against 1.27, reimer-6 0.22 against 0.23, katsura-8 0.38 against 0.46, eco-10 0.32 against 0.40, noon-8 and noon-7 level. Adopted; `MATHILDA_GB_QPRIME_BITS=62` keeps 62-bit replays.
+
+**Reconstruction, element by element.** The lift no longer reconstructs the whole basis at once. Each element keeps its own CRT modulus. Once its reconstruction has agreed with a prime it was not built from, the element is neither merged nor reconstructed again; once every element has, the candidate goes to the certificates (certified) or the input check (unproven). Each element is checked against an unused prime, as the whole candidate was. Before an element is attempted, a sample is reconstructed alone: the last four terms where its attempts failed, and eight terms spread over it. Two costs went with it:
+- `gf_rr_poly` rescaled every numerator found so far each time the common denominator grew, which is quadratic in the length. The numerators are now rescaled once, epoch by epoch.
+- The CRT merge unpacked every exponent of every term at every prime to compare supports. It now compares FLINT's packed words.
+
+katsura-9 unproven now merges 24 primes instead of 13. Reconstruction is 346 ms (868 full attempts, 1,884 skipped by the sample) against 384 ms before, and CRT 175 ms against 172 ms. Per prime both are about half what they were, which pays for the doubled prime count and no more. Most of what remains is failed attempts that pass the sample and fail at a term outside it (about 190 terms, 1.9 µs a term at 800 bits).
+
+**The direct run (item 4).** With the unproven mode the budgeted fraction-free run over Q is no longer tried first. Mean of 40 calls after 10 warm-up calls, with it and without it: cyclic-5 4.1 / 1.8 ms (the attempt succeeds there and still loses), reimer-4 9.4 / 4.7, eco-8 22.8 / 15.8, noon-5 13.6 / 9.5, katsura-6 17.1 / 12.7, cyclic-6 18.8 / 14.4, noon-4 2.26 / 1.99, katsura-5 7.1 / 2.7, eco-6 3.5 / 1.5, eco-7 9.9 / 4.4. DegLex: cyclic-5 7.9 / 3.5, noon-4 2.2 / 2.2, reimer-4 10.2 / 5.7. Certified, it still wins where it succeeds (cyclic-5 4.1 / 7.4 ms, noon-4 2.2 / 6.9, the certified lift's Hilbert check and verification are fixed costs) and loses 10–20 % elsewhere (reimer-4 28.7 / 23.7, katsura-6 88 / 77), so it stays.
+
+**Results, benchmark 272 Q grevlex, one thread.** Each row is the best of three runs (one past 5 s), each a fresh process. The runs before and after alternate case by case, so they share the machine's load (2–6). grobx is its default mode, from `results/`. Every basis, Q and GF(65521), grevlex and lex, certified and unproven, is identical before and after.
+
+| case | grobx default | unproven before | unproven after | after/before | after/grobx | certified before | certified after | after/before |
+|---|---|---|---|---|---|---|---|---|
+| cyclic5 | 0.00208 | 0.0084 | 0.0023 | 0.27 | 1.1 | 0.0137 | 0.0165 | 1.20 |
+| cyclic6 | 0.00818 | 0.0242 | 0.0229 | 0.95 | 2.8 | 0.159 | 0.155 | 0.98 |
+| cyclic7 | 0.438 | 4.29 | 1.59 | 0.37 | 3.6 | 39.7 | 30.9 | 0.78 |
+| cyclic8 | 14.6 | 202.6 | 48.1 | 0.24 | 3.3 | (timeout) | — | — |
+| katsura6 | 0.0081 | 0.0261 | 0.0158 | 0.61 | 2.0 | 0.125 | 0.118 | 0.94 |
+| katsura7 | 0.0147 | 0.106 | 0.0755 | 0.71 | 5.2 | 1.07 | 1.05 | 0.98 |
+| katsura8 | 0.068 | 0.58 | 0.375 | 0.65 | 5.5 | 10.2 | 9.33 | 0.91 |
+| katsura9 | 0.425 | 3.76 | 2.38 | 0.63 | 5.6 | 107.2 | 97.4 | 0.91 |
+| katsura10 | 5.67 | 35.1 | 22.0 | 0.63 | 3.9 | (timeout) | — | — |
+| katsura11 | 30.1 | 343.7 | 204.9 | 0.60 | 6.8 | (timeout) | — | — |
+| eco8 | 0.00607 | 0.023 | 0.0161 | 0.70 | 2.7 | 0.281 | 0.278 | 0.99 |
+| eco9 | 0.022 | 0.0933 | 0.0802 | 0.86 | 3.7 | 2.01 | 2.04 | 1.02 |
+| eco10 | 0.227 | 0.405 | 0.381 | 0.94 | 1.7 | 25.8 | 20.0 | 0.77 |
+| eco11 | 1.38 | 3.74 | 2.46 | 0.66 | 1.8 | 260.8 | 253.9 | 0.97 |
+| eco12 | 4.11 | 41.3 | 26.6 | 0.65 | 6.5 | (timeout) | — | — |
+| noon5 | 0.00321 | 0.0137 | 0.0093 | 0.68 | 2.9 | 0.0501 | 0.0497 | 0.99 |
+| noon6 | 0.0132 | 0.0557 | 0.0509 | 0.91 | 3.9 | 0.349 | 0.347 | 0.99 |
+| noon7 | 0.0662 | 0.359 | 0.358 | 1.00 | 5.4 | 3.24 | 3.27 | 1.01 |
+| noon8 | 0.439 | 2.73 | 2.66 | 0.98 | 6.1 | 79.5 | 82.2 | 1.03 |
+| reimer4 | 0.0017 | 0.0097 | 0.0047 | 0.48 | 2.8 | 0.0273 | 0.0293 | 1.07 |
+| reimer5 | 0.00725 | 0.0328 | 0.0244 | 0.74 | 3.4 | 0.51 | 0.504 | 0.99 |
+| reimer6 | 0.0508 | 0.57 | 0.302 | 0.53 | 6.0 | 91.4 | 77.5 | 0.85 |
+
+- **Unproven:** geometric mean after/before 0.63 over the 22 rows; 0.55 (×1.82) over the nine large ones (cyclic-7/8, katsura-9/10/11, eco-11/12, noon-8, reimer-6). Against grobx's default the geometric mean went from 5.6× to 3.5×.
+- **Certified:** 0.96. The certificate is most of that time, and it is unchanged.
+- **The small certified rows** that read slower (cyclic-5 1.20, reimer-4 1.07) are single calls of 14–30 ms. As the mean of 40 calls they are level: cyclic-5 3.8 / 4.2 ms, reimer-4 27.7 / 27.6 ms; cyclic-5 is answered by the direct run, which this step does not change.
+- **GF(65521):** geometric mean 0.98 grevlex, 0.99 lex; no row past 1.11, and katsura-11, the one past 1.10 (a single 7 s run), measured 7.2 / 7.0 s in two more alternations.
+- **Lex over Q:** 1.02–1.03, from single calls of 2–60 ms. The shape route has its own images, and the DRL bases the other Lex routes lift are small on these rows. Profiled, katsura-6 and reimer-4 Lex do the same work before and after (same matrices, images and primes). As the mean of 40 calls, the six small Lex rows are within ±7 %, certified and unproven.
+- **Against §9.5's estimate.** G3.4 was estimated at ×2.05 on the large Q rows (its own column, on top of G3.1–G3.3). Measured alone: ×1.82 on the nine large unproven rows. The shortfall is katsura and eco. F4 replays only the reduction, so their per-image cost is F4's phase 1 (half of katsura-9's call). F5 builds fewer and shorter rows than F4 on those families, and its images were already cheap. noon-8 is unchanged by design: three 62-bit images settle it, and learning would cost more than it saves.
+
+Phase shares after G3.4 (unproven, one profiled call, % of the call):
+
+| case | ms | images | learned / replayed (ms) | sparse red. | D + echelon | products | final interred. | CRT | RR | Expr out |
+|---|---|---|---|---|---|---|---|---|---|---|
+| katsura-9 | 2896 | 25 | 586 / 22 × 51 | 52 | 6 | 7 | 2 | 6 | 12 | 3 |
+| eco-11 | 3189 | 10 | 870 / 7 × 86 | 37 | 3 | 12 | 18 | 2 | 3 | 4 |
+| cyclic-7 | 1117 | 18 | 139 / 15 × 21 | 50 | 21 | 8 | 1 | 2 | 3 | 2 |
+| reimer-6 | 374 | 8 | 65 / 5 × 6.5 | 39 | 8 | 19 | 2 | 2 | 3 | 5 |
+| noon-8 | 3428 | 3 | — (not learned) | 4 | — | 10 | 10 | 3 | 4 | 12 |
+
+What is left on Q is the reduction itself (G3.1–G3.3 act on it: a replay runs the same kernel), F5's final interreduction on eco (G3.8), and the two images from scratch at 62 bits, which on eco-11 cost as much as the seven replays.

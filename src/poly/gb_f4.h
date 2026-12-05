@@ -26,6 +26,37 @@ int gb_f4_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
 int gb_f4_nmod_traced(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                       nmod_mpoly_struct** G, slong* ng, int* expired, ulong* trace);
 
+/* Learn and replay (the multimodular lift over Q, gb_flint.c).
+ *
+ * gb_f4_nmod_learn is gb_f4_nmod that also records the run as a TRACE: per
+ * round, the rows of the matrix (element and column of every term, the
+ * multiplier products already done), its column count, which S-rows survive
+ * (the rows that reduced to zero are dropped) with the column each must lead
+ * in, the support of each new element; then the final minimal basis and the
+ * steps of its interreduction.  *T is NULL when nothing was recorded (the
+ * unit ideal, or the trace outgrew MATHILDA_GB_TRACE_MB, default 1024 MB).
+ *
+ * gb_f4_nmod_replay runs a trace at another prime (same context shape, the
+ * same n inputs whose supports lie in the learned ones): no pair selection,
+ * no symbolic preprocessing, no monomial products, no zero rows -- the same
+ * matrices, reduced at the new prime.  Every prediction is checked: each
+ * surviving row must lead in its column, each new element and each output
+ * element must stay inside its learned support, each input's leading term
+ * must survive.  Returns 1 with *G (as gb_f4_nmod: reduced, monic,
+ * ascending; the basis F4 computes at that prime whenever that prime has the
+ * learning prime's leading monomials), 0 on the deadline (*expired set), -1
+ * when a prediction failed at this prime (nothing held: the caller computes
+ * the image from scratch).  The trace is read only: replays may run
+ * concurrently on worker threads. */
+typedef struct GbF4Trace GbF4Trace;
+int gb_f4_nmod_learn(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
+                     nmod_mpoly_struct** G, slong* ng, int* expired, GbF4Trace** T);
+int gb_f4_nmod_replay(const GbF4Trace* T, const nmod_mpoly_struct* F, slong n,
+                      const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng, int* expired);
+void gb_f4_trace_free(GbF4Trace* T);
+/* The trace's size in bytes (tests, the profile). */
+size_t gb_f4_trace_bytes(const GbF4Trace* T);
+
 /* The same for <Gs[0..ns), F[0..n)> when Gs is ALREADY a Groebner basis (of
  * the ideal it generates): no S-pair among the Gs is formed -- they reduce
  * to zero by Buchberger's criterion -- only those with and among the F.  The

@@ -89,6 +89,14 @@ typedef enum {
     GBC_CENSUS_EXACT_TERMS,
     GBC_CENSUS_DIV,     /*   rows u g with an earlier row t g, t | u, t != u (Simplify candidates) */
     GBC_CENSUS_DIV_TERMS,
+    GBC_IMG_LEARNED,    /* Q images that learned F4's trace */
+    GBC_IMG_LEARN_NS,   /*   their wall time, ns */
+    GBC_IMG_REPLAYED,   /* Q images replayed from it */
+    GBC_IMG_REPLAY_NS,  /*   their wall time, ns */
+    GBC_IMG_MISSED,     /* replays whose predictions failed (recomputed from scratch) */
+    GBC_TRACE_BYTES,    /* the largest trace learned */
+    GBC_RR_TRIES,       /* full rational reconstructions attempted */
+    GBC_RR_SKIPS,       /* skipped because a sampled coefficient failed */
     GBC_N
 } GbpCounter;
 

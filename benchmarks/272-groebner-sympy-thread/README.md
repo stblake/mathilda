@@ -215,7 +215,88 @@ Geometric means (times in seconds):
   output quotients `x_i = q_i / h'` modulo `h`, not into the skipped
   certificate (c).
 - **Where the two modes match.** cyclic-5 grevlex is answered by the direct
-  exact run before any lift, so both modes take the same time.
+  exact run before any lift, so both modes take the same time. (Since G3.4
+  the unproven mode skips that run: see below.)
+
+### After G3.4: F4's learn-and-replay trace (2026-12-06)
+
+G3.4 changed how the lift over Q computes its images. The first two come
+from the `Automatic` engine at 62-bit primes. If the basis is not settled by
+then, the third runs F4 and records a trace, and every later image replays
+it at a prime below 2^31: no pair selection, no symbolic preprocessing, no
+zero rows. Reconstruction now runs element by element, and the unproven mode
+no longer tries the direct exact run first. The design and the profile are in
+`docs/notes/groebner_review.md` §9.7.
+
+The rows below are `results/unproven_g34.jsonl`. They were measured as in
+`unproven.py` (one thread, a fresh process per run, best of three, one run
+past 5 s), with the previous build run alternately case by case on the same
+machine; its times are the `*_before` fields of the file. The load average
+was 2–6. `python3 unproven.py --table results/unproven_g34.jsonl` prints the
+tables.
+
+- **Every unproven basis equals the certified basis**, and every basis
+  (certified, unproven, and GF(65521), grevlex and lex) equals the previous
+  build's.
+- **Unproven, grevlex:** the time is 0.63 of before as a geometric mean over
+  the 22 rows, ×1.82 faster on the nine large ones. Examples: cyclic-8
+  203 → 48 s, cyclic-7 4.3 → 1.6 s, katsura-11 344 → 205 s, katsura-9 3.8
+  → 2.4 s, eco-11 3.7 → 2.5 s, reimer-6 0.57 → 0.30 s. noon-8 is level
+  (2.7 s): its basis settles in three images, so nothing is learned.
+- **Against grobx's default** the unproven geometric mean went from 5.6× to
+  **3.5×** (22 cases).
+- **Certified, grevlex:** 0.96 of before. The certificate is most of the
+  time. The largest gains are cyclic-7 (39.7 → 30.9 s) and reimer-6
+  (91 → 77 s).
+- **Lex** is unchanged within noise. The shape route has its own images,
+  and the DRL bases the other Lex routes lift are small on these rows.
+
+#### Q, grevlex
+
+| case | basis | certified | unproven | certified/unproven | grobx default | unproven/grobx | equal |
+|---|---|---|---|---|---|---|---|
+| cyclic5 | 20 | 0.0165 | 0.0023 | 7.2 | 0.00208 | 1.1 | yes |
+| cyclic6 | 45 | 0.155 | 0.0229 | 6.8 | 0.00818 | 2.8 | yes |
+| cyclic7 | 209 | 30.9 | 1.59 | 19.4 | 0.438 | 3.6 | yes |
+| cyclic8 | 372 | SKIPPED | 48.1 | — | 14.6 | 3.3 | — |
+| katsura6 | 41 | 0.118 | 0.0158 | 7.5 | 0.0081 | 2.0 | yes |
+| katsura7 | 74 | 1.05 | 0.0755 | 13.9 | 0.0147 | 5.2 | yes |
+| katsura8 | 143 | 9.33 | 0.375 | 24.9 | 0.068 | 5.5 | yes |
+| katsura9 | 272 | 97.4 | 2.38 | 40.9 | 0.425 | 5.6 | yes |
+| katsura10 | 537 | SKIPPED | 22.0 | — | 5.67 | 3.9 | — |
+| katsura11 | 1050 | SKIPPED | 204.9 | — | 30.1 | 6.8 | — |
+| eco8 | 59 | 0.278 | 0.0161 | 17.3 | 0.00607 | 2.7 | yes |
+| eco9 | 106 | 2.04 | 0.0802 | 25.4 | 0.022 | 3.7 | yes |
+| eco10 | 203 | 20.0 | 0.381 | 52.3 | 0.227 | 1.7 | yes |
+| eco11 | 389 | 253.9 | 2.46 | 103.1 | 1.38 | 1.8 | yes |
+| eco12 | 743 | SKIPPED | 26.6 | — | 4.11 | 6.5 | — |
+| noon5 | 72 | 0.0497 | 0.0093 | 5.3 | 0.00321 | 2.9 | yes |
+| noon6 | 187 | 0.347 | 0.0509 | 6.8 | 0.0132 | 3.9 | yes |
+| noon7 | 495 | 3.27 | 0.358 | 9.1 | 0.0662 | 5.4 | yes |
+| noon8 | 1338 | 82.2 | 2.66 | 30.8 | 0.439 | 6.1 | yes |
+| reimer4 | 17 | 0.0293 | 0.0047 | 6.2 | 0.0017 | 2.8 | yes |
+| reimer5 | 38 | 0.504 | 0.0244 | 20.6 | 0.00725 | 3.4 | yes |
+| reimer6 | 95 | 77.5 | 0.302 | 256.4 | 0.0508 | 6.0 | yes |
+
+Geometric means: certified/unproven 18.7 (18 cases); unproven/grobx 3.54 (22 cases); certified/grobx 61.6 (18 cases).
+
+#### Q, lex
+
+| case | basis | certified | unproven | certified/unproven | grobx default | unproven/grobx | equal |
+|---|---|---|---|---|---|---|---|
+| cyclic5 | 11 | 0.0172 | 0.0095 | 1.8 | 0.00308 | 3.1 | yes |
+| cyclic6 | 17 | 0.169 | 0.0644 | 2.6 | 0.0154 | 4.2 | yes |
+| katsura5 | 6 | 0.0198 | 0.0203 | 1.0 | 0.0319 | 0.6 | yes |
+| katsura6 | 7 | 0.276 | 0.243 | 1.1 | 0.432 | 0.6 | yes |
+| katsura7 | 8 | 3.78 | 3.41 | 1.1 | 11.7 | 0.3 | yes |
+| eco6 | 6 | 0.0205 | 0.0032 | 6.4 | 0.00302 | 1.1 | yes |
+| eco7 | 7 | 0.075 | 0.0109 | 6.9 | 0.00922 | 1.2 | yes |
+| eco8 | 8 | 0.553 | 0.12 | 4.6 | 0.0503 | 2.4 | yes |
+| noon4 | 8 | 0.0426 | 0.0261 | 1.6 | 0.00995 | 2.6 | yes |
+| noon5 | 15 | 0.918 | 0.531 | 1.7 | 0.139 | 3.8 | yes |
+| reimer4 | 4 | 0.0454 | 0.0212 | 2.1 | 0.00409 | 5.2 | yes |
+
+Geometric means: certified/unproven 2.2 (11 cases); unproven/grobx 1.62 (11 cases); certified/grobx 3.6 (11 cases).
 
 ## Bugs and anomalies found
 

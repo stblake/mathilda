@@ -49,6 +49,13 @@ int* gb_flint_unproven_counter(void);
 int gb_flint_unproven_active(void);
 long gb_flint_unproven_hits(void);
 void gb_flint_unproven_inject_failures(int n);
+/* Tests of F4's learn-and-replay trace in the lift over Q: the next n
+ * replayed images are treated as failed predictions (recomputed from
+ * scratch; two in a row make the lift learn again), and the counts of
+ * replayed and missed images so far in this process. */
+void gb_flint_trace_inject_failures(int n);
+long gb_flint_trace_replays(void);
+long gb_flint_trace_misses(void);
 
 /* Over Q: F rational GBPolys sharing one order. */
 int gb_flint_buchberger(GBPoly* const* F, size_t n, GBPoly*** out, size_t* out_n);
