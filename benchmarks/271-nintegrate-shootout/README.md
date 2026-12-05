@@ -1,6 +1,6 @@
 # 271 — NIntegrate shootout
 
-89 definite integrals in 14 groups, run in Mathilda (`NIntegrate`), scipy (QUADPACK through
+101 definite integrals in 15 groups, run in Mathilda (`NIntegrate`), scipy (QUADPACK through
 `scipy.integrate`, Sobol for 6-D and above), mpmath (tanh-sinh `quad` / `quadosc`), Maxima (its QUADPACK
 port `quad_*`, `bromberg` for bigfloats) and the Wolfram kernel (`NIntegrate`, the comparison column
 only). The benchmark was built for the NIntegrate improvement campaign
@@ -65,6 +65,7 @@ QAGI. The routine per case is listed in REPORT.md.
 | M infinite multi-D | 5 | `Exp[-x^2-y^2]` on ℝ², `Exp[-x y]` on [1, ∞)², `1/(1+r^2)^2` on ℝ² and ℝ³ (= π², times out in v0.7005), `Exp[-y] Sin[x]^2` |
 | H 6-D and above | 4 | `(a+…+g)^2` (= 9.5) and `Cos[a+…+g]` in 6-D, Gaussians on [0, 1]⁸ and [0, 1]¹⁰ |
 | R Boole regions | 5 | the unit disk in the square (= π), `y < x^2`, `x > y`, `x^2 + y^2 Boole[x<0]`, `Boole[r<=1]/r` in 3-D (= 2π) |
+| G geometric regions | 12 | `{x, y} ∈ reg`: `Exp[-x^2-y^2]` and an off-centre `Exp[x] Cos[y]` on disks, `Sin[x+y]` on a triangle, `x^2` on the ball, `Exp[x+y+z]` on the tetrahedron, `Exp[x y]` on an L-shaped polygon, `x^2` on an `ImplicitRegion` annulus and on a `RegionIntersection` lens, `Exp[x]` on the unit circle (arc length), `Exp[z]` on the unit sphere (surface), the disk and ball at WP 30. scipy/Maxima get the iterated integral a user would write (dependent bounds, split by hand where a bound changes formula; curves and surfaces parametrised by hand); the Wolfram column gets `\[Element]` (its script reader does not take the UTF-8 `∈`) |
 | W WorkingPrecision | 11 | `Exp[-x^2]` at 30/50/100, `Log[x]/Sqrt[x]` at 30, `1/(1+x^2)` on [0, ∞) at 50, `Sin[x]/x` and `Sin[x^2]` on [0, ∞) at 30, 2-D `Exp[-x^2-y^2]` at 40, `1/Sqrt[1-x^2]` at 40, `Exp[-x] Log[x]` at 30, `BesselJ[0,x]` at 30 |
 
 Most cases are taken from the review's battery (`tests/data/nintegrate_review/cases.py`); the

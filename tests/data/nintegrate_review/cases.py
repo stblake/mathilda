@@ -292,7 +292,7 @@ add("R07", "R", "NIntegrate[Exp[x + y + z], {x, y, z} ∈ Cuboid[]]", lambda: (e
 add("R08", "R", "NIntegrate[1, {x, y} ∈ Triangle[]]", lambda: mpf(1)/2)
 add("R09", "R", "NIntegrate[x y, {x, y} ∈ Triangle[{{0, 0}, {2, 0}, {0, 2}}]]", lambda: mpf(2)/3)
 add("R10", "R", "NIntegrate[1, {x, y, z} ∈ Simplex[{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}]]", lambda: mpf(1)/6)
-add("R11", "R", "NIntegrate[1, {x, y} ∈ Polygon[{{0, 0}, {2, 0}, {2, 1}, {1, 2}, {0, 1}}]]", lambda: mpf(7)/2)
+add("R11", "R", "NIntegrate[1, {x, y} ∈ Polygon[{{0, 0}, {2, 0}, {2, 1}, {1, 2}, {0, 1}}]]", lambda: mpf(3))  # shoelace area 3 (was 7/2)
 add("R12", "R", "NIntegrate[1, {x, y} ∈ ImplicitRegion[x^2/4 + y^2 <= 1, {x, y}]]", lambda: 2*pi)
 add("R13", "R", "NIntegrate[1, {x, y} ∈ ImplicitRegion[1 <= x^2 + y^2 <= 4, {x, y}]]", lambda: 3*pi)
 add("R14", "R", "NIntegrate[1, {x, y} ∈ Circle[]]", lambda: 2*pi)

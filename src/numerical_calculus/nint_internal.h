@@ -22,8 +22,14 @@
  *   nint_finite_mp.c  finite real ranges at WorkingPrecision (MPFR rules)
  *   nint_infinite.c   half line (Fourier, contour rotation) and whole line
  *   nint_contour.c    complex contours, rays, Cauchy principal values
- *   nint_multi.c      Monte Carlo, Genz-Malik cubature, nested rules,
- *                     multivariate Levin, Boole/UnitStep region handling
+ *   nint_multi.c      the multidimensional dispatch (ni_multidim), Monte
+ *                     Carlo / randomised QMC / lattice rules, Genz-Malik
+ *                     cubature, Duffy coordinates, multivariate Levin,
+ *                     Boole/UnitStep region handling
+ *   nint_nest.c       the iterated rule in C: nested QAGS over dependent and
+ *                     infinite bounds, region breakpoints
+ *   nint_region.c     {x, y, ...} \[Element] reg: geometric regions lowered to
+ *                     ordinary iterated integrals (maps + Jacobians)
  */
 #ifndef MATHILDA_NINT_INTERNAL_H
 #define MATHILDA_NINT_INTERNAL_H
@@ -213,6 +219,12 @@ typedef enum {
     NI_AUTO = 0, NI_GK, NI_DE, NI_TRAP, NI_LEVIN,
     NI_MC, NI_QMC, NI_AMC, NI_PV, NI_OSCSING,
     NI_RIEMANN, NI_NEWTONCOTES,
+    /* multidimensional rules (nint_multi.c / nint_nest.c) */
+    NI_AQMC,           /* AdaptiveQuasiMonteCarlo (NI_AMC: AdaptiveMonteCarlo)  */
+    NI_MULTIPERIODIC,  /* shifted rank-1 Korobov lattice, periodic integrands   */
+    NI_DUFFY,          /* Duffy's coordinates for a vertex point singularity    */
+    NI_MDRULE,         /* MultidimensionalRule: adaptive Genz-Malik cubature    */
+    NI_CARTESIAN,      /* CartesianRule: nested (product) Gauss-Kronrod         */
     NI_UNIMPL          /* recognised name with no implementation yet            */
 } NiMethod;
 
@@ -325,12 +337,29 @@ typedef struct {
 /* Monte Carlo: largest dimension (the samplers' stack arrays), default point
  * budget, and default relative goal (~2 digits, the statistical rule's own
  * resolution at that budget). */
-#define NI_MC_MAX_DIM           24
+#define NI_MC_MAX_DIM           MC_MAX_DIM
 #define NI_MC_DEFAULT_POINTS    2000000
 #define NI_MC_DEFAULT_RELTOL    1e-2
 /* Largest dimension the Genz-Malik cubature takes: its 2^d + O(d^2) rule
- * nodes per region make higher dimensions Monte Carlo's. */
+ * nodes per region (4409 at 12, 33249 at 15) make higher dimensions
+ * randomised QMC's.  From NI_CUB_RQMC_DIM on, a box the cubature does not
+ * finish within its budget falls back to randomised QMC (the smaller error
+ * estimate wins). */
 #define NI_CUB_MAX_DIM          15
+#define NI_CUB_RQMC_DIM         6
+#define NI_CUB_HIGHDIM_EVALS    2000000L
+#define NI_CUB_SMOOTH_HEADROOM  0.1
+/* ni_try_cubature modes: Automatic (warns on a missed goal), the plain
+ * MultidimensionalRule (no singular retries), and a trial that declines a
+ * missed goal so another rule can run. */
+#define NI_CUB_AUTO             0
+#define NI_CUB_PLAIN            1
+#define NI_CUB_TRY              2
+#define NI_CUB_RQMC             3   /* randomised QMC only (a region integrand) */
+/* Region integrands (Boole, UnitStep) over a constant box are integrated by
+ * the nested rule with exact breakpoints up to this dimension; above it the
+ * nested cost (~(21 n)^d samples) is randomised QMC's. */
+#define NI_NEST_REGION_MAX_DIM  4
 /* Highest collocation order of the Levin rule (a dense solve per order). */
 #define NI_LEVIN_MAX_ORDER      64
 /* Outer-axis evaluation caps of the two-dimensional Levin rule: an outer
@@ -338,6 +367,10 @@ typedef struct {
  * its best estimate in finite time; the factored-once path is far cheaper
  * per sample, so it gets the higher cap. */
 #define NI_LEVIN_ND_EVALS       6000
+/* Smallest phase change (radians) along an axis for Automatic to reduce it by
+ * the two-dimensional Levin rule: two periods; below it the integrand is
+ * smooth and the cubature is far cheaper. */
+#define NI_LEVIN_ND_MIN_PHASE   (4.0 * M_PI)
 #define NI_LEVIN_ND_EVALS_PREP  50000
 /* Lobes integrated between the zeros on a half line (machine and MPFR
  * oscillatory fallbacks), and by the phase-coordinate rule, whose lobes are
@@ -504,13 +537,23 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
                        double* pts, int npts, const NiOpts* o);
 
 /* ---- nint_multi.c ---- */
+/* nint_region.c: NIntegrate[f, ..., {x, y, ...} \[Element] reg, ...] -- the
+ * region lowered to ordinary iterated integrals (see the file comment). */
+bool  ni_is_region_spec(const Expr* e);
+/* The integral, or NULL (unevaluated; a message has been emitted when the
+ * region itself is the reason).  body: the evaluated integrand (borrowed). */
+Expr* ni_region_integrate(Expr* body, Expr* res, size_t pos_end);
 bool ni_body_has_region(const Expr* e);
 Expr* ni_region_to_piecewise(const Expr* e);
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
                                  size_t* n, size_t* cap);
-Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool quasi);
+Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, NiMethod method);
 bool ni_cub_mpfr_goal_ok(const NiOpts* o);
-Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o);
+Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int mode);
+Expr* ni_multidim(Expr* res, size_t argc, size_t pos_end, const NiOpts* o, bool* done);
+
+/* ---- nint_nest.c ---- */
+Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool region);
 Expr* ni_try_levin_nd(Expr* body, Expr** specs, size_t nspecs,
                              const NiOpts* o);
 

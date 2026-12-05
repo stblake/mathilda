@@ -35,7 +35,7 @@ import json
 import os
 
 from mpmath import (mp, mpf, mpc, quad, quadosc, inf, pi, e, sqrt, log, exp, sin, cos, atan, erf, erfc,
-                    euler, besselj, besseli, ci, si, gamma, tanh, e1, ei, fresnelc)
+                    euler, besselj, besseli, sinh, ci, si, gamma, tanh, e1, ei, fresnelc)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "corpus.jsonl")
@@ -56,6 +56,7 @@ GROUPS = {
     "M": "infinite multi-D",
     "H": "6-D and above",
     "R": "Boole region",
+    "G": "geometric region (x ∈ reg)",
     "W": "WorkingPrecision 30/40/50/100",
 }
 
@@ -424,6 +425,94 @@ add("R05", "Boole[r<=1]/r on [-1,1]^3 (= 2 pi)",
     lambda: 2 * pi,
     scipy="tplquad(lambda z, y, x: (1/math.sqrt(x*x+y*y+z*z) if 0 < x*x+y*y+z*z <= 1 else 0.0), -1, 1, -1, 1, -1, 1)[0]",
     scipy_method="tplquad of the indicator", battery="H20")
+
+# ------------------------------------------------------------------ G: geometric regions, {x, y} ∈ reg
+# scipy/Maxima get the region as the iterated integral a user would write: dependent bounds
+# (split where a bound changes formula); curves and surfaces need the parametrisation
+# written by hand (said so in the routine column). mpmath only where a 2-D/1-D map is the
+# natural call.
+NQ2 = "nested quad_qags"
+
+
+def gadd(cid, title, expr, ref, **kw):
+    """add() with the Wolfram column given the ASCII spelling of ∈ (its script reader
+    does not take the UTF-8 character)."""
+    kw.setdefault("wolfram", expr.replace(" ∈ ", " \\[Element] "))
+    add(cid, title, expr, ref, **kw)
+
+
+gadd("G01", "exp(-x^2-y^2) over the unit disk", "NIntegrate[Exp[-x^2 - y^2], {x, y} ∈ Disk[]]",
+    lambda: pi * (1 - exp(-1)),
+    scipy="dblquad(lambda y, x: exp(-x*x-y*y), -1, 1, lambda x: -math.sqrt(1-x*x), lambda x: math.sqrt(1-x*x))[0]",
+    scipy_method="dblquad, dependent bounds",
+    maxima_pre="g(x) := Q(quad_qags(exp(-x^2-y^2), y, -sqrt(1-x^2), sqrt(1-x^2)))$",
+    maxima="Q(quad_qags(g, x, -1, 1))", maxima_method=NQ2, battery="R03")
+gadd("G02", "exp(x) cos(y) over Disk[{1, 2}, 1/2]", "NIntegrate[Exp[x] Cos[y], {x, y} ∈ Disk[{1, 2}, 1/2]]",
+    lambda: quad(lambda r, t: r * exp(1 + r * cos(t)) * cos(2 + r * sin(t)), [0, mpf(1) / 2], [0, 2 * pi]),
+    scipy="dblquad(lambda y, x: exp(x)*cos(y), 0.5, 1.5, lambda x: 2-math.sqrt(max(0.25-(x-1)**2, 0)), lambda x: 2+math.sqrt(max(0.25-(x-1)**2, 0)))[0]",
+    scipy_method="dblquad, dependent bounds",
+    maxima_pre="g(x) := Q(quad_qags(exp(x)*cos(y), y, 2-sqrt(1/4-(x-1)^2), 2+sqrt(1/4-(x-1)^2)))$",
+    maxima="Q(quad_qags(g, x, 1/2, 3/2))", maxima_method=NQ2)
+gadd("G03", "sin(x+y) over a triangle", "NIntegrate[Sin[x + y], {x, y} ∈ Triangle[{{0, 0}, {2, 1}, {1, 3}}]]",
+    lambda: quad(lambda x: quad(lambda y: sin(x + y), [x / 2, 3 * x]), [0, 1]) +
+    quad(lambda x: quad(lambda y: sin(x + y), [x / 2, 5 - 2 * x]), [1, 2]),
+    scipy="dblquad(lambda y, x: sin(x+y), 0, 1, lambda x: x/2, lambda x: 3*x)[0] + dblquad(lambda y, x: sin(x+y), 1, 2, lambda x: x/2, lambda x: 5-2*x)[0]",
+    scipy_method="2 dblquad, dependent bounds",
+    maxima_pre="g1(x) := Q(quad_qags(sin(x+y), y, x/2, 3*x))$ g2(x) := Q(quad_qags(sin(x+y), y, x/2, 5-2*x))$",
+    maxima="Q(quad_qags(g1, x, 0, 1)) + Q(quad_qags(g2, x, 1, 2))", maxima_method="2 " + NQ2)
+gadd("G04", "x^2 over the unit ball", "NIntegrate[x^2, {x, y, z} ∈ Ball[]]", lambda: 4 * pi / 15,
+    scipy="tplquad(lambda z, y, x: x*x, -1, 1, lambda x: -math.sqrt(1-x*x), lambda x: math.sqrt(1-x*x), lambda x, y: -math.sqrt(max(1-x*x-y*y, 0)), lambda x, y: math.sqrt(max(1-x*x-y*y, 0)))[0]",
+    scipy_method="tplquad, dependent bounds",
+    maxima_pre=("g2(x, y) := Q(quad_qags(x^2, z, -sqrt(max(0, 1-x^2-y^2)), sqrt(max(0, 1-x^2-y^2))))$ "
+                "g1(x) := Q(quad_qags(lambda([y], g2(x, y)), y, -sqrt(1-x^2), sqrt(1-x^2)))$"),
+    maxima="Q(quad_qags(g1, x, -1, 1))", maxima_method=NQ2, battery="R04")
+gadd("G05", "exp(x+y+z) over the unit tetrahedron",
+    "NIntegrate[Exp[x + y + z], {x, y, z} ∈ Tetrahedron[{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}]]",
+    lambda: quad(lambda s: exp(s) * s ** 2 / 2, [0, 1]),
+    scipy="tplquad(lambda z, y, x: exp(x+y+z), 0, 1, 0, lambda x: 1-x, 0, lambda x, y: 1-x-y)[0]",
+    scipy_method="tplquad, dependent bounds",
+    maxima_pre="g2(x, y) := Q(quad_qags(exp(x+y+z), z, 0, 1-x-y))$ g1(x) := Q(quad_qags(lambda([y], g2(x, y)), y, 0, 1-x))$",
+    maxima="Q(quad_qags(g1, x, 0, 1))", maxima_method=NQ2)
+gadd("G06", "exp(x y) over an L-shaped polygon",
+    "NIntegrate[Exp[x y], {x, y} ∈ Polygon[{{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}}]]",
+    lambda: quad(lambda x, y: exp(x * y), [0, 2], [0, 1]) + quad(lambda x, y: exp(x * y), [0, 1], [1, 2]),
+    scipy="dblquad(lambda y, x: exp(x*y), 0, 2, 0, 1)[0] + dblquad(lambda y, x: exp(x*y), 0, 1, 1, 2)[0]",
+    scipy_method="2 dblquad (the L split by hand)",
+    maxima_pre="g1(x) := Q(quad_qags(exp(x*y), y, 0, 1))$ g2(x) := Q(quad_qags(exp(x*y), y, 1, 2))$",
+    maxima="Q(quad_qags(g1, x, 0, 2)) + Q(quad_qags(g2, x, 0, 1))", maxima_method="2 " + NQ2)
+gadd("G07", "x^2 over the annulus 1 <= r <= 2 (ImplicitRegion)",
+    "NIntegrate[x^2, {x, y} ∈ ImplicitRegion[1 <= x^2 + y^2 <= 4, {x, y}]]", lambda: 15 * pi / 4,
+    scipy=("dblquad(lambda y, x: x*x, -2, 2, lambda x: -math.sqrt(4-x*x), lambda x: math.sqrt(4-x*x))[0]"
+           " - dblquad(lambda y, x: x*x, -1, 1, lambda x: -math.sqrt(1-x*x), lambda x: math.sqrt(1-x*x))[0]"),
+    scipy_method="2 dblquad (outer disk minus inner, by hand)",
+    maxima_pre=("g1(x) := Q(quad_qags(x^2, y, -sqrt(4-x^2), sqrt(4-x^2)))$ "
+                "g2(x) := Q(quad_qags(x^2, y, -sqrt(1-x^2), sqrt(1-x^2)))$"),
+    maxima="Q(quad_qags(g1, x, -2, 2)) - Q(quad_qags(g2, x, -1, 1))", maxima_method="2 " + NQ2, battery="R13")
+gadd("G08", "x^2 over the lens of two unit disks (RegionIntersection)",
+    "NIntegrate[x^2, {x, y} ∈ RegionIntersection[Disk[{0, 0}], Disk[{1, 0}]]]",
+    lambda: quad(lambda x: 2 * x * x * sqrt(2 * x - x * x), [0, mpf(1) / 2]) +
+    quad(lambda x: 2 * x * x * sqrt(1 - x * x), [mpf(1) / 2, 1]),
+    scipy=("dblquad(lambda y, x: x*x, 0, 0.5, lambda x: -math.sqrt(2*x-x*x), lambda x: math.sqrt(2*x-x*x))[0]"
+           " + dblquad(lambda y, x: x*x, 0.5, 1, lambda x: -math.sqrt(1-x*x), lambda x: math.sqrt(1-x*x))[0]"),
+    scipy_method="2 dblquad (the lens split by hand)",
+    maxima_pre=("g1(x) := Q(quad_qags(x^2, y, -sqrt(2*x-x^2), sqrt(2*x-x^2)))$ "
+                "g2(x) := Q(quad_qags(x^2, y, -sqrt(1-x^2), sqrt(1-x^2)))$"),
+    maxima="Q(quad_qags(g1, x, 0, 1/2)) + Q(quad_qags(g2, x, 1/2, 1))", maxima_method="2 " + NQ2)
+gadd("G09", "exp(x) ds over the unit circle", "NIntegrate[Exp[x], {x, y} ∈ Circle[]]", lambda: 2 * pi * besseli(0, 1),
+    scipy="quad(lambda t: exp(math.cos(t)), 0, 2*pi)[0]", scipy_method="quad of the parametrisation (by hand)",
+    maxima="Q(quad_qags(exp(cos(t)), t, 0, 2*%pi))", maxima_method="quad_qags of the parametrisation (by hand)",
+    mpmath="quad(lambda t: exp(cos(t)), [0, 2*pi])")
+gadd("G10", "exp(z) dS over the unit sphere", "NIntegrate[Exp[z], {x, y, z} ∈ Sphere[]]", lambda: 4 * pi * sinh(1),
+    scipy="dblquad(lambda t, p: exp(math.cos(p))*math.sin(p), 0, pi, 0, 2*pi)[0]",
+    scipy_method="dblquad of the parametrisation (by hand)",
+    maxima_pre="g(p) := Q(quad_qags(exp(cos(p))*sin(p), t, 0, 2*%pi))$", maxima="Q(quad_qags(g, p, 0, %pi))",
+    maxima_method="nested quad_qags of the parametrisation (by hand)",
+    mpmath="quad(lambda p, t: exp(cos(p))*sin(p), [0, pi], [0, 2*pi])")
+gadd("G11", "exp(-x^2-y^2) over the unit disk, WP 30", "NIntegrate[Exp[-x^2 - y^2], {x, y} ∈ Disk[], WorkingPrecision -> 30]",
+    lambda: pi * (1 - exp(-1)), wp=30, mpmath="quad(lambda r, t: r*exp(-r*r), [0, 1], [0, 2*pi])")
+gadd("G12", "exp(-x^2-y^2-z^2) over the unit ball, WP 30",
+    "NIntegrate[Exp[-x^2 - y^2 - z^2], {x, y, z} ∈ Ball[], WorkingPrecision -> 30]",
+    lambda: 4 * pi * quad(lambda r: r ** 2 * exp(-r ** 2), [0, 1]), wp=30)
 
 # ------------------------------------------------------------------ W: WorkingPrecision
 BR = "bromberg (fpprec = WP + 10, tol 10^-WP, <= 2^16 points)"
