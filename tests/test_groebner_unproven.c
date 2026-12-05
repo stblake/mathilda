@@ -22,6 +22,7 @@
  *
  * Run directly: ./groebner_unproven_tests */
 
+#define _POSIX_C_SOURCE 200809L     /* setenv: MATHILDA_GB_TRACE=off */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,7 +178,7 @@ static void define_unlucky(int k) {
     run(buf);
 }
 
-static void test_unlucky_primes(void) {
+static void test_unlucky_primes_once(void) {
     /* the first prime IS unlucky: its basis has other leading monomials */
     define_unlucky(1);
     check_true("lms[G_] := (First[CoefficientRules[#, uv, \"DegreeReverseLexicographic\"]][[1]]) & /@ G;"
@@ -195,6 +196,41 @@ static void test_unlucky_primes(void) {
          * k >= 5: the third failure withdraws the request -- certified */
         if (k <= 4) ASSERT(h1 == h0 + 1);
         else ASSERT(h1 == h0);
+        ASSERT(*gb_flint_unproven_counter() == 0);
+    }
+}
+
+/* With and without F4's learn-and-replay trace (the small system settles in
+ * the first images, which come from scratch either way). */
+static void test_unlucky_primes(void) {
+    test_unlucky_primes_once();
+    setenv("MATHILDA_GB_TRACE", "off", 1);
+    test_unlucky_primes_once();
+    unsetenv("MATHILDA_GB_TRACE");
+}
+
+/* An unlucky LEARNING prime.  The lift learns F4's trace at its third prime,
+ * the first one below 2^31, when an element is still open after two 62-bit
+ * images (the big coefficient K sees to that).  c, the product of the first
+ * k primes below 2^31, makes those primes unlucky: the trace learned there
+ * has the wrong leading monomials, and a replay that succeeds always
+ * reproduces the learning prime's -- so it must be caught by the
+ * confirmed reference, dropped and learned again; the basis is the
+ * Buchberger engine's, certified and unproven. */
+static void test_unlucky_learning_prime(void) {
+    for (int k = 1; k <= 3; k++) {
+        char buf[512];
+        snprintf(buf, sizeof buf,
+                 "c = Times @@ NestList[NextPrime[#, -1] &, NextPrime[2^31, -1], %d];"
+                 "K = 10^60 + 7; uF = {c x^2 + x y + z + 1, y^2 + K x z - 2, z^2 - x + y}; uv = {x, y, z};"
+                 "uRef = GroebnerBasis[uF, uv, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"];",
+                 k - 1);
+        run(buf);
+        long r0 = gb_flint_trace_replays();
+        check_true("GroebnerBasis[uF, uv, MonomialOrder -> DegreeReverseLexicographic,"
+                   " Method -> {\"F4\", \"Certify\" -> False}] === uRef");
+        check_true("GroebnerBasis[uF, uv, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"] === uRef");
+        ASSERT(gb_flint_trace_replays() > r0);
         ASSERT(*gb_flint_unproven_counter() == 0);
     }
 }
@@ -342,6 +378,7 @@ int main(void) {
 
     TEST(test_option_parsing);
     TEST(test_unlucky_primes);
+    TEST(test_unlucky_learning_prime);
     TEST(test_failed_check_falls_back);
     TEST(test_scoping);
     TEST(test_benchmark_cases_agree);

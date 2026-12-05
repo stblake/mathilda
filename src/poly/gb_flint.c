@@ -95,6 +95,7 @@ static int gf_unproven_injected_failure(void) {
 #include <flint/fmpz.h>
 #include <flint/fmpz_vec.h>
 #include <flint/fmpz_mpoly.h>
+#include <flint/mpoly.h>
 #include <flint/fmpq.h>
 #include <flint/fmpq_mpoly.h>
 #include <flint/nmod_vec.h>
@@ -2817,16 +2818,61 @@ done:
     return res;
 }
 
+/* One prime's DRL/DegLex image through F4's learn-and-replay trace
+ * (gb_f4_nmod_learn / gb_f4_nmod_replay): replay T when given, else learn
+ * into *learn.  Returns as gf_mod_image, and -3 when the replay's
+ * predictions failed at this prime or F4 declined (nothing held: the caller
+ * computes the image the ordinary way). */
+static slong gf_mod_image_trace(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly_ctx_struct* Zc,
+                                ulong p, nmod_mpoly_ctx_t Mc, nmod_mpoly_struct** out,
+                                const GbF4Trace* T, GbF4Trace** learn) {
+    *out = NULL;
+    int ph = gbp_switch(GBP_CONV);
+    nmod_mpoly_struct* in = flint_malloc((size_t)(n ? n : 1) * sizeof(nmod_mpoly_struct));
+    ulong* ex = flint_malloc((size_t)(Zc->minfo->nvars ? Zc->minfo->nvars : 1) * sizeof(ulong));
+    for (slong i = 0; i < n; i++) {
+        const fmpz_mpoly_struct* f = Fz + i;
+        nmod_mpoly_init(in + i, Mc);
+        for (slong t = 0; t < f->length; t++) {          /* same order: already sorted */
+            ulong c = fmpz_fdiv_ui(f->coeffs + t, p);
+            if (!c) continue;
+            fmpz_mpoly_get_term_exp_ui(ex, f, t, Zc);
+            nmod_mpoly_push_term_ui_ui(in + i, c, ex, Mc);
+        }
+    }
+    flint_free(ex);
+    gbp_switch(ph);
+    nmod_mpoly_struct* G = NULL; slong ng = 0; int expired = 0;
+    int r;
+    if (T) r = gb_f4_nmod_replay(T, in, n, Mc, &G, &ng, &expired);
+    else r = gb_f4_nmod_learn(in, n, Mc, &G, &ng, &expired, learn);
+    for (slong i = 0; i < n; i++) nmod_mpoly_clear(in + i, Mc);
+    flint_free(in);
+    if (r != 1) return expired ? -2 : -3;
+    if (ng == 1 && nmod_mpoly_is_ui(G, Mc)) {            /* the unit ideal mod p */
+        nmod_mpoly_clear(G, Mc); flint_free(G);
+        return -1;
+    }
+    *out = G;
+    return ng;
+}
+
 /* x += M ((r - x) / M mod p) over the union of supports: H (Z context,
  * residues in [0, M)) and A (an image mod p, same order). */
 static void gf_crt_merge(fmpz_mpoly_t H, const fmpz_mpoly_ctx_t Z, const fmpz_t M, const nmod_mpoly_t A,
                          const nmod_mpoly_ctx_t Mc, ulong minv, ulong* e1, ulong* e2, int ord) {
     slong nv = Z->minfo->nvars;
     nmod_t mod = Mc->mod;
-    /* the usual case: the same support as before -- updated in place */
+    /* the usual case: the same support as before -- updated in place (the
+     * packed exponents compared word for word when they are packed alike:
+     * unpacking every term at every prime was most of the merge) */
     if (H->length == A->length) {
-        int same = 1;
-        for (slong k = 0; k < H->length && same; k++) {
+        int same = 1, packed = H->bits == A->bits;
+        if (packed) {
+            slong N = mpoly_words_per_exp(H->bits, Z->minfo);
+            same = memcmp(H->exps, A->exps, (size_t)(N * H->length) * sizeof(ulong)) == 0;
+        }
+        for (slong k = 0; k < H->length && same && !packed; k++) {
             fmpz_mpoly_get_term_exp_ui(e1, H, k, Z);
             nmod_mpoly_get_term_exp_ui(e2, A, k, Mc);
             same = memcmp(e1, e2, (size_t)nv * sizeof(ulong)) == 0;
@@ -2868,32 +2914,50 @@ static void gf_crt_merge(fmpz_mpoly_t H, const fmpz_mpoly_ctx_t Z, const fmpz_t 
 /* Rational reconstruction of one element's residues (mod M) into a primitive
  * integer polynomial P with a positive leading coefficient; the running
  * common denominator first (the symmetric residue of d x inside the
- * reconstruction bound is the numerator), a fresh reconstruction otherwise. */
+ * reconstruction bound is the numerator), a fresh reconstruction otherwise.
+ * *fail_at: the term that failed.  The numerators found before the common
+ * denominator last grew are rescaled once, at the end, epoch by epoch (each
+ * term remembers the denominator it was found with): rescaling them every
+ * time it grew was quadratic in the length (katsura-9: most of the
+ * reconstruction time). */
 static int gf_rr_poly(fmpz_mpoly_t P, const fmpz_mpoly_t H, const fmpz_mpoly_ctx_t Z, const fmpz_t M,
-                      ulong* ex) {
+                      ulong* ex, slong* fail_at) {
     fmpz_t d, v, half, gq, m; fmpz_init_set_ui(d, 1); fmpz_init(v); fmpz_init(half); fmpz_init(gq); fmpz_init(m);
     fmpq_t r; fmpq_init(r);
     fmpz_fdiv_q_2exp(half, M, 1);
-    fmpz* num = _fmpz_vec_init(H->length ? H->length : 1);
+    slong len = H->length;
+    fmpz* num = _fmpz_vec_init(len ? len : 1);
+    /* epochs: dep[e] the common denominator from term estart[e] on */
+    slong* eof = flint_malloc((size_t)(len ? len : 1) * sizeof(slong));
+    fmpz* dep = _fmpz_vec_init(len + 1);
+    slong ne = 1;
+    fmpz_one(dep + 0);
     int ok = 1;
-    for (slong k = 0; k < H->length && ok; k++) {
+    for (slong k = 0; k < len && ok; k++) {
         fmpz_mul(v, H->coeffs + k, d);
         fmpz_mod(v, v, M);
         if (fmpz_cmp(v, half) > 0) fmpz_sub(v, v, M);
         flint_bitcnt_t bv = fmpz_bits(v), bd = fmpz_bits(d);
-        if (2 * (bv > bd ? bv : bd) + 2 < fmpz_bits(M)) { fmpz_set(num + k, v); continue; }
-        if (!fmpq_reconstruct_fmpz(r, H->coeffs + k, M)) { ok = 0; break; }
+        eof[k] = ne - 1;
+        if (2 * (bv > bd ? bv : bd) + 2 < fmpz_bits(M)) { fmpz_swap(num + k, v); continue; }
+        if (!fmpq_reconstruct_fmpz(r, H->coeffs + k, M)) { ok = 0; *fail_at = k; break; }
         fmpz_gcd(gq, d, fmpq_denref(r));
         fmpz_divexact(m, fmpq_denref(r), gq);
-        _fmpz_vec_scalar_mul_fmpz(num, num, k, m);
-        fmpz_mul(d, d, m);
+        if (!fmpz_is_one(m)) {                  /* a new epoch */
+            fmpz_mul(d, d, m);
+            fmpz_set(dep + ne, d);
+            eof[k] = ne++;
+        }
         fmpz_divexact(m, d, fmpq_denref(r));
         fmpz_mul(num + k, fmpq_numref(r), m);
     }
     if (ok) {
+        /* the numerators of epoch e times d / dep[e] */
+        for (slong e = 0; e + 1 < ne; e++) fmpz_divexact(dep + e, d, dep + e);
         fmpz_mpoly_zero(P, Z);
-        for (slong k = 0; k < H->length; k++) {
+        for (slong k = 0; k < len; k++) {
             if (fmpz_is_zero(num + k)) continue;
+            if (eof[k] + 1 < ne) fmpz_mul(num + k, num + k, dep + eof[k]);
             fmpz_mpoly_get_term_exp_ui(ex, H, k, Z);
             fmpz_mpoly_push_term_fmpz_ui(P, num + k, ex, Z);
         }
@@ -2904,7 +2968,9 @@ static int gf_rr_poly(fmpz_mpoly_t P, const fmpz_mpoly_t H, const fmpz_mpoly_ctx
             if (!fmpz_is_one(v)) fmpz_mpoly_scalar_divexact_fmpz(P, P, v, Z);
         }
     }
-    _fmpz_vec_clear(num, H->length ? H->length : 1);
+    _fmpz_vec_clear(num, len ? len : 1);
+    _fmpz_vec_clear(dep, len + 1);
+    flint_free(eof);
     fmpq_clear(r);
     fmpz_clear(d); fmpz_clear(v); fmpz_clear(half); fmpz_clear(gq); fmpz_clear(m);
     return ok;
@@ -3021,11 +3087,18 @@ static int gf_verify_basis(Gf* V, const fmpz_mpoly_struct* C, slong nc,
 #define GF_IMG_BATCH 16
 typedef struct {
     ulong p; slong k; int taken;
+    int how;                    /* GF_IMG_FULL, _LEARNED, _REPLAYED, _MISSED */
     nmod_mpoly_ctx_t Mc; nmod_mpoly_struct* A;
 } GfImg;
+enum { GF_IMG_FULL = 0, GF_IMG_LEARNED, GF_IMG_REPLAYED, GF_IMG_MISSED };
 typedef struct {
     const fmpz_mpoly_struct* Fz; slong n; const fmpz_mpoly_ctx_struct* Zc; int ord; slong nv;
     GfImg s[GF_IMG_BATCH]; slong nb;
+    /* F4's trace: replayed by every image when T is set (read only, shared
+     * by the workers); learned by image 0 when `learn` (a batch of one) */
+    const GbF4Trace* T; int learn; GbF4Trace* learned;
+    int full_first;             /* image 0 from scratch: the trace's witness */
+    int tgen;                   /* the trace generation the batch replayed */
 } GfImgJob;
 
 static void gf_img_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
@@ -3034,9 +3107,32 @@ static void gf_img_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
     for (int64_t t = lo; t < hi; t++) {
         GfImg* I = B->s + t;
         nmod_mpoly_ctx_init(I->Mc, B->nv, (ordering_t)B->ord, I->p);
-        I->A = NULL; I->taken = 0;
+        I->A = NULL; I->taken = 0; I->how = GF_IMG_FULL;
         int64_t pi0 = gbp_on ? gbp_now_ns() : 0;
-        I->k = gf_mod_image(B->Fz, B->n, B->Zc, B->ord, I->p, I->Mc, &I->A);
+        slong k = -3;
+        if (B->learn && t == 0) {
+            k = gf_mod_image_trace(B->Fz, B->n, B->Zc, I->p, I->Mc, &I->A, NULL, &B->learned);
+            I->how = GF_IMG_LEARNED;
+        } else if (B->T && !(B->full_first && t == 0)) {
+            k = gf_mod_image_trace(B->Fz, B->n, B->Zc, I->p, I->Mc, &I->A, B->T, NULL);
+            I->how = k == -3 ? GF_IMG_MISSED : GF_IMG_REPLAYED;
+        }
+        if (k == -3) {                  /* no trace, or it failed here: from scratch */
+            k = gf_mod_image(B->Fz, B->n, B->Zc, B->ord, I->p, I->Mc, &I->A);
+            if (I->how == GF_IMG_LEARNED) I->how = GF_IMG_FULL;
+        }
+        I->k = k;
+        if (gbp_on) {
+            if (I->how == GF_IMG_LEARNED) {
+                GBP_COUNT(GBC_IMG_LEARNED, 1);
+                GBP_COUNT(GBC_IMG_LEARN_NS, gbp_now_ns() - pi0);
+            }
+            if (I->how == GF_IMG_MISSED) GBP_COUNT(GBC_IMG_MISSED, 1);
+            if (I->how == GF_IMG_REPLAYED) {
+                GBP_COUNT(GBC_IMG_REPLAYED, 1);
+                GBP_COUNT(GBC_IMG_REPLAY_NS, gbp_now_ns() - pi0);
+            }
+        }
         gf_prof_image(pi0, I->p);
     }
 }
@@ -3112,6 +3208,72 @@ long gb_flint_modular_route(int on) { gf_modular_on = on; return gf_modular_hits
 
 static double dbg_f4, dbg_rr, dbg_ver, dbg_crt;
 
+/* F4's learn-and-replay trace in the lift (G3.4): on for the degree orders
+ * unless Method -> "F5" or "Buchberger" asked for another engine, or
+ * MATHILDA_GB_TRACE=off (A/B).  Read per call. */
+static int gf_trace_enabled(int ord) {
+    if (ord == ORD_LEX || *gb_f5_counter() > 0 || !gb_f4_active()) return 0;
+    const char* e = getenv("MATHILDA_GB_TRACE");
+    return !(e && strcmp(e, "off") == 0);
+}
+/* Tests: the next n replayed images are treated as failed predictions (the
+ * lift recomputes them from scratch), and the count of replayed images. */
+static int gf_trace_inject = 0;
+static long gf_trace_replays = 0, gf_trace_misses = 0;
+void gb_flint_trace_inject_failures(int n) { gf_trace_inject = n > 0 ? n : 0; }
+long gb_flint_trace_replays(void) { return gf_trace_replays; }
+long gb_flint_trace_misses(void) { return gf_trace_misses; }
+/* The largest prime below p (p > 3). */
+static ulong gf_prevprime(ulong p) {
+    p = (p & 1) ? p - 2 : p - 1;
+    while (!n_is_prime(p)) p -= 2;
+    return p;
+}
+/* The lift's prime size with the trace: MATHILDA_GB_QPRIME_BITS=31|62. */
+static int gf_qprime_bits(void) {
+    const char* e = getenv("MATHILDA_GB_QPRIME_BITS");
+    return e && atoi(e) == 62 ? 62 : 31;
+}
+
+/* The element states of the lift (gf_lift), and the size of each
+ * element's reconstruction sample. */
+#define GF_RR_SAMPLES 4
+#define GF_RR_STRIDE 8
+/* the slack (bits) that makes a reconstruction look settled (gf_lift) */
+#define GF_RR_SLACK 16
+enum { GF_EL_OPEN = 0, GF_EL_NEW, GF_EL_CHECKED };
+
+/* 1 when the integer polynomial c (Z context), reduced mod p and made monic,
+ * is the image a (Mc: the same order and variables). */
+static int gf_agrees_mod(const fmpz_mpoly_struct* c, const fmpz_mpoly_ctx_struct* Z,
+                         const nmod_mpoly_struct* a, const nmod_mpoly_ctx_struct* Mc, ulong* ex) {
+    ulong p = Mc->mod.n;
+    nmod_mpoly_t r; nmod_mpoly_init(r, Mc);
+    for (slong t = 0; t < c->length; t++) {
+        ulong v = fmpz_fdiv_ui(c->coeffs + t, p);
+        if (!v) continue;
+        fmpz_mpoly_get_term_exp_ui(ex, c, t, Z);
+        nmod_mpoly_push_term_ui_ui(r, v, ex, Mc);
+    }
+    int agree = !nmod_mpoly_is_zero(r, Mc);
+    if (agree) {
+        nmod_mpoly_make_monic(r, r, Mc);
+        agree = nmod_mpoly_equal(r, a, Mc);
+    }
+    nmod_mpoly_clear(r, Mc);
+    return agree;
+}
+
+/* Free the lift's per-element state (any of it may be NULL). */
+static void gf_lift_elems_clear(Gf* Zg, slong ne, fmpz_mpoly_struct** H, fmpz_mpoly_struct** C,
+                                fmpz** Mi, char** st, slong** ftrm) {
+    if (*H) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(*H + i, Zg->Z); flint_free(*H); }
+    if (*C) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(*C + i, Zg->Z); flint_free(*C); }
+    if (*Mi) _fmpz_vec_clear(*Mi, ne);
+    flint_free(*st); flint_free(*ftrm);
+    *H = NULL; *C = NULL; *Mi = NULL; *st = NULL; *ftrm = NULL;
+}
+
 /* The lifting loop.  Fz[0..n) integer polynomials in Zg's context (order
  * ord); the result C[0..*nc) is a candidate that passed certificates (a) and
  * (b): a Groebner basis over Q of an ideal containing <Fz>, primitive,
@@ -3148,11 +3310,21 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
     }
     slong ne = -1, alt_ne = -1, misses = 0, unusable = 0;
     ulong* ref_lm = NULL; ulong* alt_lm = NULL;
+    /* Element by element (G3.4): element i's residues H[i] modulo Mi[i], the
+     * product of the primes merged into it; st[i] GF_EL_OPEN (merging), _NEW
+     * (C[i] reconstructed, not yet met by a prime it was not built from) or
+     * _CHECKED (C[i] agreed with such a prime: no more merging or
+     * reconstruction).  The candidate is C once every element is checked --
+     * each one met by a prime its reconstruction did not use, as the whole
+     * candidate was before.  An element that disagrees reopens and merges on.
+     * ftrm[i * GF_RR_SAMPLES ..]: the terms at which its last reconstructions
+     * failed; they and its last term are the sample, reconstructed alone
+     * first: when one still fails, the element is not attempted. */
     fmpz_mpoly_struct* H = NULL;                           /* CRT residues per element */
-    fmpz_mpoly_struct* C = NULL; int have_cand = 0;        /* the candidate */
-    fmpz_t M; fmpz_init(M);
-    flint_bitcnt_t next = 64;
-    slong rr_fail = 0;
+    fmpz_mpoly_struct* C = NULL;                           /* the reconstructions */
+    fmpz* Mi = NULL; char* st = NULL; slong* ftrm = NULL; slong nchecked = 0;
+    fmpz_t M; fmpz_init(M);                                /* every prime merged */
+    fmpq_t rq; fmpq_init(rq);
     ulong* e1 = flint_malloc((size_t)nv * sizeof(ulong));
     ulong* e2 = flint_malloc((size_t)nv * sizeof(ulong));
     ulong p = UWORD(1) << 62;
@@ -3161,21 +3333,93 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
     GfImgJob B; memset(&B, 0, sizeof B);
     B.Fz = Fz; B.n = n; B.Zc = Zg->Z; B.ord = ord; B.nv = nv;
     slong bnext = 0, bsize = 1;
+    /* F4's trace: learned by the first image (a batch of its own), replayed
+     * by the others.  A replay that succeeds has the learning prime's leading
+     * monomials whatever they are -- an S-row that prime reduced to zero is
+     * not reduced again -- so an unlucky learning prime would not show in
+     * the replays.  The trace is therefore TRUSTED only once its leading
+     * monomials are confirmed by a second prime computed from scratch: the
+     * reference's votes (images from scratch with its leading monomials;
+     * replays do not vote) reach two, or they are the known `want`.  Until
+     * then the first image of each batch is computed from scratch (the
+     * witness), and a replay is used only after it.  The trace is dropped
+     * (and learned again from the next batch) when an untrusted trace meets
+     * other leading monomials, when the reference is replaced (it was the
+     * unlucky one), or when two replays have missed; tgen counts the drops,
+     * and a replay of an earlier generation is recomputed from scratch */
+    GbF4Trace* T = NULL;
+    int relearn = 0, tmiss = 0, trusted = 0, tgen = 0;
+    ulong tprime = 0;                   /* the prime the trace was learned at */
+    slong ref_votes = 0;
+    /* Whether to learn at all.  Learning costs one F4 run, which on some
+     * families is twice the Automatic engine's image (noon-8: 1.3 s against
+     * 0.6 s), and pays only over the images after it.  So the first two
+     * images come from the Automatic engine at 62-bit primes, and a
+     * reconstruction is tried: when every element already has one (noon-n:
+     * 47-bit coefficients), one more image settles the lift and nothing is
+     * learned; otherwise the next batch learns and the images from then on
+     * are replays at primes below 2^31 (the reduction, then the whole
+     * replayed image, is dense-kernel arithmetic there; at 62 bits an image
+     * halves the primes but costs as much as two of them: the symbolic work
+     * of an image from scratch does not shrink with the prime, a replay has
+     * none).  pgen: the last prime handed out; p62 the last 62-bit one
+     * (a learning that gives no trace -- past MATHILDA_GB_TRACE_MB, or F4
+     * declined -- returns to the 62-bit primes and the Automatic engine). */
+    int want_trace = gf_trace_enabled(ord), decided = !want_trace, learning = 0;
+    slong nmerged = 0;
+    ulong pgen = p, p62 = p;
     for (slong it = 0; it < GF_MOD_PRIMES && !done; it++) {
         if (tc_deadline_passed()) { *timed_out = 1; break; }
         if (bnext == B.nb) {
             gf_img_batch_clear(&B);
-            B.nb = bsize;
-            for (slong t = 0; t < B.nb; t++) { p = n_nextprime(p, 1); B.s[t].p = p; }
+            B.nb = relearn ? 1 : bsize;
+            B.learn = relearn; B.T = relearn ? NULL : T; B.learned = NULL;
+            B.full_first = !relearn && T && !trusted; B.tgen = tgen;
+            for (slong t = 0; t < B.nb; t++) {
+                pgen = pgen < (UWORD(1) << 32) ? gf_prevprime(pgen) : n_nextprime(pgen, 1);
+                if (pgen >= (UWORD(1) << 32)) p62 = pgen;
+                B.s[t].p = pgen;
+            }
             double q0 = GF_CLOCK();
             mp_parallel_for(gf_img_task, &B, B.nb, B.nb > 1 ? 1e12 : 0.0);
             dbg_f4 += GF_CLOCK() - q0;
+            if (B.learn) {
+                relearn = 0; tmiss = 0; trusted = 0;
+                T = B.learned; B.learned = NULL; tprime = B.s[0].p;
+                if (!T) { learning = 0; pgen = p62; }   /* no trace: as before G3.4 */
+                if (T && gbp_on && (int64_t)gb_f4_trace_bytes(T) > gbp_cnt[GBC_TRACE_BYTES])
+                    gbp_cnt[GBC_TRACE_BYTES] = (int64_t)gb_f4_trace_bytes(T);
+            }
             bnext = 0;
             if (bsize < bmax) bsize *= 2;
             if (bsize > bmax) bsize = bmax;
         }
         GfImg* I = B.s + bnext++;
         p = I->p;
+        int stale = I->how == GF_IMG_REPLAYED && (B.tgen != tgen || !trusted);
+        int inject = I->how == GF_IMG_REPLAYED && !stale && gf_trace_inject > 0 && I->k > 0;
+        if (stale || inject) {
+            /* a replay of a dropped (or not yet trusted) trace, or (tests) a
+             * replay taken as failed: recomputed from scratch */
+            if (inject) gf_trace_inject--;
+            if (I->A) {
+                for (slong i = 0; i < I->k; i++) nmod_mpoly_clear(I->A + i, I->Mc);
+                flint_free(I->A); I->A = NULL;
+            }
+            I->k = gf_mod_image(Fz, n, Zg->Z, ord, p, I->Mc, &I->A);
+            I->how = inject ? GF_IMG_MISSED : GF_IMG_FULL;
+        }
+        if (I->how == GF_IMG_REPLAYED) gf_trace_replays++;
+        if (I->how == GF_IMG_MISSED) {
+            gf_trace_misses++;
+            if (++tmiss >= 2) { gb_f4_trace_free(T); T = NULL; B.T = NULL; relearn = 1; tgen++; }
+        }
+        if (gbp_verbose())
+            fprintf(stderr, "  Q image p = %lu (%d bits): %s, %ld elements; trace %s, reference votes %ld\n",
+                    (unsigned long)p, (int)FLINT_BIT_COUNT(p),
+                    I->how == GF_IMG_LEARNED ? "learned" : I->how == GF_IMG_REPLAYED ? "replayed"
+                    : I->how == GF_IMG_MISSED ? "replay missed, from scratch" : "from scratch",
+                    (long)I->k, T ? (trusted ? "trusted" : "unconfirmed") : "none", (long)ref_votes);
         nmod_mpoly_ctx_struct* Mc = I->Mc;
         nmod_mpoly_struct* A = I->A; I->A = NULL; I->taken = 1;
         slong k = I->k;
@@ -3195,6 +3439,10 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             same = ne < 0 || (ne == k && memcmp(lm, ref_lm, (size_t)(k * nv) * sizeof(ulong)) == 0);
         if (!same) {
             int is_alt = !want && alt_ne == k && memcmp(lm, alt_lm, (size_t)(k * nv) * sizeof(ulong)) == 0;
+            if (!is_alt && T && !trusted) {
+                /* the trace may come from an unlucky prime: not replayed again */
+                gb_f4_trace_free(T); T = NULL; B.T = NULL; relearn = 1; tgen++;
+            }
             if (!is_alt) {
                 flint_free(alt_lm); alt_lm = lm; alt_ne = k; lm = NULL;
                 for (slong i = 0; i < k; i++) nmod_mpoly_clear(A + i, Mc);
@@ -3203,17 +3451,28 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                 continue;
             }
             /* the reference was the unlucky one: start over from here */
-            for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(H + i, Zg->Z);
-            flint_free(H); H = NULL;
-            if (have_cand) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(C + i, Zg->Z); flint_free(C); C = NULL; have_cand = 0; }
+            gf_lift_elems_clear(Zg, ne, &H, &C, &Mi, &st, &ftrm);
+            nchecked = 0;
             flint_free(ref_lm); ref_lm = NULL; ne = -1;
             flint_free(alt_lm); alt_lm = NULL; alt_ne = -1;
-            next = 64; rr_fail = 0;
+            ref_votes = 1;                         /* the alternative's; this image votes below */
+            nmerged = 0;
+            if (T && tprime == p) trusted = 0;     /* learned here: kept, voted for below */
+            else if (T || learning) {              /* the trace came from the unlucky prime */
+                gb_f4_trace_free(T); T = NULL; B.T = NULL; relearn = 1; tgen++;
+            }
         }
         if (ne < 0) {                                       /* the reference */
             ne = k; ref_lm = lm; lm = NULL;
             H = flint_malloc((size_t)k * sizeof(fmpz_mpoly_struct));
-            for (slong i = 0; i < k; i++) fmpz_mpoly_init(H + i, Zg->Z);
+            C = flint_malloc((size_t)k * sizeof(fmpz_mpoly_struct));
+            for (slong i = 0; i < k; i++) { fmpz_mpoly_init(H + i, Zg->Z); fmpz_mpoly_init(C + i, Zg->Z); }
+            Mi = _fmpz_vec_init(k);
+            for (slong i = 0; i < k; i++) fmpz_one(Mi + i);
+            st = flint_calloc((size_t)k, 1);
+            ftrm = flint_malloc((size_t)(k * GF_RR_SAMPLES) * sizeof(slong));
+            for (slong i = 0; i < k * GF_RR_SAMPLES; i++) ftrm[i] = -1;
+            nchecked = 0;
             fmpz_one(M);
             if (hs) {
                 /* certificate (c), on the reference's leading monomials (the
@@ -3238,54 +3497,50 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             }
         }
         flint_free(lm);
-        /* a candidate first meets this prime's image */
+        /* a vote for the reference's leading monomials (the known ones count
+         * as confirmed); replays do not vote */
+        if (I->how != GF_IMG_REPLAYED) ref_votes += (want && ref_votes == 0) ? 2 : 1;
+        if (T && !trusted && ref_votes >= 2) trusted = 1;
+        /* the new reconstructions first meet this prime's image */
         int lph = gbp_switch(GBP_Q_CHECK);
-        if (have_cand) {
-            int agree = 1;
-            nmod_mpoly_t r; nmod_mpoly_init(r, Mc);
-            for (slong i = 0; i < ne && agree; i++) {
-                nmod_mpoly_zero(r, Mc);
-                for (slong t = 0; t < C[i].length; t++) {
-                    ulong c = fmpz_fdiv_ui(C[i].coeffs + t, p);
-                    if (!c) continue;
-                    fmpz_mpoly_get_term_exp_ui(e1, C + i, t, Zg->Z);
-                    nmod_mpoly_push_term_ui_ui(r, c, e1, Mc);
-                }
-                if (nmod_mpoly_is_zero(r, Mc)) { agree = 0; break; }
-                nmod_mpoly_make_monic(r, r, Mc);
-                agree = nmod_mpoly_equal(r, A + i, Mc);
+        for (slong i = 0; i < ne; i++) {
+            if (st[i] != GF_EL_NEW) continue;
+            if (gf_agrees_mod(C + i, Zg->Z, A + i, Mc, e1)) { st[i] = GF_EL_CHECKED; nchecked++; }
+            else { st[i] = GF_EL_OPEN; fmpz_mpoly_zero(C + i, Zg->Z); }
+        }
+        if (nchecked == ne) {
+            /* the candidate: certificates (a) and (b); unproven: (b) alone */
+            Gf V; gf_init(&V, 0, 0, nv, ord);
+            double v0 = GF_CLOCK();
+            gbp_switch(GBP_Q_VERIFY);
+            int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z, !unproven);
+            if (unproven && cert && gf_unproven_injected_failure()) cert = 0;
+            if (unproven && !cert && !tc_deadline_passed()
+                && ++unproven_fails >= GF_UNPROVEN_MAX_FAILS) {
+                /* the cheap check keeps failing: certified from here */
+                gf_unproven_withdraw();
+                done = -3;
             }
-            nmod_mpoly_clear(r, Mc);
-            if (agree) {
-                /* certificates (a) and (b); unproven: (b) alone */
-                Gf V; gf_init(&V, 0, 0, nv, ord);
-                double v0 = GF_CLOCK();
-                gbp_switch(GBP_Q_VERIFY);
-                int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z, !unproven);
-                if (unproven && cert && gf_unproven_injected_failure()) cert = 0;
-                if (unproven && !cert && !tc_deadline_passed()
-                    && ++unproven_fails >= GF_UNPROVEN_MAX_FAILS) {
-                    /* the cheap check keeps failing: certified from here */
-                    gf_unproven_withdraw();
-                    done = -3;
-                }
-                if (unproven && cert) gf_unproven_hits++;
-                if (cert && memb) {
-                    /* (c'') zero-dimensional: Q[x]/<C> and Q[x]/I have one
-                     * dimension, I lies in <C> by (b), so they are equal */
-                    int counted = memb_d > 0 &&
-                                  gf_count_standard(ref_lm, ne, nv, nv, memb_d) == memb_d;
-                    if (!counted) cert = gf_verify_member(memb, C, ne, Zg->Z);
-                }
-                dbg_ver += GF_CLOCK() - v0;
-                GF_TRACE("[mod] nv %ld cert %d at %ld bits, %ld elements\n", (long)nv, cert, (long)fmpz_bits(M), (long)ne);
-                if (!cert && tc_deadline_passed()) *timed_out = 1;
-                gf_clear(&V);
-                if (cert && gbp_on) gf_prof_lifted(C, ne, Zg->Z, M, p);
-                if (cert) { *Cout = C; *nc = ne; C = NULL; have_cand = 0; done = 1; }
+            if (unproven && cert) gf_unproven_hits++;
+            if (cert && memb) {
+                /* (c'') zero-dimensional: Q[x]/<C> and Q[x]/I have one
+                 * dimension, I lies in <C> by (b), so they are equal */
+                int counted = memb_d > 0 &&
+                              gf_count_standard(ref_lm, ne, nv, nv, memb_d) == memb_d;
+                if (!counted) cert = gf_verify_member(memb, C, ne, Zg->Z);
             }
-            if (C) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(C + i, Zg->Z); flint_free(C); C = NULL; }
-            have_cand = 0;
+            dbg_ver += GF_CLOCK() - v0;
+            GF_TRACE("[mod] nv %ld cert %d at %ld bits, %ld elements\n", (long)nv, cert, (long)fmpz_bits(M), (long)ne);
+            if (!cert && tc_deadline_passed()) *timed_out = 1;
+            gf_clear(&V);
+            if (cert && gbp_on) gf_prof_lifted(C, ne, Zg->Z, M, p);
+            if (cert) {
+                *Cout = C; *nc = ne; C = NULL; done = 1;
+            } else {
+                /* not a basis after all: every element merges on */
+                for (slong i = 0; i < ne; i++) { st[i] = GF_EL_OPEN; fmpz_mpoly_zero(C + i, Zg->Z); }
+                nchecked = 0;
+            }
             if (done || *timed_out) {
                 for (slong i = 0; i < ne; i++) nmod_mpoly_clear(A + i, Mc);
                 flint_free(A);
@@ -3293,48 +3548,78 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                 break;
             }
         }
-        /* CRT in this prime */
+        /* CRT in this prime, for the open elements */
         gbp_switch(GBP_Q_CRT);
         GBP_COUNT(GBC_PRIMES_CRT, 1);
         double c0 = GF_CLOCK();
-        ulong minv = n_invmod(fmpz_fdiv_ui(M, p), p);
-        for (slong i = 0; i < ne; i++) gf_crt_merge(H + i, Zg->Z, M, A + i, Mc, minv, e1, e2, ord);
+        for (slong i = 0; i < ne; i++) {
+            if (st[i] != GF_EL_OPEN) continue;
+            ulong minv = n_invmod(fmpz_fdiv_ui(Mi + i, p), p);
+            gf_crt_merge(H + i, Zg->Z, Mi + i, A + i, Mc, minv, e1, e2, ord);
+            fmpz_mul_ui(Mi + i, Mi + i, p);
+        }
         fmpz_mul_ui(M, M, p);
+        nmerged++;
         for (slong i = 0; i < ne; i++) nmod_mpoly_clear(A + i, Mc);
         flint_free(A);
         dbg_crt += GF_CLOCK() - c0;
-        if (fmpz_bits(M) < next) { gbp_switch(lph); continue; }
-        /* certified: geometric checkpoints, each certificate attempt being
-         * expensive.  Unproven: the images are the cost, so a reconstruction
-         * is tried at every prime (a failing one usually stops at the
-         * element that failed last) and no image is spent past the point the
-         * candidate first exists */
-        if (!unproven) next += next / 2;
-        /* reconstruct a candidate */
+        /* reconstruct the open elements (each sampled first: the term its
+         * last attempt failed at).  At every prime: the images are the cost,
+         * and no image is spent past the point the candidate first exists */
         gbp_switch(GBP_Q_RR);
         double r0 = GF_CLOCK();
-        C = flint_malloc((size_t)ne * sizeof(fmpz_mpoly_struct));
-        for (slong i = 0; i < ne; i++) fmpz_mpoly_init(C + i, Zg->Z);
-        /* the element that failed last first: it usually fails again */
-        int all = gf_rr_poly(C + rr_fail, H + rr_fail, Zg->Z, M, e1);
-        for (slong i = 0; i < ne && all; i++) {
-            if (i == rr_fail) continue;
-            if (!(all = gf_rr_poly(C + i, H + i, Zg->Z, M, e1))) rr_fail = i;
-        }
-        if (all) have_cand = 1;
-        else {
-            for (slong j = 0; j < ne; j++) fmpz_mpoly_clear(C + j, Zg->Z);
-            flint_free(C); C = NULL;
+        for (slong i = 0; i < ne; i++) {
+            if (st[i] != GF_EL_OPEN || fmpz_bits(Mi + i) < 64) continue;
+            slong* fs = ftrm + i * GF_RR_SAMPLES;
+            int pass = 1;
+            for (int q = 0; q < GF_RR_SAMPLES + GF_RR_STRIDE && pass; q++) {
+                slong t = q < GF_RR_SAMPLES ? fs[q]
+                                            : H[i].length - 1 - (q - GF_RR_SAMPLES) * H[i].length / GF_RR_STRIDE;
+                if (t >= 0 && t < H[i].length) pass = fmpq_reconstruct_fmpz(rq, H[i].coeffs + t, Mi + i);
+            }
+            if (!pass) { GBP_COUNT(GBC_RR_SKIPS, 1); continue; }
+            GBP_COUNT(GBC_RR_TRIES, 1);
+            slong at = -1;
+            int okq = gf_rr_poly(C + i, H + i, Zg->Z, Mi + i, e1, &at);
+            if (okq) st[i] = GF_EL_NEW;
+            else {
+                fmpz_mpoly_zero(C + i, Zg->Z);
+                /* the failing term joins the sample (oldest out) */
+                memmove(fs + 1, fs, (GF_RR_SAMPLES - 1) * sizeof(slong));
+                fs[0] = at;
+            }
         }
         dbg_rr += GF_CLOCK() - r0;
+        if (!decided && nmerged >= 2) {
+            /* learn when an element is still open after two images, or its
+             * reconstruction has no slack: a random residue reconstructs to
+             * some fraction near the bound more often than not, while a
+             * settled element's coefficients sit well inside it */
+            decided = 1;
+            int open = 0;
+            for (slong i = 0; i < ne && !open; i++) {
+                if (st[i] == GF_EL_OPEN) { open = 1; break; }
+                flint_bitcnt_t cb = 0;
+                for (slong t = 0; t < C[i].length; t++) {
+                    flint_bitcnt_t b = fmpz_bits(C[i].coeffs + t);
+                    if (b > cb) cb = b;
+                }
+                open = 2 * cb + 3 + GF_RR_SLACK > fmpz_bits(Mi + i);
+            }
+            if (open) {
+                relearn = learning = 1;
+                if (gf_qprime_bits() == 31) pgen = UWORD(1) << 31;
+            }
+        }
         gbp_switch(lph);
     }
     gf_img_batch_clear(&B);
-    if (have_cand) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(C + i, Zg->Z); flint_free(C); }
-    if (H) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(H + i, Zg->Z); flint_free(H); }
+    gb_f4_trace_free(T);
+    gf_lift_elems_clear(Zg, ne, &H, &C, &Mi, &st, &ftrm);
     flint_free(ref_lm); flint_free(alt_lm);
     flint_free(e1); flint_free(e2);
     fmpz_clear(M);
+    fmpq_clear(rq);
     return done;
 }
 
@@ -3609,6 +3894,22 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
     return done;
 }
 
+/* Whether the budgeted direct run over Q is tried before the lift (degree
+ * orders).  It pays where the lift has fixed costs it does not: the
+ * certified lift's Hilbert check and exact verification (cyclic-5 certified:
+ * 4.1 ms with it, 7.4 ms without; noon-4 2.2 against 6.9).  The unproven
+ * lift has none of them, and since G3.4 its images after the first two are
+ * replays: there the attempt never won on the small benchmark-272 rows, and
+ * cost up to half the call when it failed (reimer-4: 9.4 ms with it, 4.7
+ * without; cyclic-5, which it finishes, 4.1 against 1.8).  So it is skipped
+ * when the unproven lift is in force.  MATHILDA_GB_DIRECT=off|on (A/B). */
+static int gf_direct_first(void) {
+    const char* e = getenv("MATHILDA_GB_DIRECT");
+    if (e && strcmp(e, "off") == 0) return 0;
+    if (e && strcmp(e, "on") == 0) return 1;
+    return !gb_flint_unproven_active();
+}
+
 /* The common driver: F rational GBPolys (one order), p = 0 for Q. */
 static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* out_n) {
     if (!gf_enabled() || n == 0) return 0;
@@ -3628,7 +3929,7 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
      * under a work budget: a few dozen pairs, small coefficients), else
      * multi-modular, certified */
     if (!p && (ord == ORD_DEGREVLEX || ord == ORD_DEGLEX) && gf_modular_on != 2
-        && gf_force_modular_depth == 0) {
+        && gf_force_modular_depth == 0 && gf_direct_first()) {
         Gf L; gf_init(&L, 0, 0, f0->n_vars, ord);
         L.budget_pairs = GF_DEG_BUDGET_PAIRS; L.budget_bits = GF_DEG_BUDGET_BITS;
         L.budget_seconds = GF_DEG_BUDGET_SECONDS;
@@ -3877,6 +4178,9 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
 
 long gb_flint_shape_route(int on) { (void)on; return 0; }
 long gb_flint_modular_route(int on) { (void)on; return 0; }
+void gb_flint_trace_inject_failures(int n) { (void)n; }
+long gb_flint_trace_replays(void) { return 0; }
+long gb_flint_trace_misses(void) { return 0; }
 static int gf_force_modular_depth_stub = 0;
 int* gb_flint_force_modular_counter(void) { return &gf_force_modular_depth_stub; }
 

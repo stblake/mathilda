@@ -153,6 +153,13 @@ void gbp_end(void) {
                 (long long)c[GBC_IMAGES], 1e-6 * (double)c[GBC_IMAGE_NS],
                 1e-6 * (double)c[GBC_IMAGE_NS] / (double)c[GBC_IMAGES],
                 1e-6 * (double)c[GBC_IMAGE_MIN_NS], (long long)c[GBC_PRIMES_CRT], (long long)c[GBC_M_BITS]);
+        if (c[GBC_IMG_LEARNED])
+            fprintf(stderr, "  F4 trace: %lld learned (%.3f ms, %.1f MB), %lld replayed (%.3f ms), %lld missed; "
+                    "RR attempts %lld, skipped by the sample %lld\n",
+                    (long long)c[GBC_IMG_LEARNED], 1e-6 * (double)c[GBC_IMG_LEARN_NS],
+                    (double)c[GBC_TRACE_BYTES] / 1048576.0,
+                    (long long)c[GBC_IMG_REPLAYED], 1e-6 * (double)c[GBC_IMG_REPLAY_NS],
+                    (long long)c[GBC_IMG_MISSED], (long long)c[GBC_RR_TRIES], (long long)c[GBC_RR_SKIPS]);
         if (c[GBC_LIFT_ELEMS])
             fprintf(stderr, "  lifted basis: %lld elements, %lld terms, largest coefficient %lld bits; "
                     "reconstruction needs %lld bits = %.2f primes of %lld bits\n",

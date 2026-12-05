@@ -1044,6 +1044,19 @@ static void test_modular_route_unlucky_and_positive_dim(void) {
         "MonomialOrder -> DegreeReverseLexicographic]", 1);
     check_modular_matches_exact("GroebnerBasis[{NextPrime[2^62] x^2 + y z, y^2 + x - 1, z^2 - x y + 3}, {x, y, z}, "
         "MonomialOrder -> DegreeReverseLexicographic]", 1);
+    /* the same for F4's learn-and-replay trace: a system still open after
+     * two 62-bit images (the coefficient 10^60 + 7) learns at the first prime
+     * below 2^31; c, the product of the first one, two and three of those,
+     * makes the learning prime unlucky.  The trace is dropped when the
+     * confirmed reference disagrees, and learned again */
+    check_modular_matches_exact("GroebnerBasis[{NextPrime[2^31, -1] x^2 + y, y^2 + (10^60 + 7) x - 1}, {x, y}, "
+        "MonomialOrder -> DegreeReverseLexicographic]", 1);
+    check_modular_matches_exact("GroebnerBasis[{NextPrime[2^31, -1] x^2 + y z, y^2 + (10^60 + 7) x - 1, z^2 - x y + 3},"
+        " {x, y, z}, MonomialOrder -> DegreeReverseLexicographic]", 1);
+    check_modular_matches_exact("GroebnerBasis[{(Times @@ NestList[NextPrime[#, -1] &, NextPrime[2^31, -1], 1]) x^2 + y z,"
+        " y^2 + (10^60 + 7) x - 1, z^2 - x y + 3}, {x, y, z}, MonomialOrder -> DegreeReverseLexicographic]", 1);
+    check_modular_matches_exact("GroebnerBasis[{(Times @@ NestList[NextPrime[#, -1] &, NextPrime[2^31, -1], 2]) x^2 + y z,"
+        " y^2 + (10^60 + 7) x - 1, z^2 - x y + 3}, {x, y, z}, MonomialOrder -> DegreeReverseLexicographic]", 1);
 }
 
 /* Lex over Q through the modular route: non-shape zero-dimensional ideals

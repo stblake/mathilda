@@ -33,6 +33,7 @@
 #include "test_utils.h"
 #include "gb_f4.h"
 #include "gb_f5.h"
+#include "gb_flint.h"         /* the lift's trace hooks */
 #include <flint/ulong_extras.h>
 #include "gb_dense.h"
 #include "mp_parallel.h"
@@ -884,6 +885,203 @@ static void test_threads_and_kernels(void) {
 
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
+/* F4's learn-and-replay trace (G3.4: gb_f4_nmod_learn / _replay, the images
+ * of the multimodular lift over Q).
+ *  - The learning run is F4's run: the same basis.
+ *  - A replay at another prime is the basis F4 computes there, element for
+ *    element, at several primes of every word size (31-bit, 62-bit, small),
+ *    and the same for 1, 2 and 8 worker threads.
+ *  - At small primes some predictions fail (a pivot the learning prime had
+ *    vanishes): the replay says so (-1) and holds nothing; whenever it does
+ *    not fail, and F4 at that prime has the learned leading monomials, the
+ *    two bases are equal.
+ *  - In the lift, replays forced to fail (gb_flint_trace_inject_failures)
+ *    are recomputed and the basis is unchanged, certified and unproven. */
+static nmod_mpoly_struct* tr_parse(const char* const* polys, int n, const char** vn, nmod_mpoly_ctx_t ctx) {
+    nmod_mpoly_struct* F = flint_malloc((size_t)n * sizeof(nmod_mpoly_struct));
+    for (int i = 0; i < n; i++) {
+        nmod_mpoly_init(F + i, ctx);
+        ASSERT(nmod_mpoly_set_str_pretty(F + i, polys[i], vn, ctx) == 0);
+    }
+    return F;
+}
+static void tr_free(nmod_mpoly_struct* G, slong n, nmod_mpoly_ctx_t ctx) {
+    for (slong i = 0; i < n; i++) nmod_mpoly_clear(G + i, ctx);
+    flint_free(G);
+}
+static int tr_equal(const nmod_mpoly_struct* A, slong na, const nmod_mpoly_struct* B, slong nb,
+                    const nmod_mpoly_ctx_t ctx) {
+    if (na != nb) return 0;
+    for (slong i = 0; i < na; i++) if (!nmod_mpoly_equal(A + i, B + i, ctx)) return 0;
+    return 1;
+}
+static int tr_same_lms(const nmod_mpoly_struct* A, slong na, const nmod_mpoly_struct* B, slong nb,
+                       const nmod_mpoly_ctx_t ctx) {
+    if (na != nb) return 0;
+    slong nv = ctx->minfo->nvars;
+    ulong* ea = flint_malloc((size_t)nv * sizeof(ulong)); ulong* eb = flint_malloc((size_t)nv * sizeof(ulong));
+    int same = 1;
+    for (slong i = 0; i < na && same; i++) {
+        nmod_mpoly_get_term_exp_ui(ea, A + i, 0, ctx);
+        nmod_mpoly_get_term_exp_ui(eb, B + i, 0, ctx);
+        same = memcmp(ea, eb, (size_t)nv * sizeof(ulong)) == 0;
+    }
+    flint_free(ea); flint_free(eb);
+    return same;
+}
+
+/* Learn at p0, then replay at each of primes[]; returns the number of
+ * replays that reported a failed prediction. */
+static int tr_check_system(const char* const* polys, int n, const char** vn, int nv, ulong p0,
+                           const ulong* primes, int np, int must_replay) {
+    nmod_mpoly_ctx_t c0; nmod_mpoly_ctx_init(c0, nv, ORD_DEGREVLEX, p0);
+    nmod_mpoly_struct* F0 = tr_parse(polys, n, vn, c0);
+    nmod_mpoly_struct *G0 = NULL, *D0 = NULL; slong ng0 = 0, nd0 = 0; int e = 0;
+    GbF4Trace* T = NULL;
+    ASSERT(gb_f4_nmod_learn(F0, n, c0, &G0, &ng0, &e, &T) == 1);
+    ASSERT(T != NULL && gb_f4_trace_bytes(T) > 0);
+    ASSERT(gb_f4_nmod(F0, n, c0, &D0, &nd0, &e) == 1);
+    ASSERT(tr_equal(G0, ng0, D0, nd0, c0));                 /* learning is F4's run */
+    int missed = 0;
+    for (int k = 0; k < np; k++) {
+        nmod_mpoly_ctx_t c; nmod_mpoly_ctx_init(c, nv, ORD_DEGREVLEX, primes[k]);
+        nmod_mpoly_struct* F = tr_parse(polys, n, vn, c);
+        nmod_mpoly_struct *G = NULL, *D = NULL; slong ng = 0, nd = 0;
+        int r = gb_f4_nmod_replay(T, F, n, c, &G, &ng, &e);
+        ASSERT(gb_f4_nmod(F, n, c, &D, &nd, &e) == 1);
+        if (r == 1) {
+            if (tr_same_lms(G, ng, G0, ng0, c) && tr_same_lms(D, nd, G0, ng0, c)) ASSERT(tr_equal(G, ng, D, nd, c));
+            tr_free(G, ng, c);
+        } else {
+            ASSERT(r == -1 && G == NULL && ng == 0);
+            ASSERT(!must_replay);
+            missed++;
+        }
+        tr_free(D, nd, c);
+        for (int i = 0; i < n; i++) nmod_mpoly_clear(F + i, c);
+        flint_free(F);
+        nmod_mpoly_ctx_clear(c);
+    }
+    gb_f4_trace_free(T);
+    tr_free(G0, ng0, c0); tr_free(D0, nd0, c0);
+    for (int i = 0; i < n; i++) nmod_mpoly_clear(F0 + i, c0);
+    flint_free(F0);
+    nmod_mpoly_ctx_clear(c0);
+    return missed;
+}
+
+static void test_f4_trace_replay(void) {
+    const char* k7v[] = { "x0", "x1", "x2", "x3", "x4", "x5", "x6" };
+    const char* k7[] = {
+        "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2+2*x5^2+2*x6^2-x0",
+        "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4+2*x4*x5+2*x5*x6-x1",
+        "2*x0*x2+x1^2+2*x1*x3+2*x2*x4+2*x3*x5+2*x4*x6-x2",
+        "2*x0*x3+2*x1*x2+2*x1*x4+2*x2*x5+2*x3*x6-x3",
+        "2*x0*x4+2*x1*x3+2*x1*x5+x2^2+2*x2*x6-x4",
+        "2*x0*x5+2*x1*x4+2*x1*x6+2*x2*x3-x5",
+        "x0+2*x1+2*x2+2*x3+2*x4+2*x5+2*x6-1" };
+    const char* c6v[] = { "a", "b", "c", "d", "e", "f" };
+    const char* c6[] = { "a+b+c+d+e+f", "a*b+b*c+c*d+d*e+e*f+f*a", "a*b*c+b*c*d+c*d*e+d*e*f+e*f*a+f*a*b",
+        "a*b*c*d+b*c*d*e+c*d*e*f+d*e*f*a+e*f*a*b+f*a*b*c",
+        "a*b*c*d*e+b*c*d*e*f+c*d*e*f*a+d*e*f*a*b+e*f*a*b*c+f*a*b*c*d", "a*b*c*d*e*f-1" };
+    /* a system whose coefficients make small primes unlucky for the trace */
+    const char* uv[] = { "x", "y", "z" };
+    /* (a zero at (1, 1, 1): a proper ideal) */
+    const char* us[] = { "x^2+3*y*z-5*x+1", "y^2-11*x*z+13*y-3", "z^2+17*x*y-19*z+1" };
+    const ulong big[] = { 2147483647UL, 2147483587UL, 1073741827UL, UWORD(4611686018427388039),
+                          UWORD(4611686018427388093), 65521, 32003 };
+    const ulong p31 = 2147483629UL, p62 = UWORD(4611686018427387847);
+    /* 1-2: replays at the large primes never miss, and equal F4 */
+    ASSERT(tr_check_system(k7, 7, k7v, 7, p31, big, 7, 1) == 0);
+    ASSERT(tr_check_system(k7, 7, k7v, 7, p62, big, 7, 1) == 0);
+    ASSERT(tr_check_system(c6, 6, c6v, 6, p31, big, 7, 1) == 0);
+    ASSERT(tr_check_system(us, 3, uv, 3, p31, big, 7, 1) == 0);
+    /* 3: the small primes: some miss (an engineered unlucky prime for the
+     * trace), none holds anything, every successful one is F4's basis */
+    ulong small[160]; int ns = 0;
+    for (ulong q = 3; ns < 160; q = n_nextprime(q, 1)) small[ns++] = q;
+    int missed = tr_check_system(us, 3, uv, 3, p31, small, ns, 0);
+    printf("  trace replays at %d small primes: %d missed\n", ns, missed);
+    /* engineered: the S-polynomial y f1 - x f2 = 38 y^2 - x z leads in y^2
+     * at the learning prime and in x z mod 19 (and mod 2) */
+    const char* es[] = { "x^2+38*y", "x*y+z", "z^2+y-3" };
+    const ulong e19[] = { 19 };
+    ASSERT(tr_check_system(es, 3, uv, 3, p31, e19, 1, 0) == 1);
+    missed = tr_check_system(es, 3, uv, 3, p31, small, ns, 0);
+    printf("  engineered system at %d small primes: %d missed\n", ns, missed);
+    ASSERT(missed >= 1);
+    missed = tr_check_system(k7, 7, k7v, 7, p31, small, 40, 0);
+    printf("  katsura-6 at 40 small primes: %d missed\n", missed);
+    /* 4: the replay is the same for 1, 2 and 8 threads */
+    {
+        nmod_mpoly_ctx_t c0, c; nmod_mpoly_ctx_init(c0, 7, ORD_DEGREVLEX, p31);
+        nmod_mpoly_ctx_init(c, 7, ORD_DEGREVLEX, 2147483647UL);
+        nmod_mpoly_struct* F0 = tr_parse(k7, 7, k7v, c0);
+        nmod_mpoly_struct* F = tr_parse(k7, 7, k7v, c);
+        nmod_mpoly_struct *G0 = NULL, *G = NULL, *R = NULL; slong ng0 = 0, ng = 0, nr = 0; int e = 0;
+        GbF4Trace* T = NULL;
+        ASSERT(gb_f4_nmod_learn(F0, 7, c0, &G0, &ng0, &e, &T) == 1);
+        mp_parallel_set_cap(1);
+        ASSERT(gb_f4_nmod_replay(T, F, 7, c, &R, &nr, &e) == 1);
+        const long caps[] = { 2, 8 };
+        for (int k = 0; k < 2; k++) {
+            mp_parallel_set_cap(caps[k]);
+            ASSERT(gb_f4_nmod_replay(T, F, 7, c, &G, &ng, &e) == 1);
+            ASSERT(tr_equal(G, ng, R, nr, c));
+            tr_free(G, ng, c);
+        }
+        mp_parallel_set_cap(0);
+        /* a trace does not fit another shape */
+        nmod_mpoly_ctx_t c3; nmod_mpoly_ctx_init(c3, 3, ORD_DEGREVLEX, 2147483647UL);
+        nmod_mpoly_struct* U = tr_parse(us, 3, uv, c3);
+        ASSERT(gb_f4_nmod_replay(T, U, 3, c3, &G, &ng, &e) == -1 && G == NULL);
+        for (int i = 0; i < 3; i++) nmod_mpoly_clear(U + i, c3);
+        flint_free(U); nmod_mpoly_ctx_clear(c3);
+        gb_f4_trace_free(T);
+        tr_free(G0, ng0, c0); tr_free(R, nr, c);
+        for (int i = 0; i < 7; i++) { nmod_mpoly_clear(F0 + i, c0); nmod_mpoly_clear(F + i, c); }
+        flint_free(F0); flint_free(F);
+        nmod_mpoly_ctx_clear(c0); nmod_mpoly_ctx_clear(c);
+    }
+    /* 5: the lift (MonomialOrder -> DegreeReverseLexicographic, Method -> "F4": the multimodular route even for a system
+     * the direct run over Q would finish): replays used, forced failures
+     * recovered, the same basis as the Buchberger engine's */
+    char* w = eval_str("trV = {x0, x1, x2, x3, x4, x5, x6}; "
+                       "trRef = GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"];");
+    free(w);
+    long r0 = gb_flint_trace_replays(), m0 = gb_flint_trace_misses();
+    check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"] === trRef");
+    check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}] === trRef");
+    ASSERT(gb_flint_trace_replays() > r0);
+    for (int k = 1; k <= 3; k++) {
+        gb_flint_trace_inject_failures(k);
+        check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}] === trRef");
+        gb_flint_trace_inject_failures(k);
+        check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"] === trRef");
+    }
+    gb_flint_trace_inject_failures(0);
+    printf("  lift: %ld replays, %ld missed\n", gb_flint_trace_replays() - r0, gb_flint_trace_misses() - m0);
+    ASSERT(gb_flint_trace_misses() >= m0 + 6);       /* at least one per call */
+    check_true("GroebnerBasis[abC6, {a, b, c, d, e, f}, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}] === "
+               "GroebnerBasis[abC6, {a, b, c, d, e, f}, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"]");
+    check_true("GroebnerBasis[abC6, {a, b, c, d, e, f}, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"] === "
+               "GroebnerBasis[abC6, {a, b, c, d, e, f}, MonomialOrder -> DegreeReverseLexicographic, Method -> \"Buchberger\"]");
+    /* a trace over its cap (MATHILDA_GB_TRACE_MB=0) is not kept: the lift
+     * goes on from scratch at 62-bit primes, the same basis */
+    setenv("MATHILDA_GB_TRACE_MB", "0", 1);
+    r0 = gb_flint_trace_replays();
+    check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}] === trRef");
+    check_true("GroebnerBasis[abK6, trV, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"] === trRef");
+    ASSERT(gb_flint_trace_replays() == r0);
+    unsetenv("MATHILDA_GB_TRACE_MB");
+    /* leak-free: learning, replaying, missing */
+    assert_eval_leak_free("GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}]");
+    assert_eval_leak_free("GroebnerBasis[abC6, {a, b, c, d, e, f}, MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\"]");
+    gb_flint_trace_inject_failures(1000000);
+    assert_eval_leak_free("GroebnerBasis[abK6, {x0, x1, x2, x3, x4, x5, x6}, MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}]");
+    gb_flint_trace_inject_failures(0);
+}
+
 static void test_f5_over_q_and_coverage(void) {
     check_true("GroebnerBasis[{x^2 + y^2 + z^2 - 1, x y - z, x - y + 2 z}, {x, y, z},"
                " MonomialOrder -> DegreeReverseLexicographic, Method -> \"F5\"] === "
@@ -967,6 +1165,7 @@ int main(void) {
     TEST(test_abort_leak_free);
     TEST(test_methods_agree_families);
     TEST(test_threads_and_kernels);
+    TEST(test_f4_trace_replay);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);
     TEST(test_method_f5);
