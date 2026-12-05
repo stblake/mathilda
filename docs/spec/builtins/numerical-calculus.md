@@ -1261,6 +1261,72 @@ Out[3]= 3.67608
 
 ## NIntegrate
 
+### One-dimensional rules: peaks, singular endpoints, lattice jumps
+
+- **`MinRecursion -> m`** starts the adaptive Gauss-Kronrod rule from `2^m` equal
+  panels (capped at `2^16`), every one sampled before any refinement, and the
+  double-exponential rules (tanh-sinh, exp-sinh, sinh-sinh) give no convergence
+  verdict before step `2^-m`.  (It used to raise the maximum subdivision count.)
+  `NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 5]` is
+  `0.00177245`.
+- **`NIntegrate::izero`**: when every sample of the rules is exactly 0 the value
+  `0.` is returned with "Integral and error estimates are 0 on all integration
+  subregions. Try increasing the value of the MinRecursion option. If value of
+  integral may be 0, specify a finite value for the AccuracyGoal option."  Not
+  emitted for an integrand free of the variable (`NIntegrate[0, {x, 0, 1}]`) or
+  under an explicit finite `AccuracyGoal`.  Before it is emitted, a finite range
+  is re-sampled from `2^6`, `2^9` and `2^12` equal panels and an infinite one has
+  `|f|` probed on a log grid of offsets `10^-6 .. 10^8`; any non-zero sample makes
+  that the answer's starting point instead.
+- **Narrow peaks** read off the integrand -- `E^q` with `q` a quadratic of
+  negative leading coefficient (or the maxima of `E^p`, `p` a polynomial of degree
+  3..24), a Lorentzian `q^-k`, `Sech` / `Cosh^-k` of a linear argument -- seed the
+  Gauss-Kronrod partition with the centre and a geometric ladder of offsets
+  (`2w, 16w, 128w, ...`) on a finite range, and split an infinite range at the
+  peak (each tail an exp-sinh half line started there).
+  `NIntegrate[Exp[-(x - 100)^2], {x, -Infinity, Infinity}]` is `Sqrt[Pi]` (it was
+  `0.`, silently).
+- **Algebraic and logarithmic endpoint singularities** at an endpoint `c != 0`
+  (`(p(x))^alpha`, `Log[p(x)]`, `p` or `Abs[p]` a polynomial vanishing at `c`) are
+  integrated in the offset `t = |x - c|` with every polynomial base re-expanded
+  about `c` (`1 - (1 - t)^2 = 2 t - t^2`), so the rules reach the singular point
+  itself; both ends singular: split at the midpoint.  At machine precision the
+  range is also split at the interior real roots of such bases (`Log[x]` on
+  `[-1, 1]`).  The tanh-sinh range extends to where the endpoint offset leaves
+  the double range (`|t| <= 6.2`): `x^-0.9` on `[0, 1]` takes 275 samples to
+  15.8 digits (it took 8727 to 8), `1/Sqrt[1 - x^2]` on `[-1, 1]` is `Pi` to the
+  last bit.
+- **Lattice heads**: the jumps of `Floor`, `Ceiling`, `Round`, `IntegerPart`,
+  `FractionalPart`, `Mod` and `Quotient` of any argument, and of `UnitStep`,
+  `HeavisideTheta`, `Sign`, `Abs`, `Ramp`, `Boole`, `If` and `Piecewise` of a
+  non-polynomial argument, are found numerically (the argument sampled on 1024
+  cells, each crossing bisected to the last bit) and the range is split there, in
+  every build; at `WorkingPrecision` the levels of a polynomial argument are exact
+  roots.  `NIntegrate[Floor[1/x], {x, 1/100, 1}]` (99 jumps) is
+  `HarmonicNumber[100] - 1` to machine precision (it had 3 digits);
+  `NIntegrate[UnitStep[Sin[x]], {x, 0, 10}]` is `2 Pi`.
+- **Monotone phases on a half line**: `A(x) K(g(x))` (`K` = `Sin` or `Cos`) on
+  `[a, Infinity)` with `g` non-linear, monotone and unbounded (`E^x`, `x^2 + x`,
+  `Sinh[x]`) is integrated in the phase `u = g(x)` -- the inverse from `Solve`,
+  verified numerically at `a + 10^-2 .. a + 10^4` -- as a Fourier integral of
+  frequency 1.  `NIntegrate[Sin[Exp[x]], {x, 0, Infinity}]` is
+  `Pi/2 - SinIntegral[1]` in 2 ms (it ran without end).
+- **Half-line evaluation budget**: a sample beyond `10^3 (1 + |a|)` of the start
+  that costs over 50 ms and 100 times the first sample sets a horizon no later
+  sample passes, and the machine half-line cascade stops after 30 s with
+  `NIntegrate::slwcon`; its internal samples are muted (no `General::unfl`).
+- **Damped Fourier integrals**: a linear-phase integrand the Ooura-Mori rule does
+  not settle (`Cos[1000 x] Exp[-x]` on `[0, Infinity)`) is contour-rotated at once,
+  with machine-precision rays when no Bessel factor is involved: 1.2 ms (916 ms
+  and `General::unfl` before).
+- **Algebraic tails**: a non-oscillatory half-line integrand the cascade cannot
+  settle is retried in `s = Log[x]` (symbolically, so `(E^s)^-1.01 E^s` is
+  `E^(-0.01 s)`): `NIntegrate[1/x^1.01, {x, 1, Infinity}]` is `100.` (`99.91` with
+  `NIntegrate::accgl` before).
+- The machine finite rule stays the 7-15 Gauss-Kronrod pair: the 10-21 pair
+  saves ~20% of the samples on smooth integrands, but its single first panel
+  accepted a wrong value for `Cos[10^4 x^2]` on `[0, 1]`.
+
 ### Regions: `NIntegrate[f, {x, y, …} ∈ reg]`
 
 `NIntegrate[f, {x, y, ...} ∈ reg]` (also `Element[{x, y}, reg]`, and `x ∈ reg` for a
@@ -1636,8 +1702,9 @@ interior points of a finite range stays unevaluated with `NIntegrate::inumr`.
 Options: `WorkingPrecision` (default `MachinePrecision`), `PrecisionGoal`,
 `AccuracyGoal`, `MaxRecursion`, `MinRecursion`, `MaxPoints`, `Method`,
 `Exclusions` (`EvaluationMonitor` accepted and ignored).  Diagnostics:
-`NIntegrate::ncvb` (did not converge), `NIntegrate::maxp` (Monte-Carlo did not
-reach the goal), `NIntegrate::method`, `NIntegrate::badopt`, `NIntegrate::inumr`
+`NIntegrate::ncvb` (did not converge), `NIntegrate::izero` (every sample was 0),
+`NIntegrate::slwcon` (the half-line evaluation budget ran out),
+`NIntegrate::maxp` (Monte-Carlo did not reach the goal), `NIntegrate::method`, `NIntegrate::badopt`, `NIntegrate::inumr`
 (the integrand is not numeric), `NIntegrate::precw` (integrand values carry fewer
 digits than `WorkingPrecision`).
 

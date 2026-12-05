@@ -600,6 +600,14 @@ static void ni_sing_collect(const Expr* e, const char* var, Expr** us, int* nu, 
         const char* h = hd->data.symbol.name;
         if ((mode & NI_SING_ANALYTIC) && (h == SYM_Log || h == SYM_Abs) && n == 1)
             ni_sing_add(A[0], var, us, nu);
+        else if ((mode & NI_SING_BRANCH) && h == SYM_Log && n == 1)
+            ni_sing_add(A[0], var, us, nu);
+        else if ((mode & NI_SING_BRANCH) && h == SYM_Power && n == 2
+                 && A[1]->type != EXPR_INTEGER && ni_free_of_var(A[1], var)) {
+            double pd;
+            if (ni_to_double_real((Expr*)A[1], &pd) && pd != floor(pd))
+                ni_sing_add(A[0], var, us, nu);
+        }
         else if ((mode & NI_SING_ANALYTIC) && h == SYM_Power && n == 2) {
             const Expr* p = A[1];
             bool nonneg_int = (p->type == EXPR_INTEGER && p->data.integer >= 0);
@@ -666,7 +674,21 @@ static void ni_sing_lattice(Expr* body, const char* var, double a, double b,
  * with c outside), read off its coefficients from three machine values; any
  * doubt, or a higher degree, answers true. */
 static bool ni_poly_may_vanish_on(Expr* u, const char* var, int deg, double a, double b) {
-    if (deg > 2) return true;
+    if (deg > 2) {
+        /* a numeric screen on 129 machine values: a sign change, or a value
+         * near 0 against the polynomial's size there, keeps the Solve
+         * (Sqrt[1 + x^3] on [0, 2] would otherwise pay one every call) */
+        double vmin = INFINITY, vmax = 0.0, v0 = 0.0;
+        for (int k = 0; k <= 128; k++) {
+            double v;
+            if (!ni_poly_eval_machine(u, var, a + (b - a) * k / 128.0, &v)) return true;
+            if (k == 0) v0 = v;
+            else if ((v > 0.0) != (v0 > 0.0) || v == 0.0) return true;
+            if (fabs(v) < vmin) vmin = fabs(v);
+            if (fabs(v) > vmax) vmax = fabs(v);
+        }
+        return vmin <= 1e-3 * vmax;
+    }
     double v[3];
     const double xs[3] = { 0.0, 1.0, -1.0 };
     for (int i = 0; i < 3; i++) {
@@ -1770,8 +1792,11 @@ double* ni_level_breakpoints(Expr* body, const char* var, double a, double b, in
 }
 
 /* The machine-precision split of a finite range [a, b] (a < b): the exact
- * interior points of the piecewise heads with polynomial arguments
- * (ni_interior_singular_points, NI_SING_PIECEWISE) merged with the numeric
+ * interior points of the piecewise heads, logarithms and non-integer powers
+ * with polynomial arguments (ni_interior_singular_points: Log[x] on [-1, 1]
+ * is split at 0, each half then reaching its singular end exactly; a pole,
+ * not integrable at a piece end, is not a split point: NI_SING_PIECEWISE |
+ * NI_SING_BRANCH) merged with the numeric
  * level crossings above, sorted and distinct; NULL (*nout = 0) when there
  * are none.  Independent of the build's arbitrary-precision support. */
 double* ni_machine_breakpoints(Expr* body, const char* var, double a, double b, int* nout) {
@@ -1779,7 +1804,7 @@ double* ni_machine_breakpoints(Expr* body, const char* var, double a, double b, 
     Expr* roots[NI_SING_MAX];
     double vals[NI_SING_MAX];
     int nr = ni_interior_singular_points(body, var, a, b, roots, vals, NI_SING_MAX,
-                                         NI_SING_PIECEWISE);
+                                         NI_SING_PIECEWISE | NI_SING_BRANCH);
     for (int i = 0; i < nr; i++) expr_free(roots[i]);
     int nl = 0;
     double* lv = ni_level_breakpoints(body, var, a, b, &nl);
@@ -1831,4 +1856,32 @@ static void ni_sing_lattice(Expr* body, const char* var, double a, double b,
         }
     }
     for (int i = 0; i < nown; i++) expr_free(own[i]);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Even / odd integrands on a symmetric range                         *
+ * ------------------------------------------------------------------ *
+ *
+ * +1 when f(-x) evaluates to f(x) itself, -1 when it evaluates to -f(x)
+ * (both compared structurally after evaluation, so the parity is exact,
+ * never a numerical guess), 0 otherwise.  The caller folds the range:
+ * an even integrand is twice its half (on the whole line the half line then
+ * takes the half-line rules: Cos[2 x]/(1 + x^2) the Ooura-Mori rule), an odd
+ * one is 0 once its half is known to converge. */
+int ni_parity(const Expr* body, const char* var) {
+    if (!ni_mentions(body, var)) return 0;
+    Expr* neg = ni_ev2(SYM_ReplaceAll, expr_copy((Expr*)body),
+                       ni_ev2(SYM_Rule, expr_new_symbol(var),
+                              ni_ev2(SYM_Times, expr_new_integer(-1), expr_new_symbol(var), var),
+                              var), var);
+    if (!neg) return 0;
+    int par = 0;
+    if (expr_eq(neg, (Expr*)body)) par = 1;
+    else {
+        Expr* mb = ni_ev2(SYM_Times, expr_new_integer(-1), expr_copy((Expr*)body), var);
+        if (mb && expr_eq(neg, mb)) par = -1;
+        expr_free(mb);
+    }
+    expr_free(neg);
+    return par;
 }

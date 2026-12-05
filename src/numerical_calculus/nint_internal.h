@@ -383,6 +383,7 @@ typedef struct {
 #define NI_SING_ANALYTIC  1   /* Log[u], u^p: singular where u = 0              */
 #define NI_SING_PIECEWISE 2   /* kinks and jumps of the piecewise heads         */
 #define NI_SING_LATTICE   4   /* jumps of Floor/Ceiling/Round/Mod/... of a polynomial */
+#define NI_SING_BRANCH    8   /* Log[u], u^p with p not an integer (no poles)        */
 
 /* ---- nint_sample.c ---- */
 bool ni_to_double_real(Expr* e, double* out);
@@ -485,6 +486,7 @@ bool ni_singular_at(const Expr* body, const char* var, double c, double span);
 Expr* ni_shift_about(const Expr* body, const char* var, double c, double s, double span);
 int ni_peak_features(const Expr* body, const char* var, double* centres, double* widths,
                      int maxn);
+int ni_parity(const Expr* body, const char* var);
 bool ni_held_body_numeric(Expr* body, Expr** specs, size_t nspecs);
 
 /* ---- nint_finite.c ---- */

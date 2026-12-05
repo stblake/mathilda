@@ -567,6 +567,72 @@ static bool ni_hl_sample(void* vp, double u, double _Complex* out) {
     return ok;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Algebraic tails: the logarithmic substitution                      *
+ * ------------------------------------------------------------------ *
+ *
+ * An integrand decaying like x^-p, p just above 1 (1/x^1.01 on [1, oo)),
+ * has a share 100 X^-0.01 of its integral beyond X: still 0.1 past the
+ * largest double.  No rule sampling x can reach it (NIntegrate returned
+ * 99.91 for 100, warned).  In s = Log[x] the same tail is e^(-(p - 1) s), an
+ * exponential decay on the scale 1/(p - 1) that exp-sinh resolves to machine
+ * precision -- provided the integrand is rewritten symbolically, so that
+ * (E^s)^-1.01 E^s becomes E^(-0.01 s) instead of an overflow at s = 710.
+ * Taken for a non-oscillatory integrand only, after the half-line cascade
+ * failed, and kept only when it converges; [a, 1] (a <= 0) stays a finite
+ * range.  Its samples run in a context of their own: one that still leaves
+ * the double range is a decline, not an escalation of the caller's pass. */
+static bool ni_try_log_tail(NiCtx* ctx, Expr* body, const char* var, double a,
+                            const NiOpts* o, double reltol,
+                            double _Complex* val, double* err) {
+    double c = (a > 0.0) ? a : 1.0;
+    Expr* ex = ni_ev2(SYM_Power, expr_new_symbol(SYM_E), expr_new_symbol(var), var);
+    Expr* sub = ni_ev2(SYM_ReplaceAll, expr_copy(body),
+                       ni_ev2(SYM_Rule, expr_new_symbol(var), expr_copy(ex), var), var);
+    Expr* b2 = sub ? ni_ev2(SYM_Times, sub, ex, var) : NULL;
+    if (!sub) expr_free(ex);
+    if (!b2) return false;
+    /* (E^s)^p -> E^(p s): exact for real s, and what keeps the samples in
+     * the double range (the evaluator keeps (E^s)^p as it stands, rightly for
+     * a complex s) */
+    {
+        Expr* pp = expr_new_symbol("NIntegrate`Private`p");
+        Expr* pat = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
+                           (Expr*[]){ expr_new_symbol(SYM_E), expr_new_symbol(var) }, 2),
+                       expr_new_function(expr_new_symbol(SYM_Pattern),
+                           (Expr*[]){ expr_copy(pp),
+                                      expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 2);
+        Expr* rhs = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E),
+                       expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_copy(pp), expr_new_symbol(var) }, 2) }, 2);
+        expr_free(pp);
+        Expr* rule = expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ pat, rhs }, 2);
+        b2 = ni_ev2(SYM_ReplaceAll, b2, rule, var);
+        if (!b2) return false;
+    }
+    NiContext lcx;
+    ni_context_init(&lcx);
+    NiCtx lc;
+    ni_ctx_init(&lc, b2, ctx->bind, numeric_machine_spec(), &lcx);
+    lc.ac_enabled = true;
+    double _Complex v = 0.0; double e = INFINITY;
+    bool conv = dequad_halfline_machine(ni_sample_machine, &lc, log(c), reltol,
+                                        ni_de_levels(o), &v, &e);
+    autocompiled_free(lc.ac);
+    autocompiled_free(lc.ac_prec);
+    expr_free(b2);
+    if (!conv || lcx.beyond || !isfinite(creal(v)) || !isfinite(cimag(v))) return false;
+    if (a < c) {
+        NiAtt f = ni_core_finite(ctx, a, c, o);
+        if (!f.have || !f.conv) return false;
+        v += f.val; e += f.err;
+    }
+    *val = v; *err = e;
+    return true;
+}
+
 Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                                 bool reflect, double sign, const NiOpts* o) {
     NiBind bind;
@@ -730,6 +796,13 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             }
         }
     }
+    if (!conv && !done && !zero && !hb.exhausted && o->method == NI_AUTO && !reflect
+        && ni_body_nonoscillatory(body, var)) {
+        double _Complex lv; double lerr;
+        if (ni_try_log_tail(&ctx, body, var, a, o, reltol, &lv, &lerr)) {
+            val = lv; abserr = lerr; conv = true;
+        }
+    }
     arith_warnings_mute_pop();
     ni_bind_restore(&bind);
     autocompiled_free(ctx.ac);
@@ -775,8 +848,33 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
     }
 #endif
 
+    /* an exactly even integrand: twice the half line [0, oo), where the
+     * half-line rules apply (Ooura-Mori, contour rotation, exp-sinh) */
+    int par = (o->method == NI_AUTO) ? ni_parity(body, var) : 0;
+    if (par > 0) {
+        ni_bind_restore(&bind);
+        autocompiled_free(ctx.ac);
+        autocompiled_free(ctx.ac_prec);
+        return ni_run_1d_halfline(body, var, 0.0, false, 2.0 * sign, o);
+    }
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
+    /* an exactly odd integrand: 0, once its half line is seen to converge
+     * (a divergent one, x/(1 + x^2), keeps the whole-line rules and their
+     * warning) */
+    if (par < 0) {
+        double _Complex hv; double he;
+        arith_warnings_mute_push();
+        bool hc = dequad_halfline_machine(ni_sample_machine, &ctx, 0.0, reltol,
+                                          ni_de_levels(o), &hv, &he);
+        arith_warnings_mute_pop();
+        if (hc && !o->cx->beyond) {
+            ni_bind_restore(&bind);
+            autocompiled_free(ctx.ac);
+            autocompiled_free(ctx.ac_prec);
+            return expr_new_real(0.0);
+        }
+    }
     double _Complex val = 0.0; double abserr = INFINITY;
     bool conv = false, done = false, zero = false;
     /* narrow peaks: split there (ni_inf_split_machine) */

@@ -415,7 +415,27 @@ GkResult gk_integrate_machine_cfg(GkSampleMachine f, void* ctx,
         if (seqaccel_wynn_machine(seq, seq_n, 1, &acc, &step)
             && isfinite(creal(acc)) && isfinite(cimag(acc)) && isfinite(step)) {
             double tol = fmax(abstol, reltol * cabs(acc));
-            if (step < total_err && cabs(acc - total) < 100.0 * total_err + tol) {
+            /* Divergence test (QUADPACK dqagse's ier = 6): Wynn's epsilon on
+             * the totals of a DIVERGENT integral returns its anti-limit, the
+             * finite part -- 1/x^2 on [0, 1] extrapolated to -1, 1/x^1.5 to
+             * -2, silently.  The signature: the totals grow in magnitude over
+             * the last four bisections (at least doubling, in three steps of
+             * the four), and the extrapolation is of
+             * another sign than they are or off from them by more than a
+             * factor 100.  Then it is no limit, and the raw total and its
+             * error stand.  (Totals that wander -- rounding noise of an
+             * integrand that cancels to 0 -- are extrapolated as before.) */
+            double ra = cabs(acc), rt = cabs(total);
+            int ups = 0;
+            for (int k = seq_n - 4; k < seq_n && seq_n >= 5; k++)
+                if (cabs(seq[k]) > cabs(seq[k - 1])) ups++;
+            bool growing = seq_n >= 5 && ups >= 3
+                && cabs(seq[seq_n - 1]) >= 2.0 * cabs(seq[seq_n - 5]);
+            bool diverging = growing
+                && (!(ra >= 0.01 * rt && ra <= 100.0 * rt)
+                    || creal(acc) * creal(total) < 0.0
+                    || cimag(acc) * cimag(total) < 0.0);
+            if (!diverging && step < total_err && cabs(acc - total) < 100.0 * total_err + tol) {
                 R.value = acc;
                 R.abs_err = fmin(total_err, step);
                 if (R.abs_err <= tol) R.status = GK_OK;

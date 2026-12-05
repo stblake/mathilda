@@ -99,13 +99,13 @@ static NiAtt ni_try_gk_n(NiCtx* ctx, double a, double b, const NiOpts* o,
     int ip = mr > 0 ? (1 << mr) : 1;
     if (init_panels > ip) ip = init_panels;
     cfg.init_panels = ip;
-    /* The 10-21 pair: on the smooth battery cases it took ~20% fewer samples
-     * than the 7-15 pair at equal or better accuracy (a smooth panel is
-     * settled by its first rule more often, and Sqrt[1 + x^3] on [0, 2]
-     * needed 21 samples where QK15 bisected twice, 45), and it is the pair
-     * QUADPACK's QAGS uses. */
-    cfg.rule = 21;
-    if (cfg.max_eval > 0 && cfg.max_eval < 21L * ip + 42L) cfg.max_eval = 21L * ip + 42L;
+    /* The 7-15 pair stays the rule.  The 10-21 pair took ~20% fewer samples on
+     * the smooth battery cases at equal accuracy, but its single first panel
+     * "converged" on Cos[10^4 x^2] over [0, 1] (3183 periods, 21 nodes) to
+     * 0.0375 for 0.00625, silently, where the 7-15 pair's estimate does not
+     * settle and the cascade goes on to the oscillatory rules. */
+    cfg.rule = 15;
+    if (cfg.max_eval > 0 && cfg.max_eval < 15L * ip + 30L) cfg.max_eval = 15L * ip + 30L;
     double bd[NI_PEAK_BOUNDS];
     int nb = ni_peak_bounds(ctx, a, b, bd, NI_PEAK_BOUNDS);
     if (nb >= 3) { cfg.bounds = bd; cfg.nbounds = nb; }
@@ -1098,7 +1098,26 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
     NiOpts so = *o;
     ni_scale_accuracy_floor(&ctx, a, b, &so);
     ctx.zero_run = false;
-    NiAtt best = ni_core_finite(&ctx, a, b, &so);
+    /* A symmetric range and an exactly even or odd integrand: the half
+     * [0, b] (ni_parity).  Even: twice the half.  Odd: 0 once the half
+     * converges (a divergent odd integrand keeps the full range and its
+     * warning). */
+    int par = (so.method == NI_AUTO && a == -b && b > 0.0) ? ni_parity(body, var) : 0;
+    NiAtt best;
+    best.have = false;
+    if (par != 0) {
+        ctx.ep_lo = 0.0;
+        NiAtt h = ni_core_finite(&ctx, 0.0, b, &so);
+        ctx.ep_lo = a;
+        if (h.have && par > 0) {
+            best = h;
+            best.val *= 2.0; best.err *= 2.0;
+        } else if (h.have && h.conv) {
+            best = h;
+            best.val = 0.0;
+        }
+    }
+    if (!best.have) best = ni_core_finite(&ctx, a, b, &so);
     /* Every sample exactly 0: a vanishing integrand, or a feature (a narrow
      * peak the symbolic scan could not see) that no node reached.  The
      * starting partition is refined, 2^6, 2^9 and 2^12 equal panels, until a
