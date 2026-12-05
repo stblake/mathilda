@@ -1,0 +1,20 @@
+{"case": "cyclic5", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.0020759369945153594, "grobx_exact": 0.0075516089564189315, "grobx_exact_ok": true, "mathilda": 0.013, "mathilda_ok": true, "basis_len": 20}
+{"case": "cyclic5", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.0012069150106981397, "mathilda": 0.0008, "mathilda_ok": true, "basis_len": 20, "msolve": 0.01835621299687773, "msolve_ok": true}
+{"case": "cyclic6", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.008184731937944889, "grobx_exact": 0.10303857992403209, "grobx_exact_ok": true, "mathilda": 0.1095, "mathilda_ok": true, "basis_len": 45}
+{"case": "cyclic6", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.0037719180108979344, "mathilda": 0.0053, "mathilda_ok": true, "basis_len": 45, "msolve": 0.02329970896244049, "msolve_ok": true}
+{"case": "cyclic7", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.43762954394333065, "grobx_exact": 26.83762641600333, "grobx_exact_ok": true, "mathilda": 25.189, "mathilda_ok": true, "basis_len": 209}
+{"case": "cyclic7", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.05265948502346873, "mathilda": 0.1587, "mathilda_ok": true, "basis_len": 209, "msolve": 0.19136785494629294, "msolve_ok": true}
+{"case": "cyclic8", "order": "grevlex", "p": 0, "threads": 1, "grobx": 14.601499279029667, "grobx_exact": "TIMEOUT", "grobx_exact_ok": null, "mathilda": "TIMEOUT", "mathilda_ok": null}
+{"case": "cyclic8", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 1.480331951053813, "mathilda": 9.3887, "mathilda_ok": true, "basis_len": 372, "msolve": 6.77534379705321, "msolve_ok": true}
+{"case": "katsura6", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.00835547095630318, "grobx_exact": 0.42447752703446895, "grobx_exact_ok": true, "mathilda": 0.3609, "mathilda_ok": true, "basis_len": 41}
+{"case": "katsura6", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.0026501630200073123, "mathilda": 0.0064, "mathilda_ok": true, "basis_len": 41, "msolve": 0.045821125037036836, "msolve_ok": true}
+{"case": "katsura7", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.028262940933927894, "grobx_exact": 6.799779925961047, "grobx_exact_ok": true, "mathilda": 2.2529, "mathilda_ok": true, "basis_len": 74}
+{"case": "katsura7", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.003914247965440154, "mathilda": 0.0176, "mathilda_ok": true, "basis_len": 74, "msolve": 0.10021598695311695, "msolve_ok": true}
+{"case": "katsura8", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.1819246009690687, "grobx_exact": 57.92676834494341, "grobx_exact_ok": true, "mathilda": 19.707, "mathilda_ok": true, "basis_len": 143}
+{"case": "katsura8", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.01309274707455188, "mathilda": 0.0813, "mathilda_ok": true, "basis_len": 143, "msolve": 0.18720863095950335, "msolve_ok": true}
+{"case": "katsura9", "order": "grevlex", "p": 0, "threads": 1, "grobx": 0.736508612986654, "grobx_exact": 259.8234486479778, "grobx_exact_ok": true, "mathilda": 171.1526, "mathilda_ok": true, "basis_len": 272}
+{"case": "katsura9", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.06749587191734463, "mathilda": 0.4745, "mathilda_ok": true, "basis_len": 272, "msolve": 0.8797658979892731, "msolve_ok": true}
+{"case": "katsura10", "order": "grevlex", "p": 0, "threads": 1, "grobx": 7.461178352008574, "grobx_exact": "TIMEOUT", "grobx_exact_ok": null, "mathilda": "TIMEOUT", "mathilda_ok": null}
+{"case": "katsura10", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 0.1787950600264594, "mathilda": 1.4305, "mathilda_ok": true, "basis_len": 537, "msolve": 2.9278021010104567, "msolve_ok": true}
+{"case": "katsura11", "order": "grevlex", "p": 0, "threads": 1, "grobx": 35.325112396036275, "grobx_exact": "TIMEOUT", "grobx_exact_ok": null, "mathilda": "TIMEOUT", "mathilda_ok": null}
+{"case": "katsura11", "order": "grevlex", "p": 65521, "threads": 1, "grobx": 1.0677543169585988, "mathilda": 7.877, "mathilda_ok": true, "basis_len": 1050, "msolve": 21.853562847012654, "msolve_ok": true}
