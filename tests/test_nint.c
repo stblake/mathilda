@@ -1238,7 +1238,9 @@ static void test_accgl_states_goal(void) {
     int saved = dup(STDERR_FILENO);
     FILE* sink = freopen(path, "w+", stderr);
     ASSERT(sink != NULL);
-    char* r = eval_str("NIntegrate[Abs[Sin[1000 x]], {x, 0, 1}, MaxRecursion -> 2]");
+    /* a 2-D cubature shortfall: no specific tag applies (a 1-D one reports
+     * ncvb / maxp / eincr / slwcon, see test_nint_options.c) */
+    char* r = eval_str("NIntegrate[Abs[Sin[30 x y]], {x, 0, 1}, {y, 0, 1}]");
     fflush(stderr);
     if (saved != -1) { dup2(saved, STDERR_FILENO); close(saved); }
     free(r);
@@ -1250,8 +1252,8 @@ static void test_accgl_states_goal(void) {
     fclose(f);
     remove(path);
     ASSERT_MSG(strstr(buf, "NIntegrate::accgl") != NULL, "no accgl: %s", buf);
-    /* 10^-7.98 x 0.6487 */
-    ASSERT_MSG(strstr(buf, "tolerance 6.8") != NULL && strstr(buf, "e-09") != NULL,
+    /* 10^-7.98 x 0.6236 */
+    ASSERT_MSG(strstr(buf, "tolerance 6.5") != NULL && strstr(buf, "e-09") != NULL,
                "accgl tolerance is not the goal's: %s", buf);
 }
 

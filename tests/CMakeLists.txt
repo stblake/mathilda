@@ -2145,6 +2145,8 @@ add_test(NAME nint_battery_tests
          COMMAND nint_battery_tests ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBatteryCorpus.m
                  ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBattery.known)
 set_tests_properties(nint_battery_tests PROPERTIES TIMEOUT 900)
+add_executable(nint_options_tests test_nint_options.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_options_tests PRIVATE ../src ../src/numerical_calculus)
 add_executable(nint_overhead_tests test_nint_overhead.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_overhead_tests PRIVATE ../src ../src/numerical_calculus)
 
