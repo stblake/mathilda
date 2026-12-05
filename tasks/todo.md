@@ -2891,7 +2891,7 @@ Full findings and rationale: docs/design/nintegrate_review.md. Battery + perf da
 
 Approved by the user after the 272 study (benchmarks/272-groebner-sympy-thread).
 
-- [ ] G1 GF(2)/GF(p) `Automatic` cliff: mq18/mq20 take 121-154 s in the F5 hybrid vs 1.4 s with F4 (inputs before field equations). Fix the input order / hand-over, and the ~4 s `TimeConstrained` overshoot in the F5 matrix route. Repro: benchmarks/272-groebner-sympy-thread/gf2_hybrid_repro.m
+- [x] G1 (v0.7014: overdetermined -> straight to F4; mq20 129 s -> 1.05 s; F5 polls inside batches) GF(2)/GF(p) `Automatic` cliff: mq18/mq20 take 121-154 s in the F5 hybrid vs 1.4 s with F4 (inputs before field equations). Fix the input order / hand-over, and the ~4 s `TimeConstrained` overshoot in the F5 matrix route. Repro: benchmarks/272-groebner-sympy-thread/gf2_hybrid_repro.m
 - [x] G2 (v0.7013) Opt-in unproven lift over Q: `Method -> {m, "Certify" -> False}`; grevlex 53x -> 4.8x grobx default, all 29 rows equal certified.
 - [ ] G3 Close the gap to grobx's default on every benchmark-272 row (one thread). Gate for every step: identical bases to the previous build on the full 272 set + the Groebner differential fuzz; no regression > 10% on any 272 row; `make check-c99 check-messages`; full `ctest -LE nightly` before closing.
   - [ ] G3.0 Profile: phase split (row construction / symbolic preprocessing / sparse reduce / dense reduce / output build / Expr conversion) on katsura-11, eco-12, cyclic-8, noon-8 mod 65521 and reimer-6/katsura-9 over Q (unproven). Write the table into docs/notes/groebner_review.md §8; rank G3.1-G3.6 by measured share before coding.
