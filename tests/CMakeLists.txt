@@ -1325,6 +1325,8 @@ set(COMMON_SRC
     ../src/numerical_calculus/nint_preproc.c
     ../src/numerical_calculus/nint_region.c
     ../src/numerical_calculus/nint_result.c
+    ../src/numerical_calculus/nint_rules.c
+    ../src/numerical_calculus/nrule.c
     ../src/numerical_calculus/nint_sample.c
     ../src/numerical_calculus/ndsolve.c
     ../src/numerical_calculus/ndsolve_common.c
@@ -2147,6 +2149,12 @@ target_include_directories(nint_multi_tests PRIVATE ../src ../src/numerical_calc
 # ~350 cases against mpmath references, forked and TimeConstrained per case,
 # ratcheted against tests/NIntegrateBattery.known. Push tier: ~20 s with 4 jobs
 # (the three TIMEOUT cases cost 40 s of child time), well under a minute.
+# The named one-dimensional rules and strategies, the oscillatory methods,
+# and WorkingPrecision on contours, rays and principal values (nrule.c,
+# nint_rules.c, nint_contour.c).
+add_executable(nint_methods_tests test_nint_methods.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_methods_tests PRIVATE ../src ../src/numerical_calculus)
+
 add_executable(nint_battery_tests test_nint_battery.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_battery_tests PRIVATE ../src ../src/numerical_calculus)
 add_test(NAME nint_battery_tests
