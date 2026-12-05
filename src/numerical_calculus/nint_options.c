@@ -5,6 +5,9 @@
  */
 
 #include "nint_internal.h"
+#include "nrule.h"
+#include "print.h"   /* expr_to_string: the sub-option in a message */
+#include <limits.h>
 
 
 /* ------------------------------------------------------------------ *
@@ -86,7 +89,9 @@ bool ni_method_implemented(NiMethod m) {
         || m == NI_MC || m == NI_QMC || m == NI_AMC || m == NI_PV
         || m == NI_OSCSING || m == NI_TRAP || m == NI_RIEMANN
         || m == NI_NEWTONCOTES || m == NI_AQMC || m == NI_MULTIPERIODIC
-        || m == NI_DUFFY || m == NI_MDRULE || m == NI_CARTESIAN;
+        || m == NI_DUFFY || m == NI_MDRULE || m == NI_CARTESIAN
+        || m == NI_LOCALADAPT || m == NI_LK || m == NI_CC
+        || m == NI_DEOSC || m == NI_EXTRAPOSC;
 }
 
 static bool ni_is_known_option(const char* s) {
@@ -121,10 +126,21 @@ bool ni_is_known_option_arg(Expr* e) {
 /* Resolve a Method name to its engine.  Strategies/rules that this build
  * actually realises map to a live engine; recognised-but-unrealised rules map
  * to their semantic enum (gated by ni_method_implemented) so flipping them on
- * later is a one-line change; anything unknown is NI_UNIMPL. */
-static NiMethod ni_method_from_string(const char* s) {
-    /* GlobalAdaptive is exactly the adaptive Gauss-Kronrod strategy we run. */
-    if (!strcmp(s, "GlobalAdaptive") || !strcmp(s, "GaussKronrodRule")) return NI_GK;
+ * later is a one-line change; anything unknown is NI_UNIMPL.  The named rules
+ * and strategies of nint_rules.c also set the rule / strategy they stand for
+ * in o->rs (a rule named as the method runs under GlobalAdaptive). */
+static NiMethod ni_method_from_string(const char* s, NiOpts* o) {
+    if (!strcmp(s, "GlobalAdaptive")) {
+        o->rs.strategy = NI_STRAT_GLOBAL; return NI_GK;
+    }
+    if (!strcmp(s, "LocalAdaptive")) {
+        o->rs.strategy = NI_STRAT_LOCAL; return NI_LOCALADAPT;
+    }
+    if (!strcmp(s, "GaussKronrodRule"))   { o->rs.rule = NI_RULE_GK; return NI_GK; }
+    if (!strcmp(s, "LobattoKronrodRule")) { o->rs.rule = NI_RULE_LK; return NI_LK; }
+    if (!strcmp(s, "ClenshawCurtisRule")) { o->rs.rule = NI_RULE_CC; return NI_CC; }
+    if (!strcmp(s, "DoubleExponentialOscillatory")) return NI_DEOSC;
+    if (!strcmp(s, "ExtrapolatingOscillatory"))     return NI_EXTRAPOSC;
     if (!strcmp(s, "DoubleExponential")) return NI_DE;
     if (!strcmp(s, "Trapezoidal") || !strcmp(s, "TrapezoidalRule")) return NI_TRAP;
     if (!strcmp(s, "RiemannRule")) return NI_RIEMANN;
@@ -142,12 +158,233 @@ static NiMethod ni_method_from_string(const char* s) {
     if (!strcmp(s, "MultidimensionalRule")) return NI_MDRULE;
     if (!strcmp(s, "CartesianRule")) return NI_CARTESIAN;
     if (!strcmp(s, "PrincipalValue")) return NI_PV;
-    /* LocalAdaptive, ClenshawCurtisRule, LobattoKronrodRule, MultipanelRule,
-     * and any unknown name: not implemented as a
-     * distinct rule. */
+    /* MultipanelRule, and any unknown name: not implemented as a distinct
+     * rule. */
     return NI_UNIMPL;
 }
 
+/* The value of a numeric sub-option, evaluated (Method arrives held). */
+static bool ni_subopt_int(Expr* v, long lo, long hi, bool allow_auto, bool allow_inf,
+                          int* out) {
+    if (v->type == EXPR_SYMBOL && allow_auto && v->data.symbol.name == SYM_Automatic) {
+        *out = -1; return true;
+    }
+    Expr* e = eval_and_free(expr_copy(v));
+    bool ok = false;
+    if (e && e->type == EXPR_INTEGER && e->data.integer >= lo && e->data.integer <= hi) {
+        *out = (int)e->data.integer; ok = true;
+    } else if (e && allow_inf && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Infinity) {
+        *out = INT_MAX; ok = true;
+    }
+    expr_free(e);
+    return ok;
+}
+
+static NrKind ni_nr_kind(NiRuleKind k) {
+    return k == NI_RULE_LK ? NR_LOBATTO_KRONROD
+         : k == NI_RULE_CC ? NR_CLENSHAW_CURTIS
+         : k == NI_RULE_NC ? NR_NEWTON_COTES : NR_GAUSS_KRONROD;
+}
+
+static bool ni_apply_rule_subopts(Expr* const* subs, size_t n, NiOpts* o, const char* mname);
+
+/* The nested rule of a strategy: Method -> rule | {rule, rule sub-options}.
+ * Gauss-Kronrod, Lobatto-Kronrod, Clenshaw-Curtis and Newton-Cotes panel
+ * rules are accepted; another method name cannot be a strategy's rule. */
+static bool ni_apply_nested_rule(Expr* v, NiOpts* o, const char* strategy) {
+    Expr* name = v;
+    Expr* const* subs = NULL;
+    size_t nsub = 0;
+    if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
+        && v->data.function.head->data.symbol.name == SYM_List
+        && v->data.function.arg_count >= 1) {
+        name = v->data.function.args[0];
+        subs = v->data.function.args + 1;
+        nsub = v->data.function.arg_count - 1;
+    }
+    const char* s = name->type == EXPR_STRING ? name->data.string
+                  : name->type == EXPR_SYMBOL ? name->data.symbol.name : NULL;
+    if (s && name->type == EXPR_SYMBOL && name->data.symbol.name == SYM_Automatic) {
+        o->rs.rule = NI_RULE_GK;
+    } else if (s && !strcmp(s, "GaussKronrodRule"))   o->rs.rule = NI_RULE_GK;
+    else if (s && !strcmp(s, "LobattoKronrodRule"))   o->rs.rule = NI_RULE_LK;
+    else if (s && !strcmp(s, "ClenshawCurtisRule"))   o->rs.rule = NI_RULE_CC;
+    else if (s && !strcmp(s, "NewtonCotesRule"))      o->rs.rule = NI_RULE_NC;
+    else {
+        ni_warn("method", "the strategy \"%s\" takes the rule \"GaussKronrodRule\", "
+                "\"LobattoKronrodRule\", \"ClenshawCurtisRule\" or \"NewtonCotesRule\" "
+                "as its Method; returning unevaluated", strategy);
+        return false;
+    }
+    return ni_apply_rule_subopts(subs, nsub, o, s ? s : "GaussKronrodRule");
+}
+
+/* "Points" of the panel rule o->rs.rule. */
+static bool ni_apply_rule_points(Expr* v, NiOpts* o, const char* mname) {
+    NrKind k = ni_nr_kind(o->rs.rule);
+    int p;
+    if (!ni_subopt_int(v, nr_points_min(k), nr_points_max(k), true, false, &p)) {
+        ni_warn("badopt", "the \"Points\" sub-option of the method \"%s\" must be "
+                "Automatic or an integer from %d to %d", mname, nr_points_min(k),
+                nr_points_max(k));
+        return false;
+    }
+    o->rs.points = p;
+    return true;
+}
+
+/* Unpack a sub-option rule ("name" -> value); false when it is not one. */
+static bool ni_subopt_parts(Expr* sub, Expr** k, Expr** v) {
+    if (!sub || sub->type != EXPR_FUNCTION) return false;
+    Expr* h = sub->data.function.head;
+    if (h->type != EXPR_SYMBOL) return false;
+    if ((h->data.symbol.name != SYM_Rule && h->data.symbol.name != SYM_RuleDelayed)
+        || sub->data.function.arg_count != 2) return false;
+    *k = sub->data.function.args[0];
+    *v = sub->data.function.args[1];
+    return true;
+}
+
+static void ni_warn_subopt_unknown(Expr* sub, const char* mname) {
+    char* s = expr_to_string(sub);
+    ni_warn("optx", "Unknown option %s for the method \"%s\"; returning unevaluated.",
+            s ? s : "?", mname);
+    free(s);
+}
+
+/* The sub-options of a panel rule named on its own or nested in a strategy:
+ * "Points" (and "SymbolicProcessing", accepted and ignored). */
+static bool ni_apply_rule_subopts(Expr* const* subs, size_t n, NiOpts* o, const char* mname) {
+    for (size_t i = 0; i < n; i++) {
+        Expr *k, *v;
+        if (!ni_subopt_parts(subs[i], &k, &v) || k->type != EXPR_STRING) {
+            ni_warn_subopt_unknown(subs[i], mname);
+            return false;
+        }
+        const char* key = k->data.string;
+        if (!strcmp(key, "Points")) {
+            if (!ni_apply_rule_points(v, o, mname)) return false;
+        } else if (!strcmp(key, "SymbolicProcessing")) {
+            /* accepted: no symbolic preprocessing is done for these rules */
+        } else {
+            ni_warn_subopt_unknown(subs[i], mname);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The sub-options of "GlobalAdaptive" / "LocalAdaptive". */
+static bool ni_apply_strategy_subopts(Expr* const* subs, size_t n, NiOpts* o,
+                                      const char* mname) {
+    bool global = o->rs.strategy == NI_STRAT_GLOBAL;
+    for (size_t i = 0; i < n; i++) {
+        Expr *k, *v;
+        if (!ni_subopt_parts(subs[i], &k, &v)) {
+            ni_warn_subopt_unknown(subs[i], mname);
+            return false;
+        }
+        if (k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_Method) {
+            if (!ni_apply_nested_rule(v, o, mname)) return false;
+            continue;
+        }
+        if (k->type != EXPR_STRING) { ni_warn_subopt_unknown(subs[i], mname); return false; }
+        const char* key = k->data.string;
+        int iv;
+        if (!strcmp(key, "SingularityHandler")) {
+            const char* hs = v->type == EXPR_STRING ? v->data.string
+                           : v->type == EXPR_SYMBOL ? v->data.symbol.name : NULL;
+            if (v->type == EXPR_SYMBOL && hs == SYM_Automatic) o->rs.handler = NI_SH_AUTO;
+            else if (v->type == EXPR_SYMBOL && hs == SYM_None) o->rs.handler = NI_SH_NONE;
+            else if (v->type == EXPR_STRING && !strcmp(hs, "IMT")) o->rs.handler = NI_SH_IMT;
+            else if (v->type == EXPR_STRING && !strcmp(hs, "DoubleExponential")) o->rs.handler = NI_SH_DE;
+            else if (v->type == EXPR_STRING && !strcmp(hs, "SidiSin")) o->rs.handler = NI_SH_SIDISIN;
+            else {
+                ni_warn("badopt", "the \"SingularityHandler\" of the method \"%s\" must be "
+                        "Automatic, None, \"IMT\", \"DoubleExponential\" or \"SidiSin\"", mname);
+                return false;
+            }
+        } else if (!strcmp(key, "SingularityDepth")) {
+            if (!ni_subopt_int(v, 0, 1000000, true, true, &iv)) {
+                ni_warn("badopt", "the \"SingularityDepth\" of the method \"%s\" must be "
+                        "Automatic, Infinity or a non-negative integer", mname);
+                return false;
+            }
+            o->rs.sing_depth = iv;
+        } else if (!strcmp(key, "MaxErrorIncreases") && global) {
+            if (!ni_subopt_int(v, 0, INT_MAX - 1, true, true, &iv)) {
+                ni_warn("badopt", "the \"MaxErrorIncreases\" of the method \"%s\" must be "
+                        "Automatic, Infinity or a non-negative integer", mname);
+                return false;
+            }
+            o->rs.max_err_incr = iv;
+        } else if (!strcmp(key, "Partitioning")) {
+            if (!ni_subopt_int(v, 2, 64, true, false, &iv)) {
+                ni_warn("badopt", "the \"Partitioning\" of the method \"%s\" must be "
+                        "Automatic or an integer from 2 to 64", mname);
+                return false;
+            }
+            o->rs.partitioning = iv;
+        } else if (!strcmp(key, "SymbolicProcessing")) {
+            /* accepted and ignored */
+        } else {
+            ni_warn_subopt_unknown(subs[i], mname);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool ni_apply_method_subopt(Expr* sub, NiOpts* o, const Expr* spec);
+static void ni_warn_method_value(const Expr* rhs);
+
+/* The sub-options of Method -> {"name", subopts...} (`spec` the whole Method
+ * value), for the method already resolved into o->method.  One policy for
+ * every method, all leaving the call unevaluated: an entry that is not a
+ * rule makes the Method value malformed (NIntegrate::method); an unknown
+ * sub-option is NIntegrate::optx; a bad value NIntegrate::badopt.  The
+ * strategies, the rules and the oscillatory methods of nint_rules.c check
+ * their own sub-options; the other methods check theirs against
+ * NI_METHOD_SUBOPTS (ni_apply_method_subopt). */
+static bool ni_apply_method_subopts(Expr* const* subs, size_t n, NiOpts* o,
+                                    const Expr* spec) {
+    const char* mname = o->method_name ? o->method_name : "Automatic";
+    for (size_t i = 0; i < n; i++) {
+        Expr* sh = subs[i]->type == EXPR_FUNCTION ? subs[i]->data.function.head : NULL;
+        if (!sh || sh->type != EXPR_SYMBOL
+            || (sh->data.symbol.name != SYM_Rule && sh->data.symbol.name != SYM_RuleDelayed)
+            || subs[i]->data.function.arg_count != 2) {
+            ni_warn_method_value(spec);
+            return false;
+        }
+    }
+    switch (o->method) {
+    case NI_GK:
+        if (o->method_name && !strcmp(o->method_name, "GaussKronrodRule"))
+            return ni_apply_rule_subopts(subs, n, o, mname);
+        return ni_apply_strategy_subopts(subs, n, o, mname);
+    case NI_LOCALADAPT:
+        return ni_apply_strategy_subopts(subs, n, o, mname);
+    case NI_LK:
+    case NI_CC:
+        return ni_apply_rule_subopts(subs, n, o, mname);
+    case NI_DEOSC:
+    case NI_EXTRAPOSC:
+        for (size_t i = 0; i < n; i++) {
+            Expr *k, *v;
+            if (ni_subopt_parts(subs[i], &k, &v) && k->type == EXPR_STRING
+                && !strcmp(k->data.string, "SymbolicProcessing"))
+                continue;
+            ni_warn_subopt_unknown(subs[i], mname);
+            return false;
+        }
+        return true;
+    default:
+        for (size_t i = 0; i < n; i++)
+            if (!ni_apply_method_subopt(subs[i], o, spec)) return false;
+        return true;
+    }
+}
 static bool ni_parse_working_precision(Expr* val, bool* mpfr, long* bits) {
     if (val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_MachinePrecision) {
         *mpfr = false; *bits = 0; return true;
@@ -314,26 +551,26 @@ static bool ni_apply_option_value(const char* name, Expr* rhs, NiOpts* o) {
         Expr* mn = is_list ? m->data.function.args[0] : m;
         if (mn->type == EXPR_STRING && !strcmp(mn->data.string, "Trapezoidal"))
             o->romberg = false;
-        if (is_list) {
-            for (size_t i = 1; i < m->data.function.arg_count; i++)
-                if (!ni_apply_method_subopt(m->data.function.args[i], o, rhs))
-                    return false;
-            m = m->data.function.args[0];
-        }
+        /* the name first, then its sub-options, which depend on it */
+        Expr* const* subs = is_list ? m->data.function.args + 1 : NULL;
+        size_t nsubs = is_list ? m->data.function.arg_count - 1 : 0;
+        if (is_list) m = m->data.function.args[0];
         if (m->type == EXPR_STRING) {
             o->method_name = m->data.string;
-            o->method = ni_method_from_string(m->data.string);
-            return true;
+            o->method = ni_method_from_string(m->data.string, o);
+        } else if (m->type == EXPR_SYMBOL) {
+            if (m->data.symbol.name == SYM_Automatic) { o->method = NI_AUTO; o->method_name = NULL; }
+            else {
+                o->method_name = m->data.symbol.name;
+                o->method = ni_method_from_string(m->data.symbol.name, o);
+            }
+        } else {
+            /* a number, an expression, an empty list: not a method */
+            ni_warn_method_value(rhs);
+            return false;
         }
-        if (m->type == EXPR_SYMBOL) {
-            if (m->data.symbol.name == SYM_Automatic) { o->method = NI_AUTO; o->method_name = NULL; return true; }
-            o->method_name = m->data.symbol.name;
-            o->method = ni_method_from_string(m->data.symbol.name);
-            return true;
-        }
-        /* a number, an expression, an empty list: not a method */
-        ni_warn_method_value(rhs);
-        return false;
+        if (o->method == NI_UNIMPL) return true;   /* reported by the caller */
+        return ni_apply_method_subopts(subs, nsubs, o, rhs);
     }
     if (name == SYM_WorkingPrecision) {
         if (!ni_parse_working_precision(rhs, &o->prec_mpfr, &o->bits)) {
@@ -549,6 +786,9 @@ void ni_opts_init(NiOpts* o, NiContext* cx) {
     o->max_recursion = -1; o->min_recursion = 0; o->max_points = -1;
     o->exclusions = NULL;
     o->rule_type = 0; o->romberg = true; o->nc_points = 3;
+    o->rs.rule = NI_RULE_GK; o->rs.points = -1;
+    o->rs.strategy = NI_STRAT_GLOBAL; o->rs.handler = NI_SH_AUTO;
+    o->rs.sing_depth = -1; o->rs.max_err_incr = -1; o->rs.partitioning = -1;
     o->spec_nodes = NULL; o->spec_nnodes = 0;
     o->pre_body = NULL; o->exact_body = NULL;
     o->cx = cx;

@@ -413,12 +413,17 @@ static void test_slwcon_and_eincr(void) {
     assert_tag("NIntegrate[1/x, {x, 0, 1}]", "eincr", "NumericQ[r]");
     /* a slowly-decaying half-line tail */
     assert_tag("NIntegrate[1/x^1.01, {x, 1, Infinity}]", "slwcon", "NumericQ[r]");
-    assert_tag("NIntegrate[1/x, {x, 0, 1}, Method -> \"GlobalAdaptive\"]", "eincr",
+    /* the "GlobalAdaptive" strategy (nint_rules.c) stops at its depth
+     * budget: ncvb; past its "MaxErrorIncreases": its own eincr */
+    assert_tag("NIntegrate[1/x, {x, 0, 1}, Method -> \"GlobalAdaptive\"]", "ncvb",
                "NumericQ[r]");
+    assert_tag("NIntegrate[Sin[10^5 x^2], {x, 0, 1}, Method -> \"GlobalAdaptive\"]", "eincr",
+               "NumericQ[r]");
+    assert_tag("NIntegrate[x^(-0.9), {x, 0, 1}, Method -> \"GlobalAdaptive\", MaxPoints -> 50]",
+               "maxp", "NumericQ[r]");
     /* an under-resolved oscillation sheds error at most bisections and stops
      * at the subdivision cap: ncvb, not eincr */
-    assert_tag("NIntegrate[Sin[10^5 x^2], {x, 0, 1}, Method -> \"GlobalAdaptive\"]", "ncvb",
-               "NumericQ[r]");
+    assert_tag("NIntegrate[Sin[10^5 x^2], {x, 0, 1}]", "ncvb", "NumericQ[r]");
     /* an accurate run is silent, a 2-D shortfall without a cap is accgl */
     assert_silent("NIntegrate[Sin[x]^2, {x, 0, Pi}]");
 }
@@ -462,11 +467,16 @@ static void test_precision_labels(void) {
     ASSERT_LABEL("NIntegrate[Log[x]/Sqrt[x], {x, 0, 1}, WorkingPrecision -> 30]", "-4", 30);
     ASSERT_LABEL("NIntegrate[x/(Exp[x] + 1), {x, 0, Infinity}, WorkingPrecision -> 30]",
                  "Pi^2/12", 30);
-    /* a run that stops short is labelled with the digits its error estimate
-     * leaves, not the WorkingPrecision */
-    ASSERT_TRUE("Module[{r = Quiet[NIntegrate[Exp[x], {x, 0, 1}, WorkingPrecision -> 30, "
-                "MaxRecursion -> 0, Method -> \"GlobalAdaptive\"]]}, "
-                "Precision[r] < 30 || Abs[r - (E - 1)] < 10^-27]");
+    /* a run that stops short keeps its label and is warned; the value is not
+     * rounded to the (pessimistic) estimate: x^20 by the exact 15-point
+     * Kronrod rule with MaxRecursion -> 0 */
+    ASSERT_TRUE("Module[{r = Quiet[NIntegrate[x^20, {x, 0, 2}, Method -> {\"GaussKronrodRule\", "
+                "\"Points\" -> 7}, MaxRecursion -> 0, WorkingPrecision -> 40]]}, "
+                "Precision[r] >= 39 && Abs[r - 2^21/21] < 10^-36 2^21/21]");
+    /* a run on machine-number samples carries their precision */
+    ASSERT_TRUE("Module[{h, r}, h[x_?NumericQ] := N[Exp[x]]; "
+                "r = Quiet[NIntegrate[h[x], {x, 0, 1}, WorkingPrecision -> 25]]; "
+                "Precision[r] < 17 && Abs[r - (E - 1)] < 10^-14]");
     /* machine results still print as machine numbers */
     ASSERT_EQ_STR("Precision[NIntegrate[Sin[x]/x, {x, 0, Infinity}]]", "MachinePrecision");
     ASSERT_EQ_STR("Precision[Quiet[NIntegrate[1/x, {x, 0, 1}]]]", "MachinePrecision");

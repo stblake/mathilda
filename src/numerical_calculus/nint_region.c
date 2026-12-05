@@ -54,6 +54,10 @@
 
 #include "nint_internal.h"
 #include "print.h"
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 /* Most pieces one region may lower to (a polygon of m vertices gives m-2). */
 #define NR_MAX_PIECES      4096

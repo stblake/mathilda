@@ -87,16 +87,6 @@ Expr* ni_round_result(Expr* out, long bits) {
     return nout;
 }
 
-/* `out` (consumed) labelled with `acc_bits` of precision -- the bits its
- * relative error estimate leaves -- when that is below target_bits; at least
- * NI_LABEL_MIN_BITS, so a run that met nothing still prints a leading digit. */
-#define NI_LABEL_MIN_BITS 4
-Expr* ni_label_precision(Expr* out, double acc_bits, long target_bits) {
-    if (!(acc_bits < (double)target_bits)) return out;
-    long nb = acc_bits > NI_LABEL_MIN_BITS ? (long)floor(acc_bits) : NI_LABEL_MIN_BITS;
-    return ni_round_result(out, nb);
-}
-
 /* Build a result from a guarded-precision (re,im) pair: round to target_bits,
  * chop a noise-level imaginary part, return real or Complex. */
 Expr* ni_mpfr_build(const mpfr_t re, const mpfr_t im, long target_bits) {
@@ -301,20 +291,17 @@ Expr* ni_mpfr_result(mpfr_t re, mpfr_t im, double sign, bool conv,
     Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
               ? ni_mpfr_build(re, im, o->target_bits) : NULL;
     if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
-    /* A run that stopped short of its goal is labelled with the digits its
-     * error estimate leaves, never the WorkingPrecision it did not reach.  A
-     * converged run met a PrecisionGoal of WorkingPrecision - 2 under
-     * Automatic (NI_MPFR_GOAL_MARGIN), or the goal the user set, and keeps the
-     * requested precision: the estimates of a converged rule are no guide to
-     * its digits (a tanh-sinh level difference bounds the PREVIOUS level's
-     * error -- 1/Sqrt[x] at WorkingPrecision 20 is exact with an estimate
-     * that would leave 10 digits).  A result within its own error of 0 has no
-     * relative precision to state.  The machine-equivalent re-run of a machine
-     * pass keeps its 53 bits, as machine results print; a run on
-     * machine-precision samples is capped by ni_finish_precision. */
-    if (out && !conv && in_range && abserr > 0.0 && abserr < rmag
-        && !o->cx->escalated && !ni_samples_short(o))
-        out = ni_label_precision(out, log2(rmag) - log2(abserr), o->target_bits);
+    /* The label: a converged run met a PrecisionGoal of WorkingPrecision - 2
+     * under Automatic (NI_MPFR_GOAL_MARGIN), or the goal the user set, and
+     * keeps the requested precision.  A run that stopped short keeps it too,
+     * with its message (which states the error estimate): the estimates of
+     * these rules are no guide to the digits a result has -- a tanh-sinh
+     * level difference bounds the PREVIOUS level's error, and a Kronrod/Gauss
+     * difference the Gauss rule's (x^20 by the exact 15-point Kronrod rule
+     * with MaxRecursion -> 0 carries an estimate of 4 digits) -- so rounding
+     * the result to them destroyed correct digits.  A run on
+     * machine-precision samples is capped at their precision
+     * (ni_finish_precision), which is a bound, not an estimate. */
     return out;
 }
 #endif

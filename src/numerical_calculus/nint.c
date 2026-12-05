@@ -47,6 +47,18 @@ static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
 
     if (ka == NI_B_BAD || kb == NI_B_BAD) return NULL;
 
+    /* The named oscillatory methods (nint_rules.c); where they do not apply
+     * or do not converge, the Automatic rules. */
+    if (o->method == NI_DEOSC || o->method == NI_EXTRAPOSC) {
+        bool handled = false;
+        Expr* r = ni_rules_dispatch_1d(body, var, &lo, &hi, o, &handled);
+        if (handled) return r;
+        NiOpts oa = *o;
+        oa.method = NI_AUTO;
+        oa.method_name = NULL;
+        return ni_dispatch_1d_impl(body, var, amin, amax, &oa);
+    }
+
     bool lo_fin = (ka == NI_B_FIN || ka == NI_B_CPLX);
     bool hi_fin = (kb == NI_B_FIN || kb == NI_B_CPLX);
 
@@ -57,6 +69,14 @@ static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
         /* at least one complex endpoint: straight-line contour segment */
         double _Complex nodes[2] = { lo.z, hi.z };
         return ni_run_contour(body, var, nodes, 2, o);
+    }
+
+    /* A named rule or strategy on an infinite real range: mapped onto a
+     * finite one (nint_rules.c). */
+    if (ni_rules_engaged(o)) {
+        bool handled = false;
+        Expr* r = ni_rules_dispatch_1d(body, var, &lo, &hi, o, &handled);
+        if (handled) return r;
     }
 
     /* Complex infinite ray from a finite endpoint. */
@@ -621,21 +641,28 @@ void nintegrate_init(void) {
     symtab_set_docstring("NIntegrate",
         "NIntegrate[f, {x, a, b}] numerically integrates f over a..b. Bounds may "
         "be real, complex (a straight-line/contour) or infinite. Options: Method "
-        "(\"GlobalAdaptive\", \"DoubleExponential\", \"Trapezoidal\" (plain "
-        "doubling, for periodic integrands), \"TrapezoidalRule\", "
-        "\"RiemannRule\", \"NewtonCotesRule\", \"LevinRule\", "
+        "(\"GlobalAdaptive\", \"LocalAdaptive\", \"GaussKronrodRule\", "
+        "\"LobattoKronrodRule\", \"ClenshawCurtisRule\", \"DoubleExponential\", "
+        "\"DoubleExponentialOscillatory\", \"ExtrapolatingOscillatory\", "
+        "\"Trapezoidal\" (plain doubling, for periodic integrands), "
+        "\"TrapezoidalRule\", \"RiemannRule\", \"NewtonCotesRule\", \"LevinRule\", "
         "\"OscillatorySingularity\", \"MonteCarlo\", \"QuasiMonteCarlo\", "
         "\"AdaptiveMonteCarlo\", \"AdaptiveQuasiMonteCarlo\", \"MultiPeriodic\", "
         "\"DuffyCoordinates\", \"MultidimensionalRule\", \"CartesianRule\", "
         "\"PrincipalValue\", ...), "
-        "WorkingPrecision, PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, "
-        "MaxPoints, Exclusions (None | Automatic | points), Compiled (False: "
-        "interpreter samples only), EvaluationMonitor (evaluated at every sample "
-        "with the variables bound). An unknown option gives NIntegrate::optx, a "
-        "non-numeric limit NIntegrate::nlim, and the call stays unevaluated; a "
-        "run that misses its goal says why (ncvb, maxp, eincr, slwcon, accgl). "
-        "Fixed rules take Method sub-options \"Type\" "
-        "(\"Left\"/\"Right\"/\"Midpoint\"), \"RombergQuadrature\" and \"Points\". "
+        "WorkingPrecision (also on complex contours, rays and principal values), "
+        "PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, "
+        "Exclusions (None | Automatic | points), Compiled (False: interpreter "
+        "samples only), EvaluationMonitor (evaluated at every sample with the "
+        "variables bound). An unknown option or sub-option gives NIntegrate::optx, "
+        "a bad value badopt, a malformed Method method, a non-numeric limit nlim, "
+        "and the call stays unevaluated; a run that misses its goal says why "
+        "(ncvb, maxp, eincr, slwcon, accgl). Fixed rules take Method sub-options "
+        "\"Type\" (\"Left\"/\"Right\"/\"Midpoint\"), \"RombergQuadrature\" and \"Points\"; "
+        "the Gauss-Kronrod, Lobatto-Kronrod and Clenshaw-Curtis rules \"Points\"; "
+        "the strategies Method -> rule, \"SingularityHandler\" (Automatic, None, "
+        "\"IMT\", \"DoubleExponential\", \"SidiSin\"), \"SingularityDepth\", "
+        "\"MaxErrorIncreases\" and \"Partitioning\". "
         "A machine-precision integrand that leaves the double range is "
         "re-integrated at machine-equivalent arbitrary precision. "
         "NIntegrate[f, {x, y, ...} \\[Element] reg] integrates over a region "
