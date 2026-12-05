@@ -1261,11 +1261,62 @@ Out[3]= 3.67608
 
 ## NIntegrate
 
+### Regions: `NIntegrate[f, {x, y, …} ∈ reg]`
+
+`NIntegrate[f, {x, y, ...} ∈ reg]` (also `Element[{x, y}, reg]`, and `x ∈ reg` for a
+one-dimensional region) integrates over a region; `NIntegrate[1, {x, y} ∈ reg]` is
+the region's measure (area, volume, arc length or surface area), and agrees with
+`RegionMeasure[reg]`. The region is lowered once, at setup, into a few ordinary
+iterated integrals over boxes (`src/numerical_calculus/nint_region.c`):
+
+  ∫_reg f dμ = Σ_i c_i ∫_box_i f(φ_i(t)) J_i(t) dt,
+
+with φ_i a map onto (part of) the region, J_i its measure density (|det Dφ|, or the
+Gram factor `Sqrt[Det[Transpose[Dφ].Dφ]]` for a curve or surface) and c_i an exact
+multiplier (−1 for a polygon hole). Each piece is an ordinary `NIntegrate` call with
+the user's options, so `WorkingPrecision`, `PrecisionGoal`, `Method` and the goal
+warnings apply unchanged, and nothing symbolic happens at sample time. The integration
+variables (and the parameters of a `ParametricRegion` / `ImplicitRegion`) are
+localised while the region is evaluated and lowered, so a global `x = 5` does not
+leak into it.
+
+| region | lowering |
+|---|---|
+| `Rectangle[]`, `Rectangle[{a, b}]`, `Rectangle[p, q]`; `Cuboid[]`, `Cuboid[p]`, `Cuboid[p, q]` (any dimension); `Interval[{a, b}, ...]` (1-D, infinite ends allowed) | the box itself; a zero-width box is `NIntegrate::regdeg` |
+| `Disk[c, r]`, `Disk[c, {a, b}]` (ellipse), sectors `Disk[c, r, {θ1, θ2}]`; `Annulus[c, {r1, r2}(, {θ1, θ2})]` | polar coordinates `x = c + a ρ Cos θ`, measure `a b ρ`: the boundary is a coordinate line, so a smooth integrand stays smooth and a centre singularity (`1/Sqrt[x^2 + y^2]`) is removed. Sector angles follow `RegionMeasure` (reversed angles name the same sector, a span past 2π covers it once; the parametric angle for an ellipse) |
+| `Ball[c, r]` in any dimension (1-D: an interval, 2-D: polar), `Ellipsoid[c, {r1, ...}]` | hyperspherical coordinates (in 3-D `z = ρ cos φ`), measure `ρ^(n-1) Π sin^(n-1-k) φ_k` times the semi-axes |
+| `Triangle[]`, `Triangle[{p1, p2, p3}]`, `Simplex[{p0, ..., pk}]`, `Simplex[n]`, `Tetrahedron[{p1, ..., p4}]` | the affine map of the unit simplex, collapsed onto the unit cube by the Stroud conical product (`u_1 = t_1`, `u_j = t_j Π_{i<j} (1 - t_i)`, Jacobian `Π (1 - t_i)^(k-i)`): a polynomial stays a polynomial. A simplex of lower dimension than the space (a triangle in 3-D, a segment) is a surface/curve with the Gram factor |
+| `Polygon[pts]` (convex or simple non-convex, either orientation), `Polygon[{pts1, pts2, ...}]`, `Polygon[outer -> {holes}]`, a planar polygon in 3-D | ear-clipping triangulation, one simplex piece per triangle; holes subtract (c = −1). A self-intersecting polygon is `NIntegrate::reg` |
+| `Parallelogram[p, {v1, v2}]`, `Parallelepiped[p, {v1, ..., vk}]` | the affine image of the unit cube |
+| `Hexahedron[{p1, ..., p8}]`, `Prism[{p1, ..., p6}]`, `Pyramid[{p1, ..., p5}]` | the trilinear (isoparametric) map of the unit cube, with the prism's and pyramid's vertices collapsed: exact for planar faces; measure `|det J|` |
+| `ParametricRegion[{f1, ..., fn}, {{u, a, b}, ...}]` (bounds may depend on earlier parameters) | its own parametrisation with `|Det[D f]|` (full dimension) or `Sqrt[Det[Transpose[D f].D f]]` (a curve or surface), differentiated once |
+| `ImplicitRegion[cond, {x, ...}]` (variables may carry ranges `{x, a, b}`), `RegionUnion`, `RegionIntersection`, `RegionDifference` | `Reduce[cond, vars, Reals]` (internal probe, 20 s budget, cached) gives a cylindrical decomposition; each cell is a dependent-bound iterated integral (`1 <= x^2 + y^2 <= 4` becomes three cells). A union of members whose bounding boxes are pairwise disjoint is the sum of the members' own pieces. When `Reduce` gives no cells (a transcendental condition), `f Boole[cond]` is integrated over a known bounding box (the ranges of `ImplicitRegion`'s variables, or the members' boxes); with no box known: `NIntegrate::regbd`. An equation (`x^2 + y^2 == 1`) is a curve: `NIntegrate::reg` |
+| `Circle[c, r(, {θ1, θ2})]`, `Circle[c, {a, b}]`; `Line[{p1, ...}]`, `Line[{{...}, {...}}]`; `Sphere[c, r]` (any dimension ≥ 2) | arc length (`r dθ`, or `Sqrt[a^2 Sin^2 + b^2 Cos^2]` on an ellipse), per segment, surface measure `r^(n-1) Π sin^(n-1-k) φ_k` |
+| `RegionBoundary[reg]` of a full `Disk`/ellipse, a circular sector (arc and two radii), `Annulus`, `Ball`, `Rectangle`, `Cuboid` (six faces), `Triangle`, `Polygon` (with holes), `Parallelogram`, a 3-D `Simplex`/`Tetrahedron` (four faces) | the boundary as the curves or surfaces above |
+
+The region spec may sit among ordinary iterators (`NIntegrate[f, {x, y} ∈ Disk[], {z, 0, x^2}]`;
+an iterator after the region may depend on its variables). One region spec per call.
+
+Messages (the call stays unevaluated):
+
+| message | when |
+|---|---|
+| `NIntegrate::reg` | an unknown or malformed region (`MeshRegion`, `Tetrahedron[]`, a non-numeric or negative radius), a self-intersecting polygon, an implicit equation, repeated variables, two region specs |
+| `NIntegrate::regdim` | the region's space has a different dimension from the number of variables (`{x, y, z} ∈ Disk[]`) |
+| `NIntegrate::regdeg` | a degenerate region (`Rectangle[{0, 0}, {0, 1}]`, collinear triangle vertices, a flat hexahedron) |
+| `NIntegrate::regbd` | an implicit region that `Reduce` cannot decompose, with no bounding box |
+| `NIntegrate::regi` | a piece integral stayed unevaluated without its own message (`NIntegrate[1, {x, y} ∈ ImplicitRegion[x > y, {x, y}]]` diverges) |
+
+`NIntegrate[Exp[-x^2 - y^2], {x, y} ∈ Disk[]]` is `π(1 - 1/e)` to 16 digits in 0.3 ms;
+`NIntegrate[1, {x, y} ∈ ImplicitRegion[1 <= x^2 + y^2 <= 4, {x, y}]]` is `3π` in 19 ms
+(the `Reduce` call); `NIntegrate[Exp[-x^2 - y^2 - z^2], {x, y, z} ∈ Ball[], WorkingPrecision -> 30]`
+has 30 correct digits.
+
 **Wave 6.** A `WorkingPrecision` below machine precision (`WorkingPrecision -> 10`)
 computes at machine precision and returns the result at the requested precision:
 `Precision[NIntegrate[Exp[x], {x, 0, 1}, WorkingPrecision -> 10]]` is `10.`.
 
-**Audit wave 4.** A Boole/UnitStep integrand in one dimension is integrated as the piecewise function it is, with its jump locations as Exclusions (`NIntegrate[Boole[x < 1/3], {x, 0, 1}]` is 1/3 to machine precision); in several dimensions with a bound depending on another variable it takes the iterated piecewise rules (Monte Carlo needs a constant box).
+**Audit wave 4.** A Boole/UnitStep integrand in one dimension is integrated as the piecewise function it is, with its jump locations as Exclusions (`NIntegrate[Boole[x < 1/3], {x, 0, 1}]` is 1/3 to machine precision); in several dimensions it takes the nested rule with its jumps as breakpoints (see the table below).
 
 
 **Bessel and multi-frequency integrands on a half line (machine precision)**:
@@ -1303,8 +1354,8 @@ that rectangle — the integral is taken element by element with the degree-6
 triangle rule on the (isoparametric) elements, the integrand evaluated at all
 quadrature points in one batch: exact for the quadratic function itself. The
 adaptive cubature otherwise spends its budget on the kinks between elements
-(6.8 s and `::accgl` against 0.16 s on a 30 000-element mesh). `{x, y} ∈ reg` is
-accepted only in that case; another region specification stays unevaluated.
+(6.8 s and `::accgl` against 0.16 s on a 30 000-element mesh). Any other
+region specification takes the region path below.
 A one-dimensional `NIntegrate[f, {t, a, b}]` of such functions applied along a
 path (`s[1, y]`, `s[r Cos[p], r Sin[p]]`) is cut at the path's element crossings
 and integrated piece by piece with Gauss–Legendre (see
@@ -1345,8 +1396,12 @@ A held `D[...]` has no value at a number, so its evaluated form is used.
 | multidimensional, constant rectangular box (2 ≤ d ≤ 5) | adaptive Genz-Malik cubature (degree-7 / degree-5 error); at machine precision with the Automatic `PrecisionGoal` it is asked for two digits beyond the goal once its refinement goes deep (a region narrower than `2^-12` of the box on some axis): at a singularity its error estimate tracks the true error closely, while on a smooth integrand it is far above it and the result overshoots the goal anyway, at unchanged cost |
 | machine precision, d ≤ 3, integrable point singularity at a box vertex whose formula cancels there (a lattice Green's function `(1 - c)/((1 - c)^2 + s^2)`, `c = (Cos[k1] + Cos[k2])/2`, where `1 - c` is exactly 0 in doubles within `1e-8` of the corner) | vertex guard: a sample within the vertex's zone (relative, every coordinate) is re-evaluated at 128-bit MPFR when that vertex cancels — probed once per vertex (when a sample first comes within `2^-8`) at depth `2^-26` on the diagonal by comparing the double and the MPFR sample, so a smooth corner costs two samples. The zone is sized to the goal: it is where the double sample's relative error exceeds a tolerance τ, found by probing depths `2^-4 .. 2^-17` along two directions, never smaller than `2^-17`. τ is `10^4` × the tolerance for the cubature (whose regions average a sample's error; at the default goal this is the old fixed `2^-17` zone) and 10 × the goal for the iterated rule (every inner integral is asked for the goal, so its samples need it pointwise): ~`10^-3` at `PrecisionGoal -> 12` |
 | machine precision, cubature not converged | with d ≤ 3 the cubature stops early when it cannot finish: at each doubling of its samples once deep (past 20000), the error's reduction exponent over the last two doublings is extrapolated to the tolerance, and a forecast beyond the budget ends the run (at a vertex singularity the Genz-Malik error falls only ×8 per doubling in 2-D, ×4 in 3-D, so a 12-digit goal would have burnt its 10^6 samples and been thrown away). Then the box is split at the point the refinement piled up on (snapped to the coarsest dyadic point of each range near it — within `1e-4`, four widths of the smallest region, or `2^-(L+8)` for a point of level `L`, since a run stopped early piles up farther from the point; the `0` of `[-Pi, Pi]`), so a singular point on a face becomes a vertex of every piece; each piece takes the cubature with the vertex guard (and the forecast), then the iterated rule. A point already at a vertex goes straight to the iterated rule. The iterated rule (2-D and 3-D) is nested QUADPACK QAGS — QK21 panels, bisection of the worst interval, Wynn's epsilon algorithm on the totals each time the large intervals are bisected down to the small-interval width (a faithful `dqagse`/`dqelg` port, as scipy's `dblquad`/`tplquad` use) — every level in C on the compiled sampler and asked for a tenth of the goal. An inner integral QAGS misses is retried by the plain adaptive Gauss–Kronrod rule (QAGS reads bisections that change nothing as roundoff and stops, which is also what an interior peak narrower than its nodes looks like: the ridge `s = 0` leaving the singular point into the box); one that still misses counts against the result by its excess error times the outer volume it stands for, and a miss beyond the goal ends the iterated rule at once. When the retry does not converge after a run the forecast stopped, the unhurried path (the cubature to its budget, then the retry) runs too and the better result is kept. Its bisection stops at the extrapolated level instead of going onto the singular point, which keeps the guard's MPFR samples few. A retry is kept when it converged or has the smaller error. Lattice return probabilities (SIAM problem 6 and relatives) at `PrecisionGoal -> 12`: 13–15 digits, the 2-D corner integrals in ~30–80 ms (3.4 s and 12 digits at the edge before), the face-split one in ~0.2 s (1.6 s), Watson's 3-D integral in ~1.7 s, converged (10 digits and `NIntegrate::accgl` before); at the default goal the face-split one gives 13 digits in 50 ms (10 digits and `NIntegrate::accgl`, 0.26 s) |
-| multidimensional, variable-dependent / infinite bounds | iterated 1D quadrature; at `WorkingPrecision` the outer rule's machine-precision geometry samples (oscillation and feature probes, lobe zeros) evaluate the inner integral at machine precision, its precision options dropped (each used to be a whole inner integral at the working precision: 27% of a 2-D lattice Green's function at `WorkingPrecision -> 30`) |
-| region (`Boole`/`UnitStep`) or dimension ≥ 6 | (quasi-)Monte-Carlo |
+| multidimensional, machine precision, variable-dependent bounds (and infinite constant boxes up to 3-D) | the nested rule in C (`nint_nest.c`): the integrand compiled once as a d-variable program, every bound once as a program in the outer variables, QUADPACK QAGS at every level (each asked for a tenth of the goal). A half line is mapped by `c + t/(1-t)` (the whole line split at 0); a finite panel of an outer level by `3u^2 - 2u^3`, which makes the square-root ends of a curved bound or a region smooth; an inner level's absolute floor is the goal times its largest Jacobian-weighted integral. The triangle `x y` takes 26 µs (scipy `dblquad` 196 µs), the tetrahedron 0.64 ms (scipy `tplquad` 4.1 ms; 867 ms before), `1/(1 + r^2)^2` on ℝ³ 0.8 s and 14 digits (a timeout before). A half-line integral that does not settle (`NIntegrate[1, {x, -Infinity, Infinity}, {y, -Infinity, x}]`) warns `NIntegrate::ncvb` (the integral may be divergent). It declines (to the iterated path below) when a bound depends on a later variable, at `WorkingPrecision`, with `Exclusions`, or past its sample budget (4×10^7, `MaxPoints`) |
+| multidimensional, constant box, integrand a product of factors in disjoint variable sets (`Exp[-(x1^2 + ... + x10^2)]`, `1/((1 + x^2)(1 + y^2))`, `Exp[x + y]`; a power `c^(t1 + ... + tn)` is split) | the product of the lower-dimensional integrals, each a `NIntegrate` of its own with the call's options: `Exp[-Total[x^2]]` on ℝ^10 is `π^5` to 15 digits (unevaluated before), and `WorkingPrecision` boxes of this kind take the 1-D MPFR rules (`Exp[-x - y - z]` at 30 digits: 1.7 ms, 3.6 s before) |
+| multidimensional, `Boole`/`UnitStep` region (any condition) | the nested rule with the jumps as breakpoints: each boundary `l == r` is placed on its innermost variable; a polynomial boundary (degree ≤ 8) has its coefficients compiled and its real roots found exactly at every outer node, any other is scanned for sign changes; a polynomial boundary is projected one level out (its discriminant, its values on the range ends, its leading coefficient, its resultants with the level's other boundaries), so every level integrates smooth pieces. `Boole[x^2 + y^2 <= 1]` on the square is `π` to 16 digits in 1 ms (2 digits, no message, before), the 4-D ball `π^2/2` to 16 digits. Up to 4 dimensions over a constant box (any dimension with dependent bounds); above, randomised QMC with its honest error and a warning when it misses the goal. At `WorkingPrecision` a constant-box region is computed at machine precision with `NIntegrate::precw` |
+| multidimensional, constant box, 6 ≤ d ≤ 15 | the cubature with each region's error scaled by the decay of its embedded rules (`|R7 - R5| / |R5 - R3|`, at least `1e-2`; the plain estimate is that of the degree-5 rule), asked for a digit beyond the goal, 2×10^6 samples; randomised QMC (16 digitally shifted Sobol' replicas, error three standard errors) when the cubature does not finish, the smaller error winning. `(a + ... + g)^2` in 6-D is `9.5` (9.46 before). Above 15 dimensions, randomised QMC alone |
+| multidimensional, variable-dependent / infinite bounds (what the nested rule declines) | iterated 1D quadrature; at `WorkingPrecision` the outer rule's machine-precision geometry samples (oscillation and feature probes, lobe zeros) evaluate the inner integral at machine precision, its precision options dropped (each used to be a whole inner integral at the working precision: 27% of a 2-D lattice Green's function at `WorkingPrecision -> 30`) |
+| 2-D box, an axis whose phase turns through two periods or more | two-dimensional Levin (a smooth `Sin[x y]` on the unit box no longer takes it: 2.6 s → 0.2 ms) |
 | complex `xmin`/`xmax` or extra nodes | straight-line / piecewise-linear contour; complex ∞ gives a ray |
 
 #### Methods
@@ -1363,7 +1418,7 @@ A held `D[...]` has no value at a number, so its evaluated form is used.
 | `"ExtrapolatingOscillatory"` | integration between the zeros of the oscillation with Wynn's epsilon on the partial sums, on a half line or the whole line (at machine precision asked for two digits beyond the goal: the epsilon table's estimate runs optimistic) |
 | `"Trapezoidal"`, `"TrapezoidalRule"`, `"RiemannRule"`, `"NewtonCotesRule"` | the equally-spaced fixed rules (below) |
 | `"LevinRule"`, `"OscillatorySingularity"`, `"PrincipalValue"` | below |
-| `"MonteCarlo"`, `"QuasiMonteCarlo"`, `"AdaptiveMonteCarlo"` | Monte Carlo |
+| `"MonteCarlo"`, `"QuasiMonteCarlo"`, `"AdaptiveMonteCarlo"`, `"AdaptiveQuasiMonteCarlo"`, `"MultiPeriodic"`, `"DuffyCoordinates"`, `"MultidimensionalRule"`, `"CartesianRule"` | multidimensional (below) |
 
 Where `"DoubleExponentialOscillatory"` or `"ExtrapolatingOscillatory"` does not
 apply (a finite range, no `Sin`/`Cos` kernel of a linear phase, an oscillating
@@ -1373,6 +1428,21 @@ rules, as `"LevinRule"` falls back.  A recognised but not implemented method
 `"OscillatorySingularity"` forces the exponential endpoint-map +
 integrate-between-the-zeros engine on the detected singular endpoint(s) (both
 are tried when neither is detected singular).
+
+The multidimensional methods: `"MonteCarlo"` (pseudo-random), `"QuasiMonteCarlo"`
+(randomised Sobol' points: 16 random digital shifts, the error three standard errors of
+their mean), `"AdaptiveMonteCarlo"` / `"AdaptiveQuasiMonteCarlo"` (global adaptive
+bisection of the box: each region sampled by 512 pseudo-random points or 8 shifted
+Sobol' replicas, the region of largest error split along the axis whose halves have the
+smallest summed spread), all with a 2-digit default goal and `NIntegrate::maxp` (with the
+error estimate) when they miss it; `"MultiPeriodic"` (randomly shifted rank-1 Korobov
+lattices for an integrand periodic on the box, the usual goal); `"DuffyCoordinates"`
+(the box split into d pyramids at the vertex where the integrand grows fastest, each
+mapped onto the cube by Duffy's map, `1/Sqrt[x^2 + y^2]` on the unit square to 12
+digits); `"MultidimensionalRule"` (the Genz–Malik cubature alone); `"CartesianRule"` (the
+nested Gauss–Kronrod rule). Infinite ranges are mapped onto finite ones for all of them.
+The Monte-Carlo and lattice rules sample in machine precision: under
+`WorkingPrecision` they warn `NIntegrate::precw` and return the machine result.
 
 #### Rules and strategies (`"GlobalAdaptive"`, `"LocalAdaptive"`, the `...Rule` methods)
 

@@ -42,6 +42,18 @@ CubStatus cub_integrate_machine(McSampleMachine f, void* ctx,
                                 double abstol, double reltol, long max_eval,
                                 double _Complex* result, double* abserr);
 
+/* As cub_integrate_machine, with the error of each region scaled by the
+ * decay of its embedded rules' differences (|R7 - R5| / |R5 - R3|, at least
+ * CUB_RATIO_FLOOR) when they decrease: the plain estimate is that of the
+ * degree-5 rule, thousands of times the degree-7 value's error on a smooth
+ * integrand in six or more dimensions, where the budget leaves too few
+ * bisections to bring it down.  For smooth high-dimensional boxes only. */
+#define CUB_RATIO_FLOOR 1e-2
+CubStatus cub_integrate_machine_smooth(McSampleMachine f, void* ctx,
+                                       const double* a, const double* b, size_t d,
+                                       double abstol, double reltol, long max_eval,
+                                       double _Complex* result, double* abserr);
+
 /* As cub_integrate_machine, with two refinements.
  *
  * `reltol_deep` (<= reltol) is the relative tolerance once the refinement has

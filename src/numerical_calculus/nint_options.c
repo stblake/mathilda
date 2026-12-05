@@ -88,7 +88,8 @@ bool ni_method_implemented(NiMethod m) {
     return m == NI_AUTO || m == NI_GK || m == NI_DE || m == NI_LEVIN
         || m == NI_MC || m == NI_QMC || m == NI_AMC || m == NI_PV
         || m == NI_OSCSING || m == NI_TRAP || m == NI_RIEMANN
-        || m == NI_NEWTONCOTES
+        || m == NI_NEWTONCOTES || m == NI_AQMC || m == NI_MULTIPERIODIC
+        || m == NI_DUFFY || m == NI_MDRULE || m == NI_CARTESIAN
         || m == NI_LOCALADAPT || m == NI_LK || m == NI_CC
         || m == NI_DEOSC || m == NI_EXTRAPOSC;
 }
@@ -139,10 +140,15 @@ static NiMethod ni_method_from_string(const char* s, NiOpts* o) {
     if (!strcmp(s, "OscillatorySingularity")) return NI_OSCSING;
     if (!strcmp(s, "MonteCarlo")) return NI_MC;
     if (!strcmp(s, "QuasiMonteCarlo")) return NI_QMC;
-    if (!strcmp(s, "AdaptiveMonteCarlo") || !strcmp(s, "AdaptiveQuasiMonteCarlo")) return NI_AMC;
+    if (!strcmp(s, "AdaptiveMonteCarlo")) return NI_AMC;
+    if (!strcmp(s, "AdaptiveQuasiMonteCarlo")) return NI_AQMC;
+    if (!strcmp(s, "MultiPeriodic")) return NI_MULTIPERIODIC;
+    if (!strcmp(s, "DuffyCoordinates")) return NI_DUFFY;
+    if (!strcmp(s, "MultidimensionalRule")) return NI_MDRULE;
+    if (!strcmp(s, "CartesianRule")) return NI_CARTESIAN;
     if (!strcmp(s, "PrincipalValue")) return NI_PV;
-    /* MultidimensionalRule, CartesianRule, MultipanelRule, and any unknown
-     * name: not implemented as a distinct rule. */
+    /* MultipanelRule, and any unknown name: not implemented as a distinct
+     * rule. */
     return NI_UNIMPL;
 }
 
