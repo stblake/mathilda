@@ -965,6 +965,7 @@ const char* SYM_DollarMaxExtraPrecision = NULL;
 const char* SYM_DollarMinPrecision = NULL;
 const char* SYM_DollarMaxPrecision = NULL;
 const char* SYM_InternalEqualTolerance = NULL;
+const char* SYM_InternalNIntegrateMonitor = NULL;
 const char* SYM_InternalSameQTolerance = NULL;
 const char* SYM_DollarModuleNumber = NULL;
 const char* SYM_DollarRecursionLimit = NULL;
@@ -2246,6 +2247,7 @@ void sym_names_init(void) {
     SYM_DollarMinPrecision         = intern_symbol("$MinPrecision");
     SYM_DollarMaxPrecision         = intern_symbol("$MaxPrecision");
     SYM_InternalEqualTolerance     = intern_symbol("Internal`$EqualTolerance");
+    SYM_InternalNIntegrateMonitor  = intern_symbol("Internal`NIntegrateMonitor");
     SYM_InternalSameQTolerance     = intern_symbol("Internal`$SameQTolerance");
     SYM_DollarModuleNumber         = intern_symbol("$ModuleNumber");
     SYM_DollarRecursionLimit       = intern_symbol("$RecursionLimit");

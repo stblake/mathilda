@@ -5,26 +5,8 @@
 # its line can be removed or lowered. This list must only shrink.
 # Regenerate with NINT_BATTERY_WRITE_KNOWN=1 (then review the diff).
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
-I09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, MaxRecursion -> 2]
-I11   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}, MaxPoints -> 50]
-I33   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> False]
-I34   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, Foo -> 1]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
 I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
-J06   MSG-MISSING        # NIntegrate[x, {x, 0, a}]
-J21   MSG-MISSING        # NIntegrate[x^2, {x, 0, 1}, {x, 0, 1}]
 M16   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, -1, 1}, Method -> {"SymbolicPreprocessing", "EvenOddSubdivision
 M17   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, 0, Infinity}, Method -> "UnitCubeRescaling"]
-O01   WRONG-SHAPE        # Module[{c = 0, r}, r = NIntegrate[Exp[x], {x, 0, 1}, EvaluationMonitor :> c++]; If[c > 0,
-O02   WRONG-SHAPE        # Module[{c = 0, r}, r = NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, EvaluationMonitor :> c++]; I
-O03   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> True]
-O04   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> Automatic]
-O07   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, MaxPoints -> 100]
-O08   MSG-MISSING        # NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Bar -> 2]
-O09   MSG-MISSING        # NIntegrate[x, {x, a, 1}]
-O10   MSG-MISSING        # NIntegrate[x y, {x, 0, 1}, {y, 0, b}]
-O12   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, PrecisionGoal -> 20]
-O14   WRONG-SILENT       # NIntegrate[Exp[x], {x, 0, 1}, Method -> 123]
-O16   WRONG-WARNED       # NIntegrate[Exp[x y], {x, 0, 1}, {y, 0, 1}, MaxPoints -> 50]
-O20   MSG-MISSING        # NIntegrate[x, {x, 0, 1}, {y, 0, 1}, {x, 0, 1}]
 Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

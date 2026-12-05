@@ -174,7 +174,8 @@ static bool nest_fn_eval(NiNest2* N, const NestFn* f, double* out) {
     if (f->is_const) { *out = f->c; return true; }
     if (f->ac && autocompiled_eval_real(f->ac, N->x, out) && isfinite(*out)) return true;
     nest_bind(N, f->nv);
-    Expr* raw = ni_sample_eval(f->expr);
+    /* a bound, not an integrand sample: no EvaluationMonitor call */
+    Expr* raw = ni_sample_eval_aux(f->expr);
     Expr* num = raw ? numericalize(raw, numeric_machine_spec()) : NULL;
     expr_free(raw);
     bool ok = num && ni_to_double_real(num, out) && isfinite(*out);
@@ -656,7 +657,8 @@ Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool re
         const Expr* syms[NI_MAX_VARS];
         Expr* owned[NI_MAX_VARS];
         for (size_t j = 0; j < d; j++) { owned[j] = expr_new_symbol(nest_var(&N, j)); syms[j] = owned[j]; }
-        N.ac = autocompile_new(body, syms, d);
+        /* Compiled -> False / EvaluationMonitor: interpreter samples only */
+        N.ac = o->cx->no_compile ? NULL : autocompile_new(body, syms, d);
         for (size_t j = 0; j < d; j++) expr_free(owned[j]);
 
         double reltol, abstol;

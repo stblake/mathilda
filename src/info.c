@@ -862,7 +862,13 @@ void info_init(void) {
         "\"SingularityDepth\", \"MaxErrorIncreases\", \"Partitioning\"), "
         "WorkingPrecision (default MachinePrecision; honoured on real ranges, "
         "complex contours, rays and principal values), PrecisionGoal, "
-        "AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions.");
+        "AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions "
+        "(None | Automatic | points), Compiled (False: interpreter samples "
+        "only), EvaluationMonitor (evaluated at every sample with the "
+        "variables bound). An unknown option or sub-option gives "
+        "NIntegrate::optx, a bad value badopt, a malformed Method method and a "
+        "non-numeric limit nlim (unevaluated); a run that misses its goal says "
+        "why: ncvb (MaxRecursion), maxp (MaxPoints), eincr, slwcon, or accgl.");
     symtab_set_docstring("NRoots",
         "NRoots[lhs == rhs, var]\n"
         "\tyields a disjunction of equations var==r1 || var==r2 || ... giving "

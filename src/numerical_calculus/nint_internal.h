@@ -79,6 +79,7 @@
 #include "eval.h"
 #include "nc_accuracy.h"  /* shared AccuracyGoal/PrecisionGoal handling */
 #include "numeric.h"
+#include "print.h"    /* expr_to_string: the option and limit messages */
 #include "sym_names.h"
 #include "symtab.h"
 
@@ -131,7 +132,36 @@ typedef struct NiContext {
      * the endpoint is accumulated here, and the result's precision is lowered
      * to what that error leaves (precw). */
     double guard_noise_l2;
+    /* Compiled -> False, or an EvaluationMonitor (which must see every
+     * sample with the variables bound): no sampler compiles the integrand,
+     * every sample goes through the interpreter (ni_sample_eval). */
+    bool   no_compile;
+    /* Number of integration variables of this call (1: a one-dimensional
+     * rule, or the outer axis of an iterated integral). */
+    int    ndim;
+    /* Why the rules stopped short of their goal, for the message
+     * ni_warn_goal emits (NiFailKind; the most specific record is kept):
+     * the count of bisections or evaluations it reports, the abscissa where
+     * the error was largest (NAN: unknown) and the variable's name. */
+    int         fail_kind;
+    long        fail_count;
+    double      fail_near;
+    const char* fail_var;
+    /* An explicit MaxPoints or MaxRecursion budget has run out: the
+     * remaining fallback rules of the cascade must not spend past it, so the
+     * run ends with the estimate it has and the specific message. */
+    bool   budget_spent;
 } NiContext;
+
+/* Reasons a rule stopped short, in increasing order of specificity
+ * (ni_note_fail keeps the highest). */
+typedef enum {
+    NI_FAIL_NONE = 0,
+    NI_FAIL_SLOW,     /* no resource cap reached: slwcon                     */
+    NI_FAIL_EINCR,    /* subdivision cap reached, error kept increasing: eincr */
+    NI_FAIL_NCVB,     /* subdivision (MaxRecursion) cap reached: ncvb         */
+    NI_FAIL_MAXP      /* the MaxPoints budget ran out: maxp                    */
+} NiFailKind;
 
 /* A fresh context (no sample out of range, no precision shortfall). */
 void ni_context_init(NiContext* cx);
@@ -297,6 +327,10 @@ typedef struct {
     Expr*        exact_body;
     /* The call's context (nintegrate_core's, borrowed; see NiContext). */
     NiContext*   cx;
+    /* Compiled -> False (true), True/Automatic (false). */
+    bool         compiled_off;
+    /* EvaluationMonitor's body (borrowed from the call; NULL: None). */
+    Expr*        monitor;
 } NiOpts;
 
 
@@ -341,6 +375,20 @@ typedef struct {
  * ceiling (2^22 by MaxRecursion, at most 4e6 panels) for an explicit one:
  * enough for thousands of oscillations, bounded in memory. */
 #define NI_GK_AUTO_SUBDIV       800
+/* The share of its bisections (of at least NI_GK_EINCR_MIN) at which the
+ * global error of the adaptive Gauss-Kronrod strategy may have increased
+ * before a run that stops at its subdivision cap is reported as
+ * NIntegrate::eincr rather than ::ncvb: an integrand the
+ * rule resolves sheds error at nearly every bisection, so a run in which
+ * more than half of them RAISED it is not converging at all (a divergent
+ * 1/x on [0, 1] raises it at ~46% of its bisections: ncvb). */
+#define NI_GK_EINCR_FRACTION    0.5
+#define NI_GK_EINCR_MIN         50
+/* PrecisionGoal of a WorkingPrecision run under PrecisionGoal -> Automatic:
+ * the working precision less this many digits.  The rules then deliver
+ * (nearly) every digit the result is labelled with: at WorkingPrecision - 10
+ * the half-line Fourier rule stopped at ~20 of 30 labelled digits. */
+#define NI_MPFR_GOAL_MARGIN     2.0
 #define NI_GK_MAX_RECURSION     22
 #define NI_GK_MAX_SUBDIV        4000000
 /* Double-exponential level counts: Automatic, and the clamp of an explicit
@@ -431,6 +479,7 @@ void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
 void ni_ctx_rebody(NiCtx* c, Expr* body);
 bool ni_ctx_osc_free(NiCtx* c);
 Expr* ni_sample_eval(Expr* body);
+Expr* ni_sample_eval_aux(Expr* body);   /* no EvaluationMonitor: a bound, not a sample */
 bool ni_sample_machine(void* vctx, double x, double _Complex* out);
 #ifdef USE_MPFR
 Expr* ni_widen_numbers(const Expr* e, long bits);
@@ -439,6 +488,14 @@ Expr* ni_widen_numbers(const Expr* e, long bits);
 bool ni_sample_mpfr(void* vctx, const mpfr_t x, mpfr_t out_re, mpfr_t out_im);
 #endif
 int ni_probe_machine(NiCtx* c, double x, double _Complex* v);
+/* EvaluationMonitor: a binding frame that installs `monitor` (NULL: shadows
+ * an enclosing call's monitor) for ni_sample_eval to evaluate after every
+ * integrand sample; returns the frame token for ni_monitor_pop.  Unwind-safe
+ * (a binding frame, drained by a TimeConstrained timeout). */
+int  ni_monitor_push(Expr* monitor);
+void ni_monitor_pop(int token);
+bool ni_monitor_active(void);
+void ni_monitor_init(void);
 bool ni_check_numeric(Expr* body, const char* var, double a, double b,
                       NiContext* cx);
 
@@ -450,6 +507,9 @@ void ni_classify(Expr* e, NiBound* b);
 Expr* ni_num_endpoint(Expr* e);
 bool ni_method_implemented(NiMethod m);
 bool ni_is_option_arg(Expr* e);
+bool ni_is_known_option_arg(Expr* e);
+bool ni_check_goals(const NiOpts* o);
+void ni_warn_optx(const Expr* key, const Expr* where);
 bool ni_apply_option(Expr* rule, NiOpts* o);
 bool ni_is_spec(Expr* e);
 void ni_machine_tols(const NiOpts* o, double* reltol, double* abstol);
@@ -479,8 +539,21 @@ Expr* ni_cap_precision(Expr* out, double noise_l2, long target_bits,
 #endif
 #ifdef USE_MPFR
 Expr* ni_mpfr_build(const mpfr_t re, const mpfr_t im, long target_bits);
+Expr* ni_round_result(Expr* out, long bits);
 #endif
 void ni_warn_goal(const NiOpts* o, double achieved_err, double result_mag);
+bool ni_samples_short(const NiOpts* o);
+/* Record why a rule stopped short (NiFailKind; the most specific record is
+ * kept), for the message ni_warn_goal emits. */
+void ni_note_fail(NiContext* cx, int kind, long count, double near,
+                  const char* var);
+/* Record the verdict of an adaptive Gauss-Kronrod run (budgets as passed to
+ * it, variable name and the affine map of its abscissa) -- maxp, ncvb,
+ * eincr or slwcon -- and mark an explicit MaxPoints / MaxRecursion budget as
+ * spent.  Nothing when it converged. */
+void ni_note_gk(const NiOpts* o, const GkResult* R, int max_subdiv,
+                long max_eval, const char* var, double x_scale,
+                double x_shift);
 #ifdef USE_MPFR
 void ni_warn_goal_mpfr(const NiOpts* o, bool in_range,
                               double achieved_err, double result_mag);

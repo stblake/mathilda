@@ -99,15 +99,26 @@ static bool ni_is_known_option(const char* s) {
         || s == SYM_AccuracyGoal || s == SYM_PrecisionGoal
         || s == SYM_MaxRecursion || s == SYM_MinRecursion
         || s == SYM_MaxPoints || s == SYM_Exclusions
-        || s == SYM_EvaluationMonitor;
+        || s == SYM_EvaluationMonitor || s == SYM_Compiled;
 }
 
+/* An option-shaped trailing argument: lhs -> rhs or lhs :> rhs with a symbol
+ * or string lhs.  An iterator is a List, so every such argument is peeled off
+ * as an option; one NIntegrate does not know is reported by
+ * ni_is_known_option_arg's caller (NIntegrate::optx). */
 bool ni_is_option_arg(Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if (e->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = e->data.function.head->data.symbol.name;
     if (h != SYM_Rule && h != SYM_RuleDelayed) return false;
     if (e->data.function.arg_count != 2) return false;
+    Expr* lhs = e->data.function.args[0];
+    return lhs->type == EXPR_SYMBOL || lhs->type == EXPR_STRING;
+}
+
+/* An option argument whose name NIntegrate knows (a symbol). */
+bool ni_is_known_option_arg(Expr* e) {
+    if (!ni_is_option_arg(e)) return false;
     Expr* lhs = e->data.function.args[0];
     return lhs->type == EXPR_SYMBOL && ni_is_known_option(lhs->data.symbol.name);
 }
@@ -324,15 +335,29 @@ static bool ni_apply_strategy_subopts(Expr* const* subs, size_t n, NiOpts* o,
     return true;
 }
 
-static void ni_apply_method_subopt(Expr* sub, NiOpts* o);
+static bool ni_apply_method_subopt(Expr* sub, NiOpts* o, const Expr* spec);
+static void ni_warn_method_value(const Expr* rhs);
 
-/* The sub-options of Method -> {"name", subopts...}, for the method already
- * resolved into o->method.  The strategies, the rules and the oscillatory
- * methods of nint_rules.c check theirs (an unknown one is NIntegrate::optx and
- * leaves the call unevaluated, a bad value NIntegrate::badopt); the other
- * methods keep their lenient parse. */
-static bool ni_apply_method_subopts(Expr* const* subs, size_t n, NiOpts* o) {
+/* The sub-options of Method -> {"name", subopts...} (`spec` the whole Method
+ * value), for the method already resolved into o->method.  One policy for
+ * every method, all leaving the call unevaluated: an entry that is not a
+ * rule makes the Method value malformed (NIntegrate::method); an unknown
+ * sub-option is NIntegrate::optx; a bad value NIntegrate::badopt.  The
+ * strategies, the rules and the oscillatory methods of nint_rules.c check
+ * their own sub-options; the other methods check theirs against
+ * NI_METHOD_SUBOPTS (ni_apply_method_subopt). */
+static bool ni_apply_method_subopts(Expr* const* subs, size_t n, NiOpts* o,
+                                    const Expr* spec) {
     const char* mname = o->method_name ? o->method_name : "Automatic";
+    for (size_t i = 0; i < n; i++) {
+        Expr* sh = subs[i]->type == EXPR_FUNCTION ? subs[i]->data.function.head : NULL;
+        if (!sh || sh->type != EXPR_SYMBOL
+            || (sh->data.symbol.name != SYM_Rule && sh->data.symbol.name != SYM_RuleDelayed)
+            || subs[i]->data.function.arg_count != 2) {
+            ni_warn_method_value(spec);
+            return false;
+        }
+    }
     switch (o->method) {
     case NI_GK:
         if (o->method_name && !strcmp(o->method_name, "GaussKronrodRule"))
@@ -355,7 +380,8 @@ static bool ni_apply_method_subopts(Expr* const* subs, size_t n, NiOpts* o) {
         }
         return true;
     default:
-        for (size_t i = 0; i < n; i++) ni_apply_method_subopt(subs[i], o);
+        for (size_t i = 0; i < n; i++)
+            if (!ni_apply_method_subopt(subs[i], o, spec)) return false;
         return true;
     }
 }
@@ -394,21 +420,79 @@ static bool ni_parse_int(Expr* v, int* out, bool allow_auto) {
     return false;
 }
 
-/* A fixed-rule sub-option "name" -> value inside Method -> {"rule", subopts...}.
- * Recognises "Type" (Riemann sampling), "RombergQuadrature" (Trapezoidal /
- * Newton–Cotes extrapolation) and "Points" (Newton–Cotes panel order).  Unknown
- * sub-options are accepted and ignored, matching the engine's lenient option
- * handling. */
-static void ni_apply_method_subopt(Expr* sub, NiOpts* o) {
-    if (!sub || sub->type != EXPR_FUNCTION) return;
-    Expr* h = sub->data.function.head;
-    if (h->type != EXPR_SYMBOL) return;
-    if ((h->data.symbol.name != SYM_Rule && h->data.symbol.name != SYM_RuleDelayed)
-        || sub->data.function.arg_count != 2) return;
+/* The sub-option names a Method -> {"name", subopts...} specification may
+ * carry: those the rules read (below, and the strategy options the engines
+ * take) and those the strategies document and the engines accept without
+ * acting on them yet.  Any other name is a typo or an option of something
+ * else, and is reported (NIntegrate::optx) rather than silently dropped.
+ * A rule that starts reading a new sub-option adds its name here. */
+static const char* const NI_METHOD_SUBOPTS[] = {
+    "Type", "RombergQuadrature", "Points", "Method",
+    "MaxErrorIncreases", "SingularityHandler", "SingularityDepth",
+    "Partitioning", "SymbolicProcessing", "MinRecursion", "MaxRecursion",
+    "MaxPoints", "RandomSeed", "Kernel", "Amplitude", "DifferentialMatrix",
+    "ExcludedForms", "TimeConstraint", "EvenOddSubdivision",
+    "OscillatorySelection", "SymbolicPiecewiseSubdivision",
+    "UnitCubeRescaling", "FunctionalRangeCheck", "VerifyConvergence",
+    "MaxPartitions", "Generators", "Symmetric", "SamplingPoints",
+    "Coordinates"
+};
+
+static bool ni_method_subopt_known(const char* k) {
+    for (size_t i = 0; i < sizeof NI_METHOD_SUBOPTS / sizeof NI_METHOD_SUBOPTS[0]; i++)
+        if (!strcmp(k, NI_METHOD_SUBOPTS[i])) return true;
+    return false;
+}
+
+/* NIntegrate::optx for an unknown option `key` of the call or of a Method
+ * specification `where` (both printed). */
+void ni_warn_optx(const Expr* key, const Expr* where) {
+    char* ks = key->type == EXPR_STRING ? NULL : expr_to_string((Expr*)key);
+    char* ws = expr_to_string((Expr*)where);
+    ni_warn("optx", "Unknown option %s in %s.",
+            key->type == EXPR_STRING ? key->data.string : (ks ? ks : "?"),
+            ws ? ws : "?");
+    free(ks);
+    free(ws);
+}
+
+/* NIntegrate::badopt for an option value of the wrong kind. */
+static void ni_warn_badopt(const char* name, const Expr* rhs, const char* expected) {
+    char* vs = expr_to_string((Expr*)rhs);
+    ni_warn("badopt", "Value of option %s -> %s is not %s.", name, vs ? vs : "?",
+            expected);
+    free(vs);
+}
+
+/* NIntegrate::method for a Method value that names no method. */
+static void ni_warn_method_value(const Expr* rhs) {
+    char* vs = expr_to_string((Expr*)rhs);
+    ni_warn("method", "Value of option Method -> %s is not Automatic, a "
+            "string, or a list beginning with a string followed by rules.",
+            vs ? vs : "?");
+    free(vs);
+}
+
+/* A sub-option "name" -> value inside Method -> {"rule", subopts...}: the
+ * fixed rules read "Type" (Riemann sampling), "RombergQuadrature"
+ * (Trapezoidal / Newton-Cotes extrapolation) and "Points" (Newton-Cotes panel
+ * order).  False, with NIntegrate::optx for a name not in NI_METHOD_SUBOPTS
+ * and NIntegrate::method for an entry that is not a rule; `spec` is the
+ * whole Method value. */
+static bool ni_apply_method_subopt(Expr* sub, NiOpts* o, const Expr* spec) {
+    if (!sub || sub->type != EXPR_FUNCTION
+        || sub->data.function.head->type != EXPR_SYMBOL
+        || (sub->data.function.head->data.symbol.name != SYM_Rule
+            && sub->data.function.head->data.symbol.name != SYM_RuleDelayed)
+        || sub->data.function.arg_count != 2) {
+        ni_warn_method_value(spec);
+        return false;
+    }
     Expr* k = sub->data.function.args[0];
     Expr* v = sub->data.function.args[1];
-    if (k->type != EXPR_STRING) return;
-    const char* key = k->data.string;
+    const char* key = k->type == EXPR_STRING ? k->data.string
+                    : k->type == EXPR_SYMBOL ? k->data.symbol.name : NULL;
+    if (!key || !ni_method_subopt_known(key)) { ni_warn_optx(k, spec); return false; }
 
     if (!strcmp(key, "Type") && v->type == EXPR_STRING) {
         if      (!strcmp(v->data.string, "Left"))     o->rule_type = 0;
@@ -423,6 +507,7 @@ static void ni_apply_method_subopt(Expr* sub, NiOpts* o) {
         if (pts > 5) pts = 5;
         o->nc_points = (int)pts;
     }
+    return true;
 }
 
 static bool ni_apply_option_value(const char* name, Expr* rhs, NiOpts* o);
@@ -432,13 +517,15 @@ bool ni_apply_option(Expr* rule, NiOpts* o) {
     Expr* rhs = rule->data.function.args[1];
     const char* name = lhs->data.symbol.name;
     /* NIntegrate is HoldAll, so option values arrive unevaluated: the numeric
-     * settings are evaluated first (PrecisionGoal -> i with i = 1 stayed
-     * unevaluated).  Method keeps its literal form (the parsed options borrow
-     * its strings), Exclusions is read structurally, and the monitors are
-     * expressions in the integration variable. */
+     * settings (and Compiled) are evaluated first (PrecisionGoal -> i with
+     * i = 1 stayed unevaluated).  Method keeps its literal form (the parsed
+     * options borrow its strings), Exclusions is read structurally, and the
+     * monitor is an expression in the integration variables, evaluated at
+     * every sample. */
     if (name == SYM_WorkingPrecision || name == SYM_AccuracyGoal
         || name == SYM_PrecisionGoal || name == SYM_MaxRecursion
-        || name == SYM_MinRecursion || name == SYM_MaxPoints) {
+        || name == SYM_MinRecursion || name == SYM_MaxPoints
+        || name == SYM_Compiled) {
         Expr* v = eval_and_free(expr_copy(rhs));
         bool ok = v && ni_apply_option_value(name, v, o);
         expr_free(v);
@@ -478,32 +565,100 @@ static bool ni_apply_option_value(const char* name, Expr* rhs, NiOpts* o) {
                 o->method = ni_method_from_string(m->data.symbol.name, o);
             }
         } else {
-            o->method = NI_AUTO;
+            /* a number, an expression, an empty list: not a method */
+            ni_warn_method_value(rhs);
+            return false;
         }
         if (o->method == NI_UNIMPL) return true;   /* reported by the caller */
-        return ni_apply_method_subopts(subs, nsubs, o);
+        return ni_apply_method_subopts(subs, nsubs, o, rhs);
     }
     if (name == SYM_WorkingPrecision) {
         if (!ni_parse_working_precision(rhs, &o->prec_mpfr, &o->bits)) {
-            ni_warn("badopt", "invalid WorkingPrecision value"); return false;
+            ni_warn_badopt("WorkingPrecision", rhs,
+                           "a positive number or MachinePrecision");
+            return false;
         }
         return true;
     }
-    if (name == SYM_AccuracyGoal) {
-        o->acc_goal_user = true;
-        return ni_parse_goal(rhs, &o->acc_goal);
+    if (name == SYM_AccuracyGoal || name == SYM_PrecisionGoal) {
+        bool acc = name == SYM_AccuracyGoal;
+        if (!ni_parse_goal(rhs, acc ? &o->acc_goal : &o->prec_goal)) {
+            ni_warn_badopt(acc ? "AccuracyGoal" : "PrecisionGoal", rhs,
+                           "a positive number, Infinity, MachinePrecision or Automatic");
+            return false;
+        }
+        if (acc) o->acc_goal_user = true;
+        return true;
     }
-    if (name == SYM_PrecisionGoal) return ni_parse_goal(rhs, &o->prec_goal);
-    if (name == SYM_MaxRecursion)  return ni_parse_int(rhs, &o->max_recursion, true);
-    if (name == SYM_MinRecursion)  return ni_parse_int(rhs, &o->min_recursion, true);
+    if (name == SYM_MaxRecursion || name == SYM_MinRecursion) {
+        bool mx = name == SYM_MaxRecursion;
+        if (!ni_parse_int(rhs, mx ? &o->max_recursion : &o->min_recursion, true)) {
+            ni_warn_badopt(mx ? "MaxRecursion" : "MinRecursion", rhs,
+                           "a non-negative integer or Automatic");
+            return false;
+        }
+        if (!mx && o->min_recursion < 0) o->min_recursion = 0;   /* Automatic */
+        return true;
+    }
     if (name == SYM_MaxPoints) {
         if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) { o->max_points = -1; return true; }
         double d;
         if (ni_to_double_real(rhs, &d) && d >= 1.0) { o->max_points = (long)d; return true; }
-        ni_warn("badopt", "MaxPoints must be a positive integer or Automatic"); return false;
+        ni_warn_badopt("MaxPoints", rhs, "a positive integer or Automatic");
+        return false;
     }
-    if (name == SYM_Exclusions)       { o->exclusions = rhs; return true; }
-    if (name == SYM_EvaluationMonitor) return true;   /* accepted, ignored */
+    /* Exclusions -> None (the default) and -> Automatic both leave the
+     * automatic treatment of the integrand's singular and piecewise points
+     * on; only explicit points or equations add to it. */
+    if (name == SYM_Exclusions) {
+        if (rhs->type == EXPR_SYMBOL
+            && (rhs->data.symbol.name == SYM_None || rhs->data.symbol.name == SYM_Automatic))
+            o->exclusions = NULL;
+        else
+            o->exclusions = rhs;
+        return true;
+    }
+    /* Compiled -> False samples through the interpreter everywhere; True and
+     * Automatic leave the compiled samplers on (each falls back to the
+     * interpreter for an integrand it cannot compile). */
+    if (name == SYM_Compiled) {
+        if (rhs->type == EXPR_SYMBOL
+            && (rhs->data.symbol.name == SYM_True || rhs->data.symbol.name == SYM_False
+                || rhs->data.symbol.name == SYM_Automatic)) {
+            o->compiled_off = rhs->data.symbol.name == SYM_False;
+            return true;
+        }
+        ni_warn_badopt("Compiled", rhs, "True, False or Automatic");
+        return false;
+    }
+    if (name == SYM_EvaluationMonitor) {
+        o->monitor = (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_None)
+                   ? NULL : rhs;
+        return true;
+    }
+    return false;
+}
+
+/* PrecisionGoal beyond what the working precision can deliver: a machine
+ * run asks its rules for at most NI_MACHINE_MIN_RELTOL (two digits above the
+ * double's rounding unit), a WorkingPrecision run for at most its precision.
+ * NIntegrate::precw states the digits the run will aim for instead of
+ * clamping in silence; the integration goes ahead.  False when it warned. */
+bool ni_check_goals(const NiOpts* o) {
+    double pg = o->prec_goal;
+    if (!(pg > 0.0) || !isfinite(pg)) return true;
+    double cap = o->prec_mpfr ? ni_wp_digits(o) : -log10(NI_MACHINE_MIN_RELTOL);
+    if (pg <= cap + 1e-9) return true;
+    if (o->prec_mpfr)
+        ni_warn("precw", "The PrecisionGoal (%.4g) is larger than the "
+                "WorkingPrecision (%.4g digits); the result has at most %.4g "
+                "digits. Increase WorkingPrecision to reach the goal.",
+                pg, cap, cap);
+    else
+        ni_warn("precw", "The PrecisionGoal (%.4g) is beyond what machine "
+                "precision can deliver; the integration aims for %.4g digits. "
+                "Use WorkingPrecision -> n with n above %.4g to reach the goal.",
+                pg, cap, pg);
     return false;
 }
 
@@ -580,12 +735,14 @@ int ni_de_levels(const NiOpts* o) {
 }
 
 #ifdef USE_MPFR
-/* Relative tolerance for the MPFR double-exponential path.  PrecisionGoal
- * defaults to ~10 digits below the working precision. */
+/* Relative tolerance for the MPFR rules.  PrecisionGoal defaults to
+ * NI_MPFR_GOAL_MARGIN digits below the working precision, so a converged
+ * result carries (nearly) every digit it is labelled with. */
 double ni_mpfr_reltol(const NiOpts* o) {
     long bits = o->target_bits > 0 ? o->target_bits : o->bits;
     double target_digits = numeric_bits_to_digits(bits);
-    double pg = (o->prec_goal > 0.0) ? o->prec_goal : (target_digits - 10.0);
+    double pg = (o->prec_goal > 0.0) ? o->prec_goal
+                                     : (target_digits - NI_MPFR_GOAL_MARGIN);
     if (pg < 1.0) pg = 1.0;
     double rt = pow(10.0, -pg);
     if (!(rt > 0.0)) rt = 1e-300;   /* double underflow guard at very high precision */
@@ -633,6 +790,8 @@ void ni_opts_init(NiOpts* o, NiContext* cx) {
     o->spec_nodes = NULL; o->spec_nnodes = 0;
     o->pre_body = NULL; o->exact_body = NULL;
     o->cx = cx;
+    o->compiled_off = false;
+    o->monitor = NULL;
 }
 
 /* The equally-spaced rule a fixed-rule Method names (TrapezoidalRule,

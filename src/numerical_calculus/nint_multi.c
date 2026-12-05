@@ -150,7 +150,10 @@ static void ni_mc_ctx_init(NiMcCtx* c, Expr* body, NiBind* binds, size_t d) {
 
 /* Compile `body` as a function of the d bound variables (machine reals).  NULL
  * if uncompilable.  Caller frees with autocompiled_free. */
-static AutoCompiled* ni_mc_compile(Expr* body, NiBind* binds, size_t d) {
+static AutoCompiled* ni_mc_compile(Expr* body, NiBind* binds, size_t d,
+                                   const NiOpts* o) {
+    /* Compiled -> False / EvaluationMonitor: interpreter samples only */
+    if (o && o->cx && o->cx->no_compile) return NULL;
     if (d == 0) return NULL;
     const Expr** syms = calloc(d, sizeof(*syms));
     Expr** owned = calloc(d, sizeof(*owned));
@@ -452,7 +455,8 @@ Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, NiMethod me
         ni_bind_snapshot(&binds[j], specs[j]->data.function.args[0]->data.symbol.name);
     NiMcCtx ctx;
     ni_mc_ctx_init(&ctx, body, binds, d);
-    ctx.ac = ni_mc_compile(body, binds, d);
+    ctx.vg_ac_tried = o->cx->no_compile;   /* Compiled -> False / EvaluationMonitor */
+    ctx.ac = ni_mc_compile(body, binds, d, o);
     if (any_map) { ctx.map = map; ctx.base = base; }
 
     double reltol, abstol;
@@ -805,6 +809,7 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int m
 
     NiMcCtx ctx;
     ni_mc_ctx_init(&ctx, body, binds, d);
+    ctx.vg_ac_tried = o->cx->no_compile;   /* Compiled -> False / EvaluationMonitor */
     if (any_map) { ctx.map = map; ctx.base = base; }
     /* the vertex guard: machine samples of an unmapped box only (an MPFR run
      * computes at the working precision already) */
@@ -819,11 +824,12 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int m
         ctx.spec.bits = o->bits;
         const Expr** syms = malloc(d * sizeof(*syms));
         Expr** owned = malloc(d * sizeof(*owned));
-        if (syms && owned) {
+        if (syms && owned && !o->cx->no_compile) {
             for (size_t j = 0; j < d; j++) {
                 owned[j] = expr_new_symbol(binds[j].name); syms[j] = owned[j];
             }
-            ctx.ac_prec = autocompile_new_prec(body, syms, d, o->bits);
+            ctx.ac_prec = o->cx->no_compile ? NULL
+                        : autocompile_new_prec(body, syms, d, o->bits);
             for (size_t j = 0; j < d; j++) expr_free(owned[j]);
         }
         free(syms); free(owned);
@@ -832,7 +838,7 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int m
     } else
 #endif
     {
-        ctx.ac = ni_mc_compile(body, binds, d);
+        ctx.ac = ni_mc_compile(body, binds, d, o);
         /* The Automatic goal, 10^-8, is the goal of the RESULT.  The 1-D rules
          * overshoot it by far (Gauss-Kronrod converges geometrically), and so
          * does the cubature on a smooth integrand, but at a singularity the
@@ -921,6 +927,9 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int m
     free(a); free(b); free(base); free(map); free(binds);
 
     if (st == CUB_NONNUMERIC) return NULL;   /* fall back to iterated quadrature */
+    /* under an explicit MaxPoints the cubature stops only at that budget */
+    if (st == CUB_NOCONV && o->max_points > 0)
+        ni_note_fail(o->cx, NI_FAIL_MAXP, o->max_points, NAN, NULL);
     if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
     /* a trial run (an infinite box the nested rule may finish) declines */
     if (st == CUB_NOCONV && mode == NI_CUB_TRY) return NULL;
@@ -1266,7 +1275,8 @@ static Expr* ni_run_duffy(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
         ni_bind_snapshot(&binds[j], specs[j]->data.function.args[0]->data.symbol.name);
     NiMcCtx ctx;
     ni_mc_ctx_init(&ctx, body, binds, d);
-    ctx.ac = ni_mc_compile(body, binds, d);
+    ctx.vg_ac_tried = o->cx->no_compile;   /* Compiled -> False / EvaluationMonitor */
+    ctx.ac = ni_mc_compile(body, binds, d, o);
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
     long max_eval = (o->max_points > 0) ? o->max_points : 0;
@@ -1429,8 +1439,9 @@ Expr* ni_multidim(Expr* res, size_t argc, size_t pos_end, const NiOpts* o, bool*
     if (m != NI_AUTO && m != NI_DUFFY && m != NI_CARTESIAN && m != NI_LEVIN) return NULL;
 
     /* a product of factors in disjoint variable sets: the product of the
-     * lower-dimensional integrals */
-    if (m == NI_AUTO && cbox && !o->exclusions) {
+     * lower-dimensional integrals (not under an EvaluationMonitor, which
+     * must see every sample with all the variables bound) */
+    if (m == NI_AUTO && cbox && !o->exclusions && !o->monitor) {
         Expr* r = ni_try_separable(res, argc, pos_end);
         if (r) { *done = true; return r; }
     }
@@ -1481,7 +1492,8 @@ Expr* ni_multidim(Expr* res, size_t argc, size_t pos_end, const NiOpts* o, bool*
          * remaining integral costs one inner solve per outer sample instead of
          * a nested adaptive quadrature (self-gating: NULL unless an axis
          * carries a detectable, regular, genuinely oscillating kernel). */
-        if ((m == NI_LEVIN || m == NI_AUTO) && nspecs == 2 && !o->prec_mpfr && !o->exclusions) {
+        if ((m == NI_LEVIN || m == NI_AUTO) && nspecs == 2 && !o->prec_mpfr && !o->exclusions
+            && !o->monitor) {   /* the monitor needs every sample with both variables bound */
             Expr* lv = ni_try_levin_nd(body, specs, nspecs, o);
             if (lv) { *done = true; return lv; }
         }

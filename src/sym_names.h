@@ -981,6 +981,7 @@ extern const char* SYM_DollarMaxExtraPrecision;
 extern const char* SYM_DollarMinPrecision;
 extern const char* SYM_DollarMaxPrecision;
 extern const char* SYM_InternalEqualTolerance;   /* Internal`$EqualTolerance */
+extern const char* SYM_InternalNIntegrateMonitor; /* Internal`NIntegrateMonitor: EvaluationMonitor holder */
 extern const char* SYM_InternalSameQTolerance;   /* Internal`$SameQTolerance */
 extern const char* SYM_DollarModuleNumber;
 extern const char* SYM_DollarRecursionLimit;

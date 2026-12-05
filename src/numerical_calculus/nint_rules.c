@@ -804,11 +804,21 @@ static NiAtt nr_machine(GkSampleMachine f, void* fc, double a, double b, const N
     cfg.lost = lost;
     if (b == a) { out.have = true; out.conv = true; out.err = 0.0; return out; }
     double _Complex v; double e; bool have;
-    NrStatus st = nr_integrate_machine(f, fc, a, b, &cfg, &v, &e, &have, NULL);
+    long nev = 0;
+    NrStatus st = nr_integrate_machine(f, fc, a, b, &cfg, &v, &e, &have, &nev);
     out.have = have && isfinite(creal(v)) && isfinite(cimag(v));
     out.val = v;
     out.err = e;
     out.conv = (st == NR_ST_CONV);
+    /* the verdict for the goal message (ni_warn_goal): an adaptive strategy
+     * stops short only at its budget -- MaxPoints (maxp) when that was given
+     * and spent, else its subdivision / depth budget (ncvb) */
+    if (st == NR_ST_NOCONV && out.have) {
+        if (o->max_points > 0 && nev >= o->max_points)
+            ni_note_fail(o->cx, NI_FAIL_MAXP, nev, NAN, NULL);
+        else
+            ni_note_fail(o->cx, NI_FAIL_NCVB, cfg.max_depth, NAN, NULL);
+    }
     if (st == NR_ST_EINCR && out.have) {
         nr_warn_eincr(cfg.max_err_incr, creal(v) != 0.0 || cimag(v) == 0.0 ? creal(v) : cimag(v), e);
         /* eincr is this run's diagnostic: the generic goal warning would only
@@ -1204,6 +1214,17 @@ static bool nr_mpfr(DeQuadSampleMPFR f, void* fc, mpfr_srcptr a, mpfr_srcptr b,
     NrCfg cfg;
     nr_cfg_from_opts(o, &cfg);
     cfg.reltol = ni_mpfr_reltol(o);
+    /* Under PrecisionGoal -> Automatic the strategies keep the goal they were
+     * validated at, WorkingPrecision - 10, not the WP - 2 of the other MPFR
+     * rules (NI_MPFR_GOAL_MARGIN): pushed to WP - 2 their deep panels lose
+     * digits ("SidiSin" on 1/Sqrt[x (1 - x)] at 30 digits: 27 correct at a
+     * goal of 26, 10 at 28).  Open item for the strategies. */
+    if (!(o->prec_goal > 0.0)) {
+        double wp = numeric_bits_to_digits(o->target_bits > 0 ? o->target_bits : o->bits);
+        double pg = wp - 10.0;
+        if (pg < 1.0) pg = 1.0;
+        cfg.reltol = pow(10.0, -pg);
+    }
     cfg.abstol = (o->acc_goal_user && o->acc_goal > 0.0 && isfinite(o->acc_goal))
                ? pow(10.0, -o->acc_goal) : 0.0;
     if (cfg.max_eval <= 0) cfg.max_eval = NR_MPFR_MAX_EVAL_AUTO;

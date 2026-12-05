@@ -688,7 +688,9 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
     int max_subdiv; long max_eval;
     ni_gk_budget(o, &max_subdiv, &max_eval);
 
-    /* Subinterval boundaries: a, midpoints between consecutive poles, b. */
+    /* Subinterval boundaries: a, midpoints between consecutive poles, b.
+     * Every piece's status, error and budget verdict (ni_note_gk) is kept,
+     * and a piece that stopped short gives the call its goal message. */
     double _Complex total = 0.0;
     double err = 0.0;
     bool ok = true, conv = true;
@@ -701,12 +703,16 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
         GkResult Rs = gk_integrate_machine(ni_pv_sym, &ctx, 0.0, d,
                                            abstol, reltol, max_subdiv, max_eval, true);
         if (Rs.status == GK_NONNUMERIC) { ok = false; break; }
+        /* the symmetric rule's abscissa t is the distance from the pole */
+        ni_note_gk(o, &Rs, max_subdiv, max_eval, var, 1.0, c);
         total += Rs.value;
         err += Rs.abs_err;
         if (Rs.status != GK_OK) conv = false;
         if (c - d > L) {
             GkResult Rl = gk_integrate_machine(ni_pv_plain, &ctx, L, c - d,
                                                abstol, reltol, max_subdiv, max_eval, true);
+            if (Rl.status == GK_NONNUMERIC) { ok = false; break; }
+            ni_note_gk(o, &Rl, max_subdiv, max_eval, var, 1.0, 0.0);
             total += Rl.value;
             err += Rl.abs_err;
             if (Rl.status != GK_OK) conv = false;
@@ -714,6 +720,8 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
         if (c + d < R) {
             GkResult Rr = gk_integrate_machine(ni_pv_plain, &ctx, c + d, R,
                                                abstol, reltol, max_subdiv, max_eval, true);
+            if (Rr.status == GK_NONNUMERIC) { ok = false; break; }
+            ni_note_gk(o, &Rr, max_subdiv, max_eval, var, 1.0, 0.0);
             total += Rr.value;
             err += Rr.abs_err;
             if (Rr.status != GK_OK) conv = false;
