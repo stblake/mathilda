@@ -210,10 +210,30 @@ The phases are ordered by severity: silent wrong answers first, then
 reference-system contract, then performance, then breadth. Each item lists the case
 that proves it done.
 
-### Phase 0 — regression net (do first)
-- Promote the 219-case battery into `tests/` as a corpus ctest (nightly label). It
+### Phase 0 — regression net (do first) — DONE
+- Promote the 219-case battery into `tests/` as a ratcheted ctest. It
   covers expression, reference value, required digits and expected message class.
   Every later phase is gated on it.
+- Delivered as `nint_battery_tests` (`tests/test_nint_battery.c`, push tier):
+  - 358 cases: the 219 of §2 plus targets for every later phase (groups R
+    regions, M method names, O options and messages, P Floor-type
+    discontinuities, S symmetric ranges, W WorkingPrecision on contours/PV/MC/
+    cubature, V variable bounds, N infinite multi-D, Q 6–12-D boxes, L `Boole`
+    over a constant box).
+  - Cases live in `tests/data/nintegrate_review/cases.py`;
+    `make_corpus.py` writes them, with their mpmath references as literals, to
+    `tests/NIntegrateBatteryCorpus.m`, so the test needs no Python.
+  - Each case runs forked under `TimeConstrained`, with a hard kill behind it;
+    messages are read from `$MessageList`.
+  - The suite ratchets against `tests/NIntegrateBattery.known` ("ID STATUS"): a
+    case not listed must be OK, a listed one must not get more severe, and an
+    improvement is reported so the line can be removed.
+  - Run: `cd tests/build && make nint_battery_tests &&
+    ./nint_battery_tests ../NIntegrateBatteryCorpus.m ../NIntegrateBattery.known`
+    (about 20 s with 4 jobs). `NINT_BATTERY_ONLY=W,I4` selects ids by prefix;
+    `NINT_BATTERY_WRITE_KNOWN=1` rewrites the list.
+- The cross-system comparison (Mathilda, scipy, mpmath, Maxima and a reference
+  kernel) is `benchmarks/271-nintegrate-shootout/`.
 
 ### Phase 1 — no silent wrong answers
 1. **Narrow peaks.**

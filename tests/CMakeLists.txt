@@ -2126,6 +2126,17 @@ target_include_directories(nprod_tests PRIVATE ../src ../src/numerical_calculus)
 add_executable(nint_tests test_nint.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_tests PRIVATE ../src ../src/numerical_calculus)
 
+# The NIntegrate correctness battery (docs/design/nintegrate_review.md, Phase 0):
+# ~350 cases against mpmath references, forked and TimeConstrained per case,
+# ratcheted against tests/NIntegrateBattery.known. Push tier: ~20 s with 4 jobs
+# (the three TIMEOUT cases cost 40 s of child time), well under a minute.
+add_executable(nint_battery_tests test_nint_battery.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_battery_tests PRIVATE ../src ../src/numerical_calculus)
+add_test(NAME nint_battery_tests
+         COMMAND nint_battery_tests ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBatteryCorpus.m
+                 ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBattery.known)
+set_tests_properties(nint_battery_tests PROPERTIES TIMEOUT 900)
+
 add_executable(ndsolve_tests test_ndsolve.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_tests PRIVATE ../src ../src/numerical_calculus)
 
