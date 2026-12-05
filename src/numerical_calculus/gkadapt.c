@@ -107,6 +107,10 @@ static bool qk15(GkSampleMachine f, void* ctx, double a, double b,
     return true;
 }
 
+static bool qk21(GkSampleMachine f, void* ctx, double a, double b,
+                 double _Complex* result, double* abserr,
+                 double* resabs, double* resasc, long* nev);
+
 /* ---- subinterval heap (max-heap on err) ---- */
 typedef struct {
     double a, b;
@@ -206,25 +210,94 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
                                  double abstol, double reltol,
                                  int max_subdiv, long max_eval,
                                  bool extrapolate, int sing_depth) {
+    GkConfig cfg;
+    gk_config_init(&cfg);
+    cfg.max_subdiv = max_subdiv;
+    cfg.max_eval = max_eval;
+    cfg.extrapolate = extrapolate;
+    cfg.sing_depth = sing_depth;
+    return gk_integrate_machine_cfg(f, ctx, a, b, abstol, reltol, &cfg);
+}
+
+void gk_config_init(GkConfig* c) {
+    c->max_subdiv = 800;
+    c->max_eval = 0;
+    c->extrapolate = true;
+    c->sing_depth = 0;
+    c->init_panels = 1;
+    c->rule = 15;
+    c->bounds = NULL;
+    c->nbounds = 0;
+    c->all_zero = false;
+}
+
+/* One panel of the configured rule (QK15 or QK21). */
+static bool gk_panel(int rule, GkSampleMachine f, void* ctx, double a, double b,
+                     double _Complex* result, double* abserr, double* resabs,
+                     long* nev) {
+    double ra = 0.0, rs = 0.0;
+    bool ok = (rule == 21) ? qk21(f, ctx, a, b, result, abserr, &ra, &rs, nev)
+                           : qk15(f, ctx, a, b, result, abserr, &ra, &rs, nev);
+    if (resabs) *resabs = ra;
+    return ok;
+}
+
+GkResult gk_integrate_machine_cfg(GkSampleMachine f, void* ctx,
+                                  double a, double b,
+                                  double abstol, double reltol,
+                                  GkConfig* cfg) {
     GkResult R;
     R.value = 0.0; R.abs_err = 0.0; R.status = GK_NONNUMERIC;
     R.n_eval = 0; R.n_subdiv = 0;
+    int max_subdiv = cfg->max_subdiv;
+    long max_eval = cfg->max_eval;
+    bool extrapolate = cfg->extrapolate;
+    int sing_depth = cfg->sing_depth;
+    int rule = (cfg->rule == 21) ? 21 : 15;
+    int sub = cfg->init_panels < 1 ? 1 : cfg->init_panels;
+    /* the initial breakpoints: [a, bounds..., b] when given, each piece cut
+     * into `sub` equal panels */
+    int nseg = (cfg->bounds && cfg->nbounds >= 2) ? cfg->nbounds - 1 : 1;
+    int npan = nseg * sub;
+    cfg->all_zero = false;
 
     if (max_subdiv < 0) max_subdiv = 0;
-    if (max_eval <= 0) max_eval = (long)(max_subdiv + 1) * 15L + 30L;
+    if (max_eval <= 0) max_eval = (long)(max_subdiv + npan) * rule + 2L * rule;
     if (abstol < 0.0) abstol = 0.0;
     if (reltol < 0.0) reltol = 0.0;
 
-    Panel p0;
-    p0.a = a; p0.b = b; p0.perr = INFINITY;
-    if (!qk15(f, ctx, a, b, &p0.result, &p0.err, NULL, NULL, &R.n_eval))
-        return R;   /* non-numeric on the whole interval */
-
+    /* The initial partition (MinRecursion): npan equal panels, every one of
+     * them sampled before the adaptive refinement starts, so a feature
+     * narrower than the first panel's node spacing (a peak the single first
+     * rule would step over) is seen by one of them. */
     Heap h = { NULL, 0, 0 };
-    if (!heap_push(&h, p0)) { R.status = GK_NONNUMERIC; return R; }
-
-    double _Complex total = p0.result;
-    double total_err = p0.err;
+    double _Complex total = 0.0;
+    double total_err = 0.0;
+    double resabs_sum = 0.0;
+    for (int i = 0; i < npan; i++) {
+        Panel p;
+        int sg = i / sub, k = i % sub;
+        double sa = (nseg > 1) ? cfg->bounds[sg] : a;
+        double sb = (nseg > 1) ? cfg->bounds[sg + 1] : b;
+        if (sg == 0) sa = a;
+        if (sg == nseg - 1) sb = b;
+        p.a = (k == 0) ? sa : sa + (sb - sa) * ((double)k / sub);
+        p.b = (k == sub - 1) ? sb : sa + (sb - sa) * ((double)(k + 1) / sub);
+        if (!(p.b > p.a)) continue;
+        p.perr = INFINITY;
+        double ra = 0.0;
+        if (!gk_panel(rule, f, ctx, p.a, p.b, &p.result, &p.err, &ra, &R.n_eval)) {
+            free(h.v);
+            return R;   /* non-numeric on the interval */
+        }
+        resabs_sum += ra;
+        if (!heap_push(&h, p)) { free(h.v); R.status = GK_NONNUMERIC; return R; }
+        total += p.result;
+        total_err += p.err;
+    }
+    /* every sample exactly zero: the rule cannot tell a vanishing integrand
+     * from one whose support it never sampled (the caller decides: izero) */
+    if (resabs_sum == 0.0 && total_err == 0.0) cfg->all_zero = true;
 
     /* Endpoint singularity handler (sing_depth > 0): a panel touching a or b
      * that bisection has already narrowed to (b-a) 2^-sing_depth is settled by
@@ -241,7 +314,7 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
     int seq_n = 0, seq_cap = 0;
 
     R.status = (total_err <= fmax(abstol, reltol * cabs(total))) ? GK_OK : GK_NOCONV;
-    while (R.status != GK_OK && R.n_subdiv < max_subdiv && R.n_eval + 30 <= max_eval) {
+    while (R.status != GK_OK && R.n_subdiv < max_subdiv && R.n_eval + 2 * rule <= max_eval) {
         double tol = fmax(abstol, reltol * cabs(total));
         if (total_err <= tol) { R.status = GK_OK; break; }
 
@@ -288,8 +361,8 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
         left.a = worst.a; left.b = mid;
         right.a = mid; right.b = worst.b;
         left.perr = right.perr = worst.err;
-        bool okl = qk15(f, ctx, left.a, left.b, &left.result, &left.err, NULL, NULL, &R.n_eval);
-        bool okr = qk15(f, ctx, right.a, right.b, &right.result, &right.err, NULL, NULL, &R.n_eval);
+        bool okl = gk_panel(rule, f, ctx, left.a, left.b, &left.result, &left.err, NULL, &R.n_eval);
+        bool okr = gk_panel(rule, f, ctx, right.a, right.b, &right.result, &right.err, NULL, &R.n_eval);
         if (!okl || !okr) {
             /* singular panel: cannot refine here; report best so far */
             heap_push(&h, worst);
@@ -321,7 +394,7 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
      * (|f| integrating to ~40x the result) the last 1-2 digits.  Re-sum the
      * final panels with Neumaier's compensated sum: O(panels), and the value
      * is then as accurate as the panel results themselves. */
-    if (R.n_subdiv > 0) {
+    if (R.n_subdiv > 0 || npan > 1) {
         double sr = creal(settled), si = cimag(settled), cr = 0.0, ci = 0.0;
         for (int i = 0; i < h.n; i++) {
             double xr = creal(h.v[i].result), xi = cimag(h.v[i].result);

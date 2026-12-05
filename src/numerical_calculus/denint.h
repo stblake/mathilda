@@ -43,6 +43,20 @@ bool denint_sinhsinh_machine(DeQuadSampleMachine f, void* ctx,
                              double reltol, int max_levels,
                              double _Complex* result, double* abserr);
 
+/* The two rules with MinRecursion and a vanishing-sample report: no
+ * convergence verdict before level min_level (step 2^-min_level), and
+ * *all_zero (may be NULL) set when every sample of the run was exactly 0 --
+ * the rule then cannot tell a vanishing integrand from one whose support it
+ * never sampled. */
+bool denint_tanhsinh_machine_ex(DeQuadSampleMachine f, void* ctx, double a, double b,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero);
+bool denint_sinhsinh_machine_ex(DeQuadSampleMachine f, void* ctx,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero);
+
 #ifdef USE_MPFR
 /* tanh-sinh on [a,b] at `bits` precision; (out_re,out_im) pre-initialised. */
 bool denint_tanhsinh_mpfr(DeQuadSampleMPFR f, void* ctx,

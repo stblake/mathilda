@@ -40,6 +40,13 @@ bool dequad_halfline_machine(DeQuadSampleMachine f, void* ctx, double a,
                              double reltol, int max_levels,
                              double _Complex* result, double* abserr);
 
+/* dequad_halfline_machine with MinRecursion (no verdict before level
+ * min_level) and *all_zero (may be NULL): every sample of the run was 0. */
+bool dequad_halfline_machine_ex(DeQuadSampleMachine f, void* ctx, double a,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero);
+
 #ifdef USE_MPFR
 /* MPFR sample: write Re/Im of f(x) into (out_re,out_im) at the working
  * precision; return false to truncate the tail. */

@@ -4,19 +4,9 @@
 # severe than its status; it reports a listed case that improved, so that
 # its line can be removed or lowered. This list must only shrink.
 # Regenerate with NINT_BATTERY_WRITE_KNOWN=1 (then review the diff).
-B03   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}]
-B05   INACCURATE-SILENT  # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}]
-B09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[x (1 - x)], {x, 0, 1}]
-C10   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}]
-C12   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, Exclusions -> {0.3}]
-C18   INACCURATE-SILENT  # NIntegrate[If[x < 0.7, 1, x^2], {x, 0, 1}]
 D09   WRONG-WARNED       # NIntegrate[1/x^1.01, {x, 1, Infinity}]
 D12   OK-WARNED          # NIntegrate[Log[x]/(1 + x^2), {x, 0, Infinity}]
-D13   WRONG-SILENT       # NIntegrate[Exp[-(x - 100)^2], {x, -Infinity, Infinity}]
-E21   TIMEOUT            # NIntegrate[Sin[Exp[x]], {x, 0, Infinity}]
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
-F04   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}]
-F08   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}]
 H08   WRONG-SILENT       # NIntegrate[(a + b + c + d + f + g)^2, {a, 0, 1}, {b, 0, 1}, {c, 0, 1}, {d, 0, 1}, {f, 0, 
 H09   UNEVALUATED        # NIntegrate[Exp[-Total[{x1,x2,x3,x4,x5,x6,x7,x8,x9,x10}^2]], {x1,-Infinity,Infinity},{x2,-
 H09b  WRONG-SILENT       # NIntegrate[Exp[-(x1^2+x2^2+x3^2+x4^2+x5^2+x6^2+x7^2+x8^2+x9^2+x10^2)], {x1,0,1},{x2,0,1},
@@ -32,10 +22,8 @@ H20   WRONG-SILENT       # NIntegrate[Boole[x^2 + y^2 + z^2 <= 1]/Sqrt[x^2 + y^2
 H24   UNEVALUATED        # NIntegrate[1, Element[{x, y}, Disk[{0, 0}, 2]]]
 H25   UNEVALUATED        # NIntegrate[x^2 + y^2, Element[{x, y}, Rectangle[]]]
 H26   WRONG-SILENT       # NIntegrate[Boole[y < x^2], {x, 0, 1}, {y, 0, 1}]
-H27   INACCURATE-SILENT  # NIntegrate[1/Sqrt[1 - x^2 - y^2], {x, -1, 1}, {y, -Sqrt[1 - x^2], Sqrt[1 - x^2]}]
 I04   PREC-OVERSTATED    # NIntegrate[Sin[x]/x, {x, 0, Infinity}, WorkingPrecision -> 30]
 I09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, MaxRecursion -> 2]
-I10   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 5]
 I11   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}, MaxPoints -> 50]
 I13   UNSUPPORTED        # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "LocalAdaptive"]
 I20   UNSUPPORTED        # NIntegrate[Sin[x]/x, {x, 0, Infinity}, Method -> "ExtrapolatingOscillatory"]
@@ -48,7 +36,6 @@ I33   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> False]
 I34   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, Foo -> 1]
 I41   WP-DROPPED         # NIntegrate[1/z, {z, 1, I, -1, -I, 1}, WorkingPrecision -> 30]
 I42   PREC-OVERSTATED    # NIntegrate[Sin[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]
-I43   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}, Method -> "GaussKronrodRule"]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
 I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
 J06   MSG-MISSING        # NIntegrate[x, {x, 0, a}]
@@ -95,8 +82,6 @@ O01   WRONG-SHAPE        # Module[{c = 0, r}, r = NIntegrate[Exp[x], {x, 0, 1}, 
 O02   WRONG-SHAPE        # Module[{c = 0, r}, r = NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, EvaluationMonitor :> c++]; I
 O03   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> True]
 O04   UNEVALUATED        # NIntegrate[Exp[x], {x, 0, 1}, Compiled -> Automatic]
-O05   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}, MinRecursion -> 3]
-O06   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 10]
 O07   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, MaxPoints -> 100]
 O08   MSG-MISSING        # NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Bar -> 2]
 O09   MSG-MISSING        # NIntegrate[x, {x, a, 1}]
@@ -106,7 +91,6 @@ O14   WRONG-SILENT       # NIntegrate[Exp[x], {x, 0, 1}, Method -> 123]
 O16   WRONG-WARNED       # NIntegrate[Exp[x y], {x, 0, 1}, {y, 0, 1}, MaxPoints -> 50]
 O19   MSG-MISSING        # NIntegrate[Exp[x], {x, 0, 1}, Method -> {"GlobalAdaptive", "BogusSubOption" -> 3}]
 O20   MSG-MISSING        # NIntegrate[x, {x, 0, 1}, {y, 0, 1}, {x, 0, 1}]
-P09   WRONG-WARNED       # NIntegrate[Floor[1/x], {x, 1/100, 1}]
 W01   WP-DROPPED         # NIntegrate[z^2, {z, 0, I}, WorkingPrecision -> 30]
 W02   WP-DROPPED         # NIntegrate[1/z, {z, 1, I, -1, -I, 1}, WorkingPrecision -> 50]
 W03   WP-DROPPED         # NIntegrate[1/x, {x, -1, 0, 2}, Method -> "PrincipalValue", WorkingPrecision -> 30]
@@ -115,7 +99,6 @@ W05   WRONG-SILENT       # NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Method -> "Mont
 W06   WP-DROPPED         # NIntegrate[Exp[I z], {z, 0, I Infinity}, WorkingPrecision -> 30]
 W07   WP-DROPPED         # NIntegrate[Exp[z], {z, 0, 1 + I}, WorkingPrecision -> 30]
 W12   PREC-OVERSTATED    # NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, WorkingPrecision -> 30]
-W13   INACCURATE         # NIntegrate[Floor[3 x] Exp[x], {x, 0, 1}, WorkingPrecision -> 30]
 N03   TIMEOUT            # NIntegrate[1/(1 + x^2 + y^2 + z^2)^2, {x, -Infinity, Infinity}, {y, -Infinity, Infinity},
 N04   TIMEOUT            # NIntegrate[1/(1 + x^2 + y^2 + z^2)^3, {x, -Infinity, Infinity}, {y, -Infinity, Infinity},
 Q01   WRONG-SILENT       # NIntegrate[Exp[-(x1 + x2 + x3 + x4 + x5 + x6)], {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1}, {x4, 

@@ -14,7 +14,15 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define DEN_TS_TMAX   4.5      /* tanh-sinh |t| cap (weight underflows beyond)  */
+/* tanh-sinh |t| cap.  The weight of a REGULAR integrand underflows near
+ * t = 4.5 and the tail cut stops it there; a strong endpoint singularity
+ * (x - a)^alpha, alpha near -1, still carries mass far below: the terms decay
+ * only like exp(-(1 + alpha) (pi/2) e^|t|), and x^-0.9 has a relative 7e-7 of
+ * its integral below the node at t = 4.5 (x ~ 1e-61) -- the cap was the whole
+ * error of NIntegrate[x^-0.9, {x, 0, 1}, Method -> "DoubleExponential"].  So
+ * the cap is where the endpoint offset itself leaves the double range
+ * ((pi/2) sinh t = 354, the term function's own guard). */
+#define DEN_TS_TMAX   6.2
 #define DEN_SS_TMAX   5.0      /* sinh-sinh |t| cap (x overflows beyond)        */
 #define DEN_REL_FLOOR 1e-17    /* tail cut: term < floor * running max          */
 
@@ -80,13 +88,16 @@ static bool den_ss_thunk(DeQuadSampleMachine f, void* ctx, double t, double _Com
 }
 
 static bool den_run_machine(DenTermMachine term, void* tctx, double tmax,
-                            double reltol, int max_levels,
-                            double _Complex* result, double* abserr) {
+                            double reltol, int max_levels, int min_level,
+                            double _Complex* result, double* abserr,
+                            bool* all_zero) {
     if (reltol <= 0.0) reltol = 1e-13;
     if (max_levels < 1) max_levels = 1;
+    if (min_level > max_levels) min_level = max_levels;
     double h = 1.0;
     double _Complex prev = 0.0, best = 0.0;
     bool have_prev = false, any = false;
+    double maxabs = 0.0;      /* largest |term| of the run (all_zero) */
     *abserr = INFINITY;
 
     for (int level = 0; level <= max_levels; level++, h *= 0.5) {
@@ -113,19 +124,25 @@ static bool den_run_machine(DenTermMachine term, void* tctx, double tmax,
                 if (act == DE_TAIL_ADD_STOP) break;
             }
         }
+        if (maxterm > maxabs) maxabs = maxterm;
         double _Complex Ival = h * sum;
         best = Ival;
-        if (have_prev) {
+        /* MinRecursion: no verdict before level min_level (an all-zero first
+         * level agrees with an all-zero second one about a feature neither
+         * sampled) */
+        if (have_prev && level >= min_level) {
             double diff = cabs(Ival - prev);
             *abserr = diff;
             if (diff <= reltol * cabs(Ival) + 1e-300) {
                 if (!any) break;               /* no numeric sample at all */
+                if (all_zero) *all_zero = (maxabs == 0.0);
                 *result = Ival; return true;
             }
         }
         prev = Ival;
         have_prev = true;
     }
+    if (all_zero) *all_zero = any && (maxabs == 0.0);
     *result = any ? best : NAN + NAN * I;
     return false;
 }
@@ -134,14 +151,34 @@ bool denint_tanhsinh_machine(DeQuadSampleMachine f, void* ctx, double a, double 
                              double reltol, int max_levels,
                              double _Complex* result, double* abserr) {
     DenTsCtx c = { f, ctx, a, b };
-    return den_run_machine(den_ts_thunk, &c, DEN_TS_TMAX, reltol, max_levels, result, abserr);
+    return den_run_machine(den_ts_thunk, &c, DEN_TS_TMAX, reltol, max_levels, 0,
+                           result, abserr, NULL);
+}
+
+bool denint_tanhsinh_machine_ex(DeQuadSampleMachine f, void* ctx, double a, double b,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero) {
+    DenTsCtx c = { f, ctx, a, b };
+    return den_run_machine(den_ts_thunk, &c, DEN_TS_TMAX, reltol, max_levels, min_level,
+                           result, abserr, all_zero);
 }
 
 bool denint_sinhsinh_machine(DeQuadSampleMachine f, void* ctx,
                              double reltol, int max_levels,
                              double _Complex* result, double* abserr) {
     DenTsCtx c = { f, ctx, 0.0, 0.0 };
-    return den_run_machine(den_ss_thunk, &c, DEN_SS_TMAX, reltol, max_levels, result, abserr);
+    return den_run_machine(den_ss_thunk, &c, DEN_SS_TMAX, reltol, max_levels, 0,
+                           result, abserr, NULL);
+}
+
+bool denint_sinhsinh_machine_ex(DeQuadSampleMachine f, void* ctx,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero) {
+    DenTsCtx c = { f, ctx, 0.0, 0.0 };
+    return den_run_machine(den_ss_thunk, &c, DEN_SS_TMAX, reltol, max_levels, min_level,
+                           result, abserr, all_zero);
 }
 
 /* ================================================================== *

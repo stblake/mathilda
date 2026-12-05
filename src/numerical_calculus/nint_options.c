@@ -382,8 +382,6 @@ void ni_gk_budget(const NiOpts* o, int* max_subdiv, long* max_eval) {
         if (cap > NI_GK_MAX_SUBDIV) cap = NI_GK_MAX_SUBDIV;
         *max_subdiv = cap;
     }
-    if (o->min_recursion > 0 && *max_subdiv < o->min_recursion)
-        *max_subdiv = o->min_recursion;
     *max_eval = (o->max_points > 0) ? o->max_points : 0;
 }
 

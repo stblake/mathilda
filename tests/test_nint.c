@@ -1238,7 +1238,10 @@ static void test_accgl_states_goal(void) {
     int saved = dup(STDERR_FILENO);
     FILE* sink = freopen(path, "w+", stderr);
     ASSERT(sink != NULL);
-    char* r = eval_str("NIntegrate[Abs[Sin[1000 x]], {x, 0, 1}, MaxRecursion -> 2]");
+    /* Sqrt[Sin^2] rather than Abs[Sin]: the kinks of Abs[Sin[1000 x]] are
+     * now split at exactly (ni_machine_breakpoints), and that integral meets
+     * its goal */
+    char* r = eval_str("NIntegrate[Sqrt[Sin[1000 x]^2], {x, 0, 1}, MaxRecursion -> 2]");
     fflush(stderr);
     if (saved != -1) { dup2(saved, STDERR_FILENO); close(saved); }
     free(r);
