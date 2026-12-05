@@ -5319,7 +5319,17 @@ void info_init(void) {
         "\t(rewrite-basis form) as the GF(p) engine instead of F4: no\n"
         "\tS-pair of a regular sequence reduces to zero (GroebnerBasis::f5na\n"
         "\twhen it cannot apply).  The basis is the same reduced basis\n"
-        "\twhatever the method.  Other settings emit\n"
+        "\twhatever the method.\n"
+        "Method -> {method, \"Certify\" -> False} (method optional, default\n"
+        "\tAutomatic) skips the exact proof over Q: the lifted basis is\n"
+        "\taccepted once it reproduces one more prime's image and every\n"
+        "\tinput reduces to 0 by it.  The result is correct with high\n"
+        "\tprobability but NOT proven (a basis of a larger ideal, or with\n"
+        "\twrong coefficients, is possible in principle); a failed input\n"
+        "\tcheck falls back to more primes and then to the certified route.\n"
+        "\tThe default, \"Certify\" -> True, is proven.  Applies to this call\n"
+        "\tonly (never to Solve, Reduce, ... run inside or after it); a\n"
+        "\tno-op over GF(p).  Other settings emit\n"
         "\tGroebnerBasis::nimpl and fall back; a non-prime Modulus emits\n"
         "\tGroebnerBasis::modnotimpl and the basis is computed over Q.\n"
         "Polynomial equations (Equal[a, b]) are accepted in place of\n"
@@ -5343,7 +5353,8 @@ void info_init(void) {
         "Method -> Automatic (default) | \"F4\" | \"F5\" | \"Buchberger\" |\n"
         "\t\"GroebnerWalk\" selects the engine of that basis, with the\n"
         "\tmeanings of GroebnerBasis's Method option; the eliminant is the\n"
-        "\tsame whatever the method.");
+        "\tsame whatever the method.  {method, \"Certify\" -> False} takes\n"
+        "\tthe unproven lift over Q, as for GroebnerBasis (this call only).");
     symtab_set_docstring("SolveAlways",
         "SolveAlways[eqns, vars]\n"
         "\tfinds values of parameters appearing in eqns but not in vars\n"

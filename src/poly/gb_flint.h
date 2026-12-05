@@ -21,6 +21,35 @@
  * A nesting counter; register it for TimeConstrained unwind. */
 int* gb_flint_force_modular_counter(void);
 
+/* GroebnerBasis Method -> {..., "Certify" -> False}: the multi-modular routes
+ * over Q accept a lifted basis WITHOUT the exact certificate -- once the
+ * candidate reproduces one more prime's image and every input reduces to 0 by
+ * it over Q (the one check kept) -- instead of certificates (a), (c) and (c')
+ * and the homogenised route.  The basis is then right with high probability,
+ * not proven.  A failed input check means more primes; the third makes the
+ * rest of the call certified.
+ *
+ * Scoped to ONE user-level call: gb_flint_unproven_enter records the
+ * evaluator's builtin depth of the caller, and the routes honour the request
+ * only at that depth -- a Groebner computation started from a nested
+ * evaluation (Solve, Reduce, ... reached through evaluate()) runs certified,
+ * as does every engine caller that does not bracket itself (they never set
+ * it).  enter saves the previous state into *saved (on = 0 clears it: a
+ * nested certified user call is certified throughout), leave restores it.
+ * The state is an int registered with the TimeConstrained unwind
+ * (gb_flint_unproven_counter), so a timeout that skips leave restores it. */
+void gb_flint_unproven_enter(int on, int* saved);
+void gb_flint_unproven_leave(int saved);
+int* gb_flint_unproven_counter(void);
+/* Tests: nonzero when the unproven acceptance is in force at the current
+ * evaluator depth; the number of bases it has accepted so far in this
+ * process; and a fault injection -- the next n input checks report failure
+ * (the fallback to more primes and then the certified route).  Not reachable
+ * from the language. */
+int gb_flint_unproven_active(void);
+long gb_flint_unproven_hits(void);
+void gb_flint_unproven_inject_failures(int n);
+
 /* Over Q: F rational GBPolys sharing one order. */
 int gb_flint_buchberger(GBPoly* const* F, size_t n, GBPoly*** out, size_t* out_n);
 

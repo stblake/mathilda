@@ -30,4 +30,9 @@ int mp_parallel_for(MpRangeFn fn, void* ctx, int64_t n, double work);
  * test can run k threads on any machine. */
 void mp_parallel_set_cap(long k);
 
+/* The number of workers a large job would get now (1 when serial: threads
+ * off, inside a region, or capped at 1 by MATHILDA_MP_THREADS).  For a
+ * driver that sizes its batches to the workers it has. */
+int mp_parallel_width(void);
+
 #endif

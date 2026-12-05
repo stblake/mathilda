@@ -2331,6 +2331,14 @@ target_include_directories(groebner_tests PRIVATE ../src)
 add_executable(groebner_methods_tests test_groebner_methods.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(groebner_methods_tests PRIVATE ../src)
 
+# Method -> {..., "Certify" -> False}: the unproven lift over Q equals the
+# certified basis, survives unlucky primes, and is scoped to one user call.
+# The larger benchmark cases are the nightly *stress* suite.
+add_executable(groebner_unproven_tests test_groebner_unproven.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_unproven_tests PRIVATE ../src ../src/poly)
+add_executable(groebner_unproven_stress_tests test_groebner_unproven_stress.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_unproven_stress_tests PRIVATE ../src ../src/poly)
+
 add_executable(eliminate_tests test_eliminate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(eliminate_tests PRIVATE ../src)
 
