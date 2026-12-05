@@ -530,3 +530,46 @@ What remains on the F5 rows is the reduction itself (katsura-11's 98.5 M entries
 - **The 62-bit route never uses the dense D kernel** (it needs p < 2^31). The D block of cyclic-7 over Q is 22 % of the call.
 - **The prime budget is already tight** (§9.4). Nothing is to be won by stopping the lift earlier.
 - **The census on GF(2)**: exact repeats are 2 %. G3.2 does nothing for mq.
+
+### 9.7 G3.8 measured: the final interreduction as one matrix
+
+2026-12-05. `f4_finish` (`src/poly/gb_f4.c`) is the last step of every GF(p) engine: F4 calls it directly, and F5 (alone or in the hybrid) reaches it through `gb_f4_reduce_nmod`. So F4 had the same slow step, and one change fixes both.
+
+- **The old step** (`f4_interreduce_heap`, still selectable with `MATHILDA_GB_INTERREDUCE=heap` for A/B and the tests). The minimal elements were reduced one at a time in ascending order, each by the earlier, already reduced ones. Every live monomial went through a max-heap (a `gbm_cmp` of up to nv words per level), a divisor search, and, for each term of the chosen reducer, a monomial product interned through the hash table and an `nmod_mul`. Each entry was one product. The products were recomputed for every element that met the same reducer, and the arithmetic was full `nmod` reductions rather than lazy sums.
+- **The new step** (`f4_interreduce`).
+  - The minimal basis is a Groebner basis with distinct leading monomials, so the reduced element is `LM(g) + NF(tail(g))`, and the normal form is unique whichever reducers produce it.
+  - *Symbolic preprocessing.* The columns are the tails' monomials, closed under the reducer rows. Each column that a leading monomial divides gets one pivot row: the element itself when the column is its leading monomial (in a minimal basis nothing else divides it), otherwise `u b` for the shortest such b. The candidates are scanned shortest first, so the first divisor found is the reducer (noon-8 has 1338 elements).
+  - *Reduction.* Each element's tail is loaded into a dense accumulator and reduced by `gb_mat_reduce`, the F4 kernel. What is left lies in the columns without a pivot, and only those are read back.
+  - The pivot rows never change, so the rows are independent. They run on the `mp_parallel_for` pool, and the result is the same for any thread count.
+- **The minimal-basis scan and the sort.** The quadratic divisibility scan now reads the leading monomials, masks and degrees from flat arrays and stops at the first divisor. The ascending sort is now a merge sort; it was an insertion sort.
+
+Matrix sizes (`MATHILDA_GB_PROFILE=2`) mod 65521:
+
+| case | elements | reducer rows | columns | entries |
+|---|---|---|---|---|
+| eco-12 | 743 | 12,197 | 13,964 | 1.13 M |
+| katsura-11 | 1,050 | 1,367 | 4,465 | 1.69 M |
+| noon-8 | 1,338 | 7,971 | 15,650 | 0.50 M |
+
+msolve's eco-12 matrix is 6,502 × 7,526. Its pivot columns are half of ours, and both have 1,024 columns without a pivot. The F5 basis that is handed over has longer tails than msolve's F4 basis.
+
+One thread, best of three, heap and matrix alternated run by run on the same binary (the machine had a load average of 6–15 from other jobs, so the absolute times are about 1.2–1.4× those of §9.2). "interred." is the profile's final-interreduction phase in ms; "total" is the whole call in s:
+
+| case | interred. before | after | factor | total before | after | ratio |
+|---|---|---|---|---|---|---|
+| eco-10 mod p | 19.4 | 3.6 | 5.4 | 0.119 | 0.106 | 0.89 |
+| eco-11 mod p | 162 | 21.0 | 7.7 | 0.677 | 0.513 | 0.76 |
+| eco-12 mod p | 1843 | 169 | **10.9** | 4.36 | 2.68 | **0.61** |
+| katsura-10 mod p | 97.7 | 30.6 | 3.2 | 1.79 | 1.72 | 0.96 |
+| katsura-11 mod p | 342 | 99 | 3.4 | 8.97 | 8.71 | 0.97 |
+| noon-8 mod p | 94.8 | 56.4 | 1.7 | 1.15 | 1.10 | 0.95 |
+| cyclic-8 mod p | 54.8 | 6.7 | 8.2 | 3.45 | 3.28 | 0.95 |
+| eco-11 Q unproven | 1196 | 223 | 5.4 | 4.65 | 3.61 | **0.78** |
+| katsura-9 Q unproven | 349 | 121 | 2.9 | 7.40 | 7.01 | 0.95 |
+
+- **Against the estimate of §9.5** (÷10 on the phase; eco-12 ×1.59, eco-11 Q ×1.30): eco-12 reached ÷10.9 and ×1.63; eco-11 Q reached ×1.29. On katsura and noon the factor is 2–3, because their interreduction was a smaller and denser share to begin with.
+- **What is left in the phase on noon-8.** Of 56 ms, about 65 % is the row reductions with their read-back and about 25 % is symbolic preprocessing. Converting the basis to `nmod_mpoly` and back (`f4_poly_from` and the output loop of `f4_finish`) costs about as much again. That cost is charged to "convert", which belongs to G3.5.
+- **No regression.** Over all 38 GF(p) rows of 272 (grevlex, Lex, mq mod 2) and the 29 Q unproven rows, no row is slower by more than the noise of a millisecond-scale run. The worst ratios are 1.09–1.10 on cyclic-5 and reimer-4 Lex mod p (1–3 ms calls). On those calls the phase moved by under 0.02 ms: the matrix's fixed set-up is about 10 µs.
+- **Correctness.**
+  - The bases are byte-identical (the `InputForm` of the result, hashed) on every row: GF(65521) grevlex and Lex with `Automatic`; `Automatic` on mq12–mq20 mod 2; `"F4"` and `"F5"` on all 22 grevlex rows mod 65521; `"F4"` on mq12–mq18 mod 2 (`"F5"` alone on mq mod 2 does not finish within 900 s with either path, which predates this change); Q certified on the 25 rows under about 30 s; Q unproven on every row but katsura-11 (a 325 s call), including katsura-10, cyclic-8 and eco-12.
+  - Differential fuzz: `fuzz_gfp.m` gave 3,564 comparisons (seeds 1–6, F5 and F4 against Buchberger) and `fuzz_dense.m` 1,170 (F5 against F4), with 0 mismatches. `fuzz_q.m` output is identical under the matrix and heap paths.

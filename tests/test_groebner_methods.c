@@ -817,6 +817,119 @@ static void test_threads_and_kernels(void) {
     mp_parallel_set_cap(0);
 }
 
+/* The final interreduction (G3.8): the one-matrix path and the heap path it
+ * replaced (MATHILDA_GB_INTERREDUCE=heap) give the same reduced basis, word
+ * for word -- on a Groebner basis padded with many redundant elements
+ * (scaled copies, multiples, sums of multiples: every one in the ideal, so
+ * the set is still a Groebner basis), at a one-word, a two-word and a tiny
+ * prime, and through GroebnerBasis (F4, F5, the hybrid, Lex, over Q), at 1
+ * and 8 threads. */
+static ulong ir_hash(nmod_mpoly_struct* G, slong ng, const nmod_mpoly_ctx_t ctx) {
+    ulong h = (ulong)ng;
+    for (slong i = 0; i < ng; i++) {
+        for (slong t = 0; t < G[i].length; t++) {
+            h = h * UWORD(1000003) + G[i].coeffs[t];
+            ulong ex[8];
+            nmod_mpoly_get_term_exp_ui(ex, G + i, t, ctx);
+            for (slong v = 0; v < ctx->minfo->nvars; v++) h = h * UWORD(131) + ex[v];
+        }
+    }
+    return h;
+}
+
+static void test_final_interreduction(void) {
+    const char* kv[] = { "x0", "x1", "x2", "x3", "x4", "x5" };
+    const char* k5[] = {
+        "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2+2*x5^2-x0",
+        "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4+2*x4*x5-x1",
+        "2*x0*x2+x1^2+2*x1*x3+2*x2*x4+2*x3*x5-x2",
+        "2*x0*x3+2*x1*x2+2*x1*x4+2*x2*x5-x3",
+        "2*x0*x4+2*x1*x3+2*x1*x5+x2^2-x4",
+        "x0+2*x1+2*x2+2*x3+2*x4+2*x5-1" };
+    const ulong primes[] = { 32003, UWORD(4294967311), 7 };
+    for (int k = 0; k < 3; k++) {
+        nmod_mpoly_ctx_t ctx; nmod_mpoly_ctx_init(ctx, 6, ORD_DEGREVLEX, primes[k]);
+        nmod_mpoly_struct F[6];
+        for (int i = 0; i < 6; i++) {
+            nmod_mpoly_init(F + i, ctx);
+            ASSERT(nmod_mpoly_set_str_pretty(F + i, k5[i], kv, ctx) == 0);
+        }
+        nmod_mpoly_struct* G = NULL; slong ng = 0; int e = 0;
+        ASSERT(gb_f4_nmod(F, 6, ctx, &G, &ng, &e));
+        ulong h0 = ir_hash(G, ng, ctx);
+        /* the padded basis: G, then 3 g, x_v g, x_v g_i + 5 x_w g_j + g_l */
+        slong nr = 0, cr = 4 * ng + 8;
+        nmod_mpoly_struct* R = flint_malloc((size_t)cr * sizeof(nmod_mpoly_struct));
+        nmod_mpoly_t xv, a, b;
+        nmod_mpoly_init(xv, ctx); nmod_mpoly_init(a, ctx); nmod_mpoly_init(b, ctx);
+        for (slong i = 0; i < ng; i++) {
+            nmod_mpoly_init(R + nr, ctx); nmod_mpoly_scalar_mul_ui(R + nr, G + ng - 1 - i, 3, ctx); nr++;
+            nmod_mpoly_gen(xv, (slong)(i % 6), ctx);
+            nmod_mpoly_init(R + nr, ctx); nmod_mpoly_mul(R + nr, xv, G + i, ctx); nr++;
+            nmod_mpoly_mul(a, xv, G + i, ctx);
+            nmod_mpoly_gen(xv, (slong)((i + 2) % 6), ctx);
+            nmod_mpoly_mul(b, xv, G + (i + 1) % ng, ctx);
+            nmod_mpoly_scalar_mul_ui(b, b, 5, ctx);
+            nmod_mpoly_add(a, a, b, ctx);
+            nmod_mpoly_add(a, a, G + (i + 3) % ng, ctx);
+            nmod_mpoly_init(R + nr, ctx); nmod_mpoly_set(R + nr, a, ctx); nr++;
+        }
+        for (slong i = 0; i < ng; i++) { nmod_mpoly_init(R + nr, ctx); nmod_mpoly_set(R + nr, G + i, ctx); nr++; }
+        nmod_mpoly_clear(xv, ctx); nmod_mpoly_clear(a, ctx); nmod_mpoly_clear(b, ctx);
+        for (int mode = 0; mode < 2; mode++) {
+            if (mode) setenv("MATHILDA_GB_INTERREDUCE", "heap", 1);
+            for (int c = 0; c < 2; c++) {
+                mp_parallel_set_cap(c ? 8 : 1);
+                nmod_mpoly_struct* H = NULL; slong nh = 0; int e2 = 0;
+                ASSERT(gb_f4_reduce_nmod(R, nr, ctx, &H, &nh, &e2));
+                ASSERT(nh == ng);
+                ASSERT(ir_hash(H, nh, ctx) == h0);
+                for (slong i = 0; i < nh; i++) ASSERT(nmod_mpoly_equal(H + i, G + i, ctx));
+                for (slong i = 0; i < nh; i++) nmod_mpoly_clear(H + i, ctx);
+                flint_free(H);
+            }
+            unsetenv("MATHILDA_GB_INTERREDUCE");
+        }
+        mp_parallel_set_cap(0);
+        for (slong i = 0; i < nr; i++) nmod_mpoly_clear(R + i, ctx);
+        flint_free(R);
+        for (slong i = 0; i < ng; i++) nmod_mpoly_clear(G + i, ctx);
+        flint_free(G);
+        for (int i = 0; i < 6; i++) nmod_mpoly_clear(F + i, ctx);
+        nmod_mpoly_ctx_clear(ctx);
+    }
+    /* through GroebnerBasis: the matrix path against the heap path */
+    const char* calls[] = {
+        "GroebnerBasis[First[katsura[6]], Last[katsura[6]], MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003]",
+        "GroebnerBasis[First[cyclic[6]], Last[cyclic[6]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 32003]",
+        "GroebnerBasis[First[katsura[5]], Last[katsura[5]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F5\", Modulus -> 7]",
+        "GroebnerBasis[First[katsura[5]], Last[katsura[5]], MonomialOrder -> DegreeReverseLexicographic, Modulus -> 4294967311]",
+        "GroebnerBasis[First[cyclic[5]], Last[cyclic[5]], Modulus -> 32003]",
+        "GroebnerBasis[First[katsura[5]], Last[katsura[5]], MonomialOrder -> DegreeReverseLexicographic]",
+        "GroebnerBasis[First[cyclic[5]], Last[cyclic[5]]]",
+        NULL };
+    for (int i = 0; calls[i]; i++) {
+        char* a = eval_str(calls[i]);
+        setenv("MATHILDA_GB_INTERREDUCE", "heap", 1);
+        char* b = eval_str(calls[i]);
+        unsetenv("MATHILDA_GB_INTERREDUCE");
+        mp_parallel_set_cap(8);
+        char* c = eval_str(calls[i]);
+        mp_parallel_set_cap(0);
+        if (strcmp(a, b) != 0 || strcmp(a, c) != 0) fprintf(stdout, "FAIL: %s\n", calls[i]);
+        ASSERT_STR_EQ(a, b);
+        ASSERT_STR_EQ(a, c);
+        free(a); free(b); free(c);
+    }
+    assert_eval_leak_free("GroebnerBasis[First[katsura[5]], Last[katsura[5]], "
+                          "MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003]");
+    assert_eval_leak_free("GroebnerBasis[First[cyclic[5]], Last[cyclic[5]], "
+                          "MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 4294967311]");
+    /* an abort inside the final interreduction's matrix holds nothing */
+    assert_aborts_hold_nothing("TimeConstrained[GroebnerBasis[First[katsura[8]], Last[katsura[8]],"
+                               " MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003], 0.01]");
+}
+
 /* Over Q, "F5" is the multimodular route with F5 at every prime; its
  * certificate is engine-independent.  A form neither F4 nor F5 covers warns. */
 static void test_f5_over_q_and_coverage(void) {
@@ -893,6 +1006,7 @@ int main(void) {
     TEST(test_abort_leak_free);
     TEST(test_methods_agree_families);
     TEST(test_threads_and_kernels);
+    TEST(test_final_interreduction);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);
     TEST(test_method_f5);

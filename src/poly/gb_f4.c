@@ -29,7 +29,8 @@
  *     divides: it is a new basis element (the pairs updated).
  *
  * The output is the reduced basis: the minimal one, each element's tail
- * reduced by the smaller ones (f4_interreduce).
+ * replaced by its normal form, all of them in one matrix (f4_interreduce;
+ * F5 ends here too, through gb_f4_reduce_nmod).
  *
  * Threads (v0.6973): the S-rows of a round are first reduced by the known
  * pivots alone, each independently, on the mp_parallel_for pool (above a work
@@ -856,7 +857,7 @@ out:
  * in place: each element by the ones before it, which are already reduced,
  * so every reducer is final.  A heap of monomial ids and a coefficient per
  * id: no FLINT division (whose stack use does not suit worker threads). */
-static int f4_interreduce(F4* S, const slong* sel, slong ns) {
+static int f4_interreduce_heap(F4* S, const slong* sel, slong ns) {
     slong nv = S->M.nv;
     ulong* coef = NULL; char* inh = NULL; slong ccap = 0;
     /* the reducer of monomial m among sel[0..iscan[m]): ibest[m] (a position
@@ -938,6 +939,259 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
     return ok;
 }
 
+/* The final interreduction as ONE matrix (G3.8, msolve's "reduce final
+ * basis").  The minimal basis sel[0..ns) is a Groebner basis with distinct
+ * leading monomials, so the reduced form of element g is
+ *     LM(g) + NF(tail(g)),
+ * the normal form being unique whatever reducers produce it.  So:
+ *  1. SYMBOLIC PREPROCESSING: the columns are the monomials of the tails
+ *     and, to closure, of the reducer rows: every column some leading
+ *     monomial divides gets a pivot row -- the element itself when the column
+ *     is its leading monomial (a minimal basis: no other leading monomial
+ *     divides it), else u b for the shortest such element b.
+ *  2. Each element's TAIL is loaded and reduced by those pivot rows, column
+ *     by column from the left (gb_mat_reduce): what survives lies in the
+ *     columns no leading monomial divides, i.e. it is the normal form.
+ * The pivot rows are never changed, so the rows are independent: they run on
+ * the mp_parallel_for pool, each into its own accumulator, and the result is
+ * the same for any number of threads.  The matrix is the F4 kernel's
+ * (gb_f4_internal.h).
+ *
+ * Against the heap path (f4_interreduce_heap, the path before G3.8): it reduced the
+ * elements in ascending order, each popped monomial a heap pop (gbm_cmp per
+ * level), a reducer search, a product per reducer term interned through the
+ * hash table and an nmod_mul per term -- one product per entry, recomputed
+ * for every element that met the same reducer.  Here each reducer row's
+ * monomials are interned once, and an entry costs one 32-bit multiply-add in
+ * the accumulator.
+ *
+ * 1, or 0 on the deadline (everything freed, the basis untouched). */
+typedef struct {
+    const GbMat* X; slong ncols;
+    const slong* bfirst;    /* by element: the first column of its tail, -1 none */
+    const slong* lcol;      /* by element: its leading column */
+    const slong* npc; slong nnp;    /* the columns without a pivot, ascending */
+    ulong** rcf; uint32_t** rcol; slong* rlen;     /* the reduced elements */
+    volatile int expired;
+} F4IrJob;
+
+static void f4_ir_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
+    (void)chunk;
+    F4IrJob* J = vctx;
+    const GbMat* X = J->X;
+    slong st = X->small ? 1 : 2;
+    ulong* acc = flint_calloc((size_t)(2 * (J->ncols ? J->ncols : 1)), sizeof(ulong));
+    for (int64_t a = lo; a < hi; a++) {
+        if (((a - lo) & 15) == 15 && (J->expired || tc_deadline_passed())) { J->expired = 1; break; }
+        slong first = J->bfirst[a];
+        slong nnz = 0, last = -1, lead = -1;
+        if (first >= 0) {
+            /* the tail alone: pivot row a's entries right of its lead */
+            const uint32_t* col = X->col[a];
+            slong len = X->len[a];
+            if (X->small) for (slong t = 1; t < len; t++) acc[col[t]] = X->cf32[a][t];
+            else for (slong t = 1; t < len; t++) { acc[2 * col[t]] = X->cf[a][t]; acc[2 * col[t] + 1] = 0; }
+            last = X->cmax[a];
+            lead = gb_mat_reduce(X, acc, first, &last, &nnz);
+        }
+        /* every column first..last is now reduced mod p, the pivot columns
+         * zero: the survivors, in the columns without a pivot, are the normal
+         * form of the tail.  Only those columns are read (noon-8: 1.6k of
+         * 15.6k; a scan of every column cost as much as the reduction) */
+        ulong* cf = flint_malloc((size_t)(nnz + 1) * sizeof(ulong));
+        uint32_t* cl = flint_malloc((size_t)(nnz + 1) * sizeof(uint32_t));
+        cf[0] = 1; cl[0] = (uint32_t)J->lcol[a];
+        slong q = 1;
+        if (lead >= 0) {
+            slong lo2 = 0, hi2 = J->nnp;                /* the first non-pivot column >= lead */
+            while (lo2 < hi2) { slong mid = (lo2 + hi2) / 2; if (J->npc[mid] < lead) lo2 = mid + 1; else hi2 = mid; }
+            for (slong i = lo2; i < J->nnp && J->npc[i] <= last; i++) {
+                slong c = J->npc[i];
+                ulong x = acc[st * c];
+                if (!x) continue;
+                acc[st * c] = 0; acc[st * c + st - 1] = 0;
+                cf[q] = x; cl[q] = (uint32_t)c; q++;
+            }
+        }
+        J->rcf[a] = cf; J->rcol[a] = cl; J->rlen[a] = q;
+    }
+    flint_free(acc);
+}
+
+/* A candidate reducer: its length and its position in sel. */
+typedef struct { slong len, pos; } F4IrKey;
+static int f4_ir_key_cmp(const void* x, const void* y) {
+    const F4IrKey* a = x; const F4IrKey* b = y;
+    if (a->len != b->len) return a->len < b->len ? -1 : 1;
+    return a->pos < b->pos ? -1 : a->pos > b->pos;
+}
+
+static int f4_interreduce(F4* S, const slong* sel, slong ns) {
+    if (ns == 0) return 1;
+    slong nv = S->M.nv;
+    int ok = 1;
+    /* the pivot rows: 0..ns-1 the elements themselves, then the reducers */
+    slong npv = ns, cpv = 2 * ns + 64;
+    slong* rpoly = flint_malloc((size_t)cpv * sizeof(slong));     /* row -> element of B */
+    slong** rmon = flint_calloc((size_t)cpv, sizeof(slong*));     /* reducer rows' monomials */
+    for (slong a = 0; a < ns; a++) rpoly[a] = sel[a];
+    /* monomial id -> pivot row (-1: a column with none, -2: unseen) */
+    slong pcap = S->M.n + 1024;
+    slong* pivot_of = flint_malloc((size_t)pcap * sizeof(slong));
+    for (slong k = 0; k < pcap; k++) pivot_of[k] = -2;
+    slong* todo = NULL; slong ntodo = 0, ctodo = 0;
+#define IR_SEEN(id) do { \
+        if ((id) >= pcap) { slong nc_ = 2 * pcap + (id); \
+            pivot_of = flint_realloc(pivot_of, (size_t)nc_ * sizeof(slong)); \
+            for (slong z_ = pcap; z_ < nc_; z_++) pivot_of[z_] = -2; \
+            pcap = nc_; } \
+        if (pivot_of[(id)] == -2) { pivot_of[(id)] = -1; \
+            if (ntodo == ctodo) { ctodo = ctodo ? 2 * ctodo : 1024; \
+                todo = flint_realloc(todo, (size_t)ctodo * sizeof(slong)); } \
+            todo[ntodo++] = (id); } } while (0)
+    for (slong a = 0; a < ns; a++) {
+        const F4Poly* f = S->B + sel[a];
+        for (slong t = 0; t < f->len; t++) IR_SEEN(f->mon[t]);
+        pivot_of[f->mon[0]] = a;
+    }
+    /* the candidate reducers shortest first (ties by position): the first
+     * whose leading monomial divides a column is its reducer, so the scan
+     * stops there instead of running over every element (noon-8: 1338) */
+    F4IrKey* key = flint_malloc((size_t)ns * sizeof(F4IrKey));
+    for (slong a = 0; a < ns; a++) { key[a].len = S->B[sel[a]].len; key[a].pos = a; }
+    qsort(key, (size_t)ns, sizeof(F4IrKey), f4_ir_key_cmp);
+    ulong* smask = flint_malloc((size_t)ns * sizeof(ulong));
+    slong* slm = flint_malloc((size_t)ns * sizeof(slong));
+    for (slong k = 0; k < ns; k++) {
+        slm[k] = S->B[sel[key[k].pos]].mon[0];
+        smask[k] = S->M.mask[slm[k]];
+    }
+    /* symbolic preprocessing, to closure */
+    ulong* u = flint_malloc((size_t)nv * sizeof(ulong));
+    ulong* tmp = flint_malloc((size_t)nv * sizeof(ulong));
+    for (slong i = 0; i < ntodo; i++) {
+        if ((i & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
+        slong m = todo[i];
+        if (pivot_of[m] >= 0) continue;
+        ulong mm = S->M.mask[m];
+        slong b = -1;
+        for (slong k = 0; k < ns; k++) {
+            if (smask[k] & ~mm) continue;
+            if (gbm_divides(&S->M, slm[k], m)) { b = key[k].pos; break; }
+        }
+        if (b < 0) continue;                    /* in the normal form */
+        const F4Poly* g = S->B + sel[b];
+        const ulong* em = S->M.ex + m * nv;
+        const ulong* eg = S->M.ex + g->mon[0] * nv;
+        for (slong v = 0; v < nv; v++) u[v] = em[v] - eg[v];
+        ulong hu = gbm_hash(&S->M, u);
+        if (npv == cpv) {
+            cpv *= 2;
+            rpoly = flint_realloc(rpoly, (size_t)cpv * sizeof(slong));
+            rmon = flint_realloc(rmon, (size_t)cpv * sizeof(slong*));
+        }
+        slong r = npv++;
+        rpoly[r] = sel[b];
+        rmon[r] = flint_malloc((size_t)g->len * sizeof(slong));
+        rmon[r][0] = m;
+        for (slong t = 1; t < g->len; t++) {
+            slong mt = gbm_mul_h(&S->M, g->mon[t], u, hu, tmp);
+            rmon[r][t] = mt;
+            IR_SEEN(mt);
+        }
+        pivot_of[m] = r;
+    }
+#undef IR_SEEN
+    flint_free(u); flint_free(tmp); flint_free(smask); flint_free(slm); flint_free(key);
+    slong ncols = ntodo;
+    slong* colof = NULL;
+    GbMat X; memset(&X, 0, sizeof X);
+    slong* bfirst = NULL; slong* lcol = NULL;
+    slong* npc = NULL; slong nnp = 0;
+    F4IrJob J; memset(&J, 0, sizeof J);
+    if (!ok) goto out;
+    {
+        slong* stmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
+        gbm_sort(&S->M, todo, ncols, stmp);         /* descending: column 0 the largest */
+        flint_free(stmp);
+    }
+    colof = flint_malloc((size_t)pcap * sizeof(slong));
+    for (slong c = 0; c < ncols; c++) colof[todo[c]] = c;
+    X.mod = S->mod; X.small = S->small; X.p2 = X.small ? S->mod.n * S->mod.n : 0;
+    X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
+    for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
+    X.cf32 = flint_calloc((size_t)npv, sizeof(uint32_t*));
+    X.cf = flint_calloc((size_t)npv, sizeof(ulong*));
+    X.col = flint_calloc((size_t)npv, sizeof(uint32_t*));
+    X.len = flint_malloc((size_t)npv * sizeof(slong));
+    X.cmax = flint_malloc((size_t)npv * sizeof(slong));
+    for (slong r = 0; r < npv; r++) {
+        F4Poly* g = S->B + rpoly[r];
+        if (S->small && !g->cf32) {             /* the inputs of gb_f4_reduce_nmod */
+            g->cf32 = flint_malloc((size_t)g->len * sizeof(uint32_t));
+            for (slong t = 0; t < g->len; t++) g->cf32[t] = (uint32_t)g->cf[t];
+        }
+        const slong* mon = r < ns ? g->mon : rmon[r];
+        uint32_t* col = flint_malloc((size_t)g->len * sizeof(uint32_t));
+        for (slong t = 0; t < g->len; t++) col[t] = (uint32_t)colof[mon[t]];   /* ascending */
+        X.col[r] = col; X.len[r] = g->len; X.cmax[r] = col[g->len - 1];
+        X.cf[r] = g->cf; X.cf32[r] = g->cf32;
+        X.prow[col[0]] = r;
+    }
+    bfirst = flint_malloc((size_t)ns * sizeof(slong));
+    lcol = flint_malloc((size_t)ns * sizeof(slong));
+    double nnzA = 0.0;
+    for (slong r = 0; r < npv; r++) nnzA += (double)X.len[r];
+    for (slong a = 0; a < ns; a++) { lcol[a] = X.col[a][0]; bfirst[a] = X.len[a] > 1 ? (slong)X.col[a][1] : -1; }
+    if (gbp_verbose())
+        fprintf(stderr, "  final interreduction: %ld elements + %ld reducer rows x %ld cols, %.0f entries\n",
+                (long)ns, (long)(npv - ns), (long)ncols, nnzA);
+    npc = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
+    for (slong c = 0; c < ncols; c++) if (X.prow[c] < 0) npc[nnp++] = c;
+    J.X = &X; J.ncols = ncols; J.bfirst = bfirst; J.lcol = lcol; J.expired = 0;
+    J.npc = npc; J.nnp = nnp;
+    J.rcf = flint_calloc((size_t)ns, sizeof(ulong*));
+    J.rcol = flint_calloc((size_t)ns, sizeof(uint32_t*));
+    J.rlen = flint_calloc((size_t)ns, sizeof(slong));
+    {
+        /* the cost in multiply-adds, as F4's phase 1: a row meets about half
+         * of the pivot rows' entries -- a bound; most tails meet far fewer */
+        double work = f4_threads_on() ? 0.5 * nnzA * (double)(ns < 64 ? ns : 64) : 0.0;
+        mp_parallel_for(f4_ir_task, &J, ns, work);
+    }
+    if (J.expired || tc_deadline_passed()) ok = 0;
+    if (ok) {
+        for (slong a = 0; a < ns; a++) {
+            F4Poly* f = S->B + sel[a];
+            slong q = J.rlen[a];
+            slong* mon = flint_malloc((size_t)q * sizeof(slong));
+            for (slong t = 0; t < q; t++) mon[t] = todo[J.rcol[a][t]];
+            f4_poly_clear(f);
+            f->len = q; f->mon = mon; f->cf = J.rcf[a]; f->cf32 = NULL;
+            J.rcf[a] = NULL;
+        }
+    }
+out:
+    if (J.rcf) for (slong a = 0; a < ns; a++) { flint_free(J.rcf[a]); flint_free(J.rcol[a]); }
+    flint_free(J.rcf); flint_free(J.rcol); flint_free(J.rlen);
+    if (X.col) for (slong r = 0; r < npv; r++) flint_free(X.col[r]);
+    flint_free(X.prow); flint_free(X.cf32); flint_free(X.cf); flint_free(X.col);
+    flint_free(X.len); flint_free(X.cmax);
+    flint_free(bfirst); flint_free(lcol); flint_free(colof); flint_free(npc);
+    for (slong r = ns; r < npv; r++) flint_free(rmon[r]);
+    flint_free(rmon); flint_free(rpoly); flint_free(pivot_of); flint_free(todo);
+    return ok;
+}
+
+/* The interreduction: the matrix (f4_interreduce), or the heap path when
+ * MATHILDA_GB_INTERREDUCE=heap (A/B and the tests: the reduced basis is
+ * unique, so the two agree). */
+static int f4_interreduce_any(F4* S, const slong* sel, slong ns) {
+    const char* e = getenv("MATHILDA_GB_INTERREDUCE");
+    if (e && strcmp(e, "heap") == 0) return f4_interreduce_heap(S, sel, ns);
+    return f4_interreduce(S, sel, ns);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Driver                                                             */
 /* ------------------------------------------------------------------ */
@@ -1000,13 +1254,25 @@ static F4Poly f4_poly_from(F4* S, const nmod_mpoly_struct* F, const nmod_mpoly_c
 static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng) {
     int ph = gbp_switch(GBP_FINISH);
     slong nv = S->M.nv;
-    for (slong k = 0; k < S->nb; k++) {
-        if (!S->active[k]) continue;
-        for (slong j = 0; j < S->nb && S->active[k]; j++) {
-            if (j == k || !S->active[j]) continue;
-            slong lj = S->B[j].mon[0], lk = S->B[k].mon[0];
-            if (gbm_divides(&S->M, lj, lk) && (lj != lk || j < k)) S->active[k] = 0;
+    {
+        /* the leading monomials, their masks and degrees side by side: the
+         * scan is quadratic in the elements (an F5 basis: thousands) */
+        slong nb = S->nb;
+        slong* lm = flint_malloc((size_t)(nb ? nb : 1) * sizeof(slong));
+        ulong* lmk = flint_malloc((size_t)(nb ? nb : 1) * sizeof(ulong));
+        ulong* ldg = flint_malloc((size_t)(nb ? nb : 1) * sizeof(ulong));
+        for (slong k = 0; k < nb; k++) {
+            lm[k] = S->B[k].mon[0]; lmk[k] = S->M.mask[lm[k]]; ldg[k] = S->M.deg[lm[k]];
         }
+        for (slong k = 0; k < nb; k++) {
+            if (!S->active[k]) continue;
+            ulong mk = lmk[k], dk = ldg[k];
+            for (slong j = 0; j < nb; j++) {
+                if (j == k || !S->active[j] || (lmk[j] & ~mk) || ldg[j] > dk) continue;
+                if (gbm_divides(&S->M, lm[j], lm[k]) && (lm[j] != lm[k] || j < k)) { S->active[k] = 0; break; }
+            }
+        }
+        flint_free(lm); flint_free(lmk); flint_free(ldg);
     }
     slong unit = -1;
     for (slong k = 0; k < S->nb && unit < 0; k++)
@@ -1018,12 +1284,18 @@ static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, s
         sel[cnt++] = unit;
     } else
         for (slong k = 0; k < S->nb; k++) if (S->active[k]) sel[cnt++] = k;
-    /* ascending by leading monomial */
-    for (slong i = 1; i < cnt; i++)
-        for (slong j = i; j > 0 && gbm_cmp(&S->M, S->B[sel[j - 1]].mon[0], S->B[sel[j]].mon[0]) < 0; j--) {
-            slong t = sel[j]; sel[j] = sel[j - 1]; sel[j - 1] = t;
-        }
-    int ok = f4_interreduce(S, sel, cnt);
+    /* ascending by leading monomial (distinct: a total order), by a merge
+     * sort of the leading monomials -- an insertion sort was quadratic */
+    if (cnt > 1) {
+        slong* lm = flint_malloc((size_t)cnt * sizeof(slong));
+        slong* tmp = flint_malloc((size_t)cnt * sizeof(slong));
+        slong* elt = flint_malloc((size_t)S->M.n * sizeof(slong));   /* leading monomial -> element */
+        for (slong a = 0; a < cnt; a++) { lm[a] = S->B[sel[a]].mon[0]; elt[lm[a]] = sel[a]; }
+        gbm_sort(&S->M, lm, cnt, tmp);                                /* descending */
+        for (slong a = 0; a < cnt; a++) sel[a] = elt[lm[cnt - 1 - a]];
+        flint_free(lm); flint_free(tmp); flint_free(elt);
+    }
+    int ok = f4_interreduce_any(S, sel, cnt);
     gbp_switch(GBP_CONV);
     if (ok) {
         *G = flint_malloc((size_t)(cnt ? cnt : 1) * sizeof(nmod_mpoly_struct));
