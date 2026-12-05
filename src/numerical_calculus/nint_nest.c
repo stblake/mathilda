@@ -100,6 +100,10 @@ typedef struct {
     double        miss;            /* largest relative excess of an inner integral */
     long          n_eval, max_eval;
     bool          aborted;
+    /* a half-line panel of some level did not converge: on a mapped infinite
+     * range that is what a divergent integral looks like (its Jacobian
+     * 1/(1-t)^2 is not integrable), whatever the outer estimate says */
+    long          noconv_inf;
 } NiNest2;
 
 /* One QAGS panel of level k: the abscissa map and the inner integral. */
@@ -416,7 +420,10 @@ static bool nest_integrate(NiNest2* N, int k, double lo, double hi,
         }
         GkResult R = nest_qags(&P, t0, t1, share, N->rq);
         if (N->aborted || R.status == GK_NONNUMERIC) return false;
-        if (R.status != GK_OK) allok = false;
+        if (R.status != GK_OK) {
+            allok = false;
+            if (P.map == NEST_MAP_HALF_UP || P.map == NEST_MAP_HALF_DN) N->noconv_inf++;
+        }
         /* a mapped half line integrates in the orientation of t */
         sum += R.value;
         esum += R.abs_err;
@@ -666,7 +673,11 @@ Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool re
         if (nest_integrate(&N, 0, a, b, &val, &err, &conv) && !N.aborted) {
             double total_err = err + (N.miss > 0.0 ? N.miss * cabs(val) : 0.0);
             bool met = total_err <= fmax(abstol, reltol * cabs(val));
-            if (!met) ni_warn_goal(o, total_err, cabs(val));
+            if (N.noconv_inf > 0)
+                ni_warn("ncvb", "the integration over an infinite range failed to converge "
+                        "(%ld half-line integrals did not settle); the integral may be "
+                        "divergent. Returning the best estimate obtained.", N.noconv_inf);
+            else if (!met) ni_warn_goal(o, total_err, cabs(val));
             out = ni_from_complex_d(val);
         }
     }

@@ -495,6 +495,30 @@ static void test_memory_loop(void) {
     }
 }
 
+/* Regressions reported against the multidimensional engines. */
+static void test_reported(void) {
+    /* a low-frequency oscillatory box: not the 2-D Levin rule (3.2 s) */
+    ASSERT_CLOSE("NIntegrate[5 (1 - x) Sin[3 x + 4 (1 - x) y], {x, 0, 1}, {y, 0, 1}]",
+                 "1.181203132568022351050374", 1e-8);
+    ASSERT_FASTER("NIntegrate[5 (1 - x) Sin[3 x + 4 (1 - x) y], {x, 0, 1}, {y, 0, 1}]", 0.5);
+    /* 1e-4 off silently before (mpmath reference) */
+    ASSERT_CLOSE("NIntegrate[Exp[Sin[a] Sin[b]] Sin[a], {a, 0, Pi}, {b, 0, 2 Pi}]",
+                 "14.76801374576529069510692", 1e-8);
+    ASSERT_CLOSE("NIntegrate[Exp[Sin[a] Sin[b]] Sin[a], {a, 0, Pi}, {b, 0, 2 Pi}, "
+                 "PrecisionGoal -> 12]", "14.76801374576529069510692", 1e-10);
+    /* exact constant bounds are numericalised for the Monte-Carlo rules */
+    ASSERT_CLOSE("NIntegrate[x y, {x, 0, 1}, {y, 0, 2 Pi}, Method -> \"MonteCarlo\"]",
+                 "Pi^2", 0.3);
+    /* a divergent infinite integral warns (ncvb), never silently */
+    ASSERT_EQ_STR("Check[NIntegrate[1, {x, -Infinity, Infinity}, {y, -Infinity, x}]; \"none\", "
+                  "\"ncvb\", NIntegrate::ncvb]", "\"ncvb\"");
+    ASSERT_EQ_STR("Check[NIntegrate[1/(1 + x^2 + y^2), {x, -Infinity, Infinity}, "
+                  "{y, -Infinity, Infinity}]; \"none\", \"ncvb\", NIntegrate::ncvb]", "\"ncvb\"");
+    ASSERT_SILENT("NIntegrate[Exp[-x^2 - y^2], {x, -Infinity, Infinity}, {y, -Infinity, x}]");
+    ASSERT_CLOSE("NIntegrate[Exp[-x^2 - y^2], {x, -Infinity, Infinity}, {y, -Infinity, x}]",
+                 "Pi/2", 1e-10);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -514,6 +538,7 @@ int main(void) {
     TEST(test_timing);
     TEST(test_interpreted);
     TEST(test_memory_loop);
+    TEST(test_reported);
 
     printf("All tests passed!\n");
     return 0;
