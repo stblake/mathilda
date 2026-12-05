@@ -1378,6 +1378,22 @@ extern const char* SYM_PeriodMatrix;
 extern const char* SYM_SiegelReduce;
 extern const char* SYM_SiegelTheta;
 extern const char* SYM_AbelMap;
+/* NIntegrate region heads (nint_region.c) */
+extern const char* SYM_Simplex;
+extern const char* SYM_ImplicitRegion;
+extern const char* SYM_ParametricRegion;
+extern const char* SYM_RegionUnion;
+extern const char* SYM_RegionIntersection;
+extern const char* SYM_RegionDifference;
+extern const char* SYM_Parallelogram;
+extern const char* SYM_Parallelepiped;
+extern const char* SYM_Tetrahedron;
+extern const char* SYM_Hexahedron;
+extern const char* SYM_Prism;
+extern const char* SYM_Pyramid;
+extern const char* SYM_Ellipsoid;
+extern const char* SYM_RegionBoundary;
+extern const char* SYM_LeafCount;
 
 /* Flag the Mathilda-only kernel names as Mathilda` (after intern_mark_all_system). */
 void sym_mark_mathilda_context(void);

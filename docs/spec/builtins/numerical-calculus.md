@@ -1261,6 +1261,57 @@ Out[3]= 3.67608
 
 ## NIntegrate
 
+### Regions: `NIntegrate[f, {x, y, …} ∈ reg]`
+
+`NIntegrate[f, {x, y, ...} ∈ reg]` (also `Element[{x, y}, reg]`, and `x ∈ reg` for a
+one-dimensional region) integrates over a region; `NIntegrate[1, {x, y} ∈ reg]` is
+the region's measure (area, volume, arc length or surface area), and agrees with
+`RegionMeasure[reg]`. The region is lowered once, at setup, into a few ordinary
+iterated integrals over boxes (`src/numerical_calculus/nint_region.c`):
+
+  ∫_reg f dμ = Σ_i c_i ∫_box_i f(φ_i(t)) J_i(t) dt,
+
+with φ_i a map onto (part of) the region, J_i its measure density (|det Dφ|, or the
+Gram factor `Sqrt[Det[Transpose[Dφ].Dφ]]` for a curve or surface) and c_i an exact
+multiplier (−1 for a polygon hole). Each piece is an ordinary `NIntegrate` call with
+the user's options, so `WorkingPrecision`, `PrecisionGoal`, `Method` and the goal
+warnings apply unchanged, and nothing symbolic happens at sample time. The integration
+variables (and the parameters of a `ParametricRegion` / `ImplicitRegion`) are
+localised while the region is evaluated and lowered, so a global `x = 5` does not
+leak into it.
+
+| region | lowering |
+|---|---|
+| `Rectangle[]`, `Rectangle[{a, b}]`, `Rectangle[p, q]`; `Cuboid[]`, `Cuboid[p]`, `Cuboid[p, q]` (any dimension); `Interval[{a, b}, ...]` (1-D, infinite ends allowed) | the box itself; a zero-width box is `NIntegrate::regdeg` |
+| `Disk[c, r]`, `Disk[c, {a, b}]` (ellipse), sectors `Disk[c, r, {θ1, θ2}]`; `Annulus[c, {r1, r2}(, {θ1, θ2})]` | polar coordinates `x = c + a ρ Cos θ`, measure `a b ρ`: the boundary is a coordinate line, so a smooth integrand stays smooth and a centre singularity (`1/Sqrt[x^2 + y^2]`) is removed. Sector angles follow `RegionMeasure` (reversed angles name the same sector, a span past 2π covers it once; the parametric angle for an ellipse) |
+| `Ball[c, r]` in any dimension (1-D: an interval, 2-D: polar), `Ellipsoid[c, {r1, ...}]` | hyperspherical coordinates (in 3-D `z = ρ cos φ`), measure `ρ^(n-1) Π sin^(n-1-k) φ_k` times the semi-axes |
+| `Triangle[]`, `Triangle[{p1, p2, p3}]`, `Simplex[{p0, ..., pk}]`, `Simplex[n]`, `Tetrahedron[{p1, ..., p4}]` | the affine map of the unit simplex, collapsed onto the unit cube by the Stroud conical product (`u_1 = t_1`, `u_j = t_j Π_{i<j} (1 - t_i)`, Jacobian `Π (1 - t_i)^(k-i)`): a polynomial stays a polynomial. A simplex of lower dimension than the space (a triangle in 3-D, a segment) is a surface/curve with the Gram factor |
+| `Polygon[pts]` (convex or simple non-convex, either orientation), `Polygon[{pts1, pts2, ...}]`, `Polygon[outer -> {holes}]`, a planar polygon in 3-D | ear-clipping triangulation, one simplex piece per triangle; holes subtract (c = −1). A self-intersecting polygon is `NIntegrate::reg` |
+| `Parallelogram[p, {v1, v2}]`, `Parallelepiped[p, {v1, ..., vk}]` | the affine image of the unit cube |
+| `Hexahedron[{p1, ..., p8}]`, `Prism[{p1, ..., p6}]`, `Pyramid[{p1, ..., p5}]` | the trilinear (isoparametric) map of the unit cube, with the prism's and pyramid's vertices collapsed: exact for planar faces; measure `|det J|` |
+| `ParametricRegion[{f1, ..., fn}, {{u, a, b}, ...}]` (bounds may depend on earlier parameters) | its own parametrisation with `|Det[D f]|` (full dimension) or `Sqrt[Det[Transpose[D f].D f]]` (a curve or surface), differentiated once |
+| `ImplicitRegion[cond, {x, ...}]` (variables may carry ranges `{x, a, b}`), `RegionUnion`, `RegionIntersection`, `RegionDifference` | `Reduce[cond, vars, Reals]` (internal probe, 20 s budget, cached) gives a cylindrical decomposition; each cell is a dependent-bound iterated integral (`1 <= x^2 + y^2 <= 4` becomes three cells). A union of members whose bounding boxes are pairwise disjoint is the sum of the members' own pieces. When `Reduce` gives no cells (a transcendental condition), `f Boole[cond]` is integrated over a known bounding box (the ranges of `ImplicitRegion`'s variables, or the members' boxes); with no box known: `NIntegrate::regbd`. An equation (`x^2 + y^2 == 1`) is a curve: `NIntegrate::reg` |
+| `Circle[c, r(, {θ1, θ2})]`, `Circle[c, {a, b}]`; `Line[{p1, ...}]`, `Line[{{...}, {...}}]`; `Sphere[c, r]` (any dimension ≥ 2) | arc length (`r dθ`, or `Sqrt[a^2 Sin^2 + b^2 Cos^2]` on an ellipse), per segment, surface measure `r^(n-1) Π sin^(n-1-k) φ_k` |
+| `RegionBoundary[reg]` of a full `Disk`/ellipse, a circular sector (arc and two radii), `Annulus`, `Ball`, `Rectangle`, `Cuboid` (six faces), `Triangle`, `Polygon` (with holes), `Parallelogram`, a 3-D `Simplex`/`Tetrahedron` (four faces) | the boundary as the curves or surfaces above |
+
+The region spec may sit among ordinary iterators (`NIntegrate[f, {x, y} ∈ Disk[], {z, 0, x^2}]`;
+an iterator after the region may depend on its variables). One region spec per call.
+
+Messages (the call stays unevaluated):
+
+| message | when |
+|---|---|
+| `NIntegrate::reg` | an unknown or malformed region (`MeshRegion`, `Tetrahedron[]`, a non-numeric or negative radius), a self-intersecting polygon, an implicit equation, repeated variables, two region specs |
+| `NIntegrate::regdim` | the region's space has a different dimension from the number of variables (`{x, y, z} ∈ Disk[]`) |
+| `NIntegrate::regdeg` | a degenerate region (`Rectangle[{0, 0}, {0, 1}]`, collinear triangle vertices, a flat hexahedron) |
+| `NIntegrate::regbd` | an implicit region that `Reduce` cannot decompose, with no bounding box |
+| `NIntegrate::regi` | a piece integral stayed unevaluated without its own message (`NIntegrate[1, {x, y} ∈ ImplicitRegion[x > y, {x, y}]]` diverges) |
+
+`NIntegrate[Exp[-x^2 - y^2], {x, y} ∈ Disk[]]` is `π(1 - 1/e)` to 16 digits in 0.3 ms;
+`NIntegrate[1, {x, y} ∈ ImplicitRegion[1 <= x^2 + y^2 <= 4, {x, y}]]` is `3π` in 19 ms
+(the `Reduce` call); `NIntegrate[Exp[-x^2 - y^2 - z^2], {x, y, z} ∈ Ball[], WorkingPrecision -> 30]`
+has 30 correct digits.
+
 **Wave 6.** A `WorkingPrecision` below machine precision (`WorkingPrecision -> 10`)
 computes at machine precision and returns the result at the requested precision:
 `Precision[NIntegrate[Exp[x], {x, 0, 1}, WorkingPrecision -> 10]]` is `10.`.
@@ -1303,8 +1354,8 @@ that rectangle — the integral is taken element by element with the degree-6
 triangle rule on the (isoparametric) elements, the integrand evaluated at all
 quadrature points in one batch: exact for the quadratic function itself. The
 adaptive cubature otherwise spends its budget on the kinks between elements
-(6.8 s and `::accgl` against 0.16 s on a 30 000-element mesh). `{x, y} ∈ reg` is
-accepted only in that case; another region specification stays unevaluated.
+(6.8 s and `::accgl` against 0.16 s on a 30 000-element mesh). Any other
+region specification takes the region path below.
 A one-dimensional `NIntegrate[f, {t, a, b}]` of such functions applied along a
 path (`s[1, y]`, `s[r Cos[p], r Sin[p]]`) is cut at the path's element crossings
 and integrated piece by piece with Gauss–Legendre (see

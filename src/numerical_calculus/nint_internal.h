@@ -24,6 +24,8 @@
  *   nint_contour.c    complex contours, rays, Cauchy principal values
  *   nint_multi.c      Monte Carlo, Genz-Malik cubature, nested rules,
  *                     multivariate Levin, Boole/UnitStep region handling
+ *   nint_region.c     {x, y, ...} \[Element] reg: geometric regions lowered to
+ *                     ordinary iterated integrals (maps + Jacobians)
  */
 #ifndef MATHILDA_NINT_INTERNAL_H
 #define MATHILDA_NINT_INTERNAL_H
@@ -492,6 +494,12 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
                        double* pts, int npts, const NiOpts* o);
 
 /* ---- nint_multi.c ---- */
+/* nint_region.c: NIntegrate[f, ..., {x, y, ...} \[Element] reg, ...] -- the
+ * region lowered to ordinary iterated integrals (see the file comment). */
+bool  ni_is_region_spec(const Expr* e);
+/* The integral, or NULL (unevaluated; a message has been emitted when the
+ * region itself is the reason).  body: the evaluated integrand (borrowed). */
+Expr* ni_region_integrate(Expr* body, Expr* res, size_t pos_end);
 bool ni_body_has_region(const Expr* e);
 Expr* ni_region_to_piecewise(const Expr* e);
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,

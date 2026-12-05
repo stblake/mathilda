@@ -454,11 +454,14 @@ static Expr* nintegrate_core(Expr* res) {
     if (pos_end < 2) return NULL;                      /* need f + >= 1 spec */
     Expr* body = res->data.function.args[0];
 
-    /* {x, y} \[Element] reg is accepted only for the finite element path
-     * below (a mesh function integrated over its own region) */
-    bool region_spec = pos_end == 2 && fem_is_region_spec(res->data.function.args[1]);
-    for (size_t i = 1; i < pos_end && !region_spec; i++)
-        if (!ni_is_spec(res->data.function.args[i])) return NULL;
+    /* {x, y, ...} \[Element] reg: a mesh function over its own region takes
+     * the finite element path below; any other region is lowered to ordinary
+     * iterated integrals (nint_region.c) */
+    bool region_spec = false;
+    for (size_t i = 1; i < pos_end; i++) {
+        if (ni_is_region_spec(res->data.function.args[i])) region_spec = true;
+        else if (!ni_is_spec(res->data.function.args[i])) return NULL;
+    }
 
     /* Localise the integration variables and evaluate the integrand
      * symbolically once, then integrate the result, which is the reference's
@@ -494,7 +497,11 @@ static Expr* nintegrate_core(Expr* res) {
             Expr* r = fem_nintegrate(eb, res->data.function.args + 1, pos_end - 1);
             if (r) { expr_free(eb); return r; }
         }
-        if (region_spec) { expr_free(eb); return NULL; }
+        if (region_spec) {
+            Expr* r = eb ? ni_region_integrate(eb, res, pos_end) : NULL;
+            expr_free(eb);
+            return r;
+        }
         /* an expansion that swells the integrand is not used when the held
          * integrand samples numerically (ni_symbolic_swell) */
         if (eb && ni_symbolic_swell(body, eb) &&
@@ -590,5 +597,11 @@ void nintegrate_init(void) {
         "Exclusions. Fixed rules take Method sub-options \"Type\" "
         "(\"Left\"/\"Right\"/\"Midpoint\"), \"RombergQuadrature\" and \"Points\". "
         "A machine-precision integrand that leaves the double range is "
-        "re-integrated at machine-equivalent arbitrary precision.");
+        "re-integrated at machine-equivalent arbitrary precision. "
+        "NIntegrate[f, {x, y, ...} \\[Element] reg] integrates over a region "
+        "(Rectangle, Cuboid, Interval, Disk, Annulus, Ball, Ellipsoid, Triangle, "
+        "Simplex, Tetrahedron, Polygon, Parallelogram, Parallelepiped, "
+        "Hexahedron, Prism, Pyramid, ParametricRegion, ImplicitRegion, "
+        "RegionUnion/Intersection/Difference; curves and surfaces Circle, Line, "
+        "Sphere, RegionBoundary[...]) by mapping it onto boxes with its Jacobian.");
 }

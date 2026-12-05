@@ -1322,6 +1322,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/nint_multi.c
     ../src/numerical_calculus/nint_options.c
     ../src/numerical_calculus/nint_preproc.c
+    ../src/numerical_calculus/nint_region.c
     ../src/numerical_calculus/nint_result.c
     ../src/numerical_calculus/nint_sample.c
     ../src/numerical_calculus/ndsolve.c
@@ -2145,6 +2146,9 @@ add_test(NAME nint_battery_tests
          COMMAND nint_battery_tests ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBatteryCorpus.m
                  ${CMAKE_CURRENT_SOURCE_DIR}/NIntegrateBattery.known)
 set_tests_properties(nint_battery_tests PROPERTIES TIMEOUT 900)
+# NIntegrate over regions ({x, y} \[Element] reg), nint_region.c
+add_executable(nint_region_tests test_nint_region.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_region_tests PRIVATE ../src ../src/numerical_calculus)
 add_executable(nint_overhead_tests test_nint_overhead.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_overhead_tests PRIVATE ../src ../src/numerical_calculus)
 
