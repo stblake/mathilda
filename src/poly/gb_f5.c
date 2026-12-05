@@ -79,7 +79,17 @@ typedef struct {
     slong len; slong* mon; ulong* cf;   /* monic, descending in the order */
     uint32_t* cf32;                     /* the coefficients as 32-bit words (p < 2^32), else NULL */
     slong sm, si;                       /* the signature sm e_si */
+    ulong* lx;                          /* 2 nv: the exponents of the leading monomial,
+                                         * then of sm (f5_add's pair loop reads them
+                                         * unpacked; the table's vectors are packed) */
 } F5Elt;
+
+/* Fill element g's unpacked leading monomial and signature (F5Elt.lx). */
+static void f5_elt_unpack(GbMons* M, F5Elt* g) {
+    g->lx = flint_malloc((size_t)(2 * (M->nv ? M->nv : 1)) * sizeof(ulong));
+    gbm_exp(M, g->mon[0], g->lx);
+    gbm_exp(M, g->sm, g->lx + M->nv);
+}
 
 /* An S-pair: its signature and the element it multiplies (gen >= 0), or the
  * input -1 - gen itself (the signature e_i). */
@@ -103,6 +113,8 @@ typedef struct {
     slong** dv; slong* dn; slong* dc; slong* dscan;
     GbmHeap hp;
     ulong *e1, *e2, *e3, *e4;           /* nv scratch each */
+    ulong* ex;                          /* nv scratch: an unpacked output term */
+    GbmVec qv;                          /* an S-pair candidate signature, packed */
     GbF5Stats st;
     slong one;                          /* the id of the monomial 1 */
     int small;                          /* p < 2^32 */
@@ -140,7 +152,15 @@ static int f5_sig_cmp_raw(const F5* S, const ulong* a, slong ai, const ulong* b,
     return f5_raw_cmp(&S->M, a, b);
 }
 
-static const ulong* f5_ex(const F5* S, slong id) { return S->M.ex + id * S->nv; }
+/* The same on packed vectors out of the table. */
+static int f5_sig_cmp_vec(F5* S, GbmVec* a, slong ai, GbmVec* b, slong bi) {
+    if (ai != bi) return ai > bi ? 1 : -1;
+    return -gbm_vec_cmp(&S->M, a, b);
+}
+
+/* The exponent vector of monomial id, unpacked into S->ex (one at a time:
+ * the conversions to nmod_mpoly). */
+static const ulong* f5_ex(F5* S, slong id) { gbm_exp(&S->M, id, S->ex); return S->ex; }
 
 /* ------------------------------------------------------------------ */
 /*  The S-pair heap                                                    */
@@ -194,18 +214,12 @@ static int f5_syz_divides(const F5* S, slong sm, slong si) {
  * candidates are tested before they are interned -- most of them die here,
  * and interning them all filled the table with monomials never used again
  * (reimer-6: 1.8 million candidates for 4800 pairs kept). */
-static int f5_syz_divides_raw(const F5* S, const ulong* e, slong si) {
+static int f5_syz_divides_raw(F5* S, const ulong* e, GbmVec* V, slong si) {
     const F5Syz* h = S->H + si;
-    slong nv = S->nv;
+    if (!h->n) return 0;
     ulong em = gbm_mask(&S->M, e);
-    for (slong k = 0; k < h->n; k++) {
-        slong id = h->m[k];
-        if (S->M.mask[id] & ~em) continue;
-        const ulong* eh = S->M.ex + id * nv;
-        slong v = 0;
-        while (v < nv && eh[v] <= e[v]) v++;
-        if (v == nv) return 1;
-    }
+    for (slong k = 0; k < h->n; k++)
+        if (gbm_divides_vec(&S->M, h->m[k], V, em)) return 1;
     return 0;
 }
 
@@ -249,6 +263,7 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
     slong k = S->ng++;
     F5Elt* b = S->G + k;
     b->len = len; b->mon = mon; b->cf = cf; b->sm = sm; b->si = si;
+    f5_elt_unpack(&S->M, b);
     b->cf32 = NULL;
     if (S->small) {
         b->cf32 = flint_malloc((size_t)len * sizeof(uint32_t));
@@ -257,13 +272,11 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
     S->st.elements++;
     gbp_switch(GBP_PAIRS);
     slong nv = S->nv;
-    ulong *l = S->e1, *sa = S->e2, *sb = S->e3, *lb = S->e4;
-    memcpy(lb, f5_ex(S, mon[0]), (size_t)nv * sizeof(ulong));
+    ulong *l = S->e1, *sa = S->e2, *sb = S->e3;
+    const ulong* lb = b->lx; const ulong* mb = b->lx + nv;
     for (slong j = 0; j < k; j++) {
         const F5Elt* a = S->G + j;
-        const ulong* la = f5_ex(S, a->mon[0]);
-        const ulong* ma = f5_ex(S, a->sm);
-        const ulong* mb = f5_ex(S, sm);
+        const ulong* la = a->lx; const ulong* ma = a->lx + nv;
         /* the principal syzygy lm(a) e_si, a of a smaller index: the F5
          * criterion.  Only when the first element of index si (signature
          * e_si) arrives -- a later one's would be a multiple.  The other
@@ -271,12 +284,8 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
          * are sound too, but recording them costs a scan of the syzygy list
          * per PAIR of elements: reimer-6 spent 13.8 s there (F4: 0.13 s) */
         int c;
-        if (sm == S->one && a->si < si) {
-            for (slong v = 0; v < nv; v++) sb[v] = la[v];
-            f5_syz_add(S, gbm_id(&S->M, sb), si);
-        }
+        if (sm == S->one && a->si < si) f5_syz_add(S, a->mon[0], si);
         /* the S-pair: the multiples of a and b reaching lcm(lm a, lm b) */
-        la = f5_ex(S, a->mon[0]); ma = f5_ex(S, a->sm); mb = f5_ex(S, sm);
         for (slong v = 0; v < nv; v++) {
             l[v] = la[v] > lb[v] ? la[v] : lb[v];
             sa[v] = l[v] - la[v] + ma[v];
@@ -286,9 +295,11 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
         if (c == 0) continue;                       /* singular pair */
         const ulong* qe = c > 0 ? sa : sb;
         slong qi = c > 0 ? a->si : si;
-        if (f5_syz_divides_raw(S, qe, qi)) { S->st.syzygy++; continue; }
+        gbm_vec_pack(&S->M, &S->qv, qe);
+        if (f5_syz_divides_raw(S, qe, &S->qv, qi)) { S->st.syzygy++; continue; }
+        S->qv.h = gbm_hash(&S->M, qe);              /* hashed only when it is kept */
         F5Pair q;
-        q.sm = gbm_id(&S->M, qe); q.si = qi; q.gen = c > 0 ? j : k;
+        q.sm = gbm_vec_id(&S->M, &S->qv); q.si = qi; q.gen = c > 0 ? j : k;
         f5_pair_push(S, q);
     }
     gbp_switch(ph);
@@ -360,17 +371,13 @@ static void f5_drain(F5* S) {
  * would rewrite to a stale rewriter, whose S-pairs are then wrongly skipped.
  * (noon-5 mod p lost 7 of its 72 reduced-basis elements to exactly that; the
  * regression test pins it.)  The count is kept for the statistics. */
-static int f5_reduce(F5* S, const ulong* mult, const slong* mon, const ulong* cf, slong len,
+static int f5_reduce(F5* S, GbmVec* mult, const slong* mon, const ulong* cf, slong len,
                      slong sm, slong si, slong** rmon, ulong** rcf, slong* rlen) {
-    slong nv = S->nv;
-    ulong* u = flint_malloc((size_t)nv * sizeof(ulong));
-    ulong* tmp = flint_malloc((size_t)nv * sizeof(ulong));
-    ulong* tsig = flint_malloc((size_t)nv * sizeof(ulong));
-    ulong* q = flint_malloc((size_t)nv * sizeof(ulong));
-    if (mult) memcpy(u, mult, (size_t)nv * sizeof(ulong));
-    memcpy(tsig, f5_ex(S, sm), (size_t)nv * sizeof(ulong));   /* the table may move */
+    GbmVec tsig, q;
+    gbm_vec_init(&S->M, &tsig); gbm_vec_init(&S->M, &q);
+    gbm_vec_of(&S->M, &tsig, sm);
     for (slong t = 0; t < len; t++) {
-        slong m = mult ? gbm_mul(&S->M, mon[t], u, tmp) : mon[t];
+        slong m = mult ? gbm_mul_vec(&S->M, mon[t], mult) : mon[t];
         F5_GROW(m);
         S->coef[m] = cf[t];
         S->inh[m] = 1;
@@ -391,7 +398,6 @@ static int f5_reduce(F5* S, const ulong* mult, const slong* mon, const ulong* cf
          * (then m, if it is the leading term, makes the result SINGULAR) */
         slong best = -1; int sing = 0;
         slong ndv; const slong* dvs = f5_divisors(S, m, &ndv);
-        const ulong* em = f5_ex(S, m);
         for (slong d = 0; d < ndv; d++) {
             slong k = dvs[d];
             const F5Elt* g = S->G + k;
@@ -399,9 +405,8 @@ static int f5_reduce(F5* S, const ulong* mult, const slong* mon, const ulong* cf
             if (best >= 0 && g->len >= S->G[best].len) continue;
             int c2 = -1;
             if (g->si == si) {
-                const ulong* el = f5_ex(S, lg); const ulong* es = f5_ex(S, g->sm);
-                for (slong v = 0; v < nv; v++) q[v] = em[v] - el[v] + es[v];
-                c2 = f5_raw_cmp(&S->M, q, tsig);
+                gbm_vec_quo_mul(&S->M, &q, m, lg, g->sm);
+                c2 = -gbm_vec_cmp(&S->M, &q, &tsig);
             }
             if (c2 == 0) { sing = 1; continue; }
             if (c2 > 0) continue;                       /* larger signature */
@@ -420,18 +425,17 @@ static int f5_reduce(F5* S, const ulong* mult, const slong* mon, const ulong* cf
         }
         /* subtract c (m / lm g) g, past its leading term */
         const F5Elt* g = S->G + best;
-        const ulong* el = f5_ex(S, g->mon[0]);
-        for (slong v = 0; v < nv; v++) q[v] = em[v] - el[v];
+        gbm_vec_quo(&S->M, &q, m, g->mon[0]);
         ulong nc = nmod_neg(c, S->mod);
         for (slong t = 1; t < g->len; t++) {
-            slong mm = gbm_mul(&S->M, g->mon[t], q, tmp);
+            slong mm = gbm_mul_vec(&S->M, g->mon[t], &q);
             F5_GROW(mm);
             S->coef[mm] = nmod_add(S->coef[mm], nmod_mul(nc, g->cf[t], S->mod), S->mod);
             if (!S->inh[mm]) { S->inh[mm] = 1; gbm_heap_push(&S->hp, &S->M, mm); }
         }
     }
     f5_drain(S);
-    flint_free(u); flint_free(tmp); flint_free(tsig); flint_free(q);
+    gbm_vec_clear(&tsig); gbm_vec_clear(&q);
     if (res == 0 && n > 0) {
         ulong inv = n_invmod(rc[0], S->mod.n);
         for (slong t = 0; t < n; t++) rc[t] = nmod_mul(rc[t], inv, S->mod);
@@ -516,12 +520,7 @@ static void f5_row_monomials(F5* S, F5Arena* A, F5Row* w) {
     if (gbp_census()) gbm_census(&S->M, w->src >= 0 ? 2 * w->src : 2 * (-1 - w->src) + 1, w->mult, len);
     int ph = gbp_switch(GBP_SYM_PROD);
     GBP_COUNT(GBC_PRODUCTS, len);
-    ulong* u = flint_malloc((size_t)S->nv * sizeof(ulong));
-    ulong* tmp = flint_malloc((size_t)S->nv * sizeof(ulong));
-    memcpy(u, f5_ex(S, w->mult), (size_t)S->nv * sizeof(ulong));   /* the table may move */
-    ulong hu = S->M.hash[w->mult];
-    for (slong t = 0; t < len; t++) w->mon[t] = gbm_mul_h(&S->M, mon[t], u, hu, tmp);
-    flint_free(u); flint_free(tmp);
+    for (slong t = 0; t < len; t++) w->mon[t] = gbm_mul(&S->M, mon[t], w->mult);
     gbp_switch(ph);
 }
 
@@ -600,16 +599,14 @@ typedef struct { slong sm, si, src; } F5Sig;
  * the hybrid driver hands to F4). */
 static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
     int ph0 = gbp_switch(GBP_SYM_OTHER);
-    slong nv = S->nv;
     F5Rows R = {0};
     int ok = 1;
     slong pcap = S->M.n + 1024;
     slong* pivot_of = flint_malloc((size_t)pcap * sizeof(slong));     /* -2 unseen, -1 none, else row */
     for (slong k = 0; k < pcap; k++) pivot_of[k] = -2;
     slong* todo = NULL; slong ntodo = 0, ctodo = 0;
-    ulong* e1 = flint_malloc((size_t)nv * sizeof(ulong));
-    ulong* best = flint_malloc((size_t)nv * sizeof(ulong));
-    ulong* tmax = flint_malloc((size_t)nv * sizeof(ulong));
+    GbmVec e1, best, tmax;
+    gbm_vec_init(&S->M, &e1); gbm_vec_init(&S->M, &best); gbm_vec_init(&S->M, &tmax);
 #define F5_SEEN(id) do { \
         if ((id) >= pcap) { slong nc_ = 2 * pcap + (id); \
             pivot_of = flint_realloc(pivot_of, (size_t)nc_ * sizeof(slong)); \
@@ -621,14 +618,12 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
             todo[ntodo++] = (id); } } while (0)
     /* the S-rows */
     slong tsi = T[0].si;
-    memcpy(tmax, f5_ex(S, T[nt - 1].sm), (size_t)nv * sizeof(ulong));
+    gbm_vec_of(&S->M, &tmax, T[nt - 1].sm);
     for (slong k = 0; k < nt; k++) {
         F5Row* w = f5_rows_push(&R);
         w->sm = T[k].sm; w->si = T[k].si; w->src = T[k].src; w->srow = 1;
         slong ssm = T[k].src >= 0 ? S->G[T[k].src].sm : S->one;
-        const ulong* et = f5_ex(S, T[k].sm); const ulong* es = f5_ex(S, ssm);
-        for (slong v = 0; v < nv; v++) e1[v] = et[v] - es[v];
-        w->mult = gbm_id(&S->M, e1);
+        w->mult = gbm_div(&S->M, T[k].sm, ssm);
     }
     for (slong k = 0; k < R.n; k++) {
         if ((k & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
@@ -642,33 +637,28 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         F5_GROW(m);
         gbp_switch(GBP_SYM_SEARCH);
         slong nd; const slong* dv = f5_divisors(S, m, &nd);
-        const ulong* em = f5_ex(S, m);
         slong bk = -1, bsi = 0;
         for (slong d = 0; d < nd; d++) {
             const F5Elt* g = S->G + dv[d];
-            const ulong* el = f5_ex(S, g->mon[0]); const ulong* es = f5_ex(S, g->sm);
-            for (slong v = 0; v < nv; v++) e1[v] = em[v] - el[v] + es[v];
+            gbm_vec_quo_mul(&S->M, &e1, m, g->mon[0], g->sm);
             int better;
             if (bk < 0) better = 1;
             else if (g->si < tsi && bsi < tsi)
                 /* both of a smaller index: either may reduce every row of
                  * the batch (position over term), so the shorter one */
                 better = g->len < S->G[bk].len;
-            else better = f5_sig_cmp_raw(S, e1, g->si, best, bsi) < 0;
+            else better = f5_sig_cmp_vec(S, &e1, g->si, &best, bsi) < 0;
             if (better) {
                 bk = dv[d]; bsi = g->si;
-                memcpy(best, e1, (size_t)nv * sizeof(ulong));
+                gbm_vec_copy(&S->M, &best, &e1);
             }
         }
         /* useless unless below the batch's largest signature */
         gbp_switch(GBP_SYM_OTHER);
-        if (bk < 0 || f5_sig_cmp_raw(S, best, bsi, tmax, tsi) >= 0) continue;
+        if (bk < 0 || f5_sig_cmp_vec(S, &best, bsi, &tmax, tsi) >= 0) continue;
         F5Row* w = f5_rows_push(&R);
-        w->sm = gbm_id(&S->M, best); w->si = bsi; w->src = bk; w->srow = 0;
-        const ulong* el = f5_ex(S, S->G[bk].mon[0]);
-        em = f5_ex(S, m);                       /* the table may have moved */
-        for (slong v = 0; v < nv; v++) e1[v] = em[v] - el[v];
-        w->mult = gbm_id(&S->M, e1);
+        w->sm = gbm_vec_id(&S->M, &best); w->si = bsi; w->src = bk; w->srow = 0;
+        w->mult = gbm_div(&S->M, m, S->G[bk].mon[0]);
         f5_row_monomials(S, &R.A, w);
         pivot_of[m] = R.n - 1;
         for (slong t = 1; t < w->len; t++) F5_SEEN(w->mon[t]);
@@ -815,7 +805,8 @@ out:
     gbp_switch(GBP_CLEANUP);
     f5_arena_clear(&R.A);
     flint_free(R.r);
-    flint_free(pivot_of); flint_free(todo); flint_free(e1); flint_free(best); flint_free(tmax);
+    flint_free(pivot_of); flint_free(todo);
+    gbm_vec_clear(&e1); gbm_vec_clear(&best); gbm_vec_clear(&tmax);
     flint_free(colof); flint_free(acc); flint_free(order); flint_free(res);
     flint_free(X.prow); flint_free(X.col); flint_free(X.cf32); flint_free(X.cf); flint_free(X.len); flint_free(X.cmax);
     gbp_switch(ph0);
@@ -849,7 +840,9 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
     for (slong k = 0; k < S->ng; k++) nmod_mpoly_clear(B + k, ctx);
     flint_free(B);
     if (!ok) return 0;
-    for (slong k = 0; k < S->ng; k++) { flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); }
+    for (slong k = 0; k < S->ng; k++) {
+        flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); flint_free(S->G[k].lx);
+    }
     for (slong m = 0; m < S->ccap; m++) { S->dn[m] = 0; S->dscan[m] = 0; }
     S->ng = 0;
     ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
@@ -871,6 +864,7 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
             if (g->cf32) g->cf32[t] = (uint32_t)r->coeffs[t];
         }
         g->sm = S->one; g->si = bi - 1;
+        f5_elt_unpack(&S->M, g);
         nmod_mpoly_clear(R + k, ctx);
     }
     flint_free(R); flint_free(ex);
@@ -883,7 +877,9 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
 /* ------------------------------------------------------------------ */
 
 static void f5_clear(F5* S) {
-    for (slong k = 0; k < S->ng; k++) { flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); }
+    for (slong k = 0; k < S->ng; k++) {
+        flint_free(S->G[k].mon); flint_free(S->G[k].cf); flint_free(S->G[k].cf32); flint_free(S->G[k].lx);
+    }
     flint_free(S->G);
     for (slong i = 0; i < S->nidx; i++) {
         flint_free(S->H[i].m);
@@ -895,6 +891,7 @@ static void f5_clear(F5* S) {
     flint_free(S->dv); flint_free(S->dn); flint_free(S->dc); flint_free(S->dscan);
     flint_free(S->coef); flint_free(S->inh); flint_free(S->hp.a);
     flint_free(S->e1); flint_free(S->e2); flint_free(S->e3); flint_free(S->e4);
+    flint_free(S->ex); gbm_vec_clear(&S->qv);
     gbm_clear(&S->M);
 }
 
@@ -997,6 +994,8 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
     S.small = ctx->mod.n < (UWORD(1) << 32);
     S.e1 = flint_malloc((size_t)nv * sizeof(ulong)); S.e2 = flint_malloc((size_t)nv * sizeof(ulong));
     S.e3 = flint_malloc((size_t)nv * sizeof(ulong)); S.e4 = flint_malloc((size_t)nv * sizeof(ulong));
+    S.ex = flint_malloc((size_t)nv * sizeof(ulong));
+    gbm_vec_init(&S.M, &S.qv);
     /* the nonzero inputs, by increasing degree: index i is the i-th */
     F5Order* ord = flint_malloc((size_t)(n ? n : 1) * sizeof(F5Order));
     slong m = 0;
@@ -1111,11 +1110,12 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         int r;
         if (rew >= 0) {
             const F5Elt* g = S.G + rew;
-            const ulong* et = f5_ex(&S, T.sm); const ulong* eg = f5_ex(&S, g->sm);
-            for (slong v = 0; v < nv; v++) ex[v] = et[v] - eg[v];
+            GbmVec u; gbm_vec_init(&S.M, &u);
+            gbm_vec_quo(&S.M, &u, T.sm, g->sm);
             /* the element's arrays may move when S.G grows: none is added
              * during the reduction, so g stays valid */
-            r = f5_reduce(&S, ex, g->mon, g->cf, g->len, T.sm, T.si, &rmon, &rcf, &rlen);
+            r = f5_reduce(&S, &u, g->mon, g->cf, g->len, T.sm, T.si, &rmon, &rcf, &rlen);
+            gbm_vec_clear(&u);
         } else {
             r = f5_reduce(&S, NULL, S.in_mon[T.si], S.in_cf[T.si], S.in_len[T.si],
                           T.sm, T.si, &rmon, &rcf, &rlen);

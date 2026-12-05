@@ -695,3 +695,60 @@ One thread, best of three, heap and matrix alternated run by run on the same bin
 - **Correctness.**
   - The bases are byte-identical (the `InputForm` of the result, hashed) on every row: GF(65521) grevlex and Lex with `Automatic`; `Automatic` on mq12–mq20 mod 2; `"F4"` and `"F5"` on all 22 grevlex rows mod 65521; `"F4"` on mq12–mq18 mod 2 (`"F5"` alone on mq mod 2 does not finish within 900 s with either path, which predates this change); Q certified on the 25 rows under about 30 s; Q unproven on every row but katsura-11 (a 325 s call), including katsura-10, cyclic-8 and eco-12.
   - Differential fuzz: `fuzz_gfp.m` gave 3,564 comparisons (seeds 1–6, F5 and F4 against Buchberger) and `fuzz_dense.m` 1,170 (F5 against F4), with 0 mismatches. `fuzz_q.m` output is identical under the matrix and heap paths.
+
+### 9.10 G3.1 measured: packed monomials
+
+2026-12-06. Code: `src/poly/gb_mons.h`, used by `gb_f4.c` and `gb_f5.c` (the other routes, `gb_flint.c` and `groebnerbasis.c`, never touch the table's exponents).
+
+**The layout.** A monomial is `nw` words of lanes: one lane per variable and one for the total degree, 8 bits wide when the table is created. katsura-11 (12 variables, 13 lanes) takes two words where it took twelve; seven variables or fewer fit one. The lanes are ordered so that comparing the words as unsigned integers is the term order: deglex `[deg, x0, …]`, lex `[x0, …, deg]`, grevlex `[deg, x(n-1), …, x0]` with the comparison reversed after equal degrees. So:
+- a product is `nw` word additions, and its hash one addition (the hash stays linear in the exponents, `Σ e_v r_v`);
+- a quotient `m / g` is `nw` subtractions (`gbm_div`, which replaces unpack, subtract, re-intern);
+- equality is `nw` word compares after the hash;
+- `gbm_cmp` is the first differing word (grevlex compares the degree first);
+- `gbm_divides` is the existing per-variable threshold mask (§9.6), then `nw` subtractions: each lane is below its top bit, so `(b | G) − a` keeps a lane's guard bit exactly when that lane of `b` is at least `a`'s.
+
+**Widening instead of restarting.** The degree lane bounds every exponent, so one test guards a whole product: would its degree pass the format's largest, 127 or 32767? If so the table is widened in place before the product is formed (`gbm_widen`: 8 → 16 → 64-bit lanes, the 64-bit format being the old one word per exponent). Every entry is repacked. The ids, degrees, masks, hashes and the hash table do not depend on the format, so nothing else changes: the run carries on exactly as if it had started wide. That is simpler and cheaper than restarting the engines (F4, its threads, the learn/replay trace, F5 and the hybrid each hold arrays of ids), and makes "same basis, same messages" hold by construction. A packed vector held outside the table (`GbmVec`: an F5 signature candidate, a reducer's multiplier) records its format and is repacked on its next use. `MATHILDA_GB_PROFILE=1` now prints the lane width, words per monomial and the number of widenings.
+
+**What stayed 64-bit and why.** The exponent vectors handed to and from FLINT (`nmod_mpoly_get_term_exp_ui`, `push_term_ui_ui`), the F4 trace's exponent array (`GbF4Trace.ex`, unpacked once at the end of learning), F4's candidate lcms in `f4_update` and F5's S-pair arithmetic in `f5_add` are plain vectors. F5 now caches each element's leading monomial and signature unpacked (`F5Elt.lx`), so the pair loop reads them as it did before. Each S-pair candidate is packed once, tested against the syzygies with the packed divisibility test, and hashed only if it survives.
+
+**Speed, mod 65521** (benchmark 272 inputs, one thread, best of three, the old and new binaries alternating row by row):
+
+| case | before | after | ratio |
+|---|---|---|---|
+| katsura-10 | 0.830 s | 0.745 s | 0.90 |
+| katsura-11 | 5.17 s | 4.43 s | 0.86 |
+| eco-11 | 0.318 s | 0.287 s | 0.90 |
+| eco-12 | 1.92 s | 1.68 s | 0.87 |
+| cyclic-8 | 1.72 s | 1.63 s | 0.95 |
+| noon-8 | 0.645 s | 0.644 s | 1.00 |
+| reimer-6 | 0.049 s | 0.044 s | 0.91 |
+
+Over the 33 GF(65521) rows (grevlex and Lex) the geometric mean is 0.957 and the worst row 1.02 (cyclic-5, 0.5 ms). `Method -> "F5"`: eco-12 2.12 → 1.70 s (0.80), katsura-11 5.00 → 4.45 s, cyclic-8 181 → 162 s. `"F4"`: noon-8 1.04 → 0.95 s, eco-12 4.02 → 3.71 s. mq12–mq20 mod 2: 0.94–1.02 (mq18 0.37 → 0.35 s, mq20 1.02 → 0.97 s with `Automatic`, 1.03 → 0.99 s with `"F4"`).
+
+katsura-11 mod 65521, `MATHILDA_GB_PROFILE=1`, the mean of two profiled calls each:
+
+| phase | before | after |
+|---|---|---|
+| monomial products | 1921 ms (24.8 ns × 77.6 M) | 1252 ms (16.1 ns) |
+| sparse reduction | 1180 ms | 1209 ms |
+| convert: FLINT ↔ engine | 476 ms | 572 ms |
+| polynomials → Expr | 411 ms | 407 ms |
+| pairs | 251 ms | 272 ms |
+| matrix assembly | 230 ms | 228 ms |
+| the call | 5.10 s | 4.49 s |
+
+The table's exponents shrink from 3.15 MB to 0.53 MB (32,818 entries); the mean probe is unchanged at 1.16 slots.
+
+**Over Q** (`"Certify" -> False`) the 33 rows move by 0.97 in the geometric mean and none is slower (eco-12 18.8 → 17.3 s, eco-10 0.28 → 0.26 s, katsura-11 158 → 156 s): since G3.4 most images are replays, which form no products, and the reconstruction does not touch the table. Certified rows are level: single runs, measured while other jobs shared the machine, all within ×0.90–1.06 (katsura-8 7.85 → 7.03 s, cyclic-7 14.2 → 15.0 s, eco-11 224 → 223 s).
+
+**Against §9.5's estimate** (×1.30 on large GF(p)): measured ×1.10 on the six large GF(p) rows. The products phase fell by a third, not ÷4: a product is a hash-table lookup, and the lookup's cache misses, not the exponent arithmetic, are most of its 16 ns. Two phases lost part of the gain:
+- **Conversion** (+96 ms on katsura-11, +20 %): every term crossing between the table and FLINT is now packed or unpacked (`f4_poly_from`, the F5 → F4 hand-over of the basis, the output loop of `f4_finish`). Converting FLINT's packed exponents directly, the open conversion item of §9.7, would remove both costs.
+- **Pairs** (+8 %): `f4_update` unpacks each active leading monomial for the candidate lcms.
+noon-8 gains nothing because its products phase is small (§9.2) and its conversion share is large.
+
+**Correctness.**
+- **Benchmark 272**: the `InputForm` of every result, hashed, is identical to the pre-change binary's on 185 rows: GF(65521) grevlex and Lex with `Automatic` (33); `"F4"` and `"F5"` on the 22 grevlex rows mod 65521 (44); mq12–mq20 mod 2 with `Automatic` and `"F4"` (10); Q unproven, grevlex and Lex (33, katsura-11 included); Q certified on every row that finishes, including the slow ones (katsura-9 74 s, eco-10, eco-11 224 s, noon-8 68 s, reimer-6 66 s, cyclic-7) (29; cyclic-8, katsura-10, katsura-11 and eco-12 certified time out in both binaries); Q `{"F4", "Certify" -> False}` and `{"F5", "Certify" -> False}` on the grevlex rows but katsura-10/11, cyclic-8 and eco-12 (36; reimer-5 `"F4"` read 1.16 in its single run and 0.92 in five alternated runs).
+- **Differential fuzz**: `fuzz_gfp.m` seeds 1–6, 3,566 comparisons; `fuzz_dense.m` seeds 1–3, 581; 0 mismatches. `fuzz_q.m` seeds 1 and 2 (600 lines each) identical to the old binary.
+- **High-degree fuzz** (exponents past 127, past 255 and past 32767 in random terms, F5, F4 and `Automatic` against Buchberger, three orders, four primes): 462 comparisons, 0 mismatches, and every case's result identical to the old binary.
+- **Tests** (`groebner_methods_tests`): `test_packed_monomials_widen` feeds a table that starts at 8 bits and one that starts at 64 the same random stream (1–70 variables, three orders, exponents rising past 127 and 32767) and checks the ids, products, quotients, packed vectors held across a widening, the order and divisibility against plain vectors; `test_packed_divisibility_mask` checks the lane-wise divisibility and order with lanes at 0, 1, the format's maximum and one below it, then one past it; `test_packed_monomials_restart` runs 186 `GroebnerBasis` calls whose degrees cross 127 or 32767 (F4, F5, `Automatic`, three orders, two primes and Q) with tables starting at 8 and at 64 bits (`gbm_start_fmt`), and requires identical output and agreement with Buchberger.
+- `leaks --atExit` is clean on katsura-7 (F5), cyclic-6 (F4), eco-8 over Q, noon-5 over Q, reimer-4 Lex mod p and two widening systems.

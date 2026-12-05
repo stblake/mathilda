@@ -36,6 +36,7 @@
 #include "gb_flint.h"         /* the lift's trace hooks */
 #include <flint/ulong_extras.h>
 #include "gb_dense.h"
+#include "gb_mons.h"          /* G3.1: the packed monomial table */
 #include "mp_parallel.h"
 
 static char* eval_str(const char* input) {
@@ -369,6 +370,239 @@ static void test_f4_word_sizes(void) {
             ASSERT(f4_certified(k4, 5, v5, 5, primes[k], ords[o]));
             if (ords[o] != ORD_LEX) ASSERT(f4_certified(c5, 5, v5, 5, primes[k], ords[o]));
         }
+}
+
+/* G3.1: the packed monomial table (gb_mons.h).  Exponents live in 8-bit
+ * lanes with a total-degree lane; a monomial that would not fit widens the
+ * table in place to 16-bit, then 64-bit lanes.  The widening must be
+ * invisible: the same ids, order, divisibility and products as a table that
+ * started wide.  Two tables are fed the same random stream -- one starting
+ * in 8-bit lanes, one in 64-bit lanes (the pre-G3.1 layout) -- and compared
+ * at every step, for each order and for 1..70 variables (one word, several
+ * words, past 64 variables where the mask shares bits). */
+static ulong g31_rand(ulong* z) {
+    *z = *z * UWORD(6364136223846793005) + UWORD(1442695040888963407);
+    return *z >> 33;
+}
+
+/* A random exponent vector: mostly small exponents (the masks' thresholds
+ * 1..16 and the 8-bit lane's 127 are exercised), with the largest exponent
+ * of the stream rising in stages to force the widenings. */
+static void g31_vec(ulong* z, ulong* e, slong nv, ulong cap) {
+    for (slong v = 0; v < nv; v++) {
+        ulong r = g31_rand(z) % 16;
+        e[v] = r < 6 ? 0 : r < 12 ? g31_rand(z) % 5 : r < 14 ? g31_rand(z) % 20 : g31_rand(z) % (cap + 1);
+    }
+}
+
+/* The reference: divisibility and the order on plain vectors. */
+static int g31_divides_ref(const ulong* a, const ulong* b, slong nv) {
+    for (slong v = 0; v < nv; v++) if (a[v] > b[v]) return 0;
+    return 1;
+}
+static int g31_cmp_ref(const ulong* a, const ulong* b, slong nv, int ord) {     /* < 0: a larger */
+    if (ord != ORD_LEX) {
+        ulong da = 0, db = 0;
+        for (slong v = 0; v < nv; v++) { da += a[v]; db += b[v]; }
+        if (da != db) return da > db ? -1 : 1;
+    }
+    if (ord == ORD_DEGREVLEX) {
+        for (slong v = nv - 1; v >= 0; v--) if (a[v] != b[v]) return a[v] < b[v] ? -1 : 1;
+        return 0;
+    }
+    for (slong v = 0; v < nv; v++) if (a[v] != b[v]) return a[v] > b[v] ? -1 : 1;
+    return 0;
+}
+static int g31_sgn(int c) { return (c > 0) - (c < 0); }
+
+static void test_packed_monomials_widen(void) {
+    const ordering_t ords[] = { ORD_LEX, ORD_DEGLEX, ORD_DEGREVLEX };
+    const slong nvs[] = { 1, 2, 7, 8, 12, 15, 20, 70 };
+    /* the largest exponent per stage: 8-bit lanes, then past 127 (16-bit),
+     * then past 32767 (64-bit) */
+    const ulong caps[] = { 9, 100, 300, 40000 };
+    int saved = gbm_start_fmt;
+    for (int o = 0; o < 3; o++)
+        for (int iv = 0; iv < 8; iv++) {
+            slong nv = nvs[iv];
+            GbMons A, B;
+            gbm_start_fmt = GBM_FMT_8;  gbm_init(&A, nv, (int)ords[o]);
+            gbm_start_fmt = GBM_FMT_64; gbm_init(&B, nv, (int)ords[o]);
+            ASSERT(A.fmt == GBM_FMT_8 && A.lb == 8 && B.fmt == GBM_FMT_64);
+            ulong* e = flint_malloc((size_t)nv * sizeof(ulong));
+            ulong* f = flint_malloc((size_t)nv * sizeof(ulong));
+            ulong* ea = flint_malloc((size_t)nv * sizeof(ulong));
+            ulong* eb = flint_malloc((size_t)nv * sizeof(ulong));
+            ulong z = (ulong)(17 + 31 * o + 101 * iv);
+            int seen16 = 0;
+            for (int st = 0; st < 4; st++) {
+                for (int it = 0; it < 400; it++) {
+                    /* interning an exponent vector */
+                    g31_vec(&z, e, nv, caps[st]);
+                    slong ia = gbm_id(&A, e), ib = gbm_id(&B, e);
+                    ASSERT(ia == ib);
+                    gbm_exp(&A, ia, ea);
+                    ASSERT(memcmp(ea, e, (size_t)nv * sizeof(ulong)) == 0);
+                    ASSERT(A.deg[ia] == B.deg[ib] && A.hash[ia] == B.hash[ib] && A.mask[ia] == B.mask[ib]);
+                    /* products, quotients and packed vectors of two random ids */
+                    slong a = (slong)(g31_rand(&z) % (ulong)A.n), b = (slong)(g31_rand(&z) % (ulong)A.n);
+                    slong pa = gbm_mul(&A, a, b), pb = gbm_mul(&B, a, b);
+                    ASSERT(pa == pb);
+                    gbm_exp(&A, a, ea); gbm_exp(&A, b, eb);
+                    for (slong v = 0; v < nv; v++) f[v] = ea[v] + eb[v];
+                    ASSERT(gbm_id(&B, f) == pb);
+                    ASSERT(gbm_divides(&A, a, pa) && gbm_divides(&A, b, pa));
+                    ASSERT(gbm_div(&A, pa, b) == a && gbm_div(&B, pb, a) == b);
+                    /* a vector packed before a widening is used after it */
+                    GbmVec V, W;
+                    gbm_vec_init(&A, &V); gbm_vec_init(&B, &W);
+                    gbm_vec_quo(&A, &V, pa, a); gbm_vec_quo(&B, &W, pb, a);
+                    g31_vec(&z, f, nv, caps[st]);
+                    ASSERT(gbm_id(&A, f) == gbm_id(&B, f));     /* may widen A */
+                    ASSERT(gbm_mul_vec(&A, a, &V) == gbm_mul_vec(&B, a, &W));
+                    ASSERT(gbm_vec_id(&A, &V) == b);
+                    gbm_vec_clear(&V); gbm_vec_clear(&W);
+                    /* the order and divisibility against the reference */
+                    for (int r = 0; r < 4; r++) {
+                        slong x = (slong)(g31_rand(&z) % (ulong)A.n), y = (slong)(g31_rand(&z) % (ulong)A.n);
+                        gbm_exp(&A, x, ea); gbm_exp(&A, y, eb);
+                        int c = g31_sgn(g31_cmp_ref(ea, eb, nv, (int)ords[o]));
+                        ASSERT(g31_sgn(gbm_cmp(&A, x, y)) == c && g31_sgn(gbm_cmp(&B, x, y)) == c);
+                        int d = g31_divides_ref(ea, eb, nv);
+                        ASSERT(gbm_divides(&A, x, y) == d && gbm_divides(&B, x, y) == d);
+                        if (A.mask[x] & ~A.mask[y]) ASSERT(!d);    /* the mask is a necessary condition */
+                        int cop = 1;
+                        for (slong v = 0; v < nv; v++) if (ea[v] && eb[v]) cop = 0;
+                        ASSERT(gbm_coprime(&A, x, y) == cop);
+                    }
+                }
+                if (A.fmt == GBM_FMT_16) seen16 = 1;
+                /* the format follows the largest degree seen */
+                ulong dm = 0;
+                for (slong k = 0; k < A.n; k++) if (A.deg[k] > dm) dm = A.deg[k];
+                ASSERT(A.fmt == gbm_fmt_for(dm) || A.fmt > gbm_fmt_for(dm));
+                ASSERT(dm <= A.dmax);
+            }
+            /* every stage widened at most once more: 8 -> 16 -> 64 */
+            ASSERT(A.fmt == GBM_FMT_64 && A.widened >= 1 && A.widened <= 2 && B.widened == 0);
+            ASSERT(seen16 || A.widened == 1);
+            ASSERT(A.n == B.n);
+            for (slong k = 0; k < A.n; k++) {
+                gbm_exp(&A, k, ea); gbm_exp(&B, k, eb);
+                ASSERT(memcmp(ea, eb, (size_t)nv * sizeof(ulong)) == 0);
+            }
+            flint_free(e); flint_free(f); flint_free(ea); flint_free(eb);
+            gbm_clear(&A); gbm_clear(&B);
+        }
+    gbm_start_fmt = saved;
+}
+
+/* The lane-wise divisibility test at the edges of the 8- and 16-bit lanes:
+ * every lane at 0, 1, max - 1 and max (127, 32767), where a borrow from one
+ * lane into the next would show. */
+static void test_packed_divisibility_mask(void) {
+    const ordering_t ords[] = { ORD_LEX, ORD_DEGLEX, ORD_DEGREVLEX };
+    int saved = gbm_start_fmt;
+    for (int fmt = GBM_FMT_8; fmt <= GBM_FMT_64; fmt++)
+        for (int o = 0; o < 3; o++) {
+            slong nv = 3;
+            ulong top = fmt == GBM_FMT_8 ? 127 : fmt == GBM_FMT_16 ? 32767 : UWORD(1) << 40;
+            ulong vals[5];
+            vals[0] = 0; vals[1] = 1; vals[2] = top / 3 - 2; vals[3] = top / 3 - 1; vals[4] = top / 3;
+            gbm_start_fmt = fmt;
+            GbMons M; gbm_init(&M, nv, (int)ords[o]);
+            ulong e[3];
+            for (int i = 0; i < 125; i++) {
+                e[0] = vals[i % 5]; e[1] = vals[(i / 5) % 5]; e[2] = vals[i / 25];
+                gbm_id(&M, e);
+            }
+            /* lanes at the format's maximum, the degree too */
+            for (int v = 0; v < 3; v++) {
+                e[0] = e[1] = e[2] = 0; e[v] = top;
+                gbm_id(&M, e);
+                e[v] = top - 1;
+                gbm_id(&M, e);
+            }
+            ASSERT(M.fmt == fmt);                   /* nothing here needed a wider lane */
+            ulong ea[3], eb[3];
+            for (slong a = 0; a < M.n; a++)
+                for (slong b = 0; b < M.n; b++) {
+                    gbm_exp(&M, a, ea); gbm_exp(&M, b, eb);
+                    ASSERT(gbm_divides(&M, a, b) == g31_divides_ref(ea, eb, nv));
+                    ASSERT(g31_sgn(gbm_cmp(&M, a, b)) == g31_sgn(g31_cmp_ref(ea, eb, nv, (int)ords[o])));
+                }
+            /* one past the lane's maximum degree: the table widens */
+            if (fmt != GBM_FMT_64) {
+                e[0] = top; e[1] = 1; e[2] = 0;
+                slong k = gbm_id(&M, e);
+                ASSERT(M.fmt == fmt + 1 && M.widened == 1 && M.deg[k] == top + 1);
+                gbm_exp(&M, k, ea);
+                ASSERT(ea[0] == top && ea[1] == 1 && ea[2] == 0);
+            }
+            gbm_clear(&M);
+        }
+    gbm_start_fmt = saved;
+}
+
+/* End to end: GroebnerBasis of systems whose exponents or degrees pass the
+ * 8-bit lane (127) and the 16-bit lane (32767), so the table widens during
+ * the run -- one input past the lane at the start, or products and lcms
+ * crossing it mid-run.  The answer must be the same string as with tables
+ * that start in 64-bit lanes and never widen, for every engine, order and
+ * field; and the methods must agree with Buchberger. */
+static void test_packed_monomials_restart(void) {
+    const char* sys[] = {
+        "{x^100 y - z^2, y^30 - x, z^3 - 1}",           /* products cross 127 (8 -> 16) */
+        "{x^130 - y, y^2 - z, z^2 - x}",                /* an input past 127 */
+        "{x^70 y^70 - 1, x^3 - y^2}",                   /* an input of degree 140 */
+        "{x^40000 - y, y^2 - 1}",                       /* an input past 32767 */
+        "{x^20000 y^13000 - 1, y^3 - x}",               /* degree 33000: 8 -> 64 */
+        "{x^90 - y, y^20 - x z, z^2 - 1}",              /* reductions cross 127 */
+        "{a^64 b^64 - c, b^2 - a, c^2 - 1}",            /* degree 128 at the start */
+    };
+    const char* vars[] = { "{x, y, z}", "{x, y, z}", "{x, y}", "{x, y}", "{x, y}", "{x, y, z}", "{a, b, c}" };
+    const char* ords[] = { "DegreeReverseLexicographic", "DegreeLexicographic", "Lexicographic" };
+    const char* meths[] = { "Automatic", "\"F4\"", "\"F5\"" };
+    const char* mods[] = { ", Modulus -> 32003", ", Modulus -> 65521", "" };
+    int saved = gbm_start_fmt;
+    int n = 0;
+    char buf[1024];
+    for (int s = 0; s < 7; s++)
+        for (int o = 0; o < 3; o++)
+            for (int md = 0; md < 3; md++) {
+                /* one row is slow over Q in Lex (and the multimodular
+                 * route runs the same GF(p) engines) */
+                if (md == 2 && o == 2 && s == 1) continue;
+                char* ref = NULL;
+                for (int m = 0; m < 3; m++) {
+                    snprintf(buf, sizeof buf, "GroebnerBasis[%s, %s, MonomialOrder -> %s, Method -> %s%s]",
+                             sys[s], vars[s], ords[o], meths[m], mods[md]);
+                    gbm_start_fmt = GBM_FMT_8;
+                    char* a = eval_str(buf);
+                    gbm_start_fmt = GBM_FMT_64;
+                    char* b = eval_str(buf);
+                    gbm_start_fmt = saved;
+                    if (strcmp(a, b) != 0)
+                        printf("FAIL: %s\n  8-bit start:  %.300s\n  64-bit start: %.300s\n", buf, a, b);
+                    ASSERT_STR_EQ(a, b);
+                    ASSERT(strncmp(a, "GroebnerBasis", 13) != 0);       /* evaluated */
+                    if (!ref) ref = a;
+                    else { ASSERT_STR_EQ(a, ref); free(a); }
+                    free(b);
+                    n++;
+                }
+                snprintf(buf, sizeof buf, "GroebnerBasis[%s, %s, MonomialOrder -> %s, Method -> \"Buchberger\"%s]",
+                         sys[s], vars[s], ords[o], mods[md]);
+                {
+                    char* bb = eval_str(buf);
+                    ASSERT_STR_EQ(bb, ref);
+                    free(bb);
+                }
+                free(ref);
+            }
+    gbm_start_fmt = saved;
+    printf("  %d bases equal across the lane formats\n", n);
+    ASSERT(n >= 100);
 }
 
 /* Inputs the differential fuzz found under the Faugere-Lachartre column
@@ -1267,6 +1501,9 @@ int main(void) {
     TEST(test_f5_edge_inputs);
     TEST(test_f5_over_q_and_coverage);
     TEST(test_f4_word_sizes);
+    TEST(test_packed_monomials_widen);
+    TEST(test_packed_divisibility_mask);
+    TEST(test_packed_monomials_restart);
     TEST(test_fuzz_regressions);
     TEST(test_output_canonical);
     TEST(test_output_fullform_pinned);

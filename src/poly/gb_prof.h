@@ -97,6 +97,9 @@ typedef enum {
     GBC_TRACE_BYTES,    /* the largest trace learned */
     GBC_RR_TRIES,       /* full rational reconstructions attempted */
     GBC_RR_SKIPS,       /* skipped because a sampled coefficient failed */
+    GBC_TABLE_WORDS,    /* the largest table's words per monomial (gb_mons.h) */
+    GBC_TABLE_BITS,     /*   and its lane width in bits */
+    GBC_WIDEN,          /* monomial tables widened to a wider lane format */
     GBC_N
 } GbpCounter;
 
