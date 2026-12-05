@@ -32,10 +32,11 @@ tolerance `10^-AccuracyGoal + |x|·10^-PrecisionGoal`. `MachinePrecision` and
 `Infinity` disables the corresponding term. Refinement grows adaptively up to
 each routine's resource cap; if the goal still cannot be met a `Head::accgl`
 warning is written to stderr and the best approximation is returned (never
-`$Failed` or an unevaluated form). `NIntegrate`'s `accgl` tests (and states)
+`$Failed` or an unevaluated form; `NIntegrate` names the reason where one is
+known -- `ncvb`, `maxp`, `eincr`, `slwcon`, see its Messages). `NIntegrate`'s `accgl` tests (and states)
 the goal its rules were actually asked for: an `Automatic` `PrecisionGoal` is
 half the machine digits (`10^-7.98`) at machine precision and
-`WorkingPrecision - 10` at arbitrary precision, and an `Automatic`
+`WorkingPrecision - 2` at arbitrary precision, and an `Automatic`
 `AccuracyGoal` adds no absolute term (the warning used to test an unconverged
 run against `WorkingPrecision - 2`: it fired on results that had met their
 goal and printed a tolerance of `~1e-14 |I|`). `NDSolve` uses the same two options but
@@ -1559,16 +1560,93 @@ the values here are the well-defined uniform-composite estimates.)
 - A `List` (vector/matrix) integrand threads element-wise.
 
 Option values are evaluated (`PrecisionGoal -> i` with `i = 1`), except `Method`,
-`Exclusions` and the monitors.  An integrand with no numeric value at two
+`Exclusions` and `EvaluationMonitor`.  An integrand with no numeric value at two
 interior points of a finite range stays unevaluated with `NIntegrate::inumr`.
 
-Options: `WorkingPrecision` (default `MachinePrecision`), `PrecisionGoal`,
-`AccuracyGoal`, `MaxRecursion`, `MinRecursion`, `MaxPoints`, `Method`,
-`Exclusions` (`EvaluationMonitor` accepted and ignored).  Diagnostics:
-`NIntegrate::ncvb` (did not converge), `NIntegrate::maxp` (Monte-Carlo did not
-reach the goal), `NIntegrate::method`, `NIntegrate::badopt`, `NIntegrate::inumr`
-(the integrand is not numeric), `NIntegrate::precw` (integrand values carry fewer
-digits than `WorkingPrecision`).
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | a method name, or `{"name", "sub" -> v, ...}`; see Method selection |
+| `WorkingPrecision` | `MachinePrecision` | digits of the arithmetic; above machine precision the MPFR rules run with 64 guard bits |
+| `PrecisionGoal` | `Automatic` | relative-error digits: 8 at machine precision, `WorkingPrecision - 2` above it |
+| `AccuracyGoal` | `MachinePrecision` | absolute-error digits (the floor is rescaled to the integrand's size unless given) |
+| `MaxRecursion` | `Automatic` | the subdivision budget: `2^n` Gauss-Kronrod bisections, `n` double-exponential levels |
+| `MinRecursion` | `0` | the floor of the subdivision budget |
+| `MaxPoints` | `Automatic` | the integrand-evaluation budget (Gauss-Kronrod, the fixed rules, cubature, Monte Carlo) |
+| `Exclusions` | `None` | points or equations to split at; `None` and `Automatic` both keep the automatic splitting at the integrand's singular and piecewise points |
+| `Compiled` | `Automatic` | `False` samples through the interpreter everywhere (machine, MPFR, cubature, Monte Carlo); `True`/`Automatic` compile where the integrand compiles |
+| `EvaluationMonitor` | `None` | an expression evaluated after every integrand sample, with the integration variables bound to the sample point |
+
+**An explicit budget is the user's.** When `MaxPoints` or an explicit
+`MaxRecursion` runs out, the one-dimensional cascade does not continue with the
+fallback rules (each of which would spend past it): the run returns the estimate
+it has, with `NIntegrate::maxp` or `NIntegrate::ncvb`.
+`NIntegrate[x^(-0.9), {x, 0, 1}, MaxPoints -> 50]` was a silent `9.99999` from a
+fallback rule that ignored the budget; it is now the Gauss-Kronrod estimate with
+`maxp`.
+
+**`EvaluationMonitor`.** Called once for every evaluation of the integrand at a
+sample point, on every path (finite and infinite ranges, contours, principal
+values, cubature, Monte Carlo, iterated integrals, `WorkingPrecision`), with the
+variables bound to that point -- including the few probes NIntegrate itself makes
+to choose a rule (the numeric check of the integrand, the oscillation probes), so
+the monitor sees every point the integrand was evaluated at.  An iterated integral
+reports its innermost samples, with every variable bound, never its outer axis
+alone.  `Sow`, counters and `Print` work in it; a `Throw` or `Abort[]` from it
+leaves the call; its own messages reach `Check`.  A monitored call samples in the
+interpreter (it implies `Compiled -> False`) and skips the power-law phase
+substitution, which would bind a different variable.  An `NIntegrate` in the
+integrand without the option does not report to an enclosing monitor.
+
+```mathematica
+In[1]:= Module[{c = 0}, {NIntegrate[Exp[x], {x, 0, 1}, EvaluationMonitor :> c++], c}]
+Out[1]= {1.71828, 23}
+
+In[2]:= Length[Reap[NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, EvaluationMonitor :> Sow[{x, y}]]][[2, 1]]]
+Out[2]= 17
+```
+
+**Sampling noise.** The messages raised while the integrand is evaluated at a
+sample point (`General::unfl` from `Exp[-x^2]` far out on a half line, say) are
+hidden from `Quiet` and `Check` alike, as the compiled samplers never raise them:
+`Compiled -> False` gives the compiled answer and no message.
+
+**`WorkingPrecision` results carry their digits.** An `Automatic`
+`PrecisionGoal` at `WorkingPrecision -> w` is `w - 2`, so a converged run has
+(nearly) all the digits it is labelled with; at `w - 10` the half-line Fourier
+rule stopped at ~20 of 30 labelled digits (`Sin[x]/x`, `Sin[x^2]`,
+`Cos[x]/(1 + x^2)` on `[0, Infinity)`; now exact to the label at 20, 30 and 50
+digits).  A run that stops short of its goal is labelled with the digits its error
+estimate leaves, and a run on machine-number samples with the samples'
+precision (both with their message), never the `WorkingPrecision`.
+`PrecisionGoal` above the working precision (14 digits at machine precision)
+gives `NIntegrate::precw` and the run aims for what the precision can deliver.
+
+### Messages
+
+| Tag | When | Result |
+|---|---|---|
+| `optx` | an option NIntegrate does not know (`Foo -> 1`), or a Method sub-option no rule knows | unevaluated |
+| `method` | a `Method` value that names no method (`Method -> 123`), or a recognised method with no implementation | unevaluated |
+| `badopt` | an option value of the wrong kind (`MaxPoints -> 0`, `Compiled -> 7`) | unevaluated |
+| `nlim` | a limit that is not a number or an infinity once evaluated: `x = a is not a valid limit of integration.` (a limit naming its own variable included; a limit naming another integration variable is a dependent bound) | unevaluated |
+| `dupv` | a variable integrated over twice (`{x, 0, 1}, {x, 0, 1}`) | unevaluated |
+| `itraw` / `itform` | a raw object in the variable's place (`{1, 0, 1}`) / an argument that is not an iterator | unevaluated |
+| `inumr` | the integrand has no numeric value at interior points | unevaluated |
+| `ncvb` | Gauss-Kronrod reached its subdivision budget (`MaxRecursion`, or the Automatic cap): `... after n recursive bisections in x near {x} = {p}`, with the estimate and its error | best estimate |
+| `maxp` | the `MaxPoints` budget ran out (Gauss-Kronrod, fixed rules, cubature, Monte Carlo) | best estimate |
+| `eincr` | the subdivision budget ran out with the global error rising at more than half of the bisections (a divergent `1/x` on `[0, 1]` rises at every one) | best estimate |
+| `slwcon` | a one-dimensional rule stopped short without reaching any budget (a singularity, a slowly decaying tail such as `1/x^1.01` on `[1, Infinity)`, an oscillation) | best estimate |
+| `accgl` | any other shortfall (a multidimensional rule, an MPFR result beyond the double range), stating the error and the tolerance | best estimate |
+| `precw` | `PrecisionGoal` beyond the working precision; integrand values carrying fewer digits than `WorkingPrecision`; an endpoint or cancellation the working precision could not resolve | the result, at the precision it has |
+| `mc` | Monte Carlo without a constant finite box | unevaluated |
+
+Every message goes through the message funnel: `Quiet[...]` silences it and
+`Check[...]` takes its failure branch; the messages of an inner integral of an
+iterated integral are not the user's and are muted.  `Method -> "PrincipalValue"`
+reports the status of its Gauss-Kronrod pieces (it used to discard it, and a
+non-numeric piece added 0); unknown method names, as before, give `method`.
 
 ### Limitations
 
