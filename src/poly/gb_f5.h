@@ -44,8 +44,9 @@ int gb_f5_nmod(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
  * every row is regular and no batch is cut short (a regular sequence: no
  * reduction to zero, F5's strength); at the first index where either fails,
  * the finished indices -- a Groebner basis of the inputs before it -- seed F4
- * (gb_f4_nmod_seeded) for the rest.  Lex goes to F4 directly.  As
- * gb_f5_nmod_stats otherwise. */
+ * (gb_f4_nmod_seeded) for the rest.  Lex, and a system with more nonzero
+ * inputs than variables (never a regular sequence; see gb_f5.c), go to F4
+ * directly.  As gb_f5_nmod_stats otherwise. */
 int gb_f5_nmod_hybrid(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ctx,
                       nmod_mpoly_struct** G, slong* ng, int* expired, GbF5Stats* st);
 #endif

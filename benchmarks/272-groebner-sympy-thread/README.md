@@ -238,8 +238,44 @@ Geometric means (times in seconds):
        than variables, or when a batch's degree passes the degree F4 has
        reached.
      - Use a degree-first (Schreyer) signature order.
+   - **Fixed:** the F5 matrix run was not the slow part. Traced on mq20, it
+     handed over at index 5 after a few milliseconds. The seed, the
+     finished basis of the first five quadratics, had elements up to degree
+     7, while the whole system closes near degree 3–4. The seeded F4 then had
+     to form that seed's pairs at their degree, and that took the 172 s. The
+     cause is the position-over-term order itself: each prefix of the inputs
+     is computed to its own degree of regularity, which is higher than the
+     whole system's when the system is overdetermined. A system with more
+     nonzero inputs than variables is never a regular sequence, so
+     `Automatic` now sends it to F4 whole (`gb_f5_nmod_hybrid`). Square
+     systems take the same path as before. At one thread, best of three,
+     `Automatic` went from (before) to (after):
+     mq14 0.022 → 0.018 s, mq16 0.138 → 0.129 s, mq18 0.815 → 0.409 s,
+     mq20 129 s (one run; 121–172 s before) → 1.05 s. `"F4"` takes 0.017,
+     0.126, 0.411 and 1.045 s. Mod 65521, `Automatic` is unchanged on the
+     square families: cyclic-7/8 0.11/1.86 s, katsura-9/10/11
+     0.20/1.04/5.78 s, eco-10/11/12 0.09/0.49/3.45 s, noon-7/8 0.12/0.89 s and
+     reimer-6 0.06 s, all within 4 % of before.
+     The bases are identical to F4's. With the generator
+     in `test_groebner_methods.c`, `mqGen[16, 2]` went from more than 60 s
+     to 0.14 s. Sorting the inputs by length within a degree (field
+     equations first) also fixed `Automatic`, but `Method -> "F5"` still
+     timed out at 200 s on mq16 with that order. The affine degree drops
+     keep redoing batches, so `Method -> "F5"` stays slow on these systems.
 2. **`TimeConstrained` overshoots in the F5 matrix route** by about 4 s (154 s
    against a 150 s limit, mq18). The deadline is polled between batches.
+   - **Fixed:** measured with `Method -> "F5"` on mq18, the overshoot was
+     0.4–1.5 s at limits of 60–150 s. The largest batch took up to 2.6 s
+     between polls, and freeing its rows took 4.9 s. That batch had 1.6
+     million rows, and every row made two separate allocations, which were
+     freed even when the batch was abandoned. The deadline is now polled in
+     every phase of a batch: the S-rows, symbolic preprocessing (every 32
+     monomials), the column and row sorts (by halves), column setup,
+     elimination (every row) and adding the results. It is also polled every
+     256 popped S-pairs. The rows' term arrays now come from one arena per
+     batch. At limits of 5, 20, 60, 90, 120 and 150 s, the call returned
+     after 5.03, 20.1, 60.2, 90.4, 120.5 and 151.05 s; before, the 150 s
+     limit returned after 151.5–155.1 s.
 3. **Over Q, the worst ratios are reimer-6 (×1350, 69 s), eco-10/11 (×220)
    and noon-8 (×145).** Their images are cheap (reimer-6 0.09 s a prime). The
    time goes to certificate (a) and, for the ideals with components at
