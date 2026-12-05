@@ -142,6 +142,7 @@ void ni_bind_restore(NiBind* b) {
 void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
                  NiContext* cx) {
     c->body = body; c->bind = bind; c->spec = spec; c->cx = cx;
+    c->osc_free = -1;
     c->x_scale = 1.0; c->x_shift = 0.0;
     c->map_mode = NI_MAP_AFFINE; c->end_a = 0.0; c->span = 0.0;
     c->ac_enabled = false; c->ac_tried = false; c->ac = NULL; c->ac_prec = NULL;
@@ -161,7 +162,16 @@ void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
  * there is nothing to free on the copy. */
 void ni_ctx_rebody(NiCtx* c, Expr* body) {
     c->body = body;
+    c->osc_free = -1;
     c->ac_enabled = false; c->ac_tried = false; c->ac = NULL; c->ac_prec = NULL;
+}
+
+/* Whether the context's integrand provably cannot oscillate in its variable
+ * (ni_body_nonoscillatory), asked once per body. */
+bool ni_ctx_osc_free(NiCtx* c) {
+    if (c->osc_free < 0)
+        c->osc_free = ni_body_nonoscillatory(c->body, c->bind->name) ? 1 : 0;
+    return c->osc_free > 0;
 }
 
 /* Build the numeric leaf the variable is bound to from an affine-mapped

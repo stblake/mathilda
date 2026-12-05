@@ -143,6 +143,8 @@ typedef struct {
     Expr*       body;    /* borrowed integrand (free in the variable)      */
     NiBind*     bind;
     NiContext*  cx;      /* the call's context (borrowed, never NULL)      */
+    /* ni_body_nonoscillatory(body, var), cached (-1: not yet asked) */
+    signed char osc_free;
     NumericSpec spec;
     /* Abscissa map: the variable is bound to (x_scale·x + x_shift), used to
      * reflect a (-∞, b] range onto a half line and (later) to parametrise a
@@ -354,6 +356,7 @@ void ni_bind_restore(NiBind* b);
 void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
                  NiContext* cx);
 void ni_ctx_rebody(NiCtx* c, Expr* body);
+bool ni_ctx_osc_free(NiCtx* c);
 Expr* ni_sample_eval(Expr* body);
 bool ni_sample_machine(void* vctx, double x, double _Complex* out);
 #ifdef USE_MPFR
@@ -411,6 +414,7 @@ void ni_warn_goal_mpfr(const NiOpts* o, bool in_range,
 #endif
 
 /* ---- nint_preproc.c ---- */
+bool ni_body_nonoscillatory(const Expr* body, const char* var);
 bool ni_mentions(const Expr* e, const char* name);
 bool levin_is_head(const Expr* e, const char* head);
 bool levin_detect_kernel(const Expr* body, const char* var,

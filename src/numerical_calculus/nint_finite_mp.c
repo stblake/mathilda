@@ -731,6 +731,8 @@ static int ni_mpfr_oscsing(NiCtx* ctx, mpfr_srcptr am, mpfr_srcptr bm,
     mpfr_t span, half;
     mpfr_inits2(bits, span, half, (mpfr_ptr)0);
     mpfr_sub(span, bm, am, MPFR_RNDN);
+    /* an integrand that cannot oscillate has no oscillatory endpoint */
+    if (ni_ctx_osc_free(ctx)) { mpfr_clears(span, half, (mpfr_ptr)0); return -1; }
     bool glo, ghi;
     bool lo = ni_mpfr_osc_endpoint(ctx, am, span, +1, bits, &glo);
     bool hi = ni_mpfr_osc_endpoint(ctx, bm, span, -1, bits, &ghi);

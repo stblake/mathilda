@@ -10,6 +10,100 @@
  *  Levin collocation: kernel detection + driver                       *
  * ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ *  Integrands that cannot oscillate                                   *
+ * ------------------------------------------------------------------ *
+ *
+ * The oscillatory-endpoint probe (nint_finite.c) samples ~23 points toward
+ * each endpoint of every finite range; for most integrands it can be decided
+ * from the expression that there is nothing to find.  A real exp-log
+ * function -- built from the variable, real numbers and real constants by
+ * +, *, powers, Exp and Log -- belongs to a Hardy field: next to any point it
+ * is eventually monotone and of one sign, so it cannot change sign
+ * infinitely often there.  Complex values enter only as constant phases
+ * (a negative base to a fractional constant power, Log of a negative value),
+ * which leave the real and imaginary parts exp-log functions too, as long
+ * as such a phase never reaches an exponent: Exp[I/x] and x^(1/x) at x < 0,
+ * (-x)^x, Exp[Log[x]/x] would all oscillate.  So:
+ *
+ *   - in "exponent position" (the argument of Exp, or a variable exponent)
+ *     only real-valued pieces are allowed: numbers, real constants, the
+ *     variable, +, *, integer powers, Exp, Abs, and b^e with b a positive
+ *     number or E and e real;
+ *   - elsewhere Log, Sqrt and constant real powers are allowed as well;
+ *   - a variable exponent needs a positive constant base (x^x is refused).
+ *
+ * Anything else -- a trigonometric, Bessel, Airy or special function, a
+ * complex number, another symbol (a parameter or a user function, which may
+ * stand for anything), an inner NIntegrate -- keeps the probe. */
+static bool ni_real_constant(const char* n) {
+    return n == SYM_Pi || n == SYM_E || n == SYM_EulerGamma || n == SYM_Catalan
+        || n == SYM_GoldenRatio || n == SYM_Degree;
+}
+
+static bool ni_real_number(const Expr* e) {
+    switch (e->type) {
+    case EXPR_INTEGER: case EXPR_REAL: case EXPR_BIGINT:
+#ifdef USE_MPFR
+    case EXPR_MPFR:
+#endif
+        return true;
+    case EXPR_FUNCTION:
+        return e->data.function.head->type == EXPR_SYMBOL
+            && e->data.function.head->data.symbol.name == SYM_Rational
+            && e->data.function.arg_count == 2
+            && e->data.function.args[0]->type == EXPR_INTEGER
+            && e->data.function.args[1]->type == EXPR_INTEGER;
+    default:
+        return false;
+    }
+}
+
+/* A positive real constant base (a positive number, E, Pi, GoldenRatio). */
+static bool ni_positive_base(const Expr* b) {
+    if (b->type == EXPR_SYMBOL)
+        return b->data.symbol.name == SYM_E || b->data.symbol.name == SYM_Pi
+            || b->data.symbol.name == SYM_GoldenRatio;
+    if (b->type == EXPR_INTEGER) return b->data.integer > 0;
+    if (b->type == EXPR_REAL) return b->data.real > 0.0;
+    if (ni_real_number(b) && b->type == EXPR_FUNCTION)        /* Rational */
+        return (b->data.function.args[0]->data.integer > 0)
+            == (b->data.function.args[1]->data.integer > 0);
+    return false;
+}
+
+static bool ni_nonosc(const Expr* e, const char* var, bool expo) {
+    if (!e) return false;
+    if (ni_real_number(e)) return true;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == var || ni_real_constant(e->data.symbol.name);
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    Expr* const* A = e->data.function.args;
+    if (h == SYM_Plus || h == SYM_Times) {
+        for (size_t i = 0; i < n; i++)
+            if (!ni_nonosc(A[i], var, expo)) return false;
+        return true;
+    }
+    if (h == SYM_Exp && n == 1) return ni_nonosc(A[0], var, true);
+    if (h == SYM_Abs && n == 1) return ni_nonosc(A[0], var, false);
+    if ((h == SYM_Log || h == SYM_Sqrt) && n == 1)
+        return !expo && ni_nonosc(A[0], var, false);
+    if (h == SYM_Power && n == 2) {
+        if (A[1]->type == EXPR_INTEGER) return ni_nonosc(A[0], var, expo);
+        if (ni_mentions(A[1], var))
+            return ni_positive_base(A[0]) && ni_nonosc(A[1], var, true);
+        return !expo && ni_nonosc(A[1], var, true) && ni_nonosc(A[0], var, false);
+    }
+    return false;
+}
+
+bool ni_body_nonoscillatory(const Expr* body, const char* var) {
+    return ni_nonosc(body, var, false);
+}
+
 /* True when the symbol `name` (an interned name: a SYM_* pointer, or the
  * name of a symbol node) occurs anywhere in e, head positions included.  The
  * one symbol walker of NIntegrate (it replaced three copies). */
@@ -945,9 +1039,25 @@ static void ni_pw_collect(const Expr* e, const char* var, double a, double b,
         ni_pw_collect(e->data.function.args[i], var, a, b, out, n, over, ubuf);
 }
 
+/* Does e apply an InterpolatingFunction anywhere (the only source of the
+ * breakpoints below)?  A cheap screen, so the common integrand allocates
+ * nothing: the two NI_PW_MAX buffers were 256 KB per call. */
+static bool ni_pw_has_interpolant(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* f = e->data.function.head;
+    if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL
+        && f->data.function.head->data.symbol.name == SYM_InterpolatingFunction)
+        return true;
+    if (ni_pw_has_interpolant(f)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ni_pw_has_interpolant(e->data.function.args[i])) return true;
+    return false;
+}
+
 double* ni_piecewise_breakpoints(Expr* body, const char* var, double a, double b,
                                         int* nout) {
     *nout = 0;
+    if (!ni_pw_has_interpolant(body)) return NULL;
     double* out = malloc(sizeof(double) * NI_PW_MAX);
     double* ubuf = malloc(sizeof(double) * NI_PW_MAX);
     int n = 0;

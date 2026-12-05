@@ -255,10 +255,21 @@ static NiAtt ni_try_ncr(NiCtx* ctx, double a, double b, const NiOpts* o,
  * the one NI_OSE_COST_LAG samples further out -- not the level: an
  * MPFR-valued parameter (a 60-digit a in x^a Sin[a/(2 - x)]) makes every
  * sample cost milliseconds, flatly, and must still be probed.  Cost is CPU
- * time: a sample preempted by another process is not a costlier sample. */
+ * time: a sample preempted by another process is not a costlier sample.
+ *
+ * Reading the process CPU clock costs about a microsecond (a system call),
+ * two per sample, which was most of the cost of a trivial integral (46 probe
+ * samples of a compiled integrand at ~0.1 us each).  So each sample is timed
+ * by the monotonic clock (tens of nanoseconds), and the CPU clock is read
+ * only from the first sample whose elapsed time exceeds NI_OSE_CPU_FROM (the
+ * CPU reads are then under 2% of a sample).  The trend test compares only
+ * CPU-timed samples -- the trigger sample itself is elapsed time, which a
+ * preemption can inflate, so it can never trip the test; the next sample is
+ * CPU-timed, and a cost that really grows trips it there. */
 #define NI_OSE_COST_RATIO 6.0
 #define NI_OSE_COST_MIN   2e-3
 #define NI_OSE_COST_LAG   8
+#define NI_OSE_CPU_FROM   5e-5
 
 /* One log-uniform scan of npts distances over [10^lo, 10^hi] (outer edge
  * first), stopping once `need` sign changes are seen (return 1) or can no
@@ -270,7 +281,9 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
                        bool* gaveup) {
     int scr = 0, sci = 0, pr = 0, pi = 0;
     double cost[NI_OSE_POINTS * NI_OSE_REFINE];
-    double c0 = 0.0;
+    bool cpu_timed[NI_OSE_POINTS * NI_OSE_REFINE];
+    bool cpu_on = false;        /* CPU clock read from the next sample on */
+    double c0 = 0.0;            /* cost of the first CPU-timed sample      */
     int lag = NI_OSE_COST_LAG * (npts / NI_OSE_POINTS);
     *best = 0;
     for (int i = 0; i < npts; i++) {
@@ -278,12 +291,16 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
         if (*best + left < need) return 0;
         double e = hi - (hi - lo) * ((double)i + 0.5) / (double)npts;
         int sr, si;
-        double t0 = mth_cpu_seconds();
+        bool timed = cpu_on;
+        double w0 = mth_mono_seconds();
+        double t0 = timed ? mth_cpu_seconds() : 0.0;
         int st = probe(pc, pow(10.0, e), &sr, &si);
-        double dt = mth_cpu_seconds() - t0;
+        double dt = timed ? mth_cpu_seconds() - t0 : mth_mono_seconds() - w0;
         cost[i] = dt;
-        if (i == 0) c0 = dt;
-        if (i >= lag && dt > NI_OSE_COST_MIN
+        cpu_timed[i] = timed;
+        if (!cpu_on && dt > NI_OSE_CPU_FROM) cpu_on = true;
+        if (timed && c0 == 0.0) c0 = dt;
+        if (timed && i >= lag && cpu_timed[i - lag] && dt > NI_OSE_COST_MIN
             && dt > NI_OSE_COST_RATIO * cost[i - lag]) { *gaveup = true; return -1; }
         if (st < 0) { *gaveup = true; return -1; }   /* the probe gave up */
         if (st == 0) continue;
@@ -292,7 +309,7 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
         *best = scr > sci ? scr : sci;
         if (*best >= need) {
             /* how much dearer the samples got across the shell */
-            if (dt > NI_OSE_COST_MIN && c0 > 0.0) *growth = dt / c0;
+            if (timed && dt > NI_OSE_COST_MIN && c0 > 0.0) *growth = dt / c0;
             return 1;
         }
     }
@@ -759,7 +776,10 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
          * [0, 1]: 0.32397 for 0.32473, with no warning). */
         if (o->method == NI_AUTO && ctx->map_mode == NI_MAP_AFFINE
             && creal(ctx->x_scale) == 1.0 && cimag(ctx->x_scale) == 0.0
-            && ctx->x_shift == 0.0 && b > a) {
+            && ctx->x_shift == 0.0 && b > a
+            /* an integrand that cannot oscillate (ni_body_nonoscillatory)
+             * has no oscillatory endpoint: no probe */
+            && !ni_ctx_osc_free(ctx)) {
             /* A probe that gave up at an endpoint the phase-coordinate rule
              * can take (a phase unbounded there, of closed-form derivative)
              * settles that end; the probe's out-of-range samples are then no
