@@ -110,96 +110,12 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         return listr;
     }
 
-    /* Monte-Carlo: explicitly requested, or chosen automatically for region
-     * (Boole / UnitStep) integrands and high-dimensional boxes where adaptive
-     * cubature is impractical. */
-    bool mc_quasi = (o.method == NI_QMC);
-    bool want_mc = (o.method == NI_MC || o.method == NI_QMC || o.method == NI_AMC);
-    /* A region integrand in up to five dimensions is first integrated
-     * deterministically as the piecewise function it is, with the jump
-     * locations of a 1-D integrand given as Exclusions: Monte Carlo reached
-     * only ~4 digits on NIntegrate[Boole[x < 1/3], {x, 0, 1}] and cannot take
-     * a variable inner bound at all (audit NIntegrate#2, #3).  Monte Carlo
-     * stays the fallback. */
-    /* Several dimensions go this way only when a bound depends on another
-     * variable (Monte Carlo needs a constant box); over a constant box Monte
-     * Carlo is kept, as the nested piecewise rules are far slower there. */
-    bool region_dependent = false;
-    for (size_t i = 1; i < pos_end && nspecs >= 2; i++) {
-        const Expr* sp = res->data.function.args[i];
-        if (!sp || sp->type != EXPR_FUNCTION || sp->data.function.arg_count < 3) continue;
-        for (size_t j = 1; j < pos_end; j++) {
-            const Expr* sj = res->data.function.args[j];
-            if (j == i || !sj || sj->type != EXPR_FUNCTION || sj->data.function.arg_count < 1) continue;
-            const Expr* vj = sj->data.function.args[0];
-            if (vj->type != EXPR_SYMBOL) continue;
-            for (size_t k = 1; k < sp->data.function.arg_count; k++)
-                if (ni_mentions(sp->data.function.args[k], vj->data.symbol.name))
-                    region_dependent = true;
-        }
-    }
-    if (o.method == NI_AUTO && ni_body_has_region(body) &&
-        (nspecs == 1 || (nspecs < 6 && region_dependent))) {
-        Expr* pw = ni_region_to_piecewise(body);
-        size_t extra = 0;
-        Expr* excl = NULL;
-        if (nspecs == 1 && !o.exclusions) {
-            Expr** eqs = NULL; size_t ne = 0, ecap = 0;
-            ni_region_boundaries(body, false, &eqs, &ne, &ecap);
-            if (ne > 0) {
-                Expr* l = expr_new_function(expr_new_symbol(SYM_List), eqs, ne);
-                excl = expr_new_function(expr_new_symbol(SYM_Rule),
-                           (Expr*[]){ expr_new_symbol(SYM_Exclusions), l }, 2);
-                extra = 1;
-            }
-            free(eqs);
-        }
-        Expr** v = malloc((argc + extra) * sizeof(Expr*));
-        v[0] = pw;
-        for (size_t i = 1; i < argc; i++) v[i] = expr_copy(res->data.function.args[i]);
-        if (excl) v[argc] = excl;
-        /* the Exclusions solve is a probe: its Solve::ifun is not the user's */
-        mth_msg_ifun_suppress_push();
-        Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_NIntegrate), v, argc + extra));
-        mth_msg_ifun_suppress_pop();
-        free(v);
-        if (r && (r->type == EXPR_REAL || numeric_expr_is_mpfr(r) ||
-                  (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
-                   r->data.function.head->data.symbol.name == SYM_Complex)))
-            return r;
-        if (r) expr_free(r);
-    }
-    if (o.method == NI_AUTO && (ni_body_has_region(body) || nspecs >= 6)) {
-        want_mc = true; mc_quasi = true;   /* quasi-MC is the better default */
-    }
-    if (want_mc)
-        return ni_run_mc(body, &res->data.function.args[1], nspecs, &o, mc_quasi);
-
-    /* Multidimensional over a constant rectangular box: a single adaptive
-     * Genz-Malik cubature is far cheaper than nested 1-D adaptive quadrature
-     * (whose cost is multiplicative in dimension).  Falls through to the
-     * iterated path when the box is not a constant finite real rectangle
-     * (dependent / infinite / complex bounds) or at arbitrary precision. */
-    /* Multivariate Levin: reduce an oscillatory axis by collocation so the
-     * remaining integral costs one inner solve per outer sample instead of a
-     * nested adaptive quadrature.  Requested explicitly, or chosen by Automatic
-     * (ni_try_levin_nd self-gates: it returns NULL unless an axis carries a
-     * detectable, regular oscillatory kernel that converges), before the more
-     * general cubature / iterated paths. */
-    if ((o.method == NI_LEVIN || o.method == NI_AUTO)
-        && nspecs == 2 && !o.prec_mpfr && !o.exclusions) {
-        Expr* lv = ni_try_levin_nd(body, &res->data.function.args[1], nspecs, &o);
-        if (lv) return lv;
-    }
-
-    /* At WorkingPrecision the cubature runs with MPFR-evaluated samples but
-     * double accumulation, so it is taken only for a precision goal a double
-     * sum still holds; a higher goal keeps the iterated MPFR rules. */
-    if (o.method == NI_AUTO && nspecs >= 2 && !o.exclusions
-        && (!o.prec_mpfr || ni_cub_mpfr_goal_ok(&o))) {
-        Expr* cub = ni_try_cubature(body, &res->data.function.args[1], nspecs, &o);
-        if (cub) return cub;
-    }
+    /* The multidimensional rules (Monte Carlo and its relatives, cubature,
+     * the nested rule in C, Duffy, Levin) and the region integrands:
+     * nint_multi.c.  What they decline goes on to the iterated path below. */
+    bool md_done = false;
+    Expr* md = ni_multidim(res, argc, pos_end, &o, &md_done);
+    if (md_done) return md;
 
     /* Multidimensional: iterated 1D quadrature.  The integrand of the outer
      * variable is an inner NIntegrate over the remaining specs (HoldAll plus

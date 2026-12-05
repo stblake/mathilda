@@ -1320,6 +1320,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/nint_finite_mp.c
     ../src/numerical_calculus/nint_infinite.c
     ../src/numerical_calculus/nint_multi.c
+    ../src/numerical_calculus/nint_nest.c
     ../src/numerical_calculus/nint_options.c
     ../src/numerical_calculus/nint_preproc.c
     ../src/numerical_calculus/nint_region.c
@@ -2135,6 +2136,12 @@ target_include_directories(nprod_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(nint_tests test_nint.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_tests PRIVATE ../src ../src/numerical_calculus)
+
+# Multidimensional NIntegrate: cubature exactness, separable integrands,
+# Boole regions, the nested rule over dependent/infinite bounds, randomised
+# QMC error honesty, the multidimensional Method names.
+add_executable(nint_multi_tests test_nint_multi.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_multi_tests PRIVATE ../src ../src/numerical_calculus)
 
 # The NIntegrate correctness battery (docs/design/nintegrate_review.md, Phase 0):
 # ~350 cases against mpmath references, forked and TimeConstrained per case,
