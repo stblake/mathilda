@@ -1315,6 +1315,15 @@ set(COMMON_SRC
     ../src/numerical_calculus/ncrule.c
     ../src/numerical_calculus/levincoll.c
     ../src/numerical_calculus/nint.c
+    ../src/numerical_calculus/nint_contour.c
+    ../src/numerical_calculus/nint_finite.c
+    ../src/numerical_calculus/nint_finite_mp.c
+    ../src/numerical_calculus/nint_infinite.c
+    ../src/numerical_calculus/nint_multi.c
+    ../src/numerical_calculus/nint_options.c
+    ../src/numerical_calculus/nint_preproc.c
+    ../src/numerical_calculus/nint_result.c
+    ../src/numerical_calculus/nint_sample.c
     ../src/numerical_calculus/ndsolve.c
     ../src/numerical_calculus/ndsolve_common.c
     ../src/numerical_calculus/ndsolve_euler.c

@@ -1,0 +1,1041 @@
+/*
+ * nint_multi.c -- NIntegrate: multidimensional integration: Monte Carlo, cubature, nested rules, multivariate Levin.
+ *
+ * Part of the NIntegrate implementation (see nint.c and nint_internal.h).
+ */
+
+#include "nint_internal.h"
+
+/* ------------------------------------------------------------------ *
+ *  Monte-Carlo cubature (high dimension / region integrands)          *
+ * ------------------------------------------------------------------ */
+
+/* Does the (held) integrand contain a region head (Boole / UnitStep)? */
+bool ni_body_has_region(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Boole || h == SYM_UnitStep) return true;
+    }
+    if (ni_body_has_region(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ni_body_has_region(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Does e mention the symbol named `name` (an interned pointer)? */
+bool ni_mentions_symbol(const Expr* e, const char* name) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ni_mentions_symbol(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ni_mentions_symbol(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* Boole[c] -> Piecewise[{{1, c}}, 0], UnitStep[g1, ...] -> Piecewise[{{1,
+ * g1 >= 0 && ...}}, 0]: the region integrand as a piecewise function the
+ * deterministic rules integrate (audit NIntegrate#2, #3). */
+Expr* ni_region_to_piecewise(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = ni_region_to_piecewise(e->data.function.args[i]);
+    const Expr* h = e->data.function.head;
+    Expr* cond = NULL;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Boole && n == 1) {
+        cond = a[0];
+    } else if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_UnitStep && n >= 1) {
+        Expr** c = malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            c[i] = expr_new_function(expr_new_symbol(SYM_GreaterEqual),
+                                     (Expr*[]){ a[i], expr_new_integer(0) }, 2);
+        cond = (n == 1) ? c[0] : expr_new_function(expr_new_symbol(SYM_And), c, n);
+        free(c);
+    }
+    if (cond) {
+        free(a);
+        Expr* pair = expr_new_function(expr_new_symbol(SYM_List),
+                                       (Expr*[]){ expr_new_integer(1), cond }, 2);
+        Expr* pl = expr_new_function(expr_new_symbol(SYM_List), &pair, 1);
+        return expr_new_function(expr_new_symbol(SYM_Piecewise),
+                                 (Expr*[]){ pl, expr_new_integer(0) }, 2);
+    }
+    Expr* out = expr_new_function(ni_region_to_piecewise(h), a, n);
+    free(a);
+    return out;
+}
+
+/* The boundary equations of the conditions of a region integrand: each
+ * ordering relation l < r (<=, >, >=, Inequality chains) of a Boole or
+ * UnitStep contributes l == r.  These are where the integrand jumps. */
+void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
+                                 size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    const Expr* h = e->data.function.head;
+    const char* hn = h->type == EXPR_SYMBOL ? h->data.symbol.name : NULL;
+    size_t m = e->data.function.arg_count;
+    if (hn == SYM_UnitStep) {
+        for (size_t i = 0; i < m; i++) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
+                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_new_integer(0) }, 2);
+        }
+        return;
+    }
+    bool cond = in_cond || hn == SYM_Boole;
+    if (cond && m == 2 && (hn == SYM_Less || hn == SYM_LessEqual ||
+                           hn == SYM_Greater || hn == SYM_GreaterEqual)) {
+        if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+        (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
+            (Expr*[]){ expr_copy(e->data.function.args[0]), expr_copy(e->data.function.args[1]) }, 2);
+        return;
+    }
+    if (cond && hn == SYM_Inequality && m >= 3 && m % 2 == 1) {
+        for (size_t i = 0; i + 2 < m; i += 2) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
+                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_copy(e->data.function.args[i + 2]) }, 2);
+        }
+        return;
+    }
+    for (size_t i = 0; i < m; i++)
+        ni_region_boundaries(e->data.function.args[i], cond, out, n, cap);
+}
+
+/* Box vertex cancellation guard (see ni_mc_vertex_guard). */
+#define NI_VG_MAX_DIM   3
+#define NI_VG_MAX_VERTS 8                /* 2^NI_VG_MAX_DIM */
+#define NI_VG_ZONE_MIN  0x1p-17          /* smallest vertex zone (relative)      */
+#define NI_VG_ZONE_MAX  0x1p-4           /* largest vertex zone (relative)       */
+#define NI_VG_PROBE     0x1p-26          /* relative depth of the cancellation probe */
+#define NI_VG_TRIGGER   0x1p-8           /* a sample this close probes the vertex */
+#define NI_VG_BITS      128
+/* vg_tau, the pointwise relative accuracy the zone is sized for, as a
+ * multiple of the run's relative tolerance: the cubature's regions average a
+ * sample's error over their volume, and at the default goal its 2^-17 zone
+ * (rounding error ~4e-7 at the edge) is what this gives; the nested rule asks
+ * every inner integral for the goal, so its samples need it pointwise. */
+#define NI_VG_TAU_CUB   1e4
+#define NI_VG_TAU_NEST  10.0
+
+typedef struct {
+    Expr* body;
+    NiBind* binds;
+    size_t d;
+    NumericSpec spec;
+    AutoCompiled* ac;   /* compiled body f(v_1..v_d); NULL = interpreter */
+    AutoCompiled* ac_prec;  /* MPFR-compiled body (spec.mode MPFR), or NULL */
+    /* Vertex cancellation guard of the machine box rules (ni_mc_vertex_guard):
+     * the box (borrowed), and per vertex whether it is unprobed (0), found
+     * clean (1) or cancelling (2), with the zone of a cancelling one (its
+     * relative size), and vg_tau, the pointwise relative accuracy the zone is
+     * sized for.  vg_on is false for every other caller. */
+    bool          vg_on;
+    const double* vg_a;
+    const double* vg_b;
+    double        vg_tau;
+    signed char   vg_state[NI_VG_MAX_VERTS];
+    double        vg_zone[NI_VG_MAX_VERTS];
+    AutoCompiled* vg_ac;    /* body compiled at NI_VG_BITS, or NULL */
+    bool          vg_ac_tried;
+} NiMcCtx;
+
+/* Compile `body` as a function of the d bound variables (machine reals).  NULL
+ * if uncompilable.  Caller frees with autocompiled_free. */
+static AutoCompiled* ni_mc_compile(Expr* body, NiBind* binds, size_t d) {
+    const Expr** syms = malloc(d * sizeof(*syms));
+    Expr** owned = malloc(d * sizeof(*owned));
+    if (!syms || !owned) { free(syms); free(owned); return NULL; }
+    for (size_t j = 0; j < d; j++) { owned[j] = expr_new_symbol(binds[j].name); syms[j] = owned[j]; }
+    AutoCompiled* ac = autocompile_new(body, syms, d);
+    for (size_t j = 0; j < d; j++) expr_free(owned[j]);
+    free(syms); free(owned);
+    return ac;
+}
+
+#ifdef USE_MPFR
+/* MPFR-sampled cubature point: the abscissae are doubles (the rule's nodes),
+ * but the integrand is evaluated at the working precision and only its VALUE is
+ * rounded to a double.  That is what an integrand which cancels near a
+ * singular vertex needs: 3 - Cos[x] - Cos[y] - Cos[z] at r = 1e-8 is 1.5e-16,
+ * all rounding error in doubles and exact to the working precision here. */
+static bool ni_mc_sample_mpfr_at(NiMcCtx* c, const double* x, size_t d,
+                                 NumericSpec spec, AutoCompiled* prog,
+                                 double _Complex* out);
+
+static bool ni_mc_sample_mpfr(NiMcCtx* c, const double* x, size_t d,
+                              double _Complex* out) {
+    return ni_mc_sample_mpfr_at(c, x, d, c->spec, c->ac_prec, out);
+}
+
+static bool ni_mc_sample_mpfr_at(NiMcCtx* c, const double* x, size_t d,
+                                 NumericSpec spec, AutoCompiled* prog,
+                                 double _Complex* out) {
+    Expr* xs[24];
+    if (d > 24) return false;
+    mpfr_t t;
+    mpfr_init2(t, (mpfr_prec_t)spec.bits);
+    for (size_t j = 0; j < d; j++) {
+        mpfr_set_d(t, x[j], MPFR_RNDN);
+        xs[j] = expr_new_mpfr_copy(t);
+    }
+    mpfr_clear(t);
+    Expr* num = NULL;
+    if (prog) num = autocompiled_eval_mpfr(prog, (const Expr* const*)xs);
+    if (!num) {
+        for (size_t j = 0; j < d; j++) ni_bind_set(&c->binds[j], xs[j]);
+        eval_clock_bump();
+        Expr* raw = ni_sample_eval(c->body);
+        num = raw ? numericalize(raw, spec) : NULL;
+        expr_free(raw);
+    }
+    for (size_t j = 0; j < d; j++) expr_free(xs[j]);
+    if (!num) return false;
+    bool ok = ni_to_complex(num, out) && isfinite(creal(*out)) && isfinite(cimag(*out));
+    expr_free(num);
+    return ok;
+}
+#endif
+
+static bool ni_mc_sample_double(NiMcCtx* c, const double* x, size_t d,
+                                double _Complex* out);
+
+#ifdef USE_MPFR
+/* The sample at NI_VG_BITS (the guard's re-evaluation). */
+static bool ni_mc_sample_guard(NiMcCtx* c, const double* x, size_t d,
+                               double _Complex* out) {
+    NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = NI_VG_BITS;
+    if (!c->vg_ac_tried) {
+        c->vg_ac_tried = true;
+        const Expr* syms[NI_VG_MAX_DIM] = { NULL, NULL, NULL };
+        Expr* owned[NI_VG_MAX_DIM] = { NULL, NULL, NULL };
+        if (d > NI_VG_MAX_DIM) return false;
+        for (size_t j = 0; j < d; j++) {
+            owned[j] = expr_new_symbol(c->binds[j].name); syms[j] = owned[j];
+        }
+        c->vg_ac = autocompile_new_prec(c->body, syms, d, NI_VG_BITS);
+        for (size_t j = 0; j < d; j++) expr_free(owned[j]);
+    }
+    return ni_mc_sample_mpfr_at(c, x, d, sp, c->vg_ac, out);
+}
+
+/* Relative discrepancy of the double sample at p against the NI_VG_BITS one
+ * (infinite when the double sample fails); false when the MPFR one fails. */
+static bool ni_vg_discrepancy(NiMcCtx* c, const double* p, size_t d, double* rel) {
+    double _Complex fd = 0.0, fm = 0.0;
+    bool okd = ni_mc_sample_double(c, p, d, &fd);
+    if (!ni_mc_sample_guard(c, p, d, &fm)) return false;
+    double m = cabs(fm);
+    *rel = !okd ? INFINITY : (m > 0.0 ? cabs(fd - fm) / m : (cabs(fd) > 0.0 ? INFINITY : 0.0));
+    return true;
+}
+
+/* The point of the box at relative depth t from vertex v, along the
+ * direction `dir` (each coordinate's share of t). */
+static void ni_vg_point(const NiMcCtx* c, int v, size_t d, double t,
+                        const double* dir, double* p) {
+    for (size_t j = 0; j < d; j++) {
+        double span = c->vg_b[j] - c->vg_a[j];
+        p[j] = ((v >> j) & 1) ? c->vg_b[j] - t * dir[j] * span
+                              : c->vg_a[j] + t * dir[j] * span;
+    }
+}
+
+/* Box vertex cancellation guard.  An integrable singularity at a vertex of
+ * the box is where an integrand formula cancels: the lattice Green's function
+ * (1 - c)/((1 - c)^2 + s^2), c = (Cos[k1] + Cos[k2])/2, has 1 - c ~ k^2/4
+ * against an absolute rounding error of 1e-16, so within 1e-8 of the corner
+ * it is exactly 0 in doubles instead of ~4/k^2, and the integral the rules
+ * converge to is 1e-8 off (8 digits whatever the goal).  A sample within the
+ * vertex's zone in every coordinate is re-evaluated at NI_VG_BITS when that
+ * vertex cancels.  Whether it does is probed once per vertex, at depth
+ * NI_VG_PROBE on the diagonal, by comparing the double sample with the MPFR
+ * one; a vertex where they agree is never checked again, so a smooth corner
+ * costs two samples.
+ *
+ * The zone of a cancelling vertex is sized to the accuracy asked for
+ * (vg_tau): the double sample's relative error grows toward the vertex
+ * (as 1e-16/k^2 here), and the zone is where it exceeds vg_tau, found by
+ * probing outward-in at depths 2^-4 .. 2^-17 (two directions each, for a
+ * rounding error that happens to be small at one point), and never smaller
+ * than NI_VG_ZONE_MIN.  A 12-digit nested rule needs it: its inner integrals
+ * at outer nodes near the vertex are asked for 12 digits each, and rounding
+ * noise of 1e-9 just outside a 2^-17 zone cost the 3-D Watson integral its
+ * convergence and the 2-D Green's function its 13th digit.
+ * Returns true when it produced *out. */
+static bool ni_mc_vertex_guard(NiMcCtx* c, const double* x, size_t d,
+                               double _Complex* out, bool* ok) {
+    int v = 0;
+    double dist = 0.0;      /* relative distance to vertex v (max over coordinates) */
+    for (size_t j = 0; j < d; j++) {
+        double span = c->vg_b[j] - c->vg_a[j];
+        if (!(span > 0.0)) return false;
+        double lo = (x[j] - c->vg_a[j]) / span, hi = (c->vg_b[j] - x[j]) / span;
+        double r = lo;
+        if (hi < lo) { v |= 1 << j; r = hi; }
+        if (!(r < NI_VG_ZONE_MAX)) return false;
+        if (r > dist) dist = r;
+    }
+    if (c->vg_state[v] == 0) {
+        /* probe once the samples come close: a vertex the rule never
+         * approaches costs nothing (not even the MPFR compilation) */
+        if (!(dist < NI_VG_TRIGGER)) return false;
+        const double diag[NI_VG_MAX_DIM] = { 1.0, 1.0, 1.0 };
+        const double skew[NI_VG_MAX_DIM] = { 1.0, 0.71, 0.53 };
+        double p[NI_VG_MAX_DIM], rel = 0.0;
+        ni_vg_point(c, v, d, NI_VG_PROBE, diag, p);
+        c->vg_state[v] = (ni_vg_discrepancy(c, p, d, &rel) && rel > 1e-8) ? 2 : 1;
+        c->vg_zone[v] = NI_VG_ZONE_MIN;
+        if (c->vg_state[v] == 2) {
+            for (double t = NI_VG_ZONE_MAX * 0.5; t > NI_VG_ZONE_MIN; t *= 0.5) {
+                double r1 = 0.0, r2 = 0.0;
+                ni_vg_point(c, v, d, t, diag, p);
+                bool o1 = ni_vg_discrepancy(c, p, d, &r1);
+                ni_vg_point(c, v, d, t, skew, p);
+                bool o2 = ni_vg_discrepancy(c, p, d, &r2);
+                if ((o1 && r1 > c->vg_tau) || (o2 && r2 > c->vg_tau)) {
+                    c->vg_zone[v] = fmin(2.0 * t, NI_VG_ZONE_MAX);
+                    break;
+                }
+            }
+        }
+    }
+    if (c->vg_state[v] != 2 || !(dist < c->vg_zone[v])) return false;
+    *ok = ni_mc_sample_guard(c, x, d, out);
+    return true;
+}
+#endif
+
+static bool ni_mc_sample(void* vctx, const double* x, size_t d, double _Complex* out) {
+    NiMcCtx* c = (NiMcCtx*)vctx;
+#ifdef USE_MPFR
+    if (c->spec.mode == NUMERIC_MODE_MPFR) return ni_mc_sample_mpfr(c, x, d, out);
+    if (c->vg_on && d <= NI_VG_MAX_DIM) {
+        bool ok = false;
+        if (ni_mc_vertex_guard(c, x, d, out, &ok)) return ok;
+    }
+#endif
+    return ni_mc_sample_double(c, x, d, out);
+}
+
+static bool ni_mc_sample_double(NiMcCtx* c, const double* x, size_t d,
+                                double _Complex* out) {
+    /* Compiled fast path: evaluate over the d machine abscissae directly.  A
+     * non-finite / non-real compiled result (e.g. the interpreter would return a
+     * complex value here) falls through to the interpreter for this point. */
+    if (c->ac) {
+        double _Complex z;
+        if (autocompiled_eval_complex(c->ac, x, &z)
+            && isfinite(creal(z)) && isfinite(cimag(z))) {
+            *out = z;
+            return true;
+        }
+    }
+    for (size_t j = 0; j < d; j++) {
+        Expr* xe = expr_new_real(x[j]);
+        ni_bind_set(&c->binds[j], xe);
+        expr_free(xe);
+    }
+    eval_clock_bump();
+    Expr* raw = ni_sample_eval(c->body);
+    if (!raw) return false;
+    Expr* num = numericalize(raw, c->spec);
+    expr_free(raw);
+    if (!num) return false;
+    bool ok = ni_to_complex(num, out);
+    expr_free(num);
+    return ok;
+}
+
+/* Monte-Carlo over the box defined by `specs` (each {v, vmin, vmax}, constant
+ * finite bounds).  Returns NULL (with a warning) if the box is not well-formed. */
+Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool quasi) {
+    if (d == 0 || d > 24) return NULL;
+    double* a = malloc(d * sizeof(double));
+    double* b = malloc(d * sizeof(double));
+    NiBind* binds = malloc(d * sizeof(NiBind));
+    bool ok = true;
+    for (size_t j = 0; j < d && ok; j++) {
+        Expr* s = specs[j];
+        if (s->data.function.arg_count != 3
+            || s->data.function.args[0]->type != EXPR_SYMBOL) { ok = false; break; }
+        Expr* lo = eval_and_free(expr_copy(s->data.function.args[1]));
+        Expr* hi = eval_and_free(expr_copy(s->data.function.args[2]));
+        if (!ni_to_double_real(lo, &a[j]) || !ni_to_double_real(hi, &b[j])) ok = false;
+        expr_free(lo); expr_free(hi);
+    }
+    if (!ok) {
+        ni_warn("mc", "Monte-Carlo requires constant finite real bounds");
+        free(a); free(b); free(binds);
+        return NULL;
+    }
+
+    for (size_t j = 0; j < d; j++)
+        ni_bind_snapshot(&binds[j], specs[j]->data.function.args[0]->data.symbol.name);
+
+    NiMcCtx ctx;
+    ctx.body = body; ctx.binds = binds; ctx.d = d;
+    ctx.spec = numeric_machine_spec();
+    ctx.ac = ni_mc_compile(body, binds, d);
+    ctx.ac_prec = NULL;
+    ctx.vg_on = false; ctx.vg_a = ctx.vg_b = NULL; ctx.vg_tau = 0.0;
+    memset(ctx.vg_state, 0, sizeof ctx.vg_state);
+    ctx.vg_ac = NULL; ctx.vg_ac_tried = false;
+
+    /* Monte-Carlo precision goal defaults low (≈2 digits). */
+    double reltol = (o->prec_goal > 0.0) ? pow(10.0, -o->prec_goal) : 1e-2;
+    double abstol = (o->acc_goal > 0.0) ? pow(10.0, -o->acc_goal) : 0.0;
+    long maxp = (o->max_points > 0) ? o->max_points : 2000000;
+
+    double _Complex val; double abserr;
+    bool conv = mc_integrate_machine(ni_mc_sample, &ctx, a, b, d, quasi,
+                                     abstol, reltol, maxp, &val, &abserr);
+
+    for (size_t j = 0; j < d; j++) ni_bind_restore(&binds[j]);
+    autocompiled_free(ctx.ac);
+    free(a); free(b); free(binds);
+
+    if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
+    if (!conv)
+        ni_warn("maxp", "Monte-Carlo did not reach the accuracy goal "
+                "(error estimate %.3g)", abserr);
+    return ni_from_complex_d(val);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Adaptive Genz-Malik cubature (low-to-moderate dimension)           *
+ * ------------------------------------------------------------------ */
+
+/* Largest PrecisionGoal (digits) the MPFR-sampled cubature accepts: its rule
+ * weights and running sums are doubles, and ~13 digits survive the summation
+ * of up to 10^6 samples with room to spare. */
+#define NI_CUB_MPFR_MAX_GOAL 12.0
+bool ni_cub_mpfr_goal_ok(const NiOpts* o) {
+#ifdef USE_MPFR
+    double rt = ni_mpfr_reltol(o);
+    return rt >= pow(10.0, -NI_CUB_MPFR_MAX_GOAL);
+#else
+    (void)o;
+    return false;
+#endif
+}
+
+/* Iterated adaptive quadrature over a constant 2-D or 3-D box (machine
+ * precision): the fallback of the cubature for an integrable point or edge
+ * singularity that Genz-Malik bisection cannot resolve to the goal.  A
+ * lattice Green's function (1 - c)/((1 - c)^2 + s^2), c = (Cos[k1] +
+ * Cos[k2])/2, s = 2 e Sin[k1], is singular at k = 0 inside a parabolic cusp
+ * |k1| < k2^2/(8 e); the cubature's regions shrink onto the corner and its
+ * error falls only algebraically (x8 per doubling of the samples in 2-D, x4
+ * in 3-D), so 12 digits would take millions of samples.  Integrated one axis
+ * at a time, each inner integral is a peak at (or near) its endpoint and the
+ * outer integrand is algebraically singular there (~ k1^-1/2): QUADPACK's
+ * QAGS (gk_qags_machine) settles both with its epsilon extrapolation in tens
+ * of QK21 panels, and its bisection stops at the extrapolated level instead
+ * of going onto the singular point -- which keeps the vertex guard's MPFR
+ * re-evaluations few.  This is what nested QUADPACK (scipy's dblquad /
+ * tplquad) does.  Every level runs in C on the same compiled sampler, so the
+ * cost is that of the samples alone (the iterated path of the evaluator
+ * re-enters NIntegrate per outer node).
+ *
+ * Tolerances: every level is asked for NI_NEST_HEADROOM of the goal (the
+ * outer QAGS estimate does not see the inner errors, and its truncation error
+ * at the goal left the 2-D Green's function at the edge of 12 digits; the
+ * extrapolation makes the extra digit cheap); an inner level is also given an
+ * absolute floor, that goal times the integral's scale (the cubature's
+ * estimate) over the outer ranges, so an inner integral that cancels to ~0
+ * does not chase relative digits the total cannot see.  An inner integral
+ * that misses the requested goal (not the headroom) counts against the
+ * result by its excess error times the outer volume it stands for (an upper
+ * bound on its weight): inner integrals at outer nodes deep in the singular
+ * corner need not resolve to their own relative goal.  The result converged
+ * when that total error meets the requested goal. */
+#define NI_NEST_LIMIT 100      /* QAGS subintervals per 1-D integral */
+#define NI_NEST_HEADROOM 0.1   /* the 1-D rules' goal, relative to the box's */
+#define NI_NEST_ADAPT_SUBDIV 200  /* bisections of the plain rule behind a QAGS miss */
+#define NI_NEST_MAX_DIM NI_VG_MAX_DIM
+
+typedef struct NiNest NiNest;
+typedef struct { NiNest* n; size_t axis; } NiNestLevel;
+struct NiNest {
+    NiMcCtx*    mc;
+    size_t      d;
+    double      x[NI_NEST_MAX_DIM];
+    const double* a;
+    const double* b;
+    double      abstol[NI_NEST_MAX_DIM], reltol;
+    double      miss;            /* largest inner error x outer range over the tolerance */
+    double      miss_cap;        /* the box's tolerance: a larger miss ends the run */
+    bool        aborted;
+    NiNestLevel lev[NI_NEST_MAX_DIM];
+};
+
+/* The integrand of level `axis`: the sample itself at the last axis, else the
+ * integral over the next axis at the current coordinates. */
+static bool ni_nest_level(void* v, double t, double _Complex* out) {
+    NiNestLevel* L = (NiNestLevel*)v;
+    NiNest* n = L->n;
+    if (n->aborted) return false;
+    n->x[L->axis] = t;
+    if (L->axis + 1 == n->d) return ni_mc_sample(n->mc, n->x, n->d, out);
+    size_t j = L->axis + 1;
+    GkResult R = gk_qags_machine(ni_nest_level, &n->lev[j], n->a[j], n->b[j],
+                                 n->abstol[j], n->reltol, NI_NEST_LIMIT);
+    if (R.status == GK_NONNUMERIC) return false;
+    if (R.status != GK_OK) {
+        /* QAGS reads bisections that change neither value nor error as
+         * roundoff and stops (ier = 2) -- which is also what an interior peak
+         * narrower than its nodes looks like (the ridge s = 0 leaving the
+         * singular point into the box: a Lorentzian of width ~k1^2 at
+         * k2 = -k1/2).  The plain adaptive rule keeps bisecting until it
+         * finds it; it is asked only for an integral QAGS missed. */
+        GkResult R2 = gk_integrate_machine(ni_nest_level, &n->lev[j], n->a[j], n->b[j],
+                                           n->abstol[j], n->reltol, NI_NEST_ADAPT_SUBDIV,
+                                           0, true);
+        if (R2.status == GK_OK || (R2.status == GK_NOCONV && R2.abs_err < R.abs_err)) R = R2;
+    }
+    if (R.status != GK_OK) {
+        /* how much this miss could move the total: its excess error spread
+         * over the outer box (the product of the outer ranges) */
+        double tol = fmax(n->abstol[j], n->reltol * cabs(R.value)) / NI_NEST_HEADROOM;
+        double w = 1.0;
+        for (size_t q = 0; q < j; q++) w *= n->b[q] - n->a[q];
+        double m = (R.abs_err - tol) * w;
+        if (m > n->miss) n->miss = m;
+        /* a miss the goal cannot absorb: this rule cannot meet it, so stop
+         * paying for it */
+        if (n->miss > n->miss_cap) { n->aborted = true; return false; }
+    }
+    *out = R.value;
+    return isfinite(creal(R.value)) && isfinite(cimag(R.value));
+}
+
+static CubStatus ni_nest_machine(NiMcCtx* mc, const double* a, const double* b,
+                                 size_t d, double abstol, double reltol, double scale,
+                                 double _Complex* val, double* abserr) {
+    if (d < 2 || d > NI_NEST_MAX_DIM) return CUB_NONNUMERIC;
+    NiNest n;
+    n.mc = mc; n.d = d; n.a = a; n.b = b;
+    /* the 1-D rules are asked for NI_NEST_HEADROOM of the goal (see above) */
+    double rq = NI_NEST_HEADROOM * reltol, aq = NI_NEST_HEADROOM * abstol;
+    n.reltol = rq;
+    n.miss = 0.0;
+    n.miss_cap = fmax(abstol, reltol * scale);
+    n.aborted = false;
+    /* the guard re-probes this box, its zones sized for the inner goals */
+    mc->vg_a = a; mc->vg_b = b;
+    mc->vg_tau = NI_VG_TAU_NEST * reltol;
+    memset(mc->vg_state, 0, sizeof mc->vg_state);
+    double outer = 1.0;
+    for (size_t j = 0; j < d; j++) {
+        n.x[j] = a[j];
+        n.lev[j].n = &n; n.lev[j].axis = j;
+        /* the absolute floor of level j: the goal over the ranges outside it */
+        n.abstol[j] = (j == 0) ? aq : 0.1 * fmax(aq, rq * scale) / outer;
+        outer *= b[j] - a[j];
+    }
+    NiNestLevel top = { &n, 0 };
+    GkResult R = gk_qags_machine(ni_nest_level, &top, a[0], b[0], aq, rq,
+                                 NI_NEST_LIMIT);
+    if (n.aborted) { *val = R.value; *abserr = INFINITY; return CUB_NOCONV; }
+    if (R.status == GK_NONNUMERIC) return CUB_NONNUMERIC;
+    *val = R.value;
+    double tol = fmax(abstol, reltol * cabs(R.value));
+    *abserr = R.abs_err + (n.miss > 0.0 ? n.miss : 0.0);
+    return (*abserr <= tol) ? CUB_OK : CUB_NOCONV;
+}
+
+
+/* One box of the singular retry: the cubature (with the vertex guard on this
+ * box), then for d <= 3 the iterated rule when it does not converge.  With
+ * `forecast` the cubature may stop early for the iterated rule; when that
+ * does not converge either (a ridge leaving the singular point into the box,
+ * which the inner integrals of the iterated rule cannot see, where the
+ * cubature's regions follow it) the cubature is run again to its budget. */
+static CubStatus ni_cub_box(NiMcCtx* ctx, const double* a, const double* b, size_t d,
+                            double abstol, double reltol, long max_eval, bool forecast,
+                            double _Complex* val, double* abserr) {
+    ctx->vg_a = a; ctx->vg_b = b;
+    ctx->vg_tau = NI_VG_TAU_CUB * reltol;
+    memset(ctx->vg_state, 0, sizeof ctx->vg_state);
+    bool cut = forecast && d <= NI_NEST_MAX_DIM;
+    CubStatus st = cub_integrate_machine_hot(ni_mc_sample, ctx, a, b, d, abstol, reltol,
+                                             reltol, max_eval, val, abserr, NULL, NULL, NULL,
+                                             &cut);
+    if (st == CUB_NOCONV && d <= NI_NEST_MAX_DIM) {
+        double _Complex v2; double e2;
+        CubStatus s2 = ni_nest_machine(ctx, a, b, d, abstol, reltol, cabs(*val), &v2, &e2);
+        if (s2 == CUB_OK || (s2 == CUB_NOCONV && e2 < *abserr)) {
+            st = s2; *val = v2; *abserr = e2;
+        }
+    }
+    if (st == CUB_NOCONV && cut) {
+        double _Complex v3; double e3;
+        ctx->vg_a = a; ctx->vg_b = b;
+        ctx->vg_tau = NI_VG_TAU_CUB * reltol;
+        memset(ctx->vg_state, 0, sizeof ctx->vg_state);
+        CubStatus s3 = cub_integrate_machine(ni_mc_sample, ctx, a, b, d, abstol, reltol,
+                                             max_eval, &v3, &e3);
+        if (s3 == CUB_OK || (s3 == CUB_NOCONV && e3 < *abserr)) {
+            st = s3; *val = v3; *abserr = e3;
+        }
+    }
+    return st;
+}
+
+/* A machine-precision box the cubature did not resolve.  The refinement piles
+ * up at an integrable point singularity; when that point lies inside the box
+ * (on the k1 = 0 face of [0, Pi] x [-Pi, Pi], where the lattice Green's
+ * function of a walk biased across both axes is singular) the box is split
+ * there, so that it is a VERTEX of every piece: the vertex guard then
+ * re-evaluates its cancelling samples, and the iterated rule's inner and
+ * outer integrals see it at an endpoint, where their bisection goes.  A point
+ * already at a vertex of the box needs no split (the guard has it).  Each
+ * piece is asked for the relative goal and for its share of the absolute one
+ * (a small piece must not chase digits the total does not need); the result
+ * replaces the first run's when it converged or has the smaller error. */
+static void ni_cub_singular_retry(NiMcCtx* ctx, const double* a, const double* b,
+                                  size_t d, double abstol, double reltol,
+                                  long max_eval, bool forecast,
+                                  const double* hot, const double* hot_w,
+                                  CubStatus* st, double _Complex* val, double* abserr) {
+    int axes[NI_VG_MAX_DIM]; int k = 0;
+    double sp[NI_VG_MAX_DIM];
+    if (hot)
+        for (size_t j = 0; j < d; j++) {
+            double span = b[j] - a[j];
+            /* The pile-up sits NEXT to the singular point, not on it (along
+             * the ridge s = 0 that leaves it, in the walk biased on both
+             * axes: 1e-5 off the 0 of [-Pi, Pi]), so the point is snapped to
+             * the coarsest dyadic point of the range (the ends and the middle
+             * first) near it -- where a singularity of a symmetric range sits.
+             * "Near" is 1e-4, four widths of the smallest region when that is
+             * wider, and 2^-(L+8) for a point of level L: a run the forecast
+             * stopped early has piled up farther from the point (2.4e-4 off
+             * the k1 = 0 face, next to the regions frozen at its cancelling
+             * samples), and a coarse dyadic point is the likelier site. */
+            double t = (hot[j] - a[j]) / span;
+            double near = hot_w ? fmax(1e-4, 4.0 * hot_w[j] / span) : 1e-4;
+            sp[j] = hot[j];
+            for (int L = 1; L <= 30; L++) {
+                double m = floor(t * ldexp(1.0, L) + 0.5);
+                if (fabs(t - ldexp(m, -L)) <= fmax(near, ldexp(1.0, -(L + 8)))) {
+                    sp[j] = a[j] + span * ldexp(m, -L);
+                    break;
+                }
+            }
+            if (sp[j] - a[j] > 1e-9 * span && b[j] - sp[j] > 1e-9 * span) axes[k++] = (int)j;
+        }
+    hot = sp;
+    if (k == 0) {
+        /* the point is a vertex (or unknown): the iterated rule on the box */
+        if (d <= NI_NEST_MAX_DIM) {
+            double _Complex v2; double e2;
+            CubStatus s2 = ni_nest_machine(ctx, a, b, d, abstol, reltol, cabs(*val), &v2, &e2);
+            if (s2 == CUB_OK || (s2 == CUB_NOCONV && e2 < *abserr)) {
+                *st = s2; *val = v2; *abserr = e2;
+            }
+        }
+        return;
+    }
+    int npieces = 1 << k;
+    double share = fmax(abstol, reltol * cabs(*val)) / (double)npieces;
+    double _Complex sum = 0.0; double err = 0.0;
+    bool all_ok = true;
+    for (int m = 0; m < npieces; m++) {
+        double pa[NI_VG_MAX_DIM], pb[NI_VG_MAX_DIM];
+        for (size_t j = 0; j < d; j++) { pa[j] = a[j]; pb[j] = b[j]; }
+        for (int q = 0; q < k; q++) {
+            int j = axes[q];
+            if ((m >> q) & 1) pa[j] = hot[j]; else pb[j] = hot[j];
+        }
+        double _Complex v; double e;
+        CubStatus sp = ni_cub_box(ctx, pa, pb, d, fmax(abstol, share), reltol,
+                                  max_eval, forecast, &v, &e);
+        if (sp == CUB_NONNUMERIC) { ctx->vg_a = a; ctx->vg_b = b; return; }
+        if (sp != CUB_OK) all_ok = false;
+        sum += v; err += e;
+    }
+    ctx->vg_a = a; ctx->vg_b = b;
+    if (all_ok || err < *abserr) {
+        *st = all_ok ? CUB_OK : CUB_NOCONV;
+        *val = sum; *abserr = err;
+    }
+}
+
+/* Try adaptive cubature over the box defined by `specs` (each {v, vmin, vmax}
+ * with constant finite real bounds).  Returns NULL — so the caller falls back
+ * to iterated 1-D quadrature — when the box is not a constant finite real
+ * rectangle (e.g. a variable-dependent or infinite bound) or the integrand is
+ * non-numeric there.  A single adaptive process over the whole box avoids the
+ * multiplicative cost of nested 1-D adaptive quadrature, and the rule never
+ * samples the box corners, so a singularity on a corner is handled cleanly. */
+Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
+    if (d < 2 || d > 15) return NULL;
+    double* a = malloc(d * sizeof(double));
+    double* b = malloc(d * sizeof(double));
+    NiBind* binds = malloc(d * sizeof(NiBind));
+    bool ok = true;
+    for (size_t j = 0; j < d && ok; j++) {
+        Expr* s = specs[j];
+        if (s->type != EXPR_FUNCTION || s->data.function.arg_count != 3
+            || s->data.function.args[0]->type != EXPR_SYMBOL) { ok = false; break; }
+        Expr* lo = ni_num_endpoint(s->data.function.args[1]);
+        Expr* hi = ni_num_endpoint(s->data.function.args[2]);
+        if (!ni_to_double_real(lo, &a[j]) || !ni_to_double_real(hi, &b[j])) ok = false;
+        expr_free(lo); expr_free(hi);
+    }
+    if (!ok) { free(a); free(b); free(binds); return NULL; }
+
+    for (size_t j = 0; j < d; j++)
+        ni_bind_snapshot(&binds[j], specs[j]->data.function.args[0]->data.symbol.name);
+
+    NiMcCtx ctx;
+    ctx.body = body; ctx.binds = binds; ctx.d = d;
+    ctx.spec = numeric_machine_spec();
+    ctx.ac = NULL; ctx.ac_prec = NULL;
+    /* the vertex guard: machine samples only (an MPFR run computes at the
+     * working precision already) */
+    ctx.vg_on = !o->prec_mpfr && d <= NI_VG_MAX_DIM;
+    ctx.vg_a = a; ctx.vg_b = b;
+    memset(ctx.vg_state, 0, sizeof ctx.vg_state);
+    ctx.vg_ac = NULL; ctx.vg_ac_tried = false;
+    double reltol, abstol;
+    ni_machine_tols(o, &reltol, &abstol);
+    double reltol_deep = -1.0;          /* set below; < 0: as reltol */
+#ifdef USE_MPFR
+    if (o->prec_mpfr) {
+        ctx.spec.mode = NUMERIC_MODE_MPFR;
+        ctx.spec.bits = o->bits;
+        const Expr** syms = malloc(d * sizeof(*syms));
+        Expr** owned = malloc(d * sizeof(*owned));
+        if (syms && owned) {
+            for (size_t j = 0; j < d; j++) {
+                owned[j] = expr_new_symbol(binds[j].name); syms[j] = owned[j];
+            }
+            ctx.ac_prec = autocompile_new_prec(body, syms, d, o->bits);
+            for (size_t j = 0; j < d; j++) expr_free(owned[j]);
+        }
+        free(syms); free(owned);
+        reltol = ni_mpfr_reltol(o);
+        abstol = 0.0;
+    } else
+#endif
+    {
+        ctx.ac = ni_mc_compile(body, binds, d);
+        /* The Automatic goal, 10^-8, is the goal of the RESULT.  The 1-D rules
+         * overshoot it by far (Gauss-Kronrod converges geometrically), and so
+         * does the cubature on a smooth integrand, but at a singularity the
+         * Genz-Malik estimate tracks the true error closely: asked for 10^-8
+         * it delivered 10^-8 and no more, 7-8 digits of a lattice Green's
+         * function where nested QUADPACK gives 10-13.  Two digits of headroom
+         * once the refinement goes deep (reltol_deep, see cubature.h), and
+         * for the singular retries, which only run there. */
+        if (!(o->prec_goal > 0.0)) reltol_deep = reltol * 1e-2;
+    }
+    long max_eval = (o->max_points > 0) ? o->max_points : 0;
+
+    double _Complex val; double abserr;
+    double hot[NI_VG_MAX_DIM] = { 0.0, 0.0, 0.0 };
+    double hot_w[NI_VG_MAX_DIM] = { 0.0, 0.0, 0.0 };
+    bool hot_ok = false;
+    bool mach = !o->prec_mpfr && o->max_points <= 0 && d <= NI_VG_MAX_DIM;
+    if (!(reltol_deep >= 0.0)) reltol_deep = reltol;
+    ctx.vg_tau = NI_VG_TAU_CUB * reltol_deep;
+    /* mach: the singular retry (face split, iterated rule) follows a run that
+     * does not converge, so the cubature may stop early when it cannot
+     * finish (cubature.h); when the retry does not converge either, the
+     * whole unhurried path -- the cubature to its budget, whose pile-up then
+     * locates the singular point closely, and the retry -- runs after it,
+     * and the better of the two results is kept. */
+    bool cut = mach;
+    CubStatus st = cub_integrate_machine_hot(ni_mc_sample, &ctx, a, b, d,
+                                             abstol, reltol, reltol_deep, max_eval,
+                                             &val, &abserr, mach ? hot : NULL, hot_w, &hot_ok,
+                                             &cut);
+    if (st == CUB_NOCONV && mach)
+        ni_cub_singular_retry(&ctx, a, b, d, abstol, reltol_deep, max_eval, true,
+                              hot_ok ? hot : NULL, hot_w, &st, &val, &abserr);
+    if (st == CUB_NOCONV && cut) {
+        double _Complex v2; double e2;
+        ctx.vg_a = a; ctx.vg_b = b;
+        ctx.vg_tau = NI_VG_TAU_CUB * reltol_deep;
+        memset(ctx.vg_state, 0, sizeof ctx.vg_state);
+        CubStatus s2 = cub_integrate_machine_hot(ni_mc_sample, &ctx, a, b, d,
+                                                 abstol, reltol, reltol_deep, max_eval,
+                                                 &v2, &e2, hot, hot_w, &hot_ok, NULL);
+        if (s2 == CUB_NOCONV)
+            ni_cub_singular_retry(&ctx, a, b, d, abstol, reltol_deep, max_eval, false,
+                                  hot_ok ? hot : NULL, hot_w, &s2, &v2, &e2);
+        if (s2 == CUB_NONNUMERIC) st = s2;
+        else if (s2 == CUB_OK || e2 < abserr) { st = s2; val = v2; abserr = e2; }
+    }
+
+    for (size_t j = 0; j < d; j++) ni_bind_restore(&binds[j]);
+    autocompiled_free(ctx.ac);
+    autocompiled_free(ctx.ac_prec);
+    autocompiled_free(ctx.vg_ac);
+    free(a); free(b); free(binds);
+
+    if (st == CUB_NONNUMERIC) return NULL;   /* fall back to iterated quadrature */
+    if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
+#ifdef USE_MPFR
+    if (o->prec_mpfr) {
+        /* The sums were accumulated in doubles, which holds the goal (at most
+         * NI_CUB_MPFR_MAX_GOAL digits, see the caller); the result carries the
+         * requested precision as every WorkingPrecision result does. */
+        double rmag = cabs(val);
+        if (st == CUB_NOCONV) ni_warn_goal(o, abserr, rmag);
+        mpfr_t re, im;
+        mpfr_init2(re, (mpfr_prec_t)o->target_bits);
+        mpfr_init2(im, (mpfr_prec_t)o->target_bits);
+        mpfr_set_d(re, creal(val), MPFR_RNDN);
+        mpfr_set_d(im, cimag(val), MPFR_RNDN);
+        Expr* out = ni_mpfr_build(re, im, o->target_bits);
+        mpfr_clears(re, im, (mpfr_ptr)0);
+        return out;
+    }
+#endif
+    if (st == CUB_NOCONV) ni_warn_goal(o, abserr, cabs(val));
+    return ni_from_complex_d(val);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Multivariate Levin (dimension reduction over a rectangular box)    *
+ * ------------------------------------------------------------------ */
+
+/* Levin's multivariate method reduces a d-dimensional oscillatory integral one
+ * axis at a time.  Reducing the oscillatory axis x_k by collocation turns the
+ * inner integral into its boundary term  ∫ f e^{ig} dx_k = [p e^{ig}], so the
+ * remaining (d-1)-dimensional integral has the *same* phase restricted to the
+ * faces and a new amplitude p — crucially evaluated by a single small linear
+ * solve, NOT a nested adaptive quadrature.  This avoids the combinatorial blow
+ * up of iterated quadrature when an axis oscillates rapidly (every outer sample
+ * would otherwise spawn a full inner integral).
+ *
+ * This implementation covers the 2-D case: one axis is reduced by 1-D Levin and
+ * the remaining axis is integrated by the ordinary 1-D machine cascade, each of
+ * whose samples costs one inner Levin solve.  Higher dimensions fall through to
+ * the iterated path. */
+
+/* Bind `b`'s variable to a real value.  ni_bind_set copies its argument but does
+ * NOT take ownership, so the value Expr must be freed by the caller. */
+static void nd_bind_real(NiBind* b, double v) {
+    Expr* e = expr_new_real(v);
+    ni_bind_set(b, e);
+    expr_free(e);
+}
+
+/* Outer-axis sampler: bind the outer variable to xo and return the inner
+ * integral over the reduction axis, evaluated by 1-D Levin collocation. */
+typedef struct {
+    NiBind* outer_bind;
+    double  a_red, b_red;
+    NiCtx*  camp; NiCtx* cg; NiCtx* cgp;   /* reduction-axis amp / g / g' */
+    LevinKernel kind;
+    double  reltol;
+    LevinPrep* prep;   /* non-NULL: factored-once fast path (g' const in outer) */
+} NdLevinCtx;
+
+static bool nd_levin_outer_sample(void* vctx, double xo, double _Complex* out) {
+    NdLevinCtx* c = (NdLevinCtx*)vctx;
+    nd_bind_real(c->outer_bind, xo);
+    if (c->prep) {
+        /* Fast path: the collocation matrix is fixed; one back-substitution. */
+        if (!levin_prepared_solve(c->prep, ni_sample_machine, c->camp,
+                                  ni_sample_machine, c->cg, c->kind, out))
+            return false;
+        return isfinite(creal(*out)) && isfinite(cimag(*out));
+    }
+    LevinResult r = levin_collocation_machine(
+        c->a_red, c->b_red,
+        ni_sample_machine, c->camp,
+        ni_sample_machine, c->cgp,
+        ni_sample_machine, c->cg,
+        c->kind, c->reltol, 64);
+    if (!r.have || !r.conv) return false;
+    if (!isfinite(creal(r.val)) || !isfinite(cimag(r.val))) return false;
+    *out = r.val;
+    return true;
+}
+
+/* True if the phase derivative g' (sampled at the reduction endpoints/midpoint)
+ * is independent of the outer variable — the condition under which the
+ * collocation matrix can be factored once and re-used across outer samples. */
+static bool nd_gprime_const_in_outer(NiCtx* cgp, NiBind* ob,
+                                     double a_red, double b_red,
+                                     double a_out, double b_out) {
+    double rs[3] = { a_red, 0.5 * (a_red + b_red), b_red };
+    double os[2] = { a_out + 0.25 * (b_out - a_out),
+                     a_out + 0.75 * (b_out - a_out) };
+    double _Complex v0[3];
+    nd_bind_real(ob, os[0]);
+    for (int i = 0; i < 3; i++)
+        if (!ni_sample_machine(cgp, rs[i], &v0[i])) return false;
+    nd_bind_real(ob, os[1]);
+    for (int i = 0; i < 3; i++) {
+        double _Complex v1;
+        if (!ni_sample_machine(cgp, rs[i], &v1)) return false;
+        if (cabs(v1 - v0[i]) > 1e-9 * (1.0 + cabs(v0[i]))) return false;
+    }
+    return true;
+}
+
+/* Test whether axis `var_red` of `body` is a good reduction axis: a single
+ * oscillatory factor in var_red whose phase and derivative stay finite over the
+ * reduction interval for a few interior values of the outer variable, and whose
+ * inner Levin solve converges at the box centre.  On success returns the owned
+ * kernel pieces. */
+static bool nd_axis_reducible(Expr* body, const char* var_red, const char* var_out,
+                              double a_red, double b_red, double a_out, double b_out,
+                              const NiOpts* o, LevinKernel* kind,
+                              Expr** g_out, Expr** amp_out, Expr** gp_out) {
+    LevinKernel k; Expr* g = NULL; Expr* amp = NULL;
+    if (!levin_detect_kernel(body, var_red, &k, &g, &amp)) return false;
+    Expr* gp = levin_phase_derivative(g, var_red);
+    if (!gp) { expr_free(g); expr_free(amp); return false; }
+
+    NiBind ob; ni_bind_snapshot(&ob, var_out);
+    NiBind rb; ni_bind_snapshot(&rb, var_red);
+    NiCtx cg, cgp; ni_ctx_init(&cg, g, &rb, numeric_machine_spec());
+    ni_ctx_init(&cgp, gp, &rb, numeric_machine_spec());
+
+    /* Phase regularity: g and g' finite at the reduction endpoints/midpoint for
+     * a few interior outer abscissae. */
+    bool ok = true;
+    for (int io = 1; io <= 3 && ok; io++) {
+        double xo = a_out + (b_out - a_out) * io / 4.0;
+        nd_bind_real(&ob, xo);
+        double rs[3] = { a_red, 0.5 * (a_red + b_red), b_red };
+        for (int ir = 0; ir < 3 && ok; ir++) {
+            double _Complex gv, gpv;
+            if (!ni_sample_machine(&cg, rs[ir], &gv)
+                || !ni_sample_machine(&cgp, rs[ir], &gpv)) ok = false;
+        }
+    }
+    /* Inner Levin must actually converge at the box centre. */
+    if (ok) {
+        NiCtx camp; ni_ctx_init(&camp, amp, &rb, numeric_machine_spec());
+        nd_bind_real(&ob, 0.5 * (a_out + b_out));
+        LevinResult r = levin_collocation_machine(
+            a_red, b_red, ni_sample_machine, &camp, ni_sample_machine, &cgp,
+            ni_sample_machine, &cg, k, o->prec_goal > 0 ? 0.0 : 1e-9, 64);
+        if (!r.have || !r.conv) ok = false;
+    }
+    ni_bind_restore(&rb);
+    ni_bind_restore(&ob);
+
+    if (!ok) { expr_free(g); expr_free(amp); expr_free(gp); return false; }
+    *kind = k; *g_out = g; *amp_out = amp; *gp_out = gp;
+    return true;
+}
+
+/* Two-dimensional Levin: reduce one axis by collocation, integrate the other by
+ * the 1-D machine cascade.  Returns the result, or NULL to fall back. */
+Expr* ni_try_levin_nd(Expr* body, Expr** specs, size_t nspecs,
+                             const NiOpts* o) {
+    if (nspecs != 2 || o->prec_mpfr || o->exclusions) return NULL;
+
+    /* Both specs must be a constant finite real interval {v, a, b}. */
+    const char* var[2]; double lo[2], hi[2];
+    for (int s = 0; s < 2; s++) {
+        Expr* sp = specs[s];
+        if (sp->data.function.arg_count != 3) return NULL;
+        var[s] = sp->data.function.args[0]->data.symbol.name;
+        Expr* amin = ni_num_endpoint(sp->data.function.args[1]);
+        Expr* amax = ni_num_endpoint(sp->data.function.args[2]);
+        bool okb = amin && amax && ni_to_double_real(amin, &lo[s])
+                && ni_to_double_real(amax, &hi[s]);
+        expr_free(amin); expr_free(amax);
+        if (!okb || !(hi[s] > lo[s])) return NULL;
+    }
+
+    /* Choose the reduction axis: try each, prefer the first that qualifies. */
+    for (int rsel = 0; rsel < 2; rsel++) {
+        int osel = 1 - rsel;
+        LevinKernel kind; Expr* g = NULL; Expr* amp = NULL; Expr* gp = NULL;
+        if (!nd_axis_reducible(body, var[rsel], var[osel],
+                               lo[rsel], hi[rsel], lo[osel], hi[osel],
+                               o, &kind, &g, &amp, &gp))
+            continue;
+
+        /* Drive the outer (osel) axis with the reduction sampler. */
+        NiBind ob; ni_bind_snapshot(&ob, var[osel]);
+        NiBind rb; ni_bind_snapshot(&rb, var[rsel]);
+        NiCtx camp, cg, cgp;
+        ni_ctx_init(&camp, amp, &rb, numeric_machine_spec());
+        ni_ctx_init(&cg,   g,   &rb, numeric_machine_spec());
+        ni_ctx_init(&cgp,  gp,  &rb, numeric_machine_spec());
+        double in_reltol = (o->prec_goal > 0) ? 0.0 : 1e-9;
+        NdLevinCtx nd = { &ob, lo[rsel], hi[rsel], &camp, &cg, &cgp, kind,
+                          in_reltol, NULL };
+
+        /* If g' does not depend on the outer variable, factor the collocation
+         * matrix once: every outer sample is then a cheap back-substitution
+         * rather than a full O(n^3) solve, which is what makes a rapidly
+         * oscillatory outer axis (many samples) tractable. */
+        if (nd_gprime_const_in_outer(&cgp, &ob, lo[rsel], hi[rsel],
+                                     lo[osel], hi[osel])) {
+            double xc = 0.5 * (lo[osel] + hi[osel]);
+            nd_bind_real(&ob, xc);
+            LevinResult ref = levin_collocation_machine(
+                lo[rsel], hi[rsel], ni_sample_machine, &camp, ni_sample_machine,
+                &cgp, ni_sample_machine, &cg, kind, in_reltol, 64);
+            for (int n = 8; n <= 64 && ref.have; n *= 2) {
+                LevinPrep* P = levin_prepare_machine(lo[rsel], hi[rsel], n,
+                                                     ni_sample_machine, &cgp);
+                if (!P) continue;
+                double _Complex tv;
+                if (levin_prepared_solve(P, ni_sample_machine, &camp,
+                                         ni_sample_machine, &cg, kind, &tv)
+                    && cabs(tv - ref.val) <= 1e-8 * (1.0 + cabs(ref.val))) {
+                    nd.prep = P; break;
+                }
+                levin_prepare_free(P);
+            }
+        }
+
+        double reltol, abstol; ni_machine_tols(o, &reltol, &abstol);
+        int max_subdiv; long max_eval; ni_gk_budget(o, &max_subdiv, &max_eval);
+        /* Bound the outer evaluation count so a hard outer axis (an oscillatory
+         * endpoint singularity such as Sin[1/x], whose zeros cluster without
+         * bound) returns a best estimate in finite time rather than grinding.
+         * The cached path is far cheaper per sample, so it gets a higher cap. */
+        long cap = nd.prep ? 50000 : 6000;
+        if (max_eval <= 0 || max_eval > cap) max_eval = cap;
+        double _Complex val = 0.0; double err = INFINITY; bool conv = false, have = false;
+
+        GkResult R = gk_integrate_machine(nd_levin_outer_sample, &nd,
+                                          lo[osel], hi[osel], abstol, reltol,
+                                          max_subdiv, max_eval, true);
+        if (R.status != GK_NONNUMERIC) {
+            val = R.value; err = R.abs_err; have = true; conv = (R.status == GK_OK);
+        }
+        if (!conv) {
+            double _Complex v2; double e2;
+            if (denint_tanhsinh_machine(nd_levin_outer_sample, &nd, lo[osel],
+                                        hi[osel], reltol, ni_de_levels(o), &v2, &e2)
+                && isfinite(creal(v2)) && isfinite(cimag(v2))) {
+                val = v2; err = e2; have = true; conv = true;
+            }
+        }
+        /* No between-the-zeros fallback here: each of its panels would trigger
+         * an inner Levin solve, and for an outer axis whose phase is singular at
+         * an endpoint (e.g. Sin[1/x] at 0) the zeros cluster without bound — a
+         * combinatorial blow-up.  GK/tanh-sinh are budget-bounded; if they do
+         * not converge we report the best estimate with a warning rather than
+         * grinding indefinitely. */
+
+        ni_bind_restore(&rb);
+        ni_bind_restore(&ob);
+        if (nd.prep) levin_prepare_free(nd.prep);
+        expr_free(g); expr_free(amp); expr_free(gp);
+
+        if (!have || !isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
+        if (!conv) ni_warn_goal(o, err, cabs(val));
+        return ni_from_complex_d(val);
+    }
+    return NULL;   /* no reducible axis — fall back to iterated quadrature */
+}
