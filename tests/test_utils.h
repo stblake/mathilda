@@ -97,6 +97,19 @@ static inline void assert_eval_eq(const char* input, const char* expected, int i
  * lists the messages of the current line, is emptied first, or a message the
  * input prints would read as a leak. */
 extern int64_t g_mth_mem_live;
+#ifdef USE_FLINT
+/* FLINT keeps the GMP integers of freed fmpz values in a per-thread pool and
+ * hands them out again, so a pooled integer that a later call reallocates to
+ * more limbs grows the ledger once (8-16 bytes) and stays there: a cache
+ * high-water mark, not a leak (Integrate[UnitTriangle[x] Cos[x], {x, -2, 2}]
+ * read 8 bytes through Simplify's Factor over an extension, ff_gcd_modular's
+ * CRT).  The pool is emptied before the frame opens and again before the
+ * delta is read, so each pooled integer is charged and released inside it. */
+void flint_cleanup(void);
+#  define TEST_FLINT_POOL_RESET() flint_cleanup()
+#else
+#  define TEST_FLINT_POOL_RESET() ((void)0)
+#endif
 int  mc_frame_push(int64_t budget);
 void cf_unwind_to(int depth);
 void mth_message_list_reset(void);
@@ -106,6 +119,7 @@ static inline int64_t test_eval_live_delta(const char* input, int reps) {
     expr_free(evaluate(p));
     expr_free(p);
     mth_message_list_reset();
+    TEST_FLINT_POOL_RESET();
     int depth = mc_frame_push((int64_t)1 << 50);   /* a budget no test reaches */
     int64_t before = g_mth_mem_live;
     for (int i = 0; i < reps; i++) {
@@ -115,6 +129,7 @@ static inline int64_t test_eval_live_delta(const char* input, int reps) {
         expr_free(p);
     }
     mth_message_list_reset();
+    TEST_FLINT_POOL_RESET();
     int64_t delta = g_mth_mem_live - before;
     cf_unwind_to(depth);
     return delta;
