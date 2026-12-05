@@ -138,9 +138,13 @@ def normalise(basis, p):
 
 # ---------------------------------------------------------------- runners
 
-def run_mathilda(tag, order, p, threads, timeout):
+def run_mathilda(tag, order, p, threads, timeout, method=None):
+    """method: an extra Method -> ... value (unproven.py passes
+    {Automatic, "Certify" -> False}); None is the default, certified."""
     xs, polys = system(tag)
     mod = ", Modulus -> %d" % p if p else ""
+    if method:
+        mod += ", Method -> %s" % method
     with tempfile.TemporaryDirectory() as td:
         m = os.path.join(td, "case.m")
         with open(m, "w") as fh:

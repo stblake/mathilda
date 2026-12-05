@@ -44,8 +44,47 @@
  * engines).
  */
 #include "gb_flint.h"
+#include "eval.h"           /* eval_builtin_depth: the unproven request's scope */
+
+/* ------------------------------------------------------------------ */
+/*  Method -> {..., "Certify" -> False}: the request and its scope     */
+/* ------------------------------------------------------------------ */
+
+/* eval_builtin_depth() + 1 of the user call that asked for the unproven
+ * lift, 0 when none did (or the request was withdrawn after failed input
+ * checks).  Set and restored only by gb_flint_unproven_enter / _leave; an int
+ * the TimeConstrained unwind restores (groebner_init registers it). */
+static int gf_unproven_at = 0;
+static long gf_unproven_hits = 0;
+static int gf_unproven_fail_inject = 0;
+
+void gb_flint_unproven_enter(int on, int* saved) {
+    *saved = gf_unproven_at;
+    gf_unproven_at = on ? eval_builtin_depth() + 1 : 0;
+}
+void gb_flint_unproven_leave(int saved) { gf_unproven_at = saved; }
+int* gb_flint_unproven_counter(void) { return &gf_unproven_at; }
+/* In force only at the depth of the call that asked: an engine run reached
+ * through a nested evaluate() (one more non-transparent builtin on the stack)
+ * is somebody else's computation and is certified. */
+int gb_flint_unproven_active(void) {
+    return gf_unproven_at > 0 && gf_unproven_at == eval_builtin_depth() + 1;
+}
+long gb_flint_unproven_hits(void) { return gf_unproven_hits; }
+void gb_flint_unproven_inject_failures(int n) { gf_unproven_fail_inject = n > 0 ? n : 0; }
 
 #ifdef USE_FLINT
+/* The input check of an unproven candidate failed for the last time: the rest
+ * of this call is certified (leave restores the caller's state). */
+static void gf_unproven_withdraw(void) { gf_unproven_at = 0; }
+/* The test fault injection: consume one forced failure. */
+static int gf_unproven_injected_failure(void) {
+    if (gf_unproven_fail_inject <= 0) return 0;
+    gf_unproven_fail_inject--;
+    return 1;
+}
+/* Failed input checks a route tolerates before it withdraws the request. */
+#define GF_UNPROVEN_MAX_FAILS 3
 
 #include <stdlib.h>
 #include <limits.h>
@@ -1887,6 +1926,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
     fmpz* crt = NULL; fmpq* rec = NULL; int have_rec = 0;
     fmpz_t mprod; fmpz_init(mprod);
     slong homog = -2;                         /* certificate (c): not yet run */
+    int unp = gb_flint_unproven_active(), unp_fails = 0, stop = 0;
     ulong p = UWORD(1) << 62;
     for (slong it = 0; it < GF_FGLM_PRIMES && !done; it++) {
         if (tc_deadline_passed()) { *timed_out = 1; break; }
@@ -1956,6 +1996,9 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             try_cand = agree;
         }
         if (try_cand) {
+            /* unproven (Method -> {..., "Certify" -> False}): no (c) -- the
+             * dimension is the images' -- and (b) below is the one check */
+            if (homog == -2 && unp) homog = D;
             if (homog == -2) {
                 int to = 0;
                 homog = gf_homog_count(Fz, n, Zg.Z, n_nextprime(UWORD(1) << 61, 1), GF_FGLM_MAXD, &to);
@@ -2006,6 +2049,14 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             int cert = gf_quotients(g, A, nx, B, H);
             double tq1 = GF_CLOCK();
             if (cert) cert = gf_shape_contains(Fz, n, Zg.Z, H, A, B);
+            if (unp && cert && gf_unproven_injected_failure()) cert = 0;
+            if (unp && cert) gf_unproven_hits++;
+            if (unp && !cert && !tc_deadline_passed() && ++unp_fails >= GF_UNPROVEN_MAX_FAILS) {
+                /* the input check keeps failing: the rest of the call is
+                 * certified (this route declines; the next routes certify) */
+                gf_unproven_withdraw();
+                stop = 1;
+            }
             GF_TRACE("[shape] primes %ld images %.2f ms quotients %.2f contains %.2f\n", (long)sh_np, 1000*sh_img, 1000*(tq1-tq0), 1000*(GF_CLOCK()-tq1));
             (void)tq0; (void)tq1;
             if (!cert && tc_deadline_passed()) *timed_out = 1;
@@ -2026,7 +2077,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             fmpz_clear(C); fmpz_clear(m);
             fmpz_poly_clear(H); fmpz_poly_clear(B);
             fmpq_poly_clear(h);
-            if (done || *timed_out) { flint_free(vals); break; }
+            if (done || stop || *timed_out) { flint_free(vals); break; }
         }
         /* CRT in this prime */
         for (slong k = 0; k < L; k++) fmpz_CRT_ui(crt + k, crt + k, mprod, vals[k], p, 0);
@@ -2858,16 +2909,32 @@ static void gf_verify_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
     flint_free(qv); flint_free(dv);
 }
 
+/* `pairs`: certificates (a) and (b); 0: (b) alone -- every input reduces to
+ * 0 by C over Z -- the one check the unproven lift keeps (C loaded as the
+ * reducer set without building its S-pairs). */
 static int gf_verify_basis(Gf* V, const fmpz_mpoly_struct* C, slong nc,
-                           const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly_ctx_struct* Zc) {
-    fmpz_mpoly_t h; fmpz_mpoly_init(h, V->Z);
-    for (slong k = 0; k < nc; k++) {
-        fmpz_mpoly_set(h, C + k, V->Z);
-        gf_add(V, h, (ulong)fmpz_mpoly_total_degree_si(C + k, V->Z));   /* h: swapped empty */
+                           const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly_ctx_struct* Zc,
+                           int pairs) {
+    if (pairs) {
+        fmpz_mpoly_t h; fmpz_mpoly_init(h, V->Z);
+        for (slong k = 0; k < nc; k++) {
+            fmpz_mpoly_set(h, C + k, V->Z);
+            gf_add(V, h, (ulong)fmpz_mpoly_total_degree_si(C + k, V->Z));   /* h: swapped empty */
+        }
+        fmpz_mpoly_clear(h, V->Z);
+    } else {
+        for (slong k = 0; k < nc; k++) {
+            gf_grow(V);
+            slong j = V->nb++;
+            fmpz_mpoly_init(V->zb + j, V->Z);
+            fmpz_mpoly_set(V->zb + j, C + k, V->Z);
+            fmpz_mpoly_get_term_exp_ui(V->lm + j * V->nv, V->zb + j, 0, V->Z);
+            V->sugar[j] = 0;
+            V->active[j] = 1;
+        }
     }
-    fmpz_mpoly_clear(h, V->Z);
     GfVerifyJob J;
-    J.V = V; J.Fz = Fz; J.Zc = Zc; J.n = n; J.P = V->P; J.np = V->np;
+    J.V = V; J.Fz = Fz; J.Zc = Zc; J.n = n; J.P = V->P; J.np = pairs ? V->np : 0;
     J.ntask = MP_PAR_MAX; J.failed = 0;
     /* work: enough that every worker is used when there are pairs to share */
     mp_parallel_for(gf_verify_task, &J, J.ntask, (n + V->np > 8) ? 1e12 : 0.0);
@@ -2979,12 +3046,28 @@ static double dbg_f4, dbg_rr, dbg_ver, dbg_crt;
  * monomials leave exactly memb_d standard monomials: with (a) and (b) that
  * already makes the ideals equal (one contains the other, both of codimension
  * memb_d), and no element need be reduced.  Returns 1, 0 to decline, -1 as
- * said; *timed_out on the deadline. */
+ * said; *timed_out on the deadline.
+ *
+ * `unproven` (Method -> {..., "Certify" -> False}; the caller passes hs = 0
+ * and memb = NULL): a candidate that reproduces the next prime's image is
+ * accepted once every input reduces to 0 by it over Q -- (b) alone, no
+ * S-pairs, no (c) / (c').  The unlucky-prime handling is unchanged.  A failed
+ * check means more primes; the GF_UNPROVEN_MAX_FAILS-th withdraws the request
+ * for the rest of the call and returns -3 (the caller then runs certified).
+ * Images come in batches no larger than the worker count, so a serial run
+ * computes no image past the one that settles the lift. */
 static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs,
                    const ulong* want, slong nw, const Gf* memb, slong memb_d,
-                   fmpz_mpoly_struct** Cout, slong* nc, int* timed_out) {
+                   fmpz_mpoly_struct** Cout, slong* nc, int* timed_out, int unproven) {
     slong nv = Zg->nv;
     int done = 0;
+    int unproven_fails = 0;
+    slong bmax = GF_IMG_BATCH;
+    if (unproven) {
+        bmax = mp_parallel_width();
+        if (bmax < 1) bmax = 1;
+        if (bmax > GF_IMG_BATCH) bmax = GF_IMG_BATCH;
+    }
     slong ne = -1, alt_ne = -1, misses = 0, unusable = 0;
     ulong* ref_lm = NULL; ulong* alt_lm = NULL;
     fmpz_mpoly_struct* H = NULL;                           /* CRT residues per element */
@@ -3010,7 +3093,8 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             mp_parallel_for(gf_img_task, &B, B.nb, B.nb > 1 ? 1e12 : 0.0);
             dbg_f4 += GF_CLOCK() - q0;
             bnext = 0;
-            if (bsize < GF_IMG_BATCH) bsize *= 2;
+            if (bsize < bmax) bsize *= 2;
+            if (bsize > bmax) bsize = bmax;
         }
         GfImg* I = B.s + bnext++;
         p = I->p;
@@ -3092,10 +3176,18 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             }
             nmod_mpoly_clear(r, Mc);
             if (agree) {
-                /* certificates (a) and (b) */
+                /* certificates (a) and (b); unproven: (b) alone */
                 Gf V; gf_init(&V, 0, 0, nv, ord);
                 double v0 = GF_CLOCK();
-                int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z);
+                int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z, !unproven);
+                if (unproven && cert && gf_unproven_injected_failure()) cert = 0;
+                if (unproven && !cert && !tc_deadline_passed()
+                    && ++unproven_fails >= GF_UNPROVEN_MAX_FAILS) {
+                    /* the cheap check keeps failing: certified from here */
+                    gf_unproven_withdraw();
+                    done = -3;
+                }
+                if (unproven && cert) gf_unproven_hits++;
                 if (cert && memb) {
                     /* (c'') zero-dimensional: Q[x]/<C> and Q[x]/I have one
                      * dimension, I lies in <C> by (b), so they are equal */
@@ -3126,7 +3218,12 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
         flint_free(A);
         dbg_crt += GF_CLOCK() - c0;
         if (fmpz_bits(M) < next) continue;
-        next += next / 2;
+        /* certified: geometric checkpoints, each certificate attempt being
+         * expensive.  Unproven: the images are the cost, so a reconstruction
+         * is tried at every prime (a failing one usually stops at the
+         * element that failed last) and no image is spent past the point the
+         * candidate first exists */
+        if (!unproven) next += next / 2;
         /* reconstruct a candidate */
         double r0 = GF_CLOCK();
         C = flint_malloc((size_t)ne * sizeof(fmpz_mpoly_struct));
@@ -3184,7 +3281,14 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
         n++;
     }
     fmpz_mpoly_struct* C = NULL; slong nc = 0;
-    int r = gf_lift(&Zg, Fz, n, ord, 1, NULL, 0, NULL, 0, &C, &nc, timed_out);
+    /* Method -> {..., "Certify" -> False}: the images and the input check
+     * alone; anything short of a basis (a withdrawn request, no agreement)
+     * runs the certified lift below */
+    int r = 0;
+    if (gb_flint_unproven_active())
+        r = gf_lift(&Zg, Fz, n, ord, 0, NULL, 0, NULL, 0, &C, &nc, timed_out, 1);
+    if (r != 1 && !*timed_out)
+        r = gf_lift(&Zg, Fz, n, ord, 1, NULL, 0, NULL, 0, &C, &nc, timed_out, 0);
     if (r < 0 && !*timed_out && ord == ORD_DEGREVLEX) {
         /* through K = <F^h> */
         Gf Zh; gf_init(&Zh, 0, 0, nv + 1, ORD_DEGREVLEX);
@@ -3203,7 +3307,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
             fmpz_mpoly_sort_terms(Fh + i, Zh.Z);
         }
         fmpz_mpoly_struct* CK = NULL; slong nk = 0;
-        int rk = gf_lift(&Zh, Fh, n, ORD_DEGREVLEX, 0, NULL, 0, NULL, 0, &CK, &nk, timed_out);
+        int rk = gf_lift(&Zh, Fh, n, ORD_DEGREVLEX, 0, NULL, 0, NULL, 0, &CK, &nk, timed_out, 0);
         if (rk == 1) {
             /* LT(I): the dehomogenised leading monomials, minimal, ascending */
             ulong* L = flint_malloc((size_t)((nk ? nk : 1) * nv) * sizeof(ulong));
@@ -3232,7 +3336,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
                     memcpy(L + j * nv, L + (j - 1) * nv, (size_t)nv * sizeof(ulong));
                     memcpy(L + (j - 1) * nv, ex, (size_t)nv * sizeof(ulong));
                 }
-            r = gf_lift(&Zg, Fz, n, ord, 0, L, nm, NULL, 0, &C, &nc, timed_out);
+            r = gf_lift(&Zg, Fz, n, ord, 0, L, nm, NULL, 0, &C, &nc, timed_out, 0);
             flint_free(L);
             for (slong i = 0; i < nk; i++) fmpz_mpoly_clear(CK + i, Zh.Z);
             flint_free(CK);
@@ -3305,9 +3409,12 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
     Gf Dg; gf_init(&Dg, 0, 0, nv, ORD_DEGREVLEX);
     slong* didx = NULL; slong nd = 0;
     int done = 0;
+    int retry = 0;
     if (gf_modular_degree(F, nF, f0, ORD_DEGREVLEX, NULL, NULL, timed_out, &Dg, &didx, &nd)) {
         int unit = 0;
         for (slong i = 0; i < nd && !unit; i++) unit = gf_is_unit(&Dg, didx[i]);
+        /* read after the DRL basis: a request withdrawn there is certified */
+        int unp = gb_flint_unproven_active();
         if (!unit) {
             Gf Zg; gf_init(&Zg, 0, 0, nv, ORD_LEX);
             fmpz_mpoly_struct* Fz = flint_malloc((size_t)(nF ? nF : 1) * sizeof(fmpz_mpoly_struct));
@@ -3321,14 +3428,19 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
             }
             fmpz_mpoly_struct* C = NULL; slong nc = 0;
             /* the codimension of I, when it is zero-dimensional: the
-             * certified DRL basis's standard monomials */
+             * certified DRL basis's standard monomials.  Unproven (the DRL
+             * basis above was accepted the same way): no (c') / (c''), the
+             * Lex candidate is checked by (b) alone */
             slong dcount = 0;
-            {
+            if (!unp) {
                 GfMon St; gfm_init(&St, nv);
                 if (gf_staircase(&Dg, didx, nd, &St, WORD(1) << 22)) dcount = St.n;
                 gfm_clear(&St);
             }
-            if (gf_lift(&Zg, Fz, n, ORD_LEX, 0, NULL, 0, &Dg, dcount, &C, &nc, timed_out) == 1) {
+            int r = gf_lift(&Zg, Fz, n, ORD_LEX, 0, NULL, 0, unp ? NULL : &Dg, dcount, &C, &nc,
+                            timed_out, unp);
+            if (r == -3) retry = 1;
+            if (r == 1) {
                 GBPoly** R = malloc((size_t)(nc ? nc : 1) * sizeof(GBPoly*));
                 for (slong i = 0; i < nc; i++) R[i] = gf_zpoly_to_gbpoly(C + i, Zg.Z, Zg.tmp, f0);
                 *out = R; *out_n = (size_t)nc; done = 1;
@@ -3342,6 +3454,10 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
     }
     flint_free(didx);
     gf_clear(&Dg);
+    /* the unproven Lex candidate kept failing its input check: the request
+     * is withdrawn, and the whole route runs again certified -- the DRL basis
+     * it certifies against included */
+    if (retry && !done && !*timed_out) return gf_modular_lex(F, nF, f0, out, out_n, timed_out);
     return done;
 }
 

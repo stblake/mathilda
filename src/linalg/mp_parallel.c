@@ -87,6 +87,15 @@ void mp_parallel_set_cap(long k)
 #endif
 }
 
+int mp_parallel_width(void)
+{
+#if defined(MATHILDA_THREADS) && defined(USE_MPFR)
+    return mp_nthreads(MP_PAR_MAX, 1e18);
+#else
+    return 1;
+#endif
+}
+
 int mp_parallel_for(MpRangeFn fn, void* ctx, int64_t n, double work)
 {
     if (n <= 0) return 0;

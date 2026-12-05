@@ -1829,6 +1829,10 @@ Expr* builtin_eliminate(Expr* res) {
      * "F4", "F5", "GroebnerWalk").  Unknown option names are reported by
      * the arity layer (Eliminate::optx) before the call reaches here. */
     GBMethod method = GB_METHOD_AUTOMATIC;
+    /* Method -> {..., "Certify" -> False}: the unproven lift for this
+     * call's basis -- only when the user's own Method says so (no caller
+     * inherits it: gb_method_enter scopes it to this bracket) */
+    bool certify = true;
     for (size_t i = 2; i < argc; i++) {
         Expr* o = res->data.function.args[i];
         if (!(head_is(o, SYM_Rule) || head_is(o, SYM_RuleDelayed))
@@ -1839,12 +1843,13 @@ Expr* builtin_eliminate(Expr* res) {
         Expr* key = o->data.function.args[0];
         Expr* val = o->data.function.args[1];
         if (!(key->type == EXPR_SYMBOL && key->data.symbol.name == SYM_Method)) return NULL;
-        if (!gb_method_parse(val, &method)) {
+        if (!gb_method_parse(val, &method, &certify)) {
             if (!eliminate_suppress_messages) {
                 char* vs = expr_to_string(val);
                 mth_message("Eliminate", "bdmtd",
                             "Value of option Method -> %s is not Automatic, \"Buchberger\", "
-                            "\"F4\", \"F5\" or \"GroebnerWalk\".", vs ? vs : "?");
+                            "\"F4\", \"F5\" or \"GroebnerWalk\", or {method, "
+                            "\"Certify\" -> True | False}.", vs ? vs : "?");
                 free(vs);
             }
             return NULL;
@@ -2416,7 +2421,7 @@ Expr* builtin_eliminate(Expr* res) {
     /* ----- The Lex basis, by the engine Method selects ----- */
     size_t out_n = 0;
     GBMethodToken mtok;
-    gb_method_enter(method, &mtok);
+    gb_method_enter(method, certify, &mtok);
     GBPoly** G = (method == GB_METHOD_WALK) ? gb_groebner_walk(F, nF, GB_ORDER_LEX, NULL, &out_n)
                                             : gb_buchberger(F, nF, &out_n);
     if (!gb_method_leave(&mtok) && !eliminate_suppress_messages)

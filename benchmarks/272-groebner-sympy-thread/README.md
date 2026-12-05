@@ -125,6 +125,98 @@ A `sample` profile of Mathilda v0.7006:
   equations imply. Each of these is worth an order of magnitude on boolean
   systems.
 
+## The unproven mode: `Method -> {Automatic, "Certify" -> False}`
+
+`GroebnerBasis[..., Method -> {method, "Certify" -> False}]` makes
+Mathilda's lift over Q work the way grobx's default does. It accepts the
+lifted basis once the basis reproduces the image of one more prime, a prime
+it was not built from. One cheap check is kept: every input must reduce to 0
+by the basis over Q. Certificate (a), certificate (c) and the homogenised
+route are skipped. The certified basis is still the default. The option
+scope, the fallback and the failure model are described in
+`docs/spec/builtins/structural-manipulation.md` (GroebnerBasis,
+"Unproven lift over Q").
+
+Run with `python3 unproven.py --timeout 400 --skip-certified
+"^(cyclic8|katsura10|katsura11|eco12) "`. That runs Mathilda only, at one
+thread, in both modes, with a fresh process for each run and the best of
+three (one run when a run takes over 5 s). Results go to
+`results/unproven.jsonl`, and `python3 unproven.py --table
+results/unproven.jsonl` prints the tables below.
+
+- The grobx column is grobx's default mode, probabilistic like this one,
+  taken from `results/raw_t1*.jsonl` (the best over the two files).
+- The certified runs of the four cases that time out at 300 s were not
+  repeated.
+- **Every unproven basis equals the certified basis**: 29 of 29 rows where
+  both finished.
+- The build was Mathilda v0.7012 plus this change, and the load average
+  was 3–6 during the runs. The first noon-6 run
+  printed no time line for one certified repetition. It did not happen in
+  17 reruns, and the row is the rerun.
+
+### Q, grevlex
+
+| case | basis | certified | unproven | certified/unproven | grobx default | unproven/grobx | equal |
+|---|---|---|---|---|---|---|---|
+| cyclic5 | 20 | 0.0042 | 0.0042 | 1.0 | 0.00208 | 2.0 | yes |
+| cyclic6 | 45 | 0.097 | 0.019 | 5.1 | 0.00818 | 2.3 | yes |
+| cyclic7 | 209 | 20.1 | 2.22 | 9.0 | 0.438 | 5.1 | yes |
+| cyclic8 | 372 | (TIMEOUT) | 126.0 | — | 14.6 | 8.6 | — |
+| katsura6 | 41 | 0.0936 | 0.0199 | 4.7 | 0.0081 | 2.5 | yes |
+| katsura7 | 74 | 0.769 | 0.0878 | 8.8 | 0.0147 | 6.0 | yes |
+| katsura8 | 143 | 9.28 | 0.518 | 17.9 | 0.068 | 7.6 | yes |
+| katsura9 | 272 | 93.1 | 3.91 | 23.8 | 0.425 | 9.2 | yes |
+| katsura10 | 537 | (TIMEOUT) | 28.5 | — | 5.67 | 5.0 | — |
+| katsura11 | 1050 | (TIMEOUT) | 325.8 | — | 30.1 | 10.8 | — |
+| eco8 | 59 | 0.29 | 0.0237 | 12.2 | 0.00607 | 3.9 | yes |
+| eco9 | 106 | 2.02 | 0.0982 | 20.5 | 0.022 | 4.5 | yes |
+| eco10 | 203 | 22.8 | 0.37 | 61.6 | 0.227 | 1.6 | yes |
+| eco11 | 389 | 265.4 | 4.16 | 63.8 | 1.38 | 3.0 | yes |
+| eco12 | 743 | (TIMEOUT) | 39.0 | — | 4.11 | 9.5 | — |
+| noon5 | 72 | 0.0504 | 0.0139 | 3.6 | 0.00321 | 4.3 | yes |
+| noon6 | 187 | 0.318 | 0.0573 | 5.5 | 0.0132 | 4.3 | yes |
+| noon7 | 495 | 2.74 | 0.292 | 9.4 | 0.0662 | 4.4 | yes |
+| noon8 | 1338 | 83.7 | 2.27 | 36.8 | 0.439 | 5.2 | yes |
+| reimer4 | 17 | 0.0256 | 0.0097 | 2.6 | 0.0017 | 5.7 | yes |
+| reimer5 | 38 | 0.513 | 0.0273 | 18.8 | 0.00725 | 3.8 | yes |
+| reimer6 | 95 | 88.8 | 0.566 | 156.9 | 0.0508 | 11.1 | yes |
+
+### Q, lex
+
+| case | basis | certified | unproven | certified/unproven | grobx default | unproven/grobx | equal |
+|---|---|---|---|---|---|---|---|
+| cyclic5 | 11 | 0.0115 | 0.0068 | 1.7 | 0.00308 | 2.2 | yes |
+| cyclic6 | 17 | 0.161 | 0.068 | 2.4 | 0.0154 | 4.4 | yes |
+| katsura5 | 6 | 0.021 | 0.0192 | 1.1 | 0.0319 | 0.6 | yes |
+| katsura6 | 7 | 0.245 | 0.243 | 1.0 | 0.432 | 0.6 | yes |
+| katsura7 | 8 | 3.61 | 3.48 | 1.0 | 11.7 | 0.3 | yes |
+| eco6 | 6 | 0.0145 | 0.0022 | 6.6 | 0.00302 | 0.7 | yes |
+| eco7 | 7 | 0.0714 | 0.0109 | 6.6 | 0.00922 | 1.2 | yes |
+| eco8 | 8 | 0.609 | 0.106 | 5.7 | 0.0503 | 2.1 | yes |
+| noon4 | 8 | 0.0442 | 0.0267 | 1.7 | 0.00995 | 2.7 | yes |
+| noon5 | 15 | 0.9 | 0.522 | 1.7 | 0.139 | 3.7 | yes |
+| reimer4 | 4 | 0.0458 | 0.0214 | 2.1 | 0.00409 | 5.2 | yes |
+
+Geometric means (times in seconds):
+
+| domain, order | certified / unproven | unproven / grobx default | certified / grobx default |
+|---|---|---|---|
+| Q, grevlex | 12.3 (18 cases) | **4.8** (22 cases; 4.3 on the 18 the certified mode finishes) | 52.6 (18 cases) |
+| Q, lex | 2.2 (11 cases) | **1.5** (11 cases) | 3.4 (11 cases) |
+
+- **Grevlex.** The gap to grobx's default falls from about 53× to about 5×.
+  What is left is the images themselves, the GF(p) gap described under
+  "Where the time goes": building and reducing the rows.
+- **Cases that timed out.** cyclic-8, katsura-10, katsura-11 and eco-12 now
+  finish: in 126 s, 28.5 s, 326 s and 39 s.
+- **Lex.** On katsura-n Lex the mode saves nothing. Those bases come from the
+  shape route, and its time goes into the images and into building the
+  output quotients `x_i = q_i / h'` modulo `h`, not into the skipped
+  certificate (c).
+- **Where the two modes match.** cyclic-5 grevlex is answered by the direct
+  exact run before any lift, so both modes take the same time.
+
 ## Bugs and anomalies found
 
 1. **The GF(2) Automatic route falls off a cliff on a boolean system**

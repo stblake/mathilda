@@ -12,6 +12,9 @@
  *   CoefficientDomain  -> Rationals | Automatic    (default)
  *   Method             -> Automatic (default) | "F4" | "F5" | "Buchberger"
  *                       | "GroebnerWalk"
+ *                       | {method, "Certify" -> True | False}: False takes
+ *                         the unproven lift over Q for this call only
+ *                         (gb_flint.h, gb_flint_unproven_enter)
  */
 
 #include "groebnerbasis.h"
@@ -95,7 +98,8 @@ static bool is_equal(const Expr* e) {
 /*  Method -> ... (shared with Eliminate)                              */
 /* ------------------------------------------------------------------ */
 
-bool gb_method_parse(const Expr* val, GBMethod* out) {
+/* A method name alone. */
+static bool gb_method_parse_name(const Expr* val, GBMethod* out) {
     if (!val) return false;
     if (val->type == EXPR_SYMBOL) {
         if (val->data.symbol.name == SYM_Automatic) { *out = GB_METHOD_AUTOMATIC; return true; }
@@ -112,10 +116,46 @@ bool gb_method_parse(const Expr* val, GBMethod* out) {
     return false;
 }
 
-void gb_method_enter(GBMethod m, GBMethodToken* tok) {
+/* Method -> name, or Method -> {name?, "Certify" -> True|False}: the
+ * sub-option form other numeric heads use for their Method settings.  The
+ * result is committed only when the whole value parses. */
+bool gb_method_parse(const Expr* val, GBMethod* out, bool* certify) {
+    if (!val) return false;
+    if (!is_list(val)) {
+        if (!gb_method_parse_name(val, out)) return false;
+        *certify = true;
+        return true;
+    }
+    GBMethod m = GB_METHOD_AUTOMATIC;
+    bool cert = true;
+    size_t n = val->data.function.arg_count;
+    size_t i = 0;
+    if (n > 0 && !is_rule(val->data.function.args[0])) {
+        if (!gb_method_parse_name(val->data.function.args[0], &m)) return false;
+        i = 1;
+    }
+    for (; i < n; i++) {
+        const Expr* r = val->data.function.args[i];
+        if (!is_rule(r) || r->data.function.arg_count != 2) return false;
+        const Expr* k = r->data.function.args[0];
+        const Expr* v = r->data.function.args[1];
+        if (!(k->type == EXPR_STRING && k->data.string && strcmp(k->data.string, "Certify") == 0))
+            return false;
+        if (v->type != EXPR_SYMBOL) return false;
+        if (v->data.symbol.name == SYM_True) cert = true;
+        else if (v->data.symbol.name == SYM_False) cert = false;
+        else return false;
+    }
+    *out = m;
+    *certify = cert;
+    return true;
+}
+
+void gb_method_enter(GBMethod m, bool certify, GBMethodToken* tok) {
     tok->m = m;
     tok->f4_hits0 = gb_f4_hits();
     tok->f5_hits0 = gb_f5_hits();
+    gb_flint_unproven_enter(!certify, &tok->unproven_saved);
     if (m == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())++;
     if (m == GB_METHOD_F4 || m == GB_METHOD_F5) (*gb_flint_force_modular_counter())++;
     if (m == GB_METHOD_F5) (*gb_f5_counter())++;
@@ -123,6 +163,7 @@ void gb_method_enter(GBMethod m, GBMethodToken* tok) {
 
 bool gb_method_leave(const GBMethodToken* tok) {
     GBMethod m = tok->m;
+    gb_flint_unproven_leave(tok->unproven_saved);
     if (m == GB_METHOD_BUCHBERGER) (*gb_f4_off_counter())--;
     if (m == GB_METHOD_F4 || m == GB_METHOD_F5) (*gb_flint_force_modular_counter())--;
     if (m == GB_METHOD_F5) (*gb_f5_counter())--;
@@ -154,6 +195,8 @@ typedef struct {
                                        built at dispatch when n_main is known. */
     int     named_ds, named_rev, named_neg;  /* gb_build_order_matrix flags */
     GBMethod method;                /* Method -> ... */
+    bool    certify;                /* false: Method -> {..., "Certify" -> False},
+                                       the unproven lift over Q (gb_flint.h) */
     bool    sort_desc;              /* Sort -> True reverses the default
                                        LM-ascending output ordering */
     bool    parameter_vars_given;   /* ParameterVariables option set */
@@ -193,6 +236,7 @@ static void extract_options(const Expr* res, size_t* n_pos,
     opt->named_matrix_req = false;
     opt->named_ds = opt->named_rev = opt->named_neg = 0;
     opt->method = GB_METHOD_AUTOMATIC;
+    opt->certify = true;
     opt->sort_desc = false;
     opt->parameter_vars_given = false;
     opt->parameter_vars = NULL;
@@ -298,9 +342,13 @@ static void extract_options(const Expr* res, size_t* n_pos,
                 opt->domain = GB_DOM_RATIONALS;
             }
         } else if (key->data.symbol.name == SYM_Method) {
-            if (!gb_method_parse(val, &opt->method)) {
+            if (!gb_method_parse(val, &opt->method, &opt->certify)) {
+                /* a bad value never weakens the guarantee: certified */
+                opt->method = GB_METHOD_AUTOMATIC;
+                opt->certify = true;
                 warn_once("nimpl", "only Method -> Automatic, \"F4\", \"F5\", "
-                                   "\"Buchberger\" or \"GroebnerWalk\" is "
+                                   "\"Buchberger\" or \"GroebnerWalk\", or "
+                                   "{method, \"Certify\" -> True | False}, is "
                                    "implemented; falling back to Automatic");
             }
         } else if (key->data.symbol.name == SYM_Modulus) {
@@ -1464,7 +1512,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * produced no basis at all (an order, domain or form it does not cover).
      * Both are nesting counters the TimeConstrained unwind restores. */
     GBMethodToken mtok;
-    gb_method_enter(opt.method, &mtok);
+    gb_method_enter(opt.method, opt.certify, &mtok);
     bool declined = false;          /* no basis for what was asked: unevaluated */
     if (opt.modulus != 0) {
         /* Gröbner basis over the prime field GF(p).  The FLINT engine (F4 /
@@ -1760,6 +1808,9 @@ void groebner_init(void) {
     tc_register_unwind_counter(gb_f4_off_counter());
     tc_register_unwind_counter(gb_flint_force_modular_counter());
     tc_register_unwind_counter(gb_f5_counter());
+    /* Method -> {..., "Certify" -> False}: a timeout that skips
+     * gb_method_leave must not leave the unproven request in force */
+    tc_register_unwind_counter(gb_flint_unproven_counter());
     SymbolDef* def = symtab_get_def("GroebnerBasis");
     if (def) def->attributes |= ATTR_PROTECTED;
 }
