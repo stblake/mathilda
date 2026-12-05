@@ -113,7 +113,7 @@ void ni_warn_goal(const NiOpts* o, double achieved_err, double result_mag) {
     /* a machine pass that left the double range is re-run in MPFR, which
      * gives its own verdict; an MPFR pass (any sample of a machine-precision
      * geometry probe may have set the flag) is the final one and warns */
-    if (!o->prec_mpfr && g_ni_beyond && !g_ni_escalated) return;
+    if (!o->prec_mpfr && o->cx->beyond && !o->cx->escalated) return;
     double a_dig, p_dig;
     ni_effective_goals(o, &a_dig, &p_dig);
     double tol = nc_combined_tol(a_dig, p_dig, result_mag, ni_wp_digits(o));
@@ -132,5 +132,58 @@ void ni_warn_goal_mpfr(const NiOpts* o, bool in_range,
     mth_message("NIntegrate", "accgl",
                 "requested accuracy goal not met; returning the best "
                 "approximation obtained.");
+}
+#endif
+
+/* The precision bookkeeping of a finished WorkingPrecision run (o the
+ * caller's options, o->cx the call's context).  Consumes and returns `out`. */
+Expr* ni_finish_precision(Expr* out, const NiOpts* o) {
+    const NiContext* cx = o->cx;
+    /* WorkingPrecision asked of an integrand whose values carry fewer digits:
+     * the rules stop at the noise floor of those values (they no longer spin
+     * through every level), and the shortfall is reported. */
+    if (out && o->prec_mpfr && cx->sample_bits > 0
+        && cx->sample_bits < o->target_bits && !g_arith_warnings_muted)
+        ni_warn("precw", "the precision of the integrand values (%.3g digits) is "
+                "less than the WorkingPrecision (%.3g digits).",
+                numeric_bits_to_digits(cx->sample_bits),
+                numeric_bits_to_digits(o->target_bits));
+#ifdef USE_MPFR
+    /* An endpoint cancellation the guard could not resolve (see
+     * NiContext.guard_noise_l2): the result carries only the digits that
+     * error leaves, never the WorkingPrecision it did not reach. */
+    if (out && o->prec_mpfr && isfinite(cx->guard_noise_l2))
+        out = ni_cap_precision(out, cx->guard_noise_l2, o->target_bits, false);
+    /* An exact endpoint that numericalised short of the working precision:
+     * the result carries the endpoint's relative precision at most. */
+    if (out && o->prec_mpfr && cx->endpoint_bits > 0
+        && cx->endpoint_bits < o->target_bits) {
+        Expr *cre = NULL, *cim = NULL;
+        Expr* mag = is_complex(out, &cre, &cim) ? cre : out;
+        if (mag->type == EXPR_MPFR && mpfr_number_p(mag->data.mpfr)
+            && !mpfr_zero_p(mag->data.mpfr))
+            out = ni_cap_precision(out,
+                                   de_mpfr_log2_abs(mag->data.mpfr)
+                                       - (double)cx->endpoint_bits,
+                                   o->target_bits, true);
+    }
+#endif
+    return out;
+}
+
+#ifdef USE_MPFR
+/* The result of a one-dimensional MPFR run: (re, im) times `sign` (+-1, the
+ * orientation; re and im are negated in place), rounded to the requested
+ * precision, with the goal warning when the rule did not converge (`conv`,
+ * its error estimate `abserr`).  NULL when a component is not a number. */
+Expr* ni_mpfr_result(mpfr_t re, mpfr_t im, double sign, bool conv,
+                     double abserr, const NiOpts* o) {
+    if (sign < 0) { mpfr_neg(re, re, MPFR_RNDN); mpfr_neg(im, im, MPFR_RNDN); }
+    double rmag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
+    bool in_range = isfinite(rmag) && isfinite(abserr);
+    Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
+              ? ni_mpfr_build(re, im, o->target_bits) : NULL;
+    if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
+    return out;
 }
 #endif

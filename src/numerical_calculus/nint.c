@@ -134,7 +134,7 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
             const Expr* vj = sj->data.function.args[0];
             if (vj->type != EXPR_SYMBOL) continue;
             for (size_t k = 1; k < sp->data.function.arg_count; k++)
-                if (ni_mentions_symbol(sp->data.function.args[k], vj->data.symbol.name))
+                if (ni_mentions(sp->data.function.args[k], vj->data.symbol.name))
                     region_dependent = true;
         }
     }
@@ -232,11 +232,11 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         Expr* amax = ni_num_endpoint(spec0->data.function.args[2]);
         double a, b;
         bool real_finite = ni_to_double_real(amin, &a) && ni_to_double_real(amax, &b);
-        double pts[64]; int npts = 0;
+        double pts[NI_MAX_EXCLUSIONS]; int npts = 0;
         /* An integrand with no numeric value at interior points has no
          * integral to approximate: unevaluated with NIntegrate::inumr (the
          * machine cascade's last rules used to sum nothing and report 0.). */
-        if (real_finite && a != b && !ni_check_numeric(eff_body, var, a, b)) {
+        if (real_finite && a != b && !ni_check_numeric(eff_body, var, a, b, o.cx)) {
             expr_free(amin);
             expr_free(amax);
             expr_free(inner);
@@ -340,7 +340,7 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         }
         if (real_finite && (o.method == NI_PV || o.exclusions)) {
             double lo = a < b ? a : b, hi = a < b ? b : a;
-            ni_extract_points(o.exclusions, var, lo, hi, pts, &npts, 64);
+            ni_extract_points(o.exclusions, var, lo, hi, pts, &npts, NI_MAX_EXCLUSIONS);
             qsort(pts, npts, sizeof(double), ni_dbl_cmp);
         }
         if (real_finite && o.method == NI_PV) {
@@ -350,7 +350,7 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         } else if (real_finite && npts > 0) {
             /* Split the real interval at the excluded points (singularities are
              * then handled at the panel endpoints by the tanh-sinh rule). */
-            double _Complex nodes[66];
+            double _Complex nodes[NI_MAX_EXCLUSIONS + 2];
             int nn = 0;
             nodes[nn++] = a;
             for (int i = 0; i < npts; i++) nodes[nn++] = pts[i];
@@ -384,15 +384,15 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         if (ok && all_real && o.method == NI_PV && nnodes >= 3) {
             double a = creal(nodes[0]), b = creal(nodes[nnodes - 1]);
             double lo = a < b ? a : b, hi = a < b ? b : a;
-            double ppts[64 + 64];
+            double ppts[2 * NI_MAX_EXCLUSIONS];
             int np = 0;
-            for (size_t i = 1; i + 1 < nnodes && np < 64; i++) {
+            for (size_t i = 1; i + 1 < nnodes && np < NI_MAX_EXCLUSIONS; i++) {
                 double s = creal(nodes[i]);
                 if (s > lo && s < hi) ppts[np++] = s;
             }
             if (o.exclusions) {
                 int ne = 0;
-                ni_extract_points(o.exclusions, var, lo, hi, ppts + np, &ne, 64);
+                ni_extract_points(o.exclusions, var, lo, hi, ppts + np, &ne, NI_MAX_EXCLUSIONS);
                 np += ne;
             }
             qsort(ppts, (size_t)np, sizeof(double), ni_dbl_cmp);
@@ -469,14 +469,14 @@ static Expr* nintegrate_core(Expr* res) {
      * differs, the call is re-dispatched with it. The second entry finds it
      * unchanged, so this does not recurse. */
     {
-        Expr* vars[16]; size_t nv = 0;
-        for (size_t i = 1; i < pos_end && nv < 16; i++) {
+        Expr* vars[NI_MAX_VARS]; size_t nv = 0;
+        for (size_t i = 1; i < pos_end && nv < NI_MAX_VARS; i++) {
             Expr* sp = res->data.function.args[i];
             if (sp->type == EXPR_FUNCTION && sp->data.function.arg_count >= 1 &&
                 sp->data.function.args[0]->type == EXPR_SYMBOL)
                 vars[nv++] = expr_copy(sp->data.function.args[0]);
             else if (region_spec)
-                for (size_t k = 0; k < sp->data.function.args[0]->data.function.arg_count && nv < 16; k++)
+                for (size_t k = 0; k < sp->data.function.args[0]->data.function.arg_count && nv < NI_MAX_VARS; k++)
                     if (sp->data.function.args[0]->data.function.args[k]->type == EXPR_SYMBOL)
                         vars[nv++] = expr_copy(sp->data.function.args[0]->data.function.args[k]);
         }
@@ -521,21 +521,12 @@ static Expr* nintegrate_core(Expr* res) {
         if (eb) expr_free(eb);
     }
 
+    /* This call's context: its own escalation verdict and precision records
+     * (see NiContext), never shared with an inner NIntegrate. */
+    NiContext cx;
+    ni_context_init(&cx);
     NiOpts o;
-    o.method = NI_AUTO;
-    o.method_name = NULL;
-    o.prec_mpfr = false; o.bits = 0; o.target_bits = 0;
-    /* Default AccuracyGoal -> MachinePrecision (a ~15.95-digit absolute-error
-     * floor); PrecisionGoal stays Automatic (-> WorkingPrecision/2).  The floor
-     * only relaxes the combined tolerance 10^-a + |x| 10^-p, since a finite a
-     * adds a positive term where the old Automatic contributed none. */
-    o.acc_goal = NUMERIC_MACHINE_PRECISION_DIGITS; o.prec_goal = -1.0;
-    o.acc_goal_user = false;
-    o.max_recursion = -1; o.min_recursion = 0; o.max_points = -1;
-    o.exclusions = NULL;
-    o.rule_type = 0; o.romberg = true; o.nc_points = 3;
-    o.spec_nodes = NULL; o.spec_nnodes = 0;
-    o.pre_body = NULL; o.exact_body = NULL;
+    ni_opts_init(&o, &cx);
     for (size_t i = pos_end; i < argc; i++)
         if (!ni_apply_option(res->data.function.args[i], &o)) return NULL;
 
@@ -544,7 +535,7 @@ static Expr* nintegrate_core(Expr* res) {
      * to cancellation at off-node sample points, as in NSum). */
     if (o.prec_mpfr && o.bits > 0) {
         o.target_bits = o.bits;
-        o.bits = o.target_bits + 64;
+        o.bits = o.target_bits + NI_MPFR_GUARD_BITS;
     }
 
     /* An explicitly requested but not-yet-implemented Method must not be
@@ -556,69 +547,26 @@ static Expr* nintegrate_core(Expr* res) {
     }
 
     /* Machine pass; when a sample left the double range, the pass is replaced
-     * by an MPFR pass at machine-equivalent precision (see g_ni_beyond). */
-    bool saved_beyond = g_ni_beyond, saved_escalated = g_ni_escalated;
-    long saved_sbits = g_ni_sample_bits;
-    long saved_ebits = g_ni_endpoint_bits;
-    double saved_gnoise = g_ni_guard_noise_l2;
-    g_ni_endpoint_bits = 0;
-    g_ni_beyond = false;
-    g_ni_escalated = false;
-    g_ni_sample_bits = 0;
-    g_ni_guard_noise_l2 = -INFINITY;
+     * by an MPFR pass at machine-equivalent precision (see NiContext.beyond). */
     Expr* out = ni_integrate(res, argc, pos_end, &o);
 #ifdef USE_MPFR
-    if (!o.prec_mpfr && g_ni_beyond) {
+    if (!o.prec_mpfr && cx.beyond) {
         NiOpts m = o;
         m.prec_mpfr = true;
         m.target_bits = numeric_digits_to_bits(NUMERIC_MACHINE_PRECISION_DIGITS);
-        m.bits = m.target_bits + 64;
+        m.bits = m.target_bits + NI_MPFR_GUARD_BITS;
         /* PrecisionGoal 12 unless given: the result carries 53 bits, and the
          * nested rules make the last few digits nearly free */
-        if (!(m.prec_goal > 0.0)) m.prec_goal = 12.0;
-        g_ni_beyond = false;
-        g_ni_escalated = true;
+        if (!(m.prec_goal > 0.0)) m.prec_goal = NI_ESCALATED_PREC_GOAL;
+        cx.beyond = false;
+        cx.escalated = true;
         Expr* mo = ni_integrate(res, argc, pos_end, &m);
         /* the machine pass dropped its out-of-range samples: never keep it */
         expr_free(out);
         out = mo;
     }
 #endif
-    /* WorkingPrecision asked of an integrand whose values carry fewer digits:
-     * the rules stop at the noise floor of those values (they no longer spin
-     * through every level), and the shortfall is reported. */
-    if (out && o.prec_mpfr && g_ni_sample_bits > 0
-        && g_ni_sample_bits < o.target_bits && !g_arith_warnings_muted)
-        ni_warn("precw", "the precision of the integrand values (%.3g digits) is "
-                "less than the WorkingPrecision (%.3g digits).",
-                numeric_bits_to_digits(g_ni_sample_bits),
-                numeric_bits_to_digits(o.target_bits));
-#ifdef USE_MPFR
-    /* An endpoint cancellation the guard could not resolve (see
-     * g_ni_guard_noise_l2): the result carries only the digits that error
-     * leaves, never the WorkingPrecision it did not reach. */
-    if (out && o.prec_mpfr && isfinite(g_ni_guard_noise_l2))
-        out = ni_cap_precision(out, g_ni_guard_noise_l2, o.target_bits, false);
-    /* An exact endpoint that numericalised short of the working precision:
-     * the result carries the endpoint's relative precision at most. */
-    if (out && o.prec_mpfr && g_ni_endpoint_bits > 0
-        && g_ni_endpoint_bits < o.target_bits) {
-        Expr *cre = NULL, *cim = NULL;
-        Expr* mag = is_complex(out, &cre, &cim) ? cre : out;
-        if (mag->type == EXPR_MPFR && mpfr_number_p(mag->data.mpfr)
-            && !mpfr_zero_p(mag->data.mpfr))
-            out = ni_cap_precision(out,
-                                   de_mpfr_log2_abs(mag->data.mpfr)
-                                       - (double)g_ni_endpoint_bits,
-                                   o.target_bits, true);
-    }
-#endif
-    g_ni_beyond = saved_beyond;
-    g_ni_escalated = saved_escalated;
-    g_ni_sample_bits = saved_sbits;
-    g_ni_endpoint_bits = saved_ebits;
-    g_ni_guard_noise_l2 = saved_gnoise;
-    return out;
+    return ni_finish_precision(out, &o);
 }
 
 

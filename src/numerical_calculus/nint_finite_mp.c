@@ -5,6 +5,10 @@
  */
 
 #include "nint_internal.h"
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 #ifdef USE_MPFR
 /* The working-precision value of the real endpoint whose double is d: the
@@ -57,8 +61,8 @@ void ni_endpoint_mpfr(const NiOpts* o, double d, mpfr_t out) {
                     && mpfr_min_prec(re) <= 53)
                     nb = 53;
                 if (nb > 0 && nb < o->target_bits
-                    && (g_ni_endpoint_bits == 0 || nb < g_ni_endpoint_bits))
-                    g_ni_endpoint_bits = nb;
+                    && (o->cx->endpoint_bits == 0 || nb < o->cx->endpoint_bits))
+                    o->cx->endpoint_bits = nb;
             }
         }
         expr_free(num);
@@ -473,8 +477,11 @@ static int ni_ose_mpfr_sign(void* vp, double d, int* sr, int* si) {
     return 1;
 }
 
+/* *gaveup: the verdict-less give-up of the probe that decided (the machine
+ * probe when it found nothing, else the MPFR one); see ni_osc_endpoint_machine. */
 static bool ni_mpfr_osc_endpoint(NiCtx* ctx, mpfr_srcptr end, mpfr_srcptr span,
-                                 int side, long bits) {
+                                 int side, long bits, bool* gaveup) {
+    *gaveup = false;
     /* the deep shell must stay representable next to a non-zero endpoint */
     if (!mpfr_zero_p(end)
         && (long)mpfr_get_exp(end) - (long)mpfr_get_exp(span) > bits - 48)
@@ -486,14 +493,14 @@ static bool ni_mpfr_osc_endpoint(NiCtx* ctx, mpfr_srcptr end, mpfr_srcptr span,
     NiCtx gm; Expr* twin;
     ni_geom_ctx(&gm, ctx, &twin);
     double ed = mpfr_get_d(end, MPFR_RNDN), sd = mpfr_get_d(span, MPFR_RNDN);
-    bool mhit = side > 0 ? ni_osc_endpoint_machine(&gm, ed, ed + sd, +1)
-                         : ni_osc_endpoint_machine(&gm, ed - sd, ed, -1);
+    bool mhit = side > 0 ? ni_osc_endpoint_machine(&gm, ed, ed + sd, +1, gaveup)
+                         : ni_osc_endpoint_machine(&gm, ed - sd, ed, -1, gaveup);
     ni_geom_done(&gm, twin);
     if (!mhit) return false;
     NiOseMpfrProbe q;
     q.c = ctx; q.end = end; q.span = span; q.side = side;
     mpfr_inits2(bits, q.x, q.vr, q.vi, (mpfr_ptr)0);
-    bool hit = ni_osc_endpoint_probe(ni_ose_mpfr_sign, &q);
+    bool hit = ni_osc_endpoint_probe(ni_ose_mpfr_sign, &q, gaveup);
     mpfr_clears(q.x, q.vr, q.vi, (mpfr_ptr)0);
     return hit;
 }
@@ -724,12 +731,9 @@ static int ni_mpfr_oscsing(NiCtx* ctx, mpfr_srcptr am, mpfr_srcptr bm,
     mpfr_t span, half;
     mpfr_inits2(bits, span, half, (mpfr_ptr)0);
     mpfr_sub(span, bm, am, MPFR_RNDN);
-    s_ni_ose_gaveup = false;
-    bool lo = ni_mpfr_osc_endpoint(ctx, am, span, +1, bits);
-    bool glo = s_ni_ose_gaveup;
-    s_ni_ose_gaveup = false;
-    bool hi = ni_mpfr_osc_endpoint(ctx, bm, span, -1, bits);
-    bool ghi = s_ni_ose_gaveup;
+    bool glo, ghi;
+    bool lo = ni_mpfr_osc_endpoint(ctx, am, span, +1, bits, &glo);
+    bool hi = ni_mpfr_osc_endpoint(ctx, bm, span, -1, bits, &ghi);
     int out = -1;
     /* the machine probe gave up at an end (its samples left the double
      * range): the phase-coordinate rule, when the phase is unbounded there */
@@ -903,10 +907,7 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
     }
     if (o->method == NI_TRAP || o->method == NI_RIEMANN
         || o->method == NI_NEWTONCOTES) {
-        NcrRuleKind kind = (o->method == NI_TRAP) ? NCR_TRAPEZOIDAL
-            : (o->method == NI_NEWTONCOTES) ? NCR_NEWTONCOTES
-            : (o->rule_type == 1) ? NCR_RIEMANN_RIGHT
-            : (o->rule_type == 2) ? NCR_RIEMANN_MIDPOINT : NCR_RIEMANN_LEFT;
+        NcrRuleKind kind = ni_ncr_kind(o);
         int max_levels; long max_eval;
         ni_ncr_budget(o, &max_levels, &max_eval);
         conv = ncr_integrate_mpfr(ni_sample_mpfr, ctx, am, bm, kind,

@@ -5,6 +5,10 @@
  */
 
 #include "nint_internal.h"
+#include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 static void ni_consider(NiAtt* best, NiAtt a) {
     if (!a.have) return;
@@ -103,7 +107,7 @@ static NiAtt ni_try_levin_collocation(NiCtx* ctx, double a, double b,
 
     LevinResult r = levin_collocation_machine(
         a, b, ni_sample_machine, &camp, ni_sample_machine, &cgp,
-        ni_sample_machine, &cg, kind, reltol, 64);
+        ni_sample_machine, &cg, kind, reltol, NI_LEVIN_MAX_ORDER);
 
     expr_free(g); expr_free(amp); expr_free(gp);
     NiAtt out;
@@ -176,10 +180,12 @@ bool ni_try_levin_collocation_mpfr(NiCtx* ctx, double a, double b,
 void ni_ncr_budget(const NiOpts* o, int* max_levels, long* max_eval) {
     int r = o->max_recursion;
     if (o->method == NI_RIEMANN) {
-        *max_levels = (r < 0) ? 22 : (r > 28 ? 29 : (r < 5 ? 6 : r + 1));
-        *max_eval   = (o->max_points > 0) ? o->max_points : 4000000;
+        *max_levels = (r < 0) ? NI_NCR_RIEMANN_LEVELS_AUTO
+                    : (r >= NI_NCR_MAX_LEVELS ? NI_NCR_MAX_LEVELS : (r < 5 ? 6 : r + 1));
+        *max_eval   = (o->max_points > 0) ? o->max_points : NI_NCR_RIEMANN_MAX_EVAL;
     } else {
-        *max_levels = (r < 0) ? 18 : (r > 28 ? 29 : (r < 3 ? 4 : r + 1));
+        *max_levels = (r < 0) ? NI_NCR_LEVELS_AUTO
+                    : (r >= NI_NCR_MAX_LEVELS ? NI_NCR_MAX_LEVELS : (r < 3 ? 4 : r + 1));
         *max_eval   = (o->max_points > 0) ? o->max_points : 0;
     }
 }
@@ -188,12 +194,7 @@ void ni_ncr_budget(const NiOpts* o, int* max_levels, long* max_eval) {
  * NewtonCotesRule) over a finite interval. */
 static NiAtt ni_try_ncr(NiCtx* ctx, double a, double b, const NiOpts* o,
                         double reltol, double abstol) {
-    NcrRuleKind kind;
-    if      (o->method == NI_TRAP)        kind = NCR_TRAPEZOIDAL;
-    else if (o->method == NI_NEWTONCOTES) kind = NCR_NEWTONCOTES;
-    else kind = (o->rule_type == 1) ? NCR_RIEMANN_RIGHT
-              : (o->rule_type == 2) ? NCR_RIEMANN_MIDPOINT
-                                    : NCR_RIEMANN_LEFT;
+    NcrRuleKind kind = ni_ncr_kind(o);
     int max_levels; long max_eval;
     ni_ncr_budget(o, &max_levels, &max_eval);
     double _Complex v; double err;
@@ -259,18 +260,14 @@ static NiAtt ni_try_ncr(NiCtx* ctx, double a, double b, const NiOpts* o,
 #define NI_OSE_COST_MIN   2e-3
 #define NI_OSE_COST_LAG   8
 
-/* Set by ni_osc_scan when the probe gave up (a sample left the double range,
- * or the cost trend tripped) rather than reaching a verdict: the endpoint may
- * then still oscillate, beyond what can be sampled there (ni_try_phase_coord).
- * Read by the caller right after ni_osc_endpoint_machine. */
-bool s_ni_ose_gaveup = false;
-
 /* One log-uniform scan of npts distances over [10^lo, 10^hi] (outer edge
  * first), stopping once `need` sign changes are seen (return 1) or can no
- * longer be reached (0); -1 when the probe gave up or the cost trend tripped.
- * *best receives the larger of the Re / Im sign-change counts. */
+ * longer be reached (0); -1 when the probe gave up or the cost trend tripped
+ * (then *gaveup is set).  *best receives the larger of the Re / Im
+ * sign-change counts. */
 static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
-                       int npts, int need, int* best, double* growth) {
+                       int npts, int need, int* best, double* growth,
+                       bool* gaveup) {
     int scr = 0, sci = 0, pr = 0, pi = 0;
     double cost[NI_OSE_POINTS * NI_OSE_REFINE];
     double c0 = 0.0;
@@ -287,8 +284,8 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
         cost[i] = dt;
         if (i == 0) c0 = dt;
         if (i >= lag && dt > NI_OSE_COST_MIN
-            && dt > NI_OSE_COST_RATIO * cost[i - lag]) { s_ni_ose_gaveup = true; return -1; }
-        if (st < 0) { s_ni_ose_gaveup = true; return -1; }   /* the probe gave up */
+            && dt > NI_OSE_COST_RATIO * cost[i - lag]) { *gaveup = true; return -1; }
+        if (st < 0) { *gaveup = true; return -1; }   /* the probe gave up */
         if (st == 0) continue;
         if (sr != 0) { if (pr != 0 && sr != pr) scr++; pr = sr; }
         if (si != 0) { if (pi != 0 && si != pi) sci++; pi = si; }
@@ -303,26 +300,29 @@ static int ni_osc_scan(NiOseSign probe, void* pc, double lo, double hi,
 }
 
 static bool ni_osc_shell(NiOseSign probe, void* pc, double lo, double hi,
-                         double* growth) {
+                         double* growth, bool* gaveup) {
     *growth = 1.0;
     int best = 0;
     /* the coarse scan, run to its end only while it can still be ambiguous */
     int st = ni_osc_scan(probe, pc, lo, hi, NI_OSE_POINTS, NI_OSE_MIN_SC,
-                         &best, growth);
+                         &best, growth, gaveup);
     if (st != 0) return st > 0;
     if (best < NI_OSE_AMBIG) return false;
     int fine = NI_OSE_POINTS * NI_OSE_REFINE;
-    return ni_osc_scan(probe, pc, lo, hi, fine, (fine - 1) / 4, &best, growth) > 0;
+    return ni_osc_scan(probe, pc, lo, hi, fine, (fine - 1) / 4, &best, growth,
+                       gaveup) > 0;
 }
 
-bool ni_osc_endpoint_probe(NiOseSign probe, void* pc) {
+bool ni_osc_endpoint_probe(NiOseSign probe, void* pc, bool* gaveup) {
     /* the deep shell is 10^5 times nearer: not entered when the samples of
      * the shallow one already grew dearer toward the endpoint */
     double g1, g2;
-    s_ni_ose_gaveup = false;
-    if (!ni_osc_shell(probe, pc, -6.0, -4.0, &g1)) return false;
-    if (g1 > NI_OSE_COST_RATIO) return false;
-    return ni_osc_shell(probe, pc, -11.0, -9.0, &g2);
+    bool gu = false;
+    bool hit = ni_osc_shell(probe, pc, -6.0, -4.0, &g1, &gu)
+            && !(g1 > NI_OSE_COST_RATIO)
+            && ni_osc_shell(probe, pc, -11.0, -9.0, &g2, &gu);
+    if (gaveup) *gaveup = gu;
+    return hit;
 }
 
 typedef struct { NiCtx* c; double a, b; int side; } NiOseMachProbe;
@@ -337,13 +337,14 @@ static int ni_ose_machine_sign(void* vp, double d, int* sr, int* si) {
     double span = q->b - q->a;
     double x = (q->side > 0) ? q->a + span * d : q->b - span * d;
     if (x == q->a || x == q->b) return 0;
-    bool saved = g_ni_beyond;
-    if (saved && !g_ni_escalated) return -1;   /* the pass is already void */
-    g_ni_beyond = false;
+    NiContext* cx = q->c->cx;
+    bool saved = cx->beyond;
+    if (saved && !cx->escalated) return -1;   /* the pass is already void */
+    cx->beyond = false;
     double _Complex v;
     int st = ni_probe_machine(q->c, x, &v);
-    bool beyond = g_ni_beyond;
-    g_ni_beyond = saved || beyond;
+    bool beyond = cx->beyond;
+    cx->beyond = saved || beyond;
     if (beyond || st < 0) return -1;
     if (st == 0) return 0;
     *sr = (creal(v) > 0) - (creal(v) < 0);
@@ -351,10 +352,13 @@ static int ni_ose_machine_sign(void* vp, double d, int* sr, int* si) {
     return 1;
 }
 
-/* The machine-precision test of one endpoint (side +1: a, -1: b). */
-bool ni_osc_endpoint_machine(NiCtx* c, double a, double b, int side) {
+/* The machine-precision test of one endpoint (side +1: a, -1: b).  *gaveup
+ * (may be NULL) is set when the probe gave up (a sample left the double range,
+ * or the cost trend tripped) rather than reaching a verdict: the endpoint may
+ * then still oscillate, beyond what can be sampled there (ni_try_phase_coord). */
+bool ni_osc_endpoint_machine(NiCtx* c, double a, double b, int side, bool* gaveup) {
     NiOseMachProbe q = { c, a, b, side };
-    return ni_osc_endpoint_probe(ni_ose_machine_sign, &q);
+    return ni_osc_endpoint_probe(ni_ose_machine_sign, &q, gaveup);
 }
 
 static bool ni_endpoint_singular(NiCtx* c, double a, double b, int side) {
@@ -402,7 +406,7 @@ static NiAtt ni_endpoint_piece(NiCtx* ctx, NiMapMode mode, double end, double sp
         double ort = fmax(reltol * 1e-3, 1e-13);
         if (ort > reltol) ort = reltol;
         if (osc_integrate_machine(ni_sample_machine, ctx, 0.0, 0.0, true,
-                                  ort, 600, &ov, &oerr)) {
+                                  ort, NI_OSC_HALFLINE_LOBES, &ov, &oerr)) {
             v = ov; err = oerr; conv = true;
         } else if (isfinite(oerr) && isfinite(creal(ov)) && isfinite(cimag(ov))) {
             v = ov; err = oerr;     /* the extrapolation, unconverged */
@@ -434,8 +438,8 @@ static NiAtt ni_try_endpoint_sing(NiCtx* ctx, double a, double b,
      * and each half mapped at its own end.  With an explicit method (`force`)
      * and no endpoint detected singular, fall back to trying both mirrors. */
     /* osc_lo / osc_hi: the caller's oscillation verdict (1/0), or -1 */
-    bool olo = osc_lo >= 0 ? osc_lo > 0 : ni_osc_endpoint_machine(ctx, a, b, +1);
-    bool ohi = osc_hi >= 0 ? osc_hi > 0 : ni_osc_endpoint_machine(ctx, a, b, -1);
+    bool olo = osc_lo >= 0 ? osc_lo > 0 : ni_osc_endpoint_machine(ctx, a, b, +1, NULL);
+    bool ohi = osc_hi >= 0 ? osc_hi > 0 : ni_osc_endpoint_machine(ctx, a, b, -1, NULL);
     bool lo = olo || ni_endpoint_singular(ctx, a, b, +1);
     bool hi = ohi || ni_endpoint_singular(ctx, a, b, -1);
     if (lo && hi) {
@@ -485,12 +489,13 @@ static NiAtt ni_try_endpoint_sing(NiCtx* ctx, double a, double b,
 static bool ni_pm_v(NiPhaseMap* pm, double d, double* v, bool* over) {
     *over = false;
     double x = pm->end + pm->side * d;
-    bool saved = g_ni_beyond;
-    g_ni_beyond = false;
+    NiContext* cx = pm->cg.cx;
+    bool saved = cx->beyond;
+    cx->beyond = false;
     double _Complex z;
     bool ok = ni_sample_machine(&pm->cg, x, &z);
-    bool beyond = g_ni_beyond;
-    g_ni_beyond = saved;
+    bool beyond = cx->beyond;
+    cx->beyond = saved;
     if (!ok) { *over = beyond; return false; }
     if (fabs(cimag(z)) > 1e-12 * (1.0 + fabs(creal(z)))) return false;
     *v = pm->s * creal(z);
@@ -500,11 +505,12 @@ static bool ni_pm_v(NiPhaseMap* pm, double d, double* v, bool* over) {
 /* dv/dd at distance d (finite real), else false (*over as in ni_pm_v). */
 static bool ni_pm_dv2(NiPhaseMap* pm, double d, double* dv, bool* over) {
     double _Complex z;
-    bool saved = g_ni_beyond;
-    g_ni_beyond = false;
+    NiContext* cx = pm->cgp.cx;
+    bool saved = cx->beyond;
+    cx->beyond = false;
     bool ok = ni_sample_machine(&pm->cgp, pm->end + pm->side * d, &z);
-    *over = g_ni_beyond;
-    g_ni_beyond = saved;
+    *over = cx->beyond;
+    cx->beyond = saved;
     if (!ok) return false;
     if (fabs(cimag(z)) > 1e-12 * (1.0 + fabs(creal(z)))) return false;
     *dv = pm->s * pm->side * creal(z);
@@ -686,17 +692,17 @@ static NiAtt ni_try_phase_coord(NiCtx* ctx, double a, double b, const NiOpts* o,
             double _Complex oc, os; double ec, es;
             pm.kind = LEVIN_KERNEL_COS;
             bool cc = osc_integrate_machine(ni_pm_sample, &pm, v0, 0.0, true,
-                                            ort, 2000, &oc, &ec);
+                                            ort, NI_PHASE_COORD_LOBES, &oc, &ec);
             pm.kind = LEVIN_KERNEL_SIN;
             pm.dlast = pm.d0;
             bool cs = osc_integrate_machine(ni_pm_sample, &pm, v0, 0.0, true,
-                                            ort, 2000, &os, &es);
+                                            ort, NI_PHASE_COORD_LOBES, &os, &es);
             conv = cc && cs;
             ov = oc + I * os;
             oerr = ec + es;
         } else {
             conv = osc_integrate_machine(ni_pm_sample, &pm, v0, 0.0, true,
-                                         ort, 2000, &ov, &oerr);
+                                         ort, NI_PHASE_COORD_LOBES, &ov, &oerr);
         }
         if (isfinite(creal(ov)) && isfinite(cimag(ov)) && isfinite(oerr)) {
             double x0 = pm.end + side * pm.d0;
@@ -758,23 +764,25 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
              * can take (a phase unbounded there, of closed-form derivative)
              * settles that end; the probe's out-of-range samples are then no
              * reason to discard the machine pass. */
-            bool beyond0 = g_ni_beyond;
-            int olo = ni_osc_endpoint_machine(ctx, a, b, +1);
-            if (s_ni_ose_gaveup && !beyond0) {
-                bool b1 = g_ni_beyond;
-                g_ni_beyond = false;
+            NiContext* cx = ctx->cx;
+            bool gaveup = false;
+            bool beyond0 = cx->beyond;
+            int olo = ni_osc_endpoint_machine(ctx, a, b, +1, &gaveup);
+            if (gaveup && !beyond0) {
+                bool b1 = cx->beyond;
+                cx->beyond = false;
                 NiAtt pc = ni_try_phase_coord(ctx, a, b, o, +1);
-                if (pc.have && !g_ni_beyond) return pc;
-                g_ni_beyond = b1 || g_ni_beyond;
+                if (pc.have && !cx->beyond) return pc;
+                cx->beyond = b1 || cx->beyond;
             }
-            beyond0 = g_ni_beyond;
-            int ohi = ni_osc_endpoint_machine(ctx, a, b, -1);
-            if (s_ni_ose_gaveup && !beyond0) {
-                bool b1 = g_ni_beyond;
-                g_ni_beyond = false;
+            beyond0 = cx->beyond;
+            int ohi = ni_osc_endpoint_machine(ctx, a, b, -1, &gaveup);
+            if (gaveup && !beyond0) {
+                bool b1 = cx->beyond;
+                cx->beyond = false;
                 NiAtt pc = ni_try_phase_coord(ctx, a, b, o, -1);
-                if (pc.have && !g_ni_beyond) return pc;
-                g_ni_beyond = b1 || g_ni_beyond;
+                if (pc.have && !cx->beyond) return pc;
+                cx->beyond = b1 || cx->beyond;
             }
             if (olo || ohi) {
                 NiAtt os = ni_try_endpoint_sing(ctx, a, b, o, false, olo, ohi);
@@ -814,12 +822,12 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
 static bool ni_machine_power_below_range(NiCtx* c, double a, double b) {
     double span = b - a;
     /* A probe sample that leaves the double range is no verdict on the
-     * integral: the rules that sample there themselves raise g_ni_beyond, but
+     * integral: the rules that sample there themselves raise NiContext.beyond, but
      * the probe must not -- 2^-12 from 0 is already past the double range of
      * Cos[Exp[1/x]], which the phase-coordinate rule integrates at machine
      * precision without sampling there (the flag sent it to an MPFR pass that
      * took the cosine of 10^1000-sized phases, 8 s for 1 digit). */
-    bool beyond0 = g_ni_beyond;
+    bool beyond0 = c->cx->beyond;
     bool hit = false;
     for (int side = 1; side >= -1 && !hit; side -= 2) {
         double end = side > 0 ? a : b;
@@ -840,7 +848,7 @@ static bool ni_machine_power_below_range(NiCtx* c, double a, double b) {
         double q = 1.0 + p2;
         if (q > 0.0 && 1022.0 * q < 60.0) hit = true;
     }
-    g_ni_beyond = beyond0;
+    c->cx->beyond = beyond0;
     return hit;
 }
 #endif
@@ -887,7 +895,7 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
     ctx.ac_enabled = true;
 
     double sign = 1.0;
@@ -903,14 +911,9 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
         mpfr_init2(re, bits); mpfr_init2(im, bits);
         double abserr;
         bool conv = ni_mpfr_finite(&ctx, a, b, o, re, im, &abserr);
-        if (sign < 0) { mpfr_neg(re, re, MPFR_RNDN); mpfr_neg(im, im, MPFR_RNDN); }
         ni_bind_restore(&bind);
-        double rmag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
-        bool in_range = isfinite(rmag) && isfinite(abserr);
-        Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
-                  ? ni_mpfr_build(re, im, o->target_bits) : NULL;
+        Expr* out = ni_mpfr_result(re, im, sign, conv, abserr, o);
         mpfr_clears(re, im, (mpfr_ptr)0);
-        if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
         autocompiled_free(ctx.ac);        /* MPFR branch returns here, before the */
         autocompiled_free(ctx.ac_prec);   /* machine-path free at the function end */
         return out;
@@ -918,9 +921,9 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
 #endif
 
 #ifdef USE_MPFR
-    if (o->method == NI_AUTO && !g_ni_escalated
+    if (o->method == NI_AUTO && !o->cx->escalated
         && ni_machine_power_below_range(&ctx, a, b)) {
-        g_ni_beyond = true;               /* re-run on the MPFR path */
+        o->cx->beyond = true;             /* re-run on the MPFR path */
         ni_bind_restore(&bind);
         autocompiled_free(ctx.ac);
         autocompiled_free(ctx.ac_prec);

@@ -10,15 +10,16 @@
  *  Levin collocation: kernel detection + driver                       *
  * ------------------------------------------------------------------ */
 
-/* True if the symbol named `name` occurs anywhere in e. */
-static bool levin_occurs(const Expr* e, const char* name) {
+/* True when the symbol `name` (an interned name: a SYM_* pointer, or the
+ * name of a symbol node) occurs anywhere in e, head positions included.  The
+ * one symbol walker of NIntegrate (it replaced three copies). */
+bool ni_mentions(const Expr* e, const char* name) {
     if (!e) return false;
-    if (e->type == EXPR_SYMBOL) return strcmp(e->data.symbol.name, name) == 0;
-    if (e->type == EXPR_FUNCTION) {
-        if (levin_occurs(e->data.function.head, name)) return true;
-        for (size_t i = 0; i < e->data.function.arg_count; i++)
-            if (levin_occurs(e->data.function.args[i], name)) return true;
-    }
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ni_mentions(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ni_mentions(e->data.function.args[i], name)) return true;
     return false;
 }
 
@@ -47,7 +48,7 @@ static Expr* levin_phase_from_exponent(const Expr* z) {
     for (size_t i = 0; i < n; i++) {
         Expr* f = z->data.function.args[i];
         if (levin_is_sym(f, SYM_I)) continue;
-        if (levin_occurs(f, SYM_I)) {   /* I nested in another factor */
+        if (ni_mentions(f, SYM_I)) {   /* I nested in another factor */
             for (size_t k = 0; k < r; k++) expr_free(rest[k]);
             free(rest); return NULL;
         }
@@ -109,7 +110,7 @@ bool levin_detect_kernel(const Expr* body, const char* var,
     for (size_t i = 0; i < nf; i++) {
         LevinKernel kk; Expr* gg = NULL;
         if (levin_match_osc_factor(fs[i], &kk, &gg)) {
-            if (!levin_occurs(gg, var)) { expr_free(gg); continue; }  /* amplitude */
+            if (!ni_mentions(gg, var)) { expr_free(gg); continue; }  /* amplitude */
             if (osc_idx >= 0) { expr_free(gg); expr_free(g); return false; }
             osc_idx = (int)i; k = kk; g = gg;
         }
@@ -154,7 +155,7 @@ Expr* levin_phase_derivative(const Expr* g, const char* var) {
     mth_bind_pop(vtok);
     eval_clock_bump();
     if (!gp) return NULL;
-    if (levin_occurs(gp, SYM_D) || levin_occurs(gp, "Derivative")) {
+    if (ni_mentions(gp, SYM_D) || ni_mentions(gp, SYM_Derivative)) {
         expr_free(gp); return NULL;
     }
     return gp;
@@ -198,7 +199,7 @@ bool ni_fourier_detect(const Expr* body, const char* var,
 
     /* ω = d g / d var must be a nonzero real constant (linear phase). */
     Expr* gp = levin_phase_derivative(g, var);
-    if (!gp || levin_occurs(gp, var)) { expr_free(g); expr_free(gp); return false; }
+    if (!gp || ni_mentions(gp, var)) { expr_free(g); expr_free(gp); return false; }
     double w;
     bool okw = ni_to_double_real(gp, &w);
     expr_free(gp);
@@ -228,7 +229,7 @@ bool ni_fourier_detect(const Expr* body, const char* var,
 /* NI_SING_MAX_DEGREE: in nint_internal.h */
 /* Structural helpers shared by the MPFR contour rotation below and the
  * machine piecewise-linear splitting further down, so outside USE_MPFR. */
-bool ni_free_of_var(const Expr* e, const char* var) { return !levin_occurs(e, var); }
+bool ni_free_of_var(const Expr* e, const char* var) { return !ni_mentions(e, var); }
 
 /* Degree of u as a polynomial in var with numeric coefficients, read off the
  * tree (sums, products, non-negative integer powers, numbers and the numeric
@@ -289,16 +290,6 @@ int ni_numeric_poly_degree(const Expr* u, const char* var) {
 
 /* Route a single {x, xmin, xmax} integral by the kinds of its bounds. */
 #ifdef USE_MPFR
-/* True when `e` mentions the symbol `var` (head positions included). */
-static bool ni_mentions(const Expr* e, const char* var) {
-    if (!e) return false;
-    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == var;
-    if (e->type != EXPR_FUNCTION) return false;
-    if (ni_mentions(e->data.function.head, var)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (ni_mentions(e->data.function.args[i], var)) return true;
-    return false;
-}
 
 /* The integrand with every exact numeric constant that is a factor of a
  * product or a term of a sum depending on `var` replaced by its value at the
@@ -729,12 +720,12 @@ Expr* ni_try_phase_substitution(Expr* body, const char* var, Expr* amin,
     double nd = 0.0, cd = 0.0, ad = 0.0, bd = 0.0;
     bool b_inf = false;
     Expr* cE = NULL;
-    if (!nE || levin_occurs(nE, var) || !ni_to_double_real(nE, &nd) || nd == 0.0 || nd == 1.0)
+    if (!nE || ni_mentions(nE, var) || !ni_to_double_real(nE, &nd) || nd == 0.0 || nd == 1.0)
         goto done;
     cE = ni_ev1(SYM_Together, ni_ev2(SYM_Times, expr_copy(g),
                 ni_ev2(SYM_Power, expr_new_symbol(var),
                        ni_ev2(SYM_Times, expr_new_integer(-1), expr_copy(nE), var), var), var), var);
-    if (!cE || levin_occurs(cE, var)) goto done;
+    if (!cE || ni_mentions(cE, var)) goto done;
     {
         Expr* cN = numericalize(cE, numeric_machine_spec());
         bool okc = cN && ni_to_double_real(cN, &cd);
@@ -993,8 +984,8 @@ bool ni_symbolic_swell(Expr* held, Expr* evald) {
 }
 
 bool ni_held_body_numeric(Expr* body, Expr** specs, size_t nspecs) {
-    if (nspecs == 0 || nspecs > 16) return false;
-    NiBind binds[16]; size_t nb = 0;
+    if (nspecs == 0 || nspecs > NI_MAX_VARS) return false;
+    NiBind binds[NI_MAX_VARS]; size_t nb = 0;
     bool ok = true;
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();

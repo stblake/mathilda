@@ -62,35 +62,17 @@ bool ni_to_complex(Expr* e, double _Complex* out) {
  * whose numbers have MPFR's exponent range.  The result is a 53-bit Real, the
  * same representation machine arithmetic itself uses beyond the double range.
  *
- * g_ni_beyond is set by any machine sample that left the range; while
- * g_ni_escalated is false the goal diagnostics of such a pass are withheld.
- * builtin_nintegrate saves and restores both, so nested (iterated) integrals
- * keep their own verdicts. */
-bool g_ni_beyond = false;
-/* Fewest bits carried by an MPFR-pass sample value (0: none seen).  An
- * integrand that returns machine numbers inside a WorkingPrecision run cannot
- * deliver the requested digits; builtin_nintegrate reports it (precw). */
-long g_ni_sample_bits = 0;
-bool g_ni_escalated = false;
-/* Absolute error the endpoint cancellation guard could not remove (0: none).
- * A deep sample whose raised-precision re-evaluation is capped by an inexact
- * constant of the integrand (a 45-digit 1/2 in (E^x - 1 - x - x^2/2)/x^3 at
- * WorkingPrecision -> 40) keeps the noise its cancellation left; its size
- * times the node's distance to the endpoint (the order of its quadrature
- * weight) is added here, and builtin_nintegrate lowers the precision of the
- * result to what that error leaves (precw).  Saved and restored like
- * g_ni_sample_bits. */
-double g_ni_guard_noise_l2 = -INFINITY;   /* log2 of the sum */
-/* Fewest bits an EXACT range endpoint numericalised to inside a
- * WorkingPrecision pass (0: every endpoint reached the working precision).
- * Set by ni_endpoint_mpfr for an exact spec node whose numerical value at the
- * working precision came back with fewer bits (a head with only a machine
- * implementation); builtin_nintegrate then rounds the result to those bits and
- * reports it (precw), rather than labelling an integral over a machine
- * endpoint with the working precision.  An endpoint given inexact (1.1) is
- * taken as its binary value, as N takes it, and is not counted.  Saved and
- * restored like g_ni_sample_bits. */
-long g_ni_endpoint_bits = 0;
+ * NiContext.beyond is set by any machine sample that left the range; while
+ * NiContext.escalated is false the goal diagnostics of such a pass are
+ * withheld.  Each NIntegrate call has its own context (nint_internal.h), so
+ * nested (iterated) integrals keep their own verdicts. */
+void ni_context_init(NiContext* cx) {
+    cx->beyond = false;
+    cx->escalated = false;
+    cx->sample_bits = 0;
+    cx->endpoint_bits = 0;
+    cx->guard_noise_l2 = -INFINITY;
+}
 
 /* True when the numericalised sample `e` is a number outside the double range
  * (an MPFR value beyond 2^1024) or carries Overflow[] anywhere. */
@@ -157,8 +139,9 @@ void ni_bind_restore(NiBind* b) {
  *  Integrand evaluation context                                       *
  * ------------------------------------------------------------------ */
 
-void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec) {
-    c->body = body; c->bind = bind; c->spec = spec;
+void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
+                 NiContext* cx) {
+    c->body = body; c->bind = bind; c->spec = spec; c->cx = cx;
     c->x_scale = 1.0; c->x_shift = 0.0;
     c->map_mode = NI_MAP_AFFINE; c->end_a = 0.0; c->span = 0.0;
     c->ac_enabled = false; c->ac_tried = false; c->ac = NULL; c->ac_prec = NULL;
@@ -290,7 +273,7 @@ static Expr* ni_eval_at(NiCtx* c, Expr* value) {
                     : parts[i]->type == EXPR_MPFR ? (long)mpfr_get_prec(parts[i]->data.mpfr) : 0;
             if (pb && (!nb || pb < nb)) nb = pb;
         }
-        if (nb && (!g_ni_sample_bits || nb < g_ni_sample_bits)) g_ni_sample_bits = nb;
+        if (nb && (!c->cx->sample_bits || nb < c->cx->sample_bits)) c->cx->sample_bits = nb;
     }
 #endif
     Expr* num = numericalize(raw, c->spec);
@@ -325,7 +308,7 @@ static bool ni_sample_compiled(NiCtx* c, double w, double _Complex* out) {
 }
 
 /* Record a machine sample at parameter x that left the double range (see
- * g_ni_beyond).  A sample within 1e-10 of the span from an endpoint does not
+ * NiContext.beyond).  A sample within 1e-10 of the span from an endpoint does not
  * count: that is an endpoint singularity (Cos[Log[x]/x]/x reaches 1e308 only
  * for x < 1e-308), whose samples the rules drop by design and whose weight is
  * negligible; the exponential endpoint map exists for exactly that case. */
@@ -336,17 +319,17 @@ static void ni_note_beyond(const NiCtx* c, const Expr* num, double x) {
         double tol = 1e-10 * (c->ep_hi - c->ep_lo);
         if (x - c->ep_lo <= tol || c->ep_hi - x <= tol) return;
     }
-    if (ni_beyond_double(num)) g_ni_beyond = true;
+    if (ni_beyond_double(num)) c->cx->beyond = true;
 }
 
 /* Machine sample callback: f at a (possibly mapped) real abscissa x. */
 bool ni_sample_machine(void* vctx, double x, double _Complex* out) {
     NiCtx* c = (NiCtx*)vctx;
     /* Once a sample has left the double range the machine pass will be
-     * discarded (see g_ni_beyond): decline every further sample so the rule
+     * discarded (see NiContext.beyond): decline every further sample so the rule
      * cascade unwinds at once instead of running each rule to completion
      * (x^x^x spent 11000 machine samples before the MPFR pass began). */
-    if (g_ni_beyond && !g_ni_escalated && c->spec.mode == NUMERIC_MODE_MACHINE)
+    if (c->cx->beyond && !c->cx->escalated && c->spec.mode == NUMERIC_MODE_MACHINE)
         return false;
     /* Exponential-endpoint map: the Jacobian d x/d z = span·e^{-z} vanishes at
      * the singular end, taming the integrand there.  Past the underflow horizon
@@ -456,8 +439,8 @@ static bool ni_eval_mpfr_at_prec(NiCtx* c, const mpfr_t xm, long prec, mpfr_t re
     c->ac_prec = NULL;
     c->ac_enabled = false;
     if (c->gd_exact) c->body = c->gd_exact;
-    long sbits = g_ni_sample_bits;
-    g_ni_sample_bits = 0;
+    long sbits = c->cx->sample_bits;
+    c->cx->sample_bits = 0;
     /* A raised-precision re-evaluation is an internal probe: the user asked for
      * f at the working precision, not at p + 16384 bits, so what it reports is
      * sampling noise -- neither printed nor seen by Check[]. A node a tanh-sinh
@@ -471,8 +454,9 @@ static bool ni_eval_mpfr_at_prec(NiCtx* c, const mpfr_t xm, long prec, mpfr_t re
     Expr* num = ni_eval_at(c, xe);
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired0);
-    if (delivered) *delivered = g_ni_sample_bits;   /* 0: not an MPFR value */
-    if (g_ni_sample_bits == 0 || (sbits && sbits < g_ni_sample_bits)) g_ni_sample_bits = sbits;
+    if (delivered) *delivered = c->cx->sample_bits;   /* 0: not an MPFR value */
+    if (c->cx->sample_bits == 0 || (sbits && sbits < c->cx->sample_bits))
+        c->cx->sample_bits = sbits;
     c->spec = saved;
     c->ac_prec = saved_ac;
     c->ac_enabled = saved_en;
@@ -570,7 +554,7 @@ static bool ni_sample_mpfr_guarded(NiCtx* c, const mpfr_t xm, mpfr_t out_re, mpf
     /* The probe evaluations' own precision is not the integrand's: a value that
      * cancelled to a 1-bit zero at the working precision is replaced by the
      * agreed one, so none of them may lower the delivered-precision record. */
-    long sbits_saved = g_ni_sample_bits;
+    long sbits_saved = c->cx->sample_bits;
 
     long tb = p - 64 > 53 ? p - 64 : 53;              /* the target precision */
     double agree_l2 = -(double)tb - 8.0;
@@ -642,7 +626,7 @@ static bool ni_sample_mpfr_guarded(NiCtx* c, const mpfr_t xm, mpfr_t out_re, mpf
      * unevaluable endpoint node (the rules truncate that side's tail there).
      * A kept sample's noise, times 2 L its distance (a tanh-sinh node 2^-L
      * from the endpoint weighs about 0.7 L h its distance), is the error it
-     * leaves, recorded in g_ni_guard_noise_l2.  The abscissa must keep its
+     * leaves, recorded in NiContext.guard_noise_l2.  The abscissa must keep its
      * distance to the endpoint (L + 40 bits when that endpoint is not 0);
      * a node too deep for that is kept unmeasured, as before the guard. */
     if (capped) {
@@ -668,8 +652,8 @@ static bool ni_sample_mpfr_guarded(NiCtx* c, const mpfr_t xm, mpfr_t out_re, mpf
                     ok = false;
                 } else if (isfinite(n_l2) && n_l2 - 12.0 > v_l2 - (double)db + 16.0) {
                     double e_l2 = n_l2 - 12.0 + log2(L) + 1.0 + ls - L;
-                    double g = g_ni_guard_noise_l2;
-                    g_ni_guard_noise_l2 = !isfinite(g) ? e_l2
+                    double g = c->cx->guard_noise_l2;
+                    c->cx->guard_noise_l2 = !isfinite(g) ? e_l2
                         : (g > e_l2 ? g + log2(1.0 + exp2(e_l2 - g))
                                     : e_l2 + log2(1.0 + exp2(g - e_l2)));
                 }
@@ -709,7 +693,7 @@ static bool ni_sample_mpfr_guarded(NiCtx* c, const mpfr_t xm, mpfr_t out_re, mpf
         mpfr_set(out_im, ci, MPFR_RNDN);
     }
     mpfr_clears(pr, pi, cr, ci, v0r, v0i, (mpfr_ptr)0);
-    g_ni_sample_bits = sbits_saved;
+    c->cx->sample_bits = sbits_saved;
     return ok;
 }
 
@@ -773,11 +757,12 @@ int ni_probe_machine(NiCtx* c, double x, double _Complex* v) {
 
 /* False, with NIntegrate::inumr, when the integrand has no numeric value at
  * two interior points of [a, b] (an unknown function, a broken interpolant). */
-bool ni_check_numeric(Expr* body, const char* var, double a, double b) {
+bool ni_check_numeric(Expr* body, const char* var, double a, double b,
+                      NiContext* cx) {
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), cx);
     const double fr[2] = { 0.3819660112501051, 0.6180339887498949 };
     bool numeric = false;
     for (int i = 0; i < 2 && !numeric; i++) {

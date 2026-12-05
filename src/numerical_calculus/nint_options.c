@@ -300,7 +300,7 @@ void ni_machine_tols(const NiOpts* o, double* reltol, double* abstol) {
     double pg = o->prec_goal;
     if (pg < 0.0) pg = 0.5 * NUMERIC_MACHINE_PRECISION_DIGITS;   /* ~8 digits */
     *reltol = pow(10.0, -pg);
-    if (*reltol < 1e-14) *reltol = 1e-14;
+    if (*reltol < NI_MACHINE_MIN_RELTOL) *reltol = NI_MACHINE_MIN_RELTOL;
     *abstol = (o->acc_goal > 0.0) ? pow(10.0, -o->acc_goal) : 0.0;
 }
 
@@ -345,9 +345,9 @@ void ni_effective_goals(const NiOpts* o, double* acc_digits,
 /* Map MaxRecursion to a tanh-sinh / sinh-sinh level count. */
 int ni_de_levels(const NiOpts* o) {
     int r = o->max_recursion;
-    if (r < 0) return 13;
-    if (r < 6) return 6;
-    if (r > 24) return 24;
+    if (r < 0) return NI_DE_LEVELS_AUTO;
+    if (r < NI_DE_LEVELS_MIN) return NI_DE_LEVELS_MIN;
+    if (r > NI_DE_LEVELS_MAX) return NI_DE_LEVELS_MAX;
     return r;
 }
 
@@ -366,7 +366,7 @@ double ni_mpfr_reltol(const NiOpts* o) {
 
 int ni_mpfr_levels(const NiOpts* o) {
     int L = ni_de_levels(o);
-    return L < 16 ? 16 : L;
+    return L < NI_MPFR_MIN_LEVELS ? NI_MPFR_MIN_LEVELS : L;
 }
 #endif
 
@@ -374,15 +374,44 @@ int ni_mpfr_levels(const NiOpts* o) {
 void ni_gk_budget(const NiOpts* o, int* max_subdiv, long* max_eval) {
     int r = o->max_recursion;
     if (r < 0) {
-        *max_subdiv = 800;                 /* Automatic */
+        *max_subdiv = NI_GK_AUTO_SUBDIV;   /* Automatic */
     } else if (r == 0) {
         *max_subdiv = 0;                   /* no subdivision */
     } else {
-        int cap = r < 22 ? (1 << r) : (1 << 22);
-        if (cap > 4000000) cap = 4000000;
+        int cap = r < NI_GK_MAX_RECURSION ? (1 << r) : (1 << NI_GK_MAX_RECURSION);
+        if (cap > NI_GK_MAX_SUBDIV) cap = NI_GK_MAX_SUBDIV;
         *max_subdiv = cap;
     }
     if (o->min_recursion > 0 && *max_subdiv < o->min_recursion)
         *max_subdiv = o->min_recursion;
     *max_eval = (o->max_points > 0) ? o->max_points : 0;
+}
+
+/* The option defaults of one call, bound to its context `cx`. */
+void ni_opts_init(NiOpts* o, NiContext* cx) {
+    o->method = NI_AUTO;
+    o->method_name = NULL;
+    o->prec_mpfr = false; o->bits = 0; o->target_bits = 0;
+    /* Default AccuracyGoal -> MachinePrecision (a ~15.95-digit absolute-error
+     * floor); PrecisionGoal stays Automatic (-> WorkingPrecision/2).  The floor
+     * only relaxes the combined tolerance 10^-a + |x| 10^-p, since a finite a
+     * adds a positive term where the old Automatic contributed none. */
+    o->acc_goal = NUMERIC_MACHINE_PRECISION_DIGITS; o->prec_goal = -1.0;
+    o->acc_goal_user = false;
+    o->max_recursion = -1; o->min_recursion = 0; o->max_points = -1;
+    o->exclusions = NULL;
+    o->rule_type = 0; o->romberg = true; o->nc_points = 3;
+    o->spec_nodes = NULL; o->spec_nnodes = 0;
+    o->pre_body = NULL; o->exact_body = NULL;
+    o->cx = cx;
+}
+
+/* The equally-spaced rule a fixed-rule Method names (TrapezoidalRule,
+ * NewtonCotesRule, RiemannRule with its "Type"). */
+NcrRuleKind ni_ncr_kind(const NiOpts* o) {
+    if (o->method == NI_TRAP)        return NCR_TRAPEZOIDAL;
+    if (o->method == NI_NEWTONCOTES) return NCR_NEWTONCOTES;
+    return (o->rule_type == 1) ? NCR_RIEMANN_RIGHT
+         : (o->rule_type == 2) ? NCR_RIEMANN_MIDPOINT
+                               : NCR_RIEMANN_LEFT;
 }

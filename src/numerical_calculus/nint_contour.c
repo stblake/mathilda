@@ -18,7 +18,7 @@ Expr* ni_run_contour(Expr* body, const char* var,
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
 
 #ifdef USE_MPFR
     /* Real nodes at WorkingPrecision: the segments are real intervals, so each
@@ -35,7 +35,7 @@ Expr* ni_run_contour(Expr* body, const char* var,
         mpfr_t tr, ti, re, im;
         mpfr_inits2(bits, tr, ti, re, im, (mpfr_ptr)0);
         mpfr_set_zero(tr, 1); mpfr_set_zero(ti, 1);
-        bool conv = true, ok = true, in_range = true;
+        bool conv = true, ok = true;
         double err_sum = 0.0;
         for (int i = 0; i < nnodes - 1 && ok; i++) {
             double a = creal(nodes[i]), b = creal(nodes[i + 1]);
@@ -51,11 +51,8 @@ Expr* ni_run_contour(Expr* body, const char* var,
             err_sum += abserr;
         }
         ni_bind_restore(&bind);
-        double rmag = hypot(mpfr_get_d(tr, MPFR_RNDN), mpfr_get_d(ti, MPFR_RNDN));
-        in_range = isfinite(rmag) && isfinite(err_sum);
-        Expr* out = ok ? ni_mpfr_build(tr, ti, o->target_bits) : NULL;
+        Expr* out = ok ? ni_mpfr_result(tr, ti, 1.0, conv, err_sum, o) : NULL;
         mpfr_clears(tr, ti, re, im, (mpfr_ptr)0);
-        if (out && !conv) ni_warn_goal_mpfr(o, in_range, err_sum, rmag);
         autocompiled_free(ctx.ac);
         autocompiled_free(ctx.ac_prec);
         return out;
@@ -110,7 +107,7 @@ Expr* ni_run_ray(Expr* body, const char* var, double _Complex z0,
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
     ctx.x_scale = dir;
     ctx.x_shift = z0;
 

@@ -23,17 +23,6 @@ bool ni_body_has_region(const Expr* e) {
     return false;
 }
 
-/* Does e mention the symbol named `name` (an interned pointer)? */
-bool ni_mentions_symbol(const Expr* e, const char* name) {
-    if (!e) return false;
-    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
-    if (e->type != EXPR_FUNCTION) return false;
-    if (ni_mentions_symbol(e->data.function.head, name)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (ni_mentions_symbol(e->data.function.args[i], name)) return true;
-    return false;
-}
-
 /* Boole[c] -> Piecewise[{{1, c}}, 0], UnitStep[g1, ...] -> Piecewise[{{1,
  * g1 >= 0 && ...}}, 0]: the region integrand as a piecewise function the
  * deterministic rules integrate (audit NIntegrate#2, #3). */
@@ -145,8 +134,9 @@ typedef struct {
 /* Compile `body` as a function of the d bound variables (machine reals).  NULL
  * if uncompilable.  Caller frees with autocompiled_free. */
 static AutoCompiled* ni_mc_compile(Expr* body, NiBind* binds, size_t d) {
-    const Expr** syms = malloc(d * sizeof(*syms));
-    Expr** owned = malloc(d * sizeof(*owned));
+    if (d == 0) return NULL;
+    const Expr** syms = calloc(d, sizeof(*syms));
+    Expr** owned = calloc(d, sizeof(*owned));
     if (!syms || !owned) { free(syms); free(owned); return NULL; }
     for (size_t j = 0; j < d; j++) { owned[j] = expr_new_symbol(binds[j].name); syms[j] = owned[j]; }
     AutoCompiled* ac = autocompile_new(body, syms, d);
@@ -173,8 +163,8 @@ static bool ni_mc_sample_mpfr(NiMcCtx* c, const double* x, size_t d,
 static bool ni_mc_sample_mpfr_at(NiMcCtx* c, const double* x, size_t d,
                                  NumericSpec spec, AutoCompiled* prog,
                                  double _Complex* out) {
-    Expr* xs[24];
-    if (d > 24) return false;
+    Expr* xs[NI_MC_MAX_DIM];
+    if (d > NI_MC_MAX_DIM) return false;
     mpfr_t t;
     mpfr_init2(t, (mpfr_prec_t)spec.bits);
     for (size_t j = 0; j < d; j++) {
@@ -352,7 +342,7 @@ static bool ni_mc_sample_double(NiMcCtx* c, const double* x, size_t d,
 /* Monte-Carlo over the box defined by `specs` (each {v, vmin, vmax}, constant
  * finite bounds).  Returns NULL (with a warning) if the box is not well-formed. */
 Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool quasi) {
-    if (d == 0 || d > 24) return NULL;
+    if (d == 0 || d > NI_MC_MAX_DIM) return NULL;
     double* a = malloc(d * sizeof(double));
     double* b = malloc(d * sizeof(double));
     NiBind* binds = malloc(d * sizeof(NiBind));
@@ -385,9 +375,9 @@ Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool quasi)
     ctx.vg_ac = NULL; ctx.vg_ac_tried = false;
 
     /* Monte-Carlo precision goal defaults low (≈2 digits). */
-    double reltol = (o->prec_goal > 0.0) ? pow(10.0, -o->prec_goal) : 1e-2;
+    double reltol = (o->prec_goal > 0.0) ? pow(10.0, -o->prec_goal) : NI_MC_DEFAULT_RELTOL;
     double abstol = (o->acc_goal > 0.0) ? pow(10.0, -o->acc_goal) : 0.0;
-    long maxp = (o->max_points > 0) ? o->max_points : 2000000;
+    long maxp = (o->max_points > 0) ? o->max_points : NI_MC_DEFAULT_POINTS;
 
     double _Complex val; double abserr;
     bool conv = mc_integrate_machine(ni_mc_sample, &ctx, a, b, d, quasi,
@@ -673,7 +663,7 @@ static void ni_cub_singular_retry(NiMcCtx* ctx, const double* a, const double* b
  * multiplicative cost of nested 1-D adaptive quadrature, and the rule never
  * samples the box corners, so a singularity on a corner is handled cleanly. */
 Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
-    if (d < 2 || d > 15) return NULL;
+    if (d < 2 || d > NI_CUB_MAX_DIM) return NULL;
     double* a = malloc(d * sizeof(double));
     double* b = malloc(d * sizeof(double));
     NiBind* binds = malloc(d * sizeof(NiBind));
@@ -854,7 +844,7 @@ static bool nd_levin_outer_sample(void* vctx, double xo, double _Complex* out) {
         ni_sample_machine, c->camp,
         ni_sample_machine, c->cgp,
         ni_sample_machine, c->cg,
-        c->kind, c->reltol, 64);
+        c->kind, c->reltol, NI_LEVIN_MAX_ORDER);
     if (!r.have || !r.conv) return false;
     if (!isfinite(creal(r.val)) || !isfinite(cimag(r.val))) return false;
     *out = r.val;
@@ -899,8 +889,8 @@ static bool nd_axis_reducible(Expr* body, const char* var_red, const char* var_o
 
     NiBind ob; ni_bind_snapshot(&ob, var_out);
     NiBind rb; ni_bind_snapshot(&rb, var_red);
-    NiCtx cg, cgp; ni_ctx_init(&cg, g, &rb, numeric_machine_spec());
-    ni_ctx_init(&cgp, gp, &rb, numeric_machine_spec());
+    NiCtx cg, cgp; ni_ctx_init(&cg, g, &rb, numeric_machine_spec(), o->cx);
+    ni_ctx_init(&cgp, gp, &rb, numeric_machine_spec(), o->cx);
 
     /* Phase regularity: g and g' finite at the reduction endpoints/midpoint for
      * a few interior outer abscissae. */
@@ -917,11 +907,11 @@ static bool nd_axis_reducible(Expr* body, const char* var_red, const char* var_o
     }
     /* Inner Levin must actually converge at the box centre. */
     if (ok) {
-        NiCtx camp; ni_ctx_init(&camp, amp, &rb, numeric_machine_spec());
+        NiCtx camp; ni_ctx_init(&camp, amp, &rb, numeric_machine_spec(), o->cx);
         nd_bind_real(&ob, 0.5 * (a_out + b_out));
         LevinResult r = levin_collocation_machine(
             a_red, b_red, ni_sample_machine, &camp, ni_sample_machine, &cgp,
-            ni_sample_machine, &cg, k, o->prec_goal > 0 ? 0.0 : 1e-9, 64);
+            ni_sample_machine, &cg, k, o->prec_goal > 0 ? 0.0 : 1e-9, NI_LEVIN_MAX_ORDER);
         if (!r.have || !r.conv) ok = false;
     }
     ni_bind_restore(&rb);
@@ -965,9 +955,9 @@ Expr* ni_try_levin_nd(Expr* body, Expr** specs, size_t nspecs,
         NiBind ob; ni_bind_snapshot(&ob, var[osel]);
         NiBind rb; ni_bind_snapshot(&rb, var[rsel]);
         NiCtx camp, cg, cgp;
-        ni_ctx_init(&camp, amp, &rb, numeric_machine_spec());
-        ni_ctx_init(&cg,   g,   &rb, numeric_machine_spec());
-        ni_ctx_init(&cgp,  gp,  &rb, numeric_machine_spec());
+        ni_ctx_init(&camp, amp, &rb, numeric_machine_spec(), o->cx);
+        ni_ctx_init(&cg,   g,   &rb, numeric_machine_spec(), o->cx);
+        ni_ctx_init(&cgp,  gp,  &rb, numeric_machine_spec(), o->cx);
         double in_reltol = (o->prec_goal > 0) ? 0.0 : 1e-9;
         NdLevinCtx nd = { &ob, lo[rsel], hi[rsel], &camp, &cg, &cgp, kind,
                           in_reltol, NULL };
@@ -982,7 +972,7 @@ Expr* ni_try_levin_nd(Expr* body, Expr** specs, size_t nspecs,
             nd_bind_real(&ob, xc);
             LevinResult ref = levin_collocation_machine(
                 lo[rsel], hi[rsel], ni_sample_machine, &camp, ni_sample_machine,
-                &cgp, ni_sample_machine, &cg, kind, in_reltol, 64);
+                &cgp, ni_sample_machine, &cg, kind, in_reltol, NI_LEVIN_MAX_ORDER);
             for (int n = 8; n <= 64 && ref.have; n *= 2) {
                 LevinPrep* P = levin_prepare_machine(lo[rsel], hi[rsel], n,
                                                      ni_sample_machine, &cgp);
@@ -1003,7 +993,7 @@ Expr* ni_try_levin_nd(Expr* body, Expr** specs, size_t nspecs,
          * endpoint singularity such as Sin[1/x], whose zeros cluster without
          * bound) returns a best estimate in finite time rather than grinding.
          * The cached path is far cheaper per sample, so it gets a higher cap. */
-        long cap = nd.prep ? 50000 : 6000;
+        long cap = nd.prep ? NI_LEVIN_ND_EVALS_PREP : NI_LEVIN_ND_EVALS;
         if (max_eval <= 0 || max_eval > cap) max_eval = cap;
         double _Complex val = 0.0; double err = INFINITY; bool conv = false, have = false;
 

@@ -145,7 +145,7 @@ static bool ni_rot_ray(NiBind* bind, const char* var, Expr* A, Expr* lam, int64_
     if (!G) return false;
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = o->bits;
     NiCtx gc;
-    ni_ctx_init(&gc, G, bind, sp);
+    ni_ctx_init(&gc, G, bind, sp, o->cx);
     gc.ac_enabled = true;
     mpfr_t a0, rr, ri;
     mpfr_inits2(o->bits, a0, rr, ri, (mpfr_ptr)0);
@@ -315,7 +315,7 @@ static bool ni_try_rotated_halfline_machine(NiCtx* rc, NiBind* bind, Expr* body,
     mo.exact_body = NULL;
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = mo.bits;
     NiCtx mctx;
-    ni_ctx_init(&mctx, body, bind, sp);
+    ni_ctx_init(&mctx, body, bind, sp, o->cx);
     mctx.ac_enabled = true;
     mpfr_t re, im;
     mpfr_inits2(mo.bits, re, im, (mpfr_ptr)0);
@@ -341,7 +341,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
     ctx.ac_enabled = true;
     if (reflect) ctx.x_scale = -1.0;
 
@@ -385,7 +385,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             conv = ni_mpfr_rc(&ctx, DEN_RC_HALFLINE, am, NULL, o, 0, re, im, &abserr) == 1;
         if (!conv && o->method == NI_LEVIN) {
             conv = osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                      a, bits, mreltol, 600, ni_mpfr_levels(o),
+                                      a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                       re, im, &abserr);
         } else if (!conv) {
             conv = dequad_halfline_mpfr(ni_sample_mpfr, &ctx, am, bits,
@@ -401,7 +401,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_init2(ore, bits); mpfr_init2(oim, bits);
                 double oerr;
                 if (osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                       a, bits, mreltol, 600, ni_mpfr_levels(o),
+                                       a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                        ore, oim, &oerr)) {
                     mpfr_set(re, ore, MPFR_RNDN); mpfr_set(im, oim, MPFR_RNDN);
                     abserr = oerr; conv = true;
@@ -409,14 +409,9 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_clears(ore, oim, (mpfr_ptr)0);
             }
         }
-        if (sign < 0) { mpfr_neg(re, re, MPFR_RNDN); mpfr_neg(im, im, MPFR_RNDN); }
         ni_bind_restore(&bind);
-        double rmag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
-        bool in_range = isfinite(rmag) && isfinite(abserr);
-        Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
-                  ? ni_mpfr_build(re, im, o->target_bits) : NULL;
+        Expr* out = ni_mpfr_result(re, im, sign, conv, abserr, o);
         mpfr_clears(am, re, im, (mpfr_ptr)0);
-        if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
         autocompiled_free(ctx.ac);        /* MPFR branch returns here, before the */
         autocompiled_free(ctx.ac_prec);   /* machine-path free at the function end */
         return out;
@@ -449,7 +444,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
         /* done */
     } else if (o->method == NI_LEVIN) {
         conv = osc_integrate_machine(ni_sample_machine, &ctx, a, 0.0, true,
-                                     reltol, 600, &val, &abserr);
+                                     reltol, NI_OSC_HALFLINE_LOBES, &val, &abserr);
     } else {
         conv = dequad_halfline_machine(ni_sample_machine, &ctx, a, reltol,
                                        ni_de_levels(o), &val, &abserr);
@@ -469,7 +464,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
         if (!conv && o->method == NI_AUTO) {
             double _Complex ov; double oerr;
             if (osc_integrate_machine(ni_sample_machine, &ctx, a, 0.0, true,
-                                      reltol, 600, &ov, &oerr)) {
+                                      reltol, NI_OSC_HALFLINE_LOBES, &ov, &oerr)) {
                 val = ov; abserr = oerr; conv = true;
             }
         }
@@ -489,7 +484,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
-    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec());
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
     ctx.ac_enabled = true;
 
 #ifdef USE_MPFR
@@ -503,14 +498,9 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
         bool conv = denint_sinhsinh_mpfr(ni_sample_mpfr, &ctx, bits,
                                          ni_mpfr_reltol(o), ni_mpfr_levels(o),
                                          re, im, &abserr);
-        if (sign < 0) { mpfr_neg(re, re, MPFR_RNDN); mpfr_neg(im, im, MPFR_RNDN); }
         ni_bind_restore(&bind);
-        double rmag = hypot(mpfr_get_d(re, MPFR_RNDN), mpfr_get_d(im, MPFR_RNDN));
-        bool in_range = isfinite(rmag) && isfinite(abserr);
-        Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
-                  ? ni_mpfr_build(re, im, o->target_bits) : NULL;
+        Expr* out = ni_mpfr_result(re, im, sign, conv, abserr, o);
         mpfr_clears(re, im, (mpfr_ptr)0);
-        if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
         autocompiled_free(ctx.ac);        /* MPFR branch returns here, before the */
         autocompiled_free(ctx.ac_prec);   /* machine-path free at the function end */
         return out;
@@ -535,10 +525,10 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
         double _Complex lv, rv; double lerr, rerr;
         ctx.x_scale = -1.0;   /* (-∞, 0] via x = -u, u in [0, ∞) */
         bool lc = osc_integrate_machine(ni_sample_machine, &ctx, 0.0, 0.0, true,
-                                        reltol, 600, &lv, &lerr);
+                                        reltol, NI_OSC_HALFLINE_LOBES, &lv, &lerr);
         ctx.x_scale = 1.0;    /* [0, ∞) */
         bool rc = osc_integrate_machine(ni_sample_machine, &ctx, 0.0, 0.0, true,
-                                        reltol, 600, &rv, &rerr);
+                                        reltol, NI_OSC_HALFLINE_LOBES, &rv, &rerr);
         if (lc && rc) { val = lv + rv; abserr = lerr + rerr; conv = true; }
     }
 

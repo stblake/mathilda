@@ -75,6 +75,56 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+/* ------------------------------------------------------------------ *
+ *  Per-call context                                                   *
+ * ------------------------------------------------------------------ *
+ *
+ * The state one NIntegrate call accumulates while its rules sample: whether
+ * a machine sample left the double range (the pass is then re-run in MPFR),
+ * whether this is that re-run, and the precision records an MPFR run reports
+ * through NIntegrate::precw.  nintegrate_core owns one NiContext on its C
+ * stack, initialises it, and threads a pointer to it through NiOpts.cx and
+ * NiCtx.cx to every sampler and rule that reads or writes it.
+ *
+ * Re-entrancy: an iterated multidimensional integral samples its outer
+ * variable by evaluating an inner NIntegrate, which enters nintegrate_core
+ * again and gets a context of its own; the outer call's records are never
+ * touched by the inner one.  Unwinds: nothing is global, so neither an
+ * Abort[] / Throw (which return through nintegrate_core) nor a
+ * TimeConstrained siglongjmp (which skips it) can leave state behind -- the
+ * abandoned context dies with its stack frame.  (Before, the records were
+ * globals saved and restored by hand around the call, and a timeout inside
+ * an inner integral left the outer call's globals at the inner values.) */
+typedef struct NiContext {
+    /* A machine sample left the double range (ni_note_beyond): the machine
+     * pass is discarded and re-run on the MPFR path at machine-equivalent
+     * precision.  While `escalated` is false the goal diagnostics of such a
+     * pass are withheld. */
+    bool   beyond;
+    bool   escalated;     /* this pass is the MPFR re-run                    */
+    /* Fewest bits carried by an MPFR-pass sample value (0: none seen).  An
+     * integrand that returns machine numbers inside a WorkingPrecision run
+     * cannot deliver the requested digits; nintegrate_core reports it (precw). */
+    long   sample_bits;
+    /* Fewest bits an EXACT range endpoint numericalised to inside a
+     * WorkingPrecision pass (0: every endpoint reached the working precision);
+     * set by ni_endpoint_mpfr for a node whose working-precision value came
+     * back short (a head with only a machine implementation).  The result is
+     * then rounded to those bits (precw).  An endpoint given inexact (1.1) is
+     * taken as its binary value, as N takes it, and is not counted. */
+    long   endpoint_bits;
+    /* log2 of the absolute error the endpoint cancellation guard could not
+     * remove (-INFINITY: none).  A deep sample whose raised-precision
+     * re-evaluation is capped by an inexact constant of the integrand keeps
+     * the noise its cancellation left; its size times the node's distance to
+     * the endpoint is accumulated here, and the result's precision is lowered
+     * to what that error leaves (precw). */
+    double guard_noise_l2;
+} NiContext;
+
+/* A fresh context (no sample out of range, no precision shortfall). */
+void ni_context_init(NiContext* cx);
+
 /* Block-style binding of one integration variable (nint_sample.c). */
 typedef struct {
     const char* name;
@@ -92,6 +142,7 @@ typedef enum {
 typedef struct {
     Expr*       body;    /* borrowed integrand (free in the variable)      */
     NiBind*     bind;
+    NiContext*  cx;      /* the call's context (borrowed, never NULL)      */
     NumericSpec spec;
     /* Abscissa map: the variable is bound to (x_scale·x + x_shift), used to
      * reflect a (-∞, b] range onto a half line and (later) to parametrise a
@@ -192,6 +243,8 @@ typedef struct {
      * sum it enters at that precision. */
     const Expr*  pre_body;
     Expr*        exact_body;
+    /* The call's context (nintegrate_core's, borrowed; see NiContext). */
+    NiContext*   cx;
 } NiOpts;
 
 
@@ -215,20 +268,80 @@ typedef struct {
 } NiPhaseMap;
 
 
-/* Limits shared between the NIntegrate files. */
+/* ------------------------------------------------------------------ *
+ *  Limits and defaults                                                *
+ * ------------------------------------------------------------------ *
+ * Every resource cap and default of NIntegrate that is not a property of a
+ * single rule, by name, with the reason for its value. */
+
+/* Extra bits an MPFR run carries over the requested precision: the integrand
+ * can lose digits to cancellation at off-node sample points (as in NSum); the
+ * result is rounded back to the request. */
+#define NI_MPFR_GUARD_BITS      64
+/* PrecisionGoal of the MPFR re-run of a machine pass that left the double
+ * range, unless one was given: the result carries 53 bits, and the nested
+ * rules make the last few digits nearly free. */
+#define NI_ESCALATED_PREC_GOAL  12.0
+/* Smallest relative tolerance asked of a machine-precision rule: two digits
+ * above the double's rounding unit, which no estimate can certify past. */
+#define NI_MACHINE_MIN_RELTOL   1e-14
+/* Gauss-Kronrod subdivisions under MaxRecursion -> Automatic, and the
+ * ceiling (2^22 by MaxRecursion, at most 4e6 panels) for an explicit one:
+ * enough for thousands of oscillations, bounded in memory. */
+#define NI_GK_AUTO_SUBDIV       800
+#define NI_GK_MAX_RECURSION     22
+#define NI_GK_MAX_SUBDIV        4000000
+/* Double-exponential level counts: Automatic, and the clamp of an explicit
+ * MaxRecursion (fewer than 6 levels never reach machine precision; 24 is
+ * far past the double's resolution of the step).  MPFR runs take at least
+ * NI_MPFR_MIN_LEVELS, since every level adds about as many digits. */
+#define NI_DE_LEVELS_AUTO       13
+#define NI_DE_LEVELS_MIN        6
+#define NI_DE_LEVELS_MAX        24
+#define NI_MPFR_MIN_LEVELS      16
+/* Equally-spaced rules (TrapezoidalRule / NewtonCotesRule / RiemannRule):
+ * Automatic level counts (2^20 panels Romberg-extrapolated, 2^24 Riemann
+ * panels, which converge only algebraically), the level ceiling of an
+ * explicit MaxRecursion, and the evaluation cap of an unextrapolated Riemann
+ * sum so an over-tight PrecisionGoal cannot grind indefinitely. */
+#define NI_NCR_LEVELS_AUTO      18
+#define NI_NCR_RIEMANN_LEVELS_AUTO 22
+#define NI_NCR_MAX_LEVELS       29
+#define NI_NCR_RIEMANN_MAX_EVAL 4000000
+/* Interior points taken from Exclusions (and principal-value poles from the
+ * interior nodes of a range): a fixed array, far more than a hand-written
+ * list holds; points past it are dropped. */
+#define NI_MAX_EXCLUSIONS       64
+/* Integration variables NIntegrate localises while it pre-evaluates the
+ * integrand (and binds for the held-integrand probe). */
+#define NI_MAX_VARS             16
+/* Monte Carlo: largest dimension (the samplers' stack arrays), default point
+ * budget, and default relative goal (~2 digits, the statistical rule's own
+ * resolution at that budget). */
+#define NI_MC_MAX_DIM           24
+#define NI_MC_DEFAULT_POINTS    2000000
+#define NI_MC_DEFAULT_RELTOL    1e-2
+/* Largest dimension the Genz-Malik cubature takes: its 2^d + O(d^2) rule
+ * nodes per region make higher dimensions Monte Carlo's. */
+#define NI_CUB_MAX_DIM          15
+/* Highest collocation order of the Levin rule (a dense solve per order). */
+#define NI_LEVIN_MAX_ORDER      64
+/* Outer-axis evaluation caps of the two-dimensional Levin rule: an outer
+ * axis that does not settle (an oscillatory endpoint singularity) returns
+ * its best estimate in finite time; the factored-once path is far cheaper
+ * per sample, so it gets the higher cap. */
+#define NI_LEVIN_ND_EVALS       6000
+#define NI_LEVIN_ND_EVALS_PREP  50000
+/* Lobes integrated between the zeros on a half line (machine and MPFR
+ * oscillatory fallbacks), and by the phase-coordinate rule, whose lobes are
+ * cheap and converge geometrically under Wynn's epsilon. */
+#define NI_OSC_HALFLINE_LOBES   600
+#define NI_PHASE_COORD_LOBES    2000
 #define NI_GD_MAX_EXTRA 16384L
 #define NI_SING_MAX_DEGREE 24   /* polynomial singular arguments (also below) */
 #define NI_SING_MAX 32
 #define NI_SING_ANALYTIC  1   /* Log[u], u^p: singular where u = 0              */
 #define NI_SING_PIECEWISE 2   /* kinks and jumps of the piecewise heads         */
-
-/* Escalation and precision records (see nint_sample.c). */
-extern bool g_ni_beyond;
-extern long g_ni_sample_bits;
-extern bool g_ni_escalated;
-extern double g_ni_guard_noise_l2;
-extern long g_ni_endpoint_bits;
-extern bool s_ni_ose_gaveup;
 
 /* ---- nint_sample.c ---- */
 bool ni_to_double_real(Expr* e, double* out);
@@ -238,7 +351,8 @@ void ni_bind_snapshot(NiBind* b, const char* name);
 void ni_bind_clear_temp(SymbolDef* def);
 void ni_bind_set(NiBind* b, Expr* value);
 void ni_bind_restore(NiBind* b);
-void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec);
+void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
+                 NiContext* cx);
 void ni_ctx_rebody(NiCtx* c, Expr* body);
 Expr* ni_sample_eval(Expr* body);
 bool ni_sample_machine(void* vctx, double x, double _Complex* out);
@@ -249,9 +363,12 @@ Expr* ni_widen_numbers(const Expr* e, long bits);
 bool ni_sample_mpfr(void* vctx, const mpfr_t x, mpfr_t out_re, mpfr_t out_im);
 #endif
 int ni_probe_machine(NiCtx* c, double x, double _Complex* v);
-bool ni_check_numeric(Expr* body, const char* var, double a, double b);
+bool ni_check_numeric(Expr* body, const char* var, double a, double b,
+                      NiContext* cx);
 
 /* ---- nint_options.c ---- */
+void ni_opts_init(NiOpts* o, NiContext* cx);
+NcrRuleKind ni_ncr_kind(const NiOpts* o);
 bool ni_infinity_dir(Expr* e, double _Complex* dir);
 void ni_classify(Expr* e, NiBound* b);
 Expr* ni_num_endpoint(Expr* e);
@@ -273,6 +390,11 @@ int ni_mpfr_levels(const NiOpts* o);
 void ni_gk_budget(const NiOpts* o, int* max_subdiv, long* max_eval);
 
 /* ---- nint_result.c ---- */
+#ifdef USE_MPFR
+Expr* ni_mpfr_result(mpfr_t re, mpfr_t im, double sign, bool conv,
+                     double abserr, const NiOpts* o);
+#endif
+Expr* ni_finish_precision(Expr* out, const NiOpts* o);
 void ni_warn(const char* tag, const char* fmt, ...);
 Expr* ni_from_complex_d(double _Complex c);
 #ifdef USE_MPFR
@@ -289,6 +411,7 @@ void ni_warn_goal_mpfr(const NiOpts* o, bool in_range,
 #endif
 
 /* ---- nint_preproc.c ---- */
+bool ni_mentions(const Expr* e, const char* name);
 bool levin_is_head(const Expr* e, const char* head);
 bool levin_detect_kernel(const Expr* body, const char* var,
                                 LevinKernel* kind, Expr** g_out, Expr** amp_out);
@@ -324,8 +447,8 @@ bool ni_try_levin_collocation_mpfr(NiCtx* ctx, double a, double b,
                                           bool* conv);
 #endif
 void ni_ncr_budget(const NiOpts* o, int* max_levels, long* max_eval);
-bool ni_osc_endpoint_probe(NiOseSign probe, void* pc);
-bool ni_osc_endpoint_machine(NiCtx* c, double a, double b, int side);
+bool ni_osc_endpoint_probe(NiOseSign probe, void* pc, bool* gaveup);
+bool ni_osc_endpoint_machine(NiCtx* c, double a, double b, int side, bool* gaveup);
 bool ni_pm_invert(NiPhaseMap* pm, double v, double* dout);
 bool ni_pm_sample(void* vp, double v, double _Complex* out);
 bool ni_pm_detect(const Expr* body, const char* var, LevinKernel* kind,
@@ -366,7 +489,6 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
 
 /* ---- nint_multi.c ---- */
 bool ni_body_has_region(const Expr* e);
-bool ni_mentions_symbol(const Expr* e, const char* name);
 Expr* ni_region_to_piecewise(const Expr* e);
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
                                  size_t* n, size_t* cap);
