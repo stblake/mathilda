@@ -48,6 +48,7 @@
 
 #ifdef USE_FLINT
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <flint/nmod.h>
@@ -58,6 +59,7 @@
 #include "gb_f4_internal.h" /* the matrix kernel (shared with gb_f5.c) */
 #include "mp_parallel.h"     /* mp_parallel_for: phase 1 of a round on worker threads */
 #include "gb_dense.h"        /* gb_dense_axpy: the D block's dense update (AVX2 or scalar) */
+#include "gb_prof.h"         /* MATHILDA_GB_PROFILE: the phase switches */
 
 static int f4_on = -1;
 int gb_f4_enable(int on) {
@@ -234,6 +236,7 @@ static void f4_update(F4* S, slong h) {
 
 /* Append f (taken) with the given sugar and update the pairs. */
 static void f4_add(F4* S, F4Poly* f, ulong sugar) {
+    int ph = gbp_switch(GBP_ADD);
     if (S->nb == S->cb) {
         S->cb = S->cb ? 2 * S->cb : 32;
         S->B = flint_realloc(S->B, (size_t)S->cb * sizeof(F4Poly));
@@ -255,7 +258,9 @@ static void f4_add(F4* S, F4Poly* f, ulong sugar) {
         g->cf32 = flint_malloc((size_t)g->len * sizeof(uint32_t));
         for (slong t = 0; t < g->len; t++) g->cf32[t] = (uint32_t)g->cf[t];
     }
+    gbp_switch(GBP_PAIRS);
     f4_update(S, h);
+    gbp_switch(ph);
 }
 
 /* ------------------------------------------------------------------ */
@@ -286,6 +291,9 @@ static void rows_push(F4Rows* R, slong poly, slong mult, ulong sugar) {
 /* The monomials of row w (multiplier times its polynomial). */
 static void row_monomials(F4* S, F4Row* w) {
     const F4Poly* f = S->B + w->poly;
+    if (gbp_census() && S->M.deg[w->mult] > 0) gbm_census(&S->M, w->poly, w->mult, f->len);
+    int ph = gbp_switch(GBP_SYM_PROD);
+    GBP_COUNT(GBC_PRODUCTS, f->len);
     w->mon = flint_malloc((size_t)f->len * sizeof(slong));
     /* a copy: gbm_mul may grow (move) the exponent table */
     ulong* u = flint_malloc((size_t)S->M.nv * sizeof(ulong));
@@ -294,6 +302,7 @@ static void row_monomials(F4* S, F4Row* w) {
     ulong hu = S->M.hash[w->mult];
     for (slong t = 0; t < f->len; t++) w->mon[t] = gbm_mul_h(&S->M, f->mon[t], u, hu, tmp);
     flint_free(tmp); flint_free(u);
+    gbp_switch(ph);
 }
 
 /* The reducer for monomial m: the shortest basis element whose leading
@@ -548,6 +557,7 @@ static int f4_threads_on(void) {
 /* One F4 round over the pairs sel[0..ns).  New elements are added to S.
  * Returns 1, 0 on the deadline. */
 static int f4_round(F4* S, const F4Pair* sel, slong ns) {
+    int ph0 = gbp_switch(GBP_SYM_OTHER);
     slong nv = S->M.nv;
     F4Rows piv = {0}, red = {0};
     /* the monomial -> pivot row table, by monomial id (grown as ids appear) */
@@ -613,7 +623,9 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         if ((a & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
         slong m = todo[a];
         if (pivot_of[m] >= 0) continue;
+        gbp_switch(GBP_SYM_SEARCH);
         slong g = f4_reducer(S, m);
+        gbp_switch(GBP_SYM_OTHER);
         if (g < 0) continue;
         const ulong* em = S->M.ex + m * nv;
         const ulong* eg = S->M.ex + S->B[g].mon[0] * nv;
@@ -640,6 +652,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     slong* nsug = NULL; slong* nlist = NULL; slong nn = 0;
     slong npv = 0;
     if (!ok) goto out;
+    gbp_switch(GBP_ASSEMBLY);
     {
         slong* tmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
         gbm_sort(&S->M, colmon, ncols, tmp);
@@ -708,6 +721,18 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
      * leading column; the reduced echelon form below is unique.  So the
      * round's new elements are the same, in the same order, whatever the
      * number of threads. */
+    if (gbp_on) {
+        int64_t nz = 0;
+        for (slong k = 0; k < piv.n; k++) nz += X.len[k];
+        for (slong k = 0; k < red.n; k++) nz += S->B[red.r[k].poly].len;
+        GBP_COUNT(GBC_ROUNDS, 1); GBP_COUNT(GBC_RROWS, piv.n); GBP_COUNT(GBC_SROWS, red.n);
+        GBP_COUNT(GBC_COLS, ncols); GBP_COUNT(GBC_NNZ, nz);
+        if (ncols > gbp_cnt[GBC_MAXCOLS]) { gbp_cnt[GBC_MAXCOLS] = ncols; gbp_cnt[GBC_MAXROWS] = piv.n + red.n; }
+        if (gbp_verbose())
+            fprintf(stderr, "  F4 round: deg %lu, %ld pairs, %ld reducer + %ld S-rows x %ld cols, %lld entries\n",
+                    (unsigned long)sel[0].deg, (long)ns, (long)piv.n, (long)red.n, (long)ncols, (long long)nz);
+    }
+    gbp_switch(GBP_RED_SPARSE);
     F4RedJob J;
     J.X = &X; J.S = S; J.red = &red; J.colof = colof; J.ncols = ncols; J.expired = 0;
     J.dcf = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(ulong*));
@@ -724,8 +749,15 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     }
     if (J.expired || tc_deadline_passed()) ok = 0;
     acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
+    if (gbp_on) {
+        slong nd = 0;
+        for (slong k = 0; k < red.n; k++) if (J.dlen[k]) nd++;
+        GBP_COUNT(GBC_DROWS, nd);
+    }
+    gbp_switch(GBP_RED_DENSE);
     if (ok && f4_dense_d(S, &X, &J, red.n, ncols, colmon, ncf, owned, nsug, nlist, &nn, &npv, &ok)) {
         /* phase 2 done by the dense kernel */
+        GBP_COUNT(GBC_DENSE_RUNS, 1);
     } else
     for (slong k = 0; k < red.n && ok; k++) {
         if ((k & 255) == 255 && tc_deadline_passed()) { ok = 0; break; }
@@ -746,8 +778,12 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         nlist[nn++] = npv;
         X.prow[lead] = npv++;
     }
+    gbp_switch(GBP_CLEANUP);
     for (slong k = 0; k < red.n; k++) { flint_free(J.dcf[k]); flint_free(J.dcol[k]); }
     flint_free(J.dcf); flint_free(J.dcol); flint_free(J.dlen);
+    GBP_COUNT(GBC_NEW, npv - piv.n);
+    GBP_COUNT(GBC_ZERO, red.n - (npv - piv.n));
+    gbp_switch(GBP_ECHELON);
     /* the REDUCED echelon form of the new rows: each is reduced by the new
      * pivots right of its leading column, rightmost first (those are final
      * by then).  Without it a new element keeps the leading terms of the
@@ -793,6 +829,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         }
     }
 out:
+    gbp_switch(GBP_CLEANUP);
     for (slong k = 0; k < npv; k++) {
         if (owned[k]) flint_free(X.col[k]);
         if (owned[k] == 2) { flint_free(ncf[k]); flint_free(X.cf32[k]); }
@@ -805,6 +842,7 @@ out:
     flint_free(piv.r); flint_free(red.r);
     flint_free(pivot_of); flint_free(u); flint_free(todo); flint_free(colmon); flint_free(colof);
     flint_free(acc);
+    gbp_switch(ph0);
 #undef SEEN_GROW
 #undef TODO_PUSH
     return ok;
@@ -929,6 +967,7 @@ static void f4_state_init(F4* S, const nmod_mpoly_ctx_t ctx) {
 }
 
 static void f4_state_clear(F4* S) {
+    if (gbp_on) gbm_profile(&S->M);
     for (slong k = 0; k < S->nb; k++) f4_poly_clear(S->B + k);
     flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P);
     flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask);
@@ -938,6 +977,7 @@ static void f4_state_clear(F4* S) {
 /* F (nonzero) as a monic F4Poly in S's monomial table; *sugar its degree. */
 static F4Poly f4_poly_from(F4* S, const nmod_mpoly_struct* F, const nmod_mpoly_ctx_t ctx,
                            ulong* ex, ulong* sugar) {
+    int ph = gbp_switch(GBP_CONV);
     F4Poly f; f.len = F->length; f.cf32 = NULL;
     f.mon = flint_malloc((size_t)f.len * sizeof(slong));
     f.cf = flint_malloc((size_t)f.len * sizeof(ulong));
@@ -949,6 +989,7 @@ static F4Poly f4_poly_from(F4* S, const nmod_mpoly_struct* F, const nmod_mpoly_c
         f.cf[t] = nmod_mul(F->coeffs[t], inv, ctx->mod);
         if (S->M.deg[f.mon[t]] > *sugar) *sugar = S->M.deg[f.mon[t]];
     }
+    gbp_switch(ph);
     return f;
 }
 
@@ -957,6 +998,7 @@ static F4Poly f4_poly_from(F4* S, const nmod_mpoly_struct* F, const nmod_mpoly_c
  * ascending, each tail-reduced by the smaller ones, into *G (as gb_f4_nmod).
  * 1, or 0 on the deadline. */
 static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, slong* ng) {
+    int ph = gbp_switch(GBP_FINISH);
     slong nv = S->M.nv;
     for (slong k = 0; k < S->nb; k++) {
         if (!S->active[k]) continue;
@@ -982,6 +1024,7 @@ static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, s
             slong t = sel[j]; sel[j] = sel[j - 1]; sel[j - 1] = t;
         }
     int ok = f4_interreduce(S, sel, cnt);
+    gbp_switch(GBP_CONV);
     if (ok) {
         *G = flint_malloc((size_t)(cnt ? cnt : 1) * sizeof(nmod_mpoly_struct));
         for (slong a = 0; a < cnt; a++) {
@@ -994,6 +1037,7 @@ static int f4_finish(F4* S, const nmod_mpoly_ctx_t ctx, nmod_mpoly_struct** G, s
         *ng = cnt;
     }
     flint_free(sel);
+    gbp_switch(ph);
     return ok;
 }
 
@@ -1025,6 +1069,7 @@ static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
     slong nv = ctx->minfo->nvars;
     if (nv < 1 || !f4_degrees_ok(F, n, ctx) || !f4_degrees_ok(Gs, ns, ctx)) return 0;
     F4 S; f4_state_init(&S, ctx);
+    if (gbp_census()) gbp_census_reset();
     ulong* ex = flint_malloc((size_t)nv * sizeof(ulong));
     /* the seed: a Groebner basis already, so its own S-pairs reduce to zero
      * and none is formed (Buchberger's criterion holds for them); its
@@ -1071,6 +1116,7 @@ static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
         int unit = 0;
         for (slong k = 0; k < S.nb && !unit; k++) unit = S.active[k] && S.M.deg[S.B[k].mon[0]] == 0;
         if (unit) break;
+        int ph = gbp_switch(GBP_PAIRS);
         ulong dmin = S.P[0].deg;
         for (slong k = 1; k < S.np; k++) if (S.P[k].deg < dmin) dmin = S.P[k].deg;
         slong ns = 0;
@@ -1081,6 +1127,7 @@ static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
             else S.P[w++] = S.P[k];
         }
         S.np = w;
+        gbp_switch(ph);
         ok = f4_round(&S, sel, ns);
         flint_free(sel);
         if (!ok) break;

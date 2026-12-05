@@ -1026,6 +1026,7 @@ set(COMMON_SRC
     ../src/poly/gb_f4.c
     ../src/poly/gb_f5.c
     ../src/poly/gb_dense.c
+    ../src/poly/gb_prof.c
     ../src/poly/groebner.c
     ../src/poly/groebnerbasis.c
     ../src/poly/groebnerwalk.c

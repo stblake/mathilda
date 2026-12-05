@@ -62,6 +62,8 @@
 #include "gb_f4.h"          /* gb_f4_reduce_nmod */
 #include "gb_mons.h"        /* the monomial table */
 #include "gb_f4_internal.h" /* the matrix kernel (gb_mat_*) */
+#include "gb_prof.h"         /* MATHILDA_GB_PROFILE: the phase switches */
+#include <stdio.h>
 
 /* GroebnerBasis[..., Method -> "F5"] nesting counter and the hit count. */
 static int f5_depth = 0;
@@ -239,6 +241,7 @@ static slong f5_rewriter(const F5* S, slong sm, slong si) {
 
 /* Append the element (taken) and form its S-pairs with every earlier one. */
 static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) {
+    int ph = gbp_switch(GBP_ADD);
     if (S->ng == S->cg) {
         S->cg = S->cg ? 2 * S->cg : 64;
         S->G = flint_realloc(S->G, (size_t)S->cg * sizeof(F5Elt));
@@ -252,6 +255,7 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
         for (slong t = 0; t < len; t++) b->cf32[t] = (uint32_t)cf[t];
     }
     S->st.elements++;
+    gbp_switch(GBP_PAIRS);
     slong nv = S->nv;
     ulong *l = S->e1, *sa = S->e2, *sb = S->e3, *lb = S->e4;
     memcpy(lb, f5_ex(S, mon[0]), (size_t)nv * sizeof(ulong));
@@ -287,6 +291,7 @@ static void f5_add(F5* S, slong len, slong* mon, ulong* cf, slong sm, slong si) 
         q.sm = gbm_id(&S->M, qe); q.si = qi; q.gen = c > 0 ? j : k;
         f5_pair_push(S, q);
     }
+    gbp_switch(ph);
 }
 
 /* ------------------------------------------------------------------ */
@@ -508,12 +513,16 @@ static void f5_row_monomials(F5* S, F5Arena* A, F5Row* w) {
     w->len = len;
     w->mon = f5_arena_alloc(A, (size_t)len * sizeof(slong));
     if (w->mult == S->one) { memcpy(w->mon, mon, (size_t)len * sizeof(slong)); return; }
+    if (gbp_census()) gbm_census(&S->M, w->src >= 0 ? 2 * w->src : 2 * (-1 - w->src) + 1, w->mult, len);
+    int ph = gbp_switch(GBP_SYM_PROD);
+    GBP_COUNT(GBC_PRODUCTS, len);
     ulong* u = flint_malloc((size_t)S->nv * sizeof(ulong));
     ulong* tmp = flint_malloc((size_t)S->nv * sizeof(ulong));
     memcpy(u, f5_ex(S, w->mult), (size_t)S->nv * sizeof(ulong));   /* the table may move */
     ulong hu = S->M.hash[w->mult];
     for (slong t = 0; t < len; t++) w->mon[t] = gbm_mul_h(&S->M, mon[t], u, hu, tmp);
     flint_free(u); flint_free(tmp);
+    gbp_switch(ph);
 }
 
 /* Rows by increasing signature (a merge sort: qsort has no context, and
@@ -590,6 +599,7 @@ typedef struct { slong sm, si, src; } F5Sig;
  * *trouble when the batch was cut short or a row reduced to zero (the cases
  * the hybrid driver hands to F4). */
 static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
+    int ph0 = gbp_switch(GBP_SYM_OTHER);
     slong nv = S->nv;
     F5Rows R = {0};
     int ok = 1;
@@ -630,6 +640,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         if ((a & 31) == 31 && tc_deadline_passed()) { ok = 0; break; }
         slong m = todo[a];
         F5_GROW(m);
+        gbp_switch(GBP_SYM_SEARCH);
         slong nd; const slong* dv = f5_divisors(S, m, &nd);
         const ulong* em = f5_ex(S, m);
         slong bk = -1, bsi = 0;
@@ -650,6 +661,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
             }
         }
         /* useless unless below the batch's largest signature */
+        gbp_switch(GBP_SYM_OTHER);
         if (bk < 0 || f5_sig_cmp_raw(S, best, bsi, tmax, tsi) >= 0) continue;
         F5Row* w = f5_rows_push(&R);
         w->sm = gbm_id(&S->M, best); w->si = bsi; w->src = bk; w->srow = 0;
@@ -667,6 +679,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
     GbMat X; memset(&X, 0, sizeof X);
     slong* res = NULL;              /* by S-row (batch order): -1 zero, else the pivot number of its result */
     if (!ok) goto out;
+    gbp_switch(GBP_ASSEMBLY);
     {
         slong* tmp = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
         ok = f5_cols_sort(&S->M, todo, ncols, tmp);
@@ -709,6 +722,18 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         flint_free(tmp);
     }
     acc = flint_calloc((size_t)(2 * (ncols ? ncols : 1)), sizeof(ulong));
+    if (gbp_on) {
+        int64_t nz = 0;
+        for (slong k = 0; k < R.n; k++) nz += R.r[k].len;
+        GBP_COUNT(GBC_BATCHES, 1); GBP_COUNT(GBC_SROWS, nt); GBP_COUNT(GBC_RROWS, R.n - nt);
+        GBP_COUNT(GBC_COLS, ncols); GBP_COUNT(GBC_NNZ, nz);
+        if (ncols > gbp_cnt[GBC_MAXCOLS]) { gbp_cnt[GBC_MAXCOLS] = ncols; gbp_cnt[GBC_MAXROWS] = R.n; }
+        if (gbp_verbose())
+            fprintf(stderr, "  F5 batch: index %ld deg %lu, %ld S-rows + %ld reducer x %ld cols, %lld entries\n",
+                    (long)T[0].si, (unsigned long)S->M.deg[T[0].sm], (long)nt, (long)(R.n - nt),
+                    (long)ncols, (long long)nz);
+    }
+    gbp_switch(GBP_RED_SPARSE);
     for (slong a = 0; a < R.n && ok; ) {
         /* the group of rows of equal signature [a, b) */
         slong b = a + 1;
@@ -753,6 +778,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
         }
         a = b;
     }
+    gbp_switch(GBP_ADD);
     if (ok) {
         /* the results, in increasing signature (the S-rows are in batch
          * order, which is increasing) */
@@ -768,7 +794,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
                 *trouble = 1;
                 break;
             }
-            if (res[k] < 0) { S->st.zero++; *trouble = 1; f5_syz_add(S, T[k].sm, T[k].si); continue; }
+            if (res[k] < 0) { S->st.zero++; GBP_COUNT(GBC_ZERO, 1); *trouble = 1; f5_syz_add(S, T[k].sm, T[k].si); continue; }
             slong pk = res[k];
             slong len = X.len[pk];
             slong* mon = flint_malloc((size_t)len * sizeof(slong));
@@ -776,19 +802,23 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
             ulong* cf = X.cf[pk]; X.cf[pk] = NULL;
             flint_free(X.cf32[pk]); X.cf32[pk] = NULL;
             if (S->M.deg[mon[0]] == 0) *unit = 1;
+            GBP_COUNT(GBC_NEW, 1);
             f5_add(S, len, mon, cf, T[k].sm, T[k].si);
             if (*unit) break;
         }
     }
+    gbp_switch(GBP_CLEANUP);
     for (slong k = 0; k < npv; k++)
         if (own[k]) { flint_free(X.col[k]); flint_free(X.cf32[k]); flint_free(X.cf[k]); }
     flint_free(own); flint_free(plead);
 out:
+    gbp_switch(GBP_CLEANUP);
     f5_arena_clear(&R.A);
     flint_free(R.r);
     flint_free(pivot_of); flint_free(todo); flint_free(e1); flint_free(best); flint_free(tmax);
     flint_free(colof); flint_free(acc); flint_free(order); flint_free(res);
     flint_free(X.prow); flint_free(X.col); flint_free(X.cf32); flint_free(X.cf); flint_free(X.len); flint_free(X.cmax);
+    gbp_switch(ph0);
     return ok;
 }
 
@@ -880,6 +910,7 @@ static int f5_order_cmp(const void* a, const void* b) {
  * hybrid's hand-over (gb_f4_nmod_seeded). */
 static int f5_handover(F5* S, slong bi, const nmod_mpoly_ctx_t ctx,
                        nmod_mpoly_struct** Gout, slong* ngout, int* expired) {
+    int ph = gbp_switch(GBP_CONV);
     slong ns = 0;
     nmod_mpoly_struct* Gs = flint_malloc((size_t)(S->ng ? S->ng : 1) * sizeof(nmod_mpoly_struct));
     for (slong k = 0; k < S->ng; k++) {
@@ -898,10 +929,13 @@ static int f5_handover(F5* S, slong bi, const nmod_mpoly_ctx_t ctx,
             nmod_mpoly_push_term_ui_ui(Fr + nf, S->in_cf[i][t], f5_ex(S, S->in_mon[i][t]), ctx);
         nf++;
     }
+    gbp_switch(ph);
     int ok = gb_f4_nmod_seeded(Gs, ns, Fr, nf, ctx, Gout, ngout, expired);
+    gbp_switch(GBP_CONV);
     for (slong k = 0; k < ns; k++) nmod_mpoly_clear(Gs + k, ctx);
     for (slong k = 0; k < nf; k++) nmod_mpoly_clear(Fr + k, ctx);
     flint_free(Gs); flint_free(Fr);
+    gbp_switch(ph);
     return ok;
 }
 
@@ -955,6 +989,8 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         flint_free(d);
         if (big) return 0;
     }
+    int ph = gbp_switch(GBP_CONV);
+    if (gbp_census()) gbp_census_reset();
     F5 S; memset(&S, 0, sizeof S);
     gbm_init(&S.M, nv, (int)ctx->minfo->ord);
     S.mod = ctx->mod; S.nv = nv;
@@ -991,12 +1027,17 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         f5_pair_push(&S, q);
     }
     flint_free(ord);
+    gbp_switch(GBP_PAIRS);
     int ok = 1, unit = 0;
     /* a degree order: the matrix form, one batch per index and signature
      * degree (f5_batch); Lex orders signatures by a non-degree order, so it
      * keeps the sequential loop below */
     int matrix = ctx->minfo->ord != ORD_LEX && !getenv("MATHILDA_GB_F5_SEQ");
-    if (hybrid && !matrix) { f5_clear(&S); flint_free(ex); return gb_f4_nmod(F, n, ctx, Gout, ngout, expired); }
+    if (hybrid && !matrix) {
+        f5_clear(&S); flint_free(ex);
+        gbp_switch(ph);
+        return gb_f4_nmod(F, n, ctx, Gout, ngout, expired);
+    }
     F5Sig* bat = NULL; slong cbat = 0;
     slong cur_index = 0, handover = -1;
     /* F5C (f5_interreduce_lower) is opt-in: measured, the reduced lower
@@ -1048,7 +1089,9 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         S.st.handover = handover + 1;
         if (st) *st = S.st;
         int r = f5_handover(&S, handover, ctx, Gout, ngout, expired);
+        if (gbp_on) gbm_profile(&S.M);
         f5_clear(&S);
+        gbp_switch(ph);
         if (r) f5_hits++;
         return r;
     }
@@ -1084,8 +1127,10 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
     }
     flint_free(ex);
     if (st) *st = S.st;
+    if (gbp_on) gbm_profile(&S.M);
     if (ok) {
         /* the Groebner basis, as nmod_mpoly, to its reduced form */
+        gbp_switch(GBP_CONV);
         slong ng = 0;
         nmod_mpoly_struct* B = flint_malloc((size_t)(S.ng ? S.ng : 1) * sizeof(nmod_mpoly_struct));
         for (slong k = 0; k < S.ng; k++) {
@@ -1098,14 +1143,18 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
         }
         f5_clear(&S);
         int exp2 = 0;
+        gbp_switch(GBP_FINISH);
         ok = gb_f4_reduce_nmod(B, ng, ctx, Gout, ngout, &exp2);
+        gbp_switch(GBP_CONV);
         for (slong k = 0; k < ng; k++) nmod_mpoly_clear(B + k, ctx);
         flint_free(B);
+        gbp_switch(ph);
         if (!ok) { *expired = 1; return 0; }
         f5_hits++;
         return 1;
     }
     f5_clear(&S);
+    gbp_switch(ph);
     *expired = 1;
     return 0;
 }
