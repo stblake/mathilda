@@ -743,28 +743,27 @@ static int gf_from_gbpoly(Gf* G, void* out, const GBPoly* g, ulong p) {
 }
 
 static GBPoly* gf_to_gbpoly(const Gf* G, slong k, const GBPoly* like) {
-    slong nv = G->nv;
     GBPoly* r = gb_poly_new(like->n_vars, like->order, like->elim_pivot);
     if (like->wmat) gb_poly_set_wmat(r, like->wmat);
-    int* ie = malloc((size_t)(nv ? nv : 1) * sizeof(int));
     ulong* ex = G->tmp;
-    mpq_t c; mpq_init(c);
     slong len = G->mod ? G->mb[k].length : G->zb[k].length;
     gb_poly_reserve(r, (size_t)len);
+    /* Straight into the reserved rows and coefficients (an mpoly's terms are
+     * nonzero), not through a temporary and gb_poly_push_term's copy. */
+    int rv = r->n_vars;                   /* <= nv (G may carry a homogenising variable) */
     for (slong t = 0; t < len; t++) {
+        int* ie = r->exps + (size_t)t * (size_t)rv;
         if (G->mod) {
             nmod_mpoly_get_term_exp_ui(ex, G->mb + k, t, G->M);
-            mpq_set_ui(c, G->mb[k].coeffs[t], 1);
+            mpq_set_ui(r->coefs[t], G->mb[k].coeffs[t], 1);
         } else {
             fmpz_mpoly_get_term_exp_ui(ex, G->zb + k, t, G->Z);
-            fmpz_get_mpz(mpq_numref(c), G->zb[k].coeffs + t);
-            mpz_set_ui(mpq_denref(c), 1);
+            fmpz_get_mpz(mpq_numref(r->coefs[t]), G->zb[k].coeffs + t);
+            mpz_set_ui(mpq_denref(r->coefs[t]), 1);
         }
-        for (slong v = 0; v < nv; v++) ie[v] = (int)ex[v];
-        gb_poly_push_term(r, ie, c);
+        for (int v = 0; v < rv; v++) ie[v] = (int)ex[v];
     }
-    mpq_clear(c);
-    free(ie);
+    r->n_terms = (size_t)len;
     gb_poly_normalize(r);
     return r;
 }

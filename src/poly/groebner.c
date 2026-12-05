@@ -291,7 +291,12 @@ GBPoly* gb_poly_new(int n_vars, GBOrder order, int elim_pivot) {
 
 void gb_poly_reserve(GBPoly* p, size_t cap) {
     if (cap <= p->cap) return;
-    size_t new_cap = p->cap == 0 ? 8 : p->cap;
+    /* The first reservation is exact: a converted basis element knows its
+     * length, and every slot costs an mpq_init (a limb allocated for the
+     * denominator) and an mpq_clear -- rounding 1400 terms up to 2048 was a
+     * third of the conversion's GMP traffic (G3.5).  Growth by push_term
+     * still doubles. */
+    size_t new_cap = p->cap == 0 ? (cap > 8 ? cap : 8) : p->cap;
     while (new_cap < cap) new_cap *= 2;
     if (p->n_vars > 0) {
         p->exps = (int*)realloc(p->exps,

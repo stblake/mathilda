@@ -2900,7 +2900,7 @@ Approved by the user after the 272 study (benchmarks/272-groebner-sympy-thread).
   - [ ] G3.2 Row reuse (Simplify): reuse t'.f' from earlier rounds for the same (element, multiplier); measure matrix sizes against msolve.
   - [ ] G3.3 Reduction kernel for p < 2^31: delayed reduction in 64-bit accumulators over the sparse part, AVX2 beyond the dense D block.
   - [ ] G3.4 Q: learn-and-replay trace (pairs, rows, pivot structure at the first prime; replay at the rest, relearn on mismatch); 31-bit primes on the fast kernel; reconstruction checked on sampled coefficients before the full basis.
-  - [ ] G3.5 Small-input overhead: measure Expr -> engine -> Expr cost on cyclic-5/reimer-4/eco-8; lighter path if it dominates.
+  - [x] G3.5 Small-input overhead / output path: one packed key per term and no confirming expr_compare sort, sequential term pass, shared stamp, exact GBPoly reservations, expanded inputs skip Expand. Output phase ÷2.3-2.7 (katsura-11 1.51 -> 0.57 s), input ÷3-4; noon-8 mod p x1.24, cyclic-5 mod p x1.30; identical FullForm on all 272 rows (groebner_review.md §9.7). Q direct run and a word-coefficient GF(p) output left open.
   - [ ] G3.6 GF(2): dedicated boolean engine (square-free monomials as variable bitsets once the field equations are in, 64 coefficients per word rows, M4RI-style elimination).
   - [ ] G3.7 Lex: sparse FGLM for shape position (after G3.1-G3.4 move the DRL side).
   - Rerun benchmark 272 after each step; record in its README Runs section.
