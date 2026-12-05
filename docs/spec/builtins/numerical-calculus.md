@@ -1470,11 +1470,30 @@ A held `D[...]` has no value at a number, so its evaluated form is used.
 | 2-D box, an axis whose phase turns through two periods or more | two-dimensional Levin (a smooth `Sin[x y]` on the unit box no longer takes it: 2.6 s → 0.2 ms) |
 | complex `xmin`/`xmax` or extra nodes | straight-line / piecewise-linear contour; complex ∞ gives a ray |
 
-Named methods are accepted as strings: `"GlobalAdaptive"`, `"GaussKronrodRule"`,
-`"DoubleExponential"`, `"Trapezoidal"`, `"TrapezoidalRule"`, `"RiemannRule"`, `"NewtonCotesRule"`,
-`"LevinRule"`, `"OscillatorySingularity"`, `"MonteCarlo"`, `"QuasiMonteCarlo"`,
-`"AdaptiveMonteCarlo"`, `"AdaptiveQuasiMonteCarlo"`, `"MultiPeriodic"`, `"DuffyCoordinates"`,
-`"MultidimensionalRule"`, `"CartesianRule"`, `"PrincipalValue"`.
+#### Methods
+
+| `Method` | what runs |
+|---|---|
+| `Automatic` | the cascade above |
+| `"GlobalAdaptive"` | adaptive strategy (below) with `"GaussKronrodRule"` panels |
+| `"LocalAdaptive"` | local adaptive strategy (below) with `"GaussKronrodRule"` panels |
+| `"GaussKronrodRule"`, `"LobattoKronrodRule"`, `"ClenshawCurtisRule"` | that panel rule under `"GlobalAdaptive"`; sub-option `"Points"` |
+| `{"GlobalAdaptive" \| "LocalAdaptive", Method -> rule, opts}` | the strategy with `rule` = `"GaussKronrodRule"`, `"LobattoKronrodRule"`, `"ClenshawCurtisRule"`, `"NewtonCotesRule"` or `Automatic` (`{rule, "Points" -> n}` allowed); any other `Method` here is `NIntegrate::method` |
+| `"DoubleExponential"` | tanh-sinh / exp-sinh / sinh-sinh |
+| `"DoubleExponentialOscillatory"` | the Ooura–Mori rule for `amp(x) Sin\|Cos[w x + c]` on a half line or the whole line (split at 0): a phase offset is split into a sine and a cosine part, `w < 0` is reflected; `amp` must not oscillate |
+| `"ExtrapolatingOscillatory"` | integration between the zeros of the oscillation with Wynn's epsilon on the partial sums, on a half line or the whole line (at machine precision asked for two digits beyond the goal: the epsilon table's estimate runs optimistic) |
+| `"Trapezoidal"`, `"TrapezoidalRule"`, `"RiemannRule"`, `"NewtonCotesRule"` | the equally-spaced fixed rules (below) |
+| `"LevinRule"`, `"OscillatorySingularity"`, `"PrincipalValue"` | below |
+| `"MonteCarlo"`, `"QuasiMonteCarlo"`, `"AdaptiveMonteCarlo"`, `"AdaptiveQuasiMonteCarlo"`, `"MultiPeriodic"`, `"DuffyCoordinates"`, `"MultidimensionalRule"`, `"CartesianRule"` | multidimensional (below) |
+
+Where `"DoubleExponentialOscillatory"` or `"ExtrapolatingOscillatory"` does not
+apply (a finite range, no `Sin`/`Cos` kernel of a linear phase, an oscillating
+amplitude) or does not converge, the integral is computed by the `Automatic`
+rules, as `"LevinRule"` falls back.  A recognised but not implemented method
+(`"MultipanelRule"`, ...) emits `NIntegrate::method` and returns unevaluated.
+`"OscillatorySingularity"` forces the exponential endpoint-map +
+integrate-between-the-zeros engine on the detected singular endpoint(s) (both
+are tried when neither is detected singular).
 
 The multidimensional methods: `"MonteCarlo"` (pseudo-random), `"QuasiMonteCarlo"`
 (randomised Sobol' points: 16 random digital shifts, the error three standard errors of
@@ -1489,13 +1508,75 @@ mapped onto the cube by Duffy's map, `1/Sqrt[x^2 + y^2]` on the unit square to 1
 digits); `"MultidimensionalRule"` (the Genz–Malik cubature alone); `"CartesianRule"` (the
 nested Gauss–Kronrod rule). Infinite ranges are mapped onto finite ones for all of them.
 The Monte-Carlo and lattice rules sample in machine precision: under
-`WorkingPrecision` they warn `NIntegrate::precw` and return the machine result.  `"OscillatorySingularity"`
-forces the exponential endpoint-map + integrate-between-the-zeros engine on the
-detected singular endpoint(s) (both are tried when neither is detected singular).
-A recognised but **not-yet-implemented**
-method (e.g. `"ClenshawCurtisRule"`, `"LobattoKronrodRule"`) emits
-`NIntegrate::method` and returns unevaluated rather than silently approximating.
+`WorkingPrecision` they warn `NIntegrate::precw` and return the machine result.
 
+#### Rules and strategies (`"GlobalAdaptive"`, `"LocalAdaptive"`, the `...Rule` methods)
+
+A strategy integrates panels with an interpolatory rule and its embedded rule;
+a panel's error is the difference of the two (scaled as in QUADPACK at machine
+precision).  The rules are built for any order from the Legendre polynomials and
+cached (`src/numerical_calculus/nrule.c`):
+
+| rule | `"Points" -> n` | nodes | exact to degree | embedded rule |
+|---|---|---|---|---|
+| `"GaussKronrodRule"` | 1–50 | `2n + 1` (n Gauss + n+1 Kronrod) | `3n + 1` (`3n + 2`, n odd) | n-point Gauss, `2n - 1` |
+| `"LobattoKronrodRule"` | 2–50 | `2n - 1` (n Lobatto incl. both ends + n-1 Kronrod) | `3n - 3` (`3n - 2`, n odd) | n-point Lobatto, `2n - 3` |
+| `"ClenshawCurtisRule"` | 3–257 (even n raised to n + 1) | n Chebyshev extreme points | n | every other node |
+| `"NewtonCotesRule"` (as a strategy's rule) | 3–21 (odd) | n equally spaced incl. both ends | n | every other node |
+
+`"Points" -> Automatic` is 5 at machine precision (Newton–Cotes 5); at
+`WorkingPrecision -> d` the Gauss-type rules take about `d/3 + 2` points and
+Clenshaw–Curtis `d + 1` (a fixed-order rule needs ever more panels per digit).
+Sub-options (an unknown one is `NIntegrate::optx`, a bad value
+`NIntegrate::badopt`; both leave the call unevaluated):
+
+| sub-option | default | meaning |
+|---|---|---|
+| `Method` | `"GaussKronrodRule"` | the panel rule (strategies only) |
+| `"SingularityHandler"` | `Automatic` | applied to a panel that touches an end of the range once it has been split `"SingularityDepth"` times: `"IMT"` maps it by `x = p + L e^(1 - 1/t)` from the singular end (every derivative vanishes at `t = 0`), `"SidiSin"` by Sidi's `x = p + L psi(t)`, `psi' = (8/3) sin^4(pi t)` (both ends; formed from the nearer end, with the series of `psi` near 0, so the distance to the end keeps its digits), each then integrated by the strategy's own rule two digits beyond the goal; `"DoubleExponential"` is tanh-sinh with the abscissae formed from the nearer end; `Automatic` is `"IMT"`, then `"DoubleExponential"`; `None` is bisection only. A handler that does not converge leaves the panel to bisection |
+| `"SingularityDepth"` | 4 | bisections before the handler; `Infinity`: never |
+| `"MaxErrorIncreases"` | 400 | `"GlobalAdaptive"`: the number of refinements after which the summed error estimate may have grown before the run stops with `NIntegrate::eincr` (and its estimate); `Infinity`: no limit |
+| `"Partitioning"` | 2 | a refined panel is split into this many equal parts (2–64) |
+| `"SymbolicProcessing"` | — | accepted and ignored |
+
+`MaxRecursion` bounds the bisections of one panel (`0`: the single panel, so
+`NIntegrate[x^17, {x, 0, 1}, Method -> {"GaussKronrodRule", "Points" -> 5},
+MaxRecursion -> 0]` is exact); under `Automatic` the global strategy may refine
+until it has spent about 16000 samples (at least 800 refinements), the local one
+until depth 30.  `MinRecursion -> m` starts from `2^m` equal panels; `MaxPoints`
+caps the samples.  `"LocalAdaptive"` accepts a panel once its error is below its
+width's share of the tolerance, which is taken from the rule's estimate over the
+whole range.  An infinite range is mapped onto a finite one (`x = a + t/(1 - t)`,
+or `x = t/(1 - t^2)` on the whole line) and its end left to the handler.
+
+At machine precision, a singular end other than 0 cannot be approached closer
+than an ulp of the end, and the sliver below it can hold a visible share of the
+integral (`(1 - x)^(-2/3)` on `[0, 1]`: `1.2e-5`).  When a handled panel's
+sliver, `|f|` at the nearest double times its width, is not negligible against
+the panel, the machine pass is re-run at machine-equivalent MPFR precision (as
+for a sample beyond the double range), where the distance to the end keeps its
+digits: `NIntegrate[x^(-1/3) (1 - x)^(-2/3), {x, 0, 1}, Method -> "GlobalAdaptive"]`
+is `Gamma[1/3] Gamma[2/3]` to 13 digits.
+
+#### WorkingPrecision on complex contours, rays and principal values
+
+A complex segment `z0 -> z1` is integrated in MPFR as the affine image of
+`[0, 1]` (Clenshaw–Curtis while it converges geometrically, else tanh-sinh), a
+complex ray `z0 + dir s` as the image of the half line (exp-sinh), with the map's
+nodes and direction taken from the iterator at the working precision (`Exp[I Pi/3]`
+is not its double); the real segments of a mixed contour keep the MPFR real-axis
+engine.  The far tail of a ray (`|s| > 2^10`), where a decaying integrand
+underflows even MPFR's exponent range, is sampled without its messages.  The
+principal value folds `f(c + t) + f(c - t)` about each pole in MPFR with both
+abscissae formed exactly and the pole carried to the precision each node needs:
+an exact pole (an iterator node or an `Exclusions` point, `1/3`) is
+re-numericalised at that precision, since at the working precision alone it
+stands `2^-bits` off the pole the interpreter evaluates (the principal value of
+`1/(x - 1/3)` on `[0, 1]` came out `-2.3` for `Log[2]`).  The pieces clear of the
+pole are integrated first and set the symmetric piece's absolute tolerance (the
+symmetric piece of an odd integrand is 0, which a relative test never
+certifies).  At machine precision the principal value now reports a piece that
+did not converge (`NIntegrate::accgl`).
 #### Levin collocation (`"LevinRule"`)
 
 For a highly oscillatory integrand of the form `f(x)·{Cos[g]|Sin[g]|Exp[I g]}`
@@ -1704,14 +1785,17 @@ Options: `WorkingPrecision` (default `MachinePrecision`), `PrecisionGoal`,
 `Exclusions` (`EvaluationMonitor` accepted and ignored).  Diagnostics:
 `NIntegrate::ncvb` (did not converge), `NIntegrate::izero` (every sample was 0),
 `NIntegrate::slwcon` (the half-line evaluation budget ran out),
-`NIntegrate::maxp` (Monte-Carlo did not reach the goal), `NIntegrate::method`, `NIntegrate::badopt`, `NIntegrate::inumr`
+`NIntegrate::maxp` (Monte-Carlo did not
+reach the goal), `NIntegrate::eincr` (`"GlobalAdaptive"`'s error estimate grew
+more than `"MaxErrorIncreases"` times), `NIntegrate::optx` (an unknown Method
+sub-option), `NIntegrate::method`, `NIntegrate::badopt`, `NIntegrate::inumr`
 (the integrand is not numeric), `NIntegrate::precw` (integrand values carry fewer
 digits than `WorkingPrecision`).
 
 ### Limitations
 
-Monte-Carlo and complex-contour paths are machine precision (high
-`WorkingPrecision` applies to real ranges, including a list of real nodes).  An
+Monte-Carlo paths are machine precision (high `WorkingPrecision` applies to
+real ranges, complex contours, rays and principal values).  An
 endpoint the driver introduces itself (an `Exclusions` split point) is taken to
 machine precision.  An integrand that symbolic evaluation expands into an
 ill-conditioned form (e.g. `LaguerreL[1000, 3940 E^(I phi)]`, which evaluates to
