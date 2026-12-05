@@ -710,13 +710,15 @@ static bool ni_poly_may_vanish_on(Expr* u, const char* var, int deg, double a, d
     if (deg == 1 || fabs(c2) <= 1e-12 * scale) {
         if (fabs(c1) <= 1e-12 * scale) return true;
         double r = -c0 / c1;
-        return r >= a - tol && r <= b + tol;
+        /* interior points only: a root at an endpoint (Sqrt[x] on [0, 1]) is
+         * not a split point, and its Solve cost more than the integral */
+        return r > a + tol && r < b - tol;
     }
     double disc = c1 * c1 - 4.0 * c2 * c0;
     if (disc < -1e-8 * (c1 * c1 + fabs(4.0 * c2 * c0))) return false;   /* complex pair */
     double sq = sqrt(disc > 0.0 ? disc : 0.0);
     double r1 = (-c1 - sq) / (2.0 * c2), r2 = (-c1 + sq) / (2.0 * c2);
-    return (r1 >= a - tol && r1 <= b + tol) || (r2 >= a - tol && r2 <= b + tol);
+    return (r1 > a + tol && r1 < b - tol) || (r2 > a + tol && r2 < b - tol);
 }
 
 /* Exact real roots in (a, b) of the polynomial factors of the integrand's
@@ -1448,21 +1450,25 @@ bool ni_singular_at(const Expr* e, const char* var, double c, double span) {
 /* e with var -> c + s var, each polynomial subterm expanded about c and its
  * constant term dropped when it vanishes at c (to rounding).  A new,
  * unevaluated expression (NULL on failure). */
-static Expr* ni_shift_walk(const Expr* e, const char* var, double c, double s, double span) {
+static Expr* ni_shift_walk(const Expr* e, const char* var, double c, double s, double span,
+                           const Expr* cx) {
     if (!e) return NULL;
     if (!ni_mentions(e, var)) return expr_copy((Expr*)e);
     int deg = ni_numeric_poly_degree(e, var);
     if (deg >= 1 && deg <= NI_SING_MAX_DEGREE) {
         Expr* sub = expr_new_function(expr_new_symbol(SYM_Plus),
-            (Expr*[]){ expr_new_real(c),
+            (Expr*[]){ cx ? expr_copy((Expr*)cx) : expr_new_real(c),
                        expr_new_function(expr_new_symbol(SYM_Times),
-                           (Expr*[]){ expr_new_real(s), expr_new_symbol(var) }, 2) }, 2);
+                           (Expr*[]){ cx ? expr_new_integer(s > 0 ? 1 : -1) : expr_new_real(s),
+                                      expr_new_symbol(var) }, 2) }, 2);
         Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                                        (Expr*[]){ expr_new_symbol(var), sub }, 2);
         Expr* ex = ni_ev(SYM_Expand,
                          (Expr*[]){ ni_ev2(SYM_ReplaceAll, expr_copy((Expr*)e), rule, var) },
                          1, var);
-        if (ex && ni_poly_vanishes_at(e, var, c, span)) {
+        /* with an inexact endpoint the constant term left by the
+         * substitution is its rounding: dropped; an exact one is exact */
+        if (ex && !cx && ni_poly_vanishes_at(e, var, c, span)) {
             double k0;
             if (ni_poly_eval_machine(ex, var, 0.0, &k0) && k0 != 0.0)
                 ex = ni_ev2(SYM_Plus, ex, expr_new_real(-k0), var);
@@ -1473,7 +1479,7 @@ static Expr* ni_shift_walk(const Expr* e, const char* var, double c, double s, d
     size_t n = e->data.function.arg_count;
     Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) {
-        a[i] = ni_shift_walk(e->data.function.args[i], var, c, s, span);
+        a[i] = ni_shift_walk(e->data.function.args[i], var, c, s, span, cx);
         if (!a[i]) {
             for (size_t j = 0; j < i; j++) expr_free(a[j]);
             free(a);
@@ -1486,7 +1492,26 @@ static Expr* ni_shift_walk(const Expr* e, const char* var, double c, double s, d
 }
 
 Expr* ni_shift_about(const Expr* body, const char* var, double c, double s, double span) {
-    Expr* w = ni_shift_walk(body, var, c, s, span);
+    return ni_shift_about_exact(body, var, c, s, span, NULL);
+}
+
+/* As ni_shift_about, with the endpoint given exactly (cx, an exact number
+ * equal to the double c): x -> cx + s var with no machine number in it, for
+ * the WorkingPrecision rules. */
+Expr* ni_shift_about_exact(const Expr* body, const char* var, double c, double s, double span,
+                           const Expr* cx) {
+    /* A dyadic endpoint (an integer, a half, ...) is the double exactly:
+     * substituted as an exact number, the expansion is exact and nothing of
+     * it is rounding (1/(10^-20 + (1 - x)^2) keeps its 10^-20, which a
+     * machine 1. would have left looking like a rounding residue). */
+    Expr* own = NULL;
+    if (!cx && isfinite(c) && fabs(c) < 1073741824.0 && ldexp(c, 20) == floor(ldexp(c, 20))) {
+        own = (c == floor(c)) ? expr_new_integer((int64_t)c)
+            : ni_ev("Rationalize", (Expr*[]){ expr_new_real(c), expr_new_integer(0) }, 2, var);
+        cx = own;
+    }
+    Expr* w = ni_shift_walk(body, var, c, s, span, cx);
+    expr_free(own);
     if (!w) return NULL;
     int vtok = mth_bind_push_name(var, 0);
     eval_clock_bump();
@@ -1871,6 +1896,28 @@ static void ni_sing_lattice(Expr* body, const char* var, double a, double b,
  * an even integrand is twice its half (on the whole line the half line then
  * takes the half-line rules: Cos[2 x]/(1 + x^2) the Ooura-Mori rule), an odd
  * one is 0 once its half is known to converge. */
+/* A numeric screen for ni_parity: f(x0) against f(-x0) at two abscissae
+ * (the context's compiled sampler, plain axis); false when the integrand is
+ * plainly neither even nor odd, which spares the symbolic test. */
+bool ni_parity_possible(NiCtx* c, double scale) {
+    static const double fr[2] = { 0.6180339887498949, 0.2763932022500210 };
+    bool even = true, odd = true;
+    arith_warnings_mute_push();
+    for (int i = 0; i < 2 && (even || odd); i++) {
+        double x0 = fr[i] * scale;
+        double _Complex p, m;
+        if (!ni_sample_machine(c, x0, &p) || !ni_sample_machine(c, -x0, &m)) {
+            arith_warnings_mute_pop();
+            return true;                      /* no verdict: ask the symbols */
+        }
+        double tol = 1e-12 * (cabs(p) + cabs(m)) + 1e-300;
+        if (cabs(p - m) > tol) even = false;
+        if (cabs(p + m) > tol) odd = false;
+    }
+    arith_warnings_mute_pop();
+    return even || odd;
+}
+
 int ni_parity(const Expr* body, const char* var) {
     if (!ni_mentions(body, var)) return 0;
     Expr* neg = ni_ev2(SYM_ReplaceAll, expr_copy((Expr*)body),

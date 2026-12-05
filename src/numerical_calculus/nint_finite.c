@@ -1125,7 +1125,8 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
      * [0, b] (ni_parity).  Even: twice the half.  Odd: 0 once the half
      * converges (a divergent odd integrand keeps the full range and its
      * warning). */
-    int par = (so.method == NI_AUTO && a == -b && b > 0.0) ? ni_parity(body, var) : 0;
+    int par = (so.method == NI_AUTO && a == -b && b > 0.0 && ni_parity_possible(&ctx, b))
+            ? ni_parity(body, var) : 0;
     NiAtt best;
     best.have = false;
     if (par != 0) {

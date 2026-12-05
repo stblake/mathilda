@@ -1324,6 +1324,29 @@ Out[3]= 3.67608
   settle is retried in `s = Log[x]` (symbolically, so `(E^s)^-1.01 E^s` is
   `E^(-0.01 s)`): `NIntegrate[1/x^1.01, {x, 1, Infinity}]` is `100.` (`99.91` with
   `NIntegrate::accgl` before).
+- **The same offset substitution at `WorkingPrecision`** when the singular
+  endpoint is exactly its double (an integer or a dyadic rational):
+  `NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]` is correct
+  to 40 places (32 before, labelled 40).
+- **Divergent integrals are reported, never given their finite part**: the
+  Gauss-Kronrod extrapolation is rejected when the totals grow one way (at
+  least doubling over the last four bisections) and the extrapolated value
+  disagrees with them in sign or by more than a factor 100 (QUADPACK's
+  divergence test); a pole at a nonzero endpoint is integrated in the offset,
+  so its growth shows.  `NIntegrate[1/x^2, {x, 0, 1}]` is a large value with a
+  warning (it was `-1.`, silently; `1/x^1.5` was `-2.`, `1/x^3` was `0.`).
+- **Even and odd integrands** (`f(-x)` evaluating exactly to `f(x)` or
+  `-f(x)`, after a two-point numeric screen) on a symmetric range: twice the
+  half, or `0.` once the half converges.  On the whole line the half line then
+  takes the half-line rules: `Cos[2 x]/(1 + x^2)` on `(-Infinity, Infinity)` is
+  15 places in 0.5 ms (10 places in 64 ms before).
+- **Oscillatory half lines at `WorkingPrecision`**: Ooura-Mori and the lobe
+  rule are asked for the working precision less 2 places under an Automatic
+  `PrecisionGoal` (the extra places cost a level or a few lobes), and
+  Ooura-Mori's growth extrapolation is capped at 1.5 per level:
+  `Sin[x]/x`, `Sin[x^2]` and `Cos[x]/(1 + x^2)` on `[0, Infinity)` at
+  `WorkingPrecision -> 30` are correct to 30 places (20, 20, 18 before).
+  The MPFR half-line cascade's internal samples are silent (`General::unfl`).
 - The machine finite rule stays the 7-15 Gauss-Kronrod pair: the 10-21 pair
   saves ~20% of the samples on smooth integrands, but its single first panel
   accepted a wrong value for `Cos[10^4 x^2]` on `[0, 1]`.

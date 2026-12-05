@@ -6,7 +6,6 @@
 # Regenerate with NINT_BATTERY_WRITE_KNOWN=1 (then review the diff).
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
-I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
 M16   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, -1, 1}, Method -> {"SymbolicPreprocessing", "EvenOddSubdivision
 M17   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, 0, Infinity}, Method -> "UnitCubeRescaling"]
 Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

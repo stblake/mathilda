@@ -873,8 +873,109 @@ int ni_mpfr_rc(NiCtx* ctx, DenRecentreKind kind, mpfr_srcptr a, mpfr_srcptr b,
  * endpoint-robust tanh-sinh rule.  (re, im) are initialised by the caller at
  * o->bits; returns whether the rule converged, with its level difference in
  * *abserr. */
+/* ------------------------------------------------------------------ *
+ *  Algebraic endpoint singularities in the offset (WorkingPrecision)  *
+ * ------------------------------------------------------------------ *
+ *
+ * The MPFR twin of ni_try_endpoint_shift (nint_finite.c).  A node next to
+ * an algebraic endpoint c != 0 is x = c - d with d known to the working bits,
+ * but x itself holds only the working bits of c, so 1 - x^2 at the last
+ * nodes of 1/Sqrt[1 - x^2] keeps about half of them: at WorkingPrecision ->
+ * 40 the result had 32 correct places (labelled 40).  Integrated in the
+ * offset t = |x - c|, with every polynomial base re-expanded about c exactly
+ * (1 - (1 - t)^2 = 2 t - t^2), the nodes reach the singular point at t = 0 to
+ * every bit.  Taken only when the endpoint's working-precision value is the
+ * double itself (an integer or a dyadic rational, or a machine number given
+ * as the limit), so the shifted expression is exact; both ends singular:
+ * split at the midpoint. */
+
+/* The exact number equal to the endpoint double d (NULL when its exact value
+ * is not that double: an irrational or a non-dyadic limit). */
+static Expr* ni_mp_exact_end(const NiOpts* o, double d) {
+    mpfr_t v;
+    mpfr_init2(v, o->bits);
+    ni_endpoint_mpfr(o, d, v);
+    bool same = mpfr_cmp_d(v, d) == 0;
+    mpfr_clear(v);
+    if (!same || !isfinite(d)) return NULL;
+    if (d == floor(d) && fabs(d) < 9e15) return expr_new_integer((int64_t)d);
+    /* a dyadic d = m 2^e: Rationalize[d, 0] is exact for it */
+    Expr* call = expr_new_function(expr_new_symbol("Rationalize"),
+                                   (Expr*[]){ expr_new_real(d), expr_new_integer(0) }, 2);
+    return eval_and_free(call);
+}
+
+static bool ni_mp_shift_piece(NiCtx* ctx, double c, const Expr* cx, double s, double len,
+                              const NiOpts* o, mpfr_t re, mpfr_t im, double* err) {
+    const char* var = ctx->bind->name;
+    Expr* nb = ni_shift_about_exact(ctx->body, var, c, s, len, cx);
+    if (!nb || !ni_mentions(nb, var)) { expr_free(nb); return false; }
+    NiCtx nc;
+    ni_ctx_init(&nc, nb, ctx->bind, ctx->spec, ctx->cx);
+    nc.ac_enabled = ctx->ac_enabled;
+    nc.ep_lo = 0.0; nc.ep_hi = len;
+    NiOpts po = *o;
+    po.spec_nodes = NULL; po.spec_nnodes = 0;
+    po.pre_body = NULL; po.exact_body = NULL;
+    bool conv = ni_mpfr_finite(&nc, 0.0, len, &po, re, im, err);
+    autocompiled_free(nc.ac);
+    autocompiled_free(nc.ac_prec);
+    expr_free(nb);
+    return conv && mpfr_number_p(re) && mpfr_number_p(im);
+}
+
+/* 1: done (re, im, *abserr, *conv set); 0: does not apply */
+static int ni_mpfr_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* o,
+                                  mpfr_t re, mpfr_t im, double* abserr, bool* conv) {
+    if (!(b > a) || ctx->map_mode != NI_MAP_AFFINE || creal(ctx->x_scale) != 1.0
+        || cimag(ctx->x_scale) != 0.0 || ctx->x_shift != 0.0)
+        return 0;
+    const char* var = ctx->bind->name;
+    double span = b - a;
+    bool sa = ni_singular_at(ctx->body, var, a, span);
+    bool sb = ni_singular_at(ctx->body, var, b, span);
+    Expr* ca = (sa && a != 0.0) ? ni_mp_exact_end(o, a) : NULL;
+    Expr* cb = (sb && b != 0.0) ? ni_mp_exact_end(o, b) : NULL;
+    if (!ca && !cb) return 0;
+    long bits = o->bits;
+    mpfr_t r1, i1;
+    mpfr_inits2(bits, r1, i1, (mpfr_ptr)0);
+    bool ok = true, cv = true;
+    double e = 0.0, e1 = 0.0;
+    mpfr_set_zero(re, 1); mpfr_set_zero(im, 1);
+    if (sa && sb) {
+        double m = a + 0.5 * span;
+        if (ca) cv = ni_mp_shift_piece(ctx, a, ca, 1.0, m - a, o, r1, i1, &e1) && cv;
+        else cv = ni_mpfr_finite(ctx, a, m, o, r1, i1, &e1) && cv;
+        ok = mpfr_number_p(r1) && mpfr_number_p(i1);
+        mpfr_add(re, re, r1, MPFR_RNDN); mpfr_add(im, im, i1, MPFR_RNDN); e += e1;
+        if (ok) {
+            if (cb) cv = ni_mp_shift_piece(ctx, b, cb, -1.0, b - m, o, r1, i1, &e1) && cv;
+            else cv = ni_mpfr_finite(ctx, m, b, o, r1, i1, &e1) && cv;
+            ok = mpfr_number_p(r1) && mpfr_number_p(i1);
+            mpfr_add(re, re, r1, MPFR_RNDN); mpfr_add(im, im, i1, MPFR_RNDN); e += e1;
+        }
+    } else if (ca) {
+        cv = ni_mp_shift_piece(ctx, a, ca, 1.0, span, o, re, im, &e);
+        ok = mpfr_number_p(re) && mpfr_number_p(im);
+    } else {
+        cv = ni_mp_shift_piece(ctx, b, cb, -1.0, span, o, re, im, &e);
+        ok = mpfr_number_p(re) && mpfr_number_p(im);
+    }
+    mpfr_clears(r1, i1, (mpfr_ptr)0);
+    expr_free(ca); expr_free(cb);
+    if (!ok) return 0;
+    *abserr = e; *conv = cv;
+    return 1;
+}
+
 bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
                            mpfr_t re, mpfr_t im, double* abserr) {
+    if (o->method == NI_AUTO && !ni_rules_engaged(o)) {
+        bool sconv = false;
+        if (ni_mpfr_endpoint_shift(ctx, a, b, o, re, im, abserr, &sconv) == 1)
+            return sconv;
+    }
     long bits = o->bits;
     mpfr_t am, bm;
     mpfr_init2(am, bits); mpfr_init2(bm, bits);

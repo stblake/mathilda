@@ -871,7 +871,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
 
     /* an exactly even integrand: twice the half line [0, oo), where the
      * half-line rules apply (Ooura-Mori, contour rotation, exp-sinh) */
-    int par = (o->method == NI_AUTO) ? ni_parity(body, var) : 0;
+    int par = (o->method == NI_AUTO && ni_parity_possible(&ctx, 1.0)) ? ni_parity(body, var) : 0;
     if (par > 0) {
         ni_bind_restore(&bind);
         autocompiled_free(ctx.ac);

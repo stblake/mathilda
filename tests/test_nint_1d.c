@@ -64,7 +64,7 @@ static bool close_to(const char* input, const char* expected, double tol) {
 static bool rel_digits(const char* input, const char* expected, double d) {
     char buf[4096];
     snprintf(buf, sizeof buf,
-             "Module[{r = (%s), t = N[%s, 30]}, NumberQ[r] && Abs[(r - t)/t] < 10^-%.3g]",
+             "Module[{r = (%s), t = N[%s, 60]}, NumberQ[r] && Abs[(r - t)/t] < 10^-%.3g]",
              input, expected, d);
     char* s = eval_str(buf);
     bool ok = (strcmp(s, "True") == 0);
@@ -239,6 +239,14 @@ static void test_endpoint_singularities_wp(void) {
     ASSERT_DIGITS("NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 30]", "Pi", 26);
     ASSERT_DIGITS("NIntegrate[1/Sqrt[x (1 - x)], {x, 0, 1}, WorkingPrecision -> 30]", "Pi", 26);
     ASSERT_DIGITS("NIntegrate[(1 - x)^(-2/3), {x, 0, 1}, WorkingPrecision -> 30]", "3", 26);
+    /* both ends algebraic at a nonzero end: the offset substitution at the
+     * working precision (32 of 40 places before, labelled 40: I48) */
+    ASSERT_DIGITS("NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]", "Pi", 38);
+    ASSERT_DIGITS("NIntegrate[1/Sqrt[x (1 - x)], {x, 0, 1}, WorkingPrecision -> 40]", "Pi", 38);
+    ASSERT_DIGITS("NIntegrate[x^2/Sqrt[1 - x^2], {x, 0, 1}, WorkingPrecision -> 40]", "Pi/4", 38);
+    ASSERT_DIGITS("NIntegrate[Log[1 - x] Exp[x], {x, 0, 1}, WorkingPrecision -> 40]",
+                  "-E (EulerGamma + ExpIntegralE[1, 1])", 38);
+    ASSERT_TRUE_EXPR("Precision[NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]] >= 38");
 }
 
 static void test_phase_substitution(void) {

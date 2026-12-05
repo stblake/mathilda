@@ -590,9 +590,12 @@ bool ni_symbolic_swell(Expr* held, Expr* evald);
 bool ni_poly_eval_machine(const Expr* u, const char* var, double x, double* out);
 bool ni_singular_at(const Expr* body, const char* var, double c, double span);
 Expr* ni_shift_about(const Expr* body, const char* var, double c, double s, double span);
+Expr* ni_shift_about_exact(const Expr* body, const char* var, double c, double s, double span,
+                           const Expr* cx);
 int ni_peak_features(const Expr* body, const char* var, double* centres, double* widths,
                      int maxn);
 int ni_parity(const Expr* body, const char* var);
+bool ni_parity_possible(NiCtx* c, double scale);
 bool ni_held_body_numeric(Expr* body, Expr** specs, size_t nspecs);
 
 /* ---- nint_finite.c ---- */
