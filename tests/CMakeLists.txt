@@ -2168,6 +2168,10 @@ add_executable(nint_region_tests test_nint_region.c $<TARGET_OBJECTS:mathilda_co
 target_include_directories(nint_region_tests PRIVATE ../src ../src/numerical_calculus)
 add_executable(nint_overhead_tests test_nint_overhead.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_overhead_tests PRIVATE ../src ../src/numerical_calculus)
+# One-dimensional engines and preprocessing (MinRecursion, izero, peaks,
+# endpoint singularities, phase substitution, lattice-head jumps).
+add_executable(nint_1d_tests test_nint_1d.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_1d_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(ndsolve_tests test_ndsolve.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_tests PRIVATE ../src ../src/numerical_calculus)

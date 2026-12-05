@@ -37,6 +37,10 @@
  * the real axis inside the range is left to the other rules. */
 #define NI_ROT_MAX_GROUPS 16
 
+static bool ni_has_bessel_phase(const Expr* e, const char* var);
+static bool ni_rot_ray_run(NiBind* bind, Expr* G, const NiOpts* o, bool mach,
+                           mpfr_t re, mpfr_t im, double* err);
+
 
 typedef struct { double maxre; bool ok; const char* var; int nroots; } NiRotScan;
 
@@ -125,7 +129,7 @@ static void ni_rot_scan(Expr* e, NiRotScan* sc, double a) {
 /* int over the ray X0 + i s t (s = +-1) of A e^(lam x), or, for s = 0, over the
  * real half line [X0, oo), at the working precision; adds into (re, im). */
 static bool ni_rot_ray(NiBind* bind, const char* var, Expr* A, Expr* lam, int64_t X0, int s,
-                       const NiOpts* o, mpfr_t re, mpfr_t im, double* err) {
+                       const NiOpts* o, bool mach, mpfr_t re, mpfr_t im, double* err) {
     ni_bind_clear_temp(symtab_get_def(var));
     Expr* X0e = expr_new_integer(X0);
     Expr* z = s ? ni_ev2(SYM_Plus, expr_copy(X0e),
@@ -143,6 +147,47 @@ static bool ni_rot_ray(NiBind* bind, const char* var, Expr* A, Expr* lam, int64_
     if (s) G = ni_ev2(SYM_Times, ni_ev2(SYM_Times, expr_new_integer(s), expr_new_symbol(SYM_I), var),
                       G, var);
     if (!G) return false;
+    /* The ray integrand decays exponentially: its far samples underflow (an
+     * arbitrary-precision e^(-1000 t) at t = 10^3), which is the 0 the rule
+     * expects, not a General::unfl for the user.  Silenced and unseen by
+     * Check[] (the fired count is restored). */
+    unsigned long fired0 = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    bool rok = ni_rot_ray_run(bind, G, o, mach, re, im, err);
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired0);
+    expr_free(G);
+    return rok;
+}
+
+static bool ni_rot_ray_run(NiBind* bind, Expr* G, const NiOpts* o, bool mach,
+                           mpfr_t re, mpfr_t im, double* err) {
+    if (mach) {
+        /* machine rays (no Bessel factor): the ray integrand decays
+         * exponentially, exp-sinh settles it to the double's precision; its
+         * own context, so a far sample that underflows into an arbitrary
+         * precision number does not void the caller's machine pass */
+        NiContext rcx;
+        ni_context_init(&rcx);
+        NiCtx gc;
+        ni_ctx_init(&gc, G, bind, numeric_machine_spec(), &rcx);
+        gc.ac_enabled = true;
+        double _Complex v; double e = INFINITY;
+        bool conv = dequad_halfline_machine(ni_sample_machine, &gc, 0.0, NI_MACHINE_MIN_RELTOL,
+                                            NI_DE_LEVELS_AUTO, &v, &e);
+        bool ok = isfinite(creal(v)) && isfinite(cimag(v));
+        if (ok) {
+            mpfr_t t;
+            mpfr_init2(t, mpfr_get_prec(re));
+            mpfr_set_d(t, creal(v), MPFR_RNDN); mpfr_add(re, re, t, MPFR_RNDN);
+            mpfr_set_d(t, cimag(v), MPFR_RNDN); mpfr_add(im, im, t, MPFR_RNDN);
+            mpfr_clear(t);
+            *err += e;
+        }
+        autocompiled_free(gc.ac);
+        autocompiled_free(gc.ac_prec);
+        return ok && conv;
+    }
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = o->bits;
     NiCtx gc;
     ni_ctx_init(&gc, G, bind, sp, o->cx);
@@ -162,7 +207,6 @@ static bool ni_rot_ray(NiBind* bind, const char* var, Expr* A, Expr* lam, int64_
     mpfr_clears(a0, rr, ri, (mpfr_ptr)0);
     autocompiled_free(gc.ac);
     autocompiled_free(gc.ac_prec);
-    expr_free(G);
     return ok && conv;
 }
 
@@ -170,7 +214,7 @@ static bool ni_rot_ray(NiBind* bind, const char* var, Expr* A, Expr* lam, int64_
  * converged; false (nothing usable written) otherwise.  ctx is the half-line
  * context (affine, unreflected), bind its variable frame. */
 static bool ni_try_rotated_halfline_mpfr(NiCtx* ctx, NiBind* bind, Expr* body, const char* var,
-                                         double a, const NiOpts* o,
+                                         double a, const NiOpts* o, NiCtx* mach,
                                          mpfr_t re, mpfr_t im, double* abserr) {
     if (!nc_has_phase(body, var)) return false;
     ni_bind_clear_temp(symtab_get_def(var));
@@ -221,9 +265,15 @@ static bool ni_try_rotated_halfline_mpfr(NiCtx* ctx, NiBind* bind, Expr* body, c
     }
     bool done = false;
     if (sc.ok && nosc > 0) {
-        double x0 = a + 1.0;
+        /* The rays start at the range's own start when nothing forces them
+         * farther out: no singularity of an amplitude to pass (sc.maxre) and
+         * no Bessel factor (whose Hankel form holds from nchk on).  Starting
+         * at a + 1 put a finite piece [a, a + 1] in front, which for a high
+         * frequency (Cos[1000 x] Exp[-x]: 160 periods) cost far more at the
+         * working precision than the rays themselves. */
+        double x0 = a;
         if (isfinite(sc.maxre) && sc.maxre + 1.0 > x0) x0 = sc.maxre + 1.0;
-        if (x0 < nchk) x0 = nchk;
+        if (ni_has_bessel_phase(body, var) && x0 < nchk) x0 = nchk;
         int64_t X0 = (int64_t)ceil(x0);
         long bits = o->bits;
         mpfr_t tr, ti, pr, pi;
@@ -232,7 +282,18 @@ static bool ni_try_rotated_halfline_mpfr(NiCtx* ctx, NiBind* bind, Expr* body, c
         double err = 0.0;
         bool all = true;
         /* [a, X0]: the integrand itself */
-        if ((double)X0 > a) {
+        if ((double)X0 > a && mach) {
+            /* machine rays: the finite piece by the machine cascade */
+            NiOpts mo = *o;
+            mo.prec_mpfr = false;
+            NiAtt fa = ni_core_finite(mach, a, (double)X0, &mo);
+            if (!fa.have || !fa.conv) all = false;
+            else {
+                mpfr_set_d(pr, creal(fa.val), MPFR_RNDN); mpfr_add(tr, tr, pr, MPFR_RNDN);
+                mpfr_set_d(pi, cimag(fa.val), MPFR_RNDN); mpfr_add(ti, ti, pi, MPFR_RNDN);
+                err += fa.err;
+            }
+        } else if ((double)X0 > a) {
             double ferr = 0.0;
             if (!ni_mpfr_finite(ctx, a, (double)X0, o, pr, pi, &ferr)) all = false;
             if (!mpfr_number_p(pr) || !mpfr_number_p(pi)) all = false;
@@ -240,7 +301,8 @@ static bool ni_try_rotated_halfline_mpfr(NiCtx* ctx, NiBind* bind, Expr* body, c
         }
         for (int j = 0; j < ng && all; j++) {
             int s = cimag(lamd[j]) > 1e-12 ? 1 : cimag(lamd[j]) < -1e-12 ? -1 : 0;
-            if (!ni_rot_ray(bind, var, amps[j], lams[j], X0, s, o, tr, ti, &err)) all = false;
+            if (!ni_rot_ray(bind, var, amps[j], lams[j], X0, s, o, mach != NULL, tr, ti, &err))
+                all = false;
         }
         if (all) {
             mpfr_set(re, tr, MPFR_RNDN); mpfr_set(im, ti, MPFR_RNDN);
@@ -321,7 +383,10 @@ static bool ni_try_rotated_halfline_machine(NiCtx* rc, NiBind* bind, Expr* body,
     mpfr_t re, im;
     mpfr_inits2(mo.bits, re, im, (mpfr_ptr)0);
     double err = INFINITY;
-    bool conv = ni_try_rotated_halfline_mpfr(&mctx, bind, body, var, a, &mo, re, im, &err);
+    /* machine rays and finite piece unless a Bessel factor is involved:
+     * its Hankel expansion is evaluated at the modest MPFR precision */
+    NiCtx* mach = ni_has_bessel_phase(body, var) ? NULL : rc;
+    bool conv = ni_try_rotated_halfline_mpfr(&mctx, bind, body, var, a, &mo, mach, re, im, &err);
     if (conv) {
         double vr = mpfr_get_d(re, MPFR_RNDN), vi = mpfr_get_d(im, MPFR_RNDN);
         conv = isfinite(vr) && isfinite(vi) && isfinite(err);
@@ -336,6 +401,238 @@ static bool ni_try_rotated_halfline_machine(NiCtx* rc, NiBind* bind, Expr* body,
     return conv;
 }
 #endif /* USE_MPFR */
+
+/* ------------------------------------------------------------------ *
+ *  Narrow peaks on an infinite range (machine precision)              *
+ * ------------------------------------------------------------------ *
+ *
+ * Exp-sinh and sinh-sinh place their first nodes at offsets of order 1 from
+ * the origin of the map and spread them geometrically: a peak of width 1 at
+ * x = 100 (Exp[-(x - 100)^2] on the whole line) falls between two nodes at
+ * every level, every sample is 0, and the levels agree on 0.  A peak read off
+ * the integrand (ni_peak_features) that is narrow against its distance from
+ * the map origin becomes a split point instead: each tail is an exp-sinh
+ * half line STARTED at the peak (its nodes cluster double-exponentially at
+ * the start, on every scale), and a stretch between two points is a finite
+ * range with the peaks' breakpoint ladders (ni_core_finite). */
+#define NI_INF_PEAKS 8
+
+/* The split points in x of the narrow peaks inside (lo, hi) (lo, hi may be
+ * infinite), sorted; their count. */
+static int ni_inf_cuts(Expr* body, const char* var, double lo, double hi,
+                       double* cuts) {
+    double cs[NI_INF_PEAKS], ws[NI_INF_PEAKS];
+    int np = ni_peak_features(body, var, cs, ws, NI_INF_PEAKS);
+    int n = 0;
+    bool narrow = false;
+    double org = isfinite(lo) ? lo : (isfinite(hi) ? hi : 0.0);
+    for (int i = 0; i < np; i++) {
+        double c = cs[i], w = ws[i];
+        if (!(c > lo && c < hi)) continue;
+        /* narrow against its distance from the origin of the map, or on the
+         * scale of the map's first nodes */
+        if (w < 0.125 * fmax(fabs(c - org), 1.0)) narrow = true;
+        cuts[n++] = c;
+    }
+    /* Once the range is split, every peak is a cut: a broad one next to the
+     * origin (Exp[-(x - 3)^2] beside a narrow peak at 500) would otherwise sit
+     * inside a half line started hundreds of widths away from it. */
+    if (!narrow) return 0;
+    qsort(cuts, (size_t)n, sizeof(double), ni_dbl_cmp);
+    return n;
+}
+
+/* Integral over (lo, hi) (one end or both infinite) split at cuts[0..n-1]:
+ * an infinite end is an exp-sinh half line started at the outermost point,
+ * a stretch between finite points a finite range.  ctx's map is used and
+ * restored.  false when a piece has no estimate. */
+static bool ni_inf_split_machine(NiCtx* ctx, double lo, double hi, const double* cuts,
+                                 int n, const NiOpts* o, double reltol,
+                                 double _Complex* val, double* err, bool* conv) {
+    double _Complex sc = ctx->x_scale, sh = ctx->x_shift;
+    double ea = ctx->ep_lo, eb = ctx->ep_hi;
+    double _Complex tot = 0.0;
+    double terr = 0.0;
+    bool allc = true, ok = true;
+    double pts[NI_INF_PEAKS + 2];
+    int np = 0;
+    if (isfinite(lo)) pts[np++] = lo;
+    for (int i = 0; i < n; i++) pts[np++] = cuts[i];
+    if (isfinite(hi)) pts[np++] = hi;
+    /* the finite stretches, on the plain axis */
+    ctx->x_scale = 1.0; ctx->x_shift = 0.0;
+    for (int i = 0; i + 1 < np && ok; i++) {
+        ctx->ep_lo = pts[i]; ctx->ep_hi = pts[i + 1];
+        NiAtt r = ni_core_finite(ctx, pts[i], pts[i + 1], o);
+        if (!r.have) { ok = false; break; }
+        tot += r.val; terr += r.err;
+        if (!r.conv) allc = false;
+    }
+    ctx->ep_lo = ea; ctx->ep_hi = eb;
+    /* the infinite tails, exp-sinh from the outermost points */
+    for (int side = -1; side <= 1 && ok; side += 2) {
+        if (side < 0 && isfinite(lo)) continue;
+        if (side > 0 && isfinite(hi)) continue;
+        ctx->x_scale = (double)side;
+        ctx->x_shift = side < 0 ? pts[0] : pts[np - 1];
+        double _Complex v; double e;
+        bool c = dequad_halfline_machine(ni_sample_machine, ctx, 0.0, reltol,
+                                         ni_de_levels(o), &v, &e);
+        if (!isfinite(creal(v)) || !isfinite(cimag(v))) { ok = false; break; }
+        tot += v; terr += e;
+        if (!c) allc = false;
+    }
+    ctx->x_scale = sc; ctx->x_shift = sh;
+    if (!ok) return false;
+    *val = tot; *err = terr; *conv = allc;
+    return true;
+}
+
+/* Every exp-sinh / sinh-sinh sample was 0 and no peak was read off the
+ * integrand: probe |f| on a log-spaced grid of offsets 10^-6 .. 10^8 from the
+ * map origin (both signs for the whole line) for a point where it is not 0,
+ * to be split at like a peak.  1 with *cut set when one is found, else 0. */
+static int ni_inf_zero_probe(NiCtx* ctx, double lo, double hi, double* cut) {
+    double _Complex sc = ctx->x_scale, sh = ctx->x_shift;
+    ctx->x_scale = 1.0; ctx->x_shift = 0.0;
+    double org = isfinite(lo) ? lo : (isfinite(hi) ? hi : 0.0);
+    double best = 0.0, bx = 0.0;
+    arith_warnings_mute_push();
+    for (int k = 0; k <= 1400; k++) {
+        double d = pow(10.0, -6.0 + 0.01 * k);
+        for (int side = -1; side <= 1; side += 2) {
+            double x = org + side * d;
+            if (!(x > lo && x < hi)) continue;
+            double _Complex v;
+            if (ni_sample_machine(ctx, x, &v) && cabs(v) > best) { best = cabs(v); bx = x; }
+        }
+    }
+    arith_warnings_mute_pop();
+    ctx->x_scale = sc; ctx->x_shift = sh;
+    if (!(best > 0.0)) return 0;
+    *cut = bx;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Evaluation budget of the machine half-line cascade                 *
+ * ------------------------------------------------------------------ *
+ *
+ * The half-line rules sample ever farther out (exp-sinh to x ~ e^700, the
+ * lobe rule to its 600th zero), and an integrand whose evaluation cost grows
+ * without bound there -- Sin[Exp[x]] at x = 6.6e6 is the sine of an MPFR
+ * number of 10^7 exponent bits, 2.7 s, and the next exp-sinh node is at
+ * x = 4e18 -- ran for ever.  Two bounds, both through this sampler:
+ *   - a horizon: a sample beyond NI_HL_FAR of the start that costs more than
+ *     NI_HL_SLOW seconds and NI_HL_GROWTH times the first sample (a cost that
+ *     GREW: an integrand slow everywhere, a nested NIntegrate, is not cut)
+ *     marks its abscissa, and no sample at or beyond it is taken (the rule
+ *     then sees a failed sample: the tail is cut there);
+ *   - a wall-clock budget of NI_HL_BUDGET seconds for the whole cascade, read
+ *     every 16 samples, after which every sample is declined and the result
+ *     is reported unconverged (NIntegrate::slwcon).
+ * A phase the symbolic substitution can take (ni_try_phase_substitution)
+ * never gets here; this is the backstop for one it cannot. */
+#define NI_HL_FAR     1e3
+#define NI_HL_SLOW    0.05
+#define NI_HL_GROWTH  100.0
+#define NI_HL_BUDGET  30.0
+
+typedef struct {
+    NiCtx* c;
+    double a;          /* start of the half line (sampling variable)   */
+    double t0;         /* cascade start (mth_mono_seconds)               */
+    double horizon;    /* |u - a| at or beyond which no sample is taken */
+    double base;       /* cost of the first sample (-1: not yet taken)  */
+    unsigned long n;
+    bool exhausted;    /* the wall-clock budget ran out                 */
+} NiHlBudget;
+
+static bool ni_hl_sample(void* vp, double u, double _Complex* out) {
+    NiHlBudget* b = (NiHlBudget*)vp;
+    if (b->exhausted) return false;
+    double d = fabs(u - b->a);
+    if (d >= b->horizon) return false;
+    bool far = d > NI_HL_FAR * (1.0 + fabs(b->a));
+    bool first = b->base < 0.0;
+    bool timed = far || first || ((++b->n & 15u) == 0);
+    double w0 = timed ? mth_mono_seconds() : 0.0;
+    bool ok = ni_sample_machine(b->c, u, out);
+    if (timed) {
+        double w1 = mth_mono_seconds();
+        if (first) b->base = w1 - w0;
+        else if (far && w1 - w0 > NI_HL_SLOW && w1 - w0 > NI_HL_GROWTH * b->base)
+            b->horizon = d;
+        if (w1 - b->t0 > NI_HL_BUDGET) b->exhausted = true;
+    }
+    return ok;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Algebraic tails: the logarithmic substitution                      *
+ * ------------------------------------------------------------------ *
+ *
+ * An integrand decaying like x^-p, p just above 1 (1/x^1.01 on [1, oo)),
+ * has a share 100 X^-0.01 of its integral beyond X: still 0.1 past the
+ * largest double.  No rule sampling x can reach it (NIntegrate returned
+ * 99.91 for 100, warned).  In s = Log[x] the same tail is e^(-(p - 1) s), an
+ * exponential decay on the scale 1/(p - 1) that exp-sinh resolves to machine
+ * precision -- provided the integrand is rewritten symbolically, so that
+ * (E^s)^-1.01 E^s becomes E^(-0.01 s) instead of an overflow at s = 710.
+ * Taken for a non-oscillatory integrand only, after the half-line cascade
+ * failed, and kept only when it converges; [a, 1] (a <= 0) stays a finite
+ * range.  Its samples run in a context of their own: one that still leaves
+ * the double range is a decline, not an escalation of the caller's pass. */
+static bool ni_try_log_tail(NiCtx* ctx, Expr* body, const char* var, double a,
+                            const NiOpts* o, double reltol,
+                            double _Complex* val, double* err) {
+    double c = (a > 0.0) ? a : 1.0;
+    Expr* ex = ni_ev2(SYM_Power, expr_new_symbol(SYM_E), expr_new_symbol(var), var);
+    Expr* sub = ni_ev2(SYM_ReplaceAll, expr_copy(body),
+                       ni_ev2(SYM_Rule, expr_new_symbol(var), expr_copy(ex), var), var);
+    Expr* b2 = sub ? ni_ev2(SYM_Times, sub, ex, var) : NULL;
+    if (!sub) expr_free(ex);
+    if (!b2) return false;
+    /* (E^s)^p -> E^(p s): exact for real s, and what keeps the samples in
+     * the double range (the evaluator keeps (E^s)^p as it stands, rightly for
+     * a complex s) */
+    {
+        Expr* pp = expr_new_symbol("NIntegrate`Private`p");
+        Expr* pat = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
+                           (Expr*[]){ expr_new_symbol(SYM_E), expr_new_symbol(var) }, 2),
+                       expr_new_function(expr_new_symbol(SYM_Pattern),
+                           (Expr*[]){ expr_copy(pp),
+                                      expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 2);
+        Expr* rhs = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E),
+                       expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_copy(pp), expr_new_symbol(var) }, 2) }, 2);
+        expr_free(pp);
+        Expr* rule = expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ pat, rhs }, 2);
+        b2 = ni_ev2(SYM_ReplaceAll, b2, rule, var);
+        if (!b2) return false;
+    }
+    NiContext lcx;
+    ni_context_init(&lcx);
+    NiCtx lc;
+    ni_ctx_init(&lc, b2, ctx->bind, numeric_machine_spec(), &lcx);
+    lc.ac_enabled = true;
+    double _Complex v = 0.0; double e = INFINITY;
+    bool conv = dequad_halfline_machine(ni_sample_machine, &lc, log(c), reltol,
+                                        ni_de_levels(o), &v, &e);
+    autocompiled_free(lc.ac);
+    autocompiled_free(lc.ac_prec);
+    expr_free(b2);
+    if (!conv || lcx.beyond || !isfinite(creal(v)) || !isfinite(cimag(v))) return false;
+    if (a < c) {
+        NiAtt f = ni_core_finite(ctx, a, c, o);
+        if (!f.have || !f.conv) return false;
+        v += f.val; e += f.err;
+    }
+    *val = v; *err = e;
+    return true;
+}
 
 Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                                 bool reflect, double sign, const NiOpts* o) {
@@ -356,12 +653,30 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
         ni_endpoint_mpfr(o, a, am);
         double abserr;
         double mreltol = ni_mpfr_reltol(o);
+        /* The oscillatory rules below are asked for the working precision
+         * less 2 digits, not the Automatic PrecisionGoal (WP - 10): a
+         * double-exponential level doubles the digits and a Wynn lobe adds a
+         * fixed number, so the last eight digits cost a level or a few lobes,
+         * and the result then carries the precision it is labelled with
+         * (Sin[x]/x at WorkingPrecision -> 30 had 20 correct digits,
+         * Cos[x]/(1 + x^2) 18). */
+        double oreltol = mreltol;
+        if (!(o->prec_goal > 0.0)) {
+            double t = pow(10.0, -(ni_wp_digits(o) - 2.0));
+            if (t < oreltol && t > 0.0) oreltol = t;
+        }
         /* Geometry ctx: the zero-finding for the oscillatory fallback needs only
          * a few correct digits, so it samples at machine precision — a shallow
          * copy of ctx with the machine spec (borrowed pointers, never freed). */
         NiCtx gctx = ctx;
         gctx.spec = numeric_machine_spec();
         bool conv = false;
+        /* the cascade's samples are internal: an MPFR exponential that
+         * underflows far out (a complex-decaying integrand) is the 0 the rule
+         * expects, not a General::unfl for the user (silenced, and restored
+         * out of Check's sight) */
+        unsigned long hl_fired = mth_msg_fired_count();
+        mth_msg_suppress_push();
 
         /* Fast path: a well-aligned Fourier integrand ∫_0^∞ amp·{sin|cos}(ωx) dx
          * is done by the Ooura–Mori double-exponential rule, whose nodes fall on
@@ -373,12 +688,12 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             OscDeKind fkind; double fomega;
             if (ni_fourier_detect(body, var, &fkind, &fomega))
                 conv = oscde_fourier_mpfr(ni_sample_mpfr, &ctx, fomega, fkind,
-                                          bits, mreltol, 16, re, im, &abserr);
+                                          bits, oreltol, 16, re, im, &abserr);
         }
         /* Any other sum of linear-phase groups (several frequencies, Bessel
          * factors): rotate each group off the real axis. */
         if (!conv && o->method == NI_AUTO && !reflect)
-            conv = ni_try_rotated_halfline_mpfr(&ctx, &bind, body, var, a, o, re, im, &abserr);
+            conv = ni_try_rotated_halfline_mpfr(&ctx, &bind, body, var, a, o, NULL, re, im, &abserr);
 
         /* A narrow or far-off-centre feature (exp(-x^2 - b/x^2), x^n e^-x,
          * a Lorentzian peak): the exp-sinh rule recentred on it (denint.h). */
@@ -386,7 +701,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
             conv = ni_mpfr_rc(&ctx, DEN_RC_HALFLINE, am, NULL, o, 0, re, im, &abserr) == 1;
         if (!conv && o->method == NI_LEVIN) {
             conv = osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                      a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
+                                      a, bits, oreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                       re, im, &abserr);
         } else if (!conv) {
             conv = dequad_halfline_mpfr(ni_sample_mpfr, &ctx, am, bits,
@@ -402,7 +717,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_init2(ore, bits); mpfr_init2(oim, bits);
                 double oerr;
                 if (osc_integrate_mpfr(ni_sample_machine, &gctx, ni_sample_mpfr, &ctx,
-                                       a, bits, mreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
+                                       a, bits, oreltol, NI_OSC_HALFLINE_LOBES, ni_mpfr_levels(o),
                                        ore, oim, &oerr)) {
                     mpfr_set(re, ore, MPFR_RNDN); mpfr_set(im, oim, MPFR_RNDN);
                     abserr = oerr; conv = true;
@@ -410,6 +725,8 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                 mpfr_clears(ore, oim, (mpfr_ptr)0);
             }
         }
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(hl_fired);
         ni_bind_restore(&bind);
         Expr* out = ni_mpfr_result(re, im, sign, conv, abserr, o);
         mpfr_clears(am, re, im, (mpfr_ptr)0);
@@ -421,34 +738,64 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
 
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
-    double _Complex val; double abserr;
-    bool conv = false;
+    double _Complex val = 0.0; double abserr = INFINITY;
+    bool conv = false, done = false, zero = false;
+    NiHlBudget hb = { &ctx, a, mth_mono_seconds(), INFINITY, -1.0, 0, false };
+    /* the range in x: [a, oo), or (-oo, -a] through the reflection x = -u */
+    double xlo = reflect ? -INFINITY : a, xhi = reflect ? -a : INFINITY;
+    double cuts[NI_INF_PEAKS];
+    int ncut = (o->method == NI_AUTO) ? ni_inf_cuts(body, var, xlo, xhi, cuts) : 0;
+    if (ncut > 0)
+        done = ni_inf_split_machine(&ctx, xlo, xhi, cuts, ncut, o, reltol, &val, &abserr, &conv);
     /* A well-aligned Fourier integrand amp(x) {Sin|Cos}[w x] on [0, oo): the
      * Ooura-Mori rule, as on the MPFR path.  Exp-sinh cannot converge on an
      * oscillatory tail, so the cascade below spent every one of its levels
      * (some 3 x 10^4 samples) before integrating between the zeros; this rule
      * needs a few hundred.  Declines (falls through) when it does not settle. */
-    if ((o->method == NI_AUTO || o->method == NI_LEVIN)
+    /* The samples of the machine cascade are internal probes: an exponent
+     * that underflows far out on the half line (Exp[-x] at x = 10^300 in
+     * Cos[1000 x] Exp[-x]) is a 0, not a General::unfl for the user. */
+    arith_warnings_mute_push();
+    bool fourier = false;
+    if (!done && (o->method == NI_AUTO || o->method == NI_LEVIN)
         && !reflect && sign > 0.0 && a == 0.0) {
         OscDeKind fkind; double fomega;
-        if (ni_fourier_detect(body, var, &fkind, &fomega))
-            conv = oscde_fourier_machine(ni_sample_machine, &ctx, fomega, fkind,
+        if (ni_fourier_detect(body, var, &fkind, &fomega)) {
+            fourier = true;
+            conv = oscde_fourier_machine(ni_hl_sample, &hb, fomega, fkind,
                                          reltol, 12, 200000, &val, &abserr);
+        }
     }
 #ifdef USE_MPFR
     /* A Bessel J / Y factor (often a product of several): rotate each Hankel
-     * group off the real axis (see ni_try_rotated_halfline_machine). */
-    if (!conv && o->method == NI_AUTO && !reflect)
-        conv = ni_try_rotated_halfline_machine(&ctx, &bind, body, var, a, o, true, &val, &abserr);
+     * group off the real axis (see ni_try_rotated_halfline_machine).  A
+     * Fourier integrand Ooura-Mori did not settle -- an amplitude decaying
+     * fast against the frequency, Cos[1000 x] Exp[-x], where its nodes, spaced
+     * Pi/omega, need ~10^4 per level to reach the decay -- is rotated too, at
+     * once: on the ray its factor e^(i omega x) decays like e^(-omega t), and
+     * the exp-sinh and lobe rules below could only grind through the
+     * oscillation. */
+    if (!done && !conv && o->method == NI_AUTO && !reflect)
+        conv = ni_try_rotated_halfline_machine(&ctx, &bind, body, var, a, o,
+                                               !(fourier || (!ni_body_nonoscillatory(body, var)
+                                                             && nc_has_phase(body, var))),
+                                               &val, &abserr);
 #endif
-    if (conv) {
+    if (conv || done) {
         /* done */
     } else if (o->method == NI_LEVIN) {
-        conv = osc_integrate_machine(ni_sample_machine, &ctx, a, 0.0, true,
+        conv = osc_integrate_machine(ni_hl_sample, &hb, a, 0.0, true,
                                      reltol, NI_OSC_HALFLINE_LOBES, &val, &abserr);
     } else {
-        conv = dequad_halfline_machine(ni_sample_machine, &ctx, a, reltol,
-                                       ni_de_levels(o), &val, &abserr);
+        conv = dequad_halfline_machine_ex(ni_hl_sample, &hb, a, reltol,
+                                          ni_de_levels(o), o->min_recursion, &val,
+                                          &abserr, &zero);
+        /* every sample 0: look for the integrand's support (see
+         * ni_inf_zero_probe) and split there */
+        double cut;
+        if (zero && o->method == NI_AUTO && ni_inf_zero_probe(&ctx, xlo, xhi, &cut)
+            && ni_inf_split_machine(&ctx, xlo, xhi, &cut, 1, o, reltol, &val, &abserr, &conv))
+            zero = false;
         /* Oscillatory fallback: a slowly-decaying oscillatory tail (Sin[x]/x,
          * Bessel functions, …) defeats exp-sinh; integrate between the zeros
          * and accelerate the partial sums with Wynn's epsilon. */
@@ -464,18 +811,32 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
 #endif
         if (!conv && o->method == NI_AUTO) {
             double _Complex ov; double oerr;
-            if (osc_integrate_machine(ni_sample_machine, &ctx, a, 0.0, true,
+            if (osc_integrate_machine(ni_hl_sample, &hb, a, 0.0, true,
                                       reltol, NI_OSC_HALFLINE_LOBES, &ov, &oerr)) {
                 val = ov; abserr = oerr; conv = true;
             }
         }
     }
+    if (!conv && !done && !zero && !hb.exhausted && o->method == NI_AUTO && !reflect
+        && ni_body_nonoscillatory(body, var)) {
+        double _Complex lv; double lerr;
+        if (ni_try_log_tail(&ctx, body, var, a, o, reltol, &lv, &lerr)) {
+            val = lv; abserr = lerr; conv = true;
+        }
+    }
+    arith_warnings_mute_pop();
     ni_bind_restore(&bind);
     autocompiled_free(ctx.ac);
     autocompiled_free(ctx.ac_prec);
 
     if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
-    if (!conv) ni_warn_goal(o, abserr, cabs(val));
+    if (hb.exhausted) {
+        ni_warn("slwcon", "Numerical integration converging too slowly; the evaluation "
+                "budget of %g s for the half line was exhausted (the integrand's "
+                "cost grows without bound toward infinity); returning the best "
+                "approximation obtained.", NI_HL_BUDGET);
+    } else if (zero && val == 0.0 && ni_mentions(body, var)) ni_warn_izero(o);
+    else if (!conv) ni_warn_goal(o, abserr, cabs(val));
     return ni_from_complex_d(val * sign);
 }
 
@@ -508,11 +869,55 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
     }
 #endif
 
+    /* an exactly even integrand: twice the half line [0, oo), where the
+     * half-line rules apply (Ooura-Mori, contour rotation, exp-sinh) */
+    int par = (o->method == NI_AUTO && ni_parity_possible(&ctx, 1.0)) ? ni_parity(body, var) : 0;
+    if (par > 0) {
+        ni_bind_restore(&bind);
+        autocompiled_free(ctx.ac);
+        autocompiled_free(ctx.ac_prec);
+        return ni_run_1d_halfline(body, var, 0.0, false, 2.0 * sign, o);
+    }
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
-    double _Complex val; double abserr;
-    bool conv = denint_sinhsinh_machine(ni_sample_machine, &ctx, reltol,
-                                        ni_de_levels(o), &val, &abserr);
+    /* an exactly odd integrand: 0, once its half line is seen to converge
+     * (a divergent one, x/(1 + x^2), keeps the whole-line rules and their
+     * warning) */
+    if (par < 0) {
+        double _Complex hv; double he;
+        arith_warnings_mute_push();
+        bool hc = dequad_halfline_machine(ni_sample_machine, &ctx, 0.0, reltol,
+                                          ni_de_levels(o), &hv, &he);
+        arith_warnings_mute_pop();
+        if (hc && !o->cx->beyond) {
+            ni_bind_restore(&bind);
+            autocompiled_free(ctx.ac);
+            autocompiled_free(ctx.ac_prec);
+            return expr_new_real(0.0);
+        }
+    }
+    double _Complex val = 0.0; double abserr = INFINITY;
+    bool conv = false, done = false, zero = false;
+    /* narrow peaks: split there (ni_inf_split_machine) */
+    double cuts[NI_INF_PEAKS];
+    int ncut = (o->method == NI_AUTO)
+             ? ni_inf_cuts(body, var, -INFINITY, INFINITY, cuts) : 0;
+    if (ncut > 0)
+        done = ni_inf_split_machine(&ctx, -INFINITY, INFINITY, cuts, ncut, o, reltol,
+                                    &val, &abserr, &conv);
+    if (!done) {
+        conv = denint_sinhsinh_machine_ex(ni_sample_machine, &ctx, reltol,
+                                          ni_de_levels(o), o->min_recursion, &val,
+                                          &abserr, &zero);
+        double cut;
+        if (zero && o->method == NI_AUTO
+            && ni_inf_zero_probe(&ctx, -INFINITY, INFINITY, &cut)
+            && ni_inf_split_machine(&ctx, -INFINITY, INFINITY, &cut, 1, o, reltol,
+                                    &val, &abserr, &conv)) {
+            zero = false;
+            done = true;
+        }
+    }
 
     /* Oscillatory fallback: a non-decaying oscillatory integrand (Exp[I x^2],
      * Cos[x^2], Sin[x] …) defeats sinh-sinh, which presumes the tails decay and
@@ -522,7 +927,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
      * epsilon (mirrors the half-line path).  If neither half registers as
      * oscillatory, osc_integrate reports failure and the sinh-sinh result
      * stands. */
-    if (!conv && o->method == NI_AUTO) {
+    if (!conv && !done && o->method == NI_AUTO) {
         double _Complex lv, rv; double lerr, rerr;
         ctx.x_scale = -1.0;   /* (-∞, 0] via x = -u, u in [0, ∞) */
         bool lc = osc_integrate_machine(ni_sample_machine, &ctx, 0.0, 0.0, true,
@@ -538,6 +943,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
     autocompiled_free(ctx.ac_prec);
 
     if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
-    if (!conv) ni_warn_goal(o, abserr, cabs(val));
+    if (zero && val == 0.0 && ni_mentions(body, var)) ni_warn_izero(o);
+    else if (!conv) ni_warn_goal(o, abserr, cabs(val));
     return ni_from_complex_d(val * sign);
 }

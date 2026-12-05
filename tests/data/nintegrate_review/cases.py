@@ -354,16 +354,16 @@ add("O20", "O", "NIntegrate[x, {x, 0, 1}, {y, 0, 1}, {x, 0, 1}]", None, kind="ms
 
 # ---------------- P: Floor-type discontinuities (Phase 4.2) ----------------
 add("P01", "P", "NIntegrate[Floor[3 x] Exp[x], {x, 0, 1}]", lambda: sum(k*(exp(mpf(k + 1)/3) - exp(mpf(k)/3)) for k in range(3)))
-add("P02", "P", "NIntegrate[Ceiling[x^2], {x, 0, 2}]", lambda: sum(k*(sqrt(k) - sqrt(k - 1)) for k in range(1, 5)), req=8)
+add("P02", "P", "NIntegrate[Ceiling[x^2], {x, 0, 2}]", lambda: sum(k*(sqrt(k) - sqrt(k - 1)) for k in range(1, 5)))
 add("P03", "P", "NIntegrate[Round[x], {x, 0, 3.7}]", lambda: mpf('6.8'))
 add("P04", "P", "NIntegrate[Mod[x, 1], {x, 0, 3.5}]", lambda: mpf('1.625'))
 add("P05", "P", "NIntegrate[FractionalPart[x^2], {x, 0, 2}]", lambda: mpf(8)/3 - sum(k*(sqrt(k + 1) - sqrt(k)) for k in range(1, 4)))
 add("P06", "P", "NIntegrate[IntegerPart[2 x], {x, 0, 1.7}]", lambda: mpf('2.1'))
-add("P07", "P", "NIntegrate[Floor[x] Sin[x], {x, 0, 10}]", lambda: sum(k*(cos(k) - cos(k + 1)) for k in range(10)), req=8)
+add("P07", "P", "NIntegrate[Floor[x] Sin[x], {x, 0, 10}]", lambda: sum(k*(cos(k) - cos(k + 1)) for k in range(10)))
 add("P08", "P", "NIntegrate[Mod[3 x, 2] Exp[-x], {x, 0, 4}]", lambda: q(lambda x: (3*x - 2*mp.floor(3*x/2))*exp(-x), [mpf(2*k)/3 for k in range(7)]))
 add("P09", "P", "NIntegrate[Floor[1/x], {x, 1/100, 1}]", lambda: mp.harmonic(100) - 1)
 add("P10", "P", "NIntegrate[UnitStep[Sin[x]], {x, 0, 10}]", lambda: 2*pi)
-add("P11", "P", "NIntegrate[Sign[Cos[x]], {x, 0, 5}]", lambda: 5 - 2*pi, req=8)
+add("P11", "P", "NIntegrate[Sign[Cos[x]], {x, 0, 5}]", lambda: 5 - 2*pi)
 add("P12", "P", "NIntegrate[Clip[x, {0.2, 0.6}], {x, 0, 1}]", lambda: mpf('0.44'))
 
 # ---------------- S: symmetric ranges (Phase 4.2, EvenOddSubdivision) ----------------

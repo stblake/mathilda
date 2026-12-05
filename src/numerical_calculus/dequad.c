@@ -48,11 +48,21 @@ static bool deq_term_machine(DeQuadSampleMachine f, void* ctx, double a,
 bool dequad_halfline_machine(DeQuadSampleMachine f, void* ctx, double a,
                              double reltol, int max_levels,
                              double _Complex* result, double* abserr) {
+    return dequad_halfline_machine_ex(f, ctx, a, reltol, max_levels, 0,
+                                      result, abserr, NULL);
+}
+
+bool dequad_halfline_machine_ex(DeQuadSampleMachine f, void* ctx, double a,
+                                double reltol, int max_levels, int min_level,
+                                double _Complex* result, double* abserr,
+                                bool* all_zero) {
     if (reltol <= 0.0) reltol = 1e-13;
     if (max_levels < 1) max_levels = 1;
+    if (min_level > max_levels) min_level = max_levels;
     double h = 1.0;                            /* level-0 step                  */
     double _Complex prev = 0.0, best = 0.0;
     bool have_prev = false;
+    double maxabs = 0.0;
     *abserr = INFINITY;
 
     for (int level = 0; level <= max_levels; level++, h *= 0.5) {
@@ -85,16 +95,21 @@ bool dequad_halfline_machine(DeQuadSampleMachine f, void* ctx, double a,
             }
         }
 
+        if (maxterm > maxabs) maxabs = maxterm;
         double _Complex Ival = h * sum;
         best = Ival;
-        if (have_prev) {
+        if (have_prev && level >= min_level) {
             double diff = cabs(Ival - prev);
             *abserr = diff;
-            if (diff <= reltol * cabs(Ival) + 1e-300) { *result = Ival; return true; }
+            if (diff <= reltol * cabs(Ival) + 1e-300) {
+                if (all_zero) *all_zero = (maxabs == 0.0);
+                *result = Ival; return true;
+            }
         }
         prev = Ival;
         have_prev = true;
     }
+    if (all_zero) *all_zero = (maxabs == 0.0);
     *result = best;
     return false;
 }

@@ -212,6 +212,11 @@ typedef struct {
      * used to tell an out-of-range sample in the bulk of the interval from one
      * at an endpoint singularity (ni_note_beyond). */
     double ep_lo, ep_hi;
+    /* Set by the machine Gauss-Kronrod and tanh-sinh rules of the finite
+     * cascade: their last run sampled nothing but exact zeros (a vanishing
+     * integrand, or a feature none of its nodes reached; see
+     * ni_run_1d_finite_real and NIntegrate::izero). */
+    bool zero_run;
 #ifdef USE_MPFR
     /* Endpoint cancellation guard of the MPFR finite-interval rules (see
      * ni_sample_mpfr_guarded): the exact endpoints of the range being
@@ -458,6 +463,8 @@ typedef struct {
 #define NI_SING_MAX 32
 #define NI_SING_ANALYTIC  1   /* Log[u], u^p: singular where u = 0              */
 #define NI_SING_PIECEWISE 2   /* kinks and jumps of the piecewise heads         */
+#define NI_SING_LATTICE   4   /* jumps of Floor/Ceiling/Round/Mod/... of a polynomial */
+#define NI_SING_BRANCH    8   /* Log[u], u^p with p not an integer (no poles)        */
 
 /* ---- nint_sample.c ---- */
 bool ni_to_double_real(Expr* e, double* out);
@@ -569,10 +576,10 @@ Expr* ni_prenumericalize(Expr* e, const char* var, NumericSpec spec);
 void ni_extract_points(Expr* excl, const char* var, double a, double b,
                               double* pts, int* n, int maxn);
 int ni_dbl_cmp(const void* x, const void* y);
-#ifdef USE_MPFR
 int ni_interior_singular_points(Expr* body, const char* var, double a, double b,
                                        Expr** roots, double* vals, int maxn, int mode);
-#endif
+double* ni_level_breakpoints(Expr* body, const char* var, double a, double b, int* nout);
+double* ni_machine_breakpoints(Expr* body, const char* var, double a, double b, int* nout);
 Expr* ni_ev(const char* head, Expr** args, size_t n, const char* var);
 Expr* ni_ev2(const char* head, Expr* a, Expr* b, const char* var);
 Expr* ni_try_phase_substitution(Expr* body, const char* var, Expr* amin,
@@ -580,6 +587,15 @@ Expr* ni_try_phase_substitution(Expr* body, const char* var, Expr* amin,
 double* ni_piecewise_breakpoints(Expr* body, const char* var, double a, double b,
                                         int* nout);
 bool ni_symbolic_swell(Expr* held, Expr* evald);
+bool ni_poly_eval_machine(const Expr* u, const char* var, double x, double* out);
+bool ni_singular_at(const Expr* body, const char* var, double c, double span);
+Expr* ni_shift_about(const Expr* body, const char* var, double c, double s, double span);
+Expr* ni_shift_about_exact(const Expr* body, const char* var, double c, double s, double span,
+                           const Expr* cx);
+int ni_peak_features(const Expr* body, const char* var, double* centres, double* widths,
+                     int maxn);
+int ni_parity(const Expr* body, const char* var);
+bool ni_parity_possible(NiCtx* c, double scale);
 bool ni_held_body_numeric(Expr* body, Expr** specs, size_t nspecs);
 
 /* ---- nint_finite.c ---- */
@@ -599,6 +615,7 @@ bool ni_pm_detect(const Expr* body, const char* var, LevinKernel* kind,
 void ni_pm_teardown(NiPhaseMap* pm);
 bool ni_pm_setup(NiCtx* ctx, double a, double b, int side, NiPhaseMap* pm);
 NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o);
+void ni_warn_izero(const NiOpts* o);
 Expr* ni_run_1d_finite_real(Expr* body, const char* var,
                                    double a, double b, const NiOpts* o);
 

@@ -382,7 +382,9 @@ static void test_ncvb(void) {
     assert_tag("NIntegrate[Log[Abs[x - 0.3]], {x, 0, 1}, MaxRecursion -> 1]", "ncvb",
                "Abs[r + 1.610864302] < 10^-1");
     assert_tag("NIntegrate[Exp[Cos[x]], {x, 0, 10}, MaxRecursion -> 0]", "ncvb", "NumericQ[r]");
-    assert_tag("NIntegrate[Abs[Sin[1000 x]], {x, 0, 1}, MaxRecursion -> 2, "
+    /* Sqrt[Sin^2], not Abs[Sin]: the kinks of Abs[Sin[1000 x]] are split at
+     * exactly (ni_machine_breakpoints), and that integral converges */
+    assert_tag("NIntegrate[Sqrt[Sin[1000 x]^2], {x, 0, 1}, MaxRecursion -> 2, "
                "Exclusions -> {}]", "ncvb", "NumericQ[r]");
     /* the message names the variable and the point */
     ASSERT_TRUE("Module[{m}, Check[NIntegrate[Exp[Cos[x]], {x, 0, 10}, MaxRecursion -> 0], "
@@ -411,8 +413,9 @@ static void test_slwcon_and_eincr(void) {
     /* a non-integrable singularity: the subdivision cap is reached with the
      * global error rising at most bisections (eincr) */
     assert_tag("NIntegrate[1/x, {x, 0, 1}]", "eincr", "NumericQ[r]");
-    /* a slowly-decaying half-line tail */
-    assert_tag("NIntegrate[1/x^1.01, {x, 1, Infinity}]", "slwcon", "NumericQ[r]");
+    /* a slowly-decaying half-line tail (1/x^1.01 is now taken in Log[x] and
+     * converges to 100; 1/(x Log[x]^1.01) is slow even there) */
+    assert_tag("NIntegrate[1/(x Log[x]^1.01), {x, 3, Infinity}]", "slwcon", "NumericQ[r]");
     /* the "GlobalAdaptive" strategy (nint_rules.c) stops at its depth
      * budget: ncvb; past its "MaxErrorIncreases": its own eincr */
     assert_tag("NIntegrate[1/x, {x, 0, 1}, Method -> \"GlobalAdaptive\"]", "ncvb",

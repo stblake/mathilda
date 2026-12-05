@@ -157,6 +157,7 @@ void ni_ctx_init(NiCtx* c, Expr* body, NiBind* bind, NumericSpec spec,
     c->map_mode = NI_MAP_AFFINE; c->end_a = 0.0; c->span = 0.0;
     c->ac_enabled = false; c->ac_tried = false; c->ac = NULL; c->ac_prec = NULL;
     c->ep_lo = -INFINITY; c->ep_hi = INFINITY;
+    c->zero_run = false;
 #ifdef USE_MPFR
     c->gd_on = false; c->gd_a = NULL; c->gd_b = NULL; c->gd_exact = NULL;
     c->gd_state[0] = c->gd_state[1] = 0;

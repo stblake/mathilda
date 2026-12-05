@@ -26,19 +26,100 @@ static void ni_consider(NiAtt* best, NiAtt a) {
         *best = a;
 }
 
+/* NIntegrate::izero: the value and error estimate are 0 on every panel, so
+ * the rules cannot tell a vanishing integral from one whose support they never
+ * sampled.  Not emitted when an explicit finite AccuracyGoal says a 0 to that
+ * absolute accuracy is an acceptable answer. */
+void ni_warn_izero(const NiOpts* o) {
+    if (o->acc_goal_user && isfinite(o->acc_goal)) return;
+    ni_warn("izero", "Integral and error estimates are 0 on all integration subregions. "
+            "Try increasing the value of the MinRecursion option. If value of integral "
+            "may be 0, specify a finite value for the AccuracyGoal option.");
+}
+
 #define NI_GK_SING_DEPTH 4   /* halvings at an endpoint before tanh-sinh */
 
-static NiAtt ni_try_gk(NiCtx* ctx, double a, double b, const NiOpts* o,
-                       double reltol, double abstol) {
+/* MinRecursion -> m starts the rules from 2^m equal panels (Gauss-Kronrod) or
+ * step 2^-m (double exponential); capped so the first partition stays below
+ * the subdivision ceiling. */
+#define NI_MIN_RECURSION_CAP 16
+/* Breakpoints seeded around a narrow peak read off the integrand
+ * (ni_peak_features): the peak's centre and a geometric ladder of offsets
+ * NI_PEAK_LADDER0 * w * NI_PEAK_RATIO^k on either side (w its width), so every
+ * panel next to the peak is a few widths wide and the rule's nodes resolve
+ * it.  Taken only for a peak narrower than span / NI_PEAK_NARROW. */
+#define NI_PEAK_MAX      8
+#define NI_PEAK_NARROW   32.0
+#define NI_PEAK_LADDER0  2.0
+#define NI_PEAK_RATIO    8.0
+#define NI_PEAK_BOUNDS   96
+
+/* The breakpoints [a, ..., b] the narrow peaks of ctx's integrand call for on
+ * [a, b] (plain real axis only); 0 when there are none. */
+static int ni_peak_bounds(NiCtx* ctx, double a, double b, double* bd, int maxb) {
+    if (ctx->map_mode != NI_MAP_AFFINE || creal(ctx->x_scale) != 1.0
+        || cimag(ctx->x_scale) != 0.0 || ctx->x_shift != 0.0 || !(b > a))
+        return 0;
+    double cs[NI_PEAK_MAX], ws[NI_PEAK_MAX];
+    int np = ni_peak_features(ctx->body, ctx->bind->name, cs, ws, NI_PEAK_MAX);
+    if (np == 0) return 0;
+    double span = b - a;
+    int n = 0;
+    bd[n++] = a;
+    for (int i = 0; i < np; i++) {
+        double c = cs[i], w = ws[i];
+        if (!(w < span / NI_PEAK_NARROW)) continue;
+        if (c < a - 16.0 * w || c > b + 16.0 * w) continue;
+        if (c > a && c < b && n < maxb - 1) bd[n++] = c;
+        for (double d = NI_PEAK_LADDER0 * w; d < span && n < maxb - 2; d *= NI_PEAK_RATIO) {
+            if (c - d > a && c - d < b) bd[n++] = c - d;
+            if (c + d > a && c + d < b) bd[n++] = c + d;
+        }
+    }
+    if (n == 1) return 0;
+    bd[n++] = b;
+    qsort(bd, (size_t)n, sizeof(double), ni_dbl_cmp);
+    int w = 0;
+    for (int i = 0; i < n; i++)
+        if (w == 0 || bd[i] - bd[w - 1] > 1e-13 * span) bd[w++] = bd[i];
+    bd[w - 1] = b;
+    return w >= 3 ? w : 0;
+}
+
+/* Gauss-Kronrod over [a, b]; `init_panels` > 1 forces that many equal
+ * starting panels (MinRecursion, or the zero-run escalation of
+ * ni_run_1d_finite_real).  Sets ctx->zero_run. */
+static NiAtt ni_try_gk_n(NiCtx* ctx, double a, double b, const NiOpts* o,
+                         double reltol, double abstol, int init_panels) {
     int max_subdiv; long max_eval;
     ni_gk_budget(o, &max_subdiv, &max_eval);
+    GkConfig cfg;
+    gk_config_init(&cfg);
+    cfg.max_subdiv = max_subdiv;
+    cfg.max_eval = max_eval;
+    cfg.extrapolate = true;
     /* Endpoint singularity handler after NI_GK_SING_DEPTH halvings at an end
      * (gkadapt.h): an integrable x^alpha / Log endpoint is then settled by one
      * tanh-sinh panel, where bisecting it to the goal left ~3 digits beyond
      * PrecisionGoal (11 of 15 on (1-x^4)^(1/4)). */
-    GkResult R = gk_integrate_machine_ex(ni_sample_machine, ctx, a, b,
-                                         abstol, reltol, max_subdiv, max_eval, true,
-                                         NI_GK_SING_DEPTH);
+    cfg.sing_depth = NI_GK_SING_DEPTH;
+    int mr = o->min_recursion > NI_MIN_RECURSION_CAP ? NI_MIN_RECURSION_CAP : o->min_recursion;
+    int ip = mr > 0 ? (1 << mr) : 1;
+    if (init_panels > ip) ip = init_panels;
+    cfg.init_panels = ip;
+    /* The 7-15 pair stays the rule.  The 10-21 pair took ~20% fewer samples on
+     * the smooth battery cases at equal accuracy, but its single first panel
+     * "converged" on Cos[10^4 x^2] over [0, 1] (3183 periods, 21 nodes) to
+     * 0.0375 for 0.00625, silently, where the 7-15 pair's estimate does not
+     * settle and the cascade goes on to the oscillatory rules. */
+    cfg.rule = 15;
+    if (cfg.max_eval > 0 && cfg.max_eval < 15L * ip + 30L) cfg.max_eval = 15L * ip + 30L;
+    double bd[NI_PEAK_BOUNDS];
+    int nb = ni_peak_bounds(ctx, a, b, bd, NI_PEAK_BOUNDS);
+    if (nb >= 3) { cfg.bounds = bd; cfg.nbounds = nb; }
+    GkResult R = gk_integrate_machine_cfg(ni_sample_machine, ctx, a, b,
+                                          abstol, reltol, &cfg);
+    ctx->zero_run = (R.status != GK_NONNUMERIC) && cfg.all_zero;
     /* the run's verdict for the goal message (ncvb / maxp / eincr / slwcon),
      * with the worst panel mapped back to the user's variable when the map
      * is a real affine one */
@@ -55,10 +136,18 @@ static NiAtt ni_try_gk(NiCtx* ctx, double a, double b, const NiOpts* o,
     return out;
 }
 
+static NiAtt ni_try_gk(NiCtx* ctx, double a, double b, const NiOpts* o,
+                       double reltol, double abstol) {
+    return ni_try_gk_n(ctx, a, b, o, reltol, abstol, 1);
+}
+
 static NiAtt ni_try_de(NiCtx* ctx, double a, double b, const NiOpts* o, double reltol) {
     double _Complex v; double err;
-    bool conv = denint_tanhsinh_machine(ni_sample_machine, ctx, a, b, reltol,
-                                        ni_de_levels(o), &v, &err);
+    bool zero = false;
+    int mr = o->min_recursion > NI_MIN_RECURSION_CAP ? NI_MIN_RECURSION_CAP : o->min_recursion;
+    bool conv = denint_tanhsinh_machine_ex(ni_sample_machine, ctx, a, b, reltol,
+                                           ni_de_levels(o), mr, &v, &err, &zero);
+    ctx->zero_run = zero;
     NiAtt out;
     out.have = isfinite(creal(v)) && isfinite(cimag(v));
     out.conv = conv;
@@ -758,6 +847,60 @@ static NiAtt ni_try_phase_coord(NiCtx* ctx, double a, double b, const NiOpts* o,
     return out;
 }
 
+/* An algebraic or logarithmic singularity at an endpoint c != 0 (see
+ * ni_singular_at, nint_preproc.c): the integral is taken in the offset
+ * t = |x - c| with the integrand re-expanded about c, so that the rules can
+ * reach the singular point itself (at t = 0) instead of stopping an ulp of c
+ * short of it.  Both ends singular: split at the midpoint, each half in its
+ * own offset.  false (nothing to do) when neither end qualifies. */
+static NiAtt ni_piece(NiCtx* ctx, double c, double s, double len, const NiOpts* o,
+                      bool* ok) {
+    NiAtt none = { false, false, 0.0, INFINITY };
+    const char* var = ctx->bind->name;
+    Expr* nb = ni_shift_about(ctx->body, var, c, s, len);
+    if (!nb || !ni_mentions(nb, var)) { expr_free(nb); *ok = false; return none; }
+    NiCtx nc;
+    ni_ctx_init(&nc, nb, ctx->bind, ctx->spec, ctx->cx);
+    nc.ac_enabled = ctx->ac_enabled;
+    nc.ep_lo = 0.0; nc.ep_hi = len;
+    NiAtt r = ni_core_finite(&nc, 0.0, len, o);
+    autocompiled_free(nc.ac);
+    autocompiled_free(nc.ac_prec);
+    expr_free(nb);
+    *ok = r.have;
+    return r;
+}
+
+static bool ni_try_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* o,
+                                  NiAtt* out) {
+    if (!(b > a) || ctx->map_mode != NI_MAP_AFFINE || creal(ctx->x_scale) != 1.0
+        || cimag(ctx->x_scale) != 0.0 || ctx->x_shift != 0.0
+        || ctx->spec.mode != NUMERIC_MODE_MACHINE)
+        return false;
+    const char* var = ctx->bind->name;
+    double span = b - a;
+    bool sa = ni_singular_at(ctx->body, var, a, span);
+    bool sb = ni_singular_at(ctx->body, var, b, span);
+    bool lo = sa && a != 0.0, hi = sb && b != 0.0;
+    if (!lo && !hi) return false;
+    bool ok = true;
+    NiAtt r = { false, false, 0.0, INFINITY };
+    if (sa && sb) {
+        double m = a + 0.5 * span;
+        NiAtt p1 = lo ? ni_piece(ctx, a, 1.0, m - a, o, &ok) : ni_core_finite(ctx, a, m, o);
+        if (!p1.have) return false;
+        NiAtt p2 = hi ? ni_piece(ctx, b, -1.0, b - m, o, &ok) : ni_core_finite(ctx, m, b, o);
+        if (!p2.have || !ok) return false;
+        r.have = true; r.conv = p1.conv && p2.conv;
+        r.val = p1.val + p2.val; r.err = p1.err + p2.err;
+    } else {
+        r = lo ? ni_piece(ctx, a, 1.0, span, o, &ok) : ni_piece(ctx, b, -1.0, span, o, &ok);
+        if (!ok) return false;
+    }
+    *out = r;
+    return true;
+}
+
 /* Integrate over the finite real parameter interval [a,b] with the variable
  * already configured in `ctx` (directly, or through an affine abscissa map for
  * a complex segment).  Gauss-Kronrod samples strictly interior abscissae, so it
@@ -793,6 +936,8 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
                || o->method == NI_NEWTONCOTES) {
         ni_consider(&best, ni_try_ncr(ctx, a, b, o, reltol, abstol));
     } else {
+        NiAtt es;
+        if (o->method == NI_AUTO && ni_try_endpoint_shift(ctx, a, b, o, &es)) return es;
         /* An oscillatory endpoint singularity first, and its rule's verdict
          * is final: Gauss-Kronrod and tanh-sinh under-sample the ever-faster
          * oscillation and can settle on a wrong value (Cos[Log[x]/x] on
@@ -975,7 +1120,45 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
 #endif
     NiOpts so = *o;
     ni_scale_accuracy_floor(&ctx, a, b, &so);
-    NiAtt best = ni_core_finite(&ctx, a, b, &so);
+    ctx.zero_run = false;
+    /* A symmetric range and an exactly even or odd integrand: the half
+     * [0, b] (ni_parity).  Even: twice the half.  Odd: 0 once the half
+     * converges (a divergent odd integrand keeps the full range and its
+     * warning). */
+    int par = (so.method == NI_AUTO && a == -b && b > 0.0 && ni_parity_possible(&ctx, b))
+            ? ni_parity(body, var) : 0;
+    NiAtt best;
+    best.have = false;
+    if (par != 0) {
+        ctx.ep_lo = 0.0;
+        NiAtt h = ni_core_finite(&ctx, 0.0, b, &so);
+        ctx.ep_lo = a;
+        if (h.have && par > 0) {
+            best = h;
+            best.val *= 2.0; best.err *= 2.0;
+        } else if (h.have && h.conv) {
+            best = h;
+            best.val = 0.0;
+        }
+    }
+    if (!best.have) best = ni_core_finite(&ctx, a, b, &so);
+    /* Every sample exactly 0: a vanishing integrand, or a feature (a narrow
+     * peak the symbolic scan could not see) that no node reached.  The
+     * starting partition is refined, 2^6, 2^9 and 2^12 equal panels, until a
+     * sample is not 0; then that adaptive run is the answer.  Still 0:
+     * NIntegrate::izero, as the integral may or may not be 0. */
+    /* an integrand free of the variable (NIntegrate[0, ...]) is 0, no doubt */
+    if (!ni_mentions(body, var)) ctx.zero_run = false;
+    if (best.have && ctx.zero_run && best.val == 0.0
+        && (so.method == NI_AUTO || so.method == NI_GK)) {
+        double reltol, abstol;
+        ni_machine_tols(&so, &reltol, &abstol);
+        for (int k = 6; k <= 12 && ctx.zero_run; k += 3) {
+            NiAtt r = ni_try_gk_n(&ctx, a, b, &so, reltol, abstol, 1 << k);
+            if (!ctx.zero_run && r.have) best = r;
+        }
+    }
+    if (best.have && ctx.zero_run && best.val == 0.0) ni_warn_izero(&so);
     ni_bind_restore(&bind);
     autocompiled_free(ctx.ac);
     autocompiled_free(ctx.ac_prec);

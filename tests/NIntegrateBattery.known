@@ -4,27 +4,8 @@
 # severe than its status; it reports a listed case that improved, so that
 # its line can be removed or lowered. This list must only shrink.
 # Regenerate with NINT_BATTERY_WRITE_KNOWN=1 (then review the diff).
-B03   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}]
-B05   INACCURATE-SILENT  # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}]
-B09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[x (1 - x)], {x, 0, 1}]
-C10   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}]
-C12   INACCURATE-SILENT  # NIntegrate[1/Sqrt[Abs[x - 0.3]], {x, 0, 1}, Exclusions -> {0.3}]
-C18   INACCURATE-SILENT  # NIntegrate[If[x < 0.7, 1, x^2], {x, 0, 1}]
-D09   WRONG-WARNED       # NIntegrate[1/x^1.01, {x, 1, Infinity}]
-D12   OK-WARNED          # NIntegrate[Log[x]/(1 + x^2), {x, 0, Infinity}]
-D13   WRONG-SILENT       # NIntegrate[Exp[-(x - 100)^2], {x, -Infinity, Infinity}]
-E21   TIMEOUT            # NIntegrate[Sin[Exp[x]], {x, 0, Infinity}]
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
-F04   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}]
-F08   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}]
-I10   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 5]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
-I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
-J15   WRONG-WARNED       # NIntegrate[Log[x], {x, -1, 1}]
 M16   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, -1, 1}, Method -> {"SymbolicPreprocessing", "EvenOddSubdivision
 M17   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, 0, Infinity}, Method -> "UnitCubeRescaling"]
-O05   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}, MinRecursion -> 3]
-O06   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 10]
-P09   WRONG-WARNED       # NIntegrate[Floor[1/x], {x, 1/100, 1}]
-W13   INACCURATE         # NIntegrate[Floor[3 x] Exp[x], {x, 0, 1}, WorkingPrecision -> 30]
 Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

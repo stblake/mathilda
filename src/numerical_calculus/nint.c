@@ -219,7 +219,7 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
             double lo = a < b ? a : b, hi = a < b ? b : a;
             int nr = ni_interior_singular_points(eff_body, var, lo, hi, roots, vals,
                                                  NI_SING_MAX,
-                                                 NI_SING_ANALYTIC | NI_SING_PIECEWISE);
+                                                 NI_SING_ANALYTIC | NI_SING_PIECEWISE | NI_SING_LATTICE);
             if (nr > 0) {
                 double _Complex nodes[NI_SING_MAX + 2];
                 Expr* enodes[NI_SING_MAX + 2];
@@ -242,33 +242,32 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
             }
         }
 #endif
-#ifdef USE_MPFR
         /* kinks and jumps of the piecewise heads (UnitStep, HeavisideTheta,
-         * UnitBox, UnitTriangle, Clip, Ramp, Abs, Max, Boole, Piecewise, ...),
-         * split exactly at machine precision too: the adaptive rule would
-         * only bisect towards each one. */
+         * UnitBox, UnitTriangle, Clip, Ramp, Abs, Max, Boole, If, Piecewise,
+         * ...) and of the lattice heads (Floor, Ceiling, Round, IntegerPart,
+         * FractionalPart, Mod, Quotient), split exactly at machine precision
+         * too: the adaptive rule would only bisect towards each one
+         * (ni_machine_breakpoints, nint_preproc.c; every build). */
         if (real_finite && !o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
             && !o.exclusions && a != b) {
-            Expr* roots[NI_SING_MAX];
-            double vals[NI_SING_MAX];
             double lo = a < b ? a : b, hi = a < b ? b : a;
-            int nr = ni_interior_singular_points(eff_body, var, lo, hi, roots, vals,
-                                                 NI_SING_MAX, NI_SING_PIECEWISE);
-            if (nr > 0) {
-                double _Complex nodes[NI_SING_MAX + 2];
+            int nr;
+            double* vals = ni_machine_breakpoints(eff_body, var, lo, hi, &nr);
+            if (vals) {
+                double _Complex* nodes = malloc(sizeof(double _Complex) * (size_t)(nr + 2));
                 int nn = 0;
                 bool rev = a > b;
                 nodes[nn++] = a;
                 for (int i = 0; i < nr; i++) nodes[nn++] = vals[rev ? nr - 1 - i : i];
                 nodes[nn++] = b;
-                for (int i = 0; i < nr; i++) expr_free(roots[i]);
+                free(vals);
                 out = ni_run_contour(eff_body, var, nodes, nn, &o);
+                free(nodes);
                 expr_free(amin);
                 expr_free(amax);
                 return out;
             }
         }
-#endif
         /* kinks of a piecewise-linear interpolant, split exactly */
         if (real_finite && !o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
             && !o.exclusions && a != b) {
@@ -299,15 +298,38 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
             /* Cauchy principal value about the Exclusions poles. */
             out = (npts > 0) ? ni_run_pv(eff_body, var, a, b, pts, npts, &o)
                              : ni_run_1d_finite_real(eff_body, var, a, b, &o);
-        } else if (real_finite && npts > 0) {
+        } else if (real_finite && (npts > 0 || (o.exclusions && !o.prec_mpfr
+                                                && o.method == NI_AUTO && nspecs == 1))) {
             /* Split the real interval at the excluded points (singularities are
-             * then handled at the panel endpoints by the tanh-sinh rule). */
-            double _Complex nodes[NI_MAX_EXCLUSIONS + 2];
+             * then handled at the panel endpoints by the tanh-sinh rule), and,
+             * at machine precision, at the jumps the piecewise and lattice
+             * heads of the integrand have besides (ni_machine_breakpoints: the
+             * Exclusions a region integrand is given are only the roots Solve
+             * finds, none for UnitStep[Sin[x]]). */
+            int nm = 0;
+            double* mb = (!o.prec_mpfr && o.method == NI_AUTO && nspecs == 1)
+                       ? ni_machine_breakpoints(eff_body, var, a < b ? a : b,
+                                                a < b ? b : a, &nm) : NULL;
+            double* all = malloc(sizeof(double) * (size_t)(npts + nm));
+            int na = 0;
+            for (int i = 0; i < npts; i++) all[na++] = pts[i];
+            for (int i = 0; i < nm; i++) all[na++] = mb[i];
+            free(mb);
+            qsort(all, (size_t)na, sizeof(double), ni_dbl_cmp);
+            double _Complex* nodes = malloc(sizeof(double _Complex) * (size_t)(na + 2));
             int nn = 0;
+            bool rev = a > b;
             nodes[nn++] = a;
-            for (int i = 0; i < npts; i++) nodes[nn++] = pts[i];
+            for (int i = 0; i < na; i++) {
+                double v = all[rev ? na - 1 - i : i];
+                if (nn > 1 && v == creal(nodes[nn - 1])) continue;
+                nodes[nn++] = v;
+            }
             nodes[nn++] = b;
-            out = ni_run_contour(eff_body, var, nodes, nn, &o);
+            free(all);
+            out = (nn > 2) ? ni_run_contour(eff_body, var, nodes, nn, &o)
+                           : ni_dispatch_1d(eff_body, var, amin, amax, &o);
+            free(nodes);
         } else {
             out = ni_dispatch_1d(eff_body, var, amin, amax, &o);
         }
@@ -651,7 +673,7 @@ void nintegrate_init(void) {
         "\"DuffyCoordinates\", \"MultidimensionalRule\", \"CartesianRule\", "
         "\"PrincipalValue\", ...), "
         "WorkingPrecision (also on complex contours, rays and principal values), "
-        "PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, "
+        "PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion (start from 2^m panels), MaxPoints, "
         "Exclusions (None | Automatic | points), Compiled (False: interpreter "
         "samples only), EvaluationMonitor (evaluated at every sample with the "
         "variables bound). An unknown option or sub-option gives NIntegrate::optx, "

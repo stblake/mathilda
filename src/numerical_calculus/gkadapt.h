@@ -80,6 +80,40 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
                                  int max_subdiv, long max_eval,
                                  bool extrapolate, int sing_depth);
 
+/* The adaptive driver with every knob in one place.
+ *   max_subdiv, max_eval, extrapolate, sing_depth: as gk_integrate_machine_ex.
+ *   init_panels  the initial partition: that many equal panels, each sampled
+ *                by the rule before any adaptive bisection (MinRecursion -> m
+ *                is 2^m).  1 = the whole interval as one panel.
+ *   rule         15 (QK15, the 7-15 pair) or 21 (QK21, the 10-21 pair).
+ *   bounds       initial breakpoints [a, ..., b] (nbounds >= 2), each piece
+ *                then cut into init_panels equal panels; NULL for none.
+ *   all_zero     out: every sample of the initial partition was exactly 0
+ *                (value and error estimate 0 on every panel), so the rule
+ *                cannot tell a vanishing integrand from one whose support it
+ *                never sampled. */
+typedef struct {
+    int  max_subdiv;
+    long max_eval;
+    bool extrapolate;
+    int  sing_depth;
+    int  init_panels;
+    int  rule;
+    const double* bounds;   /* sorted breakpoints a = bounds[0] < ... <
+                             * bounds[nbounds-1] = b (NULL: none) */
+    int  nbounds;
+    bool all_zero;
+} GkConfig;
+
+/* Defaults: 800 subdivisions, derived eval cap, extrapolation on, no
+ * singularity handler, one initial panel, QK15. */
+void gk_config_init(GkConfig* c);
+
+GkResult gk_integrate_machine_cfg(GkSampleMachine f, void* ctx,
+                                  double a, double b,
+                                  double abstol, double reltol,
+                                  GkConfig* cfg);
+
 /* QUADPACK's QAGS (dqagse), ported faithfully: the 10-21 Gauss-Kronrod pair
  * (QK21), bisection of the interval of largest error, and Wynn's epsilon
  * algorithm (dqelg, with its three-result error estimate) applied to the
