@@ -14,6 +14,10 @@
 int gbp_on = 0;
 int64_t gbp_cnt[GBC_N];
 
+/* gb_mons.h: the lane format a new monomial table starts in (0: 8-bit
+ * lanes).  Tests only. */
+int gbm_start_fmt = 0;
+
 static int gbp_level = -1;          /* MATHILDA_GB_PROFILE, read once */
 static int gbp_depth = 0;           /* nested GroebnerBasis calls */
 static int gbp_cur = GBP_OTHER;
@@ -133,11 +137,11 @@ void gbp_end(void) {
                 (long long)c[GBC_NNZ], (long long)c[GBC_PRODUCTS]);
     }
     if (c[GBC_TABLE])
-        fprintf(stderr, "  monomial table: %lld entries x %lld variables (%lld bytes of exponents), "
-                "mean probe %.2f slots\n",
-                (long long)c[GBC_TABLE], (long long)c[GBC_TABLE_NV],
-                (long long)(c[GBC_TABLE] * c[GBC_TABLE_NV] * 8),
-                (double)c[GBC_PROBE_SUM] / (double)c[GBC_TABLE]);
+        fprintf(stderr, "  monomial table: %lld entries x %lld variables in %lld-bit lanes, %lld words each "
+                "(%lld bytes of exponents), mean probe %.2f slots; %lld widenings\n",
+                (long long)c[GBC_TABLE], (long long)c[GBC_TABLE_NV], (long long)c[GBC_TABLE_BITS],
+                (long long)c[GBC_TABLE_WORDS], (long long)(c[GBC_TABLE] * c[GBC_TABLE_WORDS] * 8),
+                (double)c[GBC_PROBE_SUM] / (double)c[GBC_TABLE], (long long)c[GBC_WIDEN]);
     if (c[GBC_CENSUS_ROWS]) {
         fprintf(stderr, "  row census: %lld rows u g (u != 1), %lld terms; (g, u) built before: %lld rows, "
                 "%lld terms; (g, t) with t | u built before: %lld rows, %lld terms\n",
