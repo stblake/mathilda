@@ -32,6 +32,7 @@
 #include "gb_flint.h"  /* gb_flint_lex_inexact, gb_flint_force_modular_counter */
 #include "gb_f4.h"     /* gb_f4_off_counter, gb_f4_hits */
 #include "gb_f5.h"     /* gb_f5_counter, gb_f5_hits */
+#include "gb_prof.h"   /* MATHILDA_GB_PROFILE */
 #include "core.h"      /* tc_register_unwind_counter */
 #include "groebner.h"
 #include "internal.h"
@@ -926,7 +927,18 @@ static Expr* gb_gaussian(Expr* res) {
     return out;
 }
 
+static Expr* gb_builtin_body(Expr* res);
+
+/* The builtin: its body, bracketed by the phase profile (MATHILDA_GB_PROFILE,
+ * gb_prof.h; a no-op unless set).  Nested calls fold into the outermost. */
 Expr* builtin_groebner_basis(Expr* res) {
+    gbp_begin();
+    Expr* r = gb_builtin_body(res);
+    gbp_end();
+    return r;
+}
+
+static Expr* gb_builtin_body(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc >= 1) {
@@ -1434,6 +1446,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
     }
 
     /* Convert each input polynomial. */
+    int gph = gbp_switch(GBP_EXPR_IN);
     GBPoly** F = (GBPoly**)malloc(sizeof(GBPoly*) * n_polys);
     size_t nF = 0;
     bool failed = false;
@@ -1446,6 +1459,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
         if (p->n_terms == 0) { gb_poly_free(p); continue; }
         F[nF++] = p;
     }
+    gbp_switch(gph);
     if (failed) {
         for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
         free(F);
@@ -1723,6 +1737,11 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * naturally appear as factor terms because they live in the joint
      * `all_vars` array and gb_to_expr emits one factor per non-zero
      * exponent slot. */
+    gbp_switch(GBP_EXPR_OUT);           /* to the return (gbp_end closes it) */
+    if (gbp_on) {
+        GBP_COUNT(GBC_OUT_ELEMS, out_n);
+        for (size_t i = 0; i < out_n; i++) GBP_COUNT(GBC_OUT_TERMS, G[i]->n_terms);
+    }
     Expr** items = (out_n > 0) ? (Expr**)malloc(sizeof(Expr*) * out_n) : NULL;
     if (opt.domain == GB_DOM_INEXACT) {
 #ifdef USE_MPFR

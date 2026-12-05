@@ -298,3 +298,235 @@ Reading the tables:
 - **`Automatic` does not scale on regular sequences**: there it is F5, which is single-threaded (§9 of `f5_plan.md`). At 8 threads msolve draws level on katsura-11 (6.06 against 6.65 s) and cyclic-8 (1.00 against 1.08 s) and is ahead on eco-12 (2.60 against 3.06 s for F4, 3.75 s for `Automatic`). The smaller cases stay Mathilda's at every thread count.
 - The D block is a few percent of a round on these families, so the AVX2 kernel and the scalar loop are within noise of each other here.
 - Open: threading F5's batches; parallel symbolic preprocessing; a thread-aware choice between F5 and F4 under `Automatic` (eco-12 at 8 threads: F4 3.06 s, F5 3.75 s).
+
+## 9. Where the time goes: the G3.0 phase profile (v0.7014)
+
+2026-12-05, step G3.0 of the G3 plan (`tasks/todo.md`): measure before coding G3.1–G3.7. (The plan called this §8; §8 was already taken by the threads table.) Every number here is one thread (`MATHILDA_MP_THREADS=1`), the inputs of benchmark 272 (`benchmarks/272-groebner-sympy-thread/run.py`, `system()`), an Intel i9-9880H with a load average of 2–6 from other jobs. grobx times are grobx's default mode from `results/tables.md`.
+
+### 9.1 The instrument
+
+`MATHILDA_GB_PROFILE=1` prints, on stderr after each outermost `GroebnerBasis` call, an exclusive phase table: every instant of the call is charged to exactly one phase. The phases are switched, not nested (`src/poly/gb_prof.h`). A phase entered inside another, such as the input conversion inside a Q image inside the lift, is subtracted from the outer one. Below the table it prints the counts: matrices, rows (reducer, to reduce, reduced to zero), columns, entries, monomial products, the monomial table's size and mean probe length, and for the Q lift the images, their cost, the CRT modulus and the bits the lifted basis needs. `=2` adds one line per F4 round or F5 batch. `=3` adds the row census used in §9.5. Its cost is charged to its own phase.
+
+- **Cost when off.** One load and one branch per phase switch, at most one switch per matrix row. katsura-10 mod 65521, best of five runs of five calls, six alternations: v0.7014 1.063 s, instrumented 1.067 s; medians 1.083 and 1.071 s. That is no measurable difference.
+- **Cost when on.** About 1 %: katsura-10 1.188 s profiled against 1.17–1.19 s unprofiled.
+- **Threads.** The counters are plain globals, so the profile turns itself off, with a note, when the call could use worker threads.
+- **Messages.** It is a developer table in the `MATHILDA_DISPATCH_STATS` family, not a message. `make check-messages` passes.
+- **Cross-check with `sample`.**
+  - katsura-11 mod 65521: `f5_row_monomials` 3733 samples and `gb_mat_reduce` 2281, a ratio of 1.64. The profile's products and sparse-reduction phases are 2166 and 1373 ms, a ratio of 1.58. The output build shows up as `gb_canon_row_cmp`, 549 samples, with `expr_compare` and the allocator.
+  - katsura-9 over Q (unproven): 2271 and 1589 samples, a ratio of 1.43. The profile gives 872 and 620 ms, 1.41.
+  - The timers do not mislead.
+
+### 9.2 Phase shares
+
+Percent of the whole call. The `ms` column is the profiled call (best of two calls, or the mean of 40 calls for the small inputs).
+- **Columns.**
+  - "Expr in+out" is the builtin's own work, `Expr → GBPoly` and the output list (almost all of it is the output).
+  - "convert" is `GBPoly ↔ nmod/fmpz_mpoly ↔ the engines' monomial table`.
+  - "symb. other" includes basis add and round cleanup.
+  - "D + echelon" is F4's D block and its back-substitution.
+  - "Q checks" is candidate against the next prime plus the input check (b).
+- **No time outside the builtin.** `AbsoluteTiming` and the profile total agree to within 1 % on every case. The phases outside the engine (Expr and convert) are inside the builtin.
+
+GF(65521), grevlex, `Automatic` (the hybrid: F5 throughout on katsura, eco and noon; F5 then F4 on cyclic and reimer):
+
+| case | ms | Expr in+out | convert | pairs | mon. products | reducer search | symb. other | assembly | sparse red. | D + echelon | final interred. |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| katsura-11 | 6446 | 19 | 11 | 4 | 31 | 2 | 4 | 4 | 20 | — | 4 |
+| katsura-10 | 1105 | 24 | 15 | 5 | 27 | 2 | 4 | 4 | 14 | — | 6 |
+| eco-12 | 3752 | 8 | 6 | 6 | 19 | 4 | 4 | 4 | 8 | — | **41** |
+| cyclic-8 | 1869 | 3 | 1 | 5 | 17 | 1 | 2 | 1 | **58** | 9 | 2 |
+| noon-8 | 925 | **30** | 12 | 13 | 8 | 16 | 5 | 4 | 3 | — | 9 |
+| reimer-6 | 74 | 17 | 5 | 2 | 26 | 3 | 8 | 5 | 25 | 4 | 3 |
+
+Q, grevlex, `Method -> {Automatic, "Certify" -> False}`:
+
+| case | ms | Expr in+out | convert | pairs | mon. products | reducer search | symb. other | assembly | sparse red. | D + echelon | final interred. | CRT + RR | Q checks |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| katsura-9 | 3247 | 2 | 11 | 5 | 20 | 2 | 4 | 3 | 28 | — | 6 | **17** | 1 |
+| reimer-6 | 533 | 2 | 2 | 2 | 20 | 2 | 6 | 4 | **45** | 6 | 2 | 5 | 2 |
+| eco-11 | 3649 | 2 | 9 | 9 | 18 | 5 | 5 | 4 | 18 | — | **26** | 4 | <1 |
+| noon-8 | 2364 | 12 | 10 | 16 | 9 | 19 | 6 | 4 | 5 | — | 11 | 6 | 2 |
+| cyclic-7 | 2275 | 1 | 1 | 6 | 10 | 1 | 2 | 1 | **54** | 22 | 1 | 2 | <1 |
+
+Small inputs, the mean of 40 calls after 10 warm-up calls. "Q direct" is the budgeted fraction-free run over Q that `gf_basis` tries before the lift.
+
+| case | ms | grobx ms | Expr in+out | convert | pairs | mon. products | reducer search | symb. other | assembly | reduction | final interred. | Q direct | CRT + RR |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| cyclic-5 mod p | 0.63 | 1.2 | 26 | 21 | 10 | 8 | 6 | 15 | 5 | 4 | 6 | — | — |
+| cyclic-5 Q | 3.48 | 2.1 | 5 | — | — | — | — | — | — | — | — | **95** | — |
+| reimer-4 mod p | 1.50 | 0.9 | 14 | 9 | 10 | 14 | 9 | 20 | 9 | 13 | 2 | — | — |
+| reimer-4 Q | 8.98 | 1.7 | 3 | 4 | 5 | 7 | 4 | 10 | 4 | 9 | 1 | **48** | 2 |
+| eco-8 mod p | 5.31 | 2.2 | 20 | 20 | 10 | 10 | 7 | 12 | 7 | 5 | 10 | — | — |
+| eco-8 Q | 20.7 | 6.1 | 5 | 12 | 7 | 7 | 5 | 9 | 6 | 5 | 8 | **28** | 5 |
+
+GF(2), grevlex, `Automatic` (F4 since v0.7014):
+
+| case | ms | grobx ms | pairs | mon. products | sparse red. | D + echelon | other |
+|---|---|---|---|---|---|---|---|
+| mq18 | 378 | 17 | 7 | 8 | **65** | 13 | 7 |
+| mq20 | 1052 | 42 | 8 | 7 | **62** | 20 | 3 |
+
+Lex (DRL, then FGLM, then the output):
+
+| case | ms | grobx ms | DRL images / engine | FGLM | shape-route quotients over Q | output Expr | other |
+|---|---|---|---|---|---|---|---|
+| katsura-7, Q unproven (shape route) | 3406 | 11700 | 5 | 10 | **83** | <1 | 2 |
+| noon-5, Q unproven (modular Lex lift) | 441 | 139 | ~8 | **79** | — | <1 | ~12 (direct 4, checks 3, CRT + RR 2, conversions 2) |
+| eco-8 mod 65521 (mean of 15) | 8.8 | 4.1 | 50 | **32** | — | 4 | 13 (conversions) |
+
+Counts (mod 65521 unless marked):
+
+| case | matrices | reducer rows | rows to reduce (zero) | entries | monomial products | table | mean probe | output terms |
+|---|---|---|---|---|---|---|---|---|
+| katsura-11 | 67 F5 | 97,787 | 2,048 (0) | 98.5 M | 77.6 M | 32,818 × 12 vars | 1.16 | 1,481,323 |
+| katsura-10 | 56 F5 | 36,543 | 1,024 (0) | 19.3 M | 14.7 M | 13,022 × 11 | 1.34 | — |
+| eco-12 | 73 F5 | 179,213 | 1,866 (0) | 37.5 M | 25.7 M | 30,522 × 12 | 1.44 | 400,221 |
+| cyclic-8 | 12 F5 + 35 F4 | 45,076 | 7,283 (5,757) | 14.3 M | 14.3 M | 28,347 × 8 | 1.38 | 93,501 |
+| noon-8 | 64 F5 | 107,635 | 1,567 (0) | 2.4 M | 2.0 M | 45,668 × 8 | 1.27 | 408,695 |
+| reimer-6 | 14 F5 + 22 F4 | 10,413 | 652 (436) | 1.1 M | 1.1 M | 3,577 × 6 | 1.39 | 20,997 |
+| mq20 mod 2 | 6 F4 | 9,033 | 5,722 (4,592) | 1.9 M | 1.9 M | 10,848 × 20 | 1.25 | 32 |
+
+The hash table is not the problem: the mean probe is 1.2–1.4 slots. A product costs 28 ns on katsura-11 (2166 ms / 77.6 M). That is the 12-word exponent copy and add (96 bytes), the hash compare, then the 12-word equality test.
+
+### 9.3 Against msolve: matrix sizes (G3.2)
+
+msolve 0.11.0, `-t 1 -g 2 -v 2`, the same inputs mod 65521. msolve's entries are rows × columns × its printed density, summed over rounds.
+
+| case | Mathilda rows | Mathilda entries | msolve rows | msolve entries | msolve zero rows | msolve time (linear algebra) | Mathilda time |
+|---|---|---|---|---|---|---|---|
+| katsura-10 | 37,567 | 19.3 M | 70,111 | 11.9 M | 3,934 | 2.21 s (1.74) | 1.11 s |
+| katsura-11 | 99,835 | 98.5 M | 179,275 | 50.8 M | 8,807 | 19.2 s (16.9) | 6.45 s |
+| eco-12 | 181,079 | 37.5 M | 182,495 | 27.1 M | 6,236 | 4.53 s (3.31) | 3.75 s |
+| cyclic-8 | 52,359 | 14.3 M | 46,795 | 14.5 M | 5,770 | 1.76 s (1.03) | 1.87 s |
+| noon-8 | 109,202 | 2.4 M | 355,621 | 9.3 M | 7,886 | 1.31 s (0.45) | 0.93 s |
+
+- **Rows.** F5 builds about half of msolve's rows on katsura and a third on noon, and it has no zero reductions.
+- **Entries.** F5's rows are longer: katsura-11 has 1.9× msolve's entries and eco-12 1.4×. The F5 reducer for a monomial is the one of smallest signature, not the shortest. Each of its 67 batches (one per index and degree, against msolve's 12 rounds) rebuilds its reducers from scratch.
+- **The row census** (`MATHILDA_GB_PROFILE=3`) asks of every row u·g built in a run whether (g, u) was built before in the same run:
+
+| case | rows u·g (u ≠ 1) | product terms | exact repeats: rows / share of terms | a divisor t \| u built before: rows / terms |
+|---|---|---|---|---|
+| katsura-11 | 87,090 | 77.6 M | 58,162 / **61 %** | 22,846 / 25 % |
+| katsura-10 | 31,780 | 14.7 M | 20,447 / 58 % | 8,358 / 25 % |
+| eco-12 | 160,849 | 25.7 M | 125,127 / **68 %** | 29,671 / 17 % |
+| cyclic-8 | 50,618 | 13.2 M | 14,533 / 11 % | 27,455 / 49 % |
+| noon-8 | 106,849 | 2.0 M | 68,091 / 46 % | 34,797 / 22 % |
+| reimer-6 | 10,226 | 1.0 M | 6,360 / 54 % | 2,917 / 28 % |
+| katsura-9 Q (all 14 images) | 154,364 | 39.1 M | 95,004 / 55 % | 39,004 / 24 % |
+| eco-11 Q | 324,800 | 28.4 M | 238,098 / 61 % | 66,857 / 18 % |
+| cyclic-7 Q | 107,327 | 12.1 M | 23,617 / 9 % | 49,027 / 39 % |
+| mq20 mod 2 | 12,988 | 1.7 M | 734 / 2 % | 4,231 / 11 % |
+
+On the F5 families more than half of all monomial products recompute a row an earlier batch already built. A per-run cache keyed by (element, multiplier) removes them outright. On the F4 families (cyclic, mq) exact repeats are rare: the gain there is msolve's Simplify, which reuses the reduced row of a divisor (the last column). That changes the matrices, and its effect cannot be read from this profile.
+
+### 9.4 Q: primes, images and the 31-bit question (G3.4)
+
+| case | images | primes the basis needs | coefficient bits | one image (62-bit prime) | images % | CRT % | RR % |
+|---|---|---|---|---|---|---|---|
+| katsura-9 | 14 | 12.97 + 1 check | 407 | 182 ms | 79 | 5 | 12 |
+| reimer-6 | 6 | 4.46 + 1 | 139 | 76 ms | 86 | 2 | 3 |
+| eco-11 | 7 | 5.29 + 1 | 165 | 458 ms | 88 | 2 | 2 |
+| noon-8 | 3 | 1.54 + 1 | 47 | 607 ms | 77 | 3 | 3 |
+| cyclic-7 | 11 | 9.35 + 1 | 293 | 198 ms | 96 | 1 | 1 |
+
+"Needs" is the reconstruction bound of `gf_rr_poly`: 2·max(bits) + 3 over the primitive lifted basis, divided by 63. **The unproven lift uses the minimum number of primes on every case** (⌈needed⌉ + 1). The time is the images, then the reconstruction. RR is retried at every prime and stops at the first element that fails; on katsura-9 that is 384 ms, 12 %. The CRT merge unpacks every exponent of every term per prime, 172 ms.
+
+The cost per prime of the whole `Modulus -> p` call, then of the reduction alone (best of three):
+
+| case | 65521 | 2147483629 (31-bit) | 2^62 + 135 (62-bit) | reduction 31-bit / 62-bit |
+|---|---|---|---|---|
+| katsura-9 | 0.199 s | 0.201 s | 0.235 s | 24 / 66 ms = 0.37 |
+| cyclic-7 | 0.108 | 0.110 | 0.211 | 57 / 161 ms = 0.35 (no dense D kernel at 62 bits) |
+| reimer-6 | 0.056 | 0.059 | 0.079 | 19 / 48 ms = 0.40 |
+| eco-11 | 0.483 | 0.481 | 0.539 | 47 / 102 ms = 0.46 |
+| noon-8 | 0.882 | 0.875 | 0.872 | 27 / 39 ms = 0.69 |
+
+**31-bit primes alone lose.** They need twice the images. The reduction costs 0.35–0.7 of a 62-bit one, but the rest of an image (symbolic preprocessing, products, the final interreduction, the conversions) does not shrink. Whole calls are 1.0–1.9× cheaper per prime, so the total is 1.04–1.9× dearer. They pay only once a replayed trace has removed the symbolic part, and then mainly where the reduction dominates (cyclic, reimer). That is the order G3.4 must take: replay first, then 31-bit primes.
+
+### 9.5 Ranking G3.1–G3.7
+
+Each step is modelled as a factor on the phases it touches. **These are estimates**, not measurements; the factors are stated so they can be checked when the step lands. Each step should be re-profiled when it lands and this table corrected.
+
+| step | phases touched | factor (estimate) | basis of the factor |
+|---|---|---|---|
+| G3.1 packed monomials | mon. products; reducer search, pairs, assembly | ÷4; ÷2 | 28 ns per product now, against one or two word adds and compares; the probe is already about 1.2 slots |
+| G3.2 row reuse (exact (g, u) cache) | mon. products | × (1 − exact share of §9.3) | the census |
+| G3.3 p < 2^31 kernel | sparse red., D + echelon (GF(p) only) | ÷2 | delayed 64-bit accumulation plus AVX2 beyond the D block; Q gets it only through G3.4's 31-bit primes |
+| G3.4 Q replay + sampled RR + 31-bit | symbolic phases ÷ #images; RR ÷10; CRT ÷2; then 31-bit primes where §9.4's ratios make them pay | — | the symbolic phases are the same at every prime; RR fails element by element now |
+| G3.5 small-input / output path | Expr out, Expr in, both conversions ÷4; the failing Q direct attempt removed | ÷4 | 840 ns per output term on katsura-11 (1.25 s / 1.48 M terms), most of it the canonical term sort `gb_canon_row_cmp`; the conversions pass every term through nmod_mpoly, then GBPoly with an `mpq_t` |
+| G3.6 GF(2) boolean engine | sparse red., D + echelon; products, pairs | ÷20; ÷4 | 64 coefficients per word |
+| G3.7 sparse FGLM | FGLM | ÷5 | — |
+| **G3.8 (new) F5's final interreduction by matrix** | final interred. | ÷10 | msolve's "reduce final basis" is one matrix: eco-12 6,502 × 7,526 in 0.08 s, against Mathilda's 1.55 s heap-based `f4_interreduce` |
+
+Each step alone, the geometric-mean speedup by family:
+
+| step | GF(p) large (6) | Q large (5) | small (6) | GF(2) (2) | Lex (3) |
+|---|---|---|---|---|---|
+| G3.1 packed monomials | **1.30** | 1.25 | 1.18 | 1.11 | 1.07 |
+| G3.2 row reuse | 1.13 | 1.08 | 1.03 | 1.00 | 1.01 |
+| G3.3 kernel < 2^31 | 1.14 (cyclic-8 1.51) | 1.00 | 1.02 | 1.00 | 1.01 |
+| G3.4 Q replay + 31-bit | 1.00 | **2.05** | 1.10 | 1.00 | 1.04 |
+| G3.5 output / small-input path | 1.24 (noon-8 1.46) | 1.09 | **1.46** (reimer-4 Q 2.10) | 1.01 | 1.07 |
+| G3.6 GF(2) engine | 1.00 | 1.00 | 1.00 | **8.1** | 1.00 |
+| G3.7 sparse FGLM | 1.00 | 1.00 | 1.00 | 1.00 | 1.59 (noon-5 2.73) |
+| G3.8 final interreduction | 1.12 (eco-12 1.59) | 1.09 (eco-11 1.30) | 1.04 | 1.00 | 1.03 |
+
+Cumulative, in the order G3.8, G3.5, G3.1, G3.2, G3.3, G3.4, G3.6, G3.7. The time in seconds, with the ratio to grobx's default in brackets:
+
+| case | grobx | now | +G3.8 | +G3.5 | +G3.1 | +G3.2 | +G3.3 | +G3.4 | +G3.6/7 |
+|---|---|---|---|---|---|---|---|---|---|
+| katsura-11 p | 0.797 | 6.45 (8.1) | 6.22 (7.8) | 4.74 (5.9) | 2.89 (3.6) | 2.59 (3.2) | **1.95 (2.4)** | | |
+| katsura-10 p | 0.143 | 1.11 (7.7) | 1.05 (7.3) | 0.73 (5.1) | 0.45 (3.1) | 0.41 (2.8) | **0.33 (2.3)** | | |
+| eco-12 p | 0.424 | 3.75 (8.8) | 2.36 (5.6) | 1.95 (4.6) | 1.17 (2.8) | 1.05 (2.5) | **0.91 (2.1)** | | |
+| cyclic-8 p | 0.730 | 1.87 (2.6) | 1.84 (2.5) | 1.79 (2.4) | 1.48 (2.0) | 1.47 (2.0) | **0.84 (1.1)** | | |
+| noon-8 p | 0.117 | 0.93 (7.9) | 0.85 (7.3) | 0.56 (4.8) | 0.35 (3.0) | 0.34 (2.9) | **0.33 (2.8)** | | |
+| reimer-6 p | 0.018 | 0.074 (4.1) | 0.072 (4.0) | 0.060 (3.3) | 0.041 (2.3) | 0.039 (2.1) | **0.028 (1.5)** | | |
+| katsura-9 Q | 0.425 | 3.25 (7.6) | 3.08 (7.3) | 2.76 (6.5) | 2.09 (4.9) | 2.00 (4.7) | 2.00 | **0.76 (1.8)** | |
+| reimer-6 Q | 0.051 | 0.53 (10.5) | 0.52 (10.3) | 0.50 (9.8) | 0.40 (7.9) | 0.39 (7.6) | 0.39 | **0.15 (3.0)** | |
+| eco-11 Q | 1.379 | 3.65 (2.6) | 2.81 (2.0) | 2.51 (1.8) | 1.69 (1.2) | 1.60 (1.2) | 1.60 | **0.81 (0.6)** | |
+| noon-8 Q | 0.439 | 2.36 (5.4) | 2.14 (4.9) | 1.75 (4.0) | 1.12 (2.6) | 1.10 (2.5) | 1.10 | **0.58 (1.3)** | |
+| cyclic-7 Q | 0.438 | 2.27 (5.2) | 2.26 (5.2) | 2.23 (5.1) | 1.98 (4.5) | 1.97 (4.5) | 1.97 | **0.66 (1.5)** | |
+| cyclic-5 p | 0.0012 | 0.0006 (0.5) | | 0.0004 (0.3) | | | | | |
+| cyclic-5 Q | 0.0021 | 0.0035 (1.7) | | 0.0034 (1.6) | | | | | |
+| reimer-4 p | 0.0009 | 0.0015 (1.7) | | 0.0012 (1.4) | 0.0009 (0.9) | | 0.0007 (0.8) | | |
+| reimer-4 Q | 0.0017 | 0.0090 (5.3) | | 0.0042 (2.5) | 0.0031 (1.8) | | | **0.0014 (0.8)** | |
+| eco-8 p | 0.0022 | 0.0053 (2.4) | 0.0048 (2.2) | 0.0033 (1.5) | 0.0022 (1.0) | | 0.0021 (0.9) | | |
+| eco-8 Q | 0.0061 | 0.0207 (3.4) | 0.0193 (3.2) | 0.0108 (1.8) | 0.0077 (1.3) | | | **0.0043 (0.7)** | |
+| mq18 | 0.0172 | 0.378 (22) | | 0.371 (22) | 0.333 (19) | | | | **0.034 (2.0)** |
+| mq20 | 0.0419 | 1.05 (25) | | 1.04 (25) | 0.944 (23) | | | | **0.081 (1.9)** |
+| katsura-7 Q lex | 11.7 | 3.41 (0.3) | | | | | | | 2.99 (0.3) |
+| noon-5 Q lex | 0.139 | 0.44 (3.2) | | 0.41 (3.0) | 0.40 (2.9) | | | 0.38 (2.7) | **0.095 (0.7)** |
+| eco-8 p lex | 0.0041 | 0.0088 (2.1) | 0.0082 (2.0) | 0.0070 (1.7) | 0.0056 (1.4) | | 0.0054 (1.3) | | **0.0031 (0.8)** |
+
+(An empty cell is unchanged from the cell to its left.)
+
+**The ranking**, by measured share and estimated gain:
+1. **G3.4 on Q** (×2 on the large Q grevlex rows). It is the only step that moves the Q column much.
+   - Replay first: per image, everything but the elimination and the final interreduction is the same at every prime.
+   - Then sampled reconstruction.
+   - 31-bit primes last, and only where §9.4 says they pay.
+2. **G3.1 packed monomials** (×1.3 on GF(p), ×1.25 on Q). It touches every family. Monomial products are the largest single engine phase on katsura, eco and reimer (19–31 %).
+3. **G3.5, widened to the output path** (×1.24 on large GF(p), ×1.46 on small inputs).
+   - **Surprise 1.** It is not a small-input problem. Building the output `Expr` and the two conversions on the way out take 30 % of katsura-11 and 42 % of noon-8 mod 65521: 1.25 s and 0.72 s. That is more than the reduction on every F5 family.
+   - The failing budgeted direct run over Q is 48 % of reimer-4 and 28 % of eco-8 over Q.
+4. **G3.8 (new): the final interreduction after F5 as one matrix.** It is 41 % of eco-12 mod p and 26 % of eco-11 over Q (**surprise 2**). msolve does eco-12's in 0.08 s; Mathilda's heap-based `f4_interreduce` takes 1.55 s. It is cheap to do.
+5. **G3.3** pays on cyclic-8 (sparse reduction 58 %, ×1.5) and reimer. It is the step that brings cyclic-8 level with grobx. It matters little on the F5 families, where the reduction is 3–20 %.
+6. **G3.2 row reuse** (×1.13 GF(p)). The exact (g, u) cache is cheap and removes 61–68 % of the products on katsura-11 and eco-12. After G3.1 the products are cheaper, so its absolute gain shrinks (+G3.2 column). msolve-style Simplify is a different, larger change, aimed at the F4 families.
+7. **G3.6** is ×8 on mq18/mq20 (the reduction is 78–82 %), but it touches only the GF(2) rows.
+8. **G3.7** helps Lex only: noon-5 ×2.7, eco-8 mod p ×1.35. On katsura-7 Lex, FGLM is 10 %.
+
+**Still behind grobx after all the steps, by these estimates:**
+- the GF(p) F5 rows: katsura-10/11, eco-12 and noon-8 at 2.1–2.8×, reimer-6 at 1.5×;
+- over Q: katsura-9 at 1.8×, reimer-6 at 3.0×, cyclic-7 at 1.5× and noon-8 at 1.3×;
+- the small inputs within ×1.7 either way;
+- mq18/20 at about 2×.
+
+What remains on the F5 rows is the reduction itself (katsura-11's 98.5 M entries against msolve's 50.8 M) and the F5 bookkeeping. Closing that needs shorter reducers, which is a change to the F5 reducer choice and not one of G3.1–G3.7.
+
+### 9.6 Other findings
+
+- **Surprise 3: katsura-7 Lex over Q.** 83 % (2.8 s) goes to the shape route's output quotients `x_i = A_i/B mod H` over Q (`gf_quotients`), not to FGLM (10 %). Mathilda is already 3.4× ahead of grobx on this row, so it is not a G3 item; it is the lever if Lex shape bases ever matter.
+- **Reducer search on noon.** 16–19 % (`f5_divisors` over 1338+ elements). Packed divisibility masks (G3.1) are aimed at it.
+- **The 62-bit route never uses the dense D kernel** (it needs p < 2^31). The D block of cyclic-7 over Q is 22 % of the call.
+- **The prime budget is already tight** (§9.4). Nothing is to be won by stopping the lift earlier.
+- **The census on GF(2)**: exact repeats are 2 %. G3.2 does nothing for mq.

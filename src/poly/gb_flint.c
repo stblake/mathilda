@@ -110,6 +110,7 @@ static int gf_unproven_injected_failure(void) {
 #include "gb_f5.h"           /* Method -> "F5": the per-prime engine */
 #include "mp_parallel.h"     /* mp_parallel_for */
 #include "mtime.h"           /* mth_cpu_seconds: the direct attempt's budget */
+#include "gb_prof.h"         /* MATHILDA_GB_PROFILE: the phase switches */
 
 /* Phase timings of the modular routes on stderr: build with
  * -DGB_FLINT_TRACE and set GBDBG (development only). */
@@ -121,6 +122,42 @@ static int gf_unproven_injected_failure(void) {
 #define GF_TRACE(...) do { } while (0)
 #define GF_CLOCK() 0.0
 #endif
+
+/* MATHILDA_GB_PROFILE: one image of the Q routes (inclusive wall time; its
+ * inner phases are charged by the engines' own switches). */
+static void gf_prof_image(int64_t t0, ulong p) {
+    if (!gbp_on) return;
+    int64_t dt = gbp_now_ns() - t0;
+    gbp_cnt[GBC_IMAGES]++;
+    gbp_cnt[GBC_IMAGE_NS] += dt;
+    if (dt < gbp_cnt[GBC_IMAGE_MIN_NS]) gbp_cnt[GBC_IMAGE_MIN_NS] = dt;
+    gbp_cnt[GBC_PRIME_BITS] = FLINT_BIT_COUNT(p);
+}
+
+/* MATHILDA_GB_PROFILE: the lifted basis C (primitive) at acceptance, M the
+ * CRT modulus it was reconstructed from.  gf_rr_poly reconstructs an element
+ * with the common denominator d = its leading coefficient, so element i needs
+ * 2 max(bits(c), bits(d)) + 2 < bits(M): the modulus a perfect lift (no prime
+ * wasted) would stop at. */
+static void gf_prof_lifted(const fmpz_mpoly_struct* C, slong nc, const fmpz_mpoly_ctx_t Z,
+                           const fmpz_t M, ulong p) {
+    (void)Z;
+    int64_t cb = 0, terms = 0;
+    for (slong i = 0; i < nc; i++) {
+        terms += C[i].length;
+        for (slong t = 0; t < C[i].length; t++) {
+            int64_t b = (int64_t)fmpz_bits(C[i].coeffs + t);
+            if (b > cb) cb = b;
+        }
+    }
+    if (nc > gbp_cnt[GBC_LIFT_ELEMS] || terms > gbp_cnt[GBC_LIFT_TERMS]) {
+        gbp_cnt[GBC_LIFT_ELEMS] = nc; gbp_cnt[GBC_LIFT_TERMS] = terms;
+    }
+    if (cb > gbp_cnt[GBC_COEF_BITS]) gbp_cnt[GBC_COEF_BITS] = cb;
+    if (2 * cb + 3 > gbp_cnt[GBC_RR_NEED_BITS]) gbp_cnt[GBC_RR_NEED_BITS] = 2 * cb + 3;
+    gbp_cnt[GBC_M_BITS] = (int64_t)fmpz_bits(M);
+    gbp_cnt[GBC_PRIME_BITS] = FLINT_BIT_COUNT(p);
+}
 
 static int gf_enabled(void) {
     static int on = -1;
@@ -770,6 +807,7 @@ static int gf_engine_mod_polys(Gf* G, nmod_mpoly_struct* in, slong n, slong** id
     else if (*gb_flint_force_modular_counter() > 0 || !gb_f4_active() || !gf_hybrid_enabled())
         engine = gb_f4_nmod(in, n, G->M, &B, &nbas, &exp);
     else engine = gb_f5_nmod_hybrid(in, n, G->M, &B, &nbas, &exp, NULL);
+    int ph = gbp_switch(GBP_CONV);
     if (engine) {
         reduced = 1;                    /* F4's basis is reduced and sorted */
         for (slong i = 0; i < nbas; i++) {
@@ -798,6 +836,7 @@ static int gf_engine_mod_polys(Gf* G, nmod_mpoly_struct* in, slong n, slong** id
     }
     for (slong i = 0; i < n; i++) nmod_mpoly_clear(in + i, G->M);
     flint_free(in);
+    gbp_switch(ph);
     if (ok && reduced) {
         *idx = flint_malloc((size_t)(G->nb ? G->nb : 1) * sizeof(slong));
         for (slong i = 0; i < G->nb; i++) (*idx)[i] = i;
@@ -814,6 +853,7 @@ static int gf_engine_mod_polys(Gf* G, nmod_mpoly_struct* in, slong n, slong** id
 static int gf_engine(Gf* G, GBPoly* const* F, size_t n, ulong p, slong** idx, slong* nr,
                      int* timed_out) {
     if (G->mod) {
+        int ph = gbp_switch(GBP_CONV_GB);
         nmod_mpoly_struct* in = flint_malloc((size_t)(n ? n : 1) * sizeof(nmod_mpoly_struct));
         slong m = 0;
         for (size_t i = 0; i < n; i++) {
@@ -823,10 +863,12 @@ static int gf_engine(Gf* G, GBPoly* const* F, size_t n, ulong p, slong** idx, sl
                 for (slong k = 0; k <= m; k++) nmod_mpoly_clear(in + k, G->M);
                 flint_free(in);
                 *timed_out = 0;
+                gbp_switch(ph);
                 return 0;
             }
             m++;
         }
+        gbp_switch(ph);
         return gf_engine_mod_polys(G, in, m, idx, nr, timed_out);
     }
     nmod_mpoly_t mh; fmpz_mpoly_t zh;
@@ -1379,6 +1421,7 @@ static int gf_engine_from_z(Gf* G, const fmpz_mpoly_struct* Fz, slong n, const f
                             int homog, slong** idx, slong* nr, int* timed_out) {
     slong nv = Zc->minfo->nvars;
     ulong p = G->M->mod.n;
+    int ph = gbp_switch(GBP_CONV);
     ulong* ex = flint_malloc((size_t)(nv + 1) * sizeof(ulong));
     nmod_mpoly_struct* in = flint_malloc((size_t)(n ? n : 1) * sizeof(nmod_mpoly_struct));
     for (slong i = 0; i < n; i++) {
@@ -1401,6 +1444,7 @@ static int gf_engine_from_z(Gf* G, const fmpz_mpoly_struct* Fz, slong n, const f
         nmod_mpoly_combine_like_terms(h, G->M);
     }
     flint_free(ex);
+    gbp_switch(ph);
     return gf_engine_mod_polys(G, in, n, idx, nr, timed_out);
 }
 
@@ -1510,6 +1554,7 @@ static slong gf_shape_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
     Gf G; gf_init(&G, 1, p, nv, ORD_DEGREVLEX);
     slong* idx = NULL; slong ng = 0; int to = 0;
     slong res = -1;
+    int ph = -1;
     *vals_out = NULL;
     int eok = gf_engine_from_z(&G, Fz, n, Zc, 0, &idx, &ng, &to);
     if (!eok) {
@@ -1517,6 +1562,7 @@ static slong gf_shape_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
         goto done;
     }
     for (slong i = 0; i < ng; i++) if (gf_is_unit(&G, idx[i])) { res = -1; goto done; }
+    ph = gbp_switch(GBP_FGLM);
     {
         GfMon S; gfm_init(&S, nv);
         if (!gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) { gfm_clear(&S); res = -1; goto done; }
@@ -1577,6 +1623,7 @@ static slong gf_shape_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
         gff_clear(&R);
     }
 done:
+    if (ph >= 0) gbp_switch(ph);
     flint_free(idx);
     gf_clear(&G);
     return res;
@@ -1910,6 +1957,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
     *timed_out = 0;
     if (!gf_shape_on || getenv("MATHILDA_GB_SHAPE_OFF")) return 0;
     sh_img = 0; sh_np = 0;
+    int sph = gbp_switch(GBP_Q_OTHER);
     /* the inputs over Z, primitive */
     Gf Zg; gf_init(&Zg, 0, 0, nv, ORD_DEGREVLEX);
     fmpz_mpoly_struct* Fz = flint_malloc((size_t)(nF ? nF : 1) * sizeof(fmpz_mpoly_struct));
@@ -1933,7 +1981,9 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
         p = n_nextprime(p, 1);
         ulong* vals = NULL;
         double ti0 = GF_CLOCK();
+        int64_t pi0 = gbp_on ? gbp_now_ns() : 0;
         slong d = gf_shape_image(Fz, n, Zg.Z, p, &vals);
+        gf_prof_image(pi0, p);
         sh_img += GF_CLOCK() - ti0; sh_np++;
         if (d == -2) { *timed_out = 1; break; }
         if (d == -1) {                         /* not zero-dimensional / not shape mod p */
@@ -1983,6 +2033,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
         }
         /* a candidate must reproduce this prime's image before it is tried */
         int try_cand = 0;
+        int ph = gbp_switch(GBP_Q_CHECK);
         if (have_rec) {
             nmod_t mod; nmod_init(&mod, p);
             int agree = 1;
@@ -1995,18 +2046,21 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             have_rec = 0;
             try_cand = agree;
         }
+        gbp_switch(GBP_Q_VERIFY);
         if (try_cand) {
             /* unproven (Method -> {..., "Certify" -> False}): no (c) -- the
              * dimension is the images' -- and (b) below is the one check */
             if (homog == -2 && unp) homog = D;
             if (homog == -2) {
                 int to = 0;
+                gbp_switch(GBP_Q_HILBERT);
                 homog = gf_homog_count(Fz, n, Zg.Z, n_nextprime(UWORD(1) << 61, 1), GF_FGLM_MAXD, &to);
                 if (to) { *timed_out = 1; flint_free(vals); break; }
                 if (homog != D) {              /* a second prime before giving up */
                     homog = gf_homog_count(Fz, n, Zg.Z, n_nextprime(UWORD(3) << 60, 1), GF_FGLM_MAXD, &to);
                     if (to) { *timed_out = 1; flint_free(vals); break; }
                 }
+                gbp_switch(GBP_Q_VERIFY);
             }
             if (homog != D) { flint_free(vals); break; }    /* decline */
             /* over Z: H = h made primitive (h monic: its numerator, lc =
@@ -2046,7 +2100,9 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             fmpq_poly_struct* g = flint_malloc((size_t)nx * sizeof(fmpq_poly_struct));
             for (slong i = 0; i < nx; i++) fmpq_poly_init(g + i);
             double tq0 = GF_CLOCK();
+            gbp_switch(GBP_Q_SHAPEQ);
             int cert = gf_quotients(g, A, nx, B, H);
+            gbp_switch(GBP_Q_VERIFY);
             double tq1 = GF_CLOCK();
             if (cert) cert = gf_shape_contains(Fz, n, Zg.Z, H, A, B);
             if (unp && cert && gf_unproven_injected_failure()) cert = 0;
@@ -2061,6 +2117,19 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             (void)tq0; (void)tq1;
             if (!cert && tc_deadline_passed()) *timed_out = 1;
             if (cert) {
+                if (gbp_on) {
+                    /* the reconstructed values: num/den, fmpq_reconstruct needs 2|num||den| < M */
+                    int64_t cb = 0, need = 0;
+                    for (slong k = 0; k < L; k++) {
+                        int64_t bn = (int64_t)fmpz_bits(fmpq_numref(rec + k)), bd = (int64_t)fmpz_bits(fmpq_denref(rec + k));
+                        if (bn > cb) cb = bn;
+                        if (bd > cb) cb = bd;
+                        if (bn + bd + 1 > need) need = bn + bd + 1;
+                    }
+                    gbp_cnt[GBC_COEF_BITS] = cb; gbp_cnt[GBC_RR_NEED_BITS] = need;
+                    gbp_cnt[GBC_M_BITS] = (int64_t)fmpz_bits(mprod); gbp_cnt[GBC_PRIME_BITS] = FLINT_BIT_COUNT(p);
+                    gbp_cnt[GBC_LIFT_ELEMS] = nv; gbp_cnt[GBC_LIFT_TERMS] = L;
+                }
                 GBPoly** R = malloc((size_t)nv * sizeof(GBPoly*));
                 fmpz_t one; fmpz_init_set_ui(one, 1);
                 R[0] = gf_shape_gbpoly(-1, one, H->coeffs, H->length, f0);
@@ -2077,20 +2146,24 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
             fmpz_clear(C); fmpz_clear(m);
             fmpz_poly_clear(H); fmpz_poly_clear(B);
             fmpq_poly_clear(h);
-            if (done || stop || *timed_out) { flint_free(vals); break; }
+            if (done || stop || *timed_out) { gbp_switch(ph); flint_free(vals); break; }
         }
         /* CRT in this prime */
+        gbp_switch(GBP_Q_CRT);
+        GBP_COUNT(GBC_PRIMES_CRT, 1);
         for (slong k = 0; k < L; k++) fmpz_CRT_ui(crt + k, crt + k, mprod, vals[k], p, 0);
         fmpz_mul_ui(mprod, mprod, p);
         flint_free(vals);
         /* reconstruct: the coefficient that failed last first, alone */
-        if (!fmpq_reconstruct_fmpz(rec + kfail, crt + kfail, mprod)) continue;
+        gbp_switch(GBP_Q_RR);
+        if (!fmpq_reconstruct_fmpz(rec + kfail, crt + kfail, mprod)) { gbp_switch(ph); continue; }
         int all = 1;
         for (slong k = 0; k < L; k++) {
             if (k == kfail) continue;
             if (!fmpq_reconstruct_fmpz(rec + k, crt + k, mprod)) { all = 0; kfail = k; break; }
         }
         have_rec = all;
+        gbp_switch(ph);
     }
     if (crt) _fmpz_vec_clear(crt, Lalloc);
     if (rec) { for (slong k = 0; k < Lalloc; k++) fmpq_clear(rec + k); flint_free(rec); }
@@ -2098,6 +2171,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
     for (slong i = 0; i < n; i++) fmpz_mpoly_clear(Fz + i, Zg.Z);
     flint_free(Fz);
     gf_clear(&Zg);
+    gbp_switch(sph);
     return done;
 }
 
@@ -2669,9 +2743,11 @@ static slong gf_lex_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly
     Gf G; gf_init(&G, 1, p, nv, ORD_DEGREVLEX);
     slong* idx = NULL; slong ng = 0; int to = 0;
     slong res;
+    int ph = -1;
     *out = NULL;
     if (!gf_engine_from_z(&G, Fz, n, Zc, 0, &idx, &ng, &to)) { res = to ? -2 : 0; goto done; }
     for (slong i = 0; i < ng; i++) if (gf_is_unit(&G, idx[i])) { res = -1; goto done; }
+    ph = gbp_switch(GBP_FGLM);
     {
         GfMon S; gfm_init(&S, nv);
         if (!gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
@@ -2710,6 +2786,7 @@ static slong gf_lex_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly
         gff_clear(&R);
     }
 done:
+    if (ph >= 0) gbp_switch(ph);
     flint_free(idx);
     gf_clear(&G);
     return res;
@@ -2959,7 +3036,9 @@ static void gf_img_task(void* vctx, int64_t lo, int64_t hi, int chunk) {
         GfImg* I = B->s + t;
         nmod_mpoly_ctx_init(I->Mc, B->nv, (ordering_t)B->ord, I->p);
         I->A = NULL; I->taken = 0;
+        int64_t pi0 = gbp_on ? gbp_now_ns() : 0;
         I->k = gf_mod_image(B->Fz, B->n, B->Zc, B->ord, I->p, I->Mc, &I->A);
+        gf_prof_image(pi0, I->p);
     }
 }
 
@@ -3144,10 +3223,12 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                  * bases */
                 fmpz_poly_t NJ, NI; fmpz_poly_init(NJ); fmpz_poly_init(NI);
                 int to = 0;
+                int hph = gbp_switch(GBP_Q_HILBERT);
                 int okj = gf_hilbert_num(NJ, ref_lm, ne, nv, nv);
                 int oki = okj && gf_homog_hilbert(NI, Fz, n, Zg->Z, n_nextprime(UWORD(1) << 61, 1), &to);
                 int eq = oki && fmpz_poly_equal(NI, NJ);
                 fmpz_poly_clear(NJ); fmpz_poly_clear(NI);
+                gbp_switch(hph);
                 if (to) *timed_out = 1;
                 if (!eq || to) {
                     for (slong i = 0; i < k; i++) nmod_mpoly_clear(A + i, Mc);
@@ -3159,6 +3240,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
         }
         flint_free(lm);
         /* a candidate first meets this prime's image */
+        int lph = gbp_switch(GBP_Q_CHECK);
         if (have_cand) {
             int agree = 1;
             nmod_mpoly_t r; nmod_mpoly_init(r, Mc);
@@ -3179,6 +3261,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                 /* certificates (a) and (b); unproven: (b) alone */
                 Gf V; gf_init(&V, 0, 0, nv, ord);
                 double v0 = GF_CLOCK();
+                gbp_switch(GBP_Q_VERIFY);
                 int cert = gf_verify_basis(&V, C, ne, Fz, n, Zg->Z, !unproven);
                 if (unproven && cert && gf_unproven_injected_failure()) cert = 0;
                 if (unproven && !cert && !tc_deadline_passed()
@@ -3199,6 +3282,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
                 GF_TRACE("[mod] nv %ld cert %d at %ld bits, %ld elements\n", (long)nv, cert, (long)fmpz_bits(M), (long)ne);
                 if (!cert && tc_deadline_passed()) *timed_out = 1;
                 gf_clear(&V);
+                if (cert && gbp_on) gf_prof_lifted(C, ne, Zg->Z, M, p);
                 if (cert) { *Cout = C; *nc = ne; C = NULL; have_cand = 0; done = 1; }
             }
             if (C) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(C + i, Zg->Z); flint_free(C); C = NULL; }
@@ -3206,10 +3290,13 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             if (done || *timed_out) {
                 for (slong i = 0; i < ne; i++) nmod_mpoly_clear(A + i, Mc);
                 flint_free(A);
+                gbp_switch(lph);
                 break;
             }
         }
         /* CRT in this prime */
+        gbp_switch(GBP_Q_CRT);
+        GBP_COUNT(GBC_PRIMES_CRT, 1);
         double c0 = GF_CLOCK();
         ulong minv = n_invmod(fmpz_fdiv_ui(M, p), p);
         for (slong i = 0; i < ne; i++) gf_crt_merge(H + i, Zg->Z, M, A + i, Mc, minv, e1, e2, ord);
@@ -3217,7 +3304,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
         for (slong i = 0; i < ne; i++) nmod_mpoly_clear(A + i, Mc);
         flint_free(A);
         dbg_crt += GF_CLOCK() - c0;
-        if (fmpz_bits(M) < next) continue;
+        if (fmpz_bits(M) < next) { gbp_switch(lph); continue; }
         /* certified: geometric checkpoints, each certificate attempt being
          * expensive.  Unproven: the images are the cost, so a reconstruction
          * is tried at every prime (a failing one usually stops at the
@@ -3225,6 +3312,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
          * candidate first exists */
         if (!unproven) next += next / 2;
         /* reconstruct a candidate */
+        gbp_switch(GBP_Q_RR);
         double r0 = GF_CLOCK();
         C = flint_malloc((size_t)ne * sizeof(fmpz_mpoly_struct));
         for (slong i = 0; i < ne; i++) fmpz_mpoly_init(C + i, Zg->Z);
@@ -3240,6 +3328,7 @@ static int gf_lift(Gf* Zg, const fmpz_mpoly_struct* Fz, slong n, int ord, int hs
             flint_free(C); C = NULL;
         }
         dbg_rr += GF_CLOCK() - r0;
+        gbp_switch(lph);
     }
     gf_img_batch_clear(&B);
     if (have_cand) { for (slong i = 0; i < ne; i++) fmpz_mpoly_clear(C + i, Zg->Z); flint_free(C); }
@@ -3270,6 +3359,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
     if (!gf_modular_on || getenv("MATHILDA_GB_MODULAR_OFF")) return 0;
     dbg_f4 = dbg_rr = dbg_ver = dbg_crt = 0;
     double t0 = GF_CLOCK(); (void)t0;
+    int ph = gbp_switch(GBP_CONV_GB);
     Gf Zg; gf_init(&Zg, 0, 0, nv, ord);                   /* the integer inputs, in ord */
     fmpz_mpoly_struct* Fz = flint_malloc((size_t)(nF ? nF : 1) * sizeof(fmpz_mpoly_struct));
     slong n = 0;
@@ -3281,6 +3371,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
         n++;
     }
     fmpz_mpoly_struct* C = NULL; slong nc = 0;
+    gbp_switch(GBP_Q_OTHER);
     /* Method -> {..., "Certify" -> False}: the images and the input check
      * alone; anything short of a basis (a withdrawn request, no agreement)
      * runs the certified lift below */
@@ -3346,6 +3437,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
         gf_clear(&Zh);
     }
     int done = r == 1;
+    gbp_switch(GBP_CONV_GB);
     if (done && load) {
         /* into the caller's engine state (Q, the same order): the basis as
          * its reducer set, indices ascending */
@@ -3381,6 +3473,7 @@ static int gf_modular_degree(GBPoly* const* F, size_t nF, const GBPoly* f0, int 
     flint_free(Fz);
     gf_clear(&Zg);
     GF_TRACE("[mod] %s %.2f ms: f4 %.2f crt %.2f rr %.2f verify %.2f\n", done ? "OK" : "declined", 1000*(GF_CLOCK()-t0), 1000*dbg_f4, 1000*dbg_crt, 1000*dbg_rr, 1000*dbg_ver);
+    gbp_switch(ph);
     return done;
 }
 
@@ -3480,6 +3573,7 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
         int unit = 0;
         for (slong i = 0; i < ng && !unit; i++) unit = gf_is_unit(&G, idx[i]);
         GfMon S; gfm_init(&S, nv);
+        int ph = gbp_switch(GBP_FGLM);
         if (unit) {
             *out = malloc(sizeof(GBPoly*)); (*out)[0] = gf_one_gbpoly(f0); *out_n = 1; done = 1;
         } else if (gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
@@ -3487,6 +3581,7 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
             ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
             GfFglm R;
             if (gf_mult_matrices_border(&G, idx, ng, &S, M) && gf_fglm_mod(M, nv, D, 0, G.M->mod, &R, 0, NULL)) {
+                gbp_switch(GBP_CONV_GB);
                 Gf L; gf_init(&L, 1, p, nv, ORD_LEX);
                 GBPoly** Rv = malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(GBPoly*));
                 for (slong k = 0; k < R.nrel; k++) {
@@ -3508,6 +3603,7 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
             flint_free(M);
         }
         gfm_clear(&S);
+        gbp_switch(ph);
     }
     flint_free(idx);
     gf_clear(&G);
@@ -3538,7 +3634,9 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
         L.budget_pairs = GF_DEG_BUDGET_PAIRS; L.budget_bits = GF_DEG_BUDGET_BITS;
         L.budget_seconds = GF_DEG_BUDGET_SECONDS;
         slong* idx = NULL;
+        int dph = gbp_switch(GBP_Q_DIRECT);
         int ok = gf_engine(&L, F, n, 0, &idx, &nr, &timed_out);
+        gbp_switch(dph);
         if (ok) {
             int unit = 0;
             for (slong i = 0; i < nr && !unit; i++) unit = gf_is_unit(&L, idx[i]);
@@ -3576,7 +3674,9 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
         Gf L; gf_init(&L, 0, 0, f0->n_vars, ORD_LEX);
         L.budget_pairs = GF_LEX_BUDGET_PAIRS; L.budget_bits = GF_LEX_BUDGET_BITS;
         slong* idx = NULL;
+        int dph = gbp_switch(GBP_Q_DIRECT);
         int ok = gf_engine(&L, F, n, 0, &idx, &nr, &timed_out);
+        gbp_switch(dph);
         if (ok) {
             int unit = 0;
             for (slong i = 0; i < nr && !unit; i++) unit = gf_is_unit(&L, idx[i]);
@@ -3636,6 +3736,7 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     Gf G; gf_init(&G, p != 0, p, f0->n_vars, ord);
     slong* idx = NULL;
     int ok = gf_engine(&G, F, n, p, &idx, &nr, &timed_out);
+    int oph = gbp_switch(GBP_CONV_GB);
     if (ok) {
         int unit = 0;
         for (slong i = 0; i < nr && !unit; i++) unit = gf_is_unit(&G, idx[i]);
@@ -3646,6 +3747,7 @@ static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* 
     }
     flint_free(idx);
     gf_clear(&G);
+    gbp_switch(oph);
     if (timed_out) tc_note_deadline();       /* records the timeout; nothing is held */
     if (!ok) return 0;
     *out = R;

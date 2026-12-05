@@ -17,9 +17,11 @@
 #define GB_MONS_H
 
 #ifdef USE_FLINT
+#include <stdlib.h>
 #include <string.h>
 #include <flint/flint.h>
 #include <flint/mpoly.h>
+#include "gb_prof.h"        /* gbm_profile */
 
 typedef struct {
     slong nv;
@@ -197,6 +199,44 @@ static inline void gbm_sort(const GbMons* M, slong* a, slong n, slong* tmp) {
     while (i < h) tmp[k++] = a[i++];
     while (j < n) tmp[k++] = a[j++];
     memcpy(a, tmp, (size_t)n * sizeof(slong));
+}
+
+/* MATHILDA_GB_PROFILE: record the table's size and its mean probe length (a
+ * successful lookup of entry k walks from its home slot to its own: the
+ * displacement + 1 slots, each a hash compare).  Called once per engine run,
+ * only while profiling; the largest table of the call is kept. */
+static inline void gbm_profile(const GbMons* M) {
+    if (M->n <= gbp_cnt[GBC_TABLE]) return;
+    int64_t sum = 0;
+    for (slong a = 0; a < M->tcap; a++) {
+        if (!M->tab[a]) continue;
+        ulong home = gbm_slot(M, M->hash[M->tab[a] - 1]);
+        sum += (int64_t)(((ulong)a - home) & (ulong)(M->tcap - 1)) + 1;
+    }
+    gbp_cnt[GBC_TABLE] = M->n; gbp_cnt[GBC_TABLE_NV] = M->nv; gbp_cnt[GBC_PROBE_SUM] = sum;
+}
+
+/* MATHILDA_GB_PROFILE=3: the row census (gb_prof.h) for the row u g, g's
+ * key `key` >= 0, u the multiplier's id, len its terms. */
+static inline void gbm_census(const GbMons* M, int64_t key, slong u, slong len) {
+    int ph = gbp_switch(GBP_CENSUS);
+    GbpList* L = gbp_census_list(key);
+    int exact = 0, div = 0;
+    for (int64_t k = 0; k < L->n && !exact; k++) {
+        if (L->m[k] == u) exact = 1;
+        else if (!div && gbm_divides(M, (slong)L->m[k], u)) div = 1;
+    }
+    gbp_cnt[GBC_CENSUS_ROWS]++; gbp_cnt[GBC_CENSUS_TERMS] += len;
+    if (exact) { gbp_cnt[GBC_CENSUS_EXACT]++; gbp_cnt[GBC_CENSUS_EXACT_TERMS] += len; }
+    else if (div) { gbp_cnt[GBC_CENSUS_DIV]++; gbp_cnt[GBC_CENSUS_DIV_TERMS] += len; }
+    if (!exact) {
+        if (L->n == L->c) {
+            L->c = L->c ? 2 * L->c : 8;
+            L->m = realloc(L->m, (size_t)L->c * sizeof(int64_t));
+        }
+        L->m[L->n++] = u;
+    }
+    gbp_switch(ph);
 }
 
 /* A max-heap of monomial ids in the order. */
