@@ -22,6 +22,11 @@
  *   nint_finite_mp.c  finite real ranges at WorkingPrecision (MPFR rules)
  *   nint_infinite.c   half line (Fourier, contour rotation) and whole line
  *   nint_contour.c    complex contours, rays, Cauchy principal values
+ *                     (machine and WorkingPrecision)
+ *   nint_rules.c      the named rules and strategies ("GlobalAdaptive",
+ *                     "LocalAdaptive", "GaussKronrodRule", ...) with their
+ *                     singularity handlers, and the named oscillatory methods
+ *                     (panel rules from nrule.c)
  *   nint_multi.c      Monte Carlo, Genz-Malik cubature, nested rules,
  *                     multivariate Levin, Boole/UnitStep region handling
  */
@@ -208,8 +213,35 @@ typedef enum {
     NI_AUTO = 0, NI_GK, NI_DE, NI_TRAP, NI_LEVIN,
     NI_MC, NI_QMC, NI_AMC, NI_PV, NI_OSCSING,
     NI_RIEMANN, NI_NEWTONCOTES,
+    /* the named rules and strategies of nint_rules.c (NI_GK is
+     * "GlobalAdaptive" / "GaussKronrodRule") and its oscillatory methods */
+    NI_LOCALADAPT, NI_LK, NI_CC, NI_DEOSC, NI_EXTRAPOSC,
     NI_UNIMPL          /* recognised name with no implementation yet            */
 } NiMethod;
+
+/* The panel rule, strategy and singularity handling of a "GlobalAdaptive" /
+ * "LocalAdaptive" / rule-method run (nint_rules.c; the sub-options of
+ * Method -> {"GlobalAdaptive", Method -> rule, ...}). */
+typedef enum { NI_RULE_GK = 0, NI_RULE_LK, NI_RULE_CC, NI_RULE_NC } NiRuleKind;
+typedef enum { NI_STRAT_GLOBAL = 0, NI_STRAT_LOCAL } NiStrategy;
+typedef enum {
+    NI_SH_AUTO = 0,    /* the double-exponential rule on the singular panel */
+    NI_SH_NONE,        /* bisection only                                    */
+    NI_SH_IMT,         /* x = e^(1 - 1/t) at the singular end               */
+    NI_SH_DE,          /* tanh-sinh on the singular panel                   */
+    NI_SH_SIDISIN      /* Sidi's sin^4 transformation of the panel          */
+} NiSingHandler;
+typedef struct {
+    NiRuleKind    rule;
+    int           points;        /* "Points"; -1: Automatic                   */
+    NiStrategy    strategy;
+    NiSingHandler handler;       /* "SingularityHandler"                      */
+    int           sing_depth;    /* "SingularityDepth"; -1: Automatic (4),
+                                  * INT_MAX: Infinity                         */
+    int           max_err_incr;  /* "MaxErrorIncreases"; -1: Automatic,
+                                  * INT_MAX: Infinity                         */
+    int           partitioning;  /* "Partitioning"; -1: Automatic (2)         */
+} NiRuleSpec;
 
 
 typedef struct {
@@ -231,6 +263,7 @@ typedef struct {
     int    rule_type;       /* Riemann sampling: 0 Left, 1 Right, 2 Midpoint   */
     bool   romberg;         /* Romberg (Richardson) extrapolation; default on  */
     int    nc_points;       /* Newton–Cotes points per panel (2..5); default 3 */
+    NiRuleSpec rs;          /* named rule / strategy (nint_rules.c)           */
     /* The outer spec's nodes as written ({x, n0, n1, ...} args, borrowed), so
      * the MPFR paths take endpoints such as 2 Pi at the working precision
      * rather than as their double (see ni_endpoint_mpfr). */
@@ -490,6 +523,22 @@ Expr* ni_run_ray(Expr* body, const char* var, double _Complex z0,
                         double _Complex dir, double sign, const NiOpts* o);
 Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
                        double* pts, int npts, const NiOpts* o);
+
+/* ---- nint_rules.c ---- */
+/* The named rule methods and strategies run the integral (NI_GK,
+ * NI_LOCALADAPT, NI_LK, NI_CC). */
+bool ni_rules_engaged(const NiOpts* o);
+/* A finite real parameter interval through ctx's machine sampler. */
+NiAtt ni_rules_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o);
+#ifdef USE_MPFR
+/* The same at the working precision (ctx in MPFR mode); (re, im) at o->bits. */
+bool ni_rules_mpfr_finite(NiCtx* ctx, mpfr_srcptr a, mpfr_srcptr b, const NiOpts* o,
+                          mpfr_t re, mpfr_t im, double* abserr);
+#endif
+/* Infinite real ranges under a named rule method, and the oscillatory methods
+ * on any real range.  *handled false: not this module's (nothing done). */
+Expr* ni_rules_dispatch_1d(Expr* body, const char* var, const NiBound* lo,
+                           const NiBound* hi, const NiOpts* o, bool* handled);
 
 /* ---- nint_multi.c ---- */
 bool ni_body_has_region(const Expr* e);

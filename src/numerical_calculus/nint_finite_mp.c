@@ -907,7 +907,10 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
         ctx->gd_state[0] = ctx->gd_state[1] = 0;
         ctx->gd_rate[0] = ctx->gd_rate[1] = 0.0;
     }
-    if (o->method == NI_TRAP || o->method == NI_RIEMANN
+    if (ni_rules_engaged(o)) {
+        /* a named rule or strategy (nint_rules.c) */
+        conv = ni_rules_mpfr_finite(ctx, am, bm, o, re, im, abserr);
+    } else if (o->method == NI_TRAP || o->method == NI_RIEMANN
         || o->method == NI_NEWTONCOTES) {
         NcrRuleKind kind = ni_ncr_kind(o);
         int max_levels; long max_eval;

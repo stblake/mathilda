@@ -748,6 +748,8 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
     NiAtt best = { false, false, 0.0, INFINITY };
+    /* a named rule or strategy (nint_rules.c) */
+    if (ni_rules_engaged(o)) return ni_rules_core_finite(ctx, a, b, o);
     if (o->method == NI_LEVIN) {
         /* Genuine Levin collocation for a detected f·{cos g|sin g|e^{ig}}
          * kernel.  When collocation does not apply or does not converge (a

@@ -404,10 +404,10 @@ static void test_fixed_rule_high_precision(void) {
 static void test_unimplemented_method(void) {
     /* A recognised-but-unimplemented method must warn and stay unevaluated, not
      * silently approximate, so the missing implementation is visible. */
-    char* s = eval_str("NIntegrate[Exp[Cos[x]],{x,0,10},Method->\"ClenshawCurtisRule\"]");
+    char* s = eval_str("NIntegrate[Exp[Cos[x]],{x,0,10},Method->\"MultipanelRule\"]");
     ASSERT_MSG(strstr(s, "NIntegrate") != NULL, "unimplemented method should stay unevaluated, got %s", s);
     free(s);
-    s = eval_str("NIntegrate[Exp[Cos[x]],{x,0,10},Method->\"LobattoKronrodRule\"]");
+    s = eval_str("NIntegrate[Exp[Cos[x]],{x,0,10},Method->\"NoSuchRule\"]");
     ASSERT_MSG(strstr(s, "NIntegrate") != NULL, "unimplemented method should stay unevaluated, got %s", s);
     free(s);
 }

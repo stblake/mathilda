@@ -73,6 +73,8 @@ static bool ni_mp_eval_at(NiMpLine* L, Expr* v, mpfr_t re, mpfr_t im) {
     return ok;
 }
 
+#define NI_RAY_QUIET_EXP 10
+
 /* DeQuadSampleMPFR on the line: f(z0 + t d). */
 static bool ni_mpline_sample(void* vp, const mpfr_t t, mpfr_t out_re, mpfr_t out_im) {
     NiMpLine* L = (NiMpLine*)vp;
@@ -87,6 +89,19 @@ static bool ni_mpline_sample(void* vp, const mpfr_t t, mpfr_t out_re, mpfr_t out
     Expr* v = mpfr_zero_p(wi) ? expr_new_mpfr_copy(wr)
             : make_complex(expr_new_mpfr_copy(wr), expr_new_mpfr_copy(wi));
     mpfr_clears(wr, wi, (mpfr_ptr)0);
+    /* The far tail of a ray (|t| > 2^NI_RAY_QUIET_EXP): exp-sinh samples
+     * parameters up to e^(e^t), where an exponentially decaying integrand
+     * underflows even MPFR's exponent range (General::unfl, Underflow[]).
+     * Such a sample is negligible by construction and ends the tail; its
+     * diagnostics are not the user's. */
+    if (mpfr_get_exp(t) > NI_RAY_QUIET_EXP) {
+        unsigned long fired0 = mth_msg_fired_count();
+        mth_msg_suppress_push();
+        bool ok = ni_mp_eval_at(L, v, out_re, out_im);
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired0);
+        return ok;
+    }
     return ni_mp_eval_at(L, v, out_re, out_im);
 }
 
@@ -560,9 +575,22 @@ static Expr* ni_run_pv_mpfr(Expr* body, NiBind* bind, double a, double b,
     ctx.ac_enabled = true;
     ctx.ep_lo = a; ctx.ep_hi = b;
     mpfr_t* cm = malloc(sizeof(mpfr_t) * (size_t)npts);
+    /* each pole at the working precision: its exact value (an iterator node
+     * or an Exclusions point) numericalised, else the iterator's double */
+    NumericSpec psp; psp.mode = NUMERIC_MODE_MPFR; psp.bits = bits;
     for (int i = 0; i < npts; i++) {
         mpfr_init2(cm[i], bits);
         ni_endpoint_mpfr(o, pts[i], cm[i]);
+        Expr* pe = ni_pv_pole_expr(o, pts[i]);
+        Expr* num = pe ? numericalize(pe, psp) : NULL;
+        mpfr_t r, im0;
+        mpfr_inits2(bits, r, im0, (mpfr_ptr)0);
+        bool inexact;
+        if (num && get_approx_mpfr(num, r, im0, &inexact) && mpfr_number_p(r))
+            mpfr_set(cm[i], r, MPFR_RNDN);
+        mpfr_clears(r, im0, (mpfr_ptr)0);
+        expr_free(num);
+        expr_free(pe);
     }
     mpfr_t am, bm, L, R, d, t0, lo, hi, re, im, tr, ti;
     mpfr_inits2(bits, am, bm, L, R, d, t0, lo, hi, re, im, tr, ti, (mpfr_ptr)0);
