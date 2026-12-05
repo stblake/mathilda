@@ -2863,3 +2863,26 @@ Full findings and rationale: docs/design/nintegrate_review.md. Battery + perf da
 - [x] P4.3 (v0.7011) Algebraic endpoint/interior singularities to full machine accuracy (B03, B05, B09, C10)
 - [x] P4.4 (partial v0.7008: separable WP boxes full precision, MC/lattice precw; non-separable MPFR cubature still the slow iterated path) MPFR cubature sums (lift 12-digit cap), MPFR Monte Carlo
 - [x] P5 (v0.7006: 10 files + NiContext; warn-when-cap-binds left to W1-W3) Split nint.c (6.9k lines) by responsibility; NiContext replaces mutable globals; dedupe walkers / MPFR tail; named caps that warn when they bind
+
+**Review (2026-12-05, v0.7006-v0.7012).**
+
+- **Workers.** Seven worker branches in total: two in stage 1, then W1–W5, then W6.
+- **Battery.** Known failures went from 131 to 1. The one left is Q07 (8-D QMC); it warns honestly and gives 3.9 digits.
+- **Shootout 271** (v0.7012, all columns):
+  - 101/101 cases acceptable, against 75/89 at the baseline;
+  - 0 bad answers with no message;
+  - geometric-mean time vs scipy 0.67× (was 6.6×); vs the comparison kernel 0.028×, Maxima 0.0087×, mpmath 0.012×.
+- **Unit tier.** 796/796 pass. The first full run found three cross-module regressions that no NIntegrate suite saw; all are fixed in v0.7012:
+  - hypergeopfq at WP 40: an inexact far end;
+  - fem: an extrapolating region;
+  - a FLINT-pool leak tripwire.
+- **Nightly tier.** 4 failures, all identical at a v0.7005 build, so none comes from the campaign:
+  - `solve_corpus` (5 log-equation cases);
+  - `roach_corpus` (R08-03, R08-05);
+  - `mathar_indefinite` (1 NONNUMERIC);
+  - `bench_pack` (`user f[v_]` at 3.7×, from the v0.7005 JIT).
+- **Follow-ups.**
+  - X03: `Exp[I x^2]` on [0, ∞) takes 175 ms and gives 9.4 digits with no message. The phase substitution `u = x^2` is not applied to complex exponentials.
+  - A non-separable `WorkingPrecision` cubature still uses the slow iterated MPFR path: `1/(1+x+y+z)` at WP 30 takes about 12 s.
+  - The divergence check costs about 60 µs on oscillatory half lines.
+  - H02 (6-D `Cos`) takes 194 ms for 10 digits.
