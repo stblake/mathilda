@@ -175,9 +175,12 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
     int max_subdiv; long max_eval;
     ni_gk_budget(o, &max_subdiv, &max_eval);
 
-    /* Subinterval boundaries: a, midpoints between consecutive poles, b. */
+    /* Subinterval boundaries: a, midpoints between consecutive poles, b.
+     * Every piece's status, error and budget verdict (ni_note_gk) is kept,
+     * and a piece that stopped short gives the call its goal message. */
     double _Complex total = 0.0;
-    bool ok = true;
+    double total_err = 0.0;
+    bool ok = true, conv = true;
     for (int i = 0; i < npts; i++) {
         double L = (i == 0) ? a : 0.5 * (pts[i - 1] + pts[i]);
         double R = (i == npts - 1) ? b : 0.5 * (pts[i] + pts[i + 1]);
@@ -187,19 +190,32 @@ Expr* ni_run_pv(Expr* body, const char* var, double a, double b,
         GkResult Rs = gk_integrate_machine(ni_pv_sym, &ctx, 0.0, d,
                                            abstol, reltol, max_subdiv, max_eval, true);
         if (Rs.status == GK_NONNUMERIC) { ok = false; break; }
+        /* the symmetric rule's abscissa t is the distance from the pole */
+        ni_note_gk(o, &Rs, max_subdiv, max_eval, var, 1.0, c);
         total += Rs.value;
+        total_err += Rs.abs_err;
+        if (Rs.status != GK_OK) conv = false;
         if (c - d > L) {
             GkResult Rl = gk_integrate_machine(ni_pv_plain, &ctx, L, c - d,
                                                abstol, reltol, max_subdiv, max_eval, true);
+            if (Rl.status == GK_NONNUMERIC) { ok = false; break; }
+            ni_note_gk(o, &Rl, max_subdiv, max_eval, var, 1.0, 0.0);
             total += Rl.value;
+            total_err += Rl.abs_err;
+            if (Rl.status != GK_OK) conv = false;
         }
         if (c + d < R) {
             GkResult Rr = gk_integrate_machine(ni_pv_plain, &ctx, c + d, R,
                                                abstol, reltol, max_subdiv, max_eval, true);
+            if (Rr.status == GK_NONNUMERIC) { ok = false; break; }
+            ni_note_gk(o, &Rr, max_subdiv, max_eval, var, 1.0, 0.0);
             total += Rr.value;
+            total_err += Rr.abs_err;
+            if (Rr.status != GK_OK) conv = false;
         }
     }
     ni_bind_restore(&bind);
     if (!ok) return NULL;
+    if (!conv) ni_warn_goal(o, total_err, cabs(total));
     return ni_from_complex_d(total);
 }

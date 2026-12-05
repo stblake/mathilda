@@ -563,6 +563,8 @@ void options_register_defaults(void) {
     ob_add(&b, r_int("MinRecursion", 0));
     ob_add(&b, r_sym("MaxPoints", "Automatic"));
     ob_add(&b, r_sym("Exclusions", "None"));
+    ob_add(&b, r_sym("Compiled", "Automatic"));
+    ob_add(&b, r_sym("EvaluationMonitor", "None"));
     ob_commit(&b, "NIntegrate");
 
     /* ---- Fourier transforms ---- FourierParameters -> {a, b}, default {0, 1}.

@@ -82,6 +82,9 @@ static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
  *  Exclusions and Cauchy principal value                              *
  * ------------------------------------------------------------------ */
 
+static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
+                               NiOpts* op, Expr* eff_body);
+
 /* Integrate res = NIntegrate[f, specs..., opts...] with the parsed options:
  * the dispatch onto Monte-Carlo, cubature, iterated, contour and 1-D paths. */
 static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* op) {
@@ -187,7 +190,7 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
      * detectable, regular oscillatory kernel that converges), before the more
      * general cubature / iterated paths. */
     if ((o.method == NI_LEVIN || o.method == NI_AUTO)
-        && nspecs == 2 && !o.prec_mpfr && !o.exclusions) {
+        && nspecs == 2 && !o.prec_mpfr && !o.exclusions && !o.monitor) {
         Expr* lv = ni_try_levin_nd(body, &res->data.function.args[1], nspecs, &o);
         if (lv) return lv;
     }
@@ -218,7 +221,23 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         free(v);
         eff_body = inner;
     }
+    /* The outer axis of an iterated integral samples the inner NIntegrate,
+     * which carries the call's options and so installs the monitor again with
+     * every variable bound: the outer samples themselves are not reported. */
+    int shadow = (inner && ni_monitor_active()) ? ni_monitor_push(NULL) : -1;
+    Expr* out = ni_integrate_axis(res, argc, pos_end, &o, eff_body);
+    ni_monitor_pop(shadow);
+    expr_free(inner);
+    return out;
+}
 
+/* The one-dimensional (or outer-axis) part of ni_integrate: the first spec's
+ * range, integrating `eff_body` (the integrand, or the inner NIntegrate of an
+ * iterated integral). */
+static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
+                               NiOpts* op, Expr* eff_body) {
+    NiOpts o = *op;
+    size_t nspecs = pos_end - 1;
     Expr* spec0 = res->data.function.args[1];
     size_t nnodes = spec0->data.function.arg_count - 1;   /* {var, n0, n1, ...} */
     o.spec_nodes = &spec0->data.function.args[1];
@@ -239,11 +258,12 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         if (real_finite && a != b && !ni_check_numeric(eff_body, var, a, b, o.cx)) {
             expr_free(amin);
             expr_free(amax);
-            expr_free(inner);
             return NULL;
         }
-        /* a power-law phase: integrate in the phase variable */
-        if (o.method == NI_AUTO && nspecs == 1 && !o.exclusions) {
+        /* a power-law phase: integrate in the phase variable (not under an
+         * EvaluationMonitor, which would then see the phase variable bound
+         * instead of the user's) */
+        if (o.method == NI_AUTO && nspecs == 1 && !o.exclusions && !o.monitor) {
             Expr* ps = ni_try_phase_substitution(eff_body, var, spec0->data.function.args[1],
                                                  spec0->data.function.args[2],
                                                  &res->data.function.args[pos_end],
@@ -251,7 +271,6 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
             if (ps) {
                 expr_free(amin);
                 expr_free(amax);
-                expr_free(inner);
                 return ps;
             }
         }
@@ -283,7 +302,6 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
                 for (int i = 0; i < nr; i++) expr_free(roots[i]);
                 expr_free(amin);
                 expr_free(amax);
-                expr_free(inner);
                 return out;
             }
         }
@@ -311,7 +329,6 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
                 out = ni_run_contour(eff_body, var, nodes, nn, &o);
                 expr_free(amin);
                 expr_free(amax);
-                expr_free(inner);
                 return out;
             }
         }
@@ -334,7 +351,6 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
                 free(nodes);
                 expr_free(amin);
                 expr_free(amax);
-                expr_free(inner);
                 return out;
             }
         }
@@ -405,7 +421,6 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
         } else if (ok) out = ni_run_contour(eff_body, var, nodes, (int)nnodes, &o);
         free(nodes);
     }
-    expr_free(inner);
     return out;
 }
 
@@ -431,6 +446,82 @@ static double ni_sub_machine_wp(const Expr* res) {
     return 0.0;
 }
 
+/* Whether the iterator specs res[1 .. pos_end) are well formed, with a
+ * message when one is not (the call then stays unevaluated):
+ *   itraw  a raw object (a number, a string) in the variable's place;
+ *   itform any other argument that is not {x, x0, x1, ...};
+ *   dupv   a variable that is integrated over twice;
+ *   nlim   a limit that is not a number or an infinity, once evaluated -- a
+ *          symbolic parameter, or the spec's own variable.  A limit that
+ *          mentions ANOTHER integration variable is a dependent bound of an
+ *          iterated integral and is checked when that integral runs.
+ * A region spec ({x, y} \[Element] reg) is passed over silently: it is not
+ * an iterator, and the region paths decide on it. */
+static bool ni_check_specs(Expr* res, size_t pos_end) {
+    for (size_t i = 1; i < pos_end; i++) {
+        Expr* sp = res->data.function.args[i];
+        if (sp->type == EXPR_FUNCTION && sp->data.function.head->type == EXPR_SYMBOL
+            && sp->data.function.head->data.symbol.name == SYM_Element)
+            return false;
+        if (ni_is_spec(sp)) continue;
+        bool is_list = sp->type == EXPR_FUNCTION
+            && sp->data.function.head->type == EXPR_SYMBOL
+            && sp->data.function.head->data.symbol.name == SYM_List;
+        Expr* v0 = is_list && sp->data.function.arg_count >= 1 ? sp->data.function.args[0] : NULL;
+        if (v0 && (v0->type == EXPR_INTEGER || v0->type == EXPR_REAL
+                   || v0->type == EXPR_BIGINT || v0->type == EXPR_STRING
+                   || numeric_expr_is_mpfr(v0))) {
+            char* vs = expr_to_string(v0);
+            ni_warn("itraw", "Raw object %s cannot be used as an iterator.", vs ? vs : "?");
+            free(vs);
+        } else {
+            char* ss = expr_to_string(sp);
+            ni_warn("itform", "Argument %s at position %zu does not have the "
+                    "correct form for an iterator.", ss ? ss : "?", i + 1);
+            free(ss);
+        }
+        return false;
+    }
+    for (size_t i = 1; i < pos_end; i++) {
+        Expr* sp = res->data.function.args[i];
+        const char* var = sp->data.function.args[0]->data.symbol.name;
+        for (size_t j = 1; j < i; j++)
+            if (res->data.function.args[j]->data.function.args[0]->data.symbol.name == var) {
+                char* cs = expr_to_string(res);
+                ni_warn("dupv", "Duplicate variable %s found in %s.", var, cs ? cs : "?");
+                free(cs);
+                return false;
+            }
+    }
+    for (size_t i = 1; i < pos_end; i++) {
+        Expr* sp = res->data.function.args[i];
+        const char* var = sp->data.function.args[0]->data.symbol.name;
+        for (size_t k = 1; k < sp->data.function.arg_count; k++) {
+            Expr* lim = sp->data.function.args[k];
+            bool own = ni_mentions(lim, var);
+            bool other = false;
+            for (size_t j = 1; j < pos_end && !own && !other; j++)
+                if (j != i && ni_mentions(lim, res->data.function.args[j]->data.function.args[0]->data.symbol.name))
+                    other = true;
+            if (other) continue;
+            Expr* nv = own ? NULL : ni_num_endpoint(lim);
+            NiBound b;
+            b.kind = NI_B_BAD;
+            if (nv) ni_classify(nv, &b);
+            if (b.kind == NI_B_BAD) {
+                char* ls = expr_to_string(nv ? nv : lim);
+                ni_warn("nlim", "%s = %s is not a valid limit of integration.",
+                        var, ls ? ls : "?");
+                free(ls);
+                expr_free(nv);
+                return false;
+            }
+            expr_free(nv);
+        }
+    }
+    return true;
+}
+
 Expr* builtin_nintegrate(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     Expr* r = nintegrate_core(res);
@@ -454,11 +545,17 @@ static Expr* nintegrate_core(Expr* res) {
     if (pos_end < 2) return NULL;                      /* need f + >= 1 spec */
     Expr* body = res->data.function.args[0];
 
+    /* An option NIntegrate does not know: NIntegrate::optx, unevaluated. */
+    for (size_t i = pos_end; i < argc; i++)
+        if (!ni_is_known_option_arg(res->data.function.args[i])) {
+            ni_warn_optx(res->data.function.args[i]->data.function.args[0], res);
+            return NULL;
+        }
+
     /* {x, y} \[Element] reg is accepted only for the finite element path
      * below (a mesh function integrated over its own region) */
     bool region_spec = pos_end == 2 && fem_is_region_spec(res->data.function.args[1]);
-    for (size_t i = 1; i < pos_end && !region_spec; i++)
-        if (!ni_is_spec(res->data.function.args[i])) return NULL;
+    if (!region_spec && !ni_check_specs(res, pos_end)) return NULL;
 
     /* Localise the integration variables and evaluate the integrand
      * symbolically once, then integrate the result, which is the reference's
@@ -529,6 +626,12 @@ static Expr* nintegrate_core(Expr* res) {
     ni_opts_init(&o, &cx);
     for (size_t i = pos_end; i < argc; i++)
         if (!ni_apply_option(res->data.function.args[i], &o)) return NULL;
+    ni_check_goals(&o);
+    cx.ndim = (int)(pos_end - 1);
+    /* Compiled -> False, and an EvaluationMonitor (which must see every
+     * sample with the variables bound), keep every sample in the
+     * interpreter. */
+    cx.no_compile = o.compiled_off || o.monitor != NULL;
 
     /* Run the MPFR double-exponential path at extra guard precision and round
      * the result back to the requested precision (the integrand can lose digits
@@ -546,6 +649,10 @@ static Expr* nintegrate_core(Expr* res) {
         return NULL;
     }
 
+    /* The monitor of this call, or an empty frame shadowing an enclosing
+     * call's (see ni_monitor_push). */
+    int mon = (o.monitor || ni_monitor_active()) ? ni_monitor_push(o.monitor) : -1;
+
     /* Machine pass; when a sample left the double range, the pass is replaced
      * by an MPFR pass at machine-equivalent precision (see NiContext.beyond). */
     Expr* out = ni_integrate(res, argc, pos_end, &o);
@@ -560,12 +667,16 @@ static Expr* nintegrate_core(Expr* res) {
         if (!(m.prec_goal > 0.0)) m.prec_goal = NI_ESCALATED_PREC_GOAL;
         cx.beyond = false;
         cx.escalated = true;
+        /* the machine pass's diagnostics are discarded with its value */
+        cx.fail_kind = NI_FAIL_NONE;
+        cx.budget_spent = false;
         Expr* mo = ni_integrate(res, argc, pos_end, &m);
         /* the machine pass dropped its out-of-range samples: never keep it */
         expr_free(out);
         out = mo;
     }
 #endif
+    ni_monitor_pop(mon);
     return ni_finish_precision(out, &o);
 }
 
@@ -576,6 +687,7 @@ static Expr* nintegrate_core(Expr* res) {
 
 void nintegrate_init(void) {
     symtab_add_builtin("NIntegrate", builtin_nintegrate);
+    ni_monitor_init();
     /* HoldAll: the integrand and iterator specs must not be pre-evaluated;
      * the variable is Block-localised internally. Not Listable. */
     symtab_get_def("NIntegrate")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
@@ -586,8 +698,12 @@ void nintegrate_init(void) {
         "doubling, for periodic integrands), \"TrapezoidalRule\", "
         "\"RiemannRule\", \"NewtonCotesRule\", \"LevinRule\", "
         "\"OscillatorySingularity\", \"MonteCarlo\", \"PrincipalValue\", ...), "
-        "WorkingPrecision, PrecisionGoal, AccuracyGoal, MaxRecursion, MaxPoints, "
-        "Exclusions. Fixed rules take Method sub-options \"Type\" "
+        "WorkingPrecision, PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion, "
+        "MaxPoints, Exclusions (None | Automatic | points), Compiled (False: "
+        "interpreter samples only), EvaluationMonitor (evaluated at every sample "
+        "with the variables bound). An unknown option gives NIntegrate::optx, a "
+        "non-numeric limit NIntegrate::nlim, and the call stays unevaluated; a "
+        "run that misses its goal says why (ncvb, maxp, eincr, slwcon, accgl). Fixed rules take Method sub-options \"Type\" "
         "(\"Left\"/\"Right\"/\"Midpoint\"), \"RombergQuadrature\" and \"Points\". "
         "A machine-precision integrand that leaves the double range is "
         "re-integrated at machine-equivalent arbitrary precision.");

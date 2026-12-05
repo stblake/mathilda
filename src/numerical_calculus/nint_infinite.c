@@ -309,8 +309,9 @@ static bool ni_try_rotated_halfline_machine(NiCtx* rc, NiBind* bind, Expr* body,
         return false;
     NiOpts mo = *o;
     mo.prec_mpfr = true;
-    mo.target_bits = 80;     /* ~24 digits: reltol ~1e-14 (ni_mpfr_reltol) */
+    mo.target_bits = 80;     /* ~24 digits, asked for 14 (a machine result) */
     mo.bits = 112;
+    if (!(mo.prec_goal > 0.0)) mo.prec_goal = 14.0;
     mo.pre_body = NULL;
     mo.exact_body = NULL;
     NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = mo.bits;

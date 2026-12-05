@@ -10,6 +10,14 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+/* Whether the cascade tries its next rule: the best estimate so far has not
+ * converged, and no explicit MaxPoints / MaxRecursion budget has run out (a
+ * fallback rule would spend past it; the run then ends with the estimate it
+ * has and NIntegrate::maxp / ::ncvb). */
+static bool ni_cascade_more(const NiCtx* ctx, const NiAtt* best) {
+    return !best->conv && !(ctx->cx && ctx->cx->budget_spent && best->have);
+}
+
 static void ni_consider(NiAtt* best, NiAtt a) {
     if (!a.have) return;
     if (!best->have
@@ -31,6 +39,14 @@ static NiAtt ni_try_gk(NiCtx* ctx, double a, double b, const NiOpts* o,
     GkResult R = gk_integrate_machine_ex(ni_sample_machine, ctx, a, b,
                                          abstol, reltol, max_subdiv, max_eval, true,
                                          NI_GK_SING_DEPTH);
+    /* the run's verdict for the goal message (ncvb / maxp / eincr / slwcon),
+     * with the worst panel mapped back to the user's variable when the map
+     * is a real affine one */
+    bool real_map = ctx->map_mode == NI_MAP_AFFINE && cimag(ctx->x_scale) == 0.0
+                 && cimag(ctx->x_shift) == 0.0;
+    ni_note_gk(o, &R, max_subdiv, max_eval, ctx->bind->name,
+               real_map ? creal(ctx->x_scale) : NAN,
+               real_map ? creal(ctx->x_shift) : 0.0);
     NiAtt out;
     out.have = (R.status != GK_NONNUMERIC);
     out.conv = (R.status == GK_OK);
@@ -201,6 +217,11 @@ static NiAtt ni_try_ncr(NiCtx* ctx, double a, double b, const NiOpts* o,
     bool conv = ncr_integrate_machine(ni_sample_machine, ctx, a, b, kind,
                                       o->nc_points, o->romberg, reltol, abstol,
                                       max_levels, max_eval, &v, &err);
+    /* under an explicit MaxPoints the doubling stops at that budget */
+    if (!conv && o->max_points > 0) {
+        ni_note_fail(o->cx, NI_FAIL_MAXP, o->max_points, NAN, NULL);
+        o->cx->budget_spent = true;
+    }
     NiAtt out;
     out.have = isfinite(creal(v)) && isfinite(cimag(v));
     out.conv = conv;
@@ -759,9 +780,9 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
          * value), and finally between-the-zeros panel quadrature. */
         ni_consider(&best, ni_try_levin_collocation(ctx, a, b, o, reltol));
         if (!best.conv) ni_consider(&best, ni_try_gk(ctx, a, b, o, reltol, abstol));
-        if (!best.conv) ni_consider(&best, ni_try_de(ctx, a, b, o, reltol));
-        if (!best.conv) ni_consider(&best, ni_try_endpoint_sing(ctx, a, b, o, false, -1, -1));
-        if (!best.conv) ni_consider(&best, ni_try_osc(ctx, a, b, reltol));
+        if (ni_cascade_more(ctx, &best)) ni_consider(&best, ni_try_de(ctx, a, b, o, reltol));
+        if (ni_cascade_more(ctx, &best)) ni_consider(&best, ni_try_endpoint_sing(ctx, a, b, o, false, -1, -1));
+        if (ni_cascade_more(ctx, &best)) ni_consider(&best, ni_try_osc(ctx, a, b, reltol));
     } else if (o->method == NI_DE) {
         ni_consider(&best, ni_try_de(ctx, a, b, o, reltol));
     } else if (o->method == NI_OSCSING) {
@@ -810,22 +831,22 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
             }
         }
         ni_consider(&best, ni_try_gk(ctx, a, b, o, reltol, abstol));
-        if (!best.conv && (o->method == NI_AUTO || !best.have))
+        if (ni_cascade_more(ctx, &best) && (o->method == NI_AUTO || !best.have))
             ni_consider(&best, ni_try_de(ctx, a, b, o, reltol));
         /* Levin collocation: when the smooth/tanh-sinh rules fail, a detected
          * f·{cos|sin|e^{i}} kernel oscillating too fast for Gauss-Kronrod is
          * resolved exactly by collocation (self-gated; returns nothing if the
          * integrand is not of Levin form or the oscillation is too weak). */
-        if (!best.conv && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
             ni_consider(&best, ni_try_levin_collocation(ctx, a, b, o, reltol));
         /* Oscillatory endpoint singularity: spread the singular endpoint onto a
          * half line by the exponential map and integrate between the zeros. */
-        if (!best.conv && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
             ni_consider(&best, ni_try_endpoint_sing(ctx, a, b, o, false, -1, -1));
         /* Oscillatory fallback: neither GK (a subdivision per half-period) nor
          * tanh-sinh (assumes endpoint decay) converges on a many-period
          * integrand; integrate between the zeros instead. */
-        if (!best.conv && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
             ni_consider(&best, ni_try_osc(ctx, a, b, reltol));
     }
     return best;

@@ -45,6 +45,12 @@ typedef struct {
     GkStatus        status;
     long            n_eval;    /* integrand evaluations performed             */
     int             n_subdiv;  /* bisections performed                        */
+    /* Diagnostics for the caller's non-convergence message (filled by
+     * gk_integrate_machine[_ex]; gk_qags_machine leaves the defaults): the
+     * panel holding the largest error at the end ([a, b] when no bisection
+     * ran), and how many bisections raised the global error estimate. */
+    double          worst_a, worst_b;
+    int             n_err_incr;
 } GkResult;
 
 /* Compute ∫_a^b f dx with global-adaptive Gauss-Kronrod.

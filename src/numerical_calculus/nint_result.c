@@ -61,6 +61,17 @@ Expr* ni_cap_precision(Expr* out, double noise_l2, long target_bits,
         ni_warn("precw", "an endpoint cancellation in the integrand could not be "
                 "resolved past the precision of its inexact constants; the result "
                 "has about %.3g digits.", numeric_bits_to_digits(nb));
+    return ni_round_result(out, nb);
+}
+
+/* `out` (consumed) rounded to `bits` when it is a real or complex MPFR
+ * number; anything else is returned as it is. */
+Expr* ni_round_result(Expr* out, long bits) {
+    Expr *re = NULL, *im = NULL;
+    bool cpx = is_complex(out, &re, &im);
+    if (!cpx) re = out;
+    if (re->type != EXPR_MPFR || (cpx && im->type != EXPR_MPFR)) return out;
+    long nb = bits < 2 ? 2 : bits;
     mpfr_t r, i;
     mpfr_init2(r, (mpfr_prec_t)nb);
     mpfr_set(r, re->data.mpfr, MPFR_RNDN);
@@ -74,6 +85,16 @@ Expr* ni_cap_precision(Expr* out, double noise_l2, long target_bits,
     }
     expr_free(out);
     return nout;
+}
+
+/* `out` (consumed) labelled with `acc_bits` of precision -- the bits its
+ * relative error estimate leaves -- when that is below target_bits; at least
+ * NI_LABEL_MIN_BITS, so a run that met nothing still prints a leading digit. */
+#define NI_LABEL_MIN_BITS 4
+Expr* ni_label_precision(Expr* out, double acc_bits, long target_bits) {
+    if (!(acc_bits < (double)target_bits)) return out;
+    long nb = acc_bits > NI_LABEL_MIN_BITS ? (long)floor(acc_bits) : NI_LABEL_MIN_BITS;
+    return ni_round_result(out, nb);
 }
 
 /* Build a result from a guarded-precision (re,im) pair: round to target_bits,
@@ -117,7 +138,90 @@ void ni_warn_goal(const NiOpts* o, double achieved_err, double result_mag) {
     double a_dig, p_dig;
     ni_effective_goals(o, &a_dig, &p_dig);
     double tol = nc_combined_tol(a_dig, p_dig, result_mag, ni_wp_digits(o));
-    if (achieved_err > tol) nc_warn_goal("NIntegrate", achieved_err, tol);
+    if (!(achieved_err > tol)) return;
+    /* The specific message for why the rules stopped (NiContext.fail_kind);
+     * the generic accgl only where none applies. */
+    const NiContext* cx = o->cx;
+    int kind = cx->fail_kind;
+    /* a one-dimensional rule that stopped short without reaching any cap */
+    if (kind == NI_FAIL_NONE && cx->ndim == 1) kind = NI_FAIL_SLOW;
+    switch (kind) {
+    case NI_FAIL_MAXP:
+        ni_warn("maxp", "The integral failed to converge after %ld integrand "
+                "evaluations. NIntegrate obtained an integral estimate of "
+                "magnitude %.6g with error estimate %.3g.",
+                cx->fail_count, result_mag, achieved_err);
+        return;
+    case NI_FAIL_NCVB:
+        if (cx->fail_var && isfinite(cx->fail_near))
+            ni_warn("ncvb", "NIntegrate failed to converge to prescribed "
+                    "accuracy after %ld recursive bisections in %s near {%s} = "
+                    "{%.6g}. NIntegrate obtained an integral estimate of "
+                    "magnitude %.6g with error estimate %.3g.",
+                    cx->fail_count, cx->fail_var, cx->fail_var, cx->fail_near,
+                    result_mag, achieved_err);
+        else
+            ni_warn("ncvb", "NIntegrate failed to converge to prescribed "
+                    "accuracy after %ld recursive bisections. NIntegrate "
+                    "obtained an integral estimate of magnitude %.6g with "
+                    "error estimate %.3g.",
+                    cx->fail_count, result_mag, achieved_err);
+        return;
+    case NI_FAIL_EINCR:
+        ni_warn("eincr", "The global error of the strategy GlobalAdaptive has "
+                "increased more than %ld times. The global error is expected to "
+                "decrease monotonically after a number of integrand evaluations. "
+                "Suspect one of the following: the working precision is "
+                "insufficient for the specified precision goal; the integrand is "
+                "highly oscillatory or it is not a (piecewise) smooth function; "
+                "or the true value of the integral is 0. NIntegrate obtained an "
+                "integral estimate of magnitude %.6g with error estimate %.3g.",
+                cx->fail_count, result_mag, achieved_err);
+        return;
+    case NI_FAIL_SLOW:
+        ni_warn("slwcon", "Numerical integration converging too slowly; suspect "
+                "one of the following: singularity, value of the integration is "
+                "0, highly oscillatory integrand, or WorkingPrecision too small. "
+                "NIntegrate obtained an integral estimate of magnitude %.6g with "
+                "error estimate %.3g.", result_mag, achieved_err);
+        return;
+    default:
+        nc_warn_goal("NIntegrate", achieved_err, tol);
+        return;
+    }
+}
+
+void ni_note_fail(NiContext* cx, int kind, long count, double near,
+                  const char* var) {
+    if (!cx || kind <= cx->fail_kind) return;
+    cx->fail_kind = kind;
+    cx->fail_count = count;
+    cx->fail_near = near;
+    cx->fail_var = var;
+}
+
+void ni_note_gk(const NiOpts* o, const GkResult* R, int max_subdiv,
+                long max_eval, const char* var, double x_scale,
+                double x_shift) {
+    if (R->status != GK_NOCONV) return;
+    NiContext* cx = o->cx;
+    double near = x_scale * 0.5 * (R->worst_a + R->worst_b) + x_shift;
+    /* the loop stops when one more bisection (30 samples) would pass the
+     * evaluation cap; the cap is the user's only under an explicit MaxPoints */
+    long cap = max_eval > 0 ? max_eval : (long)(max_subdiv + 1) * 15L + 30L;  /* gkadapt's own default */
+    bool evals_out = R->n_eval + 30 > cap;
+    if (o->max_points > 0 && evals_out) {
+        ni_note_fail(cx, NI_FAIL_MAXP, R->n_eval, near, var);
+        cx->budget_spent = true;
+    } else if (R->n_subdiv >= max_subdiv || evals_out) {
+        long lim = (long)(NI_GK_EINCR_FRACTION * R->n_subdiv);
+        bool eincr = R->n_subdiv >= NI_GK_EINCR_MIN && R->n_err_incr > lim;
+        ni_note_fail(cx, eincr ? NI_FAIL_EINCR : NI_FAIL_NCVB,
+                     eincr ? (long)R->n_err_incr : (long)R->n_subdiv, near, var);
+        if (o->max_recursion >= 0) cx->budget_spent = true;
+    } else {
+        ni_note_fail(cx, NI_FAIL_SLOW, 0, near, var);
+    }
 }
 
 #ifdef USE_MPFR
@@ -135,6 +239,13 @@ void ni_warn_goal_mpfr(const NiOpts* o, bool in_range,
 }
 #endif
 
+/* A WorkingPrecision run whose integrand values carried fewer bits than the
+ * working precision (NiContext.sample_bits). */
+bool ni_samples_short(const NiOpts* o) {
+    return o->prec_mpfr && o->cx->sample_bits > 0
+        && o->cx->sample_bits < o->target_bits;
+}
+
 /* The precision bookkeeping of a finished WorkingPrecision run (o the
  * caller's options, o->cx the call's context).  Consumes and returns `out`. */
 Expr* ni_finish_precision(Expr* out, const NiOpts* o) {
@@ -142,12 +253,18 @@ Expr* ni_finish_precision(Expr* out, const NiOpts* o) {
     /* WorkingPrecision asked of an integrand whose values carry fewer digits:
      * the rules stop at the noise floor of those values (they no longer spin
      * through every level), and the shortfall is reported. */
-    if (out && o->prec_mpfr && cx->sample_bits > 0
-        && cx->sample_bits < o->target_bits && !g_arith_warnings_muted)
-        ni_warn("precw", "the precision of the integrand values (%.3g digits) is "
-                "less than the WorkingPrecision (%.3g digits).",
-                numeric_bits_to_digits(cx->sample_bits),
-                numeric_bits_to_digits(o->target_bits));
+    if (out && ni_samples_short(o)) {
+        if (!g_arith_warnings_muted)
+            ni_warn("precw", "the precision of the integrand values (%.3g digits) is "
+                    "less than the WorkingPrecision (%.3g digits).",
+                    numeric_bits_to_digits(cx->sample_bits),
+                    numeric_bits_to_digits(o->target_bits));
+#ifdef USE_MPFR
+        /* and the result carries at most the values' precision (the noise
+         * floor the rules stopped at), not the WorkingPrecision */
+        if (!cx->escalated) out = ni_round_result(out, cx->sample_bits);
+#endif
+    }
 #ifdef USE_MPFR
     /* An endpoint cancellation the guard could not resolve (see
      * NiContext.guard_noise_l2): the result carries only the digits that
@@ -184,6 +301,20 @@ Expr* ni_mpfr_result(mpfr_t re, mpfr_t im, double sign, bool conv,
     Expr* out = (mpfr_number_p(re) && mpfr_number_p(im))
               ? ni_mpfr_build(re, im, o->target_bits) : NULL;
     if (out && !conv) ni_warn_goal_mpfr(o, in_range, abserr, rmag);
+    /* A run that stopped short of its goal is labelled with the digits its
+     * error estimate leaves, never the WorkingPrecision it did not reach.  A
+     * converged run met a PrecisionGoal of WorkingPrecision - 2 under
+     * Automatic (NI_MPFR_GOAL_MARGIN), or the goal the user set, and keeps the
+     * requested precision: the estimates of a converged rule are no guide to
+     * its digits (a tanh-sinh level difference bounds the PREVIOUS level's
+     * error -- 1/Sqrt[x] at WorkingPrecision 20 is exact with an estimate
+     * that would leave 10 digits).  A result within its own error of 0 has no
+     * relative precision to state.  The machine-equivalent re-run of a machine
+     * pass keeps its 53 bits, as machine results print; a run on
+     * machine-precision samples is capped by ni_finish_precision. */
+    if (out && !conv && in_range && abserr > 0.0 && abserr < rmag
+        && !o->cx->escalated && !ni_samples_short(o))
+        out = ni_label_precision(out, log2(rmag) - log2(abserr), o->target_bits);
     return out;
 }
 #endif

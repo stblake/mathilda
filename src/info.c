@@ -840,7 +840,13 @@ void info_init(void) {
         "OscillatorySingularity | MonteCarlo | "
         "QuasiMonteCarlo | AdaptiveMonteCarlo | PrincipalValue), "
         "WorkingPrecision (default MachinePrecision), PrecisionGoal, "
-        "AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions.");
+        "AccuracyGoal, MaxRecursion, MinRecursion, MaxPoints, Exclusions "
+        "(None | Automatic | points), Compiled (False: interpreter samples "
+        "only), EvaluationMonitor (evaluated at every sample with the "
+        "variables bound). An unknown option gives NIntegrate::optx and a "
+        "non-numeric limit NIntegrate::nlim (unevaluated); a run that misses "
+        "its goal says why: ncvb (MaxRecursion), maxp (MaxPoints), eincr, "
+        "slwcon, or accgl.");
     symtab_set_docstring("NRoots",
         "NRoots[lhs == rhs, var]\n"
         "\tyields a disjunction of equations var==r1 || var==r2 || ... giving "

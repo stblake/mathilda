@@ -368,11 +368,12 @@ Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool quasi)
     NiMcCtx ctx;
     ctx.body = body; ctx.binds = binds; ctx.d = d;
     ctx.spec = numeric_machine_spec();
-    ctx.ac = ni_mc_compile(body, binds, d);
+    /* Compiled -> False / EvaluationMonitor: interpreter samples only */
+    ctx.ac = o->cx->no_compile ? NULL : ni_mc_compile(body, binds, d);
     ctx.ac_prec = NULL;
     ctx.vg_on = false; ctx.vg_a = ctx.vg_b = NULL; ctx.vg_tau = 0.0;
     memset(ctx.vg_state, 0, sizeof ctx.vg_state);
-    ctx.vg_ac = NULL; ctx.vg_ac_tried = false;
+    ctx.vg_ac = NULL; ctx.vg_ac_tried = o->cx->no_compile;
 
     /* Monte-Carlo precision goal defaults low (≈2 digits). */
     double reltol = (o->prec_goal > 0.0) ? pow(10.0, -o->prec_goal) : NI_MC_DEFAULT_RELTOL;
@@ -691,7 +692,8 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
     ctx.vg_on = !o->prec_mpfr && d <= NI_VG_MAX_DIM;
     ctx.vg_a = a; ctx.vg_b = b;
     memset(ctx.vg_state, 0, sizeof ctx.vg_state);
-    ctx.vg_ac = NULL; ctx.vg_ac_tried = false;
+    /* Compiled -> False / EvaluationMonitor: interpreter samples only */
+    ctx.vg_ac = NULL; ctx.vg_ac_tried = o->cx->no_compile;
     double reltol, abstol;
     ni_machine_tols(o, &reltol, &abstol);
     double reltol_deep = -1.0;          /* set below; < 0: as reltol */
@@ -701,7 +703,7 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
         ctx.spec.bits = o->bits;
         const Expr** syms = malloc(d * sizeof(*syms));
         Expr** owned = malloc(d * sizeof(*owned));
-        if (syms && owned) {
+        if (syms && owned && !o->cx->no_compile) {
             for (size_t j = 0; j < d; j++) {
                 owned[j] = expr_new_symbol(binds[j].name); syms[j] = owned[j];
             }
@@ -714,7 +716,7 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
     } else
 #endif
     {
-        ctx.ac = ni_mc_compile(body, binds, d);
+        ctx.ac = o->cx->no_compile ? NULL : ni_mc_compile(body, binds, d);
         /* The Automatic goal, 10^-8, is the goal of the RESULT.  The 1-D rules
          * overshoot it by far (Gauss-Kronrod converges geometrically), and so
          * does the cubature on a smooth integrand, but at a singularity the
@@ -770,6 +772,9 @@ Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o) {
     free(a); free(b); free(binds);
 
     if (st == CUB_NONNUMERIC) return NULL;   /* fall back to iterated quadrature */
+    /* under an explicit MaxPoints the cubature stops only at that budget */
+    if (st == CUB_NOCONV && o->max_points > 0)
+        ni_note_fail(o->cx, NI_FAIL_MAXP, o->max_points, NAN, NULL);
     if (!isfinite(creal(val)) || !isfinite(cimag(val))) return NULL;
 #ifdef USE_MPFR
     if (o->prec_mpfr) {

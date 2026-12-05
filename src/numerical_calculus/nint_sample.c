@@ -6,6 +6,9 @@
 
 #include "nint_internal.h"
 
+/* The EvaluationMonitor's holder symbol (see ni_monitor_push). */
+static SymbolDef* g_ni_monitor_def = NULL;
+
 
 /* ------------------------------------------------------------------ *
  *  Numeric leaf <-> C value helpers                                   *
@@ -72,6 +75,13 @@ void ni_context_init(NiContext* cx) {
     cx->sample_bits = 0;
     cx->endpoint_bits = 0;
     cx->guard_noise_l2 = -INFINITY;
+    cx->no_compile = false;
+    cx->ndim = 1;
+    cx->fail_kind = NI_FAIL_NONE;
+    cx->fail_count = 0;
+    cx->fail_near = NAN;
+    cx->fail_var = NULL;
+    cx->budget_spent = false;
 }
 
 /* True when the numericalised sample `e` is a number outside the double range
@@ -191,6 +201,8 @@ static double ni_exp_abscissa(const NiCtx* c, double z) {
 /* Evaluate the integrand with the variable bound to `value` (consumed).
  * Returns the numericalised result (caller frees) or NULL. */
 static void ni_ac_prepare(NiCtx* c) {
+    /* Compiled -> False / EvaluationMonitor: interpreter samples only */
+    if (c->cx && c->cx->no_compile) c->ac_tried = true;
     if (c->ac_enabled && !c->ac_tried) {
         c->ac_tried = true;
         Expr* vsym = expr_new_symbol(c->bind->name);
@@ -218,15 +230,77 @@ static void ni_ac_prepare(NiCtx* c) {
  * NIntegrate call -- dropped as a non-numeric sample it was swallowed and a
  * wrong number came back (audit Abort#1) -- and NULL is returned. */
 Expr* ni_sample_eval(Expr* body) {
+    /* A sample's own diagnostics are sampling noise, hidden from Quiet and
+     * Check alike (the fired count is restored): General::unfl from
+     * Exp[-x^2] far out on a half line, say.  The compiled samplers never
+     * raise them, so the interpreter path (Compiled -> False, an
+     * EvaluationMonitor, an integrand that does not compile) must not
+     * either. */
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
     arith_warnings_mute_push();
     Expr* raw = eval_and_free(expr_copy(body));
     arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
     if (raw && eval_is_inflight_unwind(raw)) {
         eval_park_unwind(raw);
         expr_free(raw);
         return NULL;
     }
+    /* EvaluationMonitor: evaluated once per sample, with the variables still
+     * bound to the sample point.  An Abort[] or Throw it raises unwinds the
+     * NIntegrate call, as one raised by the integrand does. */
+    if (raw && g_ni_monitor_def && g_ni_monitor_def->own_values) {
+        Expr* m = eval_and_free(expr_copy(g_ni_monitor_def->own_values->replacement));
+        if (m && eval_is_inflight_unwind(m)) {
+            eval_park_unwind(m);
+            expr_free(m);
+            expr_free(raw);
+            return NULL;
+        }
+        expr_free(m);
+    }
     return raw;
+}
+
+/* ------------------------------------------------------------------ *
+ *  EvaluationMonitor                                                  *
+ * ------------------------------------------------------------------ *
+ *
+ * The monitor is held as the OwnValue of an internal symbol, installed by a
+ * binding frame (mth_bind_push_name) for the duration of the NIntegrate call
+ * that set the option: every sampler evaluates the integrand through
+ * ni_sample_eval, which reads it there, so no rule has to thread it through,
+ * and a TimeConstrained timeout drains the frame with the call's other
+ * bindings.  A call without the option that runs inside one with it (an
+ * NIntegrate in the integrand, or the outer axis of an iterated integral,
+ * whose inner NIntegrate installs the monitor again) pushes an empty frame,
+ * which shadows the enclosing monitor. */
+
+void ni_monitor_init(void) {
+    g_ni_monitor_def = symtab_get_def(SYM_InternalNIntegrateMonitor);
+}
+
+bool ni_monitor_active(void) {
+    return g_ni_monitor_def && g_ni_monitor_def->own_values;
+}
+
+int ni_monitor_push(Expr* monitor) {
+    if (!g_ni_monitor_def) return -1;
+    int tok = mth_bind_push_name(SYM_InternalNIntegrateMonitor, 0);
+    if (monitor) {
+        Expr* sym = expr_new_symbol(SYM_InternalNIntegrateMonitor);
+        symtab_add_own_value(SYM_InternalNIntegrateMonitor, sym, monitor);
+        expr_free(sym);
+    }
+    return tok;
+}
+
+void ni_monitor_pop(int token) {
+    if (token < 0) return;
+    mth_bind_pop(token);
+    eval_clock_bump();
 }
 
 static Expr* ni_eval_at(NiCtx* c, Expr* value) {

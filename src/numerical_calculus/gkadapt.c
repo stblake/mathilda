@@ -209,6 +209,7 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
     GkResult R;
     R.value = 0.0; R.abs_err = 0.0; R.status = GK_NONNUMERIC;
     R.n_eval = 0; R.n_subdiv = 0;
+    R.worst_a = a; R.worst_b = b; R.n_err_incr = 0;
 
     if (max_subdiv < 0) max_subdiv = 0;
     if (max_eval <= 0) max_eval = (long)(max_subdiv + 1) * 15L + 30L;
@@ -302,6 +303,7 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
         heap_push(&h, left);
         heap_push(&h, right);
         R.n_subdiv++;
+        if (left.err + right.err > worst.err) R.n_err_incr++;
 
         if (extrapolate) {
             if (seq_n == seq_cap) {
@@ -334,6 +336,7 @@ GkResult gk_integrate_machine_ex(GkSampleMachine f, void* ctx,
     }
     R.value = total;
     R.abs_err = total_err;
+    if (h.n > 0) { R.worst_a = h.v[0].a; R.worst_b = h.v[0].b; }   /* the heap's top */
 
     /* QAGS-style acceleration: if the raw error stalled, try Wynn on the
      * running-total sequence and accept it when it tightens the estimate. */
@@ -537,6 +540,7 @@ GkResult gk_qags_machine(GkSampleMachine f, void* ctx, double a, double b,
     GkResult R;
     R.value = 0.0; R.abs_err = 0.0; R.status = GK_NONNUMERIC;
     R.n_eval = 0; R.n_subdiv = 0;
+    R.worst_a = a; R.worst_b = b; R.n_err_incr = 0;
     if (limit <= 0) limit = 50;
     if (abstol < 0.0) abstol = 0.0;
     if (reltol < 0.0) reltol = 0.0;
