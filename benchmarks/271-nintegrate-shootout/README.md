@@ -114,6 +114,7 @@ re-scores stored values after `gen_corpus.py` has changed a reference.
 | file | |
 |---|---|
 | `results/baseline_v0.7005.jsonl` | 2026-12-05, Mathilda v0.7005 (5ff43ca43), `-j 3`, ~25 min, load 4–9 from other sessions. Maxima rows S05, C06, I03, I08, W03 rerun after a corpus fix (`%pi` bounds), and all rows rescored after the references were widened to WP + 15 digits. Report: `REPORT_baseline.md` |
+| `results/v0.7012.jsonl` | 2026-12-05, Mathilda v0.7012 (end of the NIntegrate campaign), all columns, `-j 3`, load ~4-6. 101/101 acceptable, 0 silent bad answers, fastest acceptable on 66; geo-mean time vs scipy 0.67x (baseline 6.6x), vs Wolfram 0.028x, Maxima 0.0087x, mpmath 0.012x. Largest remaining gap: X03 `Exp[I x^2]` on [0,inf) 175 ms / 9.4 digits (scipy 0.22 ms). Report: `REPORT.md`; `report.py --diff results/baseline_v0.7005.jsonl results/v0.7012.jsonl` |
 
 Baseline in one paragraph: Mathilda is acceptable on 75/89 and fastest on 24. It is ahead of every
 column on WorkingPrecision (11/11 fastest, 0.23× Wolfram, 0.04× mpmath), on half-line Fourier and
