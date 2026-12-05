@@ -2172,6 +2172,10 @@ target_include_directories(nint_overhead_tests PRIVATE ../src ../src/numerical_c
 # endpoint singularities, phase substitution, lattice-head jumps).
 add_executable(nint_1d_tests test_nint_1d.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nint_1d_tests PRIVATE ../src ../src/numerical_calculus)
+# Oscillatory divergence screen, oscillatory whole lines at WorkingPrecision,
+# exact far ends of the offset substitution, FEM regions, preprocessing methods.
+add_executable(nint_osc_tests test_nint_osc.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(nint_osc_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(ndsolve_tests test_ndsolve.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_tests PRIVATE ../src ../src/numerical_calculus)

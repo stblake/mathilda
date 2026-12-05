@@ -70,8 +70,8 @@ static bool osc_halfperiod_comp(GkSampleMachine f, void* ctx, double a, double b
  * is bracketed, then bisect.  Starting small guarantees a closer-than-expected
  * next zero is never skipped; the geometric growth keeps the probe count low
  * when the frequency instead falls. */
-static bool osc_next_zero(GkSampleMachine f, void* ctx, int comp,
-                          double x, double scale, double* z) {
+static bool osc_next_zero_bis(GkSampleMachine f, void* ctx, int comp,
+                              double x, double scale, int max_bisect, double* z) {
     if (!(scale > 0.0)) return false;
     double _Complex v;
     /* First sample just inside the next lobe (the previous zero sits at x). */
@@ -90,7 +90,7 @@ static bool osc_next_zero(GkSampleMachine f, void* ctx, int comp,
         double f1 = comp ? cimag(vn) : creal(vn);
         if ((f0 <= 0 && f1 >= 0) || (f0 >= 0 && f1 <= 0)) {
             double lo = pos, hi = nx, flo = f0;
-            for (int bj = 0; bj < 60; bj++) {
+            for (int bj = 0; bj < max_bisect; bj++) {
                 /* at double resolution: further halvings cost a sample each
                  * and move nothing (60 a zero was a third of the cost of a
                  * machine lobe sum) */
@@ -109,6 +109,11 @@ static bool osc_next_zero(GkSampleMachine f, void* ctx, int comp,
         h *= 1.3;
     }
     return false;
+}
+
+static bool osc_next_zero(GkSampleMachine f, void* ctx, int comp,
+                          double x, double scale, double* z) {
+    return osc_next_zero_bis(f, ctx, comp, x, scale, 60, z);
 }
 
 /* Integrate one panel [x0,x1] with a lightly-adaptive Gauss-Kronrod rule. */
@@ -248,6 +253,106 @@ bool osc_integrate_machine(GkSampleMachine f, void* ctx, double a, double b,
     *result = s2;
     *abserr = cabs(s2 - s1);
     return ok1 && ok2 && *abserr <= reltol * cabs(s2) + 1e-12;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Divergence screen (osc_tail_divergent_machine, see oscint.h)       *
+ * ------------------------------------------------------------------ */
+
+enum { OSC_LHP_OK = 0, OSC_LHP_ZERO, OSC_LHP_FAIL };
+
+/* The local half-period of f at X: the component with the larger spread
+ * over [X, X + w] and its sign changes, with w first shrunk (by 8) while the
+ * window already holds 4 or more of them -- so the count that is finally
+ * read was preceded by a window too short to alias -- then doubled until it
+ * holds 4.  OSC_LHP_ZERO when every sample was exactly 0 (the integrand has
+ * decayed or underflowed there), OSC_LHP_FAIL on a failed or non-finite
+ * sample or when no oscillation is found. */
+static int osc_local_halfperiod(GkSampleMachine f, void* ctx, double X, double w,
+                                double* hp, int* comp_out) {
+    const int N = 17;
+    bool shrinking = true, any_nonzero = false;
+    for (int it = 0; it < 72; it++) {
+        int scRe = 0, scIm = 0;
+        double pRe = 0, pIm = 0;
+        double minRe = INFINITY, maxRe = -INFINITY, minIm = INFINITY, maxIm = -INFINITY;
+        for (int i = 0; i < N; i++) {
+            double x = X + w * ((double)i + 0.5) / (double)N;
+            double _Complex v;
+            if (!f(ctx, x, &v) || !isfinite(creal(v)) || !isfinite(cimag(v)))
+                return OSC_LHP_FAIL;
+            double re = creal(v), im = cimag(v);
+            if (re != 0.0 || im != 0.0) any_nonzero = true;
+            if (re < minRe) minRe = re;
+            if (re > maxRe) maxRe = re;
+            if (im < minIm) minIm = im;
+            if (im > maxIm) maxIm = im;
+            if (i > 0) {
+                if ((pRe <= 0 && re > 0) || (pRe >= 0 && re < 0)) scRe++;
+                if ((pIm <= 0 && im > 0) || (pIm >= 0 && im < 0)) scIm++;
+            }
+            pRe = re; pIm = im;
+        }
+        int comp = (maxRe - minRe >= maxIm - minIm) ? 0 : 1;
+        int sc = comp ? scIm : scRe;
+        if (shrinking) {
+            if (sc >= 4 && it < 20 && w > 1e-12 * (fabs(X) + 1.0)) { w *= 0.125; continue; }
+            shrinking = false;
+        }
+        if (sc >= 4) { *hp = w / (double)sc; *comp_out = comp; return OSC_LHP_OK; }
+        if (!isfinite(X + 2.0 * w)) break;
+        w *= 2.0;
+    }
+    return any_nonzero ? OSC_LHP_FAIL : OSC_LHP_ZERO;
+}
+
+int osc_tail_divergent_machine(GkSampleMachine f, void* ctx, double a, double* lobe) {
+    *lobe = NAN;
+    enum { NPT = 8 };
+    double hp0; int comp0;
+    if (!osc_halfperiod_comp(f, ctx, a, 0.0, true, &hp0, &comp0) || !(hp0 > 0.0))
+        hp0 = 1.0;
+    double lx[NPT], lm[NPT];
+    int n = 0;
+    double w = 2.0 * hp0, last = -INFINITY;
+    for (int j = 1; j <= NPT; j++) {
+        double X = a + hp0 * ldexp(1.0, 2 * j);
+        if (X <= last) X = last;
+        double hp; int comp;
+        int r = osc_local_halfperiod(f, ctx, X, w, &hp, &comp);
+        if (r == OSC_LHP_ZERO) return 0;        /* decayed to exact zeros */
+        if (r != OSC_LHP_OK) break;
+        w = 2.0 * hp;
+        /* a pair of adjacent lobes [z1, z2], [z2, z3] (their mean magnitude:
+         * the lobes of an offset oscillation alternate in size) */
+        double z1, z2, z3;
+        /* zeros to ~1e-8 of the lobe: the magnitude needs a few digits */
+        if (!osc_next_zero_bis(f, ctx, comp, X, hp, 28, &z1)
+            || !osc_next_zero_bis(f, ctx, comp, z1, hp, 28, &z2)
+            || !osc_next_zero_bis(f, ctx, comp, z2, z2 - z1, 28, &z3))
+            break;
+        double _Complex p1, p2;
+        if (!osc_panel(f, ctx, z1, z2, 1e-6, &p1) || !osc_panel(f, ctx, z2, z3, 1e-6, &p2))
+            break;
+        double m = 0.5 * (cabs(p1) + cabs(p2));
+        if (!isfinite(m)) break;
+        if (m == 0.0) return 0;
+        lx[n] = log(z2 - a + hp0);
+        lm[n] = log(m);
+        n++;
+        last = z3;
+    }
+    if (n < 4) return -1;
+    /* least-squares slope of log m against log x over the last four points */
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (int i = n - 4; i < n; i++) {
+        sx += lx[i]; sy += lm[i]; sxx += lx[i] * lx[i]; sxy += lx[i] * lm[i];
+    }
+    double den = 4.0 * sxx - sx * sx;
+    if (!(den > 0.0)) return -1;
+    double slope = (4.0 * sxy - sx * sy) / den;
+    *lobe = exp(lm[n - 1]);
+    return slope > -0.01 ? 1 : 0;
 }
 
 #ifdef USE_MPFR

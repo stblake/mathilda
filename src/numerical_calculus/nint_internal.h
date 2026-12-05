@@ -151,6 +151,12 @@ typedef struct NiContext {
      * remaining fallback rules of the cascade must not spend past it, so the
      * run ends with the estimate it has and the specific message. */
     bool   budget_spent;
+    /* The divergence screen of an oscillatory integrand on an infinite range
+     * found lobes that do not decay (ni_osc_divergent): the machine pass is
+     * the final one (no MPFR re-run of a divergent integral) and the phase
+     * substitution, which would only move the divergence into an inner
+     * call, is skipped. */
+    bool   osc_divergent;
 } NiContext;
 
 /* Reasons a rule stopped short, in increasing order of specificity
@@ -331,7 +337,33 @@ typedef struct {
     bool         compiled_off;
     /* EvaluationMonitor's body (borrowed from the call; NULL: None). */
     Expr*        monitor;
+    /* Method -> {"SymbolicPreprocessing", ...}: the automatic preprocessing
+     * steps switched off (NI_PP_* bits; 0: all on, the default). */
+    unsigned     pp_off;
+    /* Method -> {"UnitCubeRescaling", ...}: the ranges are mapped onto the
+     * unit cube before the inner Method (ucr_method, borrowed; NULL:
+     * Automatic) runs; ucr_frc: "FunctionalRangeChange" (bounds that depend
+     * on outer variables are rescaled too). */
+    bool         ucr;
+    bool         ucr_frc;
+    Expr*        ucr_method;
 } NiOpts;
+
+/* The preprocessing steps "SymbolicPreprocessing" switches (NiOpts.pp_off). */
+enum {
+    NI_PP_NO_EVENODD   = 1u << 0,  /* "EvenOddSubdivision": parity folding       */
+    NI_PP_NO_PIECEWISE = 1u << 1,  /* "SymbolicPiecewiseSubdivision": splitting
+                                    * at the kinks and jumps of piecewise and
+                                    * lattice heads and singular points        */
+    NI_PP_NO_OSC       = 1u << 2   /* "OscillatorySelection": the oscillatory
+                                    * rules (phase substitution, Ooura-Mori,
+                                    * contour rotation, lobe sums)             */
+};
+/* The Automatic method with the oscillatory rules / the parity folding /
+ * the piecewise splitting selected. */
+#define NI_AUTO_OSC(o)  ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_OSC))
+#define NI_AUTO_PAR(o)  ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_EVENODD))
+#define NI_AUTO_PW(o)   ((o)->method == NI_AUTO && !((o)->pp_off & NI_PP_NO_PIECEWISE))
 
 
 typedef struct { bool have, conv; double _Complex val; double err; } NiAtt;
@@ -637,6 +669,13 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                                 bool reflect, double sign, const NiOpts* o);
 Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
                                  const NiOpts* o);
+/* The divergence screen (osc_tail_divergent_machine) of an oscillatory
+ * integrand on [a, oo), or on (-oo, -a] through x = -u when `reflect`:
+ * true when its half-period integrals do not decay, with the last lobe
+ * magnitude in *lobe.  Samples at machine precision, muted, and leaves the
+ * call's context as it found it. */
+bool ni_osc_divergent(Expr* body, const char* var, double a, bool reflect,
+                      const NiOpts* o, double* lobe);
 
 /* ---- nint_contour.c ---- */
 Expr* ni_run_contour(Expr* body, const char* var,
@@ -670,6 +709,9 @@ bool  ni_is_region_spec(const Expr* e);
 /* The integral, or NULL (unevaluated; a message has been emitted when the
  * region itself is the reason).  body: the evaluated integrand (borrowed). */
 Expr* ni_region_integrate(Expr* body, Expr* res, size_t pos_end);
+/* A numeric bounding box of the full-dimensional region `reg` in nv
+ * coordinates (false: unknown). */
+bool ni_region_bbox(const Expr* reg, size_t nv, double* lo, double* hi);
 bool ni_body_has_region(const Expr* e);
 Expr* ni_region_to_piecewise(const Expr* e);
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,

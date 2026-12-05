@@ -2186,3 +2186,21 @@ Expr* ni_region_integrate(Expr* body, Expr* res, size_t pos_end) {
     nr_lower_free(&L);
     return total;
 }
+
+/* See nint_internal.h. */
+bool ni_region_bbox(const Expr* reg, size_t nv, double* lo, double* hi) {
+    if (nv < 1 || nv > NI_MAX_VARS) return false;
+    NrLower L = { .nv = nv, .top = reg };
+    Expr* vs[NI_MAX_VARS];
+    char name[32];
+    for (size_t i = 0; i < nv; i++) {
+        snprintf(name, sizeof name, "NIntegrate`Private`bbox%u", (unsigned)i);
+        vs[i] = expr_new_symbol(name);
+        L.vars[i] = vs[i];
+    }
+    mth_msg_suppress_push();
+    bool ok = nr_bbox(&L, reg, lo, hi);
+    mth_msg_suppress_pop();
+    for (size_t i = 0; i < nv; i++) expr_free(vs[i]);
+    return ok;
+}

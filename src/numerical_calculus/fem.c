@@ -1536,6 +1536,27 @@ static Expr* fem_nintegrate_path(Expr* body, Expr* spec) {
  * kinks between elements. NULL when not applicable. `body` is the
  * evaluated integrand. A single range {t, a, b} goes to the path rule
  * (fem_nintegrate_path). */
+bool fem_mesh_bbox(Expr* body, double* lo, double* hi) {
+    bool clash = false;
+    Expr* meshE = fem_find_mesh(body, NULL, &clash);
+    if (!meshE || clash) return false;
+    const Expr* ce = meshE->data.function.args[0];
+    int64_t nn = (ce->type == EXPR_NDARRAY && ce->data.ndarray.rank == 2)
+               ? ce->data.ndarray.dims[0] : 0;
+    const double* X = nn > 0 ? fem_buffer(ce, 2 * nn) : NULL;
+    /* a mesh whose coordinates cannot be read: an empty box, which no
+     * region is inside */
+    if (!X) { lo[0] = lo[1] = INFINITY; hi[0] = hi[1] = -INFINITY; return true; }
+    lo[0] = hi[0] = X[0]; lo[1] = hi[1] = X[1];
+    for (int64_t i = 1; i < nn; i++)
+        for (int k = 0; k < 2; k++) {
+            double v = X[2 * i + k];
+            if (v < lo[k]) lo[k] = v;
+            if (v > hi[k]) hi[k] = v;
+        }
+    return true;
+}
+
 Expr* fem_nintegrate(Expr* body, Expr** specs, size_t nspec) {
     bool clash = false;
     Expr* meshE = fem_find_mesh(body, NULL, &clash);

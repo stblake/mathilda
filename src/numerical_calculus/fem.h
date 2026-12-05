@@ -44,6 +44,9 @@ Expr* fem_interp_apply(Expr* ifun, Expr** call_args, size_t argc);
  * where f applies mesh functions along a path in t: Gauss-Legendre between
  * the path's element crossings. NULL otherwise. */
 Expr* fem_nintegrate(Expr* body, Expr** specs, size_t nspec);
+/* The integrand applies a mesh function (an NDSolve finite-element
+ * solution): the bounding box of its mesh in lo[0..1], hi[0..1]. */
+bool fem_mesh_bbox(Expr* body, double* lo, double* hi);
 
 /* ContourPlot[f, {x, y} in reg, opts]: contours on a mesh of the region
  * (Graphics), or NULL. `res` is the held call. */

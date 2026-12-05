@@ -634,6 +634,32 @@ static bool ni_try_log_tail(NiCtx* ctx, Expr* body, const char* var, double a,
     return true;
 }
 
+bool ni_osc_divergent(Expr* body, const char* var, double a, bool reflect,
+                      const NiOpts* o, double* lobe) {
+    *lobe = NAN;
+    NiBind bind;
+    ni_bind_snapshot(&bind, var);
+    NiCtx ctx;
+    ni_ctx_init(&ctx, body, &bind, numeric_machine_spec(), o->cx);
+    ctx.ac_enabled = true;
+    if (reflect) ctx.x_scale = -1.0;
+    /* the screen's samples are internal probes: an overflow far out is the
+     * screen's own business, not a reason to re-run the call in MPFR */
+    bool beyond = o->cx->beyond;
+    unsigned long fired = mth_msg_fired_count();
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    int r = osc_tail_divergent_machine(ni_sample_machine, &ctx, a, lobe);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    mth_msg_fired_restore(fired);
+    o->cx->beyond = beyond;
+    ni_bind_restore(&bind);
+    autocompiled_free(ctx.ac);
+    autocompiled_free(ctx.ac_prec);
+    return r == 1;
+}
+
 Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
                                 bool reflect, double sign, const NiOpts* o) {
     NiBind bind;
@@ -683,7 +709,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
          * the oscillation's zeros — a few thousand samples reach hundreds of
          * digits, where integrate-between-the-zeros + Wynn needs one costly
          * high-precision panel per half-period. */
-        if ((o->method == NI_AUTO || o->method == NI_LEVIN)
+        if ((NI_AUTO_OSC(o) || o->method == NI_LEVIN)
             && !reflect && sign > 0.0 && a == 0.0) {
             OscDeKind fkind; double fomega;
             if (ni_fourier_detect(body, var, &fkind, &fomega))
@@ -692,7 +718,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
         }
         /* Any other sum of linear-phase groups (several frequencies, Bessel
          * factors): rotate each group off the real axis. */
-        if (!conv && o->method == NI_AUTO && !reflect)
+        if (!conv && NI_AUTO_OSC(o) && !reflect)
             conv = ni_try_rotated_halfline_mpfr(&ctx, &bind, body, var, a, o, NULL, re, im, &abserr);
 
         /* A narrow or far-off-centre feature (exp(-x^2 - b/x^2), x^n e^-x,
@@ -712,7 +738,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
              * precision.  Integrate between the zeros and accelerate the partial
              * sums with the MPFR Wynn epsilon — the high-precision counterpart of
              * the machine path's fallback. */
-            if (!conv && o->method == NI_AUTO) {
+            if (!conv && NI_AUTO_OSC(o)) {
                 mpfr_t ore, oim;
                 mpfr_init2(ore, bits); mpfr_init2(oim, bits);
                 double oerr;
@@ -757,7 +783,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
      * Cos[1000 x] Exp[-x]) is a 0, not a General::unfl for the user. */
     arith_warnings_mute_push();
     bool fourier = false;
-    if (!done && (o->method == NI_AUTO || o->method == NI_LEVIN)
+    if (!done && (NI_AUTO_OSC(o) || o->method == NI_LEVIN)
         && !reflect && sign > 0.0 && a == 0.0) {
         OscDeKind fkind; double fomega;
         if (ni_fourier_detect(body, var, &fkind, &fomega)) {
@@ -775,7 +801,7 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
      * once: on the ray its factor e^(i omega x) decays like e^(-omega t), and
      * the exp-sinh and lobe rules below could only grind through the
      * oscillation. */
-    if (!done && !conv && o->method == NI_AUTO && !reflect)
+    if (!done && !conv && NI_AUTO_OSC(o) && !reflect)
         conv = ni_try_rotated_halfline_machine(&ctx, &bind, body, var, a, o,
                                                !(fourier || (!ni_body_nonoscillatory(body, var)
                                                              && nc_has_phase(body, var))),
@@ -802,14 +828,14 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
 #ifdef USE_MPFR
         /* Several circular frequencies at once: the rotation, before the
          * zero-to-zero fallback that has no model for a mixture. */
-        if (!conv && o->method == NI_AUTO && !reflect) {
+        if (!conv && NI_AUTO_OSC(o) && !reflect) {
             double _Complex rv; double rerr;
             if (ni_try_rotated_halfline_machine(&ctx, &bind, body, var, a, o, false, &rv, &rerr)) {
                 val = rv; abserr = rerr; conv = true;
             }
         }
 #endif
-        if (!conv && o->method == NI_AUTO) {
+        if (!conv && NI_AUTO_OSC(o)) {
             double _Complex ov; double oerr;
             if (osc_integrate_machine(ni_hl_sample, &hb, a, 0.0, true,
                                       reltol, NI_OSC_HALFLINE_LOBES, &ov, &oerr)) {
@@ -841,8 +867,150 @@ Expr* ni_run_1d_halfline(Expr* body, const char* var, double a,
 }
 
 /* Doubly-infinite range via sinh-sinh. */
+/* ------------------------------------------------------------------ *
+ *  Gaussian Fourier integrals: the contour shifted to the saddle      *
+ * ------------------------------------------------------------------ *
+ *
+ * P(x) e^(q(x)) {Cos|Sin}(w x + phi) on the real line, with P a real
+ * polynomial and q a real quadratic of negative leading coefficient a, is
+ * the real (imaginary) part of the integral of the entire function
+ * h(x) = P(x) e^(q(x) + i (w x + phi)), which decays like a Gaussian in
+ * every direction of the strip, so its line may be moved to Im x = y0
+ * without changing the value.  At y0 = -w/(2a), the saddle of the exponent,
+ * the phase of h(t + i y0) is constant in t: the oscillation is gone, and
+ * with it the cancellation.  Cos[x] Exp[-x^2/100] is Sqrt[100 Pi] e^-25
+ * = 2.5 10^-10 from an integrand of size 1 -- every real-axis rule loses all
+ * of it to rounding (the battery's E22 came back 1.7 10^-10, silently); on
+ * the shifted line it is a Gaussian times e^-25.  NULL when the integrand
+ * is not of that form. */
+
+/* e at var = x, numericalized: true with the value when it is a real number */
+static bool ni_real_at(const Expr* e, const char* var, double x, double* out) {
+    Expr* r = ni_ev2(SYM_ReplaceAll, expr_copy((Expr*)e),
+                     expr_new_function(expr_new_symbol(SYM_Rule),
+                         (Expr*[]){ expr_new_symbol(var), expr_new_real(x) }, 2), var);
+    Expr* n = r ? numericalize(r, numeric_machine_spec()) : NULL;
+    expr_free(r);
+    bool ok = n && ni_to_double_real(n, out) && isfinite(*out);
+    expr_free(n);
+    return ok;
+}
+
+/* e at var = k exactly, evaluated */
+static Expr* ni_subst_int(const Expr* e, const char* var, int k) {
+    return ni_ev2(SYM_ReplaceAll, expr_copy((Expr*)e),
+                  expr_new_function(expr_new_symbol(SYM_Rule),
+                      (Expr*[]){ expr_new_symbol(var), expr_new_integer(k) }, 2), var);
+}
+
+/* head[args...], consuming the arguments */
+static Expr* ni_fn(const char* head, int n, ...) {
+    Expr* a[4];
+    va_list ap;
+    va_start(ap, n);
+    for (int i = 0; i < n && i < 4; i++) a[i] = va_arg(ap, Expr*);
+    va_end(ap);
+    return expr_new_function(expr_new_symbol(head), a, (size_t)n);
+}
+
+static Expr* ni_gauss_fourier_shift(Expr* body, const char* var, double sign,
+                                    const NiOpts* o) {
+    if (!body || body->type != EXPR_FUNCTION || body->data.function.head->type != EXPR_SYMBOL)
+        return NULL;
+    Expr* const* fs;
+    size_t nf;
+    Expr* one[1] = { body };
+    if (body->data.function.head->data.symbol.name == SYM_Times) {
+        fs = body->data.function.args; nf = body->data.function.arg_count;
+    } else { fs = one; nf = 1; }
+    const Expr* trig = NULL;
+    Expr* q = expr_new_integer(0);
+    Expr* P = expr_new_integer(1);
+    bool ok = true;
+    for (size_t i = 0; i < nf && ok; i++) {
+        Expr* f = fs[i];
+        const char* h = (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL)
+                      ? f->data.function.head->data.symbol.name : NULL;
+        if ((h == SYM_Cos || h == SYM_Sin) && f->data.function.arg_count == 1
+            && !ni_free_of_var(f, var)) {
+            if (trig) ok = false;
+            trig = f;
+        } else if (h == SYM_Power && f->data.function.arg_count == 2
+                   && f->data.function.args[0]->type == EXPR_SYMBOL
+                   && f->data.function.args[0]->data.symbol.name == SYM_E) {
+            q = expr_new_function(expr_new_symbol(SYM_Plus),
+                                  (Expr*[]){ q, expr_copy(f->data.function.args[1]) }, 2);
+        } else if (ni_numeric_poly_degree(f, var) >= 0) {
+            P = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ P, expr_copy(f) }, 2);
+        } else ok = false;
+    }
+    Expr* out = NULL;
+    Expr* arg = trig ? trig->data.function.args[0] : NULL;
+    if (ok && trig && ni_numeric_poly_degree(arg, var) == 1
+        && ni_numeric_poly_degree(q, var) == 2 && ni_numeric_poly_degree(P, var) >= 0) {
+        /* real coefficients, read off values at three points: the phase
+         * w x + phi, the quadratic q = a x^2 + b x + c, P real */
+        double g0, g1, q0, q1, qm, p0, p1, pm;
+        if (ni_real_at(arg, var, 0.0, &g0) && ni_real_at(arg, var, 1.0, &g1)
+            && ni_real_at(q, var, 0.0, &q0) && ni_real_at(q, var, 1.0, &q1)
+            && ni_real_at(q, var, -1.0, &qm) && ni_real_at(P, var, 0.0, &p0)
+            && ni_real_at(P, var, 1.0, &p1) && ni_real_at(P, var, -1.0, &pm)) {
+            double w = g1 - g0, a = 0.5 * (q1 + qm) - q0;
+            if (w != 0.0 && a < 0.0 && isfinite(w / a)) {
+                /* y0 = -w/(2a), exactly when the coefficients are exact
+                 * (the WorkingPrecision rules sample the shifted line) */
+                Expr* g1e = ni_subst_int(arg, var, 1), *g0e = ni_subst_int(arg, var, 0);
+                Expr* q1e = ni_subst_int(q, var, 1), *qme = ni_subst_int(q, var, -1);
+                Expr* q0e = ni_subst_int(q, var, 0);
+                Expr* y0 = (g1e && g0e && q1e && qme && q0e)
+                    /* -(g1 - g0)/((q1 + q-1) - 2 q0) */
+                    ? eval_and_free(ni_fn(SYM_Times, 3, expr_new_integer(-1),
+                          ni_fn(SYM_Plus, 2, g1e, ni_fn(SYM_Times, 2, expr_new_integer(-1), g0e)),
+                          ni_fn(SYM_Power, 2,
+                                ni_fn(SYM_Plus, 3, q1e, qme,
+                                      ni_fn(SYM_Times, 2, expr_new_integer(-2), q0e)),
+                                expr_new_integer(-1))))
+                    : (expr_free(g1e), expr_free(g0e), expr_free(q1e), expr_free(qme),
+                       expr_free(q0e), expr_new_real(-w / (2.0 * a)));
+                if (!y0) y0 = expr_new_real(-w / (2.0 * a));
+                /* h(x + i y0) */
+                Expr* hx = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    expr_copy(P),
+                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+                        expr_new_symbol(SYM_E),
+                        expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                            expr_copy(q),
+                            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                                expr_new_symbol(SYM_I), expr_copy(arg) }, 2) }, 2) }, 2) }, 2);
+                Expr* sh = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                    expr_new_symbol(var),
+                    expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                        expr_new_symbol(SYM_I), y0 }, 2) }, 2);
+                Expr* hs = ni_ev2(SYM_ReplaceAll, hx,
+                                  expr_new_function(expr_new_symbol(SYM_Rule),
+                                      (Expr*[]){ expr_new_symbol(var), sh }, 2), var);
+                Expr* r = hs ? ni_run_1d_wholeline(hs, var, sign, o) : NULL;
+                expr_free(hs);
+                if (r) {
+                    const char* part = trig->data.function.head->data.symbol.name == SYM_Cos
+                                     ? SYM_Re : SYM_Im;
+                    out = eval_and_free(expr_new_function(expr_new_symbol(part),
+                                                          (Expr*[]){ r }, 1));
+                }
+            }
+        }
+    }
+    expr_free(q);
+    expr_free(P);
+    return out;
+}
+
 Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
                                  const NiOpts* o) {
+    if (NI_AUTO_OSC(o)) {
+        Expr* g = ni_gauss_fourier_shift(body, var, sign, o);
+        if (g) return g;
+    }
     NiBind bind;
     ni_bind_snapshot(&bind, var);
     NiCtx ctx;
@@ -850,6 +1018,32 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
     ctx.ac_enabled = true;
 
 #ifdef USE_MPFR
+    /* An oscillatory integrand at WorkingPrecision: the two half lines,
+     * where the oscillatory rules apply (Ooura-Mori, the contour rotation,
+     * the lobe sums).  Sinh-sinh presumes decaying tails and ground through
+     * its levels: Cos[x]/(1 + x^2) and Sin[x]/x on the line at
+     * WorkingPrecision -> 30 took 12-17 s and missed the goal (slwcon). */
+    if (o->prec_mpfr && NI_AUTO_OSC(o) && nc_has_phase(body, var)) {
+        ni_bind_restore(&bind);
+        autocompiled_free(ctx.ac);
+        autocompiled_free(ctx.ac_prec);
+        /* (-oo, 0] as [0, oo) of f(-x), so both halves get the rules the
+         * reflected half line does not take (Ooura-Mori, the rotation) */
+        Expr* fm = ni_ev2(SYM_ReplaceAll, expr_copy(body),
+                          expr_new_function(expr_new_symbol(SYM_Rule),
+                              (Expr*[]){ expr_new_symbol(var),
+                                         expr_new_function(expr_new_symbol(SYM_Times),
+                                             (Expr*[]){ expr_new_integer(-1),
+                                                        expr_new_symbol(var) }, 2) }, 2),
+                          var);
+        if (!fm) return NULL;
+        Expr* r = ni_run_1d_halfline(body, var, 0.0, false, sign, o);
+        Expr* l = r ? ni_run_1d_halfline(fm, var, 0.0, false, sign, o) : NULL;
+        expr_free(fm);
+        if (!r || !l) { expr_free(r); expr_free(l); return NULL; }
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                                               (Expr*[]){ r, l }, 2));
+    }
     if (o->prec_mpfr) {
         ctx.spec.mode = NUMERIC_MODE_MPFR;
         ctx.spec.bits = o->bits;
@@ -871,7 +1065,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
 
     /* an exactly even integrand: twice the half line [0, oo), where the
      * half-line rules apply (Ooura-Mori, contour rotation, exp-sinh) */
-    int par = (o->method == NI_AUTO && ni_parity_possible(&ctx, 1.0)) ? ni_parity(body, var) : 0;
+    int par = (NI_AUTO_PAR(o) && ni_parity_possible(&ctx, 1.0)) ? ni_parity(body, var) : 0;
     if (par > 0) {
         ni_bind_restore(&bind);
         autocompiled_free(ctx.ac);
@@ -927,7 +1121,7 @@ Expr* ni_run_1d_wholeline(Expr* body, const char* var, double sign,
      * epsilon (mirrors the half-line path).  If neither half registers as
      * oscillatory, osc_integrate reports failure and the sinh-sinh result
      * stands. */
-    if (!conv && !done && o->method == NI_AUTO) {
+    if (!conv && !done && NI_AUTO_OSC(o)) {
         double _Complex lv, rv; double lerr, rerr;
         ctx.x_scale = -1.0;   /* (-∞, 0] via x = -u, u in [0, ∞) */
         bool lc = osc_integrate_machine(ni_sample_machine, &ctx, 0.0, 0.0, true,

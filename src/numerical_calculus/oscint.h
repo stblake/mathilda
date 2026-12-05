@@ -56,4 +56,24 @@ bool osc_integrate_mpfr(GkSampleMachine fgeo, void* geoctx,
                         mpfr_t out_re, mpfr_t out_im, double* abserr);
 #endif
 
+/* Divergence screen for an oscillatory integrand on (a, ∞).  An improper
+ * integral of an oscillating function converges only if the integrals over
+ * its successive half-periods (lobes) tend to 0.  Every oscillatory rule of
+ * the half line -- the lobe sums under Wynn's epsilon, the Ooura-Mori
+ * double-exponential rule, the contour rotation -- instead returns a
+ * regularised (Abel) value when they do not: Sqrt[x] Sin[x] has lobes
+ * growing like Sqrt[x] and came back 0.6267, the Abel value Gamma(3/2)
+ * Sin(3 Pi/4).  The screen measures a pair of adjacent lobes at abscissae
+ * a + c 4^j (j = 1..8, c the half-period at a: up to ~6 10^4 half-periods
+ * out), locating each lobe with its own local half-period (a chirp such as
+ * Sin[x^2] is followed), and fits the log of the lobe magnitude against
+ * the log of the abscissa over the last four of them.
+ *
+ * Returns 1 when the lobes do not decay (slope > -0.01: x^p Sin[x] for
+ * p >= 0, e^(x/10) Cos[x], x Cos[x^2]), 0 when they decay or vanish, -1
+ * when it cannot tell (no oscillation found, fewer than four measured
+ * points).  *lobe receives the last measured lobe magnitude (or NAN).  The
+ * cost is a few thousand samples; the caller mutes the samples. */
+int osc_tail_divergent_machine(GkSampleMachine f, void* ctx, double a, double* lobe);
+
 #endif /* MATHILDA_OSCINT_H */

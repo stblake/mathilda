@@ -905,22 +905,74 @@ static Expr* ni_mp_exact_end(const NiOpts* o, double d) {
     return eval_and_free(call);
 }
 
-static bool ni_mp_shift_piece(NiCtx* ctx, double c, const Expr* cx, double s, double len,
+/* The exact value of the range end d (not shifted): the spec node it is
+ * the double of, or the dyadic d itself (a split point, or a limit given
+ * as that double). */
+static Expr* ni_mp_far_end(const NiOpts* o, double d) {
+    Expr* e = ni_mp_exact_end(o, d);
+    if (e) return e;
+    for (size_t i = 0; o->spec_nodes && i < o->spec_nnodes; i++) {
+        Expr* ev = eval_and_free(expr_copy(o->spec_nodes[i]));
+        Expr* mn = ev ? numericalize(ev, numeric_machine_spec()) : NULL;
+        double md;
+        bool hit = mn && ni_to_double_real(mn, &md) && md == d;
+        expr_free(mn);
+        if (hit) return ev;
+        expr_free(ev);
+    }
+    return NULL;
+}
+
+/* The exact value of a singular end d for the offset: the double itself,
+ * or a rational spec node d is the double of (NULL otherwise). */
+static Expr* ni_mp_singular_end(const NiOpts* o, double d) {
+    Expr* e = ni_mp_far_end(o, d);
+    if (e && !is_rational_like(e)) { expr_free(e); e = NULL; }
+    return e;
+}
+
+/* The piece from the singular end c (exact `cx`) towards `far` (s = +1:
+ * c is the lower end), integrated in the offset t = s (x - c) over
+ * [0, len].  The far end must stay where it is: with len a double, c + s
+ * len is not the exact far end when that is not a double (the limit 10/37
+ * of an integral split at a branch point, or the far end of a split at a
+ * double midpoint, whose difference to c rounds), and the integrand's value
+ * there times the rounding of len -- ~1e-17 relative -- was the error of a
+ * result labelled 40 digits.  So len is carried exactly, as the spec node
+ * the rule's endpoint resolves to (ni_endpoint_mpfr). */
+static bool ni_mp_shift_piece(NiCtx* ctx, double c, const Expr* cx, double s, double far,
                               const NiOpts* o, mpfr_t re, mpfr_t im, double* err) {
     const char* var = ctx->bind->name;
+    /* a piece that cannot be set up is no number: the caller falls back */
+    mpfr_set_nan(re); mpfr_set_nan(im);
+    Expr* fe = ni_mp_far_end(o, far);
+    if (!fe) return false;
+    Expr* lexp = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ expr_new_integer(s > 0 ? 1 : -1),
+                   expr_new_function(expr_new_symbol(SYM_Plus),
+                       (Expr*[]){ fe, expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)cx) }, 2) }, 2) }, 2));
+    Expr* lm = lexp ? numericalize(lexp, numeric_machine_spec()) : NULL;
+    double len;
+    bool lok = lm && ni_to_double_real(lm, &len) && len > 0.0;
+    expr_free(lm);
+    if (!lok) { expr_free(lexp); return false; }
     Expr* nb = ni_shift_about_exact(ctx->body, var, c, s, len, cx);
-    if (!nb || !ni_mentions(nb, var)) { expr_free(nb); return false; }
+    if (!nb || !ni_mentions(nb, var)) { expr_free(nb); expr_free(lexp); return false; }
     NiCtx nc;
     ni_ctx_init(&nc, nb, ctx->bind, ctx->spec, ctx->cx);
     nc.ac_enabled = ctx->ac_enabled;
     nc.ep_lo = 0.0; nc.ep_hi = len;
+    Expr* nodes[2] = { expr_new_integer(0), lexp };
     NiOpts po = *o;
-    po.spec_nodes = NULL; po.spec_nnodes = 0;
+    po.spec_nodes = nodes; po.spec_nnodes = 2;
     po.pre_body = NULL; po.exact_body = NULL;
     bool conv = ni_mpfr_finite(&nc, 0.0, len, &po, re, im, err);
     autocompiled_free(nc.ac);
     autocompiled_free(nc.ac_prec);
     expr_free(nb);
+    expr_free(nodes[0]);
+    expr_free(lexp);
     return conv && mpfr_number_p(re) && mpfr_number_p(im);
 }
 
@@ -934,8 +986,12 @@ static int ni_mpfr_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* 
     double span = b - a;
     bool sa = ni_singular_at(ctx->body, var, a, span);
     bool sb = ni_singular_at(ctx->body, var, b, span);
-    Expr* ca = (sa && a != 0.0) ? ni_mp_exact_end(o, a) : NULL;
-    Expr* cb = (sb && b != 0.0) ? ni_mp_exact_end(o, b) : NULL;
+    /* the singular end exactly: its double, or an exact rational limit
+     * (1/7, whose double is not it: x - 1/7 at the deep nodes of
+     * 1/Sqrt[x - 1/7] kept the working bits of 1/7 only, 29 correct places
+     * under a 40-digit label) */
+    Expr* ca = (sa && a != 0.0) ? ni_mp_singular_end(o, a) : NULL;
+    Expr* cb = (sb && b != 0.0) ? ni_mp_singular_end(o, b) : NULL;
     if (!ca && !cb) return 0;
     long bits = o->bits;
     mpfr_t r1, i1;
@@ -945,21 +1001,21 @@ static int ni_mpfr_endpoint_shift(NiCtx* ctx, double a, double b, const NiOpts* 
     mpfr_set_zero(re, 1); mpfr_set_zero(im, 1);
     if (sa && sb) {
         double m = a + 0.5 * span;
-        if (ca) cv = ni_mp_shift_piece(ctx, a, ca, 1.0, m - a, o, r1, i1, &e1) && cv;
+        if (ca) cv = ni_mp_shift_piece(ctx, a, ca, 1.0, m, o, r1, i1, &e1) && cv;
         else cv = ni_mpfr_finite(ctx, a, m, o, r1, i1, &e1) && cv;
         ok = mpfr_number_p(r1) && mpfr_number_p(i1);
         mpfr_add(re, re, r1, MPFR_RNDN); mpfr_add(im, im, i1, MPFR_RNDN); e += e1;
         if (ok) {
-            if (cb) cv = ni_mp_shift_piece(ctx, b, cb, -1.0, b - m, o, r1, i1, &e1) && cv;
+            if (cb) cv = ni_mp_shift_piece(ctx, b, cb, -1.0, m, o, r1, i1, &e1) && cv;
             else cv = ni_mpfr_finite(ctx, m, b, o, r1, i1, &e1) && cv;
             ok = mpfr_number_p(r1) && mpfr_number_p(i1);
             mpfr_add(re, re, r1, MPFR_RNDN); mpfr_add(im, im, i1, MPFR_RNDN); e += e1;
         }
     } else if (ca) {
-        cv = ni_mp_shift_piece(ctx, a, ca, 1.0, span, o, re, im, &e);
+        cv = ni_mp_shift_piece(ctx, a, ca, 1.0, b, o, re, im, &e);
         ok = mpfr_number_p(re) && mpfr_number_p(im);
     } else {
-        cv = ni_mp_shift_piece(ctx, b, cb, -1.0, span, o, re, im, &e);
+        cv = ni_mp_shift_piece(ctx, b, cb, -1.0, a, o, re, im, &e);
         ok = mpfr_number_p(re) && mpfr_number_p(im);
     }
     mpfr_clears(r1, i1, (mpfr_ptr)0);
@@ -1031,12 +1087,12 @@ bool ni_mpfr_finite(NiCtx* ctx, double a, double b, const NiOpts* o,
          * later rule's convergence verdict can be trusted (see
          * ni_mpfr_oscsing). */
         bool untrusted = false;
-        if (o->method == NI_AUTO || o->method == NI_OSCSING) {
+        if (NI_AUTO_OSC(o) || o->method == NI_OSCSING) {
             int os = ni_mpfr_oscsing(ctx, am, bm, o, re, im, abserr, &conv);
             if (os == 1) got = true;
             else if (os == 0) untrusted = true;
         }
-        if (!got && (o->method == NI_LEVIN || o->method == NI_AUTO)) {
+        if (!got && (o->method == NI_LEVIN || NI_AUTO_OSC(o))) {
             bool lconv = false;
             if (ni_try_levin_collocation_mpfr(ctx, a, b, o,
                                               o->method == NI_AUTO ? strong : 0.0,

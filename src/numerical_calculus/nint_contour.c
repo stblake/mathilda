@@ -327,6 +327,11 @@ Expr* ni_run_contour(Expr* body, const char* var,
     }
 #endif
 
+    /* the compiled sampler (real abscissae; a complex segment's samples
+     * fall through to the interpreter): the pieces of a real range split at
+     * its kinks and singular points (1/Sqrt[Abs[x - 0.3]], 1.2 ms, every
+     * sample interpreted) compile like the range itself */
+    ctx.ac_enabled = true;
     double _Complex total = 0.0;
     double total_err = 0.0;
     bool all_conv = true, any_fail = false;
@@ -361,6 +366,8 @@ Expr* ni_run_contour(Expr* body, const char* var,
         if (!a.conv) all_conv = false;
     }
     ni_bind_restore(&bind);
+    autocompiled_free(ctx.ac);
+    autocompiled_free(ctx.ac_prec);
 
     if (any_fail) return NULL;
     if (!all_conv) ni_warn_goal(o, total_err, cabs(total));

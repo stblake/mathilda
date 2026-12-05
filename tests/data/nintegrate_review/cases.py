@@ -101,7 +101,9 @@ add("E06", "E", "NIntegrate[Cos[1000 x] Exp[-x], {x, 0, Infinity}]", lambda: mpf
 add("E07", "E", "NIntegrate[BesselJ[0, x], {x, 0, Infinity}]", lambda: mpf(1))
 add("E08", "E", "NIntegrate[BesselJ[1, x]/x, {x, 0, Infinity}]", lambda: mpf(1))
 add("E09", "E", "NIntegrate[BesselJ[0, x] BesselJ[1, x], {x, 0, Infinity}]", lambda: mpf(1)/2)
-add("E10", "E", "NIntegrate[Sin[x] Log[x], {x, 0, Infinity}]", lambda: -euler)
+# divergent: the half-period integrals of Sin[x] Log[x] grow like 2 Log[x]
+# (-EulerGamma is its Abel value, not an integral); the screen warns
+add("E10", "E", "NIntegrate[Sin[x] Log[x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
 add("E11", "E", "NIntegrate[Cos[10^4 x^2], {x, 0, 1}]",
     lambda: sqrt(pi/(2*mpf(10)**4))*fresnelc(sqrt(2*mpf(10)**4/pi)))
 add("E12", "E", "NIntegrate[Sin[x]^2/x^2, {x, 0, Infinity}]", lambda: pi/2)
@@ -213,7 +215,10 @@ add("I41", "I", "NIntegrate[1/z, {z, 1, I, -1, -I, 1}, WorkingPrecision -> 30]",
 add("I42", "I", "NIntegrate[Sin[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]", lambda: sqrt(pi/8), req=15, wp=30)
 add("I43", "I", "NIntegrate[x^(-0.9), {x, 0, 1}, Method -> \"GaussKronrodRule\"]", lambda: mpf(10))
 add("I44", "I", "NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}, Method -> \"DoubleExponential\"]", lambda: sqrt(pi))
-add("I45", "I", "NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> \"RiemannRule\"]", lambda: pi/4, req=3)
+# a first-order rule cannot reach the default goal: the value to 3 places
+# with its message (slwcon) is the intended outcome
+add("I45", "I", "NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> \"RiemannRule\"]", lambda: pi/4, req=3,
+    kind="value_warn", tags=["slwcon", "maxp"])
 add("I46", "I", "NIntegrate[Exp[-x^2], {x, 0, 1}, WorkingPrecision -> 20, PrecisionGoal -> 18]", lambda: sqrt(pi)/2*erf(1), req=18, wp=20)
 add("I47", "I", "NIntegrate[BesselJ[0, x], {x, 0, Infinity}, WorkingPrecision -> 30]", lambda: mpf(1), req=15, wp=30)
 add("I48", "I", "NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]", lambda: pi, req=20, wp=40)
@@ -450,6 +455,48 @@ add("L06", "L", "NIntegrate[Exp[x] Boole[y <= x], {x, 0, 1}, {y, 0, 1}]", lambda
 add("L07", "L", "NIntegrate[(x^2 + y^2) Boole[x^2 + y^2 <= 1], {x, -1, 1}, {y, -1, 1}]", lambda: pi/2, req=6)
 
 # ---------------- annotations of the original 219 cases ----------------
+# ---------------- Y: oscillatory integrals on infinite ranges, convergent and
+# divergent (the divergence screen).  A divergent verdict is derived from the
+# half-period integrals, which must tend to 0 for the improper integral to
+# converge: x^p Sin[x] (p >= 0) and Log[x] Sin[x] do not; under u = x^2,
+# x Cos[x^2] = Cos[u]/2 and x^2 Sin[x^2] = Sqrt[u] Sin[u]/2 do not;
+# Sqrt[x] Sin[x^2] = u^(-1/4) Sin[u]/2 does. ----------------
+add("Y01", "Y", "NIntegrate[Sin[x] Sqrt[x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y02", "Y", "NIntegrate[Sin[x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y03", "Y", "NIntegrate[x Sin[x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y04", "Y", "NIntegrate[Exp[x/10] Cos[x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y05", "Y", "NIntegrate[x Cos[x^2], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y06", "Y", "NIntegrate[x^2 Sin[x^2], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y07", "Y", "NIntegrate[Sqrt[x] BesselJ[0, x], {x, 0, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y08", "Y", "NIntegrate[Cos[x], {x, -Infinity, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y09", "Y", "NIntegrate[x Sin[x], {x, -Infinity, Infinity}]", None, kind="diverge", tags=["slwcon"])
+add("Y10", "Y", "NIntegrate[Sin[x] Sqrt[x], {x, 0, Infinity}, WorkingPrecision -> 30]", None, kind="diverge", tags=["slwcon"], wp=30)
+add("Y11", "Y", "NIntegrate[x Cos[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]", None, kind="diverge", tags=["slwcon"], wp=30)
+add("Y12", "Y", "NIntegrate[Sin[x] Sqrt[x], {x, 0, Infinity}, Method -> \"LevinRule\"]", None, kind="diverge", tags=["slwcon"])
+add("Y13", "Y", "NIntegrate[Sqrt[x] Sin[x^2], {x, 0, Infinity}]", lambda: gamma(mpf(3)/4)*sin(3*pi/8)/2)
+add("Y14", "Y", "NIntegrate[Sin[x]/x^(3/10), {x, 0, Infinity}]", lambda: gamma(mpf(7)/10)*sin(7*pi/20))
+add("Y15", "Y", "NIntegrate[Sin[x] Log[x]/x, {x, 0, Infinity}]", lambda: -euler*pi/2)
+add("Y16", "Y", "NIntegrate[Sin[x]/Log[x + 2], {x, 0, Infinity}]", lambda: quadosc(lambda x: sin(x)/log(x + 2), [0, inf], omega=1))
+add("Y17", "Y", "NIntegrate[Cos[x] Exp[x/10], {x, -Infinity, 0}]", lambda: mpf(10)/101)
+add("Y18", "Y", "NIntegrate[Cos[x]/(1 + x^2), {x, -Infinity, Infinity}, WorkingPrecision -> 30]", lambda: pi/e, req=25, wp=30)
+add("Y19", "Y", "NIntegrate[Sin[x]/x, {x, -Infinity, Infinity}, WorkingPrecision -> 30]", lambda: pi, req=25, wp=30)
+add("Y20", "Y", "NIntegrate[Sqrt[x] Sin[x^2], {x, 0, Infinity}, WorkingPrecision -> 30]", lambda: gamma(mpf(3)/4)*sin(3*pi/8)/2, req=25, wp=30)
+add("Y21", "Y", "NIntegrate[BesselJ[0, x] BesselJ[1, x], {x, 0, Infinity}, WorkingPrecision -> 30]", lambda: mpf(1)/2, req=25, wp=30)
+add("Y22", "Y", "NIntegrate[x^(1/3 + I/5), {x, 0, 1/2}, WorkingPrecision -> 40]", lambda: mpf(1)/2**(mpf(4)/3 + j/5)/(mpf(4)/3 + j/5), req=35, wp=40)
+add("Y23", "Y", "NIntegrate[1/Sqrt[x - 1/7], {x, 1/7, 10/37}, WorkingPrecision -> 40]", lambda: 2*sqrt(mpf(33)/259), req=35, wp=40)
+add("Y24", "Y", "NIntegrate[1/Sqrt[1 - x], {x, 1/3, 1}, WorkingPrecision -> 40]", lambda: 2*sqrt(mpf(2)/3), req=35, wp=40)
+# ---------------- M (cont.): the preprocessors ----------------
+add("M23", "M", "NIntegrate[Exp[-x^2], {x, -1, 1}, Method -> {\"SymbolicPreprocessing\", \"EvenOddSubdivision\" -> False, Method -> \"GaussKronrodRule\"}]", lambda: sqrt(pi)*erf(1))
+add("M24", "M", "NIntegrate[UnitStep[x - 1/3] Exp[x], {x, 0, 1}, Method -> {\"SymbolicPreprocessing\", \"SymbolicPiecewiseSubdivision\" -> True}]", lambda: e - exp(mpf(1)/3))
+add("M25", "M", "NIntegrate[Exp[-x^2], {x, -Infinity, Infinity}, Method -> {\"UnitCubeRescaling\", Method -> \"GaussKronrodRule\"}]", lambda: sqrt(pi))
+add("M26", "M", "NIntegrate[1/(1 + x^2), {x, -Infinity, 0}, Method -> \"UnitCubeRescaling\"]", lambda: pi/2)
+add("M27", "M", "NIntegrate[x y, {x, 0, 1}, {y, 0, x}, Method -> \"UnitCubeRescaling\"]", lambda: mpf(1)/8)
+add("M28", "M", "NIntegrate[x y, {x, 0, 1}, {y, 0, x}, Method -> {\"UnitCubeRescaling\", \"FunctionalRangeChange\" -> False}]", lambda: mpf(1)/8)
+add("M29", "M", "NIntegrate[Exp[-x], {x, Infinity, 0}, Method -> \"UnitCubeRescaling\"]", lambda: mpf(-1))
+add("M30", "M", "NIntegrate[Exp[-x^2], {x, 0, Infinity}, Method -> \"UnitCubeRescaling\", WorkingPrecision -> 30]", lambda: sqrt(pi)/2, req=25, wp=30)
+add("M31", "M", "NIntegrate[Exp[-x^2], {x, 0, 1}, Method -> {\"UnitCubeRescaling\", \"Foo\" -> 1}]", None, kind="uneval", tags=["optx"])
+add("M32", "M", "NIntegrate[Exp[-x^2], {x, 0, 1}, Method -> {\"SymbolicPreprocessing\", \"EvenOddSubdivision\" -> 3}]", None, kind="uneval", tags=["badopt"])
+
 ANNOT = {
     # narrow peaks: the right value, or NIntegrate::izero -- never a silent 0.
     "D13": dict(kind="value_or_msg", tags=["izero"]),

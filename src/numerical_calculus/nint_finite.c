@@ -942,7 +942,7 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
          * is final: Gauss-Kronrod and tanh-sinh under-sample the ever-faster
          * oscillation and can settle on a wrong value (Cos[Log[x]/x] on
          * [0, 1]: 0.32397 for 0.32473, with no warning). */
-        if (o->method == NI_AUTO && ctx->map_mode == NI_MAP_AFFINE
+        if (NI_AUTO_OSC(o) && ctx->map_mode == NI_MAP_AFFINE
             && creal(ctx->x_scale) == 1.0 && cimag(ctx->x_scale) == 0.0
             && ctx->x_shift == 0.0 && b > a
             /* an integrand that cannot oscillate (ni_body_nonoscillatory)
@@ -984,16 +984,16 @@ NiAtt ni_core_finite(NiCtx* ctx, double a, double b, const NiOpts* o) {
          * f·{cos|sin|e^{i}} kernel oscillating too fast for Gauss-Kronrod is
          * resolved exactly by collocation (self-gated; returns nothing if the
          * integrand is not of Levin form or the oscillation is too weak). */
-        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && NI_AUTO_OSC(o))
             ni_consider(&best, ni_try_levin_collocation(ctx, a, b, o, reltol));
         /* Oscillatory endpoint singularity: spread the singular endpoint onto a
          * half line by the exponential map and integrate between the zeros. */
-        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && NI_AUTO_OSC(o))
             ni_consider(&best, ni_try_endpoint_sing(ctx, a, b, o, false, -1, -1));
         /* Oscillatory fallback: neither GK (a subdivision per half-period) nor
          * tanh-sinh (assumes endpoint decay) converges on a many-period
          * integrand; integrate between the zeros instead. */
-        if (ni_cascade_more(ctx, &best) && o->method == NI_AUTO)
+        if (ni_cascade_more(ctx, &best) && NI_AUTO_OSC(o))
             ni_consider(&best, ni_try_osc(ctx, a, b, reltol));
     }
     return best;
@@ -1125,7 +1125,7 @@ Expr* ni_run_1d_finite_real(Expr* body, const char* var,
      * [0, b] (ni_parity).  Even: twice the half.  Odd: 0 once the half
      * converges (a divergent odd integrand keeps the full range and its
      * warning). */
-    int par = (so.method == NI_AUTO && a == -b && b > 0.0 && ni_parity_possible(&ctx, b))
+    int par = (NI_AUTO_PAR(&so) && a == -b && b > 0.0 && ni_parity_possible(&ctx, b))
             ? ni_parity(body, var) : 0;
     NiAtt best;
     best.have = false;

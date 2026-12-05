@@ -1510,7 +1510,7 @@ Profiling: `MATHILDA_DISPATCH_STATS=1` (per-head dispatch, distinct exprs, epoch
       (13214), corpus 0.414x -> 0.734x, total compute 1740 s -> 419 s (ref 272 s), wall 1540 s -> 377 s at --jobs 10
 - [x] system-wide strcmp -> SYM_ sweep: 1137 sites / 113 files (v0.6120); corpus geomean 1.07x on a quiet machine
 - [ ] decide: 30 Global-named literals kept as strcmp (FractionBox, SqrtBox, PositiveIntegers, CompositeQ, ...)
-- [ ] P1.2 pattern predicates per stored rule (pat_is_literal / pat_has_optional ~8%)
+- [x] P1.2 (v0.7008) pattern predicates per stored rule (pat_is_literal / pat_has_optional ~8%)
 - [ ] re-profile: what dominates now (sunF, paveReduce, contractLC are the worst micro ratios)
 - [x] P2 round 1 (v0.6121): per-slot dispatch keys (Pair 36 -> 1 try/call; DummyIndexFreeQ 8.1 -> 2.8 s),
       no foreign-call group spans under Flat (Contract-ID23 9.9 -> 0.49 s, ref 0.45; MatchQ[2 x y, y_^n_. x] now False),
@@ -2843,23 +2843,23 @@ work and is not the Insert/Delete fix (the package uses neither head). Not yet b
 
 Full findings and rationale: docs/design/nintegrate_review.md. Battery + perf data: tests/data/nintegrate_review/.
 
-- [ ] P0 Promote the 219-case battery (mpmath refs, required digits, expected message class) to a nightly ctest
-- [ ] P3.1 Per-call overhead: drop mth_cpu_seconds() from ni_osc_scan (nint.c:1948), skip probe for symbolically non-oscillatory integrands, lazy piecewise buffers -- 66 us -> <15 us
-- [ ] P2.1 Options: accept Compiled; implement EvaluationMonitor; unknown option -> ::optx; PrecisionGoal clamp warns; Exclusions -> Automatic|None
-- [ ] P2.2 Messages: ncvb / slwcon / eincr / maxp (all engines) / izero / nlim / itraw; ni_run_pv propagates status
-- [ ] P1.1 Narrow peaks: real MinRecursion (2^m initial panels) + ::izero; recentre infinite-range transforms (D13, F04, F08, I10)
-- [ ] P1.2 Constant-box Boole/UnitStep 2-5D -> Piecewise/dependent-bound rewrite, not QMC (H10, H26, J13, J24, H20)
-- [ ] P1.3 d>=6: Genz-Malik while 2^d fits MaxPoints; randomised QMC with replica error + warning above (H08 -> 9.5)
-- [ ] P1.4 WorkingPrecision on contour/ray/PV/MC in MPFR or ::precw (I41)
-- [ ] P1.5 Precision of the result tagged from the error estimate (I04, I42 overstated at WP30)
-- [ ] P1.6 Sin[Exp[x]] on [0,Inf) hang: eval budget on half-line osc cascade + monotone phase substitution
-- [ ] P3.2 In-C iterated driver for variable bounds (compile integrand + bounds once) -- triangle 26x, tetrahedron 98x vs scipy
-- [ ] P3.3 Infinite multi-D: map to unit box + Genz-Malik, cache DE nodes -- R^3 1/(1+r^2)^2 < 1 s (SIAM100 D8, C6)
-- [ ] P3.4 x^-0.9: 8727 samples / 8 digits vs QAGS 231 / 13.7 -- find the extrapolation restart
-- [ ] P3.5 Smooth 1-D: GK21 (or reference-default 11-pt) without forced bisection
-- [ ] P2.3 Methods: alias DoubleExponentialOscillatory->oscde, ExtrapolatingOscillatory->oscint; ClenshawCurtisRule, LobattoKronrodRule, GaussKronrodRule "Points", LocalAdaptive, real AdaptiveMonteCarlo, MultiPeriodic, DuffyCoordinates, SingularityHandler, MaxErrorIncreases
-- [ ] P4.1 Region integration: {x,..} in Rectangle/Cuboid/Disk/Ball/Triangle/Simplex/Polygon/ImplicitRegion/ParametricRegion/Circle/Sphere/Line/RegionUnion/MeshRegion
-- [ ] P4.2 Preprocessing: Floor/Ceiling/Round/Mod/FractionalPart breakpoints; EvenOddSubdivision; machine piecewise split independent of USE_MPFR
-- [ ] P4.3 Algebraic endpoint/interior singularities to full machine accuracy (B03, B05, B09, C10)
-- [ ] P4.4 MPFR cubature sums (lift 12-digit cap), MPFR Monte Carlo
-- [ ] P5 Split nint.c (6.9k lines) by responsibility; NiContext replaces mutable globals; dedupe walkers / MPFR tail; named caps that warn when they bind
+- [x] P0 (v0.7006: nint_battery_tests, 358 cases, ratchet) Promote the 219-case battery (mpmath refs, required digits, expected message class) to a nightly ctest
+- [x] P3.1 (v0.7006: 77 -> 7.8 us) Per-call overhead: drop mth_cpu_seconds() from ni_osc_scan (nint.c:1948), skip probe for symbolically non-oscillatory integrands, lazy piecewise buffers -- 66 us -> <15 us
+- [x] P2.1 (v0.7010) Options: accept Compiled; implement EvaluationMonitor; unknown option -> ::optx; PrecisionGoal clamp warns; Exclusions -> Automatic|None
+- [x] P2.2 (v0.7010) Messages: ncvb / slwcon / eincr / maxp (all engines) / izero / nlim / itraw; ni_run_pv propagates status
+- [x] P1.1 (v0.7011) Narrow peaks: real MinRecursion (2^m initial panels) + ::izero; recentre infinite-range transforms (D13, F04, F08, I10)
+- [x] P1.2 (v0.7008: exact breakpoints up to 4-D, RQMC above) Constant-box Boole/UnitStep 2-5D -> Piecewise/dependent-bound rewrite, not QMC (H10, H26, J13, J24, H20)
+- [x] P1.3 (v0.7008) d>=6: Genz-Malik while 2^d fits MaxPoints; randomised QMC with replica error + warning above (H08 -> 9.5)
+- [x] P1.4 (v0.7009) WorkingPrecision on contour/ray/PV/MC in MPFR or ::precw (I41)
+- [x] P1.5 (v0.7010/v0.7011) Precision of the result tagged from the error estimate (I04, I42 overstated at WP30)
+- [x] P1.6 (v0.7011) Sin[Exp[x]] on [0,Inf) hang: eval budget on half-line osc cascade + monotone phase substitution
+- [x] P3.2 (v0.7008) In-C iterated driver for variable bounds (compile integrand + bounds once) -- triangle 26x, tetrahedron 98x vs scipy
+- [x] P3.3 (v0.7008) Infinite multi-D: map to unit box + Genz-Malik, cache DE nodes -- R^3 1/(1+r^2)^2 < 1 s (SIAM100 D8, C6)
+- [x] P3.4 (v0.7011) x^-0.9: 8727 samples / 8 digits vs QAGS 231 / 13.7 -- find the extrapolation restart
+- [x] P3.5 (v0.7011: QK21 tried and rejected (silently wrong on Cos[10^4 x^2]); forced-bisection cost cut) Smooth 1-D: GK21 (or reference-default 11-pt) without forced bisection
+- [x] P2.3 (v0.7008/v0.7009; SymbolicPreprocessing/UnitCubeRescaling -> W6) Methods: alias DoubleExponentialOscillatory->oscde, ExtrapolatingOscillatory->oscint; ClenshawCurtisRule, LobattoKronrodRule, GaussKronrodRule "Points", LocalAdaptive, real AdaptiveMonteCarlo, MultiPeriodic, DuffyCoordinates, SingularityHandler, MaxErrorIncreases
+- [x] P4.1 (v0.7007) Region integration: {x,..} in Rectangle/Cuboid/Disk/Ball/Triangle/Simplex/Polygon/ImplicitRegion/ParametricRegion/Circle/Sphere/Line/RegionUnion/MeshRegion
+- [x] P4.2 (v0.7011) Preprocessing: Floor/Ceiling/Round/Mod/FractionalPart breakpoints; EvenOddSubdivision; machine piecewise split independent of USE_MPFR
+- [x] P4.3 (v0.7011) Algebraic endpoint/interior singularities to full machine accuracy (B03, B05, B09, C10)
+- [x] P4.4 (partial v0.7008: separable WP boxes full precision, MC/lattice precw; non-separable MPFR cubature still the slow iterated path) MPFR cubature sums (lift 12-digit cap), MPFR Monte Carlo
+- [x] P5 (v0.7006: 10 files + NiContext; warn-when-cap-binds left to W1-W3) Split nint.c (6.9k lines) by responsibility; NiContext replaces mutable globals; dedupe walkers / MPFR tail; named caps that warn when they bind

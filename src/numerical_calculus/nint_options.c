@@ -158,6 +158,10 @@ static NiMethod ni_method_from_string(const char* s, NiOpts* o) {
     if (!strcmp(s, "MultidimensionalRule")) return NI_MDRULE;
     if (!strcmp(s, "CartesianRule")) return NI_CARTESIAN;
     if (!strcmp(s, "PrincipalValue")) return NI_PV;
+    /* preprocessors: the Automatic method (or an inner Method sub-option)
+     * with steps switched, or on the unit cube (ni_apply_method_subopts) */
+    if (!strcmp(s, "SymbolicPreprocessing")) return NI_AUTO;
+    if (!strcmp(s, "UnitCubeRescaling")) { o->ucr = true; return NI_AUTO; }
     /* MultipanelRule, and any unknown name: not implemented as a distinct
      * rule. */
     return NI_UNIMPL;
@@ -338,6 +342,71 @@ static bool ni_apply_strategy_subopts(Expr* const* subs, size_t n, NiOpts* o,
 static bool ni_apply_method_subopt(Expr* sub, NiOpts* o, const Expr* spec);
 static void ni_warn_method_value(const Expr* rhs);
 
+static bool ni_apply_option_value(const char* name, Expr* rhs, NiOpts* o);
+
+/* True / False of a sub-option, false (NIntegrate::badopt) otherwise. */
+static bool ni_subopt_bool(Expr* v, const char* key, const char* mname, bool* out) {
+    if (v->type == EXPR_SYMBOL && (v->data.symbol.name == SYM_True
+                                   || v->data.symbol.name == SYM_False)) {
+        *out = v->data.symbol.name == SYM_True;
+        return true;
+    }
+    ni_warn("badopt", "the \"%s\" sub-option of the method \"%s\" must be True or False",
+            key, mname);
+    return false;
+}
+
+/* The sub-options of the preprocessors "SymbolicPreprocessing" (which steps
+ * of the automatic symbolic preprocessing run) and "UnitCubeRescaling" (the
+ * ranges mapped onto the unit cube), and their Method -> inner method, which
+ * is parsed as a Method value of its own.  The steps switched off are kept
+ * across the inner method's parse. */
+static bool ni_apply_preprocessor_subopts(Expr* const* subs, size_t n, NiOpts* o,
+                                          const Expr* spec) {
+    const char* mname = o->method_name;
+    bool sympre = !strcmp(mname, "SymbolicPreprocessing");
+    Expr* inner = NULL;
+    for (size_t i = 0; i < n; i++) {
+        Expr *k, *v;
+        if (!ni_subopt_parts(subs[i], &k, &v)) { ni_warn_subopt_unknown(subs[i], mname); return false; }
+        if (k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_Method) { inner = v; continue; }
+        const char* key = k->type == EXPR_STRING ? k->data.string : NULL;
+        bool b;
+        if (key && !strcmp(key, "SymbolicProcessing")) continue;   /* accepted */
+        if (key && sympre && (!strcmp(key, "EvenOddSubdivision")
+                              || !strcmp(key, "SymbolicPiecewiseSubdivision")
+                              || !strcmp(key, "OscillatorySelection"))) {
+            if (!ni_subopt_bool(v, key, mname, &b)) return false;
+            unsigned bit = !strcmp(key, "EvenOddSubdivision") ? NI_PP_NO_EVENODD
+                         : !strcmp(key, "OscillatorySelection") ? NI_PP_NO_OSC
+                         : NI_PP_NO_PIECEWISE;
+            if (b) o->pp_off &= ~bit; else o->pp_off |= bit;
+            continue;
+        }
+        if (key && !sympre && !strcmp(key, "FunctionalRangeChange")) {
+            if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) { o->ucr_frc = true; continue; }
+            if (!ni_subopt_bool(v, key, mname, &b)) return false;
+            o->ucr_frc = b;
+            continue;
+        }
+        ni_warn_optx(k, spec);
+        return false;
+    }
+    if (inner) {
+        bool ucr = o->ucr, frc = o->ucr_frc;
+        unsigned pp = o->pp_off;
+        o->ucr = false;
+        if (!ni_apply_option_value(SYM_Method, inner, o)) return false;
+        if (o->ucr && ucr) {
+            ni_warn("method", "\"UnitCubeRescaling\" cannot be nested in itself");
+            return false;
+        }
+        o->pp_off |= pp;
+        if (ucr) { o->ucr = true; o->ucr_frc = frc; o->ucr_method = inner; }
+    }
+    return true;
+}
+
 /* The sub-options of Method -> {"name", subopts...} (`spec` the whole Method
  * value), for the method already resolved into o->method.  One policy for
  * every method, all leaving the call unevaluated: an entry that is not a
@@ -358,6 +427,9 @@ static bool ni_apply_method_subopts(Expr* const* subs, size_t n, NiOpts* o,
             return false;
         }
     }
+    if (o->method_name && (!strcmp(o->method_name, "SymbolicPreprocessing")
+                           || !strcmp(o->method_name, "UnitCubeRescaling")))
+        return ni_apply_preprocessor_subopts(subs, n, o, spec);
     switch (o->method) {
     case NI_GK:
         if (o->method_name && !strcmp(o->method_name, "GaussKronrodRule"))
@@ -792,6 +864,8 @@ void ni_opts_init(NiOpts* o, NiContext* cx) {
     o->cx = cx;
     o->compiled_off = false;
     o->monitor = NULL;
+    o->pp_off = 0;
+    o->ucr = false; o->ucr_frc = true; o->ucr_method = NULL;
 }
 
 /* The equally-spaced rule a fixed-rule Method names (TrapezoidalRule,

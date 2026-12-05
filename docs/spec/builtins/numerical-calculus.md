@@ -1325,9 +1325,19 @@ Out[3]= 3.67608
   `E^(-0.01 s)`): `NIntegrate[1/x^1.01, {x, 1, Infinity}]` is `100.` (`99.91` with
   `NIntegrate::accgl` before).
 - **The same offset substitution at `WorkingPrecision`** when the singular
-  endpoint is exactly its double (an integer or a dyadic rational):
-  `NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]` is correct
-  to 40 places (32 before, labelled 40).
+  endpoint is exact: its double (an integer or a dyadic rational) or an exact
+  rational limit (`1/7`): `NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1},
+  WorkingPrecision -> 40]` is correct to 40 places (32 before, labelled 40),
+  `1/Sqrt[x - 1/7]` on `[1/7, 10/37]` too (29 before).  The far end of the
+  offset range is carried exactly (the spec node it stands for, or the dyadic
+  split point), not as `c ± len` with `len` a double: the
+  `Hypergeometric2F1` continuation integral on `[10/37, 1]` had a relative
+  error `1.7×10^-17` under a 40-digit label.  A machine `0.` sample (a complex
+  power at its endpoint) no longer lowers the precision a run reports.
+- **The pieces of a real range split at its kinks and singular points**
+  (`1/Sqrt[Abs[x - 0.3]]`, `{x, 0, 0.3, 1}`) sample through the compiled
+  integrand, as the unsplit range does: 1.2 ms became 0.16 ms (0.09 ms with the
+  split point given).
 - **Divergent integrals are reported, never given their finite part**: the
   Gauss-Kronrod extrapolation is rejected when the totals grow one way (at
   least doubling over the last four bisections) and the extrapolated value
@@ -1391,7 +1401,7 @@ Messages (the call stays unevaluated):
 
 | message | when |
 |---|---|
-| `NIntegrate::reg` | an unknown or malformed region (`MeshRegion`, `Tetrahedron[]`, a non-numeric or negative radius), a self-intersecting polygon, an implicit equation, repeated variables, two region specs |
+| `NIntegrate::reg` | an unknown or malformed region (`MeshRegion`, `Tetrahedron[]`, a non-numeric or negative radius), a self-intersecting polygon, an implicit equation, repeated variables, two region specs; a finite-element solution (`NDSolveValue` over a region) integrated over a region whose bounding box is not inside its mesh's (it would extrapolate the interpolant: `sq[x, y]` from `Rectangle[]` over `Disk[]` ran for minutes; inside the mesh, `Disk[{1/2, 1/2}, 1/4]`, it is integrated in 0.7 s) |
 | `NIntegrate::regdim` | the region's space has a different dimension from the number of variables (`{x, y, z} ∈ Disk[]`) |
 | `NIntegrate::regdeg` | a degenerate region (`Rectangle[{0, 0}, {0, 1}]`, collinear triangle vertices, a flat hexahedron) |
 | `NIntegrate::regbd` | an implicit region that `Reduce` cannot decompose, with no bounding box |
@@ -1509,6 +1519,45 @@ A held `D[...]` has no value at a number, so its evaluated form is used.
 | `"Trapezoidal"`, `"TrapezoidalRule"`, `"RiemannRule"`, `"NewtonCotesRule"` | the equally-spaced fixed rules (below) |
 | `"LevinRule"`, `"OscillatorySingularity"`, `"PrincipalValue"` | below |
 | `"MonteCarlo"`, `"QuasiMonteCarlo"`, `"AdaptiveMonteCarlo"`, `"AdaptiveQuasiMonteCarlo"`, `"MultiPeriodic"`, `"DuffyCoordinates"`, `"MultidimensionalRule"`, `"CartesianRule"` | multidimensional (below) |
+| `{"SymbolicPreprocessing", opts}` | the `Automatic` cascade with its symbolic preprocessing steps switched: `"EvenOddSubdivision"` (folding a symmetric range onto its half for an even or odd integrand), `"SymbolicPiecewiseSubdivision"` (splitting at the kinks and jumps of piecewise and lattice heads and at interior singular points), `"OscillatorySelection"` (the oscillatory rules: phase substitution, Ooura–Mori, contour rotation and shift, Levin collocation, the lobe sums), each `True` (default) or `False`; `Method -> m` runs `m` instead of `Automatic` (the steps belong to `Automatic`, so a named `m` runs as given); `"SymbolicProcessing"` accepted |
+| `{"UnitCubeRescaling", opts}` | every range mapped onto `[0, 1]` (`[a, b]`: `a + (b - a) t`; `[a, ∞)`: `a + t/(1 - t)`; `(-∞, b]`: `b - (1 - t)/t`; `(-∞, ∞)`: `(2t - 1)/(t (1 - t))`, with the Jacobian, the orientation kept), then `Method -> m` (default `Automatic`) on the cube; `"FunctionalRangeChange" -> True` (default) also rescales a bound that depends on an outer variable, `False` keeps it as written (in the rescaled outer variables); a region specification is integrated as given; nesting it in itself is `NIntegrate::method` |
+
+A preprocessor's unknown sub-option is `NIntegrate::optx`, a value that is not
+`True`/`False` `NIntegrate::badopt`, and the call stays unevaluated.
+
+**Divergent oscillatory integrals.** Every oscillatory rule of an infinite
+range -- the lobe sums under Wynn's epsilon, the Ooura–Mori rule, the contour
+rotation, the phase substitution -- returns a regularised (Abel) value when the
+integral diverges: `Sqrt[x] Sin[x]` on `[0, ∞)` came back `0.6267`
+(`Γ(3/2) sin(3π/4)`) and `Sin[x]` `1.`, silently.  A one-dimensional
+oscillatory integrand on an infinite range is therefore screened first: a pair
+of adjacent half-period integrals is measured at `a + c 4^j` (`j = 1..8`, `c`
+the half-period at `a`, each located with its local half-period so a chirp such
+as `Sin[x^2]` is followed), and the log-log slope of their magnitude over the
+last four is fitted.  An improper integral converges only if these tend to 0;
+when the slope is above `-0.01` (`x^p Sin[x]` for `p ≥ 0`, `Log[x] Sin[x]`,
+`E^(x/10) Cos[x]`, `x Cos[x^2]`, `x^2 Sin[x^2]`, `Sqrt[x] BesselJ[0, x]`) the
+rules still run, at machine precision whatever the `WorkingPrecision`, with
+their messages muted, and the estimate is returned with `NIntegrate::slwcon`
+saying the integral appears to be divergent (a value that is not a finite
+number leaves the call unevaluated with the same message).  Conditionally
+convergent integrals keep their accuracy: `Sin[x]/x`, `Sin[x]/Sqrt[x]`,
+`Sin[x^2]`, `Sqrt[x] Sin[x^2]`, `Sin[x]/Log[x + 2]`, `BesselJ[0, x] BesselJ[1, x]`,
+`Sin[x] Log[x]/x` to 15 digits, and to 30 at `WorkingPrecision -> 30`.  The
+screen costs about 0.1 ms.
+
+**Gaussian Fourier integrals on the line.** `P(x) E^q(x) Cos|Sin[w x + φ]`
+with `P` a real polynomial and `q` a real quadratic of negative leading
+coefficient `a` is the real (imaginary) part of the integral of an entire
+function that decays in the whole strip, so its line is moved to the saddle,
+`Im x = -w/(2a)`, where the phase is constant: `Cos[x] E^(-x^2/100)` on ℝ,
+`Sqrt[100 π] e^-25 = 2.5×10^-10` from an integrand of size 1, was a silent
+`1.7×10^-10`; it is now correct to 15 digits (30 at `WorkingPrecision -> 30`).
+
+**Oscillatory integrands on the line at `WorkingPrecision`** are integrated as
+two half lines (the half-line oscillatory rules apply to each): `Cos[x]/(1 + x^2)`
+and `Sin[x]/x` at `WorkingPrecision -> 30` took 12-17 s and missed the goal;
+they take under 0.1 s to 30 digits.
 
 Where `"DoubleExponentialOscillatory"` or `"ExtrapolatingOscillatory"` does not
 apply (a finite range, no `Sin`/`Cos` kernel of a linear phase, an oscillating
@@ -1883,7 +1932,7 @@ gives `NIntegrate::precw` and the run aims for what the precision can deliver.
 | `ncvb` | Gauss-Kronrod reached its subdivision budget (`MaxRecursion`, or the Automatic cap): `... after n recursive bisections in x near {x} = {p}`, with the estimate and its error | best estimate |
 | `maxp` | the `MaxPoints` budget ran out (Gauss-Kronrod, fixed rules, cubature, Monte Carlo) | best estimate |
 | `eincr` | the subdivision budget ran out with the global error rising at more than half of the bisections (a divergent `1/x` on `[0, 1]` rises at every one), or `"GlobalAdaptive"`'s error estimate grew more than its `"MaxErrorIncreases"` times | best estimate |
-| `slwcon` | a one-dimensional rule stopped short without reaching any budget (a singularity, an oscillation), or the 30 s evaluation budget of the machine half-line cascade ran out | best estimate |
+| `slwcon` | a one-dimensional rule stopped short without reaching any budget (a singularity, an oscillation), or the 30 s evaluation budget of the machine half-line cascade ran out; or the half-period integrals of an oscillatory integrand on an infinite range do not decrease (the integral appears to be divergent; the estimate is not a value of the integral) | best estimate (unevaluated when it is not a finite number) |
 | `izero` | every sample of the rules was exactly 0 (after the finite-range re-partition to 2^12 panels, or the infinite-range log probe, found nothing); not for an integrand free of the variable or under an explicit finite `AccuracyGoal` | `0.` |
 | `accgl` | any other shortfall (a multidimensional rule, an MPFR result beyond the double range), stating the error and the tolerance | best estimate |
 | `precw` | `PrecisionGoal` beyond the working precision; integrand values carrying fewer digits than `WorkingPrecision`; an endpoint or cancellation the working precision could not resolve | the result, at the precision it has |

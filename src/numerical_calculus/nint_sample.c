@@ -82,6 +82,7 @@ void ni_context_init(NiContext* cx) {
     cx->fail_near = NAN;
     cx->fail_var = NULL;
     cx->budget_spent = false;
+    cx->osc_divergent = false;
 }
 
 /* True when the numericalised sample `e` is a number outside the double range
@@ -361,6 +362,11 @@ static Expr* ni_eval_at(NiCtx* c, Expr* value) {
         const Expr* parts[2] = { raw, NULL };
         if (is_complex(raw, &nre, &nim)) { parts[0] = nre; parts[1] = nim; }
         for (int i = 0; i < 2 && parts[i]; i++) {
+            /* a machine 0. (a power of a complex exponent at the endpoint,
+             * an underflow) is 0 at every precision: it says nothing of the
+             * precision the integrand delivers (x^(1/3 + I/5) on [0, 1/2] at
+             * WorkingPrecision -> 40 was cut to 16 places by one 0.) */
+            if (parts[i]->type == EXPR_REAL && parts[i]->data.real == 0.0) continue;
             long pb = parts[i]->type == EXPR_REAL ? 53
                     : parts[i]->type == EXPR_MPFR ? (long)mpfr_get_prec(parts[i]->data.mpfr) : 0;
             if (pb && (!nb || pb < nb)) nb = pb;

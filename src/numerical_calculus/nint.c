@@ -167,11 +167,100 @@ static Expr* ni_integrate(Expr* res, size_t argc, size_t pos_end, const NiOpts* 
     return out;
 }
 
+static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
+                                   NiOpts* op, Expr* eff_body);
+
+/* The divergence screen of a one-dimensional oscillatory integrand on an
+ * infinite real range (osc_tail_divergent_machine): every end at infinity
+ * is screened.  True, with the magnitude of the last measured half-period
+ * integral, when one of them does not decay. */
+static bool ni_axis_osc_divergent(Expr* body, const char* var, Expr* lo_e,
+                                  Expr* hi_e, const NiOpts* o, double* lobe) {
+    *lobe = NAN;
+    if (!nc_has_phase(body, var)) return false;
+    Expr* amin = ni_num_endpoint(lo_e);
+    Expr* amax = ni_num_endpoint(hi_e);
+    NiBound lo, hi;
+    ni_classify(amin, &lo);
+    ni_classify(amax, &hi);
+    expr_free(amin);
+    expr_free(amax);
+    /* the ends at +oo and -oo, ordered or reversed */
+    bool pinf = lo.kind == NI_B_PINF || hi.kind == NI_B_PINF;
+    bool ninf = lo.kind == NI_B_NINF || hi.kind == NI_B_NINF;
+    bool lfin = lo.kind == NI_B_FIN, hfin = hi.kind == NI_B_FIN;
+    if (!pinf && !ninf) return false;
+    if (!(pinf && ninf) && !lfin && !hfin) return false;   /* a half line needs a finite end */
+    double c = lfin ? creal(lo.z) : hfin ? creal(hi.z) : 0.0;
+    if (pinf && ni_osc_divergent(body, var, (pinf && ninf) ? 0.0 : c, false, o, lobe))
+        return true;
+    if (ninf && ni_osc_divergent(body, var, (pinf && ninf) ? 0.0 : -c, true, o, lobe))
+        return true;
+    return false;
+}
+
 /* The one-dimensional (or outer-axis) part of ni_integrate: the first spec's
  * range, integrating `eff_body` (the integrand, or the inner NIntegrate of an
- * iterated integral). */
+ * iterated integral).
+ *
+ * An oscillatory integrand on an infinite range is screened for divergence
+ * first.  The oscillatory rules (the lobe sums under Wynn's epsilon, the
+ * Ooura-Mori rule, the contour rotation, the phase substitution) all return
+ * the regularised value of an integral whose half-period integrals do not
+ * decay -- x^p Sin[x] (p >= 0), e^(x/10) Cos[x], x Cos[x^2] -- with no sign
+ * that it diverges: Sqrt[x] Sin[x] on [0, oo) was a silent 0.6267, Sin[x]
+ * a silent 1.  The rules still run (their messages muted), and their value
+ * is returned with NIntegrate::slwcon stating that the integral appears to
+ * diverge; a value that is not a finite number leaves the call unevaluated
+ * with the same message. */
 static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
                                NiOpts* op, Expr* eff_body) {
+    Expr* spec0 = res->data.function.args[1];
+    double lobe = NAN;
+    if (pos_end == 2 && spec0->data.function.arg_count == 3 && !op->monitor
+        && ni_axis_osc_divergent(eff_body, spec0->data.function.args[0]->data.symbol.name,
+                                 spec0->data.function.args[1],
+                                 spec0->data.function.args[2], op, &lobe)) {
+        op->cx->osc_divergent = true;
+        /* the estimate is not a value of the integral: at machine precision
+         * whatever the WorkingPrecision (the arbitrary-precision rules ground
+         * 10-60 s through the lobes of a divergent integrand, for nothing) */
+        NiOpts mo = *op;
+        if (mo.prec_mpfr) {
+            mo.prec_mpfr = false;
+            mo.bits = mo.target_bits = 0;
+            mo.prec_goal = -1.0;
+            mo.pre_body = NULL;
+            mo.exact_body = NULL;
+        }
+        unsigned long fired = mth_msg_fired_count();
+        mth_msg_suppress_push();
+        Expr* out = ni_integrate_axis_run(res, argc, pos_end, &mo, eff_body);
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired);
+        double _Complex v;
+        bool num = out && ni_to_complex(out, &v) && isfinite(creal(v)) && isfinite(cimag(v));
+        if (!num) { expr_free(out); out = NULL; }
+        if (num)
+            ni_warn("slwcon", "Numerical integration converging too slowly; the "
+                    "integrals over successive half-periods of the oscillatory "
+                    "integrand do not decrease toward infinity (the last measured "
+                    "has magnitude %.3g), so the integral appears to be divergent. "
+                    "NIntegrate obtained an integral estimate of magnitude %.6g, "
+                    "which is not a value of the integral.", lobe, cabs(v));
+        else
+            ni_warn("slwcon", "Numerical integration converging too slowly; the "
+                    "integrals over successive half-periods of the oscillatory "
+                    "integrand do not decrease toward infinity (the last measured "
+                    "has magnitude %.3g), so the integral appears to be divergent.",
+                    lobe);
+        return out;
+    }
+    return ni_integrate_axis_run(res, argc, pos_end, op, eff_body);
+}
+
+static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
+                                   NiOpts* op, Expr* eff_body) {
     NiOpts o = *op;
     size_t nspecs = pos_end - 1;
     Expr* spec0 = res->data.function.args[1];
@@ -199,7 +288,8 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
         /* a power-law phase: integrate in the phase variable (not under an
          * EvaluationMonitor, which would then see the phase variable bound
          * instead of the user's) */
-        if (o.method == NI_AUTO && nspecs == 1 && !o.exclusions && !o.monitor) {
+        if (NI_AUTO_OSC(&o) && nspecs == 1 && !o.exclusions && !o.monitor
+            && !o.cx->osc_divergent) {
             Expr* ps = ni_try_phase_substitution(eff_body, var, spec0->data.function.args[1],
                                                  spec0->data.function.args[2],
                                                  &res->data.function.args[pos_end],
@@ -212,7 +302,7 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
         }
 #ifdef USE_MPFR
         /* interior points of non-analyticity, split exactly at WorkingPrecision */
-        if (real_finite && o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
+        if (real_finite && o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1
             && !o.exclusions && a != b) {
             Expr* roots[NI_SING_MAX];
             double vals[NI_SING_MAX];
@@ -248,7 +338,7 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
          * FractionalPart, Mod, Quotient), split exactly at machine precision
          * too: the adaptive rule would only bisect towards each one
          * (ni_machine_breakpoints, nint_preproc.c; every build). */
-        if (real_finite && !o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
+        if (real_finite && !o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1
             && !o.exclusions && a != b) {
             double lo = a < b ? a : b, hi = a < b ? b : a;
             int nr;
@@ -269,7 +359,7 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
             }
         }
         /* kinks of a piecewise-linear interpolant, split exactly */
-        if (real_finite && !o.prec_mpfr && o.method == NI_AUTO && nspecs == 1
+        if (real_finite && !o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1
             && !o.exclusions && a != b) {
             int nk;
             double* kinks = ni_piecewise_breakpoints(eff_body, var, a < b ? a : b,
@@ -307,7 +397,7 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
              * Exclusions a region integrand is given are only the roots Solve
              * finds, none for UnitStep[Sin[x]]). */
             int nm = 0;
-            double* mb = (!o.prec_mpfr && o.method == NI_AUTO && nspecs == 1)
+            double* mb = (!o.prec_mpfr && NI_AUTO_PW(&o) && nspecs == 1)
                        ? ni_machine_breakpoints(eff_body, var, a < b ? a : b,
                                                 a < b ? b : a, &nm) : NULL;
             double* all = malloc(sizeof(double) * (size_t)(npts + nm));
@@ -492,6 +582,151 @@ Expr* builtin_nintegrate(Expr* res) {
     return r;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Method -> "UnitCubeRescaling"                                      *
+ * ------------------------------------------------------------------ */
+
+static Expr* ni_f2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+static Expr* ni_f3(const char* h, Expr* a, Expr* b, Expr* c) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b, c }, 3);
+}
+static Expr* ni_int(int64_t v) { return expr_new_integer(v); }
+static Expr* ni_neg(Expr* e) { return ni_f2(SYM_Times, ni_int(-1), e); }
+static Expr* ni_inv(Expr* e) { return ni_f2(SYM_Power, e, ni_int(-1)); }
+
+/* Every range of res = NIntegrate[f, {x1, a1, b1}, ..., opts] mapped onto
+ * [0, 1], and the inner Method (o->ucr_method; Automatic when NULL) run on
+ * the result:
+ *   [a, b]      x = a + (b - a) t                  dx = (b - a) dt
+ *   [a, oo)     x = a + t/(1 - t)                  dx = dt/(1 - t)^2
+ *   (-oo, b]    x = b - (1 - t)/t                  dx = dt/t^2
+ *   (-oo, oo)   x = (2t - 1)/(t (1 - t))           dx = (2t^2 - 2t + 1)/(t^2 (1 - t)^2) dt
+ * (an orientation from +oo or toward -oo negates the Jacobian).  A bound
+ * that depends on an outer variable is rescaled with it under
+ * "FunctionalRangeChange" -> True (the default) and kept as it is (in the
+ * rescaled outer variables) otherwise.  A region or contour specification
+ * is integrated as given.  NULL when the inner integral stays unevaluated. */
+static Expr* ni_unit_cube_rescale(Expr* res, size_t argc, size_t pos_end, const NiOpts* o) {
+    size_t nspecs = pos_end - 1;
+    Expr* rules[NI_MAX_VARS];
+    Expr* vars[NI_MAX_VARS];
+    Expr* nspec[NI_MAX_VARS];
+    size_t nr = 0;
+    if (nspecs > NI_MAX_VARS) return NULL;
+    Expr* jac = ni_int(1);
+    bool ok = true;
+    for (size_t i = 0; i < nspecs; i++) vars[i] = res->data.function.args[1 + i]->data.function.args[0];
+    void* frame = mth_block_enter(vars, nspecs);
+    size_t i;
+    for (i = 0; i < nspecs && ok; i++) {
+        Expr* sp = res->data.function.args[1 + i];
+        Expr* x = sp->data.function.args[0];
+        if (sp->data.function.arg_count != 3) {          /* a contour: as given */
+            nspec[i] = expr_copy(sp);
+            continue;
+        }
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, 0);
+        for (size_t k = 0; k < nr; k++) {
+            Expr* c = expr_copy(rules[k]);
+            Expr* nl = expr_new_function(expr_new_symbol(SYM_Append), (Expr*[]){ rl, c }, 2);
+            rl = nl;
+        }
+        rl = eval_and_free(rl);
+        Expr* lo = eval_and_free(ni_f2(SYM_ReplaceAll, expr_copy(sp->data.function.args[1]), expr_copy(rl)));
+        Expr* hi = eval_and_free(ni_f2(SYM_ReplaceAll, expr_copy(sp->data.function.args[2]), expr_copy(rl)));
+        expr_free(rl);
+        if (!lo || !hi) { expr_free(lo); expr_free(hi); ok = false; break; }
+        NiBound bl, bh;
+        Expr* nlo = ni_num_endpoint(lo);
+        Expr* nhi = ni_num_endpoint(hi);
+        ni_classify(nlo, &bl);
+        ni_classify(nhi, &bh);
+        expr_free(nlo); expr_free(nhi);
+        bool lfin = bl.kind == NI_B_FIN, hfin = bh.kind == NI_B_FIN;
+        bool lsym = bl.kind == NI_B_BAD, hsym = bh.kind == NI_B_BAD;
+        Expr *map = NULL, *J = NULL;
+        Expr* t = x;
+        #define T() expr_copy(t)
+        #define ONE_MINUS_T() ni_f2(SYM_Plus, ni_int(1), ni_neg(T()))
+        if ((lfin || lsym) && (hfin || hsym) && (!(lsym || hsym) || o->ucr_frc)) {
+            Expr* span = ni_f2(SYM_Plus, expr_copy(hi), ni_neg(expr_copy(lo)));
+            map = ni_f2(SYM_Plus, expr_copy(lo), ni_f2(SYM_Times, expr_copy(span), T()));
+            J = span;
+        } else if (lfin && bh.kind == NI_B_PINF) {
+            map = ni_f2(SYM_Plus, expr_copy(lo), ni_f2(SYM_Times, T(), ni_inv(ONE_MINUS_T())));
+            J = ni_f2(SYM_Power, ONE_MINUS_T(), ni_int(-2));
+        } else if (lfin && bh.kind == NI_B_NINF) {
+            map = ni_f2(SYM_Plus, expr_copy(lo), ni_neg(ni_f2(SYM_Times, T(), ni_inv(ONE_MINUS_T()))));
+            J = ni_neg(ni_f2(SYM_Power, ONE_MINUS_T(), ni_int(-2)));
+        } else if (bl.kind == NI_B_NINF && hfin) {
+            map = ni_f2(SYM_Plus, expr_copy(hi), ni_neg(ni_f2(SYM_Times, ONE_MINUS_T(), ni_inv(T()))));
+            J = ni_f2(SYM_Power, T(), ni_int(-2));
+        } else if (bl.kind == NI_B_PINF && hfin) {
+            map = ni_f2(SYM_Plus, expr_copy(hi), ni_f2(SYM_Times, ONE_MINUS_T(), ni_inv(T())));
+            J = ni_neg(ni_f2(SYM_Power, T(), ni_int(-2)));
+        } else if ((bl.kind == NI_B_NINF && bh.kind == NI_B_PINF)
+                   || (bl.kind == NI_B_PINF && bh.kind == NI_B_NINF)) {
+            Expr* den = ni_f2(SYM_Times, T(), ONE_MINUS_T());
+            map = ni_f2(SYM_Times, ni_f2(SYM_Plus, ni_f2(SYM_Times, ni_int(2), T()), ni_int(-1)),
+                        ni_inv(expr_copy(den)));
+            J = ni_f2(SYM_Times,
+                      ni_f3(SYM_Plus, ni_f2(SYM_Times, ni_int(2), ni_f2(SYM_Power, T(), ni_int(2))),
+                            ni_f2(SYM_Times, ni_int(-2), T()), ni_int(1)),
+                      ni_f2(SYM_Power, den, ni_int(-2)));
+            if (bl.kind == NI_B_PINF) J = ni_neg(J);
+        }
+        #undef T
+        #undef ONE_MINUS_T
+        if (map) {
+            rules[nr++] = eval_and_free(ni_f2(SYM_Rule, expr_copy(x), map));
+            jac = ni_f2(SYM_Times, jac, J);
+            nspec[i] = ni_f3(SYM_List, expr_copy(x), ni_int(0), ni_int(1));
+        } else {
+            nspec[i] = ni_f3(SYM_List, expr_copy(x), expr_copy(lo), expr_copy(hi));
+        }
+        expr_free(lo); expr_free(hi);
+    }
+    Expr* out = NULL;
+    if (ok) {
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+        nr = 0;                                          /* consumed */
+        Expr* body = ni_f2(SYM_Times,
+                           ni_f2(SYM_ReplaceAll, expr_copy(res->data.function.args[0]), rl),
+                           jac);
+        jac = NULL;
+        body = eval_and_free(body);
+        size_t nargs = 1 + nspecs + (argc - pos_end) + 1, w = 0;
+        Expr** args = malloc(nargs * sizeof(Expr*));
+        args[w++] = body;
+        for (size_t k = 0; k < nspecs; k++) { args[w++] = nspec[k]; nspec[k] = NULL; }
+        for (size_t k = pos_end; k < argc; k++) {
+            Expr* op = res->data.function.args[k];
+            if (op->data.function.args[0]->type == EXPR_SYMBOL
+                && op->data.function.args[0]->data.symbol.name == SYM_Method) continue;
+            args[w++] = expr_copy(op);
+        }
+        if (o->ucr_method)
+            args[w++] = ni_f2(SYM_Rule, expr_new_symbol(SYM_Method), expr_copy(o->ucr_method));
+        Expr* call = expr_new_function(expr_new_symbol(SYM_NIntegrate), args, w);
+        free(args);
+        mth_block_leave(frame);
+        frame = NULL;
+        out = body ? eval_and_free(call) : (expr_free(call), (Expr*)NULL);
+        if (out && out->type == EXPR_FUNCTION && out->data.function.head->type == EXPR_SYMBOL
+            && out->data.function.head->data.symbol.name == SYM_NIntegrate) {
+            expr_free(out);
+            out = NULL;
+        }
+    }
+    if (frame) mth_block_leave(frame);
+    for (size_t k = 0; k < nr; k++) expr_free(rules[k]);
+    for (size_t k = 0; k < i && !ok; k++) expr_free(nspec[k]);
+    expr_free(jac);
+    return out;
+}
+
 static Expr* nintegrate_core(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -557,6 +792,30 @@ static Expr* nintegrate_core(Expr* res) {
             if (r) { expr_free(eb); return r; }
         }
         if (region_spec) {
+            /* A finite-element solution over a region its mesh does not
+             * cover: the region lowering would extrapolate the interpolant
+             * (and grind through its kinks for minutes); unevaluated, as
+             * before the region paths existed, with a message. */
+            for (size_t i = 1; eb && i < pos_end; i++) {
+                Expr* sp = res->data.function.args[i];
+                double mlo[2], mhi[2], rlo[NI_MAX_VARS], rhi[NI_MAX_VARS];
+                if (!ni_is_region_spec(sp) || !fem_mesh_bbox(eb, mlo, mhi)) continue;
+                Expr* rv = eval_and_free(expr_copy(sp->data.function.args[1]));
+                bool inside = rv && ni_region_bbox(rv, 2, rlo, rhi);
+                expr_free(rv);
+                for (int k = 0; k < 2 && inside; k++) {
+                    double tol = 1e-9 * (1.0 + mhi[k] - mlo[k]);
+                    if (rlo[k] < mlo[k] - tol || rhi[k] > mhi[k] + tol) inside = false;
+                }
+                if (!inside) {
+                    ni_warn("reg", "The region of integration is not contained in the "
+                            "domain of the finite-element interpolating function in the "
+                            "integrand; integrate over the mesh region or a region "
+                            "inside it.");
+                    expr_free(eb);
+                    return NULL;
+                }
+            }
             Expr* r = eb ? ni_region_integrate(eb, res, pos_end) : NULL;
             expr_free(eb);
             return r;
@@ -618,6 +877,15 @@ static Expr* nintegrate_core(Expr* res) {
         return NULL;
     }
 
+    /* the ranges on the unit cube, then the inner method */
+    if (o.ucr) {
+        bool any_region = false;
+        for (size_t i = 1; i < pos_end; i++)
+            if (!ni_is_spec(res->data.function.args[i])) any_region = true;
+        if (!any_region) return ni_unit_cube_rescale(res, argc, pos_end, &o);
+        o.ucr = false;   /* a region: integrated as given, by the inner method */
+    }
+
     /* The monitor of this call, or an empty frame shadowing an enclosing
      * call's (see ni_monitor_push). */
     int mon = (o.monitor || ni_monitor_active()) ? ni_monitor_push(o.monitor) : -1;
@@ -626,7 +894,7 @@ static Expr* nintegrate_core(Expr* res) {
      * by an MPFR pass at machine-equivalent precision (see NiContext.beyond). */
     Expr* out = ni_integrate(res, argc, pos_end, &o);
 #ifdef USE_MPFR
-    if (!o.prec_mpfr && cx.beyond) {
+    if (!o.prec_mpfr && cx.beyond && !cx.osc_divergent) {
         NiOpts m = o;
         m.prec_mpfr = true;
         m.target_bits = numeric_digits_to_bits(NUMERIC_MACHINE_PRECISION_DIGITS);
@@ -671,7 +939,10 @@ void nintegrate_init(void) {
         "\"OscillatorySingularity\", \"MonteCarlo\", \"QuasiMonteCarlo\", "
         "\"AdaptiveMonteCarlo\", \"AdaptiveQuasiMonteCarlo\", \"MultiPeriodic\", "
         "\"DuffyCoordinates\", \"MultidimensionalRule\", \"CartesianRule\", "
-        "\"PrincipalValue\", ...), "
+        "\"PrincipalValue\", {\"SymbolicPreprocessing\", \"EvenOddSubdivision\" | "
+        "\"SymbolicPiecewiseSubdivision\" | \"OscillatorySelection\" -> True|False, "
+        "Method -> m}, {\"UnitCubeRescaling\", \"FunctionalRangeChange\" -> True|False, "
+        "Method -> m}, ...), "
         "WorkingPrecision (also on complex contours, rays and principal values), "
         "PrecisionGoal, AccuracyGoal, MaxRecursion, MinRecursion (start from 2^m panels), MaxPoints, "
         "Exclusions (None | Automatic | points), Compiled (False: interpreter "
@@ -679,7 +950,9 @@ void nintegrate_init(void) {
         "variables bound). An unknown option or sub-option gives NIntegrate::optx, "
         "a bad value badopt, a malformed Method method, a non-numeric limit nlim, "
         "and the call stays unevaluated; a run that misses its goal says why "
-        "(ncvb, maxp, eincr, slwcon, accgl). Fixed rules take Method sub-options "
+        "(ncvb, maxp, eincr, slwcon, accgl); an oscillatory integral on an infinite "
+        "range whose half-period integrals do not decrease is reported divergent "
+        "(slwcon). Fixed rules take Method sub-options "
         "\"Type\" (\"Left\"/\"Right\"/\"Midpoint\"), \"RombergQuadrature\" and \"Points\"; "
         "the Gauss-Kronrod, Lobatto-Kronrod and Clenshaw-Curtis rules \"Points\"; "
         "the strategies Method -> rule, \"SingularityHandler\" (Automatic, None, "
