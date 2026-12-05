@@ -68,3 +68,4 @@ W06   WP-DROPPED         # NIntegrate[Exp[I z], {z, 0, I Infinity}, WorkingPreci
 W07   WP-DROPPED         # NIntegrate[Exp[z], {z, 0, 1 + I}, WorkingPrecision -> 30]
 W12   PREC-OVERSTATED    # NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, WorkingPrecision -> 30]
 W13   INACCURATE         # NIntegrate[Floor[3 x] Exp[x], {x, 0, 1}, WorkingPrecision -> 30]
+Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

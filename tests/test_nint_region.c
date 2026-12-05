@@ -427,7 +427,14 @@ static void test_rejections(void) {
     expect_message("NIntegrate[1, {x, y} \\[Element] Triangle[{{0, 0}, {1, 1}, {2, 2}}]]", "regdeg");
     expect_message("NIntegrate[1, {x, y, z} \\[Element] Hexahedron[{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, "
                    "{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}]]", "regdeg");
-    expect_message("NIntegrate[1, {x, y} \\[Element] ImplicitRegion[x > y, {x, y}]]", "regi");
+    /* A divergent unbounded region is integrated and warned as divergent
+     * (the multidimensional infinite-range rule emits ncvb). */
+    {
+        char* s = eval_str("Check[NIntegrate[1, {x, y} \\[Element] ImplicitRegion[x > y, {x, y}]]; ok, "
+                           "failed, NIntegrate::ncvb]");
+        ASSERT_MSG(strcmp(s, "failed") == 0, "divergent ImplicitRegion[x > y]: want NIntegrate::ncvb, got %s", s);
+        free(s);
+    }
     expect_message("NIntegrate[1, {x, y} \\[Element] ImplicitRegion[Sin[x y] > 0, {x, y}]]", "regbd");
     /* Quiet silences them; the call stays unevaluated */
     ASSERT_EQ_STR("Quiet[NIntegrate[1, {x, y} \\[Element] Foo[1]]]",
