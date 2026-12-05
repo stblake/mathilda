@@ -422,6 +422,71 @@ static void test_output_canonical(void) {
     check_true("Module[{g, r}, zz = 3; g = GroebnerBasis[{x^2 - zz y, y - 1}, {x, y}]; Clear[zz]; g === {-1 + y, -3 + x^2}]");
 }
 
+/* FullForm string match. */
+static void check_ff(const char* input, const char* expected) {
+    Expr* e = parse_expression(input);
+    Expr* r = evaluate(e);
+    char* got = expr_to_string_fullform(r);
+    if (strcmp(got, expected) != 0) {
+        fprintf(stdout, "FAIL: %s\n  expected: %s\n  got:      %s\n", input, expected, got);
+        ASSERT_STR_EQ(got, expected);
+    }
+    free(got);
+    expr_free(e);
+    expr_free(r);
+}
+
+/* G3.5 pinned the output's exact FullForm: the term order comes from one
+ * packed key per exponent row (or the row comparison when the rows do not
+ * pack into 64 bits), with no sort through expr_compare after it; machine
+ * coefficients skip GMP; an expanded input skips Expand; one stamp is shared
+ * by the terms.  Each expected string is the output of the build before. */
+static void test_output_fullform_pinned(void) {
+    /* GF(p): coefficients in [0, p), a constant term, products of powers */
+    check_ff("GroebnerBasis[{x1^40 - x2, x2^40 - x3, x3^3 - x1 - x2}, {x1, x2, x3}, "
+             "MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003]",
+             "List[Plus[Times[32002, x1], Times[32002, x2], Power[x3, 3]], Plus[Power[x2, 40], "
+             "Times[32002, x3]], Plus[Power[x1, 40], Times[32002, x2]]]");
+    /* 9 variables, an exponent of 300: 81 bits, the unpacked comparison */
+    check_ff("GroebnerBasis[{x1^300 - x2 x9 + 2, x3^2 - x4 x1, x5 x6 - x7, x8 - 3}, "
+             "{x1, x2, x3, x4, x5, x6, x7, x8, x9}, MonomialOrder -> DegreeReverseLexicographic, Modulus -> 7]",
+             "List[Plus[4, x8], Plus[Times[x5, x6], Times[6, x7]], Plus[Power[x3, 2], Times[6, x1, x4]], "
+             "Plus[2, Power[x1, 300], Times[6, x2, x9]]]");
+    /* a 64-bit prime: coefficients beyond int64 are BigInts */
+    check_ff("GroebnerBasis[{a b - 3, A^3 - b + 7}, {b, a, A}, "
+             "MonomialOrder -> DegreeReverseLexicographic, Modulus -> 18446744073709551557]",
+             "List[Plus[18446744073709551554, Times[a, b]], Plus[7, Power[A, 3], Times[18446744073709551556, b]]]");
+    /* Q: negative, rational and big coefficients */
+    check_ff("GroebnerBasis[{x^2/3 - 2 y/5 + 1/11, x y - 9/2}, {x, y}]",
+             "List[Plus[-1485, Times[-20, Power[y, 2]], Times[88, Power[y, 3]]], "
+             "Plus[Times[165, x], Times[10, y], Times[-44, Power[y, 2]]]]");
+    check_ff("GroebnerBasis[{x^3 - 123456789012345678901 y + 2, y^2 - x - 98765432109876543210}, {x, y}, "
+             "MonomialOrder -> DegreeReverseLexicographic]",
+             "List[Plus[-98765432109876543210, Times[-1, x], Power[y, 2]], "
+             "Plus[2, Power[x, 3], Times[-123456789012345678901, y]]]");
+    /* inputs that are not expanded polynomials still go through Expand */
+    check_ff("GroebnerBasis[{(x - 1) (y + 2) == 3, x^2 == y}, {x, y}]",
+             "List[Plus[-25, Times[-6, y], Times[3, Power[y, 2]], Power[y, 3]], "
+             "Plus[5, Times[3, x], Times[-1, y], Times[-1, Power[y, 2]]]]");
+    /* parameters: coefficients that are products with the parameters */
+    check_ff("GroebnerBasis[{x y - a, x^2 - b y}, {x, y}, ParameterVariables -> {a, b}]",
+             "List[Plus[Times[-1, Power[a, 2]], Times[b, Power[y, 3]]], Plus[Times[a, x], Times[-1, b, Power[y, 2]]], "
+             "Plus[Times[-1, a], Times[x, y]], Plus[Power[x, 2], Times[-1, b, y]]]");
+    /* the shared stamp still depends on the variables: binding one after the
+     * call re-evaluates the stored basis, clearing it restores the basis */
+    check_ff("g35 = GroebnerBasis[{x^2 - y z, x y - 1, z^3 - x}, {x, y, z}, "
+             "MonomialOrder -> DegreeReverseLexicographic, Modulus -> 101]; z = 2; r35 = g35; Clear[z]; r35",
+             "List[Plus[400, Power[y, 2]], Plus[100, Times[x, y]], Plus[Power[x, 2], Times[200, y]], "
+             "Plus[8, Times[100, x]], Plus[Times[4, x], Times[100, y]]]");
+    check_ff("g35",
+             "List[Plus[Power[y, 2], Times[100, Power[z, 2]]], Plus[100, Times[x, y]], Plus[Power[x, 2], "
+             "Times[100, y, z]], Plus[Times[100, x], Power[z, 3]], Plus[Times[100, y], Times[x, Power[z, 2]]]]");
+    check_ff("h35 = GroebnerBasis[{x^2/3 - 2 y/5 + 1/11, x y - 9/2}, {x, y}, "
+             "MonomialOrder -> DegreeReverseLexicographic]; y = 3; r35 = h35; Clear[y]; r35",
+             "List[Plus[366, Times[-165, x]], Plus[-9, Times[6, x]], Plus[-183, Times[55, Power[x, 2]]]]");
+    check_ff("Clear[g35, h35, r35]", "Null");
+}
+
 /* The matrix F5 and the Automatic hybrid, driven directly.  reimer-4 is not
  * a regular sequence in the affine sense: its reductions drop degree, an
  * element added by a batch then creates an S-pair of SMALLER signature than
@@ -869,6 +934,14 @@ static void test_methods_leak_free(void) {
     assert_eval_leak_free("GroebnerBasis[{x y, x z, y z}, {x, y, z}, Method -> \"F5\", Modulus -> 7]");
     assert_eval_leak_free("Eliminate[{x == y^2, z == y^3}, y, Method -> \"F5\"]");
     assert_eval_leak_free("Eliminate[{x == y^2, z == y^3}, y, Method -> \"GroebnerWalk\"]");
+    /* the output paths of G3.5: packed keys, the unpacked fallback, BigInt
+     * and Rational coefficients, a non-expanded input */
+    assert_eval_leak_free("GroebnerBasis[{x1^300 - x2 x9 + 2, x3^2 - x4 x1, x5 x6 - x7, x8 - 3}, "
+                          "{x1, x2, x3, x4, x5, x6, x7, x8, x9}, MonomialOrder -> DegreeReverseLexicographic, Modulus -> 7]");
+    assert_eval_leak_free("GroebnerBasis[{a b - 3, A^3 - b + 7}, {b, a, A}, "
+                          "MonomialOrder -> DegreeReverseLexicographic, Modulus -> 18446744073709551557]");
+    assert_eval_leak_free("GroebnerBasis[{x^2/3 - 2 y/5 + 1/11, x y - 9/2}, {x, y}]");
+    assert_eval_leak_free("GroebnerBasis[{(x - 1) (y + 2) == 3, x^2 == y}, {x, y}]");
 }
 
 int main(void) {
@@ -885,6 +958,7 @@ int main(void) {
     TEST(test_f4_word_sizes);
     TEST(test_fuzz_regressions);
     TEST(test_output_canonical);
+    TEST(test_output_fullform_pinned);
     TEST(test_f5_matrix_form);
     TEST(test_hybrid_handover);
     TEST(test_hybrid_overdetermined);

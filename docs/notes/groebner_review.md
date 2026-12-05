@@ -530,3 +530,57 @@ What remains on the F5 rows is the reduction itself (katsura-11's 98.5 M entries
 - **The 62-bit route never uses the dense D kernel** (it needs p < 2^31). The D block of cyclic-7 over Q is 22 % of the call.
 - **The prime budget is already tight** (§9.4). Nothing is to be won by stopping the lift earlier.
 - **The census on GF(2)**: exact repeats are 2 %. G3.2 does nothing for mq.
+
+### 9.7 G3.5 measured: the output and input paths
+
+The change is described in the changelog of the week of 2026-11-30. The measurements below are one thread and interleaved runs of the old and new binaries, best of three. The machine had a load average of 6–15 from other jobs, so the engine phases are inflated against §9.2. The phases outside the engines are not affected by that.
+
+**Where the output time went** (`sample` on noon-8 mod 65521, before):
+- the confirming `expr_orderless_sort`: 7 % of the call, almost all of it `expr_compare` on whole terms;
+- freeing the `GBPoly` intermediates: 4 %, two `mpq_t` limbs per term;
+- the pre-sort `gb_canon_row_cmp`, `eval_mark_fixed_point` (2.4 %), and the GMP reads of the coefficients.
+
+The estimate in §9.5 put the term sort first. It was the second sort, the confirmation through `expr_compare`, that cost the most.
+
+**What changed:**
+- one 64-bit key per term, because the canonical term order is lexicographic on the exponent vector read from the last variable in collation order;
+- no confirming sort;
+- a single sequential pass reads each term's key and machine coefficient, and the build decodes the exponents from the key;
+- one shared fixed-point stamp;
+- exact `GBPoly` reservations;
+- the engine basis is written straight into the `GBPoly`;
+- an expanded input skips Expand.
+
+| case mod 65521 | output before | after | ÷ | GBPoly conversion before | after | input before | after | call before | after | × |
+|---|---|---|---|---|---|---|---|---|---|---|
+| katsura-11 | 1505 ms | 567 ms | 2.65 | 257 ms | 218 ms | 0.47 ms | 0.15 ms | 8.70 s | 7.79 s | 1.12 |
+| katsura-10 | 357 | 148 | 2.42 | 62.5 | 52.9 | 0.41 | 0.13 | 1.51 s | 1.31 s | 1.15 |
+| eco-12 | 398 | 153 | 2.60 | 77.1 | 56.3 | 0.33 | 0.10 | 5.31 s | 4.96 s | 1.07 |
+| cyclic-8 | 76.8 | 30.9 | 2.48 | 13.4 | 11.4 | 0.22 | 0.06 | 2.71 s | 2.61 s | 1.04 |
+| noon-8 | 358 | 142 | 2.51 | 64.5 | 50.5 | 0.30 | 0.08 | 1.25 s | 1.01 s | 1.24 |
+| reimer-6 | 15.3 | 6.6 | 2.30 | 2.8 | 2.2 | 0.15 | 0.04 | 87.4 ms | 81.2 ms | 1.08 |
+
+Small inputs, mean ms per call over 200 calls:
+
+| case | before | after | × |
+|---|---|---|---|
+| cyclic-5 mod p | 0.82 | 0.63 | 1.30 |
+| eco-8 mod p | 7.04 | 5.58 | 1.26 |
+| reimer-4 mod p | 1.85 | 1.66 | 1.11 |
+| katsura-6 mod p | 3.64 | 2.75 | 1.32 |
+| noon-5 mod p | 3.93 | 2.84 | 1.39 |
+| cyclic-5 mod p, Lex | 1.25 | 1.15 | 1.09 |
+| cyclic-5 Q | 14.4 | 14.1 | 1.02 |
+| reimer-4 Q | 33.3 | 33.0 | 1.01 |
+| eco-8 Q | 305 | 293 | 1.04 |
+
+**Against the estimate.**
+- **What remains.** The output phase is now 400 ns per term on katsura-11 (567 ms / 1.48 M), and freeing the `GBPoly`'s `mpq_t` coefficients is still part of it: 130 ns per term measured before the exact reservations. The estimate was ÷4 on "Expr out, Expr in, both conversions"; measured it is ÷2.3–2.7 on the output, ÷3–4 on the input and ÷1.2 on the GBPoly conversion.
+- **The conversion between the engine's table and FLINT polynomials is untouched.** It is inside `gb_f4.c`/`gb_f5.c`: 8 % of katsura-11 and 17 % of cyclic-5 mod p.
+- **Large GF(p).** The geometric mean is ×1.12 on the six rows, against the ×1.24 estimated. On a loaded machine the engine phases are inflated and the saved milliseconds weigh less: noon-8 saved 0.24 s of 1.25 s.
+- **Large rows over Q.** On these rows (`"Certify" -> False`) the output phase falls in the same proportion: noon-8 from 300 to 118 ms of 2.58 s, reimer-6 from 14.6 to 6.0 ms.
+- **No regressions.** On the 60 benchmark-272 rows of 10 s or less (best of three, interleaved), every row is between ×0.97 and ×1.39. The rows mod p and over GF(2) that build large bases gain the most.
+- **Over Q** nothing moved on the small rows. The budgeted direct run is 95 % of cyclic-5 Q, and removing it was the other half of the G3.5 estimate. It is a routing decision in `gf_basis` (`gb_flint.c`) and was left for G3.4.
+
+**Left out:**
+- **A word-coefficient GF(p) output.** Engine words would go straight to Integers, skipping the `GBPoly`'s `mpq_t`. It would remove the remaining `mpq_t` traffic, about 7 % of noon-8 and cyclic-5 mod p. It needs a second result type through every GF(p) route of `gf_basis` (F4/F5, FGLM, the DRL shortcut), so it was left for when those routes are next changed.
