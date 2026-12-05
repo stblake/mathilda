@@ -30,7 +30,7 @@
  * Returns false on a non-numeric sample. */
 static bool gm_rule(McSampleMachine f, void* ctx,
                     const double* c, const double* h, size_t d, double* p,
-                    double _Complex* val, double* err, int* split) {
+                    bool use_ratio, double _Complex* val, double* err, int* split) {
     const double lambda2 = GM_LAMBDA2, lambda4 = GM_LAMBDA4, lambda5 = GM_LAMBDA5;
     const double weight2 = 980.0 / 6561.0;
     const double weight4 = 200.0 / 19683.0;
@@ -101,6 +101,24 @@ static bool gm_rule(McSampleMachine f, void* ctx,
                                   + weightE3 * sum3 + weightE4 * sum4);
     *val = res7;
     *err = cabs(res7 - res5);
+    if (use_ratio) {
+        /* The embedded degree-3 rule on the same points (the centre and the
+         * lambda2 shell: weights 1 - 70d/27 and 35/27 per point) gives a
+         * second difference D2 = |R5 - R3| beside D1 = |R7 - R5|.  In the
+         * asymptotic regime of a smooth integrand D1/D2 ~ h^2, and D1, which
+         * estimates the degree-5 rule's error, overstates the degree-7
+         * rule's by about that factor (thousands of times on a smooth 6-D
+         * box, where the plain estimate cannot reach a 1e-8 goal in the
+         * budget although the value has 10 digits).  The estimate is scaled
+         * by D1/D2 when the differences decrease, never by more than
+         * CUB_RATIO_FLOOR, and stays D1 when they do not (a pre-asymptotic or
+         * non-smooth region) -- the null-rule heuristic of DCUHRE, reduced to
+         * the two differences this rule has. */
+        const double w3c = 1.0 - 70.0 * dd / 27.0, w3s = 35.0 / 27.0;
+        double _Complex res3 = vol * (w3c * f0 + w3s * sum2);
+        double d1 = *err, d2 = cabs(res5 - res3);
+        if (d2 > 0.0 && d1 < d2) *err = d1 * fmax(d1 / d2, CUB_RATIO_FLOOR);
+    }
     return true;
 }
 
@@ -160,12 +178,28 @@ static void heap_free(Heap* hp) {
 
 /* ---- adaptive driver ---- */
 
+static CubStatus cub_run(McSampleMachine f, void* ctx,
+                         const double* a, const double* b, size_t d,
+                         double abstol, double reltol, double reltol_deep,
+                         long max_eval, bool ratio,
+                         double _Complex* result, double* abserr,
+                         double* hot, double* hot_w, bool* hot_ok,
+                         bool* forecast);
+
 CubStatus cub_integrate_machine(McSampleMachine f, void* ctx,
                                 const double* a, const double* b, size_t d,
                                 double abstol, double reltol, long max_eval,
                                 double _Complex* result, double* abserr) {
-    return cub_integrate_machine_hot(f, ctx, a, b, d, abstol, reltol, reltol,
-                                     max_eval, result, abserr, NULL, NULL, NULL, NULL);
+    return cub_run(f, ctx, a, b, d, abstol, reltol, reltol, max_eval, false,
+                   result, abserr, NULL, NULL, NULL, NULL);
+}
+
+CubStatus cub_integrate_machine_smooth(McSampleMachine f, void* ctx,
+                                       const double* a, const double* b, size_t d,
+                                       double abstol, double reltol, long max_eval,
+                                       double _Complex* result, double* abserr) {
+    return cub_run(f, ctx, a, b, d, abstol, reltol, reltol, max_eval, true,
+                   result, abserr, NULL, NULL, NULL, NULL);
 }
 
 /* The refinement's concentration point (see cubature.h). */
@@ -204,6 +238,17 @@ CubStatus cub_integrate_machine_hot(McSampleMachine f, void* ctx,
                                     double _Complex* result, double* abserr,
                                     double* hot, double* hot_w, bool* hot_ok,
                                     bool* forecast) {
+    return cub_run(f, ctx, a, b, d, abstol, reltol, reltol_deep, max_eval, false,
+                   result, abserr, hot, hot_w, hot_ok, forecast);
+}
+
+static CubStatus cub_run(McSampleMachine f, void* ctx,
+                         const double* a, const double* b, size_t d,
+                         double abstol, double reltol, double reltol_deep,
+                         long max_eval, bool ratio,
+                         double _Complex* result, double* abserr,
+                         double* hot, double* hot_w, bool* hot_ok,
+                         bool* forecast) {
     if (hot_ok) *hot_ok = false;
     bool fc = forecast && *forecast;
     if (forecast) *forecast = false;
@@ -230,7 +275,7 @@ CubStatus cub_integrate_machine_hot(McSampleMachine f, void* ctx,
         r0.c[i] = 0.5 * (a[i] + b[i]);
         r0.h[i] = 0.5 * (b[i] - a[i]);
     }
-    if (!gm_rule(f, ctx, r0.c, r0.h, d, p, &r0.val, &r0.err, &r0.split)) {
+    if (!gm_rule(f, ctx, r0.c, r0.h, d, p, ratio, &r0.val, &r0.err, &r0.split)) {
         free(p); free(r0.c); free(r0.h);
         return CUB_NONNUMERIC;
     }
@@ -274,8 +319,9 @@ CubStatus cub_integrate_machine_hot(McSampleMachine f, void* ctx,
         left.h[ax] = hh;  left.c[ax]  = worst.c[ax] - hh;
         right.h[ax] = hh; right.c[ax] = worst.c[ax] + hh;
 
-        bool okl = gm_rule(f, ctx, left.c, left.h, d, p, &left.val, &left.err, &left.split);
-        bool okr = okl && gm_rule(f, ctx, right.c, right.h, d, p, &right.val, &right.err, &right.split);
+        bool okl = gm_rule(f, ctx, left.c, left.h, d, p, ratio, &left.val, &left.err, &left.split);
+        bool okr = okl && gm_rule(f, ctx, right.c, right.h, d, p, ratio, &right.val, &right.err,
+                                  &right.split);
         if (!okl || !okr) {
             free(left.c); free(left.h); free(right.c); free(right.h);
             /* A sample of a SUBDIVIDED region failed.  The integrand was numeric

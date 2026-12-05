@@ -17,70 +17,23 @@ E21   TIMEOUT            # NIntegrate[Sin[Exp[x]], {x, 0, Infinity}]
 E22   WRONG-SILENT       # NIntegrate[Cos[x] Exp[-x^2/100], {x, -Infinity, Infinity}]
 F04   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}]
 F08   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}]
-H08   WRONG-SILENT       # NIntegrate[(a + b + c + d + f + g)^2, {a, 0, 1}, {b, 0, 1}, {c, 0, 1}, {d, 0, 1}, {f, 0, 
-H09   UNEVALUATED        # NIntegrate[Exp[-Total[{x1,x2,x3,x4,x5,x6,x7,x8,x9,x10}^2]], {x1,-Infinity,Infinity},{x2,-
-H09b  WRONG-SILENT       # NIntegrate[Exp[-(x1^2+x2^2+x3^2+x4^2+x5^2+x6^2+x7^2+x8^2+x9^2+x10^2)], {x1,0,1},{x2,0,1},
-H10   WRONG-SILENT       # NIntegrate[Boole[x^2 + y^2 <= 1], {x, -1, 1}, {y, -1, 1}]
-H11   UNEVALUATED        # NIntegrate[1, Element[{x, y}, Disk[]]]
-H11u  UNEVALUATED        # NIntegrate[1, {x, y} ∈ Disk[]]
-H12   UNEVALUATED        # NIntegrate[x^2, Element[{x, y}, Disk[]]]
-H13   UNEVALUATED        # NIntegrate[1, Element[{x, y, z}, Ball[]]]
-H14   UNEVALUATED        # NIntegrate[x, Element[{x, y}, Triangle[{{0, 0}, {1, 0}, {0, 1}}]]]
-H15   UNEVALUATED        # NIntegrate[1, Element[{x, y}, ImplicitRegion[x^2 + y^2 <= 1 && x >= 0, {x, y}]]]
-H16   UNEVALUATED        # NIntegrate[x y, Element[{x, y}, Rectangle[{0, 0}, {2, 3}]]]
-H20   WRONG-SILENT       # NIntegrate[Boole[x^2 + y^2 + z^2 <= 1]/Sqrt[x^2 + y^2 + z^2], {x, -1, 1}, {y, -1, 1}, {z,
-H24   UNEVALUATED        # NIntegrate[1, Element[{x, y}, Disk[{0, 0}, 2]]]
-H25   UNEVALUATED        # NIntegrate[x^2 + y^2, Element[{x, y}, Rectangle[]]]
-H26   WRONG-SILENT       # NIntegrate[Boole[y < x^2], {x, 0, 1}, {y, 0, 1}]
-H27   INACCURATE-SILENT  # NIntegrate[1/Sqrt[1 - x^2 - y^2], {x, -1, 1}, {y, -Sqrt[1 - x^2], Sqrt[1 - x^2]}]
 I10   WRONG-SILENT       # NIntegrate[Exp[-10^6 (x - 0.123456)^2], {x, 0, 10}, MinRecursion -> 5]
 I13   UNSUPPORTED        # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "LocalAdaptive"]
 I20   UNSUPPORTED        # NIntegrate[Sin[x]/x, {x, 0, Infinity}, Method -> "ExtrapolatingOscillatory"]
 I21   UNSUPPORTED        # NIntegrate[Sin[x]/x, {x, 0, Infinity}, Method -> "DoubleExponentialOscillatory"]
 I24   UNSUPPORTED        # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "LobattoKronrodRule"]
 I25   UNSUPPORTED        # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "ClenshawCurtisRule"]
-I28   UNSUPPORTED        # NIntegrate[Exp[Sin[2 Pi x] Sin[2 Pi y]], {x, 0, 1}, {y, 0, 1}, Method -> "MultiPeriodic"]
-I29   UNSUPPORTED        # NIntegrate[1/Sqrt[x^2 + y^2], {x, 0, 1}, {y, 0, 1}, Method -> "DuffyCoordinates"]
 I41   WP-DROPPED         # NIntegrate[1/z, {z, 1, I, -1, -I, 1}, WorkingPrecision -> 30]
 I43   INACCURATE-SILENT  # NIntegrate[x^(-0.9), {x, 0, 1}, Method -> "GaussKronrodRule"]
 I45   OK-WARNED          # NIntegrate[1/(1 + x^2), {x, 0, 1}, Method -> "RiemannRule"]
 I48   PREC-OVERSTATED    # NIntegrate[1/Sqrt[1 - x^2], {x, -1, 1}, WorkingPrecision -> 40]
-J13   WRONG-SILENT       # NIntegrate[Boole[x > y], {x, 0, 1}, {y, 0, 1}]
 J15   WRONG-WARNED       # NIntegrate[Log[x], {x, -1, 1}]
-J24   WRONG-SILENT       # NIntegrate[x^2 + y^2 Boole[x < 0], {x, -1, 1}, {y, 0, 1}]
-R01   UNEVALUATED        # NIntegrate[1, {x, y} ∈ Disk[{1, 1}, 1/2]]
-R02   UNEVALUATED        # NIntegrate[x^2 + y^2, {x, y} ∈ Disk[]]
-R03   UNEVALUATED        # NIntegrate[Exp[-x^2 - y^2], {x, y} ∈ Disk[]]
-R04   UNEVALUATED        # NIntegrate[x^2, {x, y, z} ∈ Ball[]]
-R05   UNEVALUATED        # NIntegrate[1, {x, y, z} ∈ Ball[{0, 0, 0}, 2]]
-R06   UNEVALUATED        # NIntegrate[x y z, {x, y, z} ∈ Cuboid[{0, 0, 0}, {1, 2, 3}]]
-R07   UNEVALUATED        # NIntegrate[Exp[x + y + z], {x, y, z} ∈ Cuboid[]]
-R08   UNEVALUATED        # NIntegrate[1, {x, y} ∈ Triangle[]]
-R09   UNEVALUATED        # NIntegrate[x y, {x, y} ∈ Triangle[{{0, 0}, {2, 0}, {0, 2}}]]
-R10   UNEVALUATED        # NIntegrate[1, {x, y, z} ∈ Simplex[{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}]]
-R11   UNEVALUATED        # NIntegrate[1, {x, y} ∈ Polygon[{{0, 0}, {2, 0}, {2, 1}, {1, 2}, {0, 1}}]]
-R12   UNEVALUATED        # NIntegrate[1, {x, y} ∈ ImplicitRegion[x^2/4 + y^2 <= 1, {x, y}]]
-R13   UNEVALUATED        # NIntegrate[1, {x, y} ∈ ImplicitRegion[1 <= x^2 + y^2 <= 4, {x, y}]]
-R14   UNEVALUATED        # NIntegrate[1, {x, y} ∈ Circle[]]
-R15   UNEVALUATED        # NIntegrate[x^2, {x, y} ∈ Circle[{0, 0}, 2]]
-R16   UNEVALUATED        # NIntegrate[1, {x, y, z} ∈ Sphere[]]
-R17   UNEVALUATED        # NIntegrate[z^2, {x, y, z} ∈ Sphere[]]
-R18   UNEVALUATED        # NIntegrate[x + y, {x, y} ∈ Line[{{0, 0}, {1, 1}}]]
-R19   UNEVALUATED        # NIntegrate[1, {x, y} ∈ RegionUnion[Disk[{0, 0}], Disk[{3, 0}]]]
-R20   UNEVALUATED        # NIntegrate[1, {x, y} ∈ RegionIntersection[Disk[{0, 0}], Disk[{1, 0}]]]
-R21   UNEVALUATED        # NIntegrate[1, {x, y} ∈ ParametricRegion[{r Cos[t], r Sin[t]}, {{r, 0, 1}, {t, 0, 2 Pi}}
-R22   UNEVALUATED        # NIntegrate[Exp[x + y], {x, y} ∈ Rectangle[{-1, -1}, {1, 1}]]
-R23   UNEVALUATED        # NIntegrate[1, {x, y} ∈ Disk[{0, 0}, 1, {0, Pi}]]
 M01   UNSUPPORTED        # NIntegrate[Sqrt[x], {x, 0, 1}, Method -> "LocalAdaptive"]
 M02   UNSUPPORTED        # NIntegrate[Cos[x]/(1 + x^2), {x, 0, Infinity}, Method -> "DoubleExponentialOscillatory"]
 M03   UNSUPPORTED        # NIntegrate[BesselJ[0, x], {x, 0, Infinity}, Method -> "ExtrapolatingOscillatory"]
 M04   UNSUPPORTED        # NIntegrate[Exp[x], {x, 0, 1}, Method -> "ClenshawCurtisRule"]
 M05   UNSUPPORTED        # NIntegrate[Exp[x], {x, 0, 1}, Method -> "LobattoKronrodRule"]
 M09   INACCURATE-SILENT  # NIntegrate[1/Sqrt[x (1 - x)], {x, 0, 1}, Method -> {"GlobalAdaptive", "SingularityHandler
-M12   WRONG-SILENT       # NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Method -> "AdaptiveQuasiMonteCarlo"]
-M13   UNSUPPORTED        # NIntegrate[Exp[x y], {x, 0, 1}, {y, 0, 1}, Method -> "MultidimensionalRule"]
-M14   UNSUPPORTED        # NIntegrate[Exp[x y], {x, 0, 1}, {y, 0, 1}, Method -> "CartesianRule"]
-M15   UNSUPPORTED        # NIntegrate[Exp[Cos[2 Pi x] + Cos[2 Pi y] + Cos[2 Pi z]], {x, 0, 1}, {y, 0, 1}, {z, 0, 1},
 M16   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, -1, 1}, Method -> {"SymbolicPreprocessing", "EvenOddSubdivision
 M17   UNSUPPORTED        # NIntegrate[Exp[-x^2], {x, 0, Infinity}, Method -> "UnitCubeRescaling"]
 O05   WRONG-SILENT       # NIntegrate[Exp[-10^4 (x - 7.3)^2], {x, 0, 20}, MinRecursion -> 3]
@@ -90,26 +43,7 @@ W01   WP-DROPPED         # NIntegrate[z^2, {z, 0, I}, WorkingPrecision -> 30]
 W02   WP-DROPPED         # NIntegrate[1/z, {z, 1, I, -1, -I, 1}, WorkingPrecision -> 50]
 W03   WP-DROPPED         # NIntegrate[1/x, {x, -1, 0, 2}, Method -> "PrincipalValue", WorkingPrecision -> 30]
 W04   WP-DROPPED         # NIntegrate[Cos[x]/x, {x, -1, 0, 2}, Method -> "PrincipalValue", WorkingPrecision -> 30]
-W05   WRONG-SILENT       # NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Method -> "MonteCarlo", WorkingPrecision -> 30]
 W06   WP-DROPPED         # NIntegrate[Exp[I z], {z, 0, I Infinity}, WorkingPrecision -> 30]
 W07   WP-DROPPED         # NIntegrate[Exp[z], {z, 0, 1 + I}, WorkingPrecision -> 30]
 W13   INACCURATE         # NIntegrate[Floor[3 x] Exp[x], {x, 0, 1}, WorkingPrecision -> 30]
-N03   TIMEOUT            # NIntegrate[1/(1 + x^2 + y^2 + z^2)^2, {x, -Infinity, Infinity}, {y, -Infinity, Infinity},
-N04   TIMEOUT            # NIntegrate[1/(1 + x^2 + y^2 + z^2)^3, {x, -Infinity, Infinity}, {y, -Infinity, Infinity},
-Q01   WRONG-SILENT       # NIntegrate[Exp[-(x1 + x2 + x3 + x4 + x5 + x6)], {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1}, {x4, 
-Q02   WRONG-SILENT       # NIntegrate[Cos[x1 + x2 + x3 + x4 + x5 + x6], {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1}, {x4, 0, 
-Q03   WRONG-SILENT       # NIntegrate[x1 x2 x3 x4 x5 x6 x7 x8, {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1}, {x4, 0, 1}, {x5, 
-Q04   WRONG-SILENT       # NIntegrate[(x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^2, {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1},
-Q05   WRONG-SILENT       # NIntegrate[x1^2 + x2^2 + x3^2 + x4^2 + x5^2 + x6^2 + x7^2 + x8^2 + x9^2 + x10^2, {x1, 0, 
-Q06   WRONG-SILENT       # NIntegrate[Exp[-(x1^2 + x2^2 + x3^2 + x4^2 + x5^2 + x6^2)], {x1, 0, 1}, {x2, 0, 1}, {x3, 
-Q07   WRONG-SILENT       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 
-Q08   WRONG-SILENT       # NIntegrate[1/(1 + (x1 - 1/2)^2) 1/(1 + (x2 - 1/2)^2) 1/(1 + (x3 - 1/2)^2) 1/(1 + (x4 - 1/
-Q09   WRONG-SILENT       # NIntegrate[(x1 + x2 + x3 + x4 + x5 + x6 + x7)^2, {x1, 0, 1}, {x2, 0, 1}, {x3, 0, 1}, {x4,
-Q10   WRONG-SILENT       # NIntegrate[x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12, {x1, 0, 1}, {x2,
-L01   WRONG-SILENT       # NIntegrate[Boole[x + y <= 1], {x, 0, 1}, {y, 0, 1}]
-L02   WRONG-SILENT       # NIntegrate[Boole[x^2 + y^2 + z^2 <= 1], {x, -1, 1}, {y, -1, 1}, {z, -1, 1}]
-L03   WRONG-SILENT       # NIntegrate[UnitStep[1 - x^2 - y^2], {x, -1, 1}, {y, -1, 1}]
-L04   WRONG-SILENT       # NIntegrate[Boole[x y > 1/4], {x, 0, 1}, {y, 0, 1}]
-L05   WRONG-SILENT       # NIntegrate[Boole[a^2 + b^2 + c^2 + d^2 <= 1], {a, -1, 1}, {b, -1, 1}, {c, -1, 1}, {d, -1,
-L06   WRONG-SILENT       # NIntegrate[Exp[x] Boole[y <= x], {x, 0, 1}, {y, 0, 1}]
-L07   WRONG-SILENT       # NIntegrate[(x^2 + y^2) Boole[x^2 + y^2 <= 1], {x, -1, 1}, {y, -1, 1}]
+Q07   WRONG-WARNED       # NIntegrate[1/(1 + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)^9, {x1, 0, 1}, {x2, 0, 1}, {x3, 

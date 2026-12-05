@@ -313,6 +313,37 @@ static void test_evaluation_monitor_paths(void) {
     /* Monte Carlo */
     ASSERT_TRUE("Module[{c = 0}, NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, "
                 "Method -> \"MonteCarlo\", EvaluationMonitor :> c++]; c > 1000]");
+    /* the multidimensional rules that compile their integrand (cubature,
+     * the nested rule in C, quasi-Monte Carlo) sample in the interpreter
+     * under a monitor: every point is seen, both variables bound */
+    static const char* const md[][2] = {
+        { "NIntegrate[x y, {x, 0, 1}, {y, 0, 1}%s]", "1/4" },                  /* cubature */
+        { "NIntegrate[x y, {x, 0, 1}, {y, 0, x}%s]", "1/8" },                  /* nested rule */
+        { "NIntegrate[Exp[-x^2 - y^2], {x, -Infinity, Infinity}, "
+          "{y, -Infinity, Infinity}%s]", "Pi" },                               /* infinite 2-D */
+        { "NIntegrate[x y, {x, 0, 1}, {y, 0, 1}, Method -> \"QuasiMonteCarlo\"%s]", "1/4" },
+        { "NIntegrate[x^2 + y^2, {x, y} \\[Element] Disk[]%s]", "Pi/2" },      /* region */
+    };
+    for (size_t i = 0; i < sizeof md / sizeof md[0]; i++) {
+        char call[512], buf[1400];
+        snprintf(call, sizeof call, md[i][0], ", EvaluationMonitor :> Sow[{x, y}]");
+        snprintf(buf, sizeof buf,
+                 "Module[{r, pts}, {r, pts} = Reap[%s]; pts = If[pts === {}, {}, pts[[1]]]; "
+                 "Length[pts] > 10 && MatrixQ[pts, NumericQ] && "
+                 "Abs[r - (%s)] < 10^-2 Abs[N[%s]]]", call, md[i][1], md[i][1]);
+        char* s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "monitor on %s => %s", call, s);
+        free(s);
+        /* Compiled -> False: the same answer as the compiled run */
+        char a[512], b[512];
+        snprintf(a, sizeof a, md[i][0], "");
+        snprintf(b, sizeof b, md[i][0], ", Compiled -> False");
+        snprintf(buf, sizeof buf,
+                 "Module[{u = (%s), v = (%s)}, NumericQ[u] && Abs[u - v] <= 10^-6 Abs[u]]", a, b);
+        s = eval_str(buf);
+        ASSERT_MSG(strcmp(s, "True") == 0, "Compiled -> False differs on %s => %s", a, s);
+        free(s);
+    }
     /* a vector integrand: each component's samples */
     ASSERT_TRUE("Module[{c = 0, r}, r = NIntegrate[{x, x^2}, {x, 0, 1}, "
                 "EvaluationMonitor :> c++]; c > 0 && Max[Abs[r - {1/2, 1/3}]] < 10^-12]");

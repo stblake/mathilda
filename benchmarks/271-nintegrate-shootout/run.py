@@ -466,7 +466,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--systems", default=",".join(SYSTEMS), help="comma list of " + ",".join(SYSTEMS))
     ap.add_argument("--cases", default="", help="comma list of case ids (default all)")
-    ap.add_argument("--groups", default="", help="comma list of group letters (S,E,C,I,O,P,X,V,B,D,M,H,R,W)")
+    ap.add_argument("--groups", default="", help="comma list of group letters (S,E,C,I,O,P,X,V,B,D,M,H,R,G,W)")
     ap.add_argument("--binary", default=os.path.join(ROOT, "Mathilda"), help="Mathilda binary (default ./Mathilda at repo root)")
     ap.add_argument("--out", default=os.path.join(HERE, "results", "run.jsonl"),
                     help="results JSONL (relative paths are taken from this benchmark's folder)")

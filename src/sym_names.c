@@ -1167,6 +1167,21 @@ const char* SYM_PeriodMatrix = NULL;
 const char* SYM_SiegelReduce = NULL;
 const char* SYM_SiegelTheta = NULL;
 const char* SYM_AbelMap = NULL;
+const char* SYM_Simplex = NULL;
+const char* SYM_ImplicitRegion = NULL;
+const char* SYM_ParametricRegion = NULL;
+const char* SYM_RegionUnion = NULL;
+const char* SYM_RegionIntersection = NULL;
+const char* SYM_RegionDifference = NULL;
+const char* SYM_Parallelogram = NULL;
+const char* SYM_Parallelepiped = NULL;
+const char* SYM_Tetrahedron = NULL;
+const char* SYM_Hexahedron = NULL;
+const char* SYM_Prism = NULL;
+const char* SYM_Pyramid = NULL;
+const char* SYM_Ellipsoid = NULL;
+const char* SYM_RegionBoundary = NULL;
+const char* SYM_LeafCount = NULL;
 
 /* Graph subsystem (src/graph/). */
 const char* SYM_Graph = NULL;
@@ -2620,6 +2635,21 @@ void sym_names_init(void) {
     SYM_SiegelReduce                   = intern_symbol("SiegelReduce");
     SYM_SiegelTheta                    = intern_symbol("SiegelTheta");
     SYM_AbelMap                        = intern_symbol("AbelMap");
+    SYM_Simplex                        = intern_symbol("Simplex");
+    SYM_ImplicitRegion                 = intern_symbol("ImplicitRegion");
+    SYM_ParametricRegion               = intern_symbol("ParametricRegion");
+    SYM_RegionUnion                    = intern_symbol("RegionUnion");
+    SYM_RegionIntersection             = intern_symbol("RegionIntersection");
+    SYM_RegionDifference               = intern_symbol("RegionDifference");
+    SYM_Parallelogram                  = intern_symbol("Parallelogram");
+    SYM_Parallelepiped                 = intern_symbol("Parallelepiped");
+    SYM_Tetrahedron                    = intern_symbol("Tetrahedron");
+    SYM_Hexahedron                     = intern_symbol("Hexahedron");
+    SYM_Prism                          = intern_symbol("Prism");
+    SYM_Pyramid                        = intern_symbol("Pyramid");
+    SYM_Ellipsoid                      = intern_symbol("Ellipsoid");
+    SYM_RegionBoundary                 = intern_symbol("RegionBoundary");
+    SYM_LeafCount                  = intern_symbol("LeafCount");
 }
 
 /* Kernel names with no counterpart among the reference System names: Mathilda's

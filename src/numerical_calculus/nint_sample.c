@@ -229,7 +229,7 @@ static void ni_ac_prepare(NiCtx* c) {
  * An Abort[] or Throw raised by the integrand is parked so it unwinds the
  * NIntegrate call -- dropped as a non-numeric sample it was swallowed and a
  * wrong number came back (audit Abort#1) -- and NULL is returned. */
-Expr* ni_sample_eval(Expr* body) {
+Expr* ni_sample_eval_aux(Expr* body) {
     /* A sample's own diagnostics are sampling noise, hidden from Quiet and
      * Check alike (the fired count is restored): General::unfl from
      * Exp[-x^2] far out on a half line, say.  The compiled samplers never
@@ -248,6 +248,13 @@ Expr* ni_sample_eval(Expr* body) {
         expr_free(raw);
         return NULL;
     }
+    return raw;
+}
+
+/* ni_sample_eval_aux for an integrand sample: then the EvaluationMonitor
+ * (ni_monitor_push) runs once, with the variables still bound. */
+Expr* ni_sample_eval(Expr* body) {
+    Expr* raw = ni_sample_eval_aux(body);
     /* EvaluationMonitor: evaluated once per sample, with the variables still
      * bound to the sample point.  An Abort[] or Throw it raises unwinds the
      * NIntegrate call, as one raised by the integrand does. */
