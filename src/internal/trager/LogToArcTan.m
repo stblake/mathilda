@@ -111,3 +111,90 @@ realForm[F_, x_Symbol] := Module[{G = expandRootSums[F], terms},
          rewrite inside it and ii would leak (review of E4.1, 2026-11-14) *)
       !FreeQ[t, RootSum], t,
       True, With[{cs = complexSplit[t]}, cs[[1]]]]] /@ terms]];
+
+(* ========================================================================== *)
+(* Collected arguments.  The logands and ArcTan arguments the construction    *)
+(* writes are correct but raw: powers of the radical above its degree         *)
+(* ((x^3 - 1)^(4/3)), terms that cancel once those are reduced (a logand that *)
+(* is identically -1), and numerators and denominators spread over every      *)
+(* monomial.  Each argument a that involves a generator b^(1/n) of the        *)
+(* integrand is rewritten as N/D with                                         *)
+(*   - a Simplify'd (no assumptions: the same value on every branch), and the *)
+(*     unsimplified a as a second candidate;                                  *)
+(*   - every power b^(k/n) written y^k for a symbol y (b^(k/n) = (b^(1/n))^k  *)
+(*     for every complex b and integer k, principal branches included);       *)
+(*   - N and D reduced modulo y^n = b (exact: (b^(1/n))^n = b) and collected  *)
+(*     in the powers of y, coefficients factored when that is smaller.        *)
+(* Every step is an identity in the argument, so h[a] and h[N/D] are the same *)
+(* function for h = Log or ArcTan.  An argument that reduces to a constant     *)
+(* makes c h[a] (c free of x) a constant of integration, and that summand is  *)
+(* dropped.  The rewrite is kept per argument only when it is no larger, and  *)
+(* for the whole answer only when no larger and verified again               *)
+(* (antiderivativeQ).  Simplify is bounded by collectArgTime[] per argument   *)
+(* and arguments above collectArgMaxLeaves[] leaves are left alone.           *)
+(* ========================================================================== *)
+
+collectArgMaxLeaves::usage = "collectArgMaxLeaves[] is the largest argument (LeafCount) collectLogArgs rewrites; larger ones are kept as they are.";
+collectArgMaxLeaves[] := 400;
+
+collectArgTime::usage = "collectArgTime[] is the CPU time (seconds) Simplify may take on one argument in collectLogArgs; past it the unsimplified argument is collected instead.";
+collectArgTime[] := 0.5;
+
+radicalGenerators::usage = "radicalGenerators[f, x] is the list {{b, n}, ...} of the radical generators b^(1/n) of f: one per distinct radicand b depending on x, n the least common multiple of the denominators of the exponents b carries in f.";
+radicalGenerators[f_, x_Symbol] := With[{rp = radicalPowers[f, x]},
+  {#, LCM @@ (Denominator[#[[2]]] & /@ Cases[rp, Power[#, _]])} & /@ DeleteDuplicates[First /@ rp]];
+
+collectRadicalArg::usage = "collectRadicalArg[a, gens, x] is the argument a with numerator and denominator reduced and collected in the powers of the radical generators gens ({{b, n}, ...}): every b^(k/n) becomes y^k, numerator and denominator are reduced modulo y^n = b, their content free of x and of the y's is taken out in front, the rest is collected in the y's (coefficients factored when smaller), and y is put back as b^(1/n). An identity in a.";
+collectRadicalArg[a_, gens_List, x_Symbol] := Module[
+  {ys, toY, back, atoms, asyms, t, num, den, cn, cd, vars, cf, content},
+  ys = Table[Unique["ly"], {Length[gens]}];
+  toY = MapThread[With[{b = #1[[1]], n = #1[[2]], y = #2},
+      Power[b, p_Rational] /; IntegerQ[p n] :> y^(p n)] &, {gens, ys}];
+  back = MapThread[#2 -> #1[[1]]^(1/#1[[2]]) &, {gens, ys}];
+  t = a /. toY;
+  (* a Root (as in reduceRadicalPowers) and a radical of a constant
+     (Sqrt[3]) are opaque atoms here: plain polynomial arithmetic, and the
+     constant radicals can be taken out as content *)
+  atoms = DeleteDuplicates[Cases[t, _Root | Power[c_, _Rational] /; FreeQ[c, x], {0, Infinity}]];
+  asyms = Table[Unique["lc"], {Length[atoms]}];
+  t = Together[t /. Thread[atoms -> asyms]];
+  num = Numerator[t]; den = Denominator[t];
+  Do[With[{b = gens[[i, 1]], n = gens[[i, 2]], y = ys[[i]]},
+      num = reduceYDegree[num, y, n, b]; den = reduceYDegree[den, y, n, b]], {i, Length[gens]}];
+  t = Together[num/den];
+  num = Expand[Numerator[t]]; den = Expand[Denominator[t]];
+  vars = Join[{x}, ys];
+  content[p_] := If[p === 0, 1, With[{cs = Last /@ CoefficientRules[p, vars]},
+    If[Length[cs] === 1, cs[[1]], PolynomialGCD @@ cs]]];
+  cn = content[num]; cd = content[den];
+  num = Expand[Together[num/cn]]; den = Expand[Together[den/cd]];
+  cf[c_] := With[{fc = Factor[c]}, If[LeafCount[fc] < LeafCount[c], fc, c]];
+  num = Collect[num, ys, cf]; den = Collect[den, ys, cf];
+  ((Together[cn/cd] (num /. back))/(den /. back)) /. Thread[asyms -> atoms]];
+
+collectArg::usage = "collectArg[a, gens, x] is the smallest (LeafCount; a collected form wins a tie with a) of a and collectRadicalArg of Simplify[a] (bounded by collectArgTime[]) and of a itself; a when it involves none of the generators or exceeds collectArgMaxLeaves[] leaves.";
+collectArg[a_, gens_List, x_Symbol] := Module[{gs, s, cands},
+  gs = Select[gens, !FreeQ[a, Power[#[[1]], _Rational]] &];
+  If[gs === {} || LeafCount[a] > collectArgMaxLeaves[], Return[a]];
+  s = Quiet[Internal`CPUTimeConstrained[Simplify[a], collectArgTime[], a]];
+  cands = DeleteDuplicates[{collectRadicalArg[s, gs, x], collectRadicalArg[a, gs, x]}];
+  First[SortBy[Append[Select[cands, LeafCount[#] <= LeafCount[a] &], a], LeafCount]]];
+
+dropConstantLogTerms::usage = "dropConstantLogTerms[e, x] removes the summands c collectedArg[h, a] of the sum e (also inside a constant multiple of a sum) with c and a free of x: constants of integration.";
+dropConstantLogTerms[e_Plus, x_Symbol] := dropConstantLogTerms[#, x] & /@ e;
+dropConstantLogTerms[Times[c_, p_Plus], x_Symbol] /; FreeQ[c, x] := c dropConstantLogTerms[p, x];
+dropConstantLogTerms[c_. collectedArg[_, a_], x_Symbol] /; FreeQ[{c, a}, x] := 0;
+dropConstantLogTerms[e_, x_Symbol] := e;
+
+collectLogArgs::usage = "collectLogArgs[f, F, x] is the verified antiderivative F of f with every Log and ArcTan argument that involves a radical generator of f (radicalGenerators) simplified and collected (collectArg), the summands whose argument became constant dropped, when that form is no larger and verifies again (antiderivativeQ, within collectArgTime[] times the number of arguments); else F. RootSum bodies are left as they are.";
+collectLogArgs[f_, F_, x_Symbol] := Module[{gens, G, nargs},
+  If[FreeQ[F, Log | ArcTan], Return[F]];
+  gens = radicalGenerators[f, x];
+  If[gens === {}, Return[F]];
+  G = F /. {r_RootSum :> r, (h : Log | ArcTan)[a_] /; !FreeQ[a, x] :> collectedArg[h, collectArg[a, gens, x]]};
+  If[FreeQ[G, collectedArg], Return[F]];
+  nargs = Count[G, collectedArg[__], {0, Infinity}];
+  G = dropConstantLogTerms[G, x] /. collectedArg[h_, a_] :> h[a];
+  If[G =!= F && LeafCount[G] <= LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], Max[2, nargs] collectArgTime[], False]]],
+    G, F]];

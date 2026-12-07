@@ -1180,15 +1180,33 @@ static bool it_all_negative(const Expr* e) {
     return it_summand_negative(e);
 }
 
+/* True when `arg` is a quotient N/D with D depending on x, `arg` carries a
+ * radical of x, and its distributed form `ae` is larger.  Such a fraction
+ * (the Trager / Bronstein ArcTan arguments, collected in the radical powers
+ * by Trager`collectLogArgs) would be spread into one fraction per monomial of
+ * N over the same D, which only repeats D.  An argument that arrives already
+ * distributed is not larger once expanded, so it is unaffected. */
+static bool it_keep_radical_quotient(Expr* arg, Expr* ae, Expr* x) {
+    if (!x || !it_has_x_radical(arg, x)
+        || leaf_count_internal(ae, true) <= leaf_count_internal(arg, true))
+        return false;
+    Expr* den = eval_and_free(internal_denominator((Expr*[]){ expr_copy(arg) }, 1));
+    bool keep = den && !intrat_freeq_test(den, x);
+    if (den) expr_free(den);
+    return keep;
+}
+
 /* Distribute (Expand) and sign-normalise inverse-trig arguments:
- * ArcTan[(-p - q)/d] -> -ArcTan[(p + q)/d] (distributed). */
-static Expr* it_tidy_invtrig_args(Expr* e) {
+ * ArcTan[(-p - q)/d] -> -ArcTan[(p + q)/d] (distributed).  A radical-bearing
+ * quotient with a denominator in x is kept as one fraction when distributing
+ * it would make it larger (it_keep_radical_quotient). */
+static Expr* it_tidy_invtrig_args(Expr* e, Expr* x) {
     if (!e || e->type != EXPR_FUNCTION) return expr_copy(e);
 
     size_t n = e->data.function.arg_count;
     Expr** na = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++)
-        na[i] = it_tidy_invtrig_args(e->data.function.args[i]);
+        na[i] = it_tidy_invtrig_args(e->data.function.args[i], x);
     Expr* head = expr_copy(e->data.function.head);
     Expr* rebuilt = expr_new_function(head, na, n);
     free(na);
@@ -1199,6 +1217,10 @@ static Expr* it_tidy_invtrig_args(Expr* e) {
         Expr* ax = expr_expand(rebuilt->data.function.args[0]);
         Expr* ae = eval_and_free(ax);
         Expr* node;
+        if (it_keep_radical_quotient(rebuilt->data.function.args[0], ae, x)) {
+            expr_free(ae);
+            return rebuilt;
+        }
         if (it_all_negative(ae)) {
             /* Distribute the negation so the argument becomes a genuinely
              * positive sum.  A bare Times[-1, Plus[...]] would be re-pulled
@@ -2010,7 +2032,7 @@ Expr* intsimp_finalize(Expr* r, Expr* x) {
         Expr* rb = it_realify_arctanh(trn_sum, x);
         expr_free(trn_sum);
         trn_sum = rb;
-        Expr* t2 = it_tidy_invtrig_args(trn_sum);
+        Expr* t2 = it_tidy_invtrig_args(trn_sum, x);
         expr_free(trn_sum);
         trn_sum = it_merge_like_kernels(eval_and_free(t2), x);
     }
