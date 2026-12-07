@@ -1722,6 +1722,48 @@ static void test_rootsum_opaque_summand(void) {
     assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[x] #1 &]]", "True", 0);
 }
 
+/* The formal parameters of a named pure function are bound, not free: the
+ * sampler gave v in RootSum[p, Function[{v}, b]] a random value like x, so
+ * the summand became a constant of the root and an identically zero residual
+ * read False -- D[F, x] - f for eleven correct GeneralisedGoursat answers of
+ * benchmark 265 (the outer RootSum over a cubic field's conjugates).  A free
+ * x beside a Function[{x}, ...] keeps the inner x bound. */
+static void test_function_parameters_are_bound(void) {
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - #1 - 1 &, Function[{v}, Log[x - v]]] - "
+                   "RootSum[#1^3 - #1 - 1 &, Log[x - #1] &]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - #1 - 1 &, Function[{v}, Log[Sqrt[x] - v]]] - "
+                   "RootSum[#1^3 - #1 - 1 &, Log[Sqrt[x] - #1] &]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - #1 - 1 &, Function[v, v Log[Sqrt[x] - v]]] - "
+                   "RootSum[#1^3 - #1 - 1 &, #1 Log[Sqrt[x] - #1] &]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[x RootSum[#1^3 - #1 - 1 &, Function[{x}, x^2 Log[2 - x]]] - "
+                   "x RootSum[#1^3 - #1 - 1 &, #1^2 Log[2 - #1] &]]", "True", 0);
+    /* a body that differs is still told apart */
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - #1 - 1 &, Function[{v}, Log[x - v] + v^2/10^20]] - "
+                   "RootSum[#1^3 - #1 - 1 &, Log[x - #1] &]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[#1^3 - #1 - 1 &, Function[{v}, Log[Sqrt[x] - v] + v^2/10^20]] - "
+                   "RootSum[#1^3 - #1 - 1 &, Log[Sqrt[x] - #1] &]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[x RootSum[#1^3 - #1 - 1 &, Function[{x}, x^2 Log[2 - x]]] - "
+                   "x RootSum[#1^3 - #1 - 1 &, #1^2 Log[3 - #1] &]]", "False", 0);
+}
+
+/* The eleven benchmark-265 answers themselves, stored ({id, f, F}) so the
+ * test does not depend on the integrator: every residual D[F, x] - f is
+ * identically zero (|r| < 10^-40 at real and complex points) and must read
+ * True; one shifted by 10^-20 x must still read False.  The ids of the
+ * records that fail are printed. */
+#ifndef MATHILDA_TEST_DATA_DIR
+#define MATHILDA_TEST_DATA_DIR "data"
+#endif
+static void test_goursat_bound_function_residuals(void) {
+    assert_eval_eq("Length[zt$gb = Get[\"" MATHILDA_TEST_DATA_DIR
+                   "/zero_test/goursat_bound_function.m\"]]", "11", 0);
+    assert_eval_eq("Select[zt$gb, !TrueQ[PossibleZeroQ[D[#[[3]], x] - #[[2]]]] &][[All, 1]]",
+                   "{}", 0);
+    /* two of them suffice for the shifted check (all eleven cost ~10 s) */
+    assert_eval_eq("Select[zt$gb[[{6, 11}]], PossibleZeroQ[D[#[[3]], x] - #[[2]] + 10^-20 x] =!= False &]"
+                   "[[All, 1]]", "{}", 0);
+}
+
 /* A List inside a numeric head is a parameter list, not an atom (v0.6789):
  * HypergeometricPFQ / MeijerG now sample to numbers, so their identities are
  * actually tested.  Before, {1/2, 1/2} became an atom, every sample was a
@@ -2082,6 +2124,8 @@ int main(void) {
     TEST(test_distributions);
     TEST(test_trigexp_opaque_false_untrusted);
     TEST(test_rootsum_opaque_summand);
+    TEST(test_function_parameters_are_bound);
+    TEST(test_goursat_bound_function_residuals);
     TEST(test_nonholomorphic_conjugate_minus_x);
     TEST(test_nonholomorphic_re_minus_x);
     TEST(test_nonholomorphic_genuine_identities);

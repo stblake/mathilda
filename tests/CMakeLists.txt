@@ -1600,6 +1600,8 @@ target_include_directories(graph_slow_tests PRIVATE ../src ../src/graph)
 add_executable(zero_test_tests test_zero_test.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(zero_test_tests m)
 target_include_directories(zero_test_tests PRIVATE ../src)
+target_compile_definitions(zero_test_tests PRIVATE
+    MATHILDA_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME zero_test_tests COMMAND zero_test_tests)
 
 add_executable(geometry_tests test_geometry.c $<TARGET_OBJECTS:mathilda_common>)
