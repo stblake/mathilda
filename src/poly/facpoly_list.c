@@ -295,16 +295,22 @@ static Expr* factorlist_normalise_signs(Expr* r, const Expr* input) {
     return out;
 }
 
-static Expr* builtin_factorlist_core(Expr* res);
+/* split_powers: run the symbolic-exponent generator pass (expsplit.c).  Off
+ * only for the pass's own reordering refactor, whose restored factors may still
+ * hold such powers (E^x, E^(2 x) from -1 + E^(3 x)): splitting them again
+ * re-entered the refactor without end -- $RecursionLimit and Hold[Factor[...]]
+ * debris for FactorList[-1 + E^(3 x)], which hung Integrate[x/(E^(3 x) - 1)^(1/3),
+ * {x, 0, Infinity}] once Simplify's radical split (shape D) called FactorList. */
+static Expr* builtin_factorlist_core(Expr* res, bool split_powers);
 
 Expr* builtin_factorlist(Expr* res) {
-    Expr* r = builtin_factorlist_core(res);
+    Expr* r = builtin_factorlist_core(res, true);
     const Expr* input = (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1)
         ? res->data.function.args[0] : NULL;
     return factorlist_normalise_signs(r, input);
 }
 
-static Expr* builtin_factorlist_core(Expr* res) {
+static Expr* builtin_factorlist_core(Expr* res, bool split_powers) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc == 0) return factorlist_emit_argx(0);
@@ -335,7 +341,7 @@ static Expr* builtin_factorlist_core(Expr* res) {
     /* (x + y)^(-3 + 3 e) lists as {(x + y)^e, 3}, {x + y, -3}: powers with a
      * symbolic exponent factor over their generators (expsplit.c), which come
      * right after the constant, in order of appearance, as in the reference. */
-    {
+    if (split_powers) {
         ExpSplitTab st = {0};
         Expr* split = expsplit_abstract(res->data.function.args[0], &st);
         if (split) {
@@ -396,8 +402,10 @@ static Expr* builtin_factorlist_core(Expr* res) {
                     return NULL;
                 }
                 /* The ordinary factors keep FactorList's own order: refactor
-                 * their product (it has no splittable power left), so the
-                 * generator symbols' names cannot reorder x[3] after x[2] + x[3]. */
+                 * their product, so the generator symbols' names cannot reorder
+                 * x[3] after x[2] + x[3].  Without the generator pass: a
+                 * restored factor can still hold a splittable power (1 + E^x
+                 * + E^(2 x)), and splitting it again recursed without end. */
                 size_t r0 = 0;
                 while (r0 < k && expsplit_index(&st, pairs[r0]) < 0) {
                     const Expr* f0 = pairs[r0]->data.function.args[0];
@@ -419,7 +427,10 @@ static Expr* builtin_factorlist_core(Expr* res) {
                                        expr_copy(pairs[i]->data.function.args[1]) }, 2);
                     Expr* prod = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), pw, k - r0));
                     free(pw);
-                    Expr* rl = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList), &prod, 1));
+                    Expr* call = expr_new_function(expr_new_symbol(SYM_FactorList), &prod, 1);
+                    Expr* rl = factorlist_normalise_signs(
+                        builtin_factorlist_core(call, false), call->data.function.args[0]);
+                    expr_free(call);
                     if (rl && rl->type == EXPR_FUNCTION && rl->data.function.arg_count >= 1 &&
                         rl->data.function.head->type == EXPR_SYMBOL &&
                         rl->data.function.head->data.symbol.name == SYM_List) {

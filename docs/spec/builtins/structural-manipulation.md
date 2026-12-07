@@ -1928,7 +1928,11 @@ Gives a list of the irreducible factors of a polynomial together with their expo
   `{{1, 1}, {(x + y)^e, 3}, {x + y, -3}}`, and `FactorList[x^(1 + e) y^(2 - e)]`
   is `{{1, 1}, {x^e, 1}, {y^e, -1}, {x, 1}, {y, 2}}`. The generators come right
   after the constant, in order of appearance, and the ordinary factors keep
-  `FactorList`'s own order.
+  `FactorList`'s own order. That order comes from refactoring the restored
+  product with the generator pass switched off (v0.7029): its factors can still
+  hold splittable powers, and re-splitting them recursed without end —
+  `FactorList[-1 + E^(3 x)]` is `{{1, 1}, {-1 + E^x, 1}, {1 + E^x + E^(2 x), 1}}`,
+  not a `$RecursionLimit` message and `Hold[Factor[...]]` debris.
 - The first element is the overall numerical factor `{c, 1}` — `{1, 1}` when there is none.  A rational factor `p/q` is listed as `{p, 1}, {q, -1}`, the `{p, 1}` dropped when `p` is 1 (v0.6061): `FactorList[-15/2 (x^2 - 1)]` is `{{-15, 1}, {2, -1}, {-1 + x, 1}, {1 + x, 1}}`, `FactorList[(x^2 - 1)/(6 x + 6)]` is `{{6, -1}, {-1 + x, 1}}`.
 - Every factor has a positive leading coefficient (lexicographic, as `CoefficientRules` orders terms), its sign going into the numerical factor: `FactorList[-x - 1]` is `{{-1, 1}, {1 + x, 1}}`, `FactorList[y - x]` is `{{-1, 1}, {x - y, 1}}`. Needed since `-(1 + x)` itself evaluates to `-1 - x` (v0.591).
 - Denominator factors of a rational function appear with negative exponents.

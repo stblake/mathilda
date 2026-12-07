@@ -71,6 +71,11 @@ static void test_soundness(void) {
     assert_eval_eq("Simplify[Sqrt[(x - 1)^2], x > 1]", "-1 + x", 0);
     /* no reality assumption: x^6 is not split */
     assert_eval_eq("Simplify[(x^6)^(1/3), Element[x, Complexes]]", "(x^6)^(1/3)", 0);
+    /* an exponential radicand: shape (D)'s FactorList[-1 + E^(3 x)] recursed
+     * to $RecursionLimit (facpoly_list.c refactor), which hung
+     * Integrate[x/(E^(3 x) - 1)^(1/3), {x, 0, Infinity}] for 20+ minutes */
+    assert_true("Head[TimeConstrained[Simplify[(E^(3 x) - 1)^(1/3), x > 0], 20]] === Power");
+    assert_true("Head[TimeConstrained[Simplify[x/(E^(3 x) - 1)^(1/3), x > 0], 20]] === Times");
 }
 
 static void test_no_leaks(void) {

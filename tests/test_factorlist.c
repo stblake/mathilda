@@ -75,6 +75,21 @@ void test_factorlist_nonpolynomial() {
           "{{1, 1}, {-1 + Sqrt[x], 1}, {Sqrt[x], 1}, {1 + Sqrt[x] + x, 1}}");
 }
 
+/* ---- Powers with a symbolic exponent: the generator pass (expsplit) ----
+ * Its reordering refactor once re-split the restored factors (E^x, E^(2 x))
+ * and recursed to $RecursionLimit, returning Hold[Factor[...]] debris; that
+ * hung Integrate[x/(E^(3 x) - 1)^(1/3), {x, 0, Infinity}] via Simplify. */
+void test_factorlist_symbolic_exponent() {
+    check("FactorList[-1 + E^(3 x)]",
+          "{{1, 1}, {-1 + E^x, 1}, {1 + E^x + E^(2 x), 1}}");
+    check("FactorList[E^(4 x) - 1]",
+          "{{1, 1}, {-1 + E^x, 1}, {1 + E^x, 1}, {1 + E^(2 x), 1}}");
+    check("FactorList[2^(3 n) - 8]",
+          "{{1, 1}, {-2 + 2^n, 1}, {4 + 2^(2 n) + 2^(1 + n), 1}}");
+    check("FactorList[(x + y)^(-3 + 3 e)]", "{{1, 1}, {(x + y)^e, 3}, {x + y, -3}}");
+    check("Expand[(Times@@Power@@@FactorList[-1 + E^(3 x)]) - (-1 + E^(3 x))]", "0");
+}
+
 /* ---- Round-trip invariant: Times @@ Power @@@ FactorList[p] == p ----
  * Order- and normalization-independent, so it validates the pairing even where
  * Mathilda's Factor orders factors differently from Mathematica. */
@@ -170,6 +185,7 @@ int main() {
     TEST(test_factorlist_options);
     TEST(test_factorlist_modulus);
     TEST(test_factorlist_nonpolynomial);
+    TEST(test_factorlist_symbolic_exponent);
     TEST(test_factorlist_roundtrip);
     TEST(test_factorlist_attributes);
     TEST(test_factorlist_arity);
