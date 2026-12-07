@@ -292,25 +292,79 @@ static bool symbol_has_own_value(const char* sym_name) {
     return def && def->own_values != NULL;
 }
 
+/* ---- bound variables of a pure function --------------------------------
+ * Function[v, body] and Function[{v1, ..., vk}, body] (a third argument is
+ * its attributes) BIND their formal parameters in the body: v is a dummy,
+ * like a slot, not a variable of the expression.  RootSum[p, Function[{v},
+ * b]] -- the outer sum over a cubic field's conjugates in GeneralisedGoursat
+ * answers -- sums b over the roots of p whatever v is called.
+ *
+ * Read as a free symbol, v was given a random value by the sampler like x,
+ * which turned Function[{v}, b(v, x)] into Function[{2.7}, b(2.7, x)]: a
+ * summand constant in the root, a different number, and so a decisive FALSE
+ * for an identically zero residual (D[F, x] - f for eleven correct answers
+ * of benchmark 265).  Its parameters are therefore never collected as free
+ * symbols and never substituted inside the body that binds them (a free x
+ * beside a Function[{x}, ...] keeps the inner x bound). */
+static bool zt_is_named_function(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count < 2) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type != EXPR_SYMBOL || h->data.symbol.name != SYM_Function) return false;
+    const Expr* p = e->data.function.args[0];
+    if (p->type == EXPR_SYMBOL) return true;
+    return p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL &&
+           p->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* Does the parameter spec of a named Function (its first argument) bind `name`? */
+static bool zt_params_bind(const Expr* params, const char* name) {
+    if (params->type == EXPR_SYMBOL) return params->data.symbol.name == name;
+    for (size_t i = 0; i < params->data.function.arg_count; ++i) {
+        const Expr* v = params->data.function.args[i];
+        if (v->type == EXPR_SYMBOL && v->data.symbol.name == name) return true;
+    }
+    return false;
+}
+
+/* The chain of parameter specs of the named Functions enclosing a node. */
+typedef struct ZtBound { const Expr* params; const struct ZtBound* up; } ZtBound;
+
+static bool zt_is_bound(const ZtBound* b, const char* name) {
+    for (; b; b = b->up)
+        if (zt_params_bind(b->params, name)) return true;
+    return false;
+}
+
 /* Walk `e` and collect interned-pointer identities of free symbols into
  * `out`. Symbols appearing only at *head* positions (e.g. Sin in Sin[x])
  * are intentionally ignored: substituting a function name with a number
- * would produce nonsense like 3[x]. */
-static void collect_free(const Expr* e, SymPtrSet* out) {
+ * would produce nonsense like 3[x].  A named Function contributes only its
+ * body's symbols less its own parameters (see zt_is_named_function). */
+static void collect_free_in(const Expr* e, SymPtrSet* out, const ZtBound* bound) {
     if (!e) return;
     if (e->type == EXPR_SYMBOL) {
         const char* name = e->data.symbol.name;
         if (is_known_constant(name)) return;
+        if (bound && zt_is_bound(bound, name)) return;
         if (symbol_has_own_value(name)) return;
         sps_add(out, name);
         return;
     }
     if (e->type == EXPR_FUNCTION) {
+        if (zt_is_named_function(e)) {
+            ZtBound nb = { e->data.function.args[0], bound };
+            collect_free_in(e->data.function.args[1], out, &nb);
+            return;
+        }
         /* Skip head; recurse into args only. */
         for (size_t i = 0; i < e->data.function.arg_count; ++i) {
-            collect_free(e->data.function.args[i], out);
+            collect_free_in(e->data.function.args[i], out, bound);
         }
     }
+}
+
+static void collect_free(const Expr* e, SymPtrSet* out) {
+    collect_free_in(e, out, NULL);
 }
 
 static bool has_free_symbols(const Expr* e) {
@@ -1579,7 +1633,7 @@ static Expr* zt_exactify_reals(const Expr* e) {
     if (!h && !args) return NULL;
     Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++)
-        out[i] = (args && args[i]) ? args[i] : expr_copy(e->data.function.args[i]);
+        out[i] = (args && args[i]) ? args[i] : expr_copy((Expr*)e->data.function.args[i]);
     Expr* r = expr_new_function(h ? h : expr_copy(e->data.function.head), out, n);
     free(out);
     free(args);
@@ -2639,6 +2693,25 @@ static Expr* substitute_symbols(const Expr* e, const char** syms, Expr** vals, s
     }
 
     if (e->type == EXPR_FUNCTION) {
+        if (n > 0 && zt_is_named_function(e)) {
+            /* the body is substituted for the symbols its parameters do not
+             * shadow; the parameter spec and the attributes stay as written */
+            const Expr* params = e->data.function.args[0];
+            const char** ks = malloc(sizeof(const char*) * n);
+            Expr** kv = malloc(sizeof(Expr*) * n);
+            size_t m = 0;
+            for (size_t i = 0; i < n; ++i)
+                if (!zt_params_bind(params, syms[i])) { ks[m] = syms[i]; kv[m] = vals[i]; ++m; }
+            size_t argc = e->data.function.arg_count;
+            Expr** new_args = malloc(sizeof(Expr*) * argc);
+            for (size_t i = 0; i < argc; ++i)
+                new_args[i] = i == 1 ? substitute_symbols(e->data.function.args[1], ks, kv, m)
+                                     : expr_copy((Expr*)e->data.function.args[i]);
+            free(ks); free(kv);
+            Expr* fn = expr_new_function(expr_copy((Expr*)e->data.function.head), new_args, argc);
+            free(new_args);
+            return fn;
+        }
         Expr* new_head = substitute_symbols(e->data.function.head, syms, vals, n);
         size_t argc = e->data.function.arg_count;
         Expr** new_args = malloc(sizeof(Expr*) * (argc > 0 ? argc : 1));
@@ -3024,7 +3097,7 @@ static Expr* zt_snap_cuts(const Expr* e, bool* amb, ZtCutMemo* memo) {
     if (!args && c != ZT_CUT_REAL) return NULL;
     Expr** out = malloc(sizeof(Expr*) * n);
     for (size_t i = 0; i < n; i++)
-        out[i] = (args && args[i]) ? args[i] : expr_copy(e->data.function.args[i]);
+        out[i] = (args && args[i]) ? args[i] : expr_copy((Expr*)e->data.function.args[i]);
     free(args);
     if (c == ZT_CUT_REAL) {
         /* b -> Re[b] onto the real axis, b -> I Im[b] onto the imaginary one */
@@ -3834,7 +3907,7 @@ static Expr* zt_abstract_elliptic(const Expr* e, const Expr* root, ZtEllAtoms* a
             args = (Expr**)malloc(sizeof(Expr*) * n);
             for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
         }
-        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+        if (args) args[i] = r ? r : expr_copy((Expr*)e->data.function.args[i]);
     }
     if (!args) return NULL;
     Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
@@ -3928,7 +4001,7 @@ static Expr* zt_abstract_zero_powers_rec(const Expr* e, ZtZeroPowers* t) {
             args = (Expr**)malloc(sizeof(Expr*) * n);
             for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
         }
-        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+        if (args) args[i] = r ? r : expr_copy((Expr*)e->data.function.args[i]);
     }
     if (!args) return NULL;
     Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
@@ -4232,7 +4305,7 @@ static Expr* pzq_abstract(const Expr* e, PzqAtoms* at) {
             args = (Expr**)malloc(sizeof(Expr*) * n);
             for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
         }
-        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+        if (args) args[i] = r ? r : expr_copy((Expr*)e->data.function.args[i]);
     }
     if (!args) return NULL;
     Expr* out = expr_new_function(expr_copy(e->data.function.head), args, n);
@@ -4444,7 +4517,7 @@ static Expr* pzq_merge_inert(const Expr* e) {
             args = (Expr**)malloc(sizeof(Expr*) * n);
             for (size_t j = 0; j < i; j++) args[j] = expr_copy(e->data.function.args[j]);
         }
-        if (args) args[i] = r ? r : expr_copy(e->data.function.args[i]);
+        if (args) args[i] = r ? r : expr_copy((Expr*)e->data.function.args[i]);
     }
     Expr* cur = NULL;
     if (args) {

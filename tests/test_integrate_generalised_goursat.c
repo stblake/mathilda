@@ -532,6 +532,44 @@ static void test_algnorm_primitive(void) {
              "{12, True, 2}");
 }
 
+/* Integrate once, closed and verified: FreeQ[F, Integrate] && PossibleZeroQ[D[F, t] - f]. */
+static void goursat_ok(const char* f) {
+    char buf[4096];
+    snprintf(buf, sizeof(buf),
+             "Module[{f = %s, F}, F = Integrate[f, t, Method -> \"GeneralisedGoursat\"];"
+             " FreeQ[F, Integrate] && PossibleZeroQ[D[F, t] - f]]", f);
+    check_eq(buf, "True");
+}
+
+/* The eleven cases benchmark 265 scored WRONG at v0.7026: correct answers
+ * (|D[F, t] - f| < 10^-40 at real and complex points) whose outer RootSum over
+ * a cubic field's conjugates, RootSum[p, Function[{v}, ...]], made
+ * PossibleZeroQ sample the bound v as a free variable and read False. */
+static void test_benchmark265_cubic_field_verified(void) {
+    /* G-unit-cubic-field-000 */
+    goursat_ok("(-99 - 240*t - 120*t^2 + 244*t^3 + 160*t^4)/(Sqrt[1 + t + t^4]*(584 + 508*t - 1216*t^2 - 608*t^3 + 508*t^4))");
+    /* G-ex-examples-024: the same integrand, from the examples corpus */
+    goursat_ok("(-99 - 240*t - 120*t^2 + 244*t^3 + 160*t^4)/(Sqrt[1 + t + t^4]*(584 + 508*t - 1216*t^2 - 608*t^3 + 508*t^4))");
+    /* G-s2026-sqrt-klein-019 */
+    goursat_ok("(-87 + 102*t - 36*t^2 - 6*t^3 + 3*t^4)/(Sqrt[1 + 3*t - 3*t^2 + t^3]*(50 + 8*t - 36*t^2 + 8*t^3 + 2*t^4))");
+    /* G-s2026-sqrt-mixed-008 */
+    goursat_ok("(24688 - 115806*t + 403858*t^2 - 1089567*t^3 + 1567188*t^4 - 1281696*t^5 + 740292*t^6 - 323406*t^7 + 105132*t^8 - 25382*t^9 + 4290*t^10 - 359*t^11)/(Sqrt[1 + 3*t - 3*t^2 + t^3]*(91240 + 23688*t - 758102*t^2 + 1455330*t^3 - 1486620*t^4 + 1101792*t^5 - 629520*t^6 + 277884*t^7 - 94020*t^8 + 24640*t^9 - 4338*t^10 + 346*t^11))");
+    /* G-s2026-sqrt-order3-021 */
+    goursat_ok("(-560 + 1876*t - 1947*t^2 - 487*t^3 + 3485*t^4 - 3957*t^5 + 2287*t^6 - 713*t^7 + 96*t^8)/(Sqrt[-1 + 6*t - 6*t^2 + 2*t^3]*(1475 - 9135*t + 24778*t^2 - 38702*t^3 + 37935*t^4 - 23803*t^5 + 9296*t^6 - 2016*t^7 + 172*t^8))");
+    /* G-s7-sqrt-klein-013 */
+    goursat_ok("(-8 + 16*t + 24*t^2 + 10*t^3 + t^4)/(Sqrt[10 + 12*t + 6*t^2 + t^3]*(64 + 112*t + 72*t^2 + 16*t^3 + t^4))");
+    /* G-s7-sqrt-klein-017 */
+    goursat_ok("(-2807508 + 9520962*t - 10920279*t^2 + 3418200*t^3 + 3716937*t^4 - 6236712*t^5 + 5550174*t^6 - 3338604*t^7 + 1487070*t^8 - 505578*t^9 + 127761*t^10 - 20892*t^11 + 1557*t^12)/(Sqrt[1 + 3*t - 3*t^2 + t^3]*(182480 + 47376*t - 1516204*t^2 + 2910660*t^3 - 2973240*t^4 + 2203584*t^5 - 1259040*t^6 + 555768*t^7 - 188040*t^8 + 49280*t^9 - 8676*t^10 + 692*t^11))");
+    /* G-s7-sqrt-order3-016 */
+    goursat_ok("(-1713 - 57*t + 558*t^2 + 166*t^3 - 13*t^4 + 3*t^5)/(Sqrt[-6 + 6*t + 6*t^2 + 2*t^3]*(372 + 276*t - 312*t^2 - 280*t^3 - 60*t^4 + 4*t^5))");
+    /* G-s7-sqrt-order3-023 */
+    goursat_ok("(2796 + 12534*t + 14289*t^2 + 2893*t^3 - 4298*t^4 - 2483*t^5 - 316*t^6 - 28*t^7 - 25*t^8)/(Sqrt[1 - 3*t - 3*t^2 - t^3]*(2796*t + 5937*t^2 + 3041*t^3 - 1575*t^4 - 2024*t^5 - 497*t^6 + 93*t^7 + 41*t^8))");
+    /* G-s11-sqrt-klein-011 */
+    goursat_ok("(409 - 428*t - 168*t^2 - 148*t^3 + 530*t^4 - 324*t^5 + 64*t^6 + 4*t^7 - 3*t^8)/(Sqrt[1 + 3*t - 3*t^2 + t^3]*(100 + 316*t - 324*t^2 - 148*t^3 + 284*t^4 - 108*t^5 + 4*t^6 + 4*t^7))");
+    /* G-s11-sqrt-order3-006 */
+    goursat_ok("(162 - 108*t - 450*t^2 + 765*t^3 - 9*t^4 - 96*t^5 + 129*t^6 - 108*t^7 - 162*t^8 - 27*t^9 - 9*t^10)/(Sqrt[3 + t^3]*(96 - 264*t + 32*t^3 + 11*t^4 + 96*t^6 - 264*t^7 + 32*t^9 + 11*t^10))");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -556,6 +594,7 @@ int main(void) {
     TEST(test_normalize_adjugate);
     TEST(test_integral_cubic_generator);
     TEST(test_algnorm_primitive);
+    TEST(test_benchmark265_cubic_field_verified);
 
     printf("All Integrate GeneralisedGoursat tests passed!\n");
     return 0;
