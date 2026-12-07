@@ -35,4 +35,12 @@ void mp_parallel_set_cap(long k);
  * driver that sizes its batches to the workers it has. */
 int mp_parallel_width(void);
 
+/* pthread_create with every signal blocked in the new thread: the worker
+ * discipline above, for a pool that is not mp_parallel_for's (src/ndarray.c).
+ * SIGPROF and SIGINT belong to the main thread -- a TimeConstrained handler
+ * running on a worker would re-arm, record or jump from the wrong stack.
+ * `th` is a pthread_t* (kept opaque so this header needs no <pthread.h>);
+ * returns pthread_create's result, 0 on success.  MATHILDA_THREADS only. */
+int mth_thread_create_masked(void* th, void* (*fn)(void*), void* arg);
+
 #endif

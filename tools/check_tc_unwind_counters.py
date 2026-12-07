@@ -65,6 +65,12 @@ TC_SELF = {
 # Counters that cannot be live across a deadline check, or that must NOT be
 # restored. Keyed `relpath:name`; every entry needs its reason.
 EXEMPT = {
+    "src/alg_curves/ac_cache.c:g_cache_n":
+        "container length, not a nesting counter: restoring it would desynchronise it from its array",
+    "src/poly/ratfun.c:g_rf_kernels":
+        "registered through its accessor ratfun_kernels_counter() in src/rat.c (rat_init)",
+    "src/poly/ratfun.c:g_rf_force_factored":
+        "registered through its accessor ratfun_force_factored_counter() in src/rat.c (rat_init)",
     "src/calculus/dsolve_common.c:ds_stash_n":
         "container length, not a nesting counter: restoring it would desynchronise it from its array",
     "src/expr.c:g_expr_pool_size":

@@ -1903,6 +1903,8 @@ Expr* ndarray_scalar_power(const Expr* a, double er, double ei) {
 #ifdef MATHILDA_THREADS
 #include <pthread.h>
 #include <unistd.h>
+#include "core.h"                 /* tc_async_defer_push / pop */
+#include "linalg/mp_parallel.h"   /* mth_thread_create_masked */
 
 /* Arrays smaller than this run serially: below it the thread spawn/join cost
  * dominates the actual kernel work. */
@@ -1939,6 +1941,10 @@ bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
         bool threaded[NDARRAY_MAX_THREADS];
         size_t chunk = (n + (size_t)nt - 1) / (size_t)nt;
         int nc = 0;
+        /* Workers start with every signal blocked, and no TimeConstrained
+         * unwinds this thread while they still read its stack (ctx, jb):
+         * the discipline of mp_parallel_for (src/linalg/mp_parallel.h). */
+        tc_async_defer_push();
         for (int t = 0; t < nt; t++) {
             size_t lo = (size_t)t * chunk;
             if (lo >= n) break;
@@ -1946,7 +1952,7 @@ bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
             if (hi > n) hi = n;
             jb[nc].fn = fn; jb[nc].ctx = ctx; jb[nc].lo = lo; jb[nc].hi = hi;
             jb[nc].ok = true;
-            threaded[nc] = (pthread_create(&th[nc], NULL, nd_thread_run, &jb[nc]) == 0);
+            threaded[nc] = (mth_thread_create_masked(&th[nc], nd_thread_run, &jb[nc]) == 0);
             if (threaded[nc]) mth_progress_workers_add(1);
             if (!threaded[nc]) jb[nc].ok = fn(ctx, lo, hi); /* spawn failed: inline */
             nc++;
@@ -1956,6 +1962,7 @@ bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
             if (threaded[t]) { pthread_join(th[t], NULL); mth_progress_workers_add(-1); }
             all = all && jb[t].ok;
         }
+        tc_async_defer_pop();
         return all;
     }
 #endif
@@ -1986,6 +1993,10 @@ int nd_parallel_reduce(size_t n, nd_reduce_chunk_fn fn, void* ctx,
         bool threaded[NDARRAY_MAX_THREADS];
         size_t chunk = (n + (size_t)nt - 1) / (size_t)nt;
         int nc = 0;
+        /* Workers start with every signal blocked, and no TimeConstrained
+         * unwinds this thread while they still read its stack (ctx, jb):
+         * the discipline of mp_parallel_for (src/linalg/mp_parallel.h). */
+        tc_async_defer_push();
         for (int t = 0; t < nt; t++) {
             size_t lo = (size_t)t * chunk;
             if (lo >= n) break;
@@ -1993,13 +2004,14 @@ int nd_parallel_reduce(size_t n, nd_reduce_chunk_fn fn, void* ctx,
             if (hi > n) hi = n;
             jb[nc].fn = fn; jb[nc].ctx = ctx; jb[nc].lo = lo; jb[nc].hi = hi;
             jb[nc].slot = slots + (size_t)nc * (size_t)ncomp;
-            threaded[nc] = (pthread_create(&th[nc], NULL, nd_reduce_run, &jb[nc]) == 0);
+            threaded[nc] = (mth_thread_create_masked(&th[nc], nd_reduce_run, &jb[nc]) == 0);
             if (threaded[nc]) mth_progress_workers_add(1);
             if (!threaded[nc]) fn(ctx, lo, hi, jb[nc].slot); /* spawn failed: inline */
             nc++;
         }
         for (int t = 0; t < nc; t++)
             if (threaded[t]) { pthread_join(th[t], NULL); mth_progress_workers_add(-1); }
+        tc_async_defer_pop();
         return nc;
     }
 #endif

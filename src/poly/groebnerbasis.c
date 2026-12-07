@@ -2076,6 +2076,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
 void groebner_init(void) {
     symtab_add_builtin("GroebnerBasis", builtin_groebner_basis);
     tc_register_unwind_counter(gb_f4_off_counter());
+    tc_register_unwind_counter(gbp_depth_counter());
     tc_register_unwind_counter(gb_flint_force_modular_counter());
     tc_register_unwind_counter(gb_f5_counter());
     /* Method -> {..., "Certify" -> False}: a timeout that skips

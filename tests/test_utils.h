@@ -160,6 +160,37 @@ static inline void assert_symbols_stable(const char* input, int reps) {
     expr_free(n0); expr_free(n1);
 }
 
+/* assert_temporaries_stable(input, reps): like assert_symbols_stable, but
+ * counting only Module / Unique temporaries (name$NNN).  For an input whose
+ * internal probes run under CPU budgets: how far each call gets varies from run
+ * to run, so a later call can reach a stage an earlier one timed out before and
+ * install its package lazily (GRTable`*, BuildTower, ...) -- a one-time,
+ * bounded set of new symbols, not a leak, which made the plain count fail at
+ * random under load (hrep_tests, Linux CI, 2026-12-08).  A leak is per-call
+ * temporaries that are never reclaimed; those are what this counts. */
+static inline void assert_temporaries_stable(const char* input, int reps) {
+    struct Expr* p = parse_expression(input);
+    expr_free(evaluate(p));
+    expr_free(p);
+    struct Expr* q = parse_expression(
+        "Length[Select[Join[Names[\"*`*\"], Names[\"*\"]], "
+        "StringMatchQ[#, RegularExpression[\".*\\\\$[0-9]+\"]] &]]");
+    struct Expr* n0 = evaluate(q);
+    for (int i = 0; i < reps; i++) {
+        p = parse_expression(input);
+        expr_free(evaluate(p));
+        expr_free(p);
+    }
+    struct Expr* n1 = evaluate(q);
+    expr_free(q);
+    if (!expr_eq(n0, n1)) {
+        char* a = expr_to_string(n0); char* b = expr_to_string(n1);
+        fprintf(stderr, "FAIL: %s leaks temporaries: %s -> %s over %d evaluations\n", input, a, b, reps);
+        abort();
+    }
+    expr_free(n0); expr_free(n1);
+}
+
 /* assert_eval_leak_free(input): repeated evaluation of `input` holds no memory. */
 static inline void assert_eval_leak_free(const char* input) {
     int64_t d = test_eval_live_delta(input, 4);

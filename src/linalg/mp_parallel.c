@@ -20,9 +20,21 @@
 #include <mpfr.h>
 #endif
 
-#if defined(MATHILDA_THREADS) && defined(USE_MPFR)
+#ifdef MATHILDA_THREADS
 #include <pthread.h>
 #include <signal.h>
+
+int mth_thread_create_masked(void* th, void* (*fn)(void*), void* arg) {
+    sigset_t all, old;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    int rc = pthread_create((pthread_t*)th, NULL, fn, arg);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    return rc;
+}
+#endif
+
+#if defined(MATHILDA_THREADS) && defined(USE_MPFR)
 #include <unistd.h>
 #ifdef USE_FLINT
 #include <flint/flint.h>

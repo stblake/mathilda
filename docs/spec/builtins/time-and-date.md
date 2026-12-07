@@ -77,6 +77,7 @@ Evaluates `expr`, generating an interrupt to abort the evaluation if it has not 
 **Features**:
 - `HoldAll`, `Protected`.
 - Returns the value of `expr` if it completes within `t` seconds of elapsed (wall-clock) time, as in the reference.
+- **The wake-up signal and threads** (v0.7030). The POSIX backstop is a `SIGPROF` from `ITIMER_PROF`, which is process-directed: Linux delivers it to any thread that does not block it, including OpenBLAS or FLINT pool threads created at library load. Only the thread that owns the evaluation records the timeout or takes the jump. On any other thread the handler only asks for another wake-up a millisecond of CPU later. Once installed, the handler stays installed: an external profiler's handler is put back when the call returns, but `SIG_DFL` never is. Restoring the default left a window in which a timer re-armed on another thread expired under the default action and killed the process (`groebner_methods_tests` on Linux CI). The `NDArray` element-wise workers now start with every signal blocked and defer the asynchronous unwind while they run, like every other worker pool.
 - Returns `$Aborted` if the budget is exhausted and no `failexpr` is provided.
 - Returns the (then-evaluated) value of `failexpr` if the budget is exhausted and the three-argument form is used. `failexpr` is **not** evaluated when the body completes in time.
 - `TimeConstrained[expr, Infinity]` imposes no time constraint.

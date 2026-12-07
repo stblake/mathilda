@@ -20,6 +20,7 @@ int gbm_start_fmt = 0;
 
 static int gbp_level = -1;          /* MATHILDA_GB_PROFILE, read once */
 static int gbp_depth = 0;           /* nested GroebnerBasis calls */
+int* gbp_depth_counter(void) { return &gbp_depth; }
 static int gbp_cur = GBP_OTHER;
 static double gbp_last = 0.0, gbp_start = 0.0;
 static double gbp_acc[GBP_N];

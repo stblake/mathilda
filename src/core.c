@@ -6797,6 +6797,23 @@ static volatile sig_atomic_t tc_body_live = 0;
 /* tc_check_deadline's poll count, and the count the SIGPROF handler last saw (see tc_sigprof_handler). */
 static volatile sig_atomic_t tc_poll_seq = 0;
 
+#ifdef MATHILDA_THREADS
+/* The deferred jump targets the main thread's tc_jmp_env, so it may only be
+ * taken there.  Worker threads (the parallel quadratic sieve and ECM in
+ * src/numbertheory/factorinteger/) allocate through these same guarded GMP
+ * hooks while a TimeConstrained timeout may already be pending; they must not
+ * jump.  Their regions are bracketed by tc_async_defer_push/pop with the main
+ * thread parked in pthread_join, so the timeout is taken on the main thread's
+ * next safe point after the workers have finished. */
+static pthread_t tc_main_thread;
+static int       tc_main_thread_set = 0;
+static int tc_on_main_thread(void) {
+    return !tc_main_thread_set || pthread_equal(pthread_self(), tc_main_thread);
+}
+#else
+#define tc_on_main_thread() 1
+#endif
+
 #ifndef _WIN32
 /* Arm ITIMER_PROF one-shot for `us` microseconds of process CPU time (never
  * (0,0), which would disarm).  setitimer is a plain system call, safe to make
@@ -6823,6 +6840,16 @@ static volatile sig_atomic_t tc_poll_seen = -1;
 static void tc_sigprof_handler(int sig, siginfo_t* info, void* uctx) {
     (void)sig; (void)info;
     if (!tc_body_live) return;          /* body finished; teardown disarms */
+    /* SIGPROF is process-directed: Linux hands it to ANY thread that does not
+     * block it -- an OpenBLAS or FLINT pool thread created at library load
+     * with every signal open, spinning on a core.  Recording the timeout or
+     * jumping from there is wrong (tc_jmp_env is the main thread's stack), so
+     * a foreign thread only asks again a millisecond of CPU later; the main
+     * thread, whose body is what is running out of time, takes it then. */
+    if (!tc_on_main_thread()) {
+        tc_arm_prof_us(TC_REARM_MIN_US);
+        return;
+    }
     /* The CPU timer is only the wake-up; the budget is elapsed time.  Woken
      * before the deadline (threads accrue CPU faster than wall time), re-arm
      * for what is left and carry on.  clock_gettime is async-signal-safe. */
@@ -6888,6 +6915,18 @@ static void tc_sigprof_handler(int sig, siginfo_t* info, void* uctx) {
     }
     siglongjmp(tc_jmp_env, 1);
 }
+
+/* Was `sa` someone else's SIGPROF handler (an external profiler), to be put
+ * back when TimeConstrained returns?  The default and SIG_IGN are not: once
+ * installed, our handler stays, a no-op outside a body (tc_body_live).  Putting
+ * SIG_DFL back opened a window in which a timer re-armed by the handler on
+ * another thread -- after the teardown's disarm, before it noticed the body had
+ * ended -- expired under the default action and killed the process with SIGPROF
+ * (Linux CI, groebner_methods_tests, v0.7029). */
+static bool tc_sa_is_external(const struct sigaction* sa) {
+    if (sa->sa_flags & SA_SIGINFO) return sa->sa_sigaction != tc_sigprof_handler;
+    return sa->sa_handler != SIG_DFL && sa->sa_handler != SIG_IGN;
+}
 #endif /* !_WIN32 */
 
 /* Take the deferred timeout jump from a safe point (no allocator lock held).
@@ -6895,22 +6934,6 @@ static void tc_sigprof_handler(int sig, siginfo_t* info, void* uctx) {
  * returns.  tc_timed_out is 1 only inside an active, timed-out TimeConstrained
  * body -- it is reset on entry and saved/restored around nesting -- so outside
  * that window this is a single-branch no-op that never touches tc_jmp_env. */
-#ifdef MATHILDA_THREADS
-/* The deferred jump targets the main thread's tc_jmp_env, so it may only be
- * taken there.  Worker threads (the parallel quadratic sieve and ECM in
- * src/numbertheory/factorinteger/) allocate through these same guarded GMP
- * hooks while a TimeConstrained timeout may already be pending; they must not
- * jump.  Their regions are bracketed by tc_async_defer_push/pop with the main
- * thread parked in pthread_join, so the timeout is taken on the main thread's
- * next safe point after the workers have finished. */
-static pthread_t tc_main_thread;
-static int       tc_main_thread_set = 0;
-static int tc_on_main_thread(void) {
-    return !tc_main_thread_set || pthread_equal(pthread_self(), tc_main_thread);
-}
-#else
-#define tc_on_main_thread() 1
-#endif
 
 static void tc_alloc_safepoint(void) {
     if (tc_force_unwind && tc_on_main_thread()) TC_LONGJMP(tc_jmp_env);
@@ -7620,7 +7643,7 @@ static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
      * time we consumed is charged to it, never refunded; one already past
      * comes back at 1 us, so it records its timeout at once.  A non-TC timer
      * (an external profiler) is put back as it was. */
-    sigaction(SIGPROF, &old_sa, NULL);
+    if (tc_sa_is_external(&old_sa)) sigaction(SIGPROF, &old_sa, NULL);
     {
         if (tc_load_deadlines()) {
             tc_deadline_active = 1;

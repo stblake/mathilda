@@ -305,10 +305,11 @@ static void test_no_circular_certificate(void) {
 static void test_repeated_calls_hold_no_memory(void) {
     assert_eval_leak_free("FunctionExpand[Hypergeometric2F1[1, 1, 2, z]]");
     assert_eval_leak_free("FunctionExpand[Hypergeometric2F1[1/2, 1, 3/2, z]]");
-    /* these two run CPU-budgeted Integrate probes, so their caches differ
-     * from run to run; the symbol table must not grow all the same */
-    assert_symbols_stable("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]", 3);
-    assert_symbols_stable("FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]]", 3);
+    /* these two run CPU-budgeted Integrate probes, so their caches -- and the
+     * packages they get far enough to load -- differ from run to run; no
+     * call may leave Module / Unique temporaries behind all the same */
+    assert_temporaries_stable("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]", 3);
+    assert_temporaries_stable("FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]]", 3);
 }
 
 int main(void) {

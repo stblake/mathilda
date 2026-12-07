@@ -121,6 +121,9 @@ static inline int gbp_switch(int ph) { return gbp_on ? gbp_switch_slow(ph) : 0; 
  * only; nested calls are folded into it). */
 void gbp_begin(void);
 void gbp_end(void);
+/* gbp_begin/gbp_end's nesting depth, for tc_register_unwind_counter: a
+ * timeout's jump skips gbp_end and would leave it raised for the session. */
+int* gbp_depth_counter(void);
 /* The monotonic clock in ns (for inclusive spans). */
 int64_t gbp_now_ns(void);
 /* A per-round line (MATHILDA_GB_PROFILE=2). */
