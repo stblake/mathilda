@@ -605,6 +605,45 @@ static void test_packed_monomials_restart(void) {
     ASSERT(n >= 100);
 }
 
+/* Exponents past 2^31 - 1, the largest a GBPoly holds (GB_EXP_MAX).  These
+ * segfaulted with every method: the Lex basis of three trinomials of degree
+ * < 4 x 10^4 has an exponent near 3.1 x 10^9, which wrapped to a negative int
+ * on the way back from FLINT and indexed the output's power cache with it; an
+ * input x^3000000000 wrapped on the way in.  The native engines (FLINT off,
+ * F5 declining to gbmod) wrapped inside their own monomial products.  Now
+ * every such exponent is saturated and counted, and the call stays
+ * unevaluated with GroebnerBasis::expbig -- under Check, Quiet, every
+ * method, with and without FLINT. */
+static void test_exponent_overflow(void) {
+    const char* tri = "{3 + 3*x^7387*y^23619*z^39475, 2 - 4*x^36816*y^13740*z^2897, "
+                      "4 - 4*x^22285*y^18916*z^38316}";
+    const char* meths[] = { "Automatic", "\"F4\"", "\"F5\"", "\"Buchberger\"" };
+    char buf[1024];
+    for (int flint_off = 0; flint_off < 2; flint_off++) {
+        if (flint_off) setenv("MATHILDA_GB_FLINT", "off", 1);
+        for (int m = 0; m < 4; m++) {
+            snprintf(buf, sizeof buf, "Check[GroebnerBasis[%s, {x, y, z}, MonomialOrder -> Lexicographic, "
+                     "Method -> %s, Modulus -> 32003], big, GroebnerBasis::expbig]", tri, meths[m]);
+            check_eq(buf, "big");
+        }
+        check_eq("Check[GroebnerBasis[{x^3000000000 - y, y^2 - 1}, {x, y}, Modulus -> 7], big, GroebnerBasis::expbig]", "big");
+        check_eq("Check[GroebnerBasis[{x^3000000000 - y, y^2 - 1}, {x, y}], big, GroebnerBasis::expbig]", "big");
+        if (flint_off) unsetenv("MATHILDA_GB_FLINT");
+    }
+    /* unevaluated, the input untouched */
+    check_eq("Quiet[GroebnerBasis[{x^3000000000 - y}, {x, y}]]", "GroebnerBasis[{x^3000000000 - y}, {x, y}]");
+    /* large exponents below the bound are answered: the output's power cache
+     * is not a dense array of 10^9 slots (8.4 GB and 24 s before) */
+    check_eq("GroebnerBasis[{x^1000000000 - y, y^2 - 1}, {x, y}, Modulus -> 7]",
+             "{6 + y^2, x^1000000000 + 6 y}");
+    check_eq("GroebnerBasis[{x^2147483647 - y, y^2 - 1}, {x, y}, Modulus -> 7]",
+             "{6 + y^2, x^2147483647 + 6 y}");
+    check_eq("GroebnerBasis[{x^100000000 - y, y^2 - 1}, {x, y}, MonomialOrder -> Lexicographic, Modulus -> 7]",
+             "{6 + y^2, x^100000000 + 6 y}");
+    /* a computation after an overflow is not affected (the count is a delta) */
+    check_eq("GroebnerBasis[{x^3 - y, y^2 - 1}, {x, y}]", "{-1 + y^2, x^3 - y}");
+}
+
 /* Inputs the differential fuzz found under the Faugere-Lachartre column
  * split before a reducer row's last column was recorded (its columns are not
  * ascending there: the entries past it were dropped -- an incomplete basis,
@@ -1504,6 +1543,7 @@ int main(void) {
     TEST(test_packed_monomials_widen);
     TEST(test_packed_divisibility_mask);
     TEST(test_packed_monomials_restart);
+    TEST(test_exponent_overflow);
     TEST(test_fuzz_regressions);
     TEST(test_output_canonical);
     TEST(test_output_fullform_pinned);

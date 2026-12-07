@@ -55,6 +55,12 @@ static void warn_once(const char* tag, const char* msg) {
     mth_message("GroebnerBasis", tag, "%s", msg);
 }
 
+/* An exponent past GB_EXP_MAX in an input or in the basis (groebner.h). */
+static void gb_warn_expbig(void) {
+    mth_message("GroebnerBasis", "expbig", "An exponent of the input or of the basis exceeds %d, "
+                "the largest the Groebner engines represent.", GB_EXP_MAX);
+}
+
 /* A prime the GF(p) engines take: below 2^64 with FLINT (nmod_mpoly), below
  * 2^31 without (gbmod.c's arithmetic). */
 static bool gb_modulus_is_prime(uint64_t m) {
@@ -1201,7 +1207,17 @@ static int gb_canon_terms(const GBPoly* p, const int* ord, GbTerm* t) {
  * the full computation. */
 typedef struct { int nv; int* cap; Expr*** pw; unsigned char* seen; Expr* ref; } GbPowCache;
 
+/* Powers are cached for exponents below GB_POW_CACHE (the cache is a dense
+ * array per variable: a basis with x^(10^8) must not allocate 10^8 slots);
+ * a larger power is built for each term. */
+#define GB_POW_CACHE 4096
 static Expr* gb_pow_node(GbPowCache* C, Expr* const* vars, int v, int e) {
+    if (e < 0 || e >= GB_POW_CACHE) {
+        Expr* pa[2] = { expr_copy(vars[v]), expr_new_integer(e) };
+        Expr* node = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
+        eval_mark_fixed_point(node);
+        return node;
+    }
     if (e >= C->cap[v]) {
         int nc = 2 * e + 8;
         Expr** grown = (Expr**)realloc(C->pw[v], sizeof(Expr*) * (size_t)nc);
@@ -1603,6 +1619,10 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
     GBPoly** F = (GBPoly**)malloc(sizeof(GBPoly*) * n_polys);
     size_t nF = 0;
     bool failed = false;
+    /* exponents past GB_EXP_MAX, in the input or anywhere in the
+     * computation, are counted (groebner.h): the call then stays
+     * unevaluated with GroebnerBasis::expbig */
+    long exp_ov0 = gb_exp_overflow_count();
     /* An input that is already an expanded polynomial in the variables -- a
      * sum of (rational) multiples of products of powers of them, which is
      * what a system almost always is -- is read as it stands: when every
@@ -1629,6 +1649,10 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
         F[nF++] = p;
     }
     gbp_switch(gph);
+    if (gb_exp_overflow_count() != exp_ov0) {
+        gb_warn_expbig();
+        failed = true;
+    }
     if (failed) {
         for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
         free(F);
@@ -1808,6 +1832,16 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
                     "the basis was computed by Buchberger's algorithm."
                   : "F4 does not cover this order, coefficient domain or form; "
                     "the basis was computed by Buchberger's algorithm.");
+
+    /* An exponent of the basis past GB_EXP_MAX was stored saturated: the
+     * basis is not the answer (groebner.h). */
+    if (!declined && gb_exp_overflow_count() != exp_ov0) {
+        for (size_t i = 0; i < out_n; i++) if (G && G[i]) gb_poly_free(G[i]);
+        free(G);
+        G = NULL; out_n = 0;
+        gb_warn_expbig();
+        declined = true;
+    }
 
     /* The weight matrix is still read by the RationalFunctions reduction
      * below (it orders the pseudo-reduction's products), so it is freed

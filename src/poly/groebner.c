@@ -504,6 +504,10 @@ GBPoly* gb_poly_scale(const GBPoly* a, const mpq_t c) {
     return r;
 }
 
+static long gb_exp_overflows = 0;
+long gb_exp_overflow_count(void) { return gb_exp_overflows; }
+void gb_exp_overflow_note(void) { gb_exp_overflows++; }
+
 GBPoly* gb_poly_mul_by_monomial(const GBPoly* a, const int* exps, const mpq_t c) {
     GBPoly* r = gb_poly_new(a->n_vars, a->order, a->elim_pivot);
     r->wmat = a->wmat;
@@ -515,7 +519,7 @@ GBPoly* gb_poly_mul_by_monomial(const GBPoly* a, const int* exps, const mpq_t c)
     mpq_t tcoef; mpq_init(tcoef);
     for (size_t i = 0; i < a->n_terms; i++) {
         const int* row = gb_exp_at(a, i);
-        for (int v = 0; v < a->n_vars; v++) tmp[v] = row[v] + exps[v];
+        for (int v = 0; v < a->n_vars; v++) tmp[v] = gb_exp_add(row[v], exps[v]);
         mpq_mul(tcoef, a->coefs[i], c);
         gb_poly_push_term(r, tmp, tcoef);
     }
@@ -638,11 +642,15 @@ GBPoly* gb_reduce(const GBPoly* p, GBPoly* const* basis, size_t n) {
      * reduction is possible. */
     bool reduced;
     size_t steps = 0;
+    long ov0 = gb_exp_overflow_count();
     do {
         reduced = false;
         /* past the deadline the (partial) remainder is returned: the caller's
          * loop stops at its own poll and the value is discarded */
         if ((++steps & 63) == 0 && tc_deadline_passed()) break;
+        /* an exponent saturated at GB_EXP_MAX (groebner.h): the remainder is
+         * meaningless and the caller discards it; reducing on would not end */
+        if (gb_exp_overflow_count() != ov0) break;
         for (size_t t = 0; t < r->n_terms; t++) {
             const int* re = gb_exp_at(r, t);
             for (size_t bi = 0; bi < n; bi++) {
@@ -1220,9 +1228,21 @@ static GBPoly** gb_buchberger_classic(GBPoly* const* F, size_t n, size_t* out_n)
     for (size_t h = 1; h < nG; h++) gm_update(&pairs, &nP, &capP, G, h, n_vars);
 
     /* Main loop: process pairs in normal-strategy order. */
+    long ov0 = gb_exp_overflow_count();
     while (true) {
         size_t pick = gm_pick_pair(pairs, nP, n_vars);
         if (pick == (size_t)-1) break;
+
+        /* an exponent saturated at GB_EXP_MAX (groebner.h): stop; the
+         * caller sees the count move and discards the basis */
+        if (gb_exp_overflow_count() != ov0) {
+            for (size_t k = 0; k < nP; k++) if (!pairs[k].dead) gm_pair_free(&pairs[k]);
+            free(pairs);
+            for (size_t k = 0; k < nG; k++) gb_poly_free(G[k]);
+            free(G);
+            *out_n = 0;
+            return NULL;
+        }
 
         /* Cooperative abort -- TimeConstrained[GroebnerBasis[...], t] stops
          * at the next pair instead of running to completion on pathological
@@ -1447,11 +1467,13 @@ GBPoly** gb_strong_buchberger(GBPoly* const* F, size_t n, size_t* out_n) {
     /* Completion: process every pair, adding S- and G-polynomial
      * remainders.  Safety cap mirrors gb_buchberger's deadline hook. */
     size_t head = 0;
+    long ov0 = gb_exp_overflow_count();
     while (head < nP) {
         /* the timeout is recorded, not jumped out of: stop here (see
-         * gb_buchberger_classic) */
-        if (tc_deadline_passed()) {
-            tc_note_deadline();
+         * gb_buchberger_classic); likewise on a saturated exponent */
+        int ov = gb_exp_overflow_count() != ov0;
+        if (ov || tc_deadline_passed()) {
+            if (!ov) tc_note_deadline();
             free(pairs);
             for (size_t k = 0; k < nG; k++) gb_poly_free(G[k]);
             free(G);
@@ -1862,7 +1884,7 @@ static void rf_sub_mul(RfPoly* r, size_t at, const fmpz_mpoly_q_t q, const int* 
     while (a < r->n || b < g->n) {
         int cmp;
         if (b < g->n)
-            for (int v = 0; v < nm; v++) e[v] = g->mexp[b * (size_t)nm + v] + s[v];
+            for (int v = 0; v < nm; v++) e[v] = gb_exp_add(g->mexp[b * (size_t)nm + v], s[v]);
         if (a >= r->n) cmp = -1;
         else if (b >= g->n) cmp = 1;
         else cmp = rf_cmp(r->mexp + a * (size_t)nm, e, nm);
@@ -2140,7 +2162,12 @@ static bool expr_term(struct Expr* e, struct Expr** vars, int n_vars,
         struct Expr* exp  = e->data.function.args[1];
         int vi = find_var_index(base, vars, n_vars);
         if (vi >= 0 && exp->type == EXPR_INTEGER && exp->data.integer >= 0) {
-            exps_out[vi] = (int)exp->data.integer;
+            exps_out[vi] = gb_exp_from_u64((uint64_t)exp->data.integer);
+            return true;
+        }
+        if (vi >= 0 && exp->type == EXPR_BIGINT && mpz_sgn(exp->data.bigint) > 0) {
+            gb_exp_overflow_note();             /* past any exponent a GBPoly holds */
+            exps_out[vi] = GB_EXP_MAX;
             return true;
         }
     }
@@ -2159,7 +2186,7 @@ static bool expr_term(struct Expr* e, struct Expr** vars, int n_vars,
                 break;
             }
             mpq_mul(coef_out, coef_out, sub_coef);
-            for (int v = 0; v < n_vars; v++) exps_out[v] += sub_exps[v];
+            for (int v = 0; v < n_vars; v++) exps_out[v] = gb_exp_add(exps_out[v], sub_exps[v]);
         }
         mpq_clear(sub_coef);
         free(sub_exps);
@@ -2173,9 +2200,26 @@ static bool expr_term(struct Expr* e, struct Expr** vars, int n_vars,
     return false;
 }
 
+static GBPoly* gb_from_expr_raw(struct Expr* e, struct Expr** vars, int n_vars,
+                                 GBOrder order, int elim_pivot,
+                                 const GBWeightMatrix* wmat);
+
+/* An exponent past GB_EXP_MAX (groebner.h) makes the input "not a
+ * polynomial the engines hold": NULL, as for any other unreadable input, so
+ * every caller declines instead of computing with a saturated exponent (the
+ * overflow stays counted: GroebnerBasis reports it). */
 GBPoly* gb_from_expr(struct Expr* e, struct Expr** vars, int n_vars,
                      GBOrder order, int elim_pivot,
                      const GBWeightMatrix* wmat) {
+    long ov0 = gb_exp_overflow_count();
+    GBPoly* p = gb_from_expr_raw(e, vars, n_vars, order, elim_pivot, wmat);
+    if (p && gb_exp_overflow_count() != ov0) { gb_poly_free(p); return NULL; }
+    return p;
+}
+
+static GBPoly* gb_from_expr_raw(struct Expr* e, struct Expr** vars, int n_vars,
+                                 GBOrder order, int elim_pivot,
+                                 const GBWeightMatrix* wmat) {
     if (!e) return NULL;
     GBPoly* p = gb_poly_new(n_vars, order, elim_pivot);
     if (order == GB_ORDER_MATRIX) p->wmat = wmat;

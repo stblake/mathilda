@@ -2673,7 +2673,15 @@ or that are used together with elimination/parameter variables, emit
 `GroebnerBasis::nimpl` and fall back to `Lexicographic`.
 
 Settings outside this table emit a `GroebnerBasis::nimpl` diagnostic to
-`stderr` and fall back to the default.  `MonomialOrder ->
+`stderr` and fall back to the default.
+
+The engines hold exponents up to 2^31 − 1 (`GB_EXP_MAX`). When an input
+exponent, or an exponent of the basis, would pass that bound, the call
+stays unevaluated with `GroebnerBasis::expbig` (`Eliminate::expbig` for
+`Eliminate`). For example, the Lex basis of three trinomials of degree
+below 4·10^4 can have an exponent near 3·10^9. Until v0.70XX such calls
+segfaulted. A big-integer exponent (`x^(10^30)`) is instead treated as an
+opaque indeterminate.  `MonomialOrder ->
 DegreeLexicographic` and the other named orders are built from a shared
 named-order weight matrix (`gb_build_order_matrix` in `src/poly/groebner.c`,
 also used by `PolynomialReduce` and the `CoefficientRules` / `MonomialList`

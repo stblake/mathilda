@@ -762,7 +762,7 @@ static GBPoly* gf_to_gbpoly(const Gf* G, slong k, const GBPoly* like) {
             fmpz_get_mpz(mpq_numref(r->coefs[t]), G->zb[k].coeffs + t);
             mpz_set_ui(mpq_denref(r->coefs[t]), 1);
         }
-        for (int v = 0; v < rv; v++) ie[v] = (int)ex[v];
+        for (int v = 0; v < rv; v++) ie[v] = gb_exp_from_u64(ex[v]);
     }
     r->n_terms = (size_t)len;
     gb_poly_normalize(r);
@@ -2474,7 +2474,7 @@ static GBPoly* gf_zpoly_to_gbpoly(const fmpz_mpoly_t P, const fmpz_mpoly_ctx_t Z
         fmpz_mpoly_get_term_exp_ui(ex, P, t, Z);
         fmpz_get_mpz(mpq_numref(c), P->coeffs + t);
         mpz_set_ui(mpq_denref(c), 1);
-        for (slong v = 0; v < nv; v++) ie[v] = (int)ex[v];
+        for (slong v = 0; v < nv; v++) ie[v] = gb_exp_from_u64(ex[v]);
         gb_poly_push_term(r, ie, c);
     }
     mpq_clear(c); free(ie);
@@ -4093,7 +4093,7 @@ int gb_flint_quotient(GBPoly* const* F, size_t n, int maxd,
                 fmpz* den = _fmpz_vec_init(nv * D);
                 if (gf_mult_matrices(&Dg, idx, nd, &S, num, den) && !Dg.expired) {
                     int* B = malloc(sizeof(int) * (size_t)(D * nv));
-                    for (slong i = 0; i < D * nv; i++) B[i] = (int)S.ex[i];
+                    for (slong i = 0; i < D * nv; i++) B[i] = gb_exp_from_u64(S.ex[i]);
                     mpq_t* M = malloc(sizeof(mpq_t) * (size_t)(nv * D * D));
                     mpz_t zn, zd; mpz_init(zn); mpz_init(zd);
                     for (slong v = 0; v < nv; v++)
