@@ -246,7 +246,10 @@ algNormPrimitive[B0_, m_] := Module[{B, atoms, imgs, th, mp, z, polys, Bz, nrm},
 ratIntAlg[rho_, m_] := Module[{num, den, q, r, out, C, rest, A, B, nrm, nsf, cof, inv, c},
   {num, den} = numDen[rho];
   {q, r} = PolynomialQuotientRemainder[num, den, m];
-  out = Integrate[Expand[q], m];
+  (* the polynomial part, term by term: no call into Integrate (a pinned
+     Method -> "GeneralisedGoursat" must not reach the Automatic cascade) *)
+  out = With[{cs = CoefficientList[Expand[q], m]},
+    If[cs === {}, 0, Expand[cs . (m^Range[Length[cs]]/Range[Length[cs]])]]];
   {C, rest} = hermiteRat[r, den, m];
   out += C;
   rest = gK[rest];

@@ -2373,7 +2373,18 @@ monotonically down.
      algorithm's form.
   If every stage gives up the call bubbles back unevaluated.
 - `Method -> "<name>"` option (3rd argument) bypasses the cascade and
-  dispatches strictly to a single subroutine, with no fallback:
+  dispatches strictly to a single subroutine, with no fallback. For
+  `"Trager"`, `"TragerKauers"`, `"Bertrand"`, `"Bronstein"`,
+  `"GeneralisedGoursat"` and `"Roach"` the method also stays inside its own
+  algorithm (v0.7023): a rational part is integrated by `"BronsteinRational"`
+  alone, a polynomial part term by term, Bronstein's kernel substitutions skip
+  their shortcut through the cascade, and Roach's integration by parts finds
+  its antiderivative by Roach's indefinite method. The packages read
+  ``Integrate`PinnedMethodQ[]`` (True while the innermost `Integrate` call was
+  pinned); ``Integrate`PinnedCascadeCount[]`` counts the Automatic `Integrate`
+  calls a pinned method makes. Other methods still hand sub-integrals to the
+  Automatic cascade (DerivativeDivides' substituted integrand, the
+  radical substitutions' rational integrand, Newton-Leibniz' antiderivative):
   - `"Automatic"` — default cascade above.
   - `"BronsteinRational"` — `Integrate\`BronsteinRational[f, x]`.  The list
     form selects the algorithms of Bronstein, *Symbolic Integration I*, ch. 2:

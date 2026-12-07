@@ -500,7 +500,9 @@ brHTKernelSubstitution[g_, x_Symbol] := Module[{ks, k, u, t = Bronstein`Private`
   (* the whole cascade in t first (its real ArcTan/Log forms: Int Sqrt[t]/(1 + t^2)
      in 0.01 s), then this method in t, whose RootSum answers and certificates
      are kept *)
-  G = Quiet[Internal`CPUTimeConstrained[Integrate[h, t], brOption["KernelSubstitutionTime"], $Failed]];
+  (* a pinned Method -> "Bronstein" skips the cascade and runs this method in t *)
+  G = If[TrueQ[Integrate`PinnedMethodQ[]], $Failed,
+    Quiet[Internal`CPUTimeConstrained[Integrate[h, t], brOption["KernelSubstitutionTime"], $Failed]]];
   If[G === $Failed || ListQ[G] || !FreeQ[G, Integrate | Inactive] || !brElementaryAnswerQ[G] ||
       !antiderivativeQ[h, G, t],
     G = Quiet[Internal`CPUTimeConstrained[BronsteinIntegrate[h, t], 4 brOption["KernelSubstitutionTime"], $Failed]]];

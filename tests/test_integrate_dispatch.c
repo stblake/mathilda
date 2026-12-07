@@ -604,6 +604,73 @@ static void test_constant_factor_split(void) {
     assert_eval_eq("PolynomialGCD[1 + x, Sqrt[a] Sqrt[b] (1 + x)]", "1 + x", 0);
 }
 
+
+/* A pinned method stays inside its own algorithm: Integrate[f, x, Method ->
+ * "X"] for Trager, Bertrand, Bronstein, GeneralisedGoursat and Roach never
+ * hands a sub-problem to the Automatic cascade.  Integrate`PinnedCascadeCount[]
+ * counts Automatic Integrate frames entered while a pinned method runs; every
+ * case below made one or two before (a rational part, Bronstein's kernel
+ * substitutions, Roach's integration by parts) and makes none now, with the
+ * same answers. */
+static void run_src(const char* src) {
+    Expr* p = parse_expression(src);
+    Expr* r = evaluate(p);
+    expr_free(p);
+    if (r) expr_free(r);
+}
+
+/* `call` answers (an antiderivative of Integrate`pcF, checked by PossibleZeroQ
+ * on its derivative) without entering the Automatic cascade. */
+static void pinned_case(const char* call) {
+    char buf[1024];
+    snprintf(buf, sizeof buf,
+             "Module[{c0 = Integrate`PinnedCascadeCount[], r}, r = %s; "
+             "{FreeQ[r, Integrate] && PossibleZeroQ[D[r, x] - Integrate`pcF], "
+             "Integrate`PinnedCascadeCount[] - c0}]", call);
+    assert_eval_eq(buf, "{True, 0}", 0);
+}
+
+static void test_pinned_method_stays_in_method(void) {
+    assert_eval_eq("Integrate`PinnedMethodQ[]", "False", 0);
+    /* the integrand rides in Integrate`pcF so the check differentiates it */
+    run_src("Integrate`pcF = x/Sqrt[x^4 + 1] + 1/(x^2 + 1)");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Trager\"]");
+    run_src("Integrate`pcF = 1/(x^3 + 1)");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Trager\"]");
+    run_src("Integrate`pcF = 1/(x^2 + 1) + D[(x^3 + 3 x)/Sqrt[x^5 + 1], x]");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Bertrand\"]");
+    run_src("Integrate`pcF = Sqrt[1 + Log[x]]/x");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Bronstein\"]");
+    run_src("Integrate`pcF = E^x Sqrt[1 + E^x]");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Bronstein\"]");
+    run_src("Integrate`pcF = Sec[x]^2 Sqrt[Tan[x]]");
+    pinned_case("Integrate[Integrate`pcF, x, Method -> \"Bronstein\"]");
+    run_src("Integrate`pcF = (x^4 + 1)/Sqrt[x^3 - 1] + x/(x^2 + 1)");
+    /* a partial answer: the remainder is certified non-elementary and kept
+     * Inactive, never handed to the cascade */
+    assert_eval_eq("Module[{c0 = Integrate`PinnedCascadeCount[], r}, "
+                   "r = Integrate[Integrate`pcF, x, Method -> \"GeneralisedGoursat\"]; "
+                   "{!FreeQ[r, Inactive[Integrate]], Integrate`PinnedCascadeCount[] - c0}]",
+                   "{True, 0}", 0);
+    /* Roach's definite integration by parts now finds v by Roach's own
+     * indefinite method; this one stays unevaluated as before */
+    assert_eval_eq("Module[{c0 = Integrate`PinnedCascadeCount[]}, "
+                   "Integrate[ArcTan[x]/x^2, {x, 1, Infinity}, Method -> \"Roach\"]; "
+                   "Integrate`PinnedCascadeCount[] - c0]", "0", 0);
+    /* Automatic is untouched, and a pinned method's own Automatic recursion
+     * (DerivativeDivides integrating its substituted integrand) is counted */
+    assert_eval_eq("Module[{c0 = Integrate`PinnedCascadeCount[]}, "
+                   "Integrate[x/Sqrt[x^4 + 1] + 1/(x^2 + 1), x]; "
+                   "Integrate`PinnedCascadeCount[] - c0]", "0", 0);
+    assert_eval_eq("Module[{c0 = Integrate`PinnedCascadeCount[]}, "
+                   "Integrate[2 x Cos[x^2], x, Method -> \"DerivativeDivides\"]; "
+                   "Integrate`PinnedCascadeCount[] - c0 > 0]", "True", 0);
+    /* the flag does not outlive the call, nor a TimeConstrained timeout */
+    assert_eval_eq("Integrate`PinnedMethodQ[]", "False", 0);
+    run_src("TimeConstrained[Integrate[Sqrt[x^7 + x + 1] Log[x]^3, x, Method -> \"Bronstein\"], 0.05]");
+    assert_eval_eq("Integrate`PinnedMethodQ[]", "False", 0);
+}
+
 void test_integrate_dispatch(void) {
     symtab_init();
     core_init();
@@ -633,6 +700,7 @@ void test_integrate_dispatch(void) {
     TEST(test_like_kernels_merged);
     TEST(test_constant_factor_split);
     TEST(test_crctable_formula493_m_minus_one);
+    TEST(test_pinned_method_stays_in_method);
 
     printf("All Integrate dispatch tests passed!\n");
 }

@@ -210,10 +210,12 @@ integrateCurve[c_, x_Symbol, 1, G_, method_String] :=
   <|"Algebraic" -> rationalIntegral[c G, x], "Logs" -> {}, "Y" -> Unique["Y"]|>;
 integrateCurve[c_, x_Symbol, m_Integer, G_, method_String] := integrateComponent[c, x, m, G, method];
 
-rationalIntegral::usage = "rationalIntegral[r, x] is the integral of the rational function r over Q (Integrate, which is exact on rational functions).";
+rationalIntegral::usage = "rationalIntegral[r, x] is the integral of the rational function r over Q (Integrate, which is exact on rational functions). Under a pinned Method (Integrate`PinnedMethodQ[]) it is Bronstein's rational algorithm alone (Method -> \"BronsteinRational\": Hermite reduction and Lazard-Rioboo-Trager), never the Automatic cascade.";
 rationalIntegral[r_, x_Symbol] := Module[{res},
   If[Together[r] === 0, Return[0]];
-  res = Integrate[r, x];
+  res = If[TrueQ[Integrate`PinnedMethodQ[]],
+    Integrate[r, x, Method -> "BronsteinRational"],
+    Integrate[r, x]];
   If[!FreeQ[res, Integrate], throwInternal["RationalIntegralUnevaluated", <|"r" -> r|>]];
   res];
 

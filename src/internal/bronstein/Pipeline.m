@@ -532,7 +532,10 @@ brKernelSubstitution[f_, x_Symbol] := Module[{logs, exps, e0, rs, d, w, th, u = 
   (* the whole cascade in u, not Trager alone: its Euler substitution closes a square
      root of a quadratic in 0.02 s where Trager took 26 s (257 cM-3-152); h has no
      kernel left, so this cannot come back here *)
-  G = Quiet[Internal`CPUTimeConstrained[Integrate[h, u],
+  (* a pinned Method -> "Bronstein" never takes the shortcut through the
+     Automatic cascade: it integrates h by this method in u instead *)
+  G = Quiet[Internal`CPUTimeConstrained[
+    If[TrueQ[Integrate`PinnedMethodQ[]], BronsteinIntegrate[h, u], Integrate[h, u]],
     If[Head[th] === Log, brOption["KernelSubstitutionTime"], brOption["KernelSubstitutionExpTime"]], $Failed]];
   If[G === $Failed || ListQ[G] || !FreeQ[G, Integrate | Inactive], Return[None]];
   (* the cascade may answer h with a special function (a binomial's 2F1); only

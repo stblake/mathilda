@@ -1936,6 +1936,50 @@ static void trager_lazy_load(void) {
         "cannot locate src/internal/trager/Trager.m on disk.");
 }
 
+/* ---- Is the innermost Integrate call a pinned method? -------------------
+ * g_integrate_pinned is 1 while the innermost Integrate frame was given an
+ * explicit Method -> "X" (indefinite or definite), and while a method's
+ * qualified symbol (Integrate`Trager[f, x], ...) runs outside any Integrate;
+ * 0 under Automatic.  It is saved, set and restored per frame, not counted,
+ * so an Automatic sub-integral that a pinned method spawns (DerivativeDivides'
+ * substituted integrand) is Automatic again inside.  The method packages read
+ * it through Integrate`PinnedMethodQ[] and, when it is True, take only their
+ * own algorithm's steps: a shortcut through the Automatic cascade (a rational
+ * part handed to Integrate, Bronstein's kernel substitution, Roach's
+ * integration by parts) is replaced by the method's own sub-algorithm or
+ * skipped.  Registered with the TimeConstrained unwind registry
+ * (integrate_init), so a timeout inside a pinned call cannot leave it set. */
+static int g_integrate_pinned = 0;
+static int g_integrate_definite_depth;   /* defined with the definite path */
+
+/* Automatic Integrate frames entered while a pinned method was running: the
+ * audit counter behind Integrate`PinnedCascadeCount[] (a test reads it before
+ * and after a pinned call).  Only ever increased. */
+static long g_integrate_pinned_cascades = 0;
+
+static Expr* builtin_integrate_pinned_cascade_count(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 0) return NULL;
+    return expr_new_integer((int64_t)g_integrate_pinned_cascades);
+}
+
+static int integrate_pin_set(int pinned) {
+    int saved = g_integrate_pinned;
+    g_integrate_pinned = pinned;
+    return saved;
+}
+
+/* A qualified method symbol: pinned when called outside any Integrate, else
+ * the enclosing frame decides (the cascade calls the same symbols). */
+static int integrate_pin_toplevel(void) {
+    return integrate_pin_set(g_integrate_depth == 0 && g_integrate_definite_depth == 0
+                             ? 1 : g_integrate_pinned);
+}
+
+static Expr* builtin_integrate_pinned_q(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 0) return NULL;
+    return expr_new_symbol(g_integrate_pinned ? SYM_True : SYM_False);
+}
+
 /* Shared body of the two method symbols: `engine` is "Trager" or "Kauers".
  * Same async-defer / message-suppression discipline as the ParallelMixedTower
  * symbol (see builtin_integrate_pmt); a {"not elementary", ...} certificate is
@@ -1965,11 +2009,17 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
 }
 
 static Expr* builtin_integrate_trager(Expr* res) {
-    return integrate_trager_common(res, "Trager");
+    int pin = integrate_pin_toplevel();
+    Expr* r = integrate_trager_common(res, "Trager");
+    g_integrate_pinned = pin;
+    return r;
 }
 
 static Expr* builtin_integrate_trager_kauers(Expr* res) {
-    return integrate_trager_common(res, "Kauers");
+    int pin = integrate_pin_toplevel();
+    Expr* r = integrate_trager_common(res, "Kauers");
+    g_integrate_pinned = pin;
+    return r;
 }
 
 /* Method -> "Trager" / "TragerKauers" stage: decline (leave Integrate
@@ -2045,8 +2095,11 @@ static Expr* gg_run(Expr* f, Expr* x, double budget) {
 
 static Expr* builtin_integrate_generalised_goursat(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
-    return gg_run(res->data.function.args[0], res->data.function.args[1],
-                  cascade_budget("Integrate`$GeneralisedGoursatBudget", 30.0));
+    int pin = integrate_pin_toplevel();
+    Expr* r = gg_run(res->data.function.args[0], res->data.function.args[1],
+                     cascade_budget("Integrate`$GeneralisedGoursatBudget", 30.0));
+    g_integrate_pinned = pin;
+    return r;
 }
 
 static Expr* gg_answer(Expr* r, Expr* x, bool allow_partial);
@@ -2161,7 +2214,15 @@ static void bronstein_lazy_load(void) {
 /* Integrate`Bronstein[f, x]: same async-defer / message-suppression discipline
  * as the Trager symbol; a {"not elementary", ...} certificate is announced as
  * Integrate::nonelem after both regions are popped. */
+static Expr* builtin_integrate_bronstein_body(Expr* res);
 static Expr* builtin_integrate_bronstein(Expr* res) {
+    int pin = integrate_pin_toplevel();
+    Expr* r = builtin_integrate_bronstein_body(res);
+    g_integrate_pinned = pin;
+    return r;
+}
+
+static Expr* builtin_integrate_bronstein_body(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     if (tc_async_region_active()) return NULL;   /* no nested heavy method */
     bronstein_lazy_load();
@@ -2254,7 +2315,12 @@ static Expr* bertrand_run(Expr* res, bool cascade) {
     return result;   /* antiderivative, or a {"not elementary"|"failed", reason} List */
 }
 
-static Expr* builtin_integrate_bertrand(Expr* res) { return bertrand_run(res, false); }
+static Expr* builtin_integrate_bertrand(Expr* res) {
+    int pin = integrate_pin_toplevel();
+    Expr* r = bertrand_run(res, false);
+    g_integrate_pinned = pin;
+    return r;
+}
 
 /* Integrate`BertrandCascade[f, x]: the Automatic cascade's call -- the same,
  * except that a curve needing a model over a number field (an even-degree
@@ -4759,6 +4825,20 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     return out;
 }
 
+/* Does a definite call carry Method -> m with m other than "Automatic"?  (Its
+ * options trail the range specs; integrate_definite validates them.) */
+static int integrate_definite_method_pinned(const Expr* res) {
+    for (size_t i = 2; i < res->data.function.arg_count; i++) {
+        const Expr* o = res->data.function.args[i];
+        if (option_lhs_is((Expr*)o, SYM_Method)) {
+            const Expr* v = o->data.function.args[1];
+            return !(v->type == EXPR_STRING && strcmp(v->data.string, "Automatic") == 0) &&
+                   !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic);
+        }
+    }
+    return 0;
+}
+
 /* integrate_definite, bracketed by the definite-level nonelem deferral (see
  * g_integrate_definite_depth).  Only the outermost definite frame decides: a
  * nested definite sub-integral's decline is not the user's answer. */
@@ -4766,7 +4846,9 @@ static Expr* integrate_definite_scoped(Expr* res) {
     if (g_integrate_definite_depth == 0)
         intg_definite_pending_clear();   /* drop anything a longjmp stranded */
     g_integrate_definite_depth++;
+    int pin_saved = integrate_pin_set(integrate_definite_method_pinned(res));
     Expr* r = integrate_definite(res);
+    g_integrate_pinned = pin_saved;
     /* Exponent normal form, once, at the outermost definite frame.  The family
      * recognisers read an exponential's exponent as a polynomial (or Laurent
      * polynomial) in x with no constant term, so a factored exponent hides the
@@ -5492,6 +5574,9 @@ static Expr* builtin_integrate_body(Expr* res) {
     }
 
     Expr* result = NULL;
+    /* this frame decides whether the packages below may use the cascade */
+    if (g_integrate_pinned && method == METHOD_AUTOMATIC) g_integrate_pinned_cascades++;
+    int pin_saved = integrate_pin_set(method != METHOD_AUTOMATIC);
     bool cascade_nonelem = false;   /* a Trager/Bronstein certificate in this pass */
     bool trager_expired = false, bronstein_expired = false;   /* budget ran out: resume later */
     switch (method) {
@@ -5867,6 +5952,7 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_INVALID:
             break;  /* unreachable: handled above */
     }
+    g_integrate_pinned = pin_saved;
 
     /* Single post-method normalisation chokepoint: flatten x-free
      * reciprocal/product powers across every method's output, and — for
@@ -5938,6 +6024,7 @@ void integrate_init(void) {
      * must not leave the definite depth raised, or every later Integrate::nonelem
      * would be deferred forever. */
     tc_register_unwind_counter(&g_integrate_definite_depth);
+    tc_register_unwind_counter(&g_integrate_pinned);
     tc_register_unwind_counter(integrate_idiv_defer_counter());
     /* Raised around speculative quadratures all over DSolve; a TimeConstrained abort
      * inside one left it raised for the rest of the session (every later
@@ -5984,6 +6071,21 @@ void integrate_init(void) {
         "Bounded by Integrate`$GeneralisedGoursatBudget seconds (default 30); as the Automatic "
         "cascade's pseudo-elliptic stage, by Integrate`$GeneralisedGoursatCascadeBudget "
         "(default 10), and only an elementary answer is taken there.");
+    symtab_add_builtin("Integrate`PinnedCascadeCount", builtin_integrate_pinned_cascade_count);
+    symtab_get_def("Integrate`PinnedCascadeCount")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`PinnedCascadeCount",
+        "Integrate`PinnedCascadeCount[] is the number of Automatic Integrate calls made "
+        "so far in the session from inside a pinned method (see Integrate`PinnedMethodQ). "
+        "An audit counter: the difference across one Integrate[f, x, Method -> \"X\"] "
+        "is how often method X handed a sub-problem to the Automatic cascade.");
+    symtab_add_builtin("Integrate`PinnedMethodQ", builtin_integrate_pinned_q);
+    symtab_get_def("Integrate`PinnedMethodQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`PinnedMethodQ",
+        "Integrate`PinnedMethodQ[] is True while the innermost Integrate call was given "
+        "an explicit Method -> \"X\" (or a method's qualified symbol such as "
+        "Integrate`Trager[f, x] runs outside any Integrate), False under Automatic. A "
+        "method package reads it to keep a pinned call inside its own algorithm: it "
+        "then never hands a sub-problem to the Automatic cascade.");
     /* The Trager / TragerKauers method symbols (lazy-load
      * src/internal/trager/Trager.m). */
     symtab_add_builtin("Integrate`Trager", builtin_integrate_trager);

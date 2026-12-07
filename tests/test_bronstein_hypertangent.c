@@ -138,7 +138,13 @@ static void test_shape_a_kernel(void) {
     BR_NATIVE("(1 + Tan[x]^2) Sqrt[Tan[x]]");
     BR_NATIVE("Tan[x] Sqrt[Tan[x]^2 + 1]");
     BR_NATIVE("Tan[Sqrt[x]]/Sqrt[x]");
-    BR_NATIVE("Sqrt[x] + Sqrt[Tan[x]]");       /* support split, each group native */
+    /* support split, each group native.  Since v0.7023 a pinned Bronstein no
+     * longer borrows the cascade's real ArcTan/Log form for the tangent group
+     * (its kernel substitution runs this method in t), so the answer may carry
+     * complex constants: verified and free of exponentials */
+    br_eq("Module[{brF = Integrate[Sqrt[x] + Sqrt[Tan[x]], x, Method -> \"Bronstein\"]}, "
+          "FreeQ[brF, Integrate] && FreeQ[brF, Power[E, _]] && "
+          "TrueQ[PossibleZeroQ[D[brF, x] - (Sqrt[x] + Sqrt[Tan[x]])]]]", "True", __FILE__, __LINE__);
     BR_CASCADE("Sqrt[Tan[x]]");
     /* a certificate in t is one in x (u rational in x) */
     BR_NONELEM("Sqrt[1 + Tan[x]^3]");

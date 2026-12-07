@@ -2904,3 +2904,12 @@ Approved by the user after the 272 study (benchmarks/272-groebner-sympy-thread).
   - [ ] G3.6 GF(2): dedicated boolean engine (square-free monomials as variable bitsets once the field equations are in, 64 coefficients per word rows, M4RI-style elimination).
   - [ ] G3.7 Lex: sparse FGLM for shape position (after G3.1-G3.4 move the DRL side).
   - Rerun benchmark 272 after each step; record in its README Runs section.
+
+## Pinned Integrate methods that still reach the Automatic cascade (audit 2026-12-07, after v0.7023)
+
+Trager, TragerKauers, Bertrand, Bronstein, GeneralisedGoursat and Roach are clean (`Integrate`PinnedCascadeCount[]` stays 0). The others, from the audit (file:line at v0.7023; a = the method's own recursion, b = hand-off to other stages, c = rational/polynomial sub-integral that could take `Method -> "BronsteinRational"` when pinned):
+- [ ] c: LinearRadicals (integrate_linrad.c:124), QuadraticRadicals (integrate_quadrad.c:148), LinearRatioRadicals (integrate_linratiorad.c:141), ChebychevAlgebraic (integrate_chebychev.c:151), Weierstrass (integrate_jeffrey.c:143), RischTranscendental trig front end (risch_trig_frontend.c:551, :783), PolyLogLadder (PolyLogLadder.m:92, :444, :446, :587, :639), ParallelMixedTower/Special (ParallelMixed.m:2076), Undefined (integrate_unknown.c:354 via :534).
+- [ ] b: RischTranscendental remainders (risch_singleext.c:638, risch_field_integrate.c:2632), Undefined residual_integral (integrate_unknown.c:441, :450), Residue sign probe (integrate_residue.c:4438), MeijerConv boundary probe (MeijerConvolution.m:196).
+- [ ] a (decide: Automatic or the same pinned method inside?): DerivativeDivides (integrate_derivdivides.c:212), PolyLogLadder (:302, :373, :395, :577), Holonomic (Holonomic.m:196), Undefined (:605), NewtonLeibniz (integrate_newton_leibniz.c:1553), LineIntegral (integrate_line.c:639), DiffUnderInt, Symmetry, King, Piecewise.
+- Note: an inner Automatic call made under a pinned top-level call runs without the TimeConstraint budget (integrate.c arms it only for Automatic or an explicit TimeConstraint).
+- [ ] Bronstein presentation, pinned: `Sqrt[x] + Sqrt[Tan[x]]` (support split) now answers with complex constants, `Sqrt[a + Log[x]]/x` in expanded form; the real ArcTan/Log and compact forms came from the cascade's Euler substitution that a pinned call no longer borrows (v0.7023). A real-form / factored presentation step in brHTPresent and the kernel substitution would restore them in-method.

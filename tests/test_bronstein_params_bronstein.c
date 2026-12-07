@@ -131,8 +131,11 @@ static void test_bronstein_end_to_end(void) {
                  "With[{f = %s}, With[{F = Quiet[Integrate`Bronstein[f, x]]}, !ListQ[F] && PossibleZeroQ[D[F, x] - f]]]", elem[i]);
         BR_TRUE(buf);
     }
-    /* since v0.6697 through the kernel substitution u = Log[x] (the cascade in u) */
-    BR_EQ("Integrate[Sqrt[Global`a + Log[x]]/x, x, Method -> \"Bronstein\"]", "2/3 (a + Log[x])^(3/2)");
+    /* through the kernel substitution u = Log[x]: since v0.7023 a pinned
+     * Bronstein integrates Sqrt[a + u] by this method in u, not by the cascade
+     * in u, and its form expands the power; Factor gives the compact form */
+    BR_EQ("Factor[Integrate[Sqrt[Global`a + Log[x]]/x, x, Method -> \"Bronstein\"]]", "2/3 (a + Log[x])^(3/2)");
+    BR_EQ("Integrate[Sqrt[Global`a + Log[x]]/x, x]", "2/3 (a + Log[x])^(3/2)");
     /* a parameter in the exponent: E^(-c x) is (E^(c x))^-1, decided by the
      * structure theorem over Q(c) (it was "exponential relation not decided"
      * while the parameter was solved for as an unknown multiplier) */

@@ -695,7 +695,14 @@ Roach`ibp[f_, x_, a_, b_, assum_] := Module[{u, v, du, bt, r},
   u = u[[1]];
   v = Together[f/u];
   If[!FreeQ[v, u[[0]]], Return[$Failed]];
-  v = Integrate[v, x];
+  (* a pinned Method -> "Roach" never hands v to the Automatic cascade: a
+     rational v by Bronstein's rational algorithm, any other by Roach's own
+     indefinite method (eq. 26) *)
+  v = Which[
+    !TrueQ[Integrate`PinnedMethodQ[]], Integrate[v, x],
+    PolynomialQ[Numerator[v], x] && PolynomialQ[Denominator[v], x],
+      Integrate[v, x, Method -> "BronsteinRational"],
+    True, Integrate[v, x, Method -> "Roach"]];
   If[!FreeQ[v, Integrate], Return[$Failed]];
   bt = Limit[u v, x -> b, Direction -> "FromBelow"] - Limit[u v, x -> a, Direction -> "FromAbove"];
   If[!FreeQ[bt, Limit | Indeterminate | DirectedInfinity | ComplexInfinity], Return[$Failed]];
