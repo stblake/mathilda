@@ -2,7 +2,8 @@ name: Release (prebuilt binaries)
 
 # Weekly release: builds self-contained Mathilda bundles and installers for
 # Linux, macOS and Windows and publishes them as a full GitHub release on the
-# version tag v<version>, titled "Mathilda <YYYYMM> (v<version>)". Asset names
+# version tag v<version>, titled "Mathilda <YYYYWW> (v<version>)",
+# YYYYWW the ISO year and ISO week number (e.g. 202650). Asset names
 # carry no version, so README.md links the newest release with
 #
 #   https://github.com/stblake/mathilda/releases/latest/download/<asset>
@@ -666,13 +667,16 @@ jobs:
         run: |
           version=$(sed -n 's/^#define[[:space:]]*MATHILDA_VERSION_STRING[[:space:]]*"\(.*\)".*/\1/p' src/version.h)
           test -n "$version"
-          yyyymm=$(date -u +%Y%m)
+          # ISO 8601 week-numbering year and week (Monday-based, 01-53), e.g.
+          # 202650. %G, not %Y: Dec 29-31 can fall in week 01 of the next
+          # year and Jan 1-3 in week 52/53 of the previous one.
+          yyyyww=$(date -u +%G%V)
           {
             echo "VERSION=$version"
             echo "TAG=v$version"
-            echo "YYYYMM=$yyyymm"
+            echo "YYYYWW=$yyyyww"
           } >> "$GITHUB_ENV"
-          echo "Mathilda $yyyymm (v$version)"
+          echo "Mathilda $yyyyww (v$version)"
 
       # A scheduled run whose version already has a release has nothing new to
       # ship; a dispatched run replaces that release's assets instead.
@@ -724,7 +728,7 @@ jobs:
           done
           (cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
-            echo "Mathilda $YYYYMM, version $VERSION, built from ${GITHUB_SHA} on $(date -u +%Y-%m-%d)."
+            echo "Mathilda $YYYYWW, version $VERSION, built from ${GITHUB_SHA} on $(date -u +%Y-%m-%d)."
             echo
             echo "Weekly release, published only after the unit tests, the book and every platform's build and smoke tests passed."
             echo
@@ -778,13 +782,13 @@ jobs:
         if: steps.existing.outputs.exists == 'false'
         run: |
           gh release create "$TAG" --verify-tag --latest \
-            --title "Mathilda $YYYYMM ($TAG)" --notes-file notes.md dist/*
+            --title "Mathilda $YYYYWW ($TAG)" --notes-file notes.md dist/*
 
       - name: Replace the assets (dispatch on an existing release)
         if: steps.existing.outputs.exists == 'true' && github.event_name == 'workflow_dispatch'
         run: |
           gh release edit "$TAG" --latest --prerelease=false \
-            --title "Mathilda $YYYYMM ($TAG)" --notes-file notes.md
+            --title "Mathilda $YYYYWW ($TAG)" --notes-file notes.md
           gh release upload "$TAG" dist/* --clobber
           # Drop assets this build did not produce (a renamed or retired file).
           gh release view "$TAG" --json assets -q '.assets[].name' | while read -r name; do

@@ -252,7 +252,8 @@ the **target machine needs those same libraries** (`ldd ./Mathilda` on Linux,
 
 `.github/workflows/release.yml` builds self-contained packages every Monday
 (03:00 UTC, or on a manual dispatch) and publishes them as the release
-`v<version>`, titled `Mathilda <YYYYMM> (v<version>)` and marked latest. A
+`v<version>`, titled `Mathilda <YYYYWW> (v<version>)` (the ISO year and ISO week number,
+e.g. `202650` for the week of 2026-12-07) and marked latest. A
 release goes out only when every job passes: the unit tier of the test suite
 (`ctest -LE nightly`, as in `tests.yml`), the book, and every platform's build,
 package and smoke tests. A week in which the version has not changed publishes
