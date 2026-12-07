@@ -1727,6 +1727,102 @@ static void test_f4_trace_replay(void) {
     gb_flint_trace_inject_failures(0);
 }
 
+/* Row reuse (G3.2): the rows' monomials kept by (element, multiplier) and
+ * read back when a later matrix builds the same row.  The matrices do not
+ * change, so neither does anything downstream: F4's trace (every element it
+ * adds, in order) and basis are the same with the cache off, on, and capped
+ * at 1 MB (some rows kept, the rest built as before), at 1 and 4 threads and
+ * at a tiny, a 16-bit, a 31-bit and a two-word prime; a learned trace has the
+ * same size and replays to F4's basis; and F5, the hybrid, F4, Lex and the Q
+ * routes (learn and replay, certified) return the same FullForm.  The cache
+ * must also be used (rows read back), or the test would prove nothing. */
+static void test_row_reuse(void) {
+    const char* c6v[] = { "a", "b", "c", "d", "e", "f" };
+    const char* c6[] = { "a+b+c+d+e+f", "a*b+b*c+c*d+d*e+e*f+f*a", "a*b*c+b*c*d+c*d*e+d*e*f+e*f*a+f*a*b",
+        "a*b*c*d+b*c*d*e+c*d*e*f+d*e*f*a+e*f*a*b+f*a*b*c",
+        "a*b*c*d*e+b*c*d*e*f+c*d*e*f*a+d*e*f*a*b+e*f*a*b*c+f*a*b*c*d", "a*b*c*d*e*f-1" };
+    const char* k7v[] = { "x0", "x1", "x2", "x3", "x4", "x5", "x6" };
+    const char* k7[] = {
+        "x0^2+2*x1^2+2*x2^2+2*x3^2+2*x4^2+2*x5^2+2*x6^2-x0",
+        "2*x0*x1+2*x1*x2+2*x2*x3+2*x3*x4+2*x4*x5+2*x5*x6-x1",
+        "2*x0*x2+x1^2+2*x1*x3+2*x2*x4+2*x3*x5+2*x4*x6-x2",
+        "2*x0*x3+2*x1*x2+2*x1*x4+2*x2*x5+2*x3*x6-x3",
+        "2*x0*x4+2*x1*x3+2*x1*x5+x2^2+2*x2*x6-x4",
+        "2*x0*x5+2*x1*x4+2*x1*x6+2*x2*x3-x5",
+        "x0+2*x1+2*x2+2*x3+2*x4+2*x5+2*x6-1" };
+    const ulong ep[] = { 7, 65521, 2147483629UL, UWORD(4294967311) };
+    for (int sys = 0; sys < 2; sys++)
+        for (int k = 0; k < 4; k++) {
+            const char* const* P = sys ? k7 : c6;
+            int n = sys ? 7 : 6;
+            const char** V = sys ? k7v : c6v;
+            ulong t0, b0, t, b;
+            gb_rows_force(0); mp_parallel_set_cap(1);
+            long h0 = gb_rows_hits();
+            f4_traced_run(P, n, V, n, ep[k], &t0, &b0);
+            ASSERT(gb_rows_hits() == h0);                   /* off is off */
+            gb_rows_force(1);
+            for (int cap = 0; cap < 2; cap++)
+                for (int th = 0; th < 2; th++) {
+                    if (cap) setenv("MATHILDA_GB_REUSE_MB", "1", 1);
+                    mp_parallel_set_cap(th ? 4 : 1);
+                    long h1 = gb_rows_hits();
+                    f4_traced_run(P, n, V, n, ep[k], &t, &b);
+                    unsetenv("MATHILDA_GB_REUSE_MB");
+                    ASSERT(t == t0 && b == b0);
+                    ASSERT(gb_rows_hits() > h1);            /* rows were read back */
+                }
+        }
+    mp_parallel_set_cap(0);
+    /* learn and replay: the same trace with the cache on and off, and the
+     * replays equal F4 */
+    {
+        const ulong pr[] = { 2147483587UL, 1073741827UL, UWORD(4611686018427388039) };
+        size_t bytes[2];
+        for (int on = 0; on < 2; on++) {
+            gb_rows_force(on);
+            ASSERT(tr_check_system(k7, 7, k7v, 7, 2147483629UL, pr, 3, 1) == 0);
+            nmod_mpoly_ctx_t c0; nmod_mpoly_ctx_init(c0, 7, ORD_DEGREVLEX, 2147483629UL);
+            nmod_mpoly_struct* F0 = tr_parse(k7, 7, k7v, c0);
+            nmod_mpoly_struct* G0 = NULL; slong ng0 = 0; int e = 0;
+            GbF4Trace* T = NULL;
+            ASSERT(gb_f4_nmod_learn(F0, 7, c0, &G0, &ng0, &e, &T) == 1 && T);
+            bytes[on] = gb_f4_trace_bytes(T);
+            gb_f4_trace_free(T);
+            tr_free(G0, ng0, c0); tr_free(F0, 7, c0);
+            nmod_mpoly_ctx_clear(c0);
+        }
+        ASSERT(bytes[0] == bytes[1]);
+    }
+    /* through GroebnerBasis: F5, the hybrid (F5 then F4), F4, Lex, over Q
+     * (the learned trace and its replays; certified) */
+    const char* calls[] = {
+        "GroebnerBasis[First[katsura[7]], Last[katsura[7]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F5\", Modulus -> 65521]",
+        "GroebnerBasis[First[cyclic[6]], Last[cyclic[6]], MonomialOrder -> DegreeReverseLexicographic, Modulus -> 32003]",
+        "GroebnerBasis[First[katsura[6]], Last[katsura[6]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 2147483629]",
+        "GroebnerBasis[First[cyclic[5]], Last[cyclic[5]], Modulus -> 7]",
+        "GroebnerBasis[First[katsura[6]], Last[katsura[6]], MonomialOrder -> DegreeReverseLexicographic, Method -> {Automatic, \"Certify\" -> False}]",
+        "GroebnerBasis[First[katsura[5]], Last[katsura[5]], MonomialOrder -> DegreeReverseLexicographic]",
+        "GroebnerBasis[First[cyclic[5]], Last[cyclic[5]], MonomialOrder -> DegreeReverseLexicographic, Method -> {\"F4\", \"Certify\" -> False}]",
+        NULL };
+    for (int i = 0; calls[i]; i++) {
+        gb_rows_force(0); mp_parallel_set_cap(1);
+        char* ref = eval_str(calls[i]);
+        gb_rows_force(1);
+        for (int th = 0; th < 2; th++) {
+            mp_parallel_set_cap(th ? 4 : 1);
+            long h = gb_rows_hits();
+            char* got = eval_str(calls[i]);
+            ASSERT_STR_EQ(got, ref);
+            ASSERT(gb_rows_hits() > h);
+            free(got);
+        }
+        free(ref);
+    }
+    mp_parallel_set_cap(0);
+    gb_rows_force(-1);
+}
+
 static void test_f5_over_q_and_coverage(void) {
     check_true("GroebnerBasis[{x^2 + y^2 + z^2 - 1, x y - z, x - y + 2 z}, {x, y, z},"
                " MonomialOrder -> DegreeReverseLexicographic, Method -> \"F5\"] === "
@@ -1816,6 +1912,7 @@ int main(void) {
     TEST(test_threads_and_kernels);
     TEST(test_delayed_reduction_kernel);
     TEST(test_f4_trace_replay);
+    TEST(test_row_reuse);
     TEST(test_final_interreduction);
     TEST(test_eliminate_method);
     TEST(test_methods_leak_free);

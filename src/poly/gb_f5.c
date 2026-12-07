@@ -118,6 +118,7 @@ typedef struct {
     GbF5Stats st;
     slong one;                          /* the id of the monomial 1 */
     int small;                          /* p < 2^32 */
+    GbRowCache RC;                      /* row reuse (G3.2): the rows' monomials by (source, multiplier) */
 } F5;
 
 /* > 0 when the exponent vector a is the LARGER (as -gbm_cmp, on raw vectors:
@@ -517,10 +518,14 @@ static void f5_row_monomials(F5* S, F5Arena* A, F5Row* w) {
     w->len = len;
     w->mon = f5_arena_alloc(A, (size_t)len * sizeof(slong));
     if (w->mult == S->one) { memcpy(w->mon, mon, (size_t)len * sizeof(slong)); return; }
-    if (gbp_census()) gbm_census(&S->M, w->src >= 0 ? 2 * w->src : 2 * (-1 - w->src) + 1, w->mult, len);
+    slong key = w->src >= 0 ? 2 * w->src : 2 * (-1 - w->src) + 1;
+    if (gbp_census()) gbm_census(&S->M, key, w->mult, len);
+    /* row reuse: built before in this run (an earlier batch), read back */
+    if (S->RC.on && gb_rows_get(&S->RC, key, w->mult, w->mon, len)) return;
     int ph = gbp_switch(GBP_SYM_PROD);
     GBP_COUNT(GBC_PRODUCTS, len);
     for (slong t = 0; t < len; t++) w->mon[t] = gbm_mul(&S->M, mon[t], w->mult);
+    if (S->RC.on) gb_rows_put(&S->RC, key, w->mult, w->mon, len, S->M.n);
     gbp_switch(ph);
 }
 
@@ -868,6 +873,7 @@ static int f5_interreduce_lower(F5* S, slong bi, const nmod_mpoly_ctx_t ctx) {
         nmod_mpoly_clear(R + k, ctx);
     }
     flint_free(R); flint_free(ex);
+    gb_rows_clear(&S->RC);              /* the elements were renumbered */
     S->st.interreduced++;
     return 1;
 }
@@ -892,6 +898,7 @@ static void f5_clear(F5* S) {
     flint_free(S->coef); flint_free(S->inh); flint_free(S->hp.a);
     flint_free(S->e1); flint_free(S->e2); flint_free(S->e3); flint_free(S->e4);
     flint_free(S->ex); gbm_vec_clear(&S->qv);
+    gb_rows_clear(&S->RC);
     gbm_clear(&S->M);
 }
 
@@ -996,6 +1003,7 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
     S.e3 = flint_malloc((size_t)nv * sizeof(ulong)); S.e4 = flint_malloc((size_t)nv * sizeof(ulong));
     S.ex = flint_malloc((size_t)nv * sizeof(ulong));
     gbm_vec_init(&S.M, &S.qv);
+    gb_rows_init(&S.RC);
     /* the nonzero inputs, by increasing degree: index i is the i-th */
     F5Order* ord = flint_malloc((size_t)(n ? n : 1) * sizeof(F5Order));
     slong m = 0;
@@ -1085,6 +1093,7 @@ static int f5_run(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t ct
          * was cut short -- no regular sequence there, and there F5's
          * matrices lose to F4's; F4 continues from the finished indices */
         flint_free(ex);
+        gb_rows_clear(&S.RC);               /* F4 keeps its own */
         S.st.handover = handover + 1;
         if (st) *st = S.st;
         int r = f5_handover(&S, handover, ctx, Gout, ngout, expired);

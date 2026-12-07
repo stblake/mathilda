@@ -95,5 +95,57 @@ void gb_mat_extract(const GbMat* X, ulong* acc, slong first, slong lead, slong l
 /* Load the sparse row (cf, col, len) into the clean accumulator acc. */
 void gb_mat_load(const GbMat* X, ulong* acc, const ulong* cf, const uint32_t* col, slong len);
 
+/* ------------------------------------------------------------------ */
+/*  Row reuse (G3.2)                                                   */
+/* ------------------------------------------------------------------ */
+
+/* The monomials of every row u g an engine run has built, by (g, u): a later
+ * matrix that needs the same row again copies nothing and forms no product
+ * -- it reads the ids.  On the F5 families more than half of all monomial
+ * products rebuilt a row an earlier batch had already built (katsura-11
+ * 61 %, eco-12 68 % of the products: review section 9.3).  The matrices are
+ * unchanged, so the run (its rows, pivots, elements, an F4 trace) is the same
+ * as without the cache, word for word.
+ *
+ * key: the engine's name for g (F4: the element; F5: 2 g for an element,
+ * 2 i + 1 for input i); u: the multiplier's monomial id; the ids are those of
+ * the run's monomial table, which a widening does not change.  A row is kept
+ * as 32-bit ids (half the memory: katsura-11 mod p keeps 29,000 rows, 116 MB)
+ * and widened back on a hit (gb_rows_get): a sequential copy, against a hash
+ * lookup per term.  F5 keeps a row the first time it is built; F4 (defer)
+ * the second time, leaving a mark the first: F4 repeats far fewer rows
+ * (cyclic-8: 11 % of the products), and copying every row cost more than the
+ * repeats saved.  The cache holds at most cap bytes (MATHILDA_GB_REUSE_MB,
+ * default GB_ROWS_CAP_MB) and keeps nothing past that.  MATHILDA_GB_REUSE=off
+ * turns it off.  One cache per engine run: no shared state (the multimodular
+ * routes run engines on worker threads). */
+typedef struct {
+    slong* key; slong* u; slong* len; uint32_t** mon;   /* the rows */
+    slong n, c;
+    slong* tab; slong tcap;         /* open addressing: row + 1, 0 empty; tcap a power of 2 */
+    size_t bytes, cap;
+    int on;
+    int defer;                      /* keep a row the second time it is built (F4) */
+    long hits;                      /* rows read back */
+} GbRowCache;
+#define GB_ROWS_CAP_MB 256
+#define GB_ROWS_ENTRY 48            /* bytes charged per entry (its arrays and table slots) */
+
+/* 1 unless MATHILDA_GB_REUSE=off (or gb_rows_force). */
+int gb_rows_enabled(void);
+/* Tests: -1 the environment (default), 0 off, 1 on; and the rows read back
+ * by the caches cleared so far (summed when a cache is cleared). */
+void gb_rows_force(int on);
+long gb_rows_hits(void);
+void gb_rows_init(GbRowCache* C);
+void gb_rows_clear(GbRowCache* C);
+/* Row (key, u) of len terms: when it is kept, its monomials into mon and 1,
+ * else 0. */
+int gb_rows_get(GbRowCache* C, slong key, slong u, slong* mon, slong len);
+/* Keep the monomials mon[0..len) of row (key, u) when there is room (the ids
+ * of a table of ntab entries; past 2^32 nothing is kept); with defer, only
+ * mark it the first time. */
+void gb_rows_put(GbRowCache* C, slong key, slong u, const slong* mon, slong len, slong ntab);
+
 #endif /* USE_FLINT */
 #endif /* GB_F4_INTERNAL_H */

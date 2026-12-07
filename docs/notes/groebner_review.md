@@ -839,3 +839,121 @@ On cyclic-8 the reduction phases fall from 1201 to 780 ms. Sparse reduction was 
 - **Differential fuzz.** `fuzz_gfp.m` seeds 1–6, 3,566 comparisons; `fuzz_dense.m` seeds 1–3 (primes 7, 101, 32003, 2147483629), 581; 0 mismatches. `fuzz_q.m` seeds 1 and 2 (600 lines each) identical to the merge base's output.
 - **Tests.** `test_delayed_reduction_kernel` (see the changelog). `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests`, `groebner_unproven_stress_tests` and `eliminate_tests` pass.
 - **Leaks.** `leaks --atExit` is clean on: cyclic-6 `"F4"` at 65521 and 2147483629; cyclic-6 at 7 and over Q unproven; cyclic-7 `Automatic` and `"F5"`; a `TimeConstrained` abort inside F4; katsura-8 `{"F4", "Certify" -> False}` (trace learned, 14 replays); katsura-8 `"F4"` at 2147483629; reimer-5 at 67108859; at 1 and 4 threads.
+
+### 9.12 G3.2 measured: row reuse
+
+2026-12-07. Code: `GbRowCache` and `gb_rows_*` (`src/poly/gb_f4.c`, declared in `gb_f4_internal.h`); `row_monomials` (F4) and `f5_row_monomials` (F5) use it. New profile counters: pivot rows applied and multiply-adds in `gb_mat_reduce`, rows read back from the cache, rows kept and the memory they hold.
+
+**Simplify first, as planned.** Faugère's Simplify keeps the *reduced* row u'·g' a matrix produced and, when a later reducer u·g has u' | u, uses (u/u')·(reduced row) instead. Under the Faugère–Lachartre split a reducer row is never reduced. So the reduced rows have to be made. Two versions were built and measured, both giving identical bases:
+- **F4.** After a round's echelon form, each reducer row was reduced by every pivot of the round (the other reducer rows and the new elements) and kept by (element, multiplier). The next round's symbolic preprocessing used the kept row of the largest divisor u' | u. The trace learner was left alone, since it records rows as multiples of elements.
+- **F5.** A reducer row was reduced in its batch by the pivots registered before it. Those are rows of strictly smaller signature, and its own leading column has no pivot, so it keeps its signature u·sig(g) and its leading monomial. The kept row times u/u' has the same signature and leading monomial as u·g and differs from it by rows of smaller signature. It is a valid regular reducer, so the signature criteria are untouched.
+
+Both lose, on every family. Mod 65521, one thread, single profiled runs (reuse off / Simplify), from `MATHILDA_GB_PROFILE=1`:
+
+| case | reducer rows | entries | products | multiply-adds (spent keeping) | time |
+|---|---|---|---|---|---|
+| katsura-10 (F5) | 36.5k / 33.3k | 19.3M / 20.1M | 14.7M / 6.4M | 196M / 420M (218M) | 0.74 / 1.00 s |
+| katsura-11 (F5) | 97.8k / 91.3k | 98.5M / 101.2M | 77.6M / 49.0M | 1506M / 5904M (4387M) | 4.25 / 8.05 s |
+| eco-12 (F5) | 179.2k / 133.5k | 37.5M / 50.2M | 25.7M / 11.7M | 358M / 2761M (2389M) | 1.75 / 4.16 s |
+| noon-8 (F5) | 107.6k / 59.9k | 2.4M / 2.0M | 2.0M / 1.0M | 3M / 9M (5M) | 0.70 / 0.92 s |
+| reimer-6 (F5, then F4) | 10.4k / 8.0k | 1.1M / 1.8M | 1.1M / 1.8M | 14M / 73M (53M) | 0.05 / 0.11 s |
+| cyclic-8 (F5, then F4) | 45.1k / 36.8k | 14.3M / 19.9M | 14.3M / 19.9M | 1375M / 6050M (4243M) | 1.34 / 3.94 s |
+| `"F4"` katsura-10 | 71.8k / 37.8k | 11.8M / 27.1M | 11.8M / 27.1M | 2559M / 9513M (4853M) | 2.06 / 4.57 s |
+| `"F4"` eco-12 | 168.0k / 95.9k | 20.2M / 42.3M | 20.2M / 42.3M | 3275M / 8641M (4198M) | 3.19 / 6.52 s |
+
+Simplify does what it promises to the row count: `"F4"` katsura-10 builds half the reducer rows, and the columns fall by 42 %. It fails for two reasons.
+- **Fill-in.** A reduced row holds one entry for every non-pivot column its reduction reached. The kept rows are 1.5–2.5× longer than the u·g they replace. The matrices get *more* entries (`"F4"` katsura-10: 11.8M → 27.1M), so the S-rows' own updates rise as well: `"F4"` katsura-10 2.56G → 4.66G multiply-adds without counting the keeping, and cyclic-8 1.37G → 1.81G.
+- **The keeping costs more than a round.** Reducing the reducer rows is the A⁻¹B product the Faugère–Lachartre split exists to avoid. On cyclic-8 it is 4.2G multiply-adds, three times all the S-rows' work. F5 adds the same cost inside its batches.
+
+The kept rows were capped at 512 MB, and katsura-11 reached the cap. F5C's opt-in note (`gb_f5.c`: the reduced lower basis is denser than the elements it replaces) is the same effect. Restricting the reduction to rows seen twice would cut the keeping cost but not the fill-in, which on its own makes the S-rows slower. Simplify is therefore **off on both engines**, and its code was not kept.
+
+A second idea for F5's longer rows also lost. The F5 reducer of a monomial is the one of smallest signature. Instead, among the reducers whose signature is below the batch's smallest S-row signature, F5 could take the *shortest*, as it already does for elements of a lower index. Every such candidate may reduce every S-row of the batch, so it is equally safe. On katsura-10 it doubled the reducer rows (36.5k → 68.0k), because the short candidates are the later elements, whose tails need more reducers. Entries rose 4 % and the time went 0.74 → 0.82 s. It was dropped.
+
+**What shipped: the rows' monomials, kept.** §9.3's census found that most F5 rows are *exact* repeats: the same (element, multiplier) built again by a later batch. Those repeats are 61 % of katsura-11's monomial products and 68 % of eco-12's. Each engine run now keeps every row's monomial ids by (element, multiplier) in a hash table. A row built again reads them back, with no product and no hash lookup per term.
+- **What it changes.** Nothing in the matrices: the same rows, columns, entries, pivots, elements and F4 trace, word for word. So it is signature-safe and trace-safe by construction. The trace learner runs with the cache on and records exactly what it recorded before, and the trace has the same size (tested).
+- **Storage.**
+  - Ids are kept as 32 bits and widened on a hit. Nothing is kept once the table passes 2^32 entries.
+  - The cache is capped at 256 MB (`MATHILDA_GB_REUSE_MB`); past the cap it keeps nothing new.
+  - katsura-11 keeps 28,928 rows in 116 MB. It is freed with the run, and before the hybrid hands over to F4.
+- **F4 keeps a row the second time it is built.** The first build leaves a mark. F4 repeats few rows: cyclic-8 11 % of the products, mq 2 %. Copying every row there cost more than the repeats saved: cyclic-8 `"F4"` 1.30 → 1.37 s, 48 MB. With the mark it keeps 9,776 rows (5 MB). `"F4"` eco-12 still reads back 119,592 rows, against 139,117 without the mark.
+- **Switch.** `MATHILDA_GB_REUSE=off` turns the cache off.
+
+**Speed.** One thread. The base binary is the merge base, alternated row by row with the new one. The figures are the best of three, measured while the load average was 2–3.
+
+| case mod 65521 | before | after | ratio | products before → after |
+|---|---|---|---|---|
+| katsura-10 | 0.719 s | 0.663 s | 0.92 | 14.7M → 6.2M |
+| katsura-11 | 4.249 s | 3.792 s | **0.89** | 77.6M → 30.4M |
+| eco-11 | 0.286 s | 0.268 s | 0.94 | |
+| eco-12 | 1.675 s | 1.542 s | 0.92 | 25.7M → 8.2M |
+| noon-8 | 0.665 s | 0.670 s | 1.01 | 2.0M → 1.1M |
+| reimer-6 | 0.0433 s | 0.0412 s | 0.95 | 1.1M → 0.7M |
+| cyclic-8 | 1.252 s | 1.255 s | 1.00 | 14.3M → 14.1M |
+| `"F4"` katsura-10 * | 1.941 s | 1.900 s | 0.98 | 11.8M → 7.3M |
+| `"F4"` katsura-11 * (one run) | 17.96 s | 17.54 s | 0.98 | |
+| `"F4"` eco-12 * | 3.032 s | 2.917 s | 0.96 | 20.2M → 8.7M |
+| `"F4"` reimer-6 * | 0.0414 s | 0.0359 s | 0.87 | |
+
+\* The `"F4"` times are from the first version, which kept F4's rows at their first build: best of three, alternated, at the same load. The products column shows the final version, which keeps them at the second build: `"F4"` katsura-10 forms 7.3M products (5.7M when every row is kept), eco-12 8.7M (6.7M). Single runs at the same load put the two versions level on these rows: katsura-10 1.92 and 1.92 s, eco-12 2.97 and 3.08 s.
+
+- **Geometric means.** GF(65521) `Automatic`: 0.989 over 33 rows (grevlex and Lex). GF(2): 1.003 over 10 rows; mq repeats almost no rows.
+- **Where the gain stops.** It is the products phase alone: katsura-11 spends 1.30 s on products before and 0.61 s after. noon-8 gains nothing, because its products are 7 % of the call and its output conversion dominates. cyclic-8 is level: its F4 rounds repeat few rows, and the mark keeps the copying off.
+- **Against §9.5's estimate** (×1.13 on large GF(p)): measured ×1.07 over the six rows (katsura-10/11, eco-12, noon-8, reimer-6, cyclic-8). The estimate was made before G3.1, which had already made each product cheaper.
+
+**The other sets were timed under heavy load** (load averages of 20–280 from other jobs on the machine). They are the `"F4"`/`"F5"` rows, the extra primes, Q unproven and Q certified. Single runs there read up to 2–4× either way. Every row that read more than 5 % slower (98 rows) was measured again, alternated, five times where it took under 30 s. Rows still past 10 % were then timed in-process: one `Mathilda` session per binary runs the call 5–30 times after a warm-up, and the session is repeated three times. For each such row, the `MATHILDA_GB_REUSE=off` session of the new binary was run in the same round as a control. The rows checked this way:
+- `"F5"` katsura-6, cyclic-5, eco-8 and eco-10;
+- `"F4"` eco-9;
+- Q unproven katsura-8, noon-5, noon-6, reimer-5, and cyclic-5 Lex;
+- `"F4"` cyclic-6, reimer-4 and reimer-6 mod 7;
+- eco-6 Lex, eco-11, katsura-8 and reimer-6 at 2147483629;
+- eco-10, cyclic-7 and `"F4"` eco-11 mod 2;
+- `"F4"` noon-7 at 268435399.
+
+All of them came out level: the three binaries' minimums lie within the spread of the base binary's own sessions.
+
+katsura-8 over Q (unproven) read 1.86 once and was profiled twice per binary. Both binaries build the same matrices (2.15M entries) and learn the same trace (2.7 MB) with 17 images, 14 of them replays. The products fall from 1.71M to 0.94M. The whole call took 1.17 and 1.31 s with the base binary, and 1.36 and 1.25 s with the new one.
+
+katsura-11 over Q (unproven) could not be timed. Under that load the base binary took between 318 and 1349 s and the new one between 388 and 736 s, against 153 s idle. Its first images are F5 and gain as katsura-11 mod p does; the replays form no products.
+
+No row was found more than 10 % slower. A clean re-timing of the Q and extra-prime sets on an idle machine is still owed.
+
+**Matrix sizes against msolve** (mod 65521, msolve 0.11.0 `-t 1 -g 2 -v 2`, its entries rows × columns × density summed over rounds). Mathilda's matrices are unchanged by G3.2. The products column is the monomial products actually formed, before → after.
+
+| case | rows (reducer + to reduce, zero) | entries | pivot rows applied | multiply-adds | products before -> after | rows read back / kept (MB) | msolve rows (zero) | msolve entries | msolve time |
+|---|---|---|---|---|---|---|---|---|---|
+| katsura10 | 36,543 + 1,024 (0) | 19.3M | 0.37M | 196M | 14.7M -> 6.2M | 20,447 / 11,333 (24) | 70,111 (3,934) | 11.9M | 3.15 s |
+| katsura11 | 97,787 + 2,048 (0) | 98.5M | 1.48M | 1506M | 77.6M -> 30.4M | 58,162 / 28,928 (117) | 179,275 (8,807) | 50.8M | 16.56 s |
+| eco12 | 179,213 + 1,866 (0) | 37.5M | 3.06M | 358M | 25.7M -> 8.2M | 125,127 / 35,722 (33) | 182,495 (6,236) | 27.1M | 6.41 s |
+| noon8 | 107,635 + 1,567 (0) | 2.4M | 0.22M | 3M | 2.0M -> 1.1M | 68,091 / 38,758 (6) | 355,621 (7,886) | 9.3M | 1.56 s |
+| reimer6 | 10,413 + 652 (436) | 1.1M | 0.14M | 14M | 1.1M -> 0.7M | 4,895 / 2,329 (1) | 8,616 (444) | 1.0M | 0.07 s |
+| cyclic8 | 45,076 + 7,283 (5757) | 14.3M | 4.51M | 1375M | 14.3M -> 14.1M | 4,961 / 10,215 (7) | 46,795 (5,770) | 14.5M | 2.33 s |
+
+- **The repeats are gone, the matrices are not.** The products fall by 58–68 % on katsura and eco and by 45 % on noon-8. cyclic-8's F4 rounds repeat little, so its products fall by 1 %.
+- **F5 against msolve.** F5 builds about half of msolve's rows, with no zero reductions. On katsura and eco those rows hold 1.4–1.9× msolve's entries: katsura-11 has 98.5M against 50.8M. On noon-8 they hold a quarter of msolve's entries. The Simplify measurements above rule out one source of the katsura/eco gap: msolve does not reduce its reducer rows either. What separates the two is
+  - F5's choice of reducer: the smallest signature, not the shortest element;
+  - its 56–73 batches, against msolve's 11–23 rounds.
+- **msolve times.** They were measured on the same machine at a load average of 2–3. msolve's linear algebra is included.
+
+**The duplicate S-row check** (from the G3.6 work, which found it once the GF(2) matrices got fast). `f4_round` compared each new S-row against every S-row of the round so far: quadratic in the round's pairs. It now looks the (element, multiplier) up in a small hash table, with the same rows in the same order. On mq20 `"F4"` the "symbolic: other" phase falls from 29–35 ms to 19–25 ms.
+
+**Correctness.**
+- **Benchmark 272.** The hashed `InputForm` of every result is identical to the merge base's on all of these:
+  - GF(65521) grevlex and Lex, `Automatic` (33);
+  - `"F4"` and `"F5"` on the 22 grevlex rows (44);
+  - mq12–mq20 mod 2, `Automatic` and `"F4"` (10);
+  - the extra primes 2147483629, 268435399, 7, 3 and 2, `Automatic` and `"F4"`, plus Lex at 2147483629 (231);
+  - Q unproven, grevlex and Lex (33);
+  - Q certified on every row that finishes (29). katsura-9 and eco-11 were run again with a longer timeout, after the base binary timed out under load in the first pass.
+- **After the duplicate-check change** the sets were run again with the final binary: GF(65521) (33), GF(2) (10), `"F4"`/`"F5"` (44), the primes 2147483629 and 7 (99), Q unproven without katsura-11 (32), and Q certified without the slow rows (24). All are identical.
+- **Differential fuzz.** `fuzz_gfp.m` seeds 1–6, 3,566 comparisons; `fuzz_dense.m` seeds 1–3, 581; 0 mismatches, for both binaries. `fuzz_q.m` seeds 1 and 2 are identical to the merge base's output.
+  - Under load averages of 60–200 (other jobs), two `fuzz_q` cases of the final binary hit the script's 20 s `TimeConstrained` and printed `$Aborted`: seed 2, cases 24 and 44, both `CoefficientDomain -> Integers`.
+  - Run directly, without the budget, both binaries took 20–33 s on those two cases at that load and gave the same result hash.
+- **Tests.** `test_row_reuse` (see the changelog). `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests`, `groebner_unproven_stress_tests` and `eliminate_tests` pass. `make check-c99` and `make check-messages` pass.
+- **Leaks.** `leaks --atExit` reports 0 leaks at 1 and 4 threads, with the cache at its default cap and at 1 MB, on:
+  - cyclic-6 `"F4"` at 65521 and 2147483629, at 7 and over Q unproven;
+  - cyclic-7 `Automatic` (F5, then F4) and `"F5"`;
+  - `TimeConstrained` aborts inside F4 and F5;
+  - katsura-8 `{"F4", "Certify" -> False}` (trace learned, replays);
+  - katsura-8 `"F4"` at 2147483629;
+  - reimer-5 at 67108859;
+  - katsura-7 `"F5"`, `"F4"`, Q unproven and Lex mod 32003.

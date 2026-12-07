@@ -135,6 +135,10 @@ void gbp_end(void) {
                 "monomial products %lld\n",
                 (long long)c[GBC_COLS], (long long)c[GBC_MAXROWS], (long long)c[GBC_MAXCOLS],
                 (long long)c[GBC_NNZ], (long long)c[GBC_PRODUCTS]);
+        fprintf(stderr, "  sparse reduction: %lld pivot rows applied, %lld multiply-adds; row reuse: "
+                "%lld rows read back, %lld kept (%.1f MB)\n",
+                (long long)c[GBC_APPLY], (long long)c[GBC_MADD], (long long)c[GBC_REUSE_HITS],
+                (long long)c[GBC_REUSE_KEPT], (double)c[GBC_REUSE_BYTES] / 1048576.0);
     }
     if (c[GBC_TABLE])
         fprintf(stderr, "  monomial table: %lld entries x %lld variables in %lld-bit lanes, %lld words each "

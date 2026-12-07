@@ -100,6 +100,12 @@ typedef enum {
     GBC_TABLE_WORDS,    /* the largest table's words per monomial (gb_mons.h) */
     GBC_TABLE_BITS,     /*   and its lane width in bits */
     GBC_WIDEN,          /* monomial tables widened to a wider lane format */
+    GBC_APPLY,          /* pivot rows applied to a row being reduced (gb_mat_reduce; not
+                         * F4's dense D block) */
+    GBC_MADD,           /*   their multiply-adds (entries past the leading one) */
+    GBC_REUSE_HITS,     /* row reuse (G3.2): rows whose monomials were read back from the cache */
+    GBC_REUSE_KEPT,     /*   rows kept in it */
+    GBC_REUSE_BYTES,    /*   the most memory it held */
     GBC_N
 } GbpCounter;
 
