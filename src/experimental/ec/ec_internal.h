@@ -24,19 +24,19 @@ typedef struct { mpz_t X, Y, Z; } JPt;  /* Z == 0: the point at infinity */
 
 /* field arithmetic mod C->p */
 
-static inline void fmul(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
+static inline void ec_fmul(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
     mpz_mul(r, x, y);
     mpz_mod(r, r, C->p);
 }
-static inline void fsub(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
+static inline void ec_fsub(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
     mpz_sub(r, x, y);
     if (mpz_sgn(r) < 0) mpz_add(r, r, C->p);
 }
-static inline void fadd(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
+static inline void ec_fadd(mpz_t r, const mpz_t x, const mpz_t y, const Curve* C) {
     mpz_add(r, x, y);
     if (mpz_cmp(r, C->p) >= 0) mpz_sub(r, r, C->p);
 }
-static inline void fmul_ui(mpz_t r, const mpz_t x, unsigned long k, const Curve* C) {
+static inline void ec_fmul_ui(mpz_t r, const mpz_t x, unsigned long k, const Curve* C) {
     mpz_mul_ui(r, x, k);
     mpz_mod(r, r, C->p);
 }

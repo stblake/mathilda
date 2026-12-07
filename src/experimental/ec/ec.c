@@ -163,27 +163,27 @@ bool ec_jpt_inf(const JPt* P) { return mpz_sgn(P->Z) == 0; }
 void ec_jdbl(JPt* R, const JPt* P, Curve* C) {
     if (ec_jpt_inf(P) || mpz_sgn(P->Y) == 0) { mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0); return; }
     mpz_t *XX = &C->t[0], *YY = &C->t[1], *YYYY = &C->t[2], *S = &C->t[3], *M = &C->t[4], *u = &C->t[5];
-    fmul(*XX, P->X, P->X, C);
-    fmul(*YY, P->Y, P->Y, C);
-    fmul(*YYYY, *YY, *YY, C);
-    fmul(*S, P->X, *YY, C);
-    fmul_ui(*S, *S, 4, C);                         /* S = 4 X Y^2 */
-    fmul_ui(*M, *XX, 3, C);                        /* M = 3 X^2 + a Z^4 */
+    ec_fmul(*XX, P->X, P->X, C);
+    ec_fmul(*YY, P->Y, P->Y, C);
+    ec_fmul(*YYYY, *YY, *YY, C);
+    ec_fmul(*S, P->X, *YY, C);
+    ec_fmul_ui(*S, *S, 4, C);                         /* S = 4 X Y^2 */
+    ec_fmul_ui(*M, *XX, 3, C);                        /* M = 3 X^2 + a Z^4 */
     if (!C->a0) {
-        fmul(*u, P->Z, P->Z, C);
-        fmul(*u, *u, *u, C);
-        fmul(*u, *u, C->a, C);
-        fadd(*M, *M, *u, C);
+        ec_fmul(*u, P->Z, P->Z, C);
+        ec_fmul(*u, *u, *u, C);
+        ec_fmul(*u, *u, C->a, C);
+        ec_fadd(*M, *M, *u, C);
     }
-    fmul(*u, P->Y, P->Z, C);                       /* Z3 = 2 Y Z (before Y changes) */
-    fadd(R->Z, *u, *u, C);
-    fmul(R->X, *M, *M, C);                         /* X3 = M^2 - 2 S */
-    fsub(R->X, R->X, *S, C);
-    fsub(R->X, R->X, *S, C);
-    fsub(*u, *S, R->X, C);                         /* Y3 = M (S - X3) - 8 Y^4 */
-    fmul(*u, *M, *u, C);
-    fmul_ui(*YYYY, *YYYY, 8, C);
-    fsub(R->Y, *u, *YYYY, C);
+    ec_fmul(*u, P->Y, P->Z, C);                       /* Z3 = 2 Y Z (before Y changes) */
+    ec_fadd(R->Z, *u, *u, C);
+    ec_fmul(R->X, *M, *M, C);                         /* X3 = M^2 - 2 S */
+    ec_fsub(R->X, R->X, *S, C);
+    ec_fsub(R->X, R->X, *S, C);
+    ec_fsub(*u, *S, R->X, C);                         /* Y3 = M (S - X3) - 8 Y^4 */
+    ec_fmul(*u, *M, *u, C);
+    ec_fmul_ui(*YYYY, *YYYY, 8, C);
+    ec_fsub(R->Y, *u, *YYYY, C);
 }
 
 /* R = P + Q (R may alias either). */
@@ -192,34 +192,34 @@ void ec_jadd(JPt* R, const JPt* P, const JPt* Q, Curve* C) {
     if (ec_jpt_inf(Q)) { ec_jpt_set(R, P); return; }
     mpz_t *Z1Z1 = &C->t[0], *Z2Z2 = &C->t[1], *U1 = &C->t[2], *U2 = &C->t[3],
           *S1 = &C->t[4], *S2 = &C->t[5], *H = &C->t[6], *r = &C->t[7], *HH = &C->t[8], *HHH = &C->t[9];
-    fmul(*Z1Z1, P->Z, P->Z, C);
-    fmul(*Z2Z2, Q->Z, Q->Z, C);
-    fmul(*U1, P->X, *Z2Z2, C);
-    fmul(*U2, Q->X, *Z1Z1, C);
-    fmul(*S1, P->Y, Q->Z, C);
-    fmul(*S1, *S1, *Z2Z2, C);
-    fmul(*S2, Q->Y, P->Z, C);
-    fmul(*S2, *S2, *Z1Z1, C);
-    fsub(*H, *U2, *U1, C);
-    fsub(*r, *S2, *S1, C);
+    ec_fmul(*Z1Z1, P->Z, P->Z, C);
+    ec_fmul(*Z2Z2, Q->Z, Q->Z, C);
+    ec_fmul(*U1, P->X, *Z2Z2, C);
+    ec_fmul(*U2, Q->X, *Z1Z1, C);
+    ec_fmul(*S1, P->Y, Q->Z, C);
+    ec_fmul(*S1, *S1, *Z2Z2, C);
+    ec_fmul(*S2, Q->Y, P->Z, C);
+    ec_fmul(*S2, *S2, *Z1Z1, C);
+    ec_fsub(*H, *U2, *U1, C);
+    ec_fsub(*r, *S2, *S1, C);
     if (mpz_sgn(*H) == 0) {
         if (mpz_sgn(*r) == 0) { JPt T; ec_jpt_init(&T); ec_jpt_set(&T, P); ec_jdbl(R, &T, C); ec_jpt_clear(&T); return; }
         mpz_set_ui(R->X, 1); mpz_set_ui(R->Y, 1); mpz_set_ui(R->Z, 0);   /* P = -Q */
         return;
     }
-    fmul(*HH, *H, *H, C);
-    fmul(*HHH, *HH, *H, C);
-    fmul(*U1, *U1, *HH, C);                        /* V = U1 H^2 */
-    fmul(R->Z, P->Z, Q->Z, C);                     /* Z3 = Z1 Z2 H */
-    fmul(R->Z, R->Z, *H, C);
-    fmul(*Z1Z1, *r, *r, C);                        /* X3 = r^2 - H^3 - 2 V */
-    fsub(*Z1Z1, *Z1Z1, *HHH, C);
-    fsub(*Z1Z1, *Z1Z1, *U1, C);
-    fsub(R->X, *Z1Z1, *U1, C);
-    fsub(*U1, *U1, R->X, C);                       /* Y3 = r (V - X3) - S1 H^3 */
-    fmul(*U1, *r, *U1, C);
-    fmul(*S1, *S1, *HHH, C);
-    fsub(R->Y, *U1, *S1, C);
+    ec_fmul(*HH, *H, *H, C);
+    ec_fmul(*HHH, *HH, *H, C);
+    ec_fmul(*U1, *U1, *HH, C);                        /* V = U1 H^2 */
+    ec_fmul(R->Z, P->Z, Q->Z, C);                     /* Z3 = Z1 Z2 H */
+    ec_fmul(R->Z, R->Z, *H, C);
+    ec_fmul(*Z1Z1, *r, *r, C);                        /* X3 = r^2 - H^3 - 2 V */
+    ec_fsub(*Z1Z1, *Z1Z1, *HHH, C);
+    ec_fsub(*Z1Z1, *Z1Z1, *U1, C);
+    ec_fsub(R->X, *Z1Z1, *U1, C);
+    ec_fsub(*U1, *U1, R->X, C);                       /* Y3 = r (V - X3) - S1 H^3 */
+    ec_fmul(*U1, *r, *U1, C);
+    ec_fmul(*S1, *S1, *HHH, C);
+    ec_fsub(R->Y, *U1, *S1, C);
 }
 
 void ec_jneg(JPt* R, const JPt* P, const Curve* C) {
@@ -239,10 +239,10 @@ static Expr* to_affine(const char* head, const JPt* P, Curve* C) {
         mth_message(head, "nprime", "The modulus %s is not prime: an inversion failed.", ps);
         mth_gmp_str_free(ps);
     } else {
-        fmul(z2, zi, zi, C);
-        fmul(x, P->X, z2, C);
-        fmul(z2, z2, zi, C);
-        fmul(y, P->Y, z2, C);
+        ec_fmul(z2, zi, zi, C);
+        ec_fmul(x, P->X, z2, C);
+        ec_fmul(z2, z2, zi, C);
+        ec_fmul(y, P->Y, z2, C);
         Expr* a[2] = { expr_bigint_normalize(expr_new_bigint_from_mpz(x)),
                        expr_bigint_normalize(expr_new_bigint_from_mpz(y)) };
         out = expr_new_function(expr_new_symbol(SYM_List), a, 2);
@@ -356,13 +356,13 @@ static Expr* builtin_ec_add(Expr* res) {
             mpz_t *num = &C.t[0], *den = &C.t[1], *lam = &C.t[2], *x3 = &C.t[3], *y3 = &C.t[4];
             bool inf = false;
             if (mpz_cmp(P.X, Q.X) != 0) {
-                fsub(*num, Q.Y, P.Y, &C);
-                fsub(*den, Q.X, P.X, &C);
+                ec_fsub(*num, Q.Y, P.Y, &C);
+                ec_fsub(*den, Q.X, P.X, &C);
             } else if (mpz_cmp(P.Y, Q.Y) == 0 && mpz_sgn(P.Y) != 0) {
-                fmul(*num, P.X, P.X, &C);             /* (3 x^2 + a) / (2 y) */
-                fmul_ui(*num, *num, 3, &C);
-                fadd(*num, *num, C.a, &C);
-                fadd(*den, P.Y, P.Y, &C);
+                ec_fmul(*num, P.X, P.X, &C);             /* (3 x^2 + a) / (2 y) */
+                ec_fmul_ui(*num, *num, 3, &C);
+                ec_fadd(*num, *num, C.a, &C);
+                ec_fadd(*den, P.Y, P.Y, &C);
             } else {
                 inf = true;                           /* P = -Q */
             }
@@ -373,13 +373,13 @@ static Expr* builtin_ec_add(Expr* res) {
                 mth_message(EC_ADD, "nprime", "The modulus %s is not prime: an inversion failed.", ps);
                 mth_gmp_str_free(ps);
             } else {
-                fmul(*lam, *lam, *num, &C);
-                fmul(*x3, *lam, *lam, &C);
-                fsub(*x3, *x3, P.X, &C);
-                fsub(*x3, *x3, Q.X, &C);
-                fsub(*y3, P.X, *x3, &C);
-                fmul(*y3, *lam, *y3, &C);
-                fsub(*y3, *y3, P.Y, &C);
+                ec_fmul(*lam, *lam, *num, &C);
+                ec_fmul(*x3, *lam, *lam, &C);
+                ec_fsub(*x3, *x3, P.X, &C);
+                ec_fsub(*x3, *x3, Q.X, &C);
+                ec_fsub(*y3, P.X, *x3, &C);
+                ec_fmul(*y3, *lam, *y3, &C);
+                ec_fsub(*y3, *y3, P.Y, &C);
                 Expr* a[2] = { expr_bigint_normalize(expr_new_bigint_from_mpz(*x3)),
                                expr_bigint_normalize(expr_new_bigint_from_mpz(*y3)) };
                 out = expr_new_function(expr_new_symbol(SYM_List), a, 2);

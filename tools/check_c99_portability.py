@@ -583,6 +583,47 @@ def scan_stream_assigns(text):
 
 
 # ---------------------------------------------------------------------------
+# A function named like a C23 <math.h> function.  The makefile compiles `src/`
+# with -std=c99, but the CMake test build uses the compiler's default (gnu)
+# standard, under which glibc's <math.h> declares the TS 18661 / C23 functions:
+# the narrowing `fadd` `fsub` `fmul` `fdiv` `ffma` `fsqrt` (and `d*`, `*l`
+# twins), `roundeven`, `exp10`, `sinpi`, ...  A file-scope helper of the same
+# name is then "conflicting types" -- an error on Linux only, since Darwin's
+# libm has none of them (v0.7004: `fmul`/`fsub`/`fadd` in src/experimental/ec
+# broke every Linux unit-tier run for four days).  Prefix the helper instead.
+# ---------------------------------------------------------------------------
+
+C23_MATH_NAMES = tuple(
+    [p + op + s for op in ("add", "sub", "mul", "div", "fma", "sqrt")
+     for p in ("f", "d") for s in ("", "l")]
+    + ["roundeven", "exp10", "exp2m1", "exp10m1", "log2p1", "log10p1",
+       "logp1", "sinpi", "cospi", "tanpi", "asinpi", "acospi", "atanpi",
+       "atan2pi", "rsqrt", "rootn", "pown", "powr", "compoundn",
+       "fmaximum", "fminimum", "fmaximum_num", "fminimum_num",
+       "fmaximum_mag", "fminimum_mag", "canonicalize", "totalorder",
+       "totalordermag", "getpayload", "setpayload", "setpayloadsig",
+       "fromfp", "ufromfp", "fromfpx", "ufromfpx"])
+# `<specifiers/type> [*] name(` at the start of a line: a declaration or
+# definition, never a call (`return fadd(` is excluded by the keyword check).
+C23_MATH_DEF_RE = re.compile(
+    r"^[ \t]*((?:[A-Za-z_]\w*[ \t\*]+)+)(" + "|".join(C23_MATH_NAMES)
+    + r")[ \t]*\(", re.M)
+C_NON_TYPE_WORDS = {"return", "else", "case", "do", "goto", "sizeof"}
+
+
+def scan_c23_math_names(text):
+    """Return the sorted `(line, name)` file-scope functions in `text` named
+    like a C23 <math.h> function (a Linux-only "conflicting types" error)."""
+    hits = set()
+    for m in C23_MATH_DEF_RE.finditer(text):
+        words = re.findall(r"[A-Za-z_]\w*", m.group(1))
+        if not words or words[-1] in C_NON_TYPE_WORDS:
+            continue
+        hits.add((text.count("\n", 0, m.start(2)) + 1, m.group(2)))
+    return sorted(hits)
+
+
+# ---------------------------------------------------------------------------
 # Check 6: bool / true / false without <stdbool.h> (issue #128)
 # ---------------------------------------------------------------------------
 
@@ -849,6 +890,7 @@ def main():
     hdr_index = header_index(repo_root)
     bool_memo = {}
     fortran_offenders = []
+    c23_offenders = []
     protos = fortran_prototypes(repo_root)
     for name, (nchar, nlen, line) in sorted(protos.items()):
         if nchar != nlen:
@@ -866,6 +908,12 @@ def main():
         missing = scan_constants(text)
         if missing:
             const_offenders.append((path, missing))
+
+        # C23 <math.h> names: src/ and tests/ alike -- both are compiled by
+        # the CMake test build under the compiler's default (gnu) standard.
+        c23 = scan_c23_math_names(text)
+        if c23:
+            c23_offenders.append((path, c23))
 
         # Functions: `src/` only. The CMake test build uses the compiler's
         # default standard, where the POSIX surface is visible anyway.
@@ -919,7 +967,8 @@ def main():
     if not (const_offenders or func_offenders or late_offenders
             or wide_offenders or stream_offenders or mingw_offenders
             or llp64_offenders or bool_offenders or realpath_offenders
-            or scoped_offenders or typedef_offenders or fortran_offenders):
+            or scoped_offenders or typedef_offenders or fortran_offenders
+            or c23_offenders):
         return 0
 
     if const_offenders:
@@ -1084,11 +1133,24 @@ def main():
             sys.stderr.write("  %s:%d  %s\n" % (path, line, msg))
         sys.stderr.write("\n")
 
+    if c23_offenders:
+        sys.stderr.write(
+            "error: function named like a C23 <math.h> function. The CMake\n"
+            "       test build compiles under the compiler's default (gnu)\n"
+            "       standard, where glibc declares fadd/fsub/fmul/roundeven/...;\n"
+            "       a helper of the same name is \"conflicting types\" on Linux\n"
+            "       and compiles clean on macOS. Give it a module prefix:\n\n"
+        )
+        for path, hits in c23_offenders:
+            sys.stderr.write("  %s  (%s)\n" % (path, ", ".join(
+                "%s:%d" % (n, l) for l, n in hits)))
+        sys.stderr.write("\n")
+
     total = len(set(bool_offenders) | set(p for p, *_ in fortran_offenders) | set(p for p, _ in
                     const_offenders + func_offenders + late_offenders
                     + wide_offenders + stream_offenders + mingw_offenders
                     + llp64_offenders + realpath_offenders
-                    + scoped_offenders)
+                    + scoped_offenders + c23_offenders)
                     | set(p for ps in typedef_offenders.values() for p in ps))
     sys.stderr.write("%d file(s) affected.\n" % total)
     return 1
