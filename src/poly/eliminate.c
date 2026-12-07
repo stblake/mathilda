@@ -1559,6 +1559,13 @@ static void emit_nlin(void) {
     mth_message("Eliminate", "nlin", "system is not polynomial in the given variables.");
 }
 
+/* An exponent past GB_EXP_MAX in an equation or in the basis (groebner.h). */
+static void emit_expbig(void) {
+    if (eliminate_suppress_messages) return;
+    mth_message("Eliminate", "expbig", "An exponent of the system or of its Groebner basis exceeds %d, "
+                "the largest the Groebner engines represent.", GB_EXP_MAX);
+}
+
 static void emit_ifun(void) {
     if (eliminate_suppress_messages) return;
     mth_message("Eliminate", "ifun", "Inverse functions are being used by Eliminate, so some solutions may not be found; use Reduce for complete solution information.");
@@ -2356,6 +2363,7 @@ Expr* builtin_eliminate(Expr* res) {
     size_t nF = 0;
     bool nlin = false;
     bool inconsistent_const = false;
+    long exp_ov0 = gb_exp_overflow_count();     /* exponents past GB_EXP_MAX */
     for (size_t i = 0; i < n_eq; i++) {
         GBPoly* p = gb_from_expr(polys[i], all_vars, (int)n_vars,
                                  GB_ORDER_LEX, (int)n_elim, NULL);
@@ -2375,7 +2383,8 @@ Expr* builtin_eliminate(Expr* res) {
      * keep those alive until we're done with gb_to_expr too. */
 
     if (nlin) {
-        emit_nlin();
+        if (gb_exp_overflow_count() != exp_ov0) emit_expbig();
+        else emit_nlin();
         for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
         free(F);
         free(all_vars);
@@ -2430,6 +2439,21 @@ Expr* builtin_eliminate(Expr* res) {
                     "Buchberger's algorithm.", method == GB_METHOD_F5 ? "F5" : "F4");
     for (size_t i = 0; i < nF; i++) gb_poly_free(F[i]);
     free(F);
+    /* an exponent of the basis was saturated at GB_EXP_MAX: no answer */
+    if (gb_exp_overflow_count() != exp_ov0) {
+        emit_expbig();
+        gb_basis_free(G, out_n);
+        free(all_vars);
+        for (size_t i = 0; i < n_eq; i++) expr_free(polys[i]);
+        free(polys);
+        varset_free(&mains);
+        if (wrap_vars) expr_free(wrap_vars);
+        free(alg_elim_array);
+        alg_free(&alg);
+        free(ker_elim_array);
+        kernel_free(&ker);
+        return NULL;
+    }
 
     /* ----- Elimination filter: drop polys that still mention any elim var ----- */
     int* elim_idx = (int*)malloc(sizeof(int) * (n_elim > 0 ? n_elim : 1));

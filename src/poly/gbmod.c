@@ -256,7 +256,7 @@ static GFpPoly* gfp_poly_sub_mul(const GFpPoly* a, const int* add_exp,
     int* e = (int*)malloc(sizeof(int) * (size_t)(nv > 0 ? nv : 1));
     for (size_t t = 0; t < b->n_terms; t++) {
         const int* be = gfp_exp_at(b, t);
-        for (int i = 0; i < nv; i++) e[i] = be[i] + add_exp[i];
+        for (int i = 0; i < nv; i++) e[i] = gb_exp_add(be[i], add_exp[i]);
         uint64_t nc = gfp_sub(0, gfp_mul(c, b->coefs[t], a->p), a->p);  /* negate */
         gfp_poly_push_term(r, e, nc);
     }
@@ -289,7 +289,7 @@ static GFpPoly* gfp_spoly(const GFpPoly* f, const GFpPoly* g) {
     gfp_poly_reserve(tf, f->n_terms);
     for (size_t t = 0; t < f->n_terms; t++) {
         const int* fe = gfp_exp_at(f, t);
-        for (int i = 0; i < n; i++) af[i] = (lcm[i] - lmf[i]) + fe[i];
+        for (int i = 0; i < n; i++) af[i] = gb_exp_add(lcm[i] - lmf[i], fe[i]);
         gfp_poly_push_term(tf, af, gfp_mul(cf, f->coefs[t], f->p));
     }
     gfp_poly_normalize(tf);
@@ -316,8 +316,13 @@ static GFpPoly* gfp_reduce(const GFpPoly* poly, GFpPoly* const* basis, size_t n)
     int nv = r->n_vars;
     int* q = (int*)malloc(sizeof(int) * (size_t)(nv > 0 ? nv : 1));
     bool reduced;
+    long ov0 = gb_exp_overflow_count();
     do {
         reduced = false;
+        /* an exponent saturated at GB_EXP_MAX (groebner.h): stop -- the
+         * remainder is discarded by the caller, and reducing on with
+         * saturated monomials would not end */
+        if (gb_exp_overflow_count() != ov0) break;
         for (size_t t = 0; t < r->n_terms; t++) {
             const int* re = gfp_exp_at(r, t);
             for (size_t bi = 0; bi < n; bi++) {
@@ -509,11 +514,14 @@ GFpPoly** gfp_buchberger(GFpPoly* const* F, size_t n, size_t* out_n) {
         }
 
     size_t head = 0;
+    long ov0 = gb_exp_overflow_count();
     while (head < nP) {
         /* a timeout is recorded, not jumped out of (v0.6623): stop, free,
-         * return the empty basis (discarded by the tripped frame) */
-        if (tc_deadline_passed()) {
-            tc_note_deadline();
+         * return the empty basis (discarded by the tripped frame); likewise
+         * on an exponent saturated at GB_EXP_MAX (groebner.h) */
+        int ov = gb_exp_overflow_count() != ov0;
+        if (ov || tc_deadline_passed()) {
+            if (!ov) tc_note_deadline();
             free(pairs);
             for (size_t k = 0; k < nG; k++) gfp_poly_free(G[k]);
             free(G);

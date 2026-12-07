@@ -902,10 +902,14 @@ Expr* nsolve_polynomial_system(Expr** polys, int npoly, Expr** vars, int nvar,
 
     /* 2. Gröbner basis. */
     size_t nG = 0;
+    long exp_ov0 = gb_exp_overflow_count();
     GBPoly** G = gb_buchberger(F, (size_t)nF, &nG);
     /* The input polynomials stay alive: the candidates are polished and
      * verified against them (sys_build). */
 #define NSYS_FREE_F() do { for (int i_ = 0; i_ < nFsys; i_++) gb_poly_free(Fsys[i_]); free(Fsys); } while (0)
+    /* an exponent of the basis saturated at GB_EXP_MAX (groebner.h): this
+     * route declines like an empty basis */
+    if (G && gb_exp_overflow_count() != exp_ov0) { gb_basis_free(G, nG); G = NULL; nG = 0; }
     if (!G || nG == 0) { if (G) gb_basis_free(G, nG); NSYS_FREE_F(); return NULL; }
 
     /* Inconsistent system: GB contains a nonzero constant -> no solutions. */

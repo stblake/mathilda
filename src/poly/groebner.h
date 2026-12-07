@@ -74,6 +74,32 @@ typedef struct GBPoly {
     size_t  cap;
 } GBPoly;
 
+/* The largest exponent a GBPoly holds: its exponents are int.  A basis can
+ * have far larger exponents than its inputs (a Lex basis of three
+ * trinomials of degree < 10^5 has one near 3 x 10^9), and FLINT's engines
+ * compute them exactly; a value past this bound cannot be stored here.
+ * Every path that would store one -- an input exponent, a FLINT exponent
+ * converted back, a monomial product in the native engines -- stores
+ * GB_EXP_MAX instead (so nothing downstream indexes with a wrapped negative
+ * exponent) and counts the event in gb_exp_overflow_count().  A caller
+ * compares the count before and after a computation and discards the result
+ * when it moved: GroebnerBasis then says GroebnerBasis::expbig and stays
+ * unevaluated.  (The count is a plain global, like the profile counters:
+ * the conversions and the native engines run on the calling thread.) */
+#define GB_EXP_MAX 2147483647
+long gb_exp_overflow_count(void);
+void gb_exp_overflow_note(void);
+/* a + b for exponents (a, b >= 0), saturated at GB_EXP_MAX and noted. */
+static inline int gb_exp_add(int a, int b) {
+    if (b > GB_EXP_MAX - a) { gb_exp_overflow_note(); return GB_EXP_MAX; }
+    return a + b;
+}
+/* A 64-bit exponent as a GBPoly exponent, saturated and noted. */
+static inline int gb_exp_from_u64(uint64_t e) {
+    if (e > (uint64_t)GB_EXP_MAX) { gb_exp_overflow_note(); return GB_EXP_MAX; }
+    return (int)e;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Construction / destruction                                         */
 /* ------------------------------------------------------------------ */
