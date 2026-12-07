@@ -64,9 +64,12 @@ Out[2]= 1
 
 ## Conditions at the end of a scoping construct
 In a definition, a right-hand side that is `Module`, `With` or `Block`
-whose body ends in `val /; cond` makes the rule **conditional**. "Ends in"
-means through nested scopes and through the last statement of a
-`CompoundExpression`.
+whose body ends in `val /; cond` makes the rule **conditional**. So does a
+right-hand side that is a `CompoundExpression` whose last statement is
+`val /; cond` (`lhs := (s; val /; cond)`, v0.7022). "Ends in" means through
+nested scopes and through the last statement of a `CompoundExpression`. A
+chain `val /; c1 /; c2` at the end is tested innermost first, stopping at the
+first guard that is not `True`.
 - When the rule is tried, the body runs, and `cond` is evaluated inside the
   scope, so it sees the local variables.
 - If `cond` is `True`, the rule's value is `val`. Otherwise the rule does not
@@ -81,6 +84,10 @@ means through nested scopes and through the last statement of a
 m[x_] := Module[{t = x^2}, t /; t > 3]
 m[x_] := "fallback"
 {m[1], m[2]}                                   (* {"fallback", 4} *)
+
+h[x_] := (Null; 0 /; OddQ[x])
+{h[3], h[2]}                                   (* {0, h[2]} *)
+f[2] /. f[x_] :> (Null; 0 /; OddQ[x])          (* f[2] *)
 ```
 
 ## Block

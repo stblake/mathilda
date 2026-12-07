@@ -1428,20 +1428,30 @@ static Expr** scoped_tail_slot(Expr** slot) {
     return NULL;
 }
 
-/* Does `rhs` -- a Module / With / Block, possibly nested and through a
- * CompoundExpression's last statement -- end in Condition[val, cond]? */
+/* Does `rhs` -- a Module / With / Block or a CompoundExpression, possibly
+ * nested through bodies and last statements -- end in Condition[val, cond]?
+ * The guard then runs after the statements before it, with the pattern
+ * variables bound, and a guard that is not True rejects the match
+ * (`lhs := (s; val /; cond)`, issue #145, as well as `lhs := Module[{..},
+ * s; val /; cond]`).  A bare top-level Condition is not "scoped": it is
+ * hoisted onto the left-hand side when the rule is made, so this walk only
+ * starts below a scoping construct or a CompoundExpression.  The walk follows
+ * one tail slot per level, so a rule whose RHS is neither costs a head
+ * compare; rules store the answer (Rule.scoped_cond) when they are defined. */
 static bool rhs_has_scoped_condition(Expr* rhs) {
-    if (!(head_sym_is(rhs, SYM_Module, 2) || head_sym_is(rhs, SYM_With, 2) || head_sym_is(rhs, SYM_Block, 2)))
-        return false;
     Expr* cur = rhs;
-    Expr** slot;
-    while ((slot = scoped_tail_slot(&cur)) != NULL) cur = *slot;
+    Expr** slot = scoped_tail_slot(&cur);
+    if (!slot) return false;
+    do { cur = *slot; } while ((slot = scoped_tail_slot(&cur)) != NULL);
     return head_sym_is(cur, SYM_Condition, 2);
 }
 
-/* An owned copy of the bound replacement with its tail Condition[val, cond]
- * turned into If[TrueQ[cond], val, $ScopedConditionFail$], so evaluating it
- * either yields the rule's value or the failure sentinel. */
+/* An owned copy of the bound replacement with its tail guard chain
+ * Condition[...Condition[val, c1]..., ck] turned into
+ * If[TrueQ[c1], ... If[TrueQ[ck], val, F] ..., F] with F the failure sentinel
+ * $ScopedConditionFail$, so evaluating it either yields the rule's value or F.
+ * The guards run innermost first, as the same chain does when it is hoisted
+ * off a top-level right-hand side or written on the left-hand side. */
 static Expr* scoped_condition_rewrite(Expr* rhs) {
     Expr* root = expr_unshare(expr_copy(rhs));
     Expr** slot = &root;
@@ -1452,13 +1462,22 @@ static Expr* scoped_condition_rewrite(Expr* rhs) {
     }
     Expr* cond = *slot;
     if (!head_sym_is(cond, SYM_Condition, 2)) return root;
-    Expr* tq = expr_new_function(expr_new_symbol(SYM_TrueQ),
-                                 (Expr*[]){ expr_copy(cond->data.function.args[1]) }, 1);
-    Expr* ifargs[3] = { tq, expr_copy(cond->data.function.args[0]),
-                        expr_new_symbol(SYM_ScopedConditionFail) };
-    Expr* iff = expr_new_function(expr_new_symbol(SYM_If), ifargs, 3);
+    /* Walk the chain outermost guard first; each step wraps the value built
+     * so far, so the last (innermost) guard becomes the outermost If. */
+    size_t n = 0;
+    Expr* cur = cond;
+    while (head_sym_is(cur, SYM_Condition, 2)) { n++; cur = cur->data.function.args[0]; }
+    Expr* acc = expr_copy(cur);                      /* val */
+    cur = cond;
+    for (size_t k = 0; k < n; k++) {
+        Expr* tq = expr_new_function(expr_new_symbol(SYM_TrueQ),
+                                     (Expr*[]){ expr_copy(cur->data.function.args[1]) }, 1);
+        Expr* ifargs[3] = { tq, acc, expr_new_symbol(SYM_ScopedConditionFail) };
+        acc = expr_new_function(expr_new_symbol(SYM_If), ifargs, 3);
+        cur = cur->data.function.args[0];
+    }
     expr_free(cond);
-    *slot = iff;
+    *slot = acc;
     return root;
 }
 

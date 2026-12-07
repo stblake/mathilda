@@ -456,7 +456,9 @@ Applies a rule or list of rules to transform each subpart of an expression.
   `lhs :> body /; test` behaves as `lhs /; test :> body`, so a failing guard
   backtracks into other assignments of the pattern (which pair of a `Plus`)
   and then lets the next rule try; a scoped guard
-  (`lhs :> Module[{t = ...}, v /; cond]`) is evaluated in its scope. The same
+  (`lhs :> Module[{t = ...}, v /; cond]`) is evaluated in its scope, and a
+  guard ending a `CompoundExpression` (`lhs :> (s; v /; cond)`) is evaluated
+  after the statements before it (v0.7022). The same
   holds for `Replace`, `ReplaceRepeated`, `ReplaceList` and `Cases`. A `Rule`
   (`->`) keeps a `Condition` value (v0.586).
 - **Unevaluated replacements.** The outer `Unevaluated` of a replacement is

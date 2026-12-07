@@ -461,6 +461,47 @@ static void test_scoped_condition_rules(void) {
     assert_eval_eq("Catch[sct[2]]", "\"in\"", 0);
 }
 
+/* Issue #145: a CompoundExpression right-hand side whose last statement is a
+ * Condition guards the rule, as inside Module / Block / With: the statements
+ * before it run with the pattern variables bound, then a guard that is not
+ * True rejects the match (next rule, or unevaluated) instead of returning the
+ * Condition.  A chain of guards at the tail runs innermost first and stops at
+ * the first that fails, as the same chain does hoisted off a top-level RHS. */
+static void test_compound_tail_condition_rules(void) {
+    eval_and_drop("ClearAll[cth, ctg, ctk, ctm, ctz, ctSide, ctOrd, ctf]");
+    /* the reproducer from the issue */
+    assert_eval_eq("ctf[3] /. (ctf[x_] :> (Null; 0 /; OddQ[x]))", "0", 0);
+    assert_eval_eq("ctf[2] /. (ctf[x_] :> (Null; 0 /; OddQ[x]))", "ctf[2]", 0);
+    eval_and_drop("cth[x_] := (Null; 0 /; OddQ[x])");
+    assert_eval_eq("{cth[3], cth[2]}", "{0, cth[2]}", 0);
+    /* a failing guard falls through to the next definition / the next rule */
+    eval_and_drop("ctg[x_] := (ctSide = x; x^2 /; x > 0); ctg[x_] := -1");
+    assert_eval_eq("{ctg[2], ctg[-3], ctSide}", "{4, -1, -3}", 0);
+    assert_eval_eq("{ctf[3], ctf[2]} /. {ctf[x_] :> (ctT[\"r\"]; 0 /; OddQ[x]), ctf[x_] :> x}",
+                   "{0, 2}", 0);
+    /* nested CompoundExpression tails; ReplaceList and Cases honour the guard */
+    assert_eval_eq("{ctf[1], ctf[2], ctf[3]} /. ctf[x_] :> (Null; (Null; x /; OddQ[x]))",
+                   "{1, ctf[2], 3}", 0);
+    assert_eval_eq("ReplaceList[ctf[1, 2, 3], ctf[___, x_, ___] :> (Null; x /; OddQ[x])]",
+                   "{1, 3}", 0);
+    assert_eval_eq("Cases[{1, 2, 3, 4}, x_ :> (Null; 10 x /; EvenQ[x])]", "{20, 40}", 0);
+    /* a CompoundExpression that does not end in a guard is unaffected */
+    eval_and_drop("ctk[x_] := (ctA; ctB)");
+    assert_eval_eq("ctk[1]", "ctB", 0);
+    /* chained guards at the tail, here and inside Module: innermost first */
+    eval_and_drop("ctm[x_] := (Null; x /; x > 0 /; x < 10)");
+    assert_eval_eq("{ctm[5], ctm[20], ctm[-1]}", "{5, ctm[20], ctm[-1]}", 0);
+    eval_and_drop("ctz[x_] := Module[{}, x /; x > 0 /; x < 10]");
+    assert_eval_eq("{ctz[5], ctz[20], ctz[-1]}", "{5, ctz[20], ctz[-1]}", 0);
+    eval_and_drop("ClearAll[cto]; ctOrd = {}; cto[x_] := (AppendTo[ctOrd, 0]; "
+                  "x /; (AppendTo[ctOrd, 1]; x > 0) /; (AppendTo[ctOrd, 2]; x < 10))");
+    assert_eval_eq("{cto[-1], ctOrd}", "{cto[-1], {0, 1}}", 0);
+    /* the stored definition is listed as written */
+    assert_eval_eq("DownValues[cth] === {HoldPattern[cth[x_]] :> (Null; 0 /; OddQ[x])}", "True", 0);
+    /* outside a rule the CompoundExpression's value is an ordinary Condition */
+    assert_eval_eq("Head[(Null; 1 /; False)]", "Condition", 0);
+}
+
 /* A guard written on the right of a delayed assignment lists on the right:
  * lhs := v /; c is stored with the guard hoisted onto the pattern (so it
  * matches exactly like lhs /; c := v), but DownValues / UpValues / SubValues /
@@ -536,6 +577,7 @@ int main(void) {
     TEST(test_crc_table_formula_fires);
 
     TEST(test_scoped_condition_rules);
+    TEST(test_compound_tail_condition_rules);
     TEST(test_condition_chain_left_assoc);
     printf("All Condition-DownValue dispatch tests passed!\n");
     return 0;
