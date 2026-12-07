@@ -36,6 +36,7 @@
 #include "gb_flint.h"         /* the lift's trace hooks */
 #include <flint/ulong_extras.h>
 #include "gb_dense.h"
+#include "gb_f4_internal.h"   /* G3.3: the matrix kernel, driven directly */
 #include "gb_mons.h"          /* G3.1: the packed monomial table */
 #include "mp_parallel.h"
 
@@ -1166,6 +1167,254 @@ static void test_threads_and_kernels(void) {
     mp_parallel_set_cap(0);
 }
 
+/* The reduction kernel for p < 2^31 (G3.3): the delayed-reduction kernel
+ * (acc += (p - x) * pivot, reduced every dlim pivot rows) and the dense
+ * tails (AVX2) against the borrow kernel and against a plain reduction
+ * with nmod arithmetic, row by row, on random matrices.  The primes: 2, 3,
+ * 7, 65521, 67108859 (just below 2^26, dlim 4095: a row of 4800 pivots
+ * crosses the threshold by itself), 268435399 and 2147483629 (the borrow
+ * kernel with tails; with a cap, the delayed kernel, at dlim 3 just below
+ * 2^31), 4294967291
+ * (one word, past 2^31: neither) and a two-word prime.  Caps of 1, 2 and 7
+ * force a normalisation every few pivots at every prime.  Then through the
+ * engines: F4's trace and basis, F5 and the hybrid, with every combination. */
+typedef struct { ulong** cf; uint32_t** cf32; uint32_t** col; slong* len; slong* cmax; } KRows;
+
+/* A random pivot set: n pivots over nc columns, each monic, leading in a
+ * distinct column, its other entries right of the lead (ascending); a third
+ * of them carry a long dense-ish run at the right end (tail candidates). */
+static slong* kernel_pivots(flint_rand_t st, ulong p, slong nc, slong n, KRows* P) {
+    slong* prow = flint_malloc((size_t)nc * sizeof(slong));
+    for (slong c = 0; c < nc; c++) prow[c] = -1;
+    P->cf = flint_calloc((size_t)n, sizeof(ulong*)); P->cf32 = flint_calloc((size_t)n, sizeof(uint32_t*));
+    P->col = flint_calloc((size_t)n, sizeof(uint32_t*));
+    P->len = flint_calloc((size_t)n, sizeof(slong)); P->cmax = flint_calloc((size_t)n, sizeof(slong));
+    char* mark = flint_calloc((size_t)nc, 1);
+    for (slong r = 0; r < n; r++) {
+        slong lead;
+        do lead = (slong)n_randint(st, (ulong)(nc - nc / 8)); while (prow[lead] >= 0);
+        prow[lead] = r;
+        memset(mark, 0, (size_t)nc);
+        mark[lead] = 1;
+        slong k = 1 + (slong)n_randint(st, 40);
+        if (lead < nc - 1)
+            for (slong i = 0; i < k; i++) mark[lead + 1 + (slong)n_randint(st, (ulong)(nc - lead - 1))] = 1;
+        if (r % 3 == 0) {                       /* a dense run at the right end */
+            slong s0 = nc - 1 - (slong)n_randint(st, (ulong)(nc / 4));
+            if (s0 <= lead) s0 = lead + 1;
+            for (slong c = s0; c < nc; c++) if (n_randint(st, 3)) mark[c] = 1;
+        }
+        slong len = 0;
+        for (slong c = lead; c < nc; c++) len += mark[c];
+        P->cf[r] = flint_malloc((size_t)len * sizeof(ulong));
+        P->cf32[r] = flint_malloc((size_t)len * sizeof(uint32_t));
+        P->col[r] = flint_malloc((size_t)len * sizeof(uint32_t));
+        slong q = 0;
+        for (slong c = lead; c < nc; c++) {
+            if (!mark[c]) continue;
+            P->col[r][q] = (uint32_t)c;
+            P->cf[r][q] = c == lead ? 1 : n_randint(st, p);     /* zeros allowed, as in a replay */
+            P->cf32[r][q] = (uint32_t)P->cf[r][q];
+            q++;
+        }
+        P->len[r] = len; P->cmax[r] = P->col[r][len - 1];
+    }
+    flint_free(mark);
+    return prow;
+}
+
+/* Reduce row (dense residues v[0..nc)) with the kernel under the current
+ * settings; the extracted monic row in *rc/*rcol/*rl (rl 0: zero). */
+static void kernel_reduce(nmod_t mod, const slong* prow, const KRows* P, slong n, slong nc,
+                          const ulong* v, ulong** rc, uint32_t** rcol, slong* rl, int* tails) {
+    GbMat X; memset(&X, 0, sizeof X);
+    int small = mod.n < (UWORD(1) << 32);
+    gb_mat_set_mod(&X, mod, small);
+    X.prow = (slong*)prow; X.cf = P->cf; X.cf32 = small ? P->cf32 : NULL;
+    X.col = P->col; X.len = P->len; X.cmax = P->cmax;
+    gb_mat_tails_alloc(&X, n);
+    for (slong r = 0; r < n; r++) gb_mat_tail(&X, r);
+    if (X.dt) for (slong r = 0; r < n; r++) if (X.dt[r]) (*tails)++;
+    ulong* acc = flint_calloc((size_t)(2 * nc), sizeof(ulong));
+    slong first = nc, last = -1, k = 0;
+    for (slong c = 0; c < nc; c++) if (v[c]) { if (c < first) first = c; last = c; k++; }
+    ulong* cf = flint_malloc((size_t)(k ? k : 1) * sizeof(ulong));
+    uint32_t* col = flint_malloc((size_t)(k ? k : 1) * sizeof(uint32_t));
+    k = 0;
+    for (slong c = 0; c < nc; c++) if (v[c]) { cf[k] = v[c]; col[k] = (uint32_t)c; k++; }
+    gb_mat_load(&X, acc, cf, col, k);
+    *rl = 0; *rc = NULL; *rcol = NULL;
+    if (k) {
+        slong nnz;
+        slong lead = gb_mat_reduce(&X, acc, first, &last, &nnz);
+        if (lead >= 0) {
+            uint32_t* c32 = NULL;
+            gb_mat_extract(&X, acc, first, lead, last, nnz, rc, &c32, rcol, rl);
+            flint_free(c32);
+        }
+    }
+    for (slong c = 0; c < 2 * nc; c++) ASSERT(acc[c] == 0);      /* left clean */
+    flint_free(acc); flint_free(cf); flint_free(col);
+    gb_mat_tails_free(&X, n);
+}
+
+static void test_delayed_reduction_kernel(void) {
+    const ulong primes[] = { 2, 3, 7, 65521, 67108859, 268435399, 2147483629UL, UWORD(4294967291),
+                             UWORD(4611686018427388039) };
+    const ulong pcross = 67108859;
+    const ulong caps[] = { 0, 1, 2, 7 };
+    flint_rand_t st; flint_rand_init(st);
+    /* dlim by prime: huge at 16 bits, 4095 just below 2^26, none above */
+    {
+        nmod_t m; GbMat X;
+        nmod_init(&m, 65521); gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim > UWORD(4000000000));
+        nmod_init(&m, 67108859); gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim == 4095);
+        nmod_init(&m, 268435399); gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim == 0);
+        nmod_init(&m, 2147483629UL); gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim == 0);
+        gb_mat_delay_cap(3);
+        gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim == 3);         /* the true bound, (2^64 - p^2)/(p - 1)^2 */
+        gb_mat_delay_cap(0);
+        nmod_init(&m, UWORD(4294967291)); gb_mat_set_mod(&X, m, 1); ASSERT(X.dlim == 0);
+    }
+    long rows = 0, crossed = 0;
+    for (int ip = 0; ip < 9; ip++) {
+        ulong p = primes[ip];
+        nmod_t mod; nmod_init(&mod, p);
+        slong nc = p == pcross ? 6000 : 1200, n = p == pcross ? 4800 : 900;
+        KRows P;
+        slong* prow = kernel_pivots(st, p, nc, n, &P);
+        int tails_seen = 0;
+        for (int r = 0; r < 12; r++) {
+            /* a long row: entries in most pivot columns, so hundreds of
+             * pivots apply (past dlim 255 at the 28-bit prime) */
+            ulong* v = flint_calloc((size_t)nc, sizeof(ulong));
+            slong dens = r < 4 ? 2 : (r < 8 ? 10 : 1);
+            for (slong c = 0; c < nc; c++) if (n_randint(st, (ulong)dens) == 0) v[c] = n_randint(st, p);
+            /* the plain reduction: residues, every pivot applied as reached */
+            ulong* w = flint_malloc((size_t)nc * sizeof(ulong));
+            memcpy(w, v, (size_t)nc * sizeof(ulong));
+            slong napp = 0, lead0 = -1;
+            for (slong c = 0; c < nc; c++) {
+                if (!w[c]) continue;
+                if (prow[c] < 0) { if (lead0 < 0) lead0 = c; continue; }
+                slong pr = prow[c]; ulong x = w[c];
+                for (slong t = 0; t < P.len[pr]; t++)
+                    w[P.col[pr][t]] = nmod_sub(w[P.col[pr][t]], nmod_mul(x, P.cf[pr][t], mod), mod);
+                napp++;
+            }
+            if (p == pcross && napp > 4095) crossed++;       /* past its dlim, unforced */
+            ulong* rc0; uint32_t* rcol0; slong rl0;
+            setenv("MATHILDA_GB_DELAY", "off", 1); setenv("MATHILDA_GB_TAILS", "off", 1);
+            int tdummy = 0;
+            kernel_reduce(mod, prow, &P, n, nc, v, &rc0, &rcol0, &rl0, &tdummy);
+            unsetenv("MATHILDA_GB_DELAY"); unsetenv("MATHILDA_GB_TAILS");
+            /* the borrow kernel against the plain reduction */
+            if (lead0 < 0) ASSERT(rl0 == 0);
+            else {
+                ASSERT(rl0 > 0 && (slong)rcol0[0] == lead0);
+                ulong inv = n_invmod(w[lead0], p);
+                slong q = 0;
+                for (slong c = lead0; c < nc; c++) {
+                    if (!w[c]) continue;
+                    ASSERT(q < rl0 && (slong)rcol0[q] == c && rc0[q] == nmod_mul(w[c], inv, mod));
+                    q++;
+                }
+                ASSERT(q == rl0);
+            }
+            /* every kernel setting against the borrow kernel, word for word */
+            for (int ic = 0; ic < 4; ic++)
+                for (int tl = 0; tl < 2; tl++)
+                    for (int kk = 0; kk < 2; kk++) {
+                        gb_mat_delay_cap(caps[ic]);
+                        if (!tl) setenv("MATHILDA_GB_TAILS", "off", 1);
+                        if (kk) { setenv("MATHILDA_GB_KERNEL", "scalar", 1); gb_dense_kernel_reset(); }
+                        ulong* rc; uint32_t* rcol; slong rl;
+                        kernel_reduce(mod, prow, &P, n, nc, v, &rc, &rcol, &rl, &tails_seen);
+                        unsetenv("MATHILDA_GB_TAILS");
+                        if (kk) { unsetenv("MATHILDA_GB_KERNEL"); gb_dense_kernel_reset(); }
+                        ASSERT(rl == rl0);
+                        if (rl) {
+                            ASSERT(memcmp(rc, rc0, (size_t)rl * sizeof(ulong)) == 0);
+                            ASSERT(memcmp(rcol, rcol0, (size_t)rl * sizeof(uint32_t)) == 0);
+                        }
+                        flint_free(rc); flint_free(rcol);
+                        rows++;
+                    }
+            gb_mat_delay_cap(0);
+            flint_free(rc0); flint_free(rcol0); flint_free(v); flint_free(w);
+        }
+        /* tails are built exactly when p < 2^31 */
+        if (p < (UWORD(1) << 31)) ASSERT(tails_seen > 0); else ASSERT(tails_seen == 0);
+        for (slong r = 0; r < n; r++) { flint_free(P.cf[r]); flint_free(P.cf32[r]); flint_free(P.col[r]); }
+        flint_free(P.cf); flint_free(P.cf32); flint_free(P.col); flint_free(P.len); flint_free(P.cmax);
+        flint_free(prow);
+    }
+    printf("  kernel: %ld rows compared; %ld rows at 67108859 cross its dlim unforced\n", rows, crossed);
+    ASSERT(crossed > 0);
+    /* the dense update kernels, AVX2 against scalar */
+    for (int r = 0; r < 200; r++) {
+        ulong p = r & 1 ? 2147483629UL : 65521;
+        int64_t len = 1 + (int64_t)n_randint(st, 300);
+        uint64_t* a = flint_malloc((size_t)len * sizeof(uint64_t));
+        uint64_t* a2 = flint_malloc((size_t)len * sizeof(uint64_t));
+        uint32_t* v = flint_malloc((size_t)len * sizeof(uint32_t));
+        uint32_t* cl = flint_malloc((size_t)len * sizeof(uint32_t));
+        for (int64_t j = 0; j < len; j++) { a[j] = a2[j] = n_randint(st, p * p); v[j] = (uint32_t)n_randint(st, p); cl[j] = (uint32_t)(len - 1 - j); }
+        uint64_t x = n_randint(st, p);
+        setenv("MATHILDA_GB_KERNEL", "scalar", 1); gb_dense_kernel_reset();
+        gb_dense_addmul(a, v, len, x); gb_sparse_addmul(a, cl, v, len, x);
+        unsetenv("MATHILDA_GB_KERNEL"); gb_dense_kernel_reset();
+        gb_dense_addmul(a2, v, len, x); gb_sparse_addmul(a2, cl, v, len, x);
+        ASSERT(memcmp(a, a2, (size_t)len * sizeof(uint64_t)) == 0);
+        flint_free(a); flint_free(a2); flint_free(v); flint_free(cl);
+    }
+    flint_rand_clear(st);
+    /* through the engines: F4's trace and basis (cyclic-6, katsura-6) with
+     * every kernel setting, at one and four threads */
+    const char* c6v[] = { "a", "b", "c", "d", "e", "f" };
+    const char* c6[] = { "a+b+c+d+e+f", "a*b+b*c+c*d+d*e+e*f+f*a", "a*b*c+b*c*d+c*d*e+d*e*f+e*f*a+f*a*b",
+        "a*b*c*d+b*c*d*e+c*d*e*f+d*e*f*a+e*f*a*b+f*a*b*c",
+        "a*b*c*d*e+b*c*d*e*f+c*d*e*f*a+d*e*f*a*b+e*f*a*b*c+f*a*b*c*d", "a*b*c*d*e*f-1" };
+    const ulong ep[] = { 7, 65521, 67108859, 2147483629UL };
+    for (int k = 0; k < 4; k++) {
+        ulong t0, b0, t, b;
+        setenv("MATHILDA_GB_DELAY", "off", 1); setenv("MATHILDA_GB_TAILS", "off", 1);
+        mp_parallel_set_cap(1);
+        f4_traced_run(c6, 6, c6v, 6, ep[k], &t0, &b0);
+        unsetenv("MATHILDA_GB_DELAY"); unsetenv("MATHILDA_GB_TAILS");
+        for (int ic = 0; ic < 4; ic++)
+            for (int th = 0; th < 2; th++) {
+                gb_mat_delay_cap(caps[ic]);
+                mp_parallel_set_cap(th ? 4 : 1);
+                f4_traced_run(c6, 6, c6v, 6, ep[k], &t, &b);
+                ASSERT(t == t0 && b == b0);
+            }
+        gb_mat_delay_cap(0);
+    }
+    mp_parallel_set_cap(0);
+    /* F5, the hybrid and F4 through GroebnerBasis: the borrow kernel's basis */
+    const char* calls[] = {
+        "GroebnerBasis[First[katsura[6]], Last[katsura[6]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F5\", Modulus -> 65521]",
+        "GroebnerBasis[First[cyclic[6]], Last[cyclic[6]], MonomialOrder -> DegreeReverseLexicographic, Modulus -> 268435399]",
+        "GroebnerBasis[First[katsura[6]], Last[katsura[6]], MonomialOrder -> DegreeReverseLexicographic, Method -> \"F4\", Modulus -> 2147483629]",
+        "GroebnerBasis[First[cyclic[5]], Last[cyclic[5]], Modulus -> 3]",
+        "GroebnerBasis[First[katsura[5]], Last[katsura[5]], MonomialOrder -> DegreeReverseLexicographic, Method -> {Automatic, \"Certify\" -> False}]",
+        NULL };
+    for (int i = 0; calls[i]; i++) {
+        setenv("MATHILDA_GB_DELAY", "off", 1); setenv("MATHILDA_GB_TAILS", "off", 1);
+        char* ref = eval_str(calls[i]);
+        unsetenv("MATHILDA_GB_DELAY"); unsetenv("MATHILDA_GB_TAILS");
+        for (int ic = 0; ic < 4; ic++) {
+            gb_mat_delay_cap(caps[ic]);
+            char* got = eval_str(calls[i]);
+            ASSERT_STR_EQ(got, ref);
+            free(got);
+        }
+        gb_mat_delay_cap(0);
+        free(ref);
+    }
+}
+
 /* The final interreduction (G3.8): the one-matrix path and the heap path it
  * replaced (MATHILDA_GB_INTERREDUCE=heap) give the same reduced basis, word
  * for word -- on a Groebner basis padded with many redundant elements
@@ -1565,6 +1814,7 @@ int main(void) {
     TEST(test_abort_leak_free);
     TEST(test_methods_agree_families);
     TEST(test_threads_and_kernels);
+    TEST(test_delayed_reduction_kernel);
     TEST(test_f4_trace_replay);
     TEST(test_final_interreduction);
     TEST(test_eliminate_method);

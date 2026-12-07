@@ -411,15 +411,135 @@ static slong f4_reducer(F4* S, slong m) {
     return best;
 }
 
+/* The delayed-reduction kernel (G3.3): see gb_mat_set_mod. */
+static ulong gb_mat_dcap = 0;
+
+void gb_mat_delay_cap(ulong cap) { gb_mat_dcap = cap; }
+
+void gb_mat_set_mod(GbMat* X, nmod_t mod, int small) {
+    ulong p = mod.n;
+    X->mod = mod; X->small = small;
+    X->p2 = small ? p * p : 0;
+    X->dlim = 0;
+    if (!small || p < 2 || p >= (UWORD(1) << 31)) return;
+    const char* e = getenv("MATHILDA_GB_DELAY");
+    if (e && strcmp(e, "off") == 0) return;
+    /* an entry below p^2 (a loaded coefficient, or one reduced when the
+     * window was) takes k products below (p - 1)^2 without passing 2^64 */
+    uint64_t q = (uint64_t)(p - 1) * (uint64_t)(p - 1);
+    uint64_t k = (UINT64_MAX - (uint64_t)p * (uint64_t)p) / q;
+    if (gb_mat_dcap && k > gb_mat_dcap) k = gb_mat_dcap;
+    if (k >= GB_MAT_DELAY_MIN || gb_mat_dcap) X->dlim = (ulong)k;
+}
+
+void gb_mat_tails_alloc(GbMat* X, slong cap) {
+    X->dt = NULL; X->ds = NULL; X->dsl = NULL;
+    if (!X->small || X->mod.n >= (UWORD(1) << 31)) return;
+    const char* e = getenv("MATHILDA_GB_TAILS");
+    if (e && strcmp(e, "off") == 0) return;
+    if (cap < 1) cap = 1;
+    X->dt = flint_calloc((size_t)cap, sizeof(uint32_t*));
+    X->ds = flint_malloc((size_t)cap * sizeof(slong));
+    X->dsl = flint_malloc((size_t)cap * sizeof(slong));
+}
+
+/* The dense tail of pivot r, when it pays.  The candidates are the suffixes
+ * of its entry list whose columns ascend and end at cmax (a reducer row
+ * under F4's column split lists its pivot-block entries first, so only its
+ * last ascending run qualifies).  A sparse entry -- a scattered
+ * read-modify-write -- costs about GB_TAIL_RATIO dense slots (a quarter of
+ * a four-lane AVX2 multiply-add), so the split i maximises
+ * GB_TAIL_RATIO (len - i) - (cmax - col[i] + 1), and the tail is built when
+ * that gain passes 32 slots.  Measured on cyclic-8 mod 65521: ratios 2 and 4
+ * are level, 8 is worse.  Building costs one pass over the tail, so it is
+ * done only where a row is applied many times: F4's reducer rows (about 100
+ * applications each on cyclic-8), not F5's (about 15: tails made katsura-11
+ * slower) nor the final interreduction's (no gain on eco-12, noon-8). */
+#define GB_TAIL_RATIO 4
+void gb_mat_tail(GbMat* X, slong r) {
+    if (!X->dt) return;
+    X->dt[r] = NULL;
+    slong len = X->len[r];
+    if (len < 9) return;
+    const uint32_t* col = X->col[r];
+    slong cm = X->cmax[r];
+    if ((slong)col[len - 1] != cm) return;
+    slong best = 32, bi = -1;
+    for (slong i = len - 1; i >= 1; i--) {
+        if (i < len - 1 && col[i] >= col[i + 1]) break;
+        slong g = GB_TAIL_RATIO * (len - i) - (cm - (slong)col[i] + 1);
+        if (g > best) { best = g; bi = i; }
+    }
+    if (bi < 0) return;
+    slong s0 = col[bi], w = cm - s0 + 1;
+    uint32_t* d = flint_calloc((size_t)w, sizeof(uint32_t));
+    const uint32_t* cf = X->cf32[r];
+    for (slong t = bi; t < len; t++) d[col[t] - s0] = cf[t];
+    X->dt[r] = d; X->ds[r] = s0; X->dsl[r] = bi;
+}
+
+void gb_mat_tails_free(GbMat* X, slong n) {
+    if (!X->dt) return;
+    for (slong r = 0; r < n; r++) flint_free(X->dt[r]);
+    flint_free(X->dt); flint_free(X->ds); flint_free(X->dsl);
+    X->dt = NULL; X->ds = NULL; X->dsl = NULL;
+}
+
 /* Reduce the row loaded in the dense accumulator acc (columns first..*last;
- * small p: one word per column in [0, p^2); else two words, lazy 128-bit
- * sums) by the pivot rows, column by column from the left.  Returns its
- * leading column (-1: the row is zero), *nnz its nonzero count, and extends
- * *last to its last possibly nonzero column. */
+ * small p: one word per column; else two words, lazy 128-bit sums) by the
+ * pivot rows, column by column from the left.  Returns its leading column
+ * (-1: the row is zero), *nnz its nonzero count, and extends *last to its
+ * last possibly nonzero column.  Every column first..*last is left reduced
+ * to [0, p) (the pivot columns zero), whichever of the three kernels ran, so
+ * the result -- and what gb_mat_extract reads -- does not depend on it. */
 slong gb_mat_reduce(const GbMat* X, ulong* acc, slong first, slong* lastp, slong* nnzp) {
     slong last = *lastp, lead = -1, nnz = 0;
     ulong p = X->mod.n;
-    if (X->small) {
+    if (X->small && X->dlim) {
+        /* delayed reduction, msolve's "17-bit" kernel generalised: the update
+         * is acc[c] += (p - x) * pivot, a plain multiply-add with no compare.
+         * An entry starts below p^2 and gains at most one product below
+         * (p - 1)^2 per pivot row applied, so it stays below 2^64 for dlim
+         * rows (about 2^32 at p = 65521: in practice never reached).  When the
+         * count reaches dlim, every entry right of the current column is
+         * reduced mod p and the count restarts.  A column is reduced when it
+         * is reached, as before. */
+        ulong dlim = X->dlim, napp = 0;
+        for (slong c = first; c <= last; c++) {
+            ulong v = acc[c];
+            if (!v) continue;
+            ulong x;
+            NMOD_RED(x, v, X->mod);
+            acc[c] = x;
+            if (!x) continue;
+            slong pr = X->prow[c];
+            if (pr < 0) { if (lead < 0) lead = c; nnz++; continue; }
+            acc[c] = 0;
+            if (napp == dlim) {
+                ulong p2 = X->p2;
+                for (slong c2 = c + 1; c2 <= last; c2++)
+                    if (acc[c2] >= p2) NMOD_RED(acc[c2], acc[c2], X->mod);
+                napp = 0;
+            }
+            napp++;
+            const uint32_t* pc = X->cf32[pr]; const uint32_t* pcol = X->col[pr];
+            slong pl = X->len[pr];
+            uint64_t a = p - x;
+            const uint32_t* dt = X->dt ? X->dt[pr] : NULL;
+            if (dt) {
+                /* the dense tail (AVX2), then the sparse head */
+                slong s0 = X->ds[pr];
+                gb_dense_addmul((uint64_t*)acc + s0, dt, X->cmax[pr] - s0 + 1, a);
+                pl = X->dsl[pr];
+            }
+            if (pl > 32) gb_sparse_addmul((uint64_t*)acc, pcol + 1, pc + 1, pl - 1, a);
+            else {
+                /* a short row: inline (no call, no kernel dispatch) */
+                for (slong t = 1; t < pl; t++) acc[pcol[t]] += a * pc[t];
+            }
+            if (X->cmax[pr] > last) last = X->cmax[pr];
+        }
+    } else if (X->small) {
         /* a product x c < p^2 is subtracted and p^2 added back on a borrow --
          * branch-free, no reduction until the column is reached (then by the
          * precomputed inverse, not a hardware division) */
@@ -439,6 +559,14 @@ slong gb_mat_reduce(const GbMat* X, ulong* acc, slong first, slong* lastp, slong
             /* unrolled by four: the columns of one row are distinct, so the
              * four updates are independent */
             slong t = 1;
+            const uint32_t* dt = X->dt ? X->dt[pr] : NULL;
+            if (dt) {
+                /* the dense tail by the D block's kernel (AVX2), the sparse
+                 * head below */
+                slong s0 = X->ds[pr];
+                gb_dense_axpy((uint64_t*)acc + s0, dt, X->cmax[pr] - s0 + 1, x, p2);
+                pl = X->dsl[pr];
+            }
 #define F4_AXPY(j) do { uint32_t cc_ = pcol[j]; ulong o_ = acc[cc_], d_ = o_ - x * (ulong)pc[j]; \
                         acc[cc_] = d_ + (d_ > o_ ? p2 : 0); } while (0)
             for (; t + 3 < pl; t += 4) { F4_AXPY(t); F4_AXPY(t + 1); F4_AXPY(t + 2); F4_AXPY(t + 3); }
@@ -576,6 +704,7 @@ static int f4_dense_d(nmod_t mod, GbMat* X, ulong** dcf, uint32_t** dcol, const 
     slong w = ncols - b0;
     if ((double)(nd < w ? nd : w) * (double)w > 16777216.0) return 0;
     ulong p2 = p * p;
+    ulong dlim = X->dlim;                       /* > 0: delayed updates (gb_mat_set_mod) */
     uint64_t* dacc = flint_calloc((size_t)w, sizeof(uint64_t));
     uint32_t** dpiv = flint_calloc((size_t)w, sizeof(uint32_t*));
     slong done = 0;
@@ -584,6 +713,7 @@ static int f4_dense_d(nmod_t mod, GbMat* X, ulong** dcf, uint32_t** dcol, const 
         if ((++done & 63) == 0 && tc_deadline_passed()) { *ok = 0; break; }
         for (slong t = 0; t < dlen[k]; t++) dacc[dcol[k][t] - b0] = dcf[k][t];
         slong lead = -1, nnz = 0;
+        ulong napp = 0;
         for (slong c = (slong)dcol[k][0] - b0; c < w; c++) {
             ulong v = dacc[c];
             if (!v) continue;
@@ -593,7 +723,18 @@ static int f4_dense_d(nmod_t mod, GbMat* X, ulong** dcf, uint32_t** dcol, const 
             if (!x) continue;
             if (dpiv[c]) {
                 dacc[c] = 0;
-                gb_dense_axpy(dacc + c + 1, dpiv[c], w - c - 1, x, p2);
+                if (!dlim) gb_dense_axpy(dacc + c + 1, dpiv[c], w - c - 1, x, p2);
+                else {
+                    /* delayed: dacc += (p - x) * pivot, reduced mod p every
+                     * dlim pivots (gb_mat_reduce's rule) */
+                    if (napp == dlim) {
+                        for (slong c2 = c + 1; c2 < w; c2++)
+                            if (dacc[c2] >= p2) NMOD_RED(dacc[c2], dacc[c2], mod);
+                        napp = 0;
+                    }
+                    napp++;
+                    gb_dense_addmul(dacc + c + 1, dpiv[c], w - c - 1, p - x);
+                }
             } else {
                 if (lead < 0) lead = c;
                 nnz++;
@@ -908,7 +1049,7 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     /* pivots by column: the reducer rows, then reduced S-rows join.  Columns
      * and (p < 2^32) coefficients are 32-bit words: the elimination streams
      * through a pivot row's two arrays, so their width is its memory traffic */
-    X.mod = S->mod; X.small = S->small; X.p2 = X.small ? S->mod.n * S->mod.n : 0;
+    gb_mat_set_mod(&X, S->mod, S->small);
     X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
     for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
     slong cpv = piv.n + red.n + 1;
@@ -935,6 +1076,9 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         X.col[npv] = w->col; X.len[npv] = f->len;
         X.prow[w->col[0]] = npv++;
     }
+    /* their dense tails: each reducer row meets many S-rows */
+    gb_mat_tails_alloc(&X, cpv);
+    for (slong k = 0; k < piv.n; k++) gb_mat_tail(&X, k);
     /* The S-rows, in two phases (the Faugere-Lachartre order, as msolve's):
      *  1. each S-row reduced by the known pivots alone -- the reducer rows,
      *     which lead every column of the pivot block -- leaving it in the
@@ -1011,6 +1155,7 @@ out:
     flint_free(owned); flint_free(ncf); flint_free(srcrow); flint_free(nlist);
     flint_free(X.prow); flint_free(X.cf32); flint_free(X.cf); flint_free(X.col); flint_free(X.len);
     flint_free(X.cmax);
+    gb_mat_tails_free(&X, piv.n);
     for (slong k = 0; k < piv.n; k++) { flint_free(piv.r[k].col); flint_free(piv.r[k].mon); }
     for (slong k = 0; k < red.n; k++) { flint_free(red.r[k].col); flint_free(red.r[k].mon); }
     flint_free(piv.r); flint_free(red.r);
@@ -1314,7 +1459,7 @@ static int f4_interreduce(F4* S, const slong* sel, slong ns) {
     }
     colof = flint_malloc((size_t)pcap * sizeof(slong));
     for (slong c = 0; c < ncols; c++) colof[todo[c]] = c;
-    X.mod = S->mod; X.small = S->small; X.p2 = X.small ? S->mod.n * S->mod.n : 0;
+    gb_mat_set_mod(&X, S->mod, S->small);
     X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
     for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
     X.cf32 = flint_calloc((size_t)npv, sizeof(uint32_t*));
@@ -1790,7 +1935,7 @@ int gb_f4_nmod_replay(const GbF4Trace* T, const nmod_mpoly_struct* F, slong n,
         const F4TRound* R = T->R + r;
         slong ncols = R->ncols, np0 = R->npiv, nk = R->nkeep;
         GbMat X; memset(&X, 0, sizeof X);
-        X.mod = mod; X.small = small; X.p2 = small ? mod.n * mod.n : 0;
+        gb_mat_set_mod(&X, mod, small);
         X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
         for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
         slong cpv = np0 + nk + 1;
@@ -1812,6 +1957,8 @@ int gb_f4_nmod_replay(const GbF4Trace* T, const nmod_mpoly_struct* F, slong n,
             X.prow[R->pcol[k][0]] = k;
             nnzA += (double)X.len[k];
         }
+        gb_mat_tails_alloc(&X, cpv);
+        for (slong k = 0; k < np0; k++) gb_mat_tail(&X, k);
         if (gbp_on) {
             GBP_COUNT(GBC_ROUNDS, 1); GBP_COUNT(GBC_RROWS, np0); GBP_COUNT(GBC_SROWS, nk);
             GBP_COUNT(GBC_COLS, ncols);
@@ -1864,6 +2011,7 @@ int gb_f4_nmod_replay(const GbF4Trace* T, const nmod_mpoly_struct* F, slong n,
         flint_free(owned); flint_free(ncf); flint_free(srcrow); flint_free(nlist);
         flint_free(X.prow); flint_free(X.cf32); flint_free(X.cf); flint_free(X.col); flint_free(X.len);
         flint_free(X.cmax); flint_free(acc);
+        gb_mat_tails_free(&X, np0);
     }
     if (res == 1 && el != ne) res = -1;
     /* the minimal basis, interreduced by the learned steps; whatever the

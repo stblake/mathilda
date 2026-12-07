@@ -752,3 +752,90 @@ noon-8 gains nothing because its products phase is small (§9.2) and its convers
 - **High-degree fuzz** (exponents past 127, past 255 and past 32767 in random terms, F5, F4 and `Automatic` against Buchberger, three orders, four primes): 462 comparisons, 0 mismatches, and every case's result identical to the old binary.
 - **Tests** (`groebner_methods_tests`): `test_packed_monomials_widen` feeds a table that starts at 8 bits and one that starts at 64 the same random stream (1–70 variables, three orders, exponents rising past 127 and 32767) and checks the ids, products, quotients, packed vectors held across a widening, the order and divisibility against plain vectors; `test_packed_divisibility_mask` checks the lane-wise divisibility and order with lanes at 0, 1, the format's maximum and one below it, then one past it; `test_packed_monomials_restart` runs 186 `GroebnerBasis` calls whose degrees cross 127 or 32767 (F4, F5, `Automatic`, three orders, two primes and Q) with tables starting at 8 and at 64 bits (`gbm_start_fmt`), and requires identical output and agreement with Buchberger.
 - `leaks --atExit` is clean on katsura-7 (F5), cyclic-6 (F4), eco-8 over Q, noon-5 over Q, reimer-4 Lex mod p and two widening systems.
+
+### 9.11 G3.3 measured: the reduction kernel for p < 2^31
+
+2026-12-07. Code: `gb_mat_set_mod`, `gb_mat_reduce`, `gb_mat_tail` (`src/poly/gb_f4.c`, declared in `gb_f4_internal.h`); `gb_dense_addmul` and `gb_sparse_addmul` (`src/poly/gb_dense.c`).
+
+**Where the reduction time went.** cyclic-8 mod 65521 applies 4.5 M pivot rows in phase 1 (and F5's batches), with 1.37 G multiply-adds. Before the change that took 1.10 s, 0.8 ns per update. katsura-11 does 1.51 G multiply-adds over 1.48 M pivot applications. Every update was the borrow step: load, multiply, subtract, compare, conditional add of p², store, all scattered. Of cyclic-8's updates, 81 % land in non-pivot columns, at a density of 37 % over the span they cover. On katsura-11 the figure is 26 %.
+
+**The kernel, by prime.**
+- **p < 2^26: delayed reduction.** `acc[c] += (p − x)·pivot`, a multiply-add with no compare (msolve's 17-bit kernel). The bound is exact: an entry below p² takes `dlim = (2^64 − p²)/(p − 1)²` products before it could pass 2^64. When a row has applied `dlim` pivot rows, the entries right of the current column that are ≥ p² are reduced and the count restarts. At p = 65521 `dlim` is 4.3 × 10^9, so this never happens. The scan reduces each column when it reaches it, as before, so every column is in [0, p) when the row is extracted. The rows, leading columns and zero tests are therefore those of the borrow kernel, word for word.
+- **Why not up to 2^31.** The normalisation scans the row's window. Between 2^26 and 2^29 (`dlim` 4095 down to 63) that scan can cost more than it saves. The first cut used the delayed kernel from `dlim` ≥ 64 (p < 2^29). At p = 268435399 (`dlim` 255), F5's short rows lost: noon-7 1.22×, reimer-6 1.43×, reimer-5 1.28× against the borrow kernel. The threshold is now 4095 (p < 2^26). Just below 2^31, `dlim` is 3, so the borrow kernel stays.
+- **2^26 ≤ p < 2^32:** the borrow kernel, unchanged. **p ≥ 2^32:** two-word lazy sums, unchanged.
+- **The D block** (F4 phase 2) follows the same rule. Its dense update is `gb_dense_addmul` (AVX2 `_mm256_mul_epu32` plus add, no compare) in place of `gb_dense_axpy`.
+
+**Dense tails, AVX2 beyond the D block (p < 2^31).** A reducer row lists its pivot-block entries, then its non-pivot entries in ascending columns. Its right end can be stored densely: `gb_mat_tail` picks the split that maximises 4·(entries right of it) − (slots right of it). The ratio 4 is a scattered read-modify-write against a quarter of a four-lane vector update; 2 and 4 measured level, 8 worse. A tail is built when that gain passes 32 slots. The tail is updated by `gb_dense_addmul` (delayed) or `gb_dense_axpy` (borrow), and the sparse head by `gb_sparse_addmul`, which forms eight products in two AVX2 multiplies and scatters the sums. Where tails are built:
+
+| where | applications per row | tails |
+|---|---|---|
+| F4 rounds, Q replays (reducer rows) | ~100 (cyclic-8) | built |
+| F5 batches | ~15 (katsura-11) | not built: sparse phase 943 → 1080–1339 ms with tails |
+| final interreduction | — | not built: eco-12 and noon-8 unchanged |
+
+Alone, the tails took cyclic-8's sparse phase from 990 to 856 ms (delayed kernel) and from 1132 to 904 ms at p = 2147483629 (borrow kernel). The AVX2 product step of `gb_sparse_addmul` alone gave 6 %. Rows of 32 entries or fewer keep an inline loop, because a call per short row showed on noon-8.
+
+**Threads.** Phase 1 still runs on `mp_parallel_for`. The tails are built before the workers start and only read by them, and the normalisation count is per row. The kernel test runs F4 at 1 and 4 threads with every setting and gets the same trace and basis.
+
+**Speed** (one thread, best of three, base and new binaries alternated row by row, load average 5–6):
+
+| case mod 65521 | before | after | ratio |
+|---|---|---|---|
+| cyclic-8 | 1.974 s | 1.507 s | **0.76** |
+| cyclic-7 | 0.108 | 0.089 | 0.82 |
+| katsura-10 | 0.885 | 0.820 | 0.93 |
+| katsura-11 | 5.168 | 4.886 | 0.95 |
+| eco-12 | 2.006 | 1.899 | 0.95 |
+| noon-8 | 0.741 | 0.730 | 0.98 |
+| reimer-6 | 0.053 | 0.049 | 0.93 |
+| `"F4"` katsura-11 | 25.78 | 19.10 | 0.74 |
+| `"F4"` eco-12 | 3.766 | 3.022 | 0.80 |
+| `"F4"` cyclic-8 | 1.958 | 1.560 | 0.80 |
+| mq20 mod 2 | 1.124 | 0.965 | 0.86 |
+| mq18 mod 2 | 0.396 | 0.349 | 0.88 |
+
+Q, `"Certify" -> False`: cyclic-8 25.9 → 25.0 s, katsura-11 158.7 → 153.3 s, katsura-10 16.2 → 15.9 s, eco-12 17.8 → 17.5 s, cyclic-7 0.72 → 0.70 s, katsura-9 1.77 → 1.81 s, eco-11 1.80 → 1.79 s, noon-8 1.89 → 1.88 s.
+
+Geometric means: GF(65521) `Automatic` 0.970 over 33 rows; `"F4"`/`"F5"` 0.951 over 44 rows; GF(2) 0.934 over 10; Q unproven 0.994 over 33.
+
+**No regression past 10 %.** Some rows measured once read slower:
+- noon-7 `"F4"` mod 3 at 1.55, noon-6 mod 7 at 1.27, katsura-7 `"F4"` mod 7 at 1.21, cyclic-8 mod 2 at 1.15;
+- certified noon-8 over Q at 1.17, measured while the fuzz shared the machine;
+- the 1.07–1.08 F4/F5 rows mod 65521.
+Re-measured as the best of five alternated runs (two for the certified rows), every one lies within 0.84–1.06. The worst are reimer-4 `"F4"` (a 0.8 ms call) and noon-6/7/8 `"F4"` mod 65521 at 1.02–1.04: noon's reducer rows are short and get no tails, but each still pays the tail check.
+
+**Phase split** (`MATHILDA_GB_PROFILE=1`, mod 65521, the minimum per phase over alternated calls: three for cyclic-8, two for katsura-11; load average 2.5; phases under 5 ms left out):
+
+| phase (ms) | cyclic-8 before | after | katsura-11 before | after |
+|---|---|---|---|---|
+| sparse reduction (F4 phase 1; F5) | 1031 | **646** | 1172 | **940** |
+| D block echelon (F4 phase 2) | 131 | 104 | — | — |
+| round echelon (back-substitution) | 39 | 30 | — | — |
+| matrix assembly (the tails are built here) | 16 | 26 | 221 | 219 |
+| monomial products | 233 | 226 | 1252 | 1255 |
+| pairs | 84 | 84 | 273 | 287 |
+| reducer search | 28 | 22 | 94 | 95 |
+| convert (both) | 12 | 13 | 723 | 719 |
+| polynomials → Expr | 21 | 21 | 413 | 405 |
+| final interreduction | — | — | 63 | 57 |
+| the call | 1651 | **1224** | 4472 | **4281** |
+
+On cyclic-8 the reduction phases fall from 1201 to 780 ms. Sparse reduction was 62 % of the call and is now 53 %. Building the tails costs 10 ms. On katsura-11 (F5, no tails) the delayed kernel alone takes sparse reduction ÷1.25. It is now 22 % of the call. The products and the conversions are each larger than it.
+
+**Against §9.5's estimate** (÷2 on sparse reduction and D, cyclic-8 ×1.51, GF(p) large ×1.14, Q ×1.00):
+- **cyclic-8.** The sparse phase fell ÷1.6, but the call only ×1.31, against ×1.51 estimated. The rest of the call (products, pairs) did not move.
+- **F5 families.** katsura, eco and noon gain 2–7 %. Their reduction is a smaller share, their rows are short, and they get no tails.
+- **Q.** The estimate assumed the 31-bit replays would use the new kernel. They run just below 2^31, where `dlim` is 3, so only the tails apply. Q's large rows are level (0.96–1.02). Replays at primes below 2^26 would use the delayed kernel, but they need 1.2× the images (26 against 31 bits). The reduction is about half of a replay, so this would at best break even. It was not tried.
+- **Per-update cost.** Phase 1 runs at about 0.5 ns per multiply-add with the delayed kernel and tails, against 0.8 ns before, on a loaded machine. That is close to the scatter's load/store limit. What remains on cyclic-8 is the number of updates: msolve's Simplify and G3.2 act on that.
+
+**Correctness.**
+- **Benchmark 272.** The `InputForm` of every result, hashed, is identical to the merge base's on:
+  - GF(65521) grevlex and Lex, `Automatic` (33);
+  - `"F4"` and `"F5"` on the 22 grevlex rows (44; cyclic-8 `"F5"` 164 s);
+  - mq12–mq20 mod 2, `Automatic` and `"F4"` (10);
+  - Q unproven, grevlex and Lex (33, katsura-11 included);
+  - Q certified on every row that finishes (29, eco-11 at 195 s included). cyclic-8, katsura-10/11 and eco-12 certified time out in both binaries and were skipped.
+- **Extra primes.** The 22 grevlex rows with `Automatic` and `"F4"` at 2147483629, 7, 3 and 2 (176), Lex at 2147483629 (11), and the same 44 grevlex rows at 67108859 and at 268435399 (88, best of three: the delayed kernel at 67108859 gives cyclic-8 ×1.31 and `"F4"` katsura-11 ×1.32; no row past 1.06 at either prime).
+- **Differential fuzz.** `fuzz_gfp.m` seeds 1–6, 3,566 comparisons; `fuzz_dense.m` seeds 1–3 (primes 7, 101, 32003, 2147483629), 581; 0 mismatches. `fuzz_q.m` seeds 1 and 2 (600 lines each) identical to the merge base's output.
+- **Tests.** `test_delayed_reduction_kernel` (see the changelog). `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests`, `groebner_unproven_stress_tests` and `eliminate_tests` pass.
+- **Leaks.** `leaks --atExit` is clean on: cyclic-6 `"F4"` at 65521 and 2147483629; cyclic-6 at 7 and over Q unproven; cyclic-7 `Automatic` and `"F5"`; a `TimeConstrained` abort inside F4; katsura-8 `{"F4", "Certify" -> False}` (trace learned, 14 replays); katsura-8 `"F4"` at 2147483629; reimer-5 at 67108859; at 1 and 4 threads.
