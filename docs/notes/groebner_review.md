@@ -911,3 +911,89 @@ The reduction falls ÷24 and is now 46 % of the call. The products (1.9 M) and t
 - **Phase 2's pivot search** tests a bit per remaining row per column, O(rows × columns) per matrix. That is negligible on every 272 row, but would show on a very wide, nearly empty D block.
 - **Memory.** Layer 1 is dense: its memory is rows × columns / 8 bytes per matrix. It is capped and falls back to the word kernels.
 - **Threads.** The bit-matrix phases are serial, whereas F4's word kernel runs phase 1 on worker threads. At p = 2 the bit kernel at one thread already beats the threaded word kernel's work by an order of magnitude, so this was not pursued.
+
+### 9.14 G3.7 measured: sparse FGLM in shape position
+
+2026-12-07. Code: `src/poly/gb_fglm_sparse.c` (the kernel, `gb_fglm_sparse_shape`), and in `src/poly/gb_flint.c` the hook `gf_fglm_mod_drl`, the on-demand border normal forms (`GfBorder`: `gfb_need`, `gfb_all`), `gf_fglm_sparse_try` and `gf_matvec`. Switch: `MATHILDA_GB_SPARSEFGLM=off`.
+
+**What it computes.** In shape position the reduced Lex basis is h(w), x_i − g_i(w), w the last variable, deg h = D. Following Faugère and Mou, everything comes from one scalar sequence a_j = r · T^j e_1, where T is the multiplication by w on the D standard monomials of the DRL basis, e_1 the class of 1 and r a pseudo-random vector (seeded by p, so runs are reproducible).
+- **h** is the minimal polynomial of the sequence: Berlekamp–Massey, run incrementally on a_0 … a_{2D−1}.
+- **g_i** = N_i · N_0^{−1} mod h. N_0 and N_i are the numerators of the generating series of a_j and of b_ij = r · T^j NF(x_i): the top D coefficients of h(z) Σ_{j<D} s_j z^{D−1−j}. The identity N_i = g_i N_0 mod h follows from (g_i(z) − g_i(w))/(z − w) · h(w) = 0 in the quotient.
+- **The cost.** Each step is u ← T^t u. Most columns of T are shifts (NF(w b) is another standard monomial) and cost one copy; only the dense columns cost a dot product. 2D steps of O(D + nd·D), against the dense FGLM's matrix product and elimination per monomial, O(n D^3) in all. katsura-7 has 43 dense columns of 128, katsura-8 86 of 256, eco-9 81 of 128.
+- **Dot products.** For p < 2^32 the vectors and the dense columns are held as 32-bit residues. Each 64-bit product is split into its two halves, summed separately, and reduced once. The loop vectorises. Above 2^32 (the 62-bit primes of the Q routes) products are summed exactly in three words.
+
+**Why it is exact.** The sequence's minimal polynomial divides that of e_1 under T, whose degree is at most D. So when Berlekamp–Massey returns degree D, it is that minimal polynomial: 1, w, …, w^{D−1} are a basis of the quotient, which is shape position. Then N_0 is a unit mod h, and h, g_i are the unique reduced Lex basis mod p. The kernel returns this as the `GfFglm` the dense run produces: staircase 1 … w^{D−1}, relations w^D, x_{n−2}, …, x_0, in the order the dense run meets them. When the degree is below D (not shape position, or an unlucky r), the path declines and the dense FGLM runs. The answer therefore never depends on r. Only whether the fast path was taken does.
+
+**Where it is used.** Every FGLM from a DRL basis mod p goes through `gf_fglm_mod_drl`:
+- Lex under `Modulus` (`gf_lex_mod_fglm`);
+- the shape route over Q, one image per prime (`gf_shape_image`). The Krylov test that screened non-shape ideals runs only when the sparse path declines;
+- the multimodular Lex lift over Q, one image per prime (`gf_lex_image`), certified and unproven.
+
+The exact-Q FGLM (`gf_fglm`) and the numeric one (`gf_fglm_inexact`) reduce fmpz matrices per prime and are unchanged.
+
+**Q: the same path at every prime.** The per-prime image is the reduced Lex basis mod p, so it does not depend on which path computed it. A prime where the sparse path declines gets the dense image, which is the same object. No new bad primes, no relearning, and the certificates (b), (c) and (c′) see the same candidates as before. The kernel runs inside `mp_parallel_for` workers (the lift's images). Its state is the environment switch, read per call, and two test counters bumped atomically.
+
+**The non-shape cost, and what keeps it small.**
+- **The early stop.** For a sequence of complexity D, Berlekamp–Massey's length profile stays within a few terms of N/2. A gap of 2k terms has probability about p^{−k}. When N − 2L reaches a gap chosen for p^{−gap/2} < 2^{−48} (8 terms at 65521, 20 just above 32), the complexity is almost surely below D. The sequence stops there. A non-shape ideal costs about 2 deg(h) steps, not 2D: noon-5 mod p, D = 233, 90 steps; cyclic-6, D = 156, 104 steps; cyclic-5 38. A wrong stop could only cost speed.
+- **Border normal forms on demand.** The multiplication matrices were built by the border recursion, the normal forms of every border monomial (all n matrices). The sparse path needs only the columns of T and NF(x_i). `gfb_need` computes those with what they depend on (an explicit stack, every dependency a smaller monomial). On katsura-8 mod p the recursion fell from 29.7 ms for the whole border (1,074 monomials) to under 10 ms. When the path declines, `gfb_all` finishes the rest, and nothing is computed twice.
+- **The dense run on sparse matrices.** The dense FGLM no longer forms the n D × D matrices. A column is a shift or a border normal form, and the matrix product skips the shifts (`gf_matvec`). That saves the n D^2 words and their fill. noon-5 mod p's FGLM fell by about 20 %, so the non-shape rows gain too. The elimination against the accepted rows is unchanged and is now most of the dense run.
+- **One decline per call over Q.** When the shape route finds the ideal not in shape position mod p, it sets a hint, and the call's later images (the multimodular Lex lift, 8 to 40 primes) skip the sparse path. The hint is written only in serial code (`gf_basis` clears it, `gf_lex_shape` sets it) and read by the image workers. Like the early stop it can only cost speed.
+- **Tiny fields.** Below p = 32 the path is not tried. Over GF(7) and GF(3) the sequence's minimal polynomial is short too often. An unlucky r has probability about (factors of h of small degree)/p, and shape position itself fails when two of the D points share a last coordinate: katsura-8 mod 7 (D 228, h of degree 225), eco-8 mod 3 and 7. The decline then comes only after the full 2D terms, at about half the cost of a dense run (katsura-8 mod 7 measured once at 0.146 → 0.190 s before the cut).
+
+**FGLM phase** (`MATHILDA_GB_PROFILE=1`, the minimum over two alternated runs of two calls; the machine was shared, load average 20–100, so the milliseconds are about twice a quiet machine's and only the ratios carry over):
+
+| case | FGLM before | after | ratio | dense columns of T |
+|---|---|---|---|---|
+| katsura-7 mod 65521 | 36.6 ms | 3.6 ms | **÷10** | 43 of 128 |
+| katsura-8 mod 65521 | 267 | 27.5 | **÷9.7** | 86 of 256 |
+| eco-8 mod 65521 | 5.5 | 1.2 | ÷4.6 | 39 of 64 |
+| eco-9 mod 65521 | 40.2 | 10.0 | ÷4.0 | 81 of 128 |
+| noon-5 mod 65521 (not shape) | 61.2 | 49.9 | ÷1.2 | 80 of 233 |
+| cyclic-6 mod 65521 (not shape) | 7.1 | 7.2 | 1.0 | 26 of 156 |
+| eco-8 over Q, unproven (7 images) | 65.6 | 19.2 | ÷3.4 | |
+| katsura-6 over Q, unproven | 83.1 | 16.1 | ÷5.2 | |
+| noon-5 over Q, unproven (40 images, not shape) | 1349 | 1007 | ÷1.34 | |
+
+**Speed** (one thread, `MATHILDA_MP_THREADS=1`; best of five processes of five calls for the GF(p) rows, best of four processes of two calls over Q; merge base and new binary alternated row by row; load average 20–100 from two other agents' builds, so absolute times are 2–3× those of `results/tables.md`). Ratio new/old in brackets.
+
+| case | 65521 old | new | 2147483629 old | new | 7 old | new | 3 old | new | Q old | new | Q unproven old | new |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| cyclic-5 | 0.0018 | 0.0021 (1.14*) | 0.0022 | 0.0022 (0.99) | 0.0020 | 0.0018 (0.92) | 0.0015 | 0.0016 (1.05) | 0.0394 | 0.0389 (0.99) | 0.0201 | 0.0211 (1.05) |
+| cyclic-6 | 0.0161 | 0.0131 (0.81) | 0.0157 | 0.0146 (0.93) | 0.0136 | 0.0131 (0.96) | 0.0196 | 0.0197 (1.01) | 0.555 | 0.556 (1.00) | 0.239 | 0.221 (0.92) |
+| katsura-5 | 0.0021 | 0.0016 (0.73) | 0.0021 | 0.0016 (0.77) | 0.0023 | 0.0022 (0.95) | 0.0013 | 0.0013 (1.01) | 0.0584 | 0.0557 (0.95) | 0.0514 | 0.0483 (0.94) |
+| katsura-6 | 0.0086 | 0.0047 (0.55) | 0.0079 | 0.0047 (0.59) | 0.0091 | 0.0084 (0.92) | 0.0047 | 0.0047 (0.98) | 0.796 | 0.717 (0.90) | 0.701 | 0.680 (0.97) |
+| katsura-7 | 0.0524 | **0.0186 (0.36)** | 0.0532 | 0.0227 (0.43) | 0.0120 | 0.0109 (0.91) | 0.0265 | 0.0261 (0.98) | 11.74 | 10.83 (0.92) | 11.34 | 10.88 (0.96) |
+| eco-6 | 0.0011 | 0.0008 (0.71) | 0.0012 | 0.0010 (0.88) | 0.0011 | 0.0010 (0.93) | 0.0011 | 0.0010 (0.96) | 0.0438 | 0.0412 (0.94) | 0.0048 | 0.0044 (0.92) |
+| eco-7 | 0.0032 | 0.0025 (0.77) | 0.0031 | 0.0026 (0.83) | 0.0029 | 0.0028 (0.96) | 0.0018 | 0.0018 (1.02) | 0.225 | 0.205 (0.91) | 0.0307 | 0.0260 (0.85) |
+| eco-8 | 0.0259 | **0.0093 (0.36)** | 0.0133 | 0.0123 (0.92) | 0.0062 | 0.0062 (1.01) | 0.0150 | 0.0110 (0.73) | 1.710 | 1.507 (0.88) | 0.327 | 0.275 (0.84) |
+| noon-4 | 0.0023 | 0.0029 (1.25*) | 0.0031 | 0.0030 (0.96) | 0.0028 | 0.0024 (0.85) | 0.0015 | 0.0014 (0.98) | 0.124 | 0.115 (0.93) | 0.0774 | 0.0715 (0.92) |
+| noon-5 | 0.0665 | 0.0550 (0.83) | 0.0697 | 0.0557 (0.80) | 0.0502 | 0.0339 (0.68) | 0.0065 | 0.0062 (0.96) | 2.695 | 2.253 (0.84) | 1.533 | 1.257 (0.82) |
+| reimer-4 | 0.0030 | 0.0029 (0.98) | 0.0029 | 0.0029 (0.99) | 0.0028 | 0.0027 (0.97) | 0.0037 | 0.0037 (1.02) | 0.122 | 0.123 (1.00) | 0.0597 | 0.0670 (1.12*) |
+
+Geometric means new/old: 65521 0.72, 2147483629 0.80, 7 0.91, 3 0.97, Q 0.93, Q unproven 0.93.
+
+\* The three rows past 1.10 are 2–60 ms calls whose best-of-five is noise-bound. Re-measured inside one process (the minimum and median of 300 calls, 40 for reimer-4, old and new alternated three times), each is level or faster: cyclic-5 mod 65521 min 1.88/1.89/1.93 ms old against 1.52/1.98/1.98 new, medians 2.17–2.21 against 2.15–2.18; noon-4 mod 65521 min 2.94–3.10 against 2.60–2.89, medians 3.48–3.55 against 3.18–3.22; reimer-4 unproven min 54.1–58.7 against 54.5–56.4, medians 64.1–65.7 against 63.5–65.3. The same check on cyclic-5 unproven and katsura-5 mod 7 is level too.
+
+**Against grobx** (grobx's times are from `results/tables.md`, on a quiet machine; Mathilda's quiet-machine time is estimated as its `tables.md` time × the ratio above):
+
+| case | grobx GF(p) | Mathilda before | est. after | after/grobx | grobx Q | Mathilda Q before | est. after | after/grobx |
+|---|---|---|---|---|---|---|---|---|
+| katsura-7 | 0.0132 | 0.0273 | 0.0098 | 0.7 | 11.7 | 4.83 | 4.44 | 0.4 |
+| eco-8 | 0.0041 | 0.0077 | 0.0028 | 0.7 | 0.0503 | 0.611 | 0.538 | 10.7 |
+| katsura-6 | 0.0021 | 0.0040 | 0.0022 | 1.05 | 0.432 | 0.213 | 0.192 | 0.4 |
+| eco-7 | 0.0017 | 0.0023 | 0.0018 | 1.06 | 0.0092 | 0.0887 | 0.081 | 8.8 |
+| noon-5 | 0.0070 | 0.0206 | 0.0171 | 2.4 | 0.139 | 0.748 | 0.628 | 4.5 |
+
+**Against §9.5's estimate** (G3.7: FGLM ÷5; noon-5 ×2.7, eco-8 mod p ×1.35):
+- **eco-8 mod p** ×2.8, beyond the estimate: FGLM ÷4.6, and FGLM was a larger share of the call than §9.2 measured.
+- **noon-5 is not in shape position**, so the shape path cannot help it. Its Lex basis has 15 elements (D = 233, the minimal polynomial of the last variable has degree 41 mod p). It gains ×1.2 mod p and ×1.2 over Q from the sparse matrix products in the dense run, not ×2.7. The §9.5 estimate assumed the FGLM share would fall ÷5 on every Lex row.
+- **katsura-7 over Q** ×1.08. Its FGLM was 10 %, and 83 % is the shape route's output quotients (`gf_quotients`, §9.6), which this step does not touch. The Lex rows over Q are now limited by the quotients (katsura, eco) and, for the non-shape rows, by the dense FGLM's elimination.
+- **cyclic-5/6, reimer-4 and noon-4 are not in shape position either**, and are level.
+
+**Correctness.**
+- **Benchmark 272, every Lex row.** The `InputForm` of the basis, hashed, is identical to the merge base's for all 11 Lex rows at 65521, 2147483629, 7 and 3, and over Q certified and unproven (66 rows, in the timing runs above). An earlier build matched the same rows plus katsura-8, eco-9, noon-6 and reimer-5 at all six (90 rows; katsura-8 over Q, certified and unproven, times out at 300 s in both binaries, so 88 were compared).
+- **Elimination and solving.** 34 calls identical to the merge base: `Eliminate` (over Q and mod 65521), `GroebnerBasis` with elimination variables (mod 65521 and 7), reversed variable orders, `CoefficientDomain -> InexactNumbers`, `Solve`, `NSolve`, `Reduce`, `Solve` mod 13, a positive-dimensional ideal, the solutions-at-infinity input under `Method -> "F4"` (certified and unproven), a double root over Q and mod 3. The sparse path ran 147 times during these.
+- **Differential fuzz, new** (`tools/fuzz.py` in the session scratchpad): random zero-dimensional systems, each at Q, Q unproven, 65521, 2147483629, 7 and 3. Kinds: dense random (shape), triangular sets with a squared coordinate (not shape), a double root (non-radical), points sharing the last coordinate (non-generic last variable), positive-dimensional; each scrambled by a unimodular polynomial combination. 3,750 systems, 22,500 calls, against the merge base's output: 0 mismatches with the final binary (and with each intermediate build). An earlier build with a trace counted 22,148 sparse hits and 1,178 declines over the first 2,400 systems.
+- **The repository's fuzz.** `fuzz_gfp.m` seeds 1–6 (3,562 comparisons) and `fuzz_dense.m` seeds 1–3 (578): 0 mismatches. `fuzz_q.m` seeds 1–3 (1,800 lines) identical to the merge base's output except one `CoefficientDomain -> Integers` call that the merge base timed out at 20 s under load; with 160 s both give the same basis.
+- **Tests.** `groebner_fglm_tests` (new), `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests` and `eliminate_tests` pass. `make check-c99` and `make check-messages` pass.
+- **Leaks.** `leaks --atExit` is clean on katsura-6 mod 65521 and over Q unproven, a `TimeConstrained` abort inside katsura-6 mod p, noon-4 mod 7 and over Q, the solutions-at-infinity input under `"F4"`, and `Solve`.

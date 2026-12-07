@@ -1028,6 +1028,7 @@ set(COMMON_SRC
     ../src/poly/gb_dense.c
     ../src/poly/gb_gf2.c
     ../src/poly/gb_prof.c
+    ../src/poly/gb_fglm_sparse.c
     ../src/poly/groebner.c
     ../src/poly/groebnerbasis.c
     ../src/poly/groebnerwalk.c
@@ -2346,6 +2347,12 @@ add_executable(groebner_unproven_tests test_groebner_unproven.c $<TARGET_OBJECTS
 target_include_directories(groebner_unproven_tests PRIVATE ../src ../src/poly)
 add_executable(groebner_unproven_stress_tests test_groebner_unproven_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(groebner_unproven_stress_tests PRIVATE ../src ../src/poly)
+
+# G3.7: sparse FGLM in shape position (src/poly/gb_fglm_sparse.c) gives the
+# dense FGLM's Lex basis, declines what is not in shape position, and stops
+# at a TimeConstrained deadline.
+add_executable(groebner_fglm_tests test_groebner_fglm.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_fglm_tests PRIVATE ../src ../src/poly)
 
 add_executable(eliminate_tests test_eliminate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(eliminate_tests PRIVATE ../src)

@@ -112,6 +112,7 @@ static int gf_unproven_injected_failure(void) {
 #include "mp_parallel.h"     /* mp_parallel_for */
 #include "mtime.h"           /* mth_cpu_seconds: the direct attempt's budget */
 #include "gb_prof.h"         /* MATHILDA_GB_PROFILE: the phase switches */
+#include "gb_fglm_sparse.h"   /* G3.7: sparse FGLM in shape position */
 
 /* Phase timings of the modular routes on stderr: build with
  * -DGB_FLINT_TRACE and set GBDBG (development only). */
@@ -932,11 +933,19 @@ static int gf_is_unit(const Gf* G, slong k) {
  * to four at a time -- and never below GF_FGLM_MAXD, the cap of the exact
  * FGLM over Q, whose fmpz matrices it was sized for.  With 600 for both,
  * cyclic-7 (D = 924) went from FGLM to a direct Lex run: Lex mod p timed out
- * at 60 s where the DRL basis takes 0.4 s. */
+ * at 60 s where the DRL basis takes 0.4 s.  (Since G3.7 the routes mod p
+ * hold the border normal forms instead of the nv matrices: at most nv D^2
+ * words, usually a few D^2.  The cap is kept as it was.) */
 static slong gf_fglm_mod_maxd(slong nv) {
     slong d = (slong)n_sqrt((ulong)((WORD(1) << 24) / (nv + 3)));
     return d > GF_FGLM_MAXD ? d : GF_FGLM_MAXD;
 }
+/* G3.7: set when the shape route over Q found the ideal not in shape
+ * position mod p; the later per-prime images of the same call then skip the
+ * sparse FGLM (gf_fglm_sparse_try), which would only decline again.  A speed
+ * hint, never a result: the dense run computes the same image.  Written in
+ * serial code only (gf_basis, gf_lex_shape), read by the image workers. */
+static int gf_sfglm_skip = 0;
 #define GF_LEX_BUDGET_PAIRS 64        /* the direct Lex attempt first (gf_basis) */
 #define GF_LEX_BUDGET_BITS  256
 #define GF_FGLM_PRIMES 400
@@ -1100,11 +1109,29 @@ static void gff_clear(GfFglm* R) {
     flint_free(R->rel_c); flint_free(R->rel_n); flint_free(R->rel_ex);
 }
 
+/* M v (column c of M at M + c D), or the same product from the sparse form
+ * (src non-NULL): src[c] >= 0 when column c is the unit vector at src[c],
+ * else column c is the D words at NF + (-1 - src[c]) D (G3.7: most columns
+ * of a multiplication matrix are shifts). */
+static void gf_matvec(ulong* out, const ulong* M, const slong* src, const ulong* NF, const ulong* u,
+                      slong D, nmod_t mod) {
+    memset(out, 0, (size_t)D * sizeof(ulong));
+    for (slong c = 0; c < D; c++) {
+        ulong a = u[c];
+        if (!a) continue;
+        if (!src) _nmod_vec_scalar_addmul_nmod(out, M + c * D, D, a, mod);
+        else if (src[c] >= 0) out[src[c]] = nmod_add(out[src[c]], a, mod);
+        else _nmod_vec_scalar_addmul_nmod(out, NF + (-1 - src[c]) * D, D, a, mod);
+    }
+}
+
 /* shape_only: give up (0, *not_shape set) as soon as a monomial other than a
  * power of the last variable is accepted -- the basis is then not in shape
- * position, which is all the shape route needs to know. */
-static int gf_fglm_mod(const ulong* M, slong nv, slong D, slong one_idx, nmod_t mod, GfFglm* R,
-                       int shape_only, int* not_shape) {
+ * position, which is all the shape route needs to know.  src / NF (or NULL):
+ * the multiplication matrices in sparse form instead of M, src + v D for
+ * variable v (gf_matvec). */
+static int gf_fglm_mod(const ulong* M, const slong* src, const ulong* NF, slong nv, slong D, slong one_idx,
+                       nmod_t mod, GfFglm* R, int shape_only, int* not_shape) {
     gfm_init(&R->stair, nv);
     R->rel_ex = NULL; R->nrel = R->crel = 0; R->rel_n = NULL; R->rel_c = NULL;
     /* candidates: monomial, its predecessor (accepted index) and variable */
@@ -1140,11 +1167,9 @@ static int gf_fglm_mod(const ulong* M, slong nv, slong D, slong one_idx, nmod_t 
             memset(v, 0, (size_t)D * sizeof(ulong));
             v[one_idx] = 1;
         } else {
-            const ulong* Mv = M + (size_t)cvar[best] * (size_t)(D * D);   /* column-major */
-            const ulong* u = vec + cpre[best] * D;
-            memset(v, 0, (size_t)D * sizeof(ulong));
-            for (slong c = 0; c < D; c++)
-                if (u[c]) _nmod_vec_scalar_addmul_nmod(v, Mv + c * D, D, u[c], mod);
+            slong cv = cvar[best];                       /* column-major */
+            gf_matvec(v, src ? NULL : M + (size_t)cv * (size_t)(D * D), src ? src + cv * D : NULL, NF,
+                      vec + cpre[best] * D, D, mod);
         }
         memset(lam, 0, (size_t)D * sizeof(ulong));
         ulong* vr = row + na * D;                        /* reduce into the next row slot */
@@ -1258,7 +1283,7 @@ static int gf_fglm(Gf* Dg, const slong* idx, slong ng, fmpz_mpoly_struct** out, 
                 mc[r] = fmpz_is_zero(col + r) ? 0 : nmod_mul(fmpz_fdiv_ui(col + r, p), di, mod);
         }
         GfFglm R;
-        if (!gf_fglm_mod(Mp, nv, D, 0, mod, &R, 0, NULL)) continue;
+        if (!gf_fglm_mod(Mp, NULL, NULL, nv, D, 0, mod, &R, 0, NULL)) continue;
         if (!have) {
             ref = R; have = 1;
             for (slong k = 0; k < ref.nrel; k++) ncoef += ref.rel_n[k];
@@ -1511,8 +1536,9 @@ static slong gf_homog_count(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
 
 
 /* Are u, M u, ..., M^(D-1) u independent, u the unit vector of the
- * standard monomial 1 (index 0) and M the D x D matrix (column c at M + c D)? */
-static int gf_krylov_full(const ulong* M, slong D, nmod_t mod) {
+ * standard monomial 1 (index 0) and M the D x D matrix (column c at M + c D;
+ * or sparse, src / NF as gf_matvec)? */
+static int gf_krylov_full(const ulong* M, const slong* src, const ulong* NF, slong D, nmod_t mod) {
     ulong* rows = flint_malloc((size_t)(D * D) * sizeof(ulong));
     slong* piv = flint_malloc((size_t)D * sizeof(slong));
     ulong* u = flint_calloc((size_t)D, sizeof(ulong));
@@ -1531,16 +1557,15 @@ static int gf_krylov_full(const ulong* M, slong D, nmod_t mod) {
         if (pv < 0) { ok = 0; break; }
         _nmod_vec_scalar_mul_nmod(r, r, D, n_invmod(r[pv], mod.n), mod);
         piv[k] = pv;
-        memset(nu, 0, (size_t)D * sizeof(ulong));
-        for (slong c = 0; c < D; c++)
-            if (u[c]) _nmod_vec_scalar_addmul_nmod(nu, M + c * D, D, u[c], mod);
+        gf_matvec(nu, M, src, NF, u, D, mod);
         memcpy(u, nu, (size_t)D * sizeof(ulong));
     }
     flint_free(rows); flint_free(piv); flint_free(u); flint_free(nu);
     return ok;
 }
 
-static int gf_mult_matrices_border(Gf* G, const slong* idx, slong ng, const GfMon* S, ulong* M);
+static int gf_fglm_mod_drl(Gf* G, const slong* idx, slong ng, const GfMon* S, GfFglm* R,
+                           int shape_only, int krylov, int* not_shape);
 
 /* One prime: the shape-position image  vals[0..D) = the coefficients of
  * h - w^D (h monic), vals[(1 + i) D + j] = coefficient j of q_i = g_i h' mod h
@@ -1567,18 +1592,15 @@ static slong gf_shape_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpo
         GfMon S; gfm_init(&S, nv);
         if (!gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) { gfm_clear(&S); res = -1; goto done; }
         slong D = S.n;
-        ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
         GfFglm R;
         /* shape position needs 1, w, ..., w^(D-1) independent mod I: the
-         * Krylov test on M_w declines a non-shape ideal before FGLM */
-        int ok = gf_mult_matrices_border(&G, idx, ng, &S, M);
-        if (ok && !gf_krylov_full(M + (nv - 1) * D * D, D, G.M->mod)) {
-            flint_free(M); gfm_clear(&S); res = -1; goto done;
-        }
+         * sparse path proves it, and on its decline the Krylov test on M_w
+         * declines a non-shape ideal before the dense FGLM */
         int nsh = 0;
-        ok = ok && gf_fglm_mod(M, nv, D, 0, G.M->mod, &R, 1, &nsh);
-        if (nsh) { flint_free(M); gfm_clear(&S); res = -1; goto done; }
-        flint_free(M); gfm_clear(&S);
+        int ok = gf_fglm_mod_drl(&G, idx, ng, &S, &R, 1, 1, &nsh);
+        gfm_clear(&S);
+        if (ok < 0) { res = -2; goto done; }
+        if (nsh) { res = -1; goto done; }
         if (!ok) { res = 0; goto done; }
         /* shape position: staircase 1, w, ..., w^(D-1); relations w^D, x_i */
         int shape = R.stair.n == D && R.nrel == nv;
@@ -1987,6 +2009,7 @@ static int gf_lex_shape(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly***
         sh_img += GF_CLOCK() - ti0; sh_np++;
         if (d == -2) { *timed_out = 1; break; }
         if (d == -1) {                         /* not zero-dimensional / not shape mod p */
+            gf_sfglm_skip = 1;
             flint_free(vals);
             /* a lucky prime is the rule: two that agree decline */
             if (++misses >= (D < 0 ? 2 : 4)) break;
@@ -2372,7 +2395,7 @@ static int gf_fglm_inexact(Gf* Dg, const slong* idx, slong ng, long bits,
                 mc[r] = fmpz_is_zero(c + r) ? 0 : nmod_mul(fmpz_fdiv_ui(c + r, p), di, mod);
         }
         GfFglm Rm;
-        if (!gf_fglm_mod(Mp, nv, D, 0, mod, &Rm, 0, NULL)) continue;
+        if (!gf_fglm_mod(Mp, NULL, NULL, nv, D, 0, mod, &Rm, 0, NULL)) continue;
         if (!have) { ref = Rm; have = 1; continue; }
         if (gff_same_shape(&ref, &Rm, nv)) agreed = 1;
         else { gff_clear(&ref); ref = Rm; }            /* keep the newer one */
@@ -2646,92 +2669,270 @@ static int gf_homog_hilbert(fmpz_poly_t N, const fmpz_mpoly_struct* Fz, slong n,
  * NF(e) = sum_s NF(e')_s NF(x_w s), every x_w s standard or a border monomial
  * below e.  The border is processed in increasing order, so each term is
  * known.  O(nv D^3) word operations, no heap division (thread-safe: FLINT's
- * divrem_ideal keeps large temporaries on the stack).  Layout:
- * M[(v D + c) D + r] = coefficient of standard monomial r in NF(x_v b_c), as
- * gf_fglm_mod reads it. */
-static int gf_mult_matrices_border(Gf* G, const slong* idx, slong ng, const GfMon* S, ulong* M) {
+ * divrem_ideal keeps large temporaries on the stack).
+ *
+ * GfBorder holds the border and its normal forms: gfb_all computes all of
+ * them in increasing order, gfb_need one with what it depends on (G3.7: the
+ * sparse FGLM needs a small part of the border).  The multiplication
+ * matrices are never formed densely: column c of the matrix of x_v is a
+ * shift (x_v b_c standard) or a border normal form (gf_matvec). */
+typedef struct {
+    Gf* G; const slong* idx; slong ng; const GfMon* S;
+    GfMon Bm;                    /* the border monomials */
+    ulong* NF;                   /* NF row i (D words) of border monomial i, when known[i] */
+    char* known;
+    slong* stack; slong nst, cst; /* the lazy recursion's work stack */
+    ulong* e; ulong* te;
+} GfBorder;
+
+static void gfb_clear(GfBorder* B) {
+    gfm_clear(&B->Bm);
+    flint_free(B->NF); flint_free(B->known); flint_free(B->stack);
+    flint_free(B->e); flint_free(B->te);
+}
+
+/* The border of S, no normal form yet. */
+static void gfb_init(GfBorder* B, Gf* G, const slong* idx, slong ng, const GfMon* S) {
     slong nv = G->nv, D = S->n;
-    nmod_t mod = G->M->mod;
-    GfMon Bm; gfm_init(&Bm, nv);
-    ulong* e = flint_malloc((size_t)nv * sizeof(ulong));
-    /* the border */
+    B->G = G; B->idx = idx; B->ng = ng; B->S = S;
+    gfm_init(&B->Bm, nv);
+    B->e = flint_malloc((size_t)nv * sizeof(ulong));
+    B->te = flint_malloc((size_t)nv * sizeof(ulong));
     for (slong c = 0; c < D; c++)
         for (slong v = 0; v < nv; v++) {
-            memcpy(e, S->ex + c * nv, (size_t)nv * sizeof(ulong));
-            e[v]++;
-            if (gfm_find(S, e) < 0) gfm_add(&Bm, e);
+            memcpy(B->e, S->ex + c * nv, (size_t)nv * sizeof(ulong));
+            B->e[v]++;
+            if (gfm_find(S, B->e) < 0) gfm_add(&B->Bm, B->e);
         }
-    slong nb = Bm.n;
-    /* increasing order */
+    slong nb = B->Bm.n;
+    B->NF = flint_calloc((size_t)((nb ? nb : 1) * D), sizeof(ulong));
+    B->known = flint_calloc((size_t)(nb ? nb : 1), 1);
+    B->stack = NULL; B->nst = B->cst = 0;
+}
+
+static void gfb_push(GfBorder* B, slong i) {
+    if (B->nst == B->cst) {
+        B->cst = B->cst ? 2 * B->cst : 64;
+        B->stack = flint_realloc(B->stack, (size_t)B->cst * sizeof(slong));
+    }
+    B->stack[B->nst++] = i;
+}
+
+/* Border monomial i's normal form when every border monomial it needs is
+ * known: 1 done, 0 when the recursion is impossible (a broken basis), and
+ * -1 when the missing ones were pushed on the stack (computed first).
+ * check = 0: the caller knows they are all known (increasing order), and the
+ * scan for missing ones is skipped. */
+static slong gfb_step(GfBorder* B, slong i, int check) {
+    Gf* G = B->G;
+    slong nv = G->nv, D = B->S->n;
+    nmod_t mod = G->M->mod;
+    const ulong* ei = B->Bm.ex + i * nv;
+    ulong* out = B->NF + i * D;
+    ulong* e = B->e;
+    slong b = -1;
+    for (slong k = 0; k < B->ng && b < 0; k++)
+        if (memcmp(G->lm + B->idx[k] * nv, ei, (size_t)nv * sizeof(ulong)) == 0) b = B->idx[k];
+    if (b >= 0) {                                        /* minus the tail */
+        const nmod_mpoly_struct* g = G->mb + b;
+        memset(out, 0, (size_t)D * sizeof(ulong));
+        for (slong t = 1; t < g->length; t++) {
+            nmod_mpoly_get_term_exp_ui(B->te, g, t, G->M);
+            slong r = gfm_find(B->S, B->te);
+            if (r < 0) return 0;
+            out[r] = nmod_neg(g->coeffs[t], mod);
+        }
+        B->known[i] = 1;
+        return 1;
+    }
+    /* e = x_w e', e' the border monomial of the first such w (e' < e) */
+    slong w, ip = -1;
+    for (w = 0; w < nv && ip < 0; w++) {
+        if (!ei[w]) continue;
+        memcpy(e, ei, (size_t)nv * sizeof(ulong));
+        e[w]--;
+        ip = gfm_find(&B->Bm, e);
+    }
+    if (ip < 0) return 0;
+    w--;                                                 /* the loop stepped past it */
+    if (!B->known[ip]) { if (!check) return 0; gfb_push(B, ip); return -1; }
+    const ulong* src = B->NF + ip * D;
+    /* every x_w s of the support known first: the missing ones pushed */
+    int missing = 0;
+    for (slong s = 0; s < D && check; s++) {
+        if (!src[s]) continue;
+        memcpy(e, B->S->ex + s * nv, (size_t)nv * sizeof(ulong));
+        e[w]++;
+        if (gfm_find(B->S, e) >= 0) continue;
+        slong j = gfm_find(&B->Bm, e);
+        if (j < 0) return 0;                             /* cannot happen */
+        if (!B->known[j]) { gfb_push(B, j); missing = 1; }
+    }
+    if (missing) return -1;
+    memset(out, 0, (size_t)D * sizeof(ulong));
+    for (slong s = 0; s < D; s++) {
+        ulong cs = src[s];
+        if (!cs) continue;
+        memcpy(e, B->S->ex + s * nv, (size_t)nv * sizeof(ulong));
+        e[w]++;
+        slong r = gfm_find(B->S, e);
+        if (r >= 0) { out[r] = nmod_add(out[r], cs, mod); continue; }
+        slong j = gfm_find(&B->Bm, e);
+        if (j < 0 || !B->known[j]) return 0;             /* cannot happen */
+        _nmod_vec_scalar_addmul_nmod(out, B->NF + j * D, D, cs, mod);
+    }
+    B->known[i] = 1;
+    return 1;
+}
+
+/* Border monomial i's normal form, computing what it needs first (every
+ * dependency is a smaller monomial, so the recursion ends).  0 on failure. */
+static int gfb_need(GfBorder* B, slong i) {
+    if (B->known[i]) return 1;
+    B->nst = 0;
+    gfb_push(B, i);
+    while (B->nst > 0) {
+        slong j = B->stack[B->nst - 1];
+        if (B->known[j]) { B->nst--; continue; }
+        slong r = gfb_step(B, j, 1);
+        if (r == 0) return 0;
+        if (r == 1) B->nst--;            /* nothing pushed: j is on top */
+    }
+    return 1;
+}
+
+/* Every border monomial's normal form, in increasing order (what the dense
+ * multiplication matrices need).  0 on failure. */
+static int gfb_all(GfBorder* B) {
+    slong nv = B->G->nv, nb = B->Bm.n;
     slong* ord = flint_malloc((size_t)(nb ? nb : 1) * sizeof(slong));
     for (slong i = 0; i < nb; i++) ord[i] = i;
     for (slong i = 1; i < nb; i++) {                     /* insertion sort, ascending */
         slong x = ord[i], j = i;
-        while (j > 0 && gf_cmp(Bm.ex + ord[j - 1] * nv, Bm.ex + x * nv, nv, G->ord) < 0) { ord[j] = ord[j - 1]; j--; }
+        while (j > 0 && gf_cmp(B->Bm.ex + ord[j - 1] * nv, B->Bm.ex + x * nv, nv, B->G->ord) < 0) { ord[j] = ord[j - 1]; j--; }
         ord[j] = x;
     }
-    ulong* NF = flint_calloc((size_t)((nb ? nb : 1) * D), sizeof(ulong));
-    char* known = flint_calloc((size_t)(nb ? nb : 1), 1);
-    ulong* te = flint_malloc((size_t)nv * sizeof(ulong));
     int ok = 1;
-    for (slong a = 0; a < nb && ok; a++) {
-        slong i = ord[a];
-        const ulong* ei = Bm.ex + i * nv;
-        ulong* out = NF + i * D;
-        slong b = -1;
-        for (slong k = 0; k < ng && b < 0; k++)
-            if (memcmp(G->lm + idx[k] * nv, ei, (size_t)nv * sizeof(ulong)) == 0) b = idx[k];
-        if (b >= 0) {                                    /* minus the tail */
-            const nmod_mpoly_struct* g = G->mb + b;
-            for (slong t = 1; t < g->length && ok; t++) {
-                nmod_mpoly_get_term_exp_ui(te, g, t, G->M);
-                slong r = gfm_find(S, te);
-                if (r < 0) { ok = 0; break; }
-                out[r] = nmod_neg(g->coeffs[t], mod);
-            }
-            known[i] = 1;
-            continue;
-        }
-        /* e = x_w e', e' a known border monomial */
-        slong w, ip = -1;
-        for (w = 0; w < nv && ip < 0; w++) {
-            if (!ei[w]) continue;
-            memcpy(e, ei, (size_t)nv * sizeof(ulong));
-            e[w]--;
-            slong j = gfm_find(&Bm, e);
-            if (j >= 0 && known[j]) ip = j;
-        }
-        if (ip < 0) { ok = 0; break; }
-        w--;                                             /* the loop stepped past it */
-        const ulong* src = NF + ip * D;
-        for (slong s = 0; s < D && ok; s++) {
-            ulong cs = src[s];
-            if (!cs) continue;
-            memcpy(e, S->ex + s * nv, (size_t)nv * sizeof(ulong));
-            e[w]++;
-            slong r = gfm_find(S, e);
-            if (r >= 0) { out[r] = nmod_add(out[r], cs, mod); continue; }
-            slong j = gfm_find(&Bm, e);
-            if (j < 0 || !known[j]) { ok = 0; break; }   /* cannot happen */
-            _nmod_vec_scalar_addmul_nmod(out, NF + j * D, D, cs, mod);
-        }
-        known[i] = 1;
+    for (slong a = 0; a < nb && ok; a++)
+        if (!B->known[ord[a]]) ok = gfb_step(B, ord[a], 0) == 1;
+    flint_free(ord);
+    return ok;
+}
+
+/* G3.7: the Lex basis mod p by sparse FGLM (gb_fglm_sparse.c) when it is in
+ * shape position, as the GfFglm the dense run (gf_fglm_mod) returns for it:
+ * staircase 1, w, ..., w^(D-1), relations w^D, x_(n-2), ..., x_0 -- the
+ * order in which the dense run meets them.  The multiplication by w and the
+ * NF(x_i) are border normal forms, computed on demand (B): only the part of
+ * the border they depend on (on katsura-8 mod p, the border recursion fell
+ * from 29 ms for all of it to under 10 ms).
+ *
+ * Below GF_SFGLM_MIN_P the path is not tried: over a tiny field the
+ * sequence's minimal polynomial is short too often -- an unlucky vector r
+ * (probability about (number of factors of h of small degree) / p), or no
+ * shape position mod p at all (two of the D points sharing a last
+ * coordinate: katsura-8 mod 7, eco-8 mod 3 and 7) -- and a decline found
+ * only after the full 2D terms costs about half a dense run.
+ * 1 with R set; 0 declines (not shape position, an unlucky vector, the path
+ * off: run the dense FGLM); -1 on the deadline. */
+#define GF_SFGLM_MIN_P 32
+static int gf_fglm_sparse_try(GfBorder* B, GfFglm* R) {
+    const GfMon* S = B->S;
+    slong nv = B->G->nv, D = S->n, w = nv - 1, nx = nv - 1;
+    nmod_t mod = B->G->M->mod;
+    if (nv < 2 || mod.n < GF_SFGLM_MIN_P || gf_sfglm_skip || !gb_fglm_sparse_enabled()) return 0;
+    ulong* e = flint_malloc((size_t)nv * sizeof(ulong));
+    GbSparseMul T;
+    T.D = D; T.nd = 0;
+    T.src = flint_malloc((size_t)D * sizeof(slong));
+    T.dense = NULL;
+    slong* bsrc = flint_malloc((size_t)D * sizeof(slong));
+    slong* xs = flint_malloc((size_t)nx * sizeof(slong));
+    ulong* xv = flint_calloc((size_t)(nx * D), sizeof(ulong));
+    ulong* hc = flint_malloc((size_t)D * sizeof(ulong));
+    ulong* gc = flint_malloc((size_t)(nx * D) * sizeof(ulong));
+    int r = 0, ok = 1;
+    for (slong c = 0; c < D && ok; c++) {
+        memcpy(e, S->ex + c * nv, (size_t)nv * sizeof(ulong));
+        e[w]++;
+        slong k = gfm_find(S, e);
+        if (k >= 0) { T.src[c] = k; continue; }
+        bsrc[T.nd] = gfm_find(&B->Bm, e);
+        ok = gfb_need(B, bsrc[T.nd]);
+        T.src[c] = -1 - T.nd++;
+    }
+    /* NF(x_i): a standard monomial, or a border monomial's NF */
+    for (slong i = 0; i < nx && ok; i++) {
+        memset(e, 0, (size_t)nv * sizeof(ulong));
+        e[i] = 1;
+        xs[i] = gfm_find(S, e);
+        if (xs[i] >= 0) continue;
+        slong j = gfm_find(&B->Bm, e);
+        ok = gfb_need(B, j);
+        if (ok) memcpy(xv + i * D, B->NF + j * D, (size_t)D * sizeof(ulong));
     }
     if (ok) {
-        memset(M, 0, (size_t)(nv * D * D) * sizeof(ulong));
+        T.dense = flint_malloc((size_t)((T.nd ? T.nd : 1) * D) * sizeof(ulong));
+        for (slong k = 0; k < T.nd; k++) memcpy(T.dense + k * D, B->NF + bsrc[k] * D, (size_t)D * sizeof(ulong));
+        r = gb_fglm_sparse_shape(&T, 0, nx, xs, xv, mod, UWORD(0x6A09E667F3BCC909), hc, gc);
+    }
+    if (r == 1) {
+        gfm_init(&R->stair, nv);
+        memset(e, 0, (size_t)nv * sizeof(ulong));
+        for (slong j = 0; j < D; j++) { e[w] = (ulong)j; gfm_add(&R->stair, e); }
+        R->nrel = R->crel = nv;
+        R->rel_ex = flint_calloc((size_t)(nv * nv), sizeof(ulong));
+        R->rel_n = flint_malloc((size_t)nv * sizeof(slong));
+        R->rel_c = flint_malloc((size_t)nv * sizeof(ulong*));
+        for (slong k = 0; k < nv; k++) {
+            slong var = k == 0 ? w : nv - 1 - k;          /* w^D, x_(n-2), ..., x_0 */
+            R->rel_ex[k * nv + var] = k == 0 ? (ulong)D : 1;
+            R->rel_n[k] = D;
+            R->rel_c[k] = flint_malloc((size_t)D * sizeof(ulong));
+            memcpy(R->rel_c[k], k == 0 ? hc : gc + var * D, (size_t)D * sizeof(ulong));
+        }
+    }
+    flint_free(hc); flint_free(gc); flint_free(xs); flint_free(xv);
+    flint_free(T.dense); flint_free(T.src); flint_free(bsrc); flint_free(e);
+    return r;
+}
+
+/* The Lex FGLM mod p from a reduced DRL basis with staircase S: the sparse
+ * shape-position path first (G3.7), the dense gf_fglm_mod when it declines
+ * (shape_only / not_shape as gf_fglm_mod; krylov: test the Krylov space of
+ * w on the dense path first, declining a non-shape ideal early, as the
+ * shape route needs).  1 with R set; 0 when the multiplication matrices or
+ * the dense run fail (or not shape, with *not_shape); -1 on the deadline. */
+static int gf_fglm_mod_drl(Gf* G, const slong* idx, slong ng, const GfMon* S, GfFglm* R,
+                           int shape_only, int krylov, int* not_shape) {
+    slong nv = G->nv, D = S->n;
+    GfBorder B;
+    gfb_init(&B, G, idx, ng, S);
+    int r = gf_fglm_sparse_try(&B, R);
+    if (r == 0) {
+        /* the dense run on the sparse matrices: column (v, c) a shift or a
+         * border normal form, no D x D matrix per variable */
+        if (!gfb_all(&B)) { gfb_clear(&B); return 0; }
+        slong* src = flint_malloc((size_t)(nv * D) * sizeof(slong));
+        ulong* e = flint_malloc((size_t)nv * sizeof(ulong));
         for (slong v = 0; v < nv; v++)
             for (slong c = 0; c < D; c++) {
-                ulong* col = M + (v * D + c) * D;
                 memcpy(e, S->ex + c * nv, (size_t)nv * sizeof(ulong));
                 e[v]++;
                 slong k = gfm_find(S, e);
-                if (k >= 0) { col[k] = 1; continue; }
-                memcpy(col, NF + gfm_find(&Bm, e) * D, (size_t)D * sizeof(ulong));
+                src[v * D + c] = k >= 0 ? k : -1 - gfm_find(&B.Bm, e);
             }
+        flint_free(e);
+        if (krylov && !gf_krylov_full(NULL, src + (nv - 1) * D, B.NF, D, G->M->mod)) {
+            if (not_shape) *not_shape = 1;
+            r = 0;
+        } else r = gf_fglm_mod(NULL, src, B.NF, nv, D, 0, G->M->mod, R, shape_only, not_shape);
+        flint_free(src);
+        gfb_clear(&B);
+        return r;
     }
-    flint_free(te); flint_free(known); flint_free(NF); flint_free(ord); flint_free(e);
-    gfm_clear(&Bm);
-    return ok;
+    gfb_clear(&B);
+    return r;
 }
 
 /* One prime's image in Lex: the reduced Lex basis of F mod p.  For a
@@ -2765,11 +2966,10 @@ static slong gf_lex_image(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly
             res = ng;
             goto done;
         }
-        slong D = S.n;
-        ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
         GfFglm R;
-        int ok = gf_mult_matrices_border(&G, idx, ng, &S, M) && gf_fglm_mod(M, nv, D, 0, G.M->mod, &R, 0, NULL);
-        flint_free(M); gfm_clear(&S);
+        int ok = gf_fglm_mod_drl(&G, idx, ng, &S, &R, 0, 0, NULL);
+        gfm_clear(&S);
+        if (ok < 0) { res = -2; goto done; }
         if (!ok) { res = 0; goto done; }
         *out = flint_malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(nmod_mpoly_struct));
         for (slong k = 0; k < R.nrel; k++) {
@@ -3843,7 +4043,8 @@ static int gf_modular_lex(GBPoly* const* F, size_t nF, const GBPoly* f0, GBPoly*
 /* ------------------------------------------------------------------ */
 
 /* Lex over GF(p), zero-dimensional: the DRL basis by F4, then FGLM mod p
- * (border-recursion multiplication matrices) -- Lex directly suffers the
+ * (gf_fglm_mod_drl: the sparse shape-position path, else the dense run on
+ * the border-recursion multiplication matrices) -- Lex directly suffers the
  * intermediate degree growth of Lex even without coefficient growth
  * (cyclic-5 mod 32003: 96 ms in Lex F4).  1 with *out, 0 to decline
  * (positive-dimensional, D > gf_fglm_mod_maxd, a denominator divisible by p). */
@@ -3861,10 +4062,10 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
         if (unit) {
             *out = malloc(sizeof(GBPoly*)); (*out)[0] = gf_one_gbpoly(f0); *out_n = 1; done = 1;
         } else if (gf_staircase(&G, idx, ng, &S, gf_fglm_mod_maxd(nv))) {
-            slong D = S.n;
-            ulong* M = flint_malloc((size_t)(nv * D * D) * sizeof(ulong));
             GfFglm R;
-            if (gf_mult_matrices_border(&G, idx, ng, &S, M) && gf_fglm_mod(M, nv, D, 0, G.M->mod, &R, 0, NULL)) {
+            int fr = gf_fglm_mod_drl(&G, idx, ng, &S, &R, 0, 0, NULL);
+            if (fr < 0) *timed_out = 1;
+            if (fr > 0) {
                 gbp_switch(GBP_CONV_GB);
                 Gf L; gf_init(&L, 1, p, nv, ORD_LEX);
                 GBPoly** Rv = malloc((size_t)(R.nrel ? R.nrel : 1) * sizeof(GBPoly*));
@@ -3884,7 +4085,6 @@ static int gf_lex_mod_fglm(GBPoly* const* F, size_t n, ulong p, const GBPoly* f0
                 gf_clear(&L);
                 gff_clear(&R);
             }
-            flint_free(M);
         }
         gfm_clear(&S);
         gbp_switch(ph);
@@ -3913,6 +4113,7 @@ static int gf_direct_first(void) {
 /* The common driver: F rational GBPolys (one order), p = 0 for Q. */
 static int gf_basis(GBPoly* const* F, size_t n, ulong p, GBPoly*** out, size_t* out_n) {
     if (!gf_enabled() || n == 0) return 0;
+    gf_sfglm_skip = 0;
     const GBPoly* f0 = NULL;
     for (size_t i = 0; i < n; i++) if (F[i]->n_terms) { f0 = F[i]; break; }
     if (!f0) { *out = NULL; *out_n = 0; return 1; }          /* the zero ideal */
