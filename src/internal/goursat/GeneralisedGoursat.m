@@ -265,10 +265,35 @@ GoursatIntegrate[f_, x_Symbol] := Block[{$ggDefer = True, $ggDeferred = {}}, Mod
     If[!AssociationQ[r], Return[$Failed, Module]]];
   Switch[r["Status"],
     "elementary",
-      If[vd || stage["verify", verifyExprResult[r, f, x]], r["Antiderivative"], $Failed],
+      If[vd || stage["verify", verifyExprResult[r, f, x]], publicBinders[r["Antiderivative"]], $Failed],
     "non-elementary",
-      If[vd || stage["verify", verifyExprResult[r, f, x]], {"not elementary", r["Antiderivative"], r["Residual"]}, $Failed],
+      If[vd || stage["verify", verifyExprResult[r, f, x]],
+        {"not elementary", publicBinders[r["Antiderivative"]], r["Residual"]}, $Failed],
     _, $Failed]]];
+
+(* A bound variable the package made is renamed before the answer leaves it.   *)
+(* The outer RootSum over a cubic field's conjugates (CubicField.m) is a       *)
+(* Function[{v}, body] whose body holds an inner slot RootSum, so its parameter *)
+(* cannot be a slot; v is a Module local, GeneralisedGoursat`Private`v$nnn, and *)
+(* printed that way in the user's answer.  Each such parameter is renamed to a *)
+(* fresh symbol in the user's context: the first of v, w, u, s, v1, v2, ...    *)
+(* whose name occurs nowhere in the answer (so a parameter of the integrand is *)
+(* never captured) and which carries no value.  An alpha-renaming: the answer  *)
+(* it acts on has already been verified.                                       *)
+publicBinders[e_] := Module[{ps, taken, rules = {}, ctx, cand},
+  ps = Select[Union[Flatten[Cases[e, Function[{p__Symbol}, _] :> {p}, {0, Infinity}, Heads -> True]]],
+              StringContainsQ[Context[#], "Private`"] &];
+  If[ps === {}, Return[e, Module]];
+  ctx = If[StringContainsQ[$Context, "Private`"], "Global`", $Context];
+  taken = Union[SymbolName /@ Cases[e, _Symbol, {0, Infinity}, Heads -> True]];
+  Do[
+    cand = SelectFirst[Join[{"v", "w", "u", "s"}, Table["v" <> ToString[k], {k, 1, 64}]],
+      !MemberQ[taken, #] && !(ValueQ @@ ToExpression[ctx <> #, InputForm, Hold]) &, None];
+    If[cand === None, Return[e, Module]];
+    AppendTo[taken, cand];
+    AppendTo[rules, p -> Symbol[ctx <> cand]],
+    {p, ps}];
+  e /. rules];
 
 (* Is there anything for tidy to do: algebraic terms to combine (the rational   *)
 (* pieces of a resolved answer can cancel to 0), or a logarithm argument with y *)

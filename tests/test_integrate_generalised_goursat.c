@@ -537,15 +537,25 @@ static void goursat_ok(const char* f) {
     char buf[4096];
     snprintf(buf, sizeof(buf),
              "Module[{f = %s, F}, F = Integrate[f, t, Method -> \"GeneralisedGoursat\"];"
-             " FreeQ[F, Integrate] && PossibleZeroQ[D[F, t] - f]]", f);
+             " FreeQ[F, Integrate] && PossibleZeroQ[D[F, t] - f] &&"
+             " FreeQ[F, s_Symbol /; StringContainsQ[Context[s], \"Private`\"]]]", f);
     check_eq(buf, "True");
 }
 
 /* The eleven cases benchmark 265 scored WRONG at v0.7026: correct answers
  * (|D[F, t] - f| < 10^-40 at real and complex points) whose outer RootSum over
  * a cubic field's conjugates, RootSum[p, Function[{v}, ...]], made
- * PossibleZeroQ sample the bound v as a free variable and read False. */
+ * PossibleZeroQ sample the bound v as a free variable and read False.  The
+ * benchmark's adapter also rejects any answer carrying a package-private
+ * symbol, and v was GeneralisedGoursat`Private`v$nnn: the answer must be
+ * verified AND free of private symbols (publicBinders renames the binder). */
 static void test_benchmark265_cubic_field_verified(void) {
+    /* the renamed binder never captures a symbol of the answer, and avoids one
+     * the user has given a value */
+    check_eq("Module[{F = Block[{}, Global`v = 7; Integrate[(-8 + 16*t + 24*t^2 + 10*t^3 + t^4)/"
+             "(Sqrt[10 + 12*t + 6*t^2 + t^3]*(64 + 112*t + 72*t^2 + 16*t^3 + t^4)), t,"
+             " Method -> \"GeneralisedGoursat\"]]}, Clear[Global`v];"
+             " Cases[F, Function[{p_}, _] :> SymbolName[Unevaluated[p]], {0, Infinity}]]", "{\"w\"}");
     /* G-unit-cubic-field-000 */
     goursat_ok("(-99 - 240*t - 120*t^2 + 244*t^3 + 160*t^4)/(Sqrt[1 + t + t^4]*(584 + 508*t - 1216*t^2 - 608*t^3 + 508*t^4))");
     /* G-ex-examples-024: the same integrand, from the examples corpus */
