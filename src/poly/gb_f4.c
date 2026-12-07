@@ -214,6 +214,7 @@ typedef struct {
     int small;              /* p < 2^32: one-word matrix arithmetic, 32-bit coefficients */
     ulong trace;            /* a hash of every element added, in order (gb_f4_nmod_traced) */
     GbF4Trace* T;           /* the run being learned (gb_f4_nmod_learn), else NULL */
+    GbRowCache RC;          /* row reuse (G3.2): the rows' monomials by (element, multiplier) */
 } F4;
 
 static void f4_poly_clear(F4Poly* f) { flint_free(f->mon); flint_free(f->cf); flint_free(f->cf32); }
@@ -383,10 +384,13 @@ static void rows_push(F4Rows* R, slong poly, slong mult, ulong sugar) {
 static void row_monomials(F4* S, F4Row* w) {
     const F4Poly* f = S->B + w->poly;
     if (gbp_census() && S->M.deg[w->mult] > 0) gbm_census(&S->M, w->poly, w->mult, f->len);
+    w->mon = flint_malloc((size_t)f->len * sizeof(slong));
+    /* row reuse: built before in this run, read back */
+    if (S->RC.on && gb_rows_get(&S->RC, w->poly, w->mult, w->mon, f->len)) return;
     int ph = gbp_switch(GBP_SYM_PROD);
     GBP_COUNT(GBC_PRODUCTS, f->len);
-    w->mon = flint_malloc((size_t)f->len * sizeof(slong));
     for (slong t = 0; t < f->len; t++) w->mon[t] = gbm_mul(&S->M, f->mon[t], w->mult);
+    if (S->RC.on) gb_rows_put(&S->RC, w->poly, w->mult, w->mon, f->len, S->M.n);
     gbp_switch(ph);
 }
 
@@ -515,6 +519,7 @@ slong gb_mat_reduce(const GbMat* X, ulong* acc, slong first, slong* lastp, slong
             if (!x) continue;
             slong pr = X->prow[c];
             if (pr < 0) { if (lead < 0) lead = c; nnz++; continue; }
+            GBP_COUNT(GBC_APPLY, 1); GBP_COUNT(GBC_MADD, X->len[pr] - 1);
             acc[c] = 0;
             if (napp == dlim) {
                 ulong p2 = X->p2;
@@ -554,6 +559,7 @@ slong gb_mat_reduce(const GbMat* X, ulong* acc, slong first, slong* lastp, slong
             if (!x) continue;
             slong pr = X->prow[c];
             if (pr < 0) { if (lead < 0) lead = c; nnz++; continue; }
+            GBP_COUNT(GBC_APPLY, 1); GBP_COUNT(GBC_MADD, X->len[pr] - 1);
             const uint32_t* pc = X->cf32[pr]; const uint32_t* pcol = X->col[pr];
             slong pl = X->len[pr];
             acc[c] = 0;
@@ -591,6 +597,7 @@ slong gb_mat_reduce(const GbMat* X, ulong* acc, slong first, slong* lastp, slong
             if (!x) continue;
             slong pr = X->prow[c];
             if (pr < 0) { if (lead < 0) lead = c; nnz++; continue; }
+            GBP_COUNT(GBC_APPLY, 1); GBP_COUNT(GBC_MADD, X->len[pr] - 1);
             /* acc -= x * pivot: add (p - x) * pivot as unsigned 128-bit sums,
              * reduced only when the high word nears overflow */
             ulong a = p - x;
@@ -641,6 +648,108 @@ void gb_mat_extract(const GbMat* X, ulong* acc, slong first, slong lead, slong l
 void gb_mat_load(const GbMat* X, ulong* acc, const ulong* cf, const uint32_t* col, slong len) {
     if (X->small) for (slong t = 0; t < len; t++) acc[col[t]] = cf[t];
     else for (slong t = 0; t < len; t++) { acc[2 * col[t]] = cf[t]; acc[2 * col[t] + 1] = 0; }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Row reuse (G3.2): the rows' monomials, by (element, multiplier)    */
+/* ------------------------------------------------------------------ */
+
+static int gb_rows_forced = -1;
+static long gb_rows_hit_total = 0;
+void gb_rows_force(int on) { gb_rows_forced = on; }
+long gb_rows_hits(void) { return gb_rows_hit_total; }
+int gb_rows_enabled(void) {
+    if (gb_rows_forced >= 0) return gb_rows_forced;
+    const char* e = getenv("MATHILDA_GB_REUSE");
+    return !(e && strcmp(e, "off") == 0);
+}
+
+void gb_rows_init(GbRowCache* C) {
+    memset(C, 0, sizeof *C);
+    C->on = gb_rows_enabled();
+    const char* e = getenv("MATHILDA_GB_REUSE_MB");
+    long mb = e && *e ? atol(e) : GB_ROWS_CAP_MB;
+    C->cap = mb > 0 ? (size_t)mb << 20 : 0;
+}
+
+void gb_rows_clear(GbRowCache* C) {
+    gb_rows_hit_total += C->hits;
+    for (slong k = 0; k < C->n; k++) flint_free(C->mon[k]);
+    flint_free(C->key); flint_free(C->u); flint_free(C->len); flint_free(C->mon);
+    flint_free(C->tab);
+    int on = C->on, defer = C->defer; size_t cap = C->cap;
+    memset(C, 0, sizeof *C);
+    C->on = on; C->cap = cap; C->defer = defer;
+}
+
+static ulong gb_rows_hash(slong key, slong u) {
+    ulong h = (ulong)key * UWORD(0x9E3779B97F4A7C15) ^ (ulong)u * UWORD(0xC2B2AE3D27D4EB4F);
+    return h ^ (h >> 29);
+}
+
+/* The entry of row (key, u), -1 when there is none. */
+static slong gb_rows_find(const GbRowCache* C, slong key, slong u) {
+    if (!C->n) return -1;
+    ulong msk = (ulong)C->tcap - 1;
+    for (ulong s = gb_rows_hash(key, u) & msk;; s = (s + 1) & msk) {
+        slong r = C->tab[s] - 1;
+        if (r < 0 || (C->key[r] == key && C->u[r] == u)) return r;
+    }
+}
+
+/* A new entry (key, u) -> (m, len); m NULL: a mark (built once, not kept). */
+static void gb_rows_insert(GbRowCache* C, slong key, slong u, uint32_t* m, slong len) {
+    if (C->n == C->c) {
+        C->c = C->c ? 2 * C->c : 1024;
+        C->key = flint_realloc(C->key, (size_t)C->c * sizeof(slong));
+        C->u = flint_realloc(C->u, (size_t)C->c * sizeof(slong));
+        C->len = flint_realloc(C->len, (size_t)C->c * sizeof(slong));
+        C->mon = flint_realloc(C->mon, (size_t)C->c * sizeof(uint32_t*));
+    }
+    if (2 * (C->n + 1) > C->tcap) {             /* load at most 1/2: rehash */
+        slong nc = C->tcap ? 2 * C->tcap : 2048;
+        flint_free(C->tab);
+        C->tab = flint_calloc((size_t)nc, sizeof(slong));
+        C->tcap = nc;
+        for (slong r = 0; r < C->n; r++) {
+            ulong s = gb_rows_hash(C->key[r], C->u[r]) & (ulong)(nc - 1);
+            while (C->tab[s]) s = (s + 1) & (ulong)(nc - 1);
+            C->tab[s] = r + 1;
+        }
+    }
+    slong r = C->n++;
+    C->key[r] = key; C->u[r] = u; C->len[r] = len; C->mon[r] = m;
+    ulong s = gb_rows_hash(key, u) & (ulong)(C->tcap - 1);
+    while (C->tab[s]) s = (s + 1) & (ulong)(C->tcap - 1);
+    C->tab[s] = r + 1;
+    C->bytes += GB_ROWS_ENTRY;
+}
+
+int gb_rows_get(GbRowCache* C, slong key, slong u, slong* mon, slong len) {
+    slong r = gb_rows_find(C, key, u);
+    /* a mark (F4: built once), or -- it cannot happen, the element is
+     * fixed -- another length: not kept */
+    if (r < 0 || !C->mon[r] || C->len[r] != len) return 0;
+    const uint32_t* m = C->mon[r];
+    for (slong t = 0; t < len; t++) mon[t] = (slong)m[t];
+    C->hits++;
+    GBP_COUNT(GBC_REUSE_HITS, 1);
+    return 1;
+}
+
+void gb_rows_put(GbRowCache* C, slong key, slong u, const slong* mon, slong len, slong ntab) {
+    size_t sz = (size_t)len * sizeof(uint32_t);
+    if (!C->on || C->bytes + sz + GB_ROWS_ENTRY > C->cap || ntab > (slong)UINT32_MAX) return;
+    slong r = gb_rows_find(C, key, u);
+    if (r >= 0 && C->mon[r]) return;            /* kept already */
+    if (C->defer && r < 0) { gb_rows_insert(C, key, u, NULL, 0); return; }     /* the first build: a mark */
+    uint32_t* m = flint_malloc(sz ? sz : 1);
+    for (slong t = 0; t < len; t++) m[t] = (uint32_t)mon[t];
+    if (r >= 0) { C->mon[r] = m; C->len[r] = len; }
+    else gb_rows_insert(C, key, u, m, len);
+    C->bytes += sz;
+    GBP_COUNT(GBC_REUSE_KEPT, 1);
+    if (gbp_on && (int64_t)C->bytes > gbp_cnt[GBC_REUSE_BYTES]) gbp_cnt[GBC_REUSE_BYTES] = (int64_t)C->bytes;
 }
 
 /* Phase 1 of a round's S-rows (f4_round): rows [lo, hi) reduced by the
@@ -994,7 +1103,13 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         if (ntodo == ctodo) { ctodo = ctodo ? 2 * ctodo : 1024; \
             todo = flint_realloc(todo, (size_t)ctodo * sizeof(slong)); } \
         todo[ntodo++] = (id); } while (0)
-    /* the halves of the pairs: the first to reach an lcm is its pivot row */
+    /* the halves of the pairs: the first to reach an lcm is its pivot row.
+     * The S-rows met so far are hashed by (element, multiplier), so a
+     * duplicate is found in O(1): the scan over every earlier S-row it
+     * replaced was quadratic in the round's pairs (visible on mq) */
+    slong dcap = 16;
+    while (dcap < 4 * ns) dcap *= 2;
+    slong* dtab = flint_calloc((size_t)dcap, sizeof(slong));    /* red row + 1, 0 empty */
     for (slong k = 0; k < ns; k++) {
         const F4Pair* q = sel + k;
         slong ij[2] = {q->i, q->j};
@@ -1012,12 +1127,21 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
                 int dup = 0;
                 F4Row* pr = piv.r + pivot_of[q->lcm];
                 if (pr->poly == g && pr->mult == mult) dup = 1;
-                for (slong t = 0; t < red.n && !dup; t++)
-                    dup = red.r[t].poly == g && red.r[t].mult == mult;
-                if (!dup) rows_push(&red, g, mult, sug);
+                ulong hs = ((ulong)g * UWORD(0x9E3779B97F4A7C15) ^ (ulong)mult * UWORD(0xC2B2AE3D27D4EB4F));
+                ulong s0 = (hs ^ (hs >> 29)) & (ulong)(dcap - 1);
+                while (!dup && dtab[s0]) {
+                    const F4Row* t = red.r + dtab[s0] - 1;
+                    dup = t->poly == g && t->mult == mult;
+                    s0 = (s0 + 1) & (ulong)(dcap - 1);
+                }
+                if (!dup) {
+                    rows_push(&red, g, mult, sug);
+                    dtab[s0] = red.n;                   /* at most 2 ns rows: load <= 1/2 */
+                }
             }
         }
     }
+    flint_free(dtab);
     /* symbolic preprocessing: a reducer for every reducible monomial */
     for (int pass = 0; pass < 2; pass++) {
         F4Rows* R = pass ? &red : &piv;
@@ -1605,6 +1729,8 @@ static int f4_degrees_ok(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_c
 static void f4_state_init(F4* S, const nmod_mpoly_ctx_t ctx) {
     memset(S, 0, sizeof *S);
     gbm_init(&S->M, ctx->minfo->nvars, (int)ctx->minfo->ord);
+    gb_rows_init(&S->RC);
+    S->RC.defer = 1;                /* F4 repeats fewer rows than F5: keep on the second build */
     S->mod = ctx->mod;
     S->small = ctx->mod.n < (UWORD(1) << 32);
     S->tmp = flint_malloc((size_t)ctx->minfo->nvars * sizeof(ulong));
@@ -1615,6 +1741,7 @@ static void f4_state_clear(F4* S) {
     for (slong k = 0; k < S->nb; k++) f4_poly_clear(S->B + k);
     flint_free(S->B); flint_free(S->sugar); flint_free(S->active); flint_free(S->P);
     flint_free(S->tmp); flint_free(S->rbest); flint_free(S->rscan); flint_free(S->lmask);
+    gb_rows_clear(&S->RC);
     gbm_clear(&S->M);
 }
 
