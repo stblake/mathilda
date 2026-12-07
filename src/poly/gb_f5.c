@@ -691,7 +691,7 @@ static int f5_batch(F5* S, const F5Sig* T, slong nt, int* unit, int* trouble) {
     }
     /* the pivots: the reducer rows (borrowed arrays) and the reduced S-rows
      * (allocated here), by pivot number */
-    X.mod = S->mod; X.small = S->small; X.p2 = X.small ? S->mod.n * S->mod.n : 0;
+    gb_mat_set_mod(&X, S->mod, S->small);
     X.prow = flint_malloc((size_t)(ncols ? ncols : 1) * sizeof(slong));
     for (slong c = 0; c < ncols; c++) X.prow[c] = -1;
     slong cpv = R.n + 1, npv = 0;
