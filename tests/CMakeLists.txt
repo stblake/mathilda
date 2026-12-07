@@ -1026,6 +1026,7 @@ set(COMMON_SRC
     ../src/poly/gb_f4.c
     ../src/poly/gb_f5.c
     ../src/poly/gb_dense.c
+    ../src/poly/gb_gf2.c
     ../src/poly/gb_prof.c
     ../src/poly/groebner.c
     ../src/poly/groebnerbasis.c
@@ -2331,6 +2332,12 @@ target_include_directories(groebner_tests PRIVATE ../src)
 
 add_executable(groebner_methods_tests test_groebner_methods.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(groebner_methods_tests PRIVATE ../src)
+
+# G3.6: the GF(2) engine (src/poly/gb_gf2.c) -- the bit-matrix kernel against a
+# plain elimination, the boolean engine against the word kernels and Buchberger.
+add_executable(groebner_gf2_tests test_groebner_gf2.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_gf2_tests PRIVATE ../src ../src/poly ../src/linalg)
+add_test(NAME groebner_gf2_tests COMMAND groebner_gf2_tests)
 
 # Method -> {..., "Certify" -> False}: the unproven lift over Q equals the
 # certified basis, survives unlucky primes, and is scoped to one user call.

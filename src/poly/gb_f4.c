@@ -62,6 +62,7 @@
 #include "mp_parallel.h"     /* mp_parallel_for: phase 1 of a round on worker threads */
 #include "gb_dense.h"        /* gb_dense_axpy: the D block's dense update (AVX2 or scalar) */
 #include "gb_prof.h"         /* MATHILDA_GB_PROFILE: the phase switches */
+#include "gb_gf2.h"          /* G3.6: p = 2 on bit rows, the boolean engine */
 
 static int f4_on = -1;
 int gb_f4_enable(int on) {
@@ -929,6 +930,47 @@ static void f4_record_round(GbF4Trace* T, F4Rows* piv, const F4Rows* red, const 
     tr_charge(T, bytes);
 }
 
+/* G3.6: a round's linear algebra at p = 2 on bit rows (gb_gf2_matrix) in
+ * place of phases 1 and 2 below: the same new pivots -- the reduced echelon
+ * form of the S-rows' remainders is unique -- numbered from *npv on as
+ * f4_echelon_d numbers them, monic (every coefficient 1).  Returns 1, 0 on
+ * the deadline, -1 when not taken (p != 2, MATHILDA_GB_GF2=off, a trace
+ * being learned, or past the bit rows' size cap). */
+static int f4_round_gf2(F4* S, GbMat* X, const F4Rows* red, const slong* colof, slong ncols,
+                        ulong** ncf, char* owned, slong* srcrow, slong* npv) {
+    if (S->mod.n != 2 || S->T || !gb_gf2_matrix_on()) return -1;
+    slong na = 0;                       /* the pivot block: the reducer rows' columns */
+    while (na < ncols && X->prow[na] >= 0) na++;
+    uint32_t** rcol = flint_malloc((size_t)(red->n ? red->n : 1) * sizeof(uint32_t*));
+    slong* rlen = flint_malloc((size_t)(red->n ? red->n : 1) * sizeof(slong));
+    slong src = 0;                      /* the new rows' sugar: the round's largest */
+    for (slong k = 0; k < red->n; k++) {
+        const F4Row* w = red->r + k;
+        rlen[k] = S->B[w->poly].len;
+        rcol[k] = flint_malloc((size_t)rlen[k] * sizeof(uint32_t));
+        for (slong t = 0; t < rlen[k]; t++) rcol[k][t] = (uint32_t)colof[w->mon[t]];
+        if (w->sugar > red->r[src].sugar) src = k;
+    }
+    slong nnew = 0; uint32_t** ncol = NULL; slong* nlen = NULL;
+    int r = gb_gf2_matrix(ncols, na, X->prow, X->col, X->len, red->n, rcol, rlen, 1, &nnew, &ncol, &nlen);
+    for (slong k = 0; k < red->n; k++) flint_free(rcol[k]);
+    flint_free(rcol); flint_free(rlen);
+    if (r != 1) return r;
+    for (slong i = 0; i < nnew; i++) {
+        slong np = (*npv)++, len = nlen[i];
+        X->col[np] = ncol[i]; X->len[np] = len; X->cmax[np] = ncol[i][len - 1];
+        ncf[np] = flint_malloc((size_t)len * sizeof(ulong));
+        X->cf32[np] = flint_malloc((size_t)len * sizeof(uint32_t));
+        for (slong t = 0; t < len; t++) { ncf[np][t] = 1; X->cf32[np][t] = 1; }
+        X->cf[np] = ncf[np];
+        owned[np] = 2;
+        srcrow[np] = src;
+        X->prow[ncol[i][0]] = np;
+    }
+    flint_free(ncol); flint_free(nlen);
+    return 1;
+}
+
 /* One F4 round over the pairs sel[0..ns).  New elements are added to S.
  * Returns 1, 0 on the deadline. */
 static int f4_round(F4* S, const F4Pair* sel, slong ns) {
@@ -1108,7 +1150,8 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
     J.dcf = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(ulong*));
     J.dcol = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(uint32_t*));
     J.dlen = flint_calloc((size_t)(red.n ? red.n : 1), sizeof(slong));
-    {
+    int g2 = f4_round_gf2(S, &X, &red, colof, ncols, ncf, owned, srcrow, &npv);   /* G3.6; -1: not taken */
+    if (g2 < 0) {
         /* the cost, in multiply-adds: measured, an S-row meets about half of
          * the pivot block's entries (katsura-9 mod p: 327M against 0.65 x
          * rows x entries) */
@@ -1125,8 +1168,9 @@ static int f4_round(F4* S, const F4Pair* sel, slong ns) {
         GBP_COUNT(GBC_DROWS, nd);
     }
     gbp_switch(GBP_RED_DENSE);
-    if (ok && f4_echelon_d(S->mod, &X, acc, J.dcf, J.dcol, J.dlen, red.n, ncols, NULL,
-                           ncf, owned, srcrow, nlist, &nn, &npv) <= 0) ok = 0;
+    if (g2 >= 0) { if (!g2) ok = 0; }
+    else if (ok && f4_echelon_d(S->mod, &X, acc, J.dcf, J.dcol, J.dlen, red.n, ncols, NULL,
+                                ncf, owned, srcrow, nlist, &nn, &npv) <= 0) ok = 0;
     gbp_switch(GBP_CLEANUP);
     if (ok && S->T && !S->T->dead) f4_record_round(S->T, &piv, &red, &X, colof, ncols, srcrow, npv);
     for (slong k = 0; k < red.n; k++) { flint_free(J.dcf[k]); flint_free(J.dcol[k]); }
@@ -1724,6 +1768,11 @@ static int f4_run(const nmod_mpoly_struct* Gs, slong ns,
     if (!f4_enabled()) return 0;
     slong nv = ctx->minfo->nvars;
     if (nv < 1 || !f4_degrees_ok(F, n, ctx) || !f4_degrees_ok(Gs, ns, ctx)) return 0;
+    if (!Tout && !trace && ns == 0) {
+        /* G3.6: over GF(2) with the field equations, the boolean engine */
+        int b = gb_gf2_boolean(F, n, ctx, G, ng, expired);
+        if (b >= 0) { if (b) f4_hits++; return b; }
+    }
     F4 S; f4_state_init(&S, ctx);
     if (Tout && ns == 0) {                          /* learning (never seeded) */
         S.T = flint_calloc(1, sizeof(GbF4Trace));
