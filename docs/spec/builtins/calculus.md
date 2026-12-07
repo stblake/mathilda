@@ -4782,6 +4782,22 @@ language in `src/internal/trager/` (one file per stage, every function with a
 10. **Reassembly.** The answer is rewritten in the user's radical (lowest powers),
     turned into real form (complex log pairs become `ArcTan`), and checked with
     `PossibleZeroQ[D[F, x] - f]`.
+11. **Collected arguments** (`collectLogArgs`, `LogToArcTan.m`; Bronstein's answers
+    pass through the same presentation). Each `Log`/`ArcTan` argument that involves a
+    radical `b^(1/n)` of the integrand is simplified (`Simplify`, no assumptions,
+    0.5 s CPU per argument, arguments above 400 leaves left alone), written over one
+    denominator, reduced modulo `(b^(1/n))^n = b` (no `b^(4/3)`), and numerator and
+    denominator are collected in the powers of `b^(1/n)` with their constant content
+    in front. Every step is an identity of the argument on every branch (no
+    `PowerExpand`). A summand `c Log[a]` or `c ArcTan[a]` whose argument becomes a
+    constant is dropped (a constant of integration). An argument is replaced only
+    when its new form is no larger, and the answer only when it is no larger and
+    passes the `PossibleZeroQ` check again. `intsimp_finalize` no longer spreads an
+    radical-bearing inverse-trig argument with a denominator in `x` over one fraction
+    per numerator monomial when that would make it larger. Example:
+    `Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> "Trager"]` is
+    `x (-1 + x^3)^(2/3)/3 + ArcTan[(1 + 3 x^2 (-1 + x^3)^(1/3) - 3 x (-1 + x^3)^(2/3))/(Sqrt[3] (1 - 2 x^3 + x^2 (-1 + x^3)^(1/3) + x (-1 + x^3)^(2/3)))]/(6 Sqrt[3]) - Log[-1 + 3 x^2 (-1 + x^3)^(1/3) - 3 x (-1 + x^3)^(2/3)]/18`
+    (LeafCount 125, was 262).
 
 **Results.** An antiderivative is returned only after it has been verified. The
 method symbol returns `{"not elementary", reason}` (also announced as

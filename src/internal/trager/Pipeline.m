@@ -400,8 +400,8 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
   b1 = b /. Slot[1] -> s;
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 
-presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), each step kept only when it verifies again.";
-presentable[f_, Fx0_, x_Symbol] := tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x];
+presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), each step kept only when it verifies again.";
+presentable[f_, Fx0_, x_Symbol] := collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x];
 
 tragerParamPresent::usage = "tragerParamPresent[f, F, x] is, over Q(params), the tidied answer tragerParamTidy[F, x] when it is smaller and verifies again, else F; with no parameters F itself.  presentable applies it before the real form (which then sees the explicit quadratic RootSums) and after it (which re-expands the coefficients of the logarithms and arctangents it writes).";
 tragerParamPresent[f_, Fx_, x_Symbol] := Module[{tidy},

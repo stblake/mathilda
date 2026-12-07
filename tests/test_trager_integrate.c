@@ -673,6 +673,56 @@ static void test_nested_radicals(void) {
     TI_FAILED("x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]");
 }
 
+/* Log and ArcTan arguments simplified and collected in the powers of the
+ * integrand's radical (Trager`Private`collectLogArgs, LogToArcTan.m), and an
+ * ArcTan argument with a radical denominator kept as one fraction by
+ * intsimp_finalize (it_keep_radical_quotient).  Before: LeafCount 262 / 241,
+ * logands carrying (x^3 - 1)^(4/3), a logand identically -1 (a Log[-1]
+ * constant), ArcTan arguments spread over three fractions.  Each argument must
+ * be N/D with N and D polynomials in x and r = (x^3 - 1)^(1/3) of degree <= 2
+ * in r, collected (at most one summand per power of r), and the answer must
+ * still verify by PossibleZeroQ, by Trager and by Bronstein. */
+static void test_collected_log_args(void) {
+    /* trCollectedQ[F]: every Log/ArcTan argument of F is collected in r */
+    TR_TRUE("(trCollectedPoly[p_] := Module[{q = p /. {(-1 + x^3)^(1/3) -> trR, (-1 + x^3)^(2/3) -> trR^2}, ts},"
+            " ts = If[Head[q] === Plus, List @@ q, {q}];"
+            " PolynomialQ[Expand[q], {x, trR}] && Exponent[Expand[q], trR] <= 2 &&"
+            " FreeQ[q, Power[-1 + x^3, _]] &&"
+            " And @@ (Function[k, Count[Exponent[#, trR] & /@ ts, k] <= 1] /@ {0, 1, 2})];"
+            " trCollectedQ[F_] := Module[{as = Cases[F, (Log | ArcTan)[a_] :> a, {0, Infinity}]},"
+            " as =!= {} && And @@ ((trCollectedPoly[Numerator[#]] && trCollectedPoly[Denominator[#]]) & /@ as)]; True)");
+    static const char* const ex[] = {
+        "x^3/(x^3 - 1)^(1/3)", "1/(x (x^3 - 1)^(2/3))", NULL };
+    static const char* const methods[] = { "Trager", "Bronstein", NULL };
+    char buf[1024];
+    for (int i = 0; ex[i]; i++) {
+        for (int m = 0; methods[m]; m++) {
+            snprintf(buf, sizeof buf,
+                     "TrueQ[PossibleZeroQ[D[Integrate[%s, x, Method -> \"%s\"], x] - (%s)]]",
+                     ex[i], methods[m], ex[i]);
+            TR_TRUE(buf);
+            snprintf(buf, sizeof buf,
+                     "trCollectedQ[Integrate[%s, x, Method -> \"%s\"]]", ex[i], methods[m]);
+            TR_TRUE(buf);
+            /* no power of the radical beyond its degree, and no constant
+             * Log[-1] left over (the answer is real) */
+            snprintf(buf, sizeof buf,
+                     "With[{F = Integrate[%s, x, Method -> \"%s\"]}, FreeQ[F, Complex] &&"
+                     " FreeQ[F, Power[-1 + x^3, p_Rational /; p > 1 || p < -1]]]", ex[i], methods[m]);
+            TR_TRUE(buf);
+        }
+    }
+    /* sizes: 262 -> 125 and 241 -> 109 at the time of the change */
+    TR_TRUE("LeafCount[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"]] <= 140");
+    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 120");
+    /* the constant logand (identically -1) is dropped: one Log, one ArcTan */
+    TR_TRUE("Count[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], _Log, {0, Infinity}] === 1");
+    TR_EQ("Cases[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
+          "{-1 + 3 x^2 (-1 + x^3)^(1/3) - 3 x (-1 + x^3)^(2/3)}");
+    TR_EQ("Cases[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
+          "{(x^3 + 3 (-1 + x^3)^(1/3) + 3 (-1 + x^3)^(2/3))/x^3}");
+}
+
 int main(void) {
     tr_init();
     test_scratch_symbols_reclaimed();
@@ -688,6 +738,7 @@ int main(void) {
     test_fixed_known_failures();
     test_former_slowdowns();
     test_nested_radicals();
+    test_collected_log_args();
     if (getenv("TRAGER_KNOWN_FAIL")) known_failures_trager_integrate();
     printf("trager_integrate: %d assertions passed\n", tr_assertions);
     return 0;
