@@ -839,3 +839,75 @@ On cyclic-8 the reduction phases fall from 1201 to 780 ms. Sparse reduction was 
 - **Differential fuzz.** `fuzz_gfp.m` seeds 1–6, 3,566 comparisons; `fuzz_dense.m` seeds 1–3 (primes 7, 101, 32003, 2147483629), 581; 0 mismatches. `fuzz_q.m` seeds 1 and 2 (600 lines each) identical to the merge base's output.
 - **Tests.** `test_delayed_reduction_kernel` (see the changelog). `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests`, `groebner_unproven_stress_tests` and `eliminate_tests` pass.
 - **Leaks.** `leaks --atExit` is clean on: cyclic-6 `"F4"` at 65521 and 2147483629; cyclic-6 at 7 and over Q unproven; cyclic-7 `Automatic` and `"F5"`; a `TimeConstrained` abort inside F4; katsura-8 `{"F4", "Certify" -> False}` (trace learned, 14 replays); katsura-8 `"F4"` at 2147483629; reimer-5 at 67108859; at 1 and 4 threads.
+
+### 9.13 G3.6 measured: the GF(2) engine
+
+2026-12-07. Code: `src/poly/gb_gf2.c` / `gb_gf2.h` (new). Two hooks in `src/poly/gb_f4.c`: `f4_round_gf2` takes a round's linear algebra at p = 2, and `f4_run` calls the boolean engine first.
+
+**Layer 1: bit rows.** At p = 2 a coefficient is a bit. Each row of an F4 matrix becomes a dense bitset over the round's columns, and a row update is an XOR of whole words (the same loop built for AVX2 where the CPU has it, with gb_dense.c's dispatch).
+- **Phase 1**, the S-rows by the pivot block, uses the Method of Four Russians. The pivot columns are taken k at a time, k ≈ log2(rows) − 1 and at most 8. The k reducer rows of a chunk are first reduced among themselves to the identity on the chunk. Their 2^k sums are tabulated in Gray-code order, one XOR per entry. Each S-row is then cleared on the chunk by a single XOR with the entry its k bits select. A chunk that few S-rows reach is done row by row instead.
+- **Phase 2**, the D block, gets M4RI Gaussian elimination. A sweep finds up to k pivots, reducing each candidate row lazily by the sweep's earlier pivots. The pivots are reduced among themselves, and every other row, above and below, takes one table XOR.
+- **Result.** The output is the reduced echelon form of the remainders' span, which is unique. So the new elements are the word kernels', for every input at p = 2. A matrix whose bit rows would pass `MATHILDA_GB_GF2_MB` (default 1024 MB) keeps the word kernels.
+
+**Layer 2: the boolean engine.** It runs when every variable the input uses has its field equation x² + x among the inputs, in any spelling mod 2, and there are at most 64 variables. The ideal then contains the field equations, so F4 can run in GF(2)[x]/(x_i² + x_i).
+- **Representation.** A monomial is a 64-bit set of variables and a product is an OR. Up to 22 variables the monomial table is direct-addressed, a single load per product.
+- **Pairs.** The pairs (g, h) go through Gebauer–Möller as in gb_f4.c. Each element g also gets a field pair (g, x_v² + x_v) for each v in LM(g); its row is x_v · g, at selection degree deg LM(g) + 1, which is the full ring's lcm. A square-free lcm is never a multiple of x_v², so the field equations never enter the chain criterion, and the field pairs are all kept.
+- **Output.** The reduced boolean basis together with x_v² + x_v for each used variable that is not itself a leading monomial. This is the reduced basis of the ideal, term for term: a square-free leading monomial divides x_v² only through x_v or 1.
+- **Why it is sound.** A boolean Gröbner basis with the field equations is a Gröbner basis in the full ring for any order, because x² > x always (Brickenstein).
+- **Where it runs.** On mq rows `Automatic` goes to F4 (overdetermined since G1) and so takes the boolean engine; so does `"F4"`. `"F5"` is unchanged. Where m ≤ n, `Automatic` takes the F5 hybrid, which the engine does not touch.
+- **Switches.** `MATHILDA_GB_GF2=off` turns both layers off; `=matrix` keeps layer 1 and the general monomials.
+
+**Speed.** Benchmark 272's mq rows (grevlex, mod 2), one thread. Each process times three calls after a warm-up; base and new binaries were alternated per case and method, three rounds. The machine was loaded (load average 23–40, other agents' builds), so the absolute times are about 3× those of a quiet machine. The base's mq20 ran 2.96 s here against 0.965 s in §9.11. The ratios come from alternated runs.
+
+| case | grobx | base `Automatic` | new `Automatic` | ratio | base `"F4"` | new `"F4"` | ratio |
+|---|---|---|---|---|---|---|---|
+| mq12 | 0.0014 | 0.0109 | 0.0050 | ×2.2 | 0.0124 | 0.0050 | ×2.5 |
+| mq14 | 0.0034 | 0.0352 | 0.0143 | ×2.5 | 0.0368 | 0.0120 | ×3.1 |
+| mq16 | 0.0088 | 0.294 | 0.049 | ×6.0 | 0.309 | 0.049 | ×6.3 |
+| mq18 | 0.0172 | 1.064 | 0.101 | ×10.5 | 0.930 | 0.104 | ×8.9 |
+| mq20 | 0.0419 | 2.963 | 0.252 | ×11.8 | 3.038 | 0.254 | ×11.9 |
+
+On a quiet machine that puts mq20 near 0.08 s, about 2× grobx (§9.5 estimated 0.081 s), and mq18 near 0.035 s. mq12/14 are dominated by fixed costs: parsing, conversion, and the field-equation scan.
+
+**Phase split, mq20** (`MATHILDA_GB_PROFILE=1`, one loaded run of each, in ms):
+
+| phase | base | new |
+|---|---|---|
+| sparse reduction (phase 1) | 3000 | 118 |
+| D block (phase 2) | 853 | 45 |
+| pairs | 383 | 60 |
+| monomial products | 212 | 63 |
+| call | 4610 | 358 |
+
+The reduction falls ÷24 and is now 46 % of the call. The products (1.9 M) and the pair update are each about a sixth. In the boolean engine 7,202 of 8,332 S-rows reduce to zero, most of them field-pair rows; the full-ring F4 had 4,592 of 5,722.
+
+**Three hot spots behind the matrix**, found with `sample` after the first cut (2.06 → 0.18 s):
+- The duplicate-half check scanned every S-row for each pair half, quadratic in the round. That pattern is taken from `f4_round`, which still has it. It is now a hash set.
+- The Gebauer–Möller candidates were sorted with `qsort`. They are now a counting sort on the degree, plus a hash of the coprime candidates' lcms for the product criterion; the survivors and their order are those of gb_f4.c.
+- `__builtin_popcountll` was a libgcc call, because the build is baseline x86-64. A SWAR count is used unless `__POPCNT__` is defined.
+
+**The general rows mod 2 got faster too** (layer 1 only; 22 grevlex families, one alternated measurement each, every basis identical): cyclic-8 ×1.7–1.9, cyclic-7 ×1.8, eco-12 `"F4"` 5.12 → 2.04 s, eco-12 `Automatic` 9.29 → 6.36 s, eco-9/10/11 `"F4"` ×1.6–1.8. The katsura/noon/reimer rows mod 2 take 0.1–0.6 ms. Re-measured as 400-call loops, best of five, alternated twice, they lie within ±6 % in both directions (noon5 `"F4"` 164/179 µs then 180/169 µs).
+
+**Correctness.**
+- **Benchmark 272.** mq12–mq20 in grevlex and Lex, with `Automatic` and `"F4"`: 20 rows, the `InputForm` hash identical to the merge base's. `"F5"` times out at 20 s on every mq row in both binaries; that path is unchanged.
+- **The 22 grevlex families at p = 2**, `Automatic` and `"F4"`: 44 rows identical.
+- **Other primes** (3, 7, 65521, 2147483629: cyclic-6, katsura-7, eco-9, noon-6, reimer-5, `Automatic` and `"F4"`, 40 rows) and **over Q** (8 families in grevlex and Lex, certified and unproven, 32 rows): identical.
+- **Differential fuzz** (`fuzz_gf2.m`, against `"Buchberger"` in the same binary). Seeds 1–6, 500 systems each, 5,876 comparisons:
+  - kinds: general sparse systems; boolean systems with every field equation in five spellings and powers in the other inputs; boolean systems with field equations missing; 20–64-variable boolean systems.
+  - 0 wrong bases.
+  - 4 comparisons are `$Aborted`: F4 timed out at 20 s on two Lex systems. Both time out at 120 s in the base binary as well.
+  - Seed 1 per-case hashes against the base: the only differences are a case the base timed out on (it finished in the new binary and matches Buchberger) and a case skipped because Buchberger timed out.
+- **Tests.** `groebner_gf2_tests` (new) checks:
+  - the kernel against a byte-matrix elimination on 360 random matrices (widths 1–700 across word boundaries, every table size, normal-form mode, duplicate columns, dependent rows) and the size cap;
+  - off / matrix / on giving identical bases, with the path asserted through run counters, in every order and with `"F4"`;
+  - the soundness gate (a missing or misshaped field equation, an unused variable, 64 against 65 variables);
+  - Buchberger agreement;
+  - 1 and 4 threads;
+  - TimeConstrained aborts inside both layers holding nothing.
+  `groebner_methods_tests`, `groebner_tests`, `groebner_unproven_tests` and `eliminate_tests` pass. `leaks --atExit` is clean at 1 and 4 threads on mq16 (boolean, Lex), a missing-field-equation `"F4"` run, both aborts, and the unit ideal.
+
+**Trade-offs and what is left.**
+- **Field pairs.** The boolean engine keeps every field pair, and most of them reduce to zero. A pair whose element has a linear leading term x_v (with x_v free of the tail) provably reduces to zero, and PolyBoRi-style criteria could cut more. That is the next lever on mq.
+- **Phase 2's pivot search** tests a bit per remaining row per column, O(rows × columns) per matrix. That is negligible on every 272 row, but would show on a very wide, nearly empty D block.
+- **Memory.** Layer 1 is dense: its memory is rows × columns / 8 bytes per matrix. It is capped and falls back to the word kernels.
+- **Threads.** The bit-matrix phases are serial, whereas F4's word kernel runs phase 1 on worker threads. At p = 2 the bit kernel at one thread already beats the threaded word kernel's work by an order of magnitude, so this was not pursued.
