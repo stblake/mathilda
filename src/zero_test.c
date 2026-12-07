@@ -3265,6 +3265,23 @@ static bool expr_shares_symbol(const Expr* e, const SymPtrSet* set) {
     return false;
 }
 
+/* A TimeConstrained deadline (or an interrupt) has passed: the sampler stops
+ * between trials and answers UNKNOWN, which the aborting evaluator discards.
+ * The caller's evaluate() calls already return Abort[] by then, but the
+ * sampler discards those and pays each trial's C work (exactifying the point,
+ * numericalizing the residue) regardless -- up to ~2000 screen points of it.
+ * Running on past the deadline for TimeConstrained's 50 ms grace makes the
+ * backstop longjmp out from under every frame in between, whose cleanup never
+ * runs: each Module local of an enclosing .m method (the ParallelMixed probes
+ * of FunctionExpand's hrep search) then stayed interned for the session, a
+ * different number per run since where the CPU budget lands varies.  So poll,
+ * record the timeout without jumping (tc_note_deadline) and return. */
+static bool zt_out_of_time(void) {
+    if (!tc_deadline_passed()) return false;
+    tc_note_deadline();
+    return true;
+}
+
 /* Run one Stage-3 trial through the overflow-shell ladder. If the drawn point
  * numericalizes OUT OF RANGE (a symbol-dependent exponent drove E/Gamma/… past
  * the IEEE/MPFR range to +/-Inf, or two independently-overflowing subterms gave a
@@ -3452,6 +3469,7 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
     if (cplx_bits >= 0) g_zt_sign_bits = cplx_bits;
     for (int trial = 0; trial < screen_n; ++trial) {
         bool overflow = false, skip = false;
+        if (zt_out_of_time()) { verdict = ZERO_TEST_UNKNOWN; goto done; }
         g_zt_sign_pattern = trial;      /* orthant stratification (see zt_negative_draw) */
         if (cplx_bits >= 0) {
             g_zt_cplx_real = ((trial >> cplx_bits) & 1) == 0;
@@ -3486,6 +3504,7 @@ static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx
      * (mirrors the MPFR-unavailable fallback in decide_numeric). */
     for (int trial = 0; trial < ZT_CONFIRM_SAMPLES; ++trial) {
         bool overflow = false, skip = false;
+        if (zt_out_of_time()) { verdict = ZERO_TEST_UNKNOWN; goto done; }
         ZeroTestResult r = sz_trial_shelled(e, syms.items, specs, syms.count, false,
                                             &overflow, conform_facts, nconform, &skip);
         if (skip) continue;                               /* off-region unreachable: skip */
