@@ -84,6 +84,15 @@ C stack. Raise `$RecursionLimit` to match deeper structures.
 
 ## Cases
 
+- **Option lists** (v0.7031, issue #146): a trailing option argument — a rule,
+  or a possibly empty, possibly nested list of rules, `OptionQ`'s test — is an
+  option, never the level spec or the count: `Cases[{p}, p, {}]`,
+  `Cases[{p}, p, Infinity, {}]` and `Cases[{p}, p, {{}}]` are `{p}`, and
+  `Cases[f[p], _Symbol, Infinity, {Heads -> True}]` reads the list. The same
+  holds for `Count`, `DeleteCases`, `Position`, `FreeQ`, `MemberQ`, `Level`
+  (`Level[e, {1}, {}]` is not `{}[...]`), `FirstCase`, `Replace` and the `Map`
+  family. Past the last positional slot of any head that takes options, the
+  argument checker accepts such a list too (`Count[{p}, p, Infinity, {}]`).
 - The count `n` (fourth argument) is a non-negative integer or `Infinity`; anything else is `Cases::innf` and the call stays unevaluated (audit Cases#2).
 - `FirstCase[expr, patt, default, levelspec]` searches the levels of `levelspec` (it delegates to `Cases[expr, patt, levelspec, 1]`, so the walk stops at the first case; audit FirstCase#2).
 Gives a list of elements that match a pattern.
@@ -250,6 +259,13 @@ Gives the number of elements or subexpressions that match a pattern.
   `tests/match_exhaustive_observe.m`.
 
 ## OptionsPattern
+- **Against one expression** (v0.7031, issue #146), `OptionsPattern[]` matches
+  an option argument by `OptionQ`'s test — a rule, or a list of rules nested to
+  any depth, the empty list included — so `MatchQ[{}, OptionsPattern[{}]]`,
+  `MatchQ[{a -> 1}, OptionsPattern[]]` and `{} /. OptionsPattern[] -> z` match,
+  a name binds the whole expression (`{a -> 1} /. o:OptionsPattern[] :> {o}` is
+  `{{a -> 1}}`), and `OptionsPattern[] /; c` works unnamed. It used to be
+  compared structurally and never matched.
 - `OptionsPattern[]` matches the trailing option arguments of a call — each a
   `name -> value` (or `name :> value`) rule, or a `List` of such rules, which is
   flattened. As the least-specific, variable-arity slot it greedily consumes the

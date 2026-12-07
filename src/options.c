@@ -224,3 +224,51 @@ bool options_parse_bools(Expr* res, const char* head, size_t max_pos,
     }
     return true;
 }
+
+/* ---- option arguments (see options.h) ---------------------------------- */
+
+static bool opt_is_rule(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 2) return false;
+    const Expr* h = e->data.function.head;
+    if (!h || h->type != EXPR_SYMBOL) return false;
+    if (h->data.symbol.name != SYM_Rule && h->data.symbol.name != SYM_RuleDelayed) return false;
+    const Expr* lhs = e->data.function.args[0];
+    return lhs && (lhs->type == EXPR_SYMBOL || lhs->type == EXPR_STRING);
+}
+
+static bool opt_is_list(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+bool options_is_option_arg(const Expr* e) {
+    if (opt_is_rule(e)) return true;
+    if (!opt_is_list(e)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!options_is_option_arg(e->data.function.args[i])) return false;
+    return true;
+}
+
+/* First setting of `name` in one option argument `e`, depth first. */
+static const Expr* opt_find_in(const Expr* e, const char* name) {
+    if (opt_is_rule(e)) {
+        const Expr* k = e->data.function.args[0];
+        bool hit = (k->type == EXPR_SYMBOL && k->data.symbol.name == name)
+                || (k->type == EXPR_STRING && strcmp(k->data.string, name) == 0);
+        return hit ? e->data.function.args[1] : NULL;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* v = opt_find_in(e->data.function.args[i], name);
+        if (v) return v;
+    }
+    return NULL;
+}
+
+const Expr* options_find(Expr* const* args, size_t n, const char* name) {
+    for (size_t i = 0; i < n; i++) {
+        if (!options_is_option_arg(args[i])) continue;
+        const Expr* v = opt_find_in(args[i], name);
+        if (v) return v;
+    }
+    return NULL;
+}

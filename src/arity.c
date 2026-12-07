@@ -6,6 +6,7 @@
 #include "message.h"
 #include "print.h"      /* expr_to_string */
 #include "sym_names.h"
+#include "options.h"     /* options_is_option_arg: OptionQ's test */
 
 #include <stdlib.h>
 #include <string.h>
@@ -188,9 +189,15 @@ bool arity_check_slow(const SymbolDef* d, Expr* call) {
     }
 
     /* Trailing options.  One in the first `min` slots is positional unless
-     * every name in it is a known option of the head. */
+     * every name in it is a known option of the head.  Past the last
+     * positional slot nothing can be positional, so there an argument is an
+     * option by OptionQ's test, the empty list included: Count[{p}, p,
+     * Infinity, {}] is Count[{p}, p, Infinity] (issue #146).  Before that
+     * slot an empty list stays positional (Replace[x, {}], PolynomialReduce[
+     * p, {q}, {}] keep their {}). */
     size_t p = n;
-    while (p > 0 && arity_is_option_arg(args[p - 1]) &&
+    while (p > 0 && (arity_is_option_arg(args[p - 1]) ||
+                     (p - 1 >= max && options_is_option_arg(args[p - 1]))) &&
            (p - 1 >= min || all_known(defs, args[p - 1])))
         p--;
     if (p < min) {
@@ -200,7 +207,7 @@ bool arity_check_slow(const SymbolDef* d, Expr* call) {
     if (p > max) {
         /* the first non-option argument beyond the last positional slot */
         size_t bad = max;
-        while (bad < n && arity_is_option_arg(args[bad])) bad++;
+        while (bad < n && options_is_option_arg(args[bad])) bad++;   /* bad >= max */
         if (bad >= n) bad = max;
         char* bs = expr_to_string(args[bad]);
         char* cs = expr_to_string((Expr*)call);

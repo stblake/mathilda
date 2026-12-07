@@ -1,6 +1,7 @@
 #include "linkedlist_seq.h"   /* LLSeq: Tuples / Permutations over LinkedLists */
 #include "ds_ops.h"
 #include "print.h"
+#include "options.h"   /* options_is_option_arg, options_find */
 
 #include "funcprog.h"
 #include "memacct.h"   /* MemoryConstrained: trips deferred by AbortProtect */
@@ -190,16 +191,11 @@ static bool parse_level_spec_strict(Expr* ls, LevelSpec* spec) {
  * any other value, -1 when absent.  The FIRST setting wins, as for every
  * option (audit MapAll#5). */
 static int heads_option_in(Expr* const* opts, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        Expr* opt = opts[i];
-        if (!is_rule2(opt)) continue;
-        if (opt->data.function.args[0]->type == EXPR_SYMBOL &&
-            opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-            Expr* v = opt->data.function.args[1];
-            return (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True) ? 1 : 0;
-        }
-    }
-    return -1;
+    /* rules or (nested, possibly empty) lists of them -- Map[f, e, {}] and
+     * Map[f, e, {1}, {Heads -> True}] (issue #146) */
+    const Expr* v = options_find(opts, n, SYM_Heads);
+    if (!v) return -1;
+    return (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True) ? 1 : 0;
 }
 
 static void parse_options(Expr* res, size_t start_idx, LevelSpec* spec) {
@@ -371,7 +367,7 @@ Expr* builtin_apply(Expr* res) {
     Expr* expr = res->data.function.args[1];
 
     Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
-    if (is_rule2(ls)) ls = NULL;            /* option in the level-spec slot */
+    if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;            /* option in the level-spec slot */
 
     /* Apply[f, assoc] uses the association's values as f's arguments:
      * f @@ <|k1 -> v1, ...|> is f[v1, ...] (matching Wolfram, and consistent
@@ -577,7 +573,7 @@ Expr* ll_map(Expr* res) {
     Expr* f = res->data.function.args[0];
     const LinkedList* src = res->data.function.args[1]->data.llist;
     Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
-    if (is_rule2(ls)) ls = NULL;
+    if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;
     LevelSpec spec;
     if (!parse_level_spec_strict(ls, &spec)) {
         mth_level_spec_message(SYM_Map, ls);
@@ -649,7 +645,7 @@ Expr* builtin_map(Expr* res) {
     }
 
     Expr* ls = (res->data.function.arg_count >= 3) ? res->data.function.args[2] : NULL;
-    if (is_rule2(ls)) ls = NULL;            /* option in the level-spec slot */
+    if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;            /* option in the level-spec slot */
 
     LevelSpec spec;
     if (!parse_level_spec_strict(ls, &spec)) {
@@ -926,7 +922,7 @@ Expr* builtin_mapindexed(Expr* res) {
     Expr* expr = res->data.function.args[1];
 
     Expr* ls = (argc >= 3) ? res->data.function.args[2] : NULL;
-    if (is_rule2(ls)) ls = NULL;            /* option in the level-spec slot */
+    if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;            /* option in the level-spec slot */
     size_t opt_start = ls ? 3 : 2;
 
     if (!mi_check_options(res, opt_start)) return NULL;
@@ -1899,7 +1895,7 @@ Expr* builtin_scan(Expr* res) {
     Expr* expr = res->data.function.args[1];
 
     Expr* ls = (argc >= 3) ? res->data.function.args[2] : NULL;
-    if (is_rule2(ls)) ls = NULL;                               /* option in slot 2 */
+    if (is_rule2(ls) || options_is_option_arg(ls)) ls = NULL;                               /* option in slot 2 */
 
     LevelSpec spec;
     if (!parse_level_spec_strict(ls, &spec)) {                 /* audit Scan#5 */
@@ -2386,8 +2382,10 @@ Expr* builtin_freeq(Expr* res) {
     Expr* form = res->data.function.args[1];
 
     LevelSpec spec = {0, 1000000, true}; // Default: {0, Infinity}, Heads -> True
-    /* A Rule in the third slot is an option (Heads -> False), not a level spec. */
-    if (res->data.function.arg_count >= 3 && !is_rule2(res->data.function.args[2])) {
+    /* An option argument in the third slot -- a rule, or a possibly empty list
+     * of rules (FreeQ[e, p, {}], issue #146) -- is not a level spec. */
+    if (res->data.function.arg_count >= 3 && !is_rule2(res->data.function.args[2])
+        && !options_is_option_arg(res->data.function.args[2])) {
         Expr* ls = res->data.function.args[2];
         /* The strict parser takes Infinity in either slot of {n1, n2}; the
          * lenient one read {0, Infinity} as its {1, 1} default. */
@@ -2400,19 +2398,12 @@ Expr* builtin_freeq(Expr* res) {
 
     parse_options(res, res->data.function.arg_count >= 3 ? 3 : 2, &spec);
     
-    // Check options anywhere for FreeQ
-    for (size_t i = 2; i < res->data.function.arg_count; i++) {
-        Expr* opt = res->data.function.args[i];
-        if (opt->type == EXPR_FUNCTION && opt->data.function.head->data.symbol.name == SYM_Rule) {
-            if (opt->data.function.arg_count == 2 && 
-                opt->data.function.args[0]->type == EXPR_SYMBOL &&
-                opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-                if (opt->data.function.args[1]->type == EXPR_SYMBOL &&
-                    opt->data.function.args[1]->data.symbol.name == SYM_False) {
-                    spec.heads = false;
-                }
-            }
-        }
+    /* Heads -> False among the option arguments, lists of rules included. */
+    {
+        const Expr* hv = options_find(res->data.function.args + 2,
+                                      res->data.function.arg_count - 2, SYM_Heads);
+        if (hv && hv->type == EXPR_SYMBOL && hv->data.symbol.name == SYM_False)
+            spec.heads = false;
     }
 
     if (spec.min == 0 && spec.max == 1000000) {

@@ -12,6 +12,7 @@
 #include "funcprog.h"  /* mth_level_spec_parse */
 #include "message.h"   /* mth_message: Cases::innf */
 #include "print.h"     /* expr_to_string */
+#include "options.h"   /* options_is_option_arg, options_find */
 #include <stdlib.h>
 #include <string.h>
 
@@ -128,6 +129,26 @@ static bool in_level_spec(Expr* e, int64_t level, int64_t min_l, int64_t max_l,
     return true;
 }
 
+/* Heads -> True / False among the option arguments from args[2] on (a rule,
+ * or a possibly empty, possibly nested list of rules: Cases[e, p, {}] and
+ * Cases[e, p, Infinity, {Heads -> True}] are options, issue #146); *heads is
+ * left alone when the option is absent or has another value. */
+static void pat_heads_option(Expr* res, bool* heads) {
+    size_t argc = res->data.function.arg_count;
+    if (argc <= 2) return;
+    const Expr* v = options_find(res->data.function.args + 2, argc - 2, SYM_Heads);
+    if (v && v->type == EXPR_SYMBOL) {
+        if (v->data.symbol.name == SYM_True) *heads = true;
+        else if (v->data.symbol.name == SYM_False) *heads = false;
+    }
+}
+
+/* Is args[i] (i >= 2) an option argument rather than a positional slot? */
+static bool pat_is_opt(Expr* res, size_t i) {
+    Expr* a = res->data.function.args[i];
+    return is_rule2(a) || options_is_option_arg(a);
+}
+
 /* The level spec (3rd argument, default {1}) and Heads option shared by
  * Cases, DeleteCases, Position, Count and MemberQ.  A bare negative integer
  * -n means levels 1 through -n, as for every other head: these used to read
@@ -142,22 +163,13 @@ static void pat_level_args(Expr* res, int64_t* min_out, int64_t* max_out, bool* 
 
     /* The shared level-spec parser (funcprog.h); an option in the third slot
      * is not a level spec.  *ok is false (Head::level said) for a bad spec. */
-    if (argc >= 3 && !is_rule2(res->data.function.args[2]) &&
+    if (argc >= 3 && !pat_is_opt(res, 2) &&
         !mth_level_spec_parse(res->data.function.args[2], &min_l, &max_l)) {
         mth_level_spec_message(res->data.function.head->data.symbol.name,
                                res->data.function.args[2]);
         *ok_out = false;
     }
-
-    for (size_t i = 2; i < argc; i++) {
-        Expr* opt = res->data.function.args[i];
-        if (opt->type == EXPR_FUNCTION && (opt->data.function.head->data.symbol.name == SYM_Rule || opt->data.function.head->data.symbol.name == SYM_RuleDelayed) && opt->data.function.arg_count == 2) {
-            if (opt->data.function.args[0]->type == EXPR_SYMBOL && opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-                if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_True) heads = true;
-                else if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_False) heads = false;
-            }
-        }
-    }
+    pat_heads_option(res, &heads);
     *min_out = min_l; *max_out = max_l; *heads_out = heads;
 }
 
@@ -264,6 +276,18 @@ static void do_cases_at_level(Expr* e, int64_t current_level, int64_t min_l, int
  * matching patt (or the first matching value, for an association), else the
  * default or Missing["NotFound"]. Reuses Cases (which already handles the
  * pattern and association-value threading) and takes the first match. */
+/* Is every rule in the option argument `a` (a rule or nested lists of them)
+ * a Heads setting? */
+static bool fc_heads_only(const Expr* a) {
+    if (is_rule2(a)) {
+        const Expr* k = a->data.function.args[0];
+        return k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_Heads;
+    }
+    for (size_t j = 0; j < a->data.function.arg_count; j++)
+        if (!fc_heads_only(a->data.function.args[j])) return false;
+    return true;
+}
+
 Expr* builtin_first_case(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     /* A visible NDArray is an atom to the matcher; materialise it first.
@@ -282,6 +306,11 @@ Expr* builtin_first_case(Expr* res) {
         if (i >= 3 && is_rule2(a)) {
             Expr* k = a->data.function.args[0];
             if (k->type != EXPR_SYMBOL || k->data.symbol.name != SYM_Heads) return NULL;
+            heads_opt = a;
+        } else if (i >= 3 && options_is_option_arg(a)) {
+            /* a list of options, {} included (issue #146), forwarded to
+             * Cases -- FirstCase's only option is Heads */
+            if (!fc_heads_only(a)) return NULL;
             heads_opt = a;
         } else if (i == 3) {
             lspec = a;
@@ -487,7 +516,7 @@ Expr* builtin_cases(Expr* res) {
      * count); anything else is Cases::innf and the call stays unevaluated
      * (audit Cases#2: Cases[{1, 2}, _, 1, -1] returned every case). */
     int64_t max_results = -1;
-    if (argc >= 4 && !is_rule2(res->data.function.args[3])) {
+    if (argc >= 4 && !pat_is_opt(res, 3)) {
         Expr* n_expr = res->data.function.args[3];
         if (n_expr->type == EXPR_INTEGER && n_expr->data.integer >= 0) {
             max_results = n_expr->data.integer;
@@ -714,21 +743,13 @@ Expr* builtin_delete_cases(Expr* res) {
     bool heads = false;
 
     /* The shared level-spec parser (funcprog.h). */
-    if (argc >= 3 && !is_rule2(res->data.function.args[2]) &&
+    if (argc >= 3 && !pat_is_opt(res, 2) &&
         !mth_level_spec_parse(res->data.function.args[2], &min_l, &max_l)) {
         mth_level_spec_message(SYM_DeleteCases, res->data.function.args[2]);
         return NULL;
     }
 
-    for (size_t i = 2; i < argc; i++) {
-        Expr* opt = res->data.function.args[i];
-        if (opt->type == EXPR_FUNCTION && opt->data.function.head->type == EXPR_SYMBOL && (opt->data.function.head->data.symbol.name == SYM_Rule || opt->data.function.head->data.symbol.name == SYM_RuleDelayed) && opt->data.function.arg_count == 2) {
-            if (opt->data.function.args[0]->type == EXPR_SYMBOL && opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-                if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_True) heads = true;
-                else if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_False) heads = false;
-            }
-        }
-    }
+    pat_heads_option(res, &heads);
 
     int64_t count_remaining = -1;
     if (argc >= 4) {
@@ -853,21 +874,13 @@ Expr* builtin_position(Expr* res) {
     bool heads = true;
 
     /* The shared level-spec parser (funcprog.h). */
-    if (argc >= 3 && !is_rule2(res->data.function.args[2]) &&
+    if (argc >= 3 && !pat_is_opt(res, 2) &&
         !mth_level_spec_parse(res->data.function.args[2], &min_l, &max_l)) {
         mth_level_spec_message(SYM_Position, res->data.function.args[2]);
         return NULL;
     }
 
-    for (size_t i = 2; i < argc; i++) {
-        Expr* opt = res->data.function.args[i];
-        if (opt->type == EXPR_FUNCTION && (opt->data.function.head->data.symbol.name == SYM_Rule || opt->data.function.head->data.symbol.name == SYM_RuleDelayed) && opt->data.function.arg_count == 2) {
-            if (opt->data.function.args[0]->type == EXPR_SYMBOL && opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-                if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_True) heads = true;
-                else if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_False) heads = false;
-            }
-        }
-    }
+    pat_heads_option(res, &heads);
 
     int64_t max_results = -1;
     if (argc >= 4) {
@@ -878,7 +891,7 @@ Expr* builtin_position(Expr* res) {
         if (n_expr->type == EXPR_INTEGER && n_expr->data.integer >= 0) {
             max_results = n_expr->data.integer;
         } else if (!(n_expr->type == EXPR_SYMBOL && n_expr->data.symbol.name == SYM_Infinity)
-                   && !is_rule2(n_expr)) {
+                   && !pat_is_opt(res, 3)) {
             char* rs = expr_to_string(res);
             mth_message(SYM_Position, "innf",
                         "Non-negative integer or Infinity expected at position 4 in %s.",

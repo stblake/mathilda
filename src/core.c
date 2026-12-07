@@ -168,6 +168,7 @@
 #include "trig_canon.h"     /* trig_canon_suppress_counter */
 #include "flint_num_bridge.h"   /* flint_cert_binding_clear (timeout unwind) */
 #include "print.h"
+#include "options.h"   /* options_is_option_arg, options_find */
 #include "print_fortran.h"
 #include "print_lean.h"
 #include <stdio.h>
@@ -5952,21 +5953,24 @@ Expr* builtin_level(Expr* res) {
     /* Level[expr, levelspec, f, opts]: a third argument that is not an option
      * rule is the head applied to the parts (Level[a + b, {1}, g] is
      * g[a, b]); it was skipped as an unrecognised option, giving a List. */
+    /* An option argument -- a rule, or a possibly empty list of rules, so
+     * Level[e, {1}, {}] is Level[e, {1}] (issue #146) -- is never f. */
     bool heads = false;
     Expr* f = NULL;
-    for (size_t i = 2; i < res->data.function.arg_count; i++) {
+    size_t argc_l = res->data.function.arg_count;
+    for (size_t i = 2; i < argc_l; i++) {
         Expr* opt = res->data.function.args[i];
-        bool is_opt = opt->type == EXPR_FUNCTION && opt->data.function.arg_count == 2 &&
-                      (head_is(opt, SYM_Rule) || head_is(opt, SYM_RuleDelayed));
+        bool is_opt = (opt->type == EXPR_FUNCTION && opt->data.function.arg_count == 2 &&
+                       (head_is(opt, SYM_Rule) || head_is(opt, SYM_RuleDelayed)))
+                      || options_is_option_arg(opt);
         if (!is_opt) {
             if (i != 2) return NULL;                 /* only slot 3 holds f */
             f = opt;
-            continue;
         }
-        Expr* k = opt->data.function.args[0];
-        Expr* v = opt->data.function.args[1];
-        if (k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_Heads)
-            heads = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
+    }
+    if (argc_l > 2) {
+        const Expr* hv = options_find(res->data.function.args + 2, argc_l - 2, SYM_Heads);
+        if (hv) heads = hv->type == EXPR_SYMBOL && hv->data.symbol.name == SYM_True;
     }
 
     size_t count = 0, cap = 16;

@@ -896,6 +896,9 @@ them, and `False` otherwise.
   string: `a -> 1`, `"a" :> 1`. A rule with any other name (`1 -> 2`,
   `f[x] -> 2`) is not one.
 - Lists may nest and may be empty: `{}`, `{{a -> 1}, {b -> 2}}`.
+- The same test (`options_is_option_arg`, `src/options.c`) decides what an
+  `OptionsPattern[]` matches and which trailing arguments of `Cases`, `Level`,
+  `Count`, ... are options (v0.7031, issue #146).
 - An `Association` is `False`.
 - `Protected`. A wrong argument count emits `OptionQ::argx`.
 

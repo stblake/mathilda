@@ -164,4 +164,21 @@ bool options_parse_bools(Expr* res, const char* head, size_t max_pos,
                          const char* const* names, bool* vals, size_t n_names,
                          size_t* npos);
 
+/* ---- option arguments ------------------------------------------------------
+ *
+ * OptionQ's test, shared: a Rule/RuleDelayed whose left side is a symbol or a
+ * string, or a List of option arguments nested to any depth -- the EMPTY list
+ * included ({} and {{}} are option arguments that set nothing).  Builtins that
+ * take a positional slot OR trailing options (Cases[e, p, levelspec, n, opts],
+ * Level[e, spec, f, opts], ...) use it to tell the two apart, so
+ * Cases[{p}, p, {}] is Cases[{p}, p] (issue #146). */
+bool options_is_option_arg(const Expr* e);
+
+/* The value of option `name` (an interned symbol name, e.g. SYM_Heads) in the
+ * option arguments args[0..n) -- each a rule or a (nested) list of rules;
+ * arguments that are not option arguments are skipped.  The FIRST setting
+ * wins, as in the reference.  Borrowed pointer into the arguments; NULL when
+ * the option is not given. */
+const Expr* options_find(Expr* const* args, size_t n, const char* name);
+
 #endif /* MATHILDA_OPTIONS_H */

@@ -1314,15 +1314,6 @@ void options_register_defaults(void) {
 
 /* ---------- OptionQ ---------- */
 
-/* An option rule, or a List (nested to any depth, possibly empty) of them. */
-static bool is_option_item(const Expr* e) {
-    if (is_option_rule(e)) return true;
-    if (!is_list(e)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!is_option_item(e->data.function.args[i])) return false;
-    return true;
-}
-
 /* OptionQ[e] -- True when e is a Rule/RuleDelayed with a symbol or string
  * name, or a possibly nested list of such rules ({} included); else False.
  * Used as the test in opts___?OptionQ. */
@@ -1330,7 +1321,7 @@ Expr* builtin_optionq(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc != 1) return builtin_arg_error("OptionQ", argc, 1, 1);
-    return expr_new_symbol(is_option_item(res->data.function.args[0]) ? SYM_True : SYM_False);
+    return expr_new_symbol(options_is_option_arg(res->data.function.args[0]) ? SYM_True : SYM_False);
 }
 
 /* ---------- FilterRules ---------- */

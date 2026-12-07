@@ -1,6 +1,7 @@
 #include "ds_ops.h"
 #include "replace.h"
 #include "funcprog.h"       /* mth_level_spec_parse */
+#include "options.h"        /* options_is_option_arg, options_find */
 #include "symtab.h"
 #include "eval.h"
 #include "match.h"
@@ -975,22 +976,24 @@ Expr* builtin_replace(Expr* res) {
     bool heads = false;
     
     /* The shared level-spec parser (funcprog.h). */
+    /* an option argument there -- a rule or a possibly empty list of rules,
+     * Replace[e, r, {}] (issue #146) -- is not a level spec */
     if (res->data.function.arg_count >= 3 && !is_rule2(res->data.function.args[2]) &&
+        !options_is_option_arg(res->data.function.args[2]) &&
         !mth_level_spec_parse(res->data.function.args[2], &min_l, &max_l)) {
         mth_level_spec_message("Replace", res->data.function.args[2]);
         return NULL;
     }
     
-    for (size_t i = 2; i < res->data.function.arg_count; i++) {
-        Expr* opt = res->data.function.args[i];
-        if (opt->type == EXPR_FUNCTION && opt->data.function.head->data.symbol.name == SYM_Rule && opt->data.function.arg_count == 2) {
-            if (opt->data.function.args[0]->type == EXPR_SYMBOL && opt->data.function.args[0]->data.symbol.name == SYM_Heads) {
-                if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_True) heads = true;
-                else if (opt->data.function.args[1]->type == EXPR_SYMBOL && opt->data.function.args[1]->data.symbol.name == SYM_False) heads = false;
-            }
+    if (res->data.function.arg_count > 2) {
+        const Expr* hv = options_find(res->data.function.args + 2,
+                                      res->data.function.arg_count - 2, SYM_Heads);
+        if (hv && hv->type == EXPR_SYMBOL) {
+            if (hv->data.symbol.name == SYM_True) heads = true;
+            else if (hv->data.symbol.name == SYM_False) heads = false;
         }
     }
-    
+
     Expr* rset = dispatch_unwrap(rules_expr, NULL);
     if (!reps_check("Replace", rset)) return NULL;
     return apply_replace_nested(expr, rset, min_l, max_l, heads);

@@ -1135,6 +1135,23 @@ static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, Parent
         return match_internal(expr, pattern->data.function.args[0], env, parent);
     }
 
+    /* OptionsPattern[...] against ONE expression (MatchQ[{}, OptionsPattern[]],
+     * Cases[{.., {a -> 1}, ..}, OptionsPattern[]], o:OptionsPattern[] /. ...):
+     * a one-argument sequence, so the argument-run branch decides -- a rule or
+     * a list of rules nested to any depth, the empty list included -- and binds
+     * the options for OptionValue exactly as in f[x_, OptionsPattern[]].  It
+     * used to fall through to structural comparison and never match (issue
+     * #146: MatchQ[{}, OptionsPattern[{}]] was False). */
+    if (pattern->type == EXPR_FUNCTION && pattern->data.function.head->type == EXPR_SYMBOL &&
+        pattern->data.function.head->data.symbol.name == SYM_OptionsPattern) {
+        size_t saved_env_count = env->count;
+        Expr* args[1] = { expr };
+        Expr* pats[1] = { pattern };
+        if (match_args_internal(args, 1, pats, 1, env, NULL, NULL, 1, parent)) return true;
+        env_rollback(env, saved_env_count);
+        return false;
+    }
+
     /* Verbatim[p] matches expr iff expr is structurally identical to p, with p
      * taken LITERALLY -- its pattern constructs (Blank, Pattern, ...) are not
      * interpreted.  So Verbatim[x_] matches only the literal Pattern[x,Blank[]],
@@ -1257,7 +1274,8 @@ static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, Parent
                 || ih == SYM_Alternatives || ih == SYM_Optional
                 || ih == SYM_Repeated || ih == SYM_RepeatedNull
                 || ih == SYM_Shortest || ih == SYM_Longest
-                || ih == SYM_Except || ih == SYM_KeyValuePattern) {
+                || ih == SYM_Except || ih == SYM_KeyValuePattern
+                || ih == SYM_OptionsPattern) {
                 inner_is_wrapper = true;
             }
         }
