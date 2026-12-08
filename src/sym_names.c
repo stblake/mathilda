@@ -39,6 +39,8 @@ const char* SYM_FLINT_PolynomialQuotientRemainder = NULL;
 const char* SYM_FLINT_PolynomialExtendedGCD = NULL;
 const char* SYM_FLINT_PolynomialStructureConstants = NULL;
 const char* SYM_FLINT_PolynomialReducedCoordinates = NULL;
+const char* SYM_FLINT_PolynomialCharacteristicPolynomial = NULL;
+const char* SYM_FLINT_PolynomialLinearSolve = NULL;
 const char* SYM_FLINT_PolynomialFieldGCD = NULL;
 const char* SYM_FLINT_FactorSquareFree = NULL;
 const char* SYM_FLINT_Det = NULL;
@@ -2527,6 +2529,8 @@ void sym_names_init(void) {
     SYM_FLINT_PolynomialExtendedGCD = intern_symbol("FLINT`PolynomialExtendedGCD");
     SYM_FLINT_PolynomialStructureConstants = intern_symbol("FLINT`PolynomialStructureConstants");
     SYM_FLINT_PolynomialReducedCoordinates = intern_symbol("FLINT`PolynomialReducedCoordinates");
+    SYM_FLINT_PolynomialCharacteristicPolynomial = intern_symbol("FLINT`PolynomialCharacteristicPolynomial");
+    SYM_FLINT_PolynomialLinearSolve = intern_symbol("FLINT`PolynomialLinearSolve");
     SYM_FLINT_PolynomialFieldGCD = intern_symbol("FLINT`PolynomialFieldGCD");
     SYM_FLINT_FactorSquareFree = intern_symbol("FLINT`FactorSquareFree");
     SYM_FLINT_Det              = intern_symbol("FLINT`Det");

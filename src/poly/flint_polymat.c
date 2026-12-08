@@ -1572,6 +1572,184 @@ static Expr* builtin_flint_polynomialreducedcoordinates(Expr* res) {
     return out;
 }
 
+/* Clear the denominators of a polynomial matrix over Q: Az = D M with D the
+ * lcm of the coefficient denominators. */
+static void pm_mat_clear_den_q(fmpz_poly_mat_t Az, fmpz_t D, const PmMat* M, PmField* F) {
+    fmpz_one(D);
+    for (slong i = 0; i < M->r * M->c; i++) {
+        const gr_poly_struct* e = M->e + i;
+        for (slong k = 0; k < e->length; k++)
+            fmpz_lcm(D, D, fmpq_denref((const fmpq*)PM_ENTRY(e->coeffs, k, F)));
+    }
+    fmpz_t c;
+    fmpz_init(c);
+    for (slong i = 0; i < M->r; i++)
+        for (slong j = 0; j < M->c; j++) {
+            const gr_poly_struct* e = PM_AT(M, i, j);
+            fmpz_poly_struct* z = fmpz_poly_mat_entry(Az, i, j);
+            fmpz_poly_zero(z);
+            for (slong k = 0; k < e->length; k++) {
+                const fmpq* q = (const fmpq*)PM_ENTRY(e->coeffs, k, F);
+                fmpz_divexact(c, D, fmpq_denref(q));
+                fmpz_mul(c, c, fmpq_numref(q));
+                fmpz_poly_set_coeff_fmpz(z, k, c);
+            }
+        }
+    fmpz_clear(c);
+}
+
+/* FLINT`PolynomialLinearSolve[A, B, x, opts] gives {X, d}: polynomial X and a
+ * nonzero polynomial d with A . X == d B, for A square and nonsingular over
+ * K[x], K = Q or GF(p), by FLINT's fraction-free solving (fmpz_poly_mat /
+ * nmod_poly_mat).  One right-hand side costs a fraction of the adjugate, which
+ * Trager's afDivide took (with a separate determinant) to divide two
+ * function-field elements: 2 s on an 8 x 8 multiplication matrix whose
+ * determinant has degree 216.  Unevaluated when singular or out of scope. */
+static Expr* builtin_flint_polynomiallinearsolve(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    Expr** a = res->data.function.args;
+    PmField F;
+    if (!pm_field_init(&F, a[2], a + 3, res->data.function.arg_count - 3, NULL)) return NULL;
+    Expr* out = NULL;
+    if (F.kind != PM_Q && F.kind != PM_GF) { pm_field_clear(&F); return NULL; }
+    PmMat A, B;
+    memset(&A, 0, sizeof A); memset(&B, 0, sizeof B);
+    int haveA = pm_mat_from_expr(&A, a[0], 0, &F);
+    int haveB = haveA && pm_mat_from_expr(&B, a[1], 0, &F);
+    if (haveB && A.r == A.c && B.r == A.r && A.r >= 1) {
+        slong n = A.r, m = B.c;
+        PmMat Xm;
+        pm_mat_init(&Xm, n, m, &F);
+        gr_poly_t d;
+        gr_poly_init(d, F.K);
+        int ok = 0, st = GR_SUCCESS;
+        if (F.kind == PM_Q) {
+            fmpz_poly_mat_t Az, Bz, Xz;
+            fmpz_poly_mat_init(Az, n, n); fmpz_poly_mat_init(Bz, n, m); fmpz_poly_mat_init(Xz, n, m);
+            fmpz_t DA, DB;
+            fmpz_init(DA); fmpz_init(DB);
+            fmpz_poly_t den;
+            fmpz_poly_init(den);
+            pm_mat_clear_den_q(Az, DA, &A, &F);
+            pm_mat_clear_den_q(Bz, DB, &B, &F);
+            /* Az Xz = den Bz  =>  A Xz = (den DB / DA) B */
+            if (fmpz_poly_mat_solve(Xz, den, Az, Bz) && !fmpz_poly_is_zero(den)) {
+                fmpq_t q;
+                fmpq_init(q);
+                for (slong i = 0; i < n; i++)
+                    for (slong j = 0; j < m; j++) {
+                        const fmpz_poly_struct* z = fmpz_poly_mat_entry(Xz, i, j);
+                        gr_poly_struct* e = PM_AT(&Xm, i, j);
+                        for (slong k = 0; k < z->length; k++)
+                            if (!fmpz_is_zero(z->coeffs + k)) {
+                                fmpq_set_fmpz(q, z->coeffs + k);
+                                st |= gr_poly_set_coeff_scalar(e, k, q, F.K);
+                            }
+                    }
+                for (slong k = 0; k < den->length; k++) {
+                    fmpz_mul(fmpq_numref(q), den->coeffs + k, DB);
+                    fmpz_set(fmpq_denref(q), DA);
+                    fmpq_canonicalise(q);
+                    if (!fmpq_is_zero(q)) st |= gr_poly_set_coeff_scalar(d, k, q, F.K);
+                }
+                fmpq_clear(q);
+                ok = st == GR_SUCCESS;
+            }
+            fmpz_poly_clear(den);
+            fmpz_clear(DA); fmpz_clear(DB);
+            fmpz_poly_mat_clear(Az); fmpz_poly_mat_clear(Bz); fmpz_poly_mat_clear(Xz);
+        } else {
+            nmod_poly_mat_t Az, Bz, Xz;
+            nmod_poly_mat_init(Az, n, n, F.p); nmod_poly_mat_init(Bz, n, m, F.p); nmod_poly_mat_init(Xz, n, m, F.p);
+            nmod_poly_t den;
+            nmod_poly_init(den, F.p);
+            for (slong i = 0; i < n; i++)
+                for (slong j = 0; j < n; j++) {
+                    const gr_poly_struct* e = PM_AT(&A, i, j);
+                    for (slong k = 0; k < e->length; k++)
+                        nmod_poly_set_coeff_ui(nmod_poly_mat_entry(Az, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, &F));
+                }
+            for (slong i = 0; i < n; i++)
+                for (slong j = 0; j < m; j++) {
+                    const gr_poly_struct* e = PM_AT(&B, i, j);
+                    for (slong k = 0; k < e->length; k++)
+                        nmod_poly_set_coeff_ui(nmod_poly_mat_entry(Bz, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, &F));
+                }
+            if (nmod_poly_mat_solve(Xz, den, Az, Bz) && !nmod_poly_is_zero(den)) {
+                for (slong i = 0; i < n; i++)
+                    for (slong j = 0; j < m; j++) {
+                        const nmod_poly_struct* z = nmod_poly_mat_entry(Xz, i, j);
+                        for (slong k = 0; k < z->length; k++)
+                            st |= gr_poly_set_coeff_ui(PM_AT(&Xm, i, j), k, z->coeffs[k], F.K);
+                    }
+                for (slong k = 0; k < den->length; k++)
+                    st |= gr_poly_set_coeff_ui(d, k, den->coeffs[k], F.K);
+                ok = st == GR_SUCCESS;
+            }
+            nmod_poly_clear(den);
+            nmod_poly_mat_clear(Az); nmod_poly_mat_clear(Bz); nmod_poly_mat_clear(Xz);
+        }
+        if (ok) {
+            Expr* xe = pm_mat_to_expr(&Xm, n, &F);
+            Expr* de = xe ? pm_to_expr(d, &F) : NULL;
+            if (xe && de) out = pm_list((Expr*[]){ xe, de }, 2);
+            else { if (xe) expr_free(xe); if (de) expr_free(de); }
+        }
+        gr_poly_clear(d, F.K);
+        pm_mat_clear(&Xm, &F);
+    }
+    if (haveB) pm_mat_clear(&B, &F);
+    if (haveA) pm_mat_clear(&A, &F);
+    pm_field_clear(&F);
+    return out;
+}
+
+/* FLINT`PolynomialCharacteristicPolynomial[M, x, opts]: the coefficient list
+ * {c_0, ..., c_n} of det(T Id - M) = Sum_k c_k T^k for the square matrix M
+ * over K[x] (c_n = 1), by Berkowitz's division-free algorithm over the ring
+ * K[x].  Trager's residue norm Norm(Z D' - G) is det(Z D' Id - Mult(G)) =
+ * chi(Z D'): the bivariate determinant cost 6 s of a 13 s general-curve
+ * integrand (8 x 8). */
+static Expr* builtin_flint_polynomialcharacteristicpolynomial(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    Expr** a = res->data.function.args;
+    PmField F;
+    if (!pm_field_init(&F, a[1], a + 2, res->data.function.arg_count - 2, NULL)) return NULL;
+    Expr* out = NULL;
+    PmMat M;
+    memset(&M, 0, sizeof M);
+    if (pm_mat_from_expr(&M, a[0], 0, &F)) {
+        if (M.r == M.c) {
+            slong n = M.r;
+            gr_ctx_t Rx; gr_ctx_init_gr_poly(Rx, F.K);
+            gr_mat_t A; gr_mat_init(A, n, n, Rx);
+            gr_poly_t cp; gr_poly_init(cp, Rx);
+            int st = GR_SUCCESS;
+            for (slong i = 0; i < n; i++)
+                for (slong j = 0; j < n; j++)
+                    st |= gr_poly_set((gr_poly_struct*)gr_mat_entry_ptr(A, i, j, Rx), PM_AT(&M, i, j), F.K);
+            st |= gr_mat_charpoly_berkowitz(cp, A, Rx);
+            if (st == GR_SUCCESS && cp->length == n + 1) {
+                Expr** cs = malloc((size_t)(n + 1) * sizeof(Expr*));
+                int ok = 1;
+                for (slong k = 0; k <= n; k++) {
+                    cs[k] = pm_to_expr((const gr_poly_struct*)gr_poly_coeff_srcptr(cp, k, Rx), &F);
+                    if (!cs[k]) { cs[k] = expr_new_integer(0); ok = 0; }
+                }
+                out = pm_list(cs, (size_t)(n + 1));
+                free(cs);
+                if (!ok) { expr_free(out); out = NULL; }
+            }
+            gr_poly_clear(cp, Rx);
+            gr_mat_clear(A, Rx);
+            gr_ctx_clear(Rx);
+        }
+        pm_mat_clear(&M, &F);
+    }
+    pm_field_clear(&F);
+    return out;
+}
+
 /* ------------------------------------------------------------------ */
 /*  gcd over K[x]: modular over Q(theta)                               */
 /* ------------------------------------------------------------------ */
@@ -1801,6 +1979,24 @@ void flint_polymat_init(void) {
         "deg + shift, independent over K), by division at infinity. K and the "
         "field opts as for FLINT`PolynomialHermiteForm. Returns unevaluated if "
         "R is not reduced or a row of V is not in its row module.");
+
+    symtab_add_builtin(SYM_FLINT_PolynomialCharacteristicPolynomial, builtin_flint_polynomialcharacteristicpolynomial);
+    symtab_get_def(SYM_FLINT_PolynomialCharacteristicPolynomial)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialCharacteristicPolynomial,
+        "FLINT`PolynomialCharacteristicPolynomial[m, x, opts] gives the "
+        "coefficient list {c_0, ..., c_n} of det(T IdentityMatrix[n] - m) = "
+        "Sum_k c_k T^k for the square polynomial matrix m over K[x], by "
+        "Berkowitz's division-free algorithm. K and the field opts as for "
+        "FLINT`PolynomialHermiteForm. Returns unevaluated if out of scope.");
+
+    symtab_add_builtin(SYM_FLINT_PolynomialLinearSolve, builtin_flint_polynomiallinearsolve);
+    symtab_get_def(SYM_FLINT_PolynomialLinearSolve)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialLinearSolve,
+        "FLINT`PolynomialLinearSolve[a, b, x, opts] gives {X, d} with "
+        "a . X == d b, X a polynomial matrix and d a nonzero polynomial, for "
+        "the square nonsingular polynomial matrix a over K[x], K = Q or GF(p) "
+        "(Modulus -> p), by fraction-free solving. Returns unevaluated if a is "
+        "singular or out of scope.");
 
     symtab_add_builtin(SYM_FLINT_PolynomialFieldGCD, builtin_flint_polynomialfieldgcd);
     symtab_get_def(SYM_FLINT_PolynomialFieldGCD)->attributes |= ATTR_PROTECTED;

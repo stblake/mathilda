@@ -2,7 +2,8 @@
  * (src/poly/flint_polymat.c): PolynomialHermiteForm (with "DeterminantMultiple",
  * "Denominator", "Products"), PolynomialDetAdjugate, PolynomialWeakPopovForm,
  * PolynomialQuotientRemainder and PolynomialExtendedGCD over Q, GF(p) and
- * Q(theta); the out-of-scope contract of PolynomialStructureConstants and
+ * Q(theta); PolynomialCharacteristicPolynomial and PolynomialLinearSolve
+ * against Det; the out-of-scope contract of PolynomialStructureConstants and
  * PolynomialReducedCoordinates (their agreement with the package is checked
  * in test_trager_general_curve.c).
  *
@@ -180,6 +181,25 @@ static void test_det_adjugate(void) {
     TR_TRUE("Module[{M = {{1 + x, 2 + 2 x}, {x, 2 x}}, r},"
             "  r = FLINT`PolynomialDetAdjugate[M, x, Modulus -> 7];"
             "  r[[1]] === 0 && r[[2]] === {{2 x, 5 + 5 x}, {6 x, 1 + x}}]");
+    /* characteristic polynomial over K[x] (Berkowitz) against Det */
+    TR_TRUE("SeedRandom[43];"
+            "AllTrue[{pmQ, fieldGF[101], pmNF2}, Function[F, AllTrue[Range[4], Function[k,"
+            "  Module[{n = 1 + k, M, cs},"
+            "    M = pmMat[F, n, n, 3];"
+            "    cs = FLINT`PolynomialCharacteristicPolynomial[M, x, Sequence @@ nativeOpts[F]];"
+            "    Length[cs] === n + 1 && Last[cs] === 1 &&"
+            "    kc[F, Sum[cs[[i + 1]] tT^i, {i, 0, n}] - Det[tT IdentityMatrix[n] - M]] === 0]]]]]");
+    /* fraction-free solve over Q and GF(p): A . X == d B, d != 0 */
+    TR_TRUE("SeedRandom[44];"
+            "AllTrue[{pmQ, fieldGF[3], fieldGF[101]}, Function[F, AllTrue[Range[4], Function[k,"
+            "  Module[{n = 1 + k, A, B, r},"
+            "    A = pmMat[F, n, n, 3] + IdentityMatrix[n] x^4; B = pmMat[F, n, 2, 3];"
+            "    r = FLINT`PolynomialLinearSolve[A, B, x, Sequence @@ nativeOpts[F]];"
+            "    ListQ[r] && kc[F, r[[2]]] =!= 0 &&"
+            "    Map[kc[F, #] &, A . r[[1]] - r[[2]] B, {2}] === ConstantArray[0, {n, 2}]]]]]]");
+    TR_TRUE("Head[FLINT`PolynomialLinearSolve[{{x, 1}, {x, 1}}, {{1}, {2}}, x]] === FLINT`PolynomialLinearSolve");
+    TR_TRUE("Head[FLINT`PolynomialLinearSolve[{{x, 1}, {1, x}}, {{1}, {2}}, x, Extension -> {t, t^2 - 2}]] ==="
+            " FLINT`PolynomialLinearSolve");
     TR_EQ("FLINT`PolynomialDetAdjugate[{{x^2 + 1, x}, {x, 1 + x}}, x]",
           "{1 + x + x^3, {{1 + x, -x}, {-x, 1 + x^2}}}");
     TR_EQ("FLINT`PolynomialDetAdjugate[{{x + 3}}, x, Modulus -> 5]", "{3 + x, {{1}}}");

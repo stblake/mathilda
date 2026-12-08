@@ -370,6 +370,18 @@ static void test_record_routes(void) {
             "  ListQ[nat] && nat === ref && Map[kc[F, #] &, nat . R, {2}] === vs &&"
             "  tSameQ[F, tTensorMat[tB, tr[[2]]], tTensorMat[tB, tB[\"tensor\"]]] &&"
             "  Table[Select[Table[{k - 1, rc[F, tn[[i, j, k]]]}, {k, n}], #[[2]] =!= 0 &], {i, n}, {j, n}] === tB[\"tensor\"]]]]]]");
+    /* the residue norm as chi(Z D') against the bivariate determinant, and the
+     * division by one fraction-free solve against the adjugate route */
+    TR_TRUE("AllTrue[{tQ, fieldGF[37]}, Function[F, AllTrue[tMons[[{4, 6, 9, 10}]], Function[mk,"
+            " Module[{g = If[F[\"Type\"] === \"GF\", gfMod[mk[[1]], 37], mk[[1]]], tB, n, G, Dn, el, ref, a, b, q1, q2},"
+            "  tB = generalCurve[g, y, z, mk[[2]], F]; n = tB[\"m\"];"
+            "  SeedRandom[n + 1]; G = Table[RandomInteger[{-3, 3}] + z^RandomInteger[{0, 3}], {n}]; Dn = z^3 + 2 z + 5;"
+            "  el = MapIndexed[#1 + If[First[#2] === 1, ZZ D[Dn, z], 0] &, -G];"
+            "  ref = Expand[Det[Table[afTensorProduct[tB, afUnit[tB, i], el], {i, 0, n - 1}]]];"
+            "  a = tElt[tB, 1]; b = tElt[tB, 2];"
+            "  q1 = afDivide[F, tB, a, b];"
+            "  tragerOption[\"NativeKernels\"] = False; q2 = afDivide[F, tB, a, b]; tragerOption[\"NativeKernels\"] = True;"
+            "  kc[F, generalResidueNorm[F, tB, G, Dn, ZZ] - ref] === 0 && AllTrue[q1 - q2, rcZeroQ[F, #] &]]]]]]");
     /* a vector outside the row module, and an unreduced basis: no coordinates */
     TR_TRUE("Module[{R = {{z, 0}, {0, z}}, a, b}, a = reducedCoordinates[tQ, R, {0, 0}, z, {{1, 0}}];"
             " tragerOption[\"NativeKernels\"] = False; b = reducedCoordinates[tQ, R, {0, 0}, z, {{1, 0}}];"

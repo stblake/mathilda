@@ -276,10 +276,21 @@ afFromPowerList[F_Association, B_Association, p_List] :=
   Table[rc[F, Sum[p[[a]] B["Winv"][[a, k]], {a, B["m"]}]], {k, B["m"]}];
 
 afDivide::usage = "afDivide[F, B, b, a] is b / a in the function field (a nonzero): the solution c of c . Mult(a) = b, with Mult(a) = P/L cleared of denominators and inverted by the adjugate of P over F[x] (polyDetAdjugate: one native call for both).";
-afDivide[F_Association, B_Association, b_List, a_List] := Module[{x = B["x"], M, L, P, det, adj},
+afDivide[F_Association, B_Association, b_List, a_List] := Module[{x = B["x"], M, L, P, det, adj, bd, sol},
   M = afMultMatrix[F, B, a];
   L = kLCM[F, Denominator[rc[F, #]] & /@ Flatten[M], x];
   P = Map[kc[F, Together[# L]] &, M, {2}];
+  (* c . P = L b, i.e. P^T c = (L / bd) bn with bn = bd b polynomial: one
+     fraction-free solve (native, over Q and GF(p)) instead of the adjugate
+     and the determinant of P -- 2 s for an 8 x 8 P whose determinant has
+     degree 216, against a quotient of small degree *)
+  If[nativeQ[F] && MemberQ[{"Q", "GF"}, F["Type"]] && AllTrue[Flatten[P], kRationalPolyQ[#, x] &],
+    bd = kMonic[F, kLCM[F, Denominator[rc[F, #]] & /@ b, x], x];
+    With[{bn = kc[F, rc[F, # bd]] & /@ b},
+      If[AllTrue[bn, kRationalPolyQ[#, x] &],
+        sol = FLINT`PolynomialLinearSolve[Transpose[P], List /@ bn, x, Sequence @@ nativeOpts[F]];
+        If[ListQ[sol],
+          Return[Table[rc[F, L sol[[1, k, 1]]/(bd sol[[2]])], {k, B["m"]}], Module]]]]];
   {det, adj} = polyDetAdjugate[F, P, x];
   If[det === 0, throwInternal["afDivideZeroDivisor"]];
   Table[rc[F, L Sum[b[[i]] adj[[i, k]], {i, B["m"]}]/det], {k, B["m"]}]];
