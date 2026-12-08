@@ -375,6 +375,16 @@ kExtGCDEuclid[F_Association, a_, b_, x_Symbol] := Module[
   inv = kInv[F, kLC[F, r0, x]];
   {kc[F, r0 inv], kc[F, s0 inv], kc[F, t0 inv]}];
 
+kLCM::usage = "kLCM[F, polys, x] is the least common multiple of the denominators polys (polynomials in x over the PRIME field of F: Q, or GF(p) with integer representatives) as F sees them -- over GF(p) modulo p.  PolynomialLCM over Q of two representatives that agree mod p multiplies them, which made the derivation denominator E of a general curve non-squarefree mod p at every prime (generalFrameModP).";
+kLCM[F_Association, polys_List, x_Symbol] := If[F["Type"] === "GF",
+  (* pairwise a b / gcd(a, b) mod p, constants dropped: PolynomialLCM with
+     Modulus stays unevaluated on constant arguments *)
+  Module[{p = F["p"], ps},
+    ps = Select[gfMod[#, p] & /@ polys, !FreeQ[#, x] &];
+    Fold[Function[{a, b}, gfMod[PolynomialQuotient[gfMod[a b, p], PolynomialGCD[a, b, Modulus -> p], x, Modulus -> p], p]],
+      1, ps]],
+  Expand[PolynomialLCM @@ Join[{1}, polys]]];
+
 kGCD::usage = "kGCD[F, a, b, x] is the monic gcd of a and b over F. Over Q(theta), with the native kernels, the certified modular gcd (FLINT`PolynomialFieldGCD): the Euclidean remainders and Bezout cofactors over a field of high degree grow far larger than the gcd.";
 kGCD[F_Association, a_, b_, x_Symbol] := Module[{nat, p = kc[F, a], q = kc[F, b]},
   If[F["Type"] === "Fn" && !fieldExtQ[F],

@@ -9,6 +9,10 @@
 (*                                                                            *)
 (* Optional environment:                                                      *)
 (*   TRAGER_PROFILE_TIME    TimeConstrained limit in seconds (default 300)     *)
+(*   TRAGER_PROFILE_GENERAL "1" enables the general-curve engine (as a pinned  *)
+(*                          Method -> "Trager" does)                          *)
+(*   TRAGER_PROFILE_CURVE   F(x, y): profile TragerIntegrateCurve[f, {F, y}, x] *)
+(*                          (the general engine; f may then contain y)        *)
 (*   TRAGER_PROFILE_NATIVE  "0" runs with the FLINT` kernels switched off      *)
 (*                          (tragerOption["NativeKernels"] = False): A/B      *)
 (*                                                                            *)
@@ -27,7 +31,17 @@ trProfFunctions = {
   "jacAdd", "jacReduce", "jacMultiple", "reducedRows", "elementInverse",
   "idealTimes", "idealTimesGenerators", "nativeIdeal", "idealReduce",
   "divisorIdeal", "specIdealX", "hnf", "hnfModDet", "kGCD", "kExtGCD",
-  "kDivRem", "afTimesPoly", "kc", "gfMod", "rc", "presentable", "spotCheck"};
+  "kDivRem", "afTimesPoly", "kc", "gfMod", "rc", "presentable", "spotCheck",
+  (* the general-curve engine (GeneralPipeline.m, CurveGeneral.m, TorsionGeneral.m) *)
+  "integrateGeneralCurve", "generalCurve", "generalCurveData", "elementFromExpr",
+  "generalLogPart", "generalResidueNorm", "residueFromNorm", "residueSupport",
+  "curveDiscriminant", "residueDivisorIdeal", "idealSum", "idealPower", "idealNormDegree",
+  "qBasis", "tragerLogExpressions", "generalGoodPrimes", "generalTorsionOrder",
+  "afMultMatrix", "afNorm", "afTimes", "afInverse", "generalOrbitLogPart", "generalBasisLogPart",
+  "generalTraceToQ", "generalOrbitExpressions", "kauersFieldOfRoot", "rationalElementInverse",
+  "afD", "afMinus", "afZeroQ", "tidyRootSum", "generalTraceCertificate", "generalTraceCertificateAt",
+  "residueFactorIdeal", "residueFactorSupport", "generalModPData", "generalFrameModP", "generalClassNumber",
+  "generalOrderModP", "generalClassModP", "residueRhoModP", "jacMultiple", "jacClass"};
 
 (* load the package (lazily loaded by the first Trager call) *)
 Quiet[Integrate[Sqrt[x^3 + 1]/(x - 2), x, Method -> "Trager"]];
@@ -53,8 +67,13 @@ If[!StringQ[trProfF],
   Module[{f = ToExpression[trProfF], lim, tt, rr, rows},
     lim = If[StringQ[Environment["TRAGER_PROFILE_TIME"]], ToExpression[Environment["TRAGER_PROFILE_TIME"]], 300];
     If[Environment["TRAGER_PROFILE_NATIVE"] === "0", Trager`Private`tragerOption["NativeKernels"] = False];
-    {tt, rr} = AbsoluteTiming[TimeConstrained[Trager`TragerIntegrate[f, x], lim, $Aborted]];
-    Print["integrand: ", InputForm[f]];
+    If[Environment["TRAGER_PROFILE_GENERAL"] === "1", Trager`$GeneralCurves = True];
+    {tt, rr} = AbsoluteTiming[TimeConstrained[
+      If[StringQ[Environment["TRAGER_PROFILE_CURVE"]],
+        Trager`TragerIntegrateCurve[f, {ToExpression[Environment["TRAGER_PROFILE_CURVE"]], y}, x],
+        Trager`TragerIntegrate[f, x]], lim, $Aborted]];
+    Print["integrand: ", InputForm[f],
+      If[StringQ[Environment["TRAGER_PROFILE_CURVE"]], "  on  " <> Environment["TRAGER_PROFILE_CURVE"] <> " = 0", ""]];
     Print["result:    ", If[rr === $Aborted, "TIMEOUT after " <> ToString[lim] <> " s",
       If[ListQ[rr], rr, "antiderivative (LeafCount " <> ToString[LeafCount[rr]] <> ")"]]];
     Print["total:     ", tt, " s   (native kernels: ", Trager`Private`tragerOption["NativeKernels"], ")"];

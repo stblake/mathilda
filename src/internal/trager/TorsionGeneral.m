@@ -89,7 +89,7 @@ generalFrameModP[B_Association, Dn_, p_Integer] := Module[
 
 generalModPData::usage = "generalModPData[ctx, p] reduces the residue-divisor data ctx of generalLogPart (keys \"B\", \"r\", \"Dn\", \"K\", \"roots\", \"R\", \"Z\", \"degs\", \"coeffs\") at the prime p: <|\"p\", \"F\" -> fieldGF[p], \"Bp\", \"deltas\" -> the residue divisors over GF(p) in the re-shifted frame, \"h\" -> the class number|>, or None when p is not a good prime.";
 generalModPData[ctx_Association, p_Integer] := Module[
-  {B = ctx["B"], m, rho, alphas, fr, Fp = fieldGF[p], Bp, u, V, z, Y, rexpr, ru, el, dens, Dnp, Gp, nrm, disc, Z = ctx["Z"],
+  {B = ctx["B"], m, rho, alphas, polys, fr, Fp = fieldGF[p], Bp, u, V, z, Y, rexpr, ru, el, dens, Dnp, Gp, nrm, disc, Z = ctx["Z"],
    deltas, h, R = ctx["R"]},
   m = B["m"]; z = B["x"]; Y = B["y"];
   If[p <= m, Return[None, Module]];
@@ -99,8 +99,15 @@ generalModPData[ctx_Association, p_Integer] := Module[
                  !nonzeroModQ[Coefficient[R, Z, Exponent[R, Z]], p]), Return[None, Module]];
   rho = residueRhoModP[ctx["K"], p];
   If[rho === None, Return[None, Module]];
-  alphas = reduceResidue[ctx["K"], #, p, rho] & /@ ctx["roots"];
-  If[MemberQ[alphas, 0] || !DuplicateFreeQ[alphas], Return[None, Module]];
+  (* the residue divisors as monic factors over K: a residue alpha is Z - alpha
+     (the Q-basis construction), a factor f_k of R over Q(gamma) itself (the
+     trace certificate); their reductions must stay squarefree, coprime and
+     free of the root 0 *)
+  polys = If[KeyExistsQ[ctx, "polys"], ctx["polys"], (Z - #) & /@ ctx["roots"]];
+  If[!denominatorsPrimeToQ[polys, p], Return[None, Module]];
+  alphas = Table[Expand[Sum[reduceResidue[ctx["K"], Coefficient[f, Z, i], p, rho] Z^i, {i, 0, Exponent[f, Z]}]], {f, polys}];
+  If[MemberQ[gfMod[alphas /. Z -> 0, p], 0] ||
+     Exponent[PolynomialGCD[Times @@ alphas, D[Times @@ alphas, Z], Modulus -> p], Z] > 0, Return[None, Module]];
   (* the frame and the reduced curve: same genus, absolutely irreducible *)
   fr = generalFrameModP[B, ctx["Dn"], p];
   If[fr === None, Return[None, Module]];
@@ -117,8 +124,8 @@ generalModPData[ctx_Association, p_Integer] := Module[
   nrm = kc[Fp, generalResidueNorm[Fp, Bp, Gp, Dnp, Z]];
   disc = curveDiscriminant[Fp, Bp];
   deltas = Table[
-    With[{Da = residueSupport[Fp, Bp, nrm, Dnp, alphas[[i]], Z]},
-      residueDivisorIdeal[Fp, Bp, Gp, Dnp, Da, alphas[[i]],
+    With[{Da = residueFactorSupport[Fp, Bp, nrm, Dnp, alphas[[i]], Z]},
+      residueFactorIdeal[Fp, Bp, Gp, Dnp, Da, alphas[[i]], Z,
         If[kDeg[Fp, kGCD[Fp, Da, disc, u], u] <= 0, 1, m]]],
     {i, Length[alphas]}];
   (* each reduced divisor has the degree of its characteristic-0 counterpart *)
@@ -145,7 +152,7 @@ generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"],
   o];
 
 generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order; a decline when fewer exist below the search bound.";
-generalGoodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = NextPrime[ctx["B"]["m"]], md, tries = 0},
+generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
   While[Length[found] < k,
     If[++tries > 60 || p^ctx["B"]["genus"] > 4*10^7,
       throwDecline["general torsion: no good primes in range", <|"found" -> Length[found]|>]];
@@ -153,6 +160,17 @@ generalGoodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = NextPri
     If[md =!= None, AppendTo[found, md]];
     p = NextPrime[p]];
   found];
+
+generalTorsionScreen::usage = "generalTorsionScreen[ctx, mds, c, N] tests the only possible order N of the divisor Sum_i c_i delta_i (generalTorsionOrder at the primes of mds) at one further good prime p3 before the exact test of N delta, whose ideal power is costly for a large N: a torsion divisor of order N reduces to a class whose order o3 divides N and has the same prime-to-p3 part (reduction is injective on prime-to-p3 torsion). A mismatch is a NonElementary certificate; otherwise (or when no further good prime is found) Null.";
+generalTorsionScreen[ctx_Association, mds_List, c_List, N_Integer] := Module[{md3, p3, o3},
+  If[N <= 1, Return[Null, Module]];
+  md3 = catchTrager[generalGoodPrimes[ctx, 1, Max[#["p"] & /@ mds]]];
+  If[tragerFailQ[md3], If[tragerRetryableQ[md3], Return[Null, Module], Throw[md3, "TragerFail"]]];
+  md3 = First[md3]; p3 = md3["p"];
+  o3 = generalOrderModP[md3, c];
+  If[Mod[N, o3] =!= 0 || o3/pPart[o3, p3] =!= N/pPart[N, p3],
+    throwNonElementary["residue divisor of infinite order: its only possible order " <> ToString[N] <>
+      " is refuted modulo " <> ToString[p3], <|"N" -> N, "Order" -> o3, "Prime" -> p3|>]]];
 
 generalTorsionOrder::usage = "generalTorsionOrder[ctx, mds, c] is the only possible order N of the residue divisor Sum_i c_i delta_i, from its orders modulo the two good primes of mds ([T] Ch 6 Sec 3): N = n0 p^v_p(o_q) q^v_q(o_p) when the prime-to-pq parts n0 of o_p and o_q agree; otherwise a NonElementary certificate (the divisor has infinite order).";
 generalTorsionOrder[ctx_Association, mds_List, c_List] := Module[{p, q, op, oq, n0p, n0q},

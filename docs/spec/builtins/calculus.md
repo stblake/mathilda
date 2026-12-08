@@ -4692,6 +4692,22 @@ verdict from the radical routes is final, and the general engine never runs afte
     `N ≤ 4` cap is gone. Example: `x/(y - x)` on `(y - x)^2 = x^4 + 10 x^2 - 96 x - 71`
     gives a verified `1/8 Log[…]`; with `- 70` it is non-elementary (orders mod 5 and 7
     disagree; FriCAS agrees).
+- *Orbits (v0.7040).* When R(Z) has an irreducible factor of degree > 1, the log part is
+  built one Galois orbit at a time over `Q(gamma) = Q[Z]/(q)` (genus 0 always; positive
+  genus when the splitting field is large), with the degree-0 divisor
+  `n delta_gamma - kappa (z - c)_0`, giving `RootSum` terms. The splitting field (up to
+  `d!`) is never built: `(3 x - 1)/((2 x^2 + 2 x + 2) y)` on `y^3 = y + x` went from
+  > 400 s to 2 s (FriCAS 0.2 s). The construction is certified by traces down to Q.
+- *Trace certificate (v0.7040).* In positive genus, before the field of all residues is
+  built, every trace functional `Tr(alpha gamma^j)` over `Q(gamma)` of one residue gives a
+  divisor `Sum lambda_k Delta(f_k)` over the factors `f_k` of R over `Q(gamma)`
+  (`residueFactorIdeal`: `<D_f, D'^d f(G/D')>`). Orders mod two primes that disagree, or
+  an order refuted at a third prime (`generalTorsionScreen`), prove non-elementarity:
+  `(1 + x)^(1/3)/(Sqrt[x] + 1)` is non-elementary in 3 s.
+- *Without good primes (v0.7040).* A curve whose monodromy has no n-cycle (the
+  biquadratic `Sqrt[x^2 + Sqrt[x^4 + 1]]`) never has an inert fibre mod p; the small
+  multiples `k delta`, `k <= 12`, are then tried exactly before declining (never a
+  certificate). DDI `Sqrt[x^2 + Sqrt[x^4 + 1]]/((x + 1)^2 Sqrt[x^4 + 1])` is now integrated.
 
 Examples:
 - `x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]` was out of reach of `Unnest`.
@@ -4706,9 +4722,14 @@ Scope and limits:
   cascade is unchanged until the engine's cost there is measured.
 - Coefficients are over Q only. Parameters, `Q(theta)` constants, a curve that is not
   absolutely irreducible, and `Method -> "TragerKauers"` decline.
-- In positive genus a residue divisor is searched for a principal multiple only up to
-  `N = 4`, and declines beyond that, with no verdict. The torsion bound by reduction mod p
-  needs the GF(p) integral basis, which is still to come.
+- The class group mod p needs an inert fibre (one place at infinity). Kummer curves
+  `y^3 = G` at `p = 2 mod 3`, and curves without an n-cycle in their monodromy, have
+  none; genus 3 then needs large primes and place counts over GF(p^3) (~p^3), so those
+  cases time out. Ramified residue divisors over a large field (genus 7,
+  `1/((x^6 + 1) Sqrt[(x^6 + 1)^(1/3) - x^2])`) are slow too.
+- FriCAS comparison: `python3 tools/trager_fricas_stress.py --general` (nightly
+  `trager_general_fricas_stress`), 157 general-curve integrands plus the 125 nested
+  radicals of DDI Vol. 1: 0 WRONG, 0 DISAGREE (`tests/data/trager_general_report.md`).
 - Log arguments over a large residue field are verified but not yet simplified.
   `Trager\`$LastEngine` names the engine of the last call.
 

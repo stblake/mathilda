@@ -208,6 +208,35 @@ static void test_integrate(void) {
     tg_nonelem("y^4 + x^4 - 1", "1/y^3");                /* genus 3, holomorphic */
 }
 
+/* The orbit construction (generalOrbitLogPart): residues in an irreducible
+ * factor of R of degree 6, whose splitting field the Q-basis route had to
+ * build (degree up to 720; > 400 s).  Over Q(gamma), one orbit at a time,
+ * the answer is a RootSum, verified on the curve. */
+static void test_orbit(void) {
+    tg_check("y^3 - y - x", "(3 x - 1)/((2 x^2 + 2 x + 2) y)");
+    /* a degree-8 RootSum that RootSum itself cannot sum to a rational
+     * function: the final check falls back to points on the curve */
+    TR_TRUE("Module[{tr = catchTrager[integrateGeneralCurve[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), y^4 - x y^2 - x^3, y, x, \"Trager\"]]},"
+            " AssociationQ[tr] && curveAntiderivativeQ[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), generalAntiderivative[tr], y^4 - x y^2 - x^3, y, x]]");
+    TR_TRUE("curveAntiderivativeAtPointsQ[(y^3 - y - x)/(x + y) + RootSum[#^3 - x &, #^3 &] - 3 x, y^3 - y - x, y, x]");
+    TR_FALSE("curveAntiderivativeAtPointsQ[(y - 1)/(3 y^2 - 1), y^3 - y - x, y, x]");
+    TR_TRUE("Module[{tr = catchTrager[integrateGeneralCurve[(3 x - 1)/((2 x^2 + 2 x + 2) y), y^3 - y - x, y, x, \"Trager\"]]},"
+            " AssociationQ[tr] && MemberQ[tr[\"Logs\"], {_, _RootSum, \"RootSum\"}]]");
+    /* the derivation E w_i' = Sum_j M_ij w_j over GF(31) (a frame of the
+     * degree-6 curve of (1 + x)^(1/3)/(Sqrt[x] + 1)): formed with polynomial
+     * vectors (35 s -> 0.3 s), checked on the curve modulo g and 31 */
+    TR_TRUE("Module[{g = 1 + 12 u + 9 u^2 + u^3 + 29 u^4 + 11 u^5 + 17 u^6 + 5 V + 12 u V + 10 u^2 V + 17 u^3 V + 2 u^4 V + 25 u^5 V"
+            " + 12 V^2 + u V^2 + 15 u^2 V^2 + 26 u^3 V^2 + 21 u^4 V^2 + 6 V^3 + 25 u V^3 + 19 u^2 V^3 + 25 u^3 V^3 + 25 V^4 + 23 u V^4"
+            " + 30 u^2 V^4 + V^6, Bp, vp = Table[V^j, {j, 0, 5}]},"
+            " Bp = generalCurve[g, V, u, 1, fieldGF[31]];"
+            " AllTrue[Range[6], Function[i, With[{wi = Together[Bp[\"W\"][[i]] . vp], md = Together[Bp[\"Md\"][[i]] . (Bp[\"W\"] . vp)]},"
+            "   PolynomialRemainder[Numerator[Together[D[wi, u] - D[wi, V] D[g, u]/D[g, V] - md/Bp[\"E\"], Modulus -> 31]], g, V, Modulus -> 31] === 0]]]]");
+    TR_TRUE("kLCM[fieldGF[31], {1, 1, 2}, u] === 1");
+    TR_TRUE("kLCM[fieldGF[31], {u + 1, u^2 - 1, 32 u + 1}, u] === 30 + u^2");
+    /* the trace of an element of Q[t]/(t^2 - 2): Tr(a + b t) = 2 a */
+    TR_TRUE("generalTraceToQ[extField[tq, tq^2 - 2], {3 + 5 tq, x tq}] === {6, 0}");
+}
+
 /* ---- dispatch: the simple-radical engine is the fast path ------------------- */
 static void test_dispatch(void) {
     /* flat and unnestable inputs never reach the general engine */
@@ -301,6 +330,7 @@ int main(void) {
     test_hermite();
     test_residues();
     test_integrate();
+    test_orbit();
     test_torsion();
     test_number_field();
     test_native();

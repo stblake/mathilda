@@ -86,7 +86,7 @@ generalCurve[g0_, y_Symbol, z_Symbol] := generalCurve[g0, y, z, 0];
 generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer] := generalCurve[g0, y, z, kinf, baseField[]];
 generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
   {g = If[F["Type"] === "GF", gfMod[Expand[g0], F["p"]], Expand[g0]], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, adj, det, Winv,
-   tensor, B, yp, gy, gz, Ycoord, dW, E, Md, delta, w0},
+   tensor, B, yp, gy, gz, Ycoord, E, Md, delta, w0},
   (* the hypothesis at infinity, on the curve of y = Y z^(-kinf) *)
   If[!ordinaryAtInfinityQ[F, Together[g /. y -> y z^kinf], y, z],
     throwInternal["generalCurveInfinityNotOrdinary", <|"g" -> g, "kinf" -> kinf|>]];
@@ -108,7 +108,9 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
   w0 = First[W];
   If[delta[[1]] === 0 && AllTrue[Rest[w0], rcZeroQ[F, #] &] && FreeQ[First[w0], z] && First[w0] =!= 0,
     W[[1]] = rc[F, #/First[w0]] & /@ w0;
-    R[[1]] = W[[1]] L];
+    (* rc, not a bare product: over GF(p) the denominator of W[[1]] divides L
+       only mod p, and the rows must be polynomials *)
+    R[[1]] = rc[F, # L] & /@ W[[1]]];
   (* W^(-1) = L adj(R) / det R *)
   det = kc[F, Det[R]];
   If[det === 0, throwInternal["generalCurveSingularBasis"]];
@@ -132,14 +134,28 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
   gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
   gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
   yp = afScale[F, -1, afDivide[F, B, gz, gy]];
-  (* w_i' = Sum_a (W_ia' y^a + W_ia a y^(a-1) y') *)
-  dW = Table[
-    afCanon[F, Sum[D[W[[i, a]], z] Ycoord[[a]] +
-                   If[a > 1, W[[i, a]] (a - 1) afTimes[F, B, Ycoord[[a - 1]], yp], 0], {a, n}]],
-    {i, n}];
-  E = kMonic[F, PolynomialLCM @@ Join[{1}, Denominator /@ Flatten[dW]], z];
+  (* w_i' = Sum_a (W_ia' y^(a-1) + W_ia (a-1) y^(a-2) y'), formed with explicit
+     denominators so that only POLYNOMIAL vectors are multiplied: W = R/L,
+     y^(a-1) = adj_a L/det (Winv), y' = Py/dy.  Then
+       w_i' = (dy Sum_a (R_ia' L - R_ia L') adj_a + L Sum_a (a-1) R_ia (adj_(a-1) Py))
+              / (L det dy).
+     The rational-function products of the plain formula cost 35 s per frame
+     over GF(31) on a degree-6 curve (every coordinate a large Together mod p)
+     against 0.15 s over Q *)
+  Module[{dy, Py, Lp = D[L, z], Tb, num, den, g0, dens},
+    dy = kMonic[F, kLCM[F, Denominator[rc[F, #]] & /@ yp, z], z];
+    Py = rc[F, # dy] & /@ yp;          (* rc: dy cancels only mod p over GF(p) *)
+    Tb = Table[afTimesPoly[F, B, adj[[b]], Py], {b, n - 1}];
+    num = Table[
+      kc[F, #] & /@ (dy Sum[kc[F, D[R[[i, a]], z] L - R[[i, a]] Lp] adj[[a]], {a, n}] +
+                     L Sum[(a - 1) R[[i, a]] Tb[[a - 1]], {a, 2, n}]),
+      {i, n}];
+    den = kc[F, L det dy];
+    (* reduced denominators den/gcd, E their lcm, Md = num E / den exactly *)
+    dens = Map[If[# === 0, 1, kExactQuo[F, den, kGCD[F, #, den, z], z]] &, num, {2}];
+    E = kMonic[F, kLCM[F, Flatten[dens], z], z];
+    Md = Map[kc[F, kExactQuo[F, kc[F, # E], den, z]] &, num, {2}]];
   If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
-  Md = Map[kc[F, Together[# E]] &, dW, {2}];
   Join[B, <|"E" -> E, "Md" -> Md,
     "genus" -> Total[delta] - n + 1,
     "dimL1" -> Total[Max[0, 1 - #] & /@ delta]|>]];
@@ -151,7 +167,7 @@ afFromPowerList[F_Association, B_Association, p_List] :=
 afDivide::usage = "afDivide[F, B, b, a] is b / a in the function field (a nonzero): the solution c of c . Mult(a) = b, with Mult(a) = P/L cleared of denominators and inverted by the adjugate of P over F[x].";
 afDivide[F_Association, B_Association, b_List, a_List] := Module[{x = B["x"], M, L, P, det, adj},
   M = afMultMatrix[F, B, a];
-  L = PolynomialLCM @@ Join[{1}, Denominator[rc[F, #]] & /@ Flatten[M]];
+  L = kLCM[F, Denominator[rc[F, #]] & /@ Flatten[M], x];
   P = Map[kc[F, Together[# L]] &, M, {2}];
   det = kc[F, Det[P]];
   If[det === 0, throwInternal["afDivideZeroDivisor"]];

@@ -273,10 +273,30 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] :
         ad]]];
   If[tragerFailQ[r], failToList[r], r]];
 
-curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y), exactly: the numerator of the difference is reduced modulo Fxy in y.";
-curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{yy = Unique["yy"], d},
-  d = Together[(D[ad /. y -> yy[x], x] /. Derivative[1][yy][x] -> (-D[Fxy, x]/D[Fxy, y] /. y -> yy[x])) /. yy[x] -> y] - f;
-  PolynomialRemainder[Expand[Numerator[Together[d]]], Expand[Fxy], y] === 0];
+curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y; when a RootSum of the orbit construction survives differentiation (its summand rational in the root, but the sum not reduced to a rational function), at every point (x0, y0) of the curve over three rational x0, to 40 digits.";
+curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
+  (* y a plain symbol, y' applied afterwards: a RootSum differentiated through
+     yy[x] keeps yy'[x] in its summand and can never become rational *)
+  d = Together[D[ad, x] - D[ad, y] D[Fxy, x]/D[Fxy, y] - f];
+  If[FreeQ[d, RootSum],
+    PolynomialRemainder[Expand[Numerator[d]], Expand[Fxy], y] === 0,
+    (* the log part of a RootSum answer is certified exactly in the shifted
+       coordinates (the trace residual of generalOrbitLogPart); this guard
+       checks the change of variables and the presentation, at points *)
+    curveAntiderivativeAtPointsQ[d, Fxy, y, x]]];
+
+curveAntiderivativeAtPointsQ::usage = "curveAntiderivativeAtPointsQ[d, Fxy, y, x] is True when the expression d vanishes, to 40 digits relative to 10^-25, at every point (x0, y0) of Fxy = 0 over the first three rationals x0 of 2/7, 5/3, -3/4, ... at which d is defined, Fxy(x0, y) keeps its degree and is squarefree.";
+curveAntiderivativeAtPointsQ[d_, Fxy_, y_Symbol, x_Symbol] := Module[{n = Exponent[Fxy, y], used = 0, ok = True},
+  Do[
+    If[used < 3 && ok,
+      With[{Fp = Expand[Fxy /. x -> x0]},
+        If[Exponent[Fp, y] === n && Discriminant[Fp, y] =!= 0,
+          Module[{vals = Table[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[Fp /. y -> Slot[1]]], k]}, 40]], {k, n}]},
+            If[AllTrue[vals, NumberQ],
+              used++;
+              If[!AllTrue[vals, Abs[#] < 10^-25 &], ok = False]]]]]],
+    {x0, {2/7, 5/3, -3/4, 7/5, -5/2, 3/11, 11/4, -9/7}}];
+  ok && used === 3];
 
 generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) only under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]), so the Automatic cascade does not pay for it until it is measured there.";
 generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False, _, TrueQ[Integrate`PinnedMethodQ[]]];

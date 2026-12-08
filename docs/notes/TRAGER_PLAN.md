@@ -245,3 +245,29 @@ Hence the residue divisor Σ_p res_p · p equals Σ_α α · δ_α. Writing α =
 ### Scope of this work
 
 Accepted: towers of nested radicals and composita that Unnest/Kummer decline (one curve via a primitive element and a lex Gröbner basis), and `TragerIntegrateCurve[f(x, y), {F, y}, x]` for arbitrary F. Declined cleanly: symbolic parameters on a general curve, mixed transcendental integrands, `Root` objects in x. The general route is explicit-method only (`Trager`$GeneralCurves`) until the stress run measures its cost in the cascade's stage 16a.
+
+### Stress results and what they changed (P9, v0.7040)
+
+`tools/trager_fricas_stress.py --general`: 157 general-curve integrands plus the 125
+nested radicals of DDI Vol. 1 against FriCAS, with 0 WRONG and 0 DISAGREE (report:
+`tests/data/trager_general_report.md`). The corpus forced four changes to the design
+above:
+
+- **Log part by orbits.** The Q-basis construction needs the splitting field of R(Z),
+  of degree up to d!. As on radical curves, the log part is now built one Galois orbit
+  at a time over Q(γ), with the degree-0 divisor n δ_γ − κ (z − c)₀. The places over
+  z = c carry residue −(e_p/n) Σ γ κ_γ = 0. When every orbit divisor is principal the
+  construction is complete, so a nonzero residual is a certificate. In genus 0 that
+  always holds; in positive genus a non-principal orbit falls back to the Q-basis.
+- **Divisors of whole factors.** Δ(f) = ⟨D_f, D′^d f(G/D′)⟩ for a factor f of R over Q(γ),
+  where D_f = gcd(D, Res_Z(Norm(ZD′ − G), f)). It is δ_α summed over the roots of f,
+  without their field. It serves the trace certificate (functionals Tr(α γ^j) over Q(γ))
+  and the reduction mod p, which now carries polynomials instead of roots.
+- **Screening N.** Two primes give the only possible order N. A third prime screens it
+  before the exact test of N δ: if δ has order N, its order o₃ mod p₃ divides N with
+  the same prime-to-p₃ part. Unscreened N up to 5676 were seen.
+- **The frame mod p is the remaining structural limit.** An inert fibre needs an n-cycle
+  in the monodromy mod p, which Kummer curves y^3 = G lack at p ≡ 2 mod 3 and
+  biquadratic covers lack always. Next step: a frame over any single place at infinity
+  (a totally ramified or mixed fibre, e·f = n), or Hess's reduction relative to several
+  places at infinity.

@@ -14,9 +14,10 @@ Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "Ge
 - [x] P7b goodPrimeGeneral + torsion order mod p (v0.7037: TorsionGeneral.m, PlaceCounts -> class number, reduced classes on an inert-infinity frame, two-prime rule)
 - [x] P8a (v0.7035) Surface.m (atoms, primitive element, lex GB shape position), TragerIntegrateCurve[f, {F, y}, x], $GeneralCurves (pinned only), $LastEngine, dispatch after radical/Kummer/Unnest declines
 - [ ] P8b Ch 3 K0, Kauers general, radical-through-general differential suite; was: Ch 3 K0, Surface.m (towers/composita by lex GB), Kauers general, TragerIntegrateCurve general branch, $GeneralCurves gate, $LastEngine; test_trager_general_integrate + radical-through-general differential suite
-- [ ] P9 FriCAS stress corpus (+~150 general-curve integrands): 0 WRONG / 0 DISAGREE, BASELINE
+- [x] P9 FriCAS stress corpus (v0.7040): `--general`, 157 general-curve integrands + 125 DDI nested radicals; 0 WRONG / 0 DISAGREE, BASELINE_GENERAL 2; fixed orbit log part, RootSum curve check, kLCM mod p, polynomial derivation, general trace certificate + third-prime screen, small-multiple fallback, ramified powers mod D_alpha, FriCAS per-session cwd
+- [ ] Follow-ups from P9: (d) frame over any single place at infinity (or Hess multi-place reduction): Kummer curves at p = 2 mod 3 and biquadratic covers have no inert fibre, genus 3 then costs ~p^3 place counts (curve10/12-rand2 time out); (e) ramified residue divisors over large fields: use the true max ramification index instead of e = m (DDI euler 6-iii-n3, genus 7); (f) RootSum derivative of degree >= 8 does not collapse to a rational function in Mathilda (curve check falls back to points)
 - [ ] P10 spec (calculus.md, algebraic-curves.md), changelog, docstrings, review section, lessons; decide cascade gate at stage 16a
-- [ ] Follow-ups found: (a) van Hoeij slow at a high-multiplicity point at infinity (Sqrt[x] Sqrt[1 + Sqrt[1 + x^3]]/x: 284 s, z^48); (b) log arguments over large residue fields (degree-8 Root presentation, 7103 leaves); (c) (1 + x)^(1/3)/(Sqrt[x] + 1) declines after ~10 s at the N <= 4 cap
+- [ ] Follow-ups found: (a) van Hoeij slow at a high-multiplicity point at infinity (Sqrt[x] Sqrt[1 + Sqrt[1 + x^3]]/x: 284 s, z^48); (b) log arguments over large residue fields (degree-8 Root presentation, 7103 leaves); (c) DONE v0.7040: (1 + x)^(1/3)/(Sqrt[x] + 1) non-elementary in 3 s by the general trace certificate
 
 # Bertrand's hyperelliptic integration, src/internal/bertrand/ (2026-12-03, v0.6983)
 

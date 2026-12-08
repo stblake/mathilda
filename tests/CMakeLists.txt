@@ -7172,6 +7172,12 @@ if(PYTHON3_EXE)
     add_test(NAME trager_fricas_stress
              COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/trager_fricas_stress.py --check
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    # The same against FriCAS on general curves (--general): nested radicals
+    # that do not unnest, composita and explicit curves F(x, y) = 0, through
+    # Trager's general engine (tests/data/trager_general_corpus.m).
+    add_test(NAME trager_general_fricas_stress
+             COMMAND ${PYTHON3_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/trager_fricas_stress.py --general --check
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
     # Bronstein (BRONSTEIN_PLAN.md gap #4).  The coverage gate (every routine
     # of the campaign has a direct unit test) is push tier; the three stress
     # runs are nightly by name.  bronstein_stress: 600 known-elementary cases
