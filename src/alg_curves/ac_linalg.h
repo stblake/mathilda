@@ -45,6 +45,15 @@ int    ac_series_compose_fmpz(gr_poly_t out, const fmpz_poly_t p, const gr_poly_
 /* f(U(T), V(T)) mod T^n for an integer bpoly f. */
 int    ac_series_eval_bpoly(gr_poly_t out, const ac_bpoly_t f, const gr_poly_t U,
                             const gr_poly_t V, slong n, AcNF* F);
+/* a(alpha + gamma T^e) mod T^n for a polynomial a over F: a Taylor shift by
+ * alpha and the coefficients spread to T^(e k) times gamma^k -- no series
+ * product (x on a Puiseux branch is this binomial). */
+int    ac_series_at_binomial(gr_poly_t out, const gr_poly_t a, gr_srcptr alpha,
+                             gr_srcptr gamma, slong e, slong n, AcNF* F);
+/* Sum_j A_j(T) W(T)^j mod T^n (Horner: len - 1 series products). */
+int    ac_series_horner(gr_poly_t out, const gr_poly_struct* A, slong len,
+                        const gr_poly_t W, slong n, AcNF* F);
+
 /* Valuation of a series (-1 for zero). */
 slong  ac_series_val(const gr_poly_t s, AcNF* F);
 

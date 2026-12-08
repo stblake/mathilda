@@ -529,6 +529,15 @@ static Expr* builtin_ac_head(Expr* res) {
     if (!p) return NULL;
     size_t n = res->data.function.arg_count;
     if (n == 0) return builtin_arg_error(head, 0, 1, SIZE_MAX);
+    /* IntegralBasis[f, {x, y}, Extension -> a]: a curve over Q(a), outside the
+     * (rational) curve objects (ac_intbasis_nf.c) */
+    if (head == SYM_IntegralBasis && n == 3) {
+        const Expr* o = res->data.function.args[2];
+        if ((ac_is_head(o, SYM_Rule) || ac_is_head(o, SYM_RuleDelayed)) && o->data.function.arg_count == 2 &&
+            o->data.function.args[0]->type == EXPR_SYMBOL &&
+            o->data.function.args[0]->data.symbol.name == SYM_Extension)
+            return ac_intbasis_extension(res, head);
+    }
     size_t used = 0;
     AcCurve* c = ac_curve_from_args(head, res->data.function.args, n, &used);
     if (!c) return NULL;

@@ -28,6 +28,7 @@
 #include <flint/fmpq_mpoly.h>
 #include <flint/fmpz_vec.h>
 #include <flint/nmod.h>
+#include <flint/fmpq_mat.h>
 #include <flint/fq_nmod_poly.h>
 #include <flint/fq_nmod_poly_factor.h>
 
@@ -94,6 +95,24 @@ void ac_nf_free(AcNF* F) {
     nmod_poly_clear(F->mp);
     fmpq_poly_clear(F->m);
     flint_free(F);
+}
+
+AcNF* ac_nf_clone(const AcNF* F) {
+    if (F->kind == AC_NF_KIND_FQ) return ac_nf_new_fq(F->p, F->mp);
+    return ac_nf_new(F->m);
+}
+
+int ac_nf_elem_transfer(gr_ptr out, AcNF* dst, gr_srcptr a, AcNF* src) {
+    if (src->kind == AC_NF_KIND_FQ) {
+        nmod_poly_set((nmod_poly_struct*)out, (const nmod_poly_struct*)a);
+        return GR_SUCCESS;
+    }
+    fmpq_poly_t p;
+    fmpq_poly_init(p);
+    ac_nf_get_fmpq_poly(p, a, src);
+    int st = ac_nf_set_fmpq_poly(out, p, dst);
+    fmpq_poly_clear(p);
+    return st;
 }
 
 gr_ptr ac_nf_elem_new(AcNF* F) {
@@ -172,6 +191,85 @@ int ac_nf_map(gr_ptr out, AcNF* Knew, gr_srcptr a, AcNF* K, gr_srcptr theta_img)
     ac_nf_elem_free(c, Knew);
     fmpq_poly_clear(p);
     return st;
+}
+
+int ac_nf_map_init(AcNFMap* M, AcNF* E, AcNF* K, gr_srcptr theta_img) {
+    M->K = K;
+    M->E = E;
+    M->pw = NULL;
+    M->qp = NULL;
+    slong d = K->deg;
+    int st = GR_SUCCESS;
+    if (K->kind == AC_NF_KIND_FQ) {
+        M->pw = gr_heap_init_vec(d, E->K);
+        slong sz = E->K->sizeof_elem;
+        st |= gr_one(M->pw, E->K);
+        for (slong i = 1; i < d; i++)
+            st |= gr_mul((char*)M->pw + i * sz, (char*)M->pw + (i - 1) * sz, theta_img, E->K);
+        return st;
+    }
+    /* over Q the images are combined as rational polynomials in E's
+     * generator (one common denominator), not by element arithmetic, which
+     * renormalises its rationals at every addition */
+    M->qp = flint_malloc((size_t)(d > 0 ? d : 1) * sizeof(fmpq_poly_struct));
+    gr_ptr cur = ac_nf_elem_new(E);
+    st |= gr_one(cur, E->K);
+    for (slong i = 0; i < d; i++) {
+        fmpq_poly_init(M->qp + i);
+        ac_nf_get_fmpq_poly(M->qp + i, cur, E);
+        if (i + 1 < d) st |= gr_mul(cur, cur, theta_img, E->K);
+    }
+    ac_nf_elem_free(cur, E);
+    return st;
+}
+
+int ac_nf_map_apply(gr_ptr out, const AcNFMap* M, gr_srcptr a) {
+    AcNF* K = M->K;
+    AcNF* E = M->E;
+    int st = GR_SUCCESS;
+    if (K->kind == AC_NF_KIND_FQ) {
+        slong sz = E->K->sizeof_elem;
+        st |= gr_zero(out, E->K);
+        const nmod_poly_struct* pa = (const nmod_poly_struct*)a;
+        gr_ptr t = ac_nf_elem_new(E);
+        for (slong i = 0; i <= nmod_poly_degree(pa); i++) {
+            ulong c = nmod_poly_get_coeff_ui(pa, i);
+            if (!c) continue;
+            st |= gr_mul_ui(t, (char*)M->pw + i * sz, c, E->K);
+            st |= gr_add(out, out, t, E->K);
+        }
+        ac_nf_elem_free(t, E);
+        return st;
+    }
+    fmpq_poly_t p, acc, tmp;
+    fmpq_poly_init(p);
+    fmpq_poly_init(acc);
+    fmpq_poly_init(tmp);
+    ac_nf_get_fmpq_poly(p, a, K);
+    fmpq_t q;
+    fmpq_init(q);
+    for (slong i = 0; i <= fmpq_poly_degree(p); i++) {
+        fmpq_poly_get_coeff_fmpq(q, p, i);
+        if (fmpq_is_zero(q)) continue;
+        fmpq_poly_scalar_mul_fmpq(tmp, M->qp + i, q);
+        fmpq_poly_add(acc, acc, tmp);
+    }
+    st |= ac_nf_set_fmpq_poly(out, acc, E);
+    fmpq_clear(q);
+    fmpq_poly_clear(p);
+    fmpq_poly_clear(acc);
+    fmpq_poly_clear(tmp);
+    return st;
+}
+
+void ac_nf_map_clear(AcNFMap* M) {
+    if (M->pw) gr_heap_clear_vec(M->pw, M->K->deg, M->E->K);
+    if (M->qp) {
+        for (slong i = 0; i < M->K->deg; i++) fmpq_poly_clear(M->qp + i);
+        flint_free(M->qp);
+    }
+    M->pw = NULL;
+    M->qp = NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -563,6 +661,83 @@ static AcNF* fq_extend(AcNF* K, const gr_poly_t psi, gr_ptr* theta_img, gr_ptr* 
     return E;
 }
 
+/* theta's image in E = K(xi) = Q(eta), eta = xi + s theta, by linear algebra
+ * over Q instead of a gcd over E (whose Euclidean remainders invert large nf
+ * elements: the dominant cost of deep Puiseux towers, e.g. ~60 s for one
+ * integral basis).  E has the Q-basis theta^a xi^b (a < deg K, b < deg psi);
+ * the coordinates of eta^0 .. eta^(D-1) (D = [E:Q]) in it form an invertible
+ * D x D rational matrix A (eta is primitive), and theta = Sum c_i eta^i with
+ * A^T c = coords(theta).  Arithmetic is in K[xi]/(psi) with K-coefficients:
+ * D multiplications by eta, one rational solve.  0 when A is singular (not
+ * expected; the caller falls back to the gcd). */
+static int theta_by_linear_algebra(AcNF* K, AcNF* E, const gr_poly_t psi, slong shift,
+                                   gr_srcptr eta, gr_ptr theta_img) {
+    (void)eta;
+    slong d = K->deg, l = psi->length - 1, D = d * l;
+    if (D != E->deg || l < 1) return 0;
+    gr_ctx_struct* R = K->K;
+    int st = GR_SUCCESS;
+    /* cur = eta^i as l coefficients over K (in xi); psi monic */
+    gr_ptr cur = gr_heap_init_vec(l + 1, R), nxt = gr_heap_init_vec(l + 1, R);
+    gr_ptr th = ac_nf_elem_new(K), sth = ac_nf_elem_new(K), tmp = ac_nf_elem_new(K);
+    slong sz = R->sizeof_elem;
+#define CUR(b) ((gr_ptr)((char*)cur + (b) * sz))
+#define NXT(b) ((gr_ptr)((char*)nxt + (b) * sz))
+    st |= ac_nf_gen(th, K);
+    st |= gr_mul_si(sth, th, shift, R);
+    for (slong b = 0; b <= l; b++) st |= gr_zero(CUR(b), R);
+    st |= gr_one(CUR(0), R);
+    fmpq_mat_t A, X, rhs;
+    fmpq_mat_init(A, D, D);
+    fmpq_mat_init(X, D, 1);
+    fmpq_mat_init(rhs, D, 1);
+    fmpq_poly_t c;
+    fmpq_poly_init(c);
+    for (slong i = 0; i < D && st == GR_SUCCESS; i++) {
+        /* column i of A^T = coordinates of eta^i */
+        for (slong b = 0; b < l; b++) {
+            ac_nf_get_fmpq_poly(c, CUR(b), K);
+            for (slong a = 0; a < d; a++)
+                fmpq_poly_get_coeff_fmpq(fmpq_mat_entry(A, b * d + a, i), c, a);
+        }
+        if (i == D - 1) break;
+        /* nxt = cur * (xi + s theta) mod psi */
+        for (slong b = 0; b <= l; b++) st |= gr_zero(NXT(b), R);
+        for (slong b = 0; b < l; b++) {
+            st |= gr_add(NXT(b + 1), NXT(b + 1), CUR(b), R);          /* * xi        */
+            st |= gr_mul(tmp, CUR(b), sth, R);
+            st |= gr_add(NXT(b), NXT(b), tmp, R);                      /* * s theta   */
+        }
+        /* reduce xi^l = -sum psi_b xi^b */
+        for (slong b = 0; b < l; b++) {
+            st |= gr_mul(tmp, NXT(l), gr_poly_coeff_srcptr(psi, b, R), R);
+            st |= gr_sub(NXT(b), NXT(b), tmp, R);
+        }
+        st |= gr_zero(NXT(l), R);
+        gr_ptr sw = cur; cur = nxt; nxt = sw;
+    }
+#undef CUR
+#undef NXT
+    /* coords(theta): xi^0 theta^1 */
+    fmpq_one(fmpq_mat_entry(rhs, d >= 2 ? 1 : 0, 0));
+    int ok = st == GR_SUCCESS && fmpq_mat_solve(X, A, rhs);
+    if (ok) {
+        fmpq_poly_zero(c);
+        for (slong i = 0; i < D; i++) fmpq_poly_set_coeff_fmpq(c, i, fmpq_mat_entry(X, i, 0));
+        ok = ac_nf_set_fmpq_poly(theta_img, c, E) == GR_SUCCESS;
+    }
+    fmpq_poly_clear(c);
+    fmpq_mat_clear(A);
+    fmpq_mat_clear(X);
+    fmpq_mat_clear(rhs);
+    gr_heap_clear_vec(cur, l + 1, R);
+    gr_heap_clear_vec(nxt, l + 1, R);
+    ac_nf_elem_free(th, K);
+    ac_nf_elem_free(sth, K);
+    ac_nf_elem_free(tmp, K);
+    return ok;
+}
+
 AcNF* ac_nf_extend(const AcNF* Kc, const gr_poly_t psi, const fmpz_poly_t norm,
                    slong shift, gr_ptr* theta_img, gr_ptr* xi_img) {
     AcNF* K = (AcNF*)Kc;
@@ -593,8 +768,11 @@ AcNF* ac_nf_extend(const AcNF* Kc, const gr_poly_t psi, const fmpz_poly_t norm,
         ac_nf_elem_free(th, K);
         st |= gr_set(*xi_img, eta, E->K);
         st |= gr_submul_si(*xi_img, *theta_img, shift, E->K);
+    } else if (theta_by_linear_algebra(K, E, psi, shift, eta, *theta_img)) {
+        st |= gr_set(*xi_img, eta, E->K);
+        st |= gr_submul_si(*xi_img, *theta_img, shift, E->K);
     } else {
-        /* G(t) = sum_k psi_k(t) (eta - s t)^k in E[t]; gcd with m(t) is t - theta. */
+        /* fallback: G(t) = sum_k psi_k(t) (eta - s t)^k in E[t]; gcd with m(t) is t - theta. */
         gr_poly_t G, L, P, ck, Mt, g;
         gr_poly_init(G, E->K);
         gr_poly_init(L, E->K);

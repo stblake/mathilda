@@ -36,6 +36,7 @@
  */
 #include "ac_internal.h"
 #include "ac_local.h"
+#include "ac_etale.h"
 #include "alg_curves.h"
 
 #include "sym_names.h"
@@ -253,8 +254,75 @@ static void nmod_poly_to_mpoly_x(nmod_mpoly_t r, const nmod_poly_t q, const nmod
     }
 }
 
+static void p_row_adder(void* rows, gr_srcptr* coef, AcNF* F) {
+    prows_add_field_equation((PRows*)rows, coef, F);
+}
+
+/* The fibre over the roots of the prime P of GF(p)[x], split (ac_etale.h). */
+static int p_fibre_split(const ac_bpoly_t g, const nmod_poly_t P, slong kprec,
+                         AcBranchCache* cache, AcEtaleList* et) {
+    AcNF* K0 = ac_nf_new_fq(P->mod.n, P);
+    gr_ptr a = ac_nf_elem_new(K0);
+    int st = ac_nf_gen(a, K0);
+    gr_poly_struct* c = flint_malloc((size_t)g->len * sizeof(gr_poly_struct));
+    for (slong j = 0; j < g->len; j++) {
+        gr_poly_init(c + j, K0->K);
+        st |= gr_poly_set_fmpz_poly(c + j, g->c + j, K0->K);
+    }
+    int ok = st == GR_SUCCESS && ac_fibre_split(K0, a, NULL, c, g->len, kprec, cache, et);
+    for (slong j = 0; j < g->len; j++) gr_poly_clear(c + j, K0->K);
+    flint_free(c);
+    ac_nf_elem_free(a, K0);
+    ac_nf_free(K0);
+    return ok;
+}
+
+static int p_step_etale(PStep* S, const AcEtale* Et) {
+    PBasis* B = S->B;
+    gr_ctx_struct* R = Et->F->K;
+    int st = GR_SUCCESS;
+    gr_poly_struct** N = flint_malloc((size_t)(S->d + 1) * sizeof(gr_poly_struct*));
+    gr_ptr c = gr_heap_init(R), old = gr_heap_init(R);
+    ulong e[2];
+    for (slong i = 0; i <= S->d; i++) {
+        N[i] = flint_malloc((size_t)(i + 1) * sizeof(gr_poly_struct));
+        for (slong j = 0; j <= i; j++) gr_poly_init(N[i] + j, R);
+        for (slong t = 0; t < nmod_mpoly_length(B->N + i, B->ctx); t++) {
+            ulong cf = nmod_mpoly_get_term_coeff_ui(B->N + i, t, B->ctx);
+            nmod_mpoly_get_term_exp_ui(e, B->N + i, t, B->ctx);
+            if ((slong)e[1] > i) { st |= GR_UNABLE; continue; }
+            st |= gr_set_ui(c, cf, R);
+            st |= gr_poly_get_coeff_scalar(old, N[i] + e[1], (slong)e[0], R);
+            st |= gr_add(c, c, old, R);
+            st |= gr_poly_set_coeff_scalar(N[i] + e[1], (slong)e[0], c, R);
+        }
+    }
+    gr_heap_clear(c, R);
+    gr_heap_clear(old, R);
+    gr_poly_struct* Q = flint_malloc((size_t)(S->d > 0 ? S->d : 1) * sizeof(gr_poly_struct));
+    nmod_poly_t qq;
+    nmod_poly_init(qq, B->p);
+    for (slong i = 0; i < S->d; i++) {
+        gr_poly_init(Q + i, R);
+        nmod_poly_div(qq, S->Dd, B->D + i);
+        for (slong t = 0; t <= nmod_poly_degree(qq); t++)
+            st |= gr_poly_set_coeff_ui(Q + i, t, nmod_poly_get_coeff_ui(qq, t), R);
+    }
+    nmod_poly_clear(qq);
+    int ok = st == GR_SUCCESS &&
+             ac_etale_conditions(Et, S->d, S->dp, 1, NULL, N, Q, S->k, p_row_adder, &S->rows);
+    for (slong i = 0; i <= S->d; i++) {
+        for (slong j = 0; j <= i; j++) gr_poly_clear(N[i] + j, R);
+        flint_free(N[i]);
+    }
+    flint_free(N);
+    for (slong i = 0; i < S->d; i++) gr_poly_clear(Q + i, R);
+    flint_free(Q);
+    return ok;
+}
+
 /* Try to divide b_d by P once more; 1 if it was, 0 if not, -1 on failure. */
-static int ptry_divide(PBasis* B, const ac_bpoly_t g, slong d, const nmod_poly_t P) {
+static int ptry_divide(PBasis* B, const AcBranchCache* cache, const AcEtaleList* et, slong d, const nmod_poly_t P) {
     PStep S;
     memset(&S, 0, sizeof S);
     S.B = B;
@@ -278,7 +346,9 @@ static int ptry_divide(PBasis* B, const ac_bpoly_t g, slong d, const nmod_poly_t
     slong nu = d * S.dp;
     prows_init(&S.rows, nu + 1);
     int res = -1;
-    if (ac_fibre_branches_mod(g, P, B->n * k + 1, pstep_branch, &S)) {
+    int okb = ac_branch_cache_run(cache, pstep_branch, &S);
+    for (slong i = 0; okb && i < et->num; i++) okb = p_step_etale(&S, et->e + i);
+    if (okb) {
         nmod_mat_t X;
         slong dim = prows_nullspace(X, &S.rows, B->p);
         res = 0;
@@ -329,17 +399,9 @@ static int ptry_divide(PBasis* B, const ac_bpoly_t g, slong d, const nmod_poly_t
 
 /* ---- ramification census ---------------------------------------------------- */
 
+/* A rational class over GF(p) with residue field GF(p^f) (the branch's field)
+ * stands for f geometric places, each of ramification e. */
 typedef struct { slong ram, fe; } PRam;
-
-static int pram_branch(void* ud, const AcBranchData* b) {
-    PRam* R = ud;
-    if (b->inf_y) return 0;
-    /* a rational class over GF(p) with residue field GF(p^f) = the branch's
-     * field: f geometric places, each of ramification e */
-    R->ram += b->F->deg * (b->e - 1);
-    R->fe += b->F->deg * b->e;
-    return 1;
-}
 
 /* ---- the driver --------------------------------------------------------------- */
 
@@ -453,6 +515,9 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H) {
         nmod_poly_factor(fac, dm);
         nmod_poly_clear(dm);
     }
+    AcBranchCache* caches = flint_calloc((size_t)(fac->num > 0 ? fac->num : 1), sizeof(AcBranchCache));
+    slong* cprec = flint_calloc((size_t)(fac->num > 0 ? fac->num : 1), sizeof(slong));
+    AcEtaleList* etales = flint_calloc((size_t)(fac->num > 0 ? fac->num : 1), sizeof(AcEtaleList));
     for (slong d = 1; ok && d < n; d++) {
         nmod_mpoly_t w;
         nmod_mpoly_init(w, B.ctx);
@@ -465,7 +530,41 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H) {
             slong vmax = fac->exp[i] / 2;
             for (slong guard = 0; guard <= vmax; guard++) {
                 if (tc_deadline_passed()) { tc_note_deadline(); timed_out = 1; ok = 0; break; }
-                int rr = ptry_divide(&B, g, d, fac->p + i);
+                /* the branches over this prime, enumerated once and replayed
+                 * (every d, every division step), at the precision this step
+                 * needs: k = v_P(D_d) + 1, T-precision n k + 1; a deeper step
+                 * re-enumerates at twice that (at most n (vmax + 1) + 1) */
+                {
+                    slong kk = 1;
+                    {
+                        nmod_poly_t qq, rr, tt;
+                        nmod_poly_init(qq, B.p); nmod_poly_init(rr, B.p); nmod_poly_init(tt, B.p);
+                        nmod_poly_set(tt, B.D + d);
+                        for (;;) {
+                            nmod_poly_divrem(qq, rr, tt, fac->p + i);
+                            if (!nmod_poly_is_zero(rr)) break;
+                            nmod_poly_swap(tt, qq);
+                            kk++;
+                        }
+                        nmod_poly_clear(qq); nmod_poly_clear(rr); nmod_poly_clear(tt);
+                    }
+                    /* cprec = the largest k the cache serves: each branch carries
+                     * T-precision e k + 1 (a negative prec to the enumeration) */
+                    slong need = kk;
+                    if (cprec[i] < need) {
+                        /* vmax <= 1: k <= 2 at once -- one enumeration (its
+                         * factorisations dominate deep fields) */
+                        slong want = vmax <= 1 ? vmax + 1
+                                   : FLINT_MIN(FLINT_MAX(need, 2 * cprec[i]), vmax + 1);
+                        if (want < need) want = need;
+                        if (cprec[i]) { ac_branch_cache_clear(caches + i); ac_etale_list_clear(etales + i); }
+                        cprec[i] = want;
+                        if (!p_fibre_split(g, fac->p + i, want, caches + i, etales + i)) {
+                            ok = 0; break;
+                        }
+                    }
+                }
+                int rr = ptry_divide(&B, caches + i, etales + i, d, fac->p + i);
                 if (rr < 0) { ok = 0; break; }
                 if (rr == 0) break;
             }
@@ -476,11 +575,22 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H) {
     for (slong d = 0; d < n; d++) sumdeg += nmod_poly_degree(B.D + d);
     PRam R = {0, 0};
     for (slong i = 0; ok && i < fac->num; i++) {
+        slong dp = nmod_poly_degree(fac->p + i);
+        /* v_P(disc) = 1: a simple branch point over each root (tame) */
+        if (fac->exp[i] == 1) { R.ram += dp; continue; }
+        if (!cprec[i]) {
+            cprec[i] = 1;
+            if (!p_fibre_split(g, fac->p + i, 1, caches + i, etales + i)) { ok = 0; break; }
+        }
         slong fe0 = R.fe;
-        ok = ac_fibre_branches_mod(g, fac->p + i, 2, pram_branch, &R);
-        if (ok && R.fe - fe0 != n * nmod_poly_degree(fac->p + i)) {
+        for (slong j = 0; j < etales[i].num; j++) R.fe += etales[i].e[j].m * etales[i].e[j].F->deg;
+        for (slong j = 0; j < caches[i].num; j++) {
+            R.ram += caches[i].b[j].F->deg * (caches[i].b[j].e - 1);
+            R.fe += caches[i].b[j].F->deg * caches[i].b[j].e;
+        }
+        if (R.fe - fe0 != n * dp) {
             ac_msg(H, "intern", "Internal inconsistency: the places over a prime mod %lu account for degree %ld, not %ld.",
-                   (unsigned long)p, (long)(R.fe - fe0), (long)(n * nmod_poly_degree(fac->p + i)));
+                   (unsigned long)p, (long)(R.fe - fe0), (long)(n * dp));
             ok = 0;
             reported = 1;
         }
@@ -534,6 +644,10 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H) {
         nmod_mpoly_clear(pw, yctx);
         nmod_mpoly_ctx_clear(yctx);
     }
+    for (slong i = 0; i < fac->num; i++) if (cprec[i]) { ac_branch_cache_clear(caches + i); ac_etale_list_clear(etales + i); }
+    flint_free(caches);
+    flint_free(cprec);
+    flint_free(etales);
     nmod_poly_factor_clear(fac);
     nmod_poly_clear(disc);
     nmod_poly_clear(a);

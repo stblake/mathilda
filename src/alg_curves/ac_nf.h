@@ -97,6 +97,25 @@ AcNF* ac_nf_extend(const AcNF* K, const gr_poly_t psi, const fmpz_poly_t norm,
 /* The image in Knew of a in K, given theta's image. */
 int   ac_nf_map(gr_ptr out, AcNF* Knew, gr_srcptr a, AcNF* K, gr_srcptr theta_img);
 
+/* The same map with the powers theta_img^i (i < [K : base]) tabulated once:
+ * each image is then a combination of the table with rational (or GF(p))
+ * coefficients -- no product of two elements of Knew, where ac_nf_map's
+ * Horner pays [K : base] of them.  For mapping many elements (a whole chart). */
+typedef struct {
+    AcNF*  K;
+    AcNF*  E;
+    gr_ptr pw;          /* FQ: K->deg elements of E                          */
+    fmpq_poly_struct* qp;   /* Q: theta_img^i as polynomials in E's generator  */
+} AcNFMap;
+int   ac_nf_map_init(AcNFMap* M, AcNF* E, AcNF* K, gr_srcptr theta_img);
+int   ac_nf_map_apply(gr_ptr out, const AcNFMap* M, gr_srcptr a);
+void  ac_nf_map_clear(AcNFMap* M);
+
+/* A fresh copy of the field F (same generator, same modulus), and the copy of
+ * an element of src into dst, a clone of src (or src itself). */
+AcNF*  ac_nf_clone(const AcNF* F);
+int    ac_nf_elem_transfer(gr_ptr out, AcNF* dst, gr_srcptr a, AcNF* src);
+
 /* Heap elements. */
 gr_ptr ac_nf_elem_new(AcNF* F);
 void   ac_nf_elem_free(gr_ptr a, AcNF* F);

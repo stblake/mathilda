@@ -133,6 +133,49 @@ slong acq_nullspace(fmpq_mat_t N, AcQRows* A) {
     return k;
 }
 
+int ac_series_at_binomial(gr_poly_t out, const gr_poly_t a, gr_srcptr alpha,
+                          gr_srcptr gamma, slong e, slong n, AcNF* F) {
+    /* Horner on a short series in U = T^e: only kmax = ceil(n / e) terms are
+     * kept, acc <- acc (alpha + gamma U) + a_i costs 2 kmax products -- deg a *
+     * kmax in all, not the deg a ^ 2 of a full Taylor shift */
+    gr_ctx_struct* K = F->K;
+    int st = gr_poly_zero(out, K);
+    if (n <= 0 || a->length == 0) return st == GR_SUCCESS;
+    slong kmax = (n + e - 1) / e;
+    slong sz = K->sizeof_elem;
+    gr_ptr acc = gr_heap_init_vec(kmax, K), tmp = ac_nf_elem_new(F);
+#define ACC(k) ((gr_ptr)((char*)acc + (k) * sz))
+    for (slong i = a->length - 1; i >= 0; i--) {
+        for (slong k = kmax - 1; k >= 0; k--) {
+            st |= gr_mul(ACC(k), ACC(k), alpha, K);
+            if (k > 0) {
+                st |= gr_mul(tmp, ACC(k - 1), gamma, K);
+                st |= gr_add(ACC(k), ACC(k), tmp, K);
+            }
+        }
+        st |= gr_add(ACC(0), ACC(0), gr_poly_coeff_srcptr(a, i, K), K);
+    }
+    for (slong k = 0; k < kmax; k++)
+        if (gr_is_zero(ACC(k), K) != T_TRUE)
+            st |= gr_poly_set_coeff_scalar(out, e * k, ACC(k), K);
+#undef ACC
+    gr_heap_clear_vec(acc, kmax, K);
+    ac_nf_elem_free(tmp, F);
+    return st == GR_SUCCESS;
+}
+
+int ac_series_horner(gr_poly_t out, const gr_poly_struct* A, slong len,
+                     const gr_poly_t W, slong n, AcNF* F) {
+    gr_ctx_struct* K = F->K;
+    int st = gr_poly_zero(out, K);
+    for (slong j = len - 1; j >= 0; j--) {
+        if (j < len - 1) st |= gr_poly_mullow(out, out, W, n, K);
+        st |= gr_poly_add(out, out, A + j, K);
+    }
+    st |= gr_poly_truncate(out, out, n, K);
+    return st == GR_SUCCESS;
+}
+
 int ac_series_compose_fmpz(gr_poly_t out, const fmpz_poly_t p, const gr_poly_t s,
                            slong n, AcNF* F) {
     gr_ctx_struct* K = F->K;

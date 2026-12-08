@@ -111,6 +111,10 @@ void ac_forms_register(void);
 void ac_theta_register(void);
 void ac_riemann_register(void);
 void ac_zeta_register(void);
+void ac_intbasis_nf_register(void);
+/* IntegralBasis[f, {x, y}, Extension -> a] (ac_intbasis_nf.c): owned result or
+ * NULL after a message. */
+Expr* ac_intbasis_extension(Expr* res, const char* H);
 
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */

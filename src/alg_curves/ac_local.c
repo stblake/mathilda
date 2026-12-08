@@ -106,6 +106,48 @@ int ac_loc_from_bpoly_shift(AcLoc* G, const ac_bpoly_t f, gr_srcptr x0, gr_srcpt
     return st == GR_SUCCESS;
 }
 
+int ac_loc_from_gpoly_shift(AcLoc* G, const gr_poly_struct* c, slong len, AcNF* Kc,
+                            gr_srcptr theta_img, gr_srcptr x0, gr_srcptr y0) {
+    AcNF* F = G->F;
+    AcLoc T;
+    ac_loc_init(&T, F);
+    loc_alloc(&T, len);
+    int st = GR_SUCCESS;
+    gr_ptr m = ac_nf_elem_new(F);
+    AcNFMap M;
+    M.pw = NULL;
+    if (Kc) st |= ac_nf_map_init(&M, F, Kc, theta_img);
+    for (slong j = 0; j < len; j++) {
+        if (Kc) {
+            gr_poly_fit_length(T.c + j, c[j].length, F->K);
+            for (slong i = 0; i < c[j].length; i++) {
+                st |= ac_nf_map_apply(m, &M, gr_poly_coeff_srcptr(c + j, i, Kc->K));
+                st |= gr_poly_set_coeff_scalar(T.c + j, i, m, F->K);
+            }
+        } else {
+            st |= gr_poly_set(T.c + j, c + j, F->K);
+        }
+        st |= gr_poly_taylor_shift(T.c + j, T.c + j, x0, F->K);
+    }
+    if (Kc) ac_nf_map_clear(&M);
+    ac_nf_elem_free(m, F);
+    loc_alloc(G, len);
+    gr_poly_t tmp;
+    gr_poly_init(tmp, F->K);
+    for (slong j = len - 1; j >= 0; j--) {
+        for (slong k = len - 1; k >= 0; k--) {
+            st |= gr_poly_mul_scalar(tmp, G->c + k, y0, F->K);
+            if (k > 0) st |= gr_poly_add(tmp, tmp, G->c + k - 1, F->K);
+            gr_poly_swap(tmp, G->c + k, F->K);
+        }
+        st |= gr_poly_add(G->c + 0, G->c + 0, T.c + j, F->K);
+    }
+    gr_poly_clear(tmp, F->K);
+    ac_loc_clear(&T);
+    loc_normalise(G);
+    return st == GR_SUCCESS;
+}
+
 int ac_loc_from_bpoly_inf(AcLoc* G, const ac_bpoly_t f, gr_srcptr x0) {
     AcNF* F = G->F;
     slong n = f->len;
@@ -241,14 +283,17 @@ int ac_loc_map(AcLoc* out, const AcLoc* G, AcNF* E, gr_srcptr theta_img) {
     loc_alloc(out, G->len);
     int st = GR_SUCCESS;
     gr_ptr t = ac_nf_elem_new(E);
+    AcNFMap M;
+    st |= ac_nf_map_init(&M, E, G->F, theta_img);
     for (slong j = 0; j < G->len; j++) {
         const gr_poly_struct* p = G->c + j;
         gr_poly_fit_length(out->c + j, p->length, E->K);
         for (slong i = 0; i < p->length; i++) {
-            st |= ac_nf_map(t, E, gr_poly_coeff_srcptr(p, i, G->F->K), G->F, theta_img);
+            st |= ac_nf_map_apply(t, &M, gr_poly_coeff_srcptr(p, i, G->F->K));
             st |= gr_poly_set_coeff_scalar(out->c + j, i, t, E->K);
         }
     }
+    ac_nf_map_clear(&M);
     ac_nf_elem_free(t, E);
     return st == GR_SUCCESS;
 }

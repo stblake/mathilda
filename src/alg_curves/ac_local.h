@@ -42,6 +42,11 @@ void ac_loc_clear(AcLoc* G);
 int  ac_loc_from_bpoly_shift(AcLoc* G, const ac_bpoly_t f, gr_srcptr x0, gr_srcptr y0);
 /* G(u, v) = v^n f(x0 + u, 1/v), n = deg_y f: the fibre point y = infinity. */
 int  ac_loc_from_bpoly_inf(AcLoc* G, const ac_bpoly_t f, gr_srcptr x0);
+/* G(u, v) = f(x0 + u, y0 + v) for f = Sum_j c[j](x) y^j with c[j] polynomials
+ * over the field Kc, mapped into G->F by theta_img (the image of Kc's
+ * generator; Kc == NULL when the c[j] are already over G->F). */
+int  ac_loc_from_gpoly_shift(AcLoc* G, const gr_poly_struct* c, slong len, AcNF* Kc,
+                             gr_srcptr theta_img, gr_srcptr x0, gr_srcptr y0);
 /* Order of G at the origin (min i + j over the support); -1 for G = 0. */
 slong ac_loc_order(const AcLoc* G);
 
@@ -109,6 +114,34 @@ typedef struct {
 
 typedef int (*AcBranchFn)(void* ud, const AcBranchData* b);
 
+/* A cache of branch classes: owned copies (each in its own clone of the
+ * branch field) of what an enumeration handed its consumer, so expensive
+ * enumerations (deep Puiseux towers over number fields) run once and are
+ * replayed: the integral-basis loops need the same branches over a prime for
+ * every basis element and every division step.  The first AC_CACHE_CARRY
+ * carried elements are kept (x0, y0, and e.g. the image of a base field's
+ * generator). */
+#define AC_CACHE_CARRY 4
+typedef struct {
+    AcNF*        F;
+    slong        e, prec, count, ncarry;
+    int          inf_y;
+    gr_ptr       gamma, carry[AC_CACHE_CARRY];
+    gr_poly_t    v;
+} AcCachedBranch;
+
+typedef struct {
+    slong            num, alloc;
+    AcCachedBranch*  b;
+} AcBranchCache;
+
+void ac_branch_cache_init(AcBranchCache* C);
+void ac_branch_cache_clear(AcBranchCache* C);
+/* An AcBranchFn: ud is the AcBranchCache to append to. */
+int  ac_branch_cache_add(void* ud, const AcBranchData* b);
+/* Hand every cached class to fn (1 when every call returned nonzero). */
+int  ac_branch_cache_run(const AcBranchCache* C, AcBranchFn fn, void* ud);
+
 /* U = x0 + gamma T^e, V = y0 + v(T): the branch in its chart coordinates. */
 int ac_branch_coords(gr_poly_t U, gr_poly_t V, const AcBranchData* b);
 
@@ -120,9 +153,17 @@ int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0
                          gr_srcptr* extra, slong nextra, slong prec, int inf_y,
                          AcBranchFn fn, void* ud);
 
+/* The same from a chart G (over its field G->F) the caller built: carry[0..]
+ * (x0, y0, extras, all in G->F) are handed through, mapped along the field
+ * extensions the expansion needs. */
+int ac_branches_from_loc(const AcLoc* G, gr_srcptr* carry, slong ncarry, slong prec_x,
+                         int inf_y, AcBranchFn fn, void* ud);
+
 /* Every branch of f over the Galois class of roots alpha of the irreducible
  * p (finite fibre points, then y = infinity), one call per rational class;
- * carry[0] = alpha, carry[1] = y0. */
+ * carry[0] = alpha, carry[1] = y0.  prec < 0 requests, per branch, the
+ * T-precision e |prec| + 1 (e its ramification index) -- what a test of
+ * x-valuation |prec| needs (also for ac_branches_at_point). */
 int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
                       AcBranchFn fn, void* ud);
 /* The same for the curve f reduced mod p = P->mod.n, over the class of roots

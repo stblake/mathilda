@@ -65,13 +65,17 @@ ordinaryAtInfinityQ[F_Association, g0_, y_Symbol, z_Symbol] := Module[{g = Expan
   disc = rc[F, Discriminant[Expand[g], y]/Coefficient[Expand[g], y, n]^(2 n - 2)];
   rcDeg[F, disc, z] === 0];
 
-generalCurveData::usage = "generalCurveData[g, y, z] is the van Hoeij integral basis of the curve g(z, y) = 0 over Q as {N, D}: N an n x n matrix of polynomials in z with N[[i, j]] the coefficient of y^(j-1) in the numerator of w_(i-1), D the list of denominators (c[\"IntegralBasisData\"] of src/alg_curves). Throws a decline when the engine leaves the call unevaluated.";
+generalCurveData::usage = "generalCurveData[g, y, z, F] is the van Hoeij integral basis of the curve g(z, y) = 0 over the field F (Q when omitted; GF(p): the curve reduced mod p; a number field fieldNF[t, mu, ...]: g with coefficients polynomials in t) as {N, D}: N an n x n matrix of polynomials in z with N[[i, j]] the coefficient of y^(j-1) in the numerator of w_(i-1), D the list of denominators (c[\"IntegralBasisData\"] of src/alg_curves). Throws a decline when the engine leaves the call unevaluated.";
 generalCurveData[g_, y_Symbol, z_Symbol] := generalCurveData[g, y, z, fieldQ[]];
 generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
   (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p) *)
-  data = Quiet[If[F["Type"] === "GF",
-    AlgebraicCurve[g, {z, y}]["IntegralBasisData", Modulus -> F["p"]],
-    AlgebraicCurve[g, {z, y}]["IntegralBasisData"]]];
+  (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p);
+     over a number field Q(t)/(mu) the van Hoeij basis over it (P2b), the
+     curve's coefficients being polynomials in F["t"] as everywhere here *)
+  data = Quiet[Switch[F["Type"],
+    "GF", AlgebraicCurve[g, {z, y}]["IntegralBasisData", Modulus -> F["p"]],
+    "NF", AlgebraicCurves`IntegralBasisData[g, {z, y}, {F["t"], F["mu"]}],
+    _, AlgebraicCurve[g, {z, y}]["IntegralBasisData"]]];
   If[!MatchQ[data, {{_, _} ..}], throwDecline["integralBasis", <|"curve" -> g|>]];
   n = Length[data];
   {Table[Expand[Coefficient[Expand[data[[i, 1]]], y, j]], {i, n}, {j, 0, n - 1}],

@@ -117,11 +117,23 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
     if (prec <= 0) return st == GR_SUCCESS;
     if (G->len < 2 || G->c[1].length == 0) return 0;
     if (gr_is_zero(gr_poly_coeff_srcptr(G->c + 1, 0, K), K) == T_TRUE) return 0;
-    gr_poly_t R, D, Dinv, tmp;
+    gr_poly_t R, D, Dinv, tmp, E1;
     gr_poly_init(R, K);
     gr_poly_init(D, K);
     gr_poly_init(Dinv, K);
     gr_poly_init(tmp, K);
+    gr_poly_init(E1, K);
+    /* 1/G_V(U, V) is carried along by its own Newton step, Dinv <- Dinv +
+     * Dinv (1 - D Dinv): only the constant G_V(0, 0) -- the same at every
+     * step -- is ever inverted.  (gr_poly_inv_series inverts it afresh each
+     * call; over a deep number field one nf inversion is an extended gcd, and
+     * that dominated deep Puiseux towers.) */
+    {
+        gr_ptr c0 = ac_nf_elem_new(F);
+        st |= gr_inv(c0, gr_poly_coeff_srcptr(G->c + 1, 0, K), K);
+        st |= gr_poly_set_scalar(Dinv, c0, K);
+        ac_nf_elem_free(c0, F);
+    }
     slong cur = 1;
     while (st == GR_SUCCESS) {
         slong p = cur < prec ? (2 * cur < prec ? 2 * cur : prec) : prec;
@@ -137,7 +149,14 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
         }
         /* (Horner for the derivative: D_new = D V + R_old, so D = G_V) */
         if (R->length == 0 && p == prec) break;
-        st |= gr_poly_inv_series(Dinv, D, p, K);
+        /* Dinv: correct to precision cur against the previous D, which agrees
+         * with this D mod U^cur; one Newton step doubles it to p <= 2 cur */
+        st |= gr_poly_mullow(E1, D, Dinv, p, K);
+        st |= gr_poly_neg(E1, E1, K);
+        st |= gr_poly_add_si(E1, E1, 1, K);                  /* 1 - D Dinv */
+        st |= gr_poly_mullow(E1, E1, Dinv, p, K);
+        st |= gr_poly_add(Dinv, Dinv, E1, K);
+        st |= gr_poly_truncate(Dinv, Dinv, p, K);
         st |= gr_poly_mullow(tmp, R, Dinv, p, K);
         st |= gr_poly_sub(V, V, tmp, K);
         st |= gr_poly_truncate(V, V, p, K);
@@ -151,6 +170,7 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
     gr_poly_clear(D, K);
     gr_poly_clear(Dinv, K);
     gr_poly_clear(tmp, K);
+    gr_poly_clear(E1, K);
     return st == GR_SUCCESS;
 }
 
@@ -218,7 +238,11 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
         gr_poly_t vg;
         gr_poly_init(vg, K);
         gr_ptr dg = ac_nf_elem_new(F);
-        slong Pg = C->prec_x;          /* absolute T-precision */
+        /* absolute T-precision; a negative prec_x asks for e |prec_x| + 1, the
+         * precision a valuation test of order |prec_x| in x needs on a branch
+         * of ramification e (the integral-basis loops: a node needs 3 terms,
+         * not n k + 1) */
+        slong Pg = C->prec_x >= 0 ? C->prec_x : e * (-C->prec_x) + 1;
         int okg = compose_branch(vg, dg, F, leaf, steps, xis, nsteps, E, shift, Pg);
         if (okg) {
             AcBranchData bd;
@@ -543,27 +567,37 @@ static int pz_fibre(PzCtx* C, const ac_bpoly_t f, const fmpq_t x0q) {
     return ok;
 }
 
-int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0,
-                         gr_srcptr* extra, slong nextra, slong prec_x, int inf_y,
-                         AcBranchFn fn, void* ud) {
+int ac_branches_from_loc(const AcLoc* G, gr_srcptr* carry, slong ncarry, slong prec_x,
+                         int inf_y, AcBranchFn fn, void* ud) {
     PzCtx C;
     memset(&C, 0, sizeof C);
     C.fn = fn;
     C.ud = ud;
     C.prec_x = prec_x;
     C.inf_y = inf_y;
-    C.ncarry = 2 + nextra;
-    gr_ptr* carry = flint_malloc((size_t)C.ncarry * sizeof(gr_ptr));
-    carry[0] = (gr_ptr)x0;
-    carry[1] = (gr_ptr)y0;
-    for (slong k = 0; k < nextra; k++) carry[2 + k] = (gr_ptr)extra[k];
+    C.ncarry = ncarry;
+    gr_ptr* cw = flint_malloc((size_t)(ncarry > 0 ? ncarry : 1) * sizeof(gr_ptr));
+    for (slong k = 0; k < ncarry; k++) cw[k] = (gr_ptr)carry[k];
     PzStep* steps = flint_malloc(PZ_MAX_DEPTH * sizeof(PzStep));
+    int ok = pz_rec(&C, G, steps, NULL, cw, 0, 1);
+    flint_free(steps);
+    flint_free(cw);
+    return ok;
+}
+
+int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0,
+                         gr_srcptr* extra, slong nextra, slong prec_x, int inf_y,
+                         AcBranchFn fn, void* ud) {
+    slong ncarry = 2 + nextra;
+    gr_srcptr* carry = flint_malloc((size_t)ncarry * sizeof(gr_srcptr));
+    carry[0] = x0;
+    carry[1] = y0;
+    for (slong k = 0; k < nextra; k++) carry[2 + k] = extra[k];
     AcLoc G;
     ac_loc_init(&G, K);
     int ok = inf_y ? ac_loc_from_bpoly_inf(&G, f, x0) : ac_loc_from_bpoly_shift(&G, f, x0, y0);
-    if (ok) ok = pz_rec(&C, &G, steps, NULL, carry, 0, 1);
+    if (ok) ok = ac_branches_from_loc(&G, carry, ncarry, prec_x, inf_y, fn, ud);
     ac_loc_clear(&G);
-    flint_free(steps);
     flint_free(carry);
     return ok;
 }
@@ -639,6 +673,74 @@ int ac_fibre_branches_mod(const ac_bpoly_t f, const nmod_poly_t P, slong prec,
                           AcBranchFn fn, void* ud) {
     AcNF* K0 = ac_nf_new_fq(P->mod.n, P);
     return fibre_branches_in(f, K0, prec, fn, ud);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Branch cache                                                       */
+/* ------------------------------------------------------------------ */
+
+void ac_branch_cache_init(AcBranchCache* C) { memset(C, 0, sizeof *C); }
+
+void ac_branch_cache_clear(AcBranchCache* C) {
+    for (slong i = 0; i < C->num; i++) {
+        AcCachedBranch* c = C->b + i;
+        ac_nf_elem_free(c->gamma, c->F);
+        for (slong k = 0; k < c->ncarry; k++) ac_nf_elem_free(c->carry[k], c->F);
+        gr_poly_clear(c->v, c->F->K);
+        ac_nf_free(c->F);
+    }
+    flint_free(C->b);
+    memset(C, 0, sizeof *C);
+}
+
+int ac_branch_cache_add(void* ud, const AcBranchData* b) {
+    AcBranchCache* C = ud;
+    if (C->num == C->alloc) {
+        C->alloc = C->alloc ? 2 * C->alloc : 8;
+        C->b = flint_realloc(C->b, (size_t)C->alloc * sizeof(AcCachedBranch));
+    }
+    AcCachedBranch* c = C->b + C->num;
+    c->F = ac_nf_clone(b->F);
+    c->e = b->e;
+    c->prec = b->prec;
+    c->count = b->count;
+    c->inf_y = b->inf_y;
+    c->gamma = ac_nf_elem_new(c->F);
+    c->ncarry = FLINT_MIN(b->ncarry, AC_CACHE_CARRY);
+    gr_poly_init(c->v, c->F->K);
+    int st = ac_nf_elem_transfer(c->gamma, c->F, b->gamma, b->F);
+    for (slong k = 0; k < c->ncarry; k++) {
+        c->carry[k] = ac_nf_elem_new(c->F);
+        st |= ac_nf_elem_transfer(c->carry[k], c->F, b->carry[k], b->F);
+    }
+    gr_poly_fit_length(c->v, b->v->length, c->F->K);
+    for (slong i = 0; i < b->v->length; i++)
+        st |= ac_nf_elem_transfer(gr_poly_coeff_ptr(c->v, i, c->F->K), c->F,
+                                  gr_poly_coeff_srcptr(b->v, i, b->F->K), b->F);
+    _gr_poly_set_length(c->v, b->v->length, c->F->K);
+    _gr_poly_normalise(c->v, c->F->K);
+    C->num++;
+    return st == GR_SUCCESS;
+}
+
+int ac_branch_cache_run(const AcBranchCache* C, AcBranchFn fn, void* ud) {
+    for (slong i = 0; i < C->num; i++) {
+        const AcCachedBranch* c = C->b + i;
+        gr_srcptr carry[AC_CACHE_CARRY];
+        for (slong k = 0; k < c->ncarry; k++) carry[k] = c->carry[k];
+        AcBranchData bd;
+        bd.F = c->F;
+        bd.e = c->e;
+        bd.gamma = c->gamma;
+        bd.carry = carry;
+        bd.ncarry = c->ncarry;
+        bd.v = c->v;
+        bd.prec = c->prec;
+        bd.count = c->count;
+        bd.inf_y = c->inf_y;
+        if (!fn(ud, &bd)) return 0;
+    }
+    return 1;
 }
 
 /* PuiseuxSeries[c, {x, x0, n}] and PuiseuxSeries[c, {x, x0, n}, t]. */

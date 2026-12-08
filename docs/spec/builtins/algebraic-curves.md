@@ -249,6 +249,45 @@ In[3]:= IntegralBasis[(y^2 - x^3)^2 - x^7, {x, y}, Modulus -> 11]
 Out[3]= {1, y/x, y^2/x^3, (10 x^3 y + y^3)/x^5}
 ```
 
+- `IntegralBasis[f, {x, y}, Extension -> a]` (v0.7038) is the integral basis over the number
+  field Q(a): the integral closure of Q(a)[x] in Q(a)(x)[y]/(f). Every algebraic number in f
+  must lie in Q(a); it is written in a by `ToNumberField`, and `::extn` is issued otherwise.
+  The result is written back in a. The internal form
+  `AlgebraicCurves`IntegralBasisData[F, {x, y}, {t, mu}]` takes F with coefficients
+  polynomial in t modulo `mu(t)`. Trager's general-curve engine uses this form over its
+  number fields.
+  - The algorithm is van Hoeij's over K:
+    - the discriminant is factored over K by Trager's norm method;
+    - each prime's residue field K[x]/(P) is built directly from the norm data;
+    - the unknowns are written in K-coordinates θ^k x^t, so the conditions are rational.
+  - The certificate is the Dedekind relation over K, with the census Σ [E:K] e = n deg_K P.
+
+```mathematica
+In[5]:= IntegralBasis[y^2 - (x - Sqrt[2])^2 (x + 5), {x, y}, Extension -> Sqrt[2]]
+Out[5]= {1, y/(-Sqrt[2] + x)}
+```
+
+- *Efficiency (v0.7038, all three fields).*
+  - **Split fibres.** The fibre over each prime is split (`src/alg_curves/ac_etale.c`).
+    The simple roots of g(α, y), and every ordinary multiple point (squarefree tangent
+    cone, no vertical tangent), are handled as one étale algebra K0[y]/(s), resp.
+    K1[ξ]/(φ). Their branches are lifted by Newton's method in A[[T]], with no
+    factorisation and no field extension. Only the remaining singular points go through
+    Duval's expansion.
+  - **Cached branches.** Branches are enumerated once per prime, at the per-branch
+    precision e·k + 1 (`AcBranchCache`), and replayed for every basis element and step.
+  - **Cheap series.** Numerators are evaluated on a branch by binomial substitution
+    x = α + γT^e (truncated Horner) and Horner in w.
+  - **Field arithmetic.** Embedding θ into an extension uses one rational linear solve, not
+    a gcd over the large field. The Newton leaf series inverts its constant only once.
+    Chart coefficients are mapped through a table of θ-powers accumulated as rational
+    polynomials.
+  - **Certificate from the cache.** The ramification for the certificate is read from the
+    cached branches.
+  - **Timings.** The degree-8 curve of √x·√(1+√(1+x³)) took more than 60 s over Q and now
+    takes 0.07 s. Its base change to Q(√2), with residue fields of degree 24, takes 1.2 s
+    (71 s before the étale split).
+
 - `c["PlaceCounts", r, Modulus -> p]` (v0.7037) is `{N_1, …, N_r}`, where `N_k` is the
   number of places of degree 1 of the curve's function field over GF(p^k), i.e. points of
   the smooth projective model; p must be a prime > deg_y f.
