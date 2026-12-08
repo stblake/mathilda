@@ -52,6 +52,57 @@ polyReduceY[F_Association, cl0_List, h_List] := Module[{cl = cl0, n = Length[h],
     {k, Length[cl] - 1, n, -1}];
   rc[F, #] & /@ PadRight[Take[cl, Min[n, Length[cl]]], n]];
 
+polyPseudoReduceY::usage = "polyPseudoReduceY[F, cl, gl, x] is {r, e}: the pseudo-remainder of the polynomial with coefficient list cl = {c_0, c_1, ...} (polynomials over F) modulo the polynomial with coefficient list gl (degree n = Length[gl] - 1, leading coefficient lc): lc^e cl = Q g + r with r of degree < n given by its n coefficients, all polynomials in x over F (no division; e = 0 when lc is a constant of F, which is then divided out).";
+polyPseudoReduceY[F_Association, cl0_List, gl_List, x_Symbol] := Module[{cl = cl0, n = Length[gl] - 1, lc = Last[gl], top, e = 0, unit},
+  unit = FreeQ[lc, x];
+  Do[
+    top = cl[[k + 1]];
+    If[top =!= 0,
+      If[unit,
+        (* lc a nonzero constant: divide instead of scaling *)
+        With[{f = kc[F, top kInv[F, lc]]},
+          Do[cl[[k - n + j + 1]] = kc[F, cl[[k - n + j + 1]] - f gl[[j + 1]]], {j, 0, n - 1}]],
+        Do[cl[[a]] = kc[F, lc cl[[a]]], {a, k}];
+        Do[cl[[k - n + j + 1]] = kc[F, cl[[k - n + j + 1]] - top gl[[j + 1]]], {j, 0, n - 1}];
+        e++]];
+    cl[[k + 1]] = 0,
+    {k, Length[cl] - 1, n, -1}];
+  {PadRight[Take[cl, Min[n, Length[cl]]], n], e}];
+
+rowLeadAtInfinity::usage = "rowLeadAtInfinity[F, row, delta, x] is {key, N} for the polynomial row vector row with column shifts delta: key = max_j (deg row_j + delta_j) (-Infinity for the zero row), N the leading coefficients of the entries attaining it (0 elsewhere).";
+rowLeadAtInfinity[F_Association, row_List, delta_List, x_Symbol] := Module[{keys, k},
+  keys = Table[If[row[[j]] === 0, -Infinity, Exponent[row[[j]], x] + delta[[j]]], {j, Length[row]}];
+  k = Max[keys];
+  {k, Table[If[k =!= -Infinity && keys[[j]] === k, kLC[F, row[[j]], x], 0], {j, Length[row]}]}];
+
+reducedCoordinates::usage = "reducedCoordinates[F, R, delta, x, vs] are the coordinates over F[x] of the polynomial row vectors vs on the rows of the square matrix R, when R is reduced at infinity for the column shifts delta (its leading vectors, rowLeadAtInfinity, are independent over F: the normal form of normalizeAtInfinity). By the predictable-degree property v = Sum p_i R_i has key max(deg p_i + key_i) and leading vector Sum lc(p_i) N_i over the rows attaining it, so the coordinates come from repeated division at infinity: c = N(v) N^(-1), v -= Sum c_i x^(key(v) - key_i) R_i, each step lowering key(v). None when R is not reduced or some v is not in the row module (a negative shift).";
+reducedCoordinates[F_Association, R_List, delta_List, x_Symbol, vs_List] := Module[
+  {n = Length[R], kl, keys, Nm, ech, Ninv, out, nat},
+  (* the native kernel (flint_polymat.c), the same division at infinity *)
+  If[nativeQ[F],
+    nat = FLINT`PolynomialReducedCoordinates[R, delta, vs, x, Sequence @@ nativeOpts[F]];
+    If[ListQ[nat], Return[nat, Module]]];
+  kl = rowLeadAtInfinity[F, #, delta, x] & /@ R;
+  keys = First /@ kl; Nm = Last /@ kl;
+  If[MemberQ[keys, -Infinity], Return[None, Module]];
+  ech = kRowEchelon[F, Nm];
+  If[Length[ech[[2]]] =!= n, Return[None, Module]];
+  Ninv = ech[[3]];                         (* T . Nm = I *)
+  out = Table[
+    Module[{v = kc[F, #] & /@ v0, p = Table[0, {n}], kv, Nv, c, s, prev = Infinity},
+      While[!AllTrue[v, # === 0 &],
+        {kv, Nv} = rowLeadAtInfinity[F, v, delta, x];
+        If[!(kv < prev), Return[None, Module]];
+        prev = kv;
+        c = Table[kc[F, Sum[If[Nv[[a]] === 0, 0, Nv[[a]] Ninv[[a, i]]], {a, n}]], {i, n}];
+        s = kv - keys;
+        If[AnyTrue[Range[n], c[[#]] =!= 0 && s[[#]] < 0 &], Return[None, Module]];
+        v = Table[kc[F, v[[j]] - Sum[If[c[[i]] === 0, 0, c[[i]] x^s[[i]] R[[i, j]]], {i, n}]], {j, n}];
+        p = Table[If[c[[i]] === 0, p[[i]], kc[F, p[[i]] + c[[i]] x^s[[i]]]], {i, n}]];
+      p],
+    {v0, vs}];
+  If[MemberQ[out, None], None, out]];
+
 monicYCoefficients::usage = "monicYCoefficients[F, g, y] is {n, h}: the y-degree n of g and the coefficients h_j (j < n) of g / lc_y(g), so that y^n = -Sum h_j y^j in the function field.";
 monicYCoefficients[F_Association, g_, y_Symbol] := Module[{cl = CoefficientList[Expand[g], y], n, lc},
   n = Length[cl] - 1;
@@ -93,8 +144,8 @@ generalCurve::usage = "generalCurve[g, y, z, kinf, F] (F the base field, baseFie
 generalCurve[g0_, y_Symbol, z_Symbol] := generalCurve[g0, y, z, 0];
 generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer] := generalCurve[g0, y, z, kinf, baseField[]];
 generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
-  {g = If[F["Type"] === "GF", gfMod[Expand[g0], F["p"]], Expand[g0]], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, adj, det, Winv,
-   tensor, B, yp, gy, gz, Ycoord, E, Md, delta, w0},
+  {g = If[F["Type"] === "GF", gfMod[Expand[g0], F["p"]], Expand[g0]], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, Winv,
+   tensor, B, E, Md, delta, w0},
   (* the hypothesis at infinity, on the curve of y = Y z^(-kinf) *)
   If[!ordinaryAtInfinityQ[F, Together[g /. y -> y z^kinf], y, z],
     throwInternal["generalCurveInfinityNotOrdinary", <|"g" -> g, "kinf" -> kinf|>]];
@@ -119,15 +170,94 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
     (* rc, not a bare product: over GF(p) the denominator of W[[1]] divides L
        only mod p, and the rows must be polynomials *)
     R[[1]] = rc[F, # L] & /@ W[[1]]];
-  (* W^(-1) = L adj(R) / det R *)
-  det = kc[F, Det[R]];
+  (* W^(-1): row j holds the coordinates of y^(j-1) on the basis, i.e. of the
+     vector L e_j on the rows R.  When y is integral (g monic in y, as on every
+     curve the pipeline builds) they are polynomials of small degree, and since
+     R is reduced at infinity (its leading vectors are independent) they come
+     from division at infinity (reducedCoordinates), without the adjugate of R:
+     on a 6 x 6 basis of degree 46 over Q(Sqrt[3]) det R has degree 246 and
+     adj(R) cost 14 s, for a W^(-1) of degree 9.  Otherwise (y not integral:
+     W^(-1) is not polynomial) the adjugate route below. *)
+  Winv = reducedCoordinates[F, R, binf["delta"], z, Table[L UnitVector[n, j], {j, n}]];
+  If[Winv =!= None,
+    {Winv, tensor, E, Md} = generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Map[rc[F, #] &, Winv, {2}], delta],
+    {Winv, tensor, E, Md} = generalCurveAdjugate[F, g, y, z, n, h, L, R, W, delta]];
+  B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
+        "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
+  If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
+  Join[B, <|"E" -> E, "Md" -> Md,
+    "genus" -> Total[delta] - n + 1,
+    "dimL1" -> Total[Max[0, 1 - #] & /@ delta]|>]];
+
+generalCurveDerivation::usage = "generalCurveDerivation[F, B, z, n, L, R, Ycoord, dmul] is {E, Md} for the record B (\"W\" = R/L, \"Winv\", \"tensor\" set): E w_i' = Sum_j Md[[i, j]] w_j with E squarefree. Ycoord[[a]] = (dmul/L) y^(a-1) on the basis, polynomial: Winv with dmul = L when y is integral, adj(R) with dmul = det R on the adjugate route.";
+generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_List, Ycoord_List, dmul_] := Module[
+  {g = B["g"], y = B["y"], h = B["h"], gy, gz, yp, dy, Py, Lp = D[L, z], Tb, num, den, dens, E, Md},
+  (* y' = -g_z(y) / g_y(y), in the w-coordinates *)
+  gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
+  gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
+  yp = afScale[F, -1, afDivide[F, B, gz, gy]];
+  (* w_i' = Sum_a (W_ia' y^(a-1) + W_ia (a-1) y^(a-2) y'), formed with explicit
+     denominators so that only POLYNOMIAL vectors are multiplied: W = R/L,
+     y^(a-1) = Ycoord_a L / dmul, y' = Py/dy.  Then
+       w_i' = (dy Sum_a (R_ia' L - R_ia L') Ycoord_a + L Sum_a (a-1) R_ia (Ycoord_(a-1) Py))
+              / (L dmul dy).
+     The rational-function products of the plain formula cost 35 s per frame
+     over GF(31) on a degree-6 curve (every coordinate a large Together mod p)
+     against 0.15 s over Q *)
+  dy = kMonic[F, kLCM[F, Denominator[rc[F, #]] & /@ yp, z], z];
+  Py = rc[F, # dy] & /@ yp;          (* rc: dy cancels only mod p over GF(p) *)
+  Tb = Table[afTimesPoly[F, B, Ycoord[[b]], Py], {b, n - 1}];
+  num = Table[
+    kc[F, #] & /@ (dy Sum[kc[F, D[R[[i, a]], z] L - R[[i, a]] Lp] Ycoord[[a]], {a, n}] +
+                   L Sum[(a - 1) R[[i, a]] Tb[[a - 1]], {a, 2, n}]),
+    {i, n}];
+  den = kc[F, L dmul dy];
+  (* reduced denominators den/gcd, E their lcm, Md = num E / den exactly *)
+  dens = Map[If[# === 0, 1, kExactQuo[F, den, kGCD[F, #, den, z], z]] &, num, {2}];
+  E = kMonic[F, kLCM[F, Flatten[dens], z], z];
+  Md = Map[kc[F, kExactQuo[F, kc[F, # E], den, z]] &, num, {2}];
+  {E, Md}];
+
+generalCurveIntegralY::usage = "generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Winv, delta] is {Winv, tensor, E, Md} of generalCurve when y is integral, so that Winv (the coordinates of the y^j) is polynomial: the structure constants and the derivation from polynomial vectors only (no adjugate, no rational-function normal forms).";
+generalCurveIntegralY[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, Winv_List, delta_List] := Module[
+  {tensor = Table[Null, {n}, {n}], gl = kc[F, #] & /@ CoefficientList[g, y], lcg, pc, e, den2, c, qr, B, E, Md},
+  (* structure constants: w_i w_j = R_i R_j / L^2, the power-basis product of
+     two POLYNOMIAL rows, pseudo-reduced mod g (lc_y(g)^e R_i R_j = Q g + rem),
+     then rem . Winv / (L^2 lc^e) -- an exact polynomial division, since the
+     w_i are integral.  No rational-function normal form is taken (over
+     Q(theta) each was a Together and a norm: 4 s of 25 s on the 6 x 6 basis
+     of degree 46 over Q(Sqrt[3])). *)
+  lcg = Last[gl];
+  (* the native kernel (flint_polymat.c) for g monic up to a constant: the
+     same products, reduction and exact division over K[z] in C *)
+  If[nativeQ[F] && FreeQ[lcg, z] && lcg =!= 0,
+    With[{nat = FLINT`PolynomialStructureConstants[R, Winv, gl, L, z, Sequence @@ nativeOpts[F]]},
+      If[ListQ[nat],
+        tensor = Table[Select[Table[{k - 1, rc[F, nat[[i, j, k]]]}, {k, n}], #[[2]] =!= 0 &], {i, n}, {j, n}]]]];
+  If[!FreeQ[tensor, Null], Do[
+    {pc, e} = polyPseudoReduceY[F, Table[kc[F, Sum[R[[i, a + 1]] R[[j, k - a + 1]], {a, Max[0, k - n + 1], Min[k, n - 1]}]], {k, 0, 2 n - 2}], gl, z];
+    den2 = kc[F, L^2 lcg^e];
+    c = Table[
+      qr = kDivRem[F, kc[F, Sum[pc[[a]] Winv[[a, k]], {a, n}]], den2, z];
+      If[qr[[2]] =!= 0, throwInternal["generalCurveTensorNotIntegral", <|"i" -> i, "j" -> j, "k" -> k|>]];
+      rc[F, qr[[1]]], {k, n}];
+    tensor[[i, j]] = Select[Table[{k - 1, c[[k]]}, {k, n}], #[[2]] =!= 0 &];
+    tensor[[j, i]] = tensor[[i, j]],
+    {i, n}, {j, i, n}]];
+  B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
+        "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
+  {E, Md} = generalCurveDerivation[F, B, z, n, L, R, Winv, L];
+  {Winv, tensor, E, Md}];
+
+generalCurveAdjugate::usage = "generalCurveAdjugate[F, g, y, z, n, h, L, R, W, delta] is {Winv, tensor, E, Md} of generalCurve by the adjugate of R (W^(-1) = L adj(R)/det R): the route for a curve on which y is not integral (g not monic in y), where W^(-1) has denominators.";
+generalCurveAdjugate[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, delta_List] := Module[
+  {det, adj, Winv, tensor = Table[Null, {n}, {n}], B, E, Md},
+  {det, adj} = polyDetAdjugate[F, R, z];
   If[det === 0, throwInternal["generalCurveSingularBasis"]];
-  adj = polyAdjugate[F, R, z];
   Winv = Map[rc[F, # L/det] &, adj, {2}];
   B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
         "W" -> W, "Winv" -> Winv, "delta" -> delta|>;
   (* structure constants: power-basis product, reduced mod g, back to w *)
-  tensor = Table[Null, {n}, {n}];
   Do[
     With[{pc = polyReduceY[F, Table[Sum[W[[i, a + 1]] W[[j, k - a + 1]], {a, Max[0, k - n + 1], Min[k, n - 1]}], {k, 0, 2 n - 2}], h]},
       With[{c = Table[rc[F, Sum[pc[[a]] Winv[[a, k]], {a, n}]], {k, n}]},
@@ -137,47 +267,30 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
         tensor[[j, i]] = tensor[[i, j]]]],
     {i, n}, {j, i, n}];
   B["tensor"] = tensor;
-  (* y' = -g_z(y) / g_y(y), in the w-coordinates *)
-  Ycoord = Table[Winv[[a]], {a, n}];             (* y^(a-1) on the basis *)
-  gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
-  gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
-  yp = afScale[F, -1, afDivide[F, B, gz, gy]];
-  (* w_i' = Sum_a (W_ia' y^(a-1) + W_ia (a-1) y^(a-2) y'), formed with explicit
-     denominators so that only POLYNOMIAL vectors are multiplied: W = R/L,
-     y^(a-1) = adj_a L/det (Winv), y' = Py/dy.  Then
-       w_i' = (dy Sum_a (R_ia' L - R_ia L') adj_a + L Sum_a (a-1) R_ia (adj_(a-1) Py))
-              / (L det dy).
-     The rational-function products of the plain formula cost 35 s per frame
-     over GF(31) on a degree-6 curve (every coordinate a large Together mod p)
-     against 0.15 s over Q *)
-  Module[{dy, Py, Lp = D[L, z], Tb, num, den, g0, dens},
-    dy = kMonic[F, kLCM[F, Denominator[rc[F, #]] & /@ yp, z], z];
-    Py = rc[F, # dy] & /@ yp;          (* rc: dy cancels only mod p over GF(p) *)
-    Tb = Table[afTimesPoly[F, B, adj[[b]], Py], {b, n - 1}];
-    num = Table[
-      kc[F, #] & /@ (dy Sum[kc[F, D[R[[i, a]], z] L - R[[i, a]] Lp] adj[[a]], {a, n}] +
-                     L Sum[(a - 1) R[[i, a]] Tb[[a - 1]], {a, 2, n}]),
-      {i, n}];
-    den = kc[F, L det dy];
-    (* reduced denominators den/gcd, E their lcm, Md = num E / den exactly *)
-    dens = Map[If[# === 0, 1, kExactQuo[F, den, kGCD[F, #, den, z], z]] &, num, {2}];
-    E = kMonic[F, kLCM[F, Flatten[dens], z], z];
-    Md = Map[kc[F, kExactQuo[F, kc[F, # E], den, z]] &, num, {2}]];
-  If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
-  Join[B, <|"E" -> E, "Md" -> Md,
-    "genus" -> Total[delta] - n + 1,
-    "dimL1" -> Total[Max[0, 1 - #] & /@ delta]|>]];
+  (* y^(a-1) = adj_a L/det *)
+  {E, Md} = generalCurveDerivation[F, B, z, n, L, R, adj, det];
+  {Winv, tensor, E, Md}];
 
 afFromPowerList::usage = "afFromPowerList[F, B, p] is the element Sum_j p[[j+1]] y^j (p a list of n rational functions) on the basis of the general record B.";
 afFromPowerList[F_Association, B_Association, p_List] :=
   Table[rc[F, Sum[p[[a]] B["Winv"][[a, k]], {a, B["m"]}]], {k, B["m"]}];
 
-afDivide::usage = "afDivide[F, B, b, a] is b / a in the function field (a nonzero): the solution c of c . Mult(a) = b, with Mult(a) = P/L cleared of denominators and inverted by the adjugate of P over F[x].";
-afDivide[F_Association, B_Association, b_List, a_List] := Module[{x = B["x"], M, L, P, det, adj},
+afDivide::usage = "afDivide[F, B, b, a] is b / a in the function field (a nonzero): the solution c of c . Mult(a) = b, with Mult(a) = P/L cleared of denominators and inverted by the adjugate of P over F[x] (polyDetAdjugate: one native call for both).";
+afDivide[F_Association, B_Association, b_List, a_List] := Module[{x = B["x"], M, L, P, det, adj, bd, sol},
   M = afMultMatrix[F, B, a];
   L = kLCM[F, Denominator[rc[F, #]] & /@ Flatten[M], x];
   P = Map[kc[F, Together[# L]] &, M, {2}];
-  det = kc[F, Det[P]];
+  (* c . P = L b, i.e. P^T c = (L / bd) bn with bn = bd b polynomial: one
+     fraction-free solve (native, over Q and GF(p)) instead of the adjugate
+     and the determinant of P -- 2 s for an 8 x 8 P whose determinant has
+     degree 216, against a quotient of small degree *)
+  If[nativeQ[F] && MemberQ[{"Q", "GF"}, F["Type"]] && AllTrue[Flatten[P], kRationalPolyQ[#, x] &],
+    bd = kMonic[F, kLCM[F, Denominator[rc[F, #]] & /@ b, x], x];
+    With[{bn = kc[F, rc[F, # bd]] & /@ b},
+      If[AllTrue[bn, kRationalPolyQ[#, x] &],
+        sol = FLINT`PolynomialLinearSolve[Transpose[P], List /@ bn, x, Sequence @@ nativeOpts[F]];
+        If[ListQ[sol],
+          Return[Table[rc[F, L sol[[1, k, 1]]/(bd sol[[2]])], {k, B["m"]}], Module]]]]];
+  {det, adj} = polyDetAdjugate[F, P, x];
   If[det === 0, throwInternal["afDivideZeroDivisor"]];
-  adj = polyAdjugate[F, P, x];
   Table[rc[F, L Sum[b[[i]] adj[[i, k]], {i, B["m"]}]/det], {k, B["m"]}]];

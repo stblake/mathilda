@@ -75,11 +75,11 @@ hermiteSolveGeneral[F_Association, B_Association, A_List, U_, V_, k_Integer, x_S
       kRem[F, nd[[1]] e[[2]] kInv[F, e[[1]]], V, x]]];
   T = rc[F, U V/B["E"]];
   S = Table[modV[rc[F, If[i === j, -k U Vp, 0] + T B["Md"][[i, j]]]], {i, m}, {j, m}];
-  det = kRem[F, kc[F, Det[S]], V, x];
+  {det, adj} = polyDetAdjugate[F, S, x];
+  det = kRem[F, det, V, x];
   eg = kExtGCD[F, det, V, x];
   If[kDeg[F, eg[[1]], x] > 0, throwInternal["HermiteNonInvertibleCongruence", <|"V" -> V|>]];
   inv = kc[F, eg[[2]] kInv[F, eg[[1]]]];
-  adj = polyAdjugate[F, S, x];
   (* B S == A (mod V):  B = A adj(S) det^(-1) *)
   Table[kRem[F, kc[F, inv Sum[A[[i]] adj[[i, j]], {i, m}]], V, x], {j, m}]];
 

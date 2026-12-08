@@ -164,6 +164,14 @@ polyAdjugate[F_Association, H_List, x_Symbol] := Module[{n = Length[H], nat},
     If[ListQ[nat], Return[nat[[2]]]]];
   Table[kc[F, (-1)^(i + j) Det[Drop[H, {j}, {i}]]], {i, n}, {j, n}]];
 
+polyDetAdjugate::usage = "polyDetAdjugate[F, H, x] is {det, adj}: the determinant and the adjugate of the square polynomial matrix H over F[x], both from one FLINT` kernel call when nativeQ[] (over Q and GF(p) FLINT's polynomial matrices: determinant by interpolation, inverse by fraction-free solving), else Det and cofactor expansion.";
+polyDetAdjugate[F_Association, H_List, x_Symbol] := Module[{n = Length[H], nat},
+  If[n === 1, Return[{kc[F, H[[1, 1]]], {{1}}}]];
+  If[nativeQ[F],
+    nat = FLINT`PolynomialDetAdjugate[H, x, Sequence @@ nativeOpts[F]];
+    If[ListQ[nat], Return[nat]]];
+  {kc[F, Det[H]], Table[kc[F, (-1)^(i + j) Det[Drop[H, {j}, {i}]]], {i, n}, {j, n}]}];
+
 idealReduce::usage = "idealReduce[F, B, I] removes from I = M/den every irreducible prime-field factor q of den that divides all entries of M, so that the representation stays small.";
 idealReduce[F_Association, B_Association, I_Association] := Module[{x = B["x"], M = I["M"], den = I["den"], g, nat},
   If[FreeQ[den, x], Return[<|"M" -> M, "den" -> den|>]];

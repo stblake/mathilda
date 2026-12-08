@@ -125,7 +125,7 @@ static int ix_fibre_ex(IxOut* O, IxGen* gen, const ac_bpoly_t f, const ac_bpoly_
     if (ok && ga->length == 0)                  /* x - x0 divides g */
         ok = gr_poly_set(h, fa, K0->K) == GR_SUCCESS;
     else if (ok && fa->length >= 2 && ga->length >= 2)
-        ok = gr_poly_gcd(h, fa, ga, K0->K) == GR_SUCCESS;
+        ok = ac_nf_poly_gcd(h, fa, ga, K0) == GR_SUCCESS;
     AcNFFactor fac;
     memset(&fac, 0, sizeof fac);
     if (ok && h->length >= 2) ok = ac_nf_factor(&fac, h, K0);

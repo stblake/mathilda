@@ -401,7 +401,17 @@ kGCD[F_Association, a_, b_, x_Symbol] := Module[{nat, p = kc[F, a], q = kc[F, b]
     If[q =!= 0 && Exponent[p, x] > Exponent[q, x], {p, q} = {q, kRem[F, p, q, x]}];
     nat = FLINT`PolynomialFieldGCD[p, q, x, Sequence @@ nativeOpts[F]];
     If[Head[nat] =!= FLINT`PolynomialFieldGCD, Return[nat]]];
+  (* over Q and GF(p), polynomials with rational coefficients: the gcd itself,
+     made monic -- the extended gcd computed cofactors only to drop them (57
+     calls, 1.7 s of a general-curve record of degree 8) *)
+  If[(F["Type"] === "Q" || F["Type"] === "GF") && kRationalPolyQ[p, x] && kRationalPolyQ[q, x],
+    Return[Which[p === 0 && q === 0, 0, p === 0, kMonic[F, q, x], q === 0, kMonic[F, p, x],
+      F["Type"] === "GF", kMonic[F, gfMod[PolynomialGCD[p, q, Modulus -> F["p"]], F["p"]], x],
+      True, kMonic[F, PolynomialGCD[p, q], x]]]];
   First[kExtGCD[F, a, b, x]]];
+
+kRationalPolyQ::usage = "kRationalPolyQ[p, x] is True when p is a polynomial in x alone with rational coefficients.";
+kRationalPolyQ[p_, x_Symbol] := PolynomialQ[p, x] && VectorQ[CoefficientList[p, x], rationalNumberQ];
 
 kTrace::usage = "kTrace[F, a] is the trace of the element a of F down to the prime field: the trace of multiplication by a on the power basis 1, t, ..., t^(n-1) of Q(theta); a itself over Q and GF(p).";
 kTrace[F_Association, a_] := If[!fieldExtQ[F], kc[F, a],

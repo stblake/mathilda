@@ -287,6 +287,19 @@ Out[5]= {1, y/(-Sqrt[2] + x)}
   - **Timings.** The degree-8 curve of √x·√(1+√(1+x³)) took more than 60 s over Q and now
     takes 0.07 s. Its base change to Q(√2), with residue fields of degree 24, takes 1.2 s
     (71 s before the étale split).
+  - **Large residue fields (unreleased: integral-basis optimisation).**
+    - A repeated root of a fibre that is linear over the residue field K0 is
+      irreducible: `ac_nf_factor` no longer computes its Trager norm (a resultant
+      and a factorisation over Q of degree [K0 : Q]).
+    - Over a number field, gcd and extended gcd (squarefree parts of fibres,
+      tangent cones, the inverse of g_y in the Newton lifts) use the certified
+      multi-modular engine of `src/poly/ffield` (`ac_nf_poly_gcd`,
+      `ac_nf_poly_xgcd`). The Euclidean remainder sequence swells with the field
+      degree. FLINT's Euclidean routine stays as the fallback.
+    - On a degree-6 curve over Q(3^(1/6)), with a residue field of degree 36:
+      50.3 s became 8.4 s. Over Q(3^(1/3) + √3), with a non-binomial minimal
+      polynomial, 70.3 s became 10.6 s. The basis is unchanged
+      (`tools/intbasis_bench.m`).
 
 - `c["PlaceCounts", r, Modulus -> p]` (v0.7037) is `{N_1, …, N_r}`, where `N_k` is the
   number of places of degree 1 of the curve's function field over GF(p^k), i.e. points of

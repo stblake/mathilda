@@ -235,6 +235,14 @@ options and `"Products"` as above; with `"Products" -> {{h}, table}` applied to 
 identity matrix, it gives the determinant (the norm) and adjugate of the
 multiplication matrix of `h`.
 
+Over Q and GF(p) (unreleased: integral-basis optimisation) it uses FLINT's
+specialised polynomial matrices (`fmpz_poly_mat`, `nmod_poly_mat`): the determinant
+by evaluation and interpolation, and the adjugate as `±Ainv` from the fraction-free
+inverse `Ainv/den` (`den = ±det`). Rational coefficients are cleared first (A = Az/D:
+det A = det Az / Dⁿ, adj A = adj Az / Dⁿ⁻¹). A singular matrix, and Q(θ), take the
+generic cofactor expansion. On the 8 × 8 multiplication matrix of a general curve
+this is 0.6 s instead of 3.3 s.
+
 ```mathematica
 In[1]:= FLINT`PolynomialDetAdjugate[{{x^2 + 1, x}, {x, 1 + x}}, x]
 Out[1]= {1 + x + x^3, {{1 + x, -x}, {-x, 1 + x^2}}}
@@ -317,6 +325,85 @@ Trager residue polynomial took 14 s where the Euclidean route took 74 s.
 ```mathematica
 In[1]:= FLINT`PolynomialFieldGCD[x^2 - 2, x^2 - t x, x, Extension -> {t, t^2 - 2}]
 Out[1]= -t + x
+```
+
+## FLINT`PolynomialLinearSolve
+
+`` FLINT`PolynomialLinearSolve[a, b, x, opts] `` (unreleased: integral-basis
+optimisation) gives `{X, d}`: a polynomial matrix `X` and a nonzero polynomial `d`
+with `a . X == d b`, for a square nonsingular `a` over K[x]. K is Q or GF(p)
+(`Modulus -> p`). It uses FLINT's fraction-free solving (`fmpz_poly_mat_solve`,
+`nmod_poly_mat_solve`; over Q the denominators of `a` and `b` are cleared and `d`
+absorbs them). A singular `a`, and Q(θ), leave the call unevaluated.
+
+Trager's `afDivide` divides two function-field elements with it: one right-hand side
+instead of the determinant and adjugate of the multiplication matrix (2.06 s to
+0.49 s on an 8 × 8 matrix whose determinant has degree 216).
+
+```mathematica
+In[1]:= FLINT`PolynomialLinearSolve[{{x, 1}, {1, x}}, {{1}, {0}}, x]
+Out[1]= {{{x}, {-1}}, -1 + x^2}
+```
+
+## FLINT`PolynomialCharacteristicPolynomial
+
+`` FLINT`PolynomialCharacteristicPolynomial[m, x, opts] `` (unreleased:
+integral-basis optimisation) gives the coefficient list `{c_0, …, c_n}` of
+`det(T IdentityMatrix[n] - m) = Σ c_k T^k` for a square polynomial matrix over K[x],
+by Berkowitz's division-free algorithm over the ring K[x]. It takes the field
+options above.
+
+Trager's residue norm `Norm(Z D' - G)` of a general record is `det(Z D' Id - Mult(G))`
+(the basis has w₀ = 1), i.e. `χ(Z D')` for this characteristic polynomial: a
+univariate computation instead of a bivariate determinant (7.5 s to 0.5 s over Q, 2.7
+s to 0.02 s mod 31, on an 8 × 8 record).
+
+```mathematica
+In[1]:= FLINT`PolynomialCharacteristicPolynomial[{{x, 1}, {2, x^2}}, x]
+Out[1]= {-2 + x^3, -x - x^2, 1}
+```
+
+## FLINT`PolynomialReducedCoordinates
+
+`` FLINT`PolynomialReducedCoordinates[r, shifts, v, x, opts] `` (unreleased:
+integral-basis optimisation) gives the coordinates over K[x] of the rows of `v` on the
+rows of the square matrix `r`. The rows of `r` must be reduced at infinity for the
+column shifts: the leading coefficient vectors of the rows, taken where
+`deg r_ij + shifts_j` is greatest, are independent over K. This is the form
+`FLINT`PolynomialWeakPopovForm` and Trager's `normalizeAtInfinity` return.
+
+By the predictable-degree property, `Σ p_i r_i` has key `max(deg p_i + key_i)` and
+leading vector `Σ lc(p_i) N_i` over the rows that attain it. So the coordinates come
+from division at infinity: `c = N(v) N⁻¹`, then `v -= Σ c_i x^(key(v) - key_i) r_i`,
+until `v = 0`. Each step lowers the key. The call stays unevaluated when `r` is not
+reduced, or when a row of `v` is not in the row module (a negative shift).
+
+Trager's general record takes `W⁻¹` this way (the coordinates of `L y^j` on the
+normalised rows). Its degree is small even when `det r` is large: degree 9 against
+246 on a 6 × 6 basis over Q(√3), where the adjugate took 14 s.
+
+```mathematica
+In[1]:= FLINT`PolynomialReducedCoordinates[{{x, 1}, {0, x}}, {0, 0}, {{x^2, 2 x}}, x]
+Out[1]= {{x, 1}}
+```
+
+## FLINT`PolynomialStructureConstants
+
+`` FLINT`PolynomialStructureConstants[r, winv, gl, l, x, opts] `` (unreleased:
+integral-basis optimisation) gives the structure constants `T` of the basis
+`w_i = Σ_j r[[i, j]] y^(j-1) / l` of the curve `Σ_j gl[[j]] y^(j-1) = 0`:
+`w_i w_j = Σ_k T[[i, j, k]] w_k`, with `T` polynomial in `x`.
+- `gl[[-1]]` must be a nonzero constant (the curve monic in y up to a unit).
+- `winv[[a]]` are the polynomial coordinates of `y^(a-1)` on the basis.
+
+It forms `r_i r_j` in the power basis, reduces it modulo the curve, multiplies by
+`winv`, and divides by `l²` exactly. It stays unevaluated when out of scope, or when a
+division is not exact (the basis is not integral). This is Trager's general record
+(`generalCurve`): 4 s of package arithmetic on a degree-6 curve over Q(√3).
+
+```mathematica
+In[1]:= FLINT`PolynomialStructureConstants[{{1, 0}, {0, 1}}, {{1, 0}, {0, 1}}, {-x^3 - 1, 0, 1}, 1, x]
+Out[1]= {{{1, 0}, {0, 1}}, {{0, 1}, {1 + x^3, 0}}}
 ```
 
 ---
