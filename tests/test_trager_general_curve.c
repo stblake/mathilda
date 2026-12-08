@@ -372,7 +372,7 @@ static void test_record_routes(void) {
             "  Table[Select[Table[{k - 1, rc[F, tn[[i, j, k]]]}, {k, n}], #[[2]] =!= 0 &], {i, n}, {j, n}] === tB[\"tensor\"]]]]]]");
     /* the residue norm as chi(Z D') against the bivariate determinant, and the
      * division by one fraction-free solve against the adjugate route */
-    TR_TRUE("AllTrue[{tQ, fieldGF[37]}, Function[F, AllTrue[tMons[[{4, 6, 9, 10}]], Function[mk,"
+    TR_TRUE("AllTrue[{tQ, fieldGF[37], fieldNF[tt, tt^2 + 1, I]}, Function[F, AllTrue[tMons[[{4, 6, 9, 10}]], Function[mk,"
             " Module[{g = If[F[\"Type\"] === \"GF\", gfMod[mk[[1]], 37], mk[[1]]], tB, n, G, Dn, el, ref, a, b, q1, q2},"
             "  tB = generalCurve[g, y, z, mk[[2]], F]; n = tB[\"m\"];"
             "  SeedRandom[n + 1]; G = Table[RandomInteger[{-3, 3}] + z^RandomInteger[{0, 3}], {n}]; Dn = z^3 + 2 z + 5;"

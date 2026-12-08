@@ -226,12 +226,16 @@ generalResidueNorm[F_Association, B_Association, G_List, Dn_, Z_Symbol] := Modul
   (* With w_0 = 1, Mult(Z D' - G) = Z D' Id - Mult(G), and its determinant is
      chi(Z D') for chi(T) = det(T Id - Mult(G)) over K[x] -- a univariate
      characteristic polynomial (native, Berkowitz) instead of a bivariate
-     determinant (6 s of 13 s on an 8 x 8 record).  Over Q and GF(p), entries
-     with rational coefficients; otherwise the determinant below. *)
-  If[nativeQ[F] && MemberQ[{"Q", "GF"}, F["Type"]] &&
+     determinant (6 s of 13 s on an 8 x 8 record).  Over Q, GF(p) and Q(theta),
+     entries polynomial with rational coefficients (in x, and t over Q(theta):
+     the result is then reduced mod mu, which every Q(theta) caller does with
+     kc anyway); otherwise the determinant below. *)
+  If[nativeQ[F] && MemberQ[{"Q", "GF", "NF"}, F["Type"]] &&
      Table[afTensorProduct[B, afUnit[B, i], afUnit[B, 0]], {i, 0, m - 1}] === IdentityMatrix[m],
     MG = Table[kc[F, #] & /@ afTensorProduct[B, afUnit[B, i], G], {i, 0, m - 1}];
-    If[AllTrue[Flatten[MG], kRationalPolyQ[#, x] &],
+    If[AllTrue[Flatten[MG], If[F["Type"] === "NF",
+         PolynomialQ[#, {x, F["t"]}] && VectorQ[Flatten[{CoefficientList[#, {x, F["t"]}]}], rationalNumberQ],
+         kRationalPolyQ[#, x]] &],
       cp = FLINT`PolynomialCharacteristicPolynomial[MG, x, Sequence @@ nativeOpts[F]];
       (* Horner: a constant Dn has D' = 0, and (Z D')^0 would be 0^0 *)
       If[ListQ[cp], Return[Expand[Fold[#1 Z Dp + #2 &, 0, Reverse[cp]]], Module]]]];
