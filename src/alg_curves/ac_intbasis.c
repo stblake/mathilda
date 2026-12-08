@@ -40,6 +40,7 @@
 #include <flint/fmpz_poly_factor.h>
 
 #include "eval.h"
+#include "core.h"     /* tc_deadline_passed / tc_note_deadline */
 
 typedef struct {
     slong              n;        /* deg_w g                                 */
@@ -282,11 +283,14 @@ static void monic_model(ac_bpoly_t g, const ac_bpoly_t f) {
     fmpz_poly_clear(pw);
 }
 
-static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
-    (void)r; (void)n;
-    Expr* v = ac_slot_get(c, AC_SLOT_INTEGRAL_BASIS);
+/* Compute the basis once and cache it as exact data (returns an owned copy): a List of pairs
+ * {N_d(x, y), D_d(x)} with b_d = N_d / D_d, N_d a polynomial with rational
+ * coefficients (expanded, in y -- not in the monic-model variable w = a y)
+ * and D_d in Z[x].  NULL after a message on failure. */
+static Expr* integral_basis_data(AcCurve* c) {
+    Expr* v = ac_slot_get(c, AC_SLOT_INTEGRAL_BASIS_DATA);
     if (v) return v;
-    const char* H = SYM_IntegralBasis;
+    const char* H = ac_call_head(SYM_IntegralBasis);
     ac_bpoly_t g;
     ac_bpoly_init(g);
     monic_model(g, c->f);
@@ -308,7 +312,7 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
         fmpq_mpoly_set_coeff_fmpq_ui(B.N + d, one, e, B.ctx);
         fmpq_clear(one);
     }
-    int ok = 1;
+    int ok = 1, timed_out = 0;
     fmpz_poly_t disc;
     fmpz_poly_init(disc);
     ok = ac_bpoly_disc_y(disc, g);
@@ -327,6 +331,9 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
             if (fac->exp[i] < 2) continue;
             slong vmax = fac->exp[i] / 2;      /* the index exponent at p is <= v_p(disc)/2 */
             for (slong guard = 0; guard <= vmax; guard++) {
+                /* a TimeConstrained deadline: clean return (locals freed
+                 * below), the evaluator raises the abort at its next poll */
+                if (tc_deadline_passed()) { tc_note_deadline(); timed_out = 1; ok = 0; break; }
                 int rr = try_divide(&B, g, d, fac->p + i);
                 if (rr < 0) { ok = 0; break; }
                 if (rr == 0) break;
@@ -342,7 +349,7 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
         ac_msg(H, "intern", "Internal inconsistency: index degree %ld, discriminant degree %ld, finite ramification %ld.",
                (long)sumdeg, (long)fmpz_poly_degree(disc), (long)ram);
         ok = 0;
-    } else if (!ok) {
+    } else if (!ok && !timed_out) {
         ac_msg(H, "fail", "%s", "The integral basis computation failed.");
     }
     Expr* out = NULL;
@@ -366,7 +373,7 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
             Expr* num = ac_eval(ac_fn(SYM_Expand, 1, expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)nt)));
             free(terms);
             Expr* den = ac_fmpz_poly_to_expr(B.D + d, c->x);
-            items[d] = ac_eval(ac_fn(SYM_Times, 2, num, ac_fn(SYM_Power, 2, den, expr_new_integer(-1))));
+            items[d] = ac_fn(SYM_List, 2, num, den);
         }
         fmpq_clear(q);
         expr_free(ae);
@@ -383,7 +390,32 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
     flint_free(B.D);
     fmpq_mpoly_ctx_clear(B.ctx);
     ac_bpoly_clear(g);
-    return out ? ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS, out) : NULL;
+    return out ? ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS_DATA, out) : NULL;
+}
+
+static Expr* prop_integral_basis_data(AcCurve* c, Expr* const* r, size_t n) {
+    (void)r; (void)n;
+    return integral_basis_data(c);   /* owned */
+}
+
+static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
+    (void)r; (void)n;
+    Expr* v = ac_slot_get(c, AC_SLOT_INTEGRAL_BASIS);
+    if (v) return v;
+    Expr* data = integral_basis_data(c);   /* owned copy */
+    if (!data) return NULL;
+    size_t len = data->data.function.arg_count;
+    Expr** items = malloc((len > 0 ? len : 1) * sizeof(Expr*));
+    for (size_t d = 0; d < len; d++) {
+        Expr* pr = data->data.function.args[d];
+        items[d] = ac_eval(ac_fn(SYM_Times, 2, expr_copy(pr->data.function.args[0]),
+                                 ac_fn(SYM_Power, 2, expr_copy(pr->data.function.args[1]),
+                                       expr_new_integer(-1))));
+    }
+    Expr* out = ac_list(items, len);
+    free(items);
+    expr_free(data);
+    return ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS, out);
 }
 
 static const char* DOC_IB =
@@ -405,6 +437,9 @@ static const char* DOC_IB =
 
 void ac_intbasis_register(void) {
     ac_register_property("IntegralBasis", SYM_IntegralBasis, prop_integral_basis, 0, 0, DOC_IB);
+    /* c["IntegralBasisData"]: the same basis as exact {N_d(x, y), D_d(x)} pairs,
+     * for consumers that need the numerators and denominators apart (Trager). */
+    ac_register_property("IntegralBasisData", NULL, prop_integral_basis_data, 0, 0, NULL);
 }
 
 #else /* !USE_FLINT */

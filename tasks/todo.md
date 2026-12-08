@@ -1,3 +1,23 @@
+# Trager for general algebraic function fields F(x, y) = 0 (2026-12-08)
+
+Plan: ~/.claude/plans/now-that-we-have-steady-teacup-of-bc6a232a-986c-4a5d-995c-9147789b2e96.md; design notes in docs/notes/TRAGER_PLAN.md ("General curves").
+Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "General"); the simple-radical engine (with Kummer/Unnest) stays the fast path, the general engine runs only after a decline.
+
+- [x] P1 docs: TRAGER_PLAN.md "General curves" section, delta_alpha derivation, this checklist
+- [x] P2a (v0.7035) c["IntegralBasisData"] (exact {N_d, D_d}) over Q + TimeConstrained polling in the van Hoeij loop
+- [ ] P2b C: van Hoeij IntegralBasis over Q(theta) (field-generic ac_bpoly); tests in test_alg_curves_ff
+- [ ] P3 C: IntegralBasis over GF(p), p > deg_y F (nmod / fq_nmod), Modulus -> p; tests
+- [ ] P4 FLINT`PolynomialHermiteForm "Products" accepts a sparse structure-constant tensor; tests
+- [x] P5 (v0.7035) CurveGeneral.m: record (num/den, tensor, E/M, delta, genus, dim L(1)); Arithmetic.m dispatch; test_trager_general_curve
+- [x] P6 (v0.7035) shift x = a + 1/z (+ yh = Y/z^k: monic, no monic-model blow-up), coupled Hermite (Ch 4 eq. 11), R(Z) by norm; test_trager_general_hermite
+- [x] P7a (v0.7035) idealSum, delta_alpha = <D_a> + <D_a, G - alpha D'>^e over D_a = gcd(D, Norm(alpha D' - G)), principality, genus-0 complete
+- [ ] P7b goodPrimeGeneral + torsion order mod p (needs P3); until then positive genus searches N <= 4 and declines (TragerGeneral:torsion)
+- [x] P8a (v0.7035) Surface.m (atoms, primitive element, lex GB shape position), TragerIntegrateCurve[f, {F, y}, x], $GeneralCurves (pinned only), $LastEngine, dispatch after radical/Kummer/Unnest declines
+- [ ] P8b Ch 3 K0, Kauers general, radical-through-general differential suite; was: Ch 3 K0, Surface.m (towers/composita by lex GB), Kauers general, TragerIntegrateCurve general branch, $GeneralCurves gate, $LastEngine; test_trager_general_integrate + radical-through-general differential suite
+- [ ] P9 FriCAS stress corpus (+~150 general-curve integrands): 0 WRONG / 0 DISAGREE, BASELINE
+- [ ] P10 spec (calculus.md, algebraic-curves.md), changelog, docstrings, review section, lessons; decide cascade gate at stage 16a
+- [ ] Follow-ups found: (a) van Hoeij slow at a high-multiplicity point at infinity (Sqrt[x] Sqrt[1 + Sqrt[1 + x^3]]/x: 284 s, z^48); (b) log arguments over large residue fields (degree-8 Root presentation, 7103 leaves); (c) (1 + x)^(1/3)/(Sqrt[x] + 1) declines after ~10 s at the N <= 4 cap
+
 # Bertrand's hyperelliptic integration, src/internal/bertrand/ (2026-12-03, v0.6983)
 
 Plan: ~/.claude/plans (approved). Paper: "bertrand 1995 - hyperelliptic integrals.pdf".

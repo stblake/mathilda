@@ -116,6 +116,8 @@ idealTimes[F_Association, B_Association, I_Association, J_Association] := Module
 nativeIdeal::usage = "nativeIdeal[F, B, rows, gens, D, den] is the ideal <|\"M\" -> H, \"den\" -> d|> of the module spanned by the products r g (r in rows, g in gens, both coordinate lists of integral elements) divided by den, in lowest terms -- one call of the FLINT` Hermite-form kernel (products by the multiplication table B[\"mult\"], elimination modulo D unless D is None, common factors of den removed) -- or None when the kernels are off or decline (the caller then runs the package routines). The products, the Hermite form and idealReduce of the package routines in one step, with the same result.";
 nativeIdeal[F_Association, B_Association, rows_List, gens_List, D_, den_] := Module[{r},
   If[!nativeQ[F], Return[None]];
+  (* the C "Products" kernel reads the single-term radical table only *)
+  If[generalCurveQ[B], Return[None]];
   r = FLINT`PolynomialHermiteForm[rows, B["x"], "Products" -> {gens, B["mult"]},
     Sequence @@ If[D === None, {}, {"DeterminantMultiple" -> D}], "Denominator" -> den,
     Sequence @@ nativeOpts[F]];

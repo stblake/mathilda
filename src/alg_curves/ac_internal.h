@@ -216,6 +216,7 @@ enum {
     AC_SLOT_SINGULARITIES,
     AC_SLOT_GENUS,
     AC_SLOT_INTEGRAL_BASIS,
+    AC_SLOT_INTEGRAL_BASIS_DATA, /* {{N_d(x, y), D_d(x)}, ...}                 */
     AC_SLOT_DIFFERENTIALS,
     AC_SLOT_MONODROMY,
     AC_SLOT_HOMOLOGY,

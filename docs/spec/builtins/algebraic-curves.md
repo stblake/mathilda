@@ -217,6 +217,18 @@ In[1]:= IntegralBasis[y^3 - x^7, {x, y}]
 Out[1]= {1, y/x^2, y^2/x^4}
 ```
 
+- `c["IntegralBasisData"]` (v0.7035) is the same basis as exact pairs `{N_d(x, y), D_d(x)}`,
+  where `b_d = N_d / D_d` and `N_d` is expanded in `y`. Consumers that need the numerators
+  and denominators separately use it; it is cached with the curve. Trager's algorithm on
+  general curves reads it.
+  - A `TimeConstrained` deadline is polled between the integrality steps, and the
+    computation returns cleanly when the deadline passes.
+
+```mathematica
+In[2]:= AlgebraicCurve[y^3 - x^7, {x, y}]["IntegralBasisData"]
+Out[2]= {{1, 1}, {y, x^2}, {y^2, x^4}}
+```
+
 ## HolomorphicDifferentials
 - `HolomorphicDifferentials[c]`: g functions P_k/f_y. Each one, multiplied by
   dx, is a holomorphic differential, and together they form a basis.

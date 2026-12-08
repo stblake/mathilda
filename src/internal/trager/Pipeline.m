@@ -261,7 +261,28 @@ TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := t
   r = catchTrager[integrateComponent[a, x, m, G, method]];
   If[tragerFailQ[r], failToList[r], r]];
 
+(* The curve-level entry for an arbitrary plane curve F(x, y) = 0: the       *)
+(* general engine (GeneralPipeline.m) on F itself.  Returns the antiderivative *)
+(* in x and y, checked by differentiation on the curve, or a failure list.    *)
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r},
+  r = catchTrager[
+    Trager`$LastEngine = "General";
+    With[{res = integrateGeneralCurve[f, Fxy, y, x, method]},
+      With[{ad = generalAntiderivative[res]},
+        If[!curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
+        ad]]];
+  If[tragerFailQ[r], failToList[r], r]];
+
+curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y), exactly: the numerator of the difference is reduced modulo Fxy in y.";
+curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{yy = Unique["yy"], d},
+  d = Together[(D[ad /. y -> yy[x], x] /. Derivative[1][yy][x] -> (-D[Fxy, x]/D[Fxy, y] /. y -> yy[x])) /. yy[x] -> y] - f;
+  PolynomialRemainder[Expand[Numerator[Together[d]]], Expand[Fxy], y] === 0];
+
+generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) only under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]), so the Automatic cascade does not pay for it until it is measured there.";
+generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False, _, TrueQ[Integrate`PinnedMethodQ[]]];
+
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None},
+  Trager`$LastEngine = "Radical";
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x])
      become one radical: tragerExtractRadicalContent, an identity (Phase 4.3b C7) *)
   (* a general number field of constants (nested radicals, Root objects,
@@ -340,6 +361,15 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
   If[Unnest`NestedRadicalQ[f, x],
     With[{un = Unnest`UnnestRadicals[f, x]},
       If[ListQ[un], Return[tragerIntegrateUnnested[f, x, un, method], Module]]]];
+  (* the general engine, last: several radicands the Kummer split could not
+     separate, or nested radicals Unnest could not flatten -- one plane curve
+     by a primitive element (Surface.m).  Only after those routes DECLINED;
+     its own decline falls through to canonicalForm's diagnosis *)
+  If[generalCurvesQ[] &&
+     (Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2 || Unnest`NestedRadicalQ[f, x]),
+    With[{gr = catchTrager[tragerIntegrateGeneralSurface[f, x, method]]},
+      If[!tragerFailQ[gr], Return[gr, Module]];
+      If[gr[[1]] === "NonElementary", Throw[gr, "TragerFail"]]]];
   cf = canonicalForm[f, x];
   n = cf["n"]; coeffs = cf["coeffs"];
   (* no radical: a rational function over Q or a number field -- the rational

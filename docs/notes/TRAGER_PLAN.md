@@ -189,3 +189,45 @@ Recorded here because it changes the module list above.
   - The same set with `"TragerKauers"`.
 - `valgrind --leak-check=full` over a short end-to-end script (no growth beyond the startup baseline).
 - A broader ctest run over the Integrate suites (`ctest -R integrate`) to show the Automatic cascade is unchanged.
+
+## General curves F(x, y) = 0 (plan of 2026-12-08)
+
+The engine above covers simple radicals `Y^m = G(x)` (with Kummer composita and unnestable towers routed to it). This section extends it to an arbitrary absolutely irreducible curve F(x, y) = 0 over K = Q or Q(θ), following [T] Ch 2–6 in full. The simple-radical engine remains the fast path: the general engine runs only when the radical, Kummer and Unnest routes *decline* (a NonElementary proof from them is final).
+
+### Decision: generalise, not rewrite
+
+About half the package (Field, Constants, Common, PrincipalGen, LogToArcTan, Normalize, the number-field half of Residues, the ideal product/inverse/HNF, the two-prime torsion logic, the presentation layer) is already curve-generic. The radical-only code is ~500 lines: Validate, Reduce, Genus, Basis, Shift, the radical residue ideals, `goodPrime`/`factorIdeal`/`placeIdealAt`, and the Jacobian valuations. A curve record carries `"Kind" -> "Radical"` (the existing `curveBasis` Association, unchanged, because Bronstein, Bertrand, ParallelMixed and Goursat read it) or `"Kind" -> "General"`; the generic operations dispatch on it.
+
+### The general record
+
+`num`/`den` (w_i = Σ_j num_ij y^j / den_i, triangular), a sparse structure-constant tensor (w_i w_j = Σ_k c_ijk w_k, c_ijk ∈ K[x]), the derivative data E·w' = M·w ([T] p.47, E squarefree), `delta` (normal at infinity, [T] Ch 2 §3), genus ([T] Ch 2 §4) and dim L(1) ([T] Ch 3 p.33).
+
+The basis comes from the van Hoeij engine in `src/alg_curves/` (`AlgebraicCurves`IntegralBasisData`), extended to Q(θ) and to GF(p), p > deg_y F.
+
+### Pipeline
+
+0. Validate: monic (ŷ = lc·y otherwise), irreducible, separable, absolutely irreducible (gcd(deg_x, deg_y) = 1, else dim L(1); if > 1, [T] Ch 3 finds K°).
+1. Shift x = a + 1/z with a ∈ Z avoiding lc_y F, disc_y F and the integrand's denominator ([T] p.44). y is kept, so z = ∞ (x = a) is an ordinary point and the power basis {y^j} is a local integral basis there: `normalizeAtInfinity` on the coordinates of w in {y^j} (δ = 0) makes the basis normal at infinity with no local-basis algorithm.
+2. Hermite: the coupled system A_i ≡ −k·U·V'·B_i + T·Σ_j B_j M_ji (mod V), T = UV/E ([T] eq. 11, p.48); its determinant is a unit mod V for k > 0. The part of V coprime to E decouples.
+3. Residues: R(Z) = Res_z(det(Z·D'·I − Mult(G)), D) ([T] eq. 7, p.58) for the remainder G/D.
+4. Divisors: δ_α below. 5. Principality ([T] Ch 6 §1) and torsion mod p ([T] Ch 6 §2–3) with a general good-prime test. 6. Back-substitution and presentation as now.
+
+### Residue divisors at branch places: δ_α = ⟨D⟩ + J_α^n
+
+On a simple radical curve no residue sits at a branch place ([T] pp.62–63), so `(N Y − α E', Bp)` is the residue divisor. On a general curve that fails, and [T] p.63 only suggests a random change of model X → X + mY. We use instead:
+
+Let the Hermite remainder be G/D dx with G ∈ O (integral) and D ∈ K[x] squarefree, so D'(x₀) ≠ 0 at every root x₀ of D. Let p be a place over x₀ with ramification index r_p. Then
+
+- ord_p D = r_p;
+- the residue is res_p = r_p · (G/D')(p) ([T] Thm 2, p.57), so the roots α of R(Z) are the values (G/D')(p), and res_p = r_p α;
+- ord_p(G − αD') ≥ 1 iff (G/D')(p) = α, else 0 (D'(p) ≠ 0).
+
+Put J_α = ⟨D, G − αD'⟩ ⊂ O ⊗ K(α). Then ord_p J_α = min(r_p, ord_p(G − αD')), which is ≥ 1 exactly at the places with value α and 0 elsewhere (places off the roots of D have ord_p D = 0). Since r_p ≤ n,
+
+    δ_α := ⟨D⟩ + J_α^n,    ord_p δ_α = min(r_p, n·ord_p J_α) = r_p · [ (G/D')(p) = α ].
+
+Hence the residue divisor Σ_p res_p · p equals Σ_α α · δ_α. Writing α = Σ_j a_j(α) b_j over a Q-basis b_j of the span (which is the span of the residues, since r_p ∈ Z_{>0}), the log part is Σ_j b_j log u_j with (u_j) = Σ_α a_j(α) δ_α — the assembly `TragerLogTerms` already performs. All of this is finite-place data; infinity is ordinary after the shift. The answer is still certified by the exact log-derivative identity (`logSumResidual`) and the final `D` check, so an error here declines rather than produces a wrong result; Trager's X + mY change is the fallback if a fixture contradicts it.
+
+### Scope of this work
+
+Accepted: towers of nested radicals and composita that Unnest/Kummer decline (one curve via a primitive element and a lex Gröbner basis), and `TragerIntegrateCurve[f(x, y), {F, y}, x]` for arbitrary F. Declined cleanly: symbolic parameters on a general curve, mixed transcendental integrands, `Root` objects in x. The general route is explicit-method only (`Trager`$GeneralCurves`) until the stress run measures its cost in the cascade's stage 16a.

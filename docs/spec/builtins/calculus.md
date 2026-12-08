@@ -4650,6 +4650,51 @@ skip the early Trager stage (it runs before DerivativeDivides and would change t
 answers' form) and reach Trager at the nested-radical stage "16a", just before
 ParallelMixedTower (see "Trager and Bronstein in the Automatic cascade" below).
 
+**General curves (v0.7035).** When the simple-radical route, the Kummer split and
+`Unnest` all *decline*, the integrand is treated on one plane curve `F(x, y) = 0` and
+integrated by Trager's algorithm in full ([T] Ch 2–6;
+`src/internal/trager/CurveGeneral.m`, `GeneralPipeline.m`, `Surface.m`). A NonElementary
+verdict from the radical routes is final, and the general engine never runs after one.
+- *The curve.* The radicals are gathered into atoms `b_i^(1/q_i)`, innermost first. A
+  primitive element `theta = Sum c_i b_i^(1/q_i)` and a lexicographic Groebner basis give `F` and
+  each atom as a rational function of `x` and `theta` (shape position). Both are checked
+  numerically at a sample point, against the principal branches.
+- *The integral basis* is van Hoeij's (`IntegralBasis`, `src/alg_curves`), read exactly
+  through `c["IntegralBasisData"]`. It is computed on the shifted curve `x = a + 1/z`,
+  `y_h = Y / z^k`, where `y_h = lc_y(F) y` makes the curve monic. This keeps the shifted
+  curve monic, so the monic model adds no singularity at `z = 0`.
+- *Normal at infinity.* `x = a` is an ordinary point, so `z^(-k j) Y^j` is a local
+  integral basis there, and Trager's normalisation ([T] Ch 2 §3) runs against it. The genus
+  is `Sum delta_i - n + 1`, and `dim L(0)` is the absolute-irreducibility test.
+- *Hermite reduction* is the coupled system of [T] eq. (11), solved modulo `V` by the
+  adjugate.
+- *Residues* are the roots of `Res_z(Norm(Z D' - G), D)`.
+- *Divisors.* A residue `alpha` at a branch place is handled by the divisor
+  `<D_alpha> + <D_alpha, G - alpha D'>^e`, with no change of model ([T] p.63 suggests one).
+  Here `D_alpha = gcd(D, Norm(alpha D' - G))` and `e` is the largest ramification index
+  over it; the derivation is in `docs/notes/TRAGER_PLAN.md`.
+- *Log part.* Divisors are found principal by [T] Ch 6 §1, and the result
+  `r = Sum c du/u` is checked exactly.
+
+Examples:
+- `x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]` was out of reach of `Unnest`.
+  It is now integrated on its quartic curve.
+- `Sqrt[1 + Sqrt[1 + x^3]]` is proved not elementary (FriCAS agrees).
+- At curve level, `Trager\`TragerIntegrateCurve[f, {F, y}, x]` takes an arbitrary curve:
+  `TragerIntegrateCurve[1/y, {y^3 - y - x, y}, x]` is `3/2 y^2 - 1/3 Log[x + y]`.
+
+Scope and limits:
+- The general engine runs under a pinned `Method -> "Trager"` only.
+  `Trager\`$GeneralCurves` (`Automatic`) forces it with `True` or `False`. The Automatic
+  cascade is unchanged until the engine's cost there is measured.
+- Coefficients are over Q only. Parameters, `Q(theta)` constants, a curve that is not
+  absolutely irreducible, and `Method -> "TragerKauers"` decline.
+- In positive genus a residue divisor is searched for a principal multiple only up to
+  `N = 4`, and declines beyond that, with no verdict. The torsion bound by reduction mod p
+  needs the GF(p) integral basis, which is still to come.
+- Log arguments over a large residue field are verified but not yet simplified.
+  `Trager\`$LastEngine` names the engine of the last call.
+
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental
 constant with derivative 0, and the constant field is C = Q(a, b, ...). Every verdict

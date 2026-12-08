@@ -15,6 +15,10 @@
 (* G this is (j-1) V' != 0; at a root of a factor p^e of G it is             *)
 (* V/p p' (e/m - (j-1)) != 0 since 0 < e < m ([T] p.77, case 2).              *)
 (* Termination: every step lowers the largest multiplicity.                   *)
+(*                                                                            *)
+(* On a GENERAL record (CurveGeneral.m) the derivation is not diagonal and the *)
+(* congruence stays coupled, solved as one m x m system modulo V              *)
+(* (hermiteSolveGeneral).                                                     *)
 (* ========================================================================== *)
 
 hermiteReduce::usage = "hermiteReduce[B, f] performs Hermite reduction over Q of the element f (coordinates on the basis B, rational functions of x). It returns <|\"Algebraic\" -> v, \"Remainder\" -> r|> with f = v' + r and r having a squarefree common denominator (both as coordinate lists).";
@@ -36,9 +40,11 @@ hermiteReduce[B_Association, f0_List] := Module[
     k = j - 1;
     Vp = D[V, x];
     Acoef = Expand[rc[baseField[], # D0]] & /@ f;
-    Bcoef = Table[
-      hermiteSolve[Acoef[[i + 1]], rc[baseField[], U (V B["s"][[i + 1]] - k Vp)], V, x],
-      {i, 0, m - 1}];
+    Bcoef = If[generalCurveQ[B],
+      hermiteSolveGeneral[F, B, Acoef, U, V, k, x],
+      Table[
+        hermiteSolve[Acoef[[i + 1]], rc[baseField[], U (V B["s"][[i + 1]] - k Vp)], V, x],
+        {i, 0, m - 1}]];
     H = rc[baseField[], #/V^k] & /@ Bcoef;
     v = afPlus[F, v, H];
     f = afMinus[F, f, afD[F, B, H]]];
@@ -56,6 +62,26 @@ hermiteSolve[A_, C_, V_, x_Symbol] := Module[{num = Numerator[C], den = Denomina
   If[Exponent[eg[[1]], x] > 0,
     throwInternal["HermiteNonInvertibleCongruence", <|"C" -> C, "V" -> V|>]];
   Expand[PolynomialRemainder[Expand[A den eg[[2, 1]]/eg[[1]]], V, x]]];
+
+hermiteSolveGeneral::usage = "hermiteSolveGeneral[F, B, A, U, V, k, x] solves the coupled congruence of [T] Ch 4 eq. (11) on a general basis record B (E w_i' = Sum_j Md[[i, j]] w_j):
+    A_j == -k U V' B_j + T Sum_i B_i Md[[i, j]]   (mod V),   T = U V / E,
+for the polynomials B_j of degree < deg V. T may keep a denominator, the part of E not dividing U V, which is prime to V; the system matrix S = -k U V' I + T Md is reduced modulo V and solved by its adjugate and the inverse of its determinant modulo V, which exists for k > 0 ([T] pp.46-47; a non-invertible determinant is an internal error).";
+hermiteSolveGeneral[F_Association, B_Association, A_List, U_, V_, k_Integer, x_Symbol] := Module[
+  {m = B["m"], Vp = D[V, x], T, S, det, eg, inv, adj, modV},
+  modV[r_] := Module[{nd = rcNumDen[F, r], e},
+    If[nd[[2]] === 1, kRem[F, nd[[1]], V, x],
+      e = kExtGCD[F, kRem[F, nd[[2]], V, x], V, x];
+      If[kDeg[F, e[[1]], x] > 0, throwInternal["HermiteDenominatorNotCoprime", <|"r" -> r, "V" -> V|>]];
+      kRem[F, nd[[1]] e[[2]] kInv[F, e[[1]]], V, x]]];
+  T = rc[F, U V/B["E"]];
+  S = Table[modV[rc[F, If[i === j, -k U Vp, 0] + T B["Md"][[i, j]]]], {i, m}, {j, m}];
+  det = kRem[F, kc[F, Det[S]], V, x];
+  eg = kExtGCD[F, det, V, x];
+  If[kDeg[F, eg[[1]], x] > 0, throwInternal["HermiteNonInvertibleCongruence", <|"V" -> V|>]];
+  inv = kc[F, eg[[2]] kInv[F, eg[[1]]]];
+  adj = polyAdjugate[F, S, x];
+  (* B S == A (mod V):  B = A adj(S) det^(-1) *)
+  Table[kRem[F, kc[F, inv Sum[A[[i]] adj[[i, j]], {i, m}]], V, x], {j, m}]];
 
 squarefreeDenominatorQ::usage = "squarefreeDenominatorQ[f, x] is True when the common denominator of the coordinates of f is squarefree.";
 squarefreeDenominatorQ[f_List, x_Symbol] := Module[{D0 = commonDenominator[f, x]},

@@ -36,6 +36,7 @@ afScale[F_Association, r_, a_List] := rc[F, r #] & /@ a;
 
 afTimes::usage = "afTimes[F, B, a, b] is the product a b, computed in the basis with w_i w_j = factor w_k (the table B[\"mult\"]).";
 afTimes[F_Association, B_Association, a_List, b_List] := Module[{m = B["m"], out, kf},
+  If[generalCurveQ[B], Return[afCanon[F, afTensorProduct[B, a, b]], Module]];
   out = Table[0, {m}];
   Do[
     If[a[[i + 1]] =!= 0 && b[[j + 1]] =!= 0,
@@ -46,6 +47,7 @@ afTimes[F_Association, B_Association, a_List, b_List] := Module[{m = B["m"], out
 
 afTimesPoly::usage = "afTimesPoly[F, B, a, b] is afTimes for elements with POLYNOMIAL coordinates (integral elements, e.g. rows of ideals): the multiplication factors being polynomials, the product is formed by expansion and one coefficient reduction per coordinate, without the rational-function normal form.";
 afTimesPoly[F_Association, B_Association, a_List, b_List] := Module[{m = B["m"], out, kf},
+  If[generalCurveQ[B], Return[kc[F, #] & /@ afTensorProduct[B, a, b], Module]];
   out = Table[0, {m}];
   Do[
     If[a[[i + 1]] =!= 0 && b[[j + 1]] =!= 0,
@@ -53,6 +55,16 @@ afTimesPoly[F_Association, B_Association, a_List, b_List] := Module[{m = B["m"],
       out[[kf[[1]] + 1]] += a[[i + 1]] b[[j + 1]] kf[[2]]],
     {i, 0, m - 1}, {j, 0, m - 1}];
   kc[F, #] & /@ out];
+
+afTensorProduct::usage = "afTensorProduct[B, a, b] is the product a b on a general record B (generalCurve), uncanonicalised: Sum over the structure constants w_i w_j = Sum c w_k.";
+afTensorProduct[B_Association, a_List, b_List] := Module[{m = B["m"], out, T = B["tensor"]},
+  out = Table[0, {m}];
+  Do[
+    If[a[[i]] =!= 0 && b[[j]] =!= 0,
+      With[{ab = a[[i]] b[[j]]},
+        Do[out[[tc[[1]] + 1]] += ab tc[[2]], {tc, T[[i, j]]}]]],
+    {i, m}, {j, m}];
+  out];
 
 afPower::usage = "afPower[F, B, a, k] is a^k for an integer k >= 0 (binary powering).";
 afPower[F_Association, B_Association, a_List, k_Integer?NonNegative] := Module[{r = afOne[B], base = a, e = k},
@@ -62,17 +74,24 @@ afPower[F_Association, B_Association, a_List, k_Integer?NonNegative] := Module[{
     If[e > 0, base = afTimes[F, B, base, base]]];
   r];
 
-afD::usage = "afD[F, B, a] is the derivative d/dx of a: (c_i' + c_i s_i) on the basis, the basis being diagonal for the derivation.";
+afD::usage = "afD[F, B, a] is the derivative d/dx of a: (c_i' + c_i s_i) on the basis when the basis is diagonal for the derivation (the radical record), c_j' + Sum_i c_i Md[[i, j]]/E on a general record.";
 afD[F_Association, B_Association, a_List] := Module[{x = B["x"]},
+  If[generalCurveQ[B],
+    (* E w_i' = Sum_j Md[[i, j]] w_j *)
+    Return[Table[rc[F, D[a[[j]], x] + Sum[a[[i]] B["Md"][[i, j]], {i, B["m"]}]/B["E"]], {j, B["m"]}], Module]];
   Table[rc[F, D[a[[i]], x] + a[[i]] B["s"][[i]]], {i, B["m"]}]];
 
-afFromY::usage = "afFromY[F, B, e, Y] is the element given by the expression e, a polynomial in the symbol Y of degree < m with coefficients in F(x): c_i = d_i Coefficient[e, Y, i].";
+afFromY::usage = "afFromY[F, B, e, Y] is the element given by the expression e, a polynomial in the symbol Y with coefficients in F(x): on the radical record (degree < m) c_i = d_i Coefficient[e, Y, i]; on a general record e is reduced modulo the curve and mapped through Winv.";
 afFromY[F_Association, B_Association, e_, Y_Symbol] := Module[{ex = Expand[Numerator[Together[e]]], den = Denominator[Together[e]]},
   If[!FreeQ[den, Y], throwInternal["afFromYDenominatorInY"]];
+  If[generalCurveQ[B],
+    Return[afFromPowerList[F, B, polyReduceY[F, rc[F, #/den] & /@ CoefficientList[ex, Y], B["h"]]], Module]];
   Table[rc[F, B["d"][[i + 1]] Coefficient[ex, Y, i]/den], {i, 0, B["m"] - 1}]];
 
-afToY::usage = "afToY[B, a, Y] is the expression Sum_i c_i Y^i / d_i of the element a in the symbol Y.";
-afToY[B_Association, a_List, Y_Symbol] := Sum[a[[i + 1]] Y^i/B["d"][[i + 1]], {i, 0, B["m"] - 1}];
+afToY::usage = "afToY[B, a, Y] is the expression of the element a as a polynomial in the symbol Y (Sum_i c_i Y^i / d_i on the radical record, Sum_i c_i Sum_j W_ij Y^j on a general record).";
+afToY[B_Association, a_List, Y_Symbol] := If[generalCurveQ[B],
+  Sum[a[[i]] B["W"][[i, j]] Y^(j - 1), {i, B["m"]}, {j, B["m"]}],
+  Sum[a[[i + 1]] Y^i/B["d"][[i + 1]], {i, 0, B["m"] - 1}]];
 
 afMultMatrix::usage = "afMultMatrix[F, B, a] is the m x m matrix whose row k holds the coordinates of w_k a.";
 afMultMatrix[F_Association, B_Association, a_List] :=

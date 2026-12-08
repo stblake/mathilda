@@ -70,7 +70,11 @@ TragerIntegrate::usage = "TragerIntegrate[f, x, method] integrates f, a rational
   {\"not elementary\", reason}         -- a certificate that the integral is not elementary;
   {\"failed\", reason}                 -- no verdict (out of scope, or an incomplete heuristic).";
 
-TragerIntegrateCurve::usage = "TragerIntegrateCurve[a, x, m, G, method] integrates the single component a(x) Y dx on the curve Y^m = G(x), where G is a polynomial over Q whose irreducible factors all have multiplicity < m and Y^m - G is absolutely irreducible. It returns <|\"Algebraic\" -> v, \"Logs\" -> {{c, u}, ...}|> with the integral v + Sum c Log[u] (in x and the symbol Y), or a list {\"not elementary\", reason} / {\"failed\", reason} as TragerIntegrate does.";
+TragerIntegrateCurve::usage = "TragerIntegrateCurve[f, {F, y}, x, method] integrates f(x, y) dx on the arbitrary plane curve F(x, y) = 0 (F over Q, irreducible, absolutely irreducible) by the general engine, returning the antiderivative in x and y (checked by differentiation on the curve) or a failure list. TragerIntegrateCurve[a, x, m, G, method] integrates the single component a(x) Y dx on the curve Y^m = G(x), where G is a polynomial over Q whose irreducible factors all have multiplicity < m and Y^m - G is absolutely irreducible. It returns <|\"Algebraic\" -> v, \"Logs\" -> {{c, u}, ...}|> with the integral v + Sum c Log[u] (in x and the symbol Y), or a list {\"not elementary\", reason} / {\"failed\", reason} as TragerIntegrate does.";
+
+$GeneralCurves::usage = "Trager`$GeneralCurves controls the general-curve engine (Trager's algorithm on an arbitrary plane curve, src/internal/trager/GeneralPipeline.m), which runs only after the simple-radical, Kummer and Unnest routes decline: True or False force it on or off; Automatic (the default) enables it only under a pinned Method -> \"Trager\".";
+$LastEngine::usage = "Trager`$LastEngine is \"Radical\" or \"General\": the engine of the last TragerIntegrate / TragerIntegrateCurve call that reached one (a diagnostic for tests).";
+If[!ValueQ[$GeneralCurves], $GeneralCurves = Automatic];
 
 Begin["`Private`"];
 
@@ -87,6 +91,7 @@ LoadModule["trager/Validate.m"];
 LoadModule["trager/Reduce.m"];
 LoadModule["trager/Genus.m"];
 LoadModule["trager/Basis.m"];
+LoadModule["trager/CurveGeneral.m"];
 LoadModule["trager/Arithmetic.m"];
 LoadModule["trager/Shift.m"];
 LoadModule["trager/Hermite.m"];
@@ -100,6 +105,8 @@ LoadModule["trager/TragerLogTerms.m"];
 LoadModule["trager/KauersLogTerms.m"];
 LoadModule["trager/LogToArcTan.m"];
 LoadModule["trager/Pipeline.m"];
+LoadModule["trager/GeneralPipeline.m"];
+LoadModule["trager/Surface.m"];
 
 (* -------------------------------------------------------------------------- *)
 (* Trager`ElementaryIntegralQ[f, x] -- the decision predicate of the method,  *)

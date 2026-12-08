@@ -7033,6 +7033,12 @@ add_executable(trager_jacobian_tests test_trager_jacobian.c $<TARGET_OBJECTS:mat
 target_include_directories(trager_jacobian_tests PRIVATE ../src)
 add_test(NAME trager_jacobian_tests COMMAND trager_jacobian_tests)
 
+# General curves F(x, y) = 0 (CurveGeneral.m, GeneralPipeline.m): the record,
+# coupled Hermite, residues and residue divisors, end-to-end integration.
+add_executable(trager_general_curve_tests test_trager_general_curve.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_general_curve_tests PRIVATE ../src)
+add_test(NAME trager_general_curve_tests COMMAND trager_general_curve_tests)
+
 add_executable(trager_logterms_tests test_trager_logterms.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_logterms_tests PRIVATE ../src)
 add_test(NAME trager_logterms_tests COMMAND trager_logterms_tests)

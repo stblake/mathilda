@@ -669,8 +669,13 @@ static void test_nested_radicals(void) {
     TI_NONELEM("Sqrt[1 + Sqrt[x]] x^(1/3)");
     TR_TRUE("StringStartsQ[Quiet[Integrate`Trager[Sqrt[1 + x Sqrt[x]], x]][[2]], \"after unnesting the radicals\"]");
     TI_UNEVAL("Sqrt[1 + x Sqrt[x]]", "Trager");
-    /* out of reach (P(x, y) of degree 2 in x, a variable swap): still declined */
-    TI_FAILED("x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]");
+    /* out of reach of Unnest (P(x, y) of degree 2 in x, a variable swap):
+     * closed by the general-curve engine (GeneralPipeline.m) on the quartic
+     * curve of the primitive element, verified */
+    TR_ANTIDERIV_C("x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]");
+    TR_TRUE("Trager`$LastEngine === \"General\"");
+    /* ... and declined as before when the general engine is switched off */
+    TR_TRUE("Block[{Trager`$GeneralCurves = False}, MatchQ[Quiet[Integrate`Trager[x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3], x]], {\"failed\" | \"implementation incomplete\", _String}]]");
 }
 
 /* Log and ArcTan arguments simplified and collected in the powers of the

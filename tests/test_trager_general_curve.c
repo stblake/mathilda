@@ -1,0 +1,255 @@
+/* test_trager_general_curve.c
+ *
+ * Unit tests for Trager's algorithm on GENERAL curves F(x, y) = 0:
+ *   src/internal/trager/CurveGeneral.m   the basis record (generalCurve):
+ *       van Hoeij integral basis normalised at infinity, structure
+ *       constants, derivation matrix, genus, dim L(0);
+ *   the general branches of Arithmetic.m (afTimes, afTimesPoly, afD,
+ *       afFromY, afToY) and Hermite.m (hermiteSolveGeneral, [T] eq. (11));
+ *   src/internal/trager/GeneralPipeline.m  shift, residues R(Z), the
+ *       residue divisors delta_alpha = <D> + <D, G - alpha D'>^e, the
+ *       logarithmic part and the end-to-end integrateGeneralCurve.
+ *
+ * The record is pinned down by its DEFINING properties on a set of curves
+ * of genus 0..3, smooth and singular, radical and not:
+ *   - the structure constants are polynomials, commutative and associative,
+ *     and reproduce the curve (y * y^(n-1) = y^n reduced by g);
+ *   - afD is a derivation (Leibniz) and agrees with differentiating the
+ *     expression afToY under y' = -g_z/g_y;
+ *   - genus = Sum delta - n + 1 equals AlgebraicCurveGenus of the curve
+ *     (two independent routes: Riemann-Hurwitz / Plucker in C);
+ *   - dim L(0) = 1 (the curves are absolutely irreducible), w_0 = 1;
+ *   - the derivation denominator E is squarefree ([T] p.45 Lemma 1);
+ *   - on a radical curve the general record has the genus of curveGenus.
+ * Hermite reduction is checked by f = v' + r with a squarefree remainder
+ * denominator, including integrands with poles over singular points (where
+ * the congruence of [T] eq. (11) is genuinely coupled).  Every end-to-end
+ * antiderivative is checked by differentiation on the curve; the
+ * non-elementary verdicts are the classical ones (a nonzero holomorphic
+ * differential in positive genus).
+ *
+ * Top-level names carry a `t` prefix (Trager`Private` is on $ContextPath).
+ */
+#include "trager_test_utils.h"
+
+static void setup(void) {
+    char* s = tr_eval(
+        "tQ = fieldQ[];"
+        /* curves F(x, y) and their genus over Q-bar */
+        "tCurves = {y^2 - x^3 - 1, y^2 - x^2 - 1, y^3 - y - x, y^3 + x y + x^3 + 1,"
+        "  y^3 - x^2 (x + 1), y^4 - x^3 - x, y^3 - 3 y - 2 x^2, y^2 - x^5 + x,"
+        "  y^4 + x^4 - 1, y^3 + x^3 y + x};"
+        /* the shifted model g(z, y) at the pipeline's shift point */
+        "tShift[f_] := shiftedCurve[f, y, x, generalShiftPoint[f, y, x, 1], z];"
+        "tBs = generalCurve[tShift[#], y, z] & /@ tCurves;"
+        /* reduce an expression in y modulo g (rational in z) */
+        "tRed[tB_, e_] := Module[{tt = Together[e]},"
+        "  Together[PolynomialRemainder[Expand[Numerator[tt]], tB[\"g\"], y]/Denominator[tt]]];"
+        /* the derivation d/dz on Q(z)(y) */
+        "tDz[tB_, e_] := Together[D[e, z] - D[e, y] D[tB[\"g\"], z]/D[tB[\"g\"], y]];"
+        "tElt[tB_, k_] := Table[(i + k + 1 + z^Mod[i k + 1, 3])/(z + i + k + 3), {i, 0, tB[\"m\"] - 1}];"
+        "tPolyElt[tB_, k_] := Table[z^Mod[i + k, 3] + i - k, {i, 0, tB[\"m\"] - 1}];"
+        "tSame[F_, ta_, tb_] := afZeroQ[F, afMinus[F, ta, tb]];"
+        "True");
+    free(s);
+}
+
+/* ---- the record ------------------------------------------------------------ */
+static void test_record(void) {
+    /* hand values: y^2 = x^3 + 1 at a = 0, g = z^3 y^2 - 1 - z^3 */
+    TR_TRUE("Module[{tb = generalCurve[z^3 y^2 - 1 - z^3, y, z]},"
+            " tb[\"W\"] === {{1, 0}, {0, z^2}} && tb[\"delta\"] === {0, 2} && tb[\"genus\"] === 1 &&"
+            " tb[\"dimL1\"] === 1 && tb[\"E\"] === Expand[z (1 + z^3)]]");
+    /* the conic: genus 0, w_1 = z y */
+    TR_TRUE("Module[{tb = generalCurve[z^2 y^2 - 1 - z^2, y, z]}, tb[\"W\"] === {{1, 0}, {0, z}} && tb[\"genus\"] === 0]");
+    /* infinity must be ordinary: an unshifted curve is refused (internal) */
+    TR_TRUE("MatchQ[catchTrager[generalCurve[y^2 - 1 - 3 z - 2 z^2, y, z]], tragerFail[\"Internal\", \"generalCurveInfinityNotOrdinary\", _]]");
+    TR_TRUE("ordinaryAtInfinityQ[tQ, z^3 y^2 - 1 - z^3, y, z]");
+    TR_FALSE("ordinaryAtInfinityQ[tQ, y^2 - z^3 - 1, y, z]");
+    for (int k = 1; k <= 10; k++) {
+        char buf[1024];
+#define CHK(expr) do { snprintf(buf, sizeof buf, "With[{tB = tBs[[%d]], tC = tCurves[[%d]]}, " expr "]", k, k); TR_TRUE(buf); } while (0)
+        CHK("AssociationQ[tB] && generalCurveQ[tB]");
+        /* genus: Sum delta - n + 1 against the C genus (two routes inside) */
+        CHK("tB[\"genus\"] === AlgebraicCurveGenus[tC, {x, y}]");
+        CHK("tB[\"genus\"] === AlgebraicCurveGenus[tB[\"g\"], {z, y}]");
+        CHK("tB[\"dimL1\"] === 1 && tB[\"delta\"][[1]] === 0 && tB[\"W\"][[1]] === UnitVector[tB[\"m\"], 1]");
+        CHK("OrderedQ[tB[\"delta\"]]");
+        /* W Winv = 1 */
+        CHK("Together[tB[\"W\"] . tB[\"Winv\"]] === IdentityMatrix[tB[\"m\"]]");
+        /* structure constants are polynomials in z */
+        CHK("AllTrue[Flatten[tB[\"tensor\"], 2], PolynomialQ[#[[2]], z] &]");
+        /* E squarefree, Md polynomial */
+        CHK("Exponent[PolynomialGCD[tB[\"E\"], D[tB[\"E\"], z]], z] === 0 && AllTrue[Flatten[tB[\"Md\"]], PolynomialQ[#, z] &]");
+        /* ring laws */
+        CHK("Module[{ta = tElt[tB, 1], tb = tElt[tB, 2]}, tSame[tQ, afTimes[tQ, tB, ta, tb], afTimes[tQ, tB, tb, ta]]]");
+        CHK("Module[{ta = tElt[tB, 1], tb = tElt[tB, 2], tc = tPolyElt[tB, 3]},"
+            " tSame[tQ, afTimes[tQ, tB, afTimes[tQ, tB, ta, tb], tc], afTimes[tQ, tB, ta, afTimes[tQ, tB, tb, tc]]]]");
+        /* the curve itself: y y^(n-1) = y^n reduced */
+        CHK("tSame[tQ, afTimes[tQ, tB, afFromY[tQ, tB, y, y], afFromY[tQ, tB, y^(tB[\"m\"] - 1), y]], afFromY[tQ, tB, y^tB[\"m\"], y]]");
+        /* afToY / afFromY round trip; afToY of a product is the reduced product */
+        CHK("Module[{ta = tElt[tB, 2]}, tSame[tQ, afFromY[tQ, tB, afToY[tB, ta, y], y], ta]]");
+        CHK("Module[{ta = tElt[tB, 1], tb = tPolyElt[tB, 2]},"
+            " Together[tRed[tB, afToY[tB, afTimes[tQ, tB, ta, tb], y] - afToY[tB, ta, y] afToY[tB, tb, y]]] === 0]");
+        /* integral elements multiply to integral elements (afTimesPoly) */
+        CHK("Module[{ta = tPolyElt[tB, 1], tb = tPolyElt[tB, 4]}, afTimesPoly[tQ, tB, ta, tb] === afCanon[tQ, afTimes[tQ, tB, ta, tb]] && afPolynomialQ[tQ, afTimesPoly[tQ, tB, ta, tb]]]");
+        /* derivation: Leibniz, and agreement with d/dz on expressions */
+        CHK("Module[{ta = tElt[tB, 1], tb = tElt[tB, 3]},"
+            " tSame[tQ, afD[tQ, tB, afTimes[tQ, tB, ta, tb]],"
+            "   afPlus[tQ, afTimes[tQ, tB, afD[tQ, tB, ta], tb], afTimes[tQ, tB, ta, afD[tQ, tB, tb]]]]]");
+        CHK("Module[{ta = tElt[tB, 2]},"
+            " Together[tRed[tB, afToY[tB, afD[tQ, tB, ta], y] - tDz[tB, afToY[tB, ta, y]]]] === 0]");
+        /* division */
+        CHK("Module[{ta = tElt[tB, 1], tb = tElt[tB, 2]}, tSame[tQ, afTimes[tQ, tB, afDivide[tQ, tB, ta, tb], tb], ta]]");
+        /* the norm of y is (-1)^n g(z, 0)/lc_y g */
+        CHK("rcZeroQ[tQ, afNorm[tQ, tB, afFromY[tQ, tB, y, y]] - (-1)^tB[\"m\"] (tB[\"g\"] /. y -> 0)/Coefficient[tB[\"g\"], y, tB[\"m\"]]]");
+#undef CHK
+    }
+    /* radical curves through the general record keep their genus */
+    TR_TRUE("AllTrue[{{2, x^3 + 1}, {3, x^2 (x + 1)}, {4, x^3 (x^2 + 1)}, {5, x^2 (x - 1)^3}, {6, x^3 (x + 1)^2}},"
+            " generalCurve[tShift[y^#[[1]] - #[[2]]], y, z][\"genus\"] === curveGenus[#[[1]], #[[2]], x] &]");
+}
+
+/* ---- Hermite reduction on the coupled system -------------------------------- */
+static void test_hermite(void) {
+    /* f = v' + r, r with squarefree denominator, for integrands with poles at
+     * ordinary points, at branch points and over singular points */
+    const char* cases[][2] = {
+        {"y^3 - x^2 (x + 1)", "y/x^3"},            /* pole over the cusp */
+        {"y^3 - x^2 (x + 1)", "y^2/(x^4 (x + 1)^2)"},
+        {"y^3 - y - x", "1/(y^2 (x - 1)^2)"},
+        {"y^3 + x y + x^3 + 1", "x/(y^3 (x + 2)^3)"},
+        {"y^4 - x^3 - x", "y^3/x^4"},
+        {"y^2 - x^5 + x", "1/(y^3)"},
+        {"y^4 + x^4 - 1", "x^2/(y^5)"},
+        {"y^3 - 3 y - 2 x^2", "1/((y - 1)^2 (x - 3)^2)"},
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        char buf[2048];
+        snprintf(buf, sizeof buf,
+            "Module[{tF = %s, tf = %s, ta, tg, tB, tfe, th},"
+            " ta = generalShiftPoint[tF, y, x, Denominator[Together[tf]]];"
+            " tg = shiftedCurve[tF, y, x, ta, z]; tB = generalCurve[tg, y, z];"
+            " tfe = elementFromExpr[tQ, tB, Together[-(tf /. x -> ta + 1/z)/z^2], y];"
+            " th = hermiteReduce[tB, tfe];"
+            " tSame[tQ, tfe, afPlus[tQ, afD[tQ, tB, th[\"Algebraic\"]], th[\"Remainder\"]]] &&"
+            " squarefreeDenominatorQ[th[\"Remainder\"], z]]",
+            cases[k][0], cases[k][1]);
+        TR_TRUE(buf);
+    }
+    /* the system is genuinely coupled on a non-radical curve: the derivation
+     * matrix has off-diagonal entries (y^3 - y - x and the smooth cubic) */
+    TR_TRUE("AllTrue[{tBs[[3]], tBs[[4]]}, AnyTrue[Flatten[Table[If[i =!= j, #[\"Md\"][[i, j]], 0], {i, #[\"m\"]}, {j, #[\"m\"]}]], # =!= 0 &] &]");
+}
+
+/* ---- residues and divisors -------------------------------------------------- */
+static void test_residues(void) {
+    /* 1/sqrt(x^2 + 1): the remainder -w1/(z (1 + z^2)) has residues +-1 at z = 0 */
+    TR_TRUE("Module[{tB = generalCurve[z^2 y^2 - 1 - z^2, y, z], tZ},"
+            " generalResiduePolynomial[tQ, tB, {0, -1}, Expand[z (1 + z^2)], tZ] === tZ^2 - 1]");
+    /* no nonzero residue: the polynomial is 1 */
+    TR_TRUE("Module[{tB = generalCurve[z^3 y^2 - 1 - z^3, y, z], tZ},"
+            " generalResiduePolynomial[tQ, tB, {0, 1}, Expand[z (1 + z^3)], tZ] === 1]");
+    /* the branch-place divisor: on y^2 = x (shifted), the place over the
+     * branch point has ramification 2, and delta_alpha carries it */
+    TR_TRUE("Module[{tg = shiftedCurve[y^2 - x, y, x, 1, z], tB, tI},"
+            " tB = generalCurve[tg, y, z];"
+            " tI = residueDivisorIdeal[tQ, tB, {1, 0}, Expand[z + 1], 1, 2];"
+            " idealDegree[tQ, tB, tI] === 2]");
+    /* idealSum: O + I = O */
+    TR_TRUE("Module[{tB = tBs[[1]], tI}, tI = idealFromGenerators[tQ, tB, {{z, 0}}];"
+            " idealSum[tQ, tB, idealUnit[tB], tI][\"M\"] === IdentityMatrix[2]]");
+    /* curveDiscriminant: the finite branch points (y^2 = x^3 + 1, shifted at 0:
+     * z = 0 (x = infinity) and the roots of 1 + z^3) */
+    TR_TRUE("Module[{tB = tBs[[1]], td}, td = curveDiscriminant[tQ, tB];"
+            " Exponent[PolynomialGCD[td, Expand[z (1 + z^3)]], z] === 4]");
+}
+
+/* ---- end to end ------------------------------------------------------------- */
+static void tg_check(const char* F, const char* f) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+        "Module[{tF = %s, tf = %s, tr, tad, tchk},"
+        " tr = catchTrager[integrateGeneralCurve[tf, tF, y, x, \"Trager\"]];"
+        " If[!AssociationQ[tr], tr,"
+        "  tad = generalAntiderivative[tr];"
+        "  tchk = Together[D[tad /. y -> tyy[x], x] /. Derivative[1][tyy][x] -> (-D[tF, x]/D[tF, y] /. y -> tyy[x]) /. tyy[x] -> y] - tf;"
+        "  PolynomialRemainder[Numerator[Together[tchk]], tF, y] === 0]]",
+        F, f);
+    TR_TRUE(buf);
+}
+
+static void tg_nonelem(const char* F, const char* f) {
+    char buf[2048];
+    snprintf(buf, sizeof buf,
+        "MatchQ[catchTrager[integrateGeneralCurve[%s, %s, y, x, \"Trager\"]], tragerFail[\"NonElementary\", __]]",
+        f, F);
+    TR_TRUE(buf);
+}
+
+static void test_integrate(void) {
+    /* genus 0 */
+    tg_check("y^2 - x^2 - 1", "1/y");
+    tg_check("y^2 - x^2 - 1", "x/y");
+    tg_check("y^3 - y - x", "y");
+    tg_check("y^3 - y - x", "1/y");
+    tg_check("y^3 - y - x", "y^2/(x + 1)");
+    tg_check("y^3 - x^2 (x + 1)", "1/y");                /* singular cubic, genus 0 */
+    tg_check("y^3 - x^2 (x + 1)", "y/(x (x + 1))");
+    tg_check("y^3 - 3 y - 2 x^2", "x/(y^2 - 1)");
+    /* positive genus, elementary */
+    tg_check("y^2 - x^3 - 1", "1/(x y)");
+    tg_check("y^2 - x^3 - 1", "(3 x^2)/(2 y)");          /* d/dx y */
+    tg_check("y^3 + x y + x^3 + 1", "x/y^2");
+    /* positive genus, not elementary */
+    tg_nonelem("y^2 - x^3 - 1", "1/y");
+    tg_nonelem("y^2 - x^3 - 1", "x/y");
+    tg_nonelem("y^3 + x y + x^3 + 1", "1/(3 y^2 + x)");  /* the holomorphic differential dx/F_y */
+    tg_nonelem("y^4 + x^4 - 1", "1/y^3");                /* genus 3, holomorphic */
+}
+
+/* ---- dispatch: the simple-radical engine is the fast path ------------------- */
+static void test_dispatch(void) {
+    /* flat and unnestable inputs never reach the general engine */
+    const char* radical[] = {"1/Sqrt[x^2 + 1]", "Sqrt[x + Sqrt[x]]", "1/(x Sqrt[1 + Sqrt[x]])",
+                             "Sqrt[x + 2 Sqrt[x - 1]]", "(Sqrt[x] + (1 + x)^(1/3))/x",
+                             "1/(x Sqrt[1 + Sqrt[1 + x^3]])"};
+    for (size_t k = 0; k < sizeof radical / sizeof radical[0]; k++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf,
+                 "Module[{tF = Integrate[%s, x, Method -> \"Trager\"]}, FreeQ[tF, Integrate] &&"
+                 " PossibleZeroQ[D[tF, x] - (%s)] && Trager`$LastEngine === \"Radical\"]",
+                 radical[k], radical[k]);
+        TR_TRUE(buf);
+    }
+    /* a nested radical Unnest cannot flatten: the general engine proves it
+     * not elementary (FriCAS agrees) */
+    TR_TRUE("MatchQ[Quiet[Integrate`Trager[Sqrt[1 + Sqrt[1 + x^3]], x]], {\"not elementary\", _String}] &&"
+            " Trager`$LastEngine === \"General\"");
+    /* off: the old diagnosis */
+    TR_TRUE("Block[{Trager`$GeneralCurves = False}, MatchQ[Quiet[Integrate`Trager[Sqrt[1 + Sqrt[1 + x^3]], x]],"
+            " {\"implementation incomplete\" | \"failed\", _String}]]");
+    /* the curve-level entry on arbitrary curves */
+    TR_TRUE("Module[{tr = Trager`TragerIntegrateCurve[1/y, {y^3 - y - x, y}, x]},"
+            " curveAntiderivativeQ[1/y, tr, y^3 - y - x, y, x] && Trager`$LastEngine === \"General\"]");
+    TR_TRUE("Module[{tr = Trager`TragerIntegrateCurve[y/(x^2 + 1), {y^3 + y + x^2, y}, x]},"
+            " ListQ[tr] || curveAntiderivativeQ[y/(x^2 + 1), tr, y^3 + y + x^2, y, x]]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^2 - x^3 - 1, y}, x], {\"not elementary\", _String}]");
+    /* a non-monic curve x y^2 = x^2 + 1 (y not integral; genus 1): d(2 y) is
+     * found, dx/(x y) = dx/Sqrt[x (x^2 + 1)] is the holomorphic differential */
+    TR_TRUE("Module[{tr = Trager`TragerIntegrateCurve[(x^2 - 1)/(x^2 y), {x y^2 - x^2 - 1, y}, x]},"
+            " !ListQ[tr] && curveAntiderivativeQ[(x^2 - 1)/(x^2 y), tr, x y^2 - x^2 - 1, y, x]]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/(x y), {x y^2 - x^2 - 1, y}, x], {\"not elementary\", _String}]");
+}
+
+int main(void) {
+    tr_init();
+    setup();
+    test_record();
+    test_hermite();
+    test_residues();
+    test_integrate();
+    test_dispatch();
+    printf("trager_general_curve: %d assertions passed\n", tr_assertions);
+    return 0;
+}
