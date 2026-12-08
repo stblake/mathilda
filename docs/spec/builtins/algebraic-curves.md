@@ -249,6 +249,21 @@ In[3]:= IntegralBasis[(y^2 - x^3)^2 - x^7, {x, y}, Modulus -> 11]
 Out[3]= {1, y/x, y^2/x^3, (10 x^3 y + y^3)/x^5}
 ```
 
+- `c["PlaceCounts", r, Modulus -> p]` (v0.7037) is `{N_1, …, N_r}`, where `N_k` is the
+  number of places of degree 1 of the curve's function field over GF(p^k), i.e. points of
+  the smooth projective model; p must be a prime > deg_y f.
+  - Ordinary fibres count the roots of f(x0, y) in GF(p^k). The fibres over roots of
+    lc·disc, and x = ∞, count the rational Puiseux branch classes over GF(p^k) whose
+    expansion needs no field extension.
+  - With N_1..N_g, Newton's identities give the L-polynomial and the class number
+    #Jac(GF(p)) = L(1). Trager's torsion test on general curves uses it.
+  - p^r is bounded by 4·10^7.
+
+```mathematica
+In[4]:= AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}]["PlaceCounts", 2, Modulus -> 5]
+Out[4]= {9, 27}
+```
+
 ## HolomorphicDifferentials
 - `HolomorphicDifferentials[c]`: g functions P_k/f_y. Each one, multiplied by
   dx, is a holomorphic differential, and together they form a basis.

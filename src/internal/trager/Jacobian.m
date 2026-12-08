@@ -82,6 +82,17 @@ frameToX[fr_Association, expr_, Yt_Symbol, Y_Symbol] := With[{x = fr["x"], a = f
   expr /. {fr["t"] -> 1/(x - a), Yt -> Y (x - a)^(-fr["k"])}];
 
 placeOrder::usage = "placeOrder[F, Bt, row, den] is the exact order at the single place P over t = Infinity of the element row/den of the frame basis Bt (Infinity for zero).";
+(* A GENERAL record (CurveGeneral.m) in a frame whose infinity is ONE inert    *)
+(* place P of degree m (TorsionGeneral.m, generalFrameModP): with the basis   *)
+(* normal at infinity, z^(-delta_j) w_j is a local integral basis at P and    *)
+(* t is a uniformiser up to a unit, so ord_P(Sum c_j w_j) = -max(deg c_j +     *)
+(* delta_j) exactly.  Several columns can attain the maximum: the "leading    *)
+(* column" is the FIRST one (a weak Popov pivot, as the native kernel), and  *)
+(* pivots distinct, which gives the predictable-degree property needed.       *)
+placeOrder[F_Association, Bt_Association, row_List, den_] /; generalCurveQ[Bt] :=
+  Module[{t = Bt["x"], dd = kDeg[F, den, Bt["x"]], ds},   (* not t: initialisers are parallel *)
+    ds = Table[If[row[[j]] === 0, -Infinity, Exponent[row[[j]], t] + Bt["delta"][[j]]], {j, Bt["m"]}];
+    If[Max[ds] === -Infinity, Infinity, -(Max[ds] - dd)]];
 placeOrder[F_Association, Bt_Association, row_List, den_] := Module[{t = Bt["x"], m = Bt["m"], dd, ords},
   dd = kDeg[F, den, t];
   ords = Table[
@@ -91,6 +102,11 @@ placeOrder[F_Association, Bt_Association, row_List, den_] := Module[{t = Bt["x"]
   Min[ords]];
 
 leadingColumn::usage = "leadingColumn[F, Bt, row] is the column (0-based) where the order at P of the polynomial row is attained (unique: the orders in different columns differ modulo m).";
+leadingColumn[F_Association, Bt_Association, row_List] /; generalCurveQ[Bt] :=
+  Module[{t = Bt["x"], ds, mx},
+    ds = Table[If[row[[j]] === 0, -Infinity, Exponent[row[[j]], t] + Bt["delta"][[j]]], {j, Bt["m"]}];
+    mx = Max[ds];
+    If[mx === -Infinity, None, First[Flatten[Position[ds, mx]]] - 1]];
 leadingColumn[F_Association, Bt_Association, row_List] := Module[{t = Bt["x"], m = Bt["m"], best = Infinity, col = None, o},
   Do[
     If[row[[j + 1]] =!= 0,
@@ -100,6 +116,29 @@ leadingColumn[F_Association, Bt_Association, row_List] := Module[{t = Bt["x"], m
   col];
 
 reducedRows::usage = "reducedRows[F, Bt, rows] brings the basis rows (polynomial over F[t]) of a module to a form whose leading terms at P lie in pairwise distinct columns (a Popov form), by repeatedly cancelling the leading term of the row of lower order against a t-multiple of a row with the same leading column. The module is unchanged; afterwards the order at P of Sum p_i row_i is the least order of its terms. Returns the rows.";
+(* General record: weak Popov form for the shifted degrees deg c_j + delta_j *)
+(* (Mulders-Storjohann): while two rows share a pivot column, cancel the     *)
+(* pivot of the one of larger shifted degree by a t-multiple of the other.   *)
+reducedRows[F_Association, Bt_Association, rows0_List] /; generalCurveQ[Bt] := Module[
+  {t = Bt["x"], R = rows0, n = Length[rows0], cols, degs, clash, i, j, lo, hi, s, f, it = 0, cap, nat},
+  If[nativeQ[F],
+    nat = FLINT`PolynomialWeakPopovForm[rows0, t, Bt["delta"], "DegreeScale" -> 1, Sequence @@ nativeOpts[F]];
+    If[ListQ[nat], Return[nat]]];
+  cap = 4 (Total[Exponent[#, t] & /@ Select[Flatten[rows0], # =!= 0 &]] + n) + 200;
+  While[True,
+    If[++it > cap, throwInternal["reducedRowsCap"]];
+    cols = leadingColumn[F, Bt, #] & /@ R;
+    clash = SelectFirst[Subsets[Range[n], {2}], cols[[#[[1]]]] =!= None && cols[[#[[1]]]] === cols[[#[[2]]]] &, None];
+    If[clash === None, Break[]];
+    {i, j} = clash;
+    degs = -placeOrder[F, Bt, #, 1] & /@ R[[{i, j}]];
+    {lo, hi} = If[degs[[1]] >= degs[[2]], {i, j}, {j, i}];
+    s = Abs[degs[[1]] - degs[[2]]];
+    With[{c = cols[[i]] + 1},
+      f = kc[F, kLC[F, R[[lo, c]], t] kInv[F, kLC[F, R[[hi, c]], t]]];
+      R[[lo]] = kc[F, #] & /@ (R[[lo]] - f t^s R[[hi]])]];
+  R];
+
 reducedRows[F_Association, Bt_Association, rows0_List] := Module[
   {t = Bt["x"], R = rows0, n = Length[rows0], cols, ords, clash, i, j, lo, hi, s, f, it = 0, cap, nat},
   (* the order at P of c w_j is -(m deg c + shift_j), shift_j = -m deg d_j + j deg G: *)

@@ -212,6 +212,20 @@ The basis comes from the van Hoeij engine in `src/alg_curves/` (`AlgebraicCurves
 3. Residues: R(Z) = Res_z(det(Z·D'·I − Mult(G)), D) ([T] eq. 7, p.58) for the remainder G/D.
 4. Divisors: δ_α below. 5. Principality ([T] Ch 6 §1) and torsion mod p ([T] Ch 6 §2–3) with a general good-prime test. 6. Back-substitution and presentation as now.
 
+**Torsion on general curves (v0.7037, `TorsionGeneral.m`).**
+- **Frame mod p.** z = b + 1/u over GF(p) with g(b, Y) irreducible of degree n, so u = ∞
+  is ONE inert place P of degree n. With the basis normal at infinity,
+  ord_P(Σ c_j w_j) = −max(deg c_j + δ_j) exactly, and weak Popov reduction gives the
+  reduced classes [A − sP] (Hess 2002 Def 8.1 with reduction divisor P).
+- **No BSGS.** P has degree n, so the reduced form is not unique and there are no
+  canonical keys. The order is taken as a divisor of h = L(1) instead, with L from the
+  place counts N_1..N_g (`ac_zeta.c`).
+- **Two-prime rule.** As in TorsionModP: the prime-to-pq parts must agree, else infinite
+  order.
+- **Pitfall hit.** Module initialisers are parallel; `dd = kDeg[F, den, t]` with `t` a
+  sibling local read an unbound t, and reduction silently did nothing (degree grew by n
+  per addition). The Lagrange assertion (h·c = 0) caught it.
+
 ### Residue divisors at branch places: δ_α = ⟨D⟩ + J_α^n
 
 On a simple radical curve no residue sits at a branch place ([T] pp.62–63), so `(N Y − α E', Bp)` is the residue divisor. On a general curve that fails, and [T] p.63 only suggests a random change of model X → X + mY. We use instead:

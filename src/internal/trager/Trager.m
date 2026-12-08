@@ -106,6 +106,7 @@ LoadModule["trager/KauersLogTerms.m"];
 LoadModule["trager/LogToArcTan.m"];
 LoadModule["trager/Pipeline.m"];
 LoadModule["trager/GeneralPipeline.m"];
+LoadModule["trager/TorsionGeneral.m"];   (* P7b: torsion on general curves by reduction mod p *)
 LoadModule["trager/Surface.m"];
 
 (* -------------------------------------------------------------------------- *)

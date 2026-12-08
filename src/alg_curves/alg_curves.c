@@ -19,4 +19,5 @@ void alg_curves_init(void) {
     ac_forms_register();
     ac_theta_register();
     ac_riemann_register();
+    ac_zeta_register();
 }

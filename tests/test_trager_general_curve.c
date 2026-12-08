@@ -242,6 +242,27 @@ static void test_dispatch(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/(x y), {x y^2 - x^2 - 1, y}, x], {\"not elementary\", _String}]");
 }
 
+/* ---- torsion by reduction mod p (P7b) ------------------------------------------ */
+static void test_torsion(void) {
+    /* the class number from the place counts: #E(GF(5)) = 9 for y^2 = x^3 + x + 1 */
+    TR_TRUE("generalClassNumber[y^2 - z^3 - z - 1, y, z, 5, 1] === 9");
+    /* genus 2, supersingular mod 7: L(T) = 1 + 49 T^4 */
+    TR_TRUE("generalClassNumber[y^2 - z^5 - 1, y, z, 7, 2] === 50");
+    TR_TRUE("generalClassNumber[y^2 - z^2 - 1, y, z, 7, 0] === 1");
+    /* torsion of order 8 (the classic x/Sqrt[x^4 + 10 x^2 - 96 x - 71]) in a
+     * model the radical engine cannot take: a log of coefficient 1/8, verified */
+    tg_check("Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 71)]", "x/(y - x)");
+    TR_TRUE("Module[{tr = catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 71)], y, x, \"Trager\"]]},"
+            " AssociationQ[tr] && tr[\"Logs\"][[All, 1]] === {1/8}]");
+    /* a torsion residue divisor on the smooth cubic y^3 = x^3 + 1 */
+    tg_check("y^3 - x^3 - 1", "x/y^2");
+    /* infinite order: the orders modulo two good primes disagree (FriCAS agrees
+     * the integral is not elementary) */
+    tg_nonelem("Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)]", "x/(y - x)");
+    TR_TRUE("MatchQ[catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)], y, x, \"Trager\"]],"
+            " tragerFail[\"NonElementary\", _String?(StringContainsQ[#, \"disagree\"] &), ___]]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -249,6 +270,7 @@ int main(void) {
     test_hermite();
     test_residues();
     test_integrate();
+    test_torsion();
     test_dispatch();
     printf("trager_general_curve: %d assertions passed\n", tr_assertions);
     return 0;

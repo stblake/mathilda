@@ -104,7 +104,6 @@ BASELINE_M = {
     "Trager:residue-field-NF",       # residue field over Q(radical constants) past ToNumberField: the tower method ignores the constants (review of 4.3b) -> G-perf-4
     "TragerGeneral:constantField",   # general curve not absolutely irreducible: [T] Ch 3 K0 -> general-curves plan P8
     "TragerGeneral:method",          # Kauers' heuristic on general curves -> general-curves plan P8
-    "TragerGeneral:torsion",         # positive-genus torsion bound by reduction mod p needs the GF(p) basis -> plan P3/P7
 }
 
 # rde_cert_mark reasons that are mathematical gaps of the C Risch DE (Phase 2).

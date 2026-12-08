@@ -460,6 +460,7 @@ set(COMMON_SRC
     ../src/alg_curves/ac_diff.c
     ../src/alg_curves/ac_intbasis.c
     ../src/alg_curves/ac_intbasis_modp.c
+    ../src/alg_curves/ac_zeta.c
     ../src/alg_curves/ac_intersect.c
     ../src/alg_curves/ac_divisor.c
     ../src/alg_curves/ac_forms.c

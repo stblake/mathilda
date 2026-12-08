@@ -110,6 +110,7 @@ void ac_divisor_register(void);
 void ac_forms_register(void);
 void ac_theta_register(void);
 void ac_riemann_register(void);
+void ac_zeta_register(void);
 
 /* Compute a registered property with no extra arguments (owned result or
  * NULL). */
@@ -245,6 +246,9 @@ struct AcCurve {
  * message (::modp for a rejected prime) on failure.  Owned, not cached. */
 #ifdef USE_FLINT
 Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H);
+/* N[k-1] = number of degree-1 places of f over GF(p^k), k = 1..rmax
+ * (ac_zeta.c); p > deg_y f.  0 on failure. */
+int   ac_place_counts(const ac_bpoly_t f, ulong p, slong rmax, slong* N);
 #endif
 
 AcCurve* ac_curve_lookup(const Expr* canon);

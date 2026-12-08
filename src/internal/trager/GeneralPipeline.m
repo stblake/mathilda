@@ -108,13 +108,11 @@ residueSupport::usage = "residueSupport[K, B, nrm, Dn, alpha, Z] is D_alpha = gc
 residueSupport[K_Association, B_Association, nrm_, Dn_, alpha_, Z_Symbol] :=
   kMonic[K, kGCD[K, kc[K, Dn], kc[K, nrm /. Z -> alpha], B["x"]], B["x"]];
 
-generalTorsionCap::usage = "generalTorsionCap[] is the largest multiple N tried for a residue divisor of positive genus until the general good-prime torsion bound (TorsionModP) is wired to general curves: past it the stage declines (no certificate).";
-generalTorsionCap[] := 4;
 
-generalLogPart::usage = "generalLogPart[B, r] is the logarithmic part of the Hermite remainder r on the general record B: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the field of the residues). Throws a NonElementary certificate when the remainder is a nonzero holomorphic differential or the residual of a complete construction is nonzero, and declines (Unimplemented) when a positive-genus residue divisor has no principal multiple up to generalTorsionCap[].";
+generalLogPart::usage = "generalLogPart[B, r] is the logarithmic part of the Hermite remainder r on the general record B: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the field of the residues). Throws a NonElementary certificate when the remainder is a nonzero holomorphic differential or the residual of a complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate.";
 generalLogPart[B_Association, r_List] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], Dn, G, Z = Unique["Z"], t = Unique["t"], R, rf, K, qb,
-   nrm, deltas, logs = {}, Ij, Nj, u, disc},
+   nrm, deltas, logs = {}, Ij, Nj, u, disc, mds, ctx},
   Dn = commonDenominator[r, x];
   G = kc[F0, Together[# Dn]] & /@ r;
   nrm = generalResidueNorm[F0, B, G, Dn, Z];
@@ -131,6 +129,11 @@ generalLogPart[B_Association, r_List] := Module[
       residueDivisorIdeal[K, B, G, Dn, Da, al,
         If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]]],
     {al, rf["roots"]}];
+  (* the reductions mod two good primes, computed once, on demand: most
+     residue divisors are principal outright (genus 0, or a principal one) *)
+  mds = None;
+  ctx = <|"B" -> B, "r" -> r, "Dn" -> Dn, "K" -> K, "roots" -> rf["roots"], "R" -> R, "Z" -> Z,
+          "degs" -> (idealNormDegree[K, B, #] & /@ deltas)|>;
   Do[
     Ij = idealUnit[B];
     Do[If[qb["coeffs"][[i, j]] =!= 0,
@@ -138,16 +141,15 @@ generalLogPart[B_Association, r_List] := Module[
        {i, Length[deltas]}];
     Nj = 1; u = principalGenerator[K, B, Ij];
     If[B["genus"] === 0 && u === None, throwInternal["generalGenus0DivisorNotPrincipal"]];
-    (* successive multiples N Ij, each one product from the last *)
-    With[{I1 = Ij},
-      While[u === None && Nj < generalTorsionCap[],
-        Nj++;
-        Ij = idealTimes[K, B, Ij, I1];
-        u = principalGenerator[K, B, Ij]]];
+    (* positive genus, not principal: the only possible order N from two good
+       primes ([T] Ch 6 Sec 3, TorsionGeneral.m), then one exact test of N delta *)
     If[u === None,
-      throwUnimplemented["TragerGeneral:torsion",
-        "general curve: residue divisor without a principal multiple up to the cap (torsion bound by reduction not yet wired)",
-        <|"cap" -> generalTorsionCap[]|>]];
+      If[mds === None, mds = generalGoodPrimes[ctx, 2]];
+      Nj = generalTorsionOrder[ctx, mds, qb["coeffs"][[All, j]]];
+      If[Nj > 1, u = principalGenerator[K, B, idealPower[K, B, Ij, Nj]]];
+      If[u === None,
+        throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
+          <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]]];
     AppendTo[logs, {kc[K, qb["basis"][[j]]/Nj], u}],
     {j, Length[qb["basis"]]}];
   If[!afZeroQ[K, logSumResidual[K, B, r, logs]],

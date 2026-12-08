@@ -4675,6 +4675,23 @@ verdict from the radical routes is final, and the general engine never runs afte
   over it; the derivation is in `docs/notes/TRAGER_PLAN.md`.
 - *Log part.* Divisors are found principal by [T] Ch 6 §1, and the result
   `r = Sum c du/u` is checked exactly.
+- *Torsion (v0.7037).* A residue divisor that is not principal on a curve of positive
+  genus is reduced modulo two good primes p < q (`TorsionGeneral.m`, [T] Ch 6 §2–3).
+  - *Good prime:* p > deg_y F; denominators prime to p; the residue polynomial stays
+    squarefree with no zero root; the residue field has a prime of degree 1 over p; the
+    reduced curve keeps its genus and stays absolutely irreducible
+    (`IntegralBasis[…, Modulus -> p]`); each reduced divisor keeps its degree.
+  - *The class group over GF(p):* infinity is moved to a GF(p)-point where the curve's
+    fibre is irreducible, so it is one inert place `P`. Classes are reduced to `A − s P`,
+    and `s = 0` iff the class is zero (Hess 2002). The order divides the class number
+    `h = L(1)`, which comes from the place counts over GF(p^k), k ≤ genus
+    (`c["PlaceCounts", g, Modulus -> p]`).
+  - *Decision:* if the prime-to-pq parts of the two orders differ, the divisor has
+    infinite order (`Integrate::nonelem`). Otherwise `N = n0 p^a q^b` is the only possible
+    order, and one exact principality test of `N delta` over Q decides. The former
+    `N ≤ 4` cap is gone. Example: `x/(y - x)` on `(y - x)^2 = x^4 + 10 x^2 - 96 x - 71`
+    gives a verified `1/8 Log[…]`; with `- 70` it is non-elementary (orders mod 5 and 7
+    disagree; FriCAS agrees).
 
 Examples:
 - `x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]` was out of reach of `Unnest`.

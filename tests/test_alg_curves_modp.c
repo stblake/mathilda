@@ -155,6 +155,30 @@ static void test_extension_fields(void) {
     EQ("allIntQ[(y^2 - 3)^2 - x^3, 7]", "True");
 }
 
+/* c["PlaceCounts", r, Modulus -> p]: degree-1 places over GF(p^k) */
+static void test_place_counts(void) {
+    /* #E(GF(5)) = 9, #E(GF(25)) = 27 (a_5 = -3) */
+    EQ("AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}][\"PlaceCounts\", 2, Modulus -> 5]", "{9, 27}");
+    /* genus 0 -- smooth, nodal, cuspidal, singular at infinity -- is p^k + 1:
+     * the bad fibres (and x = oo) go through the Puiseux branches */
+    EQ("AlgebraicCurve[y^2 - x^2 - 1, {x, y}][\"PlaceCounts\", 3, Modulus -> 7]", "{8, 50, 344}");
+    EQ("AlgebraicCurve[y^2 - x^3, {x, y}][\"PlaceCounts\", 2, Modulus -> 7]", "{8, 50}");
+    EQ("AlgebraicCurve[y^2 - x^2 (x + 1), {x, y}][\"PlaceCounts\", 2, Modulus -> 5]", "{6, 26}");
+    EQ("AlgebraicCurve[y^3 - x^7, {x, y}][\"PlaceCounts\", 2, Modulus -> 5]", "{6, 26}");
+    EQ("AlgebraicCurve[y^3 - y - x, {x, y}][\"PlaceCounts\", 2, Modulus -> 5]", "{6, 26}");
+    /* genus 1, non-monic: 6 affine points + one ramified place over x = 0 and
+     * one over x = oo; a_7 = 0, so N_2 = 49 + 1 + 2*7 */
+    EQ("AlgebraicCurve[x y^2 - x^2 - 1, {x, y}][\"PlaceCounts\", 2, Modulus -> 7]", "{8, 64}");
+    /* genus 2 and 3 against brute force / by hand */
+    EQ("Module[{f = y^2 - x^5 - 3 x - 1, p = 11}, AlgebraicCurve[f, {x, y}][\"PlaceCounts\", 1, Modulus -> p][[1]] =="
+       " Count[Flatten[Table[Mod[f /. {x -> a, y -> b}, p], {a, 0, p - 1}, {b, 0, p - 1}]], 0] + 1]", "True");
+    EQ("AlgebraicCurve[x^4 + y^4 - 1, {x, y}][\"PlaceCounts\", 1, Modulus -> 5]", "{8}");
+    /* Hasse-Weil on the Fermat quartic over GF(125): |N - 126| <= 6 Sqrt[125] */
+    EQ("Abs[AlgebraicCurve[x^4 + y^4 - 1, {x, y}][\"PlaceCounts\", 3, Modulus -> 5][[3]] - 126] <= 6 Sqrt[125]", "True");
+    test_mute_messages();
+    EQ("Check[AlgebraicCurve[y^2 - x^3, {x, y}][\"PlaceCounts\", 1, Modulus -> 2], bad, AlgebraicCurve::modp]", "bad");
+}
+
 static void test_leaks(void) {
     assert_eval_leak_free("IntegralBasis[(y^2 - x^3)^2 - x^7, {x, y}, Modulus -> 11]");
     assert_eval_leak_free("IntegralBasis[y^3 - (x^2 + 1)^2, {x, y}, Modulus -> 7]");
@@ -170,6 +194,7 @@ int main(void) {
     TEST(test_good_primes);
     TEST(test_brute_force);
     TEST(test_extension_fields);
+    TEST(test_place_counts);
     TEST(test_leaks);
 #endif
     ac_cache_clear();

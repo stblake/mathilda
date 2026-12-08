@@ -11,7 +11,7 @@ Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "Ge
 - [x] P5 (v0.7035) CurveGeneral.m: record (num/den, tensor, E/M, delta, genus, dim L(1)); Arithmetic.m dispatch; test_trager_general_curve
 - [x] P6 (v0.7035) shift x = a + 1/z (+ yh = Y/z^k: monic, no monic-model blow-up), coupled Hermite (Ch 4 eq. 11), R(Z) by norm; test_trager_general_hermite
 - [x] P7a (v0.7035) idealSum, delta_alpha = <D_a> + <D_a, G - alpha D'>^e over D_a = gcd(D, Norm(alpha D' - G)), principality, genus-0 complete
-- [ ] P7b goodPrimeGeneral + torsion order mod p (needs P3); until then positive genus searches N <= 4 and declines (TragerGeneral:torsion)
+- [x] P7b goodPrimeGeneral + torsion order mod p (v0.7037: TorsionGeneral.m, PlaceCounts -> class number, reduced classes on an inert-infinity frame, two-prime rule)
 - [x] P8a (v0.7035) Surface.m (atoms, primitive element, lex GB shape position), TragerIntegrateCurve[f, {F, y}, x], $GeneralCurves (pinned only), $LastEngine, dispatch after radical/Kummer/Unnest declines
 - [ ] P8b Ch 3 K0, Kauers general, radical-through-general differential suite; was: Ch 3 K0, Surface.m (towers/composita by lex GB), Kauers general, TragerIntegrateCurve general branch, $GeneralCurves gate, $LastEngine; test_trager_general_integrate + radical-through-general differential suite
 - [ ] P9 FriCAS stress corpus (+~150 general-curve integrands): 0 WRONG / 0 DISAGREE, BASELINE

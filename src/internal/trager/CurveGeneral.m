@@ -66,23 +66,28 @@ ordinaryAtInfinityQ[F_Association, g0_, y_Symbol, z_Symbol] := Module[{g = Expan
   rcDeg[F, disc, z] === 0];
 
 generalCurveData::usage = "generalCurveData[g, y, z] is the van Hoeij integral basis of the curve g(z, y) = 0 over Q as {N, D}: N an n x n matrix of polynomials in z with N[[i, j]] the coefficient of y^(j-1) in the numerator of w_(i-1), D the list of denominators (c[\"IntegralBasisData\"] of src/alg_curves). Throws a decline when the engine leaves the call unevaluated.";
-generalCurveData[g_, y_Symbol, z_Symbol] := Module[{data, n},
-  data = Quiet[AlgebraicCurve[g, {z, y}]["IntegralBasisData"]];
+generalCurveData[g_, y_Symbol, z_Symbol] := generalCurveData[g, y, z, fieldQ[]];
+generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
+  (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p) *)
+  data = Quiet[If[F["Type"] === "GF",
+    AlgebraicCurve[g, {z, y}]["IntegralBasisData", Modulus -> F["p"]],
+    AlgebraicCurve[g, {z, y}]["IntegralBasisData"]]];
   If[!MatchQ[data, {{_, _} ..}], throwDecline["integralBasis", <|"curve" -> g|>]];
   n = Length[data];
   {Table[Expand[Coefficient[Expand[data[[i, 1]]], y, j]], {i, n}, {j, 0, n - 1}],
    Expand /@ data[[All, 2]]}];
 
-generalCurve::usage = "generalCurve[g, y, z, kinf] is the general basis record of the curve g(z, y) = 0 (g a polynomial over Q, irreducible), where y z^(-kinf) is regular at every place over z = infinity and z = infinity is ordinary for it (ordinaryAtInfinityQ), so that z^(-kinf j) y^j is a local integral basis there (kinf = 0 when omitted): an Association with \"Kind\" -> \"General\", \"g\", \"y\", \"x\" (= z), \"m\" (= deg_y g), \"h\" (the monic coefficients), \"W\", \"Winv\", \"tensor\", \"E\", \"Md\", \"delta\", \"genus\" and \"dimL1\". The basis is integral, normal at infinity, and w_0 = 1 when g is absolutely irreducible (dimL1 = 1).";
+generalCurve::usage = "generalCurve[g, y, z, kinf, F] (F the base field, baseField[] when omitted; fieldGF[p] for the curve reduced mod p, P7b) is the general basis record of the curve g(z, y) = 0 (g a polynomial over Q, irreducible), where y z^(-kinf) is regular at every place over z = infinity and z = infinity is ordinary for it (ordinaryAtInfinityQ), so that z^(-kinf j) y^j is a local integral basis there (kinf = 0 when omitted): an Association with \"Kind\" -> \"General\", \"g\", \"y\", \"x\" (= z), \"m\" (= deg_y g), \"h\" (the monic coefficients), \"W\", \"Winv\", \"tensor\", \"E\", \"Md\", \"delta\", \"genus\" and \"dimL1\". The basis is integral, normal at infinity, and w_0 = 1 when g is absolutely irreducible (dimL1 = 1).";
 generalCurve[g0_, y_Symbol, z_Symbol] := generalCurve[g0, y, z, 0];
-generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer] := Module[
-  {F = baseField[], g = Expand[g0], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, adj, det, Winv,
+generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer] := generalCurve[g0, y, z, kinf, baseField[]];
+generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
+  {g = If[F["Type"] === "GF", gfMod[Expand[g0], F["p"]], Expand[g0]], n, h, N0, D0, L, rows, binf, norm, ks, ord, R, W, adj, det, Winv,
    tensor, B, yp, gy, gz, Ycoord, dW, E, Md, delta, w0},
   (* the hypothesis at infinity, on the curve of y = Y z^(-kinf) *)
   If[!ordinaryAtInfinityQ[F, Together[g /. y -> y z^kinf], y, z],
     throwInternal["generalCurveInfinityNotOrdinary", <|"g" -> g, "kinf" -> kinf|>]];
   {n, h} = monicYCoefficients[F, g, y];
-  {N0, D0} = generalCurveData[g, y, z];
+  {N0, D0} = generalCurveData[g, y, z, F];
   (* one common denominator: D_0 | D_1 | ... | D_(n-1) *)
   L = D0[[-1]];
   rows = Table[kc[F, N0[[i, j]] kExactQuo[F, L, D0[[i]], z]], {i, n}, {j, n}];
