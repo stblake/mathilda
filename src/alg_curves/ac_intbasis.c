@@ -393,17 +393,40 @@ static Expr* integral_basis_data(AcCurve* c) {
     return out ? ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS_DATA, out) : NULL;
 }
 
+/* An optional trailing Modulus -> p: 0 when absent, the prime when given, -1
+ * after a message on a malformed option. */
+static int64_t modulus_option(Expr* const* r, size_t n, const char* H) {
+    if (n == 0) return 0;
+    const Expr* o = r[0];
+    if (n == 1 && (ac_is_head(o, SYM_Rule) || ac_is_head(o, SYM_RuleDelayed)) &&
+        o->data.function.arg_count == 2 &&
+        o->data.function.args[0]->type == EXPR_SYMBOL &&
+        o->data.function.args[0]->data.symbol.name == SYM_Modulus) {
+        const Expr* v = o->data.function.args[1];
+        if (v->type == EXPR_INTEGER && v->data.integer == 0) return 0;   /* Modulus -> 0: Q */
+        if (v->type == EXPR_INTEGER && v->data.integer >= 2 && v->data.integer < ((int64_t)1 << 62))
+            return v->data.integer;
+        char* s = ac_str(v);
+        ac_msg(H, "modp", "The modulus %s should be 0 or a prime.", s);
+        free(s);
+        return -1;
+    }
+    char* s = ac_str(o);
+    ac_msg(H, "optx", "Unknown option %s; the only option is Modulus -> p.", s);
+    free(s);
+    return -1;
+}
+
 static Expr* prop_integral_basis_data(AcCurve* c, Expr* const* r, size_t n) {
-    (void)r; (void)n;
+    const char* H = ac_call_head(SYM_IntegralBasis);
+    int64_t p = modulus_option(r, n, H);
+    if (p < 0) return NULL;
+    if (p > 0) return ac_integral_basis_data_mod(c, (ulong)p, H);
     return integral_basis_data(c);   /* owned */
 }
 
-static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
-    (void)r; (void)n;
-    Expr* v = ac_slot_get(c, AC_SLOT_INTEGRAL_BASIS);
-    if (v) return v;
-    Expr* data = integral_basis_data(c);   /* owned copy */
-    if (!data) return NULL;
+/* {N_d, D_d} pairs -> the functions N_d / D_d. */
+static Expr* basis_from_data(Expr* data) {
     size_t len = data->data.function.arg_count;
     Expr** items = malloc((len > 0 ? len : 1) * sizeof(Expr*));
     for (size_t d = 0; d < len; d++) {
@@ -415,7 +438,22 @@ static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
     Expr* out = ac_list(items, len);
     free(items);
     expr_free(data);
-    return ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS, out);
+    return out;
+}
+
+static Expr* prop_integral_basis(AcCurve* c, Expr* const* r, size_t n) {
+    const char* H = ac_call_head(SYM_IntegralBasis);
+    int64_t p = modulus_option(r, n, H);
+    if (p < 0) return NULL;
+    if (p > 0) {
+        Expr* data = ac_integral_basis_data_mod(c, (ulong)p, H);
+        return data ? basis_from_data(data) : NULL;
+    }
+    Expr* v = ac_slot_get(c, AC_SLOT_INTEGRAL_BASIS);
+    if (v) return v;
+    Expr* data = integral_basis_data(c);   /* owned copy */
+    if (!data) return NULL;
+    return ac_slot_set(c, AC_SLOT_INTEGRAL_BASIS, basis_from_data(data));
 }
 
 static const char* DOC_IB =
@@ -433,13 +471,16 @@ static const char* DOC_IB =
     "over exact number fields). The result is certified by the Dedekind relation deg disc_w = "
     "2 sum deg D_i + (ramification over the finite x-line), the ramification computed independently "
     "(::intern on a mismatch). Corresponds to Maple's algcurves[integral_basis]. The same as "
-    "c[\"IntegralBasis\"].";
+    "c[\"IntegralBasis\"]. IntegralBasis[c, Modulus -> p] gives the integral basis of the curve reduced mod "
+    "the prime p > deg_y f (GF(p)[x] in place of Q[x]; coefficients 0..p-1): the same algorithm over GF(p^k) "
+    "residue fields, certified by the tame Dedekind relation; ::modp when p is not prime, p <= deg_y f, the "
+    "leading coefficient in y vanishes mod p, or f is not squarefree mod p.";
 
 void ac_intbasis_register(void) {
-    ac_register_property("IntegralBasis", SYM_IntegralBasis, prop_integral_basis, 0, 0, DOC_IB);
+    ac_register_property("IntegralBasis", SYM_IntegralBasis, prop_integral_basis, 0, 1, DOC_IB);
     /* c["IntegralBasisData"]: the same basis as exact {N_d(x, y), D_d(x)} pairs,
      * for consumers that need the numerators and denominators apart (Trager). */
-    ac_register_property("IntegralBasisData", NULL, prop_integral_basis_data, 0, 0, NULL);
+    ac_register_property("IntegralBasisData", NULL, prop_integral_basis_data, 0, 1, NULL);
 }
 
 #else /* !USE_FLINT */

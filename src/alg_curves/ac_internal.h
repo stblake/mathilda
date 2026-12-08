@@ -240,6 +240,13 @@ struct AcCurve {
 
 /* The record for a CANONICAL curve expression (one that ac_canonicalize returned
  * unchanged), building it on a miss.  Retained; NULL if `canon` is not one. */
+/* The integral basis of c reduced mod the prime p > deg_y f, as {N_d, D_d}
+ * pairs with coefficients in 0..p-1 (ac_intbasis_modp.c); NULL after a
+ * message (::modp for a rejected prime) on failure.  Owned, not cached. */
+#ifdef USE_FLINT
+Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H);
+#endif
+
 AcCurve* ac_curve_lookup(const Expr* canon);
 void     ac_curve_retain(AcCurve* c);
 void     ac_curve_release(AcCurve* c);

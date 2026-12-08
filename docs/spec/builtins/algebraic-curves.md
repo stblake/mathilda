@@ -229,6 +229,26 @@ In[2]:= AlgebraicCurve[y^3 - x^7, {x, y}]["IntegralBasisData"]
 Out[2]= {{1, 1}, {y, x^2}, {y^2, x^4}}
 ```
 
+- `IntegralBasis[c, Modulus -> p]` (v0.7036) is the integral basis of the curve reduced
+  mod the prime p: the integral closure of GF(p)[x] in GF(p)(x)[y]/(f mod p), with
+  coefficients in 0..p−1. `c["IntegralBasisData", Modulus -> p]` gives the same as pairs.
+  Trager's torsion test (reduction mod a good prime) is the consumer.
+  - Requires p > deg_y f. All ramification is then tame, and the algorithm is the one
+    above: Duval's Puiseux expansions run over GF(p^k) residue fields (FLINT `fq_nmod`),
+    and the integrality conditions are linear over GF(p).
+  - Certificate: the tame Dedekind relation with the ramification counted over every prime
+    factor of disc mod p, plus a census check (Σ f·e = n·deg P over each prime).
+  - `::modp`, and the call stays unevaluated, when p is not a prime, p ≤ deg_y f, lc_y f
+    vanishes mod p, or f is not squarefree in y mod p. `Modulus -> 0` is the basis over Q.
+  - At a bad prime the singularities change and the index grows. For example, mod 5
+    y² − (x²+1)³(x−2) acquires (x+2)(x+3)² as denominator, because x − 2 ≡ x + 3 divides
+    x² + 1.
+
+```mathematica
+In[3]:= IntegralBasis[(y^2 - x^3)^2 - x^7, {x, y}, Modulus -> 11]
+Out[3]= {1, y/x, y^2/x^3, (10 x^3 y + y^3)/x^5}
+```
+
 ## HolomorphicDifferentials
 - `HolomorphicDifferentials[c]`: g functions P_k/f_y. Each one, multiplied by
   dx, is a holomorphic differential, and together they form a basis.

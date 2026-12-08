@@ -27,6 +27,9 @@
 #include <flint/fmpz_poly_factor.h>
 #include <flint/fmpq_mpoly.h>
 #include <flint/fmpz_vec.h>
+#include <flint/nmod.h>
+#include <flint/fq_nmod_poly.h>
+#include <flint/fq_nmod_poly_factor.h>
 
 /* ------------------------------------------------------------------ */
 /*  Fields and elements                                                */
@@ -38,7 +41,40 @@ AcNF* ac_nf_new(const fmpq_poly_t m) {
     fmpq_poly_set(F->m, m);
     gr_ctx_init_nf(F->K, m);
     F->deg = fmpq_poly_degree(m);
+    F->kind = AC_NF_KIND_Q;
+    F->p = 0;
+    nmod_poly_init(F->mp, 2);
+    F->fq = NULL;
     return F;
+}
+
+AcNF* ac_nf_new_fq(ulong p, const nmod_poly_t mp) {
+    AcNF* F = flint_malloc(sizeof(AcNF));
+    fmpq_poly_init(F->m);
+    F->kind = AC_NF_KIND_FQ;
+    F->p = p;
+    nmod_poly_init(F->mp, p);
+    nmod_poly_make_monic(F->mp, mp);
+    F->deg = nmod_poly_degree(mp);
+    F->fq = flint_malloc(sizeof(fq_nmod_ctx_struct));
+    fq_nmod_ctx_init_modulus(F->fq, F->mp, "t");
+    _gr_ctx_init_fq_nmod_from_ref(F->K, F->fq);
+    return F;
+}
+
+AcNF* ac_nf_new_fp(ulong p) {
+    nmod_poly_t t;
+    nmod_poly_init(t, p);
+    nmod_poly_set_coeff_ui(t, 1, 1);
+    AcNF* F = ac_nf_new_fq(p, t);
+    nmod_poly_clear(t);
+    return F;
+}
+
+void ac_nf_get_nmod_poly(nmod_poly_t out, gr_srcptr a, AcNF* F) {
+    /* an fq_nmod element IS an nmod_poly of degree < deg, reduced mod mp */
+    (void)F;
+    nmod_poly_set(out, (const nmod_poly_struct*)a);
 }
 
 AcNF* ac_nf_new_q(void) {
@@ -52,7 +88,10 @@ AcNF* ac_nf_new_q(void) {
 
 void ac_nf_free(AcNF* F) {
     if (!F) return;
+    /* FQ: the gr context took ownership of F->fq (_gr_ctx_init_fq_nmod_from_ref
+     * stores the pointer; its ctx_clear clears and frees it). */
     gr_ctx_clear(F->K);
+    nmod_poly_clear(F->mp);
     fmpq_poly_clear(F->m);
     flint_free(F);
 }
@@ -79,6 +118,15 @@ int ac_nf_set_fmpq_poly(gr_ptr a, const fmpq_poly_t p, AcNF* F) {
 }
 
 int ac_nf_gen(gr_ptr a, AcNF* F) {
+    if (F->kind == AC_NF_KIND_FQ) {
+        /* theta = t mod mp; for deg 1 the root of mp = t + c0 is -c0 */
+        if (F->deg == 1)
+            return gr_set_ui(a, nmod_neg(nmod_poly_get_coeff_ui(F->mp, 0), F->mp->mod), F->K);
+        nmod_poly_struct* e = (nmod_poly_struct*)a;
+        nmod_poly_zero(e);
+        nmod_poly_set_coeff_ui(e, 1, 1);
+        return GR_SUCCESS;
+    }
     if (F->deg == 1) {
         /* theta is the root of m(t) = m1 t + m0. */
         fmpq_t c0, c1;
@@ -97,6 +145,15 @@ int ac_nf_gen(gr_ptr a, AcNF* F) {
 }
 
 int ac_nf_map(gr_ptr out, AcNF* Knew, gr_srcptr a, AcNF* K, gr_srcptr theta_img) {
+    if (K->kind == AC_NF_KIND_FQ) {
+        const nmod_poly_struct* pa = (const nmod_poly_struct*)a;
+        int st = gr_zero(out, Knew->K);
+        for (slong i = nmod_poly_degree(pa); i >= 0; i--) {
+            st |= gr_mul(out, out, theta_img, Knew->K);
+            st |= gr_add_ui(out, out, nmod_poly_get_coeff_ui(pa, i), Knew->K);
+        }
+        return st;
+    }
     fmpq_poly_t p;
     fmpq_poly_init(p);
     ac_nf_get_fmpq_poly(p, a, K);
@@ -344,6 +401,44 @@ static int factor_squarefree_part(AcNFFactor* out, const gr_poly_t g, slong mult
     return ok;
 }
 
+/* Over GF(p^k): FLINT's factorisation (Berlekamp / Cantor-Zassenhaus, with the
+ * characteristic-p squarefree split), no norms. */
+static int fq_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
+    const fq_nmod_ctx_struct* ctx = F->fq;
+    fq_nmod_poly_t P;
+    fq_nmod_poly_init(P, ctx);
+    for (slong i = 0; i < phi->length; i++)
+        fq_nmod_poly_set_coeff(P, i, (const fq_nmod_struct*)gr_poly_coeff_srcptr(phi, i, F->K), ctx);
+    int ok = !fq_nmod_poly_is_zero(P, ctx);
+    if (ok) {
+        fq_nmod_poly_factor_t fac;
+        fq_nmod_poly_factor_init(fac, ctx);
+        fq_nmod_t lead;
+        fq_nmod_init(lead, ctx);
+        fq_nmod_poly_factor(fac, lead, P, ctx);
+        fmpz_poly_t zero;
+        fmpz_poly_init(zero);
+        gr_poly_t G;
+        gr_poly_init(G, F->K);
+        for (slong i = 0; ok && i < fac->num; i++) {
+            const fq_nmod_poly_struct* fi = fac->poly + i;
+            int st = gr_poly_zero(G, F->K);
+            for (slong j = 0; j < fi->length; j++)
+                st |= gr_poly_set_coeff_scalar(G, j, fi->coeffs + j, F->K);
+            st |= gr_poly_make_monic(G, G, F->K);
+            if (st != GR_SUCCESS) { ok = 0; break; }
+            push_factor(out, G, fac->exp[i], zero, 0, F);
+        }
+        gr_poly_clear(G, F->K);
+        fmpz_poly_clear(zero);
+        fq_nmod_clear(lead, ctx);
+        fq_nmod_poly_factor_clear(fac, ctx);
+    }
+    fq_nmod_poly_clear(P, ctx);
+    if (!ok) ac_nf_factor_clear(out);
+    return ok;
+}
+
 /* Squarefree decomposition by Yun's algorithm over the number field F->K
  * (characteristic 0), from gcd / derivative / division alone: the vector
  * types of gr_poly_factor_squarefree changed between FLINT 3 releases
@@ -356,6 +451,7 @@ int ac_nf_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
     memset(out, 0, sizeof(*out));
     out->F = F;
     if (phi->length < 2) return 1;
+    if (F->kind == AC_NF_KIND_FQ) return fq_factor(out, phi, F);
     gr_ctx_struct* K = F->K;
     gr_poly_t f, df, b, c, d, a, t, dc;
     gr_poly_init(f, K); gr_poly_init(df, K); gr_poly_init(b, K); gr_poly_init(c, K);
@@ -403,9 +499,74 @@ void ac_nf_factor_clear(AcNFFactor* f) {
 /*  Extension                                                          */
 /* ------------------------------------------------------------------ */
 
+/* One root in E of P, a product of distinct linear factors over E. */
+static int fq_one_root(fq_nmod_t r, const fq_nmod_poly_t P, const fq_nmod_ctx_t ctx) {
+    if (fq_nmod_poly_degree(P, ctx) < 1) return 0;
+    fq_nmod_poly_t lin;
+    fq_nmod_poly_init(lin, ctx);
+    if (fq_nmod_poly_degree(P, ctx) == 1) fq_nmod_poly_make_monic(lin, P, ctx);
+    else fq_nmod_poly_factor_split_single(lin, P, ctx);
+    int ok = fq_nmod_poly_degree(lin, ctx) == 1;
+    if (ok) {
+        fq_nmod_poly_get_coeff(r, lin, 0, ctx);   /* lin = Z + c0 monic */
+        fq_nmod_neg(r, r, ctx);
+    }
+    fq_nmod_poly_clear(lin, ctx);
+    return ok;
+}
+
+/* GF(q) -> GF(q^l), l = deg psi: a fresh field of degree deg * l over GF(p);
+ * theta's image is a root there of K's modulus, xi a root of psi mapped by it
+ * (psi irreducible of degree l over GF(q) splits in GF(q^l), with distinct
+ * roots since finite fields are perfect). */
+static AcNF* fq_extend(AcNF* K, const gr_poly_t psi, gr_ptr* theta_img, gr_ptr* xi_img) {
+    slong l = psi->length - 1;
+    fq_nmod_ctx_t tmp;
+    fq_nmod_ctx_init_ui(tmp, K->p, K->deg * l, "t");
+    AcNF* E = ac_nf_new_fq(K->p, fq_nmod_ctx_modulus(tmp));
+    fq_nmod_ctx_clear(tmp);
+    const fq_nmod_ctx_struct* ectx = E->fq;
+    *theta_img = ac_nf_elem_new(E);
+    *xi_img = ac_nf_elem_new(E);
+    fq_nmod_poly_t P;
+    fq_nmod_poly_init(P, ectx);
+    fq_nmod_t c;
+    fq_nmod_init(c, ectx);
+    int ok = 1;
+    if (K->deg == 1) {
+        ok = gr_set_ui(*theta_img, nmod_neg(nmod_poly_get_coeff_ui(K->mp, 0), K->mp->mod),
+                       E->K) == GR_SUCCESS;
+    } else {
+        for (slong i = 0; i <= nmod_poly_degree(K->mp); i++) {
+            fq_nmod_set_ui(c, nmod_poly_get_coeff_ui(K->mp, i), ectx);
+            fq_nmod_poly_set_coeff(P, i, c, ectx);
+        }
+        ok = fq_one_root((fq_nmod_struct*)*theta_img, P, ectx);
+    }
+    if (ok) {
+        fq_nmod_poly_zero(P, ectx);
+        for (slong i = 0; ok && i < psi->length; i++) {
+            ok = ac_nf_map(c, E, gr_poly_coeff_srcptr(psi, i, K->K), K, *theta_img) == GR_SUCCESS;
+            fq_nmod_poly_set_coeff(P, i, c, ectx);
+        }
+        ok = ok && fq_one_root((fq_nmod_struct*)*xi_img, P, ectx);
+    }
+    fq_nmod_clear(c, ectx);
+    fq_nmod_poly_clear(P, ectx);
+    if (!ok) {
+        ac_nf_elem_free(*theta_img, E);
+        ac_nf_elem_free(*xi_img, E);
+        *theta_img = *xi_img = NULL;
+        ac_nf_free(E);
+        return NULL;
+    }
+    return E;
+}
+
 AcNF* ac_nf_extend(const AcNF* Kc, const gr_poly_t psi, const fmpz_poly_t norm,
                    slong shift, gr_ptr* theta_img, gr_ptr* xi_img) {
     AcNF* K = (AcNF*)Kc;
+    if (K->kind == AC_NF_KIND_FQ) return fq_extend(K, psi, theta_img, xi_img);
     fmpq_poly_t mn;
     fmpq_poly_init(mn);
     fmpq_poly_set_fmpz_poly(mn, norm);

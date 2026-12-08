@@ -125,6 +125,11 @@ int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0
  * carry[0] = alpha, carry[1] = y0. */
 int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
                       AcBranchFn fn, void* ud);
+/* The same for the curve f reduced mod p = P->mod.n, over the class of roots
+ * of the monic irreducible P in GF(p)[x]: the branch fields are GF(p^k)
+ * (AC_NF_KIND_FQ).  Valid when the expansions are tame (p > deg_y f). */
+int ac_fibre_branches_mod(const ac_bpoly_t f, const nmod_poly_t P, slong prec,
+                          AcBranchFn fn, void* ud);
 
 /* ------------------------------------------------------------------ */
 /*  Singular points of a curve (ac_singular.c)                         */

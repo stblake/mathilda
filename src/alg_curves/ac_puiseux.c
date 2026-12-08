@@ -568,13 +568,10 @@ int ac_branches_at_point(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, gr_srcptr y0
     return ok;
 }
 
-int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
-                      AcBranchFn fn, void* ud) {
-    fmpq_poly_t mq;
-    fmpq_poly_init(mq);
-    fmpq_poly_set_fmpz_poly(mq, p);
-    AcNF* K0 = ac_nf_new(mq);
-    fmpq_poly_clear(mq);
+/* The fibre over the Galois class of roots alpha = theta of K0's modulus:
+ * shared by the Q and GF(p) entry points.  Frees K0. */
+static int fibre_branches_in(const ac_bpoly_t f, AcNF* K0, slong prec,
+                             AcBranchFn fn, void* ud) {
     gr_ptr a = ac_nf_elem_new(K0);
     int st = ac_nf_gen(a, K0);
     gr_poly_t fa, c;
@@ -626,6 +623,22 @@ int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
     ac_nf_elem_free(a, K0);
     ac_nf_free(K0);
     return ok;
+}
+
+int ac_fibre_branches(const ac_bpoly_t f, const fmpz_poly_t p, slong prec,
+                      AcBranchFn fn, void* ud) {
+    fmpq_poly_t mq;
+    fmpq_poly_init(mq);
+    fmpq_poly_set_fmpz_poly(mq, p);
+    AcNF* K0 = ac_nf_new(mq);
+    fmpq_poly_clear(mq);
+    return fibre_branches_in(f, K0, prec, fn, ud);
+}
+
+int ac_fibre_branches_mod(const ac_bpoly_t f, const nmod_poly_t P, slong prec,
+                          AcBranchFn fn, void* ud) {
+    AcNF* K0 = ac_nf_new_fq(P->mod.n, P);
+    return fibre_branches_in(f, K0, prec, fn, ud);
 }
 
 /* PuiseuxSeries[c, {x, x0, n}] and PuiseuxSeries[c, {x, x0, n}, t]. */

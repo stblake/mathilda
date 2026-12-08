@@ -23,11 +23,27 @@
 #include <flint/nf_elem.h>
 #include <flint/gr.h>
 #include <flint/gr_poly.h>
+#include <flint/nmod_poly.h>
+#include <flint/fq_nmod.h>
+
+/* Two kinds of field share this type, so the Puiseux engine (which only ever
+ * calls gr_* arithmetic plus the factor / extend / map operations below) runs
+ * over both:
+ *   AC_NF_KIND_Q  : a number field Q(theta), m its minimal polynomial over Q;
+ *   AC_NF_KIND_FQ : a finite field GF(p^deg) = GF(p)[t]/(mp), theta = t mod mp,
+ *                   for the integral basis of a curve reduced mod p.  Only
+ *                   tame situations are meant (p > deg_y of the curve), where
+ *                   Duval's algorithm is valid verbatim. */
+enum { AC_NF_KIND_Q = 0, AC_NF_KIND_FQ = 1 };
 
 typedef struct {
-    gr_ctx_t    K;        /* gr context over nf (owns its nf_struct)         */
-    fmpq_poly_t m;        /* minimal polynomial of the generator theta       */
-    slong       deg;      /* [K : Q]                                         */
+    gr_ctx_t    K;        /* gr context over nf (owns its nf_struct) or fq_nmod */
+    fmpq_poly_t m;        /* Q: minimal polynomial of theta (FQ: unused, 0)  */
+    slong       deg;      /* [K : Q] or [K : GF(p)]                           */
+    int         kind;     /* AC_NF_KIND_Q / AC_NF_KIND_FQ                     */
+    ulong       p;        /* FQ: the characteristic                           */
+    nmod_poly_t mp;       /* FQ: the modulus of K over GF(p) (Q: unused)      */
+    fq_nmod_ctx_struct* fq;  /* FQ: the fq_nmod context the gr context refers to */
 } AcNF;
 
 /* The nf_struct owned by the gr context: FLINT's gr nf context stores the
@@ -39,6 +55,12 @@ AcNF* ac_nf_new(const fmpq_poly_t m);
 /* K = Q, presented as Q(theta) with theta = 0 (m = t). */
 AcNF* ac_nf_new_q(void);
 void  ac_nf_free(AcNF* F);
+/* K = GF(p)[t]/(mp), mp monic irreducible over GF(p) (not checked), p prime. */
+AcNF* ac_nf_new_fq(ulong p, const nmod_poly_t mp);
+/* K = GF(p) (mp = t). */
+AcNF* ac_nf_new_fp(ulong p);
+/* An FQ element as its polynomial in theta over GF(p). */
+void  ac_nf_get_nmod_poly(nmod_poly_t out, gr_srcptr a, AcNF* F);
 
 /* Element <-> polynomial in theta. */
 void  ac_nf_get_fmpq_poly(fmpq_poly_t p, gr_srcptr a, AcNF* F);
@@ -49,7 +71,9 @@ int   ac_nf_gen(gr_ptr a, AcNF* F);
  * monic irreducible factors fac[i] with multiplicities mult[i].  For each
  * factor, norm[i] (primitive in Z[Z]) and shift[i] record the Trager data:
  * norm[i] is the minimal polynomial over Q of xi + shift[i] * theta for a root
- * xi of fac[i] -- exactly what ac_nf_extend needs. */
+ * xi of fac[i] -- exactly what ac_nf_extend needs.  Over a finite field the
+ * norm is the zero polynomial and the shift 0 (ac_nf_extend does not need
+ * them there: it embeds K into GF(p^(deg * deg psi)) by a root of its modulus). */
 typedef struct {
     slong            num;
     gr_poly_struct*  fac;      /* over F->K                               */

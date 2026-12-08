@@ -6,7 +6,7 @@ Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "Ge
 - [x] P1 docs: TRAGER_PLAN.md "General curves" section, delta_alpha derivation, this checklist
 - [x] P2a (v0.7035) c["IntegralBasisData"] (exact {N_d, D_d}) over Q + TimeConstrained polling in the van Hoeij loop
 - [ ] P2b C: van Hoeij IntegralBasis over Q(theta) (field-generic ac_bpoly); tests in test_alg_curves_ff
-- [ ] P3 C: IntegralBasis over GF(p), p > deg_y F (nmod / fq_nmod), Modulus -> p; tests
+- [x] P3 C: IntegralBasis over GF(p), p > deg_y F (nmod / fq_nmod), Modulus -> p; tests (v0.7036, alg_curves_modp_tests)
 - [ ] P4 FLINT`PolynomialHermiteForm "Products" accepts a sparse structure-constant tensor; tests
 - [x] P5 (v0.7035) CurveGeneral.m: record (num/den, tensor, E/M, delta, genus, dim L(1)); Arithmetic.m dispatch; test_trager_general_curve
 - [x] P6 (v0.7035) shift x = a + 1/z (+ yh = Y/z^k: monic, no monic-model blow-up), coupled Hermite (Ch 4 eq. 11), R(Z) by norm; test_trager_general_hermite
