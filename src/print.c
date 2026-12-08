@@ -3325,6 +3325,31 @@ static bool tex_is_matrix(const Expr* e) {
     return true;
 }
 
+/* True for a solution set: a non-empty list whose every element is a non-empty
+ * list of Rule / RuleDelayed (the shape Solve, DSolve, NSolve and FindInstance
+ * return). Rows may differ in length. Such a list is typeset as an `aligned`
+ * block, not as a parenthesised matrix (issue #147). */
+static bool tex_is_rule_rows(const Expr* e) {
+    size_t n = e->data.function.arg_count;
+    if (n == 0) return false;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* r = e->data.function.args[i];
+        if (r->type != EXPR_FUNCTION || r->data.function.head->type != EXPR_SYMBOL ||
+            r->data.function.head->data.symbol.name != SYM_List ||
+            r->data.function.arg_count == 0)
+            return false;
+        for (size_t j = 0; j < r->data.function.arg_count; j++) {
+            const Expr* x = r->data.function.args[j];
+            if (x->type != EXPR_FUNCTION || x->data.function.arg_count != 2 ||
+                x->data.function.head->type != EXPR_SYMBOL ||
+                (x->data.function.head->data.symbol.name != SYM_Rule &&
+                 x->data.function.head->data.symbol.name != SYM_RuleDelayed))
+                return false;
+        }
+    }
+    return true;
+}
+
 /* n when h is Derivative[n][f] with one positive machine integer n, else 0. */
 static int64_t tex_derivative_order(const Expr* h) {
     if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1) return 0;
@@ -3865,6 +3890,28 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 print_tex(to_print, 3500);
                 if (owned) expr_free(owned);
             }
+        }
+        else if (head == SYM_List && tex_is_rule_rows(e)) {
+            /* A solution set {{x -> a, ...}, ...}: one solution per line in an
+             * `aligned` block, with each arrow as an alignment point, so the
+             * solutions line up on their arrows. No enclosing parentheses: the
+             * rows are alternatives, not the entries of a matrix (issue #147). */
+            printf("\\begin{aligned}\n");
+            for (size_t i = 0; i < argc; i++) {
+                Expr* row = e->data.function.args[i];
+                printf(" ");
+                for (size_t j = 0; j < row->data.function.arg_count; j++) {
+                    Expr* r = row->data.function.args[j];
+                    int rprec = get_expr_prec(r);
+                    if (j > 0) printf(", & ");
+                    print_tex(r->data.function.args[0], rprec);
+                    printf(r->data.function.head->data.symbol.name == SYM_Rule
+                           ? "&\\to " : "&:\\to ");
+                    print_tex(r->data.function.args[1], rprec);
+                }
+                printf(" \\\\\n");
+            }
+            printf("\\end{aligned}");
         }
         else if (head == SYM_List && tex_is_matrix(e)) {
             /* A rectangular list of lists of non-lists is a matrix: an array

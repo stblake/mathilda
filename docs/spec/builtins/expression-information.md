@@ -1715,6 +1715,14 @@ Out[3]= {a, b, b, b, c}
   A `Function` with named variables keeps its call form. Until v0.6744 these printed as calls,
   `\text{Function}(\text{Slot}(1)^{3}+2)`, and that is how every `Root` and `RootSum` in an
   `Integrate` answer read in the integration reports.
+- **TeXForm sets a solution set as an `aligned` block** (v0.7034, issue #147): a list whose
+  every element is a non-empty list of rules, the shape `Solve` and `DSolve` return, is written
+  one solution per line, aligned on the arrows, with no enclosing parentheses:
+  `TeXForm[{{y[x] -> -x}, {y[x] -> x}}]` is
+  `\begin{aligned}\n y(x)&\to -x \\\n y(x)&\to x \\\n\end{aligned}`. Several rules in one
+  solution are separated by `, &`, so every arrow is an alignment point. Rows may differ in length.
+  A matrix of anything else is still `\left(\begin{array}{c...}...\end{array}\right)`. Until v0.7034
+  a solution set printed as a one-column matrix, centred and in parentheses.
 - **TeXForm separates a factor that begins with a digit** by an explicit `\ `: math mode ignores
   spaces, so `2 3^x` is `2\ 3^{x}`, not `2 3^{x}` (which typesets as `23^x`; audit TeXForm#1).
 - **A negative symbolic exponent goes in the denominator** (v0.6146), in InputForm, the standard

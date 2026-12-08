@@ -217,6 +217,12 @@ static void test_wave5_g8_uncategorised(void) {
     audit_chk("TeXForm#7", "ToString[TeXForm[{{1, 2}, {3, 4}}]]",
               "\"\\\\left(\\n\\\\begin{array}{cc}\\n 1 & 2 \\\\\\\\\\n 3 & 4 \\\\\\\\\\n\\\\end{array}\\n\\\\right)\"");
     audit_chk("TeXForm#7", "ToString[TeXForm[{1, 2}]]", "\"\\\\{1,2\\\\}\"");
+    audit_chk("TeXForm#147", "ToString[TeXForm[{{y[x] -> -x}, {y[x] -> x}}]]",
+              "\"\\\\begin{aligned}\\n y(x)&\\\\to -x \\\\\\\\\\n y(x)&\\\\to x \\\\\\\\\\n\\\\end{aligned}\"");
+    audit_chk("TeXForm#147", "ToString[TeXForm[{{x -> 1}, {x -> 2, y :> 3}}]]",
+              "\"\\\\begin{aligned}\\n x&\\\\to 1 \\\\\\\\\\n x&\\\\to 2, & y&:\\\\to 3 \\\\\\\\\\n\\\\end{aligned}\"");
+    audit_chk("TeXForm#147", "ToString[TeXForm[{x -> 1, y -> 2}]]",
+              "\"\\\\{x\\\\to 1,y\\\\to 2\\\\}\"");
     audit_chk("RatCanonCancel#1", "StringContainsQ[Information[RatCanonCancel], \"RatCanonCancel[expr]\"]", "True");
     audit_chk("RatCanonNormalize#1", "StringContainsQ[Information[RatCanonNormalize], \"RatCanonNormalize[expr]\"]", "True");
 }
