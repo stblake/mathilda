@@ -11,6 +11,10 @@
  *   FLINT`PolynomialQuotientRemainder[a, b, x, opts]   {q, r}
  *   FLINT`PolynomialExtendedGCD[a, b, x, opts]    {g, {s, t}}
  *   FLINT`PolynomialFieldGCD[a, b, x, opts]       monic gcd (modular over Q(theta))
+ *   FLINT`PolynomialStructureConstants[R, Wi, g, L, x, opts]  structure constants
+ *       of the integral basis R/L of a curve (Trager's general record)
+ *   FLINT`PolynomialReducedCoordinates[R, s, V, x, opts]  coordinates on a
+ *       basis reduced at infinity (division at infinity)
  *
  * opts: Modulus -> p (GF(p), p a word-size prime) or Extension -> {t, mu}
  * (Q(theta) = Q[t]/(mu), mu irreducible over Q, elements written as

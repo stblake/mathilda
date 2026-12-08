@@ -2,7 +2,9 @@
  * (src/poly/flint_polymat.c): PolynomialHermiteForm (with "DeterminantMultiple",
  * "Denominator", "Products"), PolynomialDetAdjugate, PolynomialWeakPopovForm,
  * PolynomialQuotientRemainder and PolynomialExtendedGCD over Q, GF(p) and
- * Q(theta).
+ * Q(theta); the out-of-scope contract of PolynomialStructureConstants and
+ * PolynomialReducedCoordinates (their agreement with the package is checked
+ * in test_trager_general_curve.c).
  *
  * Two independent checks for every kernel, on seeded random inputs:
  *   - agreement with the Trager package's own routines (hnf, hnfModDet,
@@ -162,6 +164,22 @@ static void test_det_adjugate(void) {
             "    r[[1]] === kc[F, Det[M]] &&"
             "    Map[kc[F, #] &, r[[2]] . M, {2}] === Map[kc[F, #] &, r[[1]] IdentityMatrix[n], {2}] &&"
             "    r[[2]] === pmRef[polyAdjugate[F, M, x]]]]]]]");
+    /* larger, over Q and GF(p) (FLINT's fmpz_poly_mat / nmod_poly_mat route,
+     * rational coefficients cleared and restored) against cofactors */
+    TR_TRUE("SeedRandom[42];"
+            "AllTrue[{pmQ, fieldGF[3], fieldGF[101], fieldGF[1000003]}, Function[F, AllTrue[Range[3], Function[k,"
+            "  Module[{n = 4 + k, M, r},"
+            "    M = pmMat[F, n, n, 5];"
+            "    r = FLINT`PolynomialDetAdjugate[M, x, Sequence @@ nativeOpts[F]];"
+            "    r[[1]] === kc[F, Det[M]] &&"
+            "    Map[kc[F, #] &, r[[2]] . M, {2}] === Map[kc[F, #] &, r[[1]] IdentityMatrix[n], {2}]]]]]]");
+    /* singular: the generic route (the adjugate is still defined) */
+    TR_TRUE("Module[{M = {{1 + x, 2 + 2 x, 3}, {x, 2 x, 1}, {1, 2, x}}, r},"
+            "  r = FLINT`PolynomialDetAdjugate[M, x];"
+            "  r[[1]] === 0 && r[[2]] === pmRef[polyAdjugate[pmQ, M, x]] && !AllTrue[Flatten[r[[2]]], # === 0 &]]");
+    TR_TRUE("Module[{M = {{1 + x, 2 + 2 x}, {x, 2 x}}, r},"
+            "  r = FLINT`PolynomialDetAdjugate[M, x, Modulus -> 7];"
+            "  r[[1]] === 0 && r[[2]] === {{2 x, 5 + 5 x}, {6 x, 1 + x}}]");
     TR_EQ("FLINT`PolynomialDetAdjugate[{{x^2 + 1, x}, {x, 1 + x}}, x]",
           "{1 + x + x^3, {{1 + x, -x}, {-x, 1 + x^2}}}");
     TR_EQ("FLINT`PolynomialDetAdjugate[{{x + 3}}, x, Modulus -> 5]", "{3 + x, {{1}}}");
@@ -259,6 +277,21 @@ static void test_out_of_scope(void) {
     TR_TRUE("MemberQ[Attributes[FLINT`PolynomialHermiteForm], Protected]");
     TR_TRUE("AllTrue[{FLINT`PolynomialDetAdjugate, FLINT`PolynomialWeakPopovForm, FLINT`PolynomialQuotientRemainder,"
             " FLINT`PolynomialExtendedGCD, FLINT`PolynomialFieldGCD}, MemberQ[Attributes[#], Protected] &]");
+    /* the general-curve record kernels */
+    TR_TRUE("Head[FLINT`PolynomialStructureConstants[{{1, 0}, {0, 1}}, {{1, 0}, {0, 1}}, {-x, 0, x}, 1, x]] ==="
+            " FLINT`PolynomialStructureConstants");                               /* g not monic in y */
+    TR_TRUE("Head[FLINT`PolynomialStructureConstants[{{1, 0}, {0, 1}}, {{1, 0}, {0, 1}}, {-x, 0}, 1, x]] ==="
+            " FLINT`PolynomialStructureConstants");                               /* gl too short */
+    TR_TRUE("Head[FLINT`PolynomialStructureConstants[{{x, 0}, {0, 1}}, {{1, 0}, {0, 1}}, {-x, 0, 1}, x, x]] ==="
+            " FLINT`PolynomialStructureConstants");                     /* (y/x)^2 = 1/x: not integral */
+    TR_EQ("FLINT`PolynomialStructureConstants[{{1, 0}, {0, 1}}, {{1, 0}, {0, 1}}, {-x^3 - 1, 0, 1}, 1, x]",
+          "{{{1, 0}, {0, 1}}, {{0, 1}, {1 + x^3, 0}}}");                          /* y^2 = x^3 + 1 */
+    TR_TRUE("Head[FLINT`PolynomialReducedCoordinates[{{1, x}, {1, x}}, {0, 0}, {{1, x}}, x]] ==="
+            " FLINT`PolynomialReducedCoordinates");                               /* not reduced */
+    TR_TRUE("Head[FLINT`PolynomialReducedCoordinates[{{x, 0}, {0, x}}, {0, 0}, {{1, 0}}, x]] ==="
+            " FLINT`PolynomialReducedCoordinates");                               /* not in the module */
+    TR_EQ("FLINT`PolynomialReducedCoordinates[{{x, 1}, {0, x}}, {0, 0}, {{x^2, 2 x}, {0, 0}}, x]",
+          "{{x, 1}, {0, 0}}");
     /* large word-size prime */
     TR_EQ("FLINT`PolynomialHermiteForm[{{x, 1}, {1, x}}, x, Modulus -> 2305843009213693951]",
           "{{1, x}, {0, 2305843009213693950 + x^2}}");

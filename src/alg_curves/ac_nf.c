@@ -32,6 +32,8 @@
 #include <flint/fq_nmod_poly.h>
 #include <flint/fq_nmod_poly_factor.h>
 
+#include "ffield/ff_xgcd.h"
+
 /* ------------------------------------------------------------------ */
 /*  Fields and elements                                                */
 /* ------------------------------------------------------------------ */
@@ -401,6 +403,77 @@ static int trager_norm(fmpq_poly_t N, const fmpq_mpoly_t Phi, AcNF* F, slong s,
     return ok;
 }
 
+/* ------------------------------------------------------------------ */
+/*  gcd over K[Z]: certified modular over a number field               */
+/* ------------------------------------------------------------------ */
+
+static int nf_modular_ok(const AcNF* F, const gr_poly_t a, const gr_poly_t b) {
+    return F->kind != AC_NF_KIND_FQ && F->deg >= 2 && a->length >= 2 && b->length >= 2;
+}
+
+static void poly_to_qt(ff_qtpoly_struct* q, const gr_poly_t a, AcNF* F) {
+    ff_qtpoly_set_length(q, a->length);
+    for (slong i = 0; i < a->length; i++)
+        ac_nf_get_fmpq_poly(q->c + i, gr_poly_coeff_srcptr(a, i, F->K), F);
+    ff_qtpoly_normalise(q);
+}
+
+static int poly_from_qt(gr_poly_t a, const ff_qtpoly_struct* q, AcNF* F) {
+    int st = gr_poly_zero(a, F->K);
+    gr_ptr e = ac_nf_elem_new(F);
+    for (slong i = 0; i < q->len; i++) {
+        st |= ac_nf_set_fmpq_poly(e, q->c + i, F);
+        st |= gr_poly_set_coeff_scalar(a, i, e, F->K);
+    }
+    ac_nf_elem_free(e, F);
+    return st;
+}
+
+int ac_nf_poly_gcd(gr_poly_t g, const gr_poly_t a, const gr_poly_t b, AcNF* F) {
+    if (nf_modular_ok(F, a, b)) {
+        ff_qtpoly_struct qa, qb, qg;
+        ff_qtpoly_init(&qa); ff_qtpoly_init(&qb); ff_qtpoly_init(&qg);
+        fmpq_poly_t mu;
+        fmpq_poly_init(mu);
+        fmpq_poly_make_monic(mu, F->m);
+        poly_to_qt(&qa, a, F);
+        poly_to_qt(&qb, b, F);
+        int ok = ff_gcd_modular(&qg, &qa, &qb, mu, NULL);
+        int st = ok ? poly_from_qt(g, &qg, F) : GR_UNABLE;
+        fmpq_poly_clear(mu);
+        ff_qtpoly_clear(&qa); ff_qtpoly_clear(&qb); ff_qtpoly_clear(&qg);
+        if (ok && st == GR_SUCCESS) return gr_poly_make_monic(g, g, F->K);
+    }
+    int st = gr_poly_gcd(g, a, b, F->K);
+    if (st == GR_SUCCESS && g->length > 0) st |= gr_poly_make_monic(g, g, F->K);
+    return st;
+}
+
+int ac_nf_poly_xgcd(gr_poly_t g, gr_poly_t s, gr_poly_t t, const gr_poly_t a, const gr_poly_t b, AcNF* F) {
+    if (nf_modular_ok(F, a, b)) {
+        ff_qtpoly_struct qa, qb, qg, qs, qt;
+        ff_qtpoly_init(&qa); ff_qtpoly_init(&qb); ff_qtpoly_init(&qg);
+        ff_qtpoly_init(&qs); ff_qtpoly_init(&qt);
+        fmpq_poly_t mu;
+        fmpq_poly_init(mu);
+        fmpq_poly_make_monic(mu, F->m);
+        poly_to_qt(&qa, a, F);
+        poly_to_qt(&qb, b, F);
+        int ok = ff_xgcd_modular(&qg, &qs, &qt, &qa, &qb, mu, NULL);
+        int st = GR_UNABLE;
+        if (ok) {
+            st = poly_from_qt(g, &qg, F);
+            st |= poly_from_qt(s, &qs, F);
+            st |= poly_from_qt(t, &qt, F);
+        }
+        fmpq_poly_clear(mu);
+        ff_qtpoly_clear(&qa); ff_qtpoly_clear(&qb); ff_qtpoly_clear(&qg);
+        ff_qtpoly_clear(&qs); ff_qtpoly_clear(&qt);
+        if (ok && st == GR_SUCCESS) return GR_SUCCESS;
+    }
+    return gr_poly_xgcd_euclidean(g, s, t, a, b, F->K);
+}
+
 static int fmpq_poly_squarefree_q(const fmpq_poly_t p) {
     fmpq_poly_t d, g;
     fmpq_poly_init(d);
@@ -434,6 +507,23 @@ static void push_factor(AcNFFactor* out, const gr_poly_t f, slong mult,
 static int factor_squarefree_part(AcNFFactor* out, const gr_poly_t g, slong mult, AcNF* F) {
     slong dg = g->length - 1;
     if (dg <= 0) return 1;
+    if (dg == 1 && F->deg > 1) {
+        /* A linear factor is irreducible: no norm is needed.  Every caller
+         * reads the Trager data (norm, shift) only to extend K by a factor of
+         * degree >= 2 (ac_nf_extend), so it is left zero here.  Computing it
+         * cost a resultant and a factorisation over Q of degree [K : Q]: 42 s
+         * of a 51 s integral basis over Q(3^(1/6)), on a repeated root of a
+         * fibre over a residue field of degree 36. */
+        fmpz_poly_t zero;
+        fmpz_poly_init(zero);
+        gr_poly_t G;
+        gr_poly_init(G, F->K);
+        int st = gr_poly_make_monic(G, g, F->K);
+        if (st == GR_SUCCESS) push_factor(out, G, mult, zero, 0, F);
+        gr_poly_clear(G, F->K);
+        fmpz_poly_clear(zero);
+        return st == GR_SUCCESS;
+    }
     fmpq_mpoly_ctx_t ctx;
     fmpq_mpoly_ctx_init(ctx, 2, ORD_LEX);
     fmpq_mpoly_t Phi;
@@ -481,7 +571,7 @@ static int factor_squarefree_part(AcNFFactor* out, const gr_poly_t g, slong mult
             for (slong i = 0; i < fac->num; i++) {
                 st |= gr_poly_set_fmpz_poly(Ni, fac->p + i, F->K);
                 st |= gr_poly_taylor_shift(Ni, Ni, c, F->K);   /* N_i(Z + s theta) */
-                st |= gr_poly_gcd(G, g, Ni, F->K);
+                st |= ac_nf_poly_gcd(G, g, Ni, F);
                 st |= gr_poly_make_monic(G, G, F->K);
                 if (G->length >= 2) push_factor(out, G, mult, fac->p + i, s, F);
             }
@@ -557,7 +647,7 @@ int ac_nf_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
     int st = GR_SUCCESS;
     st |= gr_poly_make_monic(f, phi, K);
     st |= gr_poly_derivative(df, f, K);
-    st |= gr_poly_gcd(b, f, df, K);
+    st |= ac_nf_poly_gcd(b, f, df, F);
     st |= gr_poly_make_monic(b, b, K);
     st |= gr_poly_div(c, f, b, K);
     st |= gr_poly_div(d, df, b, K);
@@ -565,7 +655,7 @@ int ac_nf_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
     for (slong i = 1; ok && c->length > 1; i++) {
         st |= gr_poly_derivative(dc, c, K);
         st |= gr_poly_sub(d, d, dc, K);
-        st |= gr_poly_gcd(a, c, d, K);
+        st |= ac_nf_poly_gcd(a, c, d, F);
         st |= gr_poly_make_monic(a, a, K);
         if (st != GR_SUCCESS) { ok = 0; break; }
         if (a->length > 1) ok = factor_squarefree_part(out, a, i, F);

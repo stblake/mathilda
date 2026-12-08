@@ -56,6 +56,8 @@
 #include <flint/gr.h>
 #include <flint/gr_poly.h>
 #include <flint/gr_mat.h>
+#include <flint/fmpz_poly_mat.h>
+#include <flint/nmod_poly_mat.h>
 
 #include "flint_bridge_internal.h"
 #include "ffield/ff_fnx.h"
@@ -918,6 +920,122 @@ static Expr* builtin_flint_polynomialhermiteform(Expr* res) {
     return out;
 }
 
+/* det and adjugate over Q or GF(p) by FLINT's specialised polynomial
+ * matrices (fmpz_poly_mat / nmod_poly_mat: determinant by evaluation and
+ * interpolation, inverse by fraction-free solving), instead of the generic
+ * cofactor expansion over gr_poly -- n^2 determinants of (n-1) x (n-1)
+ * matrices with rational coefficients (3.3 s on an 8 x 8 multiplication
+ * matrix of a general curve, Trager's afDivide).  Over Q the denominators are
+ * cleared first: with A = Az / D, det A = det Az / D^n and adj A = adj Az /
+ * D^(n-1).  FLINT's inverse is Ainv / den with den = +-det, so adj Az =
+ * +-Ainv; anything else (a singular matrix) returns 0 and the generic route
+ * runs.  The result is the same (det and adj are unique). */
+static int pm_det_adjugate_special(gr_poly_t det, PmMat* Adj, const PmMat* M, PmField* F) {
+    slong n = M->r;
+    if (n < 2 || M->c != n || (F->kind != PM_Q && F->kind != PM_GF)) return 0;
+    int ok = 0, st = GR_SUCCESS;
+    if (F->kind == PM_Q) {
+        fmpz_t D, Dk;
+        fmpz_init(D); fmpz_init(Dk);
+        fmpz_one(D);
+        for (slong i = 0; i < n * n; i++) {
+            const gr_poly_struct* e = M->e + i;
+            for (slong k = 0; k < e->length; k++)
+                fmpz_lcm(D, D, fmpq_denref((const fmpq*)PM_ENTRY(e->coeffs, k, F)));
+        }
+        fmpz_poly_mat_t A, Ai;
+        fmpz_poly_mat_init(A, n, n); fmpz_poly_mat_init(Ai, n, n);
+        fmpz_poly_t dz, den;
+        fmpz_poly_init(dz); fmpz_poly_init(den);
+        fmpz_t c;
+        fmpz_init(c);
+        for (slong i = 0; i < n; i++)
+            for (slong j = 0; j < n; j++) {
+                const gr_poly_struct* e = PM_AT(M, i, j);
+                fmpz_poly_struct* z = fmpz_poly_mat_entry(A, i, j);
+                for (slong k = 0; k < e->length; k++) {
+                    const fmpq* q = (const fmpq*)PM_ENTRY(e->coeffs, k, F);
+                    fmpz_divexact(c, D, fmpq_denref(q));
+                    fmpz_mul(c, c, fmpq_numref(q));
+                    fmpz_poly_set_coeff_fmpz(z, k, c);
+                }
+            }
+        fmpz_poly_mat_det(dz, A);
+        if (!fmpz_poly_is_zero(dz) && fmpz_poly_mat_inv(Ai, den, A)) {
+            int sgn = fmpz_poly_equal(den, dz) ? 1 : 0;
+            if (!sgn) { fmpz_poly_neg(den, den); if (fmpz_poly_equal(den, dz)) sgn = -1; }
+            if (sgn) {
+                fmpq_t q;
+                fmpq_init(q);
+                /* adj A = sgn Ai / D^(n-1) */
+                fmpz_pow_ui(Dk, D, (ulong)(n - 1));
+                for (slong i = 0; i < n; i++)
+                    for (slong j = 0; j < n; j++) {
+                        const fmpz_poly_struct* z = fmpz_poly_mat_entry(Ai, i, j);
+                        gr_poly_struct* e = PM_AT(Adj, i, j);
+                        st |= gr_poly_zero(e, F->K);
+                        for (slong k = 0; k < z->length; k++) {
+                            fmpq_set_fmpz_frac(q, z->coeffs + k, Dk);
+                            if (sgn < 0) fmpq_neg(q, q);
+                            if (!fmpq_is_zero(q)) st |= gr_poly_set_coeff_scalar(e, k, q, F->K);
+                        }
+                    }
+                /* det A = dz / D^n */
+                fmpz_mul(Dk, Dk, D);
+                st |= gr_poly_zero(det, F->K);
+                for (slong k = 0; k < dz->length; k++) {
+                    fmpq_set_fmpz_frac(q, dz->coeffs + k, Dk);
+                    if (!fmpq_is_zero(q)) st |= gr_poly_set_coeff_scalar(det, k, q, F->K);
+                }
+                fmpq_clear(q);
+                ok = st == GR_SUCCESS;
+            }
+        }
+        fmpz_clear(c);
+        fmpz_poly_clear(dz); fmpz_poly_clear(den);
+        fmpz_poly_mat_clear(A); fmpz_poly_mat_clear(Ai);
+        fmpz_clear(D); fmpz_clear(Dk);
+        return ok;
+    }
+    /* GF(p): the nmod elements are ulongs */
+    nmod_poly_mat_t A, Ai;
+    nmod_poly_mat_init(A, n, n, F->p); nmod_poly_mat_init(Ai, n, n, F->p);
+    nmod_poly_t dz, den;
+    nmod_poly_init(dz, F->p); nmod_poly_init(den, F->p);
+    for (slong i = 0; i < n; i++)
+        for (slong j = 0; j < n; j++) {
+            const gr_poly_struct* e = PM_AT(M, i, j);
+            for (slong k = 0; k < e->length; k++)
+                nmod_poly_set_coeff_ui(nmod_poly_mat_entry(A, i, j), k, *(const ulong*)PM_ENTRY(e->coeffs, k, F));
+        }
+    nmod_poly_mat_det(dz, A);
+    if (!nmod_poly_is_zero(dz) && nmod_poly_mat_inv(Ai, den, A)) {
+        int sgn = nmod_poly_equal(den, dz) ? 1 : 0;
+        if (!sgn) { nmod_poly_neg(den, den); if (nmod_poly_equal(den, dz)) sgn = -1; }
+        if (sgn) {
+            if (sgn < 0)
+                for (slong i = 0; i < n; i++)
+                    for (slong j = 0; j < n; j++)
+                        nmod_poly_neg(nmod_poly_mat_entry(Ai, i, j), nmod_poly_mat_entry(Ai, i, j));
+            for (slong i = 0; i < n; i++)
+                for (slong j = 0; j < n; j++) {
+                    const nmod_poly_struct* z = nmod_poly_mat_entry(Ai, i, j);
+                    gr_poly_struct* e = PM_AT(Adj, i, j);
+                    st |= gr_poly_zero(e, F->K);
+                    for (slong k = 0; k < z->length; k++)
+                        st |= gr_poly_set_coeff_ui(e, k, z->coeffs[k], F->K);
+                }
+            st |= gr_poly_zero(det, F->K);
+            for (slong k = 0; k < dz->length; k++)
+                st |= gr_poly_set_coeff_ui(det, k, dz->coeffs[k], F->K);
+            ok = st == GR_SUCCESS;
+        }
+    }
+    nmod_poly_clear(dz); nmod_poly_clear(den);
+    nmod_poly_mat_clear(A); nmod_poly_mat_clear(Ai);
+    return ok;
+}
+
 /* FLINT`PolynomialDetAdjugate[M, x, opts] -> {det, adj} (adj . M = det Id). */
 static Expr* builtin_flint_polynomialdetadjugate(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
@@ -930,7 +1048,22 @@ static Expr* builtin_flint_polynomialdetadjugate(Expr* res) {
     if (xo.D || xo.den) { pm_field_clear(&F); return NULL; }
     if (pm_mat_from_expr(&M, a[0], 0, &F)) {
         int prod_ok = !xo.products || pm_apply_products(&M, xo.products, &F);
-        if (prod_ok && M.r == M.c) {
+        PmMat Sp;
+        int special = 0;
+        if (prod_ok && M.r == M.c && M.r >= 2) {
+            gr_poly_t sdet; gr_poly_init(sdet, F.K);
+            pm_mat_init(&Sp, M.r, M.r, &F);
+            special = pm_det_adjugate_special(sdet, &Sp, &M, &F);
+            if (special) {
+                Expr* de = pm_to_expr(sdet, &F);
+                Expr* ae = de ? pm_mat_to_expr(&Sp, M.r, &F) : NULL;
+                if (de && ae) out = pm_list((Expr*[]){ de, ae }, 2);
+                else { if (de) expr_free(de); if (ae) expr_free(ae); special = 0; }
+            }
+            pm_mat_clear(&Sp, &F);
+            gr_poly_clear(sdet, F.K);
+        }
+        if (!special && prod_ok && M.r == M.c) {
             slong n = M.r;
             gr_ctx_t Rx; gr_ctx_init_gr_poly(Rx, F.K);
             gr_mat_t A, adj;
@@ -1178,6 +1311,268 @@ static Expr* builtin_flint_polynomialweakpopovform(Expr* res) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  The general-curve record: structure constants, coordinates         */
+/* ------------------------------------------------------------------ */
+
+/* A List of polynomials -> n gr_polys (initialised here).  0 when out of
+ * scope (the vector is then cleared). */
+static int pm_vec_from_expr(gr_poly_struct** out, slong* n, const Expr* v, PmField* F) {
+    if (!pm_is_head(v, "List")) return 0;
+    slong m = (slong)v->data.function.arg_count;
+    gr_poly_struct* p = malloc((size_t)(m > 0 ? m : 1) * sizeof(gr_poly_struct));
+    for (slong i = 0; i < m; i++) gr_poly_init(p + i, F->K);
+    for (slong i = 0; i < m; i++)
+        if (!pm_from_expr(p + i, v->data.function.args[i], F)) {
+            for (slong k = 0; k < m; k++) gr_poly_clear(p + k, F->K);
+            free(p);
+            return 0;
+        }
+    *out = p; *n = m;
+    return 1;
+}
+
+static void pm_vec_clear(gr_poly_struct* p, slong n, PmField* F) {
+    for (slong i = 0; i < n; i++) gr_poly_clear(p + i, F->K);
+    free(p);
+}
+
+/* FLINT`PolynomialStructureConstants[R, Winv, gl, L, x, opts]: the structure
+ * constants of the integral basis w_i = (Sum_j R[[i, j]] y^(j-1)) / L of the
+ * curve g = Sum_j gl[[j]] y^(j-1) = 0 (monic up to a constant: gl[[n+1]] a
+ * nonzero element of K), with Winv[[a]] the (polynomial) coordinates of
+ * y^(a-1) on the basis.  w_i w_j = R_i R_j / L^2 in the power basis, reduced
+ * mod g, times Winv, divided by L^2 exactly: an n x n x n array T with
+ * w_i w_j = Sum_k T[[i, j, k]] w_k.  Unevaluated when out of scope or when a
+ * division is not exact (then the caller's reference code decides). */
+static Expr* builtin_flint_polynomialstructureconstants(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 5) return NULL;
+    Expr** a = res->data.function.args;
+    PmField F;
+    if (!pm_field_init(&F, a[4], a + 5, res->data.function.arg_count - 5, NULL)) return NULL;
+    gr_ctx_struct* K = F.K;
+    Expr* out = NULL;
+    PmMat R, Wi;
+    memset(&R, 0, sizeof R); memset(&Wi, 0, sizeof Wi);
+    int haveR = pm_mat_from_expr(&R, a[0], 0, &F);
+    int haveW = haveR && pm_mat_from_expr(&Wi, a[1], 0, &F);
+    gr_poly_struct* gl = NULL;
+    slong ng = 0;
+    int haveG = haveW && pm_vec_from_expr(&gl, &ng, a[2], &F);
+    gr_poly_t L, L2, q, r, tmp, acc;
+    gr_poly_init(L, K); gr_poly_init(L2, K); gr_poly_init(q, K); gr_poly_init(r, K);
+    gr_poly_init(tmp, K); gr_poly_init(acc, K);
+    int haveL = haveG && pm_from_expr(L, a[3], &F);
+    slong n = haveR ? R.r : 0;
+    int ok = haveL && n >= 1 && R.c == n && Wi.r == n && Wi.c == n && ng == n + 1 &&
+             gl[n].length == 1 && L->length >= 1;
+    gr_poly_struct* P = NULL;
+    gr_poly_struct* T = NULL;             /* T[(i n + j) n + k] */
+    gr_ptr inv = gr_heap_init(K), f = gr_heap_init(K);
+    int st = GR_SUCCESS;
+    if (ok) {
+        st |= gr_inv(inv, gl[n].coeffs, K);
+        st |= gr_poly_mul(L2, L, L, K);
+        P = malloc((size_t)(2 * n - 1) * sizeof(gr_poly_struct));
+        for (slong k = 0; k < 2 * n - 1; k++) gr_poly_init(P + k, K);
+        T = malloc((size_t)(n * n * n) * sizeof(gr_poly_struct));
+        for (slong k = 0; k < n * n * n; k++) gr_poly_init(T + k, K);
+    }
+    for (slong i = 0; ok && i < n; i++)
+        for (slong j = i; ok && j < n; j++) {
+            /* the power-basis product R_i R_j */
+            for (slong k = 0; k < 2 * n - 1; k++) {
+                st |= gr_poly_zero(P + k, K);
+                for (slong u = FLINT_MAX(0, k - n + 1); u <= FLINT_MIN(k, n - 1); u++) {
+                    const gr_poly_struct* x1 = PM_AT(&R, i, u);
+                    const gr_poly_struct* x2 = PM_AT(&R, j, k - u);
+                    if (x1->length == 0 || x2->length == 0) continue;
+                    st |= gr_poly_mul(tmp, x1, x2, K);
+                    st |= gr_poly_add(P + k, P + k, tmp, K);
+                }
+            }
+            /* reduced mod g: y^k = -(Sum_(u<n) gl_u y^(k-n+u)) / gl_n */
+            for (slong k = 2 * n - 2; k >= n; k--) {
+                if (P[k].length == 0) continue;
+                st |= gr_poly_mul_scalar(acc, P + k, inv, K);
+                for (slong u = 0; u < n; u++) {
+                    if (gl[u].length == 0) continue;
+                    st |= gr_poly_mul(tmp, acc, gl + u, K);
+                    st |= gr_poly_sub(P + k - n + u, P + k - n + u, tmp, K);
+                }
+                st |= gr_poly_zero(P + k, K);
+            }
+            /* back to the basis, divided by L^2 */
+            for (slong k = 0; ok && k < n; k++) {
+                st |= gr_poly_zero(acc, K);
+                for (slong u = 0; u < n; u++) {
+                    if (P[u].length == 0 || PM_AT(&Wi, u, k)->length == 0) continue;
+                    st |= gr_poly_mul(tmp, P + u, PM_AT(&Wi, u, k), K);
+                    st |= gr_poly_add(acc, acc, tmp, K);
+                }
+                st |= gr_poly_divrem(q, r, acc, L2, K);
+                if (st != GR_SUCCESS || r->length != 0) { ok = 0; break; }
+                st |= gr_poly_set(T + (i * n + j) * n + k, q, K);
+                st |= gr_poly_set(T + (j * n + i) * n + k, q, K);
+            }
+            if (st != GR_SUCCESS) ok = 0;
+        }
+    if (ok) {
+        Expr** rows = malloc((size_t)n * sizeof(Expr*));
+        for (slong i = 0; ok && i < n; i++) {
+            Expr** cols = malloc((size_t)n * sizeof(Expr*));
+            for (slong j = 0; j < n; j++) {
+                Expr** ks = malloc((size_t)n * sizeof(Expr*));
+                for (slong k = 0; k < n; k++) {
+                    ks[k] = pm_to_expr(T + (i * n + j) * n + k, &F);
+                    if (!ks[k]) { ks[k] = expr_new_integer(0); ok = 0; }
+                }
+                cols[j] = pm_list(ks, (size_t)n);
+                free(ks);
+            }
+            rows[i] = pm_list(cols, (size_t)n);
+            free(cols);
+        }
+        out = pm_list(rows, (size_t)n);
+        free(rows);
+        if (!ok) { expr_free(out); out = NULL; }
+    }
+    if (P) { for (slong k = 0; k < 2 * n - 1; k++) gr_poly_clear(P + k, K); free(P); }
+    if (T) { for (slong k = 0; k < n * n * n; k++) gr_poly_clear(T + k, K); free(T); }
+    gr_heap_clear(inv, K); gr_heap_clear(f, K);
+    gr_poly_clear(L, K); gr_poly_clear(L2, K); gr_poly_clear(q, K); gr_poly_clear(r, K);
+    gr_poly_clear(tmp, K); gr_poly_clear(acc, K);
+    if (haveG) pm_vec_clear(gl, ng, &F);
+    if (haveW) pm_mat_clear(&Wi, &F);
+    if (haveR) pm_mat_clear(&R, &F);
+    pm_field_clear(&F);
+    return out;
+}
+
+/* key and leading vector at infinity of a row: key = max_j (deg e_j + s_j)
+ * (-1 flag for the zero row), lead[j] the leading coefficient where attained,
+ * 0 elsewhere. */
+static int pm_row_lead(const gr_poly_struct* row, slong c, const slong* sh, slong* key,
+                       gr_ptr lead, PmField* F) {
+    int any = 0;
+    slong best = 0;
+    for (slong j = 0; j < c; j++) {
+        if (row[j].length == 0) continue;
+        slong k = row[j].length - 1 + sh[j];
+        if (!any || k > best) best = k;
+        any = 1;
+    }
+    int st = GR_SUCCESS;
+    for (slong j = 0; j < c; j++) {
+        gr_ptr e = PM_ENTRY(lead, j, F);
+        if (any && row[j].length > 0 && row[j].length - 1 + sh[j] == best)
+            st |= gr_set(e, PM_ENTRY(row[j].coeffs, row[j].length - 1, F), F->K);
+        else
+            st |= gr_zero(e, F->K);
+    }
+    *key = best;
+    return any ? (st == GR_SUCCESS ? 1 : -1) : 0;
+}
+
+/* FLINT`PolynomialReducedCoordinates[R, shifts, V, x, opts]: the coordinates
+ * over K[x] of the rows of V on the rows of the square matrix R, when R is
+ * reduced at infinity for the column shifts (its leading vectors are
+ * independent over K).  By the predictable-degree property v = Sum p_i R_i
+ * has key max(deg p_i + key_i) and leading vector Sum lc(p_i) N_i over the
+ * rows attaining it; the coordinates come by division at infinity:
+ * c = N(v) N^(-1), v -= Sum c_i x^(key(v) - key_i) R_i.  Unevaluated when R is
+ * not reduced or a row of V is not in the module (the package's
+ * reducedCoordinates, Trager CurveGeneral.m, is the reference). */
+static Expr* builtin_flint_polynomialreducedcoordinates(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 4) return NULL;
+    Expr** a = res->data.function.args;
+    const Expr* sh = a[1];
+    if (!pm_is_head(sh, "List")) return NULL;
+    PmField F;
+    if (!pm_field_init(&F, a[3], a + 4, res->data.function.arg_count - 4, NULL)) return NULL;
+    gr_ctx_struct* K = F.K;
+    Expr* out = NULL;
+    PmMat R, V;
+    memset(&R, 0, sizeof R); memset(&V, 0, sizeof V);
+    int haveR = pm_mat_from_expr(&R, a[0], 0, &F);
+    int haveV = haveR && pm_mat_from_expr(&V, a[2], 0, &F);
+    slong n = haveR ? R.r : 0;
+    int ok = haveV && R.c == n && V.c == n && (slong)sh->data.function.arg_count == n;
+    slong* shift = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
+    slong* keys = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
+    for (slong j = 0; ok && j < n; j++) {
+        const Expr* s = sh->data.function.args[j];
+        if (s->type != EXPR_INTEGER) ok = 0; else shift[j] = (slong)s->data.integer;
+    }
+    gr_mat_t Nm, Ni;
+    gr_ptr lead = gr_heap_init_vec(n > 0 ? n : 1, K);
+    gr_ptr cv = gr_heap_init_vec(n > 0 ? n : 1, K);
+    gr_ptr tmpc = gr_heap_init(K);
+    int mats = ok, haveC = 0;
+    if (mats) { gr_mat_init(Nm, n, n, K); gr_mat_init(Ni, n, n, K); }
+    int st = GR_SUCCESS;
+    for (slong i = 0; ok && i < n; i++) {
+        if (pm_row_lead(PM_AT(&R, i, 0), n, shift, keys + i, lead, &F) != 1) { ok = 0; break; }
+        for (slong j = 0; j < n; j++) st |= gr_set(gr_mat_entry_ptr(Nm, i, j, K), PM_ENTRY(lead, j, &F), K);
+    }
+    if (ok && (st != GR_SUCCESS || gr_mat_inv(Ni, Nm, K) != GR_SUCCESS)) ok = 0;
+    PmMat C;
+    memset(&C, 0, sizeof C);
+    if (ok) { pm_mat_init(&C, V.r, n, &F); haveC = 1; }
+    gr_poly_t mono, tmp;
+    gr_poly_init(mono, K); gr_poly_init(tmp, K);
+    for (slong r = 0; ok && r < V.r; r++) {
+        gr_poly_struct* v = PM_AT(&V, r, 0);
+        slong prev = 0;
+        int first = 1;
+        for (;;) {
+            slong kv;
+            int lr = pm_row_lead(v, n, shift, &kv, lead, &F);
+            if (lr == 0) break;                         /* v = 0: done */
+            if (lr < 0 || (!first && kv >= prev)) { ok = 0; break; }
+            first = 0; prev = kv;
+            /* c = N(v) . N^(-1) */
+            for (slong i = 0; i < n; i++) {
+                gr_ptr ci = PM_ENTRY(cv, i, &F);
+                st |= gr_zero(ci, K);
+                for (slong u = 0; u < n; u++) {
+                    st |= gr_mul(tmpc, PM_ENTRY(lead, u, &F), gr_mat_entry_ptr(Ni, u, i, K), K);
+                    st |= gr_add(ci, ci, tmpc, K);
+                }
+            }
+            for (slong i = 0; ok && i < n; i++) {
+                gr_ptr ci = PM_ENTRY(cv, i, &F);
+                if (gr_is_zero(ci, K) == T_TRUE) continue;
+                slong s = kv - keys[i];
+                if (s < 0) { ok = 0; break; }
+                /* p_i += c_i x^s ;  v -= c_i x^s R_i */
+                st |= gr_poly_zero(mono, K);
+                st |= gr_poly_set_coeff_scalar(mono, s, ci, K);
+                st |= gr_poly_add(PM_AT(&C, r, i), PM_AT(&C, r, i), mono, K);
+                for (slong j = 0; j < n; j++) {
+                    if (PM_AT(&R, i, j)->length == 0) continue;
+                    st |= gr_poly_mul(tmp, PM_AT(&R, i, j), mono, K);
+                    st |= gr_poly_sub(v + j, v + j, tmp, K);
+                }
+            }
+            if (st != GR_SUCCESS) ok = 0;
+            if (!ok) break;
+        }
+    }
+    if (ok) out = pm_mat_to_expr(&C, V.r, &F);
+    if (haveC) pm_mat_clear(&C, &F);
+    if (mats) { gr_mat_clear(Nm, K); gr_mat_clear(Ni, K); }
+    gr_poly_clear(mono, K); gr_poly_clear(tmp, K);
+    gr_heap_clear_vec(lead, n > 0 ? n : 1, K);
+    gr_heap_clear_vec(cv, n > 0 ? n : 1, K);
+    gr_heap_clear(tmpc, K);
+    free(shift); free(keys);
+    if (haveV) pm_mat_clear(&V, &F);
+    if (haveR) pm_mat_clear(&R, &F);
+    pm_field_clear(&F);
+    return out;
+}
+
+/* ------------------------------------------------------------------ */
 /*  gcd over K[x]: modular over Q(theta)                               */
 /* ------------------------------------------------------------------ */
 
@@ -1384,6 +1779,28 @@ void flint_polymat_init(void) {
         "Modulus -> p, or Q[t]/(mu) with Extension -> {t, mu} (coefficients "
         "polynomials in t, reduced modulo mu). Computed via FLINT gr_poly. "
         "Returns unevaluated if out of scope.");
+
+    symtab_add_builtin(SYM_FLINT_PolynomialStructureConstants, builtin_flint_polynomialstructureconstants);
+    symtab_get_def(SYM_FLINT_PolynomialStructureConstants)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialStructureConstants,
+        "FLINT`PolynomialStructureConstants[R, Winv, gl, L, x, opts] gives the "
+        "structure constants T of the basis w_i = Sum_j R[[i, j]] y^(j-1) / L of "
+        "the curve Sum_j gl[[j]] y^(j-1) = 0 (gl[[-1]] a nonzero constant), with "
+        "Winv[[a]] the polynomial coordinates of y^(a-1) on the basis: "
+        "w_i w_j = Sum_k T[[i, j, k]] w_k, the T polynomials in x. K and the "
+        "field opts as for FLINT`PolynomialHermiteForm. Computed via FLINT "
+        "gr_poly. Returns unevaluated if out of scope or not integral.");
+
+    symtab_add_builtin(SYM_FLINT_PolynomialReducedCoordinates, builtin_flint_polynomialreducedcoordinates);
+    symtab_get_def(SYM_FLINT_PolynomialReducedCoordinates)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialReducedCoordinates,
+        "FLINT`PolynomialReducedCoordinates[R, shifts, V, x, opts] gives the "
+        "coordinates over K[x] of the rows of V on the rows of the square "
+        "polynomial matrix R, R reduced at infinity for the column shifts (the "
+        "leading coefficient vectors of its rows, at the greatest "
+        "deg + shift, independent over K), by division at infinity. K and the "
+        "field opts as for FLINT`PolynomialHermiteForm. Returns unevaluated if "
+        "R is not reduced or a row of V is not in its row module.");
 
     symtab_add_builtin(SYM_FLINT_PolynomialFieldGCD, builtin_flint_polynomialfieldgcd);
     symtab_get_def(SYM_FLINT_PolynomialFieldGCD)->attributes |= ATTR_PROTECTED;

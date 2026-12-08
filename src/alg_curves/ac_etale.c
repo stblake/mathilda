@@ -253,7 +253,7 @@ static int etale_lift(AcEtale* E, const gr_poly_struct* c, slong len) {
     gr_poly_init(u, R);
     gr_poly_init(v, R);
     st |= horner_scalar(Gd, Sd, len - 1, E->W, 1, E->s, R);
-    st |= gr_poly_xgcd_euclidean(gg, u, v, Gd + 0, E->s, R);            /* u g_y + v s = gg (const) */
+    st |= ac_nf_poly_xgcd(gg, u, v, Gd + 0, E->s, E->F);            /* u g_y + v s = gg (const) */
     int ok = st == GR_SUCCESS && gg->length == 1;
     if (ok) {
         gr_ptr gi = gr_heap_init(R);
@@ -350,7 +350,7 @@ static int try_ordinary(const AcLoc* G, AcNF* F, gr_srcptr alpha, gr_srcptr y0, 
         gr_poly_init(d, R);
         gr_poly_init(g, R);
         st |= gr_poly_derivative(d, phi, R);
-        st |= gr_poly_gcd(g, phi, d, R);
+        st |= ac_nf_poly_gcd(g, phi, d, F);
         ok = st == GR_SUCCESS && g->length == 1;
         gr_poly_clear(d, R);
         gr_poly_clear(g, R);
@@ -414,7 +414,7 @@ static int try_ordinary(const AcLoc* G, AcNF* F, gr_srcptr alpha, gr_srcptr y0, 
             sadd(Hv, H[l], n, R, &st);
         }
         if (it == 0) {
-            st |= gr_poly_xgcd_euclidean(gg, u, w, Hd + 0, phi, R);
+            st |= ac_nf_poly_xgcd(gg, u, w, Hd + 0, phi, F);
             ok = st == GR_SUCCESS && gg->length == 1;
             if (!ok) break;
             gr_ptr gi = gr_heap_init(R);
@@ -523,11 +523,11 @@ int ac_fibre_split(AcNF* K0, gr_srcptr alpha, gr_srcptr extra, const gr_poly_str
     gr_poly_init(df, R); gr_poly_init(g1, R); gr_poly_init(sq, R); gr_poly_init(s1, R);
     gr_poly_init(rest, R); gr_poly_init(q, R); gr_poly_init(sg, R);
     st |= gr_poly_derivative(df, fa, R);
-    st |= gr_poly_gcd(g1, fa, df, R);                  /* the repeated part, reduced */
+    st |= ac_nf_poly_gcd(g1, fa, df, K0);                  /* the repeated part, reduced */
     st |= gr_poly_make_monic(g1, g1, R);
     st |= gr_poly_div(sq, fa, g1, R);                  /* squarefree part of fa */
     st |= gr_poly_make_monic(sq, sq, R);
-    st |= gr_poly_gcd(sg, sq, g1, R);                  /* the roots that repeat */
+    st |= ac_nf_poly_gcd(sg, sq, g1, K0);                  /* the roots that repeat */
     st |= gr_poly_make_monic(sg, sg, R);
     st |= gr_poly_div(s1, sq, sg, R);                  /* the simple roots */
     st |= gr_poly_make_monic(s1, s1, R);

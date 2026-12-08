@@ -306,6 +306,77 @@ static void test_number_field(void) {
             " tb[\"genus\"] === 0 && tb[\"dimL1\"] === 1]");
 }
 
+/* ---- the record on monic models: W^(-1) by division at infinity ---------------- */
+/* The pipeline's curves are monic in y (generalBaseStage: y -> Yv/z^k), so y is
+ * integral and W^(-1) is polynomial: the record takes it by division at
+ * infinity on the reduced basis (reducedCoordinates), the structure constants
+ * and the derivation from polynomial vectors (generalCurveIntegralY).  The
+ * adjugate route (generalCurveAdjugate, the route of the non-monic curves
+ * above, and the reference) must give the same record, and the native kernels
+ * (FLINT`PolynomialReducedCoordinates, FLINT`PolynomialStructureConstants)
+ * the same values as the package code. */
+static void test_record_routes(void) {
+    char* s = tr_eval(
+        "tMon[f_] := Module[{n = Exponent[f, y], lc, Fm, k, a},"
+        "  lc = Coefficient[f, y, n];"
+        "  Fm = Expand[Together[lc^(n - 1) (f /. y -> tyh/lc)]];"
+        "  k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[Fm, tyh, j], x]/(n - j)], {j, 0, n - 1}]]];"
+        "  a = generalShiftPoint[f, y, x, 1];"
+        "  {Expand[Together[z^(n k) (Fm /. {x -> a + 1/z, tyh -> y/z^k})]], k}];"
+        "tMons = tMon /@ tCurves;"
+        /* the record's pieces again: L and the rows R = L W */
+        "tPieces[F_, tB_, mk_] := Module[{L = Last[generalCurveData[mk[[1]], y, z, F][[2]]]},"
+        "  {L, Map[kc[F, rc[F, # L]] &, tB[\"W\"], {2}]}];"
+        "tSameQ[F_, a_, b_] := AllTrue[Flatten[{a - b}], rcZeroQ[F, #] &];"
+        "tTensorMat[tB_, T_] := Table[Sum[c[[2]] UnitVector[tB[\"m\"], c[[1]] + 1], {c, T[[i, j]]}], {i, tB[\"m\"]}, {j, tB[\"m\"]}];"
+        /* the record against the adjugate route on the same rows */
+        "tRouteQ[F_, mk_] := Module[{tB = generalCurve[mk[[1]], y, z, mk[[2]], F], L, R, alt},"
+        "  {L, R} = tPieces[F, tB, mk];"
+        "  alt = generalCurveAdjugate[F, tB[\"g\"], y, z, tB[\"m\"], tB[\"h\"], L, R, tB[\"W\"], tB[\"delta\"]];"
+        "  AllTrue[Flatten[tB[\"Winv\"]], PolynomialQ[#, z] &] &&"
+        "  tSameQ[F, tB[\"Winv\"], alt[[1]]] &&"
+        "  tSameQ[F, tTensorMat[tB, tB[\"tensor\"]], tTensorMat[tB, alt[[2]]]] &&"
+        "  kc[F, tB[\"E\"] - alt[[3]]] === 0 && tSameQ[F, tB[\"Md\"], alt[[4]]]];"
+        "True");
+    free(s);
+    for (int k = 1; k <= 10; k++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf, "tRouteQ[tQ, tMons[[%d]]]", k);
+        TR_TRUE(buf);
+        snprintf(buf, sizeof buf, "With[{mk = tMons[[%d]]}, tRouteQ[fieldGF[37], {gfMod[mk[[1]], 37], mk[[2]]}]]", k);
+        TR_TRUE(buf);
+        /* the record's defining properties on the monic model */
+        snprintf(buf, sizeof buf, "With[{tB = generalCurve[tMons[[%d, 1]], y, z, tMons[[%d, 2]]], tC = tCurves[[%d]]},"
+                 " tB[\"genus\"] === AlgebraicCurveGenus[tC, {x, y}] && tB[\"dimL1\"] === 1 &&"
+                 " Together[tB[\"W\"] . tB[\"Winv\"]] === IdentityMatrix[tB[\"m\"]] &&"
+                 " Module[{ta = tElt[tB, 2]}, Together[tRed[tB, afToY[tB, afD[tQ, tB, ta], y] - tDz[tB, afToY[tB, ta, y]]]] === 0]]",
+                 k, k, k);
+        TR_TRUE(buf);
+    }
+    TR_TRUE("AllTrue[tMons[[{1, 4, 6, 10}]], tRouteQ[fieldNF[tt, tt^2 + 1, I], #] &]");
+    /* native kernels against the package code, on the same inputs */
+    TR_TRUE("AllTrue[{tQ, fieldGF[37], fieldNF[tt, tt^2 + 1, I]}, Function[F, AllTrue[tMons[[{4, 6, 9, 10}]], Function[mk,"
+            " Module[{g = If[F[\"Type\"] === \"GF\", gfMod[mk[[1]], 37], mk[[1]]], tB, L, R, n, d, vs, nat, ref, gl, tn, tr},"
+            "  tB = generalCurve[g, y, z, mk[[2]], F]; {L, R} = tPieces[F, tB, {g, mk[[2]]}]; n = tB[\"m\"];"
+            "  d = Table[mk[[2]] j, {j, 0, n - 1}];"
+            "  SeedRandom[n]; vs = Table[kc[F, Sum[(RandomInteger[{-3, 3}] + z^RandomInteger[{0, 2}]) R[[i]], {i, n}]], {3}];"
+            "  nat = reducedCoordinates[F, R, d, z, vs];"
+            "  tragerOption[\"NativeKernels\"] = False;"
+            "  ref = reducedCoordinates[F, R, d, z, vs];"
+            "  tr = generalCurveIntegralY[F, g, y, z, n, tB[\"h\"], L, R, tB[\"W\"], tB[\"Winv\"], tB[\"delta\"]];"
+            "  tragerOption[\"NativeKernels\"] = True;"
+            "  gl = kc[F, #] & /@ CoefficientList[g, y];"
+            "  tn = FLINT`PolynomialStructureConstants[R, tB[\"Winv\"], gl, L, z, Sequence @@ nativeOpts[F]];"
+            "  ListQ[nat] && nat === ref && Map[kc[F, #] &, nat . R, {2}] === vs &&"
+            "  tSameQ[F, tTensorMat[tB, tr[[2]]], tTensorMat[tB, tB[\"tensor\"]]] &&"
+            "  Table[Select[Table[{k - 1, rc[F, tn[[i, j, k]]]}, {k, n}], #[[2]] =!= 0 &], {i, n}, {j, n}] === tB[\"tensor\"]]]]]]");
+    /* a vector outside the row module, and an unreduced basis: no coordinates */
+    TR_TRUE("Module[{R = {{z, 0}, {0, z}}, a, b}, a = reducedCoordinates[tQ, R, {0, 0}, z, {{1, 0}}];"
+            " tragerOption[\"NativeKernels\"] = False; b = reducedCoordinates[tQ, R, {0, 0}, z, {{1, 0}}];"
+            " tragerOption[\"NativeKernels\"] = True; a === None && b === None]");
+    TR_TRUE("reducedCoordinates[tQ, {{1, z}, {1, z}}, {0, 0}, z, {{1, z}}] === None");
+}
+
 /* ---- the native Products kernel on general records (P4) ------------------------ */
 static void test_native(void) {
     /* y^3 + x y + x^3 + 1 shifted: structure constants with several terms per
@@ -374,6 +445,7 @@ int main(void) {
     tr_init();
     setup();
     test_record();
+    test_record_routes();
     test_hermite();
     test_residues();
     test_integrate();

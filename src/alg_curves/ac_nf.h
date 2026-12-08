@@ -67,6 +67,17 @@ void  ac_nf_get_fmpq_poly(fmpq_poly_t p, gr_srcptr a, AcNF* F);
 int   ac_nf_set_fmpq_poly(gr_ptr a, const fmpq_poly_t p, AcNF* F);
 int   ac_nf_gen(gr_ptr a, AcNF* F);
 
+/* gcd and extended gcd over K[Z], K = Q(theta) or GF(p^k).  Over a number
+ * field of degree >= 2 the certified multi-modular engine of src/poly/ffield
+ * (ff_gcd_modular / ff_xgcd_modular) runs first: the Euclidean remainder
+ * sequence over Q(theta) swells with the field degree (gcd(f, f') of a sextic
+ * over a residue field of degree 36 took 1.4 s, the images mod p microseconds);
+ * on its decline, and over GF(p^k), FLINT's Euclidean gcd.  The answers are
+ * the same: g monic (0 when a = b = 0), and for the extended gcd
+ * s a + t b = g with deg s < deg b - deg g, deg t < deg a - deg g (unique). */
+int   ac_nf_poly_gcd(gr_poly_t g, const gr_poly_t a, const gr_poly_t b, AcNF* F);
+int   ac_nf_poly_xgcd(gr_poly_t g, gr_poly_t s, gr_poly_t t, const gr_poly_t a, const gr_poly_t b, AcNF* F);
+
 /* The irreducible factorisation of phi in K[Z] (phi nonzero, non-constant):
  * monic irreducible factors fac[i] with multiplicities mult[i].  For each
  * factor, norm[i] (primitive in Z[Z]) and shift[i] record the Trager data:
