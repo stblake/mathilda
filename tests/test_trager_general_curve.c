@@ -263,6 +263,37 @@ static void test_torsion(void) {
             " tragerFail[\"NonElementary\", _String?(StringContainsQ[#, \"disagree\"] &), ___]]");
 }
 
+/* ---- the general record over a number field (P2b) ---------------------------- */
+static void test_number_field(void) {
+    /* y^2 = Sqrt[2] x^3 + 1 shifted to x = 1 + 1/z: genus 1 over Q(Sqrt[2]) */
+    TR_TRUE("Module[{tF = fieldNF[tt, tt^2 - 2, Sqrt[2]], tg, tb},"
+            " tg = Expand[z^4 (Expand[y^2 - tt x^3 - 1] /. {x -> 1 + 1/z, y -> tyy/z^2})] /. tyy -> y;"
+            " tb = generalCurve[tg, y, z, 2, tF];"
+            " tb[\"genus\"] === 1 && tb[\"dimL1\"] === 1 && tb[\"delta\"] === {0, 2}]");
+    /* the node at x = Sqrt[2] (slopes outside K): genus 0, w_1 = y/(x - Sqrt[2]) up to a unit */
+    TR_TRUE("Module[{tF = fieldNF[tt, tt^2 - 2, Sqrt[2]], tg, tb},"
+            " tg = Expand[z^4 (Expand[y^2 - (x - tt)^2 (x + 5)] /. {x -> 1 + 1/z, y -> tyy/z^2})] /. tyy -> y;"
+            " tb = generalCurve[tg, y, z, 2, tF];"
+            " tb[\"genus\"] === 0 && tb[\"dimL1\"] === 1]");
+}
+
+/* ---- the native Products kernel on general records (P4) ------------------------ */
+static void test_native(void) {
+    /* y^3 + x y + x^3 + 1 shifted: structure constants with several terms per
+     * entry; ideal products, powers, inverses and element inverses through the
+     * C kernel agree with the package's own arithmetic */
+    TR_TRUE("Module[{tg, tb, tI, tJ, cmp},"
+            " tg = Expand[z^3 (Expand[y^3 + x y + x^3 + 1] /. {x -> 2 + 1/z, y -> tyy/z})] /. tyy -> y;"
+            " tb = generalCurve[tg, y, z, 1];"
+            " tI = idealFromGenerators[fieldQ[], tb, {{z + 3, 0, 0}, {z^2 + 1, z, 1}}];"
+            " tJ = idealFromGenerators[fieldQ[], tb, {{z - 1, 0, 0}, {2, 1 + z, z}}];"
+            " cmp[nat_] := Block[{}, tragerOption[\"NativeKernels\"] = nat;"
+            "   {idealTimes[fieldQ[], tb, tI, tJ], idealPower[fieldQ[], tb, tI, 3],"
+            "    elementInverse[fieldQ[], tb, {z^2 + 1, z, 1}], idealInverse[fieldQ[], tb, tJ]}];"
+            " Max[Length /@ Flatten[tb[\"tensor\"], 1]] >= 2 &&"
+            " With[{a = cmp[True], b = cmp[False]}, tragerOption[\"NativeKernels\"] = True; a === b]]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -271,6 +302,8 @@ int main(void) {
     test_residues();
     test_integrate();
     test_torsion();
+    test_number_field();
+    test_native();
     test_dispatch();
     printf("trager_general_curve: %d assertions passed\n", tr_assertions);
     return 0;

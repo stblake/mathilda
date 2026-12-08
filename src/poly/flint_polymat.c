@@ -604,9 +604,25 @@ static int pm_try_modular(PmMat* M, const gr_poly_t D, PmField* F) {
 }
 
 /* "Products" -> {gens, table}: the module spanned by the products r g (r a
- * row of A, g in gens) in the K[x]-algebra with basis w_0..w_{m-1} and
- * w_i w_j = f_ij w_{k_ij}, table[[i+1, j+1]] = {k_ij, f_ij}.  Replaces A by
- * those products.  0 when out of scope. */
+ * row of A, g in gens) in the K[x]-algebra with basis w_0..w_{m-1}.  The
+ * structure constants table[[i+1, j+1]] are, per (i, j), either one term
+ * {k_ij, f_ij} (w_i w_j = f_ij w_{k_ij}: a simple radical curve) or a SPARSE
+ * list {{k, c}, ...} of terms (w_i w_j = Sum c w_k: a general curve,
+ * src/internal/trager/CurveGeneral.m; {} for zero).  Replaces A by those
+ * products.  0 when out of scope. */
+typedef struct { slong k; gr_poly_struct f; } PmTerm;
+
+/* Always initialises t->f (the caller clears it, success or not). */
+static int pm_parse_term(PmTerm* t, const Expr* kf, slong m, PmField* F) {
+    gr_poly_init(&t->f, F->K);
+    t->k = -1;
+    if (!pm_is_head(kf, "List") || kf->data.function.arg_count != 2 ||
+        kf->data.function.args[0]->type != EXPR_INTEGER) return 0;
+    t->k = (slong)kf->data.function.args[0]->data.integer;
+    if (t->k < 0 || t->k >= m) return 0;
+    return pm_from_expr(&t->f, kf->data.function.args[1], F);
+}
+
 static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
     if (!pm_is_head(spec, "List") || spec->data.function.arg_count != 2) return 0;
     const Expr* gl = spec->data.function.args[0];
@@ -616,25 +632,35 @@ static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
     PmMat G;
     if (!pm_mat_from_expr(&G, gl, 0, F)) return 0;
     if (G.c != m) { pm_mat_clear(&G, F); return 0; }
-    slong* tk = malloc((size_t)(m * m) * sizeof(slong));
-    gr_poly_struct* tf = malloc((size_t)(m * m) * sizeof(gr_poly_struct));
-    for (slong i = 0; i < m * m; i++) gr_poly_init(tf + i, F->K);
+    /* terms of (i, j): off[i m + j] .. off[i m + j + 1] - 1 in T */
+    slong* off = calloc((size_t)(m * m + 1), sizeof(slong));
+    slong cap = m * m, nt = 0;
+    PmTerm* T = malloc((size_t)(cap > 0 ? cap : 1) * sizeof(PmTerm));
     int ok = 1;
     for (slong i = 0; i < m && ok; i++) {
         const Expr* row = tb->data.function.args[i];
         if (!pm_is_head(row, "List") || (slong)row->data.function.arg_count != m) { ok = 0; break; }
         for (slong j = 0; j < m && ok; j++) {
             const Expr* kf = row->data.function.args[j];
-            if (!pm_is_head(kf, "List") || kf->data.function.arg_count != 2 ||
-                kf->data.function.args[0]->type != EXPR_INTEGER) { ok = 0; break; }
-            tk[i * m + j] = (slong)kf->data.function.args[0]->data.integer;
-            if (tk[i * m + j] < 0 || tk[i * m + j] >= m) { ok = 0; break; }
-            ok = pm_from_expr(tf + i * m + j, kf->data.function.args[1], F);
+            off[i * m + j] = nt;
+            if (!pm_is_head(kf, "List")) { ok = 0; break; }
+            int single = kf->data.function.arg_count == 2 &&
+                         kf->data.function.args[0]->type == EXPR_INTEGER;
+            size_t cnt = single ? 1 : kf->data.function.arg_count;
+            if (nt + (slong)cnt > cap) {
+                cap = 2 * (nt + (slong)cnt);
+                T = realloc(T, (size_t)cap * sizeof(PmTerm));
+            }
+            for (size_t u = 0; u < cnt && ok; u++) {
+                ok = pm_parse_term(T + nt, single ? kf : kf->data.function.args[u], m, F);
+                nt++;                     /* initialised either way: cleared below */
+            }
         }
     }
+    off[m * m] = nt;
     if (ok) {
         PmMat P; pm_mat_init(&P, A->r * G.r, m, F);
-        gr_poly_t u; gr_poly_init(u, F->K);
+        gr_poly_t u, v; gr_poly_init(u, F->K); gr_poly_init(v, F->K);
         int st = GR_SUCCESS;
         for (slong r = 0; r < A->r; r++)
             for (slong g = 0; g < G.r; g++) {
@@ -642,21 +668,24 @@ static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
                 for (slong i = 0; i < m; i++) {
                     if (PM_AT(A, r, i)->length == 0) continue;
                     for (slong j = 0; j < m; j++) {
-                        if (PM_AT(&G, g, j)->length == 0) continue;
+                        if (PM_AT(&G, g, j)->length == 0 || off[i * m + j] == off[i * m + j + 1]) continue;
+                        /* the product of the coordinates once, then each term */
                         st |= gr_poly_mul(u, PM_AT(A, r, i), PM_AT(&G, g, j), F->K);
-                        st |= gr_poly_mul(u, u, tf + i * m + j, F->K);
-                        st |= gr_poly_add(PM_AT(&P, row, tk[i * m + j]),
-                                          PM_AT(&P, row, tk[i * m + j]), u, F->K);
+                        for (slong q = off[i * m + j]; q < off[i * m + j + 1]; q++) {
+                            st |= gr_poly_mul(v, u, &T[q].f, F->K);
+                            st |= gr_poly_add(PM_AT(&P, row, T[q].k), PM_AT(&P, row, T[q].k), v, F->K);
+                        }
                     }
                 }
             }
         gr_poly_clear(u, F->K);
+        gr_poly_clear(v, F->K);
         pm_mat_clear(A, F);
         *A = P;
         ok = st == GR_SUCCESS;
     }
-    for (slong i = 0; i < m * m; i++) gr_poly_clear(tf + i, F->K);
-    free(tf); free(tk);
+    for (slong q = 0; q < nt; q++) gr_poly_clear(&T[q].f, F->K);
+    free(T); free(off);
     pm_mat_clear(&G, F);
     return ok;
 }

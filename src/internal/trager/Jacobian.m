@@ -171,8 +171,8 @@ idealNormDegree[F_Association, B_Association, I_Association] :=
 elementInverse::usage = "elementInverse[F, B, h] is {num, den, det} with 1/h = num/den: num the first row of the adjugate of the multiplication matrix of h times the norm cofactor, den the norm of h over the prime field (h with polynomial coordinates), and det the determinant of the multiplication matrix of h (the norm of h down to F[x]).";
 elementInverse[F_Association, B_Association, h_List] := Module[{x = B["x"], M, det, adj1, nrm, cof, nat},
   (* the multiplication matrix of h: rows w_k h, formed by the kernel itself *)
-  nat = If[nativeQ[F] && !generalCurveQ[B], FLINT`PolynomialDetAdjugate[IdentityMatrix[B["m"]], x,
-    "Products" -> {{h}, B["mult"]}, Sequence @@ nativeOpts[F]], None];
+  nat = If[nativeQ[F], FLINT`PolynomialDetAdjugate[IdentityMatrix[B["m"]], x,
+    "Products" -> {{h}, productsTable[B]}, Sequence @@ nativeOpts[F]], None];
   If[ListQ[nat],
     det = nat[[1]]; adj1 = nat[[2, 1]],
     M = Table[afTimesPoly[F, B, afUnit[B, k], h], {k, 0, B["m"] - 1}];
