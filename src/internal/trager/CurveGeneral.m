@@ -68,7 +68,15 @@ ordinaryAtInfinityQ[F_Association, g0_, y_Symbol, z_Symbol] := Module[{g = Expan
 generalCurveData::usage = "generalCurveData[g, y, z, F] is the van Hoeij integral basis of the curve g(z, y) = 0 over the field F (Q when omitted; GF(p): the curve reduced mod p; a number field fieldNF[t, mu, ...]: g with coefficients polynomials in t) as {N, D}: N an n x n matrix of polynomials in z with N[[i, j]] the coefficient of y^(j-1) in the numerator of w_(i-1), D the list of denominators (c[\"IntegralBasisData\"] of src/alg_curves). Throws a decline when the engine leaves the call unevaluated.";
 generalCurveData[g_, y_Symbol, z_Symbol] := generalCurveData[g, y, z, fieldQ[]];
 generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
-  (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p) *)
+  (* the base field Q(constants) of the radical engine's convention (radical
+     constants written as such, tragerAlgConstants): the curve in the
+     primitive element of constNF[], the basis over that number field, and
+     the entries read back to explicit constants *)
+  If[F["Type"] === "Q" && tragerAlgConstants =!= {} && !FreeQ[g, (_Power | _Root)?tragerConstAtomQ],
+    Return[With[{K0 = constNF[]},
+      With[{nd = generalCurveData[kc[K0, g], y, z, K0]},
+        {Map[Expand[constFieldReadback[K0, #]] &, nd[[1]], {2}],
+         Expand[constFieldReadback[K0, #]] & /@ nd[[2]]}]], Module]];
   (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p);
      over a number field Q(t)/(mu) the van Hoeij basis over it (P2b), the
      curve's coefficients being polynomials in F["t"] as everywhere here *)

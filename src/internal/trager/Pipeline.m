@@ -255,7 +255,7 @@ reduceRadicalPowers[e_, yh_Symbol, n_Integer, g_] := Module[{roots, syms, t, r},
    restores, and so frees, them on every exit path. *)
 SetAttributes[tragerDescent, HoldAll];
 tragerDescent[body_] := If[TrueQ[tragerInDescent], body,
-  Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>}, body]];
+  Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>}, body]];
 
 TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := tragerDescent @ Module[{r},
   r = catchTrager[integrateComponent[a, x, m, G, method]];
@@ -267,10 +267,14 @@ TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := t
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r},
   r = catchTrager[
     Trager`$LastEngine = "General";
-    With[{res = integrateGeneralCurve[f, Fxy, y, x, method]},
-      With[{ad = generalAntiderivative[res]},
-        If[!curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
-        ad]]];
+    With[{ad = Module[{r1 = catchTrager[generalAntiderivative[integrateGeneralCurve[f, Fxy, y, x, method]]]},
+                 (* not absolutely irreducible: over its constant field K0 ([T] Ch 3) *)
+                 If[MatchQ[r1, tragerFail["Unimplemented", _, a_Association /; Lookup[a, "site", None] === "TragerGeneral:constantField"]],
+                   r1 = integrateGeneralCurveK0[f, Fxy, y, x, method]];
+                 If[tragerFailQ[r1], Throw[r1, "TragerFail"]];
+                 r1]},
+      If[!curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
+      ad]];
   If[tragerFailQ[r], failToList[r], r]];
 
 curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y; when a RootSum of the orbit construction survives differentiation (its summand rational in the root, but the sum not reduced to a rational function), at every point (x0, y0) of the curve over three rational x0, to 40 digits.";
@@ -298,8 +302,9 @@ curveAntiderivativeAtPointsQ[d_, Fxy_, y_Symbol, x_Symbol] := Module[{n = Expone
     {x0, {2/7, 5/3, -3/4, 7/5, -5/2, 3/11, 11/4, -9/7}}];
   ok && used === 3];
 
-generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) only under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]), so the Automatic cascade does not pay for it until it is measured there.";
-generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False, _, TrueQ[Integrate`PinnedMethodQ[]]];
+generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]) and at the Automatic cascade's nested-radical stage 16a (Integrate`$TragerNestedStage, set by the cascade around that call only: inside its CPU budget, never resumed).";
+generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
+  _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$TragerNestedStage]];
 
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None},
   Trager`$LastEngine = "Radical";

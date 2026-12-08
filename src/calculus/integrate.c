@@ -2658,10 +2658,20 @@ static double cascade_budget(const char* name, double dflt) {
 /* Run the method symbol `head` on (f, x) under `budget` seconds (0: none); an
  * antiderivative, or NULL (decline).  A {"not elementary", ...} certificate sets
  * *nonelem; an expired budget sets *expired (when non-NULL). */
+static Expr* run_cascade_decider_call(Expr* call, const char* head, double budget,
+                                      bool* nonelem, bool* expired);
+
 static Expr* run_cascade_decider(const char* head, double budget, Expr* f, Expr* x,
                                  bool* nonelem, bool* expired) {
     Expr* call = expr_new_function(expr_new_symbol(head),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+    return run_cascade_decider_call(call, head, budget, nonelem, expired);
+}
+
+/* run_cascade_decider on a prepared call (consumed): head names the decider
+ * whose unevaluated or failed result is a decline. */
+static Expr* run_cascade_decider_call(Expr* call, const char* head, double budget,
+                                      bool* nonelem, bool* expired) {
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_real(budget), expr_new_symbol(CASCADE_BUDGET_EXPIRED) }, 3);
@@ -2827,9 +2837,22 @@ static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem) {
         if (!rt && *nonelem) return NULL;
     }
     if (!rt) {
-        rt = run_cascade_decider("Integrate`Trager",
-                                 cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
-                                 f, x, nonelem, NULL);
+        /* Block[{Integrate`$TragerNestedStage = True}, Integrate`Trager[f, x]]:
+         * at this stage only, Trager's general-curve engine (an arbitrary plane
+         * curve by a primitive element, src/internal/trager/GeneralPipeline.m)
+         * runs after the radical, Kummer and Unnest routes decline -- inside
+         * the same budget and never resumed (expired is NULL here), so a
+         * general curve costs at most $TragerCascadeBudget (DDI Vol. 1: four
+         * nested-radical integrals answered, 0.1-6 s; v0.7041) */
+        Expr* inner = expr_new_function(expr_new_symbol("Integrate`Trager"),
+            (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+        Expr* set = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
+            expr_new_symbol("Integrate`$TragerNestedStage"), expr_new_symbol(SYM_True) }, 2);
+        Expr* block = expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ set }, 1), inner }, 2);
+        rt = run_cascade_decider_call(block, "Integrate`Trager",
+                                      cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
+                                      nonelem, NULL);
     }
     if (!rt) return NULL;
 

@@ -200,7 +200,10 @@ fieldOfRoot[q_, Z_Symbol, t_Symbol] := Module[{r1, gens, nf, gen, mu, F1, nc, ni
      datum is written in the generator through "consts".  Without them a
      radical in q (Sqrt[2] in a factor over Q(i)) stays a literal on both
      sides, the relative presentation the Q(i) corpus certifies *)
-  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ],
+  (* tragerAbsoluteFields (the general engine): the absolute field even for a
+     q free of constants -- the relative K0[t]/(q) with literal radicals keeps
+     every ideal product out of the FLINT kernels *)
+  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ] && !TrueQ[tragerAbsoluteFields],
     Return[<|"F" -> extField[t, q /. Z -> t], "gamma" -> t|>]];
   (* the absolute field's generator is never the root symbol Z itself: the
      relative presentation (relToZ) writes elements as polynomials in Z *)

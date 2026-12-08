@@ -271,3 +271,33 @@ above:
   biquadratic covers lack always. Next step: a frame over any single place at infinity
   (a totally ramified or mixed fibre, e·f = n), or Hess's reduction relative to several
   places at infinity.
+
+### Constants, K0, Kauers and the cascade (P8b/P10, v0.7041)
+
+- **Q(constants) as a number field.** The radical engine writes Q(c_1, ...) as Q with the
+  constants left as radicals (kc through constNF[] each call). On a general curve the base
+  stages are matrix work (determinants, adjugates, Hermite forms, the coupled Hermite
+  system, the norm), and over radical expressions they did not finish. So they run over
+  constNF[] itself (`tragerBaseOverride`), and the record is read back with
+  `"NF" -> {K0, Bn}` for the log part.
+  - Residue fields are always absolute (`tragerAbsoluteFields`): the relative
+    K0[t]/(q) with literal radicals is correct, but it keeps every ideal product out of
+    FLINT.
+  - The orbit residual uses `relTrace` down to K0, not the trace to Q; the RootSum body
+    uses `relToZ`.
+- **Unneeded constants split by linearity.** f = Sum a^e f_e over Kc, with K = Kc(a_i),
+  a_i = b_i^(1/q_i) and Prod q_i = [K : Kc]. If f is elementary, then so is
+  Sum sigma(a^e) f_e for every embedding sigma of K over Kc (F is irreducible over K);
+  the matrix (sigma(a^e)) is invertible, so every f_e is elementary. Hence a certificate
+  for one piece is one for f.
+- **[T] Ch 3.** dim L(0) = d > 1. gamma, a basis element with delta = 0 whose minimal
+  polynomial mu has degree d, is a primitive element of K0. The engine runs on the factor
+  F1 of F over Q(c), c = gamma(branch). Then c -> gamma(x, y) gives one function on every
+  component, since gamma takes the value sigma(c) on sigma(F1). Log constants beyond K0
+  do not follow gamma, and those answers decline.
+- **Kauers in x, not in z.** After the shift z = 1/(x − a), the places over x = ∞ are
+  affine (at z = 0) and z = ∞ has n places. A polynomial logand with exactly the residue
+  divisor then rarely exists: 1/y on y^3 = y + x has none in z, but y in x. The ideal is
+  formed from the remainder written as H(x, y)/D(x) dx and verified in the record.
+- **Cascade.** The general engine runs at stage 16a only, inside $TragerCascadeBudget and
+  never resumed: 4 DDI answers gained, declines bounded by the budget.

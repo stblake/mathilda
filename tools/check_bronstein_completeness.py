@@ -102,8 +102,8 @@ BASELINE_M = {
     "Trager:constant-outside-field",   # a radical constant formed outside the residue field -> Phase 4.3b
     "Trager:residue-field-QI",       # residue field over Q(i) past ToNumberField (tower method) -> Phase 4.1
     "Trager:residue-field-NF",       # residue field over Q(radical constants) past ToNumberField: the tower method ignores the constants (review of 4.3b) -> G-perf-4
-    "TragerGeneral:constantField",   # general curve not absolutely irreducible: [T] Ch 3 K0 -> general-curves plan P8
-    "TragerGeneral:method",          # Kauers' heuristic on general curves -> general-curves plan P8
+    "TragerGeneral:constantField",   # [T] Ch 3 K0 implemented (v0.7041); left: no constant of full degree among the basis elements with delta = 0, or no factor through the branch
+    "TragerGeneral:constantFieldAnswer",  # K0 != Q: an answer on one component whose log constants lie beyond K0 is not defined over Q (needs the conjugate sum over the components)
 }
 
 # rde_cert_mark reasons that are mathematical gaps of the C Risch DE (Phase 2).

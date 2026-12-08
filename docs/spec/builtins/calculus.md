@@ -4709,6 +4709,44 @@ verdict from the radical routes is final, and the general engine never runs afte
   multiples `k delta`, `k <= 12`, are then tried exactly before declining (never a
   certificate). DDI `Sqrt[x^2 + Sqrt[x^4 + 1]]/((x + 1)^2 Sqrt[x^4 + 1])` is now integrated.
 
+- *Constants (v0.7041).* A curve over Q(constants), e.g. radical constants in the
+  integrand or in a radicand, is integrated over that number field.
+  - The base stages (record, coupled Hermite, residue norm and resultant) run over
+    `constNF[]` as a number field. The log part reads the record back to explicit
+    constants, and every residue field is an absolute field carrying the constants, so
+    ideal products stay in the FLINT kernels. Over a rational residue, the orbit works in
+    `constNF[]`.
+  - Constants the curve does not need are split off by linearity. With
+    `K = Kc(a_1, ...)`, `a_i = b_i^(1/q_i)` and `Prod q_i = [K : Kc]`, the integral is
+    `Sum a^e Integrate[f_e]`, each on the curve over `Kc`. A certificate for one piece
+    is a certificate for f, by the embeddings of K over Kc.
+  - DDI `(3^(1/3) x + w^2)/w`, `w = (Sqrt[3] Sqrt[27 - x^3] + 9)^(1/3)` (a FriCAS-only
+    case at v0.7040), is now integrated in 61 s.
+- *Constant field K0 ([T] Ch 3, v0.7041).* An explicit curve irreducible over Q but not
+  absolutely irreducible has `dim L(0) = d > 1`, e.g.
+  `y^4 - 2 (x^3 + 1)^2 = (y^2 - Sqrt[2](x^3 + 1)) (y^2 + Sqrt[2](x^3 + 1))`.
+  - A basis element `gamma` with `delta = 0` and a minimal polynomial of degree d
+    generates K0.
+  - `F` is factored over `Q(c)`, where c is gamma's value on a branch. The engine runs on
+    that factor, and `c -> gamma(x, y)` gives an antiderivative over Q, checked modulo F.
+  - Example: `TragerIntegrateCurve[x^2/y, {y^4 - 2 (x^3 + 1)^2, y}, x]` is
+    `y^3/(3 (1 + x^3))`, and `1/y` there is not elementary.
+  - An answer whose log constants lie beyond K0 is not defined over Q this way, and
+    declines.
+- *Kauers' heuristic (v0.7041).* `Method -> "TragerKauers"` and
+  `TragerIntegrateCurve[…, "Kauers"]` run Kauers' Groebner heuristic on a general curve
+  in the original coordinates, with the ideal `<F, D, H - Z D', q>`. In the shifted
+  coordinates the places over `x = infinity` are affine and a logand rarely exists.
+  - The candidate is checked exactly in the record and declines otherwise; it is never a
+    certificate.
+  - The logands are compact: `1/y` on `y^3 = y + x` gives `3/2 y^2 - Log[y]`.
+- *Differential suite (v0.7041).* 30 classical simple-radical integrands are integrated
+  by the radical engine and, as the explicit curve `y^n - g = 0`, by the general engine
+  (`trager_general_differential_tests`).
+  - The verdicts agree on 29.
+  - The 30th, `(x^2 - 2)/((x^2 + 2) (x^4 + 4)^(1/4))`, is not decided by the general
+    engine in 30 s (no inert fibre mod p).
+
 Examples:
 - `x Sqrt[2 x^2 - 3]/Sqrt[5 x Sqrt[2 x^2 - 3] - 2 x^2 + 3]` was out of reach of `Unnest`.
   It is now integrated on its quartic curve.
@@ -4717,11 +4755,17 @@ Examples:
   `TragerIntegrateCurve[1/y, {y^3 - y - x, y}, x]` is `3/2 y^2 - 1/3 Log[x + y]`.
 
 Scope and limits:
-- The general engine runs under a pinned `Method -> "Trager"` only.
-  `Trager\`$GeneralCurves` (`Automatic`) forces it with `True` or `False`. The Automatic
-  cascade is unchanged until the engine's cost there is measured.
-- Coefficients are over Q only. Parameters, `Q(theta)` constants, a curve that is not
-  absolutely irreducible, and `Method -> "TragerKauers"` decline.
+- Where the general engine runs (`Trager\`$GeneralCurves`, `Automatic`; `True` or
+  `False` force it):
+  - under a pinned `Method -> "Trager"` or `"TragerKauers"`;
+  - in the Automatic cascade at the nested-radical stage "16a" (v0.7041), inside
+    `$TragerCascadeBudget` (10 s CPU) and never resumed (`Integrate\`$TragerNestedStage`).
+- Measured on the 12 DDI Vol. 1 nested radicals that reach the general engine:
+  - before, the cascade left all 12 unevaluated in 0.05–3 s each;
+  - now it integrates 4 of them (1.5–10.8 s);
+  - the other 8 cost their budget (about 10 s each) and stay unevaluated.
+- Coefficients are over Q or a number field of explicit constants. Symbolic parameters,
+  Q(i) and the constant trace certificate over Q(constants) are not yet supported.
 - The class group mod p needs an inert fibre (one place at infinity). Kummer curves
   `y^3 = G` at `p = 2 mod 3`, and curves without an n-cycle in their monodromy, have
   none; genus 3 then needs large primes and place counts over GF(p^3) (~p^3), so those

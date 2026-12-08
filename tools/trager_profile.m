@@ -41,7 +41,8 @@ trProfFunctions = {
   "generalTraceToQ", "generalOrbitExpressions", "kauersFieldOfRoot", "rationalElementInverse",
   "afD", "afMinus", "afZeroQ", "tidyRootSum", "generalTraceCertificate", "generalTraceCertificateAt",
   "residueFactorIdeal", "residueFactorSupport", "generalModPData", "generalFrameModP", "generalClassNumber",
-  "generalOrderModP", "generalClassModP", "residueRhoModP", "jacMultiple", "jacClass"};
+  "generalOrderModP", "generalClassModP", "residueRhoModP", "jacMultiple", "jacClass",
+  "curveFromRadicals", "curveFromAtoms", "constantSplit", "normalizeAtInfinity", "polyAdjugate", "polyReduceY", "afFromPowerList", "kLCM", "kExactQuo", "fnInvertT", "fieldSubI", "generalBaseStage", "generalNFRecordBack", "generalRecordIn", "kMonic", "monicYCoefficients", "ordinaryAtInfinityQ", "rcNF", "hnf", "kDeg", "rcDeg", "rcZeroQ", "generalShiftPoint", "hermiteReduce", "tragerTogether", "constNF", "afDivide", "principalGenerator", "idealPower", "idealTimes"};
 
 (* load the package (lazily loaded by the first Trager call) *)
 Quiet[Integrate[Sqrt[x^3 + 1]/(x - 2), x, Method -> "Trager"]];

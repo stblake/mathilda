@@ -34,15 +34,24 @@
 (* ========================================================================== *)
 
 generalShiftPoint::usage = "generalShiftPoint[Fxy, y, x, den] is the integer a of least absolute value (0, 1, -1, 2, ...) with lc_y F(a), disc_y F(a) and den(a) all nonzero (den a polynomial in x, or in x and y, when Res_y(den, F) is used): x = a is an ordinary point of the curve, not under a pole of the integrand.";
-generalShiftPoint[Fxy_, y_Symbol, x_Symbol, den0_] := Module[{lc, disc, den, a = 0, k = 0},
-  lc = Coefficient[Fxy, y, Exponent[Fxy, y]];
-  disc = Discriminant[Fxy, y];
-  (* the x-coordinates of the poles of the integrand: those of a denominator *)
-  (* Q(x, y) are the roots of Res_y(Q, F)                                    *)
-  den = If[FreeQ[den0, y], den0, Resultant[Expand[den0], Fxy, y]];
+generalShiftPoint[Fxy_, y_Symbol, x_Symbol, den0_] := Module[{F = baseField[], n = Exponent[Fxy, y], ok, a = 0, k = 0},
+  (* each candidate tested on univariate data at x = a, in canonical form over
+     the constant field (kc): the bivariate disc_y F and Res_y(den, F) over
+     Q(constants) took 56 s on a degree-6 curve over Q(Sqrt[3]).  With
+     lc_y F(a) != 0, Res_y(den(a, y), F(a, y)) != 0 says exactly that no pole
+     of the integrand lies over x = a *)
+  ok[a0_] := Module[{Fa = kc[F, Fxy /. x -> a0], da = kc[F, Together[den0 /. x -> a0]]},
+    Exponent[Fa, y] === n &&
+      !rcZeroQ[F, kc[F, If[F["Type"] === "Q" && tragerAlgConstants =!= {},
+        With[{K0 = constNF[]}, constFieldReadback[K0, kc[K0, Discriminant[kc[K0, Fa], y]]]],
+        Discriminant[Fa, y]]]] &&
+      da =!= 0 && (FreeQ[da, y] ||
+        !rcZeroQ[F, kc[F, If[F["Type"] === "Q" && tragerAlgConstants =!= {},
+          With[{K0 = constNF[]}, constFieldReadback[K0, kc[K0, Resultant[kc[K0, da], kc[K0, Fa], y]]]],
+          Resultant[da, Fa, y]]]])];
   While[True,
     a = If[OddQ[k], (k + 1)/2, -k/2];
-    If[(lc /. x -> a) =!= 0 && (disc /. x -> a) =!= 0 && Together[den /. x -> a] =!= 0, Return[a, Module]];
+    If[TrueQ[Quiet[ok[a]]], Return[a, Module]];
     If[++k > 10000, throwInternal["generalShiftPoint"]]]];
 
 shiftedCurve::usage = "shiftedCurve[Fxy, y, x, a, z] is g(z, y) = z^(deg_x F) F(a + 1/z, y), expanded: the curve in the coordinate z = 1/(x - a).";
@@ -64,6 +73,49 @@ curveDiscriminant[F_Association, B_Association] := Module[{m = B["m"], tr},
   tr = Table[kc[F, Total[Diagonal[afMultMatrix[F, B, afUnit[B, i]]]]], {i, 0, m - 1}];
   kc[F, Det[Table[
     kc[F, Sum[tr[[k[[1]] + 1]] k[[2]], {k, B["tensor"][[i, j]]}]], {i, m}, {j, m}]]]];
+
+generalCurveDiscriminant::usage = "generalCurveDiscriminant[F, B] is curveDiscriminant[F, B], computed in the number field when B carries one (generalNFBase) and read back.";
+generalCurveDiscriminant[F_Association, B_Association] := If[KeyExistsQ[B, "NF"],
+  generalNFBack[B, generalNFRun[B, Function[{K0, Bn}, curveDiscriminant[K0, Bn]]]],
+  curveDiscriminant[F, B]];
+
+(* -------------------------------------------------------------------------- *)
+(* Q(constants) as a number field.  The radical engine writes a constant     *)
+(* field Q(c_1, ...) as Q with the constants left as radicals (kc through    *)
+(* constNF[] on every call).  On a general curve the base stages are matrix *)
+(* computations -- the record's determinants, adjugates and Hermite forms,   *)
+(* the coupled Hermite system, the norm and its resultant -- and over radical *)
+(* expressions they did not finish in 150 s on a degree-6 curve over          *)
+(* Q(Sqrt[3]).  So they run over K0 = constNF[] itself, a number field whose  *)
+(* kc is a remainder modulo mu (baseField[] returns K0 while                 *)
+(* tragerBaseOverride is set), and the results are read back to explicit     *)
+(* constants for the logarithmic part, whose residue fields carry the         *)
+(* constants already (residueField, kauersFieldOfRoot).  The number-field    *)
+(* record rides along in the read-back one as "NF" -> {K0, B}.               *)
+(* -------------------------------------------------------------------------- *)
+
+generalNFRun::usage = "generalNFRun[B, fn] evaluates fn[K0, Bn] with the number-field record {K0, Bn} = B[\"NF\"] and baseField[] = K0.";
+generalNFRun[B_Association, fn_] := With[{nf = B["NF"]},
+  Block[{tragerBaseOverride = nf[[1]]}, fn[nf[[1]], nf[[2]]]]];
+
+generalNFBack::usage = "generalNFBack[B, e] reads the expression e over the number field of B[\"NF\"] (polynomials or rational functions in its generator) back to explicit constants.";
+generalNFBack[B_Association, e_] := generalNFBackK[B["NF"][[1]], e];
+generalNFBackK[K0_Association, e_] := With[{t = Together[e]},
+  Expand[constFieldReadback[K0, Numerator[t]]]/Expand[constFieldReadback[K0, Denominator[t]]]];
+
+generalRecordIn::usage = "generalRecordIn[K, B] is the general record B with its entries in the canonical form of the field K (kc, rc) when B is over Q(constants) (it carries \"NF\") and K is a number field that knows the constants (\"consts\"): the ideal arithmetic over K then multiplies polynomials in K's generator (and the native Products kernel applies) instead of rewriting the radicals of every entry on every product. B itself otherwise.";
+generalRecordIn[K_Association, B_Association] := If[!KeyExistsQ[B, "NF"] || !KeyExistsQ[K, "consts"], B,
+  Join[B, <|"g" -> kc[K, B["g"]], "h" -> (rc[K, #] & /@ B["h"]),
+    "W" -> Map[rc[K, #] &, B["W"], {2}], "Winv" -> Map[rc[K, #] &, B["Winv"], {2}],
+    "tensor" -> Map[{#[[1]], kc[K, #[[2]]]} &, B["tensor"], {3}],
+    "E" -> kc[K, B["E"]], "Md" -> Map[kc[K, #] &, B["Md"], {2}]|>]];
+
+generalNFRecordBack::usage = "generalNFRecordBack[K0, Bn] is the general record Bn over the number field K0 with every entry read back to explicit constants, carrying \"NF\" -> {K0, Bn}.";
+generalNFRecordBack[K0_Association, Bn_Association] := Module[{rb = generalNFBackK[K0, #] &},
+  Join[Bn, <|"g" -> rb[Bn["g"]], "h" -> (rb /@ Bn["h"]),
+    "W" -> Map[rb, Bn["W"], {2}], "Winv" -> Map[rb, Bn["Winv"], {2}],
+    "tensor" -> Map[{#[[1]], rb[#[[2]]]} &, Bn["tensor"], {3}],
+    "E" -> rb[Bn["E"]], "Md" -> Map[rb, Bn["Md"], {2}], "NF" -> {K0, Bn}|>]];
 
 idealSum::usage = "idealSum[F, B, I, J] is the sum I + J of two fractional ideals (the divisor min(delta_I, delta_J)): the Hermite form of their stacked rows over a common denominator.";
 idealSum[F_Association, B_Association, I_Association, J_Association] := Module[{x = B["x"], L, rows},
@@ -115,7 +167,7 @@ generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] 
   If[TrueQ[tragerConstantI] || tragerAlgConstants =!= {} || tragerParams =!= {}, Return[Null, Module]];
   If[baseField[]["Type"] =!= "Q", Return[Null, Module]];
   qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
-  disc = curveDiscriminant[baseField[], B];
+  disc = generalCurveDiscriminant[baseField[], B];
   Do[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc], {q, qs}]];
 
 generalTraceCertificateAt::usage = "generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc] is one step of generalTraceCertificate: gamma a root of q, the factors f_k of every q' in qs over Q(gamma), and the trace functionals lambda_j, j < deg q (traceCertificateAt).";
@@ -180,7 +232,11 @@ generalResiduePolynomial[F_Association, B_Association, G_List, Dn_, Z_Symbol] :=
 
 residueFromNorm::usage = "residueFromNorm[B, nrm, Dn, Z] is the residue polynomial from the norm nrm = Norm(Z Dn' - G) (see generalResiduePolynomial).";
 residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] := Module[{x = B["x"], S, k, sf},
-  S = Expand[Resultant[nrm, Dn, x]];
+  (* over Q(constants) the resultant in the number field (generalNFBase) *)
+  S = If[KeyExistsQ[B, "NF"],
+    generalNFBack[B, generalNFRun[B, Function[{K0, Bn},
+      kc[K0, Resultant[kc[K0, nrm], kc[K0, Dn], x]]]]],
+    Expand[Resultant[nrm, Dn, x]]];
   If[S === 0, throwInternal["generalResidueResultantZero"]];
   k = Exponent[S, Z, Min];
   S = Expand[tragerTogether[S/Z^k]];
@@ -226,7 +282,10 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   {F0 = baseField[], x = B["x"], Dn, G, Z = Unique["Z"], R, nrm, degs, crude, basisFirst, attempt, orb},
   Dn = commonDenominator[r, x];
   G = kc[F0, Together[# Dn]] & /@ r;
-  nrm = generalResidueNorm[F0, B, G, Dn, Z];
+  nrm = If[KeyExistsQ[B, "NF"],
+    generalNFBack[B, generalNFRun[B, Function[{K0, Bn},
+      kc[K0, generalResidueNorm[K0, Bn, kc[K0, #] & /@ G, kc[K0, Dn], Z]]]]],
+    generalResidueNorm[F0, B, G, Dn, Z]];
   R = residueFromNorm[B, nrm, Dn, Z];
   If[R === 1, throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
   degs = Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
@@ -235,6 +294,10 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   (* unless the splitting field is tiny (simplest logands); positive genus    *)
   (* takes the complete Q-basis construction unless it is hopeless           *)
   basisFirst = Max[degs] === 1 || If[B["genus"] === 0, Max[degs] <= 2 && crude <= 8, crude <= 5040];
+  (* over Q(constants) the splitting field is [K0 : Q] times larger again: the
+     orbits first (a degree-3 residue over Q(Sqrt[3]) on a genus-1 curve: 66 s
+     by its orbit, over 200 s by the Q-basis over the splitting field) *)
+  If[generalConstantsQ[], basisFirst = Max[degs] === 1];
   (* a certificate first when the field of all residues may be larger than
      that of one: trace functionals over Q(gamma) (throws, or no verdict) *)
   If[B["genus"] =!= 0 && crude > Max[degs], generalTraceCertificate[B, r, Dn, G, nrm, R, Z]];
@@ -249,24 +312,31 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   attempt = generalBasisLogPart[B, r, Dn, G, nrm, R, Z];
   tragerLogExpressions[attempt[[1]], B, attempt[[2]], Y]];
 
+generalConstantsQ::usage = "generalConstantsQ[] is True when the general engine runs over Q(constants) in the radical engine's convention: radical (or general) constants declared, not Q(i), no parameters.";
+generalConstantsQ[] := tragerAlgConstants =!= {} && !TrueQ[tragerConstantI] && tragerParams === {} && tragerBaseOverride === None;
+
 generalOrbitLogPart::usage = "generalOrbitLogPart[B, r, Dn, G, nrm, R, Z] is the orbit construction (see the comment above): {{q, K, gamma, u}, ...}, one entry per monic irreducible factor q of R over Q, with K = Q(gamma) = Q[Z]/(q) and div(u) = n delta_gamma - kappa (z - c)_0, the term being (1/n) Sum_{q(gamma) = 0} gamma Log[u(gamma)]; checked exactly against r by traces (a nonzero residual is a NonElementary certificate: the construction is complete). $Failed when some orbit divisor is not principal.";
 generalOrbitLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], disc, c, facs, out, acc},
-  disc = curveDiscriminant[F0, B];
+  disc = generalCurveDiscriminant[F0, B];
   c = firstOrdinaryInteger[{Dn}, x];
   facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   out = Catch[
-    Map[Function[q, Module[{K, gamma, Da, delta, kappa, Ik, u},
+    Map[Function[q, Module[{K, gamma, Da, delta, kappa, Ik, u, BK},
       If[Exponent[q, Z] === 1,
-        K = F0; gamma = -Coefficient[q, Z, 0],
-        With[{fr = kauersFieldOfRoot[q, Z]}, K = fr["F"]; gamma = fr["gamma"]]];
-      Da = residueSupport[K, B, nrm, Dn, gamma, Z];
-      delta = residueDivisorIdeal[K, B, G, Dn, Da, gamma,
+        (* a rational residue: over Q(constants) the number field constNF[]
+           (kc a remainder mod mu) rather than Q with radicals *)
+        If[generalConstantsQ[], K = constNF[]; gamma = kc[K, -Coefficient[q, Z, 0]],
+          K = F0; gamma = -Coefficient[q, Z, 0]],
+        With[{fr = Block[{tragerAbsoluteFields = True}, kauersFieldOfRoot[q, Z]]}, K = fr["F"]; gamma = fr["gamma"]]];
+      BK = generalRecordIn[K, B];
+      Da = residueSupport[K, BK, nrm, Dn, gamma, Z];
+      delta = residueDivisorIdeal[K, BK, G, Dn, Da, gamma,
         If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]];
-      kappa = idealNormDegree[K, B, delta];
-      Ik = idealPower[K, B, delta, m];
+      kappa = idealNormDegree[K, BK, delta];
+      Ik = idealPower[K, BK, delta, m];
       Ik = <|"M" -> Ik["M"], "den" -> kc[K, Ik["den"] (x - c)^kappa]|>;
-      u = principalGenerator[K, B, Ik];
+      u = principalGenerator[K, BK, Ik];
       If[u === None, Throw[$Failed, "generalOrbit"]];
       {q, K, gamma, u}]], facs],
     "generalOrbit"];
@@ -276,7 +346,14 @@ generalOrbitLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
   Do[
     With[{K = o[[2]], L = afScale[o[[2]], o[[3]]/m, afTimes[o[[2]], B, afD[o[[2]], B, o[[4]]],
                                     rationalElementInverse[o[[2]], B, o[[4]]]]]},
-      acc = afMinus[F0, acc, If[Exponent[o[[1]], Z] === 1, L, generalTraceToQ[K, L]]]],
+      (* the trace down to the base field: over Q(constants) from the
+         absolute field K = K0(gamma) by its relative structure (relTrace);
+         K0[t]/(q) with the constants literal (q free of them, fieldOfRoot)
+         is already relative, and its trace is generalTraceToQ's *)
+      acc = afMinus[F0, acc, Which[
+        Exponent[o[[1]], Z] === 1, If[KeyExistsQ[K, "consts"], generalNFBackK[K, #] & /@ L, L],
+        KeyExistsQ[K, "rel"], relTrace[K, #] & /@ L,
+        True, generalTraceToQ[K, L]]]],
     {o, out}];
   If[!afZeroQ[F0, acc],
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
@@ -294,38 +371,43 @@ generalOrbitExpressions::usage = "generalOrbitExpressions[B, orb, Z, Y] presents
 generalOrbitExpressions[B_Association, orb_List, Z_Symbol, Y_Symbol] := Map[
   Function[o, With[{q = o[[1]], K = o[[2]], m = B["m"]},
     If[Exponent[q, Z] === 1,
-      {o[[3]]/m, Together[afToY[B, o[[4]], Y]]},
+      If[KeyExistsQ[K, "consts"],
+        {generalNFBackK[K, o[[3]]]/m, generalNFBackK[K, afToY[B, o[[4]], Y]]},
+        {o[[3]]/m, Together[afToY[B, o[[4]], Y]]}],
       With[{qf = q /. Z -> Slot[1],
-            body = Slot[1] Log[Together[afToY[B, o[[4]], Y]] /. K["t"] -> Slot[1]]},
+            body = Slot[1] Log[If[KeyExistsQ[K, "rel"],
+              relToZ[K, afToY[B, o[[4]], Y]] /. Z -> Slot[1],
+              Together[afToY[B, o[[4]], Y]] /. K["t"] -> Slot[1]]]},
         {1/m, RootSum[Function[qf], Function[body]], "RootSum"}]]]],
   orb];
 
 generalBasisLogPart::usage = "generalBasisLogPart[B, r, Dn, G, nrm, R, Z] is the Q-basis construction over the field of all residues: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the splitting field of R). Throws a NonElementary certificate when the residual of the complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate.";
 generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], t = Unique["t"], rf, K, qb,
-   deltas, logs = {}, Ij, Nj, u, disc, mds, ctx},
+   deltas, logs = {}, Ij, Nj, u, disc, mds, ctx, BK},
   rf = residueField[R, Z, t];
   K = rf["F"];
+  BK = generalRecordIn[K, B];
   qb = qBasis[K, rf["roots"]];
   (* each delta_alpha over D_alpha, the part of Dn under the places of value
      alpha; ramification over D_alpha only when it meets the discriminant *)
-  disc = curveDiscriminant[F0, B];
+  disc = generalCurveDiscriminant[F0, B];
   deltas = Table[
-    With[{Da = residueSupport[K, B, nrm, Dn, al, Z]},
-      residueDivisorIdeal[K, B, G, Dn, Da, al,
+    With[{Da = residueSupport[K, BK, nrm, Dn, al, Z]},
+      residueDivisorIdeal[K, BK, G, Dn, Da, al,
         If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]]],
     {al, rf["roots"]}];
   (* the reductions mod two good primes, computed once, on demand: most
      residue divisors are principal outright (genus 0, or a principal one) *)
   mds = None;
   ctx = <|"B" -> B, "r" -> r, "Dn" -> Dn, "K" -> K, "roots" -> rf["roots"], "R" -> R, "Z" -> Z,
-          "degs" -> (idealNormDegree[K, B, #] & /@ deltas)|>;
+          "degs" -> (idealNormDegree[K, BK, #] & /@ deltas)|>;
   Do[
-    Ij = idealUnit[B];
+    Ij = idealUnit[BK];
     Do[If[qb["coeffs"][[i, j]] =!= 0,
-         Ij = idealTimes[K, B, Ij, idealPower[K, B, deltas[[i]], qb["coeffs"][[i, j]]]]],
+         Ij = idealTimes[K, BK, Ij, idealPower[K, BK, deltas[[i]], qb["coeffs"][[i, j]]]]],
        {i, Length[deltas]}];
-    Nj = 1; u = principalGenerator[K, B, Ij];
+    Nj = 1; u = principalGenerator[K, BK, Ij];
     If[B["genus"] === 0 && u === None, throwInternal["generalGenus0DivisorNotPrincipal"]];
     (* positive genus, not principal: the only possible order N from two good
        primes ([T] Ch 6 Sec 3, TorsionGeneral.m), then one exact test of N delta *)
@@ -338,31 +420,148 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
            (an antiderivative found so is verified), and otherwise the
            decline stands -- never a certificate *)
         If[!tragerRetryableQ[mds], Throw[mds, "TragerFail"]];
-        Nj = SelectFirst[Range[2, 12], principalGenerator[K, B, idealPower[K, B, Ij, #]] =!= None &, None];
+        Nj = SelectFirst[Range[2, 12], principalGenerator[K, BK, idealPower[K, BK, Ij, #]] =!= None &, None];
         If[Nj === None, Throw[mds, "TragerFail"]];
-        u = principalGenerator[K, B, idealPower[K, B, Ij, Nj]],
+        u = principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]],
         Nj = generalTorsionOrder[ctx, mds, qb["coeffs"][[All, j]]];
         generalTorsionScreen[ctx, mds, qb["coeffs"][[All, j]], Nj];
-        If[Nj > 1, u = principalGenerator[K, B, idealPower[K, B, Ij, Nj]]];
+        If[Nj > 1, u = principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]]];
         If[u === None,
           throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
             <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]]]];
     AppendTo[logs, {kc[K, qb["basis"][[j]]/Nj], u}],
     {j, Length[qb["basis"]]}];
-  If[!afZeroQ[K, logSumResidual[K, B, r, logs]],
+  If[!afZeroQ[K, logSumResidual[K, BK, r, logs]],
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
 
 integrateGeneralCurve::usage = "integrateGeneralCurve[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy(x, y) = 0 (Fxy over Q, irreducible, of degree n >= 2 in y; f a rational function of x and y) by Trager's algorithm on the general curve. method is \"Trager\". It returns <|\"Algebraic\" -> v, \"Logs\" -> {{coef, arg}, ...}|>, the integral v + Sum coef Log[arg] as expressions in x and y, or throws NonElementary / Decline / Unimplemented / Internal failures.";
 integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
-  {F = baseField[], Fxy = Expand[Fxy0], n, lc, Fm, yh = Unique["yh"], fm, k, a, z = Unique["z"], Yv = Unique["Yv"],
-   g, B, fe, her, v, r, logs, back, Y = Unique["Y"]},
-  If[method =!= "Trager", throwUnimplemented["TragerGeneral:method", "general curves: only Method -> \"Trager\" so far"]];
+  {K0 = None, base, B, v, r, logs, back, Y = Unique["Y"], Yv, z, a, k, lc},
+  If[!MemberQ[{"Trager", "Kauers"}, method], throwDecline["unknown method " <> method]];
+  (* a constant field Q(c_1, ...) of radical constants: the base stages over
+     constNF[] as a number field (see generalNFRun) *)
+  If[baseField[]["Type"] === "Q" && tragerAlgConstants =!= {} && !TrueQ[tragerConstantI] &&
+     !FreeQ[{f, Fxy0}, (_Power | _Root)?tragerConstAtomQ],
+    K0 = constNF[]];
+  base = If[K0 === None,
+    generalBaseStage[f, Expand[Fxy0], y, x],
+    With[{fk = Together[fieldSubI[K0, f]], Fk = kc[K0, Fxy0]},
+      Block[{tragerBaseOverride = K0}, generalBaseStage[fk, Fk, y, x]]]];
+  {B, v, r, a, k, lc, Yv, z} = base;
+  If[K0 =!= None,
+    B = generalNFRecordBack[K0, B];
+    v = generalNFBackK[K0, #] & /@ v; r = generalNFBackK[K0, #] & /@ r;
+    lc = generalNFBackK[K0, lc]];
+  logs = {};
+  If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
+    generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>],
+    generalLogPart[B, r, Y]]];
+  (* back: Yv = z^k yh = z^k lc(x) y, z = 1/(x - a) *)
+  back = {Y -> (x - a)^(-k) lc y, z -> 1/(x - a)};
+  <|"Algebraic" -> Together[afToY[B, v, Yv] /. Yv -> Y /. back],
+    "Logs" -> (If[Length[#] === 3,
+        {#[[1]], tidyRootSum[#[[2]] /. back, Together], "RootSum"},
+        {#[[1]], Together[#[[2]] /. back]}] & /@ logs)|>];
+
+generalBaseStage::usage = "generalBaseStage[f, Fxy, y, x] is the first half of integrateGeneralCurve over baseField[]: the monic model, the shift x = a + 1/z, the record, the integrand on it and its Hermite reduction. It returns {B, v, r, a, k, lc, Yv, z} (v the algebraic part, r the remainder, regular at infinity) or throws a NonElementary certificate (a pole at infinity) or an Unimplemented decline (not absolutely irreducible).";
+(* -------------------------------------------------------------------------- *)
+(* The constant field K0 of a curve that is not absolutely irreducible        *)
+(* ([T] Ch 3).  F(x, y) irreducible over Q can split over a number field:    *)
+(* y^4 - 2 (x^3 + 1)^2 = (y^2 - Sqrt[2](x^3 + 1)) (y^2 + Sqrt[2](x^3 + 1)).   *)
+(* Its function field Q(x)[y]/(F) then contains constants beyond Q: L(0) has *)
+(* dimension d = [K0 : Q] = dimL1 > 1 (the record's basis elements with        *)
+(* delta_i = 0).  A non-rational one, gamma = w_1, is a primitive element of  *)
+(* K0 when its minimal polynomial mu (the squarefree part of the characteristic *)
+(* polynomial of multiplication by w_1, constant) has degree d.  Over K0 =    *)
+(* Q(c), c the root of mu that gamma takes on a chosen branch, F has the      *)
+(* factor F1 through that branch, absolutely irreducible, and the function    *)
+(* field is K0(x)[y]/(F1): the engine runs on F1 with c a declared constant.  *)
+(* An antiderivative A(x, y, c) holds on F1; substituting c -> gamma(x, y)    *)
+(* gives one over Q, valid on every component (on sigma(F1) the function      *)
+(* gamma takes the value sigma(c)), which the caller checks modulo F exactly. *)
+(* A certificate on F1 is one for F: the same function field.                  *)
+(* -------------------------------------------------------------------------- *)
+
+generalConstantField::usage = "generalConstantField[Fxy, y, x] is <|\"c\" -> c, \"gens\" -> gens, \"general\" -> g, \"F1\" -> F1, \"gamma\" -> gamma(x, y)|> for a curve Fxy = 0 over Q that is irreducible but not absolutely irreducible ([T] Ch 3, see above): c an explicit algebraic number generating the constant field K0 (a radical when ToRadicals gives one, else the Root object), gens the constants to declare (tragerAlgConstants) with g the tragerGeneralConstants flag they need, F1 the factor of Fxy over K0 through the branch where the function gamma (a rational function of x and y) takes the value c. None when the construction does not apply (no non-rational constant of full degree, no matching factor).";
+generalConstantField[Fxy_, y_Symbol, x_Symbol] := Module[
+  {F = fieldQ[], n = Exponent[Fxy, y], lc, Fm, yh = Unique["yh"], k, a, z = Unique["z"], Yv = Unique["Yv"], g, B, d, T = Unique["T"],
+   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen},
+  lc = Coefficient[Fxy, y, n];
+  Fm = Expand[Together[lc^(n - 1) (Fxy /. y -> yh/lc)]];
+  k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[Fm, yh, j], x]/(n - j)], {j, 0, n - 1}]]];
+  a = generalShiftPoint[Fxy, y, x, 1];
+  g = Expand[Together[z^(n k) (Fm /. {x -> a + 1/z, yh -> Yv/z^k})]];
+  B = generalCurve[g, Yv, z, k, F];
+  d = B["dimL1"];
+  If[d <= 1, Return[None, Module]];
+  (* the constants: basis elements with delta = 0 (w_0 = 1 among them, or a
+     constant multiple); a combination of degree d *)
+  cands = Select[Range[0, B["m"] - 1], B["delta"][[# + 1]] === 0 &];
+  gam = SelectFirst[
+    Join[afUnit[B, #] & /@ Rest[cands], If[Length[cands] >= 3, {afUnit[B, cands[[2]]] + 2 afUnit[B, cands[[3]]]}, {}]],
+    Function[el, Module[{cp = Together[Det[T IdentityMatrix[B["m"]] - afMultMatrix[F, B, el]]], sf},
+      If[!FreeQ[cp, z], False,
+        sf = Select[FactorList[Numerator[cp]], !FreeQ[#[[1]], T] &];
+        Length[sf] === 1 && Exponent[sf[[1, 1]], T] === d && (mu = sf[[1, 1]]; True)]]], None];
+  If[gam === None, Return[None, Module]];
+  (* gamma as a function of x and y: Yv = z^k lc y, z = 1/(x - a) *)
+  gexpr = Together[afToY[B, gam, Yv] /. {Yv -> (x - a)^(-k) lc y} /. z -> 1/(x - a)];
+  (* a branch: a rational x0 with lc, disc and gexpr's denominator nonzero *)
+  x0 = SelectFirst[{37/17, 5/3, -7/4, 11/5, 2/9, 13/3}, Function[xx,
+    (lc /. x -> xx) =!= 0 && Discriminant[Fxy /. x -> xx, y] =!= 0 &&
+    Resultant[Expand[Denominator[gexpr] /. x -> xx], Expand[Fxy /. x -> xx], y] =!= 0], None];
+  If[x0 === None, Return[None, Module]];
+  y0s = Table[Root[Function[Evaluate[Fxy /. {x -> x0, y -> Slot[1]}]], j], {j, n}];
+  c = SelectFirst[Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
+    Abs[Quiet[N[(gexpr /. {x -> x0, y -> First[y0s]}) - #, 40]]] < 10^-25 &, None];
+  If[c === None, Return[None, Module]];
+  (* c as a radical of a rational when it is one: the radical constants of the
+     radical engine; otherwise the Root object (a general constant field) *)
+  cr = Quiet[ToRadicals[c]];
+  {gen, gens} = Which[
+    MatchQ[cr, Power[_?rationalNumberQ, _Rational]], {False, {cr}},
+    MatchQ[cr, Times[_?rationalNumberQ, Power[_?rationalNumberQ, _Rational]]], {False, {cr[[2]]}},
+    True, {True, {c}}];
+  If[!gen, c = cr];
+  F1s = Select[First /@ FactorList[Fxy, Extension -> gens], !FreeQ[#, y] &];
+  F1 = SelectFirst[F1s, Abs[Quiet[N[# /. {x -> x0, y -> First[y0s]}, 40]]] < 10^-25 &, None];
+  If[F1 === None || Exponent[F1, y] =!= n/d, Return[None, Module]];
+  <|"c" -> c, "gens" -> gens, "general" -> gen, "F1" -> Expand[F1], "gamma" -> gexpr|>];
+
+integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
+integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad},
+  cf = generalConstantField[Fxy, y, x];
+  If[cf === None, throwUnimplemented["TragerGeneral:constantField",
+    "general curve not absolutely irreducible and its constant field not found ([T] Ch 3)"]];
+  ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants]},
+    generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]];
+  (* every power of the generator (1/Sqrt[2], 2^(3/2)) is a power of gamma *)
+  (* (evaluated rules: a delayed right-hand side lands unevaluated inside the
+     held body of a RootSum) *)
+  ad = ad /. If[MatchQ[cf["c"], Power[_?rationalNumberQ, _Rational]],
+    With[{b = cf["c"][[1]], q = Denominator[cf["c"][[2]]], gm = cf["gamma"]},
+      (# -> Together[gm^(#[[2]] q)]) & /@
+        DeleteDuplicates[Cases[{ad}, Power[b, r_Rational] /; IntegerQ[r q], {0, Infinity}, Heads -> True]]],
+    {cf["c"] -> cf["gamma"]}];
+  (* constants of the logarithmic part beyond K0 (a residue 2^(1/4) over
+     Q(Sqrt[2])) do not follow gamma onto the conjugate components: such an
+     answer holds on F1 only and is not one over Q -- a decline *)
+  If[!curveAntiderivativeQ[f, ad, Fxy, y, x],
+    throwUnimplemented["TragerGeneral:constantFieldAnswer",
+      "general curve over its constant field: the antiderivative on one component is not defined over Q"]];
+  ad];
+
+generalBaseMemo::usage = "generalBaseMemo holds the general records built during one Trager call (tragerDescent), keyed by the shifted curve and its field: the pieces of an integrand split by its constants (constantSplit) live on one curve and share the record.";
+generalBaseMemo = <||>;
+
+generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
+  {F = baseField[], n, lc, Fm, yh = Unique["yh"], fm, k, a, z = generalZ, Yv = generalYv, g, B, fe, her, r, key},
   n = Exponent[Fxy, y];
   If[n < 2, throwInternal["generalCurveDegree"]];
   (* monic in y ([T] Ch 2): yh = lc(x) y, Fm = lc^(n-1) F(x, yh/lc) *)
   lc = Coefficient[Fxy, y, n];
-  Fm = Expand[Together[lc^(n - 1) (Fxy /. y -> yh/lc)]];
+  Fm = kc[F, Together[lc^(n - 1) (Fxy /. y -> yh/lc)]];
   fm = Together[f /. y -> yh/lc];
   (* yh grows at most like x^k at infinity: deg a_j <= k (n - j) *)
   k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[Fm, yh, j], x]/(n - j)], {j, 0, n - 1}]]];
@@ -371,25 +570,92 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
   (* monic in Yv (no monic-model blow-up at z = 0), and yh = Yv z^(-k) is   *)
   (* regular over z = infinity (x = a), where z^(-k j) Yv^j is a local       *)
   (* integral basis                                                         *)
-  g = Expand[Together[z^(n k) (Fm /. {x -> a + 1/z, yh -> Yv/z^k})]];
-  B = generalCurve[g, Yv, z, k];
+  g = kc[F, Together[z^(n k) (Fm /. {x -> a + 1/z, yh -> Yv/z^k})]];
+  (* the record's variables are the fixed symbols generalZ, generalYv, so
+     that the record of one curve is found again (generalBaseMemo) *)
+  key = {g, k, F};
+  B = If[KeyExistsQ[generalBaseMemo, key], generalBaseMemo[key],
+    generalBaseMemo[key] = generalCurve[g, Yv, z, k, F]];
   If[B["dimL1"] =!= 1,
     throwUnimplemented["TragerGeneral:constantField",
       "general curve not absolutely irreducible (constant field extension, [T] Ch 3)", <|"dimL1" -> B["dimL1"]|>]];
   (* f(x, y) dx = -f(a + 1/z, y) / z^2 dz *)
   fe = elementFromExpr[F, B, Together[-(fm /. {x -> a + 1/z, yh -> Yv/z^k})/z^2], Yv];
   her = hermiteReduce[B, fe];
-  v = her["Algebraic"]; r = her["Remainder"];
+  r = her["Remainder"];
   If[!differentialRegularAtInfinityQ[F, B, r],
     throwNonElementary["the Hermite remainder has a pole at infinity"]];
-  logs = {};
-  If[!afZeroQ[F, r], logs = generalLogPart[B, r, Y]];
-  (* back: Yv = z^k yh = z^k lc(x) y, z = 1/(x - a) *)
-  back = {Y -> (x - a)^(-k) lc y, z -> 1/(x - a)};
-  <|"Algebraic" -> Together[afToY[B, v, Yv] /. Yv -> Y /. back],
-    "Logs" -> (If[Length[#] === 3,
-        {#[[1]], tidyRootSum[#[[2]] /. back, Together], "RootSum"},
-        {#[[1]], Together[#[[2]] /. back]}] & /@ logs)|>];
+  {B, her["Algebraic"], r, a, k, lc, Yv, z}];
+
+(* -------------------------------------------------------------------------- *)
+(* Kauers' heuristic on a general curve ([K], KauersLogTerms.m for radical   *)
+(* curves), in the ORIGINAL coordinates: in the shifted ones z = 1/(x - a)   *)
+(* the places over x = infinity are affine (z = 0, where log terms have their *)
+(* poles) and z = infinity has n places, so a polynomial in z and the curve   *)
+(* generator with exactly the residue divisor rarely exists (1/y on          *)
+(* y^3 - y = x: none, where Log[x + y] works in x).  The remainder r dz is    *)
+(* written as H(x, y)/Dx(x) dx, Dx squarefree; the residue value at a place  *)
+(* over a root of Dx is (H/Dx')(P), and for an irreducible factor q of the    *)
+(* residue polynomial                                                         *)
+(*     J_q = < F(x, y), Dx(x), H - Z Dx', q(Z) >   in Q[x, y, Z]               *)
+(* (lex, x > y > Z).  The least k with J_q^k principal modulo <F, q>          *)
+(* (kauersPrincipal) gives (1/k) RootSum[q, # Log[p(x, y, #)] &].  Nothing     *)
+(* guarantees it closes (places at infinity are not looked at): it is checked *)
+(* exactly in the record by traces and declines otherwise -- never a          *)
+(* certificate.  Over Q only (no constants).                                   *)
+(* -------------------------------------------------------------------------- *)
+
+generalKauersLogPart::usage = "generalKauersLogPart[B, r, Y, orig] is the logarithmic part of the Hermite remainder r on the general record B by Kauers' heuristic (see above), orig = <|\"F\", \"x\", \"y\", \"a\", \"k\", \"lc\"|> the original curve and the shift; log-term expressions in the original x and y, checked exactly; a Decline when the heuristic does not close (or with constants or parameters).";
+generalKauersLogPart[B_Association, r_List, Y_Symbol, orig_Association] := Module[
+  {F0 = baseField[], z = B["x"], Yv = B["y"], x = orig["x"], y = orig["y"], Fxy = orig["F"], a = orig["a"], k = orig["k"], lc = orig["lc"],
+   toX, toZ, h, H, Dx, Z = Unique["Z"], R, facs, terms = {}, acc},
+  If[F0["Type"] =!= "Q" || tragerAlgConstants =!= {} || TrueQ[tragerConstantI],
+    throwDecline["Kauers' heuristic on a general curve: over Q only"]];
+  toX = {Yv -> (x - a)^(-k) lc y, z -> 1/(x - a)};
+  toZ = {x -> a + 1/z, y -> Yv/(z^k (lc /. x -> a + 1/z))};
+  (* r dz = h dx, dz/dx = -1/(x - a)^2 *)
+  h = Together[-(afToY[B, r, Yv] /. toX)/(x - a)^2];
+  H = Expand[Numerator[h]]; Dx = Expand[Denominator[h]];
+  If[!FreeQ[Dx, y], throwDecline["Kauers' heuristic: the remainder in x has an algebraic denominator"]];
+  If[Exponent[PolynomialGCD[Dx, D[Dx, x]], x] > 0, throwDecline["Kauers' heuristic: the remainder in x is not squarefree"]];
+  (* the residues at the affine places of the x-plane: Res_x(Norm(Z Dx' - H), Dx) *)
+  R = Expand[Resultant[Resultant[Expand[Z D[Dx, x] - H], Fxy, y], Dx, x]];
+  If[R === 0, throwDecline["Kauers' heuristic: residue resultant vanishes"]];
+  R = Expand[R/Z^Exponent[R, Z, Min]];
+  facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
+  If[facs === {}, throwDecline["Kauers' heuristic: no residues at affine places"]];
+  Do[
+    Module[{base = {Fxy, q}, J, Jk, kk = 1, p = None},
+      J = groebnerLex[{Fxy, Dx, H - Z D[Dx, x], q}, {x, y, Z}];
+      Jk = J;
+      While[p === None && kk <= tragerOption["KauersMaxPower"],
+        p = kauersPrincipal[Jk, base, {x, y, Z}];
+        If[p === None,
+          kk++;
+          Jk = groebnerLex[Join[Flatten[Outer[Times, Jk, J]], base], {x, y, Z}]]];
+      If[p === None, throwDecline["Kauers' heuristic: no principal power of the residue ideal"]];
+      AppendTo[terms, {q, kk, p}]],
+    {q, facs}];
+  (* r - Sum_q (1/k) Tr(gamma p'/p) in the record, exactly *)
+  acc = r;
+  Do[
+    With[{q = tm[[1]], kk = tm[[2]], pz = Together[tm[[3]] /. toZ]},
+      If[Exponent[q, Z] === 1,
+        With[{gm = -Coefficient[q, Z, 0]},
+          With[{pe = elementFromExpr[F0, B, pz /. Z -> gm, Yv]},
+            acc = afMinus[F0, acc, afScale[F0, gm/kk, afTimes[F0, B, afD[F0, B, pe], rationalElementInverse[F0, B, pe]]]]]],
+        With[{fr = kauersFieldOfRoot[q, Z]},
+          With[{K = fr["F"], gm = fr["gamma"]},
+            With[{pe = elementFromExpr[K, B, pz /. Z -> gm, Yv]},
+              acc = afMinus[F0, acc, generalTraceToQ[K,
+                afScale[K, gm/kk, afTimes[K, B, afD[K, B, pe], rationalElementInverse[K, B, pe]]]]]]]]]],
+    {tm, terms}];
+  If[!afZeroQ[F0, acc], throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
+  Map[Function[tm, With[{q = tm[[1]], kk = tm[[2]], p = tm[[3]]},
+      If[Exponent[q, Z] === 1,
+        {-Coefficient[q, Z, 0]/kk, Together[p /. Z -> -Coefficient[q, Z, 0]]},
+        {1/kk, RootSum[Function[Evaluate[q /. Z -> Slot[1]]], Function[Evaluate[Slot[1] Log[p /. Z -> Slot[1]]]]], "RootSum"}]]],
+    terms]];
 
 generalAntiderivative::usage = "generalAntiderivative[res] is the expression v + Sum coef Log[arg] + Sum coef RootSum[...] of an integrateGeneralCurve result.";
 generalAntiderivative[res_Association] := res["Algebraic"] +

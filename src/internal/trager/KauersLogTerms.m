@@ -142,7 +142,7 @@ kauersTraceRel[ctx_Association, q_, p_] := Module[
     "kauersTraceRel"]];
 
 kauersFieldOfRoot::usage = "kauersFieldOfRoot[q, Z] is fieldOfRoot[q, Z, Z], memoised for the current constants (the orbit construction built the same field moments before).";
-kauersFieldOfRoot[q_, Z_Symbol] := Module[{key = {q, Z, tragerAlgConstants}},
+kauersFieldOfRoot[q_, Z_Symbol] := Module[{key = {q, Z, tragerAlgConstants, TrueQ[tragerAbsoluteFields]}},
   If[KeyExistsQ[kauersFieldMemo, key], kauersFieldMemo[key],
     If[Length[kauersFieldMemo] > 32, kauersFieldMemo = <||>];
     kauersFieldMemo[key] = fieldOfRoot[q, Z, Z]]];

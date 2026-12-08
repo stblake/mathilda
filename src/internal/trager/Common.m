@@ -197,7 +197,14 @@ tragerParamsOf[f_, x_Symbol] := Sort[DeleteDuplicates[Cases[{f}, s_Symbol /; s =
     !MemberQ[Attributes[s], Protected], {0, Infinity}, Heads -> False]]];
 
 baseField::usage = "baseField[] is the base constant field of the integration: fieldQ[] without symbolic parameters, fieldFn[tragerParams] = Q(params) with them (Phase 4.4).";
-baseField[] := If[tragerParams === {}, fieldQ[], fieldFn[tragerParams]];
+baseField[] := Which[tragerBaseOverride =!= None, tragerBaseOverride,
+  tragerParams === {}, fieldQ[], True, fieldFn[tragerParams]];
+
+tragerBaseOverride::usage = "tragerBaseOverride is None, or a number field that baseField[] returns instead of Q: the general engine runs its base stages (curve record, Hermite reduction, residue norm) over the constant field constNF[] as a number field (kc a remainder modulo mu) instead of Q with radical constants (GeneralPipeline.m, integrateGeneralCurve).";
+tragerBaseOverride = None;
+
+tragerAbsoluteFields::usage = "tragerAbsoluteFields is True while the general engine builds the field of a residue (fieldOfRoot): over Q(constants) the field is then always absolute (\"consts\", \"rel\"), even for a residue polynomial free of the constants, so that its arithmetic stays in the FLINT kernels.";
+tragerAbsoluteFields = False;
 
 extField::usage = "extField[t, mu] is the simple extension of the base field by a root t of the monic irreducible polynomial mu(t): fieldNF[t, mu, None] over Q, fieldFn[tragerParams, {t, mu, None}] over Q(params) (Phase 4.4).";
 extField[t_Symbol, mu_] := If[tragerParams === {}, fieldNF[t, mu, None],

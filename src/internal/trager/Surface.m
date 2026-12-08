@@ -44,37 +44,50 @@ atomRules[atoms_List, ts_List] := Table[
 
 curveFromRadicals::usage = "curveFromRadicals[f, x, y] is <|\"F\" -> F(x, y), \"f\" -> f(x, y), \"theta\" -> Sum c_i rho_i|> -- the integrand f as a rational function on the curve F(x, y) = 0 (F over Q, irreducible), y standing for the primitive element theta of the field of f's radicals -- or None when the construction does not apply (no radical, a radicand outside Q(x)(atoms), no shape position, an approximate number).";
 curveFromRadicals[f_, x_Symbol, y_Symbol] := Module[
-  {atoms, k, ts, rules, rels, x0 = 37/17, vals, cs, res = None},
+  {atoms, k, ts, rules, rels, x0 = 37/17, vals, cs, res = None, K0},
   If[!FreeQ[f, _Real | _Complex], Return[None, Module]];
   atoms = radicalAtoms[f, x];
   If[atoms === None || Length[atoms] === 0, Return[None, Module]];
   k = Length[atoms];
   ts = Table[Unique["ts"], {k}];
   rules = atomRules[atoms, ts];
+  (* radical constants (tragerAlgConstants, the radical engine's convention):
+     written in the primitive element g of constNF[], with mu(g) = 0 joined to
+     the relations and g the lowest variable; the curve is then over
+     Q(constants) *)
+  K0 = If[tragerAlgConstants =!= {} && !FreeQ[f, (_Power | _Root)?tragerConstAtomQ], constNF[], None];
   (* relations t_i^q den(b_i) - num(b_i), b_i in the earlier atoms *)
   rels = Table[
     With[{bt = Together[atoms[[i, 1]] /. Take[rules, i - 1]]},
-      If[!FreeQ[bt, x^_Rational | Power[_, _Rational]], Return[None, Module]];
-      Expand[ts[[i]]^atoms[[i, 2]] Denominator[bt] - Numerator[bt]]],
+      With[{bk = If[K0 === None, bt, bt /. c : (_Power | _Root)?tragerConstAtomQ :> fieldConstRep[K0, c]]},
+        If[!FreeQ[bk, x^_Rational | Power[_, _Rational] | Root], Return[None, Module]];
+        Expand[ts[[i]]^atoms[[i, 2]] Denominator[bk] - Numerator[bk]]]],
     {i, k}];
   (* the actual radicals at the sample point, principal branches *)
   vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. x -> x0, {i, k}], 40];
   cs = Join[{ConstantArray[1, k]}, Table[Table[1 + Mod[j i, 5], {i, k}], {j, 1, 6}]];
   Do[
-    If[res === None, res = curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals]],
+    If[res === None, res = curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals, K0]],
     {c, cs}];
   res];
 
 curveFromAtoms::usage = "curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals] tries the primitive element theta = c . ts (see curveFromRadicals); None when it fails.";
-curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, vals_] := Module[
-  {k = Length[ts], gb, elim, cands, F, th0, phi, lin, fy, num, den},
-  gb = Quiet[GroebnerBasis[Append[rels, y - c . ts], Join[ts, {y, x}]]];
+curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, vals_] :=
+  curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals, None];
+curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, vals_, K0_] := Module[
+  {k = Length[ts], gb, elim, cands, F, th0, phi, lin, fy, num, den, g, back},
+  (* over Q(constants): the generator g of K0 lowest, mu(g) among the
+     relations; every element read back to explicit constants afterwards *)
+  If[K0 === None,
+    g = {}; back = Identity,
+    g = {K0["t"]}; back = Function[e, Expand[constFieldReadback[K0, e]]]];
+  gb = Quiet[GroebnerBasis[Join[rels, {y - c . ts}, If[K0 === None, {}, {K0["mu"]}]], Join[ts, {y, x}, g]]];
   If[!ListQ[gb] || gb === {}, Return[None, Module]];
   elim = Select[gb, FreeQ[#, Alternatives @@ ts] && !FreeQ[#, y] &];
   If[elim === {}, Return[None, Module]];
   th0 = c . vals;
   (* the irreducible factor of an eliminant vanishing at the actual value *)
-  cands = Select[First /@ FactorList[First[SortBy[elim, Exponent[#, y] &]]], !FreeQ[#, y] &];
+  cands = Select[First /@ tragerFactorList[back[First[SortBy[elim, Exponent[#, y] &]]]], !FreeQ[#, y] &];
   cands = Select[cands, Abs[N[# /. {x -> x0, y -> th0}, 40]] < 10^-20 &];
   If[Length[cands] =!= 1, Return[None, Module]];
   F = Expand[First[cands]];
@@ -85,23 +98,76 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
   Do[
     lin = Select[gb, Exponent[#, ts[[i]]] === 1 && FreeQ[#, Alternatives @@ Take[ts, i - 1]] &];
     If[lin === {}, Return[None, Module]];
-    With[{g1 = Expand[First[SortBy[lin, LeafCount]] /. Thread[Drop[ts, i] -> Drop[phi, i]]]},
+    With[{g1 = Expand[back[First[SortBy[lin, LeafCount]]] /. Thread[Drop[ts, i] -> Drop[phi, i]]]},
       phi[[i]] = Together[-(g1 /. ts[[i]] -> 0)/Coefficient[g1, ts[[i]], 1]]],
     {i, k, 1, -1}];
   (* the shape values agree with the actual radicals at the sample point *)
   If[!AllTrue[Range[k], Abs[N[(phi[[#]] /. {x -> x0, y -> th0}) - vals[[#]], 40]] < 10^-20 &],
     Return[None, Module]];
   (* the integrand on the curve *)
-  fy = Together[f /. rules /. Thread[ts -> phi]];
-  If[!FreeQ[fy, Power[_, _Rational]], Return[None, Module]];
-  <|"F" -> F, "f" -> fy, "theta" -> c . Table[atoms[[i, 1]]^(1/atoms[[i, 2]]), {i, k}]|>];
+  fy = tragerTogether[f /. rules /. Thread[ts -> phi]];
+  If[!FreeQ[fy, Power[b_, _Rational] /; !FreeQ[b, x | y]], Return[None, Module]];
+  <|"F" -> F, "f" -> fy, "theta" -> c . Table[atoms[[i, 1]]^(1/atoms[[i, 2]]), {i, k}],
+    "toCurve" -> With[{rl = rules, sub = Thread[ts -> phi]}, Function[e, tragerTogether[e /. rl /. sub]]]|>];
 
 tragerIntegrateGeneralSurface::usage = "tragerIntegrateGeneralSurface[f, x, method] integrates f, whose radicals the simple-radical, Kummer and Unnest routes declined, as a function on one plane curve (curveFromRadicals, integrateGeneralCurve). The antiderivative is mapped back to the radicals and returned only when antiderivativeQ confirms it; a certificate on the curve is a certificate for f (the same field and differential). Throws a Decline when no curve is built.";
-tragerIntegrateGeneralSurface[f_, x_Symbol, method_String] := Module[{y = Unique["yg"], cv, res, F},
+tragerIntegrateGeneralSurface[f_, x_Symbol, method_String] := Module[{y = Unique["yg"], cv, pieces, F, all = tragerAlgConstants},
   cv = curveFromRadicals[f, x, y];
   If[cv === None, throwDecline["general curve: the radicals do not give a plane curve (primitive element)"]];
   Trager`$LastEngine = "General";
-  res = integrateGeneralCurve[cv["f"], cv["F"], y, x, method];
-  F = generalAntiderivative[res] /. y -> cv["theta"];
+  pieces = constantSplit[f, cv["F"], x];
+  F = Total[Function[pc, pc[[1]] Block[{tragerAlgConstants = pc[[3]]},
+        generalAntiderivative[integrateGeneralCurve[
+          If[pc[[1]] === 1 && pc[[3]] === all, cv["f"], cv["toCurve"][pc[[2]]]], cv["F"], y, x, method]]]] /@ pieces];
+  F = F /. y -> cv["theta"];
   If[!antiderivativeQ[f, F, x], throwInternal["generalSurfaceVerification", <|"f" -> f|>]];
   F];
+
+(* -------------------------------------------------------------------------- *)
+(* Constants the curve does not need.  The integrand's constant field K may  *)
+(* be larger than the field Kc of the curve's own coefficients (3^(1/3) x/w  *)
+(* + w on a curve over Q(Sqrt[3])), and every basis, ideal and residue field *)
+(* over K costs its degree (the van Hoeij basis: 1.5 s over Q(Sqrt[3]),      *)
+(* 106 s over Q(3^(1/3), Sqrt[3])).  With K = Kc(a_1, ..., a_r), a_i = b_i^  *)
+(* (1/q_i) radicals of rationals and Prod q_i = [K : Kc], the monomials a^e   *)
+(* (e_i < q_i) are a basis of K over Kc, f = Sum_e a^e f_e with f_e over Kc,  *)
+(* and Integrate[f] = Sum_e a^e Integrate[f_e], each on the curve over Kc.    *)
+(* A certificate for one f_e is one for f: F is irreducible over K, so each   *)
+(* embedding sigma of K over Kc maps an elementary integral of f to one of    *)
+(* Sum_e sigma(a^e) f_e, and the matrix (sigma(a^e)) is invertible -- every   *)
+(* f_e would be elementary.                                                   *)
+(* -------------------------------------------------------------------------- *)
+
+constantSplit::usage = "constantSplit[f, F, x] is {{c_e, f_e, gens_e}, ...}: f = Sum_e c_e f_e with c_e the monomials a^e (e_i < q_i) in the radical constants a_i = b_i^(1/q_i) of f that the curve F(x, y) = 0 does not mention, and f_e free of them, over the field Q(gens_e) of the other constants (see the comment above). {{1, f, tragerAlgConstants}} when there is nothing to split or the split does not apply (Root, nested or Gaussian constants; an extra constant in a denominator or under another power; [K : Kc] not Prod q_i, or F not over Kc).";
+constantSplit[f_, F_, x_Symbol] := Module[
+  {all = tragerAlgConstants, none, extra, rest, qs, bs, ss, deg, degc, fs, t, num, den, cl, mons, okF},
+  none = {{1, f, all}};
+  If[all === {} || TrueQ[tragerGeneralConstants] || TrueQ[tragerConstantI], Return[none, Module]];
+  extra = Select[all, FreeQ[F, #] && MatchQ[#, Power[_?rationalNumberQ, _Rational]] &];
+  If[extra === {}, Return[none, Module]];
+  rest = Complement[all, extra];
+  (* F over Kc = Q(rest), and [K : Kc] = Prod q_i: the monomials a^e are a
+     basis of K over Kc *)
+  okF = rest === {} && FreeQ[F, (_Power | _Root)?tragerConstAtomQ] ||
+    rest =!= {} && !tragerFailQ[catchTrager[Block[{tragerAlgConstants = rest}, kc[constNF[], F]]]];
+  If[!okF, Return[none, Module]];
+  qs = Denominator[#[[2]]] & /@ extra; bs = #[[1]] & /@ extra;
+  deg = Exponent[constNF[]["mu"], constNF[]["t"]];
+  degc = If[rest === {}, 1, Block[{tragerAlgConstants = rest}, Exponent[constNF[]["mu"], constNF[]["t"]]]];
+  If[degc Times @@ qs =!= deg, Return[none, Module]];
+  (* a_i -> s_i: only exact powers b_i^(k/q_i) *)
+  ss = Table[Unique["cs"], {Length[extra]}];
+  fs = f /. Table[With[{b = bs[[i]], q = qs[[i]], s = ss[[i]]},
+      Power[b, r_Rational /; IntegerQ[r q]] :> s^(r q)], {i, Length[extra]}];
+  If[!FreeQ[fs, Alternatives @@ extra], Return[none, Module]];
+  t = Together[fs];
+  num = Numerator[t]; den = Denominator[t];
+  If[!FreeQ[den, Alternatives @@ ss] || !PolynomialQ[num, ss], Return[none, Module]];
+  (* reduce s_i^q_i -> b_i, then the coefficient of each monomial *)
+  num = Expand[num];
+  Do[num = Expand[num /. ss[[i]]^k_Integer /; k >= qs[[i]] :> bs[[i]]^Quotient[k, qs[[i]]] ss[[i]]^Mod[k, qs[[i]]]], {i, Length[ss]}];
+  mons = Tuples[Range[0, # - 1] & /@ qs];
+  cl = Table[{Times @@ (extra^e),
+      Together[(If[Total[e] === 0, num, Coefficient[num, Times @@ (ss^e)]] /. Thread[ss -> 0])/den], rest}, {e, mons}];
+  If[!FreeQ[cl[[All, 2]], Alternatives @@ ss], Return[none, Module]];
+  Select[cl, #[[2]] =!= 0 &]];

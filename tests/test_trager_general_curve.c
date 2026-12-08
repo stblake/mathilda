@@ -323,6 +323,53 @@ static void test_native(void) {
             " With[{a = cmp[True], b = cmp[False]}, tragerOption[\"NativeKernels\"] = True; a === b]]");
 }
 
+/* ---- P8b: constants, the constant field K0, Kauers ------------------------ */
+static void test_constants(void) {
+    /* the base stages over Q(constants) as a number field, the log part with
+     * the constants as radicals; every answer checked on the curve */
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}},"
+            " Module[{r = generalAntiderivative[integrateGeneralCurve[x^2/y, y^2 - Sqrt[2] (x^3 + 1), y, x, \"Trager\"]]},"
+            "  Together[r - Sqrt[2] y/3] === 0 && curveAntiderivativeQ[x^2/y, r, y^2 - Sqrt[2] (x^3 + 1), y, x]]]");
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}},"
+            " Module[{r = generalAntiderivative[integrateGeneralCurve[1/(x y), y^2 - Sqrt[2] x - 1, y, x, \"Trager\"]]},"
+            "  !FreeQ[r, Log] && curveAntiderivativeQ[1/(x y), r, y^2 - Sqrt[2] x - 1, y, x]]]");
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[3]}},"
+            " Module[{r = generalAntiderivative[integrateGeneralCurve[1/y, y^3 - y - Sqrt[3] x, y, x, \"Trager\"]]},"
+            "  curveAntiderivativeQ[1/y, r, y^3 - y - Sqrt[3] x, y, x]]]");
+    /* an elliptic curve over Q(Sqrt[2]): the holomorphic dx/y */
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}},"
+            " MatchQ[catchTrager[integrateGeneralCurve[1/y, y^2 - Sqrt[2] (x^3 + 1), y, x, \"Trager\"]], tragerFail[\"NonElementary\", __]]]");
+    /* the record over Q(Sqrt[2]) read back: the same record as built with the
+     * constant written out, W Winv = 1 */
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}},"
+            " Module[{K0 = constNF[], tb},"
+            "  tb = generalNFRecordBack[K0, Block[{tragerBaseOverride = K0}, generalCurve[kc[K0, z^3 y^2 - Sqrt[2] (1 + z^3)], y, z, 0, K0]]];"
+            "  tb[\"genus\"] === 1 && Together[tb[\"W\"] . tb[\"Winv\"]] === IdentityMatrix[2] && KeyExistsQ[tb, \"NF\"]]]");
+    /* constants the curve does not need are split off by linearity */
+    TR_TRUE("Block[{tragerAlgConstants = {3^(1/3), Sqrt[3]}},"
+            " Module[{ps = constantSplit[3^(1/3) x/(9 + Sqrt[3] Sqrt[27 - x^3])^(1/3) + (9 + Sqrt[3] Sqrt[27 - x^3])^(1/3),"
+            "    -(9 + Sqrt[3] yy)^2 + 27 - x^3, x]},"
+            "  Sort[ps[[All, 1]]] === {1, 3^(1/3)} && ps[[All, 3]] === {{Sqrt[3]}, {Sqrt[3]}} && FreeQ[ps[[All, 2]], 3^(1/3)]]]");
+    /* nothing to split: the integrand's constants are the curve's */
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[3]}}, constantSplit[Sqrt[3] x, y^2 - Sqrt[3] x, x] === {{1, Sqrt[3] x, {Sqrt[3]}}}]");
+    /* [T] Ch 3: y^4 - 2 (x^3 + 1)^2 is irreducible over Q, split over Q(Sqrt[2]) */
+    TR_TRUE("Module[{cf = generalConstantField[y^4 - 2 (x^3 + 1)^2, y, x]},"
+            " AssociationQ[cf] && MemberQ[{Sqrt[2], -Sqrt[2]}, cf[\"c\"]] && Exponent[cf[\"F1\"], y] === 2]");
+    TR_TRUE("generalConstantField[y^3 - y - x, y, x] === None");
+    TR_EQ("Trager`TragerIntegrateCurve[x^2/y, {y^4 - 2 (x^3 + 1)^2, y}, x]", "y^3/(3 (1 + x^3))");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^4 - 2 (x^3 + 1)^2, y}, x], {\"not elementary\", __}]");
+    /* a RootSum answer over Q, the constant written as the function gamma */
+    TR_TRUE("Module[{r = Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x + 1)^2, y}, x]},"
+            " !ListQ[r] && FreeQ[r, Sqrt[2]] && curveAntiderivativeQ[1/(x y), r, y^4 - 2 (x + 1)^2, y, x]]");
+    /* Kauers' heuristic on a general curve: compact logands, verified */
+    TR_EQ("Trager`TragerIntegrateCurve[1/y, {y^3 - y - x, y}, x, \"Kauers\"]", "3/2 y^2 - Log[y]");
+    TR_TRUE("Module[{r = Trager`TragerIntegrateCurve[x/((x^2 - 2) y), {y^3 - y - x, y}, x, \"Kauers\"]},"
+            " !ListQ[r] && !FreeQ[r, RootSum] && curveAntiderivativeQ[x/((x^2 - 2) y), r, y^3 - y - x, y, x]]");
+    /* a heuristic decline is never a certificate */
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), {y^4 - x y^2 - x^3, y}, x, \"Kauers\"],"
+            " {\"failed\", __}]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -335,6 +382,7 @@ int main(void) {
     test_number_field();
     test_native();
     test_dispatch();
+    test_constants();
     printf("trager_general_curve: %d assertions passed\n", tr_assertions);
     return 0;
 }
