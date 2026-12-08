@@ -805,6 +805,56 @@ static Expr* pr_reduce_modular(const Expr* polyN, Expr** divsN, int ndiv,
 static Expr* pr_core(Expr* res, PROptions* optp, Expr* poly, Expr* divisors, int ndiv,
                      Expr* vars_arg);
 
+/* No main variable (every input is a coefficient): the first divisor that is
+ * not zero is a unit, so poly = (poly/d) d + 0 -- PolynomialReduce[5, {2}] is
+ * {{5/2}, 0}, PolynomialReduce[5, {3, 2}] is {{5/3, 0}, 0}.  With every divisor
+ * zero nothing divides: {{0, ...}, poly}.  Inputs borrowed; owned result. */
+static Expr* pr_reduce_constant(const Expr* poly, Expr* divisors, int ndiv) {
+    Expr* p = pr_normalise(poly);
+    Expr** qs = (Expr**)malloc(sizeof(Expr*) * (size_t)(ndiv ? ndiv : 1));
+    bool used = false;
+    for (int i = 0; i < ndiv; i++) {
+        bool own;
+        Expr* d0 = ll_seq_view(divisors, i, &own);
+        Expr* d = pr_normalise(d0);
+        ll_elem_done(d0, own);
+        bool zero = d->type == EXPR_INTEGER && d->data.integer == 0;
+        if (!used && !zero) {
+            qs[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
+                        (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                            (Expr*[]){ expr_copy(p), eval_and_free(expr_new_function(
+                                expr_new_symbol(SYM_Power), (Expr*[]){ d, expr_new_integer(-1) }, 2)) }, 2)) }, 1));
+            used = true;
+        } else {
+            expr_free(d);
+            qs[i] = expr_new_integer(0);
+        }
+    }
+    Expr* qlist = pr_qlist(qs, (size_t)ndiv);
+    free(qs);
+    Expr* rem = used ? (expr_free(p), expr_new_integer(0)) : p;
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ qlist, rem }, 2);
+}
+
+/* The reduction runs on the exact (rationalised) coefficients; inexact
+ * input gives an inexact answer, as every polynomial operation does
+ * (audit PolynomialReduce#1: {{1/2 + x}, 7/4} for x^2 + 1.5 by x - 0.5).
+ * Consumes r. */
+static Expr* pr_inexact_like_input(Expr* res, Expr* r) {
+    if (r && !eval_is_inflight_unwind(r) && internal_args_contain_inexact(res))
+        r = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){ r }, 1));
+    return r;
+}
+
+/* A variable list naming no variable -- {} or {{}} -- is the default: the
+ * variables of the input (PolynomialReduce[x^2, {x}, {}] is {{x}, 0}). */
+static bool pr_names_no_variable(const Expr* v) {
+    if (!pr_is_list(v)) return false;
+    for (size_t i = 0; i < v->data.function.arg_count; i++)
+        if (!pr_names_no_variable(v->data.function.args[i])) return false;
+    return true;
+}
+
 Expr* builtin_polynomialreduce(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
 
@@ -817,26 +867,41 @@ Expr* builtin_polynomialreduce(Expr* res) {
     Expr* poly      = res->data.function.args[0];
     Expr* divisors  = res->data.function.args[1];
     Expr* vars_arg  = (n_pos == 3) ? res->data.function.args[2] : NULL;
+    if (vars_arg && pr_names_no_variable(vars_arg)) vars_arg = NULL;   /* {}: the default */
 
     /* The divisors: a List's elements, or a LinkedList's read one slot at a
      * time. A LinkedList of variables would have to be handed to the core as
      * an array of every variable, which a LinkedList does not give: left
      * unevaluated. */
     int64_t nd = ll_seq_len(divisors);
-    if (nd <= 0) return NULL;
     if (vars_arg && vars_arg->type == EXPR_LINKEDLIST) return NULL;
+    /* No divisor: nothing divides, the remainder is the polynomial
+     * (PolynomialReduce[(x + 1)^2, {}] is {{}, 1 + 2 x + x^2}). */
+    if (nd == 0) {
+        Expr* p = pr_normalise(poly);
+        Expr* q = divisors->type == EXPR_LINKEDLIST ? expr_new_linkedlist(ll_new())
+                                                     : expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        return pr_inexact_like_input(res,
+                   expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, p }, 2));
+    }
+    /* A single divisor written bare is the list of it:
+     * PolynomialReduce[x^2, x + 1] is {{-1 + x}, 1}. */
+    if (nd < 0) {
+        Expr** a = (Expr**)malloc(sizeof(Expr*) * (size_t)res->data.function.arg_count);
+        for (size_t i = 0; i < res->data.function.arg_count; i++)
+            a[i] = expr_copy(res->data.function.args[i]);
+        a[1] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ a[1] }, 1);
+        Expr* call = expr_new_function(expr_copy(res->data.function.head), a, res->data.function.arg_count);
+        free(a);
+        Expr* r = builtin_polynomialreduce(call);
+        expr_free(call);
+        return r;
+    }
     bool saved = g_pr_ll_quotients;
     g_pr_ll_quotients = divisors->type == EXPR_LINKEDLIST;
     Expr* r = pr_core(res, &opt, poly, divisors, (int)nd, vars_arg);
     g_pr_ll_quotients = saved;
-    /* The reduction runs on the exact (rationalised) coefficients; inexact
-     * input gives an inexact answer, as every polynomial operation does
-     * (audit PolynomialReduce#1: {{1/2 + x}, 7/4} for x^2 + 1.5 by x - 0.5). */
-    if (r && !eval_is_inflight_unwind(r) && internal_args_contain_inexact(res)) {
-        Expr* nr = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){ r }, 1));
-        r = nr;
-    }
-    return r;
+    return pr_inexact_like_input(res, r);
 }
 
 static Expr* pr_core(Expr* res, PROptions* optp, Expr* poly, Expr* divisors, int ndiv,
@@ -893,7 +958,10 @@ static Expr* pr_core(Expr* res, PROptions* optp, Expr* poly, Expr* divisors, int
         mainvars = (Expr**)malloc(sizeof(Expr*) * (size_t)(nall > 0 ? nall : 1));
         for (int i = 0; i < nall; i++) mainvars[i] = allvars->data.function.args[i];
     }
-    if (k == 0) { free(mainvars); expr_free(allvars); if (wrap) expr_free(wrap); return NULL; }
+    if (k == 0) {
+        free(mainvars); expr_free(allvars); if (wrap) expr_free(wrap);
+        return pr_reduce_constant(poly, divisors, ndiv);
+    }
 
     /* Parameters = free symbols not among the main variables. */
     bool has_params = false;

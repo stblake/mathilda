@@ -2848,6 +2848,12 @@ Multivariate polynomial division with cofactors.
 - `PolynomialReduce[poly, {p1, p2, ...}, {x1, x2, ...}]`
 - `PolynomialReduce[poly, {p1, p2, ...}]` — variables from `Variables`.
 - `PolynomialReduce[poly, {p1, ...}, x]` — single-variable shorthand.
+- **Degenerate forms** (v0.7033), as in the reference:
+  - A variable list naming no variable, `{}` or `{{}}`, is the default, the variables of the input: `PolynomialReduce[x^2, {x}, {}]` is `{{x}, 0}`.
+  - A single divisor may be written bare: `PolynomialReduce[x^2, x + 1]` is `{{-1 + x}, 1}`, and the quotients are still a list.
+  - No divisor leaves the expanded polynomial as the remainder: `PolynomialReduce[(x + 1)^2, {}]` is `{{}, 1 + 2 x + x^2}`.
+  - With no variable at all, every input is a coefficient. The first nonzero divisor is then a unit: `PolynomialReduce[5, {3, 2}]` is `{{5/3, 0}, 0}`. If every divisor is zero, the remainder is the polynomial.
+  - A zero divisor gets quotient `0`. The reference fails internally there (`Thread::tdlen` and a malformed result), so it is not followed.
 
 Inexact input gives an inexact answer: `PolynomialReduce[x^2 + 1.5, {x - 0.5}, x]`
 is `{{0.5 + x}, 1.75}`.

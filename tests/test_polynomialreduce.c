@@ -157,13 +157,42 @@ static void test_decline(void) {
     run_test("PolynomialReduce[x^2, {x}, {x}, CoefficientDomain->InexactNumbers]",
              "PolynomialReduce[Power[x, 2], List[x], List[x], "
              "Rule[CoefficientDomain, InexactNumbers]]");
-    /* Non-list divisor argument -> unevaluated. */
-    run_test("PolynomialReduce[x^2, x, {x}]",
-             "PolynomialReduce[Power[x, 2], x, List[x]]");
     /* Modulus with a free parameter -> unsupported, unevaluated. */
     run_test("PolynomialReduce[a x^2, {x}, {x}, Modulus->7]",
              "PolynomialReduce[Times[a, Power[x, 2]], List[x], List[x], "
              "Rule[Modulus, 7]]");
+}
+
+/* Degenerate argument forms, with the reference's answers: an empty variable
+ * list is the default (the variables of the input), a bare divisor is the list
+ * of it, no divisor leaves the polynomial as the remainder, and with no
+ * variable at all the first nonzero divisor is a unit. */
+static void test_degenerate_forms(void) {
+    run_true("PolynomialReduce[x^2, {x}, {}] === {{x}, 0}");
+    run_true("PolynomialReduce[x^2 + 1, {x}, {}] === {{x}, 1}");
+    run_true("PolynomialReduce[x^2 + y, {x + 1}, {}] === {{-1 + x}, 1 + y}");
+    run_true("PolynomialReduce[x^2 y, {x y + 1}, {}] === {{x}, -x}");
+    run_true("PolynomialReduce[x^2 y, {x}, {{}}] === {{x y}, 0}");
+    run_true("PolynomialReduce[x^2, {x}, {}, Modulus -> 3] === {{x}, 0}");
+    run_true("PolynomialReduce[x^2, {x}, {}, {}] === {{x}, 0}");
+    /* a bare divisor */
+    run_true("PolynomialReduce[x^2, x, {x}] === {{x}, 0}");
+    run_true("PolynomialReduce[x^2, x + 1] === {{-1 + x}, 1}");
+    run_true("PolynomialReduce[(x + 1)^2, x + 1] === {{1 + x}, 0}");
+    /* no divisor */
+    run_true("PolynomialReduce[(x + 1)^2, {}] === {{}, 1 + 2 x + x^2}");
+    run_true("PolynomialReduce[7, {}] === {{}, 7}");
+    run_true("PolynomialReduce[2.5 x, {}] === {{}, 2.5 x}");
+    /* no variable */
+    run_true("PolynomialReduce[5, {2}] === {{5/2}, 0}");
+    run_true("PolynomialReduce[5, {3, 2}] === {{5/3, 0}, 0}");
+    run_true("PolynomialReduce[0, {2}] === {{0}, 0}");
+    run_true("PolynomialReduce[Sqrt[2], {3}] === {{Sqrt[2]/3}, 0}");
+    run_true("PolynomialReduce[5, {0}] === {{0}, 5}");
+    run_true("PolynomialReduce[2.5, {2}] === {{1.25}, 0.}");
+    /* untouched: a reduction with variables */
+    run_true("PolynomialReduce[a, {b}] === {{0}, a}");
+    run_true("PolynomialReduce[x^2 + 1.5, x - 0.5, {}] === {{0.5 + x}, 1.75}");
 }
 
 static void test_options_and_attributes(void) {
@@ -198,6 +227,7 @@ int main(void) {
     TEST(test_constant_coefficients);
     TEST(test_modulus);
     TEST(test_decline);
+    TEST(test_degenerate_forms);
     TEST(test_options_and_attributes);
     TEST(test_groebnerbasis_order_fix);
 
