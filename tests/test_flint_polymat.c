@@ -2,7 +2,8 @@
  * (src/poly/flint_polymat.c): PolynomialHermiteForm (with "DeterminantMultiple",
  * "Denominator", "Products"), PolynomialDetAdjugate, PolynomialWeakPopovForm,
  * PolynomialQuotientRemainder and PolynomialExtendedGCD over Q, GF(p) and
- * Q(theta); PolynomialCharacteristicPolynomial and PolynomialLinearSolve
+ * Q(theta); PolynomialWeakPopovForm's multi-modular route and
+ * PolynomialPrincipalRow; PolynomialCharacteristicPolynomial and PolynomialLinearSolve
  * against Det; the out-of-scope contract of PolynomialStructureConstants and
  * PolynomialReducedCoordinates (their agreement with the package is checked
  * in test_trager_general_curve.c).
@@ -236,6 +237,46 @@ static void test_weak_popov(void) {
           "{{x, 1}, {1 - x^2, 0}}");
 }
 
+/* ---------------------------------- weak Popov forms from images mod primes */
+/* "Modular" -> True (ff_wpopov_modular): on a triangular input over Q and
+ * Q(theta) the images follow the direct reduction's steps, so the form is the
+ * same expression.  FLINT`PolynomialPrincipalRow: None exactly when no row of
+ * the form has key <= deg den, otherwise that first row, reconstructed alone.
+ * Inputs with large heights (the situation the kernels are for: Hermite forms
+ * of ideals over number fields), seeded. */
+static void test_weak_popov_modular(void) {
+    TR_TRUE("Module[{ok = True},"
+            " pmBig[F_] := kc[F, pmCoef[F] RandomInteger[{10^20, 10^30}]/RandomInteger[{1, 10^25}]];"
+            " pmTri[F_, n_, d_] := Table[Which[i > j, 0,"
+            "     i === j, kc[F, x^RandomInteger[{1, d}] + pmPoly[F, 0]],"
+            "     True, kc[F, pmPoly[F, RandomInteger[{0, d}]] + pmBig[F] x^RandomInteger[{0, d}]]],"
+            "   {i, n}, {j, n}];"
+            " pmKeys[w_, s_] := Table[Max[Table[If[w[[i, j]] === 0, -Infinity, Exponent[w[[i, j]], x] + s[[j]]],"
+            "   {j, Length[s]}]], {i, Length[w]}];"
+            " Do[SeedRandom[100 + seed];"
+            "   Module[{n = RandomInteger[{2, 4}], m, s, w1, w2, ks, d, pr1, pr2, i0},"
+            "     m = pmTri[F, n, 3]; s = RandomInteger[{0, 3}, n];"
+            "     w1 = FLINT`PolynomialWeakPopovForm[m, x, s, \"Modular\" -> True, Sequence @@ nativeOpts[F]];"
+            "     w2 = FLINT`PolynomialWeakPopovForm[m, x, s, \"Modular\" -> False, Sequence @@ nativeOpts[F]];"
+            "     ok = ok && ListQ[w1] && w1 === w2;"
+            "     ks = pmKeys[w2, s]; d = Min[ks];"
+            "     pr1 = FLINT`PolynomialPrincipalRow[m, x, s, x^d + 1, Sequence @@ nativeOpts[F]];"
+            "     pr2 = FLINT`PolynomialPrincipalRow[m, x, s, x^(d - 1) + 1, Sequence @@ nativeOpts[F]];"
+            "     i0 = First[FirstPosition[ks, d]];"
+            "     ok = ok && pr1 === {i0, w2[[i0]]} && pr2 === None;"
+            "     If[!ok, Print[\"weak Popov modular mismatch: \", F[\"Type\"], \" seed \", seed]]],"
+            "   {F, {pmQ, pmNF2, pmNF3, pmNF6}}, {seed, 6}];"
+            " ok]");
+    /* out of scope: not triangular, GF(p), the regular row of no row */
+    TR_TRUE("Head[FLINT`PolynomialPrincipalRow[{{x, 1}, {1, x}}, x, {0, 0}, x]] === FLINT`PolynomialPrincipalRow");
+    TR_TRUE("Head[FLINT`PolynomialPrincipalRow[{{x, 1}, {0, x}}, x, {0, 0}, x, Modulus -> 7]] === FLINT`PolynomialPrincipalRow");
+    TR_EQ("FLINT`PolynomialPrincipalRow[{{x, 1}, {0, x}}, x, {0, 0}, x]", "{1, {x, 1}}");
+    TR_EQ("FLINT`PolynomialPrincipalRow[{{x^2, 1}, {0, x^2}}, x, {0, 0}, x]", "None");
+    /* "Modular" is an opt-in: a non-triangular input is reduced directly */
+    TR_EQ("FLINT`PolynomialWeakPopovForm[{{x^2 + 1, x}, {x, 1}}, x, {0, 0}, \"Modular\" -> True]", "{{1, 0}, {0, 1}}");
+    TR_TRUE("AllTrue[{FLINT`PolynomialPrincipalRow, FLINT`PolynomialPowerPrincipalRow}, MemberQ[Attributes[#], Protected] &]");
+}
+
 /* ------------------------------------------------ division, extended gcd */
 static void test_division_gcd(void) {
     TR_TRUE("SeedRandom[61];"
@@ -331,6 +372,7 @@ int main(void) {
     PM_TIMED(test_hermite_products);
     PM_TIMED(test_det_adjugate);
     PM_TIMED(test_weak_popov);
+    PM_TIMED(test_weak_popov_modular);
     PM_TIMED(test_division_gcd);
     PM_TIMED(test_out_of_scope);
     printf("flint_polymat: %d assertions passed\n", tr_assertions);

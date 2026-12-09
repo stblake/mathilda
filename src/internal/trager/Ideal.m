@@ -120,6 +120,24 @@ idealTimes[F_Association, B_Association, I_Association, J_Association] := Module
   rows = Flatten[Table[afTimesPoly[F, B, r, s], {r, I["M"]}, {s, J["M"]}], 1];
   idealReduce[F, B, <|"M" -> hnfModDet[F, rows, x, D], "den" -> den|>]];
 
+idealTwoGenerators::usage = "idealTwoGenerators[F, B, J] is {d, alpha}: two generators of the integral ideal L(J[\"M\"]) (J's numerator module, a Hermite form), d = det J[\"M\"] in F[x] (d O lies in the ideal, by the adjugate) and alpha a combination of the rows with small integer coefficients, checked exactly: the Hermite form of d O + alpha O (modulo d) is J[\"M\"]. None when the unit ideal, or when none of the few combinations tried generates.";
+idealTwoGenerators[F_Association, B_Association, J_Association] := Module[
+  {x = B["x"], H = J["M"], m = B["m"], d, al},
+  d = kMonic[F, kc[F, Times @@ Diagonal[H]], x];
+  If[kDeg[F, d, x] <= 0, Return[None, Module]];
+  Do[
+    al = Table[kc[F, Sum[c[[i]] H[[i, k]], {i, m}]], {k, m}];
+    If[idealFromGenerators[F, B, {kc[F, d] afOne[B], al}, d]["M"] === H, Return[{d, al}, Module]],
+    {c, {ConstantArray[1, m], Range[m], Table[(-1)^k (2 k + 1), {k, m}]}}];
+  None];
+
+idealTimesTwoGenerator::usage = "idealTimesTwoGenerator[F, B, I, J] is idealTimes[F, B, I, J] -- the same canonical ideal -- with J written by two generators (idealTwoGenerators): the Hermite form of 2m products of I's rows instead of m^2, in the elimination of the images and in the certificate alike. For a small J against a large I (Q-basis divisors, generalBasisLogPart). tragerOption[\"TwoGeneratorProducts\"] -> False, or no two generators found: idealTimes.";
+idealTimesTwoGenerator[F_Association, B_Association, I_Association, J_Association] := Module[{g},
+  If[!TrueQ[tragerOption["TwoGeneratorProducts"]], Return[idealTimes[F, B, I, J], Module]];
+  g = idealTwoGenerators[F, B, J];
+  If[g === None, idealTimes[F, B, I, J],
+    idealTimesGenerators[F, B, I, {{kc[F, g[[1]]] afOne[B], g[[2]]}, J["den"]}, g[[1]]]]];
+
 nativeIdeal::usage = "nativeIdeal[F, B, rows, gens, D, den] is the ideal <|\"M\" -> H, \"den\" -> d|> of the module spanned by the products r g (r in rows, g in gens, both coordinate lists of integral elements) divided by den, in lowest terms -- one call of the FLINT` Hermite-form kernel (products by the multiplication table B[\"mult\"], elimination modulo D unless D is None, common factors of den removed) -- or None when the kernels are off or decline (the caller then runs the package routines). The products, the Hermite form and idealReduce of the package routines in one step, with the same result.";
 productsTable::usage = "productsTable[B] is the structure-constant table the C \"Products\" kernel reads: the single-term radical table B[\"mult\"], or the sparse tensor of a general record.";
 productsTable[B_Association] := If[generalCurveQ[B], B["tensor"], B["mult"]];

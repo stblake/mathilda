@@ -417,10 +417,10 @@ a faster kernel. Every route below has a switch back to its former twin, and
 - Small multiples of the orbit divisor of nested_17-iv over Q(3^(1/3)) are not principal
   for N ≤ 3. The products grow quickly: 45 s for N = 3 and 65 s for its generator.
 
-**Still open.** nested_17-iv (TIMEOUT). Its orbit is not principal and the Q-basis
-divisor over the degree-6 splitting field has to be normalised at infinity: the weak
-Popov form over the number field (`FLINT`PolynomialWeakPopovForm`) takes 60 s per call,
-three calls. Two routes are left:
+**Still open.** nested_17-iv (TIMEOUT; resolved in "Principality from images" below).
+Its orbit is not principal and the Q-basis divisor over the degree-6 splitting field
+has to be normalised at infinity: the weak Popov form over the number field
+(`FLINT`PolynomialWeakPopovForm`) takes 60 s per call, three calls. Two routes are left:
 - a torsion order for the orbit divisor m δ_γ − κ (z − c)_0 modulo p. This needs
   (z − c)_0 as an extra reduced divisor, (u − 1/(c − b)) O in the frame;
 - a multi-modular Popov form.
@@ -430,3 +430,81 @@ at 41^4. Residue fields without a degree-1 prime above small p are what push the
 good prime up to 41-61. Reducing the divisors over GF(p^f) would keep the place counts
 over GF(p), since #J(GF(p^f)) follows from the same L-polynomial, but the package has
 no GF(p^f) field type yet.
+
+### Principality from images (unreleased: nested_17-iv)
+
+The profile of nested_17-iv corrected the previous round's picture. There were not
+three 60 s calls but a chain. The Q-basis divisor δ over the degree-6 splitting field
+Q(t), t⁶ = −243, is not principal, and `generalGoodPrimes` finds no frame mod p, so the
+small multiples N·δ were searched exactly (the no-frame branch of
+`generalBasisLogPart`).
+- **The Hermite forms grow:** those of δ, 2δ and 3δ have coefficients of 443, 885 and
+  1328 digits.
+- **The forms at infinity grow faster:** the weak Popov forms (`normalizeAtInfinity`,
+  pair by pair) took 7.3 s, 148 s and 988 s.
+- **The products:** the ideal powers took 47 s and 133 s. Their images over the factor
+  fields take 23 s, and the certificate's 36 membership tests another 21 s, for 141
+  primes.
+
+Only 3δ is principal. The row of its form that is regular at infinity has 19-digit
+coefficients, while the other rows reach 24690 digits. Three kernels follow from this,
+all in `src/poly/ffield/ff_wpopov.c`.
+
+- **The same form from images** (`"ModularWeakPopov"`). The images take the direct
+  reduction's step sequence, so at good primes they are images of its result. This
+  is not true of a weak Popov form in general, since the form is not unique.
+  - Certificate: distinct leading columns, with the images' keys; every row in the
+    input module, by back substitution through the triangular Hermite form; and
+    Σ keys − Σ shifts = deg det M. So R = U M with det U constant.
+  - Result: δ and 2δ take 0.17 s and 1.0 s, the same expression. 3δ needs more than
+    the 2000-prime budget (24690 digits) and falls back to the direct reduction.
+- **Absence modulo one prime, presence by one row** (`"ModularPrincipalTest"`,
+  `principalRowModular`).
+  - Absence: M and den are P-integral, the diagonal of M and den keep their degrees,
+    and mu is squarefree mod p. Then a regular v over K, made primitive at P, reduces
+    to a regular element of L(M mod P) (Gauss's lemma on c det M = v adj M). So
+    "every key mod P exceeds deg den" proves non-principality, in milliseconds.
+  - Presence: only the first regular row is reconstructed. It is certified by
+    membership and its key, which makes it a generator.
+  - Result: 3δ takes 0.45 s, the same row as the full form's (`wpf5` against the
+    0.45 s row: identical).
+- **The small multiples without ideal powers** (`"ModularSmallMultiples"`,
+  `generalSmallMultipleModular`).
+  - The search: at two primes, over one residue field each, the least N with a regular
+    row of HNF(Iᴺ) mod P. The powers are taken as products and Hermite forms modulo
+    det(M)ᵏ.
+  - The generator: reconstructed from images of the chain. The chain commutes with good
+    reduction (canonical Hermite forms, a fixed step sequence), and the element v/denᴺ
+    equals the exact route's even though Iᴺ is not reduced by its denominator's common
+    factors. HNF(g L) = g HNF(L) and WPF(g X) = g WPF(X).
+  - Not a certificate. The residual of the logarithmic part is checked exactly, and a
+    nonzero residual reruns without shortcuts (as for Galois images). "None at two
+    primes" is a decline. The branch never yields a certificate, since without a frame
+    mod p no order is derived.
+  - Result: N = 3 in 2.5 s instead of 47 + 133 s of products and 988 s of forms.
+
+- **Products with a two-generator factor** (`"TwoGeneratorProducts"`,
+  `idealTimesTwoGenerator`). I = Π δᵢ^cᵢ is accumulated by products of a large ideal
+  with a small one. Writing the small factor as (d, α) cuts the products from m² = 36
+  to 2m = 12. This applies to the exact products, to the rows of every image, and to
+  the generators the certificate must reduce.
+  - The pair is checked exactly: the Hermite form of dO + αO modulo d must equal the
+    factor's, with d = det (dO lies in the ideal) and α one of three row combinations.
+  - Otherwise `idealTimes` runs. The product is the same canonical ideal.
+  - Result: 9.0 s became 2.4 s on the largest product.
+
+**Result.** nested_17-iv-inst is elementary in about 24 s (>900 s before). The answer
+is identical to the run with `"ModularSmallMultiples" -> False` (211 s), and its
+derivative checks numerically. What remains of the 24 s: the products that build
+I = Π δᵢ^cᵢ (about 6 s), the orbit attempt (2.9 s), the trace certificate (4.3 s), and
+the residue ideals (3.5 s).
+
+**What did not pan out, or was not needed.**
+- The full modular form for 3δ: its other rows are 24690 digits, beyond the prime
+  budget. That is why the regular row is reconstructed alone.
+- The torsion order of the orbit divisor mod p (route 1 of the previous round): it was
+  not needed, since the Q-basis divisor's order is now found from images.
+- A sound "None" from (I mod P)ᴺ: the image of HNF(Iᴺ) mod P is only known to contain
+  (I mod P)ᴺ. A matching determinant degree does not make HNF(Iᴺ) P-integral with unit
+  pivots, which is what the Gauss-lemma argument needs. So the small-multiples search
+  stays a heuristic with an exact check of its result, and its None a decline.

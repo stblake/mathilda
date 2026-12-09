@@ -606,6 +606,85 @@ static void test_remaining_routes(void) {
     }
 }
 
+/* ---- principality from images (unreleased: nested_17-iv) ------------------ */
+/* Every route keeps its former twin as the reference:
+ *   - normalizeAtInfinity's weak Popov form from images (ModularWeakPopov):
+ *     the same rows and orders as the direct reduction;
+ *   - principalGenerator's test modulo a prime and its regular row from images
+ *     (ModularPrincipalTest): the same verdicts and generators as the full
+ *     form, on non-principal ideals and on the principal 8 delta of the
+ *     order-8 example (its Logs identical);
+ *   - the small multiples without ideal powers (ModularSmallMultiples), on
+ *     the order-8 example with the frame mod p switched off (no good primes:
+ *     the branch of nested_17-iv): the same N = 8 and Logs as the exact
+ *     powers; and a wrong shortcut generator is caught by the residual and
+ *     the construction reruns without shortcuts;
+ *   - products with a factor written by two generators (TwoGeneratorProducts):
+ *     the same canonical ideals. */
+static void test_modular_principal(void) {
+    TR_TRUE("Module[{tg, tb, tK, tbK, tI, tJ, tIK, tJK, tP, tPK, ids, nrm, pg},"
+            " tg = Expand[z^3 (Expand[y^3 + x y + x^3 + 1] /. {x -> 2 + 1/z, y -> tyy/z})] /. tyy -> y;"
+            " tb = generalCurve[tg, y, z, 1];"
+            " tK = fieldNF[t, t^3 - 2, 2^(1/3)];"
+            " tbK = generalCurve[tg, y, z, 1, tK];"
+            " tI = idealFromGenerators[fieldQ[], tb, {{(z + 3) (z^2 + 1), 0, 0}, {z^2 + 1, z, 1}}];"
+            " tJ = idealTimes[fieldQ[], tb, tI, idealInverse[fieldQ[], tb,"
+            "   idealFromGenerators[fieldQ[], tb, {{(z - 1)^2, 0, 0}, {2, 1 + z, z}}]]];"
+            " tIK = idealFromGenerators[tK, tbK, {{(z + t)^2 (z - 1), 0, 0}, {z - t, t z, 1}}];"
+            " tJK = idealPower[tK, tbK, tIK, 3];"
+            /* a proper ideal (diagonal {1, 1, z}) and its powers */
+            " tP = idealFromGenerators[fieldQ[], tb, {{z^2 (z + 1), 0, 0}, {z, 1, 1}}];"
+            " tPK = idealFromGenerators[tK, tbK, {{z^2 (z + t), 0, 0}, {z, 1, 1}}];"
+            " ids = {{fieldQ[], tb, tI}, {fieldQ[], tb, tJ}, {tK, tbK, tIK}, {tK, tbK, tJK},"
+            "        {fieldQ[], tb, idealPower[fieldQ[], tb, tP, 4]}, {tK, tbK, idealPower[tK, tbK, tPK, 3]},"
+            "        {tK, tbK, idealPower[tK, tbK, tPK, -2]},"
+            "        {fieldQ[], tb, <|\"M\" -> tI[\"M\"], \"den\" -> z^20|>}, {tK, tbK, <|\"M\" -> tJK[\"M\"], \"den\" -> z^30|>}};"
+            " nrm[F_, B_, I_, mod_] := Block[{}, tragerOption[\"ModularWeakPopov\"] = mod;"
+            "   With[{r = normalizeAtInfinity[F, B, I[\"M\"], I[\"den\"], z]}, tragerOption[\"ModularWeakPopov\"] = True; r]];"
+            " pg[F_, B_, I_, mod_] := Block[{}, tragerOption[\"ModularPrincipalTest\"] = mod;"
+            "   With[{r = principalGenerator[F, B, I]}, tragerOption[\"ModularPrincipalTest\"] = True; r]];"
+            " And @@ Table[nrm[c[[1]], c[[2]], c[[3]], True] === nrm[c[[1]], c[[2]], c[[3]], False] &&"
+            "              pg[c[[1]], c[[2]], c[[3]], True] === pg[c[[1]], c[[2]], c[[3]], False], {c, ids}] &&"
+            /* the large denominators make the last two \"principal\" in the
+               kernel's sense (a regular row exists): both routes return it */
+            " pg[fieldQ[], tb, ids[[8, 3]], True] =!= None && pg[tK, tbK, ids[[9, 3]], True] =!= None &&"
+            /* products with a factor written by two generators: the same ideals,
+               integral and fractional factors, over Q and Q(2^(1/3)) */
+            " And @@ Table[idealTimesTwoGenerator[c[[1]], c[[2]], c[[3]], c[[4]]] === idealTimes[c[[1]], c[[2]], c[[3]], c[[4]]],"
+            "   {c, {{fieldQ[], tb, idealPower[fieldQ[], tb, tP, 3], tP}, {fieldQ[], tb, tJ, idealInverse[fieldQ[], tb, tP]},"
+            "        {tK, tbK, idealPower[tK, tbK, tPK, 2], tPK}, {tK, tbK, tPK, idealPower[tK, tbK, tPK, -2]},"
+            "        {tK, tbK, tJK, idealUnit[tbK]}}}] &&"
+            " idealTwoGenerators[tK, tbK, tPK] =!= None && idealTwoGenerators[tK, tbK, idealPower[tK, tbK, tPK, 3]] =!= None &&"
+            " idealTwoGenerators[fieldQ[], tb, tP] =!= None]");
+    /* the order-8 torsion divisor: the principal 8 delta through the regular
+     * row from images, against the full form */
+    TR_TRUE("Module[{g = Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 71)], run},"
+            " run[mod_] := Block[{}, tragerOption[\"ModularPrincipalTest\"] = mod;"
+            "   With[{r = catchTrager[integrateGeneralCurve[x/(y - x), g, y, x, \"Trager\"]]},"
+            "     tragerOption[\"ModularPrincipalTest\"] = True; r]];"
+            " With[{a = run[True], b = run[False]}, AssociationQ[a] && a[\"Logs\"][[All, 1]] === {1/8} && a === b]]");
+    /* the small multiples without ideal powers: no frame mod p (the good
+     * primes switched off), so the multiples N delta are searched; global
+     * helper names for the stored rules (see test_torsion) */
+    TR_TRUE("tNoFrame = False; tGPOrig = DownValues[generalGoodPrimes];"
+            " DownValues[generalGoodPrimes] = Prepend[tGPOrig,"
+            "   HoldPattern[generalGoodPrimes[___]] /; TrueQ[tNoFrame] :> throwDecline[\"test: no frame mod p\"]];"
+            " tSMCalls = 0; tSMOrig = DownValues[generalSmallMultipleModular];"
+            " DownValues[generalSmallMultipleModular] = Prepend[tSMOrig,"
+            "   HoldPattern[generalSmallMultipleModular[a___]] /; !TrueQ[tSMIn] :>"
+            "     Block[{tSMIn = True}, tSMCalls++; With[{r = generalSmallMultipleModular[a]}, tSMLast = r;"
+            "       If[TrueQ[tSMBogus] && ListQ[r], {r[[1]], rc[{a}[[1]], #] & /@ (2 r[[2]] + afOne[{a}[[2]]])}, r]]]];"
+            " tRun[mod_] := Block[{}, tragerOption[\"ModularSmallMultiples\"] = mod;"
+            "   With[{r = catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 71)], y, x, \"Trager\"]]},"
+            "     tragerOption[\"ModularSmallMultiples\"] = True; r]];"
+            " tNoFrame = True;"
+            " tA = tRun[True]; tCallsA = tSMCalls; tLastA = tSMLast; tB = tRun[False];"
+            " tSMBogus = True; tC = tRun[True]; tSMBogus = False;"
+            " tNoFrame = False; DownValues[generalGoodPrimes] = tGPOrig; DownValues[generalSmallMultipleModular] = tSMOrig;"
+            " AssociationQ[tA] && tA[\"Logs\"][[All, 1]] === {1/8} && tA === tB && tCallsA >= 1 &&"
+            " MatchQ[tLastA, {8, _List}] && tC === tA");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -621,6 +700,7 @@ int main(void) {
     test_dispatch();
     test_constants();
     test_remaining_routes();
+    test_modular_principal();
     printf("trager_general_curve: %d assertions passed\n", tr_assertions);
     return 0;
 }

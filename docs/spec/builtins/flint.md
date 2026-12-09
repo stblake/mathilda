@@ -265,6 +265,84 @@ In[1]:= FLINT`PolynomialWeakPopovForm[{{x, 1}, {1, x}}, x, {0, 5}, "DegreeScale"
 Out[1]= {{x, 1}, {1 - x^2, 0}}
 ```
 
+**`"Modular" -> True`** (unreleased: nested_17-iv; default `False`). Over Q and Q(θ),
+a square upper-triangular `m` with nonzero diagonal (a Hermite form) and
+`"DegreeScale" -> 1` is reduced by the certified multi-modular kernel `ff_wpopov.c`.
+The images over F_p[t]/(f) take the same steps as the direct reduction, so CRT and
+rational reconstruction give the same form, and the number of primes follows the
+height of the result. On the Hermite forms of Trager's general-curve ideals over a
+degree-6 field the inputs have 400–900-digit coefficients and the forms below 100.
+There, 7.5 s became 0.17 s, and 148 s became 1.0 s.
+- **Certificate:** (a) the rows have pairwise distinct leading columns, with the keys
+  of the images, so R is row reduced and deg det R = Σ keyᵢ − Σ shiftⱼ; (b) every row
+  of R lies in the row module of `m`, by back substitution through the triangular
+  `m`; (c) deg det R = Σ deg m_jj. Then R = U m with U polynomial, and det U is a
+  nonzero constant, so R spans the same module.
+- **When it declines:** the input is out of scope, or the prime budget runs out (2000
+  primes, about 37000 digits). The direct reduction then runs.
+
+## FLINT`PolynomialPrincipalRow
+
+`` FLINT`PolynomialPrincipalRow[m, x, shifts, den, opts] `` (unreleased:
+nested_17-iv) decides whether the row module of the square upper-triangular `m` over
+K[x] (K = Q, or Q(θ) by `Extension -> {t, mu}`) has a nonzero element v with
+`deg v_j + shifts_j <= deg den`. For the Hermite form of an ideal I = rows(m)/den over
+an integral basis that is normal at infinity with these shifts (Trager's
+`principalGenerator`), this asks whether the degree-0 divisor of I is principal.
+- **`None`:** a weak Popov form of `m` modulo one prime P of K has every key above
+  `deg den`. This is a proof, not a heuristic. P = (p, f) with mu squarefree mod p,
+  every entry and `den` P-integral, and the diagonal of `m` and `den` keeping their
+  degrees. Take such a v, made primitive at P (O_P is a DVR). Then c = v m⁻¹
+  satisfies c det m = v adj m, and det m has a unit leading coefficient, so c is
+  P-integral by Gauss's lemma. Hence v mod P = (c mod P)(m mod P) is a nonzero
+  element of the reduced module with no larger degrees. By the predictable-degree
+  property the keys of a reduced basis decide whether one exists.
+- **`{i, v}`:** v is row i of `FLINT`PolynomialWeakPopovForm[m, x, shifts]`, the first
+  row with key ≤ `deg den`. It is reconstructed alone from the images. The
+  certificate is that v is nonzero, has that key and leading column, and lies in the
+  row module (back substitution). v/den is then an element of I with no pole at
+  infinity, so it generates the divisor.
+- **Unevaluated:** anything else (the caller computes the full form).
+
+Reconstructing only that row is what matters. On nested_17-iv the regular row of a 6 × 6
+form over a degree-6 field has 19-digit coefficients, while the other rows reach 24690
+digits. The full form took 988 s; the row takes 0.45 s.
+
+```mathematica
+In[1]:= FLINT`PolynomialPrincipalRow[{{x, 1}, {0, x}}, x, {0, 0}, x]
+Out[1]= {1, {x, 1}}
+
+In[2]:= FLINT`PolynomialPrincipalRow[{{x^2, 1}, {0, x^2}}, x, {0, 0}, x]
+Out[2]= None
+```
+
+## FLINT`PolynomialPowerPrincipalRow
+
+`` FLINT`PolynomialPowerPrincipalRow[m, x, {nmin, nmax}, shifts, den, table, opts] ``
+(unreleased: nested_17-iv) finds the least n in `nmin..nmax` (`nmin >= 2`) for which
+the ideal Iⁿ has an element regular at infinity. Here I = rows(m)/den, with `m` its
+Hermite form, in the algebra whose structure constants are `table` (as for
+`"Products"`). It returns `{n, v}`, where v is the first row of the weak Popov form of
+HNF(Iⁿ) with key ≤ n deg den, so the element is v/denⁿ.
+
+Neither HNF(Iⁿ) nor its form is computed over K:
+- the search runs over one residue field at each of two primes, which must agree;
+- v is reconstructed from images of the chain I → HNF(Iⁿ) (products and Hermite forms
+  modulo det(m)ᵏ over F_p[t]/(f)) → weak Popov form → row.
+
+That chain commutes with reduction at all but finitely many primes (canonical Hermite
+forms, a fixed step sequence). At good primes v is the row the exact route finds.
+- **Not certified:** v is only checked to be nonzero, regular, and in the row module
+  of `m`. The caller must verify what it builds from v. Trager's no-frame
+  small-multiples search checks the logarithmic part exactly, and reruns without the
+  shortcut when that check fails.
+- **`None`:** two primes show no such n. Trager reads this as a decline, never as a
+  certificate.
+- **Unevaluated:** out of scope.
+
+On nested_17-iv, n = 3 over a degree-6 field takes 2.5 s. The exact powers took
+47 s + 133 s, and their full forms another 988 s.
+
 ## FLINT`PolynomialQuotientRemainder
 
 `` FLINT`PolynomialQuotientRemainder[a, b, x, opts] `` gives `{q, r}` with

@@ -472,7 +472,9 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       Continue[]];
     Ij = idealUnit[BK];
     Do[If[qb["coeffs"][[i, j]] =!= 0,
-         Ij = idealTimes[K, BK, Ij, idealPower[K, BK, deltas[[i]], qb["coeffs"][[i, j]]]]],
+         (* the accumulated product times a small factor: two generators of
+            the factor (the same ideal, 12 products instead of 36) *)
+         Ij = idealTimesTwoGenerator[K, BK, Ij, idealPower[K, BK, deltas[[i]], qb["coeffs"][[i, j]]]]],
        {i, Length[deltas]}];
     Nj = 1; u = principalGenerator[K, BK, Ij];
     If[B["genus"] === 0 && u === None, throwInternal["generalGenus0DivisorNotPrincipal"]];
