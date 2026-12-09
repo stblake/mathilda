@@ -130,9 +130,28 @@ generalModPData[ctx_Association, p_Integer] := Module[
     {i, Length[alphas]}];
   (* each reduced divisor has the degree of its characteristic-0 counterpart *)
   If[(idealNormDegree[Fp, Bp, #] & /@ deltas) =!= ctx["degs"], Return[None, Module]];
-  h = generalClassNumber[gfMod[B["g"], p], Y, z, p, B["genus"]];
+  (* the class number: now when its place counts are cheap (as before), on
+     demand otherwise (generalModPClassNumber) -- an order found by the small
+     multiples, or a prime used only to confirm an order (generalOrderModPGiven),
+     never needs it.  The range test stays here, so the primes accepted are
+     the same *)
+  h = If[TrueQ[tragerOption["LazyClassNumber"]] && p^B["genus"] > tragerOption["EagerClassNumberMaxOrder"],
+    If[p^B["genus"] > 4*10^7, None, Missing["Lazy"]],
+    generalClassNumber[gfMod[B["g"], p], Y, z, p, B["genus"]]];
   If[h === None, Return[None, Module]];
-  <|"p" -> p, "F" -> Fp, "Bp" -> Bp, "deltas" -> deltas, "h" -> h|>];
+  <|"p" -> p, "F" -> Fp, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
+    "genus" -> B["genus"]|>];
+
+generalModPClassNumber::usage = "generalModPClassNumber[md] is the class number h of the reduced curve of md (generalModPData): md[\"h\"] when it was computed with the prime, otherwise generalClassNumber now (memoised on the curve and prime). A Decline when the place counts are not available.";
+generalModPClassNumber[md_Association] := Module[{h = md["h"]},
+  If[IntegerQ[h], Return[h, Module]];
+  h = generalClassNumberMemo[md["g"], md["Y"], md["z"], md["p"], md["genus"]];
+  If[!IntegerQ[h], throwDecline["general torsion: no class number modulo " <> ToString[md["p"]]]];
+  h];
+
+generalClassNumberMemo::usage = "generalClassNumberMemo[g, y, z, p, genus] is generalClassNumber, memoised (the curve g is reduced mod p, so the key identifies the curve).";
+generalClassNumberMemo[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := generalClassNumberMemo[g, y, z, p, genus] =
+  generalClassNumber[g, y, z, p, genus];
 
 generalClassModP::usage = "generalClassModP[md, c] is the reduced class over GF(p) (md from generalModPData) of the divisor Sum_i c_i delta_i. Small c: the ideal Prod delta_i^c_i, reduced once. Large c (trace functionals reach c_i ~ 10^4): the degree-0 lattice route, generalClassModPLattice.";
 generalClassModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], J},
@@ -177,10 +196,14 @@ generalClassModPLattice[md_Association, c_List] := Module[
     {k, Length[lam]}];
   If[acc === None, generalClassModPDirect[md, 0 c], acc]];
 
-generalOrderModP::usage = "generalOrderModP[md, c] is the order of the class of Sum_i c_i delta_i in Jac(C_p)(GF(p)): a divisor of the class number h, found by removing primes of h while the class stays annihilated. h c != 0 is an internal error (Lagrange).";
-generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], cl, h = md["h"], o = 1, Q, k},
+generalOrderModP::usage = "generalOrderModP[md, c] is the order of the class of Sum_i c_i delta_i in Jac(C_p)(GF(p)): a divisor of the class number h, found by removing primes of h while the class stays annihilated. h c != 0 is an internal error (Lagrange). When h was not computed with the prime (generalModPData), the multiples k cl, k <= tragerOption[\"SmallOrderSearch\"], are tried first: the least k with k cl = 0 is the order, and h is never needed.";
+generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], cl, h, o = 1, Q, k},
   cl = jacWithGenerators[Fp, Bp, generalClassModP[md, c]];
   If[jacZeroQ[cl], Return[1, Module]];
+  If[!IntegerQ[md["h"]],
+    With[{os = generalSmallOrderModP[md, cl, tragerOption["SmallOrderSearch"]]},
+      If[os =!= None, Return[os, Module]]]];
+  h = generalModPClassNumber[md];
   (* The order one prime at a time: for h = Prod pr^e, the pr-part of the
      order is the least pr^k with pr^k (h/pr^e) cl = 0, k <= e.  One multiple
      by h/pr^e and at most e multiplications by pr per prime, instead of a
@@ -195,6 +218,38 @@ generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"],
       o *= pr^k],
     {pe, FactorInteger[h]}];
   o];
+
+generalSmallOrderModP::usage = "generalSmallOrderModP[md, cl, bound] is the least k <= bound with k cl = 0 (cl a nonzero reduced class over md's prime, carrying its generators), by successive additions; None when there is none. Exact: k cl is formed for every k in turn.";
+generalSmallOrderModP[md_Association, cl_Association, bound_Integer] := Module[{Fp = md["F"], Bp = md["Bp"], Q = cl},
+  Do[
+    Q = jacAdd[Fp, Bp, Q, cl];
+    If[jacZeroQ[Q], Return[k, Module]],
+    {k, 2, bound}];
+  None];
+
+generalClassTimes::usage = "generalClassTimes[md, cl, N] is the class N cl over md's prime (N >= 0).";
+generalClassTimes[md_Association, cl_Association, N_Integer] :=
+  If[N === 0, <|"J" -> idealUnit[md["Bp"]], "d" -> 0, "H" -> {}|>, If[N === 1, cl, jacMultiple[md["F"], md["Bp"], cl, N]]];
+
+generalOrderModPGiven::usage = "generalOrderModPGiven[md, c, op, p] is {n0q, pq}, the prime-to-pq part and the p-part of the order o_q of the class cl of Sum_i c_i delta_i at md's prime q, as far as generalTorsionOrder reads them, given the order op of the same divisor at the prime p -- without the class number at q. With M the prime-to-pq part of op and W = weilBound[q, genus] >= o_q: S = q^a M cl, q^a > W, has the order o_q / gcd(o_q, q^a M); pq is the least p^b <= W with p^b S = 0, and n0q = M exactly when such a b exists and (M/l) q^a pq cl != 0 for every prime l of M. Otherwise n0q is reported as None (the prime-to-pq parts differ).";
+generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
+  {q = md["p"], W, cl, M, a, S, b = 0, T},
+  cl = jacWithGenerators[md["F"], md["Bp"], generalClassModP[md, c]];
+  W = weilBound[q, md["genus"]];
+  M = op/(pPart[op, p] pPart[op, q]);
+  a = 1; While[q^a <= W, a++];
+  S = generalClassTimes[md, cl, q^a M];
+  While[!jacZeroQ[S] && p^b <= W, S = generalClassTimes[md, S, p]; b++];
+  (* a prime other than p, q left in o_q beyond M: the parts differ *)
+  If[!jacZeroQ[S], Return[{None, None}, Module]];
+  (* o_q divides q^a M p^b; its l-part for a prime l of M is M's exactly
+     when (M/l) q^a p^b cl != 0 *)
+  Do[
+    T = generalClassTimes[md, cl, (M/l) q^a p^b];
+    If[jacZeroQ[T], Return[{None, None}, Module]],
+    {l, First /@ FactorInteger[M] /. {1} -> {}}];
+  (* p^b is the p-part of o_q: q^a M is prime to p *)
+  {M, p^b}];
 
 generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order; a decline when fewer exist below the search bound.";
 generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
@@ -212,6 +267,16 @@ generalTorsionScreen[ctx_Association, mds_List, c_List, N_Integer] := Module[{md
   md3 = catchTrager[generalGoodPrimes[ctx, 1, Max[#["p"] & /@ mds]]];
   If[tragerFailQ[md3], If[tragerRetryableQ[md3], Return[Null, Module], Throw[md3, "TragerFail"]]];
   md3 = First[md3]; p3 = md3["p"];
+  (* without the class number at p3: o3 | N iff N cl = 0, and then the
+     prime-to-p3 parts agree iff (N/l) cl != 0 for every prime l != p3 of N *)
+  If[!IntegerQ[md3["h"]],
+    Module[{cl = jacWithGenerators[md3["F"], md3["Bp"], generalClassModP[md3, c]], ok},
+      ok = jacZeroQ[generalClassTimes[md3, cl, N]] &&
+        AllTrue[DeleteCases[First /@ FactorInteger[N], p3], !jacZeroQ[generalClassTimes[md3, cl, N/#]] &];
+      If[!ok,
+        throwNonElementary["residue divisor of infinite order: its only possible order " <> ToString[N] <>
+          " is refuted modulo " <> ToString[p3], <|"N" -> N, "Prime" -> p3|>]];
+      Return[Null, Module]]];
   o3 = generalOrderModP[md3, c];
   If[Mod[N, o3] =!= 0 || o3/pPart[o3, p3] =!= N/pPart[N, p3],
     throwNonElementary["residue divisor of infinite order: its only possible order " <> ToString[N] <>
@@ -221,6 +286,15 @@ generalTorsionOrder::usage = "generalTorsionOrder[ctx, mds, c] is the only possi
 generalTorsionOrder[ctx_Association, mds_List, c_List] := Module[{p, q, op, oq, n0p, n0q},
   {p, q} = #["p"] & /@ mds;
   op = generalOrderModP[mds[[1]], c];
+  (* the second prime without its class number: only n0q and the p-part of
+     o_q are read (generalOrderModPGiven); the same N or the same certificate *)
+  If[!IntegerQ[mds[[2]]["h"]],
+    Module[{gv = generalOrderModPGiven[mds[[2]], c, op, p]},
+      n0p = op/(pPart[op, p] pPart[op, q]);
+      If[gv[[1]] =!= n0p,
+        throwNonElementary["residue divisor of infinite order: its orders modulo " <> ToString[p] <> " and " <>
+          ToString[q] <> " disagree", <|"Orders" -> {op, "prime-to-" <> ToString[p q] <> " part differs"}, "Primes" -> {p, q}|>]];
+      Return[n0p gv[[2]] pPart[op, q], Module]]];
   oq = generalOrderModP[mds[[2]], c];
   n0p = op/(pPart[op, p] pPart[op, q]);
   n0q = oq/(pPart[oq, p] pPart[oq, q]);

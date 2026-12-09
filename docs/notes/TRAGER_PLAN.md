@@ -341,3 +341,92 @@ as a reference (`tragerOption["ModularIdeals"] -> False`, `PlaceCounts` with
   after 61^4 (96 s) and 31^4 (7 s). nested_19-vi spends its time in ideal
   products over residue fields of large degree; this is target (3), conditions over
   the relative field.
+
+### The remaining stress timeouts (unreleased: Trager remaining timeouts)
+
+The eight TIMEOUTs of v0.7043 were profiled again. The previous diagnosis was right
+about where three of them stopped, but in each case the cure was a smaller object, not
+a faster kernel. Every route below has a switch back to its former twin, and
+`test_remaining_routes` (tests/test_trager_general_curve.c) compares the two.
+
+- **The integrand's own field** (`curveFromIntegrandField`, Surface.m,
+  `tragerOption["IntegrandField"]`). By Liouville's theorem an elementary integral of
+  f lies in K̄(x)(f) plus logarithms of its elements, so the curve of f's minimal
+  polynomial is enough, and a certificate on it is a certificate for f. The radical
+  atoms of chebychev_2-i span degree 36. The integrand, (2s − 1)^(2/3)/s^(2/3) with
+  s = √(x − 1)/√(x² + 1), has degree 6. inverse_function_2-iii drops from degree 54 to
+  degree 9, with x-degree 1. The minimal polynomial is a factor of the resultant
+  eliminant Res_t1(... Res_tk(den θ · y − num θ, rel_k) ..., rel_1). Here θ is the
+  atom part of f = R(x) θ, with the exponents of the flat atoms reduced below their
+  index. The factor is picked as the unique one vanishing at the numerical θ (principal
+  branches), and that test is relative to the size of the terms. No Gröbner basis is
+  needed and nothing is solved for the atoms: the integrand on the curve is R(x) y, and
+  y ↦ θ maps the answer back. The route is taken only when deg θ is below the degree
+  of Σ t_i (which also comes from resultants), so integrands that generate the whole
+  tower keep their former curve. Results: chebychev_2-i takes 32 s, chebychev_2-ii
+  26 s and inverse_function_2-iii 2.3 s, all elementary.
+- **The class number only on demand** (TorsionGeneral.m,
+  `tragerOption["LazyClassNumber"]`, `"EagerClassNumberMaxOrder"` = 10^6). A good prime
+  with p^g above 10^6 no longer counts its places when it is accepted. The range test
+  stays in place, so the same primes are accepted. Three consumers no longer need h:
+  - the order at the first prime is first sought among the multiples k·cl,
+    k ≤ `"SmallOrderSearch"` (12), and that answer is exact;
+  - the second prime of the two-prime rule reads only the prime-to-pq part and the
+    p-part of o_q. With M the prime-to-pq part of o_p and W = weilBound(q, g) ≥ o_q,
+    the class S = q^a M cl with q^a > W has order o_q/gcd(o_q, q^a M). The p-part of
+    o_q is the least p^b with p^b S = 0. Then n0q = M exactly when such a b exists
+    and (M/ℓ) q^a p^b cl ≠ 0 for every prime ℓ | M. This gives the same N or the same
+    certificate (`generalOrderModPGiven`);
+  - the screening prime only needs N·cl = 0 and (N/ℓ)·cl ≠ 0 for every prime ℓ ≠ p3
+    of N.
+
+  nested-cube-05 never counts 79^4: it is NONELEM in 30 s. nested-cube-04 counts 41^4
+  only, not 53^4: 51 s instead of 143 s.
+- **Orbits first in positive genus** (GeneralPipeline.m,
+  `tragerOption["GeneralOrbitsFirst"]`). The policy applies when the residues span a
+  field larger than one residue's (crude > max deg). The orbit construction over
+  Q(γ) is then tried before the trace certificate and the Q-basis, and it is kept only
+  when every orbit divisor is principal outright. A success is complete, as before. A
+  non-principal orbit falls through to the former order. nested_19-vi has one
+  principal orbit over Q(2^(1/3)), where the Q-basis needed an order-6 multiple over a
+  degree-6 field (110 s per basis divisor): 304 s became 21 s. nested_17-ii went from
+  >400 s to 11 s.
+- **Q-basis construction** (`generalBasisLogPart`), for what still reaches it:
+  - the residue field generator is scaled: `scaledResidueField` gives t^6 + 243 for
+    ToNumberField's t^6 + 2^30 3^5 7^30;
+  - a basis divisor that is σ(D_j0) for an automorphism σ of the splitting field takes
+    σ(u_j0) (`generalBasisAutomorphisms`, `generalBasisImage`). This holds because
+    σ(δ_α) = δ_σ(α), the residue divisors being built from α by field operations;
+  - the residual is checked as P (r − Σ c_j u_j'/u_j) with P = Π u_j (`logPartResidual`),
+    with no element inverse: 15 s became 1.4 s on a degree-6 field. If the residual is
+    nonzero after a Galois image was used, the construction reruns without images, so
+    a certificate never rests on the shortcut.
+- **The trace certificate's exact pre-check is off**
+  (`tragerOption["TracePrincipalPrecheck"]`). A principal functional divisor has order
+  1 modulo both primes, and so does any divisor whose only possible order is 1. The
+  route returns no verdict for either, so the exact test changes no verdict. It cost
+  110 s of nested_17-iv (ideal powers over a degree-6 Q(γ)).
+
+**What did not pan out.**
+- Native nmod_poly / fq_nmod_poly eliminations for the images of the multi-modular
+  Hermite form (`ff_hnf_image`) gave no gain (3.17 s against 3.15 s). The images are
+  not bound by the gr layer: a 42-row elimination of degree-24 entries is O(rows ·
+  cols²) poly operations per factor field, about 90 ms per prime over a degree-6 field.
+  The certificate is a further third of the time. Fewer rows would help (a two-generator
+  form of one factor), but only in proportion.
+- Small multiples of the orbit divisor of nested_17-iv over Q(3^(1/3)) are not principal
+  for N ≤ 3. The products grow quickly: 45 s for N = 3 and 65 s for its generator.
+
+**Still open.** nested_17-iv (TIMEOUT). Its orbit is not principal and the Q-basis
+divisor over the degree-6 splitting field has to be normalised at infinity: the weak
+Popov form over the number field (`FLINT`PolynomialWeakPopovForm`) takes 60 s per call,
+three calls. Two routes are left:
+- a torsion order for the orbit divisor m δ_γ − κ (z − c)_0 modulo p. This needs
+  (z − c)_0 as an extra reduced divisor, (u − 1/(c − b)) O in the frame;
+- a multi-modular Popov form.
+
+nested-cube-04 is near the limit (51 s under load), and 13-40 s of it is `PlaceCounts`
+at 41^4. Residue fields without a degree-1 prime above small p are what push the first
+good prime up to 41-61. Reducing the divisors over GF(p^f) would keep the place counts
+over GF(p), since #J(GF(p^f)) follows from the same L-polynomial, but the package has
+no GF(p^f) field type yet.

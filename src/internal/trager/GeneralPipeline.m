@@ -208,8 +208,8 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
     (With[{v = # LCM @@ (Denominator /@ #)}, v/(GCD @@ v) Sign[First[Select[v, # =!= 0 &]]]] &) /@
       Select[lams, !AllTrue[#, # === 0 &] &]];
   If[lams === {}, Return[Null, Module]];
-  (* short functionals first: an exact principality pre-check is affordable
-     only for small entries (generalTraceDivisorPrincipalQ) *)
+  (* short functionals first (small reductions; with the optional exact
+     pre-check, generalTraceDivisorPrincipalQ, the affordable ones) *)
   lams = SortBy[lams, Norm];
   deltas = Table[
     With[{Df = residueFactorSupport[K, B, nrm, Dn, f, Z]},
@@ -221,9 +221,14 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
   Do[
     Module[{Nb},
       If[b . degs =!= 0, throwInternal["generalTraceDivisorDegree", <|"b" -> b, "degs" -> degs|>]];
-      (* a principal divisor proves nothing: checked exactly first only while
-         the ideal power is cheap (small b); a large one goes to the primes *)
-      If[!(Max[Abs[b]] <= 6 && generalTraceDivisorPrincipalQ[K, B, deltas, b]),
+      (* a principal divisor proves nothing, and neither does any divisor whose
+         only possible order is 1: the verdict is the same with or without an
+         exact principality test first.  That test (ideal powers over Q(gamma))
+         cost 110 s of a degree-6 case, where the reductions find the order 1
+         of a principal divisor at once; tragerOption["TracePrincipalPrecheck"]
+         restores it (small b only) *)
+      If[!(TrueQ[tragerOption["TracePrincipalPrecheck"]] && Max[Abs[b]] <= 6 &&
+           generalTraceDivisorPrincipalQ[K, B, deltas, b]),
       If[mds === None,
         mds = catchTrager[generalGoodPrimes[ctx, 2]];
         If[tragerFailQ[mds], If[tragerRetryableQ[mds], Return[Null, Module], Throw[mds, "TragerFail"]]]];
@@ -319,7 +324,7 @@ residueSupport[K_Association, B_Association, nrm_, Dn_, alpha_, Z_Symbol] :=
 
 generalLogPart::usage = "generalLogPart[B, r, Y] is the logarithmic part of the Hermite remainder r on the general record B, as expressions in B[\"x\"] and Y: {{coef, arg}, ...} (coef Log[arg]) and {{coef, RootSum[q, Function[# Log[arg]]], \"RootSum\"}, ...}, the sum checked exactly against r. Chooses between the orbit construction (generalOrbitLogPart, over Q(gamma) one factor of R at a time) and the Q-basis one (generalBasisLogPart, over the splitting field) as the radical path does. Throws a NonElementary certificate when the remainder is a nonzero holomorphic differential, the residual of a complete construction is nonzero, or (positive genus) a residue divisor has infinite order.";
 generalLogPart[B_Association, r_List, Y_Symbol] := Module[
-  {F0 = baseField[], x = B["x"], Dn, G, Z = Unique["Z"], R, nrm, degs, crude, basisFirst, attempt, orb},
+  {F0 = baseField[], x = B["x"], Dn, G, Z = Unique["Z"], R, nrm, degs, crude, basisFirst, attempt, orb, orbitFirst},
   Dn = commonDenominator[r, x];
   G = kc[F0, Together[# Dn]] & /@ r;
   nrm = If[KeyExistsQ[B, "NF"],
@@ -338,6 +343,19 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
      orbits first (a degree-3 residue over Q(Sqrt[3]) on a genus-1 curve: 66 s
      by its orbit, over 200 s by the Q-basis over the splitting field) *)
   If[generalConstantsQ[], basisFirst = Max[degs] === 1];
+  (* positive genus, the field of all residues larger than that of one: the
+     orbits are tried first when every orbit divisor is principal outright
+     (no torsion search), over Q(gamma) instead of the splitting field.  A
+     success is complete (and a nonzero residual then a certificate, as
+     always); otherwise the certificate and the Q-basis construction below run
+     as before.  nested_19-vi: one principal orbit over Q(2^(1/3)), where the
+     Q-basis needed an order-6 multiple over a degree-6 field (110 s per basis
+     divisor).  tragerOption["GeneralOrbitsFirst"] -> False restores the order *)
+  orbitFirst = TrueQ[tragerOption["GeneralOrbitsFirst"]] && B["genus"] =!= 0 && basisFirst &&
+    crude > Max[degs];
+  If[orbitFirst,
+    orb = generalOrbitLogPart[B, r, Dn, G, nrm, R, Z];
+    If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]]];
   (* a certificate first when the field of all residues may be larger than
      that of one: trace functionals over Q(gamma) (throws, or no verdict) *)
   If[B["genus"] =!= 0 && crude > Max[degs], generalTraceCertificate[B, r, Dn, G, nrm, R, Z]];
@@ -345,7 +363,7 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
     attempt = catchTrager[generalBasisLogPart[B, r, Dn, G, nrm, R, Z]];
     If[!tragerFailQ[attempt], Return[tragerLogExpressions[attempt[[1]], B, attempt[[2]], Y], Module]];
     If[!tragerRetryableQ[attempt] || Max[degs] === 1, Throw[attempt, "TragerFail"]]];
-  orb = generalOrbitLogPart[B, r, Dn, G, nrm, R, Z];
+  orb = If[orbitFirst, $Failed, generalOrbitLogPart[B, r, Dn, G, nrm, R, Z]];
   If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]];
   If[B["genus"] === 0, throwInternal["generalGenus0DivisorNotPrincipal"]];
   If[basisFirst, Throw[attempt, "TragerFail"]];
@@ -421,11 +439,11 @@ generalOrbitExpressions[B_Association, orb_List, Z_Symbol, Y_Symbol] := Map[
         {1/m, RootSum[Function[qf], Function[body]], "RootSum"}]]]],
   orb];
 
-generalBasisLogPart::usage = "generalBasisLogPart[B, r, Dn, G, nrm, R, Z] is the Q-basis construction over the field of all residues: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the splitting field of R). Throws a NonElementary certificate when the residual of the complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate.";
+generalBasisLogPart::usage = "generalBasisLogPart[B, r, Dn, G, nrm, R, Z] is the Q-basis construction over the field of all residues: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the splitting field of R). Throws a NonElementary certificate when the residual of the complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate. A basis divisor that is the image of an earlier one under an automorphism of F takes the image of that one's generator (generalBasisAutomorphisms, generalBasisImage); a nonzero residual is then re-decided by the direct construction.";
 generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], t = Unique["t"], rf, K, qb,
-   deltas, logs = {}, Ij, Nj, u, disc, mds, ctx, BK},
-  rf = residueField[R, Z, t];
+   deltas, logs = {}, Ij, Nj, u, disc, mds, ctx, BK, autos, done = {}, img, shortcut = False},
+  rf = scaledResidueField[residueField[R, Z, t]];
   K = rf["F"];
   BK = generalRecordIn[K, B];
   qb = qBasis[K, rf["roots"]];
@@ -442,7 +460,16 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
   mds = None;
   ctx = <|"B" -> B, "r" -> r, "Dn" -> Dn, "K" -> K, "roots" -> rf["roots"], "R" -> R, "Z" -> Z,
           "degs" -> (idealNormDegree[K, BK, #] & /@ deltas)|>;
+  autos = If[Length[qb["basis"]] > 1 && !TrueQ[generalNoGaloisImages],
+    generalBasisAutomorphisms[K, rf["roots"]], {}];
   Do[
+    (* the image sigma(D_j0) of an earlier basis divisor D_j0: sigma(u_j0)
+       generates sigma(I_j0^N) = I_j^N, with the same order N *)
+    img = generalBasisImage[K, autos, done, qb["coeffs"][[All, j]]];
+    If[img =!= None,
+      shortcut = True;
+      AppendTo[logs, {kc[K, qb["basis"][[j]]/img[[1]]], img[[2]]}];
+      Continue[]];
     Ij = idealUnit[BK];
     Do[If[qb["coeffs"][[i, j]] =!= 0,
          Ij = idealTimes[K, BK, Ij, idealPower[K, BK, deltas[[i]], qb["coeffs"][[i, j]]]]],
@@ -477,11 +504,41 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
         If[u === None,
           throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
             <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]]]];
+    AppendTo[done, {qb["coeffs"][[All, j]], Nj, u}];
     AppendTo[logs, {kc[K, qb["basis"][[j]]/Nj], u}],
     {j, Length[qb["basis"]]}];
-  If[!afZeroQ[K, logSumResidual[K, BK, r, logs]],
+  (* the residual as P (r - Sum c_j u_j'/u_j), P = Prod u_j: no element
+     inverse over the residue field (15 s of 70 on a degree-6 field), and zero
+     exactly when the residual is *)
+  If[!afZeroQ[K, logPartResidual[K, BK, r, logs]],
+    (* a certificate comes from the direct construction only *)
+    If[shortcut,
+      Return[Block[{generalNoGaloisImages = True}, generalBasisLogPart[B, r, Dn, G, nrm, R, Z]], Module]];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
+
+generalBasisAutomorphisms::usage = "generalBasisAutomorphisms[K, roots] is {{s, perm}, ...}: for each automorphism sigma != id of the residue field K = Q(t) (sigma(t) = s, a root of K[\"mu\"] in K, from factorOverField) under which the residues are permuted, the permutation with sigma(roots[[i]]) = roots[[perm[[i]]]]. {} over a field other than a simple number field.";
+generalBasisAutomorphisms[K_Association, roots_List] := Module[{t, z = Unique["z"], lins, out = {}},
+  If[K["Type"] =!= "NF" || KeyExistsQ[K, "I"] || KeyExistsQ[K, "consts"] || KeyExistsQ[K, "rel"], Return[{}, Module]];
+  t = K["t"];
+  lins = Select[factorOverField[K, K["mu"] /. t -> z, z], Exponent[#, z] === 1 &];
+  Do[
+    With[{s = kc[K, -Coefficient[l, z, 0]/Coefficient[l, z, 1]]},
+      If[s =!= t,
+        With[{perm = Table[FirstPosition[roots, kc[K, rt /. t -> s], None, {1}], {rt, roots}]},
+          If[FreeQ[perm, None], AppendTo[out, {s, First /@ perm}]]]]],
+    {l, lins}];
+  out];
+
+generalBasisImage::usage = "generalBasisImage[K, autos, done, c] is {N, sigma(u)} when the basis divisor Sum_i c_i delta_i equals sigma(Sum_i c0_i delta_i) for an automorphism {s, perm} in autos and an entry {c0, N, u} of done (N the order of Sum_i c0_i delta_i and N Sum_i c0_i delta_i = div u): sigma(delta_alpha) = delta_sigma(alpha), the residue divisors being built from alpha by field operations, so the condition is c[[perm]] = c0, and sigma(u) (t -> s in u's coordinates) generates the image. None otherwise.";
+generalBasisImage[K_Association, autos_List, done_List, c_List] := Module[{t = K["t"]},
+  Do[
+    Do[
+      If[c[[a[[2]]]] === d[[1]],
+        Return[{d[[2]], Map[rc[K, # /. t -> a[[1]]] &, d[[3]]]}, Module]],
+      {a, autos}],
+    {d, done}];
+  None];
 
 integrateGeneralCurve::usage = "integrateGeneralCurve[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy(x, y) = 0 (Fxy over Q, irreducible, of degree n >= 2 in y; f a rational function of x and y) by Trager's algorithm on the general curve. method is \"Trager\". It returns <|\"Algebraic\" -> v, \"Logs\" -> {{coef, arg}, ...}|>, the integral v + Sum coef Log[arg] as expressions in x and y, or throws NonElementary / Decline / Unimplemented / Internal failures.";
 integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[

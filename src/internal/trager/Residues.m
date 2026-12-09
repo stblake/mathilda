@@ -358,6 +358,26 @@ relTrace[F_Association, e_] := Module[{rel = F["rel"], a, den, m0},
   {a, den} = relCoeffs[F, e]; m0 = rel["m0"];
   tragerTogether[Sum[a[[i + 1 + m0 j]] rel["theta0pows"][[i + 1]] rel["s"][[j + 1]], {j, 0, rel["d"] - 1}, {i, 0, m0 - 1}]/den]];
 
+scaledResidueField::usage = "scaledResidueField[rf] is the residue field rf = <|\"F\" -> Q(theta), \"roots\" -> ...|> (residueField) with the generator theta replaced by theta/d, d the largest integer with d^i | a_(n-i) for every coefficient of the integral monic minimal polynomial mu = t^n + a_(n-1) t^(n-1) + ... + a_0: the minimal polynomial of theta/d is mu(d t)/d^n, and every root (a polynomial in t of degree < n) is rewritten by t -> d t. The same field and the same roots; only the coordinates shrink -- ToNumberField's generator of a pure sextic was t^6 + 2^30 3^5 7^30, where t^6 + 243 serves, and every ideal product over the field carried the 7^30.  rf unchanged when mu is not integral, nothing divides out, the field carries I or constants, or the content of mu is too large to factor quickly.";
+scaledResidueField[rf_Association] := Module[{F = rf["F"], t, mu, n, cs, g, d = 1, kp, mu2, th, cands},
+  If[F["Type"] =!= "NF" || KeyExistsQ[F, "I"] || KeyExistsQ[F, "consts"] || KeyExistsQ[F, "rel"], Return[rf, Module]];
+  t = F["t"]; mu = F["mu"]; n = Exponent[mu, t];
+  cs = CoefficientList[mu, t];
+  If[n < 2 || Last[cs] =!= 1 || !VectorQ[cs, IntegerQ], Return[rf, Module]];
+  g = GCD @@ Select[Most[cs], # =!= 0 &];
+  If[Abs[g] <= 1 || IntegerLength[g] > 60, Return[rf, Module]];
+  Do[
+    kp = Min[Table[If[cs[[i + 1]] === 0, Infinity, Floor[IntegerExponent[cs[[i + 1]], pe[[1]]]/(n - i)]], {i, 0, n - 1}]];
+    d *= pe[[1]]^kp,
+    {pe, FactorInteger[Abs[g]]}];
+  If[d === 1, Return[rf, Module]];
+  mu2 = Expand[(mu /. t -> d t)/d^n];
+  (* the embedding: the root of mu2 at theta/d *)
+  th = N[F["theta"], 60]/d;
+  cands = rootObjects[mu2, t];
+  th = First[SortBy[cands, Abs[N[#, 60] - th] &]];
+  <|"F" -> fieldNF[t, mu2, th], "roots" -> (Expand[# /. t -> d t] & /@ rf["roots"])|>];
+
 rootObjects::usage = "rootObjects[q, Z] is the list of the Root objects Root[q(#)&, k], k = 1..deg q, of the polynomial q in Z.";
 gaussianRootObjects::usage = "gaussianRootObjects[q, Z] is the list of the roots of q, a polynomial with Gaussian-rational coefficients irreducible over Q(i), as Root objects of RATIONAL polynomials (ToNumberField takes those): the roots of the norm q qbar (qbar the complex conjugate coefficients), factored over Q, that are roots of q, picked numerically at 60 digits (q qbar is squarefree when q is irreducible over Q(i) and not a rational multiple of a real polynomial, so the roots are separated).";
 gaussianRootObjects[q_, Z_Symbol] := Module[{qb = q /. Complex[a_, b_] :> Complex[a, -b], nq, cands, cs, ss, bases, gen},

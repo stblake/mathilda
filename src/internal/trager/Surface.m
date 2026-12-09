@@ -65,11 +65,83 @@ curveFromRadicals[f_, x_Symbol, y_Symbol] := Module[
     {i, k}];
   (* the actual radicals at the sample point, principal branches *)
   vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. x -> x0, {i, k}], 40];
+  (* the integrand's own field first, when it is a proper subfield (below) *)
+  If[K0 === None && tragerAlgConstants === {} && TrueQ[tragerOption["IntegrandField"]],
+    res = curveFromIntegrandField[f, x, y, atoms, ts, rules, rels, x0, vals]];
   cs = Join[{ConstantArray[1, k]}, Table[Table[1 + Mod[j i, 5], {i, k}], {j, 1, 6}]];
   Do[
     If[res === None, res = curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals, K0]],
     {c, cs}];
   res];
+
+(* -------------------------------------------------------------------------- *)
+(* The integrand's own field.  By Liouville's theorem an elementary integral *)
+(* of f lies in Kbar(x)(f) plus logarithms of elements of it, so the curve   *)
+(* of f's minimal polynomial over Q(x) suffices (and a certificate on it is  *)
+(* one for f).  When the atoms generate a larger field than f -- e.g.        *)
+(* (2s - 1)^(2/3)/s^(2/3), s = Sqrt[x - 1]/Sqrt[x^2 + 1], has degree 6 while *)
+(* its four atoms span degree 36 -- that curve is much smaller, and it needs *)
+(* no Groebner basis: f = R(x) theta with theta the atom part of f, the      *)
+(* minimal polynomial of theta is a factor of the resultant eliminant        *)
+(*     Res_t1(... Res_tk(den(theta) y - num(theta), rel_k) ..., rel_1),      *)
+(* (the characteristic polynomial of theta in the tower algebra, times       *)
+(* factors from den(theta) = 0), picked as the unique factor vanishing at    *)
+(* the numerical value of theta (principal branches, as curveFromAtoms), and *)
+(* the integrand on the curve is R(x) y; nothing has to be solved for the    *)
+(* atoms.  The route is taken only when deg theta is smaller than the degree *)
+(* of the primitive element Sum t_i (the curve curveFromAtoms tries first),  *)
+(* so integrands that generate the whole tower keep their former curve.      *)
+(* -------------------------------------------------------------------------- *)
+
+resultantEliminant::usage = "resultantEliminant[num, den, rels, ts, y] is Res_t1(... Res_tk(den y - num, rel_k) ..., rel_1) for the tower relations rels (rel_i in t_1, ..., t_i), a polynomial in y and x; 0 when an elimination degenerates.";
+resultantEliminant[num_, den_, rels_List, ts_List, y_Symbol] := Module[{r = Expand[den y - num]},
+  Do[If[r =!= 0, r = Resultant[r, rels[[i]], ts[[i]]]], {i, Length[ts], 1, -1}];
+  Expand[r]];
+
+eliminantFactorAt::usage = "eliminantFactorAt[r, x, y, x0, v] is the unique irreducible factor of r (positive degree in y) vanishing at {x0, v} (v to 100 digits) to 40 digits relative to the size of its terms there, or None.";
+eliminantFactorAt[r_, x_Symbol, y_Symbol, x0_, v_] := Module[{cands, small},
+  If[r === 0 || FreeQ[r, y], Return[None, Module]];
+  (* relative to the terms' size: a factor of degree 54 with 80-digit
+     coefficients is not small in absolute terms at a 40-digit root *)
+  small[p_] := With[{ts = N[If[Head[p] === Plus, List @@ p, {p}] /. {x -> x0, y -> v}, 100]},
+    Abs[Total[ts]] < 10^-40 (1 + Total[Abs[ts]])];
+  cands = Select[First /@ tragerFactorList[r], !FreeQ[#, y] &];
+  cands = Select[Expand /@ cands, small];
+  If[Length[cands] =!= 1, None, Expand[First[cands]]]];
+
+curveFromIntegrandField::usage = "curveFromIntegrandField[f, x, y, atoms, ts, rules, rels, x0, vals] is the curve of the minimal polynomial of the atom part theta of f = R(x) theta (see the comment above), as curveFromAtoms' Association with \"f\" -> R(x) y; None when theta generates no smaller field than Sum t_i, or a factor is not identified.";
+curveFromIntegrandField[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, x0_, vals_] := Module[
+  {k = Length[ts], fy, fac, alg, rat, th, thn, thd, F, Fc, thExpr, vth, vals100},
+  fy = Together[f /. rules];
+  If[!FreeQ[fy, Power[b_, _Rational] /; !FreeQ[b, x]], Return[None, Module]];
+  fac = If[Head[fy] === Times, List @@ fy, {fy}];
+  alg = Select[fac, !FreeQ[#, Alternatives @@ ts] &];
+  rat = Times @@ Select[fac, FreeQ[#, Alternatives @@ ts] &];
+  (* exponents of atoms with a radicand in Q(x) reduced to 0 <= e < q *)
+  alg = Function[a, Module[{i, b, e},
+      If[MatchQ[a, Power[_Symbol, _Integer] | _Symbol] && MemberQ[ts, If[Head[a] === Power, a[[1]], a]],
+        i = First[FirstPosition[ts, If[Head[a] === Power, a[[1]], a]]];
+        e = If[Head[a] === Power, a[[2]], 1];
+        If[FreeQ[atoms[[i, 1]], Power[_, _Rational]],
+          b = atoms[[i, 1]];
+          rat = rat b^Floor[e/atoms[[i, 2]]];
+          ts[[i]]^Mod[e, atoms[[i, 2]]],
+          a],
+        a]]] /@ alg;
+  th = Together[Times @@ alg];
+  If[FreeQ[th, Alternatives @@ ts], Return[None, Module]];
+  thn = Numerator[th]; thd = Denominator[th];
+  vals100 = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. x -> x0, {i, k}], 100];
+  vth = N[th /. Thread[ts -> vals100] /. x -> x0, 100];
+  F = eliminantFactorAt[resultantEliminant[thn, thd, rels, ts, y], x, y, x0, vth];
+  If[F === None || Exponent[F, y] >= Times @@ atoms[[All, 2]], Return[None, Module]];
+  (* the degree of Sum t_i, the first primitive element curveFromAtoms tries *)
+  Fc = eliminantFactorAt[resultantEliminant[Total[ts], 1, rels, ts, y], x, y, x0, Total[vals100]];
+  If[Fc === None || Exponent[F, y] >= Exponent[Fc, y], Return[None, Module]];
+  thExpr = th /. Thread[ts -> Table[atoms[[i, 1]]^(1/atoms[[i, 2]]), {i, k}]];
+  With[{fc = Together[rat y]},
+    <|"F" -> F, "f" -> fc, "theta" -> thExpr,
+      "toCurve" -> Function[e, If[e === f, fc, throwDecline["general curve: an expression outside the integrand's field"]]]|>]];
 
 curveFromAtoms::usage = "curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals] tries the primitive element theta = c . ts (see curveFromRadicals); None when it fails.";
 curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, vals_] :=

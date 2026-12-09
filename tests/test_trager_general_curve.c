@@ -516,6 +516,96 @@ static void test_constants(void) {
             " {\"failed\", __}]");
 }
 
+/* ---- the remaining stress timeouts (unreleased) ---------------------------- */
+/* Each new route against the one it short-cuts (tragerOption switches):
+ *   - the curve of the integrand's own minimal polynomial (resultants), where
+ *     the integrand generates a proper subfield of its atoms' tower;
+ *   - the class number at a prime only on demand: the small multiples, the
+ *     second prime of the two-prime rule and the screening prime without it;
+ *   - the residue field generator scaled (t^6 + 2^30 3^5 7^30 -> t^6 + 243);
+ *   - basis divisors that are Galois images of earlier ones;
+ *   - the orbits first in positive genus. */
+static void test_remaining_routes(void) {
+    /* the integrand's field: (Sqrt[x]/Sqrt[x + 1])^(1/2) has degree 4 over
+     * Q(x), its three atoms span degree 8 */
+    TR_TRUE("Block[{tragerAlgConstants = {}}, Module[{c1 = curveFromRadicals[(Sqrt[x]/Sqrt[x + 1])^(1/2), x, yy], c2},"
+            " tragerOption[\"IntegrandField\"] = False;"
+            " c2 = curveFromRadicals[(Sqrt[x]/Sqrt[x + 1])^(1/2), x, yy];"
+            " tragerOption[\"IntegrandField\"] = True;"
+            " Exponent[c1[\"F\"], yy] === 4 && c1[\"f\"] === yy && Exponent[c2[\"F\"], yy] === 8 &&"
+            " Abs[N[c1[\"F\"] /. {x -> 3/7, yy -> c1[\"theta\"] /. x -> 3/7}, 60]] < 10^-40]]");
+    /* both curves give the same antiderivative (up to a constant) */
+    {
+        const char* fs[] = {"(Sqrt[x]/Sqrt[x + 1])^(1/2)", "1/(x (Sqrt[x]/Sqrt[x + 1])^(1/2))"};
+        for (size_t k = 0; k < sizeof fs / sizeof fs[0]; k++) {
+            char buf[1024];
+            snprintf(buf, sizeof buf,
+                     "Block[{tragerAlgConstants = {}, Trager`$GeneralCurves = True}, Module[{a1, a2},"
+                     " a1 = tragerIntegrateGeneralSurface[%s, x, \"Trager\"];"
+                     " tragerOption[\"IntegrandField\"] = False;"
+                     " a2 = tragerIntegrateGeneralSurface[%s, x, \"Trager\"];"
+                     " tragerOption[\"IntegrandField\"] = True;"
+                     " FreeQ[{a1, a2}, tragerFail] && PossibleZeroQ[D[a1 - a2, x]] && PossibleZeroQ[D[a1, x] - (%s)]]]",
+                     fs[k], fs[k], fs[k]);
+            TR_TRUE(buf);
+        }
+    }
+    /* a tower the Groebner basis did not finish (the DDI inverse_function_2
+     * (iii) problem): a degree-9 curve in y = the integrand, x-degree 1 */
+    TR_TRUE("Block[{tragerAlgConstants = {}}, Module[{c = curveFromRadicals["
+            "((Sqrt[x^3 + 81 x^2] + 9 x)^(2/3) - x)^(1/3)/(Sqrt[x^3 + 81 x^2] + 9 x)^(1/9), x, yy]},"
+            " Expand[c[\"F\"] - (yy^9 + 3 x yy^3 - 18 x)] === 0 && c[\"f\"] === yy]]");
+    /* the class number on demand: forced for every prime (order 0), the
+     * same verdicts as computing it with each prime -- the order-8 log and
+     * the infinite-order certificate through generalOrderModPGiven */
+    TR_TRUE("Module[{run}, run[lazy_] := Block[{}, tragerOption[\"LazyClassNumber\"] = lazy;"
+            "   tragerOption[\"EagerClassNumberMaxOrder\"] = 0;"
+            "   With[{r = {catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 71)], y, x, \"Trager\"]],"
+            "              catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)], y, x, \"Trager\"]]}},"
+            "     tragerOption[\"LazyClassNumber\"] = True; tragerOption[\"EagerClassNumberMaxOrder\"] = 10^6; r]];"
+            " With[{a = run[True], b = run[False]},"
+            "  AssociationQ[a[[1]]] && a[[1]][\"Logs\"][[All, 1]] === {1/8} && b[[1]][\"Logs\"][[All, 1]] === {1/8} &&"
+            "  MatchQ[a[[2]], tragerFail[\"NonElementary\", _String?(StringContainsQ[#, \"disagree\"] &), ___]] &&"
+            "  MatchQ[b[[2]], tragerFail[\"NonElementary\", _String?(StringContainsQ[#, \"disagree\"] &), ___]]]]");
+    /* the scaled residue field: the same roots, a smaller generator */
+    TR_TRUE("Module[{mu = t^6 + 2^30 3^5 7^30, rf, sf, d = 2^5 7^5},"
+            " rf = <|\"F\" -> fieldNF[t, mu, Root[#^6 + 2^30 3^5 7^30 &, 1]],"
+            "        \"roots\" -> {t^3/(2^15 7^15), -t^3/(2^15 7^15)}|>;"
+            " sf = scaledResidueField[rf];"
+            " sf[\"F\"][\"mu\"] === t^6 + 243 &&"
+            " AllTrue[sf[\"roots\"], kc[sf[\"F\"], #^2 + 243] === 0 &] &&"
+            " Abs[N[sf[\"F\"][\"theta\"] - rf[\"F\"][\"theta\"]/d, 40]] < 10^-30 &&"
+            " Max[Abs[N[(sf[\"roots\"] /. t -> sf[\"F\"][\"theta\"]) - (rf[\"roots\"] /. t -> rf[\"F\"][\"theta\"]), 40]]] < 10^-30]");
+    /* the automorphisms of the splitting field of Z^3 - 2 permute its roots */
+    TR_TRUE("Module[{rf = residueField[Z^3 - 2, Z, tz], au},"
+            " au = generalBasisAutomorphisms[rf[\"F\"], rf[\"roots\"]];"
+            " Length[au] === 5 && Sort[au[[All, 2]]] === Rest[Sort[Permutations[{1, 2, 3}]]] &&"
+            " AllTrue[au, Function[a, And @@ Table[kc[rf[\"F\"], rf[\"roots\"][[i]] /. tz -> a[[1]]] === rf[\"roots\"][[a[[2, i]]]],"
+            "   {i, 3}]]]]");
+    /* the image of a generator: sigma(u) for the divisor whose coefficient
+     * vector is the permuted one; none for an unrelated vector */
+    TR_TRUE("Module[{rf = residueField[Z^3 - 2, Z, tz], au, a, img},"
+            " au = generalBasisAutomorphisms[rf[\"F\"], rf[\"roots\"]]; a = First[au];"
+            " img = generalBasisImage[rf[\"F\"], {a}, {{{1, 0, -1}, 3, {tz + x, 0}}}, {1, 0, -1}[[Ordering[a[[2]]]]]];"
+            " img === {3, {rc[rf[\"F\"], a[[1]] + x], 0}} &&"
+            " generalBasisImage[rf[\"F\"], {a}, {{{1, 0, -1}, 3, {tz, 0}}}, {5, 0, -5}] === None]");
+    /* the orbits first, or the Q-basis first: both complete, the same integral */
+    {
+        const char* cs[][2] = {{"y^3 + x y + x^3 + 1", "x/y^2"}, {"y^3 - y - x", "(3 x - 1)/((2 x^2 + 2 x + 2) y)"}};
+        for (size_t k = 0; k < sizeof cs / sizeof cs[0]; k++) {
+            char buf[1024];
+            snprintf(buf, sizeof buf,
+                     "Module[{a1, a2}, a1 = generalAntiderivative[integrateGeneralCurve[%s, %s, y, x, \"Trager\"]];"
+                     " tragerOption[\"GeneralOrbitsFirst\"] = False;"
+                     " a2 = generalAntiderivative[integrateGeneralCurve[%s, %s, y, x, \"Trager\"]];"
+                     " tragerOption[\"GeneralOrbitsFirst\"] = True;"
+                     " curveAntiderivativeQ[%s, a1, %s, y, x] && curveAntiderivativeQ[%s, a2, %s, y, x]]",
+                     cs[k][1], cs[k][0], cs[k][1], cs[k][0], cs[k][1], cs[k][0], cs[k][1], cs[k][0]);
+            TR_TRUE(buf);
+        }
+    }
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -530,6 +620,7 @@ int main(void) {
     test_native();
     test_dispatch();
     test_constants();
+    test_remaining_routes();
     printf("trager_general_curve: %d assertions passed\n", tr_assertions);
     return 0;
 }
