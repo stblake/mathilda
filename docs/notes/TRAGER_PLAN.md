@@ -499,6 +499,12 @@ derivative checks numerically. What remains of the 24 s: the products that build
 I = Π δᵢ^cᵢ (about 6 s), the orbit attempt (2.9 s), the trace certificate (4.3 s), and
 the residue ideals (3.5 s).
 
+**Stress** (`--general --check`, 4 jobs): 0 WRONG and 0 DISAGREE.
+- TIMEOUT 1 → 0, FRICAS-ONLY 1 → 0, AGREE-ELEM 134 → 139, MATHILDA-ONLY 91 → 88.
+- ddi euler 6-iii-n3 (genus 7, the former FRICAS-ONLY baseline) now finishes in 29 s
+  under load. It took 41 s by the former routes, over the limit at 4 jobs.
+- No case is slower by more than 1.5×.
+
 **What did not pan out, or was not needed.**
 - The full modular form for 3δ: its other rows are 24690 digits, beyond the prime
   budget. That is why the regular row is reconstructed alone.

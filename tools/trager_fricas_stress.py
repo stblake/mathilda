@@ -123,7 +123,7 @@ DDI_CORPUS = os.path.join(REPO, "tests", "data", "ddi_vol1_corpus.m")
 # Ratchet: the FRICAS-ONLY count observed on the full corpus.  Lower it when a
 # gap closes; --check fails when the count rises above it.
 BASELINE = {"Trager": 0, "TragerKauers": 58}
-BASELINE_GENERAL = {"Trager": 1}   # ddi euler 6-iii-n3 (genus 7, ramified divisor powers); inverse_function_2-iv is integrated since v0.7041 (61 s, a TIMEOUT at the 60 s limit)
+BASELINE_GENERAL = {"Trager": 0}   # ddi euler 6-iii-n3 (genus 7) is elementary since the principality kernels (unreleased: nested_17-iv; 25-29 s, 41 s by the former routes)
 
 HARD = ("WRONG", "DISAGREE")
 CLASSES = ("AGREE-ELEM", "AGREE-NONELEM", "MATHILDA-ONLY", "FRICAS-ONLY",
