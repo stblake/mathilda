@@ -458,6 +458,11 @@ static void test_native(void) {
             " nrm = kc[tK, Expand[(Z^3 - (z + t) Z + z^2 - 1) (Z - 2 z)]];"
             " f = kc[tK, Z^2 - t Z + 1];"
             " idealFromGenerators[tK, tbK, {D afOne[tbK], h}, D] === idealFromGenerators[tK, tbK, {D afOne[tbK], h}] &&"
+            /* J^e + D O in one form modulo D equals the product-then-sum route */
+            " With[{J = idealFromGenerators[tK, tbK, {D afOne[tbK], h}, D]},"
+            "   And @@ Table[idealPowerPlusD[tK, tbK, J, e, D] ==="
+            "     Block[{}, tragerOption[\"ModularIdeals\"] = False;"
+            "       With[{r = idealPowerPlusD[tK, tbK, J, e, D]}, tragerOption[\"ModularIdeals\"] = True; r]], {e, 2, 4}]] &&"
             " kGCD[tK, D, residueResultantModD[tK, tbK, nrm, D, f, Z], z] ==="
             "   kGCD[tK, D, kc[tK, Resultant[nrm, f, Z]], z] &&"
             " kGCD[tK, D, residueResultantModD[tK, tbK, nrm, D, Z - 2 z, Z], z] ==="

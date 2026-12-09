@@ -137,7 +137,20 @@ residueDivisorIdeal[K_Association, B_Association, G_List, Dn_, Da_, alpha_, e_In
 
 idealPowerPlusD::usage = "idealPowerPlusD[K, B, J, e, Da] is J^e + <Da> for an integral ideal J containing Da, formed as P -> P J + <Da> (e - 1 times): every intermediate ideal contains Da O, so its Hermite form stays reduced modulo Da instead of growing with e (J^6 in full over a residue field took 50 s a divisor on a degree-6 curve).";
 idealPowerPlusD[K_Association, B_Association, J_Association, e_Integer, Da_] := Module[
-  {DaO = <|"M" -> kc[K, Da] IdentityMatrix[B["m"]], "den" -> 1|>, P = J},
+  {DaO = <|"M" -> kc[K, Da] IdentityMatrix[B["m"]], "den" -> 1|>, P = J, x = B["x"], nat},
+  (* P J + Da O in one Hermite form modulo Da: the products of the rows of P
+     and J with the rows Da e_k adjoined (what hnfModDet and the native kernel's
+     DeterminantMultiple do) -- no product modulo det(P) det(J), whose degree
+     grows with the power, and no second form for the sum.  The form is the
+     same (P and J are integral, so the sum has denominator 1). *)
+  If[TrueQ[tragerOption["ModularIdeals"]] && kDeg[K, kc[K, Da], x] > 0 && J["den"] === 1,
+    Do[
+      nat = nativeIdeal[K, B, P["M"], J["M"], kc[K, Da], 1];
+      P = If[nat =!= None, nat,
+        <|"M" -> hnfModDet[K, Flatten[Table[afTimesPoly[K, B, r, s], {r, P["M"]}, {s, J["M"]}], 1], x, kc[K, Da]],
+          "den" -> 1|>],
+      {e - 1}];
+    Return[P, Module]];
   Do[P = idealSum[K, B, DaO, idealTimes[K, B, P, J]], {e - 1}];
   P];
 

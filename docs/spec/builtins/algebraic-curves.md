@@ -312,11 +312,14 @@ Out[5]= {1, y/(-Sqrt[2] + x)}
     r/e, gives the number A_d of places of each degree d ≤ r, and then
     N_k = Σ_{d | k} d·A_d for every k at once. At the top degree only
     gcd(f(x0, y), y^q − y) is needed.
-  - Fields of order up to 2^23 use Zech logarithms (`fq_zech`), with the y^q powering
-    done on small coefficient arrays; larger ones use `fq_nmod`.
+  - Fields of order up to 2^24 use Zech logarithms (`fq_zech`). Their tables take 16 bytes
+    per element, so 61^4 runs at 354 MB. Larger fields use `fq_nmod`.
+  - y^(p^e) mod f(x0, y) comes from the p-power map, which is semilinear over Frobenius:
+    u^p = Σ σ(u_i) A^i, with A = y^p. The map is applied e times, with no modular
+    squaring by p^e.
   - Against the former enumeration (every x0 in GF(p^k) for every k, roots found one by
-    one): a genus-4 sextic mod 19 took 53 s and now takes 0.6 s; a genus-4 quartic
-    mod 41 (q = 41^4) took about 139 s with `fq_nmod` and now takes 16.5 s.
+    one): a genus-4 sextic mod 19 took 53 s and now takes 0.4 s. A genus-4 quartic
+    mod 41 (q = 41^4) took about 139 s and now takes 13 s.
   - The fibres over roots of lc·disc, and x = ∞, count the rational Puiseux branch
     classes over GF(p^k) whose expansion needs no field extension.
   - `Method -> "Enumerate"` runs the former enumeration, and `Method -> "ClosedPoints"`

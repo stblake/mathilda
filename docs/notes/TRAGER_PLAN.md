@@ -301,3 +301,43 @@ above:
   formed from the remainder written as H(x, y)/D(x) dx and verified in the record.
 - **Cascade.** The general engine runs at stage 16a only, inside $TragerCascadeBudget and
   never resumed: 4 DDI answers gained, declines bounded by the budget.
+
+### Where the stress timeouts went (unreleased: Trager timeout optimisation)
+
+The FriCAS-stress TIMEOUTs of v0.7042 were profiled one by one (`tools/trager_profile.m`,
+`tools/intbasis_bench.m` "hard"). No answer changed; every change keeps its former route
+as a reference (`tragerOption["ModularIdeals"] -> False`, `PlaceCounts` with
+`Method -> "Enumerate"`), and the tests compare the two.
+
+- **Ideal inverses were the "idealPower" cost.** A negative power inverts first, and
+  `idealInverse` took two Hermite forms without a modulus over residue fields of degree
+  6-12 (145 s of nested-cube-03). With d = det M, M contains d O, so M⁻¹ lies in d⁻¹ O.
+  Adding d K[x]^m to the column span therefore changes nothing, and the first form is
+  taken modulo d. The rows of the second form span nrm·den·M⁻¹, which contains
+  nrm·den·O, and that form is taken modulo nrm·den.
+- **Residue ideals ⟨D, h⟩ contain D·O**, so `idealFromGenerators[F, B, gens, D]` reduces
+  modulo D (comp-random-01: 236 s of plain forms). The support gcd(D, Res_Z(nrm, f))
+  equals gcd(D, Res_Z(nrm mod D, f) mod D) when lc_Z nrm is a unit mod D
+  (`residueResultantModD`). `idealPowerPlusD` forms P J + D O in one form modulo D.
+- **The class number** (`PlaceCounts`) counts by closed points: one distinct-degree
+  factorisation per Frobenius orbit of x0, with Zech-logarithm fields up to 2^24, and
+  y^(p^e) by the semilinear p-power map u ↦ Σ σ(u_i) A^i (A = y^p mod P). Mod 19,
+  genus 4: 53 s became 0.4 s; 61^4 takes 79 s (354 MB of Zech tables at that size). Above
+  2^24 (p ≥ 64 at genus 4) the fq_nmod route stays slow, with the same p-power map:
+  41^4 took 139 s before and takes 103 s.
+- **Large trace functionals.** On curve10-rand2, b = {5676, 12045, 9855, 6132, −5618}.
+  The ideal ∏ δ_i^(b_i) mod p had degree ~ 4·10^4, and its one weak Popov reduction
+  took 95 s per prime. The class of b is now Σ λ_k [u_k] over a basis u_k of the
+  degree-0 lattice {v : v·deg δ = 0} (extended-Euclid steps), with multiples of small
+  reduced classes: 0.2 s. The reduced representative may differ, but only the order is
+  read, and the order is a class invariant.
+- **The order mod p** is found one prime of h at a time: Q = (h/ℓ^e)·cl, then at most e
+  multiplications by ℓ. Lagrange (h·cl = 0) is still asserted at every prime.
+- **Without a frame mod p**, the small multiples Ij^N, N = 2..12, are formed
+  incrementally (P ← P·Ij), not each from scratch.
+- **Still open.** cheb_2-i/ii and inverse_function_2-iii time out in the lex Gröbner
+  basis of `curveFromAtoms` (Surface.m), before any Trager stage. nested_17-ii and
+  nested-cube-05 reach `PlaceCounts` at a second good prime above 2^24: 67^4 and 79^4,
+  after 61^4 (96 s) and 31^4 (7 s). nested_19-vi spends its time in ideal
+  products over residue fields of large degree; this is target (3), conditions over
+  the relative field.

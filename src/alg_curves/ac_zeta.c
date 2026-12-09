@@ -487,8 +487,9 @@ static void zech_eval(fq_zech_t r, const fq_zech_struct* cz, slong len, const fq
 }
 
 /* Zech tables cost 2 words per field element (zech_log_table, eval_table):
- * used up to this order (128 MB), the fq_nmod route above it. */
-#define AC_ZECH_MAX_ORDER (UWORD(1) << 23)
+ * used up to this order (256 MB; 61^4 at genus 4 peaked at 354 MB RSS), the
+ * fq_nmod route above it. */
+#define AC_ZECH_MAX_ORDER (UWORD(1) << 24)
 
 /* The ordinary-fibre part of ac_place_counts over the closed points of
  * degree e (q = p^e <= AC_ZECH_MAX_ORDER): A[e j] += the places of degree e j,
@@ -529,7 +530,7 @@ static int ordinary_counts_zech(const nmod_poly_struct* cf, slong n, const nmod_
                 int keep = 1;
                 ulong c = l;
                 for (slong s = 1; s < e && keep; s++) {
-                    c = (c * p) % qm1;             /* < 2^46: q <= 2^23 */
+                    c = (c * p) % qm1;             /* < 2^48: q <= 2^24 */
                     if (c <= l) keep = 0;
                 }
                 if (!keep) continue;

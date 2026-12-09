@@ -4692,6 +4692,14 @@ verdict from the radical routes is final, and the general engine never runs afte
     `N ≤ 4` cap is gone. Example: `x/(y - x)` on `(y - x)^2 = x^4 + 10 x^2 - 96 x - 71`
     gives a verified `1/8 Log[…]`; with `- 70` it is non-elementary (orders mod 5 and 7
     disagree; FriCAS agrees).
+  - *Cost (unreleased: Trager timeout optimisation).* The place counts go by closed
+    points over Zech-logarithm fields. The order is found one prime of `h` at a time.
+    A class `Sum c_i delta_i` with large `c_i` (trace functionals reach 10^4) is
+    reduced through a basis of the degree-0 lattice, with multiples of small reduced
+    classes, instead of one ideal of degree ~ `Sum |c_i| deg delta_i`. Ideal inverses
+    and residue ideals take their Hermite forms modulo a known multiple of the
+    determinant. The results are unchanged; `nested-cube-03` went from 216 s to 17 s,
+    and `curve12-rand2` from 258 s to 5 s.
 - *Orbits (v0.7040).* When R(Z) has an irreducible factor of degree > 1, the log part is
   built one Galois orbit at a time over `Q(gamma) = Q[Z]/(q)` (genus 0 always; positive
   genus when the splitting field is large), with the degree-0 divisor
