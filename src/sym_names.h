@@ -1196,6 +1196,8 @@ extern const char* SYM_FLINT_FactorSquareFree;/* FLINT`FactorSquareFree[p]*/
 extern const char* SYM_FLINT_PolynomialHermiteForm;      /* FLINT`PolynomialHermiteForm[m,x,..]      */
 extern const char* SYM_FLINT_PolynomialDetAdjugate;      /* FLINT`PolynomialDetAdjugate[m,x,..]      */
 extern const char* SYM_FLINT_PolynomialWeakPopovForm;    /* FLINT`PolynomialWeakPopovForm[m,x,s,..]  */
+extern const char* SYM_FLINT_PolynomialPrincipalRow; /* FLINT`PolynomialPrincipalRow[m,x,s,den,..] */
+extern const char* SYM_FLINT_PolynomialPowerPrincipalRow; /* FLINT`PolynomialPowerPrincipalRow[m,x,{a,b},s,den,t,..] */
 extern const char* SYM_FLINT_PolynomialQuotientRemainder;/* FLINT`PolynomialQuotientRemainder[a,b,x,..] */
 extern const char* SYM_FLINT_PolynomialExtendedGCD;      /* FLINT`PolynomialExtendedGCD[a,b,x,..]    */
 extern const char* SYM_FLINT_PolynomialStructureConstants; /* FLINT`PolynomialStructureConstants[R,Wi,g,L,x,..] */

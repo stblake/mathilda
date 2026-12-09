@@ -487,16 +487,26 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
            (an antiderivative found so is verified), and otherwise the
            decline stands -- never a certificate *)
         If[!tragerRetryableQ[mds], Throw[mds, "TragerFail"]];
+        Nj = None;
+        (* the small multiples from images first (generalSmallMultipleModular):
+           the least N and the generator of N delta without any ideal power
+           over K.  Not a certificate: the residual below checks the result,
+           and a nonzero residual reruns the construction without shortcuts.
+           No N at two primes is a decline, as the exact search's would be *)
+        With[{pw = If[TrueQ[generalNoGaloisImages], $Failed, generalSmallMultipleModular[K, BK, Ij, 12]]},
+          Which[
+            pw === None, Throw[mds, "TragerFail"],
+            MatchQ[pw, {_Integer, _List}], Nj = pw[[1]]; u = pw[[2]]; shortcut = True]];
         (* the powers Ij^N, N = 2..12, one product each (P <- P Ij) rather
            than each from scratch; the ideals, hence the generators, are the
            same (canonical Hermite form and denominator) *)
-        Nj = None;
-        Module[{Pw = Ij, uN, nn},
-          Do[
-            Pw = idealTimes[K, BK, Pw, Ij];
-            uN = principalGenerator[K, BK, Pw];
-            If[uN =!= None, Nj = nn; u = uN; Break[]],
-            {nn, 2, 12}]];
+        If[Nj === None,
+          Module[{Pw = Ij, uN, nn},
+            Do[
+              Pw = idealTimes[K, BK, Pw, Ij];
+              uN = principalGenerator[K, BK, Pw];
+              If[uN =!= None, Nj = nn; u = uN; Break[]],
+              {nn, 2, 12}]]];
         If[Nj === None, Throw[mds, "TragerFail"]],
         Nj = generalTorsionOrder[ctx, mds, qb["coeffs"][[All, j]]];
         generalTorsionScreen[ctx, mds, qb["coeffs"][[All, j]], Nj];
@@ -516,6 +526,18 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       Return[Block[{generalNoGaloisImages = True}, generalBasisLogPart[B, r, Dn, G, nrm, R, Z]], Module]];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
+
+generalSmallMultipleModular::usage = "generalSmallMultipleModular[K, B, I, Nmax] is {N, u}: the least N in 2..Nmax for which the divisor of the ideal I (Hermite form, over the number field K or Q) times N is principal, and its generator u (coordinates), the row of the weak Popov form of the Hermite form of I^N that is regular at infinity -- all read from images modulo primes (FLINT`PolynomialPowerPrincipalRow), so that no ideal power over K is formed. NOT certified: the caller verifies what it builds from u. None when two primes show no such N; $Failed when the kernel declines or tragerOption[\"ModularSmallMultiples\"] is False. The element is the one the exact route (idealTimes, principalGenerator) finds when the primes are good: the chain ideal -> Hermite form -> weak Popov form -> row commutes with reduction at all but finitely many primes.";
+generalSmallMultipleModular[K_Association, B_Association, I_Association, Nmax_Integer] := Module[{pr},
+  If[!TrueQ[tragerOption["ModularSmallMultiples"]] || !nativeQ[K] || !MemberQ[{"Q", "NF"}, K["Type"]] ||
+     !VectorQ[B["delta"], IntegerQ], Return[$Failed, Module]];
+  pr = FLINT`PolynomialPowerPrincipalRow[I["M"], B["x"], {2, Nmax}, B["delta"], I["den"], productsTable[B],
+    Sequence @@ nativeOpts[K]];
+  Which[
+    pr === None, None,
+    MatchQ[pr, {_Integer, _List}],
+      {pr[[1]], With[{dN = kc[K, I["den"]^pr[[1]]]}, rc[K, #/dN] & /@ pr[[2]]]},
+    True, $Failed]];
 
 generalBasisAutomorphisms::usage = "generalBasisAutomorphisms[K, roots] is {{s, perm}, ...}: for each automorphism sigma != id of the residue field K = Q(t) (sigma(t) = s, a root of K[\"mu\"] in K, from factorOverField) under which the residues are permuted, the permutation with sigma(roots[[i]]) = roots[[perm[[i]]]]. {} over a field other than a simple number field.";
 generalBasisAutomorphisms[K_Association, roots_List] := Module[{t, z = Unique["z"], lins, out = {}},

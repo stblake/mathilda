@@ -998,6 +998,7 @@ set(COMMON_SRC
     ../src/poly/ffield/ff_hnf.c
     ../src/poly/ffield/ff_modular.c
     ../src/poly/ffield/ff_xgcd.c
+    ../src/poly/ffield/ff_wpopov.c
     ../src/poly/flint_qqbar.c
     ../src/poly/algfield.c
     ../src/poly/symrad.c

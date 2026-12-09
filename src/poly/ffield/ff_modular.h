@@ -78,6 +78,12 @@ typedef struct {
     slong sz;
 } ff_img_field;
 
+/* G <- F_p[t]/(f), f monic irreducible mod p; ff_img_field_clear releases it */
+void ff_img_field_init(ff_img_field* G, const nmod_poly_t f, ulong p);
+void ff_img_field_clear(ff_img_field* G);
+/* out <- a mod p (a a rational t-polynomial whose denominator p does not divide) */
+void ff_reduce_fmpq_poly(nmod_poly_t out, const fmpq_poly_t a, ulong p);
+
 /* elem <- a (a polynomial over F_p in t) mod f; out <- elem as a polynomial in t */
 void ff_img_set(gr_ptr elem, const nmod_poly_t a, ff_img_field* G, nmod_poly_t scratch);
 void ff_img_get(nmod_poly_t out, gr_srcptr elem, ff_img_field* G);
@@ -92,6 +98,10 @@ typedef struct {
     slong total;
     nmod_poly_struct* red;
 } ff_mm_reduced;
+
+/* the inputs reduced mod p (denominators prime to p); ff_mm_reduced_clear releases them */
+void ff_mm_reduced_init(ff_mm_reduced* R, const ff_qtpoly_struct* in, slong nin, ulong p);
+void ff_mm_reduced_clear(ff_mm_reduced* R);
 
 /* K itself, for the certificates: fmpq, or nf (Q[t]/(mu), deg mu >= 2). */
 typedef struct {

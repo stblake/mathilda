@@ -120,9 +120,13 @@ normalizeAtInfinity[F_Association, B_Association, M0_List, den_, x_Symbol] := Mo
   (* distinct leading columns put the leading vectors in echelon form: they  *)
   (* are independent, which is normality at infinity.  Its steps are the    *)
   (* unimodular reductions below, done in C (cM-4-306: 35 steps over Q(w)    *)
-  (* on a 3 x 3 matrix of degree 24, 0.5 s here).                            *)
+  (* on a 3 x 3 matrix of degree 24, 0.5 s here).  Over Q and Q(theta) a    *)
+  (* triangular (Hermite) input goes through the certified multi-modular    *)
+  (* kernel, which follows the same steps in its images (the same form):    *)
+  (* tragerOption["ModularWeakPopov"] -> False forces the direct reduction.   *)
   If[nativeQ[F] && VectorQ[B["delta"], IntegerQ],
-    nat = FLINT`PolynomialWeakPopovForm[M0, x, B["delta"], Sequence @@ nativeOpts[F]];
+    nat = FLINT`PolynomialWeakPopovForm[M0, x, B["delta"],
+      "Modular" -> TrueQ[tragerOption["ModularWeakPopov"]], Sequence @@ nativeOpts[F]];
     If[ListQ[nat],
       ks = First[rowInfData[F, B, #, den]] & /@ nat;
       If[FreeQ[ks, Infinity], Return[<|"rows" -> nat, "k" -> ks|>, Module]]]];

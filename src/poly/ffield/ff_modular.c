@@ -54,7 +54,7 @@ static slong g_ff_mm_max_primes = 2000;
 void ff_mm_set_max_primes(slong m) { g_ff_mm_max_primes = m > 0 ? m : 2000; }
 
 /* a (rational t-polynomial, p-integral) mod p */
-static void ff_reduce_fmpq_poly(nmod_poly_t out, const fmpq_poly_t a, ulong p) {
+void ff_reduce_fmpq_poly(nmod_poly_t out, const fmpq_poly_t a, ulong p) {
     nmod_poly_zero(out);
     slong len = fmpq_poly_length(a);
     if (len == 0) return;
@@ -66,7 +66,7 @@ static void ff_reduce_fmpq_poly(nmod_poly_t out, const fmpq_poly_t a, ulong p) {
     }
 }
 
-static void ff_img_field_init(ff_img_field* G, const nmod_poly_t f, ulong p) {
+void ff_img_field_init(ff_img_field* G, const nmod_poly_t f, ulong p) {
     nmod_poly_init(G->f, p);
     nmod_poly_set(G->f, f);
     G->deg1 = nmod_poly_degree(f) == 1;
@@ -84,7 +84,7 @@ static void ff_img_field_init(ff_img_field* G, const nmod_poly_t f, ulong p) {
     G->sz = gr_ctx_sizeof_elem(G->K);
 }
 
-static void ff_img_field_clear(ff_img_field* G) {
+void ff_img_field_clear(ff_img_field* G) {
     gr_ctx_clear(G->K);
     nmod_poly_clear(G->f);
 }
@@ -120,7 +120,7 @@ int ff_img_poly(gr_poly_t P, const nmod_poly_struct* ap, slong len, ff_img_field
     return st == GR_SUCCESS;
 }
 
-static void ff_mm_reduced_init(ff_mm_reduced* R, const ff_qtpoly_struct* in, slong nin, ulong p) {
+void ff_mm_reduced_init(ff_mm_reduced* R, const ff_qtpoly_struct* in, slong nin, ulong p) {
     R->nin = nin;
     R->off = malloc((size_t)(nin > 0 ? nin : 1) * sizeof(slong));
     R->len = malloc((size_t)(nin > 0 ? nin : 1) * sizeof(slong));
@@ -134,7 +134,7 @@ static void ff_mm_reduced_init(ff_mm_reduced* R, const ff_qtpoly_struct* in, slo
         }
 }
 
-static void ff_mm_reduced_clear(ff_mm_reduced* R) {
+void ff_mm_reduced_clear(ff_mm_reduced* R) {
     for (slong i = 0; i < R->total; i++) nmod_poly_clear(R->red + i);
     free(R->red); free(R->off); free(R->len);
 }

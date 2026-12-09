@@ -63,6 +63,7 @@
 #include "ffield/ff_fnx.h"
 #include "ffield/ff_expr.h"
 #include "ffield/ff_hnf.h"
+#include "ffield/ff_wpopov.h"
 #include "ffield/ff_xgcd.h"
 
 /* gr_poly_xgcd arrived in FLINT 3.2 (see flint_bridge.c). */
@@ -625,16 +626,17 @@ static int pm_parse_term(PmTerm* t, const Expr* kf, slong m, PmField* F) {
     return pm_from_expr(&t->f, kf->data.function.args[1], F);
 }
 
-static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
-    if (!pm_is_head(spec, "List") || spec->data.function.arg_count != 2) return 0;
-    const Expr* gl = spec->data.function.args[0];
-    const Expr* tb = spec->data.function.args[1];
-    slong m = A->c;
+/* The structure constants table (m x m, see above) as terms: those of (i, j)
+ * are T[off[i m + j] .. off[i m + j + 1] - 1].  Returns 1 with *offp, *Tp,
+ * *ntp set (the caller frees them with pm_table_clear), 0 when malformed
+ * (nothing to free). */
+static void pm_table_clear(slong* off, PmTerm* T, slong nt, PmField* F) {
+    for (slong q = 0; q < nt; q++) gr_poly_clear(&T[q].f, F->K);
+    free(T); free(off);
+}
+
+static int pm_parse_table(slong** offp, PmTerm** Tp, slong* ntp, const Expr* tb, slong m, PmField* F) {
     if (!pm_is_head(tb, "List") || (slong)tb->data.function.arg_count != m) return 0;
-    PmMat G;
-    if (!pm_mat_from_expr(&G, gl, 0, F)) return 0;
-    if (G.c != m) { pm_mat_clear(&G, F); return 0; }
-    /* terms of (i, j): off[i m + j] .. off[i m + j + 1] - 1 in T */
     slong* off = calloc((size_t)(m * m + 1), sizeof(slong));
     slong cap = m * m, nt = 0;
     PmTerm* T = malloc((size_t)(cap > 0 ? cap : 1) * sizeof(PmTerm));
@@ -660,6 +662,24 @@ static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
         }
     }
     off[m * m] = nt;
+    if (!ok) { pm_table_clear(off, T, nt, F); return 0; }
+    *offp = off; *Tp = T; *ntp = nt;
+    return 1;
+}
+
+static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
+    if (!pm_is_head(spec, "List") || spec->data.function.arg_count != 2) return 0;
+    const Expr* gl = spec->data.function.args[0];
+    const Expr* tb = spec->data.function.args[1];
+    slong m = A->c;
+    if (!pm_is_head(tb, "List") || (slong)tb->data.function.arg_count != m) return 0;
+    PmMat G;
+    if (!pm_mat_from_expr(&G, gl, 0, F)) return 0;
+    if (G.c != m) { pm_mat_clear(&G, F); return 0; }
+    slong* off = NULL;
+    PmTerm* T = NULL;
+    slong nt = 0;
+    int ok = pm_parse_table(&off, &T, &nt, tb, m, F);
     if (ok) {
         PmMat P; pm_mat_init(&P, A->r * G.r, m, F);
         gr_poly_t u, v; gr_poly_init(u, F->K); gr_poly_init(v, F->K);
@@ -685,9 +705,8 @@ static int pm_apply_products(PmMat* A, const Expr* spec, PmField* F) {
         pm_mat_clear(A, F);
         *A = P;
         ok = st == GR_SUCCESS;
+        pm_table_clear(off, T, nt, F);
     }
-    for (slong q = 0; q < nt; q++) gr_poly_clear(&T[q].f, F->K);
-    free(T); free(off);
     pm_mat_clear(&G, F);
     return ok;
 }
@@ -1196,66 +1215,59 @@ static Expr* builtin_flint_polynomialextendedgcd(Expr* res) {
 /*  Shifted weak Popov form                                            */
 /* ------------------------------------------------------------------ */
 
-/* The key of entry j of a row: scale deg(e_j) + shift_j (-infinity for 0).
- * The leading column of a row is the column of greatest key (the first one on
- * a tie); -1 for the zero row. */
-static slong pm_lead(const PmMat* M, slong i, slong scale, const slong* shift, slong* key) {
-    slong col = -1, best = 0;
-    for (slong j = 0; j < M->c; j++) {
-        slong len = PM_AT(M, i, j)->length;
-        if (len == 0) continue;
-        slong k = scale * (len - 1) + shift[j];
-        if (col < 0 || k > best) { col = j; best = k; }
-    }
-    *key = best;
-    return col;
-}
-
 /* The package's reducedRows (src/internal/trager/Jacobian.m), step for step:
  * while two rows share a leading column, take the FIRST such pair (i < j in
  * lexicographic order, as Subsets[Range[n], {2}] lists them), and cancel the
  * leading term of the row of greater key (lo) by f x^s times the other (hi),
  * s = (key_lo - key_hi)/scale, f the ratio of the leading coefficients.  The
  * form is not unique; following the same sequence makes the result identical
- * to the package's.  Returns 0 past `cap` steps or on a FLINT failure. */
+ * to the package's.  The reduction itself is ff_wpopov_gr (ffield library),
+ * shared with the multi-modular kernel's images.  Returns 0 past `cap` steps
+ * or on a FLINT failure. */
 static int pm_weak_popov(PmMat* M, slong scale, const slong* shift, slong cap, PmField* F) {
-    gr_ctx_struct* K = F->K;
+    return ff_wpopov_gr(M->e, M->r, M->c, scale, shift, cap, F->K);
+}
+
+/* The same form by the certified multi-modular kernel (ff_wpopov_modular)
+ * over Q and Q(theta), for a square upper triangular input with nonzero
+ * diagonal (a Hermite form) and scale 1.  The images follow the same step
+ * sequence, so the result is the direct reduction's; it is certified to be a
+ * weak Popov form of the input module (ff_wpopov.h).  Returns 1 with M
+ * replaced, 0 leaves M untouched (the caller reduces directly), -1 when M was
+ * overwritten and a conversion failed (no fallback possible). */
+static int pm_try_modular_wpopov(PmMat* M, const slong* shift, slong cap, PmField* F) {
+    if (F->kind != PM_Q && F->kind != PM_NF) return 0;
     slong n = M->r;
-    slong* col = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
-    slong* key = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
-    gr_ptr f = gr_heap_init(K);
-    gr_poly_t tmp; gr_poly_init(tmp, K);
-    int ok = 1, st = GR_SUCCESS;
-    for (slong i = 0; i < n; i++) col[i] = pm_lead(M, i, scale, shift, key + i);
-    for (slong it = 0; ok; it++) {
-        if (it > cap) { ok = 0; break; }
-        slong ci = -1, cj = -1;
-        for (slong i = 0; i < n && ci < 0; i++)
-            for (slong j = i + 1; j < n; j++)
-                if (col[i] >= 0 && col[i] == col[j]) { ci = i; cj = j; break; }
-        if (ci < 0) break;
-        slong lo = key[ci] >= key[cj] ? ci : cj, hi = lo == ci ? cj : ci;
-        slong c = col[ci];
-        slong diff = key[lo] - key[hi];
-        if (diff % scale != 0) { ok = 0; break; }
-        slong sh = diff / scale;
-        gr_poly_struct* el = PM_AT(M, lo, c);
-        gr_poly_struct* eh = PM_AT(M, hi, c);
-        st |= gr_div(f, PM_ENTRY(el->coeffs, el->length - 1, F),
-                     PM_ENTRY(eh->coeffs, eh->length - 1, F), K);
-        for (slong k = 0; k < M->c; k++) {
-            gr_poly_struct* rh = PM_AT(M, hi, k);
-            if (rh->length == 0) continue;
-            st |= gr_poly_shift_left(tmp, rh, sh, K);
-            st |= gr_poly_mul_scalar(tmp, tmp, f, K);
-            st |= gr_poly_sub(PM_AT(M, lo, k), PM_AT(M, lo, k), tmp, K);
-        }
-        if (st != GR_SUCCESS) { ok = 0; break; }
-        col[lo] = pm_lead(M, lo, scale, shift, key + lo);
+    if (n < 2 || M->c != n) return 0;
+    for (slong i = 0; i < n; i++) {
+        if (PM_AT(M, i, i)->length == 0) return 0;
+        for (slong k = 0; k < i; k++) if (PM_AT(M, i, k)->length != 0) return 0;
     }
-    gr_poly_clear(tmp, K);
-    gr_heap_clear(f, K);
-    free(col); free(key);
+    slong nn = n * n;
+    ff_qtpoly_struct* in = malloc((size_t)nn * sizeof(ff_qtpoly_struct));
+    ff_qtpoly_struct* R = malloc((size_t)nn * sizeof(ff_qtpoly_struct));
+    for (slong i = 0; i < nn; i++) { ff_qtpoly_init(in + i); ff_qtpoly_init(R + i); }
+    int ok = 1;
+    for (slong i = 0; i < nn && ok; i++) ok = pm_poly_to_qt(in + i, M->e + i, F);
+    const fmpq_poly_struct* mu = F->kind == PM_NF ? F->mu : NULL;
+    ok = ok && ff_wpopov_modular(R, in, n, shift, cap, mu, NULL);
+    if (ok) {
+        int st = GR_SUCCESS;
+        gr_ptr e = gr_heap_init(F->K);
+        for (slong i = 0; i < nn && st == GR_SUCCESS && ok; i++) {
+            gr_poly_struct* P = M->e + i;
+            st |= gr_poly_zero(P, F->K);
+            for (slong d = 0; d < R[i].len && ok; d++) {
+                ok = pm_elem_from_qt(e, R[i].c + d, F);
+                st |= gr_poly_set_coeff_scalar(P, d, e, F->K);
+            }
+        }
+        gr_heap_clear(e, F->K);
+        ok = ok && st == GR_SUCCESS;
+        if (!ok) ok = -1;
+    }
+    for (slong i = 0; i < nn; i++) { ff_qtpoly_clear(in + i); ff_qtpoly_clear(R + i); }
+    free(in); free(R);
     return ok;
 }
 
@@ -1270,6 +1282,7 @@ static Expr* builtin_flint_polynomialweakpopovform(Expr* res) {
     Expr** fo = malloc((no ? no : 1) * sizeof(Expr*));
     size_t nfo = 0;
     slong scale = 1;
+    int modular = 0;            /* "Modular" -> True: opt in (normalizeAtInfinity) */
     for (size_t i = 0; i < no; i++) {
         Expr* r = a[3 + i];
         if (pm_is_head(r, "Rule") && r->data.function.arg_count == 2 &&
@@ -1278,6 +1291,14 @@ static Expr* builtin_flint_polynomialweakpopovform(Expr* res) {
             const Expr* v = r->data.function.args[1];
             if (v->type != EXPR_INTEGER || v->data.integer < 1) { free(fo); return NULL; }
             scale = (slong)v->data.integer;
+        } else if (pm_is_head(r, "Rule") && r->data.function.arg_count == 2 &&
+                   r->data.function.args[0]->type == EXPR_STRING &&
+                   strcmp(r->data.function.args[0]->data.string, "Modular") == 0) {
+            const Expr* v = r->data.function.args[1];
+            if (v->type != EXPR_SYMBOL) { free(fo); return NULL; }
+            if (v->data.symbol.name == SYM_True) modular = 1;
+            else if (v->data.symbol.name == SYM_False) modular = 0;
+            else { free(fo); return NULL; }
         } else {
             fo[nfo++] = r;
         }
@@ -1301,8 +1322,194 @@ static Expr* builtin_flint_polynomialweakpopovform(Expr* res) {
         for (slong i = 0; ok && i < M.r * c; i++)
             if (M.e[i].length > 0) degsum += M.e[i].length - 1;
         /* the package's cap: 4 (total degree + rows) + 200 */
-        if (ok && pm_weak_popov(&M, scale, shift, 4 * (degsum + M.r) + 200, &F))
+        slong cap = 4 * (degsum + M.r) + 200;
+        int mm = 0;
+        if (ok && modular && scale == 1) {
+            mm = pm_try_modular_wpopov(&M, shift, cap, &F);
+            if (mm < 0) ok = 0;
+        }
+        if (ok && (mm > 0 || pm_weak_popov(&M, scale, shift, cap, &F)))
             out = pm_mat_to_expr(&M, M.r, &F);
+        free(shift);
+        pm_mat_clear(&M, &F);
+    }
+    pm_field_clear(&F);
+    return out;
+}
+
+/* FLINT`PolynomialPrincipalRow[M, x, shifts, den, opts] decides whether the
+ * row module of M (an ideal basis in Hermite form: square, upper triangular)
+ * has a nonzero element v with deg v_j + shifts_j <= deg den -- for a
+ * degree-0 divisor with ideal M/den, whether it is principal -- and finds the
+ * row of the weak Popov form that is one.  Over Q and Q(theta) only.
+ *   - None: the keys of a weak Popov form of M modulo one prime of K all
+ *     exceed deg den, which proves there is no such v over K
+ *     (ff_wpopov_keys_modp, certificate in ff_wpopov.h);
+ *   - {i, v}: v is row i of FLINT`PolynomialWeakPopovForm[M, x, shifts] (the
+ *     first row with key <= deg den), reconstructed alone from images mod
+ *     primes and certified to lie in L(M) with that key
+ *     (ff_wpopov_row_modular);
+ *   - unevaluated: no conclusion (the caller takes the full form). */
+static Expr* builtin_flint_polynomialprincipalrow(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 4) return NULL;
+    Expr** a = res->data.function.args;
+    const Expr* sh = a[2];
+    if (!pm_is_head(sh, "List")) return NULL;
+    PmField F;
+    if (!pm_field_init(&F, a[1], a + 4, res->data.function.arg_count - 4, NULL)) return NULL;
+    if (F.kind != PM_Q && F.kind != PM_NF) { pm_field_clear(&F); return NULL; }
+    Expr* out = NULL;
+    PmMat M;
+    if (pm_mat_from_expr(&M, a[0], 0, &F)) {
+        slong n = M.r;
+        int ok = n >= 1 && M.c == n && (slong)sh->data.function.arg_count == n;
+        slong* shift = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
+        slong* keys = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
+        slong degsum = 0;
+        for (slong j = 0; ok && j < n; j++) {
+            const Expr* v = sh->data.function.args[j];
+            if (v->type != EXPR_INTEGER) ok = 0;
+            else shift[j] = (slong)v->data.integer;
+        }
+        for (slong i = 0; ok && i < n * n; i++)
+            if (M.e[i].length > 0) degsum += M.e[i].length - 1;
+        slong cap = 4 * (degsum + n) + 200;
+        gr_poly_t D; gr_poly_init(D, F.K);
+        ok = ok && pm_from_expr(D, a[3], &F) && D->length > 0;
+        slong nn = ok ? n * n : 0;
+        ff_qtpoly_struct* in = malloc((size_t)(nn > 0 ? nn : 1) * sizeof(ff_qtpoly_struct));
+        ff_qtpoly_struct* v = malloc((size_t)(n > 0 ? n : 1) * sizeof(ff_qtpoly_struct));
+        for (slong i = 0; i < nn; i++) ff_qtpoly_init(in + i);
+        for (slong i = 0; i < n; i++) ff_qtpoly_init(v + i);
+        ff_qtpoly_struct dq; ff_qtpoly_init(&dq);
+        for (slong i = 0; i < nn && ok; i++) ok = pm_poly_to_qt(in + i, M.e + i, &F);
+        ok = ok && pm_poly_to_qt(&dq, D, &F);
+        const fmpq_poly_struct* mu = F.kind == PM_NF ? F.mu : NULL;
+        slong bound = ok ? D->length - 1 : 0, mink = WORD_MAX, idx = -1;
+        ulong p = 0;
+        if (ok && ff_wpopov_keys_modp(keys, &p, in, n, shift, cap, &dq, mu)) {
+            for (slong i = 0; i < n; i++) if (keys[i] < mink) mink = keys[i];
+            if (mink > bound) out = expr_new_symbol(SYM_None);
+        }
+        if (ok && !out && ff_wpopov_row_modular(v, &idx, in, n, shift, cap, bound, mu, NULL)) {
+            Expr** ve = malloc((size_t)n * sizeof(Expr*));
+            gr_ptr e = gr_heap_init(F.K);
+            gr_poly_t P; gr_poly_init(P, F.K);
+            int okc = 1;
+            for (slong k = 0; k < n; k++) ve[k] = NULL;
+            for (slong k = 0; k < n && okc; k++) {
+                int st = gr_poly_zero(P, F.K);
+                for (slong d = 0; d < v[k].len && okc; d++) {
+                    okc = pm_elem_from_qt(e, v[k].c + d, &F);
+                    st |= gr_poly_set_coeff_scalar(P, d, e, F.K);
+                }
+                okc = okc && st == GR_SUCCESS && (ve[k] = pm_to_expr(P, &F)) != NULL;
+            }
+            if (okc)
+                out = pm_list((Expr*[]){ expr_new_integer((int64_t)idx + 1), pm_list(ve, (size_t)n) }, 2);
+            else
+                for (slong k = 0; k < n; k++) if (ve[k]) expr_free(ve[k]);
+            free(ve);
+            gr_poly_clear(P, F.K);
+            gr_heap_clear(e, F.K);
+        }
+        for (slong i = 0; i < nn; i++) ff_qtpoly_clear(in + i);
+        for (slong i = 0; i < n; i++) ff_qtpoly_clear(v + i);
+        ff_qtpoly_clear(&dq);
+        free(in); free(v);
+        gr_poly_clear(D, F.K);
+        free(shift); free(keys);
+        pm_mat_clear(&M, &F);
+    }
+    pm_field_clear(&F);
+    return out;
+}
+
+/* FLINT`PolynomialPowerPrincipalRow[M, x, {Nmin, Nmax}, shifts, den, table, opts]:
+ * the least N in [Nmin, Nmax] for which the ideal I^N (I = rows(M)/den over
+ * the algebra with structure constants `table`, as for "Products") has an
+ * element regular at infinity, and that element's row of the weak Popov form
+ * of HNF(I^N) -- read from images modulo primes, NOT certified
+ * (ff_wpopov_power_row): {N, v} (the element is v/den^N), None when two
+ * primes show no such N, unevaluated otherwise.  Over Q and Q(theta). */
+static Expr* builtin_flint_polynomialpowerprincipalrow(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 6) return NULL;
+    Expr** a = res->data.function.args;
+    const Expr* nr = a[2];
+    const Expr* sh = a[3];
+    if (!pm_is_head(nr, "List") || nr->data.function.arg_count != 2 ||
+        nr->data.function.args[0]->type != EXPR_INTEGER ||
+        nr->data.function.args[1]->type != EXPR_INTEGER || !pm_is_head(sh, "List")) return NULL;
+    slong Nmin = (slong)nr->data.function.args[0]->data.integer;
+    slong Nmax = (slong)nr->data.function.args[1]->data.integer;
+    if (Nmin < 2 || Nmax < Nmin || Nmax > 64) return NULL;
+    PmField F;
+    if (!pm_field_init(&F, a[1], a + 6, res->data.function.arg_count - 6, NULL)) return NULL;
+    if (F.kind != PM_Q && F.kind != PM_NF) { pm_field_clear(&F); return NULL; }
+    Expr* out = NULL;
+    PmMat M;
+    if (pm_mat_from_expr(&M, a[0], 0, &F)) {
+        slong n = M.r, nn = n * n;
+        int ok = n >= 1 && M.c == n && (slong)sh->data.function.arg_count == n;
+        slong* shift = malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
+        for (slong j = 0; ok && j < n; j++) {
+            const Expr* v = sh->data.function.args[j];
+            if (v->type != EXPR_INTEGER) ok = 0;
+            else shift[j] = (slong)v->data.integer;
+        }
+        gr_poly_t D; gr_poly_init(D, F.K);
+        ok = ok && pm_from_expr(D, a[4], &F) && D->length > 0;
+        slong* off = NULL; PmTerm* T = NULL; slong nt = 0;
+        int have_t = ok && pm_parse_table(&off, &T, &nt, a[5], n, &F);
+        ok = ok && have_t;
+        slong nin = ok ? nn + nt : 0;
+        ff_qtpoly_struct* in = malloc((size_t)(nin > 0 ? nin : 1) * sizeof(ff_qtpoly_struct));
+        ff_qtpoly_struct* v = malloc((size_t)(n > 0 ? n : 1) * sizeof(ff_qtpoly_struct));
+        slong* tk = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(slong));
+        for (slong i = 0; i < nin; i++) ff_qtpoly_init(in + i);
+        for (slong i = 0; i < n; i++) ff_qtpoly_init(v + i);
+        for (slong i = 0; i < nn && ok; i++) ok = pm_poly_to_qt(in + i, M.e + i, &F);
+        for (slong q = 0; q < nt && ok; q++) {
+            tk[q] = T[q].k;
+            ok = pm_poly_to_qt(in + nn + q, &T[q].f, &F);
+        }
+        /* the cap of the weak Popov reduction: a bound on its steps, for the
+         * largest power's degrees */
+        slong degsum = 0;
+        for (slong i = 0; ok && i < nn; i++) if (M.e[i].length > 0) degsum += M.e[i].length - 1;
+        slong cap = 4 * (Nmax * degsum + n) + 200;
+        slong Nout = 0;
+        if (ok && ff_wpopov_power_row(v, &Nout, in, n, nt, off, tk, Nmin, Nmax, shift, cap,
+                                      D->length - 1, F.kind == PM_NF ? F.mu : NULL, NULL)) {
+            if (Nout == 0) out = expr_new_symbol(SYM_None);
+            else {
+                Expr** ve = malloc((size_t)n * sizeof(Expr*));
+                gr_ptr e = gr_heap_init(F.K);
+                gr_poly_t P; gr_poly_init(P, F.K);
+                int okc = 1;
+                for (slong k = 0; k < n; k++) ve[k] = NULL;
+                for (slong k = 0; k < n && okc; k++) {
+                    int st = gr_poly_zero(P, F.K);
+                    for (slong d = 0; d < v[k].len && okc; d++) {
+                        okc = pm_elem_from_qt(e, v[k].c + d, &F);
+                        st |= gr_poly_set_coeff_scalar(P, d, e, F.K);
+                    }
+                    okc = okc && st == GR_SUCCESS && (ve[k] = pm_to_expr(P, &F)) != NULL;
+                }
+                if (okc)
+                    out = pm_list((Expr*[]){ expr_new_integer((int64_t)Nout), pm_list(ve, (size_t)n) }, 2);
+                else
+                    for (slong k = 0; k < n; k++) if (ve[k]) expr_free(ve[k]);
+                free(ve);
+                gr_poly_clear(P, F.K);
+                gr_heap_clear(e, F.K);
+            }
+        }
+        for (slong i = 0; i < nin; i++) ff_qtpoly_clear(in + i);
+        for (slong i = 0; i < n; i++) ff_qtpoly_clear(v + i);
+        free(in); free(v); free(tk);
+        if (have_t) pm_table_clear(off, T, nt, &F);
+        gr_poly_clear(D, F.K);
         free(shift);
         pm_mat_clear(&M, &F);
     }
@@ -1926,6 +2133,26 @@ void flint_polymat_init(void) {
         "field, dividing every entry removed). Computed via FLINT gr_poly. "
         "Returns unevaluated if out of scope.");
 
+    symtab_add_builtin(SYM_FLINT_PolynomialPowerPrincipalRow, builtin_flint_polynomialpowerprincipalrow);
+    symtab_get_def(SYM_FLINT_PolynomialPowerPrincipalRow)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialPowerPrincipalRow,
+        "FLINT`PolynomialPowerPrincipalRow[m, x, {nmin, nmax}, shifts, den, table, opts] is "
+        "{n, v}: the least n in nmin..nmax for which the ideal I^n, I = rows(m)/den in the "
+        "algebra with structure constants table (as for \"Products\"), has an element "
+        "regular at infinity, and the row v of the weak Popov form of its Hermite form "
+        "that is one (the element v/den^n), computed from images modulo primes and NOT "
+        "certified; None when two primes show no such n; unevaluated otherwise. "
+        "Over Q and Q(theta) (Extension -> {t, mu}).");
+    symtab_add_builtin(SYM_FLINT_PolynomialPrincipalRow, builtin_flint_polynomialprincipalrow);
+    symtab_get_def(SYM_FLINT_PolynomialPrincipalRow)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialPrincipalRow,
+        "FLINT`PolynomialPrincipalRow[m, x, shifts, den, opts] decides, for the square "
+        "upper triangular m over K[x] (K = Q, or Q(theta) by Extension -> {t, mu}), "
+        "whether its row module has a nonzero v with deg v_j + shifts[[j]] <= deg den: "
+        "None when a reduction modulo one prime of K proves there is none, {i, v} with "
+        "v row i of FLINT`PolynomialWeakPopovForm[m, x, shifts] (the first such row, "
+        "reconstructed alone by the certified multi-modular kernel), unevaluated when "
+        "neither applies.");
     symtab_add_builtin(SYM_FLINT_PolynomialWeakPopovForm, builtin_flint_polynomialweakpopovform);
     symtab_get_def(SYM_FLINT_PolynomialWeakPopovForm)->attributes |= ATTR_PROTECTED;
     symtab_set_docstring(SYM_FLINT_PolynomialWeakPopovForm,
@@ -1935,8 +2162,11 @@ void flint_polymat_init(void) {
         "k deg(e_j) + shifts[[j]], k given by \"DegreeScale\" -> k (default 1), "
         "and two rows with the same leading column are reduced by cancelling the "
         "leading term of the one of greater key against x^s times the other. "
-        "K and the field opts as for FLINT`PolynomialHermiteForm. Computed via "
-        "FLINT gr_poly. Returns unevaluated if out of scope.");
+        "K and the field opts as for FLINT`PolynomialHermiteForm. Over Q and "
+        "Q(theta), with \"Modular\" -> True, a square upper triangular m (a Hermite form) "
+        "and \"DegreeScale\" -> 1 is reduced by the certified multi-modular kernel "
+        "(the same form, from images mod primes; default False: the direct reduction). "
+        "Computed via FLINT gr_poly. Returns unevaluated if out of scope.");
 
     symtab_add_builtin(SYM_FLINT_PolynomialDetAdjugate, builtin_flint_polynomialdetadjugate);
     symtab_get_def(SYM_FLINT_PolynomialDetAdjugate)->attributes |= ATTR_PROTECTED;
