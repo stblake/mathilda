@@ -175,8 +175,23 @@ static void test_place_counts(void) {
     EQ("AlgebraicCurve[x^4 + y^4 - 1, {x, y}][\"PlaceCounts\", 1, Modulus -> 5]", "{8}");
     /* Hasse-Weil on the Fermat quartic over GF(125): |N - 126| <= 6 Sqrt[125] */
     EQ("Abs[AlgebraicCurve[x^4 + y^4 - 1, {x, y}][\"PlaceCounts\", 3, Modulus -> 5][[3]] - 126] <= 6 Sqrt[125]", "True");
+    /* the closed-point count (one distinct-degree factorisation per Frobenius
+     * orbit of x0, reused for every k; Zech-logarithm fields when small, and
+     * fq_nmod fields, Method -> "ClosedPoints") against the reference
+     * enumeration of every fibre over GF(p^k): smooth, singular, non-monic,
+     * singular at infinity, genus 0..6 */
+    EQ("And @@ Flatten[Table[Module[{r = 3, cc = AlgebraicCurve[c, {x, y}]},"
+       "   While[p^r > 3*10^4, r--];"
+       "   cc[\"PlaceCounts\", r, Modulus -> p] === cc[\"PlaceCounts\", r, Modulus -> p, Method -> \"ClosedPoints\"] ==="
+       "   cc[\"PlaceCounts\", r, Modulus -> p, Method -> \"Enumerate\"]],"
+       "  {c, {y^2 - x^3 - x - 1, y^2 - x^2 (x + 1), y^3 - x^7, x y^2 - x^2 - 1, x^4 + y^4 - 1,"
+       "       y^3 + x y + x^3 + 1, y^4 - x^3 - x, y^3 + x^2 y - x^4 - 1, (x^2 + 1) y^3 - x^5 + 2,"
+       "       y^4 - 2 x y^2 + x^2 - x^5 - 1, y^5 - x^3 + x, 3 y^4 + (x + 2) y^3 - x^6 + x - 5}},"
+       "  {p, {7, 11, 13, 31}}]]", "True");
     test_mute_messages();
     EQ("Check[AlgebraicCurve[y^2 - x^3, {x, y}][\"PlaceCounts\", 1, Modulus -> 2], bad, AlgebraicCurve::modp]", "bad");
+    EQ("Check[AlgebraicCurve[y^2 - x^3, {x, y}][\"PlaceCounts\", 1, Modulus -> 7, Method -> \"Nope\"], bad,"
+       " AlgebraicCurve::method]", "bad");
 }
 
 static void test_leaks(void) {

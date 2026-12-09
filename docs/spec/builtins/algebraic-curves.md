@@ -304,9 +304,24 @@ Out[5]= {1, y/(-Sqrt[2] + x)}
 - `c["PlaceCounts", r, Modulus -> p]` (v0.7037) is `{N_1, …, N_r}`, where `N_k` is the
   number of places of degree 1 of the curve's function field over GF(p^k), i.e. points of
   the smooth projective model; p must be a prime > deg_y f.
-  - Ordinary fibres count the roots of f(x0, y) in GF(p^k). The fibres over roots of
-    lc·disc, and x = ∞, count the rational Puiseux branch classes over GF(p^k) whose
-    expansion needs no field extension.
+  - Ordinary fibres are counted by closed points (unreleased: Trager timeout
+    optimisation). A closed point of degree e of the x-line is a Frobenius orbit of e
+    elements x0 of GF(p^e); one representative per orbit is enough. The places over it
+    are the irreducible factors of f(x0, y) over GF(p^e), and a factor of degree j is a
+    place of degree e·j. One distinct-degree factorisation per orbit, cut off at degree
+    r/e, gives the number A_d of places of each degree d ≤ r, and then
+    N_k = Σ_{d | k} d·A_d for every k at once. At the top degree only
+    gcd(f(x0, y), y^q − y) is needed.
+  - Fields of order up to 2^23 use Zech logarithms (`fq_zech`), with the y^q powering
+    done on small coefficient arrays; larger ones use `fq_nmod`.
+  - Against the former enumeration (every x0 in GF(p^k) for every k, roots found one by
+    one): a genus-4 sextic mod 19 took 53 s and now takes 0.6 s; a genus-4 quartic
+    mod 41 (q = 41^4) took about 139 s with `fq_nmod` and now takes 16.5 s.
+  - The fibres over roots of lc·disc, and x = ∞, count the rational Puiseux branch
+    classes over GF(p^k) whose expansion needs no field extension.
+  - `Method -> "Enumerate"` runs the former enumeration, and `Method -> "ClosedPoints"`
+    runs the closed-point count without Zech tables. Both are reference routes for the
+    tests, and both give the same counts.
   - With N_1..N_g, Newton's identities give the L-polynomial and the class number
     #Jac(GF(p)) = L(1). Trager's torsion test on general curves uses it.
   - p^r is bounded by 4·10^7.

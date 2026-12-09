@@ -96,7 +96,8 @@ void  ac_register_property(const char* name, const char* head, AcPropFn fn,
 
 /* Register Method -> "method" of property `prop` (whose top-level head is
  * `head`): also the builtin head`method (Protected, with `doc`), which takes
- * the same arguments as `head`. */
+ * the same arguments as `head`.  head may be NULL for a property without a
+ * top-level head (then only Method -> "method" reaches it). */
 void  ac_register_method(const char* prop, const char* head, const char* method,
                          AcPropFn fn, const char* doc);
 
@@ -253,6 +254,9 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H);
 /* N[k-1] = number of degree-1 places of f over GF(p^k), k = 1..rmax
  * (ac_zeta.c); p > deg_y f.  0 on failure. */
 int   ac_place_counts(const ac_bpoly_t f, ulong p, slong rmax, slong* N);
+/* The same by enumerating every fibre over GF(p^k) for every k: the
+ * reference implementation (Method -> "Enumerate"). */
+int   ac_place_counts_enum(const ac_bpoly_t f, ulong p, slong rmax, slong* N);
 #endif
 
 AcCurve* ac_curve_lookup(const Expr* canon);

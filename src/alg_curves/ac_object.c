@@ -106,6 +106,22 @@ void ac_register_property(const char* name, const char* head, AcPropFn fn,
 
 void ac_register_method(const char* prop, const char* head, const char* method,
                         AcPropFn fn, const char* doc) {
+    if (!head) {
+        /* a property without a top-level head: Method -> "method" only */
+#ifdef USE_FLINT
+        if (g_nmethods < AC_MAX_METHODS) {
+            AcMethod* m = &g_methods[g_nmethods++];
+            m->prop = prop;
+            m->name = method;
+            m->head = NULL;
+            m->fn = fn;
+        }
+#else
+        (void)prop; (void)method; (void)fn;
+#endif
+        (void)doc;
+        return;
+    }
     size_t hl = strlen(head), ml = strlen(method);
     char* full = malloc(hl + ml + 2);
     memcpy(full, head, hl);
@@ -504,7 +520,7 @@ static Expr* builtin_ac_method_head(Expr* res) {
     const char* head = res->data.function.head->data.symbol.name;
     const AcMethod* m = NULL;
     for (size_t i = 0; i < g_nmethods; i++)
-        if (strcmp(g_methods[i].head, head) == 0) { m = &g_methods[i]; break; }
+        if (g_methods[i].head && strcmp(g_methods[i].head, head) == 0) { m = &g_methods[i]; break; }
     if (!m) return NULL;
     const AcProp* p = find_prop_by_name(m->prop);
     if (!p) return NULL;
