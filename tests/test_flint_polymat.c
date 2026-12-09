@@ -272,6 +272,13 @@ static void test_weak_popov_modular(void) {
     TR_TRUE("Head[FLINT`PolynomialPrincipalRow[{{x, 1}, {0, x}}, x, {0, 0}, x, Modulus -> 7]] === FLINT`PolynomialPrincipalRow");
     TR_EQ("FLINT`PolynomialPrincipalRow[{{x, 1}, {0, x}}, x, {0, 0}, x]", "{1, {x, 1}}");
     TR_EQ("FLINT`PolynomialPrincipalRow[{{x^2, 1}, {0, x^2}}, x, {0, 0}, x]", "None");
+    /* the least principal power: on y^2 = x (w_1 w_1 = x w_0), I = (x, y) has
+     * I^2 = (x); with den x and shifts {0, 1} the element x/x^2 of I^2/x^2 is
+     * regular at infinity, and N = 2 is found from images */
+    TR_EQ("FLINT`PolynomialPowerPrincipalRow[{{x, 0}, {0, 1}}, x, {2, 4}, {0, 1}, x,"
+          " {{{0, 1}, {1, 1}}, {{1, 1}, {0, x}}}]", "{2, {x, 0}}");
+    TR_TRUE("Head[FLINT`PolynomialPowerPrincipalRow[{{x, 0}, {0, 1}}, x, {1, 4}, {0, 1}, x,"
+            " {{{0, 1}, {1, 1}}, {{1, 1}, {0, x}}}]] === FLINT`PolynomialPowerPrincipalRow");   /* nmin < 2 */
     /* "Modular" is an opt-in: a non-triangular input is reduced directly */
     TR_EQ("FLINT`PolynomialWeakPopovForm[{{x^2 + 1, x}, {x, 1}}, x, {0, 0}, \"Modular\" -> True]", "{{1, 0}, {0, 1}}");
     TR_TRUE("AllTrue[{FLINT`PolynomialPrincipalRow, FLINT`PolynomialPowerPrincipalRow}, MemberQ[Attributes[#], Protected] &]");

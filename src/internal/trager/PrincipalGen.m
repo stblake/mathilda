@@ -43,10 +43,11 @@ principalGenerator[F_Association, B_Association, I_Association] := Module[{x = B
 (* order-3 multiple, whose other rows reach 24690 digits while its regular    *)
 (* row has 19.  Without a conclusion the full form runs as before.           *)
 principalRowModular::usage = "principalRowModular[F, B, I] is None when reduction modulo one prime of F proves that the degree-0 divisor of the ideal I (Hermite form I[\"M\"], denominator I[\"den\"]) is not principal, {i, v} when v, row i of the weak Popov form of I[\"M\"] (normalizeAtInfinity), is certified to generate it, and anything else without a conclusion. Over Q and number fields, with the native kernels and tragerOption[\"ModularPrincipalTest\"] (default True).";
-principalRowModular[F_Association, B_Association, I_Association] := (
+principalRowModular[F_Association, B_Association, I_Association] :=
   If[!TrueQ[tragerOption["ModularPrincipalTest"]] || !nativeQ[F] || !MemberQ[{"Q", "NF"}, F["Type"]] ||
-     !VectorQ[B["delta"], IntegerQ], Return[$Failed]];
-  FLINT`PolynomialPrincipalRow[I["M"], B["x"], B["delta"], I["den"], Sequence @@ nativeOpts[F]]);
+     !VectorQ[B["delta"], IntegerQ],
+    $Failed,
+    FLINT`PolynomialPrincipalRow[I["M"], B["x"], B["delta"], I["den"], Sequence @@ nativeOpts[F]]];
 
 principalQ::usage = "principalQ[F, B, I] is True when the degree-0 divisor with ideal I is principal.";
 principalQ[F_Association, B_Association, I_Association] := principalGenerator[F, B, I] =!= None;
