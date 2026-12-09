@@ -290,6 +290,30 @@ static void test_torsion(void) {
     tg_nonelem("Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)]", "x/(y - x)");
     TR_TRUE("MatchQ[catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)], y, x, \"Trager\"]],"
             " tragerFail[\"NonElementary\", _String?(StringContainsQ[#, \"disagree\"] &), ___]]");
+    /* the order mod p one prime of h at a time agrees with the former
+     * strip-one-factor-at-a-time search, on every class the pipeline asks for;
+     * and the class through the degree-0 lattice (generalClassModPLattice, the
+     * route for large coefficients) has the same order as the class reduced
+     * from the ideal product itself, on those classes and on multiples */
+    /* (global helper names: a rule stored from inside Module would carry its
+     * renamed locals) */
+    TR_TRUE("tOrdRef[md_, c_] := Module[{Fp = md[\"F\"], Bp = md[\"Bp\"], cl, o = md[\"h\"]},"
+            "   cl = jacWithGenerators[Fp, Bp, generalClassModP[md, c]];"
+            "   If[jacZeroQ[cl], Return[1, Module]];"
+            "   If[!jacZeroQ[jacMultiple[Fp, Bp, cl, o]], Return[\"lagrange\", Module]];"
+            "   Do[While[Mod[o, pr] === 0 && o > 1 && jacZeroQ[jacMultiple[Fp, Bp, cl, o/pr]], o = o/pr],"
+            "     {pr, First /@ FactorInteger[md[\"h\"]]}];"
+            "   o];"
+            " tOrdWith[md_, c_, k_] := Block[{}, tragerOption[\"DirectClassMaxCoefficient\"] = k;"
+            "   With[{o = generalOrderModP[md, c]}, tragerOption[\"DirectClassMaxCoefficient\"] = 8; o]];"
+            " tOrdOrig = DownValues[generalOrderModP]; tOrdCalls = {}; tOrdIn = False;"
+            " DownValues[generalOrderModP] = Prepend[tOrdOrig, HoldPattern[generalOrderModP[md_, c_]] /; !tOrdIn :>"
+            "   Block[{tOrdIn = True}, With[{a = generalOrderModP[md, c]}, AppendTo[tOrdCalls, {md, c, a === tOrdRef[md, c]}]; a]]];"
+            " catchTrager[integrateGeneralCurve[x/(y - x), Expand[(y - x)^2 - (x^4 + 10 x^2 - 96 x - 70)], y, x, \"Trager\"]];"
+            " DownValues[generalOrderModP] = tOrdOrig;"
+            " Length[tOrdCalls] >= 2 && And @@ tOrdCalls[[All, 3]] &&"
+            " And @@ Flatten[Table[tOrdWith[e[[1]], j e[[2]], -1] === tOrdWith[e[[1]], j e[[2]], Infinity],"
+            "   {e, tOrdCalls}, {j, {1, 3, 7}}]]");
 }
 
 /* ---- the general record over a number field (P2b) ---------------------------- */
@@ -404,6 +428,40 @@ static void test_native(void) {
             "    elementInverse[fieldQ[], tb, {z^2 + 1, z, 1}], idealInverse[fieldQ[], tb, tJ]}];"
             " Max[Length /@ Flatten[tb[\"tensor\"], 1]] >= 2 &&"
             " With[{a = cmp[True], b = cmp[False]}, tragerOption[\"NativeKernels\"] = True; a === b]]");
+    /* the ideal inverse with its Hermite forms modulo det M (and nrm den)
+     * equals the plain one (tragerOption["ModularIdeals"] -> False), over Q
+     * and over Q(2^(1/3)), on integral and fractional ideals, and inverts */
+    TR_TRUE("Module[{tg, tb, tK, tbK, tI, tJ, tIK, tJK, inv},"
+            " tg = Expand[z^3 (Expand[y^3 + x y + x^3 + 1] /. {x -> 2 + 1/z, y -> tyy/z})] /. tyy -> y;"
+            " tb = generalCurve[tg, y, z, 1];"
+            " tK = fieldNF[t, t^3 - 2, 2^(1/3)];"
+            " tbK = generalCurve[tg, y, z, 1, tK];"
+            " tI = idealFromGenerators[fieldQ[], tb, {{(z + 3) (z^2 + 1), 0, 0}, {z^2 + 1, z, 1}}];"
+            " tJ = idealTimes[fieldQ[], tb, tI, idealInverse[fieldQ[], tb,"
+            "   idealFromGenerators[fieldQ[], tb, {{(z - 1)^2, 0, 0}, {2, 1 + z, z}}]]];"
+            " tIK = idealFromGenerators[tK, tbK, {{(z + t)^2 (z - 1), 0, 0}, {z - t, t z, 1}}];"
+            " tJK = idealPower[tK, tbK, tIK, 2];"
+            " inv[F_, B_, I_, mod_] := Block[{}, tragerOption[\"ModularIdeals\"] = mod;"
+            "   With[{r = idealInverse[F, B, I]}, tragerOption[\"ModularIdeals\"] = True; r]];"
+            " And @@ Table[With[{a = inv[c[[1]], c[[2]], c[[3]], True], b = inv[c[[1]], c[[2]], c[[3]], False]},"
+            "     a === b && idealEqualQ[c[[1]], c[[2]], idealTimes[c[[1]], c[[2]], c[[3]], a], idealUnit[c[[2]]]]],"
+            "   {c, {{fieldQ[], tb, tI}, {fieldQ[], tb, tJ}, {tK, tbK, tIK}, {tK, tbK, tJK}}}]]");
+    /* a residue ideal <D, h> modulo D (idealFromGenerators[.., D]) is the plain
+     * one, and the support gcd(D, Res_Z(nrm, f)) from the norm reduced mod D
+     * (residueResultantModD) is the one from the full resultant */
+    TR_TRUE("Module[{tg, tK, tbK, D, h, nrm, f},"
+            " tg = Expand[z^3 (Expand[y^3 + x y + x^3 + 1] /. {x -> 2 + 1/z, y -> tyy/z})] /. tyy -> y;"
+            " tK = fieldNF[t, t^3 - 2, 2^(1/3)];"
+            " tbK = generalCurve[tg, y, z, 1, tK];"
+            " D = kc[tK, (z - t) (z^2 + z + 1) (z + 3)];"
+            " h = {kc[tK, z^2 - t], z + 1, t z};"
+            " nrm = kc[tK, Expand[(Z^3 - (z + t) Z + z^2 - 1) (Z - 2 z)]];"
+            " f = kc[tK, Z^2 - t Z + 1];"
+            " idealFromGenerators[tK, tbK, {D afOne[tbK], h}, D] === idealFromGenerators[tK, tbK, {D afOne[tbK], h}] &&"
+            " kGCD[tK, D, residueResultantModD[tK, tbK, nrm, D, f, Z], z] ==="
+            "   kGCD[tK, D, kc[tK, Resultant[nrm, f, Z]], z] &&"
+            " kGCD[tK, D, residueResultantModD[tK, tbK, nrm, D, Z - 2 z, Z], z] ==="
+            "   kGCD[tK, D, kc[tK, Resultant[nrm, Z - 2 z, Z]], z]]");
 }
 
 /* ---- P8b: constants, the constant field K0, Kauers ------------------------ */

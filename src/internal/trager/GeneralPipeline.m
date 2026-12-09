@@ -132,7 +132,7 @@ residueDivisorIdeal[K_Association, B_Association, G_List, Dn_, Da_, alpha_, e_In
   (* the value G/Dn' uses the derivative of the FULL squarefree denominator *)
   Dp = D[Dn, x];
   gen = MapIndexed[kc[K, #1 - If[First[#2] === 1, alpha Dp, 0]] &, G];
-  J = idealFromGenerators[K, B, {kc[K, Da] afOne[B], gen}];
+  J = idealFromGenerators[K, B, {kc[K, Da] afOne[B], gen}, Da];
   If[e === 1, J, idealPowerPlusD[K, B, J, e, Da]]];
 
 idealPowerPlusD::usage = "idealPowerPlusD[K, B, J, e, Da] is J^e + <Da> for an integral ideal J containing Da, formed as P -> P J + <Da> (e - 1 times): every intermediate ideal contains Da O, so its Hermite form stays reduced modulo Da instead of growing with e (J^6 in full over a residue field took 50 s a divisor on a degree-6 curve).";
@@ -154,13 +154,24 @@ residueFactorIdeal[K_Association, B_Association, G_List, Dn_, Df_, f_, Z_Symbol,
     H = afPlus[K, afTimes[K, B, H, G], afScale[K, kc[K, cs[[i + 1]] Dp^(d - i)], afOne[B]]];
     H = kRem[K, #, kc[K, Df], x] & /@ H,
     {i, d - 1, 0, -1}];
-  J = idealFromGenerators[K, B, {kc[K, Df] afOne[B], H}];
+  J = idealFromGenerators[K, B, {kc[K, Df] afOne[B], H}, Df];
   If[e === 1, J, idealPowerPlusD[K, B, J, e, Df]]];
 
 residueFactorSupport::usage = "residueFactorSupport[K, B, nrm, Dn, f, Z] is D_f = gcd(Dn, Res_Z(nrm, f)) over K: the factor of Dn under the places whose value G/Dn' is a root of the monic f (residueSupport for a linear f).";
 residueFactorSupport[K_Association, B_Association, nrm_, Dn_, f_, Z_Symbol] := If[Exponent[f, Z] === 1,
   residueSupport[K, B, nrm, Dn, -kc[K, Coefficient[f, Z, 0] kInv[K, Coefficient[f, Z, 1]]], Z],
-  kMonic[K, kGCD[K, kc[K, Dn], kc[K, Resultant[nrm, f, Z]], B["x"]], B["x"]]];
+  kMonic[K, kGCD[K, kc[K, Dn], residueResultantModD[K, B, nrm, Dn, f, Z], B["x"]], B["x"]]];
+
+residueResultantModD::usage = "residueResultantModD[K, B, nrm, D, f, Z] is Res_Z(nrm, f) modulo D over K (nrm in K[x][Z] with leading coefficient prime to D, f monic in Z over K): the Z-coefficients of nrm are reduced modulo D first, so the resultant is formed from polynomials of degree < deg D in x instead of the full norm. gcd(D, Res) = gcd(D, Res mod D), so residueFactorSupport is unchanged. With tragerOption[\"ModularIdeals\"] False, the full resultant.";
+residueResultantModD[K_Association, B_Association, nrm_, D_, f_, Z_Symbol] := Module[{x = B["x"], Dk = kc[K, D], cs, d, nr},
+  If[!TrueQ[tragerOption["ModularIdeals"]] || kDeg[K, Dk, x] <= 0, Return[kc[K, Resultant[nrm, f, Z]], Module]];
+  cs = CoefficientList[nrm, Z];
+  d = Length[cs] - 1;
+  (* the leading coefficient must stay a unit mod D: the Sylvester matrix of the
+     reduced pair is then the reduction of the original one *)
+  If[d < 1 || kDeg[K, kGCD[K, Dk, kc[K, cs[[-1]]], x], x] > 0, Return[kc[K, Resultant[nrm, f, Z]], Module]];
+  nr = Sum[kRem[K, kc[K, cs[[i + 1]]], Dk, x] Z^i, {i, 0, d}];
+  kRem[K, kc[K, Resultant[nr, f, Z]], Dk, x]];
 
 generalTraceCertificate::usage = "generalTraceCertificate[B, r, Dn, G, nrm, R, Z] looks for a non-elementarity certificate over the field Q(gamma) of ONE residue, as traceCertificate does on radical curves: if r = Sum c_j du_j/u_j then for every Q-linear lambda on the residues' span Sum lambda(alpha) delta_alpha is torsion.  lambda_j(alpha) = Tr(alpha gamma^j) is constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) (residueFactorIdeal) is defined over Q(gamma), of degree deg q instead of that of the splitting field. Each is tested by two good primes (generalTorsionOrder: orders that disagree are a certificate) and, when it is not principal, by one exact test of its only possible multiple N; a certificate is thrown, otherwise Null (no verdict). Not over Q(i), radical constants or parameters, where the trace is not Q-valued.";
 generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[{qs, disc},
@@ -436,9 +447,17 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
            (an antiderivative found so is verified), and otherwise the
            decline stands -- never a certificate *)
         If[!tragerRetryableQ[mds], Throw[mds, "TragerFail"]];
-        Nj = SelectFirst[Range[2, 12], principalGenerator[K, BK, idealPower[K, BK, Ij, #]] =!= None &, None];
-        If[Nj === None, Throw[mds, "TragerFail"]];
-        u = principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]],
+        (* the powers Ij^N, N = 2..12, one product each (P <- P Ij) rather
+           than each from scratch; the ideals, hence the generators, are the
+           same (canonical Hermite form and denominator) *)
+        Nj = None;
+        Module[{Pw = Ij, uN, nn},
+          Do[
+            Pw = idealTimes[K, BK, Pw, Ij];
+            uN = principalGenerator[K, BK, Pw];
+            If[uN =!= None, Nj = nn; u = uN; Break[]],
+            {nn, 2, 12}]];
+        If[Nj === None, Throw[mds, "TragerFail"]],
         Nj = generalTorsionOrder[ctx, mds, qb["coeffs"][[All, j]]];
         generalTorsionScreen[ctx, mds, qb["coeffs"][[All, j]], Nj];
         If[Nj > 1, u = principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]]];

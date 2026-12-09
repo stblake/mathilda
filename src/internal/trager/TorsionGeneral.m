@@ -134,21 +134,66 @@ generalModPData[ctx_Association, p_Integer] := Module[
   If[h === None, Return[None, Module]];
   <|"p" -> p, "F" -> Fp, "Bp" -> Bp, "deltas" -> deltas, "h" -> h|>];
 
-generalClassModP::usage = "generalClassModP[md, c] is the reduced class over GF(p) (md from generalModPData) of the divisor Sum_i c_i delta_i.";
+generalClassModP::usage = "generalClassModP[md, c] is the reduced class over GF(p) (md from generalModPData) of the divisor Sum_i c_i delta_i. Small c: the ideal Prod delta_i^c_i, reduced once. Large c (trace functionals reach c_i ~ 10^4): the degree-0 lattice route, generalClassModPLattice.";
 generalClassModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], J},
+  If[TrueQ[tragerOption["ModularIdeals"]] && Max[Abs[c]] > tragerOption["DirectClassMaxCoefficient"],
+    Return[generalClassModPLattice[md, c], Module]];
+  generalClassModPDirect[md, c]];
+
+generalClassModPDirect::usage = "generalClassModPDirect[md, c] is generalClassModP by one ideal product Prod delta_i^c_i and one reduction.";
+generalClassModPDirect[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], J},
   J = idealUnit[Bp];
   Do[If[c[[i]] =!= 0, J = idealTimes[Fp, Bp, J, idealPower[Fp, Bp, md["deltas"][[i]], c[[i]]]]], {i, Length[c]}];
   jacClass[Fp, Bp, J, 0]];
 
+degreeZeroBasis::usage = "degreeZeroBasis[d] is {U, g} for an integer vector d (r >= 1 entries): U unimodular (r x r, integer) with U . d = {g, 0, ..., 0}, g = gcd(d) up to sign; rows 2..r of U are then a basis of the lattice {v in Z^r : v . d = 0}. Built by extended Euclid steps on pairs, as a Hermite form of the column d.";
+degreeZeroBasis[d_List] := Module[{r = Length[d], U = IdentityMatrix[Length[d]], w = d, g, s, t, a, b, r1, ri},
+  Do[
+    Which[
+      w[[i]] === 0, Null,
+      w[[1]] === 0, U[[{1, i}]] = U[[{i, 1}]]; w[[{1, i}]] = w[[{i, 1}]],
+      True,
+        a = w[[1]]; b = w[[i]];
+        {g, {s, t}} = ExtendedGCD[a, b];
+        r1 = U[[1]]; ri = U[[i]];
+        U[[1]] = s r1 + t ri; U[[i]] = (b/g) r1 - (a/g) ri;
+        w[[1]] = g; w[[i]] = 0],
+    {i, 2, r}];
+  {U, w[[1]]}];
+
+generalClassModPLattice::usage = "generalClassModPLattice[md, c] is generalClassModP for large c without the ideal Prod delta_i^c_i (degree ~ Sum |c_i| deg delta_i, whose one reduction is a weak Popov form of that degree). The integer vectors v with Sum v_i deg delta_i = 0 form a lattice with basis u_2..u_r (degreeZeroBasis), c = Sum lambda_k u_k, and the class of c is Sum lambda_k [u_k]: each [u_k] (small entries) by the direct route, then multiples and sums of reduced classes (jacMultiple, jacAdd), whose degrees stay bounded. The class is the same; its reduced representative may differ (P has degree n, the reduced form is not unique), which no caller reads: the order mod p is a class invariant.";
+generalClassModPLattice[md_Association, c_List] := Module[
+  {Fp = md["F"], Bp = md["Bp"], degs, U, g, lam, acc = None, cls},
+  degs = idealNormDegree[Fp, Bp, #] & /@ md["deltas"];
+  If[c . degs =!= 0, throwInternal["generalClassModPDegree", <|"c" -> c, "degs" -> degs|>]];
+  {U, g} = degreeZeroBasis[degs];
+  lam = LinearSolve[Transpose[U], c];
+  If[!VectorQ[lam, IntegerQ] || (lam[[1]] =!= 0 && g =!= 0) || lam . U =!= c,
+    throwInternal["generalClassModPLattice", <|"c" -> c, "U" -> U|>]];
+  Do[
+    If[lam[[k]] =!= 0,
+      cls = jacMultiple[Fp, Bp, generalClassModPDirect[md, Sign[lam[[k]]] U[[k]]], Abs[lam[[k]]]];
+      acc = If[acc === None, cls, jacAdd[Fp, Bp, acc, cls]]],
+    {k, Length[lam]}];
+  If[acc === None, generalClassModPDirect[md, 0 c], acc]];
+
 generalOrderModP::usage = "generalOrderModP[md, c] is the order of the class of Sum_i c_i delta_i in Jac(C_p)(GF(p)): a divisor of the class number h, found by removing primes of h while the class stays annihilated. h c != 0 is an internal error (Lagrange).";
-generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], cl, o = md["h"]},
+generalOrderModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], cl, h = md["h"], o = 1, Q, k},
   cl = jacWithGenerators[Fp, Bp, generalClassModP[md, c]];
   If[jacZeroQ[cl], Return[1, Module]];
-  If[!jacZeroQ[jacMultiple[Fp, Bp, cl, o]],
-    throwInternal["generalTorsionLagrange", <|"p" -> md["p"], "h" -> o|>]];
+  (* The order one prime at a time: for h = Prod pr^e, the pr-part of the
+     order is the least pr^k with pr^k (h/pr^e) cl = 0, k <= e.  One multiple
+     by h/pr^e and at most e multiplications by pr per prime, instead of a
+     multiple by o/pr for every prime factor stripped from o.  Lagrange
+     (h cl = 0) is asserted at every prime: pr^e (h/pr^e) cl = h cl. *)
   Do[
-    While[Mod[o, pr] === 0 && o > 1 && jacZeroQ[jacMultiple[Fp, Bp, cl, o/pr]], o = o/pr],
-    {pr, First /@ FactorInteger[md["h"]]}];
+    With[{pr = pe[[1]], e = pe[[2]]},
+      Q = If[h === pr^e, cl, jacMultiple[Fp, Bp, cl, h/pr^e]];
+      k = 0;
+      While[!jacZeroQ[Q] && k < e, Q = jacMultiple[Fp, Bp, Q, pr]; k++];
+      If[!jacZeroQ[Q], throwInternal["generalTorsionLagrange", <|"p" -> md["p"], "h" -> h|>]];
+      o *= pr^k],
+    {pe, FactorInteger[h]}];
   o];
 
 generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order; a decline when fewer exist below the search bound.";
