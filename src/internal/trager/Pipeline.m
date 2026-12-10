@@ -253,6 +253,7 @@ reduceRadicalPowers[e_, yh_Symbol, n_Integer, g_] := Module[{roots, syms, t, r},
    between (~1.6 KB per Integrate[1/(x^4 + 1)^(1/4), x] that never came back).
    A nested entry (Bronstein calling in, a sub-curve) shares the scope; Block
    restores, and so frees, them on every exit path. *)
+tragerDescent::usage = "tragerDescent[body] evaluates body as one top-level descent of the package (TragerIntegrate, TragerIntegrateCurve): the memos that only hit inside one descent are cleared when the outermost descent ends; nested calls evaluate body directly.";
 SetAttributes[tragerDescent, HoldAll];
 tragerDescent[body_] := If[TrueQ[tragerInDescent], body,
   Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>}, body]];

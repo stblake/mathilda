@@ -6728,6 +6728,41 @@ In[7]:= GeneralisedGoursat`ElementaryIntegralQ[1/(t^2 (t^3 - 1)^(1/3)), t]
 Out[7]= False
 ```
 
+## The Trager` and Bronstein` libraries
+
+Every function of the Trager package (`src/internal/trager/`) and of the Bronstein
+package (`src/internal/bronstein/`) is visible in its public context, as the Risch
+library's steps are in `Risch``. The public name is the function's name with the first
+letter capitalised:
+- `Trager`Hnf` is `hnf`, `Trager`GeneralClassNumber` is `generalClassNumber`,
+  `Trager`JacReduce` is `jacReduce`;
+- `Bronstein`BrIntegrateBody` is `brIntegrateBody`.
+
+So `?Trager`*` and `?Bronstein`*` list the whole library (about 430 and 350 functions),
+and every step can be called on its own:
+
+```
+In[1]:= Trager`Hnf[Trager`FieldQ[], {{x, 1}, {0, x^2}}, x]
+Out[1]= {{x, 1}, {0, x^2}}
+
+In[2]:= Trager`GeneralClassNumber[y^2 - z^3 - z - 1, y, z, 7, 1, 2]   (* #J over GF(49) *)
+Out[2]= 55
+```
+
+Each public symbol is an alias, created when the package loads (`tragerExportLibrary`,
+`src/internal/trager/Common.m`):
+- it has the same attributes as the implementation, so a held function stays held;
+- the call is passed on unchanged;
+- its usage is the function's own, prefixed with the name of the implementation;
+- it is Protected.
+
+The implementations stay in the private contexts, where the packages call one another
+by their short names. A name that already exists in `System``, `Mathilda`` or the
+public context itself (the predicates, `TragerIntegrate`, `BronsteinIntegrate`) is not
+exported. Both packages load on first use (`Integrate[..., Method -> "Trager" |
+"Bronstein"]`, a predicate, or `LoadModule["trager/Trager.m"]`), and the aliases exist
+from then on.
+
 ## Integrate`SigmaDecomposition — Cherry 1986 Theorem 4.4
 
 `Integrate`SigmaDecomposition[Phi, {f1, ..., fm}, x]` gives the degree-1

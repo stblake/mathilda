@@ -325,7 +325,7 @@ primitiveFieldByNormK0[q_, Z_Symbol, t_Symbol, r1_] := Module[
   F1 = Append[F1, "rel" -> relativeStructure[F1, gm, q, Z, tragerExtension[]]];
   <|"F" -> F1, "gamma" -> gm|>];
 
-relativeStructure::usage = "relativeStructure[F, gm, q, Z, gens0] describes the absolute number field F = Q(delta) = K0(gamma) of fieldOfRoot relative to K0 = Q(gens0): gamma = gm (a polynomial in F's generator) a root of q(Z), irreducible of degree d over K0, and K0 with generator theta0 of degree m0. It returns <|"Z", "q", "d", "theta0", "m0", "Minv", "s"|>: Minv inverts the matrix of the basis theta0^i gamma^j (i < m0, j < d; index i + m0 j) in F's power basis, and s the power sums of the roots of q over K0 (s_j = Sum gamma_k^j, j < d) for the relative trace.";
+relativeStructure::usage = "relativeStructure[F, gm, q, Z, gens0] describes the absolute number field F = Q(delta) = K0(gamma) of fieldOfRoot relative to K0 = Q(gens0): gamma = gm (a polynomial in F's generator) a root of q(Z), irreducible of degree d over K0, and K0 with generator theta0 of degree m0. It returns <|\"Z\", \"q\", \"d\", \"theta0\", \"m0\", \"Minv\", \"s\"|>: Minv inverts the matrix of the basis theta0^i gamma^j (i < m0, j < d; index i + m0 j) in F's power basis, and s the power sums of the roots of q over K0 (s_j = Sum gamma_k^j, j < d) for the relative trace.";
 relativeStructure[F_Association, gm_, q_, Z_Symbol, gens0_List] := Module[
   {cf0 = gfConstField[gens0], th0, m0, d = Exponent[q, Z], D0, t = F["t"], rep0, cols, M},
   th0 = cf0["theta"]; m0 = Exponent[cf0["mu"], cf0["g"]];

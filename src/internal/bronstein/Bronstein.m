@@ -121,5 +121,8 @@ Bronstein`ElementaryIntegralQ[f_, x_Symbol] := With[{v = brEIQVerdict[f, x]}, v 
 Protect[Bronstein`ElementaryIntegralQ];
 
 
+(* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
+Trager`Private`tragerExportLibrary["Bronstein`", "Bronstein`Private`"];
+
 End[];
 EndPackage[];

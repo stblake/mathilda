@@ -100,6 +100,7 @@ generalNFRun[B_Association, fn_] := With[{nf = B["NF"]},
 
 generalNFBack::usage = "generalNFBack[B, e] reads the expression e over the number field of B[\"NF\"] (polynomials or rational functions in its generator) back to explicit constants.";
 generalNFBack[B_Association, e_] := generalNFBackK[B["NF"][[1]], e];
+generalNFBackK::usage = "generalNFBackK[K0, e] reads the expression e over the number field K0 (polynomials or rational functions in its generator) back to explicit constants: generalNFBack with the field given directly.";
 generalNFBackK[K0_Association, e_] := With[{t = Together[e]},
   Expand[constFieldReadback[K0, Numerator[t]]]/Expand[constFieldReadback[K0, Denominator[t]]]];
 

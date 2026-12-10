@@ -50,6 +50,43 @@ catchTrager::usage = "catchTrager[expr] evaluates expr and returns its value, or
 SetAttributes[catchTrager, HoldFirst];
 catchTrager[expr_] := Catch[expr, "TragerFail"];
 
+(* -------------------------------------------------------------------------- *)
+(* The library in the public context.  Every function of the package (a      *)
+(* private symbol with definitions and a usage) is also visible as            *)
+(* Trager`Name -- its name with the first letter capitalised, the convention  *)
+(* of Risch` (Risch`HermiteReduce, ...) -- so that ?Trager`* lists the whole  *)
+(* library and every step can be called on its own.  The public symbol is an *)
+(* alias: same attributes (a HoldFirst function stays one), the call passed   *)
+(* on unchanged, the usage of the function, Protected.  The implementation   *)
+(* stays in the private context, where the package's own code calls it by    *)
+(* its short name.  A name that already exists elsewhere (System`, Mathilda`, *)
+(* or the public context itself) is not exported.  Bronstein.m exports its     *)
+(* package the same way.                                                      *)
+(* -------------------------------------------------------------------------- *)
+tragerExportLibrary::usage = "tragerExportLibrary[pub, priv] makes every function of the private context priv (a symbol with DownValues and a usage message) visible in the public context pub as an alias pub <> Name, Name the short name with its first letter capitalised: the same attributes, the call passed on, the usage of the function, Protected. Names that exist already in pub, System` or Mathilda` are skipped. Returns the list of public names made.";
+tragerExportLibrary[pub_String, priv_String] := Module[{made = {}, taken},
+  (* the names in use, read once (a Names call per candidate cost ~1 s per package) *)
+  taken = Association[(Last[StringSplit[#, "`"]] -> True) & /@ Join[Names[pub <> "*"], Names["System`*"], Names["Mathilda`*"]]];
+  Do[
+    Module[{short, cap, P, full = name},
+      (* Names gives the short name for the current context (the package is
+         being loaded in it) and the full name otherwise *)
+      If[StringStartsQ[name, priv], short = StringDrop[name, StringLength[priv]], short = name; full = priv <> name];
+      If[StringLength[short] > 0 && LetterQ[StringTake[short, 1]] &&
+         TrueQ[ToExpression["Length[DownValues[" <> full <> "]] > 0 && StringQ[MessageName[" <> full <> ", \"usage\"]]"]],
+        cap = ToUpperCase[StringTake[short, 1]] <> StringDrop[short, 1];
+        P = pub <> cap;
+        If[!KeyExistsQ[taken, cap],
+          ToExpression[
+            "Attributes[" <> P <> "] = Attributes[" <> full <> "]; " <>
+            P <> "[Trager`Private`tragerExportArgs___] := " <> full <> "[Trager`Private`tragerExportArgs]; " <>
+            P <> "::usage = \"" <> P <> " is the library function " <> short <> " of the package (implementation " <>
+              full <> "): \" <> MessageName[" <> full <> ", \"usage\"]; " <>
+            "Protect[" <> P <> "]"];
+          AppendTo[made, P]]]],
+    {name, Names[priv <> "*"]}];
+  made];
+
 tragerFailQ::usage = "tragerFailQ[e] is True when e is a tragerFail[...] object.";
 tragerFailQ[e_] := MatchQ[e, _tragerFail];
 

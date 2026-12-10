@@ -24,6 +24,8 @@ static void test_helpers(void) {
     BR_TRUE("MatchQ[Log[x], brKernelPattern[]] && MatchQ[E^x, brKernelPattern[]]");
     BR_FALSE("MatchQ[x^2, brKernelPattern[]]");
     BR_TRUE("MatchQ[Sin[x], _?(!FreeQ[#, brUnsupportedHeads[]] &)]");
+    /* the formal expansion of a log argument over products and powers */
+    BR_TRUE("brLogArgExpand[x^2 (1 + x)] === 2 Log[x] + Log[1 + x]");
     BR_TRUE("brDependsQ[x + t, {t}]");
     BR_FALSE("brDependsQ[x^2, {t}]");
     BR_TRUE("brDependsQ[Log[x], {x, t}]");

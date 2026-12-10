@@ -168,6 +168,7 @@ brSplitLogExponent[x_Symbol, monos_List, b_] := Module[{be = Expand[b], logs, rs
 brLogExpand::usage = "brLogExpand[Log[a]] expands the argument of a logarithm the way the transcendental integrator does (rt_expand_logs): Log[a b] -> Log[a] + Log[b], Log[b^p] -> p Log[b], recursively; any other argument is kept. Equal to Log[a] up to a locally constant branch difference only.";
 brLogExpand[Log[a_]] := brLogArgExpand[a];
 brLogExpand[e_] := e;
+brLogArgExpand::usage = "brLogArgExpand[a] expands Log[a] over a product and powers: Log[a b] -> brLogArgExpand[a] + brLogArgExpand[b], Log[b^p] -> p brLogArgExpand[b], Log[a] otherwise (no branch correction: a formal expansion for the tower builder).";
 brLogArgExpand[a_Times] := Total[brLogArgExpand /@ List @@ a];
 brLogArgExpand[Power[b_, p_]] := p brLogArgExpand[b];
 brLogArgExpand[a_] := Log[a];

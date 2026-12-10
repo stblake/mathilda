@@ -165,6 +165,28 @@ static void test_verdicts(void) {
     TR_TRUE("tcBoth[Hold[Trager`TragerIntegrateCurve[(x^2 - 1)/((x^2 + 1) y), {y^2 - x^4 - 1, y}, x]]] === {\"ELEM\", \"ELEM\"}");
 }
 
+/* ---- the library in the public context --------------------------------- */
+
+static void test_public_library(void) {
+    /* every function of the package (DownValues and a usage) has a public
+     * alias Trager`Name (first letter capitalised), as Risch`'s steps do */
+    TR_TRUE("Length[Names[\"Trager`*\"]] > 400");
+    TR_TRUE("Module[{priv = Select[Names[\"Trager`Private`*\"], Length[ToExpression[\"DownValues[\" <> "
+            "If[StringStartsQ[#, \"Trager`\"], #, \"Trager`Private`\" <> #] <> \"]\"]] > 0 &], pub},"
+            " pub = Names[\"Trager`*\"];"
+            " Complement[ToUpperCase[StringTake[#, 1]] <> StringDrop[#, 1] & /@ (Last[StringSplit[#, \"`\"]] & /@ priv),"
+            "   Last[StringSplit[#, \"`\"]] & /@ pub] === {}]");
+    TR_TRUE("Trager`Hnf[Trager`FieldQ[], {{x, 1}, {0, x^2}}, x] === {{x, 1}, {0, x^2}}");
+    TR_TRUE("Trager`GeneralClassNumber[y^2 - z^3 - z - 1, y, z, 7, 1, 2] === 55");
+    /* the attributes follow (a held function stays held), Protected, usage */
+    TR_TRUE("Attributes[Trager`CatchTrager] === {HoldFirst, Protected}");
+    TR_TRUE("MatchQ[Trager`CatchTrager[throwDecline[\"z\"]], tragerFail[\"Decline\", \"z\", _]]");
+    TR_TRUE("StringQ[MessageName[Trager`JacReduce, \"usage\"]]");
+    /* the Bronstein package the same way */
+    TR_TRUE("(LoadModule[\"bronstein/Bronstein.m\"]; Length[Names[\"Bronstein`*\"]] > 300)");
+    TR_TRUE("StringQ[MessageName[Bronstein`BrIntegrateBody, \"usage\"]]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -173,6 +195,7 @@ int main(void) {
     test_gfq();
     test_frames();
     test_verdicts();
+    test_public_library();
     printf("trager_completeness: %d assertions passed\n", tr_assertions);
     return 0;
 }

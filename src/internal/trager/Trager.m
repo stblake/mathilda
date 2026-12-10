@@ -139,5 +139,8 @@ Trager`ElementaryIntegralQ[f_, x_Symbol] := With[{v = tragerEIQVerdict[f, x]}, v
 Protect[Trager`ElementaryIntegralQ];
 
 
+(* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
+Trager`Private`tragerExportLibrary["Trager`", "Trager`Private`"];
+
 End[];
 EndPackage[];
