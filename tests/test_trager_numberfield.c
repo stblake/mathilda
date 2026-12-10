@@ -60,9 +60,10 @@ static void test_constant_field(void) {
     TR_TRUE("Block[{tragerGeneralConstants = True, tragerAlgConstants = {Sqrt[2], Sqrt[1 + Sqrt[2]]}},"
             " With[{F = constNF[]}, RootReduce[constFieldReadback[F, F[\"t\"]] - F[\"theta\"]] === 0 &&"
             " kc[fieldQ[], Sqrt[1 + Sqrt[2]]^2 - 1 - Sqrt[2]] === 0]]");
-    /* an atom outside the declared field is a decline, never a wrong reduction */
+    /* an atom outside the declared field is refused, never a wrong reduction
+     * (an invariant failure: every atom of the data is in the field) */
     TR_TRUE("Block[{tragerGeneralConstants = True, tragerAlgConstants = {Sqrt[2], Sqrt[1 + Sqrt[2]]}},"
-            " First[catchTrager[kc[fieldQ[], x + Sqrt[3]]]] === \"Unimplemented\"]");
+            " First[catchTrager[kc[fieldQ[], x + Sqrt[3]]]] === \"Internal\"]");
 }
 
 static void test_elementary(void) {

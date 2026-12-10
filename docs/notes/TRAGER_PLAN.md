@@ -515,49 +515,110 @@ the residue ideals (3.5 s).
   pivots, which is what the Gauss-lemma argument needs. So the small-multiples search
   stays a heuristic with an exact check of its result, and its None a decline.
 
-## Completeness audit (v0.7045)
+## Completeness audit (current)
 
-Every `throwUnimplemented` site of `src/internal/trager/*.m` and every completeness
-decline of the general engine was probed for reachability at v0.7045. The entry points
-were `Integrate[f, x, Method -> "Trager"]`, `Trager`TragerIntegrate` and
-`Trager`TragerIntegrateCurve`, with each site wrapped to log its id. The witnesses are in
-`tests/test_trager_completeness.c`, which asserts the current verdict of each, so a fix
-flips it visibly.
+Every `throwUnimplemented` site of `src/internal/trager/*.m` was probed again at v0.7056
+(unreleased: Trager completeness audit). The entry points were
+`Integrate[f, x, Method -> "Trager"]`, `Trager`TragerIntegrate` and
+`Trager`TragerIntegrateCurve`, with `throwUnimplemented` and `throwInternal` wrapped
+to log their ids. About 190 probes, aimed at each site: Q(i), radicals of negative
+and of complex numbers, nested radicals, Root objects (real and complex, alone and
+together with I and radicals), AlgebraicNumber, constants inside the radicand,
+curves splitting over Q(i) and Q(Sqrt[-3]), curves with constants in their
+equation, rational residues at genus >= 13, and constructed elementary integrands
+(D[Log[...]] with every kind of constant) to check that no certificate is false.
+`tests/test_trager_completeness.c` (`test_audit_current`) asserts every verdict
+below.
 
-Classes:
-- **user**: the final result is that site's report;
-- **internal**: it fires, then another route decides or the user sees another message;
-- **dead**: unreachable, with the evidence;
-- **not reached**: defensive; no probe found a way in.
+The v0.7045 audit's table is superseded; its fixes are recorded in the campaign
+rounds that follow.
 
-| site | where | class | witness | next step |
+Classes: **user** (the final result is that site's report), **internal** (it fires,
+then another route decides), **dead -> internal** (unreachable, with the argument;
+now `throwInternal`), **not reached** (no probe found a way in). **IN** means inside
+the claim (algebraic integrands over Qbar(x), algebraic-number constants), **OUT**
+outside it (symbolic parameters, transcendental constants, non-algebraic data).
+
+| site | where | class | witness | claim |
 |---|---|---|---|---|
-| Trager:constants | Validate.m | user (TragerIntegrate); internal (Bertrand and Bronstein block `tragerConstantI = False`) | was `(1.5 + 2. I) Sqrt[x]`, now declined as an approximate number: an inexact Complex is an atom and slipped past `FreeQ[f, _Real]` | keep the site: those callers still reach it |
-| Trager:algebraic-constant | Validate.m | user | `Sqrt[Pi]/Sqrt[x^3 + 1]`, `1/Sqrt[x^3 + Sqrt[a]]` | these are not number fields: Pi as a parameter (Q(pi)); Sqrt[a] with parameters (Phase 4.4) |
-| Trager:algebraic-constant | Constants.m | user | `Root[#^5-#-1&,1] Root[#^7-#-3&,1] Root[#^5-2#-1&,1]/Sqrt[x^3 + 1]` | build the constant field as a tower, not one primitive element |
-| Trager:constant-outside-field | Constants.m; Field.m (2 sites) | not reached | 2^(1/4) and 2^(1/6) residues over Q(Sqrt[2]), Root plus radical constants: all decided | defensive; make it throwInternal if no witness appears |
-| Trager:residue-field-QI | Residues.m (first site) | user | `I/((x^9 + x + 1) Sqrt[x^3 + 1])` (crude degree > 50000) | a tower residue field over Q(i), as residueFieldTowerK0 |
-| Trager:residue-field-QI / -NF | Residues.m (second site) | internal; the user sees Trager:logpart | `1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1])` | as above |
-| Trager:residue-field-NF | Residues.m (first site) | user | `Sqrt[2]/((x^9 + x + 1) Sqrt[x^3 + 1])` | route to residueFieldTowerK0 |
-| TorsionModP:algebraic-constant | Field.m (gfConstImage) | was user via TragerIntegrateCurve (`{y^6 - 2 (x^3 + 1)^2, y}`); **fixed** | the general torsion did not skip primes without a degree-1 prime of the constant field; generalModPData now skips them, as goodPrime does. The witness now reports no good primes, since no residue prime is compatible with the constants of the K0 route | the K0 route's residue field and constant images (follow-up) |
-| TorsionModP:algebraic-constant | Field.m (gfMod) | not reached | -- | defensive |
-| TorsionModP:complex | Field.m | was internal, followed by `internal: kInvNotUnit`; **fixed** | Q(i) primes p != 1 mod 4 were not skipped; now they are. `TragerIntegrateCurve[I/((x - 2) y), {y^3 - x^3 - 2, y}, x]` still ends in kInvNotUnit (Q(i) in the general record) | Q(i) on general curves through constNF |
-| TorsionModP:frame-root | TorsionModP.m | **dead, deleted** (now throwInternal) | withFrameRoot is called only from orderModP; only the tests call that, with goodPrime records, and goodPrime returns None without a frame centre | none here; the id stays in BASELINE_M for bronstein/Specialize.m |
-| Trager:logpart | Pipeline.m:101 | user | `1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1])` | closes with the residue-field sites |
-| Trager:logpart | Pipeline.m:109 | user | `1/((1 + a + x^2) (1 + x^3)^(1/4))` | a Q-basis over a splitting field of degree > 24 over Q(a), or a parametric torsion bound |
-| Trager:reducible-radical | Validate.m | user | `1/(Sqrt[x^2] - x)`, `Sqrt[x^2 + 2 x + 1]` | integrate on the component of the branch |
-| Trager:not-algebraic | Validate.m (2 sites) | user | `x^Sqrt[2]`, `Pi Sqrt[x]/(x + 1)`, `x^(1/2 + Sqrt[2])` | out of class (Incomplete, not Unimplemented), or Pi as a parameter |
-| Trager:radicand-not-rational | Validate.m | user | `1/Sqrt[x^3 + E]`, `1/((x + Pi) Sqrt[x^3 + Pi])` | transcendental constants as parameters |
-| Trager:parameters-with-constants | Pipeline.m | user | `Sqrt[2]/Sqrt[x^3 + a]`, `I/Sqrt[x + a]` | Phase 4.4: Q(theta)(a) |
-| TragerGeneral:constantField | GeneralPipeline.m:709 | internal by design | every curve with dimL1 > 1 (`{y^6 - 2 (x^3 + 1)^2, y}`); it is caught and the K0 route runs | a control-flow signal: give it its own tag and drop it from BASELINE_M |
-| TragerGeneral:constantField | GeneralPipeline.m:664 | not reached | none; neighbouring bugs instead: `{y^2 - 2 x^2, y}` gives internal generalCurveDegree, `{y^4 + (x^3 + 1)^2, y}` gives integralBasis | handle degree-1 components and Q(i) components |
-| TragerGeneral:constantFieldAnswer | GeneralPipeline.m:680 | user | `TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x]` | follow-up (i): the conjugate sum over the components |
-| decline "no class number modulo p" | TorsionGeneral.m | not reached; **now Unimplemented `TorsionGeneral:class-number`** | lazy h is taken only for p^g <= 4*10^7, where PlaceCounts answers up to genus 12 | as for the next row |
-| decline "no good primes in range" | TorsionGeneral.m | user via TragerIntegrateCurve; internal via Integrate (the general engine's decline falls through to canonicalForm's diagnosis); **now Unimplemented `TorsionGeneral:no-good-primes`** | `{y^2 - (x^27 + x + 1), y}` (genus 13: p^g > 4*10^7 from p = 5); biquadratic covers before the split frames | the class group above the place-count range: an L-polynomial by another method, or orders without h |
-| decline "torsion order search bound reached" | Jacobian.m (first site) | dead from the pipeline, kept | it needs bound <= 24; the pipeline passes Min[cap, Weil], so the bound is the Weil bound, at least the order, and the linear steps already found it. It stays as jacOrder's contract for a caller's own small bound (test_trager_jacobian asserts it) | none |
-| decline "torsion order search bound reached" | Jacobian.m (BSGS) | internal only | `TragerIntegrate[1/((x - 2) Sqrt[x^9 + 5 x + 3]), x]`: orderModPSpec catches it and grows the bound x16 | none: a "grow the bound" signal, not a gap |
-| decline "radicals do not give a plane curve" | Surface.m | internal; the user sees canonicalForm's "nested radicals" | `I/((x - 2) Sqrt[x + Sqrt[x^3 + 1]])` | I as a constant generator of the surface |
-| decline "integralBasis" | CurveGeneral.m | user via TragerIntegrateCurve | `{y^2 - x^2, y}` (reducible), `{y^3 - y - x^2 - a, y}`, constants in the curve | validate the input; IntegralBasisData over constNF |
+| Trager:algebraic-constant | Constants.m | user | `1/((x - r1 r2 r3) Sqrt[x^3 + 1])`, r_i Root objects of degrees 5, 7, 5 (no primitive element) | IN: item 3 of this campaign |
+| Trager:algebraic-constant | Validate.m | user | `1/Sqrt[x^3 + Sqrt[a]]`, `1/((x - Sqrt[a]) Sqrt[x^3 + 1])`, `1/((x - Sqrt[Pi]) Sqrt[x^3 + 1])` | OUT: a radical of a parameter or of a transcendental constant |
+| Trager:constants | Validate.m | not reached from the Trager entries; internal for Bertrand and Bronstein | TragerIntegrate sets tragerConstantI whenever the data hold I; TragerIntegrateCurve splits I off or declares it | OUT: those callers declare their own constant field |
+| Trager:logpart | Pipeline.m (Q(parameters)) | not reached | the former witness `1/((1 + a + x^2) (1 + x^3)^(1/4))` is now certified not elementary; the site remains for the elementary half over a large splitting field over Q(a) | OUT: parameters |
+| Trager:logpart | Pipeline.m (Q-basis first) | **fixed; dead -> internal** | `1/(x Sqrt[x^29 + 2 x + 1])`: rational residues, genus 14; the radical torsion's fallback decline was relabelled Trager:logpart | IN: the fallback decline is passed on (`"LogPartPassFallback"`), any other stop keeps its own id, `LogPartNoConstruction` is internal |
+| Trager:not-algebraic | Validate.m (2 sites) | user | `x + a`, `Sqrt[x]/(x + Pi + E)` | OUT |
+| Trager:radicand-not-rational | Validate.m | user | `1/Sqrt[x^3 + Pi + E]` | OUT: Pi and E together |
+| Trager:parameters-with-constants | Pipeline.m | user | `(2 x + Sqrt[5])/((x^2 + Sqrt[5] x + a) Sqrt[x^2 + Sqrt[5] x + a])` | OUT: parameters |
+| Trager:constant-outside-field | Field.m (residue field) | **fixed; dead -> internal** | `1/((x - (-3)^(1/4)) Sqrt[x^3 + 1])`, `(-2)^(1/6)`, `Sqrt[x^3 + (-3)^(1/4)]`; the K0 route on `{y^6 + 3 (x^3 + 1)^2, y}` | IN: `complexRadicalRoots`, `"GaussianConstantField"` |
+| Trager:constant-outside-field | Field.m (gfConstImage) | **fixed; dead -> internal** | `1/((x - (1 + I)^(1/3)) Sqrt[x^3 + 1])` | IN: `complexRadicalRoots` |
+| Trager:constant-outside-field | Constants.m (constToPoly) | **dead -> internal** | the generators are chosen greedily: an atom left out does not raise the degree, so it lies in Q(kept) | IN |
+| TragerGeneral:constantField | GeneralPipeline.m | **dead -> internal** | the primitive element is searched among Sum_j k^j w_j up to the bound (r - 1) d (d - 1)/2 + 1, and the branch point through a bounded integer range: both searches are complete | IN |
+| TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | not reached | reachable only if curveZeroQ does not prove the conjugate-component answer, or a rational integral over Q(c) is not returned | IN: kept, no witness |
+| TorsionModP:algebraic-constant | Field.m (2 sites) | **dead -> internal** | every caller takes p only with a degree-1 prime of the constant field; every entry declares its radical constants | IN |
+| TorsionModP:complex | Field.m | **dead -> internal** | the callers skip p != 1 mod 4 under Q(i) | IN |
+| TorsionGeneral:no-good-primes | TorsionGeneral.m | user; internal on the K0 route when another prime pair decides | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x]`, `1/(x (x^15 + x + 1)^(1/3))` | IN: item 2 |
+| TorsionGeneral:class-number | TorsionGeneral.m | not reached | -- | IN: item 2 |
+
+**In-scope failures that were not sites** (each was "failed" or a false verdict,
+each fixed and asserted):
+- **A false certificate.** `D[Log[Sqrt[x^4 + 1] + Root[3 + #^4 &, 4] x^2], x]`, which is
+  elementary, was certified not elementary. The residues are +-1/2, so `residueField`
+  returned the field Q. The divisors' places carry the Root, and the evaluator never
+  reduces `Root[3 + #^4 &, 4]^4`, so the principal generator came out as 1. Under a
+  general constant field the residue field is now K0 (`residueFieldTowerK0`). The
+  same shortcut in `fieldOfRoot` (a residue factor over Q, internal
+  `jacReduceNegativeDegree` on `1/((x - Root[#^3 - 2 &, 2]) Sqrt[x^3 + 1])`) and in
+  the orbit construction's linear factors (`1/((x - I) (x - Sqrt[1 + Sqrt[2]])
+  Sqrt[x^3 + 1])`) is closed the same way (`"GeneralConstantsAbsoluteRoot"`).
+- **Complex radicals split by the evaluator.** `((-3)^(1/4))^2` evaluates to
+  `I Sqrt[3]`, and `Sqrt[3]` is not in Q((-3)^(1/4)). TragerIntegrate now writes even
+  roots of negative rationals other than -1, and radicals of non-rational complex
+  numbers, as powers of Root objects. It maps the answer back exactly
+  (`complexRadicalRoots`, `"ComplexRadicalRoots"`). This also removed internal
+  `gaussianRootObjectsCount` on `Sqrt[1 + I]`.
+- **`N[Root[...]]` did not converge** on a squarefree degree-16 polynomial with
+  clustered roots (`Root::conv`), so the K0 tower's embedding failed (internal
+  `ResidueFieldK0Embedding` on `(x - Sqrt[2])/((x^2 - 2 Sqrt[2] x + 3) Sqrt[x^4 + 1])`).
+  Newton's stopping tolerance was 2^(-bits + 8) at working precision `bits`. The
+  evaluation noise near a root of condition number kappa is about kappa 2^-bits, so it
+  failed for every kappa > 2^8, and raising the precision moved the tolerance with it.
+  The tolerance is now that of the answer, and the working precision rises below it
+  (`src/root_numeric.c`).
+- **The K0 route over Q(i) and Q(Sqrt[-3])** (`{y^4 + (x^3 + 1)^2, y}`, `{y^6 + 3 (x^3 +
+  1)^2, y}`). A quadratic Root object evaluates to I and radicals again, so the
+  constant was a literal I (decline `integralBasis`) or `I Sqrt[3]` (constant outside
+  the residue field). The record now presents such a constant by its atoms: I through
+  tragerConstantI, the radicals as radical constants, in a field containing K0. The
+  general engine runs over `constNF[]` with I (`"GaussianConstantField"`).
+- **Constants in a curve's equation, or Root/nested constants in the integrand of a
+  curve** (`{y^2 - x^3 + Sqrt[2], y}`, `{y^3 - I x^3 - 1, y}`, `1/((x - Root[...]) y)`).
+  These declined `integralBasis` or ran past 90 s. TragerIntegrateCurve now declares
+  the constant field as TragerIntegrate does (`"CurveConstants"`). The real/imaginary
+  split of a Gaussian integrand is limited to curves over Q (`curveOverQQ`): complex
+  conjugation fixes only a real curve.
+
+**Still without a verdict inside the claim:**
+- the two items of this campaign (TorsionGeneral above genus 13, Root constants
+  without a primitive element);
+- timeouts, past 90 s at the probe's limit and without a site:
+  - `{y^6 - 2 (x^3 + 1)^3, y}` and `{y^4 - 4 y^2 (x^3 + 1) + 2 (x^3 + 1)^2, y}` with
+    `1/(x y)`;
+  - `1/((x - I) y)` on `{y^3 - x^3 - (-2)^(1/3), y}`;
+  - `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))`;
+  - `1/((x^3 - 2^(1/3)) Sqrt[x^3 + 2])`;
+  - `D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]`.
+
+  These are costs, not gaps: each is in the class the algorithm decides.
+- a constant given as a trigonometric value (`Cos[Pi/7]`). It is reported as a
+  transcendental function, outside the class. A constant must be written as an
+  explicit algebraic number: a radical, Root, AlgebraicNumber or I.
+
+**Stress** (`--general --check`, 4 jobs): 0 WRONG and 0 DISAGREE; AGREE-ELEM 139,
+AGREE-NONELEM 20, MATHILDA-ONLY 88, FRICAS-ONLY 0, NONELEM-UNCONFIRMED 35, TIMEOUT 0 --
+the counts of v0.7045 (the corpora hold no algebraic constants; the runs check that
+the changed routes leave the Q cases alone). The unit tiers (`alg_curves|trager|
+bertrand|bronstein|flint_polymat|names` and the Root suites, 62 suites; `integrate`,
+39 suites) pass.
 
 **Checked, not a defect.** `TragerIntegrateCurve[I/((x - 2) y), {y^3 - y - x^2, y}, x]`
 is NONELEM ("the Hermite remainder has a pole at infinity"), although the integrand has

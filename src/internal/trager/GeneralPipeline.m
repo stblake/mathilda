@@ -586,6 +586,13 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
   If[baseField[]["Type"] === "Q" && tragerAlgConstants =!= {} && !TrueQ[tragerConstantI] &&
      !FreeQ[{f, Fxy0}, (_Power | _Root)?tragerConstAtomQ],
     K0 = constNF[]];
+  (* Q(i) (with radicals or not) as the base: the component of a curve over Q
+     that splits over Q(i) or Q(Sqrt[-3]) (generalConstantField's "ci"); the
+     field layer writes I in K0's generator through fieldSubI *)
+  If[K0 === None && baseField[]["Type"] === "Q" && TrueQ[tragerConstantI] &&
+     TrueQ[tragerOption["GaussianConstantField"]] &&
+     (!FreeQ[Fxy0, _Complex] || !FreeQ[{f, Fxy0}, (_Power | _Root)?tragerConstAtomQ] && tragerAlgConstants =!= {}),
+    K0 = constNF[]];
   base = If[K0 === None,
     generalBaseStage[f, Expand[Fxy0], y, x],
     With[{fk = Together[fieldSubI[K0, f]], Fk = kc[K0, Fxy0]},
@@ -641,8 +648,17 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   (* the constants: basis elements with delta = 0 (w_0 = 1 among them, or a
      constant multiple); a combination of degree d *)
   cands = Select[Range[0, B["m"] - 1], B["delta"][[# + 1]] === 0 &];
+  (* a primitive element of K0 = L(0) among the basis elements, then the
+     combinations theta_k = Sum_j k^j w_j (w_j the r non-unit elements with
+     delta = 0): for two embeddings sigma != tau of K0, Sum_j k^j (sigma -
+     tau)(w_j) is a nonzero polynomial in k of degree <= r vanishing at 0, so
+     at most (r - 1) d (d - 1)/2 values k >= 1 are bad -- the search below is
+     complete (formerly two candidates, then Unimplemented) *)
   gam = SelectFirst[
-    Join[afUnit[B, #] & /@ Rest[cands], If[Length[cands] >= 3, {afUnit[B, cands[[2]]] + 2 afUnit[B, cands[[3]]]}, {}]],
+    Join[afUnit[B, #] & /@ Rest[cands],
+      If[Length[cands] >= 3,
+        Table[Sum[k^(j - 1) afUnit[B, Rest[cands][[j]]], {j, Length[cands] - 1}],
+          {k, 1, (Length[cands] - 2) d (d - 1)/2 + 1}], {}]],
     Function[el, Module[{cp = Together[Det[T IdentityMatrix[B["m"]] - afMultMatrix[F, B, el]]], sf},
       If[!FreeQ[cp, z], False,
         sf = Select[FactorList[Numerator[cp]], !FreeQ[#[[1]], T] &];
@@ -651,7 +667,10 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   (* gamma as a function of x and y: Yv = z^k lc y, z = 1/(x - a) *)
   gexpr = Together[afToY[B, gam, Yv] /. {Yv -> (x - a)^(-k) lc y} /. z -> 1/(x - a)];
   (* a branch: a rational x0 with lc, disc and gexpr's denominator nonzero *)
-  x0 = SelectFirst[{37/17, 5/3, -7/4, 11/5, 2/9, 13/3}, Function[xx,
+  (* a branch point: finitely many x0 are bad (roots of lc, of the
+     discriminant and of the resultant with gexpr's denominator, all nonzero
+     polynomials), so the search through 37/17, ... then the integers ends *)
+  x0 = SelectFirst[Join[{37/17, 5/3, -7/4, 11/5, 2/9, 13/3}, Range[2, 2 + 4 (Exponent[Fxy, x] + 1) (n + 1)^2 + 4 Exponent[Denominator[gexpr], x] + 8]], Function[xx,
     (lc /. x -> xx) =!= 0 && Discriminant[Fxy /. x -> xx, y] =!= 0 &&
     Resultant[Expand[Denominator[gexpr] /. x -> xx], Expand[Fxy /. x -> xx], y] =!= 0], None];
   If[x0 === None, Return[None, Module]];
@@ -668,12 +687,20 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
     {gen1, gens1} = Which[
       MatchQ[cr1, Power[_?rationalNumberQ, _Rational]], {False, {cr1}},
       MatchQ[cr1, Times[_?rationalNumberQ, Power[_?rationalNumberQ, _Rational]]], {False, {cr1[[2]]}},
+      (* a Gaussian constant, or I times radicals of rationals (Q(i), Q(Sqrt[-3])):
+         a quadratic Root object is a radical expression again, so the atoms
+         are the constants -- I through tragerConstantI ("ci"), the radicals as
+         the radical engine's (a constant field containing Q(c));
+         tragerOption["GaussianConstantField"] -> False restores the Root *)
+      TrueQ[tragerOption["GaussianConstantField"]] && !FreeQ[cr1, _Complex] && algebraicNumberQ[cr1] &&
+        FreeQ[cr1 /. Power[_?rationalNumberQ, _Rational] -> 1, Power[_, _Rational]],
+        {False, DeleteDuplicates[Cases[{cr1}, Power[_?rationalNumberQ, _Rational], Infinity]]},
       True, {True, {c1}}];
     If[!gen1, c1 = cr1];
-    F1s1 = Select[First /@ FactorList[Fxy, Extension -> gens1], !FreeQ[#, y] &];
+    F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[!gen1 && !FreeQ[cr1, _Complex], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
     F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None];
     If[F11 === None || Exponent[F11, y] =!= n/d, Return[None, Module]];
-    <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "F1" -> Expand[F11], "gamma" -> gexpr|>];
+    <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "ci" -> (!gen1 && !FreeQ[cr1, _Complex]), "F1" -> Expand[F11], "gamma" -> gexpr|>];
   If[!TrueQ[all], Return[record[First[y0s]], Module]];
   (* all: one record per root of mu (per conjugate component), the first the
      one through the first point, as above *)
@@ -683,8 +710,10 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
 integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
 integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad},
   cf = generalConstantField[Fxy, y, x];
-  If[cf === None, throwUnimplemented["TragerGeneral:constantField",
-    "general curve not absolutely irreducible and its constant field not found ([T] Ch 3)"]];
+  (* called on the ConstantField signal (dim L(0) > 1): the primitive element
+     and the branch point are found by complete searches, so None is an
+     invariant failure (formerly the Unimplemented site TragerGeneral:constantField) *)
+  If[cf === None, throwInternal["GeneralConstantFieldNotFound", <|"curve" -> Fxy|>]];
   (* components of degree 1 in y (y = r(x) over K0): rational integrands, one
      per component, joined by the conjugate interpolation *)
   If[Exponent[cf["F1"], y] === 1,
@@ -692,7 +721,8 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
       If[cs === None, throwUnimplemented["TragerGeneral:constantFieldAnswer",
         "general curve over its constant field: components of degree 1 in y not integrated"]];
       Return[cs, Module]]];
-  ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants]},
+  ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
+      tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
     generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]];
   (* every power of the generator (1/Sqrt[2], 2^(3/2)) is a power of gamma *)
   (* (evaluated rules: a delayed right-hand side lands unevaluated inside the
@@ -716,7 +746,8 @@ integrateGeneralCurveConjugates::usage = "integrateGeneralCurveConjugates[f, Fxy
 integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cfs, ads, cs, gm, F},
   cfs = generalConstantField[Fxy, y, x, True];
   If[!ListQ[cfs], Return[None, Module]];
-  ads = Map[Function[cf, Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants]},
+  ads = Map[Function[cf, Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
+      tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
       If[Exponent[cf["F1"], y] === 1,
         (* y = r(x) on the component: a rational integrand over Q(c) *)
         With[{fr = Together[f /. y -> (y /. First[Solve[cf["F1"] == 0, y]])]},

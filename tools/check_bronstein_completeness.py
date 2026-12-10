@@ -90,21 +90,20 @@ BASELINE_M = {
     "Tower:reducible-log",           # reducible logarithm -> Phase 3 (#13)
     "Tower:trig",                    # TrigToExp front end over Q(i) -> Phase 4
     "Trager",                        # a Trager decline inside Bronstein -> Trager's own sites
-    "Trager:algebraic-constant",     # number-field constants -> Phase 4
-    "Trager:constants",              # number-field / complex constants -> Phase 4
-    "Trager:logpart",                # no log-part construction applies -> Phase 3
-    "Trager:not-algebraic",          # parameters / irrational exponents -> Phase 4
-    "Trager:radicand-not-rational",  # symbolic parameters -> Phase 4
+    # Trager completeness audit (current, TRAGER_PLAN.md): the sites left are
+    # outside the Qbar(x) claim (parameters, transcendental constants), or the
+    # Bertrand/Bronstein callers' own constant field, or item 2/3 of the audit
+    "Trager:algebraic-constant",     # Validate.m: a radical of a transcendental constant or parameter (OUT); Constants.m: Root constants without a primitive element (IN: the reduction-only route)
+    "Trager:constants",              # Q(i) data under a caller that blocks tragerConstantI (Bertrand, Bronstein); not reached from the Trager entries
+    "Trager:logpart",                # Pipeline.m: the log part over Q(parameters) with a large splitting field, elementary half (OUT: parameters)
+    "Trager:not-algebraic",          # parameters / transcendental constants reaching canonicalForm (OUT)
+    "Trager:radicand-not-rational",  # Pi and E together in a radicand (OUT: their algebraic independence is open)
     "TorsionModP:frame-root",        # Bronstein's specialised frame without a root of multiplicity prime to m (bronstein/Specialize.m); the Trager site is gone (dead: goodPrime keeps only primes with a frame centre) -> Phase 3
-    "TorsionModP:complex",           # Q(i) data mod p: map I to a square root of -1 mod p -> Phase 4.1
-    "TorsionModP:algebraic-constant",  # radical constants mod p (a degree-1 prime of the constant field) -> Phase 4.3b
-    "Trager:constant-outside-field",   # a radical constant formed outside the residue field -> Phase 4.3b
     # Trager completeness audit (v0.7045, TRAGER_PLAN.md): the general torsion's
     # resource limits, reported as incomplete instead of a silent decline
     "TorsionGeneral:no-good-primes",  # fewer than two good primes with p^genus <= 4*10^7 (genus >= 13 at p = 5): a class number above the place-count range -> L-polynomial by another method, or orders without h
     "TorsionGeneral:class-number",   # PlaceCounts declined at an accepted prime (not reached by any probe) -> as above
-    "TragerGeneral:constantField",   # [T] Ch 3 K0 implemented (v0.7041); left: no constant of full degree among the basis elements with delta = 0, or no factor through the branch (the dimL1 > 1 signal is the tragerFail class "ConstantField" since the completeness campaign, not a site)
-    "TragerGeneral:constantFieldAnswer",  # K0 != Q: an answer on one component whose log constants lie beyond K0 is not defined over Q (needs the conjugate sum over the components)
+    "TragerGeneral:constantFieldAnswer",  # the conjugate-component answer not proved by curveZeroQ (its constant relations may not generate all), or a degree-1 component's rational integral not returned: not reached by any probe
 }
 
 # rde_cert_mark reasons that are mathematical gaps of the C Risch DE (Phase 2).

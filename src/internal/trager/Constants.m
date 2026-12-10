@@ -62,7 +62,9 @@ constToPoly::usage = "constToPoly[c, gamma, g] is the algebraic constant c as a 
 constToPoly[c_?rationalNumberQ, _, _Symbol] := c;
 constToPoly[c_, gamma_, g_Symbol] := Module[{nf = Quiet[ToNumberField[c, gamma]], p},
   If[Head[nf] =!= AlgebraicNumber,
-    throwUnimplemented["Trager:constant-outside-field", "an algebraic constant outside the constant field"]];
+    (* every dependent atom lies in Q(gens): gens is chosen greedily, an atom
+       left out because it does not raise [Q(kept) : Q], i.e. it lies in Q(kept) *)
+    throwInternal["ConstantOutsideField", <|"c" -> c|>]];
   If[nf[[1]] =!= gamma && RootReduce[nf[[1]] - gamma] =!= 0,
     throwInternal["ConstToPolyGenerator", <|"c" -> c, "gamma" -> gamma, "g" -> nf[[1]]|>]];
   p = algebraicToPoly[nf, gamma, g];
@@ -111,6 +113,21 @@ prepareConstantField[f0_, x_Symbol] := Module[
   dep = Complement[atoms, gens];
   reps = (# -> constFieldReadback[cf, constToPoly[#, cf["theta"], cf["g"]]]) & /@ dep;
   <|"f" -> (f /. reps), "gens" -> gens|>];
+
+complexRadicalRoots::usage = "complexRadicalRoots[f, x] is {f1, back}: f with every complex radical constant written as a power of a Root object, and the rules back -> the radicals. A complex radical is b^r (r a non-integer rational, b free of x) with b a negative rational other than -1 and Denominator[r] even, or b a non-rational algebraic number with I in it. The evaluator writes a power of such a radical in other atoms -- ((-3)^(1/4))^2 = I Sqrt[3], Sqrt[3] outside Q((-3)^(1/4)) -- so the constant field of the atoms is not closed under the arithmetic; a Root object is one atom whose powers stay powers of it. b^(p/q) = (b^(1/q))^p on the principal branch, and b^(1/q) is RootReduce'd to the Root object of the same number (a quadratic one is a radical in I and rationals, which the constant field takes as it is). {f, {}} when f has none.";
+complexRadicalRoots[f_, x_Symbol] := Module[{atoms, rules},
+  If[!TrueQ[tragerOption["ComplexRadicalRoots"]], Return[{f, {}}, Module]];
+  atoms = DeleteDuplicates[Cases[{f}, Power[b_, r_Rational] /; FreeQ[b, x] && NumericQ[b] && algebraicNumberQ[b] &&
+      ((rationalNumberQ[b] && b < 0 && b =!= -1 && EvenQ[Denominator[r]]) ||
+       (!rationalNumberQ[b] && !FreeQ[b, _Complex] && FreeQ[b, Root])) :> {b, Denominator[r]}, Infinity]];
+  If[atoms === {}, Return[{f, {}}, Module]];
+  rules = Map[Function[bq, With[{rt = RootReduce[bq[[1]]^(1/bq[[2]])]},
+      If[Head[rt] === Root || (FreeQ[rt, Power[_, _Rational]] || FreeQ[rt, Power[b0_, _Rational] /; !rationalNumberQ[b0]]),
+        bq -> rt, Nothing]]], atoms];
+  If[rules === {}, Return[{f, {}}, Module]];
+  {f /. Power[b_, r_Rational] /; MemberQ[First /@ rules, {b, Denominator[r]}] :>
+      (({b, Denominator[r]} /. rules)^Numerator[r]),
+   DeleteDuplicates[Select[(Last[#] -> First[#][[1]]^(1/First[#][[2]])) & /@ rules, Head[First[#]] === Root &]]}];
 
 constRadicalTidy::usage = "constRadicalTidy[e, x] rewrites every radical c^r of e (r a non-integer rational, c a non-rational algebraic constant free of x, written in the tower basis) as (s^n c)^r / s^(n r), n = Denominator[r] and s > 0 the least integer making s^n times the rational coefficients of c integral: an identity for the principal branch, since s^n > 0 leaves the argument of c unchanged. A RootSum (a held body) is left as it is. Presentation only (Sqrt[-5/108 - 1/(108 Sqrt[2]) + ...] becomes Sqrt[-60 - 6 Sqrt[2] + ...]/36).";
 constRadicalTidy[e_, x_Symbol] := e /. {

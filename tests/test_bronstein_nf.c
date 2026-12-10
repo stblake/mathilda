@@ -33,9 +33,9 @@ static void test_nf_primitives(void) {
     BR_EQ("kc[rfN[\"F\"], fieldConstRep[rfN[\"F\"], Sqrt[2]]^2 - 2]", "0");
     BR_EQ("kc[rfN[\"F\"], fieldSubI[rfN[\"F\"], Sqrt[6]]^2 - 6]", "0");          /* a product the arithmetic formed */
     BR_EQ("Length[gaussianRootObjects[z^2 - Sqrt[2], z]]", "2");
-    /* outside a declared constant field a radical constant is refused */
-    BR_THROWS("gfMod[x + Sqrt[2], 7]", "Unimplemented",
-              "reduction mod p of a radical constant outside the declared constant field");
+    /* outside a declared constant field a radical constant is refused (every
+     * entry declares its constants, so it is an invariant failure) */
+    BR_THROWS("gfMod[x + Sqrt[2], 7]", "Internal", "gfModUndeclaredConstant");
     /* Phase 4.3b: a degree-1 prime of Q(Sqrt[2]) above 7 (2 = 3^2 mod 7), none above 5 */
     BR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}}, With[{r = gfMod[Sqrt[2], 7]}, Mod[r^2 - 2, 7] === 0]]");
     BR_EQ("Block[{tragerAlgConstants = {Sqrt[2]}}, gfConstRoot[5]]", "None");

@@ -95,10 +95,24 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
     tragerFail["Decline", "skipped", <||>]];
   If[!tragerFailQ[attempt], Return[attempt]];
   If[!tragerRetryableQ[attempt], Throw[attempt, "TragerFail"]];
+  (* the radical torsion past its budget hands the integrand to the general
+     engine (generalTorsionFallback): that decline is passed on, not turned
+     into Trager:logpart below (1/(x Sqrt[x^29 + 2 x + 1]), rational residues,
+     genus 14); tragerOption["LogPartPassFallback"] -> False restores it *)
+  If[TrueQ[tragerOption["LogPartPassFallback"]] &&
+     MatchQ[attempt, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]],
+    Throw[attempt, "TragerFail"]];
   If[Max[degs] > 1,
     attempt = tragerOrbitLogPart[ctx, r, Y];
     If[attempt =!= $Failed, Return[attempt]]];
-  If[basisFirst, throwUnimplemented["Trager:logpart", "logarithmic part: no construction applies"]];
+  (* the Q-basis construction is complete: what stops it is a stop of its
+     own (an Unimplemented or Incomplete site, passed on with its own id, or
+     the general-engine fallback, above) -- formerly every such stop was
+     relabelled Trager:logpart here, masking it; any other decline is an
+     invariant failure *)
+  If[basisFirst,
+    If[MatchQ[attempt, tragerFail["Unimplemented" | "Incomplete", __]], Throw[attempt, "TragerFail"]];
+    throwInternal["LogPartNoConstruction", <|"attempt" -> attempt|>]];
   (* over Q(parameters) the Q-basis construction over the splitting field was
      not taken first (Max[degs] > 1); as the fallback after the orbits it is
      taken only while that field is small (crude <= 24): beyond, a splitting
@@ -291,7 +305,10 @@ TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := t
    exactly when both parts are, and a certificate for either part is one for
    f (the argument of constantSplit, Surface.m) *)
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
-    !FreeQ[f, _Complex] && FreeQ[Fxy, _Complex] && FreeQ[f, _Real] && FreeQ[f, Complex[_Real, _] | Complex[_, _Real]] :=
+    !FreeQ[f, _Complex] && FreeQ[Fxy, _Complex] && FreeQ[f, _Real] && FreeQ[f, Complex[_Real, _] | Complex[_, _Real]] &&
+    (* conjugation fixes the curve only when its coefficients are real: a
+       curve over Q (a curve with (-2)^(1/3) has no Complex head and is not) *)
+    curveOverQQ[Fxy, x, y] :=
   tragerDescent @ Module[{parts, rs},
     parts = gaussianParts[f];
     rs = Table[If[pc === 0, 0, TragerIntegrateCurve[pc, {Fxy, y}, x, method]], {pc, parts}];
@@ -313,6 +330,53 @@ gaussianParts[f_] := Module[{ii = Unique["ii"], g, num, den, n0, n1, d0, d1, nr,
   {d0, d1} = {Coefficient[den, ii, 0], Coefficient[den, ii, 1]};
   dr = Expand[d0^2 + d1^2];
   {Together[Expand[n0 d0 + n1 d1]/dr], Together[Expand[n1 d0 - n0 d1]/dr]}];
+
+curveOverQQ::usage = "curveOverQQ[Fxy, x, y] is True when the polynomial Fxy has rational coefficients in x and y.";
+curveOverQQ[Fxy_, x_Symbol, y_Symbol] := PolynomialQ[Fxy, {x, y}] &&
+  AllTrue[Flatten[{CoefficientList[Expand[Fxy], {x, y}]}], rationalNumberQ];
+
+(* algebraic constants in the curve itself (y^2 - x^3 + Sqrt[2], y^3 - I x^3 - 1),
+   or in the integrand (1/((x - Sqrt[2]) y) on y^3 = x^3 + 2): the constant field is
+   declared as TragerIntegrate declares it -- radicals of rationals
+   (tragerAlgConstants) and I (tragerConstantI) -- so the general engine runs
+   over constNF[] (integrateGeneralCurve); without it the curve reached the
+   integral basis over Q with constants in it (decline integralBasis).
+   tragerOption["CurveConstants"] -> False restores the decline.  Root objects
+   and nested radicals in the curve stay outside (TragerIntegrate takes them
+   in the integrand, the curve being a radical) *)
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["CurveConstants"]] && !TrueQ[tragerCurveConstantsDeclared] &&
+    tragerAlgConstants === {} && !TrueQ[tragerConstantI] && tragerParams === {} &&
+    FreeQ[{f, Fxy}, _Real | Complex[_Real, _] | Complex[_, _Real]] &&
+    PolynomialQ[Fxy, {x, y}] && (tragerConstantsOf[{f, Fxy}] =!= {} || !FreeQ[Fxy, _Complex]) &&
+    (* the Gaussian split takes I over a curve over Q first *)
+    !(!FreeQ[f, _Complex] && FreeQ[Fxy, _Complex] && curveOverQQ[Fxy, x, y]) &&
+    FreeQ[{f, Fxy} /. {Power[_?rationalNumberQ, _Rational] -> 1, _Complex -> 1}, Power[_, _Rational] | _Root | _AlgebraicNumber] &&
+    AllTrue[Flatten[{CoefficientList[Expand[Fxy], {x, y}]}], NumericQ] :=
+  Block[{tragerCurveConstantsDeclared = True,
+         tragerAlgConstants = tragerConstantsOf[{f, Fxy}], tragerConstantI = !FreeQ[{f, Fxy}, _Complex]},
+    TragerIntegrateCurve[f, {Fxy, y}, x, method]];
+
+(* Root objects, nested radicals, AlgebraicNumber in the integrand or the curve:
+   the general constant field of TragerIntegrate (prepareConstantField: the
+   generators, every constant rewritten in them), then the rule above's
+   general-constant analogue *)
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["CurveConstants"]] && !TrueQ[tragerCurveConstantsDeclared] &&
+    tragerAlgConstants === {} && !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants] && tragerParams === {} &&
+    FreeQ[{f, Fxy}, _Real | Complex[_Real, _] | Complex[_, _Real]] && PolynomialQ[Fxy, {x, y}] &&
+    !FreeQ[{f, Fxy} /. {Power[_?rationalNumberQ, _Rational] -> 1, _Complex -> 1}, Power[_, _Rational] | _Root | _AlgebraicNumber] &&
+    AllTrue[Flatten[{CoefficientList[Expand[Fxy], {x, y}]}], algebraicNumberQ[#] || Head[#] === AlgebraicNumber &] :=
+  Module[{crr, pc},
+    crr = complexRadicalRoots[{f, Fxy}, x];
+    pc = catchTrager[prepareConstantField[crr[[1]], x]];
+    If[tragerFailQ[pc], Return[failToList[pc], Module]];
+    If[!AssociationQ[pc] || pc["gens"] === {},
+      Return[Block[{tragerCurveConstantsDeclared = True}, TragerIntegrateCurve[f, {Fxy, y}, x, method]], Module]];
+    With[{r = Block[{tragerCurveConstantsDeclared = True, tragerGeneralConstants = True, tragerAlgConstants = pc["gens"],
+                     tragerConstantI = !FreeQ[pc["f"], _Complex]},
+        TragerIntegrateCurve[pc["f"][[1]], {pc["f"][[2]], y}, x, method]]},
+      If[ListQ[r], r, r /. crr[[2]]]]];
 
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r},
   r = catchTrager[
@@ -494,6 +558,14 @@ generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
 
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},
   Trager`$LastEngine = "Radical";
+  (* complex radical constants ((-3)^(1/4), (1 + I)^(1/3)) as powers of Root
+     objects, which the evaluator never splits into atoms outside their field
+     (complexRadicalRoots); the answer is mapped back exactly (the same
+     numbers).  Only at the outermost entry *)
+  If[tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants],
+    With[{crr = complexRadicalRoots[f0, x]},
+      If[crr[[2]] =!= {},
+        Return[With[{r1 = TragerIntegrate[crr[[1]], x, method]}, If[ListQ[r1], r1, r1 /. crr[[2]]]], Module]]]];
   (* an x-free factor c of f (Sqrt[Pi], Sqrt[2] beside a parameter, ...):
      Int c g = c Int g, and c g is elementary exactly when g is (c != 0) *)
   With[{cg = tragerConstantFactor[f0, x]},

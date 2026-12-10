@@ -53,8 +53,16 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
   If[tragerParams =!= {},
     If[nonlin === {}, Return[<|"F" -> baseField[], "roots" -> (Z /. Solve[# == 0, Z][[1]] & /@ lin)|>]];
     Return[residueFieldTower[R, Z, t]]];
+  (* rational residues give the field Q -- but not under a general constant
+     field: the divisors' places carry the constants, and a literal Root
+     beside Q is never reduced by the evaluator (Root[3 + #^4 &, 4]^4 stays),
+     so the principal generator came out as 1 and the "remainder minus the
+     logarithmic part" a FALSE certificate for the elementary
+     D[Log[Sqrt[x^4 + 1] + Root[3 + #^4 &, 4] x^2], x].  The field is K0 then
+     (residueFieldTowerK0, below); tragerOption["GeneralConstantsAbsoluteRoot"] *)
   If[nonlin === {} && !(TrueQ[tragerConstantI] && !FreeQ[lin, _Complex]) &&
-     !(tragerAlgConstants =!= {} && !FreeQ[lin, (_Power | _Root)?tragerConstAtomQ]),
+     !(tragerAlgConstants =!= {} && !FreeQ[lin, (_Power | _Root)?tragerConstAtomQ]) &&
+     !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]]),
     Return[<|"F" -> fieldQ[], "roots" -> (Z /. Solve[# == 0, Z][[1]] & /@ lin)|>]];
   (* a general constant field K0 (Constants.m): the field of the residues is
      built over K0 by Trager's primitive elements, one root at a time
@@ -203,7 +211,15 @@ fieldOfRoot[q_, Z_Symbol, t_Symbol] := Module[{r1, gens, nf, gen, mu, F1, nc, ni
   (* tragerAbsoluteFields (the general engine): the absolute field even for a
      q free of constants -- the relative K0[t]/(q) with literal radicals keeps
      every ideal product out of the FLINT kernels *)
-  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ] && !TrueQ[tragerAbsoluteFields],
+  (* a general constant field (Root objects, nested radicals) never takes the
+     relative shortcut: the evaluator reduces a literal Sqrt[2]^2 by itself,
+     but never a literal Root[#^3 - 2 &, 2]^3, so a relative Q[t]/(q) with the
+     Root beside it is no field (the residue polynomial 3 Z^2 - 1 of
+     1/((x - Root[#^3 - 2 &, 2]) Sqrt[x^3 + 1]) is over Q while its divisor's
+     places carry the Root: internal jacReduceNegativeDegree).
+     tragerOption["GeneralConstantsAbsoluteRoot"] -> False restores it *)
+  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ] && !TrueQ[tragerAbsoluteFields] &&
+       !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]]),
     Return[<|"F" -> extField[t, q /. Z -> t], "gamma" -> t|>]];
   (* the absolute field's generator is never the root symbol Z itself: the
      relative presentation (relToZ) writes elements as polynomials in Z *)

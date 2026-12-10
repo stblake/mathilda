@@ -379,22 +379,29 @@ static void canonical_sort_roots(mpfr_t* re, mpfr_t* im, int* is_real,
  *
  *  Standard Newton: x_{k+1} = x_k - p(x_k) / p'(x_k), using the fused
  *  Horner evaluator from poly_eval_mpfr.  Converges quadratically on
- *  simple roots.  Halts when |p(x_k)| / |p'(x_k)| < 2^(-bits + guard)
- *  relative to scale.
+ *  simple roots.  Halts when |p(x_k)| / |p'(x_k)| < 2^(-tol_bits) relative
+ *  to scale, tol_bits being the precision of the ANSWER (plus a guard), not
+ *  the working precision `bits`.  The evaluation noise of p near a root of
+ *  condition number kappa is about kappa 2^-bits, so a tolerance tied to
+ *  `bits` (2^(-bits + 8)) failed for every kappa > 2^8 at every precision --
+ *  escalating the precision moved the tolerance with it (Root::conv on a
+ *  squarefree degree-16 polynomial with clustered roots, the residue field
+ *  tower of Trager's K0 route).  With the tolerance fixed by the answer, a
+ *  larger `bits` lowers the noise below it.
  *
  *  Returns true on convergence, false on stall.
  * ================================================================== */
 #define ROOT_NEWTON_MAX_ITER 100
 
 static bool newton_refine_real(const mpfr_t* coeffs, int deg,
-                               mpfr_t x, mpfr_prec_t bits) {
+                               mpfr_t x, mpfr_prec_t bits, mpfr_prec_t tol_bits) {
     mpfr_t pv, dpv, step, abs_step, tol, abs_x;
     mpfr_init2(pv, bits); mpfr_init2(dpv, bits);
     mpfr_init2(step, bits); mpfr_init2(abs_step, bits);
     mpfr_init2(tol, bits); mpfr_init2(abs_x, bits);
 
     mpfr_set_ui(tol, 1, MPFR_RNDN);
-    mpfr_div_2si(tol, tol, (long)bits - 8, MPFR_RNDN);
+    mpfr_div_2si(tol, tol, (long)tol_bits, MPFR_RNDN);
 
     bool converged = false;
     for (int it = 0; it < ROOT_NEWTON_MAX_ITER; it++) {
@@ -421,7 +428,7 @@ static bool newton_refine_real(const mpfr_t* coeffs, int deg,
 }
 
 static bool newton_refine_complex(const mpfr_t* coeffs, int deg,
-                                  mpfr_t xr, mpfr_t xi, mpfr_prec_t bits) {
+                                  mpfr_t xr, mpfr_t xi, mpfr_prec_t bits, mpfr_prec_t tol_bits) {
     mpfr_t pr, pi, dpr, dpi;
     mpfr_t denom, sr, si, abs_step, tol, scale, mag2;
     mpfr_init2(pr, bits); mpfr_init2(pi, bits);
@@ -431,7 +438,7 @@ static bool newton_refine_complex(const mpfr_t* coeffs, int deg,
     mpfr_init2(scale, bits); mpfr_init2(mag2, bits);
 
     mpfr_set_ui(tol, 1, MPFR_RNDN);
-    mpfr_div_2si(tol, tol, (long)bits - 8, MPFR_RNDN);
+    mpfr_div_2si(tol, tol, (long)tol_bits, MPFR_RNDN);
 
     bool converged = false;
     for (int it = 0; it < ROOT_NEWTON_MAX_ITER; it++) {
@@ -614,7 +621,7 @@ static int compute_all_roots_real_uncached(const mpfr_t* c_wp, int n, mpfr_prec_
  *  the canonical ordering — hence the meaning of k — is identical across them.
  * ================================================================== */
 static Expr* solve_root_core(const mpfr_t* c_wp, int n, int64_t k,
-                             mpfr_prec_t target_bits,
+                             mpfr_prec_t target_bits, mpfr_prec_t out_bits,
                              int sturm_n_real, bool want_machine) {
     if (n <= 0) return NULL;
     if (k < 1 || k > n) return NULL;   /* Root::indx is reported where Root is formed */
@@ -748,9 +755,9 @@ static Expr* solve_root_core(const mpfr_t* c_wp, int n, int64_t k,
 
     bool ok;
     if (picked_is_real) {
-        ok = newton_refine_real(coeffs, deg_out, pick_re, rp);
+        ok = newton_refine_real(coeffs, deg_out, pick_re, rp, out_bits + 8);
     } else {
-        ok = newton_refine_complex(coeffs, deg_out, pick_re, pick_im, rp);
+        ok = newton_refine_complex(coeffs, deg_out, pick_re, pick_im, rp, out_bits + 8);
     }
     poly_eval_mpfr_free_coeffs(coeffs, deg_out);
 
@@ -834,7 +841,7 @@ static Expr* solve_root_core(const mpfr_t* c_wp, int n, int64_t k,
     if (same) {
         /* Round down to target precision. */
         mpfr_t re_out, im_out;
-        mpfr_init2(re_out, target_bits); mpfr_init2(im_out, target_bits);
+        mpfr_init2(re_out, out_bits); mpfr_init2(im_out, out_bits);
         mpfr_set(re_out, pick_re, MPFR_RNDN);
         mpfr_set(im_out, pick_im, MPFR_RNDN);
         if (picked_is_real) {
@@ -869,7 +876,7 @@ static Expr* solve_root_core(const mpfr_t* c_wp, int n, int64_t k,
  * precision, certify the real-root count with Sturm, and solve. */
 static Expr* solve_root_at_precision(const ZUPoly* p_squarefree,
                                      int64_t k, mpfr_prec_t target_bits,
-                                     bool want_machine) {
+                                     mpfr_prec_t out_bits, bool want_machine) {
     int n = p_squarefree->deg;
     if (n <= 0) return NULL;
     mpfr_prec_t wp = 2 * target_bits + 64;
@@ -880,7 +887,7 @@ static Expr* solve_root_at_precision(const ZUPoly* p_squarefree,
     if (!c_wp || dd != n) { poly_eval_mpfr_free_coeffs(c_wp, dd); return NULL; }
 
     int sturm_n_real = sturm_real_root_count(p_squarefree);
-    Expr* out = solve_root_core(c_wp, n, k, target_bits, sturm_n_real, want_machine);
+    Expr* out = solve_root_core(c_wp, n, k, target_bits, out_bits, sturm_n_real, want_machine);
     poly_eval_mpfr_free_coeffs(c_wp, dd);
     return out;
 }
@@ -1007,7 +1014,7 @@ static Expr* solve_root_inexact(Expr* body, int64_t k,
              * (the Root call is returned verbatim by the caller). */
             break;
         }
-        out = solve_root_core(rc, deg, k, try_bits, /*sturm=*/-1, want_machine);
+        out = solve_root_core(rc, deg, k, try_bits, target_bits, /*sturm=*/-1, want_machine);
         for (int i = 0; i <= deg; i++) mpfr_clear(rc[i]);
         free(rc);
     }
@@ -1056,7 +1063,7 @@ static bool root_value_to_cdouble(const Expr* e, double* re, double* im) {
  * any fails.  re/im hold rad->deg entries. */
 static bool root_all_machine(const ZUPoly* rad, double* re, double* im) {
     for (int j = 1; j <= rad->deg; j++) {
-        Expr* v = solve_root_at_precision(rad, j, (mpfr_prec_t)DBL_MANT_DIG, true);
+        Expr* v = solve_root_at_precision(rad, j, (mpfr_prec_t)DBL_MANT_DIG, (mpfr_prec_t)DBL_MANT_DIG, true);
         bool ok = root_value_to_cdouble(v, &re[j - 1], &im[j - 1]);
         expr_free(v);
         if (!ok) return false;
@@ -1166,7 +1173,7 @@ static Expr* root_numericalize_uncached(const Expr* root_expr, NumericSpec spec)
             mpfr_prec_t try_bits = target_bits;
             if (attempt > 0)
                 try_bits = target_bits + (mpfr_prec_t)(target_bits / 2) * (mpfr_prec_t)attempt;
-            out = solve_root_at_precision(p, k, try_bits, want_machine);
+            out = solve_root_at_precision(p, k, try_bits, target_bits, want_machine);
         }
         zupoly_free(p);
         return out;

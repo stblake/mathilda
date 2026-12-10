@@ -1,7 +1,9 @@
 /* test_trager_completeness.c
  *
  * The completeness audit of Trager's algorithm (docs/notes/TRAGER_PLAN.md,
- * "Completeness audit (v0.7045)").  Two parts:
+ * "Completeness audit (current)":
+ * test_audit_current asserts the verdict of every in-scope witness the
+ * current audit found).  Two parts:
  *
  *   1. Witnesses of the remaining "implementation incomplete" sites and
  *      declines: each integrand asserts the CURRENT verdict, so that a fix
@@ -153,6 +155,83 @@ static void test_witnesses(void) {
     TR_TRUE("Trager`TragerIntegrate[1/((x - 2) Sqrt[x^9 + 5 x + 3]), x][[1]] === \"not elementary\"");
 }
 
+/* ---- the current audit: the in-scope witnesses it found, now decided --- */
+
+static void test_audit_current(void) {
+    /* complex radical constants as Root objects (complexRadicalRoots): the
+     * evaluator split ((-3)^(1/4))^2 into I Sqrt[3], Sqrt[3] outside
+     * Q((-3)^(1/4)) (formerly Trager:constant-outside-field) */
+    TR_TRUE("Trager`TragerIntegrate[1/((x - (-3)^(1/4)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - (-2)^(1/6)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - 1) Sqrt[x^3 + (-3)^(1/4)]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - (1 + I)^(1/3)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    /* formerly internal gaussianRootObjectsCount */
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[1 + I]/((x - 2) Sqrt[x^3 + Sqrt[1 + I]]), x][[1]] === \"not elementary\"");
+    /* answers mapped back to the radicals, verified */
+    TR_TRUE("Module[{f = x (-3)^(1/4)/((x^2 - (-3)^(1/4)) Sqrt[x^4 + 1]), r}, r = Trager`TragerIntegrate[f, x];"
+            " !ListQ[r] && FreeQ[r, Root] && PossibleZeroQ[D[r, x] - f]]");
+    TR_TRUE("complexRadicalRoots[1/((x - (-3)^(1/4)) Sqrt[x^3 + 1]), x][[2]] === {Root[3 + #1^4 &, 4] -> (-3)^(1/4)}");
+    TR_TRUE("complexRadicalRoots[1/((x - (-1)^(1/4)) Sqrt[x^3 + 1]), x][[2]] === {}");
+    TR_TRUE("Block[{}, tragerOption[\"ComplexRadicalRoots\"] = False;"
+            "  With[{r = Trager`TragerIntegrate[1/((x - (-3)^(1/4)) Sqrt[x^3 + 1]), x]},"
+            "  tragerOption[\"ComplexRadicalRoots\"] = True; r[[1]] =!= \"not elementary\"]]");
+    /* a complex Root constant with rational-radical residues: the relative
+     * field Q[t]/(3 t^2 - 1) beside a literal Root (never reduced by the
+     * evaluator) gave internal jacReduceNegativeDegree */
+    TR_TRUE("Trager`TragerIntegrate[1/((x - Root[#^3 - 2 &, 2]) Sqrt[x^3 + 1]), x] === "
+            "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 11 and 23 disagree\"}");
+    /* a FALSE certificate: rational residues +-1/2 gave the residue field Q
+     * beside a literal Root, the principal generator came out as 1; the field
+     * is K0 now (residueField, tragerOption["GeneralConstantsAbsoluteRoot"]) */
+    TR_TRUE("Module[{f = D[Log[Sqrt[x^4 + 1] + Root[3 + #^4 &, 4] x^2], x], r}, r = Trager`TragerIntegrate[f, x];"
+            " !ListQ[r] && PossibleZeroQ[D[r, x] - f]]");
+    TR_TRUE("Module[{f = D[Log[Sqrt[x^4 + 1] + (-3)^(1/4) x^2], x], r}, r = Trager`TragerIntegrate[f, x];"
+            " !ListQ[r] && PossibleZeroQ[D[r, x] - f]]");
+    /* the K0 residue tower's embedding: N[Root] of a squarefree degree-16
+     * polynomial with clustered roots did not converge (Root::conv; the Newton
+     * tolerance moved with the working precision), internal
+     * ResidueFieldK0Embedding */
+    TR_TRUE("Trager`TragerIntegrate[(x - Sqrt[2])/((x^2 - 2 Sqrt[2] x + 3) Sqrt[x^4 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("NumericQ[N[Root[2189366885353659740702689/117033789351264256 - 1932537603167504489273/107567821094912 #^2 + "
+            "12030344985284183663/1581879721984 #^4 - 10780011519052935/5815734272 #^6 + 2862944140163/10061824 #^8 - "
+            "8857995039/314432 #^10 + 8124383/4624 #^12 - 1073/17 #^14 + #^16 &, 1], 80]]");
+    /* rational residues, genus 14: the radical torsion past its budget inside
+     * the Q-basis construction went to the general engine instead of
+     * Trager:logpart (tragerOption["LogPartPassFallback"]) */
+    TR_TRUE("Trager`TragerIntegrate[1/(x Sqrt[x^29 + 2 x + 1]), x][[1]] === \"not elementary\"");
+    /* the K0 route over Q(i) and Q(Sqrt[-3]): the constant field by I and its
+     * radical atoms (tragerOption["GaussianConstantField"]); formerly
+     * integralBasis and Trager:constant-outside-field */
+    TR_TRUE("Trager`TragerIntegrateCurve[1/y, {y^4 + (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^4 + (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[1/(x y), {y^4 + (x^2 + 1)^2, y}, x]] === \"ELEM\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[x/y, {y^2 + x^2, y}, x]] === \"ELEM\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 + 3 (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[1/(x y), {(y^2 - x)^2 + (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    /* constants in the curve itself, declared by TragerIntegrateCurve
+     * (tragerOption["CurveConstants"]); formerly integralBasis or past 90 s */
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - x^3 + Sqrt[2], y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^3 - I x^3 - 1, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[x/y, {y^2 - x^4 - Sqrt[3], y}, x]] === \"ELEM\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[x/y, {y^2 - x^4 - Root[#^3 - # - 1 &, 1], y}, x]] === \"ELEM\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[Sqrt[2]/((x - 2) y), {y^3 - x^3 - 2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - Root[#^3 - # - 1 &, 1]) y), {y^2 - x^3 - 1, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Block[{}, tragerOption[\"CurveConstants\"] = False;"
+            "  With[{r = Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - x^3 + Sqrt[2], y}, x]},"
+            "  tragerOption[\"CurveConstants\"] = True; r === {\"failed\", \"integralBasis\"}]]");
+    /* the real/imaginary split needs a curve over Q (conjugation must fix it) */
+    TR_TRUE("curveOverQQ[y^2 - x^3 - 1, x, y] && !curveOverQQ[y^3 - x^3 - (-2)^(1/3), x, y]");
+    /* the converted sites: the ids are gone from the package */
+    TR_TRUE("Module[{src = StringJoin[ReadList[FileNameJoin[{Directory[], \"src\", \"internal\", \"trager\", #}], String] & /@"
+            "  {\"Field.m\", \"Constants.m\", \"GeneralPipeline.m\"}]},"
+            " !StringContainsQ[src, \"throwUnimplemented[\\\"Trager:constant-outside-field\\\"\"] &&"
+            " !StringContainsQ[src, \"throwUnimplemented[\\\"TorsionModP:\"] &&"
+            " !StringContainsQ[src, \"throwUnimplemented[\\\"TragerGeneral:constantField\\\"\"]]");
+    /* still outside the claim (parameters, transcendental constants): their sites */
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + Sqrt[tcA]], x][[2]] === \"algebraic constant in the integrand (a number-field constant field)\"");
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[x]/(x + Pi + E), x][[2]] === \"integrand is not a rational function of x and the radical over Q\"");
+}
+
 /* ---- part 2: torsion without an inert fibre ---------------------------- */
 
 
@@ -192,6 +271,7 @@ int main(void) {
     tr_init();
     setup();
     TC_TIMED(test_witnesses);
+    TC_TIMED(test_audit_current);
     TC_TIMED(test_public_library);
     printf("trager_completeness: %d assertions passed\n", tr_assertions);
     return 0;

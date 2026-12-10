@@ -62,7 +62,8 @@ static void test_qi_review_fixes(void) {
     BR_EQ("gfSqrtMinusOne[13]", "5");
     BR_EQ("gfMod[x + I, 5]", "2 + x");
     BR_EQ("gfMod[(x + I) (x - I) - x^2 - 1, 13]", "0");                        /* a ring homomorphism */
-    BR_THROWS("gfMod[x + I, 7]", "Unimplemented", "reduction of complex constants modulo a prime p != 1 mod 4");
+    /* the callers skip such primes, so reaching it is an invariant failure */
+    BR_THROWS("gfMod[x + I, 7]", "Internal", "gfModComplexPrime");
     BR_EQ("gfMod[x/2 + 3, 5]", "3 + 3 x");
     BR_TRUE("denominatorsPrimeToQ[x + I/3, 5] && !denominatorsPrimeToQ[x + I/5, 5]");
 }

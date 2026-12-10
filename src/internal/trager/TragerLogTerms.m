@@ -143,7 +143,14 @@ tragerOrbitLogTerms[ctx0_Association] := Module[
   Do[
     If[!failed,
       Module[{qm = tragerMonic[q, Z], K, gamma, octx, I0, kappa, spec, scale, Nq, r},
-        If[Exponent[qm, Z] === 1,
+        (* a linear factor over a general constant field is no residue over Q:
+           its root carries the constants (I, Sqrt[1 + Sqrt[2]]), and Q with
+           literal constants beside it is not a field the arithmetic reduces
+           in (internal jacReduceNegativeDegree on 1/((x - I) (x - Sqrt[1 +
+           Sqrt[2]]) Sqrt[x^3 + 1])): the absolute field over K0, as for a
+           factor of higher degree (tragerOption["GeneralConstantsAbsoluteRoot"]) *)
+        If[Exponent[qm, Z] === 1 && !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]] &&
+             !FreeQ[qm, (_Power | _Root | _Complex)?(tragerConstAtomQ[#] || Head[#] === Complex &)]),
           K = baseField[]; gamma = -Coefficient[qm, Z, 0],
           (* the generator is Z itself, as the orbit construction below assumes *)
           With[{fr = kauersFieldOfRoot[qm, Z]}, K = fr["F"]; gamma = fr["gamma"]]];
