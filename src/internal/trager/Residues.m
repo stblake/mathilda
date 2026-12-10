@@ -68,10 +68,11 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
   (* a-priori bound goes straight to the algebraic tower -- a choice of      *)
   (* method, not a limit: the field is built whatever its degree.            *)
   If[crude > 50000,
-    If[TrueQ[tragerConstantI], throwUnimplemented["Trager:residue-field-QI", "residue field over Q(i) beyond ToNumberField"]];
-    (* the tower method factors over Q and records no constants: not a field
-       over Q(constants) (review of 4.3b) *)
-    If[tragerAlgConstants =!= {}, throwUnimplemented["Trager:residue-field-NF", "residue field over a number field of constants beyond ToNumberField"]];
+    (* residueFieldTower factors over Q and records no constants, so it is not
+       a field over Q(constants) (review of 4.3b): with Q(i) or radical
+       constants the tower is built over K0 = constNF[] instead, which carries
+       them (residueFieldTowerK0) *)
+    If[TrueQ[tragerConstantI] || tragerAlgConstants =!= {}, Return[residueFieldTowerK0[R, Z, t]]];
     Return[residueFieldTower[R, Z, t]]];
   rts = Join[
     Z /. Solve[# == 0, Z][[1]] & /@ lin,
@@ -86,8 +87,7 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
   (* ToNumberField builds the compositum numerically (qqbar) and can give up *)
   (* on a large splitting field: build it algebraically, one root at a time. *)
   If[!ListQ[nf] || Length[nf] =!= Length[rts],
-    If[TrueQ[tragerConstantI], throwUnimplemented["Trager:residue-field-QI", "residue field over Q(i) beyond ToNumberField"]];
-    If[tragerAlgConstants =!= {}, throwUnimplemented["Trager:residue-field-NF", "residue field over a number field of constants beyond ToNumberField"]];
+    If[TrueQ[tragerConstantI] || tragerAlgConstants =!= {}, Return[residueFieldTowerK0[R, Z, t]]];
     Return[residueFieldTower[R, Z, t]]];
   gen = SelectFirst[nf, Head[#] === AlgebraicNumber &, None];
   If[gen === None, throwInternal["ResidueFieldNoGenerator"]];

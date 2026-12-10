@@ -82,7 +82,7 @@ residueRhoModP[K_Association, p_Integer] := Module[{lin, rhos},
 generalResidueDegreeForce::usage = "generalResidueDegreeForce (default None) is a test hook: an integer f > 1 makes residuePrimeModP embed the residue field GF(p) of a degree-1 prime into GF(p^f), so that the order of a class over GF(p) can be compared with its order over GF(p^f) (equal: J(GF(p)) -> J(GF(p^f)) is injective).";
 generalResidueDegreeForce = None;
 
-residuePrimeModP::usage = "residuePrimeModP[K, p] is the prime of the residue field K at which its data are reduced mod p: <|\"F\" -> the residue field of that prime, \"rho\" -> the image of K's generator|>. A prime of degree 1 when K has one (residueRhoModP: F = GF(p), as before); otherwise, with tragerOption[\"ResidueExtension\"], a prime of the least degree f <= tragerOption[\"ResidueExtensionMaxDegree\"] over p, F = GF(p^f) = GF(p)[s]/(phi(s)) for the factor phi of mu mod p and rho = s (K over Q only: no I, radical constants or relative structure). None when p is not usable.";
+residuePrimeModP::usage = "residuePrimeModP[K, p] is the prime of the residue field K at which its data are reduced mod p: <|\"F\" -> the residue field of that prime, \"rho\" -> the image of K's generator|>. A prime of degree 1 when K has one (residueRhoModP: F = GF(p), as before); otherwise, with tragerOption[\"ResidueExtension\"], a prime of the least degree f <= tragerOption[\"ResidueExtensionMaxDegree\"] over p, F = GF(p^f) = GF(p)[s]/(phi(s)) for the factor phi of mu mod p and rho = s (a residue field carrying I or radical constants: a prime above the degree-1 prime of the constant field that reduces the curve data, gfConstRoot and gfImageI). None when p is not usable.";
 residuePrimeModP[K_Association, p_Integer] := Module[{rho = residueRhoModP[K, p], fl, phi, s},
   (* the test hook: the same prime, its residue field embedded in GF(p^f) *)
   If[rho =!= None && IntegerQ[generalResidueDegreeForce] && generalResidueDegreeForce > 1,
@@ -92,10 +92,20 @@ residuePrimeModP[K_Association, p_Integer] := Module[{rho = residueRhoModP[K, p]
         Exponent[First[Select[FactorList[#, Modulus -> p], !FreeQ[#[[1]], s] &]][[1]], s] === generalResidueDegreeForce &, None];
     If[phi =!= None, Return[<|"F" -> fieldGFq[p, s, phi], "rho" -> rho|>, Module]]];
   If[rho =!= None, Return[<|"F" -> fieldGF[p], "rho" -> rho|>, Module]];
-  If[!TrueQ[tragerOption["ResidueExtension"]] || !TrueQ[generalResidueExtensionAllowed] || K["Type"] =!= "NF" ||
-     KeyExistsQ[K, "I"] || KeyExistsQ[K, "consts"] || KeyExistsQ[K, "rel"], Return[None, Module]];
+  If[!TrueQ[tragerOption["ResidueExtension"]] || !TrueQ[generalResidueExtensionAllowed] || K["Type"] =!= "NF",
+    Return[None, Module]];
   If[!denominatorsPrimeToQ[K["mu"], p] || !nonzeroModQ[Discriminant[K["mu"], K["t"]], p], Return[None, Module]];
   fl = SortBy[Select[FactorList[gfMod[K["mu"], p], Modulus -> p], !FreeQ[#[[1]], K["t"]] &], Exponent[#[[1]], K["t"]] &];
+  (* a residue field carrying constants (radicals, I) must be reduced by the
+     same homomorphism as the curve's data, which are reduced at the degree-1
+     prime of the constant field fixed by gfConstRoot and gfImageI: the prime
+     of K is one above it -- a factor phi of mu at whose root every constant's
+     representation takes that constant's image (what residueRhoModP asks of
+     a root of degree 1) *)
+  fl = Select[fl, Function[fac, Module[{phi0 = fac[[1]], t = K["t"]},
+    (!KeyExistsQ[K, "I"] || gfModQ[PolynomialRemainder[gfMod[K["I"], p] - gfImageI[p], phi0, t, Modulus -> p], p] === 0) &&
+    (!KeyExistsQ[K, "consts"] || AllTrue[K["consts"],
+      gfModQ[PolynomialRemainder[gfMod[#[[2]], p] - gfConstImage[#[[1]], p], phi0, t, Modulus -> p], p] === 0 &])]]];
   If[fl === {} || Exponent[fl[[1, 1]], K["t"]] > tragerOption["ResidueExtensionMaxDegree"], Return[None, Module]];
   s = Unique["Trager`Private`gfs"];
   phi = gfMod[(fl[[1, 1]] PowerMod[Coefficient[fl[[1, 1]], K["t"], Exponent[fl[[1, 1]], K["t"]]], -1, p]) /. K["t"] -> s, p];

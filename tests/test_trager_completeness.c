@@ -48,14 +48,16 @@ static void test_witnesses(void) {
     /* Trager:algebraic-constant (Constants.m): no primitive element */
     TR_TRUE("Trager`TragerIntegrate[Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]/Sqrt[x^3 + 1], x][[1]]"
             " === \"implementation incomplete\"");
-    /* Trager:residue-field-QI / -NF (Residues.m) */
-    TR_TRUE("Trager`TragerIntegrate[I/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[2]] === "
-            "\"residue field over Q(i) beyond ToNumberField\"");
-    TR_TRUE("Trager`TragerIntegrate[Sqrt[2]/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[2]] === "
-            "\"residue field over a number field of constants beyond ToNumberField\"");
-    /* Trager:logpart (Pipeline.m:101, behind the residue-field sites) */
-    TR_TRUE("Trager`TragerIntegrate[1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1]), x][[2]] === "
-            "\"logarithmic part: no construction applies\"");
+    /* formerly Trager:residue-field-QI / -NF (Residues.m): constants that only
+     * multiply split by linearity over Q(constants) (constantLinearSplit) */
+    TR_TRUE("Trager`TragerIntegrate[I/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[2]/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrate[(3 + Sqrt[2] + I) x/Sqrt[x^4 + 1], x]] === \"ELEM\"");
+    /* formerly Trager:logpart behind those sites: constants in a denominator,
+     * residue fields over Q(constants) by the tower over K0 */
+    TR_TRUE("Trager`TragerIntegrate[1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - Sqrt[2]) (x - 3^(1/3)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
     /* Trager:logpart (Pipeline.m:109, over Q(parameters)) */
     TR_TRUE("Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x][[1]] === \"implementation incomplete\"");
     /* Trager:reducible-radical */
@@ -72,17 +74,22 @@ static void test_witnesses(void) {
             "\"symbolic parameters together with Q(i) or radical constants\"");
     /* TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]), log constants beyond */
     TR_TRUE("Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x][[1]] === \"implementation incomplete\"");
-    /* the K0 route over Q(Sqrt[2]): the bad primes of the constant field are
-     * skipped now (the former TorsionModP:algebraic-constant), but no residue
-     * prime compatible with the constants is found: no good primes */
-    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 - 2 (x^3 + 1)^2, y}, x][[1]] === \"implementation incomplete\"");
+    /* the K0 route over Q(Sqrt[2]) (formerly TorsionModP:algebraic-constant,
+     * then no good primes): the degree-12 residue field has no degree-1 prime
+     * at small p; reduced at primes of degree 2 above the constant field's
+     * degree-1 prime, into GF(17^2), GF(23^2) (~90 s).  The radical engine
+     * agrees on the component y^3 = c (x^3 + 1) */
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 - 2 (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - 2) (x^3 + 1)^(1/3)), x][[1]] === \"not elementary\"");
     /* TorsionGeneral:no-good-primes: genus 13, p^g > 4*10^7 from p = 5 */
     TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^27 + x + 1), y}, x] === "
             "{\"implementation incomplete\", \"general torsion: no good primes in range "
             "(the class group mod p is computed only for p^genus <= 4*10^7)\"}");
-    /* Q(i) on a general curve: an internal error in the field layer (no
-     * verdict); assert it is not a verdict */
-    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[I/((x - 2) y), {y^3 - x^3 - 2, y}, x], {\"failed\", _}]");
+    /* Q(i) constants on a curve over Q (formerly internal kInvNotUnit): split
+     * into real and imaginary parts over Q, conjugation being an automorphism */
+    TR_TRUE("Trager`TragerIntegrateCurve[I/((x - 2) y), {y^3 - x^3 - 2, y}, x][[1]] === \"not elementary\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[(1 + 2 I) (x^2 - 1)/((x^2 + 1) y), {y^2 - x^4 - 1, y}, x]] === \"ELEM\"");
+    TR_TRUE("gaussianParts[(x + I)/(x - 2 I)] === {(x^2 - 2)/(x^2 + 4), 3 x/(x^2 + 4)}");
     /* a reducible curve: the van Hoeij basis declines */
     TR_TRUE("Trager`TragerIntegrateCurve[1/y, {y^2 - x^2, y}, x] === {\"failed\", \"integralBasis\"}");
     /* internal only: the radical torsion's search bound grows (Jacobian.m) */

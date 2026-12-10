@@ -719,8 +719,10 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
   B = If[KeyExistsQ[generalBaseMemo, key], generalBaseMemo[key],
     generalBaseMemo[key] = generalCurve[g, Yv, z, k, F]];
   If[B["dimL1"] =!= 1,
-    throwUnimplemented["TragerGeneral:constantField",
-      "general curve not absolutely irreducible (constant field extension, [T] Ch 3)", <|"dimL1" -> B["dimL1"]|>]];
+    (* not a gap but a signal: TragerIntegrateCurve catches it and integrates
+       over the constant field K0 (integrateGeneralCurveK0, [T] Ch 3) *)
+    Throw[tragerFail["ConstantField", "general curve not absolutely irreducible (constant field extension, [T] Ch 3)",
+      <|"dimL1" -> B["dimL1"]|>], "TragerFail"]];
   (* f(x, y) dx = -f(a + 1/z, y) / z^2 dz *)
   fe = elementFromExpr[F, B, Together[-(fm /. {x -> a + 1/z, yh -> Yv/z^k})/z^2], Yv];
   her = hermiteReduce[B, fe];

@@ -666,3 +666,41 @@ above 5 s.
   extension can come first instead of as a fallback.
 - **The K0 route's residue primes under constants** (`{y^6 - 2 (x^3 + 1)^2, y}`).
 - **Q(i) in the general record.**
+
+### Completeness campaign, round 1 (unreleased: Trager completeness)
+
+Four items from the audit's next steps:
+
+- **(s) The K0 route under constants** (`{y^6 - 2 (x^3 + 1)^2, y}`). It was not a
+  compatibility bug. The residue field has degree 12, and Q(Sqrt[2]) is inside it; at
+  small p it has no prime of degree 1. The GF(p^f) fallback (`residuePrimeModP`) now
+  admits residue fields that carry constants. It picks a prime of K above the degree-1
+  prime of the constant field that reduces the curve's data (`gfConstRoot` /
+  `gfImageI`): a factor of mu mod p at whose root every constant's representation takes
+  that constant's image. Result: NONELEM via GF(17^2) and GF(23^2), in about 90 s. The
+  radical engine agrees on the component.
+- **(t) Q(i) on a general curve over Q** (`TragerIntegrateCurve`).
+  - The split: f = fr + I fi with fr and fi over Q(x, y) (`gaussianParts`).
+  - Why it is sound: complex conjugation is an automorphism of the function field over
+    a curve with rational coefficients. So f is elementary iff fr and fi are, and a
+    certificate for either part is one for f.
+  - Result: the former internal error `kInvNotUnit` is now NONELEM in 0.1 s.
+- **(v) Residue fields over Q(constants) past ToNumberField** (the former sites
+  `Trager:residue-field-QI` / `-NF`).
+  - The tower is built over K0 = constNF[] (`residueFieldTowerK0`), which carries I and
+    the radical constants. `residueFieldTower` records neither.
+  - For constants that only multiply, the split by linearity comes first
+    (`constantLinearSplit`, `tragerOption["ConstantLinearSplit"]`). Write
+    f = Sum_j gamma^j f_j over Q(gamma), with f_j over Q, when the denominator is free
+    of the constants.
+  - Why it is sound: every embedding sigma of Q(gamma) extends to an automorphism of C.
+    That automorphism maps elementary integrals to elementary ones, and the matrix
+    (sigma(gamma^j)) is invertible. So f is elementary iff every f_j is.
+  - A coordinate without a verdict falls back to the usual route.
+  - Results: `I/((x^9 + x + 1) Sqrt[x^3 + 1])` and the same with `Sqrt[2]` timed out
+    over K0 (a huge splitting field); they are now NONELEM in 2 s.
+    `1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1])` is NONELEM in 1.5 s through the K0 tower.
+  - The two site ids are deleted from BASELINE_M.
+- **(u) The dim L(0) > 1 signal** is the tragerFail class "ConstantField", no longer the
+  Unimplemented site `TragerGeneral:constantField`. TragerIntegrateCurve answers it by
+  the K0 route. The site stays for the genuine gap (no constant field found).
