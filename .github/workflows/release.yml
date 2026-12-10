@@ -33,9 +33,14 @@ name: Release (prebuilt binaries)
 # last run: the scheduled run skips publishing, a dispatched run replaces the
 # assets. `publish: false` builds and tests everything and publishes nothing.
 #
-# The packaging logic lives in tools/package/ (linux-deps.sh, package.sh,
-# smoke.sh, linux-hwcaps-check.sh, macos-pkg.sh, appimage.sh, windows.iss,
-# notebook.sh); this file only drives it.
+# Every x86-64 bundle must run on an x86-64-v2 CPU (issue #148): check-isa.sh
+# scans the Linux and Windows bundles for instructions beyond it, and
+# windows-old-cpu runs the Windows one on an emulated Nehalem.
+#
+# The packaging logic lives in tools/package/ (linux-deps.sh, windows-flint.sh,
+# package.sh, smoke.sh, linux-hwcaps-check.sh, check-isa.sh, sde-check.sh,
+# macos-pkg.sh, appimage.sh, windows.iss, notebook.sh); this file only drives
+# it.
 
 on:
   schedule:
@@ -242,6 +247,7 @@ jobs:
           test -f "$d/mathilda/TheMathildaBook.pdf"
           tools/package/smoke.sh "$d/mathilda"
           tools/package/linux-hwcaps-check.sh "$d/mathilda"
+          tools/package/check-isa.sh "$d/mathilda"
 
       - name: Smoke test (AppImage)
         run: |
@@ -389,10 +395,16 @@ jobs:
   # job rather than shipping a weaker binary. Readline is the exception by
   # design: the makefile disables it on native Windows. Graphics are off on
   # every platform.
+  #
+  # FLINT is the exception to "from MSYS2": its package is built with AVX2
+  # (-DENABLE_AVX2=ON) and crashed every CPU without it on the first FLINT call
+  # (issue #148), so tools/package/windows-flint.sh builds the same version for
+  # generic x86-64. check-isa.sh then gates the bundle on the x86-64-v2
+  # baseline, and windows-old-cpu runs it on an emulated Nehalem.
   windows:
     needs: book
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         shell: msys2 {0}
@@ -415,7 +427,9 @@ jobs:
             mingw-w64-ucrt-x86_64-gmp
             mingw-w64-ucrt-x86_64-mpfr
             mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-flint
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-gmp-ecm
             mingw-w64-ucrt-x86_64-lapack
             mingw-w64-ucrt-x86_64-openblas
@@ -423,6 +437,9 @@ jobs:
             mingw-w64-ucrt-x86_64-arpack
             mingw-w64-ucrt-x86_64-fftw
             mingw-w64-ucrt-x86_64-pcre2
+
+      - name: FLINT (generic x86-64, not the AVX2 MSYS2 package)
+        run: tools/package/windows-flint.sh
 
       - name: Build
         run: |
@@ -445,6 +462,14 @@ jobs:
           (cd "$d" && unzip -q "$GITHUB_WORKSPACE/dist/mathilda-windows-x86_64.zip")
           test -f "$d/mathilda/TheMathildaBook.pdf"
           tools/package/smoke.sh "$d/mathilda"
+
+      # Every runner has AVX2, so nothing else here would notice a bundled
+      # library built for it (issue #148). The emulated run is windows-old-cpu.
+      - name: Baseline ISA (x86-64-v2)
+        run: |
+          d=$(mktemp -d)
+          (cd "$d" && unzip -q "$GITHUB_WORKSPACE/dist/mathilda-windows-x86_64.zip")
+          tools/package/check-isa.sh "$d/mathilda"
 
       # Inno Setup 6 is preinstalled on the windows-latest image; install it if
       # an image update ever drops it. Run from PowerShell: MSYS2 would rewrite
@@ -493,6 +518,51 @@ jobs:
             dist/mathilda-windows-x86_64.zip
             dist/mathilda-windows-x86_64-setup.exe
           if-no-files-found: error
+
+  # The Windows bundle on an emulated pre-AVX CPU. Every runner has AVX2, so a
+  # library built for it passes every other test and crashes at once on an
+  # older CPU (issue #148: a Core i7 L 620, 2010). Intel SDE runs the kernel as
+  # a Nehalem -- SSE4.2 + POPCNT, the x86-64-v2 baseline -- and stops at the
+  # first instruction that CPU lacks (tools/package/sde-check.sh).
+  #
+  # SDE is Intel's binary; Intel's download page sits behind a license
+  # click-through, so it is taken from the mirror the setup-sde action uses,
+  # pinned by SHA-256, and run in a job with this workflow's read-only token.
+  # It only runs the test: nothing it touches is published.
+  windows-old-cpu:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      SDE: sde-external-9.58.0-2025-06-16-win
+      SDE_SHA256: EBB8B3B63FCB0B6C1F9721118BA4883703D2AED9E0DB2DEFED4E44FBA78D9CA9
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-windows-x86_64
+          path: dist
+
+      - name: Unpack the bundle and Intel SDE
+        shell: pwsh
+        run: |
+          Expand-Archive dist\mathilda-windows-x86_64.zip -DestinationPath "$env:RUNNER_TEMP\kernel"
+          $xz = "$env:RUNNER_TEMP\$env:SDE.tar.xz"
+          Invoke-WebRequest -Uri "https://github.com/petarpetrovt/setup-sde/releases/download/binaries/$env:SDE.tar.xz" -OutFile $xz
+          $got = (Get-FileHash -Algorithm SHA256 $xz).Hash
+          if ($got -ne $env:SDE_SHA256) { throw "SDE checksum mismatch: $got" }
+          7z x $xz "-o$env:RUNNER_TEMP" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          7z x "$env:RUNNER_TEMP\$env:SDE.tar" "-o$env:RUNNER_TEMP\sde" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item "$env:RUNNER_TEMP\sde\$env:SDE\sde.exe"
+
+      - name: Run on an emulated Nehalem (x86-64-v2)
+        shell: bash
+        run: |
+          t=$(cygpath -u "$RUNNER_TEMP")
+          tools/package/sde-check.sh "$t/kernel/mathilda" "$t/sde/$SDE/sde.exe"
 
   # -------------------------------------------------------------------------
   # The Mathilda Notebook (frontend/, Tauri 2) around each platform's released
@@ -652,7 +722,7 @@ jobs:
   # -------------------------------------------------------------------------
   # Runs only when every job above succeeded (a failed `needs` skips it).
   publish:
-    needs: [unit-tests, book, linux, linux-portability, macos, windows, notebook]
+    needs: [unit-tests, book, linux, linux-portability, macos, windows, windows-old-cpu, notebook]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -262,7 +262,9 @@ nothing. Asset names carry no version, so
 names the newest release. The packaging scripts are in `tools/package/`:
 `linux-deps.sh` installs the Linux libraries, `package.sh` stages and bundles,
 `smoke.sh` tests an unpacked bundle, `linux-hwcaps-check.sh` tests the two
-Linux FLINT builds, `macos-pkg.sh`, `appimage.sh` and `windows.iss` build the
+Linux FLINT builds, `windows-flint.sh` builds the Windows FLINT,
+`check-isa.sh` and `sde-check.sh` hold the x86-64 bundles to the CPU baseline
+(below), `macos-pkg.sh`, `appimage.sh` and `windows.iss` build the
 installers, and `notebook.sh` builds the notebook app.
 
 | Platform | Built on | Archive | Installer |
@@ -298,7 +300,7 @@ the makefile's probe could not find never ships as a silently weaker binary.
 | Library | Linux | macOS (both) | Windows |
 |---|---|---|---|
 | GMP, MPFR | apt | Homebrew | MSYS2 |
-| FLINT | 3.6.0, from source, generic x86-64 **plus** an x86-64-v3 copy (below) | 3.6 (Homebrew) | MSYS2 |
+| FLINT | 3.6.0, from source, generic x86-64 **plus** an x86-64-v3 copy (below) | 3.6 (Homebrew) | 3.6.0, from source, generic x86-64 (below) |
 | GMP-ECM | apt | Homebrew | MSYS2 |
 | LAPACK | LAPACKE + OpenBLAS (apt) | Accelerate | LAPACKE + reference LAPACK/OpenBLAS (MSYS2) |
 | SuiteSparse (UMFPACK, CHOLMOD) | apt | Homebrew | MSYS2 |
@@ -337,7 +339,40 @@ the book job.
 * **Windows:** the libraries above, plus the GCC runtime, as DLLs beside
   `Mathilda.exe`. The installer is per-user by default, installs to `Mathilda`
   under Program Files, adds Start-menu entries for Mathilda and the book, and
-  can add `bin\` to the user `PATH`.
+  can add `bin\` to the user `PATH`. FLINT is the one library not taken from
+  MSYS2: its package is built with `-DENABLE_AVX2=ON`, which compiles all of
+  FLINT (not only `fft_small`) for AVX2 + FMA, and FLINT never checks the CPU
+  at run time, so that DLL crashed every pre-2013 CPU with an illegal
+  instruction (`0xc000001d`) on the first polynomial operation
+  ([#148](https://github.com/stblake/mathilda/issues/148): `Integrate[x^2, x]`
+  on a Core i7 L 620). `tools/package/windows-flint.sh` builds the same
+  version the way MSYS2 does (CMake, shared, into the UCRT64 prefix) with
+  AVX2 and `-march` off. Windows has no counterpart of glibc-hwcaps, so the
+  Windows bundle does without `fft_small`.
+
+**CPU baseline: x86-64-v2.** Every x86-64 package runs on any CPU with SSE4.2
+and POPCNT (Intel Nehalem, 2008, and later; AMD Bulldozer, 2011, and later).
+Each GitHub runner has AVX2, so a library built for it would pass every other
+test and still crash on an older CPU; two checks hold the line:
+
+* `tools/package/check-isa.sh <bundle>` (Linux and Windows release jobs)
+  disassembles the kernel and every bundled library and fails on any function
+  that uses AVX/AVX2/AVX-512, FMA, F16C, BMI1/2, LZCNT, MOVBE or ADX. The
+  exceptions are Mathilda's own `*_avx2` kernels (`__attribute__((target("avx2")))`
+  clones chosen by `__builtin_cpu_supports`, in `src/ndinteger.c` and
+  `src/poly/gb_*.c`) and the libraries that pick their kernels from CPUID at
+  run time (OpenBLAS `DYNAMIC_ARCH`, fat GMP, FFTW, libgfortran, primesieve).
+  The Linux `glibc-hwcaps/x86-64-v3/` copy is skipped by design.
+* `tools/package/sde-check.sh <bundle> <sde>` (the `windows-old-cpu` job) runs
+  a probe script touching FLINT, MPFR, LAPACK, FFTW, ECM and the AVX2-cloned
+  kernels under [Intel SDE](https://www.intel.com/content/www/us/en/developer/articles/tool/software-development-emulator.html)
+  emulating a Nehalem (`sde -nhm`), and requires the output to match the
+  native run's. It catches what a static scan cannot: a runtime-dispatching
+  library that dispatches wrongly.
+
+Mathilda's own code is portable in every build: the makefile never passes
+`-march`, and each AVX2 kernel is a runtime-selected clone with a baseline
+twin. What a local build runs on is decided by the libraries it links.
 * **AppImage:** the Linux bundle as `usr/bin`, `usr/lib`, `usr/share/mathilda`,
   with the book in `usr/share/doc/mathilda/`. Without FUSE, run it with
   `--appimage-extract-and-run`.
@@ -529,6 +564,12 @@ The Tauri side uses the standard Windows Rust/MSVC toolchain.
    pass `USE_MPFR=0`, otherwise the link fails on `-lmpfr`. (On the older
    **MINGW64** environment, substitute the `mingw-w64-x86_64-` package prefix
    and `C:\msys64\mingw64` for `C:\msys64\ucrt64` below.)
+
+   FLINT and the other optional libraries come from pacman too
+   (`mingw-w64-ucrt-x86_64-flint`, ...). Note that MSYS2's FLINT is built for
+   AVX2, so a binary linked against it runs only on a CPU with AVX2 (Haswell,
+   2013, or later); to build one for an older CPU, or to redistribute, build
+   FLINT with `tools/package/windows-flint.sh` instead, as the release does.
 
    **Supported environments: UCRT64 and MINGW64 (GCC).** The CLANG64 and CLANGARM64
    environments are deliberately unsupported: Mathilda is built with real GCC only,
