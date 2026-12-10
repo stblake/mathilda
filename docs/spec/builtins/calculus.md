@@ -4727,6 +4727,28 @@ all complex x, that lowers the radical's degree or merges what looked like sever
 radicals into one (ParallelMixedTower applies the same pre-pass). Every answer must satisfy
 `PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]]` (v0.6093).
 
+**The log part over the field of one residue (unreleased: Trager minimal field).** When
+the residues of the Hermite remainder generate a field larger than the field of one
+residue, the logarithmic part is built one Galois orbit at a time over `K(gamma)`,
+`deg gamma = deg q` for each irreducible factor q of the residue polynomial over the
+constant field K. The answer is a sum of `RootSum[q, # Log[u(#)] &]/k`, and quadratic
+factors become Log, ArcTan or ArcTanh over the quadratic field.
+- *Orbit divisors.* The plain divisor is `Delta(gamma) - kappa P`. For residues closed
+  under the e-th roots of unity, e composite (`y^4 = G`: `gamma, I gamma, -gamma,
+  -I gamma`), the symmetrised divisor `Sum_{d | rad e} (rad e/d) mu(d) Delta(Z^d -
+  gamma^d)` is used. Factors whose roots are rational multiples of each other are taken
+  together as one orbit class.
+- *Fallback.* Trager's Q-basis over the splitting field of the residue polynomial runs
+  only when an orbit divisor is not shown torsion. That happens when the residues
+  satisfy Q-linear relations beyond the residue theorem, the root-of-unity symmetry and
+  rational scalings. An orbit failure is never a certificate. Every answer is verified
+  exactly, as before.
+- *Example.* `x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` was a degree-32 `Root` with 70-digit
+  coefficients after 15 s; it is now two quartic `RootSum`s after 0.5 s.
+- *Option.* `Trager`Private`tragerOption["MinimalFieldLogPart"] -> False` restores the
+  former order. The derivation is in `docs/notes/TRAGER_PLAN.md`, "The minimal-field log
+  part".
+
 **Nested radicals (v0.69xx).** A radical inside another radical's base (`Sqrt[x + Sqrt[x]]`,
 `(x^3 + Sqrt[x^6 - 1])^(1/3)`) is brought to flat radicals by exact changes of variable,
 `Unnest\`UnnestRadicals[f, x]` (`src/internal/algebraic/Unnest.m`), innermost radical first:

@@ -1439,3 +1439,111 @@ residue factors.
 M1 is a change to the construction (the next subsection). M2-M5 are identities in the
 answer and are applied as a presentation pass that keeps every answer verified. M6
 concerns the routes before Trager and M7 is FriCAS's choice; neither is adopted here.
+
+### The minimal-field log part (M1)
+
+**Setting.** Let `r` be the Hermite remainder on a curve over the constant field K, with
+simple poles only, and let `R(Z) = Prod q_i(Z)` be its residue polynomial factored over
+K. Write A for the set of all residues (the roots of R in Kbar), and for `alpha` in A
+let `Delta_alpha` be the divisor of the places where `r` has residue `alpha`, counted
+with ramification, of degree `kappa_alpha`. The residue divisor is
+`D = Sum_alpha alpha Delta_alpha`.
+
+**The class map.** Fix a K-rational divisor class P of degree 1 with `m P` linearly
+equivalent to a fibre `(x - c)_0`. On a radical curve this is the place over a root of G
+of multiplicity prime to m, or `(x - c)_0/m` taken with rational coefficients. Put
+`c(e_alpha) = [Delta_alpha - kappa_alpha P]` in `J(Kbar) (x) Q`, and extend linearly to
+`c: Q^A -> J (x) Q`. Two facts:
+
+1. The sum of all the `Delta_alpha` is the divisor of zeros of the denominator `D(x)`
+   of the remainder, and `(D)_0 - deg(D) (x - c)_0` is the divisor of
+   `D(x)/(x - c)^deg D`. Hence `c(1) = 0`, where 1 is the all-ones vector.
+2. **Trager's criterion** ([T] Ch 5): let `phi: Q^A -> Kbar` be `e_alpha -> alpha`, with
+   kernel the Q-linear relations among the residues, and let `W = (ker phi)^perp`. The
+   integral is elementary iff the remainder minus the log part is zero, and a log part
+   with the right residues exists iff `c` vanishes on W.
+
+   *Proof sketch.* A Q-basis `beta_j` of the span of A gives `alpha = Sum_j b_alpha,j
+   beta_j`. Trager's basis divisors are `delta_j = Sum_alpha b_alpha,j Delta_alpha`, and
+   the columns of `(b_alpha,j)` span exactly W.
+
+Trager's construction tests `c` on a basis of W and needs the field of all residues,
+because the `delta_j` mix the conjugates. The splitting field of R has degree up to
+`Prod deg(q_i)!`.
+
+**The orbit construction** tests instead, for one root `gamma` of each `q_i`, whether
+`delta_gamma = Delta_gamma - kappa P` is torsion. That divisor is defined over
+`K(gamma)`, of degree `deg q_i`. Galois conjugation maps it to `delta_gamma'` for every
+conjugate, with the same order k. If every `delta_gamma` is torsion,
+`k delta_gamma = div(u_gamma)`, then
+
+    Sum_i (1/k_i) RootSum[q_i, # Log[u_#] &]
+
+has residue `alpha` at every place of `Delta_alpha`. At P its residue is
+`-Sum_alpha alpha kappa_alpha = 0` by the residue theorem, so it is a log part, and the
+answer is `RootSum` over the factors of R over K. This was already the route in genus 0
+and for large splitting fields; it is now the first route whenever the field of all
+residues is larger than the field of one (`tragerOption["MinimalFieldLogPart"]`).
+
+**Proposition 1 (when the orbits are complete).** Let U be the span of the vectors on
+which `c` is known to vanish. By fact 1 it contains 1. On a radical curve `y^m = G` it
+also contains the indicator of every `mu_m`-coset `{zeta gamma}`: the automorphism
+`y -> zeta y` multiplies the residues by roots of unity, so `Sum_zeta Delta_{zeta gamma}`
+is a sum of whole fibres, again principal against `m kappa P`. The orbit construction
+tests `c = 0` on all of `Q^A`, which is the same as on `W + U`. So an orbit divisor that
+is not torsion proves non-elementarity exactly when `W + U = Q^A`, that is, when
+`ker phi ∩ U^perp = 0`. In words: **every Q-linear relation among the residues is a
+combination of the residue theorem and the whole-fibre relations
+`Sum_{zeta in mu_m} zeta gamma = 0`**. Generically, for an irreducible residue
+polynomial with a full Galois group, there are no others. For prime m this covers every
+radical curve whose residue fields are generic.
+
+**Proposition 2 (symmetrisation).** Suppose `R(Z) in K[Z^e]`, so that A is stable under
+the e-th roots of unity, with e composite. On `y^4 = G` the residues are `gamma`,
+`i gamma`, `-gamma`, `-i gamma`, and `gamma + (-gamma) = 0` is a relation on a half
+fibre, which U does not contain. Put `N_d Delta_gamma = Delta(Z^d - gamma^d)`, the divisor of the places whose
+residue is a root of `Z^d - gamma^d`. It is defined over `K(gamma)` (`factorIdeal`:
+`<Bp, Ep^d f(N Y/Ep)>`). Put
+
+    delta_gamma = Prod_{p | e} (p - N_p) Delta_gamma = Sum_{d | rad e} (rad e/d) mu(d) Delta(Z^d - gamma^d).
+
+It has degree 0. Every `N_d` term sums over complete `mu_d`-cosets, so
+`Sum_gamma gamma delta_gamma = rad(e) D`. The vector `Prod (p - N_p) e_gamma` is
+orthogonal to every coset relation `Sum_{zeta in mu_p} e_{zeta beta}`, and its conjugates
+span the joint orthogonal complement of those relations. So the symmetrised orbit
+construction is complete when **the only relations are the residue theorem and the
+cyclotomic ones**. For prime e it is torsion-equivalent to the plain divisor, which is
+therefore tried first (`tragerOption["SymmetrisedOrbits"]`).
+
+**Proposition 3 (orbit classes).** Two factors whose roots are rational multiples of one
+another, `q_2(Z) = c^d q_1(Z/c)`, give residues `gamma` and `c gamma` in the same field
+`K(gamma)`, and the relation `c e_gamma - e_{c gamma}` in `ker phi`. Benchmark 265's
+`G-s11-sqrt-order3-006` has `176 Z^2 - 81` and `176 Z^2 - 9`, with residues `3 gamma` and
+`gamma`. Grouping such factors (`orbitScaleGroups`) and testing
+`Sum_j L c_j Delta(c_j gamma)`, with L the common denominator of the `c_j`, absorbs
+these relations (`tragerOption["ScaledOrbits"]`). On that case the answer went from a
+degree-16 compositum (leaf 10795) to one ArcTanh and one quartic `RootSum` (leaf 119).
+
+**When the splitting field is necessary.** Exactly when the residues satisfy a Q-linear
+relation that is not generated by the residue theorem, the cyclotomic relations of their
+root-of-unity symmetry, and rational scalings between factors. Then an orbit divisor can
+have infinite order while the combinations Trager's basis divisors form are torsion. A
+relation among conjugates of one factor that no automorphism of `K(gamma)` explains
+(`gamma_1 + gamma_2 = gamma_3 + gamma_4` for a quartic with a small Galois group), or a
+relation across two factors with different fields, cannot be expressed by divisors over
+the field of one residue. There Trager's Q-basis over the splitting field is the
+construction, and it remains the fallback. An orbit divisor that is not shown torsion is
+therefore never a certificate. The route records `"OrbitFailed"` and continues as
+before: trace certificate, then the Q-basis construction.
+
+**Soundness.** No new certificate is introduced.
+- An orbit failure is not a verdict.
+- When every orbit divisor is torsion, the log part has exactly the residues of `r`. A
+  nonzero remainder is then a nonzero holomorphic differential: the difference of two
+  log parts with equal residues is 0, since their logands differ by constants in each
+  Q-coordinate. That is the certificate the orbit route already gave, under its
+  existing exactness whitelist (`residualCanonicalQ`).
+- Every elementary answer is verified exactly by the trace residual, and again by
+  differentiation in `Integrate`.
+- The former order is restored by `tragerOption["MinimalFieldLogPart"] -> False`.
+- `Trager`Private`tragerLogRoutes` records which construction answered.

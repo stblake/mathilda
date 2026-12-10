@@ -104,6 +104,10 @@ logPartResidual[F_Association, B_Association, r_List, logs_List] := Module[{us, 
 (* Q-basis construction.                                                      *)
 (* -------------------------------------------------------------------------- *)
 
+residueSymmetry::usage = "residueSymmetry[R, Z] is the largest e with R(Z) a polynomial in Z^e: the set of residues (the roots of R) is closed under multiplication by the e-th roots of unity. On a radical curve Y^m = G every remainder has R(Z) = S(Z^m') with m' | m: the automorphism Y -> zeta Y multiplies the residues by powers of zeta.";
+residueSymmetry[R_, Z_Symbol] := Module[{cl = CoefficientList[Expand[R], Z]},
+  Max[1, GCD @@ (Flatten[Position[cl, c_ /; c =!= 0, {1}, Heads -> False]] - 1)]];
+
 referencePoint::usage = "referencePoint[ctx] is a rational c with G(c) != 0 and E(c) != 0 in the working variable: the places over x = c are ordinary (unramified, outside the support of every residue divisor).";
 referencePoint[ctx_Association] := firstOrdinaryInteger[{ctx["B"]["G"], ctx["E"]}, ctx["B"]["x"]];
 
@@ -135,14 +139,19 @@ rationalElementInverse[F_Association, B_Association, u_List] := Module[{d, P, in
   inv = elementInverse[F, B, P];
   rc[F, # d/inv[[2]]] & /@ inv[[1]]];
 
-tragerOrbitLogTerms::usage = "tragerOrbitLogTerms[ctx] is the logarithmic part one Galois orbit of residues at a time (see the comment above): {{q, k, p}, ...} in the format of kauersLogTerms (contribution (1/k) Sum_{q(gamma)=0} gamma Log[p(gamma)]), or $Failed when some orbit divisor has no principal multiple (the caller then uses the Q-basis construction). With a characteristic-0 frame root the orbit divisor is Delta(gamma) - kappa P (P the place over the root, of degree 1); otherwise m Delta(gamma) - kappa (x - c)_0.";
-tragerOrbitLogTerms[ctx0_Association] := Module[
-  {ctx = withFrameAlpha[ctx0], B = ctx0["B"], Z = ctx0["Z"], c, facs, out = {}, failed = False},
+tragerOrbitLogTerms::usage = "tragerOrbitLogTerms[ctx] (or tragerOrbitLogTerms[ctx, sym]) is the logarithmic part one Galois orbit of residues at a time (see the comment above): {{q, k, p}, ...} in the format of kauersLogTerms (contribution (1/k) Sum_{q(gamma)=0} gamma Log[p(gamma)]), or $Failed when some orbit divisor has no principal multiple (the caller then uses the Q-basis construction). Factors of R whose roots are rational multiples of each other (q_j(Z) = c_j^d q(Z/c_j), orbitScaleGroups) form one orbit class over Q(gamma), gamma a root of the first: the residues c_j gamma, the divisor Sum_j L c_j Delta(c_j gamma) (L the common denominator of the c_j). With a characteristic-0 frame root the divisor is completed to degree 0 by a multiple of the place P over the root (degree 1); otherwise by a multiple of (x - c)_0 after scaling by m. With sym True the divisor is symmetrised instead (residueSymmetry, msym = e): Sum_j L c_j Sum_{d | rad e} (rad e/d) mu(d) Delta(W^d - (c_j gamma)^d), of degree 0 without a reference.";
+tragerOrbitLogTerms[ctx0_Association] := tragerOrbitLogTerms[ctx0, False];
+tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
+  {ctx = withFrameAlpha[ctx0], B = ctx0["B"], Z = ctx0["Z"], c, facs, groups, out = {}, failed = False,
+   msym, rad, W = Unique["W"]},
   c = referencePoint[ctx];
-  facs = First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
+  (* the symmetrised orbit divisor (residueSymmetry) *)
+  If[TrueQ[sym], msym = residueSymmetry[ctx["R"], Z]; rad = Times @@ (First /@ FactorInteger[msym])];
+  facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &]);
+  groups = If[TrueQ[tragerOption["ScaledOrbits"]], orbitScaleGroups[facs, Z], {#, {{1, #}}} & /@ facs];
   Do[
     If[!failed,
-      Module[{qm = tragerMonic[q, Z], K, gamma, octx, I0, kappa, spec, scale, Nq, r},
+      Module[{qm = grp[[1]], cs = grp[[2, All, 1]], K, gamma, gs, octx, kappas, L, bs, spec, scale, Nq, r},
         (* a linear factor over a general constant field is no residue over Q:
            its root carries the constants (I, Sqrt[1 + Sqrt[2]]), and Q with
            literal constants beside it is not a field the arithmetic reduces
@@ -154,12 +163,21 @@ tragerOrbitLogTerms[ctx0_Association] := Module[
           K = baseField[]; gamma = -Coefficient[qm, Z, 0],
           (* the generator is Z itself, as the orbit construction below assumes *)
           With[{fr = kauersFieldOfRoot[qm, Z]}, K = fr["F"]; gamma = fr["gamma"]]];
-        I0 = residueIdeal[K, B, gamma, ctx["N"], ctx["Ep"], ctx["Bp"]];
-        kappa = idealDegree[K, B, I0];
-        If[ctx["alpha"] =!= None,
-          spec = <|"res" -> {gamma}, "b" -> {1}, "ref" -> {"Pinf", -kappa}|>; scale = 1,
-          spec = <|"res" -> {gamma}, "b" -> {B["m"]}, "ref" -> {"R0", c, -kappa}|>; scale = B["m"]];
-        octx = Join[ctx, <|"F" -> K, "residues" -> {gamma}, "refc" -> If[ctx["alpha"] === None, c, None]|>];
+        gs = kc[K, # gamma] & /@ cs;
+        kappas = idealDegree[K, B, residueIdeal[K, B, #, ctx["N"], ctx["Ep"], ctx["Bp"]]] & /@ gs;
+        L = LCM @@ (Denominator /@ cs);
+        bs = L cs;
+        Which[
+          TrueQ[sym],
+            (* Sum_j b_j Sum_{d | rad} (rad/d) mu(d) Delta(W^d - (c_j gamma)^d): degree 0, over K *)
+            spec = <|"facs" -> Flatten[Table[W^d - kc[K, g^d], {g, gs}, {d, Divisors[rad]}]], "Z" -> W,
+                     "b" -> Flatten[Table[b (rad/d) MoebiusMu[d], {b, bs}, {d, Divisors[rad]}]], "ref" -> None|>;
+            scale = L rad,
+          ctx["alpha"] =!= None,
+            spec = <|"res" -> gs, "b" -> bs, "ref" -> {"Pinf", -bs . kappas}|>; scale = L,
+          True,
+            spec = <|"res" -> gs, "b" -> B["m"] bs, "ref" -> {"R0", c, -bs . kappas}|>; scale = B["m"] L];
+        octx = Join[ctx, <|"F" -> K, "residues" -> gs, "refc" -> If[ctx["alpha"] === None, c, None]|>];
         r = catchTrager[
           Nq = torsionOrderSpec[octx, spec];
           generatorTerms[octx, spec, Nq]];
@@ -178,5 +196,30 @@ tragerOrbitLogTerms[ctx0_Association] := Module[
                 If[KeyExistsQ[K, "rel"],
                   relToZ[K, pe] /. rt_Root :> With[{v = binomialRootRadical[rt]}, If[v === None, rt, v]],
                   pe]]} & /@ r]]]],
-    {q, facs}];
+    {grp, groups}];
   If[failed, $Failed, out]];
+
+orbitScaleGroups::usage = "orbitScaleGroups[facs, Z] groups the monic irreducible factors facs of the residue polynomial whose roots are rational multiples of one another: {{q, {{1, q}, {c2, q2}, ...}}, ...} with q_j(Z) = c_j^d q(Z/c_j), c_j rational (orbitScale). Factors with algebraic coefficients stay alone. Such residues c_j gamma all lie in Q(gamma), and a Q-linear relation among them (gamma and 3 gamma) would make the separate orbit divisors fail where their combination is torsion.";
+orbitScaleGroups[facs_List, Z_Symbol] := Module[{groups = {}, pos, sc},
+  Do[
+    pos = 0; sc = None;
+    If[AllTrue[CoefficientList[q, Z], rationalNumberQ],
+      Do[With[{s0 = orbitScale[groups[[i, 1]], q, Z]}, If[s0 =!= None, pos = i; sc = s0; Break[]]],
+        {i, Length[groups]}]];
+    If[pos === 0,
+      AppendTo[groups, {q, {{1, q}}}],
+      groups[[pos, 2]] = Append[groups[[pos, 2]], {sc, q}]],
+    {q, facs}];
+  groups];
+
+orbitScale::usage = "orbitScale[q1, q2, Z] is a rational c with q2(Z) = c^d q1(Z/c) (q1, q2 monic of degree d over Q), so that the roots of q2 are c times those of q1; None when there is none.";
+orbitScale[q1_, q2_, Z_Symbol] := Module[{a = CoefficientList[q1, Z], b = CoefficientList[q2, Z], d, k, e, rho, cands},
+  d = Length[a] - 1;
+  If[Length[b] - 1 =!= d || d < 1 || !AllTrue[a, rationalNumberQ], Return[None]];
+  (* the zero pattern must agree; the lowest nonzero non-leading coefficient fixes c^(d - k) *)
+  If[Map[# === 0 &, a] =!= Map[# === 0 &, b], Return[None]];
+  k = SelectFirst[Range[0, d - 1], a[[# + 1]] =!= 0 &];
+  If[!IntegerQ[k], Return[None]];
+  e = d - k; rho = b[[k + 1]]/a[[k + 1]];
+  cands = Select[{Abs[rho]^(1/e), -Abs[rho]^(1/e)}, rationalNumberQ];
+  SelectFirst[DeleteCases[cands, 1], Function[c0, AllTrue[Range[0, d], b[[# + 1]] === c0^(d - #) a[[# + 1]] &]], None]];

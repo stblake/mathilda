@@ -64,10 +64,24 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
     logExprs = ReplacePart[#, 2 -> unshift[#[[2]], sh, x, z, Y]] & /@ logExprs];
   <|"Algebraic" -> Together[vExpr], "Logs" -> logExprs, "Y" -> Y|>];
 
-tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Trager's construction, verified exactly, as log-term expressions in x and Y (Pipeline format). When the field of all residues is small (product of factorials of the factor degrees of R at most 8) the Q-basis construction runs first; otherwise, or when it declines, the per-orbit construction (TragerLogTerms.m); the Q-basis construction over the splitting field is the complete fallback when an orbit divisor is not torsion. A nonzero holomorphic difference proves non-elementarity ([T] p.71).";
-tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, crude, basisFirst, attempt},
+tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Trager's construction, verified exactly, as log-term expressions in x and Y (Pipeline format). When the field of all residues is larger than the field of one residue, the per-orbit construction over K(gamma) runs first (tragerOption[\"MinimalFieldLogPart\"]: plain, symmetrised and scaled orbit divisors); an orbit divisor not shown torsion is no verdict, and the former order follows. Former order: when the field of all residues is small (product of factorials of the factor degrees of R at most 8) the Q-basis construction runs first; otherwise, or when it declines, the per-orbit construction (TragerLogTerms.m); the Q-basis construction over the splitting field is the complete fallback when an orbit divisor is not torsion. A nonzero holomorphic difference proves non-elementarity ([T] p.71).";
+tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, crude, basisFirst, attempt, orbitsTried = False},
   degs = Exponent[#[[1]], Z] & /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
   crude = Times @@ (Factorial /@ degs);
+  (* the minimal field first: when the field of all residues is larger than
+     that of one residue (crude > Max[degs]), the log part is built one Galois
+     orbit at a time over K(gamma), deg gamma = deg q, before any construction
+     over the splitting field (degree up to Prod deg!).  A success is complete
+     and verified; a nonzero residual with every orbit divisor torsion is a
+     certificate, as in the Q-basis route.  An orbit divisor that is not shown
+     torsion is NOT a certificate (the residues may satisfy Q-linear relations
+     beyond those the orbit divisor absorbs): the former route follows.
+     tragerOption["MinimalFieldLogPart"] -> False restores the former order *)
+  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && Max[degs] > 1 && crude > Max[degs],
+    orbitsTried = True;
+    attempt = tragerOrbitLogPart[ctx, r, Y];
+    If[attempt =!= $Failed, Return[attempt, Module]];
+    tragerNoteRoute["OrbitFailed"]];
   (* Genus 0: every orbit divisor is principal, so one orbit at a time over  *)
   (* Q[Z]/(q) always succeeds -- use the Q-basis construction first only for *)
   (* a small multiquadratic residue field (simplest logands).  Positive      *)
@@ -102,7 +116,7 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   If[TrueQ[tragerOption["LogPartPassFallback"]] &&
      MatchQ[attempt, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]],
     Throw[attempt, "TragerFail"]];
-  If[Max[degs] > 1,
+  If[Max[degs] > 1 && !orbitsTried,
     attempt = tragerOrbitLogPart[ctx, r, Y];
     If[attempt =!= $Failed, Return[attempt]]];
   (* residues +-gamma over a general constant field (one even quadratic
@@ -143,6 +157,7 @@ quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
   fr = kauersFieldOfRoot[q, Z];
   F = fr["F"]; g = fr["gamma"];
   If[kc[F, (q /. Z -> g)] =!= 0 || kc[F, (q /. Z -> -g)] =!= 0, throwInternal["QuadraticOrbitRoots", <|"q" -> q|>]];
+  tragerNoteRoute["QuadraticOrbitBasis"];
   full = Join[ctx, <|"F" -> F, "residues" -> {g, kc[F, -g]}, "basis" -> {g}, "coeffs" -> {{1}, {-1}}|>];
   logs = tragerLogTerms[full];
   If[!afZeroQ[F, logSumResidual[F, B, r, logs]],
@@ -221,6 +236,7 @@ traceDivisorTest[octx_Association, spec_Association, n_Integer] := Module[{r},
 
 tragerBasisLogPart::usage = "tragerBasisLogPart[ctx, r, Y] is the Q-basis construction (TragerLogTerms.m, tragerLogTerms) over the field of all residues, verified exactly; a nonzero holomorphic difference proves non-elementarity.";
 tragerBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], full, logs},
+  tragerNoteRoute["QBasis"];
   full = Join[ctx, componentResidues[ctx["N"], ctx["E"], B["m"], B["G"], B["x"]]];
   logs = tragerLogTerms[full];
   If[!afZeroQ[full["F"], logSumResidual[full["F"], B, r, logs]],
@@ -228,8 +244,17 @@ tragerBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], f
   tragerLogExpressions[full["F"], B, logs, Y]];
 
 tragerOrbitLogPart::usage = "tragerOrbitLogPart[ctx, r, Y] is the per-orbit construction (tragerOrbitLogTerms), verified exactly, or $Failed when an orbit divisor is not torsion (not a certificate).";
-tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrbitLogTerms[ctx], res},
+tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrbitLogTerms[ctx], res, msym, orbSym = False},
+  (* the plain orbit divisor Delta(gamma) - kappa P absorbs the residue
+     relations of a prime symmetry (msym = p: its symmetrisation is p times it
+     up to a principal divisor, since Sum_zeta Delta(zeta gamma) is a sum of
+     whole fibres); for a composite msym (Y^4 = G: residues gamma, I gamma,
+     -gamma, -I gamma) the symmetrised divisor is tried as well *)
+  If[orb === $Failed && TrueQ[tragerOption["SymmetrisedOrbits"]] && tragerParams === {},
+    msym = residueSymmetry[ctx["R"], ctx["Z"]];
+    If[msym > 1 && !PrimeQ[msym], orb = tragerOrbitLogTerms[ctx, True]; orbSym = True]];
   If[orb === $Failed, Return[$Failed]];
+  tragerNoteRoute[If[TrueQ[msym > 1] && !PrimeQ[msym] && orbSym, "SymmetrisedOrbit", "Orbit"]];
   res = kauersResidual[ctx, r, orb];
   If[!afZeroQ[baseField[], res],
     (* a nonzero residual certifies only when its zero test is exact over K0:
