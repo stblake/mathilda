@@ -40,6 +40,7 @@ tests/CTestTestfile.cmake
 tests/bench_*
 !tests/bench_*.c
 tests/data/trager_stress_report.json
+tests/data/trager_form_compare*.json
 
 # ---------------------------------------------------------------------------
 # Generated documentation and local-only artefacts

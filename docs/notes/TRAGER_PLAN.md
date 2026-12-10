@@ -1272,3 +1272,170 @@ This run also covers the p-adic item's code, whose own run had no FriCAS.
   degree-1 primes of Q(c), with no char-0 residue field) is not built. With the
   coefficient field and the orbit-field shortcut, the measured witness did not need
   it.
+
+## Answer form: Trager vs FriCAS vs Goursat (unreleased: Trager answer form)
+
+Trager's algorithm decides elementarity, and when the integral is elementary it returns
+an antiderivative. The decision is the theorem; the antiderivative is a by-product of
+the proof, and the proof is free to write it over any field in which the construction
+can be carried out. Two correct antiderivatives of the same integrand can therefore
+differ enormously in size: in the constant field they need, in the number and shape of
+their logarithms, and in how the algebraic part is written. This section measures that
+difference against two other systems and classifies where it comes from. It is source
+material for *Symbolic Integration II: The Integration of Algebraic Functions*.
+
+### The measurement
+
+`tools/trager_form_compare.py` regenerates every table below. For each case where the
+integral is elementary it measures up to four answers:
+
+| column | answer |
+|---|---|
+| Trager | `Integrate[f, x, Method -> "Trager"]` (on a plane curve `TragerIntegrateCurve`) |
+| Trager0 | the same, with the options of the former route (the minimal-field log part and the presentation pass below switched off) |
+| Goursat | `Integrate[f, x, Method -> "GeneralisedGoursat"]`, where it answers |
+| FriCAS | FriCAS 1.3's `integrate`, as stored by the differential stress run (`tools/trager_fricas_stress.py`) |
+
+Every Mathilda answer is checked again (`PossibleZeroQ` of the derivative difference,
+modulo F on a curve); only checked answers are measured. The metrics
+(`tools/trager_form_metrics.m`) are:
+
+- **leaf**: `LeafCount` of the answer as the system writes it. Algebraic numbers are
+  written out at each occurrence, as in the system's own input form. FriCAS's
+  `rootOf(p, %%H0)` is translated to a named root whose definition is inlined.
+- **fieldMax**: the largest degree over Q of the constant field that *one additive term*
+  of the answer needs. A `RootSum[q, ...]` term needs one root of each irreducible
+  factor of q. Explicit constants (radicals of rationals, I, `Root` objects, FriCAS's
+  named roots and radicals of expressions in them) contribute the degree of the field
+  they generate, which is that of `MinimalPolynomial` of a random integer combination.
+  Where that is out of reach, the product of the generators' degrees is used as a bound,
+  marked `+`.
+- **log terms**: the number of `Log`, `ArcTan`/`ArcTanh` terms and `RootSum` families.
+- **presentation**: *real* (no I, every `Root` real, no `RootSum`), *rootsum* (real
+  apart from `RootSum` families) or *complex*.
+
+Two corpora are used. The **FriCAS corpus** is every case on which Mathilda and FriCAS
+both return a verified antiderivative in the two stress reports
+(`tests/data/trager_stress_report.json`, simple radicals, and
+`tests/data/trager_general_report.json`, nested radicals, composita and plane curves):
+313 cases. **Benchmark 265** (`benchmarks/265-goursat-stress/`) is 1183
+pseudo-elliptic integrals `F(x)/R(x)^p` from the GeneralisedGoursat corpora. It has no
+FriCAS column, but it is where the constant fields grow. The full FriCAS run is not
+repeated: the stored answers are re-measured, and `--fricas-rerun id,...` re-asks FriCAS
+for single integrals.
+
+### Findings on the FriCAS corpus (the former route)
+
+| system | answered | median leaf | fieldMax 1 / 2 / 3-4 / 5-8 / 9-16 / 17-64 / >64 | presentation real / rootsum / complex |
+|---|---|---|---|---|
+| Trager0 | 313 | 53 | 215 / 57 / 34 / 7 / 0 / 0 / 0 | 273 / 36 / 4 |
+| Goursat | 57 | 37 | 32 / 13 / 11 / 1 / 0 / 0 / 0 | 45 / 11 / 1 |
+| FriCAS | 313 | 53 | 215 / 61 / 13 / 11 / 3 / 4 / 6 | 309 / 0 / 4 |
+
+Pairwise, on the cases both answered:
+
+| A vs B | cases | A smaller leaf | B smaller leaf | tie | A smaller fieldMax | B smaller fieldMax |
+|---|---|---|---|---|---|---|
+| Trager0 vs FriCAS | 313 | 110 | 152 | 51 | 30 | 11 |
+| Trager0 vs Goursat | 57 | 24 | 25 | 8 | 11 | 1 |
+
+The medians are equal, and the field degrees are small on both sides: the stress corpus
+was built to exercise the decision procedure, not the size of the residue field. FriCAS
+writes the smaller answer in about half the cases, Trager in a third. The 130 cases
+where FriCAS's answer is more than 1.2 times smaller fall into four groups:
+
+| group | cases | examples (leaf ratio Trager0 / FriCAS) |
+|---|---|---|
+| no logarithm at all: the algebraic part alone | 78 | `deriv-alg-15` (2.5), `cheb-034` (2.2), `nested-deriv-05` (4.1) |
+| logarithms of a nested radical or a compositum | 34 | `compositum-log-07` (196), `nested-log-02` (18), `classic-12` (14) |
+| logarithms over one radical | 12 | `random-001` (2.9), `ratradicand-018` (2.0), `cheb-014` (1.9), `third-022` (1.8) |
+| logarithms on a plane curve | 6 | `curve03-log` (2.2), `curve02-holo` (1.9) |
+
+The 87 cases where Trager's answer is more than 1.2 times smaller are mostly the other
+side of FriCAS's representation of algebraic numbers (24 of them have a larger FriCAS
+field), and logarithms FriCAS leaves uncombined.
+
+### Why FriCAS's form is smaller, mechanism by mechanism
+
+**M1. The field of one residue, not of all residues.** FriCAS factors the residue
+resultant over the current constant field and introduces one `rootOf` per irreducible
+factor. It splits further only when a later step needs a root of a factor over the
+field built so far (a nested `rootOf(p(%%H1, rootOf(q(%%H0))))`): the splitting is
+lazy. Trager0 followed Trager's thesis literally: a Q-basis of the span of *all* the
+residues, and the divisors over the field they generate, which is the splitting field of
+R(Z), of degree up to `Prod deg(q_i)!`. In genus 0 it did so when the field was a small
+multiquadratic one (two quadratic factors give a quartic compositum); in positive genus
+whenever the field had degree at most 5040. `random-001`, `2 x^2/((-2 x^2 + 3 x - 1)
+Sqrt[x + 2])`, is the typical genus-0 case. Its residues are square roots of rationals from
+two quadratic factors. Trager0 wrote two logarithms with coefficients in
+`Q(Root[998001000000 - 2322000 #^2 + #^4 &, 4])` (leaf 280). FriCAS wrote two logarithms,
+each logand over one quadratic field, `Q(Sqrt[3])` and `Q(Sqrt[5])` (leaf 98). On the FriCAS corpus this mechanism
+accounts for only a handful of cases, because the residue fields are small there. On
+benchmark 265 it is the dominant one (see "Before and after" below): the welz case
+`x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` needed a degree-32 Root with 70-digit coefficients,
+where the residues lie in two quartic fields.
+
+**M2. Logands without the construction's reference divisor.** Trager's logand is a
+generator of a divisor *relative to a reference*: a degree-0 divisor needs a degree-0
+completion, and the construction completes it with the places over the shifted infinity
+`x = a` (`(x - a)^k` in the denominator of every logand) or with the fibre over an
+ordinary point. Those factors carry no information: inside a `RootSum` they multiply the
+trace of the residues, which is 0 for a residue set closed under negation, and between
+two logarithms with the same coefficient they cancel. FriCAS integrates without the
+change of variable at the level of the answer and its logands carry no such factor.
+
+**M3. A pair of conjugate logarithms is one ArcTanh or ArcTan.** Residues come in pairs
+`+-gamma` on every curve `y^2 = G` (the automorphism `y -> -y` negates them). The pair
+contributes `gamma (Log[u(gamma)] - Log[u(-gamma)])`, and `u(-gamma)` is the conjugate of
+`u(gamma)` under `Sqrt[d] -> -Sqrt[d]` or `y -> -y`. FriCAS writes the quotient as one
+logarithm, Goursat as `ArcTanh`; Trager0 wrote the two logarithms separately, or, when
+the two members of the pair came from different factors, a quartic compositum (M1).
+
+**M4. The logand of the divisor, not of a multiple of it.** On `y^2 = x^4 - 1`,
+`1/(x y)` integrates to `ArcTan[y]/2` (FriCAS) and to `-ArcTan[(2 - x^4)/(2 y)]/4`
+(Trager0). The second argument is `tan 2t` for `t` the first: the divisor Trager tested
+was the residue divisor minus its reference fibre, and the generator it found is, up to
+a function of x, the square of the generator of the residue divisor alone. The same
+happens on `y^2 = x^3 + 3`, where Trager0's logand was `x^3 + 11/2 + Sqrt[10] y`, which
+is `(y + Sqrt[5/2])^2` on the curve.
+
+**M5. The algebraic part written with the radical factored out.** FriCAS writes
+`(2 x^2 + x + 2) (3 x^5 - 2 x^4 + x^2 - 3 x - 2)^(1/6)`; Trager0 wrote
+`2 y + x y + 2 x^2 y`, the product expanded. This is the largest group (78 cases, and
+part of most of the others): the algebraic part comes out of Hermite reduction as
+coordinates on the integral basis and was printed as a sum of basis elements.
+
+**M6. One primitive radical for a compositum.** `1/(Sqrt[x] + x^(1/3))` is a rational
+function of `x^(1/6)`; FriCAS integrates over that one radical and writes
+`-6 Log[x^(1/6) + 1] + ...` (leaf 32). Mathilda splits a compositum by Kummer theory or
+unnests a tower, integrates the pieces, and substitutes back, which leaves logarithms of
+the pieces with constants such as `(-1)^(1/3)` (leaf 447 before, 380 after this work).
+`compositum-log-07` is the extreme case (leaf 3929 against 20: the integrand is the
+logarithmic derivative of its own denominator). This is a matter of the route that
+reaches Trager, not of Trager's log part, and is left open below.
+
+**M7. Where FriCAS is larger.** FriCAS never writes a sum over the roots of a
+polynomial. It writes every conjugate term explicitly, with nested `rootOf`s and
+radicals of expressions in them, and those expressions are repeated at every
+occurrence. `1/(x^2 ((x + 1)/(x - 1))^(1/5))` is one quartic `RootSum` in Trager
+(leaf 133). FriCAS's answer has leaf 3334, with radicals of expressions in a degree-12
+tower (fieldMax `24+`). Thirteen FriCAS answers need a field of degree above 8. Five of
+those degrees are exact (12, 12, 16, 18, 32). The other eight are bounds, for towers
+of radicals of algebraic numbers (`4^(1/3)`, `9^(1/3)`, `(-1)^(1/3)`, `81^(1/5)`) where
+`MinimalPolynomial` was out of reach. That is why FriCAS's mean fieldMax is meaningless
+and the distribution is given instead. No Trager0 or Goursat answer needed a bound.
+Trager's `RootSum` is the compact form of FriCAS's lazy splitting: it names the factor
+and lets the sum stand for its roots.
+
+**Goursat.** GeneralisedGoursat answers only the pseudo-elliptic integrals it was made
+for, 57 of the 313. Where it answers, it is about as large as Trager0 (24 against 25)
+and almost always over the smaller field (11 against 1). Its form is the one the
+pseudo-elliptic literature uses: the logands are linear in `y/x^k` and the coefficients
+lie in the field of one residue, presented as one `RootSum` over a product of the
+residue factors.
+
+### What generalises
+
+M1 is a change to the construction (the next subsection). M2-M5 are identities in the
+answer and are applied as a presentation pass that keeps every answer verified. M6
+concerns the routes before Trager and M7 is FriCAS's choice; neither is adopted here.
