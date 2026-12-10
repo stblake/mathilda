@@ -7131,6 +7131,9 @@ add_test(NAME trager_primitive_element_tests COMMAND trager_primitive_element_te
 add_executable(trager_minimal_field_tests test_trager_minimal_field.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_minimal_field_tests PRIVATE ../src)
 add_test(NAME trager_minimal_field_tests COMMAND trager_minimal_field_tests)
+add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_presentation_tests PRIVATE ../src)
+add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
 
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).

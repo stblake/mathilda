@@ -4749,6 +4749,27 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
   former order. The derivation is in `docs/notes/TRAGER_PLAN.md`, "The minimal-field log
   part".
 
+**Presentation (unreleased: Trager presentation).** The verified answer of the radical
+engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
+up to a constant, and the result is kept only when it is no larger and verifies again.
+- *Algebraic part.* Collected in the powers of the radical: `x^5 (3 x^2 + 2)^(3/2)` gives
+  `((2 + 3 x^2)^(5/2) (32 - 120 x^2 + 315 x^4))/8505`.
+- *RootSum families.* Factors free of the root, the construction's reference poles,
+  leave the family.
+- *Logarithms.* Logarithms with coefficients equal up to sign are combined, and the
+  logarithm of a perfect power is reduced. A conjugate pair `Log[(A + r B)/(A - r B)]`
+  becomes `2 ArcTanh[r B/A]`. A logand is written in the radical alone when the
+  radicand is linear in `x^k`.
+- *Half angles.* `ArcTan[P/Q]` and `ArcTanh[P/Q]` are halved while `Q^2 +- P^2` is a
+  square.
+- *Real form.* `ArcTanh` is oriented to be real.
+
+Examples: `1/(x Sqrt[x^4 - 1])` gives `ArcTan[Sqrt[x^4 - 1]]/2` (was
+`-ArcTan[(2 - x^4)/(2 Sqrt[x^4 - 1])]/4`). `(1 + 3 x^3)/(Sqrt[3 + x^3](x + 2 x^4))` gives
+`-Sqrt[2/5]/3 ArcTanh[Sqrt[5/2]/Sqrt[3 + x^3]] - 2/(3 Sqrt[3]) ArcTanh[Sqrt[3]/Sqrt[3 + x^3]]`,
+the GeneralisedGoursat answer. `Trager`Private`tragerOption["LogPresentation"] -> False`
+restores the former presentation.
+
 **Nested radicals (v0.69xx).** A radical inside another radical's base (`Sqrt[x + Sqrt[x]]`,
 `(x^3 + Sqrt[x^6 - 1])^(1/3)`) is brought to flat radicals by exact changes of variable,
 `Unnest\`UnnestRadicals[f, x]` (`src/internal/algebraic/Unnest.m`), innermost radical first:

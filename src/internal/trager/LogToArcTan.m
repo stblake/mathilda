@@ -198,3 +198,213 @@ collectLogArgs[f_, F_, x_Symbol] := Module[{gens, G, nargs},
   If[G =!= F && LeafCount[G] <= LeafCount[F] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], Max[2, nargs] collectArgTime[], False]]],
     G, F]];
+
+(* ========================================================================== *)
+(* The logarithmic part as FriCAS and Goursat present it                      *)
+(* (tragerOption["LogPresentation"]).  The construction writes each logand as *)
+(* the generator of a divisor relative to its reference: the poles at the     *)
+(* shifted infinity ((x - a)^k), the fibre of an ordinary point, and, for a   *)
+(* pair of residues +-gamma, the logands of both members.  The identities     *)
+(* below (each exact up to an additive constant) remove that; presentLogsRaw  *)
+(* also collects the algebraic part (collectAlgebraic), writes logands in the *)
+(* radical alone (radicalOnlyArg), reduces logarithms of perfect powers       *)
+(* (logPower) and orients ArcTanh to be real (arcTanhOrient):                 *)
+(*   1. RootSum content.  Sum_q c(gamma) Log[h(x) u(gamma)] =                  *)
+(*      Sum_q c(gamma) Log[u(gamma)] + (Sum_q c(gamma)) Log[h(x)]: a factor of *)
+(*      the logand free of the root leaves the family, weighted by the trace   *)
+(*      (0 for a residue set closed under negation).                           *)
+(*   2. Combination.  c Log[a] + c Log[b] = c Log[a b] and c Log[a] - c Log[b] *)
+(*      = c Log[a/b]: terms whose coefficients agree up to sign are merged, so *)
+(*      common factors (the reference poles) cancel.                           *)
+(*   3. ArcTanh.  c Log[(A + r B)/(A - r B)] = 2 c ArcTanh[r B/A], r a square  *)
+(*      root (of a constant or of the radicand), A, B free of r: the pair of   *)
+(*      logands of residues +-gamma, or of the two sheets y, -y.              *)
+(*   4. Half angle.  ArcTanh[P/Q] = 2 ArcTanh[(Q - h)/P] when Q^2 - P^2 = h^2, *)
+(*      and ArcTan[P/Q] = 2 ArcTan[(h - Q)/P] when Q^2 + P^2 = h^2 (h in        *)
+(*      Q(constants)(x) after reduction modulo the radicals' relations), from  *)
+(*      tanh 2t = 2 tanh t/(1 + tanh^2 t), tan 2t = 2 tan t/(1 - tan^2 t).    *)
+(*      The generator of a divisor relative to the reference fibre is often a *)
+(*      square up to a function of x ((y + c)^2 / (x^3 + 1/2) on y^2 = x^3 +   *)
+(*      3); the half angle recovers y + c.                                    *)
+(* presentLogs keeps the result only when it is no larger and verifies again. *)
+(* ========================================================================== *)
+
+presentLogs::usage = "presentLogs[f, F, x] is the verified antiderivative F with its algebraic part collected in the powers of the radicals (collectAlgebraic) and its logarithmic part rewritten by the identities above (RootSum content, combination of logarithms with coefficients equal up to sign, ArcTanh of a conjugate pair, half angle), each argument collected again (collectArg); kept when it is no larger (LeafCount) and verifies again (antiderivativeQ), else F. tragerOption[\"LogPresentation\"] -> False returns F.";
+presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
+  If[!TrueQ[tragerOption["LogPresentation"]] || LeafCount[F] > tragerOption["RealFormMaxLeaves"], Return[F]];
+  gens = radicalGenerators[f, x];
+  G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, gens, x], tragerOption["RealFormTime"], F]];
+  If[G =!= F && LeafCount[G] <= LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
+
+presentLogsRaw::usage = "presentLogsRaw[F, gens, x] applies the rewrites of presentLogs to F, in order (algebraic part, RootSum content, combination, logands in the radical alone, logarithms of powers, ArcTanh, half angles, collected arguments, constant terms dropped, ArcTanh orientation), without verification.";
+presentLogsRaw[F_, gens_List, x_Symbol] := Module[{e, ts, alg},
+  (* the algebraic part collected in the powers of the radicals, as one
+     fraction with factored coefficients ((2 x^2 + x + 2) y, not 2 y + x y +
+     2 x^2 y): identity 0, collectRadicalArg on the sum of the algebraic terms *)
+  ts = presentTerms[F, x];
+  alg = Total[Select[ts, FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]];
+  e = Total[Select[ts, !FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]] + collectAlgebraic[alg, gens, x];
+  e = e /. RootSum[q_, Function[b_]] :> rootSumContent[q, b, gens, x];
+  e = combineLogs[e, x];
+  e = e /. {r_RootSum :> r, (h : Log | ArcTanh | ArcTan)[a_] /; !FreeQ[a, x] :> h[radicalOnlyArg[a, gens, x]]};
+  e = e /. {r_RootSum :> r, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> logPower[c, u, gens, x]};
+  e = e /. {r_RootSum :> r, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> arcTanhPair[c, u, gens, x]};
+  e = e /. {r_RootSum :> r, (h : ArcTanh | ArcTan)[a_] /; !FreeQ[a, x] :> halfAngle[h, a, gens, x, 3]};
+  e = e /. {r_RootSum :> r, (h : Log | ArcTan | ArcTanh)[a_] /; !FreeQ[a, x] :> collectedArg[h, collectArg[a, gens, x]]};
+  arcTanhOrient[dropConstantLogTerms[e, x] /. collectedArg[h_, a_] :> h[a], x]];
+
+collectAlgebraic::usage = "collectAlgebraic[a, gens, x] is the algebraic part a of an antiderivative (free of logarithms) written as one fraction collected in the powers of the radical generators gens (collectRadicalArg), or as Together[a] without generators, when that is smaller (LeafCount); else a.";
+collectAlgebraic[a_, gens_List, x_Symbol] := Module[{gs = Select[gens, !FreeQ[a, Power[#[[1]], _Rational]] &]},
+  If[FreeQ[a, x], Return[a]];
+  First[SortBy[{If[gs === {}, Together[a], collectRadicalArg[a, gs, x]], a}, LeafCount]]];
+
+presentAtoms::usage = "presentAtoms[e, gens, x] is {e', rel, back}: e with every radical of x (gens, {{b, n}}) and every radical of a rational constant replaced by a power of a fresh symbol y, rel the list {{y, n, b}} of their relations y^n = b, back the substitution back.";
+presentAtoms[e_, gens_List, x_Symbol] := Module[{cs, all, ys, toY},
+  cs = DeleteDuplicates[Cases[e, Power[c_, p_Rational] /; (Head[c] === Integer || Head[c] === Rational) :> {c, Denominator[p]}, {0, Infinity}]];
+  cs = {#[[1]], LCM @@ (Last /@ Cases[cs, {#[[1]], _}])} & /@ DeleteDuplicatesBy[cs, First];
+  all = Join[gens, cs];
+  ys = Table[Unique["pa"], {Length[all]}];
+  toY = Flatten[MapThread[With[{b = #1[[1]], n = #1[[2]], y = #2},
+      {Power[b, p_Rational] /; IntegerQ[p n] :> y^(p n)}] &, {all, ys}]];
+  {e /. toY, MapThread[{#2, #1[[2]], #1[[1]]} &, {all, ys}], MapThread[#2 -> #1[[1]]^(1/#1[[2]]) &, {all, ys}]}];
+
+presentReduce::usage = "presentReduce[p, rel] is the polynomial p reduced modulo the relations rel ({{y, n, b}}: y^n = b).";
+presentReduce[p_, rel_List] := Fold[reduceYDegree[#1, #2[[1]], #2[[2]], #2[[3]]] &, Expand[p], rel];
+
+rootSumContent::usage = "rootSumContent[q, body, gens, x] is RootSum[q, Function[body]] with, in each term c Log[a] of the body (c free of x), the factors of numerator and denominator of a that are free of the root taken out of the family: RootSum[q, c Log[a/h]] + RootSum[q, c] Log[h] (identity 1 of presentLogs).";
+rootSumContent[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], b, terms, out = 0, fam = 0},
+  b = Expand[body /. Slot[1] -> s];
+  terms = If[Head[b] === Plus, List @@ b, {b}];
+  Do[
+    Module[{lg = Cases[{t}, Log[_], {2}], c, a, at, rel, back, num, den, hn, hd, w, tr},
+      If[Length[lg] =!= 1, fam += t; Continue[]];
+      c = Together[t/lg[[1]]];
+      If[!FreeQ[c, x], fam += t; Continue[]];
+      a = lg[[1, 1]];
+      {at, rel, back} = presentAtoms[a, gens, x];
+      at = Together[at]; num = Expand[Numerator[at]]; den = Expand[Denominator[at]];
+      hn = rootContent[num, s]; hd = rootContent[den, s];
+      w = Together[(num/hn)/(den/hd)] /. back;
+      tr = Together[RootSum[q, Function[Evaluate[c /. s -> Slot[1]]]]];
+      fam += c Log[w];
+      With[{h = Together[hn/hd]}, If[tr =!= 0 && !FreeQ[h, x], out += tr Log[h /. back]]]],
+    {t, terms}];
+  With[{fb = fam /. s -> Slot[1]}, RootSum[q, Function[fb]]] + out];
+
+rootContent::usage = "rootContent[p, s] is the content of the polynomial p as a polynomial in s: the gcd of its coefficients, a polynomial in the other variables.";
+rootContent[p_, s_Symbol] := With[{cl = DeleteCases[CoefficientList[p, s], 0]},
+  If[cl === {}, 1, If[Length[cl] === 1, cl[[1]], PolynomialGCD @@ cl]]];
+
+combineLogs::usage = "combineLogs[e, x] merges the summands c Log[a] of e (also inside a constant multiple of a sum) whose coefficients agree up to sign into one logarithm of the product and quotient of their arguments (identity 2 of presentLogs).";
+combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, lg, rest, groups},
+  logQ = MatchQ[#, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x]] &;
+  lg = Cases[ts, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> {c, u}];
+  rest = Total[Select[ts, !logQ[#] &]];
+  groups = GatherBy[lg, First[Sort[{#[[1]], -#[[1]]}]] &];
+  rest + Total[Function[g, With[{k = First[Sort[{g[[1, 1]], -g[[1, 1]]}]]},
+    If[Length[g] === 1, g[[1, 1]] Log[g[[1, 2]]],
+      k Log[togetherAtoms[Times @@ (If[#[[1]] === k, #[[2]], 1/#[[2]]] & /@ g)]]]]] /@ groups]];
+
+presentTerms::usage = "presentTerms[e, x] is the list of summands of e, a constant multiple of a sum distributed over it.";
+presentTerms[e_, x_Symbol] := Which[
+  Head[e] === Plus, Join @@ (presentTerms[#, x] & /@ List @@ e),
+  Head[e] === Times && Count[List @@ e, _Plus] === 1 && FreeQ[Select[List @@ e, Head[#] =!= Plus &], x],
+    With[{c = Times @@ Select[List @@ e, Head[#] =!= Plus &]},
+      (c #) & /@ presentTerms[First[Cases[List @@ e, _Plus]], x]],
+  True, {e}];
+
+arcTanhPair::usage = "arcTanhPair[c, u, gens, x] is 2 c ArcTanh[r B/A] when u = lambda (A + r B)/(A - r B) with r a square root (of a rational constant or a radical of x of index 2), A and B free of r and lambda free of x (identity 3 of presentLogs); otherwise c Log[u].";
+arcTanhPair[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, num, den, res = None},
+  {at, rel, back} = presentAtoms[u, gens, x];
+  at = Together[at];
+  num = presentReduce[Numerator[at], rel]; den = presentReduce[Denominator[at], rel];
+  Do[With[{r = rr[[1]]},
+      Module[{a1 = Coefficient[num, r, 0], b1 = Coefficient[num, r, 1], a2 = Coefficient[den, r, 0],
+               b2 = Coefficient[den, r, 1], lam},
+        If[b1 =!= 0 && a1 =!= 0 && Together[a2 b1 + a1 b2] === 0,
+          lam = Together[a2/a1];
+          If[FreeQ[lam, x] && FreeQ[lam, Alternatives @@ (First /@ rel)],
+            res = 2 c ArcTanh[Together[r b1/a1] /. back]; Break[]]]]],
+    {rr, Select[rel, #[[2]] === 2 &]}];
+  (* otherwise Log[N/D] = 2 ArcTanh[(N - D)/(N + D)] + const for any N, D:
+     kept only when smaller ((y - 1)/(y + 1) gives -2 ArcTanh[1/y]) *)
+  If[res === None && FreeQ[c, Complex],
+    With[{n0 = Numerator[at], d0 = Denominator[at]},
+      If[!FreeQ[n0, Alternatives @@ Join[{x}, First /@ rel]] && !FreeQ[d0, Alternatives @@ Join[{x}, First /@ rel]],
+        With[{t = Together[presentReduce[n0 - d0, rel]/presentReduce[n0 + d0, rel]] /. back},
+          If[t =!= 0 && LeafCount[2 c ArcTanh[t]] < LeafCount[c Log[u]], res = 2 c ArcTanh[t]]]]]];
+  If[res === None, c Log[u], res]];
+
+arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 at most of the sample points where t is real, so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)].";
+arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[t_] /; !FreeQ[t, x] :> Module[{pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193, vals, big},
+  vals = Select[Quiet[N[t /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
+  big = Count[vals, v_ /; Abs[Re[v]] > 1];
+  If[2 big > Length[vals] && Length[vals] > 0, ArcTanh[Together[1/t]], ArcTanh[t]]];
+
+
+halfAngle::usage = "halfAngle[h, a, gens, x, k] is h[a] (h = ArcTanh or ArcTan) rewritten by identity 4 of presentLogs, at most k times, as the smallest of h[a], s 2 h[t]: for a = P/Q and for the reciprocal orientation (ArcTan[P/Q] = -ArcTan[Q/P] and ArcTanh[P/Q] = ArcTanh[Q/P] up to constants), when Q^2 - P^2 (ArcTanh) or Q^2 + P^2 (ArcTan), reduced modulo the radicals' relations, is the square of h0 free of every radical, t = (Q -+ h0)/P (ArcTanh) or (-Q +- h0)/P (ArcTan).";
+halfAngle[h_, a_, gens_List, x_Symbol, k_Integer] := Module[{at, rel, back, P, Q, cands = {h[a]}},
+  If[k <= 0, Return[h[a]]];
+  {at, rel, back} = presentAtoms[a, gens, x];
+  at = Together[at]; P = Numerator[at]; Q = Denominator[at];
+  Do[With[{p = pq[[1]], q = pq[[2]], sg = pq[[3]]},
+      Module[{S, r, ts},
+        (* the square root is looked for before and after the reduction modulo
+           the radicals' relations: 1 + 2 y^2 + y^4 is (1 + y^2)^2 as it stands *)
+        S = Expand[If[h === ArcTanh, q^2 - p^2, q^2 + p^2]];
+        r = squareRootPoly[Together[S]];
+        If[r === None,
+          S = Together[presentReduce[S, rel]];
+          r = If[FreeQ[S, Alternatives @@ (First /@ rel)], squareRootPoly[S], None]];
+        If[r =!= None,
+          ts = DeleteCases[{Together[presentReduce[If[h === ArcTanh, q - r, r - q], rel]/p],
+                            Together[presentReduce[If[h === ArcTanh, q + r, -r - q], rel]/p]}, 0];
+          cands = Join[cands, (sg 2 halfAngle[h, # /. back, gens, x, k - 1]) & /@ ts]]]],
+    {pq, {{P, Q, 1}, {Q, P, If[h === ArcTan, -1, 1]}}}];
+  First[SortBy[cands, {LeafCount[#], Count[#, Power[_, _?Negative], {0, Infinity}]} &]]];
+
+logPower::usage = "logPower[c, u, gens, x] is c k Log[v] when u = v^k up to a constant factor, k >= 2 the gcd of the multiplicities of the squarefree factorisations of the numerator and denominator of u (radicals as symbols, before reduction); else c Log[u]. Log[v^k] - k Log[v] is constant (identity 2 of presentLogs read backwards).";
+logPower[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, fls, k},
+  {at, rel, back} = presentAtoms[u, gens, x];
+  at = Together[at];
+  fls = Select[FactorSquareFreeList[#], !NumberQ[#[[1]]] &] & /@ {Numerator[at], Denominator[at]};
+  If[Flatten[fls] === {}, Return[c Log[u]]];
+  k = GCD @@ (Last /@ Join @@ fls);
+  If[k < 2, Return[c Log[u]]];
+  c k Log[((Times @@ (#[[1]]^(#[[2]]/k) & /@ fls[[1]]))/(Times @@ (#[[1]]^(#[[2]]/k) & /@ fls[[2]]))) /. back]];
+
+radicalOnlyArg::usage = "radicalOnlyArg[a, gens, x] is the argument a written in the radical y = b^(1/n) alone, when the integrand has one radical generator whose radicand is linear in x^k, b = alpha x^k + beta, and a involves x only through x^k: x^k = (y^n - beta)/alpha, numerator and denominator cancelled in Q[y] (the logand (2 + x^4 - 2 y + 2 y^2 - 2 y^3)/x^4 on y^4 = x^4 + 1 is (y - 1)/(y + 1)); a when that is larger or the shape does not apply. An identity in a.";
+radicalOnlyArg[a_, gens_List, x_Symbol] := Module[{b, n, k, cl, al, be, at, rel, back, y, X, num, den, sub, t},
+  If[Length[gens] =!= 1, Return[a]];
+  {b, n} = gens[[1]];
+  If[!PolynomialQ[b, x], Return[a]];
+  cl = CoefficientRules[Expand[b], {x}];
+  If[Length[cl] =!= 2, Return[a]];
+  k = Max[cl[[All, 1, 1]]];
+  If[Min[cl[[All, 1, 1]]] =!= 0 || k < 1, Return[a]];
+  al = Coefficient[Expand[b], x, k]; be = Coefficient[Expand[b], x, 0];
+  {at, rel, back} = presentAtoms[a, gens, x];
+  y = rel[[1, 1]];
+  If[Length[rel] =!= 1 && !FreeQ[at, Alternatives @@ (First /@ Rest[rel])], Return[a]];
+  at = Together[at]; num = Expand[Numerator[at]]; den = Expand[Denominator[at]];
+  If[!AllTrue[Join[CoefficientRules[num, {x}], CoefficientRules[den, {x}]][[All, 1, 1]], Mod[#, k] === 0 &], Return[a]];
+  X = (y^n - be)/al;
+  sub = Function[p, Expand[Total[(#[[2]] X^(#[[1, 1]]/k)) & /@ CoefficientRules[p, {x}]]]];
+  t = Together[sub[num]/sub[den]];
+  If[!FreeQ[t, x], Return[a]];
+  t = t /. back;
+  If[LeafCount[t] < LeafCount[a], t, a]];
+
+squareRootPoly::usage = "squareRootPoly[S] is a square root of the rational function S whose numerator and denominator are squares up to a rational square, from their squarefree factorisations; None otherwise.";
+squareRootPoly[S_] := Module[{sq = sqrtPolyPart /@ {Numerator[S], Denominator[S]}},
+  If[MemberQ[sq, None], None, sq[[1]]/sq[[2]]]];
+
+sqrtPolyPart::usage = "sqrtPolyPart[p] is the square root of the polynomial p when every non-constant factor of its squarefree factorisation has an even exponent and its numeric content is the square of a positive rational; None otherwise.";
+sqrtPolyPart[p_] := Module[{fl = FactorSquareFreeList[p], c, rest},
+  c = Times @@ (Power @@@ Select[fl, NumberQ[#[[1]]] &]);
+  rest = Select[fl, !NumberQ[#[[1]]] &];
+  If[!AllTrue[rest, EvenQ[#[[2]]] &] || !(Head[c] === Integer || Head[c] === Rational) || c <= 0 ||
+     !IntegerQ[Sqrt[Numerator[c]]] || !IntegerQ[Sqrt[Denominator[c]]], Return[None]];
+  Sqrt[c] Times @@ (#[[1]]^(#[[2]]/2) & /@ rest)];

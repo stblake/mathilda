@@ -1547,3 +1547,64 @@ before: trace certificate, then the Q-basis construction.
   differentiation in `Integrate`.
 - The former order is restored by `tragerOption["MinimalFieldLogPart"] -> False`.
 - `Trager`Private`tragerLogRoutes` records which construction answered.
+
+### The presentation pass (M2-M5)
+
+`presentLogs` (LogToArcTan.m) runs last in `presentable`, after the real form and the
+collection of logands (`collectLogArgs`). It is enabled by
+`tragerOption["LogPresentation"]`. Every step is an identity in the answer, exact up to
+an additive constant. The result is kept only when it is no larger (LeafCount) and
+`antiderivativeQ` verifies it again; otherwise the input is returned. The steps, in
+order:
+
+0. **Algebraic part** (M5). The terms free of logarithms are written as one fraction
+   collected in the powers of the integrand's radicals, with factored coefficients
+   (`collectAlgebraic`, the existing `collectRadicalArg`). `x^5 (3 x^2 + 2)^(3/2)`
+   integrates to `((2 + 3 x^2)^(5/2) (32 - 120 x^2 + 315 x^4))/8505`.
+1. **RootSum content** (M2). In `Sum_q c(gamma) Log[h(x) u(gamma)]`, a factor h of the
+   logand free of the root leaves the family as `(Sum_q c(gamma)) Log[h]`. That sum is
+   a power sum of q, and it is 0 for a residue set closed under negation; the reference
+   poles `(x - a)^k` disappear (`rootSumContent`).
+2. **Combination** (M2). Logarithms whose coefficients agree up to sign are merged into
+   one logarithm of a product and quotient (`combineLogs`). The reference fibre then
+   cancels between the two members of a pair `+-gamma`.
+3. **The logand in the radical alone.** On `y^n = alpha x^k + beta`, a logand that
+   involves x only through `x^k` is rewritten in y with `x^k = (y^n - beta)/alpha`, and
+   cancelled in `Q[y]` (`radicalOnlyArg`). On `y^4 = x^4 + 1` the logand
+   `(2 + x^4 - 2 y + 2 y^2 - 2 y^3)/x^4` of `1/(x y)` becomes `(y - 1)/(y + 1)`.
+4. **Logarithm of a power.** `Log[v^k] = k Log[v]` when the numerator and denominator
+   are perfect k-th powers (`logPower`).
+5. **ArcTanh** (M3).
+   - A pair `c Log[(A + r B)/(A - r B)]`, with r a square root of a rational or the
+     radical of x, becomes `2 c ArcTanh[r B/A]` (`arcTanhPair`).
+   - Any `c Log[N/D]` becomes `2 c ArcTanh[(N - D)/(N + D)]` when that is smaller.
+6. **Half angle** (M4). `ArcTanh[P/Q] = 2 ArcTanh[(Q -+ h)/P]` when `Q^2 - P^2 = h^2`,
+   and `ArcTan[P/Q] = 2 ArcTan[(-Q +- h)/P]` when `Q^2 + P^2 = h^2`. Both orientations
+   are tried: `ArcTan[a] = -ArcTan[1/a]` and `ArcTanh[a] = ArcTanh[1/a]` up to
+   constants. The square root h is looked for before and after reduction modulo the
+   radical's relation, and the step repeats at most three times (`halfAngle`).
+   - `-ArcTan[(2 - x^4)/(2 y)]/4` becomes FriCAS's `ArcTan[y]/2`.
+   - On `y^2 = x^3 + 3` the pair over `Q(Sqrt[10])` becomes GeneralisedGoursat's
+     `-Sqrt[2/5]/3 ArcTanh[Sqrt[5/2]/y]`.
+7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
+   sample points, so the answer is real where the integrand is (`arcTanhOrient`).
+
+The reproducers, after this pass:
+
+| integrand | before | after | GeneralisedGoursat |
+|---|---|---|---|
+| `x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` | degree-32 Root, leaf 10473, 15.5 s | two quartic RootSums, leaf 123, 0.5 s | one RootSum over the octic `(Z^4 - 7/2)(Z^4 - 2)`, leaf 54 |
+| `x/((x^3 - 1)^(1/3)(1 + x^3))` | `Root[#^6 + 14693280768 &]`, I, Sqrt[3], (-1)^(1/6), 2^(1/3); leaf 282 | `RootSum[-1/54 + #^3 &, Log[(x^3 - 1)^(2/3) + 6 x #] # &]/2`, leaf 34 | cubic RootSum, leaf 44 |
+| `(1 + 3 x^3)/(Sqrt[3 + x^3](x + 2 x^4))` | quartic Root generating `Q(Sqrt[10], Sqrt[3])`, leaf 277 | `-Sqrt[2/5]/3 ArcTanh[Sqrt[5/2]/Sqrt[3 + x^3]] - 2/(3 Sqrt[3]) ArcTanh[Sqrt[3]/Sqrt[3 + x^3]]`, leaf 55 | the same, leaf 55 |
+| `1/(x (x^4 + 1)^(1/4))` | `(ArcTan[...] + Log[...])/4`, leaf 77 (FriCAS 43) | `(ArcTan[y] - ArcTanh[1/y])/2`, leaf 29 | - |
+| `1/(x Sqrt[x^4 - 1])` | `-ArcTan[(2 - x^4)/(2 y)]/4`, leaf 25 | `ArcTan[y]/2`, leaf 14 (FriCAS 14) | - |
+
+**Not adopted.**
+- M6 (one primitive radical for a compositum, logands of the original denominator)
+  belongs to the routes that reach Trager: the Kummer split and Unnest. Their
+  back-substitution is where `compositum-log-07` and `classic-12` grow.
+- The welz case shows one more mechanism. GeneralisedGoursat's logands are linear in
+  `y/x`, because it works on the curve in the variable `y/x^k`. Trager's second quartic
+  family has a cubic logand in y. Finding the smallest generator of a principal divisor
+  is a lattice problem (a reduced basis of the Riemann-Roch space), not a rewriting
+  identity, and is left open.

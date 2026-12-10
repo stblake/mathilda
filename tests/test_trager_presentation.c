@@ -1,0 +1,87 @@
+/* test_trager_presentation.c
+ *
+ * The presentation pass of the radical engine (presentLogs, LogToArcTan.m;
+ * docs/notes/TRAGER_PLAN.md, "Answer form: Trager vs FriCAS vs Goursat").
+ * Identities in the answer, each kept only when no larger and verified again:
+ * the algebraic part collected in the powers of the radical, RootSum content
+ * (the construction's reference poles), logarithms with coefficients equal up
+ * to sign combined, logarithms of perfect powers, conjugate pairs as ArcTanh,
+ * half angles, logands in the radical alone, ArcTanh oriented to be real.
+ */
+#include "trager_test_utils.h"
+
+static void define_helpers(void) {
+    char* r = tr_eval(
+        "prRun[f_] := Integrate[f, x, Method -> \"Trager\"]; "
+        "prOld[f_] := Block[{}, tragerOption[\"LogPresentation\"] = False;"
+        "  With[{r = Integrate[f, x, Method -> \"Trager\"]}, tragerOption[\"LogPresentation\"] = True; r]]; "
+        "prOK[f_, r_] := PossibleZeroQ[D[r, x] - f]; True");
+    free(r);
+}
+
+static void test_helpers(void) {
+    TR_TRUE("squareRootPoly[x^8] === x^4");
+    TR_TRUE("squareRootPoly[(4 x^6 + 4 x^3 + 1)/9] === (1 + 2 x^3)/3");
+    TR_TRUE("squareRootPoly[x^2 + 1] === None");
+    TR_TRUE("squareRootPoly[2 x^2] === None");
+    /* the logand of 1/(x (x^4 + 1)^(1/4)) in the radical alone */
+    TR_TRUE("radicalOnlyArg[(2 + x^4 - 2 (1 + x^4)^(1/4) + 2 Sqrt[1 + x^4] - 2 (1 + x^4)^(3/4))/x^4, {{1 + x^4, 4}}, x] ==="
+            " (-1 + (1 + x^4)^(1/4))/(1 + (1 + x^4)^(1/4))");
+    TR_TRUE("residueSymmetry[Z^4 - 2, Z] === 4");
+}
+
+static void test_algebraic_part(void) {
+    /* the radical factored out, as FriCAS writes it */
+    TR_TRUE("prRun[x^5 (3 x^2 + 2)^(3/2)] === ((2 + 3 x^2)^(5/2) (32 - 120 x^2 + 315 x^4))/8505");
+    TR_TRUE("With[{f = (102 x^6 - 31 x^5 + 10 x^4 + 12 x^3 - 70 x^2 - 65 x - 18)/(6 (3 x^5 - 2 x^4 + x^2 - 3 x - 2)) *"
+            " (3 x^5 - 2 x^4 + x^2 - 3 x - 2)^(1/6)}, prRun[f] === (2 + x + 2 x^2) (-2 - 3 x + x^2 - 2 x^4 + 3 x^5)^(1/6)]");
+}
+
+static void test_half_angle(void) {
+    /* -ArcTan[(2 - x^4)/(2 y)]/4 = ArcTan[y]/2 + const (FriCAS's form) */
+    TR_TRUE("prRun[1/(x Sqrt[x^4 - 1])] === ArcTan[Sqrt[-1 + x^4]]/2");
+    TR_TRUE("prOld[1/(x Sqrt[x^4 - 1])] === -1/4 ArcTan[(2 - x^4)/(2 Sqrt[-1 + x^4])]");
+    /* the conjugate pairs +-Sqrt[d] as ArcTanh, halved: the same answer as GeneralisedGoursat */
+    TR_TRUE("prRun[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] ==="
+            " -1/3 Sqrt[2/5] ArcTanh[Sqrt[5/2]/Sqrt[3 + x^3]] - 2 ArcTanh[Sqrt[3]/Sqrt[3 + x^3]]/(3 Sqrt[3])");
+}
+
+static void test_radical_alone(void) {
+    /* 1/(x (x^4 + 1)^(1/4)): logands in y alone, a pair ArcTan, ArcTanh of a
+     * real argument (|1/y| < 1) */
+    TR_TRUE("With[{r = prRun[1/(x (x^4 + 1)^(1/4))]}, prOK[1/(x (x^4 + 1)^(1/4)), r] && FreeQ[r, Log] &&"
+            " !FreeQ[r, ArcTan[(1 + x^4)^(1/4)]] && !FreeQ[r, ArcTanh[(1 + x^4)^(-1/4)]] && LeafCount[r] < 35]");
+}
+
+static void test_rootsum_content(void) {
+    /* the reference poles (-1 + x)^k and (-2 + 2 x) leave the RootSum families */
+    TR_TRUE("With[{r = prRun[x/((x^3 - 1)^(1/3) (1 + x^3))]}, prOK[x/((x^3 - 1)^(1/3) (1 + x^3)), r] &&"
+            " Cases[r, _RootSum, {0, Infinity}] =!= {} && FreeQ[Cases[r, _RootSum, {0, Infinity}], -1 + x]]");
+    TR_TRUE("With[{f = 1/(x^2 ((x + 1)/(x - 1))^(1/5))}, With[{r = prRun[f]}, prOK[f, r] &&"
+            " FreeQ[Cases[r, _RootSum, {0, Infinity}], -2 + 2 x]]]");
+}
+
+static void test_verified_or_kept(void) {
+    /* every presented answer verifies; a curve with nothing to present is unchanged */
+    TR_TRUE("AllTrue[{1/Sqrt[1 + x^2], 1/((1 + x^2) Sqrt[1 - x^2]), x^3 (2 x^3 - 1)^(2/3),"
+            " (2 x^2)/(-2 x^2 + 3 x - 1)/Sqrt[x + 2], Sqrt[(2 x - 1)/(3 x + 5)]/(x + 1)},"
+            " prOK[#, prRun[#]] &]");
+    TR_TRUE("prRun[1/Sqrt[1 + x^2]] === Log[x + Sqrt[1 + x^2]]");
+}
+
+#include <time.h>
+#define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
+    fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
+
+int main(void) {
+    tr_init();
+    define_helpers();
+    TC_TIMED(test_helpers);
+    TC_TIMED(test_algebraic_part);
+    TC_TIMED(test_half_angle);
+    TC_TIMED(test_radical_alone);
+    TC_TIMED(test_rootsum_content);
+    TC_TIMED(test_verified_or_kept);
+    printf("trager_presentation: %d assertions passed\n", tr_assertions);
+    return 0;
+}
