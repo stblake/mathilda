@@ -4499,6 +4499,350 @@ done:
     return out;
 }
 
+/* -------------------------------------------------------------------------
+ * Critical-value split along each parameter.
+ *
+ * res_verify_regions re-derives the value at a few generic points of the
+ * per-parameter intervals, but those points come from one fixed list of
+ * offsets (lo + 0.6 .. lo + 3.1 for a half-line a > 0), so a region in which
+ * the enclosure differs is visited only if the list happens to land in it.
+ * For x^2/(x^4 + (1 - 2 a) x^2 + a^2) (the rational form of
+ * 1/(1 + (x - a/x)^2)) the roots are +-Sqrt[(2 a - 1 +- Sqrt[1 - 4 a])/2]: for
+ * a > 1/4 the upper half-plane holds +Sqrt[(.. + ..)/2] and -Sqrt[(.. - ..)/2],
+ * for a < 1/4 both +Sqrt[..] -- the symbolic labels of the enclosed poles
+ * change at a = 1/4, where two poles collide.  Classifying at a = 1.3 and
+ * returning that closed form for all a > 0 gave -4.44 at a = 1/8 (true: Pi).
+ *
+ * Where the labels can change is not a matter of sampling.  The roots of the
+ * square-free pole polynomial Q(x; p) move continuously and stay distinct on
+ * any parameter interval free of the zeros of disc_x(Q) lc_x(Q) -- poles
+ * collide or escape to infinity only there; a pole of a real polynomial
+ * reaches the real axis only by meeting its conjugate; and a pole reaches the
+ * keyhole's cut endpoint x = 0 only where Q(0; p) = 0.  So the real zeros of
+ *   crit(p) = disc_x(Q) lc_x(Q) [Q(0; p) on the half-line]
+ * cut each parameter's interval into pieces.  The value is re-derived on every
+ * piece (at two points, which must agree with each other); a piece whose
+ * value differs from the returned one turns the answer into a Piecewise over
+ * the pieces (one parameter) or withdraws it (several parameters: the cut is
+ * then a hypersurface, of which only the slice through the representative
+ * point was examined).  A piece on which the integral diverges is cut out with
+ * ConditionalExpression, and each critical value is integrated on its own.
+ * Rational pole polynomials only: a transcendental denominator (trig, keyhole
+ * power) is left to res_verify_regions as before.
+ * ---------------------------------------------------------------------- */
+
+#define RES_CRIT_DEG 12   /* pole-polynomial degree gate (Discriminant cost) */
+#define RES_CRIT_MAX 6    /* critical values per parameter                   */
+
+/* crit(params) as above (owned, evaluated), or NULL when f has no polynomial
+ * pole polynomial in x of modest degree, or crit vanishes identically. */
+static Expr* res_critical_poly(Expr* f, Expr* x, bool half_line) {
+    Expr* P; Expr* Q;
+    if (!res_num_den(f, &P, &Q)) return NULL;
+    expr_free(P);
+    int d = res_degree(Q, x);
+    if (d < 1 || d > RES_CRIT_DEG) { expr_free(Q); return NULL; }
+    Expr* g  = eval_take(mk_fn2("PolynomialGCD", expr_copy(Q),
+                                mk_fn2("D", expr_copy(Q), expr_copy(x))));
+    Expr* sf = g ? eval_take(mk_fn1("Cancel", mk_fn2("Times", expr_copy(Q),
+                                                     mk_fn2("Power", g, mk_int(-1)))))
+                 : NULL;
+    expr_free(Q);
+    int ds = sf ? res_degree(sf, x) : -1;
+    if (ds < 1) { if (sf) expr_free(sf); return NULL; }
+    Expr* disc = ds == 1 ? mk_int(1)
+               : eval_take(mk_fn2("Discriminant", expr_copy(sf), expr_copy(x)));
+    Expr* lc = eval_take(mk_fn3("Coefficient", expr_copy(sf), expr_copy(x), mk_int(ds)));
+    Expr* q0 = half_line
+             ? eval_take(mk_fn2("ReplaceAll", expr_copy(sf),
+                                mk_fn2("Rule", expr_copy(x), mk_int(0))))
+             : mk_int(1);
+    expr_free(sf);
+    if (!disc || !lc || !q0) {
+        if (disc) expr_free(disc);
+        if (lc) expr_free(lc);
+        if (q0) expr_free(q0);
+        return NULL;
+    }
+    Expr* crit = eval_take(mk_fn3("Times", disc, lc, q0));
+    if (!crit || contains_symbol(crit, x) ||
+        (crit->type == EXPR_INTEGER && crit->data.integer == 0)) {
+        if (crit) expr_free(crit);
+        return NULL;
+    }
+    return crit;
+}
+
+/* The real zeros of crit_p (a polynomial in the single symbol p) strictly
+ * inside (lo, hi), sorted, into exact[] (owned) / num[].  Returns the count,
+ * or -1 when Solve cannot list them or there are more than RES_CRIT_MAX. */
+static int res_crit_values(Expr* crit_p, const char* p, double lo, double hi,
+                           Expr** exact, double* num) {
+    Expr* ps = mk_sym(p);
+    if (!contains_symbol(crit_p, ps)) { expr_free(ps); return 0; }
+    if (!res_polyq(crit_p, ps)) { expr_free(ps); return -1; }
+    Expr* sols = eval_take(mk_fn1("Quiet",
+                     mk_fn3("Solve", mk_fn2("Equal", expr_copy(crit_p), mk_int(0)),
+                            expr_copy(ps), mk_sym("Reals"))));
+    if (!sols || !head_name_is(sols, "List")) {
+        if (sols) expr_free(sols);
+        expr_free(ps);
+        return -1;
+    }
+    int n = 0;
+    bool bad = false;
+    for (size_t i = 0; i < sols->data.function.arg_count && !bad; i++) {
+        Expr* v = solve_rhs(sols->data.function.args[i], ps);
+        double d;
+        if (!v || !numeric_double(v, &d)) { bad = true; break; }
+        double tol = 1e-12 * (1.0 + fabs(d));
+        if (!(d > lo + tol && d < hi - tol)) continue;
+        bool dup = false;
+        for (int j = 0; j < n; j++)
+            if (fabs(num[j] - d) <= 1e-10 * (1.0 + fabs(d))) { dup = true; break; }
+        if (dup) continue;
+        if (n == RES_CRIT_MAX) { bad = true; break; }
+        int k = n++;                                   /* insertion sort */
+        while (k > 0 && num[k - 1] > d) { num[k] = num[k - 1]; exact[k] = exact[k - 1]; k--; }
+        num[k] = d;
+        exact[k] = expr_copy(v);
+    }
+    expr_free(sols);
+    expr_free(ps);
+    if (bad) { for (int j = 0; j < n; j++) expr_free(exact[j]); return -1; }
+    return n;
+}
+
+/* The instantiation `inst` with the parameter `p` set to v (owned). */
+static Expr* res_inst_with(const Expr* inst, const char* p, double v) {
+    Expr* pt = expr_copy((Expr*)inst);
+    for (size_t i = 0; i < pt->data.function.arg_count; i++) {
+        Expr* r = pt->data.function.args[i];
+        if (head_name_is(r, "Rule") && r->data.function.args[0]->type == EXPR_SYMBOL &&
+            r->data.function.args[0]->data.symbol.name == p) {
+            expr_free(r->data.function.args[1]);
+            r->data.function.args[1] = expr_new_real(v);
+        }
+    }
+    return pt;
+}
+
+/* True iff the assumptions evaluate to True at the point `pt`. */
+static bool res_assume_holds(Expr* assumptions, Expr* pt) {
+    Expr* h = eval_take(mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(pt)));
+    bool ok = h && h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_True;
+    if (h) expr_free(h);
+    return ok;
+}
+
+/* The outcome of re-deriving the value on one piece. */
+typedef enum { PIECE_SAME, PIECE_OTHER, PIECE_DIVERGES, PIECE_SKIP, PIECE_FAIL } PieceKind;
+
+/* Re-derive the value on the open piece (L, H) of parameter p, at two points.
+ * PIECE_SAME: agrees with `value` at both; PIECE_OTHER: a different closed
+ * form (*arm, owned, evaluated) that agrees with itself at both points;
+ * PIECE_DIVERGES: the families flag divergence at both; PIECE_SKIP: no point
+ * satisfies the assumptions; PIECE_FAIL: anything else. */
+static PieceKind res_piece(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
+                           Expr* assumptions, Expr* base, const char* p,
+                           double L, double H, Expr** arm) {
+    *arm = NULL;
+    Expr* saved = g_inst;
+    bool same = true, any = false, div = false, fail = false;
+    for (size_t j = 0; j < 2 && !fail; j++) {
+        double v = pick_representative(L, H, 2 * j + 1);
+        Expr* pt = res_inst_with(base, p, v);
+        if (!res_assume_holds(assumptions, pt)) { expr_free(pt); continue; }
+        g_inst = pt;
+        bool d2 = false;
+        Expr* vj = residue_dispatch(f, x, a, b, &d2);
+        if (!vj) {
+            if (d2) div = true; else fail = true;
+        } else {
+            any = true;
+            if (!res_agree_here(value, vj)) same = false;
+            if (!*arm) { *arm = evaluate(vj); expr_free(vj); }
+            else {
+                if (!res_agree_here(*arm, vj)) fail = true;
+                expr_free(vj);
+            }
+        }
+        g_inst = saved;
+        expr_free(pt);
+    }
+    g_inst = saved;
+    if (div && any) fail = true;                   /* diverges at one point only */
+    if (fail) { if (*arm) { expr_free(*arm); *arm = NULL; } return PIECE_FAIL; }
+    if (div) return PIECE_DIVERGES;
+    if (!any) return PIECE_SKIP;
+    if (same) { expr_free(*arm); *arm = NULL; return PIECE_SAME; }
+    return PIECE_OTHER;
+}
+
+/* The integral at the critical value p = c (exact), closed by a fresh
+ * Integrate under the substituted assumptions; NULL when it does not close.
+ * Quiet: a divergent critical value must not surface Integrate::idiv for the
+ * integral actually asked. */
+static Expr* res_boundary_integral(Expr* f, Expr* x, Expr* a, Expr* b,
+                                   Expr* assumptions, const char* p, Expr* c) {
+    Expr* rule = mk_fn2("Rule", mk_sym(p), expr_copy(c));
+    Expr* as0 = eval_take(mk_fn1("Simplify",
+                    mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(rule))));
+    if (as0 && as0->type == EXPR_SYMBOL && as0->data.symbol.name == SYM_False) {
+        expr_free(as0); expr_free(rule); return NULL;
+    }
+    Expr* f0 = eval_take(mk_fn2("ReplaceAll", expr_copy(f), rule));
+    Expr* opt = mk_fn2("Rule", mk_sym("Assumptions"), as0 ? as0 : mk_sym(SYM_True));
+    Expr* i0 = eval_take(mk_fn1("Quiet",
+                   expr_new_function(mk_sym("Integrate"),
+                       (Expr*[]){ f0, mk_fn3("List", expr_copy(x), expr_copy(a),
+                                             expr_copy(b)), opt }, 3)));
+    bool closed = i0 && !contains_head(i0, "Integrate") &&
+                  !contains_head(i0, "DirectedInfinity") &&
+                  !contains_head(i0, "ConditionalExpression") &&
+                  !(i0->type == EXPR_SYMBOL &&
+                    (strcmp(i0->data.symbol.name, "Indeterminate") == 0 ||
+                     strcmp(i0->data.symbol.name, "ComplexInfinity") == 0 ||
+                     strcmp(i0->data.symbol.name, "Infinity") == 0));
+    if (!closed) { if (i0) expr_free(i0); return NULL; }
+    return i0;
+}
+
+/* Consumes `value`; returns it unchanged, a Piecewise / ConditionalExpression
+ * over the critical pieces (one parameter), or NULL to decline.  *split is set
+ * when the answer was rebuilt (the sign split then has nothing to add: a sign
+ * change of the single parameter is one of its pieces' boundaries or lies
+ * outside the assumed interval). */
+static Expr* res_critical_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
+                                Expr* assumptions, bool* split) {
+    *split = false;
+    if (!value || !assumptions || !g_inst || g_coupled) return value;
+    bool half = is_zero_pos_infinity(a, b);
+    if (!half && !is_neg_pos_infinity(a, b)) return value;
+    Expr* crit = res_critical_poly(f, x, half);
+    if (!crit) return value;
+
+    ParamBound pb[16];
+    size_t np = collect_params(f, x, pb, 16, 0);
+    absorb_fact(pb, np, assumptions);
+    Expr* base = expr_copy(g_inst);
+    Expr* out = value;
+
+    for (size_t i = 0; i < np && out; i++) {
+        const char* p = pb[i].sym;
+        /* crit on the slice through the representative point: every other
+         * parameter at its (rationalized) instantiated value. */
+        size_t nb = base->data.function.arg_count;
+        Expr** rs = malloc((nb ? nb : 1) * sizeof(Expr*));
+        size_t keep = 0;
+        for (size_t k = 0; k < nb; k++) {
+            Expr* r = base->data.function.args[k];
+            if (!head_name_is(r, "Rule") || r->data.function.args[0]->type != EXPR_SYMBOL ||
+                r->data.function.args[0]->data.symbol.name == p) continue;
+            rs[keep++] = mk_fn2("Rule", expr_copy(r->data.function.args[0]),
+                                eval_take(mk_fn2("Rationalize",
+                                    expr_copy(r->data.function.args[1]), mk_int(0))));
+        }
+        Expr* others = expr_new_function(mk_sym("List"), rs, keep);
+        free(rs);
+        Expr* cp = eval_take(mk_fn2("ReplaceAll", expr_copy(crit), others));
+        Expr* ex[RES_CRIT_MAX];
+        double cv[RES_CRIT_MAX];
+        int nc = cp ? res_crit_values(cp, p, pb[i].lo, pb[i].hi, ex, cv) : -1;
+        if (cp) expr_free(cp);
+        if (nc < 0) { expr_free(out); out = NULL; break; }   /* undecidable */
+        if (nc == 0) continue;
+
+        /* Pieces (lo, c0), (c0, c1), ..., (c_{n-1}, hi). */
+        size_t npc = (size_t)nc + 1;
+        PieceKind kind[RES_CRIT_MAX + 1];
+        Expr* arm[RES_CRIT_MAX + 1];
+        bool differs = false, fail = false;
+        for (size_t j = 0; j < npc; j++) {
+            arm[j] = NULL;
+            kind[j] = PIECE_FAIL;
+            if (fail) continue;
+            double L = j == 0 ? pb[i].lo : cv[j - 1];
+            double H = j == (size_t)nc ? pb[i].hi : cv[j];
+            kind[j] = res_piece(out, f, x, a, b, assumptions, base, p, L, H, &arm[j]);
+            if (kind[j] == PIECE_FAIL) fail = true;
+            if (kind[j] == PIECE_OTHER || kind[j] == PIECE_DIVERGES) differs = true;
+        }
+        if (fail || (differs && np > 1)) {
+            for (size_t j = 0; j < npc; j++) if (arm[j]) expr_free(arm[j]);
+            for (int j = 0; j < nc; j++) expr_free(ex[j]);
+            expr_free(out); out = NULL;
+            break;
+        }
+        if (!differs) {
+            for (int j = 0; j < nc; j++) expr_free(ex[j]);
+            continue;
+        }
+
+        /* One parameter: Piecewise over the pieces and the critical values. */
+        Expr** arms = malloc((2 * npc) * sizeof(Expr*));
+        Expr** live = malloc((2 * npc) * sizeof(Expr*));
+        size_t narms = 0, nlive = 0;
+        bool excluded = false;
+        for (size_t j = 0; j < npc; j++) {
+            Expr* lo_c = j == 0 ? NULL : ex[j - 1];
+            Expr* hi_c = j == (size_t)nc ? NULL : ex[j];
+            if (kind[j] == PIECE_SAME || kind[j] == PIECE_OTHER) {
+                Expr* cond;
+                if (lo_c && hi_c)
+                    cond = expr_new_function(mk_sym("Inequality"),
+                               (Expr*[]){ expr_copy(lo_c), mk_sym("Less"), mk_sym(p),
+                                          mk_sym("Less"), expr_copy(hi_c) }, 5);
+                else if (hi_c) cond = mk_fn2("Less", mk_sym(p), expr_copy(hi_c));
+                else           cond = mk_fn2("Greater", mk_sym(p), expr_copy(lo_c));
+                Expr* v = kind[j] == PIECE_SAME ? expr_copy(out) : arm[j];
+                arm[j] = NULL;
+                live[nlive++] = expr_copy(cond);
+                arms[narms++] = mk_fn2("List", v, cond);
+            } else if (kind[j] == PIECE_DIVERGES) {
+                excluded = true;
+            }
+            if (hi_c) {                                /* the critical value itself */
+                Expr* bi = res_boundary_integral(f, x, a, b, assumptions, p, hi_c);
+                Expr* bc = mk_fn2("Equal", mk_sym(p), expr_copy(hi_c));
+                if (bi) {
+                    live[nlive++] = expr_copy(bc);
+                    arms[narms++] = mk_fn2("List", bi, bc);
+                } else {
+                    excluded = true;
+                    expr_free(bc);
+                }
+            }
+        }
+        for (int j = 0; j < nc; j++) expr_free(ex[j]);
+        expr_free(out);
+        out = NULL;
+        if (narms > 0) {
+            /* Every point of the region not excluded lies in one arm, so the
+             * last arm's condition is implied by the failure of the others. */
+            Expr* last = arms[--narms];
+            Expr* dval = expr_copy(last->data.function.args[0]);
+            expr_free(last);
+            Expr* pw = narms == 0 ? dval
+                     : mk_fn2("Piecewise", expr_new_function(mk_sym("List"), arms, narms), dval);
+            if (excluded) {
+                Expr* c = nlive == 1 ? live[0]
+                        : expr_new_function(mk_sym("Or"), live, nlive);
+                nlive = 0;
+                pw = mk_fn2("ConditionalExpression", pw, c);
+            }
+            out = eval_take(pw);
+            *split = out != NULL;
+        }
+        for (size_t k = 0; k < nlive; k++) expr_free(live[k]);
+        free(arms); free(live);
+        break;                                         /* np == 1 here */
+    }
+    expr_free(base);
+    expr_free(crit);
+    return out;
+}
+
 Expr* integrate_residue_try(Expr* f, Expr* x, Expr* a, Expr* b,
                             Expr* assumptions, bool* diverges,
                             bool principal_value) {
@@ -4526,7 +4870,11 @@ Expr* integrate_residue_try(Expr* f, Expr* x, Expr* a, Expr* b,
         expr_free(value);
         value = NULL;
     }
-    if (built_here && value) value = res_sign_split(value, f, x, a, b, assumptions);
+    bool crit_split = false;
+    if (built_here && value)
+        value = res_critical_split(value, f, x, a, b, assumptions, &crit_split);
+    if (built_here && value && !crit_split)
+        value = res_sign_split(value, f, x, a, b, assumptions);
     else if (built_here && g_coupled) {
         /* The representative point can sit on a sign boundary (FindInstance
          * picks xi = 0), where the integral is a different one -- often

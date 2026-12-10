@@ -987,7 +987,9 @@ pole as a `w`-factor) -- and where it cannot, as at a root of unity `z0 =
 (-1)^(2/3)`, the series engine zero-tests the exact leading coefficient (see
 `Series`), so the pole is not lost -- and avoids the combinatorial blow-up that a second, `Together`-
 introduced spelling (`(-1)^(3/4)` beside `(-1)^(1/4)`) would cause. `P`/`Q` are
-coprime, so the `w^-1` coefficient is unchanged. Transcendental /
+coprime, so the `w^-1` coefficient is unchanged. If the shifted series still shows no principal part although
+`Q(z0)` is provably 0 (a cancelling constant term that did not reduce to a
+literal 0), the call is left unevaluated instead of returning 0. Transcendental /
 special-function integrands keep the direct expansion, which uses the engine's
 own knowledge of the Laurent series at `z0` (e.g. `Zeta` at `1`).
 
@@ -4667,6 +4669,32 @@ Integrate[E^(I x xi)/(a^2 + x^2), {x, -Infinity, Infinity},
 Integrate[x E^(I x xi)/(a^2 + x^2), {x, -Infinity, Infinity},
   Assumptions -> Re[a] > 0 && Element[xi, Reals]]
   (* ConditionalExpression[Piecewise[{{I Pi/E^(a xi), xi > 0}}, -I E^(a xi) Pi], xi != 0] *)
+```
+
+#### Critical values of a parameter (unreleased: residue and PMT fixes)
+
+The pole labels the families classify at the representative point stay valid
+only while no two poles meet. The roots of the square-free pole polynomial
+`Q(x; p)` move continuously and stay distinct on every parameter interval free of
+the real zeros of `disc_x(Q) lc_x(Q)` (and of `Q(0; p)` on the half-line, where
+a pole can cross the cut's endpoint). Those zeros cut each parameter's assumed
+interval into pieces; the value is re-derived at two points of every piece. If
+every piece agrees, the closed form stands. With one parameter, a disagreement
+gives the `Piecewise` of the per-piece forms, and each critical value is
+integrated as its own integral. A piece on which the integral diverges is cut out
+by `ConditionalExpression`, as is a critical value whose integral does not close.
+With several parameters, a disagreement on the slice through the representative
+point withdraws the value. Only rational pole polynomials of degree up to 12 are
+cut this way.
+
+```
+Integrate[x^2/(x^4 + (1 - 2 a) x^2 + a^2), {x, -Infinity, Infinity},
+  Assumptions -> a > 0, Method -> "Residue"]
+  (* Piecewise[{{form1, a < 1/4}, {Pi, a == 1/4}}, form2], Pi on every piece;
+     was form2 everywhere, -4.44 at a = 1/8 *)
+Integrate[1/(x^2 + a - 1), {x, -Infinity, Infinity}, Assumptions -> a > 0,
+  Method -> "Residue"]
+  (* ConditionalExpression[(I Pi)/Sqrt[1 - a], a > 1] *)
 ```
 
 #### Symbolic radical poles and generic instantiation points (v0.6541)

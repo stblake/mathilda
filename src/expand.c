@@ -60,6 +60,76 @@ static bool expr_contains_patt(Expr* e, Expr* patt) {
     return false;
 }
 
+/* True iff `e` is a sum, or a sum raised to a positive integer power -- a
+ * factor that Expand must distribute. */
+static bool expand_is_sum_factor(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Plus) return true;
+    if (h == SYM_Power && e->data.function.arg_count == 2) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* n = e->data.function.args[1];
+        return n->type == EXPR_INTEGER && n->data.integer >= 2 &&
+               b->type == EXPR_FUNCTION && b->data.function.head->type == EXPR_SYMBOL &&
+               b->data.function.head->data.symbol.name == SYM_Plus;
+    }
+    return false;
+}
+
+/* True iff the term `t` (a single summand) carries a sum factor: t itself is
+ * one, or t is a Times with one among its factors. */
+static bool expand_term_has_sum_factor(const Expr* t) {
+    if (expand_is_sum_factor(t)) return true;
+    if (t->type != EXPR_FUNCTION || t->data.function.head->type != EXPR_SYMBOL ||
+        t->data.function.head->data.symbol.name != SYM_Times) return false;
+    for (size_t i = 0; i < t->data.function.arg_count; i++)
+        if (expand_is_sum_factor(t->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* multiply_two(Expr* a, Expr* b);
+
+/* The product of two summands that carry no sum factor can still evaluate to
+ * one: a radical times itself collapses to its radicand, Sqrt[1 - 4 a]^2 ->
+ * 1 - 4 a, so 4 Sqrt[1 - 4 a]^2 is Times[4, Plus[1, -4 a]] and (Sqrt[u])^4 is
+ * Power[Plus[...], 2] -- or the product IS the radicand, itself possibly
+ * unexpanded (Sqrt[(1 - 2 a)^2 - 4 a^2]^2).  The product loop never revisits a term, so that sum
+ * was left undistributed and Expand[(1 + Sqrt[1 - 4 a])^4] carried a stray
+ * 4 (1 - 4 a): not expanded, and -- worse -- a sum whose terms cancel only
+ * after distribution was not recognised as 0 (the shifted denominator of a
+ * double pole at a radical location kept a nonzero-looking constant term, so
+ * Residue read the pole as an analytic point and returned 0).  Distribute such
+ * a freshly created sum factor here.  Consumes `t`.  Only terms whose inputs
+ * carried no sum factor are rewritten (`fresh`), so a factor Expand[e, patt]
+ * deliberately left intact is never touched. */
+static Expr* expand_fresh_sum_term(Expr* t) {
+    if (!t || !expand_term_has_sum_factor(t)) return t;
+    size_t n = 1;
+    Expr** f;
+    Expr* one[1];
+    bool is_times = t->type == EXPR_FUNCTION &&
+                    t->data.function.head->type == EXPR_SYMBOL &&
+                    t->data.function.head->data.symbol.name == SYM_Times;
+    if (is_times) { n = t->data.function.arg_count; f = t->data.function.args; }
+    else          { one[0] = t; f = one; }
+    Expr* acc = expr_new_integer(1);
+    for (size_t i = 0; i < n; i++) {
+        Expr* fi = f[i];
+        /* A sum factor is expanded in full: the radicand it came from need not
+         * be expanded itself (Solve writes Sqrt[(1 - 2 a)^2 - 4 a^2]), and it
+         * is strictly smaller than the product being distributed. */
+        Expr* piece = expand_is_sum_factor(fi) ? expr_expand(fi) : expr_copy(fi);
+        if (!piece) piece = expr_copy(fi);
+        Expr* next = multiply_two(acc, piece);
+        expr_free(acc);
+        expr_free(piece);
+        acc = next;
+    }
+    expr_free(t);
+    return acc;
+}
+
 static Expr* multiply_two(Expr* a, Expr* b) {
     bool a_is_plus = (a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL && a->data.function.head->data.symbol.name == SYM_Plus);
     bool b_is_plus = (b->type == EXPR_FUNCTION && b->data.function.head->type == EXPR_SYMBOL && b->data.function.head->data.symbol.name == SYM_Plus);
@@ -70,8 +140,13 @@ static Expr* multiply_two(Expr* a, Expr* b) {
         size_t k = 0;
         for (size_t i = 0; i < a->data.function.arg_count; i++) {
             for (size_t j = 0; j < b->data.function.arg_count; j++) {
-                Expr* t_args[2] = { expr_copy(a->data.function.args[i]), expr_copy(b->data.function.args[j]) };
-                args[k++] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+                Expr* ai = a->data.function.args[i];
+                Expr* bj = b->data.function.args[j];
+                Expr* t_args[2] = { expr_copy(ai), expr_copy(bj) };
+                Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+                if (!expand_term_has_sum_factor(ai) && !expand_term_has_sum_factor(bj))
+                    t = expand_fresh_sum_term(t);
+                args[k++] = t;
             }
         }
         Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), args, count));
@@ -81,8 +156,12 @@ static Expr* multiply_two(Expr* a, Expr* b) {
         size_t count = a->data.function.arg_count;
         Expr** args = malloc(sizeof(Expr*) * count);
         for (size_t i = 0; i < count; i++) {
-            Expr* t_args[2] = { expr_copy(a->data.function.args[i]), expr_copy(b) };
-            args[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+            Expr* ai = a->data.function.args[i];
+            Expr* t_args[2] = { expr_copy(ai), expr_copy(b) };
+            Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+            if (!expand_term_has_sum_factor(ai) && !expand_term_has_sum_factor(b))
+                t = expand_fresh_sum_term(t);
+            args[i] = t;
         }
         Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), args, count));
         free(args);
@@ -91,15 +170,22 @@ static Expr* multiply_two(Expr* a, Expr* b) {
         size_t count = b->data.function.arg_count;
         Expr** args = malloc(sizeof(Expr*) * count);
         for (size_t i = 0; i < count; i++) {
-            Expr* t_args[2] = { expr_copy(a), expr_copy(b->data.function.args[i]) };
-            args[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+            Expr* bi = b->data.function.args[i];
+            Expr* t_args[2] = { expr_copy(a), expr_copy(bi) };
+            Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+            if (!expand_term_has_sum_factor(a) && !expand_term_has_sum_factor(bi))
+                t = expand_fresh_sum_term(t);
+            args[i] = t;
         }
         Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), args, count));
         free(args);
         return res;
     } else {
         Expr* t_args[2] = { expr_copy(a), expr_copy(b) };
-        return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+        Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
+        if (!expand_term_has_sum_factor(a) && !expand_term_has_sum_factor(b))
+            t = expand_fresh_sum_term(t);
+        return t;
     }
 }
 

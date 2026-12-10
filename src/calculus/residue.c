@@ -701,6 +701,19 @@ Expr* residue_compute(Expr* f, Expr* z, Expr* z0) {
         Expr* form = residue_shift_form(f, z, z0, w);
         if (!form) { expr_free(w); return NULL; }
         Expr* zero = expr_new_integer(0);
+        /* Consistency gate: the series engine reads the pole order off the
+         * shifted denominator's low coefficients, and one that is zero but not
+         * literally 0 (an unrecognised radical cancellation) makes a pole look
+         * like an analytic point -- residue 0, a silent wrong answer that every
+         * residue-theorem integral would then sum.  When the series sees no
+         * principal part although Q(z0) == 0 provably, decline. */
+        int st0; int64_t m0 = 0;
+        Expr* c0 = residue_coeff_once(form, w, zero, 0, &st0, &m0);
+        if (c0) expr_free(c0);
+        if (st0 == 1 && residue_has_pole_at(f, z, z0)) {
+            expr_free(form); expr_free(w); expr_free(zero);
+            return NULL;
+        }
         Expr* result = residue_extract(form, w, zero);
         expr_free(form);
         expr_free(w);

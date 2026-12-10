@@ -58,6 +58,12 @@ KummerSplit[f_, x_Symbol] := Module[{pows, bases, qs, syms, rules, facs, vecs, g
     cls[key] = Union[Lookup[cls, Key[key], {}], {mono}];
     res[mono] = Lookup[res, Key[mono], 0] + t/Times @@ (syms^(n + (Exponent[dmono, #] & /@ syms))),
     {t, terms}];
+  (* a radical inside a transcendental kernel (ArcSin[Sqrt[x + 1]]/Sqrt[x]) is
+     not a flat radical: the rules above replaced it by its symbol there too,
+     and a coefficient that still carries a symbol would hand the integrators
+     an x-dependent quantity disguised as a constant (ArcSin[s6]/Sqrt[x], which
+     Trager's x-free-factor step integrated to 2 Sqrt[x] ArcSin[s6]) *)
+  If[! FreeQ[Values[res], Alternatives @@ syms], Return[None]];
   KeyValueMap[Function[{mono, coef},
       {mono /. Thread[syms -> MapThread[#1^(1/#2) &, {bases, qs}]], Together[coef/den],
        Length[SelectFirst[Values[cls], MemberQ[#, mono] &]] == 1}], res]];

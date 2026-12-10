@@ -1195,6 +1195,11 @@ first (`Expand[Cos[x + y], Trig -> True]` is `Cos[x] Cos[y] - Sin[x] Sin[y]`);
   `a^2 + 2 a b + b^2`. Other settings (`Trig -> True`, a nonzero `Modulus`)
   are not implemented and leave the call unevaluated.
 - Works only on positive integer powers and distributes products over sums.
+- A sum created while multiplying out, when a radical meets itself
+  (`Sqrt[1 - 4 a]^2` is `1 - 4 a`), is distributed in turn:
+  `Expand[(1 + Sqrt[1 - 4 a])^4]` is
+  `8 + 8 Sqrt[1 - 4 a] - 32 a - 16 Sqrt[1 - 4 a] a + 16 a^2`, with no
+  `4 (1 - 4 a)` left over.
 - Threads over equations, inequalities, and lists.
 - **Polynomials over the rationals are expanded through FLINT** (packed
   `fmpq_mpoly` arithmetic), which distributes and collects like terms orders of
