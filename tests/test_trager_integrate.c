@@ -477,7 +477,10 @@ static void test_messages(void) {
     TI_PRINTS("Integrate[x/Sqrt[1 - x^3], x, Method -> \"TragerKauers\"]", "Integrate::nonelem");
     TI_PRINTS("Integrate`Trager[1/Sqrt[x^4 + 1], x]", "Integrate::nonelem");
     TI_PRINTS("Integrate[5/((x - 3) Sqrt[x^3 - 2]), x, Method -> \"Trager\"]", "Integrate::nonelem");
-    TI_PRINTS("Integrate[1/Sqrt[x^3 + 1], {x, 0, 1}, Method -> \"Trager\"]", "Integrate::nonelem");
+    /* ...but never for a DEFINITE integral: the message is about
+     * antiderivatives (unreleased: definite nonelem message and Glasser), so
+     * the unevaluated definite call is silent and does not trip Check[]. */
+    TI_SILENT("Integrate[1/Sqrt[x^3 + 1], {x, 0, 1}, Method -> \"Trager\"]", "nonelem");
     /* Quiet silences it */
     TI_SILENT("Quiet[Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"]]", "nonelem");
     TI_SILENT("Quiet[Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"], Integrate::nonelem]", "nonelem");

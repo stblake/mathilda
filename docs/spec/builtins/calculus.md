@@ -3286,6 +3286,10 @@ monotonically down.
     period `[-(b-a)/2, (b-a)/2]`: `Integrate[Sin[x]^5, {x, Pi/3, Pi/3 + 2 Pi}] = 0`.
     Under Automatic it runs after Piecewise and Residue and before
     Newton-Leibniz.
+  - `"Glasser"` — Glasser's Master Theorem over the whole line
+    (`Integrate\`Glasser[f, {x, -Infinity, Infinity}]`); see **Glasser's Master
+    Theorem** below. Under Automatic it runs after Piecewise and before Residue
+    and Symmetry.
   - `"Beta"` — Euler-Beta reduction on `[0,1]`
     (`Integrate\`Beta[f, {x, 0, 1}]`): `x^(k-1) (1-x)^(l-1) → Beta[k, l]`, with
     `Log[x]^i Log[1-x]^j` weights giving the mixed parameter derivative of
@@ -3518,7 +3522,7 @@ monotonically down.
   `LineIntegral`, `Residue`, `DiffUnderInt`, `RamanujanMasterTheorem`,
   `Symmetry`, `Beta`, `TrigPower`, `SinPowerMonomial`, `OscillatoryPower`,
   `RationalLog`, `IntegralRepresentation`, `MeijerConvolution`, `Piecewise`,
-  `SeriesExpansion`, `King`, `FeynmanParameter`) on the indefinite
+  `SeriesExpansion`, `King`, `FeynmanParameter`, `Glasser`) on the indefinite
   `Integrate[f, x, …]` form is a no-op: it stays unevaluated, at once and with
   no message (a recognised method that does not apply declines silently).
   `Roach` is not definite-only: its indefinite form (Adamchik-Marichev eq. 26)
@@ -4102,6 +4106,78 @@ Integrate[1/(49/9 + Log[x]^2), {x, 0, 1}]                         (* 0.152514 *)
   `Integrate[Abs[Sin[a x]] E^(-s x), {x, 0, Infinity}, Assumptions -> a > 0 && s > 0]`
   is `a (1 + E^(-Pi s/a))^2/((1 - E^(-2 Pi s/a)) (a^2 + s^2))`, and
   `LaplaceTransform[Abs[Sin[t]], t, s]` is `(1 + E^(Pi s))/((-1 + E^(Pi s)) (1 + s^2))`.
+
+**No `Integrate::nonelem` from a definite integral.** `Integrate::nonelem` says
+that an *antiderivative* is not elementary, so only the indefinite form issues
+it. A definite integral never does, whatever its Newton-Leibniz probe proved and
+whichever method is pinned (`"Trager"`, `"Bronstein"`, `"RischTranscendental"`,
+...): one that cannot be evaluated is returned unevaluated, silently, and
+`Check[]` does not take its failure branch. Until now the outermost definite
+frame printed the probe's held message when the whole call declined, so
+`Integrate[1/(1 + (x + Tan[x])^2), {x, -Infinity, Infinity}]` reported that the
+integrand "has no antiderivative elementary in x" (true, and irrelevant: the
+value is `Pi`). `Integrate[x^x, {x, 1, 2}]` stays unevaluated with no message;
+`Integrate[x^x, x]` still prints `Integrate::nonelem`.
+
+### Glasser's Master Theorem
+
+`Integrate[f, {x, -Infinity, Infinity}]` where `f` depends on `x` only through
+one subexpression
+
+    u = k x - a + Sum_j r_j/(x - b_j) + Sum_m c_m Tan[w_m x + d_m] + Sum_n e_n Cot[v_n x + g_n]
+
+is `Integrate[F[y], {y, -Infinity, Infinity}]/Abs[k]`, `f = F[u]`
+(`src/calculus/integrate_glasser.c`; `Integrate\`Glasser[f, {x, -Infinity,
+Infinity}]`, `Method -> "Glasser"`). The conditions, all of which must be
+*proved* (exactly, or under `Assumptions`), else the stage declines silently:
+
+- finitely many terms; `k`, `a`, `r_j`, `b_j`, `c_m`, `w_m`, `d_m`, `e_n`,
+  `v_n`, `g_n` real, `k != 0`, and at least one pole term;
+- every **pole residue** of `u` of the sign opposite to `k`: `k r_j < 0`;
+  `Tan[w x + d]` has residue `-1/w` at each pole, so `k c_m w_m > 0`;
+  `Cot[v x + g]` has residue `1/v`, so `k e_n v_n < 0`;
+- the rational part, after `Apart`, has simple poles only: linear
+  denominators, or quadratics with a positive discriminant (two real roots,
+  e.g. `x - 2 x/(x^2 - 2)`), and a polynomial part of degree exactly 1;
+- `F` **absolutely** integrable on the line: the convergence certificate
+  (`Integrate\`ConvergenceCertificate`) for its local behaviour, and
+  `Limit[(1 + y^2)^(3/4) F[y], y -> +-Infinity] == 0` for its tails, so a
+  conditionally convergent `F` (`Sin[y]/y`) is declined;
+- `Integrate[F[y], {y, -Infinity, Infinity}]` closes to a definite value (no
+  `ConditionalExpression`, no unevaluated `Integrate`).
+
+Why these signs. Mittag-Leffler gives `Tan[t] = -Sum_k 1/(t - (k + 1/2) Pi)` and
+`Cot[t] = Sum_k 1/(t - k Pi)` with no entire part, so `x + Tan[x]` is
+`x - Sum_k 1/(x - (k + 1/2) Pi)`: Glasser's form with infinitely many poles, all
+of the right sign. With every residue opposite to `k`, `Im u(z)` has the sign of
+`k Im z` off the real axis, so for real `y` all roots of `u(z) = y` are real and
+simple, and the residue sum of `1/(u(z) - y)` over circles that avoid the poles
+(on which `u(z) = k z + O(1)`) is `Sum_i 1/u'(x_i) = 1/k`. That is the
+measure-preserving property behind the change of variables. With a residue of
+the other sign (`x - Tan[x]`, `x + Cot[x]`, `x + 1/x`) roots leave the real
+axis and the identity fails, so those are declined.
+
+| Input | Result |
+|---|---|
+| `Integrate[1/(1 + (x + Tan[x])^2), {x, -Infinity, Infinity}]` | `Pi` |
+| `Integrate[1/(1 + (x - Cot[x])^2), {x, -Infinity, Infinity}]` | `Pi` |
+| `Integrate[Exp[-(x + Tan[x])^2], {x, -Infinity, Infinity}]` | `Sqrt[Pi]` |
+| `Integrate[1/(1 + (x - 1/x)^2), {x, -Infinity, Infinity}]` | `Pi` |
+| `Integrate[Exp[-(x - 3 - 2/(x - 1))^2], {x, -Infinity, Infinity}]` | `Sqrt[Pi]` |
+| `Integrate[1/(1 + (x - 1/(x - 1) - 2/(x + 3))^2)^2, {x, -Infinity, Infinity}]` | `Pi/2` (was 2.6 s by residues, now 8 ms) |
+| `Integrate[1/(1 + (2 x + 1 - 1/x)^2), {x, -Infinity, Infinity}]` | `Pi/2` |
+| `Integrate[1/(1 + (x - a/x)^2), {x, -Infinity, Infinity}, Assumptions -> a > 0]` | `Pi` |
+| `Integrate[1/(1 + (x - Tan[x])^2), {x, -Infinity, Infinity}]` | unevaluated, no message |
+| `Integrate[Sin[x - 1/x]/(x - 1/x), {x, -Infinity, Infinity}]` | unevaluated (`F` only conditionally convergent) |
+
+Under Automatic the stage runs after Piecewise and before Residue (which grinds
+on the rational members) and Symmetry (whose half-line reduction of a `Tan`
+member cannot close). It is structurally gated: an integrand with no `Plus` or
+`Times` of `x` holding a pole term (`1/(x - b)`, `Tan`, `Cot`) is rejected
+before any algebra. Its probes (`Apart`, `Simplify`, `Limit`, the integral of
+`F`) run with messages suppressed and kept out of `Check[]`. Tests:
+`tests/test_integrate_glasser.c`, each value cross-checked numerically (the
+`Tan`/`Cot` members by a Richardson-extrapolated sum over periods).
 
 ### Complex line / contour integration
 

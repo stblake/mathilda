@@ -46,6 +46,7 @@
 #include "integrate_linarg.h"
 #include "integrate_newton_leibniz.h"
 #include "integrate_symmetry.h"
+#include "integrate_glasser.h"
 #include "integrate_piecewise.h"
 #include "integrate_beta.h"
 #include "integrate_line.h"
@@ -3343,6 +3344,7 @@ typedef enum {
     METHOD_PIECEWISE,        /* definite-only: Abs/Sign/Heaviside/UnitStep/Min/Max/Piecewise */
     METHOD_SERIES,           /* definite-only: series term-by-term on [0,1] (R(x) Log[x]^k) */
     METHOD_KING,             /* definite-only: general King reflection x -> a+b-x */
+    METHOD_GLASSER,          /* definite-only: Glasser's Master Theorem over the whole line */
     METHOD_FEYNMAN_PARAM,    /* definite-only: parameter/Frullani-log (Sum c x^e)/Log[x] on [0,1] */
     METHOD_INVALID
 } IntegrateMethod;
@@ -3393,6 +3395,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "SeriesExpansion") == 0 || strcmp(s, "SeriesTermByTerm") == 0)
         return METHOD_SERIES;
     if (strcmp(s, "King") == 0 || strcmp(s, "Reflection") == 0) return METHOD_KING;
+    if (strcmp(s, "Glasser") == 0 || strcmp(s, "GlasserMasterTheorem") == 0) return METHOD_GLASSER;
     if (strcmp(s, "FeynmanParameter") == 0) return METHOD_FEYNMAN_PARAM;
     return METHOD_INVALID;
 }
@@ -3514,7 +3517,7 @@ static bool definite_parse_method(Expr* opt, const char** name,
         m == METHOD_OSC_POWER || m == METHOD_RATIONAL_LOG ||
         m == METHOD_INTEGRAL_REP || m == METHOD_MEIJER_CONV ||
         m == METHOD_ROACH || m == METHOD_PIECEWISE ||
-        m == METHOD_GRTABLE) return true;
+        m == METHOD_GRTABLE || m == METHOD_GLASSER) return true;
     *name = rhs->data.string;   /* borrowed: valid while `res` is alive */
     return true;
 }
@@ -3967,6 +3970,18 @@ static Expr* integrate_definite(Expr* res) {
             bool has_undef = mech == METHOD_AUTOMATIC &&
                              integrate_has_undefined_function(cur, x);
             bool nl_idiv_held = false;   /* see integrate_idiv_defer_begin */
+            /* Glasser's Master Theorem: f(u) over the whole line with
+             * u = k x - a + (simple poles, Tan, Cot of x, every residue of the
+             * sign opposite to k) integrates as f over the line, divided by
+             * |k|.  Ahead of Residue and Symmetry: the residue method grinds on
+             * the rational members of the family (seconds for
+             * 1/(1 + (x - 1/(x - 1) - 2/(x + 3))^2)^2, where the substitution
+             * leaves 1/(1 + y^2)^2), and Symmetry's even half-line reduction of
+             * a Tan / Cot member (1/(1 + (x + Tan[x])^2)) cannot close.
+             * Structurally gated: free on any integrand without a pole term
+             * inside a Plus/Times of x. */
+            if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_GLASSER))
+                r = integrate_glasser_try(cur, x, a, b, assumptions);
             if (!r && !has_undef && (mech == METHOD_AUTOMATIC || mech == METHOD_RESIDUE))
                 r = integrate_residue_try(cur, x, a, b, assumptions, &diverges,
                                           principal_value);
@@ -4152,7 +4167,7 @@ static Expr* integrate_definite(Expr* res) {
                 mech != METHOD_MEIJER_CONV && mech != METHOD_ROACH &&
                 mech != METHOD_PIECEWISE && mech != METHOD_SERIES &&
                 mech != METHOD_KING && mech != METHOD_FEYNMAN_PARAM &&
-                mech != METHOD_GRTABLE) {
+                mech != METHOD_GRTABLE && mech != METHOD_GLASSER) {
                 /* Under PrincipalValue in the automatic cascade the Roach PV
                  * fallback below may still close what Newton-Leibniz reports
                  * divergent, so its idiv is held until that has run. */
@@ -4609,46 +4624,31 @@ static void intg_incomplete_message(const char* fs, const char* xs, const char* 
     intg_incomplete_message_kind(fs, xs, why, 0);
 }
 
-/* Nesting depth of the DEFINITE driver (integrate_definite_scoped).  A definite
- * integral first tries an indefinite antiderivative (Newton-Leibniz), and that
- * probe runs a complete top-level indefinite cascade (depth 0 -> 1 -> 0).  If
- * the probe proves the integrand non-elementary, the cascade's exit would flush
- * Integrate::nonelem -- even though a later DEFINITE stage (differentiation
- * under the integral sign, Mellin, contour residues, ...) may still answer, as
+/* Nesting depth of the DEFINITE driver (integrate_definite_scoped).
+ *
+ * Integrate::nonelem says that an ANTIDERIVATIVE is not elementary, so it is a
+ * statement about indefinite integrals only and a definite call never makes it.
+ * A definite integral first tries an indefinite antiderivative (Newton-Leibniz),
+ * and that probe runs a complete top-level indefinite cascade (depth 0 -> 1 -> 0)
+ * whose exit would flush a held Integrate::nonelem.  Whatever the probe proved,
+ * the definite call's answer does not depend on it: a later DEFINITE stage
+ * (differentiation under the integral sign, Mellin, contour residues, Glasser,
+ * ...) may still answer, as
  * Integrate[Log[1 + a^2 x^2]/(1 + x^2), {x, 0, Infinity}, Assumptions -> a > 0]
- * = Pi Log[1 + a] does.  That spurious message is not cosmetic: it marks the
- * evaluation as failed, so Check[] returns its failure branch for a call that
- * succeeded.  While this is > 0 the indefinite exit therefore HANDS its held
- * message up to the definite-level payload below instead of printing it; the
- * outermost definite frame prints it only if the whole definite call declined. */
+ * = Pi Log[1 + a] does, and when none does the definite integral is simply
+ * returned unevaluated -- a definite integral of an integrand with no elementary
+ * antiderivative is not thereby out of reach (Integrate[Exp[-x^2],
+ * {x, -Infinity, Infinity}] = Sqrt[Pi]).  The message is not cosmetic either: it
+ * marks the evaluation as failed, so Check[] would return its failure branch for
+ * a call that merely stayed unevaluated.  While this is > 0 every
+ * Integrate::nonelem the probes produce is therefore DROPPED (Integrate::incomplete
+ * likewise, see integrate_announce_kind and the cascade exit). */
 static int   g_integrate_definite_depth = 0;
-static char* g_integrate_definite_pending_f = NULL;
-static char* g_integrate_definite_pending_x = NULL;
-
-static void intg_definite_pending_clear(void) {
-    free(g_integrate_definite_pending_f); g_integrate_definite_pending_f = NULL;
-    free(g_integrate_definite_pending_x); g_integrate_definite_pending_x = NULL;
-}
-
-/* Adopt (fs, xs) as the definite-level held message, keeping the FIRST one a
- * definite call produced (the same once-per-call contract as the cascade's
- * de-dup flag).  Takes ownership of both strings. */
-static void intg_definite_pending_adopt(char* fs, char* xs) {
-    if (g_integrate_definite_pending_f || !fs || !xs) { free(fs); free(xs); return; }
-    g_integrate_definite_pending_f = fs;
-    g_integrate_definite_pending_x = xs;
-}
 
 static void intg_nonelem_pending_flush(void) {
-    if (g_integrate_definite_depth > 0) {
-        /* Inside a definite integral: defer to its outermost frame. */
-        intg_definite_pending_adopt(g_integrate_nonelem_pending_f,
-                                    g_integrate_nonelem_pending_x);
-        g_integrate_nonelem_pending_f = NULL;
-        g_integrate_nonelem_pending_x = NULL;
-        return;
-    }
-    if (g_integrate_nonelem_pending_f && g_integrate_nonelem_pending_x)
+    /* Inside a definite integral: never said (see g_integrate_definite_depth). */
+    if (g_integrate_definite_depth == 0
+        && g_integrate_nonelem_pending_f && g_integrate_nonelem_pending_x)
         mth_message("Integrate", "nonelem",
                     "The integrand %s has no antiderivative elementary in %s.",
                     g_integrate_nonelem_pending_f, g_integrate_nonelem_pending_x);
@@ -4901,12 +4901,9 @@ static int integrate_definite_method_pinned(const Expr* res) {
     return 0;
 }
 
-/* integrate_definite, bracketed by the definite-level nonelem deferral (see
- * g_integrate_definite_depth).  Only the outermost definite frame decides: a
- * nested definite sub-integral's decline is not the user's answer. */
+/* integrate_definite, bracketed by the definite depth that silences
+ * Integrate::nonelem (see g_integrate_definite_depth). */
 static Expr* integrate_definite_scoped(Expr* res) {
-    if (g_integrate_definite_depth == 0)
-        intg_definite_pending_clear();   /* drop anything a longjmp stranded */
     g_integrate_definite_depth++;
     int pin_saved = integrate_pin_set(integrate_definite_method_pinned(res));
     Expr* r = integrate_definite(res);
@@ -4947,15 +4944,6 @@ static Expr* integrate_definite_scoped(Expr* res) {
     if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
         r = integrate_symbolic_bounds_conditional(res);
     g_integrate_definite_depth--;
-    if (g_integrate_definite_depth == 0) {
-        char* fs = g_integrate_definite_pending_f;
-        char* xs = g_integrate_definite_pending_x;
-        if (!r && fs && xs)
-            mth_message("Integrate", "nonelem",
-                        "The integrand %s has no antiderivative elementary in %s.",
-                        fs, xs);
-        intg_definite_pending_clear();
-    }
     return r;
 }
 
@@ -4971,8 +4959,8 @@ static Expr* integrate_definite_scoped(Expr* res) {
  * recursion (depth > 1, where naming a gensym variable would be meaningless),
  * silent under speculative integration (g_integrate_quiet, e.g. the Kovacic
  * solver / DSolve), and at most once per top-level cascade (depth == 1).  Inside
- * a definite integral the decision is deferred to its outermost frame (see
- * g_integrate_definite_depth).  Routed through the mth_message funnel, so Quiet[]
+ * a definite integral it is never said (see g_integrate_definite_depth): the
+ * message is about antiderivatives.  Routed through the mth_message funnel, so Quiet[]
  * silences it and Check[] catches it. */
 void integrate_announce_nonelementary(Expr* f, Expr* x) {
     if (g_integrate_depth > 1) return;    /* internal recursion: stay silent   */
@@ -5005,8 +4993,8 @@ void integrate_announce_nonelementary(Expr* f, Expr* x) {
     }
     /* depth 0 -- the direct qualified-symbol surface, one method, no cascade to
      * change its mind: say it now -- unless a definite integral is probing it,
-     * in which case its outermost frame decides (see g_integrate_definite_depth). */
-    if (g_integrate_definite_depth > 0) { intg_definite_pending_adopt(fs, xs); return; }
+     * which never says it (see g_integrate_definite_depth). */
+    if (g_integrate_definite_depth > 0) { free(fs); free(xs); return; }
     mth_message("Integrate", "nonelem", "The integrand %s has no antiderivative elementary in %s.", fs ? fs : "?", xs ? xs : "?");
     free(fs); free(xs);
 }
@@ -5180,25 +5168,43 @@ static void intg_scope_incomplete(Expr* f, Expr* x) {
 #define INTG_FAIL_SLOTS 32
 static uint64_t intg_fail_epoch = 0;   /* eval_toplevel_id the table belongs to */
 static int      intg_fail_count = 0;   /* live entries in intg_fail_tab          */
-static struct { uint64_t hf, hx; int method; } intg_fail_tab[INTG_FAIL_SLOTS];
+/* `silent`: recorded inside a definite integral, whose probes never say
+ * Integrate::nonelem (see g_integrate_definite_depth) -- so a later INDEFINITE
+ * call on the same integrand in the same command, which owes the user that
+ * message, must not be short-circuited by it (it re-runs, and its own failure
+ * then clears the flag). */
+static struct { uint64_t hf, hx; int method; bool silent; } intg_fail_tab[INTG_FAIL_SLOTS];
 
 /* Drop the table if we have crossed into a new top-level evaluation. */
 static void intg_fail_sync_epoch(uint64_t tid) {
     if (tid != intg_fail_epoch) { intg_fail_epoch = tid; intg_fail_count = 0; }
 }
-static bool intg_fail_seen(uint64_t hf, uint64_t hx, int method) {
+static int intg_fail_find(uint64_t hf, uint64_t hx, int method) {
     for (int i = 0; i < intg_fail_count; i++)
         if (intg_fail_tab[i].hf == hf && intg_fail_tab[i].hx == hx
             && intg_fail_tab[i].method == method)
-            return true;
-    return false;
+            return i;
+    return -1;
+}
+/* A recorded failure that may short-circuit this call: any, inside a definite
+ * integral; outside one, only a failure whose diagnostics were not withheld. */
+static bool intg_fail_seen(uint64_t hf, uint64_t hx, int method) {
+    int i = intg_fail_find(hf, hx, method);
+    if (i < 0) return false;
+    return !intg_fail_tab[i].silent || g_integrate_definite_depth > 0;
 }
 static void intg_fail_record(uint64_t hf, uint64_t hx, int method) {
-    if (intg_fail_seen(hf, hx, method)) return;      /* already noted */
+    bool silent = g_integrate_definite_depth > 0;
+    int i = intg_fail_find(hf, hx, method);
+    if (i >= 0) {                                    /* already noted */
+        if (!silent) intg_fail_tab[i].silent = false;
+        return;
+    }
     if (intg_fail_count >= INTG_FAIL_SLOTS) return;  /* full: degrade gracefully */
     intg_fail_tab[intg_fail_count].hf = hf;
     intg_fail_tab[intg_fail_count].hx = hx;
     intg_fail_tab[intg_fail_count].method = method;
+    intg_fail_tab[intg_fail_count].silent = silent;
     intg_fail_count++;
 }
 
@@ -6045,6 +6051,7 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_PIECEWISE:
         case METHOD_SERIES:
         case METHOD_KING:
+        case METHOD_GLASSER:
         case METHOD_FEYNMAN_PARAM:
             /* Definite-only mechanisms: each evaluates an integral over an
              * interval and has no antiderivative to offer, so the indefinite
@@ -6500,6 +6507,9 @@ void integrate_init(void) {
     /* Origin-symmetry reduction: Integrate`Symmetry (odd -> 0, even -> 2 half).
      * Tried first in the definite dispatch. */
     integrate_symmetry_init();
+
+    /* Glasser's Master Theorem over the whole line: Integrate`Glasser. */
+    integrate_glasser_init();
 
     /* Piecewise integrands: Integrate`Piecewise (Abs/Sign/HeavisideTheta/
      * UnitStep/Min/Max/Piecewise); split at interior breakpoints. */

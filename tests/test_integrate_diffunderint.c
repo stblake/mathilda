@@ -50,10 +50,15 @@ static void test_no_spurious_nonelem(void) {
     assert_eval_hard(
         "Check[Integrate[x^3/(E^x - 1), {x, 0, Infinity}], failed] === Pi^4/15",
         "True");
-    /* A definite integral that genuinely declines still reports nonelem
-     * (Check catches it), and Quiet still silences the print. */
-    assert_eval_hard("Check[Integrate[x^x, {x, 1, 2}], failed]", "failed");
-    assert_eval_hard("Quiet[Check[Integrate[x^x, {x, 1, 2}], failed]]", "failed");
+    /* Integrate::nonelem is about ANTIDERIVATIVES, so a definite integral never
+     * emits it (unreleased: definite nonelem message and Glasser): one that
+     * declines stays unevaluated silently and does not trip Check[] -- its
+     * Newton-Leibniz probe's proof that x^x has no elementary antiderivative
+     * says nothing about the definite value. */
+    assert_eval_hard("Check[Integrate[x^x, {x, 1, 2}], failed] === Integrate[x^x, {x, 1, 2}]",
+                     "True");
+    assert_eval_hard("Quiet[Check[Integrate[x^x, {x, 1, 2}], failed]] === "
+                     "Integrate[x^x, {x, 1, 2}]", "True");
     /* The indefinite surface is unchanged: a proved decline still speaks. */
     assert_eval_hard("Check[Integrate[Exp[x^2] Sin[x], x], failed]", "failed");
 }

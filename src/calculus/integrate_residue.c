@@ -456,7 +456,9 @@ static bool is_full_period(Expr* a, Expr* b) {
 
 /* Degree of polynomial p in x via Length[CoefficientList[p, x]] - 1, or -1 if p
  * is not a polynomial in x. */
+static bool res_polyq(Expr* p, Expr* x);
 static int res_degree(Expr* p, Expr* x) {
+    if (!res_polyq(p, x)) return -1;   /* no CoefficientList::poly leak */
     Expr* cl = eval_take(mk_fn2("CoefficientList", expr_copy(p), expr_copy(x)));
     if (!cl) return -1;
     int deg = -1;
@@ -749,7 +751,11 @@ static bool match_kernel(Expr* e, Expr* x, KernelKind* kind, double* a) {
     bool is_exp = head_name_is(e, "Exp") || head_name_is(e, "Power");
     if (!contains_symbol(u, x)) return false;
 
-    /* u must be linear in x with zero constant term. */
+    /* u must be linear in x with zero constant term.  PolynomialQ first:
+     * CoefficientList of a non-polynomial (Sin[x - 1/x]) emits
+     * CoefficientList::poly, which leaked out of a declining definite
+     * integral and made Check[] fail it. */
+    if (!res_polyq(u, x)) return false;
     Expr* cl = eval_take(mk_fn2("CoefficientList", expr_copy(u), expr_copy(x)));
     if (!cl || !head_name_is(cl, "List") || cl->data.function.arg_count != 2) {
         if (cl) { expr_free(cl); } return false;
