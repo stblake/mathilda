@@ -50,9 +50,8 @@ static void test_witnesses(void) {
     /* formerly Trager:algebraic-constant (Validate.m): an x-free factor comes
      * out (tragerConstantFactor) */
     TR_TRUE("Trager`TragerIntegrate[Sqrt[Pi]/Sqrt[x^3 + 1], x][[1]] === \"not elementary\"");
-    /* Trager:algebraic-constant (Constants.m): no primitive element */
-    TR_TRUE("Trager`TragerIntegrate[1/((x - Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]) Sqrt[x^3 + 1]), x][[1]]"
-            " === \"implementation incomplete\"");
+    /* formerly Trager:algebraic-constant (Constants.m), no primitive element
+     * from ToNumberField: now "not elementary" (test_trager_primitive_element) */
     /* the same constants as a factor come out (tragerConstantFactor) */
     TR_TRUE("Trager`TragerIntegrate[Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]/Sqrt[x^3 + 1], x][[1]]"
             " === \"not elementary\"");

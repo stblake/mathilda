@@ -7122,6 +7122,13 @@ add_executable(trager_high_genus_tests test_trager_high_genus.c $<TARGET_OBJECTS
 target_include_directories(trager_high_genus_tests PRIVATE ../src)
 add_test(NAME trager_high_genus_tests COMMAND trager_high_genus_tests)
 
+# Root constants without a ToNumberField primitive element (Trager
+# completeness item 3): the coefficient field, Trager's primitive element, the
+# orbit-field Q-basis construction for residues +-gamma.
+add_executable(trager_primitive_element_tests test_trager_primitive_element.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_primitive_element_tests PRIVATE ../src)
+add_test(NAME trager_primitive_element_tests COMMAND trager_primitive_element_tests)
+
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).
 add_executable(trager_lazy_context_tests test_trager_lazy_context.c $<TARGET_OBJECTS:mathilda_common>)

@@ -105,6 +105,16 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   If[Max[degs] > 1,
     attempt = tragerOrbitLogPart[ctx, r, Y];
     If[attempt =!= $Failed, Return[attempt]]];
+  (* residues +-gamma over a general constant field (one even quadratic
+     factor q of R over K0): the field of all residues IS the orbit field
+     K0(gamma) the orbit attempt has just built (kauersFieldOfRoot, memoised),
+     and the residues span Q gamma.  The Q-basis construction runs over it
+     directly, instead of rebuilding the splitting field by the K0 tower
+     (residueFieldTowerK0), which did not finish in 240 s on a degree-35 K0
+     (1/((x - c) Sqrt[x^3 + 1]), c = Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1]).
+     tragerOption["QuadraticOrbitBasis"] -> False restores the former route *)
+  If[TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["QuadraticOrbitBasis"]] && tragerParams === {},
+    With[{qb = quadraticOrbitBasisLogPart[ctx, r, Y]}, If[qb =!= None, Return[qb]]]];
   (* the Q-basis construction is complete: what stops it is a stop of its
      own (an Unimplemented or Incomplete site, passed on with its own id, or
      the general-engine fallback, above) -- formerly every such stop was
@@ -122,6 +132,22 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   If[tragerParams =!= {} && Max[degs] > 1 && crude > 24,
     throwUnimplemented["Trager:logpart", "logarithmic part over Q(parameters): an orbit divisor not shown torsion, and no Q-basis construction over the splitting field"]];
   tragerBasisLogPart[ctx, r, Y]];
+
+quadraticOrbitBasisLogPart::usage = "quadraticOrbitBasisLogPart[ctx, r, Y] is the Q-basis construction (tragerBasisLogPart) for a residue polynomial R with ONE irreducible factor q over the constant field, of degree 2 and even (q(-Z) = q(Z) up to the leading coefficient): the residues are +-gamma, their Q-span is Q gamma (basis {gamma}, coordinates {1, -1}), and the field of all residues is the orbit field K0(gamma) of kauersFieldOfRoot. The log part is verified exactly as there (logSumResidual); a nonzero holomorphic difference proves non-elementarity. None when R has another shape.";
+quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
+  {Z = ctx["Z"], B = ctx["B"], facs, q, fr, F, g, full, logs},
+  facs = First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
+  If[Length[facs] =!= 1, Return[None, Module]];
+  q = tragerMonic[First[facs], Z];
+  If[Exponent[q, Z] =!= 2 || tragerTogether[Coefficient[q, Z, 1]] =!= 0, Return[None, Module]];
+  fr = kauersFieldOfRoot[q, Z];
+  F = fr["F"]; g = fr["gamma"];
+  If[kc[F, (q /. Z -> g)] =!= 0 || kc[F, (q /. Z -> -g)] =!= 0, throwInternal["QuadraticOrbitRoots", <|"q" -> q|>]];
+  full = Join[ctx, <|"F" -> F, "residues" -> {g, kc[F, -g]}, "basis" -> {g}, "coeffs" -> {{1}, {-1}}|>];
+  logs = tragerLogTerms[full];
+  If[!afZeroQ[F, logSumResidual[F, B, r, logs]],
+    throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
+  tragerLogExpressions[F, B, logs, Y]];
 
 traceCertificate::usage = "traceCertificate[ctx] looks for a proof of non-elementarity that needs only the field Q(gamma) of ONE residue gamma, not the field of all of them. If the integral is elementary, r = Sum c_j du_j/u_j, and for every Q-linear lambda on the span of the residues Sum_i lambda(alpha_i) Delta(alpha_i) = Sum_j lambda(c_j) div(u_j) is a torsion divisor. lambda_gamma(alpha) = Tr(alpha gamma) is Q-linear and constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) is defined over Q(gamma), of degree deg q instead of that of the splitting field. A residue gamma is taken from each irreducible factor q of R in turn; when its divisor is shown of infinite order (orders modulo two primes disagree, or the only possible order N fails torsionScreen) a NonElementary certificate is thrown. Otherwise (all lambda_gamma torsion, or zero) it returns Null without a verdict and the full construction follows.";
 traceCertificate[ctx_Association] := Module[{Z = ctx["Z"], qs},
@@ -595,7 +621,11 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   If[tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants],
     pc = catchTrager[prepareConstantField[f, x]];
     If[tragerFailQ[pc], Return[failToList[pc], Module]];
-    If[AssociationQ[pc], f = pc["f"]]];
+    If[AssociationQ[pc], f = pc["f"]];
+    (* the atoms written in Trager's primitive element (constPrimitiveElement):
+       integrate f over Q(theta), then theta back in the atoms *)
+    If[AssociationQ[pc] && KeyExistsQ[pc, "back"],
+      Return[With[{r1 = TragerIntegrate[pc["f"], x, method]}, If[ListQ[r1], r1, r1 /. pc["back"]]], Module]]];
   (* constant field Q(i) for Gaussian-rational constants (keeps an outer
      setting: Bronstein calls in with the flag already on) *)
   r = Block[{tragerConstantI = TrueQ[tragerConstantI] || !FreeQ[f, _Complex],

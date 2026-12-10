@@ -43,13 +43,64 @@ constRawAtoms[f_, x_Symbol] := SortBy[DeleteDuplicates[Join[
     Cases[{f}, r_Root /; FreeQ[r, x] && NumericQ[r] && algebraicNumberQ[r], Infinity]]],
   {LeafCount, Identity}];
 
-constFieldDegree::usage = "constFieldDegree[gens] is [Q(gens) : Q], read off the primitive element ToNumberField builds for gens. An Unimplemented stop when ToNumberField gives none.";
+constFieldDegree::usage = "constFieldDegree[gens] is [Q(gens) : Q], read off the primitive element ToNumberField builds for gens, or, when ToNumberField gives none (a compositum it gives up on: a quintic and a septic Root object), off Trager's primitive element (constPrimitiveElement).";
 constFieldDegree[{}] := 1;
-constFieldDegree[gens_List] := constFieldDegree[gens] = Module[{nf = Quiet[ToNumberField[gens]], an},
+constFieldDegree[gens_List] := constFieldDegree[gens] = Module[{nf = Quiet[ToNumberField[gens]], an, pe},
   If[!ListQ[nf] || Length[nf] =!= Length[gens],
-    throwUnimplemented["Trager:algebraic-constant", "algebraic constant in the integrand (the number field of the constants: no primitive element from ToNumberField)"]];
+    If[!TrueQ[tragerOption["ConstantPrimitiveElement"]],
+      throwUnimplemented["Trager:algebraic-constant", "algebraic constant in the integrand (the number field of the constants: no primitive element from ToNumberField)"]];
+    pe = constPrimitiveElement[gens];
+    Return[Exponent[pe["mu"], pe["t"]], Module]];
   an = SelectFirst[nf, Head[#] === AlgebraicNumber &, None];
   If[an === None, 1, Length[an[[2]]]]];
+
+constPrimitiveElement::usage = "constPrimitiveElement[gens] is Trager's primitive element of K = Q(gens), gens exact algebraic numbers, built one generator at a time without ToNumberField: <|\"t\" -> t, \"mu\" -> mu(t), \"theta\" -> theta (a Root object), \"reps\" -> {g -> P_g(t), ...}|> with theta a root of the irreducible mu and every g = P_g(theta). Step: K = Q(theta) and the next generator a with minimal polynomial mu_a; if mu_a has a linear factor over K vanishing at a, a is in K already; otherwise theta' = theta + k a for the least k = 1, -1, 2, ... whose norm N(T) = Res_Y(mu_a(Y), mu(T - k Y)) is squarefree, mu' the irreducible factor of N vanishing at theta' (all of N when mu_a stays irreducible over K), and a = the root of gcd(mu_a(Y), mu(theta' - k Y)) over Q(theta'), which is linear since N is squarefree (an exact gcd over the number field, FLINT kernels). theta is the Root object of mu' at the numerical value of theta + k a. Each representation is checked numerically at 60 digits (an invariant: the algebra is exact). Memoised on gens.";
+constPrimitiveElement[gens_List] := constPrimitiveElement[gens] = Module[
+  {t = Unique["Trager`Private`cpt"], Y = Unique["Trager`Private`cpY"], T = Unique["Trager`Private`cpT"],
+   theta, mu, reps = {}, K, mua, lin, k, Nk, sub, g, rep, thetaNum, cand, newMu, newTheta, kk, back},
+  theta = First[gens];
+  mu = minimalPolynomialIn[theta, t];
+  reps = {theta -> t};
+  Do[
+    mua = minimalPolynomialIn[a, Y];
+    K = fieldNF[t, mu, theta];
+    (* a in K already: a linear factor of mu_a over K vanishing at a *)
+    lin = Select[factorOverField[K, mua, Y], Exponent[#, Y] === 1 &];
+    lin = SelectFirst[lin, cpNumZeroQ[(-Coefficient[#, Y, 0]/Coefficient[#, Y, 1]), t, theta, a] &, None];
+    If[lin =!= None,
+      AppendTo[reps, a -> kc[K, -Coefficient[lin, Y, 0]/Coefficient[lin, Y, 1]]];
+      Continue[]];
+    (* theta' = theta + k a with a squarefree norm *)
+    (* (no local function with DownValues here: it would be left behind in
+       the package context, outside the public library) *)
+    {k, Nk} = Catch[
+      Do[With[{nk = Expand[Resultant[mua, Expand[mu /. t -> (T - kk Y)], Y]]},
+          If[Exponent[PolynomialGCD[nk, D[nk, T]], T] === 0, Throw[{kk, nk}, "cpShift"]]],
+        {kk, {1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7}}];
+      {None, None}, "cpShift"];
+    If[k === None, throwInternal["ConstPrimitiveElementNoShift", <|"gens" -> gens|>]];
+    thetaNum = N[theta + k a, 80];
+    newMu = SelectFirst[First /@ FactorList[Nk], !FreeQ[#, T] && Abs[N[# /. T -> thetaNum, 60]] < 10^-30 &, None];
+    If[newMu === None, throwInternal["ConstPrimitiveElementFactor", <|"gens" -> gens|>]];
+    newMu = Expand[newMu/Coefficient[newMu, T, Exponent[newMu, T]]] /. T -> t;
+    cand = Select[rootObjects[newMu, t], Abs[N[#, 60] - thetaNum] < 10^-40 &];
+    If[Length[cand] =!= 1, throwInternal["ConstPrimitiveElementRoot", <|"gens" -> gens|>]];
+    newTheta = First[cand];
+    (* a in Q(theta'): the linear gcd of mu_a(Y) and mu(theta' - k Y) *)
+    With[{K2 = fieldNF[t, newMu, newTheta]},
+      g = kGCD[K2, kc[K2, mua], kc[K2, Expand[mu /. t -> (t - k Y)]], Y];
+      If[Exponent[g, Y] =!= 1, throwInternal["ConstPrimitiveElementGCD", <|"gens" -> gens|>]];
+      rep = kc[K2, -Coefficient[g, Y, 0]/Coefficient[g, Y, 1]];
+      (* the old theta = theta' - k a; every former representation moves along *)
+      back = kc[K2, t - k rep];
+      reps = Map[#[[1]] -> kc[K2, #[[2]] /. t -> back] &, reps];
+      AppendTo[reps, a -> rep]];
+    theta = newTheta; mu = newMu,
+    {a, Rest[gens]}];
+  (* the representations, checked at 60 digits *)
+  Scan[If[!cpNumZeroQ[#[[2]], t, theta, #[[1]]],
+      throwInternal["ConstPrimitiveElementCheck", <|"g" -> #[[1]]|>]] &, reps];
+  <|"t" -> t, "mu" -> mu, "theta" -> theta, "reps" -> reps|>];
 
 constTowerMonomials::usage = "constTowerMonomials[gens] is the tower basis of K = Q(gens) over Q: the products g_1^e_1 ... g_k^e_k with 0 <= e_i < [Q(g_1..g_i) : Q(g_1..g_(i-1))]. It has [K : Q] elements and spans K (a tower of simple extensions).";
 constTowerMonomials[gens_List] := Module[{degs, rel},
@@ -108,6 +159,22 @@ prepareConstantField[f0_, x_Symbol] := Module[
     If[nd > deg, chosen = Append[chosen, a]; deg = nd],
     {a, cands}];
   gens = DeleteCases[chosen, I];
+  (* a compositum ToNumberField gives up on: every atom written in Trager's
+     primitive element theta, a single Root object, which is then the one
+     generator of K (its ToNumberField is trivial); the answer maps theta back
+     to its expression in the atoms (TragerIntegrate) *)
+  If[!cI && Length[gens] >= 2 && TrueQ[tragerOption["ConstantPrimitiveElement"]] &&
+     (With[{nf = Quiet[ToNumberField[gens]]}, !ListQ[nf] || Length[nf] =!= Length[gens]]),
+    (* first the field of the integrand's COEFFICIENTS (as a rational function
+       of x and its radicals): often a single number whose minimal polynomial
+       is small (c = r1 r2 in 1/((x - r1 r2) Sqrt[x^3 + 1]): degree 35, 3-digit
+       coefficients), where Trager's primitive element of the atoms has a heavy
+       one and the engine over it stalled *)
+    With[{cf = constCoefficientField[f, x]}, If[AssociationQ[cf], Return[cf, Module]]];
+    With[{pe = constPrimitiveElement[gens]},
+      With[{f1 = f /. ((#[[1]] -> (#[[2]] /. pe["t"] -> pe["theta"])) & /@ pe["reps"])},
+        Return[<|"f" -> f1, "gens" -> {pe["theta"]},
+          "back" -> {pe["theta"] -> constPrimitiveBack[pe, gens]}|>, Module]]]];
   (* K in the field layer's own presentation (the list constNF[] will use) *)
   cf = gfConstField[Join[If[cI, {I}, {}], gens]];
   dep = Complement[atoms, gens];
@@ -128,6 +195,50 @@ complexRadicalRoots[f_, x_Symbol] := Module[{atoms, rules},
   {f /. Power[b_, r_Rational] /; MemberQ[First /@ rules, {b, Denominator[r]}] :>
       (({b, Denominator[r]} /. rules)^Numerator[r]),
    DeleteDuplicates[Select[(Last[#] -> First[#][[1]]^(1/First[#][[2]])) & /@ rules, Head[First[#]] === Root &]]}];
+
+constCoefficientField::usage = "constCoefficientField[f, x] presents f over the field of its coefficients: f written as a rational function of x and its x-radicals (fresh symbols), the distinct irrational numeric coefficients of numerator and denominator, and their number field -- by ToNumberField when it gives a primitive element, otherwise by Trager's (constPrimitiveElement) -- with each coefficient a polynomial in ONE Root object theta. Returns <|\"f\" -> f', \"gens\" -> {theta}, \"back\" -> {theta -> c}|> (c the coefficient theta is, when it is one; theta is an explicit number either way), or None when f has no such presentation (a coefficient that is no explicit algebraic number).";
+constCoefficientField[f_, x_Symbol] := Module[
+  {pows, syms, g, num, den, vars, coeffs, nf, gen, theta, t = Unique["Trager`Private`ccf"], reps, f1, pe},
+  pows = DeleteDuplicates[Cases[{f}, Power[b_, _Rational] /; !FreeQ[b, x], Infinity]];
+  syms = Table[Unique["Trager`Private`ccy"], {Length[pows]}];
+  g = Together[f /. Thread[pows -> syms]];
+  If[!FreeQ[g, Power[_, _Rational]?(!FreeQ[#, x] &)], Return[None, Module]];
+  num = Expand[Numerator[g]]; den = Expand[Denominator[g]]; vars = Join[{x}, syms];
+  If[!PolynomialQ[num, vars] || !PolynomialQ[den, vars], Return[None, Module]];
+  coeffs = DeleteDuplicates[Select[Flatten[{CoefficientList[num, vars], CoefficientList[den, vars]}],
+    NumericQ[#] && !rationalNumberQ[#] &]];
+  If[coeffs === {} || !AllTrue[coeffs, algebraicNumberQ], Return[None, Module]];
+  nf = Quiet[ToNumberField[coeffs]];
+  If[ListQ[nf] && Length[nf] === Length[coeffs] && AllTrue[nf, Head[#] === AlgebraicNumber &],
+    theta = nf[[1, 1]];
+    reps = MapThread[#1 -> algebraicToPoly[#2, theta, t] &, {coeffs, nf}],
+    pe = constPrimitiveElement[coeffs]; theta = pe["theta"]; t = pe["t"]; reps = pe["reps"]];
+  If[Head[theta] =!= Root, Return[None, Module]];
+  (* the coefficients replaced in the polynomials themselves (a rule on the
+     expression could also hit a rational multiple of one) *)
+  f1 = With[{cl = Function[pp, Expand[Sum[With[{m = Times @@ (vars^e[[1]])}, (e[[2]] /. reps /. t -> theta) m],
+      {e, CoefficientRules[pp, vars]}]]]},
+    cl[num]/cl[den] /. Thread[syms -> pows]];
+  (* theta back as the coefficient it is, when it is one (c itself) *)
+  <|"f" -> f1, "gens" -> {theta},
+    "back" -> With[{hit = SelectFirst[reps, #[[2]] === t &, None]}, If[hit === None, {}, {theta -> hit[[1]]}]]|>];
+
+cpNumZeroQ::usage = "cpNumZeroQ[p, t, theta, a] is True when the polynomial p(t) at the algebraic number theta equals a to 40 digits: p evaluated at a 300-digit value of theta (its coefficients can be large), never the exact difference (N of an exact zero warns).";
+cpNumZeroQ[p_, t_Symbol, theta_, a_] := Quiet[Module[{th = N[theta, 300], v},
+  v = (p /. t -> th) - N[a, 300];
+  NumericQ[v] && Abs[v] < 10^-40]];
+
+constPrimitiveBack::usage = "constPrimitiveBack[pe, gens] is the primitive element pe[\"theta\"] of constPrimitiveElement written in the generators gens: theta = Sum k_i g_i, the shifts of its construction, read off by solving theta = c . gens with the representations (an exact linear identity, checked at 60 digits).";
+constPrimitiveBack[pe_Association, gens_List] := Module[{t = pe["t"], mu = pe["mu"], d, M, rhs, c},
+  d = Exponent[mu, t];
+  (* the coordinates of each g_i in the power basis of theta, and of theta itself *)
+  M = Table[PadRight[CoefficientList[Expand[PolynomialRemainder[g /. pe["reps"], mu, t]], t], d], {g, gens}];
+  rhs = PadRight[{0, 1}, d];
+  c = Quiet[LinearSolve[Transpose[M], rhs]];
+  If[!VectorQ[c, rationalNumberQ] || !cpNumZeroQ[c . gens, Unique["cpz"], pe["theta"], pe["theta"]] ||
+     Quiet[Abs[N[c . gens, 60] - N[pe["theta"], 60]]] > 10^-40,
+    throwInternal["ConstPrimitiveBack", <|"gens" -> gens|>]];
+  c . gens];
 
 constRadicalTidy::usage = "constRadicalTidy[e, x] rewrites every radical c^r of e (r a non-integer rational, c a non-rational algebraic constant free of x, written in the tower basis) as (s^n c)^r / s^(n r), n = Denominator[r] and s > 0 the least integer making s^n times the rational coefficients of c integral: an identity for the principal branch, since s^n > 0 leaves the argument of c unchanged. A RootSum (a held body) is left as it is. Presentation only (Sqrt[-5/108 - 1/(108 Sqrt[2]) + ...] becomes Sqrt[-60 - 6 Sqrt[2] + ...]/36).";
 constRadicalTidy[e_, x_Symbol] := e /. {

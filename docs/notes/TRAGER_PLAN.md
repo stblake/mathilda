@@ -541,7 +541,7 @@ outside it (symbolic parameters, transcendental constants, non-algebraic data).
 
 | site | where | class | witness | claim |
 |---|---|---|---|---|
-| Trager:algebraic-constant | Constants.m | user | `1/((x - r1 r2 r3) Sqrt[x^3 + 1])`, r_i Root objects of degrees 5, 7, 5 (no primitive element) | IN: item 3 of this campaign |
+| Trager:algebraic-constant | Constants.m | **fixed** (item 3); not reached, kept behind `"ConstantPrimitiveElement" -> False` | `1/((x - r1 r2 r3) Sqrt[x^3 + 1])`, r_i Root objects of degrees 5, 7, 5 (no ToNumberField primitive element): not elementary in 30 s | IN |
 | Trager:algebraic-constant | Validate.m | user | `1/Sqrt[x^3 + Sqrt[a]]`, `1/((x - Sqrt[a]) Sqrt[x^3 + 1])`, `1/((x - Sqrt[Pi]) Sqrt[x^3 + 1])` | OUT: a radical of a parameter or of a transcendental constant |
 | Trager:constants | Validate.m | not reached from the Trager entries; internal for Bertrand and Bronstein | TragerIntegrate sets tragerConstantI whenever the data hold I; TragerIntegrateCurve splits I off or declares it | OUT: those callers declare their own constant field |
 | Trager:logpart | Pipeline.m (Q(parameters)) | not reached | the former witness `1/((1 + a + x^2) (1 + x^3)^(1/4))` is now certified not elementary; the site remains for the elementary half over a large splitting field over Q(a) | OUT: parameters |
@@ -556,8 +556,8 @@ outside it (symbolic parameters, transcendental constants, non-algebraic data).
 | TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | not reached | reachable only if curveZeroQ does not prove the conjugate-component answer, or a rational integral over Q(c) is not returned | IN: kept, no witness |
 | TorsionModP:algebraic-constant | Field.m (2 sites) | **dead -> internal** | every caller takes p only with a degree-1 prime of the constant field; every entry declares its radical constants | IN |
 | TorsionModP:complex | Field.m | **dead -> internal** | the callers skip p != 1 mod 4 under Q(i) | IN |
-| TorsionGeneral:no-good-primes | TorsionGeneral.m | user; internal on the K0 route when another prime pair decides | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x]`, `1/(x (x^15 + x + 1)^(1/3))` | IN: item 2 |
-| TorsionGeneral:class-number | TorsionGeneral.m | not reached | -- | IN: item 2 |
+| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed for curves of degree 2 in y and binomials in y** (item 2: p-adic L-polynomials); user otherwise | the three witnesses `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))` are decided; still reached by a general plane curve or a mixed-multiplicity radical above the place-count range | IN: open (Tuitman) |
+| TorsionGeneral:class-number | TorsionGeneral.m | not reached | a first prime above the range is admitted only with its class number in hand (generalGoodPrimesScan) | IN |
 
 **In-scope failures that were not sites** (each was "failed" or a false verdict,
 each fixed and asserted):
@@ -1127,3 +1127,80 @@ had one.
   fields can make it large (59 for the genus-14 witness, which is 100 s of its 122 s).
   The F-adic expansion is done once per basis form. Sharing it across the forms (one
   expansion of H_j, shifted by carries) would cut that by about the genus.
+
+### Root constants without a primitive element (unreleased: Trager primitive element)
+
+**The site.** `Trager:algebraic-constant` in Constants.m. When `ToNumberField` gave up on
+the compositum of the integrand's Root objects, the integrand was reported incomplete.
+The witness is `1/((x - r1 r2 r3) Sqrt[x^3 + 1])`, with r1, r2, r3 Root objects of
+`#^5 - # - 1`, `#^7 - # - 3` and `#^5 - 2 # - 1`. Two corrections to the earlier note:
+- r3 = -1, since that quintic has the factor x + 1. So the constant is -r1 r2, of
+  degree 35, not 175.
+- `ToNumberField[{r1, r2}]` declines; `ToNumberField[{r1 r2}]`, one number of degree 35,
+  does not.
+
+**Trager's primitive element** (`constPrimitiveElement`,
+`tragerOption["ConstantPrimitiveElement"]`). The field Q(gens) is built one generator
+at a time, without ToNumberField.
+- Let K = Q(theta) and let a be the next generator, with minimal polynomial mu_a.
+- If mu_a has a linear factor over K that vanishes at a, then a is already in K.
+- Otherwise take theta' = theta + k a, for the least k in 1, -1, 2, ... whose norm
+  N(T) = Res_Y(mu_a(Y), mu(T - k Y)) is squarefree. mu' is the factor of N that
+  vanishes at theta'.
+- Then a is the root of gcd(mu_a(Y), mu(theta' - k Y)) over Q(theta'). The gcd is
+  linear because N is squarefree; it is exact, computed by the FLINT kernels.
+- The earlier representations move along through theta = theta' - k a.
+- Each representation is checked at 60 digits, as an invariant.
+
+**The field of the coefficients first** (`constCoefficientField`). Trager's theta for
+the witness is r1 + r2, and its minimal polynomial has large coefficients. Over it, the
+orbit route stalled in `residueIdeal` past 300 s. The integrand needs only the field
+of its coefficients, as a rational function of x and its x-radicals. That field is
+here Q(c), with c = -r1 r2: one number, whose minimal polynomial has degree 35 and
+coefficients of at most 3 digits.
+- So prepareConstantField takes the coefficients' field first: ToNumberField when it
+  gives a primitive element, otherwise Trager's primitive element of the coefficients.
+- Trager's element of the atoms is the last resort.
+
+In every case prepareConstantField rewrites the integrand in a single Root object theta. Its
+ToNumberField is trivial, so the engine runs over Q(theta). TragerIntegrate then maps
+theta back to its expression in the atoms (`constPrimitiveBack`, an exact linear
+identity). The site is no longer reachable from the Trager entries. It remains, behind
+`"ConstantPrimitiveElement" -> False`, as the former route.
+
+**The cost, and the residue-field shortcut** (`quadraticOrbitBasisLogPart`,
+`"QuadraticOrbitBasis"`).
+- Over Q(theta) of degree 35, the witness still took more than 240 s.
+- The residues are +-gamma, gamma^2 = 1/(c^3 + 1) up to a constant. So the orbit
+  divisor alone decides nothing (the residues are Q-dependent), and the complete Q-basis
+  construction rebuilt the degree-70 splitting field by the K0 tower.
+- When the residue polynomial over the constant field has one even quadratic factor,
+  the field of all residues is the orbit field K0(gamma) that the orbit attempt has just
+  built. The residues span Q gamma, with coordinates {1, -1}.
+- The Q-basis construction now runs over that field directly, and the log part is
+  verified exactly (logSumResidual), as before.
+
+**Result.** `1/((x - r1 r2 r3) Sqrt[x^3 + 1])` is now "not elementary" in 30 s (orders
+modulo 23 and 41 disagree). It was "implementation incomplete", and more than 240 s
+with c written as one Root object. The tests are in
+`tests/test_trager_primitive_element.c`.
+
+**Stress** (radical corpus, `--check`, 4 jobs, FriCAS working). The counts are those of
+the committed report of 2026-11-22. Trager: AGREE-ELEM 180, AGREE-NONELEM 132,
+MATHILDA-ONLY 3, FRICAS-ONLY 0, DISAGREE 0, WRONG 0, NONELEM-UNCONFIRMED 63,
+TIMEOUT 0. TragerKauers is within noise: NEITHER 73 against 72, TIMEOUT 2 against 3.
+This run also covers the p-adic item's code, whose own run had no FriCAS.
+
+**What remains.**
+- Trager's element of the atoms is complete but can be slow: a constant field of large
+  degree whose integrand's coefficients do not generate a smaller one.
+- Residue polynomials that are not one even quadratic factor still rebuild the
+  splitting field over K0.
+- Rational residues under a general constant field are measured slow on one input:
+  `D[Log[Sqrt[x^4 + 1] + Root[#^3 - # - 1 &, 1] x^2], x]` is past 200 s. The same
+  shape with `Root[3 + #^4 &, 4]` takes 2 s. The cause is not yet profiled. This is
+  the route the audit's false-certificate fix put on K0.
+- The reduction-only route of the earlier note (orders from the data reduced at
+  degree-1 primes of Q(c), with no char-0 residue field) is not built. With the
+  coefficient field and the orbit-field shortcut, the measured witness did not need
+  it.
