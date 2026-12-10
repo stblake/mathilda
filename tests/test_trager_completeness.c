@@ -64,8 +64,24 @@ static void test_witnesses(void) {
      * residue fields over Q(constants) by the tower over K0 */
     TR_TRUE("Trager`TragerIntegrate[1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
     TR_TRUE("Trager`TragerIntegrate[1/((x - Sqrt[2]) (x - 3^(1/3)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
-    /* Trager:logpart (Pipeline.m:109, over Q(parameters)) */
-    TR_TRUE("Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x][[1]] === \"implementation incomplete\"");
+    /* formerly Trager:logpart (Pipeline.m, over Q(parameters)): the
+     * non-elementary half by a trace certificate at a good specialisation
+     * (paramTraceCertificate); "ParamTraceCertificate" -> False restores it */
+    TR_TRUE("Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x][[1]] === \"not elementary\"");
+    TR_TRUE("StringContainsQ[Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x][[2]], \"good specialisation\"]");
+    TR_TRUE("Block[{}, tragerOption[\"ParamTraceCertificate\"] = False;"
+            "  With[{r = Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x]},"
+            "  tragerOption[\"ParamTraceCertificate\"] = True; r[[1]] === \"implementation incomplete\"]]");
+    /* the same shape with a second parameter, and over a genus-1 curve */
+    TR_TRUE("Trager`TragerIntegrate[1/((tcA + tcB x + x^2) (1 + x^3)^(1/4)), x][[1]] === \"not elementary\"");
+    /* soundness: elementary integrals over Q(a) whose residues span a field
+     * larger than one residue's (degrees {2, 2}) are still answered, and the
+     * answers differentiate back */
+    TR_TRUE("Module[{mk, f, r}, mk[y_, ss_] := Together[Sum[With[{s = Sqrt[c]},"
+            "  D[s Log[y + s x] - s Log[y - s x], x]], {c, ss}]];"
+            "  AllTrue[{mk[Sqrt[x^3 + 1], {tcA + 1, tcA + 2}], mk[Sqrt[x^3 + tcA], {2, 3}],"
+            "    mk[Sqrt[x^4 + 1], {tcA, tcA + 3}]},"
+            "   (r = Trager`TragerIntegrate[#, x]; !ListQ[r] && PossibleZeroQ[D[r, x] - #]) &]]");
     /* formerly Trager:reducible-radical: a zero divisor, outside the class */
     TR_TRUE("Trager`TragerIntegrate[1/(Sqrt[x^2] - x), x][[2]] === "
             "\"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\"");

@@ -848,14 +848,30 @@ Four items from the audit's next steps:
   into a decline changes Integrate's messages for every such input, so it is left as
   it is.
 - **The log part over parameters with a large splitting field**
-  (`1/((1 + a + x^2) (1 + x^3)^(1/4))`, Pipeline.m:109). Left open; there is no sound
-  shortcut:
-  - the trace certificate needs Q-valued functionals, and over Q(a) they are
-    Q(a)-valued (the combinations are not divisors);
-  - a specialisation of a certifies nothing generic.
-
-  What it needs is the Q-basis construction over Q(a)(splitting field), or a
-  parametric torsion bound.
+  (`1/((1 + a + x^2) (1 + x^3)^(1/4))`, Pipeline.m:109).
+  - *Round 3:* left open. The trace functionals over Q(a) are Q(a)-valued, and a
+    verdict at a specialisation of a says nothing about the generic integral.
+  - *Now (unreleased: parametric trace certificate):* the non-elementary half is
+    decided by a trace certificate at a good specialisation (`paramTraceCertificate`).
+    The argument runs through divisors, not verdicts:
+    - Let a0 be a good point (`paramGoodSpecialization`, as for the parametric
+      torsion orders): the same curve, genus, branch-free denominator and E, and
+      R(a0, Z) squarefree of the same degree with no zero root.
+    - The specialisation s of the residues is a bijection of the roots of R, and every
+      Q-linear relation among them specialises. So s is a well-defined Q-linear map
+      V -> V0 between the Q-spans of the residues.
+    - For a Q-linear lambda0 on V0, lambda = lambda0 o s is Q-linear on V. If the
+      integral is elementary, Sum lambda(alpha_i) P_i is torsion over C = Q(a)-bar:
+      with the c_j a Q-basis of V, it is Sum_j lambda(c_j) div(u_j).
+    - That divisor specialises to D0 = Sum lambda0(alpha_i0) P_i0. Specialisation of
+      the smooth model is injective on torsion (Lemma E4.4). So if the trace
+      certificate over Q at a0 shows D0 of infinite order, the integral is not
+      elementary.
+  - The witness now gives "not elementary" in 0.15 s.
+  - The elementary half, the logands over Q(a)(splitting field), still needs the
+    Q-basis construction there or a parametric torsion bound. An elementary integral
+    of this shape stays incomplete: no certificate can be produced for it, and none
+    is claimed.
 
 ### Genus >= 13: design note (q)
 

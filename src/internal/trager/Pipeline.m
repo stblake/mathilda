@@ -121,12 +121,31 @@ traceCertificate[ctx_Association] := Module[{Z = ctx["Z"], qs},
      functional below divides traces by the RELATIVE degree, justified only
      over Q; no verdict here, the complete construction decides *)
   If[tragerAlgConstants =!= {}, Return[Null]];
-  (* over Q(parameters) the functional is Q(a)-valued, not Q-valued: no
-     verdict (Phase 4.4) *)
-  If[tragerParams =!= {}, Return[Null]];
+  (* over Q(parameters) the trace is Q(a)-valued, not Q-valued: the
+     functional is taken at a good specialisation instead
+     (paramTraceCertificate) *)
+  If[tragerParams =!= {},
+    If[TrueQ[tragerOption["ParamTraceCertificate"]], paramTraceCertificate[ctx]];
+    Return[Null]];
   qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &]),
     Exponent[#, Z] &];
   Do[traceCertificateAt[ctx, q, qs], {q, qs}]];
+
+paramTraceCertificate::usage = "paramTraceCertificate[ctx] is traceCertificate over Q(parameters). The context is specialised at the first good point a0 (paramGoodSpecialization: the same curve degree, squarefree profile and genus, the branch-free denominator and E of the same degree, the residue polynomial R(a0, Z) squarefree of the same degree with no zero root) and traceCertificate runs on the specialisation over Q. Its certificate holds over C = Q(a)-bar. A Q-linear functional lambda0 on the span V0 of the specialised residues gives lambda = lambda0 o s on the span V of the residues, s: V -> V0 the specialisation of the residues (a well-defined Q-linear map: R(a0, Z) squarefree of full degree, so s is a bijection of the roots, and every Q-linear relation among them specialises). The divisor D = Sum lambda(alpha_i) P_i specialises to D0 = Sum lambda0(alpha_i0) P_i0, and specialisation of the smooth model is injective on torsion (Lemma E4.4). So D0 of infinite order makes D of infinite order, and the integral is not elementary. No good point among the candidates gives no verdict.";
+paramTraceCertificate[ctx_Association] := Module[
+  {c = Join[ctx, <|"F" -> baseField[], "residues" -> {}|>], spec = <|"res" -> {}, "ref" -> None|>, s, g = $Failed, r},
+  Do[
+    s = paramSpecializationPoint[tragerParams, try];
+    g = paramGoodSpecialization[c, spec, s];
+    If[g =!= $Failed, Break[]],
+    {try, 1, tragerOption["SpecializationTries"]}];
+  If[g === $Failed, Return[Null]];
+  r = catchTrager[Block[{tragerParams = {}}, traceCertificate[KeyDrop[g[[1]], {"residues"}]]]];
+  Which[
+    tragerFailQ[r] && r[[1]] === "NonElementary",
+      throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> r[[2]], r[[3]]],
+    tragerFailQ[r] && r[[1]] === "Internal", Throw[r, "TragerFail"],
+    True, Null]];
 
 traceCertificateAt::usage = "traceCertificateAt[ctx, q, qs] is one step of traceCertificate: gamma a root of q (rational, or the generator of Q[t]/(q)), and the factors f_k of every q' in qs over Q(gamma). For each g = gamma^j (j = 0 .. deg q - 1) the functional lambda_g(alpha) = Tr(alpha g) is constant on the roots of f_k, lambda_k = Tr_{Q(gamma)/Q}(g s_k)/(deg q deg f_k) (s_k the root sum of f_k: the mean of the conjugates of alpha g, Tr_{K/Q} up to a common factor); g ranges over a basis of Q(gamma) because one power can vanish identically (power sums of R that are zero). Each nonzero lambda, up to proportionality, is scaled to integers and its divisor Sum_k lambda_k Delta(f_k) tested for torsion over Q(gamma).";
 traceCertificateAt[ctx_Association, q_, qs_List] := Module[
