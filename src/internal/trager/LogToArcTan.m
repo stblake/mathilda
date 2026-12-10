@@ -110,7 +110,9 @@ realForm[F_, x_Symbol] := Module[{G = expandRootSums[F], terms},
      part over its numerator, one fraction per monomial, which the
      presentation pass then cannot afford to collect again
      (tragerOption["LogPresentation"]; the former split otherwise) *)
-  terms = If[TrueQ[tragerOption["LogPresentation"]], presentTerms[G, x],
+  terms = If[TrueQ[tragerOption["LogPresentation"]],
+    Join @@ (If[FreeQ[#, Log | ArcTan | ArcTanh | RootSum], {#},
+               With[{ex = Expand[#]}, If[Head[ex] === Plus, List @@ ex, {ex}]]] & /@ presentTerms[G, x]),
     If[Head[Expand[G]] === Plus, List @@ Expand[G], {Expand[G]}]];
   Total[Function[t,
     Which[
