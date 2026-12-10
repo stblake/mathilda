@@ -161,7 +161,26 @@ gfImageI::usage = "gfImageI[p] is the image of I at p: gfSqrtMinusOne[p] over Q(
 gfImageI[p_Integer] := If[tragerAlgConstants =!= {} && TrueQ[tragerConstantI], gfConstImage[I, p], gfSqrtMinusOne[p]];
 
 gfModQ::usage = "gfModQ[e, p] is gfMod for an expression with rational coefficients only (no algebraic constants).";
-gfModQ[e_, p_Integer] := PolynomialMod[Expand[e /. r_Rational :> Mod[Numerator[r] PowerMod[Denominator[r], -1, p], p]], p];
+gfModQ[e_, p_Integer] := If[TrueQ[tragerOption["NativeScalars"]],
+  With[{r = FLINT`FiniteFieldReduce[e, Modulus -> p]},
+    If[Head[r] === FLINT`FiniteFieldReduce, gfModQRef[e, p], r]],
+  gfModQRef[e, p]];
+gfModQRef::usage = "gfModQRef[e, p] is gfModQ by the package routines (the reference of FLINT`FiniteFieldReduce, tragerOption[\"NativeScalars\"]).";
+gfModQRef[e_, p_Integer] := PolynomialMod[Expand[e /. r_Rational :> Mod[Numerator[r] PowerMod[Denominator[r], -1, p], p]], p];
+
+gfqReduce::usage = "gfqReduce[F, e] is kc over GF(p^f) = GF(p)[t]/(mu) (fieldGFq): FLINT`FiniteFieldReduce with the extension when tragerOption[\"NativeScalars\"] is True and the data carry no parameters, the package's gfMod / PolynomialRemainder otherwise (and for anything the kernel leaves unevaluated: radical constants, I, Root objects).";
+gfqReduce[F_Association, e_] := Module[{r = $Failed},
+  If[TrueQ[tragerOption["NativeScalars"]] && tragerParams === {},
+    r = FLINT`FiniteFieldReduce[e, Modulus -> F["p"], Extension -> {F["t"], F["mu"]}];
+    If[Head[r] === FLINT`FiniteFieldReduce, r = $Failed]];
+  If[r === $Failed, gfModQ[PolynomialRemainder[gfMod[e, F["p"]], F["mu"], F["t"]], F["p"]], r]];
+
+gfKc::usage = "gfKc[e, p] is kc over GF(p): FLINT`FiniteFieldReduce when tragerOption[\"NativeScalars\"] is True and the data carry no parameters, gfMod otherwise (and for constants the kernel leaves unevaluated).";
+gfKc[e_, p_Integer] := Module[{r = $Failed},
+  If[TrueQ[tragerOption["NativeScalars"]] && tragerParams === {},
+    r = FLINT`FiniteFieldReduce[e, Modulus -> p];
+    If[Head[r] === FLINT`FiniteFieldReduce, r = $Failed]];
+  If[r === $Failed, gfMod[e, p], r]];
 
 gfMod[e_, p_Integer] := Module[{e1 = e},
   (* a symbolic parameter must never reach GF(p): PolynomialMod would treat it
@@ -243,8 +262,8 @@ fieldConstRep[F_Association, c_] := Module[{hit = Replace[c, F["consts"]], nf},
 kc[F_Association, e_] := Switch[F["Type"],
   "Q", If[tragerAlgConstants === {} || FreeQ[e, (_Power | _Root)?tragerConstAtomQ], Expand[e], kcConstQ[e]],
   "NF", Expand[PolynomialRemainder[Expand[fieldSubI[F, e]], F["mu"], F["t"]]],
-  "GF", gfMod[e, F["p"]],
-  "GFq", gfModQ[PolynomialRemainder[gfMod[e, F["p"]], F["mu"], F["t"]], F["p"]],
+  "GF", gfKc[e, F["p"]],
+  "GFq", gfqReduce[F, e],
   "Fn", kcFn[F, e]];
 
 constNF::usage = "constNF[] is the constant field Q(constants) of the radical constants in use (and I under Q(i)) as a number field fieldNF[g, mu, gamma] carrying the constants' representations (\"consts\", \"I\"): gfConstField[tragerExtension[]] in the form the field layer takes (Phase 4.3b).";

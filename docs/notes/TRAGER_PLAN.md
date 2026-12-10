@@ -757,6 +757,19 @@ Four items from the audit's next steps:
     nothing), now about 50x faster.
   - Next step, if wanted: native residue supports (Res_Z and gcd over GF(p^f)[u]),
     then re-measure.
+  - **Re-measured with native scalars (unreleased: native finite-field scalars).**
+    A profile of curve10-rand2 at GF(7^2) placed the cost in the Jacobian order
+    search, not in the residue supports. `kc` alone took 12 s of 20 s inclusive
+    (22,455 calls). `FLINT`FiniteFieldReduce` (`src/poly/flint_ffreduce.c`) now does
+    the scalar reduction, 6.6x faster with identical results. After that:
+    - curve10-rand2 takes 3.0 s with extension-first, 2.4 s with degree 1 first;
+    - nested-cube-04 takes 178 s with extension-first, 18 s with degree 1 first.
+      12 s of the 18 s go to the L-polynomial (PlaceCounts) at the first prime.
+    - The remaining gap is package overhead spread over `jacReduce`,
+      `jacUnitLeadingRow`, `elementInverse` and the division wrappers: about 2-3x per
+      class operation over GF(p^f) against GF(p).
+    - Extension-first stays off. The scalar kernel speeds up both routes
+      (`tragerOption["NativeScalars"]`).
 
 **Constants that are not a factor.**
 - **A radical constant beside a parameter.** This was `Trager:parameters-with-constants`;

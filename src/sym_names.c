@@ -39,6 +39,7 @@ const char* SYM_FLINT_PolynomialPrincipalRow = NULL;
 const char* SYM_FLINT_PolynomialPowerPrincipalRow = NULL;
 const char* SYM_FLINT_PolynomialQuotientRemainder = NULL;
 const char* SYM_FLINT_PolynomialExtendedGCD = NULL;
+const char* SYM_FLINT_FiniteFieldReduce = NULL;
 const char* SYM_FLINT_PolynomialStructureConstants = NULL;
 const char* SYM_FLINT_PolynomialReducedCoordinates = NULL;
 const char* SYM_FLINT_PolynomialCharacteristicPolynomial = NULL;
@@ -2531,6 +2532,7 @@ void sym_names_init(void) {
     SYM_FLINT_PolynomialPowerPrincipalRow = intern_symbol("FLINT`PolynomialPowerPrincipalRow");
     SYM_FLINT_PolynomialQuotientRemainder = intern_symbol("FLINT`PolynomialQuotientRemainder");
     SYM_FLINT_PolynomialExtendedGCD = intern_symbol("FLINT`PolynomialExtendedGCD");
+    SYM_FLINT_FiniteFieldReduce = intern_symbol("FLINT`FiniteFieldReduce");
     SYM_FLINT_PolynomialStructureConstants = intern_symbol("FLINT`PolynomialStructureConstants");
     SYM_FLINT_PolynomialReducedCoordinates = intern_symbol("FLINT`PolynomialReducedCoordinates");
     SYM_FLINT_PolynomialCharacteristicPolynomial = intern_symbol("FLINT`PolynomialCharacteristicPolynomial");

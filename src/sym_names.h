@@ -1200,6 +1200,7 @@ extern const char* SYM_FLINT_PolynomialPrincipalRow; /* FLINT`PolynomialPrincipa
 extern const char* SYM_FLINT_PolynomialPowerPrincipalRow; /* FLINT`PolynomialPowerPrincipalRow[m,x,{a,b},s,den,t,..] */
 extern const char* SYM_FLINT_PolynomialQuotientRemainder;/* FLINT`PolynomialQuotientRemainder[a,b,x,..] */
 extern const char* SYM_FLINT_PolynomialExtendedGCD;      /* FLINT`PolynomialExtendedGCD[a,b,x,..]    */
+extern const char* SYM_FLINT_FiniteFieldReduce;          /* FLINT`FiniteFieldReduce[e, opts]        */
 extern const char* SYM_FLINT_PolynomialStructureConstants; /* FLINT`PolynomialStructureConstants[R,Wi,g,L,x,..] */
 extern const char* SYM_FLINT_PolynomialReducedCoordinates; /* FLINT`PolynomialReducedCoordinates[R,s,V,x,..] */
 extern const char* SYM_FLINT_PolynomialCharacteristicPolynomial; /* FLINT`PolynomialCharacteristicPolynomial[M,x,..] */

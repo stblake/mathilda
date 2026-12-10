@@ -157,7 +157,7 @@ generic rings (`gr_poly`, `gr_mat`) with one implementation for each choice of K
 | Q | none | rationals |
 | GF(p), p a word-size prime | `Modulus -> p` | integers in `[0, p)` (a rational input `a/b` is `a b^-1 mod p`) |
 | Q(θ) = Q[t]/(μ), μ irreducible over Q | `Extension -> {t, μ}` | polynomials in `t` of degree < deg μ, reduced on input |
-| GF(p^f) = GF(p)[t]/(μ), μ irreducible modulo p | `Modulus -> p` with `Extension -> {t, μ}` | polynomials in `t` of degree < f with coefficients in `[0, p)` (unreleased: Trager completeness round 3) |
+| GF(p^f) = GF(p)[t]/(μ), μ irreducible modulo p | `Modulus -> p` with `Extension -> {t, μ}` | polynomials in `t` of degree < f with coefficients in `[0, p)` (v0.7050) |
 | Q(p₁, …, p_r) | `"Parameters" -> {p1, ...}` | rational functions in the parameters (v0.6569) |
 | Q(θ)(p₁, …, p_r) | `"Parameters" -> {...}` with `Extension -> {t, μ}` | polynomials in `t` (degree < deg μ) whose coefficients are rational functions in the parameters (v0.6569) |
 
@@ -260,7 +260,7 @@ options and `"Products"` as above; with `"Products" -> {{h}, table}` applied to 
 identity matrix, it gives the determinant (the norm) and adjugate of the
 multiplication matrix of `h`.
 
-Over Q and GF(p) (unreleased: integral-basis optimisation) it uses FLINT's
+Over Q and GF(p) (v0.7042) it uses FLINT's
 specialised polynomial matrices (`fmpz_poly_mat`, `nmod_poly_mat`): the determinant
 by evaluation and interpolation, and the adjugate as `±Ainv` from the fraction-free
 inverse `Ainv/den` (`den = ±det`). Rational coefficients are cleared first (A = Az/D:
@@ -428,6 +428,43 @@ Trager residue polynomial took 14 s where the Euclidean route took 74 s.
 ```mathematica
 In[1]:= FLINT`PolynomialFieldGCD[x^2 - 2, x^2 - t x, x, Extension -> {t, t^2 - 2}]
 Out[1]= -t + x
+```
+
+## FLINT`FiniteFieldReduce
+
+`` FLINT`FiniteFieldReduce[e, Modulus -> p] `` (unreleased: native finite-field
+scalars) gives the polynomial expression `e` over GF(p): expanded, with every
+coefficient in {0, ..., p - 1}. A rational coefficient maps through the inverse of its
+denominator. With `Extension -> {t, mu}` it also reduces modulo mu(t), which gives the
+canonical form over GF(p)[t]/(mu), with t-degree below deg mu. Every other symbol is a
+variable.
+
+It reads `e` once into a FLINT `fmpq_mpoly`, reduces the coefficients into an
+`nmod_mpoly`, and with an extension divides once by the monic mu under the lex order
+with t first (`src/poly/flint_ffreduce.c`). The result is identical to
+`PolynomialMod[PolynomialRemainder[e, mu, t], p]` on the expanded, reduced `e`.
+
+These cases leave the call unevaluated:
+- `e` is not a polynomial over Q in symbols (a radical, `I`, a `Root`, a real, a
+  negative power);
+- a denominator is divisible by p;
+- p is not a word-size prime;
+- mu is not a polynomial in t alone of positive degree with a leading coefficient
+  prime to p.
+
+mu need not be irreducible.
+
+Trager's scalar reductions `kc` and `gfModQ` over GF(p) and GF(p^f) use it first
+(`tragerOption["NativeScalars"]`). On the 21,300 `kc` calls of a Jacobian order search
+over GF(7^2) it takes 0.90 s, where the package's route takes 5.9 s, with identical
+results.
+
+```mathematica
+In[1]:= FLINT`FiniteFieldReduce[3/2 x^2 - 7 y + 1/3, Modulus -> 7]
+Out[1]= 5 + 5 x^2
+
+In[2]:= FLINT`FiniteFieldReduce[x + t^3, Modulus -> 5, Extension -> {t, 2 t^2 + 1}]
+Out[2]= 2 t + x
 ```
 
 ## FLINT`PolynomialLinearSolve

@@ -993,6 +993,7 @@ set(COMMON_SRC
     ../src/poly/flint_bridge.c
     ../src/poly/flint_trager.c
     ../src/poly/flint_polymat.c
+    ../src/poly/flint_ffreduce.c
     ../src/poly/ffield/ff_fnx.c
     ../src/poly/ffield/ff_expr.c
     ../src/poly/ffield/ff_hnf.c

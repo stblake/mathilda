@@ -2242,6 +2242,7 @@ static void pm_cleanup(void) {
 
 void flint_polymat_init(void) {
     atexit(pm_cleanup);
+    flint_ffreduce_init();
 
     symtab_add_builtin(SYM_FLINT_PolynomialHermiteForm, builtin_flint_polynomialhermiteform);
     symtab_get_def(SYM_FLINT_PolynomialHermiteForm)->attributes |= ATTR_PROTECTED;
@@ -2375,6 +2376,6 @@ void flint_polymat_init(void) {
 
 #else /* !USE_FLINT */
 
-void flint_polymat_init(void) {}
+void flint_polymat_init(void) { flint_ffreduce_init(); }
 
 #endif /* USE_FLINT */

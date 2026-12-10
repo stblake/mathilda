@@ -17,7 +17,9 @@
  *     upper triangular with monic pivots and reduced entries above them and
  *     every input row reduces to zero modulo it (same module); adj . M = det Id;
  *     a = q b + r with deg r < deg b; s a + t b = g, g monic dividing a and b.
- * Plus the out-of-scope contract: the call stays unevaluated.
+ * Plus the out-of-scope contract: the call stays unevaluated.  And
+ * FLINT`FiniteFieldReduce (flint_ffreduce.c), the scalar reduction over GF(p)
+ * and GF(p^f), against gfModQRef and kc with "NativeScalars" off.
  */
 #include "trager_test_utils.h"
 
@@ -408,6 +410,57 @@ static void test_finite_field_extension(void) {
     TR_TRUE("Head[FLINT`PolynomialHermiteForm[{{x/7, 1}, {0, x}}, x, pmO]] === FLINT`PolynomialHermiteForm");
 }
 
+/* FLINT`FiniteFieldReduce (src/poly/flint_ffreduce.c): the scalar reduction
+ * over GF(p) and GF(p^f) behind the package's kc and gfModQ.  Checked against
+ * the package's reference (gfModQRef; PolynomialRemainder modulo mu) on seeded
+ * random multivariate polynomials with rational coefficients (denominators
+ * prime to every test modulus), against kc with
+ * tragerOption["NativeScalars"] = False, and on the out-of-scope contract. */
+static void test_finite_field_reduce(void) {
+    char* s = tr_eval(
+        "SeedRandom[4711];"
+        "ffrPoly[d_] := Sum[RandomInteger[{-40, 40}]/RandomChoice[{1, 11, 13, 17}] x^i y^j s^k,"
+        "  {i, 0, d}, {j, 0, 2}, {k, 0, 3}];"
+        "ffrRefQ[e_, p_] := gfModQRef[e, p];"
+        "ffrRefX[e_, p_, mu_] := gfModQRef[PolynomialRemainder[gfModQRef[e, p], mu, s], p];"
+        "ffrMu = {{7, s^2 + 1}, {5, s^2 + 2}, {101, s^3 + s + 1}, {2, s^2 + s + 1}, {3, s^4 + s + 2}};"
+        "True");
+    free(s);
+    /* GF(p): agreement with the reference on random data, several primes */
+    TR_TRUE("AllTrue[Flatten[Table[{p, ffrPoly[RandomInteger[{0, 4}]]}, {p, {2, 3, 7, 101, 1000003}}, {5}], 1],"
+            " FLINT`FiniteFieldReduce[#[[2]], Modulus -> #[[1]]] === ffrRefQ[#[[2]], #[[1]]] &]");
+    /* GF(p^f): agreement, including products that raise the t-degree */
+    TR_TRUE("AllTrue[Flatten[Table[{pm, Expand[ffrPoly[2] ffrPoly[1]]}, {pm, ffrMu}, {4}], 1],"
+            " FLINT`FiniteFieldReduce[#[[2]], Modulus -> #[[1, 1]], Extension -> {s, #[[1, 2]]}] ==="
+            "   ffrRefX[#[[2]], #[[1, 1]], #[[1, 2]]] &]");
+    /* unexpanded input: powers and products are expanded first */
+    TR_TRUE("FLINT`FiniteFieldReduce[(s x + 3/2)^5 (y - s)^2, Modulus -> 7, Extension -> {s, s^2 + 1}] ==="
+            " ffrRefX[(s x + 3/2)^5 (y - s)^2, 7, s^2 + 1]");
+    /* a non-monic mu: the remainder modulo mu / lc */
+    TR_TRUE("FLINT`FiniteFieldReduce[x + s^3, Modulus -> 5, Extension -> {s, 2 s^2 + 1}] === 2 s + x");
+    /* atoms */
+    TR_TRUE("FLINT`FiniteFieldReduce[-12, Modulus -> 7] === 2 && FLINT`FiniteFieldReduce[3/4, Modulus -> 7] === 6 &&"
+            " FLINT`FiniteFieldReduce[x - x, Modulus -> 5] === 0 &&"
+            " FLINT`FiniteFieldReduce[10^30 + 1, Modulus -> 101] === Mod[10^30 + 1, 101]");
+    /* out of scope: unevaluated */
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[1/7, Modulus -> 7]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[x/7 + 1, Modulus -> 7]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[Sqrt[2] x, Modulus -> 7]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[I x, Modulus -> 5]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[1/x, Modulus -> 5]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[x, Modulus -> 8]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[x, Modulus -> 7, Extension -> {s, x + s}]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[x, Modulus -> 7, Extension -> {s, 7 s^2 + 1}]] === FLINT`FiniteFieldReduce");
+    TR_TRUE("Head[FLINT`FiniteFieldReduce[x, Modulus -> 7, Extension -> {s, 3}]] === FLINT`FiniteFieldReduce");
+    /* the package's kc: native and reference agree over GF(p) and GF(p^f) */
+    TR_TRUE("Module[{F = fieldGFq[7, s, s^2 + 1], G = fieldGF[101], es, a, b},"
+            " es = Table[Expand[ffrPoly[2] (x + s)], {6}];"
+            " a = {kc[F, #] & /@ es, kc[G, # /. s -> 3] & /@ es};"
+            " tragerOption[\"NativeScalars\"] = False;"
+            " b = {kc[F, #] & /@ es, kc[G, # /. s -> 3] & /@ es};"
+            " tragerOption[\"NativeScalars\"] = True; a === b]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -421,6 +474,7 @@ int main(void) {
     PM_TIMED(test_division_gcd);
     PM_TIMED(test_out_of_scope);
     PM_TIMED(test_finite_field_extension);
+    PM_TIMED(test_finite_field_reduce);
     printf("flint_polymat: %d assertions passed\n", tr_assertions);
     return 0;
 }

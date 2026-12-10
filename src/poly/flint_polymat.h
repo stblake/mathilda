@@ -32,4 +32,7 @@
 
 void flint_polymat_init(void);
 
+/* FLINT`FiniteFieldReduce (flint_ffreduce.c); called by flint_polymat_init. */
+void flint_ffreduce_init(void);
+
 #endif /* FLINT_POLYMAT_H */
