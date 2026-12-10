@@ -881,3 +881,59 @@ already fails at p = 5.
 **Recommendation.** Option 2 first: it reuses the frame and reduction machinery, and its
 output is an exact order. Option 1 is a long-term project. Nothing is implemented this
 round.
+
+### High genus (unreleased: Trager high genus)
+
+The design note above recommended baby-step giant-step on canonical forms. Measuring
+it first changed the plan. At genus 13 the square root of the Weil range is about
+4*10^6 class operations at p = 5, hours of work, while FriCAS takes 43 s. What was built
+instead:
+
+- **Only the first prime needs a class number** (`tragerOption["SecondPrimeUnbounded"]`).
+  - The two-prime rule reads an exact order at the first prime p only. At the second
+    prime q it needs the prime-to-pq part and the p-part, which `generalOrderModPGiven`
+    gets from the Weil bound alone (q^a M cl and p^b, O(g log q) class operations).
+    The screening prime needs no class number either.
+  - So the cap p^genus <= 4*10^7 now applies to the first prime only, and later primes
+    may be as large as the search goes.
+  - The place-count limit r <= 12 became the work bound p^r <= 4*10^7, so 3^13 counts.
+- **The record's own infinity as a frame** (`generalFrameModPInfinity`,
+  `tragerOption["InfinityFrame"]`).
+  - When no finite point b of GF(p) gives a frame (only three points at p = 3), z =
+    infinity of the record serves. That is the shift point x = a, which is ordinary and
+    carries no residue. It must stay ordinary mod p: the fibre
+    Sum_j [z^(k (m - j))] c_j(z) y^j (y = yl z^k regular there, as for the finite
+    frames) squarefree of degree m.
+  - Inert or split frames are both handled.
+  - Checked: orders equal those of the finite frames at the same prime
+    (`generalInfinityFrameForce` in `test_trager_completeness_torsion`).
+- **The radical engine hands over** (`generalTorsionFallback`,
+  `tragerOption["GeneralTorsionFallback"]`, `"RadicalTorsionBudget"` = 20000).
+  - Its order search at the first prime is baby-step giant-step, about Sqrt[order]
+    class operations, and its prime choice is fixed (degree-1 residue primes). On a
+    divisor of infinite order that is Sqrt[#J] ~ p^(genus/2): at genus 13 and p = 5 over
+    300 s.
+  - The search now runs first up to the budget. Torsion divisors, with small orders,
+    are found exactly as before.
+  - Past it, when the full search would cost more (p^(genus/2) > budget), the radical
+    engine declines. TragerIntegrate then integrates the same f on the curve
+    q Y^n - p = 0 (b = p/q) by the general engine and maps the answer back, verified.
+    A certificate there is one for f, since it is the same function field.
+  - When the general engine has no first prime either, its "implementation
+    incomplete" is reported.
+
+**Results:**
+
+| Integrand | Before | Now | FriCAS |
+|---|---|---|---|
+| `1/((x - 2) Sqrt[x^27 + x + 1])`, genus 13 | over 300 s | 7.5 s, NONELEM | 43 s |
+| the same on the explicit curve | no good primes | 1.6 s | -- |
+| `1/((x - 2) Sqrt[x^15 + x + 1])`, genus 7 | over 300 s | 4.9 s | -- |
+| `(27 x^26 + 1)/((x^27 + x + 1) Sqrt[x^27 + x + 1])`, elementary | radical engine | radical engine, unchanged | -- |
+
+**Still open.** There is no first prime when p = 3 is bad and 5^genus > 4*10^7: genus
+14 with bad residues at 3, or any curve with m >= 3 beyond genus 10.
+- For those, the L-polynomial needs p-adic point counting (Kedlaya, Harvey for
+  hyperelliptic curves; Tuitman for plane curves).
+- Alternatively, the exact order at one prime by baby-step giant-step at about
+  p^(genus/2): impractical beyond genus ~16 at p = 5.

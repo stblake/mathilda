@@ -283,6 +283,9 @@ modPFrame[ctx_Association, gp_Association] := Module[{p = gp["p"], Fp, red, B = 
   c = rc[Fp, red[ctx["N"]]/red[ctx["E"]]];
   {jacFrame[Fp, B["m"], gfMod[B["G"], p], c, x, gp["a"]], red}];
 
+radicalOrderCap::usage = "radicalOrderCap (default Infinity) is the bound past which orderModPSpec's baby-step giant-step search declines with the general-engine marker (torsionOrderSpec sets it to tragerOption[\"RadicalTorsionBudget\"] around a first search at its first prime).";
+radicalOrderCap = Infinity;
+
 orderModPSpec::usage = "orderModPSpec[ctx, spec, gp] is the order over GF(p) of the class of the divisor spec, by reduced class arithmetic (Jacobian.m) in the reduced frame at gp (constant cost per class addition): baby-step giant-step with a bound grown geometrically until the order is found, so the cost is O(Sqrt[order]); exceeding the Weil bound (1 + Sqrt[p])^(2 genus) is an internal error. There is no other limit.";
 orderModPSpec[ctx_Association, spec_Association, gp_Association] := Module[{fr, red, Fp, Jn, c, weil, bound, r},
   {fr, red} = modPFrame[ctx, gp];
@@ -300,6 +303,10 @@ orderModPSpec[ctx_Association, spec_Association, gp_Association] := Module[{fr, 
     If[!tragerFailQ[r], Return[r, Module]];
     If[!tragerRetryableQ[r], Throw[r, "TragerFail"]];
     If[bound >= weil, throwInternal["TorsionBeyondWeilBound", <|"p" -> gp["p"], "Bound" -> weil|>]];
+    (* the cap of torsionOrderSpec: the general engine takes over *)
+    If[bound >= radicalOrderCap,
+      throwDecline["radical torsion: the order search modulo " <> ToString[gp["p"]] <> " is beyond the budget",
+        <|"generalFallback" -> True, "p" -> gp["p"], "genus" -> ctx["genus"]|>]];
     bound = Min[16 bound, weil]]];
 
 torsionOrderSpec::usage = "torsionOrderSpec[ctx, spec] is torsionOrder for a divisor spec ([T] Ch 6 Sec 3). The order op modulo the smaller good prime p is searched (orderModPSpec); modulo q the order must then be n0 p^a q^b with n0 the prime-to-pq part of op, so the least a, b with p^a q^b n0 c = 0 are found by repeated multiplication (O(log) class operations, no second search). Mismatches are NonElementary certificates.";
@@ -310,7 +317,29 @@ torsionOrderSpec[ctx_Association, spec_Association] := Module[
   If[tragerParams =!= {}, Return[paramTorsionOrderSpec[ctx, spec], Module]];
   gps = goodPrimes[ctx, 2];
   {p, q} = #["p"] & /@ gps;
-  op = orderModPSpec[ctx, spec, gps[[1]]];
+  (* the order at p is searched by baby-step giant-step, about Sqrt[order]
+     class operations -- for a divisor of infinite order Sqrt[#J] ~
+     p^(genus/2): at genus 13 and p = 5 some 35000, minutes.  The search runs
+     as before up to the bound budget^2 (radicalOrderCap); past it a decline
+     that TragerIntegrate answers by the general engine on the curve
+     (generalTorsionFallback), whose class numbers come from the L-polynomial
+     and whose primes include GF(p^f) and the curve's own infinity.  An order
+     found below the cap takes exactly the former route *)
+  op = If[!TrueQ[tragerOption["GeneralTorsionFallback"]],
+    orderModPSpec[ctx, spec, gps[[1]]],
+    (* first a search up to the budget (orders of torsion divisors are small:
+       found here exactly as before); past it, the general engine when the
+       full search would cost more than the budget (about p^(genus/2) steps
+       for a divisor of infinite order), the full search otherwise *)
+    Module[{r0 = catchTrager[Block[{radicalOrderCap = tragerOption["RadicalTorsionBudget"]},
+        orderModPSpec[ctx, spec, gps[[1]]]]]},
+      Which[
+        !tragerFailQ[r0], r0,
+        MatchQ[r0, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]] &&
+          N[Sqrt[p]^ctx["genus"]] > tragerOption["RadicalTorsionBudget"], Throw[r0, "TragerFail"],
+        MatchQ[r0, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]],
+          orderModPSpec[ctx, spec, gps[[1]]],
+        True, Throw[r0, "TragerFail"]]]];
   n0p = op/(pPart[op, p] pPart[op, q]);
   {fr, red} = modPFrame[ctx, gps[[2]]];
   Fq = fieldGF[q];

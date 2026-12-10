@@ -715,12 +715,15 @@ int ac_place_counts(const ac_bpoly_t f, ulong p, slong rmax, slong* N) {
  * reference enumeration, 2 closed points over fq_nmod only (tests) */
 static Expr* place_counts_prop(AcCurve* c, Expr* const* r, size_t n, int mode) {
     const char* H = ac_call_head(SYM_AlgebraicCurve);
-    if (n != 2 || r[0]->type != EXPR_INTEGER || r[0]->data.integer < 1 || r[0]->data.integer > 12 ||
+    /* the count r is bounded by the work bound p^r <= 4*10^7 below; the
+     * former cap r <= 12 kept genus >= 13 curves out of Trager's general
+     * torsion even at p = 3 (3^13 ~ 1.6*10^6) */
+    if (n != 2 || r[0]->type != EXPR_INTEGER || r[0]->data.integer < 1 || r[0]->data.integer > 40 ||
         !(ac_is_head(r[1], SYM_Rule) && r[1]->data.function.arg_count == 2 &&
           r[1]->data.function.args[0]->type == EXPR_SYMBOL &&
           r[1]->data.function.args[0]->data.symbol.name == SYM_Modulus &&
           r[1]->data.function.args[1]->type == EXPR_INTEGER)) {
-        ac_msg(H, "pcnt", "%s", "PlaceCounts takes a count 1 <= r <= 12 and Modulus -> p.");
+        ac_msg(H, "pcnt", "%s", "PlaceCounts takes a count 1 <= r <= 40 and Modulus -> p.");
         return NULL;
     }
     slong rmax = (slong)r[0]->data.integer;

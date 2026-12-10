@@ -303,7 +303,9 @@ Out[5]= {1, y/(-Sqrt[2] + x)}
 
 - `c["PlaceCounts", r, Modulus -> p]` (v0.7037) is `{N_1, …, N_r}`, where `N_k` is the
   number of places of degree 1 of the curve's function field over GF(p^k), i.e. points of
-  the smooth projective model; p must be a prime > deg_y f.
+  the smooth projective model; p must be a prime > deg_y f. The count r may be up to 40,
+  with the work bound p^r <= 4*10^7. It was r <= 12, which kept genus 13 at p = 3 out
+  of Trager's torsion (unreleased: Trager high genus).
   - Ordinary fibres are counted by closed points (unreleased: Trager timeout
     optimisation). A closed point of degree e of the x-line is a Frobenius orbit of e
     elements x0 of GF(p^e); one representative per orbit is enough. The places over it

@@ -121,6 +121,7 @@ generalFrameModP[B_Association, Dn_, p_Integer] := Module[
   {g = B["g"], y = B["y"], z = B["x"], m = B["m"], gp, b, k, u = Unique["u"], V = Unique["V"], gu, Bp, split},
   gp = gfMod[g, p];
   If[Exponent[gp, y] =!= m, Return[None, Module]];
+  If[TrueQ[generalInfinityFrameForce], Return[generalFrameModPInfinity[B, p], Module]];
   b = If[TrueQ[generalSplitFrameForce], None, SelectFirst[Range[0, p - 1],
     Function[b0, gfMod[Dn /. z -> b0, p] =!= 0 &&
       With[{fl = Select[FactorList[gfMod[gp /. z -> b0, p], Modulus -> p], !FreeQ[#[[1]], y] &]},
@@ -134,7 +135,11 @@ generalFrameModP[B_Association, Dn_, p_Integer] := Module[
       Function[b0, gfMod[Dn /. z -> b0, p] =!= 0 &&
         With[{gb = gfMod[gp /. z -> b0, p]},
           Exponent[gb, y] === m && gfMod[Discriminant[gb, y], p] =!= 0]], None]];
-  If[b === None, Return[None, Module]];
+  (* no finite point: the record's own infinity (x = a, ordinary by the
+     shift, no residue there), when it stays ordinary modulo p
+     (generalFrameModPInfinity) *)
+  If[b === None,
+    Return[If[TrueQ[tragerOption["InfinityFrame"]], generalFrameModPInfinity[B, p], None], Module]];
   (* y regular over u = infinity (z = b) after y = V/u^k: deg_z of the
      coefficient of y^j at most k (m - j) *)
   k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[gp, y, j], z]/(m - j)], {j, 0, m - 1}]]];
@@ -144,10 +149,34 @@ generalFrameModP[B_Association, Dn_, p_Integer] := Module[
   If[split,
     Bp = generalFrameModPSplit[Bp, gfMod[gp /. z -> b, p], y, k, p];
     If[Bp === None, Return[None, Module]]];
-  <|"Bp" -> Bp, "b" -> b, "k" -> k, "u" -> u, "V" -> V|>];
+  <|"Bp" -> Bp, "b" -> b, "k" -> k, "u" -> u, "V" -> V, "gb" -> gfMod[gp /. z -> b, p], "gy" -> y|>];
+
+generalFrameModPInfinity::usage = "generalFrameModPInfinity[B, p] is the frame mod p at the record's own infinity z = infinity (the shift point x = a, where the integrand is regular): the record of g mod p in fresh variables u = z, V = y (no re-shift; y = yl z^k regular at infinity, k as for the finite frames), with the split-frame data (generalFrameModPSplit) unless the fibre at infinity -- Sum_j [z^(k (m - j))] c_j(z) yl^j -- is irreducible of degree m mod p (one inert place). None when infinity is not ordinary mod p (a degree drop, a ramified fibre) or the record cannot be built. Tried only when no finite point b gives a frame (tragerOption[\"InfinityFrame\"]).";
+generalFrameModPInfinity[B_Association, p_Integer] := Module[
+  {g = B["g"], y = B["y"], z = B["x"], m = B["m"], gp, u = Unique["u"], V = Unique["V"], yl = Unique["yl"], k, gb, gu, Bp, fl},
+  gp = gfMod[g, p];
+  If[Exponent[gp, y] =!= m || !FreeQ[Coefficient[gp, y, m], z] || gfMod[Coefficient[gp, y, m], p] === 0, Return[None, Module]];
+  (* y regular over z = infinity after y = yl z^k (as the finite frames'
+     y = V/u^k): deg_z of the coefficient of y^j at most k (m - j); the fibre
+     there is Sum_j [z^(k (m - j))] c_j(z) yl^j *)
+  k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[gp, y, j], z]/(m - j)], {j, 0, m - 1}]]];
+  gb = gfMod[Sum[Coefficient[Coefficient[gp, y, j], z, k (m - j)] yl^j, {j, 0, m}], p];
+  If[Exponent[gb, yl] =!= m || gfMod[Discriminant[gb, yl], p] === 0, Return[None, Module]];
+  gu = gfMod[gp /. {z -> u, y -> V}, p];
+  Bp = catchTrager[generalCurve[gu, V, u, k, fieldGF[p]]];
+  If[tragerFailQ[Bp], Return[None, Module]];
+  fl = Select[FactorList[gb, Modulus -> p], !FreeQ[#[[1]], yl] &];
+  If[!(Length[fl] === 1 && fl[[1, 2]] === 1 && Exponent[fl[[1, 1]], yl] === m),
+    If[!TrueQ[tragerOption["SplitFrame"]] || !TrueQ[generalSplitFrameAllowed], Return[None, Module]];
+    Bp = generalFrameModPSplit[Bp, gb, yl, k, p];
+    If[Bp === None, Return[None, Module]]];
+  <|"Bp" -> Bp, "b" -> Infinity, "k" -> k, "u" -> u, "V" -> V, "gb" -> gb, "gy" -> yl|>];
 
 generalSplitFrameForce::usage = "generalSplitFrameForce (default False) is a test hook: when True, generalFrameModP skips the inert fibres and always takes the split frame (tragerOption[\"SplitFrame\"] must be True), so that the order of a class can be compared between the two frames at the same prime (the order is a class invariant).";
 generalSplitFrameForce = False;
+
+generalInfinityFrameForce::usage = "generalInfinityFrameForce (default False) is a test hook: when True, generalFrameModP takes the record's own infinity (generalFrameModPInfinity) at every prime, so that orders there can be compared with the finite frames' at the same prime.";
+generalInfinityFrameForce = False;
 
 generalFrameModPSplit::usage = "generalFrameModPSplit[Bp, gb, y, k, p] adds to the frame record Bp over GF(p) (variables u, V, y = V/u^k regular over u = infinity) the data of its fibre at infinity when that fibre has several places P_i (unramified: gb = g(b, y) squarefree of degree m): \"infUnit\" -> <|\"T\" -> T, \"ginf\" -> gb, \"y\" -> y|>. T is the constant matrix with u^(-delta_i) w_i = Sum_l T[[i, l]] y^l modulo v = 1/u, so a leading vector N at infinity (rowLeadAtInfinity) is the class N.T of O_inf/v O_inf = GF(p)[y]/(gb) = Prod_i GF(P_i), a unit exactly when gcd(N.T, gb) = 1 (jacReduce). None when T is not invertible (an internal inconsistency of the record: it then declines the prime).";
 generalFrameModPSplit[Bp_Association, gb_, y_Symbol, k_Integer, p_Integer] := Module[
@@ -199,11 +228,14 @@ generalModPData[ctx_Association, p_Integer] := Module[
   (* over GF(p^f) an inert place of degree m splits into gcd(m, f) places:
      the unit-leading reduction of the split frame then applies *)
   If[f > 1 && !KeyExistsQ[Bp, "infUnit"],
-    Bp = generalFrameModPSplit[Bp, gfMod[gfMod[B["g"], p] /. z -> fr["b"], p], Y, fr["k"], p];
+    Bp = generalFrameModPSplit[Bp, fr["gb"], fr["gy"], fr["k"], p];
     If[Bp === None, Return[None, Module]]];
   (* the remainder r dz in the frame: z = b + 1/u, Y = V/u^k, dz = -du/u^2 *)
   rexpr = afToY[B, ctx["r"], Y];
-  ru = rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]];
+  ru = If[fr["b"] === Infinity,
+    (* the record's own coordinates: z = u, Y = V, dz = du *)
+    rc[Fp, Together[rexpr /. {z -> u, Y -> V}]],
+    rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]]];
   el = elementFromExpr[Fp, Bp, ru, V];
   dens = Denominator[rc[Fp, #]] & /@ el;
   Dnp = kMonic[Fp, gfMod[PolynomialLCM[Sequence @@ Join[{1}, dens], Modulus -> p], p], u];
@@ -223,8 +255,13 @@ generalModPData[ctx_Association, p_Integer] := Module[
      multiples, or a prime used only to confirm an order (generalOrderModPGiven),
      never needs it.  The range test stays here, so the primes accepted are
      the same *)
+  (* above the place-count range (p^genus > 4*10^7) the class number cannot
+     be had; such a prime still serves as the SECOND prime of the two-prime
+     rule and as the screening prime, which read no class number
+     (generalOrderModPGiven, generalTorsionScreen): generalGoodPrimesScan
+     takes it only after a first prime within the range *)
   h = If[TrueQ[tragerOption["LazyClassNumber"]] && p^B["genus"] > tragerOption["EagerClassNumberMaxOrder"],
-    If[p^B["genus"] > 4*10^7, None, Missing["Lazy"]],
+    If[p^B["genus"] > 4*10^7 && !TrueQ[tragerOption["SecondPrimeUnbounded"]], None, Missing["Lazy"]],
     generalClassNumberMemo[gfMod[B["g"], p], Y, z, p, B["genus"], f]];
   If[h === None, Return[None, Module]];
   <|"p" -> p, "F" -> Fq, "f" -> f, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
@@ -352,12 +389,19 @@ generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
     r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
   If[Length[r] < k,
     throwUnimplemented["TorsionGeneral:no-good-primes",
-      "general torsion: no good primes in range (the class group mod p is computed only for p^genus <= 4*10^7)", <|"found" -> Length[r]|>]];
+      "general torsion: no good primes in range (the class group at the first prime is computed only for p^genus <= 4*10^7)", <|"found" -> Length[r]|>]];
   r];
 
 generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: up to k reductions at the least good primes above p0 (fewer when the range -- 60 primes, p^genus <= 4*10^7 -- runs out).";
 generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
-  While[Length[found] < k && ++tries <= 60 && p^ctx["B"]["genus"] <= 4*10^7,
+  (* the FIRST prime of a pair needs its class number (the exact order there,
+     generalOrderModP), so p^genus within the place-count range; the second
+     prime and a single screening prime (k = 1) read none (Weil bound,
+     generalOrderModPGiven) and may be as large as the search goes
+     (tragerOption["SecondPrimeUnbounded"]; False: every prime in range) *)
+  While[Length[found] < k && ++tries <= 60 &&
+        (TrueQ[tragerOption["SecondPrimeUnbounded"]] && (Length[found] > 0 || k === 1) ||
+         p^ctx["B"]["genus"] <= 4*10^7),
     md = generalModPData[ctx, p];
     If[md =!= None, AppendTo[found, md]];
     p = NextPrime[p]];

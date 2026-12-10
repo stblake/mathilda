@@ -7104,6 +7104,12 @@ set_tests_properties(trager_torsion_stress_tests PROPERTIES TIMEOUT 7200)
 add_executable(trager_completeness_tests test_trager_completeness.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_completeness_tests PRIVATE ../src)
 add_test(NAME trager_completeness_tests COMMAND trager_completeness_tests)
+add_executable(trager_completeness_torsion_tests test_trager_completeness_torsion.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_completeness_torsion_tests PRIVATE ../src)
+add_test(NAME trager_completeness_torsion_tests COMMAND trager_completeness_torsion_tests)
+add_executable(trager_high_genus_tests test_trager_high_genus.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_high_genus_tests PRIVATE ../src)
+add_test(NAME trager_high_genus_tests COMMAND trager_high_genus_tests)
 
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).
