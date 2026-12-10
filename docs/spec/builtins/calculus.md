@@ -4738,6 +4738,8 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
   -I gamma`), the symmetrised divisor `Sum_{d | rad e} (rad e/d) mu(d) Delta(Z^d -
   gamma^d)` is used. Factors whose roots are rational multiples of each other are taken
   together as one orbit class.
+- *Scope.* This applies over the constant field Q. With I, radical or Root constants the
+  former order stays.
 - *Fallback.* Trager's Q-basis over the splitting field of the residue polynomial runs
   only when an orbit divisor is not shown torsion. That happens when the residues
   satisfy Q-linear relations beyond the residue theorem, the root-of-unity symmetry and

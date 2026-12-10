@@ -102,8 +102,14 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
      residues may satisfy Q-linear relations beyond those the orbit divisor
      absorbs), and neither is a decline of the orbit attempt (the general
      torsion without good primes in range): the former route follows.
+     Over a constant field other than Q (I, radical or Root constants) the
+     former order stays: the orbit fields are then absolute fields over K0,
+     and on 1/((1 + I Sqrt[3] + x) (8 + x^3)^(1/3)) the orbit attempt took
+     over 150 s where the Q-basis takes 22 s; with general constants the
+     orbits already come first below.
      tragerOption["MinimalFieldLogPart"] -> False restores the former order *)
-  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && Max[degs] > 1 && crude > Max[degs],
+  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && tragerAlgConstants === {} &&
+     !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants] && Max[degs] > 1 && crude > Max[degs],
     orbitsTried = True;
     attempt = catchTrager[tragerOrbitLogPart[ctx, r, Y]];
     If[tragerFailQ[attempt] && MemberQ[{"NonElementary", "Internal"}, attempt[[1]]], Throw[attempt, "TragerFail"]];

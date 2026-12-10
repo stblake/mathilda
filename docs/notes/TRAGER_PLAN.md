@@ -1484,8 +1484,12 @@ has residue `alpha` at every place of `Delta_alpha`. At P its residue is
 answer is `RootSum` over the factors of R over K. This was already the route in genus 0
 and for large splitting fields. It is now the first construction whenever the field of
 all residues is larger than the field of one (`tragerOption["MinimalFieldLogPart"]`).
-In positive genus the trace certificate (which also needs only the field of one
-residue) still runs before it. Most non-elementary integrands are decided there, and
+It applies over the constant field Q. Over I, radical or Root constants the orbit
+fields are absolute fields over K0, and on
+`1/((1 + I Sqrt[3] + x)(8 + x^3)^(1/3))` the orbit attempt took over 150 s where the
+Q-basis takes 22 s. There the former order stays; with general constants the orbits
+already came first. In positive genus the trace certificate (which also needs only the
+field of one residue) still runs before it. Most non-elementary integrands are decided there, and
 an orbit attempt is not paid for. A decline inside the orbit attempt is no verdict
 either: the general torsion without good primes in range on `y^6 = G` was one in the
 stress run before this order was fixed.
@@ -1600,6 +1604,12 @@ order:
      `-Sqrt[2/5]/3 ArcTanh[Sqrt[5/2]/y]`.
 7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
    sample points, so the answer is real where the integrand is (`arcTanhOrient`).
+
+The real form now takes the summands of the answer without expanding them
+(`presentTerms` instead of `Expand`). Expand distributed the algebraic part over its
+numerator, one fraction per monomial: `G-s7-cbrt-mixed-001` went from leaf 1681 to
+2238, beyond the size the pass would touch, and with the split removed it is 827. The
+pass takes answers up to three times the real form's size limit.
 
 A quadratic `RootSum` family is expanded with the quadratic formula rather than Solve,
 so that complex roots come out as `I Sqrt[d]`, which the real form rewrites, and not as

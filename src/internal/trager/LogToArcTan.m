@@ -106,7 +106,12 @@ signChanges[e_, x_Symbol] := Module[{vals, pts = {-10, -5, -3, -2, -1, -1/2, -1/
 realForm::usage = "realForm[F, x] rewrites the antiderivative F (a sum of algebraic terms, coef Log[u] terms and RootSums) in real form: small RootSums are expanded, every coef Log[u] term with complex numbers is replaced by its formal real part, and the remaining terms are kept. It returns F unchanged when it has no complex numbers.";
 realForm[F_, x_Symbol] := Module[{G = expandRootSums[F], terms},
   If[FreeQ[G, Complex] && FreeQ[G, RootSum], Return[G /. Log[u_] :> Log[tidyLog[u, x]]]];
-  terms = If[Head[Expand[G]] === Plus, List @@ Expand[G], {Expand[G]}];
+  (* the summands without expanding them: Expand distributes the algebraic
+     part over its numerator, one fraction per monomial, which the
+     presentation pass then cannot afford to collect again
+     (tragerOption["LogPresentation"]; the former split otherwise) *)
+  terms = If[TrueQ[tragerOption["LogPresentation"]], presentTerms[G, x],
+    If[Head[Expand[G]] === Plus, List @@ Expand[G], {Expand[G]}]];
   Total[Function[t,
     Which[
       MatchQ[t, Log[_]], realFormTerm[1, First[t], x],
@@ -237,7 +242,10 @@ collectLogArgs[f_, F_, x_Symbol] := Module[{gens, G, nargs},
 
 presentLogs::usage = "presentLogs[f, F, x] is the verified antiderivative F with its algebraic part collected in the powers of the radicals (collectAlgebraic) and its logarithmic part rewritten by the identities above (RootSum content, combination of logarithms with coefficients equal up to sign, ArcTanh of a conjugate pair, half angle), each argument collected again (collectArg); kept when it is no larger (LeafCount) and verifies again (antiderivativeQ), else F. tragerOption[\"LogPresentation\"] -> False returns F.";
 presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
-  If[!TrueQ[tragerOption["LogPresentation"]] || LeafCount[F] > tragerOption["RealFormMaxLeaves"], Return[F]];
+  (* up to three times the real form's size limit: the pass is bounded by
+     tragerOption["RealFormTime"] (one second per combined group), and the
+     answers it shrinks most are the large ones (conjugate ArcTan pairs) *)
+  If[!TrueQ[tragerOption["LogPresentation"]] || LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F]];
   gens = radicalGenerators[f, x];
   G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, gens, x], tragerOption["RealFormTime"], F]];
   If[G =!= F && LeafCount[G] <= LeafCount[F] &&
