@@ -515,6 +515,74 @@ the residue ideals (3.5 s).
   pivots, which is what the Gauss-lemma argument needs. So the small-multiples search
   stays a heuristic with an exact check of its result, and its None a decline.
 
+## The claim: Trager's algorithm over Qbar(x) (unreleased: Trager scope)
+
+**What is claimed.** An integrand that is an algebraic function of x over Qbar, with
+algebraic-number constants, gets one of two answers from
+`Integrate[f, x, Method -> "Trager"]`, `Trager`TragerIntegrate[f, x]` or
+`Trager`TragerIntegrateCurve[f, {F, y}, x]`:
+- a verified antiderivative, or
+- a certificate that none is elementary.
+
+It does not get "implementation incomplete", with one exception, listed under
+"Exceptions inside the class" below. The class is:
+- the integrand: radicals in x (one, several, nested), or a function on a plane curve
+  `F(x, y) = 0` that is irreducible over Q, or over Q(constants) when F has constants;
+- the constants: explicit algebraic numbers, that is rationals, I, radicals (also of
+  negative and complex numbers, nested), Root objects (any number, with or without a
+  ToNumberField primitive element) and AlgebraicNumber. They may appear anywhere in
+  the integrand or in F.
+
+**Verification and certificates.**
+- An antiderivative is checked exactly: `PossibleZeroQ[D[F, x] - f]`, or `curveZeroQ`
+  modulo the curve.
+- A non-elementarity proof is one of Trager's certificates:
+  - the Hermite remainder has a pole at infinity;
+  - the remainder minus the log part is a nonzero holomorphic differential;
+  - a residue divisor has infinite order.
+- Infinite order is shown in one of three ways:
+  - the orders modulo two good primes disagree in their prime-to-pq parts;
+  - a trace functional's divisor has infinite order (over Q, or at a good
+    specialisation of parameters);
+  - the only possible order N fails at a further prime.
+- Orders come from class numbers h = L(1):
+  - by place counts inside `p^genus <= 4*10^7`;
+  - by p-adic cohomology outside it (Kedlaya, Gaudry-Guerel).
+
+  Lagrange (`h cl = 0`) is asserted before an order is read, so an h that is not a
+  multiple of the order cannot produce a certificate.
+- The sites a bug would reach are `throwInternal`. They give "failed: internal ...",
+  never a verdict.
+
+**Exceptions inside the class** (reported as "implementation incomplete", with a site
+id):
+- `TorsionGeneral:no-good-primes` and `TorsionGeneral:class-number`. These are curves of
+  genus >= 13 above the place-count range at every good prime, that are neither of
+  degree 2 in y nor a binomial `y^m = F` with F squarefree mod p: general plane curves,
+  and radicals with mixed multiplicities. Closing them needs Tuitman's algorithm.
+- `TragerGeneral:constantFieldAnswer`. No probe reaches it. It would need a
+  conjugate-component answer that curveZeroQ cannot prove.
+
+**Outside the class, and how it is reported.**
+- Symbolic parameters (`Sqrt[x^3 + a]`). Phase 4.4 decides most of them. What it does
+  not is "implementation incomplete" at a parameter site:
+  `Trager:parameters-with-constants`, `Trager:logpart` (over Q(a)),
+  `Trager:algebraic-constant` (Validate.m: a radical of a parameter),
+  `Trager:not-algebraic`.
+- Transcendental constants. One of Pi or E becomes a parameter. Both together report
+  `Trager:radicand-not-rational` or `Trager:not-algebraic`.
+- Constants given as values of transcendental functions (`Cos[Pi/7]`) are reported as
+  a transcendental function, outside the class.
+- Non-algebraic integrands (`x^Sqrt[2]`, `g[x]`, `Sin[x] Sqrt[x]`) are declined,
+  pointing to Method -> "Bronstein" for Log/Exp towers.
+- Reducible curves and zero divisors of reducible radicals are declined.
+- `Trager:constants` is reached only by the Bertrand and Bronstein callers, which
+  declare their own constant field.
+
+**Costs.** A verdict can be slow. The known slow inputs are listed in the audit
+section ("Still without a verdict") and the p-adic section (first primes large because
+of residue fields). These are resources, not gaps.
+
 ## Completeness audit (current)
 
 Every `throwUnimplemented` site of `src/internal/trager/*.m` was probed again at v0.7056

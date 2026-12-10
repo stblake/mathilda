@@ -4889,6 +4889,83 @@ Scope and limits:
 - Log arguments over a large residue field are verified but not yet simplified.
   `Trager\`$LastEngine` names the engine of the last call.
 
+**Scope: Trager's algorithm over Qbar(x) (unreleased: Trager scope).** The claim the
+implementation makes, and what lies outside it.
+
+*Covered.* An integrand `f` that is an algebraic function of `x` over Qbar, with
+algebraic-number constants, gets either a verified antiderivative or a certificate
+that it has no elementary antiderivative. "Implementation incomplete" is not the
+answer, except in the one case under "Inside the class, but not yet decided" below.
+Two forms of input are covered:
+- `f` written with radicals in `x`. This includes one radical, several radicals (Kummer
+  split and compositum curve), and nested radicals (Unnest, then a general curve).
+  This is `Integrate[f, x, Method -> "Trager"]` and `Trager`TragerIntegrate[f, x]`.
+- `f(x, y)` on a plane curve `F(x, y) = 0`, via `Trager`TragerIntegrateCurve[f, {F, y}, x]`.
+
+The constants may be any explicit algebraic numbers:
+- rationals and I;
+- radicals of rationals, including even roots of negative numbers;
+- nested and complex radicals;
+- Root objects (any number of them, with or without a primitive element known to
+  `ToNumberField`);
+- AlgebraicNumber objects.
+
+They may appear anywhere: as factors, in denominators, in the radicand, and in the
+curve's equation. A curve over Q that is not absolutely irreducible is integrated over
+its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
+
+*How each answer is justified.*
+- An antiderivative is returned only after the exact check
+  `PossibleZeroQ[D[F, x] - f]`, or `curveZeroQ` on the curve.
+- A "not elementary" answer is one of Trager's certificates: a pole at infinity, or a
+  nonzero holomorphic remainder, or a residue divisor of infinite order. Infinite
+  order is shown by its orders modulo two good primes, by a trace functional, or by a
+  refuted only possible order.
+- The order of a divisor modulo p comes from the class number `h = L(1)`, after
+  Lagrange (`h cl = 0`) is asserted:
+  - the place counts give L for `p^genus <= 4*10^7`;
+  - beyond that, p-adic cohomology gives it (`c["LPolynomial", Modulus -> p]`):
+    Kedlaya's algorithm for curves of degree 2 in y, and Gaudry and Guerel's for
+    binomials `a_m y^m + a_0`.
+
+*Outside the claim, and how it is reported.*
+- **Symbolic parameters** (`Sqrt[x^3 + a]`). Phase 4.4 decides most of these, but not
+  all. The remaining gaps report "implementation incomplete" with a site id:
+  `Trager:parameters-with-constants`, `Trager:logpart` over Q(a),
+  `Trager:algebraic-constant` (the radical of a parameter), `Trager:not-algebraic`.
+- **Transcendental constants.** One of Pi or E is taken as a parameter, since
+  Q(Pi) and Q(a) are isomorphic. Both together (`Sqrt[x^3 + Pi + E]`) report
+  "implementation incomplete" (`Trager:radicand-not-rational`), because their
+  algebraic independence is open.
+- **Constants written as values of transcendental functions** (`Cos[Pi/7]`) are
+  reported as a transcendental function, outside the class. Write them as radicals,
+  Root objects or AlgebraicNumber.
+- **Non-algebraic integrands** (`x^Sqrt[2]`, `Sqrt[x] Sin[x]`, an unknown `g[x]`) are
+  declined as outside Trager's class. Integrate comes back unevaluated, or points to
+  `Method -> "Bronstein"` for Log/Exp towers.
+- **Curves that are reducible over Q** (`{y^2 - x^2, y}`) decline with `integralBasis`.
+  The integrand is not a function on an irreducible curve. A reducible radical
+  declines in the same way when the denominator vanishes on a component.
+
+*Inside the class, but not yet decided.* One kind of curve can still report
+"implementation incomplete" (`TorsionGeneral:no-good-primes`, or
+`TorsionGeneral:class-number`). It is a curve of genus at least 13 whose every good
+prime has p^genus above the place-count range, and which is neither of degree 2 in y
+nor a binomial `y^m = F` with F squarefree. Examples are a general plane curve, or a
+radical with factors of mixed multiplicity, such as `((x^14 + 1)^2 (x^13 + 2))^(1/3)`
+(genus 26). Its class number needs Tuitman's algorithm, which is not built. One more
+site, `TragerGeneral:constantFieldAnswer`, is kept but no probe reaches it. It would
+need a conjugate-component answer that `curveZeroQ` cannot prove.
+
+*Resources.* A verdict can cost more than a session allows. These inputs are slow:
+- residue fields of high degree over a large constant field;
+- a p-adic L-polynomial at a large first prime (the genus-14 witness takes 2 minutes);
+- a few K0 components;
+- the timeouts listed in `docs/notes/TRAGER_PLAN.md`.
+
+These are costs, not gaps. The audit table in TRAGER_PLAN.md ("Completeness audit
+(current)") lists every remaining site and its class.
+
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental
 constant with derivative 0, and the constant field is C = Q(a, b, ...). Every verdict
