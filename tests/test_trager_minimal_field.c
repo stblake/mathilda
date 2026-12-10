@@ -70,6 +70,28 @@ static void test_scaled_orbits(void) {
             " PossibleZeroQ[D[r, x] - f] && tragerLogRoutes === {\"OrbitFailed\", \"QBasis\"}]");
 }
 
+static void test_symmetrised_divisor(void) {
+    /* the symmetrised orbit divisor on y^4 = G (residues gamma, I gamma, -gamma,
+     * -I gamma): forced on the remainder of 1/(x (x^4 + 1)^(1/4)), Y = y^3 on
+     * Y^4 = (x^4 + 1)^3, its log part has exactly the residues (zero residual) */
+    char* r = tr_eval(
+        "mfCtx[cc_, mm_Integer, GG_] := Module[{F0 = fieldQ[], B0, f0, sh, z0, w0, B1, her, r0, cr, num, den, rs},"
+        "  B0 = curveBasis[mm, GG, x]; f0 = PadRight[{0, Together[cc]}, mm];"
+        "  If[regularAtInfinityQ[F0, B0, f0], w0 = x; B1 = B0,"
+        "    z0 = Unique[\"z\"]; sh = shiftCurve[cc, mm, GG, x, z0]; w0 = z0;"
+        "    B1 = curveBasis[mm, sh[\"G\"], z0]; f0 = PadRight[{0, sh[\"c\"]}, mm]];"
+        "  her = hermiteReduce[B1, f0]; r0 = her[\"Remainder\"]; cr = Together[r0[[2]]];"
+        "  num = Numerator[cr]; den = Denominator[cr];"
+        "  rs = componentResiduePolynomial[num, den, mm, B1[\"G\"], w0];"
+        "  Join[rs, <|\"B\" -> B1, \"genus\" -> curveGenus[mm, GG, x], \"N\" -> num, \"E\" -> den,"
+        "    \"Ep\" -> Expand[D[den, w0]], \"Ysym\" -> Unique[\"Yk\"], \"rem\" -> r0|>]]; True");
+    free(r);
+    TR_TRUE("Module[{ctx = mfCtx[1/(x (x^4 + 1)), 4, (x^4 + 1)^3], orb},"
+            " orb = tragerOrbitLogTerms[ctx, True];"
+            " residueSymmetry[ctx[\"R\"], ctx[\"Z\"]] === 4 && ListQ[orb] && orb =!= {} &&"
+            " afZeroQ[baseField[], kauersResidual[ctx, ctx[\"rem\"], orb]]]");
+}
+
 static void test_genus0_multiquadratic(void) {
     /* genus 0, residues from two quadratic factors: two quadratic orbits, not
      * the quartic compositum */
@@ -97,6 +119,7 @@ int main(void) {
     TC_TIMED(test_helpers);
     TC_TIMED(test_reproducers);
     TC_TIMED(test_scaled_orbits);
+    TC_TIMED(test_symmetrised_divisor);
     TC_TIMED(test_genus0_multiquadratic);
     TC_TIMED(test_nonelementary_unchanged);
     printf("trager_minimal_field: %d assertions passed\n", tr_assertions);

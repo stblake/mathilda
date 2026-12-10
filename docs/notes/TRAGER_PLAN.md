@@ -1589,6 +1589,10 @@ order:
 7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
    sample points, so the answer is real where the integrand is (`arcTanhOrient`).
 
+The pass also runs on the answers of the Kummer split and of Unnest, after their own
+verification, because both substitute back an answer that was presented in the image's
+radicals. `1/(Sqrt[x] + x^(1/3))` goes from leaf 447 to 298 (FriCAS: 32, see M6).
+
 The reproducers, after this pass:
 
 | integrand | before | after | GeneralisedGoursat |

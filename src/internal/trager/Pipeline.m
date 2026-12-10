@@ -717,7 +717,7 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
         Switch[kr,
           {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],
           {"failed" | "implementation incomplete", __}, Null,
-          _, Return[tragerParamPresent[f, kr, x], Module]]]]];
+          _, Return[presentLogs[f, tragerParamPresent[f, kr, x], x], Module]]]]];
   (* nested radicals, which canonicalForm rejects: exact changes of variable
      down to flat radicals (src/internal/algebraic/Unnest.m), the image
      integrated here, the answer mapped back and verified *)
@@ -786,7 +786,9 @@ tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, b
   (* the back-substitution is literal (each generator is a radical of f), so
      the answer holds wherever the image's does; confirmed over complex x *)
   If[!antiderivativeQ[f, F, x], throwDecline["unnested answer not verified"]];
-  F];
+  (* the image's answer was presented in the image's radicals; the literal
+     back-substitution is presented again in f's (presentLogs verifies) *)
+  presentLogs[f, F, x]];
 
 evaluateRootSumBodies::usage ="evaluateRootSumBodies[e] evaluates the (held) body of every RootSum in e, so that substitutions made into it -- the user's radical for the curve generator -- are simplified like the rest of the answer.";
 evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Unique["s"], b1},
