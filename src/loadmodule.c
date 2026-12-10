@@ -607,6 +607,33 @@ int mathilda_lazy_load_module(MthLazyLoad* st, const char* relpath) {
     return ok;
 }
 
+/* Lazily loaded package contexts (see loadmodule.h). */
+#define MTH_LAZY_CTX_MAX 8
+static struct { const char* ctx; MthLazyCtxLoader loader; int busy; } g_lazy_ctx[MTH_LAZY_CTX_MAX];
+static int g_lazy_ctx_n = 0;
+
+void mathilda_lazy_context_register(const char* ctx, MthLazyCtxLoader loader) {
+    if (!ctx || !loader) return;
+    for (int i = 0; i < g_lazy_ctx_n; i++)
+        if (strcmp(g_lazy_ctx[i].ctx, ctx) == 0) { g_lazy_ctx[i].loader = loader; return; }
+    if (g_lazy_ctx_n >= MTH_LAZY_CTX_MAX) return;
+    g_lazy_ctx[g_lazy_ctx_n].ctx = ctx;
+    g_lazy_ctx[g_lazy_ctx_n].loader = loader;
+    g_lazy_ctx[g_lazy_ctx_n].busy = 0;
+    g_lazy_ctx_n++;
+}
+
+void mathilda_lazy_context_touch(const char* pattern) {
+    if (!pattern) return;
+    for (int i = 0; i < g_lazy_ctx_n; i++) {
+        size_t k = strlen(g_lazy_ctx[i].ctx);
+        if (strncmp(pattern, g_lazy_ctx[i].ctx, k) != 0 || g_lazy_ctx[i].busy) continue;
+        g_lazy_ctx[i].busy = 1;
+        g_lazy_ctx[i].loader();
+        g_lazy_ctx[i].busy = 0;
+    }
+}
+
 /* LoadModule["relpath"] -> True if the module was found and loaded (or had
  * already been loaded), False otherwise. */
 Expr* builtin_loadmodule(Expr* res) {

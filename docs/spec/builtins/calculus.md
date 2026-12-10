@@ -4958,6 +4958,42 @@ longer instead of declining; a time limit is the caller's (`TimeConstrained`).
 - an internal invariant failure (a bug never becomes an answer or a false
   certificate).
 
+**Outside the algebraic class: Integrate::tragerclass** (unreleased: Trager
+outside-class warning). Trager's method decides algebraic integrands. Under the
+explicit `Method -> "Trager"` (or `"TragerKauers"`), an integrand outside that class
+returns unevaluated with the warning `Integrate::tragerclass`, not
+`Integrate::incomplete`. It has two forms:
+- **A transcendental function** (`Sin[x] Sqrt[x]`, `E^x/Sqrt[x]`, `Sqrt[x] Log[x]`): the
+  warning suggests `Method -> "Bronstein"`, which takes elementary towers of Log and Exp:
+
+  ```
+  In[1]:= Integrate[E^x/Sqrt[x], x, Method -> "Trager"]
+  Integrate::tragerclass: The integrand E^x/Sqrt[x] holds a transcendental function of x:
+  Method -> "Trager" decides algebraic functions only; try Method -> "Bronstein", which
+  takes elementary towers of Log and Exp.
+  Out[1]= Integrate[E^x/Sqrt[x], x, Method -> "Trager"]
+  ```
+
+- **No algebraic function at all**, and not Bronstein material either: a power with an
+  exponent that is not rational (`x^Sqrt[2]`, `x^a`), `x` inside an unknown function
+  (`Sqrt[x] f[x]`), or a denominator that vanishes identically on a component of a
+  reducible radical (`1/(Sqrt[x^2] - x)`). The plain form gives the reason without a
+  suggestion.
+
+Further details:
+- The warning goes through the message funnel. `Quiet[...]` and
+  `Quiet[..., Integrate::tragerclass]` silence it, and `Check` sees it.
+- The method's result list is unchanged (`{"implementation incomplete", reason}` or
+  `{"failed", reason}`). So Bronstein, the Kummer split, ParallelMixed and the Automatic
+  cascade, which call the same routine, behave exactly as before.
+- The cascade does not print the warning.
+- Nested radicals and radical composita are algebraic, so they keep
+  `Integrate::incomplete` when the general engine does not decide them.
+
+The mechanism is `Trager`$LastOutcome`, the record of the last failure: its class and
+whether the integrand is outside the class (`"Bronstein"`, `"plain"`). It is read
+through `Trager`TragerOutsideClass[]` by the pinned method only.
+
 Algebraic and complex constants are accepted: `Integrate[1/Sqrt[x^2 + Sqrt[2]], x,
 Method -> "Trager"]` is `Log[x + Sqrt[Sqrt[2] + x^2]]`, and `1/Sqrt[x^3 + I]` is
 certified non-elementary.
@@ -6762,6 +6798,16 @@ public context itself (the predicates, `TragerIntegrate`, `BronsteinIntegrate`) 
 exported. Both packages load on first use (`Integrate[..., Method -> "Trager" |
 "Bronstein"]`, a predicate, or `LoadModule["trager/Trager.m"]`), and the aliases exist
 from then on.
+
+`Names` loads such a package when its pattern names the package's context. Since
+`?Trager`*` is `Names` underneath, it lists the whole library even in a fresh session,
+where only the C-registered predicate existed before (unreleased: lazy package
+contexts). The mechanism is a registry of lazily loaded contexts and their loaders
+(`mathilda_lazy_context_register` / `mathilda_lazy_context_touch`, `src/loadmodule.c`):
+- `src/calculus/integrate.c` registers `Trager`` and `Bronstein``.
+- A re-entrancy guard covers the package's own `Names` calls while it loads.
+- A public name merely mentioned before the load (a bare `Trager`Hnf`) still gets its
+  alias. Only names that already have definitions or attributes are skipped.
 
 ## Integrate`SigmaDecomposition — Cherry 1986 Theorem 4.4
 

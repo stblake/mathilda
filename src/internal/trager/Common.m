@@ -64,9 +64,21 @@ catchTrager[expr_] := Catch[expr, "TragerFail"];
 (* package the same way.                                                      *)
 (* -------------------------------------------------------------------------- *)
 tragerExportLibrary::usage = "tragerExportLibrary[pub, priv] makes every function of the private context priv (a symbol with DownValues and a usage message) visible in the public context pub as an alias pub <> Name, Name the short name with its first letter capitalised: the same attributes, the call passed on, the usage of the function, Protected. Names that exist already in pub, System` or Mathilda` are skipped. Returns the list of public names made.";
+tragerAliasUsage::usage = "tragerAliasUsage[P, short, full, u] is the usage of the public alias P of the library function short (full name full) whose usage is u: u with its leading call form short[...] written with P (as the usage of Risch`PolyDivide begins Risch`PolyDivide[a, b, t]), or P: u when u does not begin with it, followed by the implementation's name.";
+tragerAliasUsage[P_String, short_String, full_String, u_String] :=
+  If[StringStartsQ[u, short <> "["], P <> StringDrop[u, StringLength[short]], P <> ": " <> u] <>
+    " (Implementation: " <> full <> ".)";
+
 tragerExportLibrary[pub_String, priv_String] := Module[{made = {}, taken},
   (* the names in use, read once (a Names call per candidate cost ~1 s per package) *)
-  taken = Association[(Last[StringSplit[#, "`"]] -> True) & /@ Join[Names[pub <> "*"], Names["System`*"], Names["Mathilda`*"]]];
+  (* a public name is taken only when it already means something (definitions
+     or attributes: TragerIntegrate, the predicates set in C).  A bare symbol
+     made by mentioning Trager`Hnf before the package loaded is not: it gets
+     the alias like any other *)
+  taken = Association[(Last[StringSplit[#, "`"]] -> True) & /@ Join[
+    Select[Names[pub <> "*"], Function[nm, With[{q = If[StringStartsQ[nm, pub], nm, pub <> nm]},
+      TrueQ[ToExpression["Length[DownValues[" <> q <> "]] > 0 || Length[OwnValues[" <> q <> "]] > 0 || Attributes[" <> q <> "] =!= {}"]]]]],
+    Names["System`*"], Names["Mathilda`*"]]];
   Do[
     Module[{short, cap, P, full = name},
       (* Names gives the short name for the current context (the package is
@@ -80,8 +92,7 @@ tragerExportLibrary[pub_String, priv_String] := Module[{made = {}, taken},
           ToExpression[
             "Attributes[" <> P <> "] = Attributes[" <> full <> "]; " <>
             P <> "[Trager`Private`tragerExportArgs___] := " <> full <> "[Trager`Private`tragerExportArgs]; " <>
-            P <> "::usage = \"" <> P <> " is the library function " <> short <> " of the package (implementation " <>
-              full <> "): \" <> MessageName[" <> full <> ", \"usage\"]; " <>
+            P <> "::usage = tragerAliasUsage[\"" <> P <> "\", \"" <> short <> "\", \"" <> full <> "\", MessageName[" <> full <> ", \"usage\"]]; " <>
             "Protect[" <> P <> "]"];
           AppendTo[made, P]]]],
     {name, Names[priv <> "*"]}];
@@ -95,15 +106,27 @@ tragerRetryableQ[tragerFail["Decline" | "Unimplemented" | "Incomplete" | "Consta
 tragerRetryableQ[_] := False;
 
 failToList::usage = "failToList[tragerFail[class, reason, info]] is the list returned to Integrate: {\"not elementary\", reason} for a certificate, {\"implementation incomplete\", reason} for an Incomplete or Unimplemented stop, {\"failed\", reason} otherwise (an internal error is reported as {\"failed\", \"internal: \" <> invariant}).";
-failToList[tragerFail["NonElementary", reason_, _]] := {"not elementary", reason};
-failToList[tragerFail["Incomplete", reason_, _]] := {"implementation incomplete", reason};
-failToList[tragerFail["Unimplemented", reason_, _]] := {"implementation incomplete", reason};
+(* the failure list, and Trager`$LastOutcome recording its class and whether
+   the integrand is outside the class the method decides ("outside" in the
+   failure's info: "Bronstein" for a transcendental function, the Log/Exp
+   towers Method -> "Bronstein" takes; "plain" for an integrand that is not an
+   algebraic function at all).  The list itself is unchanged, so every caller
+   (Bronstein, the Kummer pieces, the cascade) behaves as before; only the
+   explicit method's message reads the record (Trager`TragerOutsideClass,
+   Integrate`Trager in src/calculus/integrate.c) *)
+failToList[e : tragerFail[cls_, _, info_]] := (
+  Trager`$LastOutcome = <|"Class" -> cls, "Outside" -> If[AssociationQ[info], Lookup[info, "outside", None], None]|>;
+  failToListBase[e]);
+failToListBase::usage = "failToListBase[tragerFail[class, reason, info]] is the list of failToList, without the record.";
+failToListBase[tragerFail["NonElementary", reason_, _]] := {"not elementary", reason};
+failToListBase[tragerFail["Incomplete", reason_, _]] := {"implementation incomplete", reason};
+failToListBase[tragerFail["Unimplemented", reason_, _]] := {"implementation incomplete", reason};
 (* "ConstantField": the general record found dim L(0) > 1, the signal that
    TragerIntegrateCurve answers by the constant-field route; reported as
    incomplete only where no caller takes that route *)
-failToList[tragerFail["ConstantField", reason_, _]] := {"implementation incomplete", reason};
-failToList[tragerFail["Decline", reason_, _]] := {"failed", reason};
-failToList[tragerFail["Internal", reason_, _]] := {"failed", "internal: " <> reason};
+failToListBase[tragerFail["ConstantField", reason_, _]] := {"implementation incomplete", reason};
+failToListBase[tragerFail["Decline", reason_, _]] := {"failed", reason};
+failToListBase[tragerFail["Internal", reason_, _]] := {"failed", "internal: " <> reason};
 
 (* -------------------------------------------------------------------------- *)
 (* Predicates on the base field Q.                                            *)

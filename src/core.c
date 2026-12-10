@@ -4606,6 +4606,9 @@ Expr* builtin_information(Expr* res) {
     else if (arg->type == EXPR_STRING) sym_name = arg->data.string;
     
     if (!sym_name) return NULL;
+    /* a name in a lazily loaded package context (?Trager`Hnf in a fresh
+     * session): load the package first, so its usage is there to show */
+    mathilda_lazy_context_touch(sym_name);
 
     /* `?Pat*` is a search, not a lookup: list the symbols whose names match,
      * one per line, the way Mathematica's ?Find* does. The matching itself is

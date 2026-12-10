@@ -53,6 +53,7 @@
 #include "regex_engine.h"
 #include "regex_common.h"   /* regex_rules_build_opts: general string patterns */
 #include "context.h"
+#include "loadmodule.h"   /* lazily loaded package contexts */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -412,6 +413,18 @@ Expr* builtin_names(Expr* res) {
     }
     if (argc > 1) return NULL;
     g_names_caseless = caseless;
+
+    /* a pattern naming a lazily loaded package context (Trager`*,
+     * Bronstein`*) loads that package first */
+    if (argc == 1) {
+        Expr* a0 = res->data.function.args[0];
+        if (a0->type == EXPR_STRING) mathilda_lazy_context_touch(a0->data.string);
+        else if (a0->type == EXPR_FUNCTION && a0->data.function.head->type == EXPR_SYMBOL &&
+                 a0->data.function.head->data.symbol.name == SYM_List)
+            for (size_t i = 0; i < a0->data.function.arg_count; i++)
+                if (a0->data.function.args[i]->type == EXPR_STRING)
+                    mathilda_lazy_context_touch(a0->data.function.args[i]->data.string);
+    }
 
     NamePat* pats = NULL;
     int npats = 0;

@@ -7095,6 +7095,12 @@ add_executable(trager_completeness_tests test_trager_completeness.c $<TARGET_OBJ
 target_include_directories(trager_completeness_tests PRIVATE ../src)
 add_test(NAME trager_completeness_tests COMMAND trager_completeness_tests)
 
+# ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
+# package whose context the pattern names (src/loadmodule.c).
+add_executable(trager_lazy_context_tests test_trager_lazy_context.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_lazy_context_tests PRIVATE ../src)
+add_test(NAME trager_lazy_context_tests COMMAND trager_lazy_context_tests)
+
 # Bronstein integration (src/internal/bronstein/, BRONSTEIN_PLAN.md): one suite
 # per module, all on the push tier.
 add_executable(bronstein_field_fn_tests test_bronstein_field_fn.c $<TARGET_OBJECTS:mathilda_common>)

@@ -75,6 +75,10 @@ TragerIntegrateCurve::usage = "TragerIntegrateCurve[f, {F, y}, x, method] integr
 $GeneralCurves::usage = "Trager`$GeneralCurves controls the general-curve engine (Trager's algorithm on an arbitrary plane curve, src/internal/trager/GeneralPipeline.m), which runs only after the simple-radical, Kummer and Unnest routes decline: True or False force it on or off; Automatic (the default) enables it under a pinned Method -> \"Trager\" and at the Automatic cascade's nested-radical stage (inside its CPU budget $TragerCascadeBudget, never resumed).";
 $LastEngine::usage = "Trager`$LastEngine is \"Radical\" or \"General\": the engine of the last TragerIntegrate / TragerIntegrateCurve call that reached one (a diagnostic for tests).";
 If[!ValueQ[$GeneralCurves], $GeneralCurves = Automatic];
+$LastOutcome::usage = "Trager`$LastOutcome is the record of the last failure list a Trager call returned: <|\"Class\" -> \"NonElementary\" | \"Incomplete\" | \"Unimplemented\" | \"Decline\" | \"Internal\" | ..., \"Outside\" -> \"Bronstein\" | \"plain\" | None|> (None before any failure).";
+If[!ValueQ[$LastOutcome], $LastOutcome = None];
+TragerOutsideClass::usage = "TragerOutsideClass[] is \"Bronstein\" when the last Trager failure was a transcendental integrand (outside the class of algebraic functions; Method -> \"Bronstein\" takes Log/Exp towers), \"plain\" when the integrand is not an algebraic function at all (x^Sqrt[2], an unknown function of x, a denominator vanishing on a component), None otherwise. Read by Integrate`Trager for its Integrate::tragerclass warning.";
+TragerOutsideClass[] := If[AssociationQ[$LastOutcome], $LastOutcome["Outside"], None];
 
 Begin["`Private`"];
 

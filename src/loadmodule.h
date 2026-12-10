@@ -126,6 +126,21 @@ void mathilda_lazy_record(MthLazyLoad* st, int complete);
  * Returns mathilda_load_module's value. */
 int  mathilda_lazy_load_module(MthLazyLoad* st, const char* relpath);
 
+/*
+ * Lazily loaded package contexts.  A package that reads its .m files on first
+ * use (Trager`, Bronstein`: src/calculus/integrate.c) registers its context and
+ * loader here; Names (and so ?Ctx`*, which is Names underneath) calls
+ * mathilda_lazy_context_touch with its pattern first, so listing such a context
+ * in a fresh session loads the package and shows its functions, instead of the
+ * few symbols registered in C at startup.  The loader runs at most once at a
+ * time (a re-entrancy guard: the package's own Names calls while it loads).
+ */
+typedef void (*MthLazyCtxLoader)(void);
+void mathilda_lazy_context_register(const char* ctx, MthLazyCtxLoader loader);
+/* Run the loader of the registered context the string pattern names (its text
+ * up to the first wildcard starts with that context), if any. */
+void mathilda_lazy_context_touch(const char* pattern);
+
 /* Builtin: LoadModule["relpath"] -> True (loaded) or False (not found). */
 Expr* builtin_loadmodule(Expr* res);
 

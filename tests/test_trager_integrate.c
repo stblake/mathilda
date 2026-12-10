@@ -481,11 +481,31 @@ static void test_messages(void) {
     /* Quiet silences it */
     TI_SILENT("Quiet[Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"]]", "nonelem");
     TI_SILENT("Quiet[Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"], Integrate::nonelem]", "nonelem");
-    /* declines are silent, and so is Kauers' "failed"; an integrand outside
-       Trager's class is "implementation incomplete" (v0.6545) */
+    /* declines are silent, and so is Kauers' "failed".  An integrand outside
+       the algebraic class is not "implementation incomplete" but
+       Integrate::tragerclass under the explicit method (unreleased: Trager
+       outside-class warning): a transcendental function points to
+       Method -> "Bronstein"; an integrand that is not algebraic at all gets
+       the plain form.  The automatic cascade stays silent on them. */
     TI_SILENT("Integrate[Sqrt[x] + Sqrt[x + 1], x, Method -> \"Trager\"]", "Integrate::");
-    TI_PRINTS("Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]", "Integrate::incomplete");
+    TI_PRINTS("Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]", "Integrate::tragerclass");
+    TI_PRINTS("Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]", "Method -> \"Bronstein\"");
+    TI_SILENT("Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]", "Integrate::incomplete");
+    TI_PRINTS("Integrate[Sin[x] Sqrt[x], x, Method -> \"TragerKauers\"]", "Integrate::tragerclass");
+    TI_PRINTS("Integrate[x^Sqrt[2], x, Method -> \"Trager\"]", "Integrate::tragerclass");
+    TI_SILENT("Integrate[x^Sqrt[2], x, Method -> \"Trager\"]", "Bronstein");
+    TI_PRINTS("Integrate[Sqrt[x] tiUnknownF[x], x, Method -> \"Trager\"]", "Integrate::tragerclass");
+    TI_PRINTS("Integrate[1/(Sqrt[x^2] - x), x, Method -> \"Trager\"]", "Integrate::tragerclass");
+    TI_SILENT("Integrate[Sin[x] Sqrt[x], x]", "Integrate::tragerclass");
+    TI_SILENT("Integrate[x^Sqrt[2] Sqrt[x + 1], x]", "Integrate::tragerclass");
+    /* Quiet and Check: the message goes through the funnel */
     TI_SILENT("Quiet[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]]", "Integrate::");
+    TI_SILENT("Quiet[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"], Integrate::tragerclass]", "Integrate::");
+    TR_EQ("Check[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"], tiCaught]", "tiCaught");
+    TR_EQ("Check[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"], tiCaught, Integrate::tragerclass]", "tiCaught");
+    TR_TRUE("MatchQ[Quiet[Check[Integrate[x^Sqrt[2], x, Method -> \"Trager\"], tiCaught]], tiCaught]");
+    /* the result itself is unchanged: unevaluated */
+    TR_TRUE("Quiet[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]] === Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]");
     /* Phase 4.4 step 4: a radical OF a parameter (Sqrt[a]) stays out of scope --
        the constant field would be Q(a)(Sqrt[a]), not Q(a) -- while a radical
        over Q(a) in x is answered (params_ok).  As an x-free factor it comes

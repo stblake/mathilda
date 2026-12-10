@@ -237,7 +237,7 @@ static void test_power_basis(void) {
        component, the integrand is not a function on the curve -- outside the
        class, a decline (Trager completeness round 3) */
     TR_TRUE("catchTrager[powerBasisInverse[tyy - x, tyy, 2, x^2, x]] ==="
-            " tragerFail[\"Decline\", \"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\", <||>]");
+            " tragerFail[\"Decline\", \"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\", <|\"outside\" -> \"plain\"|>]");
 }
 
 /* ---- Validate.m: canonical form ------------------------------------------- */

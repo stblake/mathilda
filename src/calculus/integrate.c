@@ -1922,6 +1922,13 @@ static Expr* try_parallelmixedtower(Expr* f, Expr* x, bool cascade) {
  * a decision method stopped because the integrand is outside the class it
  * decides, or a branch of the algorithm is not implemented yet. */
 static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result);
+/* Integrate::tragerclass: under the explicit Method -> "Trager", an integrand
+ * outside the class of algebraic functions the method decides (kind 1: a
+ * transcendental function, try Method -> "Bronstein"; kind 2: not an algebraic
+ * function at all).  The method's result list is unchanged, so every other
+ * route behaves as before; only this message replaces Integrate::incomplete. */
+static void integrate_announce_outside_class(Expr* f, Expr* x, const Expr* result, int kind);
+static int intg_trager_outside_kind(void);
 
 static MthLazyLoad trager_load;   /* attempt state; see mathilda_lazy_due */
 static bool trager_load_succeeded = false;
@@ -2003,8 +2010,16 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
     if (pmt_is_nonelementary_certificate(result))
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
-    integrate_announce_incomplete(res->data.function.args[0],
-                                  res->data.function.args[1], result);
+    /* the explicit method only (not the cascade's stage, which calls the same
+     * symbol unpinned and must stay as it was): an integrand outside the
+     * algebraic class gets Integrate::tragerclass, not Integrate::incomplete */
+    int outside = g_integrate_pinned ? intg_trager_outside_kind() : 0;
+    if (outside)
+        integrate_announce_outside_class(res->data.function.args[0],
+                                         res->data.function.args[1], result, outside);
+    else
+        integrate_announce_incomplete(res->data.function.args[0],
+                                      res->data.function.args[1], result);
     return result;   /* antiderivative, or a {"not elementary"|"implementation incomplete"|"failed", reason} List */
 }
 
@@ -4557,17 +4572,41 @@ static void intg_nonelem_pending_clear(void) {
 static char* g_integrate_incomplete_pending_f = NULL;
 static char* g_integrate_incomplete_pending_x = NULL;
 static char* g_integrate_incomplete_pending_why = NULL;
+/* 0: Integrate::incomplete; 1, 2: Integrate::tragerclass (with / without the
+ * Bronstein suggestion), see integrate_announce_outside_class */
+static int g_integrate_incomplete_pending_kind = 0;
 
 static void intg_incomplete_pending_clear(void) {
     free(g_integrate_incomplete_pending_f);   g_integrate_incomplete_pending_f = NULL;
     free(g_integrate_incomplete_pending_x);   g_integrate_incomplete_pending_x = NULL;
     free(g_integrate_incomplete_pending_why); g_integrate_incomplete_pending_why = NULL;
+    g_integrate_incomplete_pending_kind = 0;
+}
+
+static void intg_incomplete_message_kind(const char* fs, const char* xs, const char* why, int kind) {
+    if (kind == 1) {
+        mth_message("Integrate", "tragerclass",
+                    "The integrand %s holds a transcendental function of %s: Method -> \"Trager\" decides algebraic "
+                    "functions only; try Method -> \"Bronstein\", which takes elementary towers of Log and Exp.",
+                    fs ? fs : "?", xs ? xs : "?");
+    } else if (kind == 2) {
+        /* the reason without its own "outside Trager's class: " prefix */
+        const char* pre = "outside Trager's class: ";
+        const char* w = why ? why : "?";
+        if (strncmp(w, pre, strlen(pre)) == 0) w += strlen(pre);
+        mth_message("Integrate", "tragerclass",
+                    "The integrand %s is outside the class of algebraic functions of %s that Method -> \"Trager\" "
+                    "decides: %s.",
+                    fs ? fs : "?", xs ? xs : "?", w);
+    }
+    else
+        mth_message("Integrate", "incomplete",
+                    "The integrand %s was not decided in %s: implementation incomplete (%s).",
+                    fs ? fs : "?", xs ? xs : "?", why ? why : "?");
 }
 
 static void intg_incomplete_message(const char* fs, const char* xs, const char* why) {
-    mth_message("Integrate", "incomplete",
-                "The integrand %s was not decided in %s: implementation incomplete (%s).",
-                fs ? fs : "?", xs ? xs : "?", why ? why : "?");
+    intg_incomplete_message_kind(fs, xs, why, 0);
 }
 
 /* Nesting depth of the DEFINITE driver (integrate_definite_scoped).  A definite
@@ -4993,18 +5032,61 @@ static const char* incomplete_reason(const Expr* r) {
  * stage may still answer); dropped inside a definite integral (its other stages
  * may answer, and a spurious message would make Check[] fail a call that
  * succeeds).  Routed through the mth_message funnel (Quiet / Check). */
+static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind);
 static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result) {
     const char* why = incomplete_reason(result);
     if (!why) return;
+    integrate_announce_kind(f, x, why, 0);
+}
+
+/* The reason string of a {"implementation incomplete" | "failed", reason}
+ * method result, or NULL (borrowed from `r`). */
+static const char* intg_failure_reason(const Expr* r) {
+    if (!r || r->type != EXPR_FUNCTION || r->data.function.head->type != EXPR_SYMBOL
+        || r->data.function.head->data.symbol.name != SYM_List
+        || r->data.function.arg_count < 2) return NULL;
+    const Expr* a0 = r->data.function.args[0];
+    const Expr* a1 = r->data.function.args[1];
+    if (a0->type != EXPR_STRING ||
+        (strcmp(a0->data.string, "implementation incomplete") != 0 && strcmp(a0->data.string, "failed") != 0))
+        return NULL;
+    return a1->type == EXPR_STRING ? a1->data.string : "unspecified";
+}
+
+/* Trager`TragerOutsideClass[] after a Trager call: 1 ("Bronstein": a
+ * transcendental integrand), 2 ("plain": not an algebraic function), 0
+ * otherwise.  Read only when the call returned a failure list. */
+static int intg_trager_outside_kind(void) {
+    Expr* call = expr_new_function(expr_new_symbol("Trager`TragerOutsideClass"), NULL, 0);
+    Expr* v = evaluate(call);
+    expr_free(call);
+    int kind = 0;
+    if (v && v->type == EXPR_STRING) {
+        if (strcmp(v->data.string, "Bronstein") == 0) kind = 1;
+        else if (strcmp(v->data.string, "plain") == 0) kind = 2;
+    }
+    if (v) expr_free(v);
+    return kind;
+}
+
+static void integrate_announce_outside_class(Expr* f, Expr* x, const Expr* result, int kind) {
+    const char* why = intg_failure_reason(result);
+    if (!why) return;
+    integrate_announce_kind(f, x, why, kind);
+}
+
+/* The gating of Integrate::incomplete, for either message kind. */
+static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind) {
     if (g_integrate_depth > 1) return;
     if (g_integrate_quiet != 0) return;
     if (g_integrate_depth == 1 && g_integrate_named_f) f = g_integrate_named_f;
-    if (g_integrate_depth == 1 && mth_msg_quiet_cover("Integrate", "incomplete") >= g_integrate_cascade_quiet_depth) {
+    if (g_integrate_depth == 1 &&
+        mth_msg_quiet_cover("Integrate", kind ? "tragerclass" : "incomplete") >= g_integrate_cascade_quiet_depth) {
         /* raised under a Quiet entered inside the cascade: never held past it
          * (see integrate_announce_nonelementary) */
         char* fs = expr_to_string(f);
         char* xs = expr_to_string(x);
-        intg_incomplete_message(fs, xs, why);
+        intg_incomplete_message_kind(fs, xs, why, kind);
         free(fs); free(xs);
         return;
     }
@@ -5013,12 +5095,13 @@ static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result) 
         g_integrate_incomplete_pending_f = expr_to_string(f);
         g_integrate_incomplete_pending_x = expr_to_string(x);
         g_integrate_incomplete_pending_why = strdup(why);
+        g_integrate_incomplete_pending_kind = kind;
         return;
     }
     if (g_integrate_definite_depth > 0) return;
     char* fs = expr_to_string(f);
     char* xs = expr_to_string(x);
-    intg_incomplete_message(fs, xs, why);
+    intg_incomplete_message_kind(fs, xs, why, kind);
     free(fs); free(xs);
 }
 
@@ -6017,9 +6100,10 @@ static Expr* builtin_integrate_body(Expr* res) {
         if (result) intg_nonelem_pending_clear(); else intg_nonelem_pending_flush();
         if (!result && !proved && g_integrate_definite_depth == 0 && g_integrate_quiet == 0) {
             if (g_integrate_incomplete_pending_why)
-                intg_incomplete_message(g_integrate_incomplete_pending_f,
-                                        g_integrate_incomplete_pending_x,
-                                        g_integrate_incomplete_pending_why);
+                intg_incomplete_message_kind(g_integrate_incomplete_pending_f,
+                                             g_integrate_incomplete_pending_x,
+                                             g_integrate_incomplete_pending_why,
+                                             g_integrate_incomplete_pending_kind);
             else if (method == METHOD_AUTOMATIC)
                 intg_scope_incomplete(f, x);
         }
@@ -6112,6 +6196,10 @@ void integrate_init(void) {
     /* The Trager / TragerKauers method symbols (lazy-load
      * src/internal/trager/Trager.m). */
     symtab_add_builtin("Integrate`Trager", builtin_integrate_trager);
+    /* ?Trager`* and ?Bronstein`* (Names on those contexts) load the packages
+     * first, so their libraries are listed in a fresh session too */
+    mathilda_lazy_context_register("Trager`", trager_lazy_load);
+    mathilda_lazy_context_register("Bronstein`", bronstein_lazy_load);
     symtab_get_def("Integrate`Trager")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`Trager",
         "Integrate`Trager[f, x] integrates f, a rational function of x and powers of "

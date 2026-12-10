@@ -26,7 +26,8 @@ detectRadical::usage = "detectRadical[f, x] finds the single radical of f. It re
 detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
   If[!FreeQ[f, (Sin | Cos | Tan | Cot | Sec | Csc | Exp | Log | ArcTan | ArcSin |
         ArcCos | Sinh | Cosh | Tanh | Erf | Gamma | Power[E, _])],
-    throwIncomplete["transcendental function in the integrand (outside Trager's class; Method -> \"Bronstein\" takes Log/Exp towers)"]];
+    throwIncomplete["transcendental function in the integrand (outside Trager's class; Method -> \"Bronstein\" takes Log/Exp towers)",
+      <|"outside" -> "Bronstein"|>]];
   (* an inexact complex number is an atom: _Real does not see inside it *)
   If[!FreeQ[f, _Real | Complex[_Real, _] | Complex[_, _Real]], throwDecline["approximate number in the integrand"]];
   If[!FreeQ[f, c_Complex /; !(TrueQ[tragerConstantI] && constantFieldNumberQ[c])],
@@ -101,7 +102,8 @@ powerBasisInverse[q_, y_Symbol, n_Integer, g_, x_Symbol] := Module[{M, sol, j, c
      expression is an antiderivative on every component -- outside the class
      the algorithm decides, a decline *)
   If[tragerTogether[Det[M]] === 0,
-    throwDecline["outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)"]];
+    throwDecline["outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)",
+      <|"outside" -> "plain"|>]];
   sol = LinearSolve[Transpose[M], UnitVector[n, 1]];
   tragerTogether /@ sol];
 
@@ -114,7 +116,7 @@ nonAlgebraicDecline[f_, x_Symbol] := Module[{bad},
       "x inside a function other than Plus, Times and Power",
     True, None];
   If[bad =!= None,
-    throwDecline["outside Trager's class: the integrand is not an algebraic function of x (" <> bad <> ")"]]];
+    throwDecline["outside Trager's class: the integrand is not an algebraic function of x (" <> bad <> ")", <|"outside" -> "plain"|>]]];
 
 canonicalForm::usage = "canonicalForm[f, x] validates the integrand f and returns <|\"x\" -> x, \"b\" -> b, \"n\" -> n, \"q\" -> q, \"g\" -> g, \"y\" -> yh, \"coeffs\" -> {a_0, ..., a_(n-1)}|> with f = Sum a_i yh^i, yh = q b^(1/n) (q the denominator of b), yh^n = g = q^(n-1) Numerator[b] in Q[x], and yh a fresh symbol standing for q b^(1/n). For an integrand with no radical it returns n = 1 and coeffs = {f}. Throws a Decline outside the scope.";
 canonicalForm[f_, x_Symbol] := Module[{rad, b, n, p, q, g, y, yh, fy, t, num, den, numC, denInv, coeffs},
