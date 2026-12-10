@@ -51,9 +51,15 @@ dropNumericContent[p_] := Module[{ftl = Quiet[FactorTermsList[Expand[p]]], c},
   If[NumberQ[c] && c =!= 0 && FreeQ[c, Complex], Expand[p/c], p]];
 
 expandRootSums::usage = "expandRootSums[e] replaces every RootSum[q, body] whose polynomial q has degree <= 2 by the explicit sum of body over the roots of q.";
-expandRootSums[e_] := e /. RootSum[q_, body_] :> Module[{s = Unique["s"], rts},
+expandRootSums[e_] := e /. RootSum[q_, body_] :> Module[{s = Unique["s"], rts, cl},
   If[Exponent[q[s], s] <= 2,
-    rts = s /. Solve[q[s] == 0, s];
+    (* the quadratic formula, so that a negative discriminant gives I Sqrt[d]
+       (a Complex the real form rewrites), not the (-1)^(1/3) of Solve, which
+       stays a complex constant in the answer (tragerOption["LogPresentation"]) *)
+    rts = If[TrueQ[tragerOption["LogPresentation"]] && Exponent[q[s], s] === 2,
+      cl = CoefficientList[q[s], s];
+      {(-cl[[2]] + Sqrt[cl[[2]]^2 - 4 cl[[1]] cl[[3]]])/(2 cl[[3]]), (-cl[[2]] - Sqrt[cl[[2]]^2 - 4 cl[[1]] cl[[3]]])/(2 cl[[3]])},
+      s /. Solve[q[s] == 0, s]];
     Total[body /@ rts],
     RootSum[q, body]]];
 
@@ -278,10 +284,10 @@ rootSumContent[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], b, te
   b = Expand[body /. Slot[1] -> s];
   terms = If[Head[b] === Plus, List @@ b, {b}];
   Do[
-    Module[{lg = Cases[{t}, Log[_], {2}], c, a, at, rel, back, num, den, hn, hd, w, tr},
-      If[Length[lg] =!= 1, fam += t; Continue[]];
-      c = Together[t/lg[[1]]];
-      If[!FreeQ[c, x], fam += t; Continue[]];
+    Module[{lg = Cases[{rsTerm}, Log[_], {2}], c, a, at, rel, back, num, den, hn, hd, w, tr},
+      If[Length[lg] =!= 1, fam += rsTerm; Continue[]];
+      c = Together[rsTerm/lg[[1]]];
+      If[!FreeQ[c, x], fam += rsTerm; Continue[]];
       a = lg[[1, 1]];
       {at, rel, back} = presentAtoms[a, gens, x];
       at = Together[at]; num = Expand[Numerator[at]]; den = Expand[Denominator[at]];
@@ -290,7 +296,7 @@ rootSumContent[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], b, te
       tr = Together[RootSum[q, Function[Evaluate[c /. s -> Slot[1]]]]];
       fam += c Log[w];
       With[{h = Together[hn/hd]}, If[tr =!= 0 && !FreeQ[h, x], out += tr Log[h /. back]]]],
-    {t, terms}];
+    {rsTerm, terms}];
   With[{fb = fam /. s -> Slot[1]}, RootSum[q, Function[fb]]] + out];
 
 rootContent::usage = "rootContent[p, s] is the content of the polynomial p as a polynomial in s: the gcd of its coefficients, a polynomial in the other variables.";
@@ -309,14 +315,14 @@ combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, arcQ, lg, ar
   rest = Total[Select[ts, !logQ[#] && !arcQ[#] &]];
   groups = ratioGroups[lg];
   rest +
-    Total[Function[g, If[Length[g] === 1, g[[1, 1]] Log[g[[1, 2]]],
-      With[{old = Total[#[[1]] Log[#[[2]]] & /@ g]},
+    Total[Function[lgGroup, If[Length[lgGroup] === 1, lgGroup[[1, 1]] Log[lgGroup[[1, 2]]],
+      With[{old = Total[#[[1]] Log[#[[2]]] & /@ lgGroup]},
         Quiet[Internal`CPUTimeConstrained[
-          With[{new = mergeLogGroup[g]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@ groups] +
-    Total[Function[g, If[Length[g] === 1, g[[1, 1]] g[[1, 2]][g[[1, 3]]],
-      With[{old = Total[#[[1]] #[[2]][#[[3]]] & /@ g]},
+          With[{new = mergeLogGroup[lgGroup]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@ groups] +
+    Total[Function[arcGroup, If[Length[arcGroup] === 1, arcGroup[[1, 1]] arcGroup[[1, 2]][arcGroup[[1, 3]]],
+      With[{old = Total[#[[1]] #[[2]][#[[3]]] & /@ arcGroup]},
         Quiet[Internal`CPUTimeConstrained[
-          With[{new = mergeArcGroup[g]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@
+          With[{new = mergeArcGroup[arcGroup]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@
       Join @@ (GatherBy[#, First[Sort[{#[[1]], -#[[1]]}]] &] & /@ GatherBy[arcs, #[[2]] &])]];
 
 arcCanonical::usage = "arcCanonical[{c, h, a}] is {c, h, a} or {-c, h, -a} (h ArcTan or ArcTanh, both odd), whichever has the argument that orders first among a and -a (radicals as symbols, Together).";
@@ -327,9 +333,9 @@ arcCanonical[{c_, h_, a_}] := Module[{at = togetherAtoms[a], na},
 ratioGroups::usage = "ratioGroups[lg] groups the pairs {c, u} by the class of c under rational multiples: {{c1, u1}, {c2, u2}, ...} with every c_i/c_1 rational.";
 ratioGroups[lg_List] := Module[{groups = {}, pos},
   Do[
-    pos = SelectFirst[Range[Length[groups]], rationalNumberQ[Together[t[[1]]/groups[[#, 1, 1]]]] &, 0];
-    If[pos === 0, AppendTo[groups, {t}], groups[[pos]] = Append[groups[[pos]], t]],
-    {t, lg}];
+    pos = SelectFirst[Range[Length[groups]], rationalNumberQ[Together[lgTerm[[1]]/groups[[#, 1, 1]]]] &, 0];
+    If[pos === 0, AppendTo[groups, {lgTerm}], groups[[pos]] = Append[groups[[pos]], lgTerm]],
+    {lgTerm, lg}];
   groups];
 
 mergeLogGroup::usage = "mergeLogGroup[g] is the single logarithm (c/L) Log[Prod f^E_f] of a ratio group g = {{c r_i, u_i}} (ratioGroups): every radical a symbol, the squarefree factors f of the numerators and denominators of the u_i normalised (primitive, canonical sign) and their exponents L r_i e summed, so common factors cancel without expanding the product.";
@@ -358,7 +364,7 @@ mergeArcGroup[g_List] := Module[{k = g[[1, 1]], h = g[[1, 2]], atoms, rules, bac
   atoms = DeleteDuplicates[Cases[g[[All, 3]], Power[_, _Rational], {0, Infinity}]];
   rules = Thread[atoms -> Table[Unique["la"], {Length[atoms]}]];
   back = Reverse /@ rules;
-  T = Fold[Function[{acc, t}, Together[(acc + t)/(1 + If[h === ArcTan, -1, 1] acc t)]], 0,
+  T = Fold[Function[{arcAcc, arcNext}, Together[(arcAcc + arcNext)/(1 + If[h === ArcTan, -1, 1] arcAcc arcNext)]], 0,
     (Together[#[[1]]/k] (#[[3]] /. rules)) & /@ g];
   If[T === 0, 0, k h[T /. back]]];
 
@@ -393,10 +399,10 @@ arcTanhPair[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, num, den, res
   If[res === None, c Log[u], res]];
 
 arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 at most of the sample points where t is real, so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)].";
-arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[t_] /; !FreeQ[t, x] :> Module[{pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193, vals, big},
-  vals = Select[Quiet[N[t /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
+arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[atArg_] /; !FreeQ[atArg, x] :> Module[{pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193, vals, big},
+  vals = Select[Quiet[N[atArg /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
   big = Count[vals, v_ /; Abs[Re[v]] > 1];
-  If[2 big > Length[vals] && Length[vals] > 0, ArcTanh[Together[1/t]], ArcTanh[t]]];
+  If[2 big > Length[vals] && Length[vals] > 0, ArcTanh[Together[1/atArg]], ArcTanh[atArg]]];
 
 
 halfAngle::usage = "halfAngle[h, a, gens, x, k] is h[a] (h = ArcTanh or ArcTan) rewritten by identity 4 of presentLogs, at most k times, as the smallest of h[a], s 2 h[t]: for a = P/Q and for the reciprocal orientation (ArcTan[P/Q] = -ArcTan[Q/P] and ArcTanh[P/Q] = ArcTanh[Q/P] up to constants), when Q^2 - P^2 (ArcTanh) or Q^2 + P^2 (ArcTan), reduced modulo the radicals' relations, is the square of h0 free of every radical, t = (Q -+ h0)/P (ArcTanh) or (-Q +- h0)/P (ArcTan).";
@@ -446,7 +452,7 @@ radicalOnlyArg[a_, gens_List, x_Symbol] := Module[{b, n, k, cl, al, be, at, rel,
   at = Together[at]; num = Expand[Numerator[at]]; den = Expand[Denominator[at]];
   If[!AllTrue[Join[CoefficientRules[num, {x}], CoefficientRules[den, {x}]][[All, 1, 1]], Mod[#, k] === 0 &], Return[a]];
   X = (y^n - be)/al;
-  sub = Function[p, Expand[Total[(#[[2]] X^(#[[1, 1]]/k)) & /@ CoefficientRules[p, {x}]]]];
+  sub = Function[roPoly, Expand[Total[(#[[2]] X^(#[[1, 1]]/k)) & /@ CoefficientRules[roPoly, {x}]]]];
   t = Together[sub[num]/sub[den]];
   If[!FreeQ[t, x], Return[a]];
   t = t /. back;

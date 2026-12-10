@@ -53,6 +53,17 @@ static void test_radical_alone(void) {
             " !FreeQ[r, ArcTan[(1 + x^4)^(1/4)]] && !FreeQ[r, ArcTanh[(1 + x^4)^(-1/4)]] && LeafCount[r] < 35]");
 }
 
+static void test_real_quadratic_families(void) {
+    /* a quadratic family with complex roots (cube roots of unity on a sextic
+     * radical) is expanded by the quadratic formula, so the real form applies:
+     * no (-1)^(1/3) left in the answer */
+    TR_TRUE("With[{r = prRun[1/(x (x^2 + 1)^(1/6))]}, prOK[1/(x (x^2 + 1)^(1/6)), r] &&"
+            " FreeQ[r, Complex | Power[-1, _]] && FreeQ[r, RootSum] && LeafCount[r] < 100]");
+    /* conjugate ArcTan terms of the orbit construction merged again */
+    TR_TRUE("With[{f = (12 + 48 x - 60 x^2 + 32 x^3 + 7 x^4)/(Sqrt[-4 - 10 x - 2 x^2 + 5 x^3 - x^4] (32 - 240 x + 80 x^2 + 120 x^3 + 8 x^4))},"
+            " With[{r = prRun[f]}, prOK[f, r] && Count[r, ArcTan[_], {0, Infinity}] === 1 && LeafCount[r] < 100]]");
+}
+
 static void test_rootsum_content(void) {
     /* the reference poles (-1 + x)^k and (-2 + 2 x) leave the RootSum families */
     TR_TRUE("With[{r = prRun[x/((x^3 - 1)^(1/3) (1 + x^3))]}, prOK[x/((x^3 - 1)^(1/3) (1 + x^3)), r] &&"
@@ -80,6 +91,7 @@ int main(void) {
     TC_TIMED(test_algebraic_part);
     TC_TIMED(test_half_angle);
     TC_TIMED(test_radical_alone);
+    TC_TIMED(test_real_quadratic_families);
     TC_TIMED(test_rootsum_content);
     TC_TIMED(test_verified_or_kept);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);

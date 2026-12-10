@@ -1601,6 +1601,19 @@ order:
 7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
    sample points, so the answer is real where the integrand is (`arcTanhOrient`).
 
+A quadratic `RootSum` family is expanded with the quadratic formula rather than Solve,
+so that complex roots come out as `I Sqrt[d]`, which the real form rewrites, and not as
+`(-1)^(1/3)`, which it leaves alone. `1/(x (x^2 + 1)^(1/6))` was a pair of logarithms
+with coefficients `(-1)^(1/3)` and `(-1)^(2/3)` (leaf 200). It is now one ArcTan and
+two ArcTanh terms, all real (leaf 79).
+
+*Pitfall.* The pass is package code that runs on the user's expressions. A `Do`
+iterator, a pure-function parameter or a pattern name that the user also uses as the
+integration variable captures it once `Trager`Private`` is on the context path, as it
+is in the test suites. `Integrate[1/Sqrt[t^2 + 1], t, Method -> "Trager"]` came back
+unevaluated because a `Do[..., {t, terms}]` captured t. The pass therefore uses
+distinctive names (`rsTerm`, `lgTerm`, `arcAcc`, `atArg`, `roPoly`).
+
 The pass also runs on the answers of the Kummer split and of Unnest, after their own
 verification, because both substitute back an answer that was presented in the image's
 radicals. `1/(Sqrt[x] + x^(1/3))` goes from leaf 447 to 298 (FriCAS: 32, see M6).
