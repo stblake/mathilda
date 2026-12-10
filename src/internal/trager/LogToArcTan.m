@@ -263,7 +263,7 @@ presentLogsRaw[F_, gens_List, x_Symbol] := Module[{e, ts, alg},
   alg = Total[Select[ts, FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]];
   e = Total[Select[ts, !FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &]] + collectAlgebraic[alg, gens, x];
   e = e /. RootSum[q_, Function[b_]] :> rootSumContent[q, b, gens, x];
-  e = combineLogs[e, x];
+  e = combineLogs[e, x, gens];
   e = e /. {r_RootSum :> r, (h : Log | ArcTanh | ArcTan)[a_] /; !FreeQ[a, x] :> h[radicalOnlyArg[a, gens, x]]};
   e = e /. {r_RootSum :> r, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> logPower[c, u, gens, x]};
   e = e /. {r_RootSum :> r, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> arcTanhPair[c, u, gens, x]};
@@ -314,7 +314,8 @@ rootContent[p_, s_Symbol] := With[{cl = DeleteCases[CoefficientList[p, s], 0]},
   If[cl === {}, 1, If[Length[cl] === 1, cl[[1]], PolynomialGCD @@ cl]]];
 
 combineLogs::usage = "combineLogs[e, x] merges the summands of e (also inside a constant multiple of a sum) by identity 2 of presentLogs: logarithms whose coefficients are rational multiples of one another, c r_i Log[u_i], become (c/L) Log[Prod f^E_f] over the squarefree factors f of the numerators and denominators of the u_i (radicals as symbols, common factors cancelled, L the common denominator of the r_i); ArcTan (ArcTanh) terms whose coefficients agree up to sign become one ArcTan (ArcTanh) by the addition formula. A group is replaced only when the result is smaller (LeafCount); each group has one second of CPU time.";
-combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, arcQ, lg, arcs, rest, groups},
+combineLogs[e_, x_Symbol] := combineLogs[e, x, {}];
+combineLogs[e_, x_Symbol, gens_List] := Module[{ts = presentTerms[e, x], logQ, arcQ, lg, arcs, rest, groups},
   logQ = MatchQ[#, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x]] &;
   arcQ = MatchQ[#, c_. (ArcTan | ArcTanh)[u_] /; FreeQ[c, x] && !FreeQ[u, x]] &;
   lg = Cases[ts, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> {c, u}];
@@ -326,9 +327,19 @@ combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, arcQ, lg, ar
   groups = ratioGroups[lg];
   rest +
     Total[Function[lgGroup, If[Length[lgGroup] === 1, lgGroup[[1, 1]] Log[lgGroup[[1, 2]]],
-      With[{old = Total[#[[1]] Log[#[[2]]] & /@ lgGroup]},
-        Quiet[Internal`CPUTimeConstrained[
-          With[{new = mergeLogGroup[lgGroup]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@ groups] +
+      With[{old = Total[#[[1]] Log[#[[2]]] & /@ lgGroup], k = lgGroup[[1, 1]]},
+        (* coefficients equal up to sign: the quotient by polynomial arithmetic
+           first (fast, and the common reference poles cancel); the squarefree
+           factor merge, bounded, for rational ratios *)
+        First[SortBy[DeleteCases[{old,
+          Sequence @@ If[AllTrue[lgGroup, MemberQ[{1, -1}, Together[#[[1]]/k]] &],
+            Quiet[Internal`CPUTimeConstrained[
+              With[{q = togetherAtoms[Times @@ (If[Together[#[[1]]/k] === 1, #[[2]], 1/#[[2]]] & /@ lgGroup)]},
+                (* the quotient of a conjugate pair is larger than its two
+                   logarithms until it is written as one ArcTanh *)
+                {k Log[q], arcTanhPair[k, q, gens, x]}], 2, {$Failed}]],
+            {$Failed}],
+          Quiet[Internal`CPUTimeConstrained[mergeLogGroup[lgGroup], 1, $Failed]]}, $Failed], LeafCount]]]]] /@ groups] +
     Total[Function[arcGroup, If[Length[arcGroup] === 1, arcGroup[[1, 1]] arcGroup[[1, 2]][arcGroup[[1, 3]]],
       With[{old = Total[#[[1]] #[[2]][#[[3]]] & /@ arcGroup]},
         Quiet[Internal`CPUTimeConstrained[

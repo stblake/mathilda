@@ -1605,9 +1605,10 @@ order:
 7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
    sample points, so the answer is real where the integrand is (`arcTanhOrient`).
 
-The real form now takes the summands of the answer without expanding them
-(`presentTerms` instead of `Expand`). Expand distributed the algebraic part over its
-numerator, one fraction per monomial: `G-s7-cbrt-mixed-001` went from leaf 1681 to
+The real form now keeps the summands free of logarithms whole and expands only the
+logarithmic ones (`presentTerms`, then `Expand` on the logarithmic summands). Expanding
+the whole answer distributed the algebraic part over its numerator, one fraction per
+monomial: `G-s7-cbrt-mixed-001` went from leaf 1681 to
 2238, beyond the size the pass would touch, and with the split removed it is 827. The
 pass takes answers up to three times the real form's size limit.
 
