@@ -2,12 +2,17 @@
  * dsolve_frobenius.c — DSolve`PowerSeries / DSolve`FrobeniusSeries.
  *
  * The series method for a homogeneous second-order linear ODE
- * y'' + P(x) y' + Q(x) y == 0, expanded about x0 = 0, returning a truncated
+ * y'' + P(x) y' + Q(x) y == 0, expanded about x0, returning a truncated
  * SeriesData solution.  It is OPT-IN: reached only through
  * DSolve[..., Method -> "PowerSeries" | "FrobeniusSeries"] or the direct
  * DSolve`PowerSeries / DSolve`FrobeniusSeries builtins, never from the automatic
- * cascade (a truncated series is not a solution; Mathematica's DSolve never
+ * cascade (a truncated series is not a solution; the reference DSolve never
  * returns one).
+ *
+ * Expansion point: the point the initial conditions are given at, when there are
+ * any (a series about 0 fitted to y(1) == 1 is a wrong answer: see
+ * series_ic_point), else x0 = 0.  An IC point x0 != 0 must be ordinary; conditions
+ * at several points decline with DSolve::serpt.
  *
  * The point x0 = 0 is classified by the pole orders of P and Q there:
  *   - ordinary        (P, Q analytic)          -> two power series, y = C1 s1 + C2 s2
@@ -33,6 +38,8 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include "../arithmetic.h"      /* arith_warnings_mute_push/pop for the ordinary-point probe */
+#include "../message.h"         /* mth_message: DSolve::serpt */
+#include "../print.h"           /* expr_to_string, for the message */
 #include <stdlib.h>
 
 #define FROB_ORDER 6   /* number of series terms past the leading one (a_0..a_N) */
@@ -414,23 +421,105 @@ static Expr* find_ordinary_point(const Expr* Pc, const Expr* Qc, const char* x) 
 }
 
 /* ------------------------------------------------------------------ *
+ *  Expansion point chosen by the initial conditions                    *
+ * ------------------------------------------------------------------ */
+/* A truncated series fitted to conditions imposed AWAY from its centre is a wrong
+ * answer, not an approximation: y' == 2y, y(1) == 1 expanded about 0 and fitted at
+ * x == 1 gives the constant 45/331 (1 over the degree-6 Taylor polynomial of
+ * E^(2x) at x == 1) instead of E^-2.  So the series is expanded about the point
+ * the conditions are given at, and a series in (x - x0) + O[x - x0]^n is returned:
+ * each condition then fixes a leading coefficient exactly.
+ *
+ * Returns SIC_NONE (no condition on y: expand about 0, as before), SIC_ONE (every
+ * condition at the one point *pt, owned), or SIC_MANY (conditions at different
+ * points: no single truncated series can meet them, so the method declines). */
+enum { SIC_NONE = 0, SIC_ONE = 1, SIC_MANY = 2 };
+
+static int series_ic_point(const DSolveProblem* P, Expr** pt) {
+    *pt = NULL;
+    for (size_t c = 0; c < P->ncond; c++) {
+        if (P->conds[c].fi != 0) continue;
+        const Expr* q = P->conds[c].point;
+        if (!*pt) { *pt = expr_copy((Expr*)q); continue; }
+        if (expr_eq(*pt, q)) continue;
+        /* structurally distinct: the same point only if the difference is 0 */
+        Expr* d = ds_simplify(A2(expr_copy(*pt), Neg(expr_copy((Expr*)q))));
+        bool same = (d->type == EXPR_INTEGER && d->data.integer == 0);
+        expr_free(d);
+        if (!same) { expr_free(*pt); *pt = NULL; return SIC_MANY; }
+    }
+    return *pt ? SIC_ONE : SIC_NONE;
+}
+
+/* Is the expansion point the origin (the historical, unchanged path)? */
+static bool is_origin(const Expr* pt) {
+    return pt == NULL || (pt->type == EXPR_INTEGER && pt->data.integer == 0);
+}
+
+/* DSolve::serpt -- a pinned series method declining because the conditions sit at
+ * several points.  Emitted by the primary entry of each method only (the shifted
+ * fallback declines silently), so it fires once per call. */
+static void serpt_message(const DSolveProblem* P) {
+    Expr** ps = malloc((P->ncond ? P->ncond : 1) * sizeof(Expr*));
+    size_t n = 0;
+    for (size_t c = 0; c < P->ncond; c++)
+        if (P->conds[c].fi == 0) ps[n++] = expr_copy(P->conds[c].point);
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), ps, n);
+    free(ps);
+    char* pts = expr_to_string(lst);
+    mth_message("DSolve", "serpt",
+        "The conditions are given at the points %s; a truncated series about one "
+        "point cannot meet conditions at different points.", pts ? pts : "");
+    free(pts);
+    expr_free(lst);
+}
+
+/* Are P and Q both finite at x == pt (an ordinary point)?  Args borrowed. */
+static bool ordinary_at(const Expr* Pc, const Expr* Qc, const char* x, const Expr* pt) {
+    arith_warnings_mute_push();   /* probing a pole legitimately forms 1/0 */
+    Expr* pv = ds_simplify(ds_subst(expr_copy((Expr*)Pc), expr_new_symbol(x), expr_copy((Expr*)pt)));
+    Expr* qv = ds_simplify(ds_subst(expr_copy((Expr*)Qc), expr_new_symbol(x), expr_copy((Expr*)pt)));
+    arith_warnings_mute_pop();
+    bool ok = is_finite_value(pv) && is_finite_value(qv);
+    expr_free(pv); expr_free(qv);
+    return ok;
+}
+
+/* ------------------------------------------------------------------ *
  *  Cascade entry                                                      *
  * ------------------------------------------------------------------ */
+/* The expansion point is the initial-condition point when there is one.  An IC
+ * point x0 != 0 must be ORDINARY (a Frobenius series about a singular x0 != 0 is
+ * not built, and a series about any other point cannot be fitted at x0), else the
+ * method declines.  With no conditions, or conditions at 0, x == 0 is classified
+ * ordinary / regular singular / irregular exactly as before.  Conditions at
+ * several points decline with DSolve::serpt. */
 Expr** dsolve_frobenius_try(DSolveProblem* P, size_t* nbranch) {
     Expr* Pc; Expr* Qc;
     if (!dsolve_second_order_PQ(P, &Pc, &Qc)) return NULL;
     const char* x = P->ind_names[0];
     int N = FROB_ORDER;
 
-    int pord = pole_order(Pc, x, 2);
-    int qord = pole_order(Qc, x, 2);
+    Expr* x0 = NULL;
+    if (series_ic_point(P, &x0) == SIC_MANY) {
+        serpt_message(P);
+        expr_free(Pc); expr_free(Qc);
+        return NULL;
+    }
 
     Expr* body = NULL;
-    if (pord == 0 && qord == 0)
-        body = frobenius_ordinary(Pc, Qc, x, N);
-    else if (pord >= 0 && pord <= 1 && qord >= 0 && qord <= 2)
-        body = frobenius_regsing(Pc, Qc, x, N);   /* else irregular -> decline */
+    if (!is_origin(x0)) {
+        if (ordinary_at(Pc, Qc, x, x0)) body = frobenius_ordinary_at(Pc, Qc, x, x0, N);
+    } else {
+        int pord = pole_order(Pc, x, 2);
+        int qord = pole_order(Qc, x, 2);
+        if (pord == 0 && qord == 0)
+            body = frobenius_ordinary(Pc, Qc, x, N);
+        else if (pord >= 0 && pord <= 1 && qord >= 0 && qord <= 2)
+            body = frobenius_regsing(Pc, Qc, x, N);   /* else irregular -> decline */
+    }
 
+    if (x0) expr_free(x0);
     expr_free(Pc); expr_free(Qc);
     if (!body) return NULL;
     Expr** out = malloc(sizeof(Expr*));
@@ -470,24 +559,22 @@ Expr** dsolve_frobenius_shifted_try(DSolveProblem* P, size_t* nbranch) {
     const char* x = P->ind_names[0];
 
     Expr* x0 = NULL;
-    /* An IVP whose expansion CENTER is the IC point x0 and x0 is an ordinary point
-     * (P, Q finite there): expand the Taylor series about x0 so the ICs fit
-     * a[0]=C[1], a[1]=C[2] directly.  This is the ONLY route for a TRANSCENDENTAL-
-     * coefficient equation with no closed form -- x^2 y'' + (x+1) y' + 3 Log[x] y
-     * == 0, y[1]==2, y'[1]==0 (§2.2.14-1385): x=0 is singular (Log, x^2->0) so the
-     * origin-centred frobenius_try declines, but x=1 is ordinary.  taylor_coeff_at
-     * differentiates the coefficients symbolically, so a Log/Exp analytic at x0
-     * expands fine; the rational-only gate below is skipped on this path. */
-    if (P->ncond > 0 && P->conds[0].fi == 0) {
-        Expr* pt = expr_copy((Expr*)P->conds[0].point);
-        arith_warnings_mute_push();
-        Expr* pv = ds_simplify(ds_subst(expr_copy(Pc), expr_new_symbol(x), expr_copy(pt)));
-        Expr* qv = ds_simplify(ds_subst(expr_copy(Qc), expr_new_symbol(x), expr_copy(pt)));
-        arith_warnings_mute_pop();
-        if (is_finite_value(pv) && is_finite_value(qv)) x0 = pt; else expr_free(pt);
-        expr_free(pv); expr_free(qv);
+    /* Conditions present: the only correct centre is their point.  An ordinary IC
+     * point x0 != 0 is normally taken by dsolve_frobenius_try already (including a
+     * TRANSCENDENTAL coefficient: x^2 y'' + (x+1) y' + 3 Log[x] y == 0, y[1]==2,
+     * y'[1]==0, §2.2.14-1385 -- taylor_coeff_at differentiates the Log
+     * symbolically); this branch keeps the same Taylor expansion about the IC point
+     * as a backstop.  A SINGULAR IC point, or conditions at several points, DECLINE:
+     * a series about some other point fitted at x0 is a wrong answer, not an
+     * approximation (the multi-point message was already emitted by
+     * dsolve_frobenius_try). */
+    Expr* icpt = NULL;
+    if (series_ic_point(P, &icpt) != SIC_NONE) {
+        if (icpt && ordinary_at(Pc, Qc, x, icpt)) x0 = icpt;
+        else if (icpt) expr_free(icpt);
+        if (!x0) { expr_free(Pc); expr_free(Qc); return NULL; }
     }
-    /* No usable IC center: the rational-coefficient fallback about a small ordinary
+    /* No conditions: the rational-coefficient fallback about a small ordinary
      * point (unchanged behaviour -- transcendental coefficients decline here). */
     if (!x0) {
         if (!is_rational_in(Pc, x) || !is_rational_in(Qc, x)) {
@@ -506,19 +593,28 @@ Expr** dsolve_frobenius_shifted_try(DSolveProblem* P, size_t* nbranch) {
 }
 
 /* ------------------------------------------------------------------ *
- *  First-order power series about the ordinary point x0 = 0            *
+ *  First-order power series about an ordinary point x0                 *
  * ------------------------------------------------------------------ */
-/* For y' == F(x, y), expand y = Sum a_n x^n with a_0 = C[1]: since y' == F,
- * [x^n] F(x, y(x)) == (n+1) a_{n+1}, and [x^n] F depends only on a_0..a_n, so the
- * coefficients follow by one Taylor read per order (substituting the partial sum
- * back into F).  Declines when x0 = 0 is not ordinary (F(0, C[1]) not finite).
+/* For y' == F(x, y), expand y = Sum a_n t^n, t = x - x0, with a_0 = C[1]: since
+ * y' == F, [t^n] F(x, y(x)) == (n+1) a_{n+1}, and [t^n] F depends only on
+ * a_0..a_n, so the coefficients follow by one Taylor read per order (substituting
+ * the partial sum back into F).  x0 is the initial-condition point (0 without
+ * conditions; decline with DSolve::serpt for conditions at several points).
+ * Declines when x0 is not ordinary (F(x0, C[1]) not finite).
  * SymPy's `1st_power_series`. */
 Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1 || P->max_order[0] != 1) return NULL;
     const char* yname = P->fun_names[0];
     const char* x = P->ind_names[0];
+    /* Expansion point: the IC point x0 when there is one (see series_ic_point);
+     * a series in t = x - x0, so the condition y(x0) == v fixes a_0 exactly. */
+    Expr* x0 = NULL;
+    if (series_ic_point(P, &x0) == SIC_MANY) { serpt_message(P); return NULL; }
+    if (!x0) x0 = expr_new_integer(0);
+    bool origin = is_origin(x0);
+
     Expr* F = dsolve_solve_top_derivative(P, 1);          /* y' == F(x, y[x]) */
-    if (!F) return NULL;
+    if (!F) { expr_free(x0); return NULL; }
     int N = FROB_ORDER;
 
     /* calloc: a loop that stops early (a pole at x0) leaves the later slots
@@ -530,28 +626,37 @@ Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
      * mute Power::infy so the pinned decline is silent (auto already mutes) */
     arith_warnings_mute_push();
     for (int n = 0; n <= N - 1 && ok; n++) {
-        /* Ypart = Sum_{k=0}^{n} a_k x^k */
+        /* Ypart = Sum_{k=0}^{n} a_k t^k, t = x - x0 (t = x at the origin) */
         Expr** cc = malloc((size_t)(n + 1) * sizeof(Expr*));
-        for (int k = 0; k <= n; k++)
+        for (int k = 0; k <= n; k++) {
+            Expr* t = origin ? expr_new_symbol(x)
+                             : A2(expr_new_symbol(x), Neg(expr_copy(x0)));
             cc[k] = (k == 0) ? expr_copy(a[0])
-                             : T2(expr_copy(a[k]), PowE(expr_new_symbol(x), expr_new_integer(k)));
+                             : T2(expr_copy(a[k]), PowE(t, expr_new_integer(k)));
+            if (k == 0) expr_free(t);
+        }
         Expr* Ypart = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), cc, (size_t)(n + 1)));
         free(cc);
-        /* [x^n] of F with y[x] -> Ypart, divided by (n+1) */
+        /* [t^n] of F with y[x] -> Ypart, divided by (n+1) */
         Expr* Fsub = ds_subst(expr_copy(F), ds_make_funcapp(yname, 0, x), Ypart);
-        Expr* cn = taylor_coeff(Fsub, x, n);
+        Expr* cn = origin ? taylor_coeff(Fsub, x, n) : taylor_coeff_at(Fsub, x, x0, n);
         expr_free(Fsub);
         a[n + 1] = ds_simplify(T2(cn, Inv(expr_new_integer(n + 1))));
         if (!is_finite_value(a[n + 1])) ok = false;
     }
     arith_warnings_mute_pop();
     expr_free(F);
-    if (!ok) { for (int k = 0; k <= N; k++) if (a[k]) expr_free(a[k]); free(a); return NULL; }
+    if (!ok) {
+        for (int k = 0; k <= N; k++) if (a[k]) expr_free(a[k]);
+        free(a); expr_free(x0);
+        return NULL;
+    }
 
     Expr** cc = malloc((size_t)(N + 1) * sizeof(Expr*));
     for (int i = 0; i <= N; i++) cc[i] = expr_copy(a[i]);
-    Expr* body = mk_seriesdata(x, cc, (size_t)(N + 1), 0, N + 1, 1);
+    Expr* body = mk_seriesdata_at(x, x0, cc, (size_t)(N + 1), 0, N + 1, 1);
     free(cc);
+    expr_free(x0);
     for (int k = 0; k <= N; k++) expr_free(a[k]);
     free(a);
 
@@ -574,7 +679,8 @@ void dsolve_frobenius_init(void) {
     symtab_get_def("DSolve`PowerSeries")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("DSolve`PowerSeries",
         "DSolve`PowerSeries[eqn, y, x] gives a truncated power-series solution of a "
-        "second-order linear ODE about an ordinary point x == 0, as a SeriesData.");
+        "second-order linear ODE about an ordinary point (the initial-condition point "
+        "when conditions are given, else x == 0), as a SeriesData.");
 
     symtab_add_builtin("DSolve`FrobeniusSeries", builtin_dsolve_frobenius);
     symtab_get_def("DSolve`FrobeniusSeries")->attributes |= ATTR_PROTECTED;
@@ -589,6 +695,7 @@ void dsolve_frobenius_init(void) {
     symtab_get_def("DSolve`FirstOrderPowerSeries")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("DSolve`FirstOrderPowerSeries",
         "DSolve`FirstOrderPowerSeries[eqn, y, x] gives a truncated power-series solution "
-        "of a first-order ODE y' == F(x, y) about the ordinary point x == 0 (a_0 == C[1]), "
+        "of a first-order ODE y' == F(x, y) about an ordinary point (the initial-condition "
+        "point when a condition is given, else x == 0; a_0 == C[1]), "
         "as a SeriesData.");
 }

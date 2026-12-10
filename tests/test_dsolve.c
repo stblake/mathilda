@@ -2611,6 +2611,58 @@ static void t_method_first_order_series(void) {
     check_true("Head[DSolve`FirstOrderPowerSeries[y'[x] == x^2 + y[x]^3, y, x]] === List");
     check_form("Head[DSolve[y'[x] == x^2 + y[x]^3, y[x], x]]", "DSolve");
 }
+/* Series methods expand about the INITIAL-CONDITION point.  A series about 0
+ * fitted to y[1] == 1 was a wrong answer: y' == 2y gave the constant 45/331 (1
+ * over the degree-6 Taylor polynomial of E^(2x) at 1) instead of E^-2.  Each
+ * series is compared with the exact solution's Series about the same point. */
+static void t_series_ic_point(void) {
+    /* first order, x0 = 1: exactly Series[E^(2(x-1)), {x, 1, 6}] */
+    check_true("(y[x] /. DSolve[{y'[x] == 2 y[x], y[1] == 1}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]) === Series[E^(2 (x - 1)), {x, 1, 6}]");
+    check_true("With[{s = y[x] /. DSolve[{y'[x] == 2 y[x], y[1] == 1}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]}, MatchQ[s, SeriesData[x, 1, _, 0, 7, 1]] && "
+               "PossibleZeroQ[Normal[s - Series[E^(2 (x - 1)), {x, 1, 6}]]]]");
+    /* nonlinear first order at x0 = 1: y' == y^2, y(1) == 1 is 1/(2 - x) */
+    check_true("PossibleZeroQ[Normal[(y[x] /. DSolve[{y'[x] == y[x]^2, y[1] == 1}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]) - Series[1/(2 - x), {x, 1, 6}]]]");
+    /* nonlinear, no closed form: centred at 1 with a_0 = 1, residual O[x - 1]^6 */
+    check_true("With[{s = DSolve[{y'[x] == x + y[x]^2, y[1] == 1}, y, x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]}, MatchQ[y[x] /. s, "
+               "SeriesData[x, 1, {1, 2, 5/2, __}, 0, 7, 1]] && "
+               "PossibleZeroQ[Normal[(y'[x] - x - y[x]^2) /. s]]]");
+    /* a pole at 0 no longer matters when the condition is at an ordinary 1 */
+    check_true("PossibleZeroQ[Normal[(y[x] /. DSolve[{y'[x] == y[x]/x, y[1] == 3}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]) - Series[3 x, {x, 1, 6}]]]");
+    /* second order PowerSeries, ICs at x0 = 2: Cos[x-2] + 3 Sin[x-2] */
+    check_true("With[{s = y[x] /. DSolve[{y''[x] + y[x] == 0, y[2] == 1, y'[2] == 3}, y[x], x, "
+               "Method -> \"PowerSeries\"][[1]]}, MatchQ[s, SeriesData[x, 2, __]] && "
+               "PossibleZeroQ[Normal[s - Series[Cos[x - 2] + 3 Sin[x - 2], {x, 2, 6}]]]]");
+    /* variable coefficient at x0 = 2 (exact solution non-elementary): residual vanishes */
+    check_true("With[{s = DSolve[{y''[x] - x y'[x] - y[x] == 0, y[2] == 1, y'[2] == 0}, y, x, "
+               "Method -> \"PowerSeries\"][[1]]}, MatchQ[y[x] /. s, "
+               "SeriesData[x, 2, {1, 0, 1/2, 1/3, __}, 0, 7, 1]] && "
+               "PossibleZeroQ[Normal[(y''[x] - x y'[x] - y[x]) /. s]]]");
+    /* FrobeniusSeries with ICs at an ORDINARY x0 = 1 (0 is regular singular):
+     * the Taylor series about 1, y''(1) == -1/4 */
+    check_true("MatchQ[y[x] /. DSolve[{4 x y''[x] + 2 y'[x] + y[x] == 0, y[1] == 1, y'[1] == 0}, "
+               "y[x], x, Method -> \"FrobeniusSeries\"][[1]], SeriesData[x, 1, {1, 0, -1/8, __}, 0, 7, 1]]");
+    /* ICs at a SINGULAR x0 = 1: no series is built there, and one about any
+     * other point cannot be fitted at 1 -> declines (was a series about 0) */
+    check_form("Head[DSolve[{(x - 1)^2 y''[x] + (x - 1) y'[x] - y[x]/4 == 0, y[1] == 0, "
+               "y'[1] == 1}, y[x], x, Method -> \"FrobeniusSeries\"]]", "DSolve");
+    /* conditions at different points: decline with DSolve::serpt (Check sees it) */
+    check_true("Check[DSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[1] == 0}, y[x], x, "
+               "Method -> \"PowerSeries\"], fail] === fail");
+    check_form("Head[Quiet[DSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[1] == 0}, y[x], x, "
+               "Method -> \"PowerSeries\"]]]", "DSolve");
+    check_form("Head[Quiet[DSolve[{y'[x] == 2 y[x], y[0] == 1, y[1] == 2}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"]]]", "DSolve");
+    /* x0 = 0 unchanged */
+    check_true("(y[x] /. DSolve[{y'[x] == 2 y[x], y[0] == 3}, y[x], x, "
+               "Method -> \"FirstOrderPowerSeries\"][[1]]) === Series[3 E^(2 x), {x, 0, 6}]");
+    check_true("(y[x] /. DSolve[{y''[x] + y[x] == 0, y[0] == 1, y'[0] == 2}, y[x], x, "
+               "Method -> \"PowerSeries\"][[1]]) === Series[Cos[x] + 2 Sin[x], {x, 0, 6}]");
+}
 static void t_first_order_series_declines(void) {
     /* x0 = 0 is a pole of F (not ordinary) -> declines */
     check_form("Head[DSolve`FirstOrderPowerSeries[y'[x] == y[x]/x, y, x]]",
@@ -4243,6 +4295,7 @@ int main(void) {
     TEST(t_undetcoeff_declines);
     TEST(t_method_first_order_series);
     TEST(t_first_order_series_declines);
+    TEST(t_series_ic_point);
     /* M18: reducible-mu integrating factor (2nd-order) */
     TEST(t_m18_mu_xy_caseA);
     TEST(t_m18_mu_xy_caseB);
