@@ -55,6 +55,18 @@ generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer] 
 
 generalLPolynomial::usage = "generalLPolynomial[g, y, z, p, genus] is the coefficient list {a_0 = 1, a_1, ..., a_(2 genus)} of the L-polynomial L(T) = Prod_i (1 - alpha_i T) of the curve g(z, y) = 0 reduced mod p (the numerator of its zeta function), from the counts N_1..N_genus of places of degree 1 over GF(p^k) (c[\"PlaceCounts\", genus, Modulus -> p], src/alg_curves/ac_zeta.c) by Newton's identities and the functional equation a_(2g-k) = p^(g-k) a_k; None when the counts are not available (p^genus > 4*10^7, or the counting declined).";
 generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{Nk, s, a},
+  (* a hyperelliptic or superelliptic curve above the place-count range:
+     Kedlaya's algorithm (Gaudry-Guerel for y^m)
+     (c["LPolynomial", Modulus -> p], src/alg_curves/ac_kedlaya.c), polynomial
+     in the genus and linear in p.  Its own checks (p-integrality, the
+     functional equation, Weil, N_1 against a count) gate the answer; the
+     caller asserts Lagrange (h cl = 0) before reading an order off h, and the
+     order it reads is exact for any multiple h of it.  A length other than
+     2 genus + 1 is a reduction of lower genus: a bad prime, None *)
+  If[generalKedlayaQ[g, y, p, genus],
+    a = Quiet[AlgebraicCurve[g, {z, y}]["LPolynomial", Modulus -> p]];
+    If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]];
+    Return[None, Module]];
   If[p^genus > 4*10^7, Return[None, Module]];
   Nk = Quiet[AlgebraicCurve[g, {z, y}]["PlaceCounts", genus, Modulus -> p]];
   If[!VectorQ[Nk, IntegerQ], Return[None, Module]];
@@ -65,6 +77,20 @@ generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
   Do[a[[genus + i + 1]] = p^i a[[genus - i + 1]], {i, 1, genus}];
   If[!AllTrue[a, IntegerQ], throwInternal["generalClassNumberNonIntegral", <|"p" -> p, "N" -> Nk|>]];
   a];
+
+generalKedlayaQ::usage = "generalKedlayaQ[g, y, p, genus] is True when the L-polynomial of the curve g(z, y) = 0 mod p is taken from Kedlaya's algorithm (c[\"LPolynomial\"]): tragerOption[\"KedlayaLPolynomial\"] is True, the curve has degree 2 in y or is a binomial in y (kedlayaCurveQ), p is odd and prime to the degree in y and p^genus exceeds tragerOption[\"KedlayaAbove\"] (by default the place-count range 4*10^7, where the counts are the reference and keep their speed).";
+generalKedlayaQ[g_, y_Symbol, p_Integer, genus_Integer] :=
+  TrueQ[tragerOption["KedlayaLPolynomial"]] && kedlayaCurveQ[g, y] && OddQ[p] && p > 2 &&
+    Mod[Exponent[g, y], p] =!= 0 && p^genus > tragerOption["KedlayaAbove"];
+
+kedlayaCurveQ::usage = "kedlayaCurveQ[g, y] is True when c[\"LPolynomial\"] applies to the curve g = 0 (by its shape): degree 2 in y (hyperelliptic), or a binomial a_m y^m + a_0 (superelliptic, Gaudry-Guerel).";
+kedlayaCurveQ[g_, y_Symbol] := With[{m = Exponent[g, y]},
+  m === 2 || (IntegerQ[m] && m >= 3 && AllTrue[Range[1, m - 1], Coefficient[g, y, #] === 0 &])];
+
+generalKedlayaRecordQ::usage = "generalKedlayaRecordQ[ctx, p] is True when the first prime of a pair may lie above the place-count range for the record of ctx: its class number then comes from Kedlaya's algorithm (generalKedlayaQ), a record of degree 2 in y or a binomial in y (kedlayaCurveQ), p odd and prime to m.";
+generalKedlayaRecordQ[ctx_Association, p_Integer] :=
+  TrueQ[tragerOption["KedlayaLPolynomial"]] && OddQ[p] && Mod[ctx["B"]["m"], p] =!= 0 &&
+    kedlayaCurveQ[ctx["B"]["g"], ctx["B"]["y"]];
 
 residueRhoModP::usage = "residueRhoModP[K, p] is the image rho in GF(p) of the generator of the residue field K at a prime of degree 1 over p (Null over Q), or None when K has no such prime (or p divides the discriminant of its minimal polynomial). The choice is compatible with the images gfMod gives the literal I and radical constants, as goodPrime requires.";
 residueRhoModP[K_Association, p_Integer] := Module[{lin, rhos},
@@ -261,7 +287,8 @@ generalModPData[ctx_Association, p_Integer] := Module[
      (generalOrderModPGiven, generalTorsionScreen): generalGoodPrimesScan
      takes it only after a first prime within the range *)
   h = If[TrueQ[tragerOption["LazyClassNumber"]] && p^B["genus"] > tragerOption["EagerClassNumberMaxOrder"],
-    If[p^B["genus"] > 4*10^7 && !TrueQ[tragerOption["SecondPrimeUnbounded"]], None, Missing["Lazy"]],
+    If[p^B["genus"] > 4*10^7 && !TrueQ[tragerOption["SecondPrimeUnbounded"]] &&
+       !generalKedlayaRecordQ[<|"B" -> B|>, p], None, Missing["Lazy"]],
     generalClassNumberMemo[gfMod[B["g"], p], Y, z, p, B["genus"], f]];
   If[h === None, Return[None, Module]];
   <|"p" -> p, "F" -> Fq, "f" -> f, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
@@ -389,7 +416,7 @@ generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
     r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
   If[Length[r] < k,
     throwUnimplemented["TorsionGeneral:no-good-primes",
-      "general torsion: no good primes in range (the class group at the first prime is computed only for p^genus <= 4*10^7)", <|"found" -> Length[r]|>]];
+      "general torsion: no good primes in range (the class group at the first prime is computed only for p^genus <= 4*10^7, or by Kedlaya's algorithm on a hyperelliptic or superelliptic curve)", <|"found" -> Length[r]|>]];
   r];
 
 generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: up to k reductions at the least good primes above p0 (fewer when the range -- 60 primes, p^genus <= 4*10^7 -- runs out).";
@@ -401,8 +428,19 @@ generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[{found =
      (tragerOption["SecondPrimeUnbounded"]; False: every prime in range) *)
   While[Length[found] < k && ++tries <= 60 &&
         (TrueQ[tragerOption["SecondPrimeUnbounded"]] && (Length[found] > 0 || k === 1) ||
-         p^ctx["B"]["genus"] <= 4*10^7),
+         p^ctx["B"]["genus"] <= 4*10^7 ||
+         (* a hyperelliptic or superelliptic record: the class number at any
+            odd prime by Kedlaya's algorithm (generalLPolynomial) *)
+         generalKedlayaRecordQ[ctx, p]),
     md = generalModPData[ctx, p];
+    (* a first prime above the place-count range must have its class number:
+       the p-adic L-polynomial can decline at a prime (no root of F mod p for
+       the model of a superelliptic curve of degree divisible by m, a check
+       that failed), and then the next prime is tried (memoised, so the order
+       search reuses it) *)
+    If[md =!= None && found === {} && p^ctx["B"]["genus"] > 4*10^7 &&
+       !IntegerQ[Quiet[catchTrager[generalModPClassNumber[md]]]],
+      md = None];
     If[md =!= None, AppendTo[found, md]];
     p = NextPrime[p]];
   found];

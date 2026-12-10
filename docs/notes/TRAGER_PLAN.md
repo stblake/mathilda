@@ -1043,3 +1043,87 @@ instead:
   hyperelliptic curves; Tuitman for plane curves).
 - Alternatively, the exact order at one prime by baby-step giant-step at about
   p^(genus/2): impractical beyond genus ~16 at p = 5.
+
+### Genus >= 14: p-adic L-polynomials (unreleased: Trager p-adic L-polynomial)
+
+The high-genus round left no first prime when p = 3 is bad and 5^genus > 4*10^7. The
+witnesses were `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])` (genus 14),
+`TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x]` (genus 20) and
+`1/(x (x^15 + x + 1)^(1/3))` (genus 13, m = 3). Design note (q) option 1 is now built.
+
+**The kernel.** `c["LPolynomial", Modulus -> p]` (`src/alg_curves/ac_kedlaya.c`).
+- It handles curves of degree 2 in y, and binomials `a_m y^m + a_0` (superelliptic).
+- The model mod p is w^m = F(z), with F squarefree and its factors' exponents
+  reduced mod m.
+  - For m = 2 any degree is taken. An even degree has two points at infinity, and the
+    extra class carries eigenvalue (lc/p) p.
+  - For m >= 3, gcd(m, deg F) = 1 is required. A degree divisible by m is first
+    lowered by z = z0 + 1/u at a root of F in GF(p).
+- Frobenius on H^1, with basis x^i y^(-j) dx:
+  - Kedlaya's algorithm for m = 2, Gaudry-Guerel's generalisation for m >= 3;
+  - one power of y per basis form, `H_j = Sum_k binomial(-j/m, k) E^k F^(p(K-k))`;
+  - divide-and-conquer F-adic expansion;
+  - y-reduction by d x d matrices (v = A F + B F');
+  - x-reduction by d(x^k y^(m-j)).
+- Arithmetic is exact mod p^W. Divisions by multiples of p are absorbed in a tracked
+  scale p^S, and only units are inverted. The charpoly is computed exactly from the
+  integer matrix and divided by p^(iS).
+- Precision: the coefficients of the characteristic polynomial are conjugation
+  invariant. So an error of valuation P on the basis lattice changes them by P - e
+  only, e the index of the crystalline lattice, not by i e.
+- Checks, any of which voids the answer:
+  - every c_i is p-integral;
+  - the functional equation holds for the coefficients above g;
+  - the Weil bounds hold;
+  - N_1 agrees with a direct count.
+- The caller's soundness does not rest on these checks. Lagrange (h cl = 0) is asserted
+  before an order is read off h, and that order is exact for any multiple of it.
+
+**Validation.** Against the place counts, on 9 curves at p = 3 .. 101 (odd and even
+degree, a non-monic leading coefficient, a model with a y-term), the L-polynomials are
+equal wherever both apply (`test_trager_high_genus`, `test_kedlaya`). Where the
+reduction drops genus, the length differs and generalLPolynomial reports a bad prime.
+
+**Wiring** (`tragerOption["KedlayaLPolynomial"]`, `"KedlayaAbove"` = 4*10^7):
+- `generalLPolynomial` takes the kernel above the place-count range;
+- `generalGoodPrimesScan` admits a first prime beyond that range for a record of degree
+  2 in y.
+
+The place counts stay the reference inside their range, so every former verdict keeps
+its route and its speed.
+
+A first prime above the range must have its class number: the kernel can decline at a
+prime (a superelliptic model of degree divisible by m with no root of F mod p, a failed
+check). `generalGoodPrimesScan` then passes to the next prime. The class number is
+memoised, so the order search reuses it.
+
+**Results** (formerly "implementation incomplete" at TorsionGeneral:no-good-primes):
+
+| integrand | genus | verdict | time |
+|---|---|---|---|
+| `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])` | 14 | not elementary (trace functional, primes 59 and 61) | 122 s |
+| `TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x]` | 20 | not elementary (11 and 13) | 47 s |
+| `1/(x (x^15 + x + 1)^(1/3))` | 13, m = 3 | not elementary (13 and 19) | 12 s |
+| `TragerIntegrateCurve[1/((x - 2) y), {y^3 - (x^20 + x + 1), y}, x]` | 19, m = 3 | not elementary (5 and 11) | 10 s |
+| `D[Log[Sqrt[x^30 + x + 1] + x^15], x]` | 14 | elementary, verified | 0.3 s |
+
+The genus-13 witnesses of the high-genus round keep their verdicts. They now use primes
+5 and 7, where they used 3 (GF(9)) and 5.
+
+**Stress** (radical corpus, `--check`, 4 jobs): 0 WRONG, 0 DISAGREE, 0 Trager TIMEOUT.
+Trager decides all 378 cases: 183 verified antiderivatives and 195 certificates.
+FriCAS failed at startup on every case of this run (ERROR in 0.05 s; it ran standalone
+afterwards), so the run has no cross-check. The run of the audit item (`--general`)
+had one.
+
+**What remains for the general torsion at high genus.**
+- A curve that is neither of degree 2 in y nor a binomial in y has no p-adic kernel
+  here. Tuitman's algorithm covers general plane curves. Above the place-count range
+  such a curve still reports TorsionGeneral:no-good-primes.
+- A superelliptic model with mixed exponents mod m has no kernel either, for example
+  `w^3 = f^2 g`, the radical `((x^4 + 1)^2 (x + 2))^(1/3)`. Gaudry-Guerel needs
+  w^m = F squarefree.
+- The kernel's cost is linear in p. The first prime is the least good one, and residue
+  fields can make it large (59 for the genus-14 witness, which is 100 s of its 122 s).
+  The F-adic expansion is done once per basis form. Sharing it across the forms (one
+  expansion of H_j, shifted by carries) would cut that by about the genus.

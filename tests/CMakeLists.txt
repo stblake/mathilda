@@ -461,6 +461,7 @@ set(COMMON_SRC
     ../src/alg_curves/ac_intbasis.c
     ../src/alg_curves/ac_intbasis_modp.c
     ../src/alg_curves/ac_zeta.c
+    ../src/alg_curves/ac_kedlaya.c
     ../src/alg_curves/ac_intbasis_nf.c
     ../src/alg_curves/ac_etale.c
     ../src/alg_curves/ac_intersect.c

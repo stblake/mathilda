@@ -20,5 +20,6 @@ void alg_curves_init(void) {
     ac_theta_register();
     ac_riemann_register();
     ac_zeta_register();
+    ac_kedlaya_register();
     ac_intbasis_nf_register();
 }

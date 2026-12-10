@@ -336,6 +336,36 @@ In[4]:= AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}]["PlaceCounts", 2, Modulus -> 5
 Out[4]= {9, 27}
 ```
 
+- `c["LPolynomial", Modulus -> p]` (unreleased: Trager p-adic L-polynomial) is the
+  L-polynomial `{1, a_1, ..., a_2g}` of the curve mod p, `L(T) = Prod (1 - alpha_i T)`,
+  by p-adic cohomology. Its cost is polynomial in the genus and linear in p, where
+  `PlaceCounts` costs p^g.
+  - It applies to a curve of degree 2 in y (Kedlaya's algorithm), or to a binomial
+    `a_m y^m + a_0` (Gaudry and Guerel's generalisation). p must be an odd prime that
+    does not divide m. The model mod p is w^m = F(x), with F squarefree and the
+    exponents of its factors reduced mod m to 0 or 1.
+    - For m = 2 any degree of F is taken. An even degree has two points at infinity;
+      their class has eigenvalue `(lc/p) p`.
+    - For m >= 3, gcd(m, deg F) = 1 is required. A degree divisible by m is first
+      lowered by `x = x0 + 1/u` at a root of F mod p.
+  - Frobenius acts on the basis `x^i y^-j dx`.
+    - Arithmetic is exact mod p^W. Divisions by multiples of p are tracked in a scale.
+    - The characteristic polynomial is computed exactly.
+    - The truncation and lattice losses are logarithmic and covered by margins.
+  - Checks; any failure gives no answer, with an `lpoly` message:
+    - every coefficient is p-integral;
+    - the functional equation holds;
+    - the Weil bounds hold;
+    - `N_1 = p + 1 + a_1` matches a direct count.
+  - It agrees with `PlaceCounts` wherever both apply.
+  - A reduction of lower genus gives a shorter list.
+  - Genus 14 at p = 5 takes 5 s; genus 20 at p = 3 takes 11 s.
+
+```mathematica
+In[5]:= AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}]["LPolynomial", Modulus -> 5]
+Out[5]= {1, 3, 5}
+```
+
 ## HolomorphicDifferentials
 - `HolomorphicDifferentials[c]`: g functions P_k/f_y. Each one, multiplied by
   dx, is a holomorphic differential, and together they form a basis.

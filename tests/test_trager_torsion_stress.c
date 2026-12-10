@@ -104,6 +104,16 @@ static void test_large_residue_field(void) {
             " AllTrue[r[\"roots\"], kc[r[\"F\"], R /. Z -> #] === 0 &] && DuplicateFreeQ[r[\"roots\"]]]");
 }
 
+/* the high-genus witnesses decided by the p-adic L-polynomial (Kedlaya,
+ * c["LPolynomial"]), formerly TorsionGeneral:no-good-primes; 47 s and 120 s,
+ * past the unit watchdog */
+static void test_padic_high_genus(void) {
+    /* genus 20 on the explicit curve (3^20 > 4*10^7) */
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x][[1]] === \"not elementary\"");
+    /* genus 14 through the radical engine's fallback (p = 3 bad for the residues) */
+    TR_TRUE("Trager`TragerIntegrate[x/((x^2 - 3) Sqrt[x^29 + 2 x + 3]), x][[1]] === \"not elementary\"");
+}
+
 int main(void) {
     alarm(0);                              /* nightly: no 120 s unit watchdog */
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -111,6 +121,7 @@ int main(void) {
     test_corpus_hard_cases();
     test_seeded_logs();
     test_large_residue_field();
+    test_padic_high_genus();
     printf("trager_torsion_stress: %d assertions passed\n", tr_assertions);
     return 0;
 }
