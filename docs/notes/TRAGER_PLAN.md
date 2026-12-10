@@ -797,6 +797,22 @@ Four items from the audit's next steps:
     denominator.
   - Any residue field contains that number.
   - No sound route costs less than the compositum.
+  - *Measured (unreleased: Root constants note).* The compositum is not the obstacle:
+    - `MinimalPolynomial` of r1 r2 r3 (degree 175) takes 0.035 s.
+    - Isolating the right root numerically takes 0.08 s (NSolve at 60 digits; the
+      nearest other root is 0.21 away).
+    - The obstacle is the engine over a constant field of degree 175. With the constant
+      written as that single Root, `TragerIntegrate[1/((x - c) Sqrt[x^3 + 1]), x]`
+      does not finish in 280 s. So the site stays: an immediate decline is better than
+      a five-minute one.
+  - The specialisation argument of the parametric trace certificate does not carry
+    over: c is one algebraic number, not a generic point, and torsion is exactly what
+    special values create.
+  - A route that might work: decide only the non-elementary half, by reductions at
+    degree-1 primes of Q(c) (simple roots of the minimal polynomial mod p). No
+    arithmetic in Q(c) itself, only the curve and the divisor mod p. That needs the
+    Hermite reduction and the residues written once over Q(c) symbolically, then only
+    reduced. Left as a design note.
 
 **(i) K0 answers with constants beyond K0** (formerly `TragerGeneral:constantFieldAnswer`).
 - The design: a sum over the conjugate components (`integrateGeneralCurveConjugates`,
