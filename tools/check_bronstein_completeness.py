@@ -95,7 +95,6 @@ BASELINE_M = {
     "Trager:logpart",                # no log-part construction applies -> Phase 3
     "Trager:not-algebraic",          # parameters / irrational exponents -> Phase 4
     "Trager:radicand-not-rational",  # symbolic parameters -> Phase 4
-    "Trager:reducible-radical",      # y^n - g reducible -> Phase 3
     "TorsionModP:frame-root",        # Bronstein's specialised frame without a root of multiplicity prime to m (bronstein/Specialize.m); the Trager site is gone (dead: goodPrime keeps only primes with a frame centre) -> Phase 3
     "TorsionModP:complex",           # Q(i) data mod p: map I to a square root of -1 mod p -> Phase 4.1
     "TorsionModP:algebraic-constant",  # radical constants mod p (a degree-1 prime of the constant field) -> Phase 4.3b

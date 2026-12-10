@@ -784,3 +784,100 @@ Four items from the audit's next steps:
     denominator.
   - Any residue field contains that number.
   - No sound route costs less than the compositum.
+
+**(i) K0 answers with constants beyond K0** (formerly `TragerGeneral:constantFieldAnswer`).
+- The design: a sum over the conjugate components (`integrateGeneralCurveConjugates`,
+  `tragerOption["ConjugateComponents"]`).
+  - A curve over Q that is irreducible but not absolutely irreducible splits over K0 =
+    Q(c) into the conjugate components F_k, on which the function gamma(x, y) of [T]
+    Ch 3 takes the value c_k (the roots of c's minimal polynomial).
+  - Each component is integrated on its own, with its own constants, giving ad_k. No
+    constant has to be carried from one component to another.
+  - The answer is F = Sum_k ad_k L_k(gamma(x, y)), with L_k(T) = Prod_(j != k)
+    (T - c_j)/(c_k - c_j), the Lagrange basis on the roots.
+- Why it is sound:
+  - On F_k the weights are delta_jk, and they are constant along the curve. So
+    F' = ad_k' = f on F_k, for every k.
+  - F is checked exactly on F(x, y) = 0 by `curveZeroQ`. The remainder modulo F in y
+    is reduced by a relation for each constant atom: s^q = r^p for a radical, and for
+    a Root its minimal polynomial over the field of the radicals present. Exactly one
+    irreducible factor of the Root's polynomial vanishes at it, since the factors are
+    coprime. It is the one that is not bounded away from 0 at 50 digits, where the
+    others are of size 1-10. A zero remainder holds at the actual constants.
+- The rejected alternative: writing a constant beyond K0 as a root of a polynomial in
+  gamma (`Root[q(gamma(x, y), #), k]`) is not sound. The root numbering does not
+  commute with the embeddings.
+- Components of degree 1 in y (`{y^2 - 2 (x^3 + 1)^2, y}`, formerly the internal error
+  generalCurveDegree) take the same route: y = r_k(x), and each integrand is rational.
+- Results:
+  - `{y^4 - 2 (x^3 + 1)^2, y}` with 1/(x y) (was incomplete): elementary.
+  - `{y^2 - 2 (x^3 + 1)^2, y}` with 1/(x y), `{y^3 - 2 (x^2 + 1)^3, y}` with 1/y, and
+    `{y^2 - 2 x^2, y}` with x/y = y/2 (were internal errors): elementary.
+
+**Outside the class: a decline, not "incomplete"** (item 4).
+- **Not an algebraic function of x** (`nonAlgebraicDecline`, Validate.m): a power of an
+  expression in x with a non-rational exponent (`x^Sqrt[2]`, `x^a`), or x inside a
+  function other than Plus, Times and Power (`Sqrt[x] f[x]`). The result is
+  `{"failed", "outside Trager's class: ..."}`. Through Integrate it comes back
+  unevaluated without Integrate::incomplete. The site `Trager:not-algebraic` remains
+  for what is neither: `x + a` reaching canonicalForm.
+- **A zero divisor of the reducible radical** (`1/(Sqrt[x^2] - x)`). The denominator
+  vanishes identically on the component y = x of y^2 = x^2, so the integrand is not a
+  function on the curve, and no expression is an antiderivative on every component.
+  It is a decline, and the site `Trager:reducible-radical` is deleted (ratchet 63 ->
+  62). Reducible radicals without a zero divisor (`Sqrt[x^2 + 2 x + 1]`,
+  `1/Sqrt[4 x^2]`, `x/((x + 1)^3)^(1/3)`) were already answered: their content comes
+  out.
+- **Not converted, a question for the user:** the transcendental functions
+  (`Sin[x] Sqrt[x]`). They use the separate "Incomplete" class, whose documented
+  meaning is "outside the class Trager decides", and Integrate reports it as
+  implementation incomplete, pointing to Method -> "Bronstein". Turning that class
+  into a decline changes Integrate's messages for every such input, so it is left as
+  it is.
+- **The log part over parameters with a large splitting field**
+  (`1/((1 + a + x^2) (1 + x^3)^(1/4))`, Pipeline.m:109). Left open; there is no sound
+  shortcut:
+  - the trace certificate needs Q-valued functionals, and over Q(a) they are
+    Q(a)-valued (the combinations are not divisors);
+  - a specialisation of a certifies nothing generic.
+
+  What it needs is the Q-basis construction over Q(a)(splitting field), or a
+  parametric torsion bound.
+
+### Genus >= 13: design note (q)
+
+**The limit.** The general torsion needs, at two good primes, the order of a reduced
+class. That order comes either from the class number h = L(1) or from a small-multiple
+search. h needs the place counts N_1..N_g over GF(p^k), k <= g, at a cost of about
+p^g. That is capped at p^g <= 4*10^7, and p > n (the y-degree) is needed. So genus 13
+already fails at p = 5.
+
+**Options**, roughly by cost:
+1. **L-polynomial by p-adic point counting.** Kedlaya's algorithm (hyperelliptic,
+   p odd and small) and Harvey's average polynomial time (hyperelliptic) or
+   Tuitman's algorithm (general plane curves, via Frobenius on Monsky-Washnitzer
+   cohomology).
+   - The cost is polynomial in g and log p, so genus 13-30 is feasible at small p.
+   - It needs a Frobenius lift and a basis of H^1_MW: a substantial project, roughly
+     the size of the van Hoeij engine.
+   - Soundness: the L-polynomial is exact (precision bounds from Weil), and the
+     functional equation and Hasse-Weil are checks.
+2. **Orders without h**, by baby-step giant-step on canonical reduced forms.
+   - The reduced divisor is unique when the frame has a place of degree 1 at infinity.
+     Such a place exists for most curves at most primes, and the split frames already
+     handle several places.
+   - The cost is about sqrt(#J) ~ p^(g/2) class operations: 5^6.5 ~ 3*10^4 at genus 13
+     and p = 5. That is feasible, where the place counts (5^13 ~ 10^9) are not.
+   - The order found is exact (the least M with M cl = 0 by BSGS, then reduced
+     prime by prime). So it is a sound input to the two-prime rule, and no class number
+     is needed.
+   - The ingredients are canonical keys (a Popov form at a degree-1 place,
+     `jacKey`, as in the radical engine) and a jacReduce at that place.
+3. **Bounding the order by a multiple of h without h** (e.g. #J(GF(p)) divides
+   gcd over k of #J(GF(p^k))-related quantities). This gives no saving, since each
+   still needs N_k.
+4. **Larger primes are not a remedy.** p^g only grows.
+
+**Recommendation.** Option 2 first: it reuses the frame and reduction machinery, and its
+output is an exact order. Option 1 is a long-term project. Nothing is implemented this
+round.

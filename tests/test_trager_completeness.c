@@ -63,11 +63,15 @@ static void test_witnesses(void) {
     TR_TRUE("Trager`TragerIntegrate[1/((x - Sqrt[2]) (x - 3^(1/3)) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
     /* Trager:logpart (Pipeline.m:109, over Q(parameters)) */
     TR_TRUE("Trager`TragerIntegrate[1/((1 + tcA + x^2) (1 + x^3)^(1/4)), x][[1]] === \"implementation incomplete\"");
-    /* Trager:reducible-radical */
+    /* formerly Trager:reducible-radical: a zero divisor, outside the class */
     TR_TRUE("Trager`TragerIntegrate[1/(Sqrt[x^2] - x), x][[2]] === "
-            "\"the denominator is a zero divisor: the radical is reducible\"");
-    /* Trager:not-algebraic (both sites) */
-    TR_TRUE("Trager`TragerIntegrate[x^Sqrt[2], x][[1]] === \"implementation incomplete\"");
+            "\"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\"");
+    /* formerly Trager:not-algebraic: not an algebraic function of x, outside
+     * the class -- a decline (nonAlgebraicDecline); the sites remain for what
+     * is neither */
+    TR_TRUE("Trager`TragerIntegrate[x^Sqrt[2], x] === {\"failed\", \"outside Trager's class: the integrand is not an "
+            "algebraic function of x (a power of x with an exponent that is not a rational number)\"}");
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[x] tcFun[x], x][[1]] === \"failed\"");
     /* a transcendental factor comes out */
     TR_TRUE("tcCls[Trager`TragerIntegrate[Pi Sqrt[x]/(x + 1), x]] === \"ELEM\"");
     /* formerly Trager:radicand-not-rational: one transcendental constant in
@@ -91,8 +95,18 @@ static void test_witnesses(void) {
      * beside a parameter (the curve itself over Q(tcA)(Sqrt[5])) */
     TR_TRUE("Trager`TragerIntegrate[(2 x + Sqrt[5])/((x^2 + Sqrt[5] x + tcA) Sqrt[x^2 + Sqrt[5] x + tcA]), x][[2]] === "
             "\"symbolic parameters together with Q(i) or radical constants\"");
-    /* TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]), log constants beyond */
-    TR_TRUE("Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x][[1]] === \"implementation incomplete\"");
+    /* formerly TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]) with log
+     * constants beyond it -- every conjugate component integrated, joined by
+     * the interpolation in gamma(x, y) (integrateGeneralCurveConjugates),
+     * checked exactly on the curve (curveZeroQ) */
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x]] === \"ELEM\"");
+    /* components of degree 1 in y (formerly internal generalCurveDegree) */
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[1/(x y), {y^2 - 2 (x^3 + 1)^2, y}, x]] === \"ELEM\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrateCurve[1/y, {y^3 - 2 (x^2 + 1)^3, y}, x]] === \"ELEM\"");
+    TR_TRUE("Simplify[Trager`TragerIntegrateCurve[x/y, {y^2 - 2 x^2, y}, x]] === y/2");
+    /* the exact zero test with Root and radical constants on a curve */
+    TR_TRUE("curveZeroQ[(y - Sqrt[2] x) (y + Sqrt[2] x)/(x + 1), y^2 - 2 x^2, y]");
+    TR_FALSE("curveZeroQ[y - Sqrt[2] x - 1, y^2 - 2 x^2, y]");
     /* the K0 route over Q(Sqrt[2]) (formerly TorsionModP:algebraic-constant,
      * then no good primes): the degree-12 residue field has no degree-1 prime
      * at small p; reduced at primes of degree 2 above the constant field's

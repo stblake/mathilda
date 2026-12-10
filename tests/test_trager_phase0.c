@@ -233,11 +233,11 @@ static void test_power_basis(void) {
             " Together[powerBasisCoords[Expand[tq tinv . tyy^Range[0, 3]], tyy, 4, x^3 + 2]] === {1, 0, 0, 0}]");
     TR_TRUE("Module[{tq = x - tyy^2, tinv}, tinv = powerBasisInverse[tq, tyy, 3, x^2 + 1, x];"
             " Together[powerBasisCoords[Expand[tq tinv . tyy^Range[0, 2]], tyy, 3, x^2 + 1]] === {1, 0, 0}]");
-    /* a zero divisor (y^2 - x^2 is reducible): an in-scope branch not
-       implemented yet (an Unimplemented stop with its site id) */
+    /* a zero divisor (y^2 - x^2 is reducible): the denominator vanishes on a
+       component, the integrand is not a function on the curve -- outside the
+       class, a decline (Trager completeness round 3) */
     TR_TRUE("catchTrager[powerBasisInverse[tyy - x, tyy, 2, x^2, x]] ==="
-            " tragerFail[\"Unimplemented\", \"the denominator is a zero divisor: the radical is reducible\","
-            " <|\"site\" -> \"Trager:reducible-radical\"|>]");
+            " tragerFail[\"Decline\", \"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\", <||>]");
 }
 
 /* ---- Validate.m: canonical form ------------------------------------------- */
@@ -296,7 +296,7 @@ static void test_canonical_form(void) {
             " Expand[tcf[\"g\"]] === Expand[(x^3 - 2)^3 (x^2 + 1)] && Exponent[tcf[\"g\"], x] === 11]");
 
     /* declines */
-    TR_TRUE("catchTrager[canonicalForm[1/(Sqrt[x^2] - x), x]][[2]] === \"the denominator is a zero divisor: the radical is reducible\"");
+    TR_TRUE("catchTrager[canonicalForm[1/(Sqrt[x^2] - x), x]][[2]] === \"outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)\"");
     TR_TRUE("catchTrager[canonicalForm[x + a, x]][[2]] === \"integrand is not algebraic over Q(x) (irrational exponent or symbolic parameter)\"");
     TR_TRUE("catchTrager[canonicalForm[Sqrt[x] + a, x]][[2]] === \"integrand is not a rational function of x and the radical over Q\"");
     TR_TRUE("catchTrager[canonicalForm[Sqrt[x] + Sqrt[x + 1], x]][[2]] === \"more than one radicand (a radical compositum)\"");

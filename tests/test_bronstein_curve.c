@@ -25,8 +25,9 @@ static void test_canonical(void) {
     BR_EQ("With[{c = brCanonicalForm[brTower[Sqrt[Log[x]/(x + 1)], x]]}, {c[\"q\"], c[\"g\"], c[\"coeffs\"]}]",
           "{1 + x, brT1 + brT1 x, {0, 1/(1 + x)}}");
     BR_THROWS("brCanonicalForm[brTower[E^x + Log[x], x]]", "Internal", "brCanonicalFormNoRadical");
-    BR_THROWS("brCanonicalForm[brTower[1/(Sqrt[Log[x]^2] - Log[x]), x]]", "Unimplemented",
-              "the denominator is a zero divisor: the radical is reducible");
+    /* a zero divisor: not a function on the curve, outside the class (a decline) */
+    BR_THROWS("brCanonicalForm[brTower[1/(Sqrt[Log[x]^2] - Log[x]), x]]", "Decline",
+              "outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)");
 }
 
 static void test_components(void) {

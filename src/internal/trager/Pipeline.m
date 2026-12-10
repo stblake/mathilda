@@ -314,11 +314,53 @@ curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
      yy[x] keeps yy'[x] in its summand and can never become rational *)
   d = Together[D[ad, x] - D[ad, y] D[Fxy, x]/D[Fxy, y] - f];
   If[FreeQ[d, RootSum],
-    PolynomialRemainder[Expand[Numerator[d]], Expand[Fxy], y] === 0,
+    curveZeroQ[d, Fxy, y],
     (* the log part of a RootSum answer is certified exactly in the shifted
        coordinates (the trace residual of generalOrbitLogPart); this guard
        checks the change of variables and the presentation, at points *)
     curveAntiderivativeAtPointsQ[d, Fxy, y, x]]];
+
+curveZeroQ::usage = "curveZeroQ[d, Fxy, y] is True when the rational function d of x, y (with algebraic constants: radicals of rationals, I, Root objects) is proved to vanish on the curve Fxy(x, y) = 0 over Q: the numerator reduced modulo Fxy in y and, with constants, every constant atom replaced by a symbol with its own univariate relation over Q (s^q = r^p for r^(p/q), the Root's polynomial, i^2 = -1) and the remainder reduced by each relation in turn. A zero remainder holds at every point of that variety, the actual constants among them, so True is a proof; False only means not proved (the relations may not generate all relations among the constants). Together alone leaves such a zero unsimplified (the conjugate-component answers of integrateGeneralCurveConjugates).";
+curveZeroQ[d_, Fxy_, y_Symbol] := Module[{num, r, atoms, syms, rels, rg, k},
+  num = Expand[Numerator[Together[d]]];
+  r = PolynomialRemainder[num, Expand[Fxy], y];
+  If[r === 0, Return[True, Module]];
+  atoms = DeleteDuplicates[Cases[{r}, (Power[_?rationalNumberQ, _Rational] | _Root), Infinity]];
+  If[atoms === {} && FreeQ[r, _Complex], Return[False, Module]];
+  (* the Root atoms first, each by its minimal polynomial over the field of the
+     radical atoms: the factor of its polynomial over that field that vanishes
+     at it, exactly (RootReduce); then the radicals and I.  Every relation
+     holds at the actual constants, so a zero remainder is a proof *)
+  atoms = Join[Select[atoms, Head[#] === Root &], Select[atoms, Head[#] =!= Root &]];
+  syms = Table[Unique["Trager`Private`cz"], {Length[atoms]}];
+  k = Unique["Trager`Private`ci"];
+  With[{rad = Select[atoms, Head[#] =!= Root &], toS = Thread[Select[atoms, Head[#] =!= Root &] -> syms[[Count[atoms, _Root] + 1 ;;]]]},
+    rels = MapThread[Function[{c, sy}, Which[
+        Head[c] === Root,
+          Module[{q = Expand[Numerator[Together[c[[1]][sy]]]], fl, ok},
+            fl = If[rad === {} && FreeQ[r, _Complex], {q},
+              First /@ Select[Quiet[FactorList[q, Extension -> Join[rad, If[FreeQ[r, _Complex], {}, {I}]]]], !FreeQ[#[[1]], sy] &]];
+            (* exactly one factor vanishes at c (they are coprime and their
+               product does): it is the only one not bounded away from 0,
+               the others valued at 50 digits *)
+            ok = With[{vals = Quiet[Abs[N[# /. sy -> c, 50]]] & /@ fl},
+              If[Count[vals, v_ /; NumericQ[v] && v < 10^-30] === 1 &&
+                 Count[vals, v_ /; NumericQ[v] && v > 10^-10] === Length[fl] - 1,
+                fl[[First[FirstPosition[vals, v_ /; NumericQ[v] && v < 10^-30, {1}, {1}]]]], None]];
+            If[ok === None, $Failed, Expand[Numerator[Together[(ok /. Complex[a_, b_] :> a + b k) /. toS]]]]],
+        True, With[{e = c[[2]]}, Expand[sy^Denominator[e] - c[[1]]^Numerator[e]]]]], {atoms, syms}]];
+  If[MemberQ[rels, $Failed], Return[False, Module]];
+  rg = Together[(r /. Complex[a_, b_] :> a + b k) /. Thread[atoms -> syms]];
+  If[!FreeQ[rg, Alternatives @@ atoms] || !FreeQ[rg, _Complex], Return[False, Module]];
+  rg = Expand[Numerator[rg]];
+  Do[
+    rg = Together[PolynomialRemainder[rg, rels[[i]], syms[[i]]]];
+    (* a division by the leading coefficient of a Root's relation: nonzero at
+       the constants (it is a factor's leading coefficient in the radicals) *)
+    rg = Expand[Numerator[rg]],
+    {i, Length[syms]}];
+  rg = Expand[PolynomialRemainder[rg, k^2 + 1, k]];
+  rg === 0];
 
 curveAntiderivativeAtPointsQ::usage = "curveAntiderivativeAtPointsQ[d, Fxy, y, x] is True when the expression d vanishes, to 40 digits relative to 10^-25, at every point (x0, y0) of Fxy = 0 over the first three rationals x0 of 2/7, 5/3, -3/4, ... at which d is defined, Fxy(x0, y) keeps its degree and is squarefree.";
 curveAntiderivativeAtPointsQ[d_, Fxy_, y_Symbol, x_Symbol] := Module[{n = Exponent[Fxy, y], used = 0, ok = True},

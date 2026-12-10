@@ -626,9 +626,10 @@ generalBaseStage::usage = "generalBaseStage[f, Fxy, y, x] is the first half of i
 (* -------------------------------------------------------------------------- *)
 
 generalConstantField::usage = "generalConstantField[Fxy, y, x] is <|\"c\" -> c, \"gens\" -> gens, \"general\" -> g, \"F1\" -> F1, \"gamma\" -> gamma(x, y)|> for a curve Fxy = 0 over Q that is irreducible but not absolutely irreducible ([T] Ch 3, see above): c an explicit algebraic number generating the constant field K0 (a radical when ToRadicals gives one, else the Root object), gens the constants to declare (tragerAlgConstants) with g the tragerGeneralConstants flag they need, F1 the factor of Fxy over K0 through the branch where the function gamma (a rational function of x and y) takes the value c. None when the construction does not apply (no non-rational constant of full degree, no matching factor).";
-generalConstantField[Fxy_, y_Symbol, x_Symbol] := Module[
+generalConstantField[Fxy_, y_Symbol, x_Symbol] := generalConstantField[Fxy, y, x, False];
+generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   {F = fieldQ[], n = Exponent[Fxy, y], lc, Fm, yh = Unique["yh"], k, a, z = Unique["z"], Yv = Unique["Yv"], g, B, d, T = Unique["T"],
-   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen},
+   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen, record, roots, recs},
   lc = Coefficient[Fxy, y, n];
   Fm = Expand[Together[lc^(n - 1) (Fxy /. y -> yh/lc)]];
   k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[Fm, yh, j], x]/(n - j)], {j, 0, n - 1}]]];
@@ -655,27 +656,42 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol] := Module[
     Resultant[Expand[Denominator[gexpr] /. x -> xx], Expand[Fxy /. x -> xx], y] =!= 0], None];
   If[x0 === None, Return[None, Module]];
   y0s = Table[Root[Function[Evaluate[Fxy /. {x -> x0, y -> Slot[1]}]], j], {j, n}];
-  c = SelectFirst[Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
-    Abs[Quiet[N[(gexpr /. {x -> x0, y -> First[y0s]}) - #, 40]]] < 10^-25 &, None];
-  If[c === None, Return[None, Module]];
-  (* c as a radical of a rational when it is one: the radical constants of the
-     radical engine; otherwise the Root object (a general constant field) *)
-  cr = Quiet[ToRadicals[c]];
-  {gen, gens} = Which[
-    MatchQ[cr, Power[_?rationalNumberQ, _Rational]], {False, {cr}},
-    MatchQ[cr, Times[_?rationalNumberQ, Power[_?rationalNumberQ, _Rational]]], {False, {cr[[2]]}},
-    True, {True, {c}}];
-  If[!gen, c = cr];
-  F1s = Select[First /@ FactorList[Fxy, Extension -> gens], !FreeQ[#, y] &];
-  F1 = SelectFirst[F1s, Abs[Quiet[N[# /. {x -> x0, y -> First[y0s]}, 40]]] < 10^-25 &, None];
-  If[F1 === None || Exponent[F1, y] =!= n/d, Return[None, Module]];
-  <|"c" -> c, "gens" -> gens, "general" -> gen, "F1" -> Expand[F1], "gamma" -> gexpr|>];
+  roots = Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}];
+  (* the record of the component through the point (x0, y0): c = gamma(x0, y0)
+     (a root of mu), F1 its factor over Q(c) through that point *)
+  record[y0_] := Module[{c1, cr1, gen1, gens1, F1s1, F11},
+    c1 = SelectFirst[roots, Abs[Quiet[N[(gexpr /. {x -> x0, y -> y0}) - #, 40]]] < 10^-25 &, None];
+    If[c1 === None, Return[None, Module]];
+    (* c as a radical of a rational when it is one: the radical constants of
+       the radical engine; otherwise the Root object (a general constant field) *)
+    cr1 = Quiet[ToRadicals[c1]];
+    {gen1, gens1} = Which[
+      MatchQ[cr1, Power[_?rationalNumberQ, _Rational]], {False, {cr1}},
+      MatchQ[cr1, Times[_?rationalNumberQ, Power[_?rationalNumberQ, _Rational]]], {False, {cr1[[2]]}},
+      True, {True, {c1}}];
+    If[!gen1, c1 = cr1];
+    F1s1 = Select[First /@ FactorList[Fxy, Extension -> gens1], !FreeQ[#, y] &];
+    F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None];
+    If[F11 === None || Exponent[F11, y] =!= n/d, Return[None, Module]];
+    <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "F1" -> Expand[F11], "gamma" -> gexpr|>];
+  If[!TrueQ[all], Return[record[First[y0s]], Module]];
+  (* all: one record per root of mu (per conjugate component), the first the
+     one through the first point, as above *)
+  recs = DeleteDuplicatesBy[Select[record /@ y0s, AssociationQ], N[#["c"], 30] &];
+  If[Length[recs] =!= d, None, recs]];
 
 integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
 integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad},
   cf = generalConstantField[Fxy, y, x];
   If[cf === None, throwUnimplemented["TragerGeneral:constantField",
     "general curve not absolutely irreducible and its constant field not found ([T] Ch 3)"]];
+  (* components of degree 1 in y (y = r(x) over K0): rational integrands, one
+     per component, joined by the conjugate interpolation *)
+  If[Exponent[cf["F1"], y] === 1,
+    With[{cs = If[TrueQ[tragerOption["ConjugateComponents"]], integrateGeneralCurveConjugates[f, Fxy, y, x, method], None]},
+      If[cs === None, throwUnimplemented["TragerGeneral:constantFieldAnswer",
+        "general curve over its constant field: components of degree 1 in y not integrated"]];
+      Return[cs, Module]]];
   ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants]},
     generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]];
   (* every power of the generator (1/Sqrt[2], 2^(3/2)) is a power of gamma *)
@@ -690,9 +706,26 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
      Q(Sqrt[2])) do not follow gamma onto the conjugate components: such an
      answer holds on F1 only and is not one over Q -- a decline *)
   If[!curveAntiderivativeQ[f, ad, Fxy, y, x],
+    If[TrueQ[tragerOption["ConjugateComponents"]],
+      With[{cs = integrateGeneralCurveConjugates[f, Fxy, y, x, method]}, If[cs =!= None, Return[cs, Module]]]];
     throwUnimplemented["TragerGeneral:constantFieldAnswer",
       "general curve over its constant field: the antiderivative on one component is not defined over Q"]];
   ad];
+
+integrateGeneralCurveConjugates::usage = "integrateGeneralCurveConjugates[f, Fxy, y, x, method] is an antiderivative of f(x, y) dx on a curve Fxy = 0 over Q that is not absolutely irreducible, when the antiderivative on one component has constants beyond the constant field K0 (they do not follow gamma onto the conjugate components). Every conjugate component F_k (gamma = c_k, the roots of the minimal polynomial of the constant c, generalConstantField[..., True]) is integrated on its own, giving ad_k, and the answer is Sum_k ad_k Prod_(j != k) (gamma - c_j)/(c_k - c_j), with gamma = gamma(x, y). On F_k the weights are 1 for k and 0 otherwise, and they are constant along the curve, so the derivative is f on every component: checked by curveAntiderivativeQ. None when a component gives no antiderivative (a certificate on one component is thrown: f is the same function there, so its integral is not elementary) or the check fails.";
+integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cfs, ads, cs, gm, F},
+  cfs = generalConstantField[Fxy, y, x, True];
+  If[!ListQ[cfs], Return[None, Module]];
+  ads = Map[Function[cf, Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants]},
+      If[Exponent[cf["F1"], y] === 1,
+        (* y = r(x) on the component: a rational integrand over Q(c) *)
+        With[{fr = Together[f /. y -> (y /. First[Solve[cf["F1"] == 0, y]])]},
+          With[{r1 = TragerIntegrate[fr, x, method]},
+            If[ListQ[r1], Return[If[MatchQ[r1, {"not elementary", _}], Throw[tragerFail["NonElementary", r1[[2]], <||>], "TragerFail"], None], Module], r1]]],
+        generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]]]], cfs];
+  cs = #["c"] & /@ cfs; gm = cfs[[1]]["gamma"];
+  F = Sum[ads[[k]] Product[If[j === k, 1, (gm - cs[[j]])/(cs[[k]] - cs[[j]])], {j, Length[cs]}], {k, Length[cs]}];
+  If[curveAntiderivativeQ[f, F, Fxy, y, x], F, None]];
 
 generalBaseMemo::usage = "generalBaseMemo holds the general records built during one Trager call (tragerDescent), keyed by the shifted curve and its field: the pieces of an integrand split by its constants (constantSplit) live on one curve and share the record.";
 generalBaseMemo = <||>;

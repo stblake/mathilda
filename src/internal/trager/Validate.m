@@ -95,16 +95,34 @@ powerBasisInverse[q_, y_Symbol, n_Integer, g_, x_Symbol] := Module[{M, sol, j, c
         PadRight[{tragerTogether[1/(c g^k)]}, n],
         ReplacePart[ConstantArray[0, n], (n - r + 1) -> tragerTogether[1/(c g^(k + 1))]]]]]];
   M = Table[powerBasisCoords[y^k q, y, n, g], {k, 0, n - 1}];
+  (* a zero divisor of Q(x)[y]/(y^n - g): y^n - g is reducible and the
+     denominator vanishes identically on one of its components (1/(Sqrt[x^2]
+     - x) on y = x), so the integrand is not a function on the curve and no
+     expression is an antiderivative on every component -- outside the class
+     the algorithm decides, a decline *)
   If[tragerTogether[Det[M]] === 0,
-    throwUnimplemented["Trager:reducible-radical", "the denominator is a zero divisor: the radical is reducible"]];
+    throwDecline["outside Trager's class: the denominator vanishes identically on a component of the reducible radical (the integrand is not a function on the curve)"]];
   sol = LinearSolve[Transpose[M], UnitVector[n, 1]];
   tragerTogether /@ sol];
+
+nonAlgebraicDecline::usage = "nonAlgebraicDecline[f, x] declines (throwDecline: outside the class Trager's algorithm decides, not an unimplemented branch) when f is not an algebraic function of x: a power of an expression in x with an exponent that is not a rational number (x^Sqrt[2], x^a, x^Pi), or x inside a function that is not Plus, Times or Power (an unknown f[x], a special function). Otherwise Null: the caller's site stands.";
+nonAlgebraicDecline[f_, x_Symbol] := Module[{bad},
+  bad = Which[
+    !FreeQ[f, Power[b_, e_] /; !FreeQ[b, x] && !rationalNumberQ[e]],
+      "a power of x with an exponent that is not a rational number",
+    !FreeQ[f, h_[args___] /; !MemberQ[{Plus, Times, Power, List}, h] && !FreeQ[{args}, x] && h =!= Rational && h =!= Complex],
+      "x inside a function other than Plus, Times and Power",
+    True, None];
+  If[bad =!= None,
+    throwDecline["outside Trager's class: the integrand is not an algebraic function of x (" <> bad <> ")"]]];
 
 canonicalForm::usage = "canonicalForm[f, x] validates the integrand f and returns <|\"x\" -> x, \"b\" -> b, \"n\" -> n, \"q\" -> q, \"g\" -> g, \"y\" -> yh, \"coeffs\" -> {a_0, ..., a_(n-1)}|> with f = Sum a_i yh^i, yh = q b^(1/n) (q the denominator of b), yh^n = g = q^(n-1) Numerator[b] in Q[x], and yh a fresh symbol standing for q b^(1/n). For an integrand with no radical it returns n = 1 and coeffs = {f}. Throws a Decline outside the scope.";
 canonicalForm[f_, x_Symbol] := Module[{rad, b, n, p, q, g, y, yh, fy, t, num, den, numC, denInv, coeffs},
   rad = detectRadical[f, x];
   If[rad === None,
-    If[!algebraicRationalFunctionQ[f, x], throwUnimplemented["Trager:not-algebraic", "integrand is not algebraic over Q(x) (irrational exponent or symbolic parameter)"]];
+    If[!algebraicRationalFunctionQ[f, x],
+      nonAlgebraicDecline[f, x];
+      throwUnimplemented["Trager:not-algebraic", "integrand is not algebraic over Q(x) (irrational exponent or symbolic parameter)"]];
     Return[<|"x" -> x, "b" -> 1, "n" -> 1, "q" -> 1, "g" -> 1, "y" -> None, "coeffs" -> {Together[f]}|>]];
   b = rad["b"]; n = rad["n"];
   p = Numerator[Together[b]]; q = Denominator[Together[b]];
@@ -112,6 +130,7 @@ canonicalForm[f_, x_Symbol] := Module[{rad, b, n, p, q, g, y, yh, fy, t, num, de
   y = Unique["y"]; yh = Unique["Y"];
   fy = substituteRadical[f, x, b, n, y];
   If[!rationalInXYQ[fy, x, y],
+    nonAlgebraicDecline[f, x];
     throwUnimplemented["Trager:not-algebraic", "integrand is not a rational function of x and the radical over Q"]];
   (* y = yh/q *)
   t = tragerTogether[fy /. y -> yh/q];
