@@ -190,10 +190,15 @@ jacReduce[F_Association, Bt_Association, J_Association, n_Integer, track_ : True
   rows = reducedRows[F, Bt, J["M"]];
   ords = placeOrder[F, Bt, #, J["den"]] & /@ rows;
   best = First[Ordering[ords, -1]];
-  (* h itself is needed only for the principal factors (track) *)
-  h = If[TrueQ[track], rc[F, #/J["den"]] & /@ rows[[best]], None];
   s = -ords[[best]] - n;
   If[s < 0, throwInternal["jacReduceNegativeDegree", <|"s" -> s|>]];
+  (* several places at infinity (a split frame): an element of unit leading
+     part, so that A has no part at infinity (jacUnitLeadingRow) *)
+  If[KeyExistsQ[Bt, "infUnit"],
+    With[{ul = jacUnitLeadingRow[F, Bt, rows]},
+      rows = {ul[[1]]}; best = 1; s += ul[[2]]]];
+  (* h itself is needed only for the principal factors (track) *)
+  h = If[TrueQ[track], rc[F, #/J["den"]] & /@ rows[[best]], None];
   (* Jnew = h^(-1) J: rows of J times the adjugate of the polynomial part of h. *)
   (* With inv = nrm/h, Mult(h) Mult(inv) = nrm Id, so det Mult(inv) =          *)
   (* nrm^m/det Mult(h), and the new numerator module has determinant          *)
@@ -209,6 +214,61 @@ jacReduce[F_Association, Bt_Association, J_Association, n_Integer, track_ : True
     Jn = idealReduce[F, Bt, <|"M" -> If[D =!= None, hnfModDet[F, newRows, t, D], hnf[F, newRows, t]],
       "den" -> inv[[2]]|>]];
   {Jn, s, h}];
+
+(* A split frame (TorsionGeneral.m, generalFrameModPSplit): over u = infinity *)
+(* lie several places P_i, all unramified, and D_inf = Sum_i P_i.  The basis  *)
+(* is normal at infinity, so the shifted degree of an element is its order    *)
+(* min_i ord_P_i, and the least s with L(D + s D_inf) != 0 is still read off  *)
+(* the reduced rows: the zero test (s = 0) is exact as before.  But an h      *)
+(* attaining it may have ord_P_i(h) > -(n + s) at some P_i, leaving a part    *)
+(* Sum t_i P_i at infinity that the representation [A - d D_inf] cannot hold.*)
+(* Its leading vector at infinity is the class of u^(-key) h in               *)
+(* O_inf/v O_inf = GF(p)[y]/(g(b, y)) = Prod_i GF(P_i): ord_P_i(h) = -key at   *)
+(* every P_i exactly when that class is a unit.  The leading vectors at a     *)
+(* level K are the span of those of the rows of key <= K (predictable degree),*)
+(* a subspace that is either inside one maximal ideal or not covered by the   *)
+(* < p + 1 of them (p > m); at K = max key it is all of O_inf/v and holds 1.  *)
+(* So a unit-leading element exists at some K >= the least key, found by     *)
+(* trying candidates and, at the top level, solving for the class 1.  Then    *)
+(* D + div(h) = A - (s + K - minkey) D_inf with A >= 0 finite: the class      *)
+(* representation of the single-place frame, with d possibly above the least  *)
+(* s.  That is harmless: d = 0 still holds exactly when the least s is 0      *)
+(* (then L(D) is spanned by the inverse of a generator of D, whose leading    *)
+(* part is a unit, so K = minkey), and the degrees stay bounded by the spread *)
+(* of the keys.                                                               *)
+jacUnitLeadingRow::usage = "jacUnitLeadingRow[F, Bt, rows] is {h, extra} for a reduced row basis (reducedRows) of a module over the split frame Bt (\"infUnit\", generalFrameModPSplit): h a polynomial row of the module whose leading vector at infinity is a unit of O_inf/v O_inf (so it has the same order at every place over infinity), of key minkey + extra, extra >= 0 the least level above the least key at which one was found.";
+jacUnitLeadingRow[F_Association, Bt_Association, rows_List] := Module[
+  {t = Bt["x"], iu = Bt["infUnit"], m = Bt["m"], yv, kl, keys, es, lev, cand, unitQ, try, lam, found = None, K, mk, sol, nc},
+  yv = iu["y"];
+  kl = rowLeadAtInfinity[F, #, Bt["delta"], t] & /@ rows;
+  keys = First /@ kl;
+  (* the leading vectors in the power basis of O_inf/v, as polynomials in y
+     over F (GF(p), or GF(p^f) for a residue field reduced at a prime of
+     degree f: the record is over GF(p) and its data are elements of either) *)
+  es = kc[F, (#[[2]] . iu["T"]) . (yv^Range[0, m - 1])] & /@ kl;
+  unitQ[e_] := e =!= 0 && kDeg[F, kGCD[F, e, iu["ginf"], yv], yv] === 0;
+  mk = Min[keys];
+  Do[
+    If[found =!= None, Break[]];
+    K = lev;
+    cand = Select[Range[Length[rows]], keys[[#]] <= K &];
+    nc = Length[cand];
+    (* the rows themselves, then combinations on the moment curve (any nc of
+       its points are independent, so a proper subspace holds at most nc - 1:
+       with fewer maximal ideals than points tried, a unit is met when the span
+       is not inside one of them) *)
+    try = Join[UnitVector[nc, #] & /@ Range[nc], Table[c^Range[0, nc - 1], {c, 1, Min[F["p"] - 1, m nc + 1]}]];
+    lam = SelectFirst[try, unitQ[kc[F, # . es[[cand]]]] &, None];
+    (* at the top level the leading vectors span O_inf/v: solve for 1 *)
+    If[lam === None && K === Max[keys],
+      sol = kSolveVector[F, Table[PadRight[CoefficientList[es[[i]], yv], m], {i, cand}], UnitVector[m, 1]];
+      If[ListQ[sol] && unitQ[kc[F, sol . es[[cand]]]], lam = sol]];
+    If[lam =!= None,
+      found = {kc[F, #] & /@ Sum[If[lam[[a]] === 0, 0, lam[[a]] t^(K - keys[[cand[[a]]]]) rows[[cand[[a]]]]], {a, nc}],
+               K - mk}],
+    {lev, mk, Max[keys]}];
+  If[found === None, throwInternal["jacUnitLeadingRowNone", <|"keys" -> keys|>]];
+  found];
 
 jacClass::usage = "jacClass[F, Bt, J, n, track] is the reduced class of the degree-0 divisor D_fin + n P with J = I(-D_fin): <|\"J\" -> I(-A), \"d\" -> deg A, \"H\" -> {{h, 1}} or {}|> (H kept when track is True).";
 jacClass[F_Association, Bt_Association, J_Association, n_Integer, track_ : False] := Module[{r = jacReduce[F, Bt, J, n, track]},
@@ -264,6 +324,9 @@ jacOrderGens[F_Association, Bt_Association, c_Association, bound_Integer] := Mod
     If[jacZeroQ[acc], found = jj; Break[]],
     {jj, 2, Min[bound, 24]}];
   If[found =!= None, Return[found]];
+  (* unreachable from the pipeline (there bound <= 24 is the Weil bound, at
+     least the order, and the linear steps found it); the contract of
+     jacOrder for a caller's own small bound *)
   If[bound <= 24, throwDecline["torsion order search bound reached", <|"Bound" -> bound|>]];
   k = Ceiling[Sqrt[N[bound]]] + 1;
   (* baby steps: j c for j = 1..k; a zero on the way is the order *)

@@ -7087,6 +7087,14 @@ add_test(NAME trager_torsion_stress_tests COMMAND trager_torsion_stress_tests)
 # ~27 min on the Linux CI, ~75 min on an Intel Mac: past ctest's 3600 s default.
 set_tests_properties(trager_torsion_stress_tests PROPERTIES TIMEOUT 7200)
 
+# The Trager completeness audit (TRAGER_PLAN.md, "Completeness audit"): one
+# witness per remaining incomplete site (asserting today's verdict), and the
+# general torsion without an inert fibre -- split frames, residue fields over
+# GF(p^f), class numbers over GF(p^f) from the L-polynomial.
+add_executable(trager_completeness_tests test_trager_completeness.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_completeness_tests PRIVATE ../src)
+add_test(NAME trager_completeness_tests COMMAND trager_completeness_tests)
+
 # Bronstein integration (src/internal/bronstein/, BRONSTEIN_PLAN.md): one suite
 # per module, all on the push tier.
 add_executable(bronstein_field_fn_tests test_bronstein_field_fn.c $<TARGET_OBJECTS:mathilda_common>)

@@ -227,6 +227,18 @@ idealReduce[F_Association, B_Association, I_Association] := Module[{x = B["x"], 
       g = commonDenFactorFn[F, den, M, x]];
     den = kMonic[fieldBase[F], den, x];
     Return[<|"M" -> hnf[F, M, x], "den" -> den|>]];
+  If[F["Type"] === "GFq",
+    (* GF(p^f): den lies in GF(p)[x], and a GF(p)-factor of it divides an entry
+       exactly when it divides every t-coefficient -- a gcd modulo p, so den
+       stays over the prime field (a gcd over GF(p^f) would not) *)
+    g = Fold[PolynomialGCD[#1, #2, Modulus -> F["p"]] &, den,
+      Select[Flatten[If[# === 0, {}, CoefficientList[kc[F, #], F["t"]]] & /@ Flatten[M]], # =!= 0 &]];
+    While[Exponent[g, x] > 0,
+      M = Map[kExactQuo[F, #, g, x] &, M, {2}]; den = gfModQ[PolynomialQuotient[den, g, x, Modulus -> F["p"]], F["p"]];
+      g = Fold[PolynomialGCD[#1, #2, Modulus -> F["p"]] &, den,
+        Select[Flatten[If[# === 0, {}, CoefficientList[kc[F, #], F["t"]]] & /@ Flatten[M]], # =!= 0 &]]];
+    den = kMonic[fieldGF[F["p"]], den, x];
+    Return[<|"M" -> hnf[F, M, x], "den" -> den|>]];
   If[F["Type"] =!= "NF",
     g = Fold[kGCD[F, #1, #2, x] &, den, Select[Flatten[M], # =!= 0 &]];
     While[kDeg[F, g, x] > 0,

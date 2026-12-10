@@ -143,7 +143,9 @@ withFrameRoot::usage = "withFrameRoot[ctx, gp] adds a frame centre to a good-pri
 withFrameRoot[ctx_Association, gp_Association] := Module[{rts},
   If[KeyExistsQ[gp, "a"] && gp["a"] =!= None, Return[gp]];
   rts = frameRoots[fieldGF[gp["p"]], ctx["B"]["G"], ctx["B"]["m"], ctx["B"]["x"]];
-  If[rts === {}, throwUnimplemented["TorsionModP:frame-root", "no frame root modulo " <> ToString[gp["p"]]]];
+  (* goodPrime accepts a prime only with a frame centre (its usage), and the
+     tests pass such records: no frame root is an internal inconsistency *)
+  If[rts === {}, throwInternal["frameRootMissing", <|"p" -> gp["p"]|>]];
   Join[gp, <|"a" -> First[rts]|>]];
 
 residueCombinationBuilder::usage = "residueCombinationBuilder[ctx, b] is the ideal builder (see orderModPWith) of the divisor Sum_i b_i Delta(alpha_i): a function of (F, B, red) returning the product of the residue ideals over F, every residue-field element and polynomial passed through red first.";

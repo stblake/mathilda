@@ -15,8 +15,10 @@
  * The verdicts must agree: both elementary (each answer verified by its own
  * engine, by differentiation) or both non-elementary.  A contradiction
  * between the two is a wrong answer in one of them.  The general engine may
- * be slower; the one fixture it does not decide within the time limit is
- * listed (TR_GENERAL_SLOW) and must not contradict either.
+ * be slower, but every fixture is decided within the time limit (the former
+ * TR_GENERAL_SLOW exception, y^4 = x^4 + 4, is decided since the stress
+ * optimisations and, without an inert fibre at p = 3 mod 4, by the split
+ * frames of the Trager completeness work).
  */
 #include "trager_test_utils.h"
 
@@ -69,9 +71,8 @@ static const char* FIXTURES[][4] = {
     {"1/((x^2 + 2) (x^2 + 1)^(1/3))", "1 + x^2", "3", "NONELEM"},
     {"1/((1 + x) (x^4 - 1)^(1/4))", "x^4 - 1", "4", "NONELEM"},
     {"Sqrt[x^5 + 1]", "1 + x^5", "2", "NONELEM"},
-    /* TR_GENERAL_SLOW: the general engine does not decide it in 30 s (the
-     * class group of the genus-3 curve y^4 = x^4 + 4 modulo p: no inert
-     * fibre, follow-up (d)); it must not contradict */
+    /* genus 3, y^4 = x^4 + 4: no inert fibre at p = 3 mod 4 (formerly
+     * TR_GENERAL_SLOW; now a split frame at p = 7) */
     {"(x^2 - 2)/((x^2 + 2) (x^4 + 4)^(1/4))", "x^4 + 4", "4", "NONELEM"},
 };
 
@@ -79,17 +80,12 @@ static void test_differential(void) {
     int n = (int)(sizeof FIXTURES / sizeof FIXTURES[0]);
     for (int i = 0; i < n; i++) {
         char buf[2048];
-        int slow = (i == n - 1);
         /* the radical engine's verdict is the recorded one */
         snprintf(buf, sizeof buf, "(tdR = tdPair[%s, %s, %s])[[1]] === \"%s\"",
                  FIXTURES[i][0], FIXTURES[i][1], FIXTURES[i][2], FIXTURES[i][3]);
         TR_TRUE(buf);
-        /* the general engine agrees (or, for the listed slow fixture, gives
-         * no verdict -- never the opposite one) */
-        if (slow)
-            snprintf(buf, sizeof buf, "MemberQ[{\"%s\", \"TIMEOUT\", \"FAIL\"}, tdR[[2]]]", FIXTURES[i][3]);
-        else
-            snprintf(buf, sizeof buf, "tdR[[2]] === \"%s\"", FIXTURES[i][3]);
+        /* the general engine agrees */
+        snprintf(buf, sizeof buf, "tdR[[2]] === \"%s\"", FIXTURES[i][3]);
         TR_TRUE(buf);
     }
     /* the engine that ran: the radical one for TragerIntegrate, the general

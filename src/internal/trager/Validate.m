@@ -27,7 +27,8 @@ detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
   If[!FreeQ[f, (Sin | Cos | Tan | Cot | Sec | Csc | Exp | Log | ArcTan | ArcSin |
         ArcCos | Sinh | Cosh | Tanh | Erf | Gamma | Power[E, _])],
     throwIncomplete["transcendental function in the integrand (outside Trager's class; Method -> \"Bronstein\" takes Log/Exp towers)"]];
-  If[!FreeQ[f, _Real], throwDecline["approximate number in the integrand"]];
+  (* an inexact complex number is an atom: _Real does not see inside it *)
+  If[!FreeQ[f, _Real | Complex[_Real, _] | Complex[_, _Real]], throwDecline["approximate number in the integrand"]];
   If[!FreeQ[f, c_Complex /; !(TrueQ[tragerConstantI] && constantFieldNumberQ[c])],
     throwUnimplemented["Trager:constants", "complex coefficients (constant field Q(i))"]];
   pows = radicalPowers[f, x];

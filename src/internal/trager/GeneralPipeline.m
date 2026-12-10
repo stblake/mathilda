@@ -442,7 +442,7 @@ generalOrbitExpressions[B_Association, orb_List, Z_Symbol, Y_Symbol] := Map[
 generalBasisLogPart::usage = "generalBasisLogPart[B, r, Dn, G, nrm, R, Z] is the Q-basis construction over the field of all residues: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the splitting field of R). Throws a NonElementary certificate when the residual of the complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate. A basis divisor that is the image of an earlier one under an automorphism of F takes the image of that one's generator (generalBasisAutomorphisms, generalBasisImage); a nonzero residual is then re-decided by the direct construction.";
 generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], t = Unique["t"], rf, K, qb,
-   deltas, logs = {}, Ij, Nj, u, disc, mds, ctx, BK, autos, done = {}, img, shortcut = False},
+   deltas, logs = {}, Ij, Nj, u, disc, mds, mdsSplit = None, pw, ctx, BK, autos, done = {}, img, shortcut = False},
   rf = scaledResidueField[residueField[R, Z, t]];
   K = rf["F"];
   BK = generalRecordIn[K, B];
@@ -481,41 +481,42 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
     (* positive genus, not principal: the only possible order N from two good
        primes ([T] Ch 6 Sec 3, TorsionGeneral.m), then one exact test of N delta *)
     If[u === None,
-      If[mds === None, mds = catchTrager[generalGoodPrimes[ctx, 2]]];
+      (* the primes with an inert frame first, as before the split frames:
+         where there are none, the small multiples from images below were
+         measured faster than the order mod p and the exact power N delta *)
+      If[mds === None, mds = catchTrager[Block[{generalSplitFrameAllowed = False}, generalGoodPrimes[ctx, 2]]]];
       If[tragerFailQ[mds],
         (* no frame mod p: a curve whose monodromy has no n-cycle (the
            biquadratic sqrt(x^2 + sqrt(x^4 + 1))) never has an inert fibre.
-           No order N can be derived; the small multiples are tried exactly
-           (an antiderivative found so is verified), and otherwise the
-           decline stands -- never a certificate *)
+           The small multiples are tried first (an antiderivative found so is
+           verified); when they find nothing, the torsion order from split
+           frames and residue fields over GF(p^f) (mdsSplit) decides *)
         If[!tragerRetryableQ[mds], Throw[mds, "TragerFail"]];
         Nj = None;
         (* the small multiples from images first (generalSmallMultipleModular):
            the least N and the generator of N delta without any ideal power
            over K.  Not a certificate: the residual below checks the result,
            and a nonzero residual reruns the construction without shortcuts.
-           No N at two primes is a decline, as the exact search's would be *)
-        With[{pw = If[TrueQ[generalNoGaloisImages], $Failed, generalSmallMultipleModular[K, BK, Ij, 12]]},
-          Which[
-            pw === None, Throw[mds, "TragerFail"],
-            MatchQ[pw, {_Integer, _List}], Nj = pw[[1]]; u = pw[[2]]; shortcut = True]];
+           No N at two primes: on to the torsion order *)
+        pw = If[TrueQ[generalNoGaloisImages], $Failed, generalSmallMultipleModular[K, BK, Ij, 12]];
+        If[MatchQ[pw, {_Integer, _List}], Nj = pw[[1]]; u = pw[[2]]; shortcut = True];
         (* the powers Ij^N, N = 2..12, one product each (P <- P Ij) rather
            than each from scratch; the ideals, hence the generators, are the
-           same (canonical Hermite form and denominator) *)
-        If[Nj === None,
+           same (canonical Hermite form and denominator).  Skipped when the
+           images showed no N <= 12 *)
+        If[Nj === None && pw =!= None,
           Module[{Pw = Ij, uN, nn},
             Do[
               Pw = idealTimes[K, BK, Pw, Ij];
               uN = principalGenerator[K, BK, Pw];
               If[uN =!= None, Nj = nn; u = uN; Break[]],
               {nn, 2, 12}]]];
-        If[Nj === None, Throw[mds, "TragerFail"]],
-        Nj = generalTorsionOrder[ctx, mds, qb["coeffs"][[All, j]]];
-        generalTorsionScreen[ctx, mds, qb["coeffs"][[All, j]], Nj];
-        If[Nj > 1, u = principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]]];
-        If[u === None,
-          throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
-            <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]]]];
+        If[Nj === None,
+          If[mdsSplit === None,
+            mdsSplit = catchTrager[Block[{generalExtensionFallback = True}, generalGoodPrimes[ctx, 2]]]];
+          If[tragerFailQ[mdsSplit], Throw[mdsSplit, "TragerFail"]];
+          {Nj, u} = generalBasisTorsion[ctx, mdsSplit, qb["coeffs"][[All, j]], K, BK, Ij]],
+        {Nj, u} = generalBasisTorsion[ctx, mds, qb["coeffs"][[All, j]], K, BK, Ij]]];
     AppendTo[done, {qb["coeffs"][[All, j]], Nj, u}];
     AppendTo[logs, {kc[K, qb["basis"][[j]]/Nj], u}],
     {j, Length[qb["basis"]]}];
@@ -528,6 +529,17 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       Return[Block[{generalNoGaloisImages = True}, generalBasisLogPart[B, r, Dn, G, nrm, R, Z]], Module]];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
+
+generalBasisTorsion::usage = "generalBasisTorsion[ctx, mds, c, K, BK, Ij] is {N, u} for the Q-basis divisor Sum_i c_i delta_i with ideal Ij over K: N its only possible order from the reductions mds ([T] Ch 6 Sec 3, generalTorsionOrder, screened at a further prime), u a generator of N delta. A NonElementary certificate when the orders disagree or N delta is not principal.";
+generalBasisTorsion[ctx_Association, mds_List, c_List, K_Association, BK_Association, Ij_Association] := Module[{Nj, u},
+  Nj = generalTorsionOrder[ctx, mds, c];
+  generalTorsionScreen[ctx, mds, c, Nj];
+  (* N = 1: Ij itself was found not principal by the caller *)
+  u = If[Nj > 1, principalGenerator[K, BK, idealPower[K, BK, Ij, Nj]], None];
+  If[u === None,
+    throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
+      <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]];
+  {Nj, u}];
 
 generalSmallMultipleModular::usage = "generalSmallMultipleModular[K, B, I, Nmax] is {N, u}: the least N in 2..Nmax for which the divisor of the ideal I (Hermite form, over the number field K or Q) times N is principal, and its generator u (coordinates), the row of the weak Popov form of the Hermite form of I^N that is regular at infinity -- all read from images modulo primes (FLINT`PolynomialPowerPrincipalRow), so that no ideal power over K is formed. NOT certified: the caller verifies what it builds from u. None when two primes show no such N; $Failed when the kernel declines or tragerOption[\"ModularSmallMultiples\"] is False. The element is the one the exact route (idealTimes, principalGenerator) finds when the primes are good: the chain ideal -> Hermite form -> weak Popov form -> row commutes with reduction at all but finitely many primes.";
 generalSmallMultipleModular[K_Association, B_Association, I_Association, Nmax_Integer] := Module[{pr},

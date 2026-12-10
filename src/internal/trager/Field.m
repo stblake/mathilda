@@ -47,6 +47,9 @@ fieldNF[t_Symbol, mu_, theta_] := <|"Type" -> "NF", "t" -> t, "mu" -> Expand[mu]
 fieldGF::usage = "fieldGF[p] is the prime field GF(p).";
 fieldGF[p_Integer] := <|"Type" -> "GF", "p" -> p|>;
 
+fieldGFq::usage = "fieldGFq[p, t, mu] is the finite field GF(p^f) = GF(p)[t]/(mu(t)), mu monic and irreducible modulo p of degree f (the residue field of a prime of degree f of a number field, TorsionGeneral.m). Elements are polynomials in the symbol t of degree < f with coefficients in {0, ..., p-1}; rational functions over it keep their denominators in GF(p)[x] (rc), as over Q(theta). The package routines only: nativeQ is False.";
+fieldGFq[p_Integer, t_Symbol, mu_] := <|"Type" -> "GFq", "p" -> p, "t" -> t, "mu" -> gfModQ[mu, p]|>;
+
 fieldFn::usage = "fieldFn[vars] is the rational function field Q(vars) (vars a list of symbols, e.g. {x, t1}); fieldFn[vars, {t, mu, theta}] is Q(theta)(vars) with Q(theta) = Q[t]/(mu(t)) as in fieldNF. It is the coefficient field of a curve whose variable is a transcendental monomial over Q(vars) (Bronstein, Shape A). Elements are rational functions in vars (and polynomials in t of degree < deg mu), with denominators free of t.";
 fieldFn[vars_List] := <|"Type" -> "Fn", "vars" -> vars|>;
 fieldFn[vars_List, None] := fieldFn[vars];
@@ -66,7 +69,7 @@ fieldScalarQ[F_Association, e_] := Complement[Variables[e], fieldScalarSymbols[F
 
 fieldBase::usage = "fieldBase[F] is F without its algebraic extension: fieldFn[vars] for fieldFn[vars, ext], fieldQ[] for Q(theta), F itself otherwise.";
 fieldBase[F_Association] := Switch[F["Type"],
-  "Fn", fieldFn[F["vars"]], "NF", fieldQ[], _, F];
+  "Fn", fieldFn[F["vars"]], "NF", fieldQ[], "GFq", fieldGF[F["p"]], _, F];
 
 fieldDegree::usage = "fieldDegree[F] is [F : base field]: 1 for Q, GF(p) and Q(vars), deg mu for Q(theta) and Q(theta)(vars).";
 fieldDegree[F_Association] := If[fieldExtQ[F], Exponent[F["mu"], F["t"]], 1];
@@ -81,7 +84,7 @@ nativeOpts[F_Association] := Switch[F["Type"],
 nativeQ::usage = "nativeQ[] is True when the FLINT` polynomial kernels are to be tried first (tragerOption[\"NativeKernels\"]).";
 nativeQ[] := TrueQ[tragerOption["NativeKernels"]];
 nativeQ::usage = nativeQ::usage <> " nativeQ[F] is nativeQ[] restricted to the fields the kernels support: a rational function field fieldFn only when tragerOption[\"NativeFn\"] is True (the ffield ring Q(p)[t]/(mu), src/poly/ffield/).";
-nativeQ[F_Association] := (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) && nativeQ[];
+nativeQ[F_Association] := F["Type"] =!= "GFq" && (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) && nativeQ[];
 
 (* -------------------------------------------------------------------------- *)
 (* Scalars and polynomials: canonical forms.                                  *)
@@ -239,6 +242,7 @@ kc[F_Association, e_] := Switch[F["Type"],
   "Q", If[tragerAlgConstants === {} || FreeQ[e, (_Power | _Root)?tragerConstAtomQ], Expand[e], kcConstQ[e]],
   "NF", Expand[PolynomialRemainder[Expand[fieldSubI[F, e]], F["mu"], F["t"]]],
   "GF", gfMod[e, F["p"]],
+  "GFq", gfModQ[PolynomialRemainder[gfMod[e, F["p"]], F["mu"], F["t"]], F["p"]],
   "Fn", kcFn[F, e]];
 
 constNF::usage = "constNF[] is the constant field Q(constants) of the radical constants in use (and I under Q(i)) as a number field fieldNF[g, mu, gamma] carrying the constants' representations (\"consts\", \"I\"): gfConstField[tragerExtension[]] in the form the field layer takes (Phase 4.3b).";
@@ -295,7 +299,13 @@ kInv[F_Association, c_] := Switch[F["Type"],
   "Fn", Module[{cc = kc[F, c]},
     If[cc === 0, throwInternal["kInvZero"]];
     If[!fieldScalarQ[F, cc], throwInternal["kInvNotScalar", <|"c" -> cc|>]];
-    kc[F, 1/cc]]];
+    kc[F, 1/cc]],
+  "GFq", Module[{cc = kc[F, c], p = F["p"], eg},
+    If[cc === 0, throwInternal["kInvZero"]];
+    If[FreeQ[cc, F["t"]], PowerMod[cc, -1, p],
+      eg = PolynomialExtendedGCD[cc, F["mu"], F["t"], Modulus -> p];
+      If[!FreeQ[eg[[1]], F["t"]] || gfModQ[eg[[1]], p] === 0, throwInternal["kInvNotUnit", <|"c" -> cc|>]];
+      kc[F, eg[[2, 1]] PowerMod[gfModQ[eg[[1]], p], -1, p]]]]];
 
 kDeg::usage = "kDeg[F, p, x] is the degree in x of the polynomial p over F (-Infinity for zero).";
 kDeg[F_Association, p_, x_Symbol] := Module[{q = kc[F, p]}, If[q === 0, -Infinity, Exponent[q, x]]];
@@ -317,7 +327,7 @@ kDivRem[F_Association, a_, b_, x_Symbol] := Switch[F["Type"],
   "Q", {Expand[PolynomialQuotient[a, b, x]], Expand[PolynomialRemainder[a, b, x]]},
   "GF", {gfMod[PolynomialQuotient[gfMod[a, F["p"]], gfMod[b, F["p"]], x, Modulus -> F["p"]], F["p"]],
          gfMod[PolynomialRemainder[gfMod[a, F["p"]], gfMod[b, F["p"]], x, Modulus -> F["p"]], F["p"]]},
-  "NF" | "Fn", kDivRemNF[F, a, b, x]];
+  "NF" | "Fn" | "GFq", kDivRemNF[F, a, b, x]];
 
 kDivRemNF::usage = "kDivRemNF[F, a, b, x] is division with remainder over Q(theta) or a rational function field fieldFn: the FLINT` kernel when nativeQ[F], else schoolbook long division; kDivRem dispatches to it.";
 kDivRemNF[F_Association, a_, b_, x_Symbol] := Module[
@@ -376,7 +386,7 @@ kExtGCDEuclid[F_Association, a_, b_, x_Symbol] := Module[
   {kc[F, r0 inv], kc[F, s0 inv], kc[F, t0 inv]}];
 
 kLCM::usage = "kLCM[F, polys, x] is the least common multiple of the denominators polys (polynomials in x over the PRIME field of F: Q, or GF(p) with integer representatives) as F sees them -- over GF(p) modulo p.  PolynomialLCM over Q of two representatives that agree mod p multiplies them, which made the derivation denominator E of a general curve non-squarefree mod p at every prime (generalFrameModP).";
-kLCM[F_Association, polys_List, x_Symbol] := If[F["Type"] === "GF",
+kLCM[F_Association, polys_List, x_Symbol] := If[F["Type"] === "GF" || F["Type"] === "GFq",
   (* pairwise a b / gcd(a, b) mod p, constants dropped: PolynomialLCM with
      Modulus stays unevaluated on constant arguments *)
   Module[{p = F["p"], ps},
@@ -420,6 +430,7 @@ kTrace[F_Association, a_] := If[!fieldExtQ[F], kc[F, a],
 kNorm::usage = "kNorm[F, p] is the norm of p from K[x] down to the base polynomial ring (fieldBase): Resultant over t against mu for Q(theta) and Q(theta)(vars) (mu monic, so the cleared denominator comes out as its deg-mu power), p itself otherwise.";
 kNorm[F_Association, p_] := Which[
   F["Type"] === "NF", Expand[Resultant[kc[F, p], F["mu"], F["t"]]],
+  F["Type"] === "GFq", gfModQ[Resultant[kc[F, p], F["mu"], F["t"]], F["p"]],
   F["Type"] === "Fn" && fieldExtQ[F],
     Module[{tt = Together[kc[F, p]]},
       kc[fieldBase[F], Resultant[Expand[Numerator[tt]], F["mu"], F["t"]]/Denominator[tt]^fieldDegree[F]]],
@@ -440,7 +451,31 @@ rc[F_Association, e_] := Switch[F["Type"],
     num = gfMod[Numerator[t], F["p"]]; den = gfMod[Denominator[t], F["p"]];
     If[num === 0, 0, rcGFMonic[num, den, F["p"]]]],
   "NF", rcNF[F, e],
+  "GFq", rcGFq[F, e],
   "Fn", rcFn[F, e]];
+
+rcGFq::usage = "rcGFq[F, e] is rc over GF(p^f) = GF(p)[t]/(mu) (fieldGFq): Together, a t-dependent denominator rationalised by its norm modulo p, the numerator reduced modulo mu and p, the common GF(p)[x] factors of the denominator and of every t-coefficient of the numerator cancelled, the denominator monic. Zero, and only zero, maps to 0.";
+rcGFq[F_Association, e_] := Module[{p = F["p"], t = F["t"], tt = Together[e], num, den, nrm, x, cof, g, lc},
+  num = Numerator[tt]; den = gfMod[Denominator[tt], p];
+  If[!FreeQ[den, t],
+    nrm = kNorm[F, den];
+    x = First[Join[Complement[Variables[{den, num}], {t}], {Unique["x"]}]];
+    cof = kExactQuo[F, nrm, kc[F, den], x];
+    num = num cof; den = nrm];
+  num = kc[F, num];
+  If[num === 0, Return[0, Module]];
+  If[den === 0, throwInternal["rcGFqZeroDen", <|"e" -> e|>]];
+  x = Complement[Variables[den], {t}];
+  If[x =!= {},
+    x = First[x];
+    g = Fold[PolynomialGCD[#1, #2, Modulus -> p] &, den, Select[CoefficientList[num, t], # =!= 0 &]];
+    If[Exponent[g, x] > 0,
+      num = kc[F, Expand[Sum[gfModQ[PolynomialQuotient[Coefficient[num, t, i], g, x, Modulus -> p], p] t^i, {i, 0, Exponent[num, t]}]]];
+      den = gfModQ[PolynomialQuotient[den, g, x, Modulus -> p], p]];
+    lc = Coefficient[den, x, Exponent[den, x]],
+    lc = den];
+  lc = PowerMod[lc, -1, p];
+  If[Variables[den] === {}, kc[F, num lc], kc[F, num lc]/gfModQ[den lc, p]]];
 
 rcFn::usage = "rcFn[F, e] is rc over a rational function field fieldFn: Together, a t-dependent denominator inverted modulo mu (fnInvertT), the numerator reduced modulo mu. The denominator is a polynomial over Q in the curve variable and the symbols of F; zero, and only zero, maps to 0.";
 rcFn[F_Association, e_] := Module[{tt = Together[fieldSubI[F, e]], num, den},

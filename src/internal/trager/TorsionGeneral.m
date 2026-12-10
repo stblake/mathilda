@@ -40,8 +40,21 @@
 (* ========================================================================== *)
 
 generalClassNumber::usage = "generalClassNumber[g, y, z, p, genus] is the order of the degree-0 divisor class group of the curve g(z, y) = 0 reduced mod p, h = L(1) with L the L-polynomial of its zeta function (from the place counts over GF(p^k), k <= genus), or None when the counts are not available. Hasse-Weil bounds are asserted.";
-generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{Nk, s, a, h},
+generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := generalClassNumber[g, y, z, p, genus, 1];
+generalClassNumber::usage = generalClassNumber::usage <> " generalClassNumber[g, y, z, p, genus, f] is the order of the group over GF(p^f), from the same L-polynomial: #Jac(C_p)(GF(p^f)) = Prod_i (1 - alpha_i^f) = Res_T(T^f - 1, L(T)) for L(T) = Prod_i (1 - alpha_i T) (generalLPolynomial).";
+generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer] := Module[{a, h, T},
   If[genus === 0, Return[1, Module]];
+  a = generalLPolynomial[g, y, z, p, genus];
+  If[a === None, Return[None, Module]];
+  (* the roots of T^f - 1 are the f-th roots of unity z, and
+     Prod_z L(z) = Prod_i Prod_z (1 - alpha_i z) = Prod_i (1 - alpha_i^f) *)
+  h = If[f === 1, Total[a], Resultant[T^f - 1, a . T^Range[0, 2 genus], T]];
+  If[!IntegerQ[h] || !((Sqrt[p^f] - 1)^(2 genus) <= h <= (Sqrt[p^f] + 1)^(2 genus)),
+    throwInternal["generalClassNumberHasseWeil", <|"p" -> p, "f" -> f, "h" -> h, "L" -> a|>]];
+  h];
+
+generalLPolynomial::usage = "generalLPolynomial[g, y, z, p, genus] is the coefficient list {a_0 = 1, a_1, ..., a_(2 genus)} of the L-polynomial L(T) = Prod_i (1 - alpha_i T) of the curve g(z, y) = 0 reduced mod p (the numerator of its zeta function), from the counts N_1..N_genus of places of degree 1 over GF(p^k) (c[\"PlaceCounts\", genus, Modulus -> p], src/alg_curves/ac_zeta.c) by Newton's identities and the functional equation a_(2g-k) = p^(g-k) a_k; None when the counts are not available (p^genus > 4*10^7, or the counting declined).";
+generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{Nk, s, a},
   If[p^genus > 4*10^7, Return[None, Module]];
   Nk = Quiet[AlgebraicCurve[g, {z, y}]["PlaceCounts", genus, Modulus -> p]];
   If[!VectorQ[Nk, IntegerQ], Return[None, Module]];
@@ -51,10 +64,7 @@ generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
   Do[a[[k + 1]] = Sum[s[[i]] a[[k - i + 1]], {i, 1, k}]/k, {k, 1, genus}];
   Do[a[[genus + i + 1]] = p^i a[[genus - i + 1]], {i, 1, genus}];
   If[!AllTrue[a, IntegerQ], throwInternal["generalClassNumberNonIntegral", <|"p" -> p, "N" -> Nk|>]];
-  h = Total[a];
-  If[!((Sqrt[p] - 1)^(2 genus) <= h <= (Sqrt[p] + 1)^(2 genus)),
-    throwInternal["generalClassNumberHasseWeil", <|"p" -> p, "h" -> h, "N" -> Nk|>]];
-  h];
+  a];
 
 residueRhoModP::usage = "residueRhoModP[K, p] is the image rho in GF(p) of the generator of the residue field K at a prime of degree 1 over p (Null over Q), or None when K has no such prime (or p divides the discriminant of its minimal polynomial). The choice is compatible with the images gfMod gives the literal I and radical constants, as goodPrime requires.";
 residueRhoModP[K_Association, p_Integer] := Module[{lin, rhos},
@@ -69,15 +79,51 @@ residueRhoModP[K_Association, p_Integer] := Module[{lin, rhos},
       gfMod[#[[2]] /. K["t"] -> r0, p] === gfConstImage[#[[1]], p] &]]]];
   If[rhos === {}, None, First[rhos]]];
 
+generalResidueDegreeForce::usage = "generalResidueDegreeForce (default None) is a test hook: an integer f > 1 makes residuePrimeModP embed the residue field GF(p) of a degree-1 prime into GF(p^f), so that the order of a class over GF(p) can be compared with its order over GF(p^f) (equal: J(GF(p)) -> J(GF(p^f)) is injective).";
+generalResidueDegreeForce = None;
+
+residuePrimeModP::usage = "residuePrimeModP[K, p] is the prime of the residue field K at which its data are reduced mod p: <|\"F\" -> the residue field of that prime, \"rho\" -> the image of K's generator|>. A prime of degree 1 when K has one (residueRhoModP: F = GF(p), as before); otherwise, with tragerOption[\"ResidueExtension\"], a prime of the least degree f <= tragerOption[\"ResidueExtensionMaxDegree\"] over p, F = GF(p^f) = GF(p)[s]/(phi(s)) for the factor phi of mu mod p and rho = s (K over Q only: no I, radical constants or relative structure). None when p is not usable.";
+residuePrimeModP[K_Association, p_Integer] := Module[{rho = residueRhoModP[K, p], fl, phi, s},
+  (* the test hook: the same prime, its residue field embedded in GF(p^f) *)
+  If[rho =!= None && IntegerQ[generalResidueDegreeForce] && generalResidueDegreeForce > 1,
+    s = Unique["Trager`Private`gfs"];
+    phi = SelectFirst[Flatten[Table[s^generalResidueDegreeForce + a s + b, {a, 0, p - 1}, {b, 1, p - 1}]],
+      Length[Select[FactorList[#, Modulus -> p], !FreeQ[#[[1]], s] &]] === 1 &&
+        Exponent[First[Select[FactorList[#, Modulus -> p], !FreeQ[#[[1]], s] &]][[1]], s] === generalResidueDegreeForce &, None];
+    If[phi =!= None, Return[<|"F" -> fieldGFq[p, s, phi], "rho" -> rho|>, Module]]];
+  If[rho =!= None, Return[<|"F" -> fieldGF[p], "rho" -> rho|>, Module]];
+  If[!TrueQ[tragerOption["ResidueExtension"]] || !TrueQ[generalResidueExtensionAllowed] || K["Type"] =!= "NF" ||
+     KeyExistsQ[K, "I"] || KeyExistsQ[K, "consts"] || KeyExistsQ[K, "rel"], Return[None, Module]];
+  If[!denominatorsPrimeToQ[K["mu"], p] || !nonzeroModQ[Discriminant[K["mu"], K["t"]], p], Return[None, Module]];
+  fl = SortBy[Select[FactorList[gfMod[K["mu"], p], Modulus -> p], !FreeQ[#[[1]], K["t"]] &], Exponent[#[[1]], K["t"]] &];
+  If[fl === {} || Exponent[fl[[1, 1]], K["t"]] > tragerOption["ResidueExtensionMaxDegree"], Return[None, Module]];
+  s = Unique["Trager`Private`gfs"];
+  phi = gfMod[(fl[[1, 1]] PowerMod[Coefficient[fl[[1, 1]], K["t"], Exponent[fl[[1, 1]], K["t"]]], -1, p]) /. K["t"] -> s, p];
+  <|"F" -> fieldGFq[p, s, phi], "rho" -> s|>];
+
+reduceResidueTo::usage = "reduceResidueTo[Fq, K, a, rho] maps the element a of the residue field K to the residue field Fq of the prime chosen by residuePrimeModP (GF(p) or GF(p^f)), sending K's generator to rho.";
+reduceResidueTo[Fq_Association, K_Association, a_, rho_] :=
+  If[Fq["Type"] === "GF", reduceResidue[K, a, Fq["p"], rho],
+    kc[Fq, If[K["Type"] === "NF", kc[K, a] /. K["t"] -> rho, a]]];
+
 generalFrameModP::usage = "generalFrameModP[B, Dn, p] re-shifts the curve of the general record B (variables B[\"x\"] = z, B[\"y\"]) over GF(p): z = b + 1/u with b in GF(p) such that Dn(b) != 0 and g(b, y) is irreducible of degree n mod p (u = infinity one inert place), y = V/u^k. Returns <|\"Bp\" -> the general record over fieldGF[p] (variables u, V), \"b\", \"k\", \"u\", \"V\"|>, or None when no such b exists (or the record cannot be built: a bad prime).";
 generalFrameModP[B_Association, Dn_, p_Integer] := Module[
-  {g = B["g"], y = B["y"], z = B["x"], m = B["m"], gp, b, k, u = Unique["u"], V = Unique["V"], gu, Bp},
+  {g = B["g"], y = B["y"], z = B["x"], m = B["m"], gp, b, k, u = Unique["u"], V = Unique["V"], gu, Bp, split},
   gp = gfMod[g, p];
   If[Exponent[gp, y] =!= m, Return[None, Module]];
-  b = SelectFirst[Range[0, p - 1],
+  b = If[TrueQ[generalSplitFrameForce], None, SelectFirst[Range[0, p - 1],
     Function[b0, gfMod[Dn /. z -> b0, p] =!= 0 &&
       With[{fl = Select[FactorList[gfMod[gp /. z -> b0, p], Modulus -> p], !FreeQ[#[[1]], y] &]},
-        Length[fl] === 1 && fl[[1, 2]] === 1 && Exponent[fl[[1, 1]], y] === m]], None];
+        Length[fl] === 1 && fl[[1, 2]] === 1 && Exponent[fl[[1, 1]], y] === m]], None]];
+  (* no inert fibre (Kummer curves at p = 2 mod 3, biquadratic covers): any
+     unramified fibre over a b with Dn(b) != 0, the places over u = infinity
+     several (generalFrameModPSplit, the unit-leading reduction of jacReduce) *)
+  split = b === None && TrueQ[tragerOption["SplitFrame"]] && TrueQ[generalSplitFrameAllowed];
+  If[split,
+    b = SelectFirst[Range[0, p - 1],
+      Function[b0, gfMod[Dn /. z -> b0, p] =!= 0 &&
+        With[{gb = gfMod[gp /. z -> b0, p]},
+          Exponent[gb, y] === m && gfMod[Discriminant[gb, y], p] =!= 0]], None]];
   If[b === None, Return[None, Module]];
   (* y regular over u = infinity (z = b) after y = V/u^k: deg_z of the
      coefficient of y^j at most k (m - j) *)
@@ -85,34 +131,66 @@ generalFrameModP[B_Association, Dn_, p_Integer] := Module[
   gu = gfMod[Expand[Together[u^(m k) (gp /. {z -> b + 1/u, y -> V/u^k})]], p];
   Bp = catchTrager[generalCurve[gu, V, u, k, fieldGF[p]]];
   If[tragerFailQ[Bp], Return[None, Module]];
+  If[split,
+    Bp = generalFrameModPSplit[Bp, gfMod[gp /. z -> b, p], y, k, p];
+    If[Bp === None, Return[None, Module]]];
   <|"Bp" -> Bp, "b" -> b, "k" -> k, "u" -> u, "V" -> V|>];
+
+generalSplitFrameForce::usage = "generalSplitFrameForce (default False) is a test hook: when True, generalFrameModP skips the inert fibres and always takes the split frame (tragerOption[\"SplitFrame\"] must be True), so that the order of a class can be compared between the two frames at the same prime (the order is a class invariant).";
+generalSplitFrameForce = False;
+
+generalFrameModPSplit::usage = "generalFrameModPSplit[Bp, gb, y, k, p] adds to the frame record Bp over GF(p) (variables u, V, y = V/u^k regular over u = infinity) the data of its fibre at infinity when that fibre has several places P_i (unramified: gb = g(b, y) squarefree of degree m): \"infUnit\" -> <|\"T\" -> T, \"ginf\" -> gb, \"y\" -> y|>. T is the constant matrix with u^(-delta_i) w_i = Sum_l T[[i, l]] y^l modulo v = 1/u, so a leading vector N at infinity (rowLeadAtInfinity) is the class N.T of O_inf/v O_inf = GF(p)[y]/(gb) = Prod_i GF(P_i), a unit exactly when gcd(N.T, gb) = 1 (jacReduce). None when T is not invertible (an internal inconsistency of the record: it then declines the prime).";
+generalFrameModPSplit[Bp_Association, gb_, y_Symbol, k_Integer, p_Integer] := Module[
+  {Fp = fieldGF[p], u = Bp["x"], m = Bp["m"], W = Bp["W"], dl = Bp["delta"], T},
+  (* u^(-delta_i) W_il u^(k l) y^l: the coefficient of y^l is regular at v = 0
+     (both bases are local integral bases at infinity); its value there is the
+     leading coefficient when the degree is 0, else 0 *)
+  T = Table[
+    With[{d = rcDeg[Fp, W[[i, l + 1]], u] + k l - dl[[i]]},
+      Which[d === -Infinity || d < 0, 0,
+        d === 0, rcLeading[Fp, W[[i, l + 1]], u],
+        True, Return[None, Module]]],
+    {i, m}, {l, 0, m - 1}];
+  If[gfMod[Det[T], p] === 0, Return[None, Module]];
+  Append[Bp, "infUnit" -> <|"T" -> T, "ginf" -> gfMod[gb, p], "y" -> y|>]];
 
 generalModPData::usage = "generalModPData[ctx, p] reduces the residue-divisor data ctx of generalLogPart (keys \"B\", \"r\", \"Dn\", \"K\", \"roots\", \"R\", \"Z\", \"degs\", \"coeffs\") at the prime p: <|\"p\", \"F\" -> fieldGF[p], \"Bp\", \"deltas\" -> the residue divisors over GF(p) in the re-shifted frame, \"h\" -> the class number|>, or None when p is not a good prime.";
 generalModPData[ctx_Association, p_Integer] := Module[
-  {B = ctx["B"], m, rho, alphas, polys, fr, Fp = fieldGF[p], Bp, u, V, z, Y, rexpr, ru, el, dens, Dnp, Gp, nrm, disc, Z = ctx["Z"],
+  {B = ctx["B"], m, rho, rp, Fq, f, alphas, polys, fr, Fp = fieldGF[p], Bp, u, V, z, Y, rexpr, ru, el, dens, Dnp, Gp, nrm, disc, Z = ctx["Z"],
    deltas, h, R = ctx["R"]},
   m = B["m"]; z = B["x"]; Y = B["y"];
   If[p <= m, Return[None, Module]];
+  (* the constant field's prime of degree 1, as goodPrime requires: Q(i) needs
+     p = 1 mod 4, radical constants a degree-1 prime of their field (gfMod
+     reduces every constant through it) *)
+  If[TrueQ[tragerConstantI] && Mod[p, 4] =!= 1, Return[None, Module]];
+  If[tragerAlgConstants =!= {} && gfConstRoot[p] === None, Return[None, Module]];
   (* the residue data *)
   If[!denominatorsPrimeToQ[{ctx["r"], R}, p], Return[None, Module]];
   If[R =!= 1 && (!nonzeroModQ[Discriminant[R, Z], p] || !nonzeroModQ[R /. Z -> 0, p] ||
                  !nonzeroModQ[Coefficient[R, Z, Exponent[R, Z]], p]), Return[None, Module]];
-  rho = residueRhoModP[ctx["K"], p];
-  If[rho === None, Return[None, Module]];
+  rp = residuePrimeModP[ctx["K"], p];
+  If[rp === None, Return[None, Module]];
+  rho = rp["rho"]; Fq = rp["F"]; f = fieldDegree[Fq];
   (* the residue divisors as monic factors over K: a residue alpha is Z - alpha
      (the Q-basis construction), a factor f_k of R over Q(gamma) itself (the
      trace certificate); their reductions must stay squarefree, coprime and
      free of the root 0 *)
   polys = If[KeyExistsQ[ctx, "polys"], ctx["polys"], (Z - #) & /@ ctx["roots"]];
   If[!denominatorsPrimeToQ[polys, p], Return[None, Module]];
-  alphas = Table[Expand[Sum[reduceResidue[ctx["K"], Coefficient[f, Z, i], p, rho] Z^i, {i, 0, Exponent[f, Z]}]], {f, polys}];
-  If[MemberQ[gfMod[alphas /. Z -> 0, p], 0] ||
-     Exponent[PolynomialGCD[Times @@ alphas, D[Times @@ alphas, Z], Modulus -> p], Z] > 0, Return[None, Module]];
+  alphas = Table[Expand[Sum[reduceResidueTo[Fq, ctx["K"], Coefficient[pf, Z, i], rho] Z^i, {i, 0, Exponent[pf, Z]}]], {pf, polys}];
+  If[MemberQ[kc[Fq, # /. Z -> 0] & /@ alphas, 0] ||
+     kDeg[Fq, kGCD[Fq, kc[Fq, Times @@ alphas], kc[Fq, D[Times @@ alphas, Z]], Z], Z] > 0, Return[None, Module]];
   (* the frame and the reduced curve: same genus, absolutely irreducible *)
   fr = generalFrameModP[B, ctx["Dn"], p];
   If[fr === None, Return[None, Module]];
   Bp = fr["Bp"]; u = fr["u"]; V = fr["V"];
   If[Bp["genus"] =!= B["genus"] || Bp["dimL1"] =!= 1, Return[None, Module]];
+  (* over GF(p^f) an inert place of degree m splits into gcd(m, f) places:
+     the unit-leading reduction of the split frame then applies *)
+  If[f > 1 && !KeyExistsQ[Bp, "infUnit"],
+    Bp = generalFrameModPSplit[Bp, gfMod[gfMod[B["g"], p] /. z -> fr["b"], p], Y, fr["k"], p];
+    If[Bp === None, Return[None, Module]]];
   (* the remainder r dz in the frame: z = b + 1/u, Y = V/u^k, dz = -du/u^2 *)
   rexpr = afToY[B, ctx["r"], Y];
   ru = rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]];
@@ -124,12 +202,12 @@ generalModPData[ctx_Association, p_Integer] := Module[
   nrm = kc[Fp, generalResidueNorm[Fp, Bp, Gp, Dnp, Z]];
   disc = curveDiscriminant[Fp, Bp];
   deltas = Table[
-    With[{Da = residueFactorSupport[Fp, Bp, nrm, Dnp, alphas[[i]], Z]},
-      residueFactorIdeal[Fp, Bp, Gp, Dnp, Da, alphas[[i]], Z,
-        If[kDeg[Fp, kGCD[Fp, Da, disc, u], u] <= 0, 1, m]]],
+    With[{Da = residueFactorSupport[Fq, Bp, nrm, Dnp, alphas[[i]], Z]},
+      residueFactorIdeal[Fq, Bp, Gp, Dnp, Da, alphas[[i]], Z,
+        If[kDeg[Fq, kGCD[Fq, Da, disc, u], u] <= 0, 1, m]]],
     {i, Length[alphas]}];
   (* each reduced divisor has the degree of its characteristic-0 counterpart *)
-  If[(idealNormDegree[Fp, Bp, #] & /@ deltas) =!= ctx["degs"], Return[None, Module]];
+  If[(idealNormDegree[Fq, Bp, #] & /@ deltas) =!= ctx["degs"], Return[None, Module]];
   (* the class number: now when its place counts are cheap (as before), on
      demand otherwise (generalModPClassNumber) -- an order found by the small
      multiples, or a prime used only to confirm an order (generalOrderModPGiven),
@@ -137,21 +215,22 @@ generalModPData[ctx_Association, p_Integer] := Module[
      the same *)
   h = If[TrueQ[tragerOption["LazyClassNumber"]] && p^B["genus"] > tragerOption["EagerClassNumberMaxOrder"],
     If[p^B["genus"] > 4*10^7, None, Missing["Lazy"]],
-    generalClassNumber[gfMod[B["g"], p], Y, z, p, B["genus"]]];
+    generalClassNumberMemo[gfMod[B["g"], p], Y, z, p, B["genus"], f]];
   If[h === None, Return[None, Module]];
-  <|"p" -> p, "F" -> Fp, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
+  <|"p" -> p, "F" -> Fq, "f" -> f, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
     "genus" -> B["genus"]|>];
 
 generalModPClassNumber::usage = "generalModPClassNumber[md] is the class number h of the reduced curve of md (generalModPData): md[\"h\"] when it was computed with the prime, otherwise generalClassNumber now (memoised on the curve and prime). A Decline when the place counts are not available.";
 generalModPClassNumber[md_Association] := Module[{h = md["h"]},
   If[IntegerQ[h], Return[h, Module]];
-  h = generalClassNumberMemo[md["g"], md["Y"], md["z"], md["p"], md["genus"]];
-  If[!IntegerQ[h], throwDecline["general torsion: no class number modulo " <> ToString[md["p"]]]];
+  h = generalClassNumberMemo[md["g"], md["Y"], md["z"], md["p"], md["genus"], Lookup[md, "f", 1]];
+  If[!IntegerQ[h], throwUnimplemented["TorsionGeneral:class-number",
+    "general torsion: no class number modulo " <> ToString[md["p"]] <> " (the place counts over GF(p^k), k <= genus, were not available)"]];
   h];
 
 generalClassNumberMemo::usage = "generalClassNumberMemo[g, y, z, p, genus] is generalClassNumber, memoised (the curve g is reduced mod p, so the key identifies the curve).";
-generalClassNumberMemo[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := generalClassNumberMemo[g, y, z, p, genus] =
-  generalClassNumber[g, y, z, p, genus];
+generalClassNumberMemo[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer : 1] := generalClassNumberMemo[g, y, z, p, genus, f] =
+  generalClassNumber[g, y, z, p, genus, f];
 
 generalClassModP::usage = "generalClassModP[md, c] is the reduced class over GF(p) (md from generalModPData) of the divisor Sum_i c_i delta_i. Small c: the ideal Prod delta_i^c_i, reduced once. Large c (trace functionals reach c_i ~ 10^4): the degree-0 lattice route, generalClassModPLattice.";
 generalClassModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], J},
@@ -235,7 +314,7 @@ generalOrderModPGiven::usage = "generalOrderModPGiven[md, c, op, p] is {n0q, pq}
 generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
   {q = md["p"], W, cl, M, a, S, b = 0, T},
   cl = jacWithGenerators[md["F"], md["Bp"], generalClassModP[md, c]];
-  W = weilBound[q, md["genus"]];
+  W = weilBound[q^Lookup[md, "f", 1], md["genus"]];
   M = op/(pPart[op, p] pPart[op, q]);
   a = 1; While[q^a <= W, a++];
   S = generalClassTimes[md, cl, q^a M];
@@ -251,15 +330,32 @@ generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
   (* p^b is the p-part of o_q: q^a M is prime to p *)
   {M, p^b}];
 
-generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order; a decline when fewer exist below the search bound.";
-generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
-  While[Length[found] < k,
-    If[++tries > 60 || p^ctx["B"]["genus"] > 4*10^7,
-      throwDecline["general torsion: no good primes in range", <|"found" -> Length[found]|>]];
+generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order. The residue field is reduced at primes of degree 1 first, as before; only when fewer than k such primes exist in range, and the caller allows it (generalExtensionFallback), is the search repeated with primes of higher degree allowed (residuePrimeModP, GF(p^f): the package routines over it are far slower than the native GF(p) kernels, so they serve to turn a decline into a verdict, never to replace a prime of degree 1). Unimplemented when even then fewer exist below the search bound.";
+generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
+  r = Block[{generalResidueExtensionAllowed = False}, generalGoodPrimesScan[ctx, k, p0]];
+  If[Length[r] < k && TrueQ[tragerOption["ResidueExtension"]] && TrueQ[generalExtensionFallback],
+    r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
+  If[Length[r] < k,
+    throwUnimplemented["TorsionGeneral:no-good-primes",
+      "general torsion: no good primes in range (the class group mod p is computed only for p^genus <= 4*10^7)", <|"found" -> Length[r]|>]];
+  r];
+
+generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: up to k reductions at the least good primes above p0 (fewer when the range -- 60 primes, p^genus <= 4*10^7 -- runs out).";
+generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
+  While[Length[found] < k && ++tries <= 60 && p^ctx["B"]["genus"] <= 4*10^7,
     md = generalModPData[ctx, p];
     If[md =!= None, AppendTo[found, md]];
     p = NextPrime[p]];
   found];
+
+generalSplitFrameAllowed::usage = "generalSplitFrameAllowed (default True) lets generalFrameModP fall back to a split frame (tragerOption[\"SplitFrame\"]). The Q-basis construction blocks it to False for its first search, so that it keeps its former primes and, without them, the small multiples from images; the split frames serve there only when those find nothing (generalBasisLogPart).";
+generalSplitFrameAllowed = True;
+
+generalExtensionFallback::usage = "generalExtensionFallback (default False) lets generalGoodPrimes repeat a failed search with residue fields reduced at primes of degree f > 1 (GF(p^f), the package routines: slow). Set by generalBasisLogPart for its last resort, where the alternative is no verdict at all.";
+generalExtensionFallback = False;
+
+generalResidueExtensionAllowed::usage = "generalResidueExtensionAllowed is True inside the second search of generalGoodPrimes, which may reduce the residue field at a prime of degree f > 1 (residuePrimeModP).";
+generalResidueExtensionAllowed = False;
 
 generalTorsionScreen::usage = "generalTorsionScreen[ctx, mds, c, N] tests the only possible order N of the divisor Sum_i c_i delta_i (generalTorsionOrder at the primes of mds) at one further good prime p3 before the exact test of N delta, whose ideal power is costly for a large N: a torsion divisor of order N reduces to a class whose order o3 divides N and has the same prime-to-p3 part (reduction is injective on prime-to-p3 torsion). A mismatch is a NonElementary certificate; otherwise (or when no further good prime is found) Null.";
 generalTorsionScreen[ctx_Association, mds_List, c_List, N_Integer] := Module[{md3, p3, o3},

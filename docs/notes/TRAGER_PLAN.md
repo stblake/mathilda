@@ -514,3 +514,155 @@ the residue ideals (3.5 s).
   (I mod P)ᴺ. A matching determinant degree does not make HNF(Iᴺ) P-integral with unit
   pivots, which is what the Gauss-lemma argument needs. So the small-multiples search
   stays a heuristic with an exact check of its result, and its None a decline.
+
+## Completeness audit (v0.7045)
+
+Every `throwUnimplemented` site of `src/internal/trager/*.m` and every completeness
+decline of the general engine was probed for reachability at v0.7045. The entry points
+were `Integrate[f, x, Method -> "Trager"]`, `Trager`TragerIntegrate` and
+`Trager`TragerIntegrateCurve`, with each site wrapped to log its id. The witnesses are in
+`tests/test_trager_completeness.c`, which asserts the current verdict of each, so a fix
+flips it visibly.
+
+Classes:
+- **user**: the final result is that site's report;
+- **internal**: it fires, then another route decides or the user sees another message;
+- **dead**: unreachable, with the evidence;
+- **not reached**: defensive; no probe found a way in.
+
+| site | where | class | witness | next step |
+|---|---|---|---|---|
+| Trager:constants | Validate.m | user (TragerIntegrate); internal (Bertrand and Bronstein block `tragerConstantI = False`) | was `(1.5 + 2. I) Sqrt[x]`, now declined as an approximate number: an inexact Complex is an atom and slipped past `FreeQ[f, _Real]` | keep the site: those callers still reach it |
+| Trager:algebraic-constant | Validate.m | user | `Sqrt[Pi]/Sqrt[x^3 + 1]`, `1/Sqrt[x^3 + Sqrt[a]]` | these are not number fields: Pi as a parameter (Q(pi)); Sqrt[a] with parameters (Phase 4.4) |
+| Trager:algebraic-constant | Constants.m | user | `Root[#^5-#-1&,1] Root[#^7-#-3&,1] Root[#^5-2#-1&,1]/Sqrt[x^3 + 1]` | build the constant field as a tower, not one primitive element |
+| Trager:constant-outside-field | Constants.m; Field.m (2 sites) | not reached | 2^(1/4) and 2^(1/6) residues over Q(Sqrt[2]), Root plus radical constants: all decided | defensive; make it throwInternal if no witness appears |
+| Trager:residue-field-QI | Residues.m (first site) | user | `I/((x^9 + x + 1) Sqrt[x^3 + 1])` (crude degree > 50000) | a tower residue field over Q(i), as residueFieldTowerK0 |
+| Trager:residue-field-QI / -NF | Residues.m (second site) | internal; the user sees Trager:logpart | `1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1])` | as above |
+| Trager:residue-field-NF | Residues.m (first site) | user | `Sqrt[2]/((x^9 + x + 1) Sqrt[x^3 + 1])` | route to residueFieldTowerK0 |
+| TorsionModP:algebraic-constant | Field.m (gfConstImage) | was user via TragerIntegrateCurve (`{y^6 - 2 (x^3 + 1)^2, y}`); **fixed** | the general torsion did not skip primes without a degree-1 prime of the constant field; generalModPData now skips them, as goodPrime does. The witness now reports no good primes, since no residue prime is compatible with the constants of the K0 route | the K0 route's residue field and constant images (follow-up) |
+| TorsionModP:algebraic-constant | Field.m (gfMod) | not reached | -- | defensive |
+| TorsionModP:complex | Field.m | was internal, followed by `internal: kInvNotUnit`; **fixed** | Q(i) primes p != 1 mod 4 were not skipped; now they are. `TragerIntegrateCurve[I/((x - 2) y), {y^3 - x^3 - 2, y}, x]` still ends in kInvNotUnit (Q(i) in the general record) | Q(i) on general curves through constNF |
+| TorsionModP:frame-root | TorsionModP.m | **dead, deleted** (now throwInternal) | withFrameRoot is called only from orderModP; only the tests call that, with goodPrime records, and goodPrime returns None without a frame centre | none here; the id stays in BASELINE_M for bronstein/Specialize.m |
+| Trager:logpart | Pipeline.m:101 | user | `1/((x - I) (x - Sqrt[2]) Sqrt[x^3 + 1])` | closes with the residue-field sites |
+| Trager:logpart | Pipeline.m:109 | user | `1/((1 + a + x^2) (1 + x^3)^(1/4))` | a Q-basis over a splitting field of degree > 24 over Q(a), or a parametric torsion bound |
+| Trager:reducible-radical | Validate.m | user | `1/(Sqrt[x^2] - x)`, `Sqrt[x^2 + 2 x + 1]` | integrate on the component of the branch |
+| Trager:not-algebraic | Validate.m (2 sites) | user | `x^Sqrt[2]`, `Pi Sqrt[x]/(x + 1)`, `x^(1/2 + Sqrt[2])` | out of class (Incomplete, not Unimplemented), or Pi as a parameter |
+| Trager:radicand-not-rational | Validate.m | user | `1/Sqrt[x^3 + E]`, `1/((x + Pi) Sqrt[x^3 + Pi])` | transcendental constants as parameters |
+| Trager:parameters-with-constants | Pipeline.m | user | `Sqrt[2]/Sqrt[x^3 + a]`, `I/Sqrt[x + a]` | Phase 4.4: Q(theta)(a) |
+| TragerGeneral:constantField | GeneralPipeline.m:709 | internal by design | every curve with dimL1 > 1 (`{y^6 - 2 (x^3 + 1)^2, y}`); it is caught and the K0 route runs | a control-flow signal: give it its own tag and drop it from BASELINE_M |
+| TragerGeneral:constantField | GeneralPipeline.m:664 | not reached | none; neighbouring bugs instead: `{y^2 - 2 x^2, y}` gives internal generalCurveDegree, `{y^4 + (x^3 + 1)^2, y}` gives integralBasis | handle degree-1 components and Q(i) components |
+| TragerGeneral:constantFieldAnswer | GeneralPipeline.m:680 | user | `TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x]` | follow-up (i): the conjugate sum over the components |
+| decline "no class number modulo p" | TorsionGeneral.m | not reached; **now Unimplemented `TorsionGeneral:class-number`** | lazy h is taken only for p^g <= 4*10^7, where PlaceCounts answers up to genus 12 | as for the next row |
+| decline "no good primes in range" | TorsionGeneral.m | user via TragerIntegrateCurve; internal via Integrate (the general engine's decline falls through to canonicalForm's diagnosis); **now Unimplemented `TorsionGeneral:no-good-primes`** | `{y^2 - (x^27 + x + 1), y}` (genus 13: p^g > 4*10^7 from p = 5); biquadratic covers before the split frames | the class group above the place-count range: an L-polynomial by another method, or orders without h |
+| decline "torsion order search bound reached" | Jacobian.m (first site) | dead from the pipeline, kept | it needs bound <= 24; the pipeline passes Min[cap, Weil], so the bound is the Weil bound, at least the order, and the linear steps already found it. It stays as jacOrder's contract for a caller's own small bound (test_trager_jacobian asserts it) | none |
+| decline "torsion order search bound reached" | Jacobian.m (BSGS) | internal only | `TragerIntegrate[1/((x - 2) Sqrt[x^9 + 5 x + 3]), x]`: orderModPSpec catches it and grows the bound x16 | none: a "grow the bound" signal, not a gap |
+| decline "radicals do not give a plane curve" | Surface.m | internal; the user sees canonicalForm's "nested radicals" | `I/((x - 2) Sqrt[x + Sqrt[x^3 + 1]])` | I as a constant generator of the surface |
+| decline "integralBasis" | CurveGeneral.m | user via TragerIntegrateCurve | `{y^2 - x^2, y}` (reducible), `{y^3 - y - x^2 - a, y}`, constants in the curve | validate the input; IntegralBasisData over constNF |
+
+**Checked, not a defect.** `TragerIntegrateCurve[I/((x - 2) y), {y^3 - y - x^2, y}, x]`
+is NONELEM ("the Hermite remainder has a pole at infinity"), although the integrand has
+no pole at infinity. The real integrand gives the same verdict, and it is right. The
+differential has a double pole without residue at (0, 0). That is a second-kind class,
+and in genus 1 no function can cancel it (L(P) = constants); the Hermite reduction moves
+it to the shifted infinity.
+
+### Torsion without an inert fibre (follow-up (d))
+
+Two obstacles kept a prime from being good for the general torsion:
+- **The frame mod p needed an inert fibre**, i.e. an n-cycle in the monodromy mod p.
+  Kummer curves have none at p = 2 mod 3, and biquadratic covers never do.
+- **The residue field needed a prime of degree 1 over p.** This was the commonest
+  rejection: 14 of the 16 primes below 89 on curve10-rand2.
+
+**Split frames** (`generalFrameModPSplit`, `jacUnitLeadingRow`;
+`tragerOption["SplitFrame"]`). Take any unramified fibre z = b.
+- The places over u = infinity are now several, P_1, ..., P_r, with D_inf = Sum P_i.
+  The basis stays normal at infinity.
+- So the shifted degree is min_i ord_P_i. The least s with L(D + s D_inf) != 0 is still
+  read off the reduced rows, and the zero test (s = 0) is exact.
+- Only the representation [A - d D_inf] could break: an h that attains s may leave a
+  part Sum t_i P_i at infinity.
+- So jacReduce takes an element whose leading vector at infinity is a **unit** of
+  O_inf/v = GF(p)[y]/(g(b, y)) = Prod GF(P_i). Such an element has the same order at
+  every P_i.
+
+Such an element exists:
+- The leading vectors at level K form a subspace (the predictable degree property).
+- A subspace not inside one maximal ideal is not covered by the fewer than p + 1 of them
+  (p > m), so it holds a unit, which a search along the moment curve finds.
+- At the top level the span is all of O_inf/v, and the class 1 is solved for directly.
+
+d may exceed the least s. That is harmless: d = 0 exactly when the class is zero,
+because L(D) is then spanned by the inverse of a generator, whose leading part is a
+unit.
+
+Check: the order of one divisor in an inert frame and in a forced split frame
+(`generalSplitFrameForce`), at the same prime, agrees on every case tried, with Lagrange
+(h cl = 0) asserted.
+
+**Residue fields over GF(p^f)** (`fieldGFq` in Field.m, `residuePrimeModP`;
+`tragerOption["ResidueExtension"]`).
+- The divisors are reduced at a prime of degree f of the residue field, into
+  GF(p^f) = GF(p)[s]/(phi).
+- The frame record is over GF(p), and its data are also elements of GF(p^f). An inert
+  place of degree n splits into gcd(n, f) places over GF(p^f), so the split-frame
+  reduction applies.
+- The two-prime rule holds at any prime of good reduction of the residue field:
+  J(K)[tors, prime to p] -> J(GF(p^f)) is injective.
+- The group order comes from the **same L-polynomial**:
+  #J(GF(p^f)) = Prod_i (1 - alpha_i^f) = Res_T(T^f - 1, L(T))
+  (`generalLPolynomial`, `generalClassNumber[..., f]`).
+- Checked against direct counts: N_f in genus 1, and (N_f^2 + N_2f)/2 - p^f in genus 2.
+  The Weil bound for the second prime is taken over GF(p^f).
+- Orders over GF(p), GF(p^2) and GF(p^3) agree (`generalResidueDegreeForce`).
+
+GF(p^f) is **a fallback only**. It has no native kernel, and the package routines over
+it are 50-100x slower than over GF(p): y^4 = x^4 + 4 took 97 s instead of 1.3 s with
+these primes taken first. So generalGoodPrimes searches primes of degree 1 first. It
+repeats the search with GF(p^f) only when fewer than two primes exist in range and the
+caller allows it (`generalExtensionFallback`). Only the Q-basis construction does, as
+its last resort.
+
+**Order of the routes in the Q-basis construction.** This order keeps every v0.7045
+answer at its v0.7045 speed:
+1. the inert-frame primes (split frames blocked);
+2. without them, the small multiples from images;
+3. where v0.7045 declined, the split frames and GF(p^f) (mdsSplit).
+
+The biquadratic `1/((x - 2) Sqrt[x^2 + Sqrt[x^4 + 1]])` stays at 29 s. With split
+frames first it got a torsion order and then an exact power N delta over a large field,
+which did not finish.
+
+The trace certificate takes split frames at once, since they are measured faster there
+(smaller primes):
+
+| case | split frames | before |
+|---|---:|---:|
+| y^4 = x^4 + 4 | 1.3 s | 2.1 s |
+| curve12-rand2 | 0.4 s | 0.7 s |
+| Kummer y^3 = x^4 + 1 | 0.3 s | 0.9 s |
+
+**Decline -> verdict.** These are biquadratic covers y = Sqrt[a] + Sqrt[b], on the
+explicit curve y^4 - 2 (a + b) y^2 + (a - b)^2:
+
+| integrand | a, b | v0.7045 | now |
+|---|---|---|---|
+| `1/((x - 2) y)` | a = x^3 + 1, b = x + 1 | "no good primes" | NONELEM, 0.7 s |
+| `x/((x^2 + 3) y)` | a = x^3 + 1, b = x + 1 | past 120 s | NONELEM, 0.4 s |
+| `1/((x - 2) y)` | a = (3 x^3 + 2)/2, b = (x^3 + 2 x^2 + 4)/2 | past 120 s | NONELEM, 5.5 s |
+| `1/((x^2 + 2) y)` | a = (3 x^3 + 2)/2, b = (x^3 + 2 x^2 + 4)/2 | past 120 s | NONELEM, 1.5 s |
+
+The radical engine confirms each on the Kummer split.
+
+**Stress** (`--general --check`, 4 jobs): 0 WRONG and 0 DISAGREE. The counts equal
+v0.7045's: AGREE-ELEM 139, AGREE-NONELEM 20, MATHILDA-ONLY 88, FRICAS-ONLY 0,
+NONELEM-UNCONFIRMED 35, TIMEOUT 0 (BASELINE_GENERAL 0). No case is more than 1.5x slower
+above 5 s.
+
+**What remains for a complete general torsion.**
+- **High genus.** The class number needs the place counts, up to p^genus <= 4*10^7, so
+  genus >= 13 has no good prime (`TorsionGeneral:no-good-primes`).
+- **A native GF(p^f) field** in the FLINT kernels (fq_nmod), so that the residue-field
+  extension can come first instead of as a fallback.
+- **The K0 route's residue primes under constants** (`{y^6 - 2 (x^3 + 1)^2, y}`).
+- **Q(i) in the general record.**
