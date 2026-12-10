@@ -704,3 +704,20 @@ Four items from the audit's next steps:
 - **(u) The dim L(0) > 1 signal** is the tragerFail class "ConstantField", no longer the
   Unimplemented site `TragerGeneral:constantField`. TragerIntegrateCurve answers it by
   the K0 route. The site stays for the genuine gap (no constant field found).
+
+- **(w) Transcendental constants** (`TragerIntegrate`, Pipeline.m).
+  - **An x-free factor comes out** (`tragerConstantFactor`): Int c g = c Int g, and c g
+    is elementary iff g is. This decides `Sqrt[Pi]/Sqrt[x^3 + 1]`,
+    `Pi Sqrt[x]/(x + 1)`, `Sqrt[2]/Sqrt[x^3 + a]` and a product of three Root
+    constants over a radical.
+  - **One transcendental constant becomes a parameter** (`tragerTranscendentalParameter`).
+    This applies to Pi or E, and E only outside an exponential of x. Why it is sound:
+    Q(Pi) = Q(a) as fields, and elementary integrability is algebraic over the
+    constant field. Examples: `1/Sqrt[x^3 + E]` is NONELEM, `x/Sqrt[x^4 + Pi]` is
+    elementary.
+  - **Pi and E together are not attempted.** Their algebraic independence is an open
+    problem, and the result stays "implementation incomplete".
+  - **Still open:**
+    - a radical constant beside a parameter, not as a factor
+      (`1/((x - Sqrt[2]) Sqrt[x^3 + a])`, Phase 4.4);
+    - Root constants without a primitive element, not as a factor (Constants.m).

@@ -96,6 +96,13 @@ static void test_seeded_logs(void) {
 }
 
 /* ------------------------------------------- 3. large residue fields */
+/* the K0 route over Q(Sqrt[2]) with a degree-12 residue field and no
+ * degree-1 prime at small p: reduced at primes of degree 2 above the constant
+ * field's degree-1 prime (TorsionGeneral.m, residuePrimeModP; ~90 s) */
+static void test_constant_field_extension(void) {
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 - 2 (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+}
+
 static void test_large_residue_field(void) {
     /* the sextic of ratrad-048's remainder: splitting field of degree 36 */
     TR_TRUE("Module[{R = Expand[(2187 - 832 Z^3 + 512 Z^6)/512], r},"
@@ -111,6 +118,7 @@ int main(void) {
     test_corpus_hard_cases();
     test_seeded_logs();
     test_large_residue_field();
+    test_constant_field_extension();
     printf("trager_torsion_stress: %d assertions passed\n", tr_assertions);
     return 0;
 }

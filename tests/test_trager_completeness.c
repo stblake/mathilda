@@ -42,12 +42,15 @@ static void test_witnesses(void) {
     /* Validate.m: an inexact complex is an approximate number (it was
      * misreported as the Q(i) constant field) */
     TR_TRUE("Trager`TragerIntegrate[(1.5 + 2. I) Sqrt[x], x] === {\"failed\", \"approximate number in the integrand\"}");
-    /* Trager:algebraic-constant (Validate.m): a transcendental constant */
-    TR_TRUE("Trager`TragerIntegrate[Sqrt[Pi]/Sqrt[x^3 + 1], x][[2]] === "
-            "\"algebraic constant in the integrand (a number-field constant field)\"");
+    /* formerly Trager:algebraic-constant (Validate.m): an x-free factor comes
+     * out (tragerConstantFactor) */
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[Pi]/Sqrt[x^3 + 1], x][[1]] === \"not elementary\"");
     /* Trager:algebraic-constant (Constants.m): no primitive element */
-    TR_TRUE("Trager`TragerIntegrate[Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]/Sqrt[x^3 + 1], x][[1]]"
+    TR_TRUE("Trager`TragerIntegrate[1/((x - Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]) Sqrt[x^3 + 1]), x][[1]]"
             " === \"implementation incomplete\"");
+    /* the same constants as a factor come out (tragerConstantFactor) */
+    TR_TRUE("Trager`TragerIntegrate[Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]/Sqrt[x^3 + 1], x][[1]]"
+            " === \"not elementary\"");
     /* formerly Trager:residue-field-QI / -NF (Residues.m): constants that only
      * multiply split by linearity over Q(constants) (constantLinearSplit) */
     TR_TRUE("Trager`TragerIntegrate[I/((x^9 + x + 1) Sqrt[x^3 + 1]), x][[1]] === \"not elementary\"");
@@ -65,21 +68,28 @@ static void test_witnesses(void) {
             "\"the denominator is a zero divisor: the radical is reducible\"");
     /* Trager:not-algebraic (both sites) */
     TR_TRUE("Trager`TragerIntegrate[x^Sqrt[2], x][[1]] === \"implementation incomplete\"");
-    TR_TRUE("Trager`TragerIntegrate[Pi Sqrt[x]/(x + 1), x][[1]] === \"implementation incomplete\"");
-    /* Trager:radicand-not-rational: a transcendental constant in the radicand */
-    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + E], x][[2]] === "
+    /* a transcendental factor comes out */
+    TR_TRUE("tcCls[Trager`TragerIntegrate[Pi Sqrt[x]/(x + 1), x]] === \"ELEM\"");
+    /* formerly Trager:radicand-not-rational: one transcendental constant in
+     * the radicand is a parameter (Q(Pi) = Q(a), tragerTranscendentalParameter) */
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + E], x][[1]] === \"not elementary\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrate[x/Sqrt[x^4 + Pi], x]] === \"ELEM\"");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - Pi) Sqrt[x^3 + Pi]), x][[1]] === \"not elementary\"");
+    /* Pi and E together stay out of reach: their algebraic independence is open */
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + Pi + E], x][[2]] === "
             "\"radicand is not a rational function over Q (symbolic parameter)\"");
-    /* Trager:parameters-with-constants */
-    TR_TRUE("Trager`TragerIntegrate[Sqrt[2]/Sqrt[x^3 + tcA], x][[2]] === "
-            "\"symbolic parameters together with Q(i) or radical constants\"");
+    /* formerly Trager:parameters-with-constants: the constant factor comes out */
+    TR_TRUE("Trager`TragerIntegrate[Sqrt[2]/Sqrt[x^3 + tcA], x][[1]] === \"not elementary\"");
+    /* Trager:parameters-with-constants, still: a constant not a factor */
+    TR_TRUE("Trager`TragerIntegrate[1/((x - Sqrt[2]) Sqrt[x^3 + tcA]), x][[1]] === \"implementation incomplete\"");
     /* TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]), log constants beyond */
     TR_TRUE("Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x][[1]] === \"implementation incomplete\"");
     /* the K0 route over Q(Sqrt[2]) (formerly TorsionModP:algebraic-constant,
      * then no good primes): the degree-12 residue field has no degree-1 prime
      * at small p; reduced at primes of degree 2 above the constant field's
-     * degree-1 prime, into GF(17^2), GF(23^2) (~90 s).  The radical engine
+     * degree-1 prime, into GF(17^2), GF(23^2).  The radical engine
      * agrees on the component y^3 = c (x^3 + 1) */
-    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 - 2 (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
+    /* ~90 s: asserted in the nightly tests/test_trager_torsion_stress.c */
     TR_TRUE("Trager`TragerIntegrate[1/((x - 2) (x^3 + 1)^(1/3)), x][[1]] === \"not elementary\"");
     /* TorsionGeneral:no-good-primes: genus 13, p^g > 4*10^7 from p = 5 */
     TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^27 + x + 1), y}, x] === "

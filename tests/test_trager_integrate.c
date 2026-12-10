@@ -488,8 +488,9 @@ static void test_messages(void) {
     TI_SILENT("Quiet[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]]", "Integrate::");
     /* Phase 4.4 step 4: a radical OF a parameter (Sqrt[a]) stays out of scope --
        the constant field would be Q(a)(Sqrt[a]), not Q(a) -- while a radical
-       over Q(a) in x is answered (params_ok) */
-    TI_PRINTS("Integrate[Sqrt[a]/Sqrt[1 + x^2], x, Method -> \"Trager\"]", "Integrate::incomplete");
+       over Q(a) in x is answered (params_ok).  As an x-free factor it comes
+       out (tragerConstantFactor, Trager completeness) */
+    TI_SILENT("Integrate[Sqrt[a]/Sqrt[1 + x^2], x, Method -> \"Trager\"]", "Integrate::");
     TI_PRINTS("Integrate[1/(x Sqrt[x^2 + Sqrt[a]]), x, Method -> \"Trager\"]", "Integrate::incomplete");
     TI_SILENT("Integrate[1/((x - a) Sqrt[x^2 + 1]), x, Method -> \"Trager\"]", "Integrate::");
     TI_SILENT("Integrate[(x^4 + 1)^(-1/4), x, Method -> \"TragerKauers\"]", "Integrate::");

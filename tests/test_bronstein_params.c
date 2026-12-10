@@ -77,7 +77,12 @@ static void test_core_field(void) {
     /* the guards of the parameter path */
     BR_EQ("Trager`TragerIntegrate[1/(x Sqrt[x^3 + a x + 1]), x]",
           "{\"not elementary\", \"residue divisor is not a torsion point of the Jacobian\"}");
-    BR_TRUE("StringQ[Trager`TragerIntegrate[a/Sqrt[x^2 + Sqrt[2]], x][[1]]]");
+    /* a parameter beside a radical constant: as an x-free factor it comes out
+     * (tragerConstantFactor), the rest over Q(Sqrt[2]); in a denominator the
+     * guard stands */
+    BR_TRUE("FreeQ[Trager`TragerIntegrate[a/Sqrt[x^2 + Sqrt[2]], x], Trager`TragerIntegrate] && "
+            "!ListQ[Trager`TragerIntegrate[a/Sqrt[x^2 + Sqrt[2]], x]]");
+    BR_TRUE("StringQ[Trager`TragerIntegrate[1/((x - a) Sqrt[x^2 + Sqrt[2]]), x][[1]]]");
 }
 
 /* dropConstantContent: the content free of x (parameters, their radicals) */

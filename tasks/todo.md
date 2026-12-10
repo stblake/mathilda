@@ -24,7 +24,7 @@ Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "Ge
   - [x] (t) Q(i) on a general curve over Q: split by conjugation (gaussianParts); a curve with I in it remains
   - [x] (v) residue-field-QI / -NF -> residueFieldTowerK0, and constantLinearSplit for constants that only multiply (sites deleted)
   - [ ] (i) TragerGeneral:constantFieldAnswer: conjugate sum over the components
-  - [ ] (w) transcendental constants (Pi, E) as parameters: Trager:algebraic-constant / radicand-not-rational / not-algebraic
+  - [x] (w) transcendental constants: x-free factors out (tragerConstantFactor), one Pi or E as a parameter (tragerTranscendentalParameter); left: Pi with E, radical constant beside a parameter (not a factor), Root constants without a primitive element (not a factor)
   - [ ] (r) native GF(p^f) (fq_nmod) in flint_polymat, then residue extensions before large primes
   - [ ] (q) high genus: class number / orders beyond p^genus <= 4*10^7
 - [x] P10 (v0.7041) spec (calculus.md), changelog, docstrings ($GeneralCurves, generalCurvesQ), completeness baseline; cascade gate DECIDED: general engine on at stage 16a inside $TragerCascadeBudget, never resumed (DDI: +4 answers, declines ~10 s instead of <3 s)
