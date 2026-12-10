@@ -150,15 +150,40 @@ Out[1]= 1
 ## Polynomial matrices over K[x]
 
 Exact operations on matrices of univariate polynomials over a field K, on FLINT's
-generic rings (`gr_poly`, `gr_mat`) with one implementation for three choices of K:
+generic rings (`gr_poly`, `gr_mat`) with one implementation for each choice of K:
 
 | K | option | coefficients |
 |---|---|---|
 | Q | none | rationals |
 | GF(p), p a word-size prime | `Modulus -> p` | integers in `[0, p)` (a rational input `a/b` is `a b^-1 mod p`) |
 | Q(θ) = Q[t]/(μ), μ irreducible over Q | `Extension -> {t, μ}` | polynomials in `t` of degree < deg μ, reduced on input |
+| GF(p^f) = GF(p)[t]/(μ), μ irreducible modulo p | `Modulus -> p` with `Extension -> {t, μ}` | polynomials in `t` of degree < f with coefficients in `[0, p)` (unreleased: Trager completeness round 3) |
 | Q(p₁, …, p_r) | `"Parameters" -> {p1, ...}` | rational functions in the parameters (v0.6569) |
 | Q(θ)(p₁, …, p_r) | `"Parameters" -> {...}` with `Extension -> {t, μ}` | polynomials in `t` (degree < deg μ) whose coefficients are rational functions in the parameters (v0.6569) |
+
+**The finite field GF(p^f).** It is FLINT's `fq_nmod`, through the generic ring
+layer: `_gr_ctx_init_fq_nmod_from_ref` over a context with the given modulus μ mod p.
+- A rational coefficient `a/b` of μ or of an entry becomes `a b^-1 mod p`. A
+  denominator divisible by p, or a μ that is reducible modulo p, leaves the call
+  unevaluated.
+- Every kernel below runs over it: Hermite forms (with `"Products"`,
+  `"DeterminantMultiple"` and `"Denominator"`), weak Popov forms, determinants and
+  adjugates, division, extended gcd and gcd, structure constants and reduced
+  coordinates.
+- The `"Denominator"` of a Hermite form must lie over GF(p). Its common factor with
+  the entries is the gcd over GF(p) of it and every t-coefficient of every entry, as
+  in the package's `idealReduce` for `fieldGFq`: a gcd over GF(p^f) could leave
+  GF(p).
+- The multi-modular shortcuts are for characteristic 0 and are not used.
+- These kernels serve Trager's general torsion at a prime of degree f of the
+  residue field (`src/internal/trager/TorsionGeneral.m`, `residuePrimeModP`). They
+  are selected there by `tragerOption["NativeGFq"]`; the package routines are the
+  reference.
+
+```
+In[1]:= FLINT`PolynomialHermiteForm[{{x + s, 1}, {x^2, s x}}, x, Modulus -> 7, Extension -> {s, s^2 + 1}]
+Out[1]= {{1, 6 s + x + 6 s x}, {0, 4 x + 4 s x + x^2}}
+```
 
 The parameter fields are the reusable C library `src/poly/ffield/`. `ff_fnx.c` is
 the field Q(p)[t]/(μ) as a FLINT generic ring; FLINT's polynomial and matrix

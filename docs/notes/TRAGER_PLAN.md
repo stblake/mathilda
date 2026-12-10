@@ -721,3 +721,66 @@ Four items from the audit's next steps:
     - a radical constant beside a parameter, not as a factor
       (`1/((x - Sqrt[2]) Sqrt[x^3 + a])`, Phase 4.4);
     - Root constants without a primitive element, not as a factor (Constants.m).
+
+### Completeness campaign, round 3 (unreleased: Trager completeness round 3)
+
+**(r) Native GF(p^f) kernels.**
+- **What changed.** `src/poly/flint_polymat.c` gained the field kind `PM_FQ`: GF(p)[t]/(mu),
+  selected by `Modulus -> p` with `Extension -> {t, mu}`. It is FLINT's fq_nmod
+  through the gr layer (`_gr_ctx_init_fq_nmod_from_ref`; the gr context owns and frees
+  the fq_nmod context). Hermite forms (products, determinant multiple, denominator),
+  weak Popov forms, det/adjugate, division, gcds, structure constants and reduced
+  coordinates all run over it on the generic gr code. Only three things are specific
+  to it:
+  - element conversion, with mu and the coefficients reduced mod p (a denominator
+    divisible by p, or a mu reducible mod p, leaves the call unevaluated);
+  - the denominator's common factor, a gcd over GF(p) of every t-coefficient
+    (`pm_fq_common_factor`, the package's idealReduce);
+  - the characteristic-0 multi-modular shortcuts, switched off.
+- **The package side.** `fieldGFq` uses the kernels when
+  `tragerOption["NativeGFq"]` is True (`nativeOpts`, `nativeQ`).
+- **Checks.** Every kernel's result equals the package routine's over GF(49): hnf,
+  hnfModDet, kExtGCD, kGCD, kDivRem and polyDetAdjugate (test_trager_completeness,
+  test_flint_polymat). No leaks.
+- **Result.** The K0-route witness `{y^6 - 2 (x^3 + 1)^2, y}` over GF(17^2) and
+  GF(23^2) went from 93 s to 1.9 s. It moved back from the nightly suite into the unit
+  completeness suite.
+- **Extension-first was measured and is OFF** (`tragerOption["ResidueExtensionFirst"]`):
+  - Even with the kernels, a prime of degree 2 costs more than a larger prime of
+    degree 1. curve10-rand2 went from 3.4 s to 9.6 s, curve12-rand2 from 0.5 s to 1.6 s,
+    and y^4 = x^4 + 4 from 1.6 s to 2.5 s. nested-cube-04 went from 16 s to over 180 s,
+    because its degree-12 trace field runs at GF(p^2) and GF(p^3).
+  - What remains on the package side over GF(p^f) is scalar work (kc/rc with
+    PolynomialRemainder and Together per coefficient) in the residue supports and the
+    divisor ideals.
+  - The fallback order of round 1 stays (degree 1 first, GF(p^f) where that finds
+    nothing), now about 50x faster.
+  - Next step, if wanted: native residue supports (Res_Z and gcd over GF(p^f)[u]),
+    then re-measure.
+
+**Constants that are not a factor.**
+- **A radical constant beside a parameter.** This was `Trager:parameters-with-constants`;
+  the site remains for constants inside the radicand.
+  - `constantLinearSplit` now admits parameters. The embeddings of Q(params)(gamma)
+    over Q(params) extend to automorphisms of the algebraic closure, which commute
+    with d/dx, so the linearity argument holds.
+  - With parameters, a denominator holding the constants is made free of them: by the
+    cofactor of its norm, the first row of the adjugate of the multiplication-by-den
+    matrix on 1, g, ..., g^(d-1). The identity den c = det is checked before use.
+  - Without parameters it is not done, so the residue fields over Q(constants) keep
+    their answers.
+  - The coordinates run in the parametric engine under `"ConstantSplitParamBudget"`
+    (20 s). On expiry the former route runs, which declines.
+  - Results, each verified by differentiation:
+    - `x/((x^2 - Sqrt[3]) Sqrt[x^2 + a])`, `1/((x - I) Sqrt[x + a])` and
+      `(x + Sqrt[2])/Sqrt[x^2 + a]` are now elementary.
+    - `1/((x - Sqrt[2]) Sqrt[x^3 + a])` does not finish its parametric torsion within
+      the budget and stays incomplete. Before, it declined at once; now it declines
+      after 20 s.
+- **Root constants without a primitive element, not as a factor**
+  (`1/((x - r1 r2 r3) Sqrt[x^3 + 1])`, r_i roots of quintics and a septic). Left open:
+  - The constants enter through one algebraic number of degree up to 5 * 7 * 5 = 175.
+  - The linear split would have 175 coordinates, each with a degree-175 norm
+    denominator.
+  - Any residue field contains that number.
+  - No sound route costs less than the compositum.

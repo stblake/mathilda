@@ -342,7 +342,12 @@ generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
 
 generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order. The residue field is reduced at primes of degree 1 first, as before; only when fewer than k such primes exist in range, and the caller allows it (generalExtensionFallback), is the search repeated with primes of higher degree allowed (residuePrimeModP, GF(p^f): the package routines over it are far slower than the native GF(p) kernels, so they serve to turn a decline into a verdict, never to replace a prime of degree 1). Unimplemented when even then fewer exist below the search bound.";
 generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
-  r = Block[{generalResidueExtensionAllowed = False}, generalGoodPrimesScan[ctx, k, p0]];
+  (* with the native GF(p^f) kernels the extension primes are cheap: allowed in
+     the first scan (tragerOption["ResidueExtensionFirst"]), so a small prime of
+     degree f comes before a large prime of degree 1 *)
+  r = Block[{generalResidueExtensionAllowed = TrueQ[tragerOption["ResidueExtensionFirst"]] &&
+        TrueQ[tragerOption["ResidueExtension"]] && nativeQ[] && TrueQ[tragerOption["NativeGFq"]]},
+    generalGoodPrimesScan[ctx, k, p0]];
   If[Length[r] < k && TrueQ[tragerOption["ResidueExtension"]] && TrueQ[generalExtensionFallback],
     r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
   If[Length[r] < k,

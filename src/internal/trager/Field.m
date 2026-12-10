@@ -47,7 +47,7 @@ fieldNF[t_Symbol, mu_, theta_] := <|"Type" -> "NF", "t" -> t, "mu" -> Expand[mu]
 fieldGF::usage = "fieldGF[p] is the prime field GF(p).";
 fieldGF[p_Integer] := <|"Type" -> "GF", "p" -> p|>;
 
-fieldGFq::usage = "fieldGFq[p, t, mu] is the finite field GF(p^f) = GF(p)[t]/(mu(t)), mu monic and irreducible modulo p of degree f (the residue field of a prime of degree f of a number field, TorsionGeneral.m). Elements are polynomials in the symbol t of degree < f with coefficients in {0, ..., p-1}; rational functions over it keep their denominators in GF(p)[x] (rc), as over Q(theta). The package routines only: nativeQ is False.";
+fieldGFq::usage = "fieldGFq[p, t, mu] is the finite field GF(p^f) = GF(p)[t]/(mu(t)), mu monic and irreducible modulo p of degree f (the residue field of a prime of degree f of a number field, TorsionGeneral.m). Elements are polynomials in the symbol t of degree < f with coefficients in {0, ..., p-1}; rational functions over it keep their denominators in GF(p)[x] (rc), as over Q(theta). The FLINT` polynomial-matrix kernels run over it natively (Modulus -> p, Extension -> {t, mu}: fq_nmod) when tragerOption[\"NativeGFq\"] is True.";
 fieldGFq[p_Integer, t_Symbol, mu_] := <|"Type" -> "GFq", "p" -> p, "t" -> t, "mu" -> gfModQ[mu, p]|>;
 
 fieldFn::usage = "fieldFn[vars] is the rational function field Q(vars) (vars a list of symbols, e.g. {x, t1}); fieldFn[vars, {t, mu, theta}] is Q(theta)(vars) with Q(theta) = Q[t]/(mu(t)) as in fieldNF. It is the coefficient field of a curve whose variable is a transcendental monomial over Q(vars) (Bronstein, Shape A). Elements are rational functions in vars (and polynomials in t of degree < deg mu), with denominators free of t.";
@@ -79,12 +79,14 @@ nativeOpts[F_Association] := Switch[F["Type"],
   "Q", {},
   "GF", {Modulus -> F["p"]},
   "NF", {Extension -> {F["t"], F["mu"]}},
+  "GFq", {Modulus -> F["p"], Extension -> {F["t"], F["mu"]}},
   "Fn", Join[{"Parameters" -> F["vars"]}, If[fieldExtQ[F], {Extension -> {F["t"], F["mu"]}}, {}]]];
 
 nativeQ::usage = "nativeQ[] is True when the FLINT` polynomial kernels are to be tried first (tragerOption[\"NativeKernels\"]).";
 nativeQ[] := TrueQ[tragerOption["NativeKernels"]];
 nativeQ::usage = nativeQ::usage <> " nativeQ[F] is nativeQ[] restricted to the fields the kernels support: a rational function field fieldFn only when tragerOption[\"NativeFn\"] is True (the ffield ring Q(p)[t]/(mu), src/poly/ffield/).";
-nativeQ[F_Association] := F["Type"] =!= "GFq" && (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) && nativeQ[];
+nativeQ[F_Association] := (F["Type"] =!= "GFq" || TrueQ[tragerOption["NativeGFq"]]) &&
+  (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) && nativeQ[];
 
 (* -------------------------------------------------------------------------- *)
 (* Scalars and polynomials: canonical forms.                                  *)
@@ -404,7 +406,7 @@ kGCD[F_Association, a_, b_, x_Symbol] := Module[{nat, p = kc[F, a], q = kc[F, b]
     Return[Which[p === 0 && q === 0, 0,
       p === 0, kMonic[F, q, x], q === 0, kMonic[F, p, x],
       True, kMonic[F, PolynomialGCD[Numerator[Together[p]], Numerator[Together[q]]], x]]]];
-  If[F["Type"] === "NF" && nativeQ[F],
+  If[(F["Type"] === "NF" || F["Type"] === "GFq") && nativeQ[F],
     (* one division first when the degrees differ: the modular gcd then works *)
     (* on two polynomials of the smaller degree (2.4x on residue-field towers) *)
     If[p =!= 0 && q =!= 0 && Exponent[p, x] < Exponent[q, x], {p, q} = {q, p}];

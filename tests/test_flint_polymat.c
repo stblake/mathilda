@@ -370,6 +370,44 @@ static void test_out_of_scope(void) {
 #define PM_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-26s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
+/* GF(p^f) = GF(p)[t]/(mu): Modulus -> p with Extension -> {t, mu} (fq_nmod).
+ * Each result is checked against the package's own routines over fieldGFq
+ * with the kernels off (tragerOption["NativeGFq"] -> False), and by its
+ * defining identities. */
+static void test_finite_field_extension(void) {
+    char* s = tr_eval(
+        "pmF = fieldGFq[7, s, s^2 + 1]; pmO = Sequence[Modulus -> 7, Extension -> {s, s^2 + 1}];"
+        "pmRows = {{x + s, 1, 0}, {x^2, s x, 3}, {s, x^3 + 2 s, x + 1}, {1, 2, s}};"
+        "pmRef[e_] := Block[{}, tragerOption[\"NativeGFq\"] = False;"
+        "  With[{r = ReleaseHold[e]}, tragerOption[\"NativeGFq\"] = True; r]];"
+        "True");
+    free(s);
+    /* Hermite form: the package's hnf over GF(49) */
+    TR_TRUE("FLINT`PolynomialHermiteForm[pmRows, x, pmO] === pmRef[Hold[hnf[pmF, pmRows, x]]]");
+    /* modulo a determinant multiple, and with a denominator over GF(7) */
+    TR_TRUE("With[{D = kc[pmF, Det[pmRows[[;; 3]]]]}, FLINT`PolynomialHermiteForm[pmRows[[;; 3]], x, "
+            "\"DeterminantMultiple\" -> D, pmO] === pmRef[Hold[hnfModDet[pmF, pmRows[[;; 3]], x, D]]]]");
+    TR_TRUE("MatchQ[FLINT`PolynomialHermiteForm[{{x^2 + 1, 0}, {0, x^2 + 1}}, x, \"Denominator\" -> x^2 + 1, pmO], "
+            "{{{1, 0}, {0, 1}}, 1}]");
+    /* det and adjugate: adj M . M = det I */
+    TR_TRUE("Module[{r = FLINT`PolynomialDetAdjugate[pmRows[[;; 3]], x, pmO]},"
+            " Map[kc[pmF, #] &, r[[2]] . pmRows[[;; 3]], {2}] === kc[pmF, r[[1]]] IdentityMatrix[3] &&"
+            " r === pmRef[Hold[polyDetAdjugate[pmF, pmRows[[;; 3]], x]]]]");
+    /* division, extended gcd, gcd */
+    TR_TRUE("Module[{qr = FLINT`PolynomialQuotientRemainder[x^5 + s x + 1, x^2 + s x + 3, x, pmO]},"
+            " kc[pmF, qr[[1]] (x^2 + s x + 3) + qr[[2]]] === kc[pmF, x^5 + s x + 1] && Exponent[qr[[2]], x] < 2]");
+    TR_TRUE("Module[{g = FLINT`PolynomialExtendedGCD[x^3 + s x + 1, x^2 + s, x, pmO]},"
+            " kc[pmF, g[[2, 1]] (x^3 + s x + 1) + g[[2, 2]] (x^2 + s)] === g[[1]]]");
+    TR_TRUE("FLINT`PolynomialFieldGCD[Expand[(x + s) (x^2 + 3)], Expand[(x + s) (x + 2 s)], x, pmO] === x + s");
+    /* weak Popov form: the package's reducedRows over the frame shifts */
+    TR_TRUE("Module[{w = FLINT`PolynomialWeakPopovForm[pmRows[[;; 3]], x, {0, 1, 2}, \"DegreeScale\" -> 1, pmO]},"
+            " ListQ[w] && Length[w] === 3 && hnf[pmF, w, x] === hnf[pmF, pmRows[[;; 3]], x]]");
+    /* out of scope: mu reducible mod p (s^2 + 1 = (s - 2)(s + 2) mod 5), a
+     * denominator divisible by p */
+    TR_TRUE("Head[FLINT`PolynomialHermiteForm[pmRows, x, Modulus -> 5, Extension -> {s, s^2 + 1}]] === FLINT`PolynomialHermiteForm");
+    TR_TRUE("Head[FLINT`PolynomialHermiteForm[{{x/7, 1}, {0, x}}, x, pmO]] === FLINT`PolynomialHermiteForm");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -382,6 +420,7 @@ int main(void) {
     PM_TIMED(test_weak_popov_modular);
     PM_TIMED(test_division_gcd);
     PM_TIMED(test_out_of_scope);
+    PM_TIMED(test_finite_field_extension);
     printf("flint_polymat: %d assertions passed\n", tr_assertions);
     return 0;
 }

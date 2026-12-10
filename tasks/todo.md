@@ -23,9 +23,11 @@ Generalise src/internal/trager/ behind a curve record ("Kind" -> "Radical" | "Ge
   - [x] (s) K0 route under constants: degree-12 residue field without degree-1 primes; GF(p^f) primes above the constant field's degree-1 prime (NONELEM ~90 s)
   - [x] (t) Q(i) on a general curve over Q: split by conjugation (gaussianParts); a curve with I in it remains
   - [x] (v) residue-field-QI / -NF -> residueFieldTowerK0, and constantLinearSplit for constants that only multiply (sites deleted)
+  - [x] (2a) radical constant beside a parameter, not a factor: constantLinearSplit over Q(params)(gamma), denominator by its norm cofactor, 20 s budget (x/((x^2 - Sqrt[3]) Sqrt[x^2 + a]) elementary); left: constants inside the radicand beside parameters; 1/((x - Sqrt[2]) Sqrt[x^3 + a]) past the budget
+  - [ ] (2b) Root constants without a primitive element, not a factor: no route below the degree-175 compositum (left open)
   - [ ] (i) TragerGeneral:constantFieldAnswer: conjugate sum over the components
   - [x] (w) transcendental constants: x-free factors out (tragerConstantFactor), one Pi or E as a parameter (tragerTranscendentalParameter); left: Pi with E, radical constant beside a parameter (not a factor), Root constants without a primitive element (not a factor)
-  - [ ] (r) native GF(p^f) (fq_nmod) in flint_polymat, then residue extensions before large primes
+  - [x] (r) native GF(p^f) (fq_nmod) in flint_polymat (PM_FQ; K0 witness 93 s -> 1.9 s); extension-first measured slower (curve10-rand2 3.4 -> 9.6 s, nested-cube-04 16 -> 180+ s): off; next: native residue supports over GF(p^f)[u]
   - [ ] (q) high genus: class number / orders beyond p^genus <= 4*10^7
 - [x] P10 (v0.7041) spec (calculus.md), changelog, docstrings ($GeneralCurves, generalCurvesQ), completeness baseline; cascade gate DECIDED: general engine on at stage 16a inside $TragerCascadeBudget, never resumed (DDI: +4 answers, declines ~10 s instead of <3 s)
 - [x] Timeout optimisation (unreleased): closed-point PlaceCounts (Zech, p-power map), modular idealInverse / residue ideals / supports, order mod p per prime, degree-0 lattice for large trace functionals, incremental small multiples (TRAGER_PLAN.md "Where the stress timeouts went")

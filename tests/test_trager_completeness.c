@@ -80,16 +80,26 @@ static void test_witnesses(void) {
             "\"radicand is not a rational function over Q (symbolic parameter)\"");
     /* formerly Trager:parameters-with-constants: the constant factor comes out */
     TR_TRUE("Trager`TragerIntegrate[Sqrt[2]/Sqrt[x^3 + tcA], x][[1]] === \"not elementary\"");
-    /* Trager:parameters-with-constants, still: a constant not a factor */
-    TR_TRUE("Trager`TragerIntegrate[1/((x - Sqrt[2]) Sqrt[x^3 + tcA]), x][[1]] === \"implementation incomplete\"");
+    /* a constant beside a parameter, not a factor (formerly
+     * Trager:parameters-with-constants): the denominator made free of the
+     * constants by the cofactor of its norm, then split over Q(tcA)
+     * (constantLinearSplit; verified answers) */
+    TR_TRUE("tcCls[Trager`TragerIntegrate[x/((x^2 - Sqrt[3]) Sqrt[x^2 + tcA]), x]] === \"ELEM\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrate[1/((x - I) Sqrt[x + tcA]), x]] === \"ELEM\"");
+    TR_TRUE("tcCls[Trager`TragerIntegrate[(x + Sqrt[2])/Sqrt[x^2 + tcA], x]] === \"ELEM\"");
+    /* Trager:parameters-with-constants, still: a constant inside the radicand
+     * beside a parameter (the curve itself over Q(tcA)(Sqrt[5])) */
+    TR_TRUE("Trager`TragerIntegrate[(2 x + Sqrt[5])/((x^2 + Sqrt[5] x + tcA) Sqrt[x^2 + Sqrt[5] x + tcA]), x][[2]] === "
+            "\"symbolic parameters together with Q(i) or radical constants\"");
     /* TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]), log constants beyond */
     TR_TRUE("Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x^3 + 1)^2, y}, x][[1]] === \"implementation incomplete\"");
     /* the K0 route over Q(Sqrt[2]) (formerly TorsionModP:algebraic-constant,
      * then no good primes): the degree-12 residue field has no degree-1 prime
      * at small p; reduced at primes of degree 2 above the constant field's
-     * degree-1 prime, into GF(17^2), GF(23^2).  The radical engine
+     * degree-1 prime, into GF(17^2), GF(23^2): ~2 s with the native GF(p^f)
+     * kernels (93 s on the package routines).  The radical engine
      * agrees on the component y^3 = c (x^3 + 1) */
-    /* ~90 s: asserted in the nightly tests/test_trager_torsion_stress.c */
+    TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^6 - 2 (x^3 + 1)^2, y}, x][[1]] === \"not elementary\"");
     TR_TRUE("Trager`TragerIntegrate[1/((x - 2) (x^3 + 1)^(1/3)), x][[1]] === \"not elementary\"");
     /* TorsionGeneral:no-good-primes: genus 13, p^g > 4*10^7 from p = 5 */
     TR_TRUE("Trager`TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^27 + x + 1), y}, x] === "
@@ -182,6 +192,33 @@ static void test_verdicts(void) {
     TR_TRUE("tcBoth[Hold[Trager`TragerIntegrateCurve[(x^2 - 1)/((x^2 + 1) y), {y^2 - x^4 - 1, y}, x]]] === {\"ELEM\", \"ELEM\"}");
 }
 
+/* ---- native GF(p^f) kernels against the package routines ---------------- */
+
+static void test_native_gfq(void) {
+    char* s = tr_eval(
+        "tcF = fieldGFq[7, s, s^2 + 1];"
+        "tcRows = {{x + s, 1, 0}, {x^2, s x, 3}, {s, x^3 + 2 s, x + 1}, {1, 2, s}};"
+        /* the same call with the native kernels and with the package routines */
+        "tcAB[e_] := Module[{a, b}, tragerOption[\"NativeGFq\"] = True; a = ReleaseHold[e];"
+        "  tragerOption[\"NativeGFq\"] = False; b = ReleaseHold[e]; tragerOption[\"NativeGFq\"] = True; a === b];"
+        "True");
+    free(s);
+    TR_TRUE("nativeQ[tcF] && !Block[{}, tragerOption[\"NativeGFq\"] = False; With[{q = nativeQ[tcF]}, tragerOption[\"NativeGFq\"] = True; q]]");
+    TR_TRUE("tcAB[Hold[hnf[tcF, tcRows, x]]]");
+    TR_TRUE("tcAB[Hold[hnfModDet[tcF, tcRows[[;; 3]], x, kc[tcF, Det[tcRows[[;; 3]]]]]]]");
+    TR_TRUE("tcAB[Hold[kExtGCD[tcF, x^3 + s x + 1, x^2 + s, x]]]");
+    TR_TRUE("tcAB[Hold[kGCD[tcF, Expand[(x + s) (x^2 + 3)], Expand[(x + s) (x + 2 s)], x]]]");
+    TR_TRUE("tcAB[Hold[kDivRem[tcF, x^5 + s x + 1, x^2 + s x + 3, x]]]");
+    TR_TRUE("tcAB[Hold[polyDetAdjugate[tcF, tcRows[[;; 3]], x]]]");
+    /* the kernel itself: Hermite form, a reducible modulus stays unevaluated */
+    TR_TRUE("FLINT`PolynomialHermiteForm[{{x + s, 1}, {x^2, s x}}, x, Modulus -> 7, Extension -> {s, s^2 + 1}] === "
+            "{{1, 6 s + x + 6 s x}, {0, 4 x + 4 s x + x^2}}");
+    TR_TRUE("Head[FLINT`PolynomialHermiteForm[{{x + s, 1}, {x^2, s x}}, x, Modulus -> 5, Extension -> {s, s^2 + 1}]] === "
+            "FLINT`PolynomialHermiteForm");
+    /* a reduced class over GF(p^2): the same order natively and by the package
+     * (the frames test above forces GF(p^2) through generalResidueDegreeForce) */
+}
+
 /* ---- the library in the public context --------------------------------- */
 
 static void test_public_library(void) {
@@ -204,15 +241,20 @@ static void test_public_library(void) {
     TR_TRUE("StringQ[MessageName[Bronstein`BrIntegrateBody, \"usage\"]]");
 }
 
+#include <time.h>
+#define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
+    fprintf(stderr, "  %-22s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
+
 int main(void) {
     tr_init();
     setup();
-    test_witnesses();
-    test_class_numbers();
-    test_gfq();
-    test_frames();
-    test_verdicts();
-    test_public_library();
+    TC_TIMED(test_witnesses);
+    TC_TIMED(test_class_numbers);
+    TC_TIMED(test_gfq);
+    TC_TIMED(test_frames);
+    TC_TIMED(test_verdicts);
+    TC_TIMED(test_native_gfq);
+    TC_TIMED(test_public_library);
     printf("trager_completeness: %d assertions passed\n", tr_assertions);
     return 0;
 }

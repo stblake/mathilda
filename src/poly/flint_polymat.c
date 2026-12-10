@@ -56,6 +56,9 @@
 #include <flint/gr.h>
 #include <flint/gr_poly.h>
 #include <flint/gr_mat.h>
+#include <flint/nmod_poly.h>
+#include <flint/nmod_poly_factor.h>
+#include <flint/fq_nmod.h>
 #include <flint/fmpz_poly_mat.h>
 #include <flint/nmod_poly_mat.h>
 
@@ -80,7 +83,11 @@
 /* PM_FN: the rational function field Q(p_1..p_r), with an optional algebraic
  * extension Q(theta)(p) = Q(p)[t]/(mu) -- Trager's fieldFn -- as the ffield
  * ring of src/poly/ffield/ff_fnx.h (Phase 4.5, 2026-11-15). */
-enum { PM_Q, PM_GF, PM_NF, PM_FN };
+/* PM_FQ: the finite field GF(p^f) = GF(p)[t]/(mu) (Modulus -> p together
+ * with Extension -> {t, mu}, mu irreducible modulo p): the residue fields of
+ * Trager's general torsion at a prime of degree f (fieldGFq of the package,
+ * Trager completeness round 3), as FLINT's fq_nmod through the gr layer. */
+enum { PM_Q, PM_GF, PM_NF, PM_FN, PM_FQ };
 
 typedef struct {
     int kind;
@@ -97,6 +104,9 @@ typedef struct {
     slong sz;               /* sizeof an element of K                        */
     const char** pnames;    /* PM_FN: the parameters                         */
     ff_names fnames;        /* PM_FN: x, t, parameters for ff_expr           */
+    fq_nmod_ctx_struct* fq; /* PM_FQ: GF(p)[t]/(mu), owned by the gr context K
+                               (_gr_ctx_init_fq_nmod_from_ref: gr_ctx_clear
+                               clears and frees it) */
 } PmField;
 
 static const char* pm_head(const Expr* e) {
@@ -205,8 +215,54 @@ static int pm_field_init(PmField* F, const Expr* x, Expr* const* opts, size_t no
             return 0;
         }
     }
-    if (ext && F->kind == PM_GF) return 0;
     if (params && F->kind == PM_GF) return 0;
+    if (ext && F->kind == PM_GF) {
+        /* GF(p)[t]/(mu): mu with rational coefficients (denominators prime to
+         * p), irreducible of degree >= 1 modulo p */
+        const Expr* t = ext->data.function.args[0];
+        if (t->type != EXPR_SYMBOL || strcmp(t->data.symbol.name, F->xname) == 0) return 0;
+        if (!pm_varset_push(&F->vs, F->xname)) { fb_varset_free(&F->vs); return 0; }
+        if (!pm_varset_push(&F->vs, t->data.symbol.name)) { fb_varset_free(&F->vs); return 0; }
+        F->tname = t->data.symbol.name;
+        const fmpq_mpoly_ctx_struct* c1 = fb_ctx_lex(1);
+        VarSet tv = {0};
+        int ok = pm_varset_push(&tv, F->tname);
+        fmpq_mpoly_t m; fmpq_mpoly_init(m, c1);
+        fmpq_poly_t mq; fmpq_poly_init(mq);
+        ok = ok && fb_to_mpoly(ext->data.function.args[1], m, c1, &tv);
+        if (ok) ok = fmpq_mpoly_get_fmpq_poly(mq, m, 0, c1);
+        fmpq_mpoly_clear(m, c1);
+        fb_varset_free(&tv);
+        nmod_poly_t mp; nmod_poly_init(mp, F->p);
+        if (ok) {
+            /* reduce the coefficients modulo p */
+            fmpz_t num, den; fmpz_init(num); fmpz_init(den);
+            fmpq_t q; fmpq_init(q);
+            for (slong j = 0; ok && j <= fmpq_poly_degree(mq); j++) {
+                fmpq_poly_get_coeff_fmpq(q, mq, j);
+                if (fmpz_fdiv_ui(fmpq_denref(q), F->p) == 0) { ok = 0; break; }
+                ulong a = fmpz_fdiv_ui(fmpq_numref(q), F->p);
+                ulong b = n_invmod(fmpz_fdiv_ui(fmpq_denref(q), F->p), F->p);
+                nmod_poly_set_coeff_ui(mp, j, n_mulmod2_preinv(a, b, F->p, n_preinvert_limb(F->p)));
+            }
+            fmpq_clear(q); fmpz_clear(num); fmpz_clear(den);
+        }
+        fmpq_poly_clear(mq);
+        ok = ok && nmod_poly_degree(mp) >= 1;
+        if (ok) nmod_poly_make_monic(mp, mp);
+        ok = ok && nmod_poly_is_irreducible(mp);
+        if (!ok) { nmod_poly_clear(mp); fb_varset_free(&F->vs); return 0; }
+        F->fq = flint_malloc(sizeof(fq_nmod_ctx_struct));
+        fq_nmod_ctx_init_modulus(F->fq, mp, "t");
+        nmod_poly_clear(mp);
+        F->kind = PM_FQ;
+        F->n = fq_nmod_ctx_degree(F->fq);
+        _gr_ctx_init_fq_nmod_from_ref(F->K, F->fq);
+        F->K_ready = 1;
+        F->mctx = fb_ctx_lex((slong)F->vs.count);
+        F->sz = gr_ctx_sizeof_elem(F->K);
+        return 1;
+    }
     if (!pm_varset_push(&F->vs, F->xname)) { fb_varset_free(&F->vs); return 0; }
     if (params && params->data.function.arg_count > 0) {
         /* Q(p)[t]/(mu): every entry is read by ff_expr over {x, t, p} */
@@ -306,6 +362,25 @@ static int pm_field_init(PmField* F, const Expr* x, Expr* const* opts, size_t no
 /* Set the K-element `c` from the t-polynomial `tp` (Q(theta)) or the rational
  * constant term of `tp` (Q, GF(p)). */
 static int pm_set_elem(gr_ptr c, const fmpq_poly_t tp, PmField* F) {
+    if (F->kind == PM_FQ) {
+        /* the t-polynomial reduced modulo p, then modulo mu */
+        nmod_poly_t a; nmod_poly_init(a, F->p);
+        fmpq_t q; fmpq_init(q);
+        int ok = 1;
+        for (slong j = 0; ok && j < fmpq_poly_length(tp); j++) {
+            fmpq_poly_get_coeff_fmpq(q, tp, j);
+            if (fmpq_is_zero(q)) continue;
+            ulong dn = fmpz_fdiv_ui(fmpq_denref(q), F->p);
+            if (dn == 0) { ok = 0; break; }
+            ulong v = n_mulmod2_preinv(fmpz_fdiv_ui(fmpq_numref(q), F->p), n_invmod(dn, F->p),
+                                       F->p, n_preinvert_limb(F->p));
+            nmod_poly_set_coeff_ui(a, j, v);
+        }
+        if (ok) fq_nmod_set_nmod_poly((fq_nmod_struct*)c, a, F->fq);
+        fmpq_clear(q);
+        nmod_poly_clear(a);
+        return ok;
+    }
     if (F->kind == PM_NF) {
         fmpq_poly_t r; fmpq_poly_init(r);
         fmpq_poly_rem(r, tp, F->mu);
@@ -329,7 +404,7 @@ static int pm_from_expr(gr_poly_t P, const Expr* e, PmField* F) {
     if (ok && !fmpq_mpoly_is_zero(A, F->mctx)) {
         slong nv = (slong)F->vs.count;
         slong dx = fmpq_mpoly_degree_si(A, 0, F->mctx);
-        if (F->kind != PM_NF && nv > 1) ok = 0;
+        if (F->kind != PM_NF && F->kind != PM_FQ && nv > 1) ok = 0;
         fmpq_poly_struct* tp = NULL;
         if (ok) {
             tp = malloc((size_t)(dx + 1) * sizeof(fmpq_poly_struct));
@@ -377,6 +452,12 @@ static int pm_push_terms(Expr*** terms, size_t* nt, size_t* cap, gr_srcptr c, sl
     fmpq_poly_t tp; fmpq_poly_init(tp);
     if (F->kind == PM_NF) {
         nf_elem_get_fmpq_poly(tp, (const nf_elem_struct*)c, F->nf);
+    } else if (F->kind == PM_FQ) {
+        nmod_poly_t a; nmod_poly_init(a, F->p);
+        fq_nmod_get_nmod_poly(a, (const fq_nmod_struct*)c, F->fq);
+        for (slong j = 0; j <= nmod_poly_degree(a); j++)
+            fmpq_poly_set_coeff_ui(tp, j, nmod_poly_get_coeff_ui(a, j));
+        nmod_poly_clear(a);
     } else if (F->kind == PM_GF) {
         fmpz_t z; fmpz_init_set_ui(z, *(const ulong*)c);
         fmpq_poly_set_fmpz(tp, z);
@@ -569,7 +650,7 @@ static int pm_poly_to_qt(ff_qtpoly_struct* a, const gr_poly_struct* P, PmField* 
  * direct elimination).  "Modular" -> False switches it off (tests). */
 static int g_pm_modular = 1;
 static int pm_try_modular(PmMat* M, const gr_poly_t D, PmField* F) {
-    if (!g_pm_modular || F->kind == PM_GF) return 0;
+    if (!g_pm_modular || F->kind == PM_GF || F->kind == PM_FQ) return 0;
     slong c = M->c, nr = M->r - c;
     if (nr < 1) return 0;
     slong nent = nr * c;
@@ -722,6 +803,12 @@ static int pm_prime_poly(fmpq_poly_t out, const gr_poly_t P, PmField* F) {
         if (F->kind == PM_GF) {
             fmpz_t z; fmpz_init_set_ui(z, *(const ulong*)c);
             fmpq_set_fmpz(q, z); fmpz_clear(z);
+        } else if (F->kind == PM_FQ) {
+            nmod_poly_t a; nmod_poly_init(a, F->p);
+            fq_nmod_get_nmod_poly(a, (const fq_nmod_struct*)c, F->fq);
+            ok = nmod_poly_degree(a) <= 0;
+            if (ok) { fmpz_t z; fmpz_init_set_ui(z, nmod_poly_get_coeff_ui(a, 0)); fmpq_set_fmpz(q, z); fmpz_clear(z); }
+            nmod_poly_clear(a);
         } else if (F->kind == PM_NF) {
             /* rational iff the t-polynomial is constant */
             fmpq_poly_t tp; fmpq_poly_init(tp);
@@ -803,10 +890,50 @@ static int pm_fn_common_factor(gr_poly_t g, const gr_poly_t den, const PmMat* M,
     return st == GR_SUCCESS;
 }
 
+/* Over GF(p^f) (PM_FQ) the common factor of den, a GF(p)-polynomial, and the
+ * entries is the gcd over GF(p) of den and every t-coefficient of every entry,
+ * as the package's idealReduce does for fieldGFq: a gcd over GF(p^f) could
+ * leave GF(p). */
+static int pm_fq_common_factor(gr_poly_t g, const gr_poly_t den, const PmMat* M, slong rows, PmField* F) {
+    nmod_poly_t G, e, a; nmod_poly_init(G, F->p); nmod_poly_init(e, F->p); nmod_poly_init(a, F->p);
+    int ok = 1, st = GR_SUCCESS;
+    for (slong d = 0; d < den->length && ok; d++) {
+        fq_nmod_get_nmod_poly(a, (const fq_nmod_struct*)PM_ENTRY(den->coeffs, d, F), F->fq);
+        if (nmod_poly_degree(a) > 0) ok = 0;
+        else nmod_poly_set_coeff_ui(G, d, nmod_poly_get_coeff_ui(a, 0));
+    }
+    for (slong i = 0; ok && i < rows * M->c && nmod_poly_degree(G) > 0; i++) {
+        const gr_poly_struct* E = M->e + i;
+        if (E->length == 0) continue;
+        for (slong j = 0; j < F->n && nmod_poly_degree(G) > 0; j++) {
+            nmod_poly_zero(e);
+            for (slong d = 0; d < E->length; d++) {
+                fq_nmod_get_nmod_poly(a, (const fq_nmod_struct*)PM_ENTRY(E->coeffs, d, F), F->fq);
+                ulong v = nmod_poly_get_coeff_ui(a, j);
+                if (v) nmod_poly_set_coeff_ui(e, d, v);
+            }
+            if (!nmod_poly_is_zero(e)) nmod_poly_gcd(G, G, e);
+        }
+    }
+    if (ok) {
+        if (!nmod_poly_is_zero(G)) nmod_poly_make_monic(G, G);
+        st |= gr_poly_zero(g, F->K);
+        gr_ptr c = gr_heap_init(F->K);
+        for (slong d = 0; d <= nmod_poly_degree(G); d++) {
+            st |= gr_set_ui(c, nmod_poly_get_coeff_ui(G, d), F->K);
+            st |= gr_poly_set_coeff_scalar(g, d, c, F->K);
+        }
+        gr_heap_clear(c, F->K);
+    }
+    nmod_poly_clear(G); nmod_poly_clear(e); nmod_poly_clear(a);
+    return ok && st == GR_SUCCESS;
+}
+
 static int pm_common_factor(gr_poly_t g, const gr_poly_t den, const PmMat* M, slong rows,
                             PmField* F) {
     int st = GR_SUCCESS;
     if (F->kind == PM_FN && F->tname) return pm_fn_common_factor(g, den, M, rows, F);
+    if (F->kind == PM_FQ) return pm_fq_common_factor(g, den, M, rows, F);
     if (F->kind != PM_NF) {
         st |= gr_poly_set(g, den, F->K);
         for (slong i = 0; i < rows * M->c && g->length > 1; i++)
@@ -875,7 +1002,7 @@ static Expr* builtin_flint_polynomialhermiteform(Expr* res) {
     if (ok && xo.den) {
         ok = pm_from_expr(den, xo.den, &F) && den->length > 0;
         if (ok) ok = gr_poly_make_monic(den, den, F.K) == GR_SUCCESS;
-        if (ok && F.kind == PM_NF) {         /* den must lie over Q */
+        if (ok && (F.kind == PM_NF || F.kind == PM_FQ)) {   /* den over the prime field */
             fmpq_poly_t chk; fmpq_poly_init(chk);
             ok = pm_prime_poly(chk, den, &F);
             fmpq_poly_clear(chk);
@@ -1149,7 +1276,7 @@ static Expr* builtin_flint_polynomialquotientremainder(Expr* res) {
  * 1 with G, S, T set (g monic); 0 to decline (the caller runs gr_poly_xgcd). */
 static int pm_try_modular_xgcd(gr_poly_t G, gr_poly_t S, gr_poly_t T, const gr_poly_t A,
                                const gr_poly_t B, PmField* F) {
-    if (F->kind == PM_GF || A->length == 0 || B->length == 0) return 0;
+    if (F->kind == PM_GF || F->kind == PM_FQ || A->length == 0 || B->length == 0) return 0;
     ff_qtpoly_struct a, b, g, s, t;
     ff_qtpoly_init(&a); ff_qtpoly_init(&b); ff_qtpoly_init(&g); ff_qtpoly_init(&s); ff_qtpoly_init(&t);
     const fmpq_poly_struct* mu = (F->kind == PM_NF || (F->kind == PM_FN && F->tname)) ? F->mu : NULL;
@@ -2094,7 +2221,7 @@ static Expr* builtin_flint_polynomialfieldgcd(Expr* res) {
          * exact divisions, where the field engine's was an ideal division
          * (fmpq_mpoly_divrem_ideal, 90% of a degree-48 gcd over Q(Sqrt[2] +
          * Sqrt[3])) */
-        if (F.kind != PM_GF && A->length > 1 && B->length > 1)
+        if (F.kind != PM_GF && F.kind != PM_FQ && A->length > 1 && B->length > 1)
             ok = pm_try_modular_gcd(G, A, B, &F);
         if (!ok && F.kind == PM_NF && A->length > 1 && B->length > 1)
             ok = pm_nf_modular_gcd(G, A, B, &F);
