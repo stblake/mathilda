@@ -297,15 +297,70 @@ rootContent::usage = "rootContent[p, s] is the content of the polynomial p as a 
 rootContent[p_, s_Symbol] := With[{cl = DeleteCases[CoefficientList[p, s], 0]},
   If[cl === {}, 1, If[Length[cl] === 1, cl[[1]], PolynomialGCD @@ cl]]];
 
-combineLogs::usage = "combineLogs[e, x] merges the summands c Log[a] of e (also inside a constant multiple of a sum) whose coefficients agree up to sign into one logarithm of the product and quotient of their arguments (identity 2 of presentLogs).";
-combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, lg, rest, groups},
+combineLogs::usage = "combineLogs[e, x] merges the summands of e (also inside a constant multiple of a sum) by identity 2 of presentLogs: logarithms whose coefficients are rational multiples of one another, c r_i Log[u_i], become (c/L) Log[Prod f^E_f] over the squarefree factors f of the numerators and denominators of the u_i (radicals as symbols, common factors cancelled, L the common denominator of the r_i); ArcTan (ArcTanh) terms whose coefficients agree up to sign become one ArcTan (ArcTanh) by the addition formula. A group is replaced only when the result is smaller (LeafCount); each group has one second of CPU time.";
+combineLogs[e_, x_Symbol] := Module[{ts = presentTerms[e, x], logQ, arcQ, lg, arcs, rest, groups},
   logQ = MatchQ[#, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x]] &;
+  arcQ = MatchQ[#, c_. (ArcTan | ArcTanh)[u_] /; FreeQ[c, x] && !FreeQ[u, x]] &;
   lg = Cases[ts, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> {c, u}];
-  rest = Total[Select[ts, !logQ[#] &]];
-  groups = GatherBy[lg, First[Sort[{#[[1]], -#[[1]]}]] &];
-  rest + Total[Function[g, With[{k = First[Sort[{g[[1, 1]], -g[[1, 1]]}]]},
-    If[Length[g] === 1, g[[1, 1]] Log[g[[1, 2]]],
-      k Log[togetherAtoms[Times @@ (If[#[[1]] === k, #[[2]], 1/#[[2]]] & /@ g)]]]]] /@ groups]];
+  arcs = Cases[ts, c_. (h : ArcTan | ArcTanh)[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> {c, h, u}];
+  (* ArcTan and ArcTanh are odd: each argument up to sign, equal ones summed *)
+  arcs = arcCanonical /@ arcs;
+  arcs = DeleteCases[{Together[Total[#[[All, 1]]]], #[[1, 2]], #[[1, 3]]} & /@ GatherBy[arcs, Rest], {0, __}];
+  rest = Total[Select[ts, !logQ[#] && !arcQ[#] &]];
+  groups = ratioGroups[lg];
+  rest +
+    Total[Function[g, If[Length[g] === 1, g[[1, 1]] Log[g[[1, 2]]],
+      With[{old = Total[#[[1]] Log[#[[2]]] & /@ g]},
+        Quiet[Internal`CPUTimeConstrained[
+          With[{new = mergeLogGroup[g]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@ groups] +
+    Total[Function[g, If[Length[g] === 1, g[[1, 1]] g[[1, 2]][g[[1, 3]]],
+      With[{old = Total[#[[1]] #[[2]][#[[3]]] & /@ g]},
+        Quiet[Internal`CPUTimeConstrained[
+          With[{new = mergeArcGroup[g]}, If[LeafCount[new] < LeafCount[old], new, old]], 1, old]]]]] /@
+      Join @@ (GatherBy[#, First[Sort[{#[[1]], -#[[1]]}]] &] & /@ GatherBy[arcs, #[[2]] &])]];
+
+arcCanonical::usage = "arcCanonical[{c, h, a}] is {c, h, a} or {-c, h, -a} (h ArcTan or ArcTanh, both odd), whichever has the argument that orders first among a and -a (radicals as symbols, Together).";
+arcCanonical[{c_, h_, a_}] := Module[{at = togetherAtoms[a], na},
+  na = togetherAtoms[-a];
+  If[First[Sort[{at, na}]] === at, {c, h, at}, {-c, h, na}]];
+
+ratioGroups::usage = "ratioGroups[lg] groups the pairs {c, u} by the class of c under rational multiples: {{c1, u1}, {c2, u2}, ...} with every c_i/c_1 rational.";
+ratioGroups[lg_List] := Module[{groups = {}, pos},
+  Do[
+    pos = SelectFirst[Range[Length[groups]], rationalNumberQ[Together[t[[1]]/groups[[#, 1, 1]]]] &, 0];
+    If[pos === 0, AppendTo[groups, {t}], groups[[pos]] = Append[groups[[pos]], t]],
+    {t, lg}];
+  groups];
+
+mergeLogGroup::usage = "mergeLogGroup[g] is the single logarithm (c/L) Log[Prod f^E_f] of a ratio group g = {{c r_i, u_i}} (ratioGroups): every radical a symbol, the squarefree factors f of the numerators and denominators of the u_i normalised (primitive, canonical sign) and their exponents L r_i e summed, so common factors cancel without expanding the product.";
+mergeLogGroup[g_List] := Module[{k = g[[1, 1]], rs, L, atoms, rules, back, ex = <||>, add},
+  rs = Together[#[[1]]/k] & /@ g;
+  L = LCM @@ (Denominator /@ rs);
+  atoms = DeleteDuplicates[Cases[g[[All, 2]], Power[_, _Rational], {0, Infinity}]];
+  rules = Thread[atoms -> Table[Unique["lm"], {Length[atoms]}]];
+  back = Reverse /@ rules;
+  add[p_, e_] := Do[
+    If[!NumberQ[fe[[1]]],
+      With[{f = logFactorNormal[fe[[1]]]}, ex[f] = Lookup[ex, f, 0] + e fe[[2]]]],
+    {fe, FactorSquareFreeList[p]}];
+  Do[With[{t = Together[g[[i, 2]] /. rules], e = L rs[[i]]},
+      add[Numerator[t], e]; add[Denominator[t], -e]],
+    {i, Length[g]}];
+  (k/L) Log[(Times @@ KeyValueMap[#1^#2 &, ex]) /. back]];
+
+logFactorNormal::usage = "logFactorNormal[f] is the polynomial f divided by its numeric content, with the sign that orders first among f and -f: a canonical representative up to a constant factor, which a logarithm ignores.";
+logFactorNormal[f_] := Module[{c = Quiet[FactorTermsList[Expand[f]]], g},
+  g = If[ListQ[c] && Length[c] >= 1 && NumberQ[c[[1]]] && c[[1]] =!= 0, Expand[f/c[[1]]], Expand[f]];
+  First[Sort[{g, Expand[-g]}]]];
+
+mergeArcGroup::usage = "mergeArcGroup[g] is the single k h[T] of a group g = {{s_i k, h, a_i}} (h ArcTan or ArcTanh, s_i = +-1): T by the addition formula, tan(A + B) = (tan A + tan B)/(1 - tan A tan B), tanh(A + B) = (tanh A + tanh B)/(1 + tanh A tanh B), radicals as symbols.";
+mergeArcGroup[g_List] := Module[{k = g[[1, 1]], h = g[[1, 2]], atoms, rules, back, T},
+  atoms = DeleteDuplicates[Cases[g[[All, 3]], Power[_, _Rational], {0, Infinity}]];
+  rules = Thread[atoms -> Table[Unique["la"], {Length[atoms]}]];
+  back = Reverse /@ rules;
+  T = Fold[Function[{acc, t}, Together[(acc + t)/(1 + If[h === ArcTan, -1, 1] acc t)]], 0,
+    (Together[#[[1]]/k] (#[[3]] /. rules)) & /@ g];
+  If[T === 0, 0, k h[T /. back]]];
 
 presentTerms::usage = "presentTerms[e, x] is the list of summands of e, a constant multiple of a sum distributed over it.";
 presentTerms[e_, x_Symbol] := Which[

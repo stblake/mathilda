@@ -1482,8 +1482,13 @@ conjugate, with the same order k. If every `delta_gamma` is torsion,
 has residue `alpha` at every place of `Delta_alpha`. At P its residue is
 `-Sum_alpha alpha kappa_alpha = 0` by the residue theorem, so it is a log part, and the
 answer is `RootSum` over the factors of R over K. This was already the route in genus 0
-and for large splitting fields; it is now the first route whenever the field of all
-residues is larger than the field of one (`tragerOption["MinimalFieldLogPart"]`).
+and for large splitting fields. It is now the first construction whenever the field of
+all residues is larger than the field of one (`tragerOption["MinimalFieldLogPart"]`).
+In positive genus the trace certificate (which also needs only the field of one
+residue) still runs before it. Most non-elementary integrands are decided there, and
+an orbit attempt is not paid for. A decline inside the orbit attempt is no verdict
+either: the general torsion without good primes in range on `y^6 = G` was one in the
+stress run before this order was fixed.
 
 **Proposition 1 (when the orbits are complete).** Let U be the span of the vectors on
 which `c` is known to vanish. By fact 1 it contains 1. On a radical curve `y^m = G` it
@@ -1565,9 +1570,16 @@ order:
    logand free of the root leaves the family as `(Sum_q c(gamma)) Log[h]`. That sum is
    a power sum of q, and it is 0 for a residue set closed under negation; the reference
    poles `(x - a)^k` disappear (`rootSumContent`).
-2. **Combination** (M2). Logarithms whose coefficients agree up to sign are merged into
-   one logarithm of a product and quotient (`combineLogs`). The reference fibre then
-   cancels between the two members of a pair `+-gamma`.
+2. **Combination** (M2). Logarithms whose coefficients are rational multiples of one
+   another, `c r_i Log[u_i]`, are merged into `(c/L) Log[Prod f^E_f]` over the
+   squarefree factors f of the numerators and denominators of the `u_i`, with
+   exponents summed, so common factors cancel without expanding (`combineLogs`,
+   `mergeLogGroup`). The reference fibre then cancels between the two members of a pair
+   `+-gamma`. ArcTan and ArcTanh terms are first given a canonical sign (both are odd),
+   equal arguments are summed, and terms whose coefficients agree up to sign are merged
+   by the addition formulas (`mergeArcGroup`). The orbit construction writes the two
+   members of a conjugate pair as separate terms where the Q-basis wrote one, and this
+   recombines them: `G-s2026-sqrt-klein-004` goes from leaf 181 to 90 (Q-basis 94).
 3. **The logand in the radical alone.** On `y^n = alpha x^k + beta`, a logand that
    involves x only through `x^k` is rewritten in y with `x^k = (y^n - beta)/alpha`, and
    cancelled in `Q[y]` (`radicalOnlyArg`). On `y^4 = x^4 + 1` the logand

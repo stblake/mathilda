@@ -48,7 +48,6 @@ FormCompare`degreeOf[{}] := {1, ""};
 FormCompare`degreeOf[gens_List] := FormCompare`degreeOf[gens] = Module[{c, mp, t, bound},
   bound = Times @@ (FormCompare`atomDegree /@ gens);
   If[Length[gens] === 1 && Head[First[gens]] === Root, Return[{bound, ""}, Module]];
-  If[bound > 512, Return[{bound, "+"}, Module]];
   c = Total[MapIndexed[Prime[#2[[1]] + 3] #1 &, gens]];
   mp = TimeConstrained[Quiet[MinimalPolynomial[c, t]], 10, $Aborted];
   If[PolynomialQ[mp, t] && FreeQ[mp, MinimalPolynomial],

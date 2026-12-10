@@ -68,20 +68,6 @@ tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the 
 tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, crude, basisFirst, attempt, orbitsTried = False},
   degs = Exponent[#[[1]], Z] & /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
   crude = Times @@ (Factorial /@ degs);
-  (* the minimal field first: when the field of all residues is larger than
-     that of one residue (crude > Max[degs]), the log part is built one Galois
-     orbit at a time over K(gamma), deg gamma = deg q, before any construction
-     over the splitting field (degree up to Prod deg!).  A success is complete
-     and verified; a nonzero residual with every orbit divisor torsion is a
-     certificate, as in the Q-basis route.  An orbit divisor that is not shown
-     torsion is NOT a certificate (the residues may satisfy Q-linear relations
-     beyond those the orbit divisor absorbs): the former route follows.
-     tragerOption["MinimalFieldLogPart"] -> False restores the former order *)
-  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && Max[degs] > 1 && crude > Max[degs],
-    orbitsTried = True;
-    attempt = tragerOrbitLogPart[ctx, r, Y];
-    If[attempt =!= $Failed, Return[attempt, Module]];
-    tragerNoteRoute["OrbitFailed"]];
   (* Genus 0: every orbit divisor is principal, so one orbit at a time over  *)
   (* Q[Z]/(q) always succeeds -- use the Q-basis construction first only for *)
   (* a small multiquadratic residue field (simplest logands).  Positive      *)
@@ -104,6 +90,25 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   (* that of one residue: trace functionals live over Q(gamma) (it throws a  *)
   (* NonElementary certificate, or returns without a verdict).               *)
   If[ctx["genus"] =!= 0 && crude > Max[degs], traceCertificate[ctx]];
+  (* the minimal field first, after the trace certificate (which needs only
+     the field of one residue and decides most non-elementary integrands, so
+     the orbits are not paid for there): when the field of all residues is
+     larger than that of one residue (crude > Max[degs]), the log part is
+     built one Galois orbit at a time over K(gamma), deg gamma = deg q,
+     before any construction over the splitting field (degree up to
+     Prod deg!).  A success is complete and verified; a nonzero residual with
+     every orbit divisor torsion is a certificate, as in the Q-basis route.
+     An orbit divisor that is not shown torsion is NOT a certificate (the
+     residues may satisfy Q-linear relations beyond those the orbit divisor
+     absorbs), and neither is a decline of the orbit attempt (the general
+     torsion without good primes in range): the former route follows.
+     tragerOption["MinimalFieldLogPart"] -> False restores the former order *)
+  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && Max[degs] > 1 && crude > Max[degs],
+    orbitsTried = True;
+    attempt = catchTrager[tragerOrbitLogPart[ctx, r, Y]];
+    If[tragerFailQ[attempt] && MemberQ[{"NonElementary", "Internal"}, attempt[[1]]], Throw[attempt, "TragerFail"]];
+    If[!tragerFailQ[attempt] && attempt =!= $Failed, Return[attempt, Module]];
+    tragerNoteRoute["OrbitFailed"]];
   attempt = If[basisFirst,
     catchTrager[tragerBasisLogPart[ctx, r, Y]],
     tragerFail["Decline", "skipped", <||>]];

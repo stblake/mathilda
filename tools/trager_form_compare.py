@@ -413,6 +413,10 @@ def main():
     ap.add_argument("--out", default=None, help="output stem (default tests/data/trager_form_compare[_265])")
     ap.add_argument("--retabulate", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="ignore the cache")
+    ap.add_argument("--rerun-systems", default=None,
+                    help="comma list of systems: re-run only these on every case of the existing "
+                         "JSON and keep the other columns (after a change that cannot affect them, "
+                         "e.g. a presentation change and the Trager0/Goursat columns)")
     ap.add_argument("--fricas-rerun", default=None,
                     help="comma list of case ids: rerun FriCAS on these (single integrals) first")
     args = ap.parse_args()
@@ -449,6 +453,29 @@ def main():
                         c["fricas"] = fr["result"]
 
     st = stamp(mbin)
+    if args.rerun_systems:
+        old = json.load(open(stem + ".json"))
+        rer = tuple(args.rerun_systems.split(","))
+        systems = tuple(old["systems"])
+        recs = {r["id"]: r for r in old["cases"]}
+        todo = [recs[c["id"]] for c in cases if c["id"] in recs]
+        print(f"re-running {','.join(rer)} on {len(todo)} cases, {args.jobs} jobs", file=sys.stderr)
+        t0 = time.time()
+        with tempfile.TemporaryDirectory(prefix="formcmp_") as td:
+            with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
+                futs = {ex.submit(run_case, mbin, c, args.timeout, rer, args.before_options.split(","), td): c
+                        for c in todo}
+                for i, fu in enumerate(cf.as_completed(futs), 1):
+                    r = fu.result()
+                    recs[r["id"]]["runs"].update({k: v for k, v in r["runs"].items() if k in rer})
+                    if i % 10 == 0 or i == len(todo):
+                        print(f"  {i}/{len(todo)}  {time.time() - t0:.0f}s", file=sys.stderr)
+        out = [recs[c["id"]] for c in cases if c["id"] in recs]
+        json.dump({"stamp": "merged " + st, "systems": list(systems), "rerun": list(rer),
+                   "generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "cases": out}, open(stem + ".json", "w"), indent=1)
+        open(stem + ".md", "w").write(tabulate(out, title, systems))
+        print(f"wrote {stem}.json, {stem}.md")
+        return
     cache = {}
     if os.path.exists(stem + ".json") and not args.fresh:
         old = json.load(open(stem + ".json"))
