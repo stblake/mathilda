@@ -64,8 +64,11 @@ generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
      order it reads is exact for any multiple h of it.  A length other than
      2 genus + 1 is a reduction of lower genus: a bad prime, None *)
   If[generalKedlayaQ[g, y, p, genus],
+    (* "Automatic" takes every curve Kedlaya's kernels decline (a general
+       plane curve, a binomial with an exponent not prime to m) to
+       Tuitman's algorithm (src/alg_curves/ac_tuitman.c) *)
     a = Quiet[AlgebraicCurve[g, {z, y}]["LPolynomial", Modulus -> p,
-      If[TrueQ[tragerOption["KedlayaMixed"]], "Automatic", "Squarefree"]]];
+      If[TrueQ[tragerOption["KedlayaMixed"]] || !kedlayaCurveQ[g, y], "Automatic", "Squarefree"]]];
     If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]];
     Return[None, Module]];
   If[p^genus > 4*10^7, Return[None, Module]];
@@ -79,19 +82,24 @@ generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
   If[!AllTrue[a, IntegerQ], throwInternal["generalClassNumberNonIntegral", <|"p" -> p, "N" -> Nk|>]];
   a];
 
-generalKedlayaQ::usage = "generalKedlayaQ[g, y, p, genus] is True when the L-polynomial of the curve g(z, y) = 0 mod p is taken from Kedlaya's algorithm (c[\"LPolynomial\"]): tragerOption[\"KedlayaLPolynomial\"] is True, the curve has degree 2 in y or is a binomial in y (kedlayaCurveQ), p is odd and prime to the degree in y and p^genus exceeds tragerOption[\"KedlayaAbove\"] (by default the place-count range 4*10^7, where the counts are the reference and keep their speed).";
+generalKedlayaQ::usage = "generalKedlayaQ[g, y, p, genus] is True when the L-polynomial of the curve g(z, y) = 0 mod p is taken from p-adic cohomology (c[\"LPolynomial\"]): tragerOption[\"KedlayaLPolynomial\"] is True, the curve has degree 2 in y or is a binomial in y (kedlayaCurveQ: Kedlaya, Gaudry-Guerel) or tuitmanCurveQ holds (any other plane curve: Tuitman), p is odd and prime to the degree in y and p^genus exceeds tragerOption[\"KedlayaAbove\"] (by default the place-count range 4*10^7, where the counts are the reference and keep their speed).";
 generalKedlayaQ[g_, y_Symbol, p_Integer, genus_Integer] :=
-  TrueQ[tragerOption["KedlayaLPolynomial"]] && kedlayaCurveQ[g, y] && OddQ[p] && p > 2 &&
+  TrueQ[tragerOption["KedlayaLPolynomial"]] && (kedlayaCurveQ[g, y] || tuitmanCurveQ[g, y, p]) && OddQ[p] && p > 2 &&
     Mod[Exponent[g, y], p] =!= 0 && p^genus > tragerOption["KedlayaAbove"];
+
+tragerOption["TuitmanLPolynomial"] = True;
+tuitmanCurveQ::usage = "tuitmanCurveQ[g, y, p] is True when c[\"LPolynomial\", Modulus -> p] may take the curve g = 0 to Tuitman's algorithm (src/alg_curves/ac_tuitman.c): tragerOption[\"TuitmanLPolynomial\"] is True (default; False: only the shapes of kedlayaCurveQ, as before) and p exceeds the degree in y. Every plane curve qualifies by its shape; the kernel itself declines a prime where its hypotheses fail (branch points colliding mod p, no unramified fibre over GF(p), ...), and then generalGoodPrimesScan passes to the next prime.";
+tuitmanCurveQ[g_, y_Symbol, p_Integer] :=
+  TrueQ[tragerOption["TuitmanLPolynomial"]] && With[{m = Exponent[g, y]}, IntegerQ[m] && p > m];
 
 kedlayaCurveQ::usage = "kedlayaCurveQ[g, y] is True when c[\"LPolynomial\"] applies to the curve g = 0 (by its shape): degree 2 in y (hyperelliptic), or a binomial a_m y^m + a_0 (superelliptic, Gaudry-Guerel).";
 kedlayaCurveQ[g_, y_Symbol] := With[{m = Exponent[g, y]},
   m === 2 || (IntegerQ[m] && m >= 3 && AllTrue[Range[1, m - 1], Coefficient[g, y, #] === 0 &])];
 
-generalKedlayaRecordQ::usage = "generalKedlayaRecordQ[ctx, p] is True when the first prime of a pair may lie above the place-count range for the record of ctx: its class number then comes from Kedlaya's algorithm (generalKedlayaQ), a record of degree 2 in y or a binomial in y (kedlayaCurveQ), p odd and prime to m.";
+generalKedlayaRecordQ::usage = "generalKedlayaRecordQ[ctx, p] is True when the first prime of a pair may lie above the place-count range for the record of ctx: its class number then comes from p-adic cohomology (generalKedlayaQ): Kedlaya's algorithm on a record of degree 2 in y or a binomial in y (kedlayaCurveQ), Tuitman's on any other (tuitmanCurveQ), p odd and prime to m.";
 generalKedlayaRecordQ[ctx_Association, p_Integer] :=
   TrueQ[tragerOption["KedlayaLPolynomial"]] && OddQ[p] && Mod[ctx["B"]["m"], p] =!= 0 &&
-    kedlayaCurveQ[ctx["B"]["g"], ctx["B"]["y"]];
+    (kedlayaCurveQ[ctx["B"]["g"], ctx["B"]["y"]] || tuitmanCurveQ[ctx["B"]["g"], ctx["B"]["y"], p]);
 
 residueRhoModP::usage = "residueRhoModP[K, p] is the image rho in GF(p) of the generator of the residue field K at a prime of degree 1 over p (Null over Q), or None when K has no such prime (or p divides the discriminant of its minimal polynomial). The choice is compatible with the images gfMod gives the literal I and radical constants, as goodPrime requires.";
 residueRhoModP[K_Association, p_Integer] := Module[{lin, rhos},
@@ -417,7 +425,7 @@ generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
     r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
   If[Length[r] < k,
     throwUnimplemented["TorsionGeneral:no-good-primes",
-      "general torsion: no good primes in range (the class group at the first prime is computed only for p^genus <= 4*10^7, or by Kedlaya's algorithm on a hyperelliptic or superelliptic curve)", <|"found" -> Length[r]|>]];
+      "general torsion: no good primes in range (the class group at the first prime is computed for p^genus <= 4*10^7 by place counts, and above that by p-adic cohomology -- Kedlaya, Gaudry-Guerel, Tuitman -- whose hypotheses failed at every prime tried)", <|"found" -> Length[r]|>]];
   r];
 
 generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: up to k reductions at the least good primes above p0 (fewer when the range -- 60 primes, p^genus <= 4*10^7 -- runs out).";

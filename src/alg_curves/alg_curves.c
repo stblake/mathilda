@@ -21,5 +21,6 @@ void alg_curves_init(void) {
     ac_riemann_register();
     ac_zeta_register();
     ac_kedlaya_register();
+    ac_tuitman_register();
     ac_intbasis_nf_register();
 }

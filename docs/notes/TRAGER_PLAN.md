@@ -548,28 +548,32 @@ It does not get "implementation incomplete", with one exception, listed under
 - Orders come from class numbers h = L(1):
   - by place counts inside `p^genus <= 4*10^7`;
   - by p-adic cohomology outside it: Kedlaya's algorithm (degree 2 in y), Gaudry-Guerel's
-    (binomials `a_m y^m + a_0` with a squarefree model), and its R-pole generalisation
-    for models with mixed exponents, each prime to m (`kd_lpoly_mixed`).
+    (binomials `a_m y^m + a_0` with a squarefree model), its R-pole generalisation
+    for models with mixed exponents, each prime to m (`kd_lpoly_mixed`), and Tuitman's
+    algorithm for every other plane curve (`ac_tuitman.c`, v0.7066).
 
   Lagrange (`h cl = 0`) is asserted before an order is read, so an h that is not a
   multiple of the order cannot produce a certificate.
 - The sites a bug would reach are `throwInternal`. They give "failed: internal ...",
   never a verdict.
 
-**Exceptions inside the class** (reported as "implementation incomplete", with a site
-id):
-- `TorsionGeneral:no-good-primes` and `TorsionGeneral:class-number`, on curves whose
-  class number above the place-count range has no p-adic kernel. These are curves of
-  genus >= 13 whose good primes all have `p^genus > 4*10^7`, and that are
-  - general plane curves: neither of degree 2 in y nor binomials in y; or
-  - binomials `y^m = Prod f_i^e_i` with an exponent e_i not prime to m (only for
-    composite m: `y^4 = f^2 g`), whose points over f_i are not totally ramified.
-
-  Closing them needs Tuitman's algorithm (2016, 2017). Radicals with mixed
-  multiplicities and every exponent prime to m (all of them for prime m) are now
-  decided (`kd_lpoly_mixed`).
+**Exceptions inside the class** (v0.7066): none by class of input.
+- The former exception -- `TorsionGeneral:no-good-primes` / `TorsionGeneral:class-number`
+  on curves of genus >= 13 above the place-count range that are general plane curves or
+  binomials with an exponent not prime to m -- is closed by Tuitman's algorithm (see
+  "General plane curves: Tuitman's algorithm").
+- What remains of those two sites is a resource bound, not a missing method: the first
+  prime must be one where the kernel's hypotheses hold (above all, the branch points
+  stay distinct mod p), and the scan tries 60 primes. A curve whose removed points
+  collide modulo every one of them would still report the site. Such collisions happen
+  only at the finitely many primes dividing the discriminant of r, so this is a bound
+  on the search, and no audited input reaches it.
 - `TragerGeneral:constantFieldAnswer` is gone: both places are internal invariants,
   `curveZeroQ` being complete for algebraic constants.
+
+**The completeness claim now holds** for the class above: every algebraic integrand
+over Qbar(x) with algebraic-number constants gets a verified antiderivative or a
+certificate, up to resources (time, and the prime search bound just described).
 
 **Outside the class, and how it is reported.**
 - Symbolic parameters (`Sqrt[x^3 + a]`). Phase 4.4 decides most of them. What it does
@@ -639,7 +643,7 @@ outside it (symbolic parameters, transcendental constants, non-algebraic data).
 | TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | **dead -> internal** (v0.7062) | the conjugate interpolation is exact and curveZeroQ is complete for algebraic constants (RootReduce on each coefficient of a leftover remainder); a degree-1 component's rational integral always exists | IN |
 | TorsionModP:algebraic-constant | Field.m (2 sites) | **dead -> internal** | every caller takes p only with a degree-1 prime of the constant field; every entry declares its radical constants | IN |
 | TorsionModP:complex | Field.m | **dead -> internal** | the callers skip p != 1 mod 4 under Q(i) | IN |
-| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed for curves of degree 2 in y and binomials in y**, squarefree (p-adic L-polynomials) or with mixed exponents prime to m (v0.7062); user otherwise | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))`, `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))` are decided; still reached by a general plane curve, or a binomial with an exponent not prime to m, above the place-count range | IN: open (Tuitman) |
+| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed** (v0.7066): Kedlaya / Gaudry-Guerel / mixed kernels for degree 2 and binomials, Tuitman's algorithm for every other plane curve and for binomials with an exponent not prime to m; remains only as the bound of the 60-prime scan (every tried prime violating the kernel's hypotheses) | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))`, `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))`, and now `1/((x - 2) y)` on `{y^3 + x y + x^14 + x + 1, y}` (genus 13, 19 s) are decided | IN: closed (resource bound only) |
 | TorsionGeneral:class-number | TorsionGeneral.m | not reached | a first prime above the range is admitted only with its class number in hand (generalGoodPrimesScan) | IN |
 
 **In-scope failures that were not sites** (each was "failed" or a false verdict,
@@ -682,8 +686,8 @@ each fixed and asserted):
 
 **Still without a verdict inside the claim** (re-measured in the completeness round of
 2026-12-11, see "The slow cases"):
-- TorsionGeneral above the place-count range on general plane curves and on binomials
-  with an exponent not prime to m (Tuitman);
+- (closed, v0.7066) TorsionGeneral above the place-count range on general
+  plane curves and on binomials with an exponent not prime to m;
 - timeouts, past 300 s and without a site:
   - `{y^6 - 2 (x^3 + 1)^3, y}` and `{y^4 - 4 y^2 (x^3 + 1) + 2 (x^3 + 1)^2, y}` with
     `1/(x y)` (the exact check of the third conjugate component);
@@ -1302,7 +1306,136 @@ L-polynomial) put about 90% of the time in the F-adic expansion. Two changes:
 still has no p-adic kernel above the place-count range. That needs Tuitman's algorithm
 (2016, 2017): a Frobenius lift of y by Hensel lifting in `Z_p[x, 1/r][y]/(Q)`, integral
 bases at the finite and infinite places as p-adic matrices W0 and Winf, and the
-reductions at finite and infinite poles through the connection matrix. It is not built.
+reductions at finite and infinite poles through the connection matrix. Built in the
+next section.
+
+### General plane curves: Tuitman's algorithm (v0.7066)
+
+**The gap.** Above the place-count range (`p^genus > 4*10^7` at every good prime) a
+plane curve that is neither of degree 2 in y nor a binomial in y had no class number at
+a first prime, so its general torsion ended at `TorsionGeneral:no-good-primes`. For a
+curve of degree 3 in y that is every curve of genus 13 or more (p > 3 is needed, and
+5^13 > 4*10^7); for degree 4, genus 11 or more.
+
+**The kernel.** `c["LPolynomial", Modulus -> p]` now takes such a curve to Tuitman's
+algorithm (J. Tuitman, *Counting points on curves using a map to P^1*, Math. Comp. 85
+(2016) 961-981, and *... II*, Finite Fields Appl. 45 (2017) 301-322; the design of his
+`pcc_p`), `src/alg_curves/ac_tuitman.c`. The kernel `"Tuitman"` forces it on any curve.
+
+**Algorithm.** Let f(X, y) in Z[X, y] be absolutely irreducible of degree n in y, p an
+odd prime, p > n.
+
+1. *An unramified infinity.* Choose a in Z, |a| < p, with f(a, y) squarefree of degree
+   n mod p. Put X = a + 1/x, F(x, y) = x^D f(a + 1/x, y) = Sum F_i(x) y^i, and
+   Y = u(x) y with u = c Prod pi^(k_pi) the least scaling such that F_n divides
+   F_i u^(n-i) (c the content of F_n, pi its prime factors). Then
+   Q(x, Y) = Y^n + Sum_(i<n) (F_i u^(n-i)/F_n) Y^i is monic in Z[x][Y], and the n points
+   over x = infinity are the points over X = a, unramified, with local basis
+   y^k = (Y/u)^k.
+2. *A normal integral basis.* b_0 = 1, ..., b_(n-1): van Hoeij's basis of the integral
+   closure of Z_(p)[x], reduced at infinity (Trager's normalisation: while the leading
+   matrix of the b_j in the basis y^k at infinity is singular, a combination
+   Sum_d c_d x^(rho_i - rho_d) b_d replaces the row of largest weight rho_i). Then
+   e_j = x^(-rho_j) b_j is a local basis at infinity, b_0 = 1 is the only row of weight
+   0, and Sum rho_j = g + n - 1.
+3. *The connection.* r = the squarefree part of disc_Y(Q). M = r G with
+   d b_j/dx = Sum_k (M_jk/r) b_k is polynomial, and normality gives
+   deg M_jk + rho_k <= rho_j + deg r - 1 with top coefficient lc(r) rho_j [j = k].
+4. *H^1(U).* U = the curve minus the fibres over the roots of r and over infinity. Every
+   form on U is cohomologous to w . b dx/r with w polynomial, the exact ones of that
+   shape are phi(v) . b dx/r, phi(v) = r v' + v M, and the top of phi(v) at weight
+   wt(v) + deg r - 1 is lc(r) wt(v) top(v). So
+   H^1(U) = E_red = {w : deg w_j <= deg r - 2} + Q_p x^(deg r - 1) e_0, of dimension
+   n (deg r - 1) + 1.
+5. *H^1(X').* At a root x0 of r the residue matrix A = M/r' mod (x - x0) is
+   diagonalisable with eigenvalues i/e (e the ramification index of a point above x0),
+   and its 0-eigenspace is the value part, so the residues above x0 vanish iff
+   (w mod r) E_0 = 0, E_0 the spectral projector. The kernel of that condition is
+   H^1(X'), X' the curve minus the n points at infinity, of dimension 2g + n - 1.
+6. *Frobenius.* sigma(x) = x^p, sigma(Y) the root of Q(x^p, .) congruent to Y^p (Newton's
+   iteration in the basis b over Z_p[x, 1/r]), sigma(b_m) = (Sum_l A_ml(x^p)
+   sigma(Y)^l)/del_m(x^p), and sigma(w . b dx/r) = Sum_j w_j(x^p) sigma(b_j)
+   p x^(p-1) r/r(x^p) . dx/r. Each image is reduced: the poles at the roots of r by
+   v = Sum_lam (z P_lam)/(lam - k) mod r (P_lam = E_lam/r'), the degrees at infinity by
+   phi(c x^(mu - rho_j) e_j/(lc(r) mu)), into E_red, then read in the basis of H^1(X').
+7. *The L-polynomial.* charpoly(Frob | H^1(X')) = P(T) Prod_(phi | f(a, y) mod p)
+   (T^d - p^d)/(T - p), d = deg phi: the residues at the n points at infinity carry
+   Frobenius as p times their permutation. P(T) = T^(2g) L(1/T) is the exact quotient.
+
+**Precision** (Tuitman 2016, Section 4; the argument of `ac_kedlaya.c`). The
+coefficients a_i, i <= g, are needed modulo p^Nt with p^Nt > 2 binomial(2g, i) p^(i/2)
+(Weil); a_(2g-i) = p^(g-i) a_i. The characteristic polynomial is computed exactly from
+the integer matrix, and its coefficients are conjugation invariant, so an error of
+valuation P in the matrix on our lattice changes them only by P - e, e the index of the
+crystalline lattice. The losses are logarithmic: the reduction of an integral form of
+pole order s has denominators at most p^floor(log_p(e_max s)) at the roots of r and
+p^floor(log_p(mu)) at infinity (Kedlaya 2001, Lemmas 2-3, extended by Tuitman 2016,
+Props 3.4-3.6), and the stored state is divided by its content as it appears, so the
+working precision is W = P + those losses + a scale budget. The series
+1/r(x^p) = Sum_(k<K) (-p s)^k r^(-p(k+1)) is truncated with K > P, and every element is
+kept to r-adic depth p (K + O(1)): a digit of depth l of an overconvergent function on U
+has valuation >= l/p - O(1). The kernel runs first with lean margins (a few digits)
+and repeats a failed run with generous ones.
+
+**Hypotheses** (Tuitman 2016, Assumption 1, in this model), each checked; a failure is
+"no answer", and the general torsion passes to the next prime:
+- p > n, and an unramified fibre over a point of GF(p);
+- the integral basis has p-integral data, a unit leading matrix at infinity mod p, and
+  reduces to the integral basis mod p (the index degrees agree with
+  `IntegralBasis[..., Modulus -> p]`);
+- r has a unit leading coefficient and is squarefree mod p: the removed points stay
+  distinct. This is the hypothesis most often violated, by branch points that collide
+  mod p, and it does not mean bad reduction (Part II of Tuitman's paper removes it by a
+  different choice of U; not built);
+- over each irreducible factor of r the eigenvalue differences are p-units (always for
+  p > n^2).
+
+**Checks**, any of which voids the answer: the structure of M at infinity (exact, over
+Q); Sum rho = g + n - 1; dim H^1(X') = 2g + n - 1; Newton's residual Q(x^p, sigma(Y)) = 0
+mod p^P on the kept digits; the remainders of the divisions by del_m(x^p); that the
+reduced images have zero residues; p-integrality; the exact division at infinity; the
+functional equation; the Weil bounds; N_1, and N_2 when p^2 <= 4*10^4, against a direct
+count of places. The torsion's soundness does not rest on these: Lagrange (h cl = 0) is
+asserted before an order is read off h, and the order is exact for any multiple of it.
+
+**Worked example.** f = y^3 + x y + x^4 + 1 (genus 3), p = 7. At a = 0, F = x^4 f(1/x, y)
+gives F_3 = x^4, F_1 = x^3, F_0 = 1 + x^4, so u = x^2 (at pi = x: k = max(ceil(1/2),
+ceil(4/3)) = 2) and Q = Y^3 + x^3 Y + x^2 (1 + x^4). The fibre at infinity is
+f(0, y) = y^3 + 1, which splits over GF(7) (y = 3, 5, 6): three rational points, and the
+factor at infinity is (T - 7)^3/(T - 7) = (T - 7)^2. The kernel returns
+{1, 2, 4, 28, 28, 98, 343}:
+N_1 = 7 + 1 + 2 = 10 and N_2 = 49 + 1 - (4 - 8) = 54, both equal to `PlaceCounts`
+({10, 54, 412}), and a_6 = 7^3, a_5 = 7^2 a_1, a_4 = 7 a_2 (the functional equation).
+
+**Validation** (`tests/test_alg_curves_tuitman.c`):
+- against `PlaceCounts` on general curves of genus 1 to 6 (degree 3 and 4 in y, a plane
+  quartic, y^2 terms), each at p = 5, 7, 13 or 7, 11: all equal;
+- against Kedlaya's algorithm on y^2 = F written with x as the dependent variable
+  (models of degree 5, 6 and 7 in it) at p = 7 to 13, and on curves of Kedlaya's scope
+  forced through `"Tuitman"`: all equal;
+- the declines: a bad prime (removed points colliding), a genus drop at p = 7 for
+  y^2 = x^5 + x + 1, p <= n; all give no answer.
+
+**End-to-end** (TragerIntegrateCurve; "before" = `tragerOption["TuitmanLPolynomial"] -> False`):
+
+| integrand | curve | genus | before | now |
+|---|---|---|---|---|
+| `1/((x - 2) y)` | `y^3 + x y + x^14 + x + 1` | 13 | > 600 s (timeout) | 19.4 s, not elementary (trace functional over Q(gamma), orders mod 13 and 19 disagree) |
+| `1/((x - 2) y)` | `y^4 + x y + x^11 + 1` | 15 | > 300 s (timeout) | 41.6 s, not elementary (orders mod 5 and 7 disagree) |
+| `D[Log[y + x^7], x]` | `y^3 + x y + x^14 + x + 1` | 13 | 1.7 s | 1.8 s, `Log[x^7 + y]` |
+
+The elementary witness is decided either way: its residue divisor is principal, found
+among the small multiples before any class number is needed. A torsion divisor of
+order > 1 on a general curve of genus >= 13 was not constructed this round, so the
+elementary half above the place-count range is exercised only through the shared
+code path (the same first prime and Lagrange assertion), not by a dedicated witness.
+
+**Wiring** (minimal hook in `TorsionGeneral.m`): `tuitmanCurveQ[g, y, p]`
+(`tragerOption["TuitmanLPolynomial"]`, default True; p > n) joins `kedlayaCurveQ` in
+`generalKedlayaQ` and `generalKedlayaRecordQ`, so `generalGoodPrimesScan` admits a first
+prime above the place-count range for any plane curve, and `generalLPolynomial` takes
+the kernel ("Automatic", which also sends a binomial with an exponent not prime to m to
+Tuitman).
 
 ### TragerGeneral:constantFieldAnswer (v0.7062)
 

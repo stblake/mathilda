@@ -371,10 +371,44 @@ Out[4]= {9, 27}
   - It agrees with `PlaceCounts` wherever both apply.
   - A reduction of lower genus gives a shorter list.
   - Genus 14 at p = 5 takes 5 s; genus 20 at p = 3 takes 11 s.
+- **General plane curves** (v0.7066). Every other curve (neither of degree
+  2 in y nor a binomial with a model of exponents prime to m) goes to Tuitman's
+  algorithm (Tuitman 2016, 2017; `src/alg_curves/ac_tuitman.c`). The kernel
+  `"Tuitman"` forces it for any curve, the cross-check against Kedlaya's.
+  - The map x is moved so that its fibre over infinity is unramified:
+    `X = a + 1/x` at a point a of GF(p) where f(a, y) is squarefree of degree
+    n = deg_y f, and the curve is made monic by the least scaling `Y = u(x) y`.
+  - The integral basis (van Hoeij) is normalised at infinity. With r the
+    squarefree part of the discriminant, H^1 of the curve minus the fibres over
+    the roots of r and over infinity is the space of forms `w . b dx/r` with
+    `deg w <= deg r - 2` (and one more slot), and the classes with zero residues
+    over the roots of r are cut out by the projector of the residue matrices
+    onto their eigenvalue 0.
+  - Frobenius: `x -> x^p`, `y` by Newton's iteration on the overconvergent ring
+    over `Z_p[x, 1/r]`; the poles are reduced at the roots of r and at infinity.
+    The characteristic polynomial is divided by the factor of the n points at
+    infinity, `Prod (T^d - p^d)/(T - p)` over the factors of f(a, y) mod p.
+  - Hypotheses, each checked (no answer, an `lpoly` message, when one fails):
+    p > n; an unramified fibre over a point of GF(p); good reduction of the
+    integral basis; the removed points stay distinct mod p (r squarefree mod p,
+    the hypothesis most often violated: branch points colliding mod p); the
+    eigenvalue differences over each factor of r are p-units (always for
+    p > n^2).
+  - Checks: as above, plus N_2 against a direct count when p^2 <= 4·10^4, and
+    internal ones (the structure of the connection at infinity, the dimension
+    of H^1, Newton's residual, that Frobenius preserves the residue-free forms).
+  - Validated against `PlaceCounts` (genus 1 to 6, n = 3 and 4, plane quartics)
+    and against Kedlaya on hyperelliptic curves in models of degree 5 to 7 in y
+    (`tests/test_alg_curves_tuitman.c`).
+  - Genus 13 (`y^3 + x y + x^14 + x + 1`) takes 10 s at p = 11; genus 3 to 6
+    take 0.2 to 6 s at p = 5 to 13.
 
 ```mathematica
 In[5]:= AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}]["LPolynomial", Modulus -> 5]
 Out[5]= {1, 3, 5}
+
+In[6]:= AlgebraicCurve[y^3 + x y + x^4 + 1, {x, y}]["LPolynomial", Modulus -> 7]
+Out[6]= {1, 2, 4, 28, 28, 98, 343}
 ```
 
 ## HolomorphicDifferentials

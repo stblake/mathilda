@@ -113,6 +113,7 @@ void ac_theta_register(void);
 void ac_riemann_register(void);
 void ac_zeta_register(void);
 void ac_kedlaya_register(void);
+void ac_tuitman_register(void);
 void ac_intbasis_nf_register(void);
 /* IntegralBasis[f, {x, y}, Extension -> a] (ac_intbasis_nf.c): owned result or
  * NULL after a message. */
@@ -258,7 +259,14 @@ int   ac_place_counts(const ac_bpoly_t f, ulong p, slong rmax, slong* N);
 /* The same by enumerating every fibre over GF(p^k) for every k: the
  * reference implementation (Method -> "Enumerate"). */
 int   ac_place_counts_enum(const ac_bpoly_t f, ulong p, slong rmax, slong* N);
+/* The L-polynomial {a_0 = 1, ..., a_2g} of a general plane curve mod p by
+ * Tuitman's algorithm (ac_tuitman.c): an owned vector of 2g + 1 entries
+ * (_fmpz_vec_clear(L, 2g + 1)) and *g_out, or NULL when a hypothesis or a
+ * check fails at p. */
+fmpz* ac_tuitman_lpoly(AcCurve* c, ulong p, slong* g_out);
 #endif
+/* The source line of the last failed step of ac_tuitman.c (diagnostics). */
+int   ac_tuitman_last_fail(void);
 
 AcCurve* ac_curve_lookup(const Expr* canon);
 void     ac_curve_retain(AcCurve* c);

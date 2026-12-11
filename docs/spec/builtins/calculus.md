@@ -5037,7 +5037,8 @@ its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
   - beyond that, p-adic cohomology gives it (`c["LPolynomial", Modulus -> p]`):
     Kedlaya's algorithm for curves of degree 2 in y, Gaudry and Guerel's for binomials
     `a_m y^m + a_0`, and its generalisation to radicands with mixed multiplicities
-    (each exponent prime to m).
+    (each exponent prime to m); Tuitman's algorithm for every other plane curve
+    (v0.7066), including binomials with an exponent not prime to m.
 
 *Outside the claim, and how it is reported.*
 - **Symbolic parameters** (`Sqrt[x^3 + a]`). Phase 4.4 decides most of these, but not
@@ -5058,16 +5059,21 @@ its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
   The integrand is not a function on an irreducible curve. A reducible radical
   declines in the same way when the denominator vanishes on a component.
 
-*Inside the class, but not yet decided.* One kind of curve can still report
-"implementation incomplete" (`TorsionGeneral:no-good-primes`, or
-`TorsionGeneral:class-number`). It is a curve of genus at least 13 whose every good
-prime has p^genus above the place-count range, and which is either a general plane
-curve (neither of degree 2 in y nor a binomial in y) or a binomial `y^m = Prod f_i^e_i`
-with an exponent not prime to m (`y^4 = f^2 g`). Its class number needs Tuitman's
-algorithm, which is not built. Radicals with mixed multiplicities whose exponents are
-prime to m, such as `((x^2 + 1)^2 (x^13 + x + 1))^(1/3)` (genus 14), are decided
-(v0.7062). The site `TragerGeneral:constantFieldAnswer` is
-gone: `curveZeroQ` is complete for algebraic constants.
+*Inside the class, but not yet decided* (v0.7066). No class of input is
+left. The former gap -- curves of genus at least 13 whose every good prime has
+p^genus above the place-count range, general plane curves and binomials with an
+exponent not prime to m -- is closed by Tuitman's algorithm
+(`c["LPolynomial", Modulus -> p]`, `src/alg_curves/ac_tuitman.c`): on
+`{y^3 + x y + x^14 + x + 1, y}` (genus 13) `1/((x - 2) y)` is certified not
+elementary in 19 s (formerly past 600 s). The sites `TorsionGeneral:no-good-primes`
+and `TorsionGeneral:class-number` remain as reports of a resource limit, not of a
+missing method: the kernel declines a prime where its hypotheses fail (most often
+branch points that collide mod p), and the scan of 60 primes could in principle run
+out on a curve whose branch points collide modulo every small prime. No input in
+the audit reaches them. Radicals with mixed multiplicities whose exponents are prime
+to m, such as `((x^2 + 1)^2 (x^13 + x + 1))^(1/3)` (genus 14), are decided (v0.7062).
+The site `TragerGeneral:constantFieldAnswer` is gone: `curveZeroQ` is complete for
+algebraic constants.
 
 *Resources.* A verdict can cost more than a session allows. These inputs are slow:
 - residue fields of high degree over a large constant field;

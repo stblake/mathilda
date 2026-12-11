@@ -462,6 +462,7 @@ set(COMMON_SRC
     ../src/alg_curves/ac_intbasis_modp.c
     ../src/alg_curves/ac_zeta.c
     ../src/alg_curves/ac_kedlaya.c
+    ../src/alg_curves/ac_tuitman.c
     ../src/alg_curves/ac_intbasis_nf.c
     ../src/alg_curves/ac_etale.c
     ../src/alg_curves/ac_intersect.c
@@ -1558,6 +1559,10 @@ add_executable(alg_curves_modp_tests test_alg_curves_modp.c $<TARGET_OBJECTS:mat
 target_link_libraries(alg_curves_modp_tests m)
 target_include_directories(alg_curves_modp_tests PRIVATE ../src ../src/alg_curves)
 add_test(NAME alg_curves_modp_tests COMMAND alg_curves_modp_tests)
+add_executable(alg_curves_tuitman_tests test_alg_curves_tuitman.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(alg_curves_tuitman_tests m)
+target_include_directories(alg_curves_tuitman_tests PRIVATE ../src ../src/alg_curves)
+add_test(NAME alg_curves_tuitman_tests COMMAND alg_curves_tuitman_tests)
 add_executable(alg_curves_nf_tests test_alg_curves_nf.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(alg_curves_nf_tests m)
 target_include_directories(alg_curves_nf_tests PRIVATE ../src ../src/alg_curves)

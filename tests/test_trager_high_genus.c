@@ -84,8 +84,11 @@ static void test_kedlaya(void) {
     TR_TRUE("Module[{a = AlgebraicCurve[2 y^3 - (x^7 + 3 x + 1), {x, y}][\"LPolynomial\", Modulus -> 7]},"
             " Length[a] === 13 && a === Block[{}, tragerOption[\"KedlayaLPolynomial\"] = False;"
             "   With[{b = generalLPolynomial[2 y^3 - (z^7 + 3 z + 1), y, z, 7, 6]}, tragerOption[\"KedlayaLPolynomial\"] = True; b]]]");
-    /* a curve of degree 3 in y that is no binomial keeps the place counts: LPolynomial declines */
-    TR_TRUE("!ListQ[Quiet[AlgebraicCurve[y^3 - y - x^4 - 1, {x, y}][\"LPolynomial\", Modulus -> 5]]]");
+    /* a curve of degree 3 in y that is no binomial: LPolynomial by Tuitman's
+     * algorithm (unreleased: Tuitman), equal to the place counts */
+    TR_TRUE("Module[{a = AlgebraicCurve[y^3 - y - x^4 - 1, {x, y}][\"LPolynomial\", Modulus -> 5]},"
+            " Length[a] === 7 && a === Block[{}, tragerOption[\"KedlayaLPolynomial\"] = False;"
+            "   With[{b = generalLPolynomial[y^3 - y - z^4 - 1, y, z, 5, 3]}, tragerOption[\"KedlayaLPolynomial\"] = True; b]]]");
 }
 
 int main(void) {

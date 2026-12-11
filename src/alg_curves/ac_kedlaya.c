@@ -1311,6 +1311,24 @@ static int kd_model(nmod_poly_t Fp, slong* m_out, const ac_bpoly_t f, ulong p, i
     return ok;
 }
 
+/* the List of the integers L[0..len-1] */
+static Expr* kd_list(const fmpz* L, slong len) {
+    Expr** items = malloc((size_t)len * sizeof(Expr*));
+    for (slong i = 0; i < len; i++) {
+        if (fmpz_fits_si(L + i)) items[i] = expr_new_integer((int64_t)fmpz_get_si(L + i));
+        else {
+            mpz_t z;
+            mpz_init(z);
+            fmpz_get_mpz(z, L + i);
+            items[i] = expr_new_bigint_from_mpz(z);
+            mpz_clear(z);
+        }
+    }
+    Expr* out = ac_list(items, (size_t)len);
+    free(items);
+    return out;
+}
+
 /* rest[k] is Rule[sym, ...] */
 static int kd_is_rule(Expr* e, const char* sym) {
     return ac_is_head(e, SYM_Rule) && e->data.function.arg_count == 2 &&
@@ -1320,9 +1338,12 @@ static int kd_is_rule(Expr* e, const char* sym) {
 
 /* c["LPolynomial", Modulus -> p] and c["LPolynomial", Modulus -> p, kernel]:
  * kernel = "Automatic" (default: squarefree models by kd_lpoly, mixed multiplicities
- * by kd_lpoly_mixed), "Squarefree" (the former scope: a model of mixed
- * multiplicities is declined) or "RPole" (kd_lpoly_mixed for every model with
- * m >= 3, the cross-check of the two kernels). */
+ * by kd_lpoly_mixed, every other curve -- a general plane curve, or a binomial
+ * with an exponent not prime to m -- by Tuitman's algorithm, ac_tuitman.c),
+ * "Squarefree" (the former scope: a model of mixed multiplicities is declined),
+ * "RPole" (kd_lpoly_mixed for every model with m >= 3, the cross-check of the
+ * two kernels) or "Tuitman" (Tuitman's algorithm for any curve, the cross-check
+ * against Kedlaya's). */
 static Expr* prop_lpolynomial(AcCurve* c, Expr* const* r, size_t n) {
     const char* H = ac_call_head(SYM_AlgebraicCurve);
     Expr* modr = NULL;
@@ -1333,8 +1354,9 @@ static Expr* prop_lpolynomial(AcCurve* c, Expr* const* r, size_t n) {
         else { modr = NULL; break; }
     }
     int allow_mixed = strcmp(method, "Squarefree") != 0, force_rpole = strcmp(method, "RPole") == 0;
-    if (!modr || (strcmp(method, "Automatic") != 0 && allow_mixed && !force_rpole)) {
-        ac_msg(H, "lpoly", "%s", "LPolynomial takes Modulus -> p, and optionally a kernel \"Automatic\", \"Squarefree\" or \"RPole\".");
+    int force_tm = strcmp(method, "Tuitman") == 0;
+    if (!modr || (strcmp(method, "Automatic") != 0 && allow_mixed && !force_rpole && !force_tm)) {
+        ac_msg(H, "lpoly", "%s", "LPolynomial takes Modulus -> p, and optionally a kernel \"Automatic\", \"Squarefree\", \"RPole\" or \"Tuitman\".");
         return NULL;
     }
     int64_t pp = modr->data.function.args[1]->data.integer;
@@ -1348,7 +1370,19 @@ static Expr* prop_lpolynomial(AcCurve* c, Expr* const* r, size_t n) {
     Expr* out = NULL;
     slong m = 0;
     int mixed = 0;
-    if (!kd_model(Fp, &m, c->f, p, allow_mixed, &mixed)) {
+    int superell = !force_tm && kd_model(Fp, &m, c->f, p, allow_mixed, &mixed);
+    if (!superell && (force_tm || strcmp(method, "Automatic") == 0)) {
+        /* a general plane curve (or any curve, forced): Tuitman's algorithm */
+        slong g = 0;
+        fmpz* L = ac_tuitman_lpoly(c, p, &g);
+        if (L) {
+            out = kd_list(L, 2 * g + 1);
+            _fmpz_vec_clear(L, 2 * g + 1);
+        } else if (!tc_deadline_passed()) {
+            ac_msg(H, "lpoly", "LPolynomial: Tuitman's algorithm does not apply modulo %lld, or failed its checks there (p must exceed the degree in %s, the curve must have good reduction with an unramified fibre over a point of GF(p), and the removed points must stay distinct).",
+                   (long long)pp, c->y->data.symbol.name);
+        }
+    } else if (!superell) {
         ac_msg(H, "lpoly", "LPolynomial: the curve is not of the form y^m = F(%s) modulo %lld (a binomial in %s, or degree 2, with F of exponents prime to m).",
                c->x->data.symbol.name, (long long)pp, c->y->data.symbol.name);
     } else {
@@ -1378,19 +1412,19 @@ static Expr* prop_lpolynomial(AcCurve* c, Expr* const* r, size_t n) {
             }
             if (done && gg != g) done = 0;
             if (done) {
-                Expr** items = malloc((size_t)(2 * g + 1) * sizeof(Expr*));
-                for (slong i = 0; i <= 2 * g; i++) {
-                    if (fmpz_fits_si(L + i)) items[i] = expr_new_integer((int64_t)fmpz_get_si(L + i));
-                    else {
-                        mpz_t z;
-                        mpz_init(z);
-                        fmpz_get_mpz(z, L + i);
-                        items[i] = expr_new_bigint_from_mpz(z);
-                        mpz_clear(z);
-                    }
+                out = kd_list(L, 2 * g + 1);
+            } else if (!tc_deadline_passed() && strcmp(method, "Automatic") == 0) {
+                /* a model the superelliptic kernels decline (an exponent not
+                 * prime to m: w^4 = f^2 g) or a failed check: Tuitman's
+                 * algorithm on the curve itself */
+                slong gt = 0;
+                fmpz* Lt = ac_tuitman_lpoly(c, p, &gt);
+                if (Lt) {
+                    out = kd_list(Lt, 2 * gt + 1);
+                    _fmpz_vec_clear(Lt, 2 * gt + 1);
+                } else if (!tc_deadline_passed()) {
+                    ac_msg(H, "lpoly", "LPolynomial: the p-adic algorithms failed their checks modulo %lld.", (long long)pp);
                 }
-                out = ac_list(items, (size_t)(2 * g + 1));
-                free(items);
             } else if (!tc_deadline_passed()) {
                 ac_msg(H, "lpoly", "LPolynomial: the p-adic algorithm failed its checks modulo %lld.", (long long)pp);
             }
