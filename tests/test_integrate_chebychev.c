@@ -102,6 +102,35 @@ static void test_worked_example(void) {
 }
 
 /* ------------------------------------------------------------------ */
+/* B05 (adversarial fixes B, v0.7079): Type III with r > 0 integrates  */
+/* in w = 1/t = x^(r/s) (a x^r + b)^(-1/s), finite at x = 0, instead   */
+/* of t, which has a pole there: -ArcTan[(1 + x^4)^(1/4)/x]/2 + ...    */
+/* was undefined at x = 0 and jumped by Pi/2 across it, and the        */
+/* (x^6 + 1)^(-1/6) answer gained an imaginary part on x < 0.  Both     */
+/* are now continuous: F(1) - F(-1) is the integral (20 digits).       */
+/* ------------------------------------------------------------------ */
+static void continuous(const char* f, const char* a, const char* b) {
+    char buf[1024];
+    snprintf(buf, sizeof(buf),
+             "With[{F = Integrate[%s, x]}, FreeQ[F, Integrate] && PossibleZeroQ[D[F, x] - (%s)] &&"
+             " Abs[N[(F /. x -> %s) - (F /. x -> %s), 20] - NIntegrate[%s, {x, %s, %s},"
+             " WorkingPrecision -> 30]] < 10^-15]", f, f, b, a, f, a, b);
+    check_eq(buf, "True");
+}
+
+static void test_type3_reciprocal(void) {
+    check_eq("Integrate[(x^4 + 1)^(-1/4), x]",
+             "1/2 ArcTan[x/(1 + x^4)^(1/4)] + 1/2 ArcTanh[x/(1 + x^4)^(1/4)]");
+    continuous("(x^4 + 1)^(-1/4)", "-1", "1");
+    continuous("(x^6 + 1)^(-1/6)", "-1", "1");
+    continuous("(x^4 + 1)^(-1/4)", "-3", "2");
+    continuous("x^2 (x^4 + 3)^(-3/4)", "-2", "1");     /* m = -1 + ... still Type III */
+    /* the forced method gives the same continuous form */
+    check_eq("Integrate[(x^4 + 1)^(-1/4), x, Method -> \"ChebychevAlgebraic\"]",
+             "1/2 ArcTan[x/(1 + x^4)^(1/4)] + 1/2 ArcTanh[x/(1 + x^4)^(1/4)]");
+}
+
+/* ------------------------------------------------------------------ */
 /* Problem 4(i): 1/Sqrt[x^(2n) +/- 1] is non-elementary for n > 1.    */
 /* ------------------------------------------------------------------ */
 static void test_problem4_nonelementary(void) {
@@ -210,6 +239,7 @@ int main(void) {
     TEST(test_problem3_elementary);
     TEST(test_problem3_nonelementary);
     TEST(test_worked_example);
+    TEST(test_type3_reciprocal);
     TEST(test_problem4_nonelementary);
     TEST(test_common_monomial_base);
     TEST(test_nonelementary_hypergeometric);

@@ -72,8 +72,10 @@
 (*   5. Continuity (ContinuityRepair, RealJumps): ArcTan[P/Q] jumps by Pi where *)
 (*      Q changes sign and P does not, which a smooth integrand never does.    *)
 (*      The jumps on the real domain of f (where f is real and finite) are     *)
-(*      located on a sample of the real line (a numeric diagnostic that never  *)
-(*      accepts anything), and each ArcTan summand that jumps is replaced by   *)
+(*      located on a sample of the real line refined at the exact critical    *)
+(*      points of each argument, where Re of the argument changes sign, and   *)
+(*      measured (a numeric diagnostic that never accepts anything; see       *)
+(*      termJumps), and each ArcTan summand that jumps is replaced by         *)
 (*      the form of the same derivative with the fewest jumps of the sum:      *)
 (*      rotations ArcTan[(P - k Q)/(Q + k P)] (k = Infinity the reciprocal),   *)
 (*      Rioboo's sum of ArcTans of polynomials (in x, or in a radical, the     *)
@@ -100,7 +102,7 @@ CollectCoefficients::usage = "CollectCoefficients[e, x] writes the transcendenta
 TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpression written as the smallest of itself, its Simplify, its RootReduce and (positive bases) its PowerExpand.";
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
-RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite) found on a sample of the real line: the ArcTan summands whose argument passes through infinity there, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
+RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
 PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
 
@@ -680,8 +682,18 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
 jumpGrid[] := 241;          (* sample points of the real line, x = tan(theta) *)
 repairTime[] := 3;          (* CPU seconds for the continuity repair of one answer (anytime: the progress is kept) *)
 
-(* the summands c ArcTan[a] of e (c free of x): {{c, a}, ...} *)
-arcTanTerms[e_, x_Symbol] := Module[{ts = Trager`Private`presentTerms[e, x]},
+(* the summands c ArcTan[a] of e (c free of x): {{c, a}, ...}.  A constant   *)
+(* times a sum is distributed whatever the constant's own shape: presentTerms *)
+(* distributes only over a product with one sum, so c (ArcTan[u] - ArcTan[v]) *)
+(* with c = (2^(1/6) + 2^(2/3))/(2 2^(5/6) Sqrt[3]) was skipped and its jump  *)
+(* never measured (GeneralisedGunther on corpus id 127, x = 3.31).            *)
+summandsX[t_, x_Symbol] := If[Head[t] === Times,
+  With[{dep = Select[List @@ t, !FreeQ[#, x] &]},
+    If[Length[dep] === 1 && Head[dep[[1]]] === Plus,
+      With[{c = Times @@ Select[List @@ t, FreeQ[#, x] &]}, (c #) & /@ Join @@ (summandsX[#, x] & /@ List @@ dep[[1]])],
+      {t}]],
+  If[Head[t] === Plus, Join @@ (summandsX[#, x] & /@ List @@ t), {t}]];
+arcTanTerms[e_, x_Symbol] := Module[{ts = Join @@ (summandsX[#, x] & /@ Trager`Private`presentTerms[e, x])},
   Join @@ (Function[t, With[{as = Cases[{t}, ArcTan[a_] /; !FreeQ[a, x], {0, Infinity}]},
      If[Length[as] === 1 && FreeQ[Together[t/as[[1]]], x], {{Together[t/as[[1]]], as[[1, 1]]}}, {}]]] /@ ts)];
 
@@ -690,31 +702,144 @@ numAt[e_, x_Symbol, x0_] := realNum[Quiet[N[e /. x -> x0]]];
 
 jumpPoints[] := jumpPoints[] = Table[N[Tan[Pi (i/(jumpGrid[] + 1) - 1/2)] + 1/1009], {i, jumpGrid[]}];
 
+(* The points where an ArcTan argument a can jump, located exactly (v0.7079,  *)
+(* adversarial fix B02): a fixed sample misses a pole and a zero of a that   *)
+(* fall between two neighbouring sample points (ArcTan[(1 - 10^4 x^2)/(x      *)
+(* Sqrt[1 + x^4])]: the pole 0 and the zeros +-1/100 between -0.012 and       *)
+(* 0.001), because their sign changes cancel.  a = N/D with N, D polynomials  *)
+(* in x and the radicals y^n = b of a (presentAtoms: the radicals of x and of *)
+(* rational constants as symbols); the norms of N and D (resultants with      *)
+(* y^n - b, one radical at a time) vanish at every zero and pole of a on any   *)
+(* branch, and the radicands' numerators and denominators at its branch       *)
+(* points.  Their real roots (NRoots of the squarefree part, each root       *)
+(* certified to machine precision) are the critical points; each is bracketed by sample      *)
+(* points a quarter of its distance to the nearest other one away, so every   *)
+(* pole of a sits alone between two samples and its sign change is seen.  The *)
+(* grid stays as the fallback (a norm over critTime[] CPU seconds or of       *)
+(* degree over critMaxDegree[]).                                              *)
+critTime[] := 1;            (* CPU seconds for the critical points of one argument *)
+critMaxDegree[] := 400;     (* the largest norm whose real roots are computed *)
+critMemoSize[] := 4000;     (* arguments remembered (the memo is emptied beyond) *)
+(* The critical points of an argument depend on it alone, and the same        *)
+(* arguments come back across the passes of one presentation (the candidates' *)
+(* RealJumps, the repair, its forms and their pieces), so they are kept for   *)
+(* the session; a computation cut off by critTime[] is not kept.              *)
+$critMemo = <||>;
+
+realRootsOf[p_, x_Symbol] := Module[{sq, rs},
+  (* the squarefree part when the coefficients are rational (exact); with   *)
+  (* algebraic constants the polynomial itself, whose double roots come    *)
+  (* back with imaginary parts ~ Sqrt[eps]: kept by the tolerance (an extra *)
+  (* sample point is harmless, a missing one is not)                       *)
+  sq = If[AllTrue[CoefficientList[p, x], rationalQ],
+    Times @@ (First /@ Select[FactorSquareFreeList[p], !FreeQ[#[[1]], x] &]), Expand[p]];
+  If[!PolynomialQ[sq, x] || Exponent[sq, x] < 1 || Exponent[sq, x] > critMaxDegree[] ||
+     !AllTrue[CoefficientList[sq, x], NumericQ], Return[{}]];
+  (* NRoots certifies each root to machine precision; noise components are *)
+  (* chopped relative to the root scale *)
+  rs = Quiet[NRoots[sq == 0, x]];
+  rs = Cases[{rs}, Equal[x, v_] :> v, {0, Infinity}];
+  Re /@ Select[rs, NumberQ[#] && Abs[Im[#]] <= 10^-6 (1 + Abs[#]) &]];
+
+(* The norms are taken over the radicals of x only: a radical of a constant *)
+(* (Sqrt[3]) has its one real value, so its conjugates would only add       *)
+(* degree (and resultant time) for points the argument never reaches.       *)
+criticalPoints[a_, x_Symbol] := Module[{gens, at, rel, back, t, ys, xrel, norms, rads, polys, pts},
+  gens = Trager`Private`radicalGenerators[a, x];
+  {at, rel, back} = Trager`Private`presentAtoms[a, gens, x];
+  xrel = Select[rel, !FreeQ[#[[3]], x] &];
+  back = Select[back, FreeQ[#[[2]], x] &];
+  t = Together[at];
+  ys = First /@ xrel;
+  norms = Function[p, Fold[Function[{q, r},
+      If[FreeQ[q, r[[1]]], q, Resultant[q, Numerator[Together[r[[1]]^r[[2]] - r[[3]]]], r[[1]]]]],
+      p, Reverse[xrel]] /. back] /@ {Numerator[t], Denominator[t]};
+  rads = Join @@ ({Numerator[Together[#[[3]]]], Denominator[Together[#[[3]]]]} & /@ xrel);
+  polys = Select[Join[norms, rads], !FreeQ[#, x] && FreeQ[#, Alternatives @@ ys] && PolynomialQ[#, x] &];
+  pts = Sort[N[Join @@ (realRootsOf[#, x] & /@ polys)]];
+  (* equal up to rounding: one point *)
+  Fold[If[#1 =!= {} && Abs[#2 - Last[#1]] <= 10^-12 (1 + Abs[#2]), #1, Append[#1, #2]] &, {}, pts]];
+
+(* the sample points bracketing the critical points of a (see above) *)
+criticalSample[a_, x_Symbol] := Module[{cp, n, d, key = {a, x}},
+  If[KeyExistsQ[$critMemo, key], Return[$critMemo[key]]];
+  cp = Quiet[Internal`CPUTimeConstrained[criticalPoints[a, x], critTime[], $Failed]];
+  If[!ListQ[cp] || !VectorQ[cp, NumberQ], Return[{}]];
+  n = Length[cp];
+  If[Length[$critMemo] >= critMemoSize[], $critMemo = <||>];
+  $critMemo[key] = Join @@ Table[
+    d = Min[10^-3 (1 + Abs[cp[[i]]]),
+            If[i > 1, (cp[[i]] - cp[[i - 1]])/4, Infinity], If[i < n, (cp[[i + 1]] - cp[[i]])/4, Infinity]];
+    {cp[[i]] - d, cp[[i]] + d}, {i, n}]];
+
+(* dom with the sample points bracketing the critical points of a added *)
+withCritical[dom_List, a_, f_, x_Symbol] := With[{ex = criticalSample[a, x]},
+  If[ex === {}, dom,
+    Transpose[SortBy[Join[Transpose[dom], {#, fAt[f, x, #]} & /@ ex], First]]]];
+
+(* f at a sample point, remembered within one RealJumps or ContinuityRepair   *)
+(* call (one f; the arguments of one answer share most critical points)      *)
+$fAt = None;
+fAt[f_, x_Symbol, p_] := If[AssociationQ[$fAt],
+  If[KeyExistsQ[$fAt, p], $fAt[p], $fAt[p] = numAt[f, x, p]], numAt[f, x, p]];
+
+(* the value of an argument at x0: a finite (possibly complex) number, or None *)
+cnumAt[e_, x_Symbol, x0_] := With[{v = Quiet[N[e /. x -> x0]]}, If[NumberQ[v], v, None]];
+
+(* f is finite across the bracket [lo, hi] of a jump (hi - lo <= 10^-11      *)
+(* (1 + |lo|), from the bisection): real there, and no larger than 100        *)
+(* bracket widths away (a pole or an integrable singularity |x - x0|^-p of f  *)
+(* grows by 100^p between the two distances, a smooth f does not change).  A  *)
+(* fixed bound on |f| was used before, and dropped the real jump of           *)
+(* ArcTan[x Sqrt[1 + x^4]/(10^6 x^2 - 1)] at x = 10^-3, where f = -2 10^6 on  *)
+(* a peak of width ~10^-6.                                                    *)
+smoothAtQ[f_, x_Symbol, lo_, hi_] := With[{h = 100 (hi - lo)},
+  With[{fl = numAt[f, x, lo], fh = numAt[f, x, hi], gl = numAt[f, x, lo - h], gh = numAt[f, x, hi + h]},
+    !MemberQ[{fl, fh, gl, gh}, None] && Max[Abs[fl], Abs[fh]] <= 1.25 Max[Abs[gl], Abs[gh]] + 1]];
+
 (* The jumps of c ArcTan[a] on the real domain of f: {{x0, J}, ...}, J the     *)
-(* jump at x0 from left to right.  a passes through infinity between two      *)
-(* sample points where f and a are real and a changes sign; bisection tells a *)
-(* pole (|a| large at both ends, J = -c Sign[a(x0-)] Pi) from a zero, and     *)
-(* drops an interval that leaves the domain or where f is singular.  A        *)
-(* diagnostic, never a certificate: the answer is verified symbolically.       *)
+(* jump at x0 from left to right.  Principal ArcTan is discontinuous only     *)
+(* where a crosses its branch cut, the imaginary axis outside (-I, I) (a real *)
+(* a crossing it through infinity), so only where Re[a] changes sign: the      *)
+(* sign changes of Re[a] between neighbouring sample points where f is real    *)
+(* are bisected to the crossing, and the jump measured there,                 *)
+(* J = Re[c (ArcTan[a(x0+)] - ArcTan[a(x0-)])], a multiple of c Pi (0 for a   *)
+(* zero of a, or a crossing inside (-I, I)).  The complex case is that of an   *)
+(* answer real where f is while its ArcTan argument is not (B11: principal    *)
+(* cube roots of negatives, 1/(x^(1/3) (1 + x)^(2/3)) on x < -1).  An interval *)
+(* that leaves the domain or where f is singular is dropped.  A diagnostic,   *)
+(* never a certificate: the answer is verified symbolically.                  *)
 (* dom = {pts, fv}: the sample points and f's real values there (None off    *)
-(* the domain).                                                              *)
-termJumps[{c_, a_}, f_, x_Symbol, dom_List] := Module[{cv = realNum[N[c]], pts = dom[[1]], av, an, out = {}, lo, hi, alo, ahi, am, ok},
+(* the domain); the critical points of a are added (criticalSample).          *)
+termJumps[{c_, a_}, f_, x_Symbol, dom0_List] := Module[{cv = realNum[N[c]], dom, pts, av, an, out = {}, lo, hi, alo, ahi, am, ok, J},
   If[cv === None, Return[$Failed]];
-  (* the constants as machine numbers once: the argument at 241 points *)
+  dom = withCritical[dom0, a, f, x];
+  pts = dom[[1]];
+  (* the constants as machine numbers once: the argument at ~241 points *)
   an = Quiet[N[a]];
-  av = MapThread[If[#2 === None, None, numAt[an, x, #1]] &, dom];
-  Do[If[av[[i]] =!= None && av[[i + 1]] =!= None && av[[i]] != 0 && av[[i + 1]] != 0 && Sign[av[[i]]] =!= Sign[av[[i + 1]]],
+  av = MapThread[If[#2 === None, None, cnumAt[an, x, #1]] &, dom];
+  Do[If[av[[i]] =!= None && av[[i + 1]] =!= None && Re[av[[i]]] != 0 && Re[av[[i + 1]]] != 0 &&
+        Sign[Re[av[[i]]]] =!= Sign[Re[av[[i + 1]]]],
        lo = pts[[i]]; hi = pts[[i + 1]]; alo = av[[i]]; ahi = av[[i + 1]]; ok = True;
-       Do[With[{m = (lo + hi)/2},
-            If[numAt[f, x, m] === None, ok = False; Break[]];
-            am = numAt[an, x, m];
-            If[am === None || am == 0, ok = False; Break[]];
-            If[Sign[am] === Sign[alo], lo = m; alo = am, hi = m; ahi = am];
-            If[hi - lo < 10^-11 (1 + Abs[lo]), Break[]]], {60}];
-       If[ok && Min[Abs[alo], Abs[ahi]] > 10^3,
-         With[{fl = numAt[f, x, lo], fh = numAt[f, x, hi]},
-           If[fl =!= None && fh =!= None && Max[Abs[fl], Abs[fh]] < 10^6,
-             AppendTo[out, {(lo + hi)/2, -cv Sign[alo] N[Pi]}]]]]],
+       Do[Module[{m = None, v},
+            (* the midpoint, or beside it when it hits the pole itself (the *)
+            (* critical points are bracketed symmetrically)                 *)
+            Do[If[numAt[f, x, p] =!= None && (v = cnumAt[an, x, p]) =!= None && Re[v] != 0, m = p; Break[]],
+               {p, {(lo + hi)/2, lo + 0.499 (hi - lo)}}];
+            If[m === None, ok = False; Break[]];
+            If[Sign[Re[v]] === Sign[Re[alo]], lo = m; alo = v, hi = m; ahi = v];
+            (* no jump: once the bracket is small, a zero of a (or a crossing *)
+            (* inside (-I, I)) leaves c ArcTan[a] varying by almost nothing  *)
+            (* across it, while a jump keeps |c| Pi (a pole is alone in its  *)
+            (* bracket once the critical points are bracketed).  A jump is   *)
+            (* bisected on, for smoothAtQ.                                   *)
+            If[k >= 12 && Abs[Re[cv (ArcTan[ahi] - ArcTan[alo])]] < 10^-3 Abs[cv], Break[]];
+            If[hi - lo < 10^-11 (1 + Abs[lo]), Break[]]], {k, 60}];
+       If[ok,
+         J = Re[cv (ArcTan[ahi] - ArcTan[alo])];
+         If[Abs[J] > Abs[cv] N[Pi]/2,
+           If[smoothAtQ[f, x, lo, hi],
+             AppendTo[out, {(lo + hi)/2, Round[J/(cv N[Pi])] cv N[Pi]}]]]]],
      {i, Length[pts] - 1}];
   out];
 
@@ -726,7 +851,8 @@ sumJumps[js_List] := Module[{s = SortBy[js, First], cl = {}},
 
 domainSample[f_, x_Symbol] := With[{pts = jumpPoints[]}, {pts, numAt[f, x, #] & /@ pts}];
 
-RealJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], js, dom},
+RealJumps[f_, F_, x_Symbol] := Block[{$fAt = <||>}, realJumps[f, F, x]];
+realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], js, dom},
   If[ts === {}, Return[{}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
   dom = domainSample[f, x];
@@ -843,7 +969,8 @@ bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := M
 (* its ArcTan summands that jumps on the real domain of f replaced, one at a   *)
 (* time, by the form with the fewest jumps of the sum; jumps those of G       *)
 (* ($Failed when they cannot be measured: symbolic parameters).  Unverified.   *)
-ContinuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
+ContinuityRepair[f_, F_, x_Symbol] := Block[{$fAt = <||>}, continuityRepair[f, F, x]];
+continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
   ts = arcTanTerms[F, x];
   If[ts === {}, Return[{F, {}}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[{F, $Failed}]];

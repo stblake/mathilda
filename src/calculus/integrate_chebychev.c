@@ -584,18 +584,43 @@ static Expr* ch_core(Expr* f, Expr* x, bool general) {
         if (md != 1) goto done;        /* non-elementary */
         int64_t m = mn;
 
-        /* g (in t) = -(s/r) b^m t^(s q + s - 1) (t^s - a)^(-(m+1)).
-         *   -(s/r) = -s * (rd/rn) = Times[-1, s, rd/rn]. */
-        Expr* tsa = mk_fn2("Plus", mk_pow_int(expr_copy(u), s),
-                                   mk_fn2("Times", mk_int(-1), expr_copy(a)));
-        g = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
-            mk_int(-1),
-            mk_int(s),
-            make_rational(rd, rn),                 /* 1/r */
-            mk_pow_int(expr_copy(b), m),           /* b^m */
-            mk_pow_int(expr_copy(u), qn + s - 1),  /* t^(s q + s - 1) */
-            mk_pow_int(tsa, -(m + 1))              /* (t^s - a)^-(m+1) */
-        }, 6);
+        /* r > 0: t = (a x^r + b)^(1/s) x^(-r/s) has a pole at x = 0, where
+         * the integrand is finite when it is defined on both sides
+         * ((x^4 + 1)^(-1/4)).  An ArcTan[t] of the t-antiderivative then jumps
+         * by Pi there and a Log[t - c] changes its imaginary part, although f
+         * is smooth: -ArcTan[t]/2 + ArcTanh[1/t]/2 for (x^4 + 1)^(-1/4).  The
+         * reciprocal w = 1/t = x^(r/s) (a x^r + b)^(-1/s) is finite at x = 0
+         * and has its poles only at the branch points a x^r + b = 0, so the
+         * rational antiderivative in w (continuous in w: Rioboo) is continuous
+         * on every interval where f is real and finite.  g dt = g_w dw,
+         *   g_w = (s/r) b^m w^(s m - s q - 1) (1 - a w^s)^(-(m+1)),
+         * and w is the principal 1/t (z^(-1/s) = 1/z^(1/s) for z != 0), so
+         * the branch argument below carries over unchanged. */
+        bool recip = rn > 0;
+        if (recip) {
+            Expr* oaw = mk_fn2("Plus", mk_int(1),
+                mk_fn3("Times", mk_int(-1), expr_copy(a), mk_pow_int(expr_copy(u), s)));
+            g = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                mk_int(s),
+                make_rational(rd, rn),                 /* 1/r */
+                mk_pow_int(expr_copy(b), m),           /* b^m */
+                mk_pow_int(expr_copy(u), s * m - qn - 1),
+                mk_pow_int(oaw, -(m + 1))              /* (1 - a w^s)^-(m+1) */
+            }, 5);
+        } else {
+            /* g (in t) = -(s/r) b^m t^(s q + s - 1) (t^s - a)^(-(m+1)).
+             *   -(s/r) = -s * (rd/rn) = Times[-1, s, rd/rn]. */
+            Expr* tsa = mk_fn2("Plus", mk_pow_int(expr_copy(u), s),
+                                       mk_fn2("Times", mk_int(-1), expr_copy(a)));
+            g = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                mk_int(-1),
+                mk_int(s),
+                make_rational(rd, rn),                 /* 1/r */
+                mk_pow_int(expr_copy(b), m),           /* b^m */
+                mk_pow_int(expr_copy(u), qn + s - 1),  /* t^(s q + s - 1) */
+                mk_pow_int(tsa, -(m + 1))              /* (t^s - a)^-(m+1) */
+            }, 6);
+        }
         g = cancel_together(g);
         if (!g || !is_rational_in(g, u)) goto done;
 
@@ -605,13 +630,13 @@ static Expr* ch_core(Expr* f, Expr* x, bool general) {
         if (!G) goto done;
 
         /* Branch-correct split back-substitution:
-         *   t -> (a x^r + b)^(1/s) * x^(-r/s). */
+         *   t -> (a x^r + b)^(1/s) * x^(-r/s)   (w -> its reciprocal). */
         back = mk_fn2("Times",
             mk_pow_rat(
                 mk_fn2("Plus", mk_fn2("Times", expr_copy(a),
                                       mk_pow_rat(expr_copy(x), rn, rd)),
-                               expr_copy(b)), 1, s),
-            mk_pow_rat(expr_copy(x), -rn, rd * s));
+                               expr_copy(b)), recip ? -1 : 1, s),
+            mk_pow_rat(expr_copy(x), recip ? rn : -rn, rd * s));
         result = replace_one(G, u, back);           /* consumes G */
         G = NULL;
     }

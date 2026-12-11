@@ -93,14 +93,17 @@ static void test_tower_normal_fixtures(void) {
  * 2 Sqrt[1 - x^2 - Sqrt[1 + x^2]] (t + 1/t = 2 Sqrt[1 + x^2]): written so by
  * towerRadicands, the answer goes from leaf 1419 to 760 and is checked once
  * (presented) instead of twice.  Euler's integral is the non-regression
- * contrast (ArcTan + Log, leaf 137; 164 since the continuity repair: the former ArcTan jumped by Pi/2 at x = 0). */
+ * contrast (ArcTan + Log, leaf 137; 164 since the continuity repair: the former ArcTan jumped by Pi/2 at x = 0;
+ * 217, two ArcTans, since the exact jump detector (adversarial fixes B): the 164-leaf form still jumped
+ * by Pi at x = -0.8645, between two grid samples). */
 static void test_euler_fixtures(void) {
     TR_TRUE("With[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])},"
             " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 90 && LeafCount[t[[2]]] <= 800 &&"
             " FreeQ[t[[2]], Power[b_, 1/2] /; !FreeQ[b, Power[x + Sqrt[1 + x^2], _]]] && antiderivativeQ[f, t[[2]], x]]]");
     TR_TRUE("With[{f = (-1 + x^2)^2/((1 + x^2) (1 + 6 x^2 + x^4)^(3/4))},"
-            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 30 && LeafCount[t[[2]]] <= 170 &&"
-            " Count[t[[2]], _ArcTan, {0, Infinity}] === 1 && Count[t[[2]], _Log, {0, Infinity}] === 1 && antiderivativeQ[f, t[[2]], x]]]");
+            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 30 && LeafCount[t[[2]]] <= 240 &&"
+            " Count[t[[2]], _ArcTan, {0, Infinity}] <= 2 && Count[t[[2]], _Log, {0, Infinity}] === 1 && antiderivativeQ[f, t[[2]], x] &&"
+            " Abs[N[(t[[2]] /. x -> 0) - (t[[2]] /. x -> -2), 20] - NIntegrate[f, {x, -2, 0}, WorkingPrecision -> 30]] < 10^-12]]");
 }
 
 int main(void) {

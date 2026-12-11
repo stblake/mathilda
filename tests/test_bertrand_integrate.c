@@ -158,6 +158,42 @@ int main(void) {
     TR_TRUE("!ListQ[Integrate`BertrandCascade[1/(x Sqrt[x^3 + 1]), x]]");          /* odd degree: kept */
     TR_EQ("Integrate[(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1]), x]", "-ArcTan[(Sqrt[2] x)/Sqrt[1 + x^4]]/Sqrt[2]");
 
+    /* B01 (adversarial fixes B, v0.7079): Bertrand's answers go through the
+     * shared continuity repair (RootSumPresent`PresentContinuous).  The
+     * realForm of a conjugate log pair, ArcTan[x Sqrt[1 + x^3]/(x - 1)],
+     * jumped by Pi at x = 1 where f is smooth; Gunther corpus id 14,
+     * -ArcTan[(3 + 2 x)/(2 (1 + x) Sqrt[...])]/2, by Pi/2 at x = -1.  Each
+     * repaired answer verifies, and F(b) - F(a) is the integral across the
+     * former jump (20 digits). */
+    {
+        char* r = tr_eval("btJumpOK[f_, F_, a_, b_] := PossibleZeroQ[D[F, x] - f] &&"
+                          " Abs[N[(F /. x -> b) - (F /. x -> a), 20] -"
+                          " NIntegrate[f, {x, a, b}, WorkingPrecision -> 30]] < 10^-15; True");
+        free(r);
+    }
+    TR_TRUE("With[{f = (-2 - 5 x^3 + 3 x^4)/(Sqrt[1 + x^3] (2 - 4 x + 4 x^2 + 2 x^5))},"
+            " btJumpOK[f, Integrate[f, x, Method -> \"Bertrand\"], 0, 3] && btJumpOK[f, Integrate[f, x], 0, 3]]");
+    TR_TRUE("With[{f = ((10 x^6 + 27 x^5 + 3 x^4 - 22 x^3 + 14 x^2 + 4 x - 8)/(8 x^7 + 16 x^6 - 8 x^5 - 8 x^4 + 16 x^3"
+            " - 8 x^2 - 8 x + 10)) (x^5 - 2 x^3 + 3 x^2 - 2 x - 1)^(-1/2)},"
+            " btJumpOK[f, Integrate[f, x, Method -> \"Bertrand\"], -1925/1000, -368/1000]]");
+    /* btContinuous directly: the jumping form is repaired, verified; an answer
+     * with neither ArcTan nor RootSum is returned as it is */
+    TR_TRUE("With[{f = (-2 - 5 x^3 + 3 x^4)/(Sqrt[1 + x^3] (2 - 4 x + 4 x^2 + 2 x^5))},"
+            " With[{G = btContinuous[f, ArcTan[x Sqrt[1 + x^3]/(x - 1)], x]},"
+            " G =!= ArcTan[x Sqrt[1 + x^3]/(x - 1)] && btJumpOK[f, G, 0, 3]]]");
+    TR_TRUE("btContinuous[1/Sqrt[x^3 + 1], Log[x + Sqrt[x^3 + 1]], x] === Log[x + Sqrt[x^3 + 1]]");
+    /* an orbit term over a complex residue field, RootSum[#^4 + 1/256, ...],
+     * jumped where its logand has a pole (Gunther corpus id 319, x = 1.958):
+     * now written in real form and repaired (PresentRootSums) */
+    TR_TRUE("With[{f = ((-3 x^12 - 43 x^11 - 168 x^10 - 192 x^9 + 142 x^8 + 298 x^7 - 196 x^6 - 404 x^5 + 33 x^4"
+            " + 177 x^3 - 4 x^2 - 28 x + 4)/(162 x^14 - 1188 x^13 + 4322 x^12 - 9728 x^11 + 14880 x^10 - 15512 x^9"
+            " + 11188 x^8 - 5200 x^7 + 1692 x^6 - 40 x^5 + 58 x^4 - 64 x^3 - 34 x^2 + 4 x + 4))"
+            " ((x^3 + 3 x^2 + x - 1)/(x^2 - 2 x + 2))^(-1/2)},"
+            " With[{F = Integrate[f, x, Method -> \"Bertrand\"]}, FreeQ[F, RootSum | Complex] && btJumpOK[f, F, 3/2, 5/2]]]");
+    /* a continuous answer is left as it was */
+    TR_EQ("Integrate[(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1]), x, Method -> \"Bertrand\"]",
+          "-ArcTan[(Sqrt[2] x)/Sqrt[1 + x^4]]/Sqrt[2]");
+
     printf("bertrand_integrate_tests: %d assertions passed\n", tr_assertions);
     return 0;
 }

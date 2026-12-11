@@ -222,6 +222,55 @@ static void test_real_continuous(void) {
     TR_TRUE("RootSumPresent`BetterQ[Sum[ArcTan[x^k], {k, 1, 200}], RootSum[#^3 - 2 &, Log[x - #] &]]");
 }
 
+/* The jump detector behind the repair (adversarial fixes B, v0.7079).  Each
+ * claim is checked against NIntegrate across the former jump at 20 digits,
+ * independently of RealJumps.  jumpOK[f, F, a, b]: F(b) - F(a) (real part:
+ * a principal Log of a negative real carries an imaginary constant) equals
+ * the integral of f over [a, b]. */
+static void test_jump_detector(void) {
+    char* r = tr_eval("jumpOK[f_, F_, a_, b_] := Abs[Re[N[(F /. x -> b) - (F /. x -> a), 20]] -"
+                      " NIntegrate[f, {x, a, b}, WorkingPrecision -> 30, MaxRecursion -> 40]] < 10^-12; True");
+    free(r);
+    /* B02: the pole x = 0 and the zeros +-1/100 (+-1/1000) of the argument
+     * fell between two of the 241 fixed sample points and cancelled in the
+     * sign test; the critical points (real roots of the norms of numerator
+     * and denominator) are now bracketed exactly.  The reciprocal has its
+     * poles at the zeros, where f = -2 10^6 on a peak of width ~10^-6 (a
+     * smooth f, no longer mistaken for a singular one by a bound on |f|). */
+    TR_TRUE("With[{f = Together[D[ArcTan[x Sqrt[x^4 + 1]/(10^6 x^2 - 1)], x]]},"
+            " Length[RootSumPresent`RealJumps[f, ArcTan[(1 - 10^6 x^2)/(x Sqrt[1 + x^4])], x]] === 1 &&"
+            " Length[RootSumPresent`RealJumps[f, ArcTan[x Sqrt[1 + x^4]/(10^6 x^2 - 1)], x]] === 2]");
+    TR_TRUE("AllTrue[{10^4, 10^6}, Function[k, With[{f = Together[D[ArcTan[x Sqrt[x^4 + 1]/(k x^2 - 1)], x]]},"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && RootSumPresent`RealJumps[f, r, x] === {} && jumpOK[f, r, -1, 1]]]]]");
+    /* B11: 1/(x^(1/3) (1 + x)^(2/3)) is real on x < -1 (principal cube
+     * roots).  Trager's ArcTan argument is real there too, but evaluated
+     * with an imaginary rounding error that grows near its pole, so the
+     * bisection lost the jump of Sqrt[3] Pi/2 between -1.06 and -1.05; the
+     * detector now follows Re[a] across the branch cut of ArcTan and
+     * measures the jump of the term itself. */
+    TR_TRUE("With[{f = 1/(x^(1/3) (1 + x)^(2/3))}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && RootSumPresent`RealJumps[f, r, x] === {} && jumpOK[f, r, -6, -101/100] &&"
+            " jumpOK[f, r, 1/2, 4]]]");
+    TR_TRUE("Length[RootSumPresent`RealJumps[1/(x^(1/3) (1 + x)^(2/3)), ArcTan[(Sqrt[3] x^(1/3) (8 + 9 x))/"
+            "((-4 - 3 x) x^(1/3) + (-8 - 12 x) (1 + x)^(1/3) + 6 x^(2/3) (1 + x)^(2/3))], x]] === 1");
+    /* a constant that is itself a sum, times a sum of ArcTans: the summands
+     * were not distributed, so the jump was never measured (GeneralisedGunther
+     * on Gunther corpus id 127 jumped by 1.379 at x = 3.31) */
+    TR_TRUE("With[{F = (2^(1/6) + 2^(2/3)) (ArcTan[x Sqrt[1 + x^3]/(x - 1)] - ArcTan[x])},"
+            " With[{j = RootSumPresent`RealJumps[Together[D[F, x]], F, x]},"
+            " Length[j] === 1 && Abs[j[[1, 1]] - 1] < 10^-6 && Abs[Abs[j[[1, 2]]] - N[(2^(1/6) + 2^(2/3)) Pi]] < 10^-6]]");
+    /* B10: GeneralisedGunther's real answer for a Moebius image of corpus
+     * id 205 jumped by Pi/(2^(1/3) Sqrt[3]) at x = 1.  The repair found the
+     * continuous Rioboo form but mis-measured one of its pieces (a jump that
+     * the other pieces cancel), so it was rejected; repaired now, and the
+     * repaired form verifies. */
+    TR_TRUE("With[{d = Get[\"tests/data/gunther_b10_jump.m\"]}, With[{f = d[[1]], F = d[[2]]},"
+            " With[{r = RootSumPresent`ContinuityRepair[f, F, x]},"
+            " Length[RootSumPresent`RealJumps[f, F, x]] === 1 && r[[2]] === {} &&"
+            " TrueQ[Trager`Private`antiderivativeQ[f, r[[1]], x]] && jumpOK[f, r[[1]], 3/10, 3]]]]");
+}
+
 #include <time.h>
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
@@ -238,6 +287,7 @@ int main(void) {
     TC_TIMED(test_parametric_binomial);
     TC_TIMED(test_trager_binomials);
     TC_TIMED(test_real_continuous);
+    TC_TIMED(test_jump_detector);
     printf("goursat_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

@@ -113,7 +113,7 @@ btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans,
      the image goes through Bertrand when it is hyperelliptic *)
   If[Unnest`NestedRadicalQ[f0, x],
     With[{un = Unnest`UnnestRadicals[f0, x]},
-      If[ListQ[un], Return[btUnnested[f0, x, un], Module],
+      If[ListQ[un], Return[btContinuous[f0, btUnnested[f0, x, un], x], Module],
         throwDecline["nested radicals that the unnesting changes of variable do not flatten"]]]];
   m = btModel[f0, x];
   If[Together[m["A"]] =!= 0, rat = rationalIntegral[m["A"], x]];
@@ -149,7 +149,7 @@ btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans,
   cands = SortBy[DeleteDuplicates[cands], LeafCount];
   ans = SelectFirst[cands, spotCheck[f0, #, x] &, $Failed];
   If[ans === $Failed, throwInternal["AntiderivativeCheck", <|"F" -> First[cands]|>]];
-  ans];
+  btContinuous[f0, ans, x]];
 
 btUnnested::usage = "btUnnested[f, x, un] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals (as Trager's tragerIntegrateUnnested does): g, flat radicals in u, goes through btIntegrate; an antiderivative is mapped back by back and returned only when antiderivativeQ confirms it; a certificate for g is one for f only when sameFieldQ (the change of variable is an isomorphism of differential fields), otherwise a decline; any other failure is thrown on with the image's reason.";
 btUnnested[f_, x_Symbol, un_List] := Module[{g, u, back, sameQ, r, F},
@@ -171,8 +171,32 @@ btPresent[f_, F_, x_Symbol] := If[FreeQ[F, _Complex], F,
   Module[{r = Internal`CPUTimeConstrained[realForm[F, x], btOption["PresentationTime"], F]},
     If[r =!= F && FreeQ[r, realForm] && antiderivativeQ[f, r, x], r, F]]];
 
+btContinuous::usage = "btContinuous[f, F, x] is the verified antiderivative F presented by the pass Trager, GeneralisedGoursat and GeneralisedGunther share: the jumps of its ArcTans on the real domain of f repaired (RootSumPresent`PresentContinuous: rotations, Rioboo's sum of ArcTans of polynomials, half angles) within btOption[\"RepairTime\"] CPU seconds, and, when F keeps a RootSum, its small RootSums written as real ArcTan / ArcTanh / Log terms and repaired (RootSumPresent`PresentRootSums) within btOption[\"RootSumTime\"]; every new form kept only when antiderivativeQ verifies it again; F when it has neither ArcTan nor RootSum.";
+(* The log part u + v w over a conjugate pair of residues comes out of realForm *)
+(* as ArcTan[P/Q], which jumps by Pi where Q changes sign and P does not: the   *)
+(* paper's construction is exact as a derivative but blind to continuity        *)
+(* (ArcTan[x Sqrt[1 + x^3]/(x - 1)] jumps at x = 1, where the integrand is      *)
+(* smooth).  An orbit term over a complex residue field stays a RootSum, which  *)
+(* jumps where its logand has a pole (RootSum[#^4 + 1/256, ...] at x = 1.958 on *)
+(* Gunther corpus id 319); its real form is continuous.  It runs on a found    *)
+(* answer only, never on a decline.  In the Automatic cascade each pass gets    *)
+(* at most what is left of the stage's budget ($BertrandCascadeBudget, at least *)
+(* 1 CPU s): an expired budget is no lost answer (the cascade resumes the stage *)
+(* unbudgeted after the others), but it repeats the work.                      *)
+btContinuous[f_, F_, x_Symbol] := If[FreeQ[F, ArcTan | RootSum] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], F,
+  Module[{left, ok = Function[H, antiderivativeQ[f, H, x]], G},
+    (* the budget as the user sets it, read at run time (the symbol is not in  *)
+    (* the package's context)                                                  *)
+    left[t0_] := With[{b = ToExpression["$BertrandCascadeBudget"]},
+      If[TrueQ[btCascade] && NumberQ[b] && b > 0 && NumberQ[btStart],
+        Max[1, Min[t0, b - (TimeUsed[] - btStart) - 1/2]], t0]];
+    G = Quiet[If[FreeQ[F, RootSum],
+      RootSumPresent`PresentContinuous[f, F, x, ok, left[btOption["RepairTime"]]],
+      Internal`CPUTimeConstrained[RootSumPresent`PresentRootSums[f, F, x, ok], left[btOption["RootSumTime"]], F]]];
+    If[FreeQ[G, $Failed | $Aborted] && !FreeQ[G, x], G, F]]];
+
 BertrandIntegrate[f0_, x_Symbol, mode_String : "Method"] := Block[
   {tragerConstantI = False, tragerAlgConstants = {}, tragerGeneralConstants = False, tragerParams = {},
-   btCascade = (mode === "Cascade")},
+   btCascade = (mode === "Cascade"), btStart = TimeUsed[]},
   tragerDescent @ Module[{r = catchTrager[btIntegrate[f0, x]]},
     If[tragerFailQ[r], failToList[r], r]]];

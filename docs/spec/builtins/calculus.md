@@ -1987,6 +1987,12 @@ monotonically down.
      iff one of `q`, `(p+1)/r`, `q+(p+1)/r` is an integer (Chebychev's theorem),
      with substitutions `x = u^N` (Type I), `u^s = a x^r + b` (Type II), or
      `u = x^r` then `t^s = (a u + b)/u` (Type III) that rationalise `f`.
+     For `r > 0`, Type III integrates in `w = 1/t = x^(r/s) (a x^r + b)^(-1/s)`
+     instead: `t` has a pole at `x = 0`, so `ArcTan[t]` jumped there where `f` is
+     smooth (`(x^4 + 1)^(-1/4)` gave `-ArcTan[(1 + x^4)^(1/4)/x]/2 + ...`), while
+     `w` is finite at 0 and has its poles only at the branch points, so the answer
+     is continuous where `f` is real: `Integrate[(x^4 + 1)^(-1/4), x]` is
+     `ArcTan[x/(1 + x^4)^(1/4)]/2 + ArcTanh[x/(1 + x^4)^(1/4)]/2` (unreleased).
      Recognition is a single structural scan, so it runs ahead of
      `DerivativeDivides`'s Eliminate/Solve search.  A base that is a binomial
      only after expansion -- `x^s (a x^r + b)`, a monomial shared by both terms
@@ -2139,7 +2145,15 @@ monotonically down.
      (rotations `ArcTan[(P - k Q)/(Q + k P)]`, Rioboo's sum of `ArcTan`s of
      polynomials, half angles over the radical tower, two summands merged by the
      addition formula), the jumps located on a sample of the real line (a
-     diagnostic only; the repair is verified again by `PossibleZeroQ`). Roots also
+     diagnostic only; the repair is verified again by `PossibleZeroQ`). The sample
+     is refined at each argument's exact critical points -- the real roots of the
+     norms of its numerator and denominator over its radicals, and of its radicands,
+     each bracketed by sample points -- so a pole and a zero between two grid points
+     no longer cancel (`ArcTan[(1 - 10^4 x^2)/(x Sqrt[1 + x^4])]` at `x = 0`), and a
+     jump is found where `Re` of the argument changes sign and is measured, so an
+     argument evaluated with an imaginary rounding error near its pole (principal
+     cube roots of negatives, `1/(x^(1/3) (1 + x)^(2/3))` on `x < -1`) is no longer
+     skipped (adversarial fixes B, unreleased). Roots also
      come from quartics in `#^k` (k <= 2) that split over a real quadratic field.
      So `Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> "Trager"]` is
      real over `(2 Sqrt[3] - 3)^(1/4)` and `(2 Sqrt[3] + 3)^(1/4)` (leaf 968; a
@@ -5793,7 +5807,17 @@ nested-radical stage "16a", before Trager (v0.6985, below).
    The assembled answer is presented as the smaller of the two equivalent log forms
    (ratio, or `2 c Log[u + v w] - c Log[norm]`), with Trager's `realForm` for
    complex residues. It is checked with `PossibleZeroQ[D[F, x] - f]` before it is
-   returned.
+   returned. An answer with an `ArcTan` then goes through the continuity repair the
+   radical engine, GeneralisedGoursat and GeneralisedGunther share
+   (`RootSumPresent\`PresentContinuous`, 4 CPU s, `btOption["RepairTime"]`): the
+   real form of a conjugate log pair, `ArcTan[x Sqrt[1 + x^3]/(x - 1)]`, jumped by
+   `Pi` at `x = 1` where the integrand is smooth, and is now
+   `ArcTan[(1 - x - x Sqrt[1 + x^3])/(1 - x + x Sqrt[1 + x^3])]`, verified again
+   (adversarial fixes B, unreleased). An answer that keeps a `RootSum` (an orbit term
+   over a complex residue field) goes through `RootSumPresent\`PresentRootSums`
+   instead (`btOption["RootSumTime"]`, 10 CPU s): its small `RootSum`s written as
+   real terms and repaired. In the cascade each pass gets at most what is left of
+   `$BertrandCascadeBudget`.
 
 **Examples** (the paper's Sec 3):
 

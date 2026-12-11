@@ -9,13 +9,15 @@
 (* BertrandIntegrate catches with catchTrager and returns failToList.          *)
 (* ========================================================================== *)
 
-btOption::usage = "btOption[name] is a setting of the Bertrand package: \"FirstPrime\" (the smallest prime tried for the reduction of the divisors, 3), \"Primes\" (how many good primes fix the torsion order, 2), \"MaxPrimeTries\" (how many primes are examined before the search for good ones is given up as an internal error, 2000), \"PresentationTime\" (CPU seconds for the optional real-form presentation, 5), \"OrbitThreshold\" (the per-orbit log part runs first when the product of the factorials of the factor degrees of the residue polynomial exceeds it, 8 -- Trager's rule), \"ScreenPrimes\" (the further good primes at which a candidate torsion order must kill the divisor too, 3).";
+btOption::usage = "btOption[name] is a setting of the Bertrand package: \"FirstPrime\" (the smallest prime tried for the reduction of the divisors, 3), \"Primes\" (how many good primes fix the torsion order, 2), \"MaxPrimeTries\" (how many primes are examined before the search for good ones is given up as an internal error, 2000), \"PresentationTime\" (CPU seconds for the optional real-form presentation, 5), \"OrbitThreshold\" (the per-orbit log part runs first when the product of the factorials of the factor degrees of the residue polynomial exceeds it, 8 -- Trager's rule), \"ScreenPrimes\" (the further good primes at which a candidate torsion order must kill the divisor too, 3), \"RepairTime\" (CPU seconds for the continuity repair of an answer whose ArcTans jump on the real line, 4), \"RootSumTime\" (CPU seconds for writing the small RootSums of an answer as real terms and repairing them, 10).";
 btOption["FirstPrime"] = 3;
 btOption["Primes"] = 2;
 btOption["MaxPrimeTries"] = 2000;
 btOption["PresentationTime"] = 5;
 btOption["OrbitThreshold"] = 8;
 btOption["ScreenPrimes"] = 3;
+btOption["RepairTime"] = 4;
+btOption["RootSumTime"] = 10;
 
 btDeg::usage = "btDeg[p, x] is the degree of the polynomial p in x, -Infinity for 0.";
 btDeg[p_, x_Symbol] := With[{q = Expand[p]}, If[q === 0, -Infinity, Exponent[q, x]]];
