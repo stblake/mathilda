@@ -1018,7 +1018,7 @@ Four items from the audit's next steps:
   (`1/((1 + a + x^2) (1 + x^3)^(1/4))`, Pipeline.m:109).
   - *Round 3:* left open. The trace functionals over Q(a) are Q(a)-valued, and a
     verdict at a specialisation of a says nothing about the generic integral.
-  - *Now (unreleased: parametric trace certificate):* the non-elementary half is
+  - *Now (v0.7055):* the non-elementary half is
     decided by a trace certificate at a good specialisation (`paramTraceCertificate`).
     The argument runs through divisors, not verdicts:
     - Let a0 be a good point (`paramGoodSpecialization`, as for the parametric

@@ -38,10 +38,11 @@ static void test_helpers(void) {
 
 static void test_reproducers(void) {
     /* the welz case: a degree-32 Root with 70-digit coefficients before; now
-     * two quartic families, about 30 times faster */
+     * two quartic families, about 30 times faster (presented as real ArcTan /
+     * ArcTanh terms by algebraic/RootSumPresent.m, so at most degree 4) */
     TR_ANTIDERIV("x^6/((2 + x^4) (2 x^4 - 3)^(3/4))", "Trager");
     TR_TRUE("With[{r = mfRun[x^6/((2 + x^4) (2 x^4 - 3)^(3/4))]},"
-            " PossibleZeroQ[D[r, x] - x^6/((2 + x^4) (2 x^4 - 3)^(3/4))] && mfMaxDeg[r] === 4 && FreeQ[r, Root] &&"
+            " PossibleZeroQ[D[r, x] - x^6/((2 + x^4) (2 x^4 - 3)^(3/4))] && mfMaxDeg[r] <= 4 && FreeQ[r, Root] &&"
             " MemberQ[tragerLogRoutes, \"Orbit\" | \"SymmetrisedOrbit\"] && FreeQ[tragerLogRoutes, \"QBasis\"]]");
     /* Root[#^6 + 14693280768 &] with I, Sqrt[3], (-1)^(1/6), 2^(1/3) before;
      * one cubic family now, as GeneralisedGoursat */

@@ -2103,9 +2103,25 @@ monotonically down.
      `y^n = R`, decided by `PossibleZeroQ`). It must also be fully real (no
      `RootSum`, no `I`) at no more than three times the `LeafCount`, or have
      fewer `RootSum`s and no new complex constant at no more than twice, or else
-     be strictly smaller. A polynomial with a symbolic parameter is never
-     expanded, a root that stays a large nested radical keeps its family a
-     `RootSum`, and an integrand with `I` is left as it is. The pass runs after
+     be strictly smaller. A root that stays a large nested radical keeps its
+     family a `RootSum`, and an integrand with `I` is left as it is.
+     **Parameters and Trager (v0.7067).** The explicit
+     roots and the ranking now live in `algebraic/RootSumPresent.m`, shared with the
+     radical engine (`presentLogs`, so `Method -> "Trager"` answers too). Over
+     `Q(params)` a binomial `#^k - C` or a quadratic is expanded with ONE formal
+     radical of `C` (or of the discriminant): `{C^(1/k) zeta^j}` is the root set for
+     every value of the parameters, so no sign is assumed and there is no case split
+     (a parametric biquadratic or trinomial still needs one and stays a `RootSum`).
+     When writing the radical roots out gives no fully real form, each is taken
+     as a real symbol `s` (`s^d = rho^(d/k)`, its powers reduced) through the real
+     form and the combination pass, and written back at the end (a parametric root
+     is always such a symbol); half angles give the roots of unity of order 16 (`Cos[Pi/8]` in
+     radicals). A fully real form may be `d/2 + 1` times the `LeafCount`
+     of a degree-`d` family when `d >= 8` (3 times otherwise). So
+     `Integrate[1/((x^4 + b)^2 (x^4 + a)^(1/4)), x]` is
+     `(x (a + x^4)^(3/4))/((4 a b - 4 b^2)(b + x^4)) - (3 a - 4 b) (b - a)^(3/4)
+     (ArcTan[c x/(a + x^4)^(1/4)] + ArcTanh[c x/(a + x^4)^(1/4)])/(8 (a - b)^2 b^(7/4))`,
+     `c = (b - a)^(1/4)/b^(1/4)`. The pass runs after
      the reduction's budget, under 4 CPU seconds of its own
      (`src/calculus/integrate.c`, `gg_run`), so it can never cost an answer. So
      `Integrate\`GeneralisedGoursat[x/((x^2 - 3) Sqrt[x^3 + 3 x]), x]` is
