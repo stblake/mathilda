@@ -275,7 +275,7 @@ static void test_stage_order_fixed_answers(void) {
         { "E^x Sqrt[1 + E^x]", "13" },
         { "x/(1 + x^4)^(1/3)", "22" },               /* the special-function tail */
         { "Sqrt[1 + Sqrt[1 + x^2]]", "54" },         /* nested stage, ParallelMixedTower's probe */
-        { "Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]", "70" },   /* nested stage, Trager */
+        { "Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]", "66" },   /* nested stage, Trager (70 before the continuity repair of RootSumPresent.m) */
         { "1/Sqrt[x + Sqrt[x]]", "41" },             /* DerivativeDivides */
         { "1/(x Sqrt[1 - x^3])", "16" },             /* the early Trager stage */
     };

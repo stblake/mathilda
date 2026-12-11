@@ -2129,6 +2129,24 @@ monotonically down.
      `c = Sqrt[2] 3^(1/4) = 12^(1/4)`, where it was
      `RootSum[-12 + #1^4 &, #1 Log[Sqrt[3 x + x^3]/x - #1]/24 &]`.
      `GeneralisedGoursat\`Private\`presentQ[] := False` restores the former form.
+     **Real and continuous (unreleased).** The user's rule: a larger result is fine
+     if it avoids a root sum and is real and continuous. A verified fully real form
+     now replaces a `RootSum` whatever its size (only time and memory bound the
+     candidates), and the `ArcTan`s of every presented answer (Trager's and
+     GeneralisedGoursat's) are repaired where they jump on the real domain of the
+     integrand: `ArcTan[P/Q]` jumps by `Pi` where `Q` changes sign, so each such
+     summand is replaced by the form of the same derivative with the fewest jumps
+     (rotations `ArcTan[(P - k Q)/(Q + k P)]`, Rioboo's sum of `ArcTan`s of
+     polynomials, half angles over the radical tower, two summands merged by the
+     addition formula), the jumps located on a sample of the real line (a
+     diagnostic only; the repair is verified again by `PossibleZeroQ`). Roots also
+     come from quartics in `#^k` (k <= 2) that split over a real quadratic field.
+     So `Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> "Trager"]` is
+     real over `(2 Sqrt[3] - 3)^(1/4)` and `(2 Sqrt[3] + 3)^(1/4)` (leaf 968; a
+     `RootSum` over `#^8 + 216 #^4 - 3888` before), and
+     `Integrate[(3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), x, Method -> "Trager"]`
+     is `ArcTan[4 x y/(y^4 + (1 + x^2) y^2)] + Log[...]/2` (`y` the radical),
+     continuous where the former `ArcTan[8 x y/(...)]/2` jumped at `x = +-0.330, +-2.478`.
      Returns:
      - an antiderivative, when the integral is elementary;
      - `partial + Inactive[Integrate][residual, x]` when the remaining integral is

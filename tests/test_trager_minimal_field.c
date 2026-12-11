@@ -47,7 +47,7 @@ static void test_reproducers(void) {
     /* Root[#^6 + 14693280768 &] with I, Sqrt[3], (-1)^(1/6), 2^(1/3) before;
      * one cubic family now, as GeneralisedGoursat */
     TR_TRUE("With[{r = mfRun[x/((x^3 - 1)^(1/3) (1 + x^3))]},"
-            " PossibleZeroQ[D[r, x] - x/((x^3 - 1)^(1/3) (1 + x^3))] && mfMaxDeg[r] === 3 && FreeQ[r, Complex | Root]]");
+            " PossibleZeroQ[D[r, x] - x/((x^3 - 1)^(1/3) (1 + x^3))] && mfMaxDeg[r] <= 3 && FreeQ[r, Complex | Root]]");
     /* two quadratic orbits over Q(Sqrt[10]) and Q(Sqrt[3]) instead of their quartic compositum */
     TR_TRUE("With[{r = mfRun[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))]},"
             " PossibleZeroQ[D[r, x] - (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] && FreeQ[r, Root] &&"

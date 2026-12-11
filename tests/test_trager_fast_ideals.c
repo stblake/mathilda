@@ -127,16 +127,20 @@ static void test_param_split(void) {
 static void test_fixtures(void) {
     /* the 3-torsion integrand: > 300 s before (v0.7062), seconds now; the
      * residues give one orbit of degree 8 */
-    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 400 &&"
-            " Cases[r[[4]], RootSum[q_, _] :> Exponent[q[fiZ], fiZ], {0, Infinity}] === {8}]");
+    /* (a RootSum of degree 8, leaf <= 400, through v0.7067; the presentation
+     * now writes it as a real form over (+-249003 + 143762 Sqrt[3])^(1/4),
+     * leaf ~1700: RootSumPresent.m prefers a verified real form whatever its
+     * size) */
+    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 &&"
+            " FreeQ[r[[4]], RootSum | Complex]]");
     /* the family (alpha x^2 + beta)/((3 x^4 - 4) (x^2 + 1)^(1/4)): every
      * member is elementary */
-    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 400]");
-    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 400]");
-    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 400]");
+    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~1700 (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
     /* with symbolic alpha, beta: > 120 s over Q(alpha, beta) before, by the
      * parameter split now */
-    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 800]");
+    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 4000 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~3400 (RootSums, <= 800, through v0.7067) */
 }
 
 #define FI_TIMED(fn) do { clock_t c0 = clock(); fn(); \

@@ -27,10 +27,13 @@ static void test_root_memo(void) {
 }
 
 static void test_minimal_field_constants(void) {
-    /* leaf 16713 over a degree-12 field before; GeneralisedGoursat 198 */
+    /* leaf 16713 over a degree-12 field before; GeneralisedGoursat 198.
+     * A RootSum of leaf < 60 through v0.7067; a real form (one ArcTan, one
+     * Log, leaf ~140) since RootSumPresent.m prefers a verified real form
+     * whatever its size */
     TR_TRUE("With[{f = 1/((3 Sqrt[3] + x) (x^2 - 3)^(1/3))},"
             " Block[{}, tragerLogRoutes = {}; With[{r = Integrate[f, x, Method -> \"Trager\"]},"
-            "  LeafCount[r] < 60 && PossibleZeroQ[D[r, x] - f] && MemberQ[tragerLogRoutes, \"Orbit\"]]]]");
+            "  LeafCount[r] < 160 && FreeQ[r, RootSum | Complex] && PossibleZeroQ[D[r, x] - f] && MemberQ[tragerLogRoutes, \"Orbit\"]]]]");
     TR_TRUE("tragerOption[\"MinimalFieldConstants\"] === True && NumericQ[tragerOption[\"MinimalFieldConstantsBudget\"]]");
 }
 
@@ -90,13 +93,13 @@ static void test_tower_normal_fixtures(void) {
  * 2 Sqrt[1 - x^2 - Sqrt[1 + x^2]] (t + 1/t = 2 Sqrt[1 + x^2]): written so by
  * towerRadicands, the answer goes from leaf 1419 to 760 and is checked once
  * (presented) instead of twice.  Euler's integral is the non-regression
- * contrast (ArcTan + Log, leaf 137). */
+ * contrast (ArcTan + Log, leaf 137; 164 since the continuity repair: the former ArcTan jumped by Pi/2 at x = 0). */
 static void test_euler_fixtures(void) {
     TR_TRUE("With[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])},"
             " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 90 && LeafCount[t[[2]]] <= 800 &&"
             " FreeQ[t[[2]], Power[b_, 1/2] /; !FreeQ[b, Power[x + Sqrt[1 + x^2], _]]] && antiderivativeQ[f, t[[2]], x]]]");
     TR_TRUE("With[{f = (-1 + x^2)^2/((1 + x^2) (1 + 6 x^2 + x^4)^(3/4))},"
-            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 30 && LeafCount[t[[2]]] <= 150 &&"
+            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 30 && LeafCount[t[[2]]] <= 170 &&"
             " Count[t[[2]], _ArcTan, {0, Infinity}] === 1 && Count[t[[2]], _Log, {0, Infinity}] === 1 && antiderivativeQ[f, t[[2]], x]]]");
 }
 

@@ -41,9 +41,11 @@
 (* formal derivative on y^n = R, decided by PossibleZeroQ, no numeric           *)
 (* acceptance), and the original answer is kept when none verifies.  A          *)
 (* candidate must be better (RootSumPresent`BetterQ): fully real (no RootSum,  *)
-(* no I) at most 3 times larger (LeafCount; d/2 + 1 times for a RootSum of    *)
-(* degree d >= 8), or with fewer RootSums and no new complex constant at most *)
-(* twice as large, or else smaller.                                            *)
+(* no I) whatever its size, or with fewer RootSums and no new complex constant *)
+(* at most twice as large, or else smaller; the fully real ones come first.    *)
+(* The answer's ArcTans are then repaired where they jump on the real domain   *)
+(* of the integrand (RootSumPresent`PresentContinuous, presentRepairTime[]     *)
+(* within the stage's budget, verified again).                                 *)
 (* Integrate's stage runs the pass after the reduction's budget, under a CPU    *)
 (* budget of its own (GoursatPresent, called from gg_run in                    *)
 (* src/calculus/integrate.c): it can cost time, never an answer.               *)
@@ -53,6 +55,7 @@ presentQ[] := True;          (* False returns every answer as the reduction wrot
 presentTime[] := 3;          (* CPU seconds for building one candidate *)
 presentCandidatesTime[] := 2.5; (* CPU seconds for building the RootSum candidates *)
 presentVerifyTime[] := 10;   (* CPU seconds for verifying one candidate *)
+presentRepairTime[] := 1;    (* CPU seconds for the continuity repair (within the stage's 4 s) *)
 presentMaxLeaves[] := 3000;  (* larger answers are returned as they are *)
 presentRawMaxLeaves[] := 1200; (* the largest candidate given to the combination pass *)
 
@@ -89,7 +92,11 @@ ggPresent[f_, F_, x_Symbol, verify_] := Module[{cands},
      !TrueQ[LoadModule["trager/Trager.m"]] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]] ||
      !TrueQ[Trager`Private`tragerOption["LogPresentation"]],
     Return[F]];
-  cands = SortBy[Select[presentCandidates[f, F, x], RootSumPresent`BetterQ[#, F] &], {RootSumPresent`RootSumCount[#], LeafCount[#]} &];
-  Do[If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], presentVerifyTime[], False]]], Return[G, Module]],
+  cands = SortBy[Select[presentCandidates[f, F, x], RootSumPresent`BetterQ[#, F] &],
+    {!FreeQ[#, RootSum | Complex], RootSumPresent`RootSumCount[#], LeafCount[#]} &];
+  (* the first that verifies, its ArcTans' jumps on the real line repaired *)
+  (* (RootSumPresent`PresentContinuous, the repair verified again)         *)
+  Do[If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], presentVerifyTime[], False]]],
+       Return[RootSumPresent`PresentContinuous[f, G, x, verify, presentRepairTime[]], Module]],
      {G, cands}];
-  F];
+  RootSumPresent`PresentContinuous[f, F, x, verify, presentRepairTime[]]];

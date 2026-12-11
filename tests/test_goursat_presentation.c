@@ -65,10 +65,12 @@ static void test_quartic_binomial(void) {
             " GeneralisedGoursat`Private`presentQ[] := True; Head[r] === RootSum]]");
 }
 
-/* a biquadratic with nested-radical roots, denested: one ArcTan */
+/* a biquadratic with nested-radical roots, denested: one ArcTan, in the
+ * orientation without a pole on the real line (ArcTan[Sqrt[4 - 5 x^2 + x^4]/x]
+ * jumped by Pi at x = 0, where the integrand is smooth) */
 static void test_biquadratic(void) {
     TR_TRUE("Integrate`GeneralisedGoursat[(2 + x^2)/((-2 + x^2) Sqrt[4 - 5 x^2 + x^4]), x] ==="
-            " ArcTan[Sqrt[4 - 5 x^2 + x^4]/x]");
+            " -ArcTan[x/Sqrt[4 - 5 x^2 + x^4]]");
 }
 
 /* a cube-root family: the real root gives a logarithm, the complex pair an
@@ -104,9 +106,12 @@ static void test_parametric_binomial(void) {
     TR_TRUE("With[{f = 1/((x^4 + b)^2 (x^4 + a)^(1/4))}, With[{r = ggRun[f]},"
             " ggOK[f, r] && ggReal[r] && Count[r, ArcTan[_], {0, Infinity}] === 1 &&"
             " Count[r, ArcTanh[_], {0, Infinity}] === 1 && FreeQ[r, Log] && LeafCount[r] <= 120]]");
-    /* through the Automatic cascade too */
+    /* through the Automatic cascade too.  Since v0.7070 Trager answers this
+     * integrand over Q(a, b), and since its answer is presented real the
+     * cascade takes it (leaf ~280: Trager's ArcTan of the double angle, where
+     * GeneralisedGoursat's reduction gives ArcTan[c x/(a + x^4)^(1/4)], 116) */
     TR_TRUE("With[{f = 1/((x^4 + b)^2 (x^4 + a)^(1/4))}, With[{r = Integrate[f, x]},"
-            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 120]]");
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 320]]");
     /* the (x^4 + b)^1 denominator: no algebraic part, one ArcTan + one ArcTanh */
     TR_TRUE("With[{f = 1/((x^4 + b) (x^4 + a)^(1/4))}, With[{r = ggRun[f]},"
             " ggOK[f, r] && ggReal[r] && Count[r, ArcTan[_], {0, Infinity}] === 1 &&"
@@ -131,14 +136,72 @@ static void test_parametric_binomial(void) {
 static void test_trager_binomials(void) {
     TR_TRUE("With[{f = (x^2 - x + 2)/(x^2 (x^2 - 1)^(1/4))}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
             " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 90]]");
+    /* the #^8 + 1/16 family: two ArcTanh and, since the continuity repair,
+     * four ArcTans -- the former pair ArcTan[c x y/(x^2 - Sqrt[1 + x^3])]
+     * jumped where x^2 = Sqrt[1 + x^3] (x ~ -0.819, 1.380); each is now a
+     * sum of two ArcTans whose arguments have no pole on x > -1 */
     TR_TRUE("With[{f = ((x^3 + 4) (x^4 + x^3 + 1))/((x^8 + x^6 + 2 x^3 + 1) (x^3 + 1)^(1/4))},"
             " With[{r = Integrate[f, x, Method -> \"Trager\"]},"
-            " ggOK[f, r] && ggReal[r] && Count[r, ArcTan[_], {0, Infinity}] === 2 &&"
-            " Count[r, ArcTanh[_], {0, Infinity}] === 2 && LeafCount[r] <= 220]]");
-    /* a trinomial in #^4 with a large logand: its real form (leaf ~1500) is
-     * far larger than the RootSum and is not taken; the answer verifies */
+            " ggOK[f, r] && ggReal[r] && Count[r, ArcTanh[_], {0, Infinity}] === 2 &&"
+            " RootSumPresent`RealJumps[f, r, x] === {} && LeafCount[r] <= 450 &&"
+            " AllTrue[{-0.8191725, 1.3802776}, Abs[N[(r /. x -> # + 10^-7) - (r /. x -> # - 10^-7)]] < 10^-4 &]]]");
+}
+
+/* The user's rule (2026-12-11): a larger result is fine if it avoids a root
+ * sum and is real and continuous.  A verified fully real form is taken
+ * whatever its size (RootSumPresent`BetterQ), and the ArcTans of every
+ * presented answer are repaired where they jump on the real domain of the
+ * integrand (RootSumPresent`ContinuityRepair: rotations, Rioboo, half angles
+ * over the radical tower; every repair verified again).  RealJumps is a
+ * numeric diagnostic; the jumps are also checked independently, by the value
+ * of the answer on either side of the former jump points. */
+static void test_real_continuous(void) {
+    /* the trinomial #^8 + 216 #^4 - 3888 (#^4 = 36 (-3 +- 2 Sqrt[3])): a
+     * RootSum through v0.7067 (its real form, 1472 leaves, was over the size
+     * limit); now real, over (2 Sqrt[3] - 3)^(1/4) and (2 Sqrt[3] + 3)^(1/4) */
     TR_TRUE("With[{f = (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4)}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
-            " ggOK[f, r]]]");
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 1300 &&"
+            " !FreeQ[r, (-3 + 2 Sqrt[3])^(1/4)] && !FreeQ[r, (3 + 2 Sqrt[3])^(1/4)]]]");
+    /* (3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), the sibling of Euler's
+     * integral: ArcTan[8 x y/(-1 - 8 x^2 + x^4 + (3 + x^2) y^2)]/2 jumped by
+     * Pi/2 at x = +-0.330, +-2.478, where its denominator vanishes on the
+     * domain x^4 - 6 x^2 + 1 >= 0; the half angle over the tower
+     * (P^2 + Q^2 = ((x^2 - 1)(x^2 - 3 + y^2))^2) is continuous */
+    TR_TRUE("With[{f = (3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), t0 = TimeUsed[]},"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " TimeUsed[] - t0 < 15 && ggOK[f, r] && ggReal[r] && LeafCount[r] <= 160 &&"
+            " RootSumPresent`RealJumps[f, r, x] === {} &&"
+            " AllTrue[{-2.4775713, -0.3301371, 0.3301371, 2.4775713},"
+            "   Abs[N[(r /. x -> # + 10^-7) - (r /. x -> # - 10^-7)]] < 10^-4 &]]]");
+    /* the former form jumps there (the diagnostic sees all four) */
+    TR_TRUE("Length[RootSumPresent`RealJumps[(3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)),"
+            " ArcTan[(8 x (1 - 6 x^2 + x^4)^(1/4))/(-1 - 8 x^2 + x^4 + (3 + x^2) Sqrt[1 - 6 x^2 + x^4])]/2, x]] === 4");
+    /* (x^2 - x + 2)/(x^2 (x^2 - 1)^(1/4)): ArcTan[Sqrt[2] y/(Sqrt[x^2 - 1] - 1)]
+     * jumped at x = +-Sqrt[2]; the reciprocal orientation has its pole at
+     * the ends x = +-1 of the domain only.  The same size. */
+    TR_TRUE("With[{f = (x^2 - x + 2)/(x^2 (x^2 - 1)^(1/4))}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 90 && RootSumPresent`RealJumps[f, r, x] === {} &&"
+            " Abs[N[(r /. x -> Sqrt[2] + 10^-7) - (r /. x -> Sqrt[2] - 10^-7)]] < 10^-4]]");
+    /* x/((x^2 - 3) Sqrt[x^3 + 3 x]) has no jump and is unchanged */
+    TR_TRUE("With[{f = x/((x^2 - 3) Sqrt[x^3 + 3 x])}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 90 && RootSumPresent`RealJumps[f, r, x] === {}]]");
+    /* a nested radical whose residues are the square roots of the roots of a
+     * quartic over Q that splits over Q(Sqrt[2]) (over Q(zeta_8) with I): the
+     * RootSum over z^8 + 3852 z^6 + ... + 5854453430792 (leaf 353) is now a
+     * real form (RootSumPresent`Private`abelianRoots) */
+    TR_TRUE("With[{f = Sqrt[Sqrt[Sqrt[x^2 + 1] + x] + 1]/((x^2 + 1)^2 Sqrt[x^2 + 1]), t0 = TimeUsed[]},"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " TimeUsed[] - t0 < 30 && ggOK[f, r] && ggReal[r] && LeafCount[r] <= 3000]]");
+    TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[z^8 + 3852 z^6 + 4467020 z^4 - 583635440 z^2 + 5854453430792, z]},"
+            " Length[rs] === 8 && AllTrue[rs, Abs[Quiet[N[#^8 + 3852 #^6 + 4467020 #^4 - 583635440 #^2 + 5854453430792, 80]]] < 10^-20 &]]");
+    /* a parametric binomial RootSum over 729 b^4 #^3 - a^6: the perfect cubes
+     * a^6/(729 b^3) are taken out of C = a^6/(729 b^4) before the formal
+     * radical (powerContent), which is then (1/b)^(1/3) alone */
+    TR_TRUE("With[{f = x^3 (b x^3 - a)^(2/3)}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 200]]");
+    TR_TRUE("RootSumPresent`Private`powerContent[a^6/(729 b^4), 3] === {a^2/(9 b), 1/b}");
+    /* BetterQ: a fully real form replaces a RootSum whatever its size */
+    TR_TRUE("RootSumPresent`BetterQ[Sum[ArcTan[x^k], {k, 1, 200}], RootSum[#^3 - 2 &, Log[x - #] &]]");
 }
 
 #include <time.h>
@@ -156,6 +219,7 @@ int main(void) {
     TC_TIMED(test_verified_or_kept);
     TC_TIMED(test_parametric_binomial);
     TC_TIMED(test_trager_binomials);
+    TC_TIMED(test_real_continuous);
     printf("goursat_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

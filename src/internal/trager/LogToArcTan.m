@@ -258,9 +258,10 @@ presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F];
   (* small RootSums (degree <= 2 in #^k; binomials and quadratics over
-     Q(params)) as explicit real ArcTan/ArcTanh/Log terms, shared with
-     GeneralisedGoursat (algebraic/RootSumPresent.m), verified again *)
-  If[FreeQ[G, RootSum] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], G,
+     Q(params)) as explicit real ArcTan/ArcTanh/Log terms, and the jumps of
+     the ArcTans on the real line repaired, shared with GeneralisedGoursat
+     (algebraic/RootSumPresent.m), verified again *)
+  If[FreeQ[G, RootSum | ArcTan] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], G,
     RootSumPresent`PresentRootSums[f, G, x, Function[H, antiderivativeQ[f, H, x]]]]];
 
 presentLogsPre::usage = "presentLogsPre[f, F, x] is the first part of presentLogs, before the rewrites of presentLogsRaw and without verification: the radicals written over the integrand's own radicands (RadicandNormal), the algebraic part in the normal form of the radical tower (towerNormalAlgebraic), the RootSum families over monic integral polynomials with primitive logands (rootSumNormalize).";

@@ -55,11 +55,35 @@
 (* Every candidate is checked by the caller's verifier (verify[G]: the formal  *)
 (* derivative minus the integrand, decided by PossibleZeroQ with the parameters *)
 (* generic, no numeric acceptance), and F is kept when none verifies.  A       *)
-(* candidate must also be better (BetterQ): fully real (no RootSum, no I) at    *)
-(* most realGrowth[] times larger (LeafCount; d/2 + 1 times for a family of    *)
-(* degree d >= 8), or with fewer RootSums and no new complex constant at most  *)
-(* growth[] times larger, or else smaller.  The candidates are built under     *)
-(* buildTime[] per step and totalTime[] in all, those found kept on expiry.    *)
+(* candidate must also be better (BetterQ): fully real (no RootSum, no I)      *)
+(* whatever its size -- the user's rule (2026-12-11): a larger result is fine  *)
+(* if it avoids a root sum and is real and continuous -- or with fewer         *)
+(* RootSums and no new complex constant at most growth[] times larger, or else *)
+(* smaller.  Only time (buildTime[] per step, totalTime[] in all, those found  *)
+(* kept on expiry) and memory (maxMemory[]) bound the candidates; a real form  *)
+(* the combination pass cannot shrink in time is a candidate as it stands.    *)
+(* Roots also come from abelianRoots: a quartic in #^k (k <= 2) that splits    *)
+(* over a real quadratic field (z^8 + 3852 z^6 + ... over Q(Sqrt[2])).  A root  *)
+(* rho^(1/k) of an irrational rho (a trinomial: #^4 = 36 (-3 +- 2 Sqrt[3])) is  *)
+(* its rational content times a formal radical of rho/c, and such families try *)
+(* the formal radicals first; the arguments are collected again once the      *)
+(* formal radicals are reduced, and the constants tidied while they are still  *)
+(* symbols.                                                                    *)
+(*   5. Continuity (ContinuityRepair, RealJumps): ArcTan[P/Q] jumps by Pi where *)
+(*      Q changes sign and P does not, which a smooth integrand never does.    *)
+(*      The jumps on the real domain of f (where f is real and finite) are     *)
+(*      located on a sample of the real line (a numeric diagnostic that never  *)
+(*      accepts anything), and each ArcTan summand that jumps is replaced by   *)
+(*      the form of the same derivative with the fewest jumps of the sum:      *)
+(*      rotations ArcTan[(P - k Q)/(Q + k P)] (k = Infinity the reciprocal),   *)
+(*      Rioboo's sum of ArcTans of polynomials (in x, or in a radical, the     *)
+(*      radicals and constants independent symbols: each step is the addition *)
+(*      formula), its pieces repaired one level down, half angles              *)
+(*      2 ArcTan[P/(r + Q)] with r^2 = P^2 + Q^2 in the radical tower, and two *)
+(*      summands +-c ArcTan merged by the addition formula.  The repair is     *)
+(*      verified again by the caller's verifier; among the verified real       *)
+(*      candidates the smallest continuous one is taken, else the one with the *)
+(*      fewest jumps.  Bounded by repairTime[] (the progress kept on expiry).  *)
 (* The combination pass only sees the summands free of RootSum and the explicit *)
 (* sums: a RootSum left as it was can carry a residue polynomial of degree 24   *)
 (* with hundred-digit coefficients, on which it would run for minutes.         *)
@@ -67,27 +91,37 @@
 
 BeginPackage["RootSumPresent`", {"Mathilda`"}];
 
-PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh: the best candidate (BetterQ) for which verify[G] is True, else F.";
+PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q, quartics in #^k (k <= 2) split over a real quadratic field; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh, and the jumps of its ArcTans on the real domain of f repaired (ContinuityRepair): the smallest verified fully real candidate without jumps (else with the fewest), else the best candidate (BetterQ) for which verify[G] is True, else F (its jumps repaired when it has no RootSum).";
 RootSumCandidates::usage = "RootSumCandidates[f, F, x] is the list of the unverified candidates of PresentRootSums: the expandable RootSums of F expanded (each spelling of the parametric roots), the result in real form and combined; the other RootSums kept as they were.";
 ExplicitRootSum::usage = "ExplicitRootSum[RootSum[q, body], v] is the explicit sum of body over the roots of every factor of q of degree <= 2 in #^k (numeric coefficients; binomials and quadratics over Q(params)), the other factors left as a RootSum; v (1, 2, ...) picks the spelling of a parametric root, $Failed when there is no such spelling.";
 ExplicitRoots::usage = "ExplicitRoots[p, z, v] is the list of the roots of the polynomial p in z, written in radicals (see RootSumPresent.m), or None.  v picks among the equivalent spellings of the roots of a parametric binomial z^k = C (1: C^(1/k) times the k-th roots of 1; 2, k even: (-C)^(1/k) times the k-th roots of -1); $Failed when there is no spelling v.";
-BetterQ::usage = "BetterQ[new, old] is True when the presentation new is preferred to old: fully real at most realGrowth[] times larger, or d/2 + 1 times for a RootSum of degree d >= 8 in old, fewer RootSums and no new complex constant at most growth[] times larger, or else smaller (LeafCount).";
+BetterQ::usage = "BetterQ[new, old] is True when the presentation new is preferred to old: fully real (no RootSum, no I) when old is not, whatever its size; else fewer RootSums and no new complex constant at most growth[] times larger, or else smaller (LeafCount).";
 CollectCoefficients::usage = "CollectCoefficients[e, x] writes the transcendental summands of e whose coefficients are rational multiples of one another with the common constant once.";
 TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpression written as the smallest of itself, its Simplify, its RootReduce and (positive bases) its PowerExpand.";
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
+RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite) found on a sample of the real line: the ArcTan summands whose argument passes through infinity there, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
+ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
+PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
 
 Begin["`Private`"];
 
 buildTime[] := 3;           (* CPU seconds for one step of building one candidate *)
-totalTime[] := 5;           (* CPU seconds for building all the candidates *)
+totalTime[] := 8;           (* CPU seconds for building all the candidates *)
+rawTime[] := 5;             (* CPU seconds for the combination pass on one candidate (2.3 s on the trinomial #^8 + 216 #^4 - 3888) *)
 verifyTime[] := 10;         (* CPU seconds for verifying one candidate *)
 maxDegree[] := 12;          (* RootSum polynomials above this degree are left alone *)
 explicitGrowth[] := 5;      (* per root: the explicit sum over the roots, before the real form *)
 growth[] := 2;
-realGrowth[] := 3;
 rootMaxLeaves[] := 30;      (* the largest explicit root (LeafCount) *)
-rawMaxLeaves[] := 5000;     (* the largest candidate given to the combination pass (its symbols, the formal radicals, keep it polynomial) *)
+(* the largest candidate given to the combination pass; past it the real form *)
+(* is a candidate as it stands.  Not a size veto but a time guard: on numbers *)
+(* written out as nested radicals the pass runs inside calls the CPU budget  *)
+(* cannot interrupt (G-s2026-cbrt-mixed-013 of benchmark 265: 5089 leaves,   *)
+(* 40 s against a 2.5 s budget); over formal radicals (polynomials in        *)
+(* symbols) it stays interruptible (Integrate[(4 x^2 - 5)/((3 x^4 - 4)        *)
+(* (x^2 + 1)^(1/4)), x]: 5133 leaves, combined in 0.3 s)                     *)
+rawMaxLeaves[] := If[$radicals === {} || $radicals === None, 5000, 20000];
 spellings[] := 2;           (* the spellings of a parametric root tried *)
 maxFormal[] := 4;           (* the most formal radicals in one candidate *)
 maxMemory[] := 10^9;        (* bytes the candidates may allocate *)
@@ -209,11 +243,58 @@ kthRoots[{rho_, theta_}, k_Integer] := Module[{us},
 (* for the least d | k with rho^(d/k) rational ((1/16)^(1/8) is s, s^2 = 1/2)  *)
 (* A radical that denests (Sqrt[17 - 12 Sqrt[2]] = 3 - 2 Sqrt[2]) is written   *)
 (* out instead: the combination pass needs to see it.                          *)
-formalRoot[rho_, k_Integer] := Module[{d = SelectFirst[Divisors[k], rationalQ[rho^(#/k)] &, k], t},
+formalRoot[rho_, k_Integer] := Module[{d = SelectFirst[Divisors[k], rationalQ[rho^(#/k)] &, k], t, c},
   t = tidyConst[rho^(1/k)];
   Which[d === 1, rho^(1/k),
-        LeafCount[t] < LeafCount[rho^(1/k)], t,
-        d === k, formalRadical[rho, k], True, formalRadical[rho^(d/k), d]]];
+        (* an irrational radical that denests is written out *)
+        !rationalQ[rho] && LeafCount[t] < LeafCount[rho^(1/k)] && FreeQ[t, Power[b_, _Rational] /; !rationalQ[b]], t,
+        (* a rational rho = U^k W (1250 = 5^4 2): U times a formal radical of W  *)
+        rationalQ[rho], With[{u = kthPowerPart[rho, k]}, With[{w = rho/u^k},
+          With[{dw = SelectFirst[Divisors[k], rationalQ[w^(#/k)] &, k]},
+            u If[dw === k, formalRadical[w, k], formalRadical[w^(dw/k), dw]]]]],
+        (* an irrational rho (the roots in #^k of a trinomial: rho = 36 (2 Sqrt[3] - 3)) *)
+        (* as its rational content c times a formal radical of rho/c                  *)
+        True, c = rationalContent[rho]; tidyConst[c^(1/k)] formalRadical[Expand[rho/c], k]]];
+(* powerContent[C, k]: {U, W} with C = U^k W for the rational function C over  *)
+(* Q(params): every factor of numerator and denominator (and every prime of     *)
+(* their integer contents, below 10^30) with exponent e goes to U with          *)
+(* Round[e/k] and to W with the rest, of absolute value <= k/2: the radical of  *)
+(* W is the least.  1/(b^3 (b - a)) with k = 4: U = 1/b, W = b/(b - a).  W is    *)
+(* kept as a product (Together would expand (a + 2 b)^3).                       *)
+powerContent[C_, k_Integer] := Module[{fs = {}, add, t = Together[C], u = 1, w = 1},
+  If[MatchQ[t, _Integer | _Rational] || !FreeQ[C, Power[_, _Rational] | Complex | Root], Return[{1, C}]];
+  add[p_, sg_] := Do[With[{b = fc[[1]], m = sg fc[[2]]},
+      Which[
+        b === 1, Null,
+        IntegerQ[b] && Abs[b] <= 10^30,
+          If[b < 0, w = w (-1)^m];
+          Do[AppendTo[fs, {q[[1]], m q[[2]]}], {q, FactorInteger[Abs[b]]}],
+        True, AppendTo[fs, {b, m}]]],
+    {fc, FactorList[p]}];
+  add[Numerator[t], 1]; add[Denominator[t], -1];
+  Do[With[{q = Round[f[[2]]/k]}, u = u f[[1]]^q; w = w f[[1]]^(f[[2]] - k q)], {f, fs}];
+  {u, w}];
+(* the positive rational content of a number polynomial in radicals of rationals *)
+rationalContent[r_] := Module[{at = DeleteDuplicates[Cases[{r}, Power[_Integer | _Rational, _Rational], {0, Infinity}]], ys, cs},
+  ys = Table[Unique["rc"], {Length[at]}];
+  cs = If[at === {}, {r}, Last /@ CoefficientRules[Expand[r /. Thread[at -> ys]], ys]];
+  If[!AllTrue[cs, rationalQ], 1, (GCD @@ (Numerator /@ cs))/(LCM @@ (Denominator /@ cs))]];
+collectArgs[e_, gens_List, x_Symbol] := e /. {r_RootSum :> r,
+  Log[a_] /; !FreeQ[a, x] :> Log[Trager`Private`tidyLog[collectArg1[a, gens, x], x]],
+  (h : ArcTan | ArcTanh)[a_] /; !FreeQ[a, x] :> h[collectArg1[a, gens, x]]};
+(* collectRadicalArg without the Simplify of collectArg: the smaller of a and   *)
+(* its collected form                                                          *)
+collectArg1[a_, gens_List, x_Symbol] := collectArg1[a, gens, x, 1];
+(* the collected form taken up to r times the size of a *)
+collectArg1[a_, gens_List, x_Symbol, r_] := With[{gs = Select[gens, !FreeQ[a, Power[#[[1]], _Rational]] &]},
+  If[gs === {}, a, With[{c = Trager`Private`collectRadicalArg[a, gs, x]}, If[LeafCount[c] <= r LeafCount[a], c, a]]]];
+SetAttributes[dbgTime, HoldRest];
+dbgTime[l_, e_] := If[TrueQ[$rspDebug], With[{t0 = TimeUsed[]}, With[{v = e}, Print["  ", l, " ", TimeUsed[] - t0]; v]], e];
+dbg[a___] := If[TrueQ[$rspDebug], Print[a]];
+(* the largest rational u > 0 with u^k | rho (numerator and denominator) *)
+kthPowerPart[rho_, k_Integer] := Module[{f},
+  f[n_] := If[n > 10^30, 1, Times @@ (#[[1]]^Quotient[#[[2]], k] & /@ FactorInteger[n])];
+  f[Abs[Numerator[rho]]]/f[Denominator[rho]]];
 rationalQ[c_] := MatchQ[c, _Integer | _Rational];
 kthRoots[None, _] := None;
 
@@ -230,7 +311,10 @@ paramCoefficientQ[c_, z_] := FreeQ[c, z] && !NumericQ[c] && FreeQ[c, Power[_, _R
 (* is written directly.                                                        *)
 $radicals = None;
 formalRadical[B_, k_Integer] := If[ListQ[$radicals],
-  With[{s = Unique["RootSumPresent`Private`rs"]}, AppendTo[$radicals, {s, B, k}]; s],
+  (* one symbol per radical: the roots of a family share their constants *)
+  With[{old = SelectFirst[$radicals, #[[2]] === B && #[[3]] === k &, None]},
+    If[old =!= None, old[[1]],
+      With[{s = Unique["RootSumPresent`Private`rs"]}, AppendTo[$radicals, {s, B, k}]; s]]],
   B^(1/k)];
 paramRoots[p_, z_Symbol, v_Integer] := Module[{e, cl, nz, C, k, us, base, d},
   e = Exponent[p, z];
@@ -246,7 +330,11 @@ paramRoots[p_, z_Symbol, v_Integer] := Module[{e, cl, nz, C, k, us, base, d},
         v === 2 && EvenQ[k], us = Table[unitRoot[(1 + 2 j)/k], {j, 0, k - 1}]; base = Together[-C],
         True, Return[$Failed, Module]];
       If[MemberQ[us, None], Return[None, Module]];
-      With[{c = formalRadical[base, k]}, (c #) & /@ us],
+      (* C = U^k W: the perfect k-th powers taken out of the parametric constant *)
+      (* (powerContent), the formal radical of W alone: x^6/((b + x^4)          *)
+      (* (2 x^4 - a)^(3/4)) over ((a + 2 b)/b)^(1/4), leaf 337, where the        *)
+      (* radical of C = b^3/(256 (a + 2 b)^3) gives 569                          *)
+      With[{uw = powerContent[base, k]}, With[{c = uw[[1]] formalRadical[uw[[2]], k]}, (c #) & /@ us]],
     e === 2,                                  (* a quadratic: the discriminant *)
       If[v =!= 1, Return[$Failed, Module]];
       d = Together[cl[[2]]^2 - 4 cl[[1]] cl[[3]]];
@@ -282,7 +370,7 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   If[v =!= 1, Return[$Failed]];
   If[e === 1, Return[{-Coefficient[p, z, 0]/Coefficient[p, z, 1]}]];
   k = GCD @@ (First /@ Select[Transpose[{Range[0, e], CoefficientList[p, z]}], #[[2]] =!= 0 &]);
-  If[e/k > 2, Return[None]];
+  If[e/k > 2, Return[If[e/k <= 4 && k <= 2 && AllTrue[CoefficientList[p, z], rationalQ], abelianRoots[p, z, k], None]]];
   cl = CoefficientList[p, z][[1 ;; -1 ;; k]];   (* p as a polynomial in w = z^k *)
   ws = If[Length[cl] === 2, {-cl[[1]]/cl[[2]]},
     d = Together[cl[[2]]^2 - 4 cl[[1]] cl[[3]]];
@@ -299,6 +387,58 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   (* the family large, and the combination pass slow: left as a RootSum         *)
   (* (with formal radicals, rootMaxLeaves[] bounds the constant beside them)   *)
   If[!FreeQ[rs, None] || Max[LeafCount /@ rs] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+
+(* The roots of p(z), of degree 3 or 4 in w = z^k (k = 1, 2) over Q, when p   *)
+(* in w splits into factors of degree <= 2 over a real quadratic field Q(g)    *)
+(* (g = Sqrt[d], d among 2, 3, 5, 6 and the squarefree part of the            *)
+(* discriminant and its primes): z^8 + 3852 z^6 + ... over Q(Sqrt[2]), whose  *)
+(* roots in w are two conjugate pairs A +- I B.  A square root of A + I B is   *)
+(* +-(P + I Q), P = Sqrt[(|w| + A)/2], Q = Sqrt[(|w| - A)/2] (Q of the sign   *)
+(* of B), |w| = Sqrt[c/a] for the factor a w^2 + b w + c: real constants and  *)
+(* I, which the real form separates.  None when no field splits p.            *)
+abelianTime[] := 0.5;       (* CPU seconds for factoring over one field *)
+abelianRoots[p_, z_Symbol, k_Integer] := Module[{w = Unique["aw"], pw, d, sqf, gs, fl = None, ws = {}, cl},
+  cl = CoefficientList[p, z][[1 ;; -1 ;; k]];
+  pw = cl . (w^Range[0, Length[cl] - 1]);
+  d = Discriminant[pw, w];
+  If[d === 0, Return[None]];
+  (* the primes below 50 of odd multiplicity in the discriminant, by trial    *)
+  (* division (a full factorisation of a large discriminant can take          *)
+  (* minutes, and one GMP call is not interruptible), and their product       *)
+  sqf = Module[{n = Abs[Numerator[d] Denominator[d]], ps = {}},
+    Do[Module[{m = 0}, While[Mod[n, p] === 0, n = Quotient[n, p]; m++]; If[OddQ[m], AppendTo[ps, p]]],
+       {p, Prime[Range[15]]}];
+    ps];
+  gs = DeleteDuplicates[Select[Join[{Times @@ sqf}, sqf, {2, 3, 5, 6}], # > 1 &]];
+  Do[With[{fac = Quiet[Internal`CPUTimeConstrained[Factor[pw, Extension -> {Sqrt[g]}], abelianTime[], $Failed]]},
+       If[fac =!= $Failed,
+         With[{fs = Select[FactorList[fac], !FreeQ[#[[1]], w] &]},
+           If[AllTrue[fs, Exponent[#[[1]], w] <= 2 &] && Length[fs] > 1, fl = fs; Break[]]]]],
+     {g, gs}];
+  If[fl === None, Return[None]];
+  Do[With[{q = fac[[1]]},
+      With[{a2 = Coefficient[q, w, 2], a1 = Coefficient[q, w, 1], a0 = Coefficient[q, w, 0]},
+        If[Exponent[q, w] === 1, AppendTo[ws, {tidyConst[-a0/a1], 0}],
+          With[{dd = tidyConst[a1^2 - 4 a2 a0], A = tidyConst[-a1/(2 a2)]},
+            With[{sd = realSign[dd]},
+              Which[sd === None, Return[None, Module],
+                    sd[[1]] === 1, ws = Join[ws, {{tidyConst[A + Sqrt[dd]/(2 a2)], 0}, {tidyConst[A - Sqrt[dd]/(2 a2)], 0}}],
+                    True, With[{B = tidyConst[Sqrt[sd[[2]]]/(2 Abs[a2])], m = tidyConst[Sqrt[a0/a2]]},
+                      ws = Join[ws, {{A, B, m}, {A, -B, m}}]]]]]]]],
+    {fac, fl}];
+  (* w real: {w, 0}; complex: {A, B, |w|} *)
+  Join @@ (Function[wr, Which[
+      k === 1 && Length[wr] === 2, {wr[[1]]},
+      k === 1, {wr[[1]] + I wr[[2]]},
+      Length[wr] === 2, With[{rs = realSign[wr[[1]]]}, If[rs === None, Return[None, Module],
+        With[{r = sqrtConst[rs[[2]]]}, If[rs[[1]] === 1, {r, -r}, {I r, -I r}]]]],
+      True, With[{P = sqrtConst[tidyConst[(wr[[3]] + wr[[1]])/2]], Q = Sign[N[wr[[2]]]] sqrtConst[tidyConst[(wr[[3]] - wr[[1]])/2]]},
+        {P + I Q, -P - I Q}]]] /@ ws)];
+(* the square root of a positive real constant: a formal radical inside the    *)
+(* pass (formal mode), else written out and tidied                            *)
+sqrtConst[c_] := If[rationalQ[c] || !ListQ[$radicals] || !TrueQ[$formal], tidyConst[Sqrt[c]],
+  With[{t = tidyConst[Sqrt[c]]}, If[FreeQ[t, Power[b_, _Rational] /; !rationalQ[b]], t,
+    tidyConst[Sqrt[rationalContent[c]]] formalRadical[Expand[c/rationalContent[c]], 2]]]];
 
 $formal = False;  (* set by RootSumCandidates: a numeric radical root as a formal symbol, or written out *)
 
@@ -335,18 +475,14 @@ ExplicitRootSum[rs : RootSum[q_, body_], v_Integer] := Module[{z = Unique["z"], 
 
 RootSumCount[e_] := Count[e, _RootSum, {0, Infinity}];
 
-(* the largest degree of a RootSum polynomial of e: a fully real form of a     *)
-(* family of degree d has about d/2 terms, each about the size of the body,    *)
-(* with its constants beside them: d/2 + 1 times the RootSum for d >= 8        *)
-(* (realGrowth[] below, where it is the larger)                               *)
-realLimit[old_] := With[{d = rootSumDegree[old]}, If[d >= 8, d/2 + 1, realGrowth[]]];
-rootSumDegree[e_] := Max[0, Cases[e, RootSum[q_, _] :> With[{z = Unique["dz"]}, Exponent[q[z], z]], {0, Infinity}]];
-
 BetterQ[new_, old_] := Module[{rn = RootSumCount[new], ro = RootSumCount[old],
                                cn = !FreeQ[new, Complex], co = !FreeQ[old, Complex]},
   Which[
     cn && !co, False,
-    rn === 0 && !cn && (ro > 0 || co), LeafCount[new] <= realLimit[old] LeafCount[old],
+    (* a fully real form replaces a RootSum or a complex constant whatever its *)
+    (* size (the user's rule, 2026-12-11: a larger result is fine if it avoids *)
+    (* a root sum and is real and continuous)                                   *)
+    rn === 0 && !cn && (ro > 0 || co), True,
     rn < ro || (co && !cn), LeafCount[new] <= growth[] LeafCount[old],
     rn > ro, False,
     True, LeafCount[new] < LeafCount[old]]];
@@ -384,26 +520,50 @@ commonFactor[cs_List] := Factor[cs[[1]]];
 (* The candidates: the RootSums of F expanded (each spelling v of a parametric  *)
 (* root, while one exists), the explicit sums and the summands free of RootSum  *)
 (* put in real form and combined, the RootSums left as they were kept aside.    *)
-RootSumCandidates[f_, F_, x_Symbol] := Block[{$leafLimit = 2 realLimit[F] LeafCount[F]}, rootSumCandidates[f, F, x]];
-$leafLimit = Infinity;   (* a candidate larger than this before the tidy of its constants is dropped *)
-rootSumCandidates[f_, F_, x_Symbol] := Module[{gens, ts, rsT, plain, cands = {}, params},
+RootSumCandidates[f_, F_, x_Symbol] := rootSumCandidates[f, F, x];
+rootSumCandidates[f_, F_, x_Symbol] := Module[{gens, ts, rsT, plain, cands = {}, params, order},
   ts = Trager`Private`presentTerms[F, x];
   rsT = Total[Select[ts, !FreeQ[#, RootSum] &]];
   If[rsT === 0, Return[{}]];
   plain = Total[Select[ts, FreeQ[#, RootSum] &]];
   gens = Trager`Private`radicalGenerators[f, x];
   params = Trager`Private`tragerParamsOf[f, x];
+  order = If[irrationalRootsQ[rsT], Reverse[modes[]], modes[]];
   (* each candidate kept in $found as soon as it is built, so that a caller's  *)
-  (* budget expiring keeps what was found.  The formal numeric radicals only   *)
-  (* when the written-out ones gave no fully real form, and when some RootSum  *)
-  (* has numeric coefficients (a parametric root is formal either way)       *)
-  Do[If[md && (AnyTrue[cands, FreeQ[#, RootSum | Complex] &] || !numericRootSumQ[rsT]), Break[]];
-    Do[With[{c = Block[{$formal = md}, spellingCandidates[rsT, plain, gens, params, x, v]]},
-         cands = Join[cands, c]; If[ListQ[$found], $found = Join[$found, c]]],
-      {v, 1, spellings[]}],
-    {md, modes[]}];
+  (* budget expiring keeps what was found.  The second mode only when the      *)
+  (* first gave no combined fully real form (the real form itself, kept when  *)
+  (* the combination pass declines, does not count), and only when some       *)
+  (* RootSum has numeric coefficients (a parametric root is formal either      *)
+  (* way).  The formal radicals first for a family whose roots in #^k are     *)
+  (* irrational (a trinomial: #^4 = 36 (-3 +- 2 Sqrt[3])): written out, every  *)
+  (* power of the radical of an irrational number is a separate constant and  *)
+  (* the real form is three times larger, too large to combine in time.  The  *)
+  (* formal radicals also follow written-out ones whose real forms all jump    *)
+  (* on the real line (1/((x^4 + 2)^2 (x^4 + 1)^(1/4)): 1250^(1/4) as 5 s,     *)
+  (* s^4 = 2), but not the other way round.                                   *)
+  Block[{$combined = False},
+    Do[If[md =!= First[order] && (($combined && (First[order] || continuousCandidateQ[cands, f, x])) || !numericRootSumQ[rsT]), Break[]];
+      Do[With[{c = Block[{$formal = md}, spellingCandidates[rsT, plain, gens, params, x, v]]},
+           cands = Join[cands, c]; If[ListQ[$found], $found = Join[$found, c]]],
+        {v, 1, spellings[]}],
+      {md, order}]];
   DeleteDuplicates[DeleteCases[cands, F]]];
 $found = None;
+(* some fully real candidate is continuous on the real line (or not measured) *)
+continuousCandidateQ[cands_List, f_, x_Symbol] := AnyTrue[Select[cands, FreeQ[#, RootSum | Complex] &],
+  With[{j = Quiet[Internal`CPUTimeConstrained[RealJumps[f, #, x], 1, $Failed]]}, !ListQ[j] || j === {}] &];
+$combined = False;  (* set by spellingCandidates when the combination pass gave a real form *)
+(* a RootSum over a polynomial of degree 2 in #^k, k >= 2, numeric, whose roots *)
+(* in #^k are irrational *)
+irrationalRootsQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
+  With[{z = Unique["iz"]}, Module[{p = #[z], cl, k},
+    If[!PolynomialQ[p, z] || !AllTrue[CoefficientList[p, z], rationalQ], Return[False, Module]];
+    cl = CoefficientList[p, z];
+    k = GCD @@ (Flatten[Position[cl, c_ /; c =!= 0, {1}, Heads -> False]] - 1);
+    (* the quartics in #^k (k <= 2) of abelianRoots too *)
+    If[k <= 2 && MemberQ[{3, 4}, Exponent[p, z]/k], Return[True, Module]];
+    If[k < 2 || Exponent[p, z] =!= 2 k, Return[False, Module]];
+    With[{d = cl[[k + 1]]^2 - 4 cl[[1]] cl[[2 k + 1]]}, d > 0 && !rationalQ[Sqrt[d]]]]] &];
 numericRootSumQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
   With[{z = Unique["nz"]}, PolynomialQ[#[z], z] && AllTrue[CoefficientList[#[z], z], NumericQ]] &];
 
@@ -420,6 +580,7 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
       Module[{bad = False, r},
         r = rsT /. rr_RootSum :> With[{e1 = ExplicitRootSum[rr, v]}, If[e1 === $Failed, bad = True; rr, e1]];
         If[bad, $Failed, r]], buildTime[], $Failed]];
+    dbg["  [v=", v, " formal=", $formal, "] explicit ", TimeUsed[], " leaf ", LeafCount[ex], " rads ", Length[$radicals]];
     If[ex === $Failed || ex === rsT, Return[{}, Module]];
     (* more formal radicals than maxFormal[] make the real form's Together a     *)
     (* polynomial computation in too many symbols (a degree-12 family in #^3     *)
@@ -430,30 +591,313 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
     raw[e_] := If[LeafCount[e] > rawMaxLeaves[], $Failed, Quiet[Internal`CPUTimeConstrained[
       Block[{Trager`Private`tragerParams = ps},
         CollectCoefficients[reduceRadicals[Trager`Private`presentLogsRaw[e, gens, x], $radicals], x]],
-      buildTime[], $Failed]]];
+      rawTime[], $Failed]]];
     real[e_] := Quiet[Internal`CPUTimeConstrained[
       Block[{Trager`Private`tragerParams = ps}, Trager`Private`realForm[e, x]], buildTime[], $Failed]];
     ex = reduceRadicals[ex, $radicals];
     ts = Trager`Private`presentTerms[ex, x];
     left = Total[Select[ts, !FreeQ[#, RootSum] &]];
     ex = real[plain + Total[Select[ts, FreeQ[#, RootSum] &]]];
+    dbg["  real ", TimeUsed[], " leaf ", LeafCount[ex]];
     If[ex =!= $Failed, ex = reduceRadicals[ex, $radicals]];
-    (* a real form several times the size limit is not combined down to it *)
-    If[ex =!= $Failed && LeafCount[ex] > 4 $leafLimit, Return[{}, Module]];
-    If[ex =!= $Failed, ex = raw[ex]];
+    dbg["  reduce ", TimeUsed[], " leaf ", LeafCount[ex]];
     If[ex === $Failed, Return[{}, Module]];
+    (* the combination pass on the real form; the real form itself when it is  *)
+    (* too large for that pass or its budget expires: an antiderivative        *)
+    (* either way, and fully real                                              *)
+    ex = With[{c = raw[ex]}, dbg["  raw ", TimeUsed[], " ", If[c === $Failed, "FAILED", LeafCount[c]]];
+      If[c === $Failed, ex, If[FreeQ[left, RootSum] && FreeQ[c, Complex], $combined = True]; c]];
     (* ArcTanh oriented again once the formal radicals are numbers: the       *)
     (* orientation is read off sample points, where a symbol has no value     *)
-    Map[Function[G, If[LeafCount[G] > $leafLimit, Nothing,
-        Quiet[Internal`CPUTimeConstrained[TidyConstants[If[$radicals === {}, G, Trager`Private`arcTanhOrient[G, x]]], buildTime[], G]]]],
-      backSubstitute[left + ex, $radicals]]]];
+    (* the constants tidied with the formal radicals still symbols (a radical  *)
+    (* of 2 Sqrt[3] - 3 is not merged with the numbers beside it), then each    *)
+    (* written back and ArcTanh oriented again: the orientation is read off      *)
+    (* sample points, where a symbol has no value                               *)
+    (* the arguments collected again in the powers of the radicals (the        *)
+    (* reduction of the formal radicals expanded them), their content taken    *)
+    (* out, the constant content of a logarithm dropped                        *)
+    ex = Quiet[Internal`CPUTimeConstrained[collectArgs[ex, gens, x], buildTime[], ex]];
+    dbg["  collect ", TimeUsed[], " ", LeafCount[ex]];
+    ex = Quiet[Internal`CPUTimeConstrained[TidyConstants[left + ex], buildTime[], left + ex]];
+    dbg["  tidy ", TimeUsed[], " ", LeafCount[ex], "\n", InputForm[ex], "\n", $radicals];
+    Map[Function[G, If[$radicals === {}, G,
+        Quiet[Internal`CPUTimeConstrained[Trager`Private`arcTanhOrient[G, x], buildTime[], G]]]],
+      backSubstitute[ex, $radicals]]]];
 
-PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands},
-  If[FreeQ[F, RootSum] || !FreeQ[f, Complex], Return[F]];
-  cands = BoundedCandidates[f, F, x, totalTime[]];
-  cands = SortBy[Select[cands, BetterQ[#, F] &], {RootSumCount[#], LeafCount[#]} &];
-  Do[If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], verifyTime[], False]]], Return[G, Module]],
-     {G, cands}];
+(* ---- continuity on the real line ------------------------------------------- *)
+
+jumpGrid[] := 241;          (* sample points of the real line, x = tan(theta) *)
+repairTime[] := 3;          (* CPU seconds for the continuity repair of one answer (anytime: the progress is kept) *)
+
+(* the summands c ArcTan[a] of e (c free of x): {{c, a}, ...} *)
+arcTanTerms[e_, x_Symbol] := Module[{ts = Trager`Private`presentTerms[e, x]},
+  Join @@ (Function[t, With[{as = Cases[{t}, ArcTan[a_] /; !FreeQ[a, x], {0, Infinity}]},
+     If[Length[as] === 1 && FreeQ[Together[t/as[[1]]], x], {{Together[t/as[[1]]], as[[1, 1]]}}, {}]]] /@ ts)];
+
+realNum[v_] := If[NumberQ[v] && Abs[Im[v]] <= 10^-9 (1 + Abs[v]), Re[v], None];
+numAt[e_, x_Symbol, x0_] := realNum[Quiet[N[e /. x -> x0]]];
+
+jumpPoints[] := jumpPoints[] = Table[N[Tan[Pi (i/(jumpGrid[] + 1) - 1/2)] + 1/1009], {i, jumpGrid[]}];
+
+(* The jumps of c ArcTan[a] on the real domain of f: {{x0, J}, ...}, J the     *)
+(* jump at x0 from left to right.  a passes through infinity between two      *)
+(* sample points where f and a are real and a changes sign; bisection tells a *)
+(* pole (|a| large at both ends, J = -c Sign[a(x0-)] Pi) from a zero, and     *)
+(* drops an interval that leaves the domain or where f is singular.  A        *)
+(* diagnostic, never a certificate: the answer is verified symbolically.       *)
+(* dom = {pts, fv}: the sample points and f's real values there (None off    *)
+(* the domain).                                                              *)
+termJumps[{c_, a_}, f_, x_Symbol, dom_List] := Module[{cv = realNum[N[c]], pts = dom[[1]], av, an, out = {}, lo, hi, alo, ahi, am, ok},
+  If[cv === None, Return[$Failed]];
+  (* the constants as machine numbers once: the argument at 241 points *)
+  an = Quiet[N[a]];
+  av = MapThread[If[#2 === None, None, numAt[an, x, #1]] &, dom];
+  Do[If[av[[i]] =!= None && av[[i + 1]] =!= None && av[[i]] != 0 && av[[i + 1]] != 0 && Sign[av[[i]]] =!= Sign[av[[i + 1]]],
+       lo = pts[[i]]; hi = pts[[i + 1]]; alo = av[[i]]; ahi = av[[i + 1]]; ok = True;
+       Do[With[{m = (lo + hi)/2},
+            If[numAt[f, x, m] === None, ok = False; Break[]];
+            am = numAt[an, x, m];
+            If[am === None || am == 0, ok = False; Break[]];
+            If[Sign[am] === Sign[alo], lo = m; alo = am, hi = m; ahi = am];
+            If[hi - lo < 10^-11 (1 + Abs[lo]), Break[]]], {60}];
+       If[ok && Min[Abs[alo], Abs[ahi]] > 10^3,
+         With[{fl = numAt[f, x, lo], fh = numAt[f, x, hi]},
+           If[fl =!= None && fh =!= None && Max[Abs[fl], Abs[fh]] < 10^6,
+             AppendTo[out, {(lo + hi)/2, -cv Sign[alo] N[Pi]}]]]]],
+     {i, Length[pts] - 1}];
+  out];
+
+(* the jumps of a sum: coincident jumps added, those that cancel dropped *)
+sumJumps[js_List] := Module[{s = SortBy[js, First], cl = {}},
+  Do[If[cl =!= {} && Abs[j[[1]] - cl[[-1, 1]]] < 10^-6 (1 + Abs[j[[1]]]),
+       cl[[-1, 2]] += j[[2]], AppendTo[cl, j]], {j, s}];
+  Select[cl, Abs[#[[2]]] > 10^-6 &]];
+
+domainSample[f_, x_Symbol] := With[{pts = jumpPoints[]}, {pts, numAt[f, x, #] & /@ pts}];
+
+RealJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], js, dom},
+  If[ts === {}, Return[{}]];
+  If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
+  dom = domainSample[f, x];
+  js = termJumps[#, f, x, dom] & /@ ts;
+  If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
+
+(* Rioboo: a sum of ArcTans of polynomials in g with the derivative of         *)
+(* I Log[(A + I B)/(A - I B)] = -2 ArcTan[B/A]' (RiobooAtan of               *)
+(* mixed/logrewrite.m, over Together instead of that package's field         *)
+(* canonical form)                                                            *)
+rioboo[A0_, B0_, g_, d_: 0] := Module[{A = Expand[A0], B = Expand[B0], gg, dd, cc},
+  If[d > 12 || B === 0, Return[$Failed]];
+  If[Expand[Together[PolynomialRemainder[A, B, g]]] === 0, Return[2 ArcTan[Together[A/B]]]];
+  If[Exponent[A, g] < Exponent[B, g], Return[rioboo[-B, A, g, d + 1]]];
+  {gg, {dd, cc}} = PolynomialExtendedGCD[B, -A, g];
+  With[{r = rioboo[Together[dd], Together[cc], g, d + 1]}, If[r === $Failed, $Failed,
+    2 ArcTan[Together[(A dd + B cc)/gg]] + r]]];
+
+(* a square root of a + b s in Q(x)(s), s^2 = R: (alpha + beta s)^2 with      *)
+(* alpha^2 = (a +- Sqrt[a^2 - b^2 R])/2, beta = b/(2 alpha); None            *)
+towerSqrt[S_, s_Symbol, R_] := Module[{a = Together[Coefficient[S, s, 0]], b = Together[Coefficient[S, s, 1]], d, al},
+  If[!PolynomialQ[S, s] || Exponent[S, s] > 1, Return[None]];
+  If[b === 0, Return[Trager`Private`squareRootPoly[a]]];
+  d = Trager`Private`squareRootPoly[Together[a^2 - b^2 R]];
+  If[d === None, Return[None]];
+  Do[al = Trager`Private`squareRootPoly[Together[(a + sg d)/2]];
+     If[al =!= None && al =!= 0, Return[Together[al + b/(2 al) s], Module]], {sg, {1, -1}}];
+  None];
+
+rotations[] := {Infinity, 1, -1, 2, -2, 1/2, -1/2, 3, -3, 1/3, -1/3};
+(* ArcTan[a] rotated: ArcTan[(P - k Q)/(Q + k P)] = ArcTan[P/Q] - ArcTan[k]    *)
+(* (mod Pi), k = Infinity the reciprocal -ArcTan[Q/P]                         *)
+rotate[a_, k_] := With[{t = Together[a]}, With[{P = Numerator[t], Q = Denominator[t]},
+  If[k === Infinity, -ArcTan[Together[Q/P]], ArcTan[Together[(P - k Q)/(Q + k P)]]]]];
+
+(* The forms of ArcTan[a] (the same derivative, other jumps): rotations,      *)
+(* Rioboo in x (a radical-free quotient) and in each radical generator,       *)
+(* half angles 2 ArcTan[P/(r + Q)], r^2 = P^2 + Q^2 in the radical tower.     *)
+formTime[] := 0.5;          (* CPU seconds for building one form of an ArcTan *)
+(* e with every radical of x and every maximal numeric radical replaced by a   *)
+(* fresh symbol: {e', back}.  The rotations and Rioboo's steps are addition    *)
+(* formulas of ArcTan, identities whatever the symbols' values, so they are    *)
+(* computed over Q of the symbols and written back.                            *)
+atomize[e_, x_Symbol] := Module[{cs, rx, syms, rules},
+  rx = DeleteDuplicates[Cases[e, Power[b_, _Rational] /; !FreeQ[b, x], {0, Infinity}]];
+  cs = DeleteDuplicates[Cases[e /. Thread[rx -> 0], c_ /; NumericQ[c] && !AtomQ[c] && !rationalQ[c] && !MatchQ[c, Complex[_, _]], {0, Infinity}]];
+  (* maximal numeric subexpressions only *)
+  cs = Select[cs, Function[c, !AnyTrue[cs, # =!= c && !FreeQ[#, c] &]]];
+  rules = Join[rx, cs];
+  syms = Table[Unique["at"], {Length[rules]}];
+  {e /. Thread[rules -> syms], Thread[syms -> rules]}];
+
+(* The forms of ArcTan[a] (the same derivative, other jumps): rotations,      *)
+(* Rioboo in x and in each radical generator (the radicals and the numeric    *)
+(* constants independent symbols), half angles 2 ArcTan[P/(r + Q)],           *)
+(* r^2 = P^2 + Q^2 in the radical tower.  Each under formTime[].             *)
+arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, back, n0, d0, sym, sback, P, Q, add},
+  add[e_] := With[{v = Internal`CPUTimeConstrained[e, formTime[], $Failed]},
+    If[v =!= $Failed && FreeQ[v, Complex | $Failed], AppendTo[out, v]]];
+  {sym, sback} = atomize[t, x];
+  sym = Together[sym]; P = Numerator[sym]; Q = Denominator[sym];
+  Do[add[rotate[sym, k] /. sback], {k, rotations[]}];
+  Do[If[!FreeQ[{P, Q}, g] && PolynomialQ[P, g] && PolynomialQ[Q, g],
+       add[With[{r = rioboo[Q, P, g]}, If[r === $Failed, $Failed, Expand[-(r /. sback)/2]]]]],
+     {g, Join[{x}, Select[First /@ sback, !FreeQ[# /. sback, x] &]]}];
+  (* the half angle over the generator y of index n, s = y^(n/2) *)
+  add[Module[{hs = {}},
+    {at, rel, back} = Trager`Private`presentAtoms[t, Select[gens, !FreeQ[t, #[[1]]] &], x];
+    at = Together[at];
+    n0 = Trager`Private`presentReduce[Numerator[at], rel]; d0 = Trager`Private`presentReduce[Denominator[at], rel];
+    With[{S = Together[Trager`Private`presentReduce[Expand[n0^2 + d0^2], rel]]},
+      Do[With[{y = rr[[1]], n = rr[[2]]},
+          Module[{s = Unique["hs"], Ss, r},
+            Ss = If[EvenQ[n], S /. y^k_. :> If[EvenQ[k], s^(k/2), Indeterminate], S];
+            r = Which[FreeQ[S, Alternatives @@ (First /@ rel)], Trager`Private`squareRootPoly[S],
+                      EvenQ[n] && FreeQ[Ss, Indeterminate] && FreeQ[Ss, Alternatives @@ (First /@ rel)],
+                        With[{z = towerSqrt[Expand[Ss], s, rr[[3]]]}, If[z === None, None, z /. s -> y^(n/2)]],
+                      True, None];
+            If[r =!= None, hs = Join[hs, {2 ArcTan[Together[n0/(r + d0)] /. back], 2 ArcTan[Together[n0/(d0 - r)] /. back]}]]]],
+        {rr, Select[rel, !FreeQ[#[[3]], x] &]}]];
+    hs]];
+  out = Flatten[out];
+  DeleteDuplicates[DeleteCases[out, ArcTan[a]]]]];
+
+(* The best form of one summand c ArcTan[a] given the jumps of the others     *)
+(* (rest): each form, and each ArcTan of a multi-term form (Rioboo) rotated   *)
+(* in turn; {form, its jumps, total} with the fewest jumps of the sum, ties    *)
+(* to the smaller form.                                                       *)
+maxDepth[] := 2;
+bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := Module[{best, cur, try},
+  cur = termJumps[{c, a}, f, x, dom];
+  best = {ArcTan[a], cur, sumJumps[Join[rest, cur]]};
+  try[form_] := Module[{pcs = arcTanTerms[c form, x], pj, g = form},
+    pj = termJumps[#, f, x, dom] & /@ pcs;
+    If[MemberQ[pj, $Failed] || !FreeQ[form, Complex], Return[Null, Module]];
+    (* the pieces of a sum (Rioboo) that still jump given their best forms in   *)
+    (* turn, one level down                                                    *)
+    If[Length[pcs] > 1 && depth < maxDepth[],
+      Do[If[pj[[i]] =!= {},
+           With[{sb = bestForm[pcs[[i]], Join[rest, Join @@ Drop[pj, {i}]], f, x, dom, gens, depth + 1]},
+             If[sb[[1]] =!= ArcTan[pcs[[i, 2]]] && scoreLess[sb[[3]], sumJumps[Join[rest, Join @@ pj]]],
+               g = g /. ArcTan[pcs[[i, 2]]] -> sb[[1]]; pj[[i]] = sb[[2]]]]],
+         {i, Length[pcs]}]];
+    With[{tj = sumJumps[Join[rest, Join @@ pj]]},
+      If[scoreLess[tj, best[[3]]] || (!scoreLess[best[[3]], tj] && best[[1]] =!= ArcTan[a] && LeafCount[g] < LeafCount[best[[1]]]),
+        best = {g, Join @@ pj, tj}]]];
+  Do[If[best[[3]] === {} && best[[1]] =!= ArcTan[a] && Length[arcTanTerms[best[[1]], x]] === 1, Break[]];
+     With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
+       dbg[StringRepeat["  ", depth], "form ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
+     {form, dbgTime["forms", Quiet[Internal`CPUTimeConstrained[arcTanForms[a, gens, x], 8 formTime[], {}]]]}];
+  best];
+
+(* ContinuityRepair[f, F, x]: {G, jumps}, G the antiderivative F with each of  *)
+(* its ArcTan summands that jumps on the real domain of f replaced, one at a   *)
+(* time, by the form with the fewest jumps of the sum; jumps those of G       *)
+(* ($Failed when they cannot be measured: symbolic parameters).  Unverified.   *)
+ContinuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
+  ts = arcTanTerms[F, x];
+  If[ts === {}, Return[{F, {}}]];
+  If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[{F, $Failed}]];
+  gens = Trager`Private`radicalGenerators[f, x];
+  dom = domainSample[f, x];
+  js = termJumps[#, f, x, dom] & /@ ts;
+  If[MemberQ[js, $Failed], Return[{F, $Failed}]];
+  cur = sumJumps[Join @@ js];
+  $repairState = {F, cur, Length[cur]};
+  Do[If[cur === {}, Break[]];
+     If[js[[i]] === {}, Continue[]];
+     b = bestForm[ts[[i]], Join @@ Drop[js, {i}], f, x, dom, gens];
+     If[scoreLess[b[[3]], cur],
+       G = G /. ArcTan[ts[[i, 2]]] -> b[[1]];
+       js[[i]] = b[[2]]; cur = b[[3]];
+       (* the progress kept for a caller whose budget expires *)
+       If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}]],
+     {i, Length[ts]}];
+  (* two summands c ArcTan[u] +- c ArcTan[v] that still jump, as one,         *)
+  (* c ArcTan[(u +- v)/(1 -+ u v)] (the addition formula), in its best form   *)
+  If[cur =!= {}, Module[{ts2 = arcTanTerms[G, x], js2, done = False},
+    js2 = termJumps[#, f, x, dom] & /@ ts2;
+    Do[If[done || cur === {}, Break[]];
+       If[i < j && js2[[i]] =!= {} && js2[[j]] =!= {} && MemberQ[{1, -1}, Together[ts2[[j, 1]]/ts2[[i, 1]]]],
+         Module[{sg = Together[ts2[[j, 1]]/ts2[[i, 1]]], u = ts2[[i, 2]], v = ts2[[j, 2]], w, sb},
+           w = With[{av = atomize[{u, v}, x]}, Together[(av[[1, 1]] + sg av[[1, 2]])/(1 - sg av[[1, 1]] av[[1, 2]])] /. av[[2]]];
+           sb = bestForm[{ts2[[i, 1]], w}, Join @@ Delete[js2, {{i}, {j}}], f, x, dom, gens];
+           If[scoreLess[sb[[3]], cur],
+             G = G /. {ArcTan[u] -> sb[[1]], ArcTan[v] -> 0}; cur = sb[[3]]; done = True;
+             If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}]]]],
+       {i, Length[ts2]}, {j, Length[ts2]}]]];
+  (* the new arguments collected in the powers of the radicals, as the       *)
+  (* presentation pass writes them (an identity in each argument)            *)
+  (* the result measured again as a whole, collected and not (the jumps of  *)
+  (* its pieces were added up term by term; a collected argument is the same *)
+  (* function, but the sample sees it afresh): the repair is kept only when  *)
+  (* the whole has fewer jumps than F                                        *)
+  Module[{j0 = sumJumps[Join @@ (termJumps[#, f, x, dom] & /@ ts)], gc, jg, jc},
+    If[G === F, Return[{F, j0}, Module]];
+    gc = With[{old = Cases[F, ArcTan[a_] :> a, {0, Infinity}]},
+      G /. ArcTan[a_] /; !FreeQ[a, x] && !MemberQ[old, a] :> ArcTan[collectArg1[a, gens, x, 5/4]]];
+    jc = wholeJumps[f, gc, x, dom];
+    If[ListQ[jc] && Length[jc] < Length[j0] && smallRepairQ[gc, F], Return[{gc, jc}, Module]];
+    jg = wholeJumps[f, G, x, dom];
+    If[ListQ[jg] && Length[jg] < Length[j0] && smallRepairQ[G, F], {G, jg}, {F, j0}]]];
+wholeJumps[f_, G_, x_Symbol, dom_List] := With[{js = termJumps[#, f, x, dom] & /@ arcTanTerms[G, x]},
+  If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
+(* A repair may make the answer larger, up to repairGrowth[] times (plus 100   *)
+(* leaves).  The one measured exception: x^3/(x^3 + 2)^(1/3), whose ArcTan    *)
+(* jumps at x = -1, repaired by four ArcTans at leaf 1186 against 129; such   *)
+(* an answer keeps its jump (reported by RealJumps).                          *)
+repairGrowth[] := 3;
+smallRepairQ[G_, F_] := LeafCount[G] <= repairGrowth[] LeafCount[F] + 100;
+
+(* the jumps of a sum compared: fewer, else smaller in total *)
+jumpScore[j_List] := {Length[j], Total[Abs[j[[All, 2]]]]};
+scoreLess[j1_List, j2_List] := With[{s1 = jumpScore[j1], s2 = jumpScore[j2]},
+  s1[[1]] < s2[[1]] || (s1[[1]] === s2[[1]] && s1[[2]] < s2[[2]] - 10^-6)];
+
+(* The repaired form of a verified antiderivative G: {G', jumps}, G' = G when   *)
+(* nothing is repaired or the repair does not verify (ok[G'], the caller's     *)
+(* verifier under its time limit), jumps those of G' on the real domain of f   *)
+(* ($Failed: not measured, symbolic parameters).  Under repairTime[] and       *)
+(* maxMemory[]; on expiry G with its jumps.                                    *)
+$repairState = {None, {}, Infinity};
+continuousForm[f_, G_, x_Symbol, ok_] := continuousForm[f, G, x, ok, repairTime[]];
+continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
+  If[FreeQ[G, ArcTan], Return[{G, {}}]];
+  r = Block[{$repairState = {G, $Failed, Infinity}},
+    With[{v = Quiet[MemoryConstrained[Internal`CPUTimeConstrained[ContinuityRepair[f, G, x], t, $Failed], maxMemory[], $Failed]]},
+      (* on expiry, the repair so far *)
+      If[v === $Failed && $repairState[[1]] =!= G, Take[$repairState, 2], v]]];
+  Which[
+    r === $Failed, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]},
+    r[[1]] === G || ok[r[[1]]], r,
+    True, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]}]];
+
+PresentContinuous[f_, F_, x_Symbol, verify_] := PresentContinuous[f, F, x, verify, repairTime[]];
+PresentContinuous[f_, F_, x_Symbol, verify_, t_] := If[!FreeQ[f, Complex] || FreeQ[F, ArcTan], F,
+  First[continuousForm[f, F, x, TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, t]]];
+
+maxRealTried[] := 2;        (* verified real candidates tried for one without jumps *)
+PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r},
+  If[!FreeQ[f, Complex], Return[F]];
+  If[FreeQ[F, RootSum], Return[PresentContinuous[f, F, x, verify]]];
+  ok = TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &;
+  cands = Select[BoundedCandidates[f, F, x, totalTime[]], BetterQ[#, F] &];
+  (* the continuous ones first (RealJumps, a numeric diagnostic: it orders,   *)
+  (* the verifier decides), each by size: a small candidate repaired into a    *)
+  (* larger form is taken only after the continuous ones                       *)
+  real = SortBy[Select[cands, FreeQ[#, RootSum | Complex] &],
+    {With[{j = Quiet[Internal`CPUTimeConstrained[RealJumps[f, #, x], 1, $Failed]]}, If[ListQ[j], Length[j], 0]] &, LeafCount}];
+  other = SortBy[Select[cands, !FreeQ[#, RootSum | Complex] &], {RootSumCount[#], LeafCount[#]} &];
+  (* the smallest fully real candidate that verifies and is continuous on the  *)
+  (* real domain of f once its jumps are repaired; else the one with the       *)
+  (* fewest jumps                                                              *)
+  Do[If[n >= maxRealTried[], Break[]];
+     If[!ok[G], Continue[]];
+     n++;
+     r = continuousForm[f, G, x, ok];
+     If[!ListQ[r[[2]]] || r[[2]] === {}, Return[r[[1]], Module]];
+     If[best === None || Length[r[[2]]] < Length[best[[2]]], best = r],
+     {G, real}];
+  If[best =!= None, Return[best[[1]], Module]];
+  Do[If[ok[G], Return[G, Module]], {G, other}];
   F];
 
 End[];

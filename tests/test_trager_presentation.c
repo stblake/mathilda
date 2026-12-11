@@ -66,8 +66,10 @@ static void test_real_quadratic_families(void) {
 
 static void test_rootsum_content(void) {
     /* the reference poles (-1 + x)^k and (-2 + 2 x) leave the RootSum families */
+    /* (since the real presentation of RootSumPresent.m the cubic family is
+     * written out as one ArcTan and one Log: no RootSum is left at all) */
     TR_TRUE("With[{r = prRun[x/((x^3 - 1)^(1/3) (1 + x^3))]}, prOK[x/((x^3 - 1)^(1/3) (1 + x^3)), r] &&"
-            " Cases[r, _RootSum, {0, Infinity}] =!= {} && FreeQ[Cases[r, _RootSum, {0, Infinity}], -1 + x]]");
+            " FreeQ[Cases[r, _RootSum, {0, Infinity}], -1 + x] && FreeQ[r, RootSum | Complex]]");
     TR_TRUE("With[{f = 1/(x^2 ((x + 1)/(x - 1))^(1/5))}, With[{r = prRun[f]}, prOK[f, r] &&"
             " FreeQ[Cases[r, _RootSum, {0, Infinity}], -2 + 2 x]]]");
 }

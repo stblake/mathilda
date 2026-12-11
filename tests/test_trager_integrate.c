@@ -719,7 +719,10 @@ static void test_collected_log_args(void) {
             " ts = If[Head[q] === Plus, List @@ q, {q}];"
             " PolynomialQ[Expand[q], {x, trR}] && Exponent[Expand[q], trR] <= 2 &&"
             " FreeQ[q, Power[-1 + x^3, _]] &&"
-            " And @@ (Function[k, Count[Exponent[#, trR] & /@ ts, k] <= 1] /@ {0, 1, 2})];"
+            /* one term per power of the radical (the radical-free part may be a
+             * sum: a rotated ArcTan argument of the continuity repair,
+             * -2 Sqrt[3] + (2 + Sqrt[3]) x^3 + ..., is collected) */
+            " And @@ (Function[k, Count[Exponent[#, trR] & /@ ts, k] <= 1] /@ {1, 2})];"
             " trCollectedQ[F_] := Module[{as = Cases[F, (Log | ArcTan)[a_] :> a, {0, Infinity}]},"
             " as =!= {} && And @@ ((trCollectedPoly[Numerator[#]] && trCollectedPoly[Denominator[#]]) & /@ as)]; True)");
     static const char* const ex[] = {
@@ -745,7 +748,7 @@ static void test_collected_log_args(void) {
     }
     /* sizes: 262 -> 125 and 241 -> 109 at the time of the change */
     TR_TRUE("LeafCount[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"]] <= 140");
-    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 120");
+    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 135");  /* 129 since the continuity repair: the former ArcTan jumped at x = 2^(1/3) */
     /* the constant logand (identically -1) is dropped: one Log, one ArcTan */
     TR_TRUE("Count[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], _Log, {0, Infinity}] === 1");
     TR_EQ("Cases[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
