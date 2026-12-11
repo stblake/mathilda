@@ -6170,6 +6170,21 @@ over the sampler):
    outermost integrand** — reduced sub-integrals are finished by the direct
    strategy and the rest of the cascade.
 
+   **Degree gate.** When `f` and `u(x)` are algebraic in `x` (rational
+   operations and rational powers only), a kernel is declined before its
+   relation is computed if the reduced integrand `g = f/u'` has a higher
+   algebraic degree over `Q(u)` than `f` has over `Q(x)`. The degree of `f` is
+   bounded by `D`, the product of its radical indices. The degree of `g` is the
+   degree in `G` of the squarefree eliminant of `{G == g, 17/11 == u(x)}`,
+   which is a zero-dimensional elimination on one fibre and costs a few ms.
+   That substitution would make the integral harder, and its full relation is
+   the expensive part. On
+   `x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])` (`D = 4`), eight of
+   the eleven kernels have degree 8–16. Their Eliminate calls ran for minutes
+   at more than 1 GB, or their `Solve` + `Cancel` steps took 13–16 s each. The
+   explicit method now declines in about 2 s. Transcendental integrands are not
+   gated.
+
 The reduced integral re-enters the full `Integrate`, so substitutions compose.
 `Integrate` takes a **`TimeConstraint`** option (default **3**, `Infinity` for no
 budget; `Options[Integrate]`). It gives this stage a CPU-time deadline, armed

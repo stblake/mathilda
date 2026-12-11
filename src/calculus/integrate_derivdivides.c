@@ -839,10 +839,164 @@ static Expr* try_direct_kernel(const Expr* f, const Expr* x, const Expr* w) {
 /* Strategy 2: Eliminate / Solve with branch selection                    */
 /* ---------------------------------------------------------------------- */
 
+/* --- Gate: the degree of the reduced integrand over Q(u) -------------------
+ *
+ * When f and w are ALGEBRAIC in x (built from x and constants by Plus, Times
+ * and powers with rational exponents) they live in the function field
+ * K = Q(x)(r_1, ..., r_k) of the radicals r_i = b_i^(1/q_i), of degree
+ * [K : Q(x)] <= D = prod q_i over Q(x).  The Eliminate relation computed below
+ * is the minimal polynomial of the reduced integrand g = f/w' over Q(u), u = w,
+ * and its degree in Dt[y] is
+ *     n = [Q(u, g) : Q(u)].
+ * A substitution with n > D trades an integrand of algebraic degree <= D for
+ * one of degree n over the new variable: it makes the integral harder, never
+ * easier, so it is not a derivative-divides substitution.  The ones this
+ * strategy exists for have n = 1 or 2 (u = Sqrt[x] and Sqrt[1 + Sqrt[x]]:
+ * n = 1; u = x^4 over x^3 Sqrt[1 + x^2] Sqrt[1 - x^2]: n = 2 <= D = 4).
+ *
+ * Every point of the auxiliary-radical variety over u = u0 satisfies P(g, u0)
+ * = 0 for the minimal relation P in Q[G, u] (P has rational coefficients, so
+ * it holds on every conjugate component too).
+ *
+ * Measuring n is cheap even when the relation is not.  On a fibre u = u0 the
+ * system {G == g, u0 == w} is zero-dimensional, and its eliminant in G has one
+ * root per distinct value of g over the points of the curve where w = u0 --
+ * n of them for a generic u0, at most n for any u0 (fibres only merge at a
+ * branch point and lose the points at a pole of g).  A fixed rational u0
+ * therefore never over-counts, so the gate can only decline a kernel whose n
+ * really exceeds D; a non-radical eliminant is reduced to its squarefree part
+ * first.
+ *
+ * Measured on x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]]) (D = 4):
+ * the fibre probes of all eleven kernels take 1-30 ms and give n = 4, 8, 12,
+ * 16.  The full relations of the n = 12, 16 kernels (x^4, x Sqrt[..] Sqrt[..],
+ * 1 - x Sqrt[..] Sqrt[..]) each ran for minutes and >1 GB inside Eliminate;
+ * the n = 8 kernels (x^2, 1 + x^2, 1 - x^2 - Sqrt[1 + x^2]) finished their
+ * Eliminate in <1.5 s and then spent 13-16 s each in Solve + Cancel on
+ * nested-radical branches of degree-23 polynomials, none of them usable.
+ * Transcendental f or w (no curve, an infinite fibre) are not gated and keep
+ * the deadline as their only bound. */
+
+/* Reads a numeric exponent as p/q (q > 0); false for anything else. */
+static bool dd_rational_exponent(const Expr* e, int64_t* p, int64_t* q) {
+    if (e->type == EXPR_INTEGER) { *p = e->data.integer; *q = 1; return true; }
+    if (head_is((Expr*)e, SYM_Rational) && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_INTEGER
+        && e->data.function.args[1]->type == EXPR_INTEGER
+        && e->data.function.args[1]->data.integer > 0) {
+        *p = e->data.function.args[0]->data.integer;
+        *q = e->data.function.args[1]->data.integer;
+        return true;
+    }
+    return false;
+}
+
+/* Distinct radical bases of x, each with the lcm of its root indices. */
+typedef struct { const Expr** base; int64_t* q; size_t n, cap; } DDRadicals;
+
+static int64_t dd_gcd64(int64_t a, int64_t b) {
+    while (b) { int64_t t = a % b; a = b; b = t; }
+    return a;
+}
+
+/* Records the radicals of e in R.  False when e is not algebraic in x (a
+ * transcendental head on an x-term, a symbolic or inexact exponent). */
+static bool dd_collect_radicals(const Expr* e, const Expr* x, DDRadicals* R) {
+    if (expr_free_of(e, x) || expr_eq((Expr*)e, (Expr*)x)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Plus) || head_is((Expr*)e, SYM_Times)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!dd_collect_radicals(e->data.function.args[i], x, R)) return false;
+        return true;
+    }
+    if (!head_is((Expr*)e, SYM_Power) || e->data.function.arg_count != 2) return false;
+    const Expr* b = e->data.function.args[0];
+    int64_t p, q;
+    if (!dd_rational_exponent(e->data.function.args[1], &p, &q)) return false;
+    if (!dd_collect_radicals(b, x, R)) return false;
+    if (q == 1) return true;
+    for (size_t i = 0; i < R->n; i++)
+        if (expr_eq((Expr*)R->base[i], (Expr*)b)) {
+            int64_t g = dd_gcd64(R->q[i], q);
+            if (R->q[i] / g <= INT64_C(1) << 20) R->q[i] = R->q[i] / g * q;
+            return true;
+        }
+    if (R->n == R->cap) {
+        R->cap = R->cap ? 2 * R->cap : 4;
+        R->base = realloc(R->base, R->cap * sizeof(*R->base));
+        R->q    = realloc(R->q, R->cap * sizeof(*R->q));
+    }
+    R->base[R->n] = b;                 /* borrowed */
+    R->q[R->n++]  = q;
+    return true;
+}
+
+/* Fibre point of the probe (any rational works; see above). */
+#define DD_FIBRE_U0_NUM 17
+#define DD_FIBRE_U0_DEN 11
+
+/* True iff f, w are algebraic in x and the reduced integrand f/w' has degree
+ * n > D over Q(w) (see above).  Borrows everything; false whenever the probe
+ * is inconclusive, so the full strategy then runs as before. */
+static bool dd_substitution_raises_degree(const Expr* f, const Expr* x,
+                                          const Expr* w) {
+    DDRadicals R = { NULL, NULL, 0, 0 };
+    bool algebraic = dd_collect_radicals(f, x, &R) && dd_collect_radicals(w, x, &R);
+    double D = 1.0;
+    for (size_t i = 0; algebraic && i < R.n; i++) D *= (double)R.q[i];
+    free(R.base); free(R.q);
+    if (!algebraic) return false;
+
+    Expr* dw = deriv_dx(w, x);
+    if (!dw || is_lit_zero(dw)) { if (dw) expr_free(dw); return false; }
+    Expr* g = cancel_together(mk_fn2("Times", expr_copy((Expr*)f),
+                                     mk_fn2("Power", dw, mk_int(-1))));
+    if (!g) return false;
+
+    Expr* G = expr_new_symbol("Integrate`DerivativeDivides`G$fibre");
+    Expr* u0 = mk_fn2("Rational", mk_int(DD_FIBRE_U0_NUM), mk_int(DD_FIBRE_U0_DEN));
+    Expr* eqns = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+        mk_fn2("Equal", expr_copy(G), g),
+        mk_fn2("Equal", u0, expr_copy((Expr*)w)) }, 2);
+    Expr* vars = expr_new_function(expr_new_symbol(SYM_List),
+                                   (Expr*[]){ expr_copy((Expr*)x) }, 1);
+    int saved_quiet = eliminate_suppress_messages;
+    eliminate_suppress_messages = 1;
+    Expr* rel = dd_eval_bounded(mk_fn2("Eliminate", eqns, vars));
+    eliminate_suppress_messages = saved_quiet;
+
+    bool raises = false;
+    if (rel && head_is(rel, SYM_Equal) && rel->data.function.arg_count == 2) {
+        /* degree in G of the squarefree part of p = lhs - rhs:
+         * Exponent[p, G] - Exponent[PolynomialGCD[p, D[p, G]], G] */
+        Expr* p = mk_fn2("Plus", expr_copy(rel->data.function.args[0]),
+                         mk_fn2("Times", mk_int(-1),
+                                expr_copy(rel->data.function.args[1])));
+        Expr* call = mk_fn2("Plus",
+            mk_fn2(SYM_Exponent, expr_copy(p), expr_copy(G)),
+            mk_fn2("Times", mk_int(-1),
+                mk_fn2(SYM_Exponent,
+                    mk_fn2(SYM_PolynomialGCD, expr_copy(p),
+                           mk_fn2("D", expr_copy(p), expr_copy(G))),
+                    expr_copy(G))));
+        expr_free(p);
+        Expr* n = dd_eval_bounded(call);
+        if (n && n->type == EXPR_INTEGER && (double)n->data.integer > D)
+            raises = true;
+        if (n) expr_free(n);
+    }
+    if (rel) expr_free(rel);
+    expr_free(G);
+    return raises;
+}
+
 /* Try kernel `w` via the differential Eliminate/Solve relation.  Iterates the
  * Solve branches and returns the first that differentiates back to f, or NULL.
  * Borrows everything.  May emit Eliminate ::ifun / ::alg diagnostics. */
 static Expr* try_eliminate_kernel(const Expr* f, const Expr* x, const Expr* w) {
+    /* Decline before the relation is computed: it is the expensive step, and
+     * a substitution of higher algebraic degree is never usable. */
+    if (dd_substitution_raises_degree(f, x, w)) return NULL;
     Expr* u; Expr* y; fresh_uy(&u, &y);
     Expr* dtx = mk_fn1("Dt", expr_copy((Expr*)x));
     Expr* dtu = mk_fn1("Dt", expr_copy(u));
@@ -1083,6 +1237,9 @@ void integrate_derivdivides_init(void) {
     /* restored across a TimeConstrained unwind (see core.h) */
     tc_register_unwind_counter(&dd_depth);
     tc_register_unwind_counter(&dd_explicit_depth);
+    /* raised around this stage's private Eliminate calls; a timeout jump out
+     * of one must not leave Eliminate's messages muted for the session */
+    tc_register_unwind_counter(&eliminate_suppress_messages);
     symtab_add_builtin("Integrate`DerivativeDivides", builtin_integrate_derivdivides);
     symtab_get_def("Integrate`DerivativeDivides")->attributes |=
         ATTR_PROTECTED;

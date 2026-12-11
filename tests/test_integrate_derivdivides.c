@@ -354,6 +354,33 @@ static void test_fresh_symbols_reused(void) {
     assert_eval_eq("Length[Names[\"Integrate`DerivativeDivides`u$*\"]] < 20", "True", 0);
 }
 
+/* The Eliminate strategy declines a kernel whose reduced integrand g = f/u'
+ * has a higher algebraic degree over Q(u) than f has over Q(x), measured on
+ * one fibre u = u0 before the relation is computed.  On this nested-radical
+ * integrand (degree 4) the kernels x^2, x^4, 1 + x^2, x Sqrt[..] Sqrt[..], ...
+ * give degree 8-16: their Eliminate calls ran for minutes and >1 GB, or their
+ * Solve + Cancel for 13-16 s each.  Now the method declines in ~2 s. */
+static void test_eliminate_degree_gate(void) {
+    assert_eval_eq(
+        "With[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])},"
+        " Module[{t = AbsoluteTiming[TimeConstrained["
+        "   Integrate[f, x, Method -> \"DerivativeDivides\"], 60, $TimedOut]]},"
+        "  {Head[t[[2]]], t[[1]] < 15}]]",
+        "{Integrate, True}", 0);
+    /* a degree-preserving x^4 substitution over two radicals still closes
+     * (n = 2 <= D = 4), as do the nested radical substitutions (n = 1) */
+    assert_eval_eq(
+        "PossibleZeroQ[D[Integrate[x^3 Sqrt[1 + x^2] Sqrt[1 - x^2], x,"
+        " Method -> {\"DerivativeDivides\", \"Substitution\" -> x^4}], x]"
+        " - x^3 Sqrt[1 + x^2] Sqrt[1 - x^2]]", "True", 0);
+    assert_eval_eq(
+        "PossibleZeroQ[D[Integrate[1/Sqrt[1 + Sqrt[x]], x,"
+        " Method -> \"DerivativeDivides\"], x] - 1/Sqrt[1 + Sqrt[x]]]", "True", 0);
+    assert_eval_eq(
+        "PossibleZeroQ[D[Integrate[x/Sqrt[1 + Sqrt[1 + x^2]], x,"
+        " Method -> \"DerivativeDivides\"], x] - x/Sqrt[1 + Sqrt[1 + x^2]]]", "True", 0);
+}
+
 void test_integrate_derivdivides(void) {
     symtab_init();
     core_init();
@@ -372,6 +399,7 @@ void test_integrate_derivdivides(void) {
     TEST(test_time_constraint_reaches_stage);
     TEST(test_power_kernel_divisors);
     TEST(test_fresh_symbols_reused);
+    TEST(test_eliminate_degree_gate);
 
     printf("All Integrate DerivativeDivides tests passed!\n");
 }
