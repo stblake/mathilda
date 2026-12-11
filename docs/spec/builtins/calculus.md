@@ -2625,7 +2625,7 @@ monotonically down.
     integrals, and never reports non-elementarity
     (`Integrate[-(x^2 + 1)/((x^3 + 2) (x^3 + 1)^(1/3)), x, Method -> "GeneralisedGunther"]`,
     a sum of two pullbacks with shared poles, declines; GeneralisedGoursat
-    integrates it). Not a stage of the Automatic cascade.
+    integrates it). Also stage "08a+" of the Automatic cascade, just before Trager (see **GeneralisedGunther next** under "Trager and Bronstein in the Automatic cascade").
     The package entry points (load with `LoadModule["gunther/GeneralisedGunther.m"]`,
     or through the method symbol):
     - `GeneralisedGunther\`GuntherIntegrate[f, x]` — the verified antiderivative
@@ -6104,6 +6104,28 @@ failures, while odd-degree and rational-root models were 3.1x and 2.4x faster.
 `Method -> "Bertrand"` still takes them. An answer or a certificate ends the
 elementary search there. A decline (genus 0, out of scope) or an expired budget
 leaves the integrand to Trager, as before.
+
+**GeneralisedGunther next (stage "08a+", unreleased).** Between Bertrand and Trager,
+on an integrand whose radicals of x all have ONE radicand — `f r^(-m/n)`, `r` a
+polynomial or rational function of x (`Integrate\`CascadeGateQ["GeneralisedGunther",
+f, x]`: the Trager gate plus that condition; symbolic parameters only when
+`Integrate\`$CascadeParameters` names `"GeneralisedGunther"`) — Günther's method runs
+under `$GuntherCascadeBudget` (default 2 CPU s; a found answer is then presented for up
+to 2 s). The gate is structural, so the package is not even loaded for any other
+integrand. Why here: on benchmark 265 the method answers, in about 0.1 s each, 78
+cases Trager does not (77 of them Trager time-outs at 30 s), and its declines cost a
+median 0.03 s, so the stage is cheap where it fails and saves Trager's budget where it
+succeeds. A verified answer with no `RootSum` ends the search. **A real answer beats a
+`RootSum`, whatever their sizes**, so an answer that keeps a `RootSum` is only held:
+Trager runs as before, and its answer is taken when it has fewer `RootSum`s; when
+Trager's budget runs out, the held answer waits until the later stages and the resumed
+Trager have run and is weighed against whatever closed the integrand then. The held
+answer is returned (after the rest of its presentation, up to 6 s) only when nothing
+with fewer `RootSum`s came after it, so no answer is lost. The method never asserts
+non-elementarity, so a decline or an expired budget leaves the integrand to Trager
+exactly as before (and a Trager certificate is still the cascade's only proof on this
+class). The stage is skipped inside another heavy method's region, as the Trager
+symbol is.
 
 Both decision procedures run in the Automatic cascade of `Integrate[f, x]`, as
 profile stages "08b Trager" and "08c Bronstein" (since v0.6521). They come after

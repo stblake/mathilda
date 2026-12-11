@@ -2237,8 +2237,8 @@ static Expr* gg_answer(Expr* r, Expr* x, bool allow_partial) {
  * non-elementarity, since the method decides a proper subclass of the
  * elementary integrals.  The answer is presented by the radical engine's
  * shared pipeline (GuntherPresent -> Trager`Private`presentable), under a CPU
- * budget of its own after the method's.  Method -> "GeneralisedGunther" only:
- * the method is not (yet) a stage of the Automatic cascade. */
+ * budget of its own after the method's.  Also a stage of the Automatic
+ * cascade, just before Trager (try_gunther_cascade, "08a+"). */
 static MthLazyLoad gu_load;   /* attempt state; see mathilda_lazy_due */
 static bool gu_load_succeeded = false;
 
@@ -2256,35 +2256,55 @@ static bool gu_lazy_load(void) {
 }
 
 #define GU_PRESENT_BUDGET 6.0   /* CPU seconds of the presentation pass */
+#define GU_PRESENT_EXPIRED "GeneralisedGunther`Private`$PresentExpired"
+
+/* The verified answer r (consumed) presented by GuntherPresent under `budget`
+ * CPU seconds: the presented form, or r itself when the pass changes nothing
+ * or runs out (*expired is then set, when non-NULL).  Messages muted; call
+ * inside gu_run's async-deferred region or a region of its own. */
+static Expr* gu_present(Expr* f, Expr* r, Expr* x, double budget, bool* expired) {
+    Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherPresent"),
+        (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
+    pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+        (Expr*[]){ pres, expr_new_real(budget), expr_new_symbol(GU_PRESENT_EXPIRED) }, 3);
+    Expr* p = evaluate(pres);
+    expr_free(pres);
+    if (p && p->type == EXPR_FUNCTION) {
+        expr_free(r);
+        return p;
+    }
+    if (p && p->type == EXPR_SYMBOL && p->data.symbol.name == intern_symbol(GU_PRESENT_EXPIRED) && expired)
+        *expired = true;
+    if (p) expr_free(p);
+    return r;
+}
+
 /* GeneralisedGunther`GuntherIntegrate[f, x] under `budget` CPU seconds (0:
- * none), messages muted, then presented under GU_PRESENT_BUDGET (the answer
- * as computed is kept on expiry).  NULL when the package cannot be loaded.
- * Borrows f and x. */
-static Expr* gu_run(Expr* f, Expr* x, double budget) {
+ * none), messages muted, then presented under `present_budget` (the answer as
+ * computed is kept on expiry, and *present_expired set when non-NULL).  NULL
+ * when the package cannot be loaded.  Borrows f and x.  The package is
+ * malloc-heavy, so it runs in an async-jump-deferred region (as the Trager and
+ * Bronstein symbols do), under integrate_method_eval_guarded: a FLINT
+ * exception or a $RecursionLimit overflow inside becomes a decline ($Failed). */
+static Expr* gu_run(Expr* f, Expr* x, double budget, double present_budget, bool* present_expired) {
     if (!gu_lazy_load()) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherIntegrate"),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
             (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
+    tc_async_defer_push();
     mth_msg_suppress_push();
-    Expr* r = evaluate(call);
+    Expr* r = integrate_method_eval_guarded(call);
     expr_free(call);
-    if (r && r->type == EXPR_FUNCTION) {
-        Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherPresent"),
-            (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
-        pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
-            (Expr*[]){ pres, expr_new_real(GU_PRESENT_BUDGET), expr_copy(r) }, 3);
-        Expr* p = evaluate(pres);
-        expr_free(pres);
-        if (p && p->type == EXPR_FUNCTION) {
-            expr_free(r);
-            r = p;
-        } else if (p) {
-            expr_free(p);
-        }
+    if (head_is(r, SYM_List)) {   /* {"failed", "internal error: ..."} */
+        expr_free(r);
+        r = expr_new_symbol("$Failed");
     }
+    if (r && r->type == EXPR_FUNCTION)
+        r = gu_present(f, r, x, present_budget, present_expired);
     mth_msg_suppress_pop();
+    tc_async_defer_pop();
     return r;
 }
 
@@ -2295,7 +2315,8 @@ static Expr* builtin_integrate_generalised_gunther(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     int pin = integrate_pin_toplevel();
     Expr* r = gu_run(res->data.function.args[0], res->data.function.args[1],
-                     cascade_budget("Integrate`$GeneralisedGuntherBudget", 30.0));
+                     cascade_budget("Integrate`$GeneralisedGuntherBudget", 30.0),
+                     GU_PRESENT_BUDGET, NULL);
     g_integrate_pinned = pin;
     return r;
 }
@@ -2537,6 +2558,7 @@ static Expr* builtin_goursat_eiq(Expr* res) {
 #define TRAGER_CASCADE_BUDGET_DEFAULT 10
 #define BERTRAND_CASCADE_BUDGET_DEFAULT 10
 #define BRONSTEIN_CASCADE_BUDGET_DEFAULT 10
+#define GUNTHER_CASCADE_BUDGET_DEFAULT 2
 
 /* Symbolic parameters in the Trager / Bronstein stages (Phase 4.4 step 6).
  * Both methods decide over Q(a) since v0.6574/v0.6578; the cascade lets a
@@ -2747,7 +2769,40 @@ static bool cascade_gate_bertrand(const Expr* f, const Expr* x) {
 
 static bool cascade_gate_bertrand_nested(const Expr* f, const Expr* x);
 
-/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand" | "BertrandNested", f, x] -- the cascade gates,
+/* The radicals of x in e -- Power[b, r], r a non-integer rational, b depending
+ * on x -- all share one base: *base is set to the first one met (NULL on
+ * entry), and false is returned on a second, structurally different base. */
+static bool cg_one_radical_base(const Expr* e, const Expr* x, const Expr** base) {
+    if (!e || e->type != EXPR_FUNCTION) return true;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+        && head_is(e->data.function.args[1], SYM_Rational)
+        && depends_on_var(e->data.function.args[0], (Expr*)x)) {
+        if (!*base) *base = e->data.function.args[0];
+        else if (!expr_eq((Expr*)*base, e->data.function.args[0])) return false;
+        return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!cg_one_radical_base(e->data.function.args[i], x, base)) return false;
+    return true;
+}
+
+/* GeneralisedGunther gate: Trager's (an algebraic function of x with a
+ * radical, no nested radicals, no algebraic constant) with every radical of x
+ * over ONE radicand -- f r^(-m/n), r a polynomial or rational function of x,
+ * the method's class.  Symbolic parameters only when
+ * Integrate`$CascadeParameters names "GeneralisedGunther" (or is True): over
+ * Q(params) the Trager stage's answers won the A/B of Phase 4.4 step 6, and
+ * this stage has had no such run.  Structural and microseconds: nothing is
+ * loaded when it fails. */
+static bool cascade_gate_gunther(const Expr* f, const Expr* x) {
+    bool has_rad = false;
+    const Expr* base = NULL;
+    cg_params_begin("GeneralisedGunther");
+    if (!(cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x))) return false;
+    return cg_one_radical_base(f, x, &base) && base != NULL;
+}
+
+/* Integrate`CascadeGateQ["Trager" | "Bronstein" | "Bertrand" | "BertrandNested" | "GeneralisedGunther", f, x] -- the cascade gates,
  * exposed for direct testing. */
 static Expr* builtin_integrate_cascadegateq(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
@@ -2760,6 +2815,7 @@ static Expr* builtin_integrate_cascadegateq(Expr* res) {
     else if (strcmp(which->data.string, "Bronstein") == 0) r = cascade_gate_bronstein(f, x);
     else if (strcmp(which->data.string, "Bertrand") == 0) r = cascade_gate_bertrand(f, x);
     else if (strcmp(which->data.string, "BertrandNested") == 0) r = cascade_gate_bertrand_nested(f, x);
+    else if (strcmp(which->data.string, "GeneralisedGunther") == 0) r = cascade_gate_gunther(f, x);
     else return NULL;
     return expr_new_symbol(r ? "True" : "False");
 }
@@ -2907,6 +2963,110 @@ static Expr* try_bertrand_cascade(Expr* f, Expr* x, bool* nonelem) {
     return run_cascade_decider("Integrate`BertrandCascade",
                                cascade_budget("$BertrandCascadeBudget", BERTRAND_CASCADE_BUDGET_DEFAULT),
                                f, x, nonelem, NULL);
+}
+
+/* GeneralisedGunther just before Trager ("08a+"): on its class (one radicand,
+ * cascade_gate_gunther) it answers in about 0.1 s many integrands Trager runs
+ * out of budget on (benchmark 265: 78 that Trager does not answer, 77 of them
+ * Trager time-outs at 30 s).  A decline or an expired $GuntherCascadeBudget
+ * (CPU seconds, default 2) leaves the integrand to Trager exactly as before.
+ * It never proves non-elementarity, so it never ends the cascade with a
+ * certificate.  Skipped inside another heavy method's region, like the Trager
+ * symbol.
+ *
+ * A real answer always beats a RootSum, whatever their sizes.  So a verified
+ * answer with no RootSum left after presentation (GU_CASCADE_PRESENT_BUDGET
+ * here) ends the search, but one that keeps a RootSum is only HELD
+ * (gu_held_slot): Trager still runs, and
+ * gu_take_held keeps Trager's answer when it has fewer RootSums, the held one
+ * otherwise (Trager declined or has as many).  When Trager's budget runs out
+ * the held answer gets the rest of its presentation at once and is taken if
+ * that removes its RootSums; otherwise it stays held until the later stages
+ * and the resumed Trager have run, and is then weighed against whatever
+ * closed the integrand.  Without
+ * the hold, 29 answers of the first cascade run went from a real form to a
+ * smaller RootSum.  The stage presents for GU_CASCADE_PRESENT_BUDGET only: the
+ * presentations that run out of the full GU_PRESENT_BUDGET always kept their
+ * RootSum on the corpora, and their 6 s ahead of Trager pushed integrals that
+ * took 22-29 s past a 30 s limit.  A held answer whose presentation ran out
+ * gets the rest of it in gu_take_held, only when Trager's answer is not
+ * RootSum-free.
+ *
+ * The held answer lives in a slot per Integrate depth, not on the C stack, so
+ * a TimeConstrained backstop jump out of Trager cannot leak it: the next
+ * Gunther stage at the same depth frees a stale one. */
+#define GU_HELD_DEPTHS 64
+#define GU_CASCADE_PRESENT_BUDGET 2.0   /* the stage's presentation; the rest after Trager */
+typedef struct { Expr* e; bool needs_present; } GuHeld;
+static GuHeld g_gu_held[GU_HELD_DEPTHS];
+
+static GuHeld* gu_held_slot(void) {
+    int d = g_integrate_depth;
+    return (d >= 0 && d < GU_HELD_DEPTHS) ? &g_gu_held[d] : NULL;
+}
+
+static Expr* try_gunther_cascade(Expr* f, Expr* x) {
+    GuHeld* slot = gu_held_slot();
+    if (slot && slot->e) {          /* stale: its frame was unwound */
+        expr_free(slot->e);
+        slot->e = NULL;
+    }
+    if (tc_async_region_active() || !cascade_gate_gunther(f, x)) return NULL;
+    bool expired = false;
+    Expr* r = gu_run(f, x, cascade_budget("$GuntherCascadeBudget", GUNTHER_CASCADE_BUDGET_DEFAULT),
+                     GU_CASCADE_PRESENT_BUDGET, &expired);
+    if (!r) return NULL;
+    if (r->type != EXPR_FUNCTION || head_is(r, SYM_List) ||
+        result_contains_head(r, "GeneralisedGunther`GuntherIntegrate") ||
+        result_contains_head(r, "Integrate") || result_contains_head(r, "Inactive")) {
+        expr_free(r);
+        return NULL;
+    }
+    if (count_rootsums(r) == 0 || !slot) return r;
+    slot->e = r;                    /* held for gu_take_held, after Trager */
+    slot->needs_present = expired;
+    return NULL;
+}
+
+/* After the Trager stage: `result` (consumed; NULL when nothing closed the
+ * integrand) against the held GeneralisedGunther answer, if any.  A result
+ * with no RootSum wins at once.  Otherwise the held answer is first given the
+ * rest of its presentation (GU_PRESENT_BUDGET, when the stage's share ran
+ * out); with no RootSum left it is taken.  Else the result wins only with
+ * fewer RootSums -- or, when `defer` (Trager's budget ran out, so the later
+ * stages and the resumed Trager may still find a real form), the held answer
+ * goes back to its slot for the second call after them.  *taken is set when
+ * the held answer is returned. */
+static Expr* gu_take_held(Expr* result, Expr* f, Expr* x, bool defer, bool* taken) {
+    GuHeld* slot = gu_held_slot();
+    if (!slot || !slot->e) return result;
+    Expr* held = slot->e;
+    slot->e = NULL;
+    if (result && count_rootsums(result) == 0) {
+        expr_free(held);
+        return result;
+    }
+    if (slot->needs_present) {
+        slot->needs_present = false;
+        tc_async_defer_push();
+        mth_msg_suppress_push();
+        held = gu_present(f, held, x, GU_PRESENT_BUDGET, NULL);
+        mth_msg_suppress_pop();
+        tc_async_defer_pop();
+    }
+    if (count_rootsums(held) > 0) {
+        if (defer && !result) {
+            slot->e = held;
+            return NULL;
+        }
+        if (result && count_rootsums(result) < count_rootsums(held)) {
+            expr_free(held);
+            return result;
+        }
+    }
+    if (result) expr_free(result);
+    *taken = true;
+    return held;
 }
 
 static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expired) {
@@ -4561,7 +4721,7 @@ typedef enum {
     IP_WEIERSTRASS, IP_DERIVDIVIDES, IP_RISCHTRANS, IP_CRCTABLE, IP_GRTABLE, IP_POLYLOG,
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
-    IP_TRAGERNESTED, IP_BERTRAND,
+    IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -4573,7 +4733,8 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "14 CRCTable", "20 GRTable", "14b PolyLogLadder", "14c Holonomic", "14d BesselHypergeometric", "15 LogByParts",
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
-    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)", "08a Bertrand"
+    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)", "08a Bertrand",
+    "08a+ GeneralisedGunther"
 };
 static long   g_ip_entries = 0;   /* cascade passes over one integrand */
 static double g_ip_secs[IP_NSTAGES];
@@ -5960,8 +6121,21 @@ static Expr* builtin_integrate_body(Expr* res) {
              * elementary-only stages.  Skipped under g_integrate_no_special. */
             if (!g_integrate_no_special) {
                 IP_STAGE(IP_BERTRAND,  try_bertrand_cascade(effective_f, x, &cascade_nonelem));
+                /* GeneralisedGunther: one radicand, ~2 s CPU, never a certificate */
+                if (!result && !cascade_nonelem)
+                IP_STAGE(IP_GUNTHER,   try_gunther_cascade(effective_f, x));
                 if (!result && !cascade_nonelem)
                 IP_STAGE(IP_TRAGER,    try_trager_cascade(effective_f, x, &cascade_nonelem, &trager_expired));
+                /* a held GeneralisedGunther answer (it kept a RootSum) against
+                 * Trager's; when Trager's budget ran out and it still keeps a
+                 * RootSum after its full presentation, it stays held until the
+                 * later stages and the resumed Trager have had their turn
+                 * (gu_take_held below), as they may still find a real form */
+                {
+                    bool gu_taken = false;
+                    result = gu_take_held(result, effective_f, x, trager_expired, &gu_taken);
+                    if (gu_taken) cascade_nonelem = trager_expired = false;   /* a verified answer */
+                }
                 IP_STAGE(IP_BRONSTEIN, try_bronstein_cascade(effective_f, x, &cascade_nonelem,
                                                              &bronstein_expired));
             }
@@ -6113,6 +6287,12 @@ static Expr* builtin_integrate_body(Expr* res) {
                                                              &cascade_nonelem));
                 if (trager_nested_expired)
                     IP_STAGE(IP_RESUMED, try_trager_nested_resumed(effective_f, x, &cascade_nonelem));
+            }
+            {   /* the held GeneralisedGunther answer, if Trager's budget ran out:
+                 * whatever closed the integrand since wins with fewer RootSums */
+                bool gu_taken = false;
+                result = gu_take_held(result, effective_f, x, false, &gu_taken);
+                if (gu_taken) cascade_nonelem = false;
             }
             /* ParallelMixedTower in full, deferred from above, once the resumed
              * method has also declined */
@@ -6551,13 +6731,14 @@ void integrate_init(void) {
     symtab_add_builtin("Integrate`CascadeGateQ", builtin_integrate_cascadegateq);
     symtab_get_def("Integrate`CascadeGateQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`CascadeGateQ",
-        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\" | \"BertrandNested\", f, x] is the structural "
+        "Integrate`CascadeGateQ[\"Trager\" | \"Bronstein\" | \"Bertrand\" | \"BertrandNested\" | \"GeneralisedGunther\", f, x] is the structural "
         "gate of the Trager / Bronstein / Bertrand stage of the Automatic Integrate cascade: True "
         "when f is an algebraic function of x with a radical (Trager), has a radical whose radicand "
         "contains a Log/Exp kernel of x and no other functions (Bronstein), or is an algebraic "
         "function of x whose radicals are all square roots of one radicand (Bertrand), or has nested "
         "radicals whose outer radicals are square roots of one radicand (BertrandNested, the Bertrand "
-        "attempt at the nested-radical stage).");
+        "attempt at the nested-radical stage), or is an algebraic function of x whose radicals all "
+        "have one radicand (GeneralisedGunther).");
     {   /* symtab_add_own_value copies both pattern and value */
         Expr* sym = expr_new_symbol("$TragerCascadeBudget");
         Expr* rhs = expr_new_integer(TRAGER_CASCADE_BUDGET_DEFAULT);
@@ -6570,6 +6751,10 @@ void integrate_init(void) {
         sym = expr_new_symbol("$BertrandCascadeBudget");
         rhs = expr_new_integer(BERTRAND_CASCADE_BUDGET_DEFAULT);
         symtab_add_own_value("$BertrandCascadeBudget", sym, rhs);
+        expr_free(sym); expr_free(rhs);
+        sym = expr_new_symbol("$GuntherCascadeBudget");
+        rhs = expr_new_integer(GUNTHER_CASCADE_BUDGET_DEFAULT);
+        symtab_add_own_value("$GuntherCascadeBudget", sym, rhs);
         expr_free(sym); expr_free(rhs);
         sym = expr_new_symbol("Integrate`$CascadeParameters");
         rhs = expr_new_function(expr_new_symbol("List"), (Expr*[]){ expr_new_string("Trager") }, 1);
@@ -6595,6 +6780,12 @@ void integrate_init(void) {
         "stage of the Automatic Integrate cascade, which runs just before Trager on integrands "
         "with one square root. Past it, or on a decline, Trager runs as before. Infinity removes "
         "the budget. An explicit Method -> \"Bertrand\" is unbudgeted.");
+    symtab_set_docstring("$GuntherCascadeBudget",
+        "$GuntherCascadeBudget is the CPU-time budget in seconds (default 2) of the "
+        "GeneralisedGunther stage of the Automatic Integrate cascade, which runs just before "
+        "Trager on integrands with one radicand. Past it, or on a decline, Trager runs as before; "
+        "a found answer is then presented under a budget of its own. Infinity removes the budget. "
+        "An explicit Method -> \"GeneralisedGunther\" uses Integrate`$GeneralisedGuntherBudget.");
     symtab_set_docstring("$BronsteinCascadeBudget",
         "$BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein "
         "stage of the Automatic Integrate cascade. Past it the cascade moves on to its later "
