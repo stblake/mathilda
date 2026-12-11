@@ -108,10 +108,30 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
      over 150 s where the Q-basis takes 22 s; with general constants the
      orbits already come first below.
      tragerOption["MinimalFieldLogPart"] -> False restores the former order *)
-  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} && tragerAlgConstants === {} &&
-     !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants] && Max[degs] > 1 && crude > Max[degs],
+  If[TrueQ[tragerOption["MinimalFieldLogPart"]] && tragerParams === {} &&
+     (TrueQ[tragerOption["MinimalFieldConstants"]] || (tragerAlgConstants === {} && !TrueQ[tragerConstantI])) &&
+     !TrueQ[tragerGeneralConstants] && Max[degs] > 1 && crude > Max[degs],
     orbitsTried = True;
-    attempt = catchTrager[tragerOrbitLogPart[ctx, r, Y]];
+    (* over I or radical constants the orbit fields are built absolute over
+       K0 (tragerAbsoluteFields): the relative Q[t]/(q) with literal I and
+       radicals beside it keeps every product out of the FLINT kernels (a
+       single kDivRem ran past 90 s on 1/((1 + I Sqrt[3] + x) (8 + x^3)^(1/3))) *)
+    (* Over I or radical constants (tragerOption["MinimalFieldConstants"])
+       only the ANSWER of the orbit attempt is taken: it is verified exactly
+       (logSumResidual here, differentiation in Integrate).  Any throw,
+       a certificate included, and a run past the CPU budget
+       tragerOption["MinimalFieldConstantsBudget"] hand back to the former
+       complete route, which alone certifies -- an orbit attempt over K0 met
+       a non-canonical zero of the constant field (internal kExactQuoRemainder
+       on (x - 1 - I Sqrt[3])/((x + 1 + I Sqrt[3]) (8 + x^3)^(1/3))), so its
+       verdicts are not relied on *)
+    attempt = If[tragerAlgConstants === {} && !TrueQ[tragerConstantI],
+      catchTrager[tragerOrbitLogPart[ctx, r, Y]],
+      With[{a1 = Quiet[Internal`CPUTimeConstrained[
+          Block[{tragerAbsoluteFields = True}, catchTrager[tragerOrbitLogPart[ctx, r, Y]]],
+          tragerOption["MinimalFieldConstantsBudget"], $Failed]]},
+        (* a decline leaves the former route intact, its own orbit fallback included *)
+        If[tragerFailQ[a1] || a1 === $Failed, tragerNoteRoute["OrbitConstantsDeclined"]; orbitsTried = False; $Failed, a1]]];
     If[tragerFailQ[attempt] && MemberQ[{"NonElementary", "Internal"}, attempt[[1]]], Throw[attempt, "TragerFail"]];
     If[!tragerFailQ[attempt] && attempt =!= $Failed, Return[attempt, Module]];
     tragerNoteRoute["OrbitFailed"]];
@@ -450,8 +470,17 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] :
                  If[tragerFailQ[r1], Throw[r1, "TragerFail"]];
                  r1]},
       If[!curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
-      ad]];
+      presentCurveAnswer[f, ad, Fxy, y, x]]];
   If[tragerFailQ[r], failToList[r], r]];
+
+presentCurveAnswer::usage = "presentCurveAnswer[f, F, Fxy, y, x] is the verified antiderivative F of f on the curve Fxy = 0 rewritten by the presentation pass of the radical engine (presentLogsRaw: logarithms combined, logarithms of powers reduced, ArcTanh pairs, half angles), y a plain symbol; kept only when no larger and verified again modulo the curve (curveAntiderivativeQ). tragerOption[\"CurvePresentation\"] -> False returns F as computed.";
+presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
+  If[!TrueQ[tragerOption["CurvePresentation"]] || !TrueQ[tragerOption["LogPresentation"]] ||
+     LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F, Module]];
+  G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, {}, x], tragerOption["RealFormTime"], F]];
+  If[G =!= F && LeafCount[G] < LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, G, Fxy, y, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
 
 curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y; when a RootSum of the orbit construction survives differentiation (its summand rational in the root, but the sum not reduced to a rational function), at every point (x0, y0) of the curve over three rational x0, to 40 digits.";
 curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
@@ -505,7 +534,18 @@ curveZeroQ[d_, Fxy_, y_Symbol] := Module[{num, r, atoms, syms, rels, rg, k},
     rg = Expand[Numerator[rg]],
     {i, Length[syms]}];
   rg = Expand[PolynomialRemainder[rg, k^2 + 1, k]];
-  rg === 0];
+  If[rg === 0, Return[True, Module]];
+  (* the relations above need not generate every relation among the atoms
+     (Sqrt[2] beside 2^(1/4): z1^2 - 2 and z2^4 - 2, not z2^2 = z1), so a
+     nonzero rg is not yet a disproof.  r is a polynomial in x and y whose
+     coefficients are algebraic numbers; it vanishes on the curve iff every
+     coefficient is 0, which RootReduce decides exactly (canonical form of an
+     algebraic number).  This makes the test complete for algebraic constants
+     (tragerOption["CompleteCurveZero"]; False: the reduction above only) *)
+  If[!TrueQ[tragerOption["CompleteCurveZero"]], Return[False, Module]];
+  With[{vars = DeleteDuplicates[Cases[{r}, s_Symbol /; !NumericQ[s] && Context[s] =!= "System`", Infinity]]},
+    If[vars === {}, Return[TrueQ[Quiet[RootReduce[r]] === 0], Module]];
+    AllTrue[CoefficientRules[r, vars][[All, 2]], TrueQ[Quiet[RootReduce[#]] === 0] &]]];
 
 curveAntiderivativeAtPointsQ::usage = "curveAntiderivativeAtPointsQ[d, Fxy, y, x] is True when the expression d vanishes, to 40 digits relative to 10^-25, at every point (x0, y0) of Fxy = 0 over the first three rationals x0 of 2/7, 5/3, -3/4, ... at which d is defined, Fxy(x0, y) keeps its degree and is squarefree.";
 curveAntiderivativeAtPointsQ[d_, Fxy_, y_Symbol, x_Symbol] := Module[{n = Exponent[Fxy, y], used = 0, ok = True},
@@ -689,6 +729,27 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
       If[t =!= r && antiderivativeQ[f, t, x], r = t]]];
   r];
 
+linearRadicandRational::usage = "linearRadicandRational[f, x] is an antiderivative of f when every radical of f is a power of one radicand a x + b (at least two different radicals): with t = (a x + b)^(1/N), N the least common denominator of the exponents, x = (t^N - b)/a makes f dx a rational g(t) dt; its integral is substituted back and verified (antiderivativeQ). None otherwise.";
+linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], g, G, F},
+  pows = radicalPowers[f, x];
+  If[Length[pows] < 2, Return[None, Module]];
+  bases = DeleteDuplicates[Together[First[#]] & /@ pows];
+  If[Length[bases] =!= 1, Return[None, Module]];
+  b0 = Expand[First[bases]];
+  If[!PolynomialQ[b0, x] || Exponent[b0, x] =!= 1, Return[None, Module]];
+  a = Coefficient[b0, x, 1]; b = Coefficient[b0, x, 0];
+  If[!rationalNumberQ[a] || !rationalNumberQ[b], Return[None, Module]];
+  nn = LCM @@ (Denominator[Last[#]] & /@ pows);
+  If[nn < 2 || nn > 60, Return[None, Module]];
+  g = Together[(f /. Power[bb_, r_Rational] /; !FreeQ[bb, x] && Together[bb] === First[bases] :> t^(r nn))
+        /. x -> (t^nn - b)/a] nn t^(nn - 1)/a;
+  g = Together[g];
+  If[!FreeQ[g, x] || !FreeQ[g, Power[_, _Rational]], Return[None, Module]];
+  G = Quiet[Integrate[g, t]];
+  If[!FreeQ[G, Integrate] || !FreeQ[G, x], Return[None, Module]];
+  F = G /. t -> b0^(1/nn);
+  If[TrueQ[antiderivativeQ[f, F, x]], tragerNoteRoute["LinearRadicandRational"]; F, None]];
+
 xPowerReduce::usage = "xPowerReduce[f, x] is {k, g, u} when f = x^(k-1) g(x^k) syntactically for some k in 6..2 (f/x^(k-1) mentions x only through powers x^(j k)), so that Integrate[f, x] = G(x^k)/k with G' = g: an exact identity, valid for all complex x since u = x^k is entire. None otherwise.";
 xPowerReduce[f_, x_Symbol] := Catch[
   Module[{u = Unique["u"], e, rule},
@@ -716,6 +777,14 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
         If[!tragerFailQ[r],
           With[{F = (r /. red[[3]] -> x^red[[1]])/red[[1]]},   (* no Together: it can merge radicals across branches *)
             If[antiderivativeQ[f, F, x], Return[F, Module]]]]]]];
+  (* every radical a power of ONE radicand linear in x, with at least two
+     different radicals ((x - 2)^(1/2) and (x - 2)^(1/3)): the curve
+     t^N = a x + b is rational, x = (t^N - b)/a, and f dx = g(t) dt with g
+     rational.  Its integral, with t = (a x + b)^(1/N), is the antiderivative
+     in the radicals of the integrand (FriCAS's form, M6).  Verified, else the
+     usual route (tragerOption["LinearRadicandRational"]) *)
+  If[TrueQ[tragerOption["LinearRadicandRational"]],
+    With[{lr = linearRadicandRational[f, x]}, If[lr =!= None, Return[lr, Module]]]];
   (* several flat radicands (a compositum, which canonicalForm declines): the
      Kummer split writes f = Sum g M and each piece goes through one radical
      (src/internal/mixed/KummerRadicals.m); a piece alone in its class and
@@ -771,6 +840,16 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
       total = total + rho part],
     {i, 1, n - 1}];
   total = evaluateRootSumBodies[total];
+  (* the exact check on the PRESENTED answer, which is what is returned and
+     is usually much smaller (G-s11-sqrt-klein-022: 0.6 s against 20 s on the
+     raw sum of degree-12 logands); when PossibleZeroQ cannot confirm the
+     presented form, the raw answer is checked and returned instead
+     (tragerOption["CheckPresented"]; False: the raw answer first, as before) *)
+  If[TrueQ[tragerOption["CheckPresented"]],
+    With[{pres = presentable[f, total, x]},
+      If[pres =!= total && antiderivativeQ[f, pres, x], Return[pres, Module]];
+      spotCheck[f, total, x];
+      Return[total, Module]]];
   spotCheck[f, total, x];
   presentable[f, total, x]];
 
@@ -795,7 +874,15 @@ tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, b
       tragerFail["NonElementary", "after unnesting the radicals: " <> r[[2]], r[[3]]], r], "TragerFail"]];
   F = back[r];
   (* the back-substitution is literal (each generator is a radical of f), so
-     the answer holds wherever the image's does; confirmed over complex x *)
+     the answer holds wherever the image's does.  The PRESENTED answer is
+     confirmed over complex x and returned; the literal one is checked and
+     presented only when that fails (tragerOption["CheckPresented"]: each
+     check is ~15 s on x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])) *)
+  If[TrueQ[tragerOption["CheckPresented"]] && TrueQ[tragerOption["LogPresentation"]],
+    With[{G = Module[{G1 = presentLogsPre[f, F, x], G2},
+          G2 = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[G1, radicalGenerators[f, x], x], tragerOption["RealFormTime"], G1]];
+          If[LeafCount[G2] <= LeafCount[G1], G2, G1]]},
+      If[G =!= F && LeafCount[G] < LeafCount[F] && antiderivativeQ[f, G, x], Return[G, Module]]]];
   If[!antiderivativeQ[f, F, x], throwDecline["unnested answer not verified"]];
   (* the image's answer was presented in the image's radicals; the literal
      back-substitution is presented again in f's (presentLogs verifies) *)

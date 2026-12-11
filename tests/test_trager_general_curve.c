@@ -502,7 +502,7 @@ static void test_constants(void) {
     TR_TRUE("Module[{cf = generalConstantField[y^4 - 2 (x^3 + 1)^2, y, x]},"
             " AssociationQ[cf] && MemberQ[{Sqrt[2], -Sqrt[2]}, cf[\"c\"]] && Exponent[cf[\"F1\"], y] === 2]");
     TR_TRUE("generalConstantField[y^3 - y - x, y, x] === None");
-    TR_EQ("Trager`TragerIntegrateCurve[x^2/y, {y^4 - 2 (x^3 + 1)^2, y}, x]", "y^3/(3 (1 + x^3))");
+    TR_EQ("Trager`TragerIntegrateCurve[x^2/y, {y^4 - 2 (x^3 + 1)^2, y}, x]", "y^3/(3 + 3 x^3)");
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^4 - 2 (x^3 + 1)^2, y}, x], {\"not elementary\", __}]");
     /* a RootSum answer over Q, the constant written as the function gamma */
     TR_TRUE("Module[{r = Trager`TragerIntegrateCurve[1/(x y), {y^4 - 2 (x + 1)^2, y}, x]},"

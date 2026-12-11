@@ -145,7 +145,17 @@ gfConstRoot[p_Integer, gens_List] := gfConstRoot[p, gens] = Module[{cf = gfConst
   Min[gfModQ[-Coefficient[#[[1]], g, 0] PowerMod[Coefficient[#[[1]], g, 1], -1, p], p] & /@ lin]];
 
 gfConstImage::usage = "gfConstImage[c, p] is the image in GF(p) of the algebraic constant c (a generator of the constant field, a radical of a rational formed from them such as Sqrt[6] = Sqrt[2] Sqrt[3], or I) at the degree-1 prime chosen by gfConstRoot[p].";
-gfConstImage[c_, p_Integer] := Module[{gens = tragerExtension[], cf, r, rep, nf},
+gfConstImage[c_, p_Integer] := With[{gens = tragerExtension[]},
+  (* memoised per (atom, p, constant field): gfMod maps every occurrence of
+     every atom, 142106 calls for 1053 reductions on
+     D[Log[Sqrt[x^4 + 1] + Root[#^3 - # - 1 &, 1] x^2], x] *)
+  With[{key = {c, p, gens}},
+    If[KeyExistsQ[gfConstImageMemo, key], gfConstImageMemo[key],
+      With[{v = gfConstImageCompute[c, p, gens]}, gfConstImageMemo[key] = v; v]]]];
+gfConstImageMemo::usage = "gfConstImageMemo is the memo of gfConstImage, keyed by {atom, p, constant field generators}.";
+gfConstImageMemo = <||>;
+gfConstImageCompute::usage = "gfConstImageCompute[c, p, gens] is the image in GF(p) of the constant atom c under the degree-1 prime of Q(gens) chosen by gfConstRoot: gfConstImage without its memo.";
+gfConstImageCompute[c_, p_Integer, gens_List] := Module[{cf, r, rep, nf},
   cf = gfConstField[gens]; r = gfConstRoot[p, gens];
   (* every caller takes p only with a degree-1 prime of the constant field
      (goodPrime, generalModPData, residueRhoModP test gfConstRoot first):

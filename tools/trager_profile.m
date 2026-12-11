@@ -13,6 +13,8 @@
 (*                          Method -> "Trager" does)                          *)
 (*   TRAGER_PROFILE_CURVE   F(x, y): profile TragerIntegrateCurve[f, {F, y}, x] *)
 (*                          (the general engine; f may then contain y)        *)
+(*   TRAGER_PROFILE_EXTRA   more function names to time, comma separated     *)
+(*   TRAGER_PROFILE_OPTIONS {"Name" -> value, ...}: tragerOption settings     *)
 (*   TRAGER_PROFILE_NATIVE  "0" runs with the FLINT` kernels switched off      *)
 (*                          (tragerOption["NativeKernels"] = False): A/B      *)
 (*                                                                            *)
@@ -44,10 +46,15 @@ trProfFunctions = {
   "generalOrderModP", "generalClassModP", "residueRhoModP", "jacMultiple", "jacClass",
   "curveFromRadicals", "curveFromAtoms", "constantSplit", "normalizeAtInfinity", "polyAdjugate", "polyReduceY", "afFromPowerList", "kLCM", "kExactQuo", "fnInvertT", "fieldSubI", "generalBaseStage", "generalNFRecordBack", "generalRecordIn", "kMonic", "monicYCoefficients", "ordinaryAtInfinityQ", "rcNF", "hnf", "kDeg", "rcDeg", "rcZeroQ", "generalShiftPoint", "hermiteReduce", "tragerTogether", "constNF", "afDivide", "principalGenerator", "idealPower", "idealTimes"};
 
+(* TRAGER_PROFILE_EXTRA: more function names, comma separated *)
+If[StringQ[Environment["TRAGER_PROFILE_EXTRA"]],
+  trProfFunctions = Join[trProfFunctions, StringTrim /@ StringSplit[Environment["TRAGER_PROFILE_EXTRA"], ","]]];
+
 (* load the package (lazily loaded by the first Trager call) *)
 Quiet[Integrate[Sqrt[x^3 + 1]/(x - 2), x, Method -> "Trager"]];
 
 trProfTotal[_] = 0.;
+trProfOpen = <||>;   (* outermost calls still running: name -> start time *)
 trProfCount[_] = 0;
 Do[
   With[{s = ToExpression["Trager`Private`" <> nm], nm = nm},
@@ -56,7 +63,9 @@ Do[
         HoldPattern[s[args___]] /; !TrueQ[trProfInside[nm]] :>
           Block[{trProfInside}, trProfInside[nm] = True;
             Module[{t0, r},
+              trProfOpen[nm] = AbsoluteTime[];
               {t0, r} = AbsoluteTiming[s[args]];
+              trProfOpen = KeyDrop[trProfOpen, nm];
               trProfTotal[nm] = trProfTotal[nm] + t0;
               trProfCount[nm] = trProfCount[nm] + 1;
               r]]]]],
@@ -68,6 +77,9 @@ If[!StringQ[trProfF],
   Module[{f = ToExpression[trProfF], lim, tt, rr, rows},
     lim = If[StringQ[Environment["TRAGER_PROFILE_TIME"]], ToExpression[Environment["TRAGER_PROFILE_TIME"]], 300];
     If[Environment["TRAGER_PROFILE_NATIVE"] === "0", Trager`Private`tragerOption["NativeKernels"] = False];
+    (* TRAGER_PROFILE_OPTIONS: a list of rules name -> value for tragerOption *)
+    If[StringQ[Environment["TRAGER_PROFILE_OPTIONS"]],
+      Scan[(Trager`Private`tragerOption[#[[1]]] = #[[2]]) &, ToExpression[Environment["TRAGER_PROFILE_OPTIONS"]]]];
     If[Environment["TRAGER_PROFILE_GENERAL"] === "1", Trager`$GeneralCurves = True];
     {tt, rr} = AbsoluteTiming[TimeConstrained[
       If[StringQ[Environment["TRAGER_PROFILE_CURVE"]],
@@ -81,4 +93,9 @@ If[!StringQ[trProfF],
     rows = Reverse[SortBy[Select[{#, trProfTotal[#], trProfCount[#]} & /@ trProfFunctions, #[[3]] > 0 &], #[[2]] &]];
     Print["function                     seconds     calls"];
     Do[Print[StringPadRight[r[[1]], 28], StringPadLeft[ToString[NumberForm[r[[2]], {8, 3}]], 10],
-             StringPadLeft[ToString[r[[3]]], 10]], {r, rows}]]];
+             StringPadLeft[ToString[r[[3]]], 10]], {r, rows}];
+    (* on a timeout: the stages that never returned, longest first *)
+    If[Length[trProfOpen] > 0,
+      Print["still running at the end (seconds since entry):"];
+      Do[Print["  ", StringPadRight[k, 26], StringPadLeft[ToString[NumberForm[AbsoluteTime[] - trProfOpen[k], {8, 1}]], 10]],
+        {k, SortBy[Keys[trProfOpen], trProfOpen]}]]]];

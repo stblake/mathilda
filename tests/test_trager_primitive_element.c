@@ -34,9 +34,10 @@ static void test_witness(void) {
     /* formerly Trager:algebraic-constant (Constants.m) */
     TR_TRUE("Trager`TragerIntegrate[1/((x - Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1] Root[#^5 - 2 # - 1 &, 1]) Sqrt[x^3 + 1]), x][[1]]"
             " === \"not elementary\"");
-    /* the old route (the memo of the degree cleared): the site */
+    /* the old route (every memoised degree cleared -- a memo keyed by Root
+     * objects now hits, so the cached degree would skip the site): the site */
     TR_TRUE("Block[{}, tragerOption[\"ConstantPrimitiveElement\"] = False;"
-            " constFieldDegree[{Root[#^5 - # - 1 &, 1], Root[#^7 - # - 3 &, 1]}] =.;"
+            " DownValues[constFieldDegree] = Select[DownValues[constFieldDegree], !FreeQ[#[[1]], Pattern] || #[[1]] === HoldPattern[constFieldDegree[{}]] &];"
             " With[{r = Trager`TragerIntegrate[1/((x - Root[#^5 - # - 1 &, 1] Root[#^7 - # - 3 &, 1]) Sqrt[x^3 + 1]), x]},"
             "  tragerOption[\"ConstantPrimitiveElement\"] = True; r[[1]] === \"implementation incomplete\"]]");
     /* residues +-gamma over a general constant field of small degree: the

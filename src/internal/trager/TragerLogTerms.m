@@ -158,7 +158,13 @@ tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
            in (internal jacReduceNegativeDegree on 1/((x - I) (x - Sqrt[1 +
            Sqrt[2]]) Sqrt[x^3 + 1])): the absolute field over K0, as for a
            factor of higher degree (tragerOption["GeneralConstantsAbsoluteRoot"]) *)
-        If[Exponent[qm, Z] === 1 && !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]] &&
+        (* the same under absolute fields (tragerAbsoluteFields: the orbit
+           attempt over I or radical constants, MinimalFieldConstants), where
+           Q with literal I Sqrt[3] beside the absolute orbit fields left a
+           non-canonical zero (internal kExactQuoRemainder on
+           (x - 1 - I Sqrt[3])/((x + 1 + I Sqrt[3]) (8 + x^3)^(1/3))) *)
+        If[Exponent[qm, Z] === 1 && !((TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]] ||
+               TrueQ[tragerAbsoluteFields]) &&
              !FreeQ[qm, (_Power | _Root | _Complex)?(tragerConstAtomQ[#] || Head[#] === Complex &)]),
           K = baseField[]; gamma = -Coefficient[qm, Z, 0],
           (* the generator is Z itself, as the orbit construction below assumes *)

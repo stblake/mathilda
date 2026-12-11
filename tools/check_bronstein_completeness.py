@@ -103,7 +103,6 @@ BASELINE_M = {
     # resource limits, reported as incomplete instead of a silent decline
     "TorsionGeneral:no-good-primes",  # fewer than two good primes with p^genus <= 4*10^7 (genus >= 13 at p = 5): a class number above the place-count range -> L-polynomial by another method, or orders without h
     "TorsionGeneral:class-number",   # PlaceCounts declined at an accepted prime (not reached by any probe) -> as above
-    "TragerGeneral:constantFieldAnswer",  # the conjugate-component answer not proved by curveZeroQ (its constant relations may not generate all), or a degree-1 component's rational integral not returned: not reached by any probe
 }
 
 # rde_cert_mark reasons that are mathematical gaps of the C Risch DE (Phase 2).

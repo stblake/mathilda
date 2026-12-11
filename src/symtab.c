@@ -1308,23 +1308,29 @@ static Expr* pattern_canonicalize(Expr* p) {
         }
     }
 
-    /* Plain function call: canonicalize all children, then apply the
-     * structural rewrites that mirror evaluate_step. */
+    /* Plain function call: canonicalize the children the evaluator would
+     * evaluate, then apply the structural rewrites that mirror
+     * evaluate_step.  Held arguments are left as written, because the
+     * evaluator never canonicalizes them in an input either: the body of a
+     * Function (HoldAll) inside Root[#^3 - # - 1 &, 1] was re-sorted to
+     * -1 - #1 + #1^3 on storage, so a memo f[r] = ... keyed by that Root never
+     * matched again (Trager's gfConstField recomputed 26938 times). */
     p = expr_unshare(p);
     if (p->data.function.head) {
         p->data.function.head = pattern_canonicalize(p->data.function.head);
     }
-    for (size_t i = 0; i < p->data.function.arg_count; i++) {
-        p->data.function.args[i] =
-            pattern_canonicalize(p->data.function.args[i]);
-    }
-
-    /* Look up structural attributes by head symbol. */
     head = p->data.function.head;
     uint32_t attrs = 0;
     if (head && head->type == EXPR_SYMBOL) {
         SymbolDef* def = symtab_lookup(head->data.symbol.name);
         if (def) attrs = def->attributes;
+    }
+    for (size_t i = 0; i < p->data.function.arg_count; i++) {
+        if ((attrs & (ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE)) ||
+            (i == 0 && (attrs & ATTR_HOLDFIRST)) || (i > 0 && (attrs & ATTR_HOLDREST)))
+            continue;
+        p->data.function.args[i] =
+            pattern_canonicalize(p->data.function.args[i]);
     }
 
     /* Flat: flatten nested same-head args (Plus[Plus[a,b],c] -> Plus[a,b,c]). */

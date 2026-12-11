@@ -249,10 +249,171 @@ presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
      answers it shrinks most are the large ones (conjugate ArcTan pairs) *)
   If[!TrueQ[tragerOption["LogPresentation"]] || LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F]];
   gens = radicalGenerators[f, x];
-  G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, gens, x], tragerOption["RealFormTime"], F]];
+  G = presentLogsPre[f, F, x];
+  (* the rewrites below can expand what the first part has normalised: the
+     smaller of the two stages *)
+  G = With[{G2 = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[G, gens, x], tragerOption["RealFormTime"], G]]},
+    If[LeafCount[G2] <= LeafCount[G], G2, G]];
   If[G =!= F && LeafCount[G] <= LeafCount[F] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F]];
+
+presentLogsPre::usage = "presentLogsPre[f, F, x] is the first part of presentLogs, before the rewrites of presentLogsRaw and without verification: the radicals written over the integrand's own radicands (RadicandNormal), the algebraic part in the normal form of the radical tower (towerNormalAlgebraic), the RootSum families over monic integral polynomials with primitive logands (rootSumNormalize).";
+presentLogsPre[f_, F_, x_Symbol] := Module[{G},
+  (* every radical of the answer written over the integrand's own radicand
+     ((-((1 + x) (2 + x)))^(1/3) is (-2 - 3 x - x^2)^(1/3)): equal arguments
+     can then be recognised and merged (tragerOption["RadicandNormal"]) *)
+  G = If[TrueQ[tragerOption["RadicandNormal"]],
+    With[{rads = Select[DeleteDuplicates[Expand[First[#]] & /@ Cases[{f}, Power[bb_, _Rational] /; !FreeQ[bb, x], Infinity]],
+                  PolynomialQ[#, x] &]},
+      (* a static replacement list: a delayed right-hand side is not
+         evaluated inside the held body of a RootSum, which left
+         Power[Expand[b], e] unevaluated there (its derivative then never
+         verified) *)
+      With[{reps = DeleteDuplicates[Cases[{F}, pw : Power[bb_, e_Rational] /; !FreeQ[bb, x] && MemberQ[rads, Expand[bb]] &&
+             Expand[bb] =!= bb :> (pw -> Power[Expand[bb], e]), Infinity]]},
+        If[reps === {}, F, F /. Dispatch[reps]]]], F];
+  (* radicals of the image written as the integrand's (towerRadicands), then
+     the algebraic part and the logarithm arguments in the normal form of the
+     radical tower (towerNormalAlgebraic), each under its own budget *)
+  If[TrueQ[tragerOption["TowerNormalAlgebraic"]],
+    G = Quiet[Internal`CPUTimeConstrained[towerRadicands[f, G, x], tragerOption["RealFormTime"], G]];
+    G = Quiet[Internal`CPUTimeConstrained[towerNormalAlgebraic[f, G, x], tragerOption["RealFormTime"], G]]];
+  (* RootSum families over a monic integral polynomial, logands primitive
+     (rootSumNormalize) *)
+  If[TrueQ[tragerOption["RootSumNormalize"]],
+    G = Quiet[Internal`CPUTimeConstrained[rootSumNormalize[G, x], tragerOption["RealFormTime"], G]]];
+  G];
+
+rootSumNormalize::usage = "rootSumNormalize[F, x] rewrites each RootSum[q, Function[b]] of F with q of degree d over Q: the root is scaled, Z = W/c with the least positive integer c making c^d q(W/c)/lc(q) monic with integer coefficients, and every logarithm Log[A] in the body (a rational function of the root, x and the radicals) is replaced by Log of the primitive part of A's numerator over the primitive part of its denominator. Both are identities up to an additive constant: the first renames the roots, the second changes Sum_gamma c(gamma) Log[k A] by (Sum c(gamma)) Log[k] only when k is free of the root -- the content is taken over Z only. A family is replaced only when it is smaller.";
+rootSumNormalize[F_, x_Symbol] := F /. RootSum[q_Function, b_Function] :> rootSumNormalizeOne[q, b, x];
+rootSumNormalizeOne::usage = "rootSumNormalizeOne[q, b, x] is rootSumNormalize for the one family RootSum[q, b].";
+rootSumNormalizeOne[q_Function, b_Function, x_Symbol] := Module[
+  {Z = Unique["Trager`Private`rz"], W = Unique["Trager`Private`rw"], p, d, lc, cs, c = 1, pr, e, q2, body, body2, old},
+  old = RootSum[q, b];
+  p = Expand[q[Z]];
+  If[!PolynomialQ[p, Z] || !FreeQ[p, x] || !AllTrue[CoefficientList[p, Z], rationalNumberQ], Return[old, Module]];
+  d = Exponent[p, Z]; lc = Coefficient[p, Z, d];
+  cs = CoefficientList[p/lc, Z];                (* cs[[i + 1]]: coefficient of Z^i *)
+  (* the least c with c^(d - i) cs_i integral for every i *)
+  pr = DeleteDuplicates[Join @@ (First /@ FactorInteger[Denominator[#]] & /@ Select[cs, # =!= 0 &])];
+  pr = DeleteCases[pr, 1];
+  Do[e = Max[Table[If[cs[[i + 1]] === 0 || i === d, 0,
+        Ceiling[IntegerExponent[Denominator[cs[[i + 1]]], pp]/(d - i)]], {i, 0, d}]];
+    c = c pp^e, {pp, pr}];
+  q2 = Expand[c^d (p /. Z -> W/c)/lc];
+  If[!AllTrue[CoefficientList[q2, W], IntegerQ], Return[old, Module]];
+  (* the scaling only when the polynomial's integers do not grow: the least
+     common denominator of the monic q against the scaled coefficients *)
+  With[{q1 = Expand[(LCM @@ (Denominator /@ cs)) p/lc]},
+    If[Max[IntegerLength /@ Select[CoefficientList[q2, W], # =!= 0 &]] >
+       Max[IntegerLength /@ Select[CoefficientList[q1, Z], # =!= 0 &]],
+      c = 1; q2 = q1 /. Z -> W]];
+  body = b[W/c];
+  body2 = body /. Log[a_] /; !FreeQ[a, x] :> Log[rsPrimitive[a, W, x]];
+  With[{qf = Function[Evaluate[q2 /. W -> Slot[1]]], bf = Function[Evaluate[body2 /. W -> Slot[1]]]},
+    (* judged by the printed size: content removal shrinks the integers, not
+       the leaf count *)
+    With[{new = RootSum[qf, bf]}, If[StringLength[ToString[InputForm[new]]] < StringLength[ToString[InputForm[old]]], new, old]]]];
+
+rsPrimitive::usage = "rsPrimitive[a, W, x] is a with the rational content of its numerator and denominator, as polynomials in x, the radicals and W, removed: the numerator's and denominator's primitive parts over Z.";
+rsPrimitive[a_, W_, x_Symbol] := Module[{t = Together[a], n, dd, cn, cd},
+  n = Expand[Numerator[t]]; dd = Expand[Denominator[t]];
+  cn = Quiet[FactorTermsList[n]]; cd = Quiet[FactorTermsList[dd]];
+  n = If[ListQ[cn] && rationalNumberQ[cn[[1]]] && cn[[1]] =!= 0, Expand[n/cn[[1]]], n];
+  dd = If[ListQ[cd] && rationalNumberQ[cd[[1]]] && cd[[1]] =!= 0, Expand[dd/cd[[1]]], dd];
+  n/dd];
+
+towerData::usage = "towerData[f, x] is the radical tower of f: {bases, ns, syms, rels, rules}, the radicals b_i^(1/n_i) of f ordered innermost first, a symbol s_i for each with the relation s_i^(n_i) - b_i(s_1, ..., s_(i-1)), and the rules that write a power of b_i as a power of s_i; None when f has no radical.";
+towerData[f_, x_Symbol] := Module[{pows, bases, ord, syms, ns, rules = {}, rels = {}},
+  pows = Cases[{f}, Power[bb_, e_Rational] /; !FreeQ[bb, x], Infinity];
+  bases = DeleteDuplicates[{#[[1]], Denominator[#[[2]]]} & /@ pows];
+  bases = {#[[1, 1]], LCM @@ #[[All, 2]]} & /@ GatherBy[bases, First];
+  If[bases === {}, Return[None, Module]];
+  ord = SortBy[bases, Count[#[[1]], Power[_, _Rational], {0, Infinity}] &];
+  syms = Table[Unique["Trager`Private`tw"], {Length[ord]}];
+  ns = ord[[All, 2]];
+  Do[
+    With[{b = Expand[ord[[i, 1]] /. rules], n = ns[[i]], sy = syms[[i]]},
+      AppendTo[rels, sy^n - b];
+      rules = Append[rules, Power[bb_, e_Rational] /; Expand[bb] === b && IntegerQ[e n] :> sy^(e n)]],
+    {i, Length[ord]}];
+  {ord[[All, 1]], ns, syms, rels, rules}];
+
+towerReduce::usage = "towerReduce[e, td] is the rational expression e (in x and the radicals of the tower td = towerData[f, x]) in the tower's normal form, still in the symbols s_i: the denominator made free of the s_i by inverting it modulo the relations, outermost first (PolynomialExtendedGCD), then the numerator reduced by the triangular relations, so each exponent of s_i is below n_i. $Failed when e holds a radical outside the tower or an inversion fails.";
+towerReduce[e_, td_List] := Module[{syms = td[[3]], rels = td[[4]], rules = td[[5]], es, t, num, den, eg},
+  es = e;
+  Do[es = es //. rules, {Length[syms]}];
+  If[!FreeQ[es, Power[_, _Rational]], Return[$Failed, Module]];
+  t = Together[es]; num = Expand[Numerator[t]]; den = Expand[Denominator[t]];
+  Do[
+    If[!FreeQ[den, syms[[k]]],
+      eg = Quiet[PolynomialExtendedGCD[den, rels[[k]], syms[[k]]]];
+      If[!ListQ[eg] || !FreeQ[eg[[1]], syms[[k]]], Return[$Failed, Module]];
+      (* the Bezout identity checked, the coefficients being rational
+         functions of x and the lower symbols *)
+      If[Together[eg[[2, 1]] den + eg[[2, 2]] rels[[k]] - eg[[1]]] =!= 0 || Together[eg[[1]]] === 0,
+        Return[$Failed, Module]];
+      num = Expand[num eg[[2, 1]]];
+      den = Together[eg[[1]]];
+      With[{tt = Together[num/den]}, num = Expand[Numerator[tt]]; den = Expand[Denominator[tt]]]],
+    {k, Length[syms], 1, -1}];
+  If[!FreeQ[den, Alternatives @@ syms], Return[$Failed, Module]];
+  Do[Do[num = Expand[PolynomialRemainder[num, rels[[k]], syms[[k]]]], {k, Length[syms], 1, -1}], {2}];
+  num/den];
+
+towerBack::usage = "towerBack[e, td] writes the tower symbols of e back as the radicals of f, each basis monomial over its own denominator.";
+towerBack[e_, td_List] := Module[{syms = td[[3]], t, num, den, cr},
+  t = Together[e]; num = Expand[Numerator[t]]; den = Denominator[t];
+  cr = If[FreeQ[num, Alternatives @@ syms], {{ConstantArray[0, Length[syms]], num}}, CoefficientRules[num, syms]];
+  Total[(Together[#[[2]]/den] Times @@ (syms^#[[1]])) & /@ cr] /.
+    Thread[syms -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[syms]}]]];
+
+towerRadicands::usage = "towerRadicands[f, F, x] rewrites every radical b^e of F whose radicand is not one of f's: when b, reduced in the tower of f (towerReduce), is k^n times a radicand B of f of index n with k > 0 rational, b^e is k^(n e) B^e -- an identity, both sides on the principal branch since arg b = arg B.  On x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]]), whose image was integrated on t = x + Sqrt[1 + x^2], Sqrt[q(t)/t^2] is 2 Sqrt[1 - x^2 - Sqrt[1 + x^2]].";
+towerRadicands[f_, F_, x_Symbol] := Module[{td = towerData[f, x], rads, reps, hit},
+  If[td === None, Return[F, Module]];
+  rads = Transpose[{td[[1]], td[[2]], td[[3]]}];
+  reps = DeleteDuplicates[Cases[{F}, Power[bb_, e_Rational] /; !FreeQ[bb, x] && !MemberQ[Expand /@ td[[1]], Expand[bb]], Infinity]];
+  reps = Map[Function[pw, Module[{bn = towerReduce[pw[[1]], td]},
+      If[bn === $Failed, Nothing,
+        (* the ratio bn / B_i, B_i the radicand of rd written in the lower symbols *)
+        hit = SelectFirst[Range[Length[rads]], Function[i,
+            With[{qq = Together[bn/towerReduce[td[[1, i]], td]]},
+              rationalNumberQ[qq] && qq > 0 && Denominator[pw[[2]]] === td[[2, i]] &&
+                With[{k = qq^(1/td[[2, i]])}, rationalNumberQ[k]]]], None];
+        If[hit === None, Nothing,
+          pw -> With[{k = Together[bn/towerReduce[td[[1, hit]], td]]^(1/td[[2, hit]])},
+            k^(pw[[2]] td[[2, hit]]) td[[1, hit]]^pw[[2]]]]]]], reps];
+  If[reps === {}, F, F /. Dispatch[reps]]];
+
+towerNormalAlgebraic::usage = "towerNormalAlgebraic[f, F, x] is F with its algebraic part (the summands free of Log, ArcTan, ArcTanh and RootSum) and its logarithm arguments written in the normal form of the radical tower of f (towerData, towerReduce): the numerator reduced by the triangular relations, the denominator inverted modulo them, each basis monomial over its own denominator (towerBack); an x-free summand of the algebraic part, an additive constant, is dropped, and a logarithm argument keeps the primitive parts of its numerator and denominator. A part that leaves the tower is left as it is (the caller, presentLogs, verifies the result).";
+towerNormalAlgebraic[f_, F0_, x_Symbol] := Module[{td, F = F0, logQ, terms, alg, rest, red, newAlg},
+  td = towerData[f, x];
+  If[td === None, Return[F, Module]];
+  logQ = !FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &;
+  terms = presentTerms[F, x];
+  alg = Total[Select[terms, !logQ[#] &]];
+  rest = Total[Select[terms, logQ]];
+  newAlg = alg;
+  If[alg =!= 0,
+    red = towerReduce[alg, td];
+    If[red =!= $Failed,
+      (* the constant monomial's x-free part is an additive constant *)
+      red = Module[{t = Together[red], n, d, syms = td[[3]], c0},
+        n = Expand[Numerator[t]]; d = Denominator[t];
+        c0 = Together[(n /. Thread[syms -> 0])/d];
+        If[FreeQ[c0, x], Together[red - c0], red]];
+      With[{b = towerBack[red, td]}, If[LeafCount[b] < LeafCount[alg], newAlg = b]]]];
+  (* logarithm arguments: their tower normal form, primitive *)
+  (* a static replacement list (see presentLogsPre: no delayed right-hand
+     side inside held RootSum bodies) *)
+  rest = With[{reps = DeleteDuplicates[Cases[{rest}, lg : Log[a_] /; !FreeQ[a, x] && FreeQ[a, Slot] :>
+        With[{ra = towerReduce[a, td]},
+          If[ra === $Failed, Nothing,
+            With[{b = rsPrimitive[towerBack[ra, td], None, x]}, If[LeafCount[b] < LeafCount[a], lg -> Log[b], Nothing]]]],
+        Infinity]]},
+    If[reps === {}, rest, rest /. Dispatch[reps]]];
+  newAlg + rest];
 
 presentLogsRaw::usage = "presentLogsRaw[F, gens, x] applies the rewrites of presentLogs to F, in order (algebraic part, RootSum content, combination, logands in the radical alone, logarithms of powers, ArcTanh, half angles, collected arguments, constant terms dropped, ArcTanh orientation), without verification.";
 presentLogsRaw[F_, gens_List, x_Symbol] := Module[{e, ts, alg},
@@ -323,6 +484,14 @@ combineLogs[e_, x_Symbol, gens_List] := Module[{ts = presentTerms[e, x], logQ, a
   (* ArcTan and ArcTanh are odd: each argument up to sign, equal ones summed *)
   arcs = arcCanonical /@ arcs;
   arcs = DeleteCases[{Together[Total[#[[All, 1]]]], #[[1, 2]], #[[1, 3]]} & /@ GatherBy[arcs, Rest], {0, __}];
+  (* coefficients in a small integer ratio (2 k ArcTan[a] beside k ArcTan[b]):
+     n k h[a] is written as |n| terms +-k h[a], so the addition formula below
+     merges them too (tragerOption["ArcIntegerMultiples"]) *)
+  If[TrueQ[tragerOption["ArcIntegerMultiples"]] && Length[arcs] >= 2,
+    arcs = Join @@ Function[hGroup, With[{k0 = First[SortBy[hGroup[[All, 1]], LeafCount[#] &]]},
+        Join @@ (With[{n = Together[#[[1]]/k0]},
+            If[IntegerQ[n] && 2 <= Abs[n] <= 3, ConstantArray[{Sign[n] k0, #[[2]], #[[3]]}, Abs[n]], {#}]] & /@ hGroup)]] /@
+      GatherBy[arcs, #[[2]] &]];
   rest = Total[Select[ts, !logQ[#] && !arcQ[#] &]];
   groups = ratioGroups[lg];
   rest +

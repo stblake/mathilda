@@ -342,8 +342,19 @@ Out[4]= {9, 27}
   `PlaceCounts` costs p^g.
   - It applies to a curve of degree 2 in y (Kedlaya's algorithm), or to a binomial
     `a_m y^m + a_0` (Gaudry and Guerel's generalisation). p must be an odd prime that
-    does not divide m. The model mod p is w^m = F(x), with F squarefree and the
-    exponents of its factors reduced mod m to 0 or 1.
+    does not divide m. The model mod p is w^m = F(x), the exponents of the factors of
+    F reduced mod m.
+    - Exponents 0 and 1 (F squarefree) take the squarefree kernel. When every
+      exponent equals one e prime to m, F^k with k e = 1 mod m is the same curve and
+      is squarefree.
+    - Mixed exponents, each prime to m (v0.7062), as in
+      `((x^4 + 1)^2 (x + 2))^(1/3)`: the poles are measured in the radical
+      R = Prod f_i instead of F, and the reduction `v = A R + B G_s` is solved
+      class by class over the idempotents of R (see `kd_lpoly_mixed` in
+      `src/alg_curves/ac_kedlaya.c`). The genus is (m - 1)(deg R - 1)/2.
+    - An optional third argument chooses the kernel: `"Automatic"` (the default),
+      `"Squarefree"` (the former scope; a mixed model is declined) or `"RPole"` (the
+      mixed kernel on every model with m >= 3, a cross-check of the two).
     - For m = 2 any degree of F is taken. An even degree has two points at infinity;
       their class has eigenvalue `(lc/p) p`.
     - For m >= 3, gcd(m, deg F) = 1 is required. A degree divisible by m is first

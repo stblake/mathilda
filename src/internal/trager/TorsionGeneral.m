@@ -64,7 +64,8 @@ generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
      order it reads is exact for any multiple h of it.  A length other than
      2 genus + 1 is a reduction of lower genus: a bad prime, None *)
   If[generalKedlayaQ[g, y, p, genus],
-    a = Quiet[AlgebraicCurve[g, {z, y}]["LPolynomial", Modulus -> p]];
+    a = Quiet[AlgebraicCurve[g, {z, y}]["LPolynomial", Modulus -> p,
+      If[TrueQ[tragerOption["KedlayaMixed"]], "Automatic", "Squarefree"]]];
     If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]];
     Return[None, Module]];
   If[p^genus > 4*10^7, Return[None, Module]];

@@ -547,7 +547,9 @@ It does not get "implementation incomplete", with one exception, listed under
   - the only possible order N fails at a further prime.
 - Orders come from class numbers h = L(1):
   - by place counts inside `p^genus <= 4*10^7`;
-  - by p-adic cohomology outside it (Kedlaya, Gaudry-Guerel).
+  - by p-adic cohomology outside it: Kedlaya's algorithm (degree 2 in y), Gaudry-Guerel's
+    (binomials `a_m y^m + a_0` with a squarefree model), and its R-pole generalisation
+    for models with mixed exponents, each prime to m (`kd_lpoly_mixed`).
 
   Lagrange (`h cl = 0`) is asserted before an order is read, so an h that is not a
   multiple of the order cannot produce a certificate.
@@ -556,12 +558,18 @@ It does not get "implementation incomplete", with one exception, listed under
 
 **Exceptions inside the class** (reported as "implementation incomplete", with a site
 id):
-- `TorsionGeneral:no-good-primes` and `TorsionGeneral:class-number`. These are curves of
-  genus >= 13 above the place-count range at every good prime, that are neither of
-  degree 2 in y nor a binomial `y^m = F` with F squarefree mod p: general plane curves,
-  and radicals with mixed multiplicities. Closing them needs Tuitman's algorithm.
-- `TragerGeneral:constantFieldAnswer`. No probe reaches it. It would need a
-  conjugate-component answer that curveZeroQ cannot prove.
+- `TorsionGeneral:no-good-primes` and `TorsionGeneral:class-number`, on curves whose
+  class number above the place-count range has no p-adic kernel. These are curves of
+  genus >= 13 whose good primes all have `p^genus > 4*10^7`, and that are
+  - general plane curves: neither of degree 2 in y nor binomials in y; or
+  - binomials `y^m = Prod f_i^e_i` with an exponent e_i not prime to m (only for
+    composite m: `y^4 = f^2 g`), whose points over f_i are not totally ramified.
+
+  Closing them needs Tuitman's algorithm (2016, 2017). Radicals with mixed
+  multiplicities and every exponent prime to m (all of them for prime m) are now
+  decided (`kd_lpoly_mixed`).
+- `TragerGeneral:constantFieldAnswer` is gone: both places are internal invariants,
+  `curveZeroQ` being complete for algebraic constants.
 
 **Outside the class, and how it is reported.**
 - Symbolic parameters (`Sqrt[x^3 + a]`). Phase 4.4 decides most of them. What it does
@@ -584,6 +592,13 @@ section ("Still without a verdict") and the p-adic section (first primes large b
 of residue fields). These are resources, not gaps.
 
 ## Completeness audit (current)
+
+**Update (2026-12-11, completeness round on v0.7060; unreleased).** The final state of
+the sites: `TragerGeneral:constantFieldAnswer` is retired (dead -> internal);
+`TorsionGeneral:no-good-primes` is closed for radicals with mixed multiplicities whose
+exponents are prime to m, and stays open for general plane curves and for binomials
+with an exponent not prime to m (Tuitman). The completeness ratchet is 57 sites + 25 RDE
+paths. The table below is updated in place.
 
 Every `throwUnimplemented` site of `src/internal/trager/*.m` was probed again at v0.7056
 (unreleased: Trager completeness audit). The entry points were
@@ -621,10 +636,10 @@ outside it (symbolic parameters, transcendental constants, non-algebraic data).
 | Trager:constant-outside-field | Field.m (gfConstImage) | **fixed; dead -> internal** | `1/((x - (1 + I)^(1/3)) Sqrt[x^3 + 1])` | IN: `complexRadicalRoots` |
 | Trager:constant-outside-field | Constants.m (constToPoly) | **dead -> internal** | the generators are chosen greedily: an atom left out does not raise the degree, so it lies in Q(kept) | IN |
 | TragerGeneral:constantField | GeneralPipeline.m | **dead -> internal** | the primitive element is searched among Sum_j k^j w_j up to the bound (r - 1) d (d - 1)/2 + 1, and the branch point through a bounded integer range: both searches are complete | IN |
-| TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | not reached | reachable only if curveZeroQ does not prove the conjugate-component answer, or a rational integral over Q(c) is not returned | IN: kept, no witness |
+| TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | **dead -> internal** (v0.7062) | the conjugate interpolation is exact and curveZeroQ is complete for algebraic constants (RootReduce on each coefficient of a leftover remainder); a degree-1 component's rational integral always exists | IN |
 | TorsionModP:algebraic-constant | Field.m (2 sites) | **dead -> internal** | every caller takes p only with a degree-1 prime of the constant field; every entry declares its radical constants | IN |
 | TorsionModP:complex | Field.m | **dead -> internal** | the callers skip p != 1 mod 4 under Q(i) | IN |
-| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed for curves of degree 2 in y and binomials in y** (item 2: p-adic L-polynomials); user otherwise | the three witnesses `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))` are decided; still reached by a general plane curve or a mixed-multiplicity radical above the place-count range | IN: open (Tuitman) |
+| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed for curves of degree 2 in y and binomials in y**, squarefree (p-adic L-polynomials) or with mixed exponents prime to m (v0.7062); user otherwise | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))`, `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))` are decided; still reached by a general plane curve, or a binomial with an exponent not prime to m, above the place-count range | IN: open (Tuitman) |
 | TorsionGeneral:class-number | TorsionGeneral.m | not reached | a first prime above the range is admitted only with its class number in hand (generalGoodPrimesScan) | IN |
 
 **In-scope failures that were not sites** (each was "failed" or a false verdict,
@@ -665,18 +680,21 @@ each fixed and asserted):
   split of a Gaussian integrand is limited to curves over Q (`curveOverQQ`): complex
   conjugation fixes only a real curve.
 
-**Still without a verdict inside the claim:**
-- the two items of this campaign (TorsionGeneral above genus 13, Root constants
-  without a primitive element);
-- timeouts, past 90 s at the probe's limit and without a site:
+**Still without a verdict inside the claim** (re-measured in the completeness round of
+2026-12-11, see "The slow cases"):
+- TorsionGeneral above the place-count range on general plane curves and on binomials
+  with an exponent not prime to m (Tuitman);
+- timeouts, past 300 s and without a site:
   - `{y^6 - 2 (x^3 + 1)^3, y}` and `{y^4 - 4 y^2 (x^3 + 1) + 2 (x^3 + 1)^2, y}` with
-    `1/(x y)`;
-  - `1/((x - I) y)` on `{y^3 - x^3 - (-2)^(1/3), y}`;
-  - `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))`;
+    `1/(x y)` (the exact check of the third conjugate component);
   - `1/((x^3 - 2^(1/3)) Sqrt[x^3 + 2])`;
-  - `D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]`.
+  - `1/((x - Sqrt[2]) (x - Sqrt[3]) (x^3 + 1)^(1/3))`.
 
-  These are costs, not gaps: each is in the class the algorithm decides.
+  These are costs, not gaps: each is in the class the algorithm decides. Decided
+  since: `1/((x - I) y)` on `y^3 = x^3 + (-2)^(1/3)` (215 s, not elementary),
+  `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))` (27 s, leaf 171),
+  `D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]` (0.01 s),
+  `D[Log[Sqrt[x^4 + 1] + Root[#^3 - # - 1 &, 1] x^2], x]` (4.6 s).
 - a constant given as a trigonometric value (`Cos[Pi/7]`). It is reported as a
   transcendental function, outside the class. A constant must be written as an
   explicit algebraic number: a radical, Root, AlgebraicNumber or I.
@@ -1195,6 +1213,270 @@ had one.
   fields can make it large (59 for the genus-14 witness, which is 100 s of its 122 s).
   The F-adic expansion is done once per basis form. Sharing it across the forms (one
   expansion of H_j, shifted by carries) would cut that by about the genus.
+
+### Mixed multiplicities, and the kernel made fast (v0.7062)
+
+**The gap.** Gaudry-Guerel's algorithm, like Kedlaya's, needs the model `w^m = F` with
+F squarefree, because its pole reduction solves `v = A F + B F'`, which needs
+`gcd(F, F') = 1`. A radical with factors of different multiplicity,
+`w^3 = (x^2 + 1)^2 (x^13 + x + 1)` (genus 14), has no such model: no power `F^k`,
+k prime to m, makes all exponents 1 when they differ mod m. Above the place-count range
+it had no first prime (`TorsionGeneral:no-good-primes`).
+
+**The construction** (`kd_lpoly_mixed`, `src/alg_curves/ac_kedlaya.c`). Let
+`F = c Prod_e R_e^e` mod p, R_e squarefree, pairwise coprime and monic, e = 1..m-1 the
+exponents mod m, each prime to m, and `gcd(m, D) = 1` for D = deg F. Put
+`R = Prod_e R_e` (r = deg R) and `G = R F'/F = Sum_e e R_e' R/R_e`, a polynomial.
+
+1. *Ramification.* Every root of R and the point at infinity is totally ramified (e and
+   D prime to m), so Riemann-Hurwitz gives `2g = (m - 1)(r - 1)`.
+2. *Eigenspaces.* Let U be the affine curve minus the points over the roots of R. On U,
+   w is a unit. The automorphism `w -> zeta w` splits `H^1_MW(U)` into eigenspaces, w^(-j)
+   carrying the character chi_j. Every removed point is fixed by mu_m, so the residue
+   there of a form in a non-trivial eigenspace is 0: for j != 0 the chi_j part of
+   `H^1(U)` is that of the complete curve. It is the de Rham cohomology of the rank-one
+   connection `d - (j/m) F'/F dz` on P^1 minus r + 1 points, of dimension r - 1, with
+   basis `z^i w^(-j) dz`, 0 <= i <= r - 2. (For F squarefree this is Gaudry-Guerel's
+   basis.)
+3. *Frobenius.* With the lift `sigma(w) = w^p (1 + E/F^p)^(1/m)`, `E = F(z^p) - F(z)^p`,
+   `sigma(z^i w^(-j) dz) = p z^(p(i+1)-1) H_j F^(-N) w^(-j') dz`, where `j' = p j mod m`,
+   `N = p K + (p j - j')/m` and `H_j = Sum_(k<=K) binomial(-j/m, k) E^k F^(p(K-k))`, as in
+   the squarefree case. With `Z = Prod_e R_e^(emax - e)` one has `F Z = c R^emax`, so
+   `F^(-N) = c^(-N) Z^N R^(-N emax)`: a pole of order `S0 = N emax` in R.
+4. *Pole reduction in R.* `d(B R^(-s) w^(-j')) = (B' R - B G_s) R^(-s-1) w^(-j') dz`, with
+   `G_s = s R' + (j'/m) G`. Modulo R_e, `G = e R'`, so `G_s = R' (m s + j' e)/m` there,
+   and `v = A R + B G_s` is solved class by class:
+   `B = Sum_e (m/(m s + j' e)) (t I_e v mod R)`, t = R'^(-1) mod R, I_e the idempotent
+   of R_e (lifted by `e <- 3e^2 - 2e^3`). Then `v R^(-s-1) w^(-j') dz` is cohomologous to
+   `(A + B') R^(-s) w^(-j') dz`. Precomputed r x r matrices (`beta_e'`, `quo(beta_e R', R)`,
+   `quo(beta_e G, R)`) make each step a few matrix-vector products.
+5. *Reduction in z.* `d(z^k R w^(-j')) = (k z^(k-1) R + z^k (R' - (j'/m) G)) w^(-j') dz` has
+   leading coefficient `(m k + m r - j' D)/m` at `z^(k+r-1)`, never 0 because m does not
+   divide `j' D`; it lowers the polynomial part to degree r - 2.
+
+When every exponent is the same e, `F^k` with `k e = 1 mod m` is squarefree and the
+same curve (`w' = w^k/Prod f_i^((k e) quo m)`); that model goes to the squarefree kernel.
+The characteristic polynomial and its checks (p-integrality, functional equation, Weil,
+N_1 against a count) are shared (`kd_finish`). The caller's soundness still rests on
+Lagrange (`h cl = 0`) asserted before an order is read.
+
+**Validation.** On six mixed curves (m = 3 and 5, exponents {1, 2}, {1, 2, 3}, a curve
+whose degree is divisible by m and is moved by `x = x0 + 1/u` at a double root, and one
+with all exponents 2) the L-polynomials equal the place counts at p = 7, 11, 13; on
+squarefree models the R-pole kernel equals the squarefree one
+(`tests/test_trager_kedlaya_mixed.c`). `tragerOption["KedlayaMixed"] -> False` restores
+the former scope.
+
+**Result.** `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))`, genus 14: "implementation
+incomplete" before; now not elementary (a trace functional over Q(gamma), orders modulo
+13 and 23 disagree), 18 s (29 s on the explicit curve before the speed-up below).
+
+**The kernel made fast.** Profiling the genus-14 witness at p = 59 (108 s per
+L-polynomial) put about 90% of the time in the F-adic expansion. Two changes:
+- *One expansion per character.* The columns `z^(p(i+1)-1) H_j` differ by `z^p`, so the
+  digits of column i + 1 are those of column i multiplied by `z^p`, with a carry of
+  degree < p from each digit to the next (`kd_shift_digits`): one division of degree
+  `deg F + p` per digit, instead of a divide-and-conquer expansion of the whole
+  polynomial per column. 108 s to 16 s.
+- *Lean working precision.* The state of a reduction was stored as `p^s` times its value,
+  exact mod p^W, with s the sum of every valuation divided out along the chain, about
+  60 of the W = 90 digits. By Kedlaya's lemmas (2001, Lemmas 2 and 3; the same bound
+  holds for each local exponent of the rank-one connection) the value of a partial
+  reduction of an integral form of pole order s0 has denominators at most
+  `p^floor(log_p(m s0))`. So the stored value is divisible by `p^(s - lambda)` and that
+  content can be divided out as it appears (`kd_content`). Dividing loses the top digits,
+  an error of `p^(W - s)` in the value at that stage; that error is an integral form, and
+  its further reduction loses at most `lambda_y + lambda_x` digits. So
+  `W = P + lambda_y + lambda_x + sbud` covers every scale up to a budget sbud. A scale
+  above the budget, or any failed check, repeats the run at the full scale, so the lean
+  run can only save time. 16 s to 8.2 s (W = 90 to about 40).
+
+| integrand | before | now |
+|---|---|---|
+| `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, genus 14 (p = 59, 61) | 122 s | 21.8 s |
+| `TragerIntegrateCurve[1/((x - 2) y), {y^2 - (x^41 + x + 1), y}, x]`, genus 20 | 47 s | 6.7 s |
+| `1/(x (x^15 + x + 1)^(1/3))`, genus 13 | 12 s | 6.9 s |
+| `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))`, genus 14, mixed | incomplete | 18.3 s |
+
+**General plane curves.** A curve that is neither of degree 2 in y nor a binomial in y
+still has no p-adic kernel above the place-count range. That needs Tuitman's algorithm
+(2016, 2017): a Frobenius lift of y by Hensel lifting in `Z_p[x, 1/r][y]/(Q)`, integral
+bases at the finite and infinite places as p-adic matrices W0 and Winf, and the
+reductions at finite and infinite poles through the connection matrix. It is not built.
+
+### TragerGeneral:constantFieldAnswer (v0.7062)
+
+The site had two places in `integrateGeneralCurveK0`, the route of a curve over Q that
+is not absolutely irreducible. Both are now internal invariants (`throwInternal`):
+- *Components of degree 1 in y.* Each component `y = r_k(x)` over `Q(c_k)` carries a
+  rational integrand over a number field. Its integral is elementary and is returned;
+  a failure there is rethrown as `ConjugateComponentRational`, not turned into `None`.
+- *The conjugate interpolation.* Every conjugate component `F_k` is integrated by the
+  complete procedure (a verified answer, or its own throw), and
+  `Sum_k F_k Prod_(j != k) (gamma - c_j)/(c_k - c_j)` equals F_k on the component
+  `gamma = c_k`. It is therefore an antiderivative on the whole curve.
+- *The proof of it.* `curveZeroQ` reduced the numerator modulo F and the constants'
+  relations, one relation per atom (`z^n - a` for a radical). Those need not generate every
+  relation among the atoms (2^(1/4) beside Sqrt[2]), so a nonzero remainder was not a
+  disproof, and that false negative was the only way to the site. The remainder is a
+  polynomial in x and y with algebraic-number coefficients, so it vanishes on the curve
+  iff every coefficient is 0, which `RootReduce` decides exactly
+  (`tragerOption["CompleteCurveZero"]`). The test is now complete for algebraic
+  constants.
+
+With `tragerOption["ConjugateComponents"] -> False` both cases decline. Probes (curves
+`y^4 = 2 (x^3 + 1)^2`, `y^2 = 2 x^2`, `y^3 = 2 x^3`, `y^4 = 2 (x^2 + 1)^2`,
+`y^2 = 3 x^2`, `y^2 = 5 (x^2 + 1)^2` with logands beyond K0) answer, and no internal
+fires. The completeness ratchet (`tools/check_bronstein_completeness.py`) drops from 58
+to 57 sites.
+
+### The slow cases (v0.7062)
+
+Each case was profiled first (`tools/trager_profile.m`, which now also lists the stages
+still running at a timeout, takes extra functions and tragerOption settings), the .m
+phase before the C kernels.
+
+**A memo that never hit.** `D[Log[Sqrt[x^4 + 1] + Root[#^3 - # - 1 &, 1] x^2], x]` spent
+390 of 400 s in `gfMod`. Its constant field was rebuilt at every reduction mod p:
+`gfConstField[gens] := gfConstField[gens] = ...` stored the key with the pure function
+inside the Root re-sorted (`-1 - #1 + #1^3`), while an evaluated Root keeps the body as
+written (`#1^3 - #1 - 1`), because the body of a Function is held. The stored left-hand
+side was canonicalised by the rule store (`pattern_canonicalize`, `src/symtab.c`), which
+descended into held arguments that the evaluator never touches in an input. It now
+leaves HoldAll/HoldAllComplete/HoldFirst/HoldRest arguments as written, exactly
+mirroring `evaluate_step`. Every memo keyed by a Root object (`constFieldDegree`,
+`gfConstRoot`, `kauersFieldMemo` keys and others) had been recomputing. With the image
+of each constant atom mod p memoised as well (`gfConstImage`), the case answers in 4.6 s.
+
+**A component check.** On a curve over Q that is not absolutely irreducible, the
+conjugate-component answer `F = Sum_k F_k Prod_(j != k) (gamma - c_j)/(c_k - c_j)` was
+verified by differentiating F over the compositum of the c_k (118 s of 120 on
+`{y^6 - 2 (x^3 + 1)^3, y}`). The same proof is local: on F_k, `gamma = c_k` exactly (a
+`curveZeroQ` over Q(c_k)), so `F = F_k` there, and F_k is an antiderivative on F_k
+(`tragerOption["ConjugateComponentCheck"]`). The case is still past 300 s: the check of
+the third component (a complex cube root of 2) does not finish.
+
+| integrand | before | now |
+|---|---|---|
+| `D[Log[Sqrt[x^4 + 1] + Root[#^3 - # - 1 &, 1] x^2], x]` | > 400 s | 4.6 s, elementary |
+| `x/((a + x^2) Sqrt[1 + x^3])` | 126 s | 0.04 s, not elementary |
+| `1/((x - I) y)` on `y^3 = x^3 + (-2)^(1/3)` | > 90 s | 215 s, not elementary |
+| `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))` | > 90 s | 27 s, leaf 171 |
+| `D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]` | > 300 s | 0.01 s (the rational curve, below) |
+| `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])` | 122 s | 21.8 s (the kernel, above) |
+| `{y^6 - 2 (x^3 + 1)^3, y}`, `{y^4 - 4 y^2 (x^3 + 1) + 2 (x^3 + 1)^2, y}` with `1/(x y)` | > 90 s | > 300 s |
+| `1/((x^3 - 2^(1/3)) Sqrt[x^3 + 2])` | > 90 s | > 300 s |
+| `1/((x - Sqrt[2]) (x - Sqrt[3]) (x^3 + 1)^(1/3))` | -- | > 300 s |
+
+The last three rows remain costs, not gaps: each is decided by the algorithm given time.
+
+### Answer form over constant fields and composita (v0.7062)
+
+**M1 over K0.** The minimal-field log part (above, "The minimal-field log part (M1)")
+was used over Q only: over I and radical constants the orbit fields were relative
+fields `Q[t]/(q)` with I and the radicals left as literals beside t, which keeps every
+product out of the FLINT kernels (one division of degree 9 ran past 90 s on
+`1/((1 + I Sqrt[3] + x) (8 + x^3)^(1/3))`). The orbit attempt now builds its fields
+absolute over K0 (`tragerAbsoluteFields`, as the general engine does). Propositions 1-3
+hold over any K: they concern Q-linear relations among the residues and the Galois
+orbits over K.
+
+*Soundness.* Over K0 the orbit attempt met a non-canonical zero of the constant field
+(`2 + 2 I Sqrt[3] - 8/(1 - I Sqrt[3])`, internal kExactQuoRemainder on
+`(x - 1 - I Sqrt[3])/((x + 1 + I Sqrt[3]) (8 + x^3)^(1/3))`). Its certificates are
+therefore not relied on: only its answer is taken, verified exactly (the trace residual)
+and again by differentiation. Any throw, a certificate included, and a run past
+`MinimalFieldConstantsBudget` (25 CPU seconds) hand back to the former route, which
+alone certifies, with its own orbit fallback intact. No new certificate is introduced.
+
+**M6 for one radicand.** When every radical is a power of one radicand `a x + b` and at
+least two radicals differ, the curve `t^N = a x + b` has genus 0 and the parametrisation
+`x = (t^N - b)/a`, `y_r = t^(r N)` is a birational map to P^1. So `f dx = g(t) dt` with g
+rational, and `Integral g dt` with `t = (a x + b)^(1/N)` is an antiderivative written in
+the radicals of the integrand -- FriCAS's single primitive radical. It is verified
+(`antiderivativeQ`) before it is returned. `compositum-log-07` goes from leaf 3693 in
+15 s to `Log[7 + (x - 2)^(1/3) + Sqrt[x - 2] + 3 (x - 2)]`, leaf 22 (FriCAS 20). The
+radical engine had treated the same curve `y^6 = x - 2` component by component, and
+its five logarithms (one per component of the integrand in the basis y^j) never
+recombine.
+
+**Curves and radicands.** `TragerIntegrateCurve` answers go through the presentation
+pass with the check modulo the curve (`presentCurveAnswer`): `curve03-log` becomes
+`Log[(1 + x) (3 + 2 y)]`. The pass first writes radicals over the integrand's own
+polynomial radicand, so two ArcTan terms with equal arguments written differently
+merge; ArcTan terms in a coefficient ratio 2 or 3 are offered to the addition formula.
+
+**Measured.** Benchmark 265, the 140 elementary integrands with I, 30 s per case, three
+jobs: 49 answers smaller and none larger than v0.7060, 8 more answered, 2 fewer (the
+orbit declines and the former route then runs out of the 30 s); the sum of leaf counts
+1.76 M to 0.39 M; answers whose terms need a field of degree above 8, 56 to 7.
+`1/((3 Sqrt[3] + x) (x^2 - 3)^(1/3))`: leaf 16713 to 42 (GeneralisedGoursat 198).
+
+**The algebraic part in the tower (v0.7062).** The general
+surface engine integrates on the plane curve of a primitive element theta of the
+radicals, and returned `F(x, theta)` with theta written in the radicals: a polynomial in
+them of high degree, never reduced (`(x^3 - Sqrt[1 - x^3])^(5/3)` terms) and with the
+additive constant the curve construction carried (343/158 on both user fixtures, whose
+denominators share the factor 12798 = 81 * 158 of the construction, not of the
+integrand). The constant is harmless -- an antiderivative plus a constant -- but the
+form is not. `towerNormalAlgebraic` writes the algebraic part in the basis
+`{s_1^e_1 ... s_k^e_k : e_i < n_i}` of the tower Q(x)(s_1, ..., s_k), s_i^n_i = b_i(x,
+s_1, ..., s_(i-1)) ordered innermost first: the relations are triangular, so reducing
+the numerator by them from the outermost down gives the normal form when the
+denominator lies in Q(x) (otherwise the answer is left as it is). Each coefficient is
+put over its own denominator, and an x-free coefficient of the monomial 1 is dropped.
+The surface engine's answer goes through the presentation pass (presentLogs), which
+keeps a rewrite only when it is no larger and verifies it again (antiderivativeQ).
+
+**Image radicals and checks.** `x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])`
+goes through Unnest's Euler parameter t = x + Sqrt[1 + x^2], and its image lives on
+`w^2 = q(t)/t^2`. Since t + 1/t = 2 Sqrt[1 + x^2] and t^2 + 1/t^2 = 4 x^2 + 2,
+`q(t)/t^2 = 4 (1 - x^2 - Sqrt[1 + x^2])`, so w is `2 Sqrt[1 - x^2 - Sqrt[1 + x^2]]` exactly.
+`towerRadicands` finds such identities by reducing every foreign radicand in the
+integrand's tower (`towerReduce`: the denominator inverted modulo the relations by the
+extended Euclidean algorithm, outermost first, the Bezout identity checked; the
+numerator reduced by the triangular relations) and comparing it with k^n times a
+radicand of the integrand, k > 0 rational, so that both radicals are on the principal
+branch. The 24 s were two exact checks of 12 s each (the literal back-substitution and
+its presented form); the presented answer is now checked first and returned. The two
+RootSum families are genuine: their polynomials (`94958271409 Z^12 - ...` and
+`Z^12 + 2 Z^11 - ...`) are irreducible over Q, and the second is the Rothstein-Trager
+resultant of the image's rational component, with the same residues as the first.
+Merging the two families over that common residue polynomial is the next step.
+
+**A slow elementary case** (user report). `(4 x^2 - 5)/((3 x^4 - 4)(x^2 + 1)^(1/4))` is
+elementary: on the elliptic curve `w^2 = v^3 - v` (v = y^2, w = x y) the poles are the
+eight nonzero 3-torsion points and every residue divisor has order 3. Trager runs past
+120 s. The profile: `idealTimes` 72-104 s over 283 calls, `kc` 58-65 s of which the scalar
+reduction mod p (`gfKc`, already on FLINT`FiniteFieldReduce) is 57 s at 16 ms a call; the
+trace certificate (19-23 s), which proves nothing on an elementary integrand, runs
+first, and with it switched off the orbit construction is still past 180 s. 3 of 205
+primes tried were good. The residue field `Q(v0, w0)` has degree 8. The fix is the
+arithmetic, not the search: reduce coefficients mod p and mod the minimal polynomial
+as products are formed (or run the ideal products natively over GF(p^f)), and pick
+primes by the splitting of the residue field first. Not done in this round.
+
+**Still open in the answer form.**
+- `G-s11-cbrt-symmetric-014` is leaf 1076 (v0.7060: 1134; the Q-basis route 611): an
+  ArcTan of a large argument from a second orbit, which no addition formula shrinks.
+  Choosing between the orbit and the Q-basis answer would need both, at twice the cost.
+- The klein slowdowns of v0.7060 were not the orbit construction (0.8 s of 26 s on
+  `G-s11-sqrt-klein-022`) but the final exact check: `PossibleZeroQ` of the derivative of
+  the raw answer, whose logands have degree 12 in x (20.8 s). The radical engine now
+  checks the presented answer, which is what it returns and is far smaller, and checks
+  and returns the raw one only when that fails (`tragerOption["CheckPresented"]`):
+  `G-s11-sqrt-klein-022` 17 s to 3.2 s (v0.7059: 2.6 s), `G-s2026-sqrt-klein-011`
+  4.9 s to 1.9 s (v0.7059: 2.0 s).
+- The internal non-canonical zero over K0 was a linear residue factor with constants
+  left over Q with literal I and radicals (`baseField[]`) beside the absolute orbit
+  fields; under `tragerAbsoluteFields` such a factor now gets the absolute field too, as
+  under a general constant field. The answer-only rule stays: no certificate is read
+  from the orbit attempt over K0.
+- Smallest generators (logands linear in y/x, Goursat's form): not built.
+- 78 benchmark-265 answers are one leaf larger than at v0.7060 (a radical written in a
+  denominator, `12/b^(1/3)` for `12 b^(-1/3)`).
+- The general engine's log part over the minimal field (item 6, second half): the
+  orbits are still taken first only when every orbit divisor is principal outright.
 
 ### Root constants without a primitive element (unreleased: Trager primitive element)
 

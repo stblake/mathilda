@@ -193,7 +193,9 @@ tragerIntegrateGeneralSurface[f_, x_Symbol, method_String] := Module[{y = Unique
           If[pc[[1]] === 1 && pc[[3]] === all, cv["f"], cv["toCurve"][pc[[2]]]], cv["F"], y, x, method]]]] /@ pieces];
   F = F /. y -> cv["theta"];
   If[!antiderivativeQ[f, F, x], throwInternal["generalSurfaceVerification", <|"f" -> f|>]];
-  F];
+  (* the presentation pass, verified again (the algebraic part in the
+     normal form of the radical tower, the logarithms combined) *)
+  presentLogs[f, F, x]];
 
 (* -------------------------------------------------------------------------- *)
 (* Constants the curve does not need.  The integrand's constant field K may  *)

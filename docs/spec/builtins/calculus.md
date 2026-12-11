@@ -4798,6 +4798,24 @@ Examples: `1/(x Sqrt[x^4 - 1])` gives `ArcTan[Sqrt[x^4 - 1]]/2` (was
 the GeneralisedGoursat answer. `Trager`Private`tragerOption["LogPresentation"] -> False`
 restores the former presentation.
 
+**Constant fields, one radicand, curves (v0.7062).**
+- *Over I and radical constants* the log part is also built one orbit of residues at a
+  time, over fields absolute over the constant field. Only its verified answer is taken;
+  any decline, or 25 s of CPU, hands back to the former route, which alone certifies.
+  `1/((3 Sqrt[3] + x)(x^2 - 3)^(1/3))` gives
+  `RootSum[-1/24 + #^3 &, Log[3 - Sqrt[3] x - 12 (x^2 - 3)^(1/3) #] # &]/2` (was leaf
+  16713 over a degree-12 field). Option `tragerOption["MinimalFieldConstants"]`.
+- *Radicals of one linear radicand* (`Sqrt[x - 2]` beside `(x - 2)^(1/3)`) are integrated
+  on the rational curve `t^6 = x - 2` and written back in the integrand's radicals:
+  `D[Log[3 x + 1 + Sqrt[x - 2] + (x - 2)^(1/3)], x]` gives
+  `Log[7 + (x - 2)^(1/3) + Sqrt[x - 2] + 3 (x - 2)]` (was leaf 3693). Option
+  `tragerOption["LinearRadicandRational"]`.
+- *`Trager`TragerIntegrateCurve`* answers go through the presentation pass, checked
+  modulo the curve: `Log[(1 + x) (3 + 2 y)]` on `y^3 - x y - 1 = 0`, where the former
+  answer was `Log[(3 + 3 x + 2 y + 2 x y)^2/9]/2`. Option
+  `tragerOption["CurvePresentation"]`.
+- Radicals in the answer are written over the integrand's own radicand before the pass.
+
 **Nested radicals (v0.69xx).** A radical inside another radical's base (`Sqrt[x + Sqrt[x]]`,
 `(x^3 + Sqrt[x^6 - 1])^(1/3)`) is brought to flat radicals by exact changes of variable,
 `Unnest\`UnnestRadicals[f, x]` (`src/internal/algebraic/Unnest.m`), innermost radical first:
@@ -4996,8 +5014,9 @@ its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
   Lagrange (`h cl = 0`) is asserted:
   - the place counts give L for `p^genus <= 4*10^7`;
   - beyond that, p-adic cohomology gives it (`c["LPolynomial", Modulus -> p]`):
-    Kedlaya's algorithm for curves of degree 2 in y, and Gaudry and Guerel's for
-    binomials `a_m y^m + a_0`.
+    Kedlaya's algorithm for curves of degree 2 in y, Gaudry and Guerel's for binomials
+    `a_m y^m + a_0`, and its generalisation to radicands with mixed multiplicities
+    (each exponent prime to m).
 
 *Outside the claim, and how it is reported.*
 - **Symbolic parameters** (`Sqrt[x^3 + a]`). Phase 4.4 decides most of these, but not
@@ -5021,16 +5040,18 @@ its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
 *Inside the class, but not yet decided.* One kind of curve can still report
 "implementation incomplete" (`TorsionGeneral:no-good-primes`, or
 `TorsionGeneral:class-number`). It is a curve of genus at least 13 whose every good
-prime has p^genus above the place-count range, and which is neither of degree 2 in y
-nor a binomial `y^m = F` with F squarefree. Examples are a general plane curve, or a
-radical with factors of mixed multiplicity, such as `((x^14 + 1)^2 (x^13 + 2))^(1/3)`
-(genus 26). Its class number needs Tuitman's algorithm, which is not built. One more
-site, `TragerGeneral:constantFieldAnswer`, is kept but no probe reaches it. It would
-need a conjugate-component answer that `curveZeroQ` cannot prove.
+prime has p^genus above the place-count range, and which is either a general plane
+curve (neither of degree 2 in y nor a binomial in y) or a binomial `y^m = Prod f_i^e_i`
+with an exponent not prime to m (`y^4 = f^2 g`). Its class number needs Tuitman's
+algorithm, which is not built. Radicals with mixed multiplicities whose exponents are
+prime to m, such as `((x^2 + 1)^2 (x^13 + x + 1))^(1/3)` (genus 14), are decided
+(v0.7062). The site `TragerGeneral:constantFieldAnswer` is
+gone: `curveZeroQ` is complete for algebraic constants.
 
 *Resources.* A verdict can cost more than a session allows. These inputs are slow:
 - residue fields of high degree over a large constant field;
-- a p-adic L-polynomial at a large first prime (the genus-14 witness takes 2 minutes);
+- a p-adic L-polynomial at a large first prime (the genus-14 witness at p = 59 takes
+  22 s);
 - a few K0 components;
 - the timeouts listed in `docs/notes/TRAGER_PLAN.md`.
 

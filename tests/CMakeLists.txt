@@ -7121,6 +7121,12 @@ add_test(NAME trager_completeness_torsion_tests COMMAND trager_completeness_tors
 add_executable(trager_high_genus_tests test_trager_high_genus.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_high_genus_tests PRIVATE ../src)
 add_test(NAME trager_high_genus_tests COMMAND trager_high_genus_tests)
+add_executable(trager_kedlaya_mixed_tests test_trager_kedlaya_mixed.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_kedlaya_mixed_tests PRIVATE ../src)
+add_test(NAME trager_kedlaya_mixed_tests COMMAND trager_kedlaya_mixed_tests)
+add_executable(trager_constants_form_tests test_trager_constants_form.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_constants_form_tests PRIVATE ../src)
+add_test(NAME trager_constants_form_tests COMMAND trager_constants_form_tests)
 
 # Root constants without a ToNumberField primitive element (Trager
 # completeness item 3): the coefficient field, Trager's primitive element, the

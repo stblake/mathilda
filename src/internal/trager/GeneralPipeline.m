@@ -718,8 +718,15 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
      per component, joined by the conjugate interpolation *)
   If[Exponent[cf["F1"], y] === 1,
     With[{cs = If[TrueQ[tragerOption["ConjugateComponents"]], integrateGeneralCurveConjugates[f, Fxy, y, x, method], None]},
-      If[cs === None, throwUnimplemented["TragerGeneral:constantFieldAnswer",
-        "general curve over its constant field: components of degree 1 in y not integrated"]];
+      (* every component y = r_k(x) carries a rational integrand over Q(c_k),
+         whose integral is elementary and is returned (a failure inside is
+         rethrown by integrateGeneralCurveConjugates); the interpolation in
+         gamma(x, y) is exact, and curveZeroQ is complete for algebraic
+         constants: None is an invariant failure (formerly the Unimplemented
+         site TragerGeneral:constantFieldAnswer) *)
+      If[cs === None, If[TrueQ[tragerOption["ConjugateComponents"]],
+        throwInternal["ConjugateComponentsLinear", <|"curve" -> Fxy|>],
+        throwDecline["general curve over its constant field: components of degree 1 in y (tragerOption[\"ConjugateComponents\"] -> False)"]]];
       Return[cs, Module]]];
   ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
       tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
@@ -738,8 +745,15 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
   If[!curveAntiderivativeQ[f, ad, Fxy, y, x],
     If[TrueQ[tragerOption["ConjugateComponents"]],
       With[{cs = integrateGeneralCurveConjugates[f, Fxy, y, x, method]}, If[cs =!= None, Return[cs, Module]]]];
-    throwUnimplemented["TragerGeneral:constantFieldAnswer",
-      "general curve over its constant field: the antiderivative on one component is not defined over Q"]];
+    (* every conjugate component is integrated by the complete procedure
+       (integrateGeneralCurve: a verified answer, or its own throw), the
+       interpolation Sum_k F_k Prod_(j != k) (gamma - c_j)/(c_k - c_j) is
+       F_k on the component gamma = c_k, and curveZeroQ proves it (complete
+       for algebraic constants).  So None is an invariant failure (formerly
+       the Unimplemented site TragerGeneral:constantFieldAnswer) *)
+    If[TrueQ[tragerOption["ConjugateComponents"]],
+      throwInternal["ConjugateComponentsAnswer", <|"curve" -> Fxy|>],
+      throwDecline["general curve over its constant field: the antiderivative on one component is not defined over Q (tragerOption[\"ConjugateComponents\"] -> False)"]]];
   ad];
 
 integrateGeneralCurveConjugates::usage = "integrateGeneralCurveConjugates[f, Fxy, y, x, method] is an antiderivative of f(x, y) dx on a curve Fxy = 0 over Q that is not absolutely irreducible, when the antiderivative on one component has constants beyond the constant field K0 (they do not follow gamma onto the conjugate components). Every conjugate component F_k (gamma = c_k, the roots of the minimal polynomial of the constant c, generalConstantField[..., True]) is integrated on its own, giving ad_k, and the answer is Sum_k ad_k Prod_(j != k) (gamma - c_j)/(c_k - c_j), with gamma = gamma(x, y). On F_k the weights are 1 for k and 0 otherwise, and they are constant along the curve, so the derivative is f on every component: checked by curveAntiderivativeQ. None when a component gives no antiderivative (a certificate on one component is thrown: f is the same function there, so its integral is not elementary) or the check fails.";
@@ -752,10 +766,24 @@ integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := 
         (* y = r(x) on the component: a rational integrand over Q(c) *)
         With[{fr = Together[f /. y -> (y /. First[Solve[cf["F1"] == 0, y]])]},
           With[{r1 = TragerIntegrate[fr, x, method]},
-            If[ListQ[r1], Return[If[MatchQ[r1, {"not elementary", _}], Throw[tragerFail["NonElementary", r1[[2]], <||>], "TragerFail"], None], Module], r1]]],
+            (* a rational function over a number field always has an
+               elementary integral: any other result is an invariant failure *)
+            If[ListQ[r1], throwInternal["ConjugateComponentRational", <|"integrand" -> fr, "result" -> r1|>], r1]]],
         generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]]]], cfs];
   cs = #["c"] & /@ cfs; gm = cfs[[1]]["gamma"];
   F = Sum[ads[[k]] Product[If[j === k, 1, (gm - cs[[j]])/(cs[[k]] - cs[[j]])], {j, Length[cs]}], {k, Length[cs]}];
+  (* the proof, component by component (tragerOption["ConjugateComponentCheck"]):
+     on F_k, gamma(x, y) = c_k exactly (curveZeroQ over Q(c_k)), so F = ads_k
+     there, and ads_k is an antiderivative on F_k (checked on F_k, a small
+     curve and a small answer).  F_k runs over all the components, so F is
+     one on Fxy.  The global check below differentiates the whole
+     interpolation over the compositum of the c_k: 118 s of a 120 s budget on
+     TragerIntegrateCurve[1/(x y), {y^6 - 2 (x^3 + 1)^3, y}, x] *)
+  If[TrueQ[tragerOption["ConjugateComponentCheck"]] &&
+     AllTrue[Range[Length[cs]], Function[k,
+       curveZeroQ[Together[gm - cs[[k]]], cfs[[k]]["F1"], y] &&
+       curveAntiderivativeQ[f, ads[[k]], cfs[[k]]["F1"], y, x]]],
+    Return[F, Module]];
   If[curveAntiderivativeQ[f, F, Fxy, y, x], F, None]];
 
 generalBaseMemo::usage = "generalBaseMemo holds the general records built during one Trager call (tragerDescent), keyed by the shifted curve and its field: the pieces of an integrand split by its constants (constantSplit) live on one curve and share the record.";
