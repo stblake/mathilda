@@ -111,7 +111,6 @@ totalTime[] := 8;           (* CPU seconds for building all the candidates *)
 rawTime[] := 5;             (* CPU seconds for the combination pass on one candidate (2.3 s on the trinomial #^8 + 216 #^4 - 3888) *)
 verifyTime[] := 10;         (* CPU seconds for verifying one candidate *)
 maxDegree[] := 12;          (* RootSum polynomials above this degree are left alone *)
-explicitGrowth[] := 5;      (* per root: the explicit sum over the roots, before the real form *)
 growth[] := 2;
 rootMaxLeaves[] := 30;      (* the largest explicit root (LeafCount) *)
 (* the largest candidate given to the combination pass; past it the real form *)
@@ -287,7 +286,12 @@ collectArgs[e_, gens_List, x_Symbol] := e /. {r_RootSum :> r,
 collectArg1[a_, gens_List, x_Symbol] := collectArg1[a, gens, x, 1];
 (* the collected form taken up to r times the size of a *)
 collectArg1[a_, gens_List, x_Symbol, r_] := With[{gs = Select[gens, !FreeQ[a, Power[#[[1]], _Rational]] &]},
-  If[gs === {}, a, With[{c = Trager`Private`collectRadicalArg[a, gs, x]}, If[LeafCount[c] <= r LeafCount[a], c, a]]]];
+  If[gs === {}, a, With[{c = Trager`Private`collectRadicalArg[a, gs, x]},
+    (* a radical of the argument not written over a generator's own radicand  *)
+    (* (Sqrt[1/(2 x^2 + Sqrt[3 + 4 x^4])] beside Sqrt[Sqrt[3 + 4 x^4] - 2 x^2]) *)
+    (* leaves the pass's symbol for the generator behind: a kept as it is     *)
+    If[LeafCount[c] <= r LeafCount[a] && SubsetQ[symbolsOf[a], symbolsOf[c]], c, a]]]];
+symbolsOf[e_] := Union[Cases[e, s_Symbol /; Context[s] =!= "System`", {0, Infinity}, Heads -> True]];
 SetAttributes[dbgTime, HoldRest];
 dbgTime[l_, e_] := If[TrueQ[$rspDebug], With[{t0 = TimeUsed[]}, With[{v = e}, Print["  ", l, " ", TimeUsed[] - t0]; v]], e];
 dbg[a___] := If[TrueQ[$rspDebug], Print[a]];
@@ -382,10 +386,11 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   rs = If[k === 1, tidyConst /@ ws,
     If[MemberQ[polarForm /@ ws, None], Return[None]];
     With[{kr = kthRoots[polarForm[#], k] & /@ ws}, If[MemberQ[kr, None], Return[None], Join @@ kr]]];
-  (* a root that stays a large nested radical (the roots in z^k of a           *)
-  (* trinomial with large coefficients) makes every logand and coefficient of   *)
-  (* the family large, and the combination pass slow: left as a RootSum         *)
-  (* (with formal radicals, rootMaxLeaves[] bounds the constant beside them)   *)
+  (* a work guard, not a size veto: a root that stays a large nested radical   *)
+  (* (the roots in z^k of a trinomial with large coefficients) puts constants  *)
+  (* into every logand on which Together and the combination pass run inside  *)
+  (* calls the CPU budget cannot interrupt; left as a RootSum (with formal     *)
+  (* radicals, rootMaxLeaves[] bounds the constant beside them)               *)
   If[!FreeQ[rs, None] || Max[LeafCount /@ rs] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
 
 (* The roots of p(z), of degree 3 or 4 in w = z^k (k = 1, 2) over Q, when p   *)
@@ -460,11 +465,9 @@ ExplicitRootSum[rs : RootSum[q_, body_], v_Integer] := Module[{z = Unique["z"], 
      (* a factor without spelling v takes its first spelling *)
      If[rts === $Failed, rts = If[v === 1, None, ExplicitRoots[fac[[1]], z, 1]], If[v > 1, seen = True]];
      rts = If[ListQ[rts], fac[[2]] Total[body /@ rts], None];
-     (* the family of this factor alone, kept when its explicit sum is many   *)
-     (* times larger than the RootSum it replaces                              *)
-     If[rts === None ||
-        LeafCount[rts] > explicitGrowth[] Exponent[fac[[1]], z] LeafCount[RootSum[Function @@ {fac[[1]] /. z -> #1}, body]],
-       keep = keep fac[[1]]^fac[[2]], done += rts],
+     (* every factor with explicit roots is written out, whatever the size of *)
+     (* its explicit sum (no size veto: a real form beats a RootSum)          *)
+     If[rts === None, keep = keep fac[[1]]^fac[[2]], done += rts],
      {fac, fl}];
   Which[
     v =!= 1 && !seen, $Failed,
@@ -835,17 +838,15 @@ ContinuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
     gc = With[{old = Cases[F, ArcTan[a_] :> a, {0, Infinity}]},
       G /. ArcTan[a_] /; !FreeQ[a, x] && !MemberQ[old, a] :> ArcTan[collectArg1[a, gens, x, 5/4]]];
     jc = wholeJumps[f, gc, x, dom];
-    If[ListQ[jc] && Length[jc] < Length[j0] && smallRepairQ[gc, F], Return[{gc, jc}, Module]];
     jg = wholeJumps[f, G, x, dom];
-    If[ListQ[jg] && Length[jg] < Length[j0] && smallRepairQ[G, F], {G, jg}, {F, j0}]]];
+    (* the one with fewer jumps (then the smaller), whatever its size: a      *)
+    (* verified continuous form beats a discontinuous one (the user, 2026-12-11) *)
+    (* (a repair that lost the function of x -- a merge gone wrong -- is no repair) *)
+    With[{ok = Select[{{gc, jc}, {G, jg}}, ListQ[#[[2]]] && Length[#[[2]]] < Length[j0] && !FreeQ[#[[1]], x] &&
+                 Count[#[[1]], ArcTan | ArcTanh | Log, {0, Infinity}, Heads -> True] > 0 &]},
+      If[ok === {}, {F, j0}, First[SortBy[ok, {Length[#[[2]]], LeafCount[#[[1]]]} &]]]]]];
 wholeJumps[f_, G_, x_Symbol, dom_List] := With[{js = termJumps[#, f, x, dom] & /@ arcTanTerms[G, x]},
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
-(* A repair may make the answer larger, up to repairGrowth[] times (plus 100   *)
-(* leaves).  The one measured exception: x^3/(x^3 + 2)^(1/3), whose ArcTan    *)
-(* jumps at x = -1, repaired by four ArcTans at leaf 1186 against 129; such   *)
-(* an answer keeps its jump (reported by RealJumps).                          *)
-repairGrowth[] := 3;
-smallRepairQ[G_, F_] := LeafCount[G] <= repairGrowth[] LeafCount[F] + 100;
 
 (* the jumps of a sum compared: fewer, else smaller in total *)
 jumpScore[j_List] := {Length[j], Total[Abs[j[[All, 2]]]]};

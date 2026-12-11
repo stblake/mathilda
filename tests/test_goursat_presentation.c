@@ -200,6 +200,17 @@ static void test_real_continuous(void) {
     TR_TRUE("With[{f = x^3 (b x^3 - a)^(2/3)}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
             " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 200]]");
     TR_TRUE("RootSumPresent`Private`powerContent[a^6/(729 b^4), 3] === {a^2/(9 b), 1/b}");
+    /* no size cap on a repair (the user, 2026-12-11): x^3/(x^3 + 2)^(1/3)
+     * jumped at x = -1 (leaf 126); its continuous form has ~1200 leaves.
+     * 1/((4 x^4 + 3) Sqrt[Sqrt[4 x^4 + 3] - 2 x^2]) jumped at x = 0; the
+     * reciprocal orientation, kept uncollected (its radical is written over
+     * 1/(2 x^2 + Sqrt[3 + 4 x^4]), not over a generator's radicand) */
+    TR_TRUE("With[{f = x^3/(x^3 + 2)^(1/3)}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && RootSumPresent`RealJumps[f, r, x] === {} &&"
+            " Abs[N[(r /. x -> -1 + 10^-7) - (r /. x -> -1 - 10^-7)]] < 10^-4]]");
+    TR_TRUE("With[{f = 1/((4 x^4 + 3) Sqrt[Sqrt[4 x^4 + 3] - 2 x^2])}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && ggReal[r] && RootSumPresent`RealJumps[f, r, x] === {} && LeafCount[r] <= 60 &&"
+            " Abs[N[(r /. x -> 10^-7) - (r /. x -> -10^-7)]] < 10^-4]]");
     /* BetterQ: a fully real form replaces a RootSum whatever its size */
     TR_TRUE("RootSumPresent`BetterQ[Sum[ArcTan[x^k], {k, 1, 200}], RootSum[#^3 - 2 &, Log[x - #] &]]");
 }
