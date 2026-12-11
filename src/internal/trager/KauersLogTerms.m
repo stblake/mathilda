@@ -29,12 +29,22 @@ kauersLogTerms[ctx_Association] := Module[{B = ctx["B"], x, Y = ctx["Ysym"], Z =
   curve = Y^m - B["G"];
   facs = First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
   Do[
-    Module[{base, J, Jk, k = 1, p = None},
+    Module[{base, J, Jk, k = 1, p = None, k0 = 1},
+      (* over Q(params): the least power at a specialisation first
+         (kauersSpecializedPower).  None there is a decline at once -- the
+         generic search spent the whole budget on Groebner bases over
+         Q(params) of ideals that are never principal (a residue divisor of
+         infinite order, 1/((x - b) Sqrt[x^3 + a])); a power k0 there skips
+         the principality tests below k0 *)
+      If[tragerParams =!= {} && TrueQ[tragerOption["KauersSpecializedScreen"]],
+        k0 = kauersSpecializedPower[{curve, ctx["Bp"], ctx["N"] Y - Z ctx["Ep"], q}, {curve, q}, {x, Y, Z}];
+        If[k0 === None, throwDecline["Kauers' heuristic: no principal power of the residue ideal (at a specialisation of the parameters)"]];
+        If[!IntegerQ[k0], k0 = 1]];
       base = {curve, q};
       J = groebnerLex[{curve, ctx["Bp"], ctx["N"] Y - Z ctx["Ep"], q}, {x, Y, Z}];
       Jk = J;
       While[p === None && k <= tragerOption["KauersMaxPower"],
-        p = kauersPrincipal[Jk, base, {x, Y, Z}];
+        p = If[k < k0, None, kauersPrincipal[Jk, base, {x, Y, Z}]];
         If[p === None,
           k++;
           Jk = groebnerLex[Join[Flatten[Outer[Times, Jk, J]], base], {x, Y, Z}]]];
@@ -46,9 +56,45 @@ kauersLogTerms[ctx_Association] := Module[{B = ctx["B"], x, Y = ctx["Ysym"], Z =
     {q, facs}];
   out];
 
+tragerOption["KauersSpecializedScreen"] = True;
+
+kauersSpecializedPower::usage = "kauersSpecializedPower[gens, base, vars] (over Q(params)) is the least k <= tragerOption[\"KauersMaxPower\"] for which the ideal of gens, specialised at the first usable point of the parameters (every generator keeping its degree in each variable, the residue factor -- the last of base -- irreducible), is principal modulo base there; None when no k is; Automatic when no point is usable. A screen for Kauers' heuristic, which declines anyway when it finds no power: at a good point a power principal over Q(params) stays principal.";
+kauersSpecializedPower[gens_List, base_List, vars_List] := Module[{try = 0, s, g0, b0, J0, Jk0, k, q0, Z = Last[vars], ok},
+  While[try < 8,
+    try++;
+    s = paramSpecializationPoint[tragerParams, 41 try + 7];
+    g0 = paramSpecializeValue[gens, s]; b0 = paramSpecializeValue[base, s];
+    If[g0 === $Failed || b0 === $Failed, Continue[]];
+    g0 = Expand[Numerator[Together[#]]] & /@ g0; b0 = Expand[Numerator[Together[#]]] & /@ b0;
+    ok = AllTrue[Transpose[{gens, g0}], Function[pr, AllTrue[vars, Exponent[Numerator[Together[pr[[1]]]], #] === Exponent[pr[[2]], #] &]]];
+    q0 = Last[b0];
+    If[!ok || Length[Select[FactorList[q0], !FreeQ[#[[1]], Z] &]] =!= 1 || Select[FactorList[q0], !FreeQ[#[[1]], Z] &][[1, 2]] =!= 1, Continue[]];
+    Return[Block[{tragerParams = {}},
+      J0 = groebnerLex[g0, vars]; Jk0 = J0;
+      Catch[
+        Do[If[kauersPrincipal[Jk0, b0, vars] =!= None, Throw[k, "kauersK"]];
+           Jk0 = groebnerLex[Join[Flatten[Outer[Times, Jk0, J0]], b0], vars],
+          {k, tragerOption["KauersMaxPower"]}];
+        None, "kauersK"]], Module]];
+  Automatic];
+
 groebnerLex::usage = "groebnerLex[polys, vars] is the reduced lexicographic Groebner basis of polys (vars ordered from highest), each element made monic, sorted canonically so that bases can be compared with ===.";
-groebnerLex[polys_List, vars_List] := Module[{gb = GroebnerBasis[polys, vars]},
-  Sort[Expand[#/leadingCoefficientLex[#, vars]] & /@ gb]];
+(* over Q(params) the parameters are units of the coefficient field
+   (CoefficientDomain -> RationalFunctions); a plain GroebnerBasis takes them
+   as further variables of Q[vars, params], a different ideal (it eliminated
+   x, Y and Z of 1/((x - b) Sqrt[x^2 + 1]) to 1 - 2 b^2 + b^4, and the monic
+   normalisation then failed: 189 internal errors of the parameter audit,
+   TRAGER_PARAMETERS section 23).  Each generator monic over Q(params),
+   coefficients in lowest terms *)
+groebnerLex[polys_List, vars_List] := Module[{gb, ps = tragerParams},
+  gb = If[ps =!= {} && !FreeQ[polys, Alternatives @@ ps],
+    (* denominators in the parameters are units: cleared first, as the
+       RationalFunctions domain takes polynomials *)
+    GroebnerBasis[DeleteCases[Expand[Numerator[Together[#]]] & /@ polys, 0], vars, CoefficientDomain -> RationalFunctions],
+    GroebnerBasis[polys, vars]];
+  If[!ListQ[gb], throwDecline["Kauers' heuristic: no Groebner basis over the constant field"]];
+  Sort[If[ps === {}, Expand[#/leadingCoefficientLex[#, vars]],
+          Collect[Expand[#/leadingCoefficientLex[#, vars]], vars, Together]] & /@ gb]];
 
 leadingCoefficientLex::usage = "leadingCoefficientLex[p, vars] is the coefficient of the lexicographically leading monomial of p.";
 leadingCoefficientLex[p_, vars_List] := Module[{rules = CoefficientRules[Expand[p], vars]},

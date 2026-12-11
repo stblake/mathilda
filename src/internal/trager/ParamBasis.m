@@ -75,9 +75,19 @@ paramUpperSolve[F_Association, M_List, u_List] := Module[{n = Length[u], c = Con
   c];
 
 kNullSpaceRight::usage = "kNullSpaceRight[F, A] is a basis of {c : A.c = 0} over the field F (A a scalar matrix, a list of rows).";
-kNullSpaceRight[F_Association, A_List] := Module[{ech, R, piv, ncol, free},
+kNullSpaceRight[F_Association, A_List] := Module[{ech, R, piv, ncol, free, P, PA, ker},
   If[A === {}, Return[{}]];
-  ech = kRowEchelon[F, A];
+  (* a tall system (the n^2 x n one of the idealiser): the kernel of P.A for a
+     fixed integer P with n + 2 rows contains that of A; it is the kernel of A
+     when every one of its basis vectors v has A.v = 0 (if ker(P.A) were
+     larger, some basis vector would fail), else the elimination on A runs *)
+  ncol = Length[First[A]];
+  If[Length[A] > ncol + 2,
+    P = Table[Mod[37 i + 101 j + i j, 19] - 9, {i, ncol + 2}, {j, Length[A]}];
+    PA = Map[kc[F, #] &, P . A, {2}];
+    ker = kNullSpaceRight[F, PA];
+    If[AllTrue[ker, Function[v, AllTrue[A, kc[F, # . v] === 0 &]]], Return[ker, Module]]];
+  ech = kRowEchelon[F, A, False];
   R = ech[[1]]; piv = ech[[2]]; ncol = Length[First[A]];
   free = Complement[Range[ncol], piv];
   Table[

@@ -124,7 +124,9 @@ static void test_param_radicals(void) {
      * and each answer is checked at kappa = Sqrt[a] */
     TR_TRUE("Module[{r = tpRun[1/((x - Sqrt[a]) Sqrt[x^2 + 1])]}, r[[3]] && r[[1]] < 10 && r[[2]] <= 60]");
     TR_TRUE("Module[{r = tpRun[x/((x^2 + Sqrt[a]) Sqrt[x^4 + 1])]}, r[[3]] && r[[1]] < 10 && r[[2]] <= 60]");
-    TR_TRUE("Module[{r = tpRun[(x + a^(1/3))/((x^3 + a) Sqrt[x^2 + 1])]}, r[[3]] && r[[1]] < 30 && r[[2]] <= 1500]");
+    /* round 4: the denested biquadratic writes its RootSum out (leaf 152 with
+     * a RootSum before, about 2300 real now: a real form wins whatever its size) */
+    TR_TRUE("Module[{r = tpRun[(x + a^(1/3))/((x^3 + a) Sqrt[x^2 + 1])]}, r[[3]] && r[[1]] < 30 && r[[2]] <= 3000]");
     TR_TRUE("MatchQ[tpRaw[1/((x - Sqrt[a]) Sqrt[x^3 + 1])], {\"not elementary\", _}]");
     TR_TRUE("MatchQ[tpRaw[1/Sqrt[x^3 + Sqrt[a]]], {\"not elementary\", _}]");
     /* two square-root parameters beside a cube root (timed out before) */

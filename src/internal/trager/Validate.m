@@ -131,7 +131,10 @@ canonicalForm::usage = "canonicalForm[f, x] validates the integrand f and return
 canonicalForm[f_, x_Symbol] := Module[{rad, b, n, p, q, g, y, yh, fy, t, num, den, numC, denInv, coeffs},
   rad = detectRadical[f, x];
   If[rad === None,
-    If[!algebraicRationalFunctionQ[f, x],
+    (* over Q(params) a rational function with parameters in its coefficients
+       (the rational piece of a Kummer split, KummerIntegrate) is in the class:
+       the rational integrator takes it *)
+    If[!algebraicRationalFunctionQ[f, x] && !(tragerParams =!= {} && rationalInXYQ[f, x, Unique["ry"]]),
       nonAlgebraicDecline[f, x];
       throwUnimplemented["Trager:not-algebraic", "integrand is not algebraic over Q(x) (irrational exponent or symbolic parameter)"]];
     Return[<|"x" -> x, "b" -> 1, "n" -> 1, "q" -> 1, "g" -> 1, "y" -> None, "coeffs" -> {Together[f]}|>]];

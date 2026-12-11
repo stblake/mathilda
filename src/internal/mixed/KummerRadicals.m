@@ -21,6 +21,9 @@ KummerIntegrate::usage = "KummerIntegrate[pieces, f, x, integrators] integrates 
 
 KummerRationalize::usage = "KummerRationalize[f, x] writes f, rational in x and flat radicals b^e (b rational in x, free of radicals), with a denominator free of radicals: f = N/d, d in Q(x) (with any parameters), N a polynomial in the radicals s_b = b^(1/q_b) of degree < q_b in each. The denominator is inverted in the Kummer ring Q(x)[s_1, ..., s_k]/(s_i^q_i - b_i) one radical at a time, by the first column of the adjugate of its multiplication matrix (division-free). The identity is exact for principal values: s_b^q_b = b and (b^(1/q))^k = b^(k/q). f itself when its denominator has no radical; None when f has fewer than two radicands, a nested radical, or a denominator that is a zero divisor in the ring.";
 
+$ReduceExponents::usage = "$ReduceExponents (default False) makes KummerSplit reduce every radical exponent to [0, 1) with the integer part as a rational cofactor, so that monomials differing by a rational factor are one piece (Trager sets it).";
+$ReduceExponents = False;
+
 Begin["`Private`"];
 
 (* KummerSplit[f, x]
@@ -55,10 +58,23 @@ KummerSplit[f_, x_Symbol] := Module[{pows, bases, qs, syms, rules, facs, vecs, g
   If[! FreeQ[den, Alternatives @@ syms], Return[None]];
   terms = If[Head[num] === Plus, List @@ num, {num}];
   Do[n = Exponent[t, #] - Exponent[dmono, #] & /@ syms;
-    mono = Times @@ (syms^n);
-    key = Mod[n . vecs, 1];
-    cls[key] = Union[Lookup[cls, Key[key], {}], {mono}];
-    res[mono] = Lookup[res, Key[mono], 0] + t/Times @@ (syms^(n + (Exponent[dmono, #] & /@ syms))),
+    (* $ReduceExponents: each exponent n_b reduced to 0 <= r_b < q_b, the
+       quotient taken out as the rational factor b^((n_b - r_b)/q_b):
+       s_b^n = s_b^r b^k exactly for the principal root (s_b^q = b), so
+       monomials whose exponents differ by multiples of q_b
+       (Sqrt[a + x]/(2 + x)^(2/3) and (2 + x)^(1/3)/Sqrt[a + x], quotient
+       (a + x)/(2 + x)) are ONE monomial, a piece alone in its class *)
+    If[TrueQ[$ReduceExponents],
+      Module[{r = MapThread[Mod, {n, qs}]},
+        mono = Times @@ (syms^r);
+        key = Mod[r . vecs, 1];
+        cls[key] = Union[Lookup[cls, Key[key], {}], {mono}];
+        res[mono] = Lookup[res, Key[mono], 0] +
+          (t/Times @@ (syms^(n + (Exponent[dmono, #] & /@ syms)))) Times @@ MapThread[#1^((#2 - #3)/#4) &, {bases, n, r, qs}]],
+      mono = Times @@ (syms^n);
+      key = Mod[n . vecs, 1];
+      cls[key] = Union[Lookup[cls, Key[key], {}], {mono}];
+      res[mono] = Lookup[res, Key[mono], 0] + t/Times @@ (syms^(n + (Exponent[dmono, #] & /@ syms)))],
     {t, terms}];
   (* a radical inside a transcendental kernel (ArcSin[Sqrt[x + 1]]/Sqrt[x]) is
      not a flat radical: the rules above replaced it by its symbol there too,

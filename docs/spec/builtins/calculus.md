@@ -5026,6 +5026,35 @@ sections 9 to 15).
   whose Kummer split leaves two monomials in one class, or a nested radical that Unnest
   cannot flatten, declines as before.
 
+**Parameters, round 4 (unreleased: Trager parameters 4).** See `docs/notes/TRAGER_PARAMETERS.md`, sections 21 to 26.
+- *Torsion on general curves.* A residue divisor that is not principal gets its order at a
+  good specialisation of the parameters. Then N0 times it is tested for principality over
+  Q(params) (Theorem T4: specialisation is injective on torsion). Before, it declined.
+  Option: `tragerOption["ParamGeneralTorsion"]`.
+- *Composita.* Over Q(params), Kummer monomials whose quotient is rational are one piece:
+  `D[Sqrt[x + a] (x + b)^(1/3), x]` goes through one radical. The rational piece of a split
+  may carry parameters. Option: `tragerOption["KummerReduceExponents"]`.
+- *Constants with parameters.* `Sqrt[2]`, `3^(1/3)` and `I` beside parameters are taken as
+  further parameters, and the answer is specialised and verified.
+  `D[Log[x + b + Sqrt[x^4 + Sqrt[2] a]], x]` is answered. A generic certificate proves
+  nothing at the constant's value, so it is returned as a decline.
+  Option: `tragerOption["ConstantsAsParameters"]`.
+- *Products of parameters.* An integrand that depends on a and b only through `a b` or
+  `a/b` is integrated in one parameter (`tragerOption["ParamMonomial"]`).
+  `Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]` has a real answer in 1.8 s.
+- *Residues.* A residue minimal polynomial of degree <= 2 with parametric coefficients is
+  found by one linear system over Q(params) and proved (`tragerOption["ParamResidueMinimalPolynomial"]`).
+- *Even quartics.* A biquadratic RootSum over Q(params) is also written over
+  Sqrt[c0/c4], and the smaller real form is kept. `1/((x^2 + x + a) Sqrt[x])` has
+  leaf 313, against 626 before. Switch: ``RootSumPresent`Private`$ParamBiquadraticDenest``.
+- *Speed.* The presentation no longer simplifies parametric log arguments
+  (`((2 x + 1)/(x + a))^(1/6)`: 48 s -> 1.3 s). The trace certificate tries its first good
+  points under a budget each (`tragerOption["TraceSpecializationPoints"]`,
+  `["TraceSpecializationBudget"]`).
+- *Kauers' engine.* With parameters, its Groebner bases are computed over Q(params).
+  Before, the parameters were taken as extra variables. Its least principal power is read
+  at a specialisation first (`tragerOption["KauersSpecializedScreen"]`).
+
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.

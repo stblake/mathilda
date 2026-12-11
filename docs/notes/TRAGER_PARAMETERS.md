@@ -3,6 +3,21 @@
 **Question.** Does `Integrate[f, x, Method -> "Trager"]` work as well on integrands with
 symbolic parameters as on the same integrands with rational constants?
 
+**After round 4 (sections 21 to 26).** The feature matrix of section 21 adds 44 integrands
+(102 parametric variants) for every cell without a fixture. 378 of 380 parametric variants
+are decided, against 366 at v0.7078, and all 223 answers verify. The two left are
+`1/((x - b) Sqrt[x^3 + Sqrt[2]])`, a certificate that cannot transfer to the constant's
+value (section 25.1), and mp-05/abc, a three-parameter general curve whose Round 2 runs
+over Q(a, b) in the language (section 23.6). No verdict decided before has changed. What
+closed the gaps:
+- Theorem T4: torsion on general curves at a good specialisation;
+- the Kummer exponent reduction (Lemma K') and the rational Kummer piece;
+- Lemma R'' (parametric residue minimal polynomials) and Lemma B (denested even quartics);
+- the constants taken as parameters (Proposition CP) and products of parameters (Lemma M);
+- Kauers' heuristic over Q(params);
+- a budget finding: the pinned entry's limits are cooperative (section 23.1), which caused
+  the 48 s of n5-11/a.
+
 **After round 3 (sections 16 to 20).** The general-curve engine runs over Q(params). Its
 integral basis is computed by Round 2, the idealiser iteration, which is exact and needs no
 specialisation (section 16.3). The residue polynomial is proved from a specialisation
@@ -1263,3 +1278,592 @@ case is a Mathilda certificate where FriCAS gave no verdict; it is not a disagre
 6. **Exceptional loci beyond Theorem C** (section 15, item 3) are unchanged. The general
    engine's answers with nested radicals over Q(p) (gp-02, gp-03, gp-04) are returned
    unconditioned under `GenerateConditions -> True`, as Unnest's are.
+
+## 21. Round 4: the feature matrix
+
+### 21.1 The question
+
+Round 3 closed the gaps the corpus showed. Round 4 asks the converse question: which
+features of Trager have a parametric case in the corpus at all? The matrix below crosses
+Trager's features with parameter support. Every cell was run with parameters. Cells with
+no fixture got a new family in `tests/data/trager_param_corpus.tsv`: 44 integrands, 102
+parametric variants and 44 baselines.
+
+| prefix | cell | integrands | variants |
+|---|---|---|---|
+| tq | torsion orders 3, 4 and 5 on radical and general curves, genus 1 and 2 | 10 | 22 |
+| kc | Kummer composita with a parameter in both radicands | 7 | 21 |
+| ac | algebraic constants with parameters: `Sqrt[a]`, `a^(1/3)`, `Sqrt[2]`, `I` | 10 | 16 |
+| mp | three parameters | 5 | 20 |
+| hg | genus >= 2 beyond square roots (cube and fourth roots) | 5 | 11 |
+| rp | the real presentation of parametric answers (biquadratics) | 5 | 9 |
+| ns | a nested radical whose parameters enter as a product | 1 | 3 |
+
+The expected verdicts:
+- For the `D[...]` families the integrand is elementary by construction.
+- For the torsion families the expected verdict comes from the torsion order. The point
+  P = (a, a b) of y^2 = x (x^2 + (b^2 - 2a) x + a^2) has order 4 for every a and b. The
+  tangent at P is y = b x, and y^2 - b^2 x^2 = x (x - a)^2, so div(y - b x) = T + 2P - 3 inf
+  with T = (0, 0) of order 2. Hence 4P = 4 inf, and tq-03, tq-04 and tq-10 are elementary
+  for all a, b. In the same way (0, b) on y^2 = x^3 + (a x + b)^2 has order 3, since the
+  line y = a x + b meets the curve only there (tq-01, tq-05). On the other hand
+  (0, b) on y^2 = x^3 + a x^2 + b^2 satisfies 2P = -(-a, b). It is not torsion for generic
+  a, so tq-02/a and tq-02/ab are not elementary, while the base value a = 0 gives order 3.
+- For the rest, the expected verdict is the baseline's at its specialisation. A
+  difference is accepted only at a special base value, shown as such.
+
+### 21.2 The matrix before round 4
+
+The before run uses the main binary of v0.7078 and its `src/internal`
+(`--home`, 60 s, 4 jobs). Kauers' engine was audited for the first time, through the new
+`--worker 'Integrate`TragerKauers'` option of the audit tool, without the specialisation
+runs (`--no-spec`).
+
+| feature | Trager with parameters at v0.7078 | gap found |
+|---|---|---|
+| simple radical, genus 0 / 1 / >= 2 | decided (all 278 old variants; hg, tq radical families) | hg-05/b timeout |
+| torsion order > 2, radical curves | decided: tq-01, tq-03, tq-08, tq-09 (orders 3, 4, 5) | none: E4.4d already applies |
+| torsion order > 2, general curves | **declined**: tq-04, tq-10 (Internal gfModParameter, shown as "the general-curve engine does not take symbolic parameters") | item 1 |
+| Kummer composita | decided except kc-01/ab, kc-03/ab (timeouts); kc-01/a 24 s against 0.2 s | item 2 |
+| unnestable nested radicals | decided; ns-01/ab 14.6 s, a 6800-leaf answer with a RootSum | item 2 |
+| general curves | decided; mp-05/abc timeout (three parameters) | item 2 |
+| `Sqrt[a]`, `a^(1/3)` in the integrand | decided (ac-01 to ac-04, ac-10) | none |
+| `Sqrt[2]` or `I` with parameters | **declined** when the constant is inside a radicand or a logand: ac-05, ac-06 ("symbolic parameters together with Q(i) or radical constants") | section 25 |
+| several parameters | decided except mp-05/abc | item 2 |
+| parameters only in the radicand / only in the rational part | both decided; hg-05/b (rational part only) timed out, its `a` variant took 0.5 s | item 2 |
+| real presentation | real everywhere; rp-01/a leaf 626, rp-02/ab 836 against 79 at the base | item 4 |
+| `GenerateConditions` | unchanged since round 2 (Theorem C) | section 26 |
+| Kauers' engine | **228 of 380 parametric variants INTERNAL**, 189 of them `kInvNotScalar` | section 25 |
+
+## 22. Torsion on general curves over Q(params)
+
+### 22.1 What declined
+
+The Q-basis construction of the general engine (`generalBasisLogPart`) needs the order of
+a residue divisor that is not principal. That order comes from reductions modulo two good
+primes (TorsionGeneral.m, `generalGoodPrimes`). Over Q(params) the reduction meets the
+parameter and throws `gfModParameter`. Round 3 left this case open (section 20, item 1),
+since the trace certificate runs first and no fixture reached it. A torsion divisor
+reaches it whenever the integral is elementary, because the trace certificate never
+certifies an elementary integral. tq-04,
+`D[Log[Sqrt[x] Sqrt[x^2 + (b^2 - 2 a) x + a^2] - b x], x]/2 - 1/(4 x)`, is such a case. Its
+residue divisor P - inf has order 4 for all a and b (section 21.1), and it is written on
+the compositum `Sqrt[x] Sqrt[...]`, whose two monomials in one Kummer class send it to the
+general engine.
+
+Radical curves have no such gap. Their construction already reads the order at a good
+specialisation (E4.4d, TorsionModP.m, `paramTorsionOrderSpec`), and the matrix confirms it:
+tq-03 (order 4), tq-01 (order 3) and tq-08 (order 5 in genus 2) are answered with
+parameters, and tq-07/a and tq-09/ab are certified. Section 22.2 carries the same theorem
+to general records.
+
+### 22.2 Theorem T4
+
+Let B be a general record over k = Q(p) of positive genus, whose basis is the integral
+closure (Round 2, section 16.3). Let r dz be the Hermite remainder with squarefree
+denominator Dn and residue polynomial R. Let K = k[t]/(mu) be the field of all residues
+alpha_1, ..., alpha_s, with delta_i the divisor of the places with residue alpha_i, and let
+D = Sum_i c_i delta_i (c_i in Z) be a Q-basis divisor. Call a point p0 good when:
+
+- (G1), (G2), (G3) of Theorem G hold (section 16.6): the same genus and dimL1 = 1, Dn of
+  the same degree and squarefree, the residue polynomial R(p0) with the factor degrees of R;
+- (K) mu(p0) is irreducible over Q of degree deg mu, and the residues alpha_i(p0) are
+  distinct and nonzero;
+- (P) at the two primes used for the order, each reduced divisor delta_i has the degree of
+  delta_i (the check of `generalModPData`).
+
+Let D0 = Sum_i c_i delta_i(p0) on the record over Q at p0. Then:
+
+1. If D is torsion of order N, then D0 is torsion of order exactly N.
+2. If D0 has infinite order, so does D, and the integral is not elementary.
+3. If the two-prime rule gives N0 as the only possible order of D0, then N0 is the only
+   possible order of D. So D is torsion if and only if N0 D is principal over k.
+
+*Proof.* By (G1) the curves of the family have the same geometric genus and the same degree
+n over the z-line. As in Theorem G (Teissier; Chiang-Hsieh and Lipman), their smooth models
+form a smooth proper family C -> U over a neighbourhood U of p0, and the relative Jacobian
+J -> U is an abelian scheme.
+
+By (G2), (G3) and (K), the places of delta_i specialise to those of delta_i(p0) without
+collision. The places of delta_i lie over the roots of Dn, which stay distinct. Their
+residue alpha_i specialises to alpha_i(p0) in Q[t]/(mu(p0)), a field by (K), and distinct
+residues stay distinct. So the closure of D in C has special fibre D0. This is the
+argument of Theorem G, applied to one Q-basis divisor instead of a trace divisor.
+
+For every N the N-torsion J[N] is a finite étale group scheme over U, since the
+characteristic is 0. So J[N](eta) -> J[N](p0) is injective (eta the generic point), and
+the specialisation of a class of order N has order exactly N. This proves (1); (2) is its
+contrapositive.
+
+For (3): [T] Ch 6 Sec 3 and (P) give that if D0 is torsion, its order is N0. If D is
+torsion, then by (1) D0 is torsion of the same order, so ord D = N0. Hence N0 D is
+principal when D is torsion. Conversely, if N0 D = div(u), then D is torsion. QED.
+
+`generalParamBasisTorsion` (GeneralPipeline.m) implements the theorem.
+- It rebuilds, at the candidate points p0 (`paramSpecializationPoint`), the record over Q
+  (`generalCurve`), the remainder from its power-basis expression (`elementFromExpr`), the
+  residue field (`paramSpecializedField`) and the specialised residues.
+- It checks (G1)-(G3) and (K) and runs `generalGoodPrimes`, `generalTorsionOrder` and
+  `generalTorsionScreen` over Q at the point. `generalModPData` checks (P).
+- A NonElementary at p0 is a certificate over k by (2).
+- Otherwise `principalGenerator` of Ij^N0 over K decides. A generator gives the log term,
+  which is verified with the whole answer as always, and no generator is a certificate
+  by (3).
+- A point that fails a condition, or on which any step fails, is skipped. When no point
+  is good, the integral declines.
+
+Option: `tragerOption["ParamGeneralTorsion"]`; False restores the former failure.
+
+| tq-04 through the general engine | v0.7078 | Theorem T4 |
+|---|---|---|
+| tq-04/a | DECLINE (gfModParameter) | ELEM, 0.8 s, leaf 42 |
+| tq-04/b | DECLINE | ELEM, 0.8 s, leaf 43 |
+| tq-04/ab | DECLINE | ELEM, 2.5 s, leaf 50 |
+
+These are the general engine's own times. Since the Kummer exponents are reduced
+(section 23.2), the full pipeline sends tq-04 and tq-10 to one radical first. tq-04/a
+takes 1.0 s that way. With `tragerOption["KummerReduceExponents"] -> False` it reaches
+the general engine and Theorem T4, and takes 2.1 s. So T4 is the backstop for a general
+curve whose monomials do not reduce. The unit test exercises it directly
+(`tragerIntegrateGeneralSurface`).
+
+## 23. Speed of the parametric routes
+
+### 23.1 The pinned entry's budgets are cooperative
+
+`Integrate`Trager` (the entry of `Method -> "Trager"`, and the audit's call) runs the
+package in a region where the asynchronous interrupt of `TimeConstrained` is deferred
+(`integrate_trager_common`, integrate.c). Its CPU budgets fire only at the evaluator's
+cooperative checks. A single kernel call that does not poll runs to its end. Under
+`Trager`TragerIntegrate`, which the profiler called, the same budgets interrupt. So the
+round-3 profiles did not show where the audit's slow tail went.
+`tools/trager_profile.m` now has `TRAGER_PROFILE_PINNED=1`, which profiles the pinned entry.
+
+n5-11/a `((2 x + 1)/(x + a))^(1/6)`: 61 s pinned against 4.9 s unpinned. Of the 61 s,
+55 s are one `Simplify` in `collectArg` (LogToArcTan.m), on a log argument in x, a and a
+formal radical of the presentation. Its budget, `collectArgTime[]`, is 0.5 s. The
+collected form `collectRadicalArg[a]` is an identity with or without the Simplify, so over
+parameters (any symbol of the argument other than x) the Simplify is skipped. n5-11/a takes
+1.3 s, and its answer is now real (leaf 319). Within the 60 s limit, the presentation had
+run out of time and left a RootSum of leaf 118. q4-01/b goes from 25 s to 1.6 s.
+
+### 23.2 Kummer exponents in [0, 1)
+
+**Lemma K'.** Let s_b = b^(1/q) be the principal root, and n = k q + r with 0 <= r < q.
+Then s_b^n = s_b^r b^k as functions.
+
+*Proof.* s_b^n = exp(n Log(b)/q) and s_b^r b^k = exp(r Log(b)/q + k Log(b)) =
+exp((r + k q) Log(b)/q). QED.
+
+The Kummer split (KummerRadicals.m) had kept, as monomials of one class, products that
+differ by a rational factor: `Sqrt[a + x]/(2 + x)^(2/3)` and `(2 + x)^(1/3)/Sqrt[a + x]`,
+whose quotient is `(a + x)/(2 + x)`. A class with two monomials is not split (section
+11.3), so `D[Sqrt[x + a] (x + b)^(1/3), x]` went to the general engine: Round 2 over Q(a)
+on a degree-6 curve, 24 s for `a` and over 60 s for `ab`. With
+`KummerRadicals`$ReduceExponents` the exponents are reduced to [0, q_b) and the integer
+part becomes a rational cofactor (Lemma K'). The two monomials are then one, alone in its
+class, and the piece goes through one radical: 0.05 s and 0.08 s. Trager sets the flag
+over Q(params) only (`tragerOption["KummerReduceExponents"]`). Over Q, and in
+ParallelMixedTower and Bronstein, the split is unchanged.
+
+The Kummer split's rational piece (monomial 1) carries the parameters in its coefficients.
+`canonicalForm` rejected it as "not algebraic over Q(x)": it tested rationality with
+algebraic-number coefficients only. Over Q(params) it now accepts any coefficient of the
+constant field (`rationalInXYQ`), and the rational integrator takes the piece. On
+`D[Log[Sqrt[x - a] + Sqrt[x - b] + x], x]` every other piece had been answered; this one
+failure sent the integral to the general engine, where an ideal over Q(a, b) never
+finished. It now takes 3 s.
+
+### 23.3 Round 2's kernels
+
+`kNullSpaceRight` (ParamBasis.m) took 26 s of the 30 s of kc-01/a, on the n^2 x n systems
+of the idealiser step over Q(params)[t]/(q).
+
+1. `kRowEchelon` built the m x m transform T, which a kernel does not need. On a 36 x 6
+   system T was six times the work of the reduction itself.
+   `kRowEchelon[F, A, False]` skips it.
+2. **Lemma P.** Let P be an integer matrix with n + 2 rows. Then ker A is contained in
+   ker(P A). If every vector of a basis of ker(P A) satisfies A v = 0, then
+   ker(P A) = ker A.
+
+   *Proof.* The inclusion is clear. If every basis vector of ker(P A) lies in ker A, then
+   ker(P A) is contained in ker A. QED.
+
+   So the kernel is computed on P A, which has n + 2 rows, and checked on A. If the check
+   fails, the elimination runs on A itself.
+
+Together, kNullSpaceRight takes 5.1 s where it took 26 s. Since the Kummer reduction above,
+kc-01 no longer reaches Round 2; the gain remains for the composita that do.
+
+### 23.4 The trace certificate at the cheapest good point
+
+Every good specialisation gives a proof (Theorem G; E4.4d for radical curves), but the cost
+depends on the point. The good primes of the specialised curve vary with it. For
+1/((x - b) (x^5 + 1)^(1/4)) the certificate takes 15 s at b = 8/5 (primes 53 and 59),
+14 s at b = 5/6, and 0.35 s at b = 3 (primes 3 and 19). The first candidate was 8/5. Both
+certificates (`paramTraceCertificate`, Pipeline.m, and `generalParamTraceCertificate`)
+now collect up to `tragerOption["TraceSpecializationPoints"]` (4) good points. They try
+each under `tragerOption["TraceSpecializationBudget"]` (1.5 CPU s), and when every
+budget runs out they run the first point without a budget, as before. A run that ends
+without a verdict ends the certificate (no verdict), as before. hg-05/b goes from a
+timeout to 2.1 s, gp-06/ab from 5.2 s to 3.6 s, and gp-07/a from 4.6 s to 2.6 s.
+
+### 23.5 Parameters through one product
+
+**Lemma M.** Let f(x; a, b, ...) = g(x; c, b, ...) with c = a b (or c = a/b) and g free of
+b. Then f is elementary over Q(a, b, ...) if and only if g is elementary over Q(c, ...),
+and the antiderivatives correspond by c -> a b.
+
+*Proof.* Q(a, b) = Q(c, b), with b transcendental over Q(c). An antiderivative of g over
+Q(c) is one of f. Conversely, an elementary antiderivative of f over (an algebraic closure
+of) Q(c, b) involves b through finitely many constants. Specialising b at a value b0 where
+all of them are defined gives an elementary antiderivative of g, since g does not involve
+b. So a certificate for g is one for f. QED.
+
+`tragerParamMonomial` (Pipeline.m) tests every ordered pair of parameters and both
+substitutions, a -> c/b and a -> c b, as written. Times cancels b in (c/b) b x^2, and no
+Together is applied, since Together can merge radicals across branches. The integral of g
+is mapped back by c -> a b and verified. The point is Unnest's Euler step: it takes one
+parameter of odd multiplicity as kappa^2 (round 1), never a product of two.
+ns-01/ab `Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]` (section 20, item 2) took 14.6 s and gave
+a 6800-leaf answer with a biquadratic RootSum over Q(a, b). It now takes 1.8 s and gives
+a real answer of leaf 779. Option: `tragerOption["ParamMonomial"]`.
+
+### 23.6 What is left of the slow tail
+
+Times measured alone; the audit's after run (section 26.1), under load, has n5-11/a 2.5 s,
+hg-05/b 2.5 s, kc-03/ab 4.6 s, ns-01/ab 2.7 s and gp-03/a 23 s.
+
+| variant | v0.7078 | round 4 | baseline | cause of what is left |
+|---|---|---|---|---|
+| n5-11/a | 47.9 s | 1.3 s | 1.4 s | |
+| q4-01/b | 25 x | 1.6 s | | |
+| kc-01/ab | TIMEOUT | 0.08 s | 0.2 s | |
+| kc-03/ab | TIMEOUT | 3.1 s | 0.06 s | eight Kummer pieces, each verified |
+| hg-05/b | TIMEOUT | 2.1 s | 1.2 s | |
+| ns-01/ab | 14.6 s | 1.8 s | 0.23 s | Unnest over Q(kappa) |
+| gp-03/a | 15.7 s | about 12 s alone | 0.14 s | see below |
+| mp-05/abc | TIMEOUT | TIMEOUT | 0.5 s | see below |
+
+gp-03/a `D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]` spends 12 s in `generalBasisLogPart`. Of
+that, 9 s go to 44 Hermite forms of residue divisor ideals over Q(a)[z] (`hnfModDet`). The
+residues are +-1, so the work is the ideal arithmetic over Q(a)[z] in a degree-4 record.
+Over Q the same forms take milliseconds in FLINT's native kernels. mp-05/abc
+1/((x - c) Sqrt[a + Sqrt[x^3 + b]]) stays in Round 2 over Q(a, b): `kc` takes 88 of its
+100 s, 40 ms per call on trace matrices in a, b and z. Both are the same missing piece: the
+general engine's linear algebra over Q(params)[t]/(q) is written in the language
+(`kRowEchelon`, `hnf`), where over Q and number fields it runs in FLINT. The plan is the
+FLINT `fmpz_mpoly_q` kernels of section 10 for the Hermite form and the row echelon over
+k_q. That is C work in src/flint_*.c; this round changes no C.
+
+## 24. Residues and RootSums over Q(params)
+
+### 24.1 Lemma R''
+
+Lemma R (section 16.5) proves a residue minimal polynomial with rational coefficients. A
+candidate whose coefficients depend on the parameters went to the resultant
+S(W) = Res_x(W E'^m - N^m G, Bp), with its content in the parameters.
+
+**Lemma R''.** Let h = N^m G/E'^m in A = Q(p)[x]/(Bp), and let mu be its minimal
+polynomial. Let d0 be the largest degree of mu0 = minpoly(h(p0)) over the good points p0
+of Lemma R. Then deg mu >= d0. For d >= d0, let P_k = (N^m G)^k (E'^m)^(d - k) mod Bp
+(k = 0, ..., d). If the linear system Sum_(k<d) c_k P_k = -P_d has a solution over Q(p),
+then c = W^d + Sum c_k W^k is mu. If it has none, deg mu > d.
+
+*Proof.* Lemma R gives mu0 | mu(p0), so deg mu >= deg mu0 at every good point. E'^m is a
+unit of A, because E' is prime to the squarefree Bp. Dividing the system by (E'^m)^d gives
+c(h) = 0, so mu | c, and deg c = d <= deg mu. Hence c = mu. If deg mu = d, mu itself
+solves the system. So no solution means deg mu > d. QED.
+
+`residueMinimalPolynomialParam` (Residues.m) runs d = d0, d0 + 1, ... and checks the
+identity once more. The cost is a linear system over Q(p) of size deg Bp x d. It pays only
+when mu is much smaller than the resultant. On a degree-7 mu over Q(a, b) the resultant
+took 0.9 s and the systems 293 s; on degree 1 or 2 the systems are cheap and save the
+content. So the route is bounded:
+- d0 <= `tragerOption["ParamResidueMinimalPolynomialMaxDegree"]` (2) and d0 < deg Bp;
+- anything else goes to the resultant, as before;
+- `tragerOption["ParamResidueMinimalPolynomial"] -> False` restores the former route.
+
+On the corpus the third-kind families take this route (g1-14/ab:
+W^2 - (a + x^3)/(4 x^2) at x^2 = -b), with no change in time. Their resultants have no
+large content.
+
+The general engine keeps Lemma R' (rational coefficients) and otherwise the native
+characteristic polynomial and the resultant. Its algebra O/Dn O is not reduced, so a
+linear-system analogue would have to find the minimal polynomial of a nilpotent-perturbed
+element, and the nilpotency test of Lemma R' does not bound its degree from below. No
+fixture of the corpus is slow there.
+
+### 24.2 Even quartics denested (Lemma B)
+
+Round 3 wrote a biquadratic RootSum c4 z^4 + c2 z^2 + c0 over Q(p) with the roots +-r_+,
++-r_-, where r_(+-)^2 = (-c2 +- s)/(2 c4) and s^2 = c2^2 - 4 c0 c4 (section 17.2). The
+answers were real but large.
+
+**Lemma B.** Let q^2 = c0/c4, A^2 = h + 2q and B^2 = h - 2q with h = -c2/c4. Then for every
+choice of the square roots, the four numbers +-(A + B)/2 and +-(A - B)/2 are the roots of
+c4 z^4 + c2 z^2 + c0.
+
+*Proof.* ((A + B)/2)^2 = (A^2 + B^2 + 2 A B)/4 = (h + A B)/2. Also (A B)^2 =
+h^2 - 4 q^2 = (c2^2 - 4 c0 c4)/c4^2 = (s/c4)^2, so A B = +-s/c4 and
+((A + B)/2)^2 = (-c2 +- s)/(2 c4), a root w of c4 w^2 + c2 w + c0. In the same way
+((A - B)/2)^2 = (h - A B)/2 is the other root. The four numbers are +-r_+ and +-r_-. QED.
+
+**Proposition D.** Let the quartic be irreducible over k = Q(p). Its roots can be written
+with square roots of elements of k (radicals of depth 1) if and only if c0/c4 is a square
+in k. Then Lemma B gives such a form.
+
+*Proof.* If r_+ lies in k(Sqrt[d_1], ..., Sqrt[d_m]), then k(r_+) lies in a multiquadratic
+extension, which is Galois with group of exponent 2. So k(r_+)/k is Galois with group V4,
+of degree 4. An irreducible even quartic z^4 + (c2/c4) z^2 + c0/c4 has Galois group V4
+exactly when c0/c4 is a square in k (Kappe and Warren). Conversely, with q in k, A and B
+are square roots of elements of k. QED.
+
+So in general (Galois group C4 or D4) depth 2 is unavoidable. The denested form takes the
+inner radical to be Sqrt[c0/c4], whose radicand is a monomial ratio of the parameters,
+instead of Sqrt[disc]. Three steps keep it small:
+- q is written as U Sqrt[N D]/D, a radical of a polynomial (Sqrt[a]/a, not Sqrt[1/a]);
+- each outer radicand is the smaller of h + c and (h^2 - 4 c0/c4)/(h - c), c = +-2q. The
+  two are equal because (h + c)(h - c) = h^2 - 4 c0/c4, and the second cancels the
+  factors the formal q hides:
+  -1/(a (1 - 4a)) + 2/((1 - 4a) Sqrt[a]) = -1/(a (1 + 2 Sqrt[a]));
+- the form is spelling 2 of `paramRoots`, beside the former spelling 1. Both are
+  candidates, and the presentation keeps the smaller verified real form.
+
+Switch: `RootSumPresent`Private`$ParamBiquadraticDenest`.
+
+| integrand | round 3 (real) | round 4 (real) | RootSum |
+|---|---|---|---|
+| rp-01/a `1/((x^2 + x + a) Sqrt[x])` | 626 | 313 | 72 |
+| rp-02/ab `1/((x^2 + b x + a) Sqrt[x])` | 836 | 345 | 91 |
+| rp-03/ab, rp-05/a, nr-07/b | 214, 299, 343 | the same (spelling 1 is smaller) | |
+
+The rest of rp-01's 313 leaves is the presentation, not the radicals: the outer
+coefficient (A + B) is not cancelled against a denominator (A + B), and the ArcTanh
+arguments 2 Sqrt[x]/(A (Sqrt[a] - 2a) + B (Sqrt[a] + 2a)) simplify only with branch
+choices for A (Sqrt[a] - 2a). The classical form with k = Sqrt[2 Sqrt[a] - 1] has about
+150 leaves.
+
+## 25. Constants with parameters, and Kauers' engine
+
+### 25.1 Radical constants and I with parameters
+
+The engine runs over Q(params), or over a number field Q(theta), but not over
+Q(theta)(params). TragerIntegrate declined the mix. `tragerConstantsAsParameters`
+(Pipeline.m) takes each constant as a further parameter. Each atom theta = c^(1/q)
+(c a positive rational) becomes s^k, where s is a fresh parameter, and I becomes a fresh
+parameter in a + b I. Then g(x; p, s) with g|_(s = theta) = f is integrated over Q(p, s).
+
+**Proposition CP.** If D_x G = g in Q(p, s)(x, y) and G is defined at s = theta, then
+D_x G|_(s = theta) = f.
+
+*Proof.* The identity is one of rational functions in s over Q(p)(x, y). Both sides are
+defined at s = theta, so it specialises. QED.
+
+The answer is checked by antiderivativeQ in any case. A certificate for generic s proves
+nothing at s = theta. The set of values where a non-elementary family becomes elementary
+is a countable union of proper subvarieties defined over Q-bar (Theorem C, section 13), and
+theta may lie on one. So a NonElementary verdict on g is a decline for f, with that
+reason. Option: `tragerOption["ConstantsAsParameters"]`.
+
+- ac-06 `D[Log[x + b + Sqrt[x^4 + Sqrt[2] a]], x]`: declined -> ELEM (0.5 s, all three
+  variants).
+- `D[Log[x + I b + Sqrt[x^3 + 1 + I]], x]`, `1/((x^2 + b) Sqrt[x^2 + Sqrt[3]])` and
+  `D[Log[x + 3^(1/3) a + (x^3 + 2^(1/3))^(1/3)], x]`: ELEM.
+- ac-05/b `1/((x - b) Sqrt[x^3 + Sqrt[2]])`: still a decline, now with the precise reason.
+
+**What the certificate direction needs.** This is a precise plan, not an impossibility.
+Theorems G and T4 and Lemma E4.4 hold over any base field of characteristic 0. Their
+proofs never use that the specialised field is Q. So a certificate at a good point p0 over
+the number field Q(theta), which the engine already supports, transfers to Q(theta)(p).
+What is missing is the generic side, which the good-point conditions compare against:
+- the base field Q(theta)(p) as `fieldFn` with an extension (the field layer has it for
+  residue fields);
+- residue fields over it, a primitive element of the compositum over Q(p);
+- the record over it.
+
+ac-05's base and parametric verdicts agree (NONELEM at b = 2) and no wrong answer is
+possible: the decline is the only cost.
+
+### 25.2 Kauers' heuristic over Q(params)
+
+The first Kauers audit found 189 of 380 parametric variants failing with the internal
+error `kInvNotScalar`. `groebnerLex` (KauersLogTerms.m) called `GroebnerBasis[polys,
+{x, Y, Z}]`, which takes the parameters as further variables of Q[x, Y, Z, params]: a
+different ideal. On 1/((x - b) Sqrt[x^2 + 1]) it eliminated everything to
+1 - 2 b^2 + b^4. The monic normalisation then divided by a malformed coefficient.
+
+- Over Q(params) the basis is now computed with `CoefficientDomain -> RationalFunctions`,
+  after the parametric denominators of the input are cleared (they are units).
+- Each generator is made monic over Q(params).
+
+The heuristic then ran, and the variants whose residue ideal is never principal spent the
+whole budget on Groebner bases over Q(params) of growing powers. Kauers' heuristic
+declines when it finds no power, so a cheap screen is sound for it:
+`kauersSpecializedPower` searches the least principal power at a specialisation where every
+generator keeps its degrees and the residue factor stays irreducible.
+- No power there is a decline at once.
+- A power k0 there skips the generic principality tests below k0.
+
+The screen is a heuristic in the same sense as the method: a decline is never a wrong
+answer, and every answer is verified by the exact residual. Option:
+`tragerOption["KauersSpecializedScreen"]`.
+
+## 26. Round 4: results
+
+### 26.1 The parameter audit
+
+The before run uses v0.7078: `tests/data/trager_param_audit_v7078.json` (the round-3
+records of the 278 old variants) and `tests/data/trager_param_audit_v7078_round4_families.json`
+(the new families, run with the v0.7078 code). The after run is
+`tests/data/trager_param_audit.json`. Both use 60 s, 4 jobs and the specialisation runs.
+The machine was shared with other sessions during the after run, and its baselines took
+1.8x as long as round 3's (89.9 s against 50.8 s for the 126 old baselines). So absolute
+times are inflated and only the ratios compare.
+
+| | v0.7078 | round 4 |
+|---|---|---|
+| old parametric variants decided (278) | 278 | 278 |
+| old ELEM / NONELEM | 160 / 118 | 160 / 118 |
+| new parametric variants decided (102) | 88 (10 DECLINE, 4 TIMEOUT) | 100 (1 DECLINE, 1 TIMEOUT) |
+| new ELEM / NONELEM | 52 / 36 | 63 / 37 |
+| all answers verified by PossibleZeroQ | 212 / 212 | 223 / 223 |
+| random-point inconsistencies (numeric and specialisation) | 0 | 0 |
+| verdict changes on variants decided before | | 0 |
+| median parametric/baseline ratio, old 278 | 1.86x | 1.88x |
+| median ratio, new families | 2.07x | 2.03x |
+| baselines decided (180) | 180 | 180 |
+
+The verdict changes are all from a decline or a timeout to a decision: ac-06 (3 variants),
+hg-05/b, kc-01/ab, kc-03/ab, tq-04 (3) and tq-10 (3). Each decision matches its baseline.
+Of the special points found, none is wrong at a random point.
+
+The changes in form (leaf, with real against RootSum) on variants decided both times:
+
+| variant | v0.7078 | round 4 | |
+|---|---|---|---|
+| n5-11/a | 118, RootSum | 319, real | budget of section 23.1 |
+| ns-01/ab | 6800, RootSum | 783, real | Lemma M |
+| rp-03/b | 56, RootSum | 339, real | Lemma B |
+| rp-01/a, rp-02/a | 626 | 313 | Lemma B |
+| rp-02/ab, rp-02/b | 836, 598 | 345, 203 | Lemma B |
+| n5-10/a | 1135 | 528 | |
+| kc-03/a, b | 19 | 194 | the Kummer pieces instead of the general engine (section 23.2) |
+| kc-06/a, b, ab | 21 | 94, 192, 210 | the same |
+| n5-09/a | 79 | 101 | |
+
+No parametric answer of the after run holds a RootSum; three did at v0.7078. kc-03 and kc-06
+are the cost of the faster route: every piece of the Kummer split is answered and verified,
+and the sum is real but not combined into the single logarithm that the general engine wrote
+(kc-03/ab: timeout -> 4.6 s, leaf 222). Combining the pieces' logarithms over the Kummer
+ring is a presentation step left open (26.4).
+
+Variants still over 10x their baseline:
+- the general-curve fixtures gp-01 to gp-05 and gp-11 (18-45x);
+- kc-03 and kc-06 (24-48x);
+- the nested radicals nr-01/abc, nr-06/abc, nr-07/a, nr-07/abc and nr-08/abc (13-25x);
+- gp-03/a (128x: 23 s under load, 15.7 s in round 3).
+
+Their cause is the one of section 23.6: linear algebra over Q(params)[t]/(q) in the language,
+where over Q it runs in FLINT. The documented reason for each is the residue-divisor ideal
+arithmetic (gp, nr) or the per-piece verification (kc).
+
+### 26.2 Kauers' engine
+
+`--worker 'Integrate`TragerKauers'`, without the specialisation runs, 3 jobs, 60 s. The
+records are `tests/data/trager_param_audit_kauers_v7078.json` (before) and
+`tests/data/trager_param_audit_kauers.json` (after).
+
+| parametric variants (380) | v0.7078 | round 4 |
+|---|---|---|
+| ELEM (all verified) | 54 | 139 |
+| NONELEM | 24 | 24 |
+| DECLINE | 77 | 177 |
+| INTERNAL | 189 | **0** |
+| TIMEOUT / RSS | 35 / 1 | 40 / 0 |
+| baselines ELEM / NONELEM / DECLINE / TIMEOUT / INTERNAL (180) | 82 / 14 / 79 / 3 / 2 | 82 / 14 / 81 / 3 / 0 |
+
+Against the baseline:
+- 137 variants are answered at a base that is answered;
+- 20 are certified at a certified base;
+- 4 are certified where the base is answered, at the special base values of Trager's audit;
+- 2 are answered where Kauers declines at the base.
+
+The declines are the heuristic's own, by kind:
+- 139 have no principal power at a specialisation (the screen of section 25.2);
+- 25 are composita and 8 nested radicals, where Kauers' general-curve log part
+  (`generalKauersLogPart`) does not run over Q(params);
+- 5 have constants with parameters whose generic integral is not decided.
+
+The general-curve Kauers part over Q(params) is the remaining Kauers gap. It is the
+heuristic's Groebner construction on the general record, and with the coefficient domain of
+section 25.2 it needs no new mathematics.
+
+### 26.3 The FriCAS comparison
+
+`tools/trager_fricas_stress.py`, both corpora, 4 jobs, 60 s, on the committed code. The
+reports are written to the scratch area; the checked-in reports are not changed.
+
+| corpus | cases | AGREE-ELEM | AGREE-NONELEM | MATHILDA-ONLY | FRICAS-ONLY | DISAGREE | WRONG | NONELEM-UNCONFIRMED | NEITHER | TIMEOUT |
+|---|---|---|---|---|---|---|---|---|---|---|
+| radical, Trager, round 3 | 378 | 180 | 132 | 3 | 0 | 0 | 0 | 63 | 0 | 0 |
+| radical, Trager, round 4 | 378 | 180 | 132 | 3 | 0 | **0** | **0** | 63 | 0 | 0 |
+| radical, TragerKauers, round 3 | 378 | 125 | 109 | 1 | 55 | 0 | 0 | 13 | 73 | 2 |
+| radical, TragerKauers, round 4 | 378 | 125 | 109 | 1 | 55 | **0** | **0** | 13 | 68 | 7 |
+| general, Trager, round 3 | 282 | 137 | 20 | 89 | 0 | 0 | 0 | 35 | 0 | 1 |
+| general, Trager, round 4 | 282 | 133 | 20 | 92 | 0 | **0** | **0** | 35 | 0 | 2 |
+
+**Zero WRONG and zero DISAGREE on both corpora.** Both corpora are over Q, so round 4 changes
+little there. The only changes that reach Q are the Simplify condition of section 23.1, now
+skipped over the presentation's formal radicals, and the shared Kummer flag, which is off
+over Q.
+
+The differences come from the load:
+- FriCAS timed out on 118 general cases against 114, so four AGREE-ELEM became
+  MATHILDA-ONLY;
+- the second Mathilda general timeout, `1/((x^6 + 1) Sqrt[(x^6 + 1)^(1/3) - x^2])`, takes
+  74 s with both the v0.7078 and the round-4 `src/internal` (rerun side by side), and was a
+  timeout in the 2026-12-09 report as well;
+- TragerKauers has seven timeouts: goursat-014 and -021, torsion-006, -007, -011 and -012,
+  and random-010. Five more than round 3 moved from NEITHER to TIMEOUT, so the heuristic
+  decides none of them either way.
+
+### 26.4 What is still open
+
+1. **The certificate direction for constants with parameters** (section 25.1).
+   `1/((x - b) Sqrt[x^3 + Sqrt[2]])` declines. This is not an impossibility, and the plan
+   is precise: a base field Q(theta)(p) as `fieldFn` with an extension, residue fields
+   over it, then Theorem G and T4 read at a good point over the number field Q(theta).
+   Their proofs hold over any field of characteristic 0.
+2. **The general engine's linear algebra over Q(params)** (sections 23.6 and 26.1).
+   mp-05/abc times out, and gp-03/a and the nested radicals are 13-128x their baselines.
+   The cause is measured: Round 2's row echelon and the residue ideals' Hermite forms over
+   Q(params)[t]/(q) run in the language, at 1-40 ms per field operation. The plan is the
+   FLINT kernels of section 10 (fmpz_mpoly_q over k_q) for `kRowEchelon` and `hnf` over
+   `fieldFn`. That is C work; this round changes no C.
+3. **Kummer pieces combined.** The answers of kc-03 and kc-06 are sums of the pieces'
+   logarithms (leaf about 200 against about 20). A presentation step can multiply the
+   logands of equal coefficients in the Kummer ring and recognise the original logand.
+4. **Lemma R'' in degree > 2** is slower than the resultant, so it is bounded (section
+   24.1). A modular or evaluation-interpolation minimal polynomial would remove the bound.
+5. **Exceptional loci** (section 20, item 6) are unchanged. The new routes (Lemma M,
+   constants as parameters) return generic answers. Under `GenerateConditions -> True`
+   they carry Theorem C's conditions only where the inner integration attached them.
+
+### 26.5 The feature matrix after round 4
+
+| feature | v0.7078 | round 4 |
+|---|---|---|
+| simple radical, genus 0 / 1 / >= 2 | decided; hg-05/b timeout | decided (hg-05/b 2.5 s) |
+| torsion order > 2, radical curves | decided | decided |
+| torsion order > 2, general curves | declined | decided (Theorem T4; Kummer route first) |
+| Kummer composita | 2 timeouts, 24 s cases | decided, all under 5 s |
+| unnestable nested radicals | decided; ns-01/ab RootSum, 14.6 s | decided, real, 2.7 s |
+| general curves | decided except mp-05/abc | the same: mp-05/abc timeout (26.4, item 2) |
+| `Sqrt[a]`, `a^(1/3)` | decided | decided |
+| `Sqrt[2]`, `I` with parameters | 4 declines | answers decided; certificates decline (26.4, item 1) |
+| several parameters | decided except mp-05/abc | the same |
+| parameters only in the radicand / only in the rational part | decided; one timeout | decided |
+| real presentation | real, large biquadratics; 3 RootSums | real everywhere; biquadratics halved |
+| `GenerateConditions` | Theorem C | unchanged (26.4, item 5) |
+| Kauers' engine | 228 of 380 INTERNAL, 54 answers | 0 INTERNAL, 139 answers, all verified; the general-curve part declines over Q(params) |

@@ -216,11 +216,22 @@ generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] 
 tragerOption["ParamGeneralTraceCertificate"] = True;
 
 generalParamTraceCertificate::usage = "generalParamTraceCertificate[B, r, Dn, R, Z] (over Q(params), B a general record of positive genus, r the Hermite remainder with squarefree denominator Dn and residue polynomial R) runs generalTraceCertificate at the first good specialisation of the parameters (see above) and throws its NonElementary certificate as one over Q(params); Null otherwise (no verdict).";
-generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module[
-  {z = B["x"], Yv = B["y"], Yexpr, degsR, try = 0, s, g0, B0, rExpr, r0, Dn0, G0, nrm0, R0, Rs, res},
+generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module[{res, budget = tragerOption["TraceSpecializationBudget"]},
+  (* the first good points under a CPU budget each, then as before (see
+     paramTraceCertificate, Pipeline.m) *)
+  If[tragerOption["TraceSpecializationPoints"] > 1,
+    res = Quiet[Internal`CPUTimeConstrained[
+      generalParamTraceCertificateRun[B, r, Dn, R, Z, tragerOption["TraceSpecializationPoints"], budget],
+      tragerOption["TraceSpecializationPoints"] (budget + 1), $Aborted]];
+    If[res =!= $Aborted && res =!= "expired", Return[res, Module]]];
+  generalParamTraceCertificateRun[B, r, Dn, R, Z, Infinity, None]];
+
+generalParamTraceCertificateRun::usage = "generalParamTraceCertificateRun[B, r, Dn, R, Z, kmax, budget] is generalParamTraceCertificate over at most kmax good points, the certificate at each under the CPU budget (None: unbounded, the first good point decides): throws the certificate, Null for no verdict, \"expired\" when every budget ran out.";
+generalParamTraceCertificateRun[B_Association, r_List, Dn_, R_, Z_Symbol, kmax_, budget_] := Module[
+  {z = B["x"], Yv = B["y"], Yexpr, degsR, try = 0, s, g0, B0, rExpr, r0, Dn0, G0, nrm0, R0, Rs, res, goods = 0},
   Yexpr = Together[afToY[B, r, Yv]];
   degsR = Sort[Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &])];
-  While[try < tragerOption["SpecializationTries"],
+  While[try < tragerOption["SpecializationTries"] && goods < kmax,
     try++;
     s = paramSpecializationPoint[tragerParams, 53 try + 17];
     res = catchTrager[Catch[Block[{tragerParams = {}, generalBaseMemo = <||>},
@@ -243,7 +254,11 @@ generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module
       If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
          Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
         Throw[None, "gpt"]];
-      generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; "noverdict"], "gpt"]];
+      goods++;
+      If[budget === None,
+        generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; "noverdict",
+        If[Quiet[Internal`CPUTimeConstrained[generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; True, budget, $Aborted]] === $Aborted,
+          "expired", "noverdict"]]], "gpt"]];
     Which[
       tragerFailQ[res] && res[[1]] === "NonElementary",
         throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
@@ -251,7 +266,7 @@ generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module
          checks above did not see) only makes the point unusable *)
       res === "noverdict", Return[Null, Module],
       True, Null]];
-  Null];
+  If[budget === None, Null, "expired"]];
 
 generalTraceCertificateAt0::usage = "generalTraceCertificateAt0[B, r, Dn, G, nrm, R, Z] is generalTraceCertificate over Q on the specialised data (throws a certificate or returns).";
 generalTraceCertificateAt0[B_, r_, Dn_, G_, nrm_, R_, Z_] := (generalTraceCertificate[B, r, Dn, G, nrm, R, Z]; Null);
@@ -631,6 +646,9 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
     If[B["genus"] === 0 && u === None, throwInternal["generalGenus0DivisorNotPrincipal"]];
     (* positive genus, not principal: the only possible order N from two good
        primes ([T] Ch 6 Sec 3, TorsionGeneral.m), then one exact test of N delta *)
+    (* over Q(params): the order at a good specialisation (Theorem T4) *)
+    If[u === None && tragerParams =!= {} && TrueQ[tragerOption["ParamGeneralTorsion"]],
+      {Nj, u} = generalParamBasisTorsion[ctx, qb["coeffs"][[All, j]], K, BK, Ij]];
     If[u === None,
       (* the primes with an inert frame first, as before the split frames:
          where there are none, the small multiples from images below were
@@ -692,6 +710,86 @@ generalBasisTorsion[ctx_Association, mds_List, c_List, K_Association, BK_Associa
     throwNonElementary["residue divisor of infinite order: N delta is not principal for the only possible order N",
       <|"N" -> Nj, "Primes" -> (#["p"] & /@ mds)|>]];
   {Nj, u}];
+
+(* -------------------------------------------------------------------------- *)
+(* Torsion of a Q-basis divisor over Q(params) on a general curve            *)
+(* (TRAGER_PARAMETERS section 21, Theorem T4).  The orders modulo primes of   *)
+(* TorsionGeneral.m do not take parameters.  At a good specialisation p0 the  *)
+(* record, the remainder, the residue field and the residues are rebuilt over *)
+(* Q (or a number field), and the order N0 of the divisor there is read by    *)
+(* the two-prime rule.  By Theorem G's conditions (G1)-(G3), the residue      *)
+(* field condition (K's minimal polynomial stays irreducible of its degree)   *)
+(* and distinct residues, the residue divisor D specialises to D0, and the    *)
+(* specialisation of the smooth family is injective on torsion: D of order N  *)
+(* gives D0 of order exactly N.  So                                           *)
+(*   - D0 of infinite order (a NonElementary at p0) => D of infinite order;   *)
+(*   - otherwise N0 is the only possible order of D, and N0 D is tested for   *)
+(*     principality over Q(params) exactly: not principal => infinite order.  *)
+(* tragerOption["ParamGeneralTorsion"] -> False restores the former Internal  *)
+(* error (reduction modulo p of a parameter).                                 *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["ParamGeneralTorsion"] = True;
+
+generalParamBasisTorsion::usage = "generalParamBasisTorsion[ctx, c, K, BK, Ij] is {N, u} over Q(params) for the Q-basis divisor Sum_i c_i delta_i (ideal Ij over the residue field K over Q(params), ctx as in generalBasisLogPart): N0, its order at the first good specialisation of the parameters (Theorem T4, TRAGER_PARAMETERS section 21), then u a generator of N0 delta over Q(params). A NonElementary certificate when the order at the specialisation is infinite or N0 delta is not principal; a Decline when no specialisation is good.";
+generalParamBasisTorsion[ctx_Association, c_List, K_Association, BK_Association, Ij_Association] := Module[
+  {B = ctx["B"], z, Yv, Yexpr, R = ctx["R"], Z = ctx["Z"], Dn = ctx["Dn"], degsR, try = 0, s, res, N0, u},
+  z = B["x"]; Yv = B["y"];
+  Yexpr = Together[afToY[B, ctx["r"], Yv]];
+  degsR = Sort[Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &])];
+  While[try < tragerOption["SpecializationTries"],
+    try++;
+    s = paramSpecializationPoint[tragerParams, 71 try + 29];
+    res = catchTrager[Catch[Block[{tragerParams = {}, generalBaseMemo = <||>},
+      Module[{g0, B0, rExpr, r0, Dn0, Dns, G0, nrm0, R0, Rs, K0, roots0, ctx0, mds0, n0},
+        g0 = paramSpecializeValue[B["g"], s];
+        rExpr = paramSpecializeValue[Yexpr, s];
+        Rs = paramSpecializeValue[R, s];
+        Dns = paramSpecializeValue[Dn, s];
+        If[MemberQ[{g0, rExpr, Rs, Dns}, $Failed], Throw[None, "gpt4"]];
+        (* (G2) *)
+        If[Exponent[Dns, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dns, D[Dns, z]], z] > 0, Throw[None, "gpt4"]];
+        (* the residue field and the residues: K's minimal polynomial stays
+           irreducible of its degree, the residues stay distinct and nonzero *)
+        K0 = paramSpecializedField[K, s];
+        If[K0 === $Failed, Throw[None, "gpt4"]];
+        roots0 = Module[{v = paramSpecializeValue[#, s]}, If[v === $Failed, Throw[None, "gpt4"], kc[K0, v]]] & /@ ctx["roots"];
+        If[MemberQ[roots0, 0] || !DuplicateFreeQ[roots0], Throw[None, "gpt4"]];
+        B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
+        (* (G1) *)
+        If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gpt4"]];
+        r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
+        Dn0 = commonDenominator[r0, z];
+        If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gpt4"]];
+        G0 = Expand[Together[# Dn0]] & /@ r0;
+        nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
+        R0 = residueFromNorm[B0, nrm0, Dn0, Z];
+        (* (G3) *)
+        If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
+           Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
+          Throw[None, "gpt4"]];
+        (* the reductions modulo primes also require each residue divisor to
+           keep its generic degree (ctx["degs"], generalModPData) *)
+        ctx0 = <|"B" -> B0, "r" -> r0, "Dn" -> Dn0, "K" -> K0, "roots" -> roots0, "R" -> R0, "Z" -> Z,
+                 "degs" -> ctx["degs"]|>;
+        mds0 = catchTrager[generalGoodPrimes[ctx0, 2]];
+        If[tragerFailQ[mds0], Throw[None, "gpt4"]];
+        n0 = generalTorsionOrder[ctx0, mds0, c];
+        generalTorsionScreen[ctx0, mds0, c, n0];
+        n0]], "gpt4"]];
+    Which[
+      tragerFailQ[res] && res[[1]] === "NonElementary",
+        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
+      IntegerQ[res], N0 = res; Break[],
+      (* a degenerate point the checks did not see only makes it unusable *)
+      True, Null]];
+  If[!IntegerQ[N0], throwDecline["no good specialisation of the parameters for the torsion order of a residue divisor"]];
+  (* N0 = 1: Ij itself was found not principal by the caller *)
+  u = If[N0 > 1, principalGenerator[K, BK, idealPower[K, BK, Ij, N0]], None];
+  If[u === None,
+    throwNonElementary["residue divisor of infinite order over Q(parameters): N delta is not principal for the only possible order N (read at a good specialisation)",
+      <|"N" -> N0, "Specialization" -> s|>]];
+  {N0, u}];
 
 generalSmallMultipleModular::usage = "generalSmallMultipleModular[K, B, I, Nmax] is {N, u}: the least N in 2..Nmax for which the divisor of the ideal I (Hermite form, over the number field K or Q) times N is principal, and its generator u (coordinates), the row of the weak Popov form of the Hermite form of I^N that is regular at infinity -- all read from images modulo primes (FLINT`PolynomialPowerPrincipalRow), so that no ideal power over K is formed. NOT certified: the caller verifies what it builds from u. None when two primes show no such N; $Failed when the kernel declines or tragerOption[\"ModularSmallMultiples\"] is False. The element is the one the exact route (idealTimes, principalGenerator) finds when the primes are good: the chain ideal -> Hermite form -> weak Popov form -> row commutes with reduction at all but finitely many primes.";
 generalSmallMultipleModular[K_Association, B_Association, I_Association, Nmax_Integer] := Module[{pr},

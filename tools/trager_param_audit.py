@@ -65,6 +65,7 @@ from concurrent.futures import ThreadPoolExecutor
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORPUS = os.path.join(REPO, "tests", "data", "trager_param_corpus.tsv")
 OUT = os.path.join(REPO, "tests", "data", "trager_param_audit.json")
+WORKER = "Integrate`Trager"   # --worker: Integrate`TragerKauers for the Kauers engine
 HOME = ""   # --home: MATHILDA_HOME (a frozen src/internal, for before/after runs)
 RANDOM_VALUES = ["5/3", "7/2", "11/4", "13/5", "17/3", "-9/4", "19/7", "23/6"]
 
@@ -120,14 +121,14 @@ f0 = (%INTEGRAND%) /. %FIXED%;
 f = f0;
 params = %PARAMS%;
 Print["@@F ", InputForm[f]];
-Integrate`Trager[x, x];
-{t, r} = AbsoluteTiming[TimeConstrained[Integrate`Trager[f, x], %TIMEOUT%, $Aborted]];
+%WORKER%[x, x];
+{t, r} = AbsoluteTiming[TimeConstrained[%WORKER%[f, x], %TIMEOUT%, $Aborted]];
 Print["@@TIME ", InputForm[N[t]]];
 Print["@@RES ", InputForm[r]];
 status = Which[
   r === $Aborted, "timeout",
   ListQ[r] && Length[r] == 2 && StringQ[r[[1]]], r[[1]],
-  !FreeQ[r, Integrate`Trager | Integrate], "unevaluated",
+  !FreeQ[r, Integrate`Trager | Integrate`TragerKauers | Integrate], "unevaluated",
   True, "elem"];
 Print["@@STATUS ", status];
 Print["@@ENGINE ", Trager`$LastEngine];
@@ -176,9 +177,9 @@ specials[] := Module[{rads, nums, dens, out = {}, den, conds},
 If[%SPEC% && params =!= {} && MemberQ[{"elem", "not elementary"}, status],
   Do[
     Module[{fs = Together[f /. s], rs, st, nc, ts},
-      {ts, rs} = AbsoluteTiming[TimeConstrained[Integrate`Trager[f /. s, x], %SPECTIME%, $Aborted]];
+      {ts, rs} = AbsoluteTiming[TimeConstrained[%WORKER%[f /. s, x], %SPECTIME%, $Aborted]];
       st = Which[rs === $Aborted, "timeout", ListQ[rs] && Length[rs] == 2 && StringQ[rs[[1]]], rs[[1]],
-                 !FreeQ[rs, Integrate`Trager | Integrate], "unevaluated", True, "elem"];
+                 !FreeQ[rs, Integrate`Trager | Integrate`TragerKauers | Integrate], "unevaluated", True, "elem"];
       nc = If[status === "elem", numCheck[r, f, s], "-"];
       Print["@@SPEC ", kind, " ", InputForm[s], " | generic=", nc, " | spec=", st, " | ", N[ts]]],
     {kind, {"random", "special"}}, {s, If[kind === "random", %RANDPTS%, specials[]]}]];
@@ -245,7 +246,7 @@ def run_case(mbin, case, var, params, fixed, timeout, spec, tmpdir, rss_cap_kb):
             .replace("%BASE%", rules({p: case["base"][p] for p in params}))
             .replace("%SPECTIME%", str(max(10, timeout // 2)))
             .replace("%SPEC%", "True" if spec else "False")
-            .replace("%TIMEOUT%", str(timeout)))
+            .replace("%TIMEOUT%", str(timeout)).replace("%WORKER%", WORKER))
     path = os.path.join(tmpdir, f"{case['id']}_{var}.m")
     with open(path, "w") as fh:
         fh.write(body)
@@ -430,6 +431,9 @@ def main():
     ap.add_argument("--filter", default="")
     ap.add_argument("--home", default="", help="MATHILDA_HOME for the runs: a src/internal directory "
                     "(e.g. a frozen copy of an older revision, for before/after comparisons)")
+    ap.add_argument("--worker", default="Integrate`Trager", help="the raw worker: Integrate`Trager "
+                    "(Method -> \"Trager\") or Integrate`TragerKauers (Method -> \"TragerKauers\")")
+    ap.add_argument("--corpus", default=CORPUS)
     ap.add_argument("--var", default="", help="only variants matching (base, a, b, ab)")
     ap.add_argument("--no-spec", action="store_true")
     ap.add_argument("--out", default=OUT)
@@ -437,12 +441,13 @@ def main():
     ap.add_argument("--report-only", action="store_true")
     ap.add_argument("--merge", action="store_true", help="update records in --out instead of replacing it")
     args = ap.parse_args()
-    global HOME
+    global HOME, WORKER
     HOME = args.home
+    WORKER = args.worker
     if args.report_only:
         recs = json.load(open(args.out))
     else:
-        cases = [c for c in load_corpus(CORPUS) if re.search(args.filter, c["id"])]
+        cases = [c for c in load_corpus(args.corpus) if re.search(args.filter, c["id"])]
         jobs = [(c, v, p, fx) for c in cases for (v, p, fx) in variants(c)
                 if not args.var or re.fullmatch(args.var, v)]
         tmpdir = tempfile.mkdtemp(prefix="trager_param_")

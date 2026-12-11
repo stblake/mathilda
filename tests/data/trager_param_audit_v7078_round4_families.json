@@ -1,0 +1,6554 @@
+[
+ {
+  "id": "ac-01",
+  "cls": "sqrtparam",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "N"
+  },
+  "f": "(1 + (3*x^2)/(2*Sqrt[1 + x^3]))/(Sqrt[a] + x + Sqrt[1 + x^3])",
+  "wall": 4.04,
+  "time": 0.22113800002261996,
+  "result": "Log[1 + a + 2*Sqrt[a]*x + x^2 + x^3 + 2*(Sqrt[a] + x)*Sqrt[1 + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.009031,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.766226"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.786596"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.882693"
+   }
+  ]
+ },
+ {
+  "id": "ac-01",
+  "cls": "sqrtparam",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + (3*x^2)/(2*Sqrt[1 + x^3]))/(2 + x + Sqrt[1 + x^3])",
+  "wall": 1.01,
+  "time": 0.12058599991723895,
+  "result": "Log[5 + 4*x + x^2 + x^3 + (4 + 2*x)*Sqrt[1 + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 31,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004016,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "ac-02",
+  "cls": "sqrtparam",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(3*x)/(2*Sqrt[Sqrt[a] + x^3]) - Sqrt[Sqrt[a] + x^3]/x^2",
+  "wall": 1.01,
+  "time": 0.014919999986886978,
+  "result": "Sqrt[Sqrt[a] + x^3]/x",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 17,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 6e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.030255"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.02726"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.033531"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.005151"
+   }
+  ]
+ },
+ {
+  "id": "ac-02",
+  "cls": "sqrtparam",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(3*x)/(2*Sqrt[2 + x^3]) - Sqrt[2 + x^3]/x^2",
+  "wall": 1.01,
+  "time": 0.008618000196292996,
+  "result": "Sqrt[2 + x^3]/x",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 13,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.90002e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "ac-03",
+  "cls": "sqrtparam",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/Sqrt[Sqrt[a] + Sqrt[x]]",
+  "wall": 1.02,
+  "time": 0.03767999983392656,
+  "result": "(4*(-2*Sqrt[a] + Sqrt[x])*Sqrt[Sqrt[a] + Sqrt[x]])/3",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 32,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.006858,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.030472"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.029736"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.030066"
+   }
+  ]
+ },
+ {
+  "id": "ac-03",
+  "cls": "sqrtparam",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/Sqrt[2 + Sqrt[x]]",
+  "wall": 1.01,
+  "time": 0.020253999857231975,
+  "result": "(4*(-4 + Sqrt[x])*Sqrt[2 + Sqrt[x]])/3",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 22,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.003836,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "ac-04",
+  "cls": "sqrtparam",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "sp-01",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/((-a^(1/3) + x)*Sqrt[1 + x^3])",
+  "wall": 2.02,
+  "time": 0.1855599998962134,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 29 and 37 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.075414"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.074253"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.083545"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.018009"
+   }
+  ]
+ },
+ {
+  "id": "ac-04",
+  "cls": "sqrtparam",
+  "var": "base",
+  "params": [],
+  "src": "sp-01",
+  "pos": {},
+  "f": "1/((-2 + x)*Sqrt[1 + x^3])",
+  "wall": 1.02,
+  "time": 0.064881999976933,
+  "result": "{\"not elementary\", \"the remainder minus the logarithmic part is a nonzero holomorphic differential\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "ac-05",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/((-b + x)*Sqrt[Sqrt[2] + x^3])",
+  "wall": 1.02,
+  "time": 0.0010979999788105488,
+  "result": "{\"implementation incomplete\", \"symbolic parameters together with Q(i) or radical constants\"}",
+  "engine": "Radical",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "ac-05",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-2 + x)*Sqrt[Sqrt[2] + x^3])",
+  "wall": 1.01,
+  "time": 0.08636300009675324,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 23 and 41 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "ac-06",
+  "cls": "deriv",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + (2*x^3)/Sqrt[Sqrt[2]*a + x^4])/(1 + x + Sqrt[Sqrt[2]*a + x^4])",
+  "wall": 1.02,
+  "time": 0.0016509999986737967,
+  "result": "{\"implementation incomplete\", \"symbolic parameters together with Q(i) or radical constants\"}",
+  "engine": "Radical",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "ac-06",
+  "cls": "deriv",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "N"
+  },
+  "f": "(1 + (2*x^3)/Sqrt[Sqrt[2]*a + x^4])/(b + x + Sqrt[Sqrt[2]*a + x^4])",
+  "wall": 1.01,
+  "time": 0.0015979998279362917,
+  "result": "{\"implementation incomplete\", \"symbolic parameters together with Q(i) or radical constants\"}",
+  "engine": "Radical",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "ac-06",
+  "cls": "deriv",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "N"
+  },
+  "f": "(1 + (2*x^3)/Sqrt[Sqrt[2] + x^4])/(b + x + Sqrt[Sqrt[2] + x^4])",
+  "wall": 1.01,
+  "time": 0.0014910001773387194,
+  "result": "{\"implementation incomplete\", \"symbolic parameters together with Q(i) or radical constants\"}",
+  "engine": "Radical",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "ac-06",
+  "cls": "deriv",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + (2*x^3)/Sqrt[Sqrt[2] + x^4])/(1 + x + Sqrt[Sqrt[2] + x^4])",
+  "wall": 30.33,
+  "time": 29.231028999900445,
+  "result": "Log[1 + Sqrt[2] + 2*x + x^2 + x^4 + (2 + 2*x)*Sqrt[Sqrt[2] + x^4]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004333,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "ac-07",
+  "cls": "cbrt",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-Sqrt[2] + x)*(a + x^3)^(1/3))",
+  "wall": 4.05,
+  "time": 0.19030799996107817,
+  "result": "{\"not elementary\", \"the coordinate of 1 over Q(constants): at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 6 (residue divisor of infinite order: its orders modulo 23 and 41 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.956425"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.775914"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.727295"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.016809"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -2*Sqrt[2]}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.013181"
+   }
+  ]
+ },
+ {
+  "id": "ac-07",
+  "cls": "cbrt",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-Sqrt[2] + x)*(1 + x^3)^(1/3))",
+  "wall": 2.02,
+  "time": 0.5248089998494834,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 127 and 193 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "ac-08",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-I + x)*Sqrt[a + x^3])",
+  "wall": 2.03,
+  "time": 0.1243300000205636,
+  "result": "{\"not elementary\", \"the coordinate of 1 over Q(constants): at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 13 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.079327"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.070738"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.085533"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.163477"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> I}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.012788"
+   }
+  ]
+ },
+ {
+  "id": "ac-08",
+  "cls": "sqrt-g1",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "D"
+  },
+  "f": "1/(((-I)*b + x)*Sqrt[a + x^3])",
+  "wall": 2.03,
+  "time": 0.12544199987314641,
+  "result": "{\"not elementary\", \"the coordinate of 1 over Q(constants): at the good specialisation {a -> 8/5, b -> 1} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 13 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.106736"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.090107"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.096703"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.15669"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> I, b -> 1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.012127"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> I, a -> 1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.003878"
+   }
+  ]
+ },
+ {
+  "id": "ac-08",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/(((-I)*b + x)*Sqrt[1 + x^3])",
+  "wall": 2.03,
+  "time": 0.12161500006914139,
+  "result": "{\"not elementary\", \"the coordinate of 1 over Q(constants): at the good specialisation {b -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 13 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.080088"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.103223"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.078063"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> I}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004273"
+   }
+  ]
+ },
+ {
+  "id": "ac-08",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-I + x)*Sqrt[1 + x^3])",
+  "wall": 1.01,
+  "time": 0.09090299997478724,
+  "result": "{\"not elementary\", \"residue divisor is not a torsion point of the Jacobian\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "ac-09",
+  "cls": "deriv",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "N"
+  },
+  "f": "(1 + (3*x^2)/(2*Sqrt[1 + x^3]))/(I*a + x + Sqrt[1 + x^3])",
+  "wall": 3.04,
+  "time": 0.8336750001180917,
+  "result": "I*(-1/2*ArcTan[(x - x^2)/(2*a)] + ArcTan[(2*a*Sqrt[1 + x^3])/(1 - a^2 - x^2 + x^3)]/2 - ArcTan[(-x + 3*a^2*x + x^2 + a^2*x^2 + x^3 - 2*x^4 + x^5)/(2*a + 2*a^3)]/2) + Log[1 + 2*a^2 + a^4 + 6*x^2 + 2*a^2*x^2 + 2*x^3 + 2*a^2*x^3 + x^4 + 6*x^5 + x^6 + 4*x*Sqrt[1 + x^3]*(1 + a^2 + x^2 + x^3)]/4",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 182,
+  "rootsum": false,
+  "complex": true,
+  "pzq": "True",
+  "pzq_time": 0.036861,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.25365"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.25794"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.246387"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.093438"
+   }
+  ]
+ },
+ {
+  "id": "ac-09",
+  "cls": "deriv",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + (3*x^2)/(2*Sqrt[1 + x^3]))/(I + x + Sqrt[1 + x^3])",
+  "wall": 2.02,
+  "time": 0.24157599988393486,
+  "result": "Log[(-I)*x*(2*I + x + x^2) + (2 - (2*I)*x)*Sqrt[1 + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 36,
+  "rootsum": false,
+  "complex": true,
+  "pzq": "True",
+  "pzq_time": 0.008884,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "ac-10",
+  "cls": "sqrtparam",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "((Sqrt[2]*x^2)/Sqrt[a + x^4] - Sqrt[a + x^4]/(Sqrt[2]*x^2))/(1 + (a + x^4)/(2*x^2))",
+  "wall": 2.03,
+  "time": 0.25186800002120435,
+  "result": "-ArcTan[(Sqrt[2]*x)/Sqrt[a + x^4]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.008792,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.156718"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.137102"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.159454"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.017581"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.135654"
+   }
+  ]
+ },
+ {
+  "id": "ac-10",
+  "cls": "sqrtparam",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "N"
+  },
+  "f": "((2*x^2)/(Sqrt[b]*Sqrt[a + x^4]) - Sqrt[a + x^4]/(Sqrt[b]*x^2))/(1 + (a + x^4)/(b*x^2))",
+  "wall": 2.03,
+  "time": 0.29815399996005,
+  "result": "-ArcTan[(Sqrt[b]*x)/Sqrt[a + x^4]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "messages": [
+   "General::stop",
+   "Infinity::indet",
+   "Integrate::incomplete",
+   "Power::infy"
+  ],
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.016171,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.152526"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5, b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.13774"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.153019"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.017187"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1, b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.131632"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "unclear:na/na/na/na",
+    "spec": "implementation incomplete",
+    "t": "0.0007"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.258837"
+   }
+  ]
+ },
+ {
+  "id": "ac-10",
+  "cls": "sqrtparam",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "N"
+  },
+  "f": "((2*x^2)/(Sqrt[b]*Sqrt[1 + x^4]) - Sqrt[1 + x^4]/(Sqrt[b]*x^2))/(1 + (1 + x^4)/(b*x^2))",
+  "wall": 3.04,
+  "time": 0.24679500004276633,
+  "result": "-ArcTan[(Sqrt[b]*x)/Sqrt[1 + x^4]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "messages": [
+   "General::stop",
+   "Infinity::indet",
+   "Integrate::incomplete",
+   "Power::infy"
+  ],
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.009773,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.463952"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.196951"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.198682"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "unclear:na/na/na/na",
+    "spec": "implementation incomplete",
+    "t": "0.000789"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.258106"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.132519"
+   }
+  ]
+ },
+ {
+  "id": "ac-10",
+  "cls": "sqrtparam",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "((Sqrt[2]*x^2)/Sqrt[1 + x^4] - Sqrt[1 + x^4]/(Sqrt[2]*x^2))/(1 + (1 + x^4)/(2*x^2))",
+  "wall": 1.01,
+  "time": 0.15052399993874133,
+  "result": "-ArcTan[(Sqrt[2]*x)/Sqrt[1 + x^4]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.00465,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "hg-01",
+  "cls": "cbrt",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-2 + x)*(a + x^4)^(1/3))",
+  "wall": 2.03,
+  "time": 0.14612799999304116,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 23 and 41 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.135136"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.337004"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.127704"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.146935"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -16}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004635"
+   }
+  ]
+ },
+ {
+  "id": "hg-01",
+  "cls": "cbrt",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "D"
+  },
+  "f": "1/((-b + x)*(a + x^4)^(1/3))",
+  "wall": 2.02,
+  "time": 0.10603899997659028,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5, b -> 1} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 23 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.106355"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.181864"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.133772"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.142099"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -16, b -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004493"
+   }
+  ]
+ },
+ {
+  "id": "hg-01",
+  "cls": "cbrt",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/((-b + x)*(1 + x^4)^(1/3))",
+  "wall": 3.04,
+  "time": 0.3635200001299381,
+  "result": "{\"not elementary\", \"at the good specialisation {b -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 17 and 41 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.385259"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.497356"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.131138"
+   }
+  ]
+ },
+ {
+  "id": "hg-01",
+  "cls": "cbrt",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-2 + x)*(1 + x^4)^(1/3))",
+  "wall": 2.02,
+  "time": 0.498096999945119,
+  "result": "{\"not elementary\", \"a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 41 and 73 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "hg-02",
+  "cls": "deriv",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + (5*x^4)/(3*(a + x^5)^(2/3)))/(x + (a + x^5)^(1/3))",
+  "wall": 5.06,
+  "time": 1.102017000084743,
+  "result": "Log[a + x^3 + x^5]/3 + (2*Log[a + x^3 + x^5 + 3*x^2*(a + x^5)^(1/3) + 3*x*(a + x^5)^(2/3)])/9 - Log[a^2 - 7*a*x^3 + 2*a*x^5 + x^6 - 7*x^8 + x^10 - 3*x*(a + x^5)^(2/3)*(a - 2*x^3 + x^5) + (a + x^5)^(1/3)*(6*a*x^2 - 3*x^5 + 6*x^7)]/9",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 134,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.024577,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.525378"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.524074"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.536063"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.204635"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.659265"
+   }
+  ]
+ },
+ {
+  "id": "hg-02",
+  "cls": "deriv",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + (5*x^4)/(3*(1 + x^5)^(2/3)))/(x + (1 + x^5)^(1/3))",
+  "wall": 2.02,
+  "time": 0.6335110000800341,
+  "result": "Log[1 + x^3 + x^5 + 3*x^2*(1 + x^5)^(1/3) + 3*x*(1 + x^5)^(2/3)]/3",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 39,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.005365,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "hg-03",
+  "cls": "cbrt",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "x^3/(a + x^4)^(1/3)",
+  "wall": 1.02,
+  "time": 0.00875299982726574,
+  "result": "(3*(a + x^4)^(2/3))/8",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 13,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 4.00001e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.005597"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.005524"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.005276"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.004675"
+   }
+  ]
+ },
+ {
+  "id": "hg-03",
+  "cls": "cbrt",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "x^3/(1 + x^4)^(1/3)",
+  "wall": 1.02,
+  "time": 0.006122000049799681,
+  "result": "(3*(1 + x^4)^(2/3))/8",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 13,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 3.90001e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "hg-04",
+  "cls": "sqrt-g2",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(3*x^2 + (a + 6*x^5)/(2*Sqrt[1 + a*x + x^6]))/(1 + x^3 + Sqrt[1 + a*x + x^6])",
+  "wall": 2.02,
+  "time": 0.5039250000845641,
+  "result": "-1/2*Log[-(2 + a*x + 2*x^3 + 2*x^6 + (2 + 2*x^3)*Sqrt[1 + a*x + x^6])^(-1)]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 44,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.011325,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.224288"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.223653"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.197657"
+   }
+  ]
+ },
+ {
+  "id": "hg-04",
+  "cls": "sqrt-g2",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "N"
+  },
+  "f": "(3*x^2 + (a + 6*x^5)/(2*Sqrt[1 + a*x + x^6]))/(b + x^3 + Sqrt[1 + a*x + x^6])",
+  "wall": 3.04,
+  "time": 1.0138240000233054,
+  "result": "Log[1 + b^2 + a*x + 2*b*x^3 + 2*x^6 + 2*(b + x^3)*Sqrt[1 + a*x + x^6]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 43,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.019629,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.204076"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.196194"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.203133"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -1, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.207646"
+   }
+  ]
+ },
+ {
+  "id": "hg-04",
+  "cls": "sqrt-g2",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "N"
+  },
+  "f": "(3*x^2 + (1 + 6*x^5)/(2*Sqrt[1 + x + x^6]))/(b + x^3 + Sqrt[1 + x + x^6])",
+  "wall": 3.04,
+  "time": 0.46088599995709956,
+  "result": "Log[1 + b^2 + x + 2*b*x^3 + 2*x^6 + 2*(b + x^3)*Sqrt[1 + x + x^6]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 39,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.008924,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.209585"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.22397"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.219449"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.22132"
+   }
+  ]
+ },
+ {
+  "id": "hg-04",
+  "cls": "sqrt-g2",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(3*x^2 + (1 + 6*x^5)/(2*Sqrt[1 + x + x^6]))/(1 + x^3 + Sqrt[1 + x + x^6])",
+  "wall": 1.01,
+  "time": 0.2165320001076907,
+  "result": "Log[2 + x + 2*x^3 + 2*x^6 + (2 + 2*x^3)*Sqrt[1 + x + x^6]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 36,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.005234,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "hg-05",
+  "cls": "qrt",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-2 + x)*(a + x^5)^(1/4))",
+  "wall": 19.21,
+  "time": 0.4893000000156462,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 19 and 23 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.506526"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "15.4481"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.990715"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.105995"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -32}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.005866"
+   }
+  ]
+ },
+ {
+  "id": "hg-05",
+  "cls": "qrt",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "D"
+  },
+  "f": "1/((-b + x)*(a + x^5)^(1/4))",
+  "wall": 5.06,
+  "time": 0.9330329999793321,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5, b -> 1} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 7 and 29 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.17227"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.736853"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.52413"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.109904"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -32, b -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.00596"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -1, a -> 1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.00549"
+   }
+  ]
+ },
+ {
+  "id": "hg-05",
+  "cls": "qrt",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/((-b + x)*(1 + x^5)^(1/4))",
+  "wall": 61.66,
+  "time": 60.389387000119314,
+  "result": "$Aborted",
+  "engine": "General",
+  "outcome": "TIMEOUT"
+ },
+ {
+  "id": "hg-05",
+  "cls": "qrt",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-2 + x)*(1 + x^5)^(1/4))",
+  "wall": 2.02,
+  "time": 1.2142460001632571,
+  "result": "{\"not elementary\", \"a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 17 and 31 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "kc-01",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(2 + x)^(1/3)/(2*Sqrt[a + x]) + Sqrt[a + x]/(3*(2 + x)^(2/3))",
+  "wall": 26.36,
+  "time": 24.374127000104636,
+  "result": "(2 + x)^(1/3)*Sqrt[a + x]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 15,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.40002e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.206592"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.206268"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.196274"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.184508"
+   }
+  ]
+ },
+ {
+  "id": "kc-01",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R"
+  },
+  "f": "Sqrt[a + x]/(3*(b + x)^(2/3)) + (b + x)^(1/3)/(2*Sqrt[a + x])",
+  "wall": 61.75,
+  "time": 60.20024699997157,
+  "result": "$Aborted",
+  "engine": "General",
+  "outcome": "TIMEOUT"
+ },
+ {
+  "id": "kc-01",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "Sqrt[1 + x]/(3*(b + x)^(2/3)) + (b + x)^(1/3)/(2*Sqrt[1 + x])",
+  "wall": 19.2,
+  "time": 17.316662000026554,
+  "result": "Sqrt[1 + x]*(b + x)^(1/3)",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 15,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.8e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.210402"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.222906"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.211014"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.199406"
+   }
+  ]
+ },
+ {
+  "id": "kc-01",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "Sqrt[1 + x]/(3*(2 + x)^(2/3)) + (2 + x)^(1/3)/(2*Sqrt[1 + x])",
+  "wall": 1.01,
+  "time": 0.19847800000570714,
+  "result": "Sqrt[1 + x]*(2 + x)^(1/3)",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 15,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.8e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "kc-02",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((2 + x)^(1/3)*Sqrt[a + x])",
+  "wall": 1.01,
+  "time": 0.02334699989296496,
+  "result": "{\"not elementary\", \"Kummer piece: the Hermite remainder has a pole at infinity\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.011204"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010949"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.011681"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010743"
+   }
+  ]
+ },
+ {
+  "id": "kc-02",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R"
+  },
+  "f": "1/(Sqrt[a + x]*(b + x)^(1/3))",
+  "wall": 1.01,
+  "time": 0.032082000048831105,
+  "result": "{\"not elementary\", \"Kummer piece: the Hermite remainder has a pole at infinity\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.011015"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010625"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5, b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010687"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010001"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.009693"
+   }
+  ]
+ },
+ {
+  "id": "kc-02",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "1/(Sqrt[1 + x]*(b + x)^(1/3))",
+  "wall": 1.01,
+  "time": 0.022717999992892146,
+  "result": "{\"not elementary\", \"Kummer piece: the Hermite remainder has a pole at infinity\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010867"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010676"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.010681"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.009922"
+   }
+  ]
+ },
+ {
+  "id": "kc-02",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(Sqrt[1 + x]*(2 + x)^(1/3))",
+  "wall": 1.01,
+  "time": 0.011658000061288476,
+  "result": "{\"not elementary\", \"Kummer piece: the Hermite remainder has a pole at infinity\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "kc-03",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + 1/(2*Sqrt[-2 + x]) + 1/(2*Sqrt[-a + x]))/(Sqrt[-2 + x] + x + Sqrt[-a + x])",
+  "wall": 5.06,
+  "time": 3.1383980000391603,
+  "result": "Log[Sqrt[-2 + x] + x + Sqrt[-a + x]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.00001e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.05678"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.056411"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.054159"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.044863"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.063343"
+   }
+  ]
+ },
+ {
+  "id": "kc-03",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R"
+  },
+  "f": "(1 + 1/(2*Sqrt[-a + x]) + 1/(2*Sqrt[-b + x]))/(x + Sqrt[-a + x] + Sqrt[-b + x])",
+  "wall": 61.76,
+  "time": 60.23574599996209,
+  "result": "$Aborted",
+  "engine": "General",
+  "outcome": "TIMEOUT"
+ },
+ {
+  "id": "kc-03",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "(1 + 1/(2*Sqrt[-1 + x]) + 1/(2*Sqrt[-b + x]))/(Sqrt[-1 + x] + x + Sqrt[-b + x])",
+  "wall": 4.04,
+  "time": 2.9072290000040084,
+  "result": "Log[Sqrt[-1 + x] + x + Sqrt[-b + x]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 19,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 4.90001e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.055362"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.05493"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.055092"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.069642"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053767"
+   }
+  ]
+ },
+ {
+  "id": "kc-03",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + 1/(2*Sqrt[-2 + x]) + 1/(2*Sqrt[-1 + x]))/(Sqrt[-2 + x] + Sqrt[-1 + x] + x)",
+  "wall": 1.01,
+  "time": 0.05601599998772144,
+  "result": "Log[Sqrt[-2 + x] + Sqrt[-1 + x] + x]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 17,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 4.40001e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "kc-04",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/(Sqrt[x]*Sqrt[1 + x]*(-a + x))",
+  "wall": 2.02,
+  "time": 0.14813100011087954,
+  "result": "-2*Sqrt[(a + a^2)^(-1)]*ArcTanh[(a*Sqrt[(a + a^2)^(-1)]*Sqrt[1 + x])/Sqrt[x]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 39,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.009095,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.069041"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.068531"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.070743"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.023586"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.026897"
+   }
+  ]
+ },
+ {
+  "id": "kc-04",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D",
+   "b": "R"
+  },
+  "f": "1/(Sqrt[x]*(-a + x)*Sqrt[b + x])",
+  "wall": 2.02,
+  "time": 0.2160429998766631,
+  "result": "-2*Sqrt[(a^2 + a*b)^(-1)]*ArcTanh[(a*Sqrt[(a^2 + a*b)^(-1)]*Sqrt[b + x])/Sqrt[x]]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 43,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.018052,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.077814"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.073465"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.090026"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.022045"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1, b -> 1}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.025452"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.001258"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -1, a -> 1}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.027729"
+   }
+  ]
+ },
+ {
+  "id": "kc-04",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "1/((-1 + x)*Sqrt[x]*Sqrt[b + x])",
+  "wall": 2.02,
+  "time": 0.15046899998560548,
+  "result": "(-2*ArcTanh[Sqrt[b + x]/(Sqrt[1 + b]*Sqrt[x])])/Sqrt[1 + b]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 30,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.008699,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.075492"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.081344"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.076983"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.001412"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -1}",
+    "generic": "bad",
+    "spec": "elem",
+    "t": "0.029212"
+   }
+  ]
+ },
+ {
+  "id": "kc-04",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-1 + x)*Sqrt[x]*Sqrt[1 + x])",
+  "wall": 1.01,
+  "time": 0.06408299994654953,
+  "result": "-(Log[(1 + 3*x + 2*Sqrt[2]*Sqrt[x]*Sqrt[1 + x])/(-1 + x)]/Sqrt[2])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 38,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.005028,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "kc-05",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "gc-10",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(a + x)^(1/3)/(1 + Sqrt[x])",
+  "wall": 5.07,
+  "time": 0.3667850000783801,
+  "result": "{\"not elementary\", \"Kummer piece of the rationalised compositum: Kummer piece: at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.05553"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.17671"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.33192"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.008701"
+   }
+  ]
+ },
+ {
+  "id": "kc-05",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "gc-10",
+  "pos": {
+   "a": "R",
+   "b": "D"
+  },
+  "f": "(a + x)^(1/3)/(b + Sqrt[x])",
+  "wall": 6.07,
+  "time": 0.43053000001236796,
+  "result": "{\"not elementary\", \"Kummer piece of the rationalised compositum: Kummer piece: at the good specialisation {a -> 11/4, b -> 11/2} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 17 and 23 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.51843"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.69499"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.57881"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.007843"
+   }
+  ]
+ },
+ {
+  "id": "kc-05",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "gc-10",
+  "pos": {
+   "b": "D"
+  },
+  "f": "(1 + x)^(1/3)/(b + Sqrt[x])",
+  "wall": 5.06,
+  "time": 0.39574600011110306,
+  "result": "{\"not elementary\", \"Kummer piece of the rationalised compositum: Kummer piece: at the good specialisation {b -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3: its only possible order 1 is refuted at a further good prime\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.2559"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.17196"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.29894"
+   }
+  ]
+ },
+ {
+  "id": "kc-05",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "gc-10",
+  "pos": {},
+  "f": "(1 + x)^(1/3)/(1 + Sqrt[x])",
+  "wall": 2.02,
+  "time": 1.1600579998921603,
+  "result": "{\"not elementary\", \"a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 17 disagree)\"}",
+  "engine": "General",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "kc-06",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + x/Sqrt[2 + x^2] + x/Sqrt[a + x^2])/(x + Sqrt[2 + x^2] + Sqrt[a + x^2])",
+  "wall": 4.04,
+  "time": 2.349655000027269,
+  "result": "Log[x + Sqrt[2 + x^2] + Sqrt[a + x^2]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 21,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.50002e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053854"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.05228"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053728"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.032589"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.05125"
+   }
+  ]
+ },
+ {
+  "id": "kc-06",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R"
+  },
+  "f": "(1 + x/Sqrt[a + x^2] + x/Sqrt[b + x^2])/(x + Sqrt[a + x^2] + Sqrt[b + x^2])",
+  "wall": 5.07,
+  "time": 3.366859999950975,
+  "result": "Log[x + Sqrt[a + x^2] + Sqrt[b + x^2]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 21,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.9e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.060079"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.058821"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.060002"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.033999"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4, b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.056678"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.034324"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -4, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.056003"
+   }
+  ]
+ },
+ {
+  "id": "kc-06",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "(1 + x/Sqrt[1 + x^2] + x/Sqrt[b + x^2])/(x + Sqrt[1 + x^2] + Sqrt[b + x^2])",
+  "wall": 4.06,
+  "time": 2.1960449998732656,
+  "result": "Log[x + Sqrt[1 + x^2] + Sqrt[b + x^2]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 21,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.19999e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053403"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053229"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.055144"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.032162"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.052384"
+   }
+  ]
+ },
+ {
+  "id": "kc-06",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + x/Sqrt[1 + x^2] + x/Sqrt[2 + x^2])/(x + Sqrt[1 + x^2] + Sqrt[2 + x^2])",
+  "wall": 1.01,
+  "time": 0.056361000053584576,
+  "result": "Log[x + Sqrt[1 + x^2] + Sqrt[2 + x^2]]",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 21,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.30002e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "kc-07",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-2 + x)*Sqrt[1 + x^2]*Sqrt[a + x^2])",
+  "wall": 2.02,
+  "time": 0.12712999992072582,
+  "result": "{\"not elementary\", \"Kummer piece: residue divisor of infinite order: its orders modulo 19 and 29 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.041944"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.040261"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.045377"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.137147"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.005872"
+   }
+  ]
+ },
+ {
+  "id": "kc-07",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "D"
+  },
+  "f": "1/((-b + x)*Sqrt[1 + x^2]*Sqrt[a + x^2])",
+  "wall": 2.02,
+  "time": 0.15442100004293025,
+  "result": "{\"not elementary\", \"Kummer piece: residue divisor of infinite order: its orders modulo 7 and 11 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.040854"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.048787"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.08831"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 2}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.136259"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4, b -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.006047"
+   }
+  ]
+ },
+ {
+  "id": "kc-07",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/((-b + x)*Sqrt[1 + x^2]*Sqrt[2 + x^2])",
+  "wall": 1.01,
+  "time": 0.1420499999076128,
+  "result": "{\"not elementary\", \"Kummer piece: residue divisor of infinite order: its orders modulo 11 and 29 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.042893"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.03982"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.043944"
+   }
+  ]
+ },
+ {
+  "id": "kc-07",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/((-2 + x)*Sqrt[1 + x^2]*Sqrt[2 + x^2])",
+  "wall": 1.02,
+  "time": 0.0518269999884069,
+  "result": "{\"not elementary\", \"Kummer piece: residue divisor is not a torsion point of the Jacobian\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "mp-01",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "third-013",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-2 + x)*Sqrt[1 + a*x + x^3])",
+  "wall": 2.02,
+  "time": 0.14189600013196468,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 7 and 37 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.038201"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.035497"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.041853"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -9/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004191"
+   }
+  ]
+ },
+ {
+  "id": "mp-01",
+  "cls": "sqrt-g1",
+  "var": "abc",
+  "params": [
+   "a",
+   "b",
+   "c"
+  ],
+  "src": "third-013",
+  "pos": {
+   "a": "R",
+   "b": "R",
+   "c": "D"
+  },
+  "f": "1/((-c + x)*Sqrt[b + a*x + x^3])",
+  "wall": 2.02,
+  "time": 0.17438799981027842,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 7 and 53 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 23/6, c -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.046712"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 5/3, c -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.044269"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 19/7, c -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.047493"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -9/2, b -> 1, c -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004259"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1, c -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.03351"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -10, a -> 1, c -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.003884"
+   }
+  ]
+ },
+ {
+  "id": "mp-01",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "third-013",
+  "pos": {
+   "b": "R"
+  },
+  "f": "1/((-2 + x)*Sqrt[b + x + x^3])",
+  "wall": 2.02,
+  "time": 0.13285500020720065,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 13 and 19 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.04568"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.038867"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.053649"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.033148"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -10}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.00383"
+   }
+  ]
+ },
+ {
+  "id": "mp-01",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "third-013",
+  "pos": {},
+  "f": "1/((-2 + x)*Sqrt[1 + x + x^3])",
+  "wall": 1.01,
+  "time": 0.05396299995481968,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 37 and 43 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "mp-01",
+  "cls": "sqrt-g1",
+  "var": "c",
+  "params": [
+   "c"
+  ],
+  "src": "third-013",
+  "pos": {
+   "c": "D"
+  },
+  "f": "1/((-c + x)*Sqrt[1 + x + x^3])",
+  "wall": 1.02,
+  "time": 0.1311019998975098,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 11 and 13 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{c -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.039703"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.047653"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.039788"
+   }
+  ]
+ },
+ {
+  "id": "mp-02",
+  "cls": "deriv",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + (a + 3*x^2)/(2*Sqrt[1 + a*x + x^3]))/(1 + x + Sqrt[1 + a*x + x^3])",
+  "wall": 2.03,
+  "time": 0.26342299999669194,
+  "result": "-1/2*Log[(2 + 2*x + a*x + x^2 + x^3 + (2 + 2*x)*Sqrt[1 + a*x + x^3])^(-1)]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 39,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.009164,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.113921"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.1155"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.117221"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.11093"
+   }
+  ]
+ },
+ {
+  "id": "mp-02",
+  "cls": "deriv",
+  "var": "abc",
+  "params": [
+   "a",
+   "b",
+   "c"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R",
+   "c": "N"
+  },
+  "f": "(1 + (a + 3*x^2)/(2*Sqrt[b + a*x + x^3]))/(c + x + Sqrt[b + a*x + x^3])",
+  "wall": 2.03,
+  "time": 0.5012320000678301,
+  "result": "Log[b + c^2 + a*x + 2*c*x + x^2 + x^3 + 2*(c + x)*Sqrt[b + a*x + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.036735,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 23/6, c -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.120038"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5, b -> 23/6, c -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.117496"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 23/6, c -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.120525"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -7/2, b -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.107159"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.107105"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 10, a -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.115133"
+   }
+  ]
+ },
+ {
+  "id": "mp-02",
+  "cls": "deriv",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "(1 + (1 + 3*x^2)/(2*Sqrt[b + x + x^3]))/(1 + x + Sqrt[b + x + x^3])",
+  "wall": 2.03,
+  "time": 0.19200799986720085,
+  "result": "Log[1 + b + 3*x + x^2 + x^3 + (2 + 2*x)*Sqrt[b + x + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 33,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.008849,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.108617"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.121204"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.116124"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.114586"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 10}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.123315"
+   }
+  ]
+ },
+ {
+  "id": "mp-02",
+  "cls": "deriv",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + (1 + 3*x^2)/(2*Sqrt[1 + x + x^3]))/(1 + x + Sqrt[1 + x + x^3])",
+  "wall": 1.02,
+  "time": 0.12270700000226498,
+  "result": "Log[2 + 3*x + x^2 + x^3 + (2 + 2*x)*Sqrt[1 + x + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 32,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004125,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "mp-02",
+  "cls": "deriv",
+  "var": "c",
+  "params": [
+   "c"
+  ],
+  "src": "new",
+  "pos": {
+   "c": "N"
+  },
+  "f": "(1 + (1 + 3*x^2)/(2*Sqrt[1 + x + x^3]))/(c + x + Sqrt[1 + x + x^3])",
+  "wall": 2.03,
+  "time": 0.2336430000141263,
+  "result": "Log[1 + c^2 + x + 2*c*x + x^2 + x^3 + 2*(c + x)*Sqrt[1 + x + x^3]]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 36,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.00892,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{c -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.132809"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.125673"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.133475"
+   }
+  ]
+ },
+ {
+  "id": "mp-03",
+  "cls": "deriv",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "((1 + x)*(2*a*x + 4*x^3))/(2*Sqrt[1 + a*x^2 + x^4]) + Sqrt[1 + a*x^2 + x^4]",
+  "wall": 1.01,
+  "time": 0.012388000031933188,
+  "result": "(1 + x)*Sqrt[1 + a*x^2 + x^4]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 18,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.9e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.009262"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.008341"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.009134"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.017488"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.009494"
+   }
+  ]
+ },
+ {
+  "id": "mp-03",
+  "cls": "deriv",
+  "var": "abc",
+  "params": [
+   "a",
+   "b",
+   "c"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "R",
+   "c": "N"
+  },
+  "f": "((c + x)*(2*a*x + 4*x^3))/(2*Sqrt[b + a*x^2 + x^4]) + Sqrt[b + a*x^2 + x^4]",
+  "wall": 1.01,
+  "time": 0.013852000003680587,
+  "result": "(c + x)*Sqrt[b + a*x^2 + x^4]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 18,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.8e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 5/3, c -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.015551"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 13/5, c -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.014837"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 13/5, c -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.015597"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -2, b -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.017407"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 2, b -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00953"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007005"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 1/4, a -> 1, c -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.01549"
+   }
+  ]
+ },
+ {
+  "id": "mp-03",
+  "cls": "deriv",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "((1 + x)*(2*x + 4*x^3))/(2*Sqrt[b + x^2 + x^4]) + Sqrt[b + x^2 + x^4]",
+  "wall": 1.01,
+  "time": 0.012195999966934323,
+  "result": "(1 + x)*Sqrt[b + x^2 + x^4]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 16,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.29999e-05,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.008615"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00821"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.008608"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007252"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 1/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.015826"
+   }
+  ]
+ },
+ {
+  "id": "mp-03",
+  "cls": "deriv",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "((1 + x)*(2*x + 4*x^3))/(2*Sqrt[1 + x^2 + x^4]) + Sqrt[1 + x^2 + x^4]",
+  "wall": 1.01,
+  "time": 0.009207000024616718,
+  "result": "(1 + x)*Sqrt[1 + x^2 + x^4]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 16,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 5.5e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "mp-03",
+  "cls": "deriv",
+  "var": "c",
+  "params": [
+   "c"
+  ],
+  "src": "new",
+  "pos": {
+   "c": "N"
+  },
+  "f": "((c + x)*(2*x + 4*x^3))/(2*Sqrt[1 + x^2 + x^4]) + Sqrt[1 + x^2 + x^4]",
+  "wall": 1.01,
+  "time": 0.028648999985307455,
+  "result": "c*Sqrt[1 + x^2 + x^4] + x*Sqrt[1 + x^2 + x^4]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 29,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.005972,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{c -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.015855"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.013936"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.014382"
+   }
+  ]
+ },
+ {
+  "id": "mp-04",
+  "cls": "cbrt",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "c3-07",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((2 + x)*(2 + a*x + x^3)^(1/3))",
+  "wall": 1.01,
+  "time": 0.06664899992756546,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 43 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.050575"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.055011"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.049834"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -3}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.009989"
+   }
+  ]
+ },
+ {
+  "id": "mp-04",
+  "cls": "cbrt",
+  "var": "abc",
+  "params": [
+   "a",
+   "b",
+   "c"
+  ],
+  "src": "c3-07",
+  "pos": {
+   "a": "R",
+   "b": "R",
+   "c": "D"
+  },
+  "f": "1/((c + x)*(b + a*x + x^3)^(1/3))",
+  "wall": 1.01,
+  "time": 0.09138499991968274,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 8/5, b -> 1, c -> 7} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 7 and 41 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 5/3, c -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.06134"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 5/3, c -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.060535"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> 19/7, c -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.05359"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -3, b -> 2, c -> 2}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.009625"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 0, c -> 2}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.00796"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 8, a -> 0, c -> 2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004083"
+   }
+  ]
+ },
+ {
+  "id": "mp-04",
+  "cls": "cbrt",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "c3-07",
+  "pos": {
+   "b": "R"
+  },
+  "f": "1/((2 + x)*(b + x^3)^(1/3))",
+  "wall": 1.02,
+  "time": 0.06370100006461143,
+  "result": "{\"not elementary\", \"at the good specialisation {b -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.056469"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.05655"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.051192"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.008843"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 8}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.004271"
+   }
+  ]
+ },
+ {
+  "id": "mp-04",
+  "cls": "cbrt",
+  "var": "base",
+  "params": [],
+  "src": "c3-07",
+  "pos": {},
+  "f": "1/((2 + x)*(2 + x^3)^(1/3))",
+  "wall": 1.02,
+  "time": 0.0529169999063015,
+  "result": "{\"not elementary\", \"a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 5 and 11 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "mp-04",
+  "cls": "cbrt",
+  "var": "c",
+  "params": [
+   "c"
+  ],
+  "src": "c3-07",
+  "pos": {
+   "c": "D"
+  },
+  "f": "1/((c + x)*(2 + x^3)^(1/3))",
+  "wall": 1.01,
+  "time": 0.06290800007991493,
+  "result": "{\"not elementary\", \"at the good specialisation {c -> 8/5} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 3 (residue divisor of infinite order: its orders modulo 11 and 17 disagree)\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{c -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.041515"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.057494"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.049757"
+   }
+  ]
+ },
+ {
+  "id": "mp-05",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "gp-06",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/((-2 + x)*Sqrt[a + Sqrt[1 + x^3]])",
+  "wall": 5.06,
+  "time": 1.7154009998776019,
+  "result": "{\"not elementary\", \"at the good specialisation {a -> 5/6} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 2 (residue divisor of infinite order: its orders modulo 17 and 19 disagree)\"}",
+  "engine": "General",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.628569"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.544846"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.665403"
+   }
+  ]
+ },
+ {
+  "id": "mp-05",
+  "cls": "general",
+  "var": "abc",
+  "params": [
+   "a",
+   "b",
+   "c"
+  ],
+  "src": "gp-06",
+  "pos": {
+   "a": "R",
+   "b": "R",
+   "c": "D"
+  },
+  "f": "1/((-c + x)*Sqrt[a + Sqrt[b + x^3]])",
+  "wall": 64.67,
+  "time": 63.4821280001197,
+  "result": "$Aborted",
+  "engine": "General",
+  "outcome": "TIMEOUT"
+ },
+ {
+  "id": "mp-05",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "gp-06",
+  "pos": {
+   "b": "R"
+  },
+  "f": "1/((-2 + x)*Sqrt[2 + Sqrt[b + x^3]])",
+  "wall": 7.08,
+  "time": 1.854948999825865,
+  "result": "{\"not elementary\", \"at the good specialisation {b -> 5/6} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 31 and 43 disagree)\"}",
+  "engine": "General",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.19228"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "1.15692"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.846501"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.369942"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -8}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.47738"
+   }
+  ]
+ },
+ {
+  "id": "mp-05",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "gp-06",
+  "pos": {},
+  "f": "1/((-2 + x)*Sqrt[2 + Sqrt[1 + x^3]])",
+  "wall": 2.03,
+  "time": 0.48951900005340576,
+  "result": "{\"not elementary\", \"a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 2 (residue divisor of infinite order: its orders modulo 11 and 19 disagree)\"}",
+  "engine": "General",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "mp-05",
+  "cls": "general",
+  "var": "c",
+  "params": [
+   "c"
+  ],
+  "src": "gp-06",
+  "pos": {
+   "c": "D"
+  },
+  "f": "1/((-c + x)*Sqrt[2 + Sqrt[1 + x^3]])",
+  "wall": 5.05,
+  "time": 1.081826000008732,
+  "result": "{\"not elementary\", \"at the good specialisation {c -> 5/6} of the parameters: a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg 4 (residue divisor of infinite order: its orders modulo 5 and 37 disagree)\"}",
+  "engine": "General",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{c -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.540061"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.519643"
+   },
+   {
+    "kind": "random",
+    "s": "{c -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.686814"
+   },
+   {
+    "kind": "special",
+    "s": "{c -> -1}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.587748"
+   }
+  ]
+ },
+ {
+  "id": "ns-01",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "nr-02",
+  "pos": {
+   "a": "R"
+  },
+  "f": "Sqrt[1 - a*x^2 + x*Sqrt[-1 + a*x^2]]",
+  "wall": 6.08,
+  "time": 1.5134340000804514,
+  "result": "((1 + (Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)*Sqrt[(-1 - Sqrt[a] + 2*Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2 + (Sqrt[a]*x + Sqrt[-1 + a*x^2])^4 - Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^4)/(Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)])/(8*Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])) - ((1 + 2*Sqrt[a])*Sqrt[-((1 + Sqrt[a])*Sqrt[a])]*ArcTanh[(Sqrt[-((1 + Sqrt[a])*Sqrt[a])]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])*Sqrt[(-1 - Sqrt[a] + 2*Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2 + (Sqrt[a]*x + Sqrt[-1 + a*x^2])^4 - Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^4)/(Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)])/(-1 - Sqrt[a] + Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)])/(8*(1 + Sqrt[a])*a) + ((-1 + 2*Sqrt[a])*Sqrt[(1 - Sqrt[a])*Sqrt[a]]*ArcTanh[(Sqrt[Sqrt[a] - a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])*Sqrt[(-1 - Sqrt[a] + 2*Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2 + (Sqrt[a]*x + Sqrt[-1 + a*x^2])^4 - Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^4)/(Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)])/(-Sqrt[a] - (Sqrt[a]*x + Sqrt[-1 + a*x^2])^2 + Sqrt[a]*(Sqrt[a]*x + Sqrt[-1 + a*x^2])^2)])/(8*(-1 + Sqrt[a])*a)",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 663,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.087822,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.399628"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.09609"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.37013"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.018866"
+   }
+  ]
+ },
+ {
+  "id": "ns-01",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "nr-02",
+  "pos": {
+   "a": "R",
+   "b": "R"
+  },
+  "f": "Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]",
+  "wall": 31.35,
+  "time": 14.632848999928683,
+  "result": "(6*x^2 - 6*a*b*x^4 - 4*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + x^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 4*a*b*x^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 + 2*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3)/(-16 + 2*x^2 + 16*a*b*x^2) + RootSum[(1 - 8*a*b + 16*a^2*b^2)/(-256*a^3*b^3 + 256*a^4*b^4) + ((-3 + 4*a*b)*#1^2)/(-8*a*b + 8*a^2*b^2) + #1^4 &, Log[(22*x - 3176*a*b*x + 12448*a^2*b^2*x + 182912*a^3*b^3*x - 944128*a^4*b^4*x + 843776*a^5*b^5*x + x^3 - 84*a*b*x^3 + 5328*a^2*b^2*x^3 - 2240*a^3*b^3*x^3 - 268800*a^4*b^4*x^3 + 995328*a^5*b^5*x^3 - 819200*a^6*b^6*x^3 + 20*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 528*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 26304*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 20224*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 927744*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 1818624*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 917504*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 260*a*b*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 6288*a^2*b^2*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 50880*a^3*b^3*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 231680*a^4*b^4*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 595968*a^5*b^5*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) + 1720320*a^6*b^6*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 917504*a^7*b^7*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]]) - 5*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 + 612*a*b*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 - 4944*a^2*b^2*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 - 44096*a^3*b^3*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 + 271872*a^4*b^4*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 - 208896*a^5*b^5*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 - 32768*a^6*b^6*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2 + 10*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 - 1224*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 + 9888*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 + 88192*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 - 543744*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 + 417792*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 + 65536*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3 + 384*a*b*x*#1 - 10464*a^2*b^2*x*#1 - 137472*a^3*b^3*x*#1 - 130560*a^4*b^4*x*#1 + 761856*a^5*b^5*x*#1 - 491520*a^6*b^6*x*#1 + 128*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 6848*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 333312*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 1158144*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 7602176*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 11206656*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 5242880*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 16*a*b*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 1600*a^2*b^2*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 66944*a^3*b^3*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 580608*a^4*b^4*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 231424*a^5*b^5*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 6668288*a^6*b^6*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 10878976*a^7*b^7*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 + 5242880*a^8*b^8*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1 - 64*a*b*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 1232*a^2*b^2*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 36864*a^3*b^3*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 205056*a^4*b^4*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 47104*a^5*b^5*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 - 933888*a^6*b^6*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 655360*a^7*b^7*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1 + 128*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 2464*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 73728*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 410112*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 94208*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 + 1867776*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 1310720*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1 - 96*a*b*x*#1^2 + 6240*a^2*b^2*x*#1^2 + 26112*a^3*b^3*x*#1^2 - 228864*a^4*b^4*x*#1^2 + 98304*a^5*b^5*x*#1^2 + 98304*a^6*b^6*x*#1^2 - 64*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 576*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 81408*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 173056*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 3465216*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 6881280*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 3670016*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 448*a^2*b^2*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 15936*a^3*b^3*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 101376*a^4*b^4*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 404480*a^5*b^5*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 2531328*a^6*b^6*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 6488064*a^7*b^7*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 - 3670016*a^8*b^8*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^2 + 16*a*b*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 - 912*a^2*b^2*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 - 12672*a^3*b^3*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 + 3328*a^4*b^4*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 + 288768*a^5*b^5*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 - 147456*a^6*b^6*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 - 131072*a^7*b^7*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^2 - 32*a*b*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 + 1824*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 + 25344*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 - 6656*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 - 577536*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 + 294912*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 + 262144*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^2 - 768*a^2*b^2*x*#1^3 - 16128*a^3*b^3*x*#1^3 - 296448*a^4*b^4*x*#1^3 - 1259520*a^5*b^5*x*#1^3 + 3538944*a^6*b^6*x*#1^3 - 1966080*a^7*b^7*x*#1^3 + 512*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 65024*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 1051648*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 7335936*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 37421056*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 50069504*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 20971520*a^8*b^8*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 128*a^2*b^2*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 5760*a^3*b^3*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 101888*a^4*b^4*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 2271232*a^5*b^5*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 3203072*a^6*b^6*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 33357824*a^7*b^7*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 - 48758784*a^8*b^8*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 20971520*a^9*b^9*x^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])*#1^3 + 128*a^2*b^2*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 + 3712*a^3*b^3*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 + 70912*a^4*b^4*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 + 605184*a^5*b^5*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 + 1089536*a^6*b^6*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 - 4390912*a^7*b^7*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 + 2621440*a^8*b^8*x*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^2*#1^3 - 256*a^2*b^2*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 - 7424*a^3*b^3*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 - 141824*a^4*b^4*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 - 1210368*a^5*b^5*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 - 2179072*a^6*b^6*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 + 8781824*a^7*b^7*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3 - 5242880*a^8*b^8*(Sqrt[-1 + a*b*x^2] + Sqrt[1 - a*b*x^2 + x*Sqrt[-1 + a*b*x^2]])^3*#1^3)/(-8 + 736*a*b - 48512*a^2*b^2 + 406016*a^3*b^3 - 1097728*a^4*b^4 + 819200*a^5*b^5 + 8*x - 736*a*b*x + 48512*a^2*b^2*x - 406016*a^3*b^3*x + 1097728*a^4*b^4*x - 819200*a^5*b^5*x + x^2 - 84*a*b*x^2 + 5328*a^2*b^2*x^2 - 2240*a^3*b^3*x^2 - 268800*a^4*b^4*x^2 + 995328*a^5*b^5*x^2 - 819200*a^6*b^6*x^2 - x^3 + 84*a*b*x^3 - 5328*a^2*b^2*x^3 + 2240*a^3*b^3*x^3 + 268800*a^4*b^4*x^3 - 995328*a^5*b^5*x^3 + 819200*a^6*b^6*x^3)]*#1 &]/4",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 6800,
+  "rootsum": true,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 9.99219,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "2.16909"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5, b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.932108"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.04945"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.019948"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.253517"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.214291"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.018883"
+   }
+  ]
+ },
+ {
+  "id": "ns-01",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "nr-02",
+  "pos": {
+   "b": "R"
+  },
+  "f": "Sqrt[1 - b*x^2 + x*Sqrt[-1 + b*x^2]]",
+  "wall": 7.08,
+  "time": 1.6369360000826418,
+  "result": "((1 + (Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)*Sqrt[(-1 - Sqrt[b] + 2*Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2 + (Sqrt[b]*x + Sqrt[-1 + b*x^2])^4 - Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^4)/(Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)])/(8*Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])) - ((1 + 2*Sqrt[b])*Sqrt[-((1 + Sqrt[b])*Sqrt[b])]*ArcTanh[(Sqrt[-((1 + Sqrt[b])*Sqrt[b])]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])*Sqrt[(-1 - Sqrt[b] + 2*Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2 + (Sqrt[b]*x + Sqrt[-1 + b*x^2])^4 - Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^4)/(Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)])/(-1 - Sqrt[b] + Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)])/(8*(1 + Sqrt[b])*b) + ((-1 + 2*Sqrt[b])*Sqrt[(1 - Sqrt[b])*Sqrt[b]]*ArcTanh[(Sqrt[Sqrt[b] - b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])*Sqrt[(-1 - Sqrt[b] + 2*Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2 + (Sqrt[b]*x + Sqrt[-1 + b*x^2])^4 - Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^4)/(Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)])/(-Sqrt[b] - (Sqrt[b]*x + Sqrt[-1 + b*x^2])^2 + Sqrt[b]*(Sqrt[b]*x + Sqrt[-1 + b*x^2])^2)])/(8*(-1 + Sqrt[b])*b)",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 663,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.096268,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.49278"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.31264"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "1.15273"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.021394"
+   }
+  ]
+ },
+ {
+  "id": "ns-01",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "nr-02",
+  "pos": {},
+  "f": "Sqrt[1 - x^2 + x*Sqrt[-1 + x^2]]",
+  "wall": 2.03,
+  "time": 0.22733299992978573,
+  "result": "(Sqrt[(-1 + (x + Sqrt[-1 + x^2])^2)/(2*(x + Sqrt[-1 + x^2])^2)]*(1 + 2*(x + Sqrt[-1 + x^2])^2))/(4*(x + Sqrt[-1 + x^2])) - (3*ArcTan[(x + Sqrt[-1 + x^2])*Sqrt[(-1 + (x + Sqrt[-1 + x^2])^2)/(x + Sqrt[-1 + x^2])^2]])/(4*Sqrt[2])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 126,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.014713,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "rp-01",
+  "cls": "sqrt-g0",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/(Sqrt[x]*(a + x + x^2))",
+  "wall": 2.03,
+  "time": 0.19074700004421175,
+  "result": "2*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]*(-((Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]*ArcTanh[(2*Sqrt[x])/(Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - 4*a*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)])])/Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]) + ArcTanh[(2*Sqrt[x])/(-Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)])])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 626,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.032939,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.034654"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.138813"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.035003"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.04208"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.055853"
+   }
+  ]
+ },
+ {
+  "id": "rp-01",
+  "cls": "sqrt-g0",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(Sqrt[x]*(1 + x + x^2))",
+  "wall": 1.01,
+  "time": 0.21036299993284047,
+  "result": "-(ArcTan[(-((1 + 2*Sqrt[3])*(-1 + x)) + (3 - 2*Sqrt[3])*Sqrt[x])/((-2 + Sqrt[3])*(-1 + x) + (6 + Sqrt[3])*Sqrt[x])]/Sqrt[3]) + ArcTanh[Sqrt[x]/(1 + x)]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 79,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.007305,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "rp-02",
+  "cls": "sqrt-g0",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/(Sqrt[x]*(a + x + x^2))",
+  "wall": 2.03,
+  "time": 0.19699999992735684,
+  "result": "2*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]*(-((Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]*ArcTanh[(2*Sqrt[x])/(Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - 4*a*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 + Sqrt[-(-1 + 4*a)^(-1)] - 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)])])/Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)]) + ArcTanh[(2*Sqrt[x])/(-Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] - Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)]*Sqrt[(1 - Sqrt[-(-1 + 4*a)^(-1)] + 4*a*Sqrt[-(-1 + 4*a)^(-1)])/(-2*a + 8*a^2)])])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 626,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.033672,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.039425"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.143278"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.042497"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.049215"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.060903"
+   }
+  ]
+ },
+ {
+  "id": "rp-02",
+  "cls": "sqrt-g0",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D",
+   "b": "D"
+  },
+  "f": "1/(Sqrt[x]*(a + b*x + x^2))",
+  "wall": 2.02,
+  "time": 0.2994220000691712,
+  "result": "2*Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)]*((Sqrt[(-b + 4*a*Sqrt[-(4*a - b^2)^(-1)] - b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)]*ArcTanh[(2*Sqrt[x])/(4*a*Sqrt[(-b + 4*a*Sqrt[-(4*a - b^2)^(-1)] - b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] - b^2*Sqrt[(-b + 4*a*Sqrt[-(4*a - b^2)^(-1)] - b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] - 4*a*b*Sqrt[-(4*a - b^2)^(-1)]*Sqrt[(-b + 4*a*Sqrt[-(4*a - b^2)^(-1)] - b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] + b^3*Sqrt[-(4*a - b^2)^(-1)]*Sqrt[(-b + 4*a*Sqrt[-(4*a - b^2)^(-1)] - b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)])])/Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] - ArcTanh[(2*Sqrt[x])/(-4*a*Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] + b^2*Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] - 4*a*b*Sqrt[-(4*a - b^2)^(-1)]*Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)] + b^3*Sqrt[-(4*a - b^2)^(-1)]*Sqrt[(-b - 4*a*Sqrt[-(4*a - b^2)^(-1)] + b^2*Sqrt[-(4*a - b^2)^(-1)])/(-8*a^2 + 2*a*b^2)])])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 836,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.078692,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.035816"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7, b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.254286"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.175986"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.044911"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.0618"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2, a -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.02628"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2, a -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.047865"
+   }
+  ]
+ },
+ {
+  "id": "rp-02",
+  "cls": "sqrt-g0",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "D"
+  },
+  "f": "1/(Sqrt[x]*(1 + b*x + x^2))",
+  "wall": 2.02,
+  "time": 0.20975999999791384,
+  "result": "(-2*Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]]*(-((Sqrt[-b + 4/Sqrt[(-2 + b)*(2 + b)] - b^2/Sqrt[(-2 + b)*(2 + b)]]*ArcTanh[(2*Sqrt[x])/((4*Sqrt[-b + 4/Sqrt[(-2 + b)*(2 + b)] - b^2/Sqrt[(-2 + b)*(2 + b)]])/Sqrt[-8 + 2*b^2] - (b^2*Sqrt[-b + 4/Sqrt[(-2 + b)*(2 + b)] - b^2/Sqrt[(-2 + b)*(2 + b)]])/Sqrt[-8 + 2*b^2] - (4*b*Sqrt[-b + 4/Sqrt[(-2 + b)*(2 + b)] - b^2/Sqrt[(-2 + b)*(2 + b)]])/(Sqrt[(-2 + b)*(2 + b)]*Sqrt[-8 + 2*b^2]) + (b^3*Sqrt[-b + 4/Sqrt[(-2 + b)*(2 + b)] - b^2/Sqrt[(-2 + b)*(2 + b)]])/(Sqrt[(-2 + b)*(2 + b)]*Sqrt[-8 + 2*b^2]))])/Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]]) + ArcTanh[(2*Sqrt[x])/((-4*Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]])/Sqrt[-8 + 2*b^2] + (b^2*Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]])/Sqrt[-8 + 2*b^2] - (4*b*Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]])/(Sqrt[(-2 + b)*(2 + b)]*Sqrt[-8 + 2*b^2]) + (b^3*Sqrt[-b - 4/Sqrt[(-2 + b)*(2 + b)] + b^2/Sqrt[(-2 + b)*(2 + b)]])/(Sqrt[(-2 + b)*(2 + b)]*Sqrt[-8 + 2*b^2]))]))/Sqrt[-8 + 2*b^2]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 598,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.037678,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.327604"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.15603"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.037562"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.025231"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.046266"
+   }
+  ]
+ },
+ {
+  "id": "rp-02",
+  "cls": "sqrt-g0",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(Sqrt[x]*(1 + x + x^2))",
+  "wall": 1.01,
+  "time": 0.21166100003756583,
+  "result": "-(ArcTan[(-((1 + 2*Sqrt[3])*(-1 + x)) + (3 - 2*Sqrt[3])*Sqrt[x])/((-2 + Sqrt[3])*(-1 + x) + (6 + Sqrt[3])*Sqrt[x])]/Sqrt[3]) + ArcTanh[Sqrt[x]/(1 + x)]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 79,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.007206,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "rp-03",
+  "cls": "sqrt-g0",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "x/(Sqrt[1 + x]*(a + x^2))",
+  "wall": 2.02,
+  "time": 0.15358799998648465,
+  "result": "(2*Sqrt[1 + Sqrt[-a]]*(-((Sqrt[1 - Sqrt[-a]]*ArcTanh[Sqrt[1 + x]/((2*Sqrt[1 - Sqrt[-a]])/Sqrt[4 + 4*a] + (2*Sqrt[1 - Sqrt[-a]]*Sqrt[-a])/Sqrt[4 + 4*a])])/Sqrt[1 + Sqrt[-a]]) + ArcTanh[Sqrt[1 + x]/((-2*Sqrt[1 + Sqrt[-a]])/Sqrt[4 + 4*a] + (2*Sqrt[1 + Sqrt[-a]]*Sqrt[-a])/Sqrt[4 + 4*a])]))/Sqrt[4 + 4*a]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 193,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.017278,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.073214"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.067772"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.103461"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.028337"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.048741"
+   }
+  ]
+ },
+ {
+  "id": "rp-03",
+  "cls": "sqrt-g0",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D",
+   "b": "R"
+  },
+  "f": "x/(Sqrt[b + x]*(a + x^2))",
+  "wall": 2.02,
+  "time": 0.2138219999615103,
+  "result": "(-2*Sqrt[Sqrt[-a] + b]*((Sqrt[-Sqrt[-a] + b]*ArcTanh[Sqrt[b + x]/((2*Sqrt[-a]*Sqrt[-Sqrt[-a] + b])/Sqrt[4*a + 4*b^2] + (2*b*Sqrt[-Sqrt[-a] + b])/Sqrt[4*a + 4*b^2])])/Sqrt[Sqrt[-a] + b] + ArcTanh[Sqrt[b + x]/((-2*Sqrt[-a]*Sqrt[Sqrt[-a] + b])/Sqrt[4*a + 4*b^2] + (2*b*Sqrt[Sqrt[-a] + b])/Sqrt[4*a + 4*b^2])]))/Sqrt[4*a + 4*b^2]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 214,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.037688,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.073368"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.074545"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.073468"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.030291"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1, b -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.051231"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.088621"
+   }
+  ]
+ },
+ {
+  "id": "rp-03",
+  "cls": "sqrt-g0",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "x/(Sqrt[b + x]*(1 + x^2))",
+  "wall": 2.03,
+  "time": 0.137051000026986,
+  "result": "RootSum[1 - 8*b*#1^2 + 16*#1^4 + 16*b^2*#1^4 &, Log[Sqrt[b + x] - 4*b*#1 + (8 + 8*b^2)*#1^3]*#1 &]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 56,
+  "rootsum": true,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.00724,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.038645"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.072864"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.069366"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.088005"
+   }
+  ]
+ },
+ {
+  "id": "rp-03",
+  "cls": "sqrt-g0",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "x/(Sqrt[1 + x]*(1 + x^2))",
+  "wall": 1.01,
+  "time": 0.04678999981842935,
+  "result": "RootSum[8 - 4*#1^2 + #1^4 &, (Log[4*Sqrt[1 + x] - 4*#1 + #1^3]*#1)/4 &]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": true,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004465,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "rp-04",
+  "cls": "sqrt-g0",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/(Sqrt[1 + x]*(-a + x^2))",
+  "wall": 2.03,
+  "time": 0.15964099997654557,
+  "result": "(-2*Sqrt[-1 + Sqrt[a]]*(-((Sqrt[-1 - Sqrt[a]]*ArcTanh[Sqrt[1 + x]/((2*Sqrt[-1 - Sqrt[a]]*Sqrt[a])/Sqrt[-4*a + 4*a^2] - (2*Sqrt[-1 - Sqrt[a]]*a)/Sqrt[-4*a + 4*a^2])])/Sqrt[-1 + Sqrt[a]]) + ArcTanh[Sqrt[1 + x]/((2*Sqrt[-1 + Sqrt[a]]*Sqrt[a])/Sqrt[-4*a + 4*a^2] + (2*Sqrt[-1 + Sqrt[a]]*a)/Sqrt[-4*a + 4*a^2])]))/Sqrt[-4*a + 4*a^2]",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 197,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.019106,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.069478"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.161989"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.165173"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.029954"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.046693"
+   }
+  ]
+ },
+ {
+  "id": "rp-04",
+  "cls": "sqrt-g0",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(Sqrt[1 + x]*(-2 + x^2))",
+  "wall": 1.01,
+  "time": 0.11380799999460578,
+  "result": "-((Sqrt[1 + Sqrt[2]]*(ArcTan[(Sqrt[1 + Sqrt[2]] - Sqrt[2]*Sqrt[1 + Sqrt[2]])/Sqrt[1 + x]] + (Sqrt[-1 + Sqrt[2]]*ArcTanh[Sqrt[-1 + Sqrt[2]]*Sqrt[1 + x]])/Sqrt[1 + Sqrt[2]]))/Sqrt[2])",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 101,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004537,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "rp-05",
+  "cls": "sqrt-g0",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "D"
+  },
+  "f": "1/(Sqrt[1 + x^2]*(a + x^4))",
+  "wall": 2.02,
+  "time": 0.3657200001180172,
+  "result": "-(Sqrt[(1 + Sqrt[-a^(-1)])/(16*a + 16*a^2)]*(ArcTanh[((8*a*Sqrt[(1 + Sqrt[-a^(-1)])/(16*a + 16*a^2)] - 8*Sqrt[-a^(-1)]*a*Sqrt[(1 + Sqrt[-a^(-1)])/(16*a + 16*a^2)])*x*Sqrt[1 + x^2])/(-1 - 2*x^2 + Sqrt[-a^(-1)]*x^2)] + (Sqrt[(1 - Sqrt[-a^(-1)])/(16*a + 16*a^2)]*ArcTanh[((-8*a*Sqrt[(1 - Sqrt[-a^(-1)])/(16*a + 16*a^2)] - 8*Sqrt[-a^(-1)]*a*Sqrt[(1 - Sqrt[-a^(-1)])/(16*a + 16*a^2)])*x*Sqrt[1 + x^2])/(1 + 2*x^2 + Sqrt[-a^(-1)]*x^2)])/Sqrt[(1 + Sqrt[-a^(-1)])/(16*a + 16*a^2)]))",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 299,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.037705,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.090616"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.086656"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.089359"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.012518"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1}",
+    "generic": "singular",
+    "spec": "elem",
+    "t": "0.06492"
+   }
+  ]
+ },
+ {
+  "id": "rp-05",
+  "cls": "sqrt-g0",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(Sqrt[1 + x^2]*(1 + x^4))",
+  "wall": 1.02,
+  "time": 0.09323600004427135,
+  "result": "RootSum[8 - 4*#1^2 + #1^4 &, (Log[-2 - 6*x^2 - 4*x*Sqrt[1 + x^2]*#1 + x^2*#1^2 + x*Sqrt[1 + x^2]*#1^3]*#1)/8 &]/2",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 70,
+  "rootsum": true,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.029621,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-01",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN"
+  },
+  "f": "(-a + (3*x^2 + 2*a*(1 + a*x))/(2*Sqrt[x^3 + (1 + a*x)^2]))/(3*(-1 - a*x + Sqrt[x^3 + (1 + a*x)^2]))",
+  "wall": 2.03,
+  "time": 0.16148000000976026,
+  "result": "Log[2 + 4*a*x + 2*a^2*x^2 + x^3 + (-2 - 2*a*x)*Sqrt[x^3 + (1 + a*x)^2]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 44,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.010795,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.096912"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.103822"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.096158"
+   }
+  ]
+ },
+ {
+  "id": "tq-01",
+  "cls": "sqrt-g1",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN",
+   "b": "RN"
+  },
+  "f": "(-a + (3*x^2 + 2*a*(b + a*x))/(2*Sqrt[x^3 + (b + a*x)^2]))/(3*(-b - a*x + Sqrt[x^3 + (b + a*x)^2]))",
+  "wall": 2.03,
+  "time": 0.20991100021637976,
+  "result": "Log[2*b^2 + 4*a*b*x + 2*a^2*x^2 + x^3 - 2*(b + a*x)*Sqrt[x^3 + (b + a*x)^2]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 49,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.025344,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5, b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.106226"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.102998"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.100743"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00157"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.043658"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 4/27, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.043437"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.089661"
+   }
+  ]
+ },
+ {
+  "id": "tq-01",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "RN"
+  },
+  "f": "(-1 + (3*x^2 + 2*(b + x))/(2*Sqrt[x^3 + (b + x)^2]))/(3*(-b - x + Sqrt[x^3 + (b + x)^2]))",
+  "wall": 2.04,
+  "time": 0.15532599994912744,
+  "result": "Log[2*b^2 + 4*b*x + 2*x^2 + x^3 - 2*(b + x)*Sqrt[x^3 + (b + x)^2]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 41,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.009226,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.10279"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.097671"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.098042"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.044424"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 4/27}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.043084"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.087151"
+   }
+  ]
+ },
+ {
+  "id": "tq-01",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(-1 + (3*x^2 + 2*(1 + x))/(2*Sqrt[x^3 + (1 + x)^2]))/(3*(-1 - x + Sqrt[x^3 + (1 + x)^2]))",
+  "wall": 2.03,
+  "time": 0.08513800008222461,
+  "result": "Log[-2 - 4*x - 2*x^2 - x^3 + 2*Sqrt[1 + 2*x + x^2 + x^3] + 2*x*Sqrt[1 + 2*x + x^2 + x^3]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 55,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.005995,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-02",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + Sqrt[1 + a*x^2 + x^3])/(2*x*Sqrt[1 + a*x^2 + x^3])",
+  "wall": 1.02,
+  "time": 0.06076100002974272,
+  "result": "{\"not elementary\", \"residue divisor is not a torsion point of the Jacobian\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.036868"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.044347"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.043457"
+   }
+  ]
+ },
+ {
+  "id": "tq-02",
+  "cls": "sqrt-g1",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "RN"
+  },
+  "f": "(b + Sqrt[b^2 + a*x^2 + x^3])/(2*x*Sqrt[b^2 + a*x^2 + x^3])",
+  "wall": 1.02,
+  "time": 0.06392800016328692,
+  "result": "{\"not elementary\", \"residue divisor is not a torsion point of the Jacobian\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 23/6}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.03962"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3, b -> 11/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.050942"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.045165"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.00093"
+   }
+  ]
+ },
+ {
+  "id": "tq-02",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "RN"
+  },
+  "f": "(b + Sqrt[b^2 + x^3])/(2*x*Sqrt[b^2 + x^3])",
+  "wall": 1.02,
+  "time": 0.05677499994635582,
+  "result": "Log[2*b^2 + x^3 - 2*b*Sqrt[b^2 + x^3]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 28,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.00618,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007003"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007374"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.006819"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00087"
+   }
+  ]
+ },
+ {
+  "id": "tq-02",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + Sqrt[1 + x^3])/(2*x*Sqrt[1 + x^3])",
+  "wall": 1.01,
+  "time": 0.0077859999146312475,
+  "result": "Log[-1 + Sqrt[1 + x^3]]/3",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 16,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.002981,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-03",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "-1/4*1/x + (-1 + (a^2 + 2*(1 - 2*a)*x + 3*x^2)/(2*Sqrt[a^2*x + (1 - 2*a)*x^2 + x^3]))/(2*(-x + Sqrt[a^2*x + (1 - 2*a)*x^2 + x^3]))",
+  "wall": 2.03,
+  "time": 0.16559999994933605,
+  "result": "Log[a^2 - 2*(-1 + a)*x + x^2 - 2*Sqrt[a^2*x + x^2 - 2*a*x^2 + x^3]]/4",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 42,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.01474,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.101248"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.089088"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.096617"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.047912"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.052211"
+   }
+  ]
+ },
+ {
+  "id": "tq-03",
+  "cls": "sqrt-g1",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "RN"
+  },
+  "f": "-1/4*1/x + (-b + (a^2 + 2*(-2*a + b^2)*x + 3*x^2)/(2*Sqrt[a^2*x + (-2*a + b^2)*x^2 + x^3]))/(2*(-(b*x) + Sqrt[a^2*x + (-2*a + b^2)*x^2 + x^3]))",
+  "wall": 2.04,
+  "time": 0.2691349999513477,
+  "result": "Log[a^2 - 2*a*x + 2*b^2*x + x^2 - 2*b*Sqrt[x*(a^2 - 2*a*x + b^2*x + x^2)]]/4",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 47,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.032167,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4, b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.096982"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2, b -> 5/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.100489"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 23/6, b -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.095319"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.046473"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 1/4, b -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.053326"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.001322"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2, a -> 1}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.058445"
+   }
+  ]
+ },
+ {
+  "id": "tq-03",
+  "cls": "sqrt-g1",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "RN"
+  },
+  "f": "-1/4*1/x + (-b + (1 + 2*(-2 + b^2)*x + 3*x^2)/(2*Sqrt[x + (-2 + b^2)*x^2 + x^3]))/(2*(-(b*x) + Sqrt[x + (-2 + b^2)*x^2 + x^3]))",
+  "wall": 2.03,
+  "time": 0.16012399992905557,
+  "result": "Log[1 - 2*x + 2*b^2*x + x^2 - 2*b*Sqrt[x + (-2 + b^2)*x^2 + x^3]]/4",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.011343,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.091167"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.091292"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.093864"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.001338"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> -2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.061799"
+   },
+   {
+    "kind": "special",
+    "s": "{b -> 2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.061092"
+   }
+  ]
+ },
+ {
+  "id": "tq-03",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "-1/4*1/x + (-1 + (1 - 2*x + 3*x^2)/(2*Sqrt[x - x^2 + x^3]))/(2*(-x + Sqrt[x - x^2 + x^3]))",
+  "wall": 1.02,
+  "time": 0.10295400000177324,
+  "result": "Log[-1 - x^2 + 2*Sqrt[x - x^2 + x^3]]/4",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 28,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.004443,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-04",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "-1/4*1/x + (-1 + (Sqrt[x]*(1 - 2*a + 2*x))/(2*Sqrt[a^2 + (1 - 2*a)*x + x^2]) + Sqrt[a^2 + (1 - 2*a)*x + x^2]/(2*Sqrt[x]))/(2*(-x + Sqrt[x]*Sqrt[a^2 + (1 - 2*a)*x + x^2]))",
+  "wall": 2.02,
+  "time": 0.7692650000099093,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-04",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "RN"
+  },
+  "f": "-1/4*1/x + (-b + (Sqrt[x]*(-2*a + b^2 + 2*x))/(2*Sqrt[a^2 + (-2*a + b^2)*x + x^2]) + Sqrt[a^2 + (-2*a + b^2)*x + x^2]/(2*Sqrt[x]))/(2*(-(b*x) + Sqrt[x]*Sqrt[a^2 + (-2*a + b^2)*x + x^2]))",
+  "wall": 4.04,
+  "time": 2.397126999916509,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-04",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "RN"
+  },
+  "f": "-1/4*1/x + (-b + (Sqrt[x]*(-2 + b^2 + 2*x))/(2*Sqrt[1 + (-2 + b^2)*x + x^2]) + Sqrt[1 + (-2 + b^2)*x + x^2]/(2*Sqrt[x]))/(2*(-(b*x) + Sqrt[x]*Sqrt[1 + (-2 + b^2)*x + x^2]))",
+  "wall": 2.02,
+  "time": 0.6081600000616163,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-04",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "-1/4*1/x + (-1 + (Sqrt[x]*(-1 + 2*x))/(2*Sqrt[1 - x + x^2]) + Sqrt[1 - x + x^2]/(2*Sqrt[x]))/(2*(-x + Sqrt[x]*Sqrt[1 - x + x^2]))",
+  "wall": 1.02,
+  "time": 0.21620999998413026,
+  "result": "Log[1 + x^2 - 2*Sqrt[x]*Sqrt[1 - x + x^2]]/4",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 29,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.006269,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-05",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN"
+  },
+  "f": "(-a + (Sqrt[1 + x]*(-1 + a^2 + 2*x))/(2*Sqrt[(1 + a)^2 + (-1 + a^2)*x + x^2]) + Sqrt[(1 + a)^2 + (-1 + a^2)*x + x^2]/(2*Sqrt[1 + x]))/(3*(-1 - a - a*x + Sqrt[1 + x]*Sqrt[(1 + a)^2 + (-1 + a^2)*x + x^2]))",
+  "wall": 3.04,
+  "time": 0.5891719998326153,
+  "result": "Log[2 + 4*a + 2*a^2 + 4*a*x + 4*a^2*x + 2*a^2*x^2 + x^3 - 2*Sqrt[1 + x]*(1 + a + a*x)*Sqrt[1 + 2*a - x + x^2 + a^2*(1 + x)]]/6",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "messages": [
+   "Integrate::incomplete"
+  ],
+  "leaf": 73,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.020727,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.25721"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.250115"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.257712"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -1}",
+    "generic": "ok",
+    "spec": "implementation incomplete",
+    "t": "0.035696"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -3/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.086854"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 3}",
+    "generic": "ok",
+    "spec": "implementation incomplete",
+    "t": "0.030642"
+   }
+  ]
+ },
+ {
+  "id": "tq-05",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(-1 + (x*Sqrt[1 + x])/Sqrt[4 + x^2] + Sqrt[4 + x^2]/(2*Sqrt[1 + x]))/(3*(-2 - x + Sqrt[1 + x]*Sqrt[4 + x^2]))",
+  "wall": 1.02,
+  "time": 0.24085699999704957,
+  "result": "Log[8 + 8*x + 2*x^2 + x^3 + (-4 - 2*x)*Sqrt[1 + x]*Sqrt[4 + x^2]]/6",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 40,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.007021,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-06",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + Sqrt[x]*Sqrt[-a + a*x + x^2])/(2*(-1 + x)*Sqrt[x]*Sqrt[-a + a*x + x^2])",
+  "wall": 2.03,
+  "time": 0.04860099987126887,
+  "result": "{\"not elementary\", \"Kummer piece: residue divisor of infinite order: its orders modulo 3 and 11 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.036533"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.038973"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.032427"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.040376"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.200981"
+   }
+  ]
+ },
+ {
+  "id": "tq-06",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + Sqrt[x]*Sqrt[1 - x + x^2])/(2*(-1 + x)*Sqrt[x]*Sqrt[1 - x + x^2])",
+  "wall": 1.01,
+  "time": 0.05551099986769259,
+  "result": "{\"not elementary\", \"Kummer piece: the remainder minus the logarithmic part is a nonzero holomorphic differential\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "tq-07",
+  "cls": "sqrt-g1",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "(1 + Sqrt[-(a*x) + a*x^2 + x^3])/(2*(-1 + x)*Sqrt[-(a*x) + a*x^2 + x^3])",
+  "wall": 2.03,
+  "time": 0.04425999987870455,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 3 and 11 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.027417"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.048557"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.028675"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.044987"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> -4}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.141114"
+   }
+  ]
+ },
+ {
+  "id": "tq-07",
+  "cls": "sqrt-g1",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + Sqrt[x - x^2 + x^3])/(2*(-1 + x)*Sqrt[x - x^2 + x^3])",
+  "wall": 1.01,
+  "time": 0.05442800000309944,
+  "result": "{\"not elementary\", \"the remainder minus the logarithmic part is a nonzero holomorphic differential\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "Integrate::nonelem"
+  ]
+ },
+ {
+  "id": "tq-08",
+  "cls": "sqrt-g2",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN"
+  },
+  "f": "x^4/(2*Sqrt[a^2 + x^5]*(-a + Sqrt[a^2 + x^5]))",
+  "wall": 1.02,
+  "time": 0.05420299991965294,
+  "result": "Log[2*a^2 + x^5 - 2*a*Sqrt[a^2 + x^5]]/10",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 28,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.006173,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 23/6}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00705"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> -9/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.009145"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 19/7}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.006413"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.000823"
+   }
+  ]
+ },
+ {
+  "id": "tq-08",
+  "cls": "sqrt-g2",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "x^4/(2*Sqrt[1 + x^5]*(-1 + Sqrt[1 + x^5]))",
+  "wall": 1.01,
+  "time": 0.0018660000059753656,
+  "result": "Log[-1 + Sqrt[1 + x^5]]/5",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 16,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 4.59999e-05,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-09",
+  "cls": "sqrt-g2",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN"
+  },
+  "f": "(a + Sqrt[a^2 + x^5])/(2*x*Sqrt[a^2 + x^5])",
+  "wall": 1.01,
+  "time": 0.058600999880582094,
+  "result": "Log[2*a^2 + x^5 - 2*a*Sqrt[a^2 + x^5]]/10",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 28,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.006261,
+  "numeric": [
+   "ok",
+   "ok",
+   "ok"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 13/5}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007158"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.006946"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 7/2}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.007585"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0}",
+    "generic": "ok",
+    "spec": "elem",
+    "t": "0.00089"
+   }
+  ]
+ },
+ {
+  "id": "tq-09",
+  "cls": "sqrt-g2",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "RN",
+   "b": "R"
+  },
+  "f": "(a + Sqrt[a^2 + b*x + x^5])/(2*x*Sqrt[a^2 + b*x + x^5])",
+  "wall": 2.03,
+  "time": 0.08492500009015203,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 7 and 13 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> 17/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.070596"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 11/4, b -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.179103"
+   },
+   {
+    "kind": "random",
+    "s": "{a -> 5/3, b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.090627"
+   },
+   {
+    "kind": "special",
+    "s": "{a -> 0, b -> 0}",
+    "generic": "-",
+    "spec": "elem",
+    "t": "0.00096"
+   }
+  ]
+ },
+ {
+  "id": "tq-09",
+  "cls": "sqrt-g2",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "R"
+  },
+  "f": "(1 + Sqrt[1 + b*x + x^5])/(2*x*Sqrt[1 + b*x + x^5])",
+  "wall": 2.02,
+  "time": 0.18730399990454316,
+  "result": "{\"not elementary\", \"residue divisor of infinite order: its orders modulo 19 and 29 disagree\"}",
+  "engine": "Radical",
+  "outcome": "NONELEM",
+  "messages": [
+   "General::stop",
+   "Integrate::nonelem"
+  ],
+  "specs": [
+   {
+    "kind": "random",
+    "s": "{b -> 5/3}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.074655"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> -9/4}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.057481"
+   },
+   {
+    "kind": "random",
+    "s": "{b -> 13/5}",
+    "generic": "-",
+    "spec": "not elementary",
+    "t": "0.071573"
+   }
+  ]
+ },
+ {
+  "id": "tq-09",
+  "cls": "sqrt-g2",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "(1 + Sqrt[1 + x^5])/(2*x*Sqrt[1 + x^5])",
+  "wall": 1.01,
+  "time": 0.00723200011998415,
+  "result": "Log[-1 + Sqrt[1 + x^5]]/5",
+  "engine": "Radical",
+  "outcome": "ELEM",
+  "leaf": 16,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.002647,
+  "numeric": [
+   "ok"
+  ]
+ },
+ {
+  "id": "tq-10",
+  "cls": "general",
+  "var": "a",
+  "params": [
+   "a"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R"
+  },
+  "f": "1/(4*x) + (-1 + (Sqrt[x]*(1 - 2*a + 2*x))/(2*Sqrt[a^2 + (1 - 2*a)*x + x^2]) + Sqrt[a^2 + (1 - 2*a)*x + x^2]/(2*Sqrt[x]))/(2*(-x + Sqrt[x]*Sqrt[a^2 + (1 - 2*a)*x + x^2]))",
+  "wall": 2.03,
+  "time": 0.8639749998692423,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-10",
+  "cls": "general",
+  "var": "ab",
+  "params": [
+   "a",
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "a": "R",
+   "b": "RN"
+  },
+  "f": "1/(4*x) + (-b + (Sqrt[x]*(-2*a + b^2 + 2*x))/(2*Sqrt[a^2 + (-2*a + b^2)*x + x^2]) + Sqrt[a^2 + (-2*a + b^2)*x + x^2]/(2*Sqrt[x]))/(2*(-(b*x) + Sqrt[x]*Sqrt[a^2 + (-2*a + b^2)*x + x^2]))",
+  "wall": 4.07,
+  "time": 2.9925900001544505,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-10",
+  "cls": "general",
+  "var": "b",
+  "params": [
+   "b"
+  ],
+  "src": "new",
+  "pos": {
+   "b": "RN"
+  },
+  "f": "1/(4*x) + (-b + (Sqrt[x]*(-2 + b^2 + 2*x))/(2*Sqrt[1 + (-2 + b^2)*x + x^2]) + Sqrt[1 + (-2 + b^2)*x + x^2]/(2*Sqrt[x]))/(2*(-(b*x) + Sqrt[x]*Sqrt[1 + (-2 + b^2)*x + x^2]))",
+  "wall": 2.03,
+  "time": 0.7860299998428673,
+  "result": "{\"implementation incomplete\", \"more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters\"}",
+  "engine": "General",
+  "outcome": "DECLINE",
+  "messages": [
+   "Integrate::incomplete"
+  ]
+ },
+ {
+  "id": "tq-10",
+  "cls": "general",
+  "var": "base",
+  "params": [],
+  "src": "new",
+  "pos": {},
+  "f": "1/(4*x) + (-1 + (Sqrt[x]*(-1 + 2*x))/(2*Sqrt[1 - x + x^2]) + Sqrt[1 - x + x^2]/(2*Sqrt[x]))/(2*(-x + Sqrt[x]*Sqrt[1 - x + x^2]))",
+  "wall": 1.02,
+  "time": 0.21621199999935925,
+  "result": "Log[x^2 + x^4 - 2*x^(5/2)*Sqrt[1 - x + x^2]]/4",
+  "engine": "General",
+  "outcome": "ELEM",
+  "leaf": 31,
+  "rootsum": false,
+  "complex": false,
+  "pzq": "True",
+  "pzq_time": 0.00633,
+  "numeric": [
+   "ok"
+  ]
+ }
+]

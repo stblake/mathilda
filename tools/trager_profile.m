@@ -14,6 +14,8 @@
 (*   TRAGER_PROFILE_CURVE   F(x, y): profile TragerIntegrateCurve[f, {F, y}, x] *)
 (*                          (the general engine; f may then contain y)        *)
 (*   TRAGER_PROFILE_EXTRA   more function names to time, comma separated     *)
+(*   TRAGER_PROFILE_PINNED  "1" profiles Integrate`Trager[f, x], the pinned    *)
+(*                          entry of Method -> "Trager" (the audit's call)    *)
 (*   TRAGER_PROFILE_OPTIONS {"Name" -> value, ...}: tragerOption settings     *)
 (*   TRAGER_PROFILE_NATIVE  "0" runs with the FLINT` kernels switched off      *)
 (*                          (tragerOption["NativeKernels"] = False): A/B      *)
@@ -84,7 +86,7 @@ If[!StringQ[trProfF],
     {tt, rr} = AbsoluteTiming[TimeConstrained[
       If[StringQ[Environment["TRAGER_PROFILE_CURVE"]],
         Trager`TragerIntegrateCurve[f, {ToExpression[Environment["TRAGER_PROFILE_CURVE"]], y}, x],
-        Trager`TragerIntegrate[f, x]], lim, $Aborted]];
+        If[Environment["TRAGER_PROFILE_PINNED"] === "1", Integrate`Trager[f, x], Trager`TragerIntegrate[f, x]]], lim, $Aborted]];
     Print["integrand: ", InputForm[f],
       If[StringQ[Environment["TRAGER_PROFILE_CURVE"]], "  on  " <> Environment["TRAGER_PROFILE_CURVE"] <> " = 0", ""]];
     Print["result:    ", If[rr === $Aborted, "TIMEOUT after " <> ToString[lim] <> " s",

@@ -668,26 +668,30 @@ rcLeading[F_Association, e_, x_Symbol] := Module[{nd = rcNumDen[F, e]},
 (* -------------------------------------------------------------------------- *)
 
 kRowEchelon::usage = "kRowEchelon[F, A] is {R, pivots, T}: R the reduced row echelon form of the scalar matrix A over F, pivots the pivot columns, and T the invertible transform with T.A = R.";
-kRowEchelon[F_Association, A0_List] := Module[
-  {A = Map[kc[F, #] &, A0, {2}], m, n, T, row = 1, pivots = {}, piv, inv, f},
+kRowEchelon[F_Association, A0_List] := kRowEchelon[F, A0, True];
+(* withT = False: {R, pivots, None}, without the transform.  A kernel needs only
+   R; on the tall n^2 x n systems of Round 2 over Q(params)[t]/(q) the m x m
+   transform was most of the work (kNullSpaceRight, ParamBasis.m) *)
+kRowEchelon[F_Association, A0_List, withT_] := Module[
+  {A = Map[kc[F, #] &, A0, {2}], m, n, T, row = 1, pivots = {}, piv, inv, f, wt = TrueQ[withT]},
   m = Length[A]; n = If[m === 0, 0, Length[First[A]]];
-  If[m === 0, Return[{{}, {}, {}}]];
-  T = IdentityMatrix[m];
+  If[m === 0, Return[{{}, {}, If[wt, {}, None]}]];
+  T = If[wt, IdentityMatrix[m], None];
   Do[
     If[row > m, Break[]];
     piv = SelectFirst[Range[row, m], A[[#, col]] =!= 0 &, 0];
     If[piv =!= 0,
       If[piv =!= row,
         A[[{row, piv}]] = A[[{piv, row}]];
-        T[[{row, piv}]] = T[[{piv, row}]]];
+        If[wt, T[[{row, piv}]] = T[[{piv, row}]]]];
       inv = kInv[F, A[[row, col]]];
       A[[row]] = kc[F, # inv] & /@ A[[row]];
-      T[[row]] = kc[F, # inv] & /@ T[[row]];
+      If[wt, T[[row]] = kc[F, # inv] & /@ T[[row]]];
       Do[
         If[i =!= row && A[[i, col]] =!= 0,
           f = A[[i, col]];
           A[[i]] = MapThread[kc[F, #1 - f #2] &, {A[[i]], A[[row]]}];
-          T[[i]] = MapThread[kc[F, #1 - f #2] &, {T[[i]], T[[row]]}]],
+          If[wt, T[[i]] = MapThread[kc[F, #1 - f #2] &, {T[[i]], T[[row]]}]]],
         {i, m}];
       AppendTo[pivots, col];
       row++],
@@ -695,7 +699,7 @@ kRowEchelon[F_Association, A0_List] := Module[
   {A, pivots, T}];
 
 kRank::usage = "kRank[F, A] is the rank of the scalar matrix A over F.";
-kRank[F_Association, A_List] := If[A === {}, 0, Length[kRowEchelon[F, A][[2]]]];
+kRank[F_Association, A_List] := If[A === {}, 0, Length[kRowEchelon[F, A, False][[2]]]];
 
 kLeftNullVector::usage = "kLeftNullVector[F, A] is a nonzero row vector c over F with c.A = 0, or None when the rows of A are independent.";
 kLeftNullVector[F_Association, A_List] := Module[{ech = kRowEchelon[F, A], r},

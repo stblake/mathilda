@@ -79,10 +79,12 @@ static void test_core_field(void) {
           "{\"not elementary\", \"residue divisor is not a torsion point of the Jacobian\"}");
     /* a parameter beside a radical constant: as an x-free factor it comes out
      * (tragerConstantFactor), the rest over Q(Sqrt[2]); in a denominator the
-     * guard stands */
+     * constant is taken as a further parameter and the answer specialised and
+     * verified (Trager round 4, tragerConstantsAsParameters) */
     BR_TRUE("FreeQ[Trager`TragerIntegrate[a/Sqrt[x^2 + Sqrt[2]], x], Trager`TragerIntegrate] && "
             "!ListQ[Trager`TragerIntegrate[a/Sqrt[x^2 + Sqrt[2]], x]]");
-    BR_TRUE("StringQ[Trager`TragerIntegrate[1/((x - a) Sqrt[x^2 + Sqrt[2]]), x][[1]]]");
+    BR_TRUE("Module[{r = Trager`TragerIntegrate[1/((x - a) Sqrt[x^2 + Sqrt[2]]), x]},"
+            " !ListQ[r] && PossibleZeroQ[D[r, x] - 1/((x - a) Sqrt[x^2 + Sqrt[2]])]]");
 }
 
 /* dropConstantContent: the content free of x (parameters, their radicals) */

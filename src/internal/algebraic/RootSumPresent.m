@@ -354,14 +354,41 @@ paramRoots[p_, z_Symbol, v_Integer] := Module[{e, cl, nz, C, k, us, base, d},
        s (backSubstitute substitutes until no formal symbol is left).
        tragerOption-free: RootSumPresent`$ParamBiquadratic -> False skips it *)
     e === 4 && cl[[2]] === 0 && cl[[4]] === 0 && TrueQ[$ParamBiquadratic],
-      If[v =!= 1, Return[$Failed, Module]];
-      d = Together[cl[[3]]^2 - 4 cl[[1]] cl[[5]]];
-      With[{sd = With[{uw = powerContent[d, 2]}, uw[[1]] formalRadical[uw[[2]], 2]]},
-        With[{rp = formalRadical[Together[(-cl[[3]] + sd)/(2 cl[[5]])], 2],
-              rm = formalRadical[Together[(-cl[[3]] - sd)/(2 cl[[5]])], 2]},
-          {rp, -rp, rm, -rm}]],
+      If[v =!= 1 && !(v === 2 && TrueQ[$ParamBiquadraticDenest]), Return[$Failed, Module]];
+      (* spelling 2, denested (TRAGER_PARAMETERS section 24, Lemma B): with q^2 = c0/c4,
+         A^2 = -c2/c4 + 2 q and B^2 = -c2/c4 - 2 q, the four roots are
+         +-(A + B)/2 and +-(A - B)/2 for every choice of q, A and B.  The
+         radicands of A and B are linear in q, where those of r_(+-) carry
+         the square root s of the discriminant; when c0/c4 is a square in
+         Q(params) q is rational and A, B are flat.  Spelling 1 is the former
+         form; both are candidates, and the smaller real one is kept *)
+      If[v === 2,
+        With[{h = Together[-cl[[3]]/cl[[5]]],
+              qq = With[{uw = powerContent[Together[cl[[1]]/cl[[5]]], 2]},
+                (* q = U Sqrt[W], W = N/D written Sqrt[N D]/D: a radical of a
+                   polynomial, as Sqrt[a]/a for W = 1/a *)
+                Which[uw[[2]] === 1, uw[[1]],
+                  Denominator[uw[[2]]] === 1, uw[[1]] formalRadical[uw[[2]], 2],
+                  True, uw[[1]]/Denominator[uw[[2]]] formalRadical[Expand[Numerator[uw[[2]]] Denominator[uw[[2]]]], 2]]]},
+          With[{A = formalRadical[biquadraticRadicand[h, 2 qq, cl[[1]]/cl[[5]]], 2],
+                B = formalRadical[biquadraticRadicand[h, -2 qq, cl[[1]]/cl[[5]]], 2]},
+            {(A + B)/2, -(A + B)/2, (A - B)/2, -(A - B)/2}]],
+        d = Together[cl[[3]]^2 - 4 cl[[1]] cl[[5]]];
+        With[{sd = With[{uw = powerContent[d, 2]}, uw[[1]] formalRadical[uw[[2]], 2]]},
+          With[{rp = formalRadical[Together[(-cl[[3]] + sd)/(2 cl[[5]])], 2],
+                rm = formalRadical[Together[(-cl[[3]] - sd)/(2 cl[[5]])], 2]},
+            {rp, -rp, rm, -rm}]]],
     True, None]];
 $ParamBiquadratic = True;
+$ParamBiquadraticDenest = True;
+(* The radicand h + c of the denested biquadratic, c = +-2 q with q^2 = Q in   *)
+(* Q(params): the smaller of h + c and (h^2 - 4 Q)/(h - c), equal because      *)
+(* (h + c)(h - c) = h^2 - c^2 = h^2 - 4 Q.  The second form cancels a common   *)
+(* factor of h^2 - 4 Q and the denominator over Q(params) that the formal q    *)
+(* hides: -1/(a (1 - 4 a)) + 2/((1 - 4 a) Sqrt[a]) = -1/(a (1 + 2 Sqrt[a])).   *)
+biquadraticRadicand[h_, c_, Q_] := Module[{r1 = Together[h + c], r2},
+  r2 = Together[Together[h^2 - 4 Q]/Together[h - c]];
+  If[LeafCount[r2] < LeafCount[r1], r2, r1]];
 
 (* The formal radicals s of e (s^k = B, $radicals) reduced to exponents         *)
 (* 0 .. k-1, the coefficients of the transcendental terms collected over Q of   *)

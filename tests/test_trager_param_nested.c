@@ -65,10 +65,13 @@ static void test_unnest(void) {
      * an integral basis over Q(params) by Round 2; verified, about 12 s) */
     TR_TRUE("Module[{t, r}, {t, r} = AbsoluteTiming[npRaw[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]]];"
             " !ListQ[r] && FreeQ[r, Integrate] && t < 60]");
-    /* ... and without it the decline names the limitation */
+    /* ... and without it (and without the product a b as one parameter,
+     * round 4) the decline names the limitation */
     TR_TRUE("Module[{r}, Trager`Private`tragerOption[\"ParamIntegralBasis\"] = False;"
+            " Trager`Private`tragerOption[\"ParamMonomial\"] = False;"
             " r = npRaw[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]];"
             " Trager`Private`tragerOption[\"ParamIntegralBasis\"] = True;"
+            " Trager`Private`tragerOption[\"ParamMonomial\"] = True;"
             " MatchQ[r, {\"implementation incomplete\","
             " s_String /; StringContainsQ[s, \"Q(parameters)\"] && StringContainsQ[s, \"general-curve engine\"]}]]");
 }

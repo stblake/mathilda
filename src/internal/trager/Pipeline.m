@@ -231,15 +231,35 @@ traceCertificate[ctx_Association] := Module[{Z = ctx["Z"], qs},
   Do[traceCertificateAt[ctx, q, qs], {q, qs}]];
 
 paramTraceCertificate::usage = "paramTraceCertificate[ctx] is traceCertificate over Q(parameters). The context is specialised at the first good point a0 (paramGoodSpecialization: the same curve degree, squarefree profile and genus, the branch-free denominator and E of the same degree, the residue polynomial R(a0, Z) squarefree of the same degree with no zero root) and traceCertificate runs on the specialisation over Q. Its certificate holds over C = Q(a)-bar. A Q-linear functional lambda0 on the span V0 of the specialised residues gives lambda = lambda0 o s on the span V of the residues, s: V -> V0 the specialisation of the residues (a well-defined Q-linear map: R(a0, Z) squarefree of full degree, so s is a bijection of the roots, and every Q-linear relation among them specialises). The divisor D = Sum lambda(alpha_i) P_i specialises to D0 = Sum lambda0(alpha_i0) P_i0, and specialisation of the smooth model is injective on torsion (Lemma E4.4). So D0 of infinite order makes D of infinite order, and the integral is not elementary. No good point among the candidates gives no verdict.";
+(* The cost of the certificate at a good point depends on the point: the good
+   primes of the specialised curve (1/((x - b) (x^5 + 1)^(1/4)): 15 s at
+   b = 8/5, primes 53 and 59; 0.35 s at b = 3, primes 3 and 19).  Every good
+   point gives a proof, so up to tragerOption["TraceSpecializationPoints"]
+   good points are first tried under a CPU budget each
+   (tragerOption["TraceSpecializationBudget"]); when every one runs out, the
+   first is run without one, as before.  A run that ends without a verdict
+   ends the certificate (no verdict), as before. *)
+tragerOption["TraceSpecializationPoints"] = 4;
+tragerOption["TraceSpecializationBudget"] = 1.5;
+
 paramTraceCertificate[ctx_Association] := Module[
-  {c = Join[ctx, <|"F" -> baseField[], "residues" -> {}|>], spec = <|"res" -> {}, "ref" -> None|>, s, g = $Failed, r},
+  {c = Join[ctx, <|"F" -> baseField[], "residues" -> {}|>], spec = <|"res" -> {}, "ref" -> None|>, s, g = $Failed, r,
+   goods = {}, run},
   Do[
     s = paramSpecializationPoint[tragerParams, try];
     g = paramGoodSpecialization[c, spec, s];
-    If[g =!= $Failed, Break[]],
+    If[g =!= $Failed, AppendTo[goods, {s, g}];
+      If[Length[goods] >= Max[1, tragerOption["TraceSpecializationPoints"]], Break[]]],
     {try, 1, tragerOption["SpecializationTries"]}];
-  If[g === $Failed, Return[Null]];
-  r = catchTrager[Block[{tragerParams = {}}, traceCertificate[KeyDrop[g[[1]], {"residues"}]]]];
+  If[goods === {}, Return[Null]];
+  run[gg_] := catchTrager[Block[{tragerParams = {}}, traceCertificate[KeyDrop[gg[[1]], {"residues"}]]]];
+  r = $Aborted;
+  If[Length[goods] > 1,
+    Do[
+      r = Quiet[Internal`CPUTimeConstrained[run[sg[[2]]], tragerOption["TraceSpecializationBudget"], $Aborted]];
+      If[r =!= $Aborted, s = sg[[1]]; Break[]],
+      {sg, goods}]];
+  If[r === $Aborted, s = goods[[1, 1]]; r = run[goods[[1, 2]]]];
   Which[
     tragerFailQ[r] && r[[1]] === "NonElementary",
       throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> r[[2]], r[[3]]],
@@ -683,6 +703,83 @@ tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back
       ok === $Aborted, tragerNoteRoute["ParamRadicalsCheckedOverKappa"]; F,
       True, {"failed", "radicals of parameters: the answer over Q(kappa) did not verify after kappa -> p^(1/n)"}]]];
 tragerOption["ParamRadicals"] = True;
+
+(* -------------------------------------------------------------------------- *)
+(* Radical constants (Sqrt[2], 3^(1/3)) or I together with symbolic           *)
+(* parameters (TRAGER_PARAMETERS section 25).  The engine runs over Q(params) *)
+(* or over a number field Q(theta), not over Q(theta)(params).  Each constant *)
+(* atom theta = c^(1/q) (c rational; I) is replaced by a fresh parameter s,   *)
+(* f(x; p, theta) = g(x; p, s)|_(s = theta), and g is integrated over         *)
+(* Q(p, s).  An antiderivative G with G' = g in Q(p, s)(x, y) specialises: at *)
+(* s = theta, where its coefficients are defined, D_x G(theta) = f -- and it  *)
+(* is checked exactly by antiderivativeQ, as every answer.  A certificate for  *)
+(* generic s is NOT one at s = theta (theta may lie in the special locus of   *)
+(* Theorem C, a countable union of proper subvarieties over Q-bar), so a      *)
+(* NonElementary verdict on g is a decline for f.                             *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["ConstantsAsParameters"] = True;
+
+(* -------------------------------------------------------------------------- *)
+(* Parameters that occur only through a product or a quotient.  When         *)
+(* f(x; a, b, ...) = g(x; c, b, ...) with c = a b (or c = a/b) and g free of  *)
+(* a -- f /. a -> c/b (or c b) is free of b -- then g has one parameter       *)
+(* fewer.  Q(a, b) = Q(c, b), and g does not involve b, so an antiderivative  *)
+(* of g over Q(c) is one of f, and a certificate over Q(c) is one over        *)
+(* Q(c, b): an elementary antiderivative over Q(c, b) specialised at a value *)
+(* b0 of b where its data are defined is one over Q(c).  The reduction       *)
+(* matters where a construction needs a radical of a parameter: Unnest's     *)
+(* Euler step takes one parameter as kappa^2, never a product of two.        *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["ParamMonomial"] = True;
+
+tragerParamMonomial::usage = "tragerParamMonomial[f, x, method] is the integral of f through one parameter c = a b or c = a/b when f depends on the parameters a and b only through it (see above): the answer with c written back, a verdict list, or None when there is no such pair.";
+tragerParamMonomial[f_, x_Symbol, method_String] := Module[{ps = tragerParamsOf[f, x], c, found = None, r},
+  If[Length[ps] < 2, Return[None, Module]];
+  c = Unique["Trager`Private`pc"];
+  (* the substitution as written (Times cancels b in (c/b) b x^2), not after
+     Together, which can merge radicals across branches *)
+  Do[
+    If[found === None && i =!= j,
+      Do[With[{gg = f /. ps[[i]] -> sub},
+          If[FreeQ[gg, ps[[j]]] && !FreeQ[gg, c], found = {gg, ps[[i]] -> If[sub === c/ps[[j]], ps[[i]] ps[[j]], ps[[i]]/ps[[j]]]}]],
+        {sub, {c/ps[[j]], c ps[[j]]}}]],
+    {i, Length[ps]}, {j, Length[ps]}];
+  If[found === None, Return[None, Module]];
+  tragerNoteRoute["ParamMonomial"];
+  r = TragerIntegrate[found[[1]], x, method];
+  If[ListQ[r], Return[r, Module]];
+  With[{F = Unnest`ReplaceThroughRootSums[r, {c -> found[[2, 2]]}]},
+    If[TrueQ[antiderivativeQ[f, F, x]], F,
+      {"failed", "parameters through one product: the answer did not verify after the product was written back"}]]];
+
+tragerConstantsAsParameters::usage = "tragerConstantsAsParameters[f, x, method] integrates f, with symbolic parameters and radical constants or I, by taking each constant as a further parameter (see above): the verified antiderivative, a decline list when the generic integral is not elementary or the answer does not specialise, or None when f has no such constant.";
+tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back = {}, g, r, F, ok},
+  If[tragerParamsOf[f, x] === {}, Return[None, Module]];
+  atoms = DeleteDuplicates[Cases[{f}, Power[c_, e_Rational] /; rationalNumberQ[c] && c > 0 :> {c, Denominator[e]}, {0, Infinity}]];
+  atoms = {#, LCM @@ Cases[atoms, {#, q_} :> q]} & /@ DeleteDuplicates[First /@ atoms];
+  g = f;
+  Do[With[{c = at[[1]], q = at[[2]], s = Unique["Trager`Private`cs"]},
+      g = g /. Power[c, e_Rational] :> s^(e q);
+      AppendTo[back, s -> c^(1/q)]],
+    {at, atoms}];
+  If[!FreeQ[g, Complex],
+    With[{s = Unique["Trager`Private`ci"]},
+      g = g /. Complex[u_, v_] :> u + v s;
+      AppendTo[back, s -> I]]];
+  If[back === {} || !FreeQ[g, Power[_?NumericQ, _Rational] | Complex], Return[None, Module]];
+  tragerNoteRoute["ConstantsAsParameters"];
+  r = TragerIntegrate[g, x, method];
+  If[ListQ[r],
+    Return[{"implementation incomplete", "symbolic parameters together with radical constants or I: " <>
+      If[r[[1]] === "not elementary",
+        "not elementary when the constants are taken as parameters, which proves nothing at their values",
+        r[[2]]]}, Module]];
+  F = Unnest`ReplaceThroughRootSums[r, back];
+  If[!FreeQ[F, Alternatives @@ (First /@ back)] || !FreeQ[F, ComplexInfinity | Indeterminate],
+    Return[{"failed", "symbolic parameters together with radical constants or I: the answer does not specialise"}, Module]];
+  ok = Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, F, x], 4 tragerOption["ParamRadicalsCheckBudget"], $Aborted]];
+  If[TrueQ[ok], F,
+    {"failed", "symbolic parameters together with radical constants or I: the specialised answer was not verified"}]];
 tragerOption["ParamRadicalsCheckBudget"] = 5;
 
 generalTorsionFallback::usage = "generalTorsionFallback[f, x, method] integrates f, a rational function of x and one radical b^(1/n) over Q, by the general engine on the curve q Y^n - p = 0 (b = p/q): the route TragerIntegrate takes when the radical torsion's baby-step giant-step search is beyond its budget (tragerOption[\"RadicalTorsionBudget\"]). The general torsion reduces at the first prime with its class number from the L-polynomial (and primes of degree f of the residue field, the curve's own infinity), the second prime without one. Returns the antiderivative in x (Y mapped back to the radical, checked by antiderivativeQ), {\"not elementary\", reason}, or None (another failure: the radical engine's decline stands).";
@@ -817,6 +914,12 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   If[tragerParams === {} && tragerAlgConstants === {} && TrueQ[tragerOption["ParamRadicals"]],
     With[{pr = tragerParamRadicals[f0, x, method]},
       If[pr =!= None, Return[pr, Module]]]];
+  (* parameters that occur only through one product or quotient (a b in
+     Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]): one parameter c for it
+     (tragerParamMonomial, section 25) *)
+  If[tragerParams === {} && tragerAlgConstants === {} && TrueQ[tragerOption["ParamMonomial"]],
+    With[{pm = tragerParamMonomial[f0, x, method]},
+      If[pm =!= None, Return[pm, Module]]]];
   (* constants that only multiply (radicals of rationals, I), over a curve
      over Q: by linearity over Q(constants), one integration over Q per
      coordinate (constantLinearSplit) instead of the residue fields over
@@ -873,6 +976,11 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
      verified; a certificate there is one for f (the same function field) *)
   If[MatchQ[r, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]],
     With[{g = generalTorsionFallback[f, x, method]}, If[g =!= None, Return[g, Module]]]];
+  (* symbolic parameters together with radical constants or I: the constants
+     as further parameters (tragerConstantsAsParameters, section 25) *)
+  If[MatchQ[r, tragerFail["Unimplemented", _, a_Association /; Lookup[a, "site", None] === "Trager:parameters-with-constants"]] &&
+     TrueQ[tragerOption["ConstantsAsParameters"]],
+    With[{g = tragerConstantsAsParameters[f0, x, method]}, If[g =!= None, Return[g, Module]]]];
   If[tragerFailQ[r], Return[failToList[r], Module]];
   (* over a general constant field: the radicals of constants the log part
      wrote (the residues' square roots) with their rational content taken
@@ -948,7 +1056,13 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
      (src/internal/mixed/KummerRadicals.m); a piece alone in its class and
      proven non-elementary certifies f *)
   With[{ks = If[Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2,
-               With[{k0 = KummerSplit[f, x]},
+               (* over Q(params) the exponents reduced (KummerRadicals`$ReduceExponents):
+                  two monomials with a rational quotient are one piece through one
+                  radical, not a compositum for the general engine over Q(params)
+                  (D[Sqrt[x + a] (x + 2)^(1/3), x]: 30 s -> see TRAGER_PARAMETERS
+                  section 22) *)
+               With[{k0 = Block[{KummerRadicals`$ReduceExponents = tragerParams =!= {} && TrueQ[tragerOption["KummerReduceExponents"]]},
+                       KummerSplit[f, x]]},
                  If[k0 === None, tragerKummerRationalized[f, x, method], k0]], None]},
     If[ks =!= None,
       tragerVerbose[1, "route: KummerSplit (f = Sum g M)", "Kummer classes" -> Length[ks], "{M, g, alone in its class}" -> ks];
@@ -1052,6 +1166,7 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
 (* -------------------------------------------------------------------------- *)
 
 tragerOption["KummerRationalize"] = True;
+tragerOption["KummerReduceExponents"] = True;
 tragerOption["KummerScreenBudget"] = 3;
 
 tragerKummerRationalized::usage = "tragerKummerRationalized[f, x, method] is the Kummer split (KummerSplit) of f with its radical denominator cleared (KummerRationalize), over Q(parameters) only (tragerOption[\"KummerRationalize\"]; False: None, the former decline). Each piece alone in its Kummer class is first screened under a CPU budget of tragerOption[\"KummerScreenBudget\"] seconds, and a NonElementary certificate of one of them is thrown as the certificate for f (the character projection commutes with D). None when the split does not apply.";
@@ -1059,7 +1174,7 @@ tragerKummerRationalized[f_, x_Symbol, method_String] := Module[{fr, ks, h, r},
   If[tragerParams === {} || !TrueQ[tragerOption["KummerRationalize"]], Return[None, Module]];
   fr = KummerRationalize[f, x];
   If[fr === None || fr === f, Return[None, Module]];
-  ks = KummerSplit[fr, x];
+  ks = Block[{KummerRadicals`$ReduceExponents = TrueQ[tragerOption["KummerReduceExponents"]]}, KummerSplit[fr, x]];
   If[ks === None, Return[None, Module]];
   tragerNoteRoute["KummerRationalize"];
   Do[If[TrueQ[piece[[3]]] && piece[[1]] =!= 1,

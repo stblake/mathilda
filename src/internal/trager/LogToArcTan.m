@@ -189,7 +189,17 @@ collectArg::usage = "collectArg[a, gens, x] is the smallest (LeafCount; a collec
 collectArg[a_, gens_List, x_Symbol] := Module[{gs, s, cands},
   gs = Select[gens, !FreeQ[a, Power[#[[1]], _Rational]] &];
   If[gs === {} || LeafCount[a] > collectArgMaxLeaves[], Return[a]];
-  s = Quiet[Internal`CPUTimeConstrained[Simplify[a], collectArgTime[], a]];
+  (* not over a caller's formal radicals (the presentation's symbols for the
+     roots of a RootSum, in a private context): Simplify there is a
+     multivariate computation that its CPU budget does not stop under the
+     pinned entry, whose TimeConstrained is cooperative (Integrate`Trager
+     defers the asynchronous interrupt): 55 s of the 61 s of
+     ((2 x + 1)/(x + a))^(1/6), on one argument in a, x and a formal radical.
+     The collected form alone is an identity as well (TRAGER_PARAMETERS
+     section 23.1).  Over the parameters alone it still runs: it is what
+     makes D[Log[x - b + (x^3 + a)^(1/3)] + ..., x] a single logarithm *)
+  s = If[!FreeQ[a, sy_Symbol /; StringEndsQ[Context[sy], "Private`"] && Context[sy] =!= "Trager`Private`"], a,
+    Quiet[Internal`CPUTimeConstrained[Simplify[a], collectArgTime[], a]]];
   cands = DeleteDuplicates[{collectRadicalArg[s, gs, x], collectRadicalArg[a, gs, x]}];
   First[SortBy[Append[Select[cands, LeafCount[#] <= LeafCount[a] &], a], LeafCount]]];
 
