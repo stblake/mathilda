@@ -286,6 +286,20 @@ tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrb
     If[msym > 1 && !PrimeQ[msym], orb = tragerOrbitLogTerms[ctx, True]; orbSym = True]];
   If[orb === $Failed, Return[$Failed]];
   tragerNoteRoute[If[TrueQ[msym > 1] && !PrimeQ[msym] && orbSym, "SymmetrisedOrbit", "Orbit"]];
+  (* over Q(parameters) the exact residual is rational-function arithmetic in
+     the parameters (25 of 34 s on 1/((x^4 + b)^2 (x^4 + a)^(1/4))).  A zero
+     residual is first read at two specialisations (paramResidualZeroQ): the
+     logarithmic part is then taken, and the ANSWER is proved by the final
+     exact check (antiderivativeQ); if that check fails, TragerIntegrate runs
+     again with the exact residual (tragerSpecResidualOff).  A nonzero or
+     undecided specialised residual takes the exact route, so every
+     certificate is the exact residual's, as before
+     (tragerOption["SpecializedResidual"]) *)
+  If[tragerParams =!= {} && TrueQ[tragerOption["SpecializedResidual"]] && !TrueQ[tragerSpecResidualOff] &&
+     paramResidualZeroQ[ctx, r, orb],
+    tragerSpecResidualUsed = True;
+    tragerNoteRoute["SpecializedResidual"];
+    Return[kauersLogExpressions[ctx, orb, Y], Module]];
   res = kauersResidual[ctx, r, orb];
   If[!afZeroQ[baseField[], res],
     (* a nonzero residual certifies only when its zero test is exact over K0:
@@ -297,6 +311,39 @@ tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrb
     If[!residualCanonicalQ[res], Return[$Failed, Module]];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   kauersLogExpressions[ctx, orb, Y]];
+
+paramResidualZeroQ::usage = "paramResidualZeroQ[ctx, r, logs] is True when the residual r - Sum (log terms) (kauersResidual) vanishes at two specialisations of the parameters where the data stay good: the curve keeps its degree and squarefree decomposition, every residue factor keeps its degree and stays irreducible and squarefree over Q, and no denominator vanishes. A zero residual over Q(params) specialises to zero; a nonzero one vanishes only on a proper subvariety, so two points are a probabilistic zero test -- used only to take an answer, which the final exact check then proves (tragerOrbitLogPart). False otherwise (the exact residual decides).";
+paramResidualZeroQ[ctx_Association, r_List, logs_List] := Module[{hits = 0, v},
+  Do[
+    v = paramResidualAt[ctx, r, logs, paramSpecializationPoint[tragerParams, 17 try + 5]];
+    If[v === False, Return[False, Module]];
+    If[v === True, hits++];
+    If[hits >= 2, Return[True, Module]],
+    {try, 1, 16}];
+  False];
+
+paramResidualAt::usage = "paramResidualAt[ctx, r, logs, sigma] is True or False as the residual of the log terms logs vanishes at the specialisation sigma of the parameters, or None when sigma is not good for the data (see paramResidualZeroQ).";
+paramResidualAt[ctx_Association, r_List, logs_List, sigma_List] := Module[
+  {B = ctx["B"], Z = ctx["Z"], x, c0, r0, l0, G0, v},
+  x = B["x"];
+  c0 = ctx /. sigma; r0 = Together /@ (r /. sigma); l0 = logs /. sigma;
+  If[!FreeQ[{c0["B"], r0, l0}, ComplexInfinity | Indeterminate | DirectedInfinity], Return[None, Module]];
+  G0 = Together[c0["B"]["G"]];
+  If[Exponent[G0, x] =!= Exponent[B["G"], x] ||
+     paramSquarefreeProfile[Numerator[G0], x] =!= paramSquarefreeProfile[Numerator[Together[B["G"]]], x], Return[None, Module]];
+  Do[With[{q = Together[l0[[i, 1]]], q1 = logs[[i, 1]]},
+      If[Exponent[Numerator[q], Z] =!= Exponent[Numerator[Together[q1]], Z] ||
+         Length[Select[FactorList[Numerator[q]], !FreeQ[#[[1]], Z] &]] =!= 1 ||
+         Select[FactorList[Numerator[q]], !FreeQ[#[[1]], Z] &][[1, 2]] =!= 1 ||
+         Together[l0[[i, 2]]] === 0, Return[None, Module]]],
+    {i, Length[l0]}];
+  v = Quiet[Check[catchTrager[Block[{tragerParams = {}}, afZeroQ[baseField[], kauersResidual[c0, r0, l0]]]], $Failed]];
+  Which[v === True, True, v === False, False, True, None]];
+
+tragerSpecResidualUsed::usage = "tragerSpecResidualUsed is True once tragerOrbitLogPart has taken a logarithmic part on the specialised residual (paramResidualZeroQ) during the current TragerIntegrate; tragerSpecResidualOff (True) makes it take the exact residual (the rerun after a failed final check).";
+tragerSpecResidualUsed = False;
+tragerSpecResidualOff = False;
+tragerOption["SpecializedResidual"] = True;
 
 residualCanonicalQ::usage = "residualCanonicalQ[e] is True when e is built only from field elements whose zero test by rc over the base field is exact -- a WHITELIST (theory note E4.4e): heads List, Plus, Times, Power, Rational, Complex; no System` symbol but I (so no Pi, E, Log, Abs, Root, AlgebraicNumber); every exponent rational; every radical (non-integer exponent) of a rational base, and of only ONE such base (1, b^(1/n), ... are then linearly independent over Q(params)(x)). Anything else -- Sqrt[a^2 + 1], Log[a], E^a, a Root beside the radical it equals -- blocks the certificate.";
 residualCanonicalQ[e_] :=
@@ -580,6 +627,27 @@ tragerTranscendentalParameter[f_, x_Symbol, method_String] := Module[{cs, c, a, 
   r = TragerIntegrate[fa, x, method];
   r /. a -> c];
 
+tragerParamRadicals::usage = "tragerParamRadicals[f, x, method] integrates f when it holds radicals of symbolic parameters (Sqrt[a], a^(1/3), as constants or inside a radicand: 1/((x - Sqrt[a]) Sqrt[x^3 + 1]), 1/Sqrt[x^3 + Sqrt[a]]). Each such parameter p, whose radicals have exponents of least common denominator n, becomes p = kappa^n with kappa a fresh parameter: p^(k/n) -> kappa^k. The constant field Q(params)(p^(1/n)) of f is then Q(kappa, ...), a field of rational functions, and f(kappa) is an integrand over it with no algebraic constant. TragerIntegrate runs over Q(kappa, ...) (Phase 4.4); an answer is mapped back with kappa = p^(1/n) and verified (antiderivativeQ): (p^(1/n))^k = p^(k/n) for the principal branches, so it is f itself. A certificate over Q(kappa, ...)-bar is one for f, the constant field being the same. Returns the result, or None when no parameter has a radical or the substitution does not apply (tragerOption[\"ParamRadicals\"]).";
+tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back = {}, fk = f, r, F},
+  ps = tragerParamsOf[f, x];
+  If[ps === {} || !FreeQ[f, _Real | Complex[_Real, _] | Complex[_, _Real]], Return[None, Module]];
+  Do[
+    With[{ns = Cases[{f}, Power[p, e_Rational] :> Denominator[e], {0, Infinity}]},
+      If[ns =!= {},
+        With[{n = LCM @@ ns, k = Unique["Trager`Private`kappa"]},
+          fk = fk /. Power[p, e_Rational] :> k^(e n) /. p -> k^n;
+          AppendTo[back, k -> p^(1/n)]]]],
+    {p, ps}];
+  If[back === {} || !FreeQ[fk, Alternatives @@ (#[[2, 1]] & /@ back)], Return[None, Module]];
+  tragerNoteRoute["ParamRadicals"];
+  r = TragerIntegrate[fk, x, method];
+  (* a verdict: its reason may name kappa at a specialisation, written as p^(1/n) *)
+  If[ListQ[r], Return[r /. str_String :> StringReplace[str,
+      Flatten[{ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm], ToString[#[[1]]] -> ToString[#[[2]], InputForm]} & /@ back]], Module]];
+  F = r /. back;
+  If[antiderivativeQ[f, F, x], F, {"failed", "radicals of parameters: the answer over Q(kappa) did not verify after kappa -> p^(1/n)"}]];
+tragerOption["ParamRadicals"] = True;
+
 generalTorsionFallback::usage = "generalTorsionFallback[f, x, method] integrates f, a rational function of x and one radical b^(1/n) over Q, by the general engine on the curve q Y^n - p = 0 (b = p/q): the route TragerIntegrate takes when the radical torsion's baby-step giant-step search is beyond its budget (tragerOption[\"RadicalTorsionBudget\"]). The general torsion reduces at the first prime with its class number from the L-polynomial (and primes of degree f of the residue field, the curve's own infinity), the second prime without one. Returns the antiderivative in x (Y mapped back to the radical, checked by antiderivativeQ), {\"not elementary\", reason}, or None (another failure: the radical engine's decline stands).";
 generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, Y = Unique["Y"], fy, r, F},
   rad = catchTrager[detectRadical[f, x]];
@@ -698,6 +766,12 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
      Q(a) is the verdict over Q(Pi) (tragerTranscendentalParameter) *)
   With[{tp = tragerTranscendentalParameter[f0, x, method]},
     If[tp =!= None, Return[tp, Module]]];
+  (* radicals of symbolic parameters (Sqrt[a]): the parameter as a power of a
+     fresh one, so the constant field is again a field of rational functions
+     (tragerParamRadicals); only at the outermost entry *)
+  If[tragerParams === {} && tragerAlgConstants === {} && TrueQ[tragerOption["ParamRadicals"]],
+    With[{pr = tragerParamRadicals[f0, x, method]},
+      If[pr =!= None, Return[pr, Module]]]];
   (* constants that only multiply (radicals of rationals, I), over a curve
      over Q: by linearity over Q(constants), one integration over Q per
      coordinate (constantLinearSplit) instead of the residue fields over
@@ -733,12 +807,18 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
              tragerAlgConstants = If[tragerAlgConstants =!= {}, tragerAlgConstants,
                If[AssociationQ[pc], pc["gens"], tragerConstantsOf[f]]],
              tragerParams = If[tragerParams =!= {}, tragerParams, tragerParamsOf[f, x]]},
-    catchTrager[
-      (* Phase 4.4: parameters over Q; with Q(i) or radical constants as well,
-         not yet *)
-      If[tragerParams =!= {} && (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}),
-        throwUnimplemented["Trager:parameters-with-constants", "symbolic parameters together with Q(i) or radical constants"]];
-      tragerIntegrateBody[f, x, method]]];
+    Module[{r0},
+      r0 = Block[{tragerSpecResidualUsed = False}, {catchTrager[
+        (* Phase 4.4: parameters over Q; with Q(i) or radical constants as well,
+           not yet *)
+        If[tragerParams =!= {} && (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}),
+          throwUnimplemented["Trager:parameters-with-constants", "symbolic parameters together with Q(i) or radical constants"]];
+        tragerIntegrateBody[f, x, method]], tragerSpecResidualUsed}];
+      (* a log part taken on the specialised residual that the final check
+         did not confirm: once more with the exact residual *)
+      If[TrueQ[r0[[2]]] && tragerFailQ[r0[[1]]] && r0[[1, 1]] =!= "NonElementary",
+        Block[{tragerSpecResidualOff = True}, catchTrager[tragerIntegrateBody[f, x, method]]],
+        r0[[1]]]]];
   (* the radical torsion past its budget: the same integrand on the curve
      q Y^n = p (Y = (p/q)^(1/n)) by the general engine, mapped back and
      verified; a certificate there is one for f (the same function field) *)
@@ -880,7 +960,11 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
 tragerIntegrateUnnested::usage = "tragerIntegrateUnnested[f, x, un, method] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals: g (flat radicals in u) goes through tragerIntegrateBody, an antiderivative comes back through back and is returned only when antiderivativeQ confirms it over complex x; a certificate for g is a certificate for f (see below); anything else is thrown on as it came.";
 tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, back, sameQ, r, F},
   {g, u, back} = un[[1 ;; 3]]; sameQ = TrueQ[un[[5]]];
-  r = catchTrager[tragerIntegrateBody[g, u, method]];
+  (* the image's own parameters: Unnest may write a parameter p as kappa^2/r
+     (a square root of it the Euler step needs; Unnest`paramSquareUnnest), so
+     the image is over Q(kappa, ...) and p no longer occurs in it *)
+  r = Block[{tragerParams = If[tragerParams === {}, {}, tragerParamsOf[g, u]]},
+    catchTrager[tragerIntegrateBody[g, u, method]]];
   If[tragerFailQ[r],
     (* A proof for the image is a proof for f.  x = phi(u) is rational and
        g = (f o phi) phi' identically, so an elementary F with F' = f would

@@ -4814,6 +4814,54 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
   `docs/notes/TRAGER_PLAN.md`, "Fast ideal and divisor arithmetic: literature and
   design".
 
+**Parameters (v0.7070).** Over Q(params) the radical engine now covers
+four more classes, and its declines name their limitation. The audit behind these changes is
+`docs/notes/TRAGER_PARAMETERS.md` (`tools/trager_param_audit.py`, 265 parametric variants
+checked against their rational baselines).
+- *Nested radicals with a parameter in a conic's leading coefficient.* `Sqrt[b - a x^2 +
+  c x Sqrt[a x^2 - b]]` used to decline. Unnest's Euler step needs `Sqrt[a]`, and
+  `Unnest\`paramSquareUnnest` now writes `a = kappa^2` (more generally `p = kappa^2/r`
+  when the leading coefficient is `r p S^2`). The image is integrated over Q(kappa, b, c),
+  and the answer is mapped back with `kappa = Sqrt[a]` and verified. A certificate over
+  the larger constant field is one over Q(params).
+  - `Sqrt[b - a x^2 + c x s]` (s = `Sqrt[a x^2 - b]`) answers in 4 s.
+  - `1/(b - a x^2 + c x s)^(3/2)` gives an algebraic answer in 0.7 s.
+  - `s/(b - a x^2 + c x s)^(3/2)` is not elementary. It becomes elementary exactly at
+    `c^2 = a`.
+  - Option: `Unnest\`$ParameterSquares`.
+- *Radicals of parameters.* `1/((x - Sqrt[a]) Sqrt[x^3 + 1])` and
+  `1/Sqrt[x^3 + Sqrt[a]]` were `Trager:algebraic-constant`. `tragerParamRadicals` writes
+  `p = kappa^n`, so the constant field Q(params)(p^(1/n)) is again a rational function
+  field Q(kappa, ...). Verdicts carry over, and answers are checked at
+  `kappa = p^(1/n)`. A radical of a multiple of a parameter (`Sqrt[2 a]`) is still out of
+  scope. Option: `tragerOption["ParamRadicals"]`.
+- *Good specialisations* compare the curve's squarefree decomposition: each
+  multiplicity with its total degree. They used to compare a factorisation, and
+  irreducible factors over Q(params) never matched their product at a rational point
+  (internal `NoGoodParameterSpecialization`). Option:
+  `tragerOption["SpecializationProfile"]`.
+- *The orbit log part's residual* is read at two good specialisations first.
+  - On a zero, the log part is taken, and the final exact check proves the answer.
+  - If that check fails, the integration runs again on the exact residual.
+  - Certificates always come from the exact residual.
+  - Example: `1/((x^4 + b)^2 (x^4 + a)^(1/4))` used to fail its check after 34 s. It now
+    answers in 6 s.
+  - Option: `tragerOption["SpecializedResidual"]`.
+- *Root numericalisation.* For a polynomial with machine-real complex coefficients at
+  an MPFR precision, the polynomial body is taken at its exact dyadic value. This was
+  the PossibleZeroQ false negative behind `AntiderivativeCheckFailed` on correct
+  parametric RootSum answers.
+- *In the Automatic cascade*, a Trager answer that keeps a RootSum on a pseudo-elliptic
+  integrand is offered to GeneralisedGoursat. The answer with fewer RootSums, then fewer
+  leaves, is kept, so `Integrate[1/((x^4 + b)^2 (x^4 + a)^(1/4)), x]` stays an
+  ArcTan + ArcTanh.
+- *Remaining gaps.*
+  - Composita and nested radicals that Unnest cannot flatten over Q(params): the
+    general-curve engine does not take parameters, and the decline says so.
+  - Some degree-6 radicals over Q(a) time out (`(x^2 + b)/x (x^4 + a)^(1/6)`).
+  - Generic answers and certificates hold off a proper subvariety of parameter values.
+    There is no `ConditionalExpression` for the special values yet.
+
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.

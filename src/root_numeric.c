@@ -1191,9 +1191,20 @@ static Expr* root_numericalize_uncached(const Expr* root_expr, NumericSpec spec)
      * above decline; solve over C and number the roots as the reference does
      * (nroots_root_complex). */
     if (root_body_has_complex(body)) {
+        /* As in root_body_to_real_coeffs: with machine reals in the body an
+         * MPFR request must not let Expand do the coefficient arithmetic in
+         * doubles, or every root is pinned at 53 bits however high the rung
+         * (a RootSum with complex sampled coefficients then held a 2^-60
+         * residual through 1000 bits, and PossibleZeroQ read a correct
+         * parametric Trager antiderivative, 1/((x^4 + b)^2 (x^4 + a)^(1/4)),
+         * as nonzero at a complex sampled b).  A machine real IS an exact
+         * dyadic rational: expand its exact value, round once at wp. */
+        Expr* exact_body = (!want_machine && root_body_has_machine_real(body))
+                         ? internal_exact_value(body) : NULL;
         Expr* s1 = make_slot1();
-        r = nroots_root_complex(body, s1, k, (long)target_bits, want_machine);
+        r = nroots_root_complex(exact_body ? exact_body : body, s1, k, (long)target_bits, want_machine);
         expr_free(s1);
+        if (exact_body) expr_free(exact_body);
     }
     return r;
 }

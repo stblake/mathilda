@@ -469,9 +469,14 @@ paramSpecializeValue[e_, sigma_List] := Module[{t = Together[e], d},
   d = Together[Denominator[t] /. sigma];
   If[d === 0, $Failed, Together[(Numerator[t] /. sigma)/d]]];
 
-paramSquarefreeProfile::usage = "paramSquarefreeProfile[p, x] is the sorted list {{deg_x, multiplicity}, ...} of the squarefree factors of p involving x.";
-paramSquarefreeProfile[p_, x_Symbol] := Sort[{Exponent[#[[1]], x], #[[2]]} & /@
-  Select[tragerSquareFreeList[Expand[p]], !FreeQ[#[[1]], x] &]];
+paramSquarefreeProfile::usage = "paramSquarefreeProfile[p, x] is the sorted list {{deg_x, multiplicity}, ...} of the squarefree decomposition of p in x: for each multiplicity the total degree of the factors of p that occur to it. Only the decomposition is compared, not a factorisation: tragerSquareFreeList may return irreducible factors over Q(params) (two quadratics) where it returns their product at a specialisation (one quartic), and the specialisation is good for the curve exactly when every multiplicity keeps its degree.";
+paramSquarefreeProfile[p_, x_Symbol] := Module[{fl = Select[tragerSquareFreeList[Expand[p]], !FreeQ[#[[1]], x] &]},
+  If[TrueQ[tragerOption["SpecializationProfile"]],
+    Sort[{Total[Exponent[#, x] & /@ #[[All, 1]]], #[[1, 2]]} & /@ GatherBy[fl, Last]],
+    (* the former profile: the list of factors as returned, which compared a
+       factorisation over Q(params) with a squarefree part at a0 *)
+    Sort[{Exponent[#[[1]], x], #[[2]]} & /@ fl]]];
+tragerOption["SpecializationProfile"] = True;
 
 paramPlaceDegree::usage = "paramPlaceDegree[F, Bp, N, G, Ep, a, m, x] is the degree over F of the divisor of the residue places with residue a: deg gcd(Bp, N^m G - a^m Ep^m).";
 paramPlaceDegree[F_Association, Bp_, N_, G_, Ep_, a_, m_Integer, x_Symbol] :=

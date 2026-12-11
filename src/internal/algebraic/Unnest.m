@@ -58,6 +58,9 @@ BeginPackage["Unnest`", {"Mathilda`"}];
 
 UnnestRadicals::usage = "UnnestRadicals[f, x] rewrites f, an algebraic function of x with nested radicals, by exact changes of variable x = phi(u) (Lemma 3.2 flattening of Moebius radicands, the Euler parametrisation of a conic, a conic in x^k) into g(u) = f(phi(u)) phi'(u), rational in u and flat radicals. It returns {g, u, back, own, sameFieldQ}: back maps an antiderivative of g in u to one of f in x through the literal generators (u is a radical of f), own is {} and sameFieldQ is True (the image field is the integrand's). $Failed when the steps do not reach flat radicals.";
 
+$ParameterSquares::usage = "Unnest`$ParameterSquares (default True): when the Euler step needs a square root of a conic's leading coefficient c2 = r p S^2 that Q(params) does not hold (one parameter p of odd multiplicity), UnnestRadicals writes p = kappa^2/r and unnests over Q(kappa, ...); the answer is mapped back with kappa = Sqrt[r p] (paramSquareUnnest). False: such an integrand is not unnested, as before.";
+$ParameterSquares = True;
+
 NestedRadicalQ::usage = "NestedRadicalQ[f, x] is True when f has a radical b^r (r a non-integer rational) whose base b holds another radical depending on x.";
 
 Begin["`Private`"];
@@ -187,8 +190,51 @@ pickStep[e_, v_Symbol] := Module[{inner = innerBases[e, v], s},
   Do[s = conicPowerStep[e, v, b]; If[s =!= None, Return[s, Module]], {b, inner}];
   None];
 
-UnnestRadicals[f_, x_Symbol] := Module[{e = f, v = x, backs = {}, s, iter = 0},
+UnnestRadicals[f_, x_Symbol] := Module[{r},
   If[! NestedRadicalQ[f, x] || ! algebraicQ[f, x], Return[$Failed]];
+  r = unnestCore[f, x];
+  If[r =!= $Failed || ! TrueQ[$ParameterSquares], r, paramSquareUnnest[f, x]]];
+
+(* Parameters whose square root the Euler step needs.  The conic
+   y^2 = c0 + c1 v + c2 v^2 has the Euler parameter w = y + alpha v only when
+   alpha^2 = c2 has a root in the constant field; with c2 = r p S^2 (r
+   rational, p ONE symbolic parameter of odd multiplicity, S in Q(params)) and
+   no rational point it has none over Q(params), and the step fails
+   (Sqrt[b - a x^2 + c x Sqrt[a x^2 - b]]).  The parameter is then written
+   p = kappa^2/r, kappa a new symbol: c2 = (kappa S)^2 and the Euler step runs
+   over Q(kappa, ...).  This is the same function (f /. p -> kappa^2/r at
+   kappa = Sqrt[r p] is f itself, every radical literally the same), over the
+   constant field Q(params)(Sqrt[r p]), an algebraic extension of Q(params):
+   an answer G(kappa) with D[G] = f(kappa^2/r) identically in kappa is one at
+   kappa = Sqrt[r p] (back maps kappa -> Sqrt[r p], the caller verifies); and
+   a certificate over the larger constant field is one over Q(params), since
+   an elementary integral of f over Q(params)-bar is one over the extension
+   (sameFieldQ stays True: the certificates transfer in the direction the
+   caller relies on). *)
+paramSquareCandidates[f_, x_Symbol] := Module[{out = {}},
+  Do[With[{q = Expand[Together[b]]},
+      If[PolynomialQ[q, x] && Exponent[q, x] === 2 && degreeOf[f, b, x] === 2,
+        With[{c2 = Coefficient[q, x, 2]},
+          If[FreeQ[c2, x] && ! NumberQ[c2],
+            Module[{fl = FactorList[Together[c2]], r = 1, odd = {}},
+              Do[Which[NumberQ[fe[[1]]], r = r fe[[1]]^fe[[2]],
+                       OddQ[fe[[2]]], AppendTo[odd, fe[[1]]]], {fe, fl}];
+              If[Length[odd] === 1 && Head[odd[[1]]] === Symbol && Denominator[Together[c2]] === 1,
+                AppendTo[out, {odd[[1]], r}]]]]]]],
+    {b, innerBases[f, x]}];
+  DeleteDuplicates[out]];
+
+paramSquareUnnest[f_, x_Symbol] := Module[{k, res},
+  Do[
+    k = Unique["kappa"];
+    res = unnestCore[f /. pr[[1]] -> k^2/pr[[2]], x];
+    If[res =!= $Failed,
+      With[{bk = res[[3]], kk = k, lit = Sqrt[pr[[2]] pr[[1]]]},
+        Return[{res[[1]], res[[2]], Function[G, bk[G] /. kk -> lit], {}, True}, Module]]],
+    {pr, paramSquareCandidates[f, x]}];
+  $Failed];
+
+unnestCore[f_, x_Symbol] := Module[{e = f, v = x, backs = {}, s, iter = 0},
   While[NestedRadicalQ[e, v],
     If[++iter > 8, Return[$Failed, Module]];
     s = pickStep[e, v];

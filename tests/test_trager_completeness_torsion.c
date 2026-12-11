@@ -207,8 +207,12 @@ static void test_audit_current(void) {
             " !StringContainsQ[src, \"throwUnimplemented[\\\"Trager:constant-outside-field\\\"\"] &&"
             " !StringContainsQ[src, \"throwUnimplemented[\\\"TorsionModP:\"] &&"
             " !StringContainsQ[src, \"throwUnimplemented[\\\"TragerGeneral:constantField\\\"\"]]");
-    /* still outside the claim (parameters, transcendental constants): their sites */
-    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + Sqrt[tcA]], x][[2]] === \"algebraic constant in the integrand (a number-field constant field)\"");
+    /* a radical of a parameter is a new parameter now (tragerParamRadicals,
+       docs/notes/TRAGER_PARAMETERS.md): decided; a radical of a multiple of a
+       parameter keeps its site */
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + Sqrt[tcA]], x][[1]] === \"not elementary\"");
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + Sqrt[2 tcA]], x][[2]] === \"algebraic constant in the integrand (a number-field constant field)\"");
+    /* still outside the claim (transcendental constants): their sites */
     TR_TRUE("Trager`TragerIntegrate[Sqrt[x]/(x + Pi + E), x][[2]] === \"integrand is not a rational function of x and the radical over Q\"");
 }
 

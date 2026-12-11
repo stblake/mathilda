@@ -1,0 +1,141 @@
+# trager_param_corpus.tsv -- parametric integrands for tools/trager_param_audit.py
+# (the audit of Integrate[f, x, Method -> "Trager"] over Q(params)).
+#
+# Columns (tab separated):  id  class  f(x, a, b)  base  positions  source
+#   f          the integrand with symbolic parameters a and/or b
+#   base       the rational values of the parameters that give the source
+#              integrand back (the baseline over Q), e.g. a=1,b=2
+#   positions  where each parameter sits: R radicand, D denominator (outside
+#              the radical), N numerator, several letters when it is in more
+#              than one place
+#   source     the corpus case the integrand was taken from (trager stress
+#              corpus id, benchmark 265 family, fixture), or "new"
+# The audit runs every variant: all parameters symbolic, and (for two
+# parameters) each one alone with the other at its base value.
+# Integrands written D[G, x] are derivatives of elementary G (always elementary).
+g0-01	sqrt-g0	x^2/Sqrt[x^2 - a]	a=3	a:R	binom-001
+g0-02	sqrt-g0	1/((x - b)*Sqrt[x^2 + a])	a=1,b=2	a:R,b:D	third-004
+g0-03	sqrt-g0	1/(x*Sqrt[x^2 - 2*x + a])	a=3	a:R	third-006
+g0-04	sqrt-g0	(b*x - 1)/((x + 1)*Sqrt[x^2 - x + a])	a=1,b=2	a:R,b:N	ratrad-003
+g0-05	sqrt-g0	1/((x^2 + b)*Sqrt[x^2 + a])	a=1,b=2	a:R,b:D	new
+g0-06	sqrt-g0	x/((x^2 + b)*Sqrt[x^2 + a])	a=2,b=3	a:R,b:D	new
+g0-07	sqrt-g0	Sqrt[x^2 + a]/(x - b)	a=1,b=2	a:R,b:D	new
+g0-08	sqrt-g0	1/((x + b)^2*Sqrt[x^2 + a])	a=1,b=1	a:R,b:D	new
+g0-09	sqrt-g0	1/Sqrt[a*x^2 + b*x + 1]	a=1,b=1	a:R,b:R	hyper-003
+g0-10	sqrt-g0	x^3/Sqrt[x + a]	a=3	a:R	ratrad-027
+g0-11	sqrt-g0	(x^2 + a)/((x + b)*Sqrt[x^2 - x + 1])	a=1,b=1	a:N,b:D	ratrad-003
+g0-12	sqrt-g0	1/((x - b)^2*(x^2 + 1)^(3/2))	b=2	b:D	new
+g0-13	ratradicand	Sqrt[(x + a)/(x - b)]	a=1,b=1	a:R,b:R	ratradicand-001
+g0-14	ratradicand	Sqrt[(x + 1)/(x - b)]/(x - a)	a=2,b=1	a:D,b:R	ratradicand-016
+g0-15	ratradicand	x*Sqrt[(x - a)/(x + b)]	a=1,b=2	a:R,b:R	ratradicand-005
+g0-16	ratradicand	Sqrt[(2*x - a)/(3*x + 5)]/(x + b)	a=1,b=1	a:R,b:D	ratradicand-018
+g1-01	sqrt-g1	1/((x - b)*Sqrt[x^3 + a])	a=1,b=2	a:R,b:D	third-013
+g1-02	sqrt-g1	1/(x*Sqrt[x^3 + a])	a=1	a:R	third-011
+g1-03	sqrt-g1	(x^2 - a)/((x^2 + a)*Sqrt[x^4 + a^2])	a=1	a:RDN	goursat-001
+g1-04	sqrt-g1	(x^2 - 1)/((x^2 + 1)*Sqrt[x^4 + a])	a=1	a:R	goursat-001
+g1-05	sqrt-g1	x/((x^2 + b)*Sqrt[x^4 + a])	a=1,b=1	a:R,b:D	goursat-016
+g1-06	sqrt-g1	1/(x*Sqrt[x^4 + a])	a=1	a:R	third-017
+g1-07	sqrt-g1	1/((x - b)*Sqrt[x^4 + a])	a=1,b=2	a:R,b:D	third-020
+g1-08	sqrt-g1	x/Sqrt[x^4 + a*x^2 + b]	a=-3,b=1	a:R,b:R	evensub-003
+g1-09	sqrt-g1	(x^2 + 1)/((x^2 - 1)*Sqrt[x^4 + a*x^2 + 1])	a=1	a:R	goursat-002
+g1-10	sqrt-g1	(x^2 - 1)/((x^2 + b*x + 1)*Sqrt[x^4 + a*x^2 + 1])	a=3,b=1	a:R,b:D	recip-007
+g1-11	sqrt-g1	x/Sqrt[x^4 + 10*x^2 - 96*x - a]	a=71	a:R	goursat-003
+g1-12	sqrt-g1	1/Sqrt[x^3 + a]	a=1	a:R	hyper-005
+g1-13	sqrt-g1	x/Sqrt[x^3 - x + a]	a=1	a:R	hyper-006
+g1-14	sqrt-g1	1/((x^2 + b)*Sqrt[x^3 + a])	a=1,b=2	a:R,b:D	new
+g1-15	sqrt-g1	(x - 1)/((x + 1)*Sqrt[x^3 + a*x^2 + x])	a=1	a:R	goursat-022
+g1-16	sqrt-g1	1/((x - 3)*Sqrt[x^3 - a*x])	a=1	a:R	third-016
+g1-17	sqrt-g1	1/((x - b)*Sqrt[x^3 - x])	b=3	b:D	third-016
+g1-18	sqrt-g1	1/((x - b)*Sqrt[x^3 + x + a])	a=1,b=0	a:R,b:D	third-030
+g1-19	sqrt-g1	(x^2 - a)/((x^2 + a)*Sqrt[x^4 + b*x^2 + a^2])	a=1,b=1	a:RDN,b:R	goursat-005
+g1-20	sqrt-g1	(x^2 - 2)/((x^2 + 2)*Sqrt[x^4 + a])	a=4	a:R	goursat-023
+g1-21	sqrt-g1	(3*x^2 + a)/((x^2 - 1)*Sqrt[x^4 - x^2])	a=1	a:N	goursat-017
+g1-22	sqrt-g1	1/((x - b)*Sqrt[x^4 + x^2 + a])	a=1,b=2	a:R,b:D	third-028
+g2-01	sqrt-g2	x^3/Sqrt[x^5 - x + a]	a=1	a:R	hyper-011
+g2-02	sqrt-g2	1/((x - b)*Sqrt[x^5 + a])	a=1,b=2	a:R,b:D	new
+g2-03	sqrt-g2	(x^6 + b)/((x^6 - 1)*Sqrt[x^6 + a])	a=1,b=2	a:R,b:N	goursat-018
+g2-04	sqrt-g2	x^2/Sqrt[x^6 + a]	a=1	a:R	binom-030
+g2-05	sqrt-g2	x^2/((x^3 + b)*Sqrt[x^6 + a])	a=1,b=2	a:R,b:D	new
+g2-06	sqrt-g2	(5*x^4 + a)/Sqrt[x^5 + a*x + b]	a=1,b=1	a:RN,b:R	goursat-019
+g2-07	sqrt-g2	1/(x*Sqrt[x^6 + a])	a=1	a:R	new
+c3-01	cbrt	1/(x^3 + a)^(1/3)	a=1	a:R	goursat-006
+c3-02	cbrt	x^2/(x^3 + a)^(1/3)	a=1	a:R	binom-004
+c3-03	cbrt	x/((x^3 + a)^(1/3)*(x^3 - b))	a=1,b=2	a:R,b:D	goursat-007
+c3-04	cbrt	x/((x^3 + b)*(x^3 + a)^(1/3))	a=1,b=8	a:R,b:D	goursat-008
+c3-05	cbrt	(x^3 - b)/((x^3 + a)^(2/3)*(x^3 + 4))	a=1,b=2	a:R,b:N	goursat-009
+c3-06	cbrt	1/((x - b)*(x^3 + a)^(1/3))	a=1,b=3	a:R,b:D	torsion-001
+c3-07	cbrt	1/((x + b)*(x^3 + a)^(1/3))	a=2,b=2	a:R,b:D	torsion-003
+c3-08	cbrt	x/((x - b)*(x^3 + a)^(2/3))	a=2,b=2	a:R,b:D	torsion-005
+c3-09	cbrt	(x^2 + b)/((x^2 + 1)*(x^3 + a*x)^(1/3))	a=1,b=2	a:R,b:N	goursat-020
+c3-10	cbrt	x^3/(x^2 + a)^(1/3)	a=2	a:R	binom-002
+c3-11	cbrt	1/(x^2 - a)^(1/3)	a=1	a:R	binom-019
+c3-12	cbrt	x*(x^2 + a)^(1/3)	a=1	a:R	cheb-001
+c3-13	cbrt	x^3*(b*x^3 - a)^(2/3)	a=1,b=2	a:R,b:R	cheb-014
+c3-14	cbrt	1/(x*(x^3 + a)^(1/3))	a=1	a:R	new
+c3-15	cbrt	1/((x + b)*(x^2 - a)^(1/3))	a=3,b=2	a:R,b:D	new
+c3-16	cbrt	1/((2*x - b)*(x^3 - a)^(1/3))	a=1,b=1	a:R,b:D	torsion-004
+c3-17	cbrt	x/((x^2 + b)*(x^3 + a)^(1/3))	a=1,b=1	a:R,b:D	new
+c3-18	cbrt	1/(x^3 + a*x + 1)^(1/3)	a=1	a:R	super-005
+q4-01	qrt	1/((x^4 + b)^2*(x^4 + a)^(1/4))	a=1,b=2	a:R,b:D	task-witness
+q4-02	qrt	1/((x^2 + b)*(x^4 + a)^(1/4))	a=1,b=1	a:R,b:D	goursat-014
+q4-03	qrt	(x^2 - b)/((x^2 + b)*(x^4 + a)^(1/4))	a=1,b=1	a:R,b:DN	goursat-015
+q4-04	qrt	1/(x^4 + a)^(1/4)	a=1	a:R	goursat-010
+q4-05	qrt	x^2/(x^4 - a)^(3/4)	a=1	a:R	goursat-011
+q4-06	qrt	1/(x*(x^4 + a)^(1/4))	a=1	a:R	goursat-012
+q4-07	qrt	(x^4 - b)/((x^4 + a)^(1/4)*x^2)	a=1,b=1	a:R,b:N	goursat-013
+q4-08	qrt	1/((x^2 - b)*(x^4 - 4*x^2 + a)^(1/4))	a=1,b=2	a:R,b:D	goursat-021
+q4-09	qrt	1/((x^2 + b)*(x^3 + a)^(1/4))	a=1,b=1	a:R,b:D	torsion-006
+q4-10	qrt	x/((x^2 + b)*(x^3 + a)^(3/4))	a=1,b=2	a:R,b:D	torsion-008
+q4-11	qrt	x^6/((b + x^4)*(2*x^4 - a)^(3/4))	a=3,b=2	a:R,b:D	minimal-field-example
+q4-12	qrt	(a*x^2 + b)/((3*x^4 - 4)*(x^2 + 1)^(1/4))	a=4,b=-5	a:N,b:N	fast-ideal-example
+q4-13	qrt	(4*x^2 - 5)/((3*x^4 - b)*(x^2 + a)^(1/4))	a=1,b=4	a:R,b:D	fast-ideal-example
+q4-14	qrt	x^3/(x^4 - a)^(1/4)	a=1	a:R	binom-013
+q4-15	qrt	1/((x^2 - a)*(x^4 - 6*x^2 + 1)^(1/4))	a=3	a:D	torsion-011
+q4-16	qrt	1/((x^2 + b)*(x^4 + a)^(1/4))	a=4,b=2	a:R,b:D	torsion-012
+n5-01	n5plus	x/(x + b)*(x^2 + a)^(1/5)	a=3,b=2	a:R,b:D	torsion-015
+n5-02	n5plus	(x - 1)/(x + 1)*(x^2 + a)^(2/5)	a=2	a:R	torsion-016
+n5-03	n5plus	(x^2 + b)/x*(x^4 + a)^(1/6)	a=2,b=1	a:R,b:N	torsion-009
+n5-04	n5plus	x^5*(x^2 + a)^(1/6)	a=1	a:R	cheb-016
+n5-05	n5plus	1/(x^4 + x + a)^(1/5)	a=1	a:R	super-007
+n5-06	n5plus	x^3*(x + a)^(1/4)	a=2	a:R	ratrad-026
+n5-07	n5plus	x/(x - b)*(x + a)^(-1/3)	a=2,b=2	a:R,b:D	ratrad-033
+n5-08	ratradicand	((x + a)/(x - b))^(1/3)	a=1,b=1	a:R,b:R	ratradicand-002
+n5-09	ratradicand	((1 - x)/(a + x))^(1/4)	a=1	a:R	ratradicand-004
+n5-10	ratradicand	1/(x^2*((x + 1)/(x - a))^(1/5))	a=1	a:R	ratradicand-008
+n5-11	ratradicand	((2*x + 1)/(x + a))^(1/6)	a=3	a:R	ratradicand-009
+d-01	deriv	D[Sqrt[x^3 + a]/(x - b), x]	a=1,b=2	a:R,b:D	new
+d-02	deriv	D[Log[x^2 + Sqrt[x^4 + a]], x]	a=1	a:R	new
+d-03	deriv	D[Log[x + b + Sqrt[x^3 + a]], x]	a=1,b=1	a:R,b:D	new
+d-04	deriv	D[(x^4 + a)^(3/4)/x^3, x]	a=1	a:R	new
+d-05	deriv	D[Log[x + (x^3 + a)^(1/3)], x]	a=1	a:R	new
+d-06	deriv	D[Log[Sqrt[x^4 + a] + b*x^2 + 1], x]	a=1,b=2	a:R,b:N	new
+d-07	deriv	D[Log[1 + x*(x^4 + a)^(1/4)], x]	a=1	a:R	new
+d-08	deriv	D[Log[x - b + (x^3 + a)^(1/3)] + x*(x^3 + a)^(2/3), x]	a=1,b=2	a:R,b:D	new
+d-09	deriv	D[ArcTan[Sqrt[x^4 + a]/x], x]	a=1	a:R	new
+d-10	deriv	D[Log[(x^2 + b)*Sqrt[x^3 + a] + x^3 + 1], x]	a=1,b=2	a:R,b:D	new
+d-11	deriv	D[Log[x^2 + (x^6 + a)^(1/3)], x]	a=2	a:R	new
+d-12	deriv	D[Log[x*Sqrt[x^4 + a] + x^2 + b], x]	a=3,b=1	a:R,b:D	new
+sp-01	sqrtparam	1/((x - Sqrt[a])*Sqrt[x^3 + 1])	a=4	a:D	trager-plan
+sp-02	sqrtparam	1/Sqrt[x^3 + Sqrt[a]]	a=4	a:R	trager-plan
+sp-03	sqrtparam	1/((x - Sqrt[a])*(x^3 + 1)^(1/3))	a=9	a:D	new
+sp-04	sqrtparam	1/((x - Sqrt[a] - Sqrt[b])*(x^3 + 1)^(1/3))	a=4,b=1	a:D,b:D	task-witness
+sp-05	sqrtparam	1/((x^2 - a)*(x^3 + 1)^(1/3))	a=4	a:D	new
+sp-06	sqrtparam	1/((x^2 - a)*Sqrt[x^3 + 1])	a=4	a:D	new
+gc-01	general	Sqrt[x + Sqrt[x^2 + a]]	a=1	a:R	classic-01
+gc-02	general	1/Sqrt[a + Sqrt[x]]	a=1	a:R	classic-03
+gc-03	general	1/(Sqrt[x] + (x + a)^(1/3))	a=0	a:R	classic-12
+gc-04	general	1/(Sqrt[x + a] + Sqrt[x - b])	a=1,b=1	a:R,b:R	classic-13
+gc-05	general	Sqrt[x]/(1 + (x + a)^(1/3))	a=1	a:R	classic-14
+gc-06	general	(Sqrt[x] + (x + a)^(1/3))/(x + b)	a=1,b=2	a:R,b:D	classic-15
+gc-07	general	Sqrt[x + a*Sqrt[x]]	a=1	a:R	classic-05
+gc-08	general	Sqrt[a + Sqrt[x]]/x	a=1	a:R	classic-04
+gc-09	general	1/((x + a)^(1/3)*Sqrt[x^2 + 1])	a=1	a:R	new
+gc-10	general	(1 + x)^(1/3)/(Sqrt[x] + a)	a=1	a:D	classic-11
+nr-01	general	Sqrt[b - a*x^2 + c*x*Sqrt[-b + a*x^2]]	a=1,b=1,c=1	a:R,b:R,c:R	coordinator
+nr-02	general	Sqrt[1 - a*x^2 + x*Sqrt[a*x^2 - 1]]	a=1	a:R	coordinator
+nr-03	general	Sqrt[b - x^2 + c*x*Sqrt[x^2 - b]]	b=1,c=2	b:R,c:R	coordinator
+nr-04	general	Sqrt[-b + a*x^2]/(b - a*x^2 + c*x*Sqrt[-b + a*x^2])^(3/2)	a=1,b=1,c=1	a:R,b:R,c:R	coordinator
+nr-05	general	Sqrt[x^2 - b]/(b - x^2 + c*x*Sqrt[x^2 - b])^(3/2)	b=1,c=2	b:R,c:R	coordinator
+nr-06	general	1/(b - a*x^2 + c*x*Sqrt[-b + a*x^2])^(3/2)	a=1,b=1,c=1	a:R,b:R,c:R	coordinator
+nr-07	general	Sqrt[b - a*x^2 + c*x*Sqrt[-b + a*x^2]]/(b + a*x^2)^2	a=1,b=1,c=1	a:RD,b:RD,c:R	coordinator
+nr-08	general	Sqrt[b - a*x^2 + c*x*Sqrt[-b + a*x^2]]/(b - a*x^2 - c*x*Sqrt[-b + a*x^2])	a=1,b=1,c=1	a:RD,b:RD,c:RD	coordinator

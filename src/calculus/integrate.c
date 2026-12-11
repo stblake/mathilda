@@ -2739,11 +2739,40 @@ static Expr* run_cascade_decider_call(Expr* call, const char* head, double budge
 /* The budgeted first attempt.  *expired is set when the budget ran out: the
  * cascade then resumes the method, unbudgeted, once every other elementary
  * stage has had its turn (try_cascade_resumed). */
+/* The number of RootSum subexpressions of e. */
+static size_t count_rootsums(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    size_t n = head_is(e, SYM_RootSum) ? 1 : 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        n += count_rootsums(e->data.function.args[i]);
+    return n;
+}
+
+static Expr* try_goursat(Expr* f, Expr* x);
+
 static Expr* try_trager_cascade(Expr* f, Expr* x, bool* nonelem, bool* expired) {
     if (!cascade_gate_trager(f, x)) return NULL;
-    return run_cascade_decider("Integrate`Trager",
-                               cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
-                               f, x, nonelem, expired);
+    Expr* rt = run_cascade_decider("Integrate`Trager",
+                                   cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
+                                   f, x, nonelem, expired);
+    /* A Trager answer that keeps a RootSum on a pseudo-elliptic integrand:
+     * GeneralisedGoursat (stage 17, which used to answer these when the Trager
+     * stage ran out of budget over Q(params)) is offered the integrand, and its
+     * verified answer is kept when it has fewer RootSums, or as many and fewer
+     * leaves.  1/((x^4 + b)^2 (x^4 + a)^(1/4)): Trager's RootSum of degree 4
+     * over Q(a, b) (leaf 290) against Goursat's ArcTan + ArcTanh (leaf 116). */
+    if (rt && count_rootsums(rt) > 0 && has_pseudoelliptic_radical(f, x)) {
+        Expr* rg = try_goursat(f, x);
+        if (rg) {
+            size_t nt = count_rootsums(rt), ng = count_rootsums(rg);
+            if (ng < nt || (ng == nt && leaf_count_internal(rg, true) < leaf_count_internal(rt, true))) {
+                expr_free(rt);
+                return rg;
+            }
+            expr_free(rg);
+        }
+    }
+    return rt;
 }
 
 /* Bertrand runs before Trager on its narrower class (one square root, genus

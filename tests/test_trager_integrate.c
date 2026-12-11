@@ -509,12 +509,14 @@ static void test_messages(void) {
     TR_TRUE("MatchQ[Quiet[Check[Integrate[x^Sqrt[2], x, Method -> \"Trager\"], tiCaught]], tiCaught]");
     /* the result itself is unchanged: unevaluated */
     TR_TRUE("Quiet[Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]] === Integrate[Exp[x]/Sqrt[x], x, Method -> \"Trager\"]");
-    /* Phase 4.4 step 4: a radical OF a parameter (Sqrt[a]) stays out of scope --
-       the constant field would be Q(a)(Sqrt[a]), not Q(a) -- while a radical
-       over Q(a) in x is answered (params_ok).  As an x-free factor it comes
-       out (tragerConstantFactor, Trager completeness) */
+    /* a radical OF a parameter (Sqrt[a]): the constant field Q(a)(Sqrt[a])
+       is Q(kappa), a = kappa^2 (tragerParamRadicals, the parameters audit);
+       it was out of scope (Integrate::incomplete) before.  As an x-free
+       factor it comes out (tragerConstantFactor, Trager completeness) */
     TI_SILENT("Integrate[Sqrt[a]/Sqrt[1 + x^2], x, Method -> \"Trager\"]", "Integrate::");
-    TI_PRINTS("Integrate[1/(x Sqrt[x^2 + Sqrt[a]]), x, Method -> \"Trager\"]", "Integrate::incomplete");
+    TI_SILENT("Integrate[1/(x Sqrt[x^2 + Sqrt[a]]), x, Method -> \"Trager\"]", "Integrate::");
+    TR_TRUE("Module[{f = 1/(x Sqrt[x^2 + Sqrt[a]]), r}, r = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[r, Integrate] && PossibleZeroQ[D[r, x] - f]]");
     TI_SILENT("Integrate[1/((x - a) Sqrt[x^2 + 1]), x, Method -> \"Trager\"]", "Integrate::");
     TI_SILENT("Integrate[(x^4 + 1)^(-1/4), x, Method -> \"TragerKauers\"]", "Integrate::");
     TI_SILENT("Integrate[5/((x - 3) Sqrt[x^3 - 2]), x, Method -> \"TragerKauers\"]", "Integrate::");
