@@ -630,6 +630,23 @@ static int tm_to_b(fmpq_poly_struct* out, const fmpq_poly_struct* V, const fmpq_
 
 /* the structure constants, the connection matrix M, 1/Q_Y in the basis b,
  * r; checks the structure of M at infinity */
+
+/* The squarefree part of f, as f / gcd(f, f').   fmpz_poly_squarefree_part
+ * is newer than FLINT 3.4.0, which distributions still ship
+ * (Ubuntu's apt libflint-dev in CI), so it is spelled out here.  The result is
+ * not normalised: the caller takes the primitive part and fixes the sign. */
+static void tm_squarefree_part(fmpz_poly_t res, const fmpz_poly_t f) {
+    if (fmpz_poly_degree(f) < 1) { fmpz_poly_set(res, f); return; }
+    fmpz_poly_t d, g;
+    fmpz_poly_init(d);
+    fmpz_poly_init(g);
+    fmpz_poly_derivative(d, f);
+    fmpz_poly_gcd(g, f, d);
+    fmpz_poly_div(res, f, g);   /* exact: g divides f */
+    fmpz_poly_clear(d);
+    fmpz_poly_clear(g);
+}
+
 static int tm_connection(TmData* T) {
     slong n = T->n;
     int ok = 1;
@@ -656,7 +673,7 @@ static int tm_connection(TmData* T) {
     ok = fmpz_poly_mat_inv(Hi, hd, MQ);
     /* r = the squarefree part of the denominator (disc_Y Q up to a constant) */
     if (ok) {
-        fmpz_poly_squarefree_part(T->r, hd);
+        tm_squarefree_part(T->r, hd);
         fmpz_poly_primitive_part(T->r, T->r);
         if (fmpz_poly_degree(T->r) < 1) ok = tm_fail(__LINE__);
         else if (fmpz_sgn(T->r->coeffs + fmpz_poly_degree(T->r)) < 0) fmpz_poly_neg(T->r, T->r);
