@@ -23,6 +23,9 @@ tragerLogTerms[ctx0_Association] := Module[
     spec = <|"res" -> ctx["residues"], "b" -> b[[All, j]], "ref" -> None|>;
     Nj = torsionOrderSpec[ctx, spec];
     terms = generatorTerms[ctx, spec, Nj];
+    tragerVerbose[1, "basis divisor delta_" <> ToString[j] <> " = Sum_i b_i Delta(alpha_i)", "basis element beta_j" -> ctx["basis"][[j]],
+      "b" -> spec["b"], "order N (torsionOrderSpec)" -> Nj,
+      "generator of N delta (generatorTerms)" -> If[terms === $Failed, "none: N delta is not principal", terms]];
     If[terms === $Failed,
       If[ctx["genus"] === 0, throwInternal["Genus0DivisorNotPrincipal"]];
       throwNonElementary["residue divisor is not a torsion point of the Jacobian",
@@ -60,6 +63,8 @@ generatorTerms[ctx_Association, spec_Association, Nn_Integer] := Module[
   (* Hensel-lifted two-generator product per residue, no repeated squaring  *)
   I = specIdealX[ctx, scaleSpec[spec, Nn]];
   u = principalGenerator[F, B, I];
+  tragerVerbose[2, "divisor ideal of N delta (specIdealX) and its principality (principalGenerator)", "N" -> Nn, "Hermite form" -> I["M"],
+    "denominator" -> I["den"], "generator" -> If[u === None, "none: not principal", u]];
   If[u === None, $Failed, {{1, u}}]];
 
 logSumResidual::usage = "logSumResidual[F, B, r, logs] is r - Sum c_j u_j'/u_j for log terms {{c_j, u_j}} (u_j coordinate lists, possibly rational), each logarithmic derivative formed with the inverse of u_j (rationalElementInverse); zero exactly when r = Sum c_j du_j/u_j. Unlike logPartResidual it never multiplies the u_j together, which matters for compact generators with many factors.";
@@ -187,6 +192,11 @@ tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
         r = catchTrager[
           Nq = torsionOrderSpec[octx, spec];
           generatorTerms[octx, spec, Nq]];
+        tragerVerbose[1, "orbit divisor of the factor " <> ToString[qm, InputForm] <> " (tragerOrbitLogTerms)", "gamma" -> gamma,
+          "residues c gamma" -> gs, "degrees kappa of the residue divisors" -> kappas, "reference" -> spec["ref"],
+          "order N" -> If[IntegerQ[Nq], Nq, "not found"],
+          "generator" -> Which[tragerFailQ[r], r, r === $Failed, "none: not torsion (not a certificate)", True, r],
+          If[tragerVerboseQ[2], "divisor spec" -> spec, Sequence @@ {}]];
         Which[
           tragerFailQ[r] && r[[1]] === "NonElementary", failed = True,
           tragerFailQ[r], Throw[r, "TragerFail"],

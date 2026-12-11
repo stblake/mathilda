@@ -467,6 +467,8 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   R = If[tragerParams =!= {} && TrueQ[tragerOption["ResidueBySpecialization"]] && !KeyExistsQ[B, "NF"],
     generalResidueParam[F0, B, nrm, Dn, G, Z], None];
   If[R === None, R = residueFromNorm[B, nrm, Dn, Z], tragerNoteRoute["ResidueBySpecialization"]];
+  tragerVerbose[1, "residues (general record)", "denominator Dn" -> Dn, "residue norm" -> nrm, "R(Z)" -> R,
+    "factored" -> If[R === 1, {}, tragerFactorList[R]]];
   If[R === 1, throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
   degs = Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   crude = Times @@ (Factorial /@ degs);
@@ -488,6 +490,8 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
      divisor).  tragerOption["GeneralOrbitsFirst"] -> False restores the order *)
   orbitFirst = TrueQ[tragerOption["GeneralOrbitsFirst"]] && B["genus"] =!= 0 && basisFirst &&
     crude > Max[degs];
+  tragerVerbose[1, "log part: choice of construction (general)", "factor degrees of R" -> degs, "Prod deg!" -> crude,
+    "genus" -> B["genus"], "Q-basis first" -> basisFirst, "orbits first" -> orbitFirst];
   (* over Q(params), positive genus: the trace functionals at a good
      specialisation (Theorem G below), before any construction (the orbit ideals over Q(params)[t]/(q) are
      the slow part: 58 s in one ideal power on 1/((x - 2) Sqrt[a + Sqrt[x^3 + 1]])) -- the
@@ -537,6 +541,9 @@ generalOrbitLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       Ik = idealPower[K, BK, delta, m];
       Ik = <|"M" -> Ik["M"], "den" -> kc[K, Ik["den"] (x - c)^kappa]|>;
       u = principalGenerator[K, BK, Ik];
+      tragerVerbose[1, "orbit divisor of " <> ToString[q, InputForm] <> " (general, generalOrbitLogPart)", "gamma" -> gamma, "degree kappa" -> kappa,
+        "generator of m Delta(gamma) - kappa (fibre)" -> If[u === None, "none: not principal (the orbit route gives up, no certificate)", u],
+        If[tragerVerboseQ[2], "ideal Delta(gamma)" -> delta, Sequence @@ {}]];
       If[u === None, Throw[$Failed, "generalOrbit"]];
       {q, K, gamma, u}]], facs],
     "generalOrbit"];
@@ -597,6 +604,8 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       residueDivisorIdeal[K, BK, G, Dn, Da, al,
         If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]]],
     {al, rf["roots"]}];
+  tragerVerbose[1, "Q-basis construction (general, generalBasisLogPart)", "residues" -> rf["roots"], "Q-basis" -> qb["basis"],
+    "coordinates" -> qb["coeffs"], If[tragerVerboseQ[2], "residue divisor ideals" -> deltas, Sequence @@ {}]];
   (* the reductions mod two good primes, computed once, on demand: most
      residue divisors are principal outright (genus 0, or a principal one) *)
   mds = None;
@@ -660,6 +669,7 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
           {Nj, u} = generalBasisTorsion[ctx, mdsSplit, qb["coeffs"][[All, j]], K, BK, Ij]],
         {Nj, u} = generalBasisTorsion[ctx, mds, qb["coeffs"][[All, j]], K, BK, Ij]]];
     AppendTo[done, {qb["coeffs"][[All, j]], Nj, u}];
+    tragerVerbose[1, "basis divisor " <> ToString[j] <> " (general)", "coefficients" -> qb["coeffs"][[All, j]], "order N" -> Nj, "generator of N delta" -> u];
     AppendTo[logs, {kc[K, qb["basis"][[j]]/Nj], u}],
     {j, Length[qb["basis"]]}];
   (* the residual as P (r - Sum c_j u_j'/u_j), P = Prod u_j: no element
@@ -747,6 +757,7 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
   If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
     generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>],
     generalLogPart[B, r, Y]]];
+  tragerVerbose[1, "log part (general)", If[logs === {}, "none (the remainder is zero)", "terms" -> logs]];
   (* back: Yv = z^k yh = z^k lc(x) y, z = 1/(x - a) *)
   back = {Y -> (x - a)^(-k) lc y, z -> 1/(x - a)};
   <|"Algebraic" -> Together[afToY[B, v, Yv] /. Yv -> Y /. back],
@@ -851,6 +862,8 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
 integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
 integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad},
   cf = generalConstantField[Fxy, y, x];
+  tragerVerbose[1, "constant field of the curve (generalConstantField, [T] Ch 3)", "c" -> If[cf === None, None, cf["c"]],
+    "F1 (absolutely irreducible factor)" -> If[cf === None, None, cf["F1"]], "gamma(x, y)" -> If[cf === None, None, cf["gamma"]]];
   (* called on the ConstantField signal (dim L(0) > 1): the primitive element
      and the branch point are found by complete searches, so None is an
      invariant failure (formerly the Unimplemented site TragerGeneral:constantField) *)
@@ -958,8 +971,12 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
       <|"dimL1" -> B["dimL1"]|>], "TragerFail"]];
   (* f(x, y) dx = -f(a + 1/z, y) / z^2 dz *)
   fe = elementFromExpr[F, B, Together[-(fm /. {x -> a + 1/z, yh -> Yv/z^k})/z^2], Yv];
+  tragerVerbose[1, "general record (CurveGeneral.m: integral basis at the shifted curve)", "monic model" -> Fm, "shift x = a + 1/z" -> a,
+    "k (yh = Yv z^(-k))" -> k, "g(z, Yv)" -> g, "genus" -> B["genus"], "delta" -> B["delta"], "E" -> B["E"],
+    If[tragerVerboseQ[2], Sequence @@ {"W (basis)" -> B["W"], "Md" -> B["Md"]}, Sequence @@ {}]];
   her = hermiteReduce[B, fe];
   r = her["Remainder"];
+  tragerVerbose[1, "hermiteReduce (general record)", "algebraic part" -> her["Algebraic"], "remainder" -> r];
   If[!differentialRegularAtInfinityQ[F, B, r],
     throwNonElementary["the Hermite remainder has a pole at infinity"]];
   {B, her["Algebraic"], r, a, k, lc, Yv, z}];

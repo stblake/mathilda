@@ -137,4 +137,5 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, all, rads, consts, rad, polys
           {p, nd[[1 ;; 2]]}],
         {h, condAtoms[body]}]],
     {rs, Cases[{F}, RootSum[q_Function, g_Function] :> {q, g}, {0, Infinity}]}];
-  condFactors[Select[polys, FreeQ[#, x] && FreeQ[#, Alternatives @@ (First /@ Values[rad])] &], ps]];
+  tragerVerboseValue[1, "GenericConditions (the exceptional parameter locus)",
+    condFactors[Select[polys, FreeQ[#, x] && FreeQ[#, Alternatives @@ (First /@ Values[rad])] &], ps]]];

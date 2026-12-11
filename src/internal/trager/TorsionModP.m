@@ -180,6 +180,7 @@ goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp},
   While[Length[found] < k,
     p = NextPrime[p];
     gp = goodPrime[ctx, p];
+    tragerVerbose[2, "goodPrime " <> ToString[p], If[gp === None, "bad reduction (skipped)", "good"]];
     If[gp =!= None, AppendTo[found, gp]]];
   found];
 
@@ -339,6 +340,8 @@ orderModPSpec[ctx_Association, spec_Association, gp_Association] := Module[{fr, 
   bound = Min[4096, weil];
   While[True,
     r = catchTrager[jacOrderGens[Fp, fr["B"], c, bound]];
+    tragerVerbose[2, "order modulo " <> ToString[gp["p"]] <> " (baby-step giant-step)", "Weil bound" -> weil, "search bound" -> bound,
+      "order" -> If[tragerFailQ[r], "beyond the bound", r]];
     If[!tragerFailQ[r], Return[r, Module]];
     If[!tragerRetryableQ[r], Throw[r, "TragerFail"]];
     If[bound >= weil, throwInternal["TorsionBeyondWeilBound", <|"p" -> gp["p"], "Bound" -> weil|>]];
@@ -351,11 +354,12 @@ orderModPSpec[ctx_Association, spec_Association, gp_Association] := Module[{fr, 
 torsionOrderSpec::usage = "torsionOrderSpec[ctx, spec] is torsionOrder for a divisor spec ([T] Ch 6 Sec 3). The order op modulo the smaller good prime p is searched (orderModPSpec); modulo q the order must then be n0 p^a q^b with n0 the prime-to-pq part of op, so the least a, b with p^a q^b n0 c = 0 are found by repeated multiplication (O(log) class operations, no second search). Mismatches are NonElementary certificates.";
 torsionOrderSpec[ctx_Association, spec_Association] := Module[
   {gps, p, q, op, oq = None, n0p, n0q, fr, red, Fq, Jn, cq, weil, A, Bq, cprime},
-  If[ctx["genus"] === 0, Return[1]];
+  If[ctx["genus"] === 0, tragerVerbose[1, "torsion", "genus 0: every degree-0 divisor is principal, N = 1"]; Return[1]];
   (* over Q(parameters): the order at a good specialisation (E4.4d) *)
   If[tragerParams =!= {}, Return[paramTorsionOrderSpec[ctx, spec], Module]];
   gps = goodPrimes[ctx, 2];
   {p, q} = #["p"] & /@ gps;
+  tragerVerbose[1, "torsion by reduction ([T] Ch 6 Sec 2-3)", "genus" -> ctx["genus"], "good primes p, q" -> {p, q}];
   (* the order at p is searched by baby-step giant-step, about Sqrt[order]
      class operations -- for a divisor of infinite order Sqrt[#J] ~
      p^(genus/2): at genus 13 and p = 5 some 35000, minutes.  The search runs
@@ -410,6 +414,8 @@ torsionOrderSpec[ctx_Association, spec_Association] := Module[
     {r, If[n0p === 1, {}, First /@ FactorInteger[n0p]]}];
   n0q = oq/(pPart[oq, p] pPart[oq, q]);
   If[n0p =!= n0q, throwInternal["TorsionPrimeToPQMismatch"]];
+  tragerVerbose[1, "torsion order (two-prime certificate)", "order mod p" -> {p, op}, "order mod q" -> {q, oq},
+    "prime-to-pq part" -> n0p, "N" -> n0p pPart[oq, p] pPart[op, q]];
   n0p pPart[oq, p] pPart[op, q]];
 
 torsionScreen::usage = "torsionScreen[ctx, spec, Nn] is False when Nn delta (delta the divisor spec) is shown NOT principal by reduction: Nn times its class is nonzero over GF(r) at one of tragerOption[\"TorsionScreenPrimes\"] good primes r beyond the two that determined Nn. Reduction at a good prime is a homomorphism of divisor class groups, so Nn delta principal forces Nn delta-bar principal; a False is therefore a proof, and with Nn the only possible order (torsionOrderSpec) a proof that delta has infinite order. True means no prime refuted it (the characteristic-0 test still decides). Genus 0 is always True.";
@@ -425,7 +431,9 @@ torsionScreen[ctx_Association, spec_Association, Nn_Integer] := Module[
       {fr, red} = modPFrame[ctx, g];
       Fr = fieldGF[g["p"]];
       c = specFrameClass[Fr, fr, spec, red];
-      If[!jacZeroQ[If[Nn === 1, c, jacMultiple[Fr, fr["B"], c, Nn]]], Throw[False, "torsionScreen"]],
+      If[!jacZeroQ[If[Nn === 1, c, jacMultiple[Fr, fr["B"], c, Nn]]],
+        tragerVerbose[1, "torsionScreen", "N delta is not principal modulo " <> ToString[g["p"]] <> " (N = " <> ToString[Nn] <> ")"];
+        Throw[False, "torsionScreen"]],
       {g, Drop[found, Min[2, Length[found]]]}];
     True, "torsionScreen"]];
 
@@ -560,6 +568,8 @@ paramSpecialization[ctx_Association, spec_Association] := Module[{s, r},
   Do[
     s = paramSpecializationPoint[tragerParams, try];
     r = paramGoodSpecialization[ctx, spec, s];
+    tragerVerbose[If[r === $Failed, 2, 1], "parameter specialisation (paramSpecialization)", "point" -> s,
+      If[r === $Failed, "not good (the curve, residues or places change)", "good: the torsion is computed there"]];
     If[r =!= $Failed, Return[r, Module]],
     {try, 1, tragerOption["SpecializationTries"] tragerOption["SpecializationRounds"]}];
   throwInternal["NoGoodParameterSpecialization", <|"params" -> tragerParams|>]];

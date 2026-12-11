@@ -190,12 +190,16 @@ tragerIntegrateGeneralSurface[f_, x_Symbol, method_String] := Module[{y = Unique
   cv = curveFromRadicals[f, x, y];
   If[cv === None, throwDecline["general curve: the radicals do not give a plane curve (primitive element)"]];
   Trager`$LastEngine = "General";
+  tragerVerbose[1, "general curve (curveFromRadicals, Surface.m)", "radical atoms {b, q}: b^(1/q)" -> radicalAtoms[f, x],
+    "primitive element theta" -> cv["theta"], "curve F(x, y) = 0" -> cv["F"], "integrand f(x, y)" -> cv["f"]];
   pieces = constantSplit[f, cv["F"], x];
+  If[Length[pieces] > 1, tragerVerbose[1, "constant split (constantSplit)", "{c_e, f_e, constants}" -> pieces]];
   F = Total[Function[pc, pc[[1]] Block[{tragerAlgConstants = pc[[3]]},
         generalAntiderivative[integrateGeneralCurve[
           If[pc[[1]] === 1 && pc[[3]] === all, cv["f"], cv["toCurve"][pc[[2]]]], cv["F"], y, x, method]]]] /@ pieces];
   F = F /. y -> cv["theta"];
-  If[!antiderivativeQ[f, F, x], throwInternal["generalSurfaceVerification", <|"f" -> f|>]];
+  tragerVerbose[1, "back on the radicals (y -> theta)", "antiderivative" -> F];
+  If[!tragerVerboseCheck[f, F, x, "the general-curve answer"], throwInternal["generalSurfaceVerification", <|"f" -> f|>]];
   (* the presentation pass, verified again (the algebraic part in the
      normal form of the radical tower, the logarithms combined) *)
   presentLogs[f, F, x]];

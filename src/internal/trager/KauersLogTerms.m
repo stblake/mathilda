@@ -38,6 +38,9 @@ kauersLogTerms[ctx_Association] := Module[{B = ctx["B"], x, Y = ctx["Ysym"], Z =
         If[p === None,
           k++;
           Jk = groebnerLex[Join[Flatten[Outer[Times, Jk, J]], base], {x, Y, Z}]]];
+      tragerVerbose[1, "Kauers' ideal J_q = <Y^m - G, Bp, N Y - Z E', q> (lex x > Y > Z)", "q" -> q,
+        "J_q (Groebner basis)" -> J, "least principal power k" -> If[p === None, "none up to " <> ToString[tragerOption["KauersMaxPower"]], k],
+        "generator p" -> p];
       If[p === None, throwDecline["Kauers' heuristic: no principal power of the residue ideal"]];
       AppendTo[out, {q, k, p}]],
     {q, facs}];

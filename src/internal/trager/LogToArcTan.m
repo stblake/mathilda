@@ -250,19 +250,24 @@ presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
   If[!TrueQ[tragerOption["LogPresentation"]] || LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F]];
   gens = radicalGenerators[f, x];
   G = presentLogsPre[f, F, x];
+  tragerVerbose[2, "presentLogs: presentLogsPre (radicands, tower normal form, RootSum normal form)", "leaves" -> {LeafCount[F], LeafCount[G]}];
   (* the rewrites below can expand what the first part has normalised: the
      smaller of the two stages *)
   G = With[{G2 = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[G, gens, x], tragerOption["RealFormTime"], G]]},
+    tragerVerbose[2, "presentLogs: presentLogsRaw (RootSum content, combination, ArcTanh, half angle)", "leaves" -> LeafCount[G2],
+      "kept" -> (LeafCount[G2] <= LeafCount[G])];
     If[LeafCount[G2] <= LeafCount[G], G2, G]];
   G = If[G =!= F && LeafCount[G] <= LeafCount[F] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F];
+  tragerVerbose[1, "presentLogs: the identities of LogToArcTan.m", If[G === F, "unchanged (no smaller form that verifies)",
+    "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[G]] <> " leaves"]];
   (* small RootSums (degree <= 2 in #^k; binomials and quadratics over
      Q(params)) as explicit real ArcTan/ArcTanh/Log terms, and the jumps of
      the ArcTans on the real line repaired, shared with GeneralisedGoursat
      (algebraic/RootSumPresent.m), verified again *)
   If[FreeQ[G, RootSum | ArcTan] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], G,
-    RootSumPresent`PresentRootSums[f, G, x, Function[H, antiderivativeQ[f, H, x]]]]];
+    tragerVerboseRootSums[f, G, x, RootSumPresent`PresentRootSums[f, G, x, Function[H, antiderivativeQ[f, H, x]]]]]];
 
 presentLogsPre::usage = "presentLogsPre[f, F, x] is the first part of presentLogs, before the rewrites of presentLogsRaw and without verification: the radicals written over the integrand's own radicands (RadicandNormal), the algebraic part in the normal form of the radical tower (towerNormalAlgebraic), the RootSum families over monic integral polynomials with primitive logands (rootSumNormalize).";
 presentLogsPre[f_, F_, x_Symbol] := Module[{G},

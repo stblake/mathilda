@@ -28,23 +28,23 @@ tragerFail::usage = "tragerFail[class, reason, info] is the inert object thrown 
 
 throwNonElementary::usage = "throwNonElementary[reason, info] throws tragerFail[\"NonElementary\", reason, info]: a certificate that the integral is not elementary. Use it only where a theorem of [T] proves non-elementarity.";
 throwNonElementary[reason_String, info_Association : <||>] :=
-  Throw[tragerFail["NonElementary", reason, info], "TragerFail"];
+  (tragerVerboseFail["NonElementary", reason, info]; Throw[tragerFail["NonElementary", reason, info], "TragerFail"]);
 
 throwDecline::usage = "throwDecline[reason, info] throws tragerFail[\"Decline\", reason, info]: the integral is out of scope or a resource bound was reached; no verdict is claimed.";
 throwDecline[reason_String, info_Association : <||>] :=
-  Throw[tragerFail["Decline", reason, info], "TragerFail"];
+  (tragerVerboseFail["Decline", reason, info]; Throw[tragerFail["Decline", reason, info], "TragerFail"]);
 
 throwIncomplete::usage = "throwIncomplete[reason, info] throws tragerFail[\"Incomplete\", reason, info]: the integrand is outside the class the procedure decides (one simple radical over an elementary tower). Integrate reports it as \"implementation incomplete\".";
 throwIncomplete[reason_String, info_Association : <||>] :=
-  Throw[tragerFail["Incomplete", reason, info], "TragerFail"];
+  (tragerVerboseFail["Incomplete", reason, info]; Throw[tragerFail["Incomplete", reason, info], "TragerFail"]);
 
 throwUnimplemented::usage = "throwUnimplemented[site, reason, info] throws tragerFail[\"Unimplemented\", reason, <|\"site\" -> site, ...|>]: the integrand is inside the decided class but this branch of the algorithm is not implemented yet. Integrate reports it as \"implementation incomplete\". site is a stable id (\"File:tag\") counted by the completeness gate, which ratchets the sites to zero.";
 throwUnimplemented[site_String, reason_String, info_Association : <||>] :=
-  Throw[tragerFail["Unimplemented", reason, Append[info, "site" -> site]], "TragerFail"];
+  (tragerVerboseFail["Unimplemented", reason <> " (site " <> site <> ")", info]; Throw[tragerFail["Unimplemented", reason, Append[info, "site" -> site]], "TragerFail"]);
 
 throwInternal::usage = "throwInternal[invariant, info] throws tragerFail[\"Internal\", invariant, info]: an invariant that the mathematics guarantees has failed. The entry point declines on it, so a bug cannot become a wrong answer.";
 throwInternal[invariant_String, info_Association : <||>] :=
-  Throw[tragerFail["Internal", invariant, info], "TragerFail"];
+  (tragerVerboseFail["Internal", invariant, info]; Throw[tragerFail["Internal", invariant, info], "TragerFail"]);
 
 catchTrager::usage = "catchTrager[expr] evaluates expr and returns its value, or the tragerFail[...] object thrown by any stage inside it.";
 SetAttributes[catchTrager, HoldFirst];
@@ -251,7 +251,7 @@ tragerOption["ParamLinearSplit"] = True;
 tragerLogRoutes::usage = "tragerLogRoutes is the list of the constructions that built the logarithmic parts since it was last reset to {} (a diagnostic for tests and tools/trager_form_compare.py): \"Orbit\", \"SymmetrisedOrbit\" (one Galois orbit of residues at a time over K(gamma)), \"OrbitFailed\" (an orbit divisor not shown torsion; the former route follows), \"QBasis\" (Trager's Q-basis over the field of all residues), \"QuadraticOrbitBasis\".";
 tragerLogRoutes = {};
 tragerNoteRoute::usage = "tragerNoteRoute[s] appends s to tragerLogRoutes.";
-tragerNoteRoute[s_String] := (tragerLogRoutes = Append[tragerLogRoutes, s]; Null);
+tragerNoteRoute[s_String] := (tragerLogRoutes = Append[tragerLogRoutes, s]; tragerVerbose[1, "route", "construction" -> s]; Null);
 tragerOption["ResidueExtensionFirst"] = False;   (* measured slower: see TRAGER_PLAN.md, round 3 (r) *)
 
 tragerConstantI::usage = "tragerConstantI is True while an integrand with Gaussian-rational constants is integrated (constant field Q(i), Bronstein Phase 4.1). Factorisations are then over Q(i) (tragerFactorList), every number field built contains i or is relative over Q(i), and reduction mod p refuses the data (goodPrimes).";
@@ -362,4 +362,109 @@ tragerNestedAtomQ[c_] := Switch[Head[c],
    residue-field, torsion and k arithmetic were exact over Q(constants) and an
    adversarial review (191 sweeps), two elementary batteries (160 cases) and a
    FriCAS / group-law cross-check of 34 certificates found no false one. *)
+
+(* -------------------------------------------------------------------------- *)
+(* The verbose trace (Trager`$VerboseLevel, Trager.m).                         *)
+(*                                                                            *)
+(* Off (False or 0, the default) nothing is printed and nothing is computed:   *)
+(* tragerVerbose holds every argument after the level, so a call site costs   *)
+(* one comparison of a symbol's value.  On, a call site prints one stage      *)
+(* header -- its label and the CPU time since the previous trace line,        *)
+(* indented by the descent depth (tragerVerboseNest: nested TragerIntegrate   *)
+(* calls, Kummer pieces, unnested images, constant splits) -- and one line    *)
+(* per item, "label" -> value in InputForm or a string.  Level 1 prints the   *)
+(* stages and their key results, a long value cut to its first characters    *)
+(* and its leaf count; level 2 adds intermediate objects (bases, ideals, the  *)
+(* torsion search per prime, presentation attempts) and prints every value   *)
+(* in full.  Print is the channel: an opt-in trace, not a message (Quiet      *)
+(* does not silence it).  No call site changes a value the algorithm          *)
+(* computes, so the answer is the same with the trace on or off.             *)
+(* -------------------------------------------------------------------------- *)
+
+tragerVerboseLevel::usage = "tragerVerboseLevel[] is the trace level of Trager`$VerboseLevel as an integer: 0 for False, 0 or any other value, 1 for True or 1, n for an integer n >= 1.";
+tragerVerboseLevel[] := With[{v = Trager`$VerboseLevel}, Which[v === True, 1, IntegerQ[v] && v > 0, v, True, 0]];
+
+tragerVerboseQ::usage = "tragerVerboseQ[level] is True when Trager`$VerboseLevel reaches level (tragerVerboseLevel[] >= level). Its first test, $VerboseLevel === False, is the whole cost of a trace site while the trace is off.";
+tragerVerboseQ[level_Integer] := Trager`$VerboseLevel =!= False && tragerVerboseLevel[] >= level;
+
+tragerVerbose::usage = "tragerVerbose[level, stage, items...] prints the trace of a stage when Trager`$VerboseLevel reaches level: the stage label (a string) with the CPU seconds since the previous trace line, indented by the descent depth, then one line per item -- \"label\" -> value (value in InputForm, cut to a leaf-count summary below level 2) or a string. HoldRest: nothing after level is evaluated while the trace is off. Returns Null.";
+SetAttributes[tragerVerbose, HoldRest];
+tragerVerbose[level_Integer, stage_, items___] :=
+  If[tragerVerboseQ[level], tragerVerbosePrint[stage, {items}]];
+
+tragerVerbosePrint::usage = "tragerVerbosePrint[stage, items] prints one trace stage (see tragerVerbose) and records it as the last stage reached (tragerVerboseStage[]).";
+tragerVerbosePrint[stage_, items_List] := Module[{t = TimeUsed[], dt, ind = StringRepeat["  ", tragerVerboseDepthNow[]]},
+  dt = If[NumberQ[tragerVerboseClock], t - tragerVerboseClock, 0.];
+  tragerVerboseClock = t;
+  tragerVerboseLastStage = ToString[stage];
+  Print[ind <> "Trager: " <> ToString[stage] <> "   [" <> tragerVerboseSeconds[dt] <> " s]"];
+  Do[Print[ind <> "    " <> tragerVerboseItem[it]], {it, items}];
+  Null];
+
+tragerVerboseSeconds::usage = "tragerVerboseSeconds[t] is the CPU time t (seconds) as a string with three decimals.";
+tragerVerboseSeconds[t_] := With[{ms = Round[1000 Max[0, t]]},
+  ToString[Quotient[ms, 1000]] <> "." <> StringTake["00" <> ToString[Mod[ms, 1000]], -3]];
+
+tragerVerboseItem::usage = "tragerVerboseItem[item] is the printed line of one trace item: \"label = value\" for a rule \"label\" -> value, the string itself for a string, the value in InputForm otherwise.";
+tragerVerboseItem[lbl_String -> v_] := lbl <> " = " <> tragerVerboseForm[v];
+tragerVerboseItem[s_String] := s;
+tragerVerboseItem[v_] := tragerVerboseForm[v];
+
+tragerVerboseForm::usage = "tragerVerboseForm[v] is v in InputForm (a string as it is); below trace level 2 a form longer than 240 characters is cut to its first 200 and its leaf count.";
+tragerVerboseForm[v_String] := v;
+tragerVerboseForm[v_] := Module[{s = ToString[v, InputForm]},
+  If[tragerVerboseLevel[] < 2 && StringLength[s] > 240,
+    StringTake[s, 200] <> " ... <<" <> ToString[LeafCount[v]] <> " leaves>>", s]];
+
+tragerVerboseDepthNow::usage = "tragerVerboseDepthNow[] is the descent depth of the trace (0 outside any tragerVerboseNest).";
+tragerVerboseDepthNow[] := If[IntegerQ[tragerVerboseDepth], tragerVerboseDepth, 0];
+
+tragerVerboseStage::usage = "tragerVerboseStage[] is the label of the last trace stage printed (\"\" before any): the stage a failure is reported after.";
+tragerVerboseStage[] := If[StringQ[tragerVerboseLastStage], tragerVerboseLastStage, ""];
+
+tragerVerboseNest::usage = "tragerVerboseNest[label, body] evaluates body one descent level deeper in the trace (its lines indented once more) and, with the trace on, prints label with the value body returned (the answer or the failure). The outermost level starts the trace clock and prints the total CPU time. With the trace off it is body. HoldRest.";
+SetAttributes[tragerVerboseNest, HoldRest];
+tragerVerboseNest[label_, body_] := If[!tragerVerboseQ[1], body,
+  Module[{d = tragerVerboseDepthNow[], t0 = TimeUsed[], r},
+    If[d === 0, tragerVerboseClock = t0; tragerVerboseLastStage = ""];
+    r = Block[{tragerVerboseDepth = d + 1}, body];
+    Block[{tragerVerboseDepth = d + 1},
+      tragerVerbose[1, ToString[label] <> " returns", "value" -> r,
+        If[d === 0, "total CPU seconds = " <> tragerVerboseSeconds[TimeUsed[] - t0], Sequence @@ {}]]];
+    r]];
+
+tragerVerboseValue::usage = "tragerVerboseValue[level, stage, expr] evaluates expr, prints its value and leaf count under the stage at that trace level and returns it; with the trace off it is expr. HoldRest.";
+SetAttributes[tragerVerboseValue, HoldRest];
+tragerVerboseValue[level_Integer, stage_, expr_] := If[!tragerVerboseQ[level], expr,
+  With[{r = expr}, tragerVerbose[level, stage, "value" -> r, "leaves" -> LeafCount[r]]; r]];
+
+tragerVerbosePass::usage = "tragerVerbosePass[F, {label, pass}] is pass[F], one presentation pass (a Fold step); with the trace on it prints whether the pass returned a new form (kept, with the leaf counts before and after; the form at level 2) or F itself (unchanged: no smaller form that verifies).";
+tragerVerbosePass[F_, {label_String, pass_}] := If[!tragerVerboseQ[1], pass[F],
+  With[{G = pass[F]},
+    tragerVerbose[1, "presentation: " <> label,
+      If[G === F, "unchanged (no smaller form that verifies, or nothing to do)",
+        "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[G]] <> " leaves"],
+      If[tragerVerboseQ[2] && G =!= F, "form" -> G, Sequence @@ {}]];
+    G]];
+
+tragerVerboseRootSums::usage = "tragerVerboseRootSums[f, G, x, expr] is expr, the shared RootSum presentation and continuity repair of G (RootSumPresent`PresentRootSums); with the trace on it prints whether the result was kept and its leaf count, and at level 2 the jumps of the ArcTans on the real domain of f before and after (RootSumPresent`RealJumps, a numeric diagnostic). HoldRest.";
+SetAttributes[tragerVerboseRootSums, HoldRest];
+tragerVerboseRootSums[f_, G_, x_, expr_] := If[!tragerVerboseQ[1], expr,
+  With[{H = expr},
+    tragerVerbose[1, "PresentRootSums (explicit real RootSums, ArcTan continuity repair; RootSumPresent.m)",
+      If[H === G, "unchanged (no smaller verified real form, no jump to repair)",
+        "kept: " <> ToString[LeafCount[G]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"],
+      If[tragerVerboseQ[2], Sequence @@ {"real jumps before" -> Quiet[RootSumPresent`RealJumps[f, G, x]],
+        "real jumps after" -> Quiet[RootSumPresent`RealJumps[f, H, x]]}, Sequence @@ {}]];
+    H]];
+
+tragerVerboseFail::usage ="tragerVerboseFail[class, reason, info] prints a failure where it is thrown (throwNonElementary, throwDecline, ...): its class, the reason (for a NonElementary verdict, the certificate) and the trace stage it was thrown after; info at level 2.";
+tragerVerboseFail[cls_String, reason_String, info_] := If[tragerVerboseQ[1],
+  tragerVerbose[1, cls <> " thrown", "reason" -> reason, "after stage" -> tragerVerboseStage[],
+    If[tragerVerboseQ[2] && info =!= <||>, "info" -> info, Sequence @@ {}]]];
+
+tragerVerboseCheck::usage = "tragerVerboseCheck[f, F, x, what] is antiderivativeQ[f, F, x]; with the trace on it prints the verdict of that check of what (a string naming the answer checked).";
+tragerVerboseCheck[f_, F_, x_Symbol, what_String] := If[!tragerVerboseQ[1], antiderivativeQ[f, F, x],
+  With[{v = antiderivativeQ[f, F, x]},
+    tragerVerbose[1, "verification of " <> what, "PossibleZeroQ[D[F, x] - f]" -> v, "leaves of F" -> LeafCount[F]]; v]];
 

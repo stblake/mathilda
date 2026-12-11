@@ -5600,6 +5600,87 @@ Limits:
 Q[Z]/(q). Where the heuristic does not close (e.g. `(x^4 + 1)^(-1/4)`) the method
 declines. Its non-elementarity certificates come only from the shared stages 3–6.
 
+**Tracing the algorithm: `Trager`$VerboseLevel` (unreleased: Trager verbose).** Setting
+`Trager`$VerboseLevel` prints the run of Trager's algorithm, stage by stage, as
+`Method -> "Trager"`, `"TragerKauers"` or the Automatic cascade's Trager stages run it,
+so that the run can be followed as in Trager's thesis.
+
+- `False` or `0` (the default): nothing is printed. Every trace site holds its arguments
+  (`tragerVerbose`, `HoldRest`), so nothing is computed either. On a battery of 30 Trager
+  integrands the total CPU time is the same before and after the wiring, within noise.
+- `True` or `1`: one header per stage with its key results, indented by the descent depth
+  (nested `TragerIntegrate` calls, Kummer pieces, unnested images, constant splits), with
+  the CPU seconds since the previous line. The stages are: the route (`xPowerReduce`,
+  `KummerSplit`, `Unnest` with its change of variable, the general engine, the parameter
+  and constant-field routes), the canonical form, each component's curve `Y^m = G` with its
+  genus and `curveBasis` `{d, s, delta}`, `regularAtInfinityQ` and `shiftCurve`,
+  `hermiteReduce`, `componentResiduePolynomial` (R(Z) and its factors), the choice of
+  log-part construction, each divisor with its torsion order (genus 0: principal;
+  otherwise the two good primes, the orders modulo each, the order N) and its generator,
+  Kauers' ideal `J_q` and its least principal power, the exact verification, the
+  back-substitutions (unshift, Kummer back, Unnest back), every presentation pass with
+  what it kept (`realForm`, `collectLogArgs`, `presentLogs`, `PresentRootSums` with the
+  continuity repair), and the answer with the total CPU time. A value longer than 240
+  characters is cut to its first 200 and its leaf count.
+- `2`: also the intermediate objects, every value in full: the factors of `G`, the divisor
+  ideals (Hermite form and denominator) and their generators, the divisor specs, every good
+  prime tried and the baby-step giant-step search modulo each, failed parameter
+  specialisations, the integral basis of the general record, the sub-steps of `presentLogs`,
+  the real jumps of the ArcTans before and after the continuity repair, and every
+  `PossibleZeroQ[D[F, x] - f]` check with the leaf count of `F`.
+- A failure is printed where it is thrown: its class (`NonElementary`, `Decline`,
+  `Incomplete`, `Unimplemented`, `Internal`), its reason (for `NonElementary`, the
+  certificate) and the stage after which it was thrown.
+
+The output is `Print` on stdout, an opt-in diagnostic rather than a message, so `Quiet`
+does not silence it. The answer is the same at every level. The general-curve engine
+traces the same way: `Block[{Trager`$GeneralCurves = True, Trager`$VerboseLevel = True},
+Trager`Private`tragerIntegrateGeneralSurface[f, x, "Trager"]]` prints the radical atoms,
+the primitive element theta and the curve F(x, y), then the general record (genus, delta,
+E, the shift), the Hermite reduction, the residue norm and R(Z), and the log part.
+
+An excerpt of the level-1 trace of
+`Integrate[Sqrt[4 - (x - 1) (Sqrt[x^2 + 4] - x)]/Sqrt[x^2 + 3], x, Method -> "Trager"]`
+(`w`, `z`, `Y`, `Z` are the run's fresh symbols):
+
+```
+  Trager: TragerIntegrate   [0.003 s]
+      integrand = Sqrt[4 - (-1 + x)*(-x + Sqrt[4 + x^2])]/Sqrt[3 + x^2]
+    Trager: route: Unnest (UnnestRadicals: Moebius flattening, Euler parametrisation of a conic)   [0.005 s]
+        image g(u) = (2*Sqrt[(8 + 4*w + 2*w^2)/w^2]*(1 - (-4 + w^2)/(2*w^2)))/Sqrt[(16 + 4*w^2 + w^4)/w^2]
+        back = ... w -> x + Sqrt[4 + x^2] ...
+      Trager: route: KummerSplit (f = Sum g M)   [0.004 s]
+          Kummer classes = 1
+        Trager: canonical form (Validate.m): f = Sum a_i(x) y^i, y^n = g   [0.002 s]
+            y = Sqrt[8 - 4*w + 2*w^2]
+        Trager: curve Y^m = G (Reduce.m, Genus.m, Basis.m)   [0.001 s]
+            genus = 0
+            curveBasis {d, s, delta} = {{1, 1}, {0, (-1 + w)/(4 - 2*w + w^2)}, {0, 1}}
+        Trager: regularAtInfinityQ False -> shiftCurve: x = a + 1/z, Y = Y1 z^(-k)   [0.001 s]
+            a = 1
+            k = 1
+            G(z) = 2 + 6*z^2
+        Trager: hermiteReduce (Hermite.m)   [0.002 s]
+            algebraic part v = -(Y/(1 + z))
+        Trager: componentResiduePolynomial (Residues.m)   [0.001 s]
+            R(Z) = 1 - (5*Z^2)/2 + Z^4
+            factored = {{2, -1}, {-2 + Z^2, 1}, {-1 + 2*Z^2, 1}}
+        Trager: torsion   [0.006 s]
+            genus 0: every degree-0 divisor is principal, N = 1
+        Trager: route   [0.025 s]
+            construction = Orbit
+        Trager: verification: r - Sum (orbit log terms) = 0 exactly (kauersResidual)   [0.012 s]
+        Trager: presentation: presentLogs   [0.034 s]
+            kept: 235 -> 102 leaves
+      Trager: Kummer back: the pieces' answers summed   [0.062 s]
+    Trager: back-substitution (Unnest back)   [0.001 s]
+    Trager: verification of the presented answer in x   [0.032 s]
+        PossibleZeroQ[D[F, x] - f] = True
+  Trager: descent returns   [0.000 s]
+      value = -1/2*(Sqrt[4 - (-1 + x)*(-x + Sqrt[4 + x^2])]*(4 - 2*(x + Sqrt[4 + x^2]) + ... <<221 leaves>>
+      total CPU seconds = 0.473
+```
+
 ### Integrate`Bertrand
 
 `Integrate[f, x, Method -> "Bertrand"]` (and `Integrate\`Bertrand[f, x]`, which

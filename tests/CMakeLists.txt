@@ -7207,6 +7207,12 @@ add_test(NAME trager_param_round3_present_tests COMMAND trager_param_round3_test
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
+
+# The trace of the algorithm (Trager`$VerboseLevel): stage headers on stdout,
+# nothing when off, the same answer at every level.
+add_executable(trager_verbose_tests test_trager_verbose.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_verbose_tests PRIVATE ../src)
+add_test(NAME trager_verbose_tests COMMAND trager_verbose_tests)
 # GeneralisedGoursat's verified presentation pass (src/internal/goursat/Present.m)
 add_executable(goursat_presentation_tests test_goursat_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(goursat_presentation_tests PRIVATE ../src)

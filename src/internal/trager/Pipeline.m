@@ -32,6 +32,8 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
   Y = Unique["Y"];
   genus = curveGenus[m, G, x];
   B0 = curveBasis[m, G, x];
+  tragerVerbose[1, "curve Y^m = G (Reduce.m, Genus.m, Basis.m)", "m" -> m, "G" -> G, "c(x), the integrand c Y dx" -> c, "genus" -> genus,
+    "curveBasis {d, s, delta}" -> {B0["d"], B0["s"], B0["delta"]}, If[tragerVerboseQ[2], "factors of G" -> B0["factors"], Sequence @@ {}]];
   f = PadRight[{0, tragerTogether[c]}, m];
   If[regularAtInfinityQ[F, B0, f],
     w = x; B = B0,
@@ -39,8 +41,11 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
     sh = shiftCurve[c, m, G, x, z];
     w = z; B = curveBasis[m, sh["G"], z];
     f = PadRight[{0, sh["c"]}, m]];
+  tragerVerbose[1, "regularAtInfinityQ " <> If[sh === None, "True: no shift", "False -> shiftCurve: x = a + 1/z, Y = Y1 z^(-k)"],
+    If[sh === None, Sequence @@ {}, Sequence @@ {"a" -> sh["a"], "k" -> sh["k"], "G(z)" -> sh["G"], "c(z)" -> sh["c"]}]];
   her = hermiteReduce[B, f];
   v = her["Algebraic"]; r = her["Remainder"];
+  tragerVerbose[1, "hermiteReduce (Hermite.m)", "algebraic part v" -> afToY[B, v, Y], "remainder r (coefficient of w_1)" -> r[[2]]];
   If[!AllTrue[Delete[r, 2], # === 0 &] || !AllTrue[Delete[v, 2], # === 0 &],
     throwInternal["ComponentLeftCoordinateOne"]];
   If[!regularAtInfinityQ[F, B, r],
@@ -50,6 +55,8 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
   If[cr =!= 0,
     num = Numerator[cr]; den = Denominator[cr];
     res = componentResiduePolynomial[num, den, m, B["G"], w];
+    tragerVerbose[1, "componentResiduePolynomial (Residues.m)", "R(Z)" -> res["R"], "factored" -> tragerFactorList[res["R"]],
+      "branch-free denominator Bp" -> res["Bp"]];
     If[res["R"] === 1,
       throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
     ctx = Join[res, <|"B" -> B, "genus" -> genus, "N" -> num, "E" -> den,
@@ -58,10 +65,12 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
       "Trager", tragerLogPart[ctx, r, Y],
       "Kauers", kauersLogPart[ctx, r, Y],
       _, throwInternal["UnknownMethod"]]];
+  tragerVerbose[1, "log part", If[logExprs === {}, "none (the remainder is zero)", "terms {coef, logand}" -> logExprs]];
   vExpr = afToY[B, v, Y];
   If[sh =!= None,
     vExpr = unshift[vExpr, sh, x, z, Y];
     logExprs = ReplacePart[#, 2 -> unshift[#[[2]], sh, x, z, Y]] & /@ logExprs];
+  tragerVerbose[1, "back to x" <> If[sh === None, "", " (unshift: z = 1/(x - a))"], "algebraic part" -> vExpr, "log terms" -> logExprs];
   <|"Algebraic" -> Together[vExpr], "Logs" -> logExprs, "Y" -> Y|>];
 
 tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Trager's construction, verified exactly, as log-term expressions in x and Y (Pipeline format). When the field of all residues is larger than the field of one residue, the per-orbit construction over K(gamma) runs first (tragerOption[\"MinimalFieldLogPart\"]: plain, symmetrised and scaled orbit divisors); an orbit divisor not shown torsion is no verdict, and the former order follows. Former order: when the field of all residues is small (product of factorials of the factor degrees of R at most 8) the Q-basis construction runs first; otherwise, or when it declines, the per-orbit construction (TragerLogTerms.m); the Q-basis construction over the splitting field is the complete fallback when an orbit divisor is not torsion. A nonzero holomorphic difference proves non-elementarity ([T] p.71).";
@@ -86,6 +95,8 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
      against 1.5 s for the orbits); the orbits come first, and the Q-basis
      construction stays the complete fallback below *)
   If[TrueQ[tragerGeneralConstants] && Max[degs] > 1, basisFirst = False];
+  tragerVerbose[1, "log part: choice of construction", "factor degrees of R" -> degs, "Prod deg! (field of all residues)" -> crude,
+    "genus" -> ctx["genus"], "Q-basis construction first" -> basisFirst];
   (* A certificate first when the field of all residues may be larger than   *)
   (* that of one residue: trace functionals live over Q(gamma) (it throws a  *)
   (* NonElementary certificate, or returns without a verdict).               *)
@@ -112,6 +123,7 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
      (TrueQ[tragerOption["MinimalFieldConstants"]] || (tragerAlgConstants === {} && !TrueQ[tragerConstantI])) &&
      !TrueQ[tragerGeneralConstants] && Max[degs] > 1 && crude > Max[degs],
     orbitsTried = True;
+    tragerVerbose[1, "log part: the minimal field first", "one Galois orbit of residues at a time over K(gamma), before any construction over the splitting field"];
     (* over I or radical constants the orbit fields are built absolute over
        K0 (tragerAbsoluteFields): the relative Q[t]/(q) with literal I and
        radicals beside it keeps every product out of the FLINT kernels (a
@@ -197,6 +209,7 @@ quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
 
 traceCertificate::usage = "traceCertificate[ctx] looks for a proof of non-elementarity that needs only the field Q(gamma) of ONE residue gamma, not the field of all of them. If the integral is elementary, r = Sum c_j du_j/u_j, and for every Q-linear lambda on the span of the residues Sum_i lambda(alpha_i) Delta(alpha_i) = Sum_j lambda(c_j) div(u_j) is a torsion divisor. lambda_gamma(alpha) = Tr(alpha gamma) is Q-linear and constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) is defined over Q(gamma), of degree deg q instead of that of the splitting field. A residue gamma is taken from each irreducible factor q of R in turn; when its divisor is shown of infinite order (orders modulo two primes disagree, or the only possible order N fails torsionScreen) a NonElementary certificate is thrown. Otherwise (all lambda_gamma torsion, or zero) it returns Null without a verdict and the full construction follows.";
 traceCertificate[ctx_Association] := Module[{Z = ctx["Z"], qs},
+  tragerVerbose[1, "trace certificate (traceCertificate)", "looking for a proof of non-elementarity over the field of one residue"];
   (* over Q(i) the trace kTrace is a trace down to Q(i), not Q: the functional
      is not Q-valued and the "divisor" tested is not one -- a false
      certificate (adversarial review 2026-11-14: Int x^2 (1 + I x^4)^(1/4),
@@ -269,9 +282,12 @@ tragerBasisLogPart::usage = "tragerBasisLogPart[ctx, r, Y] is the Q-basis constr
 tragerBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], full, logs},
   tragerNoteRoute["QBasis"];
   full = Join[ctx, componentResidues[ctx["N"], ctx["E"], B["m"], B["G"], B["x"]]];
+  tragerVerbose[1, "Q-basis construction over the field of all residues", "field" -> {full["F"]["Type"], Lookup[full["F"], "theta", None]},
+    "residues" -> full["residues"], "Q-basis" -> full["basis"], "coordinates" -> full["coeffs"]];
   logs = tragerLogTerms[full];
   If[!afZeroQ[full["F"], logSumResidual[full["F"], B, r, logs]],
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
+  tragerVerbose[1, "verification: r - Sum c du/u = 0 exactly (logSumResidual)", "log terms" -> Length[logs]];
   tragerLogExpressions[full["F"], B, logs, Y]];
 
 tragerOrbitLogPart::usage = "tragerOrbitLogPart[ctx, r, Y] is the per-orbit construction (tragerOrbitLogTerms), verified exactly, or $Failed when an orbit divisor is not torsion (not a certificate).";
@@ -310,6 +326,7 @@ tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrb
        for G-perf-4; otherwise no certificate ($Failed: the Q-basis route) *)
     If[!residualCanonicalQ[res], Return[$Failed, Module]];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
+  tragerVerbose[1, "verification: r - Sum (orbit log terms) = 0 exactly (kauersResidual)", "orbits" -> Length[orb]];
   kauersLogExpressions[ctx, orb, Y]];
 
 paramResidualZeroQ::usage = "paramResidualZeroQ[ctx, r, logs] is True when the residual r - Sum (log terms) (kauersResidual) vanishes at two specialisations of the parameters where the data stay good: the curve keeps its degree and squarefree decomposition, every residue factor keeps its degree and stays irreducible and squarefree over Q, and no denominator vanishes. A zero residual over Q(params) specialises to zero; a nonzero one vanishes only on a proper subvariety, so two points are a probabilistic zero test -- used only to take an answer, which the final exact check then proves (tragerOrbitLogPart). False otherwise (the exact residual decides).";
@@ -356,6 +373,7 @@ residualCanonicalQ[e_] :=
 
 kauersLogPart::usage = "kauersLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Kauers' heuristic, verified exactly, as log-term expressions in x and Y; a Decline when the heuristic does not close.";
 kauersLogPart[ctx_Association, r_List, Y_Symbol] := Module[{logs = kauersLogTerms[ctx]},
+  tragerVerbose[1, "verification of Kauers' candidate (kauersResidual)"];
   If[!afZeroQ[baseField[], kauersResidual[ctx, r, logs]],
     throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
   kauersLogExpressions[ctx, logs, Y]];
@@ -417,11 +435,12 @@ reduceRadicalPowers[e_, yh_Symbol, n_Integer, g_] := Module[{roots, syms, t, r},
    restores, and so frees, them on every exit path. *)
 tragerDescent::usage = "tragerDescent[body] evaluates body as one top-level descent of the package (TragerIntegrate, TragerIntegrateCurve): the memos that only hit inside one descent are cleared when the outermost descent ends; nested calls evaluate body directly.";
 SetAttributes[tragerDescent, HoldAll];
-tragerDescent[body_] := If[TrueQ[tragerInDescent], body,
+tragerDescent[body_] := If[TrueQ[tragerInDescent], tragerVerboseNest["descent", body],
   Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>,
-    residuePolynomialMemo = <||>, residueDataMemo = <||>}, body]];
+    residuePolynomialMemo = <||>, residueDataMemo = <||>}, tragerVerboseNest["descent", body]]];
 
 TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := tragerDescent @ Module[{r},
+  tragerVerbose[1, "TragerIntegrateCurve", "{c(x), m, G}: c Y dx on Y^m = G" -> {a, m, G}, "method" -> method];
   r = catchTrager[integrateComponent[a, x, m, G, method]];
   If[tragerFailQ[r], failToList[r], r]];
 
@@ -625,6 +644,7 @@ tragerTranscendentalParameter[f_, x_Symbol, method_String] := Module[{cs, c, a, 
   a = Unique["Trager`Private`tc"];
   fa = f /. c -> a;
   If[!FreeQ[fa, c], Return[None, Module]];
+  tragerVerbose[1, "route: a transcendental constant as a parameter", "constant" -> c, "parameter" -> a];
   r = TragerIntegrate[fa, x, method];
   r /. a -> c];
 
@@ -641,6 +661,7 @@ tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back
     {p, ps}];
   If[back === {} || !FreeQ[fk, Alternatives @@ (#[[2, 1]] & /@ back)], Return[None, Module]];
   tragerNoteRoute["ParamRadicals"];
+  tragerVerbose[1, "route: radicals of parameters (kappa^n = p)", "kappa -> p^(1/n)" -> back, "integrand over Q(kappa)" -> fk];
   r = TragerIntegrate[fk, x, method];
   (* a verdict: its reason may name kappa at a specialisation, written as p^(1/n) *)
   If[ListQ[r], Return[r /. str_String :> StringReplace[str,
@@ -674,6 +695,7 @@ generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, 
   If[!FreeQ[fy, Power[_, _Rational]], Return[None, Module]];
   Trager`$LastEngine = "General";
   r = catchTrager[generalAntiderivative[integrateGeneralCurve[fy, Expand[q Y^n - p], Y, x, method]]];
+  tragerVerbose[1, "the general engine on q Y^n - p returned (generalTorsionFallback)", "curve" -> Expand[q Y^n - p], "value" -> r];
   Which[
     MatchQ[r, tragerFail["NonElementary", __]], failToList[r],
     (* the general engine's own gap (no good primes at high genus) is the
@@ -725,6 +747,8 @@ constantLinearSplit[f0_, f_, x_Symbol, method_String] := Module[
     num = num cof];
   num = Expand[PolynomialRemainder[Expand[num], mu, g]];
   pieces = Table[Together[Coefficient[num, g, j]/den], {j, 0, d - 1}];
+  tragerVerbose[1, "route: linear split over Q(constants) (constantLinearSplit)", "constants" -> gens, "primitive element" -> cf["theta"],
+    "coordinates" -> pieces];
   (* beside parameters the coordinates go to the parametric engine (Phase
      4.4), whose torsion over Q(params) can take long where the former route
      declined at once: a budget, after which the former route runs *)
@@ -751,6 +775,8 @@ paramLinearSplit[f0_, f_, x_Symbol, method_String] := Module[{params, tt, num, d
   (* the coordinates must be free of the parameters (a parameter inside a
      radical of x is not a multiplier) *)
   If[Length[rules] < 2 || !AllTrue[rules, FreeQ[#[[2]], Alternatives @@ params] &], Return[None, Module]];
+  tragerVerbose[1, "route: linear split in the parameters (paramLinearSplit)", "parameters" -> params,
+    "monomials" -> (Times @@ (params^#[[1]]) & /@ rules)];
   rs = Table[TragerIntegrate[Together[ru[[2]]/den], x, method], {ru, rules}];
   If[AnyTrue[rs, ListQ], Return[None, Module]];
   F = Sum[(Times @@ (params^rules[[k, 1]])) rs[[k]], {k, Length[rules]}];
@@ -762,6 +788,7 @@ generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
 
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},
   Trager`$LastEngine = "Radical";
+  tragerVerbose[1, "TragerIntegrate", "integrand" -> f0, "x" -> x, "method" -> method];
   (* complex radical constants ((-3)^(1/4), (1 + I)^(1/3)) as powers of Root
      objects, which the evaluator never splits into atoms outside their field
      (complexRadicalRoots); the answer is mapped back exactly (the same
@@ -769,11 +796,13 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   If[tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants],
     With[{crr = complexRadicalRoots[f0, x]},
       If[crr[[2]] =!= {},
+        tragerVerbose[1, "route: complex radical constants as Root objects (complexRadicalRoots)", "rules back" -> crr[[2]]];
         Return[With[{r1 = TragerIntegrate[crr[[1]], x, method]}, If[ListQ[r1], r1, r1 /. crr[[2]]]], Module]]]];
   (* an x-free factor c of f (Sqrt[Pi], Sqrt[2] beside a parameter, ...):
      Int c g = c Int g, and c g is elementary exactly when g is (c != 0) *)
   With[{cg = tragerConstantFactor[f0, x]},
     If[cg =!= None,
+      tragerVerbose[1, "route: an x-free factor taken out (tragerConstantFactor)", "factor" -> cg[[1]]];
       Return[With[{r1 = TragerIntegrate[cg[[2]], x, method]},
         If[ListQ[r1], r1, cg[[1]] r1]], Module]]];
   (* one transcendental constant (Pi or E) as a parameter of the integrand:
@@ -812,6 +841,8 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
     pc = catchTrager[prepareConstantField[f, x]];
     If[tragerFailQ[pc], Return[failToList[pc], Module]];
     If[AssociationQ[pc], f = pc["f"]];
+  If[AssociationQ[pc], tragerVerbose[1, "constant field (prepareConstantField)", "generators" -> pc["gens"], "integrand" -> pc["f"],
+    If[KeyExistsQ[pc, "back"], "atoms from the primitive element" -> pc["back"], Sequence @@ {}]]];
     (* the atoms written in Trager's primitive element (constPrimitiveElement):
        integrate f over Q(theta), then theta back in the atoms *)
     If[AssociationQ[pc] && KeyExistsQ[pc, "back"],
@@ -824,6 +855,8 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
                If[AssociationQ[pc], pc["gens"], tragerConstantsOf[f]]],
              tragerParams = If[tragerParams =!= {}, tragerParams, tragerParamsOf[f, x]]},
     Module[{r0},
+      tragerVerbose[1, "constant field and parameters", "Q(i)" -> tragerConstantI, "algebraic constants" -> tragerAlgConstants,
+        "parameters" -> tragerParams];
       r0 = Block[{tragerSpecResidualUsed = False}, {catchTrager[
         (* Phase 4.4: parameters over Q; with Q(i) or radical constants as well,
            not yet *)
@@ -885,7 +918,10 @@ xPowerReduce[f_, x_Symbol] := Catch[
     None], "xpow"];
 
 tragerIntegrateBody::usage = "tragerIntegrateBody[f, x, method] is the body of TragerIntegrate: it throws instead of returning failure lists.";
-tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
+tragerIntegrateBody[f_, x_Symbol, method_String] := tragerVerboseNest["integrand",
+  tragerVerbose[1, "integrand", "f" -> f, "x" -> x]; tragerIntegrateBodyRun[f, x, method]];
+tragerIntegrateBodyRun::usage = "tragerIntegrateBodyRun[f, x, method] is tragerIntegrateBody[f, x, method] without its own trace level (tragerVerboseNest).";
+tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part},
   If[!MemberQ[{"Trager", "Kauers"}, method], throwDecline["unknown method " <> method]];
   (* u = x^k: integrate g(u) and substitute back, when f = x^(k-1) g(x^k); the
@@ -893,6 +929,7 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
      looked like several.  On failure the normal path runs. *)
   With[{red = xPowerReduce[f, x]},
     If[red =!= None,
+      tragerVerbose[1, "route: u = x^k (xPowerReduce)", "k" -> red[[1]], "integrand in u" -> red[[2]]];
       With[{r = catchTrager[tragerIntegrateBody[red[[2]], red[[3]], method]]},
         If[!tragerFailQ[r],
           With[{F = (r /. red[[3]] -> x^red[[1]])/red[[1]]},   (* no Together: it can merge radicals across branches *)
@@ -904,7 +941,8 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
      in the radicals of the integrand (FriCAS's form, M6).  Verified, else the
      usual route (tragerOption["LinearRadicandRational"]) *)
   If[TrueQ[tragerOption["LinearRadicandRational"]],
-    With[{lr = linearRadicandRational[f, x]}, If[lr =!= None, Return[lr, Module]]]];
+    With[{lr = linearRadicandRational[f, x]}, If[lr =!= None,
+      tragerVerbose[1, "route: rational curve t^N = a x + b (linearRadicandRational)", "antiderivative" -> lr]; Return[lr, Module]]]];
   (* several flat radicands (a compositum, which canonicalForm declines): the
      Kummer split writes f = Sum g M and each piece goes through one radical
      (src/internal/mixed/KummerRadicals.m); a piece alone in its class and
@@ -913,13 +951,15 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
                With[{k0 = KummerSplit[f, x]},
                  If[k0 === None, tragerKummerRationalized[f, x, method], k0]], None]},
     If[ks =!= None,
+      tragerVerbose[1, "route: KummerSplit (f = Sum g M)", "Kummer classes" -> Length[ks], "{M, g, alone in its class}" -> ks];
       With[{kr = KummerIntegrate[ks, f, x,
-                   {Function[h, With[{r = catchTrager[tragerIntegrateBody[h, x, method]]},
+                   {Function[h, With[{r = catchTrager[tragerVerbose[1, "Kummer piece", "g M" -> h]; tragerIntegrateBody[h, x, method]]},
                                    If[tragerFailQ[r], failToList[r], r]]]}]},
         Switch[kr,
           {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],
           {"failed" | "implementation incomplete", __}, Null,
-          _, Return[presentLogs[f, tragerParamPresent[f, kr, x], x], Module]]]]];
+          _, tragerVerbose[1, "Kummer back: the pieces' answers summed", "antiderivative" -> kr];
+             Return[presentLogs[f, tragerParamPresent[f, kr, x], x], Module]]]]];
   (* nested radicals, which canonicalForm rejects: exact changes of variable
      down to flat radicals (src/internal/algebraic/Unnest.m), the image
      integrated here, the answer mapped back and verified *)
@@ -937,6 +977,8 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
       If[gr[[1]] === "NonElementary", Throw[gr, "TragerFail"]]]];
   cf = canonicalForm[f, x];
   n = cf["n"]; coeffs = cf["coeffs"];
+  tragerVerbose[1, "canonical form (Validate.m): f = Sum a_i(x) y^i, y^n = g", "y" -> If[n === 1, None, radicalExpression[cf]], "n" -> n,
+    "g" -> cf["g"], "{a_0, ..., a_(n-1)}" -> coeffs];
   (* no radical: a rational function over Q or a number field -- the rational
      integrator's answer, verified like every other one *)
   If[n === 1,
@@ -948,6 +990,8 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
   Do[
     If[coeffs[[i + 1]] =!= 0,
       cc = componentCurve[n, g, i, x];
+      tragerVerbose[1, "component a_" <> ToString[i] <> " y^" <> ToString[i], "curve {m, G}: Y^m = G" -> {cc["m"], cc["G"]},
+        "Y = y^i/s, s" -> cc["s"], "exact" -> cc["exact"]];
       res = integrateCurve[Together[coeffs[[i + 1]] cc["s"]], x, cc["m"], cc["G"], method];
       (* The generator in terms of the user's radical.  On an exact curve Y = *)
       (* yh^i/s is expressed in the symbol yh and every power of yh reduced    *)
@@ -962,6 +1006,7 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
       total = total + rho part],
     {i, 1, n - 1}];
   total = evaluateRootSumBodies[total];
+  tragerVerbose[1, "the components reassembled", "antiderivative" -> total];
   (* the exact check on the PRESENTED answer, which is what is returned and
      is usually much smaller (G-s11-sqrt-klein-022: 0.6 s against 20 s on the
      raw sum of degree-12 logands); when PossibleZeroQ cannot confirm the
@@ -969,7 +1014,7 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
      (tragerOption["CheckPresented"]; False: the raw answer first, as before) *)
   If[TrueQ[tragerOption["CheckPresented"]],
     With[{pres = presentable[f, total, x]},
-      If[pres =!= total && antiderivativeQ[f, pres, x], Return[pres, Module]];
+      If[pres =!= total && tragerVerboseCheck[f, pres, x, "the presented answer"], Return[pres, Module]];
       spotCheck[f, total, x];
       Return[total, Module]]];
   spotCheck[f, total, x];
@@ -1029,6 +1074,8 @@ tragerKummerRationalized[f_, x_Symbol, method_String] := Module[{fr, ks, h, r},
 tragerIntegrateUnnested::usage ="tragerIntegrateUnnested[f, x, un, method] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals: g (flat radicals in u) goes through tragerIntegrateBody, an antiderivative comes back through back and is returned only when antiderivativeQ confirms it over complex x; a certificate for g is a certificate for f (see below); anything else is thrown on as it came.";
 tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, back, sameQ, r, F},
   {g, u, back} = un[[1 ;; 3]]; sameQ = TrueQ[un[[5]]];
+  tragerVerbose[1, "route: Unnest (UnnestRadicals: Moebius flattening, Euler parametrisation of a conic)", "image g(u)" -> g,
+    "u" -> u, "back" -> back, "same field" -> sameQ];
   (* the image's own parameters: Unnest may write a parameter p as kappa^2/r
      (a square root of it the Euler step needs; Unnest`paramSquareUnnest), so
      the image is over Q(kappa, ...) and p no longer occurs in it *)
@@ -1050,6 +1097,7 @@ tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, b
     Throw[If[r[[1]] === "NonElementary",
       tragerFail["NonElementary", "after unnesting the radicals: " <> r[[2]], r[[3]]], r], "TragerFail"]];
   F = back[r];
+  tragerVerbose[1, "back-substitution (Unnest back)", "antiderivative in x" -> F];
   (* the back-substitution is literal (each generator is a radical of f), so
      the answer holds wherever the image's does.  The PRESENTED answer is
      confirmed over complex x and returned; the literal one is checked and
@@ -1059,8 +1107,9 @@ tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, b
     With[{G = Module[{G1 = presentLogsPre[f, F, x], G2},
           G2 = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[G1, radicalGenerators[f, x], x], tragerOption["RealFormTime"], G1]];
           If[LeafCount[G2] <= LeafCount[G1], G2, G1]]},
-      If[G =!= F && LeafCount[G] < LeafCount[F] && antiderivativeQ[f, G, x], Return[G, Module]]]];
-  If[!antiderivativeQ[f, F, x], throwDecline["unnested answer not verified"]];
+      tragerVerbose[1, "presentation of the back-substituted answer (presentLogsPre, presentLogsRaw)", "leaves before -> after" -> {LeafCount[F], LeafCount[G]}];
+      If[G =!= F && LeafCount[G] < LeafCount[F] && tragerVerboseCheck[f, G, x, "the presented answer in x"], Return[G, Module]]]];
+  If[!tragerVerboseCheck[f, F, x, "the literal answer in x"], throwDecline["unnested answer not verified"]];
   (* the image's answer was presented in the image's radicals; the literal
      back-substitution is presented again in f's (presentLogs verifies) *)
   presentLogs[f, F, x]];
@@ -1071,7 +1120,12 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
-presentable[f_, Fx0_, x_Symbol] := presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x];
+presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
+  presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x],
+  (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
+  tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
+  True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
+    {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &}}]];
 
 tragerParamPresent::usage = "tragerParamPresent[f, F, x] is, over Q(params), the tidied answer tragerParamTidy[F, x] when it is smaller and verifies again, else F; with no parameters F itself.  presentable applies it before the real form (which then sees the explicit quadratic RootSums) and after it (which re-expands the coefficients of the logarithms and arctangents it writes).";
 tragerParamPresent[f_, Fx_, x_Symbol] := Module[{tidy},
@@ -1202,8 +1256,10 @@ tragerParamRadSplit[b_, q_Rational] := Module[{n = Denominator[q], fl, out = 1, 
   out in^q];
 
 spotCheck::usage = "spotCheck[f, F, x] confirms that D[F, x] = f by PossibleZeroQ[D[F, x] - f] alone -- no numeric fallback: a correct answer PossibleZeroQ cannot confirm is a PossibleZeroQ bug, fixed there (v0.6091). The per-component results were already verified exactly in K(x)(Y), so this guards the reassembly into the user's radical; a failure is an internal error (decline), never an answer.";
-spotCheck[f_, Fx_, x_Symbol] := If[antiderivativeQ[f, Fx, x], True,
+spotCheck[f_, Fx_, x_Symbol] := If[tragerVerboseCheck[f, Fx, x, "spotCheck"], True,
   throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> Fx|>]];
 
 antiderivativeQ::usage = "antiderivativeQ[f, F, x] is True when PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]] is True: F must be an antiderivative for all complex x, so x is sampled at complex points too.";
-antiderivativeQ[f_, Fx_, x_Symbol] := TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]];
+antiderivativeQ[f_, Fx_, x_Symbol] := If[!tragerVerboseQ[2], TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]],
+  With[{v = TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]]},
+    tragerVerbose[2, "verification: PossibleZeroQ[D[F, x] - f]", "F leaves" -> LeafCount[Fx], "verified" -> v]; v]];

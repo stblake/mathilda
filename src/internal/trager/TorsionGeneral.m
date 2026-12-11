@@ -643,4 +643,6 @@ generalTorsionOrder[ctx_Association, mds_List, c_List] := Module[{p, q, op, oq, 
   If[n0p =!= n0q,
     throwNonElementary["residue divisor of infinite order: its orders modulo " <> ToString[p] <> " and " <>
       ToString[q] <> " disagree", <|"Orders" -> {op, oq}, "Primes" -> {p, q}|>]];
+  tragerVerbose[1, "torsion order (general, two-prime certificate)", "order mod p" -> {p, op}, "order mod q" -> {q, oq},
+    "N" -> n0p pPart[oq, p] pPart[op, q]];
   n0p pPart[oq, p] pPart[op, q]];
