@@ -86,7 +86,17 @@ nativeQ::usage = "nativeQ[] is True when the FLINT` polynomial kernels are to be
 nativeQ[] := TrueQ[tragerOption["NativeKernels"]];
 nativeQ::usage = nativeQ::usage <> " nativeQ[F] is nativeQ[] restricted to the fields the kernels support: a rational function field fieldFn only when tragerOption[\"NativeFn\"] is True (the ffield ring Q(p)[t]/(mu), src/poly/ffield/).";
 nativeQ[F_Association] := (F["Type"] =!= "GFq" || TrueQ[tragerOption["NativeGFq"]]) &&
-  (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) && nativeQ[];
+  (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeFn"]]) &&
+  (F["Type"] =!= "Fn" || TrueQ[tragerOption["NativeParamExtension"]] || !fieldExtQ[F] ||
+     FreeQ[F["mu"], Alternatives @@ F["vars"]]) && nativeQ[];
+
+(* a residue field over Q(params) has a minimal polynomial in the parameters
+   (Q(a)[t]/(t^6 - a)); the ffield ring takes such a mu since the Trager
+   parameters round 2 (ff_fnx_ctx_init_param).  Before, every product and
+   division over it ran in the package: one kDivRem of degree 108 by 18 over
+   Q(a)[t]/(t^6 - a) took 11.6 s there, 0.4 s in the kernel.
+   tragerOption["NativeParamExtension"] -> False restores the package route *)
+tragerOption["NativeParamExtension"] = True;
 
 (* -------------------------------------------------------------------------- *)
 (* Scalars and polynomials: canonical forms.                                  *)
@@ -309,13 +319,39 @@ kcConstQ[e_] := Module[{F = constNF[]},
   Expand[constFieldReadback[F, rc[F, e]]]];
 
 fnInvertT::usage = "fnInvertT[F, num, den] is {num', den'} with num'/den' = num/den over the extension field F (fieldFn with t, or fieldNF) and den' free of t: the t-part of den is inverted modulo mu(t) by the extended Euclidean algorithm over the rational functions in the other symbols. A den that is a zero divisor modulo mu (not possible over a field: mu is irreducible) is an internal error.";
-fnInvertT[F_Association, num_, den_] := Module[{t = F["t"], eg, tt},
+fnInvertT[F_Association, num_, den_] := Module[{t = F["t"], eg, tt, ai},
   If[FreeQ[den, t], Return[{num, den}]];
+  (* the adjugate first (tragerOption["AdjugateInverse"]): over Q(params) the
+     Euclidean algorithm on coefficients in Q(a) grows its intermediate
+     rational functions (one inverse modulo the cubic residue polynomial of
+     x^(5/2)/(a^2 + 2 a x + x^2 - x^3) took 10 s, the adjugate 0.01 s) *)
+  If[TrueQ[tragerOption["AdjugateInverse"]] && Exponent[F["mu"], t] <= tragerOption["AdjugateInverseMaxDegree"],
+    ai = fnAdjugateInverse[den, F["mu"], t];
+    If[ai =!= None,
+      tt = Together[num ai[[1]]/ai[[2]]];
+      If[!FreeQ[Denominator[tt], t], throwInternal["fnInvertTResidualT", <|"den" -> den|>]];
+      Return[{Numerator[tt], Denominator[tt]}, Module]]];
   eg = PolynomialExtendedGCD[den, F["mu"], t];
   If[!FreeQ[eg[[1]], t] || eg[[1]] === 0, throwInternal["fnInvertTNotUnit", <|"den" -> den|>]];
   tt = Together[num eg[[2, 1]]/eg[[1]]];
   If[!FreeQ[Denominator[tt], t], throwInternal["fnInvertTResidualT", <|"den" -> den|>]];
   {Numerator[tt], Denominator[tt]}];
+
+tragerOption["AdjugateInverse"] = True;
+tragerOption["AdjugateInverseMaxDegree"] = 8;
+
+fnAdjugateInverse::usage = "fnAdjugateInverse[den, mu, t] is {c, d} with den c = d modulo mu(t), d nonzero and free of t: c = Sum_i C_(1,i) t^(i-1) is the first column of the adjugate of the matrix M of multiplication by den on 1, t, ..., t^(m-1) (m = deg_t mu), and d = det M, so that M c = d e_1. It is division-free in the coefficients (polynomials in the parameters after the common denominator of mu is cleared), which keeps their size down where the extended Euclidean algorithm over Q(params) builds large intermediate fractions. None when d = 0 (den a zero divisor modulo mu).";
+fnAdjugateInverse[den_, mu_, t_Symbol] := Module[{muN = Numerator[Together[mu]], m, r, M, d, c},
+  m = Exponent[muN, t];
+  r = PolynomialRemainder[Expand[den], muN, t];
+  If[FreeQ[r, t], Return[If[Together[r] === 0, None, {1, Together[r]}], Module]];
+  M = Transpose[Table[
+        Together /@ PadRight[CoefficientList[PolynomialRemainder[Expand[r t^j], muN, t], t], m],
+        {j, 0, m - 1}]];
+  d = Together[Det[M]];
+  If[d === 0, Return[None, Module]];
+  c = Table[(-1)^(i + 1) Det[Drop[M, {1}, {i}]], {i, m}];
+  {Expand[Together[c . t^Range[0, m - 1]]], d}];
 
 fnCollect::usage = "fnCollect[F, num, den] is the canonical form over fieldFn F of the polynomial num/den (den free of the curve variables): num reduced modulo mu(t) when F has an extension, then collected in the non-scalar symbols with each coefficient put through Together. The zero polynomial maps to 0.";
 fnCollect[F_Association, num0_, den_] := Module[{num = Expand[num0], pv, rules},

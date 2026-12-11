@@ -80,6 +80,8 @@ If[!ValueQ[$LastOutcome], $LastOutcome = None];
 TragerOutsideClass::usage = "TragerOutsideClass[] is \"Bronstein\" when the last Trager failure was a transcendental integrand (outside the class of algebraic functions; Method -> \"Bronstein\" takes Log/Exp towers), \"plain\" when the integrand is not an algebraic function at all (x^Sqrt[2], an unknown function of x, a denominator vanishing on a component), None otherwise. Read by Integrate`Trager for its Integrate::tragerclass warning.";
 TragerOutsideClass[] := If[AssociationQ[$LastOutcome], $LastOutcome["Outside"], None];
 
+GenericConditions::usage = "GenericConditions[f, F, x] is the list {c_1, ..., c_m} of polynomials in the parameters of f (the symbols other than x) such that F is an antiderivative of f at every parameter value where no c_i vanishes, F being one at the generic value: the poles of F's coefficients, the zeros of its radical of a parameter, and the parameter values where an atom of f or F (a radicand, a denominator, a logarithm's argument, a RootSum polynomial and the atoms of its summand) vanishes identically in x or changes its roots (Theorem C, src/internal/trager/Conditions.m). {} without parameters; None outside the scope of the theorem (a nested radical, more than one radical of the parameters): the generic convention stands.";
+
 Begin["`Private`"];
 
 (* Siblings are read INTO this private context, so their short function names *)
@@ -112,6 +114,7 @@ LoadModule["trager/Pipeline.m"];
 LoadModule["trager/GeneralPipeline.m"];
 LoadModule["trager/TorsionGeneral.m"];   (* P7b: torsion on general curves by reduction mod p *)
 LoadModule["trager/Surface.m"];
+LoadModule["trager/Conditions.m"];   (* GenericConditions: the exceptional parameter locus of an answer *)
 
 (* -------------------------------------------------------------------------- *)
 (* Trager`ElementaryIntegralQ[f, x] -- the decision predicate of the method,  *)

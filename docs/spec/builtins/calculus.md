@@ -4880,6 +4880,55 @@ checked against their rational baselines).
   - Generic answers and certificates hold off a proper subvariety of parameter values.
     There is no `ConditionalExpression` for the special values yet.
 
+**Parameters, round 2 (v0.7073).** Every one of the audit's 265
+parametric variants now gets a verdict, against 257 at v0.7070. All 156 answers verify,
+and no verdict that was decided before changes (`docs/notes/TRAGER_PARAMETERS.md`,
+sections 9 to 15).
+- *Residue fields with parameters.* A residue field Q(params)[t]/(mu) whose minimal
+  polynomial involves the parameters, such as Q(a)[t]/(t^6 - a), now runs in the FLINT
+  `ffield` kernels (`ff_fnx_ctx_init_param`). The kernels used to accept only a `mu`
+  over Q, so every product and division went through the package. Inverses modulo `mu`
+  use the adjugate of the multiplication matrix, which is division-free, instead of the
+  extended Euclidean algorithm over Q(a).
+  - `(x^2 + b)/x (x^4 + a)^(1/6)`: timeout to not elementary in 4 s.
+  - `x^(5/2)/(a^2 + 2 a x + x^2 - x^3)`: over 40 s to 0.7 s.
+  - Options: `tragerOption["NativeParamExtension"]`, `tragerOption["AdjugateInverse"]`.
+- *Composita over Q(params).* A radical sum in the denominator is cleared in the Kummer
+  ring (`KummerRationalize`), and the Kummer split then integrates one radical per piece.
+  A piece that is alone in its Kummer class and not elementary certifies the integrand:
+  the character projection commutes with D (Theorem K). Such pieces are screened first
+  under a 3 s budget. The screen only reorders the work and never answers.
+  - `1/(Sqrt[x + a] + Sqrt[x - b])`: answers in 0.1 s.
+  - `1/(Sqrt[x] + (x + a)^(1/3))` and `(1 + x)^(1/3)/(Sqrt[x] + a)`: not elementary.
+  - Options: `tragerOption["KummerRationalize"]`, `["KummerScreenBudget"]`.
+- *kappa back map.* An answer over Q(kappa), with `a = kappa^2` or `p = kappa^n`, is mapped
+  back through its RootSums with their bodies evaluated
+  (`Unnest\`ReplaceThroughRootSums`). No `(Sqrt[a])^2` is left. The nested
+  `Sqrt[b - a x^2 + c x Sqrt[a x^2 - b]]/(b + a x^2)^2` goes from leaf 5181 to 1027.
+- *Special parameter values: the convention.*
+  - By default an indefinite antiderivative over Q(params) is generic. It holds at
+    every parameter value off a proper Zariski-closed set, so never fails at a generic
+    point, and it carries no condition.
+  - `Integrate[f, x, GenerateConditions -> True]` returns
+    `ConditionalExpression[F, c_1 != 0 && ...]`. The c_i come from
+    `Trager\`GenericConditions[f, F, x]`. They cover the poles of F's coefficients, the
+    zeros of its radical of a parameter, and the parameter values where a radicand, a
+    denominator, a logarithm's argument or a RootSum polynomial vanishes identically or
+    changes its roots.
+  - F is proven to be an antiderivative wherever no c_i vanishes (Theorem C).
+  - Answers outside the theorem are returned unconditioned: nested radicals, or two or
+    more radicals of parameters.
+  - `Integrate[1/(a + x^3)^(1/3), x, GenerateConditions -> True]` is
+    `ConditionalExpression[..., a != 0]`.
+  - Certificates stay generic. A non-elementary family can be elementary at special
+    values where a divisor becomes torsion (g1-04 at `a = 1`). That set is a countable
+    union of subvarieties and is not computed.
+  - Against the round-1 audit, the conditions exclude all 80 special points where the
+    generic answer was singular or wrong.
+- *Remaining gaps.* The general-curve engine still takes no parameters. A compositum
+  whose Kummer split leaves two monomials in one class, or a nested radical that Unnest
+  cannot flatten, declines as before.
+
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.

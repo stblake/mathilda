@@ -161,8 +161,13 @@ static void fnx_reduce(fmpz_mpoly_q_struct* acc, slong len, ff_fnx_data* D) {
         fmpz_mpoly_q_zero(acc + k, D->mctx);
         /* t^k = t^(k-n) t^n = -t^(k-n) Sum_{j<n} mu_j t^j */
         for (slong j = 0; j < D->n; j++) {
-            if (fmpq_is_zero(D->mu + j)) continue;
-            fmpz_mpoly_q_mul_fmpq(s, c, D->mu + j, D->mctx);
+            if (D->muq) {
+                if (fmpz_mpoly_q_is_zero(D->muq + j, D->mctx)) continue;
+                fmpz_mpoly_q_mul(s, c, D->muq + j, D->mctx);
+            } else {
+                if (fmpq_is_zero(D->mu + j)) continue;
+                fmpz_mpoly_q_mul_fmpq(s, c, D->mu + j, D->mctx);
+            }
             fmpz_mpoly_q_sub(acc + (k - D->n + j), acc + (k - D->n + j), s, D->mctx);
         }
     }
@@ -304,6 +309,10 @@ static void fnx_ctx_clear(gr_ctx_t ctx) {
     ff_fnx_data* D = FF_FNX_DATA(ctx);
     for (slong j = 0; j <= D->n; j++) fmpq_clear(D->mu + j);
     flint_free(D->mu);
+    if (D->muq) {
+        for (slong j = 0; j <= D->n; j++) fmpz_mpoly_q_clear(D->muq + j, D->mctx);
+        flint_free(D->muq);
+    }
     fmpz_mpoly_ctx_clear(D->mctx);
     flint_free(D);
 }
@@ -369,6 +378,7 @@ int ff_fnx_ctx_init(gr_ctx_t ctx, slong nvars, const fmpq_poly_t mu) {
     ff_fnx_data* D = flint_malloc(sizeof(ff_fnx_data));
     D->nvars = nvars;
     D->n = n;
+    D->muq = NULL;
     fmpz_mpoly_ctx_init(D->mctx, nvars > 0 ? nvars : 1, ORD_LEX);
     D->mu = flint_malloc((size_t)(n + 1) * sizeof(fmpq));
     for (slong j = 0; j <= n; j++) {
@@ -386,6 +396,37 @@ int ff_fnx_ctx_init(gr_ctx_t ctx, slong nvars, const fmpq_poly_t mu) {
     }
     ctx->methods = fnx_methods;
     return GR_SUCCESS;
+}
+
+int ff_fnx_ctx_init_param(gr_ctx_t ctx, slong nvars, slong n, const fmpz_mpoly_q_struct* mu_coeffs) {
+    /* n = 1 (a rational root) is the base field itself: the element reader
+     * treats a one-dimensional ring as mu = t, so it is declined */
+    if (n < 2 || !mu_coeffs) return GR_DOMAIN;
+    int st = ff_fnx_ctx_init(ctx, nvars, NULL);
+    if (st != GR_SUCCESS) return st;
+    ff_fnx_data* D = FF_FNX_DATA(ctx);
+    /* re-size for degree n: ff_fnx_ctx_init(NULL) made n = 1 */
+    for (slong j = 0; j <= D->n; j++) fmpq_clear(D->mu + j);
+    flint_free(D->mu);
+    D->n = n;
+    D->mu = flint_malloc((size_t)(n + 1) * sizeof(fmpq));
+    for (slong j = 0; j <= n; j++) fmpq_init(D->mu + j);
+    D->muq = flint_malloc((size_t)(n + 1) * sizeof(fmpz_mpoly_q_struct));
+    for (slong j = 0; j <= n; j++) fmpz_mpoly_q_init(D->muq + j, D->mctx);
+    /* the coefficients come from a context with the same nvars and ordering:
+     * fmpz_mpoly data are interpreted through ctx->minfo (nvars, ord), so the
+     * copy is exact */
+    for (slong j = 0; j <= n; j++) fmpz_mpoly_q_set(D->muq + j, mu_coeffs + j, D->mctx);
+    if (fmpz_mpoly_q_is_zero(D->muq + n, D->mctx)) { st = GR_DOMAIN; }
+    else if (!fmpz_mpoly_q_is_one(D->muq + n, D->mctx)) {
+        fmpz_mpoly_q_t lc; fmpz_mpoly_q_init(lc, D->mctx);
+        fmpz_mpoly_q_set(lc, D->muq + n, D->mctx);
+        for (slong j = 0; j <= n; j++) fmpz_mpoly_q_div(D->muq + j, D->muq + j, lc, D->mctx);
+        fmpz_mpoly_q_clear(lc, D->mctx);
+    }
+    ctx->sizeof_elem = (slong)((size_t)n * sizeof(fmpz_mpoly_q_struct));
+    if (st != GR_SUCCESS) gr_ctx_clear(ctx);
+    return st;
 }
 
 #endif /* USE_FLINT */

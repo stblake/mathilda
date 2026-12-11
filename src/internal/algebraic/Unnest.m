@@ -61,6 +61,8 @@ UnnestRadicals::usage = "UnnestRadicals[f, x] rewrites f, an algebraic function 
 $ParameterSquares::usage = "Unnest`$ParameterSquares (default True): when the Euler step needs a square root of a conic's leading coefficient c2 = r p S^2 that Q(params) does not hold (one parameter p of odd multiplicity), UnnestRadicals writes p = kappa^2/r and unnests over Q(kappa, ...); the answer is mapped back with kappa = Sqrt[r p] (paramSquareUnnest). False: such an integrand is not unnested, as before.";
 $ParameterSquares = True;
 
+ReplaceThroughRootSums::usage = "ReplaceThroughRootSums[e, rules] is e /. rules with every RootSum[p, f] of e rebuilt from its evaluated, replaced parts: RootSum holds its arguments, so a plain ReplaceAll leaves the bodies unevaluated (kappa -> Sqrt[a] gave (Sqrt[a])^2 in a RootSum polynomial).";
+
 NestedRadicalQ::usage = "NestedRadicalQ[f, x] is True when f has a radical b^r (r a non-integer rational) whose base b holds another radical depending on x.";
 
 Begin["`Private`"];
@@ -229,10 +231,18 @@ paramSquareUnnest[f_, x_Symbol] := Module[{k, res},
     k = Unique["kappa"];
     res = unnestCore[f /. pr[[1]] -> k^2/pr[[2]], x];
     If[res =!= $Failed,
+      (* through RootSums with their bodies evaluated: inside a RootSum's held
+         Function a plain kappa -> Sqrt[r p] leaves (Sqrt[a])^2 unevaluated
+         (nr-07 printed -c^4 + 16 c^2 (Sqrt[a])^2 - 64 (Sqrt[a])^4 + ...) *)
       With[{bk = res[[3]], kk = k, lit = Sqrt[pr[[2]] pr[[1]]]},
-        Return[{res[[1]], res[[2]], Function[G, bk[G] /. kk -> lit], {}, True}, Module]]],
+        Return[{res[[1]], res[[2]],
+          Function[G, ReplaceThroughRootSums[bk[G], {kk -> lit}]], {}, True}, Module]]],
     {pr, paramSquareCandidates[f, x]}];
   $Failed];
+
+ReplaceThroughRootSums[e_, rules_] :=
+  (e /. RootSum[p : Function[_], fn : Function[_]] :> With[{pp = Function @@ {First[p] /. rules}, ff = Function @@ {First[fn] /. rules}},
+      RootSum[pp, ff]]) /. rules;
 
 unnestCore[f_, x_Symbol] := Module[{e = f, v = x, backs = {}, s, iter = 0},
   While[NestedRadicalQ[e, v],

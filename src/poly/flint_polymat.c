@@ -168,6 +168,36 @@ typedef struct {
     int modular;            /* "Modular" -> True/False (default True)        */
 } PmOpts;
 
+/* PM_FN with a minimal polynomial over Q(p) (Trager's residue fields over
+ * Q(params): Q(a)[t]/(t^6 - a)).  mu is read as a polynomial in t over the
+ * base field Q(p) and the ring is ff_fnx_ctx_init_param; F->mu stays the zero
+ * polynomial (initialised, cleared as usual) and every modular route, which
+ * needs mu over Q, declines on such a field (pm_elem_to_qt).  1 with F->K set,
+ * 0 out of scope (F->K untouched). */
+static int pm_param_mu_ctx(PmField* F, const Expr* mu, slong np) {
+    gr_ctx_t K0;
+    if (ff_fnx_ctx_init(K0, np, NULL) != GR_SUCCESS) return 0;
+    ff_fnx_data* D0 = FF_FNX_DATA(K0);
+    ff_names nm;
+    nm.x = F->tname; nm.t = NULL; nm.p = F->pnames; nm.np = np;
+    gr_poly_t P; gr_poly_init(P, K0);
+    int ok = ff_fnx_poly_from_expr(P, mu, &nm, K0) && P->length >= 3;
+    if (ok) {
+        slong n = P->length - 1, sz0 = gr_ctx_sizeof_elem(K0);
+        fmpz_mpoly_q_struct* cs = flint_malloc((size_t)(n + 1) * sizeof(fmpz_mpoly_q_struct));
+        for (slong j = 0; j <= n; j++) {
+            fmpz_mpoly_q_init(cs + j, D0->mctx);
+            fmpz_mpoly_q_set(cs + j, FF_FNX_COEFF((char*)P->coeffs + j * sz0, 0), D0->mctx);
+        }
+        ok = ff_fnx_ctx_init_param(F->K, np, n, cs) == GR_SUCCESS;
+        for (slong j = 0; j <= n; j++) fmpz_mpoly_q_clear(cs + j, D0->mctx);
+        flint_free(cs);
+    }
+    gr_poly_clear(P, K0);
+    gr_ctx_clear(K0);
+    return ok;
+}
+
 /* Read the options (Rule[...] arguments) and set up the field.  String-keyed
  * options are accepted only when `xo` is given (the Hermite form).  Returns 1
  * on success; on failure everything is released. */
@@ -296,15 +326,20 @@ static int pm_field_init(PmField* F, const Expr* x, Expr* const* opts, size_t no
             if (ok && fmpq_poly_degree(F->mu) >= 1) {
                 fmpq_poly_make_monic(F->mu, F->mu);
                 ok = pm_irreducible(F->mu);
+                have_mu = 1;
+            } else if (!ok) {
+                /* mu with coefficients in the parameters (a residue field
+                 * over Q(params)): Q(p)[t]/(mu) with mu over Q(p) */
+                ok = pm_param_mu_ctx(F, ext->data.function.args[1], np);
+                if (ok) have_mu = 2;
             } else ok = 0;
             if (!ok) { fmpq_poly_clear(F->mu); free(F->pnames); F->pnames = NULL; fb_varset_free(&F->vs); return 0; }
-            have_mu = 1;
         }
-        if (ff_fnx_ctx_init(F->K, np, have_mu ? F->mu : NULL) != GR_SUCCESS) {
+        if (have_mu != 2 && ff_fnx_ctx_init(F->K, np, have_mu ? F->mu : NULL) != GR_SUCCESS) {
             if (have_mu) fmpq_poly_clear(F->mu);
             free(F->pnames); F->pnames = NULL; fb_varset_free(&F->vs); return 0;
         }
-        F->n = have_mu ? fmpq_poly_degree(F->mu) : 1;
+        F->n = have_mu == 2 ? FF_FNX_DATA(F->K)->n : have_mu ? fmpq_poly_degree(F->mu) : 1;
         F->fnames.x = F->xname; F->fnames.t = F->tname;
         F->fnames.p = F->pnames; F->fnames.np = np;
         F->K_ready = 1;
@@ -606,6 +641,8 @@ static int pm_elem_to_qt(fmpq_poly_t tp, gr_srcptr c, PmField* F) {
     if (F->kind == PM_Q) { fmpq_poly_set_fmpq(tp, (const fmpq*)c); return 1; }
     if (F->kind != PM_FN) return 0;
     ff_fnx_data* Dd = FF_FNX_DATA(F->K);
+    /* mu over Q(p): the modular kernels need mu over Q */
+    if (Dd->muq) return 0;
     fmpz_t a, b; fmpz_init(a); fmpz_init(b);
     fmpq_t q; fmpq_init(q);
     int ok = 1;

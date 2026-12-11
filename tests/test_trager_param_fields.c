@@ -1,0 +1,174 @@
+/* test_trager_param_fields.c
+ *
+ * Trager over Q(params), round 2 (docs/notes/TRAGER_PARAMETERS.md, sections
+ * 9-12):
+ *
+ *   - residue fields Q(p)[t]/(mu) whose minimal polynomial involves the
+ *     parameters (Q(a)[t]/(t^6 - a)) in the FLINT ffield ring
+ *     (ff_fnx_ctx_init_param), and inverses modulo mu by the adjugate
+ *     (fnAdjugateInverse).  The degree-6 radical (x^2 + b)/x (x^4 + a)^(1/6)
+ *     timed out at 60 s; it is certified in seconds.
+ *     tragerOption["NativeParamExtension"] / ["AdjugateInverse"] -> False
+ *     restore the former routes, and differentials compare them;
+ *   - composita over Q(params) with a radical sum in the denominator: the
+ *     denominator cleared in the Kummer ring (KummerRationalize) and the
+ *     Kummer split taken over one radical each, with a screen for the
+ *     certificate of one piece (tragerOption["KummerRationalize"]);
+ *   - an answer over Q(kappa), kappa^2 = a, mapped back through RootSums
+ *     with their bodies evaluated (no (Sqrt[a])^2 left);
+ *   - GenerateConditions -> True on an indefinite integral with parameters:
+ *     ConditionalExpression[F, c_1 != 0 && ...] with the exceptional locus of
+ *     Trager`GenericConditions (Theorem C).
+ * Fixtures carry time and LeafCount bounds.
+ */
+#include "trager_test_utils.h"
+
+#include <time.h>
+
+static void define_helpers(void) {
+    char* r = tr_eval(
+        /* {seconds, LeafCount, verified, result} under Method -> "Trager" */
+        "tfRun[f_] := Module[{t, r}, {t, r} = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]];"
+        "  {t, LeafCount[r], FreeQ[r, Integrate] && TrueQ[PossibleZeroQ[D[r, x] - f]], r}]; "
+        "tfRaw[f_] := Integrate`Trager[f, x]; "
+        "tfTimed[e_] := AbsoluteTiming[e]; SetAttributes[tfTimed, HoldAll]; "
+        /* the nested example, defined first so that its parameters are Global`
+         * symbols (a later first use of c resolves through Trager`Private`) */
+        "tfNr7F = Sqrt[b - a x^2 + c x Sqrt[a x^2 - b]]/(b + a x^2)^2; "
+        "True");
+    free(r);
+}
+
+static void test_param_extension_kernels(void) {
+    /* division with remainder over Q(a)[t]/(t^6 - a): the kernel answers
+     * (it declined every mu with a parameter before) and the identity holds */
+    TR_TRUE("Module[{F = fieldFn[{a}, {t, t^6 - a, None}], A, B, qr},"
+            " A = kc[F, (x^3 + t x + a)^5 (x - t^2)]; B = kc[F, (x^2 + a t x + 1)^2];"
+            " qr = FLINT`PolynomialQuotientRemainder[A, B, x, Sequence @@ nativeOpts[F]];"
+            " ListQ[qr] && kc[F, qr[[1]] B + qr[[2]] - A] === 0 && Exponent[qr[[2]], x] < 4]");
+    /* the gcd over Q(a)[t]/(t^3 - a t - 1) and Q(a, b)[t]/(t^3 + a/(b + 1) t - b),
+     * against the package route */
+    TR_TRUE("Module[{F = fieldFn[{a}, {t, t^3 - a t - 1, None}], p, q, g1, g2},"
+            " p = Expand[(x - t) (x^2 + a x + t^2) (x + 1)]; q = Expand[(x - t) (x^2 + a x + t^2) (x - a)];"
+            " g1 = kGCD[F, p, q, x];"
+            " tragerOption[\"NativeParamExtension\"] = False; g2 = kGCD[F, p, q, x];"
+            " tragerOption[\"NativeParamExtension\"] = True;"
+            " kc[F, g1 - g2] === 0 && Exponent[g1, x] === 3]");
+    TR_TRUE("Module[{F = fieldFn[{a, b}, {t, t^3 + a/(b + 1) t - b, None}]},"
+            " kGCD[F, Expand[(x - t)^2 (x + b t)], Expand[(x - t) (x - a)], x] === x - t]");
+    TR_TRUE("Module[{F = fieldFn[{a}, {t, t^3 - a t - 1, None}], r = Expand[(x - a) (x - t^2)], p, eg},"
+            " p = Expand[(x - t) (x^2 + a x + t^2) (x + 1)]; eg = kExtGCD[F, p, r, x];"
+            " eg[[1]] === 1 && kc[F, eg[[2]] p + eg[[3]] r - 1] === 0]");
+    /* the ring declines a rational root (degree 1): the package route */
+    TR_TRUE("Head[FLINT`PolynomialQuotientRemainder[x^2 + t, x + a, x, \"Parameters\" -> {a}, Extension -> {t, t - a}]]"
+            " === FLINT`PolynomialQuotientRemainder");
+}
+
+static void test_adjugate_inverse(void) {
+    /* den c = d mod mu, d free of t */
+    TR_TRUE("Module[{mu = t^3 - t^2 + 4 a t/(4 + 27 a) - a^2/(4 + 27 a), den = 1 + a t + (a^2 - 1) t^2, r},"
+            " r = fnAdjugateInverse[den, mu, t];"
+            " FreeQ[r[[2]], t] && Together[PolynomialRemainder[Together[den r[[1]] - r[[2]]],"
+            "   Numerator[Together[mu]], t]] === 0]");
+    TR_TRUE("fnAdjugateInverse[t - 2, t^2 - 4, t] === None");
+    /* the field arithmetic is the same either way */
+    TR_TRUE("Module[{F = fieldFn[{a}, {t, t^3 - a t - 1, None}], e1, e2},"
+            " e1 = kc[F, (x + 1)/(1 + a t^2)];"
+            " tragerOption[\"AdjugateInverse\"] = False; e2 = kc[F, (x + 1)/(1 + a t^2)];"
+            " tragerOption[\"AdjugateInverse\"] = True; e1 === e2]");
+}
+
+static void test_degree6_radicals(void) {
+    /* n5-03: TIMEOUT (60 s) at v0.7070 */
+    TR_TRUE("Module[{t, r}, {t, r} = tfTimed[tfRaw[(x^2 + 1)/x (x^4 + a)^(1/6)]];"
+            " t < 30 && MatchQ[r, {\"not elementary\", _}]]");
+    TR_TRUE("Module[{t, r}, {t, r} = tfTimed[tfRaw[(x^2 + b)/x (x^4 + a)^(1/6)]];"
+            " t < 30 && MatchQ[r, {\"not elementary\", _}]]");
+    /* the baseline keeps its verdict */
+    TR_TRUE("MatchQ[tfRaw[(x^2 + 1)/x (x^4 + 2)^(1/6)], {\"not elementary\", _}]");
+    /* a cubic residue polynomial over Q(a): 10 s per inverse before */
+    TR_TRUE("Module[{r = tfRun[x^(5/2)/(a^2 + 2 a x + x^2 - x^3)]}, r[[3]] && r[[1]] < 10 && r[[2]] <= 400]");
+    TR_TRUE("Module[{r = tfRun[x^2 (a + x)^(1/3)/(a^2 + 2 a x + x^2 - x^3)]}, r[[3]] && r[[1]] < 30 && r[[2]] <= 900]");
+}
+
+static void test_kummer_rationalize(void) {
+    /* the identity: the rewritten integrand is the integrand */
+    TR_TRUE("Module[{f = 1/(Sqrt[x] + (x + a)^(1/3)), g},"
+            " g = KummerRationalize[f, x];"
+            " FreeQ[Denominator[g], Power[_, _Rational]] &&"
+            " PossibleZeroQ[g - f]]");
+    TR_TRUE("Module[{f = (1 + x)^(1/3)/(Sqrt[x] + a)}, PossibleZeroQ[KummerRationalize[f, x] - f]]");
+    TR_TRUE("KummerRationalize[1/(Sqrt[x] + 1), x] === None");
+    TR_TRUE("Module[{f = Sqrt[x]/(x + 1) + (x + a)^(1/3)}, KummerRationalize[f, x] === f]");
+    /* gc-04: a compositum over Q(a, b), declined at v0.7070 */
+    TR_TRUE("Module[{r = tfRun[1/(Sqrt[x + a] + Sqrt[x - b])]}, r[[3]] && r[[1]] < 5 && r[[2]] <= 80]");
+    TR_TRUE("Module[{r = tfRun[1/(Sqrt[x + a] + Sqrt[x - 1])]}, r[[3]] && r[[1]] < 5 && r[[2]] <= 80]");
+    /* gc-03, gc-05, gc-10: one piece alone in its class is not elementary */
+    TR_TRUE("Module[{t, r}, {t, r} = tfTimed[tfRaw[1/(Sqrt[x] + (x + a)^(1/3))]];"
+            " t < 30 && MatchQ[r, {\"not elementary\", s_String /; StringContainsQ[s, \"Kummer\"]}]]");
+    TR_TRUE("Module[{t, r}, {t, r} = tfTimed[tfRaw[Sqrt[x]/(1 + (x + a)^(1/3))]];"
+            " t < 10 && MatchQ[r, {\"not elementary\", _}]]");
+    TR_TRUE("Module[{t, r}, {t, r} = tfTimed[tfRaw[(1 + x)^(1/3)/(Sqrt[x] + a)]];"
+            " t < 10 && MatchQ[r, {\"not elementary\", _}]]");
+    /* the baselines agree (gc-03's base a = 0 is the special x^(1/6)) */
+    TR_TRUE("MatchQ[tfRaw[Sqrt[x]/(1 + (x + 1)^(1/3))], {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[tfRaw[(1 + x)^(1/3)/(Sqrt[x] + 1)], {\"not elementary\", _}]");
+    /* the former route: the compositum declines with its reason */
+    TR_TRUE("Module[{r}, tragerOption[\"KummerRationalize\"] = False;"
+            " r = tfRaw[1/(Sqrt[x + a] + Sqrt[x - b])]; tragerOption[\"KummerRationalize\"] = True;"
+            " MatchQ[r, {\"implementation incomplete\","
+            "  s_String /; StringContainsQ[s, \"general-curve engine does not take symbolic parameters\"]}]]");
+    /* over Q the general engine keeps the compositum (no rationalisation) */
+    TR_TRUE("tragerLogRoutes = {}; Module[{r = tfRun[1/(Sqrt[x + 1] + Sqrt[x - 2])]},"
+            " r[[3]] && !MemberQ[tragerLogRoutes, \"KummerRationalize\"]]");
+}
+
+static void test_kappa_back_map(void) {
+    /* nr-07: the answer over Q(kappa), kappa^2 = a, mapped back; no
+     * (Sqrt[a])^k left unevaluated in a RootSum (leaf 1211 -> 1027) */
+    TR_TRUE("tfNr7 = tfRun[tfNr7F]; tfNr7[[3]]");
+    TR_TRUE("tfNr7[[1]] < 60");
+    TR_TRUE("tfNr7[[2]] <= 1200");
+    TR_TRUE("FreeQ[tfNr7[[4]], Power[Power[a, 1/2], _Integer]]");
+    TR_TRUE("Unnest`ReplaceThroughRootSums[RootSum[k^2 #^2 - k^4 &, Log[x - k^3 #] # &], {k -> Sqrt[a]}] ==="
+            " RootSum[-a^2 + a #^2 &, Log[x - a^(3/2) #] # &]");
+}
+
+static void test_generic_conditions(void) {
+    /* the exceptional locus */
+    TR_TRUE("GenericConditions[1/(a + x^3)^(1/3), Integrate[1/(a + x^3)^(1/3), x, Method -> \"Trager\"], x] === {a}");
+    TR_TRUE("GenericConditions[1/(x^2 + 1), ArcTan[x], x] === {}");
+    /* a pole of a coefficient and a branch point */
+    TR_TRUE("Module[{f = 1/((x - 1) Sqrt[x^2 + a])}, MemberQ[GenericConditions[f, Integrate[f, x], x], 1 + a]]");
+    /* out of scope: a nested radical */
+    TR_TRUE("GenericConditions[Sqrt[x + Sqrt[x^2 + a]], Integrate[Sqrt[x + Sqrt[x^2 + a]], x], x] === None");
+    /* GenerateConditions -> True wraps an indefinite answer */
+    TR_TRUE("MatchQ[Integrate[1/(a + x^3)^(1/3), x, Method -> \"Trager\", GenerateConditions -> True],"
+            " ConditionalExpression[_, a != 0]]");
+    TR_TRUE("MatchQ[Integrate[1/Sqrt[x^2 + a], x, GenerateConditions -> True], ConditionalExpression[_, a != 0]]");
+    /* no parameters, or the default: the answer as it is */
+    TR_TRUE("Integrate[1/(x^2 + 1), x, GenerateConditions -> True] === ArcTan[x]");
+    TR_TRUE("FreeQ[Integrate[1/(a + x^3)^(1/3), x, Method -> \"Trager\"], ConditionalExpression]");
+    /* every special value the round-1 audit found the generic answer singular
+     * or wrong at violates the conditions (here: three of them) */
+    TR_TRUE("Module[{f = 1/(a + x^3)^(1/3)}, MemberQ[Together[GenericConditions[f,"
+            " Integrate[f, x, Method -> \"Trager\"], x] /. a -> 0], 0]]");
+    TR_TRUE("Module[{f = x/((x^2 + a) Sqrt[x^4 + 1]), cs}, cs = GenericConditions[f, Integrate[f, x], x];"
+            " MemberQ[Together[cs /. a -> 0], 0] && !MemberQ[Together[cs /. a -> 3], 0]]");
+}
+
+#define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \
+    fprintf(stderr, "  %-32s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
+
+int main(void) {
+    tr_init();
+    define_helpers();
+    TF_TIMED(test_param_extension_kernels);
+    TF_TIMED(test_adjugate_inverse);
+    TF_TIMED(test_kummer_rationalize);
+    TF_TIMED(test_kappa_back_map);
+    TF_TIMED(test_generic_conditions);
+    TF_TIMED(test_degree6_radicals);
+    printf("trager_param_fields: %d assertions passed\n", tr_assertions);
+    return 0;
+}

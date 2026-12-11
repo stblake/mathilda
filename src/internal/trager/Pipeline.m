@@ -644,9 +644,24 @@ tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back
   (* a verdict: its reason may name kappa at a specialisation, written as p^(1/n) *)
   If[ListQ[r], Return[r /. str_String :> StringReplace[str,
       Flatten[{ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm], ToString[#[[1]]] -> ToString[#[[2]], InputForm]} & /@ back]], Module]];
-  F = r /. back;
-  If[antiderivativeQ[f, F, x], F, {"failed", "radicals of parameters: the answer over Q(kappa) did not verify after kappa -> p^(1/n)"}]];
+  F = Unnest`ReplaceThroughRootSums[r, back];
+  (* r was checked exactly over Q(kappa): D_x r(x, kappa) = f(x, kappa) as a
+     function of (x, kappa).  The map kappa -> p^(1/n) sends the generic p to
+     a kappa in an open sector, where the identity holds by continuity, and
+     f(x, p^(1/n)) is f itself (principal powers).  So F is an antiderivative
+     of f; the check below only guards the map.  It runs under a CPU budget
+     (tragerOption["ParamRadicalsCheckBudget"]): on the native field kernels
+     the answer to (x + a^(1/3))/((x^3 + a) Sqrt[x^2 + 1]) comes in a form
+     whose PossibleZeroQ took 35 s after the map, against 0.4 s for the whole
+     integration.  An expired budget keeps the answer on the exact check over
+     Q(kappa); a False is a failure, as before *)
+  With[{ok = Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, F, x],
+                tragerOption["ParamRadicalsCheckBudget"], $Aborted]]},
+    Which[TrueQ[ok], F,
+      ok === $Aborted, tragerNoteRoute["ParamRadicalsCheckedOverKappa"]; F,
+      True, {"failed", "radicals of parameters: the answer over Q(kappa) did not verify after kappa -> p^(1/n)"}]]];
 tragerOption["ParamRadicals"] = True;
+tragerOption["ParamRadicalsCheckBudget"] = 5;
 
 generalTorsionFallback::usage = "generalTorsionFallback[f, x, method] integrates f, a rational function of x and one radical b^(1/n) over Q, by the general engine on the curve q Y^n - p = 0 (b = p/q): the route TragerIntegrate takes when the radical torsion's baby-step giant-step search is beyond its budget (tragerOption[\"RadicalTorsionBudget\"]). The general torsion reduces at the first prime with its class number from the L-polynomial (and primes of degree f of the residue field, the curve's own infinity), the second prime without one. Returns the antiderivative in x (Y mapped back to the radical, checked by antiderivativeQ), {\"not elementary\", reason}, or None (another failure: the radical engine's decline stands).";
 generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, Y = Unique["Y"], fy, r, F},
@@ -893,7 +908,9 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
      Kummer split writes f = Sum g M and each piece goes through one radical
      (src/internal/mixed/KummerRadicals.m); a piece alone in its class and
      proven non-elementary certifies f *)
-  With[{ks = If[Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2, KummerSplit[f, x], None]},
+  With[{ks = If[Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2,
+               With[{k0 = KummerSplit[f, x]},
+                 If[k0 === None, tragerKummerRationalized[f, x, method], k0]], None]},
     If[ks =!= None,
       With[{kr = KummerIntegrate[ks, f, x,
                    {Function[h, With[{r = catchTrager[tragerIntegrateBody[h, x, method]]},
@@ -957,7 +974,58 @@ tragerIntegrateBody[f_, x_Symbol, method_String] := Module[
   spotCheck[f, total, x];
   presentable[f, total, x]];
 
-tragerIntegrateUnnested::usage = "tragerIntegrateUnnested[f, x, un, method] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals: g (flat radicals in u) goes through tragerIntegrateBody, an antiderivative comes back through back and is returned only when antiderivativeQ confirms it over complex x; a certificate for g is a certificate for f (see below); anything else is thrown on as it came.";
+(* -------------------------------------------------------------------------- *)
+(* A compositum over Q(params) with a radical sum in the denominator.          *)
+(*                                                                            *)
+(* The general-curve engine does not run over Q(params) (its integral basis   *)
+(* is the van Hoeij kernel over Q or a number field), so a compositum of flat *)
+(* radicals with parameters is reduced to simple radicals instead: the        *)
+(* denominator is cleared in the Kummer ring (KummerRationalize, an identity  *)
+(* of functions), the Kummer split writes f = Sum g M, and each piece g M     *)
+(* goes through one radical over Q(params) (KummerIntegrate).                 *)
+(*                                                                            *)
+(* Soundness.  Let K = C(x)(s_1, ..., s_k), s_i^q_i = b_i, and G its Kummer   *)
+(* group, acting by s_i -> zeta_i s_i.  It commutes with d/dx.  The pieces    *)
+(* g M with M alone in its class are the components of f in distinct          *)
+(* characters chi of G.  If f = v' + Sum c_j u_j'/u_j with v, u_j in K        *)
+(* (Liouville), the projection pi_chi = |G|^-1 Sum chi(sigma)^-1 sigma gives  *)
+(* g M = (pi_chi v)' + |G|^-1 Sum_sigma Sum_j chi(sigma)^-1 c_j               *)
+(* sigma(u_j)'/sigma(u_j): elementary over K.  By Liouville's theorem again   *)
+(* (g M lies in the subfield C(x)(M), K an algebraic extension of it) it is   *)
+(* then elementary over C(x)(M).  So a certificate for one such piece is a    *)
+(* certificate for f.  An answer is the sum of the verified piece answers.    *)
+(*                                                                            *)
+(* Order.  A certificate needs only one piece, which is often the cheapest:   *)
+(* on 1/(Sqrt[x] + (x + a)^(1/3)) the non-elementary piece x^(3/2)            *)
+(* (x + a)^(2/3)/(a^2 + 2 a x + x^2 - x^3) is certified in 0.03 s, while the  *)
+(* pieces before it take seconds each.  So every piece alone in its class is  *)
+(* first screened under a CPU budget (tragerOption["KummerScreenBudget"]),    *)
+(* and a certificate there ends the integral.  The screen never answers: an   *)
+(* expired budget or an elementary piece only hands on to KummerIntegrate,    *)
+(* which runs every piece without a budget.                                   *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["KummerRationalize"] = True;
+tragerOption["KummerScreenBudget"] = 3;
+
+tragerKummerRationalized::usage = "tragerKummerRationalized[f, x, method] is the Kummer split (KummerSplit) of f with its radical denominator cleared (KummerRationalize), over Q(parameters) only (tragerOption[\"KummerRationalize\"]; False: None, the former decline). Each piece alone in its Kummer class is first screened under a CPU budget of tragerOption[\"KummerScreenBudget\"] seconds, and a NonElementary certificate of one of them is thrown as the certificate for f (the character projection commutes with D). None when the split does not apply.";
+tragerKummerRationalized[f_, x_Symbol, method_String] := Module[{fr, ks, h, r},
+  If[tragerParams === {} || !TrueQ[tragerOption["KummerRationalize"]], Return[None, Module]];
+  fr = KummerRationalize[f, x];
+  If[fr === None || fr === f, Return[None, Module]];
+  ks = KummerSplit[fr, x];
+  If[ks === None, Return[None, Module]];
+  tragerNoteRoute["KummerRationalize"];
+  Do[If[TrueQ[piece[[3]]] && piece[[1]] =!= 1,
+      h = piece[[2]] piece[[1]];
+      r = Quiet[Internal`CPUTimeConstrained[catchTrager[tragerIntegrateBody[h, x, method]],
+            tragerOption["KummerScreenBudget"], $Failed]];
+      If[tragerFailQ[r] && r[[1]] === "NonElementary",
+        throwNonElementary["Kummer piece of the rationalised compositum: " <> r[[2]]]]],
+    {piece, SortBy[ks, LeafCount]}];
+  ks];
+
+tragerIntegrateUnnested::usage ="tragerIntegrateUnnested[f, x, un, method] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals: g (flat radicals in u) goes through tragerIntegrateBody, an antiderivative comes back through back and is returned only when antiderivativeQ confirms it over complex x; a certificate for g is a certificate for f (see below); anything else is thrown on as it came.";
 tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, back, sameQ, r, F},
   {g, u, back} = un[[1 ;; 3]]; sameQ = TrueQ[un[[5]]];
   (* the image's own parameters: Unnest may write a parameter p as kappa^2/r

@@ -7172,6 +7172,13 @@ add_test(NAME trager_parameters_tests COMMAND trager_parameters_tests)
 add_executable(trager_param_nested_tests test_trager_param_nested.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_param_nested_tests PRIVATE ../src)
 add_test(NAME trager_param_nested_tests COMMAND trager_param_nested_tests)
+
+# Trager over Q(params), round 2: residue fields with parametric minimal
+# polynomials in the ffield ring, composita by the Kummer ring, the kappa back
+# map through RootSums, GenerateConditions -> True (Trager`GenericConditions)
+add_executable(trager_param_fields_tests test_trager_param_fields.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_param_fields_tests PRIVATE ../src)
+add_test(NAME trager_param_fields_tests COMMAND trager_param_fields_tests)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

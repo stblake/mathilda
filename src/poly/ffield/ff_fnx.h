@@ -35,7 +35,10 @@ typedef struct {
     fmpz_mpoly_ctx_t mctx;   /* Q[v_1..v_r] (r >= 1; a dummy variable when r = 0) */
     slong nvars;             /* r */
     slong n;                 /* deg mu */
-    fmpq* mu;                /* mu_0 .. mu_n, mu_n = 1 */
+    fmpq* mu;                /* mu_0 .. mu_n, mu_n = 1 (zero when muq is set) */
+    fmpz_mpoly_q_struct* muq;/* NULL, or mu_0 .. mu_n over Q(v) (mu_n = 1): a
+                                minimal polynomial with coefficients in the
+                                parameters (ff_fnx_ctx_init_param) */
 } ff_fnx_data;
 
 #define FF_FNX_DATA(ctx) ((ff_fnx_data*) GR_CTX_DATA_AS_PTR(ctx))
@@ -44,6 +47,16 @@ typedef struct {
  * (irreducibility is the caller's responsibility; NULL means mu = t, n = 1).
  * Returns GR_SUCCESS, or GR_DOMAIN for a mu that is not monic. */
 int ff_fnx_ctx_init(gr_ctx_t ctx, slong nvars, const fmpq_poly_t mu);
+
+/* Initialise ctx as Q(v_1..v_nvars)[t]/(mu) with mu = Sum_j mu_j t^j a polynomial
+ * of degree n >= 1 over Q(v) itself (Trager's residue fields over Q(params),
+ * whose minimal polynomials involve the parameters).  mu_coeffs holds mu_0..mu_n
+ * as fmpz_mpoly_q over a context with nvars variables in ORD_LEX (any such
+ * context: the representation is the same); mu is made monic here.  mu must be
+ * irreducible over Q(v) (the caller's responsibility: a non-unit met by an
+ * inversion is reported as GR_DOMAIN, never as a wrong value).  Returns
+ * GR_SUCCESS, or GR_DOMAIN for n < 2 or mu_n = 0. */
+int ff_fnx_ctx_init_param(gr_ctx_t ctx, slong nvars, slong n, const fmpz_mpoly_q_struct* mu_coeffs);
 
 /* Coefficient j (0 <= j < n) of an element, an fmpz_mpoly_q over FF_FNX_DATA(ctx)->mctx. */
 #define FF_FNX_COEFF(x, j) (((fmpz_mpoly_q_struct*)(x)) + (j))

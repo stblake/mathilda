@@ -19,6 +19,8 @@ PowerFreeRoot::usage = "PowerFreeRoot[R, L] is {root, sf, c}: R^(1/L) written as
 
 KummerIntegrate::usage = "KummerIntegrate[pieces, f, x, integrators] integrates f = Sum g M (pieces from KummerSplit) piece by piece. Each integrator is a function h -> antiderivative | {\"not elementary\", ...} | {\"failed\", ...} of an integrand h in x with one radical; they are tried in order. Returns the antiderivative (each piece verified by PossibleZeroQ over complex x), a {\"not elementary\", ...} certificate, or {\"failed\", reason}.";
 
+KummerRationalize::usage = "KummerRationalize[f, x] writes f, rational in x and flat radicals b^e (b rational in x, free of radicals), with a denominator free of radicals: f = N/d, d in Q(x) (with any parameters), N a polynomial in the radicals s_b = b^(1/q_b) of degree < q_b in each. The denominator is inverted in the Kummer ring Q(x)[s_1, ..., s_k]/(s_i^q_i - b_i) one radical at a time, by the first column of the adjugate of its multiplication matrix (division-free). The identity is exact for principal values: s_b^q_b = b and (b^(1/q))^k = b^(k/q). f itself when its denominator has no radical; None when f has fewer than two radicands, a nested radical, or a denominator that is a zero divisor in the ring.";
+
 Begin["`Private`"];
 
 (* KummerSplit[f, x]
@@ -67,6 +69,52 @@ KummerSplit[f_, x_Symbol] := Module[{pows, bases, qs, syms, rules, facs, vecs, g
   KeyValueMap[Function[{mono, coef},
       {mono /. Thread[syms -> MapThread[#1^(1/#2) &, {bases, qs}]], Together[coef/den],
        Length[SelectFirst[Values[cls], MemberQ[#, mono] &]] == 1}], res]];
+
+(* KummerRationalize[f, x]
+   The Kummer split needs a denominator free of radicals; a radical sum there
+   (1/(Sqrt[x] + (x + a)^(1/3))) is cleared in the ring
+   A = Q(x)[s_1, ..., s_k]/(s_i^q_i - b_i).  For the last radical s = s_k the
+   denominator D is a polynomial in s of degree < q over the ring of the
+   others; with M the matrix of multiplication by D on 1, s, ..., s^(q-1),
+   the first column c of adj(M) satisfies M c = det(M) e_1, i.e.
+   D (Sum c_j s^j) = det M, free of s_k.  Repeating for s_(k-1), ..., s_1
+   leaves a denominator in Q(x).  Multiplying numerator and denominator by
+   the same nonzero element of A is an identity of functions wherever both
+   are defined, so the rewritten integrand IS f (principal branches: s_b^q_b
+   = b holds for the principal root, and so does (b^(1/q))^k = b^(k/q)).
+   A zero det M means D is a zero divisor of A (the radicals are dependent
+   there): None. *)
+KummerRationalize[f_, x_Symbol] := Module[{pows, bases, qs, syms, rules, bs, g, num, den, A = 1, s, q, M, c, adj, red},
+  pows = DeleteDuplicates[Cases[{f}, Power[b_, e_Rational] /; ! FreeQ[b, x], {0, Infinity}]];
+  bases = DeleteDuplicates[pows[[All, 1]]];
+  If[Length[bases] < 2, Return[None, Module]];
+  If[AnyTrue[bases, ! FreeQ[#, Power[_?(! FreeQ[#, x] &), _Rational]] &], Return[None, Module]];
+  qs = (LCM @@ Denominator[Cases[pows, Power[#, e_] :> e]]) & /@ bases;
+  syms = Table[Unique["sr"], {Length[bases]}];
+  rules = Flatten[MapThread[{Power[#1, e_Rational] :> #3^(e #2)} &, {bases, qs, syms}]];
+  g = Together[f /. rules];
+  If[! FreeQ[g, Power[_?(! FreeQ[#, x] &), _Rational]], Return[None, Module]];
+  num = Numerator[g]; den = Denominator[g];
+  If[FreeQ[den, Alternatives @@ syms], Return[f, Module]];
+  bs = Together /@ bases;
+  red = Function[p, Module[{r = Expand[p]},
+    Do[With[{sk = syms[[k]], qk = qs[[k]], bk = bs[[k]]},
+        r = Expand[r /. sk^e_Integer /; e >= qk :> bk^Quotient[e, qk] sk^Mod[e, qk]]],
+      {k, Length[syms]}];
+    r]];
+  den = red[den];
+  Do[s = syms[[k]]; q = qs[[k]];
+    If[! FreeQ[den, s],
+      M = Transpose[Table[Together /@ PadRight[CoefficientList[red[den s^j], s], q], {j, 0, q - 1}]];
+      c = Table[(-1)^(i + 1) Det[Drop[M, {1}, {i}]], {i, q}];
+      adj = Together[c . (s^Range[0, q - 1])];
+      A = red[Together[A adj]];
+      den = red[Together[den adj]];
+      If[! FreeQ[den, s], Return[None, Module]]],
+    {k, Length[syms], 1, -1}];
+  den = Together[den];
+  If[den === 0 || ! FreeQ[den, Alternatives @@ syms], Return[None, Module]];
+  Together[red[Together[num A]]/den] /. Thread[syms -> MapThread[#1^(1/#2) &, {bases, qs}]]];
 
 (* the multiplicity of the irreducible factor p in the polynomial r *)
 kummerMult[r_, p_, x_] := Module[{k = 0, t = r},
