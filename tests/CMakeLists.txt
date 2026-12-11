@@ -7137,6 +7137,13 @@ add_test(NAME trager_primitive_element_tests COMMAND trager_primitive_element_te
 add_executable(trager_minimal_field_tests test_trager_minimal_field.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_minimal_field_tests PRIVATE ../src)
 add_test(NAME trager_minimal_field_tests COMMAND trager_minimal_field_tests)
+
+# fast ideal and divisor arithmetic (TRAGER_PLAN.md, "Fast ideal and divisor
+# arithmetic: literature and design"): direct scalar reduction, reduced classes
+# of large-coefficient divisors, the parameter split, the 3-torsion fixtures
+add_executable(trager_fast_ideals_tests test_trager_fast_ideals.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_fast_ideals_tests PRIVATE ../src)
+add_test(NAME trager_fast_ideals_tests COMMAND trager_fast_ideals_tests)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

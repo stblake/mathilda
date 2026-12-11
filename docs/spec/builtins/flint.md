@@ -439,15 +439,26 @@ denominator. With `Extension -> {t, mu}` it also reduces modulo mu(t), which giv
 canonical form over GF(p)[t]/(mu), with t-degree below deg mu. Every other symbol is a
 variable.
 
-It reads `e` once into a FLINT `fmpq_mpoly`, reduces the coefficients into an
-`nmod_mpoly`, and with an extension divides once by the monic mu under the lex order
-with t first (`src/poly/flint_ffreduce.c`). The result is identical to
-`PolynomialMod[PolynomialRemainder[e, mu, t], p]` on the expanded, reduced `e`.
+It maps every leaf of `e` into GF(p) at once and forms the sums, products and powers
+in an `nmod_mpoly`. With an extension, every product and power is also reduced modulo
+the monic mu as it is formed, under the lex order with t first
+(`src/poly/flint_ffreduce.c`; v0.7065). Both reductions are ring
+homomorphisms, so the result is identical to
+`PolynomialMod[PolynomialRemainder[e, mu, t], p]` on the expanded, reduced `e`. An
+unexpanded product such as `Ep^8 f(N Y/Ep)` never grows coefficients over Q or powers
+of t beyond deg mu.
+
+The option `"Direct" -> False` keeps the former route: it reads `e` once into an
+`fmpq_mpoly` over Q, reduces the coefficients afterwards and divides by mu once. It
+gives the same result and serves as a differential oracle
+(`tragerOption["DirectScalars"]`). A leaf whose denominator is divisible by p always
+goes the former route, which still reduces when such denominators cancel over Q
+(`x/7 + 7 (x/7) - x/7` modulo 7 is `x`).
 
 These cases leave the call unevaluated:
 - `e` is not a polynomial over Q in symbols (a radical, `I`, a `Root`, a real, a
   negative power);
-- a denominator is divisible by p;
+- a denominator of the expanded `e` is divisible by p;
 - p is not a word-size prime;
 - mu is not a polynomial in t alone of positive degree with a leading coefficient
   prime to p.

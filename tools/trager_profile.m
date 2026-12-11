@@ -29,7 +29,7 @@ trProfFunctions = {
   "integrateComponent", "hermiteReduce", "componentResidues", "residueField",
   "residueFieldTower", "factorOverField", "tragerLogPart", "tragerBasisLogPart",
   "tragerOrbitLogTerms", "tragerLogTerms", "torsionOrderSpec", "orderModPSpec",
-  "torsionScreen", "traceCertificate", "traceDivisorTest", "factorIdeal", "generatorTerms", "principalGenerator", "logSumResidual",
+  "torsionScreen", "traceCertificate", "traceDivisorTest", "specFrameClass", "paramLinearSplit", "factorIdeal", "generatorTerms", "principalGenerator", "logSumResidual",
   "jacAdd", "jacReduce", "jacMultiple", "reducedRows", "elementInverse",
   "idealTimes", "idealTimesGenerators", "nativeIdeal", "idealReduce",
   "divisorIdeal", "specIdealX", "hnf", "hnfModDet", "kGCD", "kExtGCD",

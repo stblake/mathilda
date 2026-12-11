@@ -654,6 +654,21 @@ constantLinearSplit[f0_, f_, x_Symbol, method_String] := Module[
   F = Sum[cf["theta"]^(j - 1) rs[[j]], {j, d}];
   If[antiderivativeQ[f0, F, x], F, None]];
 
+paramLinearSplit::usage = "paramLinearSplit[f0, f, x, method] integrates f (= f0, its radical content extracted) by linearity in its symbolic parameters, when they occur only in the numerator of f and polynomially: f = Sum_m p^m f_m over the monomials p^m in the parameters, every f_m free of them (and of radical constants and I), at least two of them nonzero; then Int f = Sum_m p^m Int f_m, each f_m integrated over Q. Returns that sum when every coordinate is elementary and the sum checks by differentiation (antiderivativeQ), else None and the usual route over Q(params) runs: only answers are taken from the split, never a verdict (tragerOption[\"ParamLinearSplit\"]).";
+paramLinearSplit[f0_, f_, x_Symbol, method_String] := Module[{params, tt, num, den, rules, rs, F},
+  params = tragerParamsOf[f, x];
+  If[params === {} || !FreeQ[f, _Complex | _Real] || tragerConstantsOf[f] =!= {}, Return[None, Module]];
+  tt = Together[f]; num = Numerator[tt]; den = Denominator[tt];
+  If[!FreeQ[den, Alternatives @@ params] || !PolynomialQ[num, params], Return[None, Module]];
+  rules = Select[CoefficientRules[Expand[num], params], #[[2]] =!= 0 &];
+  (* the coordinates must be free of the parameters (a parameter inside a
+     radical of x is not a multiplier) *)
+  If[Length[rules] < 2 || !AllTrue[rules, FreeQ[#[[2]], Alternatives @@ params] &], Return[None, Module]];
+  rs = Table[TragerIntegrate[Together[ru[[2]]/den], x, method], {ru, rules}];
+  If[AnyTrue[rs, ListQ], Return[None, Module]];
+  F = Sum[(Times @@ (params^rules[[k, 1]])) rs[[k]], {k, Length[rules]}];
+  If[antiderivativeQ[f0, F, x], F, None]];
+
 generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]) and at the Automatic cascade's nested-radical stage 16a (Integrate`$TragerNestedStage, set by the cascade around that call only: inside its CPU budget, never resumed).";
 generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
   _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$TragerNestedStage]];
@@ -687,6 +702,12 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   If[tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants] && !TrueQ[tragerConstantI] &&
      TrueQ[tragerOption["ConstantLinearSplit"]],
     ls = constantLinearSplit[f0, f, x, method];
+    If[ls =!= None, Return[ls, Module]]];
+  (* symbolic parameters that only multiply (a x^2 + b): one integration over
+     Q per monomial in the parameters (paramLinearSplit), instead of the
+     residue fields over Q(params) *)
+  If[tragerParams === {} && TrueQ[tragerOption["ParamLinearSplit"]],
+    ls = paramLinearSplit[f0, f, x, method];
     If[ls =!= None, Return[ls, Module]]];
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x])
      become one radical: tragerExtractRadicalContent, an identity (Phase 4.3b C7) *)

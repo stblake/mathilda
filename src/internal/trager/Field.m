@@ -178,9 +178,12 @@ gfConstImageCompute[c_, p_Integer, gens_List] := Module[{cf, r, rep, nf},
 gfImageI::usage = "gfImageI[p] is the image of I at p: gfSqrtMinusOne[p] over Q(i) alone, the image under the constant field's degree-1 prime (gfConstImage) when radical constants are in use too, so that I and the radicals are reduced by the same homomorphism.";
 gfImageI[p_Integer] := If[tragerAlgConstants =!= {} && TrueQ[tragerConstantI], gfConstImage[I, p], gfSqrtMinusOne[p]];
 
+directScalarOpts::usage = "directScalarOpts[] is {} by default, {\"Direct\" -> False} when tragerOption[\"DirectScalars\"] is False: the option FLINT`FiniteFieldReduce takes to expand over Q before reducing (the reference route).";
+directScalarOpts[] := If[TrueQ[tragerOption["DirectScalars"]], {}, {"Direct" -> False}];
+
 gfModQ::usage = "gfModQ[e, p] is gfMod for an expression with rational coefficients only (no algebraic constants).";
 gfModQ[e_, p_Integer] := If[TrueQ[tragerOption["NativeScalars"]],
-  With[{r = FLINT`FiniteFieldReduce[e, Modulus -> p]},
+  With[{r = FLINT`FiniteFieldReduce[e, Modulus -> p, Sequence @@ directScalarOpts[]]},
     If[Head[r] === FLINT`FiniteFieldReduce, gfModQRef[e, p], r]],
   gfModQRef[e, p]];
 gfModQRef::usage = "gfModQRef[e, p] is gfModQ by the package routines (the reference of FLINT`FiniteFieldReduce, tragerOption[\"NativeScalars\"]).";
@@ -189,14 +192,14 @@ gfModQRef[e_, p_Integer] := PolynomialMod[Expand[e /. r_Rational :> Mod[Numerato
 gfqReduce::usage = "gfqReduce[F, e] is kc over GF(p^f) = GF(p)[t]/(mu) (fieldGFq): FLINT`FiniteFieldReduce with the extension when tragerOption[\"NativeScalars\"] is True and the data carry no parameters, the package's gfMod / PolynomialRemainder otherwise (and for anything the kernel leaves unevaluated: radical constants, I, Root objects).";
 gfqReduce[F_Association, e_] := Module[{r = $Failed},
   If[TrueQ[tragerOption["NativeScalars"]] && tragerParams === {},
-    r = FLINT`FiniteFieldReduce[e, Modulus -> F["p"], Extension -> {F["t"], F["mu"]}];
+    r = FLINT`FiniteFieldReduce[e, Modulus -> F["p"], Extension -> {F["t"], F["mu"]}, Sequence @@ directScalarOpts[]];
     If[Head[r] === FLINT`FiniteFieldReduce, r = $Failed]];
   If[r === $Failed, gfModQ[PolynomialRemainder[gfMod[e, F["p"]], F["mu"], F["t"]], F["p"]], r]];
 
 gfKc::usage = "gfKc[e, p] is kc over GF(p): FLINT`FiniteFieldReduce when tragerOption[\"NativeScalars\"] is True and the data carry no parameters, gfMod otherwise (and for constants the kernel leaves unevaluated).";
 gfKc[e_, p_Integer] := Module[{r = $Failed},
   If[TrueQ[tragerOption["NativeScalars"]] && tragerParams === {},
-    r = FLINT`FiniteFieldReduce[e, Modulus -> p];
+    r = FLINT`FiniteFieldReduce[e, Modulus -> p, Sequence @@ directScalarOpts[]];
     If[Head[r] === FLINT`FiniteFieldReduce, r = $Failed]];
   If[r === $Failed, gfMod[e, p], r]];
 

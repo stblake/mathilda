@@ -4777,6 +4777,27 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
   former order. The derivation is in `docs/notes/TRAGER_PLAN.md`, "The minimal-field log
   part".
 
+**Fast ideal and divisor arithmetic (v0.7065).**
+- *Reduced classes.* The class mod p of a divisor `Sum b_k Delta_k` with a large
+  coefficient (the trace-certificate divisors carry coefficients like 758 and
+  `8 10^10`) is assembled from the reduced classes of the single residue divisors by
+  doubling and adding, at `O(log |b_k|)` class operations. The ideal of the whole
+  divisor is not formed first. The reduced representative is unique, so the class and
+  every order read from it are the same.
+- *Scalars mod p.* They are reduced during the ring operations (`FLINT\`FiniteFieldReduce`).
+- *Parameters.* An integrand polynomial in its symbolic parameters, which occur in the
+  numerator only (`(a x^2 + b)/(...)`), is integrated one coordinate at a time over Q.
+  The verified sum is returned when every coordinate is elementary; otherwise the
+  route over `Q(params)` runs.
+- *Example.* `(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4))`, whose residue divisors are
+  3-torsion over a residue field of degree 8, took more than 300 s. It now takes 3.5 s:
+  a RootSum of degree 8, leaf 338. The same family with symbolic `a`, `b` took more than
+  150 s and now takes 5.2 s.
+- *Options.* `tragerOption["ReducedSpecClass"]`, `["DirectScalars"]` and
+  `["ParamLinearSplit"]` set to `False` restore the former routes. See
+  `docs/notes/TRAGER_PLAN.md`, "Fast ideal and divisor arithmetic: literature and
+  design".
+
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.
