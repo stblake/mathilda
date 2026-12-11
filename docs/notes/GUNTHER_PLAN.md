@@ -166,19 +166,33 @@ a RootSum whatever its size) is the shared pipeline's.
    `q_lambda`) is Trager's algorithm (norm, factor over `Q`, gcds over
    `Q[t]/(mu)`), `Field.m`: `nfFactorSqf`.
 9. **The order mod p** (`Order.m`: `candidateN`). Three changes.
-   (a) *Proposition 6.3 holds only up to a divisor.* For
-   `(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1])` (`g = 2 x`, `beta = -2`, `N0 = 2`) the
-   reference's own `order_mod_p` gives `N_p = 2` at `p = 3, 5, 11, 13` and
-   `N_p = 1` at `p = 7, 17`: the reduction of the class can have a smaller
-   order. What survives is that reduction is a homomorphism, so `N_p | N0`.
-   The port therefore tries the multiples of `L = lcm(N_p, N_p')` up to
-   `max(L, 12)`, `L` first (the reference's single candidate when the two
-   orders agree), and calls the verdict certified only when they agree; the
-   reference's "different orders, so not torsion" is not a certificate. The
-   reference happens to pick `p = 3, 5` here; a choice of `p = 7` (or three
-   primes searched together, as a first version of the port did) loses the
-   answer. Worth a correction in the paper.
-   (b) *Bounded, joint search.* The two good primes are searched together,
+   (a) *The order mod p: L and 2L, and Corollary 6.6* (corrected 2026-12-11).
+   The original Proposition 6.3 (`N_p = N0` at every good prime) is false. For
+   `(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1])` (`g = 2 x`, `beta = -2`) the reference's
+   own `order_mod_p` gives `N_p = 2` at `p = 3, 5, 11, 13` and `N_p = 1` at
+   `p = 7, 17`. The first version of this note blamed a drop in the order of the
+   reduced class; that mechanism is wrong (`N_p | N_k` does hold, corrected
+   Proposition 6.5(c), but the class keeps its order `T`, Proposition 6.5(b)).
+   The cause is a *quadratic obstruction* (corrected Lemma 6.3): the two
+   functions `g`, `beta r/g` realising `T` may be conjugate over the fibre's
+   field, and then the least `N` realisable there is `2T`, realised by
+   `g_2 = (g + beta r/g)/2`. Here `T = 1` and `g_1 = Sqrt[2] (x^2 + Sqrt[2] x + 1)`,
+   so `N_Q = 2` and `N_p = 1` exactly when 2 is a square mod `p`. So
+   `N_p in {T, 2T}` up to a power of `p` (Proposition 6.5(a), (b)) and
+   `N_k in {L, 2L}`, `L = lcm(N_p)` (Corollary 6.6). The port (v0.7075) tried the
+   multiples of `L` up to `max(L, 12)` and certified the verdict when two orders
+   agreed: whenever `L >= 7` it skipped `2L` and declared a certified "no".
+   Paper Example 6.7, `(6 x + 7)/(x Sqrt[(1 + x)^2 - delta x^14])` (`T = 7`,
+   `N_Q = 14`, `g_14 = 1 + x`): `delta = 31` came back "no ... (certified)",
+   `delta = 19` answered only uncertified. Now: three good primes, each searched
+   up to `2 (1 + Sqrt[p])^(2 g)` (capped at 48); the valuation test of
+   Corollary 6.6 (odd `l`: `v_l(N_p)` equal over the primes `p != l`, and
+   `v_l(N_l)` not above it; `v_2(N_p)` within one of each other), whose failure
+   certifies a non-torsion class (`{}` candidates, certified); otherwise the
+   candidates `L, 2L, ...` up to `max(2L, 12)`, certified when the test ran on
+   at least two primes. Both examples are answered and certified; so is the
+   `x^4 + 1` example (Example 6.4) with three primes, where the old rule lost it.
+   (b) *Bounded, joint search.* The good primes are searched together,
    `N` by `N`, up to `N = 48`; the reference searches each up to the Weil
    bound (`~p^genus`), which is where its non-torsion negatives spent their
    40 s. Past 48 no candidate is tried and the verdict is not certified.

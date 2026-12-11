@@ -164,6 +164,27 @@ static void test_order(void) {
     check_eq("With[{g = GeneralisedGunther`GuntherReduce[1/(x + 3), x^3 - 1, 2, 1, x]}, g[\"Status\"]]", "\"no\"");
     method_declines("1/((x + 3) Sqrt[x^3 - 1])");
     method_declines("1/(x Sqrt[x^3 + x + 1])");
+    /* ... and the non-torsion verdict carries Corollary 6.6's certificate
+       (v_3(N_11) != v_3(N_13)) */
+    check_eq("StringContainsQ[GeneralisedGunther`GuntherReduce[1/(x + 3), x^3 - 1, 2, 1, x][\"Reason\"], \"(certified)\"]",
+             "True");
+    /* the quadratic obstruction (corrected Lemma 6.3, Example 6.7): T = 7 but
+       g_7 = 1 + x + Sqrt[delta] x^7 is not over Q, so N_Q = 2 T = 14, g_14 = 1 + x.
+       delta = 31: N_3 = N_5 = 7, and the old rule (candidates the multiples of
+       L = 7 up to 12, certified) said "no"; delta = 19: N_3 = 7, N_11 = 14.  Both
+       need 2L among the candidates, and are certified. */
+    check_eq("With[{g = GeneralisedGunther`GuntherReduce[(6 x + 7)/x, (1 + x)^2 - 31 x^14, 2, 1, x]},"
+             " {g[\"Status\"], g[\"Fibres\"][[All, \"N\"]], g[\"Certified\"]}]", "{\"pullback\", {14}, True}");
+    check_eq("With[{g = GeneralisedGunther`GuntherReduce[(6 x + 7)/x, (1 + x)^2 - 19 x^14, 2, 1, x]},"
+             " {g[\"Status\"], g[\"Fibres\"][[All, \"N\"]], g[\"Certified\"]}]", "{\"pullback\", {14}, True}");
+    method_ok("(6 x + 7)/(x Sqrt[(1 + x)^2 - 31 x^14])");
+    method_ok("(6 x + 7)/(x Sqrt[(1 + x)^2 - 19 x^14])");
+    /* Example 6.4: T = 1, N_Q = 2 (g_1 = Sqrt[2] (x^2 + Sqrt[2] x + 1) is not
+       over Q); N_p = 1 at p = 7, 2 at p = 3, 5: three primes, L = 2, certified */
+    check_eq("With[{g = GeneralisedGunther`GuntherReduce[(x^2 - 1)/(x^2 + 1), x^4 + 1, 2, 1, x]},"
+             " {g[\"Status\"], g[\"Fibres\"][[All, \"N\"]], g[\"Fibres\"][[All, \"g\"]], g[\"Certified\"]}]",
+             "{\"pullback\", {2}, {2 x}, True}");
+    method_ok("(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1])");
     /* n >= 3: Riemann-Hurwitz allows N = 1 only (problem 4, a seventh root) */
     reduce_ok("(5 x^2 + 7)/(x^7 - x^2 - 1)", "x^2 + 1", 7, 1, "{1}", "{7}");
     /* the third-kind residual that Goursat leaves undecided is rejected here */
