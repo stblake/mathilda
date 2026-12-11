@@ -2095,6 +2095,7 @@ static bool gg_lazy_load(void) {
  * $Failed on decline or exhaustion. */
 /* GeneralisedGoursat`GoursatIntegrate[f, x] under `budget` seconds (0: none),
  * messages muted; NULL when the package cannot be loaded.  Borrows f and x. */
+#define GG_PRESENT_BUDGET 4.0   /* CPU seconds of the presentation pass */
 static Expr* gg_run(Expr* f, Expr* x, double budget) {
     if (!gg_lazy_load()) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("GeneralisedGoursat`GoursatIntegrate"),
@@ -2104,8 +2105,27 @@ static Expr* gg_run(Expr* f, Expr* x, double budget) {
             (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
     mth_msg_suppress_push();
     Expr* r = evaluate(call);
-    mth_msg_suppress_pop();
     expr_free(call);
+    /* The verified answer as presented (goursat/Present.m: small RootSums as
+     * real ArcTan/ArcTanh/Log terms, each rewrite verified again), under a CPU
+     * budget of its own, after the reduction's: the presentation can cost
+     * time, never the answer -- on expiry the answer as the reduction wrote
+     * it is kept. */
+    if (r && r->type == EXPR_FUNCTION) {
+        Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGoursat`GoursatPresent"),
+            (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
+        pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+            (Expr*[]){ pres, expr_new_real(GG_PRESENT_BUDGET), expr_copy(r) }, 3);
+        Expr* p = evaluate(pres);
+        expr_free(pres);
+        if (p && p->type == EXPR_FUNCTION) {
+            expr_free(r);
+            r = p;
+        } else if (p) {
+            expr_free(p);
+        }
+    }
+    mth_msg_suppress_pop();
     return r;
 }
 

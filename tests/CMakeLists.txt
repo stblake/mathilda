@@ -7134,6 +7134,10 @@ add_test(NAME trager_minimal_field_tests COMMAND trager_minimal_field_tests)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
+# GeneralisedGoursat's verified presentation pass (src/internal/goursat/Present.m)
+add_executable(goursat_presentation_tests test_goursat_presentation.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(goursat_presentation_tests PRIVATE ../src)
+add_test(NAME goursat_presentation_tests COMMAND goursat_presentation_tests)
 
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).

@@ -2087,7 +2087,33 @@ monotonically down.
      exactly** before it is returned (`goursat/Verify.m`): formal differentiation
      with `y' = R'/(n y^(n-1))`, every term reduced to its coefficient vector in
      `Q(t)[y]/(y^n - R)`, a RootSum differentiated by Newton power sums (and a
-     nested one by a companion-matrix trace) rather than collapsed. Returns:
+     nested one by a companion-matrix trace) rather than collapsed.
+     **Presentation (v0.7061).** The verified answer (and
+     the partial answer of a certificate) then goes through a verified
+     presentation pass (`goursat/Present.m`). A `RootSum` whose polynomial, or an
+     irreducible factor of it over `Q`, has degree at most 2 in `#^k` with numeric
+     coefficients (quadratics, binomials `a #^n + b`, biquadratics, trinomials
+     `a #^(2k) + b #^k + c`) and roots in `#^k` that are real or purely imaginary
+     is written as the explicit sum over its roots (`rho^(1/k)` times a root of
+     unity in radicals, constants denested). The complex logarithms are then put in
+     real form and the logarithms combined, with conjugate pairs written as
+     `ArcTanh`, by the radical engine's own pass (`Trager\`Private\`realForm`,
+     `presentLogsRaw`, `trager/LogToArcTan.m`). A candidate replaces the answer
+     only when the package's verifier accepts it again (the formal derivative on
+     `y^n = R`, decided by `PossibleZeroQ`). It must also be fully real (no
+     `RootSum`, no `I`) at no more than three times the `LeafCount`, or have
+     fewer `RootSum`s and no new complex constant at no more than twice, or else
+     be strictly smaller. A polynomial with a symbolic parameter is never
+     expanded, a root that stays a large nested radical keeps its family a
+     `RootSum`, and an integrand with `I` is left as it is. The pass runs after
+     the reduction's budget, under 4 CPU seconds of its own
+     (`src/calculus/integrate.c`, `gg_run`), so it can never cost an answer. So
+     `Integrate\`GeneralisedGoursat[x/((x^2 - 3) Sqrt[x^3 + 3 x]), x]` is
+     `(ArcTan[c x/Sqrt[3 x + x^3]] - ArcTanh[c x/Sqrt[3 x + x^3]])/(2 Sqrt[2] 3^(3/4))`,
+     `c = Sqrt[2] 3^(1/4) = 12^(1/4)`, where it was
+     `RootSum[-12 + #1^4 &, #1 Log[Sqrt[3 x + x^3]/x - #1]/24 &]`.
+     `GeneralisedGoursat\`Private\`presentQ[] := False` restores the former form.
+     Returns:
      - an antiderivative, when the integral is elementary;
      - `partial + Inactive[Integrate][residual, x]` when the remaining integral is
        certified non-elementary (the method symbol returns

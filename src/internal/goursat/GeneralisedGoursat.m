@@ -17,6 +17,8 @@
 (*                         second level                                        *)
 (*   goursat/Qrt.m         p = 1/4, 3/4: binomial quartic radicands             *)
 (*   goursat/Verify.m      exact verification by formal differentiation        *)
+(*   goursat/Present.m     verified presentation: RootSums as real ArcTan /    *)
+(*                         ArcTanh / Log terms                                 *)
 (*   (this file)           driver goursat_integrate, front end                  *)
 (*                         integrate_algebraic, verification, Integrate entry   *)
 (*                                                                            *)
@@ -58,6 +60,8 @@ GoursatCoords::usage = "GoursatCoords[F, basis, X, t, x] are the coordinates of 
 GoursatNormalize::usage = "GoursatNormalize[E, R, t, y, n] writes a rational expression in (t, y), y^n = R, as Sum_j c_j(t) y^j.";
 $GoursatDebug::usage = "$GoursatDebug (default False) set to True makes every GeneralisedGoursat stage print its name and wall time (to stderr), indented by recursion depth.";
 
+GoursatPresent::usage = "GoursatPresent[f, r, x] is the result r of GoursatIntegrate[f, x] (an antiderivative or {\"not elementary\", partial, residual}) with its antiderivative presented as FriCAS and a hand calculation write it (Present.m): RootSums over binomials, biquadratics and quadratics in #^k as explicit real ArcTan, ArcTanh and Log terms, logarithms combined, conjugate pairs as ArcTanh. A rewrite is kept only when it verifies again (formal derivative on y^n = R, PossibleZeroQ); otherwise r itself.";
+
 GoursatRationalIntegrate::usage = "GoursatRationalIntegrate[rho, m] is the verified antiderivative of a rational function over Q(algebraic numbers) used by every reduction.";
 
 $GoursatDebug = False;
@@ -72,6 +76,7 @@ LoadModule["goursat/CubicField.m"];
 LoadModule["goursat/Cbrt.m"];
 LoadModule["goursat/Qrt.m"];
 LoadModule["goursat/Verify.m"];
+LoadModule["goursat/Present.m"];
 
 maxDepth[] := 2;            (* recursion bound of the p = 1/2 second level *)
 secondLevelQ[] := True;     (* False stops after the first-level reductions *)
@@ -265,11 +270,32 @@ GoursatIntegrate[f_, x_Symbol] := Block[{$ggDefer = True, $ggDeferred = {}}, Mod
     If[!AssociationQ[r], Return[$Failed, Module]]];
   Switch[r["Status"],
     "elementary",
-      If[vd || stage["verify", verifyExprResult[r, f, x]], publicBinders[r["Antiderivative"]], $Failed],
+      If[vd || stage["verify", verifyExprResult[r, f, x]],
+        publicBinders[r["Antiderivative"]], $Failed],
     "non-elementary",
       If[vd || stage["verify", verifyExprResult[r, f, x]],
         {"not elementary", publicBinders[r["Antiderivative"]], r["Residual"]}, $Failed],
     _, $Failed]]];
+
+(* The verified answer of GoursatIntegrate as presented (Present.m).  Called  *)
+(* by Integrate's stage after the reduction's budget, under a budget of its     *)
+(* own (src/calculus/integrate.c, gg_run), so that the presentation never costs *)
+(* an answer.  Every candidate is checked again by the formal derivative on     *)
+(* y^n = R (derivZeroQ), the residual of a partial answer included.            *)
+GoursatPresent[f_, r_, x_Symbol] := Module[{rads, n, R, y = Symbol["GeneralisedGoursat`y"], F, res, fy, toY, G},
+  {F, res} = Which[MatchQ[r, {"not elementary", _, _}], {r[[2]], r[[3]]},
+                   AtomQ[r] || ListQ[r] || !FreeQ[r, $Failed | Integrate], Return[r, Module],
+                   True, {r, 0}];
+  rads = radicalsOf[f, x];
+  If[rads === {}, Return[r, Module]];
+  n = LCM @@ (Denominator[#[[2]]] & /@ rads);
+  R = Union[Expand[#[[1]]] & /@ rads];
+  If[!MemberQ[{2, 3, 4}, n] || Length[R] =!= 1, Return[r, Module]];
+  R = First[R];
+  toY = Power[b_, q_Rational] /; !FreeQ[b, x] && Expand[b] === R :> y^(q n);
+  fy = (f - res) /. toY;
+  G = stage["present", ggPresent[f - res, F, x, Function[H, derivZeroQ[H /. toY, -fy, x, y, R, n]]]];
+  If[G === F, r, If[res === 0, G, {"not elementary", G, res}]]];
 
 (* A bound variable the package made is renamed before the answer leaves it.   *)
 (* The outer RootSum over a cubic field's conjugates (CubicField.m) is a       *)
