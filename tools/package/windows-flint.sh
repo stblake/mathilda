@@ -66,7 +66,10 @@ cmake --install "$bld"
 # and no -mavx*/-march in the flags pkg-config hands to Mathilda's build.
 cfg="$PREFIX/include/flint/flint-config.h"
 [ -f "$cfg" ] || die "no $cfg after the install"
-if grep -q '^#define FLINT_HAVE_FFT_SMALL' "$cfg"; then
+# The autotools header spells "off" as "#undef FLINT_HAVE_FFT_SMALL", the CMake
+# one (#cmakedefine01) as "#define FLINT_HAVE_FFT_SMALL 0"; FLINT tests it with
+# #if, so only a nonzero value means fft_small was built.
+if grep -Eq '^#define FLINT_HAVE_FFT_SMALL([[:space:]]+[1-9]|[[:space:]]*$)' "$cfg"; then
     die "$cfg defines FLINT_HAVE_FFT_SMALL: this FLINT was built with AVX2"
 fi
 flags=$(pkg-config --cflags flint)
